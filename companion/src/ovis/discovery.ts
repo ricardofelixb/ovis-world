@@ -2,7 +2,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { createOvisClient, isOvisError, type MachineClient } from "@ovis/sdk/index";
 import { readSeen } from "./seen";
 import { readSnapshot, type OvisTransport } from "@ovis/sdk/transport";
-import type { OvisEvent } from "../model";
+import { statusTime, type OvisEvent } from "../model";
 import { configuredHost } from "./connect";
 import type { SessionSnapshot } from "./protocol";
 
@@ -18,7 +18,7 @@ async function observe(pc: MachineClient, name: string, transport: OvisTransport
     const rows = sessions.map(row => {
       const pane = current.panes.find(p => p.pane_id === row.paneId && p.terminal_id === row.terminalId);
       return { ...row, displayLabel: pane?.label || row.label, parent_pane_id: pane?.parent_pane_id,
-        changed_at: pane?.changed_at ?? (pane?.core_status_time?.state === row.status ? pane.core_status_time.status_ms : undefined),
+        changed_at: statusTime(row.status, pane),
         finish_id: pane?.finish_id, finish_epoch: current.finish_epoch };
     });
     if (!signal.aborted) publish({ kind: "roster", at: now(), machine: { id, name, state: "connected", rows } });

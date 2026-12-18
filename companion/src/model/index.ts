@@ -98,6 +98,11 @@ export function emptyWorld(): WorldModel {
   return { rev: 0, needsSnapshot: false, agents: {}, machines: {} };
 }
 
+export function statusTime(status: string, source?: { changed_at?: number; core_status_time?: { state: string; status_ms: number } }) {
+  const core = source?.core_status_time;
+  return source?.changed_at ?? (core?.state === status ? core.status_ms : undefined);
+}
+
 function statusOf(word: string, pendingPrompt: boolean, turn?: number, labels?: RosterRow["labels"]) {
   const status = knownStatus(shownStatusOfWord(word, turn, labels));
   // The pinned lookup uses an ordinary object. Prototype names aren't statuses.
@@ -245,9 +250,10 @@ function update(agent: AgentRecord, machine: MachineRecord, ev: AttentionEvent):
   if (sameFinish && sameStatus) return frame.changed_at === undefined || frame.changed_at === agent.changedAt
     ? agent : { ...agent, changedAt: frame.changed_at };
   const finish = seenFinishBody({ pc: machine.id, pane: agent.paneId, epoch: frame.finish_epoch, id: frame.finish_id });
-  const { restFromLabel, changedAt, ...next } = agent;
+  const { restFromLabel, changedAt: previousTime, ...next } = agent;
+  const changedAt = statusTime(frame.agent_status, frame);
   return retainSeen({ ...next, ...statusOf(frame.agent_status, agent.pendingPrompt), finish,
-    ...(frame.changed_at !== undefined && { changedAt: frame.changed_at }) }, agent);
+    ...(changedAt !== undefined && { changedAt }) }, agent);
 }
 
 function updateAttention(model: WorldModel, ev: AttentionEvent) {
