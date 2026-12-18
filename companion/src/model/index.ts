@@ -1,7 +1,6 @@
-import { backgroundTerminal } from "@ovis/protocol/fork/core-terminals";
 import { createHmac, randomBytes } from "node:crypto";
 import {
-  knownStatus, rollupStatus, seenFinishBody, seenFinishKey, seenTurnOf, shownStatusOfWord,
+  backgroundTerminal, knownStatus, rollupStatus, seenFinishBody, seenFinishKey, seenTurnOf, shownStatusOfWord,
   type KnownStatus, type LiveSession, type MachineState, type SeenFinish,
 } from "../ovis/world";
 import type { ServerMessage } from "../ovis/protocol";

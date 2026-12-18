@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createHttpTransport, createNativeClient } from "@ovis/sdk/core";
+import { createHttpTransport, createNativeClient } from "../../src/ovis/sdk";
 import { emptyWorld, reduce } from "../../src/model";
 import { focusedTerminal } from "../../src/terminal/focus";
 import { startFakeOvis } from "../fake-ovis";

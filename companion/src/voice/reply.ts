@@ -1,10 +1,11 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { awaitingCodexReply, awaitingClaudeReply, PREVIEW_REPLAY_MS, type ConversationResponse, type ConversationTurn } from "@ovis/protocol/conversation";
 import { isDeepStrictEqual } from "node:util";
+import {
+  awaitingCodexReply, awaitingClaudeReply, PREVIEW_REPLAY_MS, SPEECH_MAX_CHARS,
+  type ConversationResponse, type ConversationTurn, type SpeechVoice,
+} from "../ovis/protocol";
+import type { OvisTransport, SessionHandle } from "../ovis/sdk";
 import type { NativeEnter } from "../terminal/input";
-import { SPEECH_MAX_CHARS, type SpeechVoice } from "@ovis/protocol/speech";
-import type { SessionHandle } from "@ovis/sdk/sessions";
-import type { OvisTransport } from "@ovis/sdk/transport";
 import type { AgentRecord } from "../model";
 import type { Send } from "../ipc/server";
 

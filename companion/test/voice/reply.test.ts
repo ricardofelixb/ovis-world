@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createHttpTransport, createNativeClient } from "@ovis/sdk/core";
+import { createHttpTransport, createNativeClient } from "../../src/ovis/sdk";
 import { emptyWorld, reduce, type RosterRow } from "../../src/model";
 import { followReply } from "../../src/voice/reply";
 import { machine, row } from "../model/roster";
