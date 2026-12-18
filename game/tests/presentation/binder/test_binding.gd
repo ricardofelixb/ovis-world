@@ -8,7 +8,7 @@ const Room = preload("res://worlds/testbench/testbench.tscn")
 func test_call_persists_by_key_without_starting_focus() -> void:
 	var path := "user://test-%s.cfg" % OS.get_process_id()
 	var key := "conv:remote:same"
-	for restart in [false, true]:
+	for restart: bool in [false, true]:
 		var session := SessionState.new()
 		var room := Room.instantiate() as Node3D
 		(Engine.get_main_loop() as SceneTree).root.add_child(room)
