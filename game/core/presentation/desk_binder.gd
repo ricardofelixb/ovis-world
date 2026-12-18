@@ -63,10 +63,11 @@ func _focus_changed(key: String) -> void:
 	if not key.is_empty():
 		_preferred = key
 	_refresh()
-	if not key.is_empty() and cues.pose == &"done-unseen" and _session.link.state == SessionState.Link.State.READY:
-		var agent: Dictionary = _session.mirror.agents.get(key, {})
-		if agent.get("finish") and not agent.get("finishSeen", false):
-			_session.link.send({"v":1, "type":"seen.share", "agent_key":key, "finish":agent.finish})
+	if key.is_empty() or cues.pose == &"unknown" or _session.link.state != SessionState.Link.State.READY:
+		return
+	var agent: Dictionary = _session.mirror.agents.get(key, {})
+	if agent.get("attention") == "done" and agent.get("finish") and not agent.get("finishSeen", false):
+		_session.link.send({"v":1, "type":"seen.share", "agent_key":key, "finish":agent.finish})
 
 
 func _refresh() -> void:

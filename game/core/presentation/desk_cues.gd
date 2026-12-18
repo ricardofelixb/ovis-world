@@ -16,6 +16,7 @@ var _spill: OmniLight3D
 var _card: Label
 var _species: StringName
 var _last := {}
+var _celebrated := {}
 
 
 func mount(desk: Node3D) -> void:
@@ -54,7 +55,12 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	var was_raised := raised
 	raised = not inactive and agent.get("needsYou", false)
 	steam = not inactive and status == "working"
-	pose = &"unknown" if inactive else &"blocked" if raised else &"done-unseen" if status == "done" else StringName(status)
+	if inactive or raised:
+		pose = &"unknown" if inactive else &"blocked"
+	elif status == "done":
+		pose = _finish_pose(agent)
+	else:
+		pose = StringName(status)
 	if not steam or agent.get("key") != _last.get("key"):
 		output(0, Color.BLACK)
 	_last = agent
@@ -89,6 +95,18 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	_mascot(agent, inactive, reduced)
 
 
+# Keep the DONE inscription on reconnect, but don't restart a one-shot action.
+func _finish_pose(agent: Dictionary) -> StringName:
+	if not agent.get("finish"):
+		return &"done-unseen"
+	var finish: Dictionary = agent.finish
+	var key := str(agent.key)
+	if _celebrated.get(key) == finish:
+		return pose if _last.get("key") == key and pose == &"done-unseen" else &"idle"
+	_celebrated[key] = finish.duplicate()
+	return &"done-unseen"
+
+
 func _mascot(agent: Dictionary, inactive: bool, reduced: bool) -> void:
 	var species := StringName(str(agent.get("species", "sheep")))
 	if species not in Cast.EYE_DEPTH:
@@ -109,7 +127,8 @@ func _mascot(agent: Dictionary, inactive: bool, reduced: bool) -> void:
 		_desk.get_node("seat_mascot").add_child(actor)
 	if actor is Cast:
 		(actor as Cast).set_reduced_motion(reduced or inactive)
-		(actor as Cast).set_mood(&"content" if inactive else StringName(str(agent.get("mood", "content"))))
+		var resting := inactive or pose == &"idle"
+		(actor as Cast).set_mood(&"content" if resting else StringName(str(agent.get("mood", "content"))))
 	elif _input:
 		_input.set("state", pose)
 	if actor and actor.get_meta(&"dim", false) != inactive:
