@@ -35,6 +35,13 @@ assets/meridian/desk/folio.json: {original: true, sha256: 034527d0611f6efe59b637
 game/worlds/meridian/desk/folio.scn: {original: true, sha256: 3ef62dcdb02dbe9e3224e28f135f7b272c9806a0c5cef778ea525e92554874fa}
 game/worlds/meridian/desk/joinery.lmbake: {original: true, sha256: 5d85ec564f6f99b5a389844d864ea73d0b0b7db6d1d0251f44b2d4118ab53b1b}
 
+game/core/terminal/JetBrainsMono-Regular.ttf:
+  source: https://github.com/JetBrains/JetBrainsMono/blob/v2.304/fonts/ttf/JetBrainsMono-Regular.ttf
+  author: JetBrains Mono Project Authors
+  licence: OFL-1.1
+  retrieved: 2026-12-17
+  sha256: a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f
+
 # Optional procedural Godot outputs. Measurements from art/botany/README.md
 # and art/finishes/MANIFEST.md apply only to these exact bytes.
 game/decor/botany/olive.res: {original: true, tris: 65820, sha256: f3426a6f072aff059359e20452f15ad4d2c63f8aad818a59dea9eddba1108336}

@@ -27,7 +27,7 @@ tasks:
     description: "Terminal renderer in Godot"
     verify: "tools/godot-test.sh game/tests/terminal"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [ovis-integration, terminal]

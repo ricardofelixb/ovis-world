@@ -29,9 +29,9 @@ func test_focus_and_blur_own_the_monitor() -> void:
 	var patch := {"v": 1, "type": "desk.terminal.rows", "agent_key": "agent", "seq": 2,
 		"rows": [{"index": 2, "cells": cells.slice(0, 200)}], "cursor": {"x": 5, "y": 2}}
 	session.link.receive(patch)
-	check(view.cursor.x == 5, "dirty rows carry cursor")
+	check(str(view.cursor.x) == "5", "dirty rows carry cursor")
 	session.link.receive(grid)
-	check(view.cursor.x == 5, "ignore older grid")
+	check(str(view.cursor.x) == "5", "ignore older grid")
 	session.link.receive({"v": 1, "type": "desk.terminal.status", "agent_key": "agent", "next_agent_key": "other", "message": "Session changed"})
 	check(session.focused_agent_key == "other" and view.grid_size == Vector2i.ZERO, "clear on switch")
 	grid.agent_key = "other"
