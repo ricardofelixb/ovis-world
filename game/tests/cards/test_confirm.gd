@@ -43,13 +43,13 @@ func test_explicit_send_only_and_no_retargeting_or_retry() -> void:
 	card.refresh()
 	card.confirm()
 	card.confirm()
-	check(peer.frames.size() == 1 and peer.frames[0].target_binding == "two" and peer.frames[0].text == "Edited exactly.", "one targeted confirmation")
+	check(peer.frames.size() == 1 and str(peer.frames[0].target_binding) == "two" and str(peer.frames[0].text) == "Edited exactly.", "one targeted confirmation")
 	peer.state = Peer.State.RECONNECTING
 	card.confirm()
 	check(card.notice.text == "Outcome unknown, look at the terminal" and peer.frames.size() == 1, "lost receipt")
 	card.discard()
 	peer.state = Peer.State.READY
-	state.merge({"pending": true, "question": "Which star?", "options": ["Sun"], "reason": "Answer in Ovis"}, true)
+	state = state.merged({"pending": true, "question": "Which star?", "options": ["Sun"], "reason": "Answer in Ovis"}, true)
 	card.receive(state)
 	check(card.editor.text.contains("Which star?") and card.editor.text.contains("Sun") and not card.editor.editable and card.send_button.disabled, "read-only prompt")
 	session.focus("")

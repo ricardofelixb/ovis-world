@@ -35,7 +35,7 @@ tasks:
     description: "Confirm and prompt cards"
     verify: "tools/godot-test.sh game/tests/cards"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [voice, ovis-integration, safety]
