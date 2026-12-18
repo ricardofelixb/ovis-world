@@ -49,6 +49,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	add_child(_fade)
 	_fade.covered.connect(_visit)
 	add_child(_ride)
+	_card.visibility_changed.connect(_ride.hide)
 	_ride.arrived.connect(func() -> void:
 		if audio:
 			audio.lift_opened()
@@ -127,6 +128,8 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 
 
 func _travel(number: int) -> void:
+	if _ride.visible:
+		return
 	_cancel()
 	pointer.select(null)
 	walk.stop()
