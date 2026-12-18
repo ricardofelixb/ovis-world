@@ -11,7 +11,7 @@ tasks:
     description: "Deterministic shot runner"
     verify: "tools/godot-test.sh game/tests/shots"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [visual-quality, review]
