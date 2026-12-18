@@ -18,6 +18,44 @@ func test_reconnect_does_not_restore_a_distant_or_reassigned_desk() -> void:
 		session.free()
 
 
+func test_long_lines_fit_through_the_last_column_inside_the_bezel() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var view := preload("res://core/terminal/terminal_view.gd").new()
+	tree.root.add_child(view)
+	var surface := MeshInstance3D.new()
+	view.mount(surface)
+	var seq := 0
+	for grid: Vector2i in [Vector2i(200, 120), Vector2i(160, 45), Vector2i(220, 24),
+			Vector2i(80, 24), Vector2i(80, 60), Vector2i(100, 36), Vector2i(268, 76), Vector2i(163, 48)]:
+		var cells := []
+		cells.resize(grid.x * (grid.y - 1))
+		cells.fill({"text":" ", "width":1, "flags":0, "fg":null, "bg":null})
+		var sentence := "Read the full line. ".repeat(grid.x).left(grid.x - 4) + " NOW"
+		for ch in sentence:
+			cells.append({"text":ch, "width":1, "flags":3, "fg":null, "bg":null})
+		seq += 1
+		view.receive({"type":"desk.terminal.grid", "seq":seq, "cols":grid.x, "rows":grid.y, "cells":cells,
+			"cursor":{"visible":true, "x":0, "y":grid.y - 1}})
+		var glass := surface.material_override as StandardMaterial3D
+		var extent := Vector2(glass.uv1_scale.x, glass.uv1_scale.y) * Vector2(view.size)
+		var start := Vector2(glass.uv1_offset.x, glass.uv1_offset.y) * Vector2(view.size)
+		var window := view.monitor.window
+		var line := view.source(Rect2i(0, grid.y - 1, grid.x, 1))
+		var left := (line.position.x - start.x) / extent.x
+		var right := (start.x + extent.x - line.end.x) / extent.x
+		check(window.size.x == grid.x and window.end == grid, "%s includes column one through the final W" % grid)
+		check(left > 0.01 and right > 0.01 and left + right < 0.07, "%s leaves small side margins: %s" % [grid, Vector2(left, right)])
+		check(Rect2(Vector2.ZERO, view.size).grow(0.01).encloses(Rect2(start, extent)), "%s samples only retained pixels" % grid)
+		check(is_equal_approx(extent.aspect(), 16.0 / 9) and view.cell_size.y == 2 * view.cell_size.x, "undistorted monospace")
+		if grid.y > ceili(grid.x * 9.0 / 32 * 1.07):
+			var visible := view.source(window)
+			check(is_equal_approx(start.y, visible.position.y) and is_equal_approx(extent.y, visible.size.y), "%s crops whole rows at the prompt" % grid)
+		else:
+			check(window.size == grid and is_equal_approx(start.y + extent.y / 2, view.source(window).get_center().y), "%s centers all rows" % grid)
+	surface.free()
+	view.free()
+
+
 func test_seated_monitor_follows_prompt_in_whole_cells_without_resizing_host() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var view := preload("res://core/terminal/terminal_view.gd").new()
@@ -31,15 +69,13 @@ func test_seated_monitor_follows_prompt_in_whole_cells_without_resizing_host() -
 		"cursor":{"visible":true, "x":8, "y":117}}
 	view.receive(grid)
 	var glass := surface.material_override as StandardMaterial3D
-	var extent := Vector2(glass.uv1_scale.x, glass.uv1_scale.y) * Vector2(view.size)
-	var start := Vector2(glass.uv1_offset.x, glass.uv1_offset.y) * Vector2(view.size)
-	var origin := ((view.size - view.cell_size * view.grid_size) * 0.5).floor()
-	check((extent / Vector2(view.cell_size)).is_equal_approx(Vector2(128, 36)), "readable physical monitor")
-	check(((start - origin) / Vector2(view.cell_size)).is_equal_approx(Vector2(0, 84)), "prompt and last row")
+	var start := glass.uv1_offset
+	var bottom := view.monitor.window
+	check(bottom.end == view.grid_size and bottom.size.y in range(57, 61), "readable width fit at the last row")
 	var patch := {"type":"desk.terminal.rows", "seq":2, "rows":[], "cursor":{"visible":true, "x":135, "y":48}}
 	view.receive(patch)
 	var offset := glass.uv1_offset
-	check(offset.x > 0.3 and offset.y < 0.4, "follow the cursor across both axes")
+	check(offset.x == start.x and offset.y < start.y and view.monitor.window.has_point(Vector2i(135, 48)), "follow the prompt vertically only")
 	patch.seq = 3
 	patch.cursor.x = 136
 	view.receive(patch)
@@ -47,48 +83,24 @@ func test_seated_monitor_follows_prompt_in_whole_cells_without_resizing_host() -
 	patch.seq = 4
 	patch.cursor = {"visible":false, "x":199, "y":0}
 	view.receive(patch)
-	check((Vector2(glass.uv1_offset.x, glass.uv1_offset.y) * Vector2(view.size)).is_equal_approx(start), "hidden cursor follows the tail from column one")
-	grid.merge({"seq":5, "cols":268, "rows":76, "cursor":{"visible":false}}, true)
-	cells.fill({"text":" ", "width":1, "flags":0, "fg":null, "bg":null})
-	cells[8 * 268] = {"text":">", "width":1, "flags":0, "fg":null, "bg":null}
-	view.receive(grid)
-	check(glass.uv1_offset.y < 0.1, "keep a hidden prompt above blank rows in view")
+	check(glass.uv1_offset == start, "hidden cursor follows the tail from column one")
+	view.frame_monitor(-1)
+	check(view.monitor.window.size.y > bottom.size.y and view.monitor.window.end == bottom.end, "zoom out shows more history")
+	view.frame_monitor(1)
+	check(view.monitor.window == bottom and glass.uv1_offset == start, "return to default framing")
+	patch.seq = 5
+	var blank := []
+	blank.resize(200)
+	blank.fill({"text":" ", "width":1, "flags":0, "fg":null, "bg":null})
+	var rows: Array = patch.rows
+	for y in range(9, 120):
+		rows.append({"index":y, "cells":blank})
+	view.compile_frame(patch)
+	view.receive(patch)
+	check(view.monitor.window.has_point(Vector2i(199, 8)) and glass.uv1_offset.x == start.x, "follow last ink above patched blank rows")
 	grid.merge({"seq":6, "cols":80, "rows":24}, true)
 	view.receive(grid)
-	check(glass.uv1_scale.is_equal_approx(Vector3.ONE) and glass.uv1_offset == Vector3.ZERO, "fit a small grid without stretching")
 	check(view.grid_size == Vector2i(80, 24) and glass.albedo_texture == view.get_texture(), "same retained grid after resize")
-	surface.free()
-	view.free()
-
-
-func test_narrow_and_shallow_grids_fill_the_panel_with_whole_prompt_cells() -> void:
-	var tree := Engine.get_main_loop() as SceneTree
-	var view := preload("res://core/terminal/terminal_view.gd").new()
-	tree.root.add_child(view)
-	var surface := MeshInstance3D.new()
-	view.mount(surface)
-	var seq := 0
-	for grid: Vector2i in [Vector2i(80, 60), Vector2i(100, 36), Vector2i(220, 24), Vector2i(80, 24)]:
-		var cells := []
-		cells.resize(grid.x * grid.y)
-		cells.fill({"text":"x", "width":1, "flags":0, "fg":null, "bg":null})
-		seq += 1
-		view.receive({"type":"desk.terminal.grid", "seq":seq, "cols":grid.x, "rows":grid.y, "cells":cells,
-			"cursor":{"visible":true, "x":grid.x - 1, "y":grid.y - 1}})
-		var glass := surface.material_override as StandardMaterial3D
-		var extent := Vector2(glass.uv1_scale.x, glass.uv1_scale.y) * Vector2(view.size)
-		var start := Vector2(glass.uv1_offset.x, glass.uv1_offset.y) * Vector2(view.size)
-		var window := view.monitor.window
-		var visible := view.source(window)
-		var fill := visible.size / extent
-		check(fill.x > 0.93 and fill.y > 0.93, "%s fills both panel axes: %s" % [grid, fill])
-		check(is_equal_approx(extent.aspect(), 16.0 / 9), "monospace aspect")
-		check(window.end == grid and window.size.x <= 128 and window.size.y <= 36, "include the last prompt cell")
-		for axis in 2:
-			if window.size[axis] < grid[axis]:
-				check(is_equal_approx(start[axis], visible.position[axis]) and is_equal_approx(extent[axis], visible.size[axis]), "crop only on whole cells")
-		if grid == Vector2i(80, 24):
-			check(window.size == grid, "keep an ordinary terminal intact")
 	surface.free()
 	view.free()
 

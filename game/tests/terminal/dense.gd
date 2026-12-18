@@ -12,7 +12,8 @@ func _initialize() -> void:
 func _grid(cols: int, rows: int, harness := "Pi", seq := 1) -> Dictionary:
 	var cells: Array[Dictionary] = []
 	var prompt := ("  ❯ " if harness == "Claude" else "  > ") + "Compare tonight's readings with the last clear night."
-	var footer := ["  All exposures verified. I saved the comparison in reports/south.md.",
+	var report := "  All exposures verified. I saved the comparison in reports/south.md."
+	var footer := [report.rpad(cols - 11, ".") + " Review NOW",
 		"─".repeat(cols), prompt, "─".repeat(cols), "  ~/survey (main)    ·    %s    ·    24%% context used" % harness]
 	for y in rows:
 		var line := "  %03d   south/field-%03d.fits    30 s   clear   ✓   calibrated" % [y + 1, y + 1]
@@ -22,8 +23,32 @@ func _grid(cols: int, rows: int, harness := "Pi", seq := 1) -> Dictionary:
 			line = footer[y - rows]
 		for ch in line.rpad(cols):
 			cells.append({"text":ch, "width":1, "flags":0, "fg":0xffda92 if y >= rows - 5 else (0x88cfde if y % 6 == 0 else null), "bg":null})
+		if y == rows - footer.size():
+			cells[-1].fg = 0x00ff00
+			cells[-1].flags = 3 # Bold italic W overhangs its cell.
 	return {"v":1, "type":"desk.terminal.grid", "agent_key":"a", "seq":seq, "cols":cols, "rows":rows,
 		"cells":cells, "cursor":{"visible":harness != "Gemini", "x":prompt.length(), "y":rows - 3}}
+
+
+# Inspect the seat camera's image, not just the uncropped viewport texture.
+func _check_monitor(surface: MeshInstance3D, grid: Vector2i, filename: String) -> bool:
+	var image := root.get_texture().get_image()
+	if not output.is_empty() and image.save_png(output.path_join(filename)) != OK:
+		return false
+	var camera := root.get_camera_3d()
+	var panel := surface.get_aabb()
+	var top := camera.unproject_position(surface.to_global(panel.end))
+	var bottom := camera.unproject_position(surface.to_global(panel.end - Vector3.UP * panel.size.y))
+	var width := top.x - camera.unproject_position(surface.to_global(panel.end - Vector3.RIGHT * panel.size.x)).x
+	var ink := 0
+	for y in range(ceili(top.y), floori(bottom.y)):
+		var edge := lerpf(top.x, bottom.x, (y - top.y) / (bottom.y - top.y))
+		for x in range(floori(edge - width * 0.06), floori(edge - width * 0.005)):
+			var pixel := image.get_pixel(x, y)
+			if pixel.g > 0.45 and pixel.g > maxf(pixel.r, pixel.b) * 1.5:
+				ink += 1
+	print(grid, " last-column W pixels inside bezel: ", ink)
+	return ink >= 4
 
 
 func _run() -> void:
@@ -53,7 +78,8 @@ func _run() -> void:
 	var image := view.get_texture().get_image()
 	if not output.is_empty():
 		image.save_png(output.path_join("dense.png"))
-		root.get_texture().get_image().save_png(output.path_join("monitor.png"))
+	var surface := loader.binder.desk.get_node("monitor_surface") as MeshInstance3D
+	var edges_ok := _check_monitor(surface, view.grid_size, "monitor.png")
 	var missing := PackedInt32Array()
 	var origin := (view.size - view.grid_size * view.cell_size) / 2
 	for row in 120:
@@ -88,11 +114,13 @@ func _run() -> void:
 			quit(1)
 			return
 	for sample: Dictionary in [_grid(268, 76, "Gemini", 2), _grid(80, 24, "Claude", 3),
-		_grid(80, 60, "Pi", 4), _grid(100, 36, "Gemini", 5), _grid(220, 24, "Claude", 6)]:
+		_grid(80, 60, "Pi", 4), _grid(100, 36, "Gemini", 5), _grid(220, 24, "Claude", 6),
+		_grid(160, 45, "Gemini", 7)]:
 		view.receive(sample)
 		assert(view.grid_size.x == sample.cols and view.grid_size.y == sample.rows)
 		await create_timer(0.6).timeout
 		await RenderingServer.frame_post_draw
-		if not output.is_empty():
-			root.get_texture().get_image().save_png(output.path_join("monitor-%dx%d.png" % [sample.cols, sample.rows]))
-	quit(int(not missing.is_empty()))
+		var filename := "monitor-%dx%d.png" % [sample.cols, sample.rows]
+		if not _check_monitor(surface, view.grid_size, filename):
+			edges_ok = false
+	quit(int(not missing.is_empty() or not edges_ok))

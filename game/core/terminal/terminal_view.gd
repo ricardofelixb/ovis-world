@@ -12,6 +12,8 @@ var cursor: Dictionary = {}
 var monitor := Crop.new()
 # Each 32 × 9 block of 1:2 cells has the panel's exact aspect ratio.
 const BLOCK := Vector2i(32, 9)
+const WIDTH_PADDING := 1.03
+var _width_rows := 0
 var _zoom := 0
 var _seq := 0
 var _generation := 0
@@ -315,9 +317,13 @@ func receive(frame: Dictionary) -> void:
 		var cols: int = frame.cols
 		var rows: int = frame.rows
 		grid_size = Vector2i(cols, rows)
-		var unit := maxi(160, maxi(ceili(cols * 11.0 / 16), ceili(rows * 22.0 / 9)))
+		# Round up to whole rows. Reserve the side bearings in the texture too,
+		# so even overhanging ink is painted before the glass samples it.
+		_width_rows = ceili(cols * WIDTH_PADDING * BLOCK.y / BLOCK.x)
+		var texture_rows := maxi(rows, _width_rows)
+		var unit := maxi(160, ceili(texture_rows * 22.0 / 9))
 		size = Vector2i(16, 9) * unit
-		var width := floori(minf(size.x / float(cols), size.y / (2.0 * rows)))
+		var width := floori(size.y / (2.0 * texture_rows))
 		cell_size = Vector2i(width, width * 2)
 		var px := roundi(cell_size.x / 0.6)
 		var adv := _fonts[0].get_char_size(65, px).x
@@ -400,27 +406,21 @@ func source(window: Rect2i) -> Rect2:
 func frame_monitor(zoom := 0) -> void:
 	if grid_size == Vector2i.ZERO:
 		return
-	var blocks := Vector2(grid_size) / Vector2(BLOCK)
-	var fit := maxf(blocks.x, blocks.y)
-	var base := minf(4, minf(blocks.x, blocks.y))
-	# Keep near-16:9 terminals intact. Otherwise fill the short axis and
-	# round the cropped one up so any padding falls outside the grid.
-	if fit <= 4 and base >= fit * 0.9:
-		base = fit
-	var zoom_out := 0 if base == fit else ceili(fit) - floori(base)
-	_zoom = clampi(_zoom + zoom, -zoom_out, ceili(base) - 1)
-	var level := base
-	if _zoom != 0:
-		level = (ceilf(base) if _zoom > 0 else floorf(base)) - _zoom
-	var span := Vector2i((Vector2(BLOCK) * level).ceil()).min(grid_size)
-	monitor.layout(grid_size, span, prompt())
-	if span == grid_size:
-		_glass.uv1_offset = Vector3.ZERO
-		_glass.uv1_scale = Vector3.ONE
-		return
+	var blocks := ceili(grid_size.x / float(BLOCK.x))
+	var fit_rows := maxi(grid_size.y, _width_rows)
+	var zoom_out := ceili((fit_rows - _width_rows) / float(BLOCK.y))
+	_zoom = clampi(_zoom + zoom, -zoom_out, blocks - 1)
+	# Fit the padded width by default. Only an explicit zoom-in crops columns.
+	var rows := mini(_width_rows - _zoom * BLOCK.y, fit_rows)
+	var span := Vector2i(grid_size.x, rows)
+	if _zoom > 0:
+		span = BLOCK * (blocks - _zoom)
+		rows = span.y
+	monitor.layout(grid_size, span.min(grid_size), prompt())
 	var region := source(monitor.window)
-	var extent := Vector2(BLOCK * cell_size) * maxf(span.x / float(BLOCK.x), span.y / float(BLOCK.y))
-	var offset := (region.get_center() - extent * 0.5) / Vector2(size)
+	var extent := Vector2(BLOCK * cell_size) * (rows / float(BLOCK.y))
+	# The pixel-aligned grid origin can put an odd-width line half a pixel left of center.
+	var offset := (region.get_center() - extent * 0.5).maxf(0) / Vector2(size)
 	var scale := extent / Vector2(size)
 	_glass.uv1_offset = Vector3(offset.x, offset.y, 0)
 	_glass.uv1_scale = Vector3(scale.x, scale.y, 1)
