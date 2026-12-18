@@ -10,6 +10,8 @@ var _streams: Dictionary[String, AudioStreamWAV] = {}
 var _hover := AudioStreamPlayer.new()
 var _player := AudioStreamPlayer.new()
 var _caption := Label.new()
+var _reticle := Control.new()
+var _action := Label.new()
 var _hide := Timer.new()
 var _prefs: Comfort
 
@@ -31,6 +33,21 @@ func setup(prefs: Comfort) -> void:
 	_player.volume_db = -16
 	var layer := CanvasLayer.new()
 	add_child(layer)
+	layer.add_child(_reticle)
+	_reticle.name = "Reticle"
+	_reticle.hide()
+	_reticle.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_reticle.set_anchors_and_offsets_preset(Control.PRESET_CENTER)
+	_reticle.draw.connect(func() -> void:
+		_reticle.draw_circle(Vector2.ZERO, 3.5, Color("101b20aa"), true, -1, true)
+		_reticle.draw_circle(Vector2.ZERO, 2, Color("fff0cc"), true, -1, true))
+	_reticle.add_child(_action)
+	_action.name = "Action"
+	_action.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_action.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_action.position.y = 14
+	_action.modulate = Color("fff0cc")
+	_action.add_theme_constant_override("outline_size", 5)
 	layer.add_child(_caption)
 	_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -42,6 +59,14 @@ func setup(prefs: Comfort) -> void:
 	add_child(_hide)
 	_hide.one_shot = true
 	_hide.timeout.connect(_caption.hide)
+
+
+func aim(roaming: bool, action: String) -> void:
+	_reticle.visible = roaming
+	_action.visible = not action.is_empty()
+	if _action.visible:
+		var code: Key = _prefs.keys.interact
+		_action.text = OS.get_keycode_string(code) + " · " + action
 
 
 func play(cue: String) -> void:

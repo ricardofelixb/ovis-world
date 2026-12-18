@@ -8,6 +8,7 @@ signal unfocused
 
 var bounds: AABB
 var approach: Vector3
+var action: String
 var _surfaces: Array[MeshInstance3D] = []
 var _plate: Node3D
 var _rest: float

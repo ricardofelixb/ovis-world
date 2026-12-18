@@ -1,0 +1,157 @@
+extends "res://tests/interaction/keyboard-only.gd"
+
+const Peer = preload("speech-interrupt.gd").Peer
+var peer := Peer.new()
+var rendered := DisplayServer.get_name() != "headless"
+
+
+func _motion(delta: Vector2) -> void:
+	var mouse := InputEventMouseMotion.new()
+	mouse.screen_relative = delta
+	root.push_input(mouse)
+
+
+func _cursor(roaming: bool, prompt := "") -> void:
+	if rendered:
+		assert(Input.mouse_mode == (Input.MOUSE_MODE_CAPTURED if roaming else Input.MOUSE_MODE_VISIBLE))
+	var dot := controls.feedback.find_child("Reticle", true, false) as Control
+	var label := controls.feedback.find_child("Action", true, false) as Label
+	assert(dot.is_visible_in_tree() == roaming)
+	assert(label.is_visible_in_tree() == (not prompt.is_empty()))
+	if prompt:
+		assert(label.text == prompt, label.text)
+
+
+func _run() -> void:
+	var session := root.get_node("Session") as SessionState
+	peer.mirror = session.mirror
+	peer.state = Peer.State.READY
+	session.link = peer
+	var loader := Loader.new()
+	root.add_child(loader)
+	var card := Card.new()
+	card.hide()
+	root.add_child(card)
+	loader.switch_to(&"meridian")
+	var board := loader.binder.board
+	var calls: Array[String] = []
+	board.called.connect(func(key: String) -> void: calls.append(key))
+	session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":{"m":{"drive":true}}, "agents":{
+		"a":{"key":"a", "label":"Atlas", "attention":"working"},
+		"b":{"key":"b", "label":"Beryl", "attention":"working", "machineId":"m", "terminalId":"t",
+		"paneId":"p", "agentKind":"pi", "freshness":"live"}}})
+	controls = Desktop.new()
+	loader.world.add_child(controls)
+	controls.setup(loader.world, loader.user, card, board)
+	controls.set_physics_process(false)
+	for frame in 6:
+		await physics_frame
+		await process_frame
+	var eye := controls.walk.eye
+	_motion(Vector2(20, 40))
+	assert(eye.rotation == Vector3.ZERO and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE)
+	for tick in 240:
+		controls.advance(1.0 / 60)
+	session.comfort.values.sensitivity = 200
+	session.comfort.values.invert_y = true
+	_motion(Vector2(20, 40))
+	assert(eye.rotation.is_equal_approx(Vector3(0.2, -0.1, 0)), "free look with sensitivity and inversion")
+	controls.advance(0.016)
+	_cursor(true)
+	_press(KEY_E, JOY_BUTTON_A)
+	assert(not controls.walk.moving)
+	eye.rotation = Vector3.ZERO
+	controls.advance(0.016)
+	_cursor(true, "E · Browse agents")
+	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+	controls.advance(0.016)
+	assert(controls.pointer.current == controls._desk, "gaze cannot take first Tab or interrupt its turn")
+	_motion(Vector2(-20, 0))
+	eye.rotation = Vector3.ZERO
+	controls.advance(0.016)
+	controls.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_motion(Vector2(20, 40))
+	controls.advance(0.016)
+	_cursor(false)
+	assert(eye.rotation == Vector3.ZERO)
+	controls.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+	controls.advance(0.016)
+	_cursor(true, "E · Browse agents")
+	_hold(KEY_W, JOY_AXIS_LEFT_Y, 45)
+	_hold(KEY_D, JOY_AXIS_LEFT_X, 75)
+	_cursor(true)
+	_hold(KEY_A, JOY_AXIS_LEFT_X, 75)
+	_cursor(true, "E · Browse agents")
+	_press(KEY_E, JOY_BUTTON_A)
+	_motion(Vector2(500, 0)) # Look away during the approach.
+	_finish()
+	for tick in 60:
+		controls.advance(1.0 / 60)
+	_cursor(false)
+	assert(eye.is_position_in_frustum(board.global_position), "board must be usable when the cursor unlocks")
+	var facing := eye.rotation
+	_motion(Vector2(20, 40))
+	assert(eye.rotation == facing)
+	_click(eye.unproject_position(board.to_global(Vector3(0, 0.05, 0))), MOUSE_BUTTON_LEFT)
+	assert(calls == ["b"], "free pointer calls the clicked row exactly once")
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	controls.advance(0.016)
+	eye.look_at(controls._panel.bounds.get_center())
+	controls.advance(0.016)
+	_cursor(true, "E · Settings")
+	_click(Vector2.ZERO if rendered else eye.unproject_position(controls._panel.bounds.get_center()), MOUSE_BUTTON_LEFT)
+	_finish()
+	assert(card.visible)
+	_cursor(false)
+	assert(session.comfort.remap("interact", KEY_F))
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	var floor_point := Vector3(0, 0, 0.35)
+	eye.look_at(floor_point)
+	controls.advance(0.016)
+	_cursor(true)
+	_click(Vector2.ZERO if rendered else eye.unproject_position(floor_point), MOUSE_BUTTON_LEFT)
+	_finish()
+	assert(loader.user.position.distance_to(floor_point) < 0.01)
+	eye.look_at(controls._desk.bounds.get_center())
+	controls.advance(0.016)
+	_cursor(true, "F · Sit down")
+	assert(session.comfort.remap("interact", KEY_E))
+	for code: Key in [KEY_E, KEY_ENTER]:
+		var key := InputEventKey.new()
+		key.keycode = code
+		key.unicode = 101 if code == KEY_E else 13
+		key.pressed = true
+		root.push_input(key)
+		_finish()
+		assert(controls.walk.seated and peer.frames[-1].type == "terminal.begin")
+		_cursor(false)
+		peer.received.emit({"type":"terminal.state", "agent_key":"b", "ready":true, "input_id":"grant"})
+		key.echo = true
+		root.push_input(key)
+		key.echo = false
+		key.pressed = false
+		root.push_input(key)
+		assert(peer.frames[-1].type == "terminal.begin", "no held activation key in TUI")
+		for letter: Key in [KEY_E, KEY_F]:
+			key.pressed = true
+			key.keycode = letter
+			key.unicode = letter + 32
+			root.push_input(key)
+			key.pressed = false
+			root.push_input(key)
+			assert(peer.frames[-1].text == String.chr(key.unicode))
+		var before := eye.rotation
+		_motion(Vector2(20, 40))
+		assert(eye.rotation == before and not controls.walk.moving)
+		controls.terminal.close()
+		_press(KEY_E, JOY_BUTTON_A)
+		assert(peer.frames[-1].type == "terminal.end" and controls.walk.seated)
+		_press(KEY_ESCAPE, JOY_BUTTON_B)
+		for tick in 60:
+			controls.advance(1.0 / 60)
+		_cursor(true, "E · Sit down")
+	controls.free()
+	assert(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE)
+	await create_timer(0.3).timeout
+	print("Free look → board → settings → floor → desk → terminal → exit")
+	quit()
