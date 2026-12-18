@@ -43,7 +43,7 @@ tasks:
     description: "Repo hygiene: .gitattributes with LFS, .gitignore, doctor, check, ADRs"
     verify: "tools/check.sh foundation"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [foundation, tooling]

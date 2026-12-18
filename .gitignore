@@ -3,6 +3,8 @@
 /companion/node_modules/
 /companion/vendor/
 /review/out/
+/config.json
+/companion/config.json
 .env
 .env.*
 *.local.json
