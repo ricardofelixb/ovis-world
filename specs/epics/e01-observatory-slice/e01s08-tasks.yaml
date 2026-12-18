@@ -19,7 +19,7 @@ tasks:
     description: "Lightmap UV2 checks"
     verify: "blender --background art/samples/sample_desk.blend --python art/pipeline/lightmap_uv.py -- --check"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [art-pipeline, licensing]

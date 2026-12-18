@@ -14,7 +14,7 @@ for source in "${sources[@]}"; do
     path=${source#art/}
     base=assets/${path%.blend}
     blender --background --factory-startup --disable-autoexec "$source" --python-exit-code 1 \
-        --python art/pipeline/export_glb.py -- --out "$tmp/$base.glb"
+        --python art/pipeline/export_glb.py --python art/pipeline/lightmap_uv.py -- --out "$tmp/$base.glb"
     for ext in glb json; do
         if [[ ${1:-} == --write ]]; then
             install -Dm644 "$tmp/$base.$ext" "$base.$ext"
