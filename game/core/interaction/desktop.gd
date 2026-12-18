@@ -65,6 +65,9 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	var updates := preload("lead_updates.gd").new()
 	add_child(updates)
 	updates.setup(_session)
+	var notice := preload("lead_notice.gd").new()
+	add_child(notice)
+	notice.setup(_session, updates)
 	var sky := room.get_node_or_null("Atmosphere")
 	if sky:
 		audio = AudioDirector.new()
