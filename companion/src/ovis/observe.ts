@@ -1,5 +1,11 @@
 import { createHttpTransport, OvisChannel, type HttpTransportOptions } from "@ovis/sdk/core";
 import { wsEventsPath } from "@ovis/protocol/machines";
+import type { ServerMessage } from "./protocol";
+
+interface Peer {
+  frame(socket: OvisChannel, frame: ServerMessage): void;
+  closed(): void;
+}
 
 interface Screen {
   geometry(cols: number, rows: number): void;
@@ -8,7 +14,7 @@ interface Screen {
 }
 
 // A channel belongs to exactly one attachment. No frames survive its connection.
-export function observePane(config: HttpTransportOptions, target: { machineId: string; paneId: string }, screen: Screen) {
+export function observePane(config: HttpTransportOptions, target: { machineId: string; paneId: string }, screen: Screen, peer?: Peer) {
   const transport = createHttpTransport(config);
   const path = wsEventsPath(target.machineId);
   const pane_id = target.paneId;
@@ -21,6 +27,7 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
     clearTimeout(timer);
     const old = channel;
     channel = undefined;
+    peer?.closed();
     try {
       if (attached) old?.send({ type: "detach", pane_id });
     } catch { /* Transport already gone. */ }
@@ -44,6 +51,10 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
         },
         frame(frame) {
           try {
+            if (frame.type !== "role-ack" || attached) {
+              peer?.frame(socket, frame);
+              if (peer && frame.type === "role-ack") return;
+            }
             if (frame.type === "error") return unavailable();
             if (frame.type === "snapshot") {
               grid = frame.snapshot.panes.find(p => p.pane_id === pane_id)?.grid ?? grid;
