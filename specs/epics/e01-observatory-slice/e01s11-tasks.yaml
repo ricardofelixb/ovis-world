@@ -1,0 +1,41 @@
+story_id: e01s11
+story: e01s11
+title: "The Reading Room hero desk"
+spec: e01s11-reading-room-desk.md
+status: failing
+bcps: 5
+delta: ADDED
+depends_on: [e01s09]
+tasks:
+  - id: e01s11t01
+    description: "Desk set modelled and exported within budget"
+    verify: "tools/assets-check.sh"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: [art, hero-asset]
+  - id: e01s11t02
+    description: "Desk scene with sockets and monitor size"
+    verify: "tools/godot-test.sh game/tests/desk"
+    risk: P2
+    status: failing
+    allure:
+      severity: normal
+      categories: [art, hero-asset]
+  - id: e01s11t03
+    description: "Close-up materials and lighting"
+    verify: "tools/shots.sh desk-closeups --preset high"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: [art, hero-asset]
+  - id: e01s11t04
+    description: "Agent close-up art inspection record"
+    verify: "tools/review-check.sh review/approvals/e01s11-desk-closeups.yaml"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: [art, hero-asset]

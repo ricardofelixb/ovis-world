@@ -1,0 +1,49 @@
+story_id: e01s10
+story: e01s10
+title: "Living city, real-time day/night and atmospheric weather"
+spec: e01s10-city-time-weather.md
+status: failing
+bcps: 7
+delta: ADDED
+depends_on: [e01s09]
+tasks:
+  - id: e01s10t01
+    description: "Time-of-day driver"
+    verify: "tools/godot-test.sh game/tests/time_weather"
+    risk: P2
+    status: failing
+    allure:
+      severity: normal
+      categories: [art, atmosphere]
+  - id: e01s10t02
+    description: "Procedural living city"
+    verify: "tools/shots.sh city --preset high"
+    risk: P2
+    status: failing
+    allure:
+      severity: normal
+      categories: [art, atmosphere]
+  - id: e01s10t03
+    description: "Day/night lightmap sets with hitch-free swap"
+    verify: "tools/perf.sh --preset high --res 2560x1440 --path dusk-transition"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: [art, atmosphere]
+  - id: e01s10t04
+    description: "Weather states and rain on glass"
+    verify: "tools/shots.sh time-weather --preset high"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: [art, atmosphere]
+  - id: e01s10t05
+    description: "Signed review of time and weather"
+    verify: "tools/review-check.sh review/approvals/e01s10-time-weather.yaml"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: [art, atmosphere]

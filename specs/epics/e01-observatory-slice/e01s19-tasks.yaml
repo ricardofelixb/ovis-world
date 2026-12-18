@@ -1,0 +1,49 @@
+story_id: e01s19
+story: e01s19
+title: "Spoken spatial reply through Ovis speech and speech interruption"
+spec: e01s19-spoken-reply-interruption.md
+status: failing
+bcps: 6
+delta: ADDED
+depends_on: [e01s13, e01s17, e01s18]
+tasks:
+  - id: e01s19t01
+    description: "Reply follower and sentence queue"
+    verify: "bun test --cwd companion test/voice/reply.test.ts"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: [voice, audio, character]
+  - id: e01s19t02
+    description: "Spatial speaker, captions, mouth"
+    verify: "tools/godot-test.sh game/tests/speaker"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: [voice, audio, character]
+  - id: e01s19t03
+    description: "Speech interruption only"
+    verify: "tools/integration.sh speech-interrupt"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: [voice, audio, character]
+  - id: e01s19t04
+    description: "Speech latency"
+    verify: "tools/latency-trace.sh speech"
+    risk: P2
+    status: failing
+    allure:
+      severity: normal
+      categories: [voice, audio, character]
+  - id: e01s19t05
+    description: "Agent live voice inspection record"
+    verify: "tools/review-check.sh review/approvals/e01s19-voice.yaml"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: [voice, audio, character]

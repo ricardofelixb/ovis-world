@@ -1,0 +1,73 @@
+story_id: e01s18
+story: e01s18
+title: "Push-to-talk dictation (Ovis or offline) and an explicitly confirmed targeted send"
+spec: e01s18-dictation-confirmed-send.md
+status: failing
+bcps: 8
+delta: ADDED
+depends_on: [e01s03, e01s04, e01s15, e01s16]
+tasks:
+  - id: e01s18t01
+    description: "Push-to-talk capture and indicator"
+    verify: "tools/godot-test.sh game/tests/voice"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: [voice, ovis-integration, safety]
+  - id: e01s18t02
+    description: "Dictation client and errors"
+    verify: "bun test --cwd companion test/voice"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: [voice, ovis-integration, safety]
+  - id: e01s18t03
+    description: "Offline speech fallback through companion/local-stt"
+    verify: "bun test --cwd companion test/voice/stt.test.ts"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: [voice, ovis-integration, safety]
+  - id: e01s18t04
+    description: "Confirm and prompt cards"
+    verify: "tools/godot-test.sh game/tests/cards"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: [voice, ovis-integration, safety]
+  - id: e01s18t05
+    description: "Targeted, confirmed, never-retried send"
+    verify: "bun test --cwd companion test/ovis/send.test.ts"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: [voice, ovis-integration, safety]
+  - id: e01s18t06
+    description: "Send error and unconfirmed identity scenarios"
+    verify: "tools/integration.sh send-errors unconfirmed-identity"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: [voice, ovis-integration, safety]
+  - id: e01s18t07
+    description: "Pending prompt scenario"
+    verify: "tools/integration.sh prompt-card"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: [voice, ovis-integration, safety]
+  - id: e01s18t08
+    description: "Agent-run first live exchange record"
+    verify: "tools/review-check.sh review/approvals/e01s18-live-send.yaml"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: [voice, ovis-integration, safety]

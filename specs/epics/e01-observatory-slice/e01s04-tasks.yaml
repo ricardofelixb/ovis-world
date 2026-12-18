@@ -1,0 +1,49 @@
+story_id: e01s04
+story: e01s04
+title: "Versioned loopback IPC v1 and game-owned companion lifecycle"
+spec: e01s04-ipc-v1-lifecycle.md
+status: failing
+bcps: 6
+delta: ADDED
+depends_on: [e01s03]
+tasks:
+  - id: e01s04t01
+    description: "IPC v1 schemas and golden examples"
+    verify: "bun test --cwd companion test/ipc/schemas.test.ts"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: [ipc, lifecycle]
+  - id: e01s04t02
+    description: "Companion IPC server"
+    verify: "bun test --cwd companion test/ipc/server.test.ts"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: [ipc, lifecycle]
+  - id: e01s04t03
+    description: "Godot link and mirror"
+    verify: "tools/godot-test.sh game/tests/link"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: [ipc, lifecycle]
+  - id: e01s04t04
+    description: "Platform launcher and respawn"
+    verify: "tools/godot-test.sh game/tests/platform"
+    risk: P2
+    status: failing
+    allure:
+      severity: normal
+      categories: [ipc, lifecycle]
+  - id: e01s04t05
+    description: "Lifecycle integration: closing leaves agents working"
+    verify: "tools/integration.sh lifecycle"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: [ipc, lifecycle]

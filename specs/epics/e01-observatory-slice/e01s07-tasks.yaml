@@ -1,0 +1,49 @@
+story_id: e01s07
+story: e01s07
+title: "Desktop graphics presets, frame-timing benchmark and portability checks"
+spec: e01s07-presets-perf-portability.md
+status: failing
+bcps: 6
+delta: ADDED
+depends_on: [e01s05]
+tasks:
+  - id: e01s07t01
+    description: "Graphics presets as data with persistence"
+    verify: "tools/godot-test.sh game/tests/settings"
+    risk: P2
+    status: failing
+    allure:
+      severity: normal
+      categories: [performance, portability]
+  - id: e01s07t02
+    description: "Frame-time bench at fixed resolutions"
+    verify: "tools/perf.sh --world testbench --preset high --res 1920x1080 --path orbit"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: [performance, portability]
+  - id: e01s07t03
+    description: "Budgets comparison"
+    verify: "tools/perf-compare.sh review/perf/budgets.yaml"
+    risk: P2
+    status: failing
+    allure:
+      severity: normal
+      categories: [performance, portability]
+  - id: e01s07t04
+    description: "Export presets for three desktop OSes"
+    verify: "tools/portability-check.sh --exports"
+    risk: P2
+    status: failing
+    allure:
+      severity: normal
+      categories: [performance, portability]
+  - id: e01s07t05
+    description: "OS code isolation and companion cross builds"
+    verify: "tools/portability-check.sh"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: [performance, portability]
