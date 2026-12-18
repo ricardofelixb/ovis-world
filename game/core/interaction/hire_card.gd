@@ -23,6 +23,7 @@ var _identifier := RegEx.create_from_string(r"^[A-Za-z0-9_.:-]{1,128}\z")
 var _controls := RegEx.create_from_string(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 var _panel := PanelContainer.new()
 var _address := Label.new()
+var _title := Label.new()
 var _status := Label.new()
 var _form := VBoxContainer.new()
 var _machine := OptionButton.new()
@@ -32,6 +33,7 @@ var _task := LineEdit.new()
 var _hire := Button.new()
 var _close := Button.new()
 var _notice := Label.new()
+var _dismiss := Timer.new()
 
 
 func setup(session: SessionState, binder: Binder) -> void:
@@ -52,6 +54,7 @@ func setup(session: SessionState, binder: Binder) -> void:
 	_hire.pressed.connect(_confirm)
 	_close.pressed.connect(close)
 	get_viewport().size_changed.connect(_resize)
+	_resize()
 
 
 func open(stamp: Array) -> void:
@@ -281,7 +284,7 @@ func _wait(message: String) -> void:
 func _flash(message: String) -> void:
 	_notice.text = message
 	_notice.show()
-	(_notice.get_child(0) as Timer).start(8)
+	_dismiss.start(8)
 
 
 func _box(fill: Color, edge: Color, margin: int) -> StyleBoxFlat:
@@ -307,11 +310,9 @@ func _build() -> void:
 	column.add_theme_constant_override("separation", 12)
 	column.add_child(_address)
 	_address.modulate = Palette.BRASS
-	var title := Label.new()
-	title.text = "Hire agent"
-	title.modulate = Palette.IVORY
-	title.name = "Heading"
-	column.add_child(title)
+	_title.text = "Hire agent"
+	_title.modulate = Palette.IVORY
+	column.add_child(_title)
 	column.add_child(HSeparator.new())
 	var scroll := ScrollContainer.new()
 	scroll.follow_focus = true
@@ -339,6 +340,9 @@ func _build() -> void:
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		button.add_theme_stylebox_override("normal", _box(Palette.BRASS if button == _hire else Color("253b40"), Palette.RIM, 10))
 	_hire.add_theme_color_override("font_color", Palette.INK)
+	_hire.add_theme_color_override("font_focus_color", Palette.INK)
+	_hire.add_theme_color_override("font_hover_color", Palette.INK)
+	_hire.add_theme_stylebox_override("hover", _box(Palette.IVORY, Palette.RIM, 10))
 	var notices := CanvasLayer.new()
 	add_child(notices)
 	notices.layer = 3
@@ -348,10 +352,9 @@ func _build() -> void:
 	_notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_notice.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_notice.add_theme_stylebox_override("normal", _box(Palette.INK, Palette.RIM, 12))
-	var timer := Timer.new()
-	_notice.add_child(timer)
-	timer.one_shot = true
-	timer.timeout.connect(_notice.hide)
+	_notice.add_child(_dismiss)
+	_dismiss.one_shot = true
+	_dismiss.timeout.connect(_notice.hide)
 
 
 func _field(title: String, field: Control) -> void:
@@ -374,9 +377,9 @@ func _resize() -> void:
 	var zoom := minf(_session.comfort.number("card_scale") / 100.0, maxf(1, minf(screen.x / 440, screen.y / 480)))
 	_panel.theme.default_font_size = roundi(17 * zoom)
 	_address.add_theme_font_size_override("font_size", roundi(13 * zoom))
-	(_panel.find_child("Heading", true, false) as Label).add_theme_font_size_override("font_size", roundi(28 * zoom))
+	_title.add_theme_font_size_override("font_size", roundi(28 * zoom))
 	var bounds := Vector2(520 * zoom, (610 if _form.visible else 265) * zoom).min(screen - Vector2.ONE * 32)
-	# Measure wrapped text at the available width even before the first layout.
-	_status.size.x = bounds.x - 48
+	# Measure wrapped text at the available width before the first layout.
+	_status.size.x = maxf(1, bounds.x - 48)
 	_panel.size = bounds
 	_panel.position = ((screen - _panel.size) / 2).round()
