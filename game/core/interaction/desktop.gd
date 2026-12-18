@@ -8,6 +8,7 @@ const Board = preload("res://core/presentation/operations_board.gd")
 var pointer := Pointer.new()
 var walk := preload("walk.gd").new()
 var _fade := preload("travel_fade.gd").new()
+var _ride := preload("res://core/arrival/floor_transition.gd").new()
 var lift := preload("res://core/arrival/lift.gd").new()
 var feedback := preload("feedback.gd").new()
 var audio: AudioDirector
@@ -47,6 +48,11 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	walk.arrived.connect(_arrived)
 	add_child(_fade)
 	_fade.covered.connect(_visit)
+	add_child(_ride)
+	_ride.arrived.connect(func() -> void:
+		if audio:
+			audio.lift_opened()
+		_announce_floor())
 	_session.link.state_changed.connect(_interrupt_visit)
 	_prefs.changed.connect(_interrupt_visit)
 	walk.duck_changed.connect(_prefs.mix)
@@ -123,8 +129,9 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 func _travel(number: int) -> void:
 	_cancel()
 	pointer.select(null)
-	_binder.travel(number)
-	_announce_floor()
+	walk.stop()
+	_drag = false
+	_ride.start(_binder, number, _session.reduced_motion)
 
 
 func _announce_floor() -> void:
@@ -262,6 +269,10 @@ func advance(delta: float) -> void:
 			_announce_floor()
 			_sync_cursor()
 		return
+	if _ride.visible:
+		_ride.advance(delta)
+		_sync_cursor()
+		return
 	if _fade.visible:
 		_fade.advance(delta)
 		_sync_cursor()
@@ -305,6 +316,7 @@ func _look(amount: Vector2) -> void:
 
 
 func _cancel() -> void:
+	_ride.hide()
 	_fade.hide()
 	_playing = true
 	_aim = null
@@ -415,7 +427,7 @@ func _action_target() -> Target:
 func _sync_cursor() -> void:
 	if not is_inside_tree():
 		return
-	var roam := _focused and lift.done and walk.standing and not _card.visible and not hire.visible and not pointer.active
+	var roam := _focused and lift.done and not _ride.visible and walk.standing and not _card.visible and not hire.visible and not pointer.active
 	# Embedded views have their own pointer, never lock the host window.
 	var capture := roam and get_viewport() == get_window() and get_window().has_focus()
 	if capture != _captured:
@@ -430,7 +442,7 @@ func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		_focused = false
 		_drag = false
-		if picker.visible or walk.moving or _fade.visible:
+		if picker.visible or walk.moving or _fade.visible or _ride.visible:
 			picker.close()
 			_cancel()
 		walk.stop()
@@ -457,6 +469,12 @@ func _input(event: InputEvent) -> void:
 func _handle(event: InputEvent) -> bool:
 	var back := event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out")
 	var settings := event.is_action_pressed("settings")
+	if _ride.visible:
+		if back or settings:
+			_cancel()
+			if settings:
+				_card.show()
+		return true
 	# A grant may already be live while the destination is still obscured.
 	if _fade.visible and not (back or settings):
 		return true
