@@ -1,6 +1,7 @@
 extends Node3D
 
 const SessionState = preload("res://core/session.gd")
+const AudioDirector = preload("res://core/audio/audio_director.gd")
 const Target = preload("interactable.gd")
 const Pointer = preload("pointer.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
@@ -8,6 +9,7 @@ var pointer := Pointer.new()
 var walk := preload("walk.gd").new()
 var lift := preload("res://core/arrival/lift.gd").new()
 var feedback := preload("feedback.gd").new()
+var audio: AudioDirector
 var _card: CanvasLayer
 var _board: Board
 var _desk: Target
@@ -37,7 +39,16 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, board: Board) -> v
 	add_child(feedback)
 	feedback.setup(_prefs)
 	add_child(lift)
-	lift.opened.connect(feedback.play.bind("lift"))
+	var sky := room.get_node_or_null("Atmosphere")
+	if sky:
+		audio = AudioDirector.new()
+		audio.name = "AudioDirector"
+		add_child(audio)
+		var weather: AudioDirector.Weather = sky.get("weather")
+		var clock: AudioDirector.TimeOfDay = sky.get("clock")
+		audio.mount(room, weather, clock)
+		audio.bind_events(_session, board, feedback.caption)
+		lift.opened.connect(audio.lift_opened)
 	lift.start(room, user, walk.eye, _session.link)
 	var hero := room.find_child("HeroDesk", true, false) as Node3D
 	if hero:
@@ -63,6 +74,7 @@ func _target(center: Vector3, size: Vector3, approach: Vector3) -> Target:
 	var target := Target.new(center, size)
 	target.approach = approach
 	target.activated.connect(_activate)
+	target.hovered.connect(feedback.hover)
 	pointer.targets.append(target)
 	return target
 

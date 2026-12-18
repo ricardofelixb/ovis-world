@@ -115,10 +115,6 @@ func _bind() -> void:
 func mix(duck: float = 0.0) -> void:
 	for bus: String in ["Master", "Ambience", "Voice"]:
 		var index := AudioServer.get_bus_index(bus)
-		if index == -1:
-			index = AudioServer.bus_count
-			AudioServer.add_bus()
-			AudioServer.set_bus_name(index, bus)
 		var volume: int = values[bus.to_lower()]
 		var gain := volume / 100.0
 		var db := linear_to_db(maxf(gain, 0.00001))

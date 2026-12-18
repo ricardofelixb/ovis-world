@@ -42,6 +42,21 @@ game/core/terminal/JetBrainsMono-Regular.ttf:
   retrieved: 2026-12-17
   sha256: a0bf60ef0f83c5ed4d7a75d45838548b1f6873372dfac88f71804491898d138f
 
+# Original mono stems from art/audio/meridian/render.py, see the adjacent README.
+game/core/audio/stems/attention_bell.wav: {original: true, sha256: f02c01fc4eb864cbce6e314dd57892229baa8b6b27ea62cf5e9cb73dc71e4132}
+game/core/audio/stems/completion_chirp.wav: {original: true, sha256: 90789ad51559640a8b8fed033d8bdb4581f5c2a19a45d6176da82470bd791583}
+game/core/audio/stems/distant_city.ogg: {original: true, sha256: 87b2e00f6c67c946525d0a55c2438fb0cc31fcd9ffe3b1d16e1a65819a4b1102}
+game/core/audio/stems/key_1.wav: {original: true, sha256: c7a3b3e73e0f4dac3b777ac131ee0d2349e982518e94e1dc27935db73f9e371f}
+game/core/audio/stems/key_2.wav: {original: true, sha256: e5fe42be629baf29f3c23acc8cf454ff7ca8b49f7aa262765b3e5d8a68b85ce9}
+game/core/audio/stems/key_3.wav: {original: true, sha256: 84ded00ba21a605c9a8695e86497202ce987787519d2d867026f7a7ed6275c6a}
+game/core/audio/stems/key_4.wav: {original: true, sha256: eb64a9537bcb57a4ee0ca9a85d6e35f6faba61208bd6b8410f7c5081d8b196cd}
+game/core/audio/stems/lift_chime.wav: {original: true, sha256: cdb255170fbb8fef7a821074abed83b5aa05f5faa66477df62a14ae293ae8564}
+game/core/audio/stems/passing_train.wav: {original: true, sha256: bb8a6ee76599e84152147070e3aa375ac64da194b79022e3dce9738e13837592}
+game/core/audio/stems/rain_glass.ogg: {original: true, sha256: 7d853e51dc0312e6055150ec3a6de531db524caf585e440de5018724b5a1e975}
+game/core/audio/stems/room_hvac.ogg: {original: true, sha256: 9b4ee422d1fad593f77afd3f78d3f2fcb115411c5f7389609171d82b391ab7bb}
+game/core/audio/stems/server_fans.ogg: {original: true, sha256: d21b4d5fbe9453b0631f817c507349727f5f280d887be2a2e05bbcb572e0fc41}
+game/core/audio/stems/split_flap.wav: {original: true, sha256: 77241699ad2cc3350fad99bd696fc0f45ec62c0c190982ac8378412eb63abe23}
+
 # Optional procedural Godot outputs. Measurements from art/botany/README.md
 # and art/finishes/MANIFEST.md apply only to these exact bytes.
 game/decor/botany/olive.res: {original: true, tris: 65820, sha256: f3426a6f072aff059359e20452f15ad4d2c63f8aad818a59dea9eddba1108336}
