@@ -1,6 +1,17 @@
 import { isDeepStrictEqual } from "node:util";
 import { newEngine, type EngineCursor, type GhosttyRun } from "../ovis/ghostty";
 
+import { insertTextProblem } from "../ovis/protocol";
+import type { TerminalKey } from "./input";
+
+const named = new Map(Object.entries({
+  Enter: "ENTER", Tab: "TAB", Backspace: "BACKSPACE", Delete: "DELETE", Insert: "INSERT", Home: "HOME", End: "END",
+  Left: "ARROW_LEFT", Right: "ARROW_RIGHT", Up: "ARROW_UP", Down: "ARROW_DOWN", PageUp: "PAGE_UP", PageDown: "PAGE_DOWN", Escape: "ESCAPE",
+}));
+const physical = "`1234567890-=[]\\;',./ ";
+const shifted = '~!@#$%^&*()_+{}|:"<>? ';
+const codes = "BACKQUOTE DIGIT_1 DIGIT_2 DIGIT_3 DIGIT_4 DIGIT_5 DIGIT_6 DIGIT_7 DIGIT_8 DIGIT_9 DIGIT_0 MINUS EQUAL BRACKET_LEFT BRACKET_RIGHT BACKSLASH SEMICOLON QUOTE COMMA PERIOD SLASH SPACE".split(" ");
+
 type Cell = { text: string; width: number; fg: number | null; bg: number | null; flags: number };
 type Row = { index: number; cells: Cell[] };
 type Header = { agent_key: string; seq: number; cursor: EngineCursor };
@@ -53,6 +64,32 @@ export class TerminalScreen {
   parse(data: string) {
     this.engine!.write(this.encoder.encode(data));
     this.schedule();
+  }
+
+  scroll(lines: number) {
+    if (!this.engine || !Number.isSafeInteger(lines) || this.engine.alternate()) return;
+    const { scrollback, viewportTop } = this.engine.history();
+    const offset = lines ? Math.max(0, Math.min(scrollback, scrollback - viewportTop + lines)) : 0;
+    if (offset === scrollback - viewportTop) return;
+    this.engine.scrollFromBottom(offset);
+    this.schedule();
+  }
+
+  encode({ key, text, shift, ctrl, alt }: Pick<TerminalKey, "key" | "text" | "shift" | "ctrl" | "alt">) {
+    if (!this.engine) return;
+    if (key === "") return ctrl || alt || insertTextProblem(text) || /[\u2028\u2029]/.test(text) ? undefined : text;
+    if (text !== "") return;
+    // Ovis terminalTyping.ts overrides the terminal encoder for agent newlines and word erase.
+    if (key === "Enter" && !ctrl && !alt) return shift ? "\x1b\r" : "\r";
+    if (key === "Backspace" && ctrl && !shift && !alt) return "\x17";
+    const mods = { shift, ctrl, alt };
+    const code = named.get(key);
+    if (code) return new TextDecoder().decode(this.engine.encodeKey({ key: code, mods }));
+    if (!(ctrl || alt) || !/^[ -~]$/.test(key)) return;
+    const index = Math.max(physical.indexOf(key), shifted.indexOf(key));
+    const unshifted = physical[index] ?? key.toLowerCase();
+    return new TextDecoder().decode(this.engine.encodeKey({ key: codes[index] ?? key.toUpperCase(), mods, unshifted,
+      text: shift ? shifted[index] ?? key.toUpperCase() : unshifted }));
   }
 
   clear(message?: string) {

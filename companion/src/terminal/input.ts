@@ -1,4 +1,4 @@
-import type { SessionHandle } from "@ovis/sdk/sessions";
+import type { ConversationResponse } from "../ovis/protocol";
 import type { AgentRecord } from "../model";
 
 export type TerminalKey = {
@@ -14,7 +14,7 @@ export interface NativeEnter {
   signal: AbortSignal;
   speak: boolean;
   // Only compare a NEW user turn after this pre-Enter baseline. No evidence means no attribution.
-  evidence?: { before: Awaited<ReturnType<SessionHandle["read"]>>; matches(text: string): boolean };
+  evidence?: { before: ConversationResponse; matches(text: string): boolean };
 }
 
 export interface TerminalInput {

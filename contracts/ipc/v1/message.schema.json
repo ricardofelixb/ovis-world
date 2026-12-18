@@ -22,7 +22,7 @@
     {"properties":{"type":{"const":"world.resync"}},"required":[]},
     {"properties":{"type":{"const":"terminal.begin"},"agent_key":{"$ref":"#/definitions/key"}},"required":["agent_key"]},
     {"properties":{"type":{"const":"terminal.state"},"agent_key":{"$ref":"#/definitions/key"},"input_id":{"type":"string"},"ready":{"type":"boolean"},"message":{"type":"string"}},"required":["agent_key","input_id","ready","message"],
-      "if":{"properties":{"ready":{"const":true}}},"then":{"properties":{"input_id":{"minLength":1}}},"else":{"properties":{"input_id":{"const":""}}}},
+      "if":{"properties":{"ready":{"const":true}}},"then":{"properties":{"input_id":{"type":"string","minLength":1}}},"else":{"properties":{"input_id":{"const":""}}}},
     {"properties":{"type":{"const":"terminal.key"},"agent_key":{"$ref":"#/definitions/key"},"input_id":{"$ref":"#/definitions/key"},"key":{"type":"string"},"text":{"type":"string"},"shift":{"type":"boolean"},"ctrl":{"type":"boolean"},"alt":{"type":"boolean"},"speak":{"type":"boolean"}},"required":["agent_key","input_id","key","text","shift","ctrl","alt","speak"]},
     {"properties":{"type":{"const":"terminal.scroll"},"agent_key":{"$ref":"#/definitions/key"},"lines":{"type":"integer"}},"required":["agent_key","lines"]},
     {"properties":{"type":{"const":"terminal.end"},"agent_key":{"$ref":"#/definitions/key"}},"required":["agent_key"]},

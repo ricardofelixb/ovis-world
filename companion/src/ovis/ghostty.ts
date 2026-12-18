@@ -9,5 +9,5 @@ let wasm: WebAssembly.Module | undefined;
 export function newEngine(cols: number, rows: number) {
   wasm ??= new WebAssembly.Module(readFileSync(wasmFile));
   return new GhosttyEngine(new GhosttyModule(new WebAssembly.Instance(wasm)), cols, rows,
-    { widths: "core", images: false, scrollbackBytes: 0, events: {} });
+    { widths: "core", images: false, scrollbackBytes: 8 * 1024 * 1024, events: {} });
 }
