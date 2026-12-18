@@ -16,6 +16,16 @@ func _ready() -> void:
 - Synthetic Linux check: `tools/integration.sh lifecycle` owns its own launcher, isolated config and fake host. It loads Test Bench when present, exercises a live patch and restart, then tests both exit paths. No user config or running Ovis is required.
 - Configured discovery: the companion reads `ovis-world/config.json` under the user config directory (`$XDG_CONFIG_HOME` or `~/.config` on Linux). Set `url` and optionally `token_env` naming `OVIS_TOKEN` or `OVIS_DEVICE_TOKEN`. Without valid config, IPC still works but makes no host requests. Discovery uses passive lists and observe events only. It does not attach a terminal or submit actions.
 
+## Hire on a vacant desk
+
+After `welcome`, send `hire.options` on demand. Match `hire.catalog` by `id`. Pick a workspace and agent from the same machine. An empty catalog may include `error` of `denied` or `unavailable`. Catalogs do not change focus or the world mirror.
+
+Send `hire.create` once per confirmation. Use a fresh string `id` for each request on this link, including options. IDs use 1 to 128 ASCII letters, digits, `_`, `.`, `:` or `-`. Keep one hire request in flight. Each confirmation consumes the current catalog. Fetch new options before the next confirmation. Repeated IDs and malformed IDs are ignored. After 4,096 distinct hire requests the link refuses further hires rather than forgetting prior IDs. Omit `first_message` unless it contains text. The limit is 20,000 UTF-16 units. Tab and line breaks are allowed, other terminal controls are not.
+
+Match `hire.result` by `id`. `started` confirms the machine, workspace, agent kind and new pane. Wait for discovery to identify the live agent. `failed` means the tab survived but its agent did not start. `denied` means permission or request rejection, `unavailable` means the choice is no longer available or the companion is busy. `unknown` or link loss may mean the tab exists. Check Ovis before hiring again. Never retry or replay.
+
+For a requested message, `queued` is pending, not delivered. `held` needs attention in Ovis, `failed` means it could not be queued and `unknown` means no confirmation. Never resend via the terminal.
+
 ## Focused terminal
 
 `focus.set` starts observation. A deliberate sit sends one `terminal.begin` for the focused `agent_key`. Only a ready `terminal.state` grants a fresh `input_id`. Never persist that ID or reuse it after loss, a switch or reconnect. `terminal.end` releases input without blurring. `focus.set` with null detaches. In either mode `terminal.scroll.lines` is positive for older history, negative for newer and zero for bottom.

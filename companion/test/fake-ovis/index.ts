@@ -18,6 +18,9 @@ export async function startFakeOvis(input: string | Scenario, options: {
   silentAttach?: boolean; geometry?: { cols: number; rows: number };
   trace?: (socket: string, frame: ClientMessage | ServerMessage) => void;
   transcript?: string; offline?: () => boolean;
+  role?: () => "drive" | "watch"; machines?: () => MachineRoster;
+  agents?: (machine: string) => unknown[];
+  createTab?: (machine: string, request: Request) => Response | Promise<Response>;
 } = {}) {
   const scenario = typeof input === "string" ? await loadScenario(input) : input;
   const token = options.requireToken ? crypto.randomUUID() : undefined;
@@ -38,6 +41,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
   }
   let now = 0, cursor = 0, connection = 0;
   function machines(): MachineRoster {
+    if (options.machines) return options.machines();
     return { machines: [{ id: "local", name: "Observatory", kind: "local", state: "connected", enabled: true, error: null, snapshot: roster }] };
   }
   function send(ws: Socket, frame: ServerMessage) {
@@ -122,9 +126,22 @@ export async function startFakeOvis(input: string | Scenario, options: {
       if (token && ![ `Bearer ${token}`, `Device ${token}` ].includes(req.headers.get("authorization") ?? "")) {
         return Response.json({ error: { code: "token_required" } }, { status: 401 });
       }
+      // Ovis a422cfa0d, machine-scoped requests proxy the same routes as local.
+      const resource = /^\/api\/(?:machines\/([^/]+)\/)?(agents|session\/passive|tab\/create)$/.exec(url.pathname);
+      if (resource?.[2] === "tab/create" && req.method === "POST" && options.createTab) {
+        return options.createTab(resource[1] ?? "local", req);
+      }
+      if (resource && req.method === "GET") {
+        const id = resource[1] ?? "local";
+        if (resource[2] === "agents" && options.agents) return Response.json({ agents: options.agents(id) });
+        if (resource[2] === "session/passive" && options.machines) {
+          const snapshot = machines().machines.find(m => m.id === id)?.snapshot;
+          return snapshot ? Response.json({ snapshot }) : new Response(null, { status: 404 });
+        }
+      }
       switch (route) {
         // Ovis a422cfa0d, apps/host/routes/health-routes.ts
-        case "GET /api/health": return Response.json({ ok: true, version: "1.0.0", auth: { authenticated: true, role: "drive" } });
+        case "GET /api/health": return Response.json({ ok: true, version: "1.0.0", auth: { authenticated: true, role: options.role?.() ?? "drive" } });
         // Ovis a422cfa0d, apps/host/routes/machine-api.ts
         case "GET /api/machines": return Response.json(machines());
         // Ovis a422cfa0d, apps/host/routes/local-routes.ts
