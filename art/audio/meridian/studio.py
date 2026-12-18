@@ -1,16 +1,21 @@
 """Meridian at night. Frequencies in Hz, time in seconds, mono throughout."""
+from collections.abc import Iterator, Sequence
+
 import numpy as np
+from numpy.random import Generator
 
 
+Sound = np.ndarray
+Triple = tuple[float, float, float]
 RATE = 48000
 TAU = 2 * np.pi
 
 
-def clock(seconds):
+def clock(seconds: float) -> Sound:
     return np.arange(round(seconds * RATE)) / RATE
 
 
-def band(rng, t, center, width):
+def band(rng: Generator, t: Sound, center: float, width: float) -> Sound:
     """Unit RMS air or friction, drawn only on whole cycles of this buffer."""
     spectrum = np.zeros(len(t) // 2 + 1, complex)
     bins = min(len(spectrum), 1 + int((center + 4 * width) * len(t) / RATE))
@@ -21,7 +26,7 @@ def band(rng, t, center, width):
     return x / x.std()
 
 
-def place(track, at, sound):
+def place(track: Sound, at: float, sound: Sound) -> None:
     """Wrap tails across the join, even for drops on the last sample."""
     i = round(at * RATE) % len(track)
     n = min(len(sound), len(track) - i)
@@ -29,14 +34,14 @@ def place(track, at, sound):
     track[:len(sound)-n] += sound[n:]
 
 
-def modes(t, hz, decay, partials, attack=.0006):
+def modes(t: Sound, hz: float, decay: float, partials: Sequence[Triple], attack: float = .0006) -> Sound:
     """Impact response: each mode has its own tuning, strength and damping."""
     x = sum(gain * np.sin(TAU * hz * ratio * t) * np.exp(-t / (decay * sustain))
             for ratio, gain, sustain in partials)
     return x * (1 - np.exp(-t / attack))
 
 
-def room():
+def room() -> Sound:
     rng = np.random.default_rng(4101)
     t = clock(24)
     turn = TAU * t / 24
@@ -47,7 +52,7 @@ def room():
     return transformer + damper * duct + damper**2 * grille
 
 
-def city():
+def city() -> Sound:
     rng = np.random.default_rng(4102)
     t = clock(31)
     turn = TAU * t / 31
@@ -63,7 +68,7 @@ def city():
     return x + .08 * band(rng, t, 1030, 320)
 
 
-def servers():
+def servers() -> Sound:
     rng = np.random.default_rng(4103)
     t = clock(25)
     turn = TAU * t / 25
@@ -77,7 +82,7 @@ def servers():
     return x
 
 
-def rain():
+def rain() -> Sound:
     rng = np.random.default_rng(4104)
     t = clock(32)
     turn = TAU * t / 32
@@ -94,14 +99,14 @@ def rain():
         crown = np.sin(TAU * hz * u * (1 + 29 * u)) * np.exp(-u / .0016)
         pane = modes(u, rng.normal(413, 7), .006 + .003 * size,
                      [(1, rng.uniform(.1, .55), 1), (1.82, .34, .57), (3.41, .21, .4)])
-        drop = (crown * (1 - np.exp(-u / .00022)) + pane) * (.3 + 2.1 * size)
+        drop = (crown * (1 - np.exp(-u / .00022)) + pane) * (.3 + 2.85 * size)
         place(x, at, drop)
         if size > .65:
             place(x, at + rng.uniform(.012, .057), .31 * drop)
     return x * gust
 
 
-def train():
+def train() -> Sound:
     rng = np.random.default_rng(4105)
     t = clock(8.4)
     # Retarded time from a moving source bends both motor and rail tones.
@@ -119,14 +124,14 @@ def train():
     return np.sin(np.pi * t / 8.4) ** 2 * near * (motor + wheels + near * slip)
 
 
-def contact(rng, hz, decay):
+def contact(rng: Generator, hz: float, decay: float) -> Sound:
     t = clock(.098)
     shell = modes(t, hz, decay, [(1, 1, 1), (2.36, .67, .72), (4.18, .42, .49), (6.7, .18, .24)])
     rub = band(rng, t, 1740, 803) * np.exp(-t / .0036) * (1 - np.exp(-t / .0004))
     return shell + .45 * rub
 
 
-def key(index):
+def key(index: int) -> Sound:
     rng = np.random.default_rng(4120 + index)
     t = clock(.21)
     hz = (368, 415, 448, 319)[index]
@@ -139,7 +144,7 @@ def key(index):
     return np.tanh(1.45 * x)
 
 
-def flap():
+def flap() -> Sound:
     rng = np.random.default_rng(4106)
     x = np.zeros_like(clock(.98))
     at = .003
@@ -153,22 +158,24 @@ def flap():
     return np.tanh(x)
 
 
-def signal(notes, duration, decay, glide=0):
+def signal(notes: Sequence[Triple], duration: float, decay: float, glide: float = 0) -> Sound:
     # A family of felt-struck tines. Slightly split unisons drift apart as
     # the short, inharmonic upper modes fall away.
+    rng = np.random.default_rng(4107)
     t = clock(duration)
     x = np.zeros_like(t)
     for at, hz, gain in notes:
         u = t[:len(t) - round(at * RATE)]
         bend = u - glide * .031 * (1 - np.exp(-u / .031))
-        tine = modes(bend, hz, decay, [(1, 1, 1), (1.003, .24, .81), (2.01, .21, .61),
-                                      (2.76, .095, .28), (4.14, .055, .17)], .008)
-        felt = modes(u, 311, .016, [(1, .14, 1), (1.62, .09, .67)], .001)
+        tine = modes(bend, hz, decay, [(.5, .32, .72), (1, 1, 1), (1.003, .24, .81),
+                                      (2.01, .36, .61), (2.76, .23, .28), (4.14, .11, .17)], .008)
+        felt = modes(u, 311, .022, [(1, .22, 1), (1.62, .13, .67)], .001)
+        felt += .13 * band(rng, u, 870, 400) * np.exp(-u / .007) * (1 - np.exp(-u / .001))
         place(x, at, gain * (tine + felt))
     return x
 
 
-def library():
+def library() -> Iterator[tuple[str, Sound]]:
     yield "room_hvac.ogg", room()
     yield "distant_city.ogg", city()
     yield "server_fans.ogg", servers()
