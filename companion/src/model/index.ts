@@ -19,6 +19,7 @@ export interface RosterRow extends LiveSession {
   parent_pane_id?: string;
   changed_at?: number;
   displayLabel?: string | null;
+  workspaceLabel?: string;
 }
 
 export interface MachineRoster {
@@ -37,6 +38,7 @@ export interface AgentRecord {
   keyKind: "conv" | "term";
   machineId: string;
   workspaceId: string;
+  workspaceLabel?: string;
   paneId: string;
   terminalId: string;
   label: string;
@@ -153,6 +155,7 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
     machineId: machine.id, workspaceId, paneId, terminalId, agentKind: row.agent,
     species: speciesOf(row.agent, row.provider),
     label, target,
+    ...(target && row.workspaceLabel && { workspaceLabel: row.workspaceLabel }),
     ...(row.changed_at !== undefined && { changedAt: row.changed_at }),
     refusal: targetRefusal && { code: targetRefusal.code, message: targetRefusal.message },
     ...statusOf(row.status, pending, row.turn, row.labels),
@@ -192,8 +195,9 @@ function rollup(model: WorldModel, id: string) {
 }
 
 function unavailable(agent: AgentRecord, awayAt?: number): AgentRecord {
+  const { workspaceLabel, ...rest } = agent;
   return {
-    ...agent, target: null, parentKey: null, helpers: [], needsYou: false, pendingPrompt: false,
+    ...rest, target: null, parentKey: null, helpers: [], needsYou: false, pendingPrompt: false,
     freshness: awayAt === undefined ? "stale" : "away",
     ...(awayAt === undefined ? {} : { awayUntil: awayAt + 5 * 60_000 }),
     capabilities: { send: false, view: false, speak: false, dictate: false, seen: false },
