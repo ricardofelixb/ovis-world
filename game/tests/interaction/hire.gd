@@ -49,6 +49,7 @@ func _shows(text: String) -> bool:
 
 
 func _run() -> void:
+	root.size = Vector2i(1152, 648)
 	session = root.get_node("Session") as SessionState
 	peer.mirror = session.mirror
 	peer.state = Peer.State.READY
@@ -198,8 +199,11 @@ func _empty_room() -> void:
 	var task := root.gui_get_focus_owner() as LineEdit
 	assert(task.text == "" and not hire.disabled)
 	task.insert_text_at_caret("x\u007f")
-	assert(hire.disabled, "reject control characters before sending an assignment")
+	await process_frame
+	_click(hire.get_global_rect().get_center(), MOUSE_BUTTON_LEFT)
+	assert(hire.disabled and peer.frames[-1].type == "hire.options", "reject control characters before sending")
 	task.clear()
+	task.text_changed.emit(task.text)
 	await process_frame
 	_click(hire.get_global_rect().get_center(), MOUSE_BUTTON_LEFT)
 	var create := peer.frames[-1]
