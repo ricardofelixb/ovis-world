@@ -11,7 +11,7 @@ tasks:
     description: "Deterministic Blender to GLB export with stats"
     verify: "tools/export-all.sh --check"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [art-pipeline, licensing]
