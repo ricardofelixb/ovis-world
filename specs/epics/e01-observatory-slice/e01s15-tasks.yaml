@@ -35,7 +35,7 @@ tasks:
     description: "Focus lifecycle with detach on blur"
     verify: "tools/integration.sh terminal-focus"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ovis-integration, terminal]
