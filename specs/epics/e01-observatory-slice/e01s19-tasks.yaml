@@ -35,7 +35,7 @@ tasks:
     description: "Speech latency"
     verify: "tools/latency-trace.sh speech"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [voice, audio, character]
