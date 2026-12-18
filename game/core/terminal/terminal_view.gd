@@ -355,8 +355,13 @@ func receive(frame: Dictionary) -> void:
 		# so even overhanging ink is painted before the glass samples it.
 		_width_rows = ceili(framing_cols * BLOCK.y / BLOCK.x)
 		var texture_rows := maxi(rows, _width_rows)
-		var unit := maxi(160, ceili(texture_rows * 22.0 / 9))
-		size = Vector2i(16, 9) * unit
+		# Keep the dense raster, capped at 8192 × 4608 even for 500 rows.
+		# Where 1080p would upscale the glyphs, spend up to 4096 × 2304
+		# on a sharper source. This never changes the visible row count.
+		var unit := clampi(ceili(texture_rows * 22.0 / 9), 160, 512)
+		var pitch := ceili(1920.0 / framing_cols)
+		var sharp_unit := mini(256, ceili(texture_rows * pitch * 2.0 / 9))
+		size = Vector2i(16, 9) * maxi(unit, sharp_unit)
 		var width := floori(size.y / (2.0 * texture_rows))
 		cell_size = Vector2i(width, width * 2)
 		var px := roundi(cell_size.x / 0.6)
