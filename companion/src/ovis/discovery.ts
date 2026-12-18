@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { MAX_LABEL_CHARS } from "@ovis/protocol/labels";
 import { sameAgentSession } from "@ovis/protocol/live-session";
+import { paneWindowName } from "@ovis/protocol/notify-policy";
 import { createOvisClient, isOvisError, type MachineClient } from "@ovis/sdk/index";
 import { readSeen } from "./seen";
 import { canDrive } from "./send";
@@ -8,6 +9,7 @@ import { readSnapshot, type OvisTransport } from "@ovis/sdk/transport";
 import { statusTime, type MachineRoster, type OvisEvent } from "../model";
 import { configuredHost } from "./connect";
 import type { SessionSnapshot } from "./protocol";
+import type { LiveSession } from "./world";
 
 type Publish = (event: OvisEvent) => void;
 const now = () => Math.floor(performance.now());
@@ -20,8 +22,29 @@ function displayName(label: unknown, ids: (string | undefined)[], forbidden = /[
   if (bounded && !ids.includes(bounded) && !ids.includes(name) && !forbidden.test(name)) return bounded;
 }
 
+function paneDisplayName(pane: SessionSnapshot["panes"][number], { panes, tabs }: SessionSnapshot, ids: (string | undefined)[]) {
+  if (typeof pane.label === "string" && pane.label.trim()) return displayName(pane.label, ids);
+  const inTab = (item: { workspace_id: string; tab_id: string }) =>
+    item.workspace_id === pane.workspace_id && item.tab_id === pane.tab_id;
+  const tab = tabs.find(inTab);
+  if (tab?.pane_count !== 1 || panes.some(p => p !== pane && inTab(p))) return;
+  // Check the full label before Ovis shortens it, including paths beyond the cutoff.
+  const label = displayName(tab.label, ids);
+  if (!label || /^\d+$/.test(label)) return;
+  return displayName(paneWindowName(pane, tabs), ids);
+}
+
 function workspaceName({ label, number, workspace_id }: SessionSnapshot["workspaces"][number]) {
   return displayName(label, [workspace_id], /[/\\]/) ?? (Number.isSafeInteger(number) && number > 0 ? `Workspace ${number}` : undefined);
+}
+
+function matchLocation(id: string, row: LiveSession, snapshot: SessionSnapshot) {
+  const pane = snapshot.panes.find(p => p.pane_id === row.paneId && p.terminal_id === row.terminalId);
+  const ids = [id, row.workspaceId, row.paneId, row.terminalId];
+  // The two reads may straddle a move. Don't borrow a name from either side.
+  const workspace = pane?.workspace_id === row.workspaceId && ids.every(value => value?.trim()) &&
+    snapshot.workspaces.find(w => w.workspace_id === row.workspaceId);
+  return { pane, workspace, ids, snapshot };
 }
 
 async function observe(pc: MachineClient, name: string, transport: OvisTransport, signal: AbortSignal, publish: Publish) {
@@ -31,16 +54,25 @@ async function observe(pc: MachineClient, name: string, transport: OvisTransport
       pc.sessions.list({ signal }), snapshot ?? readSnapshot(transport, id, { passive: true, signal }),
       canDrive(transport, signal).catch(() => false),
     ]);
-    const workspaces = new Map(current.workspaces.map(w => [w.workspace_id, w]));
-    const rows = sessions.map(row => {
-      const pane = current.panes.find(p => p.pane_id === row.paneId && p.terminal_id === row.terminalId);
-      // The two reads may straddle a move. Don't borrow a name from either side.
-      const workspace = pane?.workspace_id === row.workspaceId && workspaces.get(row.workspaceId);
-      const workspaceLabel = row.target && workspace && workspaceName(workspace);
-      const ids = [id, row.workspaceId, row.paneId, row.terminalId];
-      const paneName = workspace && pane && ids.every(value => value?.trim()) &&
-        (!pane.agent?.trim() || pane.agent.trim() === row.agent) && sameAgentSession(pane.agent_session, row.session) &&
-        displayName(pane.label, [...ids, row.tabId, pane.tab_id, row.session?.value, row.session?.selection, row.target?.binding]);
+    const matches = sessions.map(row => {
+      const location = matchLocation(id, row, current);
+      const { pane, workspace } = location;
+      const needsPassive = snapshot && workspace && pane?.agent_session && !row.session &&
+        pane.tab_id === row.tabId && pane.agent?.trim() === row.agent;
+      return { row, location, needsPassive };
+    });
+    // The socket can include a session the passive roster omits. Never use that
+    // socket occupant's name. Check all such rows against one fresh passive read.
+    const fresh = matches.some(m => m.needsPassive) ? await readSnapshot(transport, id, { passive: true, signal }) : undefined;
+    const rows = matches.map(({ row, location, needsPassive }) => {
+      const { pane } = location;
+      const { pane: source, workspace, ids, snapshot: metadata } = needsPassive && fresh ? matchLocation(id, row, fresh) : location;
+      const workspaceLabel = workspace && workspaceName(workspace);
+      const agent = source?.agent?.trim();
+      const paneName = workspace && source && row.tabId?.trim() && source.tab_id === row.tabId &&
+        (agent === row.agent || (!agent && !needsPassive)) && sameAgentSession(source.agent_session, row.session) &&
+        paneDisplayName(source, metadata, [...ids, row.tabId, row.session?.value, row.session?.selection,
+          pane?.agent_session?.value, pane?.agent_session?.selection, row.target?.binding]);
       return { ...row, target: pane ? row.target : null, displayLabel: paneName || row.label, parent_pane_id: pane?.parent_pane_id,
         ...(paneName && { paneName }),
         ...(workspaceLabel && { workspaceLabel }),

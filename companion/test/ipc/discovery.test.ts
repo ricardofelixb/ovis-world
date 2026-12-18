@@ -7,6 +7,54 @@ import { discover } from "../../src/ovis/discovery";
 import { startFakeOvis } from "../fake-ovis";
 import { snapshot } from "../fake-ovis/scenario";
 
+test("confirmed Claude desks use fresh passive names when only the socket reports a session", async () => {
+  const roster = ["a", "b"].map(pane => ({ pane, conversation: `private-${pane}`, status: "idle" as const }));
+  const current = snapshot(roster, 1);
+  const panes = current.panes.map(p => ({ ...p, agent: "claude", label: "Old occupant",
+    agent_session: { ...p.agent_session!, agent: "claude", source: "ovis:claude" } }));
+  const socket = { ...current, panes, agents: panes };
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] }, {
+    trace: (_, frame) => { if (frame.type === "snapshot") frame.snapshot = socket; },
+  });
+  const owner = new AbortController();
+  const passive = panes.map(p => ({ ...p, agent_session: undefined, label: `Desk ${p.pane_id}` }));
+  const updates = [
+    passive, passive.map(p => ({ ...p, label: "Renamed" })), passive.map(p => ({ ...p, label: "" })),
+    panes, passive.map(p => ({ ...p, terminal_id: "reused" })), passive.map(p => ({ ...p, agent: "pi" })),
+    passive.map(p => ({ ...p, label: `private-${p.pane_id}` })),
+  ];
+  const seen: AgentRecord[][] = [];
+  let reads = 0;
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (!String(input).includes("/api/session/passive")) return fetch(input, init);
+    const list = String(input).endsWith("?targets=1");
+    if (!list) reads++;
+    const rows = list ? passive : updates[seen.length];
+    return Response.json({ snapshot: { ...current, panes: rows, agents: rows }, targets: { a: "opaque-a", b: "opaque-b" } });
+  }, { preconnect: fetch.preconnect });
+  try {
+    let world = emptyWorld();
+    await discover(AbortSignal.any([owner.signal, AbortSignal.timeout(2000)]), event => {
+      world = reduce(world, event).model;
+      seen.push(Object.values(world.agents));
+      if (seen.length === updates.length) owner.abort();
+      else if (seen.length <= 2) host.emit({ type: "session-changed" });
+      else host.emit({ type: "snapshot", snapshot: socket });
+    }, () => {}, undefined, { url: host.url, fetchImpl });
+    expect(seen.map(rows => rows.map(a => a.paneName))).toEqual([
+      ["Desk a", "Desk b"], ["Renamed", "Renamed"], ...updates.slice(2).map(() => [undefined, undefined]),
+    ]);
+    expect(reads).toBe(updates.length);
+    const first = seen[0]![0]!;
+    expect(first).toMatchObject({ label: "Desk a", target: { binding: "opaque-a" }, capabilities: { send: true } });
+    expect(first.key).toMatch(/^selection:local:[a-f0-9]{64}$/);
+    expect(seen[1]![0]).toEqual({ ...first, label: "Renamed", paneName: "Renamed" });
+    expect(seen[2]![0]?.label).toBe("claude");
+  } finally {
+    await host.close();
+  }
+});
+
 test("pane renames follow session changes without confirming an unverified terminal", async () => {
   const roster = [{ pane: "a", conversation: "orbit", status: "idle" as const, confirmed: false }];
   const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] });
@@ -29,10 +77,49 @@ test("pane renames follow session changes without confirming an unverified termi
       else owner.abort();
     }, () => {}, undefined, { url: host.url, fetchImpl });
     const [initial, named, renamed, cleared] = seen;
-    expect(initial).toMatchObject({ label: "Terminal", target: null, refusal: { code: "unconfirmed" }, capabilities: { send: false } });
+    expect(initial).toMatchObject({ label: "Terminal", workspaceLabel: "Observatory", target: null,
+      refusal: { code: "unconfirmed" }, capabilities: { send: false } });
     expect(named).toEqual({ ...initial!, paneName: "Turborepo análisis" });
     expect(renamed).toEqual({ ...initial!, paneName: "Phase 3 CI & Secrets" });
     expect(cleared).toEqual(initial);
+  } finally {
+    await host.close();
+  }
+});
+
+test("only a custom name on the matching single-pane tab can stand in for a missing pane label", async () => {
+  const roster = [{ pane: "a", conversation: "orbit", status: "idle" as const }];
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] });
+  const owner = new AbortController();
+  const current = snapshot(roster, 1);
+  const pane = { ...current.panes[0]!, terminal_title: "Private title", cwd: "/private" };
+  const tab = { ...current.tabs[0]!, label: "  Night\tshift\u202e ", number: 7 };
+  const named = { ...current, panes: [pane], tabs: [tab] };
+  const rejected = [
+    ...["", "1", "7", "t", "term-a", "orbit", "orbit-1", "SECRET=value", "a".repeat(81) + "/private"]
+      .map(label => ({ ...named, tabs: [{ ...tab, label }] })),
+    { ...named, tabs: [{ ...tab, pane_count: 2 }] },
+    { ...named, panes: [pane, { ...pane, pane_id: "other" }] },
+    { ...named, tabs: [{ ...tab, workspace_id: "other" }] },
+    { ...named, tabs: [{ ...tab, tab_id: "other" }] },
+    { ...named, tabs: [{ ...tab, tab_id: "other" }], panes: [{ ...pane, tab_id: "other" }] },
+    { ...named, panes: [{ ...pane, agent_session: { ...pane.agent_session!, selection: "new" } }] },
+  ];
+  const next = [named, { ...named, panes: [{ ...pane, label: "Pane first" }] },
+    { ...named, tabs: [{ ...tab, label: "Renamed" }] }, ...rejected];
+  const seen: (AgentRecord | undefined)[] = [];
+  try {
+    let world = emptyWorld();
+    await discover(AbortSignal.any([owner.signal, AbortSignal.timeout(2000)]), event => {
+      world = reduce(world, event).model;
+      seen.push(world.agents["conv:local:orbit"]);
+      const update = next.shift();
+      if (update) host.emit({ type: "snapshot", snapshot: update });
+      else owner.abort();
+    }, () => {}, undefined, { url: host.url });
+    expect(seen.map(a => a?.paneName)).toEqual([undefined, "Night shift", "Pane first", "Renamed", ...rejected.map(() => undefined)]);
+    expect(seen[1]?.label).toBe("Night shift");
+    expect(seen.slice(4).every(a => a?.label === "codex")).toBeTrue();
   } finally {
     await host.close();
   }
@@ -95,6 +182,7 @@ test("discovery projects only the matching workspace's safe display name on each
       { ...current, workspaces: [other] },
       // The socket and passive list can straddle a pane move.
       { ...current, panes: current.panes.map(p => ({ ...p, workspace_id: other.workspace_id })) },
+      { ...current, panes: current.panes.map(p => ({ ...p, terminal_id: "reused" })) },
     ];
     const names: (string | undefined)[] = [];
     const unconfirmed: (string | undefined)[] = [];
@@ -107,8 +195,8 @@ test("discovery projects only the matching workspace's safe display name on each
       if (update) host.emit({ type: "snapshot", snapshot: update });
       else owner.abort();
     }, () => {}, undefined, { url: host.url });
-    expect(names).toEqual(["Observatory", "New Moon", "Workspace 9", "Workspace 1", undefined, "x".repeat(79), undefined, undefined]);
-    expect(unconfirmed).toEqual(names.map(() => undefined));
+    expect(names).toEqual(["Observatory", "New Moon", "Workspace 9", "Workspace 1", undefined, "x".repeat(79), undefined, undefined, undefined]);
+    expect(unconfirmed).toEqual(names);
     expect(host.log.requests.filter(path => path.startsWith("GET /api/session"))).toEqual(names.map(() => "GET /api/session/passive?targets=1"));
   } finally {
     await host.close();

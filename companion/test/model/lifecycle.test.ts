@@ -5,7 +5,7 @@ import { replay } from "./replay";
 
 const key = "conv:local:orbit";
 
-test("workspace names follow the current confirmed row on each machine and disappear with it", () => {
+test("workspace names follow the live row on each machine and disappear with it", () => {
   const local = row({ workspaceLabel: "Atlas" });
   const remote = row({ workspaceLabel: "Lunar", target: { ...local.target!, machineId: "remote" } });
   const start = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [machine([local]),
@@ -23,9 +23,14 @@ test("workspace names follow the current confirmed row on each machine and disap
 
   const refused = reduce(start, { kind: "roster", at: 3, machine: machine([{ ...local, target: null }]) });
   expect(refused.model.agents[key]?.freshness).toBe("away");
-  expect(refused.model.agents["term:local:p1"]).not.toHaveProperty("workspaceLabel");
-  expect(JSON.stringify(refused)).not.toContain("Atlas");
-  const dropped = reduce(start, { kind: "drop", at: 4 });
+  expect(refused.model.agents[key]).not.toHaveProperty("workspaceLabel");
+  expect(refused.model.agents["term:local:p1"]).toMatchObject({ label: "Terminal", workspaceLabel: "Atlas",
+    target: null, capabilities: { send: false } });
+  const relocated = reduce(refused.model, { kind: "roster", at: 4, machine: machine([row({ workspaceId: "other", target: null })]) });
+  expect(relocated.model.agents["term:local:p1"]).not.toHaveProperty("workspaceLabel");
+  expect(JSON.stringify(relocated)).not.toContain("Atlas");
+  const dropped = reduce(refused.model, { kind: "drop", at: 4 });
+  expect(dropped.model.agents["term:local:p1"]?.freshness).toBe("stale");
   expect(dropped.model.agents[key]?.freshness).toBe("stale");
   expect(JSON.stringify(dropped)).not.toMatch(/Atlas|Lunar/);
 });
