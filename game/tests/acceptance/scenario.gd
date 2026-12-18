@@ -21,7 +21,8 @@ func _text() -> String:
 	var result := ""
 	for line in session.terminal_view._lines:
 		for cell: Dictionary in line.cells:
-			result += str(cell.text)
+			# The renderer folds default spaces into empty, one-column cells.
+			result += " " if cell.width == 1 and cell.text == "" else str(cell.text)
 		result += "\n"
 	return result
 
@@ -66,7 +67,9 @@ func _choose(target: Desktop.Target) -> void:
 func _seat() -> void:
 	_choose(controls._people[selected])
 	_tap(KEY_ENTER)
-	await _wait("seated", func() -> bool: return controls.walk.seated)
+	# The far side of the Library is over twenty metres from the lift.
+	assert(controls.walk.moving)
+	await _wait("seated", func() -> bool: return controls.walk.seated, 30)
 	await _wait("grant", func() -> bool: return controls.terminal._id != "")
 	assert(session.focused_agent_key == selected and selected == session.desk_agent_key and session.terminal_view.grid_size != Vector2i.ZERO)
 
