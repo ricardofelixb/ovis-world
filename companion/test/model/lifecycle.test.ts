@@ -43,7 +43,10 @@ test("drop discards all targets and rejects partial refresh until a new snapshot
 test("a revision gap or missed events invalidates every PC and requests a snapshot", () => {
   const start = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [machine([row()]),
     { ...machine([row({ target: null })]), id: "remote" }] }).model;
-  for (const event of [{ kind: "tick", baseRev: 0 }, { kind: "tick", baseRev: 2 }, { kind: "missed", dropped: 1 }] as const) {
+  for (const event of [
+    { kind: "tick", baseRev: 0 }, { kind: "tick", baseRev: 2 }, { kind: "missed", dropped: 1 },
+    { kind: "snapshot", baseRev: 0, machines: [machine([row()])] },
+  ] as const) {
     const { model, patch } = reduce(start, { ...event, at: 100 });
     expect(patch).toMatchObject({ baseRev: 1, rev: 2, needsSnapshot: true });
     expect(Object.values(model.agents).every(a => a.target === null && a.freshness === "stale")).toBe(true);

@@ -10,7 +10,7 @@ const key = "conv:local:orbit";
 test("the seen label compares terminal turns, not bridge finish IDs", () => {
   for (const [status, turn, expected] of [
     ["done", 5, "idle"], ["idle", 6, "done"], ["working", 5, "working"],
-    ["waiting", 5, "waiting"], ["blocked", 6, "blocked"], ["future", 6, "unknown"],
+    ["waiting", 5, "waiting"], ["blocked", 6, "blocked"], ["future", 6, "unknown"], ["constructor", 6, "unknown"],
   ] as const) {
     const agent = world({ status, turn, labels: { "herdr.seen": "5" }, finish_id: 7 }).agents[key]!;
     expect(agent.attention).toBe(expected);
@@ -38,4 +38,18 @@ test("only a matching seen finish clears done, and no answer is retained", () =>
   const cleared = reduce(next, { ...seen, finishes: [{ ...finish, answer: "private" }] }).model;
   expect(cleared.agents[key]!.attention).toBe("idle");
   expect(JSON.stringify(cleared)).not.toContain("private");
+});
+
+test("a status refresh cannot reopen a seen finish or dismiss an outstanding card", () => {
+  const fields = { status: "done", finish_epoch: "shift", finish_id: 2 };
+  const pending = reduce(world(fields), { kind: "prompt", machineId: "local", paneId: "p1", pending: true, at: 1 }).model;
+  const seen = reduce(pending, { kind: "seen", finishes: [pending.agents[key]!.finish!], at: 2 }).model;
+  const refresh = reduce(seen, { kind: "roster", machine: machine([row(fields)]), at: 3 }).model;
+  expect(refresh.agents[key]).toMatchObject({ attention: "idle", needsYou: true, capabilities: { send: false } });
+  const repeat = reduce(refresh, { kind: "frame", machineId: "local", at: 4,
+    frame: { type: "pane-status", pane_id: "p1", agent_status: "done", finish_epoch: "shift", finish_id: 2 } }).model;
+  expect(repeat.agents[key]!.attention).toBe("idle");
+  const next = reduce(repeat, { kind: "roster", machine: machine([row({ ...fields, finish_id: 3,
+    target: { ...row().target!, binding: "new selection" } })]), at: 5 }).model;
+  expect(next.agents[key]).toMatchObject({ attention: "done", needsYou: false, capabilities: { send: true } });
 });
