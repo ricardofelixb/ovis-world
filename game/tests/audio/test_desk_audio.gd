@@ -18,7 +18,7 @@ func _start() -> void:
 	sound.mount(room, sound.Weather.new(41), sound.TimeOfDay.new())
 	sound.bind_events(session, board, captions.append)
 	sound.cue_played.connect(func(stem: String, _text: String) -> void: cues.append(stem))
-	sound.set("desk_for_agent", func(key: String) -> Node3D: return desks.get(key))
+	sound.desk_for_agent = func(key: String) -> Variant: return desks.get(key)
 	for key: String in ["a", "helper"]:
 		var desk := Node3D.new()
 		room.add_child(desk)
@@ -109,4 +109,15 @@ func test_only_final_live_transitions_in_a_patch_sound_once() -> void:
 		{"op":"remove", "collection":"agents", "key":"a"}, _put("away", {"needsYou":true})])
 	check(cues == ["completion_chirp"], "one completion despite repeated puts")
 	check(captions == ["[chirp] Sheep finished", "[bell] Crab needs you"], "skip removed agents and continue")
+	room.free()
+
+
+func test_disappearing_desk_is_not_the_single_desk_fallback() -> void:
+	_start()
+	desks.a.free()
+	_patch([_put("a", {"needsYou":true})])
+	check(cues.is_empty() and captions == ["[bell] Sheep needs you"], "lost desk is caption-only")
+	sound.desk_for_agent = Callable()
+	_patch([_put("helper", {"needsYou":true})])
+	check(cues == ["attention_bell"], "unset resolver keeps the mounted desk audible")
 	room.free()
