@@ -62,15 +62,8 @@ export async function dictation({ via, host }: VoiceConfig, send: Send, local = 
     const emit = (field: string, text: string) => {
       if (!signal.aborted) send({ type: "voice.transcript", clip_id, [field]: text });
     };
-    let error = reason;
-    if (remote && host) {
-      error = await hosted(host, wav, signal, emit).catch(() => failed);
-      if (error && !signal.aborted) {
-        remote = false;
-        if (!canOffline) reason = error;
-      }
-    }
-    if (!remote && canOffline && !signal.aborted) {
+    let error = remote && host ? await hosted(host, wav, signal, emit).catch(() => failed) : reason;
+    if (canOffline && (!remote || error) && !signal.aborted) {
       try {
         const text = await local.transcribeLocal(wav, signal);
         error = text.trim() ? "" : failed;
@@ -82,5 +75,5 @@ export async function dictation({ via, host }: VoiceConfig, send: Send, local = 
       send({ type: "voice.end", clip_id, error: signal.aborted ? failed : error });
     }
   }
-  return { take, cancel, get reason() { return reason; } };
+  return { take, cancel, reason };
 }

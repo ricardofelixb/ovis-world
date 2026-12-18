@@ -52,7 +52,7 @@ export function deskCard(config: Parameters<typeof confirmedSender>[0], voiceCon
     if (msg.type === "voice.cancel") voice?.cancel();
     else if (msg.type === "voice.clip") {
       const agent = current();
-      if (voice && !voice.reason && agent?.freshness === "live" && !agent.pendingPrompt && !agent.helper) void voice.take(msg.id, msg.wav).then(() => { if (voice?.reason) syncVoice(); });
+      if (voice && !voice.reason && agent?.freshness === "live" && !agent.pendingPrompt && !agent.helper) void voice.take(msg.id, msg.wav);
       else send({ type: "voice.end", clip_id: msg.id, error: voice?.reason || "Couldn't transcribe that" });
     } else if (msg.type === "send.confirmed") {
       const selection = scope;
