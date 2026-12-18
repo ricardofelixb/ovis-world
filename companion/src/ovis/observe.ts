@@ -56,6 +56,7 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
               if (peer && frame.type === "role-ack") return;
             }
             if (frame.type === "error") return unavailable();
+            if (frame.type === "terminals-lost") return stop("Terminal closed");
             if (frame.type === "snapshot") {
               grid = frame.snapshot.panes.find(p => p.pane_id === pane_id)?.grid ?? grid;
             }
