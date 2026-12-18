@@ -43,7 +43,7 @@ tasks:
     description: "Agent live voice inspection record"
     verify: "tools/review-check.sh review/approvals/e01s19-voice.yaml"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [voice, audio, character]
