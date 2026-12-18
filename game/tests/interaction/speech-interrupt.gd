@@ -92,6 +92,9 @@ func _run() -> void:
 		peer.frames.clear()
 		session.comfort.values.reduce_motion = key == KEY_V
 		session.comfort.changed.emit()
+		if key == KEY_ESCAPE:
+			_key(KEY_F11)
+			assert(controls.terminal.screen.visible)
 		_key(KEY_ENTER)
 		var receipt := peer.frames[-1]
 		assert(receipt.type == "terminal.key" and receipt.key == "Enter" and receipt.speak)
@@ -123,6 +126,7 @@ func _run() -> void:
 		else:
 			assert(sheep.input.speaking_envelope > 0.1 and sheep.input.user_position.is_equal_approx(eye.global_position))
 		assert(eye.transform != monitor and controls.caption.visible)
+		assert(not controls.terminal.screen.visible, "fullscreen must not obscure a spoken reply")
 		if key == KEY_ESCAPE:
 			await _shot("speaking")
 		capture.clear_buffer()
@@ -159,6 +163,10 @@ func _run() -> void:
 		else:
 			assert(sheep.input.speaking_envelope == 0)
 		assert(eye.transform.is_equal_approx(monitor))
+		if key == KEY_ESCAPE:
+			assert(controls.terminal.screen.visible, "restore fullscreen after speech")
+			_key(KEY_ESCAPE)
+			assert(controls.walk.seated and not controls.terminal.screen.visible)
 		var mix := capture.get_buffer(capture.get_frames_available())
 		var last := -1
 		var gap := 0
@@ -172,6 +180,12 @@ func _run() -> void:
 		var tail := (last - cutoff) * 1000 / AudioServer.get_mix_rate()
 		print("Voice frames=", mix.size(), " tail_ms=", tail)
 		assert(last > 0 and tail <= 100 and tail > -50)
+	session.mirror.agents.a.pendingPrompt = true
+	session.mirror.changed.emit()
+	_key(KEY_UP)
+	assert(peer.frames[-1].key == "Up")
+	_key(KEY_ENTER)
+	assert(peer.frames[-1].key == "Enter" and not peer.frames[-1].speak, "approval stays in the TUI")
 	AudioServer.remove_bus_effect(bus, AudioServer.get_bus_effect_count(bus) - 1)
 	await _shot("restored")
 	card.show()
