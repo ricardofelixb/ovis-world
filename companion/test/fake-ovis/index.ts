@@ -12,10 +12,10 @@ interface Connection {
 }
 type Socket = ServerWebSocket<Connection>;
 
-export async function startFakeOvis(input: string | Scenario, options: { requireToken?: boolean } = {}) {
+export async function startFakeOvis(input: string | Scenario, options: { requireToken?: boolean; finishes?: unknown[] } = {}) {
   const scenario = typeof input === "string" ? await loadScenario(input) : input;
   const token = options.requireToken ? crypto.randomUUID() : undefined;
-  const log = { requests: [] as string[], frames: [] as ClientMessage[], sent: [] as ServerMessage[] };
+  const log = { seen: [] as unknown[], requests: [] as string[], frames: [] as ClientMessage[], sent: [] as ServerMessage[] };
   const sockets = new Set<Socket>();
   const prompts = new Map<string, PanePromptResponse>();
   const features: ServerFeature[] = ["submit", "input-ready", "agent-only", "session-target", "prompt-watch",
@@ -130,7 +130,11 @@ export async function startFakeOvis(input: string | Scenario, options: { require
         case "POST /api/voice/transcribe": return transcription();
         case "POST /api/speech": return speech();
         // Ovis a422cfa0d, apps/host/routes/service-routes.ts
-        case "POST /api/seen": return Response.json({ error: { code: "read_only" } }, { status: 403 });
+        case "GET /api/seen": return Response.json({ finishes: options.finishes ?? [] });
+        case "POST /api/seen": return req.json().catch(() => null).then(body => {
+          log.seen.push(body);
+          return Response.json({ error: { code: "read_only" } }, { status: 403 });
+        });
         // Ovis a422cfa0d, apps/host/core/socket.ts
         case "GET /ws":
           if (server.upgrade(req, { data: { id: String(++connection), watches: new Set<string>() } })) return;

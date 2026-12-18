@@ -16,6 +16,8 @@ export interface RosterRow extends LiveSession {
   finish_epoch?: string;
   pendingPrompt?: boolean;
   parent_pane_id?: string;
+  changed_at?: number;
+  displayLabel?: string | null;
 }
 
 export interface MachineRoster {
@@ -41,6 +43,7 @@ export interface AgentRecord {
   species: Species;
   mood: Mood;
   attention: KnownStatus;
+  changedAt?: number;
   finish: SeenFinish | null;
   finishSeen?: true;
   // At rest the seen label overrides both idle and done for this turn.
@@ -79,8 +82,8 @@ export type OvisEvent = { at: number; baseRev?: number } & (
   | { kind: "tick" }
   | { kind: "drop" }
   | { kind: "missed"; dropped: number }
-  | { kind: "snapshot"; machines: readonly MachineRoster[] }
-  | { kind: "roster"; machine: MachineRoster }
+  | { kind: "snapshot"; machines: readonly MachineRoster[]; finishes?: readonly SeenFinish[] }
+  | { kind: "roster"; machine: MachineRoster; finishes?: readonly SeenFinish[] }
   | { kind: "prompt"; machineId: string; paneId: string; pending: boolean }
   | { kind: "seen"; finishes: readonly SeenFinish[] }
   | { kind: "frame"; machineId: string; frame: Extract<ServerMessage, { type: "pane-status" }> }
@@ -93,6 +96,11 @@ export interface Patch { baseRev: number; rev: number; needsSnapshot: boolean; o
 
 export function emptyWorld(): WorldModel {
   return { rev: 0, needsSnapshot: false, agents: {}, machines: {} };
+}
+
+export function statusTime(status: string, source?: { changed_at?: number; core_status_time?: { state: string; status_ms: number } }) {
+  const core = source?.core_status_time;
+  return source?.changed_at ?? (core?.state === status ? core.status_ms : undefined);
 }
 
 function statusOf(word: string, pendingPrompt: boolean, turn?: number, labels?: RosterRow["labels"]) {
@@ -135,7 +143,8 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
     key, keyKind,
     machineId: machine.id, workspaceId, paneId, terminalId, agentKind: row.agent,
     species: speciesOf(row.agent, row.provider),
-    label, target,
+    label: row.displayLabel || label, target,
+    ...(row.changed_at !== undefined && { changedAt: row.changed_at }),
     refusal: targetRefusal && { code: targetRefusal.code, message: targetRefusal.message },
     ...statusOf(row.status, pending, row.turn, row.labels),
     finish: seenFinishBody({ pc: machine.id, pane: paneId, epoch: row.finish_epoch, id: row.finish_id }),
@@ -238,10 +247,13 @@ function update(agent: AgentRecord, machine: MachineRecord, ev: AttentionEvent):
   const sameFinish = sameEpoch && (frame.finish_id === undefined || frame.finish_id === agent.finish?.id);
   const atRest = frame.agent_status === "idle" || frame.agent_status === "done";
   const sameStatus = frame.agent_status === agent.attention || (atRest && (agent.restFromLabel || agent.finishSeen));
-  if (sameFinish && sameStatus) return agent;
+  if (sameFinish && sameStatus) return frame.changed_at === undefined || frame.changed_at === agent.changedAt
+    ? agent : { ...agent, changedAt: frame.changed_at };
   const finish = seenFinishBody({ pc: machine.id, pane: agent.paneId, epoch: frame.finish_epoch, id: frame.finish_id });
-  const { restFromLabel, ...next } = agent;
-  return retainSeen({ ...next, ...statusOf(frame.agent_status, agent.pendingPrompt), finish }, agent);
+  const { restFromLabel, changedAt: previousTime, ...next } = agent;
+  const changedAt = statusTime(frame.agent_status, frame);
+  return retainSeen({ ...next, ...statusOf(frame.agent_status, agent.pendingPrompt), finish,
+    ...(changedAt !== undefined && { changedAt }) }, agent);
 }
 
 function updateAttention(model: WorldModel, ev: AttentionEvent) {
@@ -273,11 +285,12 @@ export function reduce(before: WorldModel, ev: OvisEvent): { model: WorldModel; 
   }
   if (gap || ev.kind === "drop" || ev.kind === "missed") {
     invalidate(model);
-  } else if (ev.kind === "snapshot") {
-    for (const machine of ev.machines) replaceRoster(model, machine, ev.at);
   } else if (!model.needsSnapshot && ev.kind !== "tick") {
-    if (ev.kind === "roster") replaceRoster(model, ev.machine, ev.at);
-    else updateAttention(model, ev);
+    if (ev.kind === "roster" || ev.kind === "snapshot") {
+      const machines = ev.kind === "roster" ? [ev.machine] : ev.machines;
+      for (const machine of machines) replaceRoster(model, machine, ev.at);
+      if (ev.finishes?.length) updateAttention(model, { kind: "seen", at: ev.at, finishes: ev.finishes });
+    } else updateAttention(model, ev);
   }
   return { model, patch: changes(before, model) };
 }

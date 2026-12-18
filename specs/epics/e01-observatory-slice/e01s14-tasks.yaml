@@ -11,7 +11,7 @@ tasks:
     description: "Desk binder and call-to-desk"
     verify: "tools/godot-test.sh game/tests/presentation/binder"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [ovis-integration, presentation]
@@ -19,7 +19,7 @@ tasks:
     description: "Cues from model fields only"
     verify: "tools/godot-test.sh game/tests/presentation/cues"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ovis-integration, presentation]
@@ -27,7 +27,7 @@ tasks:
     description: "Operations board"
     verify: "tools/godot-test.sh game/tests/presentation/board"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [ovis-integration, presentation]
@@ -35,7 +35,7 @@ tasks:
     description: "Helper rack and distant desks"
     verify: "tools/godot-test.sh game/tests/presentation/rack"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [ovis-integration, presentation]
@@ -43,7 +43,7 @@ tasks:
     description: "Seen share and scenario integration"
     verify: "tools/integration.sh desk-binding"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ovis-integration, presentation]
@@ -51,7 +51,7 @@ tasks:
     description: "Live read-only mirror check"
     verify: "tools/review-check.sh review/approvals/e01s14-live-mirror.yaml"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [ovis-integration, presentation]

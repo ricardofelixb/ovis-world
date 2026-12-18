@@ -24,8 +24,9 @@ func apply(frame: Dictionary) -> bool:
 				records.erase(op.key)
 	else:
 		needs_snapshot = true
+		changed.emit()
 		return false
 	rev = next
-	needs_snapshot = false
+	needs_snapshot = frame.get("needsSnapshot", false)
 	changed.emit()
 	return true

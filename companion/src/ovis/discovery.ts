@@ -1,19 +1,25 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { createOvisClient, isOvisError, type MachineClient } from "@ovis/sdk/index";
-import type { OvisEvent } from "../model";
+import { readSeen } from "./seen";
+import { readSnapshot, type OvisTransport } from "@ovis/sdk/transport";
+import { statusTime, type OvisEvent } from "../model";
 import { configuredHost } from "./connect";
 import type { SessionSnapshot } from "./protocol";
 
 type Publish = (event: OvisEvent) => void;
 const now = () => Math.floor(performance.now());
 
-async function observe(pc: MachineClient, name: string, signal: AbortSignal, publish: Publish) {
+async function observe(pc: MachineClient, name: string, transport: OvisTransport, signal: AbortSignal, publish: Publish) {
   const id = pc.id;
   async function refresh(snapshot?: SessionSnapshot) {
-    const sessions = await pc.sessions.list({ signal });
+    const [sessions, current] = await Promise.all([
+      pc.sessions.list({ signal }), snapshot ?? readSnapshot(transport, id, { signal }),
+    ]);
     const rows = sessions.map(row => {
-      const pane = snapshot?.panes.find(p => p.pane_id === row.paneId && p.terminal_id === row.terminalId);
-      return { ...row, parent_pane_id: pane?.parent_pane_id, finish_id: pane?.finish_id, finish_epoch: snapshot?.finish_epoch };
+      const pane = current.panes.find(p => p.pane_id === row.paneId && p.terminal_id === row.terminalId);
+      return { ...row, displayLabel: pane?.label || row.label, parent_pane_id: pane?.parent_pane_id,
+        changed_at: statusTime(row.status, pane),
+        finish_id: pane?.finish_id, finish_epoch: current.finish_epoch };
     });
     if (!signal.aborted) publish({ kind: "roster", at: now(), machine: { id, name, state: "connected", rows } });
   }
@@ -24,6 +30,9 @@ async function observe(pc: MachineClient, name: string, signal: AbortSignal, pub
     else if (event.kind === "frame") {
       const { frame } = event;
       switch (frame.type) {
+        case "machine-event":
+          if (id === "local" && frame.event.type === "seen") publish({ kind: "seen", at: now(), finishes: frame.event.finishes });
+          break;
         case "pane-status": publish({ kind: "frame", at: now(), machineId: id, frame }); break;
         case "session-changed": case "pane-exited": case "pane-moved": case "terminals-lost": await refresh(); break;
       }
@@ -32,8 +41,8 @@ async function observe(pc: MachineClient, name: string, signal: AbortSignal, pub
 }
 
 export async function discover(owner: AbortSignal, publish: Publish, state: (value: string) => void,
-  env?: Parameters<typeof configuredHost>[0]) {
-  const config = await configuredHost(env).catch(() => null);
+  env?: Parameters<typeof configuredHost>[0], supplied?: Awaited<ReturnType<typeof configuredHost>> | null) {
+  const config = supplied === undefined ? await configuredHost(env).catch(() => null) : supplied;
   if (!config) return state("Ovis not configured");
   while (!owner.aborted) {
     const client = createOvisClient({ ...config, fapMode: "read" });
@@ -42,15 +51,41 @@ export async function discover(owner: AbortSignal, publish: Publish, state: (val
     try {
       const { machines } = await client.machines.list({ signal });
       if (signal.aborted) return;
-      publish({ kind: "snapshot", at: now(), machines: machines.map(({ id, name, state }) => ({ id, name, state, rows: [] })) });
-      state("connected");
-      const streams = machines.filter(m => m.state === "connected").map(m => observe(client.machine(m.id), m.name, signal, publish));
+      // Observe sockets need not carry machine events. Reconcile other clients'
+      // receipts at the same passive cadence as membership, including on join.
+      let seen = await readSeen(client.transport, signal);
+      // Keep the dim last-known board until the first populated roster. Don't
+      // block healthy machines on a slow peer, or wait forever on an empty hub.
+      const connected = machines.filter(m => m.state === "connected");
+      const pending = new Set(connected.map(m => m.id));
+      let joined = false;
+      function join(first?: Extract<OvisEvent, { kind: "roster" }>) {
+        const initial = machines.map(({ id, name, state }) =>
+          id === first?.machine.id ? first.machine : { id, name, state, rows: [] });
+        publish({ kind: "snapshot", at: now(), machines: initial, finishes: seen });
+        joined = true;
+        state("connected");
+      }
+      if (!pending.size) join();
+      const streams = connected.map(m => observe(client.machine(m.id), m.name, client.transport, signal, event => {
+        if (!joined && event.kind === "roster") {
+          pending.delete(m.id);
+          if (event.machine.rows.length || !pending.size) join(event);
+          return;
+        }
+        publish(event.kind === "roster" ? { ...event, finishes: seen } : event);
+      }));
       // Machine membership can change even when no pane stream is active.
       const membership = (async () => {
         const key = (list: typeof machines) => JSON.stringify(list.map(m => [m.id, m.name, m.state]));
         while (!signal.aborted) {
           await delay(5000, undefined, { signal });
           if (signal.aborted || key((await client.machines.list({ signal })).machines) !== key(machines)) break;
+          const next = await readSeen(client.transport, signal);
+          if (!signal.aborted && next.length && JSON.stringify(next) !== JSON.stringify(seen)) {
+            publish({ kind: "seen", at: now(), finishes: next });
+          }
+          seen = next;
         }
       })();
       await Promise.race([...streams, membership]);

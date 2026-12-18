@@ -29,9 +29,11 @@ func set_mood(value: StringName) -> void:
 	if value != _mood:
 		_elapsed = 0
 		_mood = value
-	# A work signal buys one short burst. Silence leaves hands poised, not typing.
-	_typing = .85 if value == &"stab" and not _reduced else 0.0
+		_typing = 0
 	_refresh()
+
+func set_typing(intensity: float) -> void:
+	_typing = clampf(intensity, 0, 1) if not _reduced else 0.0
 
 func set_attention(target_local: Vector3) -> void:
 	var direction := target_local - SEAT_EYES
@@ -93,7 +95,6 @@ func _refresh() -> void:
 
 func _process(delta: float) -> void:
 	_elapsed += delta
-	_typing = maxf(0, _typing - delta)
 	if not is_visible_in_tree():
 		return
 	_time += delta
