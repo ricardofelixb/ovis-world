@@ -19,7 +19,7 @@ tasks:
     description: "Spatial speaker, captions, mouth"
     verify: "tools/godot-test.sh game/tests/speaker"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [voice, audio, character]
@@ -27,7 +27,7 @@ tasks:
     description: "Speech interruption only"
     verify: "tools/integration.sh speech-interrupt"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [voice, audio, character]

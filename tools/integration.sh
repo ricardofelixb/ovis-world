@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
+if [[ ${1:-} == speech-interrupt ]]; then
+    bun test --cwd companion test/ipc/send.test.ts -t '^speech-interrupt:'
+fi
 case "${1:-}" in
     send-errors|unconfirmed-identity|prompt-card|session-switch)
         for scenario in "$@"; do
@@ -9,12 +12,11 @@ case "${1:-}" in
                 *) exit 2 ;;
             esac
         done ;;
-    speech-interrupt) bun test --cwd companion test/ipc/send.test.ts -t '^speech-interrupt:' ;;
     lifecycle) exec bun companion/test/lifecycle/run.ts ;;
     world-switch) exec bun companion/test/worlds/run.ts ;;
     desk-binding) exec bun companion/test/desk/run.ts ;;
     terminal-focus) exec bun companion/test/terminal/focus.ts ;;
-    focus|arrival|keyboard-only|audio-events)
+    focus|arrival|keyboard-only|audio-events|speech-interrupt)
         log=$(mktemp)
         XDG_DATA_HOME=$(mktemp -d)
         export XDG_DATA_HOME

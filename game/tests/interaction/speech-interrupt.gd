@@ -17,6 +17,7 @@ var capture := AudioEffectCapture.new()
 var loader := Loader.new()
 var card := Card.new()
 var shots := OS.get_environment("SPEECH_SHOTS")
+var images: Dictionary[String, Image] = {}
 
 
 func _initialize() -> void:
@@ -33,8 +34,9 @@ func _key(key: Key) -> void:
 
 func _shot(label: String) -> void:
 	if not shots.is_empty():
-		await RenderingServer.frame_post_draw
-		assert(root.get_texture().get_image().save_png(shots.path_join(label + ".png")) == OK)
+		for i in 5:
+			await RenderingServer.frame_post_draw
+		images[label] = root.get_texture().get_image()
 
 
 func _run() -> void:
@@ -67,14 +69,17 @@ func _run() -> void:
 	var eye := controls.walk.eye
 	var monitor := eye.transform
 	var cells: Array[Dictionary] = []
-	for ch in "Observatory   /   Sky survey\n\n  Atlas     working\n\n  Reading the star chart...":
-		cells.append({"text":ch})
+	for line: String in ["Observatory   /   Sky survey", "", "  Atlas     working", "", "  Reading the star chart..."]:
+		for ch in line.rpad(64):
+			cells.append({"text":ch, "width":1, "flags":0, "fg":null, "bg":null})
 	session.terminal_view.receive({"type":"desk.terminal.grid", "agent_key":"a", "seq":1,"cols":64,"rows":18,"cells":cells})
 	peer.received.emit({"type":"card.state", "agent_key":"a", "pending":false, "reason":"", "voice":"Voice input is off"})
 	capture.buffer_length = 4
 	var bus := AudioServer.get_bus_index("Voice")
 	AudioServer.add_bus_effect(bus, capture)
 	await create_timer(0.16).timeout
+	if not shots.is_empty():
+		await create_timer(3.2).timeout
 	await _shot("monitor")
 	for key: Key in [KEY_ESCAPE, KEY_V, KEY_NONE]:
 		peer.frames.clear()
@@ -99,10 +104,9 @@ func _run() -> void:
 		peer.pcm.emit(packet)
 		frame.final = true
 		peer.received.emit(frame)
-		capture.clear_buffer()
+		await process_frame
 		await process_frame
 		if session.reduced_motion:
-			await process_frame
 			assert(eye.transform != monitor)
 		for tick in 45:
 			controls.advance(1.0 / 60)
@@ -112,6 +116,8 @@ func _run() -> void:
 		assert(eye.transform != monitor and not controls.confirm_card.expanded)
 		if key == KEY_ESCAPE:
 			await _shot("speaking")
+		capture.clear_buffer()
+		await create_timer(0.16).timeout
 		var cutoff := capture.get_frames_available()
 		if key == KEY_NONE:
 			var button := controls.caption.send_button
@@ -144,5 +150,15 @@ func _run() -> void:
 	AudioServer.remove_bus_effect(bus, AudioServer.get_bus_effect_count(bus) - 1)
 	await _shot("restored")
 	card.show()
+	await process_frame
+	for node in card.find_children("*", "CheckBox", true, false):
+		var toggle := node as CheckBox
+		if toggle.text == "Speak replies to my questions":
+			toggle.grab_focus()
+			(card.find_child("*ScrollContainer*", true, false) as ScrollContainer).ensure_control_visible(toggle)
 	await _shot("settings")
+	loader.queue_free()
+	await create_timer(0.25).timeout
+	for label in images:
+		assert(images[label].save_png(shots.path_join(label + ".png")) == OK)
 	quit()

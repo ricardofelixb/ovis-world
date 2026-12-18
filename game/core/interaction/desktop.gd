@@ -12,6 +12,8 @@ var feedback := preload("feedback.gd").new()
 var audio: AudioDirector
 const ConfirmCard = preload("res://core/cards/confirm_card.gd")
 var confirm_card: ConfirmCard
+const ReplyCard = preload("res://core/cards/reply_card.gd")
+var caption: ReplyCard
 var _card: CanvasLayer
 var _board: Board
 var _desk: Target
@@ -58,6 +60,12 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, board: Board) -> v
 		confirm_card = ConfirmCard.new()
 		walk.eye.add_child(confirm_card)
 		confirm_card.setup(_session)
+		caption = ReplyCard.new()
+		walk.eye.add_child(caption)
+		caption.setup(_session, hero.get_node("seat_mascot") as Node3D)
+		caption.conversation.connect(func(active: bool) -> void: walk.conversation(_seat, active))
+		confirm_card.sent.connect(caption.accept)
+		confirm_card.input_started.connect(caption.interrupt)
 		confirm_card.mic.tick.connect(feedback.play.bind("click"))
 		_desk = _target(hero.global_position + Vector3(0, 0.8, 0.2), Vector3(2.2, 1.6, 1.6), hero.global_position + Vector3.BACK * 1.5)
 		_desk.highlight(hero, hero.get_node_or_null("nameplate") as Node3D)
@@ -95,6 +103,7 @@ func _apply() -> void:
 func _exit_tree() -> void:
 	if is_instance_valid(confirm_card):
 		confirm_card.queue_free()
+		caption.queue_free()
 	if walk.body:
 		walk.leave()
 		walk.eye.transform = Transform3D(Basis.IDENTITY, walk.STAND)
@@ -220,6 +229,8 @@ func _input(event: InputEvent) -> void:
 
 
 func _handle(event: InputEvent) -> bool:
+	if walk.seated and caption and caption.handle(event):
+		return true
 	if walk.seated and confirm_card and confirm_card.handle(event):
 		return true
 	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out") or event.is_action_pressed("settings"):

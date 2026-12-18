@@ -147,7 +147,7 @@ func _options(column: VBoxContainer) -> void:
 					_resize())
 		else:
 			var toggle := CheckBox.new()
-			toggle.text = key.capitalize()
+			toggle.text = "Speak replies to my questions" if key == "speak_replies" else key.capitalize()
 			toggle.button_pressed = _comfort.values[key]
 			toggle.toggled.connect(func(on: bool) -> void: _comfort.change(key, on))
 			column.add_child(toggle)

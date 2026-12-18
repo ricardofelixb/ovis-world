@@ -114,6 +114,20 @@ func sit(camera: Camera3D, key: String) -> void:
 	session.focus(key)
 
 
+func conversation(camera: Camera3D, enabled: bool) -> void:
+	if not seated:
+		return
+	var target := camera.global_transform
+	var degrees := camera.fov
+	if enabled:
+		# Pull back along the desk, keeping both the glass and the far stool in shot.
+		target = camera.get_parent_node_3d().global_transform * Transform3D(
+			Basis(Vector3.RIGHT, deg_to_rad(-9)), Vector3(0.22, 1.23, 0.86))
+		var aspect := eye.get_viewport().get_visible_rect().size.aspect()
+		degrees = maxf(46, rad_to_deg(2 * atan(0.72 / aspect)))
+	_frame_to(body.global_transform.affine_inverse() * target, degrees)
+
+
 func leave() -> void:
 	if not seated:
 		return
