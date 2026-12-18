@@ -29,7 +29,7 @@ fixture() {
     printf 'game %s\ncompanion %s\nIPC v1\nOvis %s\n' "$1" "$1" "$1" > "$bundle/VERSION"
 }
 first=$(git rev-parse HEAD)
-second=$(git rev-parse HEAD^)
+second=$(printf '%040d' 1)
 fixture "$first"
 printf 'unrelated' > "$command"
 if install_release; then echo 'Overwrote an existing command' >&2; exit 1; fi
@@ -74,14 +74,14 @@ cd "$tmp"
 mkdir unpacked
 tar -xzf "$archive" -C unpacked
 bundle=$tmp/unpacked/ovis-world-$first
-[[ $(ls -A "$bundle" | sort | xargs) == 'VERSION install.sh ovis-world ovis-world-companion ovis-world.pck ovis-world.svg ovis-world.x86_64' ]]
+[[ $(ls -A "$bundle" | LC_ALL=C sort | xargs) == 'VERSION install.sh ovis-world ovis-world-companion ovis-world.pck ovis-world.svg ovis-world.x86_64' ]]
 if grep -aFq synthetic-packaging-canary "$bundle"/*; then echo 'Leaked build environment' >&2; exit 1; fi
 command=$home/.local/bin/ovis-world
 expected=$(printf 'game %s\ncompanion %s\nIPC v1\nOvis %s' "$first" "$first" "$pin")
 [[ $(env -i HOME="$home" PATH="$tmp/path" "$command" --version) == "$expected" ]]
 printf '%s\n' "$expected"
 python3 - "$home" "$tmp/path" "$command" <<'PY'
-import os, subprocess, sys, time
+import subprocess, sys, time
 from pathlib import Path
 home, path, command = sys.argv[1:]
 companion = Path(command).resolve().with_name('ovis-world-companion')
