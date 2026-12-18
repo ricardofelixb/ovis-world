@@ -30,8 +30,8 @@ test("pane renames follow session changes without confirming an unverified termi
     }, () => {}, undefined, { url: host.url, fetchImpl });
     const [initial, named, renamed, cleared] = seen;
     expect(initial).toMatchObject({ label: "Terminal", target: null, refusal: { code: "unconfirmed" }, capabilities: { send: false } });
-    expect(named).toEqual({ ...initial, paneName: "Turborepo análisis" });
-    expect(renamed).toEqual({ ...initial, paneName: "Phase 3 CI & Secrets" });
+    expect(named).toEqual({ ...initial!, paneName: "Turborepo análisis" });
+    expect(renamed).toEqual({ ...initial!, paneName: "Phase 3 CI & Secrets" });
     expect(cleared).toEqual(initial);
   } finally {
     await host.close();
