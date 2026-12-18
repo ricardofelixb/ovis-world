@@ -10,6 +10,12 @@ const LEAD := {"key":"conv:pc:new", "machineId":"pc", "workspaceId":"garden", "p
 	"terminalId":"terminal", "agentKind":"pi", "freshness":"live"}
 
 
+class Peer extends "res://core/link/link.gd":
+	var frames: Array[Dictionary] = []
+	func send(frame: Dictionary) -> void:
+		frames.append(frame)
+
+
 func _mount(session: SessionState, scene := Meridian) -> Binder:
 	var room := scene.instantiate() as Node3D
 	(Engine.get_main_loop() as SceneTree).root.add_child(room)
@@ -63,6 +69,9 @@ func test_vacancy_requires_a_physical_desk_and_live_drive_for_its_room() -> void
 func test_only_the_started_lead_gets_the_vacancy_in_either_arrival_order() -> void:
 	for roster_first: bool in [false, true]:
 		var session := SessionState.new()
+		var peer := Peer.new()
+		peer.mirror = session.mirror
+		session.link = peer
 		var binder := _mount(session)
 		var rows := {"incumbent":LEAD.merged({"key":"incumbent", "paneId":"old"}, true)}
 		_snapshot(session, rows)
@@ -76,8 +85,17 @@ func test_only_the_started_lead_gets_the_vacancy_in_either_arrival_order() -> vo
 		_snapshot(session, rows)
 		if roster_first:
 			check(binder.stations[2].key == LEAD.key, "ordinary allocation before receipt")
+			var camera := Camera3D.new()
+			binder.add_child(camera)
+			camera.make_current()
+			camera.global_position = binder.stations[2].desk.global_position
+			session.focus(LEAD.key)
+			check(session.focused_agent_key == LEAD.key, "watching the automatic seat")
 			binder.place_hire(1, desk, STARTED)
 			check(binder.stations[2].key.is_empty(), "release the automatic seat")
+			check(peer.frames.size() == 2 and peer.frames.back().agent_key == null, "revoke focus on move")
+		else:
+			check(peer.frames.is_empty(), "no unsolicited watches")
 		check(binder.stations[desk - 1].key == LEAD.key, "honor requested desk on refresh")
 		check(binder.seating.location("helper") == Vector2i(1, desk), "helper follows its lead")
 		check(binder.stations[0].key == "incumbent" and binder.stations[2 if not roster_first else 1].key == "a", "stable peers")
@@ -109,6 +127,21 @@ func test_same_pane_can_gain_a_confirmed_identity_but_not_change_terminals() -> 
 		var lead := LEAD.merged({"terminalId":"new"}, true) if stage == "replaced" else LEAD
 		_snapshot(session, {lead.key:lead, selection.key:selection.merged({"freshness":"away"}, true)})
 		check((binder.stations[7].key == LEAD.key) == (stage in ["terminal", "unidentified"]), stage)
+		binder.get_parent().free()
+
+
+func test_unidentified_terminal_can_confirm_but_a_replacement_cannot_claim_its_preference() -> void:
+	var shell := LEAD.merged({"key":"term:pc:pane", "keyKind":"term", "agentKind":null}, true)
+	for replaced: bool in [false, true]:
+		var session := SessionState.new()
+		var binder := _mount(session)
+		_snapshot(session, {shell.key:shell})
+		var desk := 4 if replaced else 1
+		binder.place_hire(1, desk, STARTED)
+		var lead := LEAD.merged({"terminalId":"other"}, true) if replaced else LEAD
+		var peer := LEAD.merged({"key":"a", "paneId":"other"}, true)
+		_snapshot(session, {LEAD.key:lead, "a":peer})
+		check((binder.stations[desk - 1].key == LEAD.key) != replaced, "only follow the same terminal")
 		binder.get_parent().free()
 
 
