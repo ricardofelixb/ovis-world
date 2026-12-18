@@ -22,7 +22,9 @@ function displayName(value: string, fallback: string, workspaceId?: string) {
 
 function live(world: WorldModel, id: string) {
   const pc = world.machines[id];
-  return !world.needsSnapshot && pc?.freshness === "live" && pc.state === "connected" && pc.drive;
+  // Discovery can join with drive unset on rowless machines. Use the mirror
+  // for liveness and fresh canDrive + drivenHere for permission.
+  return !world.needsSnapshot && pc?.freshness === "live" && pc.state === "connected";
 }
 
 async function choices(transport: OvisTransport, machine: Machine, signal: AbortSignal) {
