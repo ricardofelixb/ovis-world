@@ -153,6 +153,12 @@ func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: St
 	_fill_rooms(rooms.keys(), primary)
 	_remember_homes(primary)
 	_trim_stale()
+	if not _owners.is_empty():
+		floor_count = _owners.keys().max()
+	# Sparse addresses are spare capacity of the next owner, not homes
+	# that block reconnection. Assign these only after saving real claims.
+	for number in range(floor_count - 1, 0, -1):
+		_owners.get_or_add(number, _owners[number + 1])
 
 
 # Keep idle incumbents before considering any reconnect or saved preference.
@@ -209,12 +215,9 @@ func _restore(preferences: Dictionary, capacity: int, startup: bool) -> void:
 		if _slots.has(key) or not preferences.has(id):
 			continue
 		var slot: int = preferences[id]
-		if startup and slot >= capacity:
-			continue
-		preferences.erase(id)
-		if slot >= capacity:
-			continue
-		if not _occupants.has(slot) and _compatible(slot, _projects[key]):
+		if slot < capacity or not startup:
+			preferences.erase(id)
+		if slot < capacity and not _occupants.has(slot) and _compatible(slot, _projects[key]):
 			_seat(key, slot)
 
 
@@ -253,8 +256,31 @@ func _fill_rooms(machines: Array, primary: Dictionary) -> void:
 		reserved[slot] = true
 		reserved_rooms[slot - slot % ROOM] = true
 		reserved_floors[1 + floori(slot / float(DESKS))] = true
-	var openings := _openings(reserved)
 	var vacant := {}
+	var next := _allocate_homes(machines, primary, reserved_floors, reserved_rooms, vacant)
+	var openings := _openings(reserved)
+	for key in _projects:
+		if _slots.has(key):
+			continue
+		var project := _projects[key]
+		var holes: Array = openings.get_or_add(project, [])
+		if holes.is_empty():
+			var starts: Array = vacant[project[0]]
+			while _owners.has(next):
+				next += 1
+			var earlier_gap: bool = not _connected.has(project[0]) and not reserved_floors.has(next)
+			if starts.is_empty() or (earlier_gap and next * DESKS <= starts[0]):
+				_owners[next] = project[0]
+				starts = range((next - 1) * DESKS, next * DESKS, ROOM) + starts
+				vacant[project[0]] = starts
+			var start: int = starts.pop_front()
+			holes.append_array(range(start, start + ROOM))
+		var slot: int = holes.pop_front()
+		_seat(key, slot)
+
+
+func _allocate_homes(machines: Array, primary: Dictionary, reserved_floors: Dictionary,
+		reserved_rooms: Dictionary, vacant: Dictionary) -> int:
 	_owners.sort()
 	for number in _owners:
 		var machine := _owners[number]
@@ -277,43 +303,17 @@ func _fill_rooms(machines: Array, primary: Dictionary) -> void:
 		_owners[next] = machine
 		primary[machine] = next
 		vacant[machine] = range((next - 1) * DESKS, next * DESKS, ROOM)
-	for key in _projects:
-		if _slots.has(key):
-			continue
-		var project := _projects[key]
-		var holes: Array = openings.get_or_add(project, [])
-		if holes.is_empty():
-			var starts: Array = vacant[project[0]]
-			while _owners.has(next):
-				next += 1
-			var earlier_gap: bool = not _connected.has(project[0]) and not reserved_floors.has(next)
-			if starts.is_empty() or (earlier_gap and next * DESKS <= starts[0]):
-				_owners[next] = project[0]
-				starts = range((next - 1) * DESKS, next * DESKS, ROOM) + starts
-				vacant[project[0]] = starts
-			var start: int = starts.pop_front()
-			holes.append_array(range(start, start + ROOM))
-		var slot: int = holes.pop_front()
-		_seat(key, slot)
-	if _owners.is_empty():
-		return
-	floor_count = _owners.keys().max()
-	# Sparse addresses leave physical floors below surviving desks. They are
-	# spare capacity of the next owner, not homes that block reconnection.
-	for number in range(floor_count - 1, 0, -1):
-		_owners.get_or_add(number, _owners[number + 1])
+	return next
 
 
 func _remember_homes(primary: Dictionary) -> void:
 	var active := {}
-	var claimed := {}
 	for machine in _connected:
 		active[machine.sha256_text()] = primary[machine]
-		claimed[primary[machine]] = true
 	for digest: String in _homes:
 		if active.size() >= _connected.size() + RECENT_LIMIT:
 			break
-		if not claimed.has(_homes[digest]):
+		if not _owners.has(_homes[digest]):
 			active.get_or_add(digest, _homes[digest])
 	_homes = active
 
