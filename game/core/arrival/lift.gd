@@ -71,10 +71,12 @@ func advance(delta: float) -> void:
 		_changed = _elapsed
 	_digits.text = str(floor_number) if floor_number else "· ·"
 	status.text = "M  E  R  I  D  I  A  N" if floor_number == 41 else "Connecting"
-	if not connected and (_elapsed >= 1.1 or (_link.host_state != "" and ready)):
+	if _link.state == Link.State.RECONNECTING or (ready and _link.host_state == "reconnecting"):
 		status.text = RETRY
-		if ready and _link.host_state in ["Ovis not configured", "Ovis needs a token"]:
-			status.text = _link.host_state
+	elif ready and _link.host_state in ["Ovis not configured", "Ovis needs a token"]:
+		status.text = _link.host_state
+	elif _link.state == Link.State.INCOMPATIBLE:
+		status.text = _link.status()
 	if _opening < 0 and ((floor_number == 41 and _elapsed - _changed >= 0.25) or _elapsed >= 2.2):
 		_opening = _elapsed
 		opened.emit()
