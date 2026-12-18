@@ -2,6 +2,7 @@ extends CanvasLayer
 
 signal arrived
 
+const Picker = preload("floor_picker.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const SessionState = preload("res://core/session.gd")
 const CLOSE := 0.40
@@ -14,19 +15,27 @@ var _origin: int
 var _number: int
 var _owner: String
 var _elapsed := 0.0
-var _doors := Control.new()
+var _doors := ColorRect.new()
+var _metal := ShaderMaterial.new()
+var _dial := Control.new()
+var _radius := 1.0
 var _foley := preload("res://core/audio/lift_foley.gd").new(CLOSE)
 
 
 func _init() -> void:
 	hide()
-	layer = 4
+	layer = 0 # Above the room, below Feedback's accessibility captions.
 	add_child(_foley)
 	visibility_changed.connect(_foley.stop)
 	add_child(_doors)
-	_doors.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_doors.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
 	_doors.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	_doors.draw.connect(_draw_doors)
+	_metal.shader = preload("lift_doors.gdshader")
+	_doors.material = _metal
+	_doors.add_child(_dial)
+	_dial.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_dial.draw.connect(_draw_dial)
+	_doors.resized.connect(_layout)
 
 
 func start(binder: Binder, number: int, reduced: bool) -> void:
@@ -44,7 +53,8 @@ func start(binder: Binder, number: int, reduced: bool) -> void:
 	_elapsed = 0
 	show()
 	_foley.slide(CLOSE)
-	_doors.queue_redraw()
+	_layout()
+	_animate()
 
 
 func _valid() -> bool:
@@ -71,7 +81,7 @@ func advance(delta: float) -> void:
 		hide()
 	elif previous <= OPEN and _elapsed > OPEN:
 		_foley.slide(END - OPEN)
-	_doors.queue_redraw()
+	_animate()
 
 
 func _commit() -> void:
@@ -82,9 +92,49 @@ func _commit() -> void:
 		hide()
 
 
-func _draw_doors() -> void:
-	var extent := smoothstep(0, CLOSE, _elapsed) - smoothstep(OPEN, END, _elapsed)
-	var size := _doors.size
-	var width := ceilf(size.x * 0.5 * extent)
-	for x: float in [0.0, size.x - width]:
-		_doors.draw_rect(Rect2(x, 0, width, size.y), Color("10292a"))
+func _layout() -> void:
+	var side := minf(_doors.size.x, _doors.size.y)
+	_radius = minf(side * .4, maxf(110, side * .18))
+	_metal.set_shader_parameter("radius", _radius)
+
+
+func _animate() -> void:
+	var closed := smoothstep(0, CLOSE, _elapsed) - smoothstep(OPEN, END, _elapsed)
+	var glow := smoothstep(.16, .33, _elapsed) - smoothstep(.81, 1.02, _elapsed)
+	_metal.set_shader_parameter("closed", closed)
+	_metal.set_shader_parameter("travel", _elapsed / END)
+	_metal.set_shader_parameter("dial", glow)
+	_dial.modulate.a = glow
+	_dial.queue_redraw()
+
+
+func _draw_dial() -> void:
+	if not visible or _number > _binder.floors.size():
+		return
+	var r := _radius
+	var center := (_dial.size / 2).round()
+	var direction := -1 if _number > _origin else 1
+	var brass := Picker.BRASS
+	# Cut index marks and a backlit chevron, like the directory's brass buttons.
+	for side: int in [-1, 1]:
+		for tick in range(-3, 4):
+			var unit := Vector2.RIGHT.rotated(tick * PI / 18) * side
+			var start := .73 if tick == 0 else .79
+			_dial.draw_line(center + unit * r * start, center + unit * r * .87, Picker.RIM, r * .01, true)
+	var point := center + Vector2.UP * r * .55
+	var rise := Vector2.DOWN * direction * r * .06
+	var wing := Vector2.RIGHT * r * .14
+	var arrow := PackedVector2Array([point - rise - wing, point + rise, point - rise + wing])
+	_dial.draw_polyline(arrow, brass, r * .04, true)
+	var px := roundi(r * .157)
+	var machine := Picker.fit_name(_binder.floors[_number - 1].machine, r * 1.26, px)
+	_text(center + Vector2.DOWN * r * .205, "%02d" % _number, roundi(r * (.73 if _number < 100 else .55)), brass)
+	_text(center + Vector2.DOWN * r * .50, machine, px, Picker.IVORY)
+
+
+func _text(at: Vector2, text: String, px: int, ink: Color) -> void:
+	var font := ThemeDB.fallback_font
+	var width := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	var origin := (at - Vector2.RIGHT * width / 2).round()
+	_dial.draw_string(font, origin + Vector2.DOWN * 2, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, Color.BLACK)
+	_dial.draw_string(font, origin, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, ink)
