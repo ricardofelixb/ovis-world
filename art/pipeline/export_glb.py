@@ -1,4 +1,8 @@
-"""Run in Blender's background process. Never save changes to the source."""
+"""Run with the pinned Blender and Pillow. Never save changes to the source.
+
+Set scene['asset_class'] to a key in art/budgets.yaml. Mark meshes that
+need collision with obj['interactive'] and provide the matching COL_ mesh.
+"""
 import argparse
 import io
 import json
@@ -11,7 +15,17 @@ import bpy
 from PIL import Image
 
 
-def stats(path, asset_class):
+def texture_sizes(gltf: dict, data: bytes, start: int) -> list[dict]:
+    textures = []
+    for image in gltf.get('images', []):
+        view = gltf['bufferViews'][image['bufferView']]
+        offset = start + view.get('byteOffset', 0)
+        with Image.open(io.BytesIO(data[offset:offset + view['byteLength']])) as texture:
+            textures.append(dict(name=image.get('name', 'embedded'), size=texture.size))
+    return textures
+
+
+def stats(path: Path, asset_class: str) -> dict:
     # Count the exported primitives, including instances and evaluated modifiers,
     # rather than guessing from the Blender edit cage. Charge LOD0 only.
     data = path.read_bytes()
@@ -25,22 +39,13 @@ def stats(path, asset_class):
         primitives = gltf['meshes'][node['mesh']]['primitives']
         tris += sum(gltf['accessors'][p['indices']]['count'] // 3 for p in primitives)
         shapes += len(primitives[0].get('targets', []))
-    textures = []
-    for image in gltf.get('images', []):
-        view = gltf['bufferViews'][image['bufferView']]
-        start = 28 + size + view.get('byteOffset', 0)  # GLB header + two chunk headers
-        with Image.open(io.BytesIO(data[start:start + view['byteLength']])) as texture:
-            textures.append(dict(name=image.get('name', 'embedded'), size=texture.size))
+    textures = texture_sizes(gltf, data, 28 + size)  # GLB header + two chunk headers
     joints = {j for skin in gltf.get('skins', []) for j in skin['joints']}
     return dict(asset_class=asset_class, tris=tris, materials=len(gltf.get('materials', [])),
                 textures=textures, bones=len(joints), shape_keys=shapes)
 
 
-def export(path):
-    pin = Path(__file__).with_name('blender.version').read_text().strip()
-    if '.'.join(map(str, bpy.app.version)) != pin:
-        raise ValueError(f'Blender {pin} required, got {bpy.app.version_string}')
-    scene = bpy.context.scene
+def prepare_meshes(scene: bpy.types.Scene) -> None:
     if scene.unit_settings.scale_length != 1:
         raise ValueError('Expected one metre per Blender unit')
     meshes = {obj.name: obj for obj in scene.objects if obj.type == 'MESH'}
@@ -55,6 +60,14 @@ def export(path):
         obj.select_set(True)
         bpy.context.view_layer.objects.active = obj
     bpy.ops.object.transform_apply(location=False, rotation=True, scale=True, isolate_users=True)
+
+
+def export(path: Path) -> None:
+    pin = Path(__file__).with_name('blender.version').read_text().strip()
+    if '.'.join(map(str, bpy.app.version)) != pin:
+        raise ValueError(f'Blender {pin} required, got {bpy.app.version_string}')
+    scene = bpy.context.scene
+    prepare_meshes(scene)
     path.parent.mkdir(parents=True, exist_ok=True)
     result = bpy.ops.export_scene.gltf(filepath=str(path), export_format='GLB',
                                        use_active_scene=True, export_yup=True, export_tangents=True)

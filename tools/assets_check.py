@@ -1,4 +1,4 @@
-"""Gate source assets and exported stats without opening Blender or Godot."""
+"""Gate source assets and exported stats with Python 3.11+, PyYAML, Git LFS and ImageMagick 7."""
 import hashlib
 import json
 import os
@@ -6,6 +6,7 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from collections.abc import Iterable, Iterator
 from datetime import date
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -22,7 +23,7 @@ METADATA = {'assets/PROVENANCE.yaml', 'assets/ATTRIBUTION.md', 'art/budgets.yaml
             'art/botany/README.md', 'art/cast/README.md'}
 
 
-def referenced_assets():
+def referenced_assets() -> Iterator[Path]:
     # Follow literal res:// and relative paths through scenes, scripts and materials.
     sources = [p for p in Path('game').rglob('*') if p.suffix in GODOT_TEXT
                and not str(p).startswith((*KITS, 'game/tests/', 'game/test_fixtures/', 'game/.godot/'))]
@@ -43,7 +44,7 @@ def referenced_assets():
                 yield path
 
 
-def asset_files():
+def asset_files() -> Iterator[Path]:
     yield from referenced_assets()
     for root in (Path('art'), Path('assets')):
         for path in root.rglob('*'):
@@ -54,42 +55,53 @@ def asset_files():
             yield path
 
 
-def check_size(name, size, limit):
+def check_size(name: str, size: Iterable[int], limit: int) -> None:
     width, height = size
     if any(type(n) is not int or not 0 < n <= limit for n in (width, height)):
         raise ValueError(f'textures: {name} is {width}x{height}, limit {limit}')
 
 
-def check_budgets(paths, entries):
+def model_stats(path: Path, entry: dict, budgets: dict) -> dict | None:
+    if path.suffix.lower() == '.glb':
+        stats = json.loads(path.with_suffix('.json').read_text())
+        if not isinstance(stats, dict):
+            raise ValueError('expected a JSON object in the stats sidecar')
+        return stats
+    kind = entry.get('asset_class', 'architecture')
+    if path.suffix.lower() in IMAGES:
+        dimensions = subprocess.check_output(['magick', 'identify', '-ping', '-format', '%w %h', path])
+        check_size(path.name, map(int, dimensions.split()), budgets[kind]['textures'])
+    elif path.suffix == '.res':
+        if 'size' in entry:
+            check_size(path.name, entry['size'], budgets[kind]['textures'])
+        else:
+            # Procedural plants are single-surface static meshes.
+            return dict(asset_class=kind, tris=entry['tris'], materials=1, bones=0, shape_keys=0, textures=[])
+    return None
+
+
+def check_model(stats: dict, limits: dict) -> None:
+    for key in ('tris', 'materials', 'bones', 'shape_keys'):
+        value = stats[key]
+        if type(value) is not int or not 0 <= value <= limits[key]:
+            raise ValueError(f'{key}: {value}, limit {limits[key]}')
+    if not isinstance(stats['textures'], list):
+        raise ValueError('textures must be a list')
+    for texture in stats['textures']:
+        check_size(texture['name'], texture['size'], limits['textures'])
+
+
+def check_budgets(paths: list[Path], entries: dict) -> None:
     budgets = yaml.safe_load(Path('art/budgets.yaml').read_text())
     totals = Counter()
     for path in paths:
         try:
-            entry = entries.get(str(path), {})
-            kind = entry.get('asset_class', 'architecture')
-            if path.suffix.lower() in IMAGES:
-                dimensions = subprocess.check_output(['magick', 'identify', '-ping', '-format', '%w %h', path])
-                check_size(path.name, map(int, dimensions.split()), budgets[kind]['textures'])
-            if path.suffix.lower() == '.glb':
-                stats = json.loads(path.with_suffix('.json').read_text())
-                kind = stats['asset_class']
-            elif path.suffix == '.res':
-                if 'size' in entry:
-                    check_size(path.name, entry['size'], budgets[kind]['textures'])
-                    continue
-                # Procedural plants are single-surface static meshes.
-                stats = dict(tris=entry['tris'], materials=1, bones=0, shape_keys=0, textures=[])
-            else:
+            stats = model_stats(path, entries.get(str(path), {}), budgets)
+            if stats is None:
                 continue
+            kind = stats['asset_class']
             limits = budgets[kind]
-            for key in ('tris', 'materials', 'bones', 'shape_keys'):
-                value = stats[key]
-                if type(value) is not int or not 0 <= value <= limits[key]:
-                    raise ValueError(f'{key}: {value}, limit {limits[key]}')
-            if not isinstance(stats['textures'], list):
-                raise ValueError('textures must be a list')
-            for texture in stats['textures']:
-                check_size(texture['name'], texture['size'], limits['textures'])
+            check_model(stats, limits)
             if 'total' in limits and path != Path('assets/samples/sample_desk.glb'):
                 totals[kind] += stats['tris']
                 if totals[kind] > limits['total']:
@@ -98,7 +110,7 @@ def check_budgets(paths, entries):
             raise ValueError(f'{path}: {error}') from error
 
 
-def check_credit(path, entry):
+def check_credit(path: Path, entry: dict) -> None:
     if entry.get('original') is True and 'licence' not in entry:
         return
     licence = entry.get('licence')
