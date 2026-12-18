@@ -16,6 +16,7 @@ var _current := 1
 var _selected := 1
 var _first := 1
 var _rows := 0
+var _tilt := 0
 var _shade := ColorRect.new()
 var _plate := Control.new()
 var _frame := StyleBoxFlat.new()
@@ -44,6 +45,7 @@ func _init() -> void:
 func open(current: int, floors: Array[PackedStringArray], reduced: bool) -> void:
 	_selected = current
 	_first = 1
+	_tilt = 0
 	update_floors(current, floors)
 	show()
 	if _entry:
@@ -95,10 +97,14 @@ func handle(event: InputEvent) -> bool:
 		cancelled.emit()
 	elif event.is_action_pressed("activate") or event.is_action_pressed("interact"):
 		_choose()
-	elif event.is_action_pressed("ui_down", true):
-		_select(_selected + 1)
-	elif event.is_action_pressed("ui_up", true):
-		_select(_selected - 1)
+	elif event.is_action("ui_down") or event.is_action("ui_up"):
+		var step := int(event.is_action_pressed("ui_down", true)) - int(event.is_action_pressed("ui_up", true))
+		if event is InputEventJoypadMotion:
+			if step == _tilt:
+				return true
+			_tilt = step
+		if step:
+			_select(_selected + step)
 	elif event is InputEventMouse:
 		_mouse(event as InputEventMouse)
 	return true
