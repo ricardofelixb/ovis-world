@@ -51,7 +51,7 @@ func _run() -> void:
 		controls.advance(1.0 / 60)
 	var eye := controls.walk.eye
 	var panel := loader.world.get_node("lift_panel") as Node3D
-	for key: Key in [KEY_E, KEY_ENTER]:
+	for key: Key in [KEY_ENTER, KEY_E]:
 		controls.pointer.select(null)
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
@@ -59,10 +59,17 @@ func _run() -> void:
 		assert(controls.pointer.current.key == "scout" and eye.global_position.distance_to(controls.pointer.current.bounds.get_center()) > 8)
 		_cursor(true, "E · Observe pi")
 		_press(key, JOY_BUTTON_A)
-		assert(controls.walk.moving and controls._goal.key == "scout")
-		if key == KEY_E:
+		if key == KEY_ENTER:
+			assert(controls.walk.moving and controls._goal.key == "scout")
 			_press(KEY_ESCAPE, JOY_BUTTON_B)
+			continue
+		assert(controls.walk.seated and not controls.walk.moving, "reduced motion skips travel and seating animation")
+		assert(session.focused_agent_key == "scout" and peer.frames.size() == 1 and peer.frames[0].type == "focus.set")
+		_press(KEY_ESCAPE, JOY_BUTTON_B)
 	# Once walking, E follows gaze again, even if Tab started the approach.
+	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	assert(controls.walk.moving)
 	_motion(Vector2.ONE)
 	_aim_at(panel)
 	_cursor(true, "E · Choose floor")
