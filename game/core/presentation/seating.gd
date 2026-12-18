@@ -94,7 +94,9 @@ func reconcile(agents: Dictionary) -> void:
 			continue
 		var lead := _resolve(key, agents)
 		if key == lead:
-			projects[key] = [row.get("machineId", ""), row.get("workspaceId") if row.get("workspaceId") else ""]
+			var machine: Variant = row.get("machineId")
+			var workspace: Variant = row.get("workspaceId")
+			projects[key] = [machine if machine is String else "", workspace if workspace is String else ""]
 		else:
 			var group: Array = _helpers.get_or_add(lead, [])
 			group.append(key)
