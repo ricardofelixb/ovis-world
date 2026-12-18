@@ -146,6 +146,16 @@ func test_reconnect_restores_available_desks_but_never_evicts_a_live_occupant() 
 	check(seats.occupant(1, 1) == "new" and seats.location(first) == Vector2i(2, 1), "rebuild after a gap")
 
 
+func test_a_reused_desk_belongs_to_the_latest_occupant_after_a_drop() -> void:
+	var seats := Seating.new()
+	var project := {"machineId": "one", "workspaceId": "shared"}
+	seats.reconcile({"a": project})
+	seats.reconcile({"b": project})
+	seats.reconcile({})
+	seats.reconcile({"a": project, "b": project})
+	check(seats.occupant(1, 1) == "b", "old preferences cannot reclaim a reused desk")
+
+
 func test_restart_preserves_late_projects_and_does_not_remember_anonymous_selections() -> void:
 	var path := "user://seating-%s.json" % OS.get_process_id()
 	var seats := Seating.new()
