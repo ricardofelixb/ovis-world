@@ -16,7 +16,10 @@ func _start() -> void:
 	room.add_child(sound)
 	room.add_child(board)
 	sound.mount(room, sound.Weather.new(41), sound.TimeOfDay.new())
-	sound.bind_events(session, board, captions.append)
+	var updates := preload("res://core/interaction/lead_updates.gd").new()
+	room.add_child(updates)
+	updates.setup(session)
+	sound.bind_events(session, board, captions.append, updates)
 	sound.cue_played.connect(func(stem: String, _text: String) -> void: cues.append(stem))
 	sound.desk_for_agent = func(key: String) -> Variant: return desks.get(key)
 	for key: String in ["a", "b", "helper", "orphan"]:
