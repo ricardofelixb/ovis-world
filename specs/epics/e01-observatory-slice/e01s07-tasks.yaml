@@ -27,7 +27,7 @@ tasks:
     description: "Budgets comparison"
     verify: "tools/perf-compare.sh review/perf/budgets.yaml"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [performance, portability]
