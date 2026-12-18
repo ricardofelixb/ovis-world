@@ -52,6 +52,24 @@ export async function startFakeOvis(input: string | Scenario, options: { require
       else send(ws, frame);
     }
   }
+  // Ovis a422cfa0d, apps/host/core/prompt-watch.ts. A replacement pane cannot inherit a watch.
+  function replaceRoster(next: typeof roster) {
+    const previous = roster;
+    roster = next;
+    emit({ type: "session-changed" });
+    for (const { pane_id } of previous.panes) {
+      if (next.panes.some(p => p.pane_id === pane_id)) continue;
+      prompts.delete(pane_id);
+      for (const ws of sockets) {
+        ws.data.terminal?.detach(pane_id);
+        ws.data.watches.delete(`conversation-watch:${pane_id}`);
+        if (ws.data.watches.delete(`prompt-watch:${pane_id}`)) {
+          send(ws, { type: "error", pane_id, code: "prompt_watch_ended", message: "Pane closed" });
+        }
+      }
+    }
+    for (const ws of sockets) notify(ws);
+  }
   function advance(ms: number) {
     if (!Number.isSafeInteger(ms) || ms < 0) throw new Error("Invalid time advance");
     const end = now + ms;
@@ -62,9 +80,7 @@ export async function startFakeOvis(input: string | Scenario, options: { require
       now = step.at_ms;
       cursor++;
       if ("roster" in step) {
-        roster = snapshot(step.roster, cursor, roster);
-        emit({ type: "session-changed" });
-        for (const ws of sockets) notify(ws);
+        replaceRoster(snapshot(step.roster, cursor, roster));
       } else if ("send_error" in step) {
         sendError = step.send_error;
       } else if ("prompt" in step) {
@@ -134,7 +150,7 @@ export async function startFakeOvis(input: string | Scenario, options: { require
         const frame: ClientMessage = JSON.parse(raw.toString());
         log.frames.push(frame);
         switch (frame.type) {
-          // Ovis a422cfa0d, apps/host/core/terminals.ts
+          // Ovis a422cfa0d, apps/host/core/prompt-watch.ts and apps/host/core/terminals.ts
           case "prompt-watch": case "conversation-watch": {
             const key = `${frame.type}:${frame.pane_id}`;
             if (frame.enabled) ws.data.watches.add(key);

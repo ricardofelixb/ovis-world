@@ -18,6 +18,10 @@ export class Terminal {
       ...(stream.id && { flow: { stream_id: stream.id, offset: stream.sent } }) });
   }
 
+  detach(pane: string) {
+    this.streams.delete(pane);
+  }
+
   receive(frame: ClientMessage) {
     switch (frame.type) {
       // Ovis a422cfa0d, apps/host/core/socket.ts
@@ -42,7 +46,7 @@ export class Terminal {
         } else stream.acked = Math.max(frame.offset, stream.acked);
         break;
       }
-      case "detach": this.streams.delete(frame.pane_id); break;
+      case "detach": this.detach(frame.pane_id); break;
       case "input": case "keys": case "resize": case "submit":
         if (this.observe) this.send({ type: "error", code: "read_only", message: "Observer cannot write" });
     }
