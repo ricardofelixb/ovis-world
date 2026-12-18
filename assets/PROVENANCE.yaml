@@ -19,6 +19,11 @@ game/worlds/meridian/studio.scn: {original: true, sha256: e71c31080d30b727eef890
 
 game/worlds/meridian/night.lmbake: {original: true, sha256: 2e5ce6fb205c4d28414c2b3ee956ff1d7137a52322dcaaa5ecb65a103cfc7366}
 
+art/characters/sheep/sheep.blend: {original: true, sha256: 6574a317b5004c537cc197bb78dc302a456a87a8620347654080fcfe3a699b0f}
+assets/characters/sheep/sheep.glb: {original: true, sha256: e4ace49a2dbb6bc33b0e5bb80225e27339aff63364665b2c8569f389ff5198d2}
+assets/characters/sheep/sheep.json: {original: true, sha256: 20b418f940e16cc8593c09f73990bc032f9201f121678acbddb59682755acaa4}
+game/characters/sheep/rig.scn: {original: true, sha256: 54370fb2c0f7c04009c78063c20a2775fda4bdb92c7671841cee707de4bee597}
+
 # Optional procedural Godot outputs. Measurements from art/botany/README.md
 # and art/finishes/MANIFEST.md apply only to these exact bytes.
 game/decor/botany/olive.res: {original: true, tris: 65820, sha256: f3426a6f072aff059359e20452f15ad4d2c63f8aad818a59dea9eddba1108336}

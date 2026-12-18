@@ -25,6 +25,10 @@ class AssetGate(unittest.TestCase):
                 shutil.copy(path, self.root / path.relative_to(ROOT))
         for directory in ['art/samples', 'assets/samples']:
             shutil.copytree(ROOT / directory, self.root / directory)
+        # Only the sample assets were copied into this isolated repository.
+        manifest = self.root / 'assets/PROVENANCE.yaml'
+        entries = yaml.safe_load(manifest.read_text())
+        manifest.write_text(yaml.safe_dump({p: e for p, e in entries.items() if (self.root / p).is_file()}))
         self.desk = self.root / 'assets/samples/sample_desk.json'
         subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
 
