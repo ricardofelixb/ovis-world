@@ -15,6 +15,11 @@ class Sentence:
 	var final := false
 	var hold := 0.0
 
+# The mixer can outlive the entire world. Keep only weak references, and
+# bound the backlog even if the audio device stops mixing altogether.
+const MAX_RETIRING := 32
+static var _retiring: Array[WeakRef] = []
+
 var queue: Array[Sentence] = []
 var _seat: Node3D
 var _playback: AudioStreamGeneratorPlayback
@@ -77,9 +82,28 @@ func _gain(value: float) -> void:
 	AudioServer.set_bus_volume_linear(AudioServer.get_bus_index(bus), value)
 
 
+static func _prune_retiring() -> void:
+	_retiring = _retiring.filter(func(p: WeakRef) -> bool: return p.get_ref() != null)
+
+
+static func retiring_playbacks() -> Array[WeakRef]:
+	_prune_retiring()
+	return _retiring.duplicate()
+
+
 func _release() -> void:
+	if _playback:
+		_prune_retiring()
+		if _retiring.size() == MAX_RETIRING:
+			_retiring.pop_front()
+		_retiring.append(weakref(_playback))
 	stop()
 	_playback = null
+
+
+func _exit_tree() -> void:
+	if _playback:
+		_release()
 
 
 func _mouth(pose: Vector2) -> void:

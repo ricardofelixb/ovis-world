@@ -2,7 +2,9 @@ extends Node
 
 const Loader = preload("res://core/world_loader.gd")
 const SessionState = preload("res://core/session.gd")
+const Speaker = preload("res://core/voice/speaker.gd")
 const MIX_TIMEOUT_MS := 500
+var _mix_deadline_usec := 0
 
 
 func _ready() -> void:
@@ -18,7 +20,10 @@ func _ready() -> void:
 # A stopped player drops its reference immediately, but AudioServer keeps its
 # own until the mixer retires it and the main thread collects it.
 func _stop_audio() -> Array[WeakRef]:
-	var pending: Array[WeakRef] = []
+	# Close and tree exit share one budget if a stalled mixer holds a reply.
+	if not _mix_deadline_usec:
+		_mix_deadline_usec = Time.get_ticks_usec() + MIX_TIMEOUT_MS * 1000
+	var pending := Speaker.retiring_playbacks()
 	for player: AudioStreamPlayer3D in find_children("*", "AudioStreamPlayer3D", true, false):
 		if player.has_stream_playback():
 			pending.append(weakref(player.get_stream_playback()))
@@ -33,9 +38,7 @@ func _stop_audio() -> Array[WeakRef]:
 func _close() -> void:
 	var pending := _stop_audio()
 	$WorldLoader.queue_free()
-	# A stalled audio device must not trap the user in the app.
-	var deadline := Time.get_ticks_msec() + MIX_TIMEOUT_MS
-	while pending.any(func(p: WeakRef) -> bool: return p.get_ref() != null) and Time.get_ticks_msec() < deadline:
+	while Time.get_ticks_usec() < _mix_deadline_usec and pending.any(func(p: WeakRef) -> bool: return p.get_ref() != null):
 		await get_tree().process_frame
 	get_tree().quit()
 
@@ -47,8 +50,7 @@ func _exit_tree() -> void:
 	if _stop_audio().is_empty() or not Engine.get_write_movie_path().is_empty():
 		return
 	var stopped := Time.get_ticks_usec()
-	var deadline := stopped + MIX_TIMEOUT_MS * 1000
-	while Time.get_ticks_usec() < deadline:
+	while Time.get_ticks_usec() < _mix_deadline_usec:
 		var elapsed := Time.get_ticks_usec() - stopped
 		if AudioServer.get_time_since_last_mix() * 1000000 < elapsed:
 			break
