@@ -20,6 +20,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
   transcript?: string; offline?: () => boolean;
   role?: () => "drive" | "watch"; machines?: () => MachineRoster;
   agents?: (machine: string) => unknown[];
+  createTab?: (machine: string, request: Request) => Response | Promise<Response>;
 } = {}) {
   const scenario = typeof input === "string" ? await loadScenario(input) : input;
   const token = options.requireToken ? crypto.randomUUID() : undefined;
@@ -125,8 +126,11 @@ export async function startFakeOvis(input: string | Scenario, options: {
       if (token && ![ `Bearer ${token}`, `Device ${token}` ].includes(req.headers.get("authorization") ?? "")) {
         return Response.json({ error: { code: "token_required" } }, { status: 401 });
       }
-      // Ovis a422cfa0d, machine-scoped reads proxy the same routes as local.
-      const resource = /^\/api\/(?:machines\/([^/]+)\/)?(agents|session\/passive)$/.exec(url.pathname);
+      // Ovis a422cfa0d, machine-scoped requests proxy the same routes as local.
+      const resource = /^\/api\/(?:machines\/([^/]+)\/)?(agents|session\/passive|tab\/create)$/.exec(url.pathname);
+      if (resource?.[2] === "tab/create" && req.method === "POST" && options.createTab) {
+        return options.createTab(resource[1] ?? "local", req);
+      }
       if (resource && req.method === "GET") {
         const id = resource[1] ?? "local";
         if (resource[2] === "agents" && options.agents) return Response.json({ agents: options.agents(id) });

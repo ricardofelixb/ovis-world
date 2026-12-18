@@ -60,6 +60,41 @@ async function withGame(options: Parameters<typeof startFakeOvis>[1], run: (game
   }
 }
 
+const choice = { machine_id: "sky", workspace_id: "empty", kind: "codex" };
+const agents = () => [{ kind: "codex", label: "Codex" }];
+const started = { workspace_id: "empty", pane_id: "t12", agent_started: true };
+
+test("one confirmation creates one remote tab, even with concurrent and replayed frames", async () => {
+  const body = Promise.withResolvers<unknown>();
+  const reply = Promise.withResolvers<Response>();
+  await withGame({ machines: () => ({ machines: [remote()] }), agents,
+    async createTab(_, request) {
+      body.resolve(await request.json());
+      return reply.promise;
+    },
+  }, async ({ fake, send, wait }) => {
+    send("hire.options", { id: "list" });
+    await wait("list");
+    const request = { id: "once", ...choice, first_message: "Private task\n\tcheck the sky" };
+    send("hire.create", request);
+    send("hire.create", request);
+    send("hire.create", { ...request, id: "double" });
+    expect(await wait("double")).toEqual({ v: 1, type: "hire.result", id: "double", status: "unavailable" });
+    expect(await body.promise).toEqual({ workspace_id: "empty", agent: { kind: "codex" }, first_message: request.first_message });
+    reply.resolve(Response.json({ ...started, first_message: { id: "q", held: "first_message_unattended" } }));
+    expect(await wait("once")).toEqual({ v: 1, type: "hire.result", id: "once", status: "started", ...choice,
+      pane_id: "t12", message_state: "held" });
+    send("hire.options", { id: "next" });
+    await wait("next");
+    send("hire.create", request);
+    send("hire.create", { ...request, id: "double" });
+    send("heartbeat", { id: "after" });
+    await wait("after");
+    expect(fake.log.requests.filter(r => r.startsWith("POST"))).toEqual(["POST /api/machines/sky/tab/create"]);
+    expect(fake.log.frames.every(f => f.type === "role" && f.mode === "observe" || f.type === "ping")).toBeTrue();
+  });
+});
+
 test("hire lists only live drive choices, including empty remote workspaces, on demand", async () => {
   const machine = remote();
   let watcher = false;
