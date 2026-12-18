@@ -5,11 +5,13 @@ signal world_refused(world_id: StringName, missing: PackedStringArray)
 
 const WorldContract = preload("res://core/world_contract.gd")
 const SessionState = preload("res://core/session.gd")
+const DeskBinder = preload("res://core/presentation/desk_binder.gd")
 const FADE_SECONDS := 0.3
 
 @export var initial_world: StringName
 var user := Node3D.new()
 var world: Node3D
+var binder: DeskBinder
 var _camera := Camera3D.new()
 var _curtain := ColorRect.new()
 var _pending: Node3D
@@ -27,7 +29,6 @@ func _ready() -> void:
 	_curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_curtain.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_curtain.color = Color(0, 0, 0, 0)
-	_session.focus_changed.connect(_bind_desk)
 	if not initial_world.is_empty():
 		switch_to(initial_world)
 
@@ -84,14 +85,9 @@ func _swap_world() -> void:
 		_camera.far = view.far
 		_camera.fov = view.fov
 	_camera.make_current()
-	_bind_desk(_session.desk_agent_key)
-
-
-func _bind_desk(agent_key: String) -> void:
-	# e01 has a single Reading Room desk. Other agents stay on the board.
-	if world and not agent_key.is_empty():
-		var slot := WorldContract.find_anchor(world, "desk_slot_*")
-		slot.set_meta(&"agent_key", agent_key)
+	binder = DeskBinder.new()
+	world.add_child(binder)
+	binder.mount(_session, world)
 
 
 func _fade_to(alpha: float) -> void:

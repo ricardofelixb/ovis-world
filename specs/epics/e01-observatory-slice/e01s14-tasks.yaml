@@ -11,7 +11,7 @@ tasks:
     description: "Desk binder and call-to-desk"
     verify: "tools/godot-test.sh game/tests/presentation/binder"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [ovis-integration, presentation]
