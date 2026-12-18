@@ -122,7 +122,24 @@ def check_credit(path, entry):
             raise ValueError('missing attribution in assets/ATTRIBUTION.md')
 
 
-def check_provenance(paths, entries):
+def check_lfs(paths: list[Path]) -> None:
+    # A matching attribute alone doesn't convert a binary already in the index.
+    roots = ['art', 'assets', 'game/decor', 'game/characters']
+    tracked = subprocess.check_output(['git', 'ls-files', '-z', '--', *roots], text=True)
+    indexed = set(tracked.split('\0'))
+    include = ','.join(f'{root}/**' for root in roots)
+    files = subprocess.check_output(['git', 'lfs', 'ls-files', '--json', '--include', include])
+    pointers = {item['name'] for item in json.loads(files)['files'] or []}
+    for path in paths:
+        attr = subprocess.check_output(['git', 'check-attr', 'filter', '--', path])
+        if not attr.endswith(b': lfs\n'):
+            raise ValueError(f'{path}: missing Git LFS filter')
+        if str(path) in indexed and str(path) not in pointers:
+            raise ValueError(f'{path}: missing Git LFS pointer, run git add --renormalize')
+
+
+def check_provenance(paths: list[Path], entries: dict) -> None:
+    binaries = []
     for path in paths:
         try:
             entry = entries.get(str(path))
@@ -132,12 +149,12 @@ def check_provenance(paths, entries):
             with path.open('rb') as file:
                 if hashlib.file_digest(file, 'sha256').hexdigest() != entry.get('sha256'):
                     raise ValueError('sha256 mismatch')
-            if path.suffix.lower() in MEDIA | {'.glb', '.blend', '.lmbake'}:
-                attr = subprocess.check_output(['git', 'check-attr', 'filter', '--', path])
-                if not attr.endswith(b': lfs\n'):
-                    raise ValueError('missing Git LFS filter')
+            if path.suffix.lower() in MEDIA | {'.glb', '.blend', '.lmbake'} or (
+                    path.suffix == '.res' and not str(path).startswith(KITS)):
+                binaries.append(path)
         except (ValueError, KeyError, TypeError, OSError) as error:
             raise ValueError(f'{path}: {error}') from error
+    check_lfs(binaries)
     for name in entries:
         if not name.startswith(KITS) and not Path(name).is_file():
             raise ValueError(f'{name}: missing asset')
