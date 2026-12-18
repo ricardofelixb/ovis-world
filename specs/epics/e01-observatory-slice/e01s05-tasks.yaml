@@ -11,7 +11,7 @@ tasks:
     description: "Contract validator and Session autoload"
     verify: "tools/godot-test.sh game/tests/worlds/contract"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [worlds, architecture]
