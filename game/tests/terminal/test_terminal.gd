@@ -25,7 +25,7 @@ func test_long_lines_fit_through_the_last_column_inside_the_bezel() -> void:
 	var surface := MeshInstance3D.new()
 	view.mount(surface)
 	var seq := 0
-	for grid: Vector2i in [Vector2i(200, 120), Vector2i(160, 45), Vector2i(220, 24),
+	for grid: Vector2i in [Vector2i(200, 120), Vector2i(94, 76), Vector2i(160, 45), Vector2i(220, 24),
 			Vector2i(80, 24), Vector2i(80, 60), Vector2i(100, 36), Vector2i(268, 76), Vector2i(163, 48)]:
 		var cells := []
 		cells.resize(grid.x * (grid.y - 1))
@@ -44,10 +44,15 @@ func test_long_lines_fit_through_the_last_column_inside_the_bezel() -> void:
 		var left := (line.position.x - start.x) / extent.x
 		var right := (start.x + extent.x - line.end.x) / extent.x
 		check(window.size.x == grid.x and window.end == grid, "%s includes column one through the final W" % grid)
-		check(left > 0.01 and right > 0.01 and left + right < 0.07, "%s leaves small side margins: %s" % [grid, Vector2(left, right)])
+		check(left > 0.01 and right > 0.01 and absf(left - right) < 0.001, "%s centers the padded line: %s" % [grid, Vector2(left, right)])
+		var pitch := view.cell_size.y / extent.y
+		if grid.x <= 200:
+			check(is_equal_approx(pitch, 1.0 / 58), "%s uses the 200-column monitor pitch, got %f" % [grid, pitch])
+		else:
+			check(left + right < 0.07, "%s fills the glass without cutting off the last glyph" % grid)
 		check(Rect2(Vector2.ZERO, view.size).grow(0.01).encloses(Rect2(start, extent)), "%s samples only retained pixels" % grid)
 		check(is_equal_approx(extent.aspect(), 16.0 / 9) and view.cell_size.y == 2 * view.cell_size.x, "undistorted monospace")
-		if grid.y > ceili(grid.x * 9.0 / 32 * 1.07):
+		if grid.y * view.cell_size.y > extent.y + 0.01:
 			var visible := view.source(window)
 			check(is_equal_approx(start.y, visible.position.y) and is_equal_approx(extent.y, visible.size.y), "%s crops whole rows at the prompt" % grid)
 		else:

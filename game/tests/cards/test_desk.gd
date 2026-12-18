@@ -166,13 +166,12 @@ func test_verified_pane_can_type_without_a_conversation_or_composer() -> void:
 	session.free()
 
 
-func _dense_grid() -> void:
-	var view := session.terminal_view
+func _dense_grid(cols := 200, rows := 120, seq := 1) -> void:
 	var cells := []
-	cells.resize(24000)
+	cells.resize(cols * rows)
 	cells.fill({"text":"x", "width":1, "flags":0, "fg":null, "bg":null})
-	view.receive({"type":"desk.terminal.grid", "seq":1, "cols":200, "rows":120, "cells":cells,
-		"cursor":{"visible":true, "x":199, "y":117}})
+	session.terminal_view.receive({"type":"desk.terminal.grid", "seq":seq, "cols":cols, "rows":rows, "cells":cells,
+		"cursor":{"visible":true, "x":cols - 1, "y":rows - 3}})
 
 
 func test_alternate_screen_reverses_immediately_after_ignored_scroll() -> void:
@@ -279,6 +278,85 @@ func _open_fullscreen() -> void:
 	_key(KEY_F11)
 	desk.screen.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	desk.screen.size = Vector2(1920, 1080)
+
+
+func _ctrl_wheel(up: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.pressed = true
+	event.ctrl_pressed = true
+	event.button_index = MOUSE_BUTTON_WHEEL_UP if up else MOUSE_BUTTON_WHEEL_DOWN
+	desk.handle(event)
+
+
+func test_fullscreen_draws_narrow_grids_at_reference_pitch_unless_explicitly_fit() -> void:
+	_seat()
+	_dense_grid()
+	_open_fullscreen()
+	var screen := desk.screen
+	var reference := screen.cell_width
+	var rows := screen.window.size.y
+	check(reference > 9 and reference <= 9.6, "readable 200-column pitch at 1920px")
+	_dense_grid(94, 76, 2)
+	check(screen.cell_width == reference and screen.window == Rect2i(0, 76 - rows, 94, rows), "same pitch and whole rows at the prompt")
+	_dense_grid(80, 24, 3)
+	check(screen.cell_width == reference and screen.window == Rect2i(0, 0, 80, 24), "do not stretch a short grid to fill the display")
+	_ctrl_wheel(true)
+	check(is_equal_approx(screen.cell_width, reference * 1.2), "zoom changes pitch even when all cells still fit")
+	_ctrl_wheel(false)
+	check(is_equal_approx(screen.cell_width, reference), "undo zoom")
+	_ctrl_wheel(false)
+	check(is_equal_approx(screen.cell_width, reference / 1.2), "zoom out adds paper")
+	_key(KEY_0, "", false, true)
+	check(screen.cell_width > reference * 2 and screen.window.size == Vector2i(80, 24), "explicit fit can enlarge")
+	_key(KEY_0, "", false, true)
+	check(screen.cell_width == reference, "leave fit at baseline")
+	_dense_grid(268, 76, 4)
+	var line_width := screen.cell_width * screen.window.size.x
+	check(screen.window.size.x == 268 and line_width > 1800 and line_width < screen.size.x, "wider PTY keeps its last column inside the edge")
+	session.free()
+
+
+func test_helper_monitor_zooms_from_the_reference_pitch_and_keeps_it_on_refresh() -> void:
+	row.helper = true
+	_seat()
+	var view := session.terminal_view
+	var surface := MeshInstance3D.new()
+	view.mount(surface)
+	var cells := []
+	cells.resize(94 * 76)
+	cells.fill({"text":" ", "width":1, "fg":null, "bg":null})
+	cells[10 * 94] = {"text":"x", "width":1, "fg":null, "bg":null}
+	cells[74 * 94] = {"text":">", "width":1, "fg":null, "bg":null}
+	var grid := {"type":"desk.terminal.grid", "seq":1, "cols":94, "rows":76, "cells":cells,
+		"cursor":{"visible":false, "x":93, "y":75}}
+	view.receive(grid)
+	var glass := surface.material_override as StandardMaterial3D
+	var initial := glass.uv1_scale
+	var previous := initial
+	peer.frames.clear()
+	for step in 5:
+		_ctrl_wheel(true)
+		var ratio := previous.y / glass.uv1_scale.y
+		check(ratio > 1.1 and ratio < 1.3, "monitor zoom step %d changes pitch gradually: %f" % [step, ratio])
+		check(view.monitor.window.has_point(Vector2i(0, 10)), "follow helper body, not hidden caret")
+		if step == 0:
+			check(view.monitor.window.size.x == 94, "zoom through paper before cropping text")
+		previous = glass.uv1_scale
+	_open_fullscreen()
+	var screen := desk.screen
+	var reference := screen.cell_width
+	_ctrl_wheel(true)
+	grid.seq = 2
+	view.receive(grid)
+	check(glass.uv1_scale == previous and view.monitor.window.size.x < 94, "refresh retains zoom into columns")
+	check(is_equal_approx(screen.cell_width, reference * 1.2) and screen.window.has_point(Vector2i(0, 10)),
+		"F11 retains its own zoom and follows the helper body on refresh")
+	_key(KEY_ESCAPE)
+	for step in 5:
+		_ctrl_wheel(false)
+	check(glass.uv1_scale == initial and peer.frames.is_empty(), "return to baseline without host input")
+	surface.free()
+	session.free()
 
 
 func test_helper_keeps_context_as_output_reaches_the_bottom_crop() -> void:
