@@ -19,7 +19,7 @@ tasks:
     description: "Attention via pinned protocol helpers"
     verify: "bun test --cwd companion test/model/attention.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [ovis-integration, domain-model]
