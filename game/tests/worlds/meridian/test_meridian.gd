@@ -1,13 +1,16 @@
 extends "res://tests/case.gd"
 
-const WorldLoader = preload("res://core/world_loader.gd")
-
 
 func test_desktop_opens_on_the_meridian_with_the_reading_room_in_view() -> void:
-	var main := (load("res://main.tscn") as PackedScene).instantiate()
-	var loader := main.get_node("WorldLoader") as WorldLoader
-	check(loader.initial_world == &"meridian", "Desktop should open on floor 41")
-	main.free()
+	# Don't instantiate Main: it owns the live desktop session.
+	var scene := (load("res://main.tscn") as PackedScene).get_state()
+	var startup := ""
+	for i in scene.get_node_count():
+		if scene.get_node_name(i) == &"WorldLoader":
+			for j in scene.get_node_property_count(i):
+				if scene.get_node_property_name(i, j) == &"initial_world":
+					startup = str(scene.get_node_property_value(i, j))
+	check(startup == "meridian", "Desktop should open on floor 41")
 	var path := "res://worlds/meridian/meridian.tscn"
 	check(ResourceLoader.exists(path), "Meridian world is required")
 	if not ResourceLoader.exists(path):
