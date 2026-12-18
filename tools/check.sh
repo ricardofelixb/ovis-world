@@ -21,8 +21,13 @@ case ${1:-all} in
         bash tools/tests/foundation.sh
         check_game
         check_companion
+        if [[ ${1:-all} == all ]]; then tools/assets-check.sh; fi
+        ;;
+    assets)
+        tools/assets-check.sh
+        tools/export-all.sh --check
         ;;
     game) check_game ;;
     companion) check_companion ;;
-    *) echo 'Usage: tools/check.sh {foundation|game|companion|all}' >&2; exit 2 ;;
+    *) echo 'Usage: tools/check.sh {foundation|game|companion|assets|all}' >&2; exit 2 ;;
 esac

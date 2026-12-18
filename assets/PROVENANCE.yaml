@@ -1,0 +1,30 @@
+# Paths are repository-relative. Only original work may omit licence metadata.
+# For an external asset use:
+# assets/wood.png:
+#   source: https://example.org/wood
+#   author: Studio
+#   licence: CC0  # or OFL-1.1, MIT, CC-BY-4.0
+#   retrieved: YYYY-MM-DD
+#   sha256: <sha256sum of file>
+#   attribution: <exact credit in assets/ATTRIBUTION.md for CC-BY-4.0>
+#   asset_class: hero_desk  # only for hero surfaces, otherwise 2K
+art/samples/sample_desk.blend: {original: true, sha256: f8c341c7b7cf43aeab27395db2812b826b2073d0adfb6d3f277b40ebc4981489}
+assets/samples/sample_desk.glb: {original: true, sha256: 546029d50f1be56abf58b9e6d0c2a36f3c792d730d061f299ef20e0d2e930b4a}
+assets/samples/sample_desk.json: {original: true, sha256: e3afc5dbe5d0257f87e410a35fc07b1d4cc6b90709dd94fd41f427f9765a6d1e}
+
+# Optional procedural Godot outputs. Measurements from art/botany/README.md
+# and art/finishes/MANIFEST.md apply only to these exact bytes.
+game/decor/botany/olive.res: {original: true, tris: 65820, sha256: f3426a6f072aff059359e20452f15ad4d2c63f8aad818a59dea9eddba1108336}
+game/decor/botany/monstera.res: {original: true, tris: 57170, sha256: acd0e9b553b7ed318991232c3034b7c1cc4c7ae9478bf715d2c0f2c317087021}
+game/decor/finishes/concrete_ao.res: {original: true, size: [1792, 896], sha256: 537464ec3029d5384ec1fd4826bb8d9459e3b035f54fc0a0e17214b49c16b939}
+game/decor/finishes/concrete_color.res: {original: true, size: [1792, 896], sha256: bb07a959e4e3baaafc8a4c2c54b88dea97fa40719edf2a4f1214f374e9fc5039}
+game/decor/finishes/concrete_normal.res: {original: true, size: [1792, 896], sha256: a7137bbecaca1cf8c6edb07f0bfc67bf86a1ad5bb8bd813a08b910301e537e34}
+game/decor/finishes/felt_color.res: {original: true, size: [1024, 1024], sha256: 924eb13b7222dbff08fc2445bf5949d8ec587f060d50d73a6e404980ea3f3360}
+game/decor/finishes/felt_normal.res: {original: true, size: [1024, 1024], sha256: 7ba124ea428e456d704b0aaf7c3f7e6204718ad82aaae938f5f4605a8b99bdc6}
+game/decor/finishes/oak_color.res: {original: true, size: [2048, 1024], sha256: b48e02f1fa5d5edab0f07d3c016d58379a8f5109bdf917e7b18c4065a93e63cd}
+game/decor/finishes/oak_normal.res: {original: true, size: [2048, 1024], sha256: 2e6792f3912e683a20fa897e497ff97433f6764dcf737579f36356f4d89fb4d7}
+game/decor/finishes/travertine_ao.res: {original: true, size: [1536, 768], sha256: 526383ddbb15c26dc0997e1af0f82bb5b25d7c41017c7355c46a96aa33b8d761}
+game/decor/finishes/travertine_color.res: {original: true, size: [1536, 768], sha256: 4aba55c204cc0ba1f551b149d8ca9adfdb0afb17453f5d7a11252fc3d8d5e4a4}
+game/decor/finishes/travertine_normal.res: {original: true, size: [1536, 768], sha256: 00b580f4e9474008fcf44f7d84a6c4d20aefa5b708ec5b23d15476c58dcfdef6}
+game/decor/finishes/walnut_color.res: {original: true, size: [2048, 1024], sha256: f4bd6a43624c2e0a01697215717643da31be3c385f3654541e5ddf082f9d470d}
+game/decor/finishes/walnut_normal.res: {original: true, size: [2048, 1024], sha256: 45f3c0348ec69daa242b31f3cbc9ed0a2b8d34c4ffa143c3b3c3f5740fcd39a7}
