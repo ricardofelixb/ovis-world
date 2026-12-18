@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import assert from "node:assert/strict";
@@ -13,9 +13,15 @@ export async function desktop(mode: string, url: string | null, timeout: number,
   const dir = await mkdtemp(`${tmpdir()}/world-qa-`);
   try {
     if (url) await Bun.write(`${dir}/ovis-world/config.json`, JSON.stringify({ url, transcribe_via: "vps" }));
-    const display = mode === "soak" || env.SYNTHETIC_SHOTS ? ["--display-driver", "x11", "--position", "5000,5000", "--resolution", "2x2", "--disable-vsync"] : ["--headless"];
+    if (mode === "scratch") {
+      await mkdir(`${dir}/ovis-world`);
+      const data = process.env.XDG_DATA_HOME || `${process.env.HOME}/.local/share`;
+      await symlink(`${data}/ovis-world/local-stt`, `${dir}/ovis-world/local-stt`);
+    }
+    const display = ["bench", "soak", "scratch"].includes(mode) || env.SYNTHETIC_SHOTS ? ["--display-driver", "x11", "--position", "5000,5000", "--resolution", "2x2", "--disable-vsync"] : ["--headless"];
+    const script = ["observe", "soak"].includes(mode) ? "desktop" : ["bench", "scratch"].includes(mode) ? mode : "scenario";
     const proc = Bun.spawn([`${root}/tools/godot.sh`, "--path", `${root}/game`, ...display, "--audio-driver", "Dummy",
-      "--script", `res://tests/acceptance/${["observe", "soak"].includes(mode) ? "desktop" : "scenario"}.gd`, "--", mode, ...args], {
+      "--script", `res://tests/acceptance/${script}.gd`, "--", mode, ...args], {
       env: { ...process.env, ...env, TMPDIR: dir, XDG_DATA_HOME: dir, XDG_CACHE_HOME: dir,
         ...(url && { XDG_CONFIG_HOME: dir }), STOP_FILE: `${dir}/stop` }, stdout: "pipe", stderr: "pipe",
     });

@@ -12,13 +12,18 @@ var view: Viewport
 
 
 func _initialize() -> void:
+	# The QA driver depends on assertions and isolates both process homes.
+	# Never replay its synthetic gestures in an exported desktop session.
+	if not OS.is_debug_build() or not OS.has_environment("STOP_FILE") or args.is_empty():
+		quit(1)
+		return
 	_run.call_deferred()
 
 
 func _run() -> void:
 	session = root.get_node("Session") as SessionState
 	view = root
-	if args[0] not in ["observe", "scratch"]:
+	if args[0] != "observe":
 		var fixed := SubViewport.new()
 		fixed.size = Vector2i(1280, 720) if args[0] == "soak" else Vector2i(2560, 1440)
 		fixed.render_target_update_mode = SubViewport.UPDATE_ALWAYS
