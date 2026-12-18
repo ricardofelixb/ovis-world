@@ -48,7 +48,10 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	_apply()
 	add_child(feedback)
 	feedback.setup(_prefs)
-	_card.visibility_changed.connect(_sync_cursor)
+	_card.visibility_changed.connect(func() -> void:
+		if _card.visible and not walk.moving:
+			walk.stop()
+		_sync_cursor())
 	add_child(lift)
 	var sky := room.get_node_or_null("Atmosphere")
 	if sky:
@@ -343,7 +346,7 @@ func _notification(what: int) -> void:
 		if picker.visible or walk.moving:
 			picker.close()
 			_cancel()
-			walk.stop()
+		walk.stop()
 	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN]:
 		_focused = true
 	else:
