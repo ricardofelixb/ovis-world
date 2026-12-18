@@ -5,6 +5,7 @@ export {
   awaitingCodexReply, awaitingClaudeReply, PREVIEW_REPLAY_MS, type ConversationResponse, type ConversationTurn,
 } from "@ovis/protocol/conversation";
 export { SPEECH_MAX_CHARS, type SpeechVoice } from "@ovis/protocol/speech";
+export { MAX_OMARCHY_THEME_BYTES, omarchyTheme, type OmarchyTheme } from "@ovis/protocol/omarchy-theme";
 export { insertTextProblem } from "@ovis/protocol/terminal-insert";
 export type { VoiceEvent } from "@ovis/protocol/voice";
 export { sessionBinding } from "@ovis/protocol/live-session";

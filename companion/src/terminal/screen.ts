@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { newEngine, type EngineCursor, type GhosttyRun } from "../ovis/ghostty";
 import { insertTextProblem } from "../ovis/protocol";
 import type { TerminalKey } from "./input";
+import { applyTheme, localTheme } from "./theme";
 
 const named = new Map(Object.entries({
   Enter: "ENTER", Tab: "TAB", Backspace: "BACKSPACE", Delete: "DELETE", Insert: "INSERT", Home: "HOME", End: "END",
@@ -13,7 +14,7 @@ const codes = "BACKQUOTE DIGIT_1 DIGIT_2 DIGIT_3 DIGIT_4 DIGIT_5 DIGIT_6 DIGIT_7
 
 type Cell = { text: string; width: number; fg: number | null; bg: number | null; flags: number };
 type Row = { index: number; cells: Cell[] };
-type Header = { agent_key: string; seq: number; cursor: EngineCursor };
+type Header = { agent_key: string; seq: number; cursor: EngineCursor; defaults?: ReturnType<typeof applyTheme> };
 export type ScreenFrame =
   | (Header & { type: "desk.terminal.grid"; cols: number; rows: number; cells: Cell[] })
   | (Header & { type: "desk.terminal.rows"; rows: Row[] })
@@ -36,6 +37,8 @@ function expand(cols: number, runs: GhosttyRun[]) {
 
 export class TerminalScreen {
   private engine?: ReturnType<typeof newEngine>;
+  private defaults?: Header["defaults"];
+  private themeTimer?: ReturnType<typeof setInterval>;
   private cols = 0;
   private rows = 0;
   private seq = 0;
@@ -48,7 +51,8 @@ export class TerminalScreen {
   private next = 0;
   private encoder = new TextEncoder();
 
-  constructor(private agent_key: string, private send: (frame: ScreenFrame) => void, private blocked = () => false) {}
+  constructor(private agent_key: string, private send: (frame: ScreenFrame) => void, private blocked = () => false,
+    private theme = localTheme()) {}
 
   geometry(cols: number, rows: number) {
     if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || rows < 1 ||
@@ -65,9 +69,22 @@ export class TerminalScreen {
         this.schedule();
       }, 1000);
     });
-    if (!this.cols) this.waiting = setTimeout(() => {
-      this.send({ type: "desk.terminal.status", agent_key: this.agent_key, message: "Waiting for terminal output" });
-    }, 1200);
+    if (!this.cols) {
+      let colors = this.theme();
+      this.defaults = colors && applyTheme(this.engine, colors);
+      // Reopen by path: Omarchy replaces the directory as well as the file.
+      this.themeTimer = setInterval(() => {
+        const next = this.theme();
+        if (!next || next === colors || !this.engine) return;
+        colors = next;
+        this.defaults = applyTheme(this.engine, colors);
+        this.full = true;
+        if (!this.waiting) this.schedule();
+      }, 500);
+      this.waiting = setTimeout(() => {
+        this.send({ type: "desk.terminal.status", agent_key: this.agent_key, message: "Waiting for terminal output" });
+      }, 1200);
+    }
     this.cols = cols;
     this.rows = rows;
     this.full = true;
@@ -105,6 +122,7 @@ export class TerminalScreen {
   }
 
   clear(message?: string) {
+    clearInterval(this.themeTimer);
     clearTimeout(this.waiting);
     clearTimeout(this.hold);
     clearTimeout(this.timer);
@@ -140,7 +158,7 @@ export class TerminalScreen {
     };
     if (this.full) engine.frameAll(draw);
     else if (!engine.frame(draw)) return;
-    const header = { agent_key, seq: ++this.seq, cursor: engine.cursorState() };
+    const header = { agent_key, seq: ++this.seq, cursor: engine.cursorState(), defaults: this.defaults };
     this.next = performance.now() + 1000 / 30;
     if (this.full) this.send({ ...header, type: "desk.terminal.grid", cols, rows, cells: dirty.flatMap(r => r.cells) });
     else this.send({ ...header, type: "desk.terminal.rows", rows: dirty });

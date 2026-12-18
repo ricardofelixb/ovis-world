@@ -7,6 +7,7 @@ import type { NativeEnter } from "../../src/terminal/input";
 import { startFakeOvis } from "../fake-ovis";
 import { snapshot } from "../fake-ovis/scenario";
 import { machine, row } from "../model/roster";
+import { dark, device, light } from "./theme-fixture";
 
 async function until(done: () => boolean) {
   const end = performance.now() + 1800;
@@ -48,6 +49,30 @@ async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, 
   return { ...host, states, enters, pictures, terminal, world, agent_key, begin, end, key, insert, writes, roles, id,
     async [Symbol.asyncDispose]() { terminal(world, null); await host.close(); } };
 }
+
+test("viewer theme swaps on a lead and observed helper do not send host traffic or revoke input", async () => {
+  using local = device();
+  await Bun.write(local.config, dark);
+  await using h = await setup();
+  h.begin();
+  await until(() => !!h.id() && h.log.frames.some(f => f.type === "pty-ack"));
+  const id = h.id();
+  const repaint = async (theme: string) => {
+    const sent = h.log.frames.length, count = h.pictures.length;
+    await Bun.write(local.config, theme);
+    await until(() => h.pictures.length > count);
+    expect(h.pictures.slice(count)).toEqual(["desk.terminal.grid"]);
+    expect(h.log.frames).toHaveLength(sent);
+  };
+  await repaint(light);
+  expect(h.id()).toBe(id);
+  const agent = h.world.agents[h.agent_key]!;
+  h.terminal({ ...h.world, agents: { [agent.key]: { ...agent, parentKey: "lead" } } });
+  await until(() => h.log.frames.filter(f => f.type === "pty-ack").length === 2 && h.pictures.at(-1) === "desk.terminal.grid");
+  await repaint(dark);
+  expect(h.id()).toBeUndefined();
+  expect(h.roles()).toEqual(["observe", "interact", "observe"]);
+});
 
 test("one explicit begin promotes only after observe, role grant, keep-size attach and fresh readiness", async () => {
   await using h = await setup({ manual: true });
