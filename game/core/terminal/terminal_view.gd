@@ -419,7 +419,8 @@ func frame_monitor(zoom := 0) -> void:
 	monitor.layout(grid_size, span.min(grid_size), prompt())
 	var region := source(monitor.window)
 	var extent := Vector2(BLOCK * cell_size) * (rows / float(BLOCK.y))
-	var offset := (region.get_center() - extent * 0.5) / Vector2(size)
+	# The pixel-aligned grid origin can put an odd-width line half a pixel left of center.
+	var offset := (region.get_center() - extent * 0.5).maxf(0) / Vector2(size)
 	var scale := extent / Vector2(size)
 	_glass.uv1_offset = Vector3(offset.x, offset.y, 0)
 	_glass.uv1_scale = Vector3(scale.x, scale.y, 1)
