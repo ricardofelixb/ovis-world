@@ -1,0 +1,49 @@
+story_id: e01s17
+story: e01s17
+title: "Layered spatial environmental sound"
+spec: e01s17-layered-spatial-sound.md
+status: failing
+bcps: 5
+delta: ADDED
+depends_on: [e01s10, e01s14, e01s16]
+tasks:
+  - id: e01s17t01
+    description: "Bus layout and spatial zones"
+    verify: "tools/godot-test.sh game/tests/audio"
+    risk: P2
+    status: failing
+    allure:
+      severity: normal
+      categories: [audio]
+  - id: e01s17t02
+    description: "Ambience layers with provenance"
+    verify: "tools/assets-check.sh"
+    risk: P2
+    status: failing
+    allure:
+      severity: normal
+      categories: [audio]
+  - id: e01s17t03
+    description: "Real-event sounds and captions"
+    verify: "tools/integration.sh audio-events"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: [audio]
+  - id: e01s17t04
+    description: "Loudness targets"
+    verify: "tools/audio-check.sh night-rain"
+    risk: P2
+    status: failing
+    allure:
+      severity: normal
+      categories: [audio]
+  - id: e01s17t05
+    description: "Agent audio inspection record"
+    verify: "tools/review-check.sh review/approvals/e01s17-audio.yaml"
+    risk: P2
+    status: failing
+    allure:
+      severity: normal
+      categories: [audio]

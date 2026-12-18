@@ -1,0 +1,49 @@
+story_id: e01s01
+story: e01s01
+title: "Repository foundation and pinned toolchain"
+spec: e01s01-foundation-toolchain.md
+status: failing
+bcps: 5
+delta: ADDED
+depends_on: []
+tasks:
+  - id: e01s01t01
+    description: "Pin and fetch Godot 4.8-stable with sha256 verification into tools/bin"
+    verify: "tools/fetch-godot.sh --verify"
+    risk: P1
+    status: passing
+    allure:
+      severity: high
+      categories: [foundation, tooling]
+  - id: e01s01t02
+    description: "Godot project skeleton with typed GDScript enforced"
+    verify: "tools/godot.sh --headless --path game --quit"
+    risk: P2
+    status: passing
+    allure:
+      severity: normal
+      categories: [foundation, tooling]
+  - id: e01s01t03
+    description: "Headless GDScript test runner with self-test"
+    verify: "tools/godot-test.sh game/tests/selftest"
+    risk: P1
+    status: passing
+    allure:
+      severity: high
+      categories: [foundation, tooling]
+  - id: e01s01t04
+    description: "Companion Bun/TS strict skeleton"
+    verify: "bun test --cwd companion"
+    risk: P3
+    status: passing
+    allure:
+      severity: minor
+      categories: [foundation, tooling]
+  - id: e01s01t05
+    description: "Repo hygiene: .gitattributes with LFS, .gitignore, doctor, check, ADRs"
+    verify: "tools/check.sh foundation"
+    risk: P2
+    status: passing
+    allure:
+      severity: normal
+      categories: [foundation, tooling]

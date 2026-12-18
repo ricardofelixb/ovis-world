@@ -1,0 +1,200 @@
+epic: e01
+slug: observatory-slice
+title: "Ovis World: the Meridian desktop vertical slice"
+status: failing
+scope: scope.yaml
+docs: [vision.md, architecture.md, roadmap.md]
+delta: ADDED
+goal: "One exquisite desk in Meridian with the Sheep reflecting real Ovis activity, a legible focused live terminal and a first confirmed voice exchange, accepted on the Omarchy desktop with agent-run, honestly labelled evidence"
+stories:
+  - id: e01s01
+    title: "Repository foundation and pinned toolchain"
+    spec: e01s01-foundation-toolchain.md
+    tasks: e01s01-tasks.yaml
+    bcps: 5
+    risk: P1
+    delta: ADDED
+    depends_on: []
+    verify: "tools/check.sh foundation"
+  - id: e01s02
+    title: "Pinned Ovis SDK and a scenario-driven fake Ovis host"
+    spec: e01s02-ovis-sdk-pin-fake-host.md
+    tasks: e01s02-tasks.yaml
+    bcps: 6
+    risk: P0
+    delta: ADDED
+    depends_on: [e01s01]
+    verify: "tools/check.sh companion"
+  - id: e01s03
+    title: "Companion world model: identity, attention, helpers, reconnects and moves"
+    spec: e01s03-companion-world-model.md
+    tasks: e01s03-tasks.yaml
+    bcps: 7
+    risk: P0
+    delta: ADDED
+    depends_on: [e01s02]
+    verify: "bun test --cwd companion test/model"
+  - id: e01s04
+    title: "Versioned loopback IPC v1 and game-owned companion lifecycle"
+    spec: e01s04-ipc-v1-lifecycle.md
+    tasks: e01s04-tasks.yaml
+    bcps: 6
+    risk: P0
+    delta: ADDED
+    depends_on: [e01s03]
+    verify: "tools/integration.sh lifecycle"
+  - id: e01s05
+    title: "Interchangeable world contract and the Test Bench world"
+    spec: e01s05-world-contract-testbench.md
+    tasks: e01s05-tasks.yaml
+    bcps: 4
+    risk: P1
+    delta: ADDED
+    depends_on: [e01s04]
+    verify: "tools/godot-test.sh game/tests/worlds"
+  - id: e01s06
+    title: "Fixed-view in-engine screenshots, baselines and hash-bound agent review records"
+    spec: e01s06-fixed-view-shots-review.md
+    tasks: e01s06-tasks.yaml
+    bcps: 5
+    risk: P1
+    delta: ADDED
+    depends_on: [e01s05]
+    verify: "tools/check.sh review"
+  - id: e01s07
+    title: "Desktop graphics presets, frame-timing benchmark and portability checks"
+    spec: e01s07-presets-perf-portability.md
+    tasks: e01s07-tasks.yaml
+    bcps: 6
+    risk: P1
+    delta: ADDED
+    depends_on: [e01s05]
+    verify: "tools/check.sh perf-portability"
+  - id: e01s08
+    title: "Blender to GLB pipeline, asset budgets, LFS and provenance"
+    spec: e01s08-asset-pipeline-provenance.md
+    tasks: e01s08-tasks.yaml
+    bcps: 5
+    risk: P1
+    delta: ADDED
+    depends_on: [e01s01]
+    verify: "tools/check.sh assets"
+  - id: e01s09
+    title: "Meridian architecture, materials and night lookdev for the slice footprint"
+    spec: e01s09-meridian-architecture-night.md
+    tasks: e01s09-tasks.yaml
+    bcps: 7
+    risk: P1
+    delta: ADDED
+    depends_on: [e01s06, e01s07, e01s08]
+    verify: "tools/review-check.sh review/approvals/e01s09-night-architecture.yaml"
+  - id: e01s10
+    title: "Living city, real-time day/night and atmospheric weather"
+    spec: e01s10-city-time-weather.md
+    tasks: e01s10-tasks.yaml
+    bcps: 7
+    risk: P1
+    delta: ADDED
+    depends_on: [e01s09]
+    verify: "tools/review-check.sh review/approvals/e01s10-time-weather.yaml"
+  - id: e01s11
+    title: "The Reading Room hero desk"
+    spec: e01s11-reading-room-desk.md
+    tasks: e01s11-tasks.yaml
+    bcps: 5
+    risk: P1
+    delta: ADDED
+    depends_on: [e01s09]
+    verify: "tools/review-check.sh review/approvals/e01s11-desk-closeups.yaml"
+  - id: e01s12
+    title: "The Sheep: model, rig and materials"
+    spec: e01s12-sheep-model-rig.md
+    tasks: e01s12-tasks.yaml
+    bcps: 6
+    risk: P1
+    delta: ADDED
+    depends_on: [e01s08]
+    verify: "tools/review-check.sh review/approvals/e01s12-sheep-model.yaml"
+  - id: e01s13
+    title: "The Sheep: purposeful animation, contact and gaze"
+    spec: e01s13-sheep-animation-presence.md
+    tasks: e01s13-tasks.yaml
+    bcps: 7
+    risk: P1
+    delta: ADDED
+    depends_on: [e01s11, e01s12]
+    verify: "tools/review-check.sh review/approvals/e01s13-sheep-motion.yaml"
+  - id: e01s14
+    title: "Live desk binding: real Ovis activity on the mascot, desk cues, board and rack"
+    spec: e01s14-live-desk-binding.md
+    tasks: e01s14-tasks.yaml
+    bcps: 7
+    risk: P0
+    delta: ADDED
+    depends_on: [e01s03, e01s04, e01s11, e01s13]
+    verify: "tools/integration.sh desk-binding"
+  - id: e01s15
+    title: "Focused read-only live terminal on the hero monitor"
+    spec: e01s15-focused-live-terminal.md
+    tasks: e01s15-tasks.yaml
+    bcps: 8
+    risk: P0
+    delta: ADDED
+    depends_on: [e01s04, e01s11, e01s14]
+    verify: "tools/check.sh terminal"
+  - id: e01s16
+    title: "Arrival, movement, focus, in-world feedback, comfort and accessibility (desktop)"
+    spec: e01s16-arrival-movement-focus.md
+    tasks: e01s16-tasks.yaml
+    bcps: 7
+    risk: P1
+    delta: ADDED
+    depends_on: [e01s09, e01s14, e01s15]
+    verify: "tools/review-check.sh review/approvals/e01s16-experience.yaml"
+  - id: e01s17
+    title: "Layered spatial environmental sound"
+    spec: e01s17-layered-spatial-sound.md
+    tasks: e01s17-tasks.yaml
+    bcps: 5
+    risk: P2
+    delta: ADDED
+    depends_on: [e01s10, e01s14, e01s16]
+    verify: "tools/review-check.sh review/approvals/e01s17-audio.yaml"
+  - id: e01s18
+    title: "Push-to-talk dictation (Ovis or offline) and an explicitly confirmed targeted send"
+    spec: e01s18-dictation-confirmed-send.md
+    tasks: e01s18-tasks.yaml
+    bcps: 8
+    risk: P0
+    delta: ADDED
+    depends_on: [e01s03, e01s04, e01s15, e01s16]
+    verify: "tools/check.sh send"
+  - id: e01s19
+    title: "Spoken spatial reply through Ovis speech and speech interruption"
+    spec: e01s19-spoken-reply-interruption.md
+    tasks: e01s19-tasks.yaml
+    bcps: 6
+    risk: P1
+    delta: ADDED
+    depends_on: [e01s13, e01s17, e01s18]
+    verify: "tools/check.sh speech"
+  - id: e01s20
+    title: "Desktop slice acceptance: live mirroring, reconnects, privacy, lifecycle and the review package"
+    spec: e01s20-desktop-slice-acceptance.md
+    tasks: e01s20-tasks.yaml
+    bcps: 6
+    risk: P0
+    delta: ADDED
+    depends_on: [e01s07, e01s14, e01s15, e01s16, e01s17, e01s18, e01s19]
+    verify: "tools/review-check.sh review/approvals/e01s20-slice.yaml"
+archived_stories:
+  - story_ref: e01s21
+    title: "VR on wireless Quest over Wi-Fi 6 (WiVRn, OpenXR, Mobile renderer, 90 FPS delivered)"
+    spec: archived/e01s21-vr-wireless-quest.md
+    tasks: archived/e01s21-tasks.yaml
+    status: archived
+    reason: "Parked by Ricardo on 2026-12-18 (update #3); outside the active sequence, no active story depends on it"
+parallel_inputs_not_planned_here:
+  - "game/decor/finishes, game/decor/botany, game/characters/cast (independent art kits)"
+  - "companion/local-stt/index.ts (offline STT adapter: transcribeLocal, availableLocal)"
+  - "CI (independent job; calls tools/check.sh)"

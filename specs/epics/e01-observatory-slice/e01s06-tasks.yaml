@@ -1,0 +1,49 @@
+story_id: e01s06
+story: e01s06
+title: "Fixed-view in-engine screenshots, baselines and hash-bound agent review records"
+spec: e01s06-fixed-view-shots-review.md
+status: failing
+bcps: 5
+delta: ADDED
+depends_on: [e01s05]
+tasks:
+  - id: e01s06t01
+    description: "Deterministic shot runner"
+    verify: "tools/godot-test.sh game/tests/shots"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: [visual-quality, review]
+  - id: e01s06t02
+    description: "Shot suites and tools/shots.sh"
+    verify: "tools/shots.sh harness --world testbench"
+    risk: P2
+    status: failing
+    allure:
+      severity: normal
+      categories: [visual-quality, review]
+  - id: e01s06t03
+    description: "Baselines, diffs and contact sheets"
+    verify: "tools/shot-diff.sh harness"
+    risk: P2
+    status: failing
+    allure:
+      severity: normal
+      categories: [visual-quality, review]
+  - id: e01s06t04
+    description: "Hash-bound, honestly labelled review records and checker"
+    verify: "tools/check.sh review"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: [visual-quality, review]
+  - id: e01s06t05
+    description: "Motion clip capture"
+    verify: "tools/motion-clip.sh harness-orbit --world testbench"
+    risk: P3
+    status: failing
+    allure:
+      severity: minor
+      categories: [visual-quality, review]

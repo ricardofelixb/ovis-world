@@ -1,0 +1,112 @@
+epic: e01
+slug: observatory-slice
+title: "Ovis World e01: Meridian vertical slice: one exquisite desk, live and spoken to, on the desktop"
+core_value: >
+  Ricardo can physically enter his own living workspace at night, find the agent that needs him by what the room shows,
+  read its real terminal, speak to it with an explicit confirm, hear it answer, and leave it working, at production
+  visual quality on the desktop (Omarchy first, Windows/macOS-portable), without Ovis World ever owning or endangering an agent session.
+summary: >
+  A separate Godot 4.8 client (typed GDScript) plus a small Bun/TypeScript companion that consumes Ricardo's Ovis on vps
+  through the pinned private @ovis/sdk. e01 builds the foundations (pins, fake Ovis, world model, versioned IPC, world
+  contract, visual/performance/review harnesses, asset pipeline), the first world "Meridian" at final quality for its
+  slice footprint, one rigged Sheep mascot driven only by real Ovis states, a focused read-only live terminal, a first
+  confirmed voice exchange with a spoken spatial reply. VR is archived (story e01s21, kept in archived/) and is
+  not part of the active sequence.
+  See vision.md (art and experience bible), architecture.md (boundaries and safety) and roadmap.md (later epics).
+owner_of_creative_direction: planner, on Ricardo's mandate of full creative freedom with very high standards
+in_scope:
+  - item: "Repository foundation, pinned toolchain (Godot 4.8-stable, Blender 5.3, git-lfs), typed GDScript, headless test runner"
+    story: e01s01
+  - item: "Pinned Ovis SDK consumption (no copying) and a scenario-driven fake Ovis host for testing without live agents"
+    story: e01s02
+  - item: "Companion world model: machines, agents, helpers, attention, identity, reconnects, runtime moves, session switches"
+    story: e01s03
+  - item: "Versioned loopback IPC v1, game-owned companion lifecycle, closing the game leaves agents working"
+    story: e01s04
+  - item: "Interchangeable world contract with a Test Bench world"
+    story: e01s05
+  - item: "Repeatable fixed-view in-engine screenshots, baselines, diffs and hash-bound, honestly labelled agent review records"
+    story: e01s06
+  - item: "Desktop graphics presets, frame-timing benchmark at fixed resolutions, Windows/macOS portability checks"
+    story: e01s07
+  - item: "Blender Python to GLB pipeline, asset budgets, Git LFS, licence and provenance tracking"
+    story: e01s08
+  - item: "Meridian architecture, materials and night lookdev for the slice footprint"
+    story: e01s09
+  - item: "Living city, real-time day/night and atmospheric weather"
+    story: e01s10
+  - item: "The Reading Room hero desk"
+    story: e01s11
+  - item: "The Sheep mascot: model, rig, materials"
+    story: e01s12
+  - item: "The Sheep mascot: purposeful animation, contact and gaze"
+    story: e01s13
+  - item: "Live desk binding: real Ovis activity drives mascot, desk cues, operations board and helper rack; no fake work"
+    story: e01s14
+  - item: "Focused read-only live terminal (observe-role attach after role-ack, adopted geometry, ack after parse, detach on blur, no resize or input, no watch dependency)"
+    story: e01s15
+  - item: "Arrival, movement, focus, in-world feedback, comfort and accessibility on desktop"
+    story: e01s16
+  - item: "Layered spatial environmental sound"
+    story: e01s17
+  - item: "Push-to-talk dictation through Ovis and an explicitly confirmed targeted send"
+    story: e01s18
+  - item: "Spoken spatial reply through Ovis speech and speech interruption distinct from stopping work"
+    story: e01s19
+  - item: "Desktop slice acceptance: live mirroring, reconnects, privacy, lifecycle and the review package"
+    story: e01s20
+archived_stories:
+  - story_ref: e01s21
+    title: "VR on wireless Quest over Wi-Fi 6 (WiVRn, OpenXR, Mobile renderer, sustained 90 FPS delivered, headset validation)"
+    status: archived
+    path: archived/e01s21-vr-wireless-quest.md
+    why: "Ricardo parked VR on 2026-12-18 (update #3): archived for later, outside the active implementation sequence"
+out_of_scope:
+  - item: "More species, multiple desks and agents, subagent interns at scale"
+    why: "Scale after the one-desk slice is proven on desktop (roadmap e02)"
+  - item: "Answering prompts in-world"
+    why: "Needs its own confirm-card and prompt_id flow with trusted-client review (e02); e01 shows the real card read-only"
+  - item: "Switching to a second production world"
+    why: "e01 proves the contract with the Test Bench world; a second art world is e03"
+  - item: "Natural hands-free conversation, streamed replies, barge-in, stop-work control"
+    why: "Ovis has no non-Pi two-way voice protocol yet (cross-repo X4); e04"
+  - item: "Windows and macOS packaging and hardware validation"
+    why: "Confirmed by Ricardo as later; e01 keeps portability by architecture and checks"
+  - item: "All VR work: OpenXR, Godot XR Tools, WiVRn, Mobile-renderer PCVR config, wireless Quest over Wi-Fi 6, 90 FPS delivered, headset tests"
+    why: "Archived by Ricardo (update #3) as story e01s21, preserved in archived/ for resumption; no active story depends on it"
+  - item: "Other VR platforms, standalone Quest builds, cable-only acceptance"
+    why: "When VR resumes it is wireless PCVR over Wi-Fi 6 to Quest via WiVRn on Linux only"
+  - item: "Any change to Ovis, herdr-core, hc, native launches, recovery or backends"
+    why: "Separate repos and ownership; prerequisites are flagged in architecture.md section 9"
+  - item: "Independent art kits (game/decor/finishes, game/decor/botany, game/characters/cast), CI, and the offline STT adapter companion/local-stt"
+    why: "Owned by parallel jobs (update #5); stories consume them when present and never wait for them"
+  - item: "Paid services, software purchases, C++ GDExtensions"
+    why: "Constraints; nothing in e01 measures a need for C++"
+constraints:
+  - "Godot 4.8-stable, Forward+ for desktop (Vulkan on Linux/Windows, Metal on macOS later)"
+  - "Baked LightmapGI, ReflectionProbes, PBR, MSAA, typed GDScript with untyped declarations as errors"
+  - "Blender Python to GLB, Git LFS, free appropriately licensed assets with provenance"
+  - "Consume Ovis only through the pinned SDK, documented frames and host routes; no hc discovery, no duplicated session management"
+  - "Every write targeted and explicitly confirmed; no automatic approvals or retries; Terminal preserved for unconfirmed identity"
+  - "Cross-platform by architecture: loopback WebSocket IPC, OS code isolated in game/platform and companion/src/platform, no Vulkan-only assets, adjustable presets"
+  - "Performance is measured, never assumed: 120 FPS desktop is a goal with recorded evidence"
+  - "Gray box captures never pass an art or experience review"
+  - "Desktop delivery needs no human signature or manual authorization; agents never write records as Ricardo"
+  - "Ovis URL from local user config only; auth optional through the SDK"
+  - "Only free tools; offline speech available when Ovis transcription is unconfigured"
+  - "Leave README.md and the runner's scripts/ symlink intact; project scripts live in tools/"
+success_criteria:
+  - "All 20 active stories pass their verify commands; every inspection or live-test step has an agent-written record whose evidence hashes match and whose evidence_kind is honest; no human signature is a prerequisite"
+  - "Night, day and close-up shot sets approved by agent art inspection against written checklists"
+  - "Desktop High preset at 2560x1440 on the RTX 4090 / i9-14900KF: measured p95 frame time recorded, goal <= 8.33 ms"
+  - "Terminal legibility: OCR >= 99% character accuracy on fixed close-ups; agent inspection of the guest-stool close-ups passed"
+  - "One agent-run voice exchange with a scratch session through the configured Ovis: dictate (Ovis or offline companion/local-stt), confirm, send with target, hear the reply, interrupt speech"
+  - "Closing the game leaves every agent working; changes in other Ovis clients appear in World and vice versa"
+references:
+  - "vision.md, architecture.md, roadmap.md in this capsule"
+  - "/home/ricardo/Projects/forks/ovis @ a422cfa0d: docs/sdk-sessions.md, docs/decisions/0011-terminal-first.md, docs/runtime-move.md, packages/sdk, packages/protocol, packages/ghostty-wasm, apps/web/src/fork/office, apps/web/src/fork/voice, apps/tui/emulator"
+  - "https://docs.godotengine.org/en/stable/tutorials/xr/setting_up_xr.html (Mobile renderer for desktop VR; archived e01s21)"
+  - "https://docs.godotengine.org/en/stable/tutorials/rendering/renderers.html"
+  - "https://docs.godotengine.org/en/stable/tutorials/3d/global_illumination/using_lightmap_gi.html"
+  - "https://github.com/WiVRn/WiVRn#troubleshooting (NVIDIA latency above default resolution; archived e01s21)"
+  - "https://github.com/GodotVR/godot-xr-tools (4.6.0, 4.8 compatibility unproven; archived e01s21)"
