@@ -11,7 +11,7 @@ tasks:
     description: "Pin and fetch Godot 4.8-stable with sha256 verification into tools/bin"
     verify: "tools/fetch-godot.sh --verify"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [foundation, tooling]

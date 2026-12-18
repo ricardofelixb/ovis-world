@@ -1,0 +1,9 @@
+/tools/bin/
+.godot/
+/companion/node_modules/
+/companion/vendor/
+/review/out/
+.env
+.env.*
+*.local.json
+*.local.cfg
