@@ -11,7 +11,7 @@ tasks:
     description: "Model types, keying and pure reducer"
     verify: "bun test --cwd companion test/model/keying.test.ts"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ovis-integration, domain-model]
