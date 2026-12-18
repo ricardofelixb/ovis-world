@@ -14,7 +14,9 @@ async function until(done: () => boolean) {
 }
 
 const pane_id = "p1";
-async function setup(confirmed = true, manual = false, runtime: "hc" | "pty-cli" = "hc", manualReceipt = false, silentAttach = false) {
+async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, silentAttach }: {
+  confirmed?: boolean; manual?: boolean; runtime?: "hc" | "pty-cli"; manualReceipt?: boolean; silentAttach?: boolean;
+} = {}) {
   const first = { pane: pane_id, conversation: "orbit", confirmed, status: "idle" as const };
   const host = await startFakeOvis({ runtime, steps: [
     { at_ms: 0, roster: [first] }, { at_ms: 1, prompt: { pane: pane_id, question: "Allow?" } },
@@ -47,7 +49,7 @@ async function setup(confirmed = true, manual = false, runtime: "hc" | "pty-cli"
 }
 
 test("one explicit begin promotes only after observe, role grant, keep-size attach and fresh readiness", async () => {
-  await using h = await setup(true, true);
+  await using h = await setup({ manual: true });
   h.begin(); h.begin(); h.key("Enter");
   await until(() => h.roles().length === 1);
   h.emit({ type: "role-ack", mode: "observe" });
@@ -80,7 +82,7 @@ test("one explicit begin promotes only after observe, role grant, keep-size atta
 });
 
 test("without a chat target, direct keys and one-line insertion still require the same live agent", async () => {
-  await using h = await setup(false, false, "pty-cli");
+  await using h = await setup({ confirmed: false, runtime: "pty-cli" });
   h.begin();
   await until(() => !!h.id());
   const id = h.id()!;
@@ -112,7 +114,7 @@ test("permission and feature loss revoke input even on a still-attached socket",
 });
 
 test("no Enter attribution before the previous writes have receipts", async () => {
-  await using h = await setup(true, false, "hc", true);
+  await using h = await setup({ manualReceipt: true });
   h.begin();
   await until(() => !!h.id());
   h.key("", "unconfirmed");
@@ -128,7 +130,7 @@ test("no Enter attribution before the previous writes have receipts", async () =
 });
 
 test("a refused insert cannot be credited to a simultaneous Enter or fall back to typing", async () => {
-  await using h = await setup(true, false, "hc", true);
+  await using h = await setup({ manualReceipt: true });
   h.begin();
   await until(() => !!h.id());
   const inserted = h.insert("dictation");
@@ -147,7 +149,7 @@ test("a refused insert cannot be credited to a simultaneous Enter or fall back t
 });
 
 test("a silent attach shows a notice, never accepts blind typing and recovers on a late first paint", async () => {
-  await using h = await setup(true, false, "hc", false, true);
+  await using h = await setup({ silentAttach: true });
   h.begin();
   await until(() => h.pictures.includes("desk.terminal.status"));
   expect(h.id()).toBeUndefined();
@@ -171,7 +173,7 @@ test("a lost runtime may replace every agent with a shell, even without individu
 });
 
 test("a refused role and an old readiness frame grant no authority", async () => {
-  await using h = await setup(true, true);
+  await using h = await setup({ manual: true });
   h.begin();
   await until(() => h.roles().length === 1);
   h.emit({ type: "role-ack", mode: "observe" });
@@ -188,7 +190,7 @@ test("a refused role and an old readiness frame grant no authority", async () =>
 });
 
 test("only a delivered, literal World turn has pre-Enter evidence; edits and late receipts abstain", async () => {
-  await using h = await setup(true, false, "hc", true);
+  await using h = await setup({ manualReceipt: true });
   h.begin();
   await until(() => !!h.id());
   const receipt = (index: number) => {

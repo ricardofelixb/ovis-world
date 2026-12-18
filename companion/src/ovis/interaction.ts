@@ -2,10 +2,12 @@ import { createHash } from "node:crypto";
 import { createHttpTransport, createNativeClient, type HttpTransportOptions, type OvisChannel } from "@ovis/sdk/core";
 import { paneSessionKey, sameAgentSession } from "@ovis/protocol/live-session";
 import type { AgentRecord } from "../model";
-import type { TerminalInput, TerminalKey, NativeEnter } from "../terminal/input";
+import type { TerminalInput, TerminalKey } from "../terminal/input";
 import type { TerminalScreen } from "../terminal/screen";
-import { insertTextProblem, type ClientMessage, type ServerFeature, type ServerMessage } from "./protocol";
+import { insertTextProblem, type ClientMessage, type ConversationResponse, type ServerFeature, type ServerMessage } from "./protocol";
 import { canDrive } from "./send";
+
+type Write = Extract<ClientMessage, { type: "input" | "keys" }> | Omit<Extract<ClientMessage, { type: "insert" }>, "id">;
 
 // Shares the observer's attachment. Neither a reconnect nor an unsolicited role or
 // input-ready frame can start an interaction. Only receipts survive a write, never keys.
@@ -140,8 +142,7 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     }
   }
 
-  function write(request: Extract<ClientMessage, { type: "input" | "keys" }> | Omit<Extract<ClientMessage, { type: "insert" }>, "id">,
-    done?: (ok: boolean) => void) {
+  function write(request: Write, done?: (ok: boolean) => void) {
     const number = ++next;
     const timeout = setTimeout(() => lose("Input delivery unknown"), 5000);
     pending.set(number, { insert: request.type === "insert", finish(ok) {
@@ -157,7 +158,7 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
   // control chords make it ambiguous. Retain a digest, never a second composer.
   function draftEvidence(signal: AbortSignal) {
     const hash = createHash("sha256");
-    let before: NonNullable<NativeEnter["evidence"]>["before"] | undefined;
+    let before: ConversationResponse | undefined;
     void session.read({ prompts: 2, signal: AbortSignal.any([signal, AbortSignal.timeout(1800)]) })
       .then(value => { before = value; }, () => {});
     return { hash, evidence() {
