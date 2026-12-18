@@ -2,6 +2,8 @@ import { configDirectory } from "../platform/config";
 import { join } from "node:path";
 import { createHttpTransport, createNativeClient, isOvisError, type HttpTransportOptions } from "@ovis/sdk/core";
 
+export { createHttpTransport };
+
 type Environment = Record<string, string | undefined>;
 
 export async function configuredHost(env: Environment = process.env): Promise<HttpTransportOptions> {

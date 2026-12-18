@@ -43,7 +43,7 @@ tasks:
     description: "Seen share and scenario integration"
     verify: "tools/integration.sh desk-binding"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ovis-integration, presentation]

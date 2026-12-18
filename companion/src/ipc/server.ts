@@ -4,7 +4,8 @@ export type Send = (message: { type: string; [field: string]: unknown }) => void
 type Exit = "bye" | "lost" | "incompatible";
 
 export function startIpc(open: (send: Send, signal: AbortSignal) => () => void,
-  focus?: (agentKey: string | null) => void) {
+  focus?: (agentKey: string | null) => void, seen?: (agentKey: string, finish: unknown) => void) {
+  let focused: string | null = null;
   const token = crypto.getRandomValues(new Uint8Array(32)).toHex();
   const host = new AbortController();
   const done = Promise.withResolvers<Exit>();
@@ -74,7 +75,13 @@ export function startIpc(open: (send: Send, signal: AbortSignal) => () => void,
             break;
           case "world.resync": resync(); break;
           case "focus.set":
-            if (msg.agent_key === null || typeof msg.agent_key === "string") focus?.(msg.agent_key);
+            if (msg.agent_key === null || typeof msg.agent_key === "string") {
+              focused = msg.agent_key;
+              focus?.(focused);
+            }
+            break;
+          case "seen.share":
+            if (focused && msg.agent_key === focused) seen?.(focused, msg.finish);
             break;
           case "bye": finish("bye"); break;
         }

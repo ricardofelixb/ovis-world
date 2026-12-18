@@ -1,12 +1,30 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { createOvisClient, isOvisError, type MachineClient } from "@ovis/sdk/index";
+import { createHostClient } from "@ovis/sdk/host";
+import { seenFinishBody, seenFinishKey, type SeenFinish } from "./world";
 import { readSnapshot, type OvisTransport } from "@ovis/sdk/transport";
-import type { OvisEvent } from "../model";
+import type { AgentRecord, OvisEvent } from "../model";
 import { configuredHost } from "./connect";
 import type { SessionSnapshot } from "./protocol";
 
 type Publish = (event: OvisEvent) => void;
 const now = () => Math.floor(performance.now());
+
+// Never mark optimistically: permission to read a pane need not include sharing seen.
+export function focusReceipts(transport: OvisTransport) {
+  const host = createHostClient(transport);
+  const sent = new Map<string, number>();
+  return (agent: AgentRecord | undefined, raw: unknown) => {
+    if (agent?.freshness !== "live" || !agent.capabilities.seen || agent.attention !== "done" || agent.finishSeen) return;
+    const finish = agent.finish;
+    const request = seenFinishBody(raw);
+    if (!finish || !request || finish.id !== request.id || seenFinishKey(finish) !== seenFinishKey(request)) return;
+    const key = seenFinishKey(finish);
+    if ((sent.get(key) ?? 0) >= finish.id) return;
+    sent.set(key, finish.id);
+    void host.panes.shareSeen(finish, "new", "local").catch(() => {});
+  };
+}
 
 async function observe(pc: MachineClient, name: string, transport: OvisTransport, signal: AbortSignal, publish: Publish) {
   const id = pc.id;
@@ -28,6 +46,9 @@ async function observe(pc: MachineClient, name: string, transport: OvisTransport
     else if (event.kind === "frame") {
       const { frame } = event;
       switch (frame.type) {
+        case "machine-event":
+          if (id === "local" && frame.event.type === "seen") publish({ kind: "seen", at: now(), finishes: frame.event.finishes });
+          break;
         case "pane-status": publish({ kind: "frame", at: now(), machineId: id, frame }); break;
         case "session-changed": case "pane-exited": case "pane-moved": case "terminals-lost": await refresh(); break;
       }
@@ -36,8 +57,8 @@ async function observe(pc: MachineClient, name: string, transport: OvisTransport
 }
 
 export async function discover(owner: AbortSignal, publish: Publish, state: (value: string) => void,
-  env?: Parameters<typeof configuredHost>[0]) {
-  const config = await configuredHost(env).catch(() => null);
+  env?: Parameters<typeof configuredHost>[0], supplied?: Awaited<ReturnType<typeof configuredHost>> | null) {
+  const config = supplied === undefined ? await configuredHost(env).catch(() => null) : supplied;
   if (!config) return state("Ovis not configured");
   while (!owner.aborted) {
     const client = createOvisClient({ ...config, fapMode: "read" });
@@ -48,13 +69,30 @@ export async function discover(owner: AbortSignal, publish: Publish, state: (val
       if (signal.aborted) return;
       publish({ kind: "snapshot", at: now(), machines: machines.map(({ id, name, state }) => ({ id, name, state, rows: [] })) });
       state("connected");
-      const streams = machines.filter(m => m.state === "connected").map(m => observe(client.machine(m.id), m.name, client.transport, signal, publish));
+      // Observe sockets need not carry machine events. Reconcile other clients'
+      // receipts at the same passive cadence as membership, including on join.
+      async function readSeen() {
+        const response = await client.transport.fetch("/api/seen", { signal }).catch(() => null);
+        if (!response?.ok) return [];
+        const { finishes } = await response.json();
+        return Array.isArray(finishes) ? finishes.map(seenFinishBody).filter((f): f is SeenFinish => !!f) : [];
+      }
+      let seen = await readSeen();
+      const streams = machines.filter(m => m.state === "connected").map(m => observe(client.machine(m.id), m.name, client.transport, signal, event => {
+        publish(event);
+        if (event.kind === "roster" && seen.length) publish({ kind: "seen", at: now(), finishes: seen });
+      }));
       // Machine membership can change even when no pane stream is active.
       const membership = (async () => {
         const key = (list: typeof machines) => JSON.stringify(list.map(m => [m.id, m.name, m.state]));
         while (!signal.aborted) {
           await delay(5000, undefined, { signal });
           if (signal.aborted || key((await client.machines.list({ signal })).machines) !== key(machines)) break;
+          const next = await readSeen();
+          if (!signal.aborted && next.length && JSON.stringify(next) !== JSON.stringify(seen)) {
+            publish({ kind: "seen", at: now(), finishes: next });
+          }
+          seen = next;
         }
       })();
       await Promise.race([...streams, membership]);
