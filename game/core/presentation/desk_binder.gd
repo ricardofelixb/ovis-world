@@ -290,29 +290,47 @@ func _update_board() -> void:
 	_next_age = Time.get_ticks_msec() + 5000
 
 
+# Validate once per owner so an identity from one floor can't label another.
+func _machine_names() -> Dictionary[String, String]:
+	var names: Dictionary[String, String] = {}
+	var machines := _session.mirror.machines
+	for owner: String in machines:
+		var source: Dictionary = machines[owner]
+		names[owner] = Board.display_name(source.get("name"), {"machineId":owner})
+	for agent: Dictionary in _session.mirror.agents.values():
+		var owner: Variant = agent.get("machineId")
+		if owner is String and names.has(owner):
+			names[owner] = Board.display_name(names[owner], agent)
+	return names
+
+
+func _room_label(number: int, start: int) -> String:
+	var title := ""
+	for n in range(start, start + Seating.ROOM):
+		var key := seating.occupant(number, n)
+		if key.is_empty():
+			continue
+		if stale:
+			return "Workspace"
+		title = "Workspace"
+		# A room-mate may supply a name missing from the first terminal.
+		var agent: Dictionary = _session.mirror.agents[key]
+		var workspace := Board.display_name(agent.get("workspaceLabel"), agent)
+		if workspace:
+			return workspace
+	return title
+
+
 func _labels() -> void:
 	floors.clear()
+	var names := _machine_names()
 	var by_owner: Dictionary[String, Array] = {}
 	for number in range(1, seating.floor_count + 1):
 		var owner := seating.floor_machine(number)
-		var source: Dictionary = _session.mirror.machines.get(owner, {})
-		var machine := Board.display_name(source.get("name"), {"machineId":owner})
+		var machine: String = names.get(owner, "")
 		var labels := PackedStringArray()
 		for i in ROOM_COUNT:
-			var start := i * Seating.ROOM + 1
-			var occupied := false
-			var workspace := ""
-			for n in range(start, start + Seating.ROOM):
-				var key := seating.occupant(number, n)
-				if key.is_empty():
-					continue
-				occupied = true
-				var agent: Dictionary = _session.mirror.agents[key]
-				machine = Board.display_name(machine, agent)
-				# A room-mate may supply a name missing from the first terminal.
-				if not stale and workspace.is_empty():
-					workspace = Board.display_name(agent.get("workspaceLabel"), agent)
-			labels.append("Workspace" if occupied and workspace.is_empty() else workspace)
+			labels.append(_room_label(number, i * Seating.ROOM + 1))
 		var entry := Floor.new(machine if machine else "Machine", labels)
 		floors.append(entry)
 		var group: Array = by_owner.get_or_add(owner, [])
