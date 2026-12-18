@@ -29,6 +29,25 @@ func _tab() -> void:
 	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 
 
+func _open_desk(number: int) -> void:
+	controls.pointer.select(null)
+	for i in controls.pointer.targets.size():
+		_tab()
+		if controls.pointer.current.desk == loader.binder.stations[number - 1].desk:
+			break
+	assert(controls.pointer.current.action == "Hire agent")
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	_finish()
+	assert(controls.hire.visible and peer.frames[-1].type == "hire.options")
+
+
+func _shows(text: String) -> bool:
+	for label: Label in controls.hire.find_children("*", "Label", true, false):
+		if label.is_visible_in_tree() and text in label.text:
+			return true
+	return false
+
+
 func _run() -> void:
 	session = root.get_node("Session") as SessionState
 	peer.mirror = session.mirror
@@ -39,10 +58,9 @@ func _run() -> void:
 	card.hide()
 	root.add_child(card)
 	loader.switch_to(&"meridian")
-	var binder := loader.binder
 	controls = Desktop.new()
 	loader.world.add_child(controls)
-	controls.setup(loader.world, loader.user, card, binder)
+	controls.setup(loader.world, loader.user, card, loader.binder)
 	controls.set_physics_process(false)
 	roster.a = LEAD
 	_live()
@@ -50,13 +68,20 @@ func _run() -> void:
 		await physics_frame
 		await process_frame
 	_distance(240)
-	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+	_approach()
+	await _project()
+	await _empty_room()
+	controls.free()
+	await create_timer(.3).timeout
+	print("Vacancy routes, keyboard and mouse hire, cancel, stale, timeouts and receipts passed")
+	quit()
+
+
+func _approach() -> void:
+	_tab()
 	assert(controls.pointer.current.key == "a")
-	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
-	if controls.pointer.current.action != "Hire agent":
-		push_error("Expected a vacant desk after the occupied targets")
-		quit(1)
-		return
+	_tab()
+	assert(controls.pointer.current.action == "Hire agent")
 	_cursor(true, "E · Hire agent")
 	assert(peer.frames.is_empty())
 	_press(KEY_ENTER, JOY_BUTTON_A)
@@ -70,7 +95,7 @@ func _run() -> void:
 	_cursor(true, "E · Hire agent")
 	assert(not card.visible and peer.frames.size() == 1)
 	var eye := controls.walk.eye
-	var screen := binder.stations[1].desk.get_node("monitor_surface") as Node3D
+	var screen := loader.binder.stations[1].desk.get_node("monitor_surface") as Node3D
 	_aim_at(screen)
 	_cursor(true, "E · Hire agent")
 	_click(eye.unproject_position(screen.global_position), MOUSE_BUTTON_LEFT)
@@ -80,6 +105,9 @@ func _run() -> void:
 	_cursor(true)
 	assert(not card.visible and peer.frames.size() == 2)
 	peer.receive({"v":1, "type":"link.state", "state":"connected"})
+
+
+func _project() -> void:
 	_press(KEY_E, JOY_BUTTON_A)
 	_finish()
 	var options: Dictionary = peer.frames[-1]
@@ -88,18 +116,12 @@ func _run() -> void:
 	_catalog(str(options.id))
 	await process_frame
 	var choices := controls.hire.find_children("*", "OptionButton", true, false)
-	if choices.size() != 3:
-		push_error("Expected machine, workspace and harness choices")
-		quit(1)
-		return
+	assert(choices.size() == 3)
 	var machine := choices[0] as OptionButton
 	var workspace := choices[1] as OptionButton
 	assert(machine.disabled and machine.text == "Sky" and workspace.disabled and workspace.text == "Garden")
 	var harness := choices[2] as OptionButton
-	if harness.selected != 0:
-		push_error("Opening a project must not implicitly choose a harness")
-		quit(1)
-		return
+	assert(harness.selected == 0, "no implicit harness selection")
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	assert(harness.get_popup().visible and controls.hire.visible)
 	_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
@@ -125,7 +147,16 @@ func _run() -> void:
 	assert(task.text == "e" and controls.hire.visible and not card.visible and not controls.walk.moving)
 	assert(peer.frames.size() == 3 and not controls.terminal.mic.recording)
 	_tab()
-	assert((root.gui_get_focus_owner() as Button).text == "Hire")
+	var hire := root.gui_get_focus_owner() as Button
+	assert(hire.text == "Hire")
+	key.ctrl_pressed = true
+	key.shift_pressed = true
+	key.keycode = KEY_SPACE
+	key.unicode = 32
+	for down: bool in [true, false]:
+		key.pressed = down
+		root.push_input(key)
+	assert(peer.frames.size() == 3 and not controls.terminal.mic.recording, "voice shortcut cannot confirm")
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	var create: Dictionary = peer.frames[-1]
 	assert(create.id != options.id and create == {"v":1, "type":"hire.create", "id":create.id,
@@ -141,12 +172,73 @@ func _run() -> void:
 	_live()
 	receipt.id = create.id
 	peer.receive(receipt)
-	assert(binder.stations[1].key == "b" and peer.frames.size() == 4 and session.focused_agent_key.is_empty())
-	var held := false
-	for label: Label in controls.hire.find_children("*", "Label", true, false):
-		held = held or (label.is_visible_in_tree() and "held" in label.text)
-	assert(held, "Show the confirmed start and held assignment even after the desk fills")
-	controls.free()
-	await create_timer(.3).timeout
-	print("Vacant desk → options only → cancel → click → link loss")
-	quit()
+	assert(loader.binder.stations[1].key == "b" and peer.frames.size() == 4 and session.focused_agent_key.is_empty())
+	assert(_shows("held"), "show the outcome even after the desk fills")
+
+
+func _empty_room() -> void:
+	_open_desk(8)
+	_catalog(str(peer.frames[-1].id))
+	await process_frame
+	var selectors := controls.hire.find_children("*", "OptionButton", true, false)
+	var workspace := selectors[1] as OptionButton
+	var harness := selectors[2] as OptionButton
+	var hire: Button
+	for button: Button in controls.hire.find_children("*", "Button", true, false):
+		if button.text == "Hire":
+			hire = button
+	assert(hire.disabled and workspace.disabled and harness.disabled)
+	_pick(1)
+	_tab()
+	assert(workspace.selected == 0 and harness.selected == 0 and hire.disabled)
+	_pick(1)
+	_tab()
+	_pick(1)
+	_tab()
+	var task := root.gui_get_focus_owner() as LineEdit
+	assert(task.text == "" and not hire.disabled)
+	task.insert_text_at_caret("x\u007f")
+	assert(hire.disabled, "reject control characters before sending an assignment")
+	task.clear()
+	await process_frame
+	_click(hire.get_global_rect().get_center(), MOUSE_BUTTON_LEFT)
+	var create := peer.frames[-1]
+	assert(create.type == "hire.create" and create.workspace_id == "lab" and create.kind == "pi" and not create.has("first_message"))
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	_press(KEY_E, JOY_BUTTON_A)
+	_finish()
+	assert(peer.frames[-1] == create and not controls.hire.visible, "only one in flight after dismissal")
+	peer.receive({"v":1, "type":"hire.result", "status":"started", "id":create.id, "machine_id":"sky",
+		"workspace_id":"lab", "kind":"pi", "pane_id":"lab-pane"})
+	roster.c = LEAD.merged({"key":"c", "workspaceId":"lab", "paneId":"lab-pane", "terminalId":"c"}, true)
+	_live()
+	assert(loader.binder.stations[7].key == "c", "receipt before discovery honors desk 8")
+	_open_desk(3)
+	_catalog(str(peer.frames[-1].id))
+	_pick(1)
+	roster.d = LEAD.merged({"key":"d", "paneId":"other", "terminalId":"d"}, true)
+	_live()
+	assert(not controls.hire.visible and not card.visible and peer.frames[-1].type == "hire.options")
+	_open_desk(4)
+	var timeout := controls.hire.find_children("*", "Timer", false, false)[0] as Timer
+	timeout.timeout.emit()
+	_catalog(str(peer.frames[-1].id))
+	assert(_shows("in time") and not hire.is_visible_in_tree())
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	for outcome: String in ["failed", "wrong pane", "timeout", "queued"]:
+		_open_desk(4)
+		_catalog(str(peer.frames[-1].id))
+		_pick(1)
+		_tab()
+		(root.gui_get_focus_owner() as LineEdit).insert_text_at_caret("Review")
+		_tab()
+		_press(KEY_ENTER, JOY_BUTTON_A)
+		var result := {"v":1, "type":"hire.result", "status":"started", "id":peer.frames[-1].id,
+			"machine_id":"sky", "workspace_id":"garden", "kind":"pi", "pane_id":"new", "message_state":"queued"}
+		match outcome:
+			"failed": result.status = "failed"
+			"wrong pane": result.pane_id = ""
+			"timeout": timeout.timeout.emit()
+		peer.receive(result)
+		assert(_shows(outcome if outcome in ["failed", "queued"] else "unknown"))
+		_press(KEY_ESCAPE, JOY_BUTTON_B)
