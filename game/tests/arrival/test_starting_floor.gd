@@ -17,7 +17,8 @@ func test_restart_follows_machine_and_ordinal_not_address_or_name() -> void:
 	var pref := StartingFloor.new(seats, path)
 	check(seats.floor_machine(2) == "west-id" and pref.toggle(3), "star nonadjacent overflow")
 	var saved := FileAccess.get_file_as_string(path)
-	check(JSON.parse_string(saved) == {"machine":"east-id".sha256_text(), "ordinal":2.0}, "only digest and owner ordinal leave memory")
+	var contents: Dictionary = JSON.parse_string(saved)
+	check(contents == {"machine":"east-id".sha256_text(), "ordinal":2.0}, "only digest and owner ordinal leave memory")
 	var restart := Seating.new()
 	pref = StartingFloor.new(restart, path)
 	machines["south-id"] = {"state":"connected"}
