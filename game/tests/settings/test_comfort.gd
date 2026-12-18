@@ -4,6 +4,24 @@ const Comfort = preload("res://core/settings/comfort.gd")
 const Presets = preload("res://core/settings/presets.gd")
 
 
+func test_saved_v_cannot_arm_the_mic() -> void:
+	var path := "user://mic-%d.cfg" % Time.get_ticks_usec()
+	var cfg := ConfigFile.new()
+	cfg.set_value("bindings", "push_to_talk", KEY_V)
+	check(cfg.save(path) == OK, "legacy settings")
+	var prefs := Comfort.new(path)
+	var key := InputEventKey.new()
+	key.keycode = KEY_V
+	check(not key.is_action("push_to_talk"), "ordinary V belongs to the prompt")
+	key.keycode = KEY_SPACE
+	check(not key.is_action("push_to_talk"), "ordinary space")
+	key.ctrl_pressed = true
+	key.shift_pressed = true
+	check(key.is_action("push_to_talk", true), "Ctrl+Shift+Space")
+	check(not prefs.remap("push_to_talk", KEY_V), "fixed shortcut is not a single-key binding")
+	DirAccess.remove_absolute(path)
+
+
 func test_settings_coexist_and_remap_without_losing_cancel() -> void:
 	var path := "user://comfort-%d.cfg" % Time.get_ticks_usec()
 	var prefs := Comfort.new(path)
