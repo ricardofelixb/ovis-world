@@ -1,5 +1,5 @@
 import {
-  knownStatus, rollupStatus, seenFinishBody, seenFinishKey, shownStatusOfWord,
+  knownStatus, rollupStatus, seenFinishBody, seenFinishKey, seenTurnOf, shownStatusOfWord,
   type KnownStatus, type LiveSession, type MachineState, type SeenFinish,
 } from "../ovis/world";
 import type { ServerMessage } from "../ovis/protocol";
@@ -136,7 +136,7 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
       speak: !!machine.speechReachable, dictate: !!machine.voiceConfigured,
     },
   };
-  return same && !row.labels ? retainSeen(agent, previous) : agent;
+  return same && seenTurnOf(row.labels) === null ? retainSeen(agent, previous) : agent;
 }
 
 function changes(before: WorldModel, after: WorldModel): Patch {
