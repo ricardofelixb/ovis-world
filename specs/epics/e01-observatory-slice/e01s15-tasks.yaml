@@ -67,7 +67,7 @@ tasks:
     description: "Live read-only view record"
     verify: "tools/review-check.sh review/approvals/e01s15-live-view.yaml"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ovis-integration, terminal]
