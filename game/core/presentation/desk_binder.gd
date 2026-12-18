@@ -82,7 +82,8 @@ func _refresh() -> void:
 	_session.desk_agent_key = key
 	_slot.set_meta(&"agent_key", key)
 	var link := _session.link
-	var stale := link.state == SessionState.Link.State.RECONNECTING or link.host_state == "reconnecting" or (link.state != SessionState.Link.State.STOPPED and _session.mirror.needs_snapshot)
+	var stale := link.state == SessionState.Link.State.RECONNECTING or link.host_state == "reconnecting"
+	stale = stale or (_session.mirror.rev >= 0 and _session.mirror.needs_snapshot)
 	var count := 0
 	var helpers := 0
 	for agent: Dictionary in agents.values():
@@ -105,7 +106,7 @@ func _refresh() -> void:
 
 
 func _received(frame: Dictionary) -> void:
-	if frame.type == "link.state" or _session.mirror.needs_snapshot:
+	if frame.type == "link.state":
 		_refresh()
 
 
