@@ -11,7 +11,7 @@ tasks:
     description: "Graphics presets as data with persistence"
     verify: "tools/godot-test.sh game/tests/settings"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [performance, portability]
@@ -19,7 +19,7 @@ tasks:
     description: "Frame-time bench at fixed resolutions"
     verify: "tools/perf.sh --world testbench --preset high --res 1920x1080 --path orbit"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [performance, portability]
@@ -27,7 +27,7 @@ tasks:
     description: "Budgets comparison"
     verify: "tools/perf-compare.sh review/perf/budgets.yaml"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [performance, portability]
@@ -35,7 +35,7 @@ tasks:
     description: "Export presets for three desktop OSes"
     verify: "tools/portability-check.sh --exports"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [performance, portability]
@@ -43,7 +43,7 @@ tasks:
     description: "OS code isolation and companion cross builds"
     verify: "tools/portability-check.sh"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [performance, portability]

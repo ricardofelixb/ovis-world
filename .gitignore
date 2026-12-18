@@ -3,6 +3,7 @@
 /companion/node_modules/
 /companion/vendor/
 /review/out/
+/review/perf/out/
 /config.json
 /companion/config.json
 .env

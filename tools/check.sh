@@ -33,7 +33,13 @@ case ${1:-all} in
         tools/shots.sh harness --world testbench
         bash tools/tests/motion.sh
         ;;
+    perf-portability)
+        tools/godot-test.sh game/tests/settings
+        tools/portability-check.sh
+        summary=$(tools/perf.sh --preset high --res 2560x1440 --path arrival | tail -1)
+        tools/perf-compare.sh review/perf/budgets.yaml "$summary"
+        ;;
     game) check_game ;;
     companion) check_companion ;;
-    *) echo 'Usage: tools/check.sh {foundation|game|companion|assets|review|all}' >&2; exit 2 ;;
+    *) echo 'Usage: tools/check.sh {foundation|game|companion|assets|review|perf-portability|all}' >&2; exit 2 ;;
 esac
