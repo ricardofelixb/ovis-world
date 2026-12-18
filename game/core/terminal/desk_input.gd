@@ -233,10 +233,10 @@ func _talk(event: InputEvent) -> bool:
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		_focused = false
 		close()
-	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
+	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN]:
 		_focused = true
 
 

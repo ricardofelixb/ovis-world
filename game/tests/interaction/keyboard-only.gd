@@ -209,6 +209,10 @@ func _run() -> void:
 	mouse.pressed = false
 	root.push_input(mouse)
 	assert(not card.visible and eye.rotation.y < -0.8)
+	# Move clear of Atlas, who is between the directory and Beryl.
+	_click(eye.unproject_position(Vector3(6, 0, -1)), MOUSE_BUTTON_LEFT)
+	_finish()
+	eye.look_at(other.global_position)
 	_click(eye.unproject_position(other.global_position), MOUSE_BUTTON_LEFT)
 	_finish()
 	assert(controls.walk.seated)

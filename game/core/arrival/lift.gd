@@ -8,7 +8,7 @@ const CAB := Vector3(0, 0, 1.42)
 const RETRY := "Ovis unreachable, retrying"
 
 var done := false
-var floor_number := 0
+var floor_number := 1
 var status := Label3D.new()
 var _digits := Label3D.new()
 var _port: Node3D
@@ -18,7 +18,7 @@ var _arrival: Vector3
 var _black := ColorRect.new()
 var _link: Link
 var _elapsed := 0.0
-var _changed := 0.0
+var _ready_at := -1.0
 var _opening := -1.0
 @onready var _session := get_node("/root/Session") as SessionState
 
@@ -63,21 +63,19 @@ func advance(delta: float) -> void:
 	var ready := _link.state == Link.State.READY
 	var connected := ready and _link.host_state == "connected"
 	var model := connected and not _link.mirror.needs_snapshot
-	var target := 41 if model else 40 if connected else 39 if ready else 0
-	if target < floor_number:
-		floor_number = target
-	elif target > floor_number and _elapsed - _changed >= 0.32:
-		floor_number = maxi(39, floor_number + 1)
-		_changed = _elapsed
-	_digits.text = str(floor_number) if floor_number else "· ·"
-	status.text = "M  E  R  I  D  I  A  N" if floor_number == 41 else "Connecting"
+	if not model:
+		_ready_at = -1.0
+	elif _ready_at < 0:
+		_ready_at = _elapsed
+	_digits.text = "%02d" % floor_number
+	status.text = "M  E  R  I  D  I  A  N" if model else "Connecting"
 	if _link.state == Link.State.RECONNECTING or (ready and _link.host_state == "reconnecting"):
 		status.text = RETRY
 	elif ready and _link.host_state in ["Ovis not configured", "Ovis needs a token"]:
 		status.text = _link.host_state
 	elif _link.state == Link.State.INCOMPATIBLE:
 		status.text = _link.status()
-	if _opening < 0 and ((floor_number == 41 and _elapsed - _changed >= 0.25) or _elapsed >= 2.2):
+	if _opening < 0 and ((model and _elapsed - _ready_at >= 0.25) or _elapsed >= 2.2):
 		_opening = _elapsed
 		opened.emit()
 	var t := maxf(0, _elapsed - _opening) if _opening >= 0 else 0.0

@@ -63,4 +63,4 @@ func _play(room: Node3D) -> void:
 	var loader := $WorldLoader as Loader
 	var desktop := preload("res://core/interaction/desktop.gd").new()
 	room.add_child(desktop)
-	desktop.setup(room, loader.user, $Graphics as CanvasLayer, loader.binder.board)
+	desktop.setup(room, loader.user, $Graphics as CanvasLayer, loader.binder)

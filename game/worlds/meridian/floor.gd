@@ -18,16 +18,18 @@ const BLOCKS := [
 	Rect2(-29, 5.5, 25.5, 1), Rect2(-3.5, 4.75, 2.5, 1.75), Rect2(1, 4.75, 15, 1.75), # gallery, cab and rack
 	Rect2(-29, -4, 1.25, 6), Rect2(-19.5, -3.25, 1, 5.5), # carrel shelves
 	Rect2(-18, -3.25, 5, 6), Rect2(-13, -1.75, 1, 3), # salon
+	Rect2(-4.75, 2.5, 1.75, 1.75), Rect2(-20.5, 1.25, 1.75, 1.75), # planters
+]
+const PARTITIONS := [
 	Rect2(-19, -6.5, 1, 9), Rect2(-19, 4.5, 1, 1), # library partition and jamb
 	Rect2(-12.25, -6.5, 1, 10.5), Rect2(-3.75, -6.5, 1, 10.5), # glass returns
 	Rect2(-11.25, 3, 2.75, 1), Rect2(-6.5, 3, 2.75, 1), # studio entrance
-	Rect2(-4.75, 2.5, 1.75, 1.75), Rect2(-20.5, 1.25, 1.75, 1.75), # planters
 ]
 
 
 func _init() -> void:
 	var blocks: Array[Rect2] = []
-	blocks.assign(BLOCKS)
+	blocks.assign(BLOCKS + PARTITIONS)
 	for station: Vector3 in STATIONS:
 		var frame := Transform2D(deg_to_rad(-station.y), Vector2(station.x, station.z))
 		# Keep the two stool pockets separate so the aisle runs up to the desk.

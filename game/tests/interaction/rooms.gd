@@ -37,11 +37,13 @@ func _run() -> void:
 			"workspaceLabel":"Garden %d" % (i >> 2), "paneId":key, "terminalId":key, "agentKind":"pi", "freshness":"live"}
 	for i in 4:
 		var key := "mini%d" % i
-		roster[key] = roster.lead08.merged({"key":key, "label":key, "parentKey":"lead08", "helper":true,
+		var parent: Dictionary = roster.lead08
+		roster[key] = parent.merged({"key":key, "label":key, "parentKey":"lead08", "helper":true,
 			"attention":"done", "finish":{"turn":1}}, true)
 	_snapshot()
 	for frame in 6:
 		await physics_frame
+		await process_frame
 	for tick in 240:
 		controls.advance(1.0 / 60)
 	var eye := controls.walk.eye
