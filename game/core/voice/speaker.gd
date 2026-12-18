@@ -25,12 +25,14 @@ var _fade: Tween
 
 func mount(seat: Node3D) -> void:
 	_seat = seat
-	bus = &"Voice"
+	bus = &"Reply"
 	unit_size = 1.5
 	max_db = 0
 	var generator := AudioStreamGenerator.new()
 	generator.mix_rate = 24000
-	generator.buffer_length = 0.08
+	# The mixer can consume 4096 output frames (~93 ms) in one burst.
+	# Fill ahead without waiting for the ring to fill before starting.
+	generator.buffer_length = 0.16
 	stream = generator
 
 
@@ -65,8 +67,19 @@ func interrupt() -> void:
 	_mouth(Vector2.ZERO)
 	if playing and not (_fade and _fade.is_running()):
 		_fade = create_tween()
-		_fade.tween_property(self, "volume_linear", 0.0, 0.08)
-		_fade.tween_callback(stop)
+		# Fade at the bus. Player.stop() alone mixes another 512-frame ramp
+		# after the deadline, even when called between output bursts.
+		_fade.tween_method(_gain, 1.0, 0.0, 0.08)
+		_fade.tween_callback(_release)
+
+
+func _gain(value: float) -> void:
+	AudioServer.set_bus_volume_linear(AudioServer.get_bus_index(bus), value)
+
+
+func _release() -> void:
+	stop()
+	_playback = null
 
 
 func _mouth(pose: Vector2) -> void:
@@ -93,7 +106,7 @@ func _process(delta: float) -> void:
 	var item := queue[0]
 	if not playing and item.data.size() > 0:
 		_mouth(Vector2.ZERO)
-		volume_db = 0
+		_gain(1.0)
 		play()
 		_playback = get_stream_playback() as AudioStreamGeneratorPlayback
 		_capacity = _playback.get_frames_available()
@@ -117,7 +130,7 @@ func _process(delta: float) -> void:
 	if item.final and item.cursor == item.data.size() and _poses.is_empty() and item.hold <= 0:
 		queue.pop_front()
 		if queue.is_empty():
-			stop()
+			_release()
 
 
 # Real, Hann-windowed 20 ms input, zero-padded to a radix-two FFT. Use
