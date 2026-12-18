@@ -66,7 +66,10 @@ export async function transcribeLocal(wav: Uint8Array, signal?: AbortSignal): Pr
   if (!availableLocal()) throw new Error("Local transcription unavailable");
   const { cli, model } = installation();
   try {
-    const child = Bun.spawn([cli, "-m", model, "-l", "auto", "-nt", "-np", "-f", "-"], {
+    // v1.8.4 otherwise inherits '-' as the output basename and disables live stdout.
+    // No file format is enabled, so only the normal stdout callback writes text.
+    const args = [cli, "-m", model, "-l", "auto", "-nt", "-np", "-of", "/dev/null", "-f", "-"];
+    const child = Bun.spawn(args, {
       stdin: input,
       stdout: "pipe",
       stderr: "ignore",
