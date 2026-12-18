@@ -1,0 +1,100 @@
+bun test v1.4.5 (a7733435c)
+
+test/fake-ovis/host.test.ts:
+(pass) each ten-minute timeline produces the same wire log twice without sleeping [33.76ms]
+(pass) prompt notifications match the card, voice streams and seen stays forbidden [3.03ms]
+(pass) observers adopt existing geometry, ACK only their stream and detach [10.07ms]
+
+test/ipc/send.test.ts:
+(pass) speech-interrupt: authenticated native input and terminal-bound voice [194.13ms]
+(pass) speech-interrupt-pending: authenticated native input and terminal-bound voice [391.80ms]
+(pass) send-errors: authenticated native input and terminal-bound voice [73.12ms]
+(pass) unconfirmed-identity: authenticated native input and terminal-bound voice [111.57ms]
+(pass) prompt-card: authenticated native input and terminal-bound voice [96.94ms]
+(pass) session-switch: authenticated native input and terminal-bound voice [85.01ms]
+
+test/acceptance/soak.test.ts:
+(pass) reject short soaks, 10% growth in either process and sustained frame drift [0.47ms]
+
+test/acceptance/frames.test.ts:
+(pass) a new attachment cannot borrow another socket's role acknowledgement [7.62ms]
+(pass) only a deliberate, keep-size, ready grant may write its own pane [0.34ms]
+
+test/acceptance/privacy.test.ts:
+(pass) privacy audit finds canaries inside nested binary logs without disclosing them [3.38ms]
+
+ 13 pass
+ 0 fail
+ 230 expect() calls
+Ran 13 tests across 5 files. [1038.00ms]
+observer paint
+PASS observer writes=0 connections=0
+night-shift board
+night-shift seated
+night-shift grant
+night-shift paint
+night-shift outside
+night-shift history
+night-shift latest
+night-shift insert
+night-shift draft
+night-shift speaking
+night-shift working
+PASS night-shift writes=8 connections=0
+blur seated
+blur grant
+blur paint
+blur resumed
+PASS blur writes=0 connections=0
+interrupt seated
+interrupt grant
+interrupt paint
+interrupt outside
+interrupt history
+interrupt latest
+interrupt insert
+interrupt draft
+interrupt speaking
+PASS interrupt writes=8 connections=0
+speech-drop seated
+speech-drop grant
+speech-drop paint
+speech-drop outside
+speech-drop history
+speech-drop latest
+speech-drop insert
+speech-drop draft
+speech-drop speaking
+speech-drop quiet
+PASS speech-drop writes=8 connections=0
+reconnect seated
+reconnect grant
+reconnect paint
+reconnect revoked
+reconnect recovered
+PASS reconnect writes=0 connections=0
+runtime-move seated
+runtime-move grant
+runtime-move paint
+runtime-move revoked
+runtime-move replacement
+PASS runtime-move writes=0 connections=0
+session-switch seated
+session-switch grant
+session-switch paint
+session-switch revoked
+session-switch replacement
+PASS session-switch writes=0 connections=0
+unconfirmed-identity seated
+unconfirmed-identity grant
+unconfirmed-identity paint
+PASS unconfirmed-identity writes=0 connections=0
+send-errors seated
+send-errors grant
+send-errors paint
+send-errors denied
+PASS send-errors writes=1 connections=0
+prompt-card seated
+prompt-card grant
+prompt-card paint
+PASS prompt-card writes=0 connections=0

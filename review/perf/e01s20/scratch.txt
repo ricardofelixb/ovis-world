@@ -1,0 +1,18 @@
+PASS isolated Pi bootstrap, drive and confirmed target
+STEP roster
+STEP seat
+STEP seated
+STEP grant
+STEP boot
+STEP outside
+STEP reply
+STEP type
+STEP insert
+STEP draft
+STEP enter
+STEP multiline
+STEP submitted
+STEP working
+{"afterExitWorking":true}
+PASS one exact multiline turn and final reply after exit
+PASS owned pane removed
