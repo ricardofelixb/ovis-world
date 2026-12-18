@@ -1,0 +1,133 @@
+extends "res://tests/case.gd"
+
+const Team = preload("res://core/presentation/desk_team.gd")
+const DESK = preload("res://worlds/meridian/desk/hero_desk.tscn")
+const LEAD := {"key":"lead", "label":"Finch", "attention":"working"}
+
+
+func test_badge_reaches_every_helper_without_paging_the_selection_away() -> void:
+	var desk := DESK.instantiate() as Node3D
+	var team := Team.new()
+	desk.add_child(team)
+	(Engine.get_main_loop() as SceneTree).root.add_child(desk)
+	var members: Array[Dictionary] = []
+	for i in 8:
+		members.append({"key":str(i), "species":"bot"})
+	team.apply(41, 3, LEAD, members, "", false, false)
+	check(team.targets().keys() == ["0", "1", "2", "+N"], "three helpers and the badge")
+	team.cycle()
+	team.apply(41, 3, LEAD, members, "", false, false)
+	check(team.targets().keys() == ["3", "4", "5", "+N"], "refresh preserves the page")
+	team.cycle()
+	check(team.targets().keys() == ["6", "7", "+N"], "last page has no phantom helper")
+	team.cycle()
+	check(team.targets().has("0"), "wrap to first page")
+	team.apply(41, 3, LEAD, members, "7", false, false)
+	var seen := {}
+	for page in 4:
+		var shown := team.targets()
+		check(shown.has_all(["7", "+N"]) and shown.size() <= 4, "keep selection in three places")
+		for key: String in shown:
+			var target := shown[key] as Node3D
+			check(target.is_visible_in_tree() and team.is_ancestor_of(target), "live gaze target " + key)
+			seen[key] = true
+		team.cycle()
+	check(seen.size() == 9, "pinned selection cannot strand another helper")
+	members.resize(3)
+	team.apply(41, 3, LEAD, members, "7", false, false)
+	team.cycle()
+	check(team.targets().keys() == ["0", "1", "2"], "no overflow after shrink")
+	team.apply(41, 3, {}, members, "", false, false)
+	check(team.targets().is_empty(), "vacancy removes old targets")
+	desk.free()
+
+
+func test_identity_and_pose_follow_the_mirror_without_rebuilding_on_refresh() -> void:
+	var desk := DESK.instantiate() as Node3D
+	var team := Team.new()
+	desk.add_child(team)
+	(Engine.get_main_loop() as SceneTree).root.add_child(desk)
+	var members: Array[Dictionary] = [{"key":"one", "species":"crab", "attention":"working"}]
+	team.apply(41, 3, LEAD, members, "", false, false)
+	var one := team.targets()["one"]
+	check(one.is_processing(), "live typing")
+	check(one.has_node("Laptop"), "each helper brings its own laptop")
+	if one.has_node("Hand1"):
+		var hand := one.get_node("Hand1") as Node3D
+		var low := hand.global_position.y
+		members[0].needsYou = true
+		team.apply(41, 3, LEAD, members, "one", false, true)
+		check(team.targets()["one"] == one and not one.is_processing(), "static selected pose")
+		check(hand.global_position.y > low + .06, "pending prompt raises a claw even while working")
+		members[0].freshness = "away"
+		team.apply(41, 3, LEAD, members, "", false, false)
+		check(not one.is_processing() and hand.global_position.y < low + .02, "away lowers the claw")
+		members[0].freshness = "live"
+		team.apply(41, 3, LEAD, members, "", true, false)
+		check(not one.is_processing() and hand.global_position.y < low + .02, "reconnecting rests too")
+	else:
+		check(false, "helper has a posing hand")
+	members[0].species = "sheep"
+	team.apply(41, 3, LEAD, members, "", false, false)
+	check(not is_instance_valid(one), "species replacement retires the old gaze target")
+	members[0].key = "two"
+	team.apply(42, 1, {"key":"other"}, members, "", false, false)
+	check(team.targets().keys() == ["two"], "no old key on a new floor")
+	check(team.find_children("*", "SubViewport", true, false).is_empty(), "no extra viewport")
+	desk.free()
+
+
+func test_preconfigured_desk_stays_still_on_arrival() -> void:
+	var desk := DESK.instantiate() as Node3D
+	var team := Team.new()
+	desk.add_child(team)
+	var members: Array[Dictionary] = [
+		{"key":"done", "species":"herald", "attention":"done"},
+		{"key":"rest", "species":"penguin", "attention":"idle"},
+	]
+	team.apply(41, 2, LEAD, members, "", false, true)
+	(Engine.get_main_loop() as SceneTree).root.add_child(desk)
+	var done := team.targets()["done"]
+	var rest := team.targets()["rest"]
+	check(not done.is_processing() and not rest.is_processing(), "mount respects reduced motion")
+	for side: String in ["Hand-1", "Hand1"]:
+		var high := done.get_node(side) as Node3D
+		var low := rest.get_node(side) as Node3D
+		check(high.global_position.y > low.global_position.y + .06, "static cheer lifts both arms")
+	team.apply(41, 2, LEAD, members, "", false, false)
+	check(done.is_processing() and rest.is_processing(), "motion can resume in place")
+	desk.free()
+
+
+func test_lead_signal_and_inscription_belong_to_one_desk_at_all_distances() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var desks: Array[Node3D] = []
+	var signals: Array[StandardMaterial3D] = []
+	for i in 2:
+		var desk := DESK.instantiate() as Node3D
+		desks.append(desk)
+		var team := Team.new()
+		desk.add_child(team)
+		root.add_child(desk)
+		var lead := LEAD.duplicate()
+		lead.needsYou = true
+		team.apply(41, 3, lead, [], "", false, true)
+		var inscription := desk.get_node("nameplate/Inscription") as Label3D
+		var status := desk.get_node("nameplate/Status") as Label3D
+		check(inscription.text == "Finch" and "41" in status.text and "03" in status.text, "address and name")
+		check("NEED YOU" in status.text, "pending input is legible without motion or color")
+		if i == 1:
+			team.apply(41, 3, lead, [], "", true, false)
+			check("NEED YOU" not in status.text and inscription.modulate.a < 1.0, "no stale call")
+			team.apply(42, 4, {}, [], "", false, false)
+			check(inscription.text == "Vacant" and "04" in status.text, "clear the previous occupant")
+		for plate: MeshInstance3D in desk.find_children("SM_Plate*", "MeshInstance3D", true, false):
+			var lamp := plate.get_active_material(4) as StandardMaterial3D
+			if i == 0:
+				signals.append(lamp)
+			else:
+				check(lamp.emission_energy_multiplier == 0, "vacant lens off")
+	for lamp in signals:
+		check(lamp.emission_energy_multiplier > 0, "another desk going dark does not clear this signal")
+	for desk in desks:
+		desk.free()
