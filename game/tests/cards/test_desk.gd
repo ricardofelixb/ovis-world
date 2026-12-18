@@ -275,6 +275,68 @@ func test_monitor_navigation_stays_local_until_history_and_follows_dictation() -
 	session.free()
 
 
+func test_observing_a_helper_follows_output_above_a_detached_composer() -> void:
+	row.helper = true
+	_seat()
+	peer.received.connect(session._terminal_frame)
+	var view := session.terminal_view
+	var cells := []
+	var footer := ["| working", "────────", "> ", "────────", "~/project", "Pi"]
+	for y in 120:
+		var line := "output %d" % y if y in range(1, 11) else ""
+		if y >= 114:
+			line = footer[y - 114]
+		for ch in line.rpad(200):
+			cells.append({"text":ch, "width":1, "flags":0, "fg":null, "bg":null})
+	var grid := {"v":1, "type":"desk.terminal.grid", "agent_key":"a", "seq":1, "cols":200, "rows":120,
+		"cells":cells, "cursor":{"visible":true, "x":2, "y":116}}
+	peer.receive(grid)
+	var initial := view.monitor.window
+	check(initial.size == Vector2i(200, 58) and initial.has_point(Vector2i(0, 10)), "show work at readable width on attach")
+	_key(KEY_F11)
+	var screen := desk.screen
+	screen.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	screen.size = Vector2(1920, 1080)
+	var full := screen.window
+	check(full.size.x == 200 and full.size.y < 60 and full.has_point(Vector2i(0, 10)), "F11 shows the same work")
+	var spinner := cells.slice(114 * 200, 115 * 200, 1, true)
+	spinner[0].text = "/"
+	var patch := {"v":1, "type":"desk.terminal.rows", "agent_key":"a", "seq":2,
+		"rows":[{"index":114, "cells":spinner}], "cursor":{"visible":false}}
+	peer.receive(patch)
+	check(view.monitor.window == initial and screen.window == full, "a spinner and hidden cursor do not move either view")
+	patch.seq = 3
+	patch.rows = [{"index":60, "cells":cells.slice(200, 400)}]
+	view.compile_frame(patch)
+	peer.receive(patch)
+	check(view.monitor.window.has_point(Vector2i(0, 60)) and screen.window.has_point(Vector2i(0, 60)), "follow new body rows")
+	_key(KEY_ESCAPE)
+	_key(KEY_PAGEDOWN, "", true)
+	var panned_monitor := view.monitor.window
+	_key(KEY_F11)
+	_key(KEY_PAGEDOWN, "", true)
+	var panned := screen.window
+	grid.seq = 4
+	view.compile_frame(grid)
+	peer.receive(grid)
+	check(screen.window == panned and view.monitor.window == panned_monitor and not panned.has_point(Vector2i(0, 10)),
+		"a new grid respects manual pan on both displays")
+	_key(KEY_END, "", true)
+	check(screen.window == full and view.monitor.window == initial, "resume on helper output")
+	var erased := []
+	for y in range(1, 11):
+		erased.append({"index":y, "cells":cells.slice(0, 200)})
+	peer.receive({"v":1, "type":"desk.terminal.rows", "agent_key":"a", "seq":5, "rows":erased, "cursor":{"visible":false}})
+	check(view.monitor.window.end == view.grid_size and screen.window.end == view.grid_size, "show the footer when there is no work")
+	session.mirror.agents.lead = {"agentKind":"pi"}
+	session.focus("lead")
+	grid.agent_key = "lead"
+	peer.receive(grid)
+	_key(KEY_F11)
+	check(view.monitor.window.end == view.grid_size and screen.window.end == view.grid_size, "switching to a lead restores the caret")
+	session.free()
+
+
 func test_fullscreen_uses_the_same_grid_and_esc_restores_control() -> void:
 	_seat()
 	desk.begin()
