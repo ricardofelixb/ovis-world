@@ -25,6 +25,10 @@ func _render() -> void:
 			365: update("a", {"needsYou":false, "attention":"done", "finish":{"turn":1}})
 		await process_frame
 	assert(events == ["lift_chime", "split_flap", "split_flap", "attention_bell", "split_flap", "completion_chirp"])
+	# Drain active playbacks before the movie writer shuts the mixer down.
+	controls.queue_free()
+	await process_frame
+	await process_frame
 	quit()
 
 

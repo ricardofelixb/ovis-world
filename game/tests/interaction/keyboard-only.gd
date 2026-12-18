@@ -195,6 +195,7 @@ func _run() -> void:
 	_click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
 	assert(not controls.walk.seated and not card.visible)
 	print("mouse settings → leave → click desk → stand")
-	# Let Dummy consume the pending audio from the accelerated walk.
+	# Stop the continuous beds, then let Dummy drain the accelerated walk.
+	controls.queue_free()
 	await create_timer(0.3).timeout
 	quit()

@@ -72,7 +72,8 @@ func mount(room: Node3D, weather: Weather, clock: TimeOfDay) -> void:
 	_zone(Contract.find_anchor(room, "sound_zone_board"), Vector3(22, 4, 6), 0.12)
 	_zone(Contract.find_anchor(room, "sound_zone_niche"), Vector3(4, 4, 6), 0.19)
 	_source("room_hvac", &"Ambience", Vector3(2, 3, 0), -1, true)
-	_source("server_fans", &"Ambience", Contract.find_anchor(room, "rack").global_position + Vector3.UP, -9, true)
+	var rack := Contract.find_anchor(room, "rack").global_position + Vector3.UP
+	_source("server_fans", &"Ambience", rack, -9, true).area_mask = SOUND_LAYER
 	_city = _source("distant_city", &"Glass", Vector3(-2, 1, -7), -6, true)
 	_rain = _source("rain_glass", &"Glass", Vector3(5, 2, -7), -80, true)
 	var beacon := _source("room_hvac", &"Glass", Vector3(-6, 6, -8), -17, true)

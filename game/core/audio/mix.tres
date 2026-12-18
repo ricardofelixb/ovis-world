@@ -1,7 +1,14 @@
 [gd_resource type="AudioBusLayout" format=3]
 
 [sub_resource type="AudioEffectHardLimiter" id="Peak"]
-ceiling_db = -2.0
+ceiling_db = -2.5
+
+; Trim after spatial attenuation, retaining the seat's 6 dB reduction.
+[sub_resource type="AudioEffectAmplify" id="RoomTrim"]
+volume_db = 3.5
+
+[sub_resource type="AudioEffectAmplify" id="CueTrim"]
+volume_db = 5.0
 
 ; Leave 39.8% dry to cap the sidechain cut at 8 dB.
 [sub_resource type="AudioEffectCompressor" id="Duck"]
@@ -27,17 +34,21 @@ bus/1/name = &"Ambience"
 bus/1/send = &"Master"
 bus/1/effect/0/effect = SubResource("Duck")
 bus/1/effect/0/enabled = true
+bus/1/effect/1/effect = SubResource("RoomTrim")
+bus/1/effect/1/enabled = true
 bus/2/name = &"Glass"
 bus/2/send = &"Ambience"
 bus/2/effect/0/effect = SubResource("Glass")
 bus/2/effect/0/enabled = true
 bus/3/name = &"Reflections"
-bus/3/send = &"Master"
+bus/3/send = &"Ambience"
 bus/3/effect/0/effect = SubResource("Room")
 bus/3/effect/0/enabled = true
 bus/4/name = &"Foley"
 bus/4/send = &"Master"
 bus/5/name = &"Cues"
 bus/5/send = &"Master"
+bus/5/effect/0/effect = SubResource("CueTrim")
+bus/5/effect/0/enabled = true
 bus/6/name = &"Voice"
 bus/6/send = &"Master"

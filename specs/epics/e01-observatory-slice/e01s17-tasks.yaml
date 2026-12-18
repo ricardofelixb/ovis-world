@@ -35,7 +35,7 @@ tasks:
     description: "Loudness targets"
     verify: "tools/audio-check.sh night-rain"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [audio]

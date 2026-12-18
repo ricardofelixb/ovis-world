@@ -16,11 +16,11 @@ ffmpeg -v error -i stereo.wav -af bs2b -c:a pcm_s24le binaural.wav
 for mode in stereo binaural; do
   ffmpeg -v error -i "$mode.wav" -lavfi 'showspectrumpic=s=1170x360:scale=log:fscale=log:legend=0' "$mode-spectrum.png"
   ffmpeg -v error -i "$mode.wav" -lavfi 'showwavespic=s=1170x160:split_channels=1:scale=sqrt' "$mode-wave.png"
-  # Remove the 1 kHz calibration tone for both bed readings.
+  # Remove the 1 kHz calibration tone for both bed readings; skip filter startup.
   for section in 'lift 0 6' 'board 6 6' 'stool 12 27' 'bed 15 6' 'duck 23 5' 'voice 23 5' 'bell 32.8 3' 'all 0 39'; do
     read -r label start length <<< "$section"
     filter=ebur128=peak=true
-    if [[ $label == bed || $label == duck ]]; then filter="bandreject=f=1000:t=h:w=100,$filter"; fi
+    if [[ $label == bed || $label == duck ]]; then filter="bandreject=f=1000:t=h:w=100,atrim=start=0.1,$filter"; fi
     ffmpeg -nostats -ss "$start" -t "$length" -i "$mode.wav" -af "$filter" -f null - 2>&1 |
       awk -v mode="$mode" -v name="$label" '/Integrated loudness:/{s=1} s && $1=="I:"{i=$2} s && $1=="Peak:"{print mode,name,i,$2}'
   done
@@ -36,5 +36,6 @@ awk '
       if (bed < -33 || bed > -27 || depth < 7 || depth > 9) bad=1
     }
     voice=l["stereo","voice"]
-    exit (bad || NR!=16 || voice < -17 || voice > -15)
+    bell=l["stereo","bell"]
+    exit (bad || NR!=16 || voice < -17 || voice > -15 || bell < -23 || bell > -17)
   }' meters.txt
