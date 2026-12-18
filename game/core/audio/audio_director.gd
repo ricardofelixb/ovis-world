@@ -145,11 +145,22 @@ func _pool(stem: String, bus: StringName, point: Vector3, db: float, count := 1)
 	_voices[stem] = pool
 
 
+func _current_desk(key: String) -> Node3D:
+	if not desk_for_agent.is_valid():
+		return null
+	# A freed node cannot even be assigned to a typed Node3D variable.
+	var result: Variant = desk_for_agent.call(key)
+	if not is_instance_valid(result):
+		return null
+	var desk: Node3D = result
+	return desk if desk.is_inside_tree() and not desk.is_queued_for_deletion() else null
+
+
 func _play(stem: String, text := "", agent_key := "") -> void:
 	var point := _desk
 	if not agent_key.is_empty() and not desk_for_agent.is_null():
-		var desk: Node3D = desk_for_agent.call(agent_key) if desk_for_agent.is_valid() else null
-		if not is_instance_valid(desk) or not desk.is_inside_tree() or desk.is_queued_for_deletion():
+		var desk := _current_desk(agent_key)
+		if not desk:
 			if text:
 				_caption.call(text)
 			return
