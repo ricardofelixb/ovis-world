@@ -309,7 +309,10 @@ func _send(name: String, text: String, key: InputEventKey) -> void:
 	if _id.is_empty():
 		return
 	screen.follow()
-	var speak := name == "Enter" and not key.get_modifiers_mask() and not _approval() and _session.comfort.enabled("speak_replies")
+	var submit := name == "Enter" and not key.get_modifiers_mask()
+	if submit:
+		notice.hide()
+	var speak := submit and not _approval() and _session.comfort.enabled("speak_replies")
 	if speak:
 		submitted.emit(_owner, _id)
 	_session.link.send({"v":1, "type":"terminal.key", "agent_key":_owner, "input_id":_id,
