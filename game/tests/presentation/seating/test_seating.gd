@@ -336,6 +336,23 @@ func test_reused_idle_floor_belongs_to_latest_owner_after_restart() -> void:
 	DirAccess.remove_absolute(path)
 
 
+func test_saved_overflow_beats_a_departed_machines_old_home() -> void:
+	var path := "user://overflow-%s.json" % OS.get_process_id()
+	var seats := Seating.new()
+	seats.configure(path)
+	var live := {"state":"connected"}
+	seats.reconcile({}, "", Vector2i.ZERO, {"a":live, "z":live})
+	var agents := {}
+	for i in 4:
+		agents["conv:a:%d" % i] = {"machineId":"a", "workspaceId":str(i)}
+	seats.reconcile(agents, "", Vector2i.ZERO, {"a":live})
+	var restart := Seating.new()
+	restart.configure(path)
+	restart.reconcile(agents, "", Vector2i.ZERO, {"a":live, "z":live})
+	check(restart.occupant(2, 1) == "conv:a:3" and restart.floor_machine(3) == "z", "keep saved overflow before stale home")
+	DirAccess.remove_absolute(path)
+
+
 func test_join_does_not_move_a_reconnected_survivor_to_a_vacated_high_floor() -> void:
 	var seats := Seating.new()
 	var live := {"state":"connected"}
