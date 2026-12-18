@@ -11,7 +11,7 @@ tasks:
     description: "IPC v1 schemas and golden examples"
     verify: "bun test --cwd companion test/ipc/schemas.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [ipc, lifecycle]

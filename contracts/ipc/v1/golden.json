@@ -1,0 +1,22 @@
+[
+  {"v":1,"type":"hello","protocol":"ovis-world-ipc","major":1,"minor":0,"game_version":"0.1.0","token":"0000000000000000000000000000000000000000000000000000000000000000"},
+  {"v":1,"type":"welcome","protocol":"ovis-world-ipc","major":1,"minor":0},
+  {"v":1,"type":"incompatible","need":1},
+  {"v":1,"type":"world.snapshot","rev":4,"agents":{},"machines":{"local":{"id":"local","name":"Test","state":"connected","drive":false}}},
+  {"v":1,"type":"world.patch","baseRev":4,"rev":5,"ops":[{"op":"remove","collection":"machines","key":"local"},{"op":"put","collection":"machines","key":"sky","value":{"id":"sky","name":"Sky","state":"connected","drive":false}}]},
+  {"v":1,"type":"world.resync"},
+  {"v":1,"type":"desk.terminal.grid","agent_key":"term:sky:p","cols":1,"rows":1,"cells":[{"text":"A","width":1,"flags":0,"fg":1,"bg":0}],"cursor":{"x":0,"y":0},"seq":1},
+  {"v":1,"type":"desk.terminal.rows","agent_key":"term:sky:p","seq":2,"rows":[{"index":0,"cells":[{"text":"B","width":1,"flags":0,"fg":1,"bg":0}]}]},
+  {"v":1,"type":"voice.transcript","clip_id":3,"final":"Example"},
+  {"v":1,"type":"voice.reply.text","agent_key":"conv:sky:c","sentence_id":3,"text":"Example","final":true},
+  {"v":1,"type":"speech.chunk","stream_id":3,"seq":1,"format":2},
+  {"v":1,"type":"action.result","confirm_id":"one","outcome":"withdrawn","message":"Session changed"},
+  {"v":1,"type":"link.state","state":"connected"},
+  {"v":1,"type":"focus.set","agent_key":null},
+  {"v":1,"type":"voice.clip","stream_id":3,"seq":0,"format":1},
+  {"v":1,"type":"send.confirmed","agent_key":"conv:sky:c","target_binding":"test","text":"Example","confirm_id":"one"},
+  {"v":1,"type":"speech.stop","agent_key":"conv:sky:c"},
+  {"v":1,"type":"seen.share","agent_key":"conv:sky:c","finish":{"pc":"sky","pane":"p","epoch":"test","id":1}},
+  {"v":1,"type":"heartbeat","id":"1"},
+  {"v":1,"type":"bye"}
+]

@@ -1,0 +1,38 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "description": "IPC v1 text frames and decoded binary headers. Audio only: 16 bytes, little endian uint32 version, stream_id, seq, format (1 = voice.clip WAV, 2 = speech.chunk PCM s16 mono 24 kHz), followed by payload.",
+  "type": "object", "required": ["v","type"], "properties": {"v":{"const":1},"id":{"type":"string"}},
+  "definitions": {
+    "uint": {"type":"integer","minimum":0,"maximum":4294967295},
+    "key": {"type":"string","minLength":1},
+    "records": {"type":"object","additionalProperties":{"type":"object"}},
+    "op": {"type":"object","required":["collection","key","op"],"properties":{
+      "collection":{"enum":["agents","machines"]},"key":{"$ref":"#/definitions/key"},"value":{"type":"object"}},
+      "oneOf":[{"properties":{"op":{"const":"put"}},"required":["value"]},{"properties":{"op":{"const":"remove"}}}]},
+    "cells": {"type":"array","items":{"type":"object","required":["text","width","fg","bg","flags"],"properties":{
+      "text":{"type":"string"},"width":{"type":"integer"},"flags":{"type":"integer"}}}},
+    "row": {"type":"object","required":["index","cells"],"properties":{"index":{"$ref":"#/definitions/uint"},"cells":{"$ref":"#/definitions/cells"}}}
+  },
+  "oneOf": [
+    {"properties":{"type":{"const":"hello"},"protocol":{"const":"ovis-world-ipc"},"major":{"const":1},"minor":{"$ref":"#/definitions/uint"},"game_version":{"type":"string"},"token":{"type":"string","pattern":"^[a-f0-9]{64}$"}},"required":["protocol","major","minor","game_version","token"]},
+    {"properties":{"type":{"const":"welcome"},"protocol":{"const":"ovis-world-ipc"},"major":{"const":1},"minor":{"$ref":"#/definitions/uint"}},"required":["protocol","major","minor"]},
+    {"properties":{"type":{"const":"incompatible"},"need":{"const":1}},"required":["need"]},
+    {"properties":{"type":{"const":"world.snapshot"},"rev":{"$ref":"#/definitions/uint"},"agents":{"$ref":"#/definitions/records"},"machines":{"$ref":"#/definitions/records"}},"required":["rev","agents","machines"]},
+    {"properties":{"type":{"const":"world.patch"},"baseRev":{"$ref":"#/definitions/uint"},"rev":{"$ref":"#/definitions/uint"},"ops":{"type":"array","items":{"$ref":"#/definitions/op"}}},"required":["baseRev","rev","ops"]},
+    {"properties":{"type":{"const":"world.resync"}},"required":[]},
+    {"properties":{"type":{"const":"desk.terminal.grid"},"agent_key":{"$ref":"#/definitions/key"},"cols":{"type":"integer","minimum":1},"rows":{"type":"integer","minimum":1},"cells":{"$ref":"#/definitions/cells"},"cursor":{"type":"object"},"seq":{"$ref":"#/definitions/uint"}},"required":["agent_key","cols","rows","cells","cursor","seq"]},
+    {"properties":{"type":{"const":"desk.terminal.rows"},"agent_key":{"$ref":"#/definitions/key"},"rows":{"type":"array","items":{"$ref":"#/definitions/row"}},"seq":{"$ref":"#/definitions/uint"}},"required":["agent_key","seq","rows"]},
+    {"properties":{"type":{"const":"voice.transcript"},"clip_id":{"$ref":"#/definitions/uint"},"delta":{"type":"string"},"final":{"type":"string"},"polished":{"type":"string"}},"required":["clip_id"],"oneOf":[{"required":["delta"]},{"required":["final"]},{"required":["polished"]}]},
+    {"properties":{"type":{"const":"voice.reply.text"},"agent_key":{"$ref":"#/definitions/key"},"sentence_id":{"$ref":"#/definitions/uint"},"text":{"type":"string"},"final":{"type":"boolean"}},"required":["agent_key","sentence_id","text","final"]},
+    {"properties":{"type":{"const":"speech.chunk"},"stream_id":{"$ref":"#/definitions/uint"},"seq":{"$ref":"#/definitions/uint"},"format":{"const":2}},"required":["stream_id","seq","format"]},
+    {"properties":{"type":{"const":"action.result"},"confirm_id":{"$ref":"#/definitions/key"},"outcome":{"enum":["sent","withdrawn","refused","unknown"]},"message":{"type":"string"}},"required":["confirm_id","outcome","message"]},
+    {"properties":{"type":{"const":"link.state"},"state":{"type":"string"}},"required":["state"]},
+    {"properties":{"type":{"const":"focus.set"},"agent_key":{"type":["string","null"]}},"required":["agent_key"]},
+    {"properties":{"type":{"const":"voice.clip"},"stream_id":{"$ref":"#/definitions/uint"},"seq":{"$ref":"#/definitions/uint"},"format":{"const":1}},"required":["stream_id","seq","format"]},
+    {"properties":{"type":{"const":"send.confirmed"},"agent_key":{"$ref":"#/definitions/key"},"target_binding":{"$ref":"#/definitions/key"},"text":{"$ref":"#/definitions/key"},"confirm_id":{"$ref":"#/definitions/key"}},"required":["agent_key","target_binding","text","confirm_id"]},
+    {"properties":{"type":{"const":"speech.stop"},"agent_key":{"$ref":"#/definitions/key"}},"required":["agent_key"]},
+    {"properties":{"type":{"const":"seen.share"},"agent_key":{"$ref":"#/definitions/key"},"finish":{"type":"object","required":["pc","pane","epoch","id"]}},"required":["agent_key","finish"]},
+    {"properties":{"type":{"const":"heartbeat"}},"required":[]},
+    {"properties":{"type":{"const":"bye"}},"required":[]}
+  ]
+}
