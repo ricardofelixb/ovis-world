@@ -182,11 +182,16 @@ func on_model_patch(patch: Dictionary) -> void:
 			for i in _flips:
 				_play("split_flap", "[board] updated")
 			for op: Dictionary in patch.ops:
-				if op.collection == "agents" and op.op == "put" and _previous.has(op.key):
-					var before: Dictionary = _previous[op.key]
-					var current: Dictionary = agents[op.key]
-					var key: String = op.key
-					_transition(key, before, current)
+				if op.collection != "agents" or op.op != "put":
+					continue
+				var key: String = op.key
+				if not _previous.has(key) or not agents.has(key):
+					continue
+				# Mirror holds the final state. Compare it only once per key.
+				var before: Dictionary = _previous[key]
+				_previous.erase(key)
+				var current: Dictionary = agents[key]
+				_transition(key, before, current)
 		_flips = 0
 		_previous = agents.duplicate()
 	if not live:
