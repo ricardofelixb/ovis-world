@@ -69,7 +69,8 @@ for (const frame of [{ type: "error", code: "read_only", message: "Observer" },
   { type: "role-ack", mode: "interact" },
   { type: "pane-geometry", pane_id: "p1", cols: 80, rows: 40, windows_fit: true, fixed: false },
   { type: "pty-exit", pane_id: "p1", code: 0 },
-  { type: "pane-exited", pane_id: "p1" }] as const) {
+  { type: "pane-exited", pane_id: "p1" },
+  { type: "terminals-lost" }] as const) {
   test(`stop on ${frame.type}`, async () => {
     await using h = await setup();
     h.allow();
@@ -77,7 +78,7 @@ for (const frame of [{ type: "error", code: "read_only", message: "Observer" },
     h.emit(frame);
     await until(() => h.log.frames.length === 4);
     expect(h.log.frames).toEqual([role, attach, ack, detach]);
-    expect(h.events.at(-1)).toBe(frame.type.includes("exit") ? "Terminal closed" : "Terminal view unavailable");
+    expect(h.events.at(-1)).toBe(frame.type.includes("exit") || frame.type === "terminals-lost" ? "Terminal closed" : "Terminal view unavailable");
   });
 }
 
@@ -100,5 +101,5 @@ test("one slow-consumer reopen after a second, no retry loop", async () => {
 
 test("no interaction API at the observer boundary", async () => {
   const source = await Bun.file(new URL("../../src/ovis/observe.ts", import.meta.url)).text();
-  expect(source).not.toMatch(/terminals|\b(input|keys|resize|interrupt|watch|keep_size)\b/);
+  expect(source.replaceAll('"terminals-lost"', '')).not.toMatch(/terminals|\b(input|keys|resize|interrupt|watch|keep_size)\b/);
 });
