@@ -3,6 +3,12 @@ extends "res://tests/case.gd"
 const Board = preload("res://core/presentation/operations_board.gd")
 
 
+func _update(board: Board, rows: Dictionary, machines := {}, stale := false, now := 0) -> void:
+	var seating := preload("res://core/presentation/seating.gd").new()
+	seating.reconcile(rows)
+	board.update(rows, machines, seating, stale, now)
+
+
 func _visible_text(board: Board) -> PackedStringArray:
 	var text := PackedStringArray()
 	for label: Label3D in board.find_children("*", "Label3D", true, false):
@@ -31,10 +37,14 @@ func test_directory_and_gaze_use_only_safe_live_names() -> void:
 	(Engine.get_main_loop() as SceneTree).root.add_child(board)
 	var row := {"key":"term:m:p", "paneId":"p", "terminalId":"term-p", "workspaceId":"w", "machineId":"m",
 		"agentKind":"agy", "label":"Terminal", "paneName":"Phase 3 CI & Secrets", "attention":"idle"}
-	board.update({row.key:row}, {}, 0, 0, false, 0)
+	_update(board, {row.key:row})
 	check(Board.agent_label(row) == "Phase 3 CI & Secrets" and "PHASE 3 CI & SECRETS" in _visible_text(board), "directory agrees with gaze")
+	check("MACHINE / WORKSPACE" in _visible_text(board), "missing machine name never falls back to its ID")
+	row.workspaceLabel = row.workspaceId
+	_update(board, {row.key:row}, {"m":{"name":"m"}})
+	check("MACHINE / WORKSPACE" in _visible_text(board), "reject identity labels on both sides of the source")
 	row.label = row.paneName
-	board.update({row.key:row}, {}, 0, 0, true, 0)
+	_update(board, {row.key:row}, {}, true)
 	check("AGY" in _visible_text(board), "a stale confirmed label cannot restore the pane name")
 	for unsafe: Variant in [null, 42, "", "  ", "x\ny", "x\u202ey", "/private", "C:\\dir", "KEY=value", "term:m:p", "term-p", "p", "m", "w"]:
 		row.paneName = unsafe
@@ -60,7 +70,7 @@ func test_directory_inputs_only_turn_pages() -> void:
 		rows[key] = {"label":key, "attention":"idle"}
 		places[key] = Vector2i(1 + floori(i / 12.0), 1 + i % 12)
 	board.set_directory(places)
-	board.update(rows, {}, 0, 0, false, 0)
+	_update(board, rows)
 	check(not "CALL" in " ".join(_visible_text(board)), "no call prompt")
 	for page in 7:
 		var text := _visible_text(board)
@@ -86,10 +96,10 @@ func test_directory_inputs_only_turn_pages() -> void:
 	_press(view, KEY_ENTER)
 	check("CREW08" in _visible_text(board), "respect desktop input ownership")
 	board.set_directory({})
-	board.update({"solo":rows.crew00}, {}, 0, 0, false, 0)
+	_update(board, {"solo":rows.crew00})
 	board.activate()
 	check("CREW00" in _visible_text(board), "an empty location map stays informational")
-	board.update({}, {}, 0, 0, false, 0)
+	_update(board, {})
 	board.activate()
 	check(not board.visible and not board.has_signal("called"), "no input ever calls an agent")
 	check(flips.is_empty(), "turning pages is silent")
@@ -97,7 +107,7 @@ func test_directory_inputs_only_turn_pages() -> void:
 	board.free()
 
 
-func test_directory_shows_shared_addresses_and_off_page_activity() -> void:
+func test_directory_groups_helpers_and_keeps_off_page_activity() -> void:
 	var board := Board.new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(board)
 	var flips: Array[int] = []
@@ -117,10 +127,10 @@ func test_directory_shows_shared_addresses_and_off_page_activity() -> void:
 	rows.crew22.attention = "done"
 	rows.crew22.changedAt = 1000
 	board.set_directory(places)
-	board.update(rows, machines, 2, 1, false, 121000)
+	_update(board, rows, machines, false, 121000)
 	var text := _visible_text(board)
-	check(text.count("F01  D02") == 2 and "HELPER" in text, "helpers show their shared floor and desk")
-	check("LUNAR / LAB" in text and "LUNAR / OPS" in text and "REMOTE / SKY" in text, "machine and workspace per row")
+	check(text.count("F01  D02") == 1 and "HELPERS 1/1" in text, "one address with working and total helpers")
+	check("LUNAR / LAB" not in text and "LUNAR / OPS" in text and "REMOTE / SKY" in text, "only lead workspaces")
 	check("REMOTE / WORKSPACE" in text and not "OPAQUE" in " ".join(text), "blank project labels never reveal workspace IDs")
 	check("WAITING" in text and "APPROVAL" in text and "BLOCKED" in text, "distinct reasons for attention")
 	check("NEED YOU 2" in text and "1 HELPER AT WORK" in text and "CREW22 SHIPPED 2M" in text, "global activity on the first page")
@@ -129,17 +139,97 @@ func test_directory_shows_shared_addresses_and_off_page_activity() -> void:
 	rows.lead.attention = "working"
 	for tick in 3:
 		board.set_directory(places)
-		board.update(rows, machines, 2, 1, false, 121000 + tick * 60000)
+		_update(board, rows, machines, false, 121000 + tick * 60000)
 	check(flips == [1], "only one real status change, not repeated flips for ages or elision")
 	board.move(-1)
-	board.update(rows, machines, 2, 1, false, 301000)
+	_update(board, rows, machines, false, 301000)
 	text = _visible_text(board)
 	check("F03  D11" in text and "CREW22" in text and "DONE" in text, "heartbeat preserves the partial last page")
 	check("REMOTE / WORKSPACE" in text and not "OPAQUE" in " ".join(text), "missing project labels use the safe fallback")
 	check("1 HELPER AT WORK" in text, "off-page helpers remain visible")
 	rows.crew22.attention = "idle"
-	board.update(rows, machines, 2, 1, true, 306000)
+	_update(board, rows, machines, true, 306000)
 	text = _visible_text(board)
 	check("RECONNECTING" in text and "LAST KNOWN STATUS" in text and not "1 HELPER AT WORK" in text, "stale suppresses live activity")
 	check(flips == [1], "stale changes are silent")
+	board.free()
+
+
+func test_live_teams_sort_by_request_then_work_then_address_and_key() -> void:
+	var board := Board.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(board)
+	var rows := {
+		"idle":{"label":"Fern", "attention":"idle"},
+		"rest":{"label":"Ivy", "attention":"idle"},
+		"done":{"label":"Luna", "attention":"done"},
+		"busy":{"label":"Pearl", "attention":"working"},
+		"ask":{"label":"Poppy", "attention":"blocked"},
+		"away":{"label":"Fog", "freshness":"away", "attention":"working", "needsYou":true},
+		"child":{"parentKey":"rest", "attention":"idle"},
+		"nested":{"parentKey":"child", "attention":"working"},
+		"worker":{"parentKey":"done", "attention":"working"},
+		"prompt":{"parentKey":"done", "attention":"working", "pendingPrompt":true},
+		"old":{"parentKey":"idle", "freshness":"stale", "attention":"working", "pendingPrompt":true},
+		"lost":{"parentKey":"away", "attention":"working"},
+	}
+	board.set_directory({"away":Vector2i(1, 1), "idle":Vector2i(1, 2), "rest":Vector2i(1, 4),
+		"busy":Vector2i(1, 4), "ask":Vector2i(2, 1), "done":Vector2i(2, 2)})
+	_update(board, rows)
+	var text := _visible_text(board)
+	check(board._keys == ["ask", "done", "busy", "rest", "idle", "away"], "priority, location, then key, not insertion order")
+	check("DONE" in text and "HELPERS 1/2 · APPROVAL" in text, "helper approval is distinct from the lead status")
+	check("IDLE" in text and "HELPERS 1/2" in text, "nested work promotes a resting lead without changing its status")
+	check("NEED YOU 2" in text and "2 HELPERS AT WORK" in text, "pending, unavailable and detached helpers are not working")
+	board.activate()
+	text = _visible_text(board)
+	check("AWAY" in text and "FERN" in text and "HELPERS 1/1" not in text, "away and resting leads last")
+	rows.prompt.pendingPrompt = false
+	rows.prompt.attention = "idle"
+	rows.child.parentKey = "idle"
+	_update(board, rows)
+	check(board._keys == ["ask", "idle", "busy", "done", "rest", "away"], "move the whole branch and demote the former team")
+	check("IVY" in _visible_text(board) and "SOLO" in _visible_text(board), "reordering keeps the current page")
+	rows.erase("rest")
+	rows.erase("away")
+	_update(board, rows)
+	check("FERN" in _visible_text(board) and "‹    01  /  01    ›" in _visible_text(board), "clamp when the last lead page disappears")
+	board.free()
+
+
+func test_only_attached_helper_changes_flip_the_lead() -> void:
+	var board := Board.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(board)
+	var flips: Array[int] = []
+	board.flipped.connect(func() -> void: flips.append(1))
+	var rows := {
+		"lead":{"machineId":"m", "attention":"idle", "changedAt":1000},
+		"child":{"machineId":"m", "parentKey":"lead", "attention":"working"},
+		"orphan":{"machineId":"m", "helper":true, "needsYou":true},
+		"detached":{"machineId":"m", "parentKey":"orphan", "attention":"working"},
+		"missing":{"machineId":"m", "parentKey":"gone", "pendingPrompt":true},
+		"remote":{"machineId":"r", "parentKey":"lead", "attention":"working"},
+		"loop":{"parentKey":"cycle", "attention":"working"},
+		"cycle":{"parentKey":"loop", "attention":"blocked"},
+		"broken":{"parentKey":42, "helper":true, "attention":"working"},
+	}
+	_update(board, rows)
+	check(board._keys == ["lead"] and board.header == "NEED YOU 0", "no helper roots or phantom requests")
+	check("HELPERS 1/1" in _visible_text(board) and board.news == "1 HELPER AT WORK", "ignore disconnected branches")
+	rows.child.attention = "blocked"
+	_update(board, rows)
+	check("HELPERS 0/1 · BLOCKED" in _visible_text(board) and board.header == "NEED YOU 1", "helper-only block")
+	_update(board, rows, {}, false, 121000)
+	check("2M" in _visible_text(board) and flips == [1], "age changes silently after the helper flip")
+	_update(board, rows, {}, true, 121000)
+	check("HELPERS 0/1 · BLOCKED" not in _visible_text(board) and board.news.is_empty(), "no team claims on reconnect")
+	_update(board, rows, {}, false, 121000)
+	check(flips == [1], "restoring the same snapshot does not announce a change")
+	rows.child.attention = "working"
+	rows.child.needsYou = true
+	_update(board, rows)
+	check("HELPERS 0/1 · NEED YOU" in _visible_text(board) and flips == [1, 1], "input requests stop work")
+	rows.child.pendingPrompt = true
+	rows.other = {"parentKey":"lead", "machineId":"m", "attention":"blocked", "needsYou":true}
+	_update(board, rows)
+	check(board.header == "NEED YOU 2" and "HELPERS 0/2 · APPROVAL" in _visible_text(board), "count each request once and keep approval visible")
 	board.free()

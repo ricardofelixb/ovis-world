@@ -270,7 +270,7 @@ func _refresh() -> void:
 
 func _update_board() -> void:
 	var now := roundi(Time.get_unix_time_from_system() * 1000)
-	board.update(_session.mirror.agents, _session.mirror.machines, needs_you, _helpers, stale, now)
+	board.update(_session.mirror.agents, _session.mirror.machines, seating, stale, now)
 	for station in stations:
 		if station.screen:
 			station.screen.refresh_age(now)
