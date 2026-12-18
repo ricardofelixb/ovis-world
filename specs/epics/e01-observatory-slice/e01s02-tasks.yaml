@@ -19,7 +19,7 @@ tasks:
     description: "Typecheck the companion against the pinned SDK"
     verify: "bun run --cwd companion typecheck"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [ovis-integration, testing]
