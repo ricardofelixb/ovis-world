@@ -35,7 +35,7 @@ tasks:
     description: "Materials, turntable and expressions"
     verify: "tools/shots.sh sheep-turntable --preset high"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [art, character]
@@ -43,7 +43,7 @@ tasks:
     description: "Agent model inspection record"
     verify: "tools/review-check.sh review/approvals/e01s12-sheep-model.yaml"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [art, character]
