@@ -120,7 +120,7 @@ func bind_events(session: SessionState, board: Node3D, caption: Callable) -> voi
 	_pool("attention_bell", &"Cues", _desk, 0, 3)
 	_pool("completion_chirp", &"Cues", _desk, 0, 3)
 	for i in range(1, 5):
-		_pool("key_%d" % i, &"Foley", _desk, -12)
+		_pool("key_%d" % i, &"Foley", _desk, -21)
 	_previous = session.mirror.agents.duplicate()
 	board.connect("flipped", func() -> void: _flips += 1)
 	session.link.received.connect(on_model_patch)

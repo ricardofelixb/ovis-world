@@ -1,29 +1,36 @@
 extends RefCounted
 
-# Only the focused terminal's changed cells cross IPC. Count new UTF-8 bytes,
-# not JSON framing, scrollback on attach, style changes or cursor motion.
+# Track glyphs, not colors, cursor moves or UTF-8 byte counts. Remember erased
+# cells until the next grid so clearing and repainting a status isn't output.
+const ERASED := -1
+const MIN_GLYPHS := 12
 var _cells := PackedInt64Array()
 var _cols := 0
 var _seq := 0
-var _last := 0
-var _bytes := 0
+var _next_stroke := 0
 
 
 func clear() -> void:
 	_cells.clear()
 	_seq = 0
-	_bytes = 0
+	_next_stroke = 0
 
 
+# A negative result marks an edit or scroll. Still apply the entire frame.
 func _replace(start: int, cells: Array) -> int:
-	var count := 0
+	var added := 0
+	var redraw := false
 	for cell: Dictionary in cells:
 		var text: String = cell.text
-		if _cells[start] != text.hash():
-			_cells[start] = text.hash()
-			count += text.to_utf8_buffer().size()
+		var previous := _cells[start]
+		var glyph := 0 if text.strip_edges().is_empty() else text.hash()
+		if previous > 0 and previous != glyph:
+			redraw = true
+		if previous == 0 and glyph != 0:
+			added += 1
+		_cells[start] = ERASED if glyph == 0 and previous != 0 else glyph
 		start += 1
-	return count
+	return -1 if redraw else added
 
 
 func stroke(frame: Dictionary) -> bool:
@@ -36,20 +43,20 @@ func stroke(frame: Dictionary) -> bool:
 		var grid: Array = frame.cells
 		_cells.resize(grid.size())
 		_replace(0, grid)
-		_last = Time.get_ticks_msec() - 300
 	elif frame.type == "desk.terminal.rows" and _seq > 0 and frame.seq == _seq + 1:
 		_seq = frame.seq
 		var added := 0
+		var redraw := false
 		for row: Dictionary in frame.rows:
-			var cells: Array = row.cells
 			var index: int = row.index
-			added += _replace(index * _cols, cells)
-		if added > 0:
-			_bytes += added
-			var now := Time.get_ticks_msec()
-			# One key per 12 bytes, 4–12 Hz under sustained output. No idle timer.
-			if now - _last >= 84 and (_bytes >= 12 or now - _last >= 250):
-				_last = now
-				_bytes = 0
-				return true
+			var cells: Array = row.cells
+			var count := _replace(index * _cols, cells)
+			if count < 0:
+				redraw = true
+			added += count
+		# Never accumulate small refreshes or schedule sounds after output stops.
+		var now := Time.get_ticks_msec()
+		if not redraw and added >= MIN_GLYPHS and now >= _next_stroke:
+			_next_stroke = now + randi_range(1200, 3000)
+			return true
 	return false
