@@ -414,6 +414,25 @@ test("an already presented finish never flashes as new on startup", async () => 
   }
 });
 
+test("discovery probes speech support once per connection without calling POST /api/speech", async () => {
+  for (const speech of [true, false]) {
+    const host = await startFakeOvis("night-shift", { speech });
+    const owner = new AbortController();
+    try {
+      let world = emptyWorld();
+      await discover(AbortSignal.any([owner.signal, AbortSignal.timeout(2000)]), event => {
+        world = reduce(world, event).model;
+        if (world.agents["conv:local:solar"]) owner.abort();
+      }, () => {}, undefined, { url: host.url });
+      expect(world.agents["conv:local:solar"]?.capabilities.speak).toBe(speech);
+      expect(host.log.requests.filter(r => r === "GET /api/speech")).toHaveLength(1);
+      expect(host.log.requests.some(r => r.startsWith("POST /api/speech"))).toBeFalse();
+    } finally {
+      await host.close();
+    }
+  }
+});
+
 test("configured SDK discovery observes the roster and rebuilds after an event socket drop", async () => {
   const host = await startFakeOvis("reconnect", { requireToken: true });
   const root = await mkdtemp(join(tmpdir(), "world-test-"));

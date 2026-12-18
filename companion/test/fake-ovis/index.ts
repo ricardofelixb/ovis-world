@@ -15,6 +15,7 @@ type Socket = ServerWebSocket<Connection>;
 
 export async function startFakeOvis(input: string | Scenario, options: {
   conversation?: () => unknown; speak?: (request: Request) => Response | Promise<Response>;
+  speech?: boolean;
   requireToken?: boolean; finishes?: unknown[]; manualRole?: boolean; manualReady?: boolean; manualReceipt?: boolean;
   silentAttach?: boolean; geometry?: { cols: number; rows: number };
   trace?: (socket: string, frame: ClientMessage | ServerMessage) => void;
@@ -194,7 +195,12 @@ export async function startFakeOvis(input: string | Scenario, options: {
         case "GET /api/voice": return Response.json({ configured: true });
         case "POST /api/voice/transcribe": return transcription(options.transcript);
         case "GET /api/pane/conversation": return Response.json(options.conversation?.() ?? { source: "scrollback", turns: [], unavailable: "no_reader" });
-        case "POST /api/speech": return options.speak?.(req) ?? speech();
+        case "GET /api/speech":
+        case "HEAD /api/speech":
+          return options.speech === false ? new Response(null, { status: 404 })
+            : new Response(null, { status: 405, headers: { allow: "POST" } });
+        case "POST /api/speech":
+          return options.speech === false ? new Response(null, { status: 404 }) : (options.speak?.(req) ?? speech());
         // Ovis host seen receipts routes
         case "GET /api/seen": return Response.json({ finishes: options.finishes ?? [] });
         case "POST /api/seen": return req.json().catch(() => null).then(body => {

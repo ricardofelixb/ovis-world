@@ -54,7 +54,7 @@ func _run() -> void:
 	session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":{"m":{"name":"Sky", "drive":true}}, "agents":{
 		"0":{"key":"0", "machineId":"m", "label":"Other"},
 		"a":{"key":"a", "label":"Alba", "attention":"working", "machineId":"m", "terminalId":"t", "paneId":"p",
-		"agentKind":"pi", "freshness":"live", "target":{"binding":"one"}, "capabilities":{"send":true}}}})
+		"agentKind":"pi", "freshness":"live", "target":{"binding":"one"}, "capabilities":{"send":true, "speak":true}}}})
 	room.add_child(controls)
 	controls.setup(room, loader.user, card, loader.binder)
 	controls.terminal.mic.stream = null
