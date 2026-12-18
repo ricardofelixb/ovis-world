@@ -106,8 +106,8 @@ func reconcile(agents: Dictionary) -> void:
 
 
 func _allocate(projects: Dictionary[String, Array], agents: Dictionary) -> void:
-	_keep_incumbents(projects, agents)
 	var capacity := _restore_capacity(projects)
+	_keep_incumbents(projects, agents, capacity)
 	_restore(_waiting, capacity)
 	_restore(_recent, capacity)
 	_fill_rooms()
@@ -126,7 +126,7 @@ func _restore_capacity(projects: Dictionary[String, Array]) -> int:
 	return capacity
 
 
-func _keep_incumbents(projects: Dictionary[String, Array], agents: Dictionary) -> void:
+func _keep_incumbents(projects: Dictionary[String, Array], agents: Dictionary, capacity: int) -> void:
 	var previous := _slots
 	var old_projects := _projects
 	for key in old_projects:
@@ -143,21 +143,19 @@ func _keep_incumbents(projects: Dictionary[String, Array], agents: Dictionary) -
 		var row: Dictionary = agents[key]
 		var id: Variant = _identity(key, projects[key], row)
 		_ids[key] = id
-		if old_projects.get(key) == projects[key] and not _waiting.has(id):
+		# Keep even a temporary desk until its saved floor is in range.
+		var can_restore: bool = _waiting.has(id) and _waiting[id] < capacity
+		if old_projects.get(key) == projects[key] and not can_restore:
 			_seat(key, previous[key])
 
 
 func _restore(preferences: Dictionary, capacity: int) -> void:
 	for key: String in _ids:
 		var id: Variant = _ids[key]
-		if not preferences.has(id):
+		if _slots.has(key) or not preferences.has(id):
 			continue
 		var slot: int = preferences[id]
 		preferences.erase(id)
-		if _slots.has(key):
-			continue
-		# A high floor can be out of range while only one machine is known.
-		# Use a temporary seat without claiming it on the next snapshot.
 		if slot >= capacity:
 			_waiting[id] = slot
 			continue
