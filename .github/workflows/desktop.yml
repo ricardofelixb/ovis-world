@@ -1,0 +1,46 @@
+name: Desktop
+
+on: pull_request
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desktop-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The PR merge commit's first parent is the base. No full history needed.
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Check introduced whitespace, conflict markers and tracked scripts
+        shell: bash
+        run: |
+          exclude=(':(exclude,glob)**/'{.godot,.cache,.venv,__pycache__,.pytest_cache,.ruff_cache,.mypy_cache}'/**')
+          # Planner output may contain trailing spaces. Still check scripts under specs/.
+          git diff --check HEAD^1 HEAD -- ':!specs/' "${exclude[@]}"
+          git ls-files -z -- '*.py' "${exclude[@]}" |
+            xargs -0 -r python3 -I -X pycache_prefix="$RUNNER_TEMP/pycache" -m py_compile --
+          git ls-files -z -- '*.sh' '*.bash' "${exclude[@]}" |
+            xargs -0 -r -n1 bash -n --
+
+      - name: Smoke import with Godot 4.8
+        if: hashFiles('game/project.godot') != ''
+        shell: bash
+        run: |
+          # Don't download the editor for changes unrelated to the game or this check.
+          if git diff --quiet HEAD^1 HEAD -- game/ .github/workflows/desktop.yml; then exit 0; fi
+          editor=Godot_v4.8-stable_linux.x86_64
+          curl -fsSL "https://github.com/godotengine/godot-builds/releases/download/4.8-stable/$editor.zip" -o "$RUNNER_TEMP/godot.zip"
+          echo "df6cc1aa1dab73ae61bfe9607a4cbcd8e9d8312f1c2792bc7234c2c3bb3b8893  $RUNNER_TEMP/godot.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/godot.zip" -d "$RUNNER_TEMP"
+          # Godot can log import errors and still exit zero.
+          "$RUNNER_TEMP/$editor" --headless --path game --import 2>&1 | tee "$RUNNER_TEMP/import.log"
+          if grep -Eq '^(SCRIPT )?ERROR:' "$RUNNER_TEMP/import.log"; then exit 1; fi
