@@ -10,6 +10,9 @@
 [ext_resource type="PackedScene" path="res://decor/botany/olive.tscn" id="olive"]
 [ext_resource type="PackedScene" path="res://decor/botany/monstera.tscn" id="monstera"]
 
+[ext_resource type="PackedScene" path="res://worlds/meridian/lift_panel.tscn" id="panel"]
+[ext_resource type="PackedScene" path="res://worlds/meridian/room_sign.tscn" id="placard"]
+
 [sub_resource type="CameraAttributesPractical" id="exposure"]
 exposure_multiplier = 1.18
 auto_exposure_enabled = false
@@ -26,7 +29,7 @@ camera_attributes = SubResource("exposure")
 [node name="Studio" parent="." instance=ExtResource("studio")]
 
 [node name="Olive" parent="." instance=ExtResource("olive")]
-position = Vector3(-2.6, 0, -3.85)
+position = Vector3(-2.46, 0, -3.85)
 gi_mode = 2
 
 [node name="Fern" parent="." instance=ExtResource("monstera")]
@@ -35,7 +38,7 @@ rotation_degrees = Vector3(0, -42, 0)
 gi_mode = 2
 
 [node name="BayOlive" parent="." instance=ExtResource("olive")]
-position = Vector3(8.12, 0, -5.63)
+position = Vector3(14.12, 0, -5.63)
 rotation_degrees = Vector3(0, 94, 0)
 gi_mode = 2
 
@@ -45,9 +48,21 @@ rotation_degrees = Vector3(0, 121, 0)
 gi_mode = 2
 
 [node name="StacksPlant" parent="." instance=ExtResource("monstera")]
-position = Vector3(9.87, 0, 0.8)
+position = Vector3(15.87, 0, 0.8)
 rotation_degrees = Vector3(0, -104, 0)
 gi_mode = 2
+
+[node name="TeamFern" parent="." instance=ExtResource("monstera")]
+position = Vector3(12.1, 0, 3.37)
+rotation_degrees = Vector3(0, 86, 0)
+
+[node name="StudioFern" parent="." instance=ExtResource("monstera")]
+position = Vector3(-4.1, 0, 3.03)
+rotation_degrees = Vector3(0, -63, 0)
+
+[node name="LibraryOlive" parent="." instance=ExtResource("olive")]
+position = Vector3(-19.65, 0, 2.06)
+rotation_degrees = Vector3(0, 45, 0)
 
 [node name="Lighting" parent="." instance=ExtResource("lighting")]
 
@@ -72,10 +87,24 @@ position = Vector3(0, 0, -3.45)
 position = Vector3(5.6, 0, 5.9)
 rotation_degrees = Vector3(0, 180, 0)
 
-; Floor origin. Desk faces +Z, guest looks toward the river along -Z.
-; Reserve X 3..7.5, Z -6..-0.9 for the desk, seating and approach.
-[node name="desk_slot_reading_room" type="Marker3D" parent="."]
-position = Vector3(5.2, 0, -3.65)
+[node name="lift_panel" parent="." instance=ExtResource("panel")]
+position = Vector3(1.85, 1.53, 5.28)
+rotation_degrees = Vector3(0, 180, 0)
+
+[node name="room_sign_1" parent="." instance=ExtResource("placard")]
+position = Vector3(7.7, 2.735, 3.546)
+rotation_degrees = Vector3(0, -32, 0)
+text = "Team Room"
+
+[node name="room_sign_2" parent="." instance=ExtResource("placard")]
+position = Vector3(-7.5, 2.735, 3.546)
+rotation_degrees = Vector3(0, 42, 0)
+text = "Glass Studio"
+
+[node name="room_sign_3" parent="." instance=ExtResource("placard")]
+position = Vector3(-18.454, 2.735, 3.5)
+rotation_degrees = Vector3(0, 90, 0)
+text = "Library"
 
 [node name="sound_zone_lobby" type="Marker3D" parent="."]
 position = Vector3(0, 1.65, 4)

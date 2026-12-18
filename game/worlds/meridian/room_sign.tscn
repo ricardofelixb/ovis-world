@@ -1,0 +1,43 @@
+[gd_scene format=3]
+
+[ext_resource type="Material" path="res://worlds/meridian/brass.tres" id="brass"]
+[ext_resource type="Material" path="res://decor/finishes/walnut.tres" id="walnut"]
+
+[sub_resource type="BoxMesh" id="frame"]
+material = ExtResource("brass")
+size = Vector3(2.49, 0.5, 0.066)
+
+[sub_resource type="BoxMesh" id="plaque"]
+material = ExtResource("walnut")
+size = Vector3(2.454, 0.465, 0.081)
+
+[sub_resource type="CylinderMesh" id="hanger"]
+material = ExtResource("brass")
+top_radius = 0.018
+bottom_radius = 0.018
+height = 0.3
+
+[node name="Sign" type="Label3D"]
+modulate = Color(1, 0.882, 0.68, 1)
+font_size = 112
+pixel_size = 0.00205
+outline_size = 0
+
+[node name="Address" type="Label3D" parent="."]
+position = Vector3(0, -0.18, 0)
+modulate = Color(1, 0.73, 0.39, 1)
+font_size = 72
+pixel_size = 0.00142
+outline_size = 0
+
+[node name="Hanger" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0.33, -0.046)
+mesh = SubResource("hanger")
+
+[node name="Rim" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.05, -0.046)
+mesh = SubResource("frame")
+
+[node name="Plaque" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.05, -0.046)
+mesh = SubResource("plaque")

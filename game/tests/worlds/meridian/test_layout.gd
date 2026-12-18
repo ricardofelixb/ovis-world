@@ -41,8 +41,22 @@ func test_twelve_full_size_stations_from_the_landing() -> void:
 		for side: int in [-1, 1]:
 			check(floor_mesh.grow(0.01).has_point(frame * Vector3(side * 2, 0, 0)), "On the parquet")
 		stops.append(frame * Vector3(0, 0, 1.5))
+	var view := SubViewport.new()
+	view.own_world_3d = true
+	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	view.add_child(room)
+	var space := room.get_world_3d().direct_space_state
+	var walker := PhysicsShapeQueryParameters3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.29
+	capsule.height = 1.75
+	walker.shape = capsule
+	walker.transform.origin = frames.front().origin + Vector3.UP * 0.93
+	check(not space.intersect_shape(walker).is_empty(), "Physics sees the desk body")
 	var map := NavigationServer3D.map_create()
 	var region := NavigationServer3D.region_create()
+	NavigationServer3D.map_set_use_async_iterations(map, false)
+	NavigationServer3D.region_set_use_async_iterations(region, false)
 	NavigationServer3D.region_set_map(region, map)
 	NavigationServer3D.region_set_navigation_mesh(region, Floor.new())
 	# This runner is synchronous. Flush only the isolated map, never the live world.
@@ -52,14 +66,22 @@ func test_twelve_full_size_stations_from_the_landing() -> void:
 			var p := frame * offset
 			check(NavigationServer3D.map_get_closest_point(map, p).distance_to(p) >= 0.3, "Desk and stools excluded at %s" % p)
 	for stop in stops:
-		_route(map, start, stop)
-		_route(map, stop, start)
+		_route(map, start, stop, space, walker)
+		_route(map, stop, start, space, walker)
 	NavigationServer3D.free_rid(region)
 	NavigationServer3D.free_rid(map)
-	room.free()
+	view.free()
 
 
-func _route(map: RID, start: Vector3, stop: Vector3) -> void:
+func _route(map: RID, start: Vector3, stop: Vector3, space: PhysicsDirectSpaceState3D,
+		walker: PhysicsShapeQueryParameters3D) -> void:
 	var path := NavigationServer3D.map_get_path(map, start, stop, true)
 	check(not path.is_empty() and path[0].is_equal_approx(start) and path[-1].distance_to(stop) < 0.04,
 		"Reachable: %s to %s" % [start, stop])
+	for i in path.size():
+		walker.transform.origin = path[i] + Vector3.UP * 0.93
+		walker.motion = Vector3.ZERO
+		check(space.intersect_shape(walker).is_empty(), "Clear waypoint at %s" % path[i])
+		if i + 1 < path.size():
+			walker.motion = path[i + 1] - path[i]
+			check(space.cast_motion(walker)[0] == 1.0, "Clear aisle: %s to %s" % [path[i], path[i + 1]])

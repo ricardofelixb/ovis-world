@@ -32,6 +32,8 @@ func _initialize() -> void:
 		var mesh := part.mesh as ArrayMesh
 		var label := str(part.name).trim_prefix("SM_")
 		part.name = label
+		mesh = preload("wings.gd").expand(mesh, label)
+		part.mesh = mesh
 		var size: int = TEXELS.get(label, 384)
 		mesh.lightmap_size_hint = Vector2i.ONE * size
 		part.gi_mode = GeometryInstance3D.GI_MODE_STATIC
@@ -51,6 +53,7 @@ func _initialize() -> void:
 			part.create_trimesh_collision()
 			for child in part.find_children("*", "Node", true, false):
 				child.owner = studio
+	preload("partitions.gd").new().build(studio)
 	var scene := PackedScene.new()
 	error = scene.pack(studio)
 	if error == OK:

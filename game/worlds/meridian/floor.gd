@@ -1,21 +1,44 @@
 extends NavigationMesh
 
-# X/Z clearances in metres, including shoulder room. Cut the same edges on
-# adjacent faces so the funnel can walk straight through the open bays.
+# X, yaw in degrees, Z. Marker order is also the address on the lift directory.
+const STATIONS := [
+	# Team room: keep the sightline to the first pennant clear from the cab.
+	Vector3(5.2, 0, -3.65), Vector3(9.4, 0, -3.65), Vector3(5.6, 0, 1.25), Vector3(9.8, 0, 1.25),
+	# Glass studio, two pairs facing the central aisle.
+	Vector3(-5.4, 0, -3.65), Vector3(-9.6, 0, -3.65), Vector3(-5.4, 180, 1.25), Vector3(-9.6, 180, 1.25),
+	# Quiet carrels behind the western stacks, facing across the window bays.
+	Vector3(-21.2, -90, -3.65), Vector3(-26, 90, -3.65), Vector3(-21.2, -90, 1.65), Vector3(-26, 90, 1.65),
+]
+
+# X/Z clearances including shoulders, on the navigation server's 25 cm grid.
 const BLOCKS := [
-	Rect2(-7, -3, 4.5, 5.75), Rect2(-2.5, -1, 0.75, 2.25), # salon
-	Rect2(-3.5, -4.75, 2, 2), Rect2(-1.75, -4.25, 3.5, 1.5), # olive, board
-	Rect2(1.5, 0.5, 1.75, 1.75), # fern
-	Rect2(3.75, -4.75, 3, 2), Rect2(4.5, -2.75, 1.25, 0.5), # desk, guest
-	Rect2(7.25, -6.5, 1.75, 1.75), Rect2(7.75, -4.5, 2.25, 4.75), # east bay
-	Rect2(9, 0, 1, 1.75), Rect2(-7, 4.75, 6, 1.75), Rect2(1, 4.75, 9, 1.75),
+	Rect2(-3.25, -4.75, 1.75, 2), Rect2(-1.75, -4.25, 3.5, 1.5), # olive and board
+	Rect2(1.5, 0.5, 1.75, 1.75), Rect2(11.25, 2.5, 1.75, 1.75), # lobby and team ferns
+	Rect2(13.25, -6.5, 1.75, 1.75), Rect2(13.5, -4.5, 2.5, 4.75), Rect2(15, 0, 1, 1.75), # east bay
+	Rect2(-29, 5.5, 25.5, 1), Rect2(-3.5, 4.75, 2.5, 1.75), Rect2(1, 4.75, 15, 1.75), # gallery, cab and rack
+	Rect2(-29, -4, 1, 6), Rect2(-19.5, -3.25, 1, 5.5), # carrel shelves
+	Rect2(-18, -3.25, 5, 6), Rect2(-13, -1.75, 1, 3), # salon
+	Rect2(-19, -6.5, 1, 9), Rect2(-19, 4.5, 1, 1), # library partition and jamb
+	Rect2(-12.25, -6.5, 1, 10.5), Rect2(-3.75, -6.5, 1, 10.5), # glass returns
+	Rect2(-11.25, 3, 2.75, 1), Rect2(-6.5, 3, 2.75, 1), # studio entrance
+	Rect2(-4.75, 2.5, 1.75, 1.75), Rect2(-20.5, 1.25, 1.75, 1.75), # planters
 ]
 
 
 func _init() -> void:
-	var xs: Array[float] = [-7.0, 10.0]
+	var blocks: Array[Rect2] = []
+	blocks.assign(BLOCKS)
+	for station: Vector3 in STATIONS:
+		var frame := Transform2D(deg_to_rad(-station.y), Vector2(station.x, station.z))
+		# Keep the two stool pockets separate so the aisle runs up to the desk.
+		for local: Rect2 in [Rect2(-1.4, -0.75, 2.8, 1.5), Rect2(-0.55, 0.5, 1.1, 0.7), Rect2(0, -1.15, 1.1, 0.65)]:
+			var bounds := frame * local
+			var corner := (bounds.position * 4).floor() / 4
+			blocks.append(Rect2(corner, (bounds.end * 4).ceil() / 4 - corner))
+	# Cut matching edges on adjacent faces so the funnel can cross open bays.
+	var xs: Array[float] = [-29.0, 16.0]
 	var zs: Array[float] = [-6.5, 6.5]
-	for block: Rect2 in BLOCKS:
+	for block in blocks:
 		for edge: Vector2 in [block.position, block.end]:
 			if edge.x not in xs:
 				xs.append(edge.x)
@@ -32,13 +55,13 @@ func _init() -> void:
 	for j in zs.size() - 1:
 		for i in stride - 1:
 			var corner := Vector2(xs[i], zs[j])
-			if not BLOCKS.any(func(block: Rect2) -> bool: return block.has_point(corner)):
+			if not blocks.any(func(block: Rect2) -> bool: return block.has_point(corner)):
 				var a := j * stride + i
 				add_polygon(PackedInt32Array([a, a + 1, a + stride + 1, a + stride]))
 
 
 static func surface(point: Vector3) -> String:
 	var p := Vector2(point.x, point.z)
-	if Rect2(-6.83, -2.175, 4.86, 4.39).has_point(p) or Rect2(7.67, -4.895, 2.56, 4.55).has_point(p):
+	if Rect2(-17.33, -2.175, 4.86, 4.39).has_point(p) or Rect2(13.67, -4.895, 2.56, 4.55).has_point(p):
 		return "rug"
 	return "travertine" if p.y > 4.7 else "oak"
