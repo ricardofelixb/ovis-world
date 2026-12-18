@@ -27,7 +27,7 @@ tasks:
     description: "Soak"
     verify: "tools/soak.sh 30m"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [acceptance, safety, performance]
@@ -43,7 +43,7 @@ tasks:
     description: "Portability"
     verify: "tools/portability-check.sh"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [acceptance, safety, performance]

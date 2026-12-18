@@ -55,7 +55,7 @@ func _measure(view: SubViewport, camera: Camera3D, path: String, world: String) 
 			"walk-to-desk", "reading-rain": camera.global_position = start.lerp(desk + Vector3(0, 0.65, 1), t)
 			"arrival": camera.global_position = start + Vector3.FORWARD * t
 			"dusk-transition": sky.dusk(t)
-		if path not in ["arrival", "dusk-transition"] or world == "testbench":
+		if path not in ["arrival", "dusk-transition", "desk-focus"] or world == "testbench":
 			camera.look_at(desk)
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()

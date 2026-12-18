@@ -1,0 +1,25 @@
+import assert from "node:assert/strict";
+import { startFakeOvis } from "../fake-ovis";
+import { checkFrames, type Trace } from "./frames";
+import { desktop } from "./desktop";
+
+const [preset, res, output, commit, kernel] = Bun.argv.slice(2) as [string, string, string, string, string];
+const events: Trace[] = [];
+const fake = await startFakeOvis("night-shift", { trace: (socket, frame) => events.push({ socket, frame }) });
+let tick = 0;
+const churn = setInterval(() => {
+  fake.emit({ type: "pty-data", pane_id: "p1", data: `Survey ${++tick} complete\r\n` });
+  if (tick % 10 === 0) fake.emit({ type: "pane-status", pane_id: "p2", agent_status: tick % 20 ? "working" : "done" });
+}, 100);
+try {
+  let measured = 0;
+  await desktop("bench", fake.url, 180000, line => {
+    if (line.startsWith("MEASURED ")) measured++;
+  }, [preset, res, "all", output, commit, "desktop", kernel, "meridian"]);
+  assert.equal(measured, 6);
+  assert.equal(checkFrames(events, false).length, 0);
+  assert(events.some(({ frame }) => frame.type === "pty-data" && frame.data.includes("Survey")));
+} finally {
+  clearInterval(churn);
+  await fake.close();
+}
