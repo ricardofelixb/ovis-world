@@ -132,6 +132,7 @@ func _allocate(projects: Dictionary[String, Array], agents: Dictionary) -> void:
 			_seat(key, previous[key])
 	_restore(_waiting, capacity)
 	_restore(_recent, capacity)
+	_trim_stale()
 	_fill_rooms()
 
 
@@ -152,8 +153,18 @@ func _restore(preferences: Dictionary, capacity: int) -> void:
 		var start := slot - slot % ROOM
 		if not _occupants.has(slot) and _rooms.get(start, _projects[key]) == _projects[key]:
 			_seat(key, slot)
-	for id: Variant in preferences.keys().slice(0, maxi(0, preferences.size() - RECENT_LIMIT)):
-		preferences.erase(id)
+
+
+func _trim_stale() -> void:
+	if _waiting.size() + _recent.size() <= RECENT_LIMIT:
+		return
+	var stale := _waiting.duplicate()
+	for id: Variant in _ids.values():
+		stale.erase(id)
+	stale.merge(_recent)
+	for id: Variant in stale.keys().slice(0, maxi(0, stale.size() - RECENT_LIMIT)):
+		_waiting.erase(id)
+		_recent.erase(id)
 
 
 func _fill_rooms() -> void:
