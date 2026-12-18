@@ -5,6 +5,44 @@ const SessionState = preload("res://core/session.gd")
 const Room = preload("res://worlds/meridian/meridian.tscn")
 
 
+func test_room_sign_tracks_only_the_current_workspace() -> void:
+	var session := SessionState.new()
+	var room := Room.instantiate() as Node3D
+	(Engine.get_main_loop() as SceneTree).root.add_child(room)
+	var binder := Binder.new()
+	room.add_child(binder)
+	binder.mount(session, room, "")
+	var sign := room.get_node("room_sign_1") as Label3D
+	var glass := binder.stations[0].screen
+	var lead := {"key":"lead", "machineId":"pc-id", "workspaceId":"private", "workspaceLabel":"North Star"}
+	var snapshot := {"type":"world.snapshot", "rev":1, "agents":{"lead":lead}, "machines":{"pc-id":{"name":"Sky"}}}
+	session.mirror.apply(snapshot)
+	check(sign.text == "North Star", "only the workspace name on the sign")
+	check(binder.floors[0] == PackedStringArray(["NORTH STAR / SKY", "Vacant", "Vacant"]), "picker keeps machine names")
+	check([glass.project, glass.machine] == ["NORTH STAR", "SKY"], "desk keeps machine name")
+	var size := sign.pixel_size
+	lead.workspaceLabel = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW0042"
+	session.mirror.apply(snapshot)
+	var width := ThemeDB.fallback_font.get_string_size(sign.text, HORIZONTAL_ALIGNMENT_LEFT, -1, sign.font_size).x
+	check(sign.text.ends_with("0042") and width * sign.pixel_size <= 2.321 and sign.pixel_size < size, "fit wide names inside the rim")
+	lead.workspaceLabel = "Garden"
+	session.mirror.apply(snapshot)
+	check(sign.text == "Garden" and is_equal_approx(sign.pixel_size, size), "rename restores full size")
+	session.link.receive({"v":1, "type":"link.state", "state":"reconnecting"})
+	check(sign.text == "Workspace" and binder.floors[0][0] == "WORKSPACE / SKY" and glass.project == "WORKSPACE", "hide stale workspace")
+	session.link.receive({"v":1, "type":"link.state", "state":"connected"})
+	check(sign.text == "Garden", "recover after reconnect")
+	for label: Variant in [null, "private", "/private/path"]:
+		lead.workspaceLabel = label
+		session.mirror.apply(snapshot)
+		check(sign.text == "Workspace", "never substitute an ID, path or machine for a missing name")
+	snapshot.agents = {}
+	session.mirror.apply(snapshot)
+	check(sign.text == "Vacant" and binder.floors[0][0] == "Vacant", "clear the last workspace")
+	room.free()
+	session.free()
+
+
 func test_glass_tracks_the_seated_team_and_status_clock() -> void:
 	var session := SessionState.new()
 	var room := Room.instantiate() as Node3D
@@ -113,11 +151,11 @@ func test_project_rooms_restore_by_key_without_watching() -> void:
 		check(binder.desk_for_agent("conv:west:12") == null, "hide other floors")
 		for n in 3:
 			var sign := room.get_node("room_sign_%d" % (n + 1)) as Label3D
-			check("PROJECT %d" % n in sign.text.to_upper() and not "PRIVATE" in sign.text, "project per room")
-			check(sign.scale.is_equal_approx(Vector3.ONE), "fitting the title must not shrink the sign or its address")
-			check(ThemeDB.fallback_font.get_string_size(sign.text, HORIZONTAL_ALIGNMENT_LEFT, -1, sign.font_size).x * sign.pixel_size < 2.4, "title inside rim")
+			check(sign.text == "Project %d" % n, "use the named room-mate even when the first terminal is unnamed")
+			check(sign.scale.is_equal_approx(Vector3.ONE), "fitting must not shrink the plaque")
 		check(str(second.get_node("Terminal/Idle").get("project")) == "PROJECT 0", "project on idle glass")
 		binder.travel(2)
+		check((room.get_node("room_sign_1") as Label3D).text == "Project 3" and (room.get_node("room_sign_2") as Label3D).text == "Vacant", "repaint on arrival")
 		check(binder.desk_for_agent("conv:west:12") != null and binder.desk_for_agent(key) == null, "reuse only active floor")
 		check(second.get_node("seat_mascot").get_child_count() == 0, "vacant seats have no sheep")
 		check((second.get_node("nameplate/Inscription") as Label3D).text == "Vacant", "placard follows cues")
