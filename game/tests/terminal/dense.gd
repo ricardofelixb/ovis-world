@@ -40,9 +40,11 @@ func _check_monitor(surface: MeshInstance3D, grid: Vector2i, filename: String) -
 	var top := camera.unproject_position(surface.to_global(panel.end))
 	var bottom := camera.unproject_position(surface.to_global(panel.end - Vector3.UP * panel.size.y))
 	var width := top.x - camera.unproject_position(surface.to_global(panel.end - Vector3.RIGHT * panel.size.x)).x
+	# Narrow grids end inside the paper, not next to the bezel.
+	var inset := width * 0.5 * (1.0 - grid.x / float(maxi(200, grid.x)))
 	var ink := 0
 	for y in range(ceili(top.y), floori(bottom.y)):
-		var edge := lerpf(top.x, bottom.x, (y - top.y) / (bottom.y - top.y))
+		var edge := lerpf(top.x, bottom.x, (y - top.y) / (bottom.y - top.y)) - inset
 		for x in range(floori(edge - width * 0.06), floori(edge - width * 0.005)):
 			var pixel := image.get_pixel(x, y)
 			if pixel.g > 0.45 and pixel.g > maxf(pixel.r, pixel.b) * 1.5:
@@ -117,7 +119,7 @@ func _run() -> void:
 			return
 	for sample: Dictionary in [_grid(268, 76, "Gemini", 2), _grid(80, 24, "Claude", 3),
 		_grid(80, 60, "Pi", 4), _grid(100, 36, "Gemini", 5), _grid(220, 24, "Claude", 6),
-		_grid(160, 45, "Gemini", 7)]:
+		_grid(160, 45, "Gemini", 7), _grid(94, 76, "Pi", 8)]:
 		view.receive(sample)
 		assert(view.grid_size.x == sample.cols and view.grid_size.y == sample.rows)
 		await create_timer(0.6).timeout
