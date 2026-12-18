@@ -12,8 +12,54 @@ const PAPER := Color("fff0cc")
 const MINT := Color("98e5ce")
 
 class Team:
+	enum Priority { INPUT, ACTIVE, REST, AWAY }
+	var priority := Priority.REST
+	var status: String
+	var requests := 0
 	var total := 0
 	var working := 0
+	var alert := ""
+
+	static func _request(agent: Dictionary) -> String:
+		if agent.get("pendingPrompt", false) or agent.get("attention") == "approval":
+			return "APPROVAL"
+		if agent.get("attention") == "blocked":
+			return "BLOCKED"
+		return "NEED YOU" if agent.get("needsYou", false) else ""
+
+	func _init(lead: Dictionary, members: Array[String], agents: Dictionary) -> void:
+		if lead.get("freshness", "live") != "live":
+			status = "AWAY" if lead.get("freshness") == "away" else "STALE"
+			priority = Priority.AWAY
+			return
+		status = _request(lead)
+		if status:
+			requests += 1
+		if not status or (status == "NEED YOU" and lead.get("attention") == "waiting"):
+			status = str(lead.get("attention", "unknown")).to_upper()
+		# Seating has already flattened live, same-machine descendants.
+		for key in members:
+			var helper: Dictionary = agents[key]
+			total += 1
+			var request := _request(helper)
+			if request:
+				requests += 1
+				if alert in ["", "NEED YOU"] or request == "APPROVAL":
+					alert = request
+			elif helper.get("attention") == "working":
+				working += 1
+		if requests:
+			priority = Priority.INPUT
+		elif working or status == "WORKING":
+			priority = Priority.ACTIVE
+
+	func summary() -> String:
+		if priority == Priority.AWAY:
+			return ""
+		if not total:
+			return "SOLO"
+		var counts := "HELPERS %d/%d" % [working, total]
+		return counts + " · " + alert if alert else counts
 
 var header := ""
 var news := ""
@@ -130,7 +176,9 @@ static func _helper(agent: Dictionary) -> bool:
 	return agent.get("helper", false) or agent.get("parentKey")
 
 
-func _by_desk(a: String, b: String) -> bool:
+func _by_priority(a: String, b: String) -> bool:
+	if _teams[a].priority != _teams[b].priority:
+		return _teams[a].priority < _teams[b].priority
 	var first: Vector2i = _locations.get(a, Vector2i.MAX)
 	var second: Vector2i = _locations.get(b, Vector2i.MAX)
 	return first < second if first != second else a < b
@@ -147,22 +195,12 @@ func update(agents: Dictionary, machines: Dictionary, seating: Seating, stale: b
 		# A broken chain can have a desk without having a directory lead.
 		if key.is_empty() or _helper(lead):
 			continue
-		var team := Team.new()
+		var team := Team.new(lead, seating.helpers(key), agents)
 		_teams[key] = team
-		if stale or lead.get("freshness", "live") != "live":
-			continue
-		if lead.get("needsYou", false):
-			count += 1
-		for member in seating.helpers(key):
-			var helper: Dictionary = agents[member]
-			team.total += 1
-			if helper.get("needsYou", false) or helper.get("pendingPrompt", false):
-				count += 1
-			elif helper.get("attention") == "working":
-				team.working += 1
+		count += team.requests
 		helpers += team.working
 	_keys = _teams.keys()
-	_keys.sort_custom(_by_desk)
+	_keys.sort_custom(_by_priority)
 	_cursor = mini(_cursor, maxi(0, _keys.size() - 1))
 	_cursor -= _cursor % PAGE
 	_now = now
@@ -177,10 +215,9 @@ func update(agents: Dictionary, machines: Dictionary, seating: Seating, stale: b
 
 func _update_news(helpers: int, now: int) -> void:
 	var recent: Array[Dictionary] = []
-	for agent: Dictionary in _agents.values():
-		if agent.get("freshness", "live") != "live" or _helper(agent):
-			continue
-		if agent.get("attention") == "done" and not agent.get("parentKey") and agent.has("changedAt"):
+	for key: String in _keys:
+		var agent: Dictionary = _agents[key]
+		if _teams[key].status == "DONE" and agent.has("changedAt"):
 			var age: int = now - agent.changedAt
 			if age >= 0 and age < SHIPPED_WINDOW_MS:
 				recent.append(agent)
@@ -193,7 +230,7 @@ func _update_news(helpers: int, now: int) -> void:
 	var activity := "%d HELPER%s AT WORK" % [helpers, "" if helpers == 1 else "S"]
 	if helpers:
 		_stories.append(activity)
-	news = "   /   ".join(_stories)
+	news = "" if _stale else "   /   ".join(_stories)
 	var story := "↑ ↓   BROWSE PAGES"
 	if completions:
 		story = _stories[floori(now / 5000.0) % completions]
@@ -216,23 +253,13 @@ func _render(animate: bool) -> void:
 			leaf.remove_meta(&"key")
 			continue
 		var key: String = _keys[n]
-		var agent: Dictionary = _agents[key]
-		var changed := _write_row(leaf, agent, n)
+		var changed := _write_row(leaf, key)
 		if animate and changed and not _stale and leaf.get_meta(&"key", "") == key:
 			flipped.emit()
 			_flip(i, leaf)
 		elif not animate and not _stale:
 			_flip(i, leaf)
 		leaf.set_meta(&"key", key)
-
-
-func _write_row(leaf: Node3D, agent: Dictionary, n: int) -> bool:
-	var pc := str(agent.get("machineId", ""))
-	var machine: Dictionary = _machines.get(pc, {})
-	var state := str(agent.get("attention", "unknown")).to_upper()
-	var age: int = _now - agent.get("changedAt", _now)
-	var clock := _age(age) if agent.has("changedAt") else "—"
-	return _write_directory(leaf, str(_keys[n]), agent, display_name(machine.get("name"), agent), state, clock)
 
 
 static func _elide(value: String, limit: int, fallback: String = "—") -> String:
@@ -246,26 +273,23 @@ static func _short(text: String, limit: int) -> String:
 	return text if text.length() <= limit else text.left(limit - 5) + "…" + text.right(4)
 
 
-func _write_directory(leaf: Node3D, key: String, agent: Dictionary, machine: String, state: String, clock: String) -> bool:
+func _write_row(leaf: Node3D, key: String) -> bool:
+	var agent: Dictionary = _agents[key]
+	var team := _teams[key]
+	var pc: Dictionary = _machines.get(agent.get("machineId"), {})
+	var machine := display_name(pc.get("name"), agent)
+	var age: int = _now - agent.get("changedAt", _now)
+	var clock := _age(age) if agent.has("changedAt") else "—"
 	var place: Vector2i = _locations.get(key, Vector2i.ZERO)
 	var address := "F%02d  D%02d" % [place.x, place.y] if place.x > 0 and place.y > 0 else "—"
 	var project := display_name(agent.get("workspaceLabel"), agent)
 	var source := "%s / %s" % [_elide(machine, 12, "MACHINE"), _elide(project, 14, "WORKSPACE")]
-	var freshness := str(agent.get("freshness", "live"))
-	if freshness != "live":
-		state = freshness.to_upper()
-	elif agent.get("pendingPrompt", false):
-		state = "APPROVAL"
-	elif agent.get("needsYou", false) and state not in ["BLOCKED", "WAITING", "APPROVAL"]:
-		state = "NEED YOU"
-	var urgent := state in ["BLOCKED", "WAITING", "APPROVAL", "NEED YOU"]
-	var team := _teams[key]
-	var summary := "HELPERS %d/%d" % [team.working, team.total] if team.total else "SOLO"
-	if _stale or freshness != "live":
-		summary = ""
-	var values: Array[String] = [address, agent_label(agent, _stale).to_upper(), source, state, clock, summary]
-	var colors: Array[Color] = [GOLD, PAPER, PAPER, GOLD if urgent else MINT, PAPER, MINT if team.working else PAPER]
-	return _write_cells(leaf, values, colors, freshness != "live")
+	var urgent := team.status in ["BLOCKED", "WAITING", "APPROVAL", "NEED YOU"]
+	var ink := GOLD if team.alert else MINT if team.working else PAPER
+	var values: Array[String] = [address, agent_label(agent, _stale).to_upper(), source, team.status,
+		clock, "" if _stale else team.summary()]
+	var colors: Array[Color] = [GOLD, PAPER, PAPER, GOLD if urgent else MINT, PAPER, ink]
+	return _write_cells(leaf, values, colors, team.priority == Team.Priority.AWAY)
 
 
 func _write_cells(leaf: Node3D, values: Array[String], colors: Array[Color], away: bool) -> bool:
