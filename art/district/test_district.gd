@@ -19,6 +19,14 @@ func _initialize() -> void:
 		first.call(&"set_hour", 13.0)
 		first.call(&"set_rain", 1.0)
 		first.call(&"set_reduced_motion", true)
+	if RenderingServer.get_rendering_device() == null:
+		push_error("Use Forward+ with a GPU. The dummy renderer discards MultiMesh transforms.")
+		quit(1)
+		return
+	var approaches: Array[AABB] = []
+	for x: int in [-1728, -1216, -704, -64, 448, 1088, 1728]:
+		for bank: int in [-576, -320]:
+			approaches.append(AABB(Vector3(x - 9, -159.8, bank - 24), Vector3(18, 6, 48)))
 	var total := 0
 	for child: Node in first.get_children():
 		var batch := child as MultiMeshInstance3D
@@ -33,6 +41,10 @@ func _initialize() -> void:
 		total += mesh.instance_count
 		for i: int in mesh.instance_count:
 			var bounds := batch.transform * mesh.get_instance_transform(i) * mesh.mesh.get_aabb()
+			for approach: AABB in approaches:
+				if bounds.intersects(approach):
+					push_error("Blocked approach: ", bounds)
+					valid = false
 			if bounds.intersects(AABB(Vector3(-45, -200, -45), Vector3(90, 800, 90))):
 				push_error("Clearance: ", bounds)
 				valid = false
