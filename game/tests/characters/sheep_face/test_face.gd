@@ -1,11 +1,12 @@
 extends "res://tests/case.gd"
 
+const SessionState = preload("res://core/session.gd")
 const Sheep = preload("res://characters/sheep/sheep_brain.gd")
 
 
 func test_speech_rest_and_reduced_celebration() -> void:
 	var root := (Engine.get_main_loop() as SceneTree).root
-	var session := root.get_node("Session") as preload("res://core/session.gd")
+	var session := root.get_node("Session") as SessionState
 	var previous := session.reduced_motion
 	var peaks: Array[float] = []
 	for reduced: bool in [false, true]:
