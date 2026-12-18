@@ -43,7 +43,7 @@ tasks:
     description: "Signed review of time and weather"
     verify: "tools/review-check.sh review/approvals/e01s10-time-weather.yaml"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [art, atmosphere]

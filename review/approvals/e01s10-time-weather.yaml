@@ -1,0 +1,79 @@
+reviewer: {id: pi-e01s10-living-skyline, model: GPT-6.3 Astra}
+reviewer_kind: agent
+evidence_kind: agent-inspection
+kind: art
+suite: time-weather
+verdict: approved
+graybox: false
+checklist:
+  daylight_reaches_parquet_through_oculus_and_mullions: true
+  skyline_and_waterfront_read_at_night_and_in_rain: true
+  rain_refracts_towers_and_beads_on_skylight: true
+  house_lights_rise_without_a_visible_cut: true
+  two_views_at_six_times_match_repeat_captures: true
+  transition_and_reading_room_within_budget: true
+notes: >-
+  Sunrise warms the window reveals; at 13:00 the ring casts a sharp pattern on the oak.
+  The rose horizon stays visible behind the half-lit board during the exposure dip.
+  Warm shelving and the desk remain distinct against the blue waterfront. Rain bends
+  individual window rows without obscuring tower silhouettes; after midnight there are
+  fewer lit offices. Slowing probe interpolation removed the abrupt change on the fern.
+  High 1440p: dusk max 6.339 ms, rainy Reading Room p99 7.306 ms.
+inspected: >-
+  RTX 4090, Godot 4.8 Forward+. Isolated integration of 35ac6bf with the Meridian
+  interior (e00b5a7) and desk (299c6ae). Both contact sheets, native-resolution
+  detail crops and comparison results for 18 stills (all RMSE 0). Decoded the
+  20 s, 600-frame MP4; inspected the strip, one sample each second and frames
+  296 through 303 across the switch. Checked both 600-frame performance summaries.
+not_inspected: >-
+  No human review, audio, other GPUs or presets. Inspected sampled frames rather
+  than every pixel or frame. Did not wait for a real-time weather cycle or a storm.
+evidence:
+  - path: review/baselines/city/contact.png
+    sha256: "0b92647d641af963878f3891605f48a7c950084be59258e0aca862831b4ee39b"
+  - path: review/baselines/city/drizzle.png
+    sha256: "680586a186459a4888117cefadef5b8459120ea816c861c620eedf148ece191a"
+  - path: review/baselines/city/dusk.png
+    sha256: "b91c43cc672951f3fd01948cef79ad4489832bb069ecf5f0e63e5dd5991118ee"
+  - path: review/baselines/city/midnight.png
+    sha256: "232ddddd700cf8c6bb178ae0b4df6216f2c36df0a9c9efe588fd3bfa9757757f"
+  - path: review/baselines/city/sunrise.png
+    sha256: "32bd9b6d3a36890753e7549de4e6affa3ae8c5b4d8738a52a1f842d4658d2ede"
+  - path: review/baselines/time-weather/beads.png
+    sha256: "1850533b88a1f4ee214d10fff1167fff527d2cf0bb15280e9642c6e0b2833bb4"
+  - path: review/baselines/time-weather/contact.png
+    sha256: "885934b586e86f28fce483dceba064e68fbee0a3cfae728d2f2860e8c87310d0"
+  - path: review/baselines/time-weather/day-desk.png
+    sha256: "4762e737884291e6aea089dd3e282644168c111f8eb5328db76cf2a4fedd7054"
+  - path: review/baselines/time-weather/day.png
+    sha256: "d94a49e3031b0ac19d1270f5ade5e3b6a18ee092991be3a1e5d050bb2eb8c494"
+  - path: review/baselines/time-weather/dusk-desk.png
+    sha256: "a08f1cb188a724eb916967f8882217110ee7c70a3bb0cdfc8042e9f9bb0ff089"
+  - path: review/baselines/time-weather/dusk-transition.png
+    sha256: "99c43d7d813bbd9b8e1d4f263c5b6ad4daedc6f28d0e06583122e5260084e9da"
+  - path: review/baselines/time-weather/dusk.png
+    sha256: "db60365fe7ba408081c8c958d8061f0410182eda561e8e80d73e99b0c9948c9e"
+  - path: review/baselines/time-weather/early-desk.png
+    sha256: "cd176e2a94ecc2f13b77334da7c0886eaeb4947ba81cbd4c12e7faf4dc3da274"
+  - path: review/baselines/time-weather/early.png
+    sha256: "c0aa1cc7cca364861d8fd968dcfc27ab55ff6b298d49e2aa316f357d03a815b5"
+  - path: review/baselines/time-weather/late-desk.png
+    sha256: "4064f69cd2363e22f8547595034514b6547544ab6e4437021c756d5a1d4cc42e"
+  - path: review/baselines/time-weather/late.png
+    sha256: "a55dbc0363c95ceaf29d5cd146fb38449e0037f4f93a73135ad551625152dc0f"
+  - path: review/baselines/time-weather/night-desk.png
+    sha256: "e502b4e676f695ee95dbffeb820733906f92c3e7b9321d8511b478e615e64a35"
+  - path: review/baselines/time-weather/night.png
+    sha256: "d186355857faaf67a3ac80f9f2c453ceddd734d1da63577247e4a60c28642f0e"
+  - path: review/baselines/time-weather/rain-desk.png
+    sha256: "96c417afbf37e301361957a0238673b5b9dcf619fc9212cbdef38dedcd0372f5"
+  - path: review/baselines/time-weather/rain.png
+    sha256: "9d7458d5d0eaf36d24c81c8485ac25975a338ae217e1172f8c14fcfe083593f9"
+  - path: review/baselines/time-weather/skylight.png
+    sha256: "a0ad272079c341a31067688ed67eaeed8d570f887d06b7f38ee7bed70119c791"
+  - path: review/baselines/time-weather/dusk-transition.mp4
+    sha256: "2dd3ac7e1c9a253102e485a93afa6dcd0f702f5ea601a07885969076836847fb"
+  - path: review/perf/e01s10-dusk.json
+    sha256: "0f7ea257197d2ab8c572747064f7bc1f96b6432d77314fc6ae305e993424701e"
+  - path: review/perf/e01s10-rain.json
+    sha256: "708c1797abcdae20f02f95304d005b78bbd9069118cf7e2df186b69a151f9324"
