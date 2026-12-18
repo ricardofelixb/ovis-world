@@ -9,6 +9,10 @@ const SOUND_LAYER := 1 << 16
 const Weather = preload("res://worlds/meridian/weather.gd")
 const TimeOfDay = preload("res://worlds/meridian/time_of_day.gd")
 const STEMS := "res://core/audio/stems/"
+
+# Agent key -> current-floor desk, or null for caption-only events.
+# Without a resolver, all agents share the mounted desk.
+var desk_for_agent: Callable
 var _weather: Weather
 var _clock: TimeOfDay
 var _rain: AudioStreamPlayer3D
@@ -141,10 +145,20 @@ func _pool(stem: String, bus: StringName, point: Vector3, db: float, count := 1)
 	_voices[stem] = pool
 
 
-func _play(stem: String, text := "") -> void:
+func _play(stem: String, text := "", agent_key := "") -> void:
+	var point := _desk
+	if not agent_key.is_empty() and not desk_for_agent.is_null():
+		var desk: Node3D = desk_for_agent.call(agent_key) if desk_for_agent.is_valid() else null
+		if not is_instance_valid(desk) or not desk.is_inside_tree() or desk.is_queued_for_deletion():
+			if text:
+				_caption.call(text)
+			return
+		point = desk.global_position + Vector3.UP
 	var pool: Array = _voices[stem]
 	var player: AudioStreamPlayer3D = pool.pop_front()
 	pool.append(player)
+	if not agent_key.is_empty():
+		player.global_position = point
 	if has_output():
 		player.play()
 	if text:
@@ -201,7 +215,7 @@ func _transition(key: String, before: Dictionary, agent: Dictionary) -> void:
 		var now := Time.get_ticks_msec()
 		if not before.get("needsYou", false) and now >= _bell_after.get(key, 0):
 			_bell_after[key] = now + 60000
-			_play("attention_bell", "[bell] %s needs you" % who)
+			_play("attention_bell", "[bell] %s needs you" % who, key)
 	elif agent.get("attention") == "done" and not agent.get("finishSeen", false):
 		var finish: Variant = agent.get("finish")
 		if finish and _celebrated.get(key) == finish:
@@ -209,4 +223,4 @@ func _transition(key: String, before: Dictionary, agent: Dictionary) -> void:
 		if finish:
 			_celebrated[key] = finish
 		if before.get("attention") != "done" or (finish and finish != before.get("finish")):
-			_play("completion_chirp", "[chirp] %s finished" % who)
+			_play("completion_chirp", "[chirp] %s finished" % who, key)
