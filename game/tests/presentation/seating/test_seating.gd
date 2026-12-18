@@ -119,3 +119,28 @@ func test_rooms_are_dedicated_to_one_machine_and_workspace_until_vacant() -> voi
 	agents["z"] = {"machineId": "one", "workspaceId": "fresh"}
 	seats.reconcile(agents)
 	check(seats.occupant(1, 1) == "z", "reuse a completely vacated room")
+
+
+func test_reconnect_restores_available_desks_but_never_evicts_a_live_occupant() -> void:
+	var seats := Seating.new()
+	var agents := _roster(12)
+	seats.reconcile(agents)
+	var first := seats.occupant(1, 1)
+	var second := seats.occupant(1, 2)
+	var away: Dictionary = agents[first]
+	var stale: Dictionary = agents[second]
+	away.freshness = "away"
+	stale.freshness = "stale"
+	seats.reconcile(agents)
+	check(seats.location(first) == Vector2i.ZERO and seats.location(second) == Vector2i.ZERO, "only live rows occupy desks")
+	agents["new"] = {"machineId": away.machineId, "workspaceId": away.workspaceId}
+	seats.reconcile(agents)
+	check(seats.occupant(1, 1) == "new", "free while unavailable")
+	away.freshness = "live"
+	stale.freshness = "live"
+	seats.reconcile(agents)
+	check(seats.occupant(1, 1) == "new" and seats.occupant(1, 2) == second, "restore only unclaimed desks")
+	check(seats.location(first) == Vector2i(2, 1), "returning lead takes a compatible overflow room")
+	seats.reconcile({})
+	seats.reconcile(agents)
+	check(seats.occupant(1, 1) == "new" and seats.location(first) == Vector2i(2, 1), "rebuild after a gap")
