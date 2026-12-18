@@ -85,6 +85,27 @@ func test_only_explicit_sit_authorizes_direct_prompt_keys() -> void:
 	session.free()
 
 
+func test_only_plain_submit_arms_replies_and_new_input_interrupts() -> void:
+	_seat()
+	session.comfort.values.speak_replies = true
+	var turns: Array[String] = []
+	desk.connect("submitted", func(key: String, id: String) -> void: turns.append(key + ":" + id))
+	desk.connect("input_started", func() -> void: turns.append("stop"))
+	desk.begin()
+	_ready_input()
+	_key(KEY_ENTER, "", true)
+	check(str(peer.frames[-1].speak) == "false", "no speech request for newline")
+	turns.clear()
+	_key(KEY_KP_ENTER)
+	check(str(peer.frames[-1].speak) == "true" and turns == ["stop", "a:token"], "native Enter receipt")
+	_key(KEY_V, "v")
+	check(turns[-1] == "stop" and str(peer.frames[-1].text) == "v", "ordinary V interrupts without being lost")
+	session.comfort.values.speak_replies = false
+	_key(KEY_ENTER)
+	check(str(peer.frames[-1].speak) == "false" and turns[-1] == "stop", "respect mute")
+	session.free()
+
+
 func test_verified_pane_can_type_without_a_conversation_or_composer() -> void:
 	row.target = null
 	row.capabilities.send = false
