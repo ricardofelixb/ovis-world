@@ -43,6 +43,19 @@ func _check_monitor(surface: MeshInstance3D, grid: Vector2i, filename: String) -
 	var top := camera.unproject_position(surface.to_global(right))
 	var bottom := camera.unproject_position(surface.to_global(right - Vector3.UP * panel.size.y))
 	var width := top.x - camera.unproject_position(surface.to_global(right - Vector3.RIGHT * right.x * 2)).x
+	return _has_last_glyph(image, grid, top, bottom, width)
+
+
+func _check_fullscreen(grid: Vector2i, filename: String) -> bool:
+	var image := root.get_texture().get_image()
+	if not output.is_empty() and image.save_png(output.path_join(filename)) != OK:
+		return false
+	var width := image.get_width() * grid.x / float(maxi(200, grid.x))
+	var right := (image.get_width() + width) / 2
+	return _has_last_glyph(image, grid, Vector2(right, 0), Vector2(right, image.get_height()), width)
+
+
+func _has_last_glyph(image: Image, grid: Vector2i, top: Vector2, bottom: Vector2, width: float) -> bool:
 	var ink := 0
 	for y in range(ceili(top.y), floori(bottom.y)):
 		var edge := lerpf(top.x, bottom.x, (y - top.y) / (bottom.y - top.y))
@@ -50,7 +63,7 @@ func _check_monitor(surface: MeshInstance3D, grid: Vector2i, filename: String) -
 			var pixel := image.get_pixel(x, y)
 			if pixel.g > 0.45 and pixel.g > maxf(pixel.r, pixel.b) * 1.5:
 				ink += 1
-	print(grid, " last-column W pixels inside bezel: ", ink)
+	print(grid, " last-column W pixels inside frame: ", ink)
 	return ink >= 4
 
 
@@ -113,7 +126,9 @@ func _run() -> void:
 		desk.handle(key)
 		for tick in 3:
 			await RenderingServer.frame_post_draw
-		if not output.is_empty():
+		if code == KEY_F11:
+			edges_ok = _check_fullscreen(view.grid_size, "F11.png") and edges_ok
+		elif not output.is_empty():
 			root.get_texture().get_image().save_png(output.path_join(OS.get_keycode_string(code) + ".png"))
 		if desk.screen.visible != (code != KEY_ESCAPE):
 			quit(1)
@@ -125,7 +140,10 @@ func _run() -> void:
 		assert(view.grid_size.x == sample.cols and view.grid_size.y == sample.rows)
 		await create_timer(0.6).timeout
 		await RenderingServer.frame_post_draw
-		var filename := "monitor-%dx%d.png" % [sample.cols, sample.rows]
-		if not _check_monitor(surface, view.grid_size, filename):
-			edges_ok = false
+		var suffix := "-%dx%d.png" % [sample.cols, sample.rows]
+		edges_ok = _check_monitor(surface, view.grid_size, "monitor" + suffix) and edges_ok
+		desk.screen.toggle()
+		await RenderingServer.frame_post_draw
+		edges_ok = _check_fullscreen(view.grid_size, "F11" + suffix) and edges_ok
+		desk.screen.toggle()
 	quit(int(not missing.is_empty() or not edges_ok))
