@@ -50,6 +50,7 @@ export interface AgentRecord {
   refusal: LiveSession["targetRefusal"];
   capabilities: { send: boolean; view: boolean; speak: boolean; dictate: boolean; seen: boolean };
   freshness: "live" | "away" | "stale";
+  awayUntil?: number;
 }
 
 export interface MachineRecord {
@@ -64,11 +65,17 @@ export interface MachineRecord {
 
 export interface WorldModel {
   rev: number;
+  needsSnapshot: boolean;
   agents: Record<string, AgentRecord>;
   machines: Record<string, MachineRecord>;
 }
 
-export type OvisEvent = { at: number } & (
+// at is elapsed milliseconds, supplied by the caller so expiry replays exactly.
+// Only a full snapshot can start a new stream after a gap or a drop.
+export type OvisEvent = { at: number; baseRev?: number } & (
+  | { kind: "tick" }
+  | { kind: "drop" }
+  | { kind: "missed"; dropped: number }
   | { kind: "snapshot"; machines: readonly MachineRoster[] }
   | { kind: "roster"; machine: MachineRoster }
   | { kind: "prompt"; machineId: string; paneId: string; pending: boolean }
@@ -79,10 +86,10 @@ export type OvisEvent = { at: number } & (
 type Collection = "agents" | "machines";
 type Op = { op: "put"; collection: Collection; key: string; value: AgentRecord | MachineRecord }
   | { op: "remove"; collection: Collection; key: string };
-export interface Patch { baseRev: number; rev: number; ops: Op[] }
+export interface Patch { baseRev: number; rev: number; needsSnapshot: boolean; ops: Op[] }
 
 export function emptyWorld(): WorldModel {
-  return { rev: 0, agents: {}, machines: {} };
+  return { rev: 0, needsSnapshot: false, agents: {}, machines: {} };
 }
 
 function statusOf(word: string, pendingPrompt: boolean, turn?: number, labels?: RosterRow["labels"]) {
@@ -123,7 +130,7 @@ function changes(before: WorldModel, after: WorldModel): Patch {
       if (value !== before[collection][key]) ops.push({ op: "put", collection, key, value });
     }
   }
-  return { baseRev: before.rev, rev: after.rev, ops };
+  return { baseRev: before.rev, rev: after.rev, needsSnapshot: after.needsSnapshot, ops };
 }
 
 function rollup(model: WorldModel, id: string) {
@@ -134,14 +141,16 @@ function rollup(model: WorldModel, id: string) {
   model.machines[id] = { ...model.machines[id]!, attention: status(live), workspaces };
 }
 
-function unavailable(agent: AgentRecord): AgentRecord {
+function unavailable(agent: AgentRecord, awayAt?: number): AgentRecord {
   return {
-    ...agent, freshness: "stale", target: null, parentKey: null, helpers: [], needsYou: false,
+    ...agent, target: null, parentKey: null, helpers: [], needsYou: false, pendingPrompt: false,
+    ...awayAt === undefined ? { freshness: "stale" as const }
+      : { freshness: "away" as const, awayUntil: awayAt + 5 * 60_000 },
     capabilities: { send: false, view: false, speak: false, dictate: false, seen: false },
   };
 }
 
-function replaceRoster(model: WorldModel, machine: MachineRoster) {
+function replaceRoster(model: WorldModel, machine: MachineRoster, at: number) {
   const { id, name, state } = machine;
   const online = state === "connected";
   model.machines[id] = {
@@ -150,8 +159,9 @@ function replaceRoster(model: WorldModel, machine: MachineRoster) {
   };
   for (const agent of Object.values(model.agents)) {
     if (agent.machineId !== id) continue;
-    if (online) delete model.agents[agent.key];
-    else model.agents[agent.key] = unavailable(agent);
+    if (!online) model.agents[agent.key] = unavailable(agent);
+    else if (agent.keyKind === "term" || agent.freshness === "stale") delete model.agents[agent.key];
+    else if (agent.freshness === "live") model.agents[agent.key] = unavailable(agent, at);
   }
   if (!online) return;
   const byPane = new Map<string, AgentRecord>();
@@ -197,11 +207,20 @@ export function reduce(before: WorldModel, ev: OvisEvent): { model: WorldModel; 
     ...before, agents: { ...before.agents }, machines: { ...before.machines },
   };
   model.rev = before.rev + 1;
+  for (const agent of Object.values(model.agents)) {
+    if (agent.awayUntil !== undefined && ev.at >= agent.awayUntil) delete model.agents[agent.key];
+  }
   if (ev.kind === "snapshot") {
-    for (const machine of ev.machines) replaceRoster(model, machine);
-  } else if (ev.kind === "roster") {
-    replaceRoster(model, ev.machine);
-  } else {
+    for (const machine of ev.machines) replaceRoster(model, machine, ev.at);
+  } else if (ev.kind === "drop" || ev.kind === "missed" || (ev.baseRev !== undefined && ev.baseRev !== before.rev)) {
+    model.needsSnapshot = true;
+    for (const agent of Object.values(model.agents)) model.agents[agent.key] = unavailable(agent);
+    for (const pc of Object.values(model.machines)) {
+      model.machines[pc.id] = { ...pc, drive: false, freshness: "stale", attention: "unknown", workspaces: {} };
+    }
+  } else if (!model.needsSnapshot && ev.kind === "roster") {
+    replaceRoster(model, ev.machine, ev.at);
+  } else if (!model.needsSnapshot && (ev.kind === "seen" || ev.kind === "prompt" || ev.kind === "frame")) {
     const changed = new Set<string>();
     for (const agent of Object.values(model.agents)) {
       const next = update(agent, model.machines[agent.machineId]!, ev);
