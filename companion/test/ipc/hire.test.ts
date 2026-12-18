@@ -95,6 +95,44 @@ test("one confirmation creates one remote tab, even with concurrent and replayed
   });
 });
 
+test("report only confirmed tabs and distinguish message failure from launch failure or timeout", async () => {
+  const error = { code: "internal", message: "raw private failure" };
+  const local = { machine_id: "local", workspace_id: "w", kind: "codex" };
+  const tab = { ...started, workspace_id: "w" };
+  const confirmed = { status: "started", ...local, pane_id: tab.pane_id };
+  const unknown = { status: "unknown", message_state: "unknown" };
+  let response: Response;
+  const posts: unknown[] = [];
+  await withGame({ agents, async createTab(_, req) {
+    posts.push(await req.json());
+    return response;
+  } }, async ({ fake, send, wait }) => {
+    async function check(id: string, reply: Response, result: object, text = "Private task") {
+      send("hire.options", { id: `list-${id}` });
+      await wait(`list-${id}`);
+      response = reply;
+      const message = text ? { first_message: text } : {};
+      send("hire.create", { id, ...local, ...message });
+      expect(await wait(id), id).toEqual({ v: 1, type: "hire.result", id, ...result });
+      expect(posts.splice(0)).toEqual([{ workspace_id: "w", agent: { kind: "codex" }, ...message }]);
+    }
+    await check("no-message", Response.json(tab), confirmed, "");
+    await check("queued", Response.json({ ...tab, first_message: { id: "q" } }),
+      { ...confirmed, message_state: "queued" }, "x".repeat(20_000));
+    await check("failed-message", Response.json({ ...tab, first_message: { error } }), { ...confirmed, message_state: "failed" });
+    await check("failed-launch", Response.json({ ...tab, agent_started: false, error, first_message: null }),
+      { ...confirmed, status: "failed", message_state: "failed" });
+    await check("old-bridge", Response.json(tab), { ...confirmed, message_state: "unknown" });
+    await check("wrong-workspace", Response.json(started), unknown);
+    await check("no-pane", Response.json({ ...tab, pane_id: "" }), unknown);
+    await check("timeout", Response.json({ error }, { status: 504 }), unknown);
+    await check("lost", new Response("raw private failure", { status: 502 }), unknown);
+    await check("refused", Response.json({ error }, { status: 403 }), { status: "denied" });
+    await check("malformed", Response.json({ ...tab, first_message: "raw private failure" }), { ...confirmed, message_state: "unknown" });
+    expect(fake.log.requests.filter(r => r.startsWith("POST"))).toEqual(Array(11).fill("POST /api/tab/create"));
+  });
+});
+
 test("create rejects forged fields, stale choices and loss of drive up to dispatch", async () => {
   let pc = remote();
   let watch = false;
