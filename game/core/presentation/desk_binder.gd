@@ -172,11 +172,14 @@ func _labels() -> void:
 				if key.is_empty():
 					continue
 				var agent: Dictionary = _session.mirror.agents[key]
-				project = Board._elide(str(agent.workspaceLabel) if agent.get("workspaceLabel") else "", 18, "WORKSPACE")
+				# An unconfirmed terminal may lack a name that a room-mate supplies.
+				var nameplate := str(agent.workspaceLabel).strip_escapes().strip_edges() if agent.get("workspaceLabel") else ""
+				project = Board._elide(nameplate, 18, "WORKSPACE")
 				var pc := str(agent.get("machineId", ""))
 				var source: Dictionary = _session.mirror.machines.get(pc, {})
 				machine = Board._elide(str(source.get("name", pc)), 12, "MACHINE")
-				break
+				if not nameplate.is_empty():
+					break
 			var title := "%s · %s" % [ROOMS[i], project]
 			labels.append(title + (" / " + machine if machine else ""))
 			if number != current_floor or _signs.is_empty():
