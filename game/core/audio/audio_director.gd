@@ -5,7 +5,6 @@ signal cue_played(stem: String, caption: String)
 const SessionState = preload("res://core/session.gd")
 const Updates = preload("res://core/interaction/lead_updates.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
-const Cast = preload("res://characters/cast/cast.gd")
 const Contract = preload("res://core/world_contract.gd")
 const SOUND_LAYER := 1 << 16
 const Weather = preload("res://worlds/meridian/weather.gd")
@@ -230,8 +229,7 @@ func _terminal(frame: Dictionary) -> void:
 
 
 func _announce(key: String, agent: Dictionary, kind: String) -> void:
-	var species := StringName(str(agent.get("species", "sheep")))
-	var who := String(species).capitalize() if species in Cast.EYE_DEPTH else "Sheep"
+	var who := Board.agent_label(agent)
 	if kind == Updates.FINISHED:
 		_play("completion_chirp", "[chirp] %s finished" % who, key)
 	else:
