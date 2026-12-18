@@ -70,13 +70,57 @@ func _interrupt_visits(card: Card) -> void:
 	session.comfort.change("reduce_motion", true)
 
 
-func _ride_lift(binder: Desktop.Binder) -> void:
+func _interrupt_rides(binder: Desktop.Binder, card: Card, chimes: Array[String]) -> void:
+	var occupant: Dictionary = roster.lead12
+	for reason: String in ["same", "escape", "settings", "blur", "removed", "reassigned", "stale"]:
+		controls.picker.open(1, binder.floors, false)
+		if reason != "same":
+			_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
+		_press(KEY_ENTER, JOY_BUTTON_A)
+		controls.advance(.2)
+		match reason:
+			"escape": _press(KEY_ESCAPE, JOY_BUTTON_B)
+			"settings":
+				_click(Vector2.ZERO, MOUSE_BUTTON_MIDDLE)
+				assert(card.visible)
+				card.hide()
+			"blur":
+				controls.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+				controls.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+			"removed":
+				roster.erase("lead12")
+				_snapshot()
+				assert(binder.floors.size() == 1)
+			"reassigned":
+				roster.lead12.machineId = "replacement"
+				_snapshot()
+				assert(binder.seating.floor_machine(2) == "replacement")
+			"stale": session.mirror.needs_snapshot = true
+		controls.advance(3)
+		controls.advance(1)
+		assert(binder.current_floor == 1 and chimes.is_empty() and not card.visible, reason)
+		roster.lead12 = occupant.duplicate()
+		_snapshot()
+	controls.picker.open(1, binder.floors, false)
+	_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	controls.advance(3)
+	_cursor(false) # A stall must still paint the covered frame.
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	controls.advance(2)
+	assert(not card.visible and binder.current_floor == 2 and chimes.size() == 1, "no rollback or replay")
+	binder.travel(1)
+	chimes.clear()
+
+
+func _ride_lift(binder: Desktop.Binder, card: Card) -> void:
 	var chimes: Array[String] = []
 	controls.audio.cue_played.connect(func(stem: String, text: String) -> void:
 		if stem == "lift_chime":
 			chimes.append(text))
 	var pose := controls.walk.eye.global_transform
 	session.comfort.change("reduce_motion", false)
+	_interrupt_rides(binder, card, chimes)
 	controls.picker.open(1, binder.floors, false)
 	_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
 	_press(KEY_ENTER, JOY_BUTTON_A)
@@ -218,7 +262,7 @@ func _run() -> void:
 	assert("Sky" in first and "Floor 01" in first, first)
 	var panel := loader.world.get_node("lift_panel") as Node3D
 	_interrupt_visits(card)
-	_ride_lift(binder)
+	_ride_lift(binder, card)
 	for key: Key in [KEY_ENTER, KEY_E]:
 		controls.pointer.select(null)
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
