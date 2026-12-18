@@ -6,6 +6,31 @@ import { emptyWorld, reduce } from "../../src/model";
 import { discover } from "../../src/ovis/discovery";
 import { startFakeOvis } from "../fake-ovis";
 
+test("a roster change retains helper links, finish epoch and the hub status clock", async () => {
+  const host = await startFakeOvis({ runtime: "hc", steps: [
+    { at_ms: 0, roster: [{ pane: "a", conversation: "orbit", status: "idle" }] },
+    { at_ms: 1, roster: [{ pane: "a", conversation: "orbit", status: "done", finish_id: 7, changed_at: 1234 },
+      { pane: "b", conversation: "lunar", status: "working", parent_pane_id: "a" }] },
+  ] });
+  const root = await mkdtemp(join(tmpdir(), "world-test-"));
+  const owner = new AbortController();
+  try {
+    await Bun.write(join(root, "ovis-world/config.json"), JSON.stringify({ url: host.url }));
+    let world = emptyWorld();
+    await discover(AbortSignal.any([owner.signal, AbortSignal.timeout(2000)]), event => {
+      world = reduce(world, event).model;
+      if (event.kind !== "roster") return;
+      if (event.machine.rows.length === 1) host.advance(1);
+      else owner.abort();
+    }, () => {}, { XDG_CONFIG_HOME: root });
+    expect(world.agents["conv:local:orbit"]).toMatchObject({ finish: { id: 7, epoch: "shift" },
+      helpers: ["conv:local:lunar"], changedAt: 1234 });
+  } finally {
+    await host.close();
+    await rm(root, { recursive: true });
+  }
+});
+
 test("configured SDK discovery observes the roster and rebuilds after an event socket drop", async () => {
   const host = await startFakeOvis("reconnect", { requireToken: true });
   const root = await mkdtemp(join(tmpdir(), "world-test-"));
