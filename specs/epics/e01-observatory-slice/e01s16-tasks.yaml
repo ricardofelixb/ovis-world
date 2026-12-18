@@ -51,7 +51,7 @@ tasks:
     description: "Wayfinding shots"
     verify: "tools/shots.sh wayfinding --preset high"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [interaction, accessibility]
