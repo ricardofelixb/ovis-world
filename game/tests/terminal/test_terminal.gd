@@ -3,6 +3,22 @@ extends "res://tests/case.gd"
 const SessionState = preload("res://core/session.gd")
 
 
+func test_reconnect_does_not_restore_a_distant_or_reassigned_desk() -> void:
+	for distant: bool in [true, false]:
+		var session := SessionState.new()
+		(Engine.get_main_loop() as SceneTree).root.add_child(session)
+		session.focus("selected")
+		session.link.state = SessionState.Link.State.RECONNECTING
+		if distant:
+			session.desk_in_range = func() -> bool: return false
+		else:
+			session.desk_agent_key = "replacement"
+		# No transport is attached: a fresh welcome must not send any focus here.
+		session.link.receive({"v": 1, "type": "welcome", "major": 1, "protocol": "ovis-world-ipc"})
+		check(session.focused_agent_key.is_empty(), "do not restore stale focus on welcome")
+		session.free()
+
+
 func test_focus_and_blur_own_the_monitor() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var session := tree.root.get_node("Session") as SessionState
