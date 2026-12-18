@@ -3,6 +3,11 @@ extends Control
 const GOLD := Color("ffda92")
 const IVORY := Color("fff3d9")
 const INK := Color("09141cce")
+var caption_space := 0.0:
+	set(value):
+		caption_space = value
+		if _action.visible:
+			_set_progress(_progress)
 var _action := Label.new()
 var _key := Label.new()
 var _title := Label.new()
@@ -28,7 +33,6 @@ func _init() -> void:
 	add_child(_action)
 	_action.name = "Action"
 	_action.hide()
-	_action.clip_text = true
 	_action.visible_characters = 0
 	_action.max_lines_visible = 1
 	_action.draw.connect(_draw_plate)
@@ -107,7 +111,9 @@ func _set_progress(value: float) -> void:
 	var remaining := pow(1.0 - value, 3)
 	_focus = lerpf(float(_action.visible), _from_focus, remaining)
 	if _action.visible:
-		_action.position.y = roundf((24 + _lift * remaining) * _unit)
+		var offset := roundf((24 + _lift * remaining) * _unit)
+		var above := get_viewport_rect().size.y * 0.5 < caption_space + 86 * _unit
+		_action.position.y = -offset - _action.size.y if above else offset
 		_action.modulate.a = 1.0 - 0.1 * _lift * remaining
 	queue_redraw()
 

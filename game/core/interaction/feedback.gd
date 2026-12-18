@@ -2,6 +2,8 @@ extends Node
 
 const AudioDirector = preload("res://core/audio/audio_director.gd")
 const Comfort = preload("res://core/settings/comfort.gd")
+const CAPTION_MARGIN := 32
+const CAPTION_LINES := 4
 const RATE := 22050
 # Carrier, duration and noise fraction for short, quiet foley.
 const CUES := {"oak": [118, 0.17, 0.26], "travertine": [260, 0.12, 0.48],
@@ -39,11 +41,20 @@ func setup(prefs: Comfort) -> void:
 	_caption.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_caption.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_caption.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_caption.position.y -= 32
+	_caption.position.y -= CAPTION_MARGIN
 	_caption.add_theme_constant_override("outline_size", 6)
+	_prefs.changed.connect(_reserve_captions)
+	_reserve_captions()
 	add_child(_hide)
 	_hide.one_shot = true
 	_hide.timeout.connect(_caption.hide)
+
+
+# Reserve the whole stack so the prompt never jumps as captions come and go.
+func _reserve_captions() -> void:
+	var height := _caption.get_theme_font("font").get_height(_prefs.number("caption_size"))
+	var spacing := _caption.get_theme_constant("line_spacing")
+	_reticle.caption_space = CAPTION_MARGIN + CAPTION_LINES * (height + spacing) if _prefs.enabled("captions") else 0.0
 
 
 func aim(roaming: bool, action: String) -> void:
@@ -67,7 +78,7 @@ func caption(text: String) -> void:
 		var lines := _caption.text.split("\n") if not _hide.is_stopped() else PackedStringArray()
 		if not text in lines:
 			lines.append(text)
-		_caption.text = "\n".join(lines.slice(maxi(0, lines.size() - 4)))
+		_caption.text = "\n".join(lines.slice(maxi(0, lines.size() - CAPTION_LINES)))
 		_caption.add_theme_font_size_override("font_size", _prefs.number("caption_size"))
 		_caption.show()
 		_hide.start(1.4)
