@@ -1,0 +1,192 @@
+extends Node3D
+
+signal called(key: String)
+signal flipped
+
+const PAGE := 4
+const PITCH := 0.213
+const GOLD := Color("ffcb75")
+const PAPER := Color("fff0cc")
+const MINT := Color("98e5ce")
+
+var header := ""
+var news := ""
+var reduced := false
+var _keys: Array = []
+var _agents: Dictionary
+var _machines: Dictionary
+var _cursor := 0
+var _now := 0
+var _stale := false
+var _heading: Label3D
+var _pages: Label3D
+var _ticker: Label3D
+var _leaves: Array[Node3D] = []
+var _flips: Dictionary[int, Tween] = {}
+var _stories := PackedStringArray()
+
+
+func _ready() -> void:
+	_heading = _text(self, -0.48, 0.50, 0.113, GOLD)
+	_pages = _text(self, 0.68, 0.50, 0.060, PAPER)
+	_ticker = _text(self, 0, -0.565, 0.067, GOLD)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color("142327")
+	mat.roughness = 0.57
+	var slat := BoxMesh.new()
+	slat.size = Vector3(2.19, 0.096, 0.014)
+	slat.material = mat
+	for i in PAGE:
+		var leaf := Node3D.new()
+		leaf.position.y = 0.29 - i * PITCH
+		add_child(leaf)
+		_leaves.append(leaf)
+		for side: int in [-1, 1]:
+			var half := MeshInstance3D.new()
+			half.mesh = slat
+			half.position.y = side * 0.050
+			leaf.add_child(half)
+		_text(leaf, -0.97, 0, 0.058, GOLD)
+		_text(leaf, -0.56, 0, 0.074, PAPER)
+		_text(leaf, 0.055, 0, 0.058, PAPER)
+		_text(leaf, 0.58, 0, 0.062, MINT)
+		_text(leaf, 0.94, 0, 0.054, PAPER)
+	visible = false
+
+
+func _text(parent: Node3D, x: float, y: float, height: float, color: Color) -> Label3D:
+	var label := Label3D.new()
+	label.font_size = 64
+	label.pixel_size = height / 64
+	label.outline_size = 0
+	label.modulate = color
+	label.position = Vector3(x, y, 0.012)
+	parent.add_child(label)
+	return label
+
+
+static func _age(ms: int) -> String:
+	var minutes := roundi(ms / 60000.0)
+	return "NOW" if minutes <= 0 else "%dM" % minutes if minutes < 60 else "%dH" % floori(minutes / 60.0)
+
+
+static func _short(value: String, length: int) -> String:
+	return value.strip_escapes().strip_edges().to_upper().left(length)
+
+
+func update(agents: Dictionary, machines: Dictionary, count: int, helpers: int, stale: bool, now: int) -> void:
+	var previous := str(_keys[_cursor]) if _keys else ""
+	_agents = agents
+	_machines = machines
+	_keys = agents.keys()
+	_cursor = maxi(0, _keys.find(previous))
+	_now = now
+	_stale = stale
+	visible = stale or not _keys.is_empty()
+	header = "RECONNECTING" if stale else "NEED YOU %d" % count
+	_heading.text = header
+	_heading.modulate = GOLD.darkened(0.3) if stale else GOLD
+	var recent: Array[Dictionary] = []
+	for agent: Dictionary in agents.values():
+		if agent.get("attention") == "done" and not agent.get("parentKey") and agent.has("changedAt"):
+			var age: int = now - agent.changedAt
+			if age >= 0 and age < 21600000:
+				recent.append(agent)
+	recent.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.changedAt > b.changedAt)
+	_stories.clear()
+	for agent: Dictionary in recent.slice(0, 3):
+		var elapsed: int = now - agent.changedAt
+		_stories.append("%s SHIPPED %s" % [_short(str(agent.label), 14), _age(elapsed)])
+	if helpers:
+		_stories.append("%d HELPER%s AT WORK" % [helpers, "" if helpers == 1 else "S"])
+	news = "   /   ".join(_stories)
+	_ticker.text = "↑ ↓   SELECT     /     ENTER   CALL" if _stories.is_empty() else _stories[floori(now / 5000.0) % _stories.size()]
+	_ticker.modulate = GOLD.darkened(0.5) if stale else GOLD
+	_render(true)
+
+
+func _render(animate: bool) -> void:
+	var start := _cursor - _cursor % PAGE
+	_pages.text = "‹    %02d  /  %02d    ›" % [1 + floori(start / float(PAGE)), ceili(_keys.size() / float(PAGE))] if _keys else ""
+	for i in PAGE:
+		var n := start + i
+		var leaf := _leaves[i]
+		leaf.visible = n < _keys.size()
+		if not leaf.visible:
+			leaf.remove_meta(&"key")
+			continue
+		var key: String = _keys[n]
+		var a: Dictionary = _agents[key]
+		var machine: Dictionary = _machines.get(a.machineId, {})
+		var state := str(a.get("attention", "unknown")).to_upper()
+		if a.get("freshness", "live") != "live":
+			state = "AWAY"
+		elif a.get("needsYou", false):
+			state = "NEED YOU"
+		var age: int = _now - a.get("changedAt", _now)
+		var values := ["›%02d" % (n + 1) if n == _cursor else "%02d" % (n + 1),
+			_short(str(a.label), 10), _short(str(machine.get("name", a.machineId)), 9), state,
+			_age(age) if a.has("changedAt") else "—"]
+		var changed := false
+		for j in values.size():
+			var label := leaf.get_child(j + 2) as Label3D
+			if j in [1, 2, 3] and label.text != values[j]:
+				changed = true
+			label.text = values[j]
+			var ink := GOLD if j == 0 or (j == 3 and state == "NEED YOU") else MINT if j == 3 else PAPER
+			label.modulate = ink.darkened(0.52) if _stale or state == "AWAY" else ink
+		if animate and changed and not _stale and leaf.get_meta(&"key", "") == key:
+			flipped.emit()
+			if not reduced:
+				if _flips.has(i):
+					_flips[i].kill()
+				_flips[i] = leaf.create_tween()
+				_flips[i].tween_property(leaf, "rotation:x", 0.0, 0.17).from(-1.48)
+		leaf.set_meta(&"key", key)
+
+
+func move(offset: int) -> void:
+	_cursor = clampi(_cursor + offset, 0, maxi(0, _keys.size() - 1))
+	_render(false)
+
+
+func activate() -> void:
+	if _keys and not _stale:
+		called.emit(str(_keys[_cursor]))
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if not visible or _stale:
+		return
+	var key := event as InputEventKey
+	var click := event as InputEventMouseButton
+	if key and key.pressed:
+		match key.keycode:
+			KEY_DOWN: move(1)
+			KEY_UP: move(-1)
+			KEY_PAGEDOWN: move(PAGE)
+			KEY_PAGEUP: move(-PAGE)
+			KEY_ENTER, KEY_KP_ENTER: activate()
+			_: return
+	elif click and click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
+		var camera := get_viewport().get_camera_3d()
+		if not camera:
+			return
+		var origin := to_local(camera.project_ray_origin(click.position))
+		var ray := global_basis.inverse() * camera.project_ray_normal(click.position)
+		if absf(ray.z) < 0.001 or origin.z <= 0 or ray.z >= 0:
+			return
+		var hit := origin - ray * origin.z / ray.z
+		if absf(hit.x) > 1.1 or absf(hit.y) > 0.61:
+			return
+		if hit.y > 0.4 and hit.x > 0.3:
+			move(PAGE if hit.x > 0.68 else -PAGE)
+		else:
+			var row := roundi((0.29 - hit.y) / PITCH)
+			if row < 0 or row >= PAGE or not _leaves[row].visible:
+				return
+			move(row - _cursor % PAGE)
+			activate()
+	else:
+		return
+	get_viewport().set_input_as_handled()

@@ -9,6 +9,8 @@ const HERO := "res://worlds/meridian/desk/hero_desk.tscn"
 var desk: Node3D
 var cues := preload("desk_cues.gd").new()
 var needs_you := 0
+var board := preload("operations_board.gd").new()
+var _next_age := 0
 var _session: SessionState
 var _slot: Node3D
 var _path: String
@@ -28,6 +30,9 @@ func mount(session: SessionState, room: Node3D, path := "user://desk_assignments
 			desk = (load(HERO) as PackedScene).instantiate() as Node3D
 			_slot.add_child(desk)
 		cues.mount(desk)
+	WorldContract.find_anchor(room, "board").add_child(board)
+	board.position = Vector3(0, 1.325, 0.28) if desk else Vector3(0, 0, 0.10)
+	board.called.connect(func(key: String) -> void: bind(_slot.name, key))
 	session.link.state_changed.connect(_refresh)
 	session.link.received.connect(_received)
 	session.focus_changed.connect(_focus_changed)
@@ -68,7 +73,10 @@ func _refresh() -> void:
 	var link := _session.link
 	var stale := link.state == SessionState.Link.State.RECONNECTING or link.host_state == "reconnecting" or _session.mirror.needs_snapshot
 	var count := 0
+	var helpers := 0
 	for agent: Dictionary in agents.values():
+		if agent.get("parentKey") and agent.get("attention") == "working" and agent.get("freshness", "live") == "live":
+			helpers += 1
 		if agent.get("needsYou", false):
 			count += 1
 	if count != needs_you:
@@ -76,6 +84,10 @@ func _refresh() -> void:
 		needs_you_changed.emit(count)
 	var occupant: Dictionary = agents.get(key, {})
 	cues.apply(occupant, stale, _session.reduced_motion)
+	board.reduced = _session.reduced_motion
+	board.set_process_unhandled_input(_session.focused_agent_key.is_empty())
+	board.update(agents, _session.mirror.machines, count, helpers, stale, roundi(Time.get_unix_time_from_system() * 1000))
+	_next_age = Time.get_ticks_msec() + 1000
 
 
 func _received(frame: Dictionary) -> void:
@@ -84,6 +96,8 @@ func _received(frame: Dictionary) -> void:
 
 
 func _process(_delta: float) -> void:
+	if Time.get_ticks_msec() >= _next_age and board.visible:
+		_refresh()
 	var camera := get_viewport().get_camera_3d()
 	if camera and _slot:
 		cues.gaze(camera.global_position, camera.global_position.distance_to(_slot.global_position))

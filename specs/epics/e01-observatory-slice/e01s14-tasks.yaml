@@ -27,7 +27,7 @@ tasks:
     description: "Operations board"
     verify: "tools/godot-test.sh game/tests/presentation/board"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [ovis-integration, presentation]
