@@ -11,7 +11,7 @@ var focused_agent_key := ""
 var desk_agent_key := ""
 var desk_in_range: Callable
 var comfort := preload("res://core/settings/comfort.gd").new()
-var reduced_motion: bool = comfort.values.reduce_motion
+var reduced_motion := false
 var graphics := preload("res://core/settings/presets.gd").new()
 var terminal_view := preload("res://core/terminal/terminal_view.gd").new()
 var _launcher: Launcher

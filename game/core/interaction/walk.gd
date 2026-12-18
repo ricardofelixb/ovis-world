@@ -16,6 +16,8 @@ var eye: Camera3D
 var fov := 80.0
 var seated := false
 var duck_db := 0.0
+var standing: bool:
+	get: return not seated and _time >= SIT_SECONDS
 var moving: bool:
 	get: return not _route.is_empty()
 var _route := PackedVector3Array()

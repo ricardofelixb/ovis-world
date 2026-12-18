@@ -43,7 +43,7 @@ tasks:
     description: "Keyboard-only path"
     verify: "tools/integration.sh keyboard-only"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [interaction, accessibility]

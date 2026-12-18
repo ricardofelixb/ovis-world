@@ -20,7 +20,17 @@ func _press(key: Key, button: JoyButton) -> void:
 	for down: bool in [true, false]:
 		k.pressed = down
 		b.pressed = down
-		root.push_input(b if pad else k)
+		var event: InputEvent = b if pad else k
+		root.push_input(event)
+
+
+func _click(pos: Vector2, button: MouseButton) -> void:
+	var mouse := InputEventMouseButton.new()
+	mouse.position = pos
+	mouse.button_index = button
+	for down: bool in [true, false]:
+		mouse.pressed = down
+		root.push_input(mouse)
 
 
 func _finish() -> void:
@@ -64,6 +74,7 @@ func _run() -> void:
 	controls.set_physics_process(false)
 	for frame in 6:
 		await physics_frame
+		await process_frame
 	for tick in 240:
 		controls.advance(1.0 / 60)
 	var eye := controls.walk.eye
@@ -92,4 +103,17 @@ func _run() -> void:
 		_press(KEY_ESCAPE, JOY_BUTTON_B)
 		assert(not card.visible)
 		print("gamepad" if pad else "keyboard", " desk → leave → board → call → lift → settings → leave; Meridian=", real)
+	_click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
+	assert(card.visible)
+	_click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
+	assert(not card.visible, "release must not reopen the card")
+	eye.look_at(Vector3(5.2, 1.2, -3.65))
+	_click(eye.unproject_position(Vector3(5.2, 1.2, -3.65)), MOUSE_BUTTON_LEFT)
+	_finish()
+	assert(controls.walk.seated)
+	_click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
+	assert(not controls.walk.seated and not card.visible)
+	print("mouse settings → leave → click desk → stand")
+	# Let Dummy consume the pending audio from the accelerated walk.
+	await create_timer(0.3).timeout
 	quit()

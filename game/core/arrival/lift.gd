@@ -50,6 +50,7 @@ func start(room: Node3D, user: Node3D, eye: Camera3D, link: Link) -> void:
 	light.light_color = Color("ffbe7c")
 	light.position = Vector3(0, 0.63, 0.85)
 	light.omni_range = 2.4
+	light.light_specular = 0.0
 	add_child(light)
 	advance(0)
 
