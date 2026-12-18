@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { deskCard } from "../../src/ipc/card";
 import { emptyWorld, reduce } from "../../src/model";
 import { sessionBinding } from "../../src/ovis/protocol";
 import { focusedTerminal } from "../../src/terminal/focus";
@@ -79,6 +80,72 @@ test("one explicit begin promotes only after observe, role grant, keep-size atta
   h.terminal(h.world, null);
   await until(() => h.log.frames.at(-1)?.type === "detach");
   expect(h.writes()).toHaveLength(4);
+});
+
+test("a lead becoming a helper retires input and stays observe-only through reconnect and reparenting", async () => {
+  await using h = await setup({ manualReceipt: true });
+  h.begin();
+  await until(() => !!h.id());
+  const id = h.id()!;
+  h.key("Enter");
+  await until(() => h.writes().length === 1);
+  const enter = h.writes()[0];
+  if (enter?.type !== "input" || !enter.id) throw Error("missing Enter");
+  const agent = h.world.agents[h.agent_key]!;
+  const helper = { ...h.world, agents: { [agent.key]: { ...agent, parentKey: "lead" } } };
+  const acks = () => h.log.frames.filter(f => f.type === "pty-ack").length;
+  h.terminal(helper);
+  expect(h.id()).toBeUndefined();
+  await until(() => acks() === 2);
+  h.emit({ type: "input-result", pane_id, id: enter.id, ok: true });
+  h.emit({ type: "input-ready", pane_id });
+  h.key("Enter", "", false, id);
+  expect(await h.terminal.insert(agent.key, id, "late", new AbortController().signal)).toBeFalse();
+  h.drop(1012);
+  await until(() => acks() === 3);
+  h.terminal({ ...helper, needsSnapshot: true });
+  h.terminal(h.world);
+  await until(() => acks() === 4);
+  h.end(); h.begin();
+  expect(h.states.at(-1)).toMatchObject({ ready: false, input_id: "" });
+  h.emit({ type: "input-ready", pane_id });
+  h.emit({ type: "role-ack", mode: "interact" });
+  await until(() => !h.connections());
+  expect(h.roles()).toEqual(["observe", "interact", "observe", "observe", "observe"]);
+  expect(h.enters).toBeEmpty();
+  expect(h.writes()).toHaveLength(1);
+  h.terminal(h.world, null);
+  h.terminal(h.world, agent.key);
+  h.begin();
+  await until(() => !!h.id());
+  expect(h.id()).not.toBe(id);
+});
+
+test("a delayed approval check cannot follow a lead into a parent-only helper view", async () => {
+  await using h = await setup();
+  const owner = new AbortController();
+  const reply = Promise.withResolvers<Response>();
+  const prompts: unknown[] = [];
+  let polls = 0;
+  const fetchImpl = Object.assign(() => { polls++; return reply.promise; }, { preconnect: fetch.preconnect });
+  let world = h.world;
+  const card = deskCard({ url: h.url, fetchImpl }, { via: "off" }, h.terminal, () => {}, owner.signal,
+    () => world, event => { if (event.kind === "prompt") prompts.push(event); }, () => {});
+  try {
+    card.focus(h.agent_key);
+    await until(() => polls === 1);
+    const agent = world.agents[h.agent_key]!;
+    world = { ...world, agents: { [agent.key]: { ...agent, parentKey: "lead" } } };
+    h.terminal(world);
+    card.sync();
+    reply.resolve(Response.json({ prompt: { id: "late" } }));
+    await Bun.sleep(0);
+    expect(prompts).toBeEmpty();
+    card.focus(null);
+    card.focus(agent.key);
+    await Bun.sleep(0);
+    expect(polls).toBe(1);
+  } finally { owner.abort(); }
 });
 
 test("without a chat target, direct keys and one-line insertion still require the same live agent", async () => {

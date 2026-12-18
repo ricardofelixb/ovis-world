@@ -10,11 +10,16 @@ async function until(done: () => boolean) {
   expect(done()).toBeTrue();
 }
 
-for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch"]) {
+for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch", "helper"]) {
   test(`${scenario}: authenticated native input and terminal-bound voice`, async () => {
     const turns: unknown[] = [];
     let cancelled = false;
-    const fake = await startFakeOvis(scenario.startsWith("speech-interrupt") ? "session-switch" : scenario, {
+    const finished = { pane: "p1", conversation: "orbit", status: "done" as const, finish_id: 7 };
+    const fake = await startFakeOvis(scenario === "helper" ? { runtime: "hc", steps: [
+      { at_ms: 0, roster: [{ ...finished, parent_pane_id: "missing" }] },
+      { at_ms: 1, roster: [{ ...finished, finish_id: 8 }] },
+      { at_ms: 2, roster: [{ ...finished, conversation: "replacement", finish_id: 9 }] },
+    ] } : scenario.startsWith("speech-interrupt") ? "session-switch" : scenario, {
       manualReceipt: scenario === "send-errors" || scenario === "speech-interrupt-pending",
       conversation: () => ({ source: "codex-transcript", history_id: "orbit", turns }),
       async speak() {
@@ -67,6 +72,46 @@ for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "send-er
       expect(fake.log.frames.some(f => f.type === "role" && f.mode === "interact")).toBeFalse();
       send("terminal.begin", { agent_key });
       const state = await waitFor("terminal.state");
+      if (scenario === "helper") {
+        expect(row).toMatchObject({ helper: true, parentKey: null, attention: "done" });
+        expect(state).toMatchObject({ agent_key, ready: false, input_id: "" });
+        send("seen.share", { agent_key, finish: row!.finish });
+        send("voice.begin", { agent_key, input_id: "old", clip_id: 1 });
+        clip(1);
+        expect(await waitFor("voice.end")).toMatchObject({ clip_id: 1, error: expect.stringMatching(/.+/) });
+        expect(await waitFor("desk.terminal.grid")).toMatchObject({ cols: 80, rows: 24 });
+        fake.emit({ type: "pty-data", pane_id: "p1", data: "line\r\n".repeat(30) });
+        await waitFor("desk.terminal.rows");
+        send("terminal.scroll", { agent_key, lines: 10 });
+        await waitFor("desk.terminal.rows");
+        fake.advance(1);
+        await until(() => row?.finish?.id === 8);
+        send("seen.share", { agent_key, finish: row!.finish });
+        send("terminal.begin", { agent_key });
+        expect(await waitFor("terminal.state")).toMatchObject({ ready: false, input_id: "" });
+        expect(fake.log.seen).toBeEmpty();
+        expect(fake.log.requests.some(r => r.includes("/pane/prompt"))).toBeFalse();
+        expect(uploads()).toBeEmpty();
+        expect(fake.log.frames.every(f => f.type === "role" ? f.mode === "observe" :
+          f.type === "attach" ? !f.keep_size : f.type === "pty-ack")).toBeTrue();
+        fake.advance(2);
+        await until(() => row?.finish?.id === 9);
+        const replacement = { agent_key: row!.key };
+        expect(replacement.agent_key).not.toBe(agent_key);
+        expect(await waitFor("desk.terminal.grid")).toMatchObject(replacement);
+        send("focus.set", replacement);
+        send("terminal.begin", replacement);
+        expect(await waitFor("terminal.state")).toMatchObject({ ...replacement, ready: false, input_id: "" });
+        expect(fake.log.requests.some(r => r.includes("/pane/prompt"))).toBeFalse();
+        send("focus.set", { agent_key: null });
+        send("focus.set", replacement);
+        send("seen.share", { ...replacement, finish: row!.finish });
+        await until(() => fake.log.seen.length > 0);
+        expect(fake.log.seen).toEqual([{ ...row!.finish, presented: "new" }]);
+        send("bye");
+        expect(await child.exited).toBe(0);
+        return;
+      }
       expect(state).toMatchObject({ agent_key, ready: true });
       expect(typeof state.input_id).toBe("string");
       const grant = { agent_key, input_id: state.input_id };
