@@ -30,6 +30,7 @@ var reduce_flashes := false
 var preset := "high"
 var overrides: Dictionary[String, bool] = {}
 var _path: String
+var _monitor: MeshInstance3D
 
 
 func _init(path := "user://settings.cfg") -> void:
@@ -72,6 +73,33 @@ func enabled(key: String) -> bool:
 	return overrides.get(key, row.glow if key == "glow" else row.effects)
 
 
+func focus_monitor(monitor: MeshInstance3D = null) -> void:
+	if monitor == _monitor:
+		return
+	var previous := _monitor.get_viewport() if _monitor else null
+	if _monitor:
+		_monitor.tree_exiting.disconnect(focus_monitor)
+	_monitor = monitor
+	if _monitor:
+		_monitor.tree_exiting.connect(focus_monitor)
+	var current := _monitor.get_viewport() if _monitor else null
+	if previous != current:
+		if previous:
+			_apply_scaling_mode(previous)
+		if current:
+			_apply_scaling_mode(current)
+
+
+func _apply_scaling_mode(view: Viewport) -> void:
+	var mode: Viewport.Scaling3DMode = ROWS[preset].mode
+	# Screen-space glyph changes have no motion vectors. Keep Low's scale but
+	# use spatial FSR so erased cells never sample the previous frame.
+	if mode == Viewport.SCALING_3D_MODE_FSR2 and _monitor and _monitor.get_viewport() == view:
+		mode = Viewport.SCALING_3D_MODE_FSR
+	if view.scaling_3d_mode != mode:
+		view.scaling_3d_mode = mode
+
+
 func apply(view: Viewport, room: Environment) -> void:
 	var row: Dictionary = ROWS[preset]
 	view.msaa_3d = row.msaa
@@ -94,7 +122,7 @@ func apply(view: Viewport, room: Environment) -> void:
 	var fog_filter: bool = row.fog_filter
 	RenderingServer.environment_set_volumetric_fog_volume_size(fog_size, fog_depth)
 	RenderingServer.environment_set_volumetric_fog_filter_active(fog_filter)
-	view.scaling_3d_mode = row.mode
+	_apply_scaling_mode(view)
 	view.scaling_3d_scale = row.scale
 	if room:
 		room.ssao_enabled = enabled("ssao")
