@@ -65,6 +65,24 @@ test("wheel uses local history and Ghostty encodes the active agent's keyboard m
   expect(key("Enter")).toBeUndefined();
 });
 
+test("large alternate grid recovers even when the synchronized first paint never ends", async () => {
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("desk", frame => frames.push(frame));
+  screen.geometry(200, 120);
+  screen.parse("history\r\n".repeat(10_000) + "\x1b[?2026h\x1b[?1049h\x1b[38;2;244;114;58;48;2;16;16;16m" + "X".repeat(24_000));
+  await Bun.sleep(1150);
+  const grid = frames.at(-1);
+  assert(grid?.type === "desk.terminal.grid");
+  expect(grid.cells).toHaveLength(24000);
+  expect(grid.cells.at(-1)).toMatchObject({ text: "X", fg: 0xf4723a, bg: 0x101010 });
+  expect(Buffer.byteLength(JSON.stringify({ v: 1, ...grid }))).toBeLessThan(4 * 1024 * 1024);
+  screen.geometry(268, 76);
+  screen.parse("\x1b[?1049l\x1b[Hnew");
+  await Bun.sleep(60);
+  expect(frames.at(-1)).toMatchObject({ type: "desk.terminal.grid", cols: 268, rows: 76 });
+  screen.clear();
+});
+
 test("a 2 MB/s burst skips blocked pictures but never drops bytes or exceeds 30 Hz", async () => {
   const times: number[] = [];
   let blocked = true;
