@@ -34,24 +34,28 @@ class Team:
 			return
 		status = _request(lead)
 		if status:
-			requests += 1
+			requests = 1
+		# Waiting alone is not an input request. Preserve the lead's wording.
 		if not status or (status == "NEED YOU" and lead.get("attention") == "waiting"):
 			status = str(lead.get("attention", "unknown")).to_upper()
 		# Seating has already flattened live, same-machine descendants.
+		total = members.size()
 		for key in members:
 			var helper: Dictionary = agents[key]
-			total += 1
-			var request := _request(helper)
-			if request:
-				requests += 1
-				if alert in ["", "NEED YOU"] or request == "APPROVAL":
-					alert = request
-			elif helper.get("attention") == "working":
-				working += 1
+			_add_helper(helper)
 		if requests:
 			priority = Priority.INPUT
 		elif working or status == "WORKING":
 			priority = Priority.ACTIVE
+
+	func _add_helper(helper: Dictionary) -> void:
+		var request := _request(helper)
+		if request:
+			requests += 1
+			if alert in ["", "NEED YOU"] or request == "APPROVAL":
+				alert = request
+		elif helper.get("attention") == "working":
+			working += 1
 
 	func summary() -> String:
 		if priority == Priority.AWAY:
@@ -119,7 +123,7 @@ func _ready() -> void:
 		_text(leaf, -0.85, 0.05, 0.073, GOLD)
 		_text(leaf, -0.59, 0.05, 0.074, PAPER).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_text(leaf, -0.59, -0.05, 0.058, PAPER).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		_text(leaf, 0.83, 0.05, 0.071, MINT)
+		_text(leaf, 1.035, 0.05, 0.071, PAPER).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		_text(leaf, -0.85, -0.05, 0.058, PAPER)
 		_text(leaf, 1.035, -0.05, 0.061, PAPER).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	visible = false
@@ -217,7 +221,7 @@ func _update_news(helpers: int, now: int) -> void:
 	var recent: Array[Dictionary] = []
 	for key: String in _keys:
 		var agent: Dictionary = _agents[key]
-		if _teams[key].status == "DONE" and agent.has("changedAt"):
+		if _teams[key].priority != Team.Priority.AWAY and agent.get("attention") == "done" and agent.has("changedAt"):
 			var age: int = now - agent.changedAt
 			if age >= 0 and age < SHIPPED_WINDOW_MS:
 				recent.append(agent)
@@ -286,10 +290,11 @@ func _write_row(leaf: Node3D, key: String) -> bool:
 	var project := display_name(agent.get("workspaceLabel"), agent)
 	var source := "%s / %s" % [_elide(machine, 12, "MACHINE"), _elide(project, 14, "WORKSPACE")]
 	var urgent := team.status in ["BLOCKED", "WAITING", "APPROVAL", "NEED YOU"]
-	var ink := GOLD if team.alert else MINT if team.working else PAPER
+	var status_ink := GOLD if urgent else MINT if team.status == "WORKING" else PAPER
+	var helper_ink := GOLD if team.alert else MINT if team.working else PAPER
 	var values: Array[String] = [address, agent_label(agent, _stale).to_upper(), source, team.status,
 		clock, "" if _stale else team.summary()]
-	var colors: Array[Color] = [GOLD, PAPER, PAPER, GOLD if urgent else MINT, PAPER, ink]
+	var colors: Array[Color] = [GOLD, PAPER, PAPER, status_ink, PAPER, helper_ink]
 	return _write_cells(leaf, values, colors, team.priority == Team.Priority.AWAY)
 
 

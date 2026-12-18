@@ -228,4 +228,8 @@ func test_only_attached_helper_changes_flip_the_lead() -> void:
 	rows.child.needsYou = true
 	_update(board, rows)
 	check("HELPERS 0/1 · NEED YOU" in _visible_text(board) and flips == [1, 1], "input requests stop work")
+	rows.child.pendingPrompt = true
+	rows.other = {"parentKey":"lead", "machineId":"m", "attention":"blocked", "needsYou":true}
+	_update(board, rows)
+	check(board.header == "NEED YOU 2" and "HELPERS 0/2 · APPROVAL" in _visible_text(board), "count each request once and keep approval visible")
 	board.free()
