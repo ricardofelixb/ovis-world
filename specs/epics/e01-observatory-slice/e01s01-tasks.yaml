@@ -35,7 +35,7 @@ tasks:
     description: "Companion Bun/TS strict skeleton"
     verify: "bun test --cwd companion"
     risk: P3
-    status: failing
+    status: passing
     allure:
       severity: minor
       categories: [foundation, tooling]
