@@ -1,6 +1,7 @@
 extends RefCounted
 
 const DESKS := 12
+const SPARE_FLOORS := 2
 
 var floor_count := 1
 var _slots: Dictionary[String, int] = {}
@@ -10,20 +11,38 @@ var _helpers: Dictionary[String, Array] = {}
 
 
 func reconcile(agents: Dictionary) -> void:
-	_slots.clear()
-	_occupants.clear()
 	_leads.clear()
 	_helpers.clear()
-	floor_count = 1
+	var leads: Array[String] = []
 	var keys := agents.keys()
 	keys.sort()
 	for key: String in keys:
 		var lead := _resolve(key, agents)
 		if key == lead:
-			_seat(key, _slots.size())
+			leads.append(key)
 		else:
 			var group: Array = _helpers.get_or_add(lead, [])
 			group.append(key)
+	_allocate(leads)
+
+
+func _allocate(leads: Array[String]) -> void:
+	var previous := _slots
+	_slots = {}
+	_occupants.clear()
+	floor_count = 1
+	# Permit holes across ordinary churn, but not whole towers of empty rooms.
+	var capacity := (ceili(leads.size() / float(DESKS)) + SPARE_FLOORS) * DESKS
+	for key in leads:
+		if previous.has(key) and previous[key] < capacity:
+			_seat(key, previous[key])
+	var vacancy := 0
+	for key in leads:
+		if _slots.has(key):
+			continue
+		while _occupants.has(vacancy):
+			vacancy += 1
+		_seat(key, vacancy)
 
 
 # Follow each chain once. Only cycle members can represent a loop, never a
