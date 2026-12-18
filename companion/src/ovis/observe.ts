@@ -59,6 +59,8 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
             switch (frame.type) {
               case "pane-exited": case "pty-exit": return stop("Terminal closed");
               case "pane-geometry":
+                // An explicit fit grant is controller-only even after a role ack.
+                if (frame.windows_fit && frame.fixed === false) return unavailable();
                 screen.geometry(frame.cols, frame.rows);
                 sized = true;
                 break;

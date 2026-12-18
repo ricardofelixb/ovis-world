@@ -29,14 +29,18 @@ func _ready() -> void:
 
 func _mount_monitor(node: Node) -> void:
 	if node.name == &"monitor_surface" and node is MeshInstance3D and node.get_parent().name == &"HeroDesk":
-		terminal_view.mount(node as MeshInstance3D)
+		# HeroDesk installs its idle texture in _ready, before we take the glass.
+		node.get_parent().ready.connect(terminal_view.mount.bind(node), CONNECT_ONE_SHOT)
 
 
 func _terminal_frame(frame: Dictionary) -> void:
 	if focused_agent_key.is_empty() or frame.get("agent_key") != focused_agent_key:
 		return
 	if frame.type == "desk.terminal.status" and frame.has("next_agent_key"):
-		focus(str(frame.next_agent_key))
+		# Already switched on the companion. Only explicit selections emit
+		# focus_changed, which can authorize sharing a finish receipt.
+		focused_agent_key = frame.next_agent_key
+		desk_agent_key = focused_agent_key
 	terminal_view.receive(frame)
 
 

@@ -43,12 +43,10 @@ func _load_fonts() -> void:
 		base.load_dynamic_font(FONT_PATH)
 	base.multichannel_signed_distance_field = true
 	base.generate_mipmaps = true
-	for style in 4:
+	for italic in 2:
 		var font := FontVariation.new()
 		font.base_font = base
-		if style & 1:
-			font.variation_embolden = 0.55
-		if style & 2:
+		if italic:
 			font.variation_transform = Transform2D(Vector2.RIGHT, Vector2(-0.2, 1), Vector2.ZERO)
 		_fonts.append(font)
 	_notice.add_theme_font_override("font", _fonts[0])
@@ -57,6 +55,8 @@ func _load_fonts() -> void:
 func mount(surface: MeshInstance3D) -> void:
 	if _surface == surface:
 		return
+	if is_instance_valid(_surface):
+		_surface.material_override = _idle
 	_surface = surface
 	_idle = surface.material_override
 	if not _lines.is_empty() or not _notice.text.is_empty():
@@ -172,7 +172,12 @@ class Line extends Node2D:
 			if flags & 4:
 				fg = fg.lerp(bg, 0.5)
 			if not flags & 32 and c.text != "" and c.text != " ":
-				draw_string(fonts[flags & 3], Vector2(rect.position.x, baseline), str(c.text), HORIZONTAL_ALIGNMENT_LEFT, -1, px, fg)
+				var font := fonts[(flags >> 1) & 1]
+				var pos := Vector2(rect.position.x, baseline)
+				draw_string(font, pos, str(c.text), HORIZONTAL_ALIGNMENT_LEFT, -1, px, fg)
+				# Emboldening the MSDF outline folds narrow counters on m and w.
+				if flags & 1:
+					draw_string(font, pos + Vector2.RIGHT, str(c.text), HORIZONTAL_ALIGNMENT_LEFT, -1, px, fg)
 			if flags & 0x700 or shape == "underline":
 				draw_rect(Rect2(rect.position.x, cell.y - 4, rect.size.x, 3), fg)
 			if shape == "bar":
