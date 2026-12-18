@@ -255,6 +255,30 @@ func test_partial_restart_does_not_overwrite_a_high_floor_preference() -> void:
 	DirAccess.remove_absolute(path)
 
 
+func test_temporary_desk_stays_put_until_its_saved_floor_is_reachable() -> void:
+	var path := "user://seating-deferred-%s.json" % OS.get_process_id()
+	var agents := {}
+	for i in 60:
+		agents["conv:pc:%03d" % i] = {"machineId": "pc", "workspaceId": str(i)}
+	var seats := Seating.new()
+	seats.configure(path)
+	seats.reconcile(agents)
+	var lead := "conv:pc:059"
+	check(seats.location(lead) == Vector2i(20, 9), "last project on floor twenty")
+	var restart := Seating.new()
+	restart.configure(path)
+	var partial := {lead: agents[lead]}
+	restart.reconcile(partial)
+	var temporary := restart.location(lead)
+	check(temporary == Vector2i(3, 1), "bounded startup seat")
+	partial["conv:pc:001"] = agents["conv:pc:001"]
+	restart.reconcile(partial)
+	check(restart.location(lead) == temporary, "earlier arrival cannot move the live lead")
+	restart.reconcile(agents)
+	check(restart.location(lead) == seats.location(lead), "intermediate snapshots retain the deferred preference")
+	DirAccess.remove_absolute(path)
+
+
 func test_stale_preferences_have_a_single_limit_across_restarts() -> void:
 	var path := "user://seating-cache-%s.json" % OS.get_process_id()
 	var seats := Seating.new()
