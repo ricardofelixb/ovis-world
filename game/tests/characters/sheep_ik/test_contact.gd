@@ -48,7 +48,7 @@ func test_solved_landmarks_and_gaze_on_a_rotated_desk() -> void:
 			var key := keys.to_global(Vector3(side * 0.09, 0, 0))
 			worst = maxf(worst, sole.distance_to(key))
 	print("Full update incl. modifier flush and samples: ", (Time.get_ticks_usec() - start) / 240.0, " us")
-	print("Key contact max: ", worst, " m")
+	print("Key contact max: ", worst, " m; wrist travel: ", wrist_max - wrist_min, " m")
 	check(worst < 0.005, "Both sole contacts on home keys, max metres: %f" % worst)
 	check(wrist_max - wrist_min >= .017, "visible wrist travel above planted toes: %f m" % (wrist_max - wrist_min))
 	var forward := head
