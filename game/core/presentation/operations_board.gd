@@ -5,6 +5,8 @@ signal flipped
 
 const PAGE := 4
 const PITCH := 0.213
+const COLUMN_WIDTHS: Array[float] = [0.17, 0.61, 0.49, 0.42, 0.24]
+const SHIPPED_WINDOW_MS := 6 * 3600 * 1000
 const GOLD := Color("ffcb75")
 const PAPER := Color("fff0cc")
 const MINT := Color("98e5ce")
@@ -96,13 +98,18 @@ func update(agents: Dictionary, machines: Dictionary, count: int, helpers: int, 
 	header = "RECONNECTING" if stale else "NEED YOU %d" % count
 	_heading.text = header
 	_heading.modulate = GOLD.darkened(0.3) if stale else GOLD
+	_update_news(helpers, now)
+	_render(true)
+
+
+func _update_news(helpers: int, now: int) -> void:
 	var recent: Array[Dictionary] = []
-	for agent: Dictionary in agents.values():
+	for agent: Dictionary in _agents.values():
 		if agent.get("freshness", "live") != "live":
 			continue
 		if agent.get("attention") == "done" and not agent.get("parentKey") and agent.has("changedAt"):
 			var age: int = now - agent.changedAt
-			if age >= 0 and age < 21600000:
+			if age >= 0 and age < SHIPPED_WINDOW_MS:
 				recent.append(agent)
 	recent.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.changedAt > b.changedAt)
 	_stories.clear()
@@ -113,10 +120,9 @@ func update(agents: Dictionary, machines: Dictionary, count: int, helpers: int, 
 		_stories.append("%d HELPER%s AT WORK" % [helpers, "" if helpers == 1 else "S"])
 	news = "   /   ".join(_stories)
 	_ticker.text = "↑ ↓   SELECT     /     ENTER   CALL" if _stories.is_empty() else _stories[floori(now / 5000.0) % _stories.size()]
-	if stale:
+	if _stale:
 		_ticker.text = "LAST KNOWN STATUS"
-	_ticker.modulate = GOLD.darkened(0.5) if stale else GOLD
-	_render(true)
+	_ticker.modulate = GOLD.darkened(0.5) if _stale else GOLD
 
 
 func _render(animate: bool) -> void:
@@ -130,38 +136,51 @@ func _render(animate: bool) -> void:
 			leaf.remove_meta(&"key")
 			continue
 		var key: String = _keys[n]
-		var a: Dictionary = _agents[key]
-		var pc := str(a.get("machineId", ""))
-		var machine: Dictionary = _machines.get(pc, {})
-		var state := str(a.get("attention", "unknown")).to_upper()
-		if a.get("freshness", "live") != "live":
-			state = "AWAY"
-		elif a.get("needsYou", false):
-			state = "NEED YOU"
-		var age: int = _now - a.get("changedAt", _now)
-		var values := ["▶" if n == _cursor else "%02d" % (n + 1),
-			_short(str(a.get("label", "")), 10), _short(str(machine.get("name", pc)), 9), state,
-			_age(age) if a.has("changedAt") else "—"]
-		var changed := false
-		for j in values.size():
-			var label := leaf.get_child(j + 2) as Label3D
-			if j in [1, 2, 3] and label.text != values[j]:
-				changed = true
-			if label.text != values[j]:
-				label.text = values[j]
-				var width := ThemeDB.fallback_font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
-				var cell: float = [0.17, 0.61, 0.49, 0.42, 0.24][j]
-				label.scale.x = minf(1.0, cell / maxf(0.01, width * label.pixel_size))
-			var ink := GOLD if (j < 2 and n == _cursor) or (j == 3 and state == "NEED YOU") else MINT if j == 3 else PAPER
-			label.modulate = ink.darkened(0.52) if _stale or state == "AWAY" else ink
+		var agent: Dictionary = _agents[key]
+		var changed := _write_row(leaf, agent, n)
 		if animate and changed and not _stale and leaf.get_meta(&"key", "") == key:
-			flipped.emit()
-			if not reduced:
-				if _flips.has(i):
-					_flips[i].kill()
-				_flips[i] = leaf.create_tween()
-				_flips[i].tween_property(leaf, "rotation:x", 0.0, 0.17).from(-1.48)
+			_flip(i, leaf)
 		leaf.set_meta(&"key", key)
+
+
+func _write_row(leaf: Node3D, agent: Dictionary, n: int) -> bool:
+	var pc := str(agent.get("machineId", ""))
+	var machine: Dictionary = _machines.get(pc, {})
+	var state := str(agent.get("attention", "unknown")).to_upper()
+	if agent.get("freshness", "live") != "live":
+		state = "AWAY"
+	elif agent.get("needsYou", false):
+		state = "NEED YOU"
+	var age: int = _now - agent.get("changedAt", _now)
+	var values: Array[String] = ["▶" if n == _cursor else "%02d" % (n + 1),
+		_short(str(agent.get("label", "")), 10), _short(str(machine.get("name", pc)), 9), state,
+		_age(age) if agent.has("changedAt") else "—"]
+	var changed := false
+	for j in values.size():
+		var label := leaf.get_child(j + 2) as Label3D
+		if label.text != values[j]:
+			_fit(label, values[j], COLUMN_WIDTHS[j])
+			changed = changed or j in [1, 2, 3] # Not the cursor or the clock.
+		var highlight := (j < 2 and n == _cursor) or (j == 3 and state == "NEED YOU")
+		var ink := GOLD if highlight else MINT if j == 3 else PAPER
+		label.modulate = ink.darkened(0.52) if _stale or state == "AWAY" else ink
+	return changed
+
+
+func _fit(label: Label3D, text: String, cell: float) -> void:
+	label.text = text
+	var width := ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.font_size).x
+	label.scale.x = minf(1.0, cell / maxf(0.01, width * label.pixel_size))
+
+
+func _flip(i: int, leaf: Node3D) -> void:
+	flipped.emit()
+	if reduced:
+		return
+	if _flips.has(i):
+		_flips[i].kill()
+	_flips[i] = leaf.create_tween()
+	_flips[i].tween_property(leaf, "rotation:x", 0.0, 0.17).from(-1.48)
 
 
 func move(offset: int) -> void:
