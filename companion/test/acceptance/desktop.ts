@@ -55,6 +55,7 @@ export async function desktop(mode: string, url: string | null, timeout: number,
         assert(!await Bun.file(`/proc/${child}/status`).exists(), "companion leaked");
       }
       await audit?.(dir);
+      assert(!/ObjectDB .*leaked at exit/.test(stderr), "desktop leaked Godot objects");
       assert(!/ERROR:/.test(stderr), "desktop error");
     }
     assert(complete && child > 0 && proc.exitCode === 0, "desktop failed to finish");

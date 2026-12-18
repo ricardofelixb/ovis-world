@@ -25,6 +25,6 @@ case "${1:-}" in
         export XDG_DATA_HOME
         trap 'rm -f "$log"; rm -rf "$XDG_DATA_HOME"' EXIT
         timeout 30 tools/godot.sh --headless --path game --script "res://tests/interaction/$1.gd" 2>&1 | tee "$log"
-        if grep -Eq '^(SCRIPT )?ERROR:' "$log"; then exit 1; fi ;;
+        if grep -Eq '^(SCRIPT )?ERROR:|ObjectDB .*leaked at exit' "$log"; then exit 1; fi ;;
     *) echo 'Usage: tools/integration.sh acceptance|speech-interrupt|lifecycle|world-switch|desk-binding|terminal-focus|focus|arrival|keyboard-only|audio-events|send-errors|unconfirmed-identity|prompt-card|session-switch' >&2; exit 2 ;;
 esac
