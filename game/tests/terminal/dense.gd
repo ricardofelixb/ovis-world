@@ -37,14 +37,15 @@ func _check_monitor(surface: MeshInstance3D, grid: Vector2i, filename: String) -
 		return false
 	var camera := root.get_camera_3d()
 	var panel := surface.get_aabb()
-	var top := camera.unproject_position(surface.to_global(panel.end))
-	var bottom := camera.unproject_position(surface.to_global(panel.end - Vector3.UP * panel.size.y))
-	var width := top.x - camera.unproject_position(surface.to_global(panel.end - Vector3.RIGHT * panel.size.x)).x
-	# Narrow grids end inside the paper, not next to the bezel.
-	var inset := width * 0.5 * (1.0 - grid.x / float(maxi(200, grid.x)))
+	# Project the inset edge itself: the panel narrows towards the bottom.
+	var right := panel.end
+	right.x *= grid.x / float(maxi(200, grid.x))
+	var top := camera.unproject_position(surface.to_global(right))
+	var bottom := camera.unproject_position(surface.to_global(right - Vector3.UP * panel.size.y))
+	var width := top.x - camera.unproject_position(surface.to_global(right - Vector3.RIGHT * right.x * 2)).x
 	var ink := 0
 	for y in range(ceili(top.y), floori(bottom.y)):
-		var edge := lerpf(top.x, bottom.x, (y - top.y) / (bottom.y - top.y)) - inset
+		var edge := lerpf(top.x, bottom.x, (y - top.y) / (bottom.y - top.y))
 		for x in range(floori(edge - width * 0.06), floori(edge - width * 0.005)):
 			var pixel := image.get_pixel(x, y)
 			if pixel.g > 0.45 and pixel.g > maxf(pixel.r, pixel.b) * 1.5:
