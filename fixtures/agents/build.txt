@@ -1,0 +1,16 @@
+Meridian   Build report
+
+Reading source files and checking imports
+Found 24 packages in the workspace
+Compiling the desktop client for Linux
+Building the terminal renderer
+Packing textures for the reading room
+
+Tests
+  PASS   Terminal geometry follows the host
+  PASS   Switching desks clears the old screen
+  PASS   Read only clients cannot send commands
+  PASS   The companion closes on disconnect
+
+Build finished in 38 seconds
+All tests passed

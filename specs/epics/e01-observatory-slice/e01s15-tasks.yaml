@@ -43,7 +43,7 @@ tasks:
     description: "OCR legibility"
     verify: "tools/legibility.sh fixtures/agents"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [ovis-integration, terminal]
@@ -51,7 +51,7 @@ tasks:
     description: "Streaming latency"
     verify: "tools/latency-trace.sh"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [ovis-integration, terminal]

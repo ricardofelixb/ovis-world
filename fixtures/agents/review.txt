@@ -1,0 +1,16 @@
+Review   companion/src/terminal/screen.ts
+
+The observer now waits for the server before attaching.
+The host owns the grid size. No input is forwarded.
+
+Changes ready for review
+  1. Return credit after parsing terminal output.
+  2. Keep the latest frame while the game is busy.
+  3. Discard the previous screen when focus changes.
+
+Changed files
+  game/core/session.gd
+  companion/src/main.ts
+  tools/legibility.sh
+
+Next step: run the desktop smoke test.
