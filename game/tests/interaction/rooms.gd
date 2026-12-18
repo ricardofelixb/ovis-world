@@ -14,6 +14,65 @@ func _aim_at(node: Node3D) -> void:
 	controls.advance(.016)
 
 
+func _select(key: String) -> void:
+	controls.pointer.select(null)
+	for i in controls.pointer.targets.size():
+		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+		if controls.pointer.current.key == key:
+			return
+	assert(false, "missing target: " + key)
+
+
+func _visit_carrel(desk: Node3D) -> void:
+	var walk := controls.walk
+	var eye := walk.eye
+	var seat := desk.get_node("focus_camera") as Camera3D
+	_select("lead00")
+	_press(KEY_E, JOY_BUTTON_A)
+	assert(walk.seated)
+	session.comfort.change("reduce_motion", false)
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	peer.frames.clear()
+	var start := walk.body.global_position
+	_select("lead08") # Activate before the first turn, while leaving another desk.
+	var target := controls.pointer.current
+	var held := InputEventKey.new()
+	held.keycode = KEY_E
+	held.unicode = 101
+	held.pressed = true
+	root.push_input(held)
+	controls.advance(.1)
+	assert(not walk.moving and walk.body.global_position == start and peer.frames.is_empty(), "no flight or early focus")
+	held.echo = true
+	root.push_input(held)
+	controls.advance(.12)
+	assert(walk.seated and walk.body.global_position.is_equal_approx(target.approach))
+	assert(eye.global_transform.is_equal_approx(seat.global_transform) and eye.fov == seat.fov)
+	assert(session.focused_agent_key == "lead08" and controls.pointer.active == target)
+	assert(peer.frames.size() == 2 and peer.frames[0].type == "focus.set" and peer.frames[1].type == "terminal.begin")
+	peer.received.emit({"type":"terminal.state", "agent_key":"lead08", "ready":true, "input_id":"grant"})
+	root.push_input(held)
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	controls.advance(.28)
+	_cursor(false)
+	root.push_input(held)
+	held.echo = false
+	held.pressed = false
+	root.push_input(held)
+	assert(peer.frames.size() == 2, "no repeats or input under cover")
+	held.pressed = true
+	root.push_input(held)
+	held.pressed = false
+	root.push_input(held)
+	assert(peer.frames.size() == 3 and peer.frames[-1].text == "e", "fresh input after reveal")
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	controls.advance(.65)
+	assert(walk.standing and eye.position.is_equal_approx(walk.STAND) and eye.fov == walk.fov)
+	assert((-eye.global_basis.z).is_equal_approx(eye.global_position.direction_to(target.bounds.get_center())))
+	session.comfort.change("reduce_motion", true)
+	peer.frames.clear()
+
+
 func _run() -> void:
 	session = root.get_node("Session") as SessionState
 	peer.mirror = session.mirror
@@ -105,7 +164,7 @@ func _run() -> void:
 	roster.lead08.terminalId = "changed"
 	_snapshot()
 	assert(not controls.walk.seated and session.focused_agent_key.is_empty() and controls.terminal._id.is_empty())
-	peer.frames.clear()
+	_visit_carrel(desk)
 	var team := binder.stations[8].team
 	var parent_surface := desk.get_node("monitor_surface") as MeshInstance3D
 	var idle := parent_surface.material_override
