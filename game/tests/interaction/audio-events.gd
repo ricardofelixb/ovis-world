@@ -44,10 +44,15 @@ func _run() -> void:
 	controls.walk.body.position = Vector3(5, 0, -2)
 	session.focused_agent_key = "a"
 	var cell := {"text":"", "width":1, "fg":null, "bg":null, "flags":0}
+	var blank := []
+	var output := []
+	for glyph in "New results arrived":
+		blank.append(cell)
+		output.append(cell.merged({"text":glyph}, true))
 	var grid := {"v":1, "type":"desk.terminal.grid", "agent_key":"a", "seq":1,
-		"rows":1, "cols":1, "cells":[cell]}
+		"rows":1, "cols":blank.size(), "cells":blank}
 	var delta := {"v":1, "type":"desk.terminal.rows", "agent_key":"a", "seq":2,
-		"rows":[{"index":0, "cells":[cell.merged({"text":"X"}, true)]}]}
+		"rows":[{"index":0, "cells":output}]}
 	session.link.receive(grid)
 	session.link.receive(delta.merged({"agent_key":"b"}, true))
 	assert(events.is_empty())
