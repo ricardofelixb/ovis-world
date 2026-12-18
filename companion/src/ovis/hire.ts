@@ -67,10 +67,11 @@ export async function hireCatalog(transport: OvisTransport, world: () => WorldMo
 }
 
 function messageState(message: TabCreated["first_message"]) {
-  if (!message) return "unknown";
-  if ("error" in message) return "failed";
+  if (!message || typeof message !== "object") return "unknown";
+  if ("error" in message) return message.error ? "failed" : "unknown";
   if (typeof message.id !== "string" || !message.id) return "unknown";
-  return message.held === undefined ? "queued" : "held";
+  if (message.held === undefined) return "queued";
+  return typeof message.held === "string" && message.held ? "held" : "unknown";
 }
 
 export async function createHire(transport: OvisTransport, world: () => WorldModel, signal: AbortSignal,

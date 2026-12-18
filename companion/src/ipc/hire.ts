@@ -25,7 +25,8 @@ export function hireDesk(config: HttpTransportOptions | null, send: Send, owner:
     busy = true;
     const previous = offered;
     offered = [];
-    const signal = AbortSignal.any([owner, AbortSignal.timeout(10_000)]);
+    // The host can wait 10s for the shell and 60s for the agent to start.
+    const signal = AbortSignal.any([owner, AbortSignal.timeout(msg.type === "hire.options" ? 10_000 : 90_000)]);
     try {
       if (msg.type === "hire.options") {
         const catalog = Object.keys(msg).length === 3 ? await hireCatalog(transport, world, signal)
