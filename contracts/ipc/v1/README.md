@@ -20,7 +20,7 @@ func _ready() -> void:
 
 After `welcome`, send `hire.options` on demand. Match `hire.catalog` by `id`. Pick a workspace and agent from the same machine. An empty catalog may include `error` of `denied` or `unavailable`. Catalogs do not change focus or the world mirror.
 
-Send `hire.create` once per confirmation. Use a fresh string `id` for each request on this link, including options. IDs use 1 to 128 ASCII letters, digits, `_`, `.`, `:` or `-`. Keep one hire in flight. Omit `first_message` unless it contains text. The limit is 20,000 UTF-16 units. Tab and line breaks are allowed, other terminal controls are not.
+Send `hire.create` once per confirmation. Use a fresh string `id` for each request on this link, including options. IDs use 1 to 128 ASCII letters, digits, `_`, `.`, `:` or `-`. Keep one hire request in flight. Each confirmation consumes the current catalog. Fetch new options before the next confirmation. Repeated IDs and malformed IDs are ignored. After 4,096 distinct hire requests the link refuses further hires rather than forgetting prior IDs. Omit `first_message` unless it contains text. The limit is 20,000 UTF-16 units. Tab and line breaks are allowed, other terminal controls are not.
 
 Match `hire.result` by `id`. `started` confirms the machine, workspace, agent kind and new pane. Wait for discovery to identify the live agent. `failed` means the tab survived but its agent did not start. `denied` means permission or request rejection, `unavailable` means the choice is no longer available or the companion is busy. `unknown` or link loss may mean the tab exists. Check Ovis before hiring again. Never retry or replay.
 
