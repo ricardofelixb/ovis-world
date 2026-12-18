@@ -24,6 +24,7 @@ var observing_helper := false
 const BLOCK := Vector2i(32, 9)
 const ZOOM_STEP := 1.2
 var _width_rows := 0
+var _texture_rows := 0
 var _zoom := 0
 var _seq := 0
 var _generation := 0
@@ -413,16 +414,20 @@ func receive(frame: Dictionary) -> void:
 		# Round up to whole rows. Reserve the side bearings in the texture too,
 		# so even overhanging ink is painted before the glass samples it.
 		_width_rows = ceili(framing_cols * BLOCK.y / BLOCK.x)
-		var texture_rows := maxi(rows, _width_rows)
+		_texture_rows = rows
+		var min_unit := 160
+		if rows <= _width_rows:
+			# Reserve one wheel step of blank paper. Grow the minimum raster
+			# with it so the extra margin doesn't cost glyph resolution.
+			_texture_rows = roundi(_width_rows * ZOOM_STEP)
+			min_unit = ceili(min_unit * float(_texture_rows) / _width_rows)
 		# Keep the dense raster, capped at 8192 × 4608 even for 500 rows.
-		# Where 1080p would upscale the glyphs, spend up to 4096 × 2304
-		# on a sharper source. This never changes the visible row count.
-		var unit := clampi(ceili(texture_rows * 22.0 / 9), 160, 512)
+		var unit := clampi(ceili(_texture_rows * 22.0 / 9), min_unit, 512)
 		# Size the raster for native columns, not the extra paper around them.
 		var pitch := mini(17, ceili(1920.0 / (cols * SIDE_PADDING)))
-		var sharp_unit := mini(256, ceili(texture_rows * pitch * 2.0 / 9))
+		var sharp_unit := mini(256, ceili(_texture_rows * pitch * 2.0 / 9))
 		size = Vector2i(16, 9) * maxi(unit, sharp_unit)
-		var width := floori(size.y / (2.0 * texture_rows))
+		var width := floori(size.y / (2.0 * _texture_rows))
 		cell_size = Vector2i(width, width * 2)
 		var px := roundi(cell_size.x / 0.6)
 		var adv := _fonts[0].get_char_size(65, px).x
@@ -544,11 +549,10 @@ func frame_monitor(zoom := 0) -> void:
 		return
 	# Step from the padded frame, not the amount of ink inside it. Keep the
 	# step index so reversing the wheel undoes whole-row rounding exactly.
-	var fit_rows := maxi(grid_size.y, _width_rows)
-	var zoom_out := ceili(log((fit_rows - 0.5) / _width_rows) / log(ZOOM_STEP))
+	var zoom_out := ceili(log((_texture_rows - 0.5) / _width_rows) / log(ZOOM_STEP))
 	var zoom_in := floori(log(float(_width_rows) / BLOCK.y) / log(ZOOM_STEP))
 	_zoom = clampi(_zoom + zoom, -zoom_out, zoom_in)
-	var rows := mini(roundi(_width_rows / pow(ZOOM_STEP, _zoom)), fit_rows)
+	var rows := mini(roundi(_width_rows / pow(ZOOM_STEP, _zoom)), _texture_rows)
 	var span := Vector2i(rows * BLOCK.x / BLOCK.y, rows)
 	layout(monitor, span.min(grid_size), _zoom == 0)
 	var region := source(monitor.window)
