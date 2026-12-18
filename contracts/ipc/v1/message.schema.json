@@ -5,6 +5,14 @@
   "definitions": {
     "uint": {"type":"integer","minimum":0,"maximum":4294967295},
     "key": {"type":"string","minLength":1},
+    "hireId": {"type":"string","pattern":"^[A-Za-z0-9_.:-]{1,128}$"},
+    "hireName": {"type":"string","minLength":1,"pattern":"^[^/\\\\]+$"},
+    "hireMachine": {"type":"object","additionalProperties":false,"required":["id","name","workspaces","agents"],"properties":{
+      "id":{"$ref":"#/definitions/hireId"},"name":{"$ref":"#/definitions/hireName"},
+      "workspaces":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["id","name"],"properties":{
+        "id":{"$ref":"#/definitions/hireId"},"name":{"$ref":"#/definitions/hireName"}}}},
+      "agents":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["kind","label"],"properties":{
+        "kind":{"$ref":"#/definitions/hireId"},"label":{"$ref":"#/definitions/hireName"}}}}}},
     "records": {"type":"object","additionalProperties":{"type":"object"}},
     "op": {"type":"object","required":["collection","key","op"],"properties":{
       "collection":{"enum":["agents","machines"]},"key":{"$ref":"#/definitions/key"},"value":{"type":"object"}},
@@ -20,6 +28,18 @@
     {"properties":{"type":{"const":"world.snapshot"},"rev":{"$ref":"#/definitions/uint"},"agents":{"$ref":"#/definitions/records"},"machines":{"$ref":"#/definitions/records"}},"required":["rev","agents","machines"]},
     {"properties":{"type":{"const":"world.patch"},"baseRev":{"$ref":"#/definitions/uint"},"rev":{"$ref":"#/definitions/uint"},"ops":{"type":"array","items":{"$ref":"#/definitions/op"}}},"required":["baseRev","rev","ops"]},
     {"properties":{"type":{"const":"world.resync"}},"required":[]},
+    {"additionalProperties":false,"properties":{"v":{},"type":{"const":"hire.options"},"id":{"$ref":"#/definitions/hireId"}},"required":["id"]},
+    {"additionalProperties":false,"properties":{"v":{},"type":{"const":"hire.catalog"},"id":{"$ref":"#/definitions/hireId"},
+      "machines":{"type":"array","items":{"$ref":"#/definitions/hireMachine"}},"error":{"enum":["denied","unavailable"]}},"required":["id","machines"]},
+    {"additionalProperties":false,"properties":{"v":{},"type":{"const":"hire.create"},"id":{"$ref":"#/definitions/hireId"},
+      "machine_id":{"$ref":"#/definitions/hireId"},"workspace_id":{"$ref":"#/definitions/hireId"},"kind":{"$ref":"#/definitions/hireId"},
+      "first_message":{"type":"string","maxLength":20000,"pattern":"\\S","not":{"pattern":"[\\u0000-\\u0008\\u000b\\u000c\\u000e-\\u001f\\u007f-\\u009f]"}}},
+      "required":["id","machine_id","workspace_id","kind"]},
+    {"additionalProperties":false,"properties":{"v":{},"type":{"const":"hire.result"},"id":{"$ref":"#/definitions/hireId"},
+      "status":{"enum":["started","denied","unavailable","failed","unknown"]},"machine_id":{"$ref":"#/definitions/hireId"},
+      "workspace_id":{"$ref":"#/definitions/hireId"},"pane_id":{"$ref":"#/definitions/hireId"},"kind":{"$ref":"#/definitions/hireId"},
+      "message_state":{"enum":["queued","held","failed","unknown"]}},"required":["id","status"],
+      "if":{"properties":{"status":{"const":"started"}}},"then":{"required":["machine_id","workspace_id","pane_id","kind"]}},
     {"properties":{"type":{"const":"terminal.begin"},"agent_key":{"$ref":"#/definitions/key"}},"required":["agent_key"]},
     {"properties":{"type":{"const":"terminal.state"},"agent_key":{"$ref":"#/definitions/key"},"input_id":{"type":"string"},"ready":{"type":"boolean"},"message":{"type":"string"}},"required":["agent_key","input_id","ready","message"],
       "if":{"properties":{"ready":{"const":true}}},"then":{"properties":{"input_id":{"type":"string","minLength":1}}},"else":{"properties":{"input_id":{"const":""}}}},
