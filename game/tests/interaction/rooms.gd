@@ -34,7 +34,7 @@ func _interrupt_visits(card: Card) -> void:
 		controls.advance(.1)
 		match reason:
 			"escape":
-				_cursor(true, "E · Sit with lead00") # Don't switch the prompt to gaze during fade-out.
+				_cursor(true, "E · Sit with Studio lead00") # Don't switch the prompt to gaze during fade-out.
 				_press(KEY_ESCAPE, JOY_BUTTON_B)
 			"settings":
 				_click(Vector2.ZERO, MOUSE_BUTTON_MIDDLE)
@@ -163,12 +163,12 @@ func _run() -> void:
 	controls.set_physics_process(false)
 	for i in 13:
 		var key := "lead%02d" % i
-		roster[key] = {"key":key, "label":key, "machineId":"m", "workspaceId":str(i >> 2),
+		roster[key] = {"key":key, "label":"Studio " + key, "machineId":"m", "workspaceId":str(i >> 2),
 			"workspaceLabel":"Garden %d" % (i >> 2), "paneId":key, "terminalId":key, "agentKind":"pi", "freshness":"live"}
 	for i in 4:
 		var key := "mini%d" % i
 		var parent: Dictionary = roster.lead08
-		roster[key] = parent.merged({"key":key, "label":key, "parentKey":"lead08", "helper":true,
+		roster[key] = parent.merged({"key":key, "label":"Studio " + key, "parentKey":"lead08", "helper":true,
 			"attention":"done", "finish":{"turn":1}}, true)
 	roster.scout = {"key":"scout", "machineId":"m", "helper":true, "parentKey":"lead00",
 		"agentKind":"pi", "label":"Terminal", "freshness":"live"}
@@ -255,7 +255,7 @@ func _run() -> void:
 	assert(team.targets().has("mini0") and not controls.walk.moving)
 	_press(KEY_E, JOY_BUTTON_A)
 	_aim_at(team.targets().mini3)
-	_cursor(true, "E · Observe mini3")
+	_cursor(true, "E · Observe Studio mini3")
 	_press(KEY_E, JOY_BUTTON_A)
 	assert(controls.walk.moving)
 	roster.mini3.parentKey = "lead09"
@@ -286,7 +286,7 @@ func _run() -> void:
 	peer.frames.clear()
 	assert(binder.board._keys == ["mini1"] and binder.board._locations.has("mini1"))
 	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
-	_cursor(true, "E · Observe mini1")
+	_cursor(true, "E · Observe Studio mini1")
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	_finish()
 	assert(session.focused_agent_key == "mini1" and peer.frames.size() == 1 and peer.frames[0].type == "focus.set")
