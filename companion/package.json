@@ -5,6 +5,7 @@
   "packageManager": "bun@1.4.5",
   "scripts": {
     "test": "bun test",
+    "probe": "../tools/fetch-ovis.sh --verify && bun src/ovis/probe.ts",
     "typecheck": "../tools/fetch-ovis.sh --verify && tsc --noEmit"
   },
   "devDependencies": {

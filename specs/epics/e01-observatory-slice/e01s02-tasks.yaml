@@ -51,7 +51,7 @@ tasks:
     description: "Read-only live probe command"
     verify: "bun run --cwd companion probe --help"
     risk: P3
-    status: failing
+    status: passing
     allure:
       severity: minor
       categories: [ovis-integration, testing]

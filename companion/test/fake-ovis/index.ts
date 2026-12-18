@@ -96,6 +96,8 @@ export async function startFakeOvis(input: string | Scenario, options: { require
         return Response.json({ error: { code: "token_required" } }, { status: 401 });
       }
       switch (route) {
+        // Ovis a422cfa0d, apps/host/routes/health-routes.ts
+        case "GET /api/health": return Response.json({ ok: true, version: "1.0.0" });
         // Ovis a422cfa0d, apps/host/routes/machine-api.ts
         case "GET /api/machines": return Response.json(machines());
         // Ovis a422cfa0d, apps/host/routes/local-routes.ts
