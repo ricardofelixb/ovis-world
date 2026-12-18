@@ -96,6 +96,7 @@ for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "send-er
       } else if (scenario === "unconfirmed-identity") {
         expect(row!.target).toBeNull();
         await refused(1);
+        begin(1); await refused(1);
         begin(2); send("voice.cancel"); await refused(2);
         send("voice.begin", { ...grant, clip_id: 3, input_id: "stale" }); await refused(3);
         begin(4); await refused(5);
