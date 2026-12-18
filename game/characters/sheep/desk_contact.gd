@@ -10,6 +10,7 @@ var coaster: Transform3D
 var arms: Array[TwoBoneIK3D] = []
 var rig: Skeleton3D
 var phase := 0.0
+var pitches := [0.0, 0.0] as Array[float]
 var cushion: MeshInstance3D
 
 
@@ -34,14 +35,16 @@ func _init(body: Node3D, skeleton: Skeleton3D) -> void:
 		ik.set_end_bone_name(0, "DEF-hand." + side)
 		ik.set_target_node(0, ik.get_path_to(target))
 		ik.set_pole_node(0, ik.get_path_to(pole))
-		ik.modification_processed.connect(_level_wrist.bind(ik))
+		ik.modification_processed.connect(_level_wrist.bind(arms.size()))
 		arms.append(ik)
 	_pad()
 
 
-func _level_wrist(ik: TwoBoneIK3D) -> void:
+func _level_wrist(i: int) -> void:
+	var ik := arms[i]
 	var forearm := rig.get_bone_global_pose(ik.get_middle_bone(0))
-	rig.set_bone_pose_rotation(ik.get_end_bone(0), forearm.basis.get_rotation_quaternion().inverse())
+	var pitch := Quaternion(Vector3.RIGHT, pitches[i])
+	rig.set_bone_pose_rotation(ik.get_end_bone(0), forearm.basis.get_rotation_quaternion().inverse() * pitch)
 
 
 func advance(pose: StringName, time: float, intensity: float, delta: float) -> void:
@@ -51,20 +54,24 @@ func advance(pose: StringName, time: float, intensity: float, delta: float) -> v
 		phase += delta * lerpf(0.83, 2.5, clampf(intensity, 0, 1))
 	var lift := smoothstep(0.5, 1.25, time) * (1 - smoothstep(1.8, 2.6, time)) if sip else 0.0
 	var grip := smoothstep(0, 0.5, time) * (1 - smoothstep(2.6, 3, time)) if sip else 0.0
-	var drink := Transform3D(Basis(Vector3.UP, -1.85) * Basis(Vector3.RIGHT, 0.23), Vector3(0.06, 0.31, 0.30))
+	var drink := Transform3D(Basis(Vector3.UP, -1.85) * Basis(Vector3.RIGHT, 0.23), Vector3(0.038, 0.315, 0.30))
 	mug.transform = coaster.interpolate_with(seat.get_parent_node_3d().transform * drink, lift)
 	for i in 2:
 		var ik := arms[i]
 		var side := 1 - 2 * i
 		var tap := 0.002 * (1 + side * cos(TAU * phase)) if typing else 0.0
 		var sole := Vector3(-side * 0.0395, -0.0526, 0.0594)
-		var wrist := seat.to_local(keys.to_global(Vector3(side * 0.09, tap, 0))) - sole
+		# Rock the wrist about the toe rather than sliding the contact across the key.
+		pitches[i] = 34 * tap
+		var key := seat.to_local(keys.to_global(Vector3(side * 0.09, tap, 0)))
+		var wrist := key - sole.rotated(Vector3.RIGHT, pitches[i])
 		if i == 0:
 			wrist = wrist.lerp(seat.to_local(handle.global_position) - GRIP, grip)
 		var target := ik.get_node(ik.get_target_node(0)) as Marker3D
 		target.position = wrist
 		var shoulder := rig.get_bone_global_pose(ik.get_root_bone(0)).origin
-		var free := pose in [&"stretch", &"celebrate"] or (i == 1 and pose in [&"wave", &"flag"])
+		var toss := pose == &"celebrate" and time >= 0.31 and time < 1.06
+		var free := toss or pose == &"stretch" or (i == 1 and pose in [&"wave", &"flag"])
 		var reachable := shoulder.distance_to(wrist) < 0.262
 		ik.influence = move_toward(ik.influence, 1.0 if reachable and not free else 0.0, delta * 8)
 		ik.active = ik.influence > 0

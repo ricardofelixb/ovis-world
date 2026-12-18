@@ -87,11 +87,11 @@ func advance(delta: float) -> void:
 	tree.set("parameters/typing/blend_position", clampf(input.intensity, 0, 1))
 	tree.set("parameters/celebrate/blend_position", 0.25 if session.reduced_motion else 1.0)
 	tree.advance(delta)
-	plane.visible = pose == &"celebrate" and not session.reduced_motion and pose_time >= 0.49
+	plane.visible = pose == &"celebrate" and not session.reduced_motion and pose_time >= 0.53
 	if plane.visible:
-		var t := pose_time - 0.49
-		plane.position = Vector3(0.17 + t * 1.65, 0.38 + 1.15 * t - 0.79 * t * t, 0.25 + t * 0.35)
-		plane.rotation.z = 0.58 - t * 0.92
+		var t := pose_time - 0.53
+		plane.position = Vector3(0.32 + t * 1.14, 0.53 + 0.86 * t - 0.79 * t * t, 0.24 + t * 0.24)
+		plane.rotation = Vector3(0.47, -0.2, 0.62 - t * 1.14)
 	gaze.advance(input, pose, delta)
 	if contact:
 		contact.advance(pose, pose_time, input.intensity, delta)
