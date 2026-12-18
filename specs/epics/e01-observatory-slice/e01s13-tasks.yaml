@@ -11,7 +11,7 @@ tasks:
     description: "Animation library"
     verify: "tools/godot-test.sh game/tests/characters/sheep_anims"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [animation, character]
