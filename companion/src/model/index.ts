@@ -1,5 +1,5 @@
 import {
-  knownStatus, seenFinishBody, seenFinishKey, shownStatusOfWord,
+  knownStatus, rollupStatus, seenFinishBody, seenFinishKey, shownStatusOfWord,
   type KnownStatus, type LiveSession, type MachineState, type SeenFinish,
 } from "../ovis/world";
 import type { ServerMessage } from "../ovis/protocol";
@@ -15,6 +15,7 @@ export interface RosterRow extends LiveSession {
   finish_id?: number;
   finish_epoch?: string;
   pendingPrompt?: boolean;
+  parent_pane_id?: string;
 }
 
 export interface MachineRoster {
@@ -43,6 +44,8 @@ export interface AgentRecord {
   finish: SeenFinish | null;
   needsYou: boolean;
   pendingPrompt: boolean;
+  parentKey: string | null;
+  helpers: string[];
   target: LiveSession["target"];
   refusal: LiveSession["targetRefusal"];
   capabilities: { send: boolean; view: boolean; speak: boolean; dictate: boolean; seen: boolean };
@@ -54,6 +57,9 @@ export interface MachineRecord {
   name: string;
   state: MachineState;
   drive: boolean;
+  freshness: "live" | "stale";
+  attention: KnownStatus;
+  workspaces: Record<string, KnownStatus>;
 }
 
 export interface WorldModel {
@@ -64,6 +70,7 @@ export interface WorldModel {
 
 export type OvisEvent = { at: number } & (
   | { kind: "snapshot"; machines: readonly MachineRoster[] }
+  | { kind: "roster"; machine: MachineRoster }
   | { kind: "prompt"; machineId: string; paneId: string; pending: boolean }
   | { kind: "seen"; finishes: readonly SeenFinish[] }
   | { kind: "frame"; machineId: string; frame: Extract<ServerMessage, { type: "pane-status" }> }
@@ -98,7 +105,7 @@ function agentOf(machine: MachineRoster, row: RosterRow): AgentRecord {
     refusal: targetRefusal && { code: targetRefusal.code, message: targetRefusal.message },
     ...statusOf(row.status, !!row.pendingPrompt, row.turn, row.labels),
     finish: seenFinishBody({ pc: machine.id, pane: paneId, epoch: row.finish_epoch, id: row.finish_id }),
-    freshness: "live",
+    freshness: "live", parentKey: null, helpers: [],
     capabilities: {
       send: !!confirmed && !!machine.drive && !row.pendingPrompt, view: !!machine.observeAck, seen: true,
       speak: !!machine.speechReachable, dictate: !!machine.voiceConfigured,
@@ -119,7 +126,51 @@ function changes(before: WorldModel, after: WorldModel): Patch {
   return { baseRev: before.rev, rev: after.rev, ops };
 }
 
-function update(agent: AgentRecord, machine: MachineRecord, ev: Exclude<OvisEvent, { kind: "snapshot" }>): AgentRecord {
+function rollup(model: WorldModel, id: string) {
+  const live = Object.values(model.agents).filter(a => a.machineId === id && a.freshness === "live");
+  const groups = Map.groupBy(live, a => a.workspaceId);
+  const status = (agents: AgentRecord[]) => rollupStatus(agents.map(a => a.attention));
+  const workspaces = Object.fromEntries(Array.from(groups, ([key, agents]) => [key, status(agents)]));
+  model.machines[id] = { ...model.machines[id]!, attention: status(live), workspaces };
+}
+
+function unavailable(agent: AgentRecord): AgentRecord {
+  return {
+    ...agent, freshness: "stale", target: null, parentKey: null, helpers: [], needsYou: false,
+    capabilities: { send: false, view: false, speak: false, dictate: false, seen: false },
+  };
+}
+
+function replaceRoster(model: WorldModel, machine: MachineRoster) {
+  const { id, name, state } = machine;
+  const online = state === "connected";
+  model.machines[id] = {
+    id, name, state, drive: online && !!machine.drive, freshness: online ? "live" : "stale",
+    attention: "unknown", workspaces: {},
+  };
+  for (const agent of Object.values(model.agents)) {
+    if (agent.machineId !== id) continue;
+    if (online) delete model.agents[agent.key];
+    else model.agents[agent.key] = unavailable(agent);
+  }
+  if (!online) return;
+  const byPane = new Map<string, AgentRecord>();
+  for (const row of machine.rows) {
+    const agent = agentOf(machine, row);
+    byPane.set(row.paneId, agent);
+    model.agents[agent.key] = agent;
+  }
+  for (const row of machine.rows) {
+    const parent = row.parent_pane_id && byPane.get(row.parent_pane_id);
+    if (!parent || parent.paneId === row.paneId) continue;
+    const child = byPane.get(row.paneId)!;
+    child.parentKey = parent.key;
+    parent.helpers.push(child.key);
+  }
+  rollup(model, id);
+}
+
+function update(agent: AgentRecord, machine: MachineRecord, ev: Extract<OvisEvent, { kind: "seen" | "prompt" | "frame" }>): AgentRecord {
   if (agent.freshness !== "live") return agent;
   if (ev.kind === "seen") {
     const { finish } = agent;
@@ -142,23 +193,22 @@ function update(agent: AgentRecord, machine: MachineRecord, ev: Exclude<OvisEven
 }
 
 export function reduce(before: WorldModel, ev: OvisEvent): { model: WorldModel; patch: Patch } {
-  if (ev.kind !== "snapshot") {
-    const model = { ...before, rev: before.rev + 1, agents: { ...before.agents } };
-    for (const agent of Object.values(before.agents)) {
-      model.agents[agent.key] = update(agent, before.machines[agent.machineId]!, ev);
-    }
-    return { model, patch: changes(before, model) };
-  }
-  const model = emptyWorld();
+  const model = ev.kind === "snapshot" ? emptyWorld() : {
+    ...before, agents: { ...before.agents }, machines: { ...before.machines },
+  };
   model.rev = before.rev + 1;
-  for (const machine of ev.machines) {
-    const { id, name, state } = machine;
-    model.machines[id] = { id, name, state, drive: !!machine.drive };
-    if (state !== "connected") continue;
-    for (const row of machine.rows) {
-      const agent = agentOf(machine, row);
-      model.agents[agent.key] = agent;
+  if (ev.kind === "snapshot") {
+    for (const machine of ev.machines) replaceRoster(model, machine);
+  } else if (ev.kind === "roster") {
+    replaceRoster(model, ev.machine);
+  } else {
+    const changed = new Set<string>();
+    for (const agent of Object.values(model.agents)) {
+      const next = update(agent, model.machines[agent.machineId]!, ev);
+      model.agents[agent.key] = next;
+      if (agent.attention !== next.attention) changed.add(agent.machineId);
     }
+    for (const id of changed) rollup(model, id);
   }
   return { model, patch: changes(before, model) };
 }

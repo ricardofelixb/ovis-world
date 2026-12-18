@@ -35,7 +35,7 @@ tasks:
     description: "Helpers and roll-ups"
     verify: "bun test --cwd companion test/model/helpers.test.ts"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [ovis-integration, domain-model]
