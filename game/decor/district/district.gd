@@ -13,7 +13,7 @@ const ANCHORS := {
 	Vector2i(1, 3): [264, 2], Vector2i(-2, 4): [313, 0]
 }
 # INSTANCE_CUSTOM.x tags shared with district.gdshader.
-enum { FACADE, DRUM, METAL, STRIP, BEACON, ROAD, WATER, TRAIN, AIRCRAFT, RIDGE }
+enum { FACADE, DRUM, METAL, STRIP, BEACON, ROAD, WATER, TRAIN, AIRCRAFT, RIDGE, CANOPY }
 
 var _heights := Image.create_empty(1024, 1024, false, Image.FORMAT_R8)
 var _finish := ShaderMaterial.new()
@@ -52,6 +52,7 @@ func _ready() -> void:
 	drum.radial_segments = 24
 	drum.rings = 0
 	_batch("Rotundas", drum, _cylinders, _round_traits)
+	_promenades()
 	var range_mesh := BoxMesh.new()
 	range_mesh.subdivide_width = 768
 	for layer: int in 2:
@@ -158,17 +159,27 @@ func _blocks() -> void:
 func _roof(p: Vector3, yaw: float, w: float) -> void:
 	var style := fmod(w, 1.0)
 	var rise := 1.5 + style * 5
-	_part(p + Vector3.UP * rise / 2, Vector3(w * 0.56, rise, 17), METAL, style, yaw)
-	if style > 0.72:
-		_part(p + Vector3.UP * 0.15, Vector3(w + 0.4, 0.6, 39), STRIP, style, yaw)
+	var plant := Vector3(w * 0.56, rise, 17)
+	if style < 0.32:
+		plant = Vector3(w * 0.38, rise, 26)
+	elif style > 0.61:
+		plant = Vector3(w * 0.74, rise, 8)
+	_part(p + Vector3.UP * rise / 2, plant, METAL, style, yaw)
+	if style > 0.78:
+		var eave := Vector3(0, -0.7, 19.4).rotated(Vector3.UP, yaw)
+		_part(p + eave, Vector3(w, 0.32, 0.42), STRIP, style, yaw)
 	elif style < 0.3:
 		_part(p + Vector3(4, 6, 3), Vector3(1, 15, 1), METAL)
 	for side: int in [-1, 1]:
 		var ledge := Vector3(0, 0.4, side * 18).rotated(Vector3.UP, yaw)
 		_part(p + ledge, Vector3(w, 1.1, 0.6), METAL, 0.86, yaw)
 	for i: int in 4:
-		var vent := Vector3(_rng.randf_range(-w, w) * 0.24, rise + 0.6, i * 4 - 6)
-		_part(p + vent.rotated(Vector3.UP, yaw), Vector3(4, 1.8, 3), METAL, _rng.randf(), yaw)
+		var vent := Vector3(_rng.randf_range(-1, 1) * (plant.x / 2 - 2), rise + 0.6, (i - 1.5) * plant.z * 0.21)
+		_part(p + vent.rotated(Vector3.UP, yaw), Vector3(3, 1.8, 2), METAL, _rng.randf(), yaw)
+	if style > 0.61:
+		for side: int in [-1, 1]:
+			var panels := Vector3(0, 0.5, side * 11).rotated(Vector3.UP, yaw)
+			_part(p + panels, Vector3(w * 0.66, 1, 6), METAL, 0.08, yaw)
 
 
 func _landmark(p: Vector3, h: float, design: int, yaw: float, key: float) -> void:
@@ -190,10 +201,10 @@ func _landmark(p: Vector3, h: float, design: int, yaw: float, key: float) -> voi
 			top.y += 53
 		1: # Curved curtain wall, offset mechanical spine.
 			_part(p + Vector3.UP * h / 2, Vector3(62, h, 53), DRUM, key, yaw, 0.22)
-			_part(p + Vector3(19, h / 2, 0), Vector3(14, h + 13, 23), METAL, key, yaw)
+			_part(p + Vector3(24, h / 2, 0), Vector3(16, h + 13, 13), METAL, key, yaw)
 			for i: int in 3:
 				_part(top - Vector3.UP * (i * 4 + 1), Vector3(50, 1, 43), DRUM, 1.1)
-			top += Vector3(19, 7, 0)
+			top += Vector3(24, 7, 0)
 		2: # Two raked sails meeting at a dark service core.
 			for signum: int in [-1, 1]:
 				var base := p + Vector3(14 * signum, h * 0.5, 0).rotated(Vector3.UP, yaw)
@@ -216,6 +227,25 @@ func _landmark(p: Vector3, h: float, design: int, yaw: float, key: float) -> voi
 				_part(base + Vector3.UP * y / 2, Vector3(12, 2, 38 + i * 3), STRIP, 0.8, yaw)
 			top += Vector3(30, 1, 0).rotated(Vector3.UP, yaw)
 	_part(top + Vector3.UP, Vector3(2, 2, 2), BEACON, key)
+
+
+func _promenades() -> void:
+	for row: int in range(-5, 6):
+		if row == -4 or row == -3:
+			continue
+		for column: int in range(-6, 7):
+			if column == 0 and row == 0:
+				continue
+			var origin := Vector3(column * 128, 3, row * 128)
+			var yaw := 0.0 if row == -5 else _rng.randi_range(0, 3) * PI / 2
+			for tree: int in 10:
+				var offset := Vector3(tree * 10 - 45, 0, 49).rotated(Vector3.UP, yaw)
+				var size := _rng.randf_range(3.8, 7.3)
+				_part(origin + offset, Vector3(size, size + 1, size), CANOPY, _rng.randf())
+	var crown := SphereMesh.new()
+	crown.radial_segments = 7
+	crown.rings = 3
+	_batch("Promenades", crown, _frames, _traits)
 
 
 func _waterfront() -> void:
