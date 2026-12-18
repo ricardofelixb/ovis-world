@@ -1,3 +1,4 @@
+import type { HireRequest } from "./hire";
 import type { TerminalAction } from "../terminal/input";
 import type { ServerWebSocket } from "bun";
 
@@ -9,7 +10,7 @@ export type DeskAction = TerminalAction | { type: "speech.stop"; agent_key: stri
 
 export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => boolean, binary: (packet: Buffer) => void) => () => void,
   focus?: (agentKey: string | null) => void, seen?: (agentKey: string, finish: unknown) => void,
-  action?: (msg: DeskAction) => void) {
+  action?: (msg: DeskAction) => void, hire?: (msg: HireRequest) => void) {
   let focused: string | null = null;
   const token = crypto.getRandomValues(new Uint8Array(32)).toHex();
   const host = new AbortController();
@@ -91,6 +92,7 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
             if (typeof msg.id === "string") send({ type: "heartbeat", id: msg.id });
             break;
           case "world.resync": resync(); break;
+          case "hire.options": hire?.(msg); break;
           case "voice.cancel": action?.(msg); break;
           case "speech.stop": case "terminal.begin": case "terminal.end": case "terminal.scroll":
           case "terminal.key": case "voice.begin":
