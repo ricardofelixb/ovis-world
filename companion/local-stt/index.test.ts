@@ -43,6 +43,31 @@ function wav(bytes = 32_000) {
   return file;
 }
 
+test("only accepts complete mono 16 kHz PCM16 WAVs up to 30 seconds", async () => {
+  const max = 30 * 32_000;
+  const malformed = [Buffer.alloc(0), wav(0), wav(1), wav(max + 2), wav().subarray(0, -2)];
+  for (const offset of [0, 4, 8, 12, 16, 20, 22, 24, 28, 32, 34, 36, 40]) {
+    const bad = wav();
+    bad[offset] ^= 1;
+    malformed.push(bad);
+  }
+  for (const bad of malformed) {
+    await expect(transcribeLocal(bad)).rejects.toThrow(/^Invalid local WAV$/);
+  }
+
+  fakeCli(`await Bun.stdin.arrayBuffer(); process.stdout.write('ok');`);
+  expect(await transcribeLocal(wav(2))).toBe("ok");
+  expect(await transcribeLocal(wav(max))).toBe("ok");
+  // Encoders can add padded metadata between fmt and data.
+  const input = wav();
+  const extra = Buffer.from("JUNK\x01\0\0\0x\0");
+  const tagged = Buffer.concat([input.subarray(0, 36), extra, input.subarray(36)]);
+  tagged.writeUInt32LE(tagged.length - 8, 4);
+  expect(await transcribeLocal(tagged)).toBe("ok");
+  tagged.writeUInt32LE(0xffffffff, 40);
+  await expect(transcribeLocal(tagged)).rejects.toThrow(/^Invalid local WAV$/);
+});
+
 test("rejects missing, failed or empty recognition without exposing child output", async () => {
   expect(availableLocal()).toBe(false);
   await expect(transcribeLocal(wav())).rejects.toThrow(/^Local transcription unavailable$/);
