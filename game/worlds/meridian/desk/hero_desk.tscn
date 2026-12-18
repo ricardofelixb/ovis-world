@@ -58,13 +58,16 @@ position = Vector3(0.56, 0.325, -0.63)
 
 [node name="Terminal" type="SubViewport" parent="."]
 disable_3d = true
-size = Vector2i(1920, 1080)
+size = Vector2i(480, 270)
+size_2d_override = Vector2i(1920, 1080)
+size_2d_override_stretch = true
 render_target_update_mode = 1
 
 [node name="Idle" type="Node2D" parent="Terminal"]
 script = ExtResource("card")
 
 [node name="GlassProbe" type="ReflectionProbe" parent="."]
+visible = false
 position = Vector3(0, 1.15, 0.08)
 size = Vector3(0.74, 0.5, 0.26)
 intensity = 0.16
@@ -111,7 +114,6 @@ light_energy = 2.3
 light_bake_mode = 0
 spot_angle = 68.0
 spot_range = 1.05
-shadow_enabled = true
 shadow_bias = 0.015
 shadow_normal_bias = 0.35
 

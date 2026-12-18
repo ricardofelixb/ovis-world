@@ -42,7 +42,7 @@ omni_shadow_mode = 0
 shadow_enabled = false
 
 [node name="Lounge" type="OmniLight3D" parent="."]
-position = Vector3(-3.05, 1.56, -1.05)
+position = Vector3(-13.55, 1.56, -1.05)
 light_color = Color(1, 0.72, 0.42, 1)
 light_energy = 1.4
 light_cull_mask = 1
@@ -56,7 +56,7 @@ distance_fade_shadow = 12.0
 distance_fade_length = 6.0
 
 [node name="Library" type="OmniLight3D" parent="."]
-position = Vector3(-6.58, 1.56, 1.73)
+position = Vector3(-17.08, 1.56, 1.73)
 light_color = Color(1, 0.7, 0.43, 1)
 light_bake_mode = 1
 light_energy = 1.9
@@ -65,7 +65,7 @@ omni_shadow_mode = 0
 shadow_enabled = false
 
 [node name="Conversation" type="SpotLight3D" parent="."]
-position = Vector3(-4.71, 2.86, -0.28)
+position = Vector3(-15.21, 2.86, -0.28)
 rotation_degrees = Vector3(-90, 0, 0)
 light_color = Color(1, 0.79, 0.58, 1)
 light_energy = 3.3
@@ -119,7 +119,7 @@ distance_fade_shadow = 14.0
 distance_fade_length = 6.0
 
 [node name="Bay" type="OmniLight3D" parent="."]
-position = Vector3(8.38, 1.56, -3.68)
+position = Vector3(14.38, 1.56, -3.68)
 light_color = Color(1, 0.73, 0.44, 1)
 light_energy = 1.8
 light_cull_mask = 1
@@ -133,7 +133,7 @@ distance_fade_shadow = 12.0
 distance_fade_length = 6.0
 
 [node name="Stacks" type="OmniLight3D" parent="."]
-position = Vector3(9.21, 1.82, 0.47)
+position = Vector3(15.21, 1.82, 0.47)
 light_color = Color(1, 0.7, 0.41, 1)
 light_bake_mode = 1
 light_energy = 4.0
@@ -157,6 +157,24 @@ distance_fade_begin = 16.0
 distance_fade_shadow = 12.0
 distance_fade_length = 6.0
 
+[node name="LibraryAisle" type="OmniLight3D" parent="."]
+position = Vector3(-23.6, 3.2, -0.8)
+light_color = Color(1, 0.76, 0.49, 1)
+light_energy = 4.8
+omni_range = 8.0
+
+[node name="LibraryEntry" type="OmniLight3D" parent="."]
+position = Vector3(-19.85, 2.75, 3.68)
+light_color = Color(1, 0.76, 0.49, 1)
+light_energy = 2.4
+omni_range = 5.0
+
+[node name="Gallery" type="OmniLight3D" parent="."]
+position = Vector3(-7.55, 2.8, 4.64)
+light_color = Color(1, 0.79, 0.59, 1)
+light_energy = 2.4
+omni_range = 5.8
+
 [node name="LiftProbe" type="LightmapProbe" parent="."]
 position = Vector3(0, 1.45, 5.16)
 
@@ -178,6 +196,18 @@ ambient_mode = 0
 [node name="Reading" type="ReflectionProbe" parent="."]
 position = Vector3(7, 2, -1.8)
 size = Vector3(10, 4.6, 10)
+box_projection = true
+ambient_mode = 0
+
+[node name="Studio" type="ReflectionProbe" parent="."]
+position = Vector3(-7.5, 2, -1.6)
+size = Vector3(9, 4.6, 11)
+box_projection = true
+ambient_mode = 0
+
+[node name="Carrels" type="ReflectionProbe" parent="."]
+position = Vector3(-23.8, 2, -0.6)
+size = Vector3(11, 4.6, 13)
 box_projection = true
 ambient_mode = 0
 

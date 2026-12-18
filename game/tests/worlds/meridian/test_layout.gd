@@ -1,0 +1,91 @@
+extends "res://tests/case.gd"
+
+const Room := preload("res://worlds/meridian/meridian.tscn")
+const Desk := preload("res://worlds/meridian/desk/hero_desk.tscn")
+const Floor := preload("res://worlds/meridian/floor.gd")
+const Contract := preload("res://core/world_contract.gd")
+
+
+func test_twelve_full_size_stations_from_the_landing() -> void:
+	var room := Room.instantiate() as Node3D
+	var slots := room.find_children("desk_slot_*", "Marker3D", true, false)
+	check(slots.size() == 12, "Three groups of four")
+	check(not room.find_child("HeroDesk", true, false), "Mounting belongs to the loader")
+	check(Contract.find_anchor(room, "desk_slot_*").name == &"desk_slot_reading_room", "Legacy first desk")
+	var panel := room.get_node_or_null("lift_panel") as Marker3D
+	check(panel != null, "Floor selector beside lift")
+	if not panel or slots.size() != 12:
+		room.free()
+		return
+	check(panel.position.y > 1.4 and panel.position.y < 1.7 and panel.basis.z.z < -0.99, "Faces the lobby at eye height")
+	check(panel.find_children("*", "MeshInstance3D").size() > 0, "Visible control")
+	var start := (room.get_node("arrival") as Node3D).position
+	check(panel.position.distance_to(start) < 3, "Within reach of arrival")
+	var stops: Array[Vector3] = [Vector3(0, 0, -1.55), Vector3(-0.86, 0, 4.25),
+		Vector3(5.6, 0, 4.6), Vector3(panel.position.x, 0, panel.position.z - 1.5)]
+	var floor_mesh := (room.get_node("Studio/Parquet") as MeshInstance3D).get_aabb()
+	var frames: Array[Transform3D] = []
+	for index in range(1, 4):
+		var sign := room.find_child("room_sign_%d" % index, true, false) as Label3D
+		check(sign and not sign.text.is_empty(), "Named entrance %d" % index)
+	for i in slots.size():
+		var slot := slots[i] as Marker3D
+		check(i == 0 or slot.name == "desk_slot_%02d" % (i + 1), "Stable order at %s" % slot.name)
+		var desk := Desk.instantiate() as Node3D
+		slot.add_child(desk)
+		var frame := slot.transform * desk.transform
+		check(frame.basis.get_scale().is_equal_approx(Vector3.ONE) and is_zero_approx(frame.origin.y), "Full scale")
+		for other in frames:
+			check(frame.origin.distance_to(other.origin) >= 4, "Generous aisle at %s" % slot.name)
+		frames.append(frame)
+		for side: int in [-1, 1]:
+			check(floor_mesh.grow(0.01).has_point(frame * Vector3(side * 2, 0, 0)), "On the parquet")
+		stops.append(frame * Vector3(0, 0, 1.5))
+	var view := SubViewport.new()
+	view.own_world_3d = true
+	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	view.add_child(room)
+	var space := room.get_world_3d().direct_space_state
+	var walker := PhysicsShapeQueryParameters3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.29
+	capsule.height = 1.75
+	walker.shape = capsule
+	walker.transform.origin = frames.front().origin + Vector3.UP * 0.93
+	check(not space.intersect_shape(walker).is_empty(), "Physics sees the desk body")
+	var map := NavigationServer3D.map_create()
+	var region := NavigationServer3D.region_create()
+	NavigationServer3D.map_set_use_async_iterations(map, false)
+	NavigationServer3D.region_set_use_async_iterations(region, false)
+	NavigationServer3D.region_set_map(region, map)
+	NavigationServer3D.region_set_navigation_mesh(region, Floor.new())
+	# This runner is synchronous. Flush only the isolated map, never the live world.
+	NavigationServer3D.map_force_update(map)
+	for frame in frames:
+		for offset: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3(0, 0, 0.65), Vector3(0.56, 0, -0.63)]:
+			var p := frame * offset
+			check(NavigationServer3D.map_get_closest_point(map, p).distance_to(p) >= 0.3, "Desk and stools excluded at %s" % p)
+	# Check every ordered pair, including the brass-line turn used by Walk.go.
+	stops.append(start)
+	stops.append(Vector3(0, 0, 0.5))
+	for source in stops:
+		for stop in stops:
+			if source != stop:
+				_route(map, source, stop, space, walker)
+	NavigationServer3D.free_rid(region)
+	NavigationServer3D.free_rid(map)
+	view.free()
+
+
+func _route(map: RID, start: Vector3, stop: Vector3, space: PhysicsDirectSpaceState3D,
+		walker: PhysicsShapeQueryParameters3D) -> void:
+	var path := NavigationServer3D.map_get_path(map, start, stop, true)
+	check(not path.is_empty() and path[0].is_equal_approx(start) and path[-1].distance_to(stop) < 0.04,
+		"Reachable: %s to %s" % [start, stop])
+	for i in path.size():
+		walker.transform.origin = path[i] + Vector3.UP * 0.93
+		walker.motion = Vector3.ZERO
+		check(space.intersect_shape(walker).is_empty(), "Clear waypoint at %s" % path[i])
+		if i + 1 < path.size():
+			walker.motion = path[i + 1] - path[i]
+			check(space.cast_motion(walker)[0] == 1.0, "Clear aisle: %s to %s" % [path[i], path[i + 1]])
