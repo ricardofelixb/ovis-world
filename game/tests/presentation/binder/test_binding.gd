@@ -39,6 +39,9 @@ func test_directory_names_idle_machines_and_numbers_their_overflow_separately() 
 		check(entry.part == ("1 of 2" if i < 2 else "2 of 2"), "count within each machine")
 		var rooms := ["Project 0", "Project 1", "Project 2"] if i < 2 else ["Project 3", "", ""]
 		check(entry.rooms == PackedStringArray(rooms), "workspaces match A, B and C on this floor")
+	east.name = "east-3"
+	session.mirror.apply(snapshot)
+	check(binder.floors[0].machine == "Machine" and binder.floors[2].machine == "Machine", "a lead ID on overflow must not become the home floor name")
 	room.free()
 	session.free()
 
