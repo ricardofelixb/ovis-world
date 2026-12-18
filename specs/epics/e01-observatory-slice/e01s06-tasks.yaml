@@ -19,7 +19,7 @@ tasks:
     description: "Shot suites and tools/shots.sh"
     verify: "tools/shots.sh harness --world testbench"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [visual-quality, review]

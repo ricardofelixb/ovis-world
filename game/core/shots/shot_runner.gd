@@ -41,16 +41,20 @@ static func prepare(view: Viewport, session: SessionState, shot: Dictionary) -> 
 
 
 func _initialize() -> void:
-	root.unfocusable = true
 	await process_frame
 	var args := OS.get_cmdline_user_args()
 	var shot: Dictionary = JSON.parse_string(args[0])
-	var camera := prepare(root, root.get_node("Session") as SessionState, shot)
+	var view := SubViewport.new()
+	var dimensions := str(shot.resolution).split("x")
+	view.size = Vector2i(dimensions[0].to_int(), dimensions[1].to_int())
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(view)
+	var camera := prepare(view, root.get_node("Session") as SessionState, shot)
 	if not camera:
 		printerr("Cannot prepare shot: ", shot)
 		quit(1)
 		return
 	for frame in WARMUP:
 		await RenderingServer.frame_post_draw
-	var image := root.get_texture().get_image()
+	var image := view.get_texture().get_image()
 	quit(image.save_png(args[1]))
