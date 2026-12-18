@@ -2,10 +2,80 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { emptyWorld, reduce } from "../../src/model";
+import { emptyWorld, reduce, type AgentRecord } from "../../src/model";
 import { discover } from "../../src/ovis/discovery";
 import { startFakeOvis } from "../fake-ovis";
 import { snapshot } from "../fake-ovis/scenario";
+
+test("pane renames follow session changes without confirming an unverified terminal", async () => {
+  const roster = [{ pane: "a", conversation: "orbit", status: "idle" as const, confirmed: false }];
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] });
+  const owner = new AbortController();
+  const current = snapshot(roster, 1);
+  const labels = ["Turborepo análisis", "Phase 3 CI & Secrets", ""];
+  const seen: (AgentRecord | undefined)[] = [];
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (String(input).endsWith("/api/session/passive")) {
+      return Response.json({ snapshot: { ...current, panes: current.panes.map(p => ({ ...p, label: labels.shift(), title: "Private title" })) } });
+    }
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  try {
+    let world = emptyWorld();
+    await discover(AbortSignal.any([owner.signal, AbortSignal.timeout(2000)]), event => {
+      world = reduce(world, event).model;
+      seen.push(world.agents["term:local:a"]);
+      if (labels.length) host.emit({ type: "session-changed" });
+      else owner.abort();
+    }, () => {}, undefined, { url: host.url, fetchImpl });
+    const [initial, named, renamed, cleared] = seen;
+    expect(initial).toMatchObject({ label: "Terminal", target: null, refusal: { code: "unconfirmed" }, capabilities: { send: false } });
+    expect(named).toEqual({ ...initial!, paneName: "Turborepo análisis" });
+    expect(renamed).toEqual({ ...initial!, paneName: "Phase 3 CI & Secrets" });
+    expect(cleared).toEqual(initial);
+  } finally {
+    await host.close();
+  }
+});
+
+test("only live matching panes supply names, including for confirmed conversations", async () => {
+  const roster = [{ pane: "a", conversation: "orbit", status: "idle" as const }];
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] });
+  const owner = new AbortController();
+  const current = snapshot(roster, 1);
+  const pane = { ...current.panes[0]!, label: "Fix terminal scaling" };
+  const rejected = [
+    ...["/home/private", "C:\\private", "SECRET=value", "term:local:a", "local", "term-a", "a", "w", "t",
+      "orbit", pane.agent_session!.selection!, "\x00\u202e"].map(label => ({ ...pane, label })),
+    { ...pane, workspace_id: "other" }, { ...pane, terminal_id: "reused" },
+    // A queued snapshot can predate a new occupant in the very same terminal.
+    { ...pane, agent_session: { ...pane.agent_session!, value: "previous" } },
+  ];
+  const next = [{ ...pane, label: "  \x1b[31mFix\tterminal\nscaling\u202e  " }, ...rejected, pane];
+  try {
+    let world = emptyWorld();
+    const seen: (AgentRecord | undefined)[] = [];
+    await discover(AbortSignal.any([owner.signal, AbortSignal.timeout(2000)]), event => {
+      world = reduce(world, event).model;
+      seen.push(world.agents["conv:local:orbit"]);
+      const update = next.shift();
+      if (update) host.emit({ type: "snapshot", snapshot: { ...current, panes: [update] } });
+      else owner.abort();
+    }, () => {}, undefined, { url: host.url });
+    expect(seen.map(a => a?.paneName)).toEqual([undefined, pane.label, ...rejected.map(() => undefined), pane.label]);
+    expect(seen.slice(2, -1).map(a => a?.label)).toEqual(rejected.map(() => "codex"));
+    expect(world.agents["conv:local:orbit"]).toMatchObject({ label: pane.label, capabilities: { send: true } });
+    for (const event of [{ kind: "drop", at: 1 }, { kind: "roster", at: 1, machine: {
+      id: "local", name: "Observatory", state: "connected", rows: [],
+    } }] as const) {
+      const result = reduce(world, event);
+      expect(JSON.stringify(result)).not.toContain(pane.label);
+      expect(result.model.agents["conv:local:orbit"]).toMatchObject({ target: null, capabilities: { send: false } });
+    }
+  } finally {
+    await host.close();
+  }
+});
 
 test("discovery projects only the matching workspace's safe display name on each snapshot", async () => {
   const roster = [

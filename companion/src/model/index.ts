@@ -19,6 +19,7 @@ export interface RosterRow extends LiveSession {
   parent_pane_id?: string;
   changed_at?: number;
   displayLabel?: string | null;
+  paneName?: string;
   workspaceLabel?: string;
 }
 
@@ -40,6 +41,7 @@ export interface AgentRecord {
   workspaceId: string;
   workspaceLabel?: string;
   paneId: string;
+  paneName?: string;
   terminalId: string;
   label: string;
   agentKind: string | null;
@@ -155,6 +157,7 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
     machineId: machine.id, workspaceId, paneId, terminalId, agentKind: row.agent,
     species: speciesOf(row.agent, row.provider),
     label, target,
+    ...(row.paneName && { paneName: row.paneName }),
     ...(target && row.workspaceLabel && { workspaceLabel: row.workspaceLabel }),
     ...(row.changed_at !== undefined && { changedAt: row.changed_at }),
     refusal: targetRefusal && { code: targetRefusal.code, message: targetRefusal.message },
@@ -195,7 +198,9 @@ function rollup(model: WorldModel, id: string) {
 }
 
 function unavailable(agent: AgentRecord, awayAt?: number): AgentRecord {
-  const { workspaceLabel, ...rest } = agent;
+  const { workspaceLabel, paneName, ...rest } = agent;
+  // Confirmed conversations can also carry the pane's name in their legacy label.
+  if (rest.label === paneName) rest.label = "Terminal";
   return {
     ...rest, target: null, parentKey: null, helpers: [], needsYou: false, pendingPrompt: false,
     freshness: awayAt === undefined ? "stale" : "away",

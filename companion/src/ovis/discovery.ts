@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { MAX_LABEL_CHARS } from "@ovis/protocol/labels";
+import { sameAgentSession } from "@ovis/protocol/live-session";
 import { createOvisClient, isOvisError, type MachineClient } from "@ovis/sdk/index";
 import { readSeen } from "./seen";
 import { canDrive } from "./send";
@@ -11,14 +12,16 @@ import type { SessionSnapshot } from "./protocol";
 type Publish = (event: OvisEvent) => void;
 const now = () => Math.floor(performance.now());
 
+function displayName(label: unknown, ids: (string | undefined)[], forbidden = /[/\\:=]/) {
+  if (typeof label !== "string") return;
+  const name = Bun.stripANSI(label).replace(/\p{Cf}/gu, "").replace(/[\s\p{Cc}]+/gu, " ").trim();
+  // The protocol limit counts UTF-16 units. Drop a surrogate cut by the slice.
+  const bounded = name.slice(0, MAX_LABEL_CHARS).replace(/\p{Cs}/gu, "").trimEnd();
+  if (bounded && !ids.includes(bounded) && !ids.includes(name) && !forbidden.test(name)) return bounded;
+}
+
 function workspaceName({ label, number, workspace_id }: SessionSnapshot["workspaces"][number]) {
-  if (typeof label === "string") {
-    const name = Bun.stripANSI(label).replace(/\p{Cf}/gu, "").replace(/[\s\p{Cc}]+/gu, " ").trim();
-    // The protocol limit counts UTF-16 units. Drop a surrogate cut by the slice.
-    const bounded = name.slice(0, MAX_LABEL_CHARS).replace(/\p{Cs}/gu, "").trimEnd();
-    if (bounded && bounded !== workspace_id && name !== workspace_id && !/[/\\]/.test(name)) return bounded;
-  }
-  return Number.isSafeInteger(number) && number > 0 ? `Workspace ${number}` : undefined;
+  return displayName(label, [workspace_id], /[/\\]/) ?? (Number.isSafeInteger(number) && number > 0 ? `Workspace ${number}` : undefined);
 }
 
 async function observe(pc: MachineClient, name: string, transport: OvisTransport, signal: AbortSignal, publish: Publish) {
@@ -32,9 +35,14 @@ async function observe(pc: MachineClient, name: string, transport: OvisTransport
     const rows = sessions.map(row => {
       const pane = current.panes.find(p => p.pane_id === row.paneId && p.terminal_id === row.terminalId);
       // The two reads may straddle a move. Don't borrow a name from either side.
-      const workspace = row.target && pane?.workspace_id === row.workspaceId && workspaces.get(row.workspaceId);
-      const workspaceLabel = workspace && workspaceName(workspace);
-      return { ...row, target: pane ? row.target : null, displayLabel: pane?.label || row.label, parent_pane_id: pane?.parent_pane_id,
+      const workspace = pane?.workspace_id === row.workspaceId && workspaces.get(row.workspaceId);
+      const workspaceLabel = row.target && workspace && workspaceName(workspace);
+      const ids = [id, row.workspaceId, row.paneId, row.terminalId];
+      const paneName = workspace && pane && ids.every(value => value?.trim()) &&
+        (!pane.agent?.trim() || pane.agent.trim() === row.agent) && sameAgentSession(pane.agent_session, row.session) &&
+        displayName(pane.label, [...ids, row.tabId, pane.tab_id, row.session?.value, row.session?.selection, row.target?.binding]);
+      return { ...row, target: pane ? row.target : null, displayLabel: paneName || row.label, parent_pane_id: pane?.parent_pane_id,
+        ...(paneName && { paneName }),
         ...(workspaceLabel && { workspaceLabel }),
         changed_at: statusTime(row.status, pane),
         finish_id: pane?.finish_id, finish_epoch: current.finish_epoch };

@@ -97,7 +97,7 @@ func _placard(floor_number: int, desk_number: int, lead: Dictionary, stale: bool
 	var word := "NEED YOU" if asking else status
 	if _stale:
 		word = "RECONNECTING" if stale else "AWAY"
-	var label := preload("operations_board.gd").agent_label(lead).left(14)
+	var label := preload("operations_board.gd").agent_label(lead, stale)
 	var address := "F%d   /   %02d" % [floor_number, desk_number]
 	_inscribe(_name, "Vacant" if vacant else label, .00036, dim)
 	_inscribe(_detail, address if vacant else address + "    ·    " + word, .00027, dim)

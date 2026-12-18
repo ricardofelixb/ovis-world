@@ -179,11 +179,11 @@ func _labels() -> void:
 					continue
 				var agent: Dictionary = _session.mirror.agents[key]
 				# An unconfirmed terminal may lack a name that a room-mate supplies.
-				var nameplate := Idle.display_name(agent.get("workspaceLabel"), agent)
+				var nameplate := Board.display_name(agent.get("workspaceLabel"), agent)
 				project = Board._elide(nameplate, 18, "WORKSPACE")
 				var pc := str(agent.get("machineId", ""))
 				var source: Dictionary = _session.mirror.machines.get(pc, {})
-				machine = Board._elide(Idle.display_name(source.get("name"), agent), 12, "MACHINE")
+				machine = Board._elide(Board.display_name(source.get("name"), agent), 12, "MACHINE")
 				if not nameplate.is_empty():
 					break
 			var title := "%s · %s" % [ROOMS[i], project]

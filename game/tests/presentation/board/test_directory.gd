@@ -26,6 +26,23 @@ func _click(camera: Camera3D, point: Vector3) -> void:
 	camera.get_viewport().push_input(click, true)
 
 
+func test_directory_and_gaze_use_only_safe_live_names() -> void:
+	var board := Board.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(board)
+	var row := {"key":"term:m:p", "paneId":"p", "terminalId":"term-p", "workspaceId":"w", "machineId":"m",
+		"agentKind":"agy", "label":"Terminal", "paneName":"Phase 3 CI & Secrets", "attention":"idle"}
+	board.update({row.key:row}, {}, 0, 0, false, 0)
+	check(Board.agent_label(row) == "Phase 3 CI & Secrets" and "PHASE 3 CI & SECRETS" in _visible_text(board), "directory agrees with gaze")
+	row.label = row.paneName
+	board.update({row.key:row}, {}, 0, 0, true, 0)
+	check("AGY" in _visible_text(board), "a stale confirmed label cannot restore the pane name")
+	for unsafe: Variant in [null, 42, "", "  ", "x\ny", "x\u202ey", "/private", "C:\\dir", "KEY=value", "term:m:p", "term-p", "p", "m", "w"]:
+		row.paneName = unsafe
+		row.label = unsafe
+		check(Board.agent_label(row) == "agy", "validate both fields before fitting")
+	board.free()
+
+
 func test_directory_inputs_only_turn_pages() -> void:
 	var view := (Engine.get_main_loop() as SceneTree).root
 	var board := Board.new()
