@@ -11,6 +11,7 @@ func test_saved_v_cannot_arm_the_mic() -> void:
 	check(cfg.save(path) == OK, "legacy settings")
 	var prefs := Comfort.new(path)
 	var key := InputEventKey.new()
+	key.pressed = true
 	key.keycode = KEY_V
 	check(not key.is_action("push_to_talk"), "ordinary V belongs to the prompt")
 	key.keycode = KEY_SPACE

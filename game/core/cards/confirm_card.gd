@@ -94,8 +94,7 @@ func refresh() -> void:
 	layout(_session.comfort.number("card_scale"))
 	var voice := str(_state.get("voice", "Checking voice input…"))
 	if not expanded:
-		var code: Key = _session.comfort.keys.push_to_talk
-		var key := OS.get_keycode_string(code)
+		var key := "Ctrl+Shift+Space"
 		title.text = "Compose   ·   Enter" + ("       /       Talk   ·   " + key if voice.is_empty() else "")
 		return
 	if not _live() or _binding != _target() or _terminal != str(_row().get("terminalId")):
