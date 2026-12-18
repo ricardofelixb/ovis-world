@@ -4,6 +4,8 @@ const Binder = preload("res://core/presentation/desk_binder.gd")
 const SessionState = preload("res://core/session.gd")
 const Meridian = preload("res://worlds/meridian/meridian.tscn")
 const MACHINE := {"state":"connected", "freshness":"live", "drive":true}
+const STARTED := {"v":1, "type":"hire.result", "id":"request", "status":"started",
+	"machine_id":"pc", "workspace_id":"garden", "pane_id":"pane", "kind":"pi"}
 const LEAD := {"key":"conv:pc:new", "machineId":"pc", "workspaceId":"garden", "paneId":"pane",
 	"terminalId":"terminal", "agentKind":"pi", "freshness":"live"}
 
@@ -56,3 +58,28 @@ func test_vacancy_requires_a_physical_desk_and_live_drive_for_its_room() -> void
 	_snapshot(session, {})
 	check(binder.vacancy(1, 1).is_empty(), "testbench has no physical Meridian desks")
 	binder.get_parent().free()
+
+
+func test_only_the_started_lead_gets_the_vacancy_in_either_arrival_order() -> void:
+	for roster_first: bool in [false, true]:
+		var session := SessionState.new()
+		var binder := _mount(session)
+		var rows := {"incumbent":LEAD.merged({"key":"incumbent", "paneId":"old"}, true)}
+		_snapshot(session, rows)
+		var desk := 4 if roster_first else 2
+		if not roster_first:
+			binder.place_hire(1, desk, STARTED)
+			check(binder.stations[1].key == "" and session.mirror.agents == rows, "no invented lead")
+		rows.a = LEAD.merged({"key":"a", "paneId":"different"}, true)
+		rows[LEAD.key] = LEAD
+		rows.helper = {"key":"helper", "machineId":"pc", "parentKey":LEAD.key, "helper":true}
+		_snapshot(session, rows)
+		if roster_first:
+			check(binder.stations[2].key == LEAD.key, "ordinary allocation before receipt")
+			binder.place_hire(1, desk, STARTED)
+			check(binder.stations[2].key.is_empty(), "release the automatic seat")
+		check(binder.stations[desk - 1].key == LEAD.key, "honor requested desk on refresh")
+		check(binder.seating.location("helper") == Vector2i(1, desk), "helper follows its lead")
+		check(binder.stations[0].key == "incumbent" and binder.stations[2 if not roster_first else 1].key == "a", "stable peers")
+		check(session.focused_agent_key.is_empty(), "placement does not select a terminal")
+		binder.get_parent().free()
