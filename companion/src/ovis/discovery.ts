@@ -11,6 +11,7 @@ import {
   sanitizeModelLabel, sanitizePlan, statusTime, type MachineRoster, type OvisEvent,
 } from "../model";
 import { configuredHost } from "./connect";
+import { paneAgentRole } from "./extensions/fork";
 import type { SessionSnapshot } from "./protocol";
 import type { LiveSession } from "./world";
 
@@ -82,7 +83,7 @@ async function observe(pc: MachineClient, name: string, transport: OvisTransport
         ? paneSnippet(source, [paneName || undefined, displayLabel, row.agent, source.agent,
           source.display_agent, workspaceLabel || undefined, source.cwd, source.foreground_cwd, ...paneIds])
         : undefined;
-      const agentRole = matchedOccupant && source ? sanitizeAgentRole(source.agent_role) : undefined;
+      const agentRole = matchedOccupant && source ? sanitizeAgentRole(paneAgentRole(source)) : undefined;
       const plan = matchedOccupant && source ? sanitizePlan(source.plan) : undefined;
       const contextPercent = matchedOccupant && source ? contextPercentFrom(source.context, source.state_labels) : undefined;
       const modelLabel = matchedOccupant && source ? sanitizeModelLabel(source.state_labels?.["agent.model"]) : undefined;

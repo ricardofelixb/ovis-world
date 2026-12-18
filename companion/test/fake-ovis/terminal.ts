@@ -1,7 +1,6 @@
 import type { ClientMessage, ServerMessage } from "../../src/ovis/protocol";
 
-// Ovis a422cfa0d, apps/host/core/terminals.ts and apps/host/terminal/output-window.ts.
-// The fake models the hard byte limit, not the transport's adaptive pause timers.
+// Models the Ovis host terminal output window hard byte limit (without adaptive pause timers).
 export class Terminal {
   private generation = 0;
   private streams = new Map<string, { id: string; sent: number; acked: number }>();
@@ -24,7 +23,7 @@ export class Terminal {
 
   receive(frame: ClientMessage) {
     switch (frame.type) {
-      // Ovis a422cfa0d, apps/host/core/socket.ts
+      // Socket role negotiation
       case "role":
         this.observe = frame.mode === "observe";
         this.send({ type: "role-ack", mode: frame.mode });

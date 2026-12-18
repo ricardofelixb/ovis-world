@@ -1,5 +1,4 @@
-// Mirrors Ovis a422cfa0d, apps/web/src/fork/office/Pet.tsx (speciesOf, moodOf)
-// and apps/web/src/fork/office/piPets.tsx (PROVIDER_PETS).
+// Map Ovis agent kinds and Pi providers to character species and moods.
 export type Species = "herald" | "crab" | "bot" | "penguin" | "arch" | "sheep";
 export type Mood = "stab" | "angry" | "happy" | "content";
 

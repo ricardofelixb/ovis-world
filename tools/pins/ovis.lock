@@ -1,4 +1,4 @@
-repo=https://github.com/ricardofelixb/ovis.git
-commit=a422cfa0d057a4aef741eca3bcd45bafc8513ee2
+repo=https://github.com/devswha/ovis.git
+commit=a98ae462b0f68b419701dfa0cc4e835d17117552
 paths=(packages/sdk packages/protocol packages/crypto packages/ghostty-wasm packages/fap-link packages/hc)
-tree_sha256=5516fa40717dcdb7e064e6a59aabf91cc32fde18e78660287ccbed8824cf9e85
+tree_sha256=de325a0205a14c5df62ceb9ae7399e9156a9ce2759b9e11269ea51e19cbb40dd

@@ -53,7 +53,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
     log.sent.push(structuredClone(frame));
     ws.send(JSON.stringify(frame));
   }
-  // Ovis a422cfa0d, apps/host/core/connections.ts
+  // Ovis host connections: notify vs full machine events.
   function notify(ws: Socket) {
     if (ws.data.machines === "notify") send(ws, { type: "machines-changed", revision: cursor });
     if (ws.data.machines === "full") send(ws, { type: "machine-event", event: { type: "machines", ...machines() } });
@@ -70,7 +70,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
       else send(ws, frame);
     }
   }
-  // Ovis a422cfa0d, apps/host/core/prompt-watch.ts. A replacement pane cannot inherit a watch.
+  // Prompt watches end when a pane closes; a replacement pane cannot inherit a watch.
   function replaceRoster(next: typeof roster) {
     const previous = roster;
     roster = next;
@@ -130,7 +130,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
       if (token && ![ `Bearer ${token}`, `Device ${token}` ].includes(req.headers.get("authorization") ?? "")) {
         return Response.json({ error: { code: "token_required" } }, { status: 401 });
       }
-      // Ovis a422cfa0d, machine-scoped requests proxy the same routes as local.
+      // Machine-scoped requests proxy the same routes as local.
       const resource = /^\/api\/(?:machines\/([^/]+)\/)?(agents|session\/passive|tab\/create|workspace\/create|workspace\/directories|pane\/close)$/.exec(url.pathname);
       if (resource?.[2] === "tab/create" && req.method === "POST" && options.createTab) {
         return options.createTab(resource[1] ?? "local", req);
@@ -176,11 +176,11 @@ export async function startFakeOvis(input: string | Scenario, options: {
         }
       }
       switch (route) {
-        // Ovis a422cfa0d, apps/host/routes/health-routes.ts
+        // Ovis host health route
         case "GET /api/health": return Response.json({ ok: true, version: "1.0.0", auth: { authenticated: true, role: options.role?.() ?? "drive" } });
-        // Ovis a422cfa0d, apps/host/routes/machine-api.ts
+        // Ovis host machine roster route
         case "GET /api/machines": return Response.json(machines());
-        // Ovis a422cfa0d, apps/host/routes/local-routes.ts
+        // Ovis host local session routes
         case "GET /api/session":
         case "GET /api/session/passive": {
           if (url.searchParams.get("targets") !== "1") return Response.json({ snapshot: roster });
@@ -188,20 +188,20 @@ export async function startFakeOvis(input: string | Scenario, options: {
             [p.pane_id, { code: "unconfirmed", message: "Conversation not confirmed" }]));
           return Response.json({ snapshot: roster, targets: {}, refusals });
         }
-        // Ovis a422cfa0d, apps/host/panes/prompt.ts
+        // Ovis host pane prompt route
         case "GET /api/pane/prompt": return Response.json(prompts.get(url.searchParams.get("pane_id") ?? "") ?? { prompt: null });
-        // Ovis a422cfa0d, apps/host/services/voice.ts and apps/host/fork/services/speech.ts
+        // Ovis host voice routes and optional speech synthesis endpoint
         case "GET /api/voice": return Response.json({ configured: true });
         case "POST /api/voice/transcribe": return transcription(options.transcript);
         case "GET /api/pane/conversation": return Response.json(options.conversation?.() ?? { source: "scrollback", turns: [], unavailable: "no_reader" });
         case "POST /api/speech": return options.speak?.(req) ?? speech();
-        // Ovis a422cfa0d, apps/host/routes/service-routes.ts
+        // Ovis host seen receipts routes
         case "GET /api/seen": return Response.json({ finishes: options.finishes ?? [] });
         case "POST /api/seen": return req.json().catch(() => null).then(body => {
           log.seen.push(body);
           return Response.json({ error: { code: "read_only" } }, { status: 403 });
         });
-        // Ovis a422cfa0d, apps/host/core/socket.ts
+        // Ovis host WebSocket upgrade route
         case "GET /ws":
           if (server.upgrade(req, { data: { id: String(++connection), machineId: url.searchParams.get("machine_id") ?? "local", watches: new Set<string>() } })) return;
           return new Response(null, { status: 400 });
@@ -227,7 +227,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
         options.trace?.(ws.data.id, frame);
         log.frames.push(frame);
         switch (frame.type) {
-          // Ovis a422cfa0d, apps/host/core/prompt-watch.ts and apps/host/core/terminals.ts
+          // Prompt and conversation watch subscriptions
           case "prompt-watch": case "conversation-watch": {
             const key = `${frame.type}:${frame.pane_id}`;
             if (frame.enabled) ws.data.watches.add(key);
@@ -239,7 +239,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
             notify(ws);
             break;
           case "ping": send(ws, { type: "pong", id: frame.id }); break;
-          // Ovis a422cfa0d, apps/host/core/pending-frames.ts and packages/sdk/terminals.ts
+          // Targeted submit receipts
           case "submit": {
             if (ws.data.terminal?.observe) return ws.data.terminal.receive(frame);
             if (dropSubmit) return ws.terminate();
