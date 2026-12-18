@@ -74,6 +74,17 @@ func mount(surface: MeshInstance3D) -> void:
 		surface.material_override = _glass
 
 
+func hits_monitor(point: Vector2) -> bool:
+	if not is_instance_valid(_surface) or not _surface.is_visible_in_tree():
+		return false
+	var eye := _surface.get_viewport().get_camera_3d()
+	if not eye:
+		return false
+	var origin := _surface.to_local(eye.project_ray_origin(point))
+	var ray := _surface.global_basis.inverse() * eye.project_ray_normal(point)
+	return _surface.get_aabb().grow(0.001).intersects_ray(origin, ray) is Vector3
+
+
 func clear() -> void:
 	_generation += 1
 	if is_instance_valid(_surface):

@@ -7,7 +7,7 @@ const SessionState = preload("res://core/session.gd")
 const NAMED := {KEY_ENTER:"Enter", KEY_KP_ENTER:"Enter", KEY_TAB:"Tab", KEY_BACKSPACE:"Backspace",
 	KEY_DELETE:"Delete", KEY_INSERT:"Insert", KEY_HOME:"Home", KEY_END:"End", KEY_LEFT:"Left",
 	KEY_RIGHT:"Right", KEY_UP:"Up", KEY_DOWN:"Down", KEY_PAGEUP:"PageUp", KEY_PAGEDOWN:"PageDown"}
-const OBSERVE := "Observe   ·   Enter to resume   ·   F11 fullscreen   ·   Esc leave"
+const READ_ONLY := "Terminal is read-only"
 var mic := preload("res://core/voice/mic.gd").new()
 var notice := Label.new()
 var screen := preload("fullscreen.gd").new()
@@ -29,6 +29,7 @@ func setup(session: SessionState) -> void:
 	screen.scroll.connect(_scroll)
 	screen.setup(_session.terminal_view, _session.comfort.number("caption_size"))
 	add_child(notice)
+	notice.hide()
 	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	notice.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -93,10 +94,10 @@ func begin() -> void:
 		_session.focus(key)
 	_identity = _target()
 	if _identity.is_empty():
-		_hint(OBSERVE)
+		_hint(READ_ONLY)
 		return
 	_owner = key
-	_hint("Requesting control…")
+	notice.hide()
 	_session.link.send({"v":1, "type":"terminal.begin", "agent_key":key})
 
 
@@ -129,7 +130,7 @@ func _validate() -> void:
 	if (screen.visible and not _watching()) \
 		or (not _owner.is_empty() and (_owner != _session.focused_agent_key or _identity != _target())):
 		close()
-		_hint(OBSERVE)
+		_hint(READ_ONLY)
 	elif _take and not _can_dictate():
 		_cancel_take()
 		_hint("Dictation cancelled. Check the terminal.")
@@ -152,24 +153,24 @@ func _receive(frame: Dictionary) -> void:
 		# Authorization or refusal still arrives separately on terminal.state.
 		if not _id.is_empty() or frame.has("next_agent_key"):
 			close()
-			_hint(OBSERVE)
+			_hint(READ_ONLY)
 	elif frame.type == "terminal.state":
 		_validate()
 		if _owner.is_empty():
 			return
 		if not frame.ready or not frame.input_id or (_id != "" and frame.input_id != _id):
 			close()
-			_hint(str(frame.message) + "   ·   " + OBSERVE if frame.message else OBSERVE)
+			_hint(str(frame.message) if frame.message else READ_ONLY)
 		elif _id.is_empty():
 			_id = frame.input_id
-			_hint("Control   ·   Enter submit   ·   Shift+Enter newline   ·   Ctrl+Shift+Space dictate   ·   F11 fullscreen   ·   Esc leave")
+			notice.hide()
 
 
 func _scroll(lines: int) -> void:
 	if _watching():
 		_session.link.send({"v":1, "type":"terminal.scroll", "agent_key":_session.focused_agent_key, "lines":lines})
 	else:
-		_hint(OBSERVE)
+		_hint("Terminal unavailable")
 
 
 func _cancel_take() -> void:
@@ -213,7 +214,7 @@ func _talk(event: InputEvent) -> bool:
 	if mic.recording and toggle:
 		_release()
 	elif _id.is_empty():
-		_hint(OBSERVE)
+		_hint("Dictation unavailable")
 	elif not _take:
 		if not _can_dictate():
 			_hint("Dictation unavailable")
@@ -256,6 +257,11 @@ func handle(event: InputEvent) -> bool:
 		return true
 	if screen.handle(event):
 		return true
+	var click := event as InputEventMouseButton
+	if click and click.pressed and click.button_index == MOUSE_BUTTON_LEFT and _owner.is_empty() \
+		and not screen.visible and _session.terminal_view.hits_monitor(click.position):
+		begin()
+		return true
 	if event is InputEventJoypadButton and event.is_action_pressed("activate"):
 		if _id.is_empty():
 			begin()
@@ -275,16 +281,15 @@ func handle(event: InputEvent) -> bool:
 		return true
 	if code == KEY_F11:
 		if not screen.visible and not _watching():
-			_hint(OBSERVE)
+			_hint("Terminal unavailable")
 		elif not key.echo:
 			screen.toggle()
-			_hint("F11 return   ·   Ctrl+0 fit   ·   Ctrl+wheel zoom   ·   Shift+wheel pan   ·   Shift+End latest" if screen.visible else "F11 fullscreen")
 		return true
 	if _id.is_empty():
 		if _owner.is_empty() and not key.echo and not key.get_modifiers_mask() and (code in [KEY_ENTER, KEY_KP_ENTER] or key.is_action("activate")):
 			begin()
-		else:
-			_hint(OBSERVE if _owner.is_empty() else "Waiting for control. Key not sent.")
+		elif not key.echo and not notice.visible:
+			_hint("Key not sent")
 		return true
 	# An auto-repeat must belong to this grant, never to the sit/resume key.
 	if key.echo and (not _held.has(code) or code in [KEY_ENTER, KEY_KP_ENTER]):
