@@ -38,6 +38,7 @@ function expand(cols: number, runs: GhosttyRun[]) {
 export class TerminalScreen {
   private engine?: ReturnType<typeof newEngine>;
   private defaults?: Header["defaults"];
+  private themeTimer?: ReturnType<typeof setInterval>;
   private cols = 0;
   private rows = 0;
   private seq = 0;
@@ -50,7 +51,8 @@ export class TerminalScreen {
   private next = 0;
   private encoder = new TextEncoder();
 
-  constructor(private agent_key: string, private send: (frame: ScreenFrame) => void, private blocked = () => false) {}
+  constructor(private agent_key: string, private send: (frame: ScreenFrame) => void, private blocked = () => false,
+    private theme = localTheme()) {}
 
   geometry(cols: number, rows: number) {
     if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || rows < 1 ||
@@ -68,8 +70,17 @@ export class TerminalScreen {
       }, 1000);
     });
     if (!this.cols) {
-      const colors = localTheme();
+      let colors = this.theme();
       this.defaults = colors && applyTheme(this.engine, colors);
+      // Reopen by path: Omarchy replaces the directory as well as the file.
+      this.themeTimer = setInterval(() => {
+        const next = this.theme();
+        if (!next || next === colors || !this.engine) return;
+        colors = next;
+        this.defaults = applyTheme(this.engine, colors);
+        this.full = true;
+        if (!this.waiting) this.schedule();
+      }, 500);
       this.waiting = setTimeout(() => {
         this.send({ type: "desk.terminal.status", agent_key: this.agent_key, message: "Waiting for terminal output" });
       }, 1200);
@@ -111,6 +122,7 @@ export class TerminalScreen {
   }
 
   clear(message?: string) {
+    clearInterval(this.themeTimer);
     clearTimeout(this.waiting);
     clearTimeout(this.hold);
     clearTimeout(this.timer);

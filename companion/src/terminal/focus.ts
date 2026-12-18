@@ -4,8 +4,10 @@ import { observePane } from "../ovis/observe";
 import { interaction } from "../ovis/interaction";
 import type { TerminalAction, TerminalInput } from "./input";
 import { TerminalScreen } from "./screen";
+import { localTheme } from "./theme";
 
 export function focusedTerminal(config: Parameters<typeof observePane>[0], send: Send, blocked: () => boolean) {
+  const theme = localTheme();
   let key: string | null = null;
   let current: AgentRecord | undefined;
   let stop: (() => void) | undefined;
@@ -65,7 +67,7 @@ export function focusedTerminal(config: Parameters<typeof observePane>[0], send:
     if (!next) return;
     if (previous) send({ type: "desk.terminal.status", agent_key: focus, message: "Session changed", next_agent_key: next.key });
     key = next.key;
-    screen = new TerminalScreen(key, send, blocked);
+    screen = new TerminalScreen(key, send, blocked, theme);
     if (!observeOnly) peer = interaction(config, next, screen, input, (id, message) => {
       // Explicit defocus already revoked the game grant. A late denial from
       // teardown would instead cancel a fresh resume on the same pane.

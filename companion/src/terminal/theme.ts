@@ -1,15 +1,31 @@
 import { closeSync, constants, fstatSync, openSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
+import { isDeepStrictEqual } from "node:util";
 import { join } from "node:path";
 import type { newEngine } from "../ovis/ghostty";
 import { MAX_OMARCHY_THEME_BYTES, omarchyTheme, type OmarchyTheme } from "../ovis/protocol";
 import { configDirectory } from "../platform/config";
 
+// Keep the last valid palette across attachments. Once state is in use, a missing
+// directory is a swap, not a reason to briefly show an old config theme.
 export function localTheme() {
   const path = "omarchy/current/theme/colors.toml";
   const state = join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), path);
+  const config = join(configDirectory(process.env), path);
+  let current: OmarchyTheme["colors"] | undefined;
+  let usingState = false;
+  return () => {
+    const primary = readTheme(state);
+    if (primary) usingState = true;
+    const colors = primary === null && !usingState ? readTheme(config) : primary;
+    if (colors && !isDeepStrictEqual(colors, current)) current = colors;
+    return current;
+  };
+}
+
+function readTheme(file: string) {
   try {
-    const file = statSync(state, { throwIfNoEntry: false })?.isFile() ? state : join(configDirectory(process.env), path);
+    if (!statSync(file, { throwIfNoEntry: false })?.isFile()) return null;
     const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
     try {
       const stat = fstatSync(fd);
