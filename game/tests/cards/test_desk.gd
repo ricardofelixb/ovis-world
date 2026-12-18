@@ -175,6 +175,51 @@ func _dense_grid() -> void:
 		"cursor":{"visible":true, "x":199, "y":117}})
 
 
+func test_alternate_screen_reverses_immediately_after_ignored_scroll() -> void:
+	_check_reversal(0)
+
+
+func test_clamped_history_reverses_immediately_after_overshoot() -> void:
+	_check_reversal(5)
+
+
+func test_normal_history_reverses_without_skipping_retained_rows() -> void:
+	_check_reversal(21)
+
+
+func _check_reversal(available: int) -> void:
+	_seat()
+	_dense_grid()
+	var view := session.terminal_view
+	peer.frames.clear()
+	for y: int in [49, 14, 0]:
+		_key(KEY_PAGEUP, "", true)
+		check(view.monitor.window.position.y == y, "page through retained rows")
+	check(peer.frames.size() == 1 and str(peer.frames[0].lines) == "21", "request only the overflow")
+	# Alternate screens ignore the request. Normal screens return shifted rows,
+	# but never report how much of the request fit in scrollback.
+	if available:
+		var rows := []
+		for y in 120:
+			var cells := []
+			cells.resize(200)
+			cells.fill({"text":str((y - available + 120) % 10), "width":1, "flags":0, "fg":null, "bg":null})
+			rows.append({"index":y, "cells":cells})
+		view.receive({"type":"desk.terminal.rows", "seq":2, "rows":rows, "cursor":{"visible":false}})
+	peer.frames.clear()
+	var down := InputEventMouseButton.new()
+	down.pressed = true
+	down.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	desk.handle(down)
+	check(view.monitor.window.position.y == 3 and peer.frames.is_empty(), "first notch moves three rows immediately")
+	for tick in 27:
+		desk.handle(down)
+	check(view.monitor.window.position.y == 84 and peer.frames.is_empty(), "reach the last retained row without double scrolling")
+	_key(KEY_PAGEDOWN, "", true)
+	check(peer.frames.size() == 1 and str(peer.frames[0].lines) == "-35", "host clamps the remaining page to live output")
+	session.free()
+
+
 func test_monitor_navigation_stays_local_until_history_and_follows_dictation() -> void:
 	_seat()
 	desk.begin()
@@ -195,7 +240,7 @@ func test_monitor_navigation_stays_local_until_history_and_follows_dictation() -
 	_key(KEY_PAGEUP, "", true)
 	check(peer.frames.size() == 1 and str(peer.frames[-1].lines) == "24", "send just the overflow")
 	_key(KEY_PAGEDOWN, "", true)
-	check(str(peer.frames[-1].lines) == "-24" and crop.window.position.y == 11, "unwind history before local rows")
+	check(peer.frames.size() == 1 and crop.window.position.y == 35, "move a page in the retained history grid")
 	_key(KEY_END, "", true)
 	check(crop.window == initial and str(peer.frames[-1].get("lines")) == "0", "jump to live without submitting")
 	peer.frames.clear()
