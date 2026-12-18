@@ -23,6 +23,51 @@ func _select(key: String) -> void:
 	assert(false, "missing target: " + key)
 
 
+func _interrupt_visits(card: Card) -> void:
+	session.comfort.change("reduce_motion", false)
+	var start := controls.walk.body.global_position
+	for reason: String in ["escape", "settings", "card", "blur", "remap", "blocked", "replace", "parent", "stale", "disconnect", "reconnect"]:
+		_select("scout" if reason == "parent" else "lead00")
+		var target := controls.pointer.current
+		var approach := target.approach
+		_press(KEY_E, JOY_BUTTON_A)
+		controls.advance(.1)
+		match reason:
+			"escape": _press(KEY_ESCAPE, JOY_BUTTON_B)
+			"settings":
+				_click(Vector2.ZERO, MOUSE_BUTTON_MIDDLE)
+				assert(card.visible)
+				card.hide()
+			"card":
+				card.show()
+				card.hide()
+			"blur":
+				controls.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+				controls.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+			"remap":
+				assert(session.comfort.remap("interact", KEY_F))
+				assert(session.comfort.remap("interact", KEY_E))
+			"blocked": target.approach = target.desk.global_position
+			"replace":
+				roster.lead00.terminalId = "another"
+				_snapshot()
+			"parent":
+				roster.lead00.paneId = "moved"
+				_snapshot()
+			"stale": session.mirror.needs_snapshot = true
+			"disconnect": peer.state = Peer.State.STOPPED
+			"reconnect": peer.receive({"v":1, "type":"link.state", "state":"reconnecting"})
+		controls.advance(.6)
+		assert(not card.visible and controls.walk.standing and not controls.walk.moving, reason)
+		assert(controls.walk.body.global_position == start and peer.frames.is_empty(), reason)
+		assert(not controls.pointer.active and session.focused_agent_key.is_empty(), reason)
+		target.approach = approach
+		peer.state = Peer.State.READY
+		peer.host_state = "connected"
+		_snapshot()
+	session.comfort.change("reduce_motion", true)
+
+
 func _visit_carrel(desk: Node3D) -> void:
 	var walk := controls.walk
 	var eye := walk.eye
@@ -110,6 +155,7 @@ func _run() -> void:
 		controls.advance(1.0 / 60)
 	var eye := controls.walk.eye
 	var panel := loader.world.get_node("lift_panel") as Node3D
+	_interrupt_visits(card)
 	for key: Key in [KEY_ENTER, KEY_E]:
 		controls.pointer.select(null)
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
