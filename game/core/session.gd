@@ -10,6 +10,7 @@ var mirror := link.mirror
 var focused_agent_key := ""
 var desk_agent_key := ""
 var reduced_motion := false
+var graphics := preload("res://core/settings/presets.gd").new()
 var terminal_view := SubViewport.new()
 var _launcher: Launcher
 

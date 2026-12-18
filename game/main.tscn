@@ -2,6 +2,7 @@
 
 [ext_resource type="Script" path="res://main.gd" id="1_main"]
 [ext_resource type="Script" path="res://core/world_loader.gd" id="2_world"]
+[ext_resource type="Script" path="res://core/settings/graphics_card.gd" id="graphics"]
 
 [node name="Main" type="Node"]
 script = ExtResource("1_main")
@@ -9,3 +10,7 @@ script = ExtResource("1_main")
 [node name="WorldLoader" type="Node3D" parent="."]
 script = ExtResource("2_world")
 initial_world = &"testbench"
+
+[node name="Graphics" type="CanvasLayer" parent="."]
+visible = false
+script = ExtResource("graphics")

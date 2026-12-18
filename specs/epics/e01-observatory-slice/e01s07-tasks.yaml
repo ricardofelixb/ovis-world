@@ -11,7 +11,7 @@ tasks:
     description: "Graphics presets as data with persistence"
     verify: "tools/godot-test.sh game/tests/settings"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [performance, portability]
