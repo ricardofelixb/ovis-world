@@ -31,8 +31,8 @@ func _start() -> void:
 	session.link.receive({"v":1, "type":"link.state", "state":"connected"})
 	session.link.receive({"v":1, "type":"world.snapshot", "rev":1, "machines":{}, "agents":{
 		"a":{"attention":"working"}, "helper":{"attention":"working", "parentKey":"a"},
-		"b":{"attention":"working"}, "orphan":{"attention":"working", "helper":true},
-		"away":{"attention":"working", "species":"crab"}}})
+		"b":{"attention":"working", "paneName":"/private/path", "label":"Atlas"}, "orphan":{"attention":"working", "helper":true},
+		"away":{"attention":"working", "species":"crab", "paneName":"Studio p2", "label":"Other"}}})
 
 
 func _put(key: String, fields: Dictionary) -> Dictionary:
@@ -59,7 +59,7 @@ func test_simultaneous_cues_use_each_desk_and_only_caption_off_floor() -> void:
 	sound.position.x = 2
 	_patch([_put("a", {"needsYou":true}), _put("away", {"needsYou":true}), _put("b", {"needsYou":true})])
 	check(cues == ["attention_bell", "attention_bell"], "only two desks on this floor")
-	check(captions.count("[bell] Crab needs you") == 1, "keep off-floor attention caption")
+	check(captions.count("[bell] Studio p2 needs you") == 1, "keep off-floor attention caption")
 	var bells := _positions("attention_bell")
 	check(desks.a.global_position + Vector3.UP in bells, "lead bell at its desk")
 	check(desks.b.global_position + Vector3.UP in bells, "second bell must not move the first")
@@ -67,7 +67,7 @@ func test_simultaneous_cues_use_each_desk_and_only_caption_off_floor() -> void:
 	var done := {"needsYou":false, "attention":"done"}
 	_patch([_put("b", done), _put("away", done)])
 	check(cues.count("completion_chirp") == 1, "no off-floor chirp")
-	check(captions.count("[chirp] Crab finished") == 1, "keep off-floor completion caption")
+	check(captions.count("[chirp] Studio p2 finished") == 1, "keep off-floor completion caption")
 	check(desks.b.global_position + Vector3.UP in _positions("completion_chirp"), "use the new desk position")
 	room.free()
 
@@ -114,7 +114,7 @@ func test_only_final_live_transitions_in_a_patch_sound_once() -> void:
 	_patch([done, done, _put("a", {"needsYou":true}),
 		{"op":"remove", "collection":"agents", "key":"a"}, _put("away", {"needsYou":true})])
 	check(cues == ["completion_chirp"], "one completion despite repeated puts")
-	check(captions == ["[chirp] Sheep finished", "[bell] Crab needs you"], "skip removed agents and continue")
+	check(captions == ["[chirp] Atlas finished", "[bell] Studio p2 needs you"], "skip removed agents and continue")
 	room.free()
 
 
@@ -142,7 +142,7 @@ func test_disappearing_desk_is_not_the_single_desk_fallback() -> void:
 	_start()
 	desks.a.free()
 	_patch([_put("a", {"needsYou":true})])
-	check(cues.is_empty() and captions == ["[bell] Sheep needs you"], "lost desk is caption-only")
+	check(cues.is_empty() and captions == ["[bell] Agent needs you"], "lost desk is caption-only")
 	sound.desk_for_agent = Callable()
 	_patch([_put("b", {"needsYou":true})])
 	check(cues == ["attention_bell"], "unset resolver keeps the mounted desk audible")
