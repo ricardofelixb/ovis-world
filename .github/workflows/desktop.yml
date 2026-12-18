@@ -68,6 +68,15 @@ jobs:
           persist-credentials: false
           lfs: false
 
+      - name: Fetch companion test fixtures
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git lfs install --local --skip-repo
+          git -c credential.https://github.com.helper='!gh auth git-credential' \
+            lfs pull --include='companion/**' --exclude='' origin
+
       - name: Install Bun 1.4.5
         shell: bash
         run: |
