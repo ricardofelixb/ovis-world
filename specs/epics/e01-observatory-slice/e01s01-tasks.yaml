@@ -27,7 +27,7 @@ tasks:
     description: "Headless GDScript test runner with self-test"
     verify: "tools/godot-test.sh game/tests/selftest"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [foundation, tooling]
