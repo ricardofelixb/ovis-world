@@ -42,6 +42,7 @@ export interface AgentRecord {
   mood: Mood;
   attention: KnownStatus;
   finish: SeenFinish | null;
+  finishSeen?: true;
   needsYou: boolean;
   pendingPrompt: boolean;
   parentKey: string | null;
@@ -93,31 +94,49 @@ export function emptyWorld(): WorldModel {
 }
 
 function statusOf(word: string, pendingPrompt: boolean, turn?: number, labels?: RosterRow["labels"]) {
-  const attention = knownStatus(shownStatusOfWord(word, turn, labels));
+  const status = knownStatus(shownStatusOfWord(word, turn, labels));
+  // The pinned lookup uses an ordinary object. Prototype names aren't statuses.
+  const attention = typeof status === "string" ? status : "unknown";
   return { attention, mood: moodOf(attention), pendingPrompt, needsYou: pendingPrompt || attention === "blocked" };
 }
 
-function agentOf(machine: MachineRoster, row: RosterRow): AgentRecord {
+function retainSeen(next: AgentRecord, previous?: AgentRecord) {
+  const { finish } = next;
+  if (finish && previous?.finishSeen && previous.finish?.id === finish.id
+    && seenFinishKey(finish) === seenFinishKey(previous.finish)) {
+    next.finishSeen = true;
+    if (next.attention === "done") Object.assign(next, statusOf("idle", next.pendingPrompt));
+  } else delete next.finishSeen;
+  return next;
+}
+
+function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["agents"]): AgentRecord {
   const { paneId, terminalId, workspaceId, session, target, targetRefusal } = row;
   const id = row.conversationId ?? (session?.kind === "id" ? session.value : undefined);
   const confirmed = id?.trim() && target?.machineId === machine.id && target.paneId === paneId
     && target.binding.trim() && !targetRefusal ? target : null;
   const keyKind = confirmed ? "conv" : "term";
-  return {
-    key: `${keyKind}:${machine.id}:${confirmed ? id : paneId}`, keyKind,
+  const key = `${keyKind}:${machine.id}:${confirmed ? id : paneId}`;
+  const previous = agents[key];
+  const same = previous?.freshness === "live" && previous.paneId === paneId && previous.terminalId === terminalId
+    && previous.target?.binding === confirmed?.binding;
+  const pending = row.pendingPrompt ?? (same && previous.pendingPrompt);
+  const agent: AgentRecord = {
+    key, keyKind,
     machineId: machine.id, workspaceId, paneId, terminalId, agentKind: row.agent,
     species: speciesOf(row.agent, row.provider),
     label: confirmed ? row.label ?? row.agent ?? id! : "Terminal",
     target: confirmed && { machineId: machine.id, paneId, binding: confirmed.binding },
     refusal: targetRefusal && { code: targetRefusal.code, message: targetRefusal.message },
-    ...statusOf(row.status, !!row.pendingPrompt, row.turn, row.labels),
+    ...statusOf(row.status, pending, row.turn, row.labels),
     finish: seenFinishBody({ pc: machine.id, pane: paneId, epoch: row.finish_epoch, id: row.finish_id }),
     freshness: "live", parentKey: null, helpers: [],
     capabilities: {
-      send: !!confirmed && !!machine.drive && !row.pendingPrompt, view: !!machine.observeAck, seen: true,
+      send: !!confirmed && !!machine.drive && !pending, view: !!machine.observeAck, seen: true,
       speak: !!machine.speechReachable, dictate: !!machine.voiceConfigured,
     },
   };
+  return same && !row.labels ? retainSeen(agent, previous) : agent;
 }
 
 function changes(before: WorldModel, after: WorldModel): Patch {
@@ -157,19 +176,22 @@ function replaceRoster(model: WorldModel, machine: MachineRoster, at: number) {
     id, name, state, drive: online && !!machine.drive, freshness: online ? "live" : "stale",
     attention: "unknown", workspaces: {},
   };
+  const next = online ? machine.rows.map(row => agentOf(machine, row, model.agents)) : [];
+  const present = new Set(next.map(agent => agent.key));
   for (const agent of Object.values(model.agents)) {
-    if (agent.machineId !== id) continue;
+    if (agent.machineId !== id || present.has(agent.key)) continue;
     if (!online) model.agents[agent.key] = unavailable(agent);
     else if (agent.keyKind === "term" || agent.freshness === "stale") delete model.agents[agent.key];
     else if (agent.freshness === "live") model.agents[agent.key] = unavailable(agent, at);
   }
   if (!online) return;
-  const byPane = new Map<string, AgentRecord>();
-  for (const row of machine.rows) {
-    const agent = agentOf(machine, row);
-    byPane.set(row.paneId, agent);
-    model.agents[agent.key] = agent;
-  }
+  for (const agent of next) model.agents[agent.key] = agent;
+  linkHelpers(machine, next);
+  rollup(model, id);
+}
+
+function linkHelpers(machine: MachineRoster, agents: AgentRecord[]) {
+  const byPane = new Map(agents.map(agent => [agent.paneId, agent]));
   for (const row of machine.rows) {
     const parent = row.parent_pane_id && byPane.get(row.parent_pane_id);
     if (!parent || parent.paneId === row.paneId) continue;
@@ -177,16 +199,17 @@ function replaceRoster(model: WorldModel, machine: MachineRoster, at: number) {
     child.parentKey = parent.key;
     parent.helpers.push(child.key);
   }
-  rollup(model, id);
 }
 
-function update(agent: AgentRecord, machine: MachineRecord, ev: Extract<OvisEvent, { kind: "seen" | "prompt" | "frame" }>): AgentRecord {
+type AttentionEvent = Extract<OvisEvent, { kind: "seen" | "prompt" | "frame" }>;
+
+function update(agent: AgentRecord, machine: MachineRecord, ev: AttentionEvent): AgentRecord {
   if (agent.freshness !== "live") return agent;
   if (ev.kind === "seen") {
     const { finish } = agent;
     if (finish && agent.attention === "done" && ev.finishes.some(f =>
       f.id >= finish.id && seenFinishKey(f) === seenFinishKey(finish))) {
-      return { ...agent, ...statusOf("idle", agent.pendingPrompt) };
+      return { ...agent, ...statusOf("idle", agent.pendingPrompt), finishSeen: true };
     }
     return agent;
   }
@@ -199,25 +222,26 @@ function update(agent: AgentRecord, machine: MachineRecord, ev: Extract<OvisEven
   const frame = ev.frame;
   if (frame.pane_id !== agent.paneId) return agent;
   const finish = seenFinishBody({ pc: machine.id, pane: agent.paneId, epoch: frame.finish_epoch, id: frame.finish_id });
-  return { ...agent, ...statusOf(frame.agent_status, agent.pendingPrompt), finish };
+  return retainSeen({ ...agent, ...statusOf(frame.agent_status, agent.pendingPrompt), finish }, agent);
 }
 
 export function reduce(before: WorldModel, ev: OvisEvent): { model: WorldModel; patch: Patch } {
-  const model = ev.kind === "snapshot" ? emptyWorld() : {
+  const gap = ev.baseRev !== undefined && ev.baseRev !== before.rev;
+  const model = ev.kind === "snapshot" && !gap ? emptyWorld() : {
     ...before, agents: { ...before.agents }, machines: { ...before.machines },
   };
   model.rev = before.rev + 1;
   for (const agent of Object.values(model.agents)) {
     if (agent.awayUntil !== undefined && ev.at >= agent.awayUntil) delete model.agents[agent.key];
   }
-  if (ev.kind === "snapshot") {
-    for (const machine of ev.machines) replaceRoster(model, machine, ev.at);
-  } else if (ev.kind === "drop" || ev.kind === "missed" || (ev.baseRev !== undefined && ev.baseRev !== before.rev)) {
+  if (gap || ev.kind === "drop" || ev.kind === "missed") {
     model.needsSnapshot = true;
     for (const agent of Object.values(model.agents)) model.agents[agent.key] = unavailable(agent);
     for (const pc of Object.values(model.machines)) {
       model.machines[pc.id] = { ...pc, drive: false, freshness: "stale", attention: "unknown", workspaces: {} };
     }
+  } else if (ev.kind === "snapshot") {
+    for (const machine of ev.machines) replaceRoster(model, machine, ev.at);
   } else if (!model.needsSnapshot && ev.kind === "roster") {
     replaceRoster(model, ev.machine, ev.at);
   } else if (!model.needsSnapshot && (ev.kind === "seen" || ev.kind === "prompt" || ev.kind === "frame")) {
