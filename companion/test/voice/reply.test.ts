@@ -42,7 +42,7 @@ test("a repeated World prompt speaks only its new final answer, in bounded sente
   expect(f.requests).toEqual(["Blue.", "a".repeat(999), "🌟"]);
   expect(f.captions.filter(c => c.final).map(c => c.text)).toEqual(f.requests);
   expect(f.packets.map(p => [p.readUInt32LE(), p.readUInt32LE(4), p.readUInt32LE(8), p.readUInt32LE(12), p.length])).toEqual(
-    f.captions.filter(c => c.final).map(c => [1, c.sentence_id, 0, 2, 496]));
+    f.captions.filter(c => c.final).map(c => [1, Number(c.sentence_id), 0, 2, 496]));
 });
 
 test("a watch streams complete sentences without replaying reset, thought or final text", async () => {

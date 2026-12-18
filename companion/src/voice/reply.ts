@@ -75,6 +75,7 @@ export async function prepareReply(session: SessionHandle, host: OvisTransport, 
   return async () => {
     if (owner.aborted) return;
     if (!base || base.source === "scrollback") return fallback();
+    const history = base.history_id;
     const scope = new AbortController();
     const signal = AbortSignal.any([scope.signal, owner, AbortSignal.timeout(300000)]);
     let preview = "", spoken = "", finished = false, working = agent.attention === "working";
@@ -90,7 +91,7 @@ export async function prepareReply(session: SessionHandle, host: OvisTransport, 
         if (f.type === "pane-status") working = f.agent_status === "working";
         if (f.type !== "conversation-delta" || !reply_stream || f.kind === "thinking") continue;
         const snapshot = f.claude_preview ?? f.codex_preview;
-        if (snapshot && snapshot.history_id !== base.history_id) continue;
+        if (snapshot && snapshot.history_id !== history) continue;
         if ((f.reset && !f.final) || f.resync) preview = "";
         preview = snapshot?.text ?? preview + (f.delta ?? "");
         finished = !!f.final;
@@ -104,7 +105,7 @@ export async function prepareReply(session: SessionHandle, host: OvisTransport, 
         const index = page.turns.findLastIndex(t => t.role === "user");
         const question = page.turns[index];
         const old = base.turns.findLast(t => t.role === "user");
-        if (question && (!old || question.ts !== old.ts || textOf(question) !== textOf(old) || page.turns.length > base.turns.length)) {
+        if (question && (!old || question.ts !== old.ts || textOf(question) !== textOf(old))) {
           if (textOf(question) !== msg.text.trim() || question.parts.some(p => p.kind !== "text")) return;
           const answer = page.turns[index + 1];
           const last = answer?.parts.at(-1);

@@ -1,11 +1,12 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { Send, startIpc } from "./server";
 import type { OvisEvent, WorldModel } from "../model";
+import { prepareReply } from "../voice/reply";
 import { confirmedSender } from "../ovis/send";
 import { dictation, type VoiceConfig } from "../voice/dictation";
 
 export function deskCard(config: Parameters<typeof confirmedSender>[0], voiceConfig: VoiceConfig,
-  send: Send, signal: AbortSignal, world: () => WorldModel, publish: (event: OvisEvent) => void) {
+  send: Send, signal: AbortSignal, world: () => WorldModel, publish: (event: OvisEvent) => void, binary: (packet: Buffer) => void) {
   const sender = confirmedSender(config, signal);
   let voice: Awaited<ReturnType<typeof dictation>> | undefined;
   function syncVoice() {
@@ -16,6 +17,7 @@ export function deskCard(config: Parameters<typeof confirmedSender>[0], voiceCon
     if (Object.keys(world().agents).length) syncVoice();
     return value;
   });
+  let speech: AbortController | undefined;
   let focused = "";
   let scope: AbortController | undefined;
   const current = () => world().agents[focused];
@@ -41,6 +43,7 @@ export function deskCard(config: Parameters<typeof confirmedSender>[0], voiceCon
   }
 
   function focus(key: string | null) {
+    speech?.abort();
     scope?.abort();
     voice?.cancel();
     focused = key ?? "";
@@ -54,10 +57,30 @@ export function deskCard(config: Parameters<typeof confirmedSender>[0], voiceCon
       const agent = current();
       if (voice && !voice.reason && agent?.freshness === "live" && !agent.pendingPrompt && !agent.helper) void voice.take(msg.id, msg.wav);
       else send({ type: "voice.end", clip_id: msg.id, error: voice?.reason || "Couldn't transcribe that" });
+    } else if (msg.type === "speech.stop") {
+      if (msg.agent_key === focused) speech?.abort();
     } else if (msg.type === "send.confirmed") {
       const selection = scope;
-      void sender.confirm(msg, () => selection === scope ? current() : undefined).then(result => { if (result) send(result); });
+      const playback = new AbortController();
+      let begin: Awaited<ReturnType<typeof prepareReply>> | undefined;
+      void sender.confirm(msg, () => selection === scope ? current() : undefined, async (agent, session, host) => {
+        if (selection !== scope || !selection) return;
+        if (msg.speak !== true) return;
+        begin = await prepareReply(session, host, agent, msg,
+          AbortSignal.any([signal, selection.signal, playback.signal]), send, binary);
+      }).then(result => {
+        if (!result) return;
+        send(result);
+        if (result.outcome !== "sent" || selection !== scope) return;
+        speech?.abort();
+        speech = playback;
+        void begin?.();
+      });
     }
   };
-  return { focus, action, get enabled() { return !!voice && !voice.reason; } };
+  function syncSpeech() {
+    const agent = current();
+    if (!agent || agent.freshness !== "live" || agent.helper || !agent.target) speech?.abort();
+  }
+  return { focus, action, syncSpeech, get enabled() { return !!voice && !voice.reason; } };
 }

@@ -1,4 +1,5 @@
 import { createHttpTransport, createNativeClient, isOvisError, type HttpTransportOptions, type OvisTransport } from "@ovis/sdk/core";
+import type { SessionHandle } from "@ovis/sdk/sessions";
 import { requestJson } from "@ovis/sdk/transport";
 import type { HealthAuth } from "@ovis/protocol/access";
 import type { AgentRecord } from "../model";
@@ -9,6 +10,7 @@ export interface Confirmation {
   agent_key: string;
   target_binding: string;
   text: string;
+  speak?: boolean;
 }
 
 export async function canDrive(transport: OvisTransport, signal: AbortSignal) {
@@ -32,7 +34,8 @@ export function confirmedSender(config: HttpTransportOptions, owner: AbortSignal
     return { question, options, reason, pending: !!state.prompt };
   }
 
-  async function confirm(msg: Confirmation, current: () => AgentRecord | undefined) {
+  async function confirm(msg: Confirmation, current: () => AgentRecord | undefined,
+    beforeSend?: (agent: AgentRecord, session: SessionHandle, host: OvisTransport) => Promise<void>) {
     const { confirm_id, agent_key, target_binding, text } = msg;
     if (msg.type !== "send.confirmed" || ![confirm_id, agent_key, target_binding, text].every(s => typeof s === "string" && s.trim())
       || consumed.has(confirm_id)) return;
@@ -62,6 +65,8 @@ export function confirmedSender(config: HttpTransportOptions, owner: AbortSignal
       }
       if (state.prompt !== null) return result("refused", "Answer in Ovis");
       if (state.restored) return result("refused", "Not sent: send or discard the held input first.");
+      await beforeSend?.(agent, session, transport);
+      if (!valid(current()) || signal.aborted) return changed();
       await session.send(text, { target: row.target, signal });
       return result("sent", "Sent");
     } catch (error) {
