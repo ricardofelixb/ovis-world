@@ -95,7 +95,11 @@ func _layout() -> void:
 
 
 func _select(number: int) -> void:
-	_selected = clampi(number, 1, _floors.size())
+	var next := clampi(number, 1, _floors.size())
+	if next != _selected:
+		_hover = 0
+		_failed = false
+	_selected = next
 	# Reveal the selection, then fill any empty space after a resize or removal.
 	_first = clampi(_first, _selected - _rows + 1, _selected)
 	_first = clampi(_first, 1, _floors.size() - _rows + 1)
@@ -143,7 +147,6 @@ func _toggle() -> void:
 
 
 func _navigate(event: InputEvent) -> void:
-	_hover = 0
 	var step := int(event.is_action_pressed("ui_down", true)) - int(event.is_action_pressed("ui_up", true))
 	if event is InputEventJoypadMotion:
 		if step == _tilt:
@@ -168,22 +171,23 @@ func _mouse(event: InputEventMouse) -> void:
 		_select(_selected + step)
 		return
 	var point := _plate.get_global_transform_with_canvas().affine_inverse() * event.position
-	if _hover:
-		_hover = 0
-		_plate.queue_redraw()
+	var hover := 0
 	for i in _rows:
-		if not _row(i).has_point(point):
+		var row := _row(i)
+		if not row.has_point(point):
 			continue
 		if _selected != _first + i:
 			_select(_first + i)
-		if preference and _star_box(_row(i)).has_point(point):
-			_hover = _selected
-			_plate.queue_redraw()
+		if preference and preference.can_star(_selected) and _star_box(row).has_point(point):
+			hover = _selected
 			if event.is_action_pressed("point"):
 				_toggle()
 		elif event.is_action_pressed("point"):
 			_choose()
-		return
+		break
+	if _hover != hover:
+		_hover = hover
+		_plate.queue_redraw()
 
 
 func _row(index: int) -> Rect2:
