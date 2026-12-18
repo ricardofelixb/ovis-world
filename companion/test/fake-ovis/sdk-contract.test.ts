@@ -1,0 +1,81 @@
+import { expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { connect } from "../../src/ovis/connect";
+import { startFakeOvis } from "./index";
+
+async function fixture(name: string, requireToken = false) {
+  const host = await startFakeOvis(name, { requireToken });
+  const dir = await mkdtemp(join(tmpdir(), "fake-ovis-"));
+  const env = { XDG_CONFIG_HOME: dir, OVIS_TOKEN: host.token };
+  async function configure(token_env?: string) {
+    await Bun.write(join(dir, "ovis-world/config.json"), JSON.stringify({ url: host.url, token_env }));
+    return connect("local", env);
+  }
+  return { ...host, configure, async [Symbol.asyncDispose]() {
+    await host.close();
+    await rm(dir, { recursive: true });
+  } };
+}
+
+test("the pinned SDK follows hc events without attaching or providing a token", async () => {
+  await using host = await fixture("night-shift");
+  const link = await host.configure();
+  if (link.state !== "connected") throw new Error(link.state);
+  expect(link.sessions.map(row => row.status).sort()).toEqual(["blocked", "done", "working"]);
+  await using stream = link.client.events();
+  const events = stream[Symbol.asyncIterator]();
+  const first = (await events.next()).value;
+  expect(first.kind).toBe("snapshot");
+  expect(first.features).not.toContain("watch");
+  host.advance(100);
+  for await (const event of stream) {
+    if (event.kind === "frame" && event.frame.type === "pane-status") {
+      expect(event.frame).toMatchObject({ pane_id: "p2", agent_status: "done", finish_id: 2 });
+      break;
+    }
+  }
+  expect((await link.client.sessions.list()).find(s => s.paneId === "p2")?.status).toBe("done");
+  expect(host.log.frames.filter(f => f.type !== "role")).toEqual([]);
+});
+
+test("only a configured credential unlocks the roster and event socket", async () => {
+  await using host = await fixture("unconfirmed-identity", true);
+  expect(await host.configure()).toEqual({ state: "Ovis needs a token" });
+  const link = await host.configure("OVIS_TOKEN");
+  if (link.state !== "connected") throw new Error(link.state);
+  expect(link.sessions[0]).toMatchObject({ target: null, targetRefusal: { code: "unconfirmed" } });
+  await using stream = link.client.events();
+  expect((await stream[Symbol.asyncIterator]().next()).value.kind).toBe("snapshot");
+  expect(JSON.stringify(host.log)).not.toContain(host.token!);
+});
+
+test("a targeted SDK send succeeds only until the pane changes conversation", async () => {
+  await using host = await fixture("session-switch");
+  const link = await host.configure();
+  if (link.state !== "connected") throw new Error(link.state);
+  const row = link.sessions[0]!;
+  const target = row.target!;
+  const session = link.client.sessions.get(row.paneId);
+  expect(await session.send("Map the sky", { target })).toMatchObject({ ok: true });
+  host.advance(100);
+  expect((await link.client.sessions.list())[0]?.target).not.toEqual(target);
+  await expect(session.send("Keep mapping", { target })).rejects.toMatchObject({ code: "pending_target_changed" });
+  const submissions = host.log.frames.filter(f => f.type === "submit");
+  expect(submissions.map(f => f.expected_target)).toEqual([target.binding, target.binding]);
+  expect(submissions.every(f => f.agent_only)).toBeTrue();
+});
+
+test("the SDK distinguishes refused sends from uncertain delivery", async () => {
+  await using host = await fixture("send-errors");
+  const link = await host.configure();
+  if (link.state !== "connected") throw new Error(link.state);
+  const row = link.sessions[0]!;
+  const session = link.client.sessions.get(row.paneId);
+  for (const [code, kind] of [["pending_target_changed", "conflict"], ["session_target_unsupported", "unsupported"], ["outcome_unknown", "outcome_unknown"]]) {
+    await expect(session.send("Map the sky", { target: row.target! })).rejects.toMatchObject({ code, kind });
+    host.advance(100);
+  }
+  expect(host.log.frames.filter(f => f.type === "submit")).toHaveLength(3);
+});
