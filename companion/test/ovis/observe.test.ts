@@ -8,10 +8,10 @@ async function until(done: () => boolean, ms = 500) {
   expect(done()).toBe(true);
 }
 
-const role = { type: "role", mode: "observe" };
-const attach = { type: "attach", pane_id: "p1", flow_control: "ack", cols: 120, rows: 36 };
-const ack = { type: "pty-ack", pane_id: "p1", stream_id: "1", offset: 19 };
-const detach = { type: "detach", pane_id: "p1" };
+const role = { type: "role", mode: "observe" } as const;
+const attach = { type: "attach", pane_id: "p1", flow_control: "ack", cols: 120, rows: 36 } as const;
+const ack = { type: "pty-ack", pane_id: "p1", stream_id: "1", offset: 19 } as const;
+const detach = { type: "detach", pane_id: "p1" } as const;
 
 async function setup(failParse = false) {
   const host = await startFakeOvis("night-shift", { manualRole: true, geometry: { cols: 200, rows: 50 } });
