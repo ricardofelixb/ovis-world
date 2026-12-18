@@ -22,4 +22,4 @@ async function check(voice: string, phrase: string, expected: RegExp) {
 }
 
 await check("en-us", "Good morning. Please open the window and close the door.", /window.*door/i);
-await check("es", "Buenos dias. Por favor, abre la ventana y cierra la puerta.", /ventana.*puerta/i);
+await check("es", "Buenos dias. Hoy es un dia muy bonito para caminar por el parque.", /bonito.*caminar.*parque/i);
