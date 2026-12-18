@@ -1,13 +1,20 @@
 import { isDeepStrictEqual } from "node:util";
-import type { Send } from "../ipc/server";
-import { newEngine, type GhosttyRun } from "../ovis/ghostty";
+import { newEngine, type EngineCursor, type GhosttyRun } from "../ovis/ghostty";
 
-const blank = { text: "", width: 1, fg: null, bg: null, flags: 0 };
+type Cell = { text: string; width: number; fg: number | null; bg: number | null; flags: number };
+type Row = { index: number; cells: Cell[] };
+type Header = { agent_key: string; seq: number; cursor: EngineCursor };
+export type ScreenFrame =
+  | (Header & { type: "desk.terminal.grid"; cols: number; rows: number; cells: Cell[] })
+  | (Header & { type: "desk.terminal.rows"; rows: Row[] })
+  | { type: "desk.terminal.status"; agent_key: string; message: string };
+
+const blank: Cell = { text: "", width: 1, fg: null, bg: null, flags: 0 };
 function expand(cols: number, runs: GhosttyRun[]) {
-  const cells = Array(cols).fill(blank);
+  const cells = Array<Cell>(cols).fill(blank);
   for (const run of runs) {
-    const fg = run.fg && parseInt(run.fg.slice(1), 16);
-    const bg = run.bg && parseInt(run.bg.slice(1), 16);
+    const fg = run.fg ? parseInt(run.fg.slice(1), 16) : null;
+    const bg = run.bg ? parseInt(run.bg.slice(1), 16) : null;
     let x = run.x;
     for (const { text, wide } of run.cells) {
       cells[x++] = { text, width: wide ? 2 : 1, fg, bg, flags: run.flags };
@@ -28,7 +35,7 @@ export class TerminalScreen {
   private next = 0;
   private encoder = new TextEncoder();
 
-  constructor(private agent_key: string, private send: Send, private blocked = () => false) {}
+  constructor(private agent_key: string, private send: (frame: ScreenFrame) => void, private blocked = () => false) {}
 
   geometry(cols: number, rows: number) {
     if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || rows < 1 ||
@@ -65,22 +72,26 @@ export class TerminalScreen {
         this.next = performance.now() + 34;
         return this.schedule();
       }
-      const engine = this.engine!;
-      const { cols, rows, agent_key } = this;
-      const dirty: { index: number; cells: ReturnType<typeof expand> }[] = [];
-      const draw = (index: number, runs: GhosttyRun[]) => {
-        // Moving the cursor can invalidate a row without changing its cells.
-        if (!this.full && isDeepStrictEqual(this.previous[index], runs)) return;
-        this.previous[index] = runs;
-        dirty.push({ index, cells: expand(cols, runs) });
-      };
-      if (this.full) engine.frameAll(draw);
-      else if (!engine.frame(draw)) return;
-      const header = { agent_key, seq: ++this.seq, cursor: engine.cursorState() };
-      this.next = performance.now() + 1000 / 30;
-      if (this.full) this.send({ ...header, type: "desk.terminal.grid", cols, rows, cells: dirty.flatMap(r => r.cells) });
-      else this.send({ ...header, type: "desk.terminal.rows", rows: dirty });
-      this.full = false;
+      this.flush();
     }, Math.max(0, Math.ceil(this.next - performance.now())));
+  }
+
+  private flush() {
+    const { engine, cols, rows, agent_key } = this;
+    if (!engine) return;
+    const dirty: Row[] = [];
+    const draw = (index: number, runs: GhosttyRun[]) => {
+      // Moving the cursor can invalidate a row without changing its cells.
+      if (!this.full && isDeepStrictEqual(this.previous[index], runs)) return;
+      this.previous[index] = runs;
+      dirty.push({ index, cells: expand(cols, runs) });
+    };
+    if (this.full) engine.frameAll(draw);
+    else if (!engine.frame(draw)) return;
+    const header = { agent_key, seq: ++this.seq, cursor: engine.cursorState() };
+    this.next = performance.now() + 1000 / 30;
+    if (this.full) this.send({ ...header, type: "desk.terminal.grid", cols, rows, cells: dirty.flatMap(r => r.cells) });
+    else this.send({ ...header, type: "desk.terminal.rows", rows: dirty });
+    this.full = false;
   }
 }
