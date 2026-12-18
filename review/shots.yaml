@@ -23,6 +23,23 @@ suites:
     - {id: arrival, camera: shot_arrival, time: 23, weather: rain, fixture: empty}
   close-ups:
     - {id: desk, camera: shot_desk, time: 23, weather: clear, fixture: desk}
+  sheep-turntable:
+    - {id: front, camera: shot_front, time: 12, weather: clear, fixture: sheep}
+    - {id: quarter, camera: shot_quarter, time: 12, weather: clear, fixture: sheep}
+    - {id: profile, camera: shot_profile, time: 12, weather: clear, fixture: sheep}
+    - {id: back, camera: shot_back, time: 12, weather: clear, fixture: sheep}
+    - {id: face, camera: shot_face, time: 12, weather: clear, fixture: sheep}
+    - {id: hoof, camera: shot_hoof, time: 12, weather: clear, fixture: sheep}
+    - {id: front-lamp, camera: shot_front, time: 23, weather: clear, fixture: sheep}
+    - {id: quarter-lamp, camera: shot_quarter, time: 23, weather: clear, fixture: sheep}
+    - {id: profile-lamp, camera: shot_profile, time: 23, weather: clear, fixture: sheep}
+    - {id: back-lamp, camera: shot_back, time: 23, weather: clear, fixture: sheep}
+    - {id: face-lamp, camera: shot_face, time: 23, weather: clear, fixture: sheep}
+    - {id: hoof-lamp, camera: shot_hoof, time: 23, weather: clear, fixture: sheep}
+    - {id: distance, camera: shot_distance, time: 12, weather: clear, fixture: sheep}
+    - {id: expressions, camera: shot_expressions, time: 12, weather: clear, fixture: sheep}
+    - {id: raised, camera: shot_raised, time: 12, weather: clear, fixture: sheep}
+    - {id: turned, camera: shot_turned, time: 12, weather: clear, fixture: sheep}
   legibility:
     - {id: day, camera: shot_guest_stool, time: 12, weather: clear, fixture: desk}
     - {id: night, camera: shot_guest_stool, time: 23, weather: clear, fixture: desk}
