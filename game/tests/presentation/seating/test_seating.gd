@@ -32,3 +32,32 @@ func test_twelve_desks_per_floor_across_all_machines_and_workspaces() -> void:
 	check(seats.location("missing") == Vector2i.ZERO, "no address for unknown agent")
 	check(seats.occupant(1, 13) == "" and seats.occupant(2, 0) == "", "desks never wrap")
 	check(seats.occupant(0, 1) == "" and seats.occupant(4, 1) == "", "no such floor")
+
+
+func test_helpers_share_the_top_reachable_desk_even_with_broken_parent_links() -> void:
+	var agents := {
+		"top": {"machineId": "pc", "workspaceId": "a", "parentKey": null},
+		"middle": {"machineId": "pc", "workspaceId": "b", "parentKey": "top"},
+		"bottom": {"machineId": "pc", "parentKey": "middle"},
+		"remote": {"machineId": "other", "parentKey": "top"},
+		"orphan": {"machineId": "pc", "helper": true, "parentKey": "missing"},
+		"self": {"machineId": "pc", "parentKey": "self"},
+		"cycle-b": {"machineId": "pc", "parentKey": "cycle-a"},
+		"cycle-a": {"machineId": "pc", "parentKey": "cycle-b"},
+		"branch": {"machineId": "pc", "parentKey": "cycle-b"},
+	}
+	var before := agents.duplicate(true)
+	var seats := Seating.new()
+	seats.reconcile(agents)
+	check(agents == before, "display grouping does not change the mirror")
+	for lead: String in ["top", "remote", "orphan", "self", "cycle-a"]:
+		var address := seats.location(lead)
+		check(seats.lead_for(lead) == lead and seats.occupant(address.x, address.y) == lead, lead)
+	check(seats.helpers("top") == ["bottom", "middle"], "flatten helpers across workspaces")
+	check(seats.helpers("cycle-a") == ["branch", "cycle-b"], "one deterministic lead per cycle")
+	check(seats.lead_for("bottom") == "top" and seats.location("bottom") == seats.location("top"), "shared address")
+	check(seats.helpers("middle").is_empty() and seats.occupant(1, 6) == "", "helpers take no desks")
+	check(seats.lead_for("missing") == "" and seats.helpers("missing").is_empty(), "unknown key")
+	agents.erase("top")
+	seats.reconcile(agents)
+	check(seats.helpers("top").is_empty() and seats.helpers("middle") == ["bottom"], "promote orphan")
