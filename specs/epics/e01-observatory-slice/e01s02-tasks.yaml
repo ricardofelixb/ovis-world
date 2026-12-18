@@ -27,7 +27,7 @@ tasks:
     description: "Import boundary: only companion/src/ovis imports @ovis/*"
     verify: "bun test --cwd companion test/boundaries.test.ts"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [ovis-integration, testing]

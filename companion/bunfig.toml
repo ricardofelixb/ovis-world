@@ -1,0 +1,4 @@
+[test]
+# The pinned workspace ships its own tests, outside World's test suite.
+root = "test"
+preload = ["./test/verify-ovis.ts"]
