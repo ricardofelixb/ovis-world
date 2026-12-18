@@ -3,6 +3,7 @@ extends Node3D
 signal cue_played(stem: String, caption: String)
 
 const SessionState = preload("res://core/session.gd")
+const Board = preload("res://core/presentation/operations_board.gd")
 const Cast = preload("res://characters/cast/cast.gd")
 const Contract = preload("res://core/world_contract.gd")
 const SOUND_LAYER := 1 << 16
@@ -190,7 +191,9 @@ func on_model_patch(patch: Dictionary) -> void:
 	var agents := link.mirror.agents
 	if patch.type in ["world.patch", "world.snapshot"]:
 		if live and patch.type == "world.patch":
-			for i in _flips:
+			# Flips are anonymous. Never let helper rows or summaries add voices.
+			var ops: Array = patch.ops
+			for i in mini(_flips, _lead_flips(ops, agents)):
 				_play("split_flap", "[board] updated")
 			for op: Dictionary in patch.ops:
 				if op.collection != "agents" or op.op != "put":
@@ -211,6 +214,30 @@ func on_model_patch(patch: Dictionary) -> void:
 		_terminal(patch)
 
 
+func _lead_flips(ops: Array, agents: Dictionary) -> int:
+	if not _flips:
+		return 0
+	var changed := {}
+	for op: Dictionary in ops:
+		if op.collection != "agents" or changed.has(op.key):
+			continue
+		var before: Dictionary = _previous.get(op.key, {})
+		var current: Dictionary = agents.get(op.key, {})
+		if not _lead(before) or not _lead(current):
+			continue
+		if Board.agent_label(before) != Board.agent_label(current):
+			changed[op.key] = true
+		for field: String in ["attention", "needsYou", "pendingPrompt", "workspaceLabel", "machineId"]:
+			if before.get(field) != current.get(field):
+				changed[op.key] = true
+				break
+	return changed.size()
+
+
+static func _lead(agent: Dictionary) -> bool:
+	return not agent.is_empty() and not Board._helper(agent) and agent.get("freshness", "live") == "live"
+
+
 func _terminal(frame: Dictionary) -> void:
 	var key := _session.focused_agent_key
 	# Session has already followed a handoff by the time we see the status.
@@ -218,12 +245,12 @@ func _terminal(frame: Dictionary) -> void:
 		return
 	var agent: Dictionary = _session.mirror.agents.get(key, {})
 	var working: bool = agent.get("attention") == "working" and not agent.get("needsYou", false)
-	if _keys.stroke(frame) and working and agent.get("freshness", "live") == "live":
+	if _lead(agent) and _keys.stroke(frame) and working:
 		_play("key_%d" % randi_range(1, 4), "", key)
 
 
 func _transition(key: String, before: Dictionary, agent: Dictionary) -> void:
-	if before.get("freshness", "live") != "live" or agent.get("freshness", "live") != "live":
+	if not _lead(before) or not _lead(agent):
 		return
 	var species := StringName(str(agent.get("species", "sheep")))
 	var who := String(species).capitalize() if species in Cast.EYE_DEPTH else "Sheep"
