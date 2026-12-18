@@ -46,18 +46,24 @@ async function choices(transport: OvisTransport, machine: Machine, signal: Abort
 export type HireMachine = Awaited<ReturnType<typeof choices>>;
 export type Selection = { machine_id: string; workspace_id: string; kind: string; first_message?: string };
 
-export async function hireCatalog(transport: OvisTransport, world: () => WorldModel, signal: AbortSignal, target?: string) {
+async function driveMachines(transport: OvisTransport, world: () => WorldModel, signal: AbortSignal) {
   try {
     if (!await canDrive(transport, signal)) return { machines: [], error: "denied" };
     const { machines } = await requestJson<MachineRoster>(transport, "/api/machines", { method: "GET", signal });
-    const eligible = machines.filter(m => (!target || m.id === target) && m.enabled && m.state === "connected" && drivenHere(m) && live(world(), m.id));
-    const results = await Promise.all(eligible.map(m => choices(transport, m, signal).catch(() => null)));
-    const available = results.filter((m): m is HireMachine => m !== null && live(world(), m.id));
-    return available.length || !results.length ? { machines: available } : { machines: [], error: "unavailable" };
+    return { machines: machines.filter(m => m.enabled && m.state === "connected" && drivenHere(m) && live(world(), m.id)) };
   } catch (error) {
     const denied = isOvisError(error) && (error.kind === "unauthorized" || error.kind === "forbidden");
     return { machines: [], error: denied ? "denied" : "unavailable" };
   }
+}
+
+export async function hireCatalog(transport: OvisTransport, world: () => WorldModel, signal: AbortSignal, target?: string) {
+  const roster = await driveMachines(transport, world, signal);
+  const eligible = roster.machines.filter(m => !target || m.id === target);
+  const results = await Promise.all(eligible.map(m => choices(transport, m, signal).catch(() => null)));
+  const machines = results.filter((m): m is HireMachine => m !== null && live(world(), m.id));
+  if (!machines.length && results.length) return { machines, error: "unavailable" };
+  return { machines, error: roster.error };
 }
 
 function messageState(message: TabCreated["first_message"]) {
@@ -82,8 +88,11 @@ export async function createHire(transport: OvisTransport, world: () => WorldMod
   if (!current || current.name !== selected.name ||
       !current.workspaces.some(w => w.id === workspace_id && w.name === workspace.name) ||
       !current.agents.some(a => a.kind === kind && a.label === agent.label)) return { status: catalog.error ?? "unavailable" };
-  if (!await canDrive(transport, signal).catch(() => false)) return { status: "denied" };
-  if (signal.aborted || !live(world(), machine_id)) return { status: "unavailable" };
+  // Remote reads can outlast a change of role or a machine disconnect.
+  const roster = await driveMachines(transport, world, signal);
+  if (signal.aborted || !roster.machines.some(m => m.id === machine_id && displayName(m.name, "Machine") === selected.name)) {
+    return { status: roster.error ?? "unavailable" };
+  }
 
   // From dispatch onward a lost reply may mean a surviving tab. Never retry.
   const unknown = { status: "unknown", ...(first_message && { message_state: "unknown" }) };
