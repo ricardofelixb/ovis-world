@@ -1,0 +1,14 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://decor/finishes/oak_color.res" id="1_color"]
+[ext_resource type="Texture2D" path="res://decor/finishes/oak_normal.res" id="2_normal"]
+
+[resource]
+resource_name = "Smoked oak · matte oil"
+albedo_texture = ExtResource("1_color")
+roughness_texture = ExtResource("1_color")
+roughness_texture_channel = 3
+normal_enabled = true
+normal_texture = ExtResource("2_normal")
+uv1_scale = Vector3(0.34722222, 0.69444444, 1)
+texture_filter = 5
