@@ -43,6 +43,8 @@ export interface AgentRecord {
   attention: KnownStatus;
   finish: SeenFinish | null;
   finishSeen?: true;
+  // At rest the seen label overrides both idle and done for this turn.
+  restFromLabel?: true;
   needsYou: boolean;
   pendingPrompt: boolean;
   parentKey: string | null;
@@ -143,7 +145,9 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
       speak: !!machine.speechReachable, dictate: !!machine.voiceConfigured,
     },
   };
-  return same && seenTurnOf(row.labels) === null ? retainSeen(agent, previous) : agent;
+  if (seenTurnOf(row.labels) === null) return same ? retainSeen(agent, previous) : agent;
+  if (row.status === "idle" || row.status === "done") agent.restFromLabel = true;
+  return agent;
 }
 
 function changes(before: WorldModel, after: WorldModel): Patch {
@@ -228,8 +232,16 @@ function update(agent: AgentRecord, machine: MachineRecord, ev: AttentionEvent):
   }
   const frame = ev.frame;
   if (frame.pane_id !== agent.paneId) return agent;
+  // Frames don't carry turn labels. Reuse the protocol's roster decision on
+  // repeats, including plan/context updates that omit the finish entirely.
+  const sameEpoch = frame.finish_epoch === undefined || frame.finish_epoch === agent.finish?.epoch;
+  const sameFinish = sameEpoch && (frame.finish_id === undefined || frame.finish_id === agent.finish?.id);
+  const atRest = frame.agent_status === "idle" || frame.agent_status === "done";
+  const sameStatus = frame.agent_status === agent.attention || (atRest && (agent.restFromLabel || agent.finishSeen));
+  if (sameFinish && sameStatus) return agent;
   const finish = seenFinishBody({ pc: machine.id, pane: agent.paneId, epoch: frame.finish_epoch, id: frame.finish_id });
-  return retainSeen({ ...agent, ...statusOf(frame.agent_status, agent.pendingPrompt), finish }, agent);
+  const { restFromLabel, ...next } = agent;
+  return retainSeen({ ...next, ...statusOf(frame.agent_status, agent.pendingPrompt), finish }, agent);
 }
 
 function updateAttention(model: WorldModel, ev: AttentionEvent) {
