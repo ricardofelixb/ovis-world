@@ -8,6 +8,11 @@ var parse_error: bool = false
 
 
 func _initialize() -> void:
+	# Scene tests need autoloads and the root viewport inside the tree.
+	_run.call_deferred()
+
+
+func _run() -> void:
 	run_directory(OS.get_cmdline_user_args()[0])
 	print("%d tests, %d failures" % [tests, failures])
 	if tests == 0:

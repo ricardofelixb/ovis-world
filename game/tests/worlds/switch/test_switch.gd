@@ -31,7 +31,7 @@ func test_cut_places_user_and_refusal_keeps_current_world() -> void:
 	loader.switch_to(&"testbench")
 	check(ready_worlds.size() == 2 and not first.is_inside_tree(), "replace the world")
 	var desk := ready_worlds[1].get_node("desk_slot_reading_room")
-	check(desk.get_meta(&"agent_key") == "term:local:one", "bind the new desk by agent key")
+	check(str(desk.get_meta(&"agent_key")) == "term:local:one", "bind the new desk by agent key")
 	loader.free()
 	session.focus("")
 	session.reduced_motion = false
