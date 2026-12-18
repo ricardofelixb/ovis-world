@@ -27,7 +27,7 @@ tasks:
     description: "Night materials, lighting, bake and probes"
     verify: "tools/shots.sh night-architecture --preset high"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [art, lighting]
@@ -35,7 +35,7 @@ tasks:
     description: "Arrival path frame timing"
     verify: "tools/perf.sh --preset high --res 2560x1440 --path arrival"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [art, lighting]
@@ -43,7 +43,7 @@ tasks:
     description: "Agent art inspection record of the night suite"
     verify: "tools/review-check.sh review/approvals/e01s09-night-architecture.yaml"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [art, lighting]
