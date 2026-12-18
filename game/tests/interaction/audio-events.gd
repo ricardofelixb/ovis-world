@@ -10,6 +10,8 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	if Engine.get_write_movie_path().is_empty():
+		await _check_direct_exit()
 	start()
 	controls.set_physics_process(false)
 	controls.advance(2.3)
@@ -72,12 +74,7 @@ func _run() -> void:
 	assert(events.size() == 1, "stale activity")
 	_check_world_switch()
 	# Exercise a real mix on Dummy even in the non-rendering test runner.
-	var bed := room.find_child("room_hvac", true, false) as AudioStreamPlayer3D
-	if not bed.has_stream_playback():
-		bed.play()
-	await physics_frame
-	await physics_frame
-	assert(bed.playing)
+	var bed := await _active_bed()
 	_closing_bed = weakref(bed.get_stream_playback())
 	root.close_requested.emit()
 	root.close_requested.emit()
@@ -85,6 +82,29 @@ func _run() -> void:
 
 func _finalize() -> void:
 	assert(_closing_bed and not _closing_bed.get_ref(), "window closed before the mix released the bed")
+
+
+func _active_bed() -> AudioStreamPlayer3D:
+	var bed := room.find_child("room_hvac", true, false) as AudioStreamPlayer3D
+	if not bed.has_stream_playback():
+		bed.play()
+	await physics_frame
+	await physics_frame
+	assert(bed.playing)
+	return bed
+
+
+# A frame-limited run tears down the tree without emitting close_requested.
+func _check_direct_exit() -> void:
+	start()
+	var main := root.get_node("Main")
+	var bed := await _active_bed()
+	var start_usec := Time.get_ticks_usec()
+	root.remove_child(main)
+	var stopped := not bed.has_stream_playback()
+	var mixed := AudioServer.get_time_since_last_mix() * 1000000 <= Time.get_ticks_usec() - start_usec
+	main.free()
+	assert(stopped and mixed, "direct exit must stop the bed and finish a mix")
 
 
 func _check_world_switch() -> void:
