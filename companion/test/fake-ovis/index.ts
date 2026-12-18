@@ -115,7 +115,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
       }
       switch (route) {
         // Ovis a422cfa0d, apps/host/routes/health-routes.ts
-        case "GET /api/health": return Response.json({ ok: true, version: "1.0.0" });
+        case "GET /api/health": return Response.json({ ok: true, version: "1.0.0", auth: { authenticated: true, role: "drive" } });
         // Ovis a422cfa0d, apps/host/routes/machine-api.ts
         case "GET /api/machines": return Response.json(machines());
         // Ovis a422cfa0d, apps/host/routes/local-routes.ts

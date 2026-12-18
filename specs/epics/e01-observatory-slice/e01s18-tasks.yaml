@@ -43,7 +43,7 @@ tasks:
     description: "Targeted, confirmed, never-retried send"
     verify: "bun test --cwd companion test/ovis/send.test.ts"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [voice, ovis-integration, safety]

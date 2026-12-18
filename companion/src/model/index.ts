@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from "node:crypto";
 import {
   knownStatus, rollupStatus, seenFinishBody, seenFinishKey, seenTurnOf, shownStatusOfWord,
   type KnownStatus, type LiveSession, type MachineState, type SeenFinish,
@@ -51,6 +52,7 @@ export interface AgentRecord {
   needsYou: boolean;
   pendingPrompt: boolean;
   parentKey: string | null;
+  helper?: true;
   helpers: string[];
   target: LiveSession["target"];
   refusal: LiveSession["targetRefusal"];
@@ -120,14 +122,19 @@ function retainSeen(next: AgentRecord, previous?: AgentRecord) {
   return next;
 }
 
+// A desk preference can persist a key. Give anonymous selections a process-local
+// pseudonym, never the transcript path, binding or a reusable digest of either.
+const salt = randomBytes(32);
 function identity(machineId: string, row: RosterRow) {
   const { paneId, session, target, targetRefusal } = row;
   const id = row.conversationId ?? (session?.kind === "id" ? session.value : undefined);
-  if (!id?.trim() || target?.machineId !== machineId || target.paneId !== paneId || !target.binding.trim() || targetRefusal) {
+  if (!row.terminalId?.trim() || target?.machineId !== machineId || target.paneId !== paneId || !target.binding.trim() || targetRefusal) {
     return { key: `term:${machineId}:${paneId}`, keyKind: "term", label: "Terminal", target: null } as const;
   }
+  const key = id?.trim() ? `conv:${machineId}:${id}` : `selection:${machineId}:` + createHmac("sha256", salt)
+    .update(JSON.stringify([paneId, row.terminalId, target.binding])).digest("hex");
   return {
-    key: `conv:${machineId}:${id}`, keyKind: "conv", label: row.label ?? row.agent ?? id,
+    key, keyKind: "conv", label: row.label ?? row.agent ?? "Agent",
     target: { machineId, paneId, binding: target.binding },
   } as const;
 }
@@ -148,9 +155,9 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
     refusal: targetRefusal && { code: targetRefusal.code, message: targetRefusal.message },
     ...statusOf(row.status, pending, row.turn, row.labels),
     finish: seenFinishBody({ pc: machine.id, pane: paneId, epoch: row.finish_epoch, id: row.finish_id }),
-    freshness: "live", parentKey: null, helpers: [],
+    freshness: "live", parentKey: null, helpers: [], ...(row.parent_pane_id && { helper: true as const }),
     capabilities: {
-      send: !!target && !!machine.drive && !pending, view: !!machine.observeAck, seen: true,
+      send: !!target && !!machine.drive && !pending && !row.parent_pane_id, view: !!machine.observeAck, seen: true,
       speak: !!machine.speechReachable, dictate: !!machine.voiceConfigured,
     },
   };
@@ -236,7 +243,7 @@ function update(agent: AgentRecord, machine: MachineRecord, ev: AttentionEvent):
   if (ev.machineId !== agent.machineId) return agent;
   if (ev.kind === "prompt") {
     if (ev.paneId !== agent.paneId) return agent;
-    const send = machine.drive && !!agent.target && !ev.pending;
+    const send = machine.drive && !!agent.target && !ev.pending && !agent.helper;
     return { ...agent, ...statusOf(agent.attention, ev.pending), capabilities: { ...agent.capabilities, send } };
   }
   const frame = ev.frame;
