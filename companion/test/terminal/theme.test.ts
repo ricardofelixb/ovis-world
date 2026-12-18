@@ -1,46 +1,9 @@
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { renameSync } from "node:fs";
+import { dirname } from "node:path";
 import { TerminalScreen, type ScreenFrame } from "../../src/terminal/screen";
-
-const light = `mode = "light"
-background = "#eff1f5"
-dark_background = "#e6e9ef"
-foreground = "#4c4f69"
-bright_foreground = "#303446"
-muted = "#8c8fa1"
-accent = "#1e66f5"
-selection = "#ccd0da"
-red = "#D20F39"
-green = "#40a02b"
-yellow = "#df8e1d"
-blue = "#1e66f5"
-magenta = "#ea76cb"
-cyan = "#179299"
-bright_red = "#a00001"
-bright_green = "#a00002"
-bright_yellow = "#a00003"
-bright_blue = "#a00004"
-bright_magenta = "#a00005"
-bright_cyan = "#a00006"
-`;
-
-function device() {
-  const dir = mkdtempSync(join(tmpdir(), "world-theme-"));
-  const { XDG_STATE_HOME, XDG_CONFIG_HOME } = process.env;
-  const state = process.env.XDG_STATE_HOME = join(dir, "state");
-  const config = process.env.XDG_CONFIG_HOME = join(dir, "config");
-  const path = "omarchy/current/theme/colors.toml";
-  return { state: join(state, path), config: join(config, path), [Symbol.dispose]() {
-    if (XDG_STATE_HOME === undefined) delete process.env.XDG_STATE_HOME;
-    else process.env.XDG_STATE_HOME = XDG_STATE_HOME;
-    if (XDG_CONFIG_HOME === undefined) delete process.env.XDG_CONFIG_HOME;
-    else process.env.XDG_CONFIG_HOME = XDG_CONFIG_HOME;
-    rmSync(dir, { recursive: true, force: true });
-  } };
-}
+import { dark, device, light } from "./theme-fixture";
 
 test("the viewer's first Codex grid uses Omarchy defaults and ANSI without remapping RGB or 253", async () => {
   using local = device();
@@ -55,12 +18,78 @@ test("the viewer's first Codex grid uses Omarchy defaults and ANSI without remap
     await Bun.sleep(60);
     const grid = frames[0];
     assert(grid?.type === "desk.terminal.grid");
-    expect(grid).toMatchObject({ defaults: { fg: 0x4c4f69, bg: 0xeff1f5, cursor: 0x303446 } });
+    expect(grid.defaults).toEqual({ fg: 0x4c4f69, bg: 0xeff1f5, cursor: 0x303446 });
     expect(grid.cells[0]).toMatchObject({ fg: null, bg: 0xe2e5eb });
     expect(grid.cells[1]).toMatchObject({ fg: null, bg: 0xdadada });
     expect(grid.cells.slice(2, 18).map(c => c.fg)).toEqual(ansi);
     screen.parse("D");
     await Bun.sleep(55);
-    expect(frames[1]).toMatchObject({ type: "desk.terminal.rows", seq: 2, defaults: { fg: 0x4c4f69, bg: 0xeff1f5, cursor: 0x303446 } });
+    expect(frames[1]).toMatchObject({ type: "desk.terminal.rows", seq: 2, defaults: grid.defaults });
+  } finally { screen.clear(); }
+});
+
+test("a directory swap repaints idle scrollback once, after pressure drains, without resetting keyboard modes", async () => {
+  using local = device();
+  await Bun.write(local.config, dark);
+  await Bun.write(local.state, light);
+  const frames: ScreenFrame[] = [];
+  let blocked = false, ready = 0;
+  const screen = new TerminalScreen("remote", frame => frames.push(frame), () => blocked);
+  screen.onFirstGrid = () => ready++;
+  try {
+    screen.geometry(8, 2);
+    screen.parse("\x1b[?1h\x1b[31mA\x1b[38;2;210;15;57mB\x1b[0;48;5;253mC\x1b[0m\r\n2\r\n3\r\n4");
+    screen.scroll(99);
+    await Bun.sleep(60);
+    const first = frames[0];
+    assert(first?.type === "desk.terminal.grid");
+    expect(first.defaults?.bg).toBe(0xeff1f5);
+    expect(first.cells[0]).toMatchObject({ text: "A", fg: 0xd20f39 });
+    renameSync(dirname(local.state), dirname(local.state) + ".old");
+    await Bun.sleep(600);
+    await Bun.write(local.state, dark.replace("#ff8888", "red"));
+    await Bun.sleep(600);
+    await Bun.write(local.state, dark + " ".repeat(16384));
+    await Bun.sleep(600);
+    expect(frames).toHaveLength(1);
+    blocked = true;
+    await Bun.write(local.state, dark);
+    await Bun.sleep(650);
+    expect(frames).toHaveLength(1);
+    blocked = false;
+    await Bun.sleep(120);
+    const grid = frames[1];
+    assert(grid?.type === "desk.terminal.grid");
+    expect(grid.seq).toBe(2);
+    expect(grid.defaults).toEqual({ fg: 0xe1e9ed, bg: 0x101820, cursor: 0xffffff });
+    expect(grid.cells[0]).toMatchObject({ text: "A", fg: 0xff8888 });
+    expect(grid.cells[1]).toMatchObject({ text: "B", fg: 0xd20f39 });
+    expect(grid.cells[2]).toMatchObject({ text: "C", bg: 0xdadada });
+    expect(screen.encode({ key: "Up", text: "", shift: false, ctrl: false, alt: false })).toBe("\x1bOA");
+    screen.scroll(0);
+    await Bun.sleep(600);
+    expect(frames).toHaveLength(3);
+    expect(frames[2]).toMatchObject({ type: "desk.terminal.rows", seq: 3, defaults: grid.defaults });
+    expect(ready).toBe(1);
+  } finally { screen.clear(); }
+});
+
+test("no usable theme keeps the old fallback; a new config theme never grants first paint on a silent pane", async () => {
+  using local = device();
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("remote", frame => frames.push(frame));
+  try {
+    screen.geometry(8, 2);
+    screen.parse("X");
+    await Bun.sleep(60);
+    expect(JSON.stringify(frames[0])).not.toContain("defaults");
+    screen.clear();
+    screen.geometry(8, 2);
+    await Bun.write(local.config, light);
+    await Bun.sleep(650);
+    expect(frames).toHaveLength(2);
+    screen.parse("Y");
+    await Bun.sleep(60);
+    expect(frames[2]).toMatchObject({ type: "desk.terminal.grid", defaults: { bg: 0xeff1f5 } });
   } finally { screen.clear(); }
 });
