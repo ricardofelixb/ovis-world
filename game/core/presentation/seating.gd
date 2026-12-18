@@ -1,6 +1,7 @@
 extends RefCounted
 
-const DESKS := 12
+const ROOM := 4
+const DESKS := 3 * ROOM
 const SPARE_FLOORS := 2
 
 var floor_count := 1
@@ -8,41 +9,70 @@ var _slots: Dictionary[String, int] = {}
 var _occupants: Dictionary[int, String] = {}
 var _leads: Dictionary[String, String] = {}
 var _helpers: Dictionary[String, Array] = {}
+var _projects: Dictionary[String, Array] = {}
+var _rooms: Dictionary[int, Array] = {}
 
 
 func reconcile(agents: Dictionary) -> void:
 	_leads.clear()
 	_helpers.clear()
-	var leads: Array[String] = []
+	var projects: Dictionary[String, Array] = {}
 	var keys := agents.keys()
 	keys.sort()
 	for key: String in keys:
 		var lead := _resolve(key, agents)
 		if key == lead:
-			leads.append(key)
+			var row: Dictionary = agents[key]
+			projects[key] = [row.get("machineId", ""), row.get("workspaceId") if row.get("workspaceId") else ""]
 		else:
 			var group: Array = _helpers.get_or_add(lead, [])
 			group.append(key)
-	_allocate(leads)
+	if projects != _projects:
+		_allocate(projects)
 
 
-func _allocate(leads: Array[String]) -> void:
+func _allocate(projects: Dictionary[String, Array]) -> void:
 	var previous := _slots
+	var old_projects := _projects
+	_projects = projects
 	_slots = {}
 	_occupants.clear()
+	_rooms.clear()
 	floor_count = 1
-	# Permit holes across ordinary churn, but not whole towers of empty rooms.
-	var capacity := (ceili(leads.size() / float(DESKS)) + SPARE_FLOORS) * DESKS
-	for key in leads:
-		if previous.has(key) and previous[key] < capacity:
+	# Count dedicated rooms, not just heads, when bounding empty floors.
+	var sizes: Dictionary[Array, int] = {}
+	var capacity := SPARE_FLOORS * DESKS
+	for project: Array in projects.values():
+		var size: int = sizes.get(project, 0)
+		if size % ROOM == 0:
+			capacity += ROOM
+		sizes[project] = size + 1
+	for key in projects:
+		if old_projects.get(key) == projects[key] and previous[key] < capacity:
 			_seat(key, previous[key])
-	var vacancy := 0
-	for key in leads:
+	_fill_rooms()
+
+
+func _fill_rooms() -> void:
+	var openings: Dictionary[Array, Array] = {}
+	var rooms := _rooms.keys()
+	rooms.sort()
+	for start: int in rooms:
+		var holes: Array = openings.get_or_add(_rooms[start], [])
+		for slot in range(start, start + ROOM):
+			if not _occupants.has(slot):
+				holes.append(slot)
+	var vacant := 0
+	for key in _projects:
 		if _slots.has(key):
 			continue
-		while _occupants.has(vacancy):
-			vacancy += 1
-		_seat(key, vacancy)
+		var holes: Array = openings.get_or_add(_projects[key], [])
+		if holes.is_empty():
+			while _rooms.has(vacant):
+				vacant += ROOM
+			holes.append_array(range(vacant, vacant + ROOM))
+		var slot: int = holes.pop_front()
+		_seat(key, slot)
 
 
 # Follow each chain once. Only cycle members can represent a loop, never a
@@ -82,6 +112,7 @@ func helpers(lead: String) -> Array[String]:
 func _seat(key: String, slot: int) -> void:
 	_slots[key] = slot
 	_occupants[slot] = key
+	_rooms[slot - slot % ROOM] = _projects[key]
 	floor_count = maxi(floor_count, location(key).x)
 
 
