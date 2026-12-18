@@ -198,7 +198,9 @@ function rollup(model: WorldModel, id: string) {
 }
 
 function unavailable(agent: AgentRecord, awayAt?: number): AgentRecord {
-  const { workspaceLabel, ...rest } = agent;
+  const { workspaceLabel, paneName, ...rest } = agent;
+  // Confirmed conversations can also carry the pane's name in their legacy label.
+  if (rest.label === paneName) rest.label = "Terminal";
   return {
     ...rest, target: null, parentKey: null, helpers: [], needsYou: false, pendingPrompt: false,
     freshness: awayAt === undefined ? "stale" : "away",
