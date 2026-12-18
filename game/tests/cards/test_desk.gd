@@ -339,6 +339,40 @@ func test_fullscreen_fits_native_width_with_a_limit_on_cell_size() -> void:
 	session.free()
 
 
+func test_desk_zoom_out_adds_paper_even_when_every_row_fits() -> void:
+	_seat()
+	var view := session.terminal_view
+	var surface := MeshInstance3D.new()
+	view.mount(surface)
+	peer.frames.clear()
+	var seq := 0
+	for grid: Vector2i in [Vector2i(94, 33), Vector2i(96, 34), Vector2i(80, 24), Vector2i(120, 40),
+			Vector2i(140, 41), Vector2i(160, 45), Vector2i(200, 50), Vector2i(1000, 50)]:
+		seq += 1
+		_dense_grid(grid.x, grid.y, seq)
+		var glass := surface.material_override as StandardMaterial3D
+		var initial := glass.uv1_scale
+		var offset := glass.uv1_offset
+		var texture := view.size
+		_ctrl_wheel(false)
+		var scale := glass.uv1_scale
+		check(absf(scale.x / initial.x - 1.2) < 0.015 and absf(scale.y / initial.y - 1.2) < 0.015,
+			"%s zooms out one whole step beyond fit" % grid)
+		var end := glass.uv1_offset + scale
+		check(glass.uv1_offset.x >= 0 and glass.uv1_offset.y >= 0 and end.x <= 1.00001 and end.y <= 1.00001,
+			"%s never samples repeated rows or columns" % grid)
+		check(view.monitor.window == Rect2i(Vector2i.ZERO, grid) and view.grid_size == grid,
+			"%s stays fully visible without resizing the PTY" % grid)
+		_ctrl_wheel(false)
+		check(glass.uv1_scale == scale and view.size == texture and texture.x <= 8192 and texture.y <= 4608,
+			"%s stops at the reserved margin without reallocating" % grid)
+		_ctrl_wheel(true)
+		check(glass.uv1_scale == initial and glass.uv1_offset == offset, "%s reverses to the exact frame" % grid)
+	check(peer.frames.is_empty(), "desk zoom stays local")
+	surface.free()
+	session.free()
+
+
 func test_helper_monitor_zooms_from_the_reference_pitch_and_keeps_it_on_refresh() -> void:
 	row.helper = true
 	_seat()
