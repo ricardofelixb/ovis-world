@@ -120,16 +120,66 @@ func test_verified_pane_can_type_without_a_conversation_or_composer() -> void:
 	session.free()
 
 
-func test_fullscreen_uses_the_same_grid_and_esc_restores_control() -> void:
-	_seat()
-	desk.begin()
-	_ready_input()
+func _dense_grid() -> void:
 	var view := session.terminal_view
 	var cells := []
 	cells.resize(24000)
 	cells.fill({"text":"x", "width":1, "flags":0, "fg":null, "bg":null})
 	view.receive({"type":"desk.terminal.grid", "seq":1, "cols":200, "rows":120, "cells":cells,
 		"cursor":{"visible":true, "x":199, "y":117}})
+
+
+func test_monitor_navigation_stays_local_until_history_and_follows_dictation() -> void:
+	_seat()
+	desk.begin()
+	_ready_input()
+	_dense_grid()
+	var view := session.terminal_view
+	var crop := view.monitor
+	var initial := crop.window
+	peer.frames.clear()
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	desk.handle(wheel)
+	check(crop.window.position.y == 81 and peer.frames.is_empty(), "wheel pans locally")
+	_key(KEY_PAGEUP, "", true)
+	check(crop.window.position.y == 46, "page by the visible rows")
+	_key(KEY_PAGEUP, "", true)
+	_key(KEY_PAGEUP, "", true)
+	check(peer.frames.size() == 1 and str(peer.frames[-1].lines) == "24", "send just the overflow")
+	_key(KEY_PAGEDOWN, "", true)
+	check(str(peer.frames[-1].lines) == "-24" and crop.window.position.y == 11, "unwind history before local rows")
+	_key(KEY_END, "", true)
+	check(crop.window == initial and str(peer.frames[-1].get("lines")) == "0", "jump to live without submitting")
+	peer.frames.clear()
+	wheel.ctrl_pressed = true
+	desk.handle(wheel)
+	check(crop.window.size.x < 128 and crop.window.end == initial.end, "zoom at the prompt")
+	wheel.ctrl_pressed = false
+	wheel.shift_pressed = true
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	desk.handle(wheel)
+	check(crop.window.end.x == 197 and peer.frames.is_empty(), "horizontal pan without sending keys")
+	view.receive({"type":"desk.terminal.rows", "seq":2, "rows":[], "cursor":{"visible":true,"x":8,"y":4}})
+	check(crop.window.end.x == 197, "output does not displace a manual reading position")
+	_key(KEY_SPACE, "", true, true)
+	var pcm := PackedVector2Array()
+	pcm.resize(4000)
+	desk.mic.feed(pcm, 16000)
+	_key(KEY_SPACE, "", false, false, false)
+	peer.received.emit({"type":"voice.end", "clip_id":peer.clips[0], "error":""})
+	check(crop.window.has_point(Vector2i(8, 4)), "return to the inserted draft")
+	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "voice.begin", "no automatic submit")
+	session.free()
+
+
+func test_fullscreen_uses_the_same_grid_and_esc_restores_control() -> void:
+	_seat()
+	desk.begin()
+	_ready_input()
+	_dense_grid()
+	var view := session.terminal_view
 	var original := view.size
 	peer.frames.clear()
 	_key(KEY_F11)
