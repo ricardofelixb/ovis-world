@@ -1,6 +1,28 @@
 extends "res://tests/case.gd"
 
 
+func test_meridian_bakes_belong_to_their_own_meshes() -> void:
+	var room := preload("res://worlds/meridian/meridian.tscn").instantiate() as Node3D
+	var desk := preload("res://worlds/meridian/desk/hero_desk.gd").mount(room)
+	var hall := room.get_node("NightGI") as LightmapGI
+	var joinery := desk.get_node("JoineryGI") as LightmapGI
+	var ids: Dictionary[int, String] = {}
+	for gi: LightmapGI in [hall, joinery]:
+		var bake := gi.light_data
+		check(bake.get_user_count() > 0, bake.resource_path)
+		for index in bake.get_user_count():
+			var path := bake.get_user_path(index)
+			check(gi.get_node_or_null(path) is MeshInstance3D, "%s: missing %s" % [gi.name, path])
+	# The runtime has no UID cache until the first editor import. A duplicate
+	# drops one path on import and can silently substitute the room in exports.
+	if FileAccess.file_exists("res://.godot/uid_cache.bin") or not OS.has_feature("editor"):
+		for name: String in ["night", "day", "desk/joinery"]:
+			var uid := ResourceLoader.get_resource_uid("res://worlds/meridian/%s.lmbake" % name)
+			check(uid != ResourceUID.INVALID_ID and not ids.has(uid), "Missing or duplicate lightmap UID: " + name)
+			ids[uid] = name
+	room.free()
+
+
 func test_guest_sightline_and_seated_contacts() -> void:
 	var path := "res://worlds/meridian/desk/hero_desk.tscn"
 	check(ResourceLoader.exists(path), "Reading Room desk scene required")
