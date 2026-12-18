@@ -1,0 +1,15 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://characters/sheep/sheep.tscn" id="1"]
+[ext_resource type="Script" path="res://characters/sheep/sheep_brain.gd" id="2"]
+[ext_resource type="AnimationLibrary" path="res://characters/sheep/motions.res" id="3"]
+
+[node name="AnimatedSheep" instance=ExtResource("1")]
+script = ExtResource("2")
+
+[node name="Actions" type="AnimationPlayer" parent="."]
+libraries = {&"": ExtResource("3")}
+
+[node name="Tree" type="AnimationTree" parent="."]
+anim_player = NodePath("../Actions")
+callback_mode_process = 2

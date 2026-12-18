@@ -19,7 +19,7 @@ tasks:
     description: "State-driven brain"
     verify: "tools/godot-test.sh game/tests/characters/sheep_brain"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [animation, character]

@@ -1,0 +1,94 @@
+extends Node3D
+
+const State = preload("mascot_state.gd")
+const VARIATIONS := [&"coffee", &"stretch", &"glance"]
+
+@export var input := State.new()
+@onready var tree: AnimationTree = $Tree
+@onready var actions: AnimationPlayer = $Actions
+var playback: AnimationNodeStateMachinePlayback
+var previous: StringName
+var elapsed := 0.0
+var pose_time := 0.0
+var near := false
+var rearm := 0.0
+var wave_at := -INF
+
+
+func _ready() -> void:
+	var machine := AnimationNodeStateMachine.new()
+	var typing := AnimationNodeBlendSpace1D.new()
+	typing.min_space = 0
+	typing.sync = true
+	for key in actions.get_animation_list():
+		var clip := AnimationNodeAnimation.new()
+		clip.animation = key
+		match key:
+			&"type_slow": typing.add_blend_point(clip, 0, -1, key)
+			&"type_medium": typing.add_blend_point(clip, 0.5, -1, key)
+			&"type_fast": typing.add_blend_point(clip, 1, -1, key)
+			_: machine.add_node(key, clip)
+	machine.add_node(&"typing", typing)
+	var fade := AnimationNodeStateMachineTransition.new()
+	fade.xfade_time = 0.14
+	for source in machine.get_node_list():
+		for target in machine.get_node_list():
+			if source != target and source not in [&"Start", &"End"] and target not in [&"Start", &"End"]:
+				machine.add_transition(source, target, fade)
+	tree.tree_root = machine
+	tree.active = true
+	playback = tree.get("parameters/playback")
+	advance(0)
+
+
+func _process(delta: float) -> void:
+	advance(delta)
+
+
+func advance(delta: float) -> void:
+	if input.state != previous:
+		elapsed = 0
+		wave_at = -INF
+		previous = input.state
+	rearm = 0.0 if input.user_distance > 6 else maxf(0, rearm - delta)
+	var inside := input.user_distance <= 4
+	if input.state == &"blocked" and inside and not near and rearm <= 0:
+		wave_at = maxf(elapsed, actions.get_animation(&"flag").length)
+		rearm = 60
+	near = inside and input.state == &"blocked"
+	var pose := _pose()
+	var current := playback.get_current_node()
+	if current != pose:
+		pose_time = 0
+		# travel queues behind an unfinished fade. Never queue stale input.
+		if pose == &"still" or current == &"typing" or not playback.get_fading_from_node().is_empty():
+			playback.start(pose)
+		else:
+			playback.travel(pose)
+	tree.set("parameters/typing/blend_position", clampf(input.intensity, 0, 1))
+	tree.advance(delta)
+	elapsed += delta
+	pose_time += delta
+
+
+func _pose() -> StringName:
+	match input.state:
+		&"working": return &"typing" if input.intensity > 0 else &"thinking"
+		&"blocked":
+			if elapsed < actions.get_animation(&"flag").length:
+				return &"flag"
+			return &"wave" if elapsed - wave_at < actions.get_animation(&"wave").length else &"patient"
+		&"done-unseen":
+			var finish := actions.get_animation(&"celebrate").length
+			if elapsed < finish:
+				return &"celebrate"
+			return &"coffee" if elapsed - finish < actions.get_animation(&"coffee").length else &"sit"
+		&"listening": return &"listen"
+		&"nod": return &"nod" if elapsed < actions.get_animation(&"nod").length else &"sit"
+		&"idle":
+			if input.speaking_envelope > 0:
+				return &"speak"
+			var variation: StringName = VARIATIONS[floori(elapsed / 12) % VARIATIONS.size()]
+			var phase := fmod(elapsed, 12) - 1.0
+			return variation if phase >= 0 and phase < actions.get_animation(variation).length else &"sit"
+		_: return &"still"
