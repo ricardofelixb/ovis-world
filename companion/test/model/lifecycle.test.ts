@@ -14,7 +14,7 @@ test("workspace names follow the current confirmed row on each machine and disap
   expect(start.agents["conv:remote:orbit"]).toMatchObject({ workspaceLabel: "Lunar", capabilities: { send: false } });
 
   const renamed = reduce(start, { kind: "roster", at: 1, machine: machine([row({ workspaceLabel: "Nova" })]) });
-  expect(renamed.model.agents[key]).toEqual({ ...start.agents[key], workspaceLabel: "Nova" });
+  expect(renamed.model.agents[key]).toEqual({ ...start.agents[key]!, workspaceLabel: "Nova" });
   expect(renamed.model.agents["conv:remote:orbit"]).toEqual(start.agents["conv:remote:orbit"]!);
   const moved = reduce(renamed.model, { kind: "roster", at: 2, machine: machine([row({ workspaceId: "other" })]) });
   expect(moved.model.agents[key]?.workspaceId).toBe("other");
