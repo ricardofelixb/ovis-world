@@ -17,7 +17,11 @@ export function focusedTerminal(config: Parameters<typeof observePane>[0], send:
   const state = (agent_key: string, input_id = "", message = "Terminal input unavailable") =>
     send({ type: "terminal.state", agent_key, input_id, ready: !!input_id, message });
 
-  const input: typeof update & TerminalInput & { action(msg: TerminalAction): void } = Object.assign(update, {
+  const input: typeof update & TerminalInput & {
+    focusedLead(agent_key: string): AgentRecord | undefined;
+    action(msg: TerminalAction): void;
+  } = Object.assign(update, {
+    focusedLead: (agent_key: string) => agent_key === key && !observeOnly ? current : undefined,
     inputId: (agent_key: string) => agent_key === key ? peer?.inputId() : undefined,
     insert: async (agent_key: string, input_id: string, text: string, owner: AbortSignal) =>
       agent_key === key && !!peer && peer.insert(input_id, text, owner, safe),

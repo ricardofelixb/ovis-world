@@ -25,7 +25,8 @@ export function focusReceipts(config: HttpTransportOptions) {
   const host = createHostClient(createHttpTransport(config));
   const sent = new Map<string, number>();
   return (agent: AgentRecord | undefined, raw: unknown) => {
-    if (agent?.freshness !== "live" || !agent.capabilities.seen || agent.attention !== "done" || agent.finishSeen) return;
+    if (agent?.freshness !== "live" || agent.helper || agent.parentKey || !agent.capabilities.seen ||
+        agent.attention !== "done" || agent.finishSeen) return;
     const finish = agent.finish;
     const request = seenFinishBody(raw);
     if (!finish || !request || finish.id !== request.id || seenFinishKey(finish) !== seenFinishKey(request)) return;
