@@ -62,6 +62,9 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 			walk.stop()
 		_sync_cursor())
 	add_child(lift)
+	var updates := preload("lead_updates.gd").new()
+	add_child(updates)
+	updates.setup(_session)
 	var sky := room.get_node_or_null("Atmosphere")
 	if sky:
 		audio = AudioDirector.new()
@@ -71,7 +74,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 		var clock: AudioDirector.TimeOfDay = sky.get("clock")
 		audio.mount(room, weather, clock)
 		audio.desk_for_agent = binder.desk_for_agent
-		audio.bind_events(_session, _board, feedback.caption)
+		audio.bind_events(_session, _board, feedback.caption, updates)
 		lift.opened.connect(audio.lift_opened)
 	lift.start(room, user, walk.eye, _session.link)
 	add_child(terminal)

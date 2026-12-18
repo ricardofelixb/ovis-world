@@ -3,6 +3,7 @@ extends Node3D
 signal cue_played(stem: String, caption: String)
 
 const SessionState = preload("res://core/session.gd")
+const Updates = preload("res://core/interaction/lead_updates.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 const Cast = preload("res://characters/cast/cast.gd")
 const Contract = preload("res://core/world_contract.gd")
@@ -24,9 +25,8 @@ var _train_in := randf_range(540, 840)
 var _desk: Vector3
 var _session: SessionState
 var _caption: Callable
-var _previous: Dictionary
+var _updates: Updates
 var _bell_after := {}
-var _celebrated := {}
 var _flips := 0
 var _voices := {}
 var _keys := preload("pane_foley.gd").new()
@@ -117,7 +117,7 @@ func _process(delta: float) -> void:
 		_train_in = randf_range(540, 840)
 
 
-func bind_events(session: SessionState, board: Node3D, caption: Callable) -> void:
+func bind_events(session: SessionState, board: Node3D, caption: Callable, updates: Updates) -> void:
 	_session = session
 	_caption = caption
 	_pool("lift_chime", &"Cues", Vector3(0, 1.7, 5.48), 0)
@@ -126,10 +126,11 @@ func bind_events(session: SessionState, board: Node3D, caption: Callable) -> voi
 	_pool("completion_chirp", &"Cues", _desk, 0, 3)
 	for i in range(1, 5):
 		_pool("key_%d" % i, &"Foley", _desk, -21)
-	_previous = session.mirror.agents.duplicate()
+	_updates = updates
+	updates.updated.connect(_updated)
+	updates.cleared.connect(_clear)
 	board.connect("flipped", func() -> void: _flips += 1)
-	session.link.received.connect(on_model_patch)
-	session.link.state_changed.connect(_keys.clear)
+	session.link.received.connect(_received)
 	session.focus_changed.connect(_keys.clear.unbind(1))
 
 
@@ -182,60 +183,39 @@ func lift_opened() -> void:
 	_play("lift_chime", "[Lift chime]")
 
 
-# Link delivers accepted frames after Mirror and the visible board have updated.
-func on_model_patch(patch: Dictionary) -> void:
-	if not is_inside_tree():
-		return
-	var link := _session.link
-	var live := link.state == SessionState.Link.State.READY and link.host_state == "connected" and not link.mirror.needs_snapshot
-	var agents := link.mirror.agents
-	if patch.type in ["world.patch", "world.snapshot"]:
-		if live and patch.type == "world.patch":
-			# Flips are anonymous. Never let helper rows or summaries add voices.
-			var ops: Array = patch.ops
-			for i in mini(_flips, _lead_flips(ops, agents)):
-				_play("split_flap", "[board] updated")
-			for op: Dictionary in patch.ops:
-				if op.collection != "agents" or op.op != "put":
-					continue
-				var key: String = op.key
-				if not _previous.has(key) or not agents.has(key):
-					continue
-				# Mirror holds the final state. Compare it only once per key.
-				var before: Dictionary = _previous[key]
-				_previous.erase(key)
-				var current: Dictionary = agents[key]
-				_transition(key, before, current)
-		_flips = 0
-		_previous = agents.duplicate()
-	if not live:
-		_keys.clear()
-	elif str(patch.type).begins_with("desk.terminal."):
-		_terminal(patch)
+func _clear() -> void:
+	_flips = 0
+	_keys.clear()
 
 
-func _lead_flips(ops: Array, agents: Dictionary) -> int:
-	if not _flips:
-		return 0
-	var changed := {}
-	for op: Dictionary in ops:
-		if op.collection != "agents" or changed.has(op.key):
-			continue
-		var before: Dictionary = _previous.get(op.key, {})
-		var current: Dictionary = agents.get(op.key, {})
-		if not _lead(before) or not _lead(current):
-			continue
-		if Board.agent_label(before) != Board.agent_label(current):
-			changed[op.key] = true
-		for field: String in ["attention", "needsYou", "pendingPrompt", "workspaceLabel", "machineId"]:
-			if before.get(field) != current.get(field):
-				changed[op.key] = true
-				break
-	return changed.size()
+func _received(frame: Dictionary) -> void:
+	if is_inside_tree() and str(frame.type).begins_with("desk.terminal.") and _updates.live():
+		_terminal(frame)
 
 
-static func _lead(agent: Dictionary) -> bool:
-	return not agent.is_empty() and not Board._helper(agent) and agent.get("freshness", "live") == "live"
+func _updated(previous: Dictionary, alerts: Dictionary) -> void:
+	# Flips are anonymous. Helper rows, reordering and summaries add no voices.
+	var agents := _session.mirror.agents
+	for key: String in previous:
+		if not _flips:
+			break
+		var before: Dictionary = previous[key]
+		var current: Dictionary = agents[key]
+		if _lead_changed(before, current):
+			_flips -= 1
+			_play("split_flap", "[board] updated")
+	_flips = 0
+	for key: String in alerts:
+		var agent: Dictionary = agents[key]
+		var kind: String = alerts[key]
+		_announce(key, agent, kind)
+
+
+static func _lead_changed(before: Dictionary, current: Dictionary) -> bool:
+	for field: String in ["attention", "needsYou", "pendingPrompt", "workspaceLabel", "machineId"]:
+		if before.get(field) != current.get(field):
+			return true
+	return Board.agent_label(before) != Board.agent_label(current)
 
 
 func _terminal(frame: Dictionary) -> void:
@@ -245,25 +225,17 @@ func _terminal(frame: Dictionary) -> void:
 		return
 	var agent: Dictionary = _session.mirror.agents.get(key, {})
 	var working: bool = agent.get("attention") == "working" and not agent.get("needsYou", false)
-	if _lead(agent) and _keys.stroke(frame) and working:
+	if Updates.lead(agent) and _keys.stroke(frame) and working:
 		_play("key_%d" % randi_range(1, 4), "", key)
 
 
-func _transition(key: String, before: Dictionary, agent: Dictionary) -> void:
-	if not _lead(before) or not _lead(agent):
-		return
+func _announce(key: String, agent: Dictionary, kind: String) -> void:
 	var species := StringName(str(agent.get("species", "sheep")))
 	var who := String(species).capitalize() if species in Cast.EYE_DEPTH else "Sheep"
-	if agent.get("needsYou", false):
+	if kind == Updates.FINISHED:
+		_play("completion_chirp", "[chirp] %s finished" % who, key)
+	else:
 		var now := Time.get_ticks_msec()
-		if not before.get("needsYou", false) and now >= _bell_after.get(key, 0):
+		if now >= _bell_after.get(key, 0):
 			_bell_after[key] = now + 60000
 			_play("attention_bell", "[bell] %s needs you" % who, key)
-	elif agent.get("attention") == "done" and not agent.get("finishSeen", false):
-		var finish: Variant = agent.get("finish")
-		if finish and _celebrated.get(key) == finish:
-			return
-		if finish:
-			_celebrated[key] = finish
-		if before.get("attention") != "done" or (finish and finish != before.get("finish")):
-			_play("completion_chirp", "[chirp] %s finished" % who, key)
