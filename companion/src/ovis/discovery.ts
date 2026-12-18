@@ -38,7 +38,8 @@ async function observe(pc: MachineClient, name: string, transport: OvisTransport
       const workspaceLabel = row.target && workspace && workspaceName(workspace);
       const ids = [id, row.workspaceId, row.paneId, row.terminalId];
       const paneName = workspace && pane && ids.every(value => value?.trim()) &&
-        displayName(pane.label, [...ids, row.tabId, row.session?.value, row.target?.binding]);
+        displayName(pane.label, [...ids, row.tabId, row.session?.value, row.session?.selection, row.target?.binding,
+          pane.tab_id, pane.agent_session?.value, pane.agent_session?.selection]);
       return { ...row, target: pane ? row.target : null, displayLabel: paneName || row.label, parent_pane_id: pane?.parent_pane_id,
         ...(paneName && { paneName }),
         ...(workspaceLabel && { workspaceLabel }),
