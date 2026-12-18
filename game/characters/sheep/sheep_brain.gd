@@ -27,6 +27,13 @@ func _ready() -> void:
 	gaze = Gaze.new(self, rig)
 	if get_parent().name == &"seat_mascot":
 		contact = Contact.new(self, rig)
+	tree.tree_root = _state_machine()
+	tree.active = true
+	playback = tree.get("parameters/playback")
+	advance(0)
+
+
+func _state_machine() -> AnimationNodeStateMachine:
 	var machine := AnimationNodeStateMachine.new()
 	var typing := AnimationNodeBlendSpace1D.new()
 	typing.min_space = 0
@@ -54,10 +61,7 @@ func _ready() -> void:
 		for target in machine.get_node_list():
 			if source != target and source not in [&"Start", &"End"] and target not in [&"Start", &"End"]:
 				machine.add_transition(source, target, fade)
-	tree.tree_root = machine
-	tree.active = true
-	playback = tree.get("parameters/playback")
-	advance(0)
+	return machine
 
 
 func _process(delta: float) -> void:
@@ -69,13 +73,25 @@ func advance(delta: float) -> void:
 		elapsed = 0
 		wave_at = -INF
 		previous = input.state
-	rearm = 0.0 if input.user_distance > 6 else maxf(0, rearm - delta)
+	rearm = maxf(0, rearm - delta)
+	if input.user_distance > 6:
+		rearm = 0
+		wave_at = -INF
 	var inside := input.user_distance <= 4
 	if input.state == &"blocked" and inside and not near and rearm <= 0:
 		wave_at = maxf(elapsed, actions.get_animation(&"flag").length)
 		rearm = 60
 	near = inside and input.state == &"blocked"
 	var pose := _pose()
+	_play(pose, delta)
+	gaze.advance(input, pose, delta)
+	if contact:
+		contact.advance(pose, pose_time, input.intensity, delta)
+	elapsed += delta
+	pose_time += delta
+
+
+func _play(pose: StringName, delta: float) -> void:
 	var current := playback.get_current_node()
 	if current != pose:
 		pose_time = 0
@@ -92,11 +108,6 @@ func advance(delta: float) -> void:
 		var t := pose_time - 0.53
 		plane.position = Vector3(0.32 + t * 1.14, 0.53 + 0.86 * t - 0.79 * t * t, 0.24 + t * 0.24)
 		plane.rotation = Vector3(0.47, -0.2, 0.62 - t * 1.14)
-	gaze.advance(input, pose, delta)
-	if contact:
-		contact.advance(pose, pose_time, input.intensity, delta)
-	elapsed += delta
-	pose_time += delta
 
 
 func _pose() -> StringName:

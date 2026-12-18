@@ -4,6 +4,8 @@ extends RefCounted
 const GRIP := Vector3(-0.03, -0.018, 0.088)
 var seat: Node3D
 var keys: Node3D
+var flag: Node3D
+var lowered: float
 var mug: Node3D
 var handle: Node3D
 var coaster: Transform3D
@@ -17,6 +19,8 @@ var cushion: MeshInstance3D
 func _init(body: Node3D, skeleton: Skeleton3D) -> void:
 	seat = body
 	rig = skeleton
+	flag = seat.get_node("../../flag")
+	lowered = flag.rotation.z
 	keys = seat.get_node("../../keyboard/home")
 	mug = seat.get_node("../../mug")
 	handle = mug.get_node("handle")
@@ -48,6 +52,8 @@ func _level_wrist(i: int) -> void:
 
 
 func advance(pose: StringName, time: float, intensity: float, delta: float) -> void:
+	var blocked := pose in [&"flag", &"wave", &"patient"]
+	flag.rotation.z = move_toward(flag.rotation.z, 0.0 if blocked else lowered, absf(lowered) * delta / 0.24)
 	var sip := pose == &"coffee"
 	var typing := pose == &"typing"
 	if typing:
