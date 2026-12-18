@@ -135,6 +135,8 @@ func _travel(number: int) -> void:
 	walk.stop()
 	_drag = false
 	_ride.start(_binder, number, _session.reduced_motion)
+	if _ride.visible:
+		feedback.caption("[Lift doors sliding]")
 
 
 func _announce_floor() -> void:

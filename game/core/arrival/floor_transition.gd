@@ -15,11 +15,14 @@ var _number: int
 var _owner: String
 var _elapsed := 0.0
 var _doors := Control.new()
+var _foley := preload("res://core/audio/lift_foley.gd").new(CLOSE)
 
 
 func _init() -> void:
 	hide()
 	layer = 4
+	add_child(_foley)
+	visibility_changed.connect(_foley.stop)
 	add_child(_doors)
 	_doors.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_doors.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -40,6 +43,7 @@ func start(binder: Binder, number: int, reduced: bool) -> void:
 		return
 	_elapsed = 0
 	show()
+	_foley.slide(CLOSE)
 	_doors.queue_redraw()
 
 
@@ -61,9 +65,12 @@ func advance(delta: float) -> void:
 	if previous < CLOSE and _elapsed >= CLOSE:
 		# Keep at least one completely opaque frame even after a stall.
 		_elapsed = minf(_elapsed, OPEN)
+		_foley.latch()
 		_commit()
-	if _elapsed >= END:
+	elif _elapsed >= END:
 		hide()
+	elif previous <= OPEN and _elapsed > OPEN:
+		_foley.slide(END - OPEN)
 	_doors.queue_redraw()
 
 
