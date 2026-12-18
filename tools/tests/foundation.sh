@@ -21,3 +21,8 @@ status=0
 "$sandbox/godot.sh" --version > "$sandbox/log" 2>&1 || status=$?
 [[ $status == 3 ]]
 grep -Fq '4.8.stable' "$sandbox/log"
+
+status=0
+tools/godot-test.sh game/test_fixtures/failure > "$sandbox/log" 2>&1 || status=$?
+[[ $status == 1 ]]
+grep -q 'Deliberate self-test failure' "$sandbox/log"
