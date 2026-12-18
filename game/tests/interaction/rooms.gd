@@ -78,6 +78,8 @@ func _interrupt_rides(binder: Desktop.Binder, card: Card, chimes: Array[String])
 			_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
 		_press(KEY_ENTER, JOY_BUTTON_A)
 		controls.advance(.2)
+		if reason == "same":
+			assert(not controls._ride.visible and "[Lift doors" not in controls.feedback._caption.text)
 		match reason:
 			"escape": _press(KEY_ESCAPE, JOY_BUTTON_B)
 			"settings":
@@ -127,6 +129,8 @@ func _ride_lift(binder: Desktop.Binder, card: Card) -> void:
 	controls.advance(.32)
 	assert(binder.current_floor == 1 and chimes.is_empty(), "wait for closed doors")
 	_cursor(false)
+	var player := _door_foley()
+	var sliding := player.stream if player else null
 	_motion(Vector2(50, 30))
 	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 	_press(KEY_E, JOY_BUTTON_A)
@@ -134,7 +138,11 @@ func _ride_lift(binder: Desktop.Binder, card: Card) -> void:
 	controls.advance(.18)
 	assert(binder.current_floor == 2 and chimes == ["[Lift chime]"])
 	assert("Floor 02 · Orchard" in controls.feedback._caption.text)
+	if player:
+		assert(player.stream and player.stream != sliding, "latch on contact")
 	controls.advance(.4)
+	if player:
+		assert(player.stream == sliding, "slide again on reveal")
 	_cursor(false)
 	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 	assert(not controls.pointer.current and peer.frames.is_empty())
@@ -142,10 +150,29 @@ func _ride_lift(binder: Desktop.Binder, card: Card) -> void:
 	assert(controls.walk.standing and controls.walk.eye.global_transform.is_equal_approx(pose))
 	assert(chimes.size() == 1)
 	session.comfort.change("reduce_motion", true)
+	controls.feedback._caption.text = ""
 	controls.picker.open(2, binder.floors, true)
 	_press(KEY_UP, JOY_BUTTON_DPAD_UP)
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	assert(binder.current_floor == 1 and chimes.size() == 2, "immediate reduced motion arrival")
+	assert(not controls._ride.visible and "[Lift doors" not in controls.feedback._caption.text)
+
+
+func _door_foley() -> AudioStreamPlayer:
+	var players := controls._ride.find_children("*", "AudioStreamPlayer", true, false)
+	assert(players.size() == 1 and "[Lift doors sliding]" in controls.feedback._caption.text)
+	var player := players[0] as AudioStreamPlayer
+	var slide := player.stream as AudioStreamWAV
+	assert(player.bus == &"Foley" and slide.stereo and is_equal_approx(slide.get_length(), .4))
+	var pcm := slide.data
+	var peak := 0
+	var stereo := false
+	for i in range(0, pcm.size(), 4):
+		var left := pcm.decode_s16(i)
+		peak = maxi(peak, absi(left))
+		stereo = stereo or left != pcm.decode_s16(i + 2)
+	assert(stereo and peak > 0 and peak < 32767, "distinct, unclipped channels")
+	return player
 
 
 func _visit_menus(card: Card) -> void:
