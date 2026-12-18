@@ -66,6 +66,10 @@ func _run() -> void:
 		if lit < 100 and str(frame.cells[row * 200 + 2].text).strip_edges() != "":
 			missing.append(row + 1)
 	print("Missing rendered rows: ", missing)
+	# Exercise the observe-only navigation path, with no transport attached.
+	session.link = SessionState.Link.new()
+	session.link.state = SessionState.Link.State.READY
+	session.mirror.needs_snapshot = false
 	var desk := preload("res://core/terminal/desk_input.gd").new()
 	root.add_child(desk)
 	desk.setup(session)

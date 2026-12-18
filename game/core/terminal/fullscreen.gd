@@ -1,5 +1,7 @@
 extends Control
 
+signal scroll(lines: int)
+
 # A window onto the desk's existing pixels. Never change the host geometry.
 const View = preload("terminal_view.gd")
 var window := Rect2i()
@@ -44,15 +46,45 @@ func follow() -> void:
 	refresh()
 
 
-func pan(lines: int, horizontal := false) -> int:
+func handle(event: InputEvent) -> bool:
+	var mouse := event as InputEventMouseButton
+	if mouse and mouse.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		if mouse.pressed:
+			var direction := 1 if mouse.button_index == MOUSE_BUTTON_WHEEL_UP else -1
+			if visible and mouse.ctrl_pressed:
+				zoom(direction)
+			else:
+				_pan(3 * direction, mouse.shift_pressed)
+		return true
+	var key := event as InputEventKey
+	if not key or not key.pressed or key.meta_pressed:
+		return false
+	if visible and key.keycode == KEY_0 and key.ctrl_pressed:
+		if not key.echo:
+			fit()
+	elif key.shift_pressed and key.keycode in [KEY_PAGEUP, KEY_PAGEDOWN]:
+		var page := maxi(1, (window.size.y if visible else _view.grid_size.y) - 1)
+		_pan(page if key.keycode == KEY_PAGEUP else -page)
+	elif visible and key.shift_pressed and key.keycode == KEY_END:
+		follow()
+		scroll.emit(0)
+	else:
+		return false
+	return true
+
+
+func _pan(lines: int, horizontal := false) -> void:
 	if not visible or _view.grid_size == Vector2i.ZERO:
-		return lines
+		scroll.emit(lines)
+		return
 	var before := window.position
 	var delta := Vector2i.RIGHT * lines if horizontal else Vector2i.UP * lines
 	window.position = (before + delta).maxi(0).min(_view.grid_size - window.size)
 	_follow = false
 	queue_redraw()
-	return 0 if horizontal else lines + window.position.y - before.y
+	var remaining := lines + window.position.y - before.y
+	if not horizontal and remaining:
+		scroll.emit(remaining)
 
 
 func refresh() -> void:

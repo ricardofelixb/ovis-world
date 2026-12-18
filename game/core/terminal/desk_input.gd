@@ -26,6 +26,7 @@ var _focused := true
 func setup(session: SessionState) -> void:
 	_session = session
 	add_child(screen)
+	screen.scroll.connect(_scroll)
 	screen.setup(_session.terminal_view, _session.comfort.number("caption_size"))
 	add_child(notice)
 	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -121,7 +122,8 @@ func _can_dictate() -> bool:
 
 
 func _validate() -> void:
-	if not _owner.is_empty() and (_owner != _session.focused_agent_key or _identity != _target()):
+	if (screen.visible and not _watching()) \
+		or (not _owner.is_empty() and (_owner != _session.focused_agent_key or _identity != _target())):
 		close()
 		_hint(OBSERVE)
 	elif _take and not _can_dictate():
@@ -157,10 +159,7 @@ func _receive(frame: Dictionary) -> void:
 			_hint("Control   ·   Enter submit   ·   Shift+Enter newline   ·   Ctrl+Shift+Space dictate   ·   F11 fullscreen   ·   Esc leave")
 
 
-func _scroll(lines: int, horizontal := false) -> void:
-	lines = screen.pan(lines, horizontal)
-	if not lines:
-		return
+func _scroll(lines: int) -> void:
 	if _watching():
 		_session.link.send({"v":1, "type":"terminal.scroll", "agent_key":_session.focused_agent_key, "lines":lines})
 	else:
@@ -249,16 +248,8 @@ func handle(event: InputEvent) -> bool:
 		screen.toggle()
 		notice.hide()
 		return true
-	if event is InputEventMouseButton:
-		var mouse := event as InputEventMouseButton
-		if mouse.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-			if mouse.pressed:
-				var direction := 1 if mouse.button_index == MOUSE_BUTTON_WHEEL_UP else -1
-				if mouse.ctrl_pressed and screen.visible:
-					screen.zoom(direction)
-				else:
-					_scroll(3 * direction, mouse.shift_pressed)
-			return true
+	if screen.handle(event):
+		return true
 	if event is InputEventJoypadButton and event.is_action_pressed("activate"):
 		if _id.is_empty():
 			begin()
@@ -277,17 +268,11 @@ func handle(event: InputEvent) -> bool:
 	if key.meta_pressed or code in [KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META] or (code == KEY_SPACE and key.alt_pressed):
 		return true
 	if code == KEY_F11:
-		if not key.echo:
+		if not screen.visible and not _watching():
+			_hint(OBSERVE)
+		elif not key.echo:
 			screen.toggle()
-			_hint("F11 return   ·   Ctrl+0 fit all   ·   Ctrl+wheel zoom   ·   Shift+wheel pan" if screen.visible else "F11 fullscreen")
-		return true
-	if screen.visible and code == KEY_0 and key.ctrl_pressed:
-		if not key.echo:
-			screen.fit()
-		return true
-	if key.shift_pressed and code in [KEY_PAGEUP, KEY_PAGEDOWN]:
-		var page := maxi(1, (screen.window.size.y if screen.visible else _session.terminal_view.grid_size.y) - 1)
-		_scroll(page if code == KEY_PAGEUP else -page)
+			_hint("F11 return   ·   Ctrl+0 fit   ·   Ctrl+wheel zoom   ·   Shift+wheel pan   ·   Shift+End latest" if screen.visible else "F11 fullscreen")
 		return true
 	if _id.is_empty():
 		if _owner.is_empty() and not key.echo and not key.get_modifiers_mask() and (code in [KEY_ENTER, KEY_KP_ENTER] or key.is_action("activate")):
