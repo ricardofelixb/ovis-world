@@ -22,11 +22,12 @@ var _lenses: Array[StandardMaterial3D] = []
 func _init() -> void:
 	_badge.position = Vector3(-.296, .821, .36)
 	_badge.font_size = 96
-	_badge.pixel_size = .00044
+	_badge.visibility_range_end = Miniature.DRAW_DISTANCE
 	_badge.outline_size = 0
 	_badge.modulate = Color("ffdda1")
 	var frame := MeshInstance3D.new()
 	frame.mesh = Miniature.Sculpt.new().accessories().Badge
+	frame.visibility_range_end = Miniature.DRAW_DISTANCE
 	frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_badge.add_child(frame)
 	_badge.hide()
@@ -41,16 +42,18 @@ func apply(floor_number: int, desk_number: int, lead: Dictionary, members: Array
 	_placard(floor_number, desk_number, lead, stale)
 	var owner := str(lead.get("key", ""))
 	var previous := str(_pin.get("key", ""))
-	_waiting.clear()
 	_pin = {}
+	_waiting.clear()
 	if not lead.is_empty():
-		for member in members:
-			if members.size() > LIMIT and member.key == selected:
-				_pin = member
-				if previous != selected:
-					_pin_slot = _waiting.size() % LIMIT
-			else:
-				_waiting.append(member)
+		_waiting.assign(members)
+	# Page the others in pairs, rather than replacing a third member who
+	# would then be unreachable on every trip through the roster.
+	if _waiting.size() > LIMIT and not selected.is_empty():
+		for i in _waiting.size():
+			if _waiting[i].key == selected:
+				_pin_slot = i % LIMIT
+				_pin = _waiting.pop_at(i)
+				break
 	if owner != _owner or previous != _pin.get("key", "") or _start >= _waiting.size():
 		_start = 0
 	_owner = owner
@@ -70,18 +73,23 @@ func targets() -> Dictionary[String, Node3D]:
 	return _targets
 
 
+func _bind_plate() -> bool:
+	var desk := get_parent()
+	if not desk or not desk.has_node("nameplate"):
+		return false
+	_name = desk.get_node("nameplate/Inscription") as Label3D
+	_detail = desk.get_node("nameplate/Status") as Label3D
+	# The packer gives each LOD a scene-local Signal lens.
+	for plate: MeshInstance3D in desk.find_children("SM_Plate*", "MeshInstance3D", true, false):
+		for i in plate.mesh.get_surface_count():
+			if plate.mesh.surface_get_material(i).resource_name == "Signal":
+				_lenses.append(plate.get_active_material(i) as StandardMaterial3D)
+	return true
+
+
 func _placard(floor_number: int, desk_number: int, lead: Dictionary, stale: bool) -> void:
-	if not _name:
-		var desk := get_parent()
-		if not desk or not desk.has_node("nameplate"):
-			return
-		_name = desk.get_node("nameplate/Inscription") as Label3D
-		_detail = desk.get_node("nameplate/Status") as Label3D
-		# The packer gives each LOD a scene-local Signal lens.
-		for plate: MeshInstance3D in desk.find_children("SM_Plate*", "MeshInstance3D", true, false):
-			for i in plate.mesh.get_surface_count():
-				if plate.mesh.surface_get_material(i).resource_name == "Signal":
-					_lenses.append(plate.get_active_material(i) as StandardMaterial3D)
+	if not _name and not _bind_plate():
+		return
 	var vacant := lead.is_empty()
 	var dim := vacant or _stale
 	var status := str(lead.get("attention", "idle")).to_upper()
@@ -119,21 +127,7 @@ func _show_page() -> void:
 		shown.insert(mini(_pin_slot, shown.size()), _pin)
 	var current: Dictionary[String, Node3D] = {}
 	for member: Dictionary in shown:
-		var key := str(member.key)
-		var species := StringName(str(member.get("species", "sheep")))
-		if not Miniature.Cast.EYE_DEPTH.has(species):
-			species = &"sheep"
-		var target: Miniature = _targets.get(key)
-		if target and target.species != species:
-			target.free()
-		if not is_instance_valid(target):
-			target = Miniature.new(species, key)
-			add_child(target)
-		# The notebook ends at z=.167, the flag pivot at .191. Leave the
-		# guest's centreline clear, even when the lead lowers the pennant.
-		target.position = Vector3(-.93 + current.size() * .218, .74 + .462 * Miniature.SIZE, .286)
-		target.pose(member, key == _selected, _stale, _reduced)
-		current[key] = target
+		current[member.key] = _seat(member, current.size())
 	for key in _targets:
 		if key != "+N" and not current.has(key):
 			_targets[key].free()
@@ -143,3 +137,21 @@ func _show_page() -> void:
 		_badge.pixel_size = minf(.00044, .0014 / _badge.text.length())
 		current["+N"] = _badge
 	_targets = current
+
+
+func _seat(member: Dictionary, slot: int) -> Miniature:
+	var key := str(member.key)
+	var species := StringName(str(member.get("species", "sheep")))
+	if not Miniature.Cast.EYE_DEPTH.has(species):
+		species = &"sheep"
+	var target: Miniature = _targets.get(key)
+	if target and target.species != species:
+		target.free()
+	if not is_instance_valid(target):
+		target = Miniature.new(species, key)
+		add_child(target)
+	# The notebook ends at z=.167, the flag pivot at .191. Leave the
+	# guest's centreline clear, even when the lead lowers the pennant.
+	target.position = Vector3(-.93 + slot * .218, .74 + Miniature.CENTER_HEIGHT, .286)
+	target.pose(member, key == _selected, _stale, _reduced)
+	return target

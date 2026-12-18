@@ -4,6 +4,8 @@ const Cast = preload("res://characters/cast/cast.gd")
 const Sculpt = preload("miniature_sculpt.gd")
 const SEAT := Vector3(0, -.44, -.12)
 const SIZE := .26
+const CENTER_HEIGHT := (.022 - SEAT.y) * SIZE # Blotter thickness plus seat to gaze centre.
+const DRAW_DISTANCE := 8.0
 
 var species: StringName
 var _head: MeshInstance3D
@@ -53,7 +55,7 @@ func _part(parent: Node3D, id: String, mesh: Mesh, at: Vector3) -> MeshInstance3
 	part.mesh = mesh
 	part.layers = 2
 	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	part.visibility_range_end = 8.0
+	part.visibility_range_end = DRAW_DISTANCE
 	part.position = at
 	parent.add_child(part)
 	return part
@@ -107,9 +109,12 @@ func _arm(index: int, side: int, t: float, bounce: float, wave: float) -> void:
 		point = Vector3((.289 + .021*wave)*side, .472 + .032*wave + .067*bounce, .223)
 	elif _working:
 		point = Vector3(.111*side, .094 + .045*maxf(0, side*sin(19*t)), .333)
-	hand.position = SEAT + point
 	var pitch := .2 if species == &"crab" else -.79
-	hand.rotation = Vector3(pitch, 0, side*(.29 + wave*.51)) if raised else Vector3.ZERO
+	var angle := Vector3(pitch, 0, side*(.29 + wave*.51)) if raised else Vector3.ZERO
+	if hand.position.is_equal_approx(SEAT + point) and hand.rotation.is_equal_approx(angle):
+		return
+	hand.position = SEAT + point
+	hand.rotation = angle
 	var shoulder := Vector3(.141*side, .213, .053)
 	var axis := point - shoulder
 	var basis := Basis(Quaternion(Vector3.BACK, axis.normalized()))
