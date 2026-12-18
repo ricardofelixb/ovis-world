@@ -5,6 +5,31 @@ import { replay } from "./replay";
 
 const key = "conv:local:orbit";
 
+test("workspace names follow the current confirmed row on each machine and disappear with it", () => {
+  const local = row({ workspaceLabel: "Atlas" });
+  const remote = row({ workspaceLabel: "Lunar", target: { ...local.target!, machineId: "remote" } });
+  const start = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [machine([local]),
+    { ...machine([remote]), id: "remote", drive: false }] }).model;
+  expect(start.agents[key]?.workspaceLabel).toBe("Atlas");
+  expect(start.agents["conv:remote:orbit"]).toMatchObject({ workspaceLabel: "Lunar", capabilities: { send: false } });
+
+  const renamed = reduce(start, { kind: "roster", at: 1, machine: machine([row({ workspaceLabel: "Nova" })]) });
+  expect(renamed.model.agents[key]).toEqual({ ...start.agents[key]!, workspaceLabel: "Nova" });
+  expect(renamed.model.agents["conv:remote:orbit"]).toEqual(start.agents["conv:remote:orbit"]!);
+  const moved = reduce(renamed.model, { kind: "roster", at: 2, machine: machine([row({ workspaceId: "other" })]) });
+  expect(moved.model.agents[key]?.workspaceId).toBe("other");
+  expect(moved.model.agents[key]).not.toHaveProperty("workspaceLabel");
+  expect(JSON.stringify(moved.patch)).not.toContain("Nova");
+
+  const refused = reduce(start, { kind: "roster", at: 3, machine: machine([{ ...local, target: null }]) });
+  expect(refused.model.agents[key]?.freshness).toBe("away");
+  expect(refused.model.agents["term:local:p1"]).not.toHaveProperty("workspaceLabel");
+  expect(JSON.stringify(refused)).not.toContain("Atlas");
+  const dropped = reduce(start, { kind: "drop", at: 4 });
+  expect(dropped.model.agents[key]?.freshness).toBe("stale");
+  expect(JSON.stringify(dropped)).not.toMatch(/Atlas|Lunar/);
+});
+
 test("a runtime move keeps identity but has no binding between confirmed rosters", async () => {
   const [first, moving, landed] = await replay("runtime-move");
   const old = first!.agents[key]!;

@@ -5,6 +5,73 @@ import { join } from "node:path";
 import { emptyWorld, reduce } from "../../src/model";
 import { discover } from "../../src/ovis/discovery";
 import { startFakeOvis } from "../fake-ovis";
+import { snapshot } from "../fake-ovis/scenario";
+
+test("discovery projects only the matching workspace's safe display name on each snapshot", async () => {
+  const roster = [
+    { pane: "a", conversation: "orbit", status: "idle" as const },
+    { pane: "b", conversation: "hidden", status: "idle" as const, confirmed: false },
+  ];
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] });
+  const owner = new AbortController();
+  try {
+    const current = snapshot(roster, 1);
+    const workspace = current.workspaces[0]!;
+    const other = { ...workspace, workspace_id: "other", label: "Unrelated" };
+    const named = (label: string, number = 1) => ({ ...current, workspaces: [other, { ...workspace, label, number }] });
+    const next = [
+      named("  New\t\nMoon\u202e  "), named("   ", 9), named("/private/checkout"),
+      named(workspace.workspace_id, 0), named("x".repeat(79) + "🌕"),
+      { ...current, workspaces: [other] },
+      // The socket and passive list can straddle a pane move.
+      { ...current, panes: current.panes.map(p => ({ ...p, workspace_id: other.workspace_id })) },
+    ];
+    const names: (string | undefined)[] = [];
+    const unconfirmed: (string | undefined)[] = [];
+    await discover(AbortSignal.any([owner.signal, AbortSignal.timeout(2000)]), event => {
+      const pc = event.kind === "snapshot" ? event.machines[0] : event.kind === "roster" ? event.machine : undefined;
+      if (!pc) return;
+      names.push(pc.rows.find(r => r.paneId === "a")?.workspaceLabel);
+      unconfirmed.push(pc.rows.find(r => r.paneId === "b")?.workspaceLabel);
+      const update = next.shift();
+      if (update) host.emit({ type: "snapshot", snapshot: update });
+      else owner.abort();
+    }, () => {}, undefined, { url: host.url });
+    expect(names).toEqual(["Observatory", "New Moon", "Workspace 9", "Workspace 1", undefined, "x".repeat(79), undefined, undefined]);
+    expect(unconfirmed).toEqual(names.map(() => undefined));
+    expect(host.log.requests.filter(path => path.startsWith("GET /api/session"))).toEqual(names.map(() => "GET /api/session/passive?targets=1"));
+  } finally {
+    await host.close();
+  }
+});
+
+test("a moved conversation takes its new workspace name and loses it on authorization failure", async () => {
+  const roster = [{ pane: "a", conversation: "orbit", status: "idle" as const }];
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] });
+  const moved = snapshot(roster, 1);
+  moved.panes[0]!.workspace_id = "new";
+  moved.workspaces.unshift({ ...moved.workspaces[0]!, workspace_id: "new", label: "Atlas" });
+  const names: (string | undefined)[] = [];
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (names.length > 1) return Response.json({ error: { code: "token_required" } }, { status: 401 });
+    if (names.length && String(input).includes("/api/session")) return Response.json({ snapshot: moved });
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  try {
+    let world = emptyWorld();
+    let state = "";
+    await discover(AbortSignal.timeout(2000), event => {
+      world = reduce(world, event).model;
+      names.push(world.agents["conv:local:orbit"]?.workspaceLabel);
+      if (event.kind !== "drop") host.emit({ type: "session-changed" });
+    }, value => { state = value; }, undefined, { url: host.url, fetchImpl });
+    expect(state).toBe("Ovis needs a token");
+    expect(names).toEqual(["Observatory", "Atlas", undefined]);
+    expect(world.agents["conv:local:orbit"]?.freshness).toBe("stale");
+  } finally {
+    await host.close();
+  }
+});
 
 test("a roster change retains helper links, finish epoch and the hub status clock", async () => {
   const host = await startFakeOvis({ runtime: "hc", steps: [
