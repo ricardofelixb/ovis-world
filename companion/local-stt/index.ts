@@ -21,12 +21,52 @@ export function availableLocal(): boolean {
   }
 }
 
+const maxPCM = 30 * 16_000 * 2;
+
+// Snapshot before validation so the caller can reuse its capture buffer.
+function checkedWav(input: Uint8Array): Buffer {
+  const invalid = new Error("Invalid local WAV");
+  if (input.byteLength < 46 || input.byteLength > maxPCM + 4096) throw invalid;
+  const file = Buffer.from(input);
+  if (file.toString("latin1", 0, 4) !== "RIFF" || file.readUInt32LE(4) !== file.length - 8 ||
+      file.toString("latin1", 8, 12) !== "WAVE") throw invalid;
+
+  let format: Buffer | undefined;
+  let data: Buffer | undefined;
+  for (let pos = 12; pos < file.length;) {
+    if (pos + 8 > file.length) throw invalid;
+    const id = file.toString("latin1", pos, pos + 4);
+    const size = file.readUInt32LE(pos + 4);
+    const end = pos + 8 + size;
+    const next = end + (size & 1);
+    if (next > file.length) throw invalid;
+    if (id === "fmt ") {
+      const fmt = file.subarray(pos + 8, end);
+      if (format || size !== 16 || fmt.readUInt16LE(0) !== 1 || fmt.readUInt16LE(2) !== 1 ||
+          fmt.readUInt32LE(4) !== 16_000 || fmt.readUInt32LE(8) !== 32_000 ||
+          fmt.readUInt16LE(12) !== 2 || fmt.readUInt16LE(14) !== 16) throw invalid;
+      format = file.subarray(pos, end);
+    } else if (id === "data") {
+      if (!format || data || !size || size % 2 || size > maxPCM) throw invalid;
+      data = file.subarray(pos, end);
+    }
+    pos = next;
+  }
+  if (!format || !data) throw invalid;
+  // Forward only format and audio, never encoder metadata.
+  if (file.length === 12 + format.length + data.length) return file;
+  const clean = Buffer.concat([file.subarray(0, 12), format, data]);
+  clean.writeUInt32LE(clean.length - 8, 4);
+  return clean;
+}
+
 export async function transcribeLocal(wav: Uint8Array, signal?: AbortSignal): Promise<string> {
+  const input = checkedWav(wav);
   if (!availableLocal()) throw new Error("Local transcription unavailable");
   const { cli, model } = installation();
   try {
     const child = Bun.spawn([cli, "-m", model, "-l", "auto", "-nt", "-np", "-f", "-"], {
-      stdin: wav,
+      stdin: input,
       stdout: "pipe",
       stderr: "ignore",
       signal,
