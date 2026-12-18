@@ -468,9 +468,10 @@ func _handle(event: InputEvent) -> bool:
 		elif walk.standing or _aim:
 			var target := _action_target()
 			pointer.select(target)
+			# Only a cycle choice has an aim without an ongoing approach.
+			# Leave its prompt in place until the screen is covered.
 			if interact and _aim and not walk.moving and not target.cycle_team.is_valid() \
 				and (not target.identity.is_empty() or target in [_rows, _panel, _lift_panel]):
-				_cancel()
 				_goal = target
 				_fade.start(_session.reduced_motion)
 			else:
