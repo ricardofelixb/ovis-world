@@ -7,6 +7,7 @@ const View = preload("terminal_view.gd")
 var _overlay := View.Crop.new()
 var window: Rect2i:
 	get: return _overlay.window
+var cell_width := 0.0
 var _view: View
 var _suspended := false
 var _fit := false
@@ -130,6 +131,7 @@ func refresh() -> void:
 	var span := grid if _fit else Vector2i(clampi(roundi(size.x / width), 1, grid.x),
 		clampi(floori((size.y - _footer) / (width * 2)), 1, grid.y))
 	_overlay.layout(grid, span, _view.prompt())
+	cell_width = minf(size.x / span.x, (size.y - _footer) / (span.y * 2))
 
 
 func _draw() -> void:
@@ -138,6 +140,5 @@ func _draw() -> void:
 		return
 	var source := _view.source(window)
 	var area := size - Vector2(0, _footer)
-	var ratio := area / source.size
-	var extent := source.size * minf(ratio.x, ratio.y)
+	var extent := source.size * (cell_width / _view.cell_size.x)
 	draw_texture_rect_region(_view.get_texture(), Rect2((area - extent) * 0.5, extent), source)
