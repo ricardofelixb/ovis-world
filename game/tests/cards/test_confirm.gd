@@ -76,6 +76,12 @@ func test_explicit_send_only_and_no_retargeting_or_retry() -> void:
 	card.discard()
 	card.receive({"type": "voice.transcript", "clip_id": peer.clip_id, "final": "late"})
 	check(str(peer.frames[-1].type) == "voice.cancel" and card.editor.text.is_empty(), "discard aborts pending speech")
+	card.compose()
+	card.editor.text = "Old draft"
+	card.receive({"type": "desk.terminal.status", "agent_key": "a", "next_agent_key": "b"})
+	card.confirm()
+	check(card.editor.text == "Old draft" and card.notice.text == "Session changed. Not sent.", "terminal switch preserves copy only")
+	check(peer.frames[-1].get("agent_key") == "b" and peer.frames[-1].type == "focus.set", "new selection needs its own prompt check")
 	session.focus("")
 	check(not card.visible and card.editor.text.is_empty(), "private on close")
 	session.free()
