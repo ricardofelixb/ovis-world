@@ -69,13 +69,14 @@ func _join(joint: String) -> void:
 
 # A sphere swept over a box core gives a true constant-radius fillet. A zero
 # fillet selects an ellipsoid instead, with inverse-transpose normals.
-func _p(dye: String, x, y, z, w, h, d, bevel := 0, finish := VINYL, roll := 0, pitch := 0, yaw := 0) -> void:
+func _p(dye: String, x: float, y: float, z: float, w: float, h: float, d: float,
+		bevel := 0, finish := VINYL, roll := 0, pitch := 0, yaw := 0) -> void:
 	var radii := Vector3(w, h, d)
 	var core := radii - Vector3.ONE * bevel if bevel else Vector3.ZERO
 	var rotation := Basis.from_euler(Vector3(pitch, yaw, roll) * PI / 180)
 	var pos := Vector3(x, y, z)
 	var tone := Color(dye)
-	var span: float = max(w,h,d)
+	var span := maxf(w,maxf(h,d))
 	var steps := 44 if span >= 145 else (24 if span > 27 else (16 if span > 8 else 8))
 	var rings := steps >> 1
 	for i in rings + 2:
@@ -111,6 +112,11 @@ func _body() -> void:
 	elif not soft and not crab:
 		_p(shade, 0,311,0, 152,36,124, 32,cloth)
 		_p(coat, 0,312,1, 155,11,126, 11)
+	_feet(bird, crab, soft, cloth)
+	_badge(bird, crab)
+	_join("Body")
+
+func _feet(bird: bool, crab: bool, soft: bool, cloth: int) -> void:
 	for s in [-1,1]:
 		if crab:
 			for i in 2:
@@ -127,6 +133,8 @@ func _body() -> void:
 			else:
 				for j in range(-3,4):
 					_p("d5c7b0" if soft else "a2cfff", s*100+j*13,47,236-j*j*(1.42 if soft else 0), 4,2,2, 0,FELT,-9)
+
+func _badge(bird: bool, crab: bool) -> void:
 	if species == &"bot":
 		_p("a2afff", 0,209,148, 79,54,13, 12,METAL)
 		_p(INK, 0,209,155, 74,49,10, 10,GLASS)
@@ -155,7 +163,6 @@ func _body() -> void:
 		for s in [-1,1]:
 			_p(shade, s*18,181,165, 23,4,3, 3,VINYL,s*32)
 		_p(shade, 0,151,165, 28,3,3, 3)
-	_join("Body")
 
 func _head() -> void:
 	match species:
@@ -170,7 +177,6 @@ func _head() -> void:
 				_p(INK, j*21,-32,-173, 5,29,3, 3,VINYL,17)
 			for s in [-1,1]:
 				_p("a2afff", s*104,-32,-173, 7,7,3, 0,METAL)
-			for s in [-1,1]:
 				_p(INK, s*241,0,0, 15,73,67, 14)
 				_p(shade, s*255,0,0, 17,65,61, 17)
 				_p("8e9cff", s*75,169,0, 58,18,45, 16)

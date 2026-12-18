@@ -62,15 +62,17 @@ func _build() -> void:
 			part.free()
 	_parts.clear()
 	var meshes := Sculpt.new().build(_species)
+	_attach("Head", meshes.Head, self)
+	_head = _parts.Head
 	for key: String in meshes:
+		if key == "Head":
+			continue
 		if key in ["Cuff", "Sleeve"]:
 			for side in [-1,1]:
 				_attach(key + str(side), meshes[key], self)
 		else:
 			var facial := key in ["Eyes", "Jaw", "Smile", "Joy", "Wing-1", "Wing1"]
 			_attach(key, meshes[key], _head if facial else self)
-			if key == "Head":
-				_head = _parts[key]
 	_look = _aim
 	_pose(0)
 
@@ -111,6 +113,15 @@ func _pose(delta: float) -> void:
 	_look = _look.lerp(glance, 1 - exp(-delta*8))
 	_head.position = SEAT_EYES + Vector3.UP * bob
 	_head.rotation = Vector3(_look.x + (.085 if working else 0.0) - joy*.08, _look.y, -.11 if asking else .046*sin(t*1.5))
+	_expression(glance, joy, asking, working)
+	for side in [-1,1]:
+		if _species == &"herald":
+			var wing: MeshInstance3D = _parts["Wing"+str(side)]
+			wing.position = Vector3(side*.209,.086,0)
+			wing.rotation.z = side * (.018*sin(3*t) - joy*.23*sin(16*t))
+		_arm(side, working, asking, joy, t, delta)
+
+func _expression(glance: Vector2, joy: float, asking: bool, working: bool) -> void:
 	var blink := 0.0 if _reduced else 1.0 - smoothstep(0,.09,absf(_blink+.09))
 	var eyes: MeshInstance3D = _parts.Eyes
 	eyes.visible = joy < .55
@@ -129,12 +140,6 @@ func _pose(delta: float) -> void:
 		jaw.visible = _voice > .035 or asking
 		smile.visible = not jaw.visible
 		jaw.scale = Vector3(.7 + .3*_voice, .4 + .6*_voice, 1)
-	for side in [-1,1]:
-		if _species == &"herald":
-			var wing: MeshInstance3D = _parts["Wing"+str(side)]
-			wing.position = Vector3(side*.209,.086,0)
-			wing.rotation.z = side * (.018*sin(3*t) - joy*.23*sin(16*t))
-		_arm(side, working, asking, joy, t, delta)
 
 func _arm(side: int, working: bool, asking: bool, joy: float, t: float, delta: float) -> void:
 	var suffix := str(side)
@@ -151,9 +156,13 @@ func _arm(side: int, working: bool, asking: bool, joy: float, t: float, delta: f
 	var wave := 0.0 if _reduced else sin(_elapsed*14) * (1-smoothstep(.68,1.10,_elapsed))
 	point = point.lerp(Vector3((.266+.027*wave)*side,.436+.03*wave,.219),lift)
 	var weight := 1.0 if delta == 0 else 1 - exp(-delta*(36 if working else 15))
-	hand.position = hand.position.lerp(point, weight)
 	var pitch := .22 if _species == &"crab" else -.81
-	hand.rotation = hand.rotation.lerp(Vector3(pitch*lift,0,side*lift*(.27+wave*.45)),weight)
+	var angle := Vector3(pitch*lift,0,side*lift*(.27+wave*.45))
+	# Leave settled joints alone at idle and between keyboard bursts.
+	if hand.position.is_equal_approx(point) and hand.rotation.is_equal_approx(angle):
+		return
+	hand.position = hand.position.lerp(point, weight)
+	hand.rotation = hand.rotation.lerp(angle,weight)
 	var shoulder := Vector3(.149*side,.25,.02)
 	var elbow := shoulder.lerp(hand.position,.5) + Vector3(.043*side,-.057,-.013)
 	_link(_parts["Sleeve"+suffix], shoulder, elbow)
