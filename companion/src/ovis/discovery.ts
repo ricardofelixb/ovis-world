@@ -32,15 +32,26 @@ async function observe(pc: MachineClient, name: string, transport: OvisTransport
       canDrive(transport, signal).catch(() => false),
     ]);
     const workspaces = new Map(current.workspaces.map(w => [w.workspace_id, w]));
-    const rows = sessions.map(row => {
+    const matches = sessions.map(row => {
       const pane = current.panes.find(p => p.pane_id === row.paneId && p.terminal_id === row.terminalId);
       // The two reads may straddle a move. Don't borrow a name from either side.
       const workspace = pane?.workspace_id === row.workspaceId && workspaces.get(row.workspaceId);
+      const needsPassive = snapshot && workspace && pane?.agent_session && !row.session &&
+        pane.tab_id === row.tabId && pane.agent?.trim() === row.agent;
+      return { row, pane, workspace, needsPassive };
+    });
+    // The socket can include a session the passive roster omits. Never use that
+    // socket occupant's name. Check all such rows against one fresh passive read.
+    const fresh = matches.some(m => m.needsPassive) ? await readSnapshot(transport, id, { passive: true, signal }) : undefined;
+    const rows = matches.map(({ row, pane, workspace, needsPassive }) => {
       const workspaceLabel = row.target && workspace && workspaceName(workspace);
-      const ids = [id, row.workspaceId, row.paneId, row.terminalId];
-      const paneName = workspace && pane && ids.every(value => value?.trim()) &&
-        (!pane.agent?.trim() || pane.agent.trim() === row.agent) && sameAgentSession(pane.agent_session, row.session) &&
-        displayName(pane.label, [...ids, row.tabId, pane.tab_id, row.session?.value, row.session?.selection, row.target?.binding]);
+      const source = needsPassive ? fresh?.panes.find(p => p.pane_id === row.paneId && p.terminal_id === row.terminalId &&
+        p.workspace_id === row.workspaceId && p.agent?.trim() === row.agent) : pane;
+      const ids = [id, row.workspaceId, row.paneId, row.terminalId, row.tabId];
+      const paneName = workspace && source && ids.every(value => value?.trim()) && source.tab_id === row.tabId &&
+        (!source.agent?.trim() || source.agent.trim() === row.agent) && sameAgentSession(source.agent_session, row.session) &&
+        displayName(source.label, [...ids, row.session?.value, row.session?.selection, pane?.agent_session?.value,
+          pane?.agent_session?.selection, row.target?.binding]);
       return { ...row, target: pane ? row.target : null, displayLabel: paneName || row.label, parent_pane_id: pane?.parent_pane_id,
         ...(paneName && { paneName }),
         ...(workspaceLabel && { workspaceLabel }),
