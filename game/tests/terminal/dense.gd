@@ -41,9 +41,19 @@ func _run() -> void:
 	var wire := JSON.stringify(grid)
 	print("Synthetic frame bytes: ", wire.length())
 	var frame: Dictionary = JSON.parse_string(wire)
+	var paints: Array[int] = []
+	var count := func() -> void:
+		if view.render_target_update_mode != SubViewport.UPDATE_DISABLED:
+			paints.append(Engine.get_frames_drawn())
+	RenderingServer.frame_pre_draw.connect(count)
 	session.link.receive(frame)
-	for tick in 5:
-		await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	await root.get_tree().create_timer(1.0).timeout
+	RenderingServer.frame_pre_draw.disconnect(count)
+	print("Static first grid paints: ", paints)
+	if paints.size() != 2 or view.render_target_update_mode != SubViewport.UPDATE_DISABLED:
+		quit(1)
+		return
 	var image := view.get_texture().get_image()
 	if not output.is_empty():
 		image.save_png(output.path_join("dense.png"))
