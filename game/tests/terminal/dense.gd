@@ -88,7 +88,8 @@ func _run() -> void:
 			quit(1)
 			return
 	for sample: Dictionary in [_grid(268, 76, "Gemini", 2), _grid(80, 24, "Claude", 3)]:
-		session.link.receive(sample)
+		view.receive(sample)
+		assert(view.grid_size.x == sample.cols and view.grid_size.y == sample.rows)
 		await create_timer(0.6).timeout
 		await RenderingServer.frame_post_draw
 		if not output.is_empty():

@@ -246,7 +246,7 @@ class Line extends Node2D:
 			cells = value
 			has_text = false
 			for c: Dictionary in cells:
-				var flags: int = c.flags
+				var flags: int = c.get("flags", 0)
 				if c.text != "" and c.text != " " and not flags & 32:
 					has_text = true
 					break
