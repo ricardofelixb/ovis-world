@@ -11,7 +11,8 @@ func test_guest_sightline_and_seated_contacts() -> void:
 	for socket: String in ["monitor_surface", "lamp", "flag", "nameplate", "keyboard", "mug",
 			"seat_mascot", "seat_guest", "focus_camera", "mug/handle", "keyboard/home"]:
 		check(desk.has_node(socket), "Missing contact: " + socket)
-	var screen := desk.get("monitor_surface") as MeshInstance3D
+	var screen := desk.get_node("monitor_surface") as MeshInstance3D
+	check(desk.get("monitor_surface") == screen, "Terminal surface binding")
 	var area := screen.global_basis * screen.get_aabb().size
 	check(area.is_equal_approx(Vector3(0.597, 0.336, 0)), "27 inch active area facing +Z")
 	var eye := desk.get_node("focus_camera") as Camera3D
