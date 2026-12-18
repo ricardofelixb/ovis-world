@@ -43,8 +43,10 @@ async function exercise() {
     const previous = await panes();
     const spaces = await pc.workspaces.list({ passive: true, ...opts() });
     stage = "launch";
-    const created = await pc.workspaces.create({ cwd, label: "Meridian QA", first_message: bootstrap,
-      agent: { kind: "pi", args: ["--model", model, "--thinking", "high", "--no-tools", "--no-mcp"] }, ...opts() });
+    // Ovis holds first_message without an attached requesting page. Supply
+    // Pi's startup argument instead; never type into an unverified session.
+    const created = await pc.workspaces.create({ cwd, label: "Meridian QA",
+      agent: { kind: "pi", args: ["--model", model, "--thinking", "high", "--no-tools", "--no-mcp", "--", bootstrap] }, ...opts() });
     const { pane_id: id, workspace_id: workspace } = created;
     requireSafe(id && workspace && !previous.some(p => p.pane_id === id) && !spaces.some(w => w.workspace_id === workspace), "not a new pane and workspace");
     const live = pc.sessions.get(id);
@@ -85,7 +87,7 @@ async function exercise() {
     }
     try {
       stage = "bootstrap";
-      requireSafe(created.agent_started && created.first_message && "id" in created.first_message && created.first_message.id && !created.first_message.held, "bootstrap not accepted");
+      requireSafe(created.agent_started && !created.first_message, "unexpected launch receipt");
       await until(async () => {
         const p = await owned();
         return p.agent === "pi" && ["idle", "done"].includes(p.agent_status) && await confirmed([bootstrap], "zenith");
