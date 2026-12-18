@@ -3,6 +3,13 @@ set -euo pipefail
 export LC_ALL=C
 cd "$(dirname "$0")/../.."
 
+for ext in blend glb png jpg exr hdr wav ogg ttf otf lmbake; do
+    git check-attr filter -- "game/asset.$ext" | grep -q ': filter: lfs$' || {
+        echo "Missing Git LFS filter for .$ext" >&2
+        exit 1
+    }
+done
+
 sandbox=$(mktemp -d)
 trap 'rm -rf "$sandbox"' EXIT
 mkdir "$sandbox/bin"
