@@ -22,6 +22,7 @@ var _confirm_id := ""
 var _clip_id := 0
 var _waiting := false
 var _error := ""
+var _draft := ""
 
 
 func setup(session: SessionState) -> void:
@@ -193,6 +194,7 @@ func discard() -> void:
 	_binding = ""
 	_result = ""
 	_error = ""
+	_draft = ""
 	refresh()
 
 
@@ -232,11 +234,17 @@ func receive(frame: Dictionary) -> void:
 			if frame.pending and _result.is_empty() and _confirm_id.is_empty():
 				_cancel_take()
 				if not was_pending:
+					_draft = editor.text
 					compose()
 				if expanded:
 					_show_prompt()
 			elif was_pending and not frame.pending:
-				discard()
+				if _draft.is_empty():
+					discard()
+				else:
+					editor.text = _draft
+					editor.clear_undo_history()
+					_draft = ""
 		"desk.terminal.status":
 			if frame.get("agent_key") == _key and frame.has("next_agent_key"):
 				if expanded:

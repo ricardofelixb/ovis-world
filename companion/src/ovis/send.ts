@@ -56,7 +56,10 @@ export function confirmedSender(config: HttpTransportOptions, owner: AbortSignal
       const pane = panes.find(p => p.pane_id === agent.paneId && p.terminal_id === agent.terminalId);
       if (!pane || pane.parent_pane_id || !row?.target || row.targetRefusal || row.target.machineId !== pc.id
         || row.target.paneId !== agent.paneId || row.target.binding !== target_binding || !valid(current()) || signal.aborted) return changed();
-      if (!drive) return result("refused", "Read-only access");
+      if (!drive) {
+        denied = "Read-only access";
+        return result("refused", denied);
+      }
       if (state.prompt !== null) return result("refused", "Answer in Ovis");
       if (state.restored) return result("refused", "Not sent: send or discard the held input first.");
       await session.send(text, { target: row.target, signal });
