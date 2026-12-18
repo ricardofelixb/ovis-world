@@ -1,0 +1,42 @@
+extends "res://tests/case.gd"
+
+const Team = preload("res://core/presentation/desk_team.gd")
+const DESK = preload("res://worlds/meridian/desk/hero_desk.tscn")
+const LEAD := {"key":"lead", "label":"Finch", "attention":"working"}
+
+
+func test_badge_reaches_every_helper_without_paging_the_selection_away() -> void:
+	var desk := DESK.instantiate() as Node3D
+	var team := Team.new()
+	desk.add_child(team)
+	(Engine.get_main_loop() as SceneTree).root.add_child(desk)
+	var members: Array[Dictionary] = []
+	for i in 8:
+		members.append({"key":str(i), "species":"bot"})
+	team.apply(41, 3, LEAD, members, "", false, false)
+	check(team.targets().keys() == ["0", "1", "2", "+N"], "three helpers and the badge")
+	team.cycle()
+	team.apply(41, 3, LEAD, members, "", false, false)
+	check(team.targets().keys() == ["3", "4", "5", "+N"], "refresh preserves the page")
+	team.cycle()
+	check(team.targets().keys() == ["6", "7", "+N"], "last page has no phantom helper")
+	team.cycle()
+	check(team.targets().has("0"), "wrap to first page")
+	team.apply(41, 3, LEAD, members, "7", false, false)
+	var seen := {}
+	for page in 4:
+		var shown := team.targets()
+		check(shown.has_all(["7", "+N"]) and shown.size() <= 4, "keep selection in three places")
+		for key: String in shown:
+			var target := shown[key] as Node3D
+			check(target.is_visible_in_tree() and team.is_ancestor_of(target), "live gaze target " + key)
+			seen[key] = true
+		team.cycle()
+	check(seen.size() == 9, "pinned selection cannot strand another helper")
+	members.resize(3)
+	team.apply(41, 3, LEAD, members, "7", false, false)
+	team.cycle()
+	check(team.targets().keys() == ["0", "1", "2"], "no overflow after shrink")
+	team.apply(41, 3, {}, members, "", false, false)
+	check(team.targets().is_empty(), "vacancy removes old targets")
+	desk.free()
