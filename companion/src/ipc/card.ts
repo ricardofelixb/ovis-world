@@ -96,7 +96,10 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         clips.add(clip_id);
         cancel();
         const next: Take = { type: msg.type, clip_id, agent_key, input_id, processing: false };
-        if (valid(next)) take = next;
+        if (valid(next)) {
+          stop();
+          take = next;
+        }
         return;
       }
       case "voice.clip": {
@@ -113,6 +116,8 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
       }
       case "speech.stop": return stop();
       case "terminal.key":
+        // A racing Enter must neither submit the insertion nor queue behind it.
+        if (take) return;
         // Arm *before* dispatch, never wait for a transcript on the keyboard
         // path. A stop before the receipt, or overlapping Enters, stays silent.
         if (msg.key === "Enter" && !msg.text && !msg.shift && !msg.ctrl && !msg.alt && terminal.inputId(msg.agent_key) === msg.input_id) {
