@@ -62,7 +62,7 @@ export async function startFakeOvis(input: string | Scenario, options: { require
       now = step.at_ms;
       cursor++;
       if ("roster" in step) {
-        roster = snapshot(step.roster, cursor);
+        roster = snapshot(step.roster, cursor, roster);
         emit({ type: "session-changed" });
         for (const ws of sockets) notify(ws);
       } else if ("send_error" in step) {

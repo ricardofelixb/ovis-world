@@ -28,13 +28,18 @@ export async function loadScenario(name: string): Promise<Scenario> {
   return parse(await file.text());
 }
 
-export function snapshot(rows: Row[], revision: number): SessionSnapshot {
+export function snapshot(rows: Row[], revision: number, previous?: SessionSnapshot): SessionSnapshot {
+  function selection(pane: string, conversation: string) {
+    const last = previous?.panes.find(p => p.pane_id === pane)?.agent_session;
+    if (last?.value === conversation && last.selection) return last.selection;
+    return `${conversation}-${revision}`;
+  }
   const group = { workspace_id: "w", focused: true, label: "Observatory", number: 1, pane_count: rows.length, agent_status: rows[0]?.status ?? "idle" };
   const panes = rows.map(({ pane, conversation, status, confirmed, finish_id }, i) => ({
     workspace_id: "w", tab_id: "t", pane_id: pane, terminal_id: `term-${pane}`, focused: i === 0, revision,
     agent: "codex", agent_status: status, finish_id,
     agent_session: { agent: "codex", kind: "id", value: conversation, source: "ovis:codex",
-      selection: confirmed === false ? undefined : `${conversation}-${revision}` },
+      selection: confirmed === false ? undefined : selection(pane, conversation) },
   }));
   return {
     protocol: 22, version: "1.0.0", herdr_lifetime: "observatory", finish_epoch: "shift", layouts: [],
