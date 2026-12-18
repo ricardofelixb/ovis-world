@@ -160,9 +160,9 @@ func test_live_teams_sort_by_request_then_work_then_address_and_key() -> void:
 	(Engine.get_main_loop() as SceneTree).root.add_child(board)
 	var rows := {
 		"idle":{"label":"Fern", "attention":"idle"},
-		"busy":{"label":"Pearl", "attention":"working"},
-		"done":{"label":"Luna", "attention":"done"},
 		"rest":{"label":"Ivy", "attention":"idle"},
+		"done":{"label":"Luna", "attention":"done"},
+		"busy":{"label":"Pearl", "attention":"working"},
 		"ask":{"label":"Poppy", "attention":"blocked"},
 		"away":{"label":"Fog", "freshness":"away", "attention":"working", "needsYou":true},
 		"child":{"parentKey":"rest", "attention":"idle"},
@@ -193,4 +193,39 @@ func test_live_teams_sort_by_request_then_work_then_address_and_key() -> void:
 	rows.erase("away")
 	_update(board, rows)
 	check("FERN" in _visible_text(board) and "‹    01  /  01    ›" in _visible_text(board), "clamp when the last lead page disappears")
+	board.free()
+
+
+func test_only_attached_helper_changes_flip_the_lead() -> void:
+	var board := Board.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(board)
+	var flips: Array[int] = []
+	board.flipped.connect(func() -> void: flips.append(1))
+	var rows := {
+		"lead":{"machineId":"m", "attention":"idle", "changedAt":1000},
+		"child":{"machineId":"m", "parentKey":"lead", "attention":"working"},
+		"orphan":{"machineId":"m", "helper":true, "needsYou":true},
+		"detached":{"machineId":"m", "parentKey":"orphan", "attention":"working"},
+		"missing":{"machineId":"m", "parentKey":"gone", "pendingPrompt":true},
+		"remote":{"machineId":"r", "parentKey":"lead", "attention":"working"},
+		"loop":{"parentKey":"cycle", "attention":"working"},
+		"cycle":{"parentKey":"loop", "attention":"blocked"},
+		"broken":{"parentKey":42, "helper":true, "attention":"working"},
+	}
+	_update(board, rows)
+	check(board._keys == ["lead"] and board.header == "NEED YOU 0", "no helper roots or phantom requests")
+	check("HELPERS 1/1" in _visible_text(board) and board.news == "1 HELPER AT WORK", "ignore disconnected branches")
+	rows.child.attention = "blocked"
+	_update(board, rows)
+	check("HELPERS 0/1 · BLOCKED" in _visible_text(board) and board.header == "NEED YOU 1", "helper-only block")
+	_update(board, rows, {}, false, 121000)
+	check("2M" in _visible_text(board) and flips == [1], "age changes silently after the helper flip")
+	_update(board, rows, {}, true, 121000)
+	check("HELPERS 0/1 · BLOCKED" not in _visible_text(board) and board.news.is_empty(), "no team claims on reconnect")
+	_update(board, rows, {}, false, 121000)
+	check(flips == [1], "restoring the same snapshot does not announce a change")
+	rows.child.attention = "working"
+	rows.child.needsYou = true
+	_update(board, rows)
+	check("HELPERS 0/1 · NEED YOU" in _visible_text(board) and flips == [1, 1], "input requests stop work")
 	board.free()
