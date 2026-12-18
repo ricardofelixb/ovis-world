@@ -1,0 +1,291 @@
+extends "res://tests/case.gd"
+
+const Desk = preload("res://core/terminal/desk_input.gd")
+const SessionState = preload("res://core/session.gd")
+
+class Peer extends "res://core/link/link.gd":
+	var frames: Array[Dictionary] = []
+	var clips: Array[int] = []
+	func clip(id: int, _wav: PackedByteArray) -> void:
+		clips.append(id)
+	func send(frame: Dictionary) -> void:
+		frames.append(frame)
+
+var peer := Peer.new()
+var session := SessionState.new()
+var desk := Desk.new()
+var row := {"machineId":"m", "terminalId":"t", "paneId":"p", "agentKind":"pi", "freshness":"live",
+	"target":{"binding":"one"}, "capabilities":{"send":true, "dictate":true}}
+
+
+func _seat() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	tree.root.add_child(session)
+	session.link = peer
+	peer.state = Peer.State.READY
+	session.mirror.apply({"type":"world.snapshot", "rev":1, "agents":{"a":row}, "machines":{"m":{"drive":true}}})
+	session.add_child(desk)
+	desk.setup(session)
+	desk.mic.stream = null
+	session.focus("a")
+
+
+func _ready_input(id := "token") -> void:
+	peer.received.emit({"type":"terminal.state", "agent_key":"a", "input_id":id, "ready":true, "message":""})
+
+
+func _key(code: Key, text := "", shift := false, ctrl := false, down := true) -> InputEventKey:
+	var event := InputEventKey.new()
+	event.pressed = down
+	event.keycode = code
+	event.unicode = text.unicode_at(0) if text else 0
+	event.shift_pressed = shift
+	event.ctrl_pressed = ctrl
+	desk.handle(event)
+	return event
+
+
+func test_only_explicit_sit_authorizes_direct_prompt_keys() -> void:
+	_seat()
+	_ready_input()
+	_key(KEY_V, "v")
+	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "focus.set", "passive focus only observes")
+	desk.begin()
+	_key(KEY_ENTER)
+	_key(KEY_V, "v")
+	check(peer.frames.size() == 2 and str(peer.frames[1].type) == "terminal.begin", "never queue keys during authorization")
+	_ready_input()
+	peer.frames.clear()
+	_key(KEY_V, "v")
+	_key(KEY_W, "W", true)
+	_key(KEY_NONE, "雪")
+	_key(KEY_TAB)
+	_key(KEY_LEFT)
+	_key(KEY_ENTER, "", true)
+	_key(KEY_KP_ENTER)
+	_key(KEY_ENTER)
+	check(not desk.mic.recording and peer.frames.size() == 8, "one frame per press")
+	for frame in peer.frames:
+		check(str(frame.type) == "terminal.key" and str(frame.agent_key) == "a" and str(frame.input_id) == "token", "targeted input")
+	check(str(peer.frames[0].text) == "v" and str(peer.frames[1].text) == "W" and str(peer.frames[2].text) == "雪", "ordinary Unicode")
+	check(str(peer.frames[3].key) == "Tab" and str(peer.frames[4].key) == "Left", "navigation belongs to the TUI")
+	check(str(peer.frames[5].key) == "Enter" and str(peer.frames[5].shift) == "true", "Shift+Enter is a newline")
+	for index: int in [6, 7]:
+		check(str(peer.frames[index].key) == "Enter" and str(peer.frames[index].shift) == "false", "both Enter keys submit")
+	var chord := InputEventKey.new()
+	chord.pressed = true
+	chord.alt_pressed = true
+	chord.keycode = KEY_SPACE
+	desk.handle(chord)
+	check(peer.frames.size() == 8, "Omarchy owns Alt+Space")
+	chord.keycode = KEY_Q
+	chord.physical_keycode = KEY_A
+	desk.handle(chord)
+	check(str(peer.frames[-1].key).to_lower() == "a" and str(peer.frames[-1].alt) == "true", "modified physical key")
+	session.free()
+
+
+func test_only_plain_submit_arms_replies_and_new_input_interrupts() -> void:
+	_seat()
+	session.comfort.values.speak_replies = true
+	var turns: Array[String] = []
+	desk.connect("submitted", func(key: String, id: String) -> void: turns.append(key + ":" + id))
+	desk.connect("input_started", func() -> void: turns.append("stop"))
+	desk.begin()
+	_ready_input()
+	_key(KEY_ENTER, "", true)
+	check(str(peer.frames[-1].speak) == "false", "no speech request for newline")
+	turns.clear()
+	_key(KEY_KP_ENTER)
+	check(str(peer.frames[-1].speak) == "true" and turns == ["stop", "a:token"], "native Enter receipt")
+	_key(KEY_V, "v")
+	check(turns[-1] == "stop" and str(peer.frames[-1].text) == "v", "ordinary V interrupts without being lost")
+	session.comfort.values.speak_replies = false
+	_key(KEY_ENTER)
+	check(str(peer.frames[-1].speak) == "false" and turns[-1] == "stop", "respect mute")
+	session.free()
+
+
+func test_verified_pane_can_type_without_a_conversation_or_composer() -> void:
+	row.target = null
+	row.capabilities.send = false
+	_seat()
+	desk.begin()
+	_ready_input()
+	_key(KEY_V, "v")
+	check(str(peer.frames[-1].get("text")) == "v", "terminal authority is independent of SDK submit")
+	row.agentKind = "claude"
+	session.mirror.changed.emit()
+	check(str(peer.frames[-1].type) == "terminal.end", "occupant changed")
+	session.free()
+
+
+func test_fullscreen_uses_the_same_grid_and_esc_restores_control() -> void:
+	_seat()
+	desk.begin()
+	_ready_input()
+	var view := session.terminal_view
+	var cells := []
+	cells.resize(24000)
+	cells.fill({"text":"x", "width":1, "flags":0, "fg":null, "bg":null})
+	view.receive({"type":"desk.terminal.grid", "seq":1, "cols":200, "rows":120, "cells":cells,
+		"cursor":{"visible":true, "x":199, "y":117}})
+	var original := view.size
+	peer.frames.clear()
+	_key(KEY_F11)
+	var screen := desk.screen
+	screen.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	screen.size = Vector2(1920, 1080)
+	check(screen.visible and screen.window.end == Vector2i(200, 120), "follow bottom prompt")
+	check(screen.window.size.x == 200 and screen.window.size.y < 60, "fill width")
+	_key(KEY_PAGEUP, "", true)
+	check(screen.window.position.y < 20, "pan local rows first")
+	_key(KEY_0, "", false, true)
+	check(screen.window.size == view.grid_size, "fit all")
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	desk.handle(wheel)
+	check(str(peer.frames[-1].lines) == "3", "scroll remote history at top")
+	_key(KEY_0, "", false, true)
+	screen.size = Vector2(1280, 720)
+	view.receive({"type":"desk.terminal.rows", "seq":2, "rows":[], "cursor":{"visible":false}})
+	check(screen.window.end == Vector2i(200, 120), "hidden cursor follows latest")
+	wheel.ctrl_pressed = true
+	desk.handle(wheel)
+	check(screen.window.size.x < 200, "zoom")
+	_key(KEY_ESCAPE)
+	check(not screen.visible and view.size == original, "Esc restores without resize")
+	_key(KEY_V, "v")
+	check(str(peer.frames[-1].text) == "v", "retain same input grant")
+	session.free()
+
+
+func _pad(button: JoyButton, pressed: bool) -> void:
+	var event := InputEventJoypadButton.new()
+	event.button_index = button
+	event.pressed = pressed
+	desk.handle(event)
+
+
+func test_fullscreen_history_can_return_to_live_without_sending_a_key() -> void:
+	_seat()
+	desk.begin()
+	_ready_input()
+	peer.frames.clear()
+	_key(KEY_F11)
+	_key(KEY_PAGEUP, "", true)
+	_key(KEY_END, "", true)
+	check(str(peer.frames[-1].type) == "terminal.scroll" and str(peer.frames[-1].get("lines")) == "0", "jump to latest")
+	peer.state = Peer.State.RECONNECTING
+	check(not desk.screen.visible, "never leave a stale prompt in fullscreen")
+	_key(KEY_F11)
+	check(not desk.screen.visible and desk.notice.visible, "no blank fullscreen while disconnected")
+	session.free()
+
+
+func test_waiting_for_first_paint_does_not_abandon_a_deliberate_sit() -> void:
+	_seat()
+	desk.begin()
+	peer.received.emit({"type":"desk.terminal.status", "agent_key":"a", "message":"Waiting for terminal output"})
+	_key(KEY_ENTER)
+	check(peer.frames.size() == 2, "no cancel or second request while awaiting the initial grid")
+	_ready_input()
+	_key(KEY_V, "v")
+	check(str(peer.frames[-1].get("text")) == "v", "ready after a slow first grid")
+	peer.received.emit({"type":"desk.terminal.status", "agent_key":"a", "message":"Terminal closed"})
+	_key(KEY_V, "v")
+	check(str(peer.frames[-1].type) == "terminal.end", "loss closes a live grant")
+	session.free()
+
+
+func test_prompt_change_cancels_dictation_without_stealing_tui_input() -> void:
+	_seat()
+	desk.begin()
+	_ready_input()
+	_pad(JOY_BUTTON_RIGHT_SHOULDER, true)
+	check(desk.mic.recording, "shoulder starts recording")
+	row.pendingPrompt = true
+	session.mirror.changed.emit()
+	check(str(peer.frames[-1].type) == "voice.cancel" and not desk.mic.recording, "stop on approval")
+	_key(KEY_SPACE, "", true, true)
+	check(not desk.mic.recording, "no recording into an approval")
+	_key(KEY_UP)
+	check(str(peer.frames[-1].get("key")) == "Up", "TUI still owns navigation")
+	session.free()
+
+
+func test_dictation_is_bound_on_press_and_never_submits() -> void:
+	_seat()
+	desk.begin()
+	_ready_input()
+	peer.frames.clear()
+	_key(KEY_SPACE, " ")
+	_key(KEY_SPACE, "", true, true)
+	check(desk.mic.recording and str(peer.frames[0].text) == " ", "only chord records")
+	var start := peer.frames[-1]
+	check(str(start.type) == "voice.begin" and str(start.get("input_id")) == "token" and str(start.agent_key) == "a", "bind before audio")
+	var pcm := PackedVector2Array()
+	pcm.resize(4000)
+	desk.mic.feed(pcm, 16000)
+	_key(KEY_CTRL, "", true, false, false)
+	_key(KEY_SPACE, "", false, false, false)
+	check(not desk.mic.recording and peer.clips == [start.get("clip_id")], "release in any order")
+	_key(KEY_ENTER)
+	check(peer.frames.size() == 2, "no submission while transcribing")
+	peer.received.emit({"type":"voice.end", "clip_id":start.get("clip_id"), "error":"Insertion failed"})
+	check(desk.notice.text.contains("Insertion failed"), "show insertion errors")
+	session.comfort.values.toggle_push_to_talk = true
+	_pad(JOY_BUTTON_X, true)
+	_pad(JOY_BUTTON_X, false)
+	check(desk.mic.recording, "controller toggle")
+	desk.mic.feed(pcm, 16000)
+	_pad(JOY_BUTTON_X, true)
+	check(not desk.mic.recording and peer.clips.size() == 2, "toggle finishes once")
+	_pad(JOY_BUTTON_B, true)
+	check(str(peer.frames[-1].type) == "voice.cancel", "cancel pending insertion")
+	_pad(JOY_BUTTON_A, true)
+	check(str(peer.frames[-1].key) == "Enter", "controller explicit submit")
+	_key(KEY_SPACE, "", true, true)
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(not desk.mic.recording and str(peer.frames[-2].type) == "voice.cancel", "blur cancels before release")
+	check(peer.clips.size() == 2, "never send a cancelled take")
+	session.free()
+
+
+func test_blur_disconnect_or_identity_change_requires_new_gesture() -> void:
+	_seat()
+	desk.begin()
+	_ready_input()
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	peer.frames.clear()
+	_ready_input()
+	_key(KEY_V, "v")
+	check(peer.frames.is_empty() and session.focused_agent_key.is_empty(), "blur detaches")
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+	_key(KEY_ENTER)
+	check(peer.frames.size() == 2 and str(peer.frames[-1].type) == "terminal.begin", "resume without newline")
+	_ready_input("second")
+	row.target = {"binding":"other"}
+	session.mirror.changed.emit()
+	check(str(peer.frames[-1].type) == "terminal.end", "release on new identity")
+	peer.frames.clear()
+	_ready_input("second")
+	_key(KEY_V, "v")
+	row.agentKind = null
+	_key(KEY_ENTER)
+	row.agentKind = "pi"
+	session.mirror.changed.emit()
+	check(peer.frames.is_empty(), "no keyboard or automatic upgrade while observing")
+	_key(KEY_PAGEUP, "", true)
+	_key(KEY_PAGEDOWN, "", true)
+	check(peer.frames.size() == 2 and str(peer.frames[0].lines) == "1" and str(peer.frames[1].lines) == "-1", "observe scroll")
+	desk.begin()
+	_ready_input("third")
+	peer.state = Peer.State.RECONNECTING
+	peer.frames.clear()
+	peer.state = Peer.State.READY
+	_ready_input("third")
+	_key(KEY_W, "w")
+	check(peer.frames.is_empty(), "no replay on reconnect")
+	session.free()

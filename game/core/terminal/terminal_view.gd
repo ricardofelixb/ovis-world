@@ -1,5 +1,7 @@
 extends SubViewport
 
+signal painted
+
 const FONT_PATH := "res://core/terminal/JetBrainsMono-Regular.ttf"
 const PAPER := Color("101820")
 const INK := Color("e1e9ed")
@@ -8,6 +10,7 @@ var grid_size := Vector2i.ZERO
 var cell_size := Vector2i.ZERO
 var cursor: Dictionary = {}
 var _seq := 0
+var _generation := 0
 var _surface: MeshInstance3D
 var _idle: Material
 var _glass := StandardMaterial3D.new()
@@ -68,6 +71,7 @@ func mount(surface: MeshInstance3D) -> void:
 
 
 func clear() -> void:
+	_generation += 1
 	if is_instance_valid(_surface):
 		_surface.material_override = _idle
 	for line in _lines:
@@ -128,7 +132,25 @@ func receive(frame: Dictionary) -> void:
 	_background.size = size
 	if is_instance_valid(_surface):
 		_surface.material_override = _glass
+	_paint()
+	if frame.type == "desk.terminal.grid" and is_inside_tree():
+		_warm_paint(_generation, _seq)
+
+
+func _paint() -> void:
 	render_target_update_mode = UPDATE_ONCE
+	painted.emit()
+
+
+# A cold release can show only a band of rows until the next render. Replay
+# retained draw lists once after startup, unless new data already did so.
+func _warm_paint(generation: int, seq: int) -> void:
+	await RenderingServer.frame_post_draw
+	if not is_inside_tree() or generation != _generation:
+		return
+	await get_tree().create_timer(0.35).timeout
+	if generation == _generation and seq == _seq:
+		_paint()
 
 
 func _set_cursor(value: Dictionary) -> void:

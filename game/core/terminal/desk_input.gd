@@ -1,0 +1,321 @@
+extends CanvasLayer
+
+signal submitted(agent_key: String, input_id: String)
+signal input_started
+
+const SessionState = preload("res://core/session.gd")
+const NAMED := {KEY_ENTER:"Enter", KEY_KP_ENTER:"Enter", KEY_TAB:"Tab", KEY_BACKSPACE:"Backspace",
+	KEY_DELETE:"Delete", KEY_INSERT:"Insert", KEY_HOME:"Home", KEY_END:"End", KEY_LEFT:"Left",
+	KEY_RIGHT:"Right", KEY_UP:"Up", KEY_DOWN:"Down", KEY_PAGEUP:"PageUp", KEY_PAGEDOWN:"PageDown"}
+const OBSERVE := "Observe   ·   Enter to resume   ·   F11 fullscreen   ·   Esc leave"
+var mic := preload("res://core/voice/mic.gd").new()
+var notice := Label.new()
+var screen := preload("fullscreen.gd").new()
+var _timer := Timer.new()
+var _session: SessionState
+var _owner := ""
+var _identity: Array = []
+var _id := ""
+var _held := {}
+static var _serial := 0
+var _take := 0
+var _button := -1
+var _focused := true
+
+
+func setup(session: SessionState) -> void:
+	_session = session
+	add_child(screen)
+	screen.scroll.connect(_scroll)
+	screen.setup(_session.terminal_view, _session.comfort.number("caption_size"))
+	add_child(notice)
+	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	notice.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	notice.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	notice.modulate = Color("ffda92")
+	notice.add_theme_constant_override("outline_size", 6)
+	add_child(_timer)
+	_timer.one_shot = true
+	_timer.timeout.connect(notice.hide)
+	var glyph := Label.new()
+	add_child(glyph)
+	glyph.text = "●  Listening   ·   Esc cancel"
+	glyph.modulate = notice.modulate
+	glyph.add_theme_constant_override("outline_size", 6)
+	glyph.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	glyph.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	glyph.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	add_child(mic)
+	mic.setup(glyph)
+	mic.limit_reached.connect(_release)
+	visibility_changed.connect(func() -> void:
+		if not visible:
+			close())
+	session.focus_changed.connect(func(_key: String) -> void: close())
+	session.link.received.connect(_receive)
+	session.link.state_changed.connect(_validate)
+	session.mirror.changed.connect(_validate)
+
+
+func _hint(text: String) -> void:
+	notice.add_theme_font_size_override("font_size", _session.comfort.number("caption_size"))
+	notice.text = text
+	notice.show()
+	_timer.start(4)
+
+
+func _watching() -> bool:
+	return _session.link.state == SessionState.Link.State.READY and not _session.mirror.needs_snapshot \
+		and _session.link.host_state != "reconnecting" and not _session.focused_agent_key.is_empty() \
+		and _session.focused_agent_key == _session.desk_agent_key
+
+
+func _target() -> Array:
+	if not _watching():
+		return []
+	var row: Dictionary = _session.mirror.agents.get(_session.focused_agent_key, {})
+	var machine: Dictionary = _session.mirror.machines.get(row.get("machineId"), {})
+	var target: Dictionary = row.target if row.get("target") is Dictionary else {}
+	# A verified foreground agent can run a TUI without an SDK submit target.
+	if row.get("freshness") != "live" or row.get("helper", false) or row.get("parentKey") \
+		or not machine.get("drive", false) or not row.get("terminalId") or not row.get("agentKind"):
+		return []
+	return [row.machineId, row.paneId, row.terminalId, row.agentKind, target.get("binding")]
+
+
+# Only the arrival action and a fresh resume gesture may request control.
+func begin() -> void:
+	if not _owner.is_empty() or not _focused or not visible:
+		return
+	var key := _session.desk_agent_key
+	if _session.mirror.agents.has(key):
+		_session.focus(key)
+	_identity = _target()
+	if _identity.is_empty():
+		_hint(OBSERVE)
+		return
+	_owner = key
+	_hint("Requesting control…")
+	_session.link.send({"v":1, "type":"terminal.begin", "agent_key":key})
+
+
+func close() -> void:
+	screen.close()
+	notice.hide()
+	var key := _owner
+	_owner = ""
+	_id = ""
+	_held.clear()
+	_cancel_take()
+	if not key.is_empty():
+		input_started.emit()
+	if not key.is_empty() and _session.link.state == SessionState.Link.State.READY:
+		_session.link.send({"v":1, "type":"terminal.end", "agent_key":key})
+
+
+func _approval() -> bool:
+	var row: Dictionary = _session.mirror.agents[_owner]
+	return row.get("pendingPrompt", false) or row.get("attention") == "blocked"
+
+
+func _can_dictate() -> bool:
+	var row: Dictionary = _session.mirror.agents[_owner]
+	var caps: Dictionary = row.get("capabilities", {})
+	return caps.get("dictate", false) and not _approval()
+
+
+func _validate() -> void:
+	if (screen.visible and not _watching()) \
+		or (not _owner.is_empty() and (_owner != _session.focused_agent_key or _identity != _target())):
+		close()
+		_hint(OBSERVE)
+	elif _take and not _can_dictate():
+		_cancel_take()
+		_hint("Dictation cancelled. Check the terminal.")
+
+
+func _receive(frame: Dictionary) -> void:
+	if frame.type == "voice.end" and _take and frame.clip_id == _take:
+		_take = 0
+		mic.finish(true)
+		_hint(str(frame.error) if frame.error else "Inserted   ·   Enter to submit")
+		return
+	if frame.type == "link.state":
+		_validate()
+	if _owner.is_empty() or frame.get("agent_key") != _owner:
+		return
+	if frame.type == "desk.terminal.status":
+		# A slow observer can show a waiting message before the first grid.
+		# Authorization or refusal still arrives separately on terminal.state.
+		if not _id.is_empty() or frame.has("next_agent_key"):
+			close()
+			_hint(OBSERVE)
+	elif frame.type == "terminal.state":
+		_validate()
+		if _owner.is_empty():
+			return
+		if not frame.ready or not frame.input_id or (_id != "" and frame.input_id != _id):
+			close()
+			_hint(str(frame.message) + "   ·   " + OBSERVE if frame.message else OBSERVE)
+		elif _id.is_empty():
+			_id = frame.input_id
+			_hint("Control   ·   Enter submit   ·   Shift+Enter newline   ·   Ctrl+Shift+Space dictate   ·   F11 fullscreen   ·   Esc leave")
+
+
+func _scroll(lines: int) -> void:
+	if _watching():
+		_session.link.send({"v":1, "type":"terminal.scroll", "agent_key":_session.focused_agent_key, "lines":lines})
+	else:
+		_hint(OBSERVE)
+
+
+func _cancel_take() -> void:
+	if not _take:
+		return
+	_take = 0
+	mic.finish(true)
+	if _session.link.state == SessionState.Link.State.READY:
+		_session.link.send({"v":1, "type":"voice.cancel"})
+
+
+func _release() -> void:
+	_validate()
+	if not mic.recording:
+		return
+	var wav := mic.finish()
+	if wav.is_empty():
+		_cancel_take()
+		_hint("Recording too short")
+	else:
+		_hint("Transcribing…   ·   Esc cancel")
+		_session.link.clip(_take, wav)
+
+
+func _talk(event: InputEvent) -> bool:
+	var key := event as InputEventKey
+	var pad := event as InputEventJoypadButton
+	var toggle := _session.comfort.enabled("toggle_push_to_talk")
+	if not event.is_pressed():
+		# Space release can arrive without the modifiers, or after either was released.
+		if mic.recording and not toggle and ((key and _button == -1 and key.keycode in [KEY_SPACE, KEY_CTRL, KEY_SHIFT]) \
+			or (pad and pad.button_index == _button)):
+			_release()
+			return true
+		return false
+	var shoulder := pad and pad.button_index == JOY_BUTTON_RIGHT_SHOULDER and _session.comfort.enabled("gamepad")
+	if not shoulder and not event.is_action_pressed("push_to_talk", true, true):
+		return false
+	if event.is_echo():
+		return true
+	if mic.recording and toggle:
+		_release()
+	elif _id.is_empty():
+		_hint(OBSERVE)
+	elif not _take:
+		if not _can_dictate():
+			_hint("Dictation unavailable")
+			return true
+		notice.hide()
+		input_started.emit()
+		if _id.is_empty():
+			return true
+		_button = pad.button_index if pad else -1
+		mic.start()
+		if mic.recording:
+			_serial += 1
+			_take = _serial
+			_session.link.send({"v":1, "type":"voice.begin", "clip_id":_take, "agent_key":_owner, "input_id":_id})
+	return true
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_focused = false
+		close()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_focused = true
+
+
+func handle(event: InputEvent) -> bool:
+	_validate()
+	if not _focused or not visible or _talk(event):
+		return true
+	if _take:
+		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out"):
+			_cancel_take()
+			_hint("Dictation cancelled")
+		elif not mic.recording and event.is_pressed():
+			_hint("Transcribing. Key not sent.   ·   Esc cancel")
+		return true
+	if screen.visible and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out")):
+		screen.toggle()
+		notice.hide()
+		return true
+	if screen.handle(event):
+		return true
+	if event is InputEventJoypadButton and event.is_action_pressed("activate"):
+		if _id.is_empty():
+			begin()
+		else:
+			_send("Enter", "", InputEventKey.new())
+		return true
+	if not event is InputEventKey:
+		return false
+	var key := event as InputEventKey
+	var code := key.keycode
+	if code in [KEY_ESCAPE, KEY_F7]:
+		return false
+	if not key.pressed:
+		_held.erase(code)
+		return true
+	if key.meta_pressed or code in [KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META] or (code == KEY_SPACE and key.alt_pressed):
+		return true
+	if code == KEY_F11:
+		if not screen.visible and not _watching():
+			_hint(OBSERVE)
+		elif not key.echo:
+			screen.toggle()
+			_hint("F11 return   ·   Ctrl+0 fit   ·   Ctrl+wheel zoom   ·   Shift+wheel pan   ·   Shift+End latest" if screen.visible else "F11 fullscreen")
+		return true
+	if _id.is_empty():
+		if _owner.is_empty() and not key.echo and not key.get_modifiers_mask() and (code in [KEY_ENTER, KEY_KP_ENTER] or key.is_action("activate")):
+			begin()
+		else:
+			_hint(OBSERVE if _owner.is_empty() else "Waiting for control. Key not sent.")
+		return true
+	# An auto-repeat must belong to this grant, never to the sit/resume key.
+	if key.echo and (not _held.has(code) or code in [KEY_ENTER, KEY_KP_ENTER]):
+		return true
+	_held[code] = true
+	var name: String = NAMED.get(code, "")
+	var text := ""
+	if name.is_empty():
+		if key.alt_pressed or key.ctrl_pressed:
+			var physical := key.physical_keycode if key.physical_keycode else code
+			if physical >= 32 and physical <= 126:
+				name = String.chr(physical).to_lower()
+		elif key.unicode >= 32 and (key.unicode < 127 or key.unicode >= 160):
+			text = String.chr(key.unicode)
+	if name.is_empty() and text.is_empty():
+		_hint("Unsupported key. Not sent.")
+	else:
+		_send(name, text, key)
+	return true
+
+
+func _send(name: String, text: String, key: InputEventKey) -> void:
+	input_started.emit()
+	if _id.is_empty():
+		return
+	screen.follow()
+	var speak := name == "Enter" and not key.get_modifiers_mask() and not _approval() and _session.comfort.enabled("speak_replies")
+	if speak:
+		submitted.emit(_owner, _id)
+	_session.link.send({"v":1, "type":"terminal.key", "agent_key":_owner, "input_id":_id,
+		"key":name, "text":text, "shift":key.shift_pressed, "ctrl":key.ctrl_pressed,
+		"alt":key.alt_pressed, "speak":speak})
+
+
+func _exit_tree() -> void:
+	close()

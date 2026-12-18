@@ -10,10 +10,9 @@ var walk := preload("walk.gd").new()
 var lift := preload("res://core/arrival/lift.gd").new()
 var feedback := preload("feedback.gd").new()
 var audio: AudioDirector
-const ConfirmCard = preload("res://core/cards/confirm_card.gd")
-var confirm_card: ConfirmCard
 const ReplyCard = preload("res://core/cards/reply_card.gd")
 var caption: ReplyCard
+var terminal := preload("res://core/terminal/desk_input.gd").new()
 var _card: CanvasLayer
 var _board: Board
 var _desk: Target
@@ -57,16 +56,17 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, board: Board) -> v
 	var hero := room.find_child("HeroDesk", true, false) as Node3D
 	if hero:
 		_seat = hero.get_node("focus_camera") as Camera3D
-		confirm_card = ConfirmCard.new()
-		walk.eye.add_child(confirm_card)
-		confirm_card.setup(_session)
+		add_child(terminal)
+		terminal.setup(_session)
 		caption = ReplyCard.new()
 		walk.eye.add_child(caption)
 		caption.setup(_session, hero.get_node("seat_mascot") as Node3D)
 		caption.conversation.connect(func(active: bool) -> void: walk.conversation(_seat, active))
-		confirm_card.sent.connect(caption.accept)
-		confirm_card.input_started.connect(caption.interrupt)
-		confirm_card.mic.tick.connect(feedback.play.bind("click"))
+		caption.visibility_changed.connect(func() -> void: terminal.screen.suspend(caption.visible))
+		terminal.submitted.connect(caption.accept)
+		terminal.input_started.connect(caption.interrupt)
+		terminal.mic.tick.connect(feedback.play.bind("click"))
+		_card.visibility_changed.connect(terminal.close)
 		_desk = _target(hero.global_position + Vector3(0, 0.8, 0.2), Vector3(2.2, 1.6, 1.6), hero.global_position + Vector3.BACK * 1.5)
 		_desk.highlight(hero, hero.get_node_or_null("nameplate") as Node3D)
 	_rows = _target(Vector3(0, 1.325, -3.17), Vector3(2.3, 1.3, 0.1), Vector3(0, 0, -1.55))
@@ -101,8 +101,7 @@ func _apply() -> void:
 
 
 func _exit_tree() -> void:
-	if is_instance_valid(confirm_card):
-		confirm_card.queue_free()
+	if is_instance_valid(caption):
 		caption.queue_free()
 	if walk.body:
 		walk.leave()
@@ -121,7 +120,7 @@ func advance(delta: float) -> void:
 	if _card.visible:
 		_drag = false
 		return
-	if confirm_card and confirm_card.expanded:
+	if walk.seated:
 		walk.step(delta, Vector2.ZERO)
 		return
 	var stick := Input.get_vector("left", "right", "forward", "back")
@@ -198,6 +197,7 @@ func _arrived() -> void:
 		if _goal == _desk:
 			_aim = null
 			walk.sit(_seat, _session.desk_agent_key)
+			terminal.begin()
 	_goal = null
 
 
@@ -229,9 +229,14 @@ func _input(event: InputEvent) -> void:
 
 
 func _handle(event: InputEvent) -> bool:
-	if walk.seated and caption and caption.handle(event):
-		return true
-	if walk.seated and confirm_card and confirm_card.handle(event):
+	if walk.seated and caption and caption.visible:
+		if caption.handle(event):
+			return true
+		if event is InputEventKey and (event as InputEventKey).keycode == KEY_F11 and event.is_pressed():
+			caption.interrupt()
+			if terminal.screen.visible:
+				return true
+	if walk.seated and terminal.handle(event):
 		return true
 	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out") or event.is_action_pressed("settings"):
 		if not pointer.active and not walk.moving or event.is_action_pressed("settings"):
@@ -274,14 +279,9 @@ func _handle(event: InputEvent) -> bool:
 		_aim = pointer.current
 		return true
 	if event.is_action_pressed("activate"):
-		if walk.seated:
-			# Only an explicit action may restore observation after application blur.
-			if _session.focused_agent_key.is_empty() and _session.mirror.agents.has(_session.desk_agent_key):
-				_session.focus(_session.desk_agent_key)
-		else:
-			if not pointer.current:
-				pointer.select(pointer.hit(walk.eye.global_position, Pointer.GamepadPointer.ray(walk.eye)))
-			pointer.activate()
+		if not pointer.current:
+			pointer.select(pointer.hit(walk.eye.global_position, Pointer.GamepadPointer.ray(walk.eye)))
+		pointer.activate()
 		return true
 	if event.is_action_pressed("point"):
 		if walk.seated:

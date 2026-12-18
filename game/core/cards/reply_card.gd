@@ -16,14 +16,8 @@ var _elapsed := 0.0
 func setup(session: SessionState, seat: Node3D) -> void:
 	_session = session
 	hide()
-	expanded = true
 	build_surface()
-	glyph.hide()
-	discard_button.hide()
-	editor.hide()
-	send_button.text = "Stop speaking"
-	send_button.pressed.connect(interrupt)
-	notice.modulate = Color.WHITE
+	stop_button.pressed.connect(interrupt)
 	notice.max_lines_visible = 2
 	add_child(speaker)
 	speaker.mount(seat)
@@ -35,8 +29,7 @@ func setup(session: SessionState, seat: Node3D) -> void:
 	session.comfort.changed.connect(_validate)
 
 
-# Only a confirmed, locally initiated turn may grant playback. This ID is
-# independent of the entry control, so a late packet cannot re-arm a stop.
+# Only a local plain Enter arms playback for the active input grant.
 func accept(key: String, receipt: String) -> void:
 	_clear()
 	_key = key
@@ -55,7 +48,7 @@ func _validate() -> void:
 		or row.get("freshness") != "live" or row.get("helper", false) or _session.mirror.needs_snapshot \
 		or _target.is_empty() or row.get("target") != _target:
 		_clear()
-	elif not _session.comfort.enabled("speak_replies"):
+	elif row.get("pendingPrompt", false) or row.get("attention") == "blocked" or not _session.comfort.enabled("speak_replies"):
 		interrupt()
 
 
