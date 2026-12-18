@@ -1,0 +1,52 @@
+import assert from "node:assert/strict";
+import type { ClientMessage, ServerMessage } from "../../src/ovis/protocol";
+
+export type Trace = { socket: string; frame: ClientMessage | ServerMessage };
+
+export function checkFrames(events: Trace[], direct: boolean) {
+  type Grant = { requested?: string; ack?: string; pane?: string; ready?: boolean };
+  const sockets = new Map<string, Grant>();
+  const writes: ClientMessage[] = [];
+  let attaches = 0;
+  for (const { socket, frame } of events) {
+    const grant: Grant = sockets.get(socket) ?? {};
+    sockets.set(socket, grant);
+    switch (frame.type) {
+      case "role":
+        assert(frame.mode === "observe" || (direct && grant.pane === "p1"));
+        grant.requested = frame.mode;
+        delete grant.ack;
+        grant.ready = false;
+        break;
+      case "role-ack":
+        assert.equal(grant.requested, frame.mode);
+        grant.ack = frame.mode;
+        break;
+      case "attach":
+        assert.equal(frame.flow_control, "ack");
+        if (grant.ack === "interact") {
+          assert(direct && frame.keep_size === true && frame.pane_id === grant.pane);
+        } else assert.equal(grant.ack, "observe");
+        grant.pane = frame.pane_id;
+        grant.ready = false;
+        attaches++;
+        break;
+      case "input-ready":
+        grant.ready = frame.ready !== false && grant.pane === frame.pane_id;
+        break;
+      case "output-recovering": case "session-changed": case "pane-moved": case "detach":
+        grant.ready = false;
+        delete grant.pane;
+        break;
+      case "insert": case "keys": case "input":
+        assert(direct && grant.ready && grant.ack === "interact" && grant.pane === frame.pane_id && frame.pane_id === "p1");
+        assert(frame.id && !("stop" in frame) && !("automatic" in frame));
+        writes.push(frame);
+        break;
+      case "submit": case "take-over": case "resize": case "release-size": case "secret": case "pending-action":
+        assert.fail(`unexpected ${frame.type}`);
+    }
+  }
+  assert(attaches > 0);
+  return writes;
+}

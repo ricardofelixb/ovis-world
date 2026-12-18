@@ -1,8 +1,7 @@
 import type { VoiceEvent } from "../../src/ovis/protocol";
 
 // Ovis a422cfa0d, apps/host/services/voice.ts
-export function transcription() {
-  const text = "Chart the southern sky";
+export function transcription(text = "Chart the southern sky") {
   const events: VoiceEvent[] = [{ type: "delta", text }, { type: "done", text }];
   return new Response(events.map(event => JSON.stringify(event) + "\n").join(""), {
     headers: { "content-type": "application/x-ndjson; charset=utf-8" },
@@ -10,8 +9,9 @@ export function transcription() {
 }
 
 // Ovis a422cfa0d, apps/host/fork/services/speech.ts. 10 ms mono PCM silence.
-export function speech() {
-  const wav = Buffer.alloc(44 + 480);
+export function speech(pcm: Buffer = Buffer.alloc(480)) {
+  const wav = Buffer.alloc(44 + pcm.length);
+  pcm.copy(wav, 44);
   wav.write("RIFF");
   wav.writeUInt32LE(wav.length - 8, 4);
   wav.write("WAVEfmt ", 8);

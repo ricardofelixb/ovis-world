@@ -18,9 +18,9 @@ func _initialize() -> void:
 func _run() -> void:
 	session = root.get_node("Session") as SessionState
 	view = root
-	if args[0] == "soak":
+	if args[0] not in ["observe", "scratch"]:
 		var fixed := SubViewport.new()
-		fixed.size = Vector2i(1280, 720)
+		fixed.size = Vector2i(1280, 720) if args[0] == "soak" else Vector2i(2560, 1440)
 		fixed.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 		root.add_child(fixed)
 		view = fixed
@@ -38,10 +38,16 @@ func _run() -> void:
 	print("CHILD ", session._launcher.pid)
 	if args[0] == "observe":
 		await _observe()
-	else:
+	elif args[0] == "soak":
 		await _soak()
+	else:
+		await _exercise()
 	print("CLOSING")
 	root.close_requested.emit()
+
+
+func _exercise() -> void:
+	assert(false, "Unknown exercise")
 
 
 # Only per-run salted comparisons leave memory. No live focus or finish receipts.

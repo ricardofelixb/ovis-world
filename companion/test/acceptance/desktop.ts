@@ -13,18 +13,20 @@ export async function desktop(mode: string, url: string | null, timeout: number,
   const dir = await mkdtemp(`${tmpdir()}/world-qa-`);
   try {
     if (url) await Bun.write(`${dir}/ovis-world/config.json`, JSON.stringify({ url, transcribe_via: "vps" }));
-    const display = mode === "soak" ? ["--display-driver", "x11", "--position", "5000,5000", "--resolution", "2x2", "--disable-vsync"] : ["--headless"];
+    const display = mode === "soak" || env.SYNTHETIC_SHOTS ? ["--display-driver", "x11", "--position", "5000,5000", "--resolution", "2x2", "--disable-vsync"] : ["--headless"];
     const proc = Bun.spawn([`${root}/tools/godot.sh`, "--path", `${root}/game`, ...display, "--audio-driver", "Dummy",
-      "--script", "res://tests/acceptance/desktop.gd", "--", mode, ...args], {
+      "--script", `res://tests/acceptance/${["observe", "soak"].includes(mode) ? "desktop" : "scenario"}.gd`, "--", mode, ...args], {
       env: { ...process.env, ...env, TMPDIR: dir, XDG_DATA_HOME: dir, XDG_CACHE_HOME: dir,
         ...(url && { XDG_CONFIG_HOME: dir }), STOP_FILE: `${dir}/stop` }, stdout: "pipe", stderr: "pipe",
     });
     const timer = setTimeout(() => proc.kill(), timeout);
     const errors = Bun.write(`${dir}/stderr`, new Response(proc.stderr));
     let child = 0, complete = false;
+    const log = Bun.file(`${dir}/stdout`).writer();
     try {
       let pending = "";
       for await (const chunk of proc.stdout) {
+        if (url) log.write(chunk);
         pending += new TextDecoder().decode(chunk);
         const lines = pending.split("\n");
         pending = lines.pop()!;
@@ -38,9 +40,10 @@ export async function desktop(mode: string, url: string | null, timeout: number,
       if (!complete && proc.exitCode === null) proc.kill();
       await proc.exited;
       clearTimeout(timer);
+      await log.end();
       await errors;
       const stderr = await Bun.file(`${dir}/stderr`).text();
-      if (url && stderr) console.error(stderr);
+      if (url && stderr && !audit) console.error(stderr);
       if (child) {
         for (let i = 0; i < 50 && await Bun.file(`/proc/${child}/status`).exists(); i++) await Bun.sleep(100);
         assert(!await Bun.file(`/proc/${child}/status`).exists(), "companion leaked");
