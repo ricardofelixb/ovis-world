@@ -475,14 +475,15 @@ func receive(frame: Dictionary) -> void:
 
 
 func layout(crop: Crop, span: Vector2i, default_scale: bool) -> void:
-	var point := _caret_or_tail()
-	crop.layout(grid_size, span, point)
 	crop.footer_rows = 0
+	if not crop.following:
+		crop.layout(grid_size, span, Vector2i.ZERO)
+		return
+	var footer_top := _caret_or_tail(crop, span)
 	var footer_start := grid_size.y - MAX_FOOTER_ROWS
-	if not crop.following or point.y < footer_start or span.y == grid_size.y:
+	if footer_top < footer_start or span.y == grid_size.y:
 		return
 	# Look at retained ink, not the last dirty row (often just a spinner).
-	var footer_top := point.y
 	var footer_lines := 0
 	var body := -1
 	for y in range(grid_size.y - 1, -1, -1):
@@ -500,7 +501,7 @@ func layout(crop: Crop, span: Vector2i, default_scale: bool) -> void:
 		return
 	# Keep the original helper follow target for zoom and ambiguous prompts.
 	if observing_helper:
-		crop.layout(grid_size, span, Vector2i(0, body))
+		_follow_line(crop, span, body)
 	var footer_rows := grid_size.y - footer_top
 	if not default_scale or footer_lines < 2 or span.y <= footer_rows:
 		return
@@ -519,17 +520,46 @@ func layout(crop: Crop, span: Vector2i, default_scale: bool) -> void:
 	crop.window.position.y = bottom
 
 
-func _caret_or_tail() -> Vector2i:
+func _caret_or_tail(crop: Crop, span: Vector2i) -> int:
+	var point := Vector2i(0, grid_size.y - 1)
 	if cursor.get("visible", false):
-		var point := Vector2i.ZERO
 		point.x = cursor.x
 		point.y = cursor.y
-		return point
-	# Some TUIs draw their own caret. Ignore stale coordinates and trailing blanks.
+		crop.layout(grid_size, span, point)
+		# A visible caret can be parked over entirely blank rows. Keep it
+		# whenever its crop shows text, even if the caret row itself is empty.
+		if span == grid_size or _has_text(crop.window):
+			return point.y
 	for y in range(_lines.size() - 1, -1, -1):
 		if _lines[y].has_text:
-			return Vector2i(0, y)
-	return Vector2i(0, grid_size.y - 1)
+			_follow_line(crop, span, y)
+			return y
+	crop.layout(grid_size, span, point)
+	return point.y
+
+
+func _follow_line(crop: Crop, span: Vector2i, y: int) -> void:
+	crop.layout(grid_size, span, Vector2i(0, y))
+	# Keep column one unless zoom would put all the ink off the right edge.
+	if span.x < grid_size.x and not _has_text(crop.window):
+		crop.layout(grid_size, span, Vector2i(_lines[y].data.tx_x[0], y))
+
+
+func _has_text(window: Rect2i) -> bool:
+	for y in range(window.position.y, window.end.y):
+		var data := _lines[y].data
+		if not data.has_text or data.tx_x[0] >= window.end.x:
+			continue
+		if data.tx_x[0] >= window.position.x:
+			return true
+		# Draw runs are sorted and disjoint. The last one starting before
+		# the right edge may cross the left edge, even for a wide glyph.
+		var i := data.tx_x.bsearch(window.end.x) - 1
+		var x := data.tx_x[i]
+		var width := data.tx_s[i].length() if data.tx_ascii[i] else data.cell_width[x]
+		if x + width > window.position.x:
+			return true
+	return false
 
 
 func source(window: Rect2i) -> Rect2:

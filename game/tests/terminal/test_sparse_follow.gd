@@ -46,6 +46,8 @@ func test_parked_caret_does_not_hide_sparse_output_on_either_display() -> void:
 	screen.toggle()
 	screen.handle(page)
 	var panned := [view.monitor.window, screen.window]
+	for window: Rect2i in panned:
+		check(window.end.y <= 93, "pan above the output on each display")
 	view.receive({"type":"desk.terminal.rows", "seq":4, "rows":[], "cursor":HIDDEN})
 	check([view.monitor.window, screen.window] == panned, "manual pan may stay on blank rows")
 	screen.follow()
@@ -55,6 +57,21 @@ func test_parked_caret_does_not_hide_sparse_output_on_either_display() -> void:
 	view.receive({"type":"desk.terminal.rows", "seq":5, "rows":[{"index":0, "cells":prompt}],
 		"cursor":{"visible":true, "x":1, "y":0}})
 	_check_both(Vector2i(1, 0), "follow the real prompt as soon as typing appears")
+	screen.free()
+	view.free()
+
+
+func test_zoom_keeps_a_blank_caret_row_when_prompt_text_crosses_the_left_edge() -> void:
+	var cells := []
+	cells.resize(200 * 120)
+	cells.fill(BLANK)
+	for i in 50:
+		cells[i] = INK
+	cells[-1] = INK
+	_open(cells, {"visible":true, "x":199, "y":1})
+	view.frame_monitor(1)
+	screen.zoom(1)
+	_check_both(Vector2i(199, 1), "keep a valid caret when part of the prompt is still visible")
 	screen.free()
 	view.free()
 
