@@ -51,6 +51,7 @@ func test_rebound_prompt_fits_the_view_without_losing_the_action() -> void:
 	view.add_child(feedback)
 	feedback.setup(prefs)
 	var action := feedback.find_child("Action", true, false) as Label
+	feedback.caption("[Lift chime]")
 	var target := "Open [draft] · Zoë\n" + "long-name".repeat(50)
 	feedback.aim(true, target)
 	prefs.keys.interact = KEY_PRINT
@@ -63,6 +64,7 @@ func test_rebound_prompt_fits_the_view_without_losing_the_action() -> void:
 		view.size = size
 		var rect := action.get_global_rect()
 		check(view.get_visible_rect().encloses(rect), "prompt fits " + str(size))
+		check(not rect.intersects(feedback._caption.get_global_rect()), "keep the caption readable")
 		check(absf(rect.get_center().x - size.x * 0.5) <= 1, "centered on resize")
 		if cap:
 			check(rect.encloses(cap.get_global_rect()), "key fits inside prompt")
