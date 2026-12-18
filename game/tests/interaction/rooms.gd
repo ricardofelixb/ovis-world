@@ -70,6 +70,40 @@ func _interrupt_visits(card: Card) -> void:
 	session.comfort.change("reduce_motion", true)
 
 
+func _ride_lift(binder: Desktop.Binder) -> void:
+	var chimes: Array[String] = []
+	controls.audio.cue_played.connect(func(stem: String, text: String) -> void:
+		if stem == "lift_chime":
+			chimes.append(text))
+	var pose := controls.walk.eye.global_transform
+	session.comfort.change("reduce_motion", false)
+	controls.picker.open(1, binder.floors, false)
+	_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	controls.advance(.32)
+	assert(binder.current_floor == 1 and chimes.is_empty(), "wait for closed doors")
+	_cursor(false)
+	_motion(Vector2(50, 30))
+	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+	_press(KEY_E, JOY_BUTTON_A)
+	_snapshot("Orchard")
+	controls.advance(.18)
+	assert(binder.current_floor == 2 and chimes == ["[Lift chime]"])
+	assert("Floor 02 · Orchard" in controls.feedback._caption.text)
+	controls.advance(.4)
+	_cursor(false)
+	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+	assert(not controls.pointer.current and peer.frames.is_empty())
+	controls.advance(.35)
+	assert(controls.walk.standing and controls.walk.eye.global_transform.is_equal_approx(pose))
+	assert(chimes.size() == 1)
+	session.comfort.change("reduce_motion", true)
+	controls.picker.open(2, binder.floors, true)
+	_press(KEY_UP, JOY_BUTTON_DPAD_UP)
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	assert(binder.current_floor == 1 and chimes.size() == 2, "immediate reduced motion arrival")
+
+
 func _visit_menus(card: Card) -> void:
 	assert(session.comfort.remap("interact", KEY_F))
 	controls.pointer.select(null)
@@ -184,6 +218,7 @@ func _run() -> void:
 	assert("Sky" in first and "Floor 01" in first, first)
 	var panel := loader.world.get_node("lift_panel") as Node3D
 	_interrupt_visits(card)
+	_ride_lift(binder)
 	for key: Key in [KEY_ENTER, KEY_E]:
 		controls.pointer.select(null)
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
