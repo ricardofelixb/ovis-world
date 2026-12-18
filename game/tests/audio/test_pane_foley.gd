@@ -20,12 +20,12 @@ func _grid(width: int, lines: Array[String]) -> void:
 	check(not keys.stroke({"type":"desk.terminal.grid", "seq":seq, "cols":cols, "cells":cells}), "attach")
 
 
-func _rows(lines: Array[String]) -> bool:
+func _rows(lines: Array[String], now := 0) -> bool:
 	var rows := []
 	for i in lines.size():
 		rows.append({"index":i, "cells":_cells(lines[i])})
 	seq += 1
-	return keys.stroke({"type":"desk.terminal.rows", "seq":seq, "rows":rows})
+	return keys.stroke({"type":"desk.terminal.rows", "seq":seq, "rows":rows}, now)
 
 
 func test_spinner_is_not_typing() -> void:
@@ -39,17 +39,18 @@ func test_clock_status_and_repaint_stay_silent() -> void:
 	check(not _rows(["Working 00:02"]), "clock tick")
 	check(not _rows(["Indexing the remaining files"]), "status replacement")
 	check(not _rows([""]), "clear")
-	check(not _rows(["Indexing the remaining files"]), "repaint")
+	check(not _rows(["Indexing the remaining files"], 250), "repaint")
 
 
 func test_output_after_clear_can_sound_again() -> void:
 	_grid(40, ["", ""])
 	var output: Array[String] = ["$ ls", "alpha beta gamma delta epsilon"]
 	check(_rows(output), "initial output")
-	check(not _rows(["", ""]), "clear")
-	OS.delay_msec(3100) # Beyond the maximum stroke gap.
-	check(not _rows(["", ""]), "blank refresh")
-	check(_rows(output), "fresh output in previously cleared cells")
+	check(not _rows(["", ""], 3100), "clear")
+	check(not _rows(["", ""], 3350), "blank refresh")
+	check(_rows(output, 3500), "blank refresh must not extend the repaint window")
+	check(not _rows(["", ""], 6600), "second clear")
+	check(_rows(output, 9700), "fresh output in previously cleared cells")
 
 
 func test_scroll_is_not_output() -> void:
