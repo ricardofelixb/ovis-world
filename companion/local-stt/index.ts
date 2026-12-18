@@ -61,6 +61,7 @@ function checkedWav(input: Uint8Array): Buffer {
 }
 
 export async function transcribeLocal(wav: Uint8Array, signal?: AbortSignal): Promise<string> {
+  if (signal?.aborted) throw new DOMException("Transcription cancelled", "AbortError");
   const input = checkedWav(wav);
   if (!availableLocal()) throw new Error("Local transcription unavailable");
   const { cli, model } = installation();
@@ -70,11 +71,14 @@ export async function transcribeLocal(wav: Uint8Array, signal?: AbortSignal): Pr
       stdout: "pipe",
       stderr: "ignore",
       signal,
+      timeout: 60_000,
+      killSignal: "SIGKILL",
     });
     const [code, output] = await Promise.all([child.exited, new Response(child.stdout).text()]);
-    if (code === 0 && output.trim()) return output.trim().replace(/\s+/g, " ");
+    if (!signal?.aborted && code === 0 && output.trim()) return output.trim().replace(/\s+/g, " ");
   } catch {
     // Never forward process diagnostics or partial transcripts.
   }
+  if (signal?.aborted) throw new DOMException("Transcription cancelled", "AbortError");
   throw new Error("Local transcription failed");
 }
