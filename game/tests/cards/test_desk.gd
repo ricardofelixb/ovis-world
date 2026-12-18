@@ -168,6 +168,37 @@ func _pad(button: JoyButton, pressed: bool) -> void:
 	desk.handle(event)
 
 
+func test_waiting_for_first_paint_does_not_abandon_a_deliberate_sit() -> void:
+	_seat()
+	desk.begin()
+	peer.received.emit({"type":"desk.terminal.status", "agent_key":"a", "message":"Waiting for terminal output"})
+	_key(KEY_ENTER)
+	check(peer.frames.size() == 2, "no cancel or second request while awaiting the initial grid")
+	_ready_input()
+	_key(KEY_V, "v")
+	check(str(peer.frames[-1].get("text")) == "v", "ready after a slow first grid")
+	peer.received.emit({"type":"desk.terminal.status", "agent_key":"a", "message":"Terminal closed"})
+	_key(KEY_V, "v")
+	check(str(peer.frames[-1].type) == "terminal.end", "loss closes a live grant")
+	session.free()
+
+
+func test_prompt_change_cancels_dictation_without_stealing_tui_input() -> void:
+	_seat()
+	desk.begin()
+	_ready_input()
+	_pad(JOY_BUTTON_RIGHT_SHOULDER, true)
+	check(desk.mic.recording, "shoulder starts recording")
+	row.pendingPrompt = true
+	session.mirror.changed.emit()
+	check(str(peer.frames[-1].type) == "voice.cancel" and not desk.mic.recording, "stop on approval")
+	_key(KEY_SPACE, "", true, true)
+	check(not desk.mic.recording, "no recording into an approval")
+	_key(KEY_UP)
+	check(str(peer.frames[-1].get("key")) == "Up", "TUI still owns navigation")
+	session.free()
+
+
 func test_dictation_is_bound_on_press_and_never_submits() -> void:
 	_seat()
 	desk.begin()
