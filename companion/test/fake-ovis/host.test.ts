@@ -33,6 +33,34 @@ test("each ten-minute timeline produces the same wire log twice without sleeping
   }
 }, 5000);
 
+test("prompt notifications match the card, voice streams and seen stays forbidden", async () => {
+  const host = await startFakeOvis("prompt-card");
+  const post = (path: string) => fetch(host.url + path, { method: "POST" });
+  const prompt = async () => (await fetch(host.url + "/api/pane/prompt?pane_id=p1")).json();
+  try {
+    const { send, next } = await open(host.url);
+    send({ type: "prompt-watch", pane_id: "p1", enabled: true });
+    send({ type: "ping", id: 1 });
+    await next();
+    expect(await prompt()).toEqual({ prompt: null });
+    host.advance(100);
+    expect(await next()).toMatchObject({ type: "prompt-changed", pane_id: "p1" });
+    expect(await prompt()).toMatchObject({ prompt: { kind: "question", options: [{ label: "Orion" }] } });
+    host.advance(100);
+    expect(await prompt()).toEqual({ prompt: null });
+    const transcript = await post("/api/voice/transcribe");
+    expect(transcript.headers.get("content-type")).toContain("ndjson");
+    expect((await transcript.text()).trim().split("\n").map(line => JSON.parse(line).type)).toEqual(["delta", "done"]);
+    const audio = await post("/api/speech");
+    expect(audio.headers.get("content-type")).toBe("audio/wav");
+    expect(Buffer.from(await audio.arrayBuffer()).toString("ascii", 0, 4)).toBe("RIFF");
+    expect((await post("/api/seen")).status).toBe(403);
+    expect(host.log.requests).toContain("POST /api/seen");
+  } finally {
+    await host.close();
+  }
+});
+
 test("observers adopt existing geometry, ACK only their stream and detach", async () => {
   const pane_id = "p1";
   const data = "🌟".repeat(150000);
