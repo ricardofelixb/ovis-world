@@ -82,4 +82,80 @@ func test_only_the_started_lead_gets_the_vacancy_in_either_arrival_order() -> vo
 		check(binder.seating.location("helper") == Vector2i(1, desk), "helper follows its lead")
 		check(binder.stations[0].key == "incumbent" and binder.stations[2 if not roster_first else 1].key == "a", "stable peers")
 		check(session.focused_agent_key.is_empty(), "placement does not select a terminal")
+		var address: Vector2i = binder.board._locations[LEAD.key]
+		check(address == Vector2i(1, desk), "directory follows the move")
 		binder.get_parent().free()
+
+
+func test_same_pane_can_gain_a_confirmed_identity_but_not_change_terminals() -> void:
+	var term := LEAD.merged({"key":"term:pc:pane", "keyKind":"term"}, true)
+	var selection := LEAD.merged({"key":"selection:pc:anon", "keyKind":"conv"}, true)
+	for stage: String in ["terminal", "unidentified", "replaced", "gone"]:
+		var session := SessionState.new()
+		var binder := _mount(session)
+		_snapshot(session, {})
+		binder.place_hire(1, 8, STARTED)
+		if stage == "unidentified":
+			_snapshot(session, {term.key:term.merged({"agentKind":null}, true)})
+			check(binder.stations[7].key.is_empty(), "a shell alone is not a matching agent")
+		else:
+			_snapshot(session, {term.key:term})
+			check(binder.stations[7].key == str(term.key), "matching live terminal")
+		if stage == "gone":
+			_snapshot(session, {})
+		elif stage != "replaced":
+			_snapshot(session, {selection.key:selection})
+			check(binder.stations[7].key == str(selection.key), "anonymous selection keeps the seat")
+		var lead := LEAD.merged({"terminalId":"new"}, true) if stage == "replaced" else LEAD
+		_snapshot(session, {lead.key:lead, selection.key:selection.merged({"freshness":"away"}, true)})
+		check((binder.stations[7].key == LEAD.key) == (stage in ["terminal", "unidentified"]), stage)
+		binder.get_parent().free()
+
+
+func test_reject_unverified_receipts_and_conflicting_roster_rows() -> void:
+	var session := SessionState.new()
+	var binder := _mount(session)
+	_snapshot(session, {LEAD.key:LEAD})
+	for change: Dictionary in [{"type":"hire.catalog"}, {"v":2}, {"status":"denied"}, {"status":"unavailable"},
+			{"status":"failed"}, {"status":"unknown"}, {"pane_id":""}, {"kind":123}, {"machine_id":"other"},
+			{"workspace_id":"other"}, {"pane_id":"other"}, {"kind":"other"}]:
+		binder.place_hire(1, 4, STARTED.merged(change, true))
+		check(binder.stations[0].key == LEAD.key, "not a matching started result: %s" % change)
+	for change: Dictionary in [{"helper":true}, {"parentKey":"missing"}, {"workspaceId":"elsewhere"},
+			{"agentKind":"different"}, {"freshness":"stale"}]:
+		_snapshot(session, {})
+		binder.place_hire(1, 8, STARTED)
+		_snapshot(session, {LEAD.key:LEAD.merged(change, true)})
+		check(binder.stations[7].key.is_empty(), "not a matching live lead: %s" % change)
+		_snapshot(session, {LEAD.key:LEAD})
+		check(binder.stations[7].key.is_empty(), "no later reuse of a conflicting pane: %s" % change)
+	binder.get_parent().free()
+
+
+func test_pending_placement_is_not_a_reservation_and_cannot_survive_lost_authority() -> void:
+	var session := SessionState.new()
+	var binder := _mount(session)
+	for event: String in ["expiry", "gap", "link", "drive", "replacement", "room", "seat"]:
+		_snapshot(session, {})
+		var desk := 1 if event == "seat" else 4
+		binder.place_hire(1, desk, STARTED)
+		match event:
+			"expiry": binder._hire.expires = 0
+			"gap": session.mirror.apply({"type":"world.patch", "rev":999})
+			"link":
+				session.link.state = SessionState.Link.State.RECONNECTING
+				session.link.state = SessionState.Link.State.READY
+			"drive": _snapshot(session, {}, {"pc":MACHINE.merged({"drive":false}, true), "other":MACHINE})
+			"replacement": binder.place_hire(1, 7, STARTED.merged({"pane_id":"next"}, true))
+			"room", "seat":
+				var workspace := "elsewhere" if event == "room" else "garden"
+				var peer := LEAD.merged({"key":"peer", "paneId":"other", "workspaceId":workspace}, true)
+				_snapshot(session, {peer.key:peer})
+				check(binder.stations[0].key == "peer", "no reservation")
+				_snapshot(session, {peer.key:peer, LEAD.key:LEAD})
+				check(binder.stations[0].key == "peer", "never evict a peer")
+				if event == "room":
+					check(binder.stations[4].key == LEAD.key, "no mixed projects")
+		_snapshot(session, {LEAD.key:LEAD})
+		check(binder.stations[desk - 1].key != LEAD.key, "cancel on %s" % event)
+	binder.get_parent().free()
