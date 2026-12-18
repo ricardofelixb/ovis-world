@@ -7,7 +7,7 @@ export class Terminal {
   private streams = new Map<string, { id: string; sent: number; acked: number }>();
   observe = false;
 
-  constructor(private send: (frame: ServerMessage) => void, private close: () => void) {}
+  constructor(private send: (frame: ServerMessage) => void, private close: () => void, private silentAttach = false) {}
 
   output(pane_id: string, data: string) {
     const stream = this.streams.get(pane_id);
@@ -39,7 +39,7 @@ export class Terminal {
         const id = frame.flow_control === "ack" ? String(++this.generation) : "";
         this.streams.set(pane_id, { id, sent: 0, acked: 0 });
         this.send({ type: "pane-geometry", pane_id, cols: 80, rows: 24 });
-        this.output(pane_id, "Observatory ready\r\n");
+        if (!this.silentAttach) this.output(pane_id, "Observatory ready\r\n");
         this.send({ type: "input-ready", pane_id });
         break;
       }

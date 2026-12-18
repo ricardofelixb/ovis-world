@@ -14,7 +14,8 @@ type Socket = ServerWebSocket<Connection>;
 
 export async function startFakeOvis(input: string | Scenario, options: {
   conversation?: () => unknown; speak?: (request: Request) => Response | Promise<Response>;
-  requireToken?: boolean; finishes?: unknown[]; manualRole?: boolean; manualReady?: boolean; manualReceipt?: boolean; geometry?: { cols: number; rows: number };
+  requireToken?: boolean; finishes?: unknown[]; manualRole?: boolean; manualReady?: boolean; manualReceipt?: boolean;
+  silentAttach?: boolean; geometry?: { cols: number; rows: number };
 } = {}) {
   const scenario = typeof input === "string" ? await loadScenario(input) : input;
   const token = options.requireToken ? crypto.randomUUID() : undefined;
@@ -158,7 +159,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
           if (frame.type === "input-ready" && options.manualReady) return;
           if ((frame.type === "input-result" || frame.type === "insert-result") && options.manualReceipt) return;
           send(ws, frame.type === "pane-geometry" ? { ...frame, ...options.geometry } : frame);
-        }, () => ws.close(4008, "slow consumer"));
+        }, () => ws.close(4008, "slow consumer"), options.silentAttach);
         sockets.add(ws);
         send(ws, { type: "features", features, connection: ws.data.id });
         send(ws, { type: "snapshot", snapshot: roster, features, connection: ws.data.id });

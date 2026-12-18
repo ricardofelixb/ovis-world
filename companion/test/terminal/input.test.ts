@@ -14,20 +14,23 @@ async function until(done: () => boolean) {
 }
 
 const pane_id = "p1";
-async function setup(confirmed = true, manual = false, runtime: "hc" | "pty-cli" = "hc", manualReceipt = false) {
+async function setup(confirmed = true, manual = false, runtime: "hc" | "pty-cli" = "hc", manualReceipt = false, silentAttach = false) {
   const first = { pane: pane_id, conversation: "orbit", confirmed, status: "idle" as const };
   const host = await startFakeOvis({ runtime, steps: [
     { at_ms: 0, roster: [first] }, { at_ms: 1, prompt: { pane: pane_id, question: "Allow?" } },
     { at_ms: 2, roster: [{ ...first, conversation: "replacement" }] },
-  ] }, { manualRole: manual, manualReady: manual, manualReceipt, conversation: () => ({ source: "codex", history_id: "before", turns: [] }) });
+  ] }, { manualRole: manual, manualReady: manual, manualReceipt, silentAttach, conversation: () => ({ source: "codex", history_id: "before", turns: [] }) });
   const roster = snapshot([first], 1);
   const binding = sessionBinding(roster.panes[0]!, roster.herdr_lifetime);
   const world = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [machine([row({
     target: binding ? { ...row().target!, binding } : null,
   })])] }).model;
   const agent_key = Object.keys(world.agents)[0]!;
-  const states: unknown[] = [], enters: NativeEnter[] = [];
-  const terminal = focusedTerminal({ url: host.url }, m => { if (m.type === "terminal.state") states.push(m); }, () => false);
+  const states: unknown[] = [], enters: NativeEnter[] = [], pictures: string[] = [];
+  const terminal = focusedTerminal({ url: host.url }, m => {
+    if (m.type === "terminal.state") states.push(m);
+    else pictures.push(m.type);
+  }, () => false);
   terminal.onEnter = event => enters.push(event);
   const id = () => terminal.inputId(agent_key);
   const begin = () => terminal.action({ type: "terminal.begin", agent_key });
@@ -39,7 +42,7 @@ async function setup(confirmed = true, manual = false, runtime: "hc" | "pty-cli"
   const writes = () => host.log.frames.filter(f => ["input", "keys", "insert"].includes(f.type));
   const roles = () => host.log.frames.filter(f => f.type === "role").map(f => f.mode);
   terminal(world, agent_key);
-  return { ...host, states, enters, terminal, world, agent_key, begin, end, key, insert, writes, roles, id,
+  return { ...host, states, enters, pictures, terminal, world, agent_key, begin, end, key, insert, writes, roles, id,
     async [Symbol.asyncDispose]() { terminal(world, null); await host.close(); } };
 }
 
@@ -122,6 +125,18 @@ test("no Enter attribution before the previous writes have receipts", async () =
   h.emit({ type: "input-result", pane_id, id: enter.id, ok: true });
   await until(() => h.enters.length === 1);
   expect(h.enters[0]?.evidence).toBeUndefined();
+});
+
+test("a silent attach shows a notice, never accepts blind typing and recovers on a late first paint", async () => {
+  await using h = await setup(true, false, "hc", false, true);
+  h.begin();
+  await until(() => h.pictures.includes("desk.terminal.status"));
+  expect(h.id()).toBeUndefined();
+  h.key("Enter");
+  expect(h.roles()).toEqual(["observe"]);
+  h.emit({ type: "pty-data", pane_id, data: "late draw" });
+  await until(() => h.pictures.includes("desk.terminal.grid") && !!h.id());
+  expect(h.writes()).toBeEmpty();
 });
 
 test("a lost runtime may replace every agent with a shell, even without individual exits", async () => {
