@@ -7,6 +7,7 @@ const Pointer = preload("pointer.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 var pointer := Pointer.new()
 var walk := preload("walk.gd").new()
+var _fade := preload("travel_fade.gd").new()
 var lift := preload("res://core/arrival/lift.gd").new()
 var feedback := preload("feedback.gd").new()
 var audio: AudioDirector
@@ -44,6 +45,10 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	walk.setup(user, user.get_child(0) as Camera3D)
 	walk.eye.make_current()
 	walk.arrived.connect(_arrived)
+	add_child(_fade)
+	_fade.covered.connect(_visit)
+	_session.link.state_changed.connect(_interrupt_visit)
+	_prefs.changed.connect(_interrupt_visit)
 	walk.duck_changed.connect(_prefs.mix)
 	walk.footstep.connect(feedback.play)
 	_prefs.changed.connect(_apply)
@@ -53,6 +58,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	_card.visibility_changed.connect(func() -> void:
 		# Settings pause routes, but discard manual momentum.
 		if _card.visible and not walk.moving:
+			_interrupt_visit()
 			walk.stop()
 		_sync_cursor())
 	add_child(lift)
@@ -244,6 +250,10 @@ func advance(delta: float) -> void:
 		if lift.done:
 			_sync_cursor()
 		return
+	if _fade.visible:
+		_fade.advance(delta)
+		_sync_cursor()
+		return
 	if _card.visible or picker.visible or not _focused:
 		return
 	if hire.visible:
@@ -283,6 +293,7 @@ func _look(amount: Vector2) -> void:
 
 
 func _cancel() -> void:
+	_fade.hide()
 	_playing = true
 	_aim = null
 	_goal = null
@@ -318,6 +329,30 @@ func _activate() -> void:
 		_refresh()
 		return
 	_go(pointer.current.approach, pointer.current)
+
+
+func _interrupt_visit() -> void:
+	if _fade.visible and _goal:
+		_cancel()
+
+
+func _can_visit(target: Target) -> bool:
+	if target != pointer.current or not pointer.targets.has(target):
+		return false
+	if target.key.is_empty():
+		return target != _rows or _board.visible
+	var link := _session.link
+	return link.state == SessionState.Link.State.READY and link.host_state in ["", "connected"] \
+		and not _session.mirror.needs_snapshot and not target.identity.is_empty() \
+		and target.identity == _binder.identity(target.key)
+
+
+func _visit() -> void:
+	# Recheck both the occupant (including a helper's parent) and the path
+	# before moving the body. Arrival can request terminal control.
+	if not _can_visit(_goal) or not walk.visit(_goal.approach, _goal.bounds.get_center()):
+		_cancel()
+		pointer.select(null)
 
 
 func _arrived() -> void:
@@ -383,7 +418,7 @@ func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		_focused = false
 		_drag = false
-		if picker.visible or walk.moving:
+		if picker.visible or walk.moving or _fade.visible:
 			picker.close()
 			_cancel()
 		walk.stop()
@@ -408,6 +443,11 @@ func _input(event: InputEvent) -> void:
 
 
 func _handle(event: InputEvent) -> bool:
+	var back := event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out")
+	var settings := event.is_action_pressed("settings")
+	# A grant may already be live while the destination is still obscured.
+	if _fade.visible and not (back or settings):
+		return true
 	if picker.handle(event):
 		return true
 	if walk.seated and caption and caption.visible:
@@ -419,8 +459,8 @@ func _handle(event: InputEvent) -> bool:
 				return true
 	if walk.seated and terminal.handle(event):
 		return true
-	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out") or event.is_action_pressed("settings"):
-		if not pointer.active and not walk.moving or event.is_action_pressed("settings"):
+	if back or settings:
+		if settings or (not pointer.active and not walk.moving and not _fade.visible):
 			_card.show()
 		else:
 			_cancel()
@@ -465,8 +505,16 @@ func _handle(event: InputEvent) -> bool:
 			if activate:
 				pointer.activate()
 		elif walk.standing or _aim:
-			pointer.select(_action_target())
-			pointer.activate()
+			var target := _action_target()
+			pointer.select(target)
+			# Only a cycle choice has an aim without an ongoing approach.
+			# Leave its prompt in place until the screen is covered.
+			if interact and _aim and not walk.moving and not target.cycle_team.is_valid() \
+				and (not target.identity.is_empty() or target in [_rows, _panel, _lift_panel]):
+				_goal = target
+				_fade.start(_session.reduced_motion)
+			else:
+				pointer.activate()
 		return true
 	if event.is_action_pressed("point"):
 		if pointer.active == _rows:

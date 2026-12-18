@@ -14,6 +14,135 @@ func _aim_at(node: Node3D) -> void:
 	controls.advance(.016)
 
 
+func _select(key: String) -> void:
+	controls.pointer.select(null)
+	for i in controls.pointer.targets.size():
+		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+		if controls.pointer.current.key == key:
+			return
+	assert(false, "missing target: " + key)
+
+
+func _interrupt_visits(card: Card) -> void:
+	session.comfort.change("reduce_motion", false)
+	var start := controls.walk.body.global_position
+	for reason: String in ["escape", "settings", "card", "blur", "remap", "blocked", "replace", "parent", "stale", "disconnect", "reconnect"]:
+		_select("scout" if reason == "parent" else "lead00")
+		var target := controls.pointer.current
+		var approach := target.approach
+		_press(KEY_E, JOY_BUTTON_A)
+		controls.advance(.1)
+		match reason:
+			"escape":
+				_cursor(true, "E · Sit with Studio lead00") # Don't switch the prompt to gaze during fade-out.
+				_press(KEY_ESCAPE, JOY_BUTTON_B)
+			"settings":
+				_click(Vector2.ZERO, MOUSE_BUTTON_MIDDLE)
+				assert(card.visible)
+				card.hide()
+			"card":
+				card.show()
+				card.hide()
+			"blur":
+				controls.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+				controls.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+			"remap":
+				assert(session.comfort.remap("interact", KEY_F))
+				assert(session.comfort.remap("interact", KEY_E))
+			"blocked": target.approach = target.desk.global_position
+			"replace":
+				roster.lead00.terminalId = "another"
+				_snapshot()
+			"parent":
+				roster.lead00.paneId = "moved"
+				_snapshot()
+			"stale": session.mirror.needs_snapshot = true
+			"disconnect": peer.state = Peer.State.STOPPED
+			"reconnect": peer.receive({"v":1, "type":"link.state", "state":"reconnecting"})
+		controls.advance(.6)
+		assert(not card.visible and controls.walk.standing and not controls.walk.moving, reason)
+		assert(controls.walk.body.global_position == start and peer.frames.is_empty(), reason)
+		assert(not controls.pointer.active and session.focused_agent_key.is_empty(), reason)
+		target.approach = approach
+		peer.state = Peer.State.READY
+		peer.host_state = "connected"
+		_snapshot()
+	session.comfort.change("reduce_motion", true)
+
+
+func _visit_menus(card: Card) -> void:
+	assert(session.comfort.remap("interact", KEY_F))
+	controls.pointer.select(null)
+	for target: Desktop.Target in [controls._panel, controls._lift_panel, controls._rows]:
+		var reverse := InputEventKey.new()
+		reverse.keycode = KEY_TAB
+		reverse.shift_pressed = true
+		reverse.pressed = true
+		root.push_input(reverse)
+		reverse.pressed = false
+		root.push_input(reverse)
+		assert(controls.pointer.current == target)
+		_press(KEY_E, JOY_BUTTON_A)
+		assert(not controls.walk.moving and not controls.pointer.active and not card.visible)
+		_press(KEY_F, JOY_BUTTON_A)
+		assert(controls.walk.body.global_position.is_equal_approx(target.approach))
+		assert(card.visible == (target == controls._panel) and controls.picker.visible == (target == controls._lift_panel))
+		_cursor(false)
+		_press(KEY_ESCAPE, JOY_BUTTON_B)
+		assert(not card.visible and not controls.pointer.active and not controls.picker.visible and peer.frames.is_empty())
+	assert(session.comfort.remap("interact", KEY_E))
+
+
+func _visit_carrel(desk: Node3D) -> void:
+	var walk := controls.walk
+	var eye := walk.eye
+	var seat := desk.get_node("focus_camera") as Camera3D
+	_select("lead00")
+	_press(KEY_E, JOY_BUTTON_A)
+	assert(walk.seated)
+	session.comfort.change("reduce_motion", false)
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	peer.frames.clear()
+	var start := walk.body.global_position
+	_select("lead08") # Activate before the first turn, while leaving another desk.
+	var target := controls.pointer.current
+	var held := InputEventKey.new()
+	held.keycode = KEY_E
+	held.unicode = 101
+	held.pressed = true
+	root.push_input(held)
+	controls.advance(.1)
+	assert(not walk.moving and walk.body.global_position == start and peer.frames.is_empty(), "no flight or early focus")
+	held.echo = true
+	root.push_input(held)
+	controls.advance(.12)
+	assert(walk.seated and walk.body.global_position.is_equal_approx(target.approach))
+	assert(eye.global_transform.is_equal_approx(seat.global_transform) and eye.fov == seat.fov)
+	assert(session.focused_agent_key == "lead08" and controls.pointer.active == target)
+	assert(peer.frames.size() == 2 and peer.frames[0].type == "focus.set" and peer.frames[1].type == "terminal.begin")
+	peer.received.emit({"type":"terminal.state", "agent_key":"lead08", "ready":true, "input_id":"grant"})
+	root.push_input(held)
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	controls.advance(.28)
+	_cursor(false)
+	root.push_input(held)
+	held.echo = false
+	held.pressed = false
+	root.push_input(held)
+	assert(peer.frames.size() == 2, "no repeats or input under cover")
+	held.pressed = true
+	root.push_input(held)
+	held.pressed = false
+	root.push_input(held)
+	assert(peer.frames.size() == 3 and peer.frames[-1].text == "e", "fresh input after reveal")
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	controls.advance(.65)
+	assert(walk.standing and eye.position.is_equal_approx(walk.STAND) and eye.fov == walk.fov)
+	assert((-eye.global_basis.z).is_equal_approx(eye.global_position.direction_to(target.bounds.get_center())))
+	session.comfort.change("reduce_motion", true)
+	peer.frames.clear()
+
+
 func _run() -> void:
 	session = root.get_node("Session") as SessionState
 	peer.mirror = session.mirror
@@ -34,12 +163,12 @@ func _run() -> void:
 	controls.set_physics_process(false)
 	for i in 13:
 		var key := "lead%02d" % i
-		roster[key] = {"key":key, "label":key, "machineId":"m", "workspaceId":str(i >> 2),
+		roster[key] = {"key":key, "label":"Studio " + key, "machineId":"m", "workspaceId":str(i >> 2),
 			"workspaceLabel":"Garden %d" % (i >> 2), "paneId":key, "terminalId":key, "agentKind":"pi", "freshness":"live"}
 	for i in 4:
 		var key := "mini%d" % i
 		var parent: Dictionary = roster.lead08
-		roster[key] = parent.merged({"key":key, "label":key, "parentKey":"lead08", "helper":true,
+		roster[key] = parent.merged({"key":key, "label":"Studio " + key, "parentKey":"lead08", "helper":true,
 			"attention":"done", "finish":{"turn":1}}, true)
 	roster.scout = {"key":"scout", "machineId":"m", "helper":true, "parentKey":"lead00",
 		"agentKind":"pi", "label":"Terminal", "freshness":"live"}
@@ -51,7 +180,8 @@ func _run() -> void:
 		controls.advance(1.0 / 60)
 	var eye := controls.walk.eye
 	var panel := loader.world.get_node("lift_panel") as Node3D
-	for key: Key in [KEY_E, KEY_ENTER]:
+	_interrupt_visits(card)
+	for key: Key in [KEY_ENTER, KEY_E]:
 		controls.pointer.select(null)
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
@@ -59,10 +189,17 @@ func _run() -> void:
 		assert(controls.pointer.current.key == "scout" and eye.global_position.distance_to(controls.pointer.current.bounds.get_center()) > 8)
 		_cursor(true, "E · Observe pi")
 		_press(key, JOY_BUTTON_A)
-		assert(controls.walk.moving and controls._goal.key == "scout")
-		if key == KEY_E:
+		if key == KEY_ENTER:
+			assert(controls.walk.moving and controls._goal.key == "scout")
 			_press(KEY_ESCAPE, JOY_BUTTON_B)
+			continue
+		assert(controls.walk.seated and not controls.walk.moving, "reduced motion skips travel and seating animation")
+		assert(session.focused_agent_key == "scout" and peer.frames.size() == 1 and peer.frames[0].type == "focus.set")
+		_press(KEY_ESCAPE, JOY_BUTTON_B)
 	# Once walking, E follows gaze again, even if Tab started the approach.
+	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	assert(controls.walk.moving)
 	_motion(Vector2.ONE)
 	_aim_at(panel)
 	_cursor(true, "E · Choose floor")
@@ -99,17 +236,26 @@ func _run() -> void:
 	_snapshot()
 	assert(not controls.walk.seated and session.focused_agent_key.is_empty() and controls.terminal._id.is_empty())
 	peer.frames.clear()
+	_visit_menus(card)
+	_visit_carrel(desk)
 	var team := binder.stations[8].team
 	var parent_surface := desk.get_node("monitor_surface") as MeshInstance3D
 	var idle := parent_surface.material_override
 	var adjacent := binder.stations[9].desk.get_node("monitor_surface") as MeshInstance3D
 	var other_idle := adjacent.material_override
+	_select("mini2")
+	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+	assert(controls.pointer.current.cycle_team.is_valid())
+	_press(KEY_E, JOY_BUTTON_A)
+	assert(team.targets().has("mini3") and controls.walk.standing and peer.frames.is_empty())
+	_motion(Vector2.ONE)
 	_aim_at(team.targets()["+N"])
 	_cursor(true, "E · Cycle helpers")
 	_press(KEY_E, JOY_BUTTON_A)
-	assert(team.targets().has("mini3") and not controls.walk.moving)
+	assert(team.targets().has("mini0") and not controls.walk.moving)
+	_press(KEY_E, JOY_BUTTON_A)
 	_aim_at(team.targets().mini3)
-	_cursor(true, "E · Observe mini3")
+	_cursor(true, "E · Observe Studio mini3")
 	_press(KEY_E, JOY_BUTTON_A)
 	assert(controls.walk.moving)
 	roster.mini3.parentKey = "lead09"
@@ -140,7 +286,7 @@ func _run() -> void:
 	peer.frames.clear()
 	assert(binder.board._keys == ["mini1"] and binder.board._locations.has("mini1"))
 	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
-	_cursor(true, "E · Observe mini1")
+	_cursor(true, "E · Observe Studio mini1")
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	_finish()
 	assert(session.focused_agent_key == "mini1" and peer.frames.size() == 1 and peer.frames[0].type == "focus.set")
