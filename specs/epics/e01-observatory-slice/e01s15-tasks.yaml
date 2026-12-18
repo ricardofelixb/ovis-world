@@ -59,7 +59,7 @@ tasks:
     description: "Agent legibility inspection record"
     verify: "tools/review-check.sh review/approvals/e01s15-legibility.yaml"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [ovis-integration, terminal]
