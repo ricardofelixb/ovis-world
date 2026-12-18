@@ -1,6 +1,7 @@
 extends Node3D
 
-## Mount directly under HeroDesk, in the Folio's local coordinates.
+## Mount directly under HeroDesk. Apply after DeskCues so the Folio's existing
+## nameplate shows the desk address as well as the lead's status.
 const Miniature = preload("desk_miniature.gd")
 const LIMIT := 3
 var _stale := false
@@ -13,6 +14,9 @@ var _pin_slot := 0
 var _start := 0
 var _targets: Dictionary[String, Node3D] = {}
 var _badge := Label3D.new()
+var _name: Label3D
+var _detail: Label3D
+var _lenses: Array[StandardMaterial3D] = []
 
 
 func _init() -> void:
@@ -34,6 +38,7 @@ func apply(floor_number: int, desk_number: int, lead: Dictionary, members: Array
 	_stale = stale or lead.get("freshness", "live") != "live"
 	_reduced = reduced
 	_selected = selected
+	_placard(floor_number, desk_number, lead, stale)
 	var owner := str(lead.get("key", ""))
 	var previous := str(_pin.get("key", ""))
 	_waiting.clear()
@@ -63,6 +68,44 @@ func cycle() -> void:
 
 func targets() -> Dictionary[String, Node3D]:
 	return _targets
+
+
+func _placard(floor_number: int, desk_number: int, lead: Dictionary, stale: bool) -> void:
+	if not _name:
+		var desk := get_parent()
+		if not desk or not desk.has_node("nameplate"):
+			return
+		_name = desk.get_node("nameplate/Inscription") as Label3D
+		_detail = desk.get_node("nameplate/Status") as Label3D
+		# The packer gives each LOD a scene-local Signal lens.
+		for plate: MeshInstance3D in desk.find_children("SM_Plate*", "MeshInstance3D", true, false):
+			for i in plate.mesh.get_surface_count():
+				if plate.mesh.surface_get_material(i).resource_name == "Signal":
+					_lenses.append(plate.get_active_material(i) as StandardMaterial3D)
+	var vacant := lead.is_empty()
+	var dim := vacant or _stale
+	var status := str(lead.get("attention", "idle")).to_upper()
+	var asking: bool = not dim and (lead.get("needsYou", false) or status == "BLOCKED")
+	var word := "NEED YOU" if asking else status
+	if _stale:
+		word = "RECONNECTING" if stale else "AWAY"
+	var label := str(lead.get("label", "Agent")).strip_escapes().strip_edges().left(14)
+	var address := "F%d   /   %02d" % [floor_number, desk_number]
+	_inscribe(_name, "Vacant" if vacant else label, .00036, dim)
+	_inscribe(_detail, address if vacant else address + "    ·    " + word, .00027, dim)
+	var tint := Color("ff973e") if asking else Color("64dbc2") if status == "WORKING" else Color("ffe1a5")
+	for lens in _lenses:
+		lens.albedo_color = Color("344549") if dim else tint
+		lens.emission = tint
+		lens.emission_energy_multiplier = 0.0 if dim else 1.8 if asking else .48
+
+
+func _inscribe(line: Label3D, text: String, size: float, dim: bool) -> void:
+	line.text = text
+	line.modulate.a = .5 if dim else 1.0
+	# Fit between the left stud and brass bezel, even for wide glyphs.
+	var width := ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, line.font_size).x
+	line.pixel_size = minf(size, .195 / maxf(1, width))
 
 
 func _page_size() -> int:
