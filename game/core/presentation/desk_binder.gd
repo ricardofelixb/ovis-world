@@ -10,6 +10,7 @@ var desk: Node3D
 var cues := preload("desk_cues.gd").new()
 var needs_you := 0
 var board := preload("operations_board.gd").new()
+var rack := preload("helper_rack.gd").new()
 var _next_age := 0
 var _session: SessionState
 var _slot: Node3D
@@ -30,6 +31,10 @@ func mount(session: SessionState, room: Node3D, path := "user://desk_assignments
 			desk = (load(HERO) as PackedScene).instantiate() as Node3D
 			_slot.add_child(desk)
 		cues.mount(desk)
+	WorldContract.find_anchor(room, "rack").add_child(rack)
+	rack.position.z = 0.33 if desk else 0.44
+	if not desk:
+		rack.scale = Vector3(0.38, 0.8, 1)
 	WorldContract.find_anchor(room, "board").add_child(board)
 	board.position = Vector3(0, 1.325, 0.28) if desk else Vector3(0, 0, 0.10)
 	board.called.connect(func(key: String) -> void: bind(_slot.name, key))
@@ -71,7 +76,7 @@ func _refresh() -> void:
 	_session.desk_agent_key = key
 	_slot.set_meta(&"agent_key", key)
 	var link := _session.link
-	var stale := link.state == SessionState.Link.State.RECONNECTING or link.host_state == "reconnecting" or _session.mirror.needs_snapshot
+	var stale := link.state == SessionState.Link.State.RECONNECTING or link.host_state == "reconnecting" or (link.state != SessionState.Link.State.STOPPED and _session.mirror.needs_snapshot)
 	var count := 0
 	var helpers := 0
 	for agent: Dictionary in agents.values():
@@ -84,6 +89,9 @@ func _refresh() -> void:
 		needs_you_changed.emit(count)
 	var occupant: Dictionary = agents.get(key, {})
 	cues.apply(occupant, stale, _session.reduced_motion)
+	rack.update(helpers, stale, _session.reduced_motion)
+	if _session.focused_agent_key != key:
+		cues.output(0, Color.BLACK)
 	board.reduced = _session.reduced_motion
 	board.set_process_unhandled_input(_session.focused_agent_key.is_empty())
 	board.update(agents, _session.mirror.machines, count, helpers, stale, roundi(Time.get_unix_time_from_system() * 1000))
@@ -100,4 +108,18 @@ func _process(_delta: float) -> void:
 		_refresh()
 	var camera := get_viewport().get_camera_3d()
 	if camera and _slot:
-		cues.gaze(camera.global_position, camera.global_position.distance_to(_slot.global_position))
+		cues.gaze(camera.global_position, _distance(camera))
+
+
+func _distance(camera: Camera3D) -> float:
+	var distance := camera.global_position.distance_to(_slot.global_position)
+	if distance > 8.0 and not _session.focused_agent_key.is_empty():
+		_session.focus("")
+	return distance
+
+
+func output(agent_key: String, bytes_per_second: float, spill_color: Color) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera and _distance(camera) <= 8.0 and cues.steam and not agent_key.is_empty() \
+			and agent_key == _session.focused_agent_key and agent_key == _session.desk_agent_key:
+		cues.output(clampf(bytes_per_second / 512.0, 0, 1), spill_color)

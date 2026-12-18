@@ -117,7 +117,8 @@ func _render(animate: bool) -> void:
 			continue
 		var key: String = _keys[n]
 		var a: Dictionary = _agents[key]
-		var machine: Dictionary = _machines.get(a.machineId, {})
+		var pc := str(a.get("machineId", ""))
+		var machine: Dictionary = _machines.get(pc, {})
 		var state := str(a.get("attention", "unknown")).to_upper()
 		if a.get("freshness", "live") != "live":
 			state = "AWAY"
@@ -125,7 +126,7 @@ func _render(animate: bool) -> void:
 			state = "NEED YOU"
 		var age: int = _now - a.get("changedAt", _now)
 		var values := ["›%02d" % (n + 1) if n == _cursor else "%02d" % (n + 1),
-			_short(str(a.label), 10), _short(str(machine.get("name", a.machineId)), 9), state,
+			_short(str(a.get("label", "")), 10), _short(str(machine.get("name", pc)), 9), state,
 			_age(age) if a.has("changedAt") else "—"]
 		var changed := false
 		for j in values.size():
