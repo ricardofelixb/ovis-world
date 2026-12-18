@@ -281,6 +281,50 @@ func _open_fullscreen() -> void:
 	desk.screen.size = Vector2(1920, 1080)
 
 
+func _ctrl_wheel(up: bool) -> void:
+	var event := InputEventMouseButton.new()
+	event.pressed = true
+	event.ctrl_pressed = true
+	event.button_index = MOUSE_BUTTON_WHEEL_UP if up else MOUSE_BUTTON_WHEEL_DOWN
+	desk.handle(event)
+
+
+func test_helper_monitor_zooms_from_the_reference_pitch_and_keeps_it_on_refresh() -> void:
+	row.helper = true
+	_seat()
+	var view := session.terminal_view
+	var surface := MeshInstance3D.new()
+	view.mount(surface)
+	var cells := []
+	cells.resize(94 * 76)
+	cells.fill({"text":" ", "width":1, "fg":null, "bg":null})
+	cells[10 * 94] = {"text":"x", "width":1, "fg":null, "bg":null}
+	cells[74 * 94] = {"text":">", "width":1, "fg":null, "bg":null}
+	var grid := {"type":"desk.terminal.grid", "seq":1, "cols":94, "rows":76, "cells":cells,
+		"cursor":{"visible":false, "x":93, "y":75}}
+	view.receive(grid)
+	var glass := surface.material_override as StandardMaterial3D
+	var initial := glass.uv1_scale
+	var previous := initial
+	peer.frames.clear()
+	for step in 5:
+		_ctrl_wheel(true)
+		var ratio := previous.y / glass.uv1_scale.y
+		check(ratio > 1.1 and ratio < 1.3, "monitor zoom step %d changes pitch gradually: %f" % [step, ratio])
+		check(view.monitor.window.has_point(Vector2i(0, 10)), "follow helper body, not hidden caret")
+		if step == 0:
+			check(view.monitor.window.size.x == 94, "zoom through paper before cropping text")
+		previous = glass.uv1_scale
+	grid.seq = 2
+	view.receive(grid)
+	check(glass.uv1_scale == previous and view.monitor.window.size.x < 94, "refresh retains zoom into columns")
+	for step in 5:
+		_ctrl_wheel(false)
+	check(glass.uv1_scale == initial and peer.frames.is_empty(), "return to baseline without host input")
+	surface.free()
+	session.free()
+
+
 func test_helper_keeps_context_as_output_reaches_the_bottom_crop() -> void:
 	row.parentKey = "lead"
 	_seat()
