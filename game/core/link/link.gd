@@ -4,7 +4,16 @@ signal state_changed
 signal pcm(packet: PackedByteArray)
 signal received(frame: Dictionary)
 
+const TerminalView = preload("res://core/terminal/terminal_view.gd")
+const PaneFoley = preload("res://core/audio/pane_foley.gd")
+const ASYNC_PARSE_BYTES := 4096
+
 enum State { STARTING, CONNECTING, READY, RECONNECTING, INCOMPATIBLE, STOPPED }
+
+class _ParseJob extends RefCounted:
+	var raw: PackedByteArray
+	var parsed: Variant
+	var task_id := -1
 
 var state := State.STOPPED:
 	set(value):
@@ -17,6 +26,8 @@ var _peer: WebSocketPeer
 var _token := ""
 var _beat := 0
 var _last_seen := 0
+var _parse_queue: Array[_ParseJob] = []
+var _dispose_tasks := PackedInt64Array()
 
 
 func status() -> String:
@@ -29,6 +40,7 @@ func status() -> String:
 
 
 func connect_local(port: int, token: String) -> void:
+	_flush_tasks()
 	_peer = WebSocketPeer.new()
 	_peer.inbound_buffer_size = 4194304
 	_peer.outbound_buffer_size = 2097152
@@ -72,26 +84,82 @@ func receive(frame: Dictionary) -> Dictionary:
 	return {}
 
 
+static func _parse_worker(job: _ParseJob) -> void:
+	var frame: Variant = JSON.parse_string(job.raw.get_string_from_utf8())
+	job.raw = PackedByteArray()
+	if frame is Dictionary:
+		var message: Dictionary = frame
+		if message.get("v") == 1:
+			var kind: String = str(message.get("type", ""))
+			if kind == "desk.terminal.grid" or kind == "desk.terminal.rows":
+				TerminalView.compile_frame(message)
+				PaneFoley.hash_frame(message)
+		job.parsed = message
+
+
+static func _dispose_worker(frame: Dictionary) -> void:
+	frame.clear()
+
+
+func _reap_disposals() -> void:
+	var kept := PackedInt64Array()
+	for task_id in _dispose_tasks:
+		if WorkerThreadPool.is_task_completed(task_id):
+			WorkerThreadPool.wait_for_task_completion(task_id)
+		else:
+			kept.append(task_id)
+	_dispose_tasks = kept
+
+
+func _deliver(message: Dictionary, now: int, async_dispose: bool) -> void:
+	_last_seen = now
+	var response := receive(message)
+	if _peer and not response.is_empty():
+		send(response)
+	if async_dispose:
+		var kind: String = str(message.get("type", ""))
+		if kind == "desk.terminal.grid" or kind == "desk.terminal.rows":
+			_dispose_tasks.append(WorkerThreadPool.add_task(_dispose_worker.bind(message)))
+
+
 func poll() -> void:
+	_reap_disposals()
 	_peer.poll()
 	var now := Time.get_ticks_msec()
 	if _peer.get_ready_state() == WebSocketPeer.STATE_OPEN and not _token.is_empty():
 		send({"v": 1, "type": "hello", "major": 1, "minor": 0, "protocol": "ovis-world-ipc",
 			"game_version": ProjectSettings.get_setting("application/config/version", "dev"), "token": _token})
 		_token = ""
+	# Deliver completed off-thread parses first to preserve strict FIFO order.
+	while not _parse_queue.is_empty() and WorkerThreadPool.is_task_completed(_parse_queue[0].task_id):
+		var done_job: _ParseJob = _parse_queue.pop_front()
+		WorkerThreadPool.wait_for_task_completion(done_job.task_id)
+		var parsed: Variant = done_job.parsed
+		done_job.parsed = null
+		if parsed is Dictionary:
+			var parsed_dict: Dictionary = parsed
+			_deliver(parsed_dict, now, true)
+			if not _peer:
+				return
 	while _peer.get_available_packet_count() > 0:
 		var packet := _peer.get_packet()
 		if not _peer.was_string_packet():
 			if state == State.READY:
 				pcm.emit(packet)
 			continue
-		var frame: Variant = JSON.parse_string(packet.get_string_from_utf8())
-		if frame is Dictionary:
+		if _parse_queue.is_empty() and packet.size() < ASYNC_PARSE_BYTES:
+			var frame: Variant = JSON.parse_string(packet.get_string_from_utf8())
+			if frame is Dictionary:
+				var frame_dict: Dictionary = frame
+				_deliver(frame_dict, now, false)
+				if not _peer:
+					return
+		else:
 			_last_seen = now
-			var message: Dictionary = frame
-			var response := receive(message)
-			if not response.is_empty():
-				send(response)
+			var job := _ParseJob.new()
+			job.raw = packet
+			job.task_id = WorkerThreadPool.add_task(_parse_worker.bind(job))
+			_parse_queue.append(job)
 	if state == State.INCOMPATIBLE:
 		return
 	if _peer.get_ready_state() == WebSocketPeer.STATE_CLOSED or now - _last_seen > 4000:
@@ -101,7 +169,31 @@ func poll() -> void:
 		_beat = now + 1000
 
 
+func _flush_tasks() -> void:
+	for job in _parse_queue:
+		if job.task_id >= 0:
+			WorkerThreadPool.wait_for_task_completion(job.task_id)
+		job.parsed = null
+	_parse_queue.clear()
+	for task_id in _dispose_tasks:
+		WorkerThreadPool.wait_for_task_completion(task_id)
+	_dispose_tasks.clear()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE:
+		for job in _parse_queue:
+			if job.task_id >= 0:
+				WorkerThreadPool.wait_for_task_completion(job.task_id)
+			job.parsed = null
+		_parse_queue.clear()
+		for task_id in _dispose_tasks:
+			WorkerThreadPool.wait_for_task_completion(task_id)
+		_dispose_tasks.clear()
+
+
 func stop() -> void:
+	_flush_tasks()
 	if _peer and _peer.get_ready_state() == WebSocketPeer.STATE_OPEN:
 		if state == State.READY:
 			send({"v": 1, "type": "bye"})

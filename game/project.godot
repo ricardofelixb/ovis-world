@@ -26,8 +26,18 @@ gdscript/warnings/unsafe_method_access=2
 gdscript/warnings/unsafe_property_access=2
 gdscript/warnings/unsafe_void_return=2
 
+[display]
+
+window/vsync/vsync_mode=3
+
+[input_devices]
+
+buffering/agile_event_flushing=true
+
 [rendering]
 
 renderer/rendering_method="forward_plus"
+rendering_device/pipeline_cache/enable=true
+shader_compiler/shader_cache/enabled=true
 textures/vram_compression/import_s3tc_bptc=true
 textures/vram_compression/import_etc2_astc=true

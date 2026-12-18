@@ -238,8 +238,8 @@ void fragment() {
 	}
 	if (daylight > .01 && d < 1800.) {
 		float shade = 0.;
-		for (int i=1; i<=7; i++) {
-			vec3 q = world + light * (float(i*i)*3. + 6.);
+		for (int i=1; i<=5; i++) {
+			vec3 q = world + light * (float(i*i)*5.5 + 6.);
 			float roof = texture(heights,q.xz/4096.+.5).r*450.;
 			shade = max(shade, smoothstep(0.,14.,roof-q.y-160.));
 		}

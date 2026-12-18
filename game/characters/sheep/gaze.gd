@@ -13,10 +13,19 @@ var blink_in := randf_range(1.5, 4)
 var speaking := false
 var face: MeshInstance3D
 var look := LookAtModifier3D.new()
+var _jaw_idx := -1
+var _blink_idx := PackedInt32Array()
+var _wide_idx := PackedInt32Array()
+var _smile_idx := PackedInt32Array()
 
 
 func _init(body: Node3D, rig: Skeleton3D) -> void:
 	face = rig.get_node("SK_Face")
+	_jaw_idx = face.find_blend_shape_by_name("jawOpen")
+	for side: String in ["Left", "Right"]:
+		_blink_idx.append(face.find_blend_shape_by_name("eyeBlink" + side))
+		_wide_idx.append(face.find_blend_shape_by_name("eyeWide" + side))
+		_smile_idx.append(face.find_blend_shape_by_name("mouthSmile" + side))
 	eyes = body.get_node("Gaze")
 	screen = body.get_node_or_null("../../monitor_surface")
 	body.add_child(head)
@@ -82,8 +91,14 @@ func _expression(pose: StringName, voice: float, delta: float) -> void:
 	if blink_in < -0.11:
 		blink_in = exp(randfn(1.36, 0.35))
 	var closed := 0.0 if still else 1 - smoothstep(0, 0.1, absf(blink_in))
-	face.set_blend_shape_value(face.find_blend_shape_by_name("jawOpen"), voice)
-	for side: String in ["Left", "Right"]:
-		face.set_blend_shape_value(face.find_blend_shape_by_name("eyeBlink" + side), closed)
-		face.set_blend_shape_value(face.find_blend_shape_by_name("eyeWide" + side), 0.6 if pose == &"listen" else 0.0)
-		face.set_blend_shape_value(face.find_blend_shape_by_name("mouthSmile" + side), 0.94 if pose == &"celebrate" else 0.0)
+	var wide := 0.6 if pose == &"listen" else 0.0
+	var smile := 0.94 if pose == &"celebrate" else 0.0
+	if _jaw_idx >= 0:
+		face.set_blend_shape_value(_jaw_idx, voice)
+	for i in 2:
+		if _blink_idx[i] >= 0:
+			face.set_blend_shape_value(_blink_idx[i], closed)
+		if _wide_idx[i] >= 0:
+			face.set_blend_shape_value(_wide_idx[i], wide)
+		if _smile_idx[i] >= 0:
+			face.set_blend_shape_value(_smile_idx[i], smile)

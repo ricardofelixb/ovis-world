@@ -2,13 +2,25 @@ extends RefCounted
 
 const ROWS := {
 	"low": {"msaa": Viewport.MSAA_2X, "atlas": 1024, "effects": false, "fog": 0.0,
-		"glow": false, "scale": 0.77, "mode": Viewport.SCALING_3D_MODE_FSR2},
+		"glow": false, "scale": 0.77, "mode": Viewport.SCALING_3D_MODE_FSR2,
+		"shadow_q": RenderingServer.SHADOW_QUALITY_HARD, "ssr_steps": 16,
+		"ssao_q": RenderingServer.ENV_SSAO_QUALITY_VERY_LOW, "ssil_q": RenderingServer.ENV_SSIL_QUALITY_VERY_LOW,
+		"ss_blur": 1, "fog_size": 32, "fog_depth": 32, "fog_filter": false},
 	"medium": {"msaa": Viewport.MSAA_4X, "atlas": 2048, "effects": false, "fog": 0.005,
-		"glow": true, "scale": 1.0, "mode": Viewport.SCALING_3D_MODE_BILINEAR},
-	"high": {"msaa": Viewport.MSAA_4X, "atlas": 4096, "effects": true, "fog": 0.01,
-		"glow": true, "scale": 1.0, "mode": Viewport.SCALING_3D_MODE_BILINEAR},
-	"ultra": {"msaa": Viewport.MSAA_8X, "atlas": 8192, "effects": true, "fog": 0.02,
-		"glow": true, "scale": 1.0, "mode": Viewport.SCALING_3D_MODE_BILINEAR},
+		"glow": true, "scale": 1.0, "mode": Viewport.SCALING_3D_MODE_BILINEAR,
+		"shadow_q": RenderingServer.SHADOW_QUALITY_SOFT_LOW, "ssr_steps": 16,
+		"ssao_q": RenderingServer.ENV_SSAO_QUALITY_LOW, "ssil_q": RenderingServer.ENV_SSIL_QUALITY_VERY_LOW,
+		"ss_blur": 1, "fog_size": 32, "fog_depth": 32, "fog_filter": false},
+	"high": {"msaa": Viewport.MSAA_4X, "atlas": 2048, "effects": true, "fog": 0.01,
+		"glow": true, "scale": 1.0, "mode": Viewport.SCALING_3D_MODE_BILINEAR,
+		"shadow_q": RenderingServer.SHADOW_QUALITY_SOFT_LOW, "ssr_steps": 18,
+		"ssao_q": RenderingServer.ENV_SSAO_QUALITY_LOW, "ssil_q": RenderingServer.ENV_SSIL_QUALITY_VERY_LOW,
+		"ss_blur": 1, "fog_size": 32, "fog_depth": 32, "fog_filter": false},
+	"ultra": {"msaa": Viewport.MSAA_8X, "atlas": 4096, "effects": true, "fog": 0.02,
+		"glow": true, "scale": 1.0, "mode": Viewport.SCALING_3D_MODE_BILINEAR,
+		"shadow_q": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, "ssr_steps": 36,
+		"ssao_q": RenderingServer.ENV_SSAO_QUALITY_MEDIUM, "ssil_q": RenderingServer.ENV_SSIL_QUALITY_LOW,
+		"ss_blur": 2, "fog_size": 48, "fog_depth": 48, "fog_filter": true},
 }
 const TOGGLES := {"ssao": "Ambient occlusion", "ssil": "Indirect lighting", "ssr": "Reflections", "glow": "Glow"}
 
@@ -64,13 +76,32 @@ func apply(view: Viewport, room: Environment) -> void:
 	var row: Dictionary = ROWS[preset]
 	view.msaa_3d = row.msaa
 	view.positional_shadow_atlas_size = row.atlas
+	view.positional_shadow_atlas_quad_0 = Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_4
+	view.positional_shadow_atlas_quad_1 = Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_4
+	view.positional_shadow_atlas_quad_2 = Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_16
+	view.positional_shadow_atlas_quad_3 = Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_16
 	RenderingServer.directional_shadow_atlas_set_size(view.positional_shadow_atlas_size, true)
+	var shadow_q: RenderingServer.ShadowQuality = row.shadow_q
+	RenderingServer.positional_soft_shadow_filter_set_quality(shadow_q)
+	RenderingServer.directional_soft_shadow_filter_set_quality(shadow_q)
+	var ssao_q: RenderingServer.EnvironmentSSAOQuality = row.ssao_q
+	var ssil_q: RenderingServer.EnvironmentSSILQuality = row.ssil_q
+	var ss_blur: int = row.ss_blur
+	RenderingServer.environment_set_ssao_quality(ssao_q, true, 0.5, ss_blur, 14.0, 22.0)
+	RenderingServer.environment_set_ssil_quality(ssil_q, true, 0.5, ss_blur, 14.0, 22.0)
+	var fog_size: int = row.fog_size
+	var fog_depth: int = row.fog_depth
+	var fog_filter: bool = row.fog_filter
+	RenderingServer.environment_set_volumetric_fog_volume_size(fog_size, fog_depth)
+	RenderingServer.environment_set_volumetric_fog_filter_active(fog_filter)
 	view.scaling_3d_mode = row.mode
 	view.scaling_3d_scale = row.scale
 	if room:
 		room.ssao_enabled = enabled("ssao")
 		room.ssil_enabled = enabled("ssil")
 		room.ssr_enabled = enabled("ssr")
+		var ssr_steps: int = row.ssr_steps
+		room.ssr_max_steps = ssr_steps
 		room.glow_enabled = enabled("glow")
 		room.volumetric_fog_enabled = row.fog > 0.0
 		room.volumetric_fog_density = row.fog

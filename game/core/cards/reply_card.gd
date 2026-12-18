@@ -110,23 +110,38 @@ func _process(delta: float) -> void:
 		_hide_sentence()
 		return
 	var item := speaker.queue[0]
+	var dirty := false
 	if _shown != item.id:
 		_shown = item.id
 		_elapsed = 0
 		notice.lines_skipped = 0
 		notice.text = item.text
+		dirty = true
 	_elapsed += delta
 	var font := _session.comfort.number("caption_size")
-	_theme.default_font_size = font + 3
-	_view.size = Vector2i(910, 58 + 5 * font)
+	if _theme.default_font_size != font + 3:
+		_theme.default_font_size = font + 3
+		dirty = true
+	var target_size := Vector2i(910, 58 + 5 * font)
+	if _view.size != target_size:
+		_view.size = target_size
+		dirty = true
 	var row: Dictionary = _session.mirror.agents.get(_key, {})
-	title.text = str(row.get("label", "Reply"))
+	var next_title := str(row.get("label", "Reply"))
 	if not item.error.is_empty():
-		title.text += "   /   " + item.error
+		next_title += "   /   " + item.error
 	elif item.data.is_empty() and not item.final:
-		title.text += "   /   Warming voice"
+		next_title += "   /   Warming voice"
+	if title.text != next_title:
+		title.text = next_title
+		dirty = true
 	var progress := float(item.cursor) / maxi(1, item.data.size()) if item.final and not item.data.is_empty() else _elapsed * 15 / maxi(1, item.text.length())
 	var pages := ceili(notice.get_line_count() / 2.0)
-	notice.lines_skipped = 2 * clampi(floori(progress * pages), 0, maxi(0, pages - 1))
+	var skipped := 2 * clampi(floori(progress * pages), 0, maxi(0, pages - 1))
+	if notice.lines_skipped != skipped:
+		notice.lines_skipped = skipped
+		dirty = true
+	if dirty:
+		_request_paint()
 	_frame(_session.comfort.enabled("conversation_view") and not item.data.is_empty())
 	super(delta)

@@ -26,6 +26,12 @@ var _playback: AudioStreamGeneratorPlayback
 var _capacity := 0
 var _poses: Array[Vector2] = []
 var _fade: Tween
+var _cached_actor: Node
+var _cached_jaw_bone := -1
+var _cached_shapes := PackedInt32Array()
+var _sample_buf := PackedVector2Array()
+static var _hann := PackedFloat32Array()
+static var _bitrev := PackedInt32Array()
 
 
 func mount(seat: Node3D) -> void:
@@ -114,10 +120,18 @@ func _mouth(pose: Vector2) -> void:
 		var sheep := actor as Sheep
 		var face := sheep.gaze.face
 		var rig := face.get_parent() as Skeleton3D
-		global_position = rig.to_global(rig.get_bone_global_pose(rig.find_bone("DEF-jaw")).origin)
+		if actor != _cached_actor:
+			_cached_actor = actor
+			_cached_jaw_bone = rig.find_bone("DEF-jaw")
+			_cached_shapes.resize(SHAPES.size())
+			for i in SHAPES.size():
+				_cached_shapes[i] = face.find_blend_shape_by_name(SHAPES[i])
+		if _cached_jaw_bone >= 0:
+			global_position = rig.to_global(rig.get_bone_global_pose(_cached_jaw_bone).origin)
 		sheep.input.speaking_envelope = pose.x
-		for i in SHAPES.size():
-			face.set_blend_shape_value(face.find_blend_shape_by_name(SHAPES[i]), 0.65 * pose.x if i == int(pose.y) else 0.0)
+		for i in _cached_shapes.size():
+			if _cached_shapes[i] >= 0:
+				face.set_blend_shape_value(_cached_shapes[i], 0.65 * pose.x if i == int(pose.y) else 0.0)
 	elif actor is Cast:
 		var cast := actor as Cast
 		global_position = cast.mouth_position()
@@ -141,14 +155,16 @@ func _process(delta: float) -> void:
 		var count := mini(WINDOW, (item.data.size() - item.cursor) >> 1)
 		if count < WINDOW and not item.final:
 			break
-		var samples := PackedVector2Array()
-		samples.resize(WINDOW)
+		if _sample_buf.size() != WINDOW:
+			_sample_buf.resize(WINDOW)
 		for i in count:
-			samples[i] = Vector2.ONE * (item.data.decode_s16(item.cursor) / 32768.0)
+			_sample_buf[i] = Vector2.ONE * (item.data.decode_s16(item.cursor) / 32768.0)
 			item.cursor += 2
-		var pose := envelope(samples)
+		for i in range(count, WINDOW):
+			_sample_buf[i] = Vector2.ZERO
+		var pose := envelope(_sample_buf)
 		_poses.append(pose)
-		_playback.push_buffer(samples)
+		_playback.push_buffer(_sample_buf)
 	_mouth(Vector2.ZERO if _poses.is_empty() else _poses[0])
 	item.hold -= delta
 	if item.final and item.cursor == item.data.size() and _poses.is_empty() and item.hold <= 0:
@@ -157,22 +173,33 @@ func _process(delta: float) -> void:
 			_release()
 
 
-# Real, Hann-windowed 20 ms input, zero-padded to a radix-two FFT. Use
-# power-weighted centroid so a quiet hiss doesn't override the vowel.
-static func envelope(samples: PackedVector2Array) -> Vector2:
-	var power := 0.0
-	var bins := PackedVector2Array()
-	bins.resize(512)
+static func _ensure_fft_tables() -> void:
+	if _hann.size() == WINDOW:
+		return
+	_hann.resize(WINDOW)
+	_bitrev.resize(WINDOW)
 	var j := 0
 	for i in WINDOW:
-		var sample := samples[i].x
-		power += sample * sample
-		bins[j] = Vector2(sample * (0.5 - 0.5 * cos(TAU * i / (WINDOW - 1))), 0)
+		_hann[i] = 0.5 - 0.5 * cos(TAU * i / (WINDOW - 1))
+		_bitrev[i] = j
 		var bit := 256
 		while j & bit:
 			j ^= bit
 			bit >>= 1
 		j |= bit
+
+
+# Real, Hann-windowed 20 ms input, zero-padded to a radix-two FFT. Use
+# power-weighted centroid so a quiet hiss doesn't override the vowel.
+static func envelope(samples: PackedVector2Array) -> Vector2:
+	_ensure_fft_tables()
+	var power := 0.0
+	var bins := PackedVector2Array()
+	bins.resize(512)
+	for i in WINDOW:
+		var sample := samples[i].x
+		power += sample * sample
+		bins[_bitrev[i]] = Vector2(sample * _hann[i], 0)
 	var rms := sqrt(power / WINDOW)
 	if rms < 0.004:
 		return Vector2.ZERO

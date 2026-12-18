@@ -20,6 +20,7 @@ func update(count: int, stale: bool, reduced: bool) -> void:
 		lens.size = Vector3(0.108, 0.027, 0.009)
 		lens.material = _led
 		led.mesh = lens
+		led.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		led.position = Vector3(-0.88 + (index % 3) * 0.81, 2.36 - floori(index / 3.0) * 0.117, 0)
 		add_child(led)
 	for led: MeshInstance3D in get_children():

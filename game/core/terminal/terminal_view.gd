@@ -22,6 +22,7 @@ var _fonts: Array[FontVariation] = []
 var _lines: Array[Line] = []
 var _background := ColorRect.new()
 var _notice := Label.new()
+var _exact_mono := false
 
 
 func _init() -> void:
@@ -33,6 +34,9 @@ func _init() -> void:
 func _ready() -> void:
 	disable_3d = true
 	gui_disable_input = true
+	msaa_2d = Viewport.MSAA_DISABLED
+	use_hdr_2d = false
+	render_target_clear_mode = CLEAR_MODE_NEVER
 	render_target_update_mode = UPDATE_DISABLED
 	_glass.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_glass.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
@@ -40,7 +44,7 @@ func _ready() -> void:
 	_background.color = PAPER
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_notice.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_notice.add_theme_font_size_override("font_size", 80)
+	_notice.add_theme_font_size_override("font_size", 40)
 
 
 func _load_fonts() -> void:
@@ -104,13 +108,204 @@ func clear() -> void:
 	render_target_update_mode = UPDATE_DISABLED
 
 
+# Pure helper safe to call on WorkerThreadPool. Compiles a row of cell dicts
+# into run-length merged draw arrays so the main thread never iterates or frees
+# thousands of per-cell Dictionaries.
+static func compile_row(cells: Array) -> CompiledRow:
+	var out := CompiledRow.new()
+	var n := cells.size()
+	var bg_x := PackedInt32Array()
+	var bg_w := PackedInt32Array()
+	var bg_c := PackedColorArray()
+	var tx_x := PackedInt32Array()
+	var tx_s := PackedStringArray()
+	var tx_c := PackedColorArray()
+	var tx_f := PackedInt32Array()
+	var tx_ascii := PackedByteArray()
+	var ul_x := PackedInt32Array()
+	var ul_w := PackedInt32Array()
+	var ul_c := PackedColorArray()
+	var cell_text := PackedStringArray()
+	var cell_fg := PackedColorArray()
+	var cell_bg := PackedColorArray()
+	var cell_flags := PackedInt32Array()
+	var cell_width := PackedByteArray()
+	cell_text.resize(n)
+	cell_fg.resize(n)
+	cell_bg.resize(n)
+	cell_flags.resize(n)
+	cell_width.resize(n)
+
+	var cur_bg_x := -1
+	var cur_bg_end := -1
+	var cur_bg_c := PAPER
+	var cur_ul_x := -1
+	var cur_ul_end := -1
+	var cur_ul_c := INK
+	var cur_tx_x := -1
+	var cur_tx_end := -1
+	var cur_tx_s := ""
+	var cur_tx_c := INK
+	var cur_tx_f := -1
+
+	for x in n:
+		var c: Dictionary = cells[x]
+		var width: int = c.width
+		cell_width[x] = width
+		if width == 0:
+			continue
+		var flags: int = c.get("flags", 0)
+		var raw_text: String = str(c.text)
+		var fg_val: Variant = c.fg
+		var bg_val: Variant = c.bg
+		# Fast path for completely default blank cells (most of a terminal line).
+		if flags == 0 and fg_val == null and bg_val == null and (raw_text.is_empty() or raw_text == " "):
+			cell_fg[x] = INK
+			cell_bg[x] = PAPER
+			continue
+		var fg := _hex_color(fg_val, INK)
+		var bg := _hex_color(bg_val, PAPER)
+		if flags & 16:
+			var swap := fg
+			fg = bg
+			bg = swap
+		if flags & 4:
+			fg = fg.lerp(bg, 0.5)
+		cell_text[x] = raw_text
+		cell_fg[x] = fg
+		cell_bg[x] = bg
+		cell_flags[x] = flags
+
+		if bg != PAPER:
+			if cur_bg_x >= 0 and x == cur_bg_end and bg == cur_bg_c:
+				cur_bg_end = x + width
+			else:
+				if cur_bg_x >= 0:
+					bg_x.append(cur_bg_x)
+					bg_w.append(cur_bg_end - cur_bg_x)
+					bg_c.append(cur_bg_c)
+				cur_bg_x = x
+				cur_bg_end = x + width
+				cur_bg_c = bg
+		if flags & 0x700:
+			if cur_ul_x >= 0 and x == cur_ul_end and fg == cur_ul_c:
+				cur_ul_end = x + width
+			else:
+				if cur_ul_x >= 0:
+					ul_x.append(cur_ul_x)
+					ul_w.append(cur_ul_end - cur_ul_x)
+					ul_c.append(cur_ul_c)
+				cur_ul_x = x
+				cur_ul_end = x + width
+				cur_ul_c = fg
+		if not (flags & 32) and not raw_text.is_empty() and raw_text != " ":
+			var style_flags := flags & 3
+			var is_ascii := width == 1 and raw_text.length() == 1 and raw_text.unicode_at(0) >= 33 and raw_text.unicode_at(0) <= 126
+			if is_ascii and cur_tx_x >= 0 and x == cur_tx_end and fg == cur_tx_c and style_flags == cur_tx_f:
+				cur_tx_s += raw_text
+				cur_tx_end = x + 1
+			else:
+				if cur_tx_x >= 0:
+					tx_x.append(cur_tx_x)
+					tx_s.append(cur_tx_s)
+					tx_c.append(cur_tx_c)
+					tx_f.append(cur_tx_f)
+					tx_ascii.append(1)
+					cur_tx_x = -1
+				if is_ascii:
+					cur_tx_x = x
+					cur_tx_end = x + 1
+					cur_tx_s = raw_text
+					cur_tx_c = fg
+					cur_tx_f = style_flags
+				else:
+					tx_x.append(x)
+					tx_s.append(raw_text)
+					tx_c.append(fg)
+					tx_f.append(style_flags)
+					tx_ascii.append(0)
+
+	if cur_bg_x >= 0:
+		bg_x.append(cur_bg_x)
+		bg_w.append(cur_bg_end - cur_bg_x)
+		bg_c.append(cur_bg_c)
+	if cur_ul_x >= 0:
+		ul_x.append(cur_ul_x)
+		ul_w.append(cur_ul_end - cur_ul_x)
+		ul_c.append(cur_ul_c)
+	if cur_tx_x >= 0:
+		tx_x.append(cur_tx_x)
+		tx_s.append(cur_tx_s)
+		tx_c.append(cur_tx_c)
+		tx_f.append(cur_tx_f)
+		tx_ascii.append(1)
+
+	out.bg_x = bg_x
+	out.bg_w = bg_w
+	out.bg_c = bg_c
+	out.tx_x = tx_x
+	out.tx_s = tx_s
+	out.tx_c = tx_c
+	out.tx_f = tx_f
+	out.tx_ascii = tx_ascii
+	out.ul_x = ul_x
+	out.ul_w = ul_w
+	out.ul_c = ul_c
+	out.cell_text = cell_text
+	out.cell_fg = cell_fg
+	out.cell_bg = cell_bg
+	out.cell_flags = cell_flags
+	out.cell_width = cell_width
+	out.has_text = not tx_x.is_empty()
+	return out
+
+
+static func compile_frame(frame: Dictionary) -> void:
+	var kind: String = str(frame.get("type", ""))
+	if kind == "desk.terminal.grid":
+		var raw_cells: Variant = frame.get("cells")
+		if not (raw_cells is Array and frame.has("cols") and frame.has("rows")):
+			return
+		var cols: int = frame.cols
+		var rows: int = frame.rows
+		var cells: Array = raw_cells
+		var compiled: Array[CompiledRow] = []
+		compiled.resize(rows)
+		for y in rows:
+			compiled[y] = compile_row(cells.slice(y * cols, (y + 1) * cols))
+		frame["_compiled_grid"] = compiled
+	elif kind == "desk.terminal.rows":
+		var raw_rows: Variant = frame.get("rows")
+		if not (raw_rows is Array):
+			return
+		var rows_arr: Array = raw_rows
+		var compiled_rows: Array[CompiledRow] = []
+		var row_indices := PackedInt32Array()
+		compiled_rows.resize(rows_arr.size())
+		row_indices.resize(rows_arr.size())
+		for i in rows_arr.size():
+			var row: Dictionary = rows_arr[i]
+			row_indices[i] = row.index
+			var row_cells: Array = row.cells
+			compiled_rows[i] = compile_row(row_cells)
+		frame["_compiled_indices"] = row_indices
+		frame["_compiled_rows"] = compiled_rows
+
+
+static func _hex_color(value: Variant, fallback: Color) -> Color:
+	if value == null:
+		return fallback
+	var rgb: int = value
+	return Color.hex((rgb << 8) | 255)
+
+
 func receive(frame: Dictionary) -> void:
 	if frame.type == "desk.terminal.status":
 		clear()
 		if str(frame.message).is_empty():
 			return
 		_load_fonts()
-		size = Vector2i(3840, 2160)
+		size = Vector2i(1920, 1080)
 		_notice.size = size
 		_notice.text = frame.message
 	elif frame.type == "desk.terminal.grid" and frame.seq > _seq:
@@ -120,32 +315,59 @@ func receive(frame: Dictionary) -> void:
 		var cols: int = frame.cols
 		var rows: int = frame.rows
 		grid_size = Vector2i(cols, rows)
-		var unit := maxi(240, maxi(ceili(cols * 11.0 / 16), ceili(rows * 22.0 / 9)))
+		var unit := maxi(160, maxi(ceili(cols * 11.0 / 16), ceili(rows * 22.0 / 9)))
 		size = Vector2i(16, 9) * unit
 		var width := floori(minf(size.x / float(cols), size.y / (2.0 * rows)))
 		cell_size = Vector2i(width, width * 2)
+		var px := roundi(cell_size.x / 0.6)
+		var adv := _fonts[0].get_char_size(65, px).x
+		_exact_mono = absf(adv - float(cell_size.x)) < 0.05
 		var origin := ((size - cell_size * grid_size) * 0.5).floor()
-		var cells: Array = frame.cells
+		var precompiled: Variant = frame.get("_compiled_grid")
+		var cells: Array = frame.cells if precompiled == null else []
 		for y in rows:
 			var line := Line.new()
 			line.position = origin + Vector2(0, y * cell_size.y)
 			line.cell = cell_size
 			line.fonts = _fonts
-			line.cells = cells.slice(y * cols, (y + 1) * cols)
+			line.exact_mono = _exact_mono
+			if precompiled is Array:
+				var pre_arr: Array = precompiled
+				var compiled_row: CompiledRow = pre_arr[y]
+				line.data = compiled_row
+			else:
+				line.data = compile_row(cells.slice(y * cols, (y + 1) * cols))
 			_lines.append(line)
 			add_child(line)
 	elif frame.type == "desk.terminal.rows" and not _lines.is_empty() and frame.seq == _seq + 1:
 		_seq = frame.seq
-		for row: Dictionary in frame.rows:
-			var index: int = row.index
-			var line := _lines[index]
-			line.cells = row.cells
-			line.queue_redraw()
+		var pre_rows: Variant = frame.get("_compiled_rows")
+		var pre_idx: Variant = frame.get("_compiled_indices")
+		if pre_rows is Array and pre_idx is PackedInt32Array:
+			var rows_arr: Array = pre_rows
+			var indices: PackedInt32Array = pre_idx
+			for i in indices.size():
+				var line := _lines[indices[i]]
+				var compiled_row: CompiledRow = rows_arr[i]
+				line.data = compiled_row
+				line.queue_redraw()
+		else:
+			for row: Dictionary in frame.rows:
+				var index: int = row.index
+				var line := _lines[index]
+				var row_cells: Array = row.cells
+				line.data = compile_row(row_cells)
+				line.queue_redraw()
 	else:
 		return
 	if cursor.get("visible", false):
 		_set_cursor({})
-	cursor = frame.get("cursor", {})
+	var next_cursor: Variant = frame.get("cursor")
+	if next_cursor is Dictionary:
+		var next_dict: Dictionary = next_cursor
+		cursor = next_dict.duplicate()
+	else:
+		cursor = {}
 	if cursor.get("visible", false):
 		_set_cursor(cursor)
 	frame_monitor()
@@ -241,67 +463,131 @@ func _warm_paint(generation: int, seq: int) -> void:
 
 func _set_cursor(value: Dictionary) -> void:
 	var index: int = cursor.y
+	if index < 0 or index >= _lines.size():
+		return
 	var line := _lines[index]
 	line.caret = value
 	line.queue_redraw()
+
+
+class CompiledRow extends RefCounted:
+	var bg_x := PackedInt32Array()
+	var bg_w := PackedInt32Array()
+	var bg_c := PackedColorArray()
+	var tx_x := PackedInt32Array()
+	var tx_s := PackedStringArray()
+	var tx_c := PackedColorArray()
+	var tx_f := PackedInt32Array()
+	var tx_ascii := PackedByteArray()
+	var ul_x := PackedInt32Array()
+	var ul_w := PackedInt32Array()
+	var ul_c := PackedColorArray()
+	var cell_text := PackedStringArray()
+	var cell_fg := PackedColorArray()
+	var cell_bg := PackedColorArray()
+	var cell_flags := PackedInt32Array()
+	var cell_width := PackedByteArray()
+	var has_text := false
 
 
 # Retain draw lists per row; cursor motion only invalidates the two affected rows.
 class Line extends Node2D:
 	var cell: Vector2
 	var fonts: Array[FontVariation]
-	var has_text := false
-	var cells: Array:
-		set(value):
-			cells = value
-			has_text = false
-			for c: Dictionary in cells:
-				var flags: int = c.get("flags", 0)
-				if c.text != "" and c.text != " " and not flags & 32:
-					has_text = true
-					break
+	var data: CompiledRow
 	var caret: Dictionary
-
-	func colour(value: Variant, fallback: Color) -> Color:
-		if value == null:
-			return fallback
-		var rgb: int = value
-		return Color.hex((rgb << 8) | 255)
+	var exact_mono := false
+	var has_text: bool:
+		get: return data != null and data.has_text
+	var cells: Array:
+		get:
+			if not data:
+				return []
+			var out: Array = []
+			var n := data.cell_text.size()
+			out.resize(n)
+			for i in n:
+				out[i] = {"text": data.cell_text[i], "width": data.cell_width[i], "flags": data.cell_flags[i]}
+			return out
 
 	func _draw() -> void:
-		var px := roundi(cell.x / 0.6)
-		var baseline := roundf(cell.y * 0.81)
+		if not data:
+			return
+		var cw := cell.x
+		var ch := cell.y
+		var px := roundi(cw / 0.6)
+		var baseline := roundf(ch * 0.81)
+
+		var bg_x := data.bg_x
+		var bg_w := data.bg_w
+		var bg_c := data.bg_c
+		for i in bg_x.size():
+			draw_rect(Rect2(bg_x[i] * cw, 0, bg_w[i] * cw, ch), bg_c[i])
+
+		var tx_x := data.tx_x
+		var tx_s := data.tx_s
+		var tx_c := data.tx_c
+		var tx_f := data.tx_f
+		var tx_ascii := data.tx_ascii
+		for i in tx_x.size():
+			var style := tx_f[i]
+			var font := fonts[(style >> 1) & 1]
+			var fg := tx_c[i]
+			var run := tx_s[i]
+			var bold := (style & 1) != 0
+			if exact_mono or run.length() == 1 or tx_ascii[i] == 0:
+				var pos := Vector2(tx_x[i] * cw, baseline)
+				draw_string(font, pos, run, HORIZONTAL_ALIGNMENT_LEFT, -1, px, fg)
+				# Emboldening the MSDF outline folds narrow counters on m and w.
+				if bold:
+					draw_string(font, pos + Vector2.RIGHT, run, HORIZONTAL_ALIGNMENT_LEFT, -1, px, fg)
+			else:
+				var start_x := tx_x[i]
+				for k in run.length():
+					var pos := Vector2((start_x + k) * cw, baseline)
+					var ch_str := run.substr(k, 1)
+					draw_string(font, pos, ch_str, HORIZONTAL_ALIGNMENT_LEFT, -1, px, fg)
+					if bold:
+						draw_string(font, pos + Vector2.RIGHT, ch_str, HORIZONTAL_ALIGNMENT_LEFT, -1, px, fg)
+
+		var ul_x := data.ul_x
+		var ul_w := data.ul_w
+		var ul_c := data.ul_c
+		for i in ul_x.size():
+			draw_rect(Rect2(ul_x[i] * cw, ch - 4, ul_w[i] * cw, 3), ul_c[i])
+
+		if caret.is_empty():
+			return
 		var cx: int = caret.get("x", -1)
 		if caret.get("wideTail", false):
 			cx -= 1
-		for x in cells.size():
-			var c: Dictionary = cells[x]
-			if c.width == 0:
-				continue
-			var width: int = c.width
-			var rect := Rect2(x * cell.x, 0, cell.x * width, cell.y)
-			var flags: int = c.flags
-			var fg := colour(c.fg, INK)
-			var bg := colour(c.bg, PAPER)
-			var shape: String = caret.get("style", "block") if x == cx else ""
-			if bool(flags & 16) != (shape == "block"):
-				var swap := fg
-				fg = bg
-				bg = swap
-			if bg != PAPER:
-				draw_rect(rect, bg)
-			if flags & 4:
-				fg = fg.lerp(bg, 0.5)
-			if not flags & 32 and c.text != "" and c.text != " ":
+		if cx < 0 or cx >= data.cell_width.size():
+			return
+		var width := data.cell_width[cx]
+		if width == 0:
+			return
+		var shape: String = caret.get("style", "block")
+		var rect := Rect2(cx * cw, 0, cw * width, ch)
+		var fg := data.cell_fg[cx]
+		var bg := data.cell_bg[cx]
+		var flags := data.cell_flags[cx]
+		if shape == "block":
+			# Invert the cell under a block cursor relative to its drawn colors.
+			var block_bg := fg
+			var block_fg := bg
+			draw_rect(rect, block_bg)
+			var text := data.cell_text[cx]
+			if not (flags & 32) and not text.is_empty() and text != " ":
 				var font := fonts[(flags >> 1) & 1]
 				var pos := Vector2(rect.position.x, baseline)
-				draw_string(font, pos, str(c.text), HORIZONTAL_ALIGNMENT_LEFT, -1, px, fg)
-				# Emboldening the MSDF outline folds narrow counters on m and w.
+				draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, block_fg)
 				if flags & 1:
-					draw_string(font, pos + Vector2.RIGHT, str(c.text), HORIZONTAL_ALIGNMENT_LEFT, -1, px, fg)
-			if flags & 0x700 or shape == "underline":
-				draw_rect(Rect2(rect.position.x, cell.y - 4, rect.size.x, 3), fg)
-			if shape == "bar":
-				draw_rect(Rect2(rect.position, Vector2(3, cell.y)), fg)
-			elif shape == "hollow":
-				draw_rect(rect, fg, false, 2)
+					draw_string(font, pos + Vector2.RIGHT, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, block_fg)
+			if flags & 0x700:
+				draw_rect(Rect2(rect.position.x, ch - 4, rect.size.x, 3), block_fg)
+		elif shape == "underline":
+			draw_rect(Rect2(rect.position.x, ch - 4, rect.size.x, 3), fg)
+		elif shape == "bar":
+			draw_rect(Rect2(rect.position, Vector2(3, ch)), fg)
+		elif shape == "hollow":
+			draw_rect(rect, fg, false, 2)

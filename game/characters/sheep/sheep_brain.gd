@@ -27,10 +27,23 @@ func _ready() -> void:
 	gaze = Gaze.new(self, rig)
 	if get_parent().name == &"seat_mascot":
 		contact = Contact.new(self, rig)
+	_configure_shadow_layers()
 	tree.tree_root = _state_machine()
 	tree.active = true
 	playback = tree.get("parameters/playback")
 	advance(0)
+
+
+# Keep animated character meshes on layer 2 so distant static room lights do not
+# re-render their cached shadow maps every frame, and cast from LOD2 only.
+func _configure_shadow_layers() -> void:
+	const SKIP_SHADOW := [&"SK_Fleece", &"SK_Fleece_LOD1", &"SK_Detail", &"SK_Detail_LOD1",
+		&"SK_EyeLeft", &"SK_EyeRight", &"SK_Face"]
+	for node in find_children("*", "MeshInstance3D", true, false):
+		var mesh := node as MeshInstance3D
+		mesh.layers = 2
+		if mesh.name in SKIP_SHADOW:
+			mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
 func _state_machine() -> AnimationNodeStateMachine:

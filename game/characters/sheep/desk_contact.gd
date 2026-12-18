@@ -10,10 +10,12 @@ var mug: Node3D
 var handle: Node3D
 var coaster: Transform3D
 var arms: Array[TwoBoneIK3D] = []
+var _targets: Array[Marker3D] = []
 var rig: Skeleton3D
 var phase := 0.0
 var pitches := [0.0, 0.0] as Array[float]
 var cushion: MeshInstance3D
+var _last_cushion := -1.0
 
 
 func _init(body: Node3D, skeleton: Skeleton3D) -> void:
@@ -25,6 +27,12 @@ func _init(body: Node3D, skeleton: Skeleton3D) -> void:
 	mug = seat.get_node("../../mug")
 	handle = mug.get_node("handle")
 	coaster = mug.transform
+	# Keep dynamic desk props on layer 2 so sipping or flagging never invalidates
+	# distant static room shadow maps.
+	for prop: Node3D in [flag, mug]:
+		for mesh: Node in prop.find_children("*", "MeshInstance3D", true, false):
+			if mesh is MeshInstance3D:
+				(mesh as MeshInstance3D).layers = 2
 	for side: String in ["L", "R"]:
 		var ik := TwoBoneIK3D.new()
 		var target := Marker3D.new()
@@ -41,6 +49,7 @@ func _init(body: Node3D, skeleton: Skeleton3D) -> void:
 		ik.set_pole_node(0, ik.get_path_to(pole))
 		ik.modification_processed.connect(_level_wrist.bind(arms.size()))
 		arms.append(ik)
+		_targets.append(target)
 	_pad()
 
 
@@ -53,15 +62,21 @@ func _level_wrist(i: int) -> void:
 
 func advance(pose: StringName, time: float, intensity: float, delta: float) -> void:
 	var blocked := pose in [&"flag", &"wave", &"patient"]
-	flag.rotation.z = move_toward(flag.rotation.z, 0.0 if blocked else lowered, absf(lowered) * delta / 0.24)
+	var target_flag := 0.0 if blocked else lowered
+	if not is_equal_approx(flag.rotation.z, target_flag):
+		flag.rotation.z = move_toward(flag.rotation.z, target_flag, absf(lowered) * delta / 0.24)
 	var sip := pose == &"coffee"
 	var typing := pose == &"typing"
 	if typing:
 		phase += delta * lerpf(0.83, 2.5, clampf(intensity, 0, 1))
 	var lift := smoothstep(0.5, 1.25, time) * (1 - smoothstep(1.8, 2.6, time)) if sip else 0.0
 	var grip := smoothstep(0, 0.5, time) * (1 - smoothstep(2.6, 3, time)) if sip else 0.0
-	var drink := Transform3D(Basis(Vector3.UP, -1.85) * Basis(Vector3.RIGHT, 0.23), Vector3(0.038, 0.315, 0.30))
-	mug.transform = coaster.interpolate_with(seat.get_parent_node_3d().transform * drink, lift)
+	var target_mug := coaster
+	if lift > 0.0:
+		var drink := Transform3D(Basis(Vector3.UP, -1.85) * Basis(Vector3.RIGHT, 0.23), Vector3(0.038, 0.315, 0.30))
+		target_mug = coaster.interpolate_with(seat.get_parent_node_3d().transform * drink, lift)
+	if not mug.transform.is_equal_approx(target_mug):
+		mug.transform = target_mug
 	for i in 2:
 		var ik := arms[i]
 		var side := 1 - 2 * i
@@ -73,7 +88,7 @@ func advance(pose: StringName, time: float, intensity: float, delta: float) -> v
 		var wrist := key - sole.rotated(Vector3.RIGHT, pitches[i])
 		if i == 0:
 			wrist = wrist.lerp(seat.to_local(handle.global_position) - GRIP, grip)
-		var target := ik.get_node(ik.get_target_node(0)) as Marker3D
+		var target := _targets[i]
 		target.position = wrist
 		var shoulder := rig.get_bone_global_pose(ik.get_root_bone(0)).origin
 		var toss := pose == &"celebrate" and time >= 0.31 and time < 1.06
@@ -81,7 +96,10 @@ func advance(pose: StringName, time: float, intensity: float, delta: float) -> v
 		var reachable := shoulder.distance_to(wrist) < 0.262
 		ik.influence = move_toward(ik.influence, 1.0 if reachable and not free else 0.0, delta * 8)
 		ik.active = ik.influence > 0
-	cushion.set_blend_shape_value(0, 0.8 + 0.18 * (1.0 - lift))
+	var pad_depth := 0.8 + 0.18 * (1.0 - lift)
+	if not is_equal_approx(pad_depth, _last_cushion):
+		_last_cushion = pad_depth
+		cushion.set_blend_shape_value(0, pad_depth)
 
 
 # A compressible felt pad at the stool socket, independent of the static desk LODs.

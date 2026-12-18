@@ -12,6 +12,8 @@ var needs_you := 0
 var board := preload("operations_board.gd").new()
 var rack := preload("helper_rack.gd").new()
 var _next_age := 0
+var _helpers := 0
+var _stale := false
 var _session: SessionState
 var _slot: Node3D
 var _path: String
@@ -94,6 +96,8 @@ func _refresh() -> void:
 	if count != needs_you:
 		needs_you = count
 		needs_you_changed.emit(count)
+	_helpers = helpers
+	_stale = stale
 	var occupant: Dictionary = agents.get(key, {})
 	cues.apply(occupant, stale, _session.reduced_motion)
 	rack.update(helpers, stale, _session.reduced_motion)
@@ -102,7 +106,7 @@ func _refresh() -> void:
 	board.reduced = _session.reduced_motion
 	board.set_process_unhandled_input(_session.focused_agent_key.is_empty())
 	board.update(agents, _session.mirror.machines, count, helpers, stale, roundi(Time.get_unix_time_from_system() * 1000))
-	_next_age = Time.get_ticks_msec() + 1000
+	_next_age = Time.get_ticks_msec() + 5000
 
 
 func _received(frame: Dictionary) -> void:
@@ -111,8 +115,10 @@ func _received(frame: Dictionary) -> void:
 
 
 func _process(_delta: float) -> void:
-	if Time.get_ticks_msec() >= _next_age and board.visible:
-		_refresh()
+	var now_ms := Time.get_ticks_msec()
+	if now_ms >= _next_age and board.visible:
+		_next_age = now_ms + 5000
+		board.update(_session.mirror.agents, _session.mirror.machines, needs_you, _helpers, _stale, roundi(Time.get_unix_time_from_system() * 1000))
 	var camera := get_viewport().get_camera_3d()
 	if camera and _slot:
 		cues.gaze(camera.global_position, camera.global_position.distance_to(_slot.global_position))

@@ -32,6 +32,8 @@ func mount(desk: Node3D) -> void:
 	mist.height = 0.035
 	mist.material = mat
 	_vapour.mesh = mist
+	_vapour.layers = 2
+	_vapour.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_vapour.position.y = 0.11
 	_vapour.gravity = Vector3(0.04, 0.3, 0)
 	_vapour.emitting = false

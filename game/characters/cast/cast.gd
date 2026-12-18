@@ -90,6 +90,9 @@ func _attach(key: String, mesh: Mesh, parent: Node3D) -> void:
 	var part := MeshInstance3D.new()
 	part.name = key
 	part.mesh = mesh
+	part.layers = 2
+	if key in ["Eyes", "Jaw", "Smile", "Joy"]:
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	parent.add_child(part)
 	_parts[key] = part
 
