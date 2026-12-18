@@ -19,6 +19,24 @@ test("the seen label compares terminal turns, not bridge finish IDs", () => {
   }
 });
 
+test("pane-status repeats preserve the roster's seen turn and finish until a new finish arrives", () => {
+  const finish = { finish_id: 4, finish_epoch: "e" };
+  const event = { kind: "frame", machineId: "local", at: 1 } as const;
+  for (const [word, turn, attention] of [["done", 3, "idle"], ["idle", 6, "done"]] as const) {
+    let model = world({ status: word, turn, labels: { "herdr.seen": "5", where: "private" }, ...finish });
+    const expected = model.agents[key]!;
+    const frame = { type: "pane-status", pane_id: "p1", agent_status: word } as const;
+    for (const extra of [finish, { plan: null }, { context: null }, { background_tasks: 2 }]) {
+      model = reduce(model, { ...event, frame: { ...frame, ...extra } }).model;
+      expect(model.agents[key]).toMatchObject({ attention, mood: expected.mood, finish: expected.finish });
+      expect(model.machines.local!.attention).toBe(attention);
+      expect(JSON.stringify(model)).not.toContain("private");
+    }
+    const next = reduce(model, { ...event, frame: { ...frame, ...finish, finish_id: 5, agent_status: "done" } });
+    expect(next.model.agents[key]).toMatchObject({ attention: "done", mood: "happy", finish: { id: 5 } });
+  }
+});
+
 test("a prompt alone needs attention and prevents sending until cleared", () => {
   const prompt = { kind: "prompt", machineId: "local", paneId: "p1", pending: true, at: 1 } as const;
   const { model } = reduce(world({}), prompt);
