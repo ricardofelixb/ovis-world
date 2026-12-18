@@ -43,6 +43,7 @@ export class TerminalScreen {
   private full = true;
   private previous: GhosttyRun[][] = [];
   private timer?: ReturnType<typeof setTimeout>;
+  private hold?: ReturnType<typeof setTimeout>;
   private next = 0;
   private encoder = new TextEncoder();
 
@@ -55,7 +56,14 @@ export class TerminalScreen {
       if (cols === this.cols && rows === this.rows) return;
       this.engine.resize(cols, rows, 0, 0);
       this.schedule();
-    } else this.engine = newEngine(cols, rows);
+    } else this.engine = newEngine(cols, rows, held => {
+      // Match Ovis's synchronized-output limit even if no more bytes arrive.
+      clearTimeout(this.hold);
+      if (held) this.hold = setTimeout(() => {
+        this.engine?.releaseHold();
+        this.schedule();
+      }, 1000);
+    });
     this.cols = cols;
     this.rows = rows;
     this.full = true;
@@ -93,6 +101,7 @@ export class TerminalScreen {
   }
 
   clear(message?: string) {
+    clearTimeout(this.hold);
     clearTimeout(this.timer);
     this.timer = undefined;
     this.engine?.dispose();
@@ -115,7 +124,7 @@ export class TerminalScreen {
 
   private flush() {
     const { engine, cols, rows, agent_key } = this;
-    if (!engine) return;
+    if (!engine || engine.syncOutput()) return;
     const dirty: Row[] = [];
     const draw = (index: number, runs: GhosttyRun[]) => {
       // Moving the cursor can invalidate a row without changing its cells.
