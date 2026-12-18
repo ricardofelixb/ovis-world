@@ -16,6 +16,21 @@ var _emitters: Dictionary[StandardMaterial3D, StandardMaterial3D] = {}
 var _state: StringName
 var _exposure: float
 var _blending_probes := false
+var _initialized := false
+var _last_hour := -1.0
+var _last_rain := -1.0
+var _last_cloud := -1.0
+var _last_flash := -1.0
+var _last_still := false
+var _last_reduce_flashes := false
+var _last_house := -1.0
+var _last_daylight := -1.0
+var _last_sun_dir := Vector3.ZERO
+var _last_sun_energy := -1.0
+var _last_sun_color := Color.TRANSPARENT
+var _last_bounce := -1.0
+var _last_bake: LightmapGIData
+var _last_rain_overlay := false
 @onready var _session := get_node("/root/Session") as SessionState
 @onready var _district := $"../District" as District
 @onready var _room := $"../WorldEnvironment" as WorldEnvironment
@@ -31,11 +46,13 @@ func _ready() -> void:
 	_room.camera_attributes = _room.camera_attributes.duplicate() as CameraAttributes
 	_sky.shader = preload("sky.gdshader")
 	_room.environment.sky = Sky.new()
+	_room.environment.sky.process_mode = Sky.PROCESS_MODE_INCREMENTAL
 	_room.environment.sky.sky_material = _sky
 	_drops.shader = preload("rain.gdshader")
 	_drops.render_priority = 1
 	for light: Light3D in get_parent().find_children("*", "Light3D", true, false):
-		_lights[light] = light.light_energy
+		if light.visible:
+			_lights[light] = light.light_energy
 	for item: MeshInstance3D in get_parent().find_children("*", "MeshInstance3D", true, false):
 		for i in item.mesh.get_surface_count():
 			var material := item.get_active_material(i) as StandardMaterial3D
@@ -45,14 +62,18 @@ func _ready() -> void:
 				item.set_surface_override_material(i, _emitters[material])
 	_sun.light_bake_mode = Light3D.BAKE_DYNAMIC
 	_sun.shadow_enabled = true
-	_sun.directional_shadow_max_distance = 38.0
-	_sun.light_angular_distance = 1.5
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	_sun.directional_shadow_split_1 = 0.3
+	_sun.directional_shadow_max_distance = 26.0
+	_sun.light_angular_distance = 0.0
+	_sun.shadow_caster_mask = 3
 	add_child(_sun)
 	_process(0)
 
 
 func capture(hour: float, state: StringName, still: bool) -> void:
 	set_process(false)
+	_initialized = false
 	clock.set_override(hour)
 	weather.reduce_flashes = false
 	weather.set_state(state, 0)
@@ -75,28 +96,78 @@ func _process(delta: float) -> void:
 
 
 func _apply(still: bool) -> void:
-	_district.set_hour(clock.hour)
-	_district.set_rain(weather.rain)
-	_district.set_sky(clock.sun, weather.cloud, weather.reduce_flashes)
-	_district.set_reduced_motion(still)
-	_drops.set_shader_parameter(&"rain", weather.rain)
-	_drops.set_shader_parameter(&"glint", 0.18 if weather.reduce_flashes else 0.8)
-	_drops.set_shader_parameter(&"still", still)
-	_glass.material_overlay = _drops if weather.rain > 0 else null
-	_sky.set_shader_parameter(&"sun", clock.sun)
-	_sky.set_shader_parameter(&"daylight", clock.daylight)
-	_sky.set_shader_parameter(&"cloud", weather.cloud)
-	_sky.set_shader_parameter(&"flash", weather.flash)
-	_room.camera_attributes.exposure_multiplier = _exposure * clock.exposure
-	_room.environment.ambient_light_energy = 0.34 + 0.52 * clock.daylight
-	_sun.look_at(clock.sun if clock.night else -clock.sun)
-	_sun.light_color = Color("97b9ff") if clock.night else Color("ffab72").lerp(Color("fff5e5"), clock.daylight)
+	var force := not _initialized
+	_initialized = true
+	if force or absf(clock.hour - _last_hour) > 0.0005:
+		_last_hour = clock.hour
+		_district.set_hour(clock.hour)
+	var rain_changed := force or absf(weather.rain - _last_rain) > 0.0005
+	var cloud_changed := force or absf(weather.cloud - _last_cloud) > 0.0005
+	var flash_changed := force or absf(weather.flash - _last_flash) > 0.0005
+	var flashes_flag_changed := force or weather.reduce_flashes != _last_reduce_flashes
+	var still_changed := force or still != _last_still
+	var sun_dir := clock.sun if clock.night else -clock.sun
+	var sun_moved := force or sun_dir.distance_squared_to(_last_sun_dir) > 0.000001
+	var daylight_changed := force or absf(clock.daylight - _last_daylight) > 0.0005
+	if rain_changed:
+		_last_rain = weather.rain
+		_district.set_rain(weather.rain)
+		_drops.set_shader_parameter(&"rain", weather.rain)
+		var show_rain := weather.rain > 0.0
+		if force or show_rain != _last_rain_overlay:
+			_last_rain_overlay = show_rain
+			_glass.material_overlay = _drops if show_rain else null
+	if flashes_flag_changed:
+		_last_reduce_flashes = weather.reduce_flashes
+		_drops.set_shader_parameter(&"glint", 0.18 if weather.reduce_flashes else 0.8)
+	if still_changed:
+		_last_still = still
+		_district.set_reduced_motion(still)
+		_drops.set_shader_parameter(&"still", still)
+	if sun_moved or cloud_changed or flashes_flag_changed:
+		_district.set_sky(clock.sun, weather.cloud, weather.reduce_flashes)
+	if sun_moved or daylight_changed or cloud_changed or flash_changed:
+		_last_cloud = weather.cloud
+		_last_flash = weather.flash
+		_sky.set_shader_parameter(&"sun", clock.sun)
+		_sky.set_shader_parameter(&"daylight", clock.daylight)
+		_sky.set_shader_parameter(&"cloud", weather.cloud)
+		_sky.set_shader_parameter(&"flash", weather.flash)
+	var target_exposure := _exposure * clock.exposure
+	if force or absf(_room.camera_attributes.exposure_multiplier - target_exposure) > 0.0005:
+		_room.camera_attributes.exposure_multiplier = target_exposure
+	if daylight_changed:
+		_last_daylight = clock.daylight
+		_room.environment.ambient_light_energy = 0.34 + 0.52 * clock.daylight
+	if sun_moved:
+		_last_sun_dir = sun_dir
+		_sun.look_at(sun_dir)
+	var sun_color := Color("97b9ff") if clock.night else Color("ffab72").lerp(Color("fff5e5"), clock.daylight)
+	if force or not sun_color.is_equal_approx(_last_sun_color):
+		_last_sun_color = sun_color
+		_sun.light_color = sun_color
 	var direct := 0.05 * smoothstep(0, 0.25, -clock.sun.y) if clock.night else 1.85 * smoothstep(0, 0.28, clock.sun.y)
-	_sun.light_energy = direct * (1 - weather.cloud * 0.94)
-	for light: Light3D in _lights:
-		light.light_energy = _lights[light] * clock.house
-	for lamp: StandardMaterial3D in _emitters:
-		_emitters[lamp].emission_energy_multiplier = lamp.emission_energy_multiplier * clock.house
+	var sun_energy := direct * (1 - weather.cloud * 0.94)
+	if force or absf(sun_energy - _last_sun_energy) > 0.0005:
+		_last_sun_energy = sun_energy
+		_sun.light_energy = sun_energy
+		_sun.visible = sun_energy > 0.001
+	# At night the 0.05-energy moonlight is overshadowed by the Moon SpotLight3D;
+	# skipping 2-split directional shadow passes at night saves ~0.5 ms GPU.
+	var want_sun_shadow := not clock.night and sun_energy > 0.06
+	if force or _sun.shadow_enabled != want_sun_shadow:
+		_sun.shadow_enabled = want_sun_shadow
+	if force or absf(clock.house - _last_house) > 0.0005:
+		_last_house = clock.house
+		var lit := clock.house > 0.001
+		for light: Light3D in _lights:
+			light.light_energy = _lights[light] * clock.house
+			# Hide off room lights so Forward+ skips them entirely during daytime,
+			# while leaving the desk Bulb visible so DeskCues can pulse it anytime.
+			if light.name != &"Bulb":
+				light.visible = lit
+		for lamp: StandardMaterial3D in _emitters:
+			_emitters[lamp].emission_energy_multiplier = lamp.emission_energy_multiplier * clock.house
 	_update_bounce()
 
 
@@ -110,7 +181,10 @@ func _update_bounce() -> void:
 	# Both maps were baked at unit exposure. Fade indirect light near the swap.
 	var bounce := 1.0 if clock.night else 0.35 + 0.65 * clock.daylight
 	bounce *= lerpf(0.0004, 1.0, smoothstep(0, 1, absf(2 * clock.house - 1)))
-	RenderingServer.lightmap_set_baked_exposure_normalization(bake.get_rid(), 1.0 / bounce)
+	if bake != _last_bake or absf(bounce - _last_bounce) > 0.0005:
+		_last_bake = bake
+		_last_bounce = bounce
+		RenderingServer.lightmap_set_baked_exposure_normalization(bake.get_rid(), 1.0 / bounce)
 
 
 func _blend_probes(active: bool) -> void:

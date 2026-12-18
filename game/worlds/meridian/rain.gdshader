@@ -45,8 +45,12 @@ void fragment() {
 	float t = still ? 0. : TIME;
 	vec2 p = pane * (1.-.35*roof);
 	vec3 lens = drops(p,t,0.) + drops(p*.55+2.,t,0.);
-	lens += drops(p,t,1.) * (1.-roof);
-	lens += drops(p*1.6+4., t*.76,1.) * rain * (1.-roof);
+	if (roof < .5) {
+		lens += drops(p,t,1.);
+		if (rain > .01) {
+			lens += drops(p*1.6+4., t*.76,1.) * rain;
+		}
+	}
 	vec3 scene = textureLod(view_color,SCREEN_UV-lens.xy*vec2(.003,.006),0.).rgb;
 	float sparkle = smoothstep(.51,.87,dot(lens.xy,vec2(-.4,.92)));
 	ALBEDO = scene*(.7-.22*roof) + glint * vec3(.51,.74,1.)*(.065+sparkle*.78);

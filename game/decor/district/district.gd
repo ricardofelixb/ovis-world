@@ -60,7 +60,7 @@ func _ready() -> void:
 	_batch("Rotundas", drum, _cylinders, _round_traits)
 	_promenades()
 	var range_mesh := BoxMesh.new()
-	range_mesh.subdivide_width = 768
+	range_mesh.subdivide_width = 256
 	for layer: int in 2:
 		var radius := 2570.0 + layer * 610.0
 		for side: int in 4:
