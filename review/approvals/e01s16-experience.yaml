@@ -21,17 +21,19 @@ notes: >-
   the lift and the 0.6 s seat transition. The path clears the fern and board.
   At 1.20 m the bezel fits and the message is readable. Escape restores the idle screen.
 inspected: >-
-  Combined scratch scene using the parent room, weather, desk, sheep, binder and terminal.
-  Reviewed both 2560x1440 views and native-resolution cue crops, contact sheet, strips,
-  samples of the 3 s arrival and 11 s approach clips at 30 fps, and the seated frame at 9 s.
-  Repeat RMSE 0 on both stills. Checked scripted input in Godot, including movement,
-  changing the called agent, reaching a checkbox, and exiting. Close stays visible at
-  640x360 with 100% and 200% text. Scratch High 1440p arrival/walk p95 varied from
-  9.99/10.12 ms to 4.07/3.83 ms on repeat. Both runs were below 16.7 ms p99.
+  Assembled Meridian at 548c3b1. Both 2560x1440 stills matched at RMSE 0.
+  Reviewed the contact sheet, the 3 s arrival and 11 s approach strips, sampled
+  frames and the seated view. Floor 39 reads Connecting before the healthy arrival.
+  The cold-start test delayed the first acknowledgement without delaying the doors.
+  Checked the lift and seat in a Linux release with a synthetic entry scene. The
+  joinery and hall bakes resolved to their own meshes. Both terminal fixtures scored
+  100% OCR by day and night. Scripted keyboard, gamepad and mouse input changed the
+  called agent and left the terminal without calling through the settings card.
+  Close stayed visible at 640x360 with 100% and 200% text.
 not_inspected: >-
   No human wayfinding or physical controller test, subjective audio assessment, live
-  host, private terminal content, microphone, or exported builds. The clips use an
-  isolated host and synthetic terminal status. Timings do not certify sustained 120 fps.
+  host, private terminal content or microphone. Clips use an isolated host and
+  synthetic terminal status. This inspection does not certify sustained 120 fps.
 evidence:
   - path: review/baselines/wayfinding/lift.png
     sha256: 60fcdbfa04538992a5a86afd73c388b535db36dba53f98d81ce883dd68112da3
@@ -40,10 +42,10 @@ evidence:
   - path: review/baselines/wayfinding/contact.png
     sha256: cfc90338dda5bbdc0767a73206a379ea53f242338bd5fc3d905a53265b7aac05
   - path: review/baselines/wayfinding/arrival.png
-    sha256: 0e72cffdd0dff7695c98a3c0fe1488e54ec0d38900acba96e235fbd6a55ff0d1
+    sha256: 8f3ca7c3541684240c7daf627779b270d2cb2d6211dd0c345fb881e033fb2001
   - path: review/baselines/wayfinding/approach.png
     sha256: b7e90a80d28719392cd3643257fbbc42836eefc4841af211c1d9707f7cd47dcf
   - path: review/baselines/wayfinding/seated.png
     sha256: b61668bdb7f3d406b24f4c0df16ee0943367b77b81b0b782c4f66e913aecb7d6
   - path: game/tests/interaction/keyboard-only.gd
-    sha256: 57067c9a7902459a2933bd08755c8ba541ff8c1aca4fbab502305e005383d6ba
+    sha256: ef522ba2ed4dad2824c2d82f142fce1be8148b922c2999db0a0fcec1d6d04915
