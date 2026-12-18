@@ -147,19 +147,30 @@ func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: St
 		capacity += maxi(1, ceili(count * ROOM / float(DESKS))) * DESKS
 	_owners.clear()
 	_keep_incumbents(projects, agents, capacity, hire, slot)
-	# An idle incumbent has the same claim as an occupied floor. A returning
-	# machine can recover a free address but never evict an incumbent.
-	for machine in rooms:
-		if not connected.has(machine):
-			continue
-		var home: int = _homes.get(machine.sha256_text(), 0)
-		if home > 0 and (_connected.has(machine) or home * DESKS <= capacity) and not _owners.has(home):
-			_owners[home] = machine
-	_connected = connected
+	var primary := _restore_homes(connected, capacity)
 	_restore(_waiting, capacity)
 	_restore(_recent, capacity)
-	_fill_rooms(rooms.keys())
+	_fill_rooms(rooms.keys(), primary)
+	_remember_homes(primary)
 	_trim_stale()
+
+
+# Keep idle incumbents before considering any reconnect or saved preference.
+func _restore_homes(connected: Dictionary[String, bool], capacity: int) -> Dictionary:
+	var primary := {}
+	connected.sort()
+	for machine in connected:
+		if _connected.has(machine):
+			var home: int = _homes[machine.sha256_text()]
+			_owners[home] = machine
+			primary[machine] = home
+	_connected = connected
+	for machine in connected:
+		var home: int = _homes.get(machine.sha256_text(), 0)
+		if home > 0 and home * DESKS <= capacity and not _owners.has(home):
+			_owners[home] = machine
+			primary[machine] = home
+	return primary
 
 
 func _keep_incumbents(projects: Dictionary[String, Array], agents: Dictionary, capacity: int, hire: String, slot: int) -> void:
@@ -233,7 +244,7 @@ func _openings(reserved: Dictionary) -> Dictionary[Array, Array]:
 	return openings
 
 
-func _fill_rooms(machines: Array) -> void:
+func _fill_rooms(machines: Array, primary: Dictionary) -> void:
 	var reserved := {}
 	var reserved_rooms := {}
 	var reserved_floors := {}
@@ -243,7 +254,6 @@ func _fill_rooms(machines: Array) -> void:
 		reserved_floors[1 + floori(slot / float(DESKS))] = true
 	var openings := _openings(reserved)
 	var vacant := {}
-	var primary := {}
 	_owners.sort()
 	for number in _owners:
 		var machine := _owners[number]
@@ -275,7 +285,8 @@ func _fill_rooms(machines: Array) -> void:
 			var starts: Array = vacant[project[0]]
 			while _owners.has(next):
 				next += 1
-			if starts.is_empty() or (next * DESKS <= starts[0] and not reserved_floors.has(next)):
+			var earlier_gap: bool = not _connected.has(project[0]) and not reserved_floors.has(next)
+			if starts.is_empty() or (earlier_gap and next * DESKS <= starts[0]):
 				_owners[next] = project[0]
 				starts = range((next - 1) * DESKS, next * DESKS, ROOM) + starts
 				vacant[project[0]] = starts
@@ -283,8 +294,16 @@ func _fill_rooms(machines: Array) -> void:
 			holes.append_array(range(start, start + ROOM))
 		var slot: int = holes.pop_front()
 		_seat(key, slot)
-	if not _owners.is_empty():
-		floor_count = _owners.keys().max()
+	if _owners.is_empty():
+		return
+	floor_count = _owners.keys().max()
+	# Sparse addresses leave physical floors below surviving desks. They are
+	# spare capacity of the next owner, not homes that block reconnection.
+	for number in range(floor_count - 1, 0, -1):
+		_owners.get_or_add(number, _owners[number + 1])
+
+
+func _remember_homes(primary: Dictionary) -> void:
 	var active := {}
 	for machine in _connected:
 		var digest := machine.sha256_text()
