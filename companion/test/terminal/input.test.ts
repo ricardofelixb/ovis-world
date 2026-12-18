@@ -14,8 +14,8 @@ async function until(done: () => boolean) {
 }
 
 const pane_id = "p1";
-async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, silentAttach }: {
-  confirmed?: boolean; manual?: boolean; runtime?: "hc" | "pty-cli"; manualReceipt?: boolean; silentAttach?: boolean;
+async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, silentAttach, fetchImpl }: {
+  confirmed?: boolean; manual?: boolean; runtime?: "hc" | "pty-cli"; manualReceipt?: boolean; silentAttach?: boolean; fetchImpl?: typeof fetch;
 } = {}) {
   const first = { pane: pane_id, conversation: "orbit", confirmed, status: "idle" as const };
   const host = await startFakeOvis({ runtime, steps: [
@@ -29,7 +29,7 @@ async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, 
   })])] }).model;
   const agent_key = Object.keys(world.agents)[0]!;
   const states: unknown[] = [], enters: NativeEnter[] = [], pictures: string[] = [];
-  const terminal = focusedTerminal({ url: host.url }, m => {
+  const terminal = focusedTerminal({ url: host.url, fetchImpl }, m => {
     if (m.type === "terminal.state") states.push(m);
     else pictures.push(m.type);
   }, () => false);
@@ -99,6 +99,27 @@ test("without a chat target, direct keys and one-line insertion still require th
   await until(() => !h.id());
   h.key("Enter", "", false, id);
   expect(h.writes()).toHaveLength(2);
+});
+
+test("held text blocks only insertion; a fresh denial of drive also retires the keyboard", async () => {
+  let held = true;
+  const fetchImpl = Object.assign((input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (held && url.pathname === "/api/pane/prompt") return Promise.resolve(Response.json({ prompt: null, restored: "held" }));
+    if (!held && url.pathname === "/api/health") return Promise.resolve(Response.json({ auth: { authenticated: true, role: "observe" } }));
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  await using h = await setup({ fetchImpl });
+  h.begin();
+  await until(() => !!h.id());
+  const id = h.id()!;
+  expect(await h.insert("held")).toBeFalse();
+  expect(h.id()).toBe(id);
+  held = false;
+  expect(await h.insert("denied")).toBeFalse();
+  expect(h.id()).toBeUndefined();
+  h.key("Enter", "", false, id);
+  expect(h.writes()).toBeEmpty();
 });
 
 test("permission and feature loss revoke input even on a still-attached socket", async () => {
