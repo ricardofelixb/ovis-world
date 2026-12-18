@@ -66,7 +66,9 @@ test("no role ack fails closed after three seconds, even on a late reply", async
 });
 
 for (const frame of [{ type: "error", code: "read_only", message: "Observer" },
-  { type: "role-ack", mode: "interact" }, { type: "pty-exit", pane_id: "p1", code: 0 },
+  { type: "role-ack", mode: "interact" },
+  { type: "pane-geometry", pane_id: "p1", cols: 80, rows: 40, windows_fit: true, fixed: false },
+  { type: "pty-exit", pane_id: "p1", code: 0 },
   { type: "pane-exited", pane_id: "p1" }] as const) {
   test(`stop on ${frame.type}`, async () => {
     await using h = await setup();
