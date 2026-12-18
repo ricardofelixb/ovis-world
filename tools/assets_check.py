@@ -46,6 +46,9 @@ def referenced_assets() -> Iterator[Path]:
 
 def asset_files() -> Iterator[Path]:
     yield from referenced_assets()
+    for path in Path('game/core/audio').rglob('*'):
+        if path.suffix.lower() in MEDIA:
+            yield path
     for root in (Path('art'), Path('assets')):
         for path in root.rglob('*'):
             if not path.is_file() or str(path) in METADATA:
@@ -114,6 +117,8 @@ def check_credit(path: Path, entry: dict) -> None:
     if entry.get('original') is True and 'licence' not in entry:
         return
     licence = entry.get('licence')
+    if path.suffix.lower() in {'.ogg', '.wav'} and licence != 'CC0':
+        raise ValueError('audio must be original or CC0')
     if licence not in ('CC0', 'OFL-1.1', 'MIT', 'CC-BY-4.0'):
         raise ValueError(f'licence {licence} not allowed')
     if path.suffix.lower() not in MEDIA:
@@ -136,7 +141,7 @@ def check_credit(path: Path, entry: dict) -> None:
 
 def check_lfs(paths: list[Path]) -> None:
     # A matching attribute alone doesn't convert a binary already in the index.
-    roots = ['art', 'assets', 'game/decor', 'game/characters']
+    roots = ['art', 'assets', 'game/decor', 'game/characters', 'game/core/audio']
     tracked = subprocess.check_output(['git', 'ls-files', '-z', '--', *roots], text=True)
     indexed = set(tracked.split('\0'))
     include = ','.join(f'{root}/**' for root in roots)

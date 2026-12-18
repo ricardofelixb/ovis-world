@@ -19,7 +19,7 @@ tasks:
     description: "Ambience layers with provenance"
     verify: "tools/assets-check.sh"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [audio]
