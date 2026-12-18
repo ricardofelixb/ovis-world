@@ -83,6 +83,14 @@ class AssetGate(unittest.TestCase):
         (self.root / '.gitattributes').write_text('')
         self.check('--provenance', 'sample_desk.blend', 'LFS')
 
+    def test_lfs_filter_added_after_binary_was_staged(self):
+        attrs = self.root / '.gitattributes'
+        rules = attrs.read_text()
+        attrs.write_text('')
+        subprocess.run(['git', 'add', 'art/samples/sample_desk.blend'], cwd=self.root, check=True)
+        attrs.write_text(rules)
+        self.check('--provenance', 'sample_desk.blend', 'LFS pointer')
+
     def test_budgets(self):
         stats = json.loads(self.desk.read_text())
         for metric, value in [('tris', 120001), ('materials', 1000), ('bones', 1), ('shape_keys', 1),
