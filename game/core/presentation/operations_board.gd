@@ -14,6 +14,7 @@ const MINT := Color("98e5ce")
 var header := ""
 var news := ""
 var reduced := false
+var accepts_input: Callable
 var _keys: Array = []
 var _agents: Dictionary
 var _machines: Dictionary
@@ -194,7 +195,7 @@ func activate() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not visible or _stale:
+	if not visible or _stale or (accepts_input.is_valid() and not accepts_input.call(event)):
 		return
 	var key := event as InputEventKey
 	var click := event as InputEventMouseButton

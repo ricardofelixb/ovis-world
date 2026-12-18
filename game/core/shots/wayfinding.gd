@@ -43,15 +43,13 @@ func prepare(view: SubViewport, session: SessionState, shot: Dictionary) -> Came
 	view.add_child(_loader)
 	_loader.switch_to(&"meridian")
 	var room := _loader.world
-	var binder: Node = _loader.get("binder")
-	if not room or not binder:
+	if not room or not _loader.binder:
 		return null
-	var board: Node = binder.get("board")
 	var card := CanvasLayer.new()
 	card.hide()
 	view.add_child(card)
 	room.add_child(_desktop)
-	_desktop.setup(room, _loader.user, card, board)
+	_desktop.setup(room, _loader.user, card, _loader.binder.board)
 	_desktop.set_physics_process(false)
 	room.get_node("Atmosphere").call("capture", shot.time, StringName(str(shot.weather)), true)
 	session.graphics.select(str(shot.preset))

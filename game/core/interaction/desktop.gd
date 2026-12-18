@@ -3,12 +3,13 @@ extends Node3D
 const SessionState = preload("res://core/session.gd")
 const Target = preload("interactable.gd")
 const Pointer = preload("pointer.gd")
+const Board = preload("res://core/presentation/operations_board.gd")
 var pointer := Pointer.new()
 var walk := preload("walk.gd").new()
 var lift := preload("res://core/arrival/lift.gd").new()
 var feedback := preload("feedback.gd").new()
 var _card: CanvasLayer
-var _board: Node
+var _board: Board
 var _desk: Target
 var _rows: Target
 var _panel: Target
@@ -22,7 +23,7 @@ var _turned := false
 @onready var _prefs := _session.comfort
 
 
-func setup(room: Node3D, user: Node3D, settings: CanvasLayer, board: Node) -> void:
+func setup(room: Node3D, user: Node3D, settings: CanvasLayer, board: Board) -> void:
 	_card = settings
 	_board = board
 	add_child(walk)
@@ -44,8 +45,8 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, board: Node) -> vo
 		_desk = _target(hero.global_position + Vector3(0, 0.8, 0.2), Vector3(2.2, 1.6, 1.6), hero.global_position + Vector3.BACK * 1.5)
 		_desk.highlight(hero, hero.get_node_or_null("nameplate") as Node3D)
 	_rows = _target(Vector3(0, 1.325, -3.17), Vector3(2.3, 1.3, 0.1), Vector3(0, 0, -1.55))
-	if _board:
-		_rows.highlight(_board as Node3D)
+	_board.accepts_input = _board_input
+	_rows.highlight(_board)
 	var sign := Label3D.new()
 	add_child(sign)
 	sign.text = "S E T T I N G S"
@@ -139,11 +140,17 @@ func _go(point: Vector3, target: Target = null) -> void:
 	_aim = target
 
 
+# Only the board knows where its individual flaps and page buttons are.
+# Keyboard activation and traversal already run through the desktop actions.
+func _board_input(event: InputEvent) -> bool:
+	return not _card.visible and pointer.active == _rows and (
+		event.is_action("point") or event.is_action("ui_page_up") or event.is_action("ui_page_down"))
+
+
 func _activate() -> void:
 	feedback.play("click")
 	if pointer.active == _rows and pointer.current == _rows:
-		if _board:
-			_board.call("activate")
+		_board.activate()
 		return
 	_go(pointer.current.approach, pointer.current)
 
@@ -168,7 +175,7 @@ func _point(pos: Vector2, click: bool) -> void:
 	pointer.select(pointer.hit(eye.global_position, ray))
 	if not click:
 		return
-	if pointer.current == _rows and pointer.active == _rows and _board:
+	if pointer.current == _rows and pointer.active == _rows:
 		return # OperationsBoard handles its own row and page hit testing.
 	if pointer.current:
 		pointer.activate()
@@ -233,11 +240,11 @@ func _handle(event: InputEvent) -> bool:
 		return true
 	if event.is_action_pressed("point"):
 		if walk.seated:
-			return false
+			return true
 		_point((event as InputEventMouseButton).position, true)
 		return not (pointer.current == _rows and pointer.active == _rows)
 	if event.is_action_pressed("ui_down", true) or event.is_action_pressed("ui_up", true):
-		if pointer.active == _rows and _board:
-			_board.call("move", 1 if event.is_action_pressed("ui_down", true) else -1)
+		if pointer.active == _rows:
+			_board.move(1 if event.is_action_pressed("ui_down", true) else -1)
 		return true
 	return event.is_action("ui_accept") or (pointer.active != _rows and (event.is_action("ui_page_up") or event.is_action("ui_page_down")))

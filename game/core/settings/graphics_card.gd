@@ -124,8 +124,6 @@ func _section(column: VBoxContainer, text: String) -> void:
 func _options(column: VBoxContainer) -> void:
 	_section(column, "Comfort and sound")
 	for key: String in _comfort.values:
-		if key == "reduce_flashes" and key in _graphics:
-			continue # The sky's graphics row already owns this switch.
 		if key in _comfort.RANGES:
 			var slider := HSlider.new()
 			var bounds: Array = _comfort.RANGES[key]

@@ -14,7 +14,7 @@ const RANGES := {"fov": [70, 100, 1], "sensitivity": [10, 300, 10], "caption_siz
 	"card_scale": [100, 200, 10], "master": [0, 100, 5], "ambience": [0, 100, 5], "voice": [0, 100, 5]}
 var values := {"fov": 80, "sensitivity": 100, "invert_y": false, "gamepad": true,
 	"captions": true, "caption_size": 20, "card_scale": 100, "reduce_motion": false,
-	"reduce_flashes": false, "terminal_high_contrast": false, "toggle_push_to_talk": false,
+	"terminal_high_contrast": false, "toggle_push_to_talk": false,
 	"master": 100, "ambience": 100, "voice": 100}
 var keys := KEYS.duplicate()
 var _path: String
@@ -25,8 +25,7 @@ func _init(path := "user://settings.cfg") -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(path) == OK:
 		for name: String in values:
-			var section := "graphics" if name == "reduce_flashes" else "comfort"
-			_assign(name, cfg.get_value(section, name, values[name]))
+			_assign(name, cfg.get_value("comfort", name, values[name]))
 		for action: String in keys:
 			var code: Variant = cfg.get_value("bindings", action, keys[action])
 			if code is int and code not in [KEY_NONE, KEY_ESCAPE, KEY_F7]:
@@ -58,7 +57,7 @@ func change(name: String, value: Variant) -> void:
 		_assign(name, value)
 		if name == "gamepad":
 			_bind()
-		_save(name)
+		_save()
 
 
 func remap(action: String, code: Key) -> bool:
@@ -73,13 +72,11 @@ func remap(action: String, code: Key) -> bool:
 	return true
 
 
-func _save(changed_name: String = "") -> void:
+func _save() -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(_path) in [OK, ERR_FILE_NOT_FOUND]:
 		for name: String in values:
-			if name == "reduce_flashes" and name != changed_name:
-				continue
-			cfg.set_value("graphics" if name == "reduce_flashes" else "comfort", name, values[name])
+			cfg.set_value("comfort", name, values[name])
 		for action: String in keys:
 			cfg.set_value("bindings", action, keys[action])
 		if cfg.save(_path) != OK:
