@@ -33,7 +33,9 @@ func _interrupt_visits(card: Card) -> void:
 		_press(KEY_E, JOY_BUTTON_A)
 		controls.advance(.1)
 		match reason:
-			"escape": _press(KEY_ESCAPE, JOY_BUTTON_B)
+			"escape":
+				_cursor(true, "E · Sit with lead00") # Don't switch the prompt to gaze during fade-out.
+				_press(KEY_ESCAPE, JOY_BUTTON_B)
 			"settings":
 				_click(Vector2.ZERO, MOUSE_BUTTON_MIDDLE)
 				assert(card.visible)
@@ -66,6 +68,29 @@ func _interrupt_visits(card: Card) -> void:
 		peer.host_state = "connected"
 		_snapshot()
 	session.comfort.change("reduce_motion", true)
+
+
+func _visit_menus(card: Card) -> void:
+	assert(session.comfort.remap("interact", KEY_F))
+	controls.pointer.select(null)
+	for target: Desktop.Target in [controls._panel, controls._lift_panel, controls._rows]:
+		var reverse := InputEventKey.new()
+		reverse.keycode = KEY_TAB
+		reverse.shift_pressed = true
+		reverse.pressed = true
+		root.push_input(reverse)
+		reverse.pressed = false
+		root.push_input(reverse)
+		assert(controls.pointer.current == target)
+		_press(KEY_E, JOY_BUTTON_A)
+		assert(not controls.walk.moving and not controls.pointer.active and not card.visible)
+		_press(KEY_F, JOY_BUTTON_A)
+		assert(controls.walk.body.global_position.is_equal_approx(target.approach))
+		assert(card.visible == (target == controls._panel) and controls.picker.visible == (target == controls._lift_panel))
+		_cursor(false)
+		_press(KEY_ESCAPE, JOY_BUTTON_B)
+		assert(not card.visible and not controls.pointer.active and not controls.picker.visible and peer.frames.is_empty())
+	assert(session.comfort.remap("interact", KEY_E))
 
 
 func _visit_carrel(desk: Node3D) -> void:
@@ -210,16 +235,25 @@ func _run() -> void:
 	roster.lead08.terminalId = "changed"
 	_snapshot()
 	assert(not controls.walk.seated and session.focused_agent_key.is_empty() and controls.terminal._id.is_empty())
+	peer.frames.clear()
+	_visit_menus(card)
 	_visit_carrel(desk)
 	var team := binder.stations[8].team
 	var parent_surface := desk.get_node("monitor_surface") as MeshInstance3D
 	var idle := parent_surface.material_override
 	var adjacent := binder.stations[9].desk.get_node("monitor_surface") as MeshInstance3D
 	var other_idle := adjacent.material_override
+	_select("mini2")
+	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+	assert(controls.pointer.current.cycle_team.is_valid())
+	_press(KEY_E, JOY_BUTTON_A)
+	assert(team.targets().has("mini3") and controls.walk.standing and peer.frames.is_empty())
+	_motion(Vector2.ONE)
 	_aim_at(team.targets()["+N"])
 	_cursor(true, "E · Cycle helpers")
 	_press(KEY_E, JOY_BUTTON_A)
-	assert(team.targets().has("mini3") and not controls.walk.moving)
+	assert(team.targets().has("mini0") and not controls.walk.moving)
+	_press(KEY_E, JOY_BUTTON_A)
 	_aim_at(team.targets().mini3)
 	_cursor(true, "E · Observe mini3")
 	_press(KEY_E, JOY_BUTTON_A)
