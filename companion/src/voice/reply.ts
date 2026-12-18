@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { awaitingCodexReply, awaitingClaudeReply, type ConversationTurn } from "@ovis/protocol/conversation";
+import { awaitingCodexReply, awaitingClaudeReply, PREVIEW_REPLAY_MS, type ConversationResponse, type ConversationTurn } from "@ovis/protocol/conversation";
 import { isDeepStrictEqual } from "node:util";
 import type { NativeEnter } from "../terminal/input";
 import { SPEECH_MAX_CHARS, type SpeechVoice } from "@ovis/protocol/speech";
@@ -64,6 +64,54 @@ function textOf(turn?: ConversationTurn) {
   return turn?.parts.flatMap(p => p.kind === "text" && !p.failed && p.phase !== "commentary" ? [p.text] : []).join("\n").trim() ?? "";
 }
 
+// A watch can replay an old preview on subscribe. A bare pane delta has no
+// transcript identity, even after receiving a valid snapshot.
+function follow(session: SessionHandle, agent: AgentRecord, signal: AbortSignal, scope: AbortController) {
+  let preview: { source: string; history_id: string; transcript_bytes: number; text: string; expires: number } | undefined;
+  let working = agent.attention === "working";
+  async function watch() {
+    for await (const event of session.events({ role: "observe", signal })) {
+      if (event.kind === "snapshot") {
+        const pane = event.pane;
+        if (pane?.terminal_id !== agent.terminalId || pane.parent_pane_id) return;
+        working = pane.agent_status === "working";
+      }
+      if (event.kind === "missed") return;
+      if (event.kind !== "frame") continue;
+      const f = event.frame;
+      if (f.type === "pane-exited") return;
+      if (f.type === "pane-status") working = f.agent_status === "working";
+      if (f.type !== "conversation-delta" || !agent.capabilities.reply_stream || f.kind === "thinking") continue;
+      const snapshot = f.claude_preview ?? f.codex_preview;
+      if (f.reset || f.resync) preview = undefined;
+      if (snapshot) preview = { ...snapshot, source: f.claude_preview ? "claude-transcript" : "codex-transcript",
+        expires: performance.now() + 3 * PREVIEW_REPLAY_MS };
+    }
+  }
+  void watch().then(() => scope.abort(), () => scope.abort());
+  return (page: ConversationResponse, answer?: ConversationTurn) => {
+    const last = answer?.parts.at(-1);
+    if (answer?.role === "assistant" && last?.kind === "text" && !last.failed && last.phase !== "commentary" && !working) {
+      return { text: textOf(answer), final: true };
+    }
+    const awaiting = page.source === "claude-transcript" ? awaitingClaudeReply : awaitingCodexReply;
+    const text = preview && preview.source === page.source && preview.history_id === page.history_id &&
+      page.transcript_bytes !== undefined && page.transcript_bytes === preview.transcript_bytes &&
+      performance.now() < preview.expires && awaiting(page.turns.at(-1)) ? preview.text.trimStart() : "";
+    return { text, final: false };
+  };
+}
+
+function nextSentence(rest: string, flush: boolean) {
+  const boundary = /[.!?。！？]+[”'"’]*(?=\s|$)|\n/u.exec(rest);
+  const end = boundary ? boundary.index + boundary[0].length : flush ? rest.length : 0;
+  if (end > SPEECH_MAX_CHARS || (!end && rest.length > SPEECH_MAX_CHARS)) {
+    const highSurrogate = /[\uD800-\uDBFF]/.test(rest[SPEECH_MAX_CHARS - 1]!);
+    return rest.slice(0, SPEECH_MAX_CHARS - Number(highSurrogate));
+  }
+  return rest.slice(0, end);
+}
+
 // The transport reports accepted bytes, not a conversation receipt. Keep the
 // previous user turn in view: a matching *last* question alone isn't evidence.
 export async function followReply(session: SessionHandle, host: OvisTransport,
@@ -77,35 +125,12 @@ export async function followReply(session: SessionHandle, host: OvisTransport,
     let confirmed: ConversationTurn | undefined;
     const scope = new AbortController();
     const signal = AbortSignal.any([scope.signal, owner, AbortSignal.timeout(300000)]);
-    let preview: { source: string; bytes: number; text: string } | undefined;
-    let spoken = "", working = agent.attention === "working";
-    async function watch() {
-      for await (const event of session.events({ role: "observe", signal })) {
-        if (event.kind === "snapshot") {
-          if (event.pane?.terminal_id !== agent.terminalId || event.pane.parent_pane_id) return scope.abort();
-          working = event.pane.agent_status === "working";
-        }
-        if (event.kind === "missed") return scope.abort();
-        if (event.kind !== "frame") continue;
-        const f = event.frame;
-        if (f.type === "pane-exited") return scope.abort();
-        if (f.type === "pane-status") working = f.agent_status === "working";
-        if (f.type !== "conversation-delta" || !reply_stream || f.kind === "thinking") continue;
-        // Plain pane deltas may belong to another user. Like Ovis Web,
-        // require a provider snapshot bound to this exact transcript offset.
-        if (f.reset || f.resync) preview = undefined;
-        const snapshot = f.claude_preview ?? f.codex_preview;
-        if (snapshot?.history_id === base.history_id && snapshot) preview = {
-          source: f.claude_preview ? "claude-transcript" : "codex-transcript",
-          bytes: snapshot.transcript_bytes, text: snapshot.text,
-        };
-      }
-    }
-    void watch().catch(() => scope.abort());
+    const preview = follow(session, agent, signal, scope);
+    let spoken = "";
     try {
       while (!signal.aborted) {
         const page = await session.read({ prompts: 2, signal });
-        if (signal.aborted || page.history_id !== base.history_id || page.source !== base.source) return;
+        if (signal.aborted || page.unavailable || page.history_id !== base.history_id || page.source !== base.source) return;
         const anchor = old ? page.turns.findLastIndex(t => isDeepStrictEqual(t, old)) : -1;
         if (old ? anchor < 0 || page.turns.some((t, i) => i !== anchor && t.role === "user" && t.ts === old.ts) : page.cursor) return;
         const tail = page.turns.slice(anchor + 1);
@@ -113,28 +138,18 @@ export async function followReply(session: SessionHandle, host: OvisTransport,
         const question = tail[index];
         if (!question && confirmed) return;
         if (question) {
-          if (!question.ts || tail.length > index + 2 || tail[index + 1]?.role === "user" ||
-            question.parts.some(p => p.kind !== "text" || p.failed) || !evidence.matches(textOf(question)) ||
+          const part = question.parts[0];
+          if (!question.ts || (!old && index !== 0) || tail.length > index + 2 || tail[index + 1]?.role === "user" ||
+            question.parts.length !== 1 || part?.kind !== "text" || part.failed || !evidence.matches(part.text) ||
             (confirmed && !isDeepStrictEqual(confirmed, question))) return;
           confirmed = question;
-          const answer = tail[index + 1];
-          const last = answer?.parts.at(-1);
-          const final = answer?.role === "assistant" && last?.kind === "text" && !last.failed && last.phase !== "commentary" && !working;
-          const bound = preview && preview.source === page.source && page.transcript_bytes !== undefined &&
-            page.transcript_bytes === preview.bytes && (page.source === "claude-transcript" ? awaitingClaudeReply : awaitingCodexReply)(page.turns.at(-1));
-          const text = final ? textOf(answer) : bound ? preview.text.trimStart() : "";
+          const { text, final } = preview(page, tail[index + 1]);
           if (text.startsWith(spoken)) {
             while (!signal.aborted) {
-              const rest = text.slice(spoken.length);
-              const boundary = /[.!?。！？]+[”'"’]*(?=\s|$)|\n/u.exec(rest);
-              let end = boundary ? boundary.index + boundary[0].length : final ? rest.length : 0;
-              if (end > SPEECH_MAX_CHARS || (!end && rest.length > SPEECH_MAX_CHARS)) {
-                end = SPEECH_MAX_CHARS;
-                if (/[\uD800-\uDBFF]/.test(rest[end - 1]!)) end--;
-              }
-              if (!end) break;
-              spoken += rest.slice(0, end);
-              const sentence = rest.slice(0, end).trim();
+              const part = nextSentence(text.slice(spoken.length), final);
+              if (!part) break;
+              spoken += part;
+              const sentence = part.trim();
               if (!sentence) continue;
               const caption = { ...identity, sentence_id: ++nextId, text: sentence };
               send({ ...caption, final: false });
