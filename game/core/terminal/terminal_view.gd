@@ -145,10 +145,56 @@ func _clear_grid(keep_framing := false) -> void:
 	render_target_update_mode = UPDATE_DISABLED
 
 
+# Like Ovis cellPaint, adjust only the drawn ink, never the stored cell or its
+# background. Each worker owns one cache for all rows of its frame.
+class Contrast:
+	const MIN_RATIO := 4.5
+	var _colors: Dictionary[Vector3i, Color] = {}
+
+	static func _drawing(text: String) -> bool:
+		var code := text.unicode_at(0)
+		return (code >= 0x2500 and code <= 0x259f and (code < 0x2571 or code > 0x2573)) \
+			or (code >= 0xe0a4 and code <= 0xe0d6)
+
+	# Round each sRGB channel to the nearest byte before testing contrast.
+	static func _mix(a: Color, b: Color, step: int) -> Color:
+		var keep := 10 - step
+		return Color.from_rgba8((a.r8 * keep + b.r8 * step + 5) / 10,
+			(a.g8 * keep + b.g8 * step + 5) / 10, (a.b8 * keep + b.b8 * step + 5) / 10)
+
+	static func _passes(fg: Color, under: float) -> bool:
+		var ink := fg.srgb_to_linear().get_luminance()
+		return maxf(ink, under) + 0.05 >= MIN_RATIO * (minf(ink, under) + 0.05)
+
+	static func _readable(fg: Color, under: float) -> Color:
+		if _passes(fg, under):
+			return fg
+		# If even white fails on a midtone, skip the futile steps toward it.
+		var target := Color.WHITE if under < 0.5 and _passes(Color.WHITE, under) else Color.BLACK
+		for step in range(1, 10):
+			var candidate := _mix(fg, target, step)
+			if _passes(candidate, under):
+				return candidate
+		return target
+
+	func paint(fg: Color, bg: Color, text: String, dim: bool, explicit: bool) -> Color:
+		if _drawing(text):
+			return fg.lerp(bg, 0.5) if dim else fg
+		var key := Vector3i(fg.to_rgba32() >> 8, bg.to_rgba32() >> 8, int(dim) | (int(explicit) << 1))
+		if _colors.has(key):
+			return _colors[key]
+		var under := bg.srgb_to_linear().get_luminance()
+		var result := _readable(fg, under) if explicit else fg
+		if dim:
+			result = _readable(_mix(result, bg, 5), under)
+		_colors[key] = result
+		return result
+
+
 # Pure helper safe to call on WorkerThreadPool. Compiles a row of cell dicts
 # into run-length merged draw arrays so the main thread never iterates or frees
 # thousands of per-cell Dictionaries.
-static func compile_row(cells: Array, ink := INK, background := PAPER) -> CompiledRow:
+static func compile_row(cells: Array, ink := INK, background := PAPER, contrast: Contrast = null) -> CompiledRow:
 	var out := CompiledRow.new()
 	var n := cells.size()
 	var bg_x := PackedInt32Array()
@@ -206,7 +252,11 @@ static func compile_row(cells: Array, ink := INK, background := PAPER) -> Compil
 			var swap := fg
 			fg = bg
 			bg = swap
-		if flags & 4:
+		var explicit := fg_val != null or bg_val != null or (flags & 16) != 0
+		var visible_ink := not (flags & 32) and not raw_text.is_empty() and (raw_text != " " or flags & 0x700)
+		if contrast and visible_ink and (explicit or flags & 4):
+			fg = contrast.paint(fg, bg, raw_text, (flags & 4) != 0, explicit)
+		elif flags & 4:
 			fg = fg.lerp(bg, 0.5)
 		cell_text[x] = raw_text
 		cell_fg[x] = fg
@@ -302,6 +352,7 @@ static func compile_frame(frame: Dictionary) -> void:
 	var defaults: Dictionary = frame.get("defaults", {})
 	var ink := _hex_color(defaults.get("fg"), INK)
 	var background := _hex_color(defaults.get("bg"), PAPER)
+	var contrast := Contrast.new() if not defaults.is_empty() else null
 	var kind: String = str(frame.get("type", ""))
 	if kind == "desk.terminal.grid":
 		var raw_cells: Variant = frame.get("cells")
@@ -313,7 +364,7 @@ static func compile_frame(frame: Dictionary) -> void:
 		var compiled: Array[CompiledRow] = []
 		compiled.resize(rows)
 		for y in rows:
-			compiled[y] = compile_row(cells.slice(y * cols, (y + 1) * cols), ink, background)
+			compiled[y] = compile_row(cells.slice(y * cols, (y + 1) * cols), ink, background, contrast)
 		frame["_compiled_grid"] = compiled
 	elif kind == "desk.terminal.rows":
 		var raw_rows: Variant = frame.get("rows")
@@ -328,7 +379,7 @@ static func compile_frame(frame: Dictionary) -> void:
 			var row: Dictionary = rows_arr[i]
 			row_indices[i] = row.index
 			var row_cells: Array = row.cells
-			compiled_rows[i] = compile_row(row_cells, ink, background)
+			compiled_rows[i] = compile_row(row_cells, ink, background, contrast)
 		frame["_compiled_indices"] = row_indices
 		frame["_compiled_rows"] = compiled_rows
 
