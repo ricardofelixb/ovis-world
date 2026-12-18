@@ -40,3 +40,38 @@ func test_badge_reaches_every_helper_without_paging_the_selection_away() -> void
 	team.apply(41, 3, {}, members, "", false, false)
 	check(team.targets().is_empty(), "vacancy removes old targets")
 	desk.free()
+
+
+func test_identity_and_pose_follow_the_mirror_without_rebuilding_on_refresh() -> void:
+	var desk := DESK.instantiate() as Node3D
+	var team := Team.new()
+	desk.add_child(team)
+	(Engine.get_main_loop() as SceneTree).root.add_child(desk)
+	var members: Array[Dictionary] = [{"key":"one", "species":"crab", "attention":"working"}]
+	team.apply(41, 3, LEAD, members, "", false, false)
+	var one := team.targets()["one"]
+	check(one.is_processing(), "live typing")
+	check(one.has_node("Laptop"), "each helper brings its own laptop")
+	if one.has_node("Hand1"):
+		var hand := one.get_node("Hand1") as Node3D
+		var low := hand.global_position.y
+		members[0].needsYou = true
+		team.apply(41, 3, LEAD, members, "one", false, true)
+		check(team.targets()["one"] == one and not one.is_processing(), "static selected pose")
+		check(hand.global_position.y > low + .06, "pending prompt raises a claw even while working")
+		members[0].freshness = "away"
+		team.apply(41, 3, LEAD, members, "", false, false)
+		check(not one.is_processing() and hand.global_position.y < low + .02, "away lowers the claw")
+		members[0].freshness = "live"
+		team.apply(41, 3, LEAD, members, "", true, false)
+		check(not one.is_processing() and hand.global_position.y < low + .02, "reconnecting rests too")
+	else:
+		check(false, "helper has a posing hand")
+	members[0].species = "sheep"
+	team.apply(41, 3, LEAD, members, "", false, false)
+	check(not is_instance_valid(one), "species replacement retires the old gaze target")
+	members[0].key = "two"
+	team.apply(42, 1, {"key":"other"}, members, "", false, false)
+	check(team.targets().keys() == ["two"], "no old key on a new floor")
+	check(team.find_children("*", "SubViewport", true, false).is_empty(), "no extra viewport")
+	desk.free()
