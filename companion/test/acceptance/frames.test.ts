@@ -1,0 +1,35 @@
+import { expect, test } from "bun:test";
+import { checkFrames, type Trace } from "./frames";
+
+const observer = [
+  { type: "role", mode: "observe" }, { type: "role-ack", mode: "observe" },
+  { type: "attach", pane_id: "p1", cols: 80, rows: 24, flow_control: "ack" },
+] as const;
+const direct = [
+  ...observer, { type: "role", mode: "interact" }, { type: "role-ack", mode: "interact" },
+  { ...observer[2], keep_size: true }, { type: "input-ready", pane_id: "p1" },
+] as const;
+const key = { type: "input", pane_id: "p1", id: 1, text: "v" } as const;
+const trace = (frames: readonly Trace["frame"][]) => frames.map(frame => ({ socket: "a", frame }));
+
+test("a new attachment cannot borrow another socket's role acknowledgement", () => {
+  expect(() => checkFrames(trace(observer), false)).not.toThrow();
+  const other = trace(observer);
+  other[1]!.socket = "b";
+  expect(() => checkFrames(other, false)).toThrow();
+  expect(() => checkFrames(trace(direct), false)).toThrow();
+});
+
+test("only a deliberate, keep-size, ready grant may write its own pane", () => {
+  expect(() => checkFrames(trace([...direct, key]), true)).not.toThrow();
+  for (const frame of [key, { ...key, pane_id: "p2" }, { ...key, stop: true }, { type: "take-over", pane_id: "p1" },
+    { type: "resize", pane_id: "p1", cols: 1, rows: 1 }, { type: "submit", pane_id: "p1", text: "", payload: "", id: 1 }] as const) {
+    expect(() => checkFrames(trace([...observer, frame]), false)).toThrow();
+    if (frame !== key) expect(() => checkFrames(trace([...direct, frame]), true)).toThrow();
+  }
+  expect(() => checkFrames(trace([...direct.slice(0, 5), observer[2]]), true)).toThrow();
+  expect(() => checkFrames(trace([...direct.slice(0, -1), key]), true)).toThrow();
+  // An observer's pane plus a belated input-ready is not an interact attach.
+  expect(() => checkFrames(trace([...direct.slice(0, 5), direct[6], key]), true)).toThrow();
+  expect(() => checkFrames(trace([...direct, observer[0], key]), true)).toThrow();
+});

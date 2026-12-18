@@ -1,0 +1,185 @@
+extends "res://tests/acceptance/desktop.gd"
+
+
+func _key(code: Key, unicode := 0, shift := false, ctrl := false, pressed := true) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = code
+	event.keycode = code
+	event.unicode = unicode
+	event.shift_pressed = shift
+	event.ctrl_pressed = ctrl
+	event.pressed = pressed
+	view.push_input(event, true)
+
+
+func _tap(code: Key, unicode := 0, shift := false) -> void:
+	_key(code, unicode, shift)
+	_key(code, 0, false, false, false)
+
+
+func _text() -> String:
+	var result := ""
+	for line in session.terminal_view._lines:
+		for cell: Dictionary in line.cells:
+			result += str(cell.text)
+		result += "\n"
+	return result
+
+
+func _row() -> Dictionary:
+	return session.mirror.agents.get(session.desk_agent_key, {})
+
+
+func _wait(label: String, condition: Callable, seconds := 10) -> void:
+	var end := Time.get_ticks_msec() + seconds * 1000
+	while not condition.call():
+		if Time.get_ticks_msec() > end:
+			print("TIMEOUT ", label)
+			quit(1)
+			await process_frame
+		await process_frame
+	print("STEP ", label)
+
+
+func _photo(label: String) -> void:
+	var out := OS.get_environment("SYNTHETIC_SHOTS")
+	if not out or args[0] == "scratch":
+		return
+	await create_timer(0.45).timeout
+	await RenderingServer.frame_post_draw
+	assert(view.get_texture().get_image().save_png(out.path_join(label + ".png")) == OK)
+
+
+func _seat() -> void:
+	controls.pointer.select(null)
+	_tap(KEY_TAB)
+	assert(controls.pointer.current == controls._desk)
+	_tap(KEY_ENTER)
+	await _wait("seated", func() -> bool: return controls.walk.seated)
+	await _wait("grant", func() -> bool: return controls.terminal._id != "")
+	assert(session.focused_agent_key == session.desk_agent_key and session.terminal_view.grid_size != Vector2i.ZERO)
+
+
+func _draft() -> void:
+	for letter in "WASDv":
+		_tap(letter.to_upper().unicode_at(0) as Key, letter.unicode_at(0), letter != "v")
+	_tap(KEY_ENTER, 0, true)
+	_key(KEY_SPACE, 0, true, true)
+	var mic := controls.terminal.mic
+	assert(mic.recording and not mic.stream)
+	var pcm := FileAccess.get_file_as_bytes(OS.get_environment("QA_WAV"))
+	assert(pcm.decode_u32(24) == 16000 and pcm.decode_u16(22) == 1)
+	var samples := PackedVector2Array()
+	for offset in range(44, pcm.size(), 2):
+		samples.append(Vector2.ONE * (pcm.decode_s16(offset) / 32768.0))
+	mic.feed(samples, 16000)
+	_key(KEY_SPACE, 0, false, false, false)
+	await _wait("insert", func() -> bool: return controls.terminal._take == 0, 30)
+	assert(controls.terminal.notice.text.begins_with("Inserted"))
+	await _wait("draft", func() -> bool: return "WASDv" in _text() and OS.get_environment("QA_TEXT") in _text())
+	await create_timer(0.5).timeout
+
+
+func _speaking() -> bool:
+	var card := controls.caption
+	return card.visible and card._framed and not card.speaker.queue.is_empty() and card.speaker.queue[0].cursor > 0
+
+
+func _exercise() -> void:
+	var scenario := args[0]
+	var terminal := controls.terminal
+	var board := loader.binder.board
+	assert(board.visible and not board._keys.is_empty())
+	if scenario == "observer":
+		assert(controls.walk.go(controls._desk.approach))
+		while controls.walk.moving:
+			await physics_frame
+		session.focus(session.desk_agent_key)
+		await _wait("paint", func() -> bool: return "Observatory ready" in _text())
+		assert(terminal._id == "")
+		return
+	if scenario == "night-shift":
+		assert(loader.binder.needs_you == 1 and board._keys.size() == 3 and _row().needsYou)
+		await _photo("arrival")
+		_tap(KEY_TAB)
+		_tap(KEY_TAB)
+		_tap(KEY_ENTER)
+		await _wait("board", func() -> bool: return controls.pointer.active == controls._rows)
+		await _photo("board")
+		_tap(KEY_ENTER)
+		assert(_row().needsYou)
+		_tap(KEY_ESCAPE)
+	await _seat()
+	await _wait("paint", func() -> bool: return "Observatory ready" in _text())
+	match scenario:
+		"runtime-move", "session-switch", "reconnect":
+			await _wait("revoked", func() -> bool: return terminal._id.is_empty())
+			_tap(KEY_V, 118)
+			if scenario == "reconnect":
+				await _wait("recovered", func() -> bool: return _row().get("freshness") == "live" and _row().get("attention") == "done" and "Observatory ready" in _text(), 60)
+			else:
+				await _wait("replacement", func() -> bool: return _row().get("freshness") == "live" and _row().get("attention") == "working" and _row().get("paneId") == ("p2" if scenario == "runtime-move" else "p1") and "Observatory ready" in _text())
+			assert(terminal._id.is_empty())
+			_tap(KEY_W, 119)
+		"unconfirmed-identity", "prompt-card":
+			if scenario == "prompt-card":
+				assert(_row().attention == "blocked" and loader.binder.needs_you == 1)
+				_key(KEY_SPACE, 0, true, true)
+				assert(not terminal.mic.recording)
+			else:
+				assert(not _row().target and not _row().capabilities.send)
+			await create_timer(0.6).timeout
+		"send-errors":
+			_tap(KEY_V, 118)
+			await _wait("denied", func() -> bool: return terminal._id.is_empty())
+			_tap(KEY_W, 119)
+		"blur":
+			_key(KEY_SPACE, 0, true, true)
+			assert(terminal.mic.recording)
+			_tap(KEY_ESCAPE)
+			assert(not terminal.mic.recording and terminal._id != "")
+			_key(KEY_SPACE, 0, false, false, false)
+			root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+			_tap(KEY_V, 118)
+			root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+			_tap(KEY_W, 119)
+			assert(session.focused_agent_key == "" and terminal._id == "" and _text() == "")
+			_tap(KEY_ENTER)
+			# Re-enter before the old socket has finished detaching.
+			await _wait("resumed", func() -> bool: return terminal._id != "")
+			_tap(KEY_ESCAPE)
+			assert(not controls.walk.seated and terminal._id.is_empty())
+		"night-shift", "privacy", "interrupt", "speech-drop":
+			await _wait("outside", func() -> bool: return "Survey complete" in _text() and _row().attention == "idle" and not loader.binder.needs_you)
+			await _photo("focused")
+			_tap(KEY_F11)
+			assert(terminal.screen.visible)
+			await _photo("fullscreen")
+			var wheel := InputEventMouseButton.new()
+			wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+			wheel.pressed = true
+			# The first notch pans the cropped 21-row fullscreen window.
+			var before := terminal.screen.window.position.y
+			view.push_input(wheel, true)
+			assert(before > terminal.screen.window.position.y)
+			view.push_input(wheel, true)
+			await _wait("history", func() -> bool: return "Survey complete" not in _text())
+			_tap(KEY_END, 0, true)
+			await _wait("latest", func() -> bool: return "Survey complete" in _text())
+			_tap(KEY_F11)
+			await _draft()
+			await _photo("draft")
+			_tap(KEY_ENTER)
+			await _wait("speaking", _speaking)
+			assert(not terminal.notice.visible, "Do not prompt a second Enter after submission")
+			await _photo("reply")
+			if scenario == "interrupt":
+				_tap(KEY_ESCAPE)
+				assert(not controls.caption.visible and controls.walk.seated)
+			elif scenario == "speech-drop":
+				await _wait("quiet", func() -> bool: return terminal._id == "" and not controls.caption.visible)
+			else:
+				await _wait("working", func() -> bool: return _row().attention == "working")
+				assert(_speaking())
+		_: assert(false)
+	await create_timer(0.15).timeout

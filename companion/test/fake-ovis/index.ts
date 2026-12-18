@@ -16,6 +16,8 @@ export async function startFakeOvis(input: string | Scenario, options: {
   conversation?: () => unknown; speak?: (request: Request) => Response | Promise<Response>;
   requireToken?: boolean; finishes?: unknown[]; manualRole?: boolean; manualReady?: boolean; manualReceipt?: boolean;
   silentAttach?: boolean; geometry?: { cols: number; rows: number };
+  trace?: (socket: string, frame: ClientMessage | ServerMessage) => void;
+  transcript?: string; offline?: () => boolean;
 } = {}) {
   const scenario = typeof input === "string" ? await loadScenario(input) : input;
   const token = options.requireToken ? crypto.randomUUID() : undefined;
@@ -39,6 +41,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
     return { machines: [{ id: "local", name: "Observatory", kind: "local", state: "connected", enabled: true, error: null, snapshot: roster }] };
   }
   function send(ws: Socket, frame: ServerMessage) {
+    options.trace?.(ws.data.id, frame);
     log.sent.push(structuredClone(frame));
     ws.send(JSON.stringify(frame));
   }
@@ -115,6 +118,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
       const url = new URL(req.url);
       const route = `${req.method} ${url.pathname}`;
       log.requests.push(route + url.search);
+      if (options.offline?.()) return new Response(null, { status: 503 });
       if (token && ![ `Bearer ${token}`, `Device ${token}` ].includes(req.headers.get("authorization") ?? "")) {
         return Response.json({ error: { code: "token_required" } }, { status: 401 });
       }
@@ -135,7 +139,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
         case "GET /api/pane/prompt": return Response.json(prompts.get(url.searchParams.get("pane_id") ?? "") ?? { prompt: null });
         // Ovis a422cfa0d, apps/host/services/voice.ts and apps/host/fork/services/speech.ts
         case "GET /api/voice": return Response.json({ configured: true });
-        case "POST /api/voice/transcribe": return transcription();
+        case "POST /api/voice/transcribe": return transcription(options.transcript);
         case "GET /api/pane/conversation": return Response.json(options.conversation?.() ?? { source: "scrollback", turns: [], unavailable: "no_reader" });
         case "POST /api/speech": return options.speak?.(req) ?? speech();
         // Ovis a422cfa0d, apps/host/routes/service-routes.ts
@@ -166,6 +170,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
       },
       message(ws, raw) {
         const frame: ClientMessage = JSON.parse(raw.toString());
+        options.trace?.(ws.data.id, frame);
         log.frames.push(frame);
         switch (frame.type) {
           // Ovis a422cfa0d, apps/host/core/prompt-watch.ts and apps/host/core/terminals.ts
@@ -197,5 +202,5 @@ export async function startFakeOvis(input: string | Scenario, options: {
   });
   return { url: server.url.origin, token, log, advance, emit, dropSubmit() { dropSubmit = true; }, drop(code: number) {
     for (const ws of sockets) ws.close(code);
-  }, close: () => server.stop(true) };
+  }, connections: () => sockets.size, close: () => server.stop(true) };
 }

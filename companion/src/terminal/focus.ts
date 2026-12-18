@@ -56,7 +56,11 @@ export function focusedTerminal(config: Parameters<typeof observePane>[0], send:
     if (previous) send({ type: "desk.terminal.status", agent_key: focus, message: "Session changed", next_agent_key: next.key });
     key = next.key;
     screen = new TerminalScreen(key, send, blocked);
-    peer = interaction(config, next, screen, input, (id, message) => state(next.key, id, message));
+    peer = interaction(config, next, screen, input, (id, message) => {
+      // Explicit defocus already revoked the game grant. A late denial from
+      // teardown would instead cancel a fresh resume on the same pane.
+      if (key === next.key) state(next.key, id, message);
+    });
     stop = observePane(config, next, screen, peer);
   }
   return input;

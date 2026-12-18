@@ -11,7 +11,7 @@ tasks:
     description: "End-to-end scenario acceptance"
     verify: "tools/integration.sh acceptance"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [acceptance, safety, performance]
@@ -19,7 +19,7 @@ tasks:
     description: "Privacy canary audit"
     verify: "tools/privacy-audit.sh"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [acceptance, safety, performance]
@@ -27,7 +27,7 @@ tasks:
     description: "Soak"
     verify: "tools/soak.sh 30m"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [acceptance, safety, performance]
@@ -35,7 +35,7 @@ tasks:
     description: "Perf binding"
     verify: "tools/perf.sh --world meridian --preset high --res 2560x1440 --path all"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [acceptance, safety, performance]
@@ -43,7 +43,7 @@ tasks:
     description: "Portability"
     verify: "tools/portability-check.sh"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [acceptance, safety, performance]
@@ -51,7 +51,7 @@ tasks:
     description: "Slice acceptance record"
     verify: "tools/review-check.sh review/approvals/e01s20-slice.yaml"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [acceptance, safety, performance]

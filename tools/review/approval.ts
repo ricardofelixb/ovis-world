@@ -10,7 +10,7 @@ function record(value: unknown): asserts value is Record<string, unknown> {
   assert(value && typeof value === "object" && !Array.isArray(value), "Expected a mapping");
 }
 
-function validate(review: unknown) {
+function validate(review: unknown, agentOnly = false) {
   record(review);
   const { reviewer, reviewer_kind, evidence_kind, kind, checklist, evidence, graybox } = review;
   assert(review.verdict === "approved", "Verdict must be approved");
@@ -18,6 +18,7 @@ function validate(review: unknown) {
   assert(["art", "motion", "audio", "legibility", "experience"].some(k => k === kind), "Invalid review kind");
   assert(["agent-inspection", "automated", "local-live-test"].some(k => k === evidence_kind), "Invalid evidence kind");
   record(reviewer);
+  if (agentOnly) assert(reviewer_kind === "agent", "An agent package requires agent reviews");
   if (reviewer_kind === "agent") {
     assert(Object.keys(reviewer).length === 2 && text(reviewer.id) && text(reviewer.model), "Expected agent id and model");
     assert(!/ricardo|human/i.test(`${reviewer.id} ${reviewer.model}`), "Agent cannot claim human identity");
@@ -42,6 +43,9 @@ function validate(review: unknown) {
     assert(statSync(path).isFile(), `Not a file: ${path}`);
     const bytes = readFileSync(path);
     assert(bytes.length && createHash("sha256").update(bytes).digest("hex") === sha256, `SHA256 mismatch: ${path}`);
+    if (/^review\/approvals\/.*\.ya?ml$/.test(path)) {
+      validate(Bun.YAML.parse(bytes.toString()), reviewer_kind === "agent");
+    }
     if (art) {
       assert((file.graybox ?? false) === false && !bytes.includes("ovis:graybox") && !/^(harness|harness-orbit)$/.test(String(review.suite)),
         `Graybox evidence: ${path}`);
