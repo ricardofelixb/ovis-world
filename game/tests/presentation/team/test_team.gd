@@ -77,6 +77,22 @@ func test_identity_and_pose_follow_the_mirror_without_rebuilding_on_refresh() ->
 	desk.free()
 
 
+func test_working_helpers_read_their_laptops_in_reduced_motion() -> void:
+	for species: StringName in [&"sheep", &"bot", &"crab", &"penguin", &"arch", &"herald"]:
+		var helper := Team.Miniature.new(species, str(species))
+		var head := helper.get_node("Head") as Node3D
+		var eyes := head.get_node("Eyes") as Node3D
+		var mouth := head.get_node("Mouth") as Node3D
+		helper.pose({"attention":"working"}, false, false, true)
+		check(head.rotation.x > .4 and eyes.position.y < 0, "%s looks down at the laptop" % species)
+		check(eyes.scale.y > .45 and eyes.scale.y < .8, "%s attentive eyes" % species)
+		if species != &"penguin":
+			check(mouth.scale.y < .8, "%s restrained smile" % species)
+		helper.pose({"attention":"working", "needsYou":true}, false, false, true)
+		check(head.rotation.x < 0 and eyes.scale.y == 1 and mouth.scale.y == 1, "Look up for input")
+		helper.free()
+
+
 func test_preconfigured_desk_stays_still_on_arrival() -> void:
 	var desk := DESK.instantiate() as Node3D
 	var team := Team.new()
