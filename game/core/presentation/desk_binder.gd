@@ -21,6 +21,23 @@ class Hire:
 	var expires: int
 	var provisional := ""
 	var terminal := ""
+	var seen := false
+
+	# An old selection can remain away beside its live successor, but two
+	# live rows for one pane are ambiguous. Never choose by roster order.
+	func pane_key(agents: Dictionary) -> String:
+		var candidate := ""
+		for key: String in agents:
+			var row: Dictionary = agents[key]
+			if row.get("machineId") != machine or row.get("paneId") != pane:
+				continue
+			seen = true
+			if row.get("freshness") != "live":
+				continue
+			if not candidate.is_empty():
+				return ""
+			candidate = key
+		return candidate
 
 class Station:
 	var slot: Node3D
@@ -129,51 +146,41 @@ func place_hire(floor_number: int, desk_number: int, receipt: Dictionary) -> voi
 
 
 func _hire_key(agents: Dictionary) -> String:
-	var place := _hire.place
+	# Consume once unless the pane is still arriving or gaining an identity.
+	var hire := _hire
+	_hire = null
+	var place := hire.place
 	var project := seating.room_project(place.x, place.y)
-	if not _live_desk(place.x, place.y) or not _can_drive(_hire.machine) or Time.get_ticks_msec() >= _hire.expires \
-		or (not project.is_empty() and project != [_hire.machine, _hire.workspace]):
-		_hire = null
+	if not _live_desk(place.x, place.y) or not _can_drive(hire.machine) or Time.get_ticks_msec() >= hire.expires \
+		or (not project.is_empty() and project != [hire.machine, hire.workspace]):
 		return ""
-	# A confirmed row can coexist with an away copy of its old selection.
-	var candidate := ""
-	var seen := false
-	for key: String in agents:
-		var row: Dictionary = agents[key]
-		if row.get("machineId") != _hire.machine or row.get("paneId") != _hire.pane:
-			continue
-		seen = true
-		if row.get("freshness") == "live":
-			if not candidate.is_empty():
-				_hire = null
-				return ""
-			candidate = key
+	var candidate := hire.pane_key(agents)
 	var occupant := seating.occupant(place.x, place.y)
-	if not occupant.is_empty() and occupant != candidate and occupant != _hire.provisional:
-		_hire = null
+	if not occupant.is_empty() and occupant != candidate and occupant != hire.provisional:
 		return ""
 	if candidate.is_empty():
-		if seen or not _hire.provisional.is_empty():
-			_hire = null
+		if not hire.seen:
+			_hire = hire
 		return ""
 	var lead: Dictionary = agents[candidate]
-	if lead.get("workspaceId") != _hire.workspace or Board._helper(lead) \
-		or (not _hire.terminal.is_empty() and lead.get("terminalId") != _hire.terminal):
-		_hire = null
+	var matched := _match_lead(hire, candidate, lead)
+	return "" if matched == occupant else matched
+
+
+func _match_lead(hire: Hire, key: String, lead: Dictionary) -> String:
+	if lead.get("workspaceId") != hire.workspace or Board._helper(lead) \
+		or (not hire.terminal.is_empty() and lead.get("terminalId") != hire.terminal):
 		return ""
-	# A bare shell can precede harness detection. It gets no preference yet.
-	var terminal := candidate.begins_with("term:")
-	if terminal and not lead.get("agentKind") and _hire.provisional.is_empty():
+	# A shell may precede harness detection. Track its identity without moving it.
+	var terminal := key.begins_with("term:")
+	var shell: bool = terminal and not lead.get("agentKind")
+	if not shell and lead.get("agentKind") != hire.kind:
 		return ""
-	if lead.get("agentKind") != _hire.kind:
-		_hire = null
-		return ""
-	if terminal or candidate.begins_with("selection:"):
-		_hire.provisional = candidate
-		_hire.terminal = lead.get("terminalId") if lead.get("terminalId") is String else ""
-	else:
-		_hire = null
-	return candidate if occupant != candidate else ""
+	if terminal or key.begins_with("selection:"):
+		hire.provisional = key
+		hire.terminal = lead.get("terminalId") if lead.get("terminalId") is String else ""
+		_hire = hire
+	return "" if shell else key
 
 
 func desk_for_agent(key: String) -> Node3D:
