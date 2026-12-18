@@ -31,6 +31,29 @@ test("a roster change retains helper links, finish epoch and the hub status cloc
   }
 });
 
+test("an already presented finish never flashes as new on startup", async () => {
+  const host = await startFakeOvis("night-shift", {
+    finishes: [{ pc: "local", pane: "p3", epoch: "shift", id: 1 }],
+  });
+  const owner = new AbortController();
+  try {
+    let world = emptyWorld();
+    const states: string[] = [];
+    await discover(AbortSignal.any([owner.signal, AbortSignal.timeout(2000)]), event => {
+      world = reduce(world, event).model;
+      const agent = world.agents["conv:local:solar"];
+      if (agent) {
+        states.push(agent.attention);
+        owner.abort();
+      }
+    }, () => {}, undefined, { url: host.url });
+    expect(states).toEqual(["idle"]);
+    expect(host.log.seen).toEqual([]);
+  } finally {
+    await host.close();
+  }
+});
+
 test("configured SDK discovery observes the roster and rebuilds after an event socket drop", async () => {
   const host = await startFakeOvis("reconnect", { requireToken: true });
   const root = await mkdtemp(join(tmpdir(), "world-test-"));

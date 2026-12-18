@@ -12,7 +12,7 @@ interface Connection {
 }
 type Socket = ServerWebSocket<Connection>;
 
-export async function startFakeOvis(input: string | Scenario, options: { requireToken?: boolean } = {}) {
+export async function startFakeOvis(input: string | Scenario, options: { requireToken?: boolean; finishes?: unknown[] } = {}) {
   const scenario = typeof input === "string" ? await loadScenario(input) : input;
   const token = options.requireToken ? crypto.randomUUID() : undefined;
   const log = { seen: [] as unknown[], requests: [] as string[], frames: [] as ClientMessage[], sent: [] as ServerMessage[] };
@@ -130,6 +130,7 @@ export async function startFakeOvis(input: string | Scenario, options: { require
         case "POST /api/voice/transcribe": return transcription();
         case "POST /api/speech": return speech();
         // Ovis a422cfa0d, apps/host/routes/service-routes.ts
+        case "GET /api/seen": return Response.json({ finishes: options.finishes ?? [] });
         case "POST /api/seen": return req.json().then(body => {
           log.seen.push(body);
           return Response.json({ error: { code: "read_only" } }, { status: 403 });
