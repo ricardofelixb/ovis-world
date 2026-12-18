@@ -23,3 +23,22 @@ func test_guest_sightline_and_seated_contacts() -> void:
 	var keys := desk.get_node("keyboard/home") as Node3D
 	check(seat.to_local(keys.global_position).is_equal_approx(Vector3(0, 0.12, 0.30)), "Cast hoof reach")
 	desk.free()
+
+
+func test_closeup_uses_movable_production_hardware() -> void:
+	var view := SubViewport.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	var session := preload("res://core/session.gd").new()
+	var shot := {"world": "studio", "camera": "shot_guest_stool", "time": 23,
+		"weather": "clear", "preset": "high", "fixture": "desk", "seed": 41}
+	var camera := preload("res://core/shots/shot_runner.gd").prepare(view, session, shot)
+	check(camera != null, "Desk studio should render the actual focus camera")
+	if camera:
+		var desk := camera.get_parent()
+		for pivot: String in ["lamp", "flag", "mug"]:
+			var parts := desk.get_node(pivot).find_children("*", "MeshInstance3D", false, false)
+			check(parts.size() == 3, pivot + " must drive all three LODs")
+			for part in parts:
+				check((part as MeshInstance3D).gi_mode == GeometryInstance3D.GI_MODE_DYNAMIC, pivot)
+	view.free()
+	session.free()
