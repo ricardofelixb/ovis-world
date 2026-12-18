@@ -72,7 +72,9 @@ func _layout() -> void:
 	var screen := _shade.size
 	if _floors.is_empty() or screen.x <= 0 or screen.y <= 0:
 		return
-	var zoom := minf(screen.x / 384, minf(screen.y / 232, clampf(screen.y / 1080, 1, 2)))
+	# Keep at least one complete row and the header even in an embedded view.
+	var fit := minf(screen.x / 384, screen.y / (HEAD + PITCH + EDGE + 32))
+	var zoom := minf(fit, clampf(screen.y / 1080, 1, 2))
 	_plate.scale = Vector2.ONE * zoom
 	var room := screen / zoom - Vector2(24, 32)
 	_rows = clampi(floori((room.y - HEAD - EDGE) / PITCH), 1, mini(6, _floors.size()))
@@ -83,6 +85,7 @@ func _layout() -> void:
 
 func _select(number: int) -> void:
 	_selected = clampi(number, 1, _floors.size())
+	# Reveal the selection, then fill any empty space after a resize or removal.
 	_first = clampi(_first, _selected - _rows + 1, _selected)
 	_first = clampi(_first, 1, _floors.size() - _rows + 1)
 	_plate.queue_redraw()
@@ -98,16 +101,20 @@ func handle(event: InputEvent) -> bool:
 	elif event.is_action_pressed("activate") or event.is_action_pressed("interact"):
 		_choose()
 	elif event.is_action("ui_down") or event.is_action("ui_up"):
-		var step := int(event.is_action_pressed("ui_down", true)) - int(event.is_action_pressed("ui_up", true))
-		if event is InputEventJoypadMotion:
-			if step == _tilt:
-				return true
-			_tilt = step
-		if step:
-			_select(_selected + step)
+		_navigate(event)
 	elif event is InputEventMouse:
 		_mouse(event as InputEventMouse)
 	return true
+
+
+func _navigate(event: InputEvent) -> void:
+	var step := int(event.is_action_pressed("ui_down", true)) - int(event.is_action_pressed("ui_up", true))
+	if event is InputEventJoypadMotion:
+		if step == _tilt:
+			return
+		_tilt = step
+	if step:
+		_select(_selected + step)
 
 
 func _choose() -> void:
@@ -126,12 +133,13 @@ func _mouse(event: InputEventMouse) -> void:
 		return
 	var point := _plate.get_global_transform_with_canvas().affine_inverse() * event.position
 	for i in _rows:
-		if _row(i).has_point(point):
-			if _selected != _first + i:
-				_select(_first + i)
-			if event.is_action_pressed("point"):
-				_choose()
-			return
+		if not _row(i).has_point(point):
+			continue
+		if _selected != _first + i:
+			_select(_first + i)
+		if event.is_action_pressed("point"):
+			_choose()
+		return
 
 
 func _row(index: int) -> Rect2:
@@ -165,12 +173,7 @@ func _draw_floor(row: Rect2, number: int) -> void:
 	_plate.draw_rect(row.grow_individual(0, -2, 0, -2), Color("294044") if active else Color("17282c"))
 	if active:
 		_plate.draw_rect(Rect2(pos.x, pos.y + 2, 3, PITCH - 4), BRASS)
-	var center := pos + Vector2(50, 48)
-	_plate.draw_circle(center + Vector2.DOWN * 2, 31, Color("070d10"), true, -1, true)
-	_plate.draw_circle(center, 29, BRASS if active else RIM, true, -1, true)
-	_plate.draw_circle(center, 27, INK, true, -1, true)
-	_plate.draw_circle(center, 24, BRASS if active else Color("243538"), true, -1, true)
-	_text(center + Vector2(-23, 8), "%02d" % number, 22 if number < 100 else 16, INK if active else IVORY, 46)
+	_draw_button(pos + Vector2(50, 48), number, active)
 	_plate.draw_line(pos + Vector2(98, 15), pos + Vector2(98, 81), Color("53605b"))
 	for slot in 3:
 		var nameplate := _floors[number - 1][slot].strip_escapes().strip_edges()
@@ -180,7 +183,16 @@ func _draw_floor(row: Rect2, number: int) -> void:
 		line.width = row.size.x - 156
 		line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 		line.add_string(nameplate if nameplate else "Vacant", ThemeDB.fallback_font, 17)
-		line.draw(_plate.get_canvas_item(), baseline + Vector2(24, -line.get_line_ascent()), IVORY if nameplate else Color("a2b3b1"))
+		var top := baseline + Vector2(24, -line.get_line_ascent())
+		line.draw(_plate.get_canvas_item(), top, IVORY if nameplate else Color("a2b3b1"))
+
+
+func _draw_button(center: Vector2, number: int, active: bool) -> void:
+	_plate.draw_circle(center + Vector2.DOWN * 2, 31, Color("070d10"), true, -1, true)
+	_plate.draw_circle(center, 29, BRASS if active else RIM, true, -1, true)
+	_plate.draw_circle(center, 27, INK, true, -1, true)
+	_plate.draw_circle(center, 24, BRASS if active else Color("243538"), true, -1, true)
+	_text(center + Vector2(-23, 8), "%02d" % number, 22 if number < 100 else 16, INK if active else IVORY, 46)
 
 
 func _text(at: Vector2, text: String, px: int, color: Color, width := -1) -> void:
