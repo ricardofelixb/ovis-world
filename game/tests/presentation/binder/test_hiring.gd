@@ -35,7 +35,8 @@ func _snapshot(session: SessionState, agents: Dictionary, machines := {"pc":MACH
 func test_vacancy_requires_a_physical_desk_and_live_drive_for_its_room() -> void:
 	var session := SessionState.new()
 	var binder := _mount(session)
-	var empty := {"machine_id":"", "workspace_id":""}
+	_snapshot(session, {}, {})
+	check(binder.vacancy(1, 1).is_empty(), "unowned building")
 	var rows := {LEAD.key:LEAD}
 	for change: Dictionary in [{"drive":false}, {"state":"offline"}, {"freshness":"stale"}]:
 		var pc := MACHINE.merged(change, true)
@@ -43,7 +44,8 @@ func test_vacancy_requires_a_physical_desk_and_live_drive_for_its_room() -> void
 		check(binder.vacancy(1, 5).is_empty(), "empty room still needs a live drive")
 		_snapshot(session, rows, {"pc":pc, "other":MACHINE})
 		check(binder.vacancy(1, 2).is_empty(), "another machine cannot authorize this project")
-		check(binder.vacancy(1, 12) == empty, "wholly empty room offers any eligible machine")
+		check(binder.vacancy(1, 12).is_empty(), "another machine cannot authorize an empty room either")
+		check(binder.vacancy(2, 12) == {"machine_id":"other", "workspace_id":""}, "idle machine gets its own floor")
 	_snapshot(session, rows)
 	check(binder.vacancy(1, 4) == {"machine_id":"pc", "workspace_id":"garden"}, "project ids, not labels")
 	for place: Vector2i in [Vector2i(1, 1), Vector2i(1, 0), Vector2i(1, 13), Vector2i(0, 2), Vector2i(2, 2)]:
@@ -63,6 +65,31 @@ func test_vacancy_requires_a_physical_desk_and_live_drive_for_its_room() -> void
 	binder = _mount(session, preload("res://worlds/testbench/testbench.tscn"))
 	_snapshot(session, {})
 	check(binder.vacancy(1, 1).is_empty(), "testbench has no physical Meridian desks")
+	binder.get_parent().free()
+
+
+func test_machine_only_refresh_and_receipts_on_empty_floors() -> void:
+	var session := SessionState.new()
+	var binder := _mount(session)
+	_snapshot(session, {})
+	_snapshot(session, {}, {"pc":MACHINE, "other":MACHINE})
+	binder.travel(2)
+	check(binder.current_floor == 2 and binder.vacancy(2, 8) == {"machine_id":"other", "workspace_id":""}, "reach new idle machine")
+	binder.place_hire(2, 8, STARTED)
+	check(binder._hire == null, "no pending placement on the wrong machine")
+	_snapshot(session, {LEAD.key:LEAD}, {"pc":MACHINE, "other":MACHINE})
+	binder.place_hire(2, 8, STARTED)
+	check(binder.seating.location(LEAD.key) == Vector2i(1, 1), "wrong-machine result cannot move a lead")
+	var remote := LEAD.merged({"key":"remote", "machineId":"other"}, true)
+	_snapshot(session, {LEAD.key:LEAD, "remote":remote}, {"pc":MACHINE, "other":MACHINE})
+	var address: Vector2i = binder.board._locations.remote
+	check(address == Vector2i(2, 1), "directory uses the new machine's floor")
+	_snapshot(session, {}, {"pc":MACHINE})
+	check(binder.current_floor == 1, "retired floor clamps travel")
+	binder.place_hire(1, 8, STARTED)
+	_snapshot(session, {}, {"replacement":MACHINE})
+	_snapshot(session, {LEAD.key:LEAD})
+	check(binder.seating.location(LEAD.key) != Vector2i(1, 8), "replacement revokes pending placement permanently")
 	binder.get_parent().free()
 
 

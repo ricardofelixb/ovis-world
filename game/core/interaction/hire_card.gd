@@ -26,7 +26,7 @@ var _address := Label.new()
 var _title := Label.new()
 var _status := Label.new()
 var _form := VBoxContainer.new()
-var _machine := OptionButton.new()
+var _machine := Label.new()
 var _workspace := OptionButton.new()
 var _agent := OptionButton.new()
 var _task := LineEdit.new()
@@ -47,7 +47,6 @@ func setup(session: SessionState, binder: Binder) -> void:
 	_timeout.one_shot = true
 	_timeout.timeout.connect(func() -> void:
 		_finish(UNKNOWN if _phase == Phase.SENDING else "Ovis did not return options in time."))
-	_machine.item_selected.connect(_choose_machine)
 	_workspace.item_selected.connect(_update)
 	_agent.item_selected.connect(_update)
 	_task.text_changed.connect(func(_text: String) -> void: _update())
@@ -63,7 +62,8 @@ func open(stamp: Array) -> void:
 		return
 	_floor = stamp[0]
 	_desk = stamp[1]
-	_room = stamp[2]
+	var room: Dictionary = stamp[2]
+	_room = room.duplicate()
 	if not _valid():
 		return
 	_address.text = "M E R I D I A N     /     F%02d   ·   DESK %02d" % [_floor, _desk]
@@ -75,18 +75,8 @@ func open(stamp: Array) -> void:
 
 
 func _valid() -> bool:
-	if _floor != _binder.current_floor or _binder.vacancy(_floor, _desk) != _room:
-		return false
-	if _phase == Phase.CHOOSING and _machine.selected > 0:
-		var pc: Dictionary = _machine.get_selected_metadata()
-		return _live(pc.id)
-	return true
-
-
-# In an empty room vacancy guarantees some live drive, not the one chosen.
-func _live(id: Variant) -> bool:
-	var row: Dictionary = _session.mirror.machines.get(id, {})
-	return row.get("drive") == true and row.get("freshness") == "live" and row.get("state") == "connected"
+	return _floor == _binder.current_floor and _valid_id(_room.get("machine_id")) \
+		and _binder.vacancy(_floor, _desk) == _room
 
 
 func revalidate() -> void:
@@ -99,7 +89,7 @@ func revalidate() -> void:
 
 
 func close() -> void:
-	for picker: OptionButton in [_machine, _workspace, _agent]:
+	for picker: OptionButton in [_workspace, _agent]:
 		picker.get_popup().hide()
 	_task.get_menu().hide()
 	_task.text = ""
@@ -185,48 +175,45 @@ func _reset(picker: OptionButton, prompt: String) -> void:
 
 
 func _catalog(frame: Dictionary) -> void:
-	_reset(_machine, "Select a machine")
-	var locked: bool = _room.machine_id != ""
+	var owner := {}
 	if not frame.has("error") and frame.get("machines") is Array:
 		for item: Variant in frame.machines:
 			if not item is Dictionary:
 				continue
 			var pc: Dictionary = item
-			if not _valid_id(pc.get("id")) or not _live(pc.id) or (locked and pc.id != _room.machine_id):
+			if pc.get("id") != _room.machine_id:
 				continue
-			if not pc.get("workspaces") is Array or not pc.get("agents") is Array or not pc.workspaces or not pc.agents:
-				continue
-			_machine.add_item(str(pc.get("name", "Machine")))
-			_machine.set_item_metadata(_machine.item_count - 1, pc)
-	if _machine.item_count == 1:
+			if not owner.is_empty():
+				_finish("Ambiguous machine in Ovis.")
+				return
+			owner = pc
+	if not owner.get("workspaces") is Array or not owner.get("agents") is Array:
 		_finish("Ovis denied access." if frame.get("error") == "denied" else "No agents available for this room.")
 		return
-	_phase = Phase.CHOOSING
-	_machine.disabled = locked
-	_machine.select(1 if locked else 0)
-	_choose_machine(_machine.selected)
+	var nameplate := Binder.Board.display_name(owner.get("name"), {"machineId":_room.machine_id})
+	_machine.text = nameplate if nameplate else "Machine"
+	_reset(_workspace, "Select a workspace")
+	_reset(_agent, "Select a harness")
+	var workspaces: Array = owner.workspaces
+	var agents: Array = owner.agents
+	_fill(_workspace, workspaces, "id", "name", str(_room.workspace_id))
+	_fill(_agent, agents, "kind", "label", "")
+	var locked: bool = _room.workspace_id != ""
 	if locked and _workspace.selected <= 0:
 		_finish("This room’s workspace is unavailable in Ovis.")
 		return
+	if _workspace.item_count == 1 or _agent.item_count == 1:
+		_finish("No agents available for this room.")
+		return
+	_phase = Phase.CHOOSING
+	_update()
 	_form.show()
 	_hire.show()
 	_resize()
 	if locked:
 		_agent.grab_focus()
 	else:
-		_machine.grab_focus()
-
-
-func _choose_machine(index: int) -> void:
-	_reset(_workspace, "Select a workspace")
-	_reset(_agent, "Select a harness")
-	if index > 0:
-		var machine: Dictionary = _machine.get_selected_metadata()
-		var workspaces: Array = machine.workspaces
-		var agents: Array = machine.agents
-		_fill(_workspace, workspaces, "id", "name", str(_room.workspace_id))
-		_fill(_agent, agents, "kind", "label", "")
-	_update()
+		_workspace.grab_focus()
 
 
 func _fill(picker: OptionButton, items: Array, field: String, label: String, locked: String) -> void:
@@ -261,8 +248,7 @@ func _confirm() -> void:
 	if not _valid():
 		close()
 		return
-	var pc: Dictionary = _machine.get_selected_metadata()
-	_confirmed = {"machine_id":pc.id, "workspace_id":_workspace.get_selected_metadata(), "kind":_agent.get_selected_metadata()}
+	_confirmed = {"machine_id":_room.machine_id, "workspace_id":_workspace.get_selected_metadata(), "kind":_agent.get_selected_metadata()}
 	var request := _confirmed.merged({"type":"hire.create"})
 	_assigned = not _task.text.strip_edges().is_empty()
 	if _assigned:
@@ -322,6 +308,8 @@ func _build() -> void:
 	_form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_form.add_theme_constant_override("separation", 8)
 	scroll.add_child(_form)
+	_machine.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_machine.modulate = Color("c0d1ce")
 	_field("Machine", _machine)
 	_field("Workspace", _workspace)
 	_field("Agent harness", _agent)

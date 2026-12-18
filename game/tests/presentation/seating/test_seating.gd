@@ -12,24 +12,25 @@ func _roster(count: int) -> Dictionary:
 	return agents
 
 
-func test_twelve_desks_per_floor_across_all_machines_and_workspaces() -> void:
+func test_twelve_desks_per_floor_for_one_machine_only() -> void:
 	var seats := Seating.new()
-	for count: int in [0, 1, 12, 13, 24, 25]:
+	for count: int in [0, 1, 12, 13, 24, 25, 29]:
 		var agents := _roster(count)
 		seats.reconcile(agents)
-		check(seats.floor_count == maxi(1, ceili(count / 12.0)), "floors for %d leads" % count)
+		check(seats.floor_count == 1 + int(count > 4) + int(count > 24) + int(count > 28), "floors for %d leads" % count)
 		var remaining := agents.keys()
 		for floor_number in range(1, seats.floor_count + 1):
 			for desk in range(1, 13):
 				var key := seats.occupant(floor_number, desk)
 				if not key.is_empty():
 					check(remaining.has(key), "one desk per lead")
+					check(str(agents[key].machineId) == "pc%d" % ((floor_number - 1) % 2), "exclusive floor and overflow")
 					check(seats.location(key) == Vector2i(floor_number, desk), "address round trip")
 					remaining.erase(key)
 		check(remaining.is_empty(), "every lead seated")
 	check(seats.location("missing") == Vector2i.ZERO, "no address for unknown agent")
 	check(seats.occupant(1, 13) == "" and seats.occupant(2, 0) == "", "desks never wrap")
-	check(seats.occupant(0, 1) == "" and seats.occupant(4, 1) == "", "no such floor")
+	check(seats.occupant(0, 1) == "" and seats.occupant(5, 1) == "", "no such floor")
 
 
 func test_helpers_share_the_top_reachable_desk_even_with_broken_parent_links() -> void:
@@ -55,9 +56,10 @@ func test_helpers_share_the_top_reachable_desk_even_with_broken_parent_links() -
 	check(seats.helpers("cycle-a") == ["branch", "cycle-b"], "one deterministic lead per cycle")
 	check(seats.lead_for("bottom") == "top" and seats.location("bottom") == seats.location("top"), "shared address")
 	var occupied := 0
-	for desk in range(1, 13):
-		if not seats.occupant(1, desk).is_empty():
-			occupied += 1
+	for floor_number in range(1, seats.floor_count + 1):
+		for desk in range(1, 13):
+			if not seats.occupant(floor_number, desk).is_empty():
+				occupied += 1
 	check(seats.helpers("middle").is_empty() and occupied == 5, "helpers take no desks")
 	check(seats.lead_for("missing") == "" and seats.helpers("missing").is_empty(), "unknown key")
 	agents.erase("top")
@@ -125,19 +127,19 @@ func test_rooms_are_dedicated_to_one_machine_and_workspace_until_vacant() -> voi
 	}
 	seats.reconcile(agents)
 	check(seats.occupant(1, 1) == "a" and seats.occupant(1, 2) == "d", "same workspace")
-	check(seats.occupant(1, 5) == "b" and seats.occupant(1, 6) == "e", "other machine")
-	check(seats.occupant(1, 9) == "c", "missing workspace can use its own room")
+	check(seats.occupant(2, 1) == "b" and seats.occupant(2, 2) == "e", "other machine")
+	check(seats.occupant(1, 5) == "c", "missing workspace can use its own room")
 	for i in 4:
 		agents["late%d" % i] = {"machineId": "one"}
 	seats.reconcile(agents)
-	check(seats.occupant(1, 12) == "late2", "fill the existing room first")
-	check(seats.occupant(2, 1) == "late3", "fifth member expands to a dedicated room")
+	check(seats.occupant(1, 8) == "late2", "fill the existing room first")
+	check(seats.occupant(1, 9) == "late3", "fifth member expands to a dedicated room")
 	agents["a"] = {"machineId": "one", "workspaceId": "moved"}
 	agents["other"] = {"machineId": "two", "workspaceId": ""}
 	seats.reconcile(agents)
 	check(seats.occupant(1, 2) == "d" and seats.occupant(1, 1) == "", "partial room stays dedicated")
-	check(seats.occupant(2, 5) == "a", "workspace change moves out of former room")
-	check(seats.occupant(2, 9) == "other", "default group is machine-local")
+	check(seats.occupant(3, 1) == "a", "workspace change moves out of former room")
+	check(seats.occupant(2, 5) == "other", "default group is machine-local")
 	agents.erase("d")
 	agents["z"] = {"machineId": "one", "workspaceId": "fresh"}
 	seats.reconcile(agents)
@@ -163,10 +165,10 @@ func test_reconnect_restores_available_desks_but_never_evicts_a_live_occupant() 
 	stale.freshness = "live"
 	seats.reconcile(agents)
 	check(seats.occupant(1, 1) == "new" and seats.occupant(1, 2) == second, "restore only unclaimed desks")
-	check(seats.location(first) == Vector2i(2, 1), "returning lead takes a compatible overflow room")
+	check(seats.location(first) == Vector2i(1, 9), "returning lead takes a compatible overflow room")
 	seats.reconcile({})
 	seats.reconcile(agents)
-	check(seats.occupant(1, 1) == "new" and seats.location(first) == Vector2i(2, 1), "rebuild after a gap")
+	check(seats.occupant(1, 1) == "new" and seats.location(first) == Vector2i(1, 9), "rebuild after a gap")
 
 
 func test_a_reused_desk_belongs_to_the_latest_occupant_after_a_drop() -> void:
@@ -205,7 +207,7 @@ func test_restart_preserves_late_projects_and_does_not_remember_anonymous_select
 	restart.configure(path)
 	var returning := {fast: agents[fast], "conv:pc:two:new": {"machineId": "pc:two", "workspaceId": "new"}}
 	restart.reconcile(returning)
-	check(restart.location(fast) == Vector2i(1, 5), "restore before all machines report")
+	check(restart.location(fast) == Vector2i(2, 1), "restore before all machines report")
 	project.label = "Renamed"
 	project.paneId = "moved"
 	returning[peer] = project
@@ -214,7 +216,7 @@ func test_restart_preserves_late_projects_and_does_not_remember_anonymous_select
 	restart.reconcile(returning)
 	check(restart.location(peer) == Vector2i(1, 2), "restore by conversation, not mutable fields")
 	check(restart.location(slow) == Vector2i(1, 1), "late roster retains its original desk")
-	check(restart.location("conv:pc:two:new") == Vector2i(1, 9), "new project did not take the slow room")
+	check(restart.location("conv:pc:two:new") == Vector2i(2, 5), "new project did not take the slow room")
 	DirAccess.remove_absolute(path)
 
 
@@ -242,7 +244,7 @@ func test_partial_restart_does_not_overwrite_a_high_floor_preference() -> void:
 	var agents := _roster(60)
 	seats.configure(path)
 	seats.reconcile(agents)
-	var first := seats.occupant(5, 12)
+	var first := seats.occupant(5, 1)
 	var restart := Seating.new()
 	restart.configure(path)
 	restart.reconcile({first: agents[first]})
@@ -276,6 +278,111 @@ func test_temporary_desk_stays_put_until_its_saved_floor_is_reachable() -> void:
 	check(restart.location(lead) == temporary, "earlier arrival cannot move the live lead")
 	restart.reconcile(agents)
 	check(restart.location(lead) == seats.location(lead), "intermediate snapshots retain the deferred preference")
+	DirAccess.remove_absolute(path)
+
+
+func test_idle_machine_addresses_survive_joins_removals_and_restart() -> void:
+	var path := "user://floor-%s.json" % OS.get_process_id()
+	var seats := Seating.new()
+	seats.configure(path)
+	var live := {"state":"connected", "freshness":"live", "drive":false}
+	var machines := {"zenith":live, "beta":live, "away":{"state":"offline"}}
+	seats.reconcile({}, "", Vector2i.ZERO, machines)
+	check(seats.floor_count == 2 and seats.floor_machine(1) == "beta", "sorted idle floors without drive")
+	machines["alpha"] = live
+	seats.reconcile({}, "", Vector2i.ZERO, machines)
+	check(seats.floor_machine(2) == "zenith" and seats.floor_machine(3) == "alpha", "no renumber on join")
+	var saved := FileAccess.get_file_as_string(path)
+	check(not saved.is_empty() and not saved.contains("zenith") and not saved.contains("alpha"), "no raw machine ids")
+	var restart := Seating.new()
+	restart.configure(path)
+	restart.reconcile({}, "", Vector2i.ZERO, machines)
+	check(restart.floor_machine(3) == "alpha", "idle addresses restored")
+	machines.erase("zenith")
+	restart.reconcile({}, "", Vector2i.ZERO, machines)
+	check(machines.has(restart.floor_machine(2)) and restart.floor_machine(3) == "alpha", "sparse floor belongs to a remaining machine")
+	var agents := {"first":{"machineId":"alpha", "workspaceId":"studio"}}
+	restart.reconcile(agents, "", Vector2i.ZERO, machines)
+	check(restart.occupant(3, 1) == "first", "use idle home before claiming an earlier gap")
+	machines.zenith = live
+	restart.reconcile(agents, "", Vector2i.ZERO, machines)
+	check(restart.floor_machine(2) == "zenith" and restart.occupant(3, 1) == "first", "reconnect reclaims free floor")
+	restart.reconcile({})
+	check(restart.floor_count == 1 and restart.floor_machine(1) == "", "empty building has no authority")
+	DirAccess.remove_absolute(path)
+
+
+func test_rejoining_machine_cannot_displace_an_idle_replacement() -> void:
+	var seats := Seating.new()
+	var live := {"state":"connected"}
+	seats.reconcile({}, "", Vector2i.ZERO, {"a":live})
+	seats.reconcile({}, "", Vector2i.ZERO, {"z":live})
+	seats.reconcile({}, "", Vector2i.ZERO, {"a":live, "z":live})
+	check(seats.floor_machine(1) == "z" and seats.floor_machine(2) == "a", "idle survivor takes priority over old home")
+	check(seats.floor_machine(0).is_empty() and seats.floor_machine(3).is_empty(), "no authority outside building")
+
+
+func test_reused_idle_floor_belongs_to_latest_owner_after_restart() -> void:
+	var path := "user://reused-%s.json" % OS.get_process_id()
+	var seats := Seating.new()
+	seats.configure(path)
+	var live := {"state":"connected"}
+	seats.reconcile({}, "", Vector2i.ZERO, {"a":live})
+	seats.reconcile({}, "", Vector2i.ZERO, {"z":live})
+	var restart := Seating.new()
+	restart.configure(path)
+	restart.reconcile({}, "", Vector2i.ZERO, {"a":live, "z":live})
+	check(restart.floor_machine(1) == "z", "a stale home cannot reclaim an address since reused")
+	DirAccess.remove_absolute(path)
+
+
+func test_saved_overflow_beats_a_departed_machines_old_home() -> void:
+	var path := "user://overflow-%s.json" % OS.get_process_id()
+	var seats := Seating.new()
+	seats.configure(path)
+	var live := {"state":"connected"}
+	seats.reconcile({}, "", Vector2i.ZERO, {"a":live, "z":live})
+	var agents := {}
+	for i in 4:
+		agents["conv:a:%d" % i] = {"machineId":"a", "workspaceId":str(i)}
+	seats.reconcile(agents, "", Vector2i.ZERO, {"a":live})
+	var restart := Seating.new()
+	restart.configure(path)
+	restart.reconcile(agents, "", Vector2i.ZERO, {"a":live, "z":live})
+	check(restart.occupant(2, 1) == "conv:a:3" and restart.floor_machine(3) == "z", "keep saved overflow before stale home")
+	DirAccess.remove_absolute(path)
+
+
+func test_join_does_not_move_a_reconnected_survivor_to_a_vacated_high_floor() -> void:
+	var seats := Seating.new()
+	var live := {"state":"connected"}
+	var lead := {"conv:z:lead":{"machineId":"z", "workspaceId":"lab"}}
+	seats.reconcile(lead, "", Vector2i.ZERO, {"a":live, "b":live, "c":live, "z":live})
+	check(seats.occupant(4, 1) == "conv:z:lead", "initial high floor")
+	seats.reconcile({})
+	seats.reconcile(lead, "", Vector2i.ZERO, {"z":live})
+	var survivor := seats.location("conv:z:lead")
+	seats.reconcile(lead, "", Vector2i.ZERO, {"a":live, "z":live})
+	check(seats.location("conv:z:lead") == survivor, "a recent vacancy is not a pending startup preference")
+
+
+func test_mixed_preferences_keep_compatible_desks_and_reject_cross_floor_hire() -> void:
+	var path := "user://mixed-%s.json" % OS.get_process_id()
+	var active := {}
+	var agents := {}
+	for pc: String in ["b", "a"]:
+		var key := "conv:%s:lead" % pc
+		agents[key] = {"machineId":pc, "workspaceId":"shared"}
+		active[JSON.stringify([[pc, "shared"], key]).sha256_text()] = 6 if pc == "b" else 2
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify({"active":active}))
+	file.close()
+	var seats := Seating.new()
+	seats.configure(path)
+	seats.reconcile(agents)
+	check(seats.occupant(1, 3) == "conv:a:lead" and seats.occupant(2, 1) == "conv:b:lead", "deterministic conflict resolution")
+	seats.reconcile(agents, "conv:b:lead", Vector2i(1, 12))
+	check(seats.occupant(2, 1) == "conv:b:lead", "receipt cannot claim another machine's empty room")
 	DirAccess.remove_absolute(path)
 
 

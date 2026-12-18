@@ -102,8 +102,9 @@ func mount(session: SessionState, room: Node3D, path := "user://seating.json") -
 
 func _can_drive(machine_id: String) -> bool:
 	var machine: Dictionary = _session.mirror.machines.get(machine_id, {})
-	return not machine_id.strip_edges().is_empty() and machine.get("state") == "connected" \
-		and machine.get("freshness") == "live" and machine.get("drive") == true
+	return not machine_id.strip_edges().is_empty() and machine.get("id", machine_id) == machine_id \
+		and machine.get("state") == "connected" and machine.get("freshness") == "live" \
+		and machine.get("drive") is bool and machine.drive
 
 
 func _live_desk(floor_number: int, desk_number: int) -> bool:
@@ -116,14 +117,13 @@ func _live_desk(floor_number: int, desk_number: int) -> bool:
 func vacancy(floor_number: int, desk_number: int) -> Dictionary:
 	if not _live_desk(floor_number, desk_number) or not seating.occupant(floor_number, desk_number).is_empty():
 		return {}
+	var owner := seating.floor_machine(floor_number)
+	if not _can_drive(owner):
+		return {}
 	var project := seating.room_project(floor_number, desk_number)
-	if project.is_empty():
-		for machine_id: String in _session.mirror.machines:
-			if _can_drive(machine_id):
-				return {"machine_id":"", "workspace_id":""}
-	elif _can_drive(project[0]) and not project[1].strip_edges().is_empty():
-		return {"machine_id":project[0], "workspace_id":project[1]}
-	return {}
+	if not project.is_empty() and (project[0] != owner or project[1].strip_edges().is_empty()):
+		return {}
+	return {"machine_id":owner, "workspace_id":"" if project.is_empty() else project[1]}
 
 
 # The caller correlates confirmation and request ID. Keep only the fields
@@ -135,6 +135,8 @@ func place_hire(floor_number: int, desk_number: int, receipt: Dictionary) -> voi
 		var value: Variant = receipt.get(field)
 		if not value is String or str(value).strip_edges().is_empty():
 			return
+	if receipt.machine_id != seating.floor_machine(floor_number):
+		return
 	_hire = Hire.new()
 	_hire.place = Vector2i(floor_number, desk_number)
 	_hire.machine = receipt.machine_id
@@ -152,7 +154,7 @@ func _hire_key(agents: Dictionary) -> String:
 	var place := hire.place
 	var project := seating.room_project(place.x, place.y)
 	if not _live_desk(place.x, place.y) or not _can_drive(hire.machine) or Time.get_ticks_msec() >= hire.expires \
-		or (not project.is_empty() and project != [hire.machine, hire.workspace]):
+		or seating.floor_machine(place.x) != hire.machine or (not project.is_empty() and project != [hire.machine, hire.workspace]):
 		return ""
 	var candidate := hire.pane_key(agents)
 	var occupant := seating.occupant(place.x, place.y)
@@ -234,7 +236,9 @@ func _refresh() -> void:
 		return
 	var agents := _session.mirror.agents
 	var place_requested := _hire.place if _hire else Vector2i.ZERO
-	seating.reconcile(agents, _hire_key(agents) if _hire else "", place_requested)
+	seating.reconcile(agents, _hire_key(agents) if _hire else "", place_requested, _session.mirror.machines)
+	if _hire and seating.floor_machine(_hire.place.x) != _hire.machine:
+		_hire = null
 	current_floor = mini(current_floor, seating.floor_count)
 	var link := _session.link
 	stale = link.state == SessionState.Link.State.RECONNECTING or link.host_state == "reconnecting" or _session.mirror.needs_snapshot

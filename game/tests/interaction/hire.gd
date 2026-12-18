@@ -3,15 +3,17 @@ extends "res://tests/interaction/rooms.gd"
 const PC := {"state":"connected", "freshness":"live", "drive":true}
 const LEAD := {"key":"a", "machineId":"sky", "workspaceId":"garden", "agentKind":"pi",
 	"paneId":"a", "terminalId":"a", "label":"Atlas", "freshness":"live"}
-const CATALOG := [{"id":"sky", "name":"Sky", "workspaces":[{"id":"lab", "name":"Workshop"},
+const OTHER := {"id":"west", "name":"West", "workspaces":[{"id":"west-only", "name":"Other"}],
+	"agents":[{"kind":"other", "label":"Other"}]}
+const CATALOG := [OTHER, {"id":"sky", "name":"Sky", "workspaces":[{"id":"lab", "name":"Workshop"},
 	{"id":"garden", "name":"Garden"}], "agents":[{"kind":"pi", "label":"Pi"}, {"kind":"codex", "label":"Codex"}]}]
 var loader := Loader.new()
 var card := Card.new()
 
 
-func _live() -> void:
+func _live(machines := {"sky":PC, "west":PC}) -> void:
 	peer.receive({"v":1, "type":"world.snapshot", "rev":session.mirror.rev + 1,
-		"machines":{"sky":PC}, "agents":roster.duplicate(true)})
+		"machines":machines, "agents":roster.duplicate(true)})
 
 
 func _catalog(id: String) -> void:
@@ -72,6 +74,7 @@ func _run() -> void:
 	await _approach()
 	await _project()
 	await _empty_room()
+	_authority()
 	controls.free()
 	await create_timer(.3).timeout
 	print("Vacancy routes, keyboard and mouse hire, cancel, stale, timeouts and receipts passed")
@@ -121,12 +124,11 @@ func _project() -> void:
 	_catalog(str(options.id))
 	await process_frame
 	var choices := controls.hire.find_children("*", "OptionButton", true, false)
-	assert(choices.size() == 3)
-	var machine := choices[0] as OptionButton
-	var workspace := choices[1] as OptionButton
-	assert(machine.disabled and machine.text == "Sky" and workspace.disabled and workspace.text == "Garden")
-	var harness := choices[2] as OptionButton
-	assert(harness.selected == 0, "no implicit harness selection")
+	assert(choices.size() == 2, "machine name is read-only, not a selector")
+	var workspace := choices[0] as OptionButton
+	assert(_shows("Sky") and workspace.disabled and workspace.text == "Garden")
+	var harness := choices[1] as OptionButton
+	assert(harness.selected == 0 and harness.has_focus(), "focus harness without selecting it")
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	assert(harness.get_popup().visible and controls.hire.visible)
 	_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
@@ -186,15 +188,15 @@ func _empty_room() -> void:
 	_catalog(str(peer.frames[-1].id))
 	await process_frame
 	var selectors := controls.hire.find_children("*", "OptionButton", true, false)
-	var workspace := selectors[1] as OptionButton
-	var harness := selectors[2] as OptionButton
+	assert(selectors.size() == 2 and _shows("Sky") and not _shows("West"))
+	var workspace := selectors[0] as OptionButton
+	var harness := selectors[1] as OptionButton
 	var hire: Button
 	for button: Button in controls.hire.find_children("*", "Button", true, false):
 		if button.text == "Hire":
 			hire = button
-	assert(hire.disabled and workspace.disabled and harness.disabled)
-	_pick(1)
-	_tab()
+	assert(workspace.has_focus() and not workspace.disabled and not harness.disabled)
+	assert(workspace.item_count == 3 and harness.item_count == 3, "only sky choices")
 	assert(workspace.selected == 0 and harness.selected == 0 and hire.disabled)
 	_pick(1)
 	_tab()
@@ -211,7 +213,7 @@ func _empty_room() -> void:
 	await process_frame
 	_click(hire.get_global_rect().get_center(), MOUSE_BUTTON_LEFT)
 	var create := peer.frames[-1]
-	assert(create.type == "hire.create" and create.workspace_id == "lab" and create.kind == "pi" and not create.has("first_message"))
+	assert(create.type == "hire.create" and create.machine_id == "sky" and create.workspace_id == "lab" and create.kind == "pi" and not create.has("first_message"))
 	_press(KEY_ESCAPE, JOY_BUTTON_B)
 	_press(KEY_E, JOY_BUTTON_A)
 	_finish()
@@ -233,7 +235,7 @@ func _empty_room() -> void:
 	_catalog(str(peer.frames[-1].id))
 	assert(_shows("in time") and not hire.is_visible_in_tree())
 	_press(KEY_ESCAPE, JOY_BUTTON_B)
-	for outcome: String in ["failed", "wrong pane", "timeout", "queued"]:
+	for outcome: String in ["failed", "wrong pane", "wrong owner", "timeout", "queued"]:
 		_open_desk(4)
 		_catalog(str(peer.frames[-1].id))
 		_pick(1)
@@ -246,7 +248,47 @@ func _empty_room() -> void:
 		match outcome:
 			"failed": result.status = "failed"
 			"wrong pane": result.pane_id = ""
+			"wrong owner": result.machine_id = "west"
 			"timeout": timeout.timeout.emit()
 		peer.receive(result)
 		assert(_shows(outcome if outcome in ["failed", "queued"] else "unknown"))
 		_press(KEY_ESCAPE, JOY_BUTTON_B)
+
+
+func _authority() -> void:
+	_open_desk(12)
+	peer.receive({"v":1, "type":"hire.catalog", "id":peer.frames[-1].id, "machines":[OTHER]})
+	assert(_shows("No agents") and not root.gui_get_focus_owner() is OptionButton, "no fallback to west")
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	_open_desk(12)
+	var unsafe: Dictionary = CATALOG[1].duplicate(true)
+	unsafe.name = "private/path"
+	peer.receive({"v":1, "type":"hire.catalog", "id":peer.frames[-1].id, "machines":[unsafe]})
+	assert(not _shows("private/path"))
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	for stage: String in ["catalog", "submit", "open"]:
+		_open_desk(12)
+		var options := peer.frames[-1]
+		if stage == "catalog":
+			session.mirror.machines.erase("sky")
+			_catalog(str(options.id))
+		else:
+			_catalog(str(options.id))
+			_pick(1)
+			_tab()
+			_pick(1)
+			_tab()
+			_tab()
+			if stage == "submit":
+				session.mirror.machines.sky = PC.merged({"freshness":"stale"}, true)
+				_press(KEY_ENTER, JOY_BUTTON_A)
+			else:
+				_live({"west":PC})
+		assert(not controls.hire.visible and peer.frames[-1] == options, "revoked at " + stage)
+		_live()
+	roster.clear()
+	_live({"sky":PC})
+	_open_desk(12)
+	_catalog(str(peer.frames[-1].id))
+	_live({"replacement":PC})
+	assert(loader.binder.seating.floor_machine(1) == "replacement" and not controls.hire.visible, "floor changed under dialog")

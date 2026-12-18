@@ -125,7 +125,7 @@ func test_project_rooms_restore_by_key_without_watching() -> void:
 	var path := "user://test-%s.json" % OS.get_process_id()
 	var agents := {}
 	for i in 13:
-		var pc := "east" if i < 8 else "west"
+		var pc := "east" if i < 12 else "west"
 		var key := "conv:%s:%02d" % [pc, i]
 		agents[key] = {"key":key, "machineId":pc, "label":"Desk %d" % i, "workspaceId":"private%d" % floori(i / 4.0),
 			"workspaceLabel":"Project %d" % floori(i / 4.0), "attention":"working"}
