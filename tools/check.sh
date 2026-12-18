@@ -39,7 +39,15 @@ case ${1:-all} in
         summary=$(tools/perf.sh --preset high --res 2560x1440 --path arrival | tail -1)
         tools/perf-compare.sh review/perf/budgets.yaml "$summary"
         ;;
+    terminal)
+        bun test --cwd companion test/ovis/observe.test.ts
+        bun test --cwd companion test/terminal
+        tools/godot-test.sh game/tests/terminal
+        tools/integration.sh terminal-focus
+        tools/legibility.sh fixtures/agents
+        tools/latency-trace.sh
+        ;;
     game) check_game ;;
     companion) check_companion ;;
-    *) echo 'Usage: tools/check.sh {foundation|game|companion|assets|review|perf-portability|all}' >&2; exit 2 ;;
+    *) echo 'Usage: tools/check.sh {foundation|game|companion|assets|review|perf-portability|terminal|all}' >&2; exit 2 ;;
 esac

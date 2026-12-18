@@ -1,0 +1,92 @@
+import { createHttpTransport, OvisChannel, type HttpTransportOptions } from "@ovis/sdk/core";
+import { wsEventsPath } from "@ovis/protocol/machines";
+
+interface Screen {
+  geometry(cols: number, rows: number): void;
+  parse(data: string): void;
+  clear(message?: string): void;
+}
+
+// A channel belongs to exactly one attachment. No frames survive its connection.
+export function observePane(config: HttpTransportOptions, target: { machineId: string; paneId: string }, screen: Screen) {
+  const transport = createHttpTransport(config);
+  const path = wsEventsPath(target.machineId);
+  const pane_id = target.paneId;
+  let channel: OvisChannel | undefined;
+  let attached = false;
+  let timer: ReturnType<typeof setTimeout>;
+  let slow = -Infinity;
+
+  function stop(message?: string) {
+    clearTimeout(timer);
+    const old = channel;
+    channel = undefined;
+    try {
+      if (attached) old?.send({ type: "detach", pane_id });
+    } catch { /* Transport already gone. */ }
+    attached = false;
+    old?.dispose();
+    screen.clear(message);
+  }
+  const unavailable = () => stop("Terminal view unavailable");
+
+  function open() {
+    let grid = { cols: 120, rows: 36 };
+    let sized = false;
+    let requested = false;
+    timer = setTimeout(unavailable, 3000);
+    try {
+      const socket = channel = new OvisChannel(transport, path);
+      socket.subscribe({
+        opened() {
+          requested = true;
+          try { if (!socket.setRole("observe")) unavailable(); } catch { unavailable(); }
+        },
+        frame(frame) {
+          try {
+            if (frame.type === "error") return unavailable();
+            if (frame.type === "snapshot") {
+              grid = frame.snapshot.panes.find(p => p.pane_id === pane_id)?.grid ?? grid;
+            }
+            if (frame.type === "role-ack") {
+              if (!requested || frame.mode !== "observe") return unavailable();
+              if (attached) return;
+              clearTimeout(timer);
+              attached = true;
+              if (!socket.send({ type: "attach", pane_id, cols: grid.cols, rows: grid.rows, flow_control: "ack" })) unavailable();
+            }
+            if (!attached || !("pane_id" in frame) || frame.pane_id !== pane_id) return;
+            switch (frame.type) {
+              case "pane-exited": case "pty-exit": return stop("Terminal closed");
+              case "pane-geometry":
+                // An explicit fit grant is controller-only even after a role ack.
+                if (frame.windows_fit && frame.fixed === false) return unavailable();
+                screen.geometry(frame.cols, frame.rows);
+                sized = true;
+                break;
+              case "pty-data": {
+                if (!sized || frame.zstd !== undefined) return unavailable();
+                screen.parse(frame.data);
+                const flow = frame.flow;
+                if (flow && channel === socket && !socket.send({ type: "pty-ack", pane_id,
+                  stream_id: flow.stream_id, offset: flow.offset })) unavailable();
+                break;
+              }
+            }
+          } catch { unavailable(); }
+        },
+        closed(code) {
+          const now = performance.now();
+          if (code === 4008) {
+            if (now - slow < 60000) return stop("Terminal too busy to show");
+            slow = now;
+          }
+          stop();
+          timer = setTimeout(open, 1000);
+        },
+      });
+    } catch { unavailable(); }
+  }
+  open();
+  return () => stop();
+}

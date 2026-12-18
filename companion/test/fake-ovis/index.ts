@@ -12,7 +12,9 @@ interface Connection {
 }
 type Socket = ServerWebSocket<Connection>;
 
-export async function startFakeOvis(input: string | Scenario, options: { requireToken?: boolean; finishes?: unknown[] } = {}) {
+export async function startFakeOvis(input: string | Scenario, options: {
+  requireToken?: boolean; finishes?: unknown[]; manualRole?: boolean; geometry?: { cols: number; rows: number };
+} = {}) {
   const scenario = typeof input === "string" ? await loadScenario(input) : input;
   const token = options.requireToken ? crypto.randomUUID() : undefined;
   const log = { seen: [] as unknown[], requests: [] as string[], frames: [] as ClientMessage[], sent: [] as ServerMessage[] };
@@ -145,7 +147,10 @@ export async function startFakeOvis(input: string | Scenario, options: { require
     websocket: {
       data: {} as Connection,
       open(ws) {
-        ws.data.terminal = new Terminal(frame => send(ws, frame), () => ws.close(4008, "slow consumer"));
+        ws.data.terminal = new Terminal(frame => {
+          if (frame.type === "role-ack" && options.manualRole) return;
+          send(ws, frame.type === "pane-geometry" ? { ...frame, ...options.geometry } : frame);
+        }, () => ws.close(4008, "slow consumer"));
         sockets.add(ws);
         send(ws, { type: "features", features, connection: ws.data.id });
         send(ws, { type: "snapshot", snapshot: roster, features, connection: ws.data.id });
@@ -180,5 +185,7 @@ export async function startFakeOvis(input: string | Scenario, options: { require
       close(ws) { sockets.delete(ws); },
     },
   });
-  return { url: server.url.origin, token, log, advance, close: () => server.stop(true) };
+  return { url: server.url.origin, token, log, advance, emit, drop(code: number) {
+    for (const ws of sockets) ws.close(code);
+  }, close: () => server.stop(true) };
 }

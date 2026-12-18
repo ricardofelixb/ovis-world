@@ -3,7 +3,7 @@ import type { ServerWebSocket } from "bun";
 export type Send = (message: { type: string; [field: string]: unknown }) => void;
 type Exit = "bye" | "lost" | "incompatible";
 
-export function startIpc(open: (send: Send, signal: AbortSignal) => () => void,
+export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => boolean) => () => void,
   focus?: (agentKey: string | null) => void, seen?: (agentKey: string, finish: unknown) => void) {
   let focused: string | null = null;
   const token = crypto.getRandomValues(new Uint8Array(32)).toHex();
@@ -64,7 +64,7 @@ export function startIpc(open: (send: Send, signal: AbortSignal) => () => void,
           clearTimeout(deadline);
           lastBeat = performance.now();
           send({ type: "welcome", protocol: "ovis-world-ipc", major: 1, minor: 0 });
-          resync = open(send, host.signal);
+          resync = open(send, host.signal, () => ws.getBufferedAmount() > 0);
           return;
         }
         if (msg?.v !== 1) return ws.close(1008);

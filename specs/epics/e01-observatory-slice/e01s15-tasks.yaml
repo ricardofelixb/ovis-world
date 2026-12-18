@@ -11,7 +11,7 @@ tasks:
     description: "Observe-role attach module (no watch dependency)"
     verify: "bun test --cwd companion test/ovis/observe.test.ts"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ovis-integration, terminal]
@@ -19,7 +19,7 @@ tasks:
     description: "VT parse, ack after parse and coalescing"
     verify: "bun test --cwd companion test/terminal"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ovis-integration, terminal]
@@ -27,7 +27,7 @@ tasks:
     description: "Terminal renderer in Godot"
     verify: "tools/godot-test.sh game/tests/terminal"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [ovis-integration, terminal]
@@ -35,7 +35,7 @@ tasks:
     description: "Focus lifecycle with detach on blur"
     verify: "tools/integration.sh terminal-focus"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ovis-integration, terminal]
@@ -43,7 +43,7 @@ tasks:
     description: "OCR legibility"
     verify: "tools/legibility.sh fixtures/agents"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [ovis-integration, terminal]
@@ -51,7 +51,7 @@ tasks:
     description: "Streaming latency"
     verify: "tools/latency-trace.sh"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [ovis-integration, terminal]
@@ -59,7 +59,7 @@ tasks:
     description: "Agent legibility inspection record"
     verify: "tools/review-check.sh review/approvals/e01s15-legibility.yaml"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [ovis-integration, terminal]
@@ -67,7 +67,7 @@ tasks:
     description: "Live read-only view record"
     verify: "tools/review-check.sh review/approvals/e01s15-live-view.yaml"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ovis-integration, terminal]

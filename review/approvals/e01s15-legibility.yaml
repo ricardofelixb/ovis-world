@@ -1,0 +1,33 @@
+reviewer: {id: terminal-display-f6d5cd, model: gpt-6.3-astra}
+reviewer_kind: agent
+evidence_kind: agent-inspection
+kind: legibility
+suite: legibility
+verdict: approved
+graybox: false
+checklist:
+  readable_at_guest_stool_without_zoom: true
+  monitor_edges_and_lines_unclipped: true
+  day_and_night_ocr_at_least_99_percent: true
+notes: >-
+  Synthetic fixtures only. At 1920x1080 High the warm headings and pale body remain distinct
+  in both lighting states. The periods, slashes and indentation in the review list are readable.
+  tools/legibility.sh fixtures/agents reported 100.00% for build.txt (1) and review.txt (2),
+  both day and night, after whitespace normalization. The OCR crop and resampling are for
+  Tesseract only, not for these full-frame images.
+inspected: >-
+  Four native frames below plus the idle sibling at the same resolution. The fake hc host
+  fed a 120x36 grid through the companion and Godot at 14d5b51. The guest camera
+  looked at the bound HeroDesk in assembled Meridian, with clear day and night lighting.
+not_inspected: >-
+  No private sessions, live hosts or real terminal content. This inspection does not
+  cover other resolutions or wider grids.
+evidence:
+  - path: review/baselines/legibility/1-day.png
+    sha256: a0dbaab0c31e5582e499115b52ef5c675b94b613cfd067a919abf80aa148063b
+  - path: review/baselines/legibility/1-night.png
+    sha256: d5d46a871036f9576e21ad23a346c7b7c488b3f2d30577ba080cf28b4735d13a
+  - path: review/baselines/legibility/2-day.png
+    sha256: f71fa52af5d16387ccd9b95b8f22455a8b72e153fcd4da9ab54ffb0ab91027c6
+  - path: review/baselines/legibility/2-night.png
+    sha256: d681dc26d17c7fa579eadec94169e84f311043ba3376bbcd74c729f8231d2062

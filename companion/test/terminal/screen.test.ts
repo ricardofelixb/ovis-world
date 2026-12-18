@@ -1,0 +1,68 @@
+import { expect, test } from "bun:test";
+import assert from "node:assert/strict";
+import { TerminalScreen, type ScreenFrame } from "../../src/terminal/screen";
+
+test("Ghostty resolves split VT, colours, wide graphemes, cursor-only moves and geometry", async () => {
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("desk", m => frames.push(m));
+  screen.geometry(200, 50);
+  expect(frames).toBeEmpty();
+  screen.parse("\x1b[1;3;4;7;38;2;18;");
+  screen.parse("52;86m星A\x1b[0m");
+  await Bun.sleep(60);
+  const grid = frames[0];
+  assert(grid?.type === "desk.terminal.grid");
+  expect(grid).toMatchObject({ type: "desk.terminal.grid", agent_key: "desk", cols: 200, rows: 50, seq: 1,
+    cursor: { visible: true, x: 3, y: 0 } });
+  expect(grid.cells).toHaveLength(10000);
+  expect(grid.cells[0]).toMatchObject({ text: "星", width: 2, fg: 0x123456, flags: 275 });
+  expect(grid.cells[1]!.width).toBe(0);
+  expect(grid.cells[2]!.text).toBe("A");
+  screen.parse("\x1b[3;8HX");
+  await Bun.sleep(55);
+  const patch = frames[1];
+  assert(patch?.type === "desk.terminal.rows");
+  expect(patch.rows.map(r => r.index)).toEqual([2]);
+  expect(patch.rows[0]!.cells[7]!.text).toBe("X");
+  screen.parse("\x1b[H");
+  await Bun.sleep(55);
+  expect(frames[2]).toMatchObject({ type: "desk.terminal.rows", cursor: { x: 0, y: 0 } });
+  screen.geometry(100, 40);
+  await Bun.sleep(55);
+  expect(frames[3]).toMatchObject({ type: "desk.terminal.grid", cols: 100, rows: 40 });
+  screen.clear();
+});
+
+test("a 2 MB/s burst skips blocked pictures but never drops bytes or exceeds 30 Hz", async () => {
+  const times: number[] = [];
+  let blocked = true;
+  let cells: { text: string }[] = [];
+  const screen = new TerminalScreen("desk", m => {
+    if (m.type === "desk.terminal.status") return;
+    times.push(performance.now());
+    if (m.type === "desk.terminal.grid") cells = m.cells;
+    else for (const row of m.rows) cells.splice(row.index * 120, 120, ...row.cells);
+  }, () => blocked);
+  screen.geometry(120, 36);
+  const line = "\r" + "#".repeat(99);
+  const chunk = line.repeat(200);
+  const start = performance.now();
+  const cpu = process.cpuUsage();
+  for (let i = 0; i < 100; i++) {
+    if (i === 10) { expect(times).toBeEmpty(); blocked = false; }
+    screen.parse(chunk + `\x1b[2;1H${i}\x1b[H`);
+    await Bun.sleep(Math.max(0, start + (i + 1) * 10 - performance.now()));
+  }
+  await Bun.sleep(60);
+  const { user, system } = process.cpuUsage(cpu);
+  console.log(`2 MB burst: ${(user + system) / 10000}% core, ${times.length} pictures`);
+  expect(times.length).toBeLessThanOrEqual(30);
+  expect(times.length).toBeGreaterThan(1);
+  expect(cells.slice(120, 122).map(c => c.text).join("")).toBe("99");
+  expect(cells.slice(0, 99).map(c => c.text).join("")).toBe("#".repeat(99));
+  screen.parse("sensitive");
+  screen.clear();
+  const count = times.length;
+  await Bun.sleep(55);
+  expect(times.length).toBe(count);
+});
