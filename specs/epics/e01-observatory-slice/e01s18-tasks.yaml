@@ -67,7 +67,7 @@ tasks:
     description: "Agent-run first live exchange record"
     verify: "tools/review-check.sh review/approvals/e01s18-live-send.yaml"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [voice, ovis-integration, safety]
