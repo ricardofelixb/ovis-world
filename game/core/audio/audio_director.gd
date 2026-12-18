@@ -203,7 +203,7 @@ func _terminal(frame: Dictionary) -> void:
 	var agent: Dictionary = _session.mirror.agents.get(key, {})
 	var working: bool = agent.get("attention") == "working" and not agent.get("needsYou", false)
 	if _keys.stroke(frame) and working and agent.get("freshness", "live") == "live":
-		_play("key_%d" % randi_range(1, 4))
+		_play("key_%d" % randi_range(1, 4), "", key)
 
 
 func _transition(key: String, before: Dictionary, agent: Dictionary) -> void:
