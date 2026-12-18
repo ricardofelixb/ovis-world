@@ -1,12 +1,11 @@
-import { homedir } from "node:os";
+import { configDirectory } from "../platform/config";
 import { join } from "node:path";
 import { createHttpTransport, createNativeClient, isOvisError, type HttpTransportOptions } from "@ovis/sdk/core";
 
 type Environment = Record<string, string | undefined>;
 
 export async function configuredHost(env: Environment = process.env): Promise<HttpTransportOptions> {
-  const dir = env.XDG_CONFIG_HOME || (process.platform === "win32" && env.APPDATA)
-    || join(homedir(), process.platform === "darwin" ? "Library/Application Support" : ".config");
+  const dir = configDirectory(env);
   const file = Bun.file(join(dir, "ovis-world/config.json"));
   if (!await file.exists()) throw new Error("Ovis URL not configured");
   const { url, token_env } = await file.json();

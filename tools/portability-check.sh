@@ -50,7 +50,10 @@ if '--exports' not in sys.argv:
                     continue
                 if not platform and native.search(line):
                     errors.append(f'OS-specific code outside platform: {file}:{number}')
-                if base.name == 'game' and resource.search(line):
+                # Launcher tests exercise synthetic install locations, not game resources.
+                fixture = (file.is_relative_to('game/tests/platform') and
+                           'Launcher.executable(' in line and 'res://' not in line)
+                if base.name == 'game' and not fixture and resource.search(line):
                     errors.append(f'nonportable resource path: {file}:{number}')
 for error in errors:
     print(error, file=sys.stderr)

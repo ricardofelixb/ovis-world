@@ -43,7 +43,7 @@ tasks:
     description: "OS code isolation and companion cross builds"
     verify: "tools/portability-check.sh"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [performance, portability]
