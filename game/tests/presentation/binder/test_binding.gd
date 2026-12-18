@@ -33,6 +33,8 @@ func test_project_rooms_restore_by_key_without_watching() -> void:
 		for n in 3:
 			var sign := room.get_node("room_sign_%d" % (n + 1)) as Label3D
 			check("PROJECT %d" % n in sign.text.to_upper() and not "PRIVATE" in sign.text, "project per room")
+			check(sign.scale.is_equal_approx(Vector3.ONE), "fitting the title must not shrink the sign or its address")
+			check(ThemeDB.fallback_font.get_string_size(sign.text, HORIZONTAL_ALIGNMENT_LEFT, -1, sign.font_size).x * sign.pixel_size < 2.4, "title inside rim")
 		check(str(second.get_node("Terminal/Idle").get("project")) == "PROJECT 0", "project on idle glass")
 		binder.travel(2)
 		check(binder.desk_for_agent("conv:west:12") != null and binder.desk_for_agent(key) == null, "reuse only active floor")

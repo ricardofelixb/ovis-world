@@ -40,6 +40,8 @@ func _run() -> void:
 		var parent: Dictionary = roster.lead08
 		roster[key] = parent.merged({"key":key, "label":key, "parentKey":"lead08", "helper":true,
 			"attention":"done", "finish":{"turn":1}}, true)
+	roster.scout = {"key":"scout", "machineId":"m", "helper":true, "parentKey":"lead00",
+		"agentKind":"pi", "label":"Terminal", "freshness":"live"}
 	_snapshot()
 	for frame in 6:
 		await physics_frame
@@ -48,11 +50,26 @@ func _run() -> void:
 		controls.advance(1.0 / 60)
 	var eye := controls.walk.eye
 	var panel := loader.world.get_node("lift_panel") as Node3D
+	for key: Key in [KEY_E, KEY_ENTER]:
+		controls.pointer.select(null)
+		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+		controls.advance(.016)
+		assert(controls.pointer.current.key == "scout" and eye.global_position.distance_to(controls.pointer.current.bounds.get_center()) > 8)
+		_cursor(true, "E · Observe pi")
+		_press(key, JOY_BUTTON_A)
+		assert(controls.walk.moving and controls._goal.key == "scout")
+		if key == KEY_E:
+			_press(KEY_ESCAPE, JOY_BUTTON_B)
+	# Once walking, E follows gaze again, even if Tab started the approach.
+	_motion(Vector2.ONE)
 	_aim_at(panel)
 	_cursor(true, "E · Choose floor")
+	roster.erase("scout")
 	_press(KEY_E, JOY_BUTTON_A)
 	_finish()
 	assert(controls.picker.visible and "GARDEN 3" in controls.picker._floors[1][0])
+	_snapshot()
 	_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	assert(binder.current_floor == 2 and controls.pointer.targets[0].key == "lead12")
