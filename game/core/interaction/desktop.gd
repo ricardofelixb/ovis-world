@@ -200,13 +200,13 @@ func _arrived() -> void:
 	if not _goal:
 		return
 	pointer.select(_goal)
+	# Free look may have turned away during the approach. Face the rows for browsing.
+	_aim = _rows if _goal == _rows else null
 	if _goal == _panel:
-		_aim = null
 		_card.show()
 	else:
 		pointer.focus(_goal)
 		if _goal == _desk:
-			_aim = null
 			walk.sit(_seat, _session.desk_agent_key)
 			terminal.begin()
 	_goal = null
