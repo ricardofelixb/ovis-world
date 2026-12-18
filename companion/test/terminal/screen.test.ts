@@ -33,6 +33,38 @@ test("Ghostty resolves split VT, colours, wide graphemes, cursor-only moves and 
   screen.clear();
 });
 
+test("wheel uses local history and Ghostty encodes the active agent's keyboard modes", async () => {
+  const cells: { text: string }[] = [];
+  const screen = new TerminalScreen("desk", m => {
+    if (m.type === "desk.terminal.grid") cells.splice(0, cells.length, ...m.cells);
+    if (m.type === "desk.terminal.rows") for (const row of m.rows) cells.splice(row.index * 8, 8, ...row.cells);
+  });
+  screen.geometry(8, 2);
+  screen.parse("a\r\nb\r\nc\r\nd\r\ne");
+  for (const [lines, top] of [[99, "a"], [-1, "b"], [0, "d"]] as const) {
+    screen.scroll(lines);
+    await Bun.sleep(55);
+    expect(cells[0]?.text).toBe(top);
+  }
+  const key = (key: string, text = "", shift = false, ctrl = false, alt = false) =>
+    screen.encode({ key, text, shift, ctrl, alt });
+  expect(key("", "星🌠")).toBe("星🌠");
+  expect(key("Enter")).toBe("\r");
+  expect(key("Enter", "", true)).toBe("\x1b\r");
+  expect(key("Up")).toBe("\x1b[A");
+  screen.parse("\x1b[?1h");
+  expect(key("Up")).toBe("\x1bOA");
+  expect(key("Tab", "", true)).toBe("\x1b[Z");
+  expect(key("C", "", false, true)).toBe("\x03");
+  expect(key("b", "", false, false, true)).toBe("\x1bb");
+  expect(key("Backspace", "", false, true)).toBe("\x17");
+  for (const bad of ["Enter\r", "\x1b[A", "\t", "\ud800", "\u2028"]) expect(key("", bad)).toBeUndefined();
+  for (const bad of ["constructor", "F1", "x", "", "\r"]) expect(key(bad)).toBeUndefined();
+  expect(key("Enter", "a")).toBeUndefined();
+  screen.clear();
+  expect(key("Enter")).toBeUndefined();
+});
+
 test("a 2 MB/s burst skips blocked pictures but never drops bytes or exceeds 30 Hz", async () => {
   const times: number[] = [];
   let blocked = true;
