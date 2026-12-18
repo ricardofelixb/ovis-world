@@ -1,5 +1,7 @@
 extends "res://tests/interaction/audio_fixture.gd"
 
+const Atmosphere = preload("res://worlds/meridian/atmosphere.gd")
+
 
 func _initialize() -> void:
 	_run.call_deferred()
@@ -11,6 +13,8 @@ func _run() -> void:
 	controls.advance(2.3)
 	controls.advance(1.5)
 	assert(events == ["lift_chime"])
+	assert("[Lift chime]" in controls.feedback._caption.text)
+	_check_playback()
 	events.clear()
 	update("a", {"changedAt":1})
 	assert(events.is_empty(), "idle, snapshots and ages must be silent")
@@ -60,3 +64,17 @@ func _run() -> void:
 	update("a", {"needsYou":true})
 	assert(events.size() == 1, "stale activity")
 	quit()
+
+
+func _check_playback() -> void:
+	controls.walk.footstep.emit("oak")
+	controls.feedback.hover()
+	var sky := room.get_node("Atmosphere") as Atmosphere
+	sky.weather.lightning.emit()
+	controls.audio._process(841) # Beyond the longest train interval.
+	var rendering := DisplayServer.get_name() != "headless" or not Engine.get_write_movie_path().is_empty()
+	for player: AudioStreamPlayer3D in controls.audio.find_children("*", "AudioStreamPlayer3D", false, false):
+		var triggered := player.bus in [&"Ambience", &"Glass"] or player.name == &"lift_chime"
+		assert(player.has_stream_playback() == (rendering and triggered), str(player.name))
+	for player: AudioStreamPlayer in controls.feedback.find_children("*", "AudioStreamPlayer", false, false):
+		assert(player.has_stream_playback() == rendering, "hover and footstep playback")
