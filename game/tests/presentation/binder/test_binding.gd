@@ -5,6 +5,44 @@ const SessionState = preload("res://core/session.gd")
 const Room = preload("res://worlds/meridian/meridian.tscn")
 
 
+func test_directory_names_idle_machines_and_numbers_their_overflow_separately() -> void:
+	var session := SessionState.new()
+	var room := Room.instantiate() as Node3D
+	(Engine.get_main_loop() as SceneTree).root.add_child(room)
+	var binder := Binder.new()
+	room.add_child(binder)
+	binder.mount(session, room, "")
+	var east := {"state":"connected", "name":"Sky"}
+	var west := {"state":"connected", "name":"Orchard"}
+	var agents := {}
+	var snapshot := {"type":"world.snapshot", "rev":1, "agents":agents, "machines":{"east":east, "west":west}}
+	session.mirror.apply(snapshot)
+	check(binder.floors.size() == 2 and binder.floors[0].machine == "Sky" and binder.floors[1].machine == "Orchard", "name both idle floors")
+	for entry in binder.floors:
+		check(entry.rooms == PackedStringArray(["", "", ""]) and entry.part.is_empty(), "three vacancies without an overflow badge")
+	for unsafe: Variant in [null, " ", "east", "/private/path", "bad\nname"]:
+		east.name = unsafe
+		session.mirror.apply(snapshot)
+		check(binder.floors[0].machine == "Machine", "do not expose unsafe names or substitute IDs")
+	east.name = "Observatory"
+	session.mirror.apply(snapshot)
+	check(binder.floors[0].machine == "Observatory", "follow a rename without any leads")
+	for pc: String in ["east", "west"]:
+		for i in 4:
+			var key := "%s-%d" % [pc, i]
+			agents[key] = {"key":key, "machineId":pc, "workspaceId":key, "workspaceLabel":"Project %d" % i}
+	session.mirror.apply(snapshot)
+	check(binder.floors.size() == 4, "both machines overflow")
+	for i in 4:
+		var entry := binder.floors[i]
+		check(entry.machine == ("Observatory" if i % 2 == 0 else "Orchard"), "owner follows the physical address")
+		check(entry.part == ("1 of 2" if i < 2 else "2 of 2"), "count within each machine")
+		var rooms := ["Project 0", "Project 1", "Project 2"] if i < 2 else ["Project 3", "", ""]
+		check(entry.rooms == PackedStringArray(rooms), "workspaces match A, B and C on this floor")
+	room.free()
+	session.free()
+
+
 func test_room_sign_tracks_only_the_current_workspace() -> void:
 	var session := SessionState.new()
 	var room := Room.instantiate() as Node3D
@@ -18,7 +56,7 @@ func test_room_sign_tracks_only_the_current_workspace() -> void:
 	var snapshot := {"type":"world.snapshot", "rev":1, "agents":{"lead":lead}, "machines":{"pc-id":{"name":"Sky"}}}
 	session.mirror.apply(snapshot)
 	check(sign.text == "North Star", "only the workspace name on the sign")
-	check(binder.floors[0] == PackedStringArray(["NORTH STAR / SKY", "Vacant", "Vacant"]), "picker keeps machine names")
+	check(binder.floors[0].machine == "Sky" and binder.floors[0].rooms == PackedStringArray(["North Star", "", ""]), "one machine above the rooms")
 	check([glass.project, glass.machine] == ["NORTH STAR", "SKY"], "desk keeps machine name")
 	var size := sign.pixel_size
 	lead.workspaceLabel = "WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW0042"
@@ -29,7 +67,7 @@ func test_room_sign_tracks_only_the_current_workspace() -> void:
 	session.mirror.apply(snapshot)
 	check(sign.text == "Garden" and is_equal_approx(sign.pixel_size, size), "rename restores full size")
 	session.link.receive({"v":1, "type":"link.state", "state":"reconnecting"})
-	check(sign.text == "Workspace" and binder.floors[0][0] == "WORKSPACE / SKY" and glass.project == "WORKSPACE", "hide stale workspace")
+	check(sign.text == "Workspace" and binder.floors[0].rooms[0] == "Workspace" and binder.floors[0].machine == "Sky" and glass.project == "WORKSPACE", "hide stale workspace")
 	session.link.receive({"v":1, "type":"link.state", "state":"connected"})
 	check(sign.text == "Garden", "recover after reconnect")
 	for label: Variant in [null, "private", "/private/path"]:
@@ -38,7 +76,7 @@ func test_room_sign_tracks_only_the_current_workspace() -> void:
 		check(sign.text == "Workspace", "never substitute an ID, path or machine for a missing name")
 	snapshot.agents = {}
 	session.mirror.apply(snapshot)
-	check(sign.text == "Vacant" and binder.floors[0][0] == "Vacant", "clear the last workspace")
+	check(sign.text == "Vacant" and binder.floors[0].rooms[0].is_empty(), "clear the last workspace")
 	room.free()
 	session.free()
 
