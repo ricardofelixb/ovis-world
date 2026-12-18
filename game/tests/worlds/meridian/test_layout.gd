@@ -27,7 +27,12 @@ func test_twelve_full_size_stations_from_the_landing() -> void:
 	var frames: Array[Transform3D] = []
 	for index in range(1, 4):
 		var sign := room.find_child("room_sign_%d" % index, true, false) as Label3D
-		check(sign and not sign.text.is_empty(), "Named entrance %d" % index)
+		check(sign and sign.text == "Vacant", "Vacant entrance %d before mounting" % index)
+		check(sign.find_children("*", "Label3D", true, false).is_empty(), "No second line on entrance %d" % index)
+		var plaque := sign.get_node("Plaque") as MeshInstance3D
+		check(is_zero_approx(plaque.position.x) and is_zero_approx(plaque.position.y) and
+			sign.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER and sign.vertical_alignment == VERTICAL_ALIGNMENT_CENTER,
+			"Center the inscription on the plaque")
 	for i in slots.size():
 		var slot := slots[i] as Marker3D
 		check(i == 0 or slot.name == "desk_slot_%02d" % (i + 1), "Stable order at %s" % slot.name)
@@ -45,6 +50,8 @@ func test_twelve_full_size_stations_from_the_landing() -> void:
 	view.own_world_3d = true
 	(Engine.get_main_loop() as SceneTree).root.add_child(view)
 	view.add_child(room)
+	for sign: Label3D in room.find_children("room_sign_*", "Label3D", false, false):
+		check(sign.text == "Vacant", "Loading must not invent room names")
 	var space := room.get_world_3d().direct_space_state
 	var walker := PhysicsShapeQueryParameters3D.new()
 	var capsule := CapsuleShape3D.new()

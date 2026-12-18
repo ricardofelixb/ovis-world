@@ -92,19 +92,16 @@ position = Vector3(1.85, 1.53, 5.28)
 rotation_degrees = Vector3(0, 180, 0)
 
 [node name="room_sign_1" parent="." instance=ExtResource("placard")]
-position = Vector3(7.7, 2.735, 3.546)
+position = Vector3(7.7, 2.685, 3.546)
 rotation_degrees = Vector3(0, -32, 0)
-text = "Team Room"
 
 [node name="room_sign_2" parent="." instance=ExtResource("placard")]
-position = Vector3(-7.5, 2.735, 3.546)
+position = Vector3(-7.5, 2.685, 3.546)
 rotation_degrees = Vector3(0, 42, 0)
-text = "Glass Studio"
 
 [node name="room_sign_3" parent="." instance=ExtResource("placard")]
-position = Vector3(-18.454, 2.735, 3.5)
+position = Vector3(-18.454, 2.685, 3.5)
 rotation_degrees = Vector3(0, 90, 0)
-text = "Library"
 
 [node name="sound_zone_lobby" type="Marker3D" parent="."]
 position = Vector3(0, 1.65, 4)

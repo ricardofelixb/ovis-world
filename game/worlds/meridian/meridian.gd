@@ -18,9 +18,6 @@ func _init() -> void:
 
 
 func _ready() -> void:
-	for i in 3:
-		var address := get_node("room_sign_%d/Address" % (i + 1)) as Label3D
-		address.text = "%02d   —   %02d" % [i * 4 + 1, i * 4 + 4]
 	# The reading bay has the original key light. Other pendants use a short,
 	# shadowless pool; the desk lamps supply contact shadows up close.
 	for station: Vector3 in Floor.STATIONS.slice(1):
