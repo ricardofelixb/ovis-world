@@ -3,6 +3,7 @@ extends RefCounted
 const ROOM := 4
 const DESKS := 3 * ROOM
 const SPARE_FLOORS := 2
+const RECENT_LIMIT := 256
 
 var floor_count := 1
 var _slots: Dictionary[String, int] = {}
@@ -11,6 +12,7 @@ var _leads: Dictionary[String, String] = {}
 var _helpers: Dictionary[String, Array] = {}
 var _projects: Dictionary[String, Array] = {}
 var _rooms: Dictionary[int, Array] = {}
+var _recent: Dictionary[Array, int] = {}
 
 
 func reconcile(agents: Dictionary) -> void:
@@ -20,9 +22,11 @@ func reconcile(agents: Dictionary) -> void:
 	var keys := agents.keys()
 	keys.sort()
 	for key: String in keys:
+		var row: Dictionary = agents[key]
+		if key.is_empty() or row.get("freshness", "live") != "live":
+			continue
 		var lead := _resolve(key, agents)
 		if key == lead:
-			var row: Dictionary = agents[key]
 			projects[key] = [row.get("machineId", ""), row.get("workspaceId") if row.get("workspaceId") else ""]
 		else:
 			var group: Array = _helpers.get_or_add(lead, [])
@@ -34,6 +38,9 @@ func reconcile(agents: Dictionary) -> void:
 func _allocate(projects: Dictionary[String, Array]) -> void:
 	var previous := _slots
 	var old_projects := _projects
+	for key in old_projects:
+		if projects.get(key) != old_projects[key]:
+			_recent[[key, old_projects[key]]] = previous[key]
 	_projects = projects
 	_slots = {}
 	_occupants.clear()
@@ -50,7 +57,17 @@ func _allocate(projects: Dictionary[String, Array]) -> void:
 	for key in projects:
 		if old_projects.get(key) == projects[key] and previous[key] < capacity:
 			_seat(key, previous[key])
+	for key in projects:
+		var identity := [key, projects[key]]
+		if not _recent.has(identity):
+			continue
+		var slot := _recent[identity]
+		_recent.erase(identity)
+		if slot < capacity and not _occupants.has(slot) and _rooms.get(slot - slot % ROOM, projects[key]) == projects[key]:
+			_seat(key, slot)
 	_fill_rooms()
+	for identity: Array in _recent.keys().slice(0, maxi(0, _recent.size() - RECENT_LIMIT)):
+		_recent.erase(identity)
 
 
 func _fill_rooms() -> void:
@@ -86,10 +103,10 @@ func _resolve(key: String, agents: Dictionary) -> String:
 		path[key] = path.size()
 		var row: Dictionary = agents[key]
 		var parent: Variant = row.get("parentKey")
-		if not parent is String or not agents.has(parent):
+		if not parent is String or parent == "" or not agents.has(parent):
 			break
 		var next: Dictionary = agents[parent]
-		if row.get("machineId") != next.get("machineId"):
+		if next.get("freshness", "live") != "live" or row.get("machineId") != next.get("machineId"):
 			break
 		key = parent
 	var lead: String = _leads.get(key, key)
