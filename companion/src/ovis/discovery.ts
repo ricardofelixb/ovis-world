@@ -35,7 +35,8 @@ async function observe(pc: MachineClient, name: string, transport: OvisTransport
     const rows = sessions.map(row => {
       const pane = current.panes.find(p => p.pane_id === row.paneId && p.terminal_id === row.terminalId);
       return { ...row, displayLabel: pane?.label || row.label, parent_pane_id: pane?.parent_pane_id,
-        changed_at: pane?.changed_at, finish_id: pane?.finish_id, finish_epoch: current.finish_epoch };
+        changed_at: pane?.changed_at ?? (pane?.core_status_time?.state === row.status ? pane.core_status_time.status_ms : undefined),
+        finish_id: pane?.finish_id, finish_epoch: current.finish_epoch };
     });
     if (!signal.aborted) publish({ kind: "roster", at: now(), machine: { id, name, state: "connected", rows } });
   }
@@ -74,7 +75,7 @@ export async function discover(owner: AbortSignal, publish: Publish, state: (val
       async function readSeen() {
         const response = await client.transport.fetch("/api/seen", { signal }).catch(() => null);
         if (!response?.ok) return [];
-        const { finishes } = await response.json();
+        const { finishes } = await response.json() as { finishes?: unknown };
         return Array.isArray(finishes) ? finishes.map(seenFinishBody).filter((f): f is SeenFinish => !!f) : [];
       }
       let seen = await readSeen();
