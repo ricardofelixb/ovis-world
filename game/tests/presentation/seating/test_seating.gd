@@ -287,26 +287,39 @@ func test_idle_machine_addresses_survive_joins_removals_and_restart() -> void:
 	seats.configure(path)
 	var live := {"state":"connected", "freshness":"live", "drive":false}
 	var machines := {"zenith":live, "beta":live, "away":{"state":"offline"}}
-	seats.call("reconcile", {}, "", Vector2i.ZERO, machines)
-	check(seats.floor_count == 2 and str(seats.call("floor_machine", 1)) == "beta", "sorted idle floors without drive")
+	seats.reconcile({}, "", Vector2i.ZERO, machines)
+	check(seats.floor_count == 2 and seats.floor_machine(1) == "beta", "sorted idle floors without drive")
 	machines["alpha"] = live
-	seats.call("reconcile", {}, "", Vector2i.ZERO, machines)
-	check(str(seats.call("floor_machine", 2)) == "zenith" and str(seats.call("floor_machine", 3)) == "alpha", "no renumber on join")
+	seats.reconcile({}, "", Vector2i.ZERO, machines)
+	check(seats.floor_machine(2) == "zenith" and seats.floor_machine(3) == "alpha", "no renumber on join")
 	var saved := FileAccess.get_file_as_string(path)
 	check(not saved.is_empty() and not saved.contains("zenith") and not saved.contains("alpha"), "no raw machine ids")
 	var restart := Seating.new()
 	restart.configure(path)
-	restart.call("reconcile", {}, "", Vector2i.ZERO, machines)
-	check(str(restart.call("floor_machine", 3)) == "alpha", "idle addresses restored")
+	restart.reconcile({}, "", Vector2i.ZERO, machines)
+	check(restart.floor_machine(3) == "alpha", "idle addresses restored")
 	machines.erase("zenith")
-	restart.call("reconcile", {}, "", Vector2i.ZERO, machines)
-	check(str(restart.call("floor_machine", 2)) != "zenith" and str(restart.call("floor_machine", 3)) == "alpha", "release only departed machine")
+	restart.reconcile({}, "", Vector2i.ZERO, machines)
+	check(machines.has(restart.floor_machine(2)) and restart.floor_machine(3) == "alpha", "sparse floor belongs to a remaining machine")
+	var agents := {"first":{"machineId":"alpha", "workspaceId":"studio"}}
+	restart.reconcile(agents, "", Vector2i.ZERO, machines)
+	check(restart.occupant(3, 1) == "first", "use idle home before claiming an earlier gap")
 	machines.zenith = live
-	restart.call("reconcile", {}, "", Vector2i.ZERO, machines)
-	check(str(restart.call("floor_machine", 2)) == "zenith", "reconnect reclaims free floor")
+	restart.reconcile(agents, "", Vector2i.ZERO, machines)
+	check(restart.floor_machine(2) == "zenith" and restart.occupant(3, 1) == "first", "reconnect reclaims free floor")
 	restart.reconcile({})
-	check(restart.floor_count == 1 and str(restart.call("floor_machine", 1)) == "", "empty building has no authority")
+	check(restart.floor_count == 1 and restart.floor_machine(1) == "", "empty building has no authority")
 	DirAccess.remove_absolute(path)
+
+
+func test_rejoining_machine_cannot_displace_an_idle_replacement() -> void:
+	var seats := Seating.new()
+	var live := {"state":"connected"}
+	seats.reconcile({}, "", Vector2i.ZERO, {"a":live})
+	seats.reconcile({}, "", Vector2i.ZERO, {"z":live})
+	seats.reconcile({}, "", Vector2i.ZERO, {"a":live, "z":live})
+	check(seats.floor_machine(1) == "z" and seats.floor_machine(2) == "a", "idle survivor takes priority over old home")
+	check(seats.floor_machine(0).is_empty() and seats.floor_machine(3).is_empty(), "no authority outside building")
 
 
 func test_mixed_preferences_keep_compatible_desks_and_reject_cross_floor_hire() -> void:
