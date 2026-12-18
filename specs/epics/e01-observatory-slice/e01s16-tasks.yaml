@@ -19,7 +19,7 @@ tasks:
     description: "Honest arrival sequence"
     verify: "tools/integration.sh arrival"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [interaction, accessibility]
