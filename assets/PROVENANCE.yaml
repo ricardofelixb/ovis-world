@@ -12,6 +12,11 @@ art/samples/sample_desk.blend: {original: true, sha256: f8c341c7b7cf43aeab27395d
 assets/samples/sample_desk.glb: {original: true, sha256: 546029d50f1be56abf58b9e6d0c2a36f3c792d730d061f299ef20e0d2e930b4a}
 assets/samples/sample_desk.json: {original: true, sha256: e3afc5dbe5d0257f87e410a35fc07b1d4cc6b90709dd94fd41f427f9765a6d1e}
 
+art/meridian/studio.blend: {original: true, sha256: e10f77834e034253f7c74629ae4b7da7f8af2698a80d9c5a1ea061ad1fa479fe}
+assets/meridian/studio.glb: {original: true, sha256: e411e909dbc1039454e7e9ba92f9e325eeb1d21f9881b12c9a1ca6031e6190bd}
+assets/meridian/studio.json: {original: true, sha256: 55173cd832652153c9741fac53dfad7427fe538168ac079a63fb47c9fa685c28}
+game/worlds/meridian/studio.scn: {original: true, sha256: e71c31080d30b727eef8908898ce94eb0195f92c1cf3be62d8c665422f6fe26e}
+
 # Optional procedural Godot outputs. Measurements from art/botany/README.md
 # and art/finishes/MANIFEST.md apply only to these exact bytes.
 game/decor/botany/olive.res: {original: true, tris: 65820, sha256: f3426a6f072aff059359e20452f15ad4d2c63f8aad818a59dea9eddba1108336}

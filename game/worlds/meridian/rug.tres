@@ -1,0 +1,17 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[sub_resource type="Shader" id="loom"]
+code = "shader_type spatial;
+void fragment() {
+    vec2 tile = abs(fract(UV * 2.5) - 0.5);
+    float diamond = tile.x + tile.y;
+    float motif = smoothstep(0.25, 0.27, diamond) - smoothstep(0.31, 0.33, diamond);
+    float weft = sin(UV.x * 800.0) * sin(UV.y * 650.0);
+    float blend = smoothstep(0.001, 0.005, length(fwidth(UV)));
+    ALBEDO = mix(vec3(0.056, 0.025, 0.019), vec3(0.19, 0.092, 0.045), motif);
+    ALBEDO *= 1.0 + (1.0 - blend) * weft * 0.23;
+    ROUGHNESS = 0.93;
+}"
+
+[resource]
+shader = SubResource("loom")
