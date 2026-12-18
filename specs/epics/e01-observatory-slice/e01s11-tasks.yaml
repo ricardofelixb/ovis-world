@@ -27,7 +27,7 @@ tasks:
     description: "Close-up materials and lighting"
     verify: "tools/shots.sh desk-closeups --preset high"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [art, hero-asset]
@@ -35,7 +35,7 @@ tasks:
     description: "Agent close-up art inspection record"
     verify: "tools/review-check.sh review/approvals/e01s11-desk-closeups.yaml"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [art, hero-asset]
