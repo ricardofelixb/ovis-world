@@ -35,7 +35,7 @@ tasks:
     description: "Platform launcher and respawn"
     verify: "tools/godot-test.sh game/tests/platform"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [ipc, lifecycle]
