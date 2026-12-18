@@ -195,6 +195,24 @@ func test_restart_preserves_late_projects_and_does_not_remember_anonymous_select
 	DirAccess.remove_absolute(path)
 
 
+func test_ambiguous_identity_fields_never_produce_a_saved_preference() -> void:
+	var path := "user://seating-identity-%s.json" % OS.get_process_id()
+	var seats := Seating.new()
+	seats.configure(path)
+	var agents := {
+		"conv:pc:one": {"machineId": null},
+		"conv:pc:two": {"machineId": "pc", "keyKind": "term"},
+		"conv:pc:three": {"machineId": "pc", "key": "selection:pc:anonymous"},
+		"selection:pc:anonymous": {"machineId": "pc", "keyKind": "conv", "label": "conv:pc:one"},
+	}
+	seats.reconcile(agents)
+	check(not FileAccess.file_exists(path), "no durable identity to store")
+	for key: String in agents:
+		check(seats.location(key) != Vector2i.ZERO, "session-only seating for " + key)
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)
+
+
 func test_partial_restart_does_not_overwrite_a_high_floor_preference() -> void:
 	var path := "user://seating-high-%s.json" % OS.get_process_id()
 	var seats := Seating.new()
