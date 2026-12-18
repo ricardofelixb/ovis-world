@@ -20,11 +20,11 @@ script = ExtResource("2")
 visible = false
 
 [node name="Left" type="MeshInstance3D" parent="Plane"]
-transform = Transform3D(0, 0.375, 0.927, 1, 0, 0, 0, 0.927, -0.375, 0, 0.014, 0.035)
+transform = Transform3D(0, 1, 0, 0.375, 0, 0.927, 0.927, 0, -0.375, 0, 0.014, 0.035)
 mesh = SubResource("fold")
 
 [node name="Right" type="MeshInstance3D" parent="Plane"]
-transform = Transform3D(0, 0.375, -0.927, 1, 0, 0, 0, -0.927, -0.375, 0, 0.014, -0.035)
+transform = Transform3D(0, 1, 0, 0.375, 0, -0.927, -0.927, 0, -0.375, 0, 0.014, -0.035)
 mesh = SubResource("fold")
 
 [node name="Actions" type="AnimationPlayer" parent="."]
