@@ -1,0 +1,49 @@
+extends "res://tests/interaction/audio_fixture.gd"
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	start()
+	controls.set_physics_process(false)
+	controls.advance(2.3)
+	controls.advance(1.5)
+	assert(events == ["lift_chime"])
+	events.clear()
+	update("a", {"changedAt":1})
+	assert(events.is_empty(), "idle, snapshots and ages must be silent")
+	update("a", {"needsYou":true})
+	assert(events == ["split_flap", "attention_bell"])
+	assert("[bell] Sheep needs you" in controls.feedback._caption.text)
+	update("a", {"needsYou":true})
+	update("a", {"needsYou":false})
+	update("a", {"needsYou":true})
+	update("b", {"needsYou":true})
+	assert(events.count("attention_bell") == 2 and events.count("split_flap") == 4)
+	assert("[bell] Fox needs you" in controls.feedback._caption.text)
+	update("b", {"needsYou":false, "attention":"done", "finish":{"turn":1}, "finishSeen":true})
+	assert(not events.has("completion_chirp"))
+	update("a", {"needsYou":false, "attention":"done", "finish":{"turn":1}})
+	update("a", {"changedAt":2})
+	assert(events.count("completion_chirp") == 1)
+	update("a", {"attention":"working"})
+	events.clear()
+	controls.walk.body.position = Vector3(5, 0, -2)
+	session.focused_agent_key = "a"
+	var cell := {"text":"", "width":1, "fg":null, "bg":null, "flags":0}
+	var grid := {"v":1, "type":"desk.terminal.grid", "agent_key":"a", "seq":1,
+		"rows":1, "cols":1, "cells":[cell]}
+	var delta := {"v":1, "type":"desk.terminal.rows", "agent_key":"a", "seq":2,
+		"rows":[{"index":0, "cells":[cell.merged({"text":"X"}, true)]}]}
+	session.link.receive(grid)
+	session.link.receive(delta.merged({"agent_key":"b"}, true))
+	assert(events.is_empty())
+	session.link.receive(delta)
+	session.link.receive(delta)
+	assert(events.size() == 1 and events[0].begins_with("key_"))
+	session.link.receive({"v":1, "type":"link.state", "state":"reconnecting"})
+	update("a", {"needsYou":true})
+	assert(events.size() == 1, "stale activity")
+	quit()
