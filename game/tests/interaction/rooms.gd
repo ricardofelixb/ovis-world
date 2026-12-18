@@ -284,7 +284,7 @@ func _run() -> void:
 	roster = {"mini1":orphan}
 	_snapshot()
 	peer.frames.clear()
-	assert(binder.board._keys == ["mini1"] and binder.board._locations.has("mini1"))
+	assert(not binder.board.visible and binder.desk_for_agent("mini1") != null)
 	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 	_cursor(true, "E · Observe Studio mini1")
 	_press(KEY_ENTER, JOY_BUTTON_A)

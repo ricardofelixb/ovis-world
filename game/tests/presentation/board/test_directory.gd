@@ -97,7 +97,7 @@ func test_directory_inputs_only_turn_pages() -> void:
 	board.free()
 
 
-func test_directory_shows_shared_addresses_and_off_page_activity() -> void:
+func test_directory_groups_helpers_and_keeps_off_page_activity() -> void:
 	var board := Board.new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(board)
 	var flips: Array[int] = []
@@ -119,8 +119,8 @@ func test_directory_shows_shared_addresses_and_off_page_activity() -> void:
 	board.set_directory(places)
 	board.update(rows, machines, 2, 1, false, 121000)
 	var text := _visible_text(board)
-	check(text.count("F01  D02") == 2 and "HELPER" in text, "helpers show their shared floor and desk")
-	check("LUNAR / LAB" in text and "LUNAR / OPS" in text and "REMOTE / SKY" in text, "machine and workspace per row")
+	check(text.count("F01  D02") == 1 and "HELPERS 1/1" in text, "one address with working and total helpers")
+	check("LUNAR / LAB" not in text and "LUNAR / OPS" in text and "REMOTE / SKY" in text, "only lead workspaces")
 	check("REMOTE / WORKSPACE" in text and not "OPAQUE" in " ".join(text), "blank project labels never reveal workspace IDs")
 	check("WAITING" in text and "APPROVAL" in text and "BLOCKED" in text, "distinct reasons for attention")
 	check("NEED YOU 2" in text and "1 HELPER AT WORK" in text and "CREW22 SHIPPED 2M" in text, "global activity on the first page")

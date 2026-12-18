@@ -12,8 +12,12 @@ func test_page_and_real_changes_only() -> void:
 	var rows := {}
 	for n in 50:
 		rows[str(n)] = {"machineId":"remote", "label":"Ada", "attention":"idle", "changedAt":1000}
+	rows["0"].needsYou = true
+	rows.first = {"parentKey":"0", "machineId":"remote", "attention":"working"}
+	rows.second = {"parentKey":"first", "machineId":"remote", "attention":"working"}
 	var now := 121000
-	b.update(rows, {}, 0, 0, false, now)
+	b.update(rows, {}, 1, 2, false, now)
+	check(b._keys.size() == 50, "nested helpers do not fill the last page")
 	b.move(-1)
 	check(b._cursor == 48, "wrap to last page")
 	check(flips.is_empty(), "opening and paging are silent")
