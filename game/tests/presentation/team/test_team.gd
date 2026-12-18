@@ -77,6 +77,28 @@ func test_identity_and_pose_follow_the_mirror_without_rebuilding_on_refresh() ->
 	desk.free()
 
 
+func test_preconfigured_desk_stays_still_on_arrival() -> void:
+	var desk := DESK.instantiate() as Node3D
+	var team := Team.new()
+	desk.add_child(team)
+	var members: Array[Dictionary] = [
+		{"key":"done", "species":"herald", "attention":"done"},
+		{"key":"rest", "species":"penguin", "attention":"idle"},
+	]
+	team.apply(41, 2, LEAD, members, "", false, true)
+	(Engine.get_main_loop() as SceneTree).root.add_child(desk)
+	var done := team.targets()["done"]
+	var rest := team.targets()["rest"]
+	check(not done.is_processing() and not rest.is_processing(), "mount respects reduced motion")
+	for side: String in ["Hand-1", "Hand1"]:
+		var high := done.get_node(side) as Node3D
+		var low := rest.get_node(side) as Node3D
+		check(high.global_position.y > low.global_position.y + .06, "static cheer lifts both arms")
+	team.apply(41, 2, LEAD, members, "", false, false)
+	check(done.is_processing() and rest.is_processing(), "motion can resume in place")
+	desk.free()
+
+
 func test_lead_signal_and_inscription_belong_to_one_desk_at_all_distances() -> void:
 	var root := (Engine.get_main_loop() as SceneTree).root
 	var desks: Array[Node3D] = []
