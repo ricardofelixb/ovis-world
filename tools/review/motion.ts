@@ -3,8 +3,8 @@ import { capture, fps, markGraybox, options, run, suite, type Shot } from "./sho
 
 const { name, world, preset } = options();
 const paths = new Map([
-  ["harness-orbit", "harness"], ["arrival", "night"],
-  ["approach", "night"], ["reactions", "close-ups"], ["dusk-transition", "time-weather"],
+  ["harness-orbit", "harness"], ["arrival", "wayfinding"],
+  ["approach", "wayfinding"], ["reactions", "close-ups"], ["dusk-transition", "time-weather"],
 ]);
 const sheep = ["approach-blocked", "working-typing", "done-celebration", "idle-coffee", "listening", "offline"];
 for (const clip of name === "sheep-all" ? sheep : [name]) {
@@ -17,11 +17,10 @@ for (const clip of name === "sheep-all" ? sheep : [name]) {
     if (!source) throw Error(`Unknown clip: ${clip}`);
     const shot = suite(source, world, preset)[0];
     const dusk = clip === "dusk-transition";
-    if (dusk) {
-      shot.time = 18.75 - 10 / 3600;
-      shot.resolution = "1280x720";
-    }
-    render(clip, shot, (dusk ? 20 : 2) * fps);
+    if (dusk) shot.time = 18.75 - 10 / 3600;
+    if (dusk || source === "wayfinding") shot.resolution = "1280x720";
+    const seconds = dusk ? 20 : clip === "approach" ? 11 : clip === "arrival" ? 3 : 2;
+    render(clip, shot, seconds * fps);
   }
 }
 

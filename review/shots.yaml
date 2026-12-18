@@ -73,6 +73,9 @@ suites:
     - {id: expressions, camera: shot_expressions, time: 12, weather: clear, fixture: sheep}
     - {id: raised, camera: shot_raised, time: 12, weather: clear, fixture: sheep}
     - {id: turned, camera: shot_turned, time: 12, weather: clear, fixture: sheep}
+  wayfinding:
+    - {id: lift, camera: shot_arrival, time: 23, weather: clear, fixture: wayfinding}
+    - {id: reading, camera: shot_reading_room, time: 23, weather: clear, fixture: wayfinding}
   legibility:
     - {id: day, camera: shot_guest_stool, time: 12, weather: clear, fixture: desk}
     - {id: night, camera: shot_guest_stool, time: 23, weather: clear, fixture: desk}

@@ -11,7 +11,7 @@ tasks:
     description: "Interaction layer and pointer adapters"
     verify: "tools/godot-test.sh game/tests/interaction"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [interaction, accessibility]
@@ -19,7 +19,7 @@ tasks:
     description: "Honest arrival sequence"
     verify: "tools/integration.sh arrival"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [interaction, accessibility]
@@ -27,7 +27,7 @@ tasks:
     description: "Movement and focus"
     verify: "tools/integration.sh focus"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [interaction, accessibility]
@@ -35,7 +35,7 @@ tasks:
     description: "Settings and accessibility options"
     verify: "tools/godot-test.sh game/tests/settings"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [interaction, accessibility]
@@ -43,7 +43,7 @@ tasks:
     description: "Keyboard-only path"
     verify: "tools/integration.sh keyboard-only"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [interaction, accessibility]
@@ -51,7 +51,7 @@ tasks:
     description: "Wayfinding shots"
     verify: "tools/shots.sh wayfinding --preset high"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [interaction, accessibility]
@@ -59,7 +59,7 @@ tasks:
     description: "Agent experience inspection record"
     verify: "tools/review-check.sh review/approvals/e01s16-experience.yaml"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [interaction, accessibility]

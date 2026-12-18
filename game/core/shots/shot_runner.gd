@@ -83,7 +83,9 @@ func _initialize() -> void:
 	view.size = Vector2i(dimensions[0].to_int(), dimensions[1].to_int())
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(view)
-	var camera := prepare(view, root.get_node("Session") as SessionState, shot)
+	var session := root.get_node("Session") as SessionState
+	var route := preload("wayfinding.gd").new() if shot.fixture == "wayfinding" else null
+	var camera := route.prepare(view, session, shot) if route else prepare(view, session, shot)
 	if not camera:
 		printerr("Cannot prepare shot: ", shot)
 		quit(1)
@@ -94,6 +96,12 @@ func _initialize() -> void:
 	for frame in WARMUP:
 		await RenderingServer.frame_post_draw
 	if not shot.has("clip"):
+		if route and shot.id == "reading":
+			route.approach()
+			for tick in 320:
+				route.advance()
+			for frame in WARMUP:
+				await RenderingServer.frame_post_draw
 		quit(view.get_texture().get_image().save_png(args[1]))
 		return
 	var sky := view.find_child("Atmosphere", true, false) as Atmosphere
@@ -108,10 +116,8 @@ func _initialize() -> void:
 				sky.dusk(t)
 			"harness-orbit":
 				camera.global_transform = start.rotated(Vector3.UP, TAU * t)
-			"arrival":
-				camera.global_transform = start.translated_local(Vector3.BACK * (1.0 - t))
-			"approach":
-				camera.global_transform = start.translated_local(Vector3.FORWARD * t)
+			"arrival", "approach":
+				route.frame(str(shot.clip), frame)
 			"reactions":
 				camera.global_transform = start.translated_local(Vector3.RIGHT * sin(TAU * t) * 0.1)
 		await RenderingServer.frame_post_draw

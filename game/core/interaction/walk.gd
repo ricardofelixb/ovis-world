@@ -1,0 +1,142 @@
+extends NavigationRegion3D
+
+signal footstep(surface: String)
+signal arrived
+signal duck_changed(db: float)
+
+const Floor = preload("res://worlds/meridian/floor.gd")
+const SessionState = preload("res://core/session.gd")
+const SPEED := 1.4
+const EASE := 0.25
+const STAND := Vector3.UP * 1.65
+const SIT_SECONDS := 0.6
+
+var body: Node3D
+var eye: Camera3D
+var fov := 80.0
+var seated := false
+var duck_db := 0.0
+var standing: bool:
+	get: return not seated and _time >= SIT_SECONDS
+var moving: bool:
+	get: return not _route.is_empty()
+var _route := PackedVector3Array()
+var _velocity := Vector3.ZERO
+var _stride := 0.0
+var _standing_angles := Vector3.ZERO
+var _from: Transform3D
+var _to: Transform3D
+var _from_fov: float
+var _to_fov: float
+var _time := SIT_SECONDS
+@onready var session := get_node("/root/Session") as SessionState
+
+
+func setup(user: Node3D, camera: Camera3D) -> void:
+	navigation_mesh = Floor.new()
+	body = user
+	eye = camera
+	eye.transform = Transform3D(Basis.IDENTITY, STAND)
+	eye.far = 5000
+	eye.fov = fov
+
+
+func go(point: Vector3) -> bool:
+	stop()
+	var map := get_navigation_map()
+	if NavigationServer3D.map_get_iteration_id(map) == 0:
+		return false
+	var start := body.global_position
+	# Follow the brass line out of the lift before turning for the desk.
+	if absf(start.x) <= 1 and start.z > 3 and point.x > 3 and point.z < -1:
+		start = Vector3(0, 0, 0.5)
+		_route.append(start)
+	_route.append_array(NavigationServer3D.map_get_path(map, start, point, true))
+	if _route.is_empty() or _route[-1].distance_to(point) > 0.04:
+		stop()
+		return false
+	return true
+
+
+func stop() -> void:
+	_route.clear()
+	_velocity = Vector3.ZERO
+
+
+func look(delta: Vector2) -> void:
+	if not seated and _time >= SIT_SECONDS:
+		eye.rotation.y -= delta.x
+		eye.rotation.x = clampf(eye.rotation.x - delta.y, -1.4, 1.4)
+
+
+func step(delta: float, stick: Vector2) -> void:
+	if stick != Vector2.ZERO:
+		leave()
+		_route.clear()
+	if _time < SIT_SECONDS:
+		_frame(_time + delta)
+	if seated or NavigationServer3D.map_get_iteration_id(get_navigation_map()) == 0:
+		return
+	var here := body.global_position
+	var heading := Vector3(stick.x, 0, stick.y).rotated(Vector3.UP, eye.global_rotation.y)
+	while moving and here.distance_to(_route[0]) < 0.001:
+		_route.remove_at(0)
+		if not moving:
+			stop()
+			arrived.emit()
+			return
+	if moving:
+		heading = here.direction_to(_route[0])
+		if _route.size() == 1:
+			heading *= minf(1, sqrt(2 * here.distance_to(_route[0]) / (SPEED * EASE)))
+	_velocity = _velocity.move_toward(heading * SPEED, SPEED * delta / EASE)
+	if _velocity.is_zero_approx():
+		return
+	var distance := _velocity.length() * delta
+	if moving:
+		body.global_position = here.move_toward(_route[0], distance)
+	else:
+		var next := here + _velocity * minf(delta, 0.1)
+		body.global_position = NavigationServer3D.map_get_closest_point(get_navigation_map(), next)
+	_stride += here.distance_to(body.global_position)
+	if _stride >= 0.72:
+		_stride -= 0.72
+		footstep.emit(Floor.surface(body.global_position))
+
+
+func sit(camera: Camera3D, key: String) -> void:
+	if seated:
+		return
+	stop()
+	seated = true
+	_standing_angles = eye.rotation
+	_frame_to(body.global_transform.affine_inverse() * camera.global_transform, camera.fov)
+	session.focus(key)
+
+
+func leave() -> void:
+	if not seated:
+		return
+	seated = false
+	_frame_to(Transform3D(Basis.from_euler(_standing_angles), STAND), fov)
+	session.focus("")
+
+
+func _frame_to(target: Transform3D, degrees: float) -> void:
+	duck_db = -6.0 if seated else 0.0
+	duck_changed.emit(duck_db)
+	_from = eye.transform
+	_from_fov = eye.fov
+	_to = target
+	_to_fov = degrees
+	_frame(0)
+
+
+func _frame(elapsed: float) -> void:
+	_time = SIT_SECONDS if session.reduced_motion else elapsed
+	var t := smoothstep(0, SIT_SECONDS, _time)
+	eye.position = _from.origin.lerp(_to.origin, t)
+	var a := _from.basis.get_euler()
+	var b := _to.basis.get_euler()
+	eye.rotation = Vector3(lerpf(a.x, b.x, t), lerp_angle(a.y, b.y, t), 0)
+	eye.fov = lerpf(_from_fov, _to_fov, t)
