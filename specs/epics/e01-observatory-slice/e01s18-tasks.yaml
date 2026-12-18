@@ -19,7 +19,7 @@ tasks:
     description: "Dictation client and errors"
     verify: "bun test --cwd companion test/voice"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [voice, ovis-integration, safety]
@@ -27,7 +27,7 @@ tasks:
     description: "Offline speech fallback through companion/local-stt"
     verify: "bun test --cwd companion test/voice/stt.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [voice, ovis-integration, safety]

@@ -129,6 +129,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
         // Ovis a422cfa0d, apps/host/panes/prompt.ts
         case "GET /api/pane/prompt": return Response.json(prompts.get(url.searchParams.get("pane_id") ?? "") ?? { prompt: null });
         // Ovis a422cfa0d, apps/host/services/voice.ts and apps/host/fork/services/speech.ts
+        case "GET /api/voice": return Response.json({ configured: true });
         case "POST /api/voice/transcribe": return transcription();
         case "POST /api/speech": return speech();
         // Ovis a422cfa0d, apps/host/routes/service-routes.ts
