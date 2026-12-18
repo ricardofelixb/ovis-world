@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+launcher=$(readlink -f "$0")
+release=${launcher%/*}
+if [ "${1-}" = --version ]; then
+    exec cat "$release/VERSION"
+fi
+exec "$release/ovis-world.x86_64" "$@"
