@@ -43,9 +43,10 @@ func configure(path: String) -> void:
 			var slot: float = entries[id]
 			if slot < 0 or slot > 1000000 or slot != floorf(slot):
 				continue
-			_recent[id] = int(slot)
 			if section == "active":
 				_waiting[id] = int(slot)
+			else:
+				_recent[id] = int(slot)
 
 
 # Anonymous selections also carry keyKind=conv. Never derive a surrogate
@@ -67,7 +68,10 @@ func _save() -> void:
 	var recent := {}
 	for key: String in _ids:
 		if _ids[key] is String:
-			active[_ids[key]] = _slots[key]
+			active[_ids[key]] = _waiting.get(_ids[key], _slots[key])
+	for id: Variant in _waiting:
+		if id is String and not active.has(id):
+			recent[id] = _waiting[id]
 	for id: Variant in _recent:
 		if id is String:
 			recent[id] = _recent[id]
@@ -104,7 +108,8 @@ func _allocate(projects: Dictionary[String, Array], agents: Dictionary) -> void:
 	var old_projects := _projects
 	for key in old_projects:
 		if projects.get(key) != old_projects[key]:
-			_recent[_ids[key]] = previous[key]
+			_recent[_ids[key]] = _waiting.get(_ids[key], previous[key])
+			_waiting.erase(_ids[key])
 	_ids.clear()
 	_projects = projects
 	_slots = {}
@@ -120,23 +125,35 @@ func _allocate(projects: Dictionary[String, Array], agents: Dictionary) -> void:
 			capacity += ROOM
 		sizes[project] = size + 1
 	for key in projects:
-		if old_projects.get(key) == projects[key] and previous[key] < capacity:
-			_seat(key, previous[key])
-	for key in projects:
 		var row: Dictionary = agents[key]
 		var id: Variant = _identity(key, projects[key], row)
 		_ids[key] = id
-		if not _recent.has(id):
-			continue
-		var slot: int = _recent[id]
-		_recent.erase(id)
-		_waiting.erase(id)
-		if slot < capacity and not _occupants.has(slot) and _rooms.get(slot - slot % ROOM, projects[key]) == projects[key]:
-			_seat(key, slot)
-	for id: Variant in _recent.keys().slice(0, maxi(0, _recent.size() - RECENT_LIMIT)):
-		_recent.erase(id)
-		_waiting.erase(id)
+		if old_projects.get(key) == projects[key] and previous[key] < capacity and not _waiting.has(id):
+			_seat(key, previous[key])
+	_restore(_waiting, capacity)
+	_restore(_recent, capacity)
 	_fill_rooms()
+
+
+func _restore(preferences: Dictionary, capacity: int) -> void:
+	for key: String in _ids:
+		var id: Variant = _ids[key]
+		if not preferences.has(id):
+			continue
+		var slot: int = preferences[id]
+		preferences.erase(id)
+		if _slots.has(key):
+			continue
+		# A high floor can be out of range while only one machine is known.
+		# Use a temporary seat without claiming it on the next snapshot.
+		if slot >= capacity:
+			_waiting[id] = slot
+			continue
+		var start := slot - slot % ROOM
+		if not _occupants.has(slot) and _rooms.get(start, _projects[key]) == _projects[key]:
+			_seat(key, slot)
+	for id: Variant in preferences.keys().slice(0, maxi(0, preferences.size() - RECENT_LIMIT)):
+		preferences.erase(id)
 
 
 func _fill_rooms() -> void:
