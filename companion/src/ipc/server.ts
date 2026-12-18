@@ -1,3 +1,4 @@
+import type { TerminalAction } from "../terminal/input";
 import type { Confirmation } from "../ovis/send";
 import type { ServerWebSocket } from "bun";
 
@@ -6,7 +7,8 @@ type Exit = "bye" | "lost" | "incompatible";
 
 export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => boolean, binary: (packet: Buffer) => void) => () => void,
   focus?: (agentKey: string | null) => void, seen?: (agentKey: string, finish: unknown) => void,
-  action?: (msg: Confirmation | { type: "speech.stop"; agent_key: string } | { type: "voice.cancel" } | { type: "voice.clip"; id: number; wav: Uint8Array }) => void) {
+  action?: (msg: Confirmation | { type: "speech.stop"; agent_key: string } | { type: "voice.cancel" } | { type: "voice.clip"; id: number; wav: Uint8Array }) => void,
+  terminal?: (msg: TerminalAction) => void) {
   let focused: string | null = null;
   const token = crypto.getRandomValues(new Uint8Array(32)).toHex();
   const host = new AbortController();
@@ -89,6 +91,14 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
             break;
           case "world.resync": resync(); break;
           case "speech.stop": case "send.confirmed": case "voice.cancel": action?.(msg); break;
+          case "terminal.begin": case "terminal.end": case "terminal.scroll": case "terminal.key":
+            if (!focused || focused !== msg.agent_key) break;
+            if (msg.type === "terminal.scroll" && !Number.isSafeInteger(msg.lines)) break;
+            if (msg.type === "terminal.key" && (typeof msg.input_id !== "string" || !msg.input_id ||
+              typeof msg.key !== "string" || typeof msg.text !== "string" ||
+              ![msg.shift, msg.ctrl, msg.alt, msg.speak].every(v => typeof v === "boolean"))) break;
+            terminal?.(msg);
+            break;
           case "focus.set":
             if (msg.agent_key === null || typeof msg.agent_key === "string") {
               focused = msg.agent_key;

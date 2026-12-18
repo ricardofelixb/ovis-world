@@ -6,8 +6,8 @@ export type { EngineCursor, GhosttyRun } from "@ovis/ghostty-wasm/types";
 
 // Only compiled code is shared. Each focus gets fresh, disposable linear memory.
 let wasm: WebAssembly.Module | undefined;
-export function newEngine(cols: number, rows: number) {
+export function newEngine(cols: number, rows: number, onHold: (held: boolean) => void) {
   wasm ??= new WebAssembly.Module(readFileSync(wasmFile));
   return new GhosttyEngine(new GhosttyModule(new WebAssembly.Instance(wasm)), cols, rows,
-    { widths: "core", images: false, scrollbackBytes: 0, events: {} });
+    { widths: "core", images: false, scrollbackBytes: 8 * 1024 * 1024, events: { onHold } });
 }

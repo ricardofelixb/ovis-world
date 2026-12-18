@@ -1,12 +1,36 @@
 import type { Send } from "../ipc/server";
 import type { AgentRecord, WorldModel } from "../model";
 import { observePane } from "../ovis/observe";
+import { interaction } from "../ovis/interaction";
+import type { TerminalAction, TerminalInput } from "./input";
 import { TerminalScreen } from "./screen";
 
 export function focusedTerminal(config: Parameters<typeof observePane>[0], send: Send, blocked: () => boolean) {
   let key: string | null = null;
   let current: AgentRecord | undefined;
   let stop: (() => void) | undefined;
+  let screen: TerminalScreen | undefined;
+  let peer: ReturnType<typeof interaction> | undefined;
+  let drive = false;
+  const safe = () => drive && !!current && !current.pendingPrompt && current.attention !== "blocked";
+  const state = (agent_key: string, input_id = "", message = "Terminal input unavailable") =>
+    send({ type: "terminal.state", agent_key, input_id, ready: !!input_id, message });
+
+  const input: typeof update & TerminalInput & { action(msg: TerminalAction): void } = Object.assign(update, {
+    inputId: (agent_key: string) => agent_key === key ? peer?.inputId() : undefined,
+    insert: async (agent_key: string, input_id: string, text: string, owner: AbortSignal) =>
+      agent_key === key && !!peer && peer.insert(input_id, text, owner, safe),
+    action(msg: TerminalAction) {
+      if (msg.type === "terminal.begin" && (!drive || !peer || msg.agent_key !== key)) return state(msg.agent_key);
+      if (msg.agent_key !== key) return;
+      switch (msg.type) {
+        case "terminal.begin": return peer?.begin();
+        case "terminal.end": return peer?.end();
+        case "terminal.key": return peer?.key(msg, safe());
+        case "terminal.scroll": return screen?.scroll(msg.lines);
+      }
+    },
+  });
 
   function update(world: WorldModel, focus = key) {
     const previous = current;
@@ -19,15 +43,21 @@ export function focusedTerminal(config: Parameters<typeof observePane>[0], send:
     }
     if (next?.freshness !== "live" || world.needsSnapshot) next = undefined;
     key = focus;
-    if (previous && next && next.key === previous.key && next.paneId === previous.paneId &&
-        next.terminalId === previous.terminalId && next.target?.binding === previous.target?.binding) return;
-    stop?.();
-    stop = undefined;
     current = next;
+    drive = !!(next?.agentKind && next.terminalId && !next.helper && !next.parentKey && world.machines[next.machineId]?.drive);
+    if (previous && next && next.key === previous.key && next.paneId === previous.paneId && next.agentKind === previous.agentKind &&
+        next.terminalId === previous.terminalId && next.target?.binding === previous.target?.binding) {
+      if (!drive) peer?.lose();
+      return;
+    }
+    stop?.();
+    stop = screen = peer = undefined;
     if (!next) return;
     if (previous) send({ type: "desk.terminal.status", agent_key: focus, message: "Session changed", next_agent_key: next.key });
     key = next.key;
-    stop = observePane(config, next, new TerminalScreen(key, send, blocked));
+    screen = new TerminalScreen(key, send, blocked);
+    peer = interaction(config, next, screen, input, (id, message) => state(next.key, id, message));
+    stop = observePane(config, next, screen, peer);
   }
-  return update;
+  return input;
 }

@@ -12,7 +12,7 @@ const host = await startFakeOvis({ runtime: "hc", steps: [
   { at_ms: 0, roster: [row("p1", "orbit"), other] },
   { at_ms: 1, roster: [row("p2", "orbit"), other] },
   { at_ms: 2, roster: [row("p2", "lunar"), other] },
-] }, { requireToken: true, geometry: { cols: 200, rows: 50 } });
+] }, { requireToken: true, geometry: { cols: 200, rows: 120 } });
 try {
   const build = Bun.spawn(["bun", "build", "src/main.ts", "--compile", "--env=disable", "--no-compile-autoload-dotenv",
     "--no-compile-autoload-bunfig", "--outfile", binary], { cwd: "companion" });
@@ -27,12 +27,17 @@ try {
     ws.onopen = () => send({ type: "hello", protocol: "ovis-world-ipc", major: 1, minor: 0, game_version: "dev", token });
     const focus = (key: string | null) => send({ type: "focus.set", agent_key: key && `conv:local:${key}` });
     const events: string[] = [];
+    let input_id = "";
     ws.onmessage = ({ data }) => {
       const frame = JSON.parse(data);
       if (frame.type === "world.snapshot" && frame.agents["conv:local:orbit"]?.paneId === "p1") events.push("roster");
       if (frame.type === "heartbeat") send({ type: "heartbeat" });
       if (frame.type === "desk.terminal.status" && frame.message) events.push(frame.message);
-      if (frame.type === "desk.terminal.grid" && frame.cols === 200 && frame.rows === 50 &&
+      if (frame.type === "terminal.state") {
+        input_id = frame.input_id;
+        events.push(frame.ready ? "ready" : "inactive");
+      }
+      if (frame.type === "desk.terminal.grid" && frame.cols === 200 && frame.rows === 120 &&
           frame.cells.slice(0, 11).map((cell: { text: string }) => cell.text).join("") === "Observatory") {
         events.push(frame.agent_key);
       }
@@ -65,7 +70,29 @@ try {
       return `${f.type}:${f.pane_id}`;
     }).filter(Boolean);
     assert.deepEqual(timeline, ["p1", "p2", "p2", "p3"].flatMap(p => [`attach:${p}`, `pty-ack:${p}`, `detach:${p}`]));
-    console.log("Compiled companion, hc, 200x50:", timeline.join(" "));
+    console.log("Compiled companion, hc, 200x120:", timeline.join(" "));
+    const agent_key = "conv:local:nova";
+    focus("nova");
+    send({ type: "terminal.begin", agent_key });
+    await wait("ready");
+    assert(input_id);
+    const key = { type: "terminal.key", agent_key, input_id, key: "Enter", text: "", shift: false, ctrl: false, alt: false, speak: false };
+    send({ ...key, shift: 1 });
+    send({ ...key, text: "\r" });
+    send({ ...key, agent_key: "conv:local:lunar" });
+    send({ ...key, input_id: "stale" });
+    send({ ...key, key: "", text: "hello" });
+    send({ ...key, shift: true });
+    send(key);
+    send({ type: "terminal.end", agent_key });
+    await wait("inactive");
+    assert.equal(input_id, "");
+    send(key);
+    focus(null);
+    await Bun.sleep(100);
+    assert.deepEqual(host.log.frames.filter(f => f.type === "input").map(f => f.text), ["hello", "\x1b\r", "\r"]);
+    assert.equal(host.log.frames.at(-1)?.type, "detach");
+    console.log("Compiled companion: native typing, newline, submit and release");
     send({ type: "bye" });
     assert.equal(await child.exited, 0);
   } finally {

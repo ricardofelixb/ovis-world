@@ -33,6 +33,56 @@ test("Ghostty resolves split VT, colours, wide graphemes, cursor-only moves and 
   screen.clear();
 });
 
+test("wheel uses local history and Ghostty encodes the active agent's keyboard modes", async () => {
+  const cells: { text: string }[] = [];
+  const screen = new TerminalScreen("desk", m => {
+    if (m.type === "desk.terminal.grid") cells.splice(0, cells.length, ...m.cells);
+    if (m.type === "desk.terminal.rows") for (const row of m.rows) cells.splice(row.index * 8, 8, ...row.cells);
+  });
+  screen.geometry(8, 2);
+  screen.parse("a\r\nb\r\nc\r\nd\r\ne");
+  for (const [lines, top] of [[99, "a"], [-1, "b"], [0, "d"]] as const) {
+    screen.scroll(lines);
+    await Bun.sleep(55);
+    expect(cells[0]?.text).toBe(top);
+  }
+  const key = (key: string, text = "", shift = false, ctrl = false, alt = false) =>
+    screen.encode({ key, text, shift, ctrl, alt });
+  expect(key("", "星🌠")).toBe("星🌠");
+  expect(key("Enter")).toBe("\r");
+  expect(key("Enter", "", true)).toBe("\x1b\r");
+  expect(key("Up")).toBe("\x1b[A");
+  screen.parse("\x1b[?1h");
+  expect(key("Up")).toBe("\x1bOA");
+  expect(key("Tab", "", true)).toBe("\x1b[Z");
+  expect(key("C", "", false, true)).toBe("\x03");
+  expect(key("b", "", false, false, true)).toBe("\x1bb");
+  expect(key("Backspace", "", false, true)).toBe("\x17");
+  for (const bad of ["Enter\r", "\x1b[A", "\t", "\ud800", "\u2028"]) expect(key("", bad)).toBeUndefined();
+  for (const bad of ["constructor", "F1", "x", "", "\r"]) expect(key(bad)).toBeUndefined();
+  expect(key("Enter", "a")).toBeUndefined();
+  screen.clear();
+  expect(key("Enter")).toBeUndefined();
+});
+
+test("large alternate grid recovers even when the synchronized first paint never ends", async () => {
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("desk", frame => frames.push(frame));
+  screen.geometry(200, 120);
+  screen.parse("history\r\n".repeat(10_000) + "\x1b[?2026h\x1b[?1049h\x1b[38;2;244;114;58;48;2;16;16;16m" + "X".repeat(24_000));
+  await Bun.sleep(1150);
+  const grid = frames.at(-1);
+  assert(grid?.type === "desk.terminal.grid");
+  expect(grid.cells).toHaveLength(24000);
+  expect(grid.cells.at(-1)).toMatchObject({ text: "X", fg: 0xf4723a, bg: 0x101010 });
+  expect(Buffer.byteLength(JSON.stringify({ v: 1, ...grid }))).toBeLessThan(4 * 1024 * 1024);
+  screen.geometry(268, 76);
+  screen.parse("\x1b[?1049l\x1b[Hnew");
+  await Bun.sleep(60);
+  expect(frames.at(-1)).toMatchObject({ type: "desk.terminal.grid", cols: 268, rows: 76 });
+  screen.clear();
+});
+
 test("a 2 MB/s burst skips blocked pictures but never drops bytes or exceeds 30 Hz", async () => {
   const times: number[] = [];
   let blocked = true;
