@@ -1,13 +1,16 @@
+import { configuredHost, configuredVoice } from "./ovis/connect";
+import { deskCard } from "./ipc/card";
 import { startIpc } from "./ipc/server";
 import { emptyWorld, reduce, type OvisEvent } from "./model";
 import { discover } from "./ovis/discovery";
-import { configuredHost } from "./ovis/connect";
 import { focusReceipts } from "./ovis/seen";
 import { focusedTerminal } from "./terminal/focus";
 
 // The bootstrap line belongs to the launcher's private pipe, not a terminal.
 if (process.stdout.isTTY) process.exit(1);
 const config = await configuredHost().catch(() => null);
+const voice = await configuredVoice(config).catch(() => ({ via: "off" as const }));
+let card: ReturnType<typeof deskCard> | undefined;
 const seen = config && focusReceipts(config);
 let world = emptyWorld();
 let terminal: ReturnType<typeof focusedTerminal> | undefined;
@@ -16,12 +19,15 @@ const ipc = startIpc((send, signal, blocked) => {
   const snapshot = () => send({ type: "world.snapshot", ...world });
   function publish(event: OvisEvent) {
     if (signal.aborted) return;
+    if (event.kind === "roster") event.machine.voiceConfigured = card?.enabled;
+    if (event.kind === "snapshot") for (const machine of event.machines) machine.voiceConfigured = card?.enabled;
     const { model, patch } = reduce(world, event);
     world = model;
     if (event.kind === "snapshot") snapshot();
     else send({ type: "world.patch", ...patch });
     terminal?.(world);
   }
+  if (config) card = deskCard(config, voice, send, signal, () => world, publish);
   snapshot();
   void discover(signal, publish, state => send({ type: "link.state", state }), undefined, config);
   const clock = setInterval(() => {
@@ -33,7 +39,10 @@ const ipc = startIpc((send, signal, blocked) => {
     terminal?.(world, null);
   }, { once: true });
   return snapshot;
-}, key => terminal?.(world, key), (key, finish) => seen?.(world.agents[key], finish));
+}, key => {
+  terminal?.(world, key);
+  card?.focus(key);
+}, (key, finish) => seen?.(world.agents[key], finish), msg => card?.action(msg));
 process.stdout.write(`OVIS_WORLD_IPC 1 ${ipc.port} ${ipc.token}\n`);
 await ipc.closed;
 process.exit(0);

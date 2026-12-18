@@ -25,6 +25,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
   if (scenario.runtime === "pty-cli") features.push("watch");
   let roster = snapshot([], 0);
   let sendError: string | undefined;
+  let dropSubmit = false;
   function binding(paneId: string) {
     const pane = roster.panes.find(p => p.pane_id === paneId);
     return pane && sessionBinding(pane, roster.herdr_lifetime);
@@ -115,7 +116,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
       }
       switch (route) {
         // Ovis a422cfa0d, apps/host/routes/health-routes.ts
-        case "GET /api/health": return Response.json({ ok: true, version: "1.0.0" });
+        case "GET /api/health": return Response.json({ ok: true, version: "1.0.0", auth: { authenticated: true, role: "drive" } });
         // Ovis a422cfa0d, apps/host/routes/machine-api.ts
         case "GET /api/machines": return Response.json(machines());
         // Ovis a422cfa0d, apps/host/routes/local-routes.ts
@@ -129,6 +130,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
         // Ovis a422cfa0d, apps/host/panes/prompt.ts
         case "GET /api/pane/prompt": return Response.json(prompts.get(url.searchParams.get("pane_id") ?? "") ?? { prompt: null });
         // Ovis a422cfa0d, apps/host/services/voice.ts and apps/host/fork/services/speech.ts
+        case "GET /api/voice": return Response.json({ configured: true });
         case "POST /api/voice/transcribe": return transcription();
         case "POST /api/speech": return speech();
         // Ovis a422cfa0d, apps/host/routes/service-routes.ts
@@ -174,6 +176,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
           // Ovis a422cfa0d, apps/host/core/pending-frames.ts and packages/sdk/terminals.ts
           case "submit": {
             if (ws.data.terminal?.observe) return ws.data.terminal.receive(frame);
+            if (dropSubmit) return ws.terminate();
             const { id, pane_id, expected_target } = frame;
             const code = !expected_target || expected_target !== binding(pane_id) ? "pending_target_changed" : sendError;
             send(ws, { type: "submit-result", id, pane_id, ok: !code, code });
@@ -185,7 +188,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
       close(ws) { sockets.delete(ws); },
     },
   });
-  return { url: server.url.origin, token, log, advance, emit, drop(code: number) {
+  return { url: server.url.origin, token, log, advance, emit, dropSubmit() { dropSubmit = true; }, drop(code: number) {
     for (const ws of sockets) ws.close(code);
   }, close: () => server.stop(true) };
 }

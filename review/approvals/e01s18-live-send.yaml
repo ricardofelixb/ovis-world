@@ -1,0 +1,36 @@
+story: e01s18
+reviewer: {id: voice-dictation-6dc89d, model: gpt-6.3-astra}
+reviewer_kind: agent
+evidence_kind: local-live-test
+kind: experience
+suite: live-send
+verdict: approved
+graybox: false
+checklist:
+  isolated_scratch_pi: true
+  verified_selection_and_baseline: true
+  synthetic_offline_only: true
+  exact_draft_before_confirmation: true
+  one_targeted_send: true
+  verified_roster_exchange_and_terminal: true
+  scratch_cleanup: true
+  desktop_typed_and_prompt_cards: true
+notes: >-
+  The first scratch launch lacked a usable bootstrap receipt and was closed without a card send.
+  A fresh isolated Pi with tools disabled used a startup prompt to establish its conversation.
+  After matching its machine, pane, terminal and selection, the Godot card received synthetic
+  Pocket TTS through local transcription. One explicit Send produced one matching exchange.
+  Both temporary panes were revalidated and removed. Counts only; no live content retained.
+inspected: >-
+  Separate muted desktop run with the Meridian room and HeroDesk from the terminal layer,
+  a synthetic roster and a test peer. The seated hint, typed draft and read-only question
+  fit at the same resolution. Send was visibly disabled for the question at both scales.
+  Word errors ignore case and punctuation. Local latency starts at take submission with the
+  longest fixture padded to five seconds. Fake latency includes the sender's fresh checks.
+not_inspected: >-
+  No physical microphone or audio playback, hosted transcription or existing session content.
+  The live card ran headless; desktop views did not show live terminal content.
+evidence:
+  - path: review/perf/e01s18-live-send.yaml
+    sha256: 49639db01681043b844548dacbea37e23019a81fd50f0fe9eedfc18833313785
+    graybox: false

@@ -94,6 +94,15 @@ func _terminal(session: SessionState, surface: MeshInstance3D) -> void:
 	assert(glass.albedo_texture == session.terminal_view.get_texture())
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	assert(session.focused_agent_key == key and not controls.walk.moving)
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	assert(controls.walk.seated and session.focused_agent_key.is_empty() and surface.material_override != glass)
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+	assert(session.focused_agent_key.is_empty(), "returning alone cannot select a session")
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	assert(session.focused_agent_key == key and not controls.confirm_card.expanded, "resume the seated terminal without composing")
+	session.link.receive({"v":1, "type":"desk.terminal.grid", "agent_key":key,
+		"seq":1, "cols":1, "rows":1, "cells":[{"text":"B"}]})
+	assert(surface.material_override == glass, "resume the live monitor")
 
 
 func _run() -> void:

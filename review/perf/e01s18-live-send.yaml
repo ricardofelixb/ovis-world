@@ -1,0 +1,36 @@
+scratch:
+  tabs_created: 2
+  bootstrap_receipts_unusable: 1
+  verified_baselines: 1
+  matching_selections: 1
+  synthetic_takes: 1
+  exact_enabled_drafts: 1
+  card_confirmations: 1
+  sent: 1
+  refused: 0
+  withdrawn: 0
+  unknown: 0
+  matching_rosters: 1
+  matching_exchanges: 1
+  matching_terminal_views: 1
+  tabs_removed: 2
+  existing_sessions_written: 0
+  real_mic_takes: 0
+desktop:
+  width: 1280
+  height: 720
+  seated_views: 1
+  typed_drafts: 1
+  typed_confirmations_to_test_peer: 1
+  prompt_views: 2
+  minimum_scale_percent: 100
+  maximum_scale_percent: 200
+offline:
+  reference_words: [6, 4, 15]
+  word_errors: [0, 0, 0]
+  samples: 20
+  clip_seconds: 5
+  take_to_first_text_p95_ms: 1308
+fake_host:
+  samples: 50
+  confirmation_to_receipt_p95_ms: 0.66

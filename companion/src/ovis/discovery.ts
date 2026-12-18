@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { createOvisClient, isOvisError, type MachineClient } from "@ovis/sdk/index";
 import { readSeen } from "./seen";
+import { canDrive } from "./send";
 import { readSnapshot, type OvisTransport } from "@ovis/sdk/transport";
 import { statusTime, type OvisEvent } from "../model";
 import { configuredHost } from "./connect";
@@ -12,16 +13,17 @@ const now = () => Math.floor(performance.now());
 async function observe(pc: MachineClient, name: string, transport: OvisTransport, signal: AbortSignal, publish: Publish) {
   const id = pc.id;
   async function refresh(snapshot?: SessionSnapshot) {
-    const [sessions, current] = await Promise.all([
-      pc.sessions.list({ signal }), snapshot ?? readSnapshot(transport, id, { signal }),
+    const [sessions, current, drive] = await Promise.all([
+      pc.sessions.list({ signal }), snapshot ?? readSnapshot(transport, id, { passive: true, signal }),
+      canDrive(transport, signal).catch(() => false),
     ]);
     const rows = sessions.map(row => {
       const pane = current.panes.find(p => p.pane_id === row.paneId && p.terminal_id === row.terminalId);
-      return { ...row, displayLabel: pane?.label || row.label, parent_pane_id: pane?.parent_pane_id,
+      return { ...row, target: pane ? row.target : null, displayLabel: pane?.label || row.label, parent_pane_id: pane?.parent_pane_id,
         changed_at: statusTime(row.status, pane),
         finish_id: pane?.finish_id, finish_epoch: current.finish_epoch };
     });
-    if (!signal.aborted) publish({ kind: "roster", at: now(), machine: { id, name, state: "connected", rows } });
+    if (!signal.aborted) publish({ kind: "roster", at: now(), machine: { id, name, state: "connected", rows, drive } });
   }
   // Subscribe before listing so changes during the passive read stay queued.
   for await (const event of pc.events({ signal, role: "observe" })) {

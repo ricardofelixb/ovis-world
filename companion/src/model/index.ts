@@ -1,3 +1,4 @@
+import { createHmac, randomBytes } from "node:crypto";
 import {
   knownStatus, rollupStatus, seenFinishBody, seenFinishKey, seenTurnOf, shownStatusOfWord,
   type KnownStatus, type LiveSession, type MachineState, type SeenFinish,
@@ -51,6 +52,7 @@ export interface AgentRecord {
   needsYou: boolean;
   pendingPrompt: boolean;
   parentKey: string | null;
+  helper?: true;
   helpers: string[];
   target: LiveSession["target"];
   refusal: LiveSession["targetRefusal"];
@@ -84,6 +86,7 @@ export type OvisEvent = { at: number; baseRev?: number } & (
   | { kind: "missed"; dropped: number }
   | { kind: "snapshot"; machines: readonly MachineRoster[]; finishes?: readonly SeenFinish[] }
   | { kind: "roster"; machine: MachineRoster; finishes?: readonly SeenFinish[] }
+  | { kind: "voice"; enabled: boolean }
   | { kind: "prompt"; machineId: string; paneId: string; pending: boolean }
   | { kind: "seen"; finishes: readonly SeenFinish[] }
   | { kind: "frame"; machineId: string; frame: Extract<ServerMessage, { type: "pane-status" }> }
@@ -120,14 +123,19 @@ function retainSeen(next: AgentRecord, previous?: AgentRecord) {
   return next;
 }
 
+// A desk preference can persist a key. Give anonymous selections a process-local
+// pseudonym, never the transcript path, binding or a reusable digest of either.
+const salt = randomBytes(32);
 function identity(machineId: string, row: RosterRow) {
   const { paneId, session, target, targetRefusal } = row;
   const id = row.conversationId ?? (session?.kind === "id" ? session.value : undefined);
-  if (!id?.trim() || target?.machineId !== machineId || target.paneId !== paneId || !target.binding.trim() || targetRefusal) {
+  if (!row.terminalId?.trim() || target?.machineId !== machineId || target.paneId !== paneId || !target.binding.trim() || targetRefusal) {
     return { key: `term:${machineId}:${paneId}`, keyKind: "term", label: "Terminal", target: null } as const;
   }
+  const key = id?.trim() ? `conv:${machineId}:${id}` : `selection:${machineId}:` + createHmac("sha256", salt)
+    .update(JSON.stringify([paneId, row.terminalId, target.binding])).digest("hex");
   return {
-    key: `conv:${machineId}:${id}`, keyKind: "conv", label: row.label ?? row.agent ?? id,
+    key, keyKind: "conv", label: row.displayLabel || (row.label ?? row.agent ?? "Agent"),
     target: { machineId, paneId, binding: target.binding },
   } as const;
 }
@@ -143,14 +151,14 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
     key, keyKind,
     machineId: machine.id, workspaceId, paneId, terminalId, agentKind: row.agent,
     species: speciesOf(row.agent, row.provider),
-    label: row.displayLabel || label, target,
+    label, target,
     ...(row.changed_at !== undefined && { changedAt: row.changed_at }),
     refusal: targetRefusal && { code: targetRefusal.code, message: targetRefusal.message },
     ...statusOf(row.status, pending, row.turn, row.labels),
     finish: seenFinishBody({ pc: machine.id, pane: paneId, epoch: row.finish_epoch, id: row.finish_id }),
-    freshness: "live", parentKey: null, helpers: [],
+    freshness: "live", parentKey: null, helpers: [], ...(row.parent_pane_id && { helper: true as const }),
     capabilities: {
-      send: !!target && !!machine.drive && !pending, view: !!machine.observeAck, seen: true,
+      send: !!target && !!machine.drive && !pending && !row.parent_pane_id, view: !!machine.observeAck, seen: true,
       speak: !!machine.speechReachable, dictate: !!machine.voiceConfigured,
     },
   };
@@ -236,7 +244,7 @@ function update(agent: AgentRecord, machine: MachineRecord, ev: AttentionEvent):
   if (ev.machineId !== agent.machineId) return agent;
   if (ev.kind === "prompt") {
     if (ev.paneId !== agent.paneId) return agent;
-    const send = machine.drive && !!agent.target && !ev.pending;
+    const send = machine.drive && !!agent.target && !ev.pending && !agent.helper;
     return { ...agent, ...statusOf(agent.attention, ev.pending), capabilities: { ...agent.capabilities, send } };
   }
   const frame = ev.frame;
@@ -290,6 +298,12 @@ export function reduce(before: WorldModel, ev: OvisEvent): { model: WorldModel; 
       const machines = ev.kind === "roster" ? [ev.machine] : ev.machines;
       for (const machine of machines) replaceRoster(model, machine, ev.at);
       if (ev.finishes?.length) updateAttention(model, { kind: "seen", at: ev.at, finishes: ev.finishes });
+    } else if (ev.kind === "voice") {
+      for (const a of Object.values(model.agents)) {
+        if (a.freshness === "live" && a.capabilities.dictate !== ev.enabled) {
+          model.agents[a.key] = { ...a, capabilities: { ...a.capabilities, dictate: ev.enabled } };
+        }
+      }
     } else updateAttention(model, ev);
   }
   return { model, patch: changes(before, model) };

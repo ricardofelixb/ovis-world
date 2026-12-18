@@ -14,7 +14,7 @@ function project(change: Partial<RosterRow>) {
 
 test("an unconfirmed occupant keeps the host's reason but no send target", () => {
   const refusal = { code: "unverified", message: "Select a conversation first" };
-  expect(project({ target: null, targetRefusal: refusal })).toMatchObject({
+  expect(project({ target: null, targetRefusal: refusal, displayLabel: "Desk agent" })).toMatchObject({
     key: "term:local:p1", keyKind: "term", label: "Terminal", target: null, refusal,
     capabilities: { send: false, view: true },
   });
@@ -26,6 +26,7 @@ test("only a matching confirmed selection can send, independently of observer at
     key: "conv:local:orbit", keyKind: "conv", label: "Codex", target,
     capabilities: { send: true, view: true, speak: false, dictate: false },
   });
+  expect(project({ displayLabel: "Desk agent" }).label).toBe("Desk agent");
   for (const mismatch of [{ paneId: "p2" }, { machineId: "remote" }, { binding: "" }]) {
     expect(project({ target: { ...target, ...mismatch } }).target).toBeNull();
   }

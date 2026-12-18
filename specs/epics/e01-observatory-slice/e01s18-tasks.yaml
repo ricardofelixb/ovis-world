@@ -11,7 +11,7 @@ tasks:
     description: "Push-to-talk capture and indicator"
     verify: "tools/godot-test.sh game/tests/voice"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [voice, ovis-integration, safety]
@@ -19,7 +19,7 @@ tasks:
     description: "Dictation client and errors"
     verify: "bun test --cwd companion test/voice"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [voice, ovis-integration, safety]
@@ -27,7 +27,7 @@ tasks:
     description: "Offline speech fallback through companion/local-stt"
     verify: "bun test --cwd companion test/voice/stt.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [voice, ovis-integration, safety]
@@ -35,7 +35,7 @@ tasks:
     description: "Confirm and prompt cards"
     verify: "tools/godot-test.sh game/tests/cards"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [voice, ovis-integration, safety]
@@ -43,7 +43,7 @@ tasks:
     description: "Targeted, confirmed, never-retried send"
     verify: "bun test --cwd companion test/ovis/send.test.ts"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [voice, ovis-integration, safety]
@@ -51,7 +51,7 @@ tasks:
     description: "Send error and unconfirmed identity scenarios"
     verify: "tools/integration.sh send-errors unconfirmed-identity"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [voice, ovis-integration, safety]
@@ -59,7 +59,7 @@ tasks:
     description: "Pending prompt scenario"
     verify: "tools/integration.sh prompt-card"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [voice, ovis-integration, safety]
@@ -67,7 +67,7 @@ tasks:
     description: "Agent-run first live exchange record"
     verify: "tools/review-check.sh review/approvals/e01s18-live-send.yaml"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [voice, ovis-integration, safety]
