@@ -81,7 +81,11 @@ func _run() -> void:
 	if not shots.is_empty():
 		await create_timer(3.2).timeout
 	await _shot("monitor")
-	for key: Key in [KEY_ESCAPE, KEY_V, KEY_NONE]:
+	for key: Key in [KEY_ESCAPE, KEY_V, KEY_NONE, KEY_M]:
+		var mute := key == KEY_M
+		if mute:
+			session.mirror.agents.a.species = "penguin"
+			session.mirror.changed.emit()
 		peer.frames.clear()
 		session.comfort.values.reduce_motion = key == KEY_V
 		session.comfort.changed.emit()
@@ -111,15 +115,23 @@ func _run() -> void:
 		for tick in 45:
 			controls.advance(1.0 / 60)
 		await create_timer(0.34).timeout
-		var sheep := loader.binder.cues.actor as Sheep
-		assert(sheep.input.speaking_envelope > 0.1 and sheep.input.user_position.is_equal_approx(eye.global_position))
+		var actor := loader.binder.cues.actor
+		var sheep := actor as Sheep
+		if mute:
+			var jaw := actor.get_node("Head/Jaw") as Node3D
+			assert(jaw.rotation.x > 0.1 and controls.caption.speaker.global_position.distance_to(jaw.global_position) < 0.01)
+		else:
+			assert(sheep.input.speaking_envelope > 0.1 and sheep.input.user_position.is_equal_approx(eye.global_position))
 		assert(eye.transform != monitor and not controls.confirm_card.expanded)
 		if key == KEY_ESCAPE:
 			await _shot("speaking")
 		capture.clear_buffer()
 		await create_timer(0.30).timeout
 		var cutoff := capture.get_frames_available()
-		if key == KEY_NONE:
+		if mute:
+			session.comfort.values.speak_replies = false
+			session.comfort.changed.emit()
+		elif key == KEY_NONE:
 			var button := controls.caption.send_button
 			var pos := button.get_global_rect().get_center() - Vector2(button.get_viewport_rect().size) / 2
 			var pixel := eye.unproject_position(controls.caption.to_global(Vector3(pos.x, -pos.y, 0) * controls.caption.pixel_size))
@@ -137,7 +149,13 @@ func _run() -> void:
 		for tick in 45:
 			controls.advance(1.0 / 60)
 		await create_timer(0.26).timeout
-		assert(sheep.input.speaking_envelope == 0 and eye.transform.is_equal_approx(monitor))
+		if mute:
+			assert((actor.get_node("Head/Jaw") as Node3D).rotation.x == 0)
+			session.comfort.values.speak_replies = true
+			session.comfort.changed.emit()
+		else:
+			assert(sheep.input.speaking_envelope == 0)
+		assert(eye.transform.is_equal_approx(monitor))
 		var mix := capture.get_buffer(capture.get_frames_available())
 		var last := -1
 		var gap := 0
@@ -155,7 +173,7 @@ func _run() -> void:
 	AudioServer.remove_bus_effect(bus, AudioServer.get_bus_effect_count(bus) - 1)
 	await _shot("restored")
 	card.show()
-	await process_frame
+	await create_timer(0.12).timeout
 	for node in card.find_children("*", "CheckBox", true, false):
 		var toggle := node as CheckBox
 		if toggle.text == "Speak replies to my questions":

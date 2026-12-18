@@ -11,7 +11,7 @@ function project(change: Partial<RosterRow>) {
 }
 const turn = (role: string, text: string, ts: string) => ({ role, ts, parts: [{ kind: "text", text }] });
 
-async function fixture(stream: boolean, unavailable = false) {
+async function fixture(stream: boolean, unavailable = false, kind = stream ? "codex" : "pi") {
   const owner = new AbortController();
   const turns = [turn("user", "Sky?", "1"), turn("assistant", "Old reply.", "2")];
   const captions: Record<string, unknown>[] = [], packets: Buffer[] = [], requests: string[] = [];
@@ -26,7 +26,7 @@ async function fixture(stream: boolean, unavailable = false) {
   });
   const transport = createHttpTransport({ url: fake.url });
   const session = createNativeClient({ transport }, "local").sessions.get("p1");
-  const agent = project({ agent: stream ? "codex" : "pi" })!;
+  const agent = project({ agent: kind })!;
   const begin = await prepareReply(session, transport, agent, { text: "Sky?", confirm_id: "one" }, owner.signal,
     frame => captions.push(frame), packet => packets.push(packet));
   return { turns, captions, packets, requests, fake, begin, async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
@@ -89,6 +89,13 @@ test("speech errors retain the caption; a later user's reply is never ours", asy
   other.turns.push(turn("user", "Elsewhere", "3"), turn("assistant", "Not ours.", "4"));
   await other.begin();
   expect(other.requests).toBeEmpty();
+});
+
+test("a successful send without a reader only shows the terminal hint", async () => {
+  await using f = await fixture(false, false, "unknown");
+  await f.begin();
+  expect(f.captions).toMatchObject([{ text: "Read the reply on the terminal", final: true }]);
+  expect(f.requests).toBeEmpty();
 });
 
 test("no reply capability for helpers, work runners or agents without a reader", () => {
