@@ -3,7 +3,7 @@
 From the repository root, build and install the current commit for your user:
 
 ```sh
-OVIS_SRC="$HOME/Projects/forks/ovis" GODOT_BIN="$HOME/Projects/ovis-world/tools/bin/godot-4.8-stable" tools/package-linux.sh --install
+OVIS_SRC=/path/to/ovis tools/package-linux.sh --install
 ```
 
 Use a local Ovis clone containing the commit in `tools/pins/ovis.lock`. With no `OVIS_SRC`, the existing fetcher needs access to the private repository. `GODOT_BIN` defaults to this checkout's `tools/bin/godot-4.8-stable`. Install the official 4.8 stable Linux export templates in Godot's user data directory. Also install Git with Git LFS, Bun 1.4.5, Bash, GNU coreutils, tar and gzip. Run `git lfs pull` if assets are missing.
@@ -14,7 +14,7 @@ The build snapshots `HEAD`, checks the LFS bytes and Ovis tree, installs locked 
 
 Extract the trusted archive into an empty directory. Run `./install.sh` inside the extracted `ovis-world-<commit>` folder, including for a repeat install of the same version. No sudo or checkout required. Installation also uses GNU diffutils and grep.
 
-Start **Ovis World** from the application menu or run `~/.local/bin/ovis-world`. Add `~/.local/bin` to your PATH if needed. `ovis-world --version` prints the game and companion commits, IPC version and Ovis pin. Other arguments go to Godot, for example `ovis-world --windowed`. Godot starts and stops the adjacent compiled companion. Neither Bun nor the Godot editor is required at runtime. Use a glibc system with a desktop session and a Vulkan driver for Forward Plus. The game opens in Meridian. The companion loads the Ghostty terminal engine. No separate terminal application is needed.
+Start **Ovis World** from the application menu or run `~/.local/bin/ovis-world`. Add `~/.local/bin` to your PATH if needed. `ovis-world --version` prints the game and companion commits, IPC version and Ovis pin. Other arguments go to Godot, for example `ovis-world --windowed`. Godot starts and stops the adjacent compiled companion. Neither Bun nor the Godot editor is required at runtime. Use a glibc system with a desktop session and a Vulkan driver for Forward Plus. The game opens in Meridian. Bun embeds the pinned Ghostty WASM in the compiled companion. No separate WASM download, terminal application or SDK installation is needed.
 
 The installer uses `$XDG_DATA_HOME` or `~/.local/share`:
 
@@ -24,10 +24,10 @@ The installer uses `$XDG_DATA_HOME` or `~/.local/share`:
 
 ## Connect the Reading Room
 
-Set `url` in `ovis-world/config.json` to the trusted Ovis host. If required, set `token_env` to `OVIS_TOKEN` or `OVIS_DEVICE_TOKEN` and supply that variable in the launch environment. Don't put the token in the file. The board uses passive discovery. Focusing a desk can mark a finish as seen. Sitting requests input only if the host permits it. After a disconnect, sit again rather than assuming the old prompt is still active.
+Set `url` in `ovis-world/config.json` to the trusted Ovis host. If required, set `token_env` to `OVIS_TOKEN` or `OVIS_DEVICE_TOKEN` and supply that variable in the launch environment. Don't put the token in the file. The board uses passive discovery. Sitting can share a finish receipt and requests keyboard control of the selected agent's existing PTY. World waits for a painted terminal, host permission, input readiness and receipts support. It never requests takeover or PTY resize. The terminal can be writable even without an SDK chat target. Check the foreground program, especially before Enter: an approval or a shell can receive your keys. After blur or a disconnect, verify the selection and press Enter to resume when prompted. See [play and controls](../../README.md#play-and-controls).
 
-`transcribe_via` defaults to `offline`, which requires the [optional local adapter](../../companion/local-stt/README.md). Choose `off` to disable dictation, `vps` to use the configured host, or `local-owner` to use a separately configured loopback `local_owner` with its own `url` and optional `token_env`. `auto` permits uploading audio to the configured host and falling back to local transcription. None of these settings enables automatic submission. See [native input](../../docs/live-desk.md#native-input) for terminal requirements and limitations.
+`transcribe_via` defaults to `offline`, which requires the [optional local adapter](../../companion/local-stt/README.md). Choose `off` to disable dictation, `vps` to use the configured host, or `local-owner` to use a separately configured loopback `local_owner` with its own `url` and optional `token_env`. `auto` permits uploading audio to the configured host and falling back to local transcription. None of these settings enables automatic submission. Dictation requires microphone access, a ready agent prompt without a pending question and host support for `terminal-insert`. Install offline recognition separately with `companion/local-stt/install.sh` from source. **Speak replies** is independent: it sends attributable reply text to the configured host's speech service. Turn it off in settings for a silent terminal. Edits or a missing transcript can prevent speech. See [native input](../../docs/live-desk.md#native-input) for terminal requirements and limitations.
 
 ## Verify
 
-With the same `OVIS_SRC` and `GODOT_BIN`, run `tools/tests/package-linux.sh`. It also needs Python 3, Linux `/proc` and `desktop-file-validate`. It installs only into temporary homes, checks collisions and upgrades, then launches the installed game headlessly with no Bun on PATH and verifies the companion stays connected and exits with the game.
+With the same `OVIS_SRC` and `GODOT_BIN`, run `tools/tests/package-linux.sh`. It also needs Python 3, Linux `/proc` and `desktop-file-validate`. It installs only into temporary homes, checks collisions and upgrades, then launches the installed game headlessly with no Bun on PATH and verifies the companion stays connected and exits with the game. Separately, `tools/integration.sh terminal-focus` exercises the compiled Ghostty grid, native typing and release against an isolated fake host.
