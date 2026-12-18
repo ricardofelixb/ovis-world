@@ -12,6 +12,12 @@ const RIM := Color("b48a57")
 const PITCH := 124
 const HEAD := 88
 const EDGE := 16
+const FOOT := 40
+const StartingFloor = preload("starting_floor.gd")
+
+var preference: StartingFloor
+var _failed := false
+var _hover := 0
 
 var _floors: Array[Floor] = []
 var _current := 1
@@ -48,6 +54,8 @@ func open(current: int, floors: Array[Floor], reduced: bool) -> void:
 	_selected = current
 	_first = 1
 	_tilt = 0
+	_failed = false
+	_hover = 0
 	update_floors(current, floors)
 	show()
 	if _entry:
@@ -75,12 +83,13 @@ func _layout() -> void:
 	if _floors.is_empty() or screen.x <= 0 or screen.y <= 0:
 		return
 	# Keep at least one complete row and the header even in an embedded view.
-	var fit := minf(screen.x / 384, screen.y / (HEAD + PITCH + EDGE + 32))
+	var margin := HEAD + EDGE + (FOOT if preference else 0)
+	var fit := minf(screen.x / 384, screen.y / (margin + PITCH + 32))
 	var zoom := minf(fit, clampf(screen.y / 1080, 1, 2))
 	_plate.scale = Vector2.ONE * zoom
 	var room := screen / zoom - Vector2(24, 32)
-	_rows = clampi(floori((room.y - HEAD - EDGE) / PITCH), 1, mini(6, _floors.size()))
-	_plate.size = Vector2(minf(room.x, 560), HEAD + PITCH * _rows + EDGE)
+	_rows = clampi(floori((room.y - margin) / PITCH), 1, mini(6, _floors.size()))
+	_plate.size = Vector2(minf(room.x, 560), margin + PITCH * _rows)
 	_plate.position = ((screen - _plate.size * zoom) / 2).round()
 	_select(_selected)
 
@@ -102,6 +111,10 @@ func handle(event: InputEvent) -> bool:
 		cancelled.emit()
 	elif event.is_action_pressed("activate") or event.is_action_pressed("interact"):
 		_choose()
+	elif preference and event.is_pressed() and not event.is_echo() and (
+		(event is InputEventKey and (event as InputEventKey).keycode == _shortcut()) or
+		(event is InputEventJoypadButton and (event as InputEventJoypadButton).button_index == JOY_BUTTON_Y and _gamepad())):
+		_toggle()
 	elif event.is_action("ui_down") or event.is_action("ui_up"):
 		_navigate(event)
 	elif event is InputEventMouse:
@@ -109,7 +122,28 @@ func handle(event: InputEvent) -> bool:
 	return true
 
 
+# Remaps take precedence, even if changed while the directory is open.
+func _shortcut() -> Key:
+	var key := InputEventKey.new()
+	for code: Key in [KEY_F, KEY_R, KEY_G]:
+		key.keycode = code
+		if not key.is_action("interact") and not key.is_action("activate"):
+			return code
+	return KEY_NONE
+
+
+func _gamepad() -> bool:
+	return not InputMap.action_get_events("back_out").is_empty()
+
+
+func _toggle() -> void:
+	if preference.can_star(_selected):
+		_failed = not preference.toggle(_selected)
+		_plate.queue_redraw()
+
+
 func _navigate(event: InputEvent) -> void:
+	_hover = 0
 	var step := int(event.is_action_pressed("ui_down", true)) - int(event.is_action_pressed("ui_up", true))
 	if event is InputEventJoypadMotion:
 		if step == _tilt:
@@ -134,12 +168,20 @@ func _mouse(event: InputEventMouse) -> void:
 		_select(_selected + step)
 		return
 	var point := _plate.get_global_transform_with_canvas().affine_inverse() * event.position
+	if _hover:
+		_hover = 0
+		_plate.queue_redraw()
 	for i in _rows:
 		if not _row(i).has_point(point):
 			continue
 		if _selected != _first + i:
 			_select(_first + i)
-		if event.is_action_pressed("point"):
+		if preference and _star_box(_row(i)).has_point(point):
+			_hover = _selected
+			_plate.queue_redraw()
+			if event.is_action_pressed("point"):
+				_toggle()
+		elif event.is_action_pressed("point"):
 			_choose()
 		return
 
@@ -160,8 +202,17 @@ func _draw_plate() -> void:
 	_text(Vector2(84, 65), "Select a floor", 24, IVORY)
 	_text(Vector2(w - 106, 34), "CURRENT", 13, BRASS, 76)
 	_text(Vector2(w - 106, 65), "%02d" % _current, 26, BRASS, 76)
+	var saved := preference.resolve() if preference else 0
 	for i in _rows:
-		_draw_floor(_row(i), _first + i)
+		_draw_floor(_row(i), _first + i, saved)
+	if preference:
+		var hint := OS.get_keycode_string(_shortcut()) + ("  /  Y" if _gamepad() else "")
+		hint += "    Clear starting floor" if saved == _selected else "    Set starting floor"
+		if not preference.can_star(_selected):
+			hint = "No machine on this floor"
+		elif _failed:
+			hint = "Could not save starting floor"
+		_text(Vector2(0, _plate.size.y - 20), hint, 16, IVORY if _failed else BRASS, int(w))
 	if _rows < _floors.size():
 		var track := _rows * PITCH
 		var thumb := maxf(12, float(track * _rows) / _floors.size())
@@ -169,7 +220,25 @@ func _draw_plate() -> void:
 		_plate.draw_rect(Rect2(w - 10, HEAD + y, 3, thumb), RIM)
 
 
-func _draw_floor(row: Rect2, number: int) -> void:
+func _star_box(row: Rect2) -> Rect2:
+	return Rect2(row.end.x - 68, row.get_center().y - 32, 64, 64)
+
+
+func _draw_star(box: Rect2, saved: bool, hover: bool) -> void:
+	var center := box.get_center()
+	_plate.draw_circle(center, 24, INK, true, -1, true)
+	if hover:
+		_plate.draw_circle(center, 23, BRASS, false, 1.5, true)
+	var points := PackedVector2Array()
+	for i in 10:
+		points.append(center + Vector2.UP.rotated(i * PI / 5) * (15 if i % 2 == 0 else 7))
+	if saved:
+		_plate.draw_colored_polygon(points, BRASS)
+	points.append(points[0])
+	_plate.draw_polyline(points, BRASS, 2, true)
+
+
+func _draw_floor(row: Rect2, number: int, saved: int) -> void:
 	var active := number == _selected
 	var pos := row.position
 	_plate.draw_rect(row.grow_individual(0, -2, 0, -2), Color("294044") if active else Color("17282c"))
@@ -181,6 +250,9 @@ func _draw_floor(row: Rect2, number: int) -> void:
 		_text(pos + Vector2(5, 103), entry.part, 14, IVORY, 90)
 	_plate.draw_line(pos + Vector2(98, 15), pos + Vector2(98, PITCH - 15), Color("53605b"))
 	var width := row.size.x - 132
+	if preference and preference.can_star(number):
+		_draw_star(_star_box(row), number == saved, number == _hover)
+		width -= 58
 	_text(pos + Vector2(113, 33), fit_name(entry.machine, width, 22), 22, BRASS)
 	for slot in entry.rooms.size():
 		var room := entry.rooms[slot]
