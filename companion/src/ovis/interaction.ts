@@ -11,7 +11,7 @@ import { canDrive } from "./send";
 // input-ready frame can start an interaction. Only receipts survive a write, never keys.
 export function interaction(config: HttpTransportOptions, agent: AgentRecord, screen: TerminalScreen,
   hooks: TerminalInput, state: (id: string, message: string) => void) {
-  const { paneId: pane_id, key: agent_key } = agent;
+  const { paneId: pane_id } = agent;
   const transport = createHttpTransport(config);
   const pc = createNativeClient({ transport }, agent.machineId);
   const session = pc.sessions.get(pane_id);
@@ -51,9 +51,10 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     features.clear();
     lose();
   }
+  const supportsInput = () => features.has("input-ready") && features.has("input-receipt");
   function promote() {
     if (!owner || phase !== "observe" || !observed || !grid) return;
-    if (!features.has("input-ready") || !features.has("input-receipt")) return lose();
+    if (!supportsInput()) return lose();
     phase = "request";
     if (!send({ type: "role", mode: "interact" })) lose();
   }
@@ -95,7 +96,10 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
   function frame(channel: OvisChannel, f: ServerMessage) {
     socket = channel;
     if (f.type === "features" || f.type === "snapshot") {
-      if (f.features) features = new Set(f.features);
+      if (f.features) {
+        features = new Set(f.features);
+        if (!supportsInput()) return lose();
+      }
       if (f.type === "snapshot") {
         const pane = f.snapshot.panes.find(p => p.pane_id === pane_id);
         if (!pane || pane.terminal_id !== agent.terminalId || (occupant && paneSessionKey(pane) !== occupant)) lose();
@@ -131,11 +135,12 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
       const receipt = pending.get(f.id);
       if (!receipt || receipt.insert !== (f.type === "insert-result")) return;
       receipt.finish(f.ok === true);
-      if (!f.ok && !receipt.insert) lose("Key not delivered");
+      if (f.ok !== true && !receipt.insert) lose("Key not delivered");
     }
   }
 
-  function write(request: Extract<ClientMessage, { type: "input" | "keys" | "insert" }>, done?: (ok: boolean) => void) {
+  function write(request: Extract<ClientMessage, { type: "input" | "keys" }> | Omit<Extract<ClientMessage, { type: "insert" }>, "id">,
+    done?: (ok: boolean) => void) {
     const number = ++next;
     const timeout = setTimeout(() => lose("Input delivery unknown"), 5000);
     pending.set(number, { insert: request.type === "insert", finish(ok) {
@@ -152,9 +157,10 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
   function draftEvidence(signal: AbortSignal) {
     const hash = createHash("sha256");
     let before: NonNullable<NativeEnter["evidence"]>["before"] | undefined;
-    void session.read({ prompts: 2, signal }).then(value => { before = value; }, () => {});
+    void session.read({ prompts: 2, signal: AbortSignal.any([signal, AbortSignal.timeout(1800)]) })
+      .then(value => { before = value; }, () => {});
     return { hash, evidence() {
-      if (!before?.history_id || before.unavailable) return;
+      if (!before?.history_id || before.unavailable || before.source === "scrollback") return;
       const digest = hash.digest("hex");
       return { before, matches: (text: string) => createHash("sha256").update(text).digest("hex") === digest };
     } };
@@ -173,7 +179,12 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     if (key === "Enter" && !shift && !alt && !ctrl) {
       const event = { agent, input_id: id, signal: owner.signal, speak, evidence: speak ? draft?.evidence() : undefined };
       draft = undefined;
-      return write({ type: "input", pane_id, text }, ok => { if (ok) hooks.onEnter?.(event); });
+      const through = next;
+      return write({ type: "input", pane_id, text }, ok => {
+        if (!ok) return;
+        if (Array.from(pending.keys()).some(n => n <= through)) event.evidence = undefined;
+        hooks.onEnter?.(event);
+      });
     }
     if (key === "") append(text);
     else if (key === "Enter" && shift && !ctrl && !alt) append("\n");
@@ -188,9 +199,9 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
         insertTextProblem(text) || /[\u2028\u2029]/.test(text)) return false;
     const signal = AbortSignal.any([owner.signal, take, AbortSignal.timeout(5000)]);
     const identity = await verify(signal, true).catch(() => undefined);
-    if (!identity || identity !== occupant || signal.aborted || !safe()) return false;
+    if (!identity || identity !== occupant || signal.aborted || !features.has("terminal-insert") || !safe()) return false;
     append(text);
-    return new Promise<boolean>(resolve => write({ type: "insert", pane_id, text, id: ++next }, ok => {
+    return new Promise<boolean>(resolve => write({ type: "insert", pane_id, text }, ok => {
       if (!ok) draft = null;
       resolve(ok && !signal.aborted && safe());
     }));
