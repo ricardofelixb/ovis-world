@@ -1,8 +1,8 @@
 extends Node3D
 
 const Sculpt = preload("sculpt.gd")
-const EYE_DEPTH = {&"bot": .194, &"crab": .173, &"penguin": .192, &"arch": .177, &"herald": .164}
-const JAW_DEPTH = {&"bot": .194, &"crab": .181, &"penguin": .19, &"arch": .177, &"herald": .174}
+const EYE_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .173, &"penguin": .192, &"arch": .177, &"herald": .164}
+const JAW_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .181, &"penguin": .19, &"arch": .177, &"herald": .174}
 const SEAT_EYES = Vector3(0, .50, 0)
 var _species := &"bot"
 var _mood := &"content"
@@ -14,7 +14,7 @@ var _typing := 0.0
 var _blink := 0.0
 var _aim := Vector2.ZERO
 var _look := Vector2.ZERO
-var _parts := {}
+var _parts: Dictionary[String, MeshInstance3D] = {}
 var _head: MeshInstance3D
 
 func set_species(value: StringName) -> void:
@@ -57,9 +57,11 @@ func _ready() -> void:
 	_build()
 
 func _build() -> void:
-	for part in _parts.values():
-		if is_instance_valid(part) and part.get_parent() == self:
-			part.free()
+	# Freeing Head also frees its facial parts. Only iterate direct children.
+	var parts := _parts.values()
+	for child in get_children():
+		if child in parts:
+			child.free()
 	_parts.clear()
 	var meshes := Sculpt.new().build(_species)
 	_attach("Head", meshes.Head, self)
@@ -68,11 +70,12 @@ func _build() -> void:
 		if key == "Head":
 			continue
 		if key in ["Cuff", "Sleeve"]:
-			for side in [-1,1]:
+			for side: int in [-1,1]:
 				_attach(key + str(side), meshes[key], self)
 		else:
 			var facial := key in ["Eyes", "Jaw", "Smile", "Joy", "Wing-1", "Wing1"]
-			_attach(key, meshes[key], _head if facial else self)
+			var parent: Node3D = _head if facial else self
+			_attach(key, meshes[key], parent)
 	_look = _aim
 	_pose(0)
 
@@ -114,7 +117,7 @@ func _pose(delta: float) -> void:
 	_head.position = SEAT_EYES + Vector3.UP * bob
 	_head.rotation = Vector3(_look.x + (.085 if working else 0.0) - joy*.08, _look.y, -.11 if asking else .046*sin(t*1.5))
 	_expression(glance, joy, asking, working)
-	for side in [-1,1]:
+	for side: int in [-1,1]:
 		if _species == &"herald":
 			var wing: MeshInstance3D = _parts["Wing"+str(side)]
 			wing.position = Vector3(side*.209,.086,0)

@@ -1,5 +1,7 @@
 extends SceneTree
 
+const Cast = preload("cast.gd")
+
 # Run in a debug build. Default to failure even if an assertion aborts the test.
 func _initialize() -> void:
 	_check.call_deferred()
@@ -8,11 +10,12 @@ func _check() -> void:
 	create_timer(5.0).timeout.connect(quit.bind(1))
 	var scene := load("res://characters/cast/cast.tscn") as PackedScene
 	assert(scene != null)
-	var actor = scene.instantiate()
+	var actor := scene.instantiate() as Cast
+	assert(actor != null)
 	actor.set_reduced_motion(true)
 	root.add_child(actor)
-	var heads := []
-	for id in [&"bot", &"crab", &"penguin", &"arch", &"herald"]:
+	var heads: Array[Mesh] = []
+	for id: StringName in [&"bot", &"crab", &"penguin", &"arch", &"herald"]:
 		actor.set_species(id)
 		actor.set_mood(&"content")
 		var head: MeshInstance3D = actor.get_node("Head")
@@ -23,7 +26,7 @@ func _check() -> void:
 			bounds = bounds.merge(part.global_transform * part.get_aabb())
 		assert(bounds.size.x >= 0.49 and bounds.size.x <= 0.56, str(bounds))
 		assert(bounds.position.y > -0.001 and bounds.end.y > 0.64, str(bounds))
-		for mood in [&"angry", &"happy", &"stab"]:
+		for mood: StringName in [&"angry", &"happy", &"stab"]:
 			actor.set_mood(mood)
 			actor.set_speaking(0.8)
 			actor.set_attention(Vector3(0.8, 0.5, 1.0))
@@ -44,6 +47,7 @@ func _check() -> void:
 		assert(hand.position.z > resting_z)
 		actor.set_reduced_motion(true)
 	actor.set_species(&"bot")
-	assert(actor.get_node("Head").mesh == heads[0])
+	var reused_head: MeshInstance3D = actor.get_node("Head")
+	assert(reused_head.mesh == heads[0])
 	print("Cast smoke passed")
 	quit(0)

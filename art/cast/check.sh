@@ -13,10 +13,12 @@ fi
 mkdir "$project/characters"
 cp -R game/characters/cast "$project/characters/"
 
-for script in game/characters/cast/*.gd; do
-    godot --headless --path "$project" --check-only --script "res://${script#game/}"
-done
-godot --headless --path "$project" --fixed-fps 60 --script res://characters/cast/smoke.gd 2>&1 | tee "$project/smoke.log"
-# Godot can log a script error and still exit successfully.
-if grep -Eq '^(SCRIPT )?ERROR:' "$project/smoke.log"; then exit 1; fi
-grep -Fxq 'Cast smoke passed' "$project/smoke.log"
+{
+    for script in game/characters/cast/*.gd; do
+        godot --headless --path "$project" --check-only --script "res://${script#game/}"
+    done
+    godot --headless --path "$project" --fixed-fps 60 --script res://characters/cast/smoke.gd
+} 2>&1 | tee "$project/check.log"
+# Godot can log a dependency or runtime error and still exit successfully.
+if grep -Eq '^(SCRIPT )?ERROR:' "$project/check.log"; then exit 1; fi
+grep -Fxq 'Cast smoke passed' "$project/check.log"
