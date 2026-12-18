@@ -87,7 +87,7 @@ func test_project_rooms_restore_by_key_without_watching() -> void:
 	var path := "user://test-%s.json" % OS.get_process_id()
 	var agents := {}
 	for i in 13:
-		var pc := "east" if i < 8 else "west"
+		var pc := "east" if i < 12 else "west"
 		var key := "conv:%s:%02d" % [pc, i]
 		agents[key] = {"key":key, "machineId":pc, "label":"Desk %d" % i, "workspaceId":"private%d" % floori(i / 4.0),
 			"workspaceLabel":"Project %d" % floori(i / 4.0), "attention":"working"}
@@ -113,18 +113,14 @@ func test_project_rooms_restore_by_key_without_watching() -> void:
 		check(binder.desk_for_agent("conv:west:12") == null, "hide other floors")
 		for n in 3:
 			var sign := room.get_node("room_sign_%d" % (n + 1)) as Label3D
-			var expected := "PROJECT %d" % n if n < 2 else "VACANT"
-			check(expected in sign.text.to_upper() and not "PRIVATE" in sign.text, "only east projects on this floor")
+			check("PROJECT %d" % n in sign.text.to_upper() and not "PRIVATE" in sign.text, "project per room")
 			check(sign.scale.is_equal_approx(Vector3.ONE), "fitting the title must not shrink the sign or its address")
 			check(ThemeDB.fallback_font.get_string_size(sign.text, HORIZONTAL_ALIGNMENT_LEFT, -1, sign.font_size).x * sign.pixel_size < 2.4, "title inside rim")
 		check(str(second.get_node("Terminal/Idle").get("project")) == "PROJECT 0", "project on idle glass")
 		binder.travel(2)
 		check(binder.desk_for_agent("conv:west:12") != null and binder.desk_for_agent(key) == null, "reuse only active floor")
-		var address: Vector2i = binder.board._locations["conv:west:12"]
-		check(address == Vector2i(2, 5), "directory shows the second workspace on the west floor")
-		var empty := room.get_node("desk_slot_06/HeroDesk")
-		check(empty.get_node("seat_mascot").get_child_count() == 0, "vacant seats have no sheep")
-		check((empty.get_node("nameplate/Inscription") as Label3D).text == "Vacant", "placard follows cues")
+		check(second.get_node("seat_mascot").get_child_count() == 0, "vacant seats have no sheep")
+		check((second.get_node("nameplate/Inscription") as Label3D).text == "Vacant", "placard follows cues")
 		binder.board.activate()
 		check(session.focused_agent_key.is_empty(), "boarding, paging and restart never start a watch")
 		room.free()

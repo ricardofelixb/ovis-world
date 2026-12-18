@@ -80,6 +80,10 @@ func test_machine_only_refresh_and_receipts_on_empty_floors() -> void:
 	_snapshot(session, {LEAD.key:LEAD}, {"pc":MACHINE, "other":MACHINE})
 	binder.place_hire(2, 8, STARTED)
 	check(binder.seating.location(LEAD.key) == Vector2i(1, 1), "wrong-machine result cannot move a lead")
+	var remote := LEAD.merged({"key":"remote", "machineId":"other"}, true)
+	_snapshot(session, {LEAD.key:LEAD, "remote":remote}, {"pc":MACHINE, "other":MACHINE})
+	var address: Vector2i = binder.board._locations.remote
+	check(address == Vector2i(2, 1), "directory uses the new machine's floor")
 	_snapshot(session, {}, {"pc":MACHINE})
 	check(binder.current_floor == 1, "retired floor clamps travel")
 	binder.place_hire(1, 8, STARTED)
