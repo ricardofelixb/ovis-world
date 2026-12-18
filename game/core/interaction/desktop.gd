@@ -244,7 +244,9 @@ func advance(delta: float) -> void:
 		if lift.done:
 			_sync_cursor()
 		return
-	if _card.visible or picker.visible or hire.visible or not _focused:
+	if _card.visible or picker.visible or not _focused:
+		return
+	if hire.visible:
 		return
 	if walk.seated:
 		walk.step(delta, Vector2.ZERO)
@@ -381,12 +383,12 @@ func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		_focused = false
 		_drag = false
-		if hire.visible:
-			hire.close()
 		if picker.visible or walk.moving:
 			picker.close()
 			_cancel()
 		walk.stop()
+		if hire.visible:
+			hire.close()
 	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN]:
 		_focused = true
 	else:
