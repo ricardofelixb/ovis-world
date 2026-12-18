@@ -4,6 +4,7 @@ signal opened
 
 const Link = preload("res://core/link/link.gd")
 const SessionState = preload("res://core/session.gd")
+const StartingFloor = preload("starting_floor.gd")
 const CAB := Vector3(0, 0, 1.42)
 const RETRY := "Ovis unreachable, retrying"
 
@@ -20,10 +21,12 @@ var _link: Link
 var _elapsed := 0.0
 var _ready_at := -1.0
 var _opening := -1.0
+var _pending: StartingFloor
 @onready var _session := get_node("/root/Session") as SessionState
 
 
 func start(room: Node3D, user: Node3D, eye: Camera3D, link: Link) -> void:
+	set_process_input(false)
 	_link = link
 	_body = user
 	_arrival = user.global_position
@@ -55,6 +58,37 @@ func start(room: Node3D, user: Node3D, eye: Camera3D, link: Link) -> void:
 	advance(0)
 
 
+func restore(preference: StartingFloor) -> void:
+	_pending = preference
+	set_process_input(true)
+
+
+func cancel_restore() -> void:
+	_pending = null
+	set_process_input(false)
+
+
+func _input(event: InputEvent) -> void:
+	if event.is_pressed():
+		cancel_restore()
+
+
+# The first snapshot may be empty, and overflow can follow in a patch.
+# Allow a primary-floor fallback only once the doors start to open.
+func destination(current: int) -> int:
+	if not _pending or done:
+		return 0
+	if current != 1 or _link.state == Link.State.RECONNECTING or _link.host_state == "reconnecting":
+		cancel_restore()
+		return 0
+	if _link.state != Link.State.READY or _link.host_state != "connected" or _link.mirror.needs_snapshot:
+		return 0
+	var number := _pending.resolve(_opening >= 0)
+	if number:
+		cancel_restore() # travel emits changed synchronously
+	return number
+
+
 func advance(delta: float) -> void:
 	if done:
 		return
@@ -67,7 +101,6 @@ func advance(delta: float) -> void:
 		_ready_at = -1.0
 	elif _ready_at < 0:
 		_ready_at = _elapsed
-	_digits.text = "%02d" % floor_number
 	status.text = "M  E  R  I  D  I  A  N" if model else "Connecting"
 	if _link.state == Link.State.RECONNECTING or (ready and _link.host_state == "reconnecting"):
 		status.text = RETRY
@@ -78,6 +111,7 @@ func advance(delta: float) -> void:
 	if _opening < 0 and ((model and _elapsed - _ready_at >= 0.25) or _elapsed >= 2.2):
 		_opening = _elapsed
 		opened.emit()
+	_digits.text = "%02d" % floor_number
 	var t := maxf(0, _elapsed - _opening) if _opening >= 0 else 0.0
 	var closed := 1 - smoothstep(0.08, 0.94, t)
 	if _port and _starboard:
@@ -90,4 +124,6 @@ func advance(delta: float) -> void:
 		progress = 1.0 if t >= 0.94 else 0.0
 	_body.global_position = _arrival + CAB * (1 - progress)
 	done = progress >= 1
+	if done:
+		cancel_restore()
 	visible = not done
