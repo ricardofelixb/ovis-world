@@ -27,6 +27,8 @@ func _initialize() -> void:
 func _key(key: Key) -> void:
 	var k := InputEventKey.new()
 	k.keycode = key
+	if key == KEY_V:
+		k.unicode = 118
 	for down: bool in [true, false]:
 		k.pressed = down
 		root.push_input(k)
@@ -49,12 +51,12 @@ func _run() -> void:
 	root.add_child(card)
 	loader.switch_to(&"meridian")
 	var room := loader.world
-	session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":{"m":{"name":"Sky"}}, "agents":{
+	session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":{"m":{"name":"Sky", "drive":true}}, "agents":{
 		"a":{"key":"a", "label":"Alba", "attention":"working", "machineId":"m", "terminalId":"t", "paneId":"p",
-		"freshness":"live", "target":{"binding":"one"}, "capabilities":{"send":true}}}})
+		"agentKind":"pi", "freshness":"live", "target":{"binding":"one"}, "capabilities":{"send":true}}}})
 	room.add_child(controls)
 	controls.setup(room, loader.user, card, loader.binder.board)
-	controls.confirm_card.mic.stream = null
+	controls.terminal.mic.stream = null
 	controls.set_physics_process(false)
 	for frame in 6:
 		await physics_frame
@@ -73,7 +75,8 @@ func _run() -> void:
 		for ch in line.rpad(64):
 			cells.append({"text":ch, "width":1, "flags":0, "fg":null, "bg":null})
 	session.terminal_view.receive({"type":"desk.terminal.grid", "agent_key":"a", "seq":1,"cols":64,"rows":18,"cells":cells})
-	peer.received.emit({"type":"card.state", "agent_key":"a", "pending":false, "reason":"", "voice":"Voice input is off"})
+	assert(peer.frames[-1].type == "terminal.begin")
+	peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":true, "input_id":"grant", "message":""})
 	capture.buffer_length = 4
 	var bus := AudioServer.get_bus_index("Voice")
 	AudioServer.add_bus_effect(bus, capture)
@@ -89,13 +92,10 @@ func _run() -> void:
 		peer.frames.clear()
 		session.comfort.values.reduce_motion = key == KEY_V
 		session.comfort.changed.emit()
-		controls.confirm_card.compose()
-		controls.confirm_card.editor.text = "Chart the sky."
-		controls.confirm_card.confirm()
+		_key(KEY_ENTER)
 		var receipt := peer.frames[-1]
-		assert(receipt.get("speak", false))
-		peer.received.emit({"type":"action.result", "outcome":"sent", "message":"Sent", "confirm_id":receipt.confirm_id})
-		var frame := {"type":"voice.reply.text", "agent_key":"a", "confirm_id":receipt.confirm_id,
+		assert(receipt.type == "terminal.key" and receipt.key == "Enter" and receipt.speak)
+		var frame := {"type":"voice.reply.text", "agent_key":"a", "confirm_id":receipt.input_id,
 			"sentence_id":12, "text":"Orion is rising just above the eastern horizon.", "final":false}
 		peer.received.emit(frame)
 		var packet := PackedByteArray()
@@ -122,7 +122,7 @@ func _run() -> void:
 			assert(jaw.rotation.x > 0.1 and controls.caption.speaker.global_position.distance_to(jaw.global_position) < 0.01)
 		else:
 			assert(sheep.input.speaking_envelope > 0.1 and sheep.input.user_position.is_equal_approx(eye.global_position))
-		assert(eye.transform != monitor and not controls.confirm_card.expanded)
+		assert(eye.transform != monitor and controls.caption.visible)
 		if key == KEY_ESCAPE:
 			await _shot("speaking")
 		capture.clear_buffer()
@@ -132,7 +132,7 @@ func _run() -> void:
 			session.comfort.values.speak_replies = false
 			session.comfort.changed.emit()
 		elif key == KEY_NONE:
-			var button := controls.caption.send_button
+			var button := controls.caption.stop_button
 			var pos := button.get_global_rect().get_center() - Vector2(button.get_viewport_rect().size) / 2
 			var pixel := eye.unproject_position(controls.caption.to_global(Vector3(pos.x, -pos.y, 0) * controls.caption.pixel_size))
 			for down: bool in [true, false]:
@@ -143,6 +143,9 @@ func _run() -> void:
 				root.push_input(click)
 		else:
 			_key(key)
+		if key == KEY_V:
+			var typed: Dictionary = peer.frames.pop_back()
+			assert(typed.type == "terminal.key" and typed.text == "v" and not controls.terminal.mic.recording)
 		assert(peer.frames[-1].type == "speech.stop" and session.focused_agent_key == "a")
 		peer.received.emit(frame)
 		peer.pcm.emit(packet)
@@ -169,7 +172,6 @@ func _run() -> void:
 		var tail := (last - cutoff) * 1000 / AudioServer.get_mix_rate()
 		print("Voice frames=", mix.size(), " tail_ms=", tail)
 		assert(last > 0 and tail <= 100 and tail > -50)
-		controls.confirm_card.discard()
 	AudioServer.remove_bus_effect(bus, AudioServer.get_bus_effect_count(bus) - 1)
 	await _shot("restored")
 	card.show()
