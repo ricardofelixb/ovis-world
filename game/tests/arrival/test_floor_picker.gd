@@ -57,3 +57,34 @@ func test_route_only_forwarded_actions_to_a_live_floor_number() -> void:
 	picker.free()
 	DirAccess.remove_absolute(path)
 	Comfort.new()
+
+
+func test_mouse_picks_the_displayed_row_after_scroll_and_resize() -> void:
+	var view := SubViewport.new()
+	view.size = Vector2i(640, 460)
+	var tree := Engine.get_main_loop() as SceneTree
+	tree.root.add_child(view)
+	var picker := Picker.new()
+	view.add_child(picker)
+	var trips: Array[int] = []
+	picker.chosen.connect(func(number: int) -> void: trips.append(number))
+	var floors: Array[PackedStringArray] = []
+	for number in 40:
+		floors.append(PackedStringArray(["North", "South", ""]))
+	picker.open(1, floors, true)
+	var mouse := InputEventMouseButton.new()
+	mouse.position = Vector2(500, 170) # First of three visible rows.
+	mouse.pressed = true
+	mouse.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	picker.handle(mouse)
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	picker.handle(mouse)
+	check(trips == [2], "hit-test the scrolled list, not its original rows")
+	picker.open(40, floors, true)
+	view.size = Vector2i(360, 260)
+	picker.handle(mouse)
+	check(trips == [2], "outside the resized plate")
+	mouse.position = Vector2(180, 180)
+	picker.handle(mouse)
+	check(trips == [2, 40], "last floor stays visible in a one-row window")
+	view.free()
