@@ -25,6 +25,8 @@ func test_rack_and_observation_boundary() -> void:
 	loader.user.position.z = 9
 	binder.output("a", 100, Color.RED)
 	check(binder.cues.intensity == 0 and session.focused_agent_key.is_empty(), "stop distant watch")
+	session.focus("a")
+	check(session.focused_agent_key.is_empty(), "reject focus before a distant watch or receipt starts")
 	session.mirror.apply({"type":"world.snapshot", "rev":2, "machines":{}, "agents":{}})
 	check(binder.rack.units == 0, "helpers left")
 	loader.free()
