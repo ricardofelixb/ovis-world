@@ -36,6 +36,7 @@ async function withGame(options: Parameters<typeof startFakeOvis>[1], run: (game
       const frame = JSON.parse(data);
       if (frame.type === "heartbeat" && !frame.id) send("heartbeat");
       if (frame.type === "link.state") frame.id = frame.state;
+      if (frame.type === "world.snapshot" && frame.rev > 0) frame.id = "joined";
       messages.push(frame);
     };
     async function wait(id: string) {
@@ -184,9 +185,13 @@ test("create rejects forged fields, stale choices and loss of drive up to dispat
 
 test("two empty machines retain separate catalogs even without agent rows in the mirror", async () => {
   const local = { ...remote(), id: "local", name: "Home", kind: "local" as const, snapshot: snapshot([], 1) };
-  await withGame({ machines: () => ({ machines: [local, remote()] }),
+  await withGame({ machines: () => ({ machines: [local, remote(), { ...remote(), id: "off", state: "disconnected" }] }),
     agents: id => id === "local" ? [{ kind: "pi", label: "Pi" }] : agents(),
   }, async ({ fake, send, wait }) => {
+    // Whichever empty roster arrives first must retain its own drive flag on join.
+    expect((await wait("joined")).machines).toMatchObject({
+      local: { freshness: "live", drive: true }, sky: { freshness: "live", drive: true }, off: { drive: false },
+    });
     send("hire.options", { id: "both" });
     expect((await wait("both")).machines).toEqual([
       { id: "local", name: "Home", workspaces: [{ id: "w", name: "Observatory" }], agents: [{ kind: "pi", label: "Pi" }] },
