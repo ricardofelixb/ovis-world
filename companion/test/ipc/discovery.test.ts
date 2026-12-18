@@ -7,6 +7,54 @@ import { discover } from "../../src/ovis/discovery";
 import { startFakeOvis } from "../fake-ovis";
 import { snapshot } from "../fake-ovis/scenario";
 
+test("confirmed Claude desks use fresh passive names when only the socket reports a session", async () => {
+  const roster = ["a", "b"].map(pane => ({ pane, conversation: `private-${pane}`, status: "idle" as const }));
+  const current = snapshot(roster, 1);
+  const panes = current.panes.map(p => ({ ...p, agent: "claude", label: "Old occupant",
+    agent_session: { ...p.agent_session!, agent: "claude", source: "ovis:claude" } }));
+  const socket = { ...current, panes, agents: panes };
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] }, {
+    trace: (_, frame) => { if (frame.type === "snapshot") frame.snapshot = socket; },
+  });
+  const owner = new AbortController();
+  const passive = panes.map(p => ({ ...p, agent_session: undefined, label: `Desk ${p.pane_id}` }));
+  const updates = [
+    passive, passive.map(p => ({ ...p, label: "Renamed" })), passive.map(p => ({ ...p, label: "" })),
+    panes, passive.map(p => ({ ...p, terminal_id: "reused" })), passive.map(p => ({ ...p, agent: "pi" })),
+    passive.map(p => ({ ...p, label: `private-${p.pane_id}` })),
+  ];
+  const seen: AgentRecord[][] = [];
+  let reads = 0;
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (!String(input).includes("/api/session/passive")) return fetch(input, init);
+    const list = String(input).endsWith("?targets=1");
+    if (!list) reads++;
+    const rows = list ? passive : updates[seen.length];
+    return Response.json({ snapshot: { ...current, panes: rows, agents: rows }, targets: { a: "opaque-a", b: "opaque-b" } });
+  }, { preconnect: fetch.preconnect });
+  try {
+    let world = emptyWorld();
+    await discover(AbortSignal.any([owner.signal, AbortSignal.timeout(2000)]), event => {
+      world = reduce(world, event).model;
+      seen.push(Object.values(world.agents));
+      if (seen.length === updates.length) owner.abort();
+      else if (seen.length <= 2) host.emit({ type: "session-changed" });
+      else host.emit({ type: "snapshot", snapshot: socket });
+    }, () => {}, undefined, { url: host.url, fetchImpl });
+    expect(seen.map(rows => rows.map(a => a.paneName))).toEqual([
+      ["Desk a", "Desk b"], ["Renamed", "Renamed"], ...updates.slice(2).map(() => [undefined, undefined]),
+    ]);
+    expect(reads).toBe(updates.length);
+    const first = seen[0]![0]!;
+    expect(first).toMatchObject({ label: "Desk a", target: { binding: "opaque-a" }, capabilities: { send: true } });
+    expect(first.key).toMatch(/^selection:local:[a-f0-9]{64}$/);
+    expect(seen[1]![0]).toEqual({ ...first, label: "Renamed", paneName: "Renamed" });
+    expect(seen[2]![0]?.label).toBe("claude");
+  } finally {
+    await host.close();
+  }
+});
+
 test("pane renames follow session changes without confirming an unverified terminal", async () => {
   const roster = [{ pane: "a", conversation: "orbit", status: "idle" as const, confirmed: false }];
   const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] });
