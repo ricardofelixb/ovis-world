@@ -70,9 +70,9 @@ func test_only_the_started_lead_gets_the_vacancy_in_either_arrival_order() -> vo
 		if not roster_first:
 			binder.place_hire(1, desk, STARTED)
 			check(binder.stations[1].key == "" and session.mirror.agents == rows, "no invented lead")
-		rows.a = LEAD.merged({"key":"a", "paneId":"different"}, true)
+		rows["a"] = LEAD.merged({"key":"a", "paneId":"different"}, true)
 		rows[LEAD.key] = LEAD
-		rows.helper = {"key":"helper", "machineId":"pc", "parentKey":LEAD.key, "helper":true}
+		rows["helper"] = {"key":"helper", "machineId":"pc", "parentKey":LEAD.key, "helper":true}
 		_snapshot(session, rows)
 		if roster_first:
 			check(binder.stations[2].key == LEAD.key, "ordinary allocation before receipt")
