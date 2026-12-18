@@ -1,0 +1,55 @@
+story: e01s20
+reviewer: {id: desktop-acceptance-6d79f6, model: gpt-6.3-astra}
+reviewer_kind: agent
+evidence_kind: agent-inspection
+kind: experience
+suite: native-desk
+verdict: approved
+graybox: false
+checklist:
+  lift_to_board_to_desk_in_meridian: true
+  attention_and_call_controls_visible: true
+  native_prompt_and_fullscreen_scroll_readable: true
+  two_lines_and_explicit_enter_hint_before_submit: true
+  reply_and_stop_visible_without_another_submit_hint: true
+  keyboard_gamepad_and_mouse_routes_exercised: true
+notes: >-
+  This is a new inspection, not an amendment of e01s16. The earlier wayfinding
+  record fails its keyboard-only.gd hash even at 973b285. Replayed the current
+  keyboard-only, arrival and focus tests and used QA_PHOTOS=1 bun
+  companion/test/acceptance/scenarios.ts night-shift for the six same-size
+  stills. The real main scene runs with a synthetic host and Dummy audio.
+inspected: >-
+  Meridian High 2560x1440, 23:00 clear. The rings frame the board from the lift,
+  with the lit desk on the right. Up close the gold selector and NEED YOU 1
+  stand apart from WORKING and DONE. The fixture repeats the agent type and
+  abbreviates the machine name; use the row and state, not the label alone.
+  Compared the six frames and native-scale crops of the hints, prompt and
+  caption. The seated monitor shows rows 18–39; F11 enlarges rows 21–39.
+  Two wheel steps reached earlier output and Shift+End restored the prompt.
+  The literal WASDv and dictated line are separate. The first reply capture
+  still invited Enter after submission. Reproduced it, fixed it and recaptured:
+  the terminal and agent remain visible above the caption and Stop speaking,
+  with no stale submit instruction. Escape interrupted the synthetic reply.
+not_inspected: >-
+  No physical input device, microphone, headset or loudspeaker test. No private
+  screenshots. The live test checked terminal and roster state in memory only.
+evidence:
+  - path: game/tests/interaction/keyboard-only.gd
+    sha256: 7b003ddb9a4110b224f3d4be76f7d4f707a116c49e59ff58610b1a7ab2753067
+  - path: game/tests/acceptance/scenario.gd
+    sha256: 41cf0a26b0bc175b5f1ee569f737aacc6d32ffef69e08d4eb4b413f494404267
+  - path: game/core/terminal/desk_input.gd
+    sha256: 5430022e3eb75b970227e200b03349b04cc1a2bb7981314292c0640e307c1e71
+  - path: review/baselines/native-desk/arrival.png
+    sha256: 9a38735f499fce5d12612df7f5871709d0fa5890da84d036adf0f4957e57db59
+  - path: review/baselines/native-desk/board.png
+    sha256: ef09aedc1b07223f4aba81bb4d06bfb1c2523e4b6638c9e94fd1563f3077ae2a
+  - path: review/baselines/native-desk/focused.png
+    sha256: 7d90dafac6ad62b1289771d885fe6bbe755b039cb0fd164493cf871585405eb2
+  - path: review/baselines/native-desk/fullscreen.png
+    sha256: 1ba173c166c6cc1a21f885d6ad00c44029064fe1daee49c291d382655186d9f0
+  - path: review/baselines/native-desk/draft.png
+    sha256: e1d56f5c35f6f47c7ca6f6db923abc02631c388fc4a4ca39a30bd393cb636c88
+  - path: review/baselines/native-desk/reply.png
+    sha256: c6b25193374b2978abae8062adea11319557c0f55c7028d8bf819ae5505b9079

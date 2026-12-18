@@ -35,7 +35,7 @@ tasks:
     description: "Perf binding"
     verify: "tools/perf.sh --world meridian --preset high --res 2560x1440 --path all"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [acceptance, safety, performance]
