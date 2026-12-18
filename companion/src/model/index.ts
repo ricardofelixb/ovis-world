@@ -1,3 +1,4 @@
+import { backgroundTerminal } from "@ovis/protocol/fork/core-terminals";
 import { createHmac, randomBytes } from "node:crypto";
 import {
   knownStatus, rollupStatus, seenFinishBody, seenFinishKey, seenTurnOf, shownStatusOfWord,
@@ -56,7 +57,7 @@ export interface AgentRecord {
   helpers: string[];
   target: LiveSession["target"];
   refusal: LiveSession["targetRefusal"];
-  capabilities: { send: boolean; view: boolean; speak: boolean; dictate: boolean; seen: boolean };
+  capabilities: { send: boolean; view: boolean; speak: boolean; dictate: boolean; seen: boolean; reply_stream?: boolean; reply_final?: boolean };
   freshness: "live" | "away" | "stale";
   awayUntil?: number;
 }
@@ -147,6 +148,7 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
   const same = previous?.freshness === "live" && previous.paneId === paneId && previous.terminalId === terminalId
     && previous.target?.binding === target?.binding;
   const pending = row.pendingPrompt ?? (same && previous.pendingPrompt);
+  const reader = !row.parent_pane_id && !backgroundTerminal(row.labels) && row.agent;
   const agent: AgentRecord = {
     key, keyKind,
     machineId: machine.id, workspaceId, paneId, terminalId, agentKind: row.agent,
@@ -159,6 +161,8 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
     freshness: "live", parentKey: null, helpers: [], ...(row.parent_pane_id && { helper: true as const }),
     capabilities: {
       send: !!target && !!machine.drive && !pending && !row.parent_pane_id, view: !!machine.observeAck, seen: true,
+      reply_stream: !!reader && ["codex", "claude", "opencode", "acp"].includes(reader),
+      reply_final: !!reader && ["codex", "claude", "opencode", "pi", "hermes", "gemini", "agy", "copilot", "grok", "omp", "omo", "gjc", "letta", "kimi", "devin", "cmd", "kiro", "dsh", "muse"].includes(reader),
       speak: !!machine.speechReachable, dictate: !!machine.voiceConfigured,
     },
   };

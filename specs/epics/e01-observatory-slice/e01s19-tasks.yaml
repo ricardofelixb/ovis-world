@@ -11,7 +11,7 @@ tasks:
     description: "Reply follower and sentence queue"
     verify: "bun test --cwd companion test/voice/reply.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [voice, audio, character]
