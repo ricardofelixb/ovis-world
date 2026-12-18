@@ -21,6 +21,7 @@ var _preferred: String
 func mount(session: SessionState, room: Node3D, path := "user://desk_assignments.cfg") -> void:
 	_session = session
 	_slot = WorldContract.find_anchor(room, "desk_slot_*")
+	session.desk_in_range = _in_range
 	_path = path
 	var cfg := ConfigFile.new()
 	if cfg.load(path) == OK:
@@ -112,18 +113,20 @@ func _process(_delta: float) -> void:
 		_refresh()
 	var camera := get_viewport().get_camera_3d()
 	if camera and _slot:
-		cues.gaze(camera.global_position, _distance(camera))
-
-
-func _distance(camera: Camera3D) -> float:
-	var distance := camera.global_position.distance_to(_slot.global_position)
-	if distance > 8.0 and not _session.focused_agent_key.is_empty():
+		cues.gaze(camera.global_position, camera.global_position.distance_to(_slot.global_position))
+	if not _session.focused_agent_key.is_empty() and not _in_range():
 		_session.focus("")
-	return distance
+
+
+func _in_range() -> bool:
+	var camera := get_viewport().get_camera_3d()
+	return camera and camera.global_position.distance_to(_slot.global_position) <= 8.0
 
 
 func output(agent_key: String, bytes_per_second: float, spill_color: Color) -> void:
-	var camera := get_viewport().get_camera_3d()
-	if camera and _distance(camera) <= 8.0 and cues.steam and not agent_key.is_empty() \
+	if not _in_range():
+		_session.focus("")
+		return
+	if cues.steam and not agent_key.is_empty() \
 			and agent_key == _session.focused_agent_key and agent_key == _session.desk_agent_key:
 		cues.output(clampf(bytes_per_second / 512.0, 0, 1), spill_color)

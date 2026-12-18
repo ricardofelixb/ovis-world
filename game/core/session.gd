@@ -9,6 +9,7 @@ var link := Link.new()
 var mirror := link.mirror
 var focused_agent_key := ""
 var desk_agent_key := ""
+var desk_in_range: Callable
 var reduced_motion := false
 var graphics := preload("res://core/settings/presets.gd").new()
 var terminal_view := SubViewport.new()
@@ -32,6 +33,8 @@ func start_desktop() -> void:
 
 
 func focus(agent_key: String) -> void:
+	if not agent_key.is_empty() and desk_in_range.is_valid() and not desk_in_range.call():
+		return
 	if agent_key == focused_agent_key:
 		return
 	focused_agent_key = agent_key
