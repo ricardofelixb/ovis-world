@@ -133,6 +133,10 @@ func test_long_machine_and_room_names_fit_a_narrow_directory() -> void:
 		var text := Picker.fit_name(name, 170, px)
 		var width := ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
 		check(width <= 170 and text.ends_with("0042") and "…" in text, "show the distinguishing suffix without clipping")
+	var caption := picker.arrival(2, entry, 40)
+	check(caption.begins_with("Floor 02") and caption.ends_with("0042"), "retain both names at maximum caption size")
+	for line in caption.split("\n"):
+		check(ThemeDB.fallback_font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x <= view.size.x, "arrival fits")
 	picker.handle(_key(KEY_ENTER))
 	check(trips == [2], "open on the physical floor, not the machine ordinal")
 	view.free()

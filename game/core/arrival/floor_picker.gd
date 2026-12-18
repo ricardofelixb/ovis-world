@@ -3,8 +3,8 @@ extends CanvasLayer
 signal chosen(number: int)
 signal cancelled
 
-const Binder = preload("res://core/presentation/desk_binder.gd")
-const Floor = Binder.Floor
+const Floor = preload("res://core/presentation/desk_binder.gd").Floor
+const Board = preload("res://core/presentation/operations_board.gd")
 const INK := Color("101c20")
 const BRASS := Color("ffda92")
 const IVORY := Color("fff3dc")
@@ -190,19 +190,29 @@ func _draw_floor(row: Rect2, number: int) -> void:
 		_text(baseline + Vector2(24, 0), title, 17, IVORY if room else Color("a2b3b1"))
 
 
+func arrival(number: int, floor_info: Floor, px: int) -> String:
+	var width := get_viewport().get_visible_rect().size.x - 2 * EDGE
+	var prefix := "Floor %02d · " % number
+	var space := width - ThemeDB.fallback_font.get_string_size(prefix, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	if space < px * 6:
+		return "Floor %02d\n%s" % [number, fit_name(floor_info.machine, width, px)]
+	return prefix + fit_name(floor_info.machine, space, px)
+
+
 # Keep distinguishing suffixes, even for wide glyphs and narrow windows.
 static func fit_name(text: String, width: float, px: int) -> String:
 	var low := 0
 	var high := mini(text.length(), 64)
 	var result := ""
+	var limit := high # Most names fit without elision.
 	while high > low:
-		var limit := ceili((low + high) * .5)
-		var candidate := Binder.Board._short(text, limit) if limit >= 6 or limit == text.length() else text.left(limit - 1) + "…"
+		var candidate := Board._short(text, limit) if limit >= 6 or limit == text.length() else text.left(limit - 1) + "…"
 		if ThemeDB.fallback_font.get_string_size(candidate, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x <= width:
 			low = limit
 			result = candidate
 		else:
 			high = limit - 1
+		limit = ceili((low + high) * .5)
 	return result
 
 

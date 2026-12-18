@@ -123,15 +123,7 @@ func _travel(number: int) -> void:
 
 func _announce_floor() -> void:
 	var number := _binder.current_floor
-	var machine := _binder.floors[number - 1].machine
-	var prefix := "Floor %02d · " % number
-	var px := _prefs.number("caption_size")
-	var width := get_viewport().get_visible_rect().size.x - 32
-	var space := width - ThemeDB.fallback_font.get_string_size(prefix, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
-	if space < px * 6:
-		prefix = "Floor %02d\n" % number
-		space = width
-	feedback.caption(prefix + picker.fit_name(machine, space, px))
+	feedback.caption(picker.arrival(number, _binder.floors[number - 1], _prefs.number("caption_size")))
 
 
 func _refresh() -> void:
