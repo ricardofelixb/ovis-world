@@ -83,9 +83,15 @@ func _run() -> void:
 	_hold(KEY_A, JOY_AXIS_LEFT_X, 75)
 	_cursor(true, "E · Browse agents")
 	_press(KEY_E, JOY_BUTTON_A)
+	_motion(Vector2(500, 0)) # Look away during the approach.
 	_finish()
+	for tick in 60:
+		controls.advance(1.0 / 60)
 	_cursor(false)
+	assert(eye.is_position_in_frustum(board.global_position), "board must be usable when the cursor unlocks")
+	var facing := eye.rotation
 	_motion(Vector2(20, 40))
+	assert(eye.rotation == facing)
 	_click(eye.unproject_position(board.to_global(Vector3(0, 0.05, 0))), MOUSE_BUTTON_LEFT)
 	assert(calls == ["b"], "free pointer calls the clicked row exactly once")
 	_press(KEY_ESCAPE, JOY_BUTTON_B)
