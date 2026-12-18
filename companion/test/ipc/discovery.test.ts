@@ -48,6 +48,8 @@ test("only live matching panes supply names, including for confirmed conversatio
     ...["/home/private", "C:\\private", "SECRET=value", "term:local:a", "local", "term-a", "a", "w", "t",
       "orbit", pane.agent_session!.selection!, "\x00\u202e"].map(label => ({ ...pane, label })),
     { ...pane, workspace_id: "other" }, { ...pane, terminal_id: "reused" },
+    // A queued snapshot can predate a new occupant in the very same terminal.
+    { ...pane, agent_session: { ...pane.agent_session!, value: "previous" } },
   ];
   const next = [{ ...pane, label: "  \x1b[31mFix\tterminal\nscaling\u202e  " }, ...rejected, pane];
   try {
