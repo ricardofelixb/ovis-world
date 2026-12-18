@@ -127,6 +127,25 @@ test("no Enter attribution before the previous writes have receipts", async () =
   expect(h.enters[0]?.evidence).toBeUndefined();
 });
 
+test("a refused insert cannot be credited to a simultaneous Enter or fall back to typing", async () => {
+  await using h = await setup(true, false, "hc", true);
+  h.begin();
+  await until(() => !!h.id());
+  const inserted = h.insert("dictation");
+  await until(() => h.writes().length === 1);
+  await Bun.sleep(20);
+  h.key("Enter");
+  await until(() => h.writes().length === 2);
+  const [insert, enter] = h.writes();
+  if (insert?.type !== "insert" || enter?.type !== "input" || !enter.id) throw Error("unexpected delivery");
+  h.emit({ type: "insert-result", pane_id, id: insert.id, ok: false });
+  expect(await inserted).toBeFalse();
+  h.emit({ type: "input-result", pane_id, id: enter.id, ok: true });
+  await until(() => h.enters.length === 1);
+  expect(h.enters[0]?.evidence).toBeUndefined();
+  expect(h.writes()).toHaveLength(2);
+});
+
 test("a silent attach shows a notice, never accepts blind typing and recovers on a late first paint", async () => {
   await using h = await setup(true, false, "hc", false, true);
   h.begin();
