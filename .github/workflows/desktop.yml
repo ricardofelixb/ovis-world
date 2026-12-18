@@ -58,3 +58,43 @@ jobs:
           # Godot can log import errors and still exit zero.
           "$RUNNER_TEMP/$editor" --headless --path game --import 2>&1 | tee "$RUNNER_TEMP/import.log"
           if grep -Eq '^(SCRIPT )?ERROR:' "$RUNNER_TEMP/import.log"; then exit 1; fi
+
+  companion:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          lfs: false
+
+      - name: Install Bun 1.4.5
+        shell: bash
+        run: |
+          curl -fsSL "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip" -o "$RUNNER_TEMP/bun.zip"
+          echo "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb  $RUNNER_TEMP/bun.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/bun.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/bun-linux-x64" >> "$GITHUB_PATH"
+
+      - name: Fetch and verify pinned upstream Ovis
+        shell: bash
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: "credential.helper"
+          GIT_CONFIG_VALUE_0: ""
+        run: |
+          tools/fetch-ovis.sh
+          bash tools/tests/ovis-pin.sh
+
+      - name: Install companion dependencies
+        shell: bash
+        run: bun install --cwd companion --frozen-lockfile
+
+      - name: Typecheck companion
+        shell: bash
+        run: bun run --cwd companion typecheck
+
+      - name: Test companion
+        shell: bash
+        run: bun test --cwd companion

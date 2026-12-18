@@ -13,6 +13,7 @@
 - **Desk:** Sitting with a lead can mark a finished turn seen and requests control without forcing takeover or resizing the shared terminal. Check the agent and prompt before typing. The terminal takes WASD, V and Tab. Enter submits, Shift+Enter adds a line. Keys can answer an approval or reach a shell. After window focus returns, click the monitor or press Enter to resume without submitting. After a reconnect or a change of occupant, select the agent again.
 - **Read:** The monitor follows the prompt. Wheel or Shift+Page Up/Down scrolls through the screen and history. Ctrl+wheel zooms, Shift+wheel pans sideways and Shift+End returns to live output. F11 toggles fullscreen, where Ctrl+0 toggles fit.
 - **Dictate:** Hold Ctrl+Shift+Space for up to 60 seconds, then release to insert text. Review it in the native prompt and press Enter yourself. No separate composer or Send card. Escape cancels a take, interrupts a spoken reply, closes fullscreen or leaves the desk, one layer at a time. Cancellation cannot undo delivered input. If delivery is uncertain, inspect the terminal before retrying.
+- **Spoken replies:** Spoken replies activate automatically when the connected Ovis host provides `/api/speech`, and stay quietly off on hosts without it. You can also turn them off in settings.
 
 See [offline dictation](companion/local-stt/README.md) and [desk safety limits](docs/live-desk.md#native-input), including the race when another program takes over the same PTY.
 
@@ -24,14 +25,14 @@ On Linux x86_64, install Git LFS, Bun 1.4.5, curl and unzip. Blender 5.3.0 is fo
 git lfs install
 git lfs pull
 tools/fetch-godot.sh
-OVIS_SRC=/path/to/ovis tools/fetch-ovis.sh
+tools/fetch-ovis.sh
 bun install --cwd companion --frozen-lockfile
 tools/godot.sh --headless --path game --import
 tools/doctor.sh
 tools/check.sh foundation
 ```
 
-Use a clone with the SDK commit in `tools/pins/ovis.lock`, or omit `OVIS_SRC` if you have private repository access. `tools/fetch-ovis.sh --verify` checks the vendored tree, including Ghostty WASM. Run `tools/godot.sh --path game` to play from source or `tools/integration.sh acceptance` to exercise the real scene with synthetic sessions.
+`tools/fetch-ovis.sh` fetches public upstream Ovis directly at the commit pinned in `tools/pins/ovis.lock`. Set `OVIS_SRC=/path/to/ovis` as an optional override if you prefer to vendor from a local checkout. `tools/fetch-ovis.sh --verify` checks the vendored tree, including Ghostty WASM. Run `tools/godot.sh --path game` to play from source or `tools/integration.sh acceptance` to exercise the real scene with synthetic sessions.
 
 The Godot fetcher verifies the official Godot 4.8-stable editor and export template archive in `tools/bin/`. Run `tools/fetch-godot.sh --verify` to recheck them. Delete a damaged archive before downloading it again. Open the project with `tools/godot.sh --editor --path game`.
 
