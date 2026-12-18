@@ -183,3 +183,22 @@ func test_restart_preserves_late_projects_and_does_not_remember_anonymous_select
 	check(restart.location(slow) == Vector2i(1, 1), "late roster retains its original desk")
 	check(restart.location("conv:pc:two:new") == Vector2i(1, 9), "new project did not take the slow room")
 	DirAccess.remove_absolute(path)
+
+
+func test_partial_restart_does_not_overwrite_a_high_floor_preference() -> void:
+	var path := "user://seating-high-%s.json" % OS.get_process_id()
+	var seats := Seating.new()
+	var agents := _roster(60)
+	seats.configure(path)
+	seats.reconcile(agents)
+	var first := seats.occupant(5, 12)
+	var restart := Seating.new()
+	restart.configure(path)
+	restart.reconcile({first: agents[first]})
+	check(restart.floor_count <= 3 and restart.location(first) != Vector2i.ZERO, "temporary compact seat")
+	restart.reconcile(agents)
+	var restored := true
+	for key: String in agents:
+		restored = restored and restart.location(key) == seats.location(key)
+	check(restored, "recover every preferred address when the slower machines arrive")
+	DirAccess.remove_absolute(path)
