@@ -25,6 +25,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
   if (scenario.runtime === "pty-cli") features.push("watch");
   let roster = snapshot([], 0);
   let sendError: string | undefined;
+  let dropSubmit = false;
   function binding(paneId: string) {
     const pane = roster.panes.find(p => p.pane_id === paneId);
     return pane && sessionBinding(pane, roster.herdr_lifetime);
@@ -175,6 +176,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
           // Ovis a422cfa0d, apps/host/core/pending-frames.ts and packages/sdk/terminals.ts
           case "submit": {
             if (ws.data.terminal?.observe) return ws.data.terminal.receive(frame);
+            if (dropSubmit) return ws.terminate();
             const { id, pane_id, expected_target } = frame;
             const code = !expected_target || expected_target !== binding(pane_id) ? "pending_target_changed" : sendError;
             send(ws, { type: "submit-result", id, pane_id, ok: !code, code });
@@ -186,7 +188,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
       close(ws) { sockets.delete(ws); },
     },
   });
-  return { url: server.url.origin, token, log, advance, emit, drop(code: number) {
+  return { url: server.url.origin, token, log, advance, emit, dropSubmit() { dropSubmit = true; }, drop(code: number) {
     for (const ws of sockets) ws.close(code);
   }, close: () => server.stop(true) };
 }

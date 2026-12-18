@@ -1,3 +1,4 @@
+import type { VoiceConfig } from "../voice/dictation";
 import { configDirectory } from "../platform/config";
 import { join } from "node:path";
 import { createHttpTransport, createNativeClient, isOvisError, type HttpTransportOptions } from "@ovis/sdk/core";
@@ -8,7 +9,10 @@ export async function configuredHost(env: Environment = process.env): Promise<Ht
   const dir = configDirectory(env);
   const file = Bun.file(join(dir, "ovis-world/config.json"));
   if (!await file.exists()) throw new Error("Ovis URL not configured");
-  const { url, token_env } = await file.json();
+  return hostOptions(await file.json(), env);
+}
+
+function hostOptions({ url, token_env }: { url?: unknown; token_env?: unknown }, env: Environment): HttpTransportOptions {
   if (typeof url !== "string" || !URL.canParse(url)) throw new Error("Ovis URL not configured");
   const host = new URL(url);
   if (host.username || host.password || host.search || host.hash || !["http:", "https:"].includes(host.protocol)) {
@@ -20,6 +24,22 @@ export async function configuredHost(env: Environment = process.env): Promise<Ht
     case "OVIS_DEVICE_TOKEN": return { url, deviceToken: env.OVIS_DEVICE_TOKEN || undefined };
     default: throw new Error("Invalid Ovis token_env");
   }
+}
+
+// Never forward a VPS credential to a local owner. Both endpoints are
+// explicit and independent. An absent preference is strictly offline.
+export async function configuredVoice(config: HttpTransportOptions | null, env: Environment = process.env): Promise<VoiceConfig> {
+  const file = Bun.file(join(configDirectory(env), "ovis-world/config.json"));
+  const settings = await file.json().catch(() => ({}));
+  const via = settings.transcribe_via ?? "offline";
+  if (via === "offline" || via === "off") return { via };
+  if (via === "local-owner") {
+    const owner = hostOptions(settings.local_owner ?? {}, env);
+    if (!["localhost", "127.0.0.1", "[::1]"].includes(new URL(owner.url).hostname)) return { via };
+    return { via, host: createHttpTransport(owner).fetch };
+  }
+  if (via === "vps" || via === "auto") return { via, host: config ? createHttpTransport(config).fetch : undefined };
+  return { via: "off" };
 }
 
 export async function connect(machineId = "local", env?: Environment, signal?: AbortSignal) {

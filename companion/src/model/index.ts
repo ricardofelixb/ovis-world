@@ -86,6 +86,7 @@ export type OvisEvent = { at: number; baseRev?: number } & (
   | { kind: "missed"; dropped: number }
   | { kind: "snapshot"; machines: readonly MachineRoster[]; finishes?: readonly SeenFinish[] }
   | { kind: "roster"; machine: MachineRoster; finishes?: readonly SeenFinish[] }
+  | { kind: "voice"; enabled: boolean }
   | { kind: "prompt"; machineId: string; paneId: string; pending: boolean }
   | { kind: "seen"; finishes: readonly SeenFinish[] }
   | { kind: "frame"; machineId: string; frame: Extract<ServerMessage, { type: "pane-status" }> }
@@ -297,6 +298,12 @@ export function reduce(before: WorldModel, ev: OvisEvent): { model: WorldModel; 
       const machines = ev.kind === "roster" ? [ev.machine] : ev.machines;
       for (const machine of machines) replaceRoster(model, machine, ev.at);
       if (ev.finishes?.length) updateAttention(model, { kind: "seen", at: ev.at, finishes: ev.finishes });
+    } else if (ev.kind === "voice") {
+      for (const a of Object.values(model.agents)) {
+        if (a.freshness === "live" && a.capabilities.dictate !== ev.enabled) {
+          model.agents[a.key] = { ...a, capabilities: { ...a.capabilities, dictate: ev.enabled } };
+        }
+      }
     } else updateAttention(model, ev);
   }
   return { model, patch: changes(before, model) };

@@ -51,7 +51,7 @@ tasks:
     description: "Send error and unconfirmed identity scenarios"
     verify: "tools/integration.sh send-errors unconfirmed-identity"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [voice, ovis-integration, safety]
@@ -59,7 +59,7 @@ tasks:
     description: "Pending prompt scenario"
     verify: "tools/integration.sh prompt-card"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [voice, ovis-integration, safety]

@@ -10,7 +10,7 @@ const unset = "Voice input isn't set up";
 const failed = "Couldn't transcribe that";
 
 async function refusal(response: Response) {
-  const body = await response.json().catch(() => null);
+  const body = await response.json().catch(() => null) as { error?: { message?: string } } | null;
   return typeof body?.error?.message === "string" ? `${unset}: ${body.error.message}` : unset;
 }
 
@@ -48,7 +48,7 @@ export async function dictation({ via, host }: VoiceConfig, send: Send, local = 
     try {
       const response = await host("/api/voice", { signal: AbortSignal.timeout(4000) });
       if (!response.ok) reason = await refusal(response);
-      else remote = (await response.json()).configured === true;
+      else remote = (await response.json() as { configured?: boolean }).configured === true;
     } catch { /* unavailable */ }
   }
   const canOffline = (via === "offline" || via === "auto") && local.availableLocal();

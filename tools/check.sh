@@ -47,7 +47,13 @@ case ${1:-all} in
         tools/legibility.sh fixtures/agents
         tools/latency-trace.sh
         ;;
+    send)
+        tools/godot-test.sh game/tests/voice
+        tools/godot-test.sh game/tests/cards
+        bun test --cwd companion test/voice test/ovis/send.test.ts test/ipc/schemas.test.ts
+        tools/integration.sh send-errors unconfirmed-identity prompt-card session-switch
+        ;;
     game) check_game ;;
     companion) check_companion ;;
-    *) echo 'Usage: tools/check.sh {foundation|game|companion|assets|review|perf-portability|terminal|all}' >&2; exit 2 ;;
+    *) echo 'Usage: tools/check.sh {foundation|game|companion|assets|review|perf-portability|terminal|send|all}' >&2; exit 2 ;;
 esac

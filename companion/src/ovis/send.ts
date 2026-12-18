@@ -22,6 +22,16 @@ export function confirmedSender(config: HttpTransportOptions, owner: AbortSignal
   let denied = "";
   let sending = false;
 
+  async function card(agent: AgentRecord, signal: AbortSignal) {
+    const pc = createNativeClient({ transport }, agent.machineId);
+    const state = await pc.sessions.get(agent.paneId).prompt({ signal });
+    const question = state.prompt?.question ?? "";
+    const options = state.prompt?.options.map(o => o.label) ?? [];
+    const reason = state.prompt ? "Answer in Ovis" : state.restored ? "Not sent: send or discard the held input first."
+      : denied || agent.refusal?.message || (!agent.target ? "Conversation not confirmed" : "");
+    return { question, options, reason, pending: !!state.prompt };
+  }
+
   async function confirm(msg: Confirmation, current: () => AgentRecord | undefined) {
     const { confirm_id, agent_key, target_binding, text } = msg;
     if (msg.type !== "send.confirmed" || ![confirm_id, agent_key, target_binding, text].every(s => typeof s === "string" && s.trim())
@@ -60,5 +70,5 @@ export function confirmedSender(config: HttpTransportOptions, owner: AbortSignal
       return result("unknown", "Outcome unknown, look at the terminal");
     } finally { sending = false; }
   }
-  return { confirm };
+  return { confirm, card };
 }

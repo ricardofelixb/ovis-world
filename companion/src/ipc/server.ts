@@ -1,10 +1,12 @@
+import type { Confirmation } from "../ovis/send";
 import type { ServerWebSocket } from "bun";
 
 export type Send = (message: { type: string; [field: string]: unknown }) => void;
 type Exit = "bye" | "lost" | "incompatible";
 
 export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => boolean) => () => void,
-  focus?: (agentKey: string | null) => void, seen?: (agentKey: string, finish: unknown) => void) {
+  focus?: (agentKey: string | null) => void, seen?: (agentKey: string, finish: unknown) => void,
+  action?: (msg: Confirmation | { type: "voice.cancel" } | { type: "voice.clip"; id: number; wav: Uint8Array }) => void) {
   let focused: string | null = null;
   const token = crypto.getRandomValues(new Uint8Array(32)).toHex();
   const host = new AbortController();
@@ -49,7 +51,15 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
       backpressureLimit: 4 * 1024 * 1024, maxPayloadLength: 2 * 1024 * 1024,
       message(ws, raw) {
         if (ws.readyState !== WebSocket.OPEN) return;
-        if (typeof raw !== "string") return ws.close(1003);
+        if (typeof raw !== "string") {
+          if (ws !== game || !resync || raw.length < 62 || raw.length > 60 + 60 * 32000 || raw.length % 2 ||
+            raw.readUInt32LE(0) !== 1 || raw.readUInt32LE(8) !== 0 || raw.readUInt32LE(12) !== 1 ||
+            raw.toString("ascii", 16, 20) !== "RIFF" || raw.readUInt32LE(20) !== raw.length - 24 ||
+            raw.toString("ascii", 24, 32) !== "WAVEfmt " || raw.readUInt32LE(40) !== 16000 ||
+            raw.readUInt16LE(38) !== 1 || raw.readUInt16LE(50) !== 16 || raw.readUInt32LE(56) !== raw.length - 60) return ws.close(1003);
+          action?.({ type: "voice.clip", id: raw.readUInt32LE(4), wav: raw.subarray(16) });
+          return;
+        }
         let msg;
         try { msg = JSON.parse(raw); } catch { return ws.close(1007); }
         if (ws !== game) {
@@ -74,6 +84,7 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
             if (typeof msg.id === "string") send({ type: "heartbeat", id: msg.id });
             break;
           case "world.resync": resync(); break;
+          case "send.confirmed": case "voice.cancel": action?.(msg); break;
           case "focus.set":
             if (msg.agent_key === null || typeof msg.agent_key === "string") {
               focused = msg.agent_key;
