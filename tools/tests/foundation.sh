@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
+export LC_ALL=C
 cd "$(dirname "$0")/../.."
 
 sandbox=$(mktemp -d)
@@ -12,3 +13,11 @@ if "$sandbox/fetch-godot.sh" --verify > "$sandbox/log" 2>&1; then
     exit 1
 fi
 grep -q 'linux.x86_64.zip: FAILED' "$sandbox/log"
+
+cp tools/godot.sh "$sandbox/"
+printf '#!/bin/sh\necho 4.7.2.stable\n' > "$sandbox/bin/godot-4.8-stable"
+chmod +x "$sandbox/bin/godot-4.8-stable"
+status=0
+"$sandbox/godot.sh" --version > "$sandbox/log" 2>&1 || status=$?
+[[ $status == 3 ]]
+grep -Fq '4.8.stable' "$sandbox/log"
