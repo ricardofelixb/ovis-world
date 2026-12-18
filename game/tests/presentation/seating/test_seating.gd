@@ -322,6 +322,33 @@ func test_rejoining_machine_cannot_displace_an_idle_replacement() -> void:
 	check(seats.floor_machine(0).is_empty() and seats.floor_machine(3).is_empty(), "no authority outside building")
 
 
+func test_reused_idle_floor_belongs_to_latest_owner_after_restart() -> void:
+	var path := "user://reused-%s.json" % OS.get_process_id()
+	var seats := Seating.new()
+	seats.configure(path)
+	var live := {"state":"connected"}
+	seats.reconcile({}, "", Vector2i.ZERO, {"a":live})
+	seats.reconcile({}, "", Vector2i.ZERO, {"z":live})
+	var restart := Seating.new()
+	restart.configure(path)
+	restart.reconcile({}, "", Vector2i.ZERO, {"a":live, "z":live})
+	check(restart.floor_machine(1) == "z", "a stale home cannot reclaim an address since reused")
+	DirAccess.remove_absolute(path)
+
+
+func test_join_does_not_move_a_reconnected_survivor_to_a_vacated_high_floor() -> void:
+	var seats := Seating.new()
+	var live := {"state":"connected"}
+	var lead := {"conv:z:lead":{"machineId":"z", "workspaceId":"lab"}}
+	seats.reconcile(lead, "", Vector2i.ZERO, {"a":live, "b":live, "c":live, "z":live})
+	check(seats.occupant(4, 1) == "conv:z:lead", "initial high floor")
+	seats.reconcile({})
+	seats.reconcile(lead, "", Vector2i.ZERO, {"z":live})
+	var survivor := seats.location("conv:z:lead")
+	seats.reconcile(lead, "", Vector2i.ZERO, {"a":live, "z":live})
+	check(seats.location("conv:z:lead") == survivor, "a recent vacancy is not a pending startup preference")
+
+
 func test_mixed_preferences_keep_compatible_desks_and_reject_cross_floor_hire() -> void:
 	var path := "user://mixed-%s.json" % OS.get_process_id()
 	var active := {}
