@@ -117,7 +117,7 @@ func _run() -> void:
 		if key == KEY_ESCAPE:
 			await _shot("speaking")
 		capture.clear_buffer()
-		await create_timer(0.16).timeout
+		await create_timer(0.30).timeout
 		var cutoff := capture.get_frames_available()
 		if key == KEY_NONE:
 			var button := controls.caption.send_button
@@ -140,9 +140,14 @@ func _run() -> void:
 		assert(sheep.input.speaking_envelope == 0 and eye.transform.is_equal_approx(monitor))
 		var mix := capture.get_buffer(capture.get_frames_available())
 		var last := -1
+		var gap := 0
 		for i in mix.size():
 			if mix[i].length() > 0.0001:
+				if last >= 0 and i < cutoff:
+					gap = maxi(gap, i - last - 1)
 				last = i
+		# A continuous tone must survive even a full Dummy mixer burst.
+		assert(gap < 0.002 * AudioServer.get_mix_rate(), "Silent frames inside tone: %d" % gap)
 		var tail := (last - cutoff) * 1000 / AudioServer.get_mix_rate()
 		print("Voice frames=", mix.size(), " tail_ms=", tail)
 		assert(last > 0 and tail <= 100 and tail > -50)
