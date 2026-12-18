@@ -275,15 +275,19 @@ func test_monitor_navigation_stays_local_until_history_and_follows_dictation() -
 	session.free()
 
 
+func _open_fullscreen() -> void:
+	_key(KEY_F11)
+	desk.screen.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	desk.screen.size = Vector2(1920, 1080)
+
+
 func test_helper_keeps_context_as_output_reaches_the_bottom_crop() -> void:
 	row.parentKey = "lead"
 	_seat()
 	_dense_grid()
+	_open_fullscreen()
 	var view := session.terminal_view
-	_key(KEY_F11)
 	var screen := desk.screen
-	screen.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	screen.size = Vector2(1920, 1080)
 	check(view.monitor.window.end == view.grid_size and screen.window.end == view.grid_size, "dense helpers follow the prompt")
 	var blank := []
 	blank.resize(200)
@@ -324,10 +328,8 @@ func test_observing_a_helper_follows_output_above_a_detached_composer() -> void:
 	peer.receive(grid)
 	var initial := view.monitor.window
 	check(initial.size == Vector2i(200, 58) and initial.has_point(Vector2i(0, 10)), "show work at readable width on attach")
-	_key(KEY_F11)
+	_open_fullscreen()
 	var screen := desk.screen
-	screen.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	screen.size = Vector2(1920, 1080)
 	var full := screen.window
 	check(full.size.x == 200 and full.size.y < 60 and full.has_point(Vector2i(0, 10)), "F11 shows the same work")
 	var spinner := cells.slice(114 * 200, 115 * 200, 1, true)
@@ -376,10 +378,8 @@ func test_fullscreen_uses_the_same_grid_and_esc_restores_control() -> void:
 	var view := session.terminal_view
 	var original := view.size
 	peer.frames.clear()
-	_key(KEY_F11)
+	_open_fullscreen()
 	var screen := desk.screen
-	screen.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	screen.size = Vector2(1920, 1080)
 	check(screen.visible and screen.window.end == Vector2i(200, 120), "follow bottom prompt")
 	check(screen.window.size.x == 200 and screen.window.size.y < 60, "fill width")
 	_key(KEY_PAGEUP, "", true)
