@@ -27,7 +27,8 @@ func test_long_lines_fit_through_the_last_column_inside_the_bezel() -> void:
 	var seq := 0
 	for grid: Vector2i in [Vector2i(200, 120), Vector2i(94, 76), Vector2i(160, 45), Vector2i(220, 24),
 			Vector2i(80, 24), Vector2i(80, 60), Vector2i(100, 36), Vector2i(268, 76), Vector2i(163, 48),
-			Vector2i(120, 40), Vector2i(8, 3), Vector2i(80, 500)]:
+			Vector2i(94, 33), Vector2i(96, 34), Vector2i(120, 40), Vector2i(139, 50), Vector2i(140, 50),
+			Vector2i(141, 50), Vector2i(142, 50), Vector2i(8, 3), Vector2i(80, 500)]:
 		var cells := []
 		cells.resize(grid.x * (grid.y - 1))
 		cells.fill({"text":" ", "width":1, "flags":0, "fg":null, "bg":null})
@@ -48,14 +49,22 @@ func test_long_lines_fit_through_the_last_column_inside_the_bezel() -> void:
 		check(left > 0.01 and right > 0.01 and absf(left - right) < 0.001, "%s centers the padded line: %s" % [grid, Vector2(left, right)])
 		var pitch := view.cell_size.y / extent.y
 		var coverage := line.size.x / extent.x
-		if grid.x < 120:
-			check(pitch >= 1.0 / 34.5 and pitch <= 1.0 / 32, "%s keeps a readable pitch even on tiny grids" % grid)
+		if grid.x <= 141:
+			var pixels := 2700 * view.cell_size.x / extent.x
+			check(is_equal_approx(pitch, 1.0 / 41) and absf(pixels - 18.52) < 0.01,
+				"%s uses a 41-row frame on the desk, got %.2f px per column at 2700px" % [grid, pixels])
 			if grid.x == 94:
-				check(coverage > 0.77 and coverage < 0.83, "94 columns should fill about 80%% of the glass, got %.1f%%" % (100 * coverage))
+				check(coverage > 0.64 and coverage < 0.65, "%s fills about 64.5%% of the glass" % grid)
 			elif grid.x == 80:
-				check(coverage > 0.65, "%s fills at least 65%% of the glass" % grid)
-		else:
+				check(coverage > 0.54 and coverage < 0.56, "%s fills about 55%% of the glass" % grid)
+			elif grid.x == 120:
+				check(coverage > 0.82 and coverage < 0.83, "120 columns fill about 82% of the glass")
+		if grid.x >= 140:
 			check(coverage > 0.93, "%s fills the glass without cutting off the last glyph" % grid)
+		if grid.x == 142:
+			check(is_equal_approx(pitch, 1.0 / 42), "first whole-row increase beyond 140 columns")
+		if grid.x == 160:
+			check(is_equal_approx(pitch, 1.0 / 47) and view.cell_size.x == 15, "retain 160-column pitch and raster")
 		if grid.x == 200:
 			check(is_equal_approx(pitch, 1.0 / 58) and view.cell_size.x == 11, "retain dense monitor pitch and raster")
 		if grid == Vector2i(94, 76):
