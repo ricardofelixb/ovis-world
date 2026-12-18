@@ -1,6 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { MAX_LABEL_CHARS } from "@ovis/protocol/labels";
 import { sameAgentSession } from "@ovis/protocol/live-session";
+import { paneWindowName } from "@ovis/protocol/notify-policy";
 import { createOvisClient, isOvisError, type MachineClient } from "@ovis/sdk/index";
 import { readSeen } from "./seen";
 import { canDrive } from "./send";
@@ -18,6 +19,18 @@ function displayName(label: unknown, ids: (string | undefined)[], forbidden = /[
   // The protocol limit counts UTF-16 units. Drop a surrogate cut by the slice.
   const bounded = name.slice(0, MAX_LABEL_CHARS).replace(/\p{Cs}/gu, "").trimEnd();
   if (bounded && !ids.includes(bounded) && !ids.includes(name) && !forbidden.test(name)) return bounded;
+}
+
+function paneDisplayName(pane: SessionSnapshot["panes"][number], { panes, tabs }: SessionSnapshot, ids: (string | undefined)[]) {
+  if (pane.label?.trim()) return displayName(pane.label, ids);
+  const inTab = (item: { workspace_id: string; tab_id: string }) =>
+    item.workspace_id === pane.workspace_id && item.tab_id === pane.tab_id;
+  const tab = tabs.find(inTab);
+  if (tab?.pane_count !== 1 || panes.some(p => p !== pane && inTab(p))) return;
+  // Check the full label before Ovis shortens it, including paths beyond the cutoff.
+  const label = displayName(tab.label, ids);
+  if (!label || /^\d+$/.test(label)) return;
+  return displayName(paneWindowName(pane, tabs), ids);
 }
 
 function workspaceName({ label, number, workspace_id }: SessionSnapshot["workspaces"][number]) {
@@ -45,12 +58,13 @@ async function observe(pc: MachineClient, name: string, transport: OvisTransport
     const fresh = matches.some(m => m.needsPassive) ? await readSnapshot(transport, id, { passive: true, signal }) : undefined;
     const rows = matches.map(({ row, pane, workspace, needsPassive }) => {
       const workspaceLabel = row.target && workspace && workspaceName(workspace);
-      const source = needsPassive ? fresh?.panes.find(p => p.pane_id === row.paneId && p.terminal_id === row.terminalId &&
+      const metadata = needsPassive ? fresh : current;
+      const source = needsPassive ? metadata?.panes.find(p => p.pane_id === row.paneId && p.terminal_id === row.terminalId &&
         p.workspace_id === row.workspaceId && p.agent?.trim() === row.agent) : pane;
       const ids = [id, row.workspaceId, row.paneId, row.terminalId, row.tabId];
-      const paneName = workspace && source && ids.every(value => value?.trim()) && source.tab_id === row.tabId &&
+      const paneName = workspace && metadata && source && ids.every(value => value?.trim()) && source.tab_id === row.tabId &&
         (!source.agent?.trim() || source.agent.trim() === row.agent) && sameAgentSession(source.agent_session, row.session) &&
-        displayName(source.label, [...ids, row.session?.value, row.session?.selection, pane?.agent_session?.value,
+        paneDisplayName(source, metadata, [...ids, row.session?.value, row.session?.selection, pane?.agent_session?.value,
           pane?.agent_session?.selection, row.target?.binding]);
       return { ...row, target: pane ? row.target : null, displayLabel: paneName || row.label, parent_pane_id: pane?.parent_pane_id,
         ...(paneName && { paneName }),
