@@ -22,6 +22,8 @@ var _seat: Camera3D
 var _goal: Target
 var _aim: Target
 var _playing := false
+var _focused := true
+var _captured := false
 var _drag := false
 var _turned := false
 @onready var _session := get_node("/root/Session") as SessionState
@@ -41,6 +43,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, board: Board) -> v
 	_apply()
 	add_child(feedback)
 	feedback.setup(_prefs)
+	_card.visibility_changed.connect(_sync_cursor)
 	add_child(lift)
 	var sky := room.get_node_or_null("Atmosphere")
 	if sky:
@@ -67,9 +70,9 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, board: Board) -> v
 		terminal.input_started.connect(caption.interrupt)
 		terminal.mic.tick.connect(feedback.play.bind("click"))
 		_card.visibility_changed.connect(terminal.close)
-		_desk = _target(hero.global_position + Vector3(0, 0.8, 0.2), Vector3(2.2, 1.6, 1.6), hero.global_position + Vector3.BACK * 1.5)
+		_desk = _target("Sit down", hero.global_position + Vector3(0, 0.8, 0.2), Vector3(2.2, 1.6, 1.6), hero.global_position + Vector3.BACK * 1.5)
 		_desk.highlight(hero, hero.get_node_or_null("nameplate") as Node3D)
-	_rows = _target(Vector3(0, 1.325, -3.17), Vector3(2.3, 1.3, 0.1), Vector3(0, 0, -1.55))
+	_rows = _target("Browse agents", Vector3(0, 1.325, -3.17), Vector3(2.3, 1.3, 0.1), Vector3(0, 0, -1.55))
 	_board.accepts_input = _board_input
 	_rows.highlight(_board)
 	var sign := Label3D.new()
@@ -79,13 +82,14 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, board: Board) -> v
 	sign.pixel_size = 0.0011
 	sign.global_rotation.y = PI
 	sign.global_position = Vector3(-1.7, 1.46, 5.32)
-	_panel = _target(sign.global_position, Vector3(0.64, 0.52, 0.16), Vector3(-0.86, 0, 4.25))
+	_panel = _target("Settings", sign.global_position, Vector3(0.64, 0.52, 0.16), Vector3(-0.86, 0, 4.25))
 	_panel.hovered.connect(func() -> void: sign.modulate = Color.WHITE)
 	_panel.unhovered.connect(func() -> void: sign.modulate = Color("ffda92"))
 
 
-func _target(center: Vector3, size: Vector3, approach: Vector3) -> Target:
+func _target(action: String, center: Vector3, size: Vector3, approach: Vector3) -> Target:
 	var target := Target.new(center, size)
+	target.action = action
 	target.approach = approach
 	target.activated.connect(_activate)
 	target.hovered.connect(feedback.hover)
@@ -101,6 +105,8 @@ func _apply() -> void:
 
 
 func _exit_tree() -> void:
+	if _captured:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if is_instance_valid(caption):
 		caption.queue_free()
 	if walk.body:
@@ -116,9 +122,10 @@ func _physics_process(delta: float) -> void:
 func advance(delta: float) -> void:
 	if not lift.done:
 		lift.advance(delta)
+		if lift.done:
+			_sync_cursor()
 		return
-	if _card.visible:
-		_drag = false
+	if _card.visible or not _focused:
 		return
 	if walk.seated:
 		walk.step(delta, Vector2.ZERO)
@@ -129,9 +136,9 @@ func advance(delta: float) -> void:
 		look.y = 0
 	if stick != Vector2.ZERO:
 		_cancel()
+		pointer.select(null)
 	if look != Vector2.ZERO:
 		_look(look * delta * 1.75)
-		pointer.select(pointer.hit(walk.eye.global_position, Pointer.GamepadPointer.ray(walk.eye)))
 	if _aim and not walk.seated:
 		var offset := _aim.bounds.get_center() - walk.eye.global_position
 		var yaw := atan2(-offset.x, -offset.z)
@@ -143,11 +150,14 @@ func advance(delta: float) -> void:
 	if _playing and walk.standing:
 		walk.eye.fov = move_toward(walk.eye.fov, walk.fov, 100.0 if _session.reduced_motion else 30 * delta)
 	walk.step(delta, stick)
+	_sync_cursor()
 
 
 func _look(amount: Vector2) -> void:
 	_playing = true
 	_aim = null
+	if not pointer.active:
+		pointer.select(null)
 	walk.look(amount)
 
 
@@ -174,7 +184,7 @@ func _go(point: Vector3, target: Target = null) -> void:
 # Only the board knows where its individual flaps and page buttons are.
 # Keyboard activation and traversal already run through the desktop actions.
 func _board_input(event: InputEvent) -> bool:
-	return not _card.visible and pointer.active == _rows and (
+	return _focused and not _card.visible and pointer.active == _rows and (
 		event.is_action("point") or event.is_action("ui_page_up") or event.is_action("ui_page_down"))
 
 
@@ -191,6 +201,7 @@ func _arrived() -> void:
 		return
 	pointer.select(_goal)
 	if _goal == _panel:
+		_aim = null
 		_card.show()
 	else:
 		pointer.focus(_goal)
@@ -201,31 +212,44 @@ func _arrived() -> void:
 	_goal = null
 
 
-func _point(pos: Vector2, click: bool) -> void:
-	var eye := walk.eye
-	var ray := Pointer.MousePointer.ray(eye, pos)
-	pointer.select(pointer.hit(eye.global_position, ray))
-	if not click:
+func _hit(ray: Vector3) -> Target:
+	var target := pointer.hit(walk.eye.global_position, ray)
+	return null if target == _rows and not _board.visible else target
+
+
+func _sync_cursor() -> void:
+	if not is_inside_tree():
 		return
-	if pointer.current == _rows and pointer.active == _rows:
-		return # OperationsBoard handles its own row and page hit testing.
-	if pointer.current:
-		pointer.activate()
-	elif ray.y < -0.001:
-		_go(eye.global_position - ray * (eye.global_position.y / ray.y))
+	var roam := _focused and lift.done and walk.standing and not _card.visible and not pointer.active
+	# Embedded views have their own pointer, never lock the host window.
+	var capture := roam and get_viewport() == get_window() and get_window().has_focus()
+	if capture != _captured:
+		_captured = capture
+		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture else Input.MOUSE_MODE_VISIBLE
+	# Gaze is not a Tab selection. Only explicit selection plays hover cues.
+	var target := _hit(Pointer.GamepadPointer.ray(walk.eye)) if roam else null
+	feedback.aim(roam, target.action if target else "")
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_IN and walk.seated and _session.focused_agent_key.is_empty():
-		feedback.caption("Enter to resume terminal")
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		_focused = false
+		_drag = false
+	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN]:
+		_focused = true
+	else:
+		return
+	if _card:
+		_sync_cursor()
 
 
 func _input(event: InputEvent) -> void:
-	if _card.visible:
+	if _card.visible or not _focused:
 		_drag = false
 		return
 	if _handle(event):
 		get_viewport().set_input_as_handled()
+		_sync_cursor()
 
 
 func _handle(event: InputEvent) -> bool:
@@ -260,16 +284,15 @@ func _handle(event: InputEvent) -> bool:
 			else:
 				_card.show()
 		return true
+	if walk.seated:
+		return true
 	if event is InputEventMouseMotion:
-		var mouse := event as InputEventMouseMotion
-		if _drag:
+		var relative := (event as InputEventMouseMotion).screen_relative
+		if walk.standing and not pointer.active and relative != Vector2.ZERO:
 			_turned = true
-			var relative := mouse.screen_relative
 			if _prefs.enabled("invert_y"):
 				relative.y *= -1
 			_look(relative * _prefs.number("sensitivity") * 0.000025)
-		elif not walk.seated:
-			_point(mouse.position, false)
 		return true
 	if event.is_action_pressed("next_target") or event.is_action_pressed("previous_target"):
 		_cancel()
@@ -278,16 +301,25 @@ func _handle(event: InputEvent) -> bool:
 		pointer.cycle(-1 if reverse else 1)
 		_aim = pointer.current
 		return true
-	if event.is_action_pressed("activate"):
-		if not pointer.current:
-			pointer.select(pointer.hit(walk.eye.global_position, Pointer.GamepadPointer.ray(walk.eye)))
+	if event.is_action_pressed("activate") and (_aim or pointer.active):
 		pointer.activate()
 		return true
-	if event.is_action_pressed("point"):
-		if walk.seated:
+	var click := event.is_action_pressed("point")
+	if click and pointer.active == _rows:
+		return false # Only the board handles free-cursor row and page clicks.
+	if click or event.is_action_pressed("interact") or event.is_action_pressed("activate"):
+		if not walk.standing or pointer.active:
 			return true
-		_point((event as InputEventMouseButton).position, true)
-		return not (pointer.current == _rows and pointer.active == _rows)
+		var eye := walk.eye
+		var ray := Pointer.GamepadPointer.ray(eye)
+		if click and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+			ray = Pointer.MousePointer.ray(eye, (event as InputEventMouseButton).position)
+		pointer.select(_hit(ray))
+		if pointer.current:
+			pointer.activate()
+		elif click and ray.y < -0.001:
+			_go(eye.global_position - ray * (eye.global_position.y / ray.y))
+		return true
 	if event.is_action_pressed("ui_down", true) or event.is_action_pressed("ui_up", true):
 		if pointer.active == _rows:
 			_board.move(1 if event.is_action_pressed("ui_down", true) else -1)

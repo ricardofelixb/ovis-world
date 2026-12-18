@@ -3,7 +3,7 @@
 
 ## Play and controls
 
-- **Walk:** WASD, arrow keys to look. Or click to walk and right-drag to look. Tab / Shift+Tab cycles targets. Enter activates. Escape backs out or opens settings when standing still.
+- **Walk:** Move with WASD and look with the mouse or arrow keys. Aim at a target and press E or left-click to interact. Click the floor to walk. Tab / Shift+Tab cycles targets and Enter activates. Escape or a quick right-click backs out or opens settings when idle.
 - **Board:** Select the board, use Up/Down or Page Up/Down, then Enter to call an agent to the desk. Browsing is passive. Sitting can mark a finished turn seen and requests control of that real terminal. World does not force takeover or resize the shared PTY.
 - **Desk:** Check the agent and prompt before typing. With control, the terminal owns the keyboard, including WASD, V and Tab. Enter submits, Shift+Enter adds a line. Keys can answer an approval or reach a shell. In observe mode Enter requests control, not submission. Blur drops control. Check the prompt before resuming, especially after a reconnect or switch.
 - **Read:** F11 toggles fullscreen. Wheel or Shift+Page Up/Down scrolls. In fullscreen, Ctrl+wheel zooms, Shift+wheel pans, Ctrl+0 toggles fit and Shift+End returns to live output.
