@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { deskCard } from "../../src/ipc/card";
 import { emptyWorld, reduce } from "../../src/model";
 import { sessionBinding } from "../../src/ovis/protocol";
 import { focusedTerminal } from "../../src/terminal/focus";
@@ -118,6 +119,33 @@ test("a lead becoming a helper retires input and stays observe-only through reco
   h.begin();
   await until(() => !!h.id());
   expect(h.id()).not.toBe(id);
+});
+
+test("a delayed approval check cannot follow a lead into a parent-only helper view", async () => {
+  await using h = await setup();
+  const owner = new AbortController();
+  const reply = Promise.withResolvers<Response>();
+  const prompts: unknown[] = [];
+  let polls = 0;
+  const fetchImpl = Object.assign(() => { polls++; return reply.promise; }, { preconnect: fetch.preconnect });
+  let world = h.world;
+  const card = deskCard({ url: h.url, fetchImpl }, { via: "off" }, h.terminal, () => {}, owner.signal,
+    () => world, event => { if (event.kind === "prompt") prompts.push(event); }, () => {});
+  try {
+    card.focus(h.agent_key);
+    await until(() => polls === 1);
+    const agent = world.agents[h.agent_key]!;
+    world = { ...world, agents: { [agent.key]: { ...agent, parentKey: "lead" } } };
+    h.terminal(world);
+    card.sync();
+    reply.resolve(Response.json({ prompt: { id: "late" } }));
+    await Bun.sleep(0);
+    expect(prompts).toBeEmpty();
+    card.focus(null);
+    card.focus(agent.key);
+    await Bun.sleep(0);
+    expect(polls).toBe(1);
+  } finally { owner.abort(); }
 });
 
 test("without a chat target, direct keys and one-line insertion still require the same live agent", async () => {
