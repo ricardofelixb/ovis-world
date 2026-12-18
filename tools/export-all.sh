@@ -20,6 +20,11 @@ for source in "${sources[@]}"; do
             install -Dm644 "$tmp/$base.$ext" "$base.$ext"
         else
             cmp "$base.$ext" "$tmp/$base.$ext"
+            # Git compares the LFS pointer. cmp above compares the actual bytes.
+            if ! git cat-file -e "HEAD:$base.$ext" || ! git diff --quiet HEAD -- "$base.$ext"; then
+                echo "$base.$ext: export differs from the committed file" >&2
+                exit 1
+            fi
         fi
     done
 done
