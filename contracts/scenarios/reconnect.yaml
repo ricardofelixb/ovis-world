@@ -1,0 +1,7 @@
+runtime: pty-cli
+steps:
+  - at_ms: 0
+    roster: [{ pane: p1, conversation: orbit, status: working }]
+  - { at_ms: 100, drop: true }
+  - at_ms: 150
+    roster: [{ pane: p1, conversation: orbit, status: done, finish_id: 1 }]

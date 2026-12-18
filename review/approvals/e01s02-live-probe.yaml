@@ -1,0 +1,34 @@
+story: e01s02
+evidence_kind: local-live-test
+command: tools/ovis-probe.sh --read-only
+exit_code: 0
+sdk_commit: a422cfa0d057a4aef741eca3bcd45bafc8513ee2
+version: 0.5.17
+roster_count: 8
+features:
+  - account-opens-all/1
+  - agent-only
+  - conversation-search
+  - conversation-watch
+  - conversation-watch-detached
+  - input-ledger
+  - input-ready
+  - input-receipt
+  - keys-receipt
+  - machine-events
+  - machine-events-notify
+  - pending-hold
+  - pending-input
+  - pending-target
+  - ping
+  - prompt-watch
+  - secret-input
+  - secret-prompts-2
+  - secret-prompts-3
+  - session-target
+  - submit
+  - take-over
+  - terminal-history
+  - terminal-insert
+  - terminal-modes
+  - typing-lease

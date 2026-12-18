@@ -1,0 +1,8 @@
+runtime: hc
+steps:
+  - at_ms: 0
+    roster: [{ pane: p1, conversation: orbit, status: blocked }]
+  - at_ms: 100
+    prompt: { pane: p1, question: Which constellation should we chart? }
+  - at_ms: 200
+    prompt: { pane: p1, question: null }

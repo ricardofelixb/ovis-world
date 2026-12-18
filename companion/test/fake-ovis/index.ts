@@ -1,0 +1,180 @@
+import type { ServerWebSocket } from "bun";
+import { sessionBinding, type ClientMessage, type MachineRoster, type PanePromptResponse, type ServerFeature, type ServerMessage } from "../../src/ovis/protocol";
+import { loadScenario, type Scenario, snapshot } from "./scenario";
+import { Terminal } from "./terminal";
+import { speech, transcription } from "./voice";
+
+interface Connection {
+  id: string;
+  terminal?: Terminal;
+  watches: Set<string>;
+  machines?: "notify" | "full";
+}
+type Socket = ServerWebSocket<Connection>;
+
+export async function startFakeOvis(input: string | Scenario, options: { requireToken?: boolean } = {}) {
+  const scenario = typeof input === "string" ? await loadScenario(input) : input;
+  const token = options.requireToken ? crypto.randomUUID() : undefined;
+  const log = { requests: [] as string[], frames: [] as ClientMessage[], sent: [] as ServerMessage[] };
+  const sockets = new Set<Socket>();
+  const prompts = new Map<string, PanePromptResponse>();
+  const features: ServerFeature[] = ["submit", "input-ready", "agent-only", "session-target", "prompt-watch",
+    "conversation-watch", "conversation-watch-detached", "machine-events", "machine-events-notify", "ping"];
+  if (scenario.runtime === "pty-cli") features.push("watch");
+  let roster = snapshot([], 0);
+  let sendError: string | undefined;
+  function binding(paneId: string) {
+    const pane = roster.panes.find(p => p.pane_id === paneId);
+    return pane && sessionBinding(pane, roster.herdr_lifetime);
+  }
+  let now = 0, cursor = 0, connection = 0;
+  function machines(): MachineRoster {
+    return { machines: [{ id: "local", name: "Observatory", kind: "local", state: "connected", enabled: true, error: null, snapshot: roster }] };
+  }
+  function send(ws: Socket, frame: ServerMessage) {
+    log.sent.push(structuredClone(frame));
+    ws.send(JSON.stringify(frame));
+  }
+  // Ovis a422cfa0d, apps/host/core/connections.ts
+  function notify(ws: Socket) {
+    if (ws.data.machines === "notify") send(ws, { type: "machines-changed", revision: cursor });
+    if (ws.data.machines === "full") send(ws, { type: "machine-event", event: { type: "machines", ...machines() } });
+  }
+  function emit(frame: ServerMessage) {
+    if (frame.type === "pane-status") {
+      const pane = roster.panes.find(p => p.pane_id === frame.pane_id);
+      if (pane) Object.assign(pane, { agent_status: frame.agent_status, finish_id: frame.finish_id });
+    }
+    for (const ws of sockets) {
+      if (frame.type === "prompt-changed" && !ws.data.watches.has(`prompt-watch:${frame.pane_id}`)) continue;
+      if (frame.type === "conversation-changed" && !ws.data.watches.has(`conversation-watch:${frame.pane_id}`)) continue;
+      if (frame.type === "pty-data") ws.data.terminal?.output(frame.pane_id, frame.data);
+      else send(ws, frame);
+    }
+  }
+  // Ovis a422cfa0d, apps/host/core/prompt-watch.ts. A replacement pane cannot inherit a watch.
+  function replaceRoster(next: typeof roster) {
+    const previous = roster;
+    roster = next;
+    emit({ type: "session-changed" });
+    for (const { pane_id } of previous.panes) {
+      if (next.panes.some(p => p.pane_id === pane_id)) continue;
+      prompts.delete(pane_id);
+      for (const ws of sockets) {
+        ws.data.terminal?.detach(pane_id);
+        ws.data.watches.delete(`conversation-watch:${pane_id}`);
+        if (ws.data.watches.delete(`prompt-watch:${pane_id}`)) {
+          send(ws, { type: "error", pane_id, code: "prompt_watch_ended", message: "Pane closed" });
+        }
+      }
+    }
+    for (const ws of sockets) notify(ws);
+  }
+  function advance(ms: number) {
+    if (!Number.isSafeInteger(ms) || ms < 0) throw new Error("Invalid time advance");
+    const end = now + ms;
+    while (cursor < scenario.steps.length) {
+      const step = scenario.steps[cursor]!;
+      if (!Number.isSafeInteger(step.at_ms) || step.at_ms < now) throw new Error("Invalid timeline order");
+      if (step.at_ms > end) break;
+      now = step.at_ms;
+      cursor++;
+      if ("roster" in step) {
+        replaceRoster(snapshot(step.roster, cursor, roster));
+      } else if ("send_error" in step) {
+        sendError = step.send_error;
+      } else if ("prompt" in step) {
+        const { pane, question } = step.prompt;
+        const id = `card-${cursor}`;
+        prompts.set(pane, { prompt: question === null ? null : {
+          id, question, kind: "question", agent: "codex", title: "Sky chart", body: null,
+          options: [{ label: "Orion", description: null }], multi_select: false, custom_option_index: null,
+        } });
+        emit({ type: "prompt-changed", pane_id: pane, signature: id });
+      } else if ("emit" in step) emit(step.emit);
+      else if ("drop" in step) {
+        for (const ws of sockets) ws.close(1012, "restart");
+        sockets.clear();
+      } else if ("expect" in step && !log.requests.includes(step.expect)) {
+        throw new Error(`Expected ${step.expect} by ${now}ms`);
+      }
+    }
+    now = end;
+  }
+  advance(0);
+  const server = Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    fetch(req, server) {
+      const url = new URL(req.url);
+      const route = `${req.method} ${url.pathname}`;
+      log.requests.push(route + url.search);
+      if (token && ![ `Bearer ${token}`, `Device ${token}` ].includes(req.headers.get("authorization") ?? "")) {
+        return Response.json({ error: { code: "token_required" } }, { status: 401 });
+      }
+      switch (route) {
+        // Ovis a422cfa0d, apps/host/routes/health-routes.ts
+        case "GET /api/health": return Response.json({ ok: true, version: "1.0.0" });
+        // Ovis a422cfa0d, apps/host/routes/machine-api.ts
+        case "GET /api/machines": return Response.json(machines());
+        // Ovis a422cfa0d, apps/host/routes/local-routes.ts
+        case "GET /api/session":
+        case "GET /api/session/passive": {
+          if (url.searchParams.get("targets") !== "1") return Response.json({ snapshot: roster });
+          const refusals = Object.fromEntries(roster.panes.filter(p => !binding(p.pane_id)).map(p =>
+            [p.pane_id, { code: "unconfirmed", message: "Conversation not confirmed" }]));
+          return Response.json({ snapshot: roster, targets: {}, refusals });
+        }
+        // Ovis a422cfa0d, apps/host/panes/prompt.ts
+        case "GET /api/pane/prompt": return Response.json(prompts.get(url.searchParams.get("pane_id") ?? "") ?? { prompt: null });
+        // Ovis a422cfa0d, apps/host/services/voice.ts and apps/host/fork/services/speech.ts
+        case "POST /api/voice/transcribe": return transcription();
+        case "POST /api/speech": return speech();
+        // Ovis a422cfa0d, apps/host/routes/service-routes.ts
+        case "POST /api/seen": return Response.json({ error: { code: "read_only" } }, { status: 403 });
+        // Ovis a422cfa0d, apps/host/core/socket.ts
+        case "GET /ws":
+          if (server.upgrade(req, { data: { id: String(++connection), watches: new Set<string>() } })) return;
+          return new Response(null, { status: 400 });
+        default: return new Response(null, { status: 404 });
+      }
+    },
+    websocket: {
+      data: {} as Connection,
+      open(ws) {
+        ws.data.terminal = new Terminal(frame => send(ws, frame), () => ws.close(4008, "slow consumer"));
+        sockets.add(ws);
+        send(ws, { type: "features", features, connection: ws.data.id });
+        send(ws, { type: "snapshot", snapshot: roster, features, connection: ws.data.id });
+      },
+      message(ws, raw) {
+        const frame: ClientMessage = JSON.parse(raw.toString());
+        log.frames.push(frame);
+        switch (frame.type) {
+          // Ovis a422cfa0d, apps/host/core/prompt-watch.ts and apps/host/core/terminals.ts
+          case "prompt-watch": case "conversation-watch": {
+            const key = `${frame.type}:${frame.pane_id}`;
+            if (frame.enabled) ws.data.watches.add(key);
+            else ws.data.watches.delete(key);
+            break;
+          }
+          case "machine-events":
+            ws.data.machines = frame.enabled ? frame.notify ? "notify" : "full" : undefined;
+            notify(ws);
+            break;
+          case "ping": send(ws, { type: "pong", id: frame.id }); break;
+          // Ovis a422cfa0d, apps/host/core/pending-frames.ts and packages/sdk/terminals.ts
+          case "submit": {
+            if (ws.data.terminal?.observe) return ws.data.terminal.receive(frame);
+            const { id, pane_id, expected_target } = frame;
+            const code = !expected_target || expected_target !== binding(pane_id) ? "pending_target_changed" : sendError;
+            send(ws, { type: "submit-result", id, pane_id, ok: !code, code });
+            break;
+          }
+          default: ws.data.terminal?.receive(frame);
+        }
+      },
+      close(ws) { sockets.delete(ws); },
+    },
+  });
+  return { url: server.url.origin, token, log, advance, close: () => server.stop(true) };
+}

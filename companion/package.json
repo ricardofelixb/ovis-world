@@ -5,10 +5,19 @@
   "packageManager": "bun@1.4.5",
   "scripts": {
     "test": "bun test",
-    "typecheck": "tsc --noEmit"
+    "probe": "../tools/fetch-ovis.sh --verify && bun src/ovis/probe.ts",
+    "typecheck": "../tools/fetch-ovis.sh --verify && tsc --noEmit"
   },
   "devDependencies": {
     "@types/bun": "1.4.5",
-    "typescript": "7.1.2"
+    "typescript": "7.1.2",
+    "yaml": "2.9.1"
+  },
+  "dependencies": {
+    "@noble/ciphers": "2.4.0",
+    "@noble/curves": "2.5.0",
+    "@noble/hashes": "2.5.0",
+    "base64-js": "1.5.1",
+    "tweetnacl": "1.0.3"
   }
 }
