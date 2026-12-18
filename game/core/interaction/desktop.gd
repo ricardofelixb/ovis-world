@@ -309,7 +309,8 @@ func _can_visit(target: Target) -> bool:
 		return target != _rows or _board.visible
 	var link := _session.link
 	return link.state == SessionState.Link.State.READY and link.host_state in ["", "connected"] \
-		and not _session.mirror.needs_snapshot and target.identity == _binder.identity(target.key)
+		and not _session.mirror.needs_snapshot and not target.identity.is_empty() \
+		and target.identity == _binder.identity(target.key)
 
 
 func _visit() -> void:
@@ -400,15 +401,11 @@ func _input(event: InputEvent) -> void:
 
 
 func _handle(event: InputEvent) -> bool:
-	if _fade.visible:
-		if not (event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out") or event.is_action_pressed("settings")):
-			return true
-		if _goal:
-			_cancel()
-			if event.is_action_pressed("settings"):
-				_card.show()
-			return true
-		_fade.hide()
+	var back := event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out")
+	var settings := event.is_action_pressed("settings")
+	# A grant may already be live while the destination is still obscured.
+	if _fade.visible and not (back or settings):
+		return true
 	if picker.handle(event):
 		return true
 	if walk.seated and caption and caption.visible:
@@ -420,8 +417,8 @@ func _handle(event: InputEvent) -> bool:
 				return true
 	if walk.seated and terminal.handle(event):
 		return true
-	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out") or event.is_action_pressed("settings"):
-		if not pointer.active and not walk.moving or event.is_action_pressed("settings"):
+	if back or settings:
+		if settings or (not pointer.active and not walk.moving and not _fade.visible):
 			_card.show()
 		else:
 			_cancel()
