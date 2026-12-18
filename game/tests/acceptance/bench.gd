@@ -34,26 +34,29 @@ func _initialize() -> void:
 	session.graphics.apply(view, view.find_world_3d().environment)
 	var sky := room.get_node("Atmosphere") as Shots.Atmosphere
 	var out := args[3]
-	var station := loader.binder.stations[0]
-	assert(not station.key.is_empty() and loader.binder.stations.size() == 12)
+	# The synthetic Survey stream goes to p1, not the first alphabetical seat.
+	var key := "conv:local:orbit"
+	var desk := loader.binder.desk_for_agent(key)
+	assert(desk and loader.binder.stations.size() == 12)
 	for path: String in PATHS:
-		var camera := room.find_child(PATHS[path], true, false) as Camera3D
+		var source := desk if path == "desk-focus" else room
+		var camera := source.find_child(PATHS[path], true, false) as Camera3D
 		var start := camera.global_transform
 		camera.make_current()
 		sky.capture(12.0 if path == "dusk-transition" else 23.0, &"rain" if path == "reading-rain" else &"clear", false)
 		if path in ["orbit", "desk-focus"]:
 			if path == "orbit":
-				camera.global_position = station.desk.global_position + Vector3(0, 1.65, 3)
-			session.focus(station.key)
+				camera.global_position = desk.global_position + Vector3(0, 1.65, 3)
+			session.focus(key)
 			while session.terminal_view.grid_size == Vector2i.ZERO:
 				await process_frame
 		_samples.clear()
 		_totals.clear()
 		_warnings.clear()
-		await _measure(view, camera, path, "meridian")
+		await _measure(view, camera, path, "meridian", desk)
 		assert(view.get_camera_3d() == camera and session.link.host_state == "connected")
 		if path in ["orbit", "desk-focus"]:
-			assert(not session.focused_agent_key.is_empty() and session.terminal_view.grid_size != Vector2i.ZERO)
+			assert(session.focused_agent_key == key and session.terminal_view.grid_size != Vector2i.ZERO)
 		camera.global_transform = start
 		args[2] = path
 		args[3] = out.path_join(path)

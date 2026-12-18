@@ -41,11 +41,13 @@ func _initialize() -> void:
 	quit(_write_results(args))
 
 
-func _measure(view: SubViewport, camera: Camera3D, path: String, world: String) -> void:
+func _measure(view: SubViewport, camera: Camera3D, path: String, world: String, subject: Node3D = null) -> void:
 	var rid := view.get_viewport_rid()
 	RenderingServer.viewport_set_measure_render_time(rid, true)
 	var start := camera.global_position
-	var desk := (view.find_child("desk_slot_*", true, false) as Node3D).global_position + Vector3.UP
+	if not subject:
+		subject = view.find_child("desk_slot_*", true, false) as Node3D
+	var desk := subject.global_position + Vector3.UP
 	var sky := view.find_child("Atmosphere", true, false) as Shots.Atmosphere
 	var last := 0
 	for frame in range(-WARMUP, FRAMES):
