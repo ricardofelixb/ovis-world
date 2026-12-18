@@ -1,6 +1,5 @@
 import { isDeepStrictEqual } from "node:util";
 import { newEngine, type EngineCursor, type GhosttyRun } from "../ovis/ghostty";
-
 import { insertTextProblem } from "../ovis/protocol";
 import type { TerminalKey } from "./input";
 
@@ -44,6 +43,8 @@ export class TerminalScreen {
   private previous: GhosttyRun[][] = [];
   private timer?: ReturnType<typeof setTimeout>;
   private hold?: ReturnType<typeof setTimeout>;
+  private waiting?: ReturnType<typeof setTimeout>;
+  onFirstGrid?: () => void;
   private next = 0;
   private encoder = new TextEncoder();
 
@@ -55,7 +56,7 @@ export class TerminalScreen {
     if (this.engine) {
       if (cols === this.cols && rows === this.rows) return;
       this.engine.resize(cols, rows, 0, 0);
-      this.schedule();
+      if (!this.waiting) this.schedule();
     } else this.engine = newEngine(cols, rows, held => {
       // Match Ovis's synchronized-output limit even if no more bytes arrive.
       clearTimeout(this.hold);
@@ -64,6 +65,9 @@ export class TerminalScreen {
         this.schedule();
       }, 1000);
     });
+    if (!this.cols) this.waiting = setTimeout(() => {
+      this.send({ type: "desk.terminal.status", agent_key: this.agent_key, message: "Waiting for terminal output" });
+    }, 1200);
     this.cols = cols;
     this.rows = rows;
     this.full = true;
@@ -101,8 +105,10 @@ export class TerminalScreen {
   }
 
   clear(message?: string) {
+    clearTimeout(this.waiting);
     clearTimeout(this.hold);
     clearTimeout(this.timer);
+    this.cols = 0;
     this.timer = undefined;
     this.engine?.dispose();
     this.engine = undefined;
@@ -139,5 +145,10 @@ export class TerminalScreen {
     if (this.full) this.send({ ...header, type: "desk.terminal.grid", cols, rows, cells: dirty.flatMap(r => r.cells) });
     else this.send({ ...header, type: "desk.terminal.rows", rows: dirty });
     this.full = false;
+    if (this.waiting) {
+      clearTimeout(this.waiting);
+      this.waiting = undefined;
+      this.onFirstGrid?.();
+    }
   }
 }

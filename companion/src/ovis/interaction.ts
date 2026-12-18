@@ -18,7 +18,8 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
   let socket: OvisChannel | undefined;
   let features = new Set<ServerFeature>();
   let grid: { cols: number; rows: number } | undefined;
-  let observed = false, disconnected = false, seated = false;
+  let observed = false, painted = false, disconnected = false, seated = false;
+  screen.onFirstGrid = () => { painted = true; promote(); };
   let phase: "observe" | "request" | "attach" | "check" | "ready" | "release" = "observe";
   let owner: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -47,13 +48,13 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     socket = grid = undefined;
     phase = "observe";
     disconnected = true;
-    observed = false;
+    painted = observed = false;
     features.clear();
     lose();
   }
   const supportsInput = () => features.has("input-ready") && features.has("input-receipt");
   function promote() {
-    if (!owner || phase !== "observe" || !observed || !grid) return;
+    if (!owner || phase !== "observe" || !observed || !painted || !grid) return;
     if (!supportsInput()) return lose();
     phase = "request";
     if (!send({ type: "role", mode: "interact" })) lose();

@@ -64,6 +64,7 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
               if (!requested || frame.mode !== "observe") return unavailable();
               if (attached) return;
               clearTimeout(timer);
+              timer = setTimeout(unavailable, 8000);
               attached = true;
               if (!socket.send({ type: "attach", pane_id, cols: grid.cols, rows: grid.rows, flow_control: "ack" })) unavailable();
             }
@@ -73,6 +74,7 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
               case "pane-geometry":
                 // An explicit fit grant is controller-only even after a role ack.
                 if (frame.windows_fit && frame.fixed === false) return unavailable();
+                clearTimeout(timer);
                 screen.geometry(frame.cols, frame.rows);
                 sized = true;
                 break;
