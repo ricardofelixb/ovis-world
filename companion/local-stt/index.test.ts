@@ -43,6 +43,22 @@ function wav(bytes = 32_000) {
   return file;
 }
 
+test("rejects missing, failed or empty recognition without exposing child output", async () => {
+  expect(availableLocal()).toBe(false);
+  await expect(transcribeLocal(wav())).rejects.toThrow(/^Local transcription unavailable$/);
+  fakeCli(`
+    await Bun.stdin.arrayBuffer();
+    process.stderr.write('private diagnostics');
+    process.stdout.write('private draft');
+    process.exit(1);
+  `);
+  await expect(transcribeLocal(wav())).rejects.toThrow(/^Local transcription failed$/);
+  fakeCli(`await Bun.stdin.arrayBuffer(); process.stdout.write('   ');`);
+  await expect(transcribeLocal(wav())).rejects.toThrow(/^Local transcription failed$/);
+  rmSync(join(dir, "ggml-base.bin"));
+  expect(availableLocal()).toBe(false);
+});
+
 test("transcribes only the supplied WAV view over stdin with language detection", async () => {
   const input = wav();
   input[44] = 123;
