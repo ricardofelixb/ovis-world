@@ -68,7 +68,9 @@ func pose(member: Dictionary, selected: bool, stale: bool, reduced: bool) -> voi
 	_done = not _rest and not _asking and member.get("attention") == "done"
 	_selection.visible = selected
 	_eyes.mesh = _parts.Joy if _done else _parts.Eyes
+	_eyes.position.y = -.012 if _working else 0.0
 	_mouth.mesh = _parts.Jaw if _asking or species == &"penguin" else _parts.Smile
+	_mouth.scale.y = Cast.FOCUS_SMILE if _working and species != &"penguin" else 1.0
 	var color := Color("ff9744") if _asking else Color("61e9ce") if _working else Color("ffe3ae")
 	_signal.albedo_color = Color("507476") if _rest else color
 	_signal.emission = Color.BLACK if _rest else color
@@ -92,11 +94,12 @@ func _process(delta: float) -> void:
 func _animate(t: float) -> void:
 	var bounce := maxf(0, sin(4*t)) if _done else 0.0
 	var wave := sin(10*t) * smoothstep(.3, .9, sin(2*t)) if _asking else 0.0
-	var nod := .12 if _working else -.22 if _asking or _done else -.09
+	var nod := .54 if _working else -.22 if _asking or _done else -.09
 	var glance := .05 if _working else .19
 	_head.position = SEAT + Vector3.UP * (.5 + .009*sin(t*3) + .034*bounce)
 	_head.rotation = Vector3(nod + .032*sin(t*4), glance*sin(t*1.7), -.13 if _asking else .055*sin(t*2))
-	_eyes.scale.y = .16 if _rest else 1.0 - .92*smoothstep(.996, 1, sin(t*1.45))
+	var openness := Cast.FOCUS_EYES if _working else 1.0
+	_eyes.scale.y = .16 if _rest else openness * (1.0 - .92*smoothstep(.996, 1, sin(t*1.45)))
 	_arm(0, -1, t, bounce, wave)
 	_arm(1, 1, t, bounce, wave)
 
