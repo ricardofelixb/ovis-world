@@ -27,6 +27,7 @@ var _generation := 0
 var _surface: MeshInstance3D
 var _idle: Material
 var _glass := StandardMaterial3D.new()
+var _split := ShaderMaterial.new()
 var _fonts: Array[FontVariation] = []
 var _lines: Array[Line] = []
 var _background := ColorRect.new()
@@ -50,6 +51,24 @@ func _ready() -> void:
 	_glass.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_glass.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_glass.albedo_texture = get_texture()
+	_split.shader = Shader.new()
+	# Take derivatives before skipping blank rows, so filtering at the seam
+	# uses the same pixel footprint as the rest of the monitor.
+	_split.shader.code = """
+		shader_type spatial;
+		render_mode unshaded;
+		uniform sampler2D grid : source_color, filter_linear_mipmap_anisotropic;
+		uniform vec2 offset;
+		uniform vec2 scale;
+		uniform float seam;
+		uniform float skip_rows;
+		void fragment() {
+			vec2 uv = offset + UV * scale;
+			vec2 sample_uv = uv + vec2(0.0, step(seam, UV.y) * skip_rows);
+			ALBEDO = textureGrad(grid, sample_uv, dFdx(uv), dFdy(uv)).rgb;
+		}
+	"""
+	_split.set_shader_parameter(&"grid", get_texture())
 	_background.color = PAPER
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_notice.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -84,7 +103,7 @@ func mount(surface: MeshInstance3D) -> void:
 	_surface = surface
 	_idle = surface.material_override
 	if not _lines.is_empty() or not _notice.text.is_empty():
-		surface.material_override = _glass
+		surface.material_override = _split if monitor.footer_rows else _glass
 
 
 func hits_monitor(point: Vector2) -> bool:
@@ -323,6 +342,8 @@ func receive(frame: Dictionary) -> void:
 		size = Vector2i(1920, 1080)
 		_notice.size = size
 		_notice.text = frame.message
+		if is_instance_valid(_surface):
+			_surface.material_override = _glass
 	elif frame.type == "desk.terminal.grid" and frame.seq > _seq:
 		var cols: int = frame.cols
 		var rows: int = frame.rows
@@ -391,31 +412,54 @@ func receive(frame: Dictionary) -> void:
 		_set_cursor(cursor)
 	frame_monitor()
 	_background.size = size
-	if is_instance_valid(_surface):
-		_surface.material_override = _glass
 	_paint()
 	if frame.type == "desk.terminal.grid" and is_inside_tree():
 		_warm_paint(_generation, _seq)
 
 
-func prompt() -> Vector2i:
+func layout(crop: Crop, span: Vector2i, default_scale: bool) -> void:
 	var point := _caret_or_tail()
+	crop.layout(grid_size, span, point)
+	crop.footer_rows = 0
 	var footer_start := grid_size.y - MAX_FOOTER_ROWS
-	if not observing_helper or point.y < footer_start:
-		return point
-	# Follow the body while the composer is detached. Basing this on the
-	# last patch or crop edge would jump on spinner updates or new lines.
+	if not crop.following or point.y < footer_start or span.y == grid_size.y:
+		return
+	# Look at retained ink, not the last dirty row (often just a spinner).
 	var footer_top := point.y
+	var footer_lines := 0
+	var body := -1
 	for y in range(grid_size.y - 1, -1, -1):
-		if not _lines[y].has_text:
-			continue
+		var line := _lines[y]
 		if y >= footer_start:
-			footer_top = mini(footer_top, y)
+			if line.has_text:
+				footer_lines += 1
+			if line.painted:
+				footer_top = mini(footer_top, y)
+		elif line.painted:
+			if line.has_text:
+				body = y
+			break
+	if body < 0 or footer_top - body - 1 < MIN_GAP_ROWS:
+		return
+	# Keep the original helper follow target for zoom and ambiguous prompts.
+	if observing_helper:
+		crop.layout(grid_size, span, Vector2i(0, body))
+	var footer_rows := grid_size.y - footer_top
+	if not default_scale or footer_lines < 2 or span.y <= footer_rows:
+		return
+	var bottom := grid_size.y - span.y
+	for y in bottom:
+		if not _lines[y].painted:
 			continue
-		if footer_top - y - 1 >= MIN_GAP_ROWS:
-			return Vector2i(0, y)
-		break
-	return point
+		# Preserve the usual context above the body. Reach the contiguous
+		# bottom crop before the gap becomes too small to count as detached.
+		var context := mini(floori(span.y * 0.75), span.y - footer_rows - MIN_GAP_ROWS)
+		crop.window.position.y = clampi(body - maxi(0, context), 0, bottom)
+		if crop.window.position.y < bottom:
+			crop.footer_rows = footer_rows
+		return
+	# All the output and the prompt already fit together.
+	crop.window.position.y = bottom
 
 
 func _caret_or_tail() -> Vector2i:
@@ -447,7 +491,7 @@ func frame_monitor(zoom := 0) -> void:
 	_zoom = clampi(_zoom + zoom, -zoom_out, zoom_in)
 	var rows := mini(roundi(_width_rows / pow(ZOOM_STEP, _zoom)), fit_rows)
 	var span := Vector2i(rows * BLOCK.x / BLOCK.y, rows)
-	monitor.layout(grid_size, span.min(grid_size), prompt())
+	layout(monitor, span.min(grid_size), _zoom == 0)
 	var region := source(monitor.window)
 	var extent := Vector2(BLOCK * cell_size) * (rows / float(BLOCK.y))
 	# The pixel-aligned grid origin can put an odd-width line half a pixel left of center.
@@ -455,11 +499,20 @@ func frame_monitor(zoom := 0) -> void:
 	var scale := extent / Vector2(size)
 	_glass.uv1_offset = Vector3(offset.x, offset.y, 0)
 	_glass.uv1_scale = Vector3(scale.x, scale.y, 1)
+	if monitor.footer_rows:
+		_split.set_shader_parameter(&"offset", offset)
+		_split.set_shader_parameter(&"scale", scale)
+		_split.set_shader_parameter(&"seam", 1.0 - float(monitor.footer_rows) / rows)
+		_split.set_shader_parameter(&"skip_rows", float(grid_size.y - monitor.window.end.y) * cell_size.y / size.y)
+	if is_instance_valid(_surface):
+		_surface.material_override = _split if monitor.footer_rows else _glass
 
 
 # Both displays inspect the same retained rows, but keep independent framing.
 class Crop:
 	var window := Rect2i()
+	# Replace this many bottom rows of the window with the end of the grid.
+	var footer_rows := 0
 	var following := true
 
 	func layout(grid: Vector2i, span: Vector2i, point: Vector2i) -> void:
@@ -530,6 +583,8 @@ class Line extends Node2D:
 	var exact_mono := false
 	var has_text: bool:
 		get: return data != null and data.has_text
+	var painted: bool:
+		get: return has_text or not data.bg_x.is_empty() or not data.ul_x.is_empty()
 	var cells: Array:
 		get:
 			if not data:
