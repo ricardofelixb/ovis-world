@@ -3,10 +3,13 @@
 Instance `res://characters/cast/cast.tscn` on the main thread. Put its Node3D origin at seat-top centre, +Y up, +Z toward the keyboard. Neutral eyes sit 0.50 m above the seat. Allow 0.55 m seated width, extra elbow room during waves and 0.86 m overhead. Key tops meet the hands at local `Vector3(±0.112, 0.12, 0.30)`. Scale the root uniformly for helpers. The scene adds no lights, props, network access or status source.
 
 ```gdscript
-var pet = preload("res://characters/cast/cast.tscn").instantiate()
-pet.set_species(&"penguin")
-seat_top.add_child(pet)
-pet.set_attention(pet.to_local(viewer.global_position))
+const Cast = preload("res://characters/cast/cast.gd")
+
+func add_pet(seat_top: Node3D, viewer: Node3D) -> void:
+	var pet := preload("res://characters/cast/cast.tscn").instantiate() as Cast
+	pet.set_species(&"penguin")
+	seat_top.add_child(pet)
+	pet.set_attention(pet.to_local(viewer.global_position))
 ```
 
 - `set_species(value: StringName)` selects Codex `bot` by default, Claude `crab`, OpenCode `penguin`, Antigravity `arch` or Hermes `herald`. Other names do nothing. Route sheep separately. Select before adding to avoid building the default first.
@@ -17,10 +20,10 @@ pet.set_attention(pet.to_local(viewer.global_position))
 
 `sculpt.gd` builds the parts once per species. Each joint batches its trim into one indexed mesh. `finish.gdshader` reads dye from vertex color and finish ID from UV.x. Meshes and paint are shared, never pose them by editing resources.
 
-Run the smoke check from the repository root with the editor binary, even without a game project:
+Run the strict parse and smoke checks from the repository root with Godot 4.8 on `PATH`. The check copies the cast and `game/project.godot` into a temporary project. Until the project file lands, the local Git history must include foundation commit `faff9ea`.
 
 ```sh
-d=$(mktemp -d) && touch "$d/project.godot" && ln -s "$PWD/game/characters" "$d/characters" && godot --headless --path "$d" -s res://characters/cast/smoke.gd
+bash art/cast/check.sh
 ```
 
-Expect `Cast smoke passed` and exit 0. It checks all five rigs, seat fit, gaze, keyboard reach, reduced motion and mesh reuse. For visual inspection use Forward+ with a warm front key and a cool back light. Check the feather fan, stitched bib and claw openings from the side as well as the front.
+Expect `Cast smoke passed` and exit 0. It checks all five rigs, seat fit, gaze, keyboard reach, reduced motion, animated hand movement and mesh reuse. For visual inspection use Forward+ with a warm front key and a cool back light. Check the feather fan, stitched bib and claw openings from the side as well as the front.
