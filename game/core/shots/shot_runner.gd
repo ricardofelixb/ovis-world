@@ -39,7 +39,8 @@ static func prepare(view: Viewport, session: SessionState, shot: Dictionary) -> 
 	world.call(&"set_time_weather", shot.time, StringName(str(shot.weather)))
 	if shot.world == "meridian":
 		var district := world.get_node("District") as District
-		district.set_reduced_motion(true)
+		var still: bool = shot.get("reduced_motion", true)
+		district.set_reduced_motion(still)
 		session.graphics.select(str(shot.preset))
 		session.graphics.apply(view, view.find_world_3d().environment)
 	camera.make_current()
