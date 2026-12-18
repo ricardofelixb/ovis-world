@@ -13,6 +13,10 @@ var _owner := ""
 var _identity: Array = []
 var _id := ""
 var _held := {}
+static var _serial := 0
+var _take := 0
+var _button := -1
+var _focused := true
 
 
 func setup(session: SessionState) -> void:
@@ -37,6 +41,10 @@ func setup(session: SessionState) -> void:
 	glyph.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	add_child(mic)
 	mic.setup(glyph)
+	mic.limit_reached.connect(_release)
+	visibility_changed.connect(func() -> void:
+		if not visible:
+			close())
 	session.focus_changed.connect(func(_key: String) -> void: close())
 	session.link.received.connect(_receive)
 	session.link.state_changed.connect(_validate)
@@ -71,7 +79,7 @@ func _target() -> Array:
 
 # Only the arrival action and a fresh resume gesture may request control.
 func begin() -> void:
-	if not _owner.is_empty():
+	if not _owner.is_empty() or not _focused:
 		return
 	var key := _session.desk_agent_key
 	if _session.mirror.agents.has(key):
@@ -91,6 +99,7 @@ func close() -> void:
 	_owner = ""
 	_id = ""
 	_held.clear()
+	_cancel_take()
 	if not key.is_empty() and _session.link.state == SessionState.Link.State.READY:
 		_session.link.send({"v":1, "type":"terminal.end", "agent_key":key})
 
@@ -102,6 +111,11 @@ func _validate() -> void:
 
 
 func _receive(frame: Dictionary) -> void:
+	if frame.type == "voice.end" and _take and frame.clip_id == _take:
+		_take = 0
+		mic.finish(true)
+		_hint(str(frame.error) if frame.error else "Inserted   ·   Enter to submit")
+		return
 	if frame.type == "link.state":
 		_validate()
 	if _owner.is_empty() or frame.get("agent_key") != _owner:
@@ -128,8 +142,82 @@ func _scroll(lines: int) -> void:
 		_hint(OBSERVE)
 
 
+func _cancel_take() -> void:
+	if not _take:
+		return
+	_take = 0
+	mic.finish(true)
+	if _session.link.state == SessionState.Link.State.READY:
+		_session.link.send({"v":1, "type":"voice.cancel"})
+
+
+func _release() -> void:
+	_validate()
+	if not mic.recording:
+		return
+	var wav := mic.finish()
+	if wav.is_empty():
+		_cancel_take()
+		_hint("Recording too short")
+	else:
+		_hint("Transcribing…   ·   Esc cancel")
+		_session.link.clip(_take, wav)
+
+
+func _talk(event: InputEvent) -> bool:
+	var key := event as InputEventKey
+	var pad := event as InputEventJoypadButton
+	var toggle := _session.comfort.enabled("toggle_push_to_talk")
+	if not event.is_pressed():
+		# Space release can arrive without the modifiers, or after either was released.
+		if mic.recording and not toggle and ((key and _button == -1 and key.keycode in [KEY_SPACE, KEY_CTRL, KEY_SHIFT]) \
+			or (pad and pad.button_index == _button)):
+			_release()
+			return true
+		return false
+	var shoulder := pad and pad.button_index == JOY_BUTTON_RIGHT_SHOULDER and _session.comfort.enabled("gamepad")
+	if not shoulder and not event.is_action_pressed("push_to_talk", true, true):
+		return false
+	if event.is_echo():
+		return true
+	if mic.recording and toggle:
+		_release()
+	elif _id.is_empty():
+		_hint(OBSERVE)
+	elif not _take:
+		var caps: Dictionary = _session.mirror.agents[_owner].capabilities
+		if not caps.get("dictate", false):
+			_hint("Dictation unavailable")
+			return true
+		notice.hide()
+		_button = pad.button_index if pad else -1
+		mic.start()
+		if mic.recording:
+			_serial += 1
+			_take = _serial
+			_session.link.send({"v":1, "type":"voice.begin", "clip_id":_take, "agent_key":_owner, "input_id":_id})
+	return true
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		_focused = false
+		close()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_focused = true
+
+
 func handle(event: InputEvent) -> bool:
 	_validate()
+	if not _focused or _talk(event):
+		return true
+	if _take:
+		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out"):
+			_cancel_take()
+			_hint("Dictation cancelled")
+		elif not mic.recording and event.is_pressed():
+			_hint("Transcribing. Key not sent.   ·   Esc cancel")
+		return true
 	if event is InputEventMouseButton:
 		var mouse := event as InputEventMouseButton
 		if mouse.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
