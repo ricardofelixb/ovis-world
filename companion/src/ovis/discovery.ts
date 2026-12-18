@@ -4,7 +4,7 @@ import { createOvisClient, isOvisError, type MachineClient } from "@ovis/sdk/ind
 import { readSeen } from "./seen";
 import { canDrive } from "./send";
 import { readSnapshot, type OvisTransport } from "@ovis/sdk/transport";
-import { statusTime, type OvisEvent } from "../model";
+import { statusTime, type MachineRoster, type OvisEvent } from "../model";
 import { configuredHost } from "./connect";
 import type { SessionSnapshot } from "./protocol";
 
@@ -75,20 +75,21 @@ export async function discover(owner: AbortSignal, publish: Publish, state: (val
       // Keep the dim last-known board until the first populated roster. Don't
       // block healthy machines on a slow peer, or wait forever on an empty hub.
       const connected = machines.filter(m => m.state === "connected");
-      const pending = new Set(connected.map(m => m.id));
+      // Even a rowless roster carries the drive decision for that machine.
+      const received = new Map<string, MachineRoster>();
       let joined = false;
-      function join(first?: Extract<OvisEvent, { kind: "roster" }>) {
-        const initial = machines.map(({ id, name, state }) =>
-          id === first?.machine.id ? first.machine : { id, name, state, rows: [] });
+      function join() {
+        const initial = machines.map(({ id, name, state }) => received.get(id) ?? { id, name, state, rows: [] });
+        received.clear();
         publish({ kind: "snapshot", at: now(), machines: initial, finishes: seen });
         joined = true;
         state("connected");
       }
-      if (!pending.size) join();
+      if (!connected.length) join();
       const streams = connected.map(m => observe(client.machine(m.id), m.name, client.transport, signal, event => {
         if (!joined && event.kind === "roster") {
-          pending.delete(m.id);
-          if (event.machine.rows.length || !pending.size) join(event);
+          received.set(m.id, event.machine);
+          if (event.machine.rows.length || received.size === connected.length) join();
           return;
         }
         publish(event.kind === "roster" ? { ...event, finishes: seen } : event);
