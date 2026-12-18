@@ -2,8 +2,11 @@ import type { ServerWebSocket } from "bun";
 import type { ClientMessage, MachineRoster, ServerFeature, ServerMessage } from "../../src/ovis/protocol";
 import { loadScenario, type Scenario, snapshot } from "./scenario";
 
+import { Terminal } from "./terminal";
+
 interface Connection {
   id: string;
+  terminal?: Terminal;
   machines?: "notify" | "full";
 }
 type Socket = ServerWebSocket<Connection>;
@@ -35,7 +38,10 @@ export async function startFakeOvis(input: string | Scenario, options: { require
       const pane = roster.panes.find(p => p.pane_id === frame.pane_id);
       if (pane) Object.assign(pane, { agent_status: frame.agent_status, finish_id: frame.finish_id });
     }
-    for (const ws of sockets) send(ws, frame);
+    for (const ws of sockets) {
+      if (frame.type === "pty-data") ws.data.terminal?.output(frame.pane_id, frame.data);
+      else send(ws, frame);
+    }
   }
   function advance(ms: number) {
     if (!Number.isSafeInteger(ms) || ms < 0) throw new Error("Invalid time advance");
@@ -86,6 +92,7 @@ export async function startFakeOvis(input: string | Scenario, options: { require
     websocket: {
       data: {} as Connection,
       open(ws) {
+        ws.data.terminal = new Terminal(frame => send(ws, frame), () => ws.close(4008, "slow consumer"));
         sockets.add(ws);
         send(ws, { type: "features", features, connection: ws.data.id });
         send(ws, { type: "snapshot", snapshot: roster, features, connection: ws.data.id });
@@ -99,6 +106,7 @@ export async function startFakeOvis(input: string | Scenario, options: { require
             notify(ws);
             break;
           case "ping": send(ws, { type: "pong", id: frame.id }); break;
+          default: ws.data.terminal?.receive(frame);
         }
       },
       close(ws) { sockets.delete(ws); },
