@@ -44,10 +44,14 @@ export function markGraybox(...paths: string[]) {
 export type Shot = ReturnType<typeof suite>[number];
 export const fps = 30;
 
-export function render(shot: Shot, output: string) {
+export function capture(shot: Shot, output: string, clip?: string, frames = 0) {
+  run("bash", "tools/review/render.sh", "--fixed-fps", String(fps), "--quit-after", String(90 + frames), "--",
+    JSON.stringify({ ...shot, clip, frames }), resolve(output));
+}
+
+function render(shot: Shot, output: string) {
   rmSync(output, { force: true });
-  run("bash", "tools/review/render.sh", "--fixed-fps", String(fps), "--quit-after", "90", "--",
-    JSON.stringify(shot), resolve(output));
+  capture(shot, output);
   if (shot.graybox) markGraybox(output);
   if (run("magick", "identify", "-format", "%wx%h", output) !== shot.resolution) {
     throw Error(`Unexpected render dimensions: ${output}`);

@@ -43,7 +43,7 @@ tasks:
     description: "Motion clip capture"
     verify: "tools/motion-clip.sh harness-orbit --world testbench"
     risk: P3
-    status: failing
+    status: passing
     allure:
       severity: minor
       categories: [visual-quality, review]

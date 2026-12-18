@@ -31,6 +31,7 @@ case ${1:-all} in
         tools/godot-test.sh game/tests/shots
         bun test --cwd tools/review test
         tools/shots.sh harness --world testbench
+        bash tools/tests/motion.sh
         ;;
     game) check_game ;;
     companion) check_companion ;;

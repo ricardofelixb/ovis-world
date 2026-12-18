@@ -56,5 +56,25 @@ func _initialize() -> void:
 		return
 	for frame in WARMUP:
 		await RenderingServer.frame_post_draw
-	var image := view.get_texture().get_image()
-	quit(image.save_png(args[1]))
+	if not shot.has("clip"):
+		quit(view.get_texture().get_image().save_png(args[1]))
+		return
+	var start := camera.global_transform
+	var frames: int = shot.frames
+	for frame in frames:
+		var t := float(frame) / (frames - 1)
+		match shot.clip:
+			"harness-orbit":
+				camera.global_transform = start.rotated(Vector3.UP, TAU * t)
+			"arrival":
+				camera.global_transform = start.translated_local(Vector3.BACK * (1.0 - t))
+			"approach":
+				camera.global_transform = start.translated_local(Vector3.FORWARD * t)
+			"reactions":
+				camera.global_transform = start.translated_local(Vector3.RIGHT * sin(TAU * t) * 0.1)
+		await RenderingServer.frame_post_draw
+		var path := args[1].path_join("%04d.png" % frame)
+		if view.get_texture().get_image().save_png(path) != OK:
+			quit(1)
+			return
+	quit()
