@@ -1,0 +1,4 @@
+runtime: hc
+steps:
+  - at_ms: 0
+    roster: [{ pane: p1, conversation: orbit, status: idle, confirmed: false }]

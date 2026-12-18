@@ -1,0 +1,7 @@
+runtime: hc
+steps:
+  - at_ms: 0
+    roster: [{ pane: p1, conversation: orbit, status: idle }]
+  - { at_ms: 0, send_error: pending_target_changed }
+  - { at_ms: 100, send_error: session_target_unsupported }
+  - { at_ms: 200, send_error: outcome_unknown }

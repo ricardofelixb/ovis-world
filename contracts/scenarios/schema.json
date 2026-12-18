@@ -1,0 +1,33 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object", "additionalProperties": false, "required": ["runtime", "steps"],
+  "properties": {
+    "runtime": { "enum": ["hc", "pty-cli"] },
+    "steps": { "type": "array", "minItems": 1, "items": { "$ref": "#/$defs/step" } }
+  },
+  "$defs": {
+    "row": {
+      "type": "object", "additionalProperties": false, "required": ["pane", "conversation", "status"],
+      "properties": {
+        "pane": { "type": "string", "minLength": 1 }, "conversation": { "type": "string", "minLength": 1 },
+        "status": { "enum": ["idle", "working", "blocked", "done"] },
+        "confirmed": { "type": "boolean" }, "finish_id": { "type": "integer", "minimum": 1 }
+      }
+    },
+    "step": {
+      "type": "object", "required": ["at_ms"], "additionalProperties": false, "minProperties": 2, "maxProperties": 2,
+      "properties": {
+        "at_ms": { "type": "integer", "minimum": 0 },
+        "roster": { "type": "array", "items": { "$ref": "#/$defs/row" } },
+        "emit": { "type": "object", "required": ["type"], "properties": { "type": { "type": "string" } } },
+        "drop": { "const": true },
+        "expect": { "type": "string", "pattern": "^(GET|POST) /" },
+        "send_error": { "enum": ["pending_target_changed", "session_target_unsupported", "outcome_unknown"] },
+        "prompt": {
+          "type": "object", "required": ["pane", "question"], "additionalProperties": false,
+          "properties": { "pane": { "type": "string" }, "question": { "type": ["string", "null"] } }
+        }
+      }
+    }
+  }
+}
