@@ -182,6 +182,22 @@ test("create rejects forged fields, stale choices and loss of drive up to dispat
   });
 });
 
+test("two empty machines retain separate catalogs even without agent rows in the mirror", async () => {
+  const local = { ...remote(), id: "local", name: "Home", kind: "local" as const, snapshot: snapshot([], 1) };
+  await withGame({ machines: () => ({ machines: [local, remote()] }),
+    agents: id => id === "local" ? [{ kind: "pi", label: "Pi" }] : agents(),
+  }, async ({ fake, send, wait }) => {
+    send("hire.options", { id: "both" });
+    expect((await wait("both")).machines).toEqual([
+      { id: "local", name: "Home", workspaces: [{ id: "w", name: "Observatory" }], agents: [{ kind: "pi", label: "Pi" }] },
+      { id: "sky", name: "Sky", workspaces: [{ id: "empty", name: "Sky chart" }, { id: "private", name: "Workspace 2" }], agents: agents() },
+    ]);
+    send("hire.create", { id: "mixed", ...choice, kind: "pi" });
+    expect((await wait("mixed")).status).toBe("unavailable");
+    expect(fake.log.requests.filter(r => r.startsWith("POST"))).toEqual([]);
+  });
+});
+
 test("hire lists only live drive choices, including empty remote workspaces, on demand", async () => {
   const machine = remote();
   let watcher = false;
