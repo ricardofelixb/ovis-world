@@ -27,7 +27,12 @@ case ${1:-all} in
         tools/assets-check.sh
         tools/export-all.sh --check
         ;;
+    review)
+        tools/godot-test.sh game/tests/shots
+        bun test --cwd tools/review test
+        tools/shots.sh harness --world testbench
+        ;;
     game) check_game ;;
     companion) check_companion ;;
-    *) echo 'Usage: tools/check.sh {foundation|game|companion|assets|all}' >&2; exit 2 ;;
+    *) echo 'Usage: tools/check.sh {foundation|game|companion|assets|review|all}' >&2; exit 2 ;;
 esac

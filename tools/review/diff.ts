@@ -1,5 +1,5 @@
 import { existsSync } from "node:fs";
-import { options, run, suite } from "./shots";
+import { markGraybox, options, run, suite } from "./shots";
 
 export function compare(image: string, reference: string, threshold: number, diff = "null:") {
   const result = Bun.spawnSync(["magick", "compare", "-metric", "RMSE", "-precision", "12", reference, image, diff]);
@@ -28,6 +28,7 @@ if (import.meta.main) {
   });
   run("magick", "montage", "-font", run("fc-match", "-f", "%{file}", "sans"), "-pointsize", "14",
     ...tiles, "-tile", "2x", "-geometry", "640x360+8+8", `${dir}/contact.png`);
+  if (shots.some(s => s.graybox)) markGraybox(`${dir}/contact.png`);
   console.log(`${dir}/contact.png`);
 
   for (const [i, shot] of shots.entries()) {
@@ -40,6 +41,8 @@ if (import.meta.main) {
       console.warn(`No baseline for override: ${reference}`);
       continue;
     }
-    compare(image, reference, shot.rmse, `${dir}/${shot.id}.diff.png`);
+    const diff = `${dir}/${shot.id}.diff.png`;
+    compare(image, reference, shot.rmse, diff);
+    if (shot.graybox) markGraybox(diff);
   }
 }

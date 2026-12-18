@@ -36,6 +36,11 @@ export function run(...cmd: string[]) {
   return result.stdout.toString().trim();
 }
 
+// Keep the tag inside the evidence so copying or renaming it cannot drop the tag.
+export function markGraybox(...paths: string[]) {
+  run("magick", "mogrify", "-set", "comment", "ovis:graybox", "-define", "png:exclude-chunk=date,time", ...paths);
+}
+
 export type Shot = ReturnType<typeof suite>[number];
 export const fps = 30;
 
@@ -43,6 +48,7 @@ export function render(shot: Shot, output: string) {
   rmSync(output, { force: true });
   run("bash", "tools/review/render.sh", "--fixed-fps", String(fps), "--quit-after", "90", "--",
     JSON.stringify(shot), resolve(output));
+  if (shot.graybox) markGraybox(output);
   if (run("magick", "identify", "-format", "%wx%h", output) !== shot.resolution) {
     throw Error(`Unexpected render dimensions: ${output}`);
   }
