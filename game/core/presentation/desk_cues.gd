@@ -68,7 +68,7 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	_last = agent
 	if not _desk:
 		return
-	var label := str(agent.get("label", "Agent")).strip_escapes().strip_edges().left(14)
+	var label := preload("operations_board.gd").agent_label(agent).left(14)
 	var word := "RECONNECTING" if stale else "AWAY" if inactive else "NEED YOU" if raised else status.to_upper()
 	var card := "Vacant" if agent.is_empty() else "%s   /   %s" % [label, word]
 	if _card.text != card:

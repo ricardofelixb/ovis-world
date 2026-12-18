@@ -182,7 +182,7 @@ func _labels() -> void:
 			if number != current_floor or _signs.is_empty():
 				continue
 			var sign := _signs[i]
-			board._fit(sign, title, 2.32)
+			Team.fit_inscription(sign, title, .00205, 2.32)
 			var detail := "F%02d   /   %02d – %02d   ·   %s" % [number, start, start + 3, machine]
 			board._fit(sign.get_node("Address") as Label3D, detail, 2.32)
 			for n in range(start, start + Seating.ROOM):

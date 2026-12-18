@@ -123,6 +123,15 @@ func _layout_directory() -> void:
 		_text(leaf, -0.85, -0.05, 0.056, PAPER)
 
 
+static func agent_label(agent: Dictionary) -> String:
+	var label := str(agent.get("label", "")).strip_escapes().strip_edges()
+	if label.is_empty() or label == "Terminal":
+		var kind := str(agent.agentKind) if agent.get("agentKind") else ""
+		if kind.length() <= 22 and kind.replace("-", "_").is_valid_ascii_identifier():
+			return kind
+	return label if label else "Agent"
+
+
 static func _helper(agent: Dictionary) -> bool:
 	return agent.get("helper", false) or agent.get("parentKey")
 
@@ -168,7 +177,7 @@ func _update_news(helpers: int, now: int) -> void:
 	_stories.clear()
 	for agent: Dictionary in recent.slice(0, 3):
 		var elapsed: int = now - agent.changedAt
-		_stories.append("%s SHIPPED %s" % [_short(str(agent.get("label", "")), 14), _age(elapsed)])
+		_stories.append("%s SHIPPED %s" % [_short(agent_label(agent), 14), _age(elapsed)])
 	var completions := _stories.size()
 	var activity := "%d HELPER%s AT WORK" % [helpers, "" if helpers == 1 else "S"]
 	if helpers:
@@ -236,7 +245,7 @@ func _write_directory(leaf: Node3D, key: String, agent: Dictionary, machine: Str
 		state = "NEED YOU"
 	var urgent := state in ["BLOCKED", "WAITING", "APPROVAL", "NEED YOU"]
 	var helper := _helper(agent)
-	var values: Array[String] = [address, _elide(str(agent.get("label", "")), 22), source, state,
+	var values: Array[String] = [address, _elide(agent_label(agent), 22), source, state,
 		clock, "HELPER" if helper else "LEAD"]
 	var colors: Array[Color] = [GOLD, PAPER, PAPER, GOLD if urgent else MINT, PAPER, MINT if helper else PAPER]
 	return _write_cells(leaf, values, colors, freshness != "live")

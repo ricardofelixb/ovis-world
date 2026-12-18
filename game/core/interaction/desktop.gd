@@ -155,8 +155,7 @@ func _person(station: Binder.Station, id: String, node: Node3D, badge := false) 
 		target.bounds.position = center - target.bounds.size / 2
 		pointer.targets.append(target)
 	var row: Dictionary = _session.mirror.agents[key]
-	var label := str(row.get("label", "")).strip_escapes().strip_edges().left(22)
-	target.action = ("Observe " if Board._helper(row) else "Sit with ") + (label if label else "Agent")
+	target.action = ("Observe " if Board._helper(row) else "Sit with ") + Board.agent_label(row).left(22)
 	if badge:
 		target.action = "Cycle helpers"
 		target.cycle_team = station.team.cycle
@@ -315,6 +314,14 @@ func _hit(ray: Vector3) -> Target:
 	return null if target == _rows and not _board.visible else target
 
 
+# Tab can select a miniature beyond its draw distance or behind a partition.
+# Starting the walk or looking manually hands the reticle back to gaze.
+func _action_target() -> Target:
+	if _aim and not walk.moving:
+		return _aim
+	return _hit(Pointer.GamepadPointer.ray(walk.eye))
+
+
 func _sync_cursor() -> void:
 	if not is_inside_tree():
 		return
@@ -325,7 +332,7 @@ func _sync_cursor() -> void:
 		_captured = capture
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture else Input.MOUSE_MODE_VISIBLE
 	# Gaze is not a Tab selection. Only explicit selection plays hover cues.
-	var target := _hit(Pointer.GamepadPointer.ray(walk.eye)) if roam else null
+	var target := _action_target() if roam else null
 	feedback.aim(roam, target.action if target else "")
 
 
@@ -405,23 +412,29 @@ func _handle(event: InputEvent) -> bool:
 		pointer.cycle(-1 if reverse else 1)
 		_aim = pointer.current
 		return true
-	if event.is_action_pressed("activate") and (_aim or pointer.active):
-		pointer.activate()
+	var activate := event.is_action_pressed("activate")
+	var interact := event.is_action_pressed("interact")
+	if activate or interact:
+		if pointer.active:
+			if activate:
+				pointer.activate()
+		elif walk.standing or _aim:
+			pointer.select(_action_target())
+			pointer.activate()
 		return true
-	var click := event.is_action_pressed("point")
-	if click and pointer.active == _rows:
-		return false # Only the board handles free-cursor row and page clicks.
-	if click or event.is_action_pressed("interact") or event.is_action_pressed("activate"):
+	if event.is_action_pressed("point"):
+		if pointer.active == _rows:
+			return false # The board handles free-cursor page clicks.
 		if not walk.standing or pointer.active:
 			return true
 		var eye := walk.eye
 		var ray := Pointer.GamepadPointer.ray(eye)
-		if click and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			ray = Pointer.MousePointer.ray(eye, (event as InputEventMouseButton).position)
 		pointer.select(_hit(ray))
 		if pointer.current:
 			pointer.activate()
-		elif click and ray.y < -0.001:
+		elif ray.y < -0.001:
 			_go(eye.global_position - ray * (eye.global_position.y / ray.y))
 		return true
 	if event.is_action_pressed("ui_down", true) or event.is_action_pressed("ui_up", true):
