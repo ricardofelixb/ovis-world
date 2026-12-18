@@ -96,6 +96,34 @@ test("without a chat target, direct keys and one-line insertion still require th
   expect(h.writes()).toHaveLength(2);
 });
 
+test("permission and feature loss revoke input even on a still-attached socket", async () => {
+  await using h = await setup();
+  h.begin();
+  await until(() => !!h.id());
+  const old = h.id()!;
+  h.emit({ type: "features", features: ["input-ready"], connection: "1" });
+  await Bun.sleep(25);
+  expect(h.id()).toBeUndefined();
+  h.key("Enter", "", false, old);
+  expect(h.writes()).toBeEmpty();
+});
+
+test("no Enter attribution before the previous writes have receipts", async () => {
+  await using h = await setup(true, false, "hc", true);
+  h.begin();
+  await until(() => !!h.id());
+  h.key("", "unconfirmed");
+  await until(() => h.log.requests.some(r => r.includes("/pane/conversation")));
+  await Bun.sleep(20);
+  h.key("Enter");
+  await until(() => h.writes().length === 2);
+  const enter = h.writes()[1];
+  if (enter?.type !== "input" || !enter.id) throw Error("missing Enter");
+  h.emit({ type: "input-result", pane_id, id: enter.id, ok: true });
+  await until(() => h.enters.length === 1);
+  expect(h.enters[0]?.evidence).toBeUndefined();
+});
+
 test("a lost runtime may replace every agent with a shell, even without individual exits", async () => {
   await using h = await setup();
   h.begin();
