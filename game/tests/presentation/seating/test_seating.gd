@@ -144,3 +144,42 @@ func test_reconnect_restores_available_desks_but_never_evicts_a_live_occupant() 
 	seats.reconcile({})
 	seats.reconcile(agents)
 	check(seats.occupant(1, 1) == "new" and seats.location(first) == Vector2i(2, 1), "rebuild after a gap")
+
+
+func test_restart_preserves_late_projects_and_does_not_remember_anonymous_selections() -> void:
+	var path := "user://seating-%s.json" % OS.get_process_id()
+	var seats := Seating.new()
+	seats.configure(path)
+	var project := {"machineId": "pc:one", "workspaceId": "private", "label": "Mutable",
+		"paneId": "pane", "target": {"binding": "confidential"}, "keyKind": "conv"}
+	var slow := "conv:pc:one:slow"
+	var fast := "conv:pc:two:fast"
+	var peer := "conv:pc:one:peer"
+	var agents := {slow: project}
+	seats.reconcile(agents)
+	agents[fast] = {"machineId": "pc:two", "workspaceId": "private"}
+	agents[peer] = project
+	seats.reconcile(agents)
+	var saved := FileAccess.get_file_as_string(path)
+	check(not saved.is_empty(), "write stable preferences")
+	for raw: String in ["pc:", "slow", "peer", "fast", "private", "Mutable", "pane", "confidential"]:
+		check(not saved.contains(raw), "no raw mirror fields: " + raw)
+	for key: String in ["selection:pc:one:opaque", "term:pc:one:pane", "conv:pc:one: ", "conv:other:id", "unknown"]:
+		agents[key] = project
+	seats.reconcile(agents)
+	check(FileAccess.get_file_as_string(path) == saved, "even a conv keyKind does not prove stable identity")
+	var restart := Seating.new()
+	restart.configure(path)
+	var returning := {fast: agents[fast], "conv:pc:two:new": {"machineId": "pc:two", "workspaceId": "new"}}
+	restart.reconcile(returning)
+	check(restart.location(fast) == Vector2i(1, 5), "restore before all machines report")
+	project.label = "Renamed"
+	project.paneId = "moved"
+	returning[peer] = project
+	restart.reconcile(returning)
+	returning[slow] = project
+	restart.reconcile(returning)
+	check(restart.location(peer) == Vector2i(1, 2), "restore by conversation, not mutable fields")
+	check(restart.location(slow) == Vector2i(1, 1), "late roster retains its original desk")
+	check(restart.location("conv:pc:two:new") == Vector2i(1, 9), "new project did not take the slow room")
+	DirAccess.remove_absolute(path)
