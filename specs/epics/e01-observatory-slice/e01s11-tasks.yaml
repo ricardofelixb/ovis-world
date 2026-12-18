@@ -19,7 +19,7 @@ tasks:
     description: "Desk scene with sockets and monitor size"
     verify: "tools/godot-test.sh game/tests/desk"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [art, hero-asset]
