@@ -67,7 +67,8 @@ for (const scenario of ["speech-interrupt", "send-errors", "unconfirmed-identity
       expect(fake.log.frames.some(f => f.type === "role" && f.mode === "interact")).toBeFalse();
       send("terminal.begin", { agent_key });
       const state = await waitFor("terminal.state");
-      expect(state).toMatchObject({ agent_key, ready: true, input_id: expect.any(String) });
+      expect(state).toMatchObject({ agent_key, ready: true });
+      expect(typeof state.input_id).toBe("string");
       const grant = { agent_key, input_id: state.input_id };
       const key = (key: string, text = "", shift = false, speak = false) =>
         send("terminal.key", { ...grant, key, text, shift, speak, alt: false, ctrl: false });
