@@ -27,7 +27,7 @@ tasks:
     description: "Movement and focus"
     verify: "tools/integration.sh focus"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [interaction, accessibility]
