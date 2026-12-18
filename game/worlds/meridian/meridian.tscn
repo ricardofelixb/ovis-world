@@ -3,17 +3,64 @@
 [ext_resource type="Script" path="res://worlds/meridian/meridian.gd" id="world"]
 [ext_resource type="PackedScene" path="res://decor/district/district.tscn" id="district"]
 
-[sub_resource type="BoxMesh" id="footprint"]
-size = Vector3(24, 0.2, 14)
+[ext_resource type="PackedScene" path="res://worlds/meridian/studio.scn" id="studio"]
+[ext_resource type="PackedScene" path="res://worlds/meridian/lighting.tscn" id="lighting"]
+[ext_resource type="LightmapGIData" path="res://worlds/meridian/night.lmbake" id="bake"]
+[ext_resource type="Environment" path="res://worlds/meridian/night.tres" id="night"]
+[ext_resource type="PackedScene" path="res://decor/botany/olive.tscn" id="olive"]
+[ext_resource type="PackedScene" path="res://decor/botany/monstera.tscn" id="monstera"]
+
+[sub_resource type="CameraAttributesPractical" id="exposure"]
+exposure_multiplier = 1.18
+auto_exposure_enabled = false
 
 [node name="Meridian" type="Node3D"]
 script = ExtResource("world")
 
 [node name="District" parent="." instance=ExtResource("district")]
 
-[node name="Floor" type="MeshInstance3D" parent="."]
-position = Vector3(0, -0.1, 0)
-mesh = SubResource("footprint")
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = ExtResource("night")
+camera_attributes = SubResource("exposure")
+
+[node name="Studio" parent="." instance=ExtResource("studio")]
+
+[node name="Olive" parent="." instance=ExtResource("olive")]
+position = Vector3(-2.6, 0, -3.85)
+gi_mode = 2
+
+[node name="Fern" parent="." instance=ExtResource("monstera")]
+position = Vector3(2.42, 0, 1.35)
+rotation_degrees = Vector3(0, -42, 0)
+gi_mode = 2
+
+[node name="BayOlive" parent="." instance=ExtResource("olive")]
+position = Vector3(8.12, 0, -5.63)
+rotation_degrees = Vector3(0, 94, 0)
+gi_mode = 2
+
+[node name="Monstera" parent="." instance=ExtResource("monstera")]
+position = Vector3(-1.88, 0, -4.07)
+rotation_degrees = Vector3(0, 121, 0)
+gi_mode = 2
+
+[node name="StacksPlant" parent="." instance=ExtResource("monstera")]
+position = Vector3(9.87, 0, 0.8)
+rotation_degrees = Vector3(0, -104, 0)
+gi_mode = 2
+
+[node name="Lighting" parent="." instance=ExtResource("lighting")]
+
+[node name="NightGI" type="LightmapGI" parent="."]
+light_data = ExtResource("bake")
+directional = true
+quality = 1
+bounces = 3
+max_texture_size = 2048
+generate_probes_subdiv = 3
+environment_mode = 3
+environment_custom_color = Color(0.45, 0.57, 0.85, 1)
+environment_custom_energy = 0.65
 
 [node name="arrival" type="Marker3D" parent="."]
 position = Vector3(0, 0, 5.1)
@@ -47,9 +94,15 @@ position = Vector3(0, 1.65, 5.1)
 fov = 63.0
 far = 5000.0
 
+[node name="shot_lift" type="Camera3D" parent="."]
+position = Vector3(0, 1.61, 6.65)
+fov = 65.0
+far = 5000.0
+
 [node name="shot_meridian" type="Camera3D" parent="."]
-position = Vector3(0, 1.43, 3.9)
-fov = 58.0
+position = Vector3(0, 1.43, 4.25)
+rotation_degrees = Vector3(2.5, 0, 0)
+fov = 61.0
 far = 5000.0
 
 [node name="shot_oculus" type="Camera3D" parent="."]
@@ -71,19 +124,19 @@ fov = 56.0
 far = 5000.0
 
 [node name="shot_niche" type="Camera3D" parent="."]
-position = Vector3(3.5, 1.5, 2.5)
-rotation_degrees = Vector3(-2, -150, 0)
-fov = 53.0
+position = Vector3(3.5, 1.5, 2.2)
+rotation_degrees = Vector3(2, -150, 0)
+fov = 58.0
 far = 5000.0
 
 [node name="shot_glass" type="Camera3D" parent="."]
 position = Vector3(3.6, 1.48, -6.1)
-rotation_degrees = Vector3(-6, -66, 0)
+rotation_degrees = Vector3(-5, -64, 0)
 fov = 44.0
 far = 5000.0
 
 [node name="shot_brass" type="Camera3D" parent="."]
-position = Vector3(0.38, 0.42, 1.2)
-rotation_degrees = Vector3(-24, 24, 0)
+position = Vector3(0.38, 0.29, 0.36)
+rotation_degrees = Vector3(-21, 31, 0)
 fov = 34.0
 far = 5000.0

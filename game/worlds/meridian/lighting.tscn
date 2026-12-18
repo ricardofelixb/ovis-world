@@ -1,0 +1,139 @@
+[gd_scene format=3]
+
+[node name="Lighting" type="Node3D"]
+
+[node name="Moon" type="SpotLight3D" parent="."]
+position = Vector3(0.9, 7.6, -4.5)
+rotation_degrees = Vector3(-69, 154, 0)
+light_color = Color(0.58, 0.74, 1, 1)
+light_energy = 14.0
+light_size = 0.2
+spot_range = 14.0
+spot_angle = 33.0
+shadow_enabled = true
+
+[node name="Meridian" type="SpotLight3D" parent="."]
+position = Vector3(0, 3.08, -1.1)
+rotation_degrees = Vector3(-54, 0, 0)
+light_color = Color(1, 0.78, 0.53, 1)
+light_energy = 4.0
+light_size = 0.13
+spot_range = 6.0
+spot_angle = 54.0
+shadow_enabled = true
+
+[node name="North" type="OmniLight3D" parent="."]
+position = Vector3(0, 3.55, -4.9)
+light_color = Color(1, 0.72, 0.43, 1)
+light_bake_mode = 1
+light_energy = 4.0
+omni_range = 4.5
+shadow_enabled = true
+
+[node name="Lounge" type="OmniLight3D" parent="."]
+position = Vector3(-3.05, 1.56, -1.05)
+light_color = Color(1, 0.72, 0.42, 1)
+light_energy = 1.4
+light_size = 0.12
+omni_range = 4.8
+shadow_enabled = true
+
+[node name="Library" type="OmniLight3D" parent="."]
+position = Vector3(-6.58, 1.56, 1.73)
+light_color = Color(1, 0.7, 0.43, 1)
+light_bake_mode = 1
+light_energy = 1.9
+omni_range = 4.6
+shadow_enabled = true
+
+[node name="Conversation" type="SpotLight3D" parent="."]
+position = Vector3(-4.71, 2.86, -0.28)
+rotation_degrees = Vector3(-90, 0, 0)
+light_color = Color(1, 0.79, 0.58, 1)
+light_energy = 3.3
+spot_angle = 54.0
+spot_range = 4.2
+shadow_enabled = true
+
+[node name="Threshold" type="OmniLight3D" parent="."]
+position = Vector3(0, 2.87, 5.12)
+light_color = Color(1, 0.74, 0.48, 1)
+light_bake_mode = 1
+light_energy = 5.0
+omni_range = 5.2
+shadow_enabled = true
+
+[node name="Wash" type="SpotLight3D" parent="."]
+position = Vector3(2.35, 3.91, 2.1)
+rotation_degrees = Vector3(-66, 30, 0)
+light_color = Color(1, 0.81, 0.6, 1)
+light_energy = 5.0
+spot_range = 6.0
+spot_angle = 39.0
+shadow_enabled = true
+
+[node name="Pendant" type="SpotLight3D" parent="."]
+position = Vector3(5.2, 2.82, -3.65)
+rotation_degrees = Vector3(-90, 0, 0)
+light_color = Color(1, 0.77, 0.54, 1)
+light_bake_mode = 1
+light_energy = 7.0
+spot_range = 5.0
+spot_angle = 58.0
+shadow_enabled = true
+
+[node name="Bay" type="OmniLight3D" parent="."]
+position = Vector3(8.38, 1.56, -3.68)
+light_color = Color(1, 0.73, 0.44, 1)
+light_energy = 1.8
+omni_range = 5.0
+shadow_enabled = true
+
+[node name="Stacks" type="OmniLight3D" parent="."]
+position = Vector3(9.21, 1.82, 0.47)
+light_color = Color(1, 0.7, 0.41, 1)
+light_bake_mode = 1
+light_energy = 4.0
+omni_range = 4.5
+shadow_enabled = true
+
+[node name="Rack" type="SpotLight3D" parent="."]
+position = Vector3(5.6, 3.84, 4.15)
+rotation_degrees = Vector3(-54, 180, 0)
+light_color = Color(1, 0.79, 0.55, 1)
+light_energy = 4.2
+light_specular = 0.08
+spot_range = 5.0
+spot_angle = 54.0
+shadow_enabled = true
+
+[node name="LiftProbe" type="LightmapProbe" parent="."]
+position = Vector3(0, 1.45, 5.16)
+
+[node name="SeatProbe" type="LightmapProbe" parent="."]
+position = Vector3(5.2, 1.15, -3.25)
+
+[node name="Lobby" type="ReflectionProbe" parent="."]
+position = Vector3(0, 2, 4)
+size = Vector3(10, 4.6, 6.1)
+box_projection = true
+ambient_mode = 0
+
+[node name="Board" type="ReflectionProbe" parent="."]
+position = Vector3(0, 2.3, -2.2)
+size = Vector3(13, 5, 9)
+box_projection = true
+ambient_mode = 0
+
+[node name="Reading" type="ReflectionProbe" parent="."]
+position = Vector3(7, 2, -1.8)
+size = Vector3(10, 4.6, 10)
+box_projection = true
+ambient_mode = 0
+
+[node name="River" type="ReflectionProbe" parent="."]
+position = Vector3(4, 1.7, -6.2)
+intensity = 1.45
+size = Vector3(20, 5.1, 2.5)
+box_projection = true
+ambient_mode = 0
