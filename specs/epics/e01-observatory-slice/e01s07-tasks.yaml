@@ -19,7 +19,7 @@ tasks:
     description: "Frame-time bench at fixed resolutions"
     verify: "tools/perf.sh --world testbench --preset high --res 1920x1080 --path orbit"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [performance, portability]

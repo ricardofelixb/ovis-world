@@ -1,0 +1,73 @@
+extends SceneTree
+
+const Shots = preload("res://core/shots/shot_runner.gd")
+const SessionState = preload("res://core/session.gd")
+const FRAMES := 600
+
+
+func _initialize() -> void:
+	await process_frame
+	var args := OS.get_cmdline_user_args()
+	var preset := args[0]
+	var path := args[2]
+	var session := root.get_node("Session") as SessionState
+	if preset not in session.graphics.ROWS or RenderingServer.get_current_rendering_method() != "forward_plus":
+		printerr("Expected a valid desktop preset and Forward+")
+		quit(1)
+		return
+	var dimensions := args[1].split("x")
+	var view := SubViewport.new()
+	view.size = Vector2i(dimensions[0].to_int(), dimensions[1].to_int())
+	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	root.add_child(view)
+	var camera := Shots.prepare(view, session, {"world": "testbench", "camera": "shot_arrival",
+		"preset": preset, "fixture": "desk", "seed": 41, "time": 12.0, "weather": "clear"})
+	if not camera:
+		quit(1)
+		return
+	session.graphics.select(preset)
+	session.graphics.apply(view, view.find_world_3d().environment)
+	var rid := view.get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(rid, true)
+	var start := camera.global_position
+	var desk := (view.find_child("desk_slot_*", true, false) as Node3D).global_position + Vector3.UP
+	var rows: Array[PackedStringArray] = []
+	var totals: Array[float] = []
+	var warnings: Array[String] = []
+	var last := 0
+	for frame in range(-120, FRAMES):
+		var t := maxf(frame, 0) / (FRAMES - 1)
+		match path:
+			"orbit": camera.global_position = desk + Vector3(0, 0.65, 3).rotated(Vector3.UP, t * TAU)
+			"walk-to-desk": camera.global_position = start.lerp(desk + Vector3(0, 0.65, 1), t)
+			"arrival": camera.global_position = start + Vector3.FORWARD * t
+		camera.look_at(desk)
+		await RenderingServer.frame_post_draw
+		var now := Time.get_ticks_usec()
+		if frame >= 0:
+			var cpu := RenderingServer.viewport_get_measured_render_time_cpu(rid)
+			var gpu := RenderingServer.viewport_get_measured_render_time_gpu(rid)
+			if gpu <= 0 and warnings.is_empty():
+				warnings.append("GPU timestamps unavailable; CPU-only for affected frames")
+			var total := (now - last) / 1000.0
+			totals.append(total)
+			rows.append(PackedStringArray([str(frame), str(cpu), str(gpu) if gpu > 0 else "", str(total)]))
+		last = now
+
+	var csv := FileAccess.open(args[3].path_join("frames.csv"), FileAccess.WRITE)
+	csv.store_line("frame,cpu_ms,gpu_ms,total_ms")
+	for row in rows:
+		csv.store_csv_line(row)
+	csv.close()
+	totals.sort()
+	var summary := {"world": "testbench", "path": path, "preset": preset, "resolution": args[1],
+		"frames": FRAMES, "commit": args[4], "machine": args[5], "kernel": args[6],
+		"cpu": OS.get_processor_name(), "gpu": RenderingServer.get_video_adapter_name(),
+		"driver": " ".join(OS.get_video_adapter_driver_info()), "warnings": warnings,
+		"backend": RenderingServer.get_current_rendering_driver_name()}
+	for p: int in [50, 95, 99]:
+		summary["p%d_ms" % p] = totals[ceili(FRAMES * p / 100.0) - 1]
+	var file := FileAccess.open(args[3].path_join("summary.json"), FileAccess.WRITE)
+	file.store_line(JSON.stringify(summary, "\t"))
+	file.close()
+	quit()
