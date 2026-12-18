@@ -2,6 +2,7 @@ extends SceneTree
 
 # Render the entire synchronized first paint, not just a sparse cursor update.
 const SessionState = preload("res://core/session.gd")
+const View = preload("res://core/terminal/terminal_view.gd")
 var output := OS.get_environment("DESK_SHOTS")
 
 
@@ -24,46 +25,56 @@ func _grid(cols: int, rows: int, harness := "Pi", seq := 1) -> Dictionary:
 		for ch in line.rpad(cols):
 			cells.append({"text":ch, "width":1, "flags":0, "fg":0xffda92 if y >= rows - 5 else (0x88cfde if y % 6 == 0 else null), "bg":null})
 		if y == rows - footer.size():
-			cells[-1].fg = 0x00ff00
-			cells[-1].flags = 3 # Bold italic W overhangs its cell.
+			# Isolate the first and last glyphs from the rest of the row.
+			cells[-cols].text = "W"
+			for index: int in [-cols, -1]:
+				cells[index].fg = 0x00ff00
+				cells[index].flags = 3 # Bold italic W overhangs its cell.
 	return {"v":1, "type":"desk.terminal.grid", "agent_key":"a", "seq":seq, "cols":cols, "rows":rows,
 		"cells":cells, "cursor":{"visible":harness != "Gemini", "x":prompt.length(), "y":rows - 3}}
 
 
 # Inspect the seat camera's image, not just the uncropped viewport texture.
-func _check_monitor(surface: MeshInstance3D, grid: Vector2i, filename: String) -> bool:
+func _check_monitor(surface: MeshInstance3D, view: View, filename: String) -> bool:
 	var image := root.get_texture().get_image()
 	if not output.is_empty() and image.save_png(output.path_join(filename)) != OK:
 		return false
 	var camera := root.get_camera_3d()
 	var panel := surface.get_aabb()
 	# Project the inset edge itself: the panel narrows towards the bottom.
-	var right := panel.end
-	right.x *= grid.x / float(maxi(200, grid.x))
-	var top := camera.unproject_position(surface.to_global(right))
-	var bottom := camera.unproject_position(surface.to_global(right - Vector3.UP * panel.size.y))
-	var width := top.x - camera.unproject_position(surface.to_global(right - Vector3.RIGHT * right.x * 2)).x
-	return _has_last_glyph(image, grid, top, bottom, width)
+	var glass := surface.material_override as StandardMaterial3D
+	var coverage := float(view.grid_size.x * view.cell_size.x) / (view.size.x * glass.uv1_scale.x)
+	var ok := true
+	for side: int in [-1, 1]:
+		var edge := panel.end
+		edge.x *= side * coverage
+		var top := camera.unproject_position(surface.to_global(edge))
+		var bottom := camera.unproject_position(surface.to_global(edge - Vector3.UP * panel.size.y))
+		var opposite := camera.unproject_position(surface.to_global(edge - Vector3.RIGHT * edge.x * 2))
+		ok = _has_glyph(image, top, bottom, (opposite.x - top.x) / view.grid_size.x) and ok
+	return ok
 
 
-func _check_fullscreen(grid: Vector2i, filename: String) -> bool:
+func _check_fullscreen(grid: Vector2i, pitch: float, filename: String) -> bool:
 	var image := root.get_texture().get_image()
 	if not output.is_empty() and image.save_png(output.path_join(filename)) != OK:
 		return false
-	var width := image.get_width() * grid.x / float(maxi(200, grid.x))
-	var right := (image.get_width() + width) / 2
-	return _has_last_glyph(image, grid, Vector2(right, 0), Vector2(right, image.get_height()), width)
+	var left := (image.get_width() - grid.x * pitch) / 2
+	var right := image.get_width() - left
+	return _has_glyph(image, Vector2(left, 0), Vector2(left, image.get_height()), pitch) and \
+		_has_glyph(image, Vector2(right, 0), Vector2(right, image.get_height()), -pitch)
 
 
-func _has_last_glyph(image: Image, grid: Vector2i, top: Vector2, bottom: Vector2, width: float) -> bool:
+# A signed pitch points into the grid from either edge.
+func _has_glyph(image: Image, top: Vector2, bottom: Vector2, pitch: float) -> bool:
 	var ink := 0
-	for y in range(ceili(top.y), floori(bottom.y)):
-		var edge := lerpf(top.x, bottom.x, (y - top.y) / (bottom.y - top.y))
-		for x in range(floori(edge - width * 0.06), floori(edge - width * 0.005)):
+	for y in range(maxi(0, ceili(top.y)), mini(image.get_height(), floori(bottom.y))):
+		var center := lerpf(top.x, bottom.x, (y - top.y) / (bottom.y - top.y)) + pitch * 0.5
+		for x in range(maxi(0, floori(center - absf(pitch))), mini(image.get_width(), ceili(center + absf(pitch)))):
 			var pixel := image.get_pixel(x, y)
 			if pixel.g > 0.45 and pixel.g > maxf(pixel.r, pixel.b) * 1.5:
 				ink += 1
-	print(grid, " last-column W pixels inside frame: ", ink)
+	print("First" if pitch > 0 else "Last", "-column W pixels inside frame: ", ink)
 	return ink >= 4
 
 
@@ -97,7 +108,7 @@ func _run() -> void:
 	if not output.is_empty():
 		image.save_png(output.path_join("dense.png"))
 	var surface := station.get_node("monitor_surface") as MeshInstance3D
-	var edges_ok := _check_monitor(surface, view.grid_size, "monitor.png")
+	var edges_ok := _check_monitor(surface, view, "monitor.png")
 	var missing := PackedInt32Array()
 	var origin := (view.size - view.grid_size * view.cell_size) / 2
 	for row in 120:
@@ -127,7 +138,7 @@ func _run() -> void:
 		for tick in 3:
 			await RenderingServer.frame_post_draw
 		if code == KEY_F11:
-			edges_ok = _check_fullscreen(view.grid_size, "F11.png") and edges_ok
+			edges_ok = _check_fullscreen(view.grid_size, desk.screen.cell_width, "F11.png") and edges_ok
 		elif not output.is_empty():
 			root.get_texture().get_image().save_png(output.path_join(OS.get_keycode_string(code) + ".png"))
 		if desk.screen.visible != (code != KEY_ESCAPE):
@@ -135,15 +146,15 @@ func _run() -> void:
 			return
 	for sample: Dictionary in [_grid(268, 76, "Gemini", 2), _grid(80, 24, "Claude", 3),
 		_grid(80, 60, "Pi", 4), _grid(100, 36, "Gemini", 5), _grid(220, 24, "Claude", 6),
-		_grid(160, 45, "Gemini", 7), _grid(94, 76, "Pi", 8)]:
+		_grid(160, 45, "Gemini", 7), _grid(94, 76, "Gemini", 8)]:
 		view.receive(sample)
 		assert(view.grid_size.x == sample.cols and view.grid_size.y == sample.rows)
 		await create_timer(0.6).timeout
 		await RenderingServer.frame_post_draw
 		var suffix := "-%dx%d.png" % [sample.cols, sample.rows]
-		edges_ok = _check_monitor(surface, view.grid_size, "monitor" + suffix) and edges_ok
+		edges_ok = _check_monitor(surface, view, "monitor" + suffix) and edges_ok
 		desk.screen.toggle()
 		await RenderingServer.frame_post_draw
-		edges_ok = _check_fullscreen(view.grid_size, "F11" + suffix) and edges_ok
+		edges_ok = _check_fullscreen(view.grid_size, desk.screen.cell_width, "F11" + suffix) and edges_ok
 		desk.screen.toggle()
 	quit(int(not missing.is_empty() or not edges_ok))

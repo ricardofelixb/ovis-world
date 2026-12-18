@@ -288,18 +288,31 @@ func _ctrl_wheel(up: bool) -> void:
 	desk.handle(event)
 
 
-func test_fullscreen_draws_narrow_grids_at_reference_pitch_unless_explicitly_fit() -> void:
+func test_fullscreen_fits_native_width_with_a_limit_on_cell_size() -> void:
 	_seat()
 	_dense_grid()
 	_open_fullscreen()
 	var screen := desk.screen
-	var reference := screen.cell_width
-	var rows := screen.window.size.y
-	check(reference > 9 and reference <= 9.6, "readable 200-column pitch at 1920px")
+	check(screen.cell_width > 9 and screen.cell_width <= 9.6, "retain 200-column pitch at 1920px")
 	_dense_grid(94, 76, 2)
-	check(screen.cell_width == reference and screen.window == Rect2i(0, 76 - rows, 94, rows), "same pitch and whole rows at the prompt")
+	var reference := screen.cell_width
+	var coverage := reference * 94 / screen.size.x
+	check(coverage > 0.77 and coverage < 0.83, "94 columns should fill about 80%% of F11, got %.1f%%" % (100 * coverage))
+	check(screen.window.end == Vector2i(94, 76) and screen.window.size.x == 94 and screen.window.size.y in range(30, 35),
+		"keep whole rows around the prompt")
+	screen.size = Vector2(1280, 720)
+	check(is_equal_approx(screen.cell_width * 94 / screen.size.x, coverage), "recalculate pitch on window resize")
+	screen.size = Vector2(1920, 1080)
 	_dense_grid(80, 24, 3)
-	check(screen.cell_width == reference and screen.window == Rect2i(0, 0, 80, 24), "do not stretch a short grid to fill the display")
+	check(screen.cell_width == reference and reference * 80 > screen.size.x * 0.65 and screen.window == Rect2i(0, 0, 80, 24),
+		"show all 24 rows at a legible width without stretching")
+	peer.frames.clear()
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	desk.handle(wheel)
+	check(peer.frames.size() == 1 and str(peer.frames[0].lines) == "3", "short grids request history immediately")
+	_key(KEY_END, "", true)
 	_ctrl_wheel(true)
 	check(is_equal_approx(screen.cell_width, reference * 1.2), "zoom changes pitch even when all cells still fit")
 	_ctrl_wheel(false)
@@ -307,12 +320,17 @@ func test_fullscreen_draws_narrow_grids_at_reference_pitch_unless_explicitly_fit
 	_ctrl_wheel(false)
 	check(is_equal_approx(screen.cell_width, reference / 1.2), "zoom out adds paper")
 	_key(KEY_0, "", false, true)
-	check(screen.cell_width > reference * 2 and screen.window.size == Vector2i(80, 24), "explicit fit can enlarge")
+	check(screen.cell_width > reference and screen.window.size == Vector2i(80, 24), "explicit fit can enlarge")
 	_key(KEY_0, "", false, true)
 	check(screen.cell_width == reference, "leave fit at baseline")
-	_dense_grid(268, 76, 4)
-	var line_width := screen.cell_width * screen.window.size.x
-	check(screen.window.size.x == 268 and line_width > 1800 and line_width < screen.size.x, "wider PTY keeps its last column inside the edge")
+	_dense_grid(8, 3, 4)
+	check(screen.cell_width == reference and screen.window.size == Vector2i(8, 3), "tiny grids do not get giant text")
+	var seq := 4
+	for cols: int in [120, 160, 268]:
+		seq += 1
+		_dense_grid(cols, 45, seq)
+		var line_width := screen.cell_width * screen.window.size.x
+		check(screen.window.size.x == cols and line_width > 1800 and line_width < screen.size.x, "%d columns with both edges padded" % cols)
 	session.free()
 
 
