@@ -1,17 +1,8 @@
-extends Sprite3D
+extends "card_surface.gd"
 
 const SessionState = preload("res://core/session.gd")
 const UNKNOWN := "Outcome unknown, look at the terminal"
-const BRASS := Color("ffda92")
 var mic := preload("res://core/voice/mic.gd").new()
-var title := Label.new()
-var notice := Label.new()
-var editor := TextEdit.new()
-var send_button := Button.new()
-var discard_button := Button.new()
-var expanded := false
-var _view := SubViewport.new()
-var _theme := Theme.new()
 var _session: SessionState
 var _key := ""
 var _binding := ""
@@ -27,34 +18,7 @@ var _draft := ""
 
 func setup(session: SessionState) -> void:
 	_session = session
-	_view.disable_3d = true
-	add_child(_view)
-	texture = _view.get_texture()
-	texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
-	no_depth_test = true
-	var panel := PanelContainer.new()
-	_view.add_child(panel)
-	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var paper := StyleBoxFlat.new()
-	paper.bg_color = Color("131f2a")
-	paper.border_color = BRASS
-	paper.border_width_top = 3
-	paper.set_content_margin_all(12)
-	panel.add_theme_stylebox_override("panel", paper)
-	panel.theme = _theme
-	session.comfort.changed.connect(refresh)
-	var stack := VBoxContainer.new()
-	panel.add_child(stack)
-	var head := HBoxContainer.new()
-	stack.add_child(head)
-	head.add_theme_constant_override("separation", 16)
-	var glyph := Control.new()
-	glyph.custom_minimum_size.x = 40
-	glyph.draw.connect(func() -> void:
-		glyph.draw_line(Vector2(20, 7), Vector2(20, 16), BRASS, 10, true)
-		glyph.draw_arc(Vector2(20, 15), 10, 0, PI, 20, BRASS, 3, true)
-		glyph.draw_line(Vector2(20, 25), Vector2(20, 31), BRASS, 3))
-	head.add_child(glyph)
+	build_surface()
 	add_child(mic)
 	mic.setup(glyph)
 	mic.limit_reached.connect(_release)
@@ -62,27 +26,10 @@ func setup(session: SessionState) -> void:
 	visibility_changed.connect(func() -> void:
 		if not is_visible_in_tree():
 			_cancel_take())
-	title.modulate = BRASS
-	title.clip_text = true
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(title)
-	discard_button.text = "Discard"
 	discard_button.pressed.connect(discard)
-	head.add_child(discard_button)
-	send_button.text = "Send"
 	send_button.pressed.connect(confirm)
-	head.add_child(send_button)
-	send_button.custom_minimum_size.x = 124
-	send_button.add_theme_color_override("font_color", BRASS)
-	editor.wrap_mode = TextEdit.LINE_WRAPPING_BOUNDARY
-	editor.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	editor.placeholder_text = "Type your message"
 	editor.text_changed.connect(refresh)
-	editor.add_theme_color_override("font_readonly_color", Color.WHITE)
-	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	notice.modulate = BRASS
-	stack.add_child(notice)
-	stack.add_child(editor)
+	session.comfort.changed.connect(refresh)
 	session.focus_changed.connect(_focus)
 	session.link.received.connect(receive)
 	session.link.state_changed.connect(refresh)
@@ -95,17 +42,6 @@ func _focus(key: String) -> void:
 	_key = key
 	_state = {}
 	refresh()
-
-
-func _process(_delta: float) -> void:
-	if not visible:
-		return
-	var eye := get_parent() as Camera3D
-	var size := get_viewport().get_visible_rect().size
-	var height := 2 * 0.38 * tan(deg_to_rad(eye.fov / 2))
-	pixel_size = minf(height / 810, height * size.aspect() * 0.94 / _view.size.x)
-	var y := (pixel_size * _view.size.y - height) / 2 + height * 0.025
-	position = Vector3(0, y if expanded else -y, -0.38)
 
 
 func _row() -> Dictionary:
@@ -140,13 +76,7 @@ func refresh() -> void:
 	visible = expanded or _live()
 	if not visible:
 		return
-	var scale_percent := _session.comfort.number("card_scale")
-	_theme.default_font_size = roundi(23 * scale_percent / 100.0)
-	_view.size = Vector2i(910, 10 + scale_percent * 3 if expanded else 28 + roundi(scale_percent * 0.5))
-	editor.visible = expanded
-	send_button.visible = expanded
-	discard_button.visible = expanded
-	notice.visible = expanded
+	layout(_session.comfort.number("card_scale"))
 	var voice := str(_state.get("voice", "Checking voice input…"))
 	if not expanded:
 		var code: Key = _session.comfort.keys.push_to_talk
@@ -154,9 +84,7 @@ func refresh() -> void:
 		title.text = "Compose   ·   Enter" + ("       /       Talk   ·   " + key if voice.is_empty() else "")
 		return
 	if not _live() or _binding != _target() or _terminal != str(_row().get("terminalId")):
-		_cancel_take()
-		if _result.is_empty():
-			_result = "Session changed. Not sent." if _confirm_id.is_empty() else UNKNOWN
+		_withdraw()
 	var busy := mic.recording or _waiting or not _confirm_id.is_empty()
 	var reason := str(_state.get("reason", "Checking session…"))
 	var capabilities: Dictionary = _row().get("capabilities", {})
@@ -164,17 +92,25 @@ func refresh() -> void:
 		reason = "Read-only access"
 	editor.editable = _result.is_empty() and not busy and not _state.get("pending", false)
 	send_button.disabled = not editor.editable or not reason.is_empty() or editor.text.strip_edges().is_empty()
-	notice.text = _result
+	notice.text = _notice(busy, reason, voice)
+
+
+func _notice(busy: bool, reason: String, voice: String) -> String:
 	if not _result.is_empty():
-		return
+		return _result
 	if busy:
-		notice.text = "Listening…" if mic.recording else ("Transcribing…" if _waiting else "Sending…")
-	elif not reason.is_empty():
-		notice.text = reason
-	elif not _error.is_empty():
-		notice.text = _error
-	else:
-		notice.text = voice if not voice.is_empty() else "Review before sending.   Ctrl+Enter to send"
+		return "Listening…" if mic.recording else ("Transcribing…" if _waiting else "Sending…")
+	if not reason.is_empty():
+		return reason
+	if not _error.is_empty():
+		return _error
+	return voice if not voice.is_empty() else "Review before sending.   Ctrl+Enter to send"
+
+
+func _withdraw() -> void:
+	_cancel_take()
+	if _result.is_empty():
+		_result = "Session changed. Not sent." if _confirm_id.is_empty() else UNKNOWN
 
 
 func confirm() -> void:
@@ -228,37 +164,53 @@ func _show_prompt() -> void:
 		editor.clear_undo_history()
 
 
+func _update_prompt(frame: Dictionary) -> void:
+	var was_pending: bool = _state.get("pending", false)
+	_state = frame
+	if not _result.is_empty() or not _confirm_id.is_empty():
+		return
+	if frame.pending:
+		_cancel_take()
+		if not was_pending:
+			_draft = editor.text
+			compose()
+		if expanded:
+			_show_prompt()
+	elif was_pending:
+		if _draft.is_empty():
+			discard()
+		else:
+			editor.text = _draft
+			editor.clear_undo_history()
+			_draft = ""
+
+
+func _transcript(frame: Dictionary) -> void:
+	if frame.type == "voice.end":
+		_waiting = false
+		_error = str(frame.error)
+		if not _error.is_empty():
+			editor.clear()
+	elif frame.has("delta"):
+		editor.text += str(frame.delta)
+	elif frame.has("final"):
+		# Never substitute a polished paraphrase for the words being confirmed.
+		editor.text = str(frame.final)
+
+
 func receive(frame: Dictionary) -> void:
 	match frame.type:
 		"card.state":
 			if frame.agent_key != _key:
 				return
-			var was_pending: bool = _state.get("pending", false)
-			_state = frame
-			if frame.pending and _result.is_empty() and _confirm_id.is_empty():
-				_cancel_take()
-				if not was_pending:
-					_draft = editor.text
-					compose()
-				if expanded:
-					_show_prompt()
-			elif was_pending and not frame.pending:
-				if _draft.is_empty():
-					discard()
-				else:
-					editor.text = _draft
-					editor.clear_undo_history()
-					_draft = ""
+			_update_prompt(frame)
 		"desk.terminal.status":
 			if frame.get("agent_key") == _key and frame.has("next_agent_key"):
 				if expanded:
-					_cancel_take()
-					if _result.is_empty():
-						_result = "Session changed. Not sent." if _confirm_id.is_empty() else UNKNOWN
+					_withdraw()
 				_key = str(frame.next_agent_key)
 				_state = {}
-				# The terminal has followed a switch, but its old prompt watch
-				# cannot authorize this selection. Do not share a seen receipt.
+				# Refresh the prompt watch without sharing a seen receipt.
 				_session.link.send({"v": 1, "type": "focus.set", "agent_key": _key})
 		"action.result":
 			if _confirm_id.is_empty() or frame.confirm_id != _confirm_id:
@@ -267,18 +219,23 @@ func receive(frame: Dictionary) -> void:
 		"voice.transcript", "voice.end":
 			if not _waiting or frame.clip_id != _clip_id:
 				return
-			if frame.type == "voice.end":
-				_waiting = false
-				_error = str(frame.error)
-				if not _error.is_empty():
-					editor.clear()
-			elif frame.has("delta"):
-				editor.text += str(frame.delta)
-			elif frame.has("final"):
-				editor.text = str(frame.final)
+			_transcript(frame)
 		_:
 			return
 	refresh()
+
+
+func _talk(event: InputEvent) -> void:
+	var toggle := _session.comfort.enabled("toggle_push_to_talk")
+	if event.is_echo() or (not event.is_pressed() and toggle):
+		return
+	if mic.recording:
+		_release()
+	elif event.is_pressed():
+		compose()
+		if editor.editable and editor.text.is_empty() and _state.get("voice") == "":
+			mic.start()
+			refresh()
 
 
 func handle(event: InputEvent) -> bool:
@@ -286,21 +243,10 @@ func handle(event: InputEvent) -> bool:
 		return false
 	var shoulder := event is InputEventJoypadButton and (event as InputEventJoypadButton).button_index == JOY_BUTTON_RIGHT_SHOULDER and _session.comfort.enabled("gamepad")
 	if shoulder or (event.is_action("push_to_talk") and (not expanded or mic.recording or not event is InputEventKey)):
-		var toggle := _session.comfort.enabled("toggle_push_to_talk")
-		if not event.is_echo() and (event.is_pressed() or not toggle):
-			if mic.recording:
-				_release()
-			elif event.is_pressed():
-				compose()
-				if editor.editable and editor.text.is_empty() and _state.get("voice") == "":
-					mic.start()
-					refresh()
+		_talk(event)
 		return true
 	if not expanded:
-		if event.is_action_pressed("activate"):
-			compose()
-			return true
-		if event.is_action_pressed("point") and _inside(event as InputEventMouse):
+		if event.is_action_pressed("activate") or (event.is_action_pressed("point") and inside(event as InputEventMouse)):
 			compose()
 			return true
 		return false
@@ -308,26 +254,9 @@ func handle(event: InputEvent) -> bool:
 		discard()
 	elif event is InputEventKey and (event as InputEventKey).ctrl_pressed and event.is_action_pressed("ui_accept"):
 		confirm()
-	elif event is InputEventMouse:
-		var mouse := event.duplicate() as InputEventMouse
-		mouse.position = _pixel(mouse)
-		mouse.global_position = mouse.position
-		_view.notify_mouse_entered()
-		_view.push_input(mouse, true)
 	else:
-		_view.push_input(event, true)
+		forward(event)
 	return true
-
-
-func _pixel(event: InputEventMouse) -> Vector2:
-	var eye := get_parent() as Camera3D
-	var center := eye.unproject_position(global_position)
-	var width := eye.unproject_position(to_global(Vector3.RIGHT * pixel_size)).x - center.x
-	return (event.position - center) / width + Vector2(_view.size) / 2
-
-
-func _inside(event: InputEventMouse) -> bool:
-	return Rect2(Vector2.ZERO, _view.size).has_point(_pixel(event))
 
 
 func _notification(what: int) -> void:
