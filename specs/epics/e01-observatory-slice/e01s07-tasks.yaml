@@ -35,7 +35,7 @@ tasks:
     description: "Export presets for three desktop OSes"
     verify: "tools/portability-check.sh --exports"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [performance, portability]
