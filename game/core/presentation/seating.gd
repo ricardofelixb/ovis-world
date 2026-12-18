@@ -148,8 +148,8 @@ func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: St
 	_owners.clear()
 	_keep_incumbents(projects, agents, capacity, hire, slot)
 	var primary := _restore_homes(connected, capacity)
-	_restore(_waiting, capacity)
-	_restore(_recent, capacity)
+	_restore(_waiting, capacity, true)
+	_restore(_recent, capacity, false)
 	_fill_rooms(rooms.keys(), primary)
 	_remember_homes(primary)
 	_trim_stale()
@@ -203,15 +203,16 @@ func _keep_incumbents(projects: Dictionary[String, Array], agents: Dictionary, c
 			_seat(key, previous[key])
 
 
-func _restore(preferences: Dictionary, capacity: int) -> void:
+func _restore(preferences: Dictionary, capacity: int, startup: bool) -> void:
 	for key: String in _ids:
 		var id: Variant = _ids[key]
 		if _slots.has(key) or not preferences.has(id):
 			continue
 		var slot: int = preferences[id]
+		if startup and slot >= capacity:
+			continue
 		preferences.erase(id)
 		if slot >= capacity:
-			_waiting[id] = slot
 			continue
 		if not _occupants.has(slot) and _compatible(slot, _projects[key]):
 			_seat(key, slot)
@@ -305,13 +306,15 @@ func _fill_rooms(machines: Array, primary: Dictionary) -> void:
 
 func _remember_homes(primary: Dictionary) -> void:
 	var active := {}
+	var claimed := {}
 	for machine in _connected:
-		var digest := machine.sha256_text()
-		active[digest] = primary[machine]
+		active[machine.sha256_text()] = primary[machine]
+		claimed[primary[machine]] = true
 	for digest: String in _homes:
 		if active.size() >= _connected.size() + RECENT_LIMIT:
 			break
-		active.get_or_add(digest, _homes[digest])
+		if not claimed.has(_homes[digest]):
+			active.get_or_add(digest, _homes[digest])
 	_homes = active
 
 
