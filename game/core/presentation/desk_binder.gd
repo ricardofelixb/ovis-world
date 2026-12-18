@@ -12,6 +12,14 @@ const Idle = preload("res://worlds/meridian/desk/idle_screen.gd")
 const HERO = preload("res://worlds/meridian/desk/hero_desk.tscn")
 const ROOMS := ["Team Room", "Glass Studio", "Library"]
 
+class Hire:
+	var place: Vector2i
+	var machine: String
+	var workspace: String
+	var pane: String
+	var kind: String
+	var expires: int
+
 class Station:
 	var slot: Node3D
 	var desk: Node3D
@@ -31,6 +39,7 @@ var stale := false
 var _next_age := 0
 var _helpers := 0
 var _session: SessionState
+var _hire: Hire
 var _watch: Array = []
 var _signs: Array[Label3D] = []
 
@@ -95,6 +104,41 @@ func vacancy(floor_number: int, desk_number: int) -> Dictionary:
 	return {}
 
 
+# The caller correlates confirmation and request ID. Keep only the fields
+# needed to recognize the new lead, never the request or its message.
+func place_hire(floor_number: int, desk_number: int, receipt: Dictionary) -> void:
+	if receipt.get("v") != 1 or receipt.get("type") != "hire.result" or receipt.get("status") != "started":
+		return
+	for field: String in ["machine_id", "workspace_id", "pane_id", "kind"]:
+		var value: Variant = receipt.get(field)
+		if not value is String or str(value).strip_edges().is_empty():
+			return
+	_hire = Hire.new()
+	_hire.place = Vector2i(floor_number, desk_number)
+	_hire.machine = receipt.machine_id
+	_hire.workspace = receipt.workspace_id
+	_hire.pane = receipt.pane_id
+	_hire.kind = receipt.kind
+	_hire.expires = Time.get_ticks_msec() + 30000
+	_refresh()
+
+
+func _hire_key() -> String:
+	var room := vacancy(_hire.place.x, _hire.place.y)
+	if room.is_empty() or not _can_drive(_hire.machine) or Time.get_ticks_msec() >= _hire.expires \
+		or (room.machine_id != "" and [room.machine_id, room.workspace_id] != [_hire.machine, _hire.workspace]):
+		_hire = null
+		return ""
+	for key: String in _session.mirror.agents:
+		var row: Dictionary = _session.mirror.agents[key]
+		if row.get("machineId") != _hire.machine or row.get("paneId") != _hire.pane or row.get("freshness") != "live":
+			continue
+		var matches: bool = row.get("workspaceId") == _hire.workspace and row.get("agentKind") == _hire.kind and not Board._helper(row)
+		_hire = null
+		return key if matches else ""
+	return ""
+
+
 func desk_for_agent(key: String) -> Node3D:
 	var place := seating.location(key)
 	if place.x != current_floor or place.y > stations.size():
@@ -145,7 +189,8 @@ func _refresh() -> void:
 	if not is_inside_tree():
 		return
 	var agents := _session.mirror.agents
-	seating.reconcile(agents)
+	var place_requested := _hire.place if _hire else Vector2i.ZERO
+	seating.reconcile(agents, _hire_key() if _hire else "", place_requested)
 	current_floor = mini(current_floor, seating.floor_count)
 	var link := _session.link
 	stale = link.state == SessionState.Link.State.RECONNECTING or link.host_state == "reconnecting" or _session.mirror.needs_snapshot
