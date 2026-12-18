@@ -12,6 +12,7 @@ func _initialize() -> void:
 func _run() -> void:
 	if Engine.get_write_movie_path().is_empty():
 		await _check_direct_exit()
+		await _check_retiring_replies()
 	start()
 	controls.set_physics_process(false)
 	controls.advance(2.3)
@@ -105,6 +106,46 @@ func _check_direct_exit() -> void:
 	var mixed := AudioServer.get_time_since_last_mix() * 1000000 <= Time.get_ticks_usec() - start_usec
 	main.free()
 	assert(stopped and mixed, "direct exit must stop the bed and finish a mix")
+
+
+func _check_retiring_replies() -> void:
+	start()
+	var main := root.get_node("Main")
+	var speaker := controls.caption.speaker
+	var packet := PackedByteArray()
+	packet.resize(16 + 960)
+	packet.encode_u32(0, 1)
+	packet.encode_u32(12, 2)
+	# Keep the first playback alive longer than the second, as a late mixer would.
+	var first: AudioStreamPlayback
+	var last: WeakRef
+	for id: int in [1, 2]:
+		var frame := {"sentence_id":id, "text":"Reply", "final":false}
+		speaker.sentence(frame)
+		packet.encode_u32(4, id)
+		speaker.chunk(packet)
+		while not speaker.has_stream_playback():
+			await process_frame
+		await physics_frame
+		await physics_frame
+		if id == 1:
+			first = speaker.get_stream_playback()
+		else:
+			last = weakref(speaker.get_stream_playback())
+		frame.final = true
+		speaker.sentence(frame)
+		while not speaker.queue.is_empty():
+			await process_frame
+		assert(not speaker.has_stream_playback(), "reply must finish naturally")
+	session.reduced_motion = true
+	(room.get_parent() as Loader).switch_to(&"testbench")
+	while is_instance_valid(speaker) or last.get_ref():
+		await process_frame
+	var start_usec := Time.get_ticks_usec()
+	root.remove_child(main)
+	var mixed := AudioServer.get_time_since_last_mix() * 1000000 <= Time.get_ticks_usec() - start_usec
+	main.free()
+	assert(first and mixed, "direct exit missed an earlier reply after world removal")
 
 
 func _check_world_switch() -> void:

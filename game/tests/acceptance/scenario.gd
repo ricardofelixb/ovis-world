@@ -1,5 +1,12 @@
 extends "res://tests/acceptance/desktop.gd"
 
+var _dropped_reply: WeakRef
+
+
+func _finalize() -> void:
+	if _dropped_reply:
+		assert(not _dropped_reply.get_ref(), "closed before the mixer released the dropped reply")
+
 
 func _key(code: Key, unicode := 0, shift := false, ctrl := false, pressed := true) -> void:
 	var event := InputEventKey.new()
@@ -177,7 +184,11 @@ func _exercise() -> void:
 				_tap(KEY_ESCAPE)
 				assert(not controls.caption.visible and controls.walk.seated)
 			elif scenario == "speech-drop":
+				var speaker := controls.caption.speaker
+				_dropped_reply = weakref(speaker.get_stream_playback())
 				await _wait("quiet", func() -> bool: return terminal._id == "" and not controls.caption.visible)
+				await _wait("stopped", func() -> bool: return not speaker.has_stream_playback())
+				return
 			else:
 				await _wait("working", func() -> bool: return _row().attention == "working")
 				assert(_speaking())
