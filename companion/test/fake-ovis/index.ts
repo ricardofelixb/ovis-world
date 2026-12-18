@@ -1,12 +1,13 @@
 import type { ServerWebSocket } from "bun";
-import type { ClientMessage, MachineRoster, ServerFeature, ServerMessage } from "../../src/ovis/protocol";
+import type { ClientMessage, MachineRoster, PanePromptResponse, ServerFeature, ServerMessage } from "../../src/ovis/protocol";
 import { loadScenario, type Scenario, snapshot } from "./scenario";
-
 import { Terminal } from "./terminal";
+import { speech, transcription } from "./voice";
 
 interface Connection {
   id: string;
   terminal?: Terminal;
+  watches: Set<string>;
   machines?: "notify" | "full";
 }
 type Socket = ServerWebSocket<Connection>;
@@ -16,6 +17,7 @@ export async function startFakeOvis(input: string | Scenario, options: { require
   const token = options.requireToken ? crypto.randomUUID() : undefined;
   const log = { requests: [] as string[], frames: [] as ClientMessage[], sent: [] as ServerMessage[] };
   const sockets = new Set<Socket>();
+  const prompts = new Map<string, PanePromptResponse>();
   const features: ServerFeature[] = ["submit", "input-ready", "agent-only", "session-target", "prompt-watch",
     "conversation-watch", "conversation-watch-detached", "machine-events", "machine-events-notify", "ping"];
   if (scenario.runtime === "pty-cli") features.push("watch");
@@ -39,6 +41,8 @@ export async function startFakeOvis(input: string | Scenario, options: { require
       if (pane) Object.assign(pane, { agent_status: frame.agent_status, finish_id: frame.finish_id });
     }
     for (const ws of sockets) {
+      if (frame.type === "prompt-changed" && !ws.data.watches.has(`prompt-watch:${frame.pane_id}`)) continue;
+      if (frame.type === "conversation-changed" && !ws.data.watches.has(`conversation-watch:${frame.pane_id}`)) continue;
       if (frame.type === "pty-data") ws.data.terminal?.output(frame.pane_id, frame.data);
       else send(ws, frame);
     }
@@ -56,6 +60,14 @@ export async function startFakeOvis(input: string | Scenario, options: { require
         roster = snapshot(step.roster, cursor);
         emit({ type: "session-changed" });
         for (const ws of sockets) notify(ws);
+      } else if ("prompt" in step) {
+        const { pane, question } = step.prompt;
+        const id = `card-${cursor}`;
+        prompts.set(pane, { prompt: question === null ? null : {
+          id, question, kind: "question", agent: "codex", title: "Sky chart", body: null,
+          options: [{ label: "Orion", description: null }], multi_select: false, custom_option_index: null,
+        } });
+        emit({ type: "prompt-changed", pane_id: pane, signature: id });
       } else if ("emit" in step) emit(step.emit);
       else if ("drop" in step) {
         for (const ws of sockets) ws.close(1012, "restart");
@@ -82,9 +94,16 @@ export async function startFakeOvis(input: string | Scenario, options: { require
         // Ovis a422cfa0d, apps/host/routes/local-routes.ts
         case "GET /api/session":
         case "GET /api/session/passive": return Response.json({ snapshot: roster });
+        // Ovis a422cfa0d, apps/host/panes/prompt.ts
+        case "GET /api/pane/prompt": return Response.json(prompts.get(url.searchParams.get("pane_id") ?? "") ?? { prompt: null });
+        // Ovis a422cfa0d, apps/host/services/voice.ts and apps/host/fork/services/speech.ts
+        case "POST /api/voice/transcribe": return transcription();
+        case "POST /api/speech": return speech();
+        // Ovis a422cfa0d, apps/host/routes/service-routes.ts
+        case "POST /api/seen": return Response.json({ error: { code: "read_only" } }, { status: 403 });
         // Ovis a422cfa0d, apps/host/core/socket.ts
         case "GET /ws":
-          if (server.upgrade(req, { data: { id: String(++connection) } })) return;
+          if (server.upgrade(req, { data: { id: String(++connection), watches: new Set<string>() } })) return;
           return new Response(null, { status: 400 });
         default: return new Response(null, { status: 404 });
       }
@@ -101,6 +120,13 @@ export async function startFakeOvis(input: string | Scenario, options: { require
         const frame: ClientMessage = JSON.parse(raw.toString());
         log.frames.push(frame);
         switch (frame.type) {
+          // Ovis a422cfa0d, apps/host/core/terminals.ts
+          case "prompt-watch": case "conversation-watch": {
+            const key = `${frame.type}:${frame.pane_id}`;
+            if (frame.enabled) ws.data.watches.add(key);
+            else ws.data.watches.delete(key);
+            break;
+          }
           case "machine-events":
             ws.data.machines = frame.enabled ? frame.notify ? "notify" : "full" : undefined;
             notify(ws);
