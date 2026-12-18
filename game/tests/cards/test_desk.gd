@@ -388,11 +388,13 @@ func test_helper_keeps_context_as_output_reaches_the_bottom_crop() -> void:
 	session.free()
 
 
-func test_observing_a_helper_follows_output_above_a_detached_composer() -> void:
+func test_follow_keeps_output_and_detached_composer_together_on_helpers_and_leads() -> void:
 	row.helper = true
 	_seat()
 	peer.received.connect(session._terminal_frame)
 	var view := session.terminal_view
+	var surface := MeshInstance3D.new()
+	view.mount(surface)
 	var cells := []
 	var footer := ["| working", "────────", "> ", "────────", "~/project", "Pi"]
 	for y in 120:
@@ -406,6 +408,7 @@ func test_observing_a_helper_follows_output_above_a_detached_composer() -> void:
 	peer.receive(grid)
 	var initial := view.monitor.window
 	check(initial.size == Vector2i(200, 58) and initial.has_point(Vector2i(0, 10)), "show work at readable width on attach")
+	check(surface.material_override is ShaderMaterial, "sample the detached footer below the helper output")
 	_open_fullscreen()
 	var screen := desk.screen
 	var full := screen.window
@@ -444,7 +447,9 @@ func test_observing_a_helper_follows_output_above_a_detached_composer() -> void:
 	grid.agent_key = "lead"
 	peer.receive(grid)
 	_key(KEY_F11)
-	check(view.monitor.window.end == view.grid_size and screen.window.end == view.grid_size, "switching to a lead restores the caret")
+	check(view.monitor.window == initial and screen.window == full, "show the same output on a lead without losing the composer")
+	check(surface.material_override is ShaderMaterial, "lead also samples the footer with the live caret")
+	surface.free()
 	session.free()
 
 
