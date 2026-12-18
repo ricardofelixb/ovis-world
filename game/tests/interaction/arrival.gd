@@ -9,8 +9,10 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for online: bool in [true, false]:
+	for scenario: String in ["cold", "healthy", "offline"]:
+		var online := scenario == "healthy"
 		var link := Link.new()
+		link.state = Link.State.STARTING
 		var room := Node3D.new()
 		root.add_child(room)
 		var body := Node3D.new()
@@ -24,15 +26,29 @@ func _run() -> void:
 		lift.start(room, body, eye, link)
 		lift.advance(0.4)
 		assert(lift.floor_number == 0)
+		if scenario == "cold":
+			lift.advance(1.81)
+			assert(lift.status.text == "Connecting" and lift.floor_number == 0)
+			link.state = Link.State.RECONNECTING
+			lift.advance(1.34)
+			assert(lift.status.text == Lift.RETRY and lift.done, "do not postpone opening on cold starts")
+			room.free()
+			continue
 		link.receive({"v": 1, "type": "welcome", "major": 1, "protocol": "ovis-world-ipc"})
 		lift.advance(0.35)
 		assert(lift.floor_number == 39)
 		if online:
+			lift.advance(0.8)
+			assert(lift.status.text == "Connecting", "a slow first role acknowledgement is not a retry")
 			link.receive({"v": 1, "type": "link.state", "state": "connected"})
 			lift.advance(0.4)
 			assert(lift.floor_number == 40)
 			link.receive({"v": 1, "type": "world.snapshot", "rev": 1, "agents": {}, "machines": {}})
 		else:
+			for state: String in ["Ovis needs a token", "Ovis not configured"]:
+				link.receive({"v": 1, "type": "link.state", "state": state})
+				lift.advance(0)
+				assert(lift.status.text == state)
 			link.receive({"v": 1, "type": "world.snapshot", "rev": 0, "agents": {}, "machines": {}})
 			link.receive({"v": 1, "type": "link.state", "state": "reconnecting"})
 		lift.advance(0.4)
