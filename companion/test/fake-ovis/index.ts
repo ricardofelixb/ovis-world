@@ -14,7 +14,7 @@ type Socket = ServerWebSocket<Connection>;
 
 export async function startFakeOvis(input: string | Scenario, options: {
   conversation?: () => unknown; speak?: (request: Request) => Response | Promise<Response>;
-  requireToken?: boolean; finishes?: unknown[]; manualRole?: boolean; geometry?: { cols: number; rows: number };
+  requireToken?: boolean; finishes?: unknown[]; manualRole?: boolean; manualReady?: boolean; manualReceipt?: boolean; geometry?: { cols: number; rows: number };
 } = {}) {
   const scenario = typeof input === "string" ? await loadScenario(input) : input;
   const token = options.requireToken ? crypto.randomUUID() : undefined;
@@ -23,7 +23,9 @@ export async function startFakeOvis(input: string | Scenario, options: {
   const prompts = new Map<string, PanePromptResponse>();
   const features: ServerFeature[] = ["submit", "input-ready", "agent-only", "session-target", "prompt-watch",
     "conversation-watch", "conversation-watch-detached", "machine-events", "machine-events-notify", "ping"];
+  features.push("input-receipt", "keys-receipt", "terminal-insert");
   if (scenario.runtime === "pty-cli") features.push("watch");
+  else features.push("terminal-history", "terminal-modes");
   let roster = snapshot([], 0);
   let sendError: string | undefined;
   let dropSubmit = false;
@@ -153,6 +155,8 @@ export async function startFakeOvis(input: string | Scenario, options: {
       open(ws) {
         ws.data.terminal = new Terminal(frame => {
           if (frame.type === "role-ack" && options.manualRole) return;
+          if (frame.type === "input-ready" && options.manualReady) return;
+          if ((frame.type === "input-result" || frame.type === "insert-result") && options.manualReceipt) return;
           send(ws, frame.type === "pane-geometry" ? { ...frame, ...options.geometry } : frame);
         }, () => ws.close(4008, "slow consumer"));
         sockets.add(ws);

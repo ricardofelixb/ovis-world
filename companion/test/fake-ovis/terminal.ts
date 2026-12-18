@@ -31,11 +31,16 @@ export class Terminal {
         break;
       case "attach": {
         const pane_id = frame.pane_id;
+        if (this.streams.has(pane_id)) {
+          this.send({ type: "pane-geometry", pane_id, cols: 80, rows: 24 });
+          this.send({ type: "input-ready", pane_id });
+          break;
+        }
         const id = frame.flow_control === "ack" ? String(++this.generation) : "";
         this.streams.set(pane_id, { id, sent: 0, acked: 0 });
         this.send({ type: "pane-geometry", pane_id, cols: 80, rows: 24 });
         this.output(pane_id, "Observatory ready\r\n");
-        if (!this.observe) this.send({ type: "input-ready", pane_id });
+        this.send({ type: "input-ready", pane_id });
         break;
       }
       case "pty-ack": {
@@ -47,7 +52,14 @@ export class Terminal {
         break;
       }
       case "detach": this.detach(frame.pane_id); break;
-      case "input": case "keys": case "resize": case "submit":
+      case "input": case "keys": case "insert":
+        if (this.observe || !this.streams.has(frame.pane_id)) {
+          this.send({ type: "error", code: "read_only", message: "Observer cannot write" });
+        } else if (frame.id !== undefined) {
+          this.send({ type: frame.type === "insert" ? "insert-result" : "input-result", id: frame.id, pane_id: frame.pane_id, ok: true });
+        }
+        break;
+      case "resize": case "submit":
         if (this.observe) this.send({ type: "error", code: "read_only", message: "Observer cannot write" });
     }
   }

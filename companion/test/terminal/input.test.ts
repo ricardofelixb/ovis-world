@@ -1,0 +1,119 @@
+import { expect, test } from "bun:test";
+import { emptyWorld, reduce } from "../../src/model";
+import { sessionBinding } from "../../src/ovis/protocol";
+import { focusedTerminal } from "../../src/terminal/focus";
+import type { NativeEnter } from "../../src/terminal/input";
+import { startFakeOvis } from "../fake-ovis";
+import { snapshot } from "../fake-ovis/scenario";
+import { machine, row } from "../model/roster";
+
+async function until(done: () => boolean) {
+  const end = performance.now() + 1800;
+  while (!done() && performance.now() < end) await Bun.sleep(5);
+  expect(done()).toBeTrue();
+}
+
+const pane_id = "p1";
+async function setup(confirmed = true, manual = false, runtime: "hc" | "pty-cli" = "hc") {
+  const first = { pane: pane_id, conversation: "orbit", confirmed, status: "idle" as const };
+  const host = await startFakeOvis({ runtime, steps: [
+    { at_ms: 0, roster: [first] }, { at_ms: 1, prompt: { pane: pane_id, question: "Allow?" } },
+    { at_ms: 2, roster: [{ ...first, conversation: "replacement" }] },
+  ] }, { manualRole: manual, manualReady: manual, conversation: () => ({ source: "codex", history_id: "before", turns: [] }) });
+  const roster = snapshot([first], 1);
+  const binding = sessionBinding(roster.panes[0]!, roster.herdr_lifetime);
+  const world = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [machine([row({
+    target: binding ? { ...row().target!, binding } : null,
+  })])] }).model;
+  const agent_key = Object.keys(world.agents)[0]!;
+  const states: unknown[] = [], enters: NativeEnter[] = [];
+  const terminal = focusedTerminal({ url: host.url }, m => { if (m.type === "terminal.state") states.push(m); }, () => false);
+  terminal.onEnter = event => enters.push(event);
+  const id = () => terminal.inputId(agent_key);
+  const begin = () => terminal.action({ type: "terminal.begin", agent_key });
+  const end = () => terminal.action({ type: "terminal.end", agent_key });
+  const key = (key: string, text = "", shift = false, input_id = id() ?? "early") => terminal.action({
+    type: "terminal.key", agent_key, input_id, text, key, shift, ctrl: false, alt: false, speak: true,
+  });
+  const insert = (text: string, owner = new AbortController().signal) => terminal.insert(agent_key, id()!, text, owner);
+  const writes = () => host.log.frames.filter(f => ["input", "keys", "insert"].includes(f.type));
+  const roles = () => host.log.frames.filter(f => f.type === "role").map(f => f.mode);
+  terminal(world, agent_key);
+  return { ...host, states, enters, terminal, world, agent_key, begin, end, key, insert, writes, roles, id,
+    async [Symbol.asyncDispose]() { terminal(world, null); await host.close(); } };
+}
+
+test("one explicit begin promotes only after observe, role grant, keep-size attach and fresh readiness", async () => {
+  await using h = await setup(true, true);
+  h.begin(); h.begin(); h.key("Enter");
+  await until(() => h.roles().length === 1);
+  h.emit({ type: "role-ack", mode: "observe" });
+  await until(() => h.log.frames.some(f => f.type === "pty-ack"));
+  h.emit({ type: "input-ready", pane_id });
+  await until(() => h.roles().length === 2);
+  h.key("Enter");
+  h.emit({ type: "role-ack", mode: "interact" });
+  await until(() => h.log.frames.some(f => f.type === "attach" && f.keep_size === true));
+  expect(h.id()).toBeUndefined();
+  h.key("Enter");
+  h.emit({ type: "input-ready", pane_id });
+  await until(() => !!h.id());
+  const id = h.id()!;
+  expect(h.states).toEqual([{ type: "terminal.state", agent_key: h.agent_key, input_id: id, ready: true, message: "" }]);
+  h.key("Enter", "", false, "stale"); h.key("", "星"); h.key("Enter", "", true); h.key("Up"); h.key("Enter");
+  await until(() => h.enters.length === 1);
+  expect(h.writes().map(f => "text" in f && f.text)).toEqual(["星", "\x1b\r", "\x1b[A", "\r"]);
+  expect(h.enters[0]).toMatchObject({ speak: true, input_id: id });
+  h.end(); h.key("Enter", "", false, id);
+  await until(() => h.roles().length === 3);
+  expect(h.roles()).toEqual(["observe", "interact", "observe"]);
+  expect(h.enters[0]!.signal.aborted).toBeTrue();
+  expect(h.id()).toBeUndefined();
+  expect(h.states.at(-1)).toMatchObject({ ready: false, input_id: "" });
+  expect(h.log.frames.some(f => ["detach", "resize", "take-over", "submit"].includes(f.type))).toBeFalse();
+  h.terminal(h.world, null);
+  await until(() => h.log.frames.at(-1)?.type === "detach");
+  expect(h.writes()).toHaveLength(4);
+});
+
+test("without a chat target, direct keys and one-line insertion still require the same live agent", async () => {
+  await using h = await setup(false, false, "pty-cli");
+  h.begin();
+  await until(() => !!h.id());
+  const id = h.id()!;
+  expect(await h.terminal.insert(h.agent_key, "old", "wrong", new AbortController().signal)).toBeFalse();
+  expect(await h.insert("cancelled", AbortSignal.abort())).toBeFalse();
+  for (const text of ["", "\t", "a\rb", "a\nb", "\x1b", "\ud800", "x".repeat(32769)]) expect(await h.insert(text)).toBeFalse();
+  expect(await h.insert("say 星")).toBeTrue();
+  h.key("Down");
+  await until(() => h.writes().length === 2);
+  expect(h.writes()).toMatchObject([{ type: "insert", text: "say 星" }, { type: "keys", keys: ["down"] }]);
+  h.advance(1);
+  expect(await h.insert("approval")).toBeFalse();
+  h.advance(1);
+  await until(() => !h.id());
+  h.key("Enter", "", false, id);
+  expect(h.writes()).toHaveLength(2);
+});
+
+test("loss, stale readiness and reconnect cannot arm or replay; a new sit gets a new id", async () => {
+  await using h = await setup();
+  h.begin();
+  await until(() => !!h.id());
+  const id = h.id()!;
+  h.emit({ type: "input-ready", pane_id, ready: false });
+  h.emit({ type: "input-ready", pane_id });
+  await until(() => !h.id());
+  h.key("Enter", "", false, id);
+  h.drop(1012);
+  await until(() => h.log.frames.filter(f => f.type === "pty-ack").length === 2);
+  expect(h.roles().filter(r => r === "interact")).toHaveLength(1);
+  expect(h.id()).toBeUndefined();
+  h.end(); h.begin();
+  await until(() => !!h.id());
+  expect(h.id()).not.toBe(id);
+  h.key("Enter", "", false, id);
+  h.terminal({ ...h.world, needsSnapshot: true });
+  expect(h.id()).toBeUndefined();
+  expect(h.writes()).toBeEmpty();
+});

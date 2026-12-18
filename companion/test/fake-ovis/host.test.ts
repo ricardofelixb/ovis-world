@@ -79,7 +79,8 @@ test("observers adopt existing geometry, ACK only their stream and detach", asyn
     expect(await next()).toMatchObject({ type: "pane-geometry", cols: 80, rows: 24 });
     const first = await next();
     expect(first.flow.offset).toBe(Buffer.byteLength(first.data));
-    for (const type of ["resize", "keys", "input"]) {
+    expect(await next()).toMatchObject({ type: "input-ready", pane_id });
+    for (const type of ["resize", "keys", "input", "insert"]) {
       send({ type, pane_id, cols: 1, rows: 2, keys: ["Enter"], text: "no" });
       expect(await next()).toMatchObject({ type: "error", code: "read_only" });
     }
@@ -98,6 +99,7 @@ test("observers adopt existing geometry, ACK only their stream and detach", asyn
     send(attach);
     expect(await next()).toMatchObject({ type: "pane-geometry", cols: 80, rows: 24 });
     expect((await next()).flow.stream_id).not.toBe(flow.stream_id);
+    expect(await next()).toMatchObject({ type: "input-ready", pane_id });
     host.advance(1);
     await next();
     send({ type: "pty-ack", pane_id, ...flow });
