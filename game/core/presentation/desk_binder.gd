@@ -19,6 +19,8 @@ class Hire:
 	var pane: String
 	var kind: String
 	var expires: int
+	var provisional := ""
+	var terminal := ""
 
 class Station:
 	var slot: Node3D
@@ -87,12 +89,15 @@ func _can_drive(machine_id: String) -> bool:
 		and machine.get("freshness") == "live" and machine.get("drive") == true
 
 
+func _live_desk(floor_number: int, desk_number: int) -> bool:
+	return is_inside_tree() and _session and _session.link.state == SessionState.Link.State.READY \
+		and _session.link.host_state == "connected" and not _session.mirror.needs_snapshot \
+		and floor_number >= 1 and floor_number <= seating.floor_count and desk_number >= 1 \
+		and desk_number <= stations.size() and is_instance_valid(stations[desk_number - 1].desk)
+
+
 func vacancy(floor_number: int, desk_number: int) -> Dictionary:
-	if not is_inside_tree() or not _session or _session.link.state != SessionState.Link.State.READY \
-		or _session.link.host_state != "connected" or _session.mirror.needs_snapshot:
-		return {}
-	if floor_number < 1 or floor_number > seating.floor_count or desk_number < 1 or desk_number > stations.size() \
-		or not is_instance_valid(stations[desk_number - 1].desk) or not seating.occupant(floor_number, desk_number).is_empty():
+	if not _live_desk(floor_number, desk_number) or not seating.occupant(floor_number, desk_number).is_empty():
 		return {}
 	var project := seating.room_project(floor_number, desk_number)
 	if project.is_empty():
@@ -123,20 +128,52 @@ func place_hire(floor_number: int, desk_number: int, receipt: Dictionary) -> voi
 	_refresh()
 
 
-func _hire_key() -> String:
-	var room := vacancy(_hire.place.x, _hire.place.y)
-	if room.is_empty() or not _can_drive(_hire.machine) or Time.get_ticks_msec() >= _hire.expires \
-		or (room.machine_id != "" and [room.machine_id, room.workspace_id] != [_hire.machine, _hire.workspace]):
+func _hire_key(agents: Dictionary) -> String:
+	var place := _hire.place
+	var project := seating.room_project(place.x, place.y)
+	if not _live_desk(place.x, place.y) or not _can_drive(_hire.machine) or Time.get_ticks_msec() >= _hire.expires \
+		or (not project.is_empty() and project != [_hire.machine, _hire.workspace]):
 		_hire = null
 		return ""
-	for key: String in _session.mirror.agents:
-		var row: Dictionary = _session.mirror.agents[key]
-		if row.get("machineId") != _hire.machine or row.get("paneId") != _hire.pane or row.get("freshness") != "live":
+	# A confirmed row can coexist with an away copy of its old selection.
+	var candidate := ""
+	var seen := false
+	for key: String in agents:
+		var row: Dictionary = agents[key]
+		if row.get("machineId") != _hire.machine or row.get("paneId") != _hire.pane:
 			continue
-		var matches: bool = row.get("workspaceId") == _hire.workspace and row.get("agentKind") == _hire.kind and not Board._helper(row)
+		seen = true
+		if row.get("freshness") == "live":
+			if not candidate.is_empty():
+				_hire = null
+				return ""
+			candidate = key
+	var occupant := seating.occupant(place.x, place.y)
+	if not occupant.is_empty() and occupant != candidate and occupant != _hire.provisional:
 		_hire = null
-		return key if matches else ""
-	return ""
+		return ""
+	if candidate.is_empty():
+		if seen or not _hire.provisional.is_empty():
+			_hire = null
+		return ""
+	var lead: Dictionary = agents[candidate]
+	if lead.get("workspaceId") != _hire.workspace or Board._helper(lead) \
+		or (not _hire.terminal.is_empty() and lead.get("terminalId") != _hire.terminal):
+		_hire = null
+		return ""
+	# A bare shell can precede harness detection. It gets no preference yet.
+	var terminal := candidate.begins_with("term:")
+	if terminal and not lead.get("agentKind") and _hire.provisional.is_empty():
+		return ""
+	if lead.get("agentKind") != _hire.kind:
+		_hire = null
+		return ""
+	if terminal or candidate.begins_with("selection:"):
+		_hire.provisional = candidate
+		_hire.terminal = lead.get("terminalId") if lead.get("terminalId") is String else ""
+	else:
+		_hire = null
+	return candidate if occupant != candidate else ""
 
 
 func desk_for_agent(key: String) -> Node3D:
@@ -190,7 +227,7 @@ func _refresh() -> void:
 		return
 	var agents := _session.mirror.agents
 	var place_requested := _hire.place if _hire else Vector2i.ZERO
-	seating.reconcile(agents, _hire_key() if _hire else "", place_requested)
+	seating.reconcile(agents, _hire_key(agents) if _hire else "", place_requested)
 	current_floor = mini(current_floor, seating.floor_count)
 	var link := _session.link
 	stale = link.state == SessionState.Link.State.RECONNECTING or link.host_state == "reconnecting" or _session.mirror.needs_snapshot
@@ -298,6 +335,8 @@ func _received(frame: Dictionary) -> void:
 
 
 func _process(delta: float) -> void:
+	if _hire and Time.get_ticks_msec() >= _hire.expires:
+		_hire = null
 	if Time.get_ticks_msec() >= _next_age and board.visible:
 		_update_board()
 	var camera := get_viewport().get_camera_3d()

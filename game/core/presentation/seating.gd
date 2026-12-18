@@ -101,15 +101,18 @@ func reconcile(agents: Dictionary, hire := "", place := Vector2i.ZERO) -> void:
 			var group: Array = _helpers.get_or_add(lead, [])
 			group.append(key)
 	var slot := _slot(place.x, place.y)
-	if not projects.has(hire) or slot < 0 or not _available(slot, projects[hire]):
+	# A provisional key may have just left the roster. Never displace a
+	# surviving occupant, even if two identities report the same pane.
+	if not projects.has(hire) or slot < 0 or projects.has(_occupants.get(slot, "")) \
+		or not _compatible(slot, projects[hire]):
 		hire = ""
 	if projects != _projects or not hire.is_empty():
 		_allocate(projects, agents, hire, slot)
 		_save()
 
 
-func _available(slot: int, project: Array) -> bool:
-	return not _occupants.has(slot) and _rooms.get(slot - slot % ROOM, project) == project
+func _compatible(slot: int, project: Array) -> bool:
+	return _rooms.get(slot - slot % ROOM, project) == project
 
 
 func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: String, slot: int) -> void:
@@ -173,7 +176,7 @@ func _restore(preferences: Dictionary, capacity: int) -> void:
 		if slot >= capacity:
 			_waiting[id] = slot
 			continue
-		if _available(slot, _projects[key]):
+		if not _occupants.has(slot) and _compatible(slot, _projects[key]):
 			_seat(key, slot)
 
 
