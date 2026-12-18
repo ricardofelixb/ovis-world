@@ -4,6 +4,20 @@ const Loader = preload("res://core/world_loader.gd")
 const SessionState = preload("res://core/session.gd")
 
 
+func test_reconnecting_does_not_replay_a_celebration() -> void:
+	var cues := preload("res://core/presentation/desk_cues.gd").new()
+	var done := {"key":"a", "attention":"done", "finish":{"pc":"m", "pane":"p", "epoch":"e", "id":2}}
+	cues.apply(done, false, false)
+	check(cues.pose == &"done-unseen", "celebrate a new finish")
+	cues.apply(done, true, false)
+	cues.apply(done.duplicate(true), false, false)
+	check(cues.pose == &"idle", "a reconnect is not a new finish")
+	cues.apply({"key":"a", "attention":"working"}, false, false)
+	done.finish.id = 3
+	cues.apply(done, false, false)
+	check(cues.pose == &"done-unseen", "a later finish celebrates again")
+
+
 func test_status_edges_do_not_invent_output() -> void:
 	var root := (Engine.get_main_loop() as SceneTree).root
 	var session := root.get_node("Session") as SessionState
