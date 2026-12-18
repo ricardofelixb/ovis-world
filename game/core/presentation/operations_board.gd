@@ -2,19 +2,25 @@ extends Node3D
 
 signal flipped
 
+const Seating = preload("seating.gd")
 const PAGE := 4
 const PITCH := 0.213
-const DIRECTORY_WIDTHS: Array[float] = [0.41, 1.14, 1.14, 0.45, 0.45, 0.41]
+const DIRECTORY_WIDTHS: Array[float] = [0.41, 1.14, 0.88, 0.45, 0.41, 0.71]
 const SHIPPED_WINDOW_MS := 6 * 3600 * 1000
 const GOLD := Color("ffcb75")
 const PAPER := Color("fff0cc")
 const MINT := Color("98e5ce")
+
+class Team:
+	var total := 0
+	var working := 0
 
 var header := ""
 var news := ""
 var reduced := false
 var accepts_input: Callable
 var _keys: Array = []
+var _teams: Dictionary[String, Team] = {}
 var _agents: Dictionary
 var _machines: Dictionary
 var _locations: Dictionary
@@ -31,9 +37,11 @@ var _stories := PackedStringArray()
 
 
 func _ready() -> void:
-	_heading = _text(self, -0.57, 0.443, 0.102, GOLD)
-	_pages = _text(self, 0.68, 0.443, 0.065, PAPER)
-	_ticker = _text(self, 0, -0.551, 0.071, GOLD)
+	_text(self, -0.785, 0.443, 0.091, GOLD).text = "DIRECTORY"
+	_heading = _text(self, -0.06, 0.443, 0.071, GOLD)
+	_pages = _text(self, 0.68, 0.443, 0.078, PAPER)
+	_activity = _text(self, -0.66, -0.551, 0.062, MINT)
+	_ticker = _text(self, 0.44, -0.551, 0.062, GOLD)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color("142327")
 	mat.roughness = 0.57
@@ -62,12 +70,12 @@ func _ready() -> void:
 			half.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			half.position.y = side * 0.050
 			leaf.add_child(half)
-		_text(leaf, -0.97, 0, 0.058, GOLD)
-		_text(leaf, -0.56, 0, 0.074, PAPER)
-		_text(leaf, 0.055, 0, 0.058, PAPER)
-		_text(leaf, 0.58, 0, 0.062, MINT)
-		_text(leaf, 0.94, 0, 0.054, PAPER)
-	_layout_directory()
+		_text(leaf, -0.85, 0.05, 0.073, GOLD)
+		_text(leaf, -0.59, 0.05, 0.074, PAPER).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_text(leaf, -0.59, -0.05, 0.058, PAPER).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+		_text(leaf, 0.83, 0.05, 0.071, MINT)
+		_text(leaf, -0.85, -0.05, 0.058, PAPER)
+		_text(leaf, 1.035, -0.05, 0.061, PAPER).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	visible = false
 
 
@@ -105,34 +113,6 @@ func set_directory(locations: Dictionary) -> void:
 	_locations = locations
 
 
-# Use each half of the existing split flap as a separate line. Keep the
-# same physical pitch, page controls, hinges and mouse targets.
-func _layout_directory() -> void:
-	_text(self, -0.785, 0.443, 0.091, GOLD).text = "DIRECTORY"
-	_heading.position.x = -0.06
-	_heading.pixel_size = 0.071 / 64
-	_pages.pixel_size = 0.078 / 64
-	_activity = _text(self, -0.66, -0.551, 0.062, MINT)
-	_ticker.position.x = 0.44
-	_ticker.pixel_size = 0.062 / 64
-	for leaf in _leaves:
-		var address := leaf.get_child(2) as Label3D
-		var agent := leaf.get_child(3) as Label3D
-		var source := leaf.get_child(4) as Label3D
-		var state := leaf.get_child(5) as Label3D
-		var age := leaf.get_child(6) as Label3D
-		address.position = Vector3(-0.85, 0.05, 0.012)
-		address.pixel_size = 0.073 / 64
-		agent.position = Vector3(-0.59, 0.05, 0.012)
-		source.position = Vector3(-0.59, -0.05, 0.012)
-		agent.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		source.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-		state.position = Vector3(0.83, 0.05, 0.012)
-		state.pixel_size = 0.071 / 64
-		age.position = Vector3(0.83, -0.05, 0.012)
-		_text(leaf, -0.85, -0.05, 0.056, PAPER)
-
-
 static func agent_label(agent: Dictionary, stale := false) -> String:
 	var pane := display_name(agent.get("paneName"), agent)
 	if pane and not stale and agent.get("freshness", "live") == "live":
@@ -153,18 +133,35 @@ static func _helper(agent: Dictionary) -> bool:
 func _by_desk(a: String, b: String) -> bool:
 	var first: Vector2i = _locations.get(a, Vector2i.MAX)
 	var second: Vector2i = _locations.get(b, Vector2i.MAX)
-	if first != second:
-		return first < second
-	var left: Dictionary = _agents[a]
-	var right: Dictionary = _agents[b]
-	var helper := _helper(left)
-	return a < b if helper == _helper(right) else not helper
+	return first < second if first != second else a < b
 
 
-func update(agents: Dictionary, machines: Dictionary, count: int, helpers: int, stale: bool, now: int) -> void:
+func update(agents: Dictionary, machines: Dictionary, seating: Seating, stale: bool, now: int) -> void:
 	_agents = agents
 	_machines = machines
-	_keys = agents.keys()
+	_teams.clear()
+	var count := 0
+	var helpers := 0
+	for key: String in agents:
+		var lead: Dictionary = agents[key]
+		# A broken chain can have a desk without having a directory lead.
+		if key.is_empty() or _helper(lead):
+			continue
+		var team := Team.new()
+		_teams[key] = team
+		if stale or lead.get("freshness", "live") != "live":
+			continue
+		if lead.get("needsYou", false):
+			count += 1
+		for member in seating.helpers(key):
+			var helper: Dictionary = agents[member]
+			team.total += 1
+			if helper.get("needsYou", false) or helper.get("pendingPrompt", false):
+				count += 1
+			elif helper.get("attention") == "working":
+				team.working += 1
+		helpers += team.working
+	_keys = _teams.keys()
 	_keys.sort_custom(_by_desk)
 	_cursor = mini(_cursor, maxi(0, _keys.size() - 1))
 	_cursor -= _cursor % PAGE
@@ -235,7 +232,7 @@ func _write_row(leaf: Node3D, agent: Dictionary, n: int) -> bool:
 	var state := str(agent.get("attention", "unknown")).to_upper()
 	var age: int = _now - agent.get("changedAt", _now)
 	var clock := _age(age) if agent.has("changedAt") else "—"
-	return _write_directory(leaf, str(_keys[n]), agent, str(machine.get("name", pc)), state, clock)
+	return _write_directory(leaf, str(_keys[n]), agent, display_name(machine.get("name"), agent), state, clock)
 
 
 static func _elide(value: String, limit: int, fallback: String = "—") -> String:
@@ -252,8 +249,8 @@ static func _short(text: String, limit: int) -> String:
 func _write_directory(leaf: Node3D, key: String, agent: Dictionary, machine: String, state: String, clock: String) -> bool:
 	var place: Vector2i = _locations.get(key, Vector2i.ZERO)
 	var address := "F%02d  D%02d" % [place.x, place.y] if place.x > 0 and place.y > 0 else "—"
-	var project := str(agent.workspaceLabel) if agent.get("workspaceLabel") else ""
-	var source := "%s / %s" % [_elide(machine, 12), _elide(project, 14, "WORKSPACE")]
+	var project := display_name(agent.get("workspaceLabel"), agent)
+	var source := "%s / %s" % [_elide(machine, 12, "MACHINE"), _elide(project, 14, "WORKSPACE")]
 	var freshness := str(agent.get("freshness", "live"))
 	if freshness != "live":
 		state = freshness.to_upper()
@@ -262,10 +259,12 @@ func _write_directory(leaf: Node3D, key: String, agent: Dictionary, machine: Str
 	elif agent.get("needsYou", false) and state not in ["BLOCKED", "WAITING", "APPROVAL"]:
 		state = "NEED YOU"
 	var urgent := state in ["BLOCKED", "WAITING", "APPROVAL", "NEED YOU"]
-	var helper := _helper(agent)
-	var values: Array[String] = [address, agent_label(agent, _stale).to_upper(), source, state,
-		clock, "HELPER" if helper else "LEAD"]
-	var colors: Array[Color] = [GOLD, PAPER, PAPER, GOLD if urgent else MINT, PAPER, MINT if helper else PAPER]
+	var team := _teams[key]
+	var summary := "HELPERS %d/%d" % [team.working, team.total] if team.total else "SOLO"
+	if _stale or freshness != "live":
+		summary = ""
+	var values: Array[String] = [address, agent_label(agent, _stale).to_upper(), source, state, clock, summary]
+	var colors: Array[Color] = [GOLD, PAPER, PAPER, GOLD if urgent else MINT, PAPER, MINT if team.working else PAPER]
 	return _write_cells(leaf, values, colors, freshness != "live")
 
 

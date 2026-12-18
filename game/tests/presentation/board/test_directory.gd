@@ -3,6 +3,12 @@ extends "res://tests/case.gd"
 const Board = preload("res://core/presentation/operations_board.gd")
 
 
+func _update(board: Board, rows: Dictionary, machines := {}, stale := false, now := 0) -> void:
+	var seating := preload("res://core/presentation/seating.gd").new()
+	seating.reconcile(rows)
+	board.update(rows, machines, seating, stale, now)
+
+
 func _visible_text(board: Board) -> PackedStringArray:
 	var text := PackedStringArray()
 	for label: Label3D in board.find_children("*", "Label3D", true, false):
@@ -31,10 +37,10 @@ func test_directory_and_gaze_use_only_safe_live_names() -> void:
 	(Engine.get_main_loop() as SceneTree).root.add_child(board)
 	var row := {"key":"term:m:p", "paneId":"p", "terminalId":"term-p", "workspaceId":"w", "machineId":"m",
 		"agentKind":"agy", "label":"Terminal", "paneName":"Phase 3 CI & Secrets", "attention":"idle"}
-	board.update({row.key:row}, {}, 0, 0, false, 0)
+	_update(board, {row.key:row})
 	check(Board.agent_label(row) == "Phase 3 CI & Secrets" and "PHASE 3 CI & SECRETS" in _visible_text(board), "directory agrees with gaze")
 	row.label = row.paneName
-	board.update({row.key:row}, {}, 0, 0, true, 0)
+	_update(board, {row.key:row}, {}, true)
 	check("AGY" in _visible_text(board), "a stale confirmed label cannot restore the pane name")
 	for unsafe: Variant in [null, 42, "", "  ", "x\ny", "x\u202ey", "/private", "C:\\dir", "KEY=value", "term:m:p", "term-p", "p", "m", "w"]:
 		row.paneName = unsafe
@@ -60,7 +66,7 @@ func test_directory_inputs_only_turn_pages() -> void:
 		rows[key] = {"label":key, "attention":"idle"}
 		places[key] = Vector2i(1 + floori(i / 12.0), 1 + i % 12)
 	board.set_directory(places)
-	board.update(rows, {}, 0, 0, false, 0)
+	_update(board, rows)
 	check(not "CALL" in " ".join(_visible_text(board)), "no call prompt")
 	for page in 7:
 		var text := _visible_text(board)
@@ -86,10 +92,10 @@ func test_directory_inputs_only_turn_pages() -> void:
 	_press(view, KEY_ENTER)
 	check("CREW08" in _visible_text(board), "respect desktop input ownership")
 	board.set_directory({})
-	board.update({"solo":rows.crew00}, {}, 0, 0, false, 0)
+	_update(board, {"solo":rows.crew00})
 	board.activate()
 	check("CREW00" in _visible_text(board), "an empty location map stays informational")
-	board.update({}, {}, 0, 0, false, 0)
+	_update(board, {})
 	board.activate()
 	check(not board.visible and not board.has_signal("called"), "no input ever calls an agent")
 	check(flips.is_empty(), "turning pages is silent")
@@ -117,7 +123,7 @@ func test_directory_groups_helpers_and_keeps_off_page_activity() -> void:
 	rows.crew22.attention = "done"
 	rows.crew22.changedAt = 1000
 	board.set_directory(places)
-	board.update(rows, machines, 2, 1, false, 121000)
+	_update(board, rows, machines, false, 121000)
 	var text := _visible_text(board)
 	check(text.count("F01  D02") == 1 and "HELPERS 1/1" in text, "one address with working and total helpers")
 	check("LUNAR / LAB" not in text and "LUNAR / OPS" in text and "REMOTE / SKY" in text, "only lead workspaces")
@@ -129,16 +135,16 @@ func test_directory_groups_helpers_and_keeps_off_page_activity() -> void:
 	rows.lead.attention = "working"
 	for tick in 3:
 		board.set_directory(places)
-		board.update(rows, machines, 2, 1, false, 121000 + tick * 60000)
+		_update(board, rows, machines, false, 121000 + tick * 60000)
 	check(flips == [1], "only one real status change, not repeated flips for ages or elision")
 	board.move(-1)
-	board.update(rows, machines, 2, 1, false, 301000)
+	_update(board, rows, machines, false, 301000)
 	text = _visible_text(board)
 	check("F03  D11" in text and "CREW22" in text and "DONE" in text, "heartbeat preserves the partial last page")
 	check("REMOTE / WORKSPACE" in text and not "OPAQUE" in " ".join(text), "missing project labels use the safe fallback")
 	check("1 HELPER AT WORK" in text, "off-page helpers remain visible")
 	rows.crew22.attention = "idle"
-	board.update(rows, machines, 2, 1, true, 306000)
+	_update(board, rows, machines, true, 306000)
 	text = _visible_text(board)
 	check("RECONNECTING" in text and "LAST KNOWN STATUS" in text and not "1 HELPER AT WORK" in text, "stale suppresses live activity")
 	check(flips == [1], "stale changes are silent")

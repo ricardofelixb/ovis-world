@@ -16,17 +16,19 @@ func test_page_and_real_changes_only() -> void:
 	rows.first = {"parentKey":"0", "machineId":"remote", "attention":"working"}
 	rows.second = {"parentKey":"first", "machineId":"remote", "attention":"working"}
 	var now := 121000
-	b.update(rows, {}, 1, 2, false, now)
+	var seating := preload("res://core/presentation/seating.gd").new()
+	seating.reconcile(rows)
+	b.update(rows, {}, seating, false, now)
 	check(b._keys.size() == 50, "nested helpers do not fill the last page")
 	b.move(-1)
 	check(b._cursor == 48, "wrap to last page")
 	check(flips.is_empty(), "opening and paging are silent")
 	rows[b._keys[49]].attention = "done"
 	for i in 2:
-		b.update(rows, {}, 1, 2, false, now)
+		b.update(rows, {}, seating, false, now)
 	check(flips == [1], "a changed flap, not a heartbeat")
 	check(b.news.contains("ADA SHIPPED 2M") and b.news.contains("2 HELPERS AT WORK"), "real news")
 	check(b.header == "NEED YOU 1", "attention header")
-	b.update(rows, {}, 1, 0, true, now + 21600000)
+	b.update(rows, {}, seating, true, now + 21600000)
 	check(b.header == "RECONNECTING" and not b.news.contains("SHIPPED"), "stale header and six hour expiry")
 	b.free()
