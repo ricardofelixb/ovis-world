@@ -11,7 +11,7 @@ tasks:
     description: "Deterministic shot runner"
     verify: "tools/godot-test.sh game/tests/shots"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [visual-quality, review]
@@ -19,7 +19,7 @@ tasks:
     description: "Shot suites and tools/shots.sh"
     verify: "tools/shots.sh harness --world testbench"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [visual-quality, review]
@@ -27,7 +27,7 @@ tasks:
     description: "Baselines, diffs and contact sheets"
     verify: "tools/shot-diff.sh harness"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [visual-quality, review]
@@ -35,7 +35,7 @@ tasks:
     description: "Hash-bound, honestly labelled review records and checker"
     verify: "tools/check.sh review"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [visual-quality, review]
@@ -43,7 +43,7 @@ tasks:
     description: "Motion clip capture"
     verify: "tools/motion-clip.sh harness-orbit --world testbench"
     risk: P3
-    status: failing
+    status: passing
     allure:
       severity: minor
       categories: [visual-quality, review]

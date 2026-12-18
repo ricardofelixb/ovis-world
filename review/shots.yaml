@@ -1,0 +1,19 @@
+defaults: {preset: high, resolution: 2560x1440, seed: 41, rmse: 0.002}
+suites:
+  harness:
+    - {id: arrival, camera: shot_arrival, time: 23, weather: clear, fixture: empty, resolution: 960x540}
+    - {id: desk, camera: shot_reading_room, time: 12, weather: rain, fixture: desk, resolution: 960x540}
+  night:
+    - {id: arrival, camera: shot_arrival, time: 23, weather: clear, fixture: empty}
+    - {id: reading, camera: shot_reading_room, time: 23, weather: clear, fixture: desk}
+  day:
+    - {id: arrival, camera: shot_arrival, time: 12, weather: clear, fixture: empty}
+  dusk:
+    - {id: arrival, camera: shot_arrival, time: 18.5, weather: clear, fixture: empty}
+  rain:
+    - {id: arrival, camera: shot_arrival, time: 23, weather: rain, fixture: empty}
+  close-ups:
+    - {id: desk, camera: shot_desk, time: 23, weather: clear, fixture: desk}
+  legibility:
+    - {id: day, camera: shot_guest_stool, time: 12, weather: clear, fixture: desk}
+    - {id: night, camera: shot_guest_stool, time: 23, weather: clear, fixture: desk}
