@@ -24,6 +24,23 @@ func test_glass_tracks_the_seated_team_and_status_clock() -> void:
 	var view := binder.desk_for_agent("lead").get_node("Terminal") as SubViewport
 	var glass := binder.stations[0].screen
 	check(glass.agent_name == "CODEX" and glass.status == "WORKING", "identify generic terminals")
+	var plate := binder.desk_for_agent("lead").get_node("nameplate/Inscription") as Label3D
+	var fingerprint := binder.identity("lead")
+	for title: String in ["Turborepo análisis", "Phase 3 CI & Secrets", "Fix terminal scaling"]:
+		a.paneName = title
+		session.mirror.apply(snapshot)
+		check(glass.agent_name == title.to_upper() and plate.text == title, "fit the pane name on glass and brass: " + title)
+		check(binder.identity("lead") == fingerprint, "a rename is not a focus change")
+	a.paneName = "Turborepo análisis and terminal scaling 0042"
+	session.mirror.apply(snapshot)
+	check("…" in plate.text and plate.text.ends_with("0042") and glass.agent_name == plate.text.to_upper(), "elide together")
+	snapshot.needsSnapshot = true
+	session.mirror.apply(snapshot)
+	check(glass.agent_name == "CODEX" and plate.text == "codex", "hide last known pane while reconnecting")
+	snapshot.needsSnapshot = false
+	a.erase("paneName")
+	session.mirror.apply(snapshot)
+	check(glass.agent_name == "CODEX" and plate.text == "codex", "clear both surfaces")
 	check([glass.project, glass.machine, glass.address] == ["GARDEN", "STUDIO", "F01 / D01"], "place")
 	check(glass.active == 2 and glass.age == "1m", "include nested helpers, not peers")
 	check(glass.get_child_count() == 0, "one card without a second footer")
