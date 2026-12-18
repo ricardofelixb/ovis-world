@@ -6,9 +6,9 @@ const Seating = preload("res://core/presentation/seating.gd")
 func _roster(count: int) -> Dictionary:
 	var agents := {}
 	for i in count:
-		var machine := "pc%d" % (i % 2)
+		var machine := "pc%d" % (floori(i / 4.0) % 2)
 		var key := "conv:%s:%03d" % [machine, i]
-		agents[key] = {"machineId": machine, "workspaceId": str(i % 3), "label": "Same"}
+		agents[key] = {"machineId": machine, "workspaceId": str(floori(i / 8.0) % 3), "label": "Same"}
 	return agents
 
 
@@ -22,9 +22,7 @@ func test_twelve_desks_per_floor_across_all_machines_and_workspaces() -> void:
 		for floor_number in range(1, seats.floor_count + 1):
 			for desk in range(1, 13):
 				var key := seats.occupant(floor_number, desk)
-				if remaining.is_empty():
-					check(key.is_empty(), "unused desk")
-				else:
+				if not key.is_empty():
 					check(remaining.has(key), "one desk per lead")
 					check(seats.location(key) == Vector2i(floor_number, desk), "address round trip")
 					remaining.erase(key)
@@ -56,7 +54,11 @@ func test_helpers_share_the_top_reachable_desk_even_with_broken_parent_links() -
 	check(seats.helpers("top") == ["bottom", "middle"], "flatten helpers across workspaces")
 	check(seats.helpers("cycle-a") == ["branch", "cycle-b"], "one deterministic lead per cycle")
 	check(seats.lead_for("bottom") == "top" and seats.location("bottom") == seats.location("top"), "shared address")
-	check(seats.helpers("middle").is_empty() and seats.occupant(1, 6) == "", "helpers take no desks")
+	var occupied := 0
+	for desk in range(1, 13):
+		if not seats.occupant(1, desk).is_empty():
+			occupied += 1
+	check(seats.helpers("middle").is_empty() and occupied == 5, "helpers take no desks")
 	check(seats.lead_for("missing") == "" and seats.helpers("missing").is_empty(), "unknown key")
 	agents.erase("top")
 	seats.reconcile(agents)
@@ -69,15 +71,16 @@ func test_churn_fills_holes_without_moving_survivors_and_bounds_sparse_floors() 
 	seats.reconcile(agents)
 	var survivor := seats.occupant(3, 1)
 	var removed := seats.occupant(1, 4)
+	var replacement: Dictionary = agents[removed]
 	agents.erase(removed)
-	agents[survivor] = {"machineId": "pc1", "paneId": "new", "workspaceId": "new",
-		"label": "Renamed", "attention": "done", "finishSeen": true}
+	var moved: Dictionary = agents[survivor]
+	moved.merge({"paneId": "new", "label": "Renamed", "attention": "done", "finishSeen": true}, true)
 	seats.reconcile(agents)
 	check(seats.occupant(1, 4) == "" and seats.location(removed) == Vector2i.ZERO, "release desk")
 	check(seats.occupant(3, 1) == survivor, "completion and pane moves do not compact seats")
-	agents["aaa"] = {"machineId": "slow"}
+	agents["aaa"] = replacement
 	seats.reconcile(agents)
-	check(seats.occupant(1, 4) == "aaa", "late machine fills the first vacancy")
+	check(seats.occupant(1, 4) == "aaa", "new colleague fills the first vacancy")
 	check(seats.occupant(3, 1) == survivor, "insertion does not reshuffle")
 	agents = _roster(240)
 	seats.reconcile(agents)
@@ -86,3 +89,33 @@ func test_churn_fills_holes_without_moving_survivors_and_bounds_sparse_floors() 
 	check(seats.floor_count == 1 and seats.occupant(1, 1) == last, "do not keep 19 empty floors")
 	seats.reconcile({})
 	check(seats.floor_count == 1 and seats.occupant(1, 1) == "", "empty office")
+
+
+func test_rooms_are_dedicated_to_one_machine_and_workspace_until_vacant() -> void:
+	var seats := Seating.new()
+	var agents := {
+		"a": {"machineId": "one", "workspaceId": "shared"},
+		"b": {"machineId": "two", "workspaceId": "shared"},
+		"c": {"machineId": "one"},
+		"d": {"machineId": "one", "workspaceId": "shared"},
+		"e": {"machineId": "two", "workspaceId": "shared"},
+	}
+	seats.reconcile(agents)
+	check(seats.occupant(1, 1) == "a" and seats.occupant(1, 2) == "d", "same workspace")
+	check(seats.occupant(1, 5) == "b" and seats.occupant(1, 6) == "e", "other machine")
+	check(seats.occupant(1, 9) == "c", "missing workspace can use its own room")
+	for i in 4:
+		agents["late%d" % i] = {"machineId": "one"}
+	seats.reconcile(agents)
+	check(seats.occupant(1, 12) == "late2", "fill the existing room first")
+	check(seats.occupant(2, 1) == "late3", "fifth member expands to a dedicated room")
+	agents["a"] = {"machineId": "one", "workspaceId": "moved"}
+	agents["other"] = {"machineId": "two", "workspaceId": ""}
+	seats.reconcile(agents)
+	check(seats.occupant(1, 2) == "d" and seats.occupant(1, 1) == "", "partial room stays dedicated")
+	check(seats.occupant(2, 5) == "a", "workspace change moves out of former room")
+	check(seats.occupant(2, 9) == "other", "default group is machine-local")
+	agents.erase("d")
+	agents["z"] = {"machineId": "one", "workspaceId": "fresh"}
+	seats.reconcile(agents)
+	check(seats.occupant(1, 1) == "z", "reuse a completely vacated room")
