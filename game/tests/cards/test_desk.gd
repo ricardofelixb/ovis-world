@@ -378,13 +378,15 @@ func test_helper_keeps_context_as_output_reaches_the_bottom_crop() -> void:
 	var output := blank.duplicate()
 	output[0] = {"text":"x", "width":1, "flags":0, "fg":null, "bg":null}
 	var seq := 2
-	for y in range(62, 69):
+	for y in range(62, 115):
 		seq += 1
 		var monitor_top := view.monitor.window.position.y
 		var full_top := screen.window.position.y
 		view.receive({"type":"desk.terminal.rows", "seq":seq, "rows":[{"index":y, "cells":output}], "cursor":view.cursor})
-		check(view.monitor.window.position.y == monitor_top + 1 and screen.window.position.y == full_top + 1,
-			"one new output row at %d advances both displays by one" % y)
+		check(view.monitor.window.position.y == mini(monitor_top + 1, 120 - view.monitor.window.size.y)
+			and screen.window.position.y == mini(full_top + 1, 120 - screen.window.size.y),
+			"one new output row at %d advances each view by one until the bottom" % y)
+	check(view.monitor.footer_rows == 0 and screen.footer_rows == 0, "return to contiguous rows as the gap closes")
 	session.free()
 
 
@@ -408,7 +410,8 @@ func test_follow_keeps_output_and_detached_composer_together_on_helpers_and_lead
 	peer.receive(grid)
 	var initial := view.monitor.window
 	check(initial.size == Vector2i(200, 58) and initial.has_point(Vector2i(0, 10)), "show work at readable width on attach")
-	check(surface.material_override is ShaderMaterial, "sample the detached footer below the helper output")
+	var split := surface.material_override as ShaderMaterial
+	check(split != null and is_same(split.get_shader_parameter(&"grid"), view.get_texture()), "sample the original grid")
 	_open_fullscreen()
 	var screen := desk.screen
 	var full := screen.window
@@ -419,6 +422,13 @@ func test_follow_keeps_output_and_detached_composer_together_on_helpers_and_lead
 		"rows":[{"index":114, "cells":spinner}], "cursor":{"visible":false}}
 	peer.receive(patch)
 	check(view.monitor.window == initial and screen.window == full, "a spinner and hidden cursor do not move either view")
+	check(view.monitor.footer_rows == 6 and screen.footer_rows == 6, "keep the real spinner through the last row")
+	_ctrl_wheel(true)
+	check(screen.footer_rows == 0 and view.monitor.footer_rows == 6, "zoom only the overlay into a contiguous grid")
+	_key(KEY_0, "", false, true)
+	check(screen.footer_rows == 0 and screen.window.size == view.grid_size, "fit samples the entire grid once")
+	_key(KEY_0, "", false, true)
+	check(screen.footer_rows == 6 and screen.window == full, "leave fit at default framing")
 	patch.seq = 3
 	patch.rows = [{"index":60, "cells":cells.slice(200, 400)}]
 	view.compile_frame(patch)
@@ -430,6 +440,7 @@ func test_follow_keeps_output_and_detached_composer_together_on_helpers_and_lead
 	_key(KEY_F11)
 	_key(KEY_PAGEDOWN, "", true)
 	var panned := screen.window
+	check(view.monitor.footer_rows == 0 and screen.footer_rows == 0, "manual reading shows contiguous rows")
 	grid.seq = 4
 	view.compile_frame(grid)
 	peer.receive(grid)
@@ -448,7 +459,26 @@ func test_follow_keeps_output_and_detached_composer_together_on_helpers_and_lead
 	peer.receive(grid)
 	_key(KEY_F11)
 	check(view.monitor.window == initial and screen.window == full, "show the same output on a lead without losing the composer")
-	check(surface.material_override is ShaderMaterial, "lead also samples the footer with the live caret")
+	check(surface.material_override == split and view.monitor.footer_rows == 6 and screen.footer_rows == 6,
+		"both views sample the lead footer with the live caret")
+	_key(KEY_ESCAPE)
+	_ctrl_wheel(true)
+	var zoomed := view.monitor.window
+	grid.seq = 5
+	peer.receive(grid)
+	check(view.monitor.window == zoomed and surface.material_override is StandardMaterial3D,
+		"a lead repaint keeps the zoomed contiguous grid")
+	_ctrl_wheel(false)
+	_key(KEY_PAGEDOWN, "", true)
+	grid.seq = 6
+	peer.receive(grid)
+	check(view.monitor.footer_rows == 0 and not view.monitor.following, "a lead repaint respects manual pan")
+	_key(KEY_END, "", true)
+	check(view.monitor.window == initial and view.monitor.footer_rows == 6, "resume default follow")
+	_key(KEY_F11)
+	session.focus("")
+	check(view.monitor.footer_rows == 0 and screen.footer_rows == 0 and not surface.material_override,
+		"clear both samples on focus loss")
 	surface.free()
 	session.free()
 
