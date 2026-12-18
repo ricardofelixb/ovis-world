@@ -15,6 +15,7 @@ const ANCHORS := {
 # INSTANCE_CUSTOM.x tags shared with district.gdshader.
 enum { FACADE, DRUM, METAL, STRIP, BEACON, ROAD, WATER, TRAIN, AIRCRAFT, RIDGE }
 
+var _heights := Image.create_empty(1024, 1024, false, Image.FORMAT_R8)
 var _finish := ShaderMaterial.new()
 var _rng := RandomNumberGenerator.new()
 var _frames: Array[Transform3D] = []
@@ -43,6 +44,8 @@ func _ready() -> void:
 	_rng.seed = 410719
 	_blocks()
 	_waterfront()
+	_finish.set_shader_parameter(&"heights", ImageTexture.create_from_image(_heights))
+	_heights = null
 	_batch("Quays", BoxMesh.new(), _frames, _traits)
 	var drum := CylinderMesh.new()
 	drum.height = 1.0
@@ -82,6 +85,11 @@ func _batch(label: String, shape: Mesh, frames: Array[Transform3D], traits: Pack
 func _part(p: Vector3, size: Vector3, kind: int, key := 0.0, yaw := 0.0, taper := 0.0, rake := 0.0) -> void:
 	var frame := Transform3D(Basis(Vector3.UP, yaw).scaled_local(size), p + Vector3.UP * STREET)
 	var traits := Color(kind, key, taper, rake)
+	# Coarse roof heights for contact shade and sun occlusion, 4 m per texel.
+	if kind <= DRUM and size.y > 5:
+		var centre := Vector2(p.x, p.z) / 4 + Vector2(512, 512)
+		var extent := Vector2(size.x, size.z) * (0.18 if kind == DRUM else 0.22)
+		_heights.fill_rect(Rect2i(Rect2(centre - extent / 2, extent)), Color((p.y + size.y / 2) / 450, 0, 0))
 	if kind == DRUM:
 		_cylinders.append(frame)
 		_round_traits.append(traits)
@@ -110,10 +118,23 @@ func _blocks() -> void:
 				var crown: int = design[1]
 				_landmark(p, height, crown, yaw, key)
 			elif radius > 310 and key < 0.32:
-				var peak := _rng.randf_range(90, 254) * smoothstep(2550, 1200, radius)
-				var h := maxf(42, peak)
-				_part(p + Vector3.UP * h * 0.5, Vector3(_rng.randf_range(36, 69), h, 51), FACADE, _rng.randf(), yaw)
-				_part(p + Vector3.UP * h, Vector3(27, _rng.randf_range(8, 37), 32), METAL, key, yaw)
+				var peak := _rng.randf_range(100, 347) * (1.0 - smoothstep(1280, 2600, radius))
+				var h := maxf(42, peak * (0.66 if near else 1.0))
+				if column == 3 and row == 0:
+					h = 68.0
+				var w := _rng.randf_range(36, 69)
+				var finish := _rng.randf()
+				var crown := _rng.randf_range(8, 37)
+				var shape := DRUM if key < 0.06 and radius < 1350 else FACADE
+				_part(p + Vector3.UP * h * 0.5, Vector3(w, h, 51), shape, finish, yaw, key * 0.44)
+				var roof := p + Vector3.UP * h
+				_part(roof, Vector3(w * 0.68, crown, 32), shape, finish, yaw)
+				_part(roof + Vector3.UP * crown / 2, Vector3(w * 0.43, 7, 21), METAL, key, yaw)
+				if key > 0.21:
+					_part(roof + Vector3.UP * 12, Vector3(1, 49, 1), METAL)
+					_part(roof + Vector3.UP * 37, Vector3(2, 2, 2), BEACON, finish)
+				elif key > 0.09:
+					_part(roof, Vector3(w * 0.98, 0.84, 50), STRIP, finish, yaw)
 				if near:
 					_part(p + Vector3.UP * 12, Vector3(83, 24, 83), FACADE, key, yaw)
 			else:
@@ -123,6 +144,8 @@ func _blocks() -> void:
 					var h := 13 + pow(_rng.randf(), 2) * (112 if radius > 200 else 57)
 					if row == -2 and absi(column) <= 1:
 						h *= 0.36
+					if radius < 300 and column != 0:
+						h *= 0.42 + 0.45 * i / 3
 					var lot := p + offset
 					var w := scale * _rng.randf_range(0.55, 0.92)
 					_part(lot + Vector3.UP * h * 0.5, Vector3(w, h, scale * 0.82), FACADE, _rng.randf(), yaw)
@@ -131,9 +154,18 @@ func _blocks() -> void:
 
 
 func _roof(p: Vector3, yaw: float, w: float) -> void:
-	_part(p + Vector3.UP * 1.1, Vector3(w * 0.56, 2.2, 17), METAL, 0.3, yaw)
+	var style := fmod(w, 1.0)
+	var rise := 1.5 + style * 5
+	_part(p + Vector3.UP * rise / 2, Vector3(w * 0.56, rise, 17), METAL, style, yaw)
+	if style > 0.72:
+		_part(p + Vector3.UP * 0.15, Vector3(w + 0.4, 0.6, 39), STRIP, style, yaw)
+	elif style < 0.3:
+		_part(p + Vector3(4, 6, 3), Vector3(1, 15, 1), METAL)
+	for side: int in [-1, 1]:
+		var ledge := Vector3(0, 0.4, side * 18).rotated(Vector3.UP, yaw)
+		_part(p + ledge, Vector3(w, 1.1, 0.6), METAL, 0.86, yaw)
 	for i: int in 4:
-		var vent := Vector3(_rng.randf_range(-w, w) * 0.24, 2.5, i * 4 - 6)
+		var vent := Vector3(_rng.randf_range(-w, w) * 0.24, rise + 0.6, i * 4 - 6)
 		_part(p + vent.rotated(Vector3.UP, yaw), Vector3(4, 1.8, 3), METAL, _rng.randf(), yaw)
 
 
@@ -147,7 +179,10 @@ func _landmark(p: Vector3, h: float, design: int, yaw: float, key: float) -> voi
 				var y := h - 18 * (4 - tier)
 				_part(p + Vector3.UP * y / 2, Vector3(w, y, w), FACADE, 0.85, yaw)
 				_part(p + Vector3.UP * y, Vector3(w + 1, 1.2, w + 1), STRIP, 0.83, yaw)
-			_part(top, Vector3(12, 24, 12), STRIP, 0.67, yaw)
+			_part(top, Vector3(12, 24, 12), STRIP, 0.83, yaw)
+			for i: int in 7:
+				var post := Vector3(i * 2 - 6, 6, 6).rotated(Vector3.UP, yaw)
+				_part(top + post, Vector3(0.74, 14, 1.2), METAL, key, yaw)
 			_part(top, Vector3(4, 52, 4), METAL)
 			_part(top + Vector3.UP * 30, Vector3(1, 46, 1), METAL)
 			top.y += 53
@@ -200,9 +235,14 @@ func _waterfront() -> void:
 				_part(pier + Vector3.UP * 55, Vector3(1.5, 2, 2), BEACON)
 				for j: int in range(-6, 7):
 					var cable := Vector3(0, 51, j * 10)
-					var frame := Basis(Vector3.RIGHT, atan2(cable.z, cable.y))
+					var frame := Basis(Vector3.RIGHT, atan2(-cable.z, cable.y))
 					_frames.append(Transform3D(frame.scaled_local(Vector3(0.47, cable.length(), 0.47)), pier + cable / 2 + Vector3.UP * STREET))
 					_traits.append(Color(STRIP, 0.25, 0, 0))
+	for bank: int in [-588, -308]:
+		for i: int in range(-48, 49):
+			var lamp := Vector3(i * 27, 0, bank)
+			_part(lamp + Vector3.UP * 3, Vector3(0.36, 6, 0.36), METAL)
+			_part(lamp + Vector3.UP * 6, Vector3(1.45, 1, 1.45), STRIP, 0.9)
 	_part(Vector3(0, 12, -307), Vector3(4200, 2, 7), METAL, 0.65)
 	for i: int in range(-41, 42):
 		_part(Vector3(50 * i, 5, -307), Vector3(2, 12, 3), METAL)
