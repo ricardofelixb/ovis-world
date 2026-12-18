@@ -81,6 +81,45 @@ test("one explicit begin promotes only after observe, role grant, keep-size atta
   expect(h.writes()).toHaveLength(4);
 });
 
+test("a lead becoming a helper retires input and stays observe-only through reconnect and reparenting", async () => {
+  await using h = await setup({ manualReceipt: true });
+  h.begin();
+  await until(() => !!h.id());
+  const id = h.id()!;
+  h.key("Enter");
+  await until(() => h.writes().length === 1);
+  const enter = h.writes()[0];
+  if (enter?.type !== "input" || !enter.id) throw Error("missing Enter");
+  const agent = h.world.agents[h.agent_key]!;
+  const helper = { ...h.world, agents: { [agent.key]: { ...agent, parentKey: "lead" } } };
+  const acks = () => h.log.frames.filter(f => f.type === "pty-ack").length;
+  h.terminal(helper);
+  expect(h.id()).toBeUndefined();
+  await until(() => acks() === 2);
+  h.emit({ type: "input-result", pane_id, id: enter.id, ok: true });
+  h.emit({ type: "input-ready", pane_id });
+  h.key("Enter", "", false, id);
+  expect(await h.terminal.insert(agent.key, id, "late", new AbortController().signal)).toBeFalse();
+  h.drop(1012);
+  await until(() => acks() === 3);
+  h.terminal({ ...helper, needsSnapshot: true });
+  h.terminal(h.world);
+  await until(() => acks() === 4);
+  h.end(); h.begin();
+  expect(h.states.at(-1)).toMatchObject({ ready: false, input_id: "" });
+  h.emit({ type: "input-ready", pane_id });
+  h.emit({ type: "role-ack", mode: "interact" });
+  await until(() => !h.connections());
+  expect(h.roles()).toEqual(["observe", "interact", "observe", "observe", "observe"]);
+  expect(h.enters).toBeEmpty();
+  expect(h.writes()).toHaveLength(1);
+  h.terminal(h.world, null);
+  h.terminal(h.world, agent.key);
+  h.begin();
+  await until(() => !!h.id());
+  expect(h.id()).not.toBe(id);
+});
+
 test("without a chat target, direct keys and one-line insertion still require the same live agent", async () => {
   await using h = await setup({ confirmed: false, runtime: "pty-cli" });
   h.begin();
