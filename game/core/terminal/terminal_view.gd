@@ -10,6 +10,9 @@ var grid_size := Vector2i.ZERO
 var cell_size := Vector2i.ZERO
 var cursor: Dictionary = {}
 var monitor := Crop.new()
+var observing_helper := false
+const MAX_FOOTER_ROWS := 8
+const MIN_GAP_ROWS := 8
 # Each 32 × 9 block of 1:2 cells has the panel's exact aspect ratio.
 const BLOCK := Vector2i(32, 9)
 const WIDTH_PADDING := 1.03
@@ -92,6 +95,11 @@ func hits_monitor(point: Vector2) -> bool:
 
 
 func clear() -> void:
+	observing_helper = false
+	_clear_grid()
+
+
+func _clear_grid(keep_framing := false) -> void:
 	_generation += 1
 	if is_instance_valid(_surface):
 		_surface.material_override = _idle
@@ -101,8 +109,9 @@ func clear() -> void:
 	_notice.text = ""
 	grid_size = Vector2i.ZERO
 	cursor = {}
-	monitor = Crop.new()
-	_zoom = 0
+	if not keep_framing:
+		monitor = Crop.new()
+		_zoom = 0
 	_glass.uv1_offset = Vector3.ZERO
 	_glass.uv1_scale = Vector3.ONE
 	_seq = 0
@@ -303,7 +312,7 @@ static func _hex_color(value: Variant, fallback: Color) -> Color:
 
 func receive(frame: Dictionary) -> void:
 	if frame.type == "desk.terminal.status":
-		clear()
+		_clear_grid()
 		if str(frame.message).is_empty():
 			return
 		_load_fonts()
@@ -311,11 +320,11 @@ func receive(frame: Dictionary) -> void:
 		_notice.size = size
 		_notice.text = frame.message
 	elif frame.type == "desk.terminal.grid" and frame.seq > _seq:
-		clear()
-		_load_fonts()
-		_seq = frame.seq
 		var cols: int = frame.cols
 		var rows: int = frame.rows
+		_clear_grid(observing_helper and grid_size == Vector2i(cols, rows))
+		_load_fonts()
+		_seq = frame.seq
 		grid_size = Vector2i(cols, rows)
 		# Round up to whole rows. Reserve the side bearings in the texture too,
 		# so even overhanging ink is painted before the glass samples it.
@@ -385,7 +394,27 @@ func receive(frame: Dictionary) -> void:
 		_warm_paint(_generation, _seq)
 
 
-func prompt() -> Vector2i:
+func prompt(rows: int) -> Vector2i:
+	var point := _caret_or_tail()
+	var footer_start := grid_size.y - MAX_FOOTER_ROWS
+	if not observing_helper or rows >= grid_size.y or point.y < footer_start:
+		return point
+	# A detached composer can leave the entire working area above the crop.
+	# Use retained ink, not which row changed last (often just a spinner).
+	var footer_top := point.y
+	for y in range(grid_size.y - 1, -1, -1):
+		if not _lines[y].has_text:
+			continue
+		if y >= footer_start:
+			footer_top = mini(footer_top, y)
+			continue
+		if footer_top - y > MIN_GAP_ROWS and y < grid_size.y - rows:
+			return Vector2i(0, y)
+		break
+	return point
+
+
+func _caret_or_tail() -> Vector2i:
 	if cursor.get("visible", false):
 		var point := Vector2i.ZERO
 		point.x = cursor.x
@@ -416,7 +445,7 @@ func frame_monitor(zoom := 0) -> void:
 	if _zoom > 0:
 		span = BLOCK * (blocks - _zoom)
 		rows = span.y
-	monitor.layout(grid_size, span.min(grid_size), prompt())
+	monitor.layout(grid_size, span.min(grid_size), prompt(rows))
 	var region := source(monitor.window)
 	var extent := Vector2(BLOCK * cell_size) * (rows / float(BLOCK.y))
 	# The pixel-aligned grid origin can put an odd-width line half a pixel left of center.
