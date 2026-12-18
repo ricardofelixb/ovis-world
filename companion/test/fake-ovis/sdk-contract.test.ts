@@ -30,14 +30,33 @@ test("the pinned SDK follows hc events without attaching or providing a token", 
   expect(first.kind).toBe("snapshot");
   expect(first.features).not.toContain("watch");
   host.advance(100);
+  let status;
   for await (const event of stream) {
     if (event.kind === "frame" && event.frame.type === "pane-status") {
-      expect(event.frame).toMatchObject({ pane_id: "p2", agent_status: "done", finish_id: 2 });
+      status = event.frame;
       break;
     }
   }
+  expect(status).toMatchObject({ pane_id: "p2", agent_status: "done", finish_id: 2 });
   expect((await link.client.sessions.list()).find(s => s.paneId === "p2")?.status).toBe("done");
   expect(host.log.frames.filter(f => f.type !== "role")).toEqual([]);
+});
+
+test("a dropped socket needs a fresh snapshot, not a new conversation binding", async () => {
+  await using host = await fixture("reconnect");
+  const link = await host.configure();
+  if (link.state !== "connected") throw new Error(link.state);
+  await using stream = link.client.events();
+  const events = stream[Symbol.asyncIterator]();
+  expect((await events.next()).value.snapshot.panes[0].agent_status).toBe("working");
+  host.advance(150);
+  for await (const event of stream) {
+    expect(event).not.toMatchObject({ kind: "frame", frame: { type: "pane-status" } });
+  }
+  await using reopened = link.client.events();
+  const first = (await reopened[Symbol.asyncIterator]().next()).value;
+  expect(first.snapshot.panes[0]).toMatchObject({ agent_status: "done", finish_id: 1 });
+  expect((await link.client.sessions.list())[0]?.target).toEqual(link.sessions[0]?.target);
 });
 
 test("only a configured credential unlocks the roster and event socket", async () => {
