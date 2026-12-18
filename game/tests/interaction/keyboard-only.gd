@@ -3,6 +3,7 @@ extends SceneTree
 const Desktop = preload("res://core/interaction/desktop.gd")
 const Loader = preload("res://core/world_loader.gd")
 const Card = preload("res://core/settings/graphics_card.gd")
+const Atmosphere = preload("res://worlds/meridian/atmosphere.gd")
 const SessionState = preload("res://core/session.gd")
 var controls: Desktop
 var pad := false
@@ -66,6 +67,35 @@ func _finish() -> void:
 	assert(false, "route did not finish")
 
 
+func _settings(card: Card, room: Node3D, session: SessionState) -> void:
+	var flashes: Array[CheckBox] = []
+	for button: CheckBox in card.find_children("*", "CheckBox", true, false):
+		if button.text == "Reduce flashes":
+			flashes.append(button)
+	assert(flashes.size() == 1 and not session.comfort.values.has("reduce_flashes"), "graphics owns the only flash switch")
+	for picker: OptionButton in card.find_children("*", "OptionButton", true, false):
+		if picker.get_item_text(0).begins_with("Weather:"):
+			picker.item_selected.emit(session.graphics.WEATHER.find(&"rain"))
+	flashes[0].button_pressed = true
+	session.comfort.change("captions", false)
+	var sky := room.get_node("Atmosphere") as Atmosphere
+	sky._process(301)
+	assert(sky.weather.rain == 1 and sky.weather.reduce_flashes and sky.weather.flash == 0)
+	var restored := preload("res://core/settings/presets.gd").new()
+	assert(restored.reduce_flashes and restored.weather == &"rain")
+
+
+func _terminal(session: SessionState, surface: MeshInstance3D) -> void:
+	var key := session.desk_agent_key
+	assert(not key.is_empty() and session.focused_agent_key == key)
+	session.link.receive({"v":1, "type":"desk.terminal.grid", "agent_key":key,
+		"seq":1, "cols":1, "rows":1, "cells":[{"text":"A"}]})
+	var glass := surface.material_override as StandardMaterial3D
+	assert(glass.albedo_texture == session.terminal_view.get_texture())
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	assert(session.focused_agent_key == key and not controls.walk.moving)
+
+
 func _run() -> void:
 	var session := root.get_node("Session") as SessionState
 	var loader := Loader.new()
@@ -73,26 +103,15 @@ func _run() -> void:
 	var card := Card.new()
 	card.hide()
 	root.add_child(card)
-	var real := ResourceLoader.exists("res://worlds/meridian/meridian.tscn")
-	loader.switch_to(&"meridian" if real else &"testbench")
+	loader.switch_to(&"meridian")
 	var room := loader.world
-	var board: Node
-	if real:
-		var binder: Node = loader.get("binder")
-		board = binder.get("board")
-		session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":{}, "agents":{
-			"a":{"key":"a", "name":"A", "attention":"blocked", "needsYou":true},
-			"b":{"key":"b", "name":"B", "attention":"working"}}})
-	else:
-		loader.user.position = Vector3(0, 0, 5.1)
-		var desk := Node3D.new()
-		desk.name = "HeroDesk"
-		room.add_child(desk)
-		desk.position = Vector3(5.2, 0, -3.65)
-		var seat := Camera3D.new()
-		seat.name = "focus_camera"
-		seat.position = Vector3(0, 1.2, 0.65)
-		desk.add_child(seat)
+	var board := loader.binder.board
+	var surface := loader.binder.desk.get_node("monitor_surface") as MeshInstance3D
+	var calls: Array[String] = []
+	board.called.connect(func(key: String) -> void: calls.append(key))
+	session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":{}, "agents":{
+		"a":{"key":"a", "label":"Atlas", "attention":"blocked", "needsYou":true},
+		"b":{"key":"b", "label":"Beryl", "attention":"working"}}})
 	controls = Desktop.new()
 	room.add_child(controls)
 	controls.setup(room, loader.user, card, board)
@@ -111,16 +130,17 @@ func _run() -> void:
 		_press(KEY_ENTER, JOY_BUTTON_A)
 		_finish()
 		assert(controls.walk.seated and controls.pointer.active != null)
+		_terminal(session, surface)
 		_press(KEY_ESCAPE, JOY_BUTTON_B)
 		assert(not controls.walk.seated and not card.visible)
+		assert(session.focused_agent_key.is_empty() and session.terminal_view.grid_size == Vector2i.ZERO)
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 		_press(KEY_ENTER, JOY_BUTTON_A)
 		_finish()
 		assert(loader.user.position.z < -1 and absf(loader.user.position.x) < 0.1)
 		_press(KEY_UP if pad else KEY_DOWN, JOY_BUTTON_DPAD_UP if pad else JOY_BUTTON_DPAD_DOWN)
 		_press(KEY_ENTER, JOY_BUTTON_A)
-		if real:
-			assert(session.desk_agent_key == ("a" if pad else "b"), "board calls the selected agent")
+		assert(session.desk_agent_key == ("a" if pad else "b"), "board calls the selected agent")
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 		_press(KEY_ENTER, JOY_BUTTON_A)
 		_finish()
@@ -131,7 +151,15 @@ func _run() -> void:
 		assert(root.gui_get_focus_owner() is CheckBox)
 		_press(KEY_ESCAPE, JOY_BUTTON_B)
 		assert(not card.visible)
-		print("gamepad" if pad else "keyboard", " desk → leave → board → call → lift → settings → leave; Meridian=", real)
+		print("gamepad" if pad else "keyboard", " desk → leave → board → call → lift → settings → leave; Meridian=", room.scene_file_path.ends_with("meridian.tscn"))
+	assert(calls == ["b", "a"])
+	pad = false
+	card.show()
+	root.gui_release_focus()
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	_settings(card, room, session)
+	assert(calls == ["b", "a"], "settings must not call a board row behind the card")
+	card.hide()
 	for use_pad: bool in [false, true]:
 		pad = use_pad
 		eye.rotation = Vector3.ZERO
@@ -144,6 +172,11 @@ func _run() -> void:
 	_click(eye.unproject_position(floor_point), MOUSE_BUTTON_LEFT)
 	_finish()
 	assert(loader.user.position.distance_to(floor_point) < 0.01)
+	_click(eye.unproject_position(board.global_position), MOUSE_BUTTON_LEFT)
+	_finish()
+	_click(eye.unproject_position(board.to_global(Vector3(0, 0.05, 0))), MOUSE_BUTTON_LEFT)
+	assert(calls == ["b", "a", "b"], "a focused row click calls exactly once")
+	_click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
 	var mouse := InputEventMouseButton.new()
 	mouse.button_index = MOUSE_BUTTON_RIGHT
 	mouse.pressed = true
@@ -157,6 +190,8 @@ func _run() -> void:
 	_click(eye.unproject_position(Vector3(5.2, 1.2, -3.65)), MOUSE_BUTTON_LEFT)
 	_finish()
 	assert(controls.walk.seated)
+	_click(root.size / 2, MOUSE_BUTTON_LEFT)
+	assert(controls.walk.seated and not controls.walk.moving and session.focused_agent_key == "b")
 	_click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
 	assert(not controls.walk.seated and not card.visible)
 	print("mouse settings → leave → click desk → stand")
