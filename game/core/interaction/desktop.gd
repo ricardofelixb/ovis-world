@@ -286,6 +286,14 @@ func _activate() -> void:
 	_go(pointer.current.approach, pointer.current)
 
 
+func _visit(target: Target) -> void:
+	_cancel()
+	_goal = target
+	if not walk.visit(target.approach, target.bounds.get_center()):
+		_cancel()
+		pointer.select(null)
+
+
 func _arrived() -> void:
 	if not _goal:
 		return
@@ -423,8 +431,13 @@ func _handle(event: InputEvent) -> bool:
 			if activate:
 				pointer.activate()
 		elif walk.standing or _aim:
-			pointer.select(_action_target())
-			pointer.activate()
+			var target := _action_target()
+			pointer.select(target)
+			if interact and _aim and not walk.moving and not target.cycle_team.is_valid() \
+				and (not target.identity.is_empty() or target in [_rows, _panel, _lift_panel]):
+				_visit(target)
+			else:
+				pointer.activate()
 		return true
 	if event.is_action_pressed("point"):
 		if pointer.active == _rows:
