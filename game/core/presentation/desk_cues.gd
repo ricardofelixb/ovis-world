@@ -60,7 +60,7 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	_last = agent
 	if not _desk:
 		return
-	var label := str(agent.get("label", "Reading Room")).strip_edges().left(14)
+	var label := str(agent.get("label", "Reading Room")).strip_escapes().strip_edges().left(14)
 	var word := "RECONNECTING" if stale else "AWAY" if inactive else "NEED YOU" if raised else status.to_upper()
 	var card := "%s   /   %s" % [label, word]
 	if _card.text != card:
@@ -74,7 +74,8 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	detail.modulate.a = inscription.modulate.a
 	_vapour.visible = steam
 	_vapour.emitting = steam and not reduced
-	(_desk.get_node("flag") as Node3D).visible = raised
+	# The brass arm rests horizontally about the authored pivot.
+	(_desk.get_node("flag") as Node3D).rotation_degrees.z = 0.0 if raised else -96.0
 	var bulb := _desk.get_node("lamp/Bulb") as SpotLight3D
 	bulb.light_color = Color("ff9c37") if raised else Color("ffdeb9")
 	if not raised or not was_raised or reduced:

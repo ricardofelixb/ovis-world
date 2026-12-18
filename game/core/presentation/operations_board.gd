@@ -27,18 +27,28 @@ var _stories := PackedStringArray()
 
 
 func _ready() -> void:
-	_heading = _text(self, -0.48, 0.50, 0.113, GOLD)
-	_pages = _text(self, 0.68, 0.50, 0.060, PAPER)
-	_ticker = _text(self, 0, -0.565, 0.067, GOLD)
+	_heading = _text(self, -0.57, 0.443, 0.102, GOLD)
+	_pages = _text(self, 0.68, 0.443, 0.065, PAPER)
+	_ticker = _text(self, 0, -0.551, 0.071, GOLD)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color("142327")
 	mat.roughness = 0.57
+	# A dark liner masks the compass between split flaps, never when idle.
+	var liner := MeshInstance3D.new()
+	var back := BoxMesh.new()
+	back.size = Vector3(2.22, 1.142, 0.01)
+	var felt := StandardMaterial3D.new()
+	felt.albedo_color = Color("080e10")
+	back.material = felt
+	liner.mesh = back
+	liner.position = Vector3(0, -0.064, -0.017)
+	add_child(liner)
 	var slat := BoxMesh.new()
 	slat.size = Vector3(2.19, 0.096, 0.014)
 	slat.material = mat
 	for i in PAGE:
 		var leaf := Node3D.new()
-		leaf.position.y = 0.29 - i * PITCH
+		leaf.position.y = 0.263 - i * PITCH
 		add_child(leaf)
 		_leaves.append(leaf)
 		for side: int in [-1, 1]:
@@ -88,6 +98,8 @@ func update(agents: Dictionary, machines: Dictionary, count: int, helpers: int, 
 	_heading.modulate = GOLD.darkened(0.3) if stale else GOLD
 	var recent: Array[Dictionary] = []
 	for agent: Dictionary in agents.values():
+		if agent.get("freshness", "live") != "live":
+			continue
 		if agent.get("attention") == "done" and not agent.get("parentKey") and agent.has("changedAt"):
 			var age: int = now - agent.changedAt
 			if age >= 0 and age < 21600000:
@@ -101,6 +113,8 @@ func update(agents: Dictionary, machines: Dictionary, count: int, helpers: int, 
 		_stories.append("%d HELPER%s AT WORK" % [helpers, "" if helpers == 1 else "S"])
 	news = "   /   ".join(_stories)
 	_ticker.text = "↑ ↓   SELECT     /     ENTER   CALL" if _stories.is_empty() else _stories[floori(now / 5000.0) % _stories.size()]
+	if stale:
+		_ticker.text = "LAST KNOWN STATUS"
 	_ticker.modulate = GOLD.darkened(0.5) if stale else GOLD
 	_render(true)
 
@@ -125,7 +139,7 @@ func _render(animate: bool) -> void:
 		elif a.get("needsYou", false):
 			state = "NEED YOU"
 		var age: int = _now - a.get("changedAt", _now)
-		var values := ["›%02d" % (n + 1) if n == _cursor else "%02d" % (n + 1),
+		var values := ["▶" if n == _cursor else "%02d" % (n + 1),
 			_short(str(a.get("label", "")), 10), _short(str(machine.get("name", pc)), 9), state,
 			_age(age) if a.has("changedAt") else "—"]
 		var changed := false
@@ -133,8 +147,12 @@ func _render(animate: bool) -> void:
 			var label := leaf.get_child(j + 2) as Label3D
 			if j in [1, 2, 3] and label.text != values[j]:
 				changed = true
-			label.text = values[j]
-			var ink := GOLD if j == 0 or (j == 3 and state == "NEED YOU") else MINT if j == 3 else PAPER
+			if label.text != values[j]:
+				label.text = values[j]
+				var width := ThemeDB.fallback_font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
+				var cell: float = [0.17, 0.61, 0.49, 0.42, 0.24][j]
+				label.scale.x = minf(1.0, cell / maxf(0.01, width * label.pixel_size))
+			var ink := GOLD if (j < 2 and n == _cursor) or (j == 3 and state == "NEED YOU") else MINT if j == 3 else PAPER
 			label.modulate = ink.darkened(0.52) if _stale or state == "AWAY" else ink
 		if animate and changed and not _stale and leaf.get_meta(&"key", "") == key:
 			flipped.emit()
@@ -180,10 +198,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		var hit := origin - ray * origin.z / ray.z
 		if absf(hit.x) > 1.1 or absf(hit.y) > 0.61:
 			return
-		if hit.y > 0.4 and hit.x > 0.3:
+		if hit.y > 0.37 and hit.x > 0.3:
 			move(PAGE if hit.x > 0.68 else -PAGE)
 		else:
-			var row := roundi((0.29 - hit.y) / PITCH)
+			var row := roundi((_leaves[0].position.y - hit.y) / PITCH)
 			if row < 0 or row >= PAGE or not _leaves[row].visible:
 				return
 			move(row - _cursor % PAGE)
