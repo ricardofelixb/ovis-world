@@ -19,7 +19,7 @@ tasks:
     description: "VT parse, ack after parse and coalescing"
     verify: "bun test --cwd companion test/terminal"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ovis-integration, terminal]

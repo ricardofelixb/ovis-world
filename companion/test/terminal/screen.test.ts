@@ -35,6 +35,7 @@ test("a 2 MB/s burst skips blocked pictures but never drops bytes or exceeds 30 
   let blocked = true;
   let cells: any[] = [];
   const screen = new TerminalScreen("desk", (m: any) => {
+    if (m.type === "desk.terminal.status") return;
     times.push(performance.now());
     if (m.cells) cells = m.cells;
     else for (const row of m.rows) cells.splice(row.index * 120, 120, ...row.cells);
