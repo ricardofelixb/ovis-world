@@ -178,7 +178,10 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     if (!text) return;
     if (!safe) draft = null;
     if (key === "Enter" && !shift && !alt && !ctrl) {
-      const event = { agent, input_id: id, signal: owner.signal, speak, evidence: speak ? draft?.evidence() : undefined };
+      // Insert can be refused without closing this keyboard session. Don't
+      // capture its digest for Enter while its delivery is still uncertain.
+      const evidence = speak && !Array.from(pending.values()).some(r => r.insert) ? draft?.evidence() : undefined;
+      const event = { agent, input_id: id, signal: owner.signal, speak, evidence };
       draft = undefined;
       const through = next;
       return write({ type: "input", pane_id, text }, ok => {
