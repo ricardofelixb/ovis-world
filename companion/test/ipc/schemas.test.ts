@@ -35,6 +35,13 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   expect(validate({ ...result, first_message: "private" })).toBeFalse();
   expect(validate({ ...result, message_state: "sent" })).toBeFalse();
   expect(validate({ v: 1, type: "hire.result", id: "a", status: "unknown" })).toBeTrue();
+  for (const type of ["desk.terminal.grid", "desk.terminal.rows"]) {
+    const defaults = { fg: 0, bg: 0xffffff, cursor: 0x303446 };
+    expect(validate({ ...frame(type), defaults })).toBeTrue();
+    for (const invalid of [{ fg: -1 }, { bg: 0x1000000 }, { cursor: null }, { cursor: undefined }]) {
+      expect(validate({ ...frame(type), defaults: { ...defaults, ...invalid } })).toBeFalse();
+    }
+  }
   const begin = frame("voice.begin");
   for (const clip_id of [-1, 1.2, 2 ** 32]) expect(validate({ ...begin, clip_id })).toBeFalse();
   expect(validate({ ...begin, input_id: "" })).toBeFalse();
