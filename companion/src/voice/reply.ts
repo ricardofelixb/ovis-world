@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import type { ConversationTurn } from "@ovis/protocol/conversation";
+import type { ConversationResponse, ConversationTurn } from "@ovis/protocol/conversation";
 import { SPEECH_MAX_CHARS, type SpeechVoice } from "@ovis/protocol/speech";
 import type { SessionHandle } from "@ovis/sdk/sessions";
 import type { OvisTransport } from "@ovis/sdk/transport";
@@ -62,6 +62,53 @@ function textOf(turn?: ConversationTurn) {
   return turn?.parts.flatMap(p => p.kind === "text" && !p.failed && p.phase !== "commentary" ? [p.text] : []).join("\n").trim() ?? "";
 }
 
+// The detached watch may replay a preview of the previous turn on subscribe.
+// Snapshot previews belong to one exact file revision (Ovis ReplyPreview).
+function follow(session: SessionHandle, agent: AgentRecord, signal: AbortSignal, scope: AbortController) {
+  let text = "", finished = false, working = agent.attention === "working";
+  let revision: { history_id: string; transcript_bytes: number; expires: number } | undefined;
+  async function watch() {
+    for await (const event of session.events({ role: "observe", signal })) {
+      if (event.kind === "snapshot") {
+        const pane = event.pane;
+        if (pane?.terminal_id !== agent.terminalId || pane.parent_pane_id) return scope.abort();
+        working = pane.agent_status === "working";
+      }
+      if (event.kind === "missed") return scope.abort();
+      if (event.kind !== "frame") continue;
+      const f = event.frame;
+      if (f.type === "pane-exited") return scope.abort();
+      if (f.type === "pane-status") working = f.agent_status === "working";
+      if (f.type !== "conversation-delta" || !agent.capabilities.reply_stream || f.kind === "thinking") continue;
+      const snapshot = f.claude_preview ?? f.codex_preview;
+      if ((f.reset && !f.final) || f.resync) { text = ""; revision = undefined; }
+      if (snapshot) revision = { ...snapshot, expires: performance.now() + 3000 };
+      text = snapshot?.text ?? text + (f.delta ?? "");
+      finished = !!f.final;
+    }
+  }
+  void watch().catch(() => {}).finally(() => { text = ""; finished = false; });
+  return (page: ConversationResponse, answer?: ConversationTurn) => {
+    const last = answer?.parts.at(-1);
+    if (answer?.role === "assistant" && last?.kind === "text" && !last.failed && last.phase !== "commentary" && !working) {
+      return { text: textOf(answer), flush: true, final: true };
+    }
+    if (revision && (revision.history_id !== page.history_id || revision.transcript_bytes !== page.transcript_bytes ||
+        revision.expires <= performance.now())) text = "";
+    return { text: text.trimStart(), flush: finished, final: false };
+  };
+}
+
+function nextSentence(rest: string, flush: boolean) {
+  const boundary = /[.!?。！？]+[”'"’]*(?=\s|$)|\n/u.exec(rest);
+  const end = boundary ? boundary.index + boundary[0].length : flush ? rest.length : 0;
+  if (end > SPEECH_MAX_CHARS || (!end && rest.length > SPEECH_MAX_CHARS)) {
+    const highSurrogate = /[\uD800-\uDBFF]/.test(rest[SPEECH_MAX_CHARS - 1]!);
+    return rest.slice(0, SPEECH_MAX_CHARS - Number(highSurrogate));
+  }
+  return rest.slice(0, end);
+}
+
 // Take the baseline before submit, but start no speech until the targeted
 // receipt. A watch is pane-scoped, not proof that a turn belongs to World.
 export async function prepareReply(session: SessionHandle, host: OvisTransport, agent: AgentRecord,
@@ -75,54 +122,26 @@ export async function prepareReply(session: SessionHandle, host: OvisTransport, 
   return async () => {
     if (owner.aborted) return;
     if (!base || base.source === "scrollback") return fallback();
-    const history = base.history_id;
     const scope = new AbortController();
     const signal = AbortSignal.any([scope.signal, owner, AbortSignal.timeout(300000)]);
-    let preview = "", spoken = "", finished = false, working = agent.attention === "working";
-    async function watch() {
-      for await (const event of session.events({ role: "observe", signal })) {
-        if (event.kind === "snapshot") {
-          if (event.pane?.terminal_id !== agent.terminalId || event.pane.parent_pane_id) return scope.abort();
-          working = event.pane.agent_status === "working";
-        }
-        if (event.kind !== "frame") continue;
-        const f = event.frame;
-        if (f.type === "pane-exited") return scope.abort();
-        if (f.type === "pane-status") working = f.agent_status === "working";
-        if (f.type !== "conversation-delta" || !reply_stream || f.kind === "thinking") continue;
-        const snapshot = f.claude_preview ?? f.codex_preview;
-        if (snapshot && snapshot.history_id !== history) continue;
-        if ((f.reset && !f.final) || f.resync) preview = "";
-        preview = snapshot?.text ?? preview + (f.delta ?? "");
-        finished = !!f.final;
-      }
-    }
-    void watch().catch(() => { preview = ""; });
+    const preview = follow(session, agent, signal, scope);
+    const old = base.turns.findLast(t => t.role === "user");
+    let spoken = "";
     try {
       while (!signal.aborted) {
         const page = await session.read({ prompts: 2, signal });
         if (page.history_id !== base.history_id || page.source !== base.source) return;
         const index = page.turns.findLastIndex(t => t.role === "user");
         const question = page.turns[index];
-        const old = base.turns.findLast(t => t.role === "user");
         if (question && (!old || question.ts !== old.ts || textOf(question) !== textOf(old))) {
           if (textOf(question) !== msg.text.trim() || question.parts.some(p => p.kind !== "text")) return;
-          const answer = page.turns[index + 1];
-          const last = answer?.parts.at(-1);
-          const final = answer?.role === "assistant" && last?.kind === "text" && !last.failed && last.phase !== "commentary" && !working;
-          const text = final ? textOf(answer) : preview.trimStart();
+          const { text, flush, final } = preview(page, page.turns[index + 1]);
           if (text.startsWith(spoken)) {
             while (!signal.aborted) {
-              const rest = text.slice(spoken.length);
-              const boundary = /[.!?。！？]+[”'"’]*(?=\s|$)|\n/u.exec(rest);
-              let end = boundary ? boundary.index + boundary[0].length : final || finished ? rest.length : 0;
-              if (end > SPEECH_MAX_CHARS || (!end && rest.length > SPEECH_MAX_CHARS)) {
-                end = SPEECH_MAX_CHARS;
-                if (/[\uD800-\uDBFF]/.test(rest[end - 1]!)) end--;
-              }
-              if (!end) break;
-              spoken += rest.slice(0, end);
-              const sentence = rest.slice(0, end).trim();
+              const part = nextSentence(text.slice(spoken.length), flush);
+              if (!part) break;
+              spoken += part;
+              const sentence = part.trim();
               if (!sentence) continue;
               const caption = { ...identity, sentence_id: ++nextId, text: sentence };
               send({ ...caption, final: false });
