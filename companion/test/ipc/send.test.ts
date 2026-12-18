@@ -18,6 +18,7 @@ for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "send-er
     const fake = await startFakeOvis(scenario === "helper" ? { runtime: "hc", steps: [
       { at_ms: 0, roster: [{ ...finished, parent_pane_id: "missing" }] },
       { at_ms: 1, roster: [{ ...finished, finish_id: 8 }] },
+      { at_ms: 2, roster: [{ ...finished, conversation: "replacement", finish_id: 9 }] },
     ] } : scenario.startsWith("speech-interrupt") ? "session-switch" : scenario, {
       manualReceipt: scenario === "send-errors" || scenario === "speech-interrupt-pending",
       conversation: () => ({ source: "codex-transcript", history_id: "orbit", turns }),
@@ -93,9 +94,18 @@ for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "send-er
         expect(uploads()).toBeEmpty();
         expect(fake.log.frames.every(f => f.type === "role" ? f.mode === "observe" :
           f.type === "attach" ? !f.keep_size : f.type === "pty-ack")).toBeTrue();
+        fake.advance(2);
+        await until(() => row?.finish?.id === 9);
+        const replacement = { agent_key: row!.key };
+        expect(replacement.agent_key).not.toBe(agent_key);
+        expect(await waitFor("desk.terminal.grid")).toMatchObject(replacement);
+        send("focus.set", replacement);
+        send("terminal.begin", replacement);
+        expect(await waitFor("terminal.state")).toMatchObject({ ...replacement, ready: false, input_id: "" });
+        expect(fake.log.requests.some(r => r.includes("/pane/prompt"))).toBeFalse();
         send("focus.set", { agent_key: null });
-        send("focus.set", { agent_key });
-        send("seen.share", { agent_key, finish: row!.finish });
+        send("focus.set", replacement);
+        send("seen.share", { ...replacement, finish: row!.finish });
         await until(() => fake.log.seen.length > 0);
         expect(fake.log.seen).toEqual([{ ...row!.finish, presented: "new" }]);
         send("bye");
