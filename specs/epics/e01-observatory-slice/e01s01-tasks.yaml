@@ -19,7 +19,7 @@ tasks:
     description: "Godot project skeleton with typed GDScript enforced"
     verify: "tools/godot.sh --headless --path game --quit"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [foundation, tooling]
