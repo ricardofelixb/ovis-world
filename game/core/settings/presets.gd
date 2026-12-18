@@ -12,6 +12,9 @@ const ROWS := {
 }
 const TOGGLES := {"ssao": "Ambient occlusion", "ssil": "Indirect lighting", "ssr": "Reflections", "glow": "Glow"}
 
+const WEATHER := [&"live", &"clear", &"overcast", &"drizzle", &"rain"]
+var weather := &"live"
+var reduce_flashes := false
 var preset := "high"
 var overrides: Dictionary[String, bool] = {}
 var _path: String
@@ -23,6 +26,10 @@ func _init(path := "user://settings.cfg") -> void:
 	if config.load(path) != OK:
 		return
 	select(str(config.get_value("graphics", "preset", preset)))
+	var sky := StringName(str(config.get_value("graphics", "weather", weather)))
+	if sky in WEATHER:
+		weather = sky
+	reduce_flashes = config.get_value("graphics", "reduce_flashes", false) == true
 	for key: String in TOGGLES:
 		var value: Variant = config.get_value("graphics", key, "")
 		if value is bool:
@@ -41,6 +48,8 @@ func save() -> Error:
 	if error not in [OK, ERR_FILE_NOT_FOUND]:
 		return error
 	config.set_value("graphics", "preset", preset)
+	config.set_value("graphics", "weather", weather)
+	config.set_value("graphics", "reduce_flashes", reduce_flashes)
 	for key: String in TOGGLES:
 		config.set_value("graphics", key, overrides.get(key))
 	return config.save(_path)
