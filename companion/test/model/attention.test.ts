@@ -44,7 +44,7 @@ test("a status refresh cannot reopen a seen finish or dismiss an outstanding car
   const fields = { status: "done", finish_epoch: "shift", finish_id: 2 };
   const pending = reduce(world(fields), { kind: "prompt", machineId: "local", paneId: "p1", pending: true, at: 1 }).model;
   const seen = reduce(pending, { kind: "seen", finishes: [pending.agents[key]!.finish!], at: 2 }).model;
-  const refresh = reduce(seen, { kind: "roster", machine: machine([row(fields)]), at: 3 }).model;
+  const refresh = reduce(seen, { kind: "roster", machine: machine([row({ ...fields, labels: { where: "Observatory" } })]), at: 3 }).model;
   expect(refresh.agents[key]).toMatchObject({ attention: "idle", needsYou: true, capabilities: { send: false } });
   const repeat = reduce(refresh, { kind: "frame", machineId: "local", at: 4,
     frame: { type: "pane-status", pane_id: "p1", agent_status: "done", finish_epoch: "shift", finish_id: 2 } }).model;
