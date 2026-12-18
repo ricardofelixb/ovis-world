@@ -11,7 +11,7 @@ var cell_width := 0.0
 var _view: View
 var _suspended := false
 var _fit := false
-var _zoom := 1.0
+var _zoom := 0
 var _footer := 0
 
 
@@ -44,14 +44,14 @@ func toggle() -> void:
 	_suspended = false
 	visible = not visible
 	_fit = false
-	_zoom = 1
+	_zoom = 0
 	_overlay.following = true
 	refresh()
 
 
 func fit() -> void:
 	_fit = not _fit
-	_zoom = 1
+	_zoom = 0
 	_overlay.following = true
 	refresh()
 
@@ -61,7 +61,7 @@ func zoom(direction: int) -> void:
 		_view.frame_monitor(direction)
 		return
 	_fit = false
-	_zoom = clampf(_zoom * pow(1.2, direction), 0.5, 4)
+	_zoom = clampi(_zoom + direction, -4, 8)
 	refresh()
 
 
@@ -125,20 +125,32 @@ func refresh() -> void:
 		return
 	queue_redraw()
 	var grid := _view.grid_size
-	if grid == Vector2i.ZERO or size.x <= 0:
+	var height := size.y - _footer
+	if grid == Vector2i.ZERO or size.x <= 0 or height <= 0:
+		cell_width = 0
 		return
-	var width := size.x / grid.x * _zoom
-	var span := grid if _fit else Vector2i(clampi(roundi(size.x / width), 1, grid.x),
-		clampi(floori((size.y - _footer) / (width * 2)), 1, grid.y))
+	# The frame sets the pitch even when the entire real grid fits inside it.
+	# Leave one cell at each edge for overhanging ink.
+	var zoom_factor := clampf(pow(View.ZOOM_STEP, _zoom), 0.5, 4.0)
+	var columns := _view.framing_cols * View.WIDTH_PADDING / zoom_factor
+	var span := grid
+	if _fit:
+		cell_width = minf(size.x / (grid.x + 2), height / (grid.y * 2))
+	else:
+		cell_width = minf(size.x / columns, height / 2)
+		span = Vector2i(clampi(floori(columns) - 2, 1, grid.x),
+			clampi(floori(height / (cell_width * 2)), 1, grid.y))
 	_overlay.layout(grid, span, _view.prompt())
-	cell_width = minf(size.x / span.x, (size.y - _footer) / (span.y * 2))
 
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), View.PAPER)
-	if _view.grid_size == Vector2i.ZERO:
+	if _view.grid_size == Vector2i.ZERO or cell_width <= 0:
 		return
 	var source := _view.source(window)
+	var pad := _view.cell_size.x
+	source = source.grow_individual(pad if window.position.x == 0 else 0, 0,
+		pad if window.end.x == _view.grid_size.x else 0, 0)
 	var area := size - Vector2(0, _footer)
 	var extent := source.size * (cell_width / _view.cell_size.x)
 	draw_texture_rect_region(_view.get_texture(), Rect2((area - extent) * 0.5, extent), source)
