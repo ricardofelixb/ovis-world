@@ -85,6 +85,52 @@ func test_only_explicit_sit_authorizes_direct_prompt_keys() -> void:
 	session.free()
 
 
+func test_silent_seat_and_explicit_resume_only_on_the_monitor() -> void:
+	_seat()
+	desk.begin()
+	check(not desk.notice.visible, "no banner when sitting down")
+	_key(KEY_V, "v")
+	check(desk.notice.visible and desk.notice.text == "Key not sent", "report a dropped press, not a control prompt")
+	_ready_input()
+	check(not desk.notice.visible, "no instructions on grant")
+	_key(KEY_F11)
+	check(not desk.notice.visible, "fullscreen without a help strip")
+	_key(KEY_ESCAPE)
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+	peer.frames.clear()
+	var camera := Camera3D.new()
+	session.add_child(camera)
+	camera.make_current()
+	var surface := MeshInstance3D.new()
+	surface.mesh = QuadMesh.new()
+	surface.position.z = -3
+	session.add_child(surface)
+	session.terminal_view.mount(surface)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	desk.handle(click)
+	check(peer.frames.is_empty(), "a click outside the panel cannot resume")
+	click.position = camera.unproject_position(surface.global_position)
+	desk.handle(click)
+	check(peer.frames.size() == 2 and str(peer.frames[-1].type) == "terminal.begin", "resume from the glass without submitting")
+	peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":false, "input_id":"", "message":"Terminal is read-only"})
+	check(desk.notice.visible and desk.notice.text == "Terminal is read-only", "only the refusal reason")
+	peer.frames.clear()
+	_ready_input("late")
+	_key(KEY_W, "w")
+	check(peer.frames.is_empty(), "late grant after refusal cannot enable typing")
+	_key(KEY_ENTER)
+	_ready_input("fresh")
+	_key(KEY_W, "w")
+	check(str(peer.frames[-1].get("text")) == "w", "explicit retry enables ordinary typing")
+	peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":false, "input_id":"", "message":"Key not delivered"})
+	_key(KEY_W, "w")
+	check(desk.notice.visible and desk.notice.text == "Key not delivered", "preserve delivery failure after revoke")
+	session.free()
+
+
 func test_only_plain_submit_arms_replies_and_new_input_interrupts() -> void:
 	_seat()
 	session.comfort.values.speak_replies = true
