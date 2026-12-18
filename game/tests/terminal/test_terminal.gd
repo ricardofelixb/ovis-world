@@ -6,7 +6,6 @@ const SessionState = preload("res://core/session.gd")
 func test_reconnect_does_not_restore_a_distant_or_reassigned_desk() -> void:
 	for distant: bool in [true, false]:
 		var session := SessionState.new()
-		(Engine.get_main_loop() as SceneTree).root.add_child(session)
 		session.focus("selected")
 		session.link.state = SessionState.Link.State.RECONNECTING
 		if distant:
