@@ -20,7 +20,7 @@ func test_status_edges_do_not_invent_output() -> void:
 		a.attention = state
 		a.needsYou = state == "blocked"
 		session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":{}, "agents":{"a":a.duplicate()}})
-		check(cues.raised == a.needsYou and cues.steam == (state == "working"), "immediate cues: " + state)
+		check(cues.raised == bool(a.needsYou) and cues.steam == (state == "working"), "immediate cues: " + state)
 		check(cues.pose == ("done-unseen" if state == "done" else state), "map status to mascot")
 		check(cues.intensity == 0, "status isn't terminal activity")
 	check(counts == [1, 0], "notify only on edges")
