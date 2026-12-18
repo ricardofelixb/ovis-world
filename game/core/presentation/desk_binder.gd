@@ -12,6 +12,33 @@ const Idle = preload("res://worlds/meridian/desk/idle_screen.gd")
 const HERO = preload("res://worlds/meridian/desk/hero_desk.tscn")
 const ROOMS := ["Team Room", "Glass Studio", "Library"]
 
+class Hire:
+	var place: Vector2i
+	var machine: String
+	var workspace: String
+	var pane: String
+	var kind: String
+	var expires: int
+	var provisional := ""
+	var terminal := ""
+	var seen := false
+
+	# An old selection can remain away beside its live successor, but two
+	# live rows for one pane are ambiguous. Never choose by roster order.
+	func pane_key(agents: Dictionary) -> String:
+		var candidate := ""
+		for key: String in agents:
+			var row: Dictionary = agents[key]
+			if row.get("machineId") != machine or row.get("paneId") != pane:
+				continue
+			seen = true
+			if row.get("freshness") != "live":
+				continue
+			if not candidate.is_empty():
+				return ""
+			candidate = key
+		return candidate
+
 class Station:
 	var slot: Node3D
 	var desk: Node3D
@@ -31,6 +58,7 @@ var stale := false
 var _next_age := 0
 var _helpers := 0
 var _session: SessionState
+var _hire: Hire
 var _watch: Array = []
 var _signs: Array[Label3D] = []
 
@@ -70,6 +98,89 @@ func mount(session: SessionState, room: Node3D, path := "user://seating.json") -
 	session.mirror.changed.connect(_refresh)
 	session.comfort.changed.connect(_refresh)
 	_refresh()
+
+
+func _can_drive(machine_id: String) -> bool:
+	var machine: Dictionary = _session.mirror.machines.get(machine_id, {})
+	return not machine_id.strip_edges().is_empty() and machine.get("state") == "connected" \
+		and machine.get("freshness") == "live" and machine.get("drive") == true
+
+
+func _live_desk(floor_number: int, desk_number: int) -> bool:
+	return is_inside_tree() and _session and _session.link.state == SessionState.Link.State.READY \
+		and _session.link.host_state == "connected" and not _session.mirror.needs_snapshot \
+		and floor_number >= 1 and floor_number <= seating.floor_count and desk_number >= 1 \
+		and desk_number <= stations.size() and is_instance_valid(stations[desk_number - 1].desk)
+
+
+func vacancy(floor_number: int, desk_number: int) -> Dictionary:
+	if not _live_desk(floor_number, desk_number) or not seating.occupant(floor_number, desk_number).is_empty():
+		return {}
+	var project := seating.room_project(floor_number, desk_number)
+	if project.is_empty():
+		for machine_id: String in _session.mirror.machines:
+			if _can_drive(machine_id):
+				return {"machine_id":"", "workspace_id":""}
+	elif _can_drive(project[0]) and not project[1].strip_edges().is_empty():
+		return {"machine_id":project[0], "workspace_id":project[1]}
+	return {}
+
+
+# The caller correlates confirmation and request ID. Keep only the fields
+# needed to recognize the new lead, never the request or its message.
+func place_hire(floor_number: int, desk_number: int, receipt: Dictionary) -> void:
+	if receipt.get("v") != 1 or receipt.get("type") != "hire.result" or receipt.get("status") != "started":
+		return
+	for field: String in ["machine_id", "workspace_id", "pane_id", "kind"]:
+		var value: Variant = receipt.get(field)
+		if not value is String or str(value).strip_edges().is_empty():
+			return
+	_hire = Hire.new()
+	_hire.place = Vector2i(floor_number, desk_number)
+	_hire.machine = receipt.machine_id
+	_hire.workspace = receipt.workspace_id
+	_hire.pane = receipt.pane_id
+	_hire.kind = receipt.kind
+	_hire.expires = Time.get_ticks_msec() + 30000
+	_refresh()
+
+
+func _hire_key(agents: Dictionary) -> String:
+	# Consume once unless the pane is still arriving or gaining an identity.
+	var hire := _hire
+	_hire = null
+	var place := hire.place
+	var project := seating.room_project(place.x, place.y)
+	if not _live_desk(place.x, place.y) or not _can_drive(hire.machine) or Time.get_ticks_msec() >= hire.expires \
+		or (not project.is_empty() and project != [hire.machine, hire.workspace]):
+		return ""
+	var candidate := hire.pane_key(agents)
+	var occupant := seating.occupant(place.x, place.y)
+	if not occupant.is_empty() and occupant != candidate and occupant != hire.provisional:
+		return ""
+	if candidate.is_empty():
+		if not hire.seen:
+			_hire = hire
+		return ""
+	var lead: Dictionary = agents[candidate]
+	var matched := _match_lead(hire, candidate, lead)
+	return "" if matched == occupant else matched
+
+
+func _match_lead(hire: Hire, key: String, lead: Dictionary) -> String:
+	if lead.get("workspaceId") != hire.workspace or Board._helper(lead) \
+		or (not hire.terminal.is_empty() and lead.get("terminalId") != hire.terminal):
+		return ""
+	# A shell may precede harness detection. Track its identity without moving it.
+	var terminal := key.begins_with("term:")
+	var shell: bool = terminal and not lead.get("agentKind")
+	if not shell and lead.get("agentKind") != hire.kind:
+		return ""
+	if terminal or key.begins_with("selection:"):
+		hire.provisional = key
+		hire.terminal = lead.get("terminalId") if lead.get("terminalId") is String else ""
+		_hire = hire
+	return "" if shell else key
 
 
 func desk_for_agent(key: String) -> Node3D:
@@ -122,7 +233,8 @@ func _refresh() -> void:
 	if not is_inside_tree():
 		return
 	var agents := _session.mirror.agents
-	seating.reconcile(agents)
+	var place_requested := _hire.place if _hire else Vector2i.ZERO
+	seating.reconcile(agents, _hire_key(agents) if _hire else "", place_requested)
 	current_floor = mini(current_floor, seating.floor_count)
 	var link := _session.link
 	stale = link.state == SessionState.Link.State.RECONNECTING or link.host_state == "reconnecting" or _session.mirror.needs_snapshot
@@ -230,6 +342,8 @@ func _received(frame: Dictionary) -> void:
 
 
 func _process(delta: float) -> void:
+	if _hire and Time.get_ticks_msec() >= _hire.expires:
+		_hire = null
 	if Time.get_ticks_msec() >= _next_age and board.visible:
 		_update_board()
 	var camera := get_viewport().get_camera_3d()

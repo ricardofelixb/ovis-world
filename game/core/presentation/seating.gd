@@ -82,7 +82,7 @@ func _save() -> void:
 		push_warning("Could not save seating preferences")
 
 
-func reconcile(agents: Dictionary) -> void:
+func reconcile(agents: Dictionary, hire := "", place := Vector2i.ZERO) -> void:
 	_leads.clear()
 	_helpers.clear()
 	var projects: Dictionary[String, Array] = {}
@@ -100,14 +100,24 @@ func reconcile(agents: Dictionary) -> void:
 		else:
 			var group: Array = _helpers.get_or_add(lead, [])
 			group.append(key)
-	if projects != _projects:
-		_allocate(projects, agents)
+	var slot := _slot(place.x, place.y)
+	# A provisional key may have just left the roster. Never displace a
+	# surviving occupant, even if two identities report the same pane.
+	if not projects.has(hire) or slot < 0 or projects.has(_occupants.get(slot, "")) \
+		or not _compatible(slot, projects[hire]):
+		hire = ""
+	if projects != _projects or not hire.is_empty():
+		_allocate(projects, agents, hire, slot)
 		_save()
 
 
-func _allocate(projects: Dictionary[String, Array], agents: Dictionary) -> void:
+func _compatible(slot: int, project: Array) -> bool:
+	return _rooms.get(slot - slot % ROOM, project) == project
+
+
+func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: String, slot: int) -> void:
 	var capacity := _restore_capacity(projects)
-	_keep_incumbents(projects, agents, capacity)
+	_keep_incumbents(projects, agents, capacity, hire, slot)
 	_restore(_waiting, capacity)
 	_restore(_recent, capacity)
 	_fill_rooms()
@@ -126,7 +136,7 @@ func _restore_capacity(projects: Dictionary[String, Array]) -> int:
 	return capacity
 
 
-func _keep_incumbents(projects: Dictionary[String, Array], agents: Dictionary, capacity: int) -> void:
+func _keep_incumbents(projects: Dictionary[String, Array], agents: Dictionary, capacity: int, hire: String, slot: int) -> void:
 	var previous := _slots
 	var old_projects := _projects
 	for key in old_projects:
@@ -143,6 +153,13 @@ func _keep_incumbents(projects: Dictionary[String, Array], agents: Dictionary, c
 		var row: Dictionary = agents[key]
 		var id: Variant = _identity(key, projects[key], row)
 		_ids[key] = id
+		# A receipt can follow automatic allocation. Move only this lead, before
+		# any saved preferences or simultaneous arrivals can claim its vacancy.
+		if key == hire:
+			_waiting.erase(id)
+			_recent.erase(id)
+			_seat(key, slot)
+			continue
 		# Keep even a temporary desk until its saved floor is in range.
 		var can_restore: bool = _waiting.has(id) and _waiting[id] < capacity
 		if old_projects.get(key) == projects[key] and not can_restore:
@@ -159,8 +176,7 @@ func _restore(preferences: Dictionary, capacity: int) -> void:
 		if slot >= capacity:
 			_waiting[id] = slot
 			continue
-		var start := slot - slot % ROOM
-		if not _occupants.has(slot) and _rooms.get(start, _projects[key]) == _projects[key]:
+		if not _occupants.has(slot) and _compatible(slot, _projects[key]):
 			_seat(key, slot)
 
 
@@ -255,10 +271,23 @@ func _seat(key: String, slot: int) -> void:
 	floor_count = maxi(floor_count, location(key).x)
 
 
-func occupant(floor_number: int, desk_number: int) -> String:
+func _slot(floor_number: int, desk_number: int) -> int:
 	if floor_number < 1 or floor_number > floor_count or desk_number < 1 or desk_number > DESKS:
-		return ""
-	return _occupants.get((floor_number - 1) * DESKS + desk_number - 1, "")
+		return -1
+	return (floor_number - 1) * DESKS + desk_number - 1
+
+
+func occupant(floor_number: int, desk_number: int) -> String:
+	return _occupants.get(_slot(floor_number, desk_number), "")
+
+
+func room_project(floor_number: int, desk_number: int) -> Array[String]:
+	var slot := _slot(floor_number, desk_number)
+	var project: Array[String] = []
+	var start := slot - slot % ROOM
+	if slot >= 0 and _rooms.has(start):
+		project.assign(_rooms[start])
+	return project
 
 
 func location(key: String) -> Vector2i:
