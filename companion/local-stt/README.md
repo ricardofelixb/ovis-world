@@ -1,6 +1,6 @@
 # Optional offline dictation for Linux
 
-Use this Bun module when Ovis transcription isn't configured and the player opts in. It doesn't register a provider, record from a microphone, listen on a port or send messages. The game owns push-to-talk and must show an editable draft for explicit review before sending. Don't log recordings or drafts.
+The companion uses this Bun module for `transcribe_via: "offline"` (the default) and as the local option in `auto`. The module doesn't capture audio or send messages. The game records Ctrl+Shift+Space. The companion inserts only the final transcript into the same ready terminal, without Enter. Review the words in the agent prompt before pressing Enter. Don't log recordings or transcripts.
 
 ## Install once
 
@@ -22,7 +22,7 @@ import { availableLocal, transcribeLocal } from "./companion/local-stt/index";
 - `availableLocal(): boolean` checks for a local executable and readable, nonempty model without starting a process. It doesn't load or rehash the weights.
 - `transcribeLocal(wav: Uint8Array, signal?: AbortSignal): Promise<string>` takes one finished RIFF/WAVE with a 16-byte PCM format chunk and one nonempty data chunk. Use mono, 16 kHz, signed little-endian PCM16. Maximum 60 seconds, 1,920,000 PCM bytes and 1,924,096 bytes total. Finalize the WAV lengths before calling. Extra metadata is stripped. Malformed or oversized input rejects with `Invalid local WAV`.
 - Pass the caller's disconnect or cancel signal. A pre-aborted signal prevents launch. An in-flight abort kills the decoder and rejects with `AbortError`. Each call runs one CLI process, so cancel the previous call before replacing it. The process has a 60-second wall-clock timeout, independent of audio duration.
-- The adapter pipes audio to stdin and returns a nonempty, whitespace-normalized draft from stdout. It discards stderr and doesn't write audio or text files. Whisper detects the language, including English and Spanish, without translation. Short or noisy clips can produce incorrect text. Never treat a draft as a command.
+- The adapter pipes audio to stdin and returns a nonempty, whitespace-normalized transcript from stdout. It discards stderr and doesn't write audio or text files. Whisper detects the language, including English and Spanish, without translation. Short or noisy clips can produce incorrect text. Never treat a transcript as a command.
 - Missing files reject with `Local transcription unavailable`. Decoder failure, timeout or empty output rejects with `Local transcription failed`. Keep manual typing available. There is no automatic network fallback.
 
 ## Verify

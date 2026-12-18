@@ -14,6 +14,16 @@ func _ready() -> void:
 - Source checkout: after `tools/fetch-ovis.sh` and `bun install --cwd companion --frozen-lockfile`, start the desktop project with `tools/godot.sh --path game` once the Session hook above is installed. The editor binary runs `bun --cwd <companion> src/main.ts`. Do not start the companion from a terminal or record its stdout: the private bootstrap pipe carries the one-use token.
 - Export: place `ovis-world-companion` (`.exe` on Windows) next to the game executable. The launcher uses the same pipe and handshake as the editor.
 - Synthetic Linux check: `tools/integration.sh lifecycle` owns its own launcher, isolated config and fake host. It loads Test Bench when present, exercises a live patch and restart, then tests both exit paths. No user config or running Ovis is required.
-- Configured read-only mode: the companion reads `ovis-world/config.json` under the user config directory (`$XDG_CONFIG_HOME` or `~/.config` on Linux). Set `url` and optionally `token_env` naming `OVIS_TOKEN` or `OVIS_DEVICE_TOKEN`. Without valid config, IPC still works but makes no host requests. Discovery uses passive lists and observe events only. It does not attach a terminal or submit actions.
+- Configured discovery: the companion reads `ovis-world/config.json` under the user config directory (`$XDG_CONFIG_HOME` or `~/.config` on Linux). Set `url` and optionally `token_env` naming `OVIS_TOKEN` or `OVIS_DEVICE_TOKEN`. Without valid config, IPC still works but makes no host requests. Discovery uses passive lists and observe events only. It does not attach a terminal or submit actions.
+
+## Focused terminal
+
+`focus.set` starts observation. A deliberate sit sends one `terminal.begin` for the focused `agent_key`. Only a ready `terminal.state` grants a fresh `input_id`. Never persist that ID or reuse it after loss, a switch or reconnect. `terminal.end` releases input without blurring. `focus.set` with null detaches. In either mode `terminal.scroll.lines` is positive for older history, negative for newer and zero for bottom.
+
+Each `terminal.key` names the agent and current grant. Send a named key or a Ctrl/Alt physical ASCII key with empty `text`, otherwise printable Unicode with empty `key`. Never buffer or replay keys. Only plain Enter can request a spoken reply via `speak`. `voice.reply.text.confirm_id` echoes the grant for that reply. `speech.stop` also disarms a pending Enter receipt.
+
+At recording start send `voice.begin` with `agent_key`, `input_id` and a fresh uint32 `clip_id`. Send one binary `voice.clip` with that stream ID, sequence 0, format 1 and up to 60 seconds of mono 16 kHz PCM16 WAV, or `voice.cancel`. No transcript frame is returned. Empty `voice.end.error` confirms insertion, not submission. On failure inspect the terminal, never retry automatically. See [examples](golden.json) and [terminal safety](../../../docs/live-desk.md#native-input).
+
+## Link state
 
 Use `link.state_changed` for transport transitions, `link.status()` for display and `link.received(frame)` for `link.state` updates. `READY` means authenticated IPC, not a populated roster. Read `link.mirror.agents` and `.machines` on `link.mirror.changed` and on initial world bind. Treat them as read-only. Ignore revision comparisons across restarts: a snapshot replaces both dictionaries and may lower `.rev`. A gap sets `.needs_snapshot` until a replacement arrives. On shutdown `launcher.stop()` or removing the launcher from the tree sends `bye`; never do this on world switch.

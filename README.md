@@ -1,6 +1,12 @@
 # ovis-world
 Ovis World, a native 3D desktop office for Ovis
 
+## At the Reading Room desk
+
+Choose an agent on the board, approach the desk and sit down. Watching the terminal doesn't grant input. Once control is ready, type directly in the existing Ovis terminal. **Enter** submits and **Shift+Enter** adds a line. **Ctrl+Shift+Space** records up to 60 seconds of dictation. Review and edit the inserted words in the agent prompt, then press Enter yourself. Escape cancels a take. If delivery is uncertain, check the terminal before trying again.
+
+See [Linux installation and configuration](packaging/linux/README.md), [offline dictation](companion/local-stt/README.md) and [desk safety limits](docs/live-desk.md#native-input).
+
 ## Development
 
 On Linux x86_64, install Git LFS, Bun 1.4.5, curl and unzip. Blender 5.3.0 is for art work. From the repository root:
