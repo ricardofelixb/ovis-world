@@ -50,7 +50,7 @@ test("disconnect kills a running decoder and prevents another launch", async () 
     await Bun.write(import.meta.dir + '/pid', String(process.pid));
     await Bun.sleep(2500);
   `);
-  const pending = transcribeLocal(wav(960_000), controller.signal);
+  const pending = transcribeLocal(wav(60 * 32_000), controller.signal);
   const deadline = Date.now() + 1500;
   while (!Bun.file(pid).size && Date.now() < deadline) await Bun.sleep(5);
   const started = Date.now();
@@ -64,8 +64,8 @@ test("disconnect kills a running decoder and prevents another launch", async () 
   await expect(transcribeLocal(wav(), controller.signal)).rejects.toMatchObject({ name: "AbortError" });
 });
 
-test("only accepts complete mono 16 kHz PCM16 WAVs up to 30 seconds", async () => {
-  const max = 30 * 32_000;
+test("only accepts complete mono 16 kHz PCM16 WAVs up to 60 seconds", async () => {
+  const max = 60 * 32_000;
   const malformed = [Buffer.alloc(0), wav(0), wav(1), wav(max + 2), wav().subarray(0, -2)];
   for (const offset of [0, 4, 8, 12, 16, 20, 22, 24, 28, 32, 34, 36, 40]) {
     const bad = wav();
@@ -105,9 +105,10 @@ test("rejects missing, failed or empty recognition without exposing child output
   expect(availableLocal()).toBe(false);
 });
 
-test("transcribes only the supplied WAV view over stdin with language detection", async () => {
-  const input = wav();
+test("passes the full 60-second WAV view over stdin with language detection", async () => {
+  const input = wav(60 * 32_000);
   input[44] = 123;
+  input[input.length - 1] = 45;
   fakeCli(`
     const args = Bun.argv.slice(2);
     if (args[args.indexOf('-l') + 1] !== 'auto' || !args.includes('-')) process.exit(1);
