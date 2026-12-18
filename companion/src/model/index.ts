@@ -110,29 +110,36 @@ function retainSeen(next: AgentRecord, previous?: AgentRecord) {
   return next;
 }
 
-function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["agents"]): AgentRecord {
-  const { paneId, terminalId, workspaceId, session, target, targetRefusal } = row;
+function identity(machineId: string, row: RosterRow) {
+  const { paneId, session, target, targetRefusal } = row;
   const id = row.conversationId ?? (session?.kind === "id" ? session.value : undefined);
-  const confirmed = id?.trim() && target?.machineId === machine.id && target.paneId === paneId
-    && target.binding.trim() && !targetRefusal ? target : null;
-  const keyKind = confirmed ? "conv" : "term";
-  const key = `${keyKind}:${machine.id}:${confirmed ? id : paneId}`;
+  if (!id?.trim() || target?.machineId !== machineId || target.paneId !== paneId || !target.binding.trim() || targetRefusal) {
+    return { key: `term:${machineId}:${paneId}`, keyKind: "term", label: "Terminal", target: null } as const;
+  }
+  return {
+    key: `conv:${machineId}:${id}`, keyKind: "conv", label: row.label ?? row.agent ?? id,
+    target: { machineId, paneId, binding: target.binding },
+  } as const;
+}
+
+function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["agents"]): AgentRecord {
+  const { paneId, terminalId, workspaceId, targetRefusal } = row;
+  const { key, keyKind, label, target } = identity(machine.id, row);
   const previous = agents[key];
   const same = previous?.freshness === "live" && previous.paneId === paneId && previous.terminalId === terminalId
-    && previous.target?.binding === confirmed?.binding;
+    && previous.target?.binding === target?.binding;
   const pending = row.pendingPrompt ?? (same && previous.pendingPrompt);
   const agent: AgentRecord = {
     key, keyKind,
     machineId: machine.id, workspaceId, paneId, terminalId, agentKind: row.agent,
     species: speciesOf(row.agent, row.provider),
-    label: confirmed ? row.label ?? row.agent ?? id! : "Terminal",
-    target: confirmed && { machineId: machine.id, paneId, binding: confirmed.binding },
+    label, target,
     refusal: targetRefusal && { code: targetRefusal.code, message: targetRefusal.message },
     ...statusOf(row.status, pending, row.turn, row.labels),
     finish: seenFinishBody({ pc: machine.id, pane: paneId, epoch: row.finish_epoch, id: row.finish_id }),
     freshness: "live", parentKey: null, helpers: [],
     capabilities: {
-      send: !!confirmed && !!machine.drive && !pending, view: !!machine.observeAck, seen: true,
+      send: !!target && !!machine.drive && !pending, view: !!machine.observeAck, seen: true,
       speak: !!machine.speechReachable, dictate: !!machine.voiceConfigured,
     },
   };
@@ -163,8 +170,8 @@ function rollup(model: WorldModel, id: string) {
 function unavailable(agent: AgentRecord, awayAt?: number): AgentRecord {
   return {
     ...agent, target: null, parentKey: null, helpers: [], needsYou: false, pendingPrompt: false,
-    ...awayAt === undefined ? { freshness: "stale" as const }
-      : { freshness: "away" as const, awayUntil: awayAt + 5 * 60_000 },
+    freshness: awayAt === undefined ? "stale" : "away",
+    ...(awayAt === undefined ? {} : { awayUntil: awayAt + 5 * 60_000 }),
     capabilities: { send: false, view: false, speak: false, dictate: false, seen: false },
   };
 }
@@ -225,6 +232,24 @@ function update(agent: AgentRecord, machine: MachineRecord, ev: AttentionEvent):
   return retainSeen({ ...agent, ...statusOf(frame.agent_status, agent.pendingPrompt), finish }, agent);
 }
 
+function updateAttention(model: WorldModel, ev: AttentionEvent) {
+  const changed = new Set<string>();
+  for (const agent of Object.values(model.agents)) {
+    const next = update(agent, model.machines[agent.machineId]!, ev);
+    model.agents[agent.key] = next;
+    if (agent.attention !== next.attention) changed.add(agent.machineId);
+  }
+  for (const id of changed) rollup(model, id);
+}
+
+function invalidate(model: WorldModel) {
+  model.needsSnapshot = true;
+  for (const agent of Object.values(model.agents)) model.agents[agent.key] = unavailable(agent);
+  for (const pc of Object.values(model.machines)) {
+    model.machines[pc.id] = { ...pc, drive: false, freshness: "stale", attention: "unknown", workspaces: {} };
+  }
+}
+
 export function reduce(before: WorldModel, ev: OvisEvent): { model: WorldModel; patch: Patch } {
   const gap = ev.baseRev !== undefined && ev.baseRev !== before.rev;
   const model = ev.kind === "snapshot" && !gap ? emptyWorld() : {
@@ -235,23 +260,12 @@ export function reduce(before: WorldModel, ev: OvisEvent): { model: WorldModel; 
     if (agent.awayUntil !== undefined && ev.at >= agent.awayUntil) delete model.agents[agent.key];
   }
   if (gap || ev.kind === "drop" || ev.kind === "missed") {
-    model.needsSnapshot = true;
-    for (const agent of Object.values(model.agents)) model.agents[agent.key] = unavailable(agent);
-    for (const pc of Object.values(model.machines)) {
-      model.machines[pc.id] = { ...pc, drive: false, freshness: "stale", attention: "unknown", workspaces: {} };
-    }
+    invalidate(model);
   } else if (ev.kind === "snapshot") {
     for (const machine of ev.machines) replaceRoster(model, machine, ev.at);
-  } else if (!model.needsSnapshot && ev.kind === "roster") {
-    replaceRoster(model, ev.machine, ev.at);
-  } else if (!model.needsSnapshot && (ev.kind === "seen" || ev.kind === "prompt" || ev.kind === "frame")) {
-    const changed = new Set<string>();
-    for (const agent of Object.values(model.agents)) {
-      const next = update(agent, model.machines[agent.machineId]!, ev);
-      model.agents[agent.key] = next;
-      if (agent.attention !== next.attention) changed.add(agent.machineId);
-    }
-    for (const id of changed) rollup(model, id);
+  } else if (!model.needsSnapshot && ev.kind !== "tick") {
+    if (ev.kind === "roster") replaceRoster(model, ev.machine, ev.at);
+    else updateAttention(model, ev);
   }
   return { model, patch: changes(before, model) };
 }
