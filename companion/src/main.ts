@@ -15,7 +15,10 @@ const seen = config && focusReceipts(config);
 let world = emptyWorld();
 let terminal: ReturnType<typeof focusedTerminal> | undefined;
 const ipc = startIpc((send, signal, blocked, binary) => {
-  if (config) terminal = focusedTerminal(config, send, blocked);
+  if (config) terminal = focusedTerminal(config, frame => {
+    if (frame.type === "terminal.state") card?.sync();
+    send(frame);
+  }, blocked);
   const snapshot = () => send({ type: "world.snapshot", ...world });
   function publish(event: OvisEvent) {
     if (signal.aborted) return;
@@ -23,12 +26,12 @@ const ipc = startIpc((send, signal, blocked, binary) => {
     if (event.kind === "snapshot") for (const machine of event.machines) machine.voiceConfigured = card?.enabled;
     const { model, patch } = reduce(world, event);
     world = model;
-    card?.syncSpeech();
     if (event.kind === "snapshot") snapshot();
     else send({ type: "world.patch", ...patch });
     terminal?.(world);
+    card?.sync();
   }
-  if (config) card = deskCard(config, voice, send, signal, () => world, publish, binary);
+  if (config && terminal) card = deskCard(config, voice, terminal, send, signal, () => world, publish, binary);
   snapshot();
   void discover(signal, publish, state => send({ type: "link.state", state }), undefined, config);
   const clock = setInterval(() => {
@@ -43,7 +46,7 @@ const ipc = startIpc((send, signal, blocked, binary) => {
 }, key => {
   terminal?.(world, key);
   card?.focus(key);
-}, (key, finish) => seen?.(world.agents[key], finish), msg => card?.action(msg), msg => terminal?.action(msg));
+}, (key, finish) => seen?.(world.agents[key], finish), msg => card?.action(msg));
 process.stdout.write(`OVIS_WORLD_IPC 1 ${ipc.port} ${ipc.token}\n`);
 await ipc.closed;
 process.exit(0);

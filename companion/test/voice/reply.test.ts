@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createHttpTransport, createNativeClient } from "@ovis/sdk/core";
 import { emptyWorld, reduce, type RosterRow } from "../../src/model";
-import { prepareReply } from "../../src/voice/reply";
+import { followReply } from "../../src/voice/reply";
 import { machine, row } from "../model/roster";
 import { startFakeOvis } from "../fake-ovis";
 import { speech } from "../fake-ovis/voice";
@@ -16,7 +16,7 @@ async function fixture(stream: boolean, unavailable = false, kind = stream ? "co
   const turns = [turn("user", "Sky?", "1"), turn("assistant", "Old reply.", "2")];
   const captions: Record<string, unknown>[] = [], packets: Buffer[] = [], requests: string[] = [];
   const fake = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster: [{ pane: "p1", conversation: "orbit", status: "idle" }] }] }, {
-    conversation: () => ({ source: "pi-transcript", history_id: "orbit", transcript_bytes: turns.length * 100, turns }),
+    conversation: () => ({ source: stream ? "codex-transcript" : "pi-transcript", history_id: "orbit", turns, transcript_bytes: turns.length * 100 }),
     async speak(request) {
       const { text, voice } = await request.json() as { text: string; voice: string };
       requests.push(text);
@@ -27,9 +27,12 @@ async function fixture(stream: boolean, unavailable = false, kind = stream ? "co
   const transport = createHttpTransport({ url: fake.url });
   const session = createNativeClient({ transport }, "local").sessions.get("p1");
   const agent = project({ agent: kind })!;
-  const begin = await prepareReply(session, transport, agent, { text: "Sky?", confirm_id: "one" }, owner.signal,
-    frame => captions.push(frame), packet => packets.push(packet));
-  return { turns, captions, packets, requests, fake, begin, async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
+  const before = await session.read({ prompts: 2 });
+  const begin = (evidence = true) => followReply(session, transport, {
+    agent, input_id: "one", signal: owner.signal, speak: true,
+    evidence: evidence ? { before, matches: text => text === "Sky?" } : undefined,
+  }, frame => captions.push(frame), packet => packets.push(packet));
+  return { before, turns, captions, packets, requests, fake, begin, async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
 }
 
 test("a repeated World prompt speaks only its new final answer, in bounded sentences", async () => {
@@ -54,7 +57,10 @@ test("a watch streams complete sentences without replaying reset, thought or fin
   f.fake.emit({ ...base, kind: "thinking", delta: "Private." });
   f.fake.emit({ ...base, delta: "Draft" });
   f.fake.emit({ ...base, reset: true });
-  f.fake.emit({ ...base, delta: "First. Second" });
+  f.fake.emit({ ...base, delta: "Someone else's unbound answer." });
+  await Bun.sleep(180);
+  expect(f.requests).toBeEmpty();
+  f.fake.emit({ ...base, codex_preview: { history_id: "orbit", transcript_bytes: 300, text: "First. Second" } });
   for (let n = 0; n < 100 && !f.requests.length; n++) await Bun.sleep(5);
   expect(f.requests).toEqual(["First."]);
   f.fake.emit({ ...base, reset: true, final: true });
@@ -91,11 +97,29 @@ test("speech errors retain the caption; a later user's reply is never ours", asy
   expect(other.requests).toBeEmpty();
 });
 
-test("a successful send without a reader only shows the terminal hint", async () => {
+test("native input without a reader leaves the reply on the terminal", async () => {
   await using f = await fixture(false, false, "unknown");
   await f.begin();
-  expect(f.captions).toMatchObject([{ text: "Read the reply on the terminal", final: true }]);
+  expect(f.captions).toBeEmpty();
   expect(f.requests).toBeEmpty();
+});
+
+test("missing evidence, changed history and intervening or repeated turns never authorize playback", async () => {
+  for (const why of ["unconfirmed", "replaced", "intervening", "later", "duplicate", "whitespace", "split", "changed-history", "duplicate-base"]) {
+    await using f = await fixture(false);
+    if (why === "changed-history") f.before.history_id = "earlier";
+    if (why === "duplicate-base") f.before.turns.unshift(...f.before.turns);
+    if (why === "replaced") f.turns.splice(0, 2);
+    if (why === "intervening") f.turns.push(turn("user", "Other", "3"));
+    const question = turn("user", why === "whitespace" ? " Sky?" : "Sky?", why === "duplicate" ? "1" : "4");
+    if (why === "split") question.parts.push({ kind: "text", text: "" });
+    f.turns.push(question);
+    if (why === "later") f.turns.push(turn("user", "Sky?", "5"));
+    f.turns.push(turn("assistant", "Not ours.", "6"));
+    await f.begin(why !== "unconfirmed");
+    expect(f.requests).toBeEmpty();
+    expect(f.captions).toBeEmpty();
+  }
 });
 
 test("no reply capability for helpers, work runners or agents without a reader", () => {

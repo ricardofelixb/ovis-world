@@ -56,7 +56,7 @@ case ${1:-all} in
     send)
         tools/godot-test.sh game/tests/voice
         tools/godot-test.sh game/tests/cards
-        bun test --cwd companion test/voice test/ovis/send.test.ts test/ipc/schemas.test.ts
+        bun test --cwd companion test/voice test/ovis/send.test.ts test/ipc/schemas.test.ts test/ipc/server.test.ts
         tools/integration.sh send-errors unconfirmed-identity prompt-card session-switch
         ;;
     game) check_game ;;

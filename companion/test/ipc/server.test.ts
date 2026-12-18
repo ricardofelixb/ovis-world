@@ -37,6 +37,38 @@ test("only the first authenticated v1 peer can open the host, resync and shut do
   expect([opens, closes]).toEqual([1, 1]);
 });
 
+test("only focused, complete native commands reach the input path; binary clips stay capped at 60s", async () => {
+  const actions: unknown[] = [];
+  const server = startIpc(() => () => {}, undefined, undefined, msg => actions.push(msg));
+  const { ws, messages, closed } = dial(server.port, server.token);
+  while (!messages.length) await Bun.sleep(2);
+  const send = (type: string, data = {}) => ws.send(JSON.stringify({ v: 1, agent_key: "a", type, ...data }));
+  const fields = { key: "Enter", input_id: "id", text: "", shift: true, ctrl: false, alt: false, speak: false };
+  send("terminal.begin");
+  send("focus.set");
+  send("terminal.begin", { agent_key: "b" });
+  send("terminal.begin");
+  send("terminal.key", { ...fields, shift: 1 });
+  send("terminal.key", { ...fields, speak: null });
+  send("terminal.key", fields);
+  send("terminal.scroll", { lines: -0.5 });
+  send("terminal.scroll", { lines: 0 });
+  send("voice.begin", { clip_id: 2 ** 32, input_id: "id" });
+  send("voice.begin", { clip_id: 2 });
+  send("voice.begin", { clip_id: 2, input_id: "id" });
+  send("terminal.end");
+  send("focus.set", { agent_key: null });
+  send("terminal.key", fields);
+  send("send.confirmed", { text: "obsolete" });
+  const packet = Buffer.alloc(62 + 60 * 32000);
+  packet.set(await Bun.file(import.meta.dir + "/../voice/ready.wav").bytes(), 16);
+  packet.writeUInt32LE(1); packet.writeUInt32LE(2, 4); packet.writeUInt32LE(1, 12);
+  packet.writeUInt32LE(packet.length - 24, 20); packet.writeUInt32LE(packet.length - 60, 56);
+  ws.send(packet);
+  await closed;
+  expect(actions).toEqual(["terminal.begin", "terminal.key", "terminal.scroll", "voice.begin", "terminal.end"].map(type => expect.objectContaining({ type })));
+});
+
 test("major mismatch reports incompatible without opening Ovis", async () => {
   let opened = false;
   const server = startIpc(() => { opened = true; return () => {}; });

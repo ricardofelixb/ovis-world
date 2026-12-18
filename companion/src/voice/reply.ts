@@ -1,5 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
-import type { ConversationResponse, ConversationTurn } from "@ovis/protocol/conversation";
+import { awaitingCodexReply, awaitingClaudeReply, PREVIEW_REPLAY_MS, type ConversationResponse, type ConversationTurn } from "@ovis/protocol/conversation";
+import { isDeepStrictEqual } from "node:util";
+import type { NativeEnter } from "../terminal/input";
 import { SPEECH_MAX_CHARS, type SpeechVoice } from "@ovis/protocol/speech";
 import type { SessionHandle } from "@ovis/sdk/sessions";
 import type { OvisTransport } from "@ovis/sdk/transport";
@@ -62,40 +64,41 @@ function textOf(turn?: ConversationTurn) {
   return turn?.parts.flatMap(p => p.kind === "text" && !p.failed && p.phase !== "commentary" ? [p.text] : []).join("\n").trim() ?? "";
 }
 
-// The detached watch may replay a preview of the previous turn on subscribe.
-// Snapshot previews belong to one exact file revision (Ovis ReplyPreview).
+// A watch can replay an old preview on subscribe. A bare pane delta has no
+// transcript identity, even after receiving a valid snapshot.
 function follow(session: SessionHandle, agent: AgentRecord, signal: AbortSignal, scope: AbortController) {
-  let text = "", finished = false, working = agent.attention === "working";
-  let revision: { history_id: string; transcript_bytes: number; expires: number } | undefined;
+  let preview: { source: string; history_id: string; transcript_bytes: number; text: string; expires: number } | undefined;
+  let working = agent.attention === "working";
   async function watch() {
     for await (const event of session.events({ role: "observe", signal })) {
       if (event.kind === "snapshot") {
         const pane = event.pane;
-        if (pane?.terminal_id !== agent.terminalId || pane.parent_pane_id) return scope.abort();
+        if (pane?.terminal_id !== agent.terminalId || pane.parent_pane_id) return;
         working = pane.agent_status === "working";
       }
-      if (event.kind === "missed") return scope.abort();
+      if (event.kind === "missed") return;
       if (event.kind !== "frame") continue;
       const f = event.frame;
-      if (f.type === "pane-exited") return scope.abort();
+      if (f.type === "pane-exited") return;
       if (f.type === "pane-status") working = f.agent_status === "working";
       if (f.type !== "conversation-delta" || !agent.capabilities.reply_stream || f.kind === "thinking") continue;
       const snapshot = f.claude_preview ?? f.codex_preview;
-      if ((f.reset && !f.final) || f.resync) { text = ""; revision = undefined; }
-      if (snapshot) revision = { ...snapshot, expires: performance.now() + 3000 };
-      text = snapshot?.text ?? text + (f.delta ?? "");
-      finished = !!f.final;
+      if (f.reset || f.resync) preview = undefined;
+      if (snapshot) preview = { ...snapshot, source: f.claude_preview ? "claude-transcript" : "codex-transcript",
+        expires: performance.now() + 3 * PREVIEW_REPLAY_MS };
     }
   }
-  void watch().catch(() => {}).finally(() => { text = ""; finished = false; });
+  void watch().then(() => scope.abort(), () => scope.abort());
   return (page: ConversationResponse, answer?: ConversationTurn) => {
     const last = answer?.parts.at(-1);
     if (answer?.role === "assistant" && last?.kind === "text" && !last.failed && last.phase !== "commentary" && !working) {
-      return { text: textOf(answer), flush: true, final: true };
+      return { text: textOf(answer), final: true };
     }
-    if (revision && (revision.history_id !== page.history_id || revision.transcript_bytes !== page.transcript_bytes ||
-        revision.expires <= performance.now())) text = "";
-    return { text: text.trimStart(), flush: finished, final: false };
+    const awaiting = page.source === "claude-transcript" ? awaitingClaudeReply : awaitingCodexReply;
+    const text = preview && preview.source === page.source && preview.history_id === page.history_id &&
+      page.transcript_bytes !== undefined && page.transcript_bytes === preview.transcript_bytes &&
+      performance.now() < preview.expires && awaiting(page.turns.at(-1)) ? preview.text.trimStart() : "";
+    return { text, final: false };
   };
 }
 
@@ -109,53 +112,65 @@ function nextSentence(rest: string, flush: boolean) {
   return rest.slice(0, end);
 }
 
-// Take the baseline before submit, but start no speech until the targeted
-// receipt. A watch is pane-scoped, not proof that a turn belongs to World.
-export async function prepareReply(session: SessionHandle, host: OvisTransport, agent: AgentRecord,
-  msg: { text: string; confirm_id: string }, owner: AbortSignal, send: Send, binary: (p: Buffer) => void) {
-  const { reply_stream, reply_final } = agent.capabilities;
-  if (agent.helper || agent.parentKey) return async () => {};
-  const base = (reply_stream || reply_final) && await session.read({ prompts: 2,
-    signal: AbortSignal.any([owner, AbortSignal.timeout(1800)]) }).catch(() => null);
-  const identity = { type: "voice.reply.text", agent_key: agent.key, confirm_id: msg.confirm_id };
-  const fallback = () => send({ ...identity, sentence_id: ++nextId, text: "Read the reply on the terminal", final: true });
-  return async () => {
-    if (owner.aborted) return;
-    if (!base || base.source === "scrollback") return fallback();
-    const scope = new AbortController();
-    const signal = AbortSignal.any([scope.signal, owner, AbortSignal.timeout(300000)]);
-    const preview = follow(session, agent, signal, scope);
-    const old = base.turns.findLast(t => t.role === "user");
-    let spoken = "";
-    try {
-      while (!signal.aborted) {
-        const page = await session.read({ prompts: 2, signal });
-        if (page.history_id !== base.history_id || page.source !== base.source) return;
-        const index = page.turns.findLastIndex(t => t.role === "user");
-        const question = page.turns[index];
-        if (question && (!old || question.ts !== old.ts || textOf(question) !== textOf(old))) {
-          if (textOf(question) !== msg.text.trim() || question.parts.some(p => p.kind !== "text")) return;
-          const { text, flush, final } = preview(page, page.turns[index + 1]);
-          if (text.startsWith(spoken)) {
-            while (!signal.aborted) {
-              const part = nextSentence(text.slice(spoken.length), flush);
-              if (!part) break;
-              spoken += part;
-              const sentence = part.trim();
-              if (!sentence) continue;
-              const caption = { ...identity, sentence_id: ++nextId, text: sentence };
-              send({ ...caption, final: false });
-              let error = "";
-              try { await speak(host, signal, voices[agent.species], sentence, caption.sentence_id, binary); }
-              catch { error = "Voice unavailable"; }
-              if (!signal.aborted) send({ ...caption, final: true, error });
-            }
-          }
-          if (final) return;
-        }
-        await delay(reply_stream ? 100 : 250, undefined, { signal });
-      }
-    } catch { /* Lost interest or transcript: never retry the submit. */ }
-    finally { scope.abort(); }
+// The transport reports accepted bytes, not a conversation receipt. Keep the
+// previous user turn in view: a matching *last* question alone isn't evidence.
+function attribution({ before, matches }: NonNullable<NativeEnter["evidence"]>) {
+  if (!before.history_id || before.unavailable || before.source === "scrollback") return;
+  const old = before.turns.findLast(t => t.role === "user");
+  const anchors = (page: ConversationResponse) => page.turns.filter(t => t.role === "user" && t.ts === old?.ts);
+  if (old ? !old.ts || anchors(before).length !== 1 : before.turns.length || before.cursor) return;
+  let confirmed: ConversationTurn | undefined;
+  return (page: ConversationResponse) => {
+    if (page.unavailable || page.history_id !== before.history_id || page.source !== before.source) return;
+    const anchor = old ? page.turns.findIndex(t => isDeepStrictEqual(t, old)) : -1;
+    if (old ? anchor < 0 || anchors(page).length !== 1 : page.cursor) return;
+    const tail = page.turns.slice(anchor + 1);
+    const index = tail.findIndex(t => t.role === "user");
+    const question = tail[index];
+    if (!question) return confirmed ? undefined : { waiting: true } as const;
+    const part = question.parts[0];
+    if (!question.ts || (!old && index !== 0) || tail.length > index + 2 || tail[index + 1]?.role === "user" ||
+      question.parts.length !== 1 || part?.kind !== "text" || part.failed || !matches(part.text) ||
+      (confirmed && !isDeepStrictEqual(confirmed, question))) return;
+    confirmed = question;
+    return { waiting: false, answer: tail[index + 1] } as const;
   };
+}
+
+export async function followReply(session: SessionHandle, host: OvisTransport,
+  { agent, evidence, input_id, signal: owner, speak: requested }: NativeEnter, send: Send, binary: (p: Buffer) => void) {
+  const { reply_stream, reply_final } = agent.capabilities;
+  if (!requested || !evidence || owner.aborted || agent.helper || agent.parentKey || !(reply_stream || reply_final)) return;
+  const match = attribution(evidence);
+  if (!match) return;
+  const identity = { type: "voice.reply.text", agent_key: agent.key, confirm_id: input_id };
+  const scope = new AbortController();
+  const signal = AbortSignal.any([scope.signal, owner, AbortSignal.timeout(300000)]);
+  const preview = follow(session, agent, signal, scope);
+  let spoken = "";
+  try {
+    while (!signal.aborted) {
+      const page = await session.read({ prompts: 2, signal });
+      const turn = match(page);
+      if (!turn || signal.aborted) return;
+      const { text, final } = turn.waiting ? { text: "", final: false } : preview(page, turn.answer);
+      if (text && !text.startsWith(spoken)) return;
+      while (!signal.aborted) {
+        const part = nextSentence(text.slice(spoken.length), final);
+        if (!part) break;
+        spoken += part;
+        const sentence = part.trim();
+        if (!sentence) continue;
+        const caption = { ...identity, sentence_id: ++nextId, text: sentence };
+        send({ ...caption, final: false });
+        let error = "";
+        try { await speak(host, signal, voices[agent.species], sentence, caption.sentence_id, binary); }
+        catch { error = "Voice unavailable"; }
+        if (!signal.aborted) send({ ...caption, final: true, error });
+      }
+      if (final) return;
+      await delay(reply_stream ? 100 : 250, undefined, { signal });
+    }
+  } catch { /* Lost interest or transcript: no replay. */ }
+  finally { scope.abort(); }
 }

@@ -1,94 +1,135 @@
 import { setTimeout as delay } from "node:timers/promises";
-import type { Send, startIpc } from "./server";
-import type { OvisEvent, WorldModel } from "../model";
-import { prepareReply } from "../voice/reply";
-import { confirmedSender } from "../ovis/send";
+import { createHttpTransport, createNativeClient, type HttpTransportOptions } from "@ovis/sdk/core";
+import type { DeskAction, Send } from "./server";
+import type { AgentRecord, OvisEvent, WorldModel } from "../model";
+import type { focusedTerminal } from "../terminal/focus";
+import { followReply } from "../voice/reply";
 import { dictation, type VoiceConfig } from "../voice/dictation";
 
-export function deskCard(config: Parameters<typeof confirmedSender>[0], voiceConfig: VoiceConfig,
+type Take = Extract<DeskAction, { type: "voice.begin" }> & { processing: boolean };
+
+export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig, terminal: ReturnType<typeof focusedTerminal>,
   send: Send, signal: AbortSignal, world: () => WorldModel, publish: (event: OvisEvent) => void, binary: (packet: Buffer) => void) {
-  const sender = confirmedSender(config, signal);
+  const transport = createHttpTransport(config);
+  const session = (agent: AgentRecord) => createNativeClient({ transport }, agent.machineId).sessions.get(agent.paneId);
   let voice: Awaited<ReturnType<typeof dictation>> | undefined;
-  function syncVoice() {
-    publish({ kind: "voice", at: Math.floor(performance.now()), enabled: !!voice && !voice.reason });
-  }
-  const ready = dictation(voiceConfig, send).then(value => {
-    voice = value;
-    if (Object.keys(world().agents).length) syncVoice();
-    return value;
-  });
-  let speech = new AbortController();
-  let binding = "";
-  function stopSpeech() {
-    speech.abort();
-    speech = new AbortController();
-    binding = "";
-  }
+  let take: Take | undefined;
+  const clips = new Set<number>();
+  let speech: AbortController | undefined;
+  let pendingEnters = 0;
   let focused = "";
   let scope: AbortController | undefined;
   const current = () => world().agents[focused];
-  signal.addEventListener("abort", () => voice?.cancel(), { once: true });
+  void dictation(voiceConfig, send).then(value => {
+    voice = value;
+    if (Object.keys(world().agents).length) publish({ kind: "voice", at: Math.floor(performance.now()), enabled: !value.reason });
+  });
 
-  // Only inspect the focused pane. Don't put prompt text or restored input in
-  // roster snapshots, or retain either after the focus changes.
-  async function watch(agent_key: string, owner: AbortSignal) {
-    const voice = await ready;
+  // The binary frame names only a clip. Never infer its destination from the
+  // current focus, even when the same desk has been selected again.
+  function valid({ agent_key, input_id }: Take) {
+    const a = current();
+    return !signal.aborted && focused === agent_key && terminal.inputId(agent_key) === input_id &&
+      a?.freshness === "live" && !a.helper && !a.parentKey && !a.pendingPrompt && a.attention !== "blocked";
+  }
+  function cancel() {
+    take = undefined;
+    voice?.cancel();
+  }
+  function stop() {
+    speech?.abort();
+    speech = undefined;
+  }
+  function sync() {
+    if (take && !valid(take)) {
+      if (take.processing) send({ type: "voice.end", clip_id: take.clip_id, error: "Terminal changed. Check the prompt." });
+      cancel();
+    }
+    if (!terminal.inputId(focused)) {
+      pendingEnters = 0;
+      stop();
+    } else if (current()?.pendingPrompt || current()?.attention === "blocked") stop();
+  }
+  signal.addEventListener("abort", () => { cancel(); stop(); }, { once: true });
+
+  // Publish only whether an approval is pending. Prompt and held input text
+  // stay on the host; insertion does its own fresh check, not this polling one.
+  async function watch(owner: AbortSignal) {
     while (!owner.aborted) {
       const agent = current();
       if (!agent || agent.freshness !== "live" || agent.helper) return;
-      const state = await sender.card(agent, AbortSignal.any([owner, AbortSignal.timeout(4000)]))
-        .catch(() => ({ reason: "Couldn't check for a prompt", pending: agent.pendingPrompt, question: "", options: [] }));
+      const state = await session(agent).prompt({ signal: AbortSignal.any([owner, AbortSignal.timeout(4000)]) }).catch(() => null);
       const now = current();
-      if (owner.aborted || !now || now.freshness !== "live" || now.terminalId !== agent.terminalId || now.target?.binding !== agent.target?.binding) return;
-      if (state.pending !== now.pendingPrompt) publish({ kind: "prompt", at: Math.floor(performance.now()),
-        machineId: agent.machineId, paneId: agent.paneId, pending: state.pending });
-      if (state.pending) voice.cancel();
-      send({ type: "card.state", agent_key, ...state, voice: voice.reason });
+      if (owner.aborted || !now || now.freshness !== "live" || now.terminalId !== agent.terminalId ||
+        now.paneId !== agent.paneId || now.target?.binding !== agent.target?.binding) return;
+      if (state && !!state.prompt !== now.pendingPrompt) publish({ kind: "prompt", at: Math.floor(performance.now()),
+        machineId: agent.machineId, paneId: agent.paneId, pending: !!state.prompt });
       await delay(1000, undefined, { signal: owner }).catch(() => {});
     }
   }
 
   function focus(key: string | null) {
-    stopSpeech();
+    if ((key ?? "") === focused) return;
+    stop();
+    pendingEnters = 0;
     scope?.abort();
-    voice?.cancel();
+    cancel();
     focused = key ?? "";
     if (!key) return;
     scope = new AbortController();
-    void watch(key, AbortSignal.any([signal, scope.signal]));
+    void watch(AbortSignal.any([signal, scope.signal]));
   }
-  const action: NonNullable<Parameters<typeof startIpc>[3]> = msg => {
-    if (msg.type === "voice.cancel") voice?.cancel();
-    else if (msg.type === "voice.clip") {
-      const agent = current();
-      if (voice && !voice.reason && agent?.freshness === "live" && !agent.pendingPrompt && !agent.helper) void voice.take(msg.id, msg.wav);
-      else send({ type: "voice.end", clip_id: msg.id, error: voice?.reason || "Couldn't transcribe that" });
-    } else if (msg.type === "speech.stop") {
-      if (msg.agent_key === focused) stopSpeech();
-    } else if (msg.type === "send.confirmed") {
-      const selection = scope;
-      // A stop during preflight also disarms the eventual receipt. Never
-      // pass this signal to the send itself.
-      let playback = speech.signal;
-      let begin: Awaited<ReturnType<typeof prepareReply>> | undefined;
-      void sender.confirm(msg, () => selection === scope ? current() : undefined, async (agent, session, host) => {
-        if (selection !== scope || !selection || playback.aborted) return;
-        stopSpeech();
-        if (msg.speak !== true) return;
-        playback = speech.signal;
-        binding = msg.target_binding;
-        begin = await prepareReply(session, host, agent, msg,
-          AbortSignal.any([signal, selection.signal, playback]), send, binary);
-      }).then(result => {
-        if (!result) return;
-        send(result);
-        if (result.outcome === "sent" && selection === scope && !playback.aborted) void begin?.();
-      });
-    }
+
+  terminal.onEnter = event => {
+    if (event.signal.aborted || event.agent.key !== focused || terminal.inputId(focused) !== event.input_id || !pendingEnters) return;
+    pendingEnters--;
+    if (!speech || !event.evidence || !event.speak) return;
+    const owner = AbortSignal.any([signal, speech.signal, event.signal]);
+    void followReply(session(event.agent), transport, { ...event, signal: owner }, send, binary);
   };
-  function syncSpeech() {
-    const agent = current();
-    if (binding && (!agent || agent.freshness !== "live" || agent.helper || agent.target?.binding !== binding)) stopSpeech();
+  function action(msg: DeskAction) {
+    switch (msg.type) {
+      case "voice.cancel": return cancel();
+      case "voice.begin": {
+        const { clip_id, agent_key, input_id } = msg;
+        if (clips.has(clip_id)) return;
+        clips.add(clip_id);
+        cancel();
+        const next: Take = { type: msg.type, clip_id, agent_key, input_id, processing: false };
+        if (valid(next)) {
+          stop();
+          take = next;
+        }
+        return;
+      }
+      case "voice.clip": {
+        // A late begin must not retroactively authorize an orphaned clip.
+        clips.add(msg.id);
+        const bound = take;
+        if (bound?.processing && bound.clip_id === msg.id) return;
+        if (!bound || bound.clip_id !== msg.id || !valid(bound) || !voice || voice.reason) {
+          if (bound?.clip_id === msg.id) cancel();
+          return send({ type: "voice.end", clip_id: msg.id, error: voice?.reason || "No active recording for this terminal." });
+        }
+        bound.processing = true;
+        void voice.take(msg.id, msg.wav, async (text, owner) => take === bound && valid(bound) &&
+          terminal.insert(bound.agent_key, bound.input_id, text, owner)).finally(() => { if (take === bound) take = undefined; });
+        return;
+      }
+      case "speech.stop": return stop();
+      case "terminal.key":
+        // A racing Enter must neither submit the insertion nor queue behind it.
+        if (take) return;
+        // Arm *before* dispatch, never wait for a transcript on the keyboard
+        // path. A stop before the receipt, or overlapping Enters, stays silent.
+        if (msg.key === "Enter" && !msg.text && !msg.shift && !msg.ctrl && !msg.alt && terminal.inputId(msg.agent_key) === msg.input_id) {
+          stop();
+          pendingEnters++;
+          if (pendingEnters === 1 && msg.speak) speech = new AbortController();
+        }
+        break;
+    }
+    terminal.action(msg);
   }
-  return { focus, action, syncSpeech, get enabled() { return !!voice && !voice.reason; } };
+  return { focus, action, sync, get enabled() { return !!voice && !voice.reason; } };
 }
