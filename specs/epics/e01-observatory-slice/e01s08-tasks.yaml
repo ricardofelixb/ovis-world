@@ -27,7 +27,7 @@ tasks:
     description: "Asset budgets enforced"
     verify: "tools/assets-check.sh --budgets"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [art-pipeline, licensing]
