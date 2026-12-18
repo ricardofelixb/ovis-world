@@ -85,7 +85,7 @@ func _target() -> Array:
 
 # Only the arrival action and a fresh resume gesture may request control.
 func begin() -> void:
-	if not _owner.is_empty() or not _focused:
+	if not _owner.is_empty() or not _focused or not visible:
 		return
 	var key := _session.desk_agent_key
 	if _session.mirror.agents.has(key):
@@ -114,10 +114,19 @@ func close() -> void:
 		_session.link.send({"v":1, "type":"terminal.end", "agent_key":key})
 
 
+func _can_dictate() -> bool:
+	var row: Dictionary = _session.mirror.agents[_owner]
+	var caps: Dictionary = row.get("capabilities", {})
+	return caps.get("dictate", false) and not row.get("pendingPrompt", false) and row.get("attention") != "blocked"
+
+
 func _validate() -> void:
 	if not _owner.is_empty() and (_owner != _session.focused_agent_key or _identity != _target()):
 		close()
 		_hint(OBSERVE)
+	elif _take and not _can_dictate():
+		_cancel_take()
+		_hint("Dictation cancelled. Check the terminal.")
 
 
 func _receive(frame: Dictionary) -> void:
@@ -131,8 +140,11 @@ func _receive(frame: Dictionary) -> void:
 	if _owner.is_empty() or frame.get("agent_key") != _owner:
 		return
 	if frame.type == "desk.terminal.status":
-		close()
-		_hint(OBSERVE)
+		# A slow observer can show a waiting message before the first grid.
+		# Authorization or refusal still arrives separately on terminal.state.
+		if not _id.is_empty() or frame.has("next_agent_key"):
+			close()
+			_hint(OBSERVE)
 	elif frame.type == "terminal.state":
 		_validate()
 		if _owner.is_empty():
@@ -198,8 +210,7 @@ func _talk(event: InputEvent) -> bool:
 	elif _id.is_empty():
 		_hint(OBSERVE)
 	elif not _take:
-		var caps: Dictionary = _session.mirror.agents[_owner].capabilities
-		if not caps.get("dictate", false):
+		if not _can_dictate():
 			_hint("Dictation unavailable")
 			return true
 		notice.hide()
@@ -225,7 +236,7 @@ func _notification(what: int) -> void:
 
 func handle(event: InputEvent) -> bool:
 	_validate()
-	if not _focused or _talk(event):
+	if not _focused or not visible or _talk(event):
 		return true
 	if _take:
 		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out"):
@@ -279,7 +290,7 @@ func handle(event: InputEvent) -> bool:
 		_scroll(page if code == KEY_PAGEUP else -page)
 		return true
 	if _id.is_empty():
-		if not key.echo and not key.get_modifiers_mask() and (code in [KEY_ENTER, KEY_KP_ENTER] or key.is_action("activate")):
+		if _owner.is_empty() and not key.echo and not key.get_modifiers_mask() and (code in [KEY_ENTER, KEY_KP_ENTER] or key.is_action("activate")):
 			begin()
 		else:
 			_hint(OBSERVE if _owner.is_empty() else "Waiting for control. Key not sent.")
