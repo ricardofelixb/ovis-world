@@ -51,9 +51,27 @@ func test_solved_landmarks_and_gaze_on_a_rotated_desk() -> void:
 	print("Key contact max: ", worst, " m; wrist travel: ", wrist_max - wrist_min, " m")
 	check(worst < 0.005, "Both sole contacts on home keys, max metres: %f" % worst)
 	check(wrist_max - wrist_min >= .017, "visible wrist travel above planted toes: %f m" % (wrist_max - wrist_min))
+	# Passing the desk or hearing a reply must not interrupt work between taps.
+	var screen := desk.get_node("monitor_surface") as Node3D
+	for phase in 3:
+		sheep.input.intensity = 0 if phase == 2 else 1
+		sheep.input.speaking_envelope = 0.7 if phase == 1 else 0.0
+		sheep.input.user_distance = 5 if phase == 1 else 1
+		var focused := true
+		for i in 60:
+			sheep.input.user_position = sheep.to_global(Vector3(0.9 - i * .03, 1, sheep.input.user_distance))
+			_step(sheep, rig)
+			var aim := screen.to_local(sheep.gaze.eyes.global_position)
+			focused = focused and absf(aim.x) < .3 and absf(aim.y) < .17 and absf(aim.z) < .01
+			focused = focused and eye.x < -.25 and head.x < -.15
+		check(focused, "Eyes and head stay on this desk during work phase %d" % phase)
+	sheep.input.state = &"blocked"
+	sheep.input.user_distance = 2
+	sheep.input.user_position = sheep.to_global(Vector3(0, 0.55, 2))
+	for i in 200:
+		_step(sheep, rig)
 	var forward := head
 	var looking := eye
-	sheep.input.user_distance = 2
 	sheep.input.user_position = sheep.to_global(Vector3(1, 0.55, 2))
 	var eyes_at := -1
 	var head_at := -1
@@ -63,6 +81,7 @@ func test_solved_landmarks_and_gaze_on_a_rotated_desk() -> void:
 			eyes_at = i
 		if head_at == -1 and head.distance_to(forward) > 0.03:
 			head_at = i
+	check(eye.x > 0.15 and head.x > 0.1, "Turn to the nearby player when blocked")
 	print("Gaze lead: ", (head_at - eyes_at) * 10, " ms")
 	check(eyes_at >= 0 and absi(head_at - eyes_at - 12) <= 2, "Eye/head onset: %d/%d" % [eyes_at, head_at])
 	sheep.input.state = &"idle"

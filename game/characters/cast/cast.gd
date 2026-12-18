@@ -4,6 +4,8 @@ const Sculpt = preload("sculpt.gd")
 const EYE_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .173, &"penguin": .192, &"arch": .177, &"herald": .164}
 const JAW_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .181, &"penguin": .19, &"arch": .177, &"herald": .174}
 const SEAT_EYES = Vector3(0, .50, 0)
+const FOCUS_EYES := .62
+const FOCUS_SMILE := .60
 var _species := &"bot"
 var _mood := &"content"
 var _reduced := false
@@ -13,6 +15,7 @@ var _elapsed := 0.0
 var _typing := 0.0
 var _blink := 0.0
 var _aim := Vector2.ZERO
+var _reading := Vector2(.36, 0) # Down at the keys when staged without a desk.
 var _look := Vector2.ZERO
 var _parts: Dictionary[String, MeshInstance3D] = {}
 var _head: MeshInstance3D
@@ -39,7 +42,8 @@ func set_attention(target_local: Vector3) -> void:
 	var direction := target_local - SEAT_EYES
 	_aim.x = clampf(atan2(-direction.y, direction.length()), -.20, .19)
 	_aim.y = clampf(atan2(direction.x, maxf(direction.z, .01)), -.42, .42)
-	_refresh()
+	if _mood != &"stab":
+		_refresh()
 
 func mouth_position() -> Vector3:
 	var jaw: MeshInstance3D = _parts.Jaw
@@ -58,6 +62,11 @@ func set_reduced_motion(enabled: bool) -> void:
 	_refresh()
 
 func _ready() -> void:
+	# The monitor sits off-centre. Cache its near, lower corner in seat space.
+	var screen := get_node_or_null("../../monitor_surface") as Node3D
+	if screen:
+		var line := to_local(screen.to_global(Vector3(.18, -.115, 0))) - SEAT_EYES
+		_reading = Vector2(atan2(-line.y, line.length()), atan2(line.x, line.z))
 	_time = randf_range(0, 10)
 	_blink = randf_range(1, 5)
 	set_process(not _reduced)
@@ -83,7 +92,6 @@ func _build() -> void:
 			var facial := key in ["Eyes", "Jaw", "Smile", "Joy", "Wing-1", "Wing1"]
 			var parent: Node3D = _head if facial else self
 			_attach(key, meshes[key], parent)
-	_look = _aim
 	_pose(0)
 
 func _attach(key: String, mesh: Mesh, parent: Node3D) -> void:
@@ -98,7 +106,6 @@ func _attach(key: String, mesh: Mesh, parent: Node3D) -> void:
 
 func _refresh() -> void:
 	if _reduced and is_node_ready():
-		_look = _aim
 		_pose(0)
 
 func _process(delta: float) -> void:
@@ -120,11 +127,17 @@ func _pose(delta: float) -> void:
 		joy = 1.0 if _reduced else smoothstep(0,.19,_elapsed) * (1 - smoothstep(.8,1.34,_elapsed))
 	var bob := sin(t*2.3) * .004 + joy * (.018 + .012*sin(12*_elapsed))
 	var glance := _aim
-	if not working and not asking and not _reduced:
+	if working:
+		glance = _reading
+		if not _reduced:
+			glance.y += .048 * sin(2.7*t)
+			glance.x += .045 * smoothstep(.5, .96, sin(1.8*t))
+	elif not asking and not _reduced:
 		glance.y += .13 * smoothstep(.8,.99,sin(t*1.2))
-	_look = _look.lerp(glance, 1 - exp(-delta*8))
+	# The eyes pick up the next line before the head follows.
+	_look = glance if delta == 0 else _look.lerp(glance, 1 - exp(-delta*8))
 	_head.position = SEAT_EYES + Vector3.UP * bob
-	_head.rotation = Vector3(_look.x + (.085 if working else 0.0) - joy*.08, _look.y, -.11 if asking else .046*sin(t*1.5))
+	_head.rotation = Vector3(_look.x - joy*.08, _look.y, -.11 if asking else .046*sin(t*1.5))
 	_expression(glance, joy, asking, working)
 	for side: int in [-1,1]:
 		if _species == &"herald":
@@ -140,7 +153,7 @@ func _expression(glance: Vector2, joy: float, asking: bool, working: bool) -> vo
 	_parts.Joy.visible = not eyes.visible
 	eyes.position = Vector3(glance.y*.026,-glance.x*.035,EYE_DEPTH[_species])
 	_parts.Joy.position = eyes.position
-	eyes.scale.y = (1 - .94*blink) * (1.0 if working or asking else .85)
+	eyes.scale.y = (1 - .94*blink) * (FOCUS_EYES if working else 1.0 if asking else .85)
 	var jaw: MeshInstance3D = _parts.Jaw
 	jaw.position = Vector3(0,-.072,JAW_DEPTH[_species])
 	if _species == &"penguin":
@@ -148,7 +161,7 @@ func _expression(glance: Vector2, joy: float, asking: bool, working: bool) -> vo
 	else:
 		var smile: MeshInstance3D = _parts.Smile
 		smile.position = jaw.position
-		smile.scale.y = .9 + joy*.65
+		smile.scale.y = FOCUS_SMILE if working else .9 + joy*.65
 		jaw.visible = _voice > .035 or asking
 		smile.visible = not jaw.visible
 		jaw.scale = Vector3(.7 + .3*_voice, .4 + .6*_voice, 1)

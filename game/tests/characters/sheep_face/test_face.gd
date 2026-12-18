@@ -28,12 +28,24 @@ func test_speech_rest_and_reduced_celebration() -> void:
 			blink = maxf(blink, face.get_blend_shape_value(lids))
 		check(blink > 0.9, "Blink after speech")
 		sheep.input.state = &"working"
+		sheep.input.user_distance = 1
+		sheep.input.user_position = sheep.to_global(Vector3(.7, 1, 1))
+		sheep.input.speaking_envelope = .7
 		var gaze := sheep.get_node("Gaze") as Marker3D
+		var squint := face.find_blend_shape_by_name("eyeSquintLeft")
 		var scan := 0.0
+		var focus := 0.0
 		for i in 150:
 			sheep.advance(0.01)
 			scan = maxf(scan, absf(gaze.position.x))
-		check(scan > 0.002 and scan < 0.04, "Small reading saccades")
+			focus = maxf(focus, face.get_blend_shape_value(squint))
+		check(scan > 0.002 and scan < 0.04 and gaze.position.y < .5, "Read below eye level even without a desk")
+		check(is_equal_approx(face.get_blend_shape_value(jaw), .7), "Keep speech during work")
+		check(focus > .15 and focus < .6, "Attentive, not closed")
+		sheep.input.speaking_envelope = 0
+		sheep.input.state = &"idle"
+		sheep.advance(.5)
+		check(gaze.position.x > .6 and is_zero_approx(face.get_blend_shape_value(squint)), "Relax and track again")
 		sheep.input.state = &"done-unseen"
 		var flight := false
 		var peak := 0.0
