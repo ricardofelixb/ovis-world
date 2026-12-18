@@ -76,12 +76,17 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
   async function verify(signal: AbortSignal, dictate: boolean) {
     const [drive, rows, panes, prompt] = await Promise.all([canDrive(transport, signal), pc.sessions.list({ signal }),
       pc.terminals.list({ passive: true, signal }), dictate ? session.prompt({ signal }) : undefined]);
+    if (signal.aborted) return;
     const row = rows.find(r => r.paneId === pane_id);
     const pane = panes.find(p => p.pane_id === pane_id);
     if (!drive || !pane || pane.parent_pane_id || !row || !agent.agentKind || row.agent !== agent.agentKind ||
         pane.agent !== row.agent || row.terminalId !== agent.terminalId || pane.terminal_id !== agent.terminalId ||
         !sameAgentSession(row.session, pane.agent_session) || row.target?.binding !== agent.target?.binding ||
-        (row.target && (row.target.machineId !== pc.id || row.target.paneId !== pane_id)) || signal.aborted) return;
+        (row.target && (row.target.machineId !== pc.id || row.target.paneId !== pane_id)) ||
+        (occupant && paneSessionKey(pane) !== occupant)) {
+      lose(drive ? "Session changed" : "Terminal is read-only");
+      return;
+    }
     if (dictate && (prompt?.prompt !== null || prompt.restored || row.status === "blocked" || pane.agent_status === "blocked")) return;
     return paneSessionKey(pane);
   }
@@ -204,7 +209,7 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
         insertTextProblem(text) || /[\u2028\u2029]/.test(text)) return false;
     const signal = AbortSignal.any([owner.signal, take, AbortSignal.timeout(5000)]);
     const identity = await verify(signal, true).catch(() => undefined);
-    if (!identity || identity !== occupant || signal.aborted || !features.has("terminal-insert") || !safe()) return false;
+    if (!identity || signal.aborted || !features.has("terminal-insert") || !safe()) return false;
     append(text);
     return new Promise<boolean>(resolve => write({ type: "insert", pane_id, text }, ok => {
       if (!ok) draft = null;
