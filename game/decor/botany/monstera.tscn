@@ -1,0 +1,9 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://decor/botany/monstera.res" id="1_plant"]
+[ext_resource type="ShaderMaterial" path="res://decor/botany/botany.tres" id="2_finish"]
+
+[node name="Monstera" type="MeshInstance3D"]
+mesh = ExtResource("1_plant")
+material_override = ExtResource("2_finish")
+cast_shadow = 2

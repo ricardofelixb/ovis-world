@@ -1,0 +1,9 @@
+[gd_scene format=3]
+
+[ext_resource type="ArrayMesh" path="res://decor/botany/olive.res" id="1_tree"]
+[ext_resource type="ShaderMaterial" path="res://decor/botany/botany.tres" id="2_finish"]
+
+[node name="Olive" type="MeshInstance3D"]
+mesh = ExtResource("1_tree")
+material_override = ExtResource("2_finish")
+cast_shadow = 2
