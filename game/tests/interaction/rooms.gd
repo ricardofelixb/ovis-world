@@ -19,6 +19,7 @@ func _run() -> void:
 	peer.mirror = session.mirror
 	peer.state = Peer.State.READY
 	session.link = peer
+	peer.received.connect(session._terminal_frame)
 	session.comfort.change("reduce_motion", true)
 	var loader := Loader.new()
 	root.add_child(loader)
@@ -99,6 +100,10 @@ func _run() -> void:
 	assert(not controls.walk.seated and session.focused_agent_key.is_empty() and controls.terminal._id.is_empty())
 	peer.frames.clear()
 	var team := binder.stations[8].team
+	var parent_surface := desk.get_node("monitor_surface") as MeshInstance3D
+	var idle := parent_surface.material_override
+	var adjacent := binder.stations[9].desk.get_node("monitor_surface") as MeshInstance3D
+	var other_idle := adjacent.material_override
 	_aim_at(team.targets()["+N"])
 	_cursor(true, "E · Cycle helpers")
 	_press(KEY_E, JOY_BUTTON_A)
@@ -114,11 +119,33 @@ func _run() -> void:
 	_click(eye.unproject_position(team.targets().mini0.global_position), MOUSE_BUTTON_LEFT)
 	_finish()
 	assert(session.focused_agent_key == "mini0" and controls.walk.seated)
+	var grid := {"v":1, "type":"desk.terminal.grid", "seq":1, "agent_key":"lead08", "cols":1, "rows":1,
+		"cells":[{"text":"H", "width":1, "flags":0, "fg":null, "bg":null}]}
+	peer.receive(grid)
+	assert(parent_surface.material_override == idle, "a late lead grid cannot paint a helper watch")
+	grid.agent_key = "mini0"
+	peer.receive(grid)
+	assert(parent_surface.material_override != idle and adjacent.material_override == other_idle)
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	assert(peer.frames.size() == 1 and peer.frames[0].type == "focus.set" and not controls.terminal.mic.recording)
 	roster.erase("mini0")
 	_snapshot()
 	assert(not controls.walk.seated and not controls.pointer.active and session.focused_agent_key.is_empty())
+	assert(parent_surface.material_override == idle and session.terminal_view.grid_size == Vector2i.ZERO)
+	# An orphan may have drive metadata, but its own desk is still observe-only.
+	var orphan: Dictionary = roster.mini1
+	orphan.parentKey = null
+	roster = {"mini1":orphan}
+	_snapshot()
+	peer.frames.clear()
+	assert(binder.board._keys == ["mini1"] and binder.board._locations.has("mini1"))
+	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+	_cursor(true, "E · Observe mini1")
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	_finish()
+	assert(session.focused_agent_key == "mini1" and peer.frames.size() == 1 and peer.frames[0].type == "focus.set")
+	peer.receive({"v":1, "type":"link.state", "state":"reconnecting"})
+	assert(not controls.walk.seated and not controls.pointer.current and session.desk_agent_key.is_empty())
 	controls.free()
 	await create_timer(.3).timeout
 	print("Lift, walls, rotated carrel, grant replacement, +N, reparent and helper observation passed")

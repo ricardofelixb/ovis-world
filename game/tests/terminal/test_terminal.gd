@@ -9,7 +9,7 @@ func test_reconnect_does_not_restore_a_distant_or_reassigned_desk() -> void:
 		session.focus("selected")
 		session.link.state = SessionState.Link.State.RECONNECTING
 		if distant:
-			session.desk_in_range = func() -> bool: return false
+			session.desk_in_range = func(_key: String) -> bool: return false
 		else:
 			session.desk_agent_key = "replacement"
 		# No transport is attached: a fresh welcome must not send any focus here.

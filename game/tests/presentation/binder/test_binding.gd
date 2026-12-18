@@ -13,6 +13,9 @@ func test_project_rooms_restore_by_key_without_watching() -> void:
 		var key := "conv:%s:%02d" % [pc, i]
 		agents[key] = {"key":key, "machineId":pc, "label":"Desk %d" % i, "workspaceId":"private%d" % floori(i / 4.0),
 			"workspaceLabel":"Project %d" % floori(i / 4.0), "attention":"working"}
+	# The first terminal may be unconfirmed while its neighbour names the project.
+	var unnamed: Dictionary = agents["conv:east:00"]
+	unnamed.erase("workspaceLabel")
 	var key := "conv:east:01"
 	agents.h = {"key":"h", "helper":true, "machineId":"east", "parentKey":key}
 	for restart: bool in [false, true]:
