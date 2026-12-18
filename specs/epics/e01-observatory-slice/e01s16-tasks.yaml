@@ -35,7 +35,7 @@ tasks:
     description: "Settings and accessibility options"
     verify: "tools/godot-test.sh game/tests/settings"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [interaction, accessibility]

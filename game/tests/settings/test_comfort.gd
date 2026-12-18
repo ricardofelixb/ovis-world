@@ -8,7 +8,7 @@ const Weather = preload("res://worlds/meridian/weather.gd")
 func test_settings_coexist_and_remap_without_losing_cancel() -> void:
 	var path := "user://comfort-%d.cfg" % Time.get_ticks_usec()
 	var prefs := Comfort.new(path)
-	check(prefs.values.fov == 80, "default FOV")
+	check(prefs.number("fov") == 80, "default FOV")
 	prefs.change("fov", 110)
 	prefs.change("reduce_motion", true)
 	prefs.change("reduce_flashes", true)
@@ -18,7 +18,7 @@ func test_settings_coexist_and_remap_without_losing_cancel() -> void:
 	check(prefs.remap("forward", KEY_I), "new walk key")
 	check(Presets.new(path).save() == OK, "graphics save")
 	var next := Comfort.new(path)
-	check(next.values.fov == 100 and next.values.reduce_motion and next.values.card_scale == 200, "restore and clamp")
+	check(next.number("fov") == 100 and next.enabled("reduce_motion") and next.number("card_scale") == 200, "restore and clamp")
 	check(not FileAccess.get_file_as_string(path).contains("token"), "only settings")
 	var key := InputEventKey.new()
 	key.keycode = KEY_I
