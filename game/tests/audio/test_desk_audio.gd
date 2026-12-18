@@ -97,3 +97,16 @@ func test_terminal_strokes_follow_the_focused_helper_on_this_floor_only() -> voi
 	_terminal_output("helper", 5)
 	check(cues.is_empty(), "idle output is silent")
 	room.free()
+
+
+func test_only_final_live_transitions_in_a_patch_sound_once() -> void:
+	_start()
+	_patch([_put("a", {"freshness":"stale", "needsYou":true})])
+	_patch([_put("a", {"freshness":"live", "needsYou":false})])
+	check(cues.is_empty() and captions.is_empty(), "snapshot and stale changes are silent")
+	var done := _put("helper", {"attention":"done"})
+	_patch([done, done, _put("a", {"needsYou":true}),
+		{"op":"remove", "collection":"agents", "key":"a"}, _put("away", {"needsYou":true})])
+	check(cues == ["completion_chirp"], "one completion despite repeated puts")
+	check(captions == ["[chirp] Sheep finished", "[bell] Crab needs you"], "skip removed agents and continue")
+	room.free()
