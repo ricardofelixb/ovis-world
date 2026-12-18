@@ -4,9 +4,10 @@ const SessionState = preload("res://core/session.gd")
 const NAMED := {KEY_ENTER:"Enter", KEY_KP_ENTER:"Enter", KEY_TAB:"Tab", KEY_BACKSPACE:"Backspace",
 	KEY_DELETE:"Delete", KEY_INSERT:"Insert", KEY_HOME:"Home", KEY_END:"End", KEY_LEFT:"Left",
 	KEY_RIGHT:"Right", KEY_UP:"Up", KEY_DOWN:"Down", KEY_PAGEUP:"PageUp", KEY_PAGEDOWN:"PageDown"}
-const OBSERVE := "Observe   ·   Enter to resume   ·   Esc to leave"
+const OBSERVE := "Observe   ·   Enter to resume   ·   F11 fullscreen   ·   Esc leave"
 var mic := preload("res://core/voice/mic.gd").new()
 var notice := Label.new()
+var screen := preload("fullscreen.gd").new()
 var _timer := Timer.new()
 var _session: SessionState
 var _owner := ""
@@ -21,6 +22,8 @@ var _focused := true
 
 func setup(session: SessionState) -> void:
 	_session = session
+	add_child(screen)
+	screen.setup(_session.terminal_view, _session.comfort.number("caption_size"))
 	add_child(notice)
 	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -94,6 +97,8 @@ func begin() -> void:
 
 
 func close() -> void:
+	if screen.visible:
+		screen.toggle()
 	notice.hide()
 	var key := _owner
 	_owner = ""
@@ -132,10 +137,13 @@ func _receive(frame: Dictionary) -> void:
 			_hint(str(frame.message) + "   ·   " + OBSERVE if frame.message else OBSERVE)
 		elif _id.is_empty():
 			_id = frame.input_id
-			_hint("Control   ·   Enter submit   ·   Shift+Enter newline   ·   Ctrl+Shift+Space dictate   ·   Esc leave")
+			_hint("Control   ·   Enter submit   ·   Shift+Enter newline   ·   Ctrl+Shift+Space dictate   ·   F11 fullscreen   ·   Esc leave")
 
 
-func _scroll(lines: int) -> void:
+func _scroll(lines: int, horizontal := false) -> void:
+	lines = screen.pan(lines, horizontal)
+	if not lines:
+		return
 	if _watching():
 		_session.link.send({"v":1, "type":"terminal.scroll", "agent_key":_session.focused_agent_key, "lines":lines})
 	else:
@@ -218,11 +226,19 @@ func handle(event: InputEvent) -> bool:
 		elif not mic.recording and event.is_pressed():
 			_hint("Transcribing. Key not sent.   ·   Esc cancel")
 		return true
+	if screen.visible and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out")):
+		screen.toggle()
+		notice.hide()
+		return true
 	if event is InputEventMouseButton:
 		var mouse := event as InputEventMouseButton
 		if mouse.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 			if mouse.pressed:
-				_scroll(3 if mouse.button_index == MOUSE_BUTTON_WHEEL_UP else -3)
+				var direction := 1 if mouse.button_index == MOUSE_BUTTON_WHEEL_UP else -1
+				if mouse.ctrl_pressed and screen.visible:
+					screen.zoom(direction)
+				else:
+					_scroll(3 * direction, mouse.shift_pressed)
 			return true
 	if event is InputEventJoypadButton and event.is_action_pressed("activate"):
 		if _id.is_empty():
@@ -241,8 +257,17 @@ func handle(event: InputEvent) -> bool:
 		return true
 	if key.meta_pressed or code in [KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META] or (code == KEY_SPACE and key.alt_pressed):
 		return true
+	if code == KEY_F11:
+		if not key.echo:
+			screen.toggle()
+			_hint("F11 return   ·   Ctrl+0 fit all   ·   Ctrl+wheel zoom   ·   Shift+wheel pan" if screen.visible else "F11 fullscreen")
+		return true
+	if screen.visible and code == KEY_0 and key.ctrl_pressed:
+		if not key.echo:
+			screen.fit()
+		return true
 	if key.shift_pressed and code in [KEY_PAGEUP, KEY_PAGEDOWN]:
-		var page := maxi(1, _session.terminal_view.grid_size.y - 1)
+		var page := maxi(1, (screen.window.size.y if screen.visible else _session.terminal_view.grid_size.y) - 1)
 		_scroll(page if code == KEY_PAGEUP else -page)
 		return true
 	if _id.is_empty():
@@ -272,6 +297,7 @@ func handle(event: InputEvent) -> bool:
 
 
 func _send(name: String, text: String, key: InputEventKey) -> void:
+	screen.follow()
 	_session.link.send({"v":1, "type":"terminal.key", "agent_key":_owner, "input_id":_id,
 		"key":name, "text":text, "shift":key.shift_pressed, "ctrl":key.ctrl_pressed,
 		"alt":key.alt_pressed, "speak":false})

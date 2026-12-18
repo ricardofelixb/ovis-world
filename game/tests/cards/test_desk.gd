@@ -113,6 +113,7 @@ func test_fullscreen_uses_the_same_grid_and_esc_restores_control() -> void:
 	peer.frames.clear()
 	_key(KEY_F11)
 	var screen := desk.screen
+	screen.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	screen.size = Vector2(1920, 1080)
 	check(screen.visible and screen.window.end == Vector2i(200, 120), "follow bottom prompt")
 	check(screen.window.size.x == 200 and screen.window.size.y < 60, "fill width")

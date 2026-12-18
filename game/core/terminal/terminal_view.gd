@@ -1,5 +1,7 @@
 extends SubViewport
 
+signal painted
+
 const FONT_PATH := "res://core/terminal/JetBrainsMono-Regular.ttf"
 const PAPER := Color("101820")
 const INK := Color("e1e9ed")
@@ -129,6 +131,7 @@ func receive(frame: Dictionary) -> void:
 	if is_instance_valid(_surface):
 		_surface.material_override = _glass
 	render_target_update_mode = UPDATE_ONCE
+	painted.emit()
 
 
 func _set_cursor(value: Dictionary) -> void:
