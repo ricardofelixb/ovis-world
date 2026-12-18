@@ -22,14 +22,19 @@ export function availableLocal(): boolean {
 }
 
 export async function transcribeLocal(wav: Uint8Array, signal?: AbortSignal): Promise<string> {
+  if (!availableLocal()) throw new Error("Local transcription unavailable");
   const { cli, model } = installation();
-  const child = Bun.spawn([cli, "-m", model, "-l", "auto", "-nt", "-np", "-f", "-"], {
-    stdin: wav,
-    stdout: "pipe",
-    stderr: "ignore",
-    signal,
-  });
-  const [code, output] = await Promise.all([child.exited, new Response(child.stdout).text()]);
-  if (code !== 0) throw new Error("Local transcription failed");
-  return output.trim().replace(/\s+/g, " ");
+  try {
+    const child = Bun.spawn([cli, "-m", model, "-l", "auto", "-nt", "-np", "-f", "-"], {
+      stdin: wav,
+      stdout: "pipe",
+      stderr: "ignore",
+      signal,
+    });
+    const [code, output] = await Promise.all([child.exited, new Response(child.stdout).text()]);
+    if (code === 0 && output.trim()) return output.trim().replace(/\s+/g, " ");
+  } catch {
+    // Never forward process diagnostics or partial transcripts.
+  }
+  throw new Error("Local transcription failed");
 }
