@@ -66,6 +66,18 @@ class AssetGate(unittest.TestCase):
         (self.root / 'art/unknown.dat').touch()
         self.check('--provenance', 'unknown.dat', 'unlisted')
 
+    def test_kit_metadata_and_unlisted_binaries(self):
+        metadata = ['art/audio/meridian/README.md', 'art/cast/check.sh', 'art/district/README.md']
+        for name in metadata:
+            (self.root / name).parent.mkdir(parents=True)
+            shutil.copy(ROOT / name, self.root / name)
+        self.check('--provenance')
+        for name in metadata:
+            binary = Path(name).with_name('model.glb')
+            (self.root / binary).write_bytes(b'\x00')
+            self.check('--provenance', str(binary), 'unlisted')
+            (self.root / binary).unlink()
+
     def test_referenced_kits(self):
         self.check('--provenance')
         kit = self.root / 'game/decor/plant'

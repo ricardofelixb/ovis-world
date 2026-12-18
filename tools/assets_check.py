@@ -20,7 +20,8 @@ KITS = ('game/decor/', 'game/characters/')
 # Code and documentation are not assets. Do not exempt entire kit directories.
 METADATA = {'assets/PROVENANCE.yaml', 'assets/ATTRIBUTION.md', 'art/budgets.yaml',
             'art/pipeline/blender.version', 'art/finishes/SHA256SUMS', 'art/finishes/MANIFEST.md',
-            'art/botany/README.md', 'art/cast/README.md'}
+            'art/audio/meridian/README.md', 'art/botany/README.md', 'art/cast/README.md',
+            'art/cast/check.sh', 'art/district/README.md'}
 
 
 def referenced_assets() -> Iterator[Path]:
