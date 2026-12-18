@@ -21,6 +21,7 @@ var _session: SessionState
 var _caption: Callable
 var _previous: Dictionary
 var _bell_after := {}
+var _celebrated := {}
 var _flips := 0
 var _voices := {}
 var _keys := preload("pane_foley.gd").new()
@@ -154,26 +155,33 @@ func on_model_patch(patch: Dictionary) -> void:
 		if live and patch.type == "world.patch":
 			for i in _flips:
 				_play("split_flap", "[board] updated")
-			for key: String in agents:
-				if _previous.has(key):
-					var before: Dictionary = _previous[key]
-					var current: Dictionary = agents[key]
+			for op: Dictionary in patch.ops:
+				if op.collection == "agents" and op.op == "put" and _previous.has(op.key):
+					var before: Dictionary = _previous[op.key]
+					var current: Dictionary = agents[op.key]
+					var key: String = op.key
 					_transition(key, before, current)
 		_flips = 0
 		_previous = agents.duplicate()
 	if not live:
 		_keys.clear()
 	elif str(patch.type).begins_with("desk.terminal."):
-		var key := _session.focused_agent_key
-		var agent: Dictionary = agents.get(key, {})
-		if key.is_empty() or key != _session.desk_agent_key or patch.agent_key != key:
-			return
-		if _keys.stroke(patch) and agent.get("attention") == "working" and agent.get("freshness", "live") == "live" and not agent.get("needsYou", false):
-			_play("key_%d" % randi_range(1, 4))
+		_terminal(patch)
+
+
+func _terminal(frame: Dictionary) -> void:
+	var key := _session.focused_agent_key
+	# Session has already followed a handoff by the time we see the status.
+	if key.is_empty() or key != _session.desk_agent_key or frame.get("next_agent_key", frame.agent_key) != key:
+		return
+	var agent: Dictionary = _session.mirror.agents.get(key, {})
+	var working: bool = agent.get("attention") == "working" and not agent.get("needsYou", false)
+	if _keys.stroke(frame) and working and agent.get("freshness", "live") == "live":
+		_play("key_%d" % randi_range(1, 4))
 
 
 func _transition(key: String, before: Dictionary, agent: Dictionary) -> void:
-	if agent.get("freshness", "live") != "live":
+	if before.get("freshness", "live") != "live" or agent.get("freshness", "live") != "live":
 		return
 	var species := StringName(str(agent.get("species", "sheep")))
 	var who := String(species).capitalize() if species in Cast.EYE_DEPTH else "Sheep"
@@ -182,5 +190,11 @@ func _transition(key: String, before: Dictionary, agent: Dictionary) -> void:
 		if not before.get("needsYou", false) and now >= _bell_after.get(key, 0):
 			_bell_after[key] = now + 60000
 			_play("attention_bell", "[bell] %s needs you" % who)
-	elif agent.get("attention") == "done" and not agent.get("finishSeen", false) and agent.get("finish") and agent.finish != before.get("finish"):
-		_play("completion_chirp", "[chirp] %s finished" % who)
+	elif agent.get("attention") == "done" and not agent.get("finishSeen", false):
+		var finish: Variant = agent.get("finish")
+		if finish and _celebrated.get(key) == finish:
+			return
+		if finish:
+			_celebrated[key] = finish
+		if before.get("attention") != "done" or (finish and finish != before.get("finish")):
+			_play("completion_chirp", "[chirp] %s finished" % who)
