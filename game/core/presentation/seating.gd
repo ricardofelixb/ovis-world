@@ -6,6 +6,9 @@ const SPARE_FLOORS := 2
 const RECENT_LIMIT := 256
 
 var floor_count := 1
+var _owners: Dictionary[int, String] = {}
+var _connected: Dictionary[String, bool] = {}
+var _homes: Dictionary = {}  # Machine digest -> preferred primary floor, even when idle.
 var _slots: Dictionary[String, int] = {}
 var _occupants: Dictionary[int, String] = {}
 var _leads: Dictionary[String, String] = {}
@@ -22,6 +25,7 @@ var _path := ""
 
 func configure(path: String) -> void:
 	_path = path
+	_homes.clear()
 	_recent.clear()
 	_waiting.clear()
 	if path.is_empty():
@@ -33,6 +37,7 @@ func configure(path: String) -> void:
 	if json.parse(file.get_as_text()) != OK or not json.data is Dictionary:
 		return
 	var data: Dictionary = json.data
+	_read_preferences(data.get("homes"), _homes)
 	_read_preferences(data.get("recent"), _recent)
 	_read_preferences(data.get("active"), _waiting)
 
@@ -75,14 +80,23 @@ func _save() -> void:
 	for id: Variant in _recent:
 		if id is String:
 			recent[id] = _recent[id]
-	if active.is_empty() and recent.is_empty() and not FileAccess.file_exists(_path):
+	if active.is_empty() and recent.is_empty() and _homes.is_empty() and not FileAccess.file_exists(_path):
 		return
 	var file := FileAccess.open(_path, FileAccess.WRITE)
-	if not file or not file.store_string(JSON.stringify({"active": active, "recent": recent}, "", false)):
+	if not file or not file.store_string(JSON.stringify({"active": active, "recent": recent, "homes": _homes}, "", false)):
 		push_warning("Could not save seating preferences")
 
 
-func reconcile(agents: Dictionary, hire := "", place := Vector2i.ZERO) -> void:
+func floor_machine(number: int) -> String:
+	return _owners.get(number, "")
+
+
+func reconcile(agents: Dictionary, hire := "", place := Vector2i.ZERO, machines := {}) -> void:
+	var connected: Dictionary[String, bool] = {}
+	for machine: String in machines:
+		var pc: Dictionary = machines[machine]
+		if pc.get("state") == "connected" and not machine.strip_edges().is_empty():
+			connected[machine] = true
 	_leads.clear()
 	_helpers.clear()
 	var projects: Dictionary[String, Array] = {}
@@ -104,36 +118,48 @@ func reconcile(agents: Dictionary, hire := "", place := Vector2i.ZERO) -> void:
 	# A provisional key may have just left the roster. Never displace a
 	# surviving occupant, even if two identities report the same pane.
 	if not projects.has(hire) or slot < 0 or projects.has(_occupants.get(slot, "")) \
-		or not _compatible(slot, projects[hire]):
+		or floor_machine(place.x).is_empty() or not _compatible(slot, projects[hire]):
 		hire = ""
-	if projects != _projects or not hire.is_empty():
-		_allocate(projects, agents, hire, slot)
+	if projects != _projects or connected != _connected or not hire.is_empty():
+		_allocate(projects, agents, hire, slot, connected)
 		_save()
 
 
 func _compatible(slot: int, project: Array) -> bool:
-	return _rooms.get(slot - slot % ROOM, project) == project
+	return _owners.get(1 + floori(slot / float(DESKS)), project[0]) == project[0] \
+		and _rooms.get(slot - slot % ROOM, project) == project
 
 
-func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: String, slot: int) -> void:
-	var capacity := _restore_capacity(projects)
-	_keep_incumbents(projects, agents, capacity, hire, slot)
-	_restore(_waiting, capacity)
-	_restore(_recent, capacity)
-	_fill_rooms()
-	_trim_stale()
-
-
-# Bound sparse preferences, never live desks. Each project needs its own rooms.
-func _restore_capacity(projects: Dictionary[String, Array]) -> int:
+func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: String, slot: int, connected: Dictionary[String, bool]) -> void:
+	# Bound sparse restores by whole floors, including machines without a lead.
+	var rooms: Dictionary[String, int] = {}
+	for machine in connected:
+		rooms[machine] = 0
 	var sizes: Dictionary[Array, int] = {}
-	var capacity := SPARE_FLOORS * DESKS
 	for project: Array in projects.values():
 		var size: int = sizes.get(project, 0)
 		if size % ROOM == 0:
-			capacity += ROOM
+			rooms[project[0]] = rooms.get(project[0], 0) + 1
 		sizes[project] = size + 1
-	return capacity
+	rooms.sort()
+	var capacity := SPARE_FLOORS * DESKS
+	for count: int in rooms.values():
+		capacity += maxi(1, ceili(count * ROOM / float(DESKS))) * DESKS
+	_owners.clear()
+	_keep_incumbents(projects, agents, capacity, hire, slot)
+	# An idle incumbent has the same claim as an occupied floor. A returning
+	# machine can recover a free address but never evict an incumbent.
+	for machine in rooms:
+		if not connected.has(machine):
+			continue
+		var home: int = _homes.get(machine.sha256_text(), 0)
+		if home > 0 and (_connected.has(machine) or home * DESKS <= capacity) and not _owners.has(home):
+			_owners[home] = machine
+	_connected = connected
+	_restore(_waiting, capacity)
+	_restore(_recent, capacity)
+	_fill_rooms(rooms.keys())
+	_trim_stale()
 
 
 func _keep_incumbents(projects: Dictionary[String, Array], agents: Dictionary, capacity: int, hire: String, slot: int) -> void:
@@ -207,27 +233,67 @@ func _openings(reserved: Dictionary) -> Dictionary[Array, Array]:
 	return openings
 
 
-func _fill_rooms() -> void:
+func _fill_rooms(machines: Array) -> void:
 	var reserved := {}
 	var reserved_rooms := {}
+	var reserved_floors := {}
 	for slot: int in _waiting.values():
 		reserved[slot] = true
 		reserved_rooms[slot - slot % ROOM] = true
+		reserved_floors[1 + floori(slot / float(DESKS))] = true
 	var openings := _openings(reserved)
-	var vacant := 0
+	var vacant := {}
+	var primary := {}
+	_owners.sort()
+	for number in _owners:
+		var machine := _owners[number]
+		primary.get_or_add(machine, number)
+		var starts: Array = vacant.get_or_add(machine, [])
+		for start in range((number - 1) * DESKS, number * DESKS, ROOM):
+			if not _rooms.has(start) and not reserved_rooms.has(start):
+				starts.append(start)
+	# Allocate missing homes before overflow. Skip a bounded number of
+	# floors while their saved occupants have yet to report.
+	var next := 1
 	var skipped := 0
+	for machine: String in machines:
+		if primary.has(machine):
+			continue
+		while _owners.has(next) or (reserved_floors.has(next) and skipped < SPARE_FLOORS):
+			if not _owners.has(next):
+				skipped += 1
+			next += 1
+		_owners[next] = machine
+		primary[machine] = next
+		vacant[machine] = range((next - 1) * DESKS, next * DESKS, ROOM)
 	for key in _projects:
 		if _slots.has(key):
 			continue
-		var holes: Array = openings.get_or_add(_projects[key], [])
+		var project := _projects[key]
+		var holes: Array = openings.get_or_add(project, [])
 		if holes.is_empty():
-			while _rooms.has(vacant) or (reserved_rooms.has(vacant) and skipped < SPARE_FLOORS * DESKS):
-				if not _rooms.has(vacant):
-					skipped += ROOM
-				vacant += ROOM
-			holes.append_array(range(vacant, vacant + ROOM))
+			var starts: Array = vacant[project[0]]
+			while _owners.has(next):
+				next += 1
+			if starts.is_empty() or (next * DESKS <= starts[0] and not reserved_floors.has(next)):
+				_owners[next] = project[0]
+				starts = range((next - 1) * DESKS, next * DESKS, ROOM) + starts
+				vacant[project[0]] = starts
+			var start: int = starts.pop_front()
+			holes.append_array(range(start, start + ROOM))
 		var slot: int = holes.pop_front()
 		_seat(key, slot)
+	if not _owners.is_empty():
+		floor_count = _owners.keys().max()
+	var active := {}
+	for machine in _connected:
+		var digest := machine.sha256_text()
+		active[digest] = primary[machine]
+	for digest: String in _homes:
+		if active.size() >= _connected.size() + RECENT_LIMIT:
+			break
+		active.get_or_add(digest, _homes[digest])
+	_homes = active
 
 
 # Follow each chain once. Only cycle members can represent a loop, never a
@@ -268,7 +334,7 @@ func _seat(key: String, slot: int) -> void:
 	_slots[key] = slot
 	_occupants[slot] = key
 	_rooms[slot - slot % ROOM] = _projects[key]
-	floor_count = maxi(floor_count, location(key).x)
+	_owners[location(key).x] = _projects[key][0]
 
 
 func _slot(floor_number: int, desk_number: int) -> int:
