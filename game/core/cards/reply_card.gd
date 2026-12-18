@@ -7,6 +7,7 @@ var speaker := preload("res://core/voice/speaker.gd").new()
 var _session: SessionState
 var _key := ""
 var _receipt := ""
+var _target: Dictionary = {}
 var _framed := false
 var _shown := -1
 var _elapsed := 0.0
@@ -40,13 +41,19 @@ func accept(key: String, receipt: String) -> void:
 	_clear()
 	_key = key
 	_receipt = receipt
+	var row: Dictionary = _session.mirror.agents.get(key, {})
+	if row.get("target") is Dictionary:
+		_target = row.target
 	_validate()
 
 
 func _validate() -> void:
+	if _receipt.is_empty():
+		return
 	var row: Dictionary = _session.mirror.agents.get(_key, {})
 	if _session.link.state != SessionState.Link.State.READY or _session.focused_agent_key != _key \
-		or row.get("freshness") != "live" or row.get("helper", false) or _session.mirror.needs_snapshot:
+		or row.get("freshness") != "live" or row.get("helper", false) or _session.mirror.needs_snapshot \
+		or _target.is_empty() or row.get("target") != _target:
 		_clear()
 	elif not _session.comfort.enabled("speak_replies"):
 		interrupt()
@@ -72,6 +79,7 @@ func _clear() -> void:
 	if not _receipt.is_empty():
 		speaker.interrupt()
 	_receipt = ""
+	_target = {}
 	_key = ""
 	_hide_sentence()
 

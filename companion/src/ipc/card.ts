@@ -17,7 +17,13 @@ export function deskCard(config: Parameters<typeof confirmedSender>[0], voiceCon
     if (Object.keys(world().agents).length) syncVoice();
     return value;
   });
-  let speech: AbortController | undefined;
+  let speech = new AbortController();
+  let binding = "";
+  function stopSpeech() {
+    speech.abort();
+    speech = new AbortController();
+    binding = "";
+  }
   let focused = "";
   let scope: AbortController | undefined;
   const current = () => world().agents[focused];
@@ -43,7 +49,7 @@ export function deskCard(config: Parameters<typeof confirmedSender>[0], voiceCon
   }
 
   function focus(key: string | null) {
-    speech?.abort();
+    stopSpeech();
     scope?.abort();
     voice?.cancel();
     focused = key ?? "";
@@ -58,29 +64,31 @@ export function deskCard(config: Parameters<typeof confirmedSender>[0], voiceCon
       if (voice && !voice.reason && agent?.freshness === "live" && !agent.pendingPrompt && !agent.helper) void voice.take(msg.id, msg.wav);
       else send({ type: "voice.end", clip_id: msg.id, error: voice?.reason || "Couldn't transcribe that" });
     } else if (msg.type === "speech.stop") {
-      if (msg.agent_key === focused) speech?.abort();
+      if (msg.agent_key === focused) stopSpeech();
     } else if (msg.type === "send.confirmed") {
       const selection = scope;
-      const playback = new AbortController();
+      // A stop during preflight also disarms the eventual receipt. Never
+      // pass this signal to the send itself.
+      let playback = speech.signal;
       let begin: Awaited<ReturnType<typeof prepareReply>> | undefined;
       void sender.confirm(msg, () => selection === scope ? current() : undefined, async (agent, session, host) => {
-        if (selection !== scope || !selection) return;
+        if (selection !== scope || !selection || playback.aborted) return;
+        stopSpeech();
         if (msg.speak !== true) return;
+        playback = speech.signal;
+        binding = msg.target_binding;
         begin = await prepareReply(session, host, agent, msg,
-          AbortSignal.any([signal, selection.signal, playback.signal]), send, binary);
+          AbortSignal.any([signal, selection.signal, playback]), send, binary);
       }).then(result => {
         if (!result) return;
         send(result);
-        if (result.outcome !== "sent" || selection !== scope) return;
-        speech?.abort();
-        speech = playback;
-        void begin?.();
+        if (result.outcome === "sent" && selection === scope && !playback.aborted) void begin?.();
       });
     }
   };
   function syncSpeech() {
     const agent = current();
-    if (!agent || agent.freshness !== "live" || agent.helper || !agent.target) speech?.abort();
+    if (binding && (!agent || agent.freshness !== "live" || agent.helper || agent.target?.binding !== binding)) stopSpeech();
   }
   return { focus, action, syncSpeech, get enabled() { return !!voice && !voice.reason; } };
 }

@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 if [[ ${1:-} == speech-interrupt ]]; then
-    bun test --cwd companion test/ipc/send.test.ts -t '^speech-interrupt:'
+    bun test --cwd companion test/ipc/send.test.ts -t '^speech-interrupt'
 fi
 case "${1:-}" in
     send-errors|unconfirmed-identity|prompt-card|session-switch)

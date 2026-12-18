@@ -13,6 +13,7 @@ var _terminal := ""
 var _state: Dictionary = {}
 var _result := ""
 var _confirm_id := ""
+var _requested := false
 var _clip_id := 0
 var _waiting := false
 var _error := ""
@@ -131,13 +132,16 @@ func confirm() -> void:
 	refresh()
 	if not expanded or send_button.disabled or _binding.is_empty():
 		return
+	_requested = _session.comfort.enabled("speak_replies")
 	_confirm_id = Crypto.new().generate_random_bytes(16).hex_encode()
 	refresh()
 	_session.link.send({"v": 1, "type": "send.confirmed", "agent_key": _key, "target_binding": _binding,
-		"confirm_id": _confirm_id, "text": editor.text, "speak": _session.comfort.enabled("speak_replies")})
+		"confirm_id": _confirm_id, "text": editor.text, "speak": _requested})
 
 
 func discard() -> void:
+	if _requested and not _confirm_id.is_empty() and _result.is_empty() and _session.link.state == SessionState.Link.State.READY:
+		_session.link.send({"v":1, "type":"speech.stop", "agent_key":_key})
 	_cancel_take()
 	expanded = false
 	if editor.is_inside_tree():
@@ -230,7 +234,7 @@ func receive(frame: Dictionary) -> void:
 			if _confirm_id.is_empty() or frame.confirm_id != _confirm_id:
 				return
 			_result = str(frame.message)
-			if frame.get("outcome") == "sent" and _session.comfort.enabled("speak_replies"):
+			if frame.get("outcome") == "sent" and _requested:
 				sent.emit(_key, _confirm_id)
 				_hint_left = 0.0
 				discard()
