@@ -51,7 +51,7 @@ tasks:
     description: "Golden snapshots"
     verify: "bun test --cwd companion test/model/golden.test.ts"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [ovis-integration, domain-model]
