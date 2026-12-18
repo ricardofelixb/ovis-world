@@ -62,6 +62,8 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, board: Board) -> v
 		walk.eye.add_child(caption)
 		caption.setup(_session, hero.get_node("seat_mascot") as Node3D)
 		caption.conversation.connect(func(active: bool) -> void: walk.conversation(_seat, active))
+		terminal.submitted.connect(caption.accept)
+		terminal.input_started.connect(caption.interrupt)
 		terminal.mic.tick.connect(feedback.play.bind("click"))
 		_card.visibility_changed.connect(terminal.close)
 		_desk = _target(hero.global_position + Vector3(0, 0.8, 0.2), Vector3(2.2, 1.6, 1.6), hero.global_position + Vector3.BACK * 1.5)
