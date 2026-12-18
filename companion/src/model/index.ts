@@ -3,11 +3,13 @@ import {
   type KnownStatus, type LiveSession, type MachineState, type SeenFinish,
 } from "../ovis/world";
 import type { ServerMessage } from "../ovis/protocol";
+import { moodOf, speciesOf, type Mood, type Species } from "./species";
 
 // The host can confirm a selection without reporting a session. Never parse a
 // binding or use a transcript path as the conversation ID.
 export interface RosterRow extends LiveSession {
   conversationId?: string;
+  provider?: string;
   turn?: number;
   labels?: Readonly<Record<string, string>>;
   finish_id?: number;
@@ -35,6 +37,8 @@ export interface AgentRecord {
   terminalId: string;
   label: string;
   agentKind: string | null;
+  species: Species;
+  mood: Mood;
   attention: KnownStatus;
   finish: SeenFinish | null;
   needsYou: boolean;
@@ -76,7 +80,7 @@ export function emptyWorld(): WorldModel {
 
 function statusOf(word: string, pendingPrompt: boolean, turn?: number, labels?: RosterRow["labels"]) {
   const attention = knownStatus(shownStatusOfWord(word, turn, labels));
-  return { attention, pendingPrompt, needsYou: pendingPrompt || attention === "blocked" };
+  return { attention, mood: moodOf(attention), pendingPrompt, needsYou: pendingPrompt || attention === "blocked" };
 }
 
 function agentOf(machine: MachineRoster, row: RosterRow): AgentRecord {
@@ -88,6 +92,7 @@ function agentOf(machine: MachineRoster, row: RosterRow): AgentRecord {
   return {
     key: `${keyKind}:${machine.id}:${confirmed ? id : paneId}`, keyKind,
     machineId: machine.id, workspaceId, paneId, terminalId, agentKind: row.agent,
+    species: speciesOf(row.agent, row.provider),
     label: confirmed ? row.label ?? row.agent ?? id! : "Terminal",
     target: confirmed && { machineId: machine.id, paneId, binding: confirmed.binding },
     refusal: targetRefusal && { code: targetRefusal.code, message: targetRefusal.message },

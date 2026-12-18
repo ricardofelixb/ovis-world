@@ -27,7 +27,7 @@ tasks:
     description: "Species/mood parity with the Pixel Office"
     verify: "bun test --cwd companion test/model/species.test.ts"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [ovis-integration, domain-model]
