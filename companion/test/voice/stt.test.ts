@@ -60,7 +60,32 @@ test("multipart, split UTF-8 events and hosted refusal messages", async () => {
     } }, f => frames.push(f));
     await voice.take(4, wav);
     if (status === 200) expect(frames[1]).toMatchObject({ polished: "É." });
-    else expect(voice.reason).toContain(message);
+    else expect(frames).toEqual([{ type: "voice.end", clip_id: 4, error: `Voice input isn't set up: ${message}` }]);
+    expect(voice.reason).toBe("");
+  }
+});
+
+test("a failed hosted take does not disable the next take or permanently switch auto to offline", async () => {
+  for (const via of ["vps", "local-owner", "auto"] as const) {
+    for (const fallback of via === "auto" ? [false, true] : [false]) {
+      const frames: unknown[] = [];
+      let uploads = 0;
+      const voice = await dictation({ via, host: async path => {
+        if (path === "/api/voice") return Response.json({ configured: true });
+        if (++uploads === 1) return via === "local-owner" ? new Response("{") : Response.json({ type: "error", text: "no speech" });
+        return Response.json({ type: "done", text: "second take" });
+      } }, f => frames.push(f), { availableLocal: () => fallback, transcribeLocal: async () => "local" });
+      await voice.take(1, wav);
+      await voice.take(2, wav);
+      expect(uploads).toBe(2);
+      expect(voice.reason).toBe("");
+      expect(frames).toEqual([
+        ...(fallback ? [{ type: "voice.transcript", clip_id: 1, final: "local" }] : []),
+        { type: "voice.end", clip_id: 1, error: fallback ? "" : "Couldn't transcribe that" },
+        { type: "voice.transcript", clip_id: 2, final: "second take" },
+        { type: "voice.end", clip_id: 2, error: "" },
+      ]);
+    }
   }
 });
 
