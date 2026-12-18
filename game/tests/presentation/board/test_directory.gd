@@ -34,9 +34,7 @@ func test_directory_inputs_only_turn_pages() -> void:
 	camera.position.z = 2
 	view.add_child(camera)
 	camera.make_current()
-	var calls: Array[String] = []
 	var flips: Array[int] = []
-	board.called.connect(func(key: String) -> void: calls.append(key))
 	board.flipped.connect(func() -> void: flips.append(1))
 	var rows := {}
 	var places := {}
@@ -76,7 +74,7 @@ func test_directory_inputs_only_turn_pages() -> void:
 	check("CREW00" in _visible_text(board), "an empty location map stays informational")
 	board.update({}, {}, 0, 0, false, 0)
 	board.activate()
-	check(not board.visible and calls.is_empty(), "no input ever calls an agent")
+	check(not board.visible and not board.has_signal("called"), "no input ever calls an agent")
 	check(flips.is_empty(), "turning pages is silent")
 	camera.free()
 	board.free()
