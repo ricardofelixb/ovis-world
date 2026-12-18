@@ -38,3 +38,35 @@ func test_gaze_settles_once_and_cancels_on_suppression() -> void:
 	check(not dot.visible and not dot.is_processing(), "suppression cancels all motion")
 	feedback.free()
 	prefs.values.reduce_motion = previous
+
+
+func test_rebound_prompt_fits_the_view_without_losing_the_action() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var prefs := (tree.root.get_node("Session") as SessionState).comfort
+	var original: Key = prefs.keys.interact
+	var view := SubViewport.new()
+	view.size = Vector2i(320, 200)
+	tree.root.add_child(view)
+	var feedback := Feedback.new()
+	view.add_child(feedback)
+	feedback.setup(prefs)
+	var action := feedback.find_child("Action", true, false) as Label
+	var target := "Open [draft] · Zoë\n" + "long-name".repeat(50)
+	feedback.aim(true, target)
+	prefs.keys.interact = KEY_PRINT
+	feedback.aim(true, target)
+	var key := OS.get_keycode_string(KEY_PRINT)
+	check(action.text == key + " · " + target, "same target picks up the new binding verbatim")
+	var cap := action.get_node_or_null("Key") as Label
+	check(cap != null and cap.text == key, "cap matches the binding")
+	for size: Vector2i in [Vector2i(320, 200), Vector2i(2560, 1440)]:
+		view.size = size
+		var rect := action.get_global_rect()
+		check(view.get_visible_rect().encloses(rect), "prompt fits " + str(size))
+		check(absf(rect.get_center().x - size.x * 0.5) <= 1, "centered on resize")
+		if cap:
+			check(rect.encloses(cap.get_global_rect()), "key fits inside prompt")
+	for node in feedback.find_children("*", "Control", true, false):
+		check((node as Control).mouse_filter == Control.MOUSE_FILTER_IGNORE, "pass through input")
+	view.free()
+	prefs.keys.interact = original
