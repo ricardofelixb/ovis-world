@@ -51,16 +51,15 @@ func _distance(ticks: int, delta := 1.0 / 60) -> float:
 
 
 func _hold(code: Key, axis: JoyAxis, ticks: int, strength := 1.0) -> void:
-	var key := InputEventKey.new()
-	key.keycode = code
-	var stick := InputEventJoypadMotion.new()
-	stick.axis = axis
-	var event: InputEvent = stick if pad else key
 	for pressed: bool in [true, false]:
-		key.pressed = pressed
-		stick.axis_value = -strength if pressed else 0
-		Input.parse_input_event(event.duplicate() as InputEvent)
-		Input.flush_buffered_events()
+		if pad:
+			var stick := InputEventJoypadMotion.new()
+			stick.axis = axis
+			stick.axis_value = -strength if pressed else 0
+			Input.parse_input_event(stick)
+			Input.flush_buffered_events()
+		else:
+			_key(code, pressed)
 		_distance(ticks)
 
 
@@ -93,6 +92,7 @@ func _interrupt_sprint(card: Card) -> void:
 	var start := controls.walk.body.position
 	for menu: bool in [false, true]:
 		_key(KEY_W, true)
+		_distance(15)
 		_key(KEY_SHIFT, true, KEY_LOCATION_RIGHT)
 		_distance(15)
 		assert(is_equal_approx(_distance(1, 0.1), 0.33), "right Shift sprints too")

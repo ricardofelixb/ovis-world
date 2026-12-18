@@ -49,6 +49,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	add_child(feedback)
 	feedback.setup(_prefs)
 	_card.visibility_changed.connect(func() -> void:
+		# Settings pause routes, but discard manual momentum.
 		if _card.visible and not walk.moving:
 			walk.stop()
 		_sync_cursor())
