@@ -398,6 +398,9 @@ func test_narrow_detached_footer_keeps_the_body_and_real_caret_on_both_displays(
 			for crop: Rect2i in [view.monitor.window, screen.window]:
 				check(crop.position.x == 0 and crop.end.x == cols and crop.position.y <= 25 and crop.end.y - 8 > 25,
 					"show actual output above the footer without cropping the rightmost caret")
+			screen.size = Vector2(1920, 300)
+			check(screen.footer_rows == 8 and screen.window.position.y <= 25 and screen.window.end.y - 8 > 25,
+				"resizing F11 to a shallow window must not hide the footer or the body")
 			_key(KEY_ESCAPE)
 	session.free()
 
