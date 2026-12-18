@@ -32,17 +32,24 @@ def stats(path: Path, asset_class: str) -> dict:
     size, = struct.unpack_from('<I', data, 12)
     gltf = json.loads(data[20:20 + size])
     tris = shapes = 0
+    visemes = set()
     for node in gltf['nodes']:
         name = node['name']
         if 'mesh' not in node or name.startswith('COL_') or re.search(r'_LOD\d+$', name):
             continue
-        primitives = gltf['meshes'][node['mesh']]['primitives']
+        mesh = gltf['meshes'][node['mesh']]
+        primitives = mesh['primitives']
+        if asset_class == 'mascot':
+            # The four speech channels have a separate allowance from ARKit 52.
+            names = mesh.get('extras', {}).get('targetNames', [])
+            visemes.update(set(names) & {'viseme_A', 'viseme_E', 'viseme_O', 'viseme_U'})
         tris += sum(gltf['accessors'][p['indices']]['count'] // 3 for p in primitives)
         shapes += len(primitives[0].get('targets', []))
     textures = texture_sizes(gltf, data, 28 + size)  # GLB header + two chunk headers
     joints = {j for skin in gltf.get('skins', []) for j in skin['joints']}
     return dict(asset_class=asset_class, tris=tris, materials=len(gltf.get('materials', [])),
-                textures=textures, bones=len(joints), shape_keys=shapes)
+                textures=textures, bones=len(joints), shape_keys=shapes - len(visemes),
+                **({'visemes': sorted(visemes)} if visemes else {}))
 
 
 def prepare_meshes(scene: bpy.types.Scene) -> None:

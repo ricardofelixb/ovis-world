@@ -12,13 +12,15 @@ const WARMUP := 30
 static func prepare(view: Viewport, session: SessionState, shot: Dictionary) -> Camera3D:
 	if shot.world not in ["testbench", "meridian"] or shot.preset not in MSAA:
 		return null
-	if shot.fixture not in ["empty", "desk"]:
+	if shot.fixture not in ["empty", "desk", "sheep"]:
 		return null
 	var weather_seed: int = shot.seed
 	seed(weather_seed)
 	view.use_taa = false
 	view.msaa_3d = MSAA[shot.preset]
 	view.scaling_3d_scale = 0.77 if shot.preset == "low" else 1.0
+	if shot.fixture == "sheep":
+		return preload("res://characters/sheep/turntable.gd").prepare(view, shot)
 	session.focus("fixture:desk" if shot.fixture == "desk" else "")
 	var scene := load("res://worlds/%s/%s.tscn" % [shot.world, shot.world]) as PackedScene
 	if not scene:

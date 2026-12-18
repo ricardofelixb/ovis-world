@@ -1,0 +1,36 @@
+{
+  "asset_class": "mascot",
+  "bones": 32,
+  "materials": 3,
+  "shape_keys": 52,
+  "textures": [
+    {
+      "name": "Loops",
+      "size": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "WoolORM",
+      "size": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "Boucle",
+      "size": [
+        512,
+        512
+      ]
+    }
+  ],
+  "tris": 59348,
+  "visemes": [
+    "viseme_A",
+    "viseme_E",
+    "viseme_O",
+    "viseme_U"
+  ]
+}

@@ -1,0 +1,10 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://characters/sheep/rig.scn" id="1_rig"]
+
+[node name="Sheep" type="Node3D"]
+
+[node name="Gaze" type="Marker3D" parent="."]
+position = Vector3(0, 0.507, 2)
+
+[node name="Rig" parent="." instance=ExtResource("1_rig")]
