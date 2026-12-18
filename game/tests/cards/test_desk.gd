@@ -99,6 +99,46 @@ func test_verified_pane_can_type_without_a_conversation_or_composer() -> void:
 	session.free()
 
 
+func test_fullscreen_uses_the_same_grid_and_esc_restores_control() -> void:
+	_seat()
+	desk.begin()
+	_ready_input()
+	var view := session.terminal_view
+	var cells := []
+	cells.resize(24000)
+	cells.fill({"text":"x", "width":1, "flags":0, "fg":null, "bg":null})
+	view.receive({"type":"desk.terminal.grid", "seq":1, "cols":200, "rows":120, "cells":cells,
+		"cursor":{"visible":true, "x":199, "y":117}})
+	var original := view.size
+	peer.frames.clear()
+	_key(KEY_F11)
+	var screen := desk.screen
+	screen.size = Vector2(1920, 1080)
+	check(screen.visible and screen.window.end == Vector2i(200, 120), "follow bottom prompt")
+	check(screen.window.size.x == 200 and screen.window.size.y < 60, "fill width")
+	_key(KEY_PAGEUP, "", true)
+	check(screen.window.position.y < 20, "pan local rows first")
+	_key(KEY_0, "", false, true)
+	check(screen.window.size == view.grid_size, "fit all")
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	desk.handle(wheel)
+	check(str(peer.frames[-1].lines) == "3", "scroll remote history at top")
+	_key(KEY_0, "", false, true)
+	screen.size = Vector2(1280, 720)
+	view.receive({"type":"desk.terminal.rows", "seq":2, "rows":[], "cursor":{"visible":false}})
+	check(screen.window.end == Vector2i(200, 120), "hidden cursor follows latest")
+	wheel.ctrl_pressed = true
+	desk.handle(wheel)
+	check(screen.window.size.x < 200, "zoom")
+	_key(KEY_ESCAPE)
+	check(not screen.visible and view.size == original, "Esc restores without resize")
+	_key(KEY_V, "v")
+	check(str(peer.frames[-1].text) == "v", "retain same input grant")
+	session.free()
+
+
 func _pad(button: JoyButton, pressed: bool) -> void:
 	var event := InputEventJoypadButton.new()
 	event.button_index = button
