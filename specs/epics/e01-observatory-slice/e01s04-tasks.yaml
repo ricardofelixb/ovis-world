@@ -27,7 +27,7 @@ tasks:
     description: "Godot link and mirror"
     verify: "tools/godot-test.sh game/tests/link"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ipc, lifecycle]

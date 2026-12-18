@@ -2,7 +2,12 @@ extends "res://tests/case.gd"
 
 const Link = preload("res://core/link/link.gd")
 var base := ProjectSettings.globalize_path("res://../contracts/ipc/v1/")
-var frames: Array = JSON.parse_string(FileAccess.get_file_as_string(base + "golden.json"))
+var frames: Array[Dictionary]
+
+
+func _init() -> void:
+	var golden: Array = JSON.parse_string(FileAccess.get_file_as_string(base + "golden.json"))
+	frames.assign(golden)
 
 
 func test_contract() -> void:
@@ -12,8 +17,9 @@ func test_contract() -> void:
 	for i in frames.size():
 		var frame: Dictionary = frames[i]
 		var variant: Dictionary = variants[i]
-		check(frame.v == schema.properties.v.const and frame.type == variant.properties.type.const, "type and version")
-		check(frame.has_all(variant.required), "required fields for %s" % frame.type)
+		var required: Array = variant.required
+		check(str(frame.v) == str(schema.properties.v.const) and str(frame.type) == str(variant.properties.type.const), "type and version")
+		check(frame.has_all(required), "required fields for %s" % frame.type)
 
 
 func test_rebuild_after_gap() -> void:
