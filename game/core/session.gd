@@ -45,7 +45,12 @@ func _link_changed() -> void:
 		desk_agent_key = ""
 		focused_agent_key = ""
 		terminal_view.clear()
+		graphics.focus_monitor()
 		focus_changed.emit("")
+
+
+func _exit_tree() -> void:
+	graphics.focus_monitor()
 
 
 func _notification(what: int) -> void:
@@ -95,14 +100,18 @@ func focus(agent_key: String) -> void:
 		return
 	terminal_view.clear()
 	focused_agent_key = agent_key
+	var monitor: MeshInstance3D
 	if not agent_key.is_empty():
 		desk_agent_key = agent_key
 		var agent: Dictionary = mirror.agents.get(agent_key, {})
 		terminal_view.observing_helper = Board._helper(agent)
 		if desk_for_agent.is_valid():
 			var desk: Node3D = desk_for_agent.call(agent_key)
-			if desk and desk.has_node("monitor_surface"):
-				terminal_view.mount(desk.get_node("monitor_surface") as MeshInstance3D)
+			if desk:
+				monitor = desk.get_node_or_null("monitor_surface") as MeshInstance3D
+	if monitor:
+		terminal_view.mount(monitor)
+	graphics.focus_monitor(monitor)
 	if link.state == Link.State.READY:
 		link.send({"v": 1, "type": "focus.set", "agent_key": null if agent_key.is_empty() else agent_key})
 	focus_changed.emit(agent_key)
