@@ -66,3 +66,34 @@ func test_simultaneous_cues_use_each_desk_and_only_caption_off_floor() -> void:
 	check(captions.count("[chirp] Crab finished") == 1, "keep off-floor completion caption")
 	check(desks.helper.global_position + Vector3.UP in _positions("completion_chirp"), "use the new desk position")
 	room.free()
+
+
+func _terminal_output(key: String, seq: int) -> void:
+	session.focused_agent_key = key
+	session.desk_agent_key = key
+	var blank := []
+	var output := []
+	for glyph in "New results arrived":
+		var cell := {"text":"", "width":1, "fg":null, "bg":null, "flags":0}
+		blank.append(cell)
+		output.append(cell.merged({"text":glyph}, true))
+	session.link.receive({"v":1, "type":"desk.terminal.grid", "agent_key":key, "seq":seq,
+		"rows":1, "cols":blank.size(), "cells":blank})
+	session.link.receive({"v":1, "type":"desk.terminal.rows", "agent_key":key, "seq":seq + 1,
+		"rows":[{"index":0, "cells":output}]})
+
+
+func test_terminal_strokes_follow_the_focused_helper_on_this_floor_only() -> void:
+	_start()
+	_terminal_output("away", 1)
+	check(cues.is_empty() and captions.is_empty(), "off-floor typing is silent")
+	cues.clear()
+	_terminal_output("helper", 3)
+	check(cues.size() == 1 and cues[0].begins_with("key_"), "only the helper typed here")
+	if cues:
+		check(desks.helper.global_position + Vector3.UP in _positions(cues[-1]), "helper stroke position")
+	cues.clear()
+	_patch([_put("helper", {"attention":"idle"})])
+	_terminal_output("helper", 5)
+	check(cues.is_empty(), "idle output is silent")
+	room.free()
