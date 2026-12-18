@@ -25,6 +25,22 @@ func _pixel(actual: Color, expected: int, label: String) -> void:
 		failed = true
 
 
+# The margins and cursor can match even when retained Codex lines disappear.
+func _check_text(texture: Image, view: View) -> void:
+	for y: int in [20, 22]:
+		var region := Rect2i(view.source(Rect2i(2, y, 8, 1)))
+		var darkest := 1.0
+		for py in range(region.position.y, region.end.y):
+			for px in range(region.position.x, region.end.x):
+				darkest = minf(darkest, texture.get_pixel(px, py).srgb_to_linear().get_luminance())
+		var bg := texture.get_pixelv(Vector2i(view.source(Rect2i(0, y, 1, 1)).get_center()))
+		_pixel(bg, 0xe2e5eb if y == 20 else 0xdadada, "retained Codex background")
+		var ratio := (bg.srgb_to_linear().get_luminance() + 0.05) / (darkest + 0.05)
+		if ratio < 4.5:
+			printerr("Codex row ", y, " contrast: ", ratio)
+			failed = true
+
+
 func _run() -> void:
 	var camera := Camera3D.new()
 	camera.set_orthogonal(10, 0.1, 10)
@@ -64,6 +80,7 @@ func _run() -> void:
 			await RenderingServer.frame_post_draw
 		var image := _shot("F11-" + name)
 		var texture := view.get_texture().get_image()
+		_check_text(texture, view)
 		var caret := view.source(Rect2i(4, 24, 1, 1)).get_center()
 		var cursor: int = frame.defaults.cursor
 		var paper: int = frame.defaults.bg
@@ -72,4 +89,11 @@ func _run() -> void:
 		_pixel(image.get_pixel(1, 1), paper, "F11 margin")
 		if not screen.visible or screen.window != initial:
 			failed = true
+	screen.toggle()
+	frame.seq += 1
+	frame.defaults = Themes.DARK
+	view.receive(frame)
+	for i in 5:
+		await RenderingServer.frame_post_draw
+	_shot("monitor-dark")
 	quit(int(failed))
