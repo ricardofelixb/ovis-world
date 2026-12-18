@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-exec bun tools/review/shots.ts "$@"
+bun tools/review/shots.ts "$@"
+exec tools/shot-diff.sh "$@"

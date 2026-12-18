@@ -27,7 +27,7 @@ tasks:
     description: "Baselines, diffs and contact sheets"
     verify: "tools/shot-diff.sh harness"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [visual-quality, review]

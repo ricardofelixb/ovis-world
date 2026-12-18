@@ -53,9 +53,13 @@ if (import.meta.main) {
   const shots = suite(name, world, preset);
   const dir = `review/out/${name}`;
   mkdirSync(dir, { recursive: true });
-  for (const shot of shots) {
-    const path = `${dir}/${shot.id}.png`;
-    render(shot, path);
-    console.log(path);
+  rmSync(`${dir}/capture.json`, { force: true });
+  const commit = run("git", "rev-parse", "--short", "HEAD");
+  const driver = run("nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader").split("\n")[0];
+  for (const shot of shots) render(shot, `${dir}/${shot.id}.png`);
+  if (name === "harness") {
+    mkdirSync(`${dir}/repeat`, { recursive: true });
+    for (const shot of shots) render(shot, `${dir}/repeat/${shot.id}.png`);
   }
+  await Bun.write(`${dir}/capture.json`, JSON.stringify({ commit, driver, world, preset, shots }, null, 2));
 }
