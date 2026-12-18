@@ -80,11 +80,11 @@ func advance(pose: StringName, time: float, intensity: float, delta: float) -> v
 	for i in 2:
 		var ik := arms[i]
 		var side := 1 - 2 * i
-		var tap := 0.002 * (1 + side * cos(TAU * phase)) if typing else 0.0
+		var stroke := 0.5 * (1 + side * cos(TAU * phase)) if typing else 0.0
 		var sole := Vector3(-side * 0.0395, -0.0526, 0.0594)
 		# Rock the wrist about the toe rather than sliding the contact across the key.
-		pitches[i] = 34 * tap
-		var key := seat.to_local(keys.to_global(Vector3(side * 0.09, tap, 0)))
+		pitches[i] = deg_to_rad(18) * stroke
+		var key := seat.to_local(keys.to_global(Vector3(side * 0.09, .004 * stroke, 0)))
 		var wrist := key - sole.rotated(Vector3.RIGHT, pitches[i])
 		if i == 0:
 			wrist = wrist.lerp(seat.to_local(handle.global_position) - GRIP, grip)

@@ -5,6 +5,67 @@ const SessionState = preload("res://core/session.gd")
 const Room = preload("res://worlds/meridian/meridian.tscn")
 
 
+func test_glass_tracks_the_seated_team_and_status_clock() -> void:
+	var session := SessionState.new()
+	var room := Room.instantiate() as Node3D
+	(Engine.get_main_loop() as SceneTree).root.add_child(room)
+	var binder := Binder.new()
+	room.add_child(binder)
+	binder.mount(session, room, "")
+	var now := roundi(Time.get_unix_time_from_system() * 1000)
+	var a := {"key":"lead", "label":"Terminal", "agentKind":"codex", "attention":"working",
+		"machineId":"pc-id", "workspaceId":"private", "workspaceLabel":"Garden", "changedAt":now - 75000}
+	var rows := {"lead":a, "peer":a.merged({"key":"peer", "label":"Linden"}, true)}
+	for parent: String in ["lead", "child", "peer"]:
+		var key := "child" if parent == "lead" else parent + "-helper"
+		rows[key] = {"key":key, "machineId":"pc-id", "parentKey":parent, "helper":true, "attention":"working"}
+	var snapshot := {"type":"world.snapshot", "rev":1, "agents":rows, "machines":{"pc-id":{"name":"Studio"}}}
+	session.mirror.apply(snapshot)
+	var view := binder.desk_for_agent("lead").get_node("Terminal") as SubViewport
+	var glass := binder.stations[0].screen
+	check(glass.agent_name == "CODEX" and glass.status == "WORKING", "identify generic terminals")
+	check([glass.project, glass.machine, glass.address] == ["GARDEN", "STUDIO", "F01 / D01"], "place")
+	check(glass.active == 2 and glass.age == "1m", "include nested helpers, not peers")
+	check(glass.get_child_count() == 0, "one card without a second footer")
+	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	glass.refresh_age(now + 5000)
+	check(view.render_target_update_mode == SubViewport.UPDATE_DISABLED, "same minute needs no paint")
+	glass.refresh_age(now + 60000)
+	check(glass.age == "2m" and view.render_target_update_mode == SubViewport.UPDATE_ONCE, "age without new frames")
+	rows.child.attention = "idle"
+	a.pendingPrompt = true
+	session.mirror.apply(snapshot)
+	check([glass.alert, glass.status, glass.age] == ["APPROVAL PENDING", "WORKING", "1m"], "approval keeps the status clock")
+	a.changedAt = now + 60000
+	session.mirror.apply(snapshot)
+	check([glass.alert, glass.active, glass.age] == ["APPROVAL PENDING", 1, ""], "no future age")
+	a.pendingPrompt = false
+	a.needsYou = true
+	a.label = "Fern"
+	a.erase("changedAt")
+	session.mirror.apply(snapshot)
+	check([glass.alert, glass.agent_name, glass.age] == ["NEEDS INPUT", "FERN", ""], "named agent, no time")
+	a.label = "/private/path"
+	a.agentKind = null
+	a.workspaceLabel = a.workspaceId
+	a.changedAt = 1
+	snapshot.machines = {}
+	session.mirror.apply(snapshot)
+	check(glass.project == "GARDEN", "skip the unsafe first label and use the neighbouring project name")
+	rows.peer.workspaceLabel = "/private/path"
+	session.mirror.apply(snapshot)
+	check([glass.agent_name, glass.machine, glass.project, glass.age] == ["AGENT", "MACHINE", "WORKSPACE", ""], "safe fallbacks")
+	snapshot.needsSnapshot = true
+	session.mirror.apply(snapshot)
+	check([glass.status, glass.alert, glass.active] == ["RECONNECTING", "", 0], "no stale claims")
+	snapshot.needsSnapshot = false
+	rows.clear()
+	session.mirror.apply(snapshot)
+	check([glass.agent_name, glass.status, glass.age] == ["VACANT", "", ""], "clear occupant")
+	room.free()
+	session.free()
+
+
 func test_project_rooms_restore_by_key_without_watching() -> void:
 	var path := "user://test-%s.json" % OS.get_process_id()
 	var agents := {}

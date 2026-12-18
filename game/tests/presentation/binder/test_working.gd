@@ -1,0 +1,116 @@
+extends "res://tests/case.gd"
+
+const Binder = preload("res://core/presentation/desk_binder.gd")
+const SessionState = preload("res://core/session.gd")
+const Sheep = preload("res://characters/sheep/sheep_brain.gd")
+const Cast = preload("res://characters/cast/cast.gd")
+
+class Peer extends "res://core/link/link.gd":
+	var frames: Array[Dictionary] = []
+	func send(frame: Dictionary) -> void:
+		frames.append(frame)
+
+
+func _drive(actor: Node3D) -> float:
+	return (actor as Sheep).input.intensity if actor is Sheep else (actor as Cast)._typing
+
+
+func test_working_around_the_room_without_terminal_activity() -> void:
+	var session := SessionState.new()
+	var peer := Peer.new()
+	peer.state = Peer.State.READY
+	peer.mirror = session.mirror
+	session.link = peer
+	var room := preload("res://worlds/meridian/meridian.tscn").instantiate() as Node3D
+	(Engine.get_main_loop() as SceneTree).root.add_child(room)
+	room.add_child(session)
+	var binder := Binder.new()
+	room.add_child(binder)
+	binder.mount(session, room, "")
+	var eye := Camera3D.new()
+	room.add_child(eye)
+	eye.make_current()
+	eye.global_position = Vector3(0, 1, 20)
+	var agents := {}
+	for i in 12:
+		var key := "a%02d" % i
+		agents[key] = {"key":key, "attention":"working", "species":["bot", "sheep", "herald", "penguin", "crab", "arch"][i % 6]}
+	var snapshot := {"type":"world.snapshot", "rev":1, "agents":agents, "machines":{}}
+	session.mirror.apply(snapshot)
+	_check_bursts(binder, snapshot, session)
+	check(peer.frames.is_empty() and session.focused_agent_key.is_empty(), "no watch or traffic to animate")
+	for station in binder.stations:
+		check(station.cues.intensity == 0 and not station.cues._spill.visible, "no invented output or light")
+	eye.global_position = binder.stations[0].desk.global_position
+	_check_focus(binder, session, peer)
+	for edge: String in ["pendingPrompt", "needsYou", "idle", "stale", "reduced"]:
+		_transition(binder, session, snapshot, edge)
+		_transition(binder, session, snapshot, "working")
+	agents.clear()
+	session.mirror.apply(snapshot)
+	check(not binder.stations[0].cues.actor and not binder.stations[1].cues.actor and peer.frames.size() == 2, "vacancy stops both silently")
+	room.free()
+
+
+func _tap(actor: Node3D, delta: float) -> bool:
+	if actor is Sheep:
+		var sheep := actor as Sheep
+		sheep.advance(delta)
+		return sheep.playback.get_current_node() == &"typing" and sheep.contact.pitches[0] > .1
+	(actor as Cast)._process(delta)
+	var hand := actor.get_node("Hand1") as Node3D
+	return hand.position.z > .29 and hand.position.y > .183
+
+
+func _check_bursts(binder: Binder, snapshot: Dictionary, session: SessionState) -> void:
+	var tapping := {}
+	var paused := {}
+	var resumed := {}
+	var staggered := false
+	for tick in 240:
+		if tick % 15 == 0:
+			session.mirror.apply(snapshot) # unrelated refreshes must not restart bursts
+		binder._process(1.0 / 30)
+		var typing := 0
+		for station in binder.stations:
+			var actor := station.cues.actor
+			if _tap(actor, 1.0 / 30):
+				tapping[actor] = true
+			if _drive(actor) > 0:
+				typing += 1
+				if paused.has(actor):
+					resumed[actor] = true
+			elif tapping.has(actor):
+				paused[actor] = true
+		staggered = staggered or (typing > 0 and typing < 12)
+	check(tapping.size() == 12 and resumed.size() == 12 and staggered, "all species tap, pause and resume independently")
+
+
+func _check_focus(binder: Binder, session: SessionState, peer: Peer) -> void:
+	var first := binder.stations[0]
+	var glass := first.desk.get_node("monitor_surface") as MeshInstance3D
+	var idle := glass.material_override
+	session.focus(first.key)
+	session.terminal_view.receive({"type":"desk.terminal.status", "message":"Synthetic"})
+	binder.output(first.key, 32, Color.RED)
+	for tick in 30:
+		binder._process(.1)
+		check(_drive(first.cues.actor) == .0625, "measured activity overrides bursts")
+	check(glass.material_override != idle and first.cues._spill.visible, "focused terminal owns the glass")
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(glass.material_override == idle and first.cues.intensity == 0, "blur restores card and stops measured activity")
+	check(peer.frames == [{"v":1, "type":"focus.set", "agent_key":first.key}, {"v":1, "type":"focus.set", "agent_key":null}], "only explicit focus and blur")
+
+
+func _transition(binder: Binder, session: SessionState, snapshot: Dictionary, edge: String) -> void:
+	var agents: Dictionary = snapshot.agents
+	for agent: Dictionary in agents.values():
+		agent.attention = "idle" if edge == "idle" else "working"
+		agent.pendingPrompt = edge == "pendingPrompt"
+		agent.needsYou = edge == "needsYou"
+	snapshot.needsSnapshot = edge == "stale"
+	session.reduced_motion = edge == "reduced"
+	session.mirror.apply(snapshot)
+	binder._process(.1)
+	for station in binder.stations:
+		check((_drive(station.cues.actor) > 0) == (edge == "working"), "hand motion: " + edge)
