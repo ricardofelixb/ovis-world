@@ -158,7 +158,7 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
     species: speciesOf(row.agent, row.provider),
     label, target,
     ...(row.paneName && { paneName: row.paneName }),
-    ...(target && row.workspaceLabel && { workspaceLabel: row.workspaceLabel }),
+    ...(row.workspaceLabel && { workspaceLabel: row.workspaceLabel }),
     ...(row.changed_at !== undefined && { changedAt: row.changed_at }),
     refusal: targetRefusal && { code: targetRefusal.code, message: targetRefusal.message },
     ...statusOf(row.status, pending, row.turn, row.labels),
