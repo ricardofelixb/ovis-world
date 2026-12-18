@@ -12,7 +12,70 @@ var _leads: Dictionary[String, String] = {}
 var _helpers: Dictionary[String, Array] = {}
 var _projects: Dictionary[String, Array] = {}
 var _rooms: Dictionary[int, Array] = {}
-var _recent: Dictionary[Array, int] = {}
+var _ids: Dictionary = {}
+var _recent: Dictionary = {}
+var _waiting: Dictionary = {}
+var _path := ""
+
+
+func configure(path: String) -> void:
+	_path = path
+	_recent.clear()
+	_waiting.clear()
+	if path.is_empty():
+		return
+	var file := FileAccess.open(path, FileAccess.READ)
+	if not file or file.get_length() > 1024 * 1024:
+		return
+	var json := JSON.new()
+	if json.parse(file.get_as_text()) != OK or not json.data is Dictionary:
+		return
+	var data: Dictionary = json.data
+	for section: String in ["recent", "active"]:
+		if not data.get(section) is Dictionary:
+			continue
+		var entries: Dictionary = data[section]
+		for id: String in entries:
+			if id.length() != 64 or not ("0x" + id).is_valid_hex_number(true):
+				continue
+			if not entries[id] is float:
+				continue
+			var slot: float = entries[id]
+			if slot < 0 or slot > 1000000 or slot != floorf(slot):
+				continue
+			_recent[id] = int(slot)
+			if section == "active":
+				_waiting[id] = int(slot)
+
+
+# Anonymous selections also carry keyKind=conv. Never derive a surrogate
+# from a binding, label, terminal or pane. Only confirmed IDs leave memory.
+func _identity(key: String, project: Array, row: Dictionary) -> Variant:
+	var machine: String = project[0]
+	var prefix := "conv:%s:" % machine
+	if not machine.strip_edges().is_empty() and key.begins_with(prefix) \
+		and not key.trim_prefix(prefix).strip_edges().is_empty() \
+		and row.get("key", key) == key and row.get("keyKind", "conv") == "conv":
+		return JSON.stringify([project, key]).sha256_text()
+	return [project, key]
+
+
+func _save() -> void:
+	if _path.is_empty():
+		return
+	var active := {}
+	var recent := {}
+	for key: String in _ids:
+		if _ids[key] is String:
+			active[_ids[key]] = _slots[key]
+	for id: Variant in _recent:
+		if id is String:
+			recent[id] = _recent[id]
+	if active.is_empty() and recent.is_empty() and not FileAccess.file_exists(_path):
+		return
+	var file := FileAccess.open(_path, FileAccess.WRITE)
+	if not file or not file.store_string(JSON.stringify({"active": active, "recent": recent}, "", false)):
+		push_warning("Could not save seating preferences")
 
 
 func reconcile(agents: Dictionary) -> void:
@@ -32,15 +95,17 @@ func reconcile(agents: Dictionary) -> void:
 			var group: Array = _helpers.get_or_add(lead, [])
 			group.append(key)
 	if projects != _projects:
-		_allocate(projects)
+		_allocate(projects, agents)
+		_save()
 
 
-func _allocate(projects: Dictionary[String, Array]) -> void:
+func _allocate(projects: Dictionary[String, Array], agents: Dictionary) -> void:
 	var previous := _slots
 	var old_projects := _projects
 	for key in old_projects:
 		if projects.get(key) != old_projects[key]:
-			_recent[[key, old_projects[key]]] = previous[key]
+			_recent[_ids[key]] = previous[key]
+	_ids.clear()
 	_projects = projects
 	_slots = {}
 	_occupants.clear()
@@ -58,34 +123,48 @@ func _allocate(projects: Dictionary[String, Array]) -> void:
 		if old_projects.get(key) == projects[key] and previous[key] < capacity:
 			_seat(key, previous[key])
 	for key in projects:
-		var identity := [key, projects[key]]
-		if not _recent.has(identity):
+		var row: Dictionary = agents[key]
+		var id: Variant = _identity(key, projects[key], row)
+		_ids[key] = id
+		if not _recent.has(id):
 			continue
-		var slot := _recent[identity]
-		_recent.erase(identity)
+		var slot: int = _recent[id]
+		_recent.erase(id)
+		_waiting.erase(id)
 		if slot < capacity and not _occupants.has(slot) and _rooms.get(slot - slot % ROOM, projects[key]) == projects[key]:
 			_seat(key, slot)
+	for id: Variant in _recent.keys().slice(0, maxi(0, _recent.size() - RECENT_LIMIT)):
+		_recent.erase(id)
+		_waiting.erase(id)
 	_fill_rooms()
-	for identity: Array in _recent.keys().slice(0, maxi(0, _recent.size() - RECENT_LIMIT)):
-		_recent.erase(identity)
 
 
 func _fill_rooms() -> void:
+	# Only unreported startup peers get soft reservations. A removal in the
+	# running office frees its desk immediately, even if the preference survives.
+	var reserved := {}
+	var reserved_rooms := {}
+	for slot: int in _waiting.values():
+		reserved[slot] = true
+		reserved_rooms[slot - slot % ROOM] = true
 	var openings: Dictionary[Array, Array] = {}
 	var rooms := _rooms.keys()
 	rooms.sort()
 	for start: int in rooms:
 		var holes: Array = openings.get_or_add(_rooms[start], [])
 		for slot in range(start, start + ROOM):
-			if not _occupants.has(slot):
+			if not _occupants.has(slot) and not reserved.has(slot):
 				holes.append(slot)
 	var vacant := 0
+	var skipped := 0
 	for key in _projects:
 		if _slots.has(key):
 			continue
 		var holes: Array = openings.get_or_add(_projects[key], [])
 		if holes.is_empty():
-			while _rooms.has(vacant):
+			while _rooms.has(vacant) or (reserved_rooms.has(vacant) and skipped < SPARE_FLOORS * DESKS):
+				if not _rooms.has(vacant):
+					skipped += ROOM
 				vacant += ROOM
 			holes.append_array(range(vacant, vacant + ROOM))
 		var slot: int = holes.pop_front()
