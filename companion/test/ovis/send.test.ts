@@ -25,6 +25,35 @@ test("verified selections need neither a conversation ID nor a path, and change 
   }
 });
 
+test("a held input and a lost drive grant both block a card, even if the roster still allows sending", async () => {
+  const host = await startFakeOvis("session-switch");
+  try {
+    let held = true;
+    const fetchImpl = Object.assign((input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = new URL(input instanceof Request ? input.url : String(input));
+      if (held && url.pathname === "/api/pane/prompt") return Promise.resolve(Response.json({ prompt: null, restored: "private" }));
+      if (!held && url.pathname === "/api/health") return Promise.resolve(Response.json({ auth: { authenticated: true, role: "observe" } }));
+      return fetch(input, init);
+    }, { preconnect: fetch.preconnect });
+    const sender = confirmedSender({ url: host.url, fetchImpl }, new AbortController().signal);
+    const dir = await mkdtemp(`${tmpdir()}/held-`);
+    try {
+      await Bun.write(`${dir}/ovis-world/config.json`, JSON.stringify({ url: host.url }));
+      const live = await connect("local", { XDG_CONFIG_HOME: dir });
+      if (live.state !== "connected") throw Error(live.state);
+      const agent = project(live.sessions[0]!);
+      for (const reason of ["Not sent: send or discard the held input first.", "Read-only access"]) {
+        const result = await sender.confirm({ type: "send.confirmed", agent_key: agent.key, text: "Draft", confirm_id: crypto.randomUUID(),
+          target_binding: agent.target!.binding }, () => agent);
+        expect(result).toMatchObject({ outcome: "refused", message: reason });
+        expect(await sender.card(agent, AbortSignal.timeout(1000))).toMatchObject({ reason });
+        held = false;
+      }
+      expect(host.log.frames).toBeEmpty();
+    } finally { await rm(dir, { recursive: true }); }
+  } finally { await host.close(); }
+});
+
 for (const scenario of ["session-switch", "send-errors", "prompt-card", "unconfirmed-identity"]) {
   test(`${scenario}: recheck the live selection and prompt, submit at most once per confirmation`, async () => {
     const host = await startFakeOvis(scenario);

@@ -5,6 +5,9 @@ const SessionState = preload("res://core/session.gd")
 
 class Peer extends "res://core/link/link.gd":
 	var frames: Array[Dictionary] = []
+	var clip_id := 0
+	func clip(id: int, _wav: PackedByteArray) -> void:
+		clip_id = id
 	func send(frame: Dictionary) -> void:
 		frames.append(frame)
 
@@ -49,9 +52,30 @@ func test_explicit_send_only_and_no_retargeting_or_retry() -> void:
 	check(card.notice.text == "Outcome unknown, look at the terminal" and peer.frames.size() == 1, "lost receipt")
 	card.discard()
 	peer.state = Peer.State.READY
+	card.compose()
+	card.editor.text = "Unsent draft"
 	state = state.merged({"pending": true, "question": "Which star?", "options": ["Sun"], "reason": "Answer in Ovis"}, true)
 	card.receive(state)
 	check(card.editor.text.contains("Which star?") and card.editor.text.contains("Sun") and not card.editor.editable and card.send_button.disabled, "read-only prompt")
+	card.receive(state.merged({"pending": false, "reason": ""}, true))
+	check(card.editor.text == "Unsent draft" and card.editor.editable, "a prompt cannot destroy an unsent draft")
+	card.discard()
+	card.receive(state.merged({"pending": false, "voice": "", "reason": ""}, true))
+	card.mic.stream = null
+	var key := InputEventKey.new()
+	key.keycode = KEY_V
+	key.pressed = true
+	card.handle(key)
+	var audio := PackedVector2Array()
+	audio.resize(4000)
+	card.mic.feed(audio, 16000)
+	key.pressed = false
+	card.handle(key)
+	card.receive({"type": "voice.transcript", "clip_id": peer.clip_id, "delta": "partial"})
+	check(peer.clip_id > 0 and card.editor.text == "partial" and card.send_button.disabled, "a delta cannot be sent")
+	card.discard()
+	card.receive({"type": "voice.transcript", "clip_id": peer.clip_id, "final": "late"})
+	check(str(peer.frames[-1].type) == "voice.cancel" and card.editor.text.is_empty(), "discard aborts pending speech")
 	session.focus("")
 	check(not card.visible and card.editor.text.is_empty(), "private on close")
 	session.free()
