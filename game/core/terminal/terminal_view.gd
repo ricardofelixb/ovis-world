@@ -9,16 +9,16 @@ const MAX_FOOTER_ROWS := 8
 const MIN_GAP_ROWS := 8
 
 var grid_size := Vector2i.ZERO
-# Reserve paper around narrower PTYs instead of enlarging their cells.
-var framing_cols: int:
-	get: return maxi(grid_size.x, 200)
+# Cap magnification on small PTYs and leave side bearings on wide ones.
+# Only the native grid sets the pitch, never the length of a painted line.
+var framing_cols: float:
+	get: return maxi(grid_size.x, 115) * 1.03
 var cell_size := Vector2i.ZERO
 var cursor: Dictionary = {}
 var monitor := Crop.new()
 var observing_helper := false
 # Each 32 × 9 block of 1:2 cells has the panel's exact aspect ratio.
 const BLOCK := Vector2i(32, 9)
-const WIDTH_PADDING := 1.03
 const ZOOM_STEP := 1.2
 var _width_rows := 0
 var _zoom := 0
@@ -353,7 +353,7 @@ func receive(frame: Dictionary) -> void:
 		grid_size = Vector2i(cols, rows)
 		# Round up to whole rows. Reserve the side bearings in the texture too,
 		# so even overhanging ink is painted before the glass samples it.
-		_width_rows = ceili(framing_cols * WIDTH_PADDING * BLOCK.y / BLOCK.x)
+		_width_rows = ceili(framing_cols * BLOCK.y / BLOCK.x)
 		var texture_rows := maxi(rows, _width_rows)
 		var unit := maxi(160, ceili(texture_rows * 22.0 / 9))
 		size = Vector2i(16, 9) * unit
