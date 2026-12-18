@@ -7,6 +7,7 @@ const Pointer = preload("pointer.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 var pointer := Pointer.new()
 var walk := preload("walk.gd").new()
+var _fade := preload("travel_fade.gd").new()
 var lift := preload("res://core/arrival/lift.gd").new()
 var feedback := preload("feedback.gd").new()
 var audio: AudioDirector
@@ -42,6 +43,8 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	walk.setup(user, user.get_child(0) as Camera3D)
 	walk.eye.make_current()
 	walk.arrived.connect(_arrived)
+	add_child(_fade)
+	_fade.covered.connect(_visit)
 	walk.duck_changed.connect(_prefs.mix)
 	walk.footstep.connect(feedback.play)
 	_prefs.changed.connect(_apply)
@@ -212,6 +215,10 @@ func advance(delta: float) -> void:
 		if lift.done:
 			_sync_cursor()
 		return
+	if _fade.visible:
+		_fade.advance(delta)
+		_sync_cursor()
+		return
 	if _card.visible or picker.visible or not _focused:
 		return
 	if walk.seated:
@@ -249,6 +256,7 @@ func _look(amount: Vector2) -> void:
 
 
 func _cancel() -> void:
+	_fade.hide()
 	_playing = true
 	_aim = null
 	_goal = null
@@ -286,10 +294,8 @@ func _activate() -> void:
 	_go(pointer.current.approach, pointer.current)
 
 
-func _visit(target: Target) -> void:
-	_cancel()
-	_goal = target
-	if not walk.visit(target.approach, target.bounds.get_center()):
+func _visit() -> void:
+	if not walk.visit(_goal.approach, _goal.bounds.get_center()):
 		_cancel()
 		pointer.select(null)
 
@@ -374,6 +380,15 @@ func _input(event: InputEvent) -> void:
 
 
 func _handle(event: InputEvent) -> bool:
+	if _fade.visible:
+		if not (event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out") or event.is_action_pressed("settings")):
+			return true
+		if _goal:
+			_cancel()
+			if event.is_action_pressed("settings"):
+				_card.show()
+			return true
+		_fade.hide()
 	if picker.handle(event):
 		return true
 	if walk.seated and caption and caption.visible:
@@ -435,7 +450,9 @@ func _handle(event: InputEvent) -> bool:
 			pointer.select(target)
 			if interact and _aim and not walk.moving and not target.cycle_team.is_valid() \
 				and (not target.identity.is_empty() or target in [_rows, _panel, _lift_panel]):
-				_visit(target)
+				_cancel()
+				_goal = target
+				_fade.start(_session.reduced_motion)
 			else:
 				pointer.activate()
 		return true
