@@ -13,7 +13,8 @@ sources=(art/**/*.blend)
 for source in "${sources[@]}"; do
     path=${source#art/}
     base=assets/${path%.blend}
-    blender --background --factory-startup --disable-autoexec "$source" --python-exit-code 1 \
+    # Parallel tangent generation can round the same skinned vertex differently between runs.
+    blender --background --threads 1 --factory-startup --disable-autoexec "$source" --python-exit-code 1 \
         --python art/pipeline/export_glb.py --python art/pipeline/lightmap_uv.py -- --out "$tmp/$base.glb"
     for ext in glb json; do
         if [[ ${1:-} == --write ]]; then
