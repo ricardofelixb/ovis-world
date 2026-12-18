@@ -55,3 +55,57 @@ install_release
 [[ $(<"$root/local-stt/model") == model && $(<"$home/.config/ovis-world/config.json") == '{}' ]]
 [[ ! -e $home/.config/autostart ]]
 echo 'Install, upgrade, collision and launcher checks passed'
+
+# Build from committed sources, then run from an empty directory without Bun.
+home=$tmp/player
+data=$home/.local/share
+mkdir -p "$home" "$tmp/path"
+for tool in readlink cat; do ln -s "$(command -v "$tool")" "$tmp/path/"; done
+bun=$(bun -e 'console.log(process.execPath)')
+templates=${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates
+mkdir -p "$data/godot"
+ln -s "$templates" "$data/godot/export_templates"
+env -i HOME="$home" PATH="${bun%/*}:/usr/bin" OVIS_SRC="${OVIS_SRC:?Set OVIS_SRC to the local Ovis clone}" \
+    GODOT_BIN="${GODOT_BIN:-$PWD/tools/bin/godot-4.8-stable}" BUN_INSTALL_CACHE_DIR="$(bun pm --cwd companion cache)" \
+    OVIS_TOKEN=synthetic-packaging-canary tools/package-linux.sh --install "$tmp/dist"
+archive=$tmp/dist/ovis-world-$first-linux-x86_64.tar.gz
+pin=$(git show "$first:tools/pins/ovis.lock" | awk -F= '/^commit=/{print $2}')
+cd "$tmp"
+mkdir unpacked
+tar -xzf "$archive" -C unpacked
+bundle=$tmp/unpacked/ovis-world-$first
+[[ $(ls -A "$bundle" | sort | xargs) == 'VERSION install.sh ovis-world ovis-world-companion ovis-world.pck ovis-world.svg ovis-world.x86_64' ]]
+if grep -aFq synthetic-packaging-canary "$bundle"/*; then echo 'Leaked build environment' >&2; exit 1; fi
+command=$home/.local/bin/ovis-world
+expected=$(printf 'game %s\ncompanion %s\nIPC v1\nOvis %s' "$first" "$first" "$pin")
+[[ $(env -i HOME="$home" PATH="$tmp/path" "$command" --version) == "$expected" ]]
+printf '%s\n' "$expected"
+python3 - "$home" "$tmp/path" "$command" <<'PY'
+import os, subprocess, sys, time
+from pathlib import Path
+home, path, command = sys.argv[1:]
+companion = Path(command).resolve().with_name('ovis-world-companion')
+with subprocess.Popen([command, '--headless', '--max-fps', '30', '--quit-after', '210'],
+                      env={'HOME': home, 'PATH': path}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as game:
+    try:
+        children = Path(f'/proc/{game.pid}/task/{game.pid}/children')
+        deadline = time.monotonic() + 5
+        while game.poll() is None and time.monotonic() < deadline:
+            child = next((Path('/proc', pid, 'exe') for pid in children.read_text().split()
+                          if Path('/proc', pid, 'exe').resolve() == companion), None)
+            if child: break
+            time.sleep(.05)
+        else: raise AssertionError('No packaged companion')
+        # An unclaimed IPC server expires in five seconds. Require the same process past that deadline.
+        time.sleep(5.5)
+        assert child.resolve() == companion, 'Companion did not sustain the IPC link'
+        output, _ = game.communicate(timeout=10)
+        assert game.returncode == 0 and b'ERROR:' not in output, 'Headless game failed'
+        assert b'OVIS_WORLD_IPC' not in output, 'Private bootstrap appeared in logs'
+        deadline = time.monotonic() + 1.5
+        while child.exists() and time.monotonic() < deadline: time.sleep(.02)
+        assert not child.exists(), 'Companion outlived the game'
+    finally:
+        if game.poll() is None: game.kill()
+print('Headless game and companion IPC lifecycle passed without Bun on PATH')
+PY
