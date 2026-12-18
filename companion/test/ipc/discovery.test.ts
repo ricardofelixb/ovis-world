@@ -45,7 +45,8 @@ test("only live matching panes supply names, including for confirmed conversatio
   const current = snapshot(roster, 1);
   const pane = { ...current.panes[0]!, label: "Fix terminal scaling" };
   const rejected = [
-    ...["/home/private", "C:\\private", "SECRET=value", "term:local:a", "local", "term-a", "a", "w", "orbit", "\x00\u202e"].map(label => ({ ...pane, label })),
+    ...["/home/private", "C:\\private", "SECRET=value", "term:local:a", "local", "term-a", "a", "w", "t",
+      "orbit", pane.agent_session!.selection!, "\x00\u202e"].map(label => ({ ...pane, label })),
     { ...pane, workspace_id: "other" }, { ...pane, terminal_id: "reused" },
   ];
   const next = [{ ...pane, label: "  \x1b[31mFix\tterminal\nscaling\u202e  " }, ...rejected, pane];
