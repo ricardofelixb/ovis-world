@@ -106,16 +106,16 @@ func reconcile(agents: Dictionary) -> void:
 
 
 func _allocate(projects: Dictionary[String, Array], agents: Dictionary) -> void:
-	var capacity := _capacity(projects)
-	_keep_incumbents(projects, agents, capacity)
+	_keep_incumbents(projects, agents)
+	var capacity := _restore_capacity(projects)
 	_restore(_waiting, capacity)
 	_restore(_recent, capacity)
 	_fill_rooms()
 	_trim_stale()
 
 
-# Count dedicated rooms, not just heads, when bounding empty floors.
-func _capacity(projects: Dictionary[String, Array]) -> int:
+# Bound sparse preferences, never live desks. Each project needs its own rooms.
+func _restore_capacity(projects: Dictionary[String, Array]) -> int:
 	var sizes: Dictionary[Array, int] = {}
 	var capacity := SPARE_FLOORS * DESKS
 	for project: Array in projects.values():
@@ -126,7 +126,7 @@ func _capacity(projects: Dictionary[String, Array]) -> int:
 	return capacity
 
 
-func _keep_incumbents(projects: Dictionary[String, Array], agents: Dictionary, capacity: int) -> void:
+func _keep_incumbents(projects: Dictionary[String, Array], agents: Dictionary) -> void:
 	var previous := _slots
 	var old_projects := _projects
 	for key in old_projects:
@@ -143,7 +143,7 @@ func _keep_incumbents(projects: Dictionary[String, Array], agents: Dictionary, c
 		var row: Dictionary = agents[key]
 		var id: Variant = _identity(key, projects[key], row)
 		_ids[key] = id
-		if old_projects.get(key) == projects[key] and previous[key] < capacity and not _waiting.has(id):
+		if old_projects.get(key) == projects[key] and not _waiting.has(id):
 			_seat(key, previous[key])
 
 
