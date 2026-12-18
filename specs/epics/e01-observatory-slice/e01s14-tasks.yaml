@@ -19,7 +19,7 @@ tasks:
     description: "Cues from model fields only"
     verify: "tools/godot-test.sh game/tests/presentation/cues"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ovis-integration, presentation]

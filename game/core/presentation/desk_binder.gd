@@ -1,10 +1,14 @@
 extends Node
 
+signal needs_you_changed(count: int)
+
 const SessionState = preload("res://core/session.gd")
 const WorldContract = preload("res://core/world_contract.gd")
 const HERO := "res://worlds/meridian/desk/hero_desk.tscn"
 
 var desk: Node3D
+var cues := preload("desk_cues.gd").new()
+var needs_you := 0
 var _session: SessionState
 var _slot: Node3D
 var _path: String
@@ -23,6 +27,9 @@ func mount(session: SessionState, room: Node3D, path := "user://desk_assignments
 		if not desk:
 			desk = (load(HERO) as PackedScene).instantiate() as Node3D
 			_slot.add_child(desk)
+		cues.mount(desk)
+	session.link.state_changed.connect(_refresh)
+	session.link.received.connect(_received)
 	session.focus_changed.connect(_focus_changed)
 	session.mirror.changed.connect(_refresh)
 	_refresh()
@@ -58,3 +65,25 @@ func _refresh() -> void:
 		key = str(agents.keys()[0])
 	_session.desk_agent_key = key
 	_slot.set_meta(&"agent_key", key)
+	var link := _session.link
+	var stale := link.state == SessionState.Link.State.RECONNECTING or link.host_state == "reconnecting" or _session.mirror.needs_snapshot
+	var count := 0
+	for agent: Dictionary in agents.values():
+		if agent.get("needsYou", false):
+			count += 1
+	if count != needs_you:
+		needs_you = count
+		needs_you_changed.emit(count)
+	var occupant: Dictionary = agents.get(key, {})
+	cues.apply(occupant, stale, _session.reduced_motion)
+
+
+func _received(frame: Dictionary) -> void:
+	if frame.type == "link.state" or _session.mirror.needs_snapshot:
+		_refresh()
+
+
+func _process(_delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if camera and _slot:
+		cues.gaze(camera.global_position, camera.global_position.distance_to(_slot.global_position))
