@@ -27,6 +27,13 @@ var _voices := {}
 var _keys := preload("pane_foley.gd").new()
 
 
+# Godot releases stopped voices on a later mix, which may never run at shutdown.
+# A movie still records audio with the Dummy driver.
+static func has_output() -> bool:
+	return DisplayServer.get_name() != "headless" or AudioServer.get_driver_name() != "Dummy" \
+		or not Engine.get_write_movie_path().is_empty()
+
+
 func _source(stem: String, bus: StringName, point: Vector3, db: float, bed := false) -> AudioStreamPlayer3D:
 	var player := AudioStreamPlayer3D.new()
 	player.name = stem
@@ -45,7 +52,8 @@ func _source(stem: String, bus: StringName, point: Vector3, db: float, bed := fa
 		player.stream = AudioStreamWAV.load_from_file(path)
 	if bed:
 		(player.stream as AudioStreamOggVorbis).loop = true
-		player.play()
+		if has_output():
+			player.play()
 	return player
 
 
@@ -88,7 +96,7 @@ func mount(room: Node3D, weather: Weather, clock: TimeOfDay) -> void:
 
 
 func _rumble() -> void:
-	if not _weather.reduce_flashes:
+	if not _weather.reduce_flashes and has_output():
 		_thunder.play()
 
 
@@ -99,7 +107,8 @@ func _process(delta: float) -> void:
 		_thunder.stop()
 	_train_in -= delta
 	if _train_in <= 0:
-		_train.play()
+		if has_output():
+			_train.play()
 		_train_in = randf_range(540, 840)
 
 
@@ -111,7 +120,7 @@ func bind_events(session: SessionState, board: Node3D, caption: Callable) -> voi
 	_pool("attention_bell", &"Cues", _desk, 0, 3)
 	_pool("completion_chirp", &"Cues", _desk, 0, 3)
 	for i in range(1, 5):
-		_pool("key_%d" % i, &"Foley", _desk, -12)
+		_pool("key_%d" % i, &"Foley", _desk, -21)
 	_previous = session.mirror.agents.duplicate()
 	board.connect("flipped", func() -> void: _flips += 1)
 	session.link.received.connect(on_model_patch)
@@ -136,7 +145,8 @@ func _play(stem: String, text := "") -> void:
 	var pool: Array = _voices[stem]
 	var player: AudioStreamPlayer3D = pool.pop_front()
 	pool.append(player)
-	player.play()
+	if has_output():
+		player.play()
 	if text:
 		_caption.call(text)
 	cue_played.emit(stem, text)
@@ -148,6 +158,8 @@ func lift_opened() -> void:
 
 # Link delivers accepted frames after Mirror and the visible board have updated.
 func on_model_patch(patch: Dictionary) -> void:
+	if not is_inside_tree():
+		return
 	var link := _session.link
 	var live := link.state == SessionState.Link.State.READY and link.host_state == "connected" and not link.mirror.needs_snapshot
 	var agents := link.mirror.agents

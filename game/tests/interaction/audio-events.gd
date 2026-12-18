@@ -1,16 +1,24 @@
 extends "res://tests/interaction/audio_fixture.gd"
 
+const Atmosphere = preload("res://worlds/meridian/atmosphere.gd")
+const Loader = preload("res://core/world_loader.gd")
+var _closing_bed: WeakRef
+
 
 func _initialize() -> void:
 	_run.call_deferred()
 
 
 func _run() -> void:
+	if Engine.get_write_movie_path().is_empty():
+		await _check_direct_exit()
 	start()
 	controls.set_physics_process(false)
 	controls.advance(2.3)
 	controls.advance(1.5)
 	assert(events == ["lift_chime"])
+	assert("[Lift chime]" in controls.feedback._caption.text)
+	_check_playback()
 	events.clear()
 	update("a", {"changedAt":1})
 	assert(events.is_empty(), "idle, snapshots and ages must be silent")
@@ -38,10 +46,15 @@ func _run() -> void:
 	controls.walk.body.position = Vector3(5, 0, -2)
 	session.focused_agent_key = "a"
 	var cell := {"text":"", "width":1, "fg":null, "bg":null, "flags":0}
+	var blank := []
+	var output := []
+	for glyph in "New results arrived":
+		blank.append(cell)
+		output.append(cell.merged({"text":glyph}, true))
 	var grid := {"v":1, "type":"desk.terminal.grid", "agent_key":"a", "seq":1,
-		"rows":1, "cols":1, "cells":[cell]}
+		"rows":1, "cols":blank.size(), "cells":blank}
 	var delta := {"v":1, "type":"desk.terminal.rows", "agent_key":"a", "seq":2,
-		"rows":[{"index":0, "cells":[cell.merged({"text":"X"}, true)]}]}
+		"rows":[{"index":0, "cells":output}]}
 	session.link.receive(grid)
 	session.link.receive(delta.merged({"agent_key":"b"}, true))
 	assert(events.is_empty())
@@ -59,4 +72,65 @@ func _run() -> void:
 	session.link.receive({"v":1, "type":"link.state", "state":"reconnecting"})
 	update("a", {"needsYou":true})
 	assert(events.size() == 1, "stale activity")
-	quit()
+	_check_world_switch()
+	# Exercise a real mix on Dummy even in the non-rendering test runner.
+	var bed := await _active_bed()
+	_closing_bed = weakref(bed.get_stream_playback())
+	root.close_requested.emit()
+	root.close_requested.emit()
+
+
+func _finalize() -> void:
+	assert(_closing_bed and not _closing_bed.get_ref(), "window closed before the mix released the bed")
+
+
+func _active_bed() -> AudioStreamPlayer3D:
+	var bed := room.find_child("room_hvac", true, false) as AudioStreamPlayer3D
+	if not bed.has_stream_playback():
+		bed.play()
+	await physics_frame
+	await physics_frame
+	assert(bed.playing)
+	return bed
+
+
+# A frame-limited run tears down the tree without emitting close_requested.
+func _check_direct_exit() -> void:
+	start()
+	var main := root.get_node("Main")
+	var bed := await _active_bed()
+	var start_usec := Time.get_ticks_usec()
+	root.remove_child(main)
+	var stopped := not bed.has_stream_playback()
+	var mixed := AudioServer.get_time_since_last_mix() * 1000000 <= Time.get_ticks_usec() - start_usec
+	main.free()
+	assert(stopped and mixed, "direct exit must stop the bed and finish a mix")
+
+
+func _check_world_switch() -> void:
+	session.link.receive({"v":1, "type":"link.state", "state":"connected"})
+	session.reduced_motion = true
+	var loader := room.get_parent() as Loader
+	loader.switch_to(&"testbench")
+	assert(not room.is_inside_tree())
+	# A patch can arrive after removal but before the old room is freed.
+	events.clear()
+	update("b", {"attention":"done", "finish":{"turn":2}, "finishSeen":false})
+	assert(events.is_empty(), "the previous room must not play or caption new cues")
+	session.focused_agent_key = ""
+	loader.switch_to(&"meridian")
+	room = loader.world
+
+
+func _check_playback() -> void:
+	controls.walk.footstep.emit("oak")
+	controls.feedback.hover()
+	var sky := room.get_node("Atmosphere") as Atmosphere
+	sky.weather.lightning.emit()
+	controls.audio._process(841) # Beyond the longest train interval.
+	var rendering := DisplayServer.get_name() != "headless" or not Engine.get_write_movie_path().is_empty()
+	for player: AudioStreamPlayer3D in controls.audio.find_children("*", "AudioStreamPlayer3D", false, false):
+		var triggered := player.bus in [&"Ambience", &"Glass"] or player.name == &"lift_chime"
+		assert(player.has_stream_playback() == (rendering and triggered), str(player.name))
+	for player: AudioStreamPlayer in controls.feedback.find_children("*", "AudioStreamPlayer", false, false):
+		assert(player.has_stream_playback() == rendering, "hover and footstep playback")

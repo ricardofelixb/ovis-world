@@ -1,5 +1,6 @@
 extends Node
 
+const AudioDirector = preload("res://core/audio/audio_director.gd")
 const Comfort = preload("res://core/settings/comfort.gd")
 const RATE := 22050
 # Carrier, duration and noise fraction for short, quiet foley.
@@ -45,11 +46,13 @@ func setup(prefs: Comfort) -> void:
 
 func play(cue: String) -> void:
 	_player.stream = _streams[cue]
-	_player.play()
+	if AudioDirector.has_output():
+		_player.play()
 
 
 func hover() -> void:
-	_hover.play()
+	if AudioDirector.has_output():
+		_hover.play()
 
 
 func caption(text: String) -> void:
