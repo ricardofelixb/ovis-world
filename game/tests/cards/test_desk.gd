@@ -168,6 +168,22 @@ func _pad(button: JoyButton, pressed: bool) -> void:
 	desk.handle(event)
 
 
+func test_fullscreen_history_can_return_to_live_without_sending_a_key() -> void:
+	_seat()
+	desk.begin()
+	_ready_input()
+	peer.frames.clear()
+	_key(KEY_F11)
+	_key(KEY_PAGEUP, "", true)
+	_key(KEY_END, "", true)
+	check(str(peer.frames[-1].type) == "terminal.scroll" and str(peer.frames[-1].get("lines")) == "0", "jump to latest")
+	peer.state = Peer.State.RECONNECTING
+	check(not desk.screen.visible, "never leave a stale prompt in fullscreen")
+	_key(KEY_F11)
+	check(not desk.screen.visible and desk.notice.visible, "no blank fullscreen while disconnected")
+	session.free()
+
+
 func test_waiting_for_first_paint_does_not_abandon_a_deliberate_sit() -> void:
 	_seat()
 	desk.begin()
