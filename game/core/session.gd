@@ -8,6 +8,7 @@ const Launcher = preload("res://platform/companion_launcher.gd")
 var link := Link.new()
 var mirror := link.mirror
 var focused_agent_key := ""
+var desk_agent_key := ""
 var reduced_motion := false
 var terminal_view := SubViewport.new()
 
@@ -30,6 +31,8 @@ func focus(agent_key: String) -> void:
 	if agent_key == focused_agent_key:
 		return
 	focused_agent_key = agent_key
+	if not agent_key.is_empty():
+		desk_agent_key = agent_key
 	if link.state == Link.State.READY:
 		link.send({"v": 1, "type": "focus.set", "agent_key": null if agent_key.is_empty() else agent_key})
 	focus_changed.emit(agent_key)

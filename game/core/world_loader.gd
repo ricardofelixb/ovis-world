@@ -62,7 +62,7 @@ func switch_to(world_id: StringName) -> void:
 	var arrival := world.find_children("arrival", "Node3D", true, false)[0] as Node3D
 	user.global_transform = arrival.global_transform
 	_camera.make_current()
-	_bind_desk(_session.focused_agent_key)
+	_bind_desk(_session.desk_agent_key)
 	if fade:
 		await _fade_to(0.0)
 	_switching = false
