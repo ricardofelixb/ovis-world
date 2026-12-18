@@ -30,6 +30,8 @@
         "send": true,
         "view": true,
         "seen": true,
+        "reply_stream": true,
+        "reply_final": true,
         "speak": false,
         "dictate": false
       }
@@ -62,6 +64,8 @@
         "send": true,
         "view": true,
         "seen": true,
+        "reply_stream": true,
+        "reply_final": true,
         "speak": false,
         "dictate": false
       }
@@ -99,6 +103,8 @@
         "send": true,
         "view": true,
         "seen": true,
+        "reply_stream": true,
+        "reply_final": true,
         "speak": false,
         "dictate": false
       }
