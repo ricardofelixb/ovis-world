@@ -1,20 +1,57 @@
 """Gate source assets and exported stats without opening Blender or Godot."""
+import hashlib
 import json
+import os
+import re
 import subprocess
 import sys
 from collections import Counter
+from datetime import date
 from pathlib import Path
+from urllib.parse import urlsplit
 
 import yaml
 
 IMAGES = {'.png', '.jpg', '.jpeg', '.webp', '.exr', '.hdr', '.tga', '.bmp', '.tif', '.tiff'}
+MEDIA = IMAGES | {'.wav', '.ogg', '.flac', '.mp3', '.ttf', '.otf', '.woff', '.woff2'}
+GODOT_TEXT = {'.gd', '.gdshader', '.tscn', '.tres', '.godot', '.gdshaderinc'}
+KITS = ('game/decor/', 'game/characters/')
+# Code and documentation are not assets. Do not exempt entire kit directories.
+METADATA = {'assets/PROVENANCE.yaml', 'assets/ATTRIBUTION.md', 'art/budgets.yaml',
+            'art/pipeline/blender.version', 'art/finishes/SHA256SUMS', 'art/finishes/MANIFEST.md',
+            'art/botany/README.md', 'art/cast/README.md'}
+
+
+def referenced_assets():
+    # Follow literal res:// and relative paths through scenes, scripts and materials.
+    sources = [p for p in Path('game').rglob('*') if p.suffix in GODOT_TEXT
+               and not str(p).startswith((*KITS, 'game/tests/', 'game/test_fixtures/', 'game/.godot/'))]
+    seen = set()
+    while sources:
+        source = sources.pop()
+        if source in seen:
+            continue
+        seen.add(source)
+        for ref in re.findall(r'''["']([^"'\n]+\.[\w]+)["']''', source.read_text()):
+            path = Path('game') / ref[6:] if ref.startswith('res://') else source.parent / ref
+            path = Path(os.path.normpath(path))
+            if not str(path).startswith(KITS) or not path.is_file():
+                continue
+            if path.suffix in GODOT_TEXT:
+                sources.append(path)
+            else:
+                yield path
 
 
 def asset_files():
+    yield from referenced_assets()
     for root in (Path('art'), Path('assets')):
         for path in root.rglob('*'):
-            if path.is_file():
-                yield path
+            if not path.is_file() or str(path) in METADATA:
+                continue
+            if root.name == 'art' and path.suffix in {'.gd', '.py'}:
+                continue
+            yield path
 
 
 def check_size(name, size, limit):
@@ -23,18 +60,27 @@ def check_size(name, size, limit):
         raise ValueError(f'textures: {name} is {width}x{height}, limit {limit}')
 
 
-def check_budgets(paths):
+def check_budgets(paths, entries):
     budgets = yaml.safe_load(Path('art/budgets.yaml').read_text())
     totals = Counter()
     for path in paths:
         try:
+            entry = entries.get(str(path), {})
+            kind = entry.get('asset_class', 'architecture')
             if path.suffix.lower() in IMAGES:
                 dimensions = subprocess.check_output(['magick', 'identify', '-ping', '-format', '%w %h', path])
-                check_size(path.name, map(int, dimensions.split()), 2048)
-            if path.suffix.lower() != '.glb':
+                check_size(path.name, map(int, dimensions.split()), budgets[kind]['textures'])
+            if path.suffix.lower() == '.glb':
+                stats = json.loads(path.with_suffix('.json').read_text())
+                kind = stats['asset_class']
+            elif path.suffix == '.res':
+                if 'size' in entry:
+                    check_size(path.name, entry['size'], budgets[kind]['textures'])
+                    continue
+                # Procedural plants are single-surface static meshes.
+                stats = dict(tris=entry['tris'], materials=1, bones=0, shape_keys=0, textures=[])
+            else:
                 continue
-            stats = json.loads(path.with_suffix('.json').read_text())
-            kind = stats['asset_class']
             limits = budgets[kind]
             for key in ('tris', 'materials', 'bones', 'shape_keys'):
                 value = stats[key]
@@ -52,10 +98,60 @@ def check_budgets(paths):
             raise ValueError(f'{path}: {error}') from error
 
 
+def check_credit(path, entry):
+    if entry.get('original') is True and 'licence' not in entry:
+        return
+    licence = entry.get('licence')
+    if licence not in ('CC0', 'OFL-1.1', 'MIT', 'CC-BY-4.0'):
+        raise ValueError(f'licence {licence} not allowed')
+    if path.suffix.lower() not in MEDIA:
+        raise ValueError('only textures, HDRIs, sounds and fonts may be third-party')
+    for key in ('source', 'author'):
+        if not isinstance(entry.get(key), str) or not entry[key].strip():
+            raise ValueError(f'missing {key}')
+    url = urlsplit(entry['source'])
+    if url.scheme not in ('http', 'https') or not url.hostname:
+        raise ValueError('invalid source URL')
+    try:
+        date.fromisoformat(str(entry['retrieved']))
+    except ValueError as error:
+        raise ValueError('invalid retrieved date') from error
+    if licence == 'CC-BY-4.0':
+        credit = entry.get('attribution', '').strip()
+        if not credit or credit not in Path('assets/ATTRIBUTION.md').read_text():
+            raise ValueError('missing attribution in assets/ATTRIBUTION.md')
+
+
+def check_provenance(paths, entries):
+    for path in paths:
+        try:
+            entry = entries.get(str(path))
+            if not isinstance(entry, dict):
+                raise ValueError('unlisted in assets/PROVENANCE.yaml')
+            check_credit(path, entry)
+            with path.open('rb') as file:
+                if hashlib.file_digest(file, 'sha256').hexdigest() != entry.get('sha256'):
+                    raise ValueError('sha256 mismatch')
+            if path.suffix.lower() in MEDIA | {'.glb', '.blend', '.lmbake'}:
+                attr = subprocess.check_output(['git', 'check-attr', 'filter', '--', path])
+                if not attr.endswith(b': lfs\n'):
+                    raise ValueError('missing Git LFS filter')
+        except (ValueError, KeyError, TypeError, OSError) as error:
+            raise ValueError(f'{path}: {error}') from error
+    for name in entries:
+        if not name.startswith(KITS) and not Path(name).is_file():
+            raise ValueError(f'{name}: missing asset')
+
+
 if __name__ == '__main__':
     try:
-        if sys.argv[1:] not in ([], ['--budgets']):
-            raise ValueError('Usage: tools/assets-check.sh [--budgets]')
-        check_budgets(sorted(asset_files()))
-    except (OSError, ValueError, yaml.YAMLError) as error:
+        if sys.argv[1:] not in ([], ['--budgets'], ['--provenance']):
+            raise ValueError('Usage: tools/assets-check.sh [--budgets|--provenance]')
+        entries = yaml.safe_load(Path('assets/PROVENANCE.yaml').read_text())
+        paths = sorted(set(asset_files()))
+        if '--budgets' not in sys.argv:
+            check_provenance(paths, entries)
+        if '--provenance' not in sys.argv:
+            check_budgets(paths, entries)
+    except (OSError, ValueError, TypeError, AttributeError, yaml.YAMLError, subprocess.CalledProcessError) as error:
         sys.exit(str(error))
