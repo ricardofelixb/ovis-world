@@ -21,6 +21,19 @@ suites:
     - {id: arrival, camera: shot_arrival, time: 18.5, weather: clear, fixture: empty}
   rain:
     - {id: arrival, camera: shot_arrival, time: 23, weather: rain, fixture: empty}
+  desk-closeups:
+    - {id: night-desk, camera: shot_desk, time: 23, weather: clear, fixture: desk}
+    - {id: day-desk, camera: shot_desk, time: 12, weather: clear, fixture: desk}
+    - {id: night-guest, camera: shot_guest_stool, time: 23, weather: clear, fixture: desk}
+    - {id: day-guest, camera: shot_guest_stool, time: 12, weather: clear, fixture: desk}
+    - {id: night-lamp, camera: shot_lamp_mug, time: 23, weather: clear, fixture: desk}
+    - {id: day-lamp, camera: shot_lamp_mug, time: 12, weather: clear, fixture: desk}
+    - {id: night-keys, camera: shot_keys, time: 23, weather: clear, fixture: desk}
+    - {id: day-keys, camera: shot_keys, time: 12, weather: clear, fixture: desk}
+    - {id: night-flag, camera: shot_flag, time: 23, weather: clear, fixture: desk}
+    - {id: day-flag, camera: shot_flag, time: 12, weather: clear, fixture: desk}
+    - {id: night-plate, camera: shot_plate, time: 23, weather: clear, fixture: desk}
+    - {id: day-plate, camera: shot_plate, time: 12, weather: clear, fixture: desk}
   close-ups:
     - {id: desk, camera: shot_desk, time: 23, weather: clear, fixture: desk}
   sheep-turntable:

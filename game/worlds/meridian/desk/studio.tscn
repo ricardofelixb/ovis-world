@@ -1,0 +1,56 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://worlds/meridian/desk/studio.gd" id="studio"]
+
+[sub_resource type="Environment" id="env"]
+background_mode = 1
+background_color = Color(0.016, 0.024, 0.04, 1)
+ambient_light_source = 2
+tonemap_mode = 4
+ssao_radius = 0.13
+ssao_intensity = 3.4
+ssao_power = 1.8
+ssao_detail = 1.2
+glow_intensity = 0.24
+
+[sub_resource type="PlaneMesh" id="floor"]
+size = Vector2(160, 160)
+
+[node name="Studio" type="Node3D"]
+script = ExtResource("studio")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("env")
+
+[node name="Floor" type="MeshInstance3D" parent="."]
+mesh = SubResource("floor")
+
+[node name="Key" type="SpotLight3D" parent="."]
+position = Vector3(-1.52, 2.94, 1.52)
+light_size = 0.062
+shadow_enabled = true
+shadow_bias = 0.014
+shadow_normal_bias = 0.26
+spot_angle = 38.0
+spot_range = 5.2
+spot_attenuation = 1.2
+
+[node name="Fill" type="SpotLight3D" parent="."]
+position = Vector3(1.9, 1.42, 1.65)
+light_color = Color(0.78, 0.86, 1, 1)
+light_specular = 0.55
+spot_angle = 46.0
+spot_range = 5.0
+
+[node name="Rim" type="SpotLight3D" parent="."]
+position = Vector3(1.3, 2.35, -1.45)
+light_size = 0.055
+light_color = Color(0.59, 0.8, 1, 1)
+light_energy = 3.6
+spot_range = 4.3
+spot_angle = 43.0
+shadow_enabled = true
+shadow_bias = 0.016
+shadow_normal_bias = 0.25
+
+[node name="desk_slot_reading_room" type="Marker3D" parent="."]

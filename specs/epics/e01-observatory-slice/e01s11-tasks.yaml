@@ -11,7 +11,7 @@ tasks:
     description: "Desk set modelled and exported within budget"
     verify: "tools/assets-check.sh"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [art, hero-asset]
@@ -19,7 +19,7 @@ tasks:
     description: "Desk scene with sockets and monitor size"
     verify: "tools/godot-test.sh game/tests/desk"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [art, hero-asset]
@@ -27,7 +27,7 @@ tasks:
     description: "Close-up materials and lighting"
     verify: "tools/shots.sh desk-closeups --preset high"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [art, hero-asset]
@@ -35,7 +35,7 @@ tasks:
     description: "Agent close-up art inspection record"
     verify: "tools/review-check.sh review/approvals/e01s11-desk-closeups.yaml"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [art, hero-asset]

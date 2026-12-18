@@ -1,0 +1,2 @@
+folio.scn filter=lfs diff=lfs merge=lfs -text
+joinery.lmbake filter=lfs diff=lfs merge=lfs -text

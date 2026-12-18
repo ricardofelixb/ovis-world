@@ -10,7 +10,7 @@ const WARMUP := 30
 
 # Load the scene directly: no interactive camera, world switch or live session startup.
 static func prepare(view: Viewport, session: SessionState, shot: Dictionary) -> Camera3D:
-	if shot.world not in ["testbench", "meridian"] or shot.preset not in MSAA:
+	if shot.world not in ["testbench", "meridian", "studio"] or shot.preset not in MSAA:
 		return null
 	if shot.fixture not in ["empty", "desk", "sheep"]:
 		return null
@@ -22,22 +22,27 @@ static func prepare(view: Viewport, session: SessionState, shot: Dictionary) -> 
 	if shot.fixture == "sheep":
 		return preload("res://characters/sheep/turntable.gd").prepare(view, shot)
 	session.focus("fixture:desk" if shot.fixture == "desk" else "")
-	var scene := load("res://worlds/%s/%s.tscn" % [shot.world, shot.world]) as PackedScene
+	var path := "res://worlds/%s/%s.tscn" % [shot.world, shot.world]
+	if shot.world == "studio":
+		path = "res://worlds/meridian/desk/studio.tscn"
+	var scene := load(path) as PackedScene
 	if not scene:
 		return null
 	var world := scene.instantiate() as Node3D
-	if not WorldContract.validate(world).is_empty():
+	if shot.world != "studio" and not WorldContract.validate(world).is_empty():
 		world.free()
 		return null
-	var cameras := world.find_children(str(shot.camera), "Camera3D", true, false)
-	if cameras.size() != 1 or not str(shot.camera).begins_with("shot_"):
+	var camera := _shot_camera(world, shot)
+	if not camera:
 		world.free()
 		return null
-	var camera := cameras[0] as Camera3D
 	if shot.fixture == "desk":
-		var slot := world.find_children("desk_slot_?*", "Node3D", true, false)[0]
+		var slot := WorldContract.find_anchor(world, "desk_slot_*")
 		slot.set_meta(&"agent_key", session.focused_agent_key)
 	view.add_child(world)
+	if shot.world == "studio":
+		session.graphics.select(str(shot.preset))
+		session.graphics.apply(view, view.find_world_3d().environment)
 	world.call(&"set_time_weather", shot.time, StringName(str(shot.weather)))
 	if shot.world == "meridian":
 		var district := world.get_node("District") as District
@@ -47,6 +52,19 @@ static func prepare(view: Viewport, session: SessionState, shot: Dictionary) -> 
 		session.graphics.apply(view, view.find_world_3d().environment)
 	camera.make_current()
 	return camera
+
+
+static func _shot_camera(world: Node3D, shot: Dictionary) -> Camera3D:
+	var id := str(shot.camera)
+	if not id.begins_with("shot_"):
+		return null
+	if shot.world != "testbench" and shot.fixture == "desk":
+		var desk := preload("res://worlds/meridian/desk/hero_desk.gd").mount(world)
+		var focus := preload("res://worlds/meridian/desk/closeups.gd").camera_for(desk, id)
+		if focus:
+			return focus
+	var cameras := world.find_children(id, "Camera3D", true, false)
+	return cameras[0] as Camera3D if cameras.size() == 1 else null
 
 
 func _initialize() -> void:

@@ -8,9 +8,15 @@ type Entry = {
   preset?: string; resolution?: string; rmse?: number; graybox?: boolean;
 };
 
-export function suite(name: string, world = name === "harness" ? "testbench" : "meridian", preset?: string) {
+function defaultWorld(name: string) {
+  if (name === "harness") return "testbench";
+  if (name === "desk-closeups") return "studio";
+  return "meridian";
+}
+
+export function suite(name: string, world: string = defaultWorld(name), preset?: string) {
   const entries: Entry[] = config.suites[name];
-  if (!Array.isArray(entries) || !entries.length || !["meridian", "testbench"].includes(world)) {
+  if (!Array.isArray(entries) || !entries.length || !["meridian", "testbench", "studio"].includes(world)) {
     throw Error(`Unknown suite or world: ${name} / ${world}`);
   }
   return entries.map(entry => {

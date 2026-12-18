@@ -64,6 +64,8 @@ func _load_validated(world_id: StringName) -> Node3D:
 			candidate.free()
 		world_refused.emit(world_id, missing)
 		return null
+	if world_id == &"meridian":
+		preload("res://worlds/meridian/desk/hero_desk.gd").mount(next)
 	return next
 
 
