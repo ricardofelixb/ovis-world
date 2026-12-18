@@ -1,0 +1,49 @@
+reviewer: {id: desktop-controls-b436b0, model: gpt-6.3-astra}
+reviewer_kind: agent
+evidence_kind: agent-inspection
+kind: experience
+suite: wayfinding
+verdict: approved
+graybox: false
+checklist:
+  arrival_frames_oculus_seating_and_desk: true
+  raised_flag_and_warm_lamp_visible_from_lift: true
+  blocked_desk_reached_within_ten_seconds: true
+  seated_terminal_in_frame_then_idle_on_exit: true
+  keyboard_and_gamepad_reach_desk_board_and_settings: true
+  mouse_can_walk_look_sit_stand_and_close_settings: true
+notes: >-
+  Meridian, 23:00 clear, High. The lift opens onto the brass path at (0, 1.65, 5.1).
+  The board says NEED YOU 1 and names Atlas. The flag to the left of the monitor
+  and the warm reading light to its right are both visible above the fern.
+  The fixture ranks raised flags in view by lamp energy divided by squared distance,
+  clicks the winning flag, and takes 7.883 s to reach the guest stool, excluding
+  the lift and the 0.6 s seat transition. The path clears the fern and board.
+  At 1.20 m the bezel fits and the message is readable. Escape restores the idle screen.
+inspected: >-
+  Combined scratch scene using the parent room, weather, desk, sheep, binder and terminal.
+  Reviewed both 2560x1440 views and native-resolution cue crops, contact sheet, strips,
+  samples of the 3 s arrival and 11 s approach clips at 30 fps, and the seated frame at 9 s.
+  Repeat RMSE 0 on both stills. Checked scripted input in Godot, including movement,
+  changing the called agent, reaching a checkbox, and exiting. Close stays visible at
+  640x360 with 100% and 200% text. Scratch High 1440p arrival/walk p95 varied from
+  9.99/10.12 ms to 4.07/3.83 ms on repeat. Both runs were below 16.7 ms p99.
+not_inspected: >-
+  No human wayfinding or physical controller test, subjective audio assessment, live
+  host, private terminal content, microphone, or exported builds. The clips use an
+  isolated host and synthetic terminal status. Timings do not certify sustained 120 fps.
+evidence:
+  - path: review/baselines/wayfinding/lift.png
+    sha256: 60fcdbfa04538992a5a86afd73c388b535db36dba53f98d81ce883dd68112da3
+  - path: review/baselines/wayfinding/reading.png
+    sha256: f455e6e05da49451ce87b05c329b57c8ef3ab3d5d41a801a5f4028add4e0ef05
+  - path: review/baselines/wayfinding/contact.png
+    sha256: cfc90338dda5bbdc0767a73206a379ea53f242338bd5fc3d905a53265b7aac05
+  - path: review/baselines/wayfinding/arrival.png
+    sha256: 0e72cffdd0dff7695c98a3c0fe1488e54ec0d38900acba96e235fbd6a55ff0d1
+  - path: review/baselines/wayfinding/approach.png
+    sha256: b7e90a80d28719392cd3643257fbbc42836eefc4841af211c1d9707f7cd47dcf
+  - path: review/baselines/wayfinding/seated.png
+    sha256: b61668bdb7f3d406b24f4c0df16ee0943367b77b81b0b782c4f66e913aecb7d6
+  - path: game/tests/interaction/keyboard-only.gd
+    sha256: 57067c9a7902459a2933bd08755c8ba541ff8c1aca4fbab502305e005383d6ba
