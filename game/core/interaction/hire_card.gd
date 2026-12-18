@@ -19,7 +19,8 @@ var _id := ""
 var _confirmed := {}
 var _assigned := false
 var _timeout := Timer.new()
-var _identifier := RegEx.create_from_string("^[A-Za-z0-9_.:-]{1,128}$")
+var _identifier := RegEx.create_from_string(r"^[A-Za-z0-9_.:-]{1,128}\z")
+var _controls := RegEx.create_from_string(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]")
 var _panel := PanelContainer.new()
 var _address := Label.new()
 var _status := Label.new()
@@ -239,13 +240,20 @@ func _fill(picker: OptionButton, items: Array, field: String, label: String, loc
 
 
 func _update(_index := 0) -> void:
-	var long := _task.text.to_utf16_buffer().size() > 40000
-	_status.text = "Shorten the assignment to 20,000 characters." if long else "Ovis may hold the assignment for review."
-	_hire.disabled = long or _workspace.selected <= 0 or _agent.selected <= 0
+	var warning := ""
+	if _task.text.to_utf16_buffer().size() > 40000:
+		warning = "Shorten the assignment to 20,000 characters."
+	elif _controls.search(_task.text):
+		warning = "Remove control characters from the assignment."
+	_status.text = warning if warning else "Ovis may hold the assignment for review."
+	_hire.disabled = not warning.is_empty() or _workspace.selected <= 0 or _agent.selected <= 0
 
 
 func _confirm() -> void:
-	if _phase != Phase.CHOOSING or _hire.disabled:
+	if _phase != Phase.CHOOSING:
+		return
+	_update()
+	if _hire.disabled:
 		return
 	if not _valid():
 		close()
