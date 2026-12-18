@@ -253,6 +253,9 @@ func receive(frame: Dictionary) -> void:
 						_result = "Session changed. Not sent." if _confirm_id.is_empty() else UNKNOWN
 				_key = str(frame.next_agent_key)
 				_state = {}
+				# The terminal has followed a switch, but its old prompt watch
+				# cannot authorize this selection. Do not share a seen receipt.
+				_session.link.send({"v": 1, "type": "focus.set", "agent_key": _key})
 		"action.result":
 			if _confirm_id.is_empty() or frame.confirm_id != _confirm_id:
 				return
