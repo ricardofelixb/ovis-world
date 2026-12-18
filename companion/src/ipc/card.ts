@@ -1,5 +1,5 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { createHttpTransport, createNativeClient, type HttpTransportOptions } from "@ovis/sdk/core";
+import { createHttpTransport, createNativeClient, type HttpTransportOptions } from "../ovis/sdk";
 import type { DeskAction, Send } from "./server";
 import type { AgentRecord, OvisEvent, WorldModel } from "../model";
 import type { focusedTerminal } from "../terminal/focus";
