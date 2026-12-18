@@ -19,7 +19,7 @@ tasks:
     description: "Procedural living city"
     verify: "tools/shots.sh city --preset high"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [art, atmosphere]
@@ -35,7 +35,7 @@ tasks:
     description: "Weather states and rain on glass"
     verify: "tools/shots.sh time-weather --preset high"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [art, atmosphere]
