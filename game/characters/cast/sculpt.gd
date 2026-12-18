@@ -10,6 +10,8 @@ const SUNSET = 4
 const SEA = 5
 const HOOD = 6
 const GLASS = 7
+const IRIS = 8
+const DISPLAY = 9
 const GOLD = "e8b04a"
 const CREAM = "f5f1e6"
 const INK = "1b2140"
@@ -34,7 +36,8 @@ var indices := PackedInt32Array()
 func build(id: StringName) -> Dictionary:
 	if library.has(id):
 		return library[id]
-	paint.shader = preload("finish.gdshader")
+	if not paint.shader:
+		paint.shader = preload("finish.gdshader")
 	species = id
 	coat = COLORS[id][0]
 	shade = COLORS[id][1]
@@ -72,8 +75,9 @@ func _p(dye: String, x, y, z, w, h, d, bevel := 0, finish := VINYL, roll := 0, p
 	var rotation := Basis.from_euler(Vector3(pitch, yaw, roll) * PI / 180)
 	var pos := Vector3(x, y, z)
 	var tone := Color(dye)
-	var steps := 32 if radii.max_axis_index() >= 0 and max(w,h,d) >= 100 else (16 if max(w,h,d) > 15 else 8)
-	var rings := steps / 2
+	var span: float = max(w,h,d)
+	var steps := 44 if span >= 145 else (24 if span > 27 else (16 if span > 8 else 8))
+	var rings := steps >> 1
 	for i in rings + 2:
 		var lat := clampf((i - .5) / rings - .5, -.49999, .49999) * PI
 		var row := vertices.size()
@@ -99,28 +103,30 @@ func _body() -> void:
 	var crab := species == &"crab"
 	var soft := bird or species == &"herald"
 	var cloth := FELT if soft else VINYL
-	_p(coat, 0,168,0, 178,168,148, 0 if soft else 83, SEA if species == &"arch" else cloth)
+	_p(coat, 0,168,0, 178,168,148, 0 if soft or crab else 83, SEA if species == &"arch" else cloth)
+	_p(shade, 0,323,0, 114,76,100, 0,cloth)
 	if bird:
 		_p(CREAM, 0,160,48, 151,145,122, 0,FELT)
-	else:
-		_p(shade, 0,311,0, 162,36,134, 32,cloth)
-		_p(GOLD if soft else coat, 0,312,1, 164,14,136, 13,METAL if soft else VINYL)
+		_p(shade, 0,75,-135, 70,45,66, 0,FELT,0,16)
+	elif not soft and not crab:
+		_p(shade, 0,311,0, 152,36,124, 32,cloth)
+		_p(coat, 0,312,1, 155,11,126, 11)
 	for s in [-1,1]:
 		if crab:
 			for i in 2:
-				_p(shade, s*(56+97*i),70,122-40*i, 39,57,88, 0,VINYL,-s*16,-19)
+				_p(shade, s*(56+89*i),72,112-44*i, 42,62,83, 0,VINYL,-s*16,-19)
 				_p(coat, s*(65+107*i),43,178-39*i, 36,39,54, 0,VINYL,s*13,18)
 		else:
 			var boot := "f2a33a" if bird else coat
 			_p(shade, s*99,66,102, 64,65,84, 0,cloth)
-			_p("d98023" if bird else shade, s*100,23,158, 71,23,75, 21,cloth,0,0,s*9)
-			_p(boot, s*100,54,158, 72,43,79, 0 if soft else 36,cloth,0,0,s*9)
+			_p("e58a22" if bird else shade, s*100,26,158, 68,26,73, 0 if soft else 21,cloth)
+			_p(boot, s*100,54,158, 72,43,79, 0 if soft else 36, VINYL if bird else cloth)
 			if bird:
 				for j in [-1,0,1]:
 					_p(boot, s*105+j*37,42,212-abs(j)*11, 28,26,36)
 			else:
-				for j in range(-2,3):
-					_p(CREAM, s*100+j*13,51,236-j*j*2, 4,2,2, 0,FELT,-9)
+				for j in range(-3,4):
+					_p("d5c7b0" if soft else "a2cfff", s*100+j*13,47,236-j*j*(1.42 if soft else 0), 4,2,2, 0,FELT,-9)
 	if species == &"bot":
 		_p("a2afff", 0,209,148, 79,54,13, 12,METAL)
 		_p(INK, 0,209,155, 74,49,10, 10,GLASS)
@@ -139,13 +145,16 @@ func _body() -> void:
 		_p(CREAM, 97,199,156, 21,21,8, 0,VINYL,0,0,26)
 		_p(shade, 99,199,160, 13,13,6, 0,GLASS,0,0,26)
 	else:
+		_p(shade, 0,285,0, 144,38,119, 0,FELT)
 		for s in [-1,1]:
-			_p("8c4a33" if crab else "755136", 60+s*46,265,146, 10,85,5, 5,FELT,s*37)
-		_p(GOLD, 60,212,155, 14,20,8, 7,METAL)
-		_p(CREAM if crab else GOLD, 60,172,158, 41,40,7, 7,VINYL if crab else METAL)
+			_p("8c4a33" if crab else "755136", s*44,254,118, 12,86,6, 6,FELT,-s*32,-36)
+			for j in range(1,6):
+				_p("ebb876", s*j*10,198+j*13,165-j*9, 2,5,2, 0,FELT,-s*32)
+		_p(GOLD, 0,212,155, 14,20,8, 7,METAL)
+		_p(CREAM if crab else GOLD, 0,170,155, 48,38,10, 9,VINYL if crab else METAL)
 		for s in [-1,1]:
-			_p(shade, 60+s*16,185,165, 22,4,3, 3,VINYL,s*32)
-		_p(shade, 60,155,165, 25,3,3, 3)
+			_p(shade, s*18,181,165, 23,4,3, 3,VINYL,s*32)
+		_p(shade, 0,151,165, 28,3,3, 3)
 	_join("Body")
 
 func _head() -> void:
@@ -154,23 +163,32 @@ func _head() -> void:
 			_p(coat, 0,0,0, 243,168,167, 76)
 			_p(shade, 0,0,117, 220,142,65, 63)
 			_p("889bff", 0,0,130, 214,136,57, 56,METAL)
-			_p(INK, 0,0,137, 206,128,56, 56,GLASS)
+			_p(INK, 0,0,137, 199,121,56, 43,GLASS)
+			_p(shade, 0,-32,-164, 128,57,7, 7)
+			_p(coat, 0,-32,-168, 124,53,5, 5)
+			for j in range(-3,4):
+				_p(INK, j*21,-32,-173, 5,29,3, 3,VINYL,17)
+			for s in [-1,1]:
+				_p("a2afff", s*104,-32,-173, 7,7,3, 0,METAL)
 			for s in [-1,1]:
 				_p(INK, s*241,0,0, 15,73,67, 14)
 				_p(shade, s*255,0,0, 17,65,61, 17)
 				_p("8e9cff", s*75,169,0, 58,18,45, 16)
 				for j in range(-1,2):
-					_p("a3edff", s*272,0,17*j, 3,23-abs(j)*7,4, 3,LIGHT,-0,14)
+					_p("a3edff", s*272,0,17*j, 3,23-abs(j)*7,4, 3,LIGHT,0,14)
 					_p("7fa6ff", s*143+13*j,-47,194, 4,9,3, 3,LIGHT,-18)
 		&"crab":
-			_p(coat, 0,-25,0, 264,182,177)
+			_p(coat, 0,-62,0, 257,150,181)
+			_p(shade, 0,-116,-4, 235,109,160)
 			for s in [-1,1]:
-				_p(shade, s*104,111,39, 33,76,34, 0,VINYL,-s*15)
-				_p(coat, s*114,159,47, 54,61,54)
-				_p("ffbd91", s*114,169,60, 36,41,43)
+				_p(coat, s*87,4,88, 79,94,81, 0,VINYL,-s*9)
+				_p("eb8b65", s*87,0,119, 58,68,54)
+				_p(shade, s*41,104,-13, 9,51,9, 0,VINYL,-s*24)
+				_p(coat, s*60,148,-13, 20,21,20)
+				_p("ffbf96", s*60,154,0, 9,9,7)
 				for j in range(3):
-					_p("ffb18b", s*(155+j*21),-50+j%2*15,141-j*12, 8-j,7-j,6)
-					_p(coat, s*(193-j*8),43-j*38,-63, 68,31,57, 0,VINYL,s*27)
+					_p("ffba92", s*(135+j*18),-69+j%2*13,153-j*10, 8-j,7-j,6)
+					_p(coat, s*(199-j*4),-8-j*48,0, 75,31,73, 0,VINYL,s*32)
 		&"penguin":
 			_p(coat, 0,-32,-4, 254,234,210, 0,HOOD)
 			_p("4a5b80", 14,201,0, 21,53,25, 0,FELT,-32)
@@ -180,26 +198,29 @@ func _head() -> void:
 				_p("f49aa8", s*135,-52,171, 29,13,6, 0,FELT,0,0,s*26)
 		&"arch":
 			_p(coat, 0,0,0, 249,189,176, 69,SUNSET)
+			for j in range(-2,3):
+				_p("d9fff4", j*17,-110,-176, 4,4,2, 0,GLASS)
 			for s in [-1,1]:
 				_p("ef6a7e", s*141,-58,176, 29,12,6)
 				for j in 2:
 					_p("ffa4ac", s*141+j*12-6,-58,182, 2,6,2, 0,VINYL,-22)
 		&"herald":
-			_p(coat, 0,-21,0, 222,188,175, 113,FELT)
+			_p(coat, 0,-21,0, 224,203,180, 0,FELT)
 			_p(GOLD, 0,110,0, 231,133,188, 0,METAL)
-			_p("b8862e", 0,98,0, 235,28,190, 27,METAL)
-			_p(GOLD, 0,112,0, 237,22,192, 21,METAL)
+			_p("b8862e", 0,98,0, 236,40,193, 0,METAL)
+			_p(GOLD, 0,112,0, 240,38,197, 0,METAL)
 			_p("f4cb6e", 0,135,0, 23,116,194, 0,METAL)
 			_p(GOLD, 0,97,194, 24,24,7, 7,METAL,45)
+			_p("753522", 0,96,200, 13,13,6, 5,GLASS,45)
 			for s in [-1,1]:
-				_p(GOLD, 218*s,63,2, 32,59,72, 0,METAL)
+				_p(GOLD, 209*s,63,2, 32,59,72, 0,METAL)
 				for i in range(1,5):
-					_p("ffe9a5", s*i*42,111,192, 5,5,4, 0,METAL)
+					_p("ffe9a5", s*i*42,111,197*sqrt(1-pow(i*42./240,2)), 5,5,4, 0,METAL)
 	_join("Head")
 	if species == &"herald":
 		for s in [-1,1]:
 			for i in 4:
-				_p(CREAM if i < 3 else "dcd6c9", s*(i*8-16),102-i*27,42-i*34, 22,115-i*15,30, 0,FELT,-s*7,-28-i*10)
+				_p(CREAM if i < 3 else "dcd6c9", s*13,95-i*26,22-i*32, 20,128-i*15,29, 0,FELT,-s*14,-17-i*11)
 			_p(GOLD, s*7,0,44, 18,38,38, 0,METAL)
 			_p("ffdd8b", s*21,0,44, 9,22,22, 0,METAL)
 			_join("Wing"+str(s))
@@ -208,7 +229,7 @@ func _face() -> void:
 	var luminous := species in [&"herald", &"bot"]
 	var glass := LIGHT if luminous else GLASS
 	for s in [-1,1]:
-		_p(eye, s*86,0,0, 31,46,19, 18 if species == &"bot" else 0,glass)
+		_p(eye, s*86,0,0, 33,47,19, 18 if species == &"bot" else 0,DISPLAY if luminous else IRIS)
 		_p("ffffff", s*86-8,15,17, 10,11,5, 0,LIGHT)
 		_p("cdeaff", s*86+11,-9,17, 4,4,3, 0,LIGHT)
 	_join("Eyes")
@@ -217,9 +238,20 @@ func _face() -> void:
 			_p(eye, s*86+16*j,4,9, 24,7,7, 7,glass,-j*29)
 	_join("Joy")
 	if species == &"penguin":
-		_p("e0861c", 0,0,0, 33,14,33)
+		_p("673523", 0,3,19, 30,10,29)
+		_p("e0861c", 0,-4,24, 33,14,36)
 	else:
-		_p(eye, 0,0,0, 26,12,7, 7 if luminous else 0,glass)
+		for s in [-1,1]:
+			_p(eye, s*12,2,0, 16,6,6, 6,glass,s*18)
+		_p(eye, 0,-2,0, 19,6,6, 0,glass)
+		_join("Smile")
+		if species == &"bot":
+			for i in range(-2,3):
+				_p(eye, i*14,0,0, 4,23-abs(i)*8,4, 4,LIGHT)
+		else:
+			_p(eye, 0,0,0, 20,21,7, 0,glass)
+			if not luminous:
+				_p("ec8b81", 0,-10,5, 12,7,3)
 	_join("Jaw")
 
 func _arms() -> void:
@@ -228,17 +260,19 @@ func _arms() -> void:
 	_p(shade, 0,0,0, 43,43,75, 0,finish)
 	_join("Sleeve")
 	_p(coat, 0,0,0, 41,41,76, 0,finish)
-	_p(GOLD if species == &"herald" else shade, 0,0,39, 39,39,14, 13,finish)
+	_p(GOLD if species == &"herald" else shade, 0,0,24, 44,44,12, 0,METAL if species == &"herald" else finish)
 	_join("Cuff")
 	for s in [-1,1]:
 		match species:
 			&"crab":
 				_p(coat, 0,0,0, 62,45,48)
-				_p(coat, s*39,33,2, 29,64,41, 0,VINYL,s*17)
-				_p("ef906e", -s*39,23,10, 22,46,31, 0,VINYL,-s*23)
+				_p(coat, s*45,41,2, 28,67,40, 0,VINYL,s*11)
+				_p("ef906e", -s*43,27,10, 22,53,32, 0,VINYL,-s*19)
+				_p("ffb394", s*20,68,5, 11,10,13)
+				_p("ffb394", -s*21,47,15, 10,9,12)
 			&"penguin":
-				_p(coat, 0,0,0, 52,45,83, 0,FELT)
-				_p(shade, 0,-19,10, 42,26,68, 0,FELT)
+				_p(coat, 0,0,0, 55,45,85, 0,FELT)
+				_p(shade, 0,-14,10, 47,31,71, 0,FELT)
 			_:
 				_p(coat, 0,0,0, 51,45,54, 31,finish)
 				_p(shade, -s*43,10,-1, 24,28,32, 0,finish)

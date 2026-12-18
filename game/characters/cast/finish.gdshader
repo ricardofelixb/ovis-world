@@ -26,10 +26,13 @@ void fragment() {
 		dye = mix(vec3(.32,.75,.55), dye, smoothstep(.03,.34,local.y));
 	} else if (finish == 6) {
 		// Continuous heart-shaped bib on the penguin's hood.
-		vec3 p = local * vec3(1., 1., 1.);
+		vec3 p = local;
 		float mask = length(p.xy - vec2(sign(p.x)*.083, -.012)) - .111;
 		mask = min(mask, length((p.xy+vec2(0.,.108))*vec2(.94,1.1))-.154);
-		dye = mix(dye, vec3(.97,.955,.925), (1.-smoothstep(-.002,.002,mask))*step(.035,p.z));
+		float front = step(.035,p.z);
+		dye = mix(dye, vec3(.97,.955,.925), (1.-smoothstep(-.002,.002,mask))*front);
+		float stitch = sin(atan(p.y+.035, abs(p.x)-.08)*42.);
+		dye = mix(dye, vec3(.76,.69,.57), front * (1.-smoothstep(.001,.002,abs(mask+.008))) * smoothstep(-.3,.2,stitch));
 	}
 	if (finish == 3 || finish == 6) {
 		float grain = fibre(local * 850.) + .6 * fibre(local * 1600.);
@@ -41,11 +44,19 @@ void fragment() {
 	} else if (finish == 1) {
 		METALLIC = .64;
 		ROUGHNESS = .26;
-	} else if (finish == 7) {
-		ROUGHNESS = .18;
-		CLEARCOAT = .6;
+	} else if (finish == 7 || finish == 8) {
+		ROUGHNESS = .23;
+		CLEARCOAT = .38;
+		if (finish == 8) {
+			vec3 iris = dye.r > dye.b ? vec3(.65,.31,.13) : vec3(.14,.42,.68);
+			dye = mix(dye, iris, smoothstep(.013,.042,-local.y));
+		}
+	} else if (finish == 9) {
+		vec3 edge = dye.r > dye.b ? vec3(.89,.52,.15) : vec3(.12,.55,1.);
+		dye = mix(edge, dye, smoothstep(-.007,.021,local.z)) * .82;
+		EMISSION = dye * .37;
 	}
-	ALBEDO = pow(dye, vec3(2.2));
+	ALBEDO = pow((dye + .055) / 1.055, vec3(2.4));
 	if (finish == 2) {
 		EMISSION = ALBEDO * .86;
 	}

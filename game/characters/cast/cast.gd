@@ -1,8 +1,8 @@
 extends Node3D
 
 const Sculpt = preload("sculpt.gd")
-const EYE_DEPTH = {&"bot": .194, &"crab": .164, &"penguin": .192, &"arch": .177, &"herald": .175}
-const JAW_DEPTH = {&"bot": .194, &"crab": .175, &"penguin": .214, &"arch": .177, &"herald": .175}
+const EYE_DEPTH = {&"bot": .194, &"crab": .173, &"penguin": .192, &"arch": .177, &"herald": .164}
+const JAW_DEPTH = {&"bot": .194, &"crab": .181, &"penguin": .19, &"arch": .177, &"herald": .174}
 const SEAT_EYES = Vector3(0, .50, 0)
 var _species := &"bot"
 var _mood := &"content"
@@ -30,7 +30,7 @@ func set_mood(value: StringName) -> void:
 		_elapsed = 0
 		_mood = value
 	# A work signal buys one short burst. Silence leaves hands poised, not typing.
-	_typing = .85 if value == &"stab" else 0.0
+	_typing = .85 if value == &"stab" and not _reduced else 0.0
 	_refresh()
 
 func set_attention(target_local: Vector3) -> void:
@@ -45,6 +45,8 @@ func set_speaking(amount: float) -> void:
 
 func set_reduced_motion(enabled: bool) -> void:
 	_reduced = enabled
+	if enabled:
+		_typing = 0
 	set_process(not enabled)
 	_refresh()
 
@@ -65,7 +67,7 @@ func _build() -> void:
 			for side in [-1,1]:
 				_attach(key + str(side), meshes[key], self)
 		else:
-			var facial := key in ["Eyes", "Jaw", "Joy", "Wing-1", "Wing1"]
+			var facial := key in ["Eyes", "Jaw", "Smile", "Joy", "Wing-1", "Wing1"]
 			_attach(key, meshes[key], _head if facial else self)
 			if key == "Head":
 				_head = _parts[key]
@@ -119,13 +121,18 @@ func _pose(delta: float) -> void:
 	var jaw: MeshInstance3D = _parts.Jaw
 	jaw.position = Vector3(0,-.072,JAW_DEPTH[_species])
 	if _species == &"penguin":
-		jaw.position.y -= .024*_voice
+		jaw.rotation.x = .62*_voice
 	else:
-		jaw.scale.y = .35 + 1.48*_voice
+		var smile: MeshInstance3D = _parts.Smile
+		smile.position = jaw.position
+		smile.scale.y = .9 + joy*.65
+		jaw.visible = _voice > .035 or asking
+		smile.visible = not jaw.visible
+		jaw.scale = Vector3(.7 + .3*_voice, .4 + .6*_voice, 1)
 	for side in [-1,1]:
 		if _species == &"herald":
 			var wing: MeshInstance3D = _parts["Wing"+str(side)]
-			wing.position = Vector3(side*.23,.086,0)
+			wing.position = Vector3(side*.209,.086,0)
 			wing.rotation.z = side * (.018*sin(3*t) - joy*.23*sin(16*t))
 		_arm(side, working, asking, joy, t, delta)
 
@@ -141,11 +148,12 @@ func _arm(side: int, working: bool, asking: bool, joy: float, t: float, delta: f
 		lift = 1.0
 		if not _reduced:
 			lift = smoothstep(0,.28,_elapsed) * (1 - .28*smoothstep(1.1,1.57,_elapsed))
-	var wave := 0.0 if _reduced else sin(_elapsed*14)* (1-smoothstep(.68,1.10,_elapsed))
+	var wave := 0.0 if _reduced else sin(_elapsed*14) * (1-smoothstep(.68,1.10,_elapsed))
 	point = point.lerp(Vector3((.266+.027*wave)*side,.436+.03*wave,.219),lift)
 	var weight := 1.0 if delta == 0 else 1 - exp(-delta*(36 if working else 15))
 	hand.position = hand.position.lerp(point, weight)
-	hand.rotation = hand.rotation.lerp(Vector3(-.68*lift,0,side*lift*(.27+wave*.45)),weight)
+	var pitch := .22 if _species == &"crab" else -.81
+	hand.rotation = hand.rotation.lerp(Vector3(pitch*lift,0,side*lift*(.27+wave*.45)),weight)
 	var shoulder := Vector3(.149*side,.25,.02)
 	var elbow := shoulder.lerp(hand.position,.5) + Vector3(.043*side,-.057,-.013)
 	_link(_parts["Sleeve"+suffix], shoulder, elbow)
