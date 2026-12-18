@@ -86,12 +86,13 @@ func _observe() -> void:
 
 func _soak() -> void:
 	assert(RenderingServer.get_current_rendering_method() == "forward_plus")
-	var key := session.desk_agent_key
+	var key := "conv:local:orbit"
+	var desk := loader.binder.desk_for_agent(key)
 	assert(session.mirror.agents.size() == 3 and loader.binder.needs_you == 1)
-	assert(controls.walk.go(controls._desk.approach))
+	assert(controls.walk.go(desk.to_global(Vector3.BACK * 1.5)))
 	while controls.walk.moving:
 		await physics_frame
-	controls.walk.eye.look_at(loader.binder.desk.global_position + Vector3.UP)
+	controls.walk.eye.look_at(desk.global_position + Vector3.UP)
 	session.focus(key)
 	assert(session.focused_agent_key == key)
 	while session.terminal_view.grid_size == Vector2i.ZERO:

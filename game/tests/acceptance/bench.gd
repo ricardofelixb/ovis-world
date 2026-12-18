@@ -34,6 +34,8 @@ func _initialize() -> void:
 	session.graphics.apply(view, view.find_world_3d().environment)
 	var sky := room.get_node("Atmosphere") as Shots.Atmosphere
 	var out := args[3]
+	var station := loader.binder.stations[0]
+	assert(not station.key.is_empty() and loader.binder.stations.size() == 12)
 	for path: String in PATHS:
 		var camera := room.find_child(PATHS[path], true, false) as Camera3D
 		var start := camera.global_transform
@@ -41,8 +43,8 @@ func _initialize() -> void:
 		sky.capture(12.0 if path == "dusk-transition" else 23.0, &"rain" if path == "reading-rain" else &"clear", false)
 		if path in ["orbit", "desk-focus"]:
 			if path == "orbit":
-				camera.global_position = loader.binder.desk.global_position + Vector3(0, 1.65, 3)
-			session.focus(session.desk_agent_key)
+				camera.global_position = station.desk.global_position + Vector3(0, 1.65, 3)
+			session.focus(station.key)
 			while session.terminal_view.grid_size == Vector2i.ZERO:
 				await process_frame
 		_samples.clear()
