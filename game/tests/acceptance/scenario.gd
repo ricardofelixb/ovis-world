@@ -171,6 +171,7 @@ func _exercise() -> void:
 			await _photo("draft")
 			_tap(KEY_ENTER)
 			await _wait("speaking", _speaking)
+			assert(not terminal.notice.visible, "Do not prompt a second Enter after submission")
 			await _photo("reply")
 			if scenario == "interrupt":
 				_tap(KEY_ESCAPE)
