@@ -51,7 +51,7 @@ tasks:
     description: "Live read-only mirror check"
     verify: "tools/review-check.sh review/approvals/e01s14-live-mirror.yaml"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [ovis-integration, presentation]

@@ -1,0 +1,41 @@
+story: e01s14
+suite: live-mirror
+kind: experience
+reviewer_kind: agent
+reviewer: {id: desk-implementer, model: GPT-6.3-Astra}
+evidence_kind: local-live-test
+graybox: false
+verdict: approved
+checklist:
+  read_only_count_comparison_recorded: true
+  twenty_one_samples_per_completed_run: true
+  every_discrepancy_followed_by_a_matching_sample: true
+  live_focus_and_receipts_excluded: true
+  visual_evidence_synthetic_only: true
+notes: >-
+  Approval covers the read-only exercise and observed recovery, not exact live parity.
+  Three 10-minute runs at 30-second intervals compared headless World (production
+  companion, Session, board, rack and binder on testbench anchors) with a separate SDK
+  client's connected machines, sessions.list and passive pane snapshots. World was
+  sampled first; timestamps are SDK read completion times, not shared revisions.
+  Counts exclude away agents. The desk bit checks that flag and steam match the
+  occupant in the mirror while unfocused, not a second-client identity comparison.
+  No live clicks, attaches, sends or seen shares. No live blocked agents were observed.
+  The initial preflight stopped after 12 samples when a read failed (exit 2).
+  The strict equality comparator exited 1 in all three full runs: initial 19/21
+  (two SDK retries during a machine change, then a separate empty live roster),
+  recheck 20/21 (six working vs seven), final 19/21 (two machines vs one during
+  reconnect; five working and four helpers vs four and three). Both World and
+  companion exited 0 in each full run. The blank replacement snapshot reproduced
+  in a fixture and was fixed in b621565 before the recheck. Every discrepancy
+  agreed at the next sample. Counts alone cannot distinguish timing skew from a
+  missed update or establish the length of any discrepancy. Final run at f40492d.
+  The contact sheet is a separate synthetic 12-agent exercise, not live host imagery.
+  It used a scratch Meridian assembly with the parallel interior, desk and sheep
+  assets, Godot 4.8 Forward+ at 1600x900. It shows the idle compass, two pages,
+  reconnect, rack, arrival and the six occupants after mouse and keyboard calls.
+evidence:
+  - path: review/baselines/live-mirror/counts.csv
+    sha256: 84e4c282819e29b1b24cb80778f68e9b58d0f765415338195938e8c521f830a5
+  - path: review/baselines/live-mirror/synthetic.jpg
+    sha256: 742b8c41a4e53a9bbdd0d9f5fef10e6498900585792e4d572a6d5cd34cdef503
