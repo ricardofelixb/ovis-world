@@ -15,7 +15,11 @@ var caption: ReplyCard
 var terminal := preload("res://core/terminal/desk_input.gd").new()
 var _card: CanvasLayer
 var _board: Board
-var _desk: Target
+const Binder = preload("res://core/presentation/desk_binder.gd")
+var picker := preload("res://core/arrival/floor_picker.gd").new()
+var _binder: Binder
+var _people: Dictionary[String, Target] = {}
+var _lift_panel: Target
 var _rows: Target
 var _panel: Target
 var _seat: Camera3D
@@ -30,9 +34,10 @@ var _turned := false
 @onready var _prefs := _session.comfort
 
 
-func setup(room: Node3D, user: Node3D, settings: CanvasLayer, board: Board) -> void:
+func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) -> void:
 	_card = settings
-	_board = board
+	_binder = binder
+	_board = binder.board
 	add_child(walk)
 	walk.setup(user, user.get_child(0) as Camera3D)
 	walk.eye.make_current()
@@ -53,26 +58,31 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, board: Board) -> v
 		var weather: AudioDirector.Weather = sky.get("weather")
 		var clock: AudioDirector.TimeOfDay = sky.get("clock")
 		audio.mount(room, weather, clock)
-		audio.bind_events(_session, board, feedback.caption)
+		audio.desk_for_agent = binder.desk_for_agent
+		audio.bind_events(_session, _board, feedback.caption)
 		lift.opened.connect(audio.lift_opened)
 	lift.start(room, user, walk.eye, _session.link)
-	var hero := room.find_child("HeroDesk", true, false) as Node3D
-	if hero:
-		_seat = hero.get_node("focus_camera") as Camera3D
-		add_child(terminal)
-		terminal.setup(_session)
-		caption = ReplyCard.new()
-		walk.eye.add_child(caption)
-		caption.setup(_session, hero.get_node("seat_mascot") as Node3D)
-		caption.conversation.connect(func(active: bool) -> void: walk.conversation(_seat, active))
-		caption.visibility_changed.connect(func() -> void: terminal.screen.suspend(caption.visible))
-		terminal.submitted.connect(caption.accept)
-		terminal.input_started.connect(caption.interrupt)
-		terminal.mic.tick.connect(feedback.play.bind("click"))
-		_card.visibility_changed.connect(terminal.close)
-		_desk = _target("Sit down", hero.global_position + Vector3(0, 0.8, 0.2), Vector3(2.2, 1.6, 1.6), hero.global_position + Vector3.BACK * 1.5)
-		_desk.highlight(hero, hero.get_node_or_null("nameplate") as Node3D)
-	_rows = _target("Browse agents", Vector3(0, 1.325, -3.17), Vector3(2.3, 1.3, 0.1), Vector3(0, 0, -1.55))
+	add_child(terminal)
+	terminal.setup(_session)
+	caption = ReplyCard.new()
+	walk.eye.add_child(caption)
+	caption.setup(_session, user)
+	caption.conversation.connect(func(active: bool) -> void: walk.conversation(_seat, active))
+	caption.visibility_changed.connect(func() -> void: terminal.screen.suspend(caption.visible))
+	terminal.submitted.connect(caption.accept)
+	terminal.input_started.connect(caption.interrupt)
+	terminal.mic.tick.connect(feedback.play.bind("click"))
+	_card.visibility_changed.connect(terminal.close)
+	add_child(picker)
+	picker.cancelled.connect(_cancel)
+	picker.chosen.connect(_travel)
+	var panel := room.get_node("lift_panel") as Node3D
+	_lift_panel = _target("Choose floor", panel.global_position, Vector3(.44, .77, .16), panel.to_global(Vector3.BACK * 1.2) * Vector3(1, 0, 1))
+	_lift_panel.highlight(panel)
+	for wall: Rect2 in walk.Floor.PARTITIONS:
+		var face := wall.grow(-.38) # exclude the navmesh shoulder margin
+		pointer.walls.append(AABB(Vector3(face.position.x, 0, face.position.y), Vector3(face.size.x, 3, face.size.y)))
+	_rows = _target("Browse agents", _board.global_position, Vector3(2.3, 1.3, 0.1), Vector3(0, 0, -1.55))
 	_board.accepts_input = _board_input
 	_rows.highlight(_board)
 	var sign := Label3D.new()
@@ -85,6 +95,71 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, board: Board) -> v
 	_panel = _target("Settings", sign.global_position, Vector3(0.64, 0.52, 0.16), Vector3(-0.86, 0, 4.25))
 	_panel.hovered.connect(func() -> void: sign.modulate = Color.WHITE)
 	_panel.unhovered.connect(func() -> void: sign.modulate = Color("ffda92"))
+	binder.changed.connect(_refresh)
+	_refresh()
+
+
+func _travel(number: int) -> void:
+	_cancel()
+	pointer.select(null)
+	_binder.travel(number)
+	feedback.caption("Meridian   /   Floor %02d" % _binder.current_floor)
+
+
+func _refresh() -> void:
+	lift.floor_number = _binder.current_floor
+	if picker.visible:
+		picker.update_floors(_binder.current_floor, _binder.floors)
+	var next: Dictionary[String, Target] = {}
+	pointer.targets.clear()
+	if not _binder.stale:
+		for station in _binder.stations:
+			if station.key.is_empty():
+				continue
+			next[station.key] = _person(station, station.key, station.desk)
+			var team := station.team.targets()
+			for key in team:
+				var id := key if key != "+N" else "+N:" + station.key
+				next[id] = _person(station, id, team[key], key == "+N")
+	_people = next
+	if _board.visible:
+		pointer.targets.append(_rows)
+	pointer.targets.append_array([_lift_panel, _panel])
+	if (_goal and not pointer.targets.has(_goal)) or (pointer.active and not pointer.targets.has(pointer.active)) \
+		or (walk.seated and pointer.active and _session.desk_agent_key != pointer.active.key):
+		_cancel()
+		walk.stop()
+	if pointer.current and not pointer.targets.has(pointer.current):
+		pointer.select(null)
+		_aim = null
+
+
+func _person(station: Binder.Station, id: String, node: Node3D, badge := false) -> Target:
+	var key := station.key if badge else id
+	var stamp := _binder.identity(key)
+	var desk := station.desk
+	var target: Target = _people.get(id)
+	var mini := node != desk
+	var center := node.global_position if mini else desk.to_global(Vector3(0, .8, 0))
+	if not target or target.identity != stamp:
+		var size := Vector3(.15, .12, .07) if badge else Vector3(.18, .19, .16)
+		if not mini:
+			size = (desk.global_basis * Vector3(2.2, 1.6, 1.6)).abs()
+		target = _target("", center, size, desk.to_global(Vector3.BACK * 1.5))
+		target.key = key
+		target.identity = stamp
+		target.desk = desk
+		target.miniature = mini
+		target.highlight(node, null if mini else desk.get_node("nameplate") as Node3D)
+	else:
+		target.bounds.position = center - target.bounds.size / 2
+		pointer.targets.append(target)
+	var row: Dictionary = _session.mirror.agents[key]
+	target.action = ("Observe " if Board._helper(row) else "Sit with ") + Board.agent_label(row).left(22)
+	if badge:
+		target.action = "Cycle helpers"
+		target.cycle_team = station.team.cycle
+	return target
 
 
 func _target(action: String, center: Vector3, size: Vector3, approach: Vector3) -> Target:
@@ -105,6 +180,7 @@ func _apply() -> void:
 
 
 func _exit_tree() -> void:
+	pointer.select(null)
 	if _captured:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	if is_instance_valid(caption):
@@ -132,7 +208,7 @@ func advance(delta: float) -> void:
 		if lift.done:
 			_sync_cursor()
 		return
-	if _card.visible or not _focused:
+	if _card.visible or picker.visible or not _focused:
 		return
 	if walk.seated:
 		walk.step(delta, Vector2.ZERO)
@@ -182,7 +258,6 @@ func _go(point: Vector3, target: Target = null) -> void:
 		feedback.caption("No clear path")
 		if target:
 			pointer.select(null)
-			get_tree().create_timer(0.18).timeout.connect(pointer.select.bind(target))
 		return
 	_goal = target
 	_aim = target
@@ -200,28 +275,51 @@ func _activate() -> void:
 	if pointer.active == _rows and pointer.current == _rows:
 		_board.activate()
 		return
+	if pointer.current.cycle_team.is_valid():
+		pointer.current.cycle_team.call()
+		_refresh()
+		return
 	_go(pointer.current.approach, pointer.current)
 
 
 func _arrived() -> void:
 	if not _goal:
 		return
-	pointer.select(_goal)
-	# Free look may have turned away during the approach. Face the rows for browsing.
-	_aim = _rows if _goal == _rows else null
-	if _goal == _panel:
-		_card.show()
-	else:
-		pointer.focus(_goal)
-		if _goal == _desk:
-			walk.sit(_seat, _session.desk_agent_key)
-			terminal.begin()
+	var target := _goal
 	_goal = null
+	if target.desk and target.identity != _binder.identity(target.key):
+		_cancel()
+		pointer.select(null)
+		return
+	pointer.select(target)
+	_aim = _rows if target == _rows else null
+	if target == _panel:
+		_card.show()
+		return
+	pointer.focus(target)
+	if target == _lift_panel:
+		picker.open(_binder.current_floor, _binder.floors, _session.reduced_motion)
+	elif target.desk:
+		_seat = target.desk.get_node("focus_camera") as Camera3D
+		caption.speaker.mount(target.desk.get_node("seat_mascot") as Node3D)
+		walk.sit(_seat, target.key)
+		if _session.focused_agent_key == target.key:
+			terminal.begin()
+		else:
+			_cancel()
 
 
 func _hit(ray: Vector3) -> Target:
 	var target := pointer.hit(walk.eye.global_position, ray)
 	return null if target == _rows and not _board.visible else target
+
+
+# Tab can select a miniature beyond its draw distance or behind a partition.
+# Starting the walk or looking manually hands the reticle back to gaze.
+func _action_target() -> Target:
+	if _aim and not walk.moving:
+		return _aim
+	return _hit(Pointer.GamepadPointer.ray(walk.eye))
 
 
 func _sync_cursor() -> void:
@@ -234,7 +332,7 @@ func _sync_cursor() -> void:
 		_captured = capture
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture else Input.MOUSE_MODE_VISIBLE
 	# Gaze is not a Tab selection. Only explicit selection plays hover cues.
-	var target := _hit(Pointer.GamepadPointer.ray(walk.eye)) if roam else null
+	var target := _action_target() if roam else null
 	feedback.aim(roam, target.action if target else "")
 
 
@@ -242,6 +340,10 @@ func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		_focused = false
 		_drag = false
+		if picker.visible or walk.moving:
+			picker.close()
+			_cancel()
+			walk.stop()
 	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN]:
 		_focused = true
 	else:
@@ -260,6 +362,8 @@ func _input(event: InputEvent) -> void:
 
 
 func _handle(event: InputEvent) -> bool:
+	if picker.handle(event):
+		return true
 	if walk.seated and caption and caption.visible:
 		if caption.handle(event):
 			return true
@@ -308,23 +412,29 @@ func _handle(event: InputEvent) -> bool:
 		pointer.cycle(-1 if reverse else 1)
 		_aim = pointer.current
 		return true
-	if event.is_action_pressed("activate") and (_aim or pointer.active):
-		pointer.activate()
+	var activate := event.is_action_pressed("activate")
+	var interact := event.is_action_pressed("interact")
+	if activate or interact:
+		if pointer.active:
+			if activate:
+				pointer.activate()
+		elif walk.standing or _aim:
+			pointer.select(_action_target())
+			pointer.activate()
 		return true
-	var click := event.is_action_pressed("point")
-	if click and pointer.active == _rows:
-		return false # Only the board handles free-cursor row and page clicks.
-	if click or event.is_action_pressed("interact") or event.is_action_pressed("activate"):
+	if event.is_action_pressed("point"):
+		if pointer.active == _rows:
+			return false # The board handles free-cursor page clicks.
 		if not walk.standing or pointer.active:
 			return true
 		var eye := walk.eye
 		var ray := Pointer.GamepadPointer.ray(eye)
-		if click and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			ray = Pointer.MousePointer.ray(eye, (event as InputEventMouseButton).position)
 		pointer.select(_hit(ray))
 		if pointer.current:
 			pointer.activate()
-		elif click and ray.y < -0.001:
+		elif ray.y < -0.001:
 			_go(eye.global_position - ray * (eye.global_position.y / ray.y))
 		return true
 	if event.is_action_pressed("ui_down", true) or event.is_action_pressed("ui_up", true):

@@ -9,6 +9,11 @@ signal unfocused
 var bounds: AABB
 var approach: Vector3
 var action: String
+var key := ""
+var identity: Array = []
+var desk: Node3D
+var miniature := false
+var cycle_team: Callable
 var _surfaces: Array[MeshInstance3D] = []
 var _plate: Node3D
 var _rest: float
@@ -35,5 +40,5 @@ func _light(on: bool) -> void:
 	for mesh in _surfaces:
 		if is_instance_valid(mesh):
 			mesh.material_overlay = _rim if on else null
-	if _plate:
+	if is_instance_valid(_plate):
 		_plate.position.y = _rest + (0.004 if on else 0.0)

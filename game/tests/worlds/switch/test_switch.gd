@@ -14,6 +14,7 @@ func test_cut_places_user_and_refusal_keeps_current_world() -> void:
 	loader.world_ready.connect(func(world: Node3D) -> void: ready_worlds.append(world))
 	loader.world_refused.connect(func(_id: StringName, errors: PackedStringArray) -> void: missing.append_array(errors))
 	session.reduced_motion = true
+	session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":{}, "agents":{"term:local:one":{"key":"term:local:one"}}})
 	session.focus("term:local:one")
 	loader.switch_to(&"testbench")
 	check(ready_worlds.size() == 1, "cut is synchronous")
@@ -37,4 +38,5 @@ func test_cut_places_user_and_refusal_keeps_current_world() -> void:
 	var unfocused := loader.world.get_node("desk_slot_reading_room")
 	check(str(unfocused.get_meta(&"agent_key", "")) == "term:local:one", "blur must not evict the desk occupant")
 	loader.free()
+	session.mirror.apply({"type":"world.snapshot", "rev":2, "machines":{}, "agents":{}})
 	session.reduced_motion = false

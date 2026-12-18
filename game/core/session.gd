@@ -10,6 +10,7 @@ var mirror := link.mirror
 var focused_agent_key := ""
 var desk_agent_key := ""
 var desk_in_range: Callable
+var desk_for_agent: Callable
 var comfort := preload("res://core/settings/comfort.gd").new()
 var reduced_motion := false
 var graphics := preload("res://core/settings/presets.gd").new()
@@ -27,41 +28,27 @@ func _init() -> void:
 	link.state_changed.connect(_link_changed)
 
 
-func _ready() -> void:
-	get_tree().node_added.connect(_mount_monitor)
-
-
-func _mount_monitor(node: Node) -> void:
-	if node.name == &"monitor_surface" and node is MeshInstance3D and node.get_parent().name == &"HeroDesk":
-		# HeroDesk installs its idle texture in _ready, before we take the glass.
-		node.get_parent().ready.connect(terminal_view.mount.bind(node), CONNECT_ONE_SHOT)
-
-
 func _terminal_frame(frame: Dictionary) -> void:
 	if focused_agent_key.is_empty() or frame.get("agent_key") != focused_agent_key:
 		return
 	if frame.type == "desk.terminal.status" and frame.has("next_agent_key"):
-		# Already switched on the companion. Only explicit selections emit
-		# focus_changed, which can authorize sharing a finish receipt.
-		focused_agent_key = frame.next_agent_key
-		desk_agent_key = focused_agent_key
+		# A replacement (even under the same key) needs a new selection.
+		depart()
+		return
 	terminal_view.receive(frame)
 
 
 func _link_changed() -> void:
-	terminal_view.clear()
-	if link.state != Link.State.READY or focused_agent_key.is_empty():
-		return
-	# The new peer has no focus. Never replay a stale selection or share seen again.
-	if focused_agent_key != desk_agent_key or not _in_range():
+	# A new peer has no grant. Never replay a watch or share seen again.
+	if not focused_agent_key.is_empty():
+		desk_agent_key = ""
 		focused_agent_key = ""
+		terminal_view.clear()
 		focus_changed.emit("")
-		return
-	link.send({"v": 1, "type": "focus.set", "agent_key": focused_agent_key})
 
 
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		focus("")
 
 
@@ -95,12 +82,13 @@ func start_desktop() -> void:
 	add_child(_launcher)
 
 
-func _in_range() -> bool:
-	return not desk_in_range.is_valid() or desk_in_range.call()
+func depart() -> void:
+	desk_agent_key = ""
+	focus("")
 
 
 func focus(agent_key: String) -> void:
-	if not agent_key.is_empty() and not _in_range():
+	if not agent_key.is_empty() and desk_in_range.is_valid() and not desk_in_range.call(agent_key):
 		return
 	if agent_key == focused_agent_key:
 		return
@@ -108,6 +96,10 @@ func focus(agent_key: String) -> void:
 	focused_agent_key = agent_key
 	if not agent_key.is_empty():
 		desk_agent_key = agent_key
+		if desk_for_agent.is_valid():
+			var desk: Node3D = desk_for_agent.call(agent_key)
+			if desk and desk.has_node("monitor_surface"):
+				terminal_view.mount(desk.get_node("monitor_surface") as MeshInstance3D)
 	if link.state == Link.State.READY:
 		link.send({"v": 1, "type": "focus.set", "agent_key": null if agent_key.is_empty() else agent_key})
 	focus_changed.emit(agent_key)

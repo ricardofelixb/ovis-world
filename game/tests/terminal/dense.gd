@@ -56,7 +56,9 @@ func _run() -> void:
 	var loader := preload("res://core/world_loader.gd").new()
 	root.add_child(loader)
 	loader.switch_to(&"meridian")
-	(loader.binder.desk.get_node("focus_camera") as Camera3D).make_current()
+	session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":{}, "agents":{"a":{"key":"a"}}})
+	var station := loader.binder.desk_for_agent("a")
+	(station.get_node("focus_camera") as Camera3D).make_current()
 	await RenderingServer.frame_post_draw
 	session.focus("a")
 	var view := session.terminal_view
@@ -78,7 +80,7 @@ func _run() -> void:
 	var image := view.get_texture().get_image()
 	if not output.is_empty():
 		image.save_png(output.path_join("dense.png"))
-	var surface := loader.binder.desk.get_node("monitor_surface") as MeshInstance3D
+	var surface := station.get_node("monitor_surface") as MeshInstance3D
 	var edges_ok := _check_monitor(surface, view.grid_size, "monitor.png")
 	var missing := PackedInt32Array()
 	var origin := (view.size - view.grid_size * view.cell_size) / 2

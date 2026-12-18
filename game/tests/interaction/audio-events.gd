@@ -13,6 +13,7 @@ func _run() -> void:
 	if Engine.get_write_movie_path().is_empty():
 		await _check_direct_exit()
 		await _check_retiring_replies()
+	events.clear() # Earlier lifecycles can finish opening during the mix checks.
 	start()
 	controls.set_physics_process(false)
 	controls.advance(2.3)
@@ -45,7 +46,8 @@ func _run() -> void:
 	update("a", {"attention":"working"})
 	events.clear()
 	controls.walk.body.position = Vector3(5, 0, -2)
-	session.focused_agent_key = "a"
+	session.focus("a")
+	assert(controls.audio.desk_for_agent.call("a") == room.get_node("desk_slot_reading_room/HeroDesk"))
 	var cell := {"text":"", "width":1, "fg":null, "bg":null, "flags":0}
 	var blank := []
 	var output := []
@@ -66,6 +68,10 @@ func _run() -> void:
 	events.clear()
 	session.link.receive({"v":1, "type":"desk.terminal.status", "agent_key":"a",
 		"next_agent_key":"b", "message":"Session changed"})
+	assert(session.focused_agent_key.is_empty())
+	session.link.receive(delta.merged({"agent_key":"b"}, true))
+	assert(events.is_empty(), "no audio from an unselected replacement")
+	session.focus("b")
 	session.link.receive(grid.merged({"agent_key":"b"}, true))
 	assert(events.is_empty(), "handoff grid")
 	session.link.receive(delta.merged({"agent_key":"b"}, true))

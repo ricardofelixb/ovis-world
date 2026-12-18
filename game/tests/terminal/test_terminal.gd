@@ -9,7 +9,7 @@ func test_reconnect_does_not_restore_a_distant_or_reassigned_desk() -> void:
 		session.focus("selected")
 		session.link.state = SessionState.Link.State.RECONNECTING
 		if distant:
-			session.desk_in_range = func() -> bool: return false
+			session.desk_in_range = func(_key: String) -> bool: return false
 		else:
 			session.desk_agent_key = "replacement"
 		# No transport is attached: a fresh welcome must not send any focus here.
@@ -117,6 +117,9 @@ func test_focus_and_blur_own_the_monitor() -> void:
 	surface.material_override = idle
 	desk.add_child(surface)
 	tree.root.add_child(desk)
+	view.mount(surface)
+	var late := desk.duplicate()
+	tree.root.add_child(late)
 	var cell := {"text": "A", "width": 1, "fg": 0x123456, "bg": null, "flags": 275}
 	var cells := []
 	cells.resize(10000)
@@ -137,16 +140,21 @@ func test_focus_and_blur_own_the_monitor() -> void:
 	var selections: Array[String] = []
 	session.focus_changed.connect(func(key: String) -> void: selections.append(key), CONNECT_ONE_SHOT)
 	session.link.receive({"v": 1, "type": "desk.terminal.status", "agent_key": "agent", "next_agent_key": "other", "message": "Session changed"})
-	check(session.focused_agent_key == "other" and view.grid_size == Vector2i.ZERO, "clear on switch")
-	check(selections.is_empty(), "host rebind is not explicit focus or permission to share seen")
+	check(session.focused_agent_key.is_empty() and view.grid_size == Vector2i.ZERO, "clear on switch")
+	check(selections == [""], "host rebind only revokes, never selects or shares seen")
 	grid.agent_key = "other"
 	session.link.receive(grid)
-	var second := MeshInstance3D.new()
+	check(view.grid_size == Vector2i.ZERO, "drop unselected grid")
+	var second := late.get_node("monitor_surface") as MeshInstance3D
+	late.name = "HeroDesk"
 	view.mount(second)
-	check(surface.material_override == idle and second.material_override != null, "only one monitor holds the live texture")
+	session.focus("other")
+	session.link.receive(grid)
+	check(surface.material_override == idle and second.material_override != idle, "only one monitor holds the live texture")
 	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	session.link.receive(grid)
 	check(session.focused_agent_key == "" and surface.material_override == idle, "restore idle glass on blur")
 	check(view.grid_size == Vector2i.ZERO and view.cursor.is_empty(), "drop late content")
-	second.free()
+	check(second.material_override == idle, "second glass also returns to idle")
+	late.free()
 	desk.free()

@@ -60,7 +60,10 @@ export async function scenario(name: string, canary = "", audit?: (dir: string) 
           fake.emit({ type: "pty-data", pane_id: "p1", data: history + `\x1b[36mSurvey complete ${canary}\x1b[0m\r\n› ` });
         }
       }
-      if (step === "revoked" && (name === "runtime-move" || name === "reconnect")) fake.advance(100);
+      if (step === "revoked" && (name === "runtime-move" || name === "reconnect")) {
+        assert.equal(fake.log.seen.length, 0);
+        fake.advance(100);
+      }
       if (step === "draft") assert(inserted && !submitted);
       if (step === "speaking") {
         if (name === "speech-drop") fake.drop(1012);
@@ -69,7 +72,10 @@ export async function scenario(name: string, canary = "", audit?: (dir: string) 
     }, [], { QA_WAV: wav, QA_TEXT: text, SYNTHETIC_SHOTS: name === "night-shift" && process.env.QA_PHOTOS === "1" ? out : "" }, audit);
     const writes = checkFrames(events, name !== "observer");
     assert.equal(fake.connections(), 0);
-    assert(!fake.log.requests.some(route => route.startsWith("POST ") && !["POST /api/speech", "POST /api/voice/transcribe"].includes(route)));
+    const writesOutsideVoice = fake.log.requests.filter(route => route.startsWith("POST ") && !["POST /api/speech", "POST /api/voice/transcribe"].includes(route));
+    // Only a fresh selection of the now-finished lead can share this receipt.
+    assert.deepEqual(writesOutsideVoice, name === "reconnect" ? ["POST /api/seen"] : []);
+    if (name === "reconnect") assert.deepEqual(fake.log.seen, [{ pc: "local", pane: "p1", epoch: "shift", id: 1, presented: "new" }]);
     if (night) {
       assert(voiced && submitted && inserted && steps.includes("draft") && steps.includes("speaking"));
       assert.deepEqual(writes.map(f => f.type === "input" ? f.text : f.type), [..."WASDv", "\x1b\r", "insert", "\r"]);

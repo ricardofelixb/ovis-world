@@ -133,7 +133,7 @@ func leave() -> void:
 		return
 	seated = false
 	_frame_to(Transform3D(Basis.from_euler(_standing_angles), STAND), fov)
-	session.focus("")
+	session.depart()
 
 
 func _frame_to(target: Transform3D, degrees: float) -> void:

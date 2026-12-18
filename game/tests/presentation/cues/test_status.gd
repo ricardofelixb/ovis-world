@@ -28,9 +28,9 @@ func test_stale_patch_and_revision_gap_dim_without_a_followup_frame() -> void:
 	var working := {"key":"a", "attention":"working"}
 	for base: int in [1, 9]:
 		session.link.receive({"type":"world.snapshot", "v":1, "rev":1, "agents":{"a":working}, "machines":{}})
-		check(desk.cues.steam, "fresh state")
+		check(desk.stations[0].cues.steam, "fresh state")
 		session.link.receive({"type":"world.patch", "v":1, "rev":2, "baseRev":base, "ops":[], "needsSnapshot":base == 1})
-		check(not desk.cues.steam and desk.board.header == "RECONNECTING", "dim immediately on stale or rejected patch")
+		check(not desk.stations[0].cues.steam and desk.board.header == "RECONNECTING", "dim immediately on stale or rejected patch")
 	session.mirror.apply({"type":"world.snapshot", "rev":3, "machines":{}, "agents":{}})
 	loader.free()
 
@@ -44,7 +44,7 @@ func test_status_edges_do_not_invent_output() -> void:
 	var binder := loader.binder
 	var counts: Array[int] = []
 	binder.needs_you_changed.connect(func(n: int) -> void: counts.append(n))
-	var cues := binder.cues
+	var cues := binder.stations[0].cues
 	check(not cues.steam and not cues.raised and cues.intensity == 0, "quiet on startup")
 	var a := {"key":"a", "machineId":"pc", "label":"Ada", "attention":"blocked", "needsYou":true}
 	for state: String in ["blocked", "blocked", "working", "done", "done", "idle"]:

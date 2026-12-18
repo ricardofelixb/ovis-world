@@ -10,6 +10,10 @@ var events: Array[String] = []
 
 func start() -> void:
 	session = root.get_node("Session") as SessionState
+	var peer := preload("speech-interrupt.gd").Peer.new()
+	peer.mirror = session.mirror
+	peer.received.connect(session._terminal_frame)
+	session.link = peer
 	# Occupy the launch slot without mounting a launcher or opening a host.
 	session._launcher = SessionState.Launcher.new()
 	var main := preload("res://main.tscn").instantiate()

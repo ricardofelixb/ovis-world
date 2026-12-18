@@ -97,7 +97,7 @@ func _placard(floor_number: int, desk_number: int, lead: Dictionary, stale: bool
 	var word := "NEED YOU" if asking else status
 	if _stale:
 		word = "RECONNECTING" if stale else "AWAY"
-	var label := str(lead.get("label", "Agent")).strip_escapes().strip_edges().left(14)
+	var label := preload("operations_board.gd").agent_label(lead).left(14)
 	var address := "F%d   /   %02d" % [floor_number, desk_number]
 	_inscribe(_name, "Vacant" if vacant else label, .00036, dim)
 	_inscribe(_detail, address if vacant else address + "    ·    " + word, .00027, dim)
@@ -108,12 +108,16 @@ func _placard(floor_number: int, desk_number: int, lead: Dictionary, stale: bool
 		lens.emission_energy_multiplier = 0.0 if dim else 1.8 if asking else .48
 
 
-func _inscribe(line: Label3D, text: String, size: float, dim: bool) -> void:
-	line.text = text
+static func _inscribe(line: Label3D, text: String, size: float, dim: bool) -> void:
 	line.modulate.a = .5 if dim else 1.0
-	# Fit between the left stud and brass bezel, even for wide glyphs.
+	fit_inscription(line, text, size, .195)
+
+
+# Keep the frame and child labels at their original physical size.
+static func fit_inscription(line: Label3D, text: String, size: float, span: float) -> void:
+	line.text = text
 	var width := ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, line.font_size).x
-	line.pixel_size = minf(size, .195 / maxf(1, width))
+	line.pixel_size = minf(size, span / maxf(1, width))
 
 
 func _page_size() -> int:

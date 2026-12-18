@@ -1,6 +1,16 @@
 extends Node2D
 
-var address := "01"
+var project := "Vacant"
+var address := "Meridian"
+
+
+func display(title: String, detail: String) -> void:
+	if project == title and address == detail:
+		return
+	project = title
+	address = detail
+	queue_redraw()
+	(get_parent() as SubViewport).render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
 # Local idle card. The terminal can replace the contents of the same viewport.
@@ -17,9 +27,9 @@ func _draw() -> void:
 		draw_line(Vector2(96, y), Vector2(1824, y), grid, 3)
 	draw_string(font, Vector2(96, 102), "M E R I D I A N", 0, -1, 36, gold)
 	draw_string(font, Vector2(1570, 102), "O B S E R V A T O R Y", 0, -1, 24, paper)
-	draw_string(font, Vector2(96, 503), "Reading Room" if address == "01" else "Folio " + address, 0, -1, 114, paper)
-	draw_string(font, Vector2(102, 610), "S T A T I O N     /     " + address, 0, -1, 38, gold)
-	draw_string(font, Vector2(96, 1017), "Desk ready", 0, -1, 38, paper)
+	var width := font.get_string_size(project, HORIZONTAL_ALIGNMENT_LEFT, -1, 114).x
+	draw_string(font, Vector2(96, 503), project, 0, -1, mini(114, floori(108000 / maxf(width, 1))), paper)
+	draw_string(font, Vector2(102, 610), address, 0, 1000, 38, gold)
 	_draw_rosette(Vector2(1430, 540), gold, grid, paper)
 
 

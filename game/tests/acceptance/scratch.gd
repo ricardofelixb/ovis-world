@@ -27,17 +27,17 @@ func _exercise() -> void:
 	assert(not session.comfort.enabled("speak_replies") and not controls.terminal.mic.stream)
 	await _wait("roster", func() -> bool: return session.mirror.agents.values().any(_owned), 30)
 	var board := loader.binder.board
-	for i in board._keys.size():
-		var candidate: Dictionary = board._agents[board._keys[i]]
+	for key: String in session.mirror.agents:
+		var candidate: Dictionary = session.mirror.agents[key]
 		if _owned(candidate):
-			board.move(i - board._cursor)
-			board.activate()
+			selected = key
+			loader.binder.travel(loader.binder.seating.location(key).x)
 			break
 	assert(_owned(_row()))
 	# If the row vanishes during the walk, never focus (or mark seen) the
-	# binder's fallback selection. Keep the normal proximity gate too.
+	# replacement. Keep the normal proximity gate too.
 	var near := session.desk_in_range
-	session.desk_in_range = func() -> bool: return _owned(_row()) and near.call()
+	session.desk_in_range = func(key: String) -> bool: return key == selected and _owned(_row()) and near.call(key)
 	session.link.received.connect(_diagnose)
 	await _permit("seat")
 	await _seat()

@@ -21,13 +21,17 @@ func _text() -> String:
 	var result := ""
 	for line in session.terminal_view._lines:
 		for cell: Dictionary in line.cells:
-			result += str(cell.text)
+			# The renderer folds default spaces into empty, one-column cells.
+			result += " " if cell.width == 1 and cell.text == "" else str(cell.text)
 		result += "\n"
 	return result
 
 
+var selected := "conv:local:orbit"
+
+
 func _row() -> Dictionary:
-	return session.mirror.agents.get(session.desk_agent_key, {})
+	return session.mirror.agents.get(selected, {})
 
 
 func _wait(label: String, condition: Callable, seconds := 10) -> void:
@@ -50,14 +54,24 @@ func _photo(label: String) -> void:
 	assert(view.get_texture().get_image().save_png(out.path_join(label + ".png")) == OK)
 
 
-func _seat() -> void:
+func _choose(target: Desktop.Target) -> void:
+	assert(target and controls.pointer.targets.has(target))
 	controls.pointer.select(null)
-	_tap(KEY_TAB)
-	assert(controls.pointer.current == controls._desk)
+	for i in controls.pointer.targets.size():
+		_tap(KEY_TAB)
+		if controls.pointer.current == target:
+			return
+	assert(false, "Tab could not reach the requested target")
+
+
+func _seat() -> void:
+	_choose(controls._people[selected])
 	_tap(KEY_ENTER)
-	await _wait("seated", func() -> bool: return controls.walk.seated)
+	# The far side of the Library is over twenty metres from the lift.
+	assert(controls.walk.moving)
+	await _wait("seated", func() -> bool: return controls.walk.seated, 30)
 	await _wait("grant", func() -> bool: return controls.terminal._id != "")
-	assert(session.focused_agent_key == session.desk_agent_key and session.terminal_view.grid_size != Vector2i.ZERO)
+	assert(session.focused_agent_key == selected and selected == session.desk_agent_key and session.terminal_view.grid_size != Vector2i.ZERO)
 
 
 func _draft() -> void:
@@ -90,24 +104,25 @@ func _exercise() -> void:
 	var terminal := controls.terminal
 	var board := loader.binder.board
 	assert(board.visible and not board._keys.is_empty())
+	if scenario == "unconfirmed-identity":
+		selected = "term:local:p1"
 	if scenario == "observer":
-		assert(controls.walk.go(controls._desk.approach))
+		assert(controls.walk.go(controls._people[selected].approach))
 		while controls.walk.moving:
 			await physics_frame
-		session.focus(session.desk_agent_key)
+		session.focus(selected)
 		await _wait("paint", func() -> bool: return "Observatory ready" in _text())
 		assert(terminal._id == "")
 		return
 	if scenario == "night-shift":
 		assert(loader.binder.needs_you == 1 and board._keys.size() == 3 and _row().needsYou)
 		await _photo("arrival")
-		_tap(KEY_TAB)
-		_tap(KEY_TAB)
+		_choose(controls._rows)
 		_tap(KEY_ENTER)
 		await _wait("board", func() -> bool: return controls.pointer.active == controls._rows)
 		await _photo("board")
 		_tap(KEY_ENTER)
-		assert(_row().needsYou)
+		assert(_row().needsYou and session.desk_agent_key.is_empty() and session.focused_agent_key.is_empty())
 		_tap(KEY_ESCAPE)
 	await _seat()
 	await _wait("paint", func() -> bool: return "Observatory ready" in _text())
@@ -115,10 +130,14 @@ func _exercise() -> void:
 		"runtime-move", "session-switch", "reconnect":
 			await _wait("revoked", func() -> bool: return terminal._id.is_empty())
 			_tap(KEY_V, 118)
-			if scenario == "reconnect":
-				await _wait("recovered", func() -> bool: return _row().get("freshness") == "live" and _row().get("attention") == "done" and "Observatory ready" in _text(), 60)
-			else:
-				await _wait("replacement", func() -> bool: return _row().get("freshness") == "live" and _row().get("attention") == "working" and _row().get("paneId") == ("p2" if scenario == "runtime-move" else "p1") and "Observatory ready" in _text())
+			if scenario == "session-switch":
+				selected = "conv:local:lunar"
+			var recovering := scenario == "reconnect"
+			await _wait("live", func() -> bool: return _row().get("freshness") == "live" and _row().get("attention") == ("done" if recovering else "working") and _row().get("paneId") == ("p2" if scenario == "runtime-move" else "p1"), 60)
+			assert(not controls.walk.seated and session.focused_agent_key.is_empty() and _text().is_empty())
+			# A replacement must be selected again. Watch without requesting drive.
+			session.focus(selected)
+			await _wait("recovered" if recovering else "replacement", func() -> bool: return "Observatory ready" in _text())
 			assert(terminal._id.is_empty())
 			_tap(KEY_W, 119)
 		"unconfirmed-identity", "prompt-card":

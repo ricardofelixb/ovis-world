@@ -52,10 +52,11 @@ func _run() -> void:
 	loader.switch_to(&"meridian")
 	var room := loader.world
 	session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":{"m":{"name":"Sky", "drive":true}}, "agents":{
+		"0":{"key":"0", "machineId":"m", "label":"Other"},
 		"a":{"key":"a", "label":"Alba", "attention":"working", "machineId":"m", "terminalId":"t", "paneId":"p",
 		"agentKind":"pi", "freshness":"live", "target":{"binding":"one"}, "capabilities":{"send":true}}}})
 	room.add_child(controls)
-	controls.setup(room, loader.user, card, loader.binder.board)
+	controls.setup(room, loader.user, card, loader.binder)
 	controls.terminal.mic.stream = null
 	controls.set_physics_process(false)
 	for frame in 6:
@@ -63,6 +64,7 @@ func _run() -> void:
 		await process_frame
 	for tick in 240:
 		controls.advance(1.0 / 60)
+	_key(KEY_TAB)
 	_key(KEY_TAB)
 	_key(KEY_ENTER)
 	for tick in 1100:
@@ -118,7 +120,7 @@ func _run() -> void:
 		for tick in 45:
 			controls.advance(1.0 / 60)
 		await create_timer(0.34).timeout
-		var actor := loader.binder.cues.actor
+		var actor := loader.binder.stations[1].cues.actor
 		var sheep := actor as Sheep
 		if mute:
 			var jaw := actor.get_node("Head/Jaw") as Node3D

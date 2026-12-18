@@ -2,28 +2,49 @@ extends "res://tests/case.gd"
 
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const SessionState = preload("res://core/session.gd")
-const Room = preload("res://worlds/testbench/testbench.tscn")
+const Room = preload("res://worlds/meridian/meridian.tscn")
 
 
-func test_call_persists_by_key_without_starting_focus() -> void:
-	var path := "user://test-%s.cfg" % OS.get_process_id()
-	var key := "conv:remote:same"
+func test_project_rooms_restore_by_key_without_watching() -> void:
+	var path := "user://test-%s.json" % OS.get_process_id()
+	var agents := {}
+	for i in 13:
+		var pc := "east" if i < 8 else "west"
+		var key := "conv:%s:%02d" % [pc, i]
+		agents[key] = {"key":key, "machineId":pc, "label":"Desk %d" % i, "workspaceId":"private%d" % floori(i / 4.0),
+			"workspaceLabel":"Project %d" % floori(i / 4.0), "attention":"working"}
+	# The first terminal may be unconfirmed while its neighbour names the project.
+	var unnamed: Dictionary = agents["conv:east:00"]
+	unnamed.erase("workspaceLabel")
+	var key := "conv:east:01"
+	agents.h = {"key":"h", "helper":true, "machineId":"east", "parentKey":key}
 	for restart: bool in [false, true]:
 		var session := SessionState.new()
 		var room := Room.instantiate() as Node3D
+		preload("res://worlds/meridian/desk/hero_desk.gd").mount(room)
 		(Engine.get_main_loop() as SceneTree).root.add_child(room)
 		var binder := Binder.new()
 		room.add_child(binder)
 		binder.mount(session, room, path)
-		var agents := {"conv:local:same": {"label":"One", "machineId":"local"},
-			key: {"label":"Two", "machineId":"remote", "paneId":"new" if restart else "old"}}
+		agents[key].paneId = "new" if restart else "old"
 		session.mirror.apply({"type":"world.snapshot", "rev":1, "agents":agents, "machines":{}})
-		if not restart:
-			check(session.desk_agent_key == "conv:local:same", "place first occupant")
-			binder.bind(&"desk_slot_reading_room", key)
-		binder.bind(&"desk_slot_reading_room", "absent")
-		check(session.focused_agent_key == "", "a call or restart must never start a watch")
-		check(str(room.get_node("desk_slot_reading_room").get_meta(&"agent_key")) == key, "restore by key, not pane")
+		check(room.find_children("HeroDesk*", "Node3D", true, false).size() == 12, "one complete desk per station")
+		check(not binder.has_method("bind") and not binder.board.has_signal("called"), "no manual assignment")
+		var second := room.get_node("desk_slot_02/HeroDesk")
+		check(binder.desk_for_agent(key) == second and binder.desk_for_agent("h") == second, "restore team by key, not pane")
+		check(binder.desk_for_agent("conv:west:12") == null, "hide other floors")
+		for n in 3:
+			var sign := room.get_node("room_sign_%d" % (n + 1)) as Label3D
+			check("PROJECT %d" % n in sign.text.to_upper() and not "PRIVATE" in sign.text, "project per room")
+			check(sign.scale.is_equal_approx(Vector3.ONE), "fitting the title must not shrink the sign or its address")
+			check(ThemeDB.fallback_font.get_string_size(sign.text, HORIZONTAL_ALIGNMENT_LEFT, -1, sign.font_size).x * sign.pixel_size < 2.4, "title inside rim")
+		check(str(second.get_node("Terminal/Idle").get("project")) == "PROJECT 0", "project on idle glass")
+		binder.travel(2)
+		check(binder.desk_for_agent("conv:west:12") != null and binder.desk_for_agent(key) == null, "reuse only active floor")
+		check(second.get_node("seat_mascot").get_child_count() == 0, "vacant seats have no sheep")
+		check((second.get_node("nameplate/Inscription") as Label3D).text == "Vacant", "placard follows cues")
+		binder.board.activate()
+		check(session.focused_agent_key.is_empty(), "boarding, paging and restart never start a watch")
 		room.free()
 		session.free()
 	DirAccess.remove_absolute(path)

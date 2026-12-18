@@ -1,0 +1,152 @@
+extends "res://tests/interaction/gaze.gd"
+
+var roster := {}
+var session: SessionState
+
+
+func _snapshot() -> void:
+	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1,
+		"machines":{"m":{"name":"Sky", "drive":true}}, "agents":roster.duplicate(true)})
+
+
+func _aim_at(node: Node3D) -> void:
+	controls.walk.eye.look_at(node.global_position)
+	controls.advance(.016)
+
+
+func _run() -> void:
+	session = root.get_node("Session") as SessionState
+	peer.mirror = session.mirror
+	peer.state = Peer.State.READY
+	session.link = peer
+	peer.received.connect(session._terminal_frame)
+	session.comfort.change("reduce_motion", true)
+	var loader := Loader.new()
+	root.add_child(loader)
+	var card := Card.new()
+	card.hide()
+	root.add_child(card)
+	loader.switch_to(&"meridian")
+	var binder := loader.binder
+	controls = Desktop.new()
+	loader.world.add_child(controls)
+	controls.setup(loader.world, loader.user, card, binder)
+	controls.set_physics_process(false)
+	for i in 13:
+		var key := "lead%02d" % i
+		roster[key] = {"key":key, "label":key, "machineId":"m", "workspaceId":str(i >> 2),
+			"workspaceLabel":"Garden %d" % (i >> 2), "paneId":key, "terminalId":key, "agentKind":"pi", "freshness":"live"}
+	for i in 4:
+		var key := "mini%d" % i
+		var parent: Dictionary = roster.lead08
+		roster[key] = parent.merged({"key":key, "label":key, "parentKey":"lead08", "helper":true,
+			"attention":"done", "finish":{"turn":1}}, true)
+	roster.scout = {"key":"scout", "machineId":"m", "helper":true, "parentKey":"lead00",
+		"agentKind":"pi", "label":"Terminal", "freshness":"live"}
+	_snapshot()
+	for frame in 6:
+		await physics_frame
+		await process_frame
+	for tick in 240:
+		controls.advance(1.0 / 60)
+	var eye := controls.walk.eye
+	var panel := loader.world.get_node("lift_panel") as Node3D
+	for key: Key in [KEY_E, KEY_ENTER]:
+		controls.pointer.select(null)
+		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+		controls.advance(.016)
+		assert(controls.pointer.current.key == "scout" and eye.global_position.distance_to(controls.pointer.current.bounds.get_center()) > 8)
+		_cursor(true, "E · Observe pi")
+		_press(key, JOY_BUTTON_A)
+		assert(controls.walk.moving and controls._goal.key == "scout")
+		if key == KEY_E:
+			_press(KEY_ESCAPE, JOY_BUTTON_B)
+	# Once walking, E follows gaze again, even if Tab started the approach.
+	_motion(Vector2.ONE)
+	_aim_at(panel)
+	_cursor(true, "E · Choose floor")
+	roster.erase("scout")
+	_press(KEY_E, JOY_BUTTON_A)
+	_finish()
+	assert(controls.picker.visible and "GARDEN 3" in controls.picker._floors[1][0])
+	_snapshot()
+	_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	assert(binder.current_floor == 2 and controls.pointer.targets[0].key == "lead12")
+	assert(not controls.audio.desk_for_agent.call("lead08"))
+	_aim_at(panel)
+	_press(KEY_E, JOY_BUTTON_A)
+	_finish()
+	roster.erase("lead12")
+	_snapshot()
+	assert(controls.picker._selected == 1 and binder.current_floor == 1)
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	assert(not controls.picker.visible)
+	var desk := binder.desk_for_agent("lead08")
+	_aim_at(desk.get_node("monitor_surface") as Node3D)
+	_press(KEY_E, JOY_BUTTON_A)
+	assert(not controls.walk.moving, "no gaze through the library partition")
+	controls.pointer.select(null)
+	for i in 9:
+		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	_finish()
+	assert(session.focused_agent_key == "lead08" and eye.global_transform.is_equal_approx((desk.get_node("focus_camera") as Camera3D).global_transform))
+	assert(peer.frames[-1].type == "terminal.begin")
+	peer.received.emit({"type":"terminal.state", "agent_key":"lead08", "ready":true, "input_id":"grant"})
+	roster.lead08.terminalId = "changed"
+	_snapshot()
+	assert(not controls.walk.seated and session.focused_agent_key.is_empty() and controls.terminal._id.is_empty())
+	peer.frames.clear()
+	var team := binder.stations[8].team
+	var parent_surface := desk.get_node("monitor_surface") as MeshInstance3D
+	var idle := parent_surface.material_override
+	var adjacent := binder.stations[9].desk.get_node("monitor_surface") as MeshInstance3D
+	var other_idle := adjacent.material_override
+	_aim_at(team.targets()["+N"])
+	_cursor(true, "E · Cycle helpers")
+	_press(KEY_E, JOY_BUTTON_A)
+	assert(team.targets().has("mini3") and not controls.walk.moving)
+	_aim_at(team.targets().mini3)
+	_cursor(true, "E · Observe mini3")
+	_press(KEY_E, JOY_BUTTON_A)
+	assert(controls.walk.moving)
+	roster.mini3.parentKey = "lead09"
+	_snapshot()
+	assert(not controls.walk.moving and not controls.pointer.current and peer.frames.is_empty())
+	_aim_at(team.targets().mini0)
+	_click(eye.unproject_position(team.targets().mini0.global_position), MOUSE_BUTTON_LEFT)
+	_finish()
+	assert(session.focused_agent_key == "mini0" and controls.walk.seated)
+	var grid := {"v":1, "type":"desk.terminal.grid", "seq":1, "agent_key":"lead08", "cols":1, "rows":1,
+		"cells":[{"text":"H", "width":1, "flags":0, "fg":null, "bg":null}]}
+	peer.receive(grid)
+	assert(parent_surface.material_override == idle, "a late lead grid cannot paint a helper watch")
+	grid.agent_key = "mini0"
+	peer.receive(grid)
+	assert(parent_surface.material_override != idle and adjacent.material_override == other_idle)
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	assert(peer.frames.size() == 1 and peer.frames[0].type == "focus.set" and not controls.terminal.mic.recording)
+	roster.erase("mini0")
+	_snapshot()
+	assert(not controls.walk.seated and not controls.pointer.active and session.focused_agent_key.is_empty())
+	assert(parent_surface.material_override == idle and session.terminal_view.grid_size == Vector2i.ZERO)
+	# An orphan may have drive metadata, but its own desk is still observe-only.
+	var orphan: Dictionary = roster.mini1
+	orphan.parentKey = null
+	roster = {"mini1":orphan}
+	_snapshot()
+	peer.frames.clear()
+	assert(binder.board._keys == ["mini1"] and binder.board._locations.has("mini1"))
+	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+	_cursor(true, "E · Observe mini1")
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	_finish()
+	assert(session.focused_agent_key == "mini1" and peer.frames.size() == 1 and peer.frames[0].type == "focus.set")
+	peer.receive({"v":1, "type":"link.state", "state":"reconnecting"})
+	assert(not controls.walk.seated and not controls.pointer.current and session.desk_agent_key.is_empty())
+	controls.free()
+	await create_timer(.3).timeout
+	print("Lift, walls, rotated carrel, grant replacement, +N, reparent and helper observation passed")
+	quit()

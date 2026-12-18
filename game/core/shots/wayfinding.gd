@@ -20,7 +20,7 @@ class Host extends "res://core/link/link.gd":
 		focus.append(frame.agent_key)
 		if frame.agent_key != null:
 			display.receive({"v": 1, "type": "desk.terminal.status", "agent_key": frame.agent_key,
-				"message": "Atlas    /    Reading Room\n\nWaiting for your decision"})
+				"message": "Atlas    /    Garden\n\nWaiting for your decision"})
 
 
 var _desktop := Desktop.new()
@@ -49,7 +49,7 @@ func prepare(view: SubViewport, session: SessionState, shot: Dictionary) -> Came
 	card.hide()
 	view.add_child(card)
 	room.add_child(_desktop)
-	_desktop.setup(room, _loader.user, card, _loader.binder.board)
+	_desktop.setup(room, _loader.user, card, _loader.binder)
 	_desktop.set_physics_process(false)
 	room.get_node("Atmosphere").call("capture", shot.time, StringName(str(shot.weather)), true)
 	session.graphics.select(str(shot.preset))
@@ -67,7 +67,7 @@ func _arrival() -> void:
 		38: _host.receive({"v":1, "type":"link.state", "state":"connected"})
 		58:
 			_host.receive({"v":1, "type":"world.snapshot", "rev":1, "machines":{}, "agents":{
-				"fixture:desk":{"key":"fixture:desk", "label":"Atlas", "attention":"blocked", "needsYou":true}}})
+				"fixture:desk":{"key":"fixture:desk", "label":"Atlas", "workspaceLabel":"Garden", "attention":"blocked", "needsYou":true}}})
 	_desktop.advance(STEP)
 	_ticks += 1
 

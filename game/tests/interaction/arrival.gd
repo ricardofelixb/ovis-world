@@ -25,10 +25,10 @@ func _run() -> void:
 		room.add_child(lift)
 		lift.start(room, body, eye, link)
 		lift.advance(0.4)
-		assert(lift.floor_number == 0)
+		assert(lift.floor_number == 1)
 		if scenario == "cold":
 			lift.advance(1.81)
-			assert(lift.status.text == "Connecting" and lift.floor_number == 0)
+			assert(lift.status.text == "Connecting" and lift.floor_number == 1)
 			link.state = Link.State.RECONNECTING
 			lift.advance(1.34)
 			assert(lift.status.text == Lift.RETRY and lift.done, "do not postpone opening on cold starts")
@@ -36,13 +36,13 @@ func _run() -> void:
 			continue
 		link.receive({"v": 1, "type": "welcome", "major": 1, "protocol": "ovis-world-ipc"})
 		lift.advance(0.35)
-		assert(lift.floor_number == 39)
+		assert(lift.floor_number == 1 and lift.status.text == "Connecting")
 		if online:
 			lift.advance(0.8)
 			assert(lift.status.text == "Connecting", "a slow first role acknowledgement is not a retry")
 			link.receive({"v": 1, "type": "link.state", "state": "connected"})
 			lift.advance(0.4)
-			assert(lift.floor_number == 40)
+			assert(lift.floor_number == 1 and lift.status.text == "Connecting")
 			link.receive({"v": 1, "type": "world.snapshot", "rev": 1, "agents": {}, "machines": {}})
 		else:
 			for state: String in ["Ovis needs a token", "Ovis not configured"]:
@@ -52,7 +52,9 @@ func _run() -> void:
 			link.receive({"v": 1, "type": "world.snapshot", "rev": 0, "agents": {}, "machines": {}})
 			link.receive({"v": 1, "type": "link.state", "state": "reconnecting"})
 		lift.advance(0.4)
-		assert(lift.floor_number == (41 if online else 39))
+		assert(lift.floor_number == 1 and lift._digits.text == "01")
+		if online:
+			assert("M  E  R" in lift.status.text)
 		if not online:
 			assert(lift.status.text == "Ovis unreachable, retrying")
 		for tick in 180:
