@@ -1,14 +1,20 @@
-# Reading Room integration
+# Meridian project rooms
 
-`game/core/world_loader.gd` exposes `loader.binder` after `world_ready`. `binder.desk` is the single HeroDesk below `desk_slot_reading_room` in Meridian. Use `desk.get_node("monitor_surface")` and `desk.get_node("focus_camera")`. The guest faces -Z. Testbench has no HeroDesk.
+## Find and watch an agent
 
-- s16: `binder.bind(&"desk_slot_reading_room", key)` calls an agent without focusing. Board rows support click, Up/Down, PageUp/PageDown and Enter. `Session.desk_agent_key` is the occupant. Use `Session.focus(Session.desk_agent_key)` only on actual near focus and `Session.focus("")` on exit. `Session.desk_in_range` rejects focus beyond 8 m, and the binder blurs on exit. When the board is active, route Up/Down to `binder.board.move(±1)` and Enter to `binder.board.activate()`. Leave board clicks unhandled for the board's own ray test.
-- s15: `Session.focus_changed` and the existing `focus.set` IPC own the watch. Swap the monitor texture only while focused. Restore the desk's `Terminal` viewport on blur. Call `binder.output(agent_key, bytes_per_second, spill_color)` on observed output and with zero on silence. Never infer activity from grid redraws. The binder handles stale, blur and distance. Keep `seen.share` separate from watch startup, resync and retries. In `companion/src/main.ts`, pass the watch handler as the second `startIpc` argument and retain the third (receipt) handler.
-- s17: `binder.needs_you_changed(count)` and `binder.board.flipped` describe status transitions, not redraws or page changes.
+Browse the directory with Up/Down, Page Up/Down, Enter or a click. It lists leads and helpers across floors. A row only changes the page. For example, **F02 D09** means floor 02, Library, desk 09. Use the FLOORS panel at the lift (E or Tab then Enter), choose with Up/Down and Enter or click, and cancel with Escape. Each floor has the Team Room on the right of the board (01–04), Glass Studio on the left (05–08) and Library beyond the salon through the bookshelves (09–12).
+
+Aim and press E or click. Tab and Shift+Tab select by name, including distant helpers. Enter and E follow that selection until you look around or start walking. Gamepad shoulders cycle targets, A selects and B backs out. Use **+N** to page through helpers. A miniature opens a read-only watch on its team's monitor. Helpers without a parent remain read-only, with no dictation or seen receipts.
+
+## Integration
+
+`game/core/world_loader.gd` exposes `loader.binder` after `world_ready`. `binder.seating.location(key)` returns the floor and desk. `binder.stations` holds the twelve physical desks reused by `binder.travel(number)`. `binder.desk_for_agent(key)` returns the active desk (shared by a lead and its helpers) or null off-floor. Testbench has one anchor and no HeroDesk. Directory pages use `board.set_directory` and never assign seats. `binder.needs_you_changed` and `board.flipped` describe status changes, not page turns.
+
+After checking the approach and identity, `Session.focus(key)` watches the selected terminal through the companion. Only that desk's `monitor_surface` displays the live viewport. `Session.focus("")` restores idle glass on blur. Resume with Enter or a monitor click. `Session.depart()` also clears the seat on exit, loss of range (8 m), reassignment or floor change. A reconnect requires a fresh selection. Never infer activity from grid redraws or send `seen.share` on retries.
 
 ## Native input
 
-A deliberate sit requests interaction on the existing, non-sizing Ovis attachment. World waits for permission and input readiness, never requests takeover and never replays keys. Enter submits directly. Shift+Enter sends the agent newline. Releasing control keeps the watch. Blur detaches. See the [v1 handoff](../contracts/ipc/v1/README.md#focused-terminal).
+A deliberate sit with a lead requests interaction on the existing, non-sizing Ovis attachment. World waits for permission and input readiness, never requests takeover and never replays keys. Enter submits directly. Shift+Enter sends the agent newline. Releasing control keeps the watch. Blur detaches. See the [v1 handoff](../contracts/ipc/v1/README.md#focused-terminal).
 
 Ctrl+Shift+Space binds a recording to the current grant. World drops keys during the take, including while waiting for insertion. It passes only the final, single-line text to Ovis `terminal-insert`. It never substitutes keystrokes, appends Enter or sends a second request after an uncertain result. Loss of focus, readiness or identity cancels the take. Cancellation cannot undo bytes the host already wrote.
 
