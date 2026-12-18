@@ -191,6 +191,12 @@ func _can_dictate() -> bool:
 	return caps.get("dictate", false) and not _approval()
 
 
+func _can_speak() -> bool:
+	var row: Dictionary = _session.mirror.agents[_owner]
+	var caps: Dictionary = row.get("capabilities", {})
+	return caps.get("speak", false) and not _approval()
+
+
 func _validate() -> void:
 	_sync_dismiss()
 	var stale_panel := seated_panel.is_active() and (_session.focused_agent_key.is_empty() \
@@ -425,7 +431,7 @@ func _send(name: String, text: String, key: InputEventKey) -> void:
 	var submit := name == "Enter" and not key.get_modifiers_mask()
 	if submit:
 		notice.hide()
-	var speak := submit and not _approval() and _session.comfort.enabled("speak_replies")
+	var speak := submit and _can_speak() and _session.comfort.enabled("speak_replies")
 	if speak:
 		submitted.emit(_owner, _id)
 	_session.link.send({"v":1, "type":"terminal.key", "agent_key":_owner, "input_id":_id,

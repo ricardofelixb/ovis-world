@@ -84,7 +84,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
   terminal.onEnter = event => {
     if (event.signal.aborted || event.agent.key !== focused || terminal.inputId(focused) !== event.input_id || !pendingEnters) return;
     pendingEnters--;
-    if (!speech || !event.evidence || !event.speak) return;
+    if (!speech || !event.evidence || !event.speak || !event.agent.capabilities.speak) return;
     const owner = AbortSignal.any([signal, speech.signal, event.signal]);
     void followReply(session(event.agent), transport, { ...event, signal: owner }, send, binary);
   };
@@ -126,7 +126,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         if (msg.key === "Enter" && !msg.text && !msg.shift && !msg.ctrl && !msg.alt && terminal.inputId(msg.agent_key) === msg.input_id) {
           stop();
           pendingEnters++;
-          if (pendingEnters === 1 && msg.speak) speech = new AbortController();
+          if (pendingEnters === 1 && msg.speak && current()?.capabilities.speak) speech = new AbortController();
         }
         break;
     }

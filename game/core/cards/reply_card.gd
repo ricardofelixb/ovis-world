@@ -44,11 +44,13 @@ func _validate() -> void:
 	if _receipt.is_empty():
 		return
 	var row: Dictionary = _session.mirror.agents.get(_key, {})
+	var caps: Dictionary = row.get("capabilities", {})
 	if _session.link.state != SessionState.Link.State.READY or _session.focused_agent_key != _key \
 		or row.get("freshness") != "live" or row.get("helper", false) or _session.mirror.needs_snapshot \
 		or _target.is_empty() or row.get("target") != _target:
 		_clear()
-	elif row.get("pendingPrompt", false) or row.get("attention") == "blocked" or not _session.comfort.enabled("speak_replies"):
+	elif row.get("pendingPrompt", false) or row.get("attention") == "blocked" \
+		or not caps.get("speak", false) or not _session.comfort.enabled("speak_replies"):
 		interrupt()
 
 

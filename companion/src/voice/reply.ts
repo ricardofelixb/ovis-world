@@ -37,10 +37,16 @@ function dataOffset(b: Buffer) {
   return 0;
 }
 
-async function speak(host: OvisTransport, signal: AbortSignal, voice: SpeechVoice, text: string, id: number, binary: (p: Buffer) => void) {
+async function speak(host: OvisTransport, signal: AbortSignal, voice: SpeechVoice, text: string, id: number,
+  binary: (p: Buffer) => void, onStart: () => void): Promise<"ok" | "unsupported"> {
   const response = await host.fetch("/api/speech", { method: "POST", signal,
     headers: { "content-type": "application/json" }, body: JSON.stringify({ text, voice }) });
+  if (response.status === 404 || response.status === 501) {
+    void response.body?.cancel();
+    return "unsupported";
+  }
   if (!response.ok || !response.body) throw Error();
+  onStart();
   let held = Buffer.alloc(0), start = 0, seq = 0;
   for await (const bytes of response.body) {
     signal.throwIfAborted();
@@ -60,6 +66,7 @@ async function speak(host: OvisTransport, signal: AbortSignal, voice: SpeechVoic
     }
   }
   if (!seq || held.length) throw Error();
+  return "ok";
 }
 
 function textOf(turn?: ConversationTurn) {
@@ -141,8 +148,8 @@ function attribution({ before, matches }: NonNullable<NativeEnter["evidence"]>) 
 
 export async function followReply(session: SessionHandle, host: OvisTransport,
   { agent, evidence, input_id, signal: owner, speak: requested }: NativeEnter, send: Send, binary: (p: Buffer) => void) {
-  const { reply_stream, reply_final } = agent.capabilities;
-  if (!requested || !evidence || owner.aborted || agent.helper || agent.parentKey || !(reply_stream || reply_final)) return;
+  const { reply_stream, reply_final, speak: canSpeak } = agent.capabilities;
+  if (!requested || !canSpeak || !evidence || owner.aborted || agent.helper || agent.parentKey || !(reply_stream || reply_final)) return;
   const match = attribution(evidence);
   if (!match) return;
   const identity = { type: "voice.reply.text", agent_key: agent.key, confirm_id: input_id };
@@ -164,11 +171,22 @@ export async function followReply(session: SessionHandle, host: OvisTransport,
         const sentence = part.trim();
         if (!sentence) continue;
         const caption = { ...identity, sentence_id: ++nextId, text: sentence };
-        send({ ...caption, final: false });
+        let started = false;
+        const start = () => {
+          if (started || signal.aborted) return;
+          started = true;
+          send({ ...caption, final: false });
+        };
         let error = "";
-        try { await speak(host, signal, voices[agent.species], sentence, caption.sentence_id, binary); }
-        catch { error = "Voice unavailable"; }
-        if (!signal.aborted) send({ ...caption, final: true, error });
+        try {
+          if (await speak(host, signal, voices[agent.species], sentence, caption.sentence_id, binary, start) === "unsupported") return;
+        } catch {
+          error = "Voice unavailable";
+        }
+        if (!signal.aborted) {
+          start();
+          send({ ...caption, final: true, error });
+        }
       }
       if (final) return;
       await delay(reply_stream ? 100 : 250, undefined, { signal });
