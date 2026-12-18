@@ -19,7 +19,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
   let pendingEnters = 0;
   let focused = "";
   let scope: AbortController | undefined;
-  const current = () => world().agents[focused];
+  const current = () => terminal.focusedLead(focused);
   void dictation(voiceConfig, send).then(value => {
     voice = value;
     if (Object.keys(world().agents).length) publish({ kind: "voice", at: Math.floor(performance.now()), enabled: !value.reason });
@@ -30,7 +30,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
   function valid({ agent_key, input_id }: Take) {
     const a = current();
     return !signal.aborted && focused === agent_key && terminal.inputId(agent_key) === input_id &&
-      a?.freshness === "live" && !a.helper && !a.parentKey && !a.pendingPrompt && a.attention !== "blocked";
+      !!a && !a.pendingPrompt && a.attention !== "blocked";
   }
   function cancel() {
     take = undefined;
@@ -41,6 +41,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
     speech = undefined;
   }
   function sync() {
+    if (!current()) scope?.abort();
     if (take && !valid(take)) {
       if (take.processing) send({ type: "voice.end", clip_id: take.clip_id, error: "Terminal changed. Check the prompt." });
       cancel();
@@ -57,10 +58,10 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
   async function watch(owner: AbortSignal) {
     while (!owner.aborted) {
       const agent = current();
-      if (!agent || agent.freshness !== "live" || agent.helper) return;
+      if (!agent) return;
       const state = await session(agent).prompt({ signal: AbortSignal.any([owner, AbortSignal.timeout(4000)]) }).catch(() => null);
       const now = current();
-      if (owner.aborted || !now || now.freshness !== "live" || now.terminalId !== agent.terminalId ||
+      if (owner.aborted || !now || now.terminalId !== agent.terminalId ||
         now.paneId !== agent.paneId || now.target?.binding !== agent.target?.binding) return;
       if (state && !!state.prompt !== now.pendingPrompt) publish({ kind: "prompt", at: Math.floor(performance.now()),
         machineId: agent.machineId, paneId: agent.paneId, pending: !!state.prompt });
