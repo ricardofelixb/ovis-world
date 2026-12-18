@@ -19,6 +19,8 @@ const Binder = preload("res://core/presentation/desk_binder.gd")
 var picker := preload("res://core/arrival/floor_picker.gd").new()
 var _binder: Binder
 var _people: Dictionary[String, Target] = {}
+var _vacancies: Dictionary[int, Target] = {}
+var hire := preload("hire_card.gd").new()
 var _lift_panel: Target
 var _rows: Target
 var _panel: Target
@@ -77,6 +79,9 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	terminal.input_started.connect(caption.interrupt)
 	terminal.mic.tick.connect(feedback.play.bind("click"))
 	_card.visibility_changed.connect(terminal.close)
+	add_child(hire)
+	hire.setup(_session, binder)
+	hire.visibility_changed.connect(_sync_cursor)
 	add_child(picker)
 	picker.cancelled.connect(_cancel)
 	picker.chosen.connect(_travel)
@@ -126,6 +131,7 @@ func _refresh() -> void:
 				var id := key if key != "+N" else "+N:" + station.key
 				next[id] = _person(station, id, team[key], key == "+N")
 	_people = next
+	_refresh_vacancies()
 	if _board.visible:
 		pointer.targets.append(_rows)
 	pointer.targets.append_array([_lift_panel, _panel])
@@ -138,6 +144,32 @@ func _refresh() -> void:
 		_aim = null
 
 
+func _refresh_vacancies() -> void:
+	var floor_number := _binder.current_floor
+	var next: Dictionary[int, Target] = {}
+	for number in range(1, _binder.stations.size() + 1):
+		var room := _binder.vacancy(floor_number, number)
+		if room.is_empty():
+			continue
+		var target: Target = _vacancies.get(number)
+		var stamp := [floor_number, number, room]
+		if target and target.identity == stamp:
+			pointer.targets.append(target)
+		else:
+			var desk := _binder.stations[number - 1].desk
+			target = _target("Hire agent", desk.to_global(Vector3(0, .8, 0)), _desk_size(desk), desk.to_global(Vector3.BACK * 1.5))
+			target.identity = stamp
+			target.desk = desk
+			target.highlight(desk, desk.get_node("nameplate") as Node3D)
+		next[number] = target
+	_vacancies = next
+	hire.revalidate()
+
+
+func _desk_size(desk: Node3D) -> Vector3:
+	return (desk.global_basis * Vector3(2.2, 1.6, 1.6)).abs()
+
+
 func _person(station: Binder.Station, id: String, node: Node3D, badge := false) -> Target:
 	var key := station.key if badge else id
 	var stamp := _binder.identity(key)
@@ -148,7 +180,7 @@ func _person(station: Binder.Station, id: String, node: Node3D, badge := false) 
 	if not target or target.identity != stamp:
 		var size := Vector3(.15, .12, .07) if badge else Vector3(.18, .19, .16)
 		if not mini:
-			size = (desk.global_basis * Vector3(2.2, 1.6, 1.6)).abs()
+			size = _desk_size(desk)
 		target = _target("", center, size, desk.to_global(Vector3.BACK * 1.5))
 		target.key = key
 		target.identity = stamp
@@ -213,6 +245,8 @@ func advance(delta: float) -> void:
 			_sync_cursor()
 		return
 	if _card.visible or picker.visible or not _focused:
+		return
+	if hire.visible:
 		return
 	if walk.seated:
 		walk.step(delta, Vector2.ZERO)
@@ -291,6 +325,11 @@ func _arrived() -> void:
 		return
 	var target := _goal
 	_goal = null
+	if target.desk and target.key.is_empty():
+		_aim = null
+		pointer.select(null)
+		hire.open(target.identity)
+		return
 	if target.desk and target.identity != _binder.identity(target.key):
 		_cancel()
 		pointer.select(null)
@@ -329,7 +368,7 @@ func _action_target() -> Target:
 func _sync_cursor() -> void:
 	if not is_inside_tree():
 		return
-	var roam := _focused and lift.done and walk.standing and not _card.visible and not pointer.active
+	var roam := _focused and lift.done and walk.standing and not _card.visible and not hire.visible and not pointer.active
 	# Embedded views have their own pointer, never lock the host window.
 	var capture := roam and get_viewport() == get_window() and get_window().has_focus()
 	if capture != _captured:
@@ -348,6 +387,9 @@ func _notification(what: int) -> void:
 			picker.close()
 			_cancel()
 		walk.stop()
+		# Embedded option menus take window focus while the app stays active.
+		if what == NOTIFICATION_APPLICATION_FOCUS_OUT and hire.visible:
+			hire.close()
 	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN]:
 		_focused = true
 	else:
@@ -357,7 +399,7 @@ func _notification(what: int) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _card.visible or not _focused:
+	if _card.visible or hire.visible or not _focused:
 		_drag = false
 		return
 	if _handle(event):
