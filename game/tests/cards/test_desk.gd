@@ -275,6 +275,37 @@ func test_monitor_navigation_stays_local_until_history_and_follows_dictation() -
 	session.free()
 
 
+func test_helper_keeps_context_as_output_reaches_the_bottom_crop() -> void:
+	row.parentKey = "lead"
+	_seat()
+	_dense_grid()
+	var view := session.terminal_view
+	_key(KEY_F11)
+	var screen := desk.screen
+	screen.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	screen.size = Vector2(1920, 1080)
+	check(view.monitor.window.end == view.grid_size and screen.window.end == view.grid_size, "dense helpers follow the prompt")
+	var blank := []
+	blank.resize(200)
+	blank.fill({"text":" ", "width":1, "flags":0, "fg":null, "bg":null})
+	var gap := []
+	for y in range(62, 114):
+		gap.append({"index":y, "cells":blank})
+	view.receive({"type":"desk.terminal.rows", "seq":2, "rows":gap, "cursor":view.cursor})
+	check(view.monitor.window.position.y == 18, "keep 43 rows of context above row 61")
+	var output := blank.duplicate()
+	output[0] = {"text":"x", "width":1, "flags":0, "fg":null, "bg":null}
+	var seq := 2
+	for y in range(62, 69):
+		seq += 1
+		var monitor_top := view.monitor.window.position.y
+		var full_top := screen.window.position.y
+		view.receive({"type":"desk.terminal.rows", "seq":seq, "rows":[{"index":y, "cells":output}], "cursor":view.cursor})
+		check(view.monitor.window.position.y == monitor_top + 1 and screen.window.position.y == full_top + 1,
+			"one new output row at %d advances both displays by one" % y)
+	session.free()
+
+
 func test_observing_a_helper_follows_output_above_a_detached_composer() -> void:
 	row.helper = true
 	_seat()
