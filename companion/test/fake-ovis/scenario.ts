@@ -45,7 +45,7 @@ export function snapshot(rows: Row[], revision: number, previous?: SessionSnapsh
   }));
   return {
     protocol: 22, version: "1.0.0", herdr_lifetime: "observatory", finish_epoch: "shift", layouts: [],
-    panes, agents: panes, tabs: [{ ...group, tab_id: "t" }],
+    panes, agents: panes, tabs: [{ ...group, tab_id: "t", label: "1" }],
     workspaces: [{ ...group, active_tab_id: "t", tab_count: 1 }],
   };
 }
