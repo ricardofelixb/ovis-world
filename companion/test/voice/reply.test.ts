@@ -32,7 +32,7 @@ async function fixture(stream: boolean, unavailable = false, kind = stream ? "co
     agent, input_id: "one", signal: owner.signal, speak: true,
     evidence: evidence ? { before, matches: text => text === "Sky?" } : undefined,
   }, frame => captions.push(frame), packet => packets.push(packet));
-  return { turns, captions, packets, requests, fake, begin, async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
+  return { before, turns, captions, packets, requests, fake, begin, async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
 }
 
 test("a repeated World prompt speaks only its new final answer, in bounded sentences", async () => {
@@ -105,8 +105,10 @@ test("native input without a reader leaves the reply on the terminal", async () 
 });
 
 test("missing evidence, changed history and intervening or repeated turns never authorize playback", async () => {
-  for (const why of ["unconfirmed", "replaced", "intervening", "later", "duplicate", "whitespace", "split"]) {
+  for (const why of ["unconfirmed", "replaced", "intervening", "later", "duplicate", "whitespace", "split", "changed-history", "duplicate-base"]) {
     await using f = await fixture(false);
+    if (why === "changed-history") f.before.history_id = "earlier";
+    if (why === "duplicate-base") f.before.turns.unshift(...f.before.turns);
     if (why === "replaced") f.turns.splice(0, 2);
     if (why === "intervening") f.turns.push(turn("user", "Other", "3"));
     const question = turn("user", why === "whitespace" ? " Sky?" : "Sky?", why === "duplicate" ? "1" : "4");
