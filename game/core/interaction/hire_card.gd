@@ -235,8 +235,7 @@ func _fill(picker: OptionButton, items: Array, field: String, label: String, loc
 		picker.add_item(str(row.get(label, row[field])))
 		picker.set_item_metadata(picker.item_count - 1, row[field])
 	picker.disabled = picker.item_count == 1 or not locked.is_empty()
-	if locked and picker.item_count > 1:
-		picker.select(1)
+	picker.select(1 if locked and picker.item_count > 1 else 0)
 
 
 func _update(_index := 0) -> void:
@@ -368,5 +367,8 @@ func _resize() -> void:
 	_panel.theme.default_font_size = roundi(17 * zoom)
 	_address.add_theme_font_size_override("font_size", roundi(13 * zoom))
 	(_panel.find_child("Heading", true, false) as Label).add_theme_font_size_override("font_size", roundi(28 * zoom))
-	_panel.size = Vector2(520 * zoom, (610 if _form.visible else 265) * zoom).min(screen - Vector2.ONE * 32)
+	var bounds := Vector2(520 * zoom, (610 if _form.visible else 265) * zoom).min(screen - Vector2.ONE * 32)
+	# Measure wrapped text at the available width even before the first layout.
+	_status.size.x = bounds.x - 48
+	_panel.size = bounds
 	_panel.position = ((screen - _panel.size) / 2).round()

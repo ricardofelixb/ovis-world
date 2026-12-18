@@ -387,7 +387,8 @@ func _notification(what: int) -> void:
 			picker.close()
 			_cancel()
 		walk.stop()
-		if hire.visible:
+		# Embedded option menus take window focus while the app stays active.
+		if what == NOTIFICATION_APPLICATION_FOCUS_OUT and hire.visible:
 			hire.close()
 	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN]:
 		_focused = true
