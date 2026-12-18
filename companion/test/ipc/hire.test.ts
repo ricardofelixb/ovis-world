@@ -35,7 +35,7 @@ async function withGame(options: Parameters<typeof startFakeOvis>[1], run: (game
     ws.onmessage = ({ data }) => {
       const frame = JSON.parse(data);
       if (frame.type === "heartbeat" && !frame.id) send("heartbeat");
-      if (frame.type === "link.state" && frame.state === "connected") frame.id = "ready";
+      if (frame.type === "link.state") frame.id = frame.state;
       messages.push(frame);
     };
     async function wait(id: string) {
@@ -46,7 +46,7 @@ async function withGame(options: Parameters<typeof startFakeOvis>[1], run: (game
       }
       throw new Error(`No response for ${id}`);
     }
-    await wait("ready");
+    await wait("connected");
     await run({ fake, send, wait });
     send("bye");
     expect(await child.exited).toBe(0);
@@ -92,6 +92,55 @@ test("one confirmation creates one remote tab, even with concurrent and replayed
     await wait("after");
     expect(fake.log.requests.filter(r => r.startsWith("POST"))).toEqual(["POST /api/machines/sky/tab/create"]);
     expect(fake.log.frames.every(f => f.type === "role" && f.mode === "observe" || f.type === "ping")).toBeTrue();
+  });
+});
+
+test("create rejects forged fields, stale choices and loss of drive up to dispatch", async () => {
+  let pc = remote();
+  let watch = false;
+  let harness = { ...agents()[0]!, installed: true };
+  let disconnect = false;
+  await withGame({ machines: () => ({ machines: [pc] }), role: () => watch ? "watch" : "drive",
+    agents: () => {
+      if (disconnect) pc.state = "disconnected";
+      return [harness];
+    },
+  }, async ({ fake, send, wait }) => {
+    async function check(id: string, change: () => void, fields = {}, status = "unavailable") {
+      pc = remote();
+      watch = disconnect = false;
+      harness = { ...agents()[0]!, installed: true };
+      send("hire.options", { id: `list-${id}` });
+      expect((await wait(`list-${id}`)).machines).toHaveLength(1);
+      change();
+      send("hire.create", { id, ...choice, ...fields });
+      expect(await wait(id)).toEqual({ v: 1, type: "hire.result", id, status });
+      expect(fake.log.requests.filter(r => r.startsWith("POST")), id).toEqual([]);
+    }
+    await check("lost", () => { watch = true; }, {}, "denied");
+    await check("offline", () => { pc.state = "disconnected"; });
+    await check("watching", () => { pc.view_only = true; });
+    await check("closed", () => { pc.snapshot!.workspaces.shift(); });
+    await check("renamed", () => { pc.snapshot!.workspaces[0]!.label = "New"; });
+    await check("uninstalled", () => { harness.installed = false; });
+    await check("changed", () => { harness.kind = "pi"; });
+    await check("other", () => {}, { workspace_id: "hc-other" });
+    await check("not-offered", () => { harness.kind = "pi"; }, { kind: "pi" });
+    await check("wrong-pc", () => {}, { machine_id: "local" });
+    const invalid = [{ args: ["--arg"] }, { env: {} }, { cwd: "/path" }, { agent: { kind: "pi" } },
+      { first_message_connection: "page" }, { first_message: null }, { first_message: "\r\t " },
+      { first_message: "x\u009b" }, { first_message: "x".repeat(19_999) + "🌙" }];
+    for (const [i, fields] of invalid.entries()) await check(`invalid-${i}`, () => {}, fields, "denied");
+    await check("mid-read", () => { disconnect = true; });
+    pc = remote();
+    disconnect = false;
+    send("hire.options", { id: "before-drop" });
+    expect((await wait("before-drop")).machines).toHaveLength(1);
+    fake.drop(1012);
+    await wait("reconnecting");
+    send("hire.create", { id: "stale", ...choice });
+    expect((await wait("stale")).status).toBe("unavailable");
+    expect(fake.log.requests.filter(r => r.startsWith("POST"))).toEqual([]);
   });
 });
 
