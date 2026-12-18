@@ -3,7 +3,7 @@
 
 ## Play and controls
 
-- **Walk:** Move with WASD and look with the mouse or arrow keys. Aim at a target and press E or left-click to interact. Click the floor to walk. Tab / Shift+Tab selects a named target on this floor. Press Enter or E to go there. Looking around returns E to the crosshair. On a gamepad use the shoulders to cycle, A to choose and B to back out. Escape or a quick right-click backs out or opens settings when idle.
+- **Walk:** Move with WASD. Hold either Shift key to sprint. Look with the mouse or arrow keys. Aim at a target and press E or left-click to interact. Click the floor to walk. Tab / Shift+Tab selects a named target on this floor. Press Enter or E to go there. Looking around returns E to the crosshair. On a gamepad use the shoulders to cycle, A to choose and B to back out. Escape or a quick right-click backs out or opens settings when idle.
 - **Find a desk:** The board lists floor, desk, machine and project. Browse with Up/Down, Page Up/Down, Enter or a click. Browsing never moves or opens an agent. Facing the board, turn right for the Team Room (01–04) or left for the Glass Studio (05–08). Continue left past the salon and through the bookshelves for the Library (09–12).
 - **Change floors:** Face the FLOORS panel by the lift and press E, or Tab to **Choose floor** and press Enter. Use Up/Down and Enter or click a floor. Escape cancels.
 - **Helpers:** Aim at **+N** and press E to cycle the miniatures. Select a helper to read its terminal at the parent desk. Helpers are read-only, even when seated alone. Watching one never marks a turn seen.

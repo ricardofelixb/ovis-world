@@ -232,7 +232,7 @@ func advance(delta: float) -> void:
 		eye.rotation.x = lerpf(eye.rotation.x, pitch, amount)
 	if _playing and walk.standing:
 		walk.eye.fov = move_toward(walk.eye.fov, walk.fov, 100.0 if _session.reduced_motion else 30 * delta)
-	walk.step(delta, stick)
+	walk.step(delta, stick, Input.is_key_pressed(KEY_SHIFT))
 	_sync_cursor()
 
 
