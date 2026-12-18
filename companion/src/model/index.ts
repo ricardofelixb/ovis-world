@@ -83,7 +83,7 @@ export type OvisEvent = { at: number; baseRev?: number } & (
   | { kind: "drop" }
   | { kind: "missed"; dropped: number }
   | { kind: "snapshot"; machines: readonly MachineRoster[] }
-  | { kind: "roster"; machine: MachineRoster }
+  | { kind: "roster"; machine: MachineRoster; finishes?: readonly SeenFinish[] }
   | { kind: "prompt"; machineId: string; paneId: string; pending: boolean }
   | { kind: "seen"; finishes: readonly SeenFinish[] }
   | { kind: "frame"; machineId: string; frame: Extract<ServerMessage, { type: "pane-status" }> }
@@ -282,8 +282,10 @@ export function reduce(before: WorldModel, ev: OvisEvent): { model: WorldModel; 
   } else if (ev.kind === "snapshot") {
     for (const machine of ev.machines) replaceRoster(model, machine, ev.at);
   } else if (!model.needsSnapshot && ev.kind !== "tick") {
-    if (ev.kind === "roster") replaceRoster(model, ev.machine, ev.at);
-    else updateAttention(model, ev);
+    if (ev.kind === "roster") {
+      replaceRoster(model, ev.machine, ev.at);
+      if (ev.finishes?.length) updateAttention(model, { kind: "seen", at: ev.at, finishes: ev.finishes });
+    } else updateAttention(model, ev);
   }
   return { model, patch: changes(before, model) };
 }

@@ -1,12 +1,13 @@
 import { startIpc } from "./ipc/server";
 import { emptyWorld, reduce, type OvisEvent } from "./model";
-import { configuredHost, createHttpTransport } from "./ovis/connect";
-import { discover, focusReceipts } from "./ovis/discovery";
+import { discover } from "./ovis/discovery";
+import { configuredHost } from "./ovis/connect";
+import { focusReceipts } from "./ovis/seen";
 
 // The bootstrap line belongs to the launcher's private pipe, not a terminal.
 if (process.stdout.isTTY) process.exit(1);
 const config = await configuredHost().catch(() => null);
-const seen = config && focusReceipts(createHttpTransport(config));
+const seen = config && focusReceipts(config);
 let world = emptyWorld();
 const ipc = startIpc((send, signal) => {
   const snapshot = () => send({ type: "world.snapshot", ...world });
