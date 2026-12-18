@@ -11,7 +11,7 @@ tasks:
     description: "Time-of-day driver"
     verify: "tools/godot-test.sh game/tests/time_weather"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [art, atmosphere]
