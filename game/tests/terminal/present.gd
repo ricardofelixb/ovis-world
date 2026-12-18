@@ -2,7 +2,9 @@ extends SceneTree
 
 # Synthetic only. The harness owns both the temporary project and its fake host.
 const SessionState = preload("res://core/session.gd")
-const DESK := "res://worlds/meridian/desk/"
+const Loader = preload("res://core/world_loader.gd")
+const Atmosphere = preload("res://worlds/meridian/atmosphere.gd")
+const AGENT := "conv:local:orbit"
 var session: SessionState
 var pending := 0
 var trace := false
@@ -21,12 +23,14 @@ func _run() -> void:
 		return
 	trace = args[0] == "trace"
 	output = args[1]
-	var stage := (load(DESK + "studio.tscn") as PackedScene).instantiate()
-	root.add_child(stage)
-	var desk := (load(DESK + "hero_desk.tscn") as PackedScene).instantiate()
-	stage.get_node("desk_slot_reading_room").add_child(desk)
+	var loader := Loader.new()
+	root.add_child(loader)
+	loader.switch_to(&"meridian")
+	var stage := loader.world
+	var desk := loader.binder.desk
 	(desk.get_node("focus_camera") as Camera3D).make_current()
-	stage.call("set_time_weather", 23.0, &"clear")
+	var atmosphere := stage.get_node("Atmosphere") as Atmosphere
+	atmosphere.capture(23.0, &"clear", true)
 	session = root.get_node("Session") as SessionState
 	session.graphics.select("high")
 	session.graphics.apply(root, (stage.get_node("WorldEnvironment") as WorldEnvironment).environment)
@@ -36,7 +40,8 @@ func _run() -> void:
 		_save("idle")
 	session.link.received.connect(_receive)
 	session.start_desktop()
-	session.focus("conv:local:orbit")
+	# Selection before welcome must be restored without another focus gesture.
+	session.focus(AGENT)
 	var deadline := Time.get_ticks_msec() + 30000
 	while Time.get_ticks_msec() < deadline:
 		await RenderingServer.frame_post_draw
@@ -45,6 +50,10 @@ func _run() -> void:
 		var stamp := pending
 		pending = 0
 		if stamp == 1:
+			if desk.get_parent().get_meta(&"agent_key") != AGENT or not session.mirror.agents.has(AGENT) \
+					or session.terminal_view.grid_size != Vector2i(120, 36):
+				quit(1)
+				return
 			print("inject")
 		elif trace:
 			print("present ", stamp, " ", roundi(Time.get_unix_time_from_system() * 1000))
@@ -54,11 +63,11 @@ func _run() -> void:
 			for i in 4:
 				await RenderingServer.frame_post_draw
 			_save(str(index) + "-night")
-			stage.call("set_time_weather", 12.0, &"clear")
+			atmosphere.capture(12.0, &"clear", true)
 			for i in 10:
 				await RenderingServer.frame_post_draw
 			_save(str(index) + "-day")
-			stage.call("set_time_weather", 23.0, &"clear")
+			atmosphere.capture(23.0, &"clear", true)
 			if index == args[0].to_int():
 				break
 			print("inject")
