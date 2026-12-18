@@ -1,5 +1,8 @@
 extends Node2D
 
+var address := "01"
+
+
 # Local idle card. The terminal can replace the contents of the same viewport.
 func _draw() -> void:
 	var paper := Color("ffedcc")
@@ -12,10 +15,10 @@ func _draw() -> void:
 			draw_circle(Vector2(i, j), 2, grid)
 	for y: int in [154, 926]:
 		draw_line(Vector2(96, y), Vector2(1824, y), grid, 3)
-	draw_string(font, Vector2(96, 102), "M E R I D I A N     /     4 1", 0, -1, 36, gold)
+	draw_string(font, Vector2(96, 102), "M E R I D I A N", 0, -1, 36, gold)
 	draw_string(font, Vector2(1570, 102), "O B S E R V A T O R Y", 0, -1, 24, paper)
-	draw_string(font, Vector2(96, 503), "Reading Room", 0, -1, 114, paper)
-	draw_string(font, Vector2(102, 610), "F O L I O     /     0 1", 0, -1, 38, gold)
+	draw_string(font, Vector2(96, 503), "Reading Room" if address == "01" else "Folio " + address, 0, -1, 114, paper)
+	draw_string(font, Vector2(102, 610), "S T A T I O N     /     " + address, 0, -1, 38, gold)
 	draw_string(font, Vector2(96, 1017), "Desk ready", 0, -1, 38, paper)
 	_draw_rosette(Vector2(1430, 540), gold, grid, paper)
 

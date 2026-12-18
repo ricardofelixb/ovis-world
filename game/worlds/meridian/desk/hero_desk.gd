@@ -1,8 +1,9 @@
 class_name HeroDesk
 extends Node3D
 
-## Parent at desk_slot_reading_room (5.2, 0, -3.65), no rotation.
-## The guest looks down -Z. The mascot faces +Z, home row 30 cm ahead.
+## Parent at a desk_slot_* marker. The guest looks down local -Z.
+## The mascot faces +Z, home row 30 cm ahead.
+const IdleScreen := preload("idle_screen.gd")
 const MONITOR_SURFACE := ^"monitor_surface"
 const LAMP := ^"lamp"
 const FLAG := ^"flag"
@@ -14,6 +15,9 @@ const SEAT_GUEST := ^"seat_guest"
 const FOCUS_CAMERA := ^"focus_camera"
 
 @onready var monitor_surface := get_node(MONITOR_SURFACE) as MeshInstance3D
+@onready var _card := $Terminal as SubViewport
+@onready var _bulb := $lamp/Bulb as SpotLight3D
+@onready var _probe := $GlassProbe as ReflectionProbe
 
 
 static func mount(room: Node3D) -> Node3D:
@@ -24,16 +28,17 @@ static func mount(room: Node3D) -> Node3D:
 
 
 func _ready() -> void:
+	var address := String(get_parent().name).trim_prefix("desk_slot_")
+	if address.is_valid_int():
+		($Terminal/Idle as IdleScreen).address = address
+		($nameplate/Inscription as Label3D).text = "F O L I O    /    " + address
 	var glass := monitor_surface.material_override as StandardMaterial3D
-	glass.emission_texture = ($Terminal as SubViewport).get_texture()
+	glass.emission_texture = _card.get_texture()
 	monitor_surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var bulb := get_node_or_null("lamp/Bulb") as SpotLight3D
-	if bulb:
-		bulb.shadow_caster_mask = 3
-		bulb.distance_fade_enabled = true
-		bulb.distance_fade_begin = 12.0
-		bulb.distance_fade_shadow = 8.0
-		bulb.distance_fade_length = 4.0
+	_bulb.shadow_caster_mask = 3
+	_bulb.distance_fade_enabled = true
+	_bulb.distance_fade_begin = 12.0
+	_bulb.distance_fade_length = 4.0
 	# Each moving part is authored with its origin on the matching socket.
 	var sockets := {"SM_Shade": LAMP, "SM_Pennant": FLAG, "SM_Mug": MUG}
 	var lod_pieces: Dictionary[String, Array] = {}
@@ -62,3 +67,17 @@ func _ready() -> void:
 			caster = first
 		for item: MeshInstance3D in group:
 			item.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if item == caster else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+
+
+func _process(_delta: float) -> void:
+	# Include the standing approach, with hysteresis below half the narrowest
+	# bay spacing. The live terminal has its own viewport and is never resized.
+	var eye := get_viewport().get_camera_3d()
+	var radius := 1.98 if _probe.visible else 1.75
+	var close := eye != null and eye.global_position.distance_squared_to(monitor_surface.global_position) < radius * radius
+	if close == _probe.visible:
+		return
+	_probe.visible = close
+	_bulb.shadow_enabled = close
+	_card.size = _card.size_2d_override if close else _card.size_2d_override / 4
+	_card.render_target_update_mode = SubViewport.UPDATE_ONCE
