@@ -1,0 +1,193 @@
+extends CanvasLayer
+
+const SessionState = preload("res://core/session.gd")
+const NAMED := {KEY_ENTER:"Enter", KEY_KP_ENTER:"Enter", KEY_TAB:"Tab", KEY_BACKSPACE:"Backspace",
+	KEY_DELETE:"Delete", KEY_INSERT:"Insert", KEY_HOME:"Home", KEY_END:"End", KEY_LEFT:"Left",
+	KEY_RIGHT:"Right", KEY_UP:"Up", KEY_DOWN:"Down", KEY_PAGEUP:"PageUp", KEY_PAGEDOWN:"PageDown"}
+const OBSERVE := "Observe   ·   Enter to resume   ·   Esc to leave"
+var mic := preload("res://core/voice/mic.gd").new()
+var notice := Label.new()
+var _timer := Timer.new()
+var _session: SessionState
+var _owner := ""
+var _identity: Array = []
+var _id := ""
+var _held := {}
+
+
+func setup(session: SessionState) -> void:
+	_session = session
+	add_child(notice)
+	notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	notice.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	notice.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	notice.modulate = Color("ffda92")
+	notice.add_theme_constant_override("outline_size", 6)
+	add_child(_timer)
+	_timer.one_shot = true
+	_timer.timeout.connect(notice.hide)
+	var glyph := Label.new()
+	add_child(glyph)
+	glyph.text = "●  Listening   ·   Esc cancel"
+	glyph.modulate = notice.modulate
+	glyph.add_theme_constant_override("outline_size", 6)
+	glyph.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	glyph.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	glyph.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	add_child(mic)
+	mic.setup(glyph)
+	session.focus_changed.connect(func(_key: String) -> void: close())
+	session.link.received.connect(_receive)
+	session.link.state_changed.connect(_validate)
+	session.mirror.changed.connect(_validate)
+
+
+func _hint(text: String) -> void:
+	notice.add_theme_font_size_override("font_size", _session.comfort.number("caption_size"))
+	notice.text = text
+	notice.show()
+	_timer.start(4)
+
+
+func _watching() -> bool:
+	return _session.link.state == SessionState.Link.State.READY and not _session.mirror.needs_snapshot \
+		and _session.link.host_state != "reconnecting" and not _session.focused_agent_key.is_empty() \
+		and _session.focused_agent_key == _session.desk_agent_key
+
+
+func _target() -> Array:
+	if not _watching():
+		return []
+	var row: Dictionary = _session.mirror.agents.get(_session.focused_agent_key, {})
+	var caps: Dictionary = row.get("capabilities", {})
+	var machine: Dictionary = _session.mirror.machines.get(row.get("machineId"), {})
+	var target: Dictionary = row.target if row.get("target") is Dictionary else {}
+	if row.get("freshness") != "live" or row.get("helper", false) or not caps.get("send", false) \
+		or not machine.get("drive", true) or not target.get("binding"):
+		return []
+	return [row.machineId, row.paneId, row.terminalId, target.binding]
+
+
+# Only the arrival action and a fresh resume gesture may request control.
+func begin() -> void:
+	if not _owner.is_empty():
+		return
+	var key := _session.desk_agent_key
+	if _session.mirror.agents.has(key):
+		_session.focus(key)
+	_identity = _target()
+	if _identity.is_empty():
+		_hint(OBSERVE)
+		return
+	_owner = key
+	_hint("Requesting control…")
+	_session.link.send({"v":1, "type":"terminal.begin", "agent_key":key})
+
+
+func close() -> void:
+	notice.hide()
+	var key := _owner
+	_owner = ""
+	_id = ""
+	_held.clear()
+	if not key.is_empty() and _session.link.state == SessionState.Link.State.READY:
+		_session.link.send({"v":1, "type":"terminal.end", "agent_key":key})
+
+
+func _validate() -> void:
+	if not _owner.is_empty() and (_owner != _session.focused_agent_key or _identity != _target()):
+		close()
+		_hint(OBSERVE)
+
+
+func _receive(frame: Dictionary) -> void:
+	if frame.type == "link.state":
+		_validate()
+	if _owner.is_empty() or frame.get("agent_key") != _owner:
+		return
+	if frame.type == "desk.terminal.status":
+		close()
+		_hint(OBSERVE)
+	elif frame.type == "terminal.state":
+		_validate()
+		if _owner.is_empty():
+			return
+		if not frame.ready or not frame.input_id or (_id != "" and frame.input_id != _id):
+			close()
+			_hint(str(frame.message) + "   ·   " + OBSERVE if frame.message else OBSERVE)
+		elif _id.is_empty():
+			_id = frame.input_id
+			_hint("Control   ·   Enter submit   ·   Shift+Enter newline   ·   Ctrl+Shift+Space dictate   ·   Esc leave")
+
+
+func _scroll(lines: int) -> void:
+	if _watching():
+		_session.link.send({"v":1, "type":"terminal.scroll", "agent_key":_session.focused_agent_key, "lines":lines})
+	else:
+		_hint(OBSERVE)
+
+
+func handle(event: InputEvent) -> bool:
+	_validate()
+	if event is InputEventMouseButton:
+		var mouse := event as InputEventMouseButton
+		if mouse.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			if mouse.pressed:
+				_scroll(3 if mouse.button_index == MOUSE_BUTTON_WHEEL_UP else -3)
+			return true
+	if event is InputEventJoypadButton and event.is_action_pressed("activate"):
+		if _id.is_empty():
+			begin()
+		else:
+			_send("Enter", "", InputEventKey.new())
+		return true
+	if not event is InputEventKey:
+		return false
+	var key := event as InputEventKey
+	var code := key.keycode
+	if code in [KEY_ESCAPE, KEY_F7]:
+		return false
+	if not key.pressed:
+		_held.erase(code)
+		return true
+	if key.meta_pressed or code in [KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META] or (code == KEY_SPACE and key.alt_pressed):
+		return true
+	if key.shift_pressed and code in [KEY_PAGEUP, KEY_PAGEDOWN]:
+		var page := maxi(1, _session.terminal_view.grid_size.y - 1)
+		_scroll(page if code == KEY_PAGEUP else -page)
+		return true
+	if _id.is_empty():
+		if not key.echo and not key.get_modifiers_mask() and (code in [KEY_ENTER, KEY_KP_ENTER] or key.is_action("activate")):
+			begin()
+		else:
+			_hint(OBSERVE if _owner.is_empty() else "Waiting for control. Key not sent.")
+		return true
+	# An auto-repeat must belong to this grant, never to the sit/resume key.
+	if key.echo and (not _held.has(code) or code in [KEY_ENTER, KEY_KP_ENTER]):
+		return true
+	_held[code] = true
+	var name: String = NAMED.get(code, "")
+	var text := ""
+	if name.is_empty():
+		if key.alt_pressed or key.ctrl_pressed:
+			var physical := key.physical_keycode if key.physical_keycode else code
+			if physical >= 32 and physical <= 126:
+				name = String.chr(physical).to_lower()
+		elif key.unicode >= 32 and (key.unicode < 127 or key.unicode >= 160):
+			text = String.chr(key.unicode)
+	if name.is_empty() and text.is_empty():
+		_hint("Unsupported key. Not sent.")
+	else:
+		_send(name, text, key)
+	return true
+
+
+func _send(name: String, text: String, key: InputEventKey) -> void:
+	_session.link.send({"v":1, "type":"terminal.key", "agent_key":_owner, "input_id":_id,
+		"key":name, "text":text, "shift":key.shift_pressed, "ctrl":key.ctrl_pressed,
+		"alt":key.alt_pressed, "speak":false})
+
+
+func _exit_tree() -> void:
+	close()

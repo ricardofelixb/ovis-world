@@ -49,11 +49,11 @@ func test_only_explicit_sit_authorizes_direct_prompt_keys() -> void:
 	_seat()
 	_ready_input()
 	_key(KEY_V, "v")
-	check(peer.frames.size() == 1 and peer.frames[0].type == "focus.set", "passive focus only observes")
+	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "focus.set", "passive focus only observes")
 	desk.begin()
 	_key(KEY_ENTER)
 	_key(KEY_V, "v")
-	check(peer.frames.size() == 2 and peer.frames[1].type == "terminal.begin", "never queue keys during authorization")
+	check(peer.frames.size() == 2 and str(peer.frames[1].type) == "terminal.begin", "never queue keys during authorization")
 	_ready_input()
 	peer.frames.clear()
 	_key(KEY_V, "v")
@@ -66,12 +66,12 @@ func test_only_explicit_sit_authorizes_direct_prompt_keys() -> void:
 	_key(KEY_ENTER)
 	check(not desk.mic.recording and peer.frames.size() == 8, "one frame per press")
 	for frame in peer.frames:
-		check(frame.type == "terminal.key" and frame.agent_key == "a" and frame.input_id == "token", "targeted input")
-	check(peer.frames[0].text == "v" and peer.frames[1].text == "W" and peer.frames[2].text == "雪", "ordinary Unicode")
-	check(peer.frames[3].key == "Tab" and peer.frames[4].key == "Left", "navigation belongs to the TUI")
-	check(peer.frames[5].key == "Enter" and peer.frames[5].shift, "Shift+Enter is a newline")
-	for index in [6, 7]:
-		check(peer.frames[index].key == "Enter" and not peer.frames[index].shift, "both Enter keys submit")
+		check(str(frame.type) == "terminal.key" and str(frame.agent_key) == "a" and str(frame.input_id) == "token", "targeted input")
+	check(str(peer.frames[0].text) == "v" and str(peer.frames[1].text) == "W" and str(peer.frames[2].text) == "雪", "ordinary Unicode")
+	check(str(peer.frames[3].key) == "Tab" and str(peer.frames[4].key) == "Left", "navigation belongs to the TUI")
+	check(str(peer.frames[5].key) == "Enter" and str(peer.frames[5].shift) == "true", "Shift+Enter is a newline")
+	for index: int in [6, 7]:
+		check(str(peer.frames[index].key) == "Enter" and str(peer.frames[index].shift) == "false", "both Enter keys submit")
 	var chord := InputEventKey.new()
 	chord.pressed = true
 	chord.alt_pressed = true
@@ -81,7 +81,7 @@ func test_only_explicit_sit_authorizes_direct_prompt_keys() -> void:
 	chord.keycode = KEY_Q
 	chord.physical_keycode = KEY_A
 	desk.handle(chord)
-	check(str(peer.frames[-1].key).to_lower() == "a" and peer.frames[-1].alt, "modified physical key")
+	check(str(peer.frames[-1].key).to_lower() == "a" and str(peer.frames[-1].alt) == "true", "modified physical key")
 	session.free()
 
 
@@ -96,11 +96,11 @@ func test_blur_disconnect_or_identity_change_requires_new_gesture() -> void:
 	check(peer.frames.is_empty() and session.focused_agent_key.is_empty(), "blur detaches")
 	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
 	_key(KEY_ENTER)
-	check(peer.frames.size() == 2 and peer.frames[-1].type == "terminal.begin", "resume without newline")
+	check(peer.frames.size() == 2 and str(peer.frames[-1].type) == "terminal.begin", "resume without newline")
 	_ready_input("second")
 	row.target = {"binding":"other"}
 	session.mirror.changed.emit()
-	check(peer.frames[-1].type == "terminal.end", "release on new identity")
+	check(str(peer.frames[-1].type) == "terminal.end", "release on new identity")
 	peer.frames.clear()
 	_ready_input("second")
 	_key(KEY_V, "v")
@@ -111,7 +111,7 @@ func test_blur_disconnect_or_identity_change_requires_new_gesture() -> void:
 	check(peer.frames.is_empty(), "no keyboard or automatic upgrade while observing")
 	_key(KEY_PAGEUP, "", true)
 	_key(KEY_PAGEDOWN, "", true)
-	check(peer.frames.size() == 2 and int(peer.frames[0].lines) > 0 and int(peer.frames[1].lines) < 0, "observe scroll")
+	check(peer.frames.size() == 2 and str(peer.frames[0].lines) == "1" and str(peer.frames[1].lines) == "-1", "observe scroll")
 	desk.begin()
 	_ready_input("third")
 	peer.state = Peer.State.RECONNECTING
