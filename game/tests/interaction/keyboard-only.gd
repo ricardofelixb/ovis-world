@@ -33,6 +33,31 @@ func _click(pos: Vector2, button: MouseButton) -> void:
 		root.push_input(mouse)
 
 
+func _hold(code: Key, axis: JoyAxis, ticks: int) -> void:
+	var key := InputEventKey.new()
+	key.keycode = code
+	var stick := InputEventJoypadMotion.new()
+	stick.axis = axis
+	var event: InputEvent = stick if pad else key
+	for pressed: bool in [true, false]:
+		key.pressed = pressed
+		stick.axis_value = -1 if pressed else 0
+		Input.parse_input_event(event.duplicate() as InputEvent)
+		Input.flush_buffered_events()
+		for tick in ticks:
+			controls.advance(1.0 / 60)
+
+
+func _walk_and_look() -> void:
+	var start := controls.walk.body.position
+	_hold(KEY_W, JOY_AXIS_LEFT_Y, 30)
+	assert(start.distance_to(controls.walk.body.position) > 0.65)
+	assert(controls.walk.eye.fov == 80)
+	var yaw := controls.walk.eye.rotation.y
+	_hold(KEY_LEFT, JOY_AXIS_RIGHT_X, 1)
+	assert(controls.walk.eye.rotation.y > yaw)
+
+
 func _finish() -> void:
 	for tick in 1100:
 		controls.advance(1.0 / 60)
@@ -92,22 +117,43 @@ func _run() -> void:
 		_press(KEY_ENTER, JOY_BUTTON_A)
 		_finish()
 		assert(loader.user.position.z < -1 and absf(loader.user.position.x) < 0.1)
-		_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
+		_press(KEY_UP if pad else KEY_DOWN, JOY_BUTTON_DPAD_UP if pad else JOY_BUTTON_DPAD_DOWN)
 		_press(KEY_ENTER, JOY_BUTTON_A)
 		if real:
-			assert(session.desk_agent_key == "b", "board calls the second agent")
+			assert(session.desk_agent_key == ("a" if pad else "b"), "board calls the selected agent")
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 		_press(KEY_ENTER, JOY_BUTTON_A)
 		_finish()
 		assert(card.visible and loader.user.position.z > 4)
+		await process_frame
+		assert(root.gui_get_focus_owner() is OptionButton)
+		_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
+		assert(root.gui_get_focus_owner() is CheckBox)
 		_press(KEY_ESCAPE, JOY_BUTTON_B)
 		assert(not card.visible)
 		print("gamepad" if pad else "keyboard", " desk → leave → board → call → lift → settings → leave; Meridian=", real)
+	for use_pad: bool in [false, true]:
+		pad = use_pad
+		eye.rotation = Vector3.ZERO
+		_walk_and_look()
 	_click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
 	assert(card.visible)
 	_click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
 	assert(not card.visible, "release must not reopen the card")
-	eye.look_at(Vector3(5.2, 1.2, -3.65))
+	var floor_point := Vector3(0, 0, 0.35)
+	_click(eye.unproject_position(floor_point), MOUSE_BUTTON_LEFT)
+	_finish()
+	assert(loader.user.position.distance_to(floor_point) < 0.01)
+	var mouse := InputEventMouseButton.new()
+	mouse.button_index = MOUSE_BUTTON_RIGHT
+	mouse.pressed = true
+	root.push_input(mouse)
+	var drag := InputEventMouseMotion.new()
+	drag.screen_relative = Vector2(380, 0)
+	root.push_input(drag)
+	mouse.pressed = false
+	root.push_input(mouse)
+	assert(not card.visible and eye.rotation.y < -0.8)
 	_click(eye.unproject_position(Vector3(5.2, 1.2, -3.65)), MOUSE_BUTTON_LEFT)
 	_finish()
 	assert(controls.walk.seated)
