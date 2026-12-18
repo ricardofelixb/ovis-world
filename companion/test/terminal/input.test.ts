@@ -14,12 +14,12 @@ async function until(done: () => boolean) {
 }
 
 const pane_id = "p1";
-async function setup(confirmed = true, manual = false, runtime: "hc" | "pty-cli" = "hc") {
+async function setup(confirmed = true, manual = false, runtime: "hc" | "pty-cli" = "hc", manualReceipt = false) {
   const first = { pane: pane_id, conversation: "orbit", confirmed, status: "idle" as const };
   const host = await startFakeOvis({ runtime, steps: [
     { at_ms: 0, roster: [first] }, { at_ms: 1, prompt: { pane: pane_id, question: "Allow?" } },
     { at_ms: 2, roster: [{ ...first, conversation: "replacement" }] },
-  ] }, { manualRole: manual, manualReady: manual, conversation: () => ({ source: "codex", history_id: "before", turns: [] }) });
+  ] }, { manualRole: manual, manualReady: manual, manualReceipt, conversation: () => ({ source: "codex", history_id: "before", turns: [] }) });
   const roster = snapshot([first], 1);
   const binding = sessionBinding(roster.panes[0]!, roster.herdr_lifetime);
   const world = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [machine([row({
@@ -94,6 +94,84 @@ test("without a chat target, direct keys and one-line insertion still require th
   await until(() => !h.id());
   h.key("Enter", "", false, id);
   expect(h.writes()).toHaveLength(2);
+});
+
+test("a lost runtime may replace every agent with a shell, even without individual exits", async () => {
+  await using h = await setup();
+  h.begin();
+  await until(() => !!h.id());
+  const old = h.id()!;
+  h.emit({ type: "terminals-lost" });
+  await Bun.sleep(30);
+  h.key("Enter", "", false, old);
+  expect(h.id()).toBeUndefined();
+  expect(h.writes()).toBeEmpty();
+});
+
+test("a refused role and an old readiness frame grant no authority", async () => {
+  await using h = await setup(true, true);
+  h.begin();
+  await until(() => h.roles().length === 1);
+  h.emit({ type: "role-ack", mode: "observe" });
+  await until(() => h.log.frames.some(f => f.type === "pty-ack"));
+  h.emit({ type: "input-ready", pane_id });
+  await until(() => h.roles().length === 2);
+  h.emit({ type: "role-ack", mode: "observe" });
+  h.emit({ type: "input-ready", pane_id });
+  await until(() => !!h.states.length);
+  h.begin(); h.key("Enter");
+  expect(h.states.at(-1)).toMatchObject({ ready: false, input_id: "" });
+  expect(h.roles().filter(r => r === "interact")).toHaveLength(1);
+  expect(h.writes()).toBeEmpty();
+});
+
+test("only a delivered, literal World turn has pre-Enter evidence; edits and late receipts abstain", async () => {
+  await using h = await setup(true, false, "hc", true);
+  h.begin();
+  await until(() => !!h.id());
+  const receipt = (index: number) => {
+    const f = h.writes()[index];
+    if (f?.type !== "input" || !f.id) throw Error("missing receipt request");
+    h.emit({ type: "input-result", id: f.id, pane_id, ok: true });
+  };
+  h.key("", "hello");
+  await until(() => h.log.requests.some(r => r.includes("/pane/conversation")));
+  await Bun.sleep(20);
+  h.key("Enter");
+  await until(() => h.writes().length === 2);
+  expect(h.enters).toBeEmpty();
+  receipt(0); receipt(1); receipt(1);
+  await until(() => h.enters.length === 1);
+  const proof = h.enters[0]!.evidence;
+  expect(proof?.before.history_id).toBe("before");
+  expect(proof?.matches("hello")).toBeTrue();
+  expect(proof?.matches("other")).toBeFalse();
+  h.key("", "x"); h.key("Backspace"); h.key("Enter"); h.key("Enter");
+  await until(() => h.writes().length === 6);
+  receipt(2); receipt(3); receipt(4);
+  await until(() => h.enters.length === 2);
+  expect(h.enters[1]?.evidence).toBeUndefined();
+  h.end(); receipt(5);
+  await Bun.sleep(15);
+  expect(h.enters).toHaveLength(2);
+});
+
+test("cancellation during verification, prompt, and stale focus never insert", async () => {
+  await using h = await setup();
+  h.begin();
+  await until(() => !!h.id());
+  const take = new AbortController();
+  const cancelled = h.insert("cancelled", take.signal);
+  take.abort();
+  expect(await cancelled).toBeFalse();
+  const pending = h.insert("changed");
+  h.terminal(reduce(h.world, { kind: "prompt", machineId: "local", paneId: pane_id, pending: true, at: 1 }).model);
+  expect(await pending).toBeFalse();
+  h.terminal(h.world);
+  const lost = h.insert("lost");
+  h.terminal(h.world, null);
+  expect(await lost).toBeFalse();
+  expect(h.writes()).toBeEmpty();
 });
 
 test("loss, stale readiness and reconnect cannot arm or replay; a new sit gets a new id", async () => {
