@@ -1,0 +1,116 @@
+extends AudioStreamPlayer
+
+signal tick
+signal limit_reached
+
+const RATE := 16000
+const LIMIT := RATE * 60
+var samples := 0
+var recording := false
+var _glyph: Control
+var _capture := AudioEffectCapture.new()
+var _pcm := PackedByteArray()
+var _phase := 0
+var _sum := 0.0
+var _count := 0
+var _deadline := 0
+
+
+func setup(glyph: Control, source: AudioStream = AudioStreamMicrophone.new()) -> void:
+	_glyph = glyph
+	_glyph.hide()
+	_glyph.visibility_changed.connect(func() -> void:
+		if recording and not _glyph.is_visible_in_tree():
+			finish(true))
+	stream = source
+	_capture.buffer_length = 1.0
+	set_process(false)
+
+
+func start() -> void:
+	if recording:
+		return
+	_glyph.show()
+	if not _glyph.is_visible_in_tree():
+		return
+	var index := AudioServer.get_bus_index(&"Record")
+	if index < 0:
+		index = AudioServer.bus_count
+		AudioServer.add_bus()
+		AudioServer.set_bus_name(index, &"Record")
+	AudioServer.set_bus_mute(index, true)
+	bus = &"Record"
+	AudioServer.add_bus_effect(index, _capture, 0)
+	_capture.clear_buffer()
+	_phase = 0
+	_sum = 0
+	_count = 0
+	_deadline = Time.get_ticks_msec() + 60000
+	recording = true
+	tick.emit()
+	if stream:
+		play()
+	set_process(true)
+
+
+func _process(_delta: float) -> void:
+	var count := _capture.get_frames_available()
+	if count > 0:
+		feed(_capture.get_buffer(count), roundi(AudioServer.get_mix_rate()))
+	if samples >= LIMIT or Time.get_ticks_msec() >= _deadline:
+		limit_reached.emit()
+		if recording:
+			finish(true)
+
+
+# Average the stereo input over each output sample, retaining fractional
+# position across pulls (including at 44.1 kHz).
+func feed(frames: PackedVector2Array, mix_rate: int) -> void:
+	if not recording or not _glyph.is_visible_in_tree():
+		return
+	for frame in frames:
+		if samples >= LIMIT:
+			break
+		_sum += (frame.x + frame.y) * 0.5
+		_count += 1
+		_phase += RATE
+		if _phase >= mix_rate:
+			_phase -= mix_rate
+			var value := roundi(clampf(_sum / _count, -1, 1) * 32767)
+			_pcm.append(value & 255)
+			_pcm.append((value >> 8) & 255)
+			samples += 1
+			_sum = 0
+			_count = 0
+
+
+func finish(cancel := false) -> PackedByteArray:
+	var wav := PackedByteArray()
+	if not recording:
+		return wav
+	set_process(false)
+	stop()
+	AudioServer.remove_bus_effect(AudioServer.get_bus_index(&"Record"), 0)
+	_capture.clear_buffer()
+	recording = false
+	_glyph.hide()
+	tick.emit()
+	if not cancel and samples >= 3200:
+		wav = "RIFF....WAVEfmt ....................data....".to_ascii_buffer()
+		wav.encode_u32(4, 36 + _pcm.size())
+		wav.encode_u32(16, 16)
+		wav.encode_u16(20, 1)
+		wav.encode_u16(22, 1)
+		wav.encode_u32(24, RATE)
+		wav.encode_u32(28, RATE * 2)
+		wav.encode_u16(32, 2)
+		wav.encode_u16(34, 16)
+		wav.encode_u32(40, _pcm.size())
+		wav.append_array(_pcm)
+	_pcm.clear()
+	samples = 0
+	return wav
+
+
+func _exit_tree() -> void:
+	finish(true)

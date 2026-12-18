@@ -9,6 +9,7 @@ config/features=PackedStringArray("4.8", "Forward Plus")
 [audio]
 
 buses/default_bus_layout="res://core/audio/mix.tres"
+driver/enable_input=true
 
 [autoload]
 

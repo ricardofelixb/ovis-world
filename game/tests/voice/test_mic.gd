@@ -9,7 +9,7 @@ func test_only_lit_frames_become_mono_pcm_and_early_release_drops() -> void:
 	tree.root.add_child(mic)
 	var glyph := Control.new()
 	mic.add_child(glyph)
-	mic.setup(glyph, AudioStreamGenerator.new())
+	mic.setup(glyph, null)
 	var frames := PackedVector2Array()
 	frames.resize(48000)
 	frames.fill(Vector2(1, 0))

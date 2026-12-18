@@ -11,7 +11,7 @@ tasks:
     description: "Push-to-talk capture and indicator"
     verify: "tools/godot-test.sh game/tests/voice"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [voice, ovis-integration, safety]
