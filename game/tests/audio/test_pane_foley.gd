@@ -42,6 +42,16 @@ func test_clock_status_and_repaint_stay_silent() -> void:
 	check(not _rows(["Indexing the remaining files"]), "repaint")
 
 
+func test_output_after_clear_can_sound_again() -> void:
+	_grid(40, ["", ""])
+	var output: Array[String] = ["$ ls", "alpha beta gamma delta epsilon"]
+	check(_rows(output), "initial output")
+	check(not _rows(["", ""]), "clear")
+	OS.delay_msec(3100) # Beyond the maximum stroke gap.
+	check(not _rows(["", ""]), "blank refresh")
+	check(_rows(output), "fresh output in previously cleared cells")
+
+
 func test_scroll_is_not_output() -> void:
 	_grid(32, ["", "An existing line of output"])
 	check(not _rows(["An existing line of output", ""]), "scroll up")
