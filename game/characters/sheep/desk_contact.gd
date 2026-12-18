@@ -1,0 +1,98 @@
+extends RefCounted
+
+# Offsets from the hand pivots to the sole and forward split of the felt hoof.
+const GRIP := Vector3(-0.03, -0.018, 0.088)
+var seat: Node3D
+var keys: Node3D
+var mug: Node3D
+var handle: Node3D
+var coaster: Transform3D
+var arms: Array[TwoBoneIK3D] = []
+var rig: Skeleton3D
+var phase := 0.0
+var cushion: MeshInstance3D
+
+
+func _init(body: Node3D, skeleton: Skeleton3D) -> void:
+	seat = body
+	rig = skeleton
+	keys = seat.get_node("../../keyboard/home")
+	mug = seat.get_node("../../mug")
+	handle = mug.get_node("handle")
+	coaster = mug.transform
+	for side: String in ["L", "R"]:
+		var ik := TwoBoneIK3D.new()
+		var target := Marker3D.new()
+		var pole := Marker3D.new()
+		seat.add_child(target)
+		seat.add_child(pole)
+		pole.position = Vector3(0.36 if side == "L" else -0.36, 0.06, 0.12)
+		rig.add_child(ik)
+		ik.set_setting_count(1)
+		ik.set_root_bone_name(0, "DEF-arm." + side)
+		ik.set_middle_bone_name(0, "DEF-forearm." + side)
+		ik.set_end_bone_name(0, "DEF-hand." + side)
+		ik.set_target_node(0, ik.get_path_to(target))
+		ik.set_pole_node(0, ik.get_path_to(pole))
+		ik.modification_processed.connect(_level_wrist.bind(ik))
+		arms.append(ik)
+	_pad()
+
+
+func _level_wrist(ik: TwoBoneIK3D) -> void:
+	var forearm := rig.get_bone_global_pose(ik.get_middle_bone(0))
+	rig.set_bone_pose_rotation(ik.get_end_bone(0), forearm.basis.get_rotation_quaternion().inverse())
+
+
+func advance(pose: StringName, time: float, intensity: float, delta: float) -> void:
+	var sip := pose == &"coffee"
+	var typing := pose == &"typing"
+	if typing:
+		phase += delta * lerpf(0.83, 2.5, clampf(intensity, 0, 1))
+	var lift := smoothstep(0.5, 1.25, time) * (1 - smoothstep(1.8, 2.6, time)) if sip else 0.0
+	var grip := smoothstep(0, 0.5, time) * (1 - smoothstep(2.6, 3, time)) if sip else 0.0
+	var drink := Transform3D(Basis(Vector3.UP, -1.85) * Basis(Vector3.RIGHT, 0.23), Vector3(0.06, 0.31, 0.30))
+	mug.transform = coaster.interpolate_with(seat.get_parent_node_3d().transform * drink, lift)
+	for i in 2:
+		var ik := arms[i]
+		var side := 1 - 2 * i
+		var tap := 0.002 * (1 + side * cos(TAU * phase)) if typing else 0.0
+		var sole := Vector3(-side * 0.0395, -0.0526, 0.0594)
+		var wrist := seat.to_local(keys.to_global(Vector3(side * 0.09, tap, 0))) - sole
+		if i == 0:
+			wrist = wrist.lerp(seat.to_local(handle.global_position) - GRIP, grip)
+		var target := ik.get_node(ik.get_target_node(0)) as Marker3D
+		target.position = wrist
+		var shoulder := rig.get_bone_global_pose(ik.get_root_bone(0)).origin
+		var free := pose in [&"stretch", &"celebrate"] or (i == 1 and pose in [&"wave", &"flag"])
+		var reachable := shoulder.distance_to(wrist) < 0.262
+		ik.influence = move_toward(ik.influence, 1.0 if reachable and not free else 0.0, delta * 8)
+		ik.active = ik.influence > 0
+	cushion.set_blend_shape_value(0, 0.8 + 0.18 * (1.0 - lift))
+
+
+# A compressible felt pad at the stool socket, independent of the static desk LODs.
+func _pad() -> void:
+	var sphere := SphereMesh.new()
+	sphere.radial_segments = 32
+	sphere.rings = 8
+	var arrays := sphere.get_mesh_arrays()
+	var shape := []
+	shape.resize(Mesh.ARRAY_MAX)
+	var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	for i in points.size():
+		points[i].y *= 0.23
+	shape[Mesh.ARRAY_VERTEX] = points
+	shape[Mesh.ARRAY_NORMAL] = arrays[Mesh.ARRAY_NORMAL]
+	shape[Mesh.ARRAY_TANGENT] = arrays[Mesh.ARRAY_TANGENT]
+	var pad := ArrayMesh.new()
+	pad.blend_shape_mode = Mesh.BLEND_SHAPE_MODE_NORMALIZED
+	pad.add_blend_shape("Seated")
+	pad.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [shape])
+	cushion = MeshInstance3D.new()
+	cushion.mesh = pad
+	cushion.scale = Vector3(0.38, 0.013, 0.38)
+	var felt := StandardMaterial3D.new()
+	felt.albedo_color = Color("734335")
+	cushion.material_override = felt
+	seat.add_child(cushion)

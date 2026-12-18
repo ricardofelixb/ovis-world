@@ -44,6 +44,7 @@ func test_solved_landmarks_and_gaze_on_a_rotated_desk() -> void:
 			var key := keys.to_global(Vector3(side * 0.09, 0, 0))
 			worst = maxf(worst, sole.distance_to(key))
 	print("Full update incl. modifier flush and samples: ", (Time.get_ticks_usec() - start) / 240.0, " us")
+	print("Key contact max: ", worst, " m")
 	check(worst < 0.005, "Both sole contacts on home keys, max metres: %f" % worst)
 	var forward := head
 	var looking := eye
@@ -57,6 +58,7 @@ func test_solved_landmarks_and_gaze_on_a_rotated_desk() -> void:
 			eyes_at = i
 		if head_at == -1 and head.distance_to(forward) > 0.03:
 			head_at = i
+	print("Gaze lead: ", (head_at - eyes_at) * 10, " ms")
 	check(eyes_at >= 0 and absi(head_at - eyes_at - 12) <= 2, "Eye/head onset: %d/%d" % [eyes_at, head_at])
 	sheep.input.state = &"idle"
 	worst = 0
@@ -67,6 +69,7 @@ func test_solved_landmarks_and_gaze_on_a_rotated_desk() -> void:
 			var grip := hands[0] * Vector3(-0.03, -0.018, 0.088)
 			worst = maxf(worst, grip.distance_to(handle.global_position))
 			lift = maxf(lift, handle.global_position.y - resting.y)
+	print("Grip contact max: ", worst, " m; lift: ", lift, " m")
 	check(lift > 0.15 and worst < 0.005, "Moving mug contact: lift %f, error %f" % [lift, worst])
 	check(handle.global_position.is_equal_approx(resting), "Return the mug to its coaster")
 	keys.position.z += 2

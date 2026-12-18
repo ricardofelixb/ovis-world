@@ -1,12 +1,16 @@
 extends Node3D
 
 const State = preload("mascot_state.gd")
+const Contact = preload("desk_contact.gd")
+const Gaze = preload("gaze.gd")
 const VARIATIONS := [&"coffee", &"stretch", &"glance"]
 
 @export var input := State.new()
 @onready var tree: AnimationTree = $Tree
 @onready var actions: AnimationPlayer = $Actions
 var playback: AnimationNodeStateMachinePlayback
+var contact: Contact
+var gaze: Gaze
 var previous: StringName
 var elapsed := 0.0
 var pose_time := 0.0
@@ -16,6 +20,10 @@ var wave_at := -INF
 
 
 func _ready() -> void:
+	var rig := $Rig/SheepRig/Skeleton3D as Skeleton3D
+	gaze = Gaze.new(self, rig)
+	if get_parent().name == &"seat_mascot":
+		contact = Contact.new(self, rig)
 	var machine := AnimationNodeStateMachine.new()
 	var typing := AnimationNodeBlendSpace1D.new()
 	typing.min_space = 0
@@ -67,6 +75,9 @@ func advance(delta: float) -> void:
 			playback.travel(pose)
 	tree.set("parameters/typing/blend_position", clampf(input.intensity, 0, 1))
 	tree.advance(delta)
+	gaze.advance(input, pose, delta)
+	if contact:
+		contact.advance(pose, pose_time, input.intensity, delta)
 	elapsed += delta
 	pose_time += delta
 
