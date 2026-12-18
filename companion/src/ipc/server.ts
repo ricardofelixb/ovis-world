@@ -4,9 +4,9 @@ import type { ServerWebSocket } from "bun";
 export type Send = (message: { type: string; [field: string]: unknown }) => void;
 type Exit = "bye" | "lost" | "incompatible";
 
-export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => boolean) => () => void,
+export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => boolean, binary: (packet: Buffer) => void) => () => void,
   focus?: (agentKey: string | null) => void, seen?: (agentKey: string, finish: unknown) => void,
-  action?: (msg: Confirmation | { type: "voice.cancel" } | { type: "voice.clip"; id: number; wav: Uint8Array }) => void) {
+  action?: (msg: Confirmation | { type: "speech.stop"; agent_key: string } | { type: "voice.cancel" } | { type: "voice.clip"; id: number; wav: Uint8Array }) => void) {
   let focused: string | null = null;
   const token = crypto.getRandomValues(new Uint8Array(32)).toHex();
   const host = new AbortController();
@@ -32,8 +32,12 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
   }
 
   function send(message: Parameters<Send>[0]) {
+    write(JSON.stringify({ v: 1, ...message }));
+  }
+
+  function write(frame: string | Buffer) {
     if (!game) return;
-    const sent = game.send(JSON.stringify({ v: 1, ...message }));
+    const sent = game.send(frame);
     if (sent === -1) pressure.queued++;
     if (sent === 0) {
       pressure.dropped++;
@@ -74,7 +78,7 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
           clearTimeout(deadline);
           lastBeat = performance.now();
           send({ type: "welcome", protocol: "ovis-world-ipc", major: 1, minor: 0 });
-          resync = open(send, host.signal, () => ws.getBufferedAmount() > 0);
+          resync = open(send, host.signal, () => ws.getBufferedAmount() > 0, write);
           return;
         }
         if (msg?.v !== 1) return ws.close(1008);
@@ -84,7 +88,7 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
             if (typeof msg.id === "string") send({ type: "heartbeat", id: msg.id });
             break;
           case "world.resync": resync(); break;
-          case "send.confirmed": case "voice.cancel": action?.(msg); break;
+          case "speech.stop": case "send.confirmed": case "voice.cancel": action?.(msg); break;
           case "focus.set":
             if (msg.agent_key === null || typeof msg.agent_key === "string") {
               focused = msg.agent_key;

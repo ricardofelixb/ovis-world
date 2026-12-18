@@ -1,5 +1,8 @@
 extends "card_surface.gd"
 
+signal input_started
+signal sent(key: String, receipt: String)
+
 const SessionState = preload("res://core/session.gd")
 const UNKNOWN := "Outcome unknown, look at the terminal"
 var mic := preload("res://core/voice/mic.gd").new()
@@ -10,6 +13,7 @@ var _terminal := ""
 var _state: Dictionary = {}
 var _result := ""
 var _confirm_id := ""
+var _requested := false
 var _clip_id := 0
 var _waiting := false
 var _error := ""
@@ -63,6 +67,7 @@ func _target() -> String:
 func compose() -> void:
 	if expanded or not _live():
 		return
+	input_started.emit()
 	expanded = true
 	_terminal = str(_row().terminalId)
 	_binding = _target()
@@ -127,13 +132,16 @@ func confirm() -> void:
 	refresh()
 	if not expanded or send_button.disabled or _binding.is_empty():
 		return
+	_requested = _session.comfort.enabled("speak_replies")
 	_confirm_id = Crypto.new().generate_random_bytes(16).hex_encode()
 	refresh()
 	_session.link.send({"v": 1, "type": "send.confirmed", "agent_key": _key, "target_binding": _binding,
-		"confirm_id": _confirm_id, "text": editor.text})
+		"confirm_id": _confirm_id, "text": editor.text, "speak": _requested})
 
 
 func discard() -> void:
+	if _requested and not _confirm_id.is_empty() and _result.is_empty() and _session.link.state == SessionState.Link.State.READY:
+		_session.link.send({"v":1, "type":"speech.stop", "agent_key":_key})
 	_cancel_take()
 	expanded = false
 	if editor.is_inside_tree():
@@ -226,6 +234,10 @@ func receive(frame: Dictionary) -> void:
 			if _confirm_id.is_empty() or frame.confirm_id != _confirm_id:
 				return
 			_result = str(frame.message)
+			if frame.get("outcome") == "sent" and _requested:
+				sent.emit(_key, _confirm_id)
+				_hint_left = 0.0
+				discard()
 		"voice.transcript", "voice.end":
 			if not _waiting or frame.clip_id != _clip_id:
 				return

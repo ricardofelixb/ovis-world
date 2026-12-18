@@ -14,7 +14,7 @@ let card: ReturnType<typeof deskCard> | undefined;
 const seen = config && focusReceipts(config);
 let world = emptyWorld();
 let terminal: ReturnType<typeof focusedTerminal> | undefined;
-const ipc = startIpc((send, signal, blocked) => {
+const ipc = startIpc((send, signal, blocked, binary) => {
   if (config) terminal = focusedTerminal(config, send, blocked);
   const snapshot = () => send({ type: "world.snapshot", ...world });
   function publish(event: OvisEvent) {
@@ -23,11 +23,12 @@ const ipc = startIpc((send, signal, blocked) => {
     if (event.kind === "snapshot") for (const machine of event.machines) machine.voiceConfigured = card?.enabled;
     const { model, patch } = reduce(world, event);
     world = model;
+    card?.syncSpeech();
     if (event.kind === "snapshot") snapshot();
     else send({ type: "world.patch", ...patch });
     terminal?.(world);
   }
-  if (config) card = deskCard(config, voice, send, signal, () => world, publish);
+  if (config) card = deskCard(config, voice, send, signal, () => world, publish, binary);
   snapshot();
   void discover(signal, publish, state => send({ type: "link.state", state }), undefined, config);
   const clock = setInterval(() => {

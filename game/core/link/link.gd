@@ -1,6 +1,7 @@
 extends RefCounted
 
 signal state_changed
+signal pcm(packet: PackedByteArray)
 signal received(frame: Dictionary)
 
 enum State { STARTING, CONNECTING, READY, RECONNECTING, INCOMPATIBLE, STOPPED }
@@ -81,6 +82,8 @@ func poll() -> void:
 	while _peer.get_available_packet_count() > 0:
 		var packet := _peer.get_packet()
 		if not _peer.was_string_packet():
+			if state == State.READY:
+				pcm.emit(packet)
 			continue
 		var frame: Variant = JSON.parse_string(packet.get_string_from_utf8())
 		if frame is Dictionary:

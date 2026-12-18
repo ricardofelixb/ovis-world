@@ -41,6 +41,11 @@ func set_attention(target_local: Vector3) -> void:
 	_aim.y = clampf(atan2(direction.x, maxf(direction.z, .01)), -.42, .42)
 	_refresh()
 
+func mouth_position() -> Vector3:
+	var jaw: MeshInstance3D = _parts.Jaw
+	return jaw.global_position
+
+
 func set_speaking(amount: float) -> void:
 	_voice = clampf(amount, 0, 1)
 	_refresh()

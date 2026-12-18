@@ -11,6 +11,7 @@ var glyph := Control.new()
 var expanded := false
 var _view := SubViewport.new()
 var _theme := Theme.new()
+var _hover := false
 
 
 func build_surface() -> void:
@@ -107,7 +108,9 @@ func forward(event: InputEvent) -> void:
 		var mouse := event.duplicate() as InputEventMouse
 		mouse.position = _pixel(mouse)
 		mouse.global_position = mouse.position
-		_view.notify_mouse_entered()
+		if not _hover:
+			_hover = true
+			_view.notify_mouse_entered()
 		_view.push_input(mouse, true)
 	else:
 		_view.push_input(event, true)

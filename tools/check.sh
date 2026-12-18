@@ -47,6 +47,12 @@ case ${1:-all} in
         tools/legibility.sh fixtures/agents
         tools/latency-trace.sh
         ;;
+    speech)
+        bun test --cwd companion test/voice/reply.test.ts
+        tools/godot-test.sh game/tests/speaker
+        tools/integration.sh speech-interrupt
+        tools/latency-trace.sh speech
+        ;;
     send)
         tools/godot-test.sh game/tests/voice
         tools/godot-test.sh game/tests/cards
@@ -55,5 +61,5 @@ case ${1:-all} in
         ;;
     game) check_game ;;
     companion) check_companion ;;
-    *) echo 'Usage: tools/check.sh {foundation|game|companion|assets|review|perf-portability|terminal|send|all}' >&2; exit 2 ;;
+    *) echo 'Usage: tools/check.sh {foundation|game|companion|assets|review|perf-portability|terminal|send|speech|all}' >&2; exit 2 ;;
 esac

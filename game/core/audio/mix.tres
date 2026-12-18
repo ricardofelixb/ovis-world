@@ -52,3 +52,6 @@ bus/5/effect/0/effect = SubResource("CueTrim")
 bus/5/effect/0/enabled = true
 bus/6/name = &"Voice"
 bus/6/send = &"Master"
+; Independent fade before the Voice fader, ducking sidechain and capture.
+bus/7/name = &"Reply"
+bus/7/send = &"Voice"

@@ -1,0 +1,172 @@
+extends AudioStreamPlayer3D
+
+const Sheep = preload("res://characters/sheep/sheep_brain.gd")
+const Cast = preload("res://characters/cast/cast.gd")
+const WINDOW := 480 # 20 ms, mono s16 at 24 kHz
+const SHAPES: Array[StringName] = [&"viseme_U", &"viseme_O", &"viseme_A", &"viseme_E"]
+
+class Sentence:
+	var id: int
+	var text: String
+	var error := ""
+	var seq := 0
+	var data := PackedByteArray()
+	var cursor := 0
+	var final := false
+	var hold := 0.0
+
+var queue: Array[Sentence] = []
+var _seat: Node3D
+var _playback: AudioStreamGeneratorPlayback
+var _capacity := 0
+var _poses: Array[Vector2] = []
+var _fade: Tween
+
+
+func mount(seat: Node3D) -> void:
+	_seat = seat
+	bus = &"Reply"
+	unit_size = 1.5
+	max_db = 0
+	var generator := AudioStreamGenerator.new()
+	generator.mix_rate = 24000
+	# The mixer can consume 4096 output frames (~93 ms) in one burst.
+	# Fill ahead without waiting for the ring to fill before starting.
+	generator.buffer_length = 0.16
+	stream = generator
+
+
+func sentence(frame: Dictionary) -> void:
+	var id: int = frame.sentence_id
+	if queue.is_empty() or queue[-1].id != id:
+		var item := Sentence.new()
+		item.id = id
+		item.text = str(frame.text)
+		queue.append(item)
+	var current := queue[-1]
+	current.final = frame.final
+	current.error = str(frame.get("error", ""))
+	if current.final and current.data.is_empty():
+		current.hold = maxf(3.0, current.text.length() / 15.0)
+
+
+func chunk(packet: PackedByteArray) -> void:
+	if queue.is_empty() or packet.size() <= 16 or packet.size() % 2 != 0:
+		return
+	var item := queue[-1]
+	if item.final or packet.decode_u32(0) != 1 or packet.decode_u32(12) != 2 \
+		or packet.decode_u32(4) != item.id or packet.decode_u32(8) != item.seq:
+		return
+	item.seq += 1
+	item.data.append_array(packet.slice(16))
+
+
+func interrupt() -> void:
+	queue.clear()
+	_poses.clear()
+	_mouth(Vector2.ZERO)
+	if playing and not (_fade and _fade.is_running()):
+		_fade = create_tween()
+		# Fade at the bus. Player.stop() alone mixes another 512-frame ramp
+		# after the deadline, even when called between output bursts.
+		_fade.tween_method(_gain, 1.0, 0.0, 0.08)
+		_fade.tween_callback(_release)
+
+
+func _gain(value: float) -> void:
+	AudioServer.set_bus_volume_linear(AudioServer.get_bus_index(bus), value)
+
+
+func _release() -> void:
+	stop()
+	_playback = null
+
+
+func _mouth(pose: Vector2) -> void:
+	if not _seat.get_child_count():
+		return
+	var actor := _seat.get_child(0)
+	if actor is Sheep:
+		var sheep := actor as Sheep
+		var face := sheep.gaze.face
+		var rig := face.get_parent() as Skeleton3D
+		global_position = rig.to_global(rig.get_bone_global_pose(rig.find_bone("DEF-jaw")).origin)
+		sheep.input.speaking_envelope = pose.x
+		for i in SHAPES.size():
+			face.set_blend_shape_value(face.find_blend_shape_by_name(SHAPES[i]), 0.65 * pose.x if i == int(pose.y) else 0.0)
+	elif actor is Cast:
+		var cast := actor as Cast
+		global_position = cast.mouth_position()
+		cast.set_speaking(pose.x)
+
+
+func _process(delta: float) -> void:
+	if queue.is_empty() or (_fade and _fade.is_running()):
+		return
+	var item := queue[0]
+	if not playing and item.data.size() > 0:
+		_mouth(Vector2.ZERO)
+		_gain(1.0)
+		play()
+		_playback = get_stream_playback() as AudioStreamGeneratorPlayback
+		_capacity = _playback.get_frames_available()
+	var buffered := _capacity - _playback.get_frames_available() if playing else 0
+	while _poses.size() > ceili(buffered / float(WINDOW)):
+		_poses.pop_front()
+	while playing and _playback.can_push_buffer(WINDOW) and item.cursor < item.data.size():
+		var count := mini(WINDOW, (item.data.size() - item.cursor) >> 1)
+		if count < WINDOW and not item.final:
+			break
+		var samples := PackedVector2Array()
+		samples.resize(WINDOW)
+		for i in count:
+			samples[i] = Vector2.ONE * (item.data.decode_s16(item.cursor) / 32768.0)
+			item.cursor += 2
+		var pose := envelope(samples)
+		_poses.append(pose)
+		_playback.push_buffer(samples)
+	_mouth(Vector2.ZERO if _poses.is_empty() else _poses[0])
+	item.hold -= delta
+	if item.final and item.cursor == item.data.size() and _poses.is_empty() and item.hold <= 0:
+		queue.pop_front()
+		if queue.is_empty():
+			_release()
+
+
+# Real, Hann-windowed 20 ms input, zero-padded to a radix-two FFT. Use
+# power-weighted centroid so a quiet hiss doesn't override the vowel.
+static func envelope(samples: PackedVector2Array) -> Vector2:
+	var power := 0.0
+	var bins := PackedVector2Array()
+	bins.resize(512)
+	var j := 0
+	for i in WINDOW:
+		var sample := samples[i].x
+		power += sample * sample
+		bins[j] = Vector2(sample * (0.5 - 0.5 * cos(TAU * i / (WINDOW - 1))), 0)
+		var bit := 256
+		while j & bit:
+			j ^= bit
+			bit >>= 1
+		j |= bit
+	var rms := sqrt(power / WINDOW)
+	if rms < 0.004:
+		return Vector2.ZERO
+	var span := 1
+	while span < 512:
+		for k in span:
+			var w := Vector2.from_angle(-PI * k / span)
+			for i in range(k, 512, 2 * span):
+				var b := bins[i + span]
+				var t := Vector2(b.x * w.x - b.y * w.y, b.x * w.y + b.y * w.x)
+				bins[i + span] = bins[i] - t
+				bins[i] += t
+		span *= 2
+	var total := 0.0
+	var moment := 0.0
+	for i in range(1, 257):
+		var weight := bins[i].length_squared()
+		total += weight
+		moment += i * weight
+	var hz := 24000.0 / 512 * moment / maxf(total, 0.000001)
+	return Vector2(minf(1, rms * 7), 0 if hz < 400 else 1 if hz < 950 else 2 if hz < 2200 else 3)

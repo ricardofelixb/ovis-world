@@ -4,9 +4,21 @@ import { tmpdir } from "node:os";
 import { startFakeOvis } from "../fake-ovis";
 import type { AgentRecord } from "../../src/model";
 
-for (const scenario of ["send-errors", "unconfirmed-identity", "prompt-card", "session-switch"]) {
+for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch"]) {
   test(`${scenario}: authenticated companion, focused prompt and targeted submit log`, async () => {
-    const fake = await startFakeOvis(scenario);
+    const turns: unknown[] = [];
+    let cancelled = false;
+    const fake = await startFakeOvis(scenario.startsWith("speech-interrupt") ? "session-switch" : scenario, {
+      conversation: () => ({ source: "codex-rollout", history_id: "orbit", turns }),
+      async speak(req) {
+        const { speech } = await import("../fake-ovis/voice");
+        const bytes = await speech().bytes();
+        return new Response(new ReadableStream({
+          start(controller) { controller.enqueue(bytes.slice(0, 23)); controller.enqueue(bytes.slice(23)); },
+          cancel() { cancelled = true; },
+        }));
+      },
+    });
     const dir = await mkdtemp(`${tmpdir()}/world-send-`);
     await Bun.write(`${dir}/ovis-world/config.json`, JSON.stringify({ url: fake.url, transcribe_via: "vps" }));
     const child = Bun.spawn([process.execPath, `${import.meta.dir}/../../src/main.ts`], {
@@ -21,7 +33,8 @@ for (const scenario of ["send-errors", "unconfirmed-identity", "prompt-card", "s
       const messages: Record<string, unknown>[] = [];
       let row: AgentRecord | undefined;
       ws.onmessage = ({ data }) => {
-        const frame = JSON.parse(String(data));
+        if (typeof data !== "string") return void messages.push({ type: "speech.chunk" });
+        const frame = JSON.parse(data);
         if (frame.type === "heartbeat") send("heartbeat");
         if (frame.type === "world.snapshot") row = Object.values<AgentRecord>(frame.agents)[0];
         for (const op of frame.ops ?? []) if (op.collection === "agents" && op.value?.freshness === "live") row = op.value;
@@ -60,6 +73,35 @@ for (const scenario of ["send-errors", "unconfirmed-identity", "prompt-card", "s
       }
       expect(submit()).toBeEmpty();
       const confirm = (confirm_id: string) => send("send.confirmed", { agent_key: agent.key, target_binding: agent.target?.binding ?? "invalid", text: "Chart the southern sky", confirm_id });
+      if (scenario.startsWith("speech-interrupt")) {
+        send("send.confirmed", { agent_key: agent.key, target_binding: agent.target!.binding, text: "Sky?", confirm_id: "ask", speak: true });
+        const pending = scenario.endsWith("pending");
+        if (pending) send("speech.stop", { agent_key: agent.key });
+        expect(await waitFor("action.result")).toMatchObject({ outcome: "sent" });
+        turns.push({ role: "user", ts: "1", parts: [{ kind: "text", text: "Sky?" }] },
+          { role: "assistant", ts: "2", parts: [{ kind: "text", text: "First. Never requested." }] });
+        if (pending) {
+          await Bun.sleep(350);
+          expect(submit()).toHaveLength(1);
+          expect(fake.log.requests.filter(r => r.includes("/api/speech"))).toBeEmpty();
+          send("bye");
+          expect(await child.exited).toBe(0);
+          return;
+        }
+        expect(await waitFor("voice.reply.text")).toMatchObject({ confirm_id: "ask", text: "First." });
+        await waitFor("speech.chunk");
+        const after = fake.log.frames.length;
+        send("speech.stop", { agent_key: agent.key });
+        for (let i = 0; !cancelled && i < 100; i++) await Bun.sleep(10);
+        expect(cancelled).toBeTrue();
+        expect(fake.log.requests.filter(r => r.includes("/api/speech"))).toHaveLength(1);
+        expect(submit()).toHaveLength(1);
+        expect(fake.log.frames.slice(after).filter(f => /keys|input|interrupt|submit|send/.test(f.type))).toBeEmpty();
+        expect(messages.filter(f => f.type === "voice.reply.text")).toBeEmpty();
+        send("bye");
+        expect(await child.exited).toBe(0);
+        return;
+      }
       const outcomes = scenario === "send-errors" ? ["withdrawn", "withdrawn", "unknown", "unknown"] : scenario === "session-switch" ? ["sent", "withdrawn"] : ["withdrawn"];
       let attempts = 0;
       for (const [index, outcome] of outcomes.entries()) {
