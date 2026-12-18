@@ -7,7 +7,6 @@ const View = preload("terminal_view.gd")
 var _overlay := View.Crop.new()
 var window: Rect2i:
 	get: return _overlay.window
-var _history := 0
 var _view: View
 var _suspended := false
 var _fit := false
@@ -36,7 +35,6 @@ func suspend(active: bool) -> void:
 
 
 func close() -> void:
-	_history = 0
 	_suspended = false
 	hide()
 
@@ -67,7 +65,6 @@ func zoom(direction: int) -> void:
 
 
 func follow() -> void:
-	_history = 0
 	_overlay.following = true
 	_view.monitor.following = true
 	_view.frame_monitor()
@@ -107,14 +104,8 @@ func _pan(lines: int, horizontal := false) -> void:
 		if not horizontal:
 			scroll.emit(lines)
 		return
-	# Unwind requests beyond the top before moving down through retained rows.
-	if not horizontal and lines < 0 and _history:
-		var back := mini(_history, -lines)
-		_history -= back
-		scroll.emit(-back)
-		lines += back
-		if not lines:
-			return
+	# Pan retained rows first in either direction. The host can clamp or ignore
+	# overflow, so a request is never evidence of how far history moved.
 	var before := crop.window.position
 	var delta := Vector2i.RIGHT * lines if horizontal else Vector2i.UP * lines
 	crop.window.position = (before + delta).maxi(0).min(_view.grid_size - crop.window.size)
@@ -125,7 +116,6 @@ func _pan(lines: int, horizontal := false) -> void:
 		_view.frame_monitor()
 	var remaining := lines + crop.window.position.y - before.y
 	if not horizontal and remaining:
-		_history += maxi(0, remaining)
 		scroll.emit(remaining)
 
 
