@@ -158,6 +158,8 @@ func lift_opened() -> void:
 
 # Link delivers accepted frames after Mirror and the visible board have updated.
 func on_model_patch(patch: Dictionary) -> void:
+	if not is_inside_tree():
+		return
 	var link := _session.link
 	var live := link.state == SessionState.Link.State.READY and link.host_state == "connected" and not link.mirror.needs_snapshot
 	var agents := link.mirror.agents
