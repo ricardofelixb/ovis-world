@@ -144,6 +144,8 @@ func _blocks() -> void:
 					var h := 13 + pow(_rng.randf(), 2) * (112 if radius > 200 else 57)
 					if row == -2 and absi(column) <= 1:
 						h *= 0.36
+					if row == -2 and column == 0 and i % 2 == 0:
+						h *= 0.23 # Low market sheds keep the bridge landing visible.
 					if radius < 300 and column != 0:
 						h *= 0.42 + 0.45 * i / 3
 					var lot := p + offset
@@ -240,12 +242,14 @@ func _waterfront() -> void:
 					_traits.append(Color(STRIP, 0.25, 0, 0))
 	for bank: int in [-588, -308]:
 		for i: int in range(-48, 49):
+			if absi(posmod(i * 27, 128) - 64) < 13:
+				continue
 			var lamp := Vector3(i * 27, 0, bank)
 			_part(lamp + Vector3.UP * 3, Vector3(0.36, 6, 0.36), METAL)
 			_part(lamp + Vector3.UP * 6, Vector3(1.45, 1, 1.45), STRIP, 0.9)
 	_part(Vector3(0, 12, -307), Vector3(4200, 2, 7), METAL, 0.65)
-	for i: int in range(-41, 42):
-		_part(Vector3(50 * i, 5, -307), Vector3(2, 12, 3), METAL)
+	for i: int in range(-33, 33):
+		_part(Vector3(64 * i + 32, 5, -307), Vector3(2, 12, 3), METAL)
 	for car: int in 7:
 		_part(Vector3(car * 18 - 54, 15, -307), Vector3(17.5, 4, 3), TRAIN)
 	_part(Vector3(0, 346, -1150), Vector3(3, 2, 2), AIRCRAFT)
