@@ -56,6 +56,19 @@ func test_click_and_toggle_selected_after_scroll() -> void:
 	view.free()
 
 
+func test_placeholder_without_a_star_keeps_the_whole_row_clickable() -> void:
+	_open()
+	seats.reconcile({})
+	picker.update_floors(1, [entry])
+	var mouse := InputEventMouseButton.new()
+	mouse.pressed = true
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	mouse.position = Vector2(550, 246)
+	picker.handle(mouse)
+	check(trips == [1] and not FileAccess.file_exists(path), "no invisible hit target on an unowned floor")
+	view.free()
+
+
 func test_remaps_take_precedence_and_failed_replace_keeps_old_star() -> void:
 	_open()
 	var controls := Comfort.new(path + ".cfg")
