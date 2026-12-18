@@ -1,6 +1,7 @@
 extends "res://tests/interaction/audio_fixture.gd"
 
 const Atmosphere = preload("res://worlds/meridian/atmosphere.gd")
+const Loader = preload("res://core/world_loader.gd")
 
 
 func _initialize() -> void:
@@ -63,7 +64,20 @@ func _run() -> void:
 	session.link.receive({"v":1, "type":"link.state", "state":"reconnecting"})
 	update("a", {"needsYou":true})
 	assert(events.size() == 1, "stale activity")
+	_check_world_switch()
 	quit()
+
+
+func _check_world_switch() -> void:
+	session.link.receive({"v":1, "type":"link.state", "state":"connected"})
+	session.reduced_motion = true
+	var loader := room.get_parent() as Loader
+	loader.switch_to(&"testbench")
+	assert(not room.is_inside_tree())
+	# A patch can arrive after removal but before the old room is freed.
+	events.clear()
+	update("b", {"attention":"done", "finish":{"turn":2}, "finishSeen":false})
+	assert(events.is_empty(), "the previous room must not play or caption new cues")
 
 
 func _check_playback() -> void:
