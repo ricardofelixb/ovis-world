@@ -2,7 +2,11 @@
 
 ## Find and watch an agent
 
-Browse the directory with Up/Down, Page Up/Down, Enter or a click. It lists leads and helpers across floors. A row only changes the page. For example, **F02 D09** means floor 02, Library, desk 09. Use the FLOORS panel at the lift (E or Tab then Enter), choose with Up/Down and Enter or click, and cancel with Escape. Each floor has the Team Room on the right of the board (01–04), Glass Studio on the left (05–08) and Library beyond the salon through the bookshelves (09–12).
+The directory lists four leads per page across all floors. Teams that need input or approval come first, then teams with someone working, then resting teams. Away and stale leads appear last. Within each group, the board sorts by floor and desk. Browse with Up/Down, Page Up/Down, Enter or a click. A row only changes the page.
+
+The top line shows the lead's own status. **IDLE** above **HELPERS 1/3** means the lead is resting while one of three live helpers works. A gold notice beside the count belongs to a helper. **NEED YOU** counts individual leads and helpers asking for input across all pages. Helpers without a live lead have no directory row and don't count toward board totals.
+
+**F02 D09** means floor 02, desk 09. Open the FLOORS panel at the lift with E or Tab then Enter. Choose with Up/Down and Enter or click, or cancel with Escape. Facing the board, look to the right for desks 01–04, to the left for 05–08 and through the bookshelves beyond the salon for 09–12.
 
 Aim and press E or click. Tab and Shift+Tab select by name, including distant helpers. Enter and E follow that selection until you look around or start walking. Gamepad shoulders cycle targets, A selects and B backs out. Use **+N** to page through helpers. A miniature opens a read-only watch on its team's monitor. Helpers without a parent remain read-only, with no dictation or seen receipts.
 
