@@ -206,6 +206,11 @@ func _point(pos: Vector2, click: bool) -> void:
 		_go(eye.global_position - ray * (eye.global_position.y / ray.y))
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_FOCUS_IN and walk.seated and _session.focused_agent_key.is_empty():
+		feedback.caption("Enter to resume terminal")
+
+
 func _input(event: InputEvent) -> void:
 	if _card.visible:
 		_drag = false
@@ -258,7 +263,11 @@ func _handle(event: InputEvent) -> bool:
 		_aim = pointer.current
 		return true
 	if event.is_action_pressed("activate"):
-		if not walk.seated:
+		if walk.seated:
+			# Only an explicit action may restore observation after application blur.
+			if _session.focused_agent_key.is_empty() and _session.mirror.agents.has(_session.desk_agent_key):
+				_session.focus(_session.desk_agent_key)
+		else:
 			if not pointer.current:
 				pointer.select(pointer.hit(walk.eye.global_position, Pointer.GamepadPointer.ray(walk.eye)))
 			pointer.activate()

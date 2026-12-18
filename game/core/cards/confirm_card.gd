@@ -14,6 +14,7 @@ var _clip_id := 0
 var _waiting := false
 var _error := ""
 var _draft := ""
+var _hint_left := 0.0
 
 
 func setup(session: SessionState) -> void:
@@ -41,6 +42,7 @@ func _focus(key: String) -> void:
 	discard()
 	_key = key
 	_state = {}
+	_hint_left = 3.0
 	refresh()
 
 
@@ -72,8 +74,16 @@ func compose() -> void:
 	editor.grab_focus()
 
 
+func _process(delta: float) -> void:
+	if visible and _hint_left > 0:
+		_hint_left -= delta
+		if _hint_left <= 0 and not expanded:
+			hide()
+	super(delta)
+
+
 func refresh() -> void:
-	visible = expanded or _live()
+	visible = expanded or (_hint_left > 0 and _live())
 	if not visible:
 		return
 	layout(_session.comfort.number("card_scale"))
@@ -239,14 +249,15 @@ func _talk(event: InputEvent) -> void:
 
 
 func handle(event: InputEvent) -> bool:
-	if not is_visible_in_tree():
+	# Expiring the shortcut hint must not disable seated keyboard or pad input.
+	if not is_visible_in_tree() and (expanded or not _live() or not get_parent_node_3d().is_visible_in_tree()):
 		return false
 	var shoulder := event is InputEventJoypadButton and (event as InputEventJoypadButton).button_index == JOY_BUTTON_RIGHT_SHOULDER and _session.comfort.enabled("gamepad")
 	if shoulder or (event.is_action("push_to_talk") and (not expanded or mic.recording or not event is InputEventKey)):
 		_talk(event)
 		return true
 	if not expanded:
-		if event.is_action_pressed("activate") or (event.is_action_pressed("point") and inside(event as InputEventMouse)):
+		if event.is_action_pressed("activate") or (visible and event.is_action_pressed("point") and inside(event as InputEventMouse)):
 			compose()
 			return true
 		return false
