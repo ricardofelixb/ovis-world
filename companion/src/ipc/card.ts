@@ -103,6 +103,8 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         return;
       }
       case "voice.clip": {
+        // A late begin must not retroactively authorize an orphaned clip.
+        clips.add(msg.id);
         const bound = take;
         if (bound?.processing && bound.clip_id === msg.id) return;
         if (!bound || bound.clip_id !== msg.id || !valid(bound) || !voice || voice.reason) {
