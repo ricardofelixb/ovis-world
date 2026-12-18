@@ -2,10 +2,41 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { emptyWorld, reduce } from "../../src/model";
+import { emptyWorld, reduce, type AgentRecord } from "../../src/model";
 import { discover } from "../../src/ovis/discovery";
 import { startFakeOvis } from "../fake-ovis";
 import { snapshot } from "../fake-ovis/scenario";
+
+test("pane renames follow session changes without confirming an unverified terminal", async () => {
+  const roster = [{ pane: "a", conversation: "orbit", status: "idle" as const, confirmed: false }];
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] });
+  const owner = new AbortController();
+  const current = snapshot(roster, 1);
+  const labels = ["Turborepo análisis", "Phase 3 CI & Secrets", ""];
+  const seen: (AgentRecord | undefined)[] = [];
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (String(input).endsWith("/api/session/passive")) {
+      return Response.json({ snapshot: { ...current, panes: current.panes.map(p => ({ ...p, label: labels.shift(), title: "Private title" })) } });
+    }
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  try {
+    let world = emptyWorld();
+    await discover(AbortSignal.any([owner.signal, AbortSignal.timeout(2000)]), event => {
+      world = reduce(world, event).model;
+      seen.push(world.agents["term:local:a"]);
+      if (labels.length) host.emit({ type: "session-changed" });
+      else owner.abort();
+    }, () => {}, undefined, { url: host.url, fetchImpl });
+    const [initial, named, renamed, cleared] = seen;
+    expect(initial).toMatchObject({ label: "Terminal", target: null, refusal: { code: "unconfirmed" }, capabilities: { send: false } });
+    expect(named).toEqual({ ...initial, paneName: "Turborepo análisis" });
+    expect(renamed).toEqual({ ...initial, paneName: "Phase 3 CI & Secrets" });
+    expect(cleared).toEqual(initial);
+  } finally {
+    await host.close();
+  }
+});
 
 test("discovery projects only the matching workspace's safe display name on each snapshot", async () => {
   const roster = [
