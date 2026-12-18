@@ -114,6 +114,10 @@ for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "send-er
       } else if (scenario === "send-errors") {
         begin(1); clip(1);
         await until(() => writes().length === 1);
+        key("Enter");
+        send("heartbeat", { id: "waiting" });
+        await until(() => messages.some(m => m.id === "waiting"));
+        expect(writes()).toHaveLength(1);
         const insert = writes()[0]!;
         if (insert.type !== "insert") throw Error("Not an insert");
         fake.emit({ type: "insert-result", pane_id: "p1", id: insert.id, ok: false, message: "private" });
