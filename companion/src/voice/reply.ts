@@ -114,55 +114,63 @@ function nextSentence(rest: string, flush: boolean) {
 
 // The transport reports accepted bytes, not a conversation receipt. Keep the
 // previous user turn in view: a matching *last* question alone isn't evidence.
+function attribution({ before, matches }: NonNullable<NativeEnter["evidence"]>) {
+  if (!before.history_id || before.unavailable || before.source === "scrollback") return;
+  const old = before.turns.findLast(t => t.role === "user");
+  const anchors = (page: ConversationResponse) => page.turns.filter(t => t.role === "user" && t.ts === old?.ts);
+  if (old ? !old.ts || anchors(before).length !== 1 : before.turns.length || before.cursor) return;
+  let confirmed: ConversationTurn | undefined;
+  return (page: ConversationResponse) => {
+    if (page.unavailable || page.history_id !== before.history_id || page.source !== before.source) return;
+    const anchor = old ? page.turns.findIndex(t => isDeepStrictEqual(t, old)) : -1;
+    if (old ? anchor < 0 || anchors(page).length !== 1 : page.cursor) return;
+    const tail = page.turns.slice(anchor + 1);
+    const index = tail.findIndex(t => t.role === "user");
+    const question = tail[index];
+    if (!question) return confirmed ? undefined : { waiting: true } as const;
+    const part = question.parts[0];
+    if (!question.ts || (!old && index !== 0) || tail.length > index + 2 || tail[index + 1]?.role === "user" ||
+      question.parts.length !== 1 || part?.kind !== "text" || part.failed || !matches(part.text) ||
+      (confirmed && !isDeepStrictEqual(confirmed, question))) return;
+    confirmed = question;
+    return { waiting: false, answer: tail[index + 1] } as const;
+  };
+}
+
 export async function followReply(session: SessionHandle, host: OvisTransport,
   { agent, evidence, input_id, signal: owner, speak: requested }: NativeEnter, send: Send, binary: (p: Buffer) => void) {
-    const { reply_stream, reply_final } = agent.capabilities;
-    if (!requested || !evidence || owner.aborted || agent.helper || agent.parentKey || !(reply_stream || reply_final)) return;
-    const base = evidence.before;
-    const old = base.turns.findLast(t => t.role === "user");
-    if (!base.history_id || base.source === "scrollback" || (old ? !old.ts : base.turns.length || base.cursor)) return;
-    const identity = { type: "voice.reply.text", agent_key: agent.key, confirm_id: input_id };
-    let confirmed: ConversationTurn | undefined;
-    const scope = new AbortController();
-    const signal = AbortSignal.any([scope.signal, owner, AbortSignal.timeout(300000)]);
-    const preview = follow(session, agent, signal, scope);
-    let spoken = "";
-    try {
+  const { reply_stream, reply_final } = agent.capabilities;
+  if (!requested || !evidence || owner.aborted || agent.helper || agent.parentKey || !(reply_stream || reply_final)) return;
+  const match = attribution(evidence);
+  if (!match) return;
+  const identity = { type: "voice.reply.text", agent_key: agent.key, confirm_id: input_id };
+  const scope = new AbortController();
+  const signal = AbortSignal.any([scope.signal, owner, AbortSignal.timeout(300000)]);
+  const preview = follow(session, agent, signal, scope);
+  let spoken = "";
+  try {
+    while (!signal.aborted) {
+      const page = await session.read({ prompts: 2, signal });
+      const turn = match(page);
+      if (!turn || signal.aborted) return;
+      const { text, final } = turn.waiting ? { text: "", final: false } : preview(page, turn.answer);
+      if (text && !text.startsWith(spoken)) return;
       while (!signal.aborted) {
-        const page = await session.read({ prompts: 2, signal });
-        if (signal.aborted || page.unavailable || page.history_id !== base.history_id || page.source !== base.source) return;
-        const anchor = old ? page.turns.findLastIndex(t => isDeepStrictEqual(t, old)) : -1;
-        if (old ? anchor < 0 || page.turns.some((t, i) => i !== anchor && t.role === "user" && t.ts === old.ts) : page.cursor) return;
-        const tail = page.turns.slice(anchor + 1);
-        const index = tail.findIndex(t => t.role === "user");
-        const question = tail[index];
-        if (!question && confirmed) return;
-        if (question) {
-          const part = question.parts[0];
-          if (!question.ts || (!old && index !== 0) || tail.length > index + 2 || tail[index + 1]?.role === "user" ||
-            question.parts.length !== 1 || part?.kind !== "text" || part.failed || !evidence.matches(part.text) ||
-            (confirmed && !isDeepStrictEqual(confirmed, question))) return;
-          confirmed = question;
-          const { text, final } = preview(page, tail[index + 1]);
-          if (text.startsWith(spoken)) {
-            while (!signal.aborted) {
-              const part = nextSentence(text.slice(spoken.length), final);
-              if (!part) break;
-              spoken += part;
-              const sentence = part.trim();
-              if (!sentence) continue;
-              const caption = { ...identity, sentence_id: ++nextId, text: sentence };
-              send({ ...caption, final: false });
-              let error = "";
-              try { await speak(host, signal, voices[agent.species], sentence, caption.sentence_id, binary); }
-              catch { error = "Voice unavailable"; }
-              if (!signal.aborted) send({ ...caption, final: true, error });
-            }
-          }
-          if (final) return;
-        }
-        await delay(reply_stream ? 100 : 250, undefined, { signal });
+        const part = nextSentence(text.slice(spoken.length), final);
+        if (!part) break;
+        spoken += part;
+        const sentence = part.trim();
+        if (!sentence) continue;
+        const caption = { ...identity, sentence_id: ++nextId, text: sentence };
+        send({ ...caption, final: false });
+        let error = "";
+        try { await speak(host, signal, voices[agent.species], sentence, caption.sentence_id, binary); }
+        catch { error = "Voice unavailable"; }
+        if (!signal.aborted) send({ ...caption, final: true, error });
       }
-    } catch { /* Lost interest or transcript: no replay. */ }
-    finally { scope.abort(); }
+      if (final) return;
+      await delay(reply_stream ? 100 : 250, undefined, { signal });
+    }
+  } catch { /* Lost interest or transcript: no replay. */ }
+  finally { scope.abort(); }
 }
