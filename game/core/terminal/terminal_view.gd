@@ -9,6 +9,9 @@ const MAX_FOOTER_ROWS := 8
 const MIN_GAP_ROWS := 8
 
 var grid_size := Vector2i.ZERO
+# Reserve paper around narrower PTYs instead of enlarging their cells.
+var framing_cols: int:
+	get: return maxi(grid_size.x, 200)
 var cell_size := Vector2i.ZERO
 var cursor: Dictionary = {}
 var monitor := Crop.new()
@@ -328,7 +331,7 @@ func receive(frame: Dictionary) -> void:
 		grid_size = Vector2i(cols, rows)
 		# Round up to whole rows. Reserve the side bearings in the texture too,
 		# so even overhanging ink is painted before the glass samples it.
-		_width_rows = ceili(cols * WIDTH_PADDING * BLOCK.y / BLOCK.x)
+		_width_rows = ceili(framing_cols * WIDTH_PADDING * BLOCK.y / BLOCK.x)
 		var texture_rows := maxi(rows, _width_rows)
 		var unit := maxi(160, ceili(texture_rows * 22.0 / 9))
 		size = Vector2i(16, 9) * unit
