@@ -10,7 +10,7 @@ const Board = preload("operations_board.gd")
 const Team = preload("desk_team.gd")
 const Idle = preload("res://worlds/meridian/desk/idle_screen.gd")
 const HERO = preload("res://worlds/meridian/desk/hero_desk.tscn")
-const ROOMS := ["Team Room", "Glass Studio", "Library"]
+const ROOM_COUNT := Seating.DESKS / Seating.ROOM
 
 class Hire:
 	var place: Vector2i
@@ -68,7 +68,7 @@ func mount(session: SessionState, room: Node3D, path := "user://seating.json") -
 	var meridian := room.scene_file_path == "res://worlds/meridian/meridian.tscn"
 	if meridian:
 		seating.configure(path)
-		for i in ROOMS.size():
+		for i in ROOM_COUNT:
 			_signs.append(room.get_node("room_sign_%d" % (i + 1)) as Label3D)
 	for slot: Node3D in room.find_children("desk_slot_*", "Node3D", true, false):
 		var station := Station.new()
@@ -281,31 +281,31 @@ func _labels() -> void:
 	floors.clear()
 	for number in range(1, seating.floor_count + 1):
 		var labels := PackedStringArray()
-		for i in ROOMS.size():
+		for i in ROOM_COUNT:
 			var start := i * Seating.ROOM + 1
-			var project := "Vacant"
+			var title := "Vacant"
 			var machine := ""
 			for n in range(start, start + Seating.ROOM):
 				var key := seating.occupant(number, n)
 				if key.is_empty():
 					continue
 				var agent: Dictionary = _session.mirror.agents[key]
-				# An unconfirmed terminal may lack a name that a room-mate supplies.
-				var nameplate := Board.display_name(agent.get("workspaceLabel"), agent)
-				project = Board._elide(nameplate, 18, "WORKSPACE")
 				var pc := str(agent.get("machineId", ""))
 				var source: Dictionary = _session.mirror.machines.get(pc, {})
 				machine = Board._elide(Board.display_name(source.get("name"), agent), 12, "MACHINE")
-				if not nameplate.is_empty():
+				title = "Workspace"
+				if stale:
 					break
-			var title := "%s · %s" % [ROOMS[i], project]
-			labels.append(title + (" / " + machine if machine else ""))
+				# A room-mate may supply a name missing from the first terminal.
+				var workspace := Board.display_name(agent.get("workspaceLabel"), agent)
+				if not workspace.is_empty():
+					title = workspace
+					break
+			var project := Board._elide(title, 18) if machine else title
+			labels.append(project + " / " + machine if machine else project)
 			if number != current_floor or _signs.is_empty():
 				continue
-			var sign := _signs[i]
-			Team.fit_inscription(sign, title, .00205, 2.32)
-			var detail := "F%02d   /   %02d – %02d   ·   %s" % [number, start, start + 3, machine]
-			board._fit(sign.get_node("Address") as Label3D, detail, 2.32)
+			Team.fit_inscription(_signs[i], Board._short(title, 22), .00205, 2.32)
 			for n in range(start, start + Seating.ROOM):
 				stations[n - 1].screen.display(project, machine, "F%02d / D%02d" % [number, n])
 		floors.append(labels)
