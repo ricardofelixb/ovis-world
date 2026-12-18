@@ -177,10 +177,8 @@ func _exercise() -> void:
 			var wheel := InputEventMouseButton.new()
 			wheel.button_index = MOUSE_BUTTON_WHEEL_UP
 			wheel.pressed = true
-			# The first notch pans the cropped 21-row fullscreen window.
-			var before := terminal.screen.window.position.y
-			view.push_input(wheel, true)
-			assert(before > terminal.screen.window.position.y)
+			# All 24 rows fit, so the first notch requests history immediately.
+			assert(terminal.screen.window == Rect2i(0, 0, 80, 24))
 			view.push_input(wheel, true)
 			await _wait("history", func() -> bool: return "Survey complete" not in _text())
 			_tap(KEY_END, 0, true)
