@@ -377,6 +377,31 @@ func test_helper_monitor_zooms_from_the_reference_pitch_and_keeps_it_on_refresh(
 	session.free()
 
 
+func test_narrow_detached_footer_keeps_the_body_and_real_caret_on_both_displays() -> void:
+	_seat()
+	var view := session.terminal_view
+	var seq := 0
+	for cols: int in [94, 8]:
+		var cells := []
+		cells.resize(cols * 76)
+		cells.fill({"text":" ", "width":1, "fg":null, "bg":null})
+		for y: int in [25, 68, 70, 75]:
+			cells[y * cols] = {"text":"x", "width":1, "fg":null, "bg":null}
+		for helper: bool in [false, true]:
+			view.observing_helper = helper
+			seq += 1
+			view.receive({"type":"desk.terminal.grid", "seq":seq, "cols":cols, "rows":76, "cells":cells,
+				"cursor":{"visible":true, "x":cols - 1, "y":73}})
+			_open_fullscreen()
+			var screen := desk.screen
+			check(view.monitor.footer_rows == 8 and screen.footer_rows == 8, "keep all eight rows including the caret")
+			for crop: Rect2i in [view.monitor.window, screen.window]:
+				check(crop.position.x == 0 and crop.end.x == cols and crop.position.y <= 25 and crop.end.y - 8 > 25,
+					"show actual output above the footer without cropping the rightmost caret")
+			_key(KEY_ESCAPE)
+	session.free()
+
+
 func test_helper_keeps_context_as_output_reaches_the_bottom_crop() -> void:
 	row.parentKey = "lead"
 	_seat()

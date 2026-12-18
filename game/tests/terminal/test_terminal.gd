@@ -27,7 +27,7 @@ func test_long_lines_fit_through_the_last_column_inside_the_bezel() -> void:
 	var seq := 0
 	for grid: Vector2i in [Vector2i(200, 120), Vector2i(94, 76), Vector2i(160, 45), Vector2i(220, 24),
 			Vector2i(80, 24), Vector2i(80, 60), Vector2i(100, 36), Vector2i(268, 76), Vector2i(163, 48),
-			Vector2i(120, 40), Vector2i(8, 3)]:
+			Vector2i(120, 40), Vector2i(8, 3), Vector2i(80, 500)]:
 		var cells := []
 		cells.resize(grid.x * (grid.y - 1))
 		cells.fill({"text":" ", "width":1, "flags":0, "fg":null, "bg":null})
@@ -57,7 +57,10 @@ func test_long_lines_fit_through_the_last_column_inside_the_bezel() -> void:
 		else:
 			check(coverage > 0.93, "%s fills the glass without cutting off the last glyph" % grid)
 		if grid.x == 200:
-			check(is_equal_approx(pitch, 1.0 / 58), "retain dense monitor pitch")
+			check(is_equal_approx(pitch, 1.0 / 58) and view.cell_size.x == 11, "retain dense monitor pitch and raster")
+		if grid == Vector2i(94, 76):
+			check(view.cell_size.x >= 15 and view.size.x <= 4096, "resolve narrow glyphs within a 4K texture, got %s px" % view.cell_size)
+		check(view.size.x <= 8192 and view.size.y <= 4608, "%s bounds the full retained texture: %s" % [grid, view.size])
 		check(Rect2(Vector2.ZERO, view.size).grow(0.01).encloses(Rect2(start, extent)), "%s samples only retained pixels" % grid)
 		check(is_equal_approx(extent.aspect(), 16.0 / 9) and view.cell_size.y == 2 * view.cell_size.x, "undistorted monospace")
 		if grid.y * view.cell_size.y > extent.y + 0.01:
