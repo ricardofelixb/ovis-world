@@ -8,14 +8,25 @@ var stop_button := Button.new()
 var _view := SubViewport.new()
 var _theme := Theme.new()
 var _hover := false
+var _last_view_size := Vector2.ZERO
+var _last_fov := -1.0
+var _last_card_size := Vector2i.ZERO
 
 
 func build_surface() -> void:
 	_view.disable_3d = true
+	_view.msaa_2d = Viewport.MSAA_DISABLED
+	_view.use_hdr_2d = false
+	_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	add_child(_view)
 	texture = _view.get_texture()
 	texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 	no_depth_test = true
+	visibility_changed.connect(func() -> void:
+		if not visible:
+			_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		else:
+			_request_paint())
 	var panel := PanelContainer.new()
 	_view.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -42,11 +53,21 @@ func build_surface() -> void:
 	stack.add_child(notice)
 
 
+func _request_paint() -> void:
+	if visible:
+		_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
 func _process(_delta: float) -> void:
 	if not visible:
 		return
 	var eye := get_parent() as Camera3D
 	var size := get_viewport().get_visible_rect().size
+	if size == _last_view_size and is_equal_approx(eye.fov, _last_fov) and _view.size == _last_card_size:
+		return
+	_last_view_size = size
+	_last_fov = eye.fov
+	_last_card_size = _view.size
 	var height := 2 * 0.38 * tan(deg_to_rad(eye.fov / 2))
 	pixel_size = minf(height / 810, height * size.aspect() * 0.94 / _view.size.x)
 	var y := (pixel_size * _view.size.y - height) / 2 + height * 0.025
@@ -75,3 +96,4 @@ func forward(event: InputEvent) -> void:
 		_view.push_input(mouse, true)
 	else:
 		_view.push_input(event, true)
+	_request_paint()

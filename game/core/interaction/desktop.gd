@@ -115,8 +115,15 @@ func _exit_tree() -> void:
 		walk.eye.fov = 75
 
 
-func _physics_process(delta: float) -> void:
-	advance(delta)
+func _physics_process(_delta: float) -> void:
+	pass
+
+
+# Drive navigation and camera motion at render cadence for tear-free high-Hz
+# motion while honoring tests that pause input via set_physics_process(false).
+func _process(delta: float) -> void:
+	if is_physics_processing():
+		advance(delta)
 
 
 func advance(delta: float) -> void:
