@@ -43,6 +43,27 @@ function wav(bytes = 32_000) {
   return file;
 }
 
+test("disconnect kills a running decoder and prevents another launch", async () => {
+  const controller = new AbortController();
+  const pid = Bun.file(join(dir, "pid"));
+  fakeCli(`
+    await Bun.write(import.meta.dir + '/pid', String(process.pid));
+    await Bun.sleep(2500);
+  `);
+  const pending = transcribeLocal(wav(960_000), controller.signal);
+  const deadline = Date.now() + 1500;
+  while (!(await pid.exists()) && Date.now() < deadline) await Bun.sleep(5);
+  const started = Date.now();
+  controller.abort();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  expect(Date.now() - started).toBeLessThan(1000);
+  const child = Number(await pid.text());
+  expect(child).toBeGreaterThan(0);
+  expect(() => process.kill(child, 0)).toThrow(/ESRCH/);
+  rmSync(join(dir, "whisper-cli"));
+  await expect(transcribeLocal(wav(), controller.signal)).rejects.toMatchObject({ name: "AbortError" });
+});
+
 test("only accepts complete mono 16 kHz PCM16 WAVs up to 30 seconds", async () => {
   const max = 30 * 32_000;
   const malformed = [Buffer.alloc(0), wav(0), wav(1), wav(max + 2), wav().subarray(0, -2)];
