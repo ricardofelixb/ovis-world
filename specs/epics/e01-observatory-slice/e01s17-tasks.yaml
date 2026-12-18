@@ -43,7 +43,7 @@ tasks:
     description: "Agent audio inspection record"
     verify: "tools/review-check.sh review/approvals/e01s17-audio.yaml"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [audio]
