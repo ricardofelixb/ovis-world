@@ -125,11 +125,14 @@ func _layout_directory() -> void:
 		state.pixel_size = 0.071 / 64
 		age.position = Vector3(0.83, -0.05, 0.012)
 		_text(leaf, -0.85, -0.05, 0.056, PAPER)
+		# Even unchanged text needs fitting to the new column widths.
+		for cell: Label3D in [address, agent, source, state, age]:
+			cell.text = ""
 		leaf.remove_meta(&"key")
 
 
 static func _helper(agent: Dictionary) -> bool:
-	return agent.get("helper", false) or agent.get("parentKey") != null and agent.parentKey != ""
+	return agent.get("helper", false) or agent.get("parentKey")
 
 
 func _by_desk(a: String, b: String) -> bool:
@@ -199,7 +202,7 @@ func _update_news(helpers: int, now: int) -> void:
 		_fit(_ticker, story, 1.24)
 	else:
 		_ticker.text = story
-	_ticker.modulate = GOLD.darkened(0.5) if _stale else GOLD
+	_ticker.modulate = GOLD.darkened(0.2 if _directory else 0.5) if _stale else GOLD
 
 
 func _render(animate: bool) -> void:
@@ -241,32 +244,23 @@ func _write_row(leaf: Node3D, agent: Dictionary, n: int) -> bool:
 		state = "NEED YOU"
 	var values: Array[String] = ["▶" if n == _cursor else "%02d" % (n + 1),
 		_short(str(agent.get("label", "")), 10), _short(str(machine.get("name", pc)), 9), state, clock]
-	var changed := false
-	for j in values.size():
-		var label := leaf.get_child(j + 2) as Label3D
-		if label.text != values[j]:
-			_fit(label, values[j], COLUMN_WIDTHS[j])
-			changed = changed or j in [1, 2, 3] # Not the cursor or the clock.
-		var highlight := (j < 2 and n == _cursor) or (j == 3 and state == "NEED YOU")
-		var ink := GOLD if highlight else MINT if j == 3 else PAPER
-		var next_color := ink.darkened(0.52) if _stale or state == "AWAY" else ink
-		if label.modulate != next_color:
-			label.modulate = next_color
-	return changed
+	var name_ink := GOLD if n == _cursor else PAPER
+	var colors: Array[Color] = [name_ink, name_ink, PAPER, GOLD if state == "NEED YOU" else MINT, PAPER]
+	return _write_cells(leaf, values, colors, state == "AWAY")
 
 
-static func _elide(value: String, limit: int) -> String:
+static func _elide(value: String, limit: int, fallback: String = "—") -> String:
 	var text := value.strip_escapes().strip_edges().to_upper()
 	if text.is_empty():
-		return "—"
+		return fallback
 	return text if text.length() <= limit else text.left(limit - 5) + "…" + text.right(4)
 
 
 func _write_directory(leaf: Node3D, key: String, agent: Dictionary, machine: String, state: String, clock: String) -> bool:
 	var place: Vector2i = _locations.get(key, Vector2i.ZERO)
 	var address := "F%02d  D%02d" % [place.x, place.y] if place.x > 0 and place.y > 0 else "—"
-	var project := str(agent.workspaceLabel).strip_escapes().strip_edges() if agent.get("workspaceLabel") else ""
-	var source := "%s / %s" % [_elide(machine, 12), "WORKSPACE" if project.is_empty() else _elide(project, 14)]
+	var project := str(agent.workspaceLabel) if agent.get("workspaceLabel") else ""
+	var source := "%s / %s" % [_elide(machine, 12), _elide(project, 14, "WORKSPACE")]
 	var freshness := str(agent.get("freshness", "live"))
 	if freshness != "live":
 		state = freshness.to_upper()
@@ -278,15 +272,23 @@ func _write_directory(leaf: Node3D, key: String, agent: Dictionary, machine: Str
 	var helper := _helper(agent)
 	var values: Array[String] = [address, _elide(str(agent.get("label", "")), 22), source, state,
 		clock, "HELPER" if helper else "LEAD"]
-	var colors := [GOLD, PAPER, PAPER, GOLD if urgent else MINT, PAPER, MINT if helper else PAPER]
+	var colors: Array[Color] = [GOLD, PAPER, PAPER, GOLD if urgent else MINT, PAPER, MINT if helper else PAPER]
+	return _write_cells(leaf, values, colors, freshness != "live")
+
+
+func _write_cells(leaf: Node3D, values: Array[String], colors: Array[Color], away: bool) -> bool:
+	var widths := DIRECTORY_WIDTHS if _directory else COLUMN_WIDTHS
+	var dim := 0.2 if _directory else 0.52
 	var changed := false
 	for j in values.size():
 		var label := leaf.get_child(j + 2) as Label3D
 		if label.text != values[j]:
-			_fit(label, values[j], DIRECTORY_WIDTHS[j])
-			changed = changed or j != 4 # The clock is silent.
-		var ink: Color = colors[j]
-		label.modulate = ink.darkened(0.42) if _stale or freshness != "live" else ink
+			_fit(label, values[j], widths[j])
+			# Neither clock ticks nor the legacy selection move a flap.
+			changed = changed or (j != 4 and (_directory or j != 0))
+		var ink := colors[j].darkened(dim) if _stale or away else colors[j]
+		if label.modulate != ink:
+			label.modulate = ink
 	return changed
 
 
