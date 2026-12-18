@@ -1,5 +1,9 @@
 extends Node3D
 
+signal cue_played(stem: String, caption: String)
+
+const SessionState = preload("res://core/session.gd")
+const Cast = preload("res://characters/cast/cast.gd")
 const Contract = preload("res://core/world_contract.gd")
 const SOUND_LAYER := 1 << 16
 const Weather = preload("res://worlds/meridian/weather.gd")
@@ -12,6 +16,14 @@ var _city: AudioStreamPlayer3D
 var _train: AudioStreamPlayer3D
 var _thunder: AudioStreamPlayer3D
 var _train_in := randf_range(540, 840)
+var _desk: Vector3
+var _session: SessionState
+var _caption: Callable
+var _previous: Dictionary
+var _bell_after := {}
+var _flips := 0
+var _voices := {}
+var _keys := preload("pane_foley.gd").new()
 
 
 func _source(stem: String, bus: StringName, point: Vector3, db: float, bed := false) -> AudioStreamPlayer3D:
@@ -53,6 +65,7 @@ func _zone(anchor: Node3D, size: Vector3, send: float) -> void:
 
 
 func mount(room: Node3D, weather: Weather, clock: TimeOfDay) -> void:
+	_desk = Contract.find_anchor(room, "desk_slot_*").global_position + Vector3.UP
 	_weather = weather
 	_clock = clock
 	_zone(Contract.find_anchor(room, "sound_zone_lobby"), Vector3(4, 4, 6), 0.26)
@@ -86,3 +99,87 @@ func _process(delta: float) -> void:
 	if _train_in <= 0:
 		_train.play()
 		_train_in = randf_range(540, 840)
+
+
+func bind_events(session: SessionState, board: Node3D, caption: Callable) -> void:
+	_session = session
+	_caption = caption
+	_pool("lift_chime", &"Cues", Vector3(0, 1.7, 5.48), 0)
+	_pool("split_flap", &"Foley", board.global_position, -9, 6)
+	_pool("attention_bell", &"Cues", _desk, 0, 3)
+	_pool("completion_chirp", &"Cues", _desk, 0, 3)
+	for i in range(1, 5):
+		_pool("key_%d" % i, &"Foley", _desk, -12)
+	_previous = session.mirror.agents.duplicate()
+	board.connect("flipped", func() -> void: _flips += 1)
+	session.link.received.connect(on_model_patch)
+	session.link.state_changed.connect(_keys.clear)
+	session.focus_changed.connect(_keys.clear.unbind(1))
+
+
+# Each player has one voice. Separate players let simultaneous row changes
+# start in the same physics tick without overwriting a pending play().
+func _pool(stem: String, bus: StringName, point: Vector3, db: float, count := 1) -> void:
+	var player := _source(stem, bus, point, db)
+	player.area_mask = SOUND_LAYER
+	var pool := [player]
+	for i in count - 1:
+		var copy := player.duplicate() as AudioStreamPlayer3D
+		add_child(copy)
+		pool.append(copy)
+	_voices[stem] = pool
+
+
+func _play(stem: String, text := "") -> void:
+	var pool: Array = _voices[stem]
+	var player: AudioStreamPlayer3D = pool.pop_front()
+	pool.append(player)
+	player.play()
+	if text:
+		_caption.call(text)
+	cue_played.emit(stem, text)
+
+
+func lift_opened() -> void:
+	_play("lift_chime", "[Lift chime]")
+
+
+# Link delivers accepted frames after Mirror and the visible board have updated.
+func on_model_patch(patch: Dictionary) -> void:
+	var link := _session.link
+	var live := link.state == SessionState.Link.State.READY and link.host_state == "connected" and not link.mirror.needs_snapshot
+	var agents := link.mirror.agents
+	if patch.type in ["world.patch", "world.snapshot"]:
+		if live and patch.type == "world.patch":
+			for i in _flips:
+				_play("split_flap", "[board] updated")
+			for key: String in agents:
+				if _previous.has(key):
+					var before: Dictionary = _previous[key]
+					var current: Dictionary = agents[key]
+					_transition(key, before, current)
+		_flips = 0
+		_previous = agents.duplicate()
+	if not live:
+		_keys.clear()
+	elif str(patch.type).begins_with("desk.terminal."):
+		var key := _session.focused_agent_key
+		var agent: Dictionary = agents.get(key, {})
+		if key.is_empty() or key != _session.desk_agent_key or patch.agent_key != key:
+			return
+		if _keys.stroke(patch) and agent.get("attention") == "working" and agent.get("freshness", "live") == "live" and not agent.get("needsYou", false):
+			_play("key_%d" % randi_range(1, 4))
+
+
+func _transition(key: String, before: Dictionary, agent: Dictionary) -> void:
+	if agent.get("freshness", "live") != "live":
+		return
+	var species := StringName(str(agent.get("species", "sheep")))
+	var who := String(species).capitalize() if species in Cast.EYE_DEPTH else "Sheep"
+	if agent.get("needsYou", false):
+		var now := Time.get_ticks_msec()
+		if not before.get("needsYou", false) and now >= _bell_after.get(key, 0):
+			_bell_after[key] = now + 60000
+			_play("attention_bell", "[bell] %s needs you" % who)
+	elif agent.get("attention") == "done" and not agent.get("finishSeen", false) and agent.get("finish") and agent.finish != before.get("finish"):
+		_play("completion_chirp", "[chirp] %s finished" % who)

@@ -28,7 +28,7 @@ func start() -> void:
 	session.link.receive({"v":1, "type":"link.state", "state":"connected"})
 	session.link.receive({"v":1, "type":"world.snapshot", "rev":1, "machines":{}, "agents":{
 		"a":{"key":"a", "label":"A", "attention":"working"},
-		"b":{"key":"b", "label":"B", "attention":"working", "species":"fox"}}})
+		"b":{"key":"b", "label":"B", "attention":"working", "species":"crab"}}})
 
 
 func update(key: String, fields: Dictionary) -> void:

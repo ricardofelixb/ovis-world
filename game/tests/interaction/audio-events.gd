@@ -22,7 +22,7 @@ func _run() -> void:
 	update("a", {"needsYou":true})
 	update("b", {"needsYou":true})
 	assert(events.count("attention_bell") == 2 and events.count("split_flap") == 4)
-	assert("[bell] Fox needs you" in controls.feedback._caption.text)
+	assert("[bell] Crab needs you" in controls.feedback._caption.text)
 	update("b", {"needsYou":false, "attention":"done", "finish":{"turn":1}, "finishSeen":true})
 	assert(not events.has("completion_chirp"))
 	update("a", {"needsYou":false, "attention":"done", "finish":{"turn":1}})

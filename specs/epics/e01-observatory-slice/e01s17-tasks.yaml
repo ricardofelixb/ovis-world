@@ -27,7 +27,7 @@ tasks:
     description: "Real-event sounds and captions"
     verify: "tools/integration.sh audio-events"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [audio]

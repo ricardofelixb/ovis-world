@@ -4,9 +4,9 @@ const Comfort = preload("res://core/settings/comfort.gd")
 const RATE := 22050
 # Carrier, duration and noise fraction for short, quiet foley.
 const CUES := {"oak": [118, 0.17, 0.26], "travertine": [260, 0.12, 0.48],
-	"rug": [74, 0.22, 0.65], "click": [635, 0.06, 0.18], "lift": [330, 1.4, 0], "rain": [0, 2, 1]}
+	"rug": [74, 0.22, 0.65], "click": [635, 0.06, 0.18], "hover": [440, 0.045, 0.04]}
 var _streams: Dictionary[String, AudioStreamWAV] = {}
-var _rain := AudioStreamPlayer.new()
+var _hover := AudioStreamPlayer.new()
 var _player := AudioStreamPlayer.new()
 var _caption := Label.new()
 var _hide := Timer.new()
@@ -21,12 +21,12 @@ func setup(prefs: Comfort) -> void:
 		var duration: float = params[1]
 		var noise: float = params[2]
 		_streams[cue] = _sound(hz, duration, noise)
-	add_child(_rain)
+	add_child(_hover)
+	_hover.bus = &"Foley"
+	_hover.stream = _streams.hover
+	_hover.volume_db = -30
 	add_child(_player)
-	_rain.bus = &"Ambience"
-	_rain.stream = _streams.rain
-	_rain.volume_db = -28
-	_rain.play()
+	_player.bus = &"Foley"
 	_player.volume_db = -16
 	var layer := CanvasLayer.new()
 	add_child(layer)
@@ -46,14 +46,18 @@ func setup(prefs: Comfort) -> void:
 func play(cue: String) -> void:
 	_player.stream = _streams[cue]
 	_player.play()
-	if cue == "lift":
-		_rain.stop()
-		caption("[Lift chime]")
+
+
+func hover() -> void:
+	_hover.play()
 
 
 func caption(text: String) -> void:
 	if _prefs.enabled("captions"):
-		_caption.text = text
+		var lines := _caption.text.split("\n") if not _hide.is_stopped() else PackedStringArray()
+		if not text in lines:
+			lines.append(text)
+		_caption.text = "\n".join(lines.slice(maxi(0, lines.size() - 4)))
 		_caption.add_theme_font_size_override("font_size", _prefs.number("caption_size"))
 		_caption.show()
 		_hide.start(1.4)

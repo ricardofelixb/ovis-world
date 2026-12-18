@@ -123,6 +123,10 @@ func _section(column: VBoxContainer, text: String) -> void:
 
 func _options(column: VBoxContainer) -> void:
 	_section(column, "Comfort and sound")
+	if AudioServer.get_driver_name() == "Dummy":
+		var notice := Label.new()
+		notice.text = "No audio device. Sound is off."
+		column.add_child(notice)
 	for key: String in _comfort.values:
 		if key in _comfort.RANGES:
 			var slider := HSlider.new()
