@@ -14,23 +14,27 @@ async function refusal(response: Response) {
   return typeof body?.error?.message === "string" ? `${unset}: ${body.error.message}` : unset;
 }
 
-async function hosted(host: NonNullable<VoiceConfig["host"]>, wav: Uint8Array, signal: AbortSignal, emit: (field: string, text: string) => void) {
+async function hosted(host: NonNullable<VoiceConfig["host"]>, wav: Uint8Array, signal: AbortSignal) {
   const body = new FormData();
   body.set("audio", new Blob([new Uint8Array(wav)], { type: "audio/wav" }), "take.wav");
-  body.set("mode", "chat");
-  body.set("polish", "1");
+  body.set("mode", "terminal");
+  body.set("polish", "0");
   const response = await host("/api/voice/transcribe", { method: "POST", body, signal });
-  if (!response.ok) return refusal(response);
-  if (!response.body) return failed;
-  let done = false;
+  if (!response.ok) return { error: await refusal(response), text: "" };
+  if (!response.body) throw Error();
+  let text = "";
   function line(raw: string) {
     if (!raw.trim()) return;
     const event: VoiceEvent = JSON.parse(raw);
     if (event.type === "error" || typeof event.text !== "string") throw Error(failed);
-    if (event.type === "done" && event.text.trim()) { done = true; emit("final", event.text); }
-    else if (event.type === "delta" || (event.type === "polished" && done)) emit(event.type, event.text);
+    if (event.type === "polished" && text) return;
+    if (text || (event.type !== "delta" && event.type !== "done")) throw Error();
+    if (event.type === "done") {
+      if (!event.text.trim()) throw Error();
+      text = event.text;
+    }
   }
-  const decoder = new TextDecoder();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
   let pending = "";
   for await (const bytes of response.body) {
     const lines = (pending + decoder.decode(bytes, { stream: true })).split("\n");
@@ -38,7 +42,7 @@ async function hosted(host: NonNullable<VoiceConfig["host"]>, wav: Uint8Array, s
     for (const raw of lines) line(raw);
   }
   line(pending + decoder.decode());
-  return done ? "" : failed;
+  return { error: text ? "" : failed, text };
 }
 
 export async function dictation({ via, host }: VoiceConfig, send: Send, local = offline) {
@@ -55,20 +59,22 @@ export async function dictation({ via, host }: VoiceConfig, send: Send, local = 
   if (canOffline || remote) reason = "";
   let active: AbortController | undefined;
   const cancel = () => { active?.abort(); active = undefined; };
-  async function take(clip_id: number, wav: Uint8Array) {
+  async function take(clip_id: number, wav: Uint8Array, insert: (text: string, signal: AbortSignal) => Promise<boolean>) {
     cancel();
     const controller = active = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(90000)]);
-    const emit = (field: string, text: string) => {
-      if (!signal.aborted) send({ type: "voice.transcript", clip_id, [field]: text });
-    };
-    let error = remote && host ? await hosted(host, wav, signal, emit).catch(() => failed) : reason;
+    let { error, text } = remote && host ? await hosted(host, wav, signal).catch(() => ({ error: failed, text: "" }))
+      : { error: reason, text: "" };
     if (canOffline && (!remote || error) && !signal.aborted) {
       try {
-        const text = await local.transcribeLocal(wav, signal);
+        text = await local.transcribeLocal(wav, signal);
         error = text.trim() ? "" : failed;
-        if (!error) emit("final", text);
       } catch { error = failed; }
+    }
+    // Auto can choose a local transcriber, never a second delivery path.
+    if (!error && !signal.aborted) {
+      try { if (!await insert(text, signal)) error = "Couldn't confirm insertion. Check the terminal."; }
+      catch { error = "Couldn't confirm insertion. Check the terminal."; }
     }
     if (active === controller) {
       active = undefined;
