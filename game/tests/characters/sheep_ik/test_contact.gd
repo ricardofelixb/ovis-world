@@ -35,9 +35,13 @@ func test_solved_landmarks_and_gaze_on_a_rotated_desk() -> void:
 	sheep.input.state = &"working"
 	sheep.input.intensity = 1
 	var worst := 0.0
+	var wrist_min := INF
+	var wrist_max := -INF
 	var start := Time.get_ticks_usec()
 	for i in 240:
 		_step(sheep, rig)
+		wrist_min = minf(wrist_min, hands[0].origin.y)
+		wrist_max = maxf(wrist_max, hands[0].origin.y)
 		for j in 2:
 			var side := 1 - 2 * j
 			var sole := hands[j] * Vector3(-side * 0.0395, -0.0526, 0.0594)
@@ -46,6 +50,7 @@ func test_solved_landmarks_and_gaze_on_a_rotated_desk() -> void:
 	print("Full update incl. modifier flush and samples: ", (Time.get_ticks_usec() - start) / 240.0, " us")
 	print("Key contact max: ", worst, " m")
 	check(worst < 0.005, "Both sole contacts on home keys, max metres: %f" % worst)
+	check(wrist_max - wrist_min >= .017, "visible wrist travel above planted toes: %f m" % (wrist_max - wrist_min))
 	var forward := head
 	var looking := eye
 	sheep.input.user_distance = 2
