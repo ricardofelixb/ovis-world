@@ -1,5 +1,5 @@
 import type { ServerWebSocket } from "bun";
-import type { ClientMessage, MachineRoster, PanePromptResponse, ServerFeature, ServerMessage } from "../../src/ovis/protocol";
+import { sessionBinding, type ClientMessage, type MachineRoster, type PanePromptResponse, type ServerFeature, type ServerMessage } from "../../src/ovis/protocol";
 import { loadScenario, type Scenario, snapshot } from "./scenario";
 import { Terminal } from "./terminal";
 import { speech, transcription } from "./voice";
@@ -22,6 +22,11 @@ export async function startFakeOvis(input: string | Scenario, options: { require
     "conversation-watch", "conversation-watch-detached", "machine-events", "machine-events-notify", "ping"];
   if (scenario.runtime === "pty-cli") features.push("watch");
   let roster = snapshot([], 0);
+  let sendError: string | undefined;
+  function binding(paneId: string) {
+    const pane = roster.panes.find(p => p.pane_id === paneId);
+    return pane && sessionBinding(pane, roster.herdr_lifetime);
+  }
   let now = 0, cursor = 0, connection = 0;
   function machines(): MachineRoster {
     return { machines: [{ id: "local", name: "Observatory", kind: "local", state: "connected", enabled: true, error: null, snapshot: roster }] };
@@ -60,6 +65,8 @@ export async function startFakeOvis(input: string | Scenario, options: { require
         roster = snapshot(step.roster, cursor);
         emit({ type: "session-changed" });
         for (const ws of sockets) notify(ws);
+      } else if ("send_error" in step) {
+        sendError = step.send_error;
       } else if ("prompt" in step) {
         const { pane, question } = step.prompt;
         const id = `card-${cursor}`;
@@ -93,7 +100,12 @@ export async function startFakeOvis(input: string | Scenario, options: { require
         case "GET /api/machines": return Response.json(machines());
         // Ovis a422cfa0d, apps/host/routes/local-routes.ts
         case "GET /api/session":
-        case "GET /api/session/passive": return Response.json({ snapshot: roster });
+        case "GET /api/session/passive": {
+          if (url.searchParams.get("targets") !== "1") return Response.json({ snapshot: roster });
+          const refusals = Object.fromEntries(roster.panes.filter(p => !binding(p.pane_id)).map(p =>
+            [p.pane_id, { code: "unconfirmed", message: "Conversation not confirmed" }]));
+          return Response.json({ snapshot: roster, targets: {}, refusals });
+        }
         // Ovis a422cfa0d, apps/host/panes/prompt.ts
         case "GET /api/pane/prompt": return Response.json(prompts.get(url.searchParams.get("pane_id") ?? "") ?? { prompt: null });
         // Ovis a422cfa0d, apps/host/services/voice.ts and apps/host/fork/services/speech.ts
@@ -132,6 +144,14 @@ export async function startFakeOvis(input: string | Scenario, options: { require
             notify(ws);
             break;
           case "ping": send(ws, { type: "pong", id: frame.id }); break;
+          // Ovis a422cfa0d, apps/host/core/pending-frames.ts and packages/sdk/terminals.ts
+          case "submit": {
+            if (ws.data.terminal?.observe) return ws.data.terminal.receive(frame);
+            const { id, pane_id, expected_target } = frame;
+            const code = !expected_target || expected_target !== binding(pane_id) ? "pending_target_changed" : sendError;
+            send(ws, { type: "submit-result", id, pane_id, ok: !code, code });
+            break;
+          }
           default: ws.data.terminal?.receive(frame);
         }
       },

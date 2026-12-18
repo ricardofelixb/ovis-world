@@ -1,11 +1,12 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { createNativeClient, type HttpTransportOptions } from "@ovis/sdk/core";
+import { createHttpTransport, createNativeClient, isOvisError, type HttpTransportOptions } from "@ovis/sdk/core";
 
 type Environment = Record<string, string | undefined>;
 
 export async function configuredHost(env: Environment = process.env): Promise<HttpTransportOptions> {
-  const dir = env.XDG_CONFIG_HOME || env.APPDATA || join(homedir(), process.platform === "darwin" ? "Library/Application Support" : ".config");
+  const dir = env.XDG_CONFIG_HOME || (process.platform === "win32" && env.APPDATA)
+    || join(homedir(), process.platform === "darwin" ? "Library/Application Support" : ".config");
   const file = Bun.file(join(dir, "ovis-world/config.json"));
   if (!await file.exists()) throw new Error("Ovis URL not configured");
   const { url, token_env } = await file.json();
@@ -22,6 +23,16 @@ export async function configuredHost(env: Environment = process.env): Promise<Ht
   }
 }
 
-export async function connect(machineId = "local", env?: Environment) {
-  return createNativeClient(await configuredHost(env), machineId);
+export async function connect(machineId = "local", env?: Environment, signal?: AbortSignal) {
+  const transport = createHttpTransport(await configuredHost(env));
+  const client = createNativeClient({ transport }, machineId);
+  try {
+    const sessions = await client.sessions.list({ signal });
+    return { state: "connected", client, transport, sessions } as const;
+  } catch (error) {
+    if (isOvisError(error) && (error.kind === "unauthorized" || error.code === "token_required")) {
+      return { state: "Ovis needs a token" } as const;
+    }
+    throw error;
+  }
 }

@@ -35,7 +35,7 @@ tasks:
     description: "Fake Ovis host with scenario timelines"
     verify: "bun test --cwd companion test/fake-ovis"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ovis-integration, testing]
@@ -43,7 +43,7 @@ tasks:
     description: "Real SDK contract against the fake host"
     verify: "bun test --cwd companion test/fake-ovis/sdk-contract.test.ts"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ovis-integration, testing]
