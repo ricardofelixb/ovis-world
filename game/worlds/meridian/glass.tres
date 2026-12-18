@@ -1,0 +1,19 @@
+[gd_resource type="ShaderMaterial" format=3]
+
+[sub_resource type="Shader" id="pane"]
+code = "shader_type spatial;
+render_mode blend_premul_alpha, specular_disabled;
+
+void fragment() {
+    // Keep the probe reflection independent of the transmission tint.
+    float grazing = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 5.0);
+    ALBEDO = vec3(0.003, 0.006, 0.009);
+    SPECULAR = 0.43;
+    ROUGHNESS = 0.035;
+    ALPHA = 0.03 + 0.97 * grazing;
+    PREMUL_ALPHA_FACTOR = 1.0;
+}"
+
+[resource]
+resource_name = "Low iron"
+shader = SubResource("pane")

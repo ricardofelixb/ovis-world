@@ -75,6 +75,8 @@ void fragment() {
 	float det = dot(dx, s);
 	vec3 gradient = dFdx(relief) * s + dFdy(relief) * r;
 	NORMAL = normalize(NORMAL - sign(det) * gradient / max(abs(det), 1e-10));
+	// MSAA can extrapolate pigment below zero at a leaf edge. NaNs spread through glow.
+	pigment = max(pigment, vec3(0.));
 	ALBEDO = OUTPUT_IS_SRGB ? pigment : pow(pigment, vec3(2.2));
 	ROUGHNESS = rough;
 	SPECULAR = .37;

@@ -3,6 +3,15 @@ suites:
   harness:
     - {id: arrival, camera: shot_arrival, time: 23, weather: clear, fixture: empty, resolution: 960x540}
     - {id: desk, camera: shot_reading_room, time: 12, weather: rain, fixture: desk, resolution: 960x540}
+  night-architecture:
+    - {id: lift, camera: shot_lift, time: 23, weather: clear, fixture: empty}
+    - {id: meridian, camera: shot_meridian, time: 23, weather: clear, fixture: empty}
+    - {id: oculus, camera: shot_oculus, time: 23, weather: clear, fixture: empty}
+    - {id: board, camera: shot_board, time: 23, weather: clear, fixture: empty}
+    - {id: reading, camera: shot_reading_room, time: 23, weather: clear, fixture: empty}
+    - {id: niche, camera: shot_niche, time: 23, weather: clear, fixture: empty}
+    - {id: glass, camera: shot_glass, time: 23, weather: clear, fixture: empty}
+    - {id: brass, camera: shot_brass, time: 23, weather: clear, fixture: empty}
   night:
     - {id: arrival, camera: shot_arrival, time: 23, weather: clear, fixture: empty}
     - {id: reading, camera: shot_reading_room, time: 23, weather: clear, fixture: desk}

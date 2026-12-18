@@ -1,0 +1,53 @@
+reviewer: {id: pi-meridian-interior-be83ab, model: gpt-6.3-astra}
+reviewer_kind: agent
+evidence_kind: agent-inspection
+kind: art
+suite: night-architecture
+verdict: approved
+graybox: false
+checklist:
+  all_eight_night_views_high_2560x1440: true
+  no_visible_lightmap_seams: true
+  no_visible_light_leaks: true
+  no_visible_z_fighting: true
+  no_visible_texture_stretching: true
+  clear_lift_to_board_route_and_reading_room_sightline: true
+  repeat_within_rmse_limit: true
+  arrival_p99_within_budget: true
+notes: >-
+  The open cab frames the ring and the board on the same axis. The brass dial repeats
+  in the floor and pendant, with legible grain changes across the oak and walnut.
+  The ceiling reveals carry the eye into the bay; the reading chairs and stacks sit
+  beside, not across, the pool of light reserved for the desk. Warm reflections stay
+  faint against the bridge and cooler towers. The niche keeps the vent slots and
+  individual drive lights distinct without competing with the ring.
+inspected: >-
+  Contact sheet and both native 1280x1440 halves of each 2560x1440 image at 23:00,
+  High, clear, seed 41 on commit 283182d. Checked cab edges, floor contact shadows,
+  oculus spokes and concrete joints, dial, plants, shelving, rack, mullions and inlay.
+  Repeat RMSE 0 for every camera. Separate moving-waterfront arrival run: 600 frames,
+  p95 3.498 ms and p99 4.582 ms on RTX 4090 Vulkan.
+not_inspected: >-
+  Still-image review, not a walkthrough or a temporal flicker test. No live session,
+  future desk, animated lift sequence, daytime, weather variants or other GPU backends.
+evidence:
+  - path: review/baselines/night-architecture/contact.png
+    sha256: a99d5a85e7086fba8d6cecc5bbaa4350ef11a393f9ab83ed80061a8ffb703aae
+  - path: review/baselines/night-architecture/lift.png
+    sha256: d7ca46bffb983bd1d7f638046c583a000c9491a43261d13d6f6f09de5b0555d6
+  - path: review/baselines/night-architecture/meridian.png
+    sha256: fdea32ec471c3b0ff490f4f6b04325146c455623342bb25e3a586fd54a8811ab
+  - path: review/baselines/night-architecture/oculus.png
+    sha256: 2a22690efb1531d3f898a96d77ca16ea1f6c7264f91911ac01a0be3f67144eff
+  - path: review/baselines/night-architecture/board.png
+    sha256: e0aaa80929db539638ec8804d1ccaa3daf6372c7144bb621d786cebdf6bac64e
+  - path: review/baselines/night-architecture/reading.png
+    sha256: 01bebb9f97f74beb6a7d87b9b82df4271664671067ed2625394a85c32287445a
+  - path: review/baselines/night-architecture/niche.png
+    sha256: dc61a1170b38021326687a4ddaacc69460fcd2314241f0f951341b9cb1483959
+  - path: review/baselines/night-architecture/glass.png
+    sha256: 47a2babcf7d86cbebb2cb15967f21e1429f52899fa4475b7b5aedb03e5eebd16
+  - path: review/baselines/night-architecture/brass.png
+    sha256: e1e140275d602c737a072d273c17b979eb888a1aba822f203a22ecbe34f44793
+  - path: review/perf/e01s09-arrival.json
+    sha256: 13664ab2a4f3b49e1722e4b5266fe70665f57a42ca41c05f92f700be5c959cfd

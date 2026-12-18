@@ -1,0 +1,18 @@
+{
+	"backend": "vulkan",
+	"commit": "283182d5e10dd4a39f152f4c89b21b532d2dd3bf",
+	"cpu": "Intel(R) Core(TM) i9-14900KF",
+	"driver": "nvidia 620.85.02",
+	"frames": 600,
+	"gpu": "NVIDIA GeForce RTX 4090",
+	"kernel": "Linux 7.3.6-17-omarchy",
+	"machine": "omarchy",
+	"p50_ms": 2.64,
+	"p95_ms": 3.498,
+	"p99_ms": 4.582,
+	"path": "arrival",
+	"preset": "high",
+	"resolution": "2560x1440",
+	"warnings": [],
+	"world": "meridian"
+}

@@ -9,7 +9,7 @@ script = ExtResource("1_main")
 
 [node name="WorldLoader" type="Node3D" parent="."]
 script = ExtResource("2_world")
-initial_world = &"testbench"
+initial_world = &"meridian"
 
 [node name="Graphics" type="CanvasLayer" parent="."]
 visible = false
