@@ -4,7 +4,7 @@ import type { ClientMessage, ServerMessage } from "../../src/ovis/protocol";
 export type Trace = { socket: string; frame: ClientMessage | ServerMessage };
 
 export function checkFrames(events: Trace[], direct: boolean) {
-  type Grant = { requested?: string; ack?: string; pane?: string; ready?: boolean };
+  type Grant = { requested?: string; ack?: string; pane?: string; attached?: boolean; ready?: boolean };
   const sockets = new Map<string, Grant>();
   const writes: ClientMessage[] = [];
   let attaches = 0;
@@ -16,7 +16,7 @@ export function checkFrames(events: Trace[], direct: boolean) {
         assert(frame.mode === "observe" || (direct && grant.pane === "p1"));
         grant.requested = frame.mode;
         delete grant.ack;
-        grant.ready = false;
+        grant.attached = grant.ready = false;
         break;
       case "role-ack":
         assert.equal(grant.requested, frame.mode);
@@ -28,11 +28,12 @@ export function checkFrames(events: Trace[], direct: boolean) {
           assert(direct && frame.keep_size === true && frame.pane_id === grant.pane);
         } else assert.equal(grant.ack, "observe");
         grant.pane = frame.pane_id;
+        grant.attached = true;
         grant.ready = false;
         attaches++;
         break;
       case "input-ready":
-        grant.ready = frame.ready !== false && grant.pane === frame.pane_id;
+        grant.ready = grant.attached && frame.ready !== false && grant.pane === frame.pane_id;
         break;
       case "output-recovering": case "session-changed": case "pane-moved": case "detach":
         grant.ready = false;

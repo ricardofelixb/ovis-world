@@ -11,7 +11,7 @@ tasks:
     description: "End-to-end scenario acceptance"
     verify: "tools/integration.sh acceptance"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [acceptance, safety, performance]
