@@ -2,16 +2,22 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { startFakeOvis } from "../fake-ovis";
+import { speech } from "../fake-ovis/voice";
 import type { AgentRecord } from "../../src/model";
 
-for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch"]) {
-  test(`${scenario}: authenticated companion, focused prompt and targeted submit log`, async () => {
+async function until(done: () => boolean) {
+  for (let i = 0; i < 300 && !done(); i++) await Bun.sleep(5);
+  expect(done()).toBeTrue();
+}
+
+for (const scenario of ["speech-interrupt", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch"]) {
+  test(`${scenario}: authenticated native input and terminal-bound voice`, async () => {
     const turns: unknown[] = [];
     let cancelled = false;
-    const fake = await startFakeOvis(scenario.startsWith("speech-interrupt") ? "session-switch" : scenario, {
-      conversation: () => ({ source: "codex-rollout", history_id: "orbit", turns }),
-      async speak(req) {
-        const { speech } = await import("../fake-ovis/voice");
+    const fake = await startFakeOvis(scenario === "speech-interrupt" ? "session-switch" : scenario, {
+      manualReceipt: scenario === "send-errors",
+      conversation: () => ({ source: "codex-transcript", history_id: "orbit", turns }),
+      async speak() {
         const bytes = await speech().bytes();
         return new Response(new ReadableStream({
           start(controller) { controller.enqueue(bytes.slice(0, 23)); controller.enqueue(bytes.slice(23)); },
@@ -19,7 +25,7 @@ for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "send-er
         }));
       },
     });
-    const dir = await mkdtemp(`${tmpdir()}/world-send-`);
+    const dir = await mkdtemp(`${tmpdir()}/world-input-`);
     await Bun.write(`${dir}/ovis-world/config.json`, JSON.stringify({ url: fake.url, transcribe_via: "vps" }));
     const child = Bun.spawn([process.execPath, `${import.meta.dir}/../../src/main.ts`], {
       env: { ...process.env, XDG_CONFIG_HOME: dir }, stdout: "pipe", stderr: "inherit",
@@ -41,82 +47,102 @@ for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "send-er
         messages.push(frame);
       };
       async function waitFor(type: string) {
-        for (let i = 0; i < 300; i++) {
-          const frame = messages.find(m => m.type === type);
-          if (frame) { messages.splice(messages.indexOf(frame), 1); return frame; }
-          await Bun.sleep(5);
-        }
-        throw Error(`Missing ${type}`);
+        await until(() => messages.some(m => m.type === type));
+        return messages.splice(messages.findIndex(m => m.type === type), 1)[0]!;
       }
       await waitFor("welcome");
-      for (let i = 0; i < 200 && !row; i++) await Bun.sleep(5);
-      if (!row) throw Error("No roster");
-      const agent = row;
-      const submit = () => fake.log.frames.filter(f => f.type === "submit");
-      if (scenario === "prompt-card") fake.advance(100);
-      send("focus.set", { agent_key: agent.key });
-      const card = await waitFor("card.state");
-      expect(card.agent_key).toBe(agent.key);
-      if (scenario === "unconfirmed-identity") {
-        expect(agent).toMatchObject({ label: "Terminal", target: null, capabilities: { send: false } });
-        expect(card.reason).toBe("Conversation not confirmed");
-      } else if (scenario === "prompt-card") {
-        expect(card).toMatchObject({ question: "Which constellation should we chart?", options: ["Orion"], reason: "Answer in Ovis" });
-      } else {
-        expect(card.reason).toBe("");
-        const audio = await Bun.file(import.meta.dir + "/../voice/ready.wav").bytes();
+      await until(() => !!row?.capabilities.dictate);
+      const agent_key = row!.key;
+      const writes = () => fake.log.frames.filter(f => ["submit", "input", "keys", "insert"].includes(f.type));
+      const uploads = () => fake.log.requests.filter(r => r.includes("/api/voice/transcribe"));
+      const audio = await Bun.file(import.meta.dir + "/../voice/ready.wav").bytes();
+      const clip = (id: number) => {
         const packet = Buffer.alloc(16 + audio.length);
-        packet.writeUInt32LE(1); packet.writeUInt32LE(9, 4); packet.writeUInt32LE(1, 12); packet.set(audio, 16);
+        packet.writeUInt32LE(1); packet.writeUInt32LE(id, 4); packet.writeUInt32LE(1, 12); packet.set(audio, 16);
         ws.send(packet);
-        expect(await waitFor("voice.end")).toMatchObject({ clip_id: 9, error: "" });
-        expect(messages.some(m => m.final === "Chart the southern sky")).toBeTrue();
-      }
-      expect(submit()).toBeEmpty();
-      const confirm = (confirm_id: string) => send("send.confirmed", { agent_key: agent.key, target_binding: agent.target?.binding ?? "invalid", text: "Chart the southern sky", confirm_id });
-      if (scenario.startsWith("speech-interrupt")) {
-        send("send.confirmed", { agent_key: agent.key, target_binding: agent.target!.binding, text: "Sky?", confirm_id: "ask", speak: true });
-        const pending = scenario.endsWith("pending");
-        if (pending) send("speech.stop", { agent_key: agent.key });
-        expect(await waitFor("action.result")).toMatchObject({ outcome: "sent" });
+      };
+      if (scenario === "prompt-card") fake.advance(100);
+      send("focus.set", { agent_key });
+      await until(() => fake.log.frames.some(f => f.type === "pty-ack"));
+      expect(fake.log.frames.some(f => f.type === "role" && f.mode === "interact")).toBeFalse();
+      send("terminal.begin", { agent_key });
+      const state = await waitFor("terminal.state");
+      expect(state).toMatchObject({ agent_key, ready: true, input_id: expect.any(String) });
+      const grant = { agent_key, input_id: state.input_id };
+      const key = (key: string, text = "", shift = false, speak = false) =>
+        send("terminal.key", { ...grant, key, text, shift, speak, alt: false, ctrl: false });
+      const begin = (clip_id: number) => send("voice.begin", { ...grant, clip_id });
+      const refused = async (clip_id: number) => {
+        clip(clip_id);
+        expect(await waitFor("voice.end")).toMatchObject({ clip_id, error: expect.stringMatching(/.+/) });
+      };
+      if (scenario === "prompt-card") {
+        await until(() => !!row?.pendingPrompt);
+        begin(1); await refused(1);
+        expect(messages.some(m => JSON.stringify(m).includes("constellation"))).toBeFalse();
+        expect(writes()).toBeEmpty();
+        expect(uploads()).toBeEmpty();
+      } else if (scenario === "session-switch") {
+        begin(1);
+        send("heartbeat", { id: "latched" });
+        await until(() => messages.some(m => m.id === "latched"));
+        fake.advance(100);
+        expect(await waitFor("terminal.state")).toMatchObject({ ready: false, input_id: "" });
+        await refused(1);
+        key("Enter");
+        expect(uploads()).toBeEmpty();
+        expect(writes()).toBeEmpty();
+      } else if (scenario === "unconfirmed-identity") {
+        expect(row!.target).toBeNull();
+        await refused(1);
+        begin(2); send("voice.cancel"); await refused(2);
+        send("voice.begin", { ...grant, clip_id: 3, input_id: "stale" }); await refused(3);
+        begin(4); await refused(5);
+        expect(uploads()).toBeEmpty();
+        begin(6); clip(6);
+        expect(await waitFor("voice.end")).toMatchObject({ clip_id: 6, error: "" });
+        await refused(6);
+        begin(6); await refused(6);
+        expect(uploads()).toHaveLength(1);
+        expect(writes()).toMatchObject([{ type: "insert", pane_id: "p1", text: "Chart the southern sky" }]);
+        key("", "星"); key("Enter", "", true); key("Enter");
+        await until(() => writes().length === 4);
+        expect(writes().slice(1)).toMatchObject(["星", "\x1b\r", "\r"].map(text => ({ type: "input", text })));
+        begin(7); send("focus.set", { agent_key: null }); await refused(7);
+        expect(uploads()).toHaveLength(1);
+      } else if (scenario === "send-errors") {
+        begin(1); clip(1);
+        await until(() => writes().length === 1);
+        const insert = writes()[0]!;
+        if (insert.type !== "insert") throw Error("Not an insert");
+        fake.emit({ type: "insert-result", pane_id: "p1", id: insert.id, ok: false, message: "private" });
+        expect(await waitFor("voice.end")).toMatchObject({ clip_id: 1, error: expect.stringContaining("terminal") });
+        key("Enter", "", false, true);
+        await until(() => writes().length === 2);
+        const enter = writes()[1]!;
+        if (enter.type !== "input") throw Error("Not a key");
+        fake.emit({ type: "input-result", pane_id: "p1", id: enter.id!, ok: false });
+        expect(await waitFor("terminal.state")).toMatchObject({ ready: false });
+        expect(writes()).toHaveLength(2);
+        expect(fake.log.requests.some(r => r.includes("/api/speech"))).toBeFalse();
+      } else {
+        key("", "Sky?");
+        await until(() => fake.log.requests.some(r => r.includes("/api/pane/conversation")));
+        await Bun.sleep(25);
+        key("Enter", "", false, true);
+        await until(() => writes().length === 2);
         turns.push({ role: "user", ts: "1", parts: [{ kind: "text", text: "Sky?" }] },
           { role: "assistant", ts: "2", parts: [{ kind: "text", text: "First. Never requested." }] });
-        if (pending) {
-          await Bun.sleep(350);
-          expect(submit()).toHaveLength(1);
-          expect(fake.log.requests.filter(r => r.includes("/api/speech"))).toBeEmpty();
-          send("bye");
-          expect(await child.exited).toBe(0);
-          return;
-        }
-        expect(await waitFor("voice.reply.text")).toMatchObject({ confirm_id: "ask", text: "First." });
+        expect(await waitFor("voice.reply.text")).toMatchObject({ confirm_id: grant.input_id, text: "First." });
         await waitFor("speech.chunk");
-        const after = fake.log.frames.length;
-        send("speech.stop", { agent_key: agent.key });
-        for (let i = 0; !cancelled && i < 100; i++) await Bun.sleep(10);
-        expect(cancelled).toBeTrue();
+        send("speech.stop", { agent_key });
+        await until(() => cancelled);
         expect(fake.log.requests.filter(r => r.includes("/api/speech"))).toHaveLength(1);
-        expect(submit()).toHaveLength(1);
-        expect(fake.log.frames.slice(after).filter(f => /keys|input|interrupt|submit|send/.test(f.type))).toBeEmpty();
+        expect(writes()).toHaveLength(2);
         expect(messages.filter(f => f.type === "voice.reply.text")).toBeEmpty();
-        send("bye");
-        expect(await child.exited).toBe(0);
-        return;
       }
-      const outcomes = scenario === "send-errors" ? ["withdrawn", "withdrawn", "unknown", "unknown"] : scenario === "session-switch" ? ["sent", "withdrawn"] : ["withdrawn"];
-      let attempts = 0;
-      for (const [index, outcome] of outcomes.entries()) {
-        if (index) fake.advance(100);
-        if (index === 3) fake.dropSubmit();
-        const start = performance.now();
-        confirm(String(index)); confirm(String(index));
-        const result = await waitFor("action.result");
-        expect(result).toMatchObject({ outcome, confirm_id: String(index) });
-        if (outcome === "unknown") expect(result.message).toBe("Outcome unknown, look at the terminal");
-        expect(performance.now() - start).toBeLessThan(300);
-        if (scenario === "send-errors" || outcome === "sent") attempts++;
-        expect(submit()).toHaveLength(attempts);
-        for (const frame of submit()) expect(frame.expected_target).toBe(agent.target!.binding);
-      }
+      expect(messages.some(m => m.type === "voice.transcript" || JSON.stringify(m).includes("Chart the southern sky"))).toBeFalse();
+      expect(fake.log.frames.some(f => f.type === "submit" || f.type === "take-over")).toBeFalse();
       send("bye");
       expect(await child.exited).toBe(0);
     } finally {

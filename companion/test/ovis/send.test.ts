@@ -1,9 +1,7 @@
 import { expect, test } from "bun:test";
+import { createHttpTransport, createNativeClient } from "@ovis/sdk/core";
 import { emptyWorld, reduce } from "../../src/model";
-import { connect } from "../../src/ovis/connect";
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { confirmedSender } from "../../src/ovis/send";
+import { focusedTerminal } from "../../src/terminal/focus";
 import { startFakeOvis } from "../fake-ovis";
 import { machine, row } from "../model/roster";
 
@@ -25,75 +23,36 @@ test("verified selections need neither a conversation ID nor a path, and change 
   }
 });
 
-test("a held input and a lost drive grant both block a card, even if the roster still allows sending", async () => {
+test("an existing grant cannot insert past held input, lost drive, a shell or an unseen selection change", async () => {
   const host = await startFakeOvis("session-switch");
+  let changed = "";
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (changed === "held" && url.pathname === "/api/pane/prompt") return Response.json({ prompt: null, restored: "private" });
+    if (changed === "role" && url.pathname === "/api/health") return Response.json({ auth: { authenticated: true, role: "observe" } });
+    const response = await fetch(input, init);
+    if (!changed || !url.pathname.startsWith("/api/session")) return response;
+    const body = await response.json() as { snapshot: { panes: Record<string, unknown>[] } };
+    const pane = body.snapshot.panes[0]!;
+    if (changed === "shell") pane.agent = null;
+    if (changed === "terminal") pane.terminal_id = "replacement";
+    if (changed === "selection") Object.assign(pane.agent_session!, { selection: "replacement" });
+    return Response.json(body);
+  }, { preconnect: fetch.preconnect });
+  const config = { url: host.url, fetchImpl };
+  const terminal = focusedTerminal(config, () => {}, () => false);
   try {
-    let held = true;
-    const fetchImpl = Object.assign((input: Parameters<typeof fetch>[0], init?: RequestInit) => {
-      const url = new URL(input instanceof Request ? input.url : String(input));
-      if (held && url.pathname === "/api/pane/prompt") return Promise.resolve(Response.json({ prompt: null, restored: "private" }));
-      if (!held && url.pathname === "/api/health") return Promise.resolve(Response.json({ auth: { authenticated: true, role: "observe" } }));
-      return fetch(input, init);
-    }, { preconnect: fetch.preconnect });
-    const sender = confirmedSender({ url: host.url, fetchImpl }, new AbortController().signal);
-    const dir = await mkdtemp(`${tmpdir()}/held-`);
-    try {
-      await Bun.write(`${dir}/ovis-world/config.json`, JSON.stringify({ url: host.url }));
-      const live = await connect("local", { XDG_CONFIG_HOME: dir });
-      if (live.state !== "connected") throw Error(live.state);
-      const agent = project(live.sessions[0]!);
-      for (const reason of ["Not sent: send or discard the held input first.", "Read-only access"]) {
-        const result = await sender.confirm({ type: "send.confirmed", agent_key: agent.key, text: "Draft", confirm_id: crypto.randomUUID(),
-          target_binding: agent.target!.binding }, () => agent);
-        expect(result).toMatchObject({ outcome: "refused", message: reason });
-        expect(await sender.card(agent, AbortSignal.timeout(1000))).toMatchObject({ reason });
-        held = false;
-      }
-      expect(host.log.frames).toBeEmpty();
-    } finally { await rm(dir, { recursive: true }); }
-  } finally { await host.close(); }
+    const sessions = await createNativeClient({ transport: createHttpTransport(config) }, "local").sessions.list();
+    const world = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [machine([row(sessions[0]!)])] }).model;
+    const agent_key = Object.keys(world.agents)[0]!;
+    terminal(world, agent_key);
+    terminal.action({ type: "terminal.begin", agent_key });
+    for (let i = 0; i < 200 && !terminal.inputId(agent_key); i++) await Bun.sleep(5);
+    const id = terminal.inputId(agent_key)!;
+    expect(id).toBeTruthy();
+    for (changed of ["held", "role", "shell", "terminal", "selection"]) {
+      expect(await terminal.insert(agent_key, id, "Text", AbortSignal.timeout(1000)), changed).toBeFalse();
+    }
+    expect(host.log.frames.filter(f => f.type === "insert" || f.type === "input")).toBeEmpty();
+  } finally { terminal(emptyWorld(), null); await host.close(); }
 });
-
-for (const scenario of ["session-switch", "send-errors", "prompt-card", "unconfirmed-identity"]) {
-  test(`${scenario}: recheck the live selection and prompt, submit at most once per confirmation`, async () => {
-    const host = await startFakeOvis(scenario);
-    const dir = await mkdtemp(`${tmpdir()}/send-`);
-    try {
-      const sender = confirmedSender({ url: host.url }, new AbortController().signal);
-      await Bun.write(`${dir}/ovis-world/config.json`, JSON.stringify({ url: host.url }));
-      const live = await connect("local", { XDG_CONFIG_HOME: dir });
-      if (live.state !== "connected") throw Error(live.state);
-      let agent = project(live.sessions[0]!);
-      const confirm = (confirm_id: string) => sender.confirm({ type: "send.confirmed", agent_key: agent.key,
-        confirm_id, target_binding: agent.target?.binding ?? "fake", text: "Map the sky" }, () => agent);
-      const attempts = () => host.log.frames.filter(f => f.type === "submit");
-      expect(attempts()).toBeEmpty();
-      if (scenario === "session-switch") {
-        const original = agent;
-        for (const change of [{ terminalId: "old" }, { parentKey: "parent" }, { freshness: "stale" as const }, { pendingPrompt: true }]) {
-          agent = { ...original, ...change };
-          expect((await confirm(crypto.randomUUID()))?.outcome).not.toBe("sent");
-        }
-        agent = original;
-        expect(attempts()).toBeEmpty();
-        const results = await Promise.all([confirm("one"), confirm("one")]);
-        expect(results[0]?.outcome).toBe("sent");
-        expect(attempts()).toHaveLength(1);
-        host.advance(100);
-        expect(await confirm("two")).toMatchObject({ outcome: "withdrawn", message: "Session changed. Not sent." });
-        expect(attempts()).toHaveLength(1);
-      } else if (scenario === "send-errors") {
-        for (const outcome of ["withdrawn", "withdrawn", "unknown"]) {
-          expect((await confirm(crypto.randomUUID()))?.outcome).toBe(outcome);
-          host.advance(100);
-        }
-        expect(attempts()).toHaveLength(3);
-      } else {
-        host.advance(100);
-        expect((await confirm("one"))?.outcome).not.toBe("sent");
-        expect(attempts()).toBeEmpty();
-      }
-      for (const frame of attempts()) expect(frame.expected_target).toBe(agent.target!.binding);
-    } finally { await host.close(); await rm(dir, { recursive: true }); }
-  });
-}
