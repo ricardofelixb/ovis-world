@@ -23,7 +23,7 @@ export function availableLocal(): boolean {
   return installation() !== null;
 }
 
-const maxPCM = 30 * 16_000 * 2;
+const maxPCM = 60 * 16_000 * 2;
 
 function isMonoPCM(fmt: Buffer): boolean {
   return fmt.length === 16 && fmt.readUInt16LE(0) === 1 && fmt.readUInt16LE(2) === 1 &&
