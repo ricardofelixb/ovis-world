@@ -17,6 +17,7 @@ class Station:
 	var desk: Node3D
 	var cues := preload("desk_cues.gd").new()
 	var team: Team
+	var screen: Idle
 	var key := ""
 
 var stations: Array[Station] = []
@@ -52,6 +53,7 @@ func mount(session: SessionState, room: Node3D, path := "user://seating.json") -
 			station.desk = HERO.instantiate() as Node3D
 			slot.add_child(station.desk)
 		station.cues.mount(station.desk)
+		station.screen = station.desk.get_node("Terminal/Idle") as Idle
 		station.team = Team.new()
 		station.desk.add_child(station.team)
 	WorldContract.find_anchor(room, "rack").add_child(rack)
@@ -155,7 +157,11 @@ func _refresh() -> void:
 
 
 func _update_board() -> void:
-	board.update(_session.mirror.agents, _session.mirror.machines, needs_you, _helpers, stale, roundi(Time.get_unix_time_from_system() * 1000))
+	var now := roundi(Time.get_unix_time_from_system() * 1000)
+	board.update(_session.mirror.agents, _session.mirror.machines, needs_you, _helpers, stale, now)
+	for station in stations:
+		if station.screen:
+			station.screen.refresh_age(now)
 	_next_age = Time.get_ticks_msec() + 5000
 
 
@@ -173,11 +179,11 @@ func _labels() -> void:
 					continue
 				var agent: Dictionary = _session.mirror.agents[key]
 				# An unconfirmed terminal may lack a name that a room-mate supplies.
-				var nameplate := str(agent.workspaceLabel).strip_escapes().strip_edges() if agent.get("workspaceLabel") else ""
+				var nameplate := Idle.display_name(agent.get("workspaceLabel"), agent)
 				project = Board._elide(nameplate, 18, "WORKSPACE")
 				var pc := str(agent.get("machineId", ""))
 				var source: Dictionary = _session.mirror.machines.get(pc, {})
-				machine = Board._elide(str(source.get("name", pc)), 12, "MACHINE")
+				machine = Board._elide(Idle.display_name(source.get("name"), agent), 12, "MACHINE")
 				if not nameplate.is_empty():
 					break
 			var title := "%s · %s" % [ROOMS[i], project]
@@ -189,8 +195,7 @@ func _labels() -> void:
 			var detail := "F%02d   /   %02d – %02d   ·   %s" % [number, start, start + 3, machine]
 			board._fit(sign.get_node("Address") as Label3D, detail, 2.32)
 			for n in range(start, start + Seating.ROOM):
-				var idle := stations[n - 1].desk.get_node("Terminal/Idle") as Idle
-				idle.display(project, "%s   /   F%02d   D%02d   /   %s" % [ROOMS[i], number, n, machine])
+				stations[n - 1].screen.display(project, machine, "F%02d / D%02d" % [number, n])
 		floors.append(labels)
 
 
@@ -208,8 +213,13 @@ func _render() -> void:
 			station.cues.output(0, Color.BLACK)
 		if station.team:
 			var members: Array[Dictionary] = []
+			var active := 0
 			for helper in seating.helpers(station.key):
-				members.append(agents[helper])
+				var member: Dictionary = agents[helper]
+				members.append(member)
+				if member.get("attention") == "working" and not member.get("needsYou", false) and not member.get("pendingPrompt", false):
+					active += 1
+			station.screen.show_agent(lead, active, stale)
 			station.team.apply(current_floor, i + 1, lead, members, selected, stale, _session.reduced_motion)
 	changed.emit()
 

@@ -13,7 +13,6 @@ var _desk: Node3D
 var _pulse: Tween
 var _vapour: CPUParticles3D
 var _spill: OmniLight3D
-var _card: Label
 var _species: StringName
 var _last := {}
 var _celebrated := {}
@@ -23,7 +22,6 @@ func mount(desk: Node3D) -> void:
 	_desk = desk
 	_vapour = CPUParticles3D.new()
 	_spill = OmniLight3D.new()
-	_card = Label.new()
 	var mat := StandardMaterial3D.new()
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.albedo_color = Color(1, 0.95, 0.9, 0.13)
@@ -42,13 +40,6 @@ func mount(desk: Node3D) -> void:
 	_spill.omni_range = 0.95
 	_spill.visible = false
 	desk.get_node("monitor_surface").add_child(_spill)
-	_card.position = Vector2(96, 965)
-	_card.add_theme_font_size_override("font_size", 46)
-	_card.add_theme_color_override("font_color", Color("ffedcc"))
-	var paper := StyleBoxFlat.new()
-	paper.bg_color = Color("102328")
-	_card.add_theme_stylebox_override("normal", paper)
-	desk.get_node("Terminal/Idle").add_child(_card)
 
 
 func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
@@ -68,12 +59,6 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	_last = agent
 	if not _desk:
 		return
-	var label := preload("operations_board.gd").agent_label(agent).left(14)
-	var word := "RECONNECTING" if stale else "AWAY" if inactive else "NEED YOU" if raised else status.to_upper()
-	var card := "Vacant" if agent.is_empty() else "%s   /   %s" % [label, word]
-	if _card.text != card:
-		_card.text = card
-		(_desk.get_node("Terminal") as SubViewport).render_target_update_mode = SubViewport.UPDATE_ONCE
 	_vapour.visible = steam
 	_vapour.emitting = steam and not reduced
 	# The brass arm rests horizontally about the authored pivot.

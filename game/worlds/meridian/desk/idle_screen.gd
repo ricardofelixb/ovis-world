@@ -1,42 +1,142 @@
 extends Node2D
 
+const Board = preload("res://core/presentation/operations_board.gd")
+const INK := Color("0b2026")
+const RULE := Color("426469")
+const AMBER := Color("ffad51")
+
 var project := "Vacant"
+var machine := ""
 var address := "Meridian"
+var agent_name := "VACANT"
+var status := ""
+var alert := ""
+var age := ""
+var active := 0
+var _changed_at := 0
 
 
-func display(title: String, detail: String) -> void:
-	if project == title and address == detail:
+# Use display fields only. Reject paths and identity fallbacks before elision.
+static func display_name(value: Variant, agent: Dictionary) -> String:
+	if not value is String:
+		return ""
+	var text := str(value).strip_edges()
+	if text.is_empty() or text != text.strip_escapes() or "/" in text or "\\" in text or ":" in text or "=" in text:
+		return ""
+	for field: String in ["key", "workspaceId", "machineId", "paneId", "terminalId"]:
+		if text == agent.get(field):
+			return ""
+	return text
+
+
+func display(title: String, source: String, detail: String) -> void:
+	if project == title and machine == source and address == detail:
 		return
 	project = title
+	machine = source
 	address = detail
+	_repaint()
+
+
+func show_agent(agent: Dictionary, helpers: int, stale: bool) -> void:
+	var label := display_name(agent.get("label"), agent)
+	var title := Board.agent_label({
+		"label": "" if label.to_lower() in ["terminal", "agent"] else label,
+		"agentKind": display_name(agent.get("agentKind"), agent),
+	})
+	title = "VACANT" if agent.is_empty() else Board._elide(title, 18, "AGENT")
+	var state := str(agent.get("attention", "unknown"))
+	var notice := ""
+	_changed_at = 0
+	if agent.is_empty():
+		state = ""
+	elif stale or agent.get("freshness", "live") != "live":
+		state = "RECONNECTING" if stale else "AWAY"
+		helpers = 0
+	else:
+		if agent.get("pendingPrompt", false):
+			notice = "APPROVAL PENDING"
+		elif agent.get("needsYou", false) or state == "blocked":
+			notice = "NEEDS INPUT"
+		# The clock dates the reported status, never the separate approval notice.
+		if state not in ["working", "blocked", "waiting", "idle", "done", "failed"]:
+			state = "unknown"
+		elif agent.get("changedAt") is int or agent.get("changedAt") is float:
+			_changed_at = agent.changedAt
+		state = state.to_upper()
+	refresh_age(roundi(Time.get_unix_time_from_system() * 1000))
+	if agent_name == title and status == state and alert == notice and active == helpers:
+		return
+	agent_name = title
+	status = state
+	alert = notice
+	active = helpers
+	_repaint()
+
+
+func refresh_age(now: int) -> void:
+	var elapsed := ""
+	# Ignore unset, seconds-scale and future timestamps.
+	if _changed_at >= 1_000_000_000_000 and _changed_at <= now:
+		var minutes := floori((now - _changed_at) / 60000.0)
+		if minutes >= 1440:
+			elapsed = "%dd %dh" % [floori(minutes / 1440.0), floori(minutes / 60.0) % 24]
+		elif minutes >= 60:
+			elapsed = "%dh %02dm" % [floori(minutes / 60.0), minutes % 60]
+		else:
+			elapsed = "%dm" % minutes if minutes else "<1m"
+	if age != elapsed:
+		age = elapsed
+		_repaint()
+
+
+func _repaint() -> void:
 	queue_redraw()
 	(get_parent() as SubViewport).render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
-# Local idle card. The terminal can replace the contents of the same viewport.
-func _draw() -> void:
-	var paper := Color("ffedcc")
-	var gold := Color("efae66")
-	var grid := Color("345157")
+func _line(text: String, x: int, baseline: int, width: int, size: int, color: Color, right := false) -> void:
 	var font := ThemeDB.fallback_font
-	draw_rect(Rect2(0, 0, 1920, 1080), Color("102328"))
-	for i in range(120, 1820, 80):
-		for j in range(220, 890, 80):
-			draw_circle(Vector2(i, j), 2, grid)
-	for y: int in [154, 926]:
-		draw_line(Vector2(96, y), Vector2(1824, y), grid, 3)
-	draw_string(font, Vector2(96, 102), "M E R I D I A N", 0, -1, 36, gold)
-	draw_string(font, Vector2(1570, 102), "O B S E R V A T O R Y", 0, -1, 24, paper)
-	var width := font.get_string_size(project, HORIZONTAL_ALIGNMENT_LEFT, -1, 114).x
-	draw_string(font, Vector2(96, 503), project, 0, -1, mini(114, floori(108000 / maxf(width, 1))), paper)
-	draw_string(font, Vector2(102, 610), address, 0, 1000, 38, gold)
-	_draw_rosette(Vector2(1430, 540), gold, grid, paper)
+	var measured := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var fit := mini(size, floori(size * width / maxf(1, measured)))
+	var align := HORIZONTAL_ALIGNMENT_RIGHT if right else HORIZONTAL_ALIGNMENT_LEFT
+	draw_string(font, Vector2(x, baseline), text, align, width, fit, color)
 
 
-func _draw_rosette(centre: Vector2, gold: Color, grid: Color, paper: Color) -> void:
-	draw_arc(centre, 305, 0, TAU, 180, grid, 2, true)
-	for i in 16:
-		var radius := Vector2.RIGHT.rotated(TAU * i / 16)
-		draw_line(centre + radius * 280, centre + radius * 326, gold, 3, true)
-		draw_arc(centre + radius * 120, 154, 0, TAU, 128, gold, 2, true)
-	draw_circle(centre, 22, paper)
+func _draw() -> void:
+	var offline := status in ["RECONNECTING", "AWAY"]
+	var accent := AMBER if alert or status == "FAILED" else Board.MINT if status == "WORKING" else Board.GOLD
+	if offline:
+		accent = Color("a9c1cb")
+	draw_rect(Rect2(0, 0, 1920, 1080), INK)
+	_rosette(Vector2(153, 117), 75, accent)
+	_line(alert if alert else "M E R I D I A N", 268, 154, 930, 98 if alert else 78, accent)
+	_line(address, 1210, 154, 620, 101, Board.PAPER, true)
+	draw_line(Vector2(88, 225), Vector2(1832, 225), RULE, 7)
+	if not status:
+		_rosette(Vector2(1470, 624), 319, RULE)
+		_line(agent_name, 80, 650, 1050, 214, Board.PAPER)
+		if machine:
+			_line(project, 88, 830, 1040, 113, Board.GOLD)
+			_line(machine, 88, 984, 1040, 97, Board.PAPER)
+		return
+	_line(agent_name, 75, 459, 1760, 228, Board.PAPER)
+	draw_rect(Rect2(80, 526, 1760, 202), accent)
+	_line(status, 119, 680, 1110 if age else 1670, 154, INK)
+	if age:
+		_line(age, 1240, 680, 556, 147, INK, true)
+	_line(project, 84, 884, 1120, 126, Board.PAPER)
+	_line(machine, 88, 1016, 1120, 104, Board.GOLD)
+	if not offline:
+		draw_line(Vector2(1240, 790), Vector2(1240, 1016), RULE, 7)
+		_line("%d ACTIVE" % active, 1280, 881, 553, 114, Board.MINT if active else Board.PAPER, true)
+		_line("HELPER" if active == 1 else "HELPERS", 1280, 1016, 553, 102, Board.PAPER, true)
+
+
+func _rosette(centre: Vector2, radius: float, color: Color) -> void:
+	draw_arc(centre, radius, 0, TAU, 96, color, 5, true)
+	for i in 12:
+		var spoke := Vector2.RIGHT.rotated(TAU * i / 12) * radius
+		draw_line(centre + spoke * .94, centre + spoke * 1.10, color, 5, true)
+		draw_arc(centre + spoke * .4, radius * .5, 0, TAU, 48, color, 4, true)
+	draw_circle(centre, radius * .09, Board.PAPER)
