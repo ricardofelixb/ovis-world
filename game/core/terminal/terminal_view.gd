@@ -8,6 +8,8 @@ const INK := Color("e1e9ed")
 const MAX_FOOTER_ROWS := 8
 const MIN_GAP_ROWS := 8
 
+var paper: Color:
+	get: return _background.color
 var grid_size := Vector2i.ZERO
 # Cap magnification on small PTYs and leave side bearings on wide ones.
 # Only the native grid sets the pitch, never the length of a painted line.
@@ -130,6 +132,7 @@ func _clear_grid(keep_framing := false) -> void:
 		line.free()
 	_lines.clear()
 	_notice.text = ""
+	_background.color = PAPER
 	grid_size = Vector2i.ZERO
 	cursor = {}
 	if not keep_framing:
@@ -145,7 +148,7 @@ func _clear_grid(keep_framing := false) -> void:
 # Pure helper safe to call on WorkerThreadPool. Compiles a row of cell dicts
 # into run-length merged draw arrays so the main thread never iterates or frees
 # thousands of per-cell Dictionaries.
-static func compile_row(cells: Array) -> CompiledRow:
+static func compile_row(cells: Array, ink := INK, background := PAPER) -> CompiledRow:
 	var out := CompiledRow.new()
 	var n := cells.size()
 	var bg_x := PackedInt32Array()
@@ -172,14 +175,14 @@ static func compile_row(cells: Array) -> CompiledRow:
 
 	var cur_bg_x := -1
 	var cur_bg_end := -1
-	var cur_bg_c := PAPER
+	var cur_bg_c := background
 	var cur_ul_x := -1
 	var cur_ul_end := -1
-	var cur_ul_c := INK
+	var cur_ul_c := ink
 	var cur_tx_x := -1
 	var cur_tx_end := -1
 	var cur_tx_s := ""
-	var cur_tx_c := INK
+	var cur_tx_c := ink
 	var cur_tx_f := -1
 
 	for x in n:
@@ -194,11 +197,11 @@ static func compile_row(cells: Array) -> CompiledRow:
 		var bg_val: Variant = c.bg
 		# Fast path for completely default blank cells (most of a terminal line).
 		if flags == 0 and fg_val == null and bg_val == null and (raw_text.is_empty() or raw_text == " "):
-			cell_fg[x] = INK
-			cell_bg[x] = PAPER
+			cell_fg[x] = ink
+			cell_bg[x] = background
 			continue
-		var fg := _hex_color(fg_val, INK)
-		var bg := _hex_color(bg_val, PAPER)
+		var fg := _hex_color(fg_val, ink)
+		var bg := _hex_color(bg_val, background)
 		if flags & 16:
 			var swap := fg
 			fg = bg
@@ -210,7 +213,7 @@ static func compile_row(cells: Array) -> CompiledRow:
 		cell_bg[x] = bg
 		cell_flags[x] = flags
 
-		if bg != PAPER:
+		if bg != background:
 			if cur_bg_x >= 0 and x == cur_bg_end and bg == cur_bg_c:
 				cur_bg_end = x + width
 			else:
@@ -295,6 +298,10 @@ static func compile_row(cells: Array) -> CompiledRow:
 
 
 static func compile_frame(frame: Dictionary) -> void:
+	# Workers can finish out of order. Resolve each patch from its own header.
+	var defaults: Dictionary = frame.get("defaults", {})
+	var ink := _hex_color(defaults.get("fg"), INK)
+	var background := _hex_color(defaults.get("bg"), PAPER)
 	var kind: String = str(frame.get("type", ""))
 	if kind == "desk.terminal.grid":
 		var raw_cells: Variant = frame.get("cells")
@@ -306,7 +313,7 @@ static func compile_frame(frame: Dictionary) -> void:
 		var compiled: Array[CompiledRow] = []
 		compiled.resize(rows)
 		for y in rows:
-			compiled[y] = compile_row(cells.slice(y * cols, (y + 1) * cols))
+			compiled[y] = compile_row(cells.slice(y * cols, (y + 1) * cols), ink, background)
 		frame["_compiled_grid"] = compiled
 	elif kind == "desk.terminal.rows":
 		var raw_rows: Variant = frame.get("rows")
@@ -321,7 +328,7 @@ static func compile_frame(frame: Dictionary) -> void:
 			var row: Dictionary = rows_arr[i]
 			row_indices[i] = row.index
 			var row_cells: Array = row.cells
-			compiled_rows[i] = compile_row(row_cells)
+			compiled_rows[i] = compile_row(row_cells, ink, background)
 		frame["_compiled_indices"] = row_indices
 		frame["_compiled_rows"] = compiled_rows
 
@@ -368,41 +375,35 @@ func receive(frame: Dictionary) -> void:
 		var adv := _fonts[0].get_char_size(65, px).x
 		_exact_mono = absf(adv - float(cell_size.x)) < 0.05
 		var origin := ((size - cell_size * grid_size) * 0.5).floor()
-		var precompiled: Variant = frame.get("_compiled_grid")
-		var cells: Array = frame.cells if precompiled == null else []
+		var defaults: Dictionary = frame.get("defaults", {})
+		_background.color = _hex_color(defaults.get("bg"), PAPER)
+		var marker := _hex_color(defaults.get("cursor"), Color.TRANSPARENT)
+		if not frame.has("_compiled_grid"):
+			frame = frame.duplicate()
+			compile_frame(frame)
+		var compiled: Array = frame._compiled_grid
 		for y in rows:
 			var line := Line.new()
 			line.position = origin + Vector2(0, y * cell_size.y)
 			line.cell = cell_size
 			line.fonts = _fonts
 			line.exact_mono = _exact_mono
-			if precompiled is Array:
-				var pre_arr: Array = precompiled
-				var compiled_row: CompiledRow = pre_arr[y]
-				line.data = compiled_row
-			else:
-				line.data = compile_row(cells.slice(y * cols, (y + 1) * cols))
+			line.marker = marker
+			line.paper = paper
+			line.data = compiled[y]
 			_lines.append(line)
 			add_child(line)
 	elif frame.type == "desk.terminal.rows" and not _lines.is_empty() and frame.seq == _seq + 1:
 		_seq = frame.seq
-		var pre_rows: Variant = frame.get("_compiled_rows")
-		var pre_idx: Variant = frame.get("_compiled_indices")
-		if pre_rows is Array and pre_idx is PackedInt32Array:
-			var rows_arr: Array = pre_rows
-			var indices: PackedInt32Array = pre_idx
-			for i in indices.size():
-				var line := _lines[indices[i]]
-				var compiled_row: CompiledRow = rows_arr[i]
-				line.data = compiled_row
-				line.queue_redraw()
-		else:
-			for row: Dictionary in frame.rows:
-				var index: int = row.index
-				var line := _lines[index]
-				var row_cells: Array = row.cells
-				line.data = compile_row(row_cells)
-				line.queue_redraw()
+		if not frame.has("_compiled_rows"):
+			frame = frame.duplicate()
+			compile_frame(frame)
+		var compiled: Array = frame._compiled_rows
+		var indices: PackedInt32Array = frame._compiled_indices
+		for i in indices.size():
+			var line := _lines[indices[i]]
+			line.data = compiled[i]
+			line.queue_redraw()
 	else:
 		return
 	if cursor.get("visible", false):
@@ -585,6 +586,8 @@ class Line extends Node2D:
 	var fonts: Array[FontVariation]
 	var data: CompiledRow
 	var caret: Dictionary
+	var marker: Color
+	var paper: Color
 	var exact_mono := false
 	var has_text: bool:
 		get: return data != null and data.has_text
@@ -659,14 +662,12 @@ class Line extends Node2D:
 			return
 		var shape: String = caret.get("style", "block")
 		var rect := Rect2(cx * cw, 0, cw * width, ch)
-		var fg := data.cell_fg[cx]
-		var bg := data.cell_bg[cx]
+		# Without a viewer theme, retain the original per-cell inversion.
+		var fg := data.cell_fg[cx] if marker == Color.TRANSPARENT else marker
 		var flags := data.cell_flags[cx]
 		if shape == "block":
-			# Invert the cell under a block cursor relative to its drawn colors.
-			var block_bg := fg
-			var block_fg := bg
-			draw_rect(rect, block_bg)
+			var block_fg := data.cell_bg[cx] if marker == Color.TRANSPARENT else paper
+			draw_rect(rect, fg)
 			var text := data.cell_text[cx]
 			if not (flags & 32) and not text.is_empty() and text != " ":
 				var font := fonts[(flags >> 1) & 1]

@@ -151,7 +151,7 @@ func refresh() -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), View.PAPER)
+	draw_rect(Rect2(Vector2.ZERO, size), _view.paper)
 	if _view.grid_size == Vector2i.ZERO or cell_width <= 0:
 		return
 	var source := _view.source(window)
