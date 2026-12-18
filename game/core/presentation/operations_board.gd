@@ -259,7 +259,8 @@ func _render(animate: bool) -> void:
 			_flip(i, leaf)
 		elif not animate and not _stale:
 			_flip(i, leaf)
-		leaf.set_meta(&"key", key)
+		# A restored row is an opening, not a change to a live flap.
+		leaf.set_meta(&"key", "" if _stale else key)
 
 
 static func _elide(value: String, limit: int, fallback: String = "—") -> String:
