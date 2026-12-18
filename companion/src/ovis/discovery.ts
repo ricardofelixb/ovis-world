@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { MAX_LABEL_CHARS } from "@ovis/protocol/labels";
+import { sameAgentSession } from "@ovis/protocol/live-session";
 import { createOvisClient, isOvisError, type MachineClient } from "@ovis/sdk/index";
 import { readSeen } from "./seen";
 import { canDrive } from "./send";
@@ -38,8 +39,8 @@ async function observe(pc: MachineClient, name: string, transport: OvisTransport
       const workspaceLabel = row.target && workspace && workspaceName(workspace);
       const ids = [id, row.workspaceId, row.paneId, row.terminalId];
       const paneName = workspace && pane && ids.every(value => value?.trim()) &&
-        displayName(pane.label, [...ids, row.tabId, row.session?.value, row.session?.selection, row.target?.binding,
-          pane.tab_id, pane.agent_session?.value, pane.agent_session?.selection]);
+        (!pane.agent?.trim() || pane.agent.trim() === row.agent) && sameAgentSession(pane.agent_session, row.session) &&
+        displayName(pane.label, [...ids, row.tabId, pane.tab_id, row.session?.value, row.session?.selection, row.target?.binding]);
       return { ...row, target: pane ? row.target : null, displayLabel: paneName || row.label, parent_pane_id: pane?.parent_pane_id,
         ...(paneName && { paneName }),
         ...(workspaceLabel && { workspaceLabel }),
