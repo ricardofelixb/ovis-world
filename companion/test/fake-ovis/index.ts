@@ -13,6 +13,7 @@ interface Connection {
 type Socket = ServerWebSocket<Connection>;
 
 export async function startFakeOvis(input: string | Scenario, options: {
+  conversation?: () => unknown; speak?: (request: Request) => Response | Promise<Response>;
   requireToken?: boolean; finishes?: unknown[]; manualRole?: boolean; geometry?: { cols: number; rows: number };
 } = {}) {
   const scenario = typeof input === "string" ? await loadScenario(input) : input;
@@ -50,7 +51,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
     }
     for (const ws of sockets) {
       if (frame.type === "prompt-changed" && !ws.data.watches.has(`prompt-watch:${frame.pane_id}`)) continue;
-      if (frame.type === "conversation-changed" && !ws.data.watches.has(`conversation-watch:${frame.pane_id}`)) continue;
+      if ((frame.type === "conversation-changed" || frame.type === "conversation-delta") && !ws.data.watches.has(`conversation-watch:${frame.pane_id}`)) continue;
       if (frame.type === "pty-data") ws.data.terminal?.output(frame.pane_id, frame.data);
       else send(ws, frame);
     }
@@ -132,7 +133,8 @@ export async function startFakeOvis(input: string | Scenario, options: {
         // Ovis a422cfa0d, apps/host/services/voice.ts and apps/host/fork/services/speech.ts
         case "GET /api/voice": return Response.json({ configured: true });
         case "POST /api/voice/transcribe": return transcription();
-        case "POST /api/speech": return speech();
+        case "GET /api/pane/conversation": return Response.json(options.conversation?.() ?? { source: "scrollback", turns: [], unavailable: "no_reader" });
+        case "POST /api/speech": return options.speak?.(req) ?? speech();
         // Ovis a422cfa0d, apps/host/routes/service-routes.ts
         case "GET /api/seen": return Response.json({ finishes: options.finishes ?? [] });
         case "POST /api/seen": return req.json().catch(() => null).then(body => {

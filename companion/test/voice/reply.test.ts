@@ -1,0 +1,83 @@
+import { expect, test } from "bun:test";
+import { createHttpTransport, createNativeClient } from "@ovis/sdk/core";
+import { emptyWorld, reduce, type RosterRow } from "../../src/model";
+import { prepareReply } from "../../src/voice/reply";
+import { machine, row } from "../model/roster";
+import { startFakeOvis } from "../fake-ovis";
+import { speech } from "../fake-ovis/voice";
+
+function project(change: Partial<RosterRow>) {
+  return Object.values(reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [machine([row(change)])] }).model.agents)[0];
+}
+const turn = (role: string, text: string, ts: string) => ({ role, ts, parts: [{ kind: "text", text }] });
+
+async function fixture(stream: boolean, unavailable = false) {
+  const owner = new AbortController();
+  const turns = [turn("user", "Sky?", "1"), turn("assistant", "Old reply.", "2")];
+  const captions: Record<string, unknown>[] = [], packets: Buffer[] = [], requests: string[] = [];
+  const fake = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster: [{ pane: "p1", conversation: "orbit", status: "idle" }] }] }, {
+    conversation: () => ({ source: "pi-transcript", history_id: "orbit", turns }),
+    async speak(request) {
+      const { text, voice } = await request.json() as { text: string; voice: string };
+      requests.push(text);
+      expect(voice).toBe(stream ? "george" : "alba");
+      return unavailable ? new Response(null, { status: 503 }) : speech();
+    },
+  });
+  const transport = createHttpTransport({ url: fake.url });
+  const session = createNativeClient({ transport }, "local").sessions.get("p1");
+  const agent = project({ agent: stream ? "codex" : "pi" })!;
+  const begin = await prepareReply(session, transport, agent, { text: "Sky?", confirm_id: "one" }, owner.signal,
+    frame => captions.push(frame), packet => packets.push(packet));
+  return { turns, captions, packets, requests, fake, begin, async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
+}
+
+test("a repeated World prompt speaks only its new final answer, in bounded sentences", async () => {
+  await using f = await fixture(false);
+  const done = f.begin();
+  await Bun.sleep(100);
+  expect(f.requests).toBeEmpty();
+  f.turns.push(turn("user", "Sky?", "3"), turn("assistant", "Blue. " + "a".repeat(999) + "🌟", "4"));
+  await done;
+  expect(f.requests).toEqual(["Blue.", "a".repeat(999), "🌟"]);
+  expect(f.captions.filter(c => c.final).map(c => c.text)).toEqual(f.requests);
+  expect(f.packets.map(p => [p.readUInt32LE(), p.readUInt32LE(4), p.readUInt32LE(8), p.readUInt32LE(12), p.length])).toEqual(
+    f.captions.filter(c => c.final).map(c => [1, c.sentence_id, 0, 2, 496]));
+});
+
+test("a watch streams complete sentences without replaying reset, thought or final text", async () => {
+  await using f = await fixture(true);
+  f.turns.push(turn("user", "Sky?", "3"));
+  const done = f.begin();
+  for (let n = 0; n < 100 && !f.fake.log.frames.some(m => m.type === "conversation-watch"); n++) await Bun.sleep(5);
+  const base = { type: "conversation-delta", pane_id: "p1" } as const;
+  f.fake.emit({ ...base, kind: "thinking", delta: "Private." });
+  f.fake.emit({ ...base, delta: "Draft" });
+  f.fake.emit({ ...base, reset: true });
+  f.fake.emit({ ...base, delta: "First. Second" });
+  for (let n = 0; n < 100 && !f.requests.length; n++) await Bun.sleep(5);
+  expect(f.requests).toEqual(["First."]);
+  f.fake.emit({ ...base, reset: true, final: true });
+  f.turns.push(turn("assistant", "First. Second", "4"));
+  await done;
+  expect(f.requests).toEqual(["First.", "Second"]);
+});
+
+test("speech errors retain the caption; a later user's reply is never ours", async () => {
+  await using f = await fixture(false, true);
+  f.turns.push(turn("user", "Sky?", "3"), turn("assistant", "Blue.", "4"));
+  await f.begin();
+  expect(f.captions.at(-1)).toMatchObject({ text: "Blue.", final: true, error: "Voice unavailable" });
+  await using other = await fixture(false);
+  other.turns.push(turn("user", "Elsewhere", "3"), turn("assistant", "Not ours.", "4"));
+  await other.begin();
+  expect(other.requests).toBeEmpty();
+});
+
+test("no reply capability for helpers, work runners or agents without a reader", () => {
+  for (const change of [{ parent_pane_id: "parent" }, { labels: { "ovis.view": "work" } }, { agent: "unknown" }]) {
+    const capabilities = project(change)?.capabilities;
+    expect(capabilities?.reply_stream).toBeFalsy();
+    expect(capabilities?.reply_final).toBeFalsy();
+  }
+});
