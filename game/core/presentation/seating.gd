@@ -255,10 +255,23 @@ func _seat(key: String, slot: int) -> void:
 	floor_count = maxi(floor_count, location(key).x)
 
 
-func occupant(floor_number: int, desk_number: int) -> String:
+func _slot(floor_number: int, desk_number: int) -> int:
 	if floor_number < 1 or floor_number > floor_count or desk_number < 1 or desk_number > DESKS:
-		return ""
-	return _occupants.get((floor_number - 1) * DESKS + desk_number - 1, "")
+		return -1
+	return (floor_number - 1) * DESKS + desk_number - 1
+
+
+func occupant(floor_number: int, desk_number: int) -> String:
+	return _occupants.get(_slot(floor_number, desk_number), "")
+
+
+func room_project(floor_number: int, desk_number: int) -> Array[String]:
+	var slot := _slot(floor_number, desk_number)
+	var project: Array[String] = []
+	var start := slot - slot % ROOM
+	if slot >= 0 and _rooms.has(start):
+		project.assign(_rooms[start])
+	return project
 
 
 func location(key: String) -> Vector2i:

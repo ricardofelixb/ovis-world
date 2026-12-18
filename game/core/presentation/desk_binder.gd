@@ -72,6 +72,29 @@ func mount(session: SessionState, room: Node3D, path := "user://seating.json") -
 	_refresh()
 
 
+func _can_drive(machine_id: String) -> bool:
+	var machine: Dictionary = _session.mirror.machines.get(machine_id, {})
+	return not machine_id.strip_edges().is_empty() and machine.get("state") == "connected" \
+		and machine.get("freshness") == "live" and machine.get("drive") == true
+
+
+func vacancy(floor_number: int, desk_number: int) -> Dictionary:
+	if not is_inside_tree() or not _session or _session.link.state != SessionState.Link.State.READY \
+		or _session.link.host_state != "connected" or _session.mirror.needs_snapshot:
+		return {}
+	if floor_number < 1 or floor_number > seating.floor_count or desk_number < 1 or desk_number > stations.size() \
+		or not is_instance_valid(stations[desk_number - 1].desk) or not seating.occupant(floor_number, desk_number).is_empty():
+		return {}
+	var project := seating.room_project(floor_number, desk_number)
+	if project.is_empty():
+		for machine_id: String in _session.mirror.machines:
+			if _can_drive(machine_id):
+				return {"machine_id":"", "workspace_id":""}
+	elif _can_drive(project[0]) and not project[1].strip_edges().is_empty():
+		return {"machine_id":project[0], "workspace_id":project[1]}
+	return {}
+
+
 func desk_for_agent(key: String) -> Node3D:
 	var place := seating.location(key)
 	if place.x != current_floor or place.y > stations.size():
