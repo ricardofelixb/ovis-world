@@ -40,7 +40,7 @@ func test_speech_rest_and_reduced_celebration() -> void:
 		var ear := rig.find_bone("DEF-ear.L.01")
 		for i in 160:
 			sheep.advance(0.01)
-			var plane := sheep.get_node_or_null("Plane") as MeshInstance3D
+			var plane := sheep.get_node_or_null("Plane") as Node3D
 			flight = flight or (plane and plane.visible)
 			peak = maxf(peak, rig.get_bone_pose_rotation(ear).get_angle())
 		peaks.append(peak)

@@ -35,7 +35,7 @@ tasks:
     description: "Blinks, saccades, reduce motion"
     verify: "tools/godot-test.sh game/tests/characters/sheep_face"
     risk: P3
-    status: failing
+    status: passing
     allure:
       severity: minor
       categories: [animation, character]

@@ -7,10 +7,16 @@ var head := Marker3D.new()
 var screen: Node3D
 var trail: Array[Vector4] = []
 var clock := 0.0
+var fixation := 0.0
+var offset := Vector3.ZERO
+var blink_in := randf_range(1.5, 4)
+var speaking := false
+var face: MeshInstance3D
 var look := LookAtModifier3D.new()
 
 
 func _init(body: Node3D, rig: Skeleton3D) -> void:
+	face = rig.get_node("SK_Face")
 	eyes = body.get_node("Gaze")
 	screen = body.get_node_or_null("../../monitor_surface")
 	body.add_child(head)
@@ -27,6 +33,7 @@ func _init(body: Node3D, rig: Skeleton3D) -> void:
 
 
 func advance(input: State, pose: StringName, delta: float) -> void:
+	_expression(pose, input.speaking_envelope, delta)
 	if pose == &"still":
 		trail.clear()
 		eyes.position = FORWARD
@@ -44,7 +51,15 @@ func advance(input: State, pose: StringName, delta: float) -> void:
 		target = Vector3(2, 0.95, 2)
 	elif input.state == &"blocked":
 		target = Vector3(-0.56, 0.55, 1.28)
-	eyes.position = eyes.position.lerp(target, 1 - exp(-60 * delta))
+	var reading := input.state == &"working" and not tracking
+	if reading:
+		fixation -= delta
+		if fixation <= 0:
+			fixation = randf_range(0.21, 0.53)
+			var step := randf_range(0.006, 0.024)
+			offset = Vector3(step if offset.x <= 0 else -step, randf_range(-0.005, 0.005), 0)
+	var aim := target + offset if reading else target
+	eyes.position = eyes.position.lerp(aim, 1 - exp(-60 * delta))
 	if delta <= 0:
 		return
 	clock += delta
@@ -55,3 +70,20 @@ func advance(input: State, pose: StringName, delta: float) -> void:
 	if delayed.w <= clock - 0.1199:
 		head.position = head.position.lerp(Vector3(delayed.x, delayed.y, delayed.z), 1 - exp(-15 * delta))
 		look.influence = 0.72
+
+
+func _expression(pose: StringName, voice: float, delta: float) -> void:
+	var still := pose == &"still"
+	voice = 0 if still else clampf(voice, 0, 1)
+	if speaking and voice == 0:
+		blink_in = 0.24
+	speaking = voice > 0
+	blink_in -= 0.0 if still else delta
+	if blink_in < -0.11:
+		blink_in = exp(randfn(1.36, 0.35))
+	var closed := 0.0 if still else 1 - smoothstep(0, 0.1, absf(blink_in))
+	face.set_blend_shape_value(face.find_blend_shape_by_name("jawOpen"), voice)
+	for side: String in ["Left", "Right"]:
+		face.set_blend_shape_value(face.find_blend_shape_by_name("eyeBlink" + side), closed)
+		face.set_blend_shape_value(face.find_blend_shape_by_name("eyeWide" + side), 0.6 if pose == &"listen" else 0.0)
+		face.set_blend_shape_value(face.find_blend_shape_by_name("mouthSmile" + side), 0.94 if pose == &"celebrate" else 0.0)

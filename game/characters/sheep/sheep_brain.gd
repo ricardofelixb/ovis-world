@@ -1,11 +1,14 @@
 extends Node3D
 
+const SessionState = preload("res://core/session.gd")
 const State = preload("mascot_state.gd")
 const Contact = preload("desk_contact.gd")
 const Gaze = preload("gaze.gd")
 const VARIATIONS := [&"coffee", &"stretch", &"glance"]
 
 @export var input := State.new()
+@onready var session: SessionState = get_node("/root/Session")
+@onready var plane: Node3D = $Plane
 @onready var tree: AnimationTree = $Tree
 @onready var actions: AnimationPlayer = $Actions
 var playback: AnimationNodeStateMachinePlayback
@@ -35,6 +38,14 @@ func _ready() -> void:
 			&"type_slow": typing.add_blend_point(clip, 0, -1, key)
 			&"type_medium": typing.add_blend_point(clip, 0.5, -1, key)
 			&"type_fast": typing.add_blend_point(clip, 1, -1, key)
+			&"celebrate":
+				var cheer := AnimationNodeBlendSpace1D.new()
+				cheer.min_space = 0
+				var rest := AnimationNodeAnimation.new()
+				rest.animation = &"still"
+				cheer.add_blend_point(rest, 0, -1, &"rest")
+				cheer.add_blend_point(clip, 1, -1, &"cheer")
+				machine.add_node(key, cheer)
 			_: machine.add_node(key, clip)
 	machine.add_node(&"typing", typing)
 	var fade := AnimationNodeStateMachineTransition.new()
@@ -74,7 +85,13 @@ func advance(delta: float) -> void:
 		else:
 			playback.travel(pose)
 	tree.set("parameters/typing/blend_position", clampf(input.intensity, 0, 1))
+	tree.set("parameters/celebrate/blend_position", 0.25 if session.reduced_motion else 1.0)
 	tree.advance(delta)
+	plane.visible = pose == &"celebrate" and not session.reduced_motion and pose_time >= 0.49
+	if plane.visible:
+		var t := pose_time - 0.49
+		plane.position = Vector3(0.17 + t * 1.65, 0.38 + 1.15 * t - 0.79 * t * t, 0.25 + t * 0.35)
+		plane.rotation.z = 0.58 - t * 0.92
 	gaze.advance(input, pose, delta)
 	if contact:
 		contact.advance(pose, pose_time, input.intensity, delta)
