@@ -11,6 +11,7 @@ var focused_agent_key := ""
 var desk_agent_key := ""
 var reduced_motion := false
 var terminal_view := SubViewport.new()
+var _launcher: Launcher
 
 
 func _init() -> void:
@@ -22,9 +23,11 @@ func _init() -> void:
 # Only the desktop entry point starts a companion. Headless scene tests and
 # shot fixtures can use Session without spawning a process or opening a host.
 func start_desktop() -> void:
-	var launcher := Launcher.new()
-	launcher.link = link
-	add_child(launcher)
+	if _launcher:
+		return
+	_launcher = Launcher.new()
+	_launcher.link = link
+	add_child(_launcher)
 
 
 func focus(agent_key: String) -> void:

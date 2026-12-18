@@ -89,10 +89,8 @@ material_override = SubResource("Slate")
 
 [node name="sound_zone_niche" type="Marker3D" parent="rack"]
 
-[node name="shot_arrival" type="Camera3D" parent="."]
-position = Vector3(0, 1.65, 4)
-rotation_degrees = Vector3(-7, 0, 0)
-fov = 52.0
+[node name="shot_arrival" type="Camera3D" parent="arrival"]
+position = Vector3(0, 1.65, 0)
 
 [node name="shot_reading_room" type="Camera3D" parent="."]
 position = Vector3(1.5, 1.5, 2)

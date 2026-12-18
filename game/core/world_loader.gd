@@ -35,44 +35,54 @@ func _ready() -> void:
 func switch_to(world_id: StringName) -> void:
 	if _switching:
 		return
-	var path := "res://worlds/%s/%s.tscn" % [world_id, world_id]
-	if not String(world_id).is_valid_ascii_identifier() or not ResourceLoader.exists(path):
-		world_refused.emit(world_id, PackedStringArray([path]))
+	var next := _load_validated(world_id)
+	if not next:
 		return
-	var scene := load(path) as PackedScene
-	var candidate := scene.instantiate() if scene else null
-	_pending = candidate as Node3D
-	var missing := WorldContract.validate(_pending) if _pending else PackedStringArray(["Node3D"])
-	if not missing.is_empty():
-		if candidate:
-			candidate.free()
-		world_refused.emit(world_id, missing)
-		return
-
+	_pending = next
 	_switching = true
 	var fade := world != null and not _session.reduced_motion
 	if fade:
 		await _fade_to(1.0)
-	if world:
-		remove_child(world)
-		world.queue_free()
-	world = _pending
-	_pending = null
-	add_child(world)
-	var arrival := world.find_children("arrival", "Node3D", true, false)[0] as Node3D
-	user.global_transform = arrival.global_transform
-	_camera.make_current()
-	_bind_desk(_session.desk_agent_key)
+	_swap_world()
 	if fade:
 		await _fade_to(0.0)
 	_switching = false
 	world_ready.emit(world)
 
 
+func _load_validated(world_id: StringName) -> Node3D:
+	var path := "res://worlds/%s/%s.tscn" % [world_id, world_id]
+	if not String(world_id).is_valid_ascii_identifier() or not ResourceLoader.exists(path):
+		world_refused.emit(world_id, PackedStringArray([path]))
+		return null
+	var scene := load(path) as PackedScene
+	var candidate := scene.instantiate() if scene else null
+	var next := candidate as Node3D
+	var missing := WorldContract.validate(next) if next else PackedStringArray(["Node3D"])
+	if not missing.is_empty():
+		if candidate:
+			candidate.free()
+		world_refused.emit(world_id, missing)
+		return null
+	return next
+
+
+func _swap_world() -> void:
+	if world:
+		remove_child(world)
+		world.queue_free()
+	world = _pending
+	_pending = null
+	add_child(world)
+	user.global_transform = WorldContract.find_anchor(world, "arrival").global_transform
+	_camera.make_current()
+	_bind_desk(_session.desk_agent_key)
+
+
 func _bind_desk(agent_key: String) -> void:
 	# e01 has a single Reading Room desk. Other agents stay on the board.
 	if world and not agent_key.is_empty():
-		var slot := world.find_children("desk_slot_?*", "Node3D", true, false)[0]
+		var slot := WorldContract.find_anchor(world, "desk_slot_*")
 		slot.set_meta(&"agent_key", agent_key)
 
 
