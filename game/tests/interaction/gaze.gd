@@ -34,15 +34,14 @@ func _run() -> void:
 	root.add_child(card)
 	loader.switch_to(&"meridian")
 	var board := loader.binder.board
-	var calls: Array[String] = []
-	board.called.connect(func(key: String) -> void: calls.append(key))
+	var binder := loader.binder
 	session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":{"m":{"drive":true}}, "agents":{
-		"a":{"key":"a", "label":"Atlas", "attention":"working"},
+		"a":{"key":"a", "label":"Atlas", "machineId":"m", "attention":"working"},
 		"b":{"key":"b", "label":"Beryl", "attention":"working", "machineId":"m", "terminalId":"t",
 		"paneId":"p", "agentKind":"pi", "freshness":"live"}}})
 	controls = Desktop.new()
 	loader.world.add_child(controls)
-	controls.setup(loader.world, loader.user, card, board)
+	controls.setup(loader.world, loader.user, card, binder)
 	controls.set_physics_process(false)
 	for frame in 6:
 		await physics_frame
@@ -65,7 +64,7 @@ func _run() -> void:
 	_cursor(true, "E · Browse agents")
 	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 	controls.advance(0.016)
-	assert(controls.pointer.current == controls._desk, "gaze cannot take first Tab or interrupt its turn")
+	assert(controls.pointer.current.key == "a", "gaze cannot take first Tab or interrupt its turn")
 	_motion(Vector2(-20, 0))
 	eye.rotation = Vector3.ZERO
 	controls.advance(0.016)
@@ -93,7 +92,7 @@ func _run() -> void:
 	_motion(Vector2(20, 40))
 	assert(eye.rotation == facing)
 	_click(eye.unproject_position(board.to_global(Vector3(0, 0.05, 0))), MOUSE_BUTTON_LEFT)
-	assert(calls == ["b"], "free pointer calls the clicked row exactly once")
+	assert(peer.frames.is_empty() and session.focused_agent_key.is_empty(), "directory is browse-only")
 	_press(KEY_ESCAPE, JOY_BUTTON_B)
 	controls.advance(0.016)
 	eye.look_at(controls._panel.bounds.get_center())
@@ -112,9 +111,9 @@ func _run() -> void:
 	_click(Vector2.ZERO if rendered else eye.unproject_position(floor_point), MOUSE_BUTTON_LEFT)
 	_finish()
 	assert(loader.user.position.distance_to(floor_point) < 0.01)
-	eye.look_at(controls._desk.bounds.get_center())
+	eye.look_at(binder.desk_for_agent("b").to_global(Vector3.UP))
 	controls.advance(0.016)
-	_cursor(true, "F · Sit down")
+	_cursor(true, "F · Sit with Beryl")
 	assert(session.comfort.remap("interact", KEY_E))
 	for code: Key in [KEY_E, KEY_ENTER]:
 		var key := InputEventKey.new()
@@ -149,7 +148,7 @@ func _run() -> void:
 		_press(KEY_ESCAPE, JOY_BUTTON_B)
 		for tick in 60:
 			controls.advance(1.0 / 60)
-		_cursor(true, "E · Sit down")
+		_cursor(true, "E · Sit with Beryl")
 	controls.free()
 	assert(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE)
 	await create_timer(0.3).timeout

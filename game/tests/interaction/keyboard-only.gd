@@ -60,7 +60,7 @@ func _walk_and_look() -> void:
 
 
 func _finish() -> void:
-	for tick in 1100:
+	for tick in 2400:
 		controls.advance(1.0 / 60)
 		if not controls.walk.moving:
 			return
@@ -89,7 +89,7 @@ func _terminal(session: SessionState, surface: MeshInstance3D) -> void:
 	var key := session.desk_agent_key
 	assert(not key.is_empty() and session.focused_agent_key == key)
 	session.link.receive({"v":1, "type":"desk.terminal.grid", "agent_key":key,
-		"seq":1, "cols":1, "rows":1, "cells":[{"text":"A"}]})
+		"seq":1, "cols":1, "rows":1, "cells":[{"text":"A", "width":1, "flags":0, "fg":null, "bg":null}]})
 	var glass := surface.material_override as StandardMaterial3D
 	assert(glass.albedo_texture == session.terminal_view.get_texture())
 	var start := controls.walk.body.position
@@ -105,7 +105,7 @@ func _terminal(session: SessionState, surface: MeshInstance3D) -> void:
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	assert(session.focused_agent_key == key, "resume the seated terminal without submitting")
 	session.link.receive({"v":1, "type":"desk.terminal.grid", "agent_key":key,
-		"seq":1, "cols":1, "rows":1, "cells":[{"text":"B"}]})
+		"seq":1, "cols":1, "rows":1, "cells":[{"text":"B", "width":1, "flags":0, "fg":null, "bg":null}]})
 	assert(surface.material_override == glass, "resume the live monitor")
 
 
@@ -119,15 +119,15 @@ func _run() -> void:
 	loader.switch_to(&"meridian")
 	var room := loader.world
 	var board := loader.binder.board
-	var surface := loader.binder.desk.get_node("monitor_surface") as MeshInstance3D
-	var calls: Array[String] = []
-	board.called.connect(func(key: String) -> void: calls.append(key))
+	var surface := loader.binder.stations[0].desk.get_node("monitor_surface") as MeshInstance3D
+	var other := loader.binder.stations[1].desk.get_node("monitor_surface") as MeshInstance3D
+	var idle := other.material_override
 	session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":{}, "agents":{
 		"a":{"key":"a", "label":"Atlas", "attention":"blocked", "needsYou":true},
 		"b":{"key":"b", "label":"Beryl", "attention":"working"}}})
 	controls = Desktop.new()
 	room.add_child(controls)
-	controls.setup(room, loader.user, card, board)
+	controls.setup(room, loader.user, card, loader.binder)
 	controls.set_physics_process(false)
 	for frame in 6:
 		await physics_frame
@@ -144,16 +144,25 @@ func _run() -> void:
 		_finish()
 		assert(controls.walk.seated and controls.pointer.active != null)
 		_terminal(session, surface)
+		assert(other.material_override == idle)
 		_press(KEY_ESCAPE, JOY_BUTTON_B)
 		assert(not controls.walk.seated and not card.visible)
 		assert(session.focused_agent_key.is_empty() and session.terminal_view.grid_size == Vector2i.ZERO)
+		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+		assert(controls.pointer.current.key == "b")
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 		_press(KEY_ENTER, JOY_BUTTON_A)
 		_finish()
 		assert(loader.user.position.z < -1 and absf(loader.user.position.x) < 0.1)
 		_press(KEY_UP if pad else KEY_DOWN, JOY_BUTTON_DPAD_UP if pad else JOY_BUTTON_DPAD_DOWN)
 		_press(KEY_ENTER, JOY_BUTTON_A)
-		assert(session.desk_agent_key == ("a" if pad else "b"), "board calls the selected agent")
+		assert(session.desk_agent_key.is_empty() and controls.pointer.active == controls._rows)
+		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+		_press(KEY_ENTER, JOY_BUTTON_A)
+		_finish()
+		assert(controls.picker.visible and controls.picker._floors[0].size() == 3)
+		_press(KEY_ESCAPE, JOY_BUTTON_B)
+		assert(not controls.picker.visible)
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 		_press(KEY_ENTER, JOY_BUTTON_A)
 		_finish()
@@ -164,14 +173,14 @@ func _run() -> void:
 		assert(root.gui_get_focus_owner() is CheckBox)
 		_press(KEY_ESCAPE, JOY_BUTTON_B)
 		assert(not card.visible)
-		print("gamepad" if pad else "keyboard", " desk → leave → board → call → lift → settings → leave; Meridian=", room.scene_file_path.ends_with("meridian.tscn"))
-	assert(calls == ["b", "a"])
+		print("gamepad" if pad else "keyboard", " desk → leave → directory → lift → settings → leave; Meridian=", room.scene_file_path.ends_with("meridian.tscn"))
+	assert(session.focused_agent_key.is_empty())
 	pad = false
 	card.show()
 	root.gui_release_focus()
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	_settings(card, room, session)
-	assert(calls == ["b", "a"], "settings must not call a board row behind the card")
+	assert(session.focused_agent_key.is_empty(), "settings must not call a board row behind the card")
 	card.hide()
 	for use_pad: bool in [false, true]:
 		pad = use_pad
@@ -188,7 +197,7 @@ func _run() -> void:
 	_click(eye.unproject_position(board.global_position), MOUSE_BUTTON_LEFT)
 	_finish()
 	_click(eye.unproject_position(board.to_global(Vector3(0, 0.05, 0))), MOUSE_BUTTON_LEFT)
-	assert(calls == ["b", "a", "b"], "a focused row click calls exactly once")
+	assert(controls.pointer.active == controls._rows and session.focused_agent_key.is_empty(), "row clicks only browse")
 	_click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
 	var mouse := InputEventMouseButton.new()
 	mouse.button_index = MOUSE_BUTTON_RIGHT
@@ -200,7 +209,7 @@ func _run() -> void:
 	mouse.pressed = false
 	root.push_input(mouse)
 	assert(not card.visible and eye.rotation.y < -0.8)
-	_click(eye.unproject_position(Vector3(5.2, 1.2, -3.65)), MOUSE_BUTTON_LEFT)
+	_click(eye.unproject_position(other.global_position), MOUSE_BUTTON_LEFT)
 	_finish()
 	assert(controls.walk.seated)
 	_click(root.size / 2, MOUSE_BUTTON_LEFT)
