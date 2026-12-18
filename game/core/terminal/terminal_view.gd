@@ -17,6 +17,12 @@ var _background := ColorRect.new()
 var _notice := Label.new()
 
 
+func _init() -> void:
+	# Off-tree desk sessions can be freed without ever reaching _ready.
+	add_child(_background)
+	add_child(_notice)
+
+
 func _ready() -> void:
 	disable_3d = true
 	gui_disable_input = true
@@ -25,11 +31,9 @@ func _ready() -> void:
 	_glass.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	_glass.albedo_texture = get_texture()
 	_background.color = PAPER
-	add_child(_background)
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_notice.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_notice.add_theme_font_size_override("font_size", 80)
-	add_child(_notice)
 
 
 func _load_fonts() -> void:
