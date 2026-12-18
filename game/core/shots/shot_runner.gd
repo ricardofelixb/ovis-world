@@ -1,5 +1,6 @@
 extends SceneTree
 
+const District = preload("res://decor/district/district.gd")
 const WorldContract = preload("res://core/world_contract.gd")
 const SessionState = preload("res://core/session.gd")
 const MSAA := {"low": Viewport.MSAA_2X, "medium": Viewport.MSAA_4X,
@@ -36,6 +37,11 @@ static func prepare(view: Viewport, session: SessionState, shot: Dictionary) -> 
 		slot.set_meta(&"agent_key", session.focused_agent_key)
 	view.add_child(world)
 	world.call(&"set_time_weather", shot.time, StringName(str(shot.weather)))
+	if shot.world == "meridian":
+		var district := world.get_node("District") as District
+		district.set_reduced_motion(true)
+		session.graphics.select(str(shot.preset))
+		session.graphics.apply(view, view.find_world_3d().environment)
 	camera.make_current()
 	return camera
 

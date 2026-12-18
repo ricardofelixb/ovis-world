@@ -11,7 +11,7 @@ tasks:
     description: "True-scale footprint passing the world contract"
     verify: "tools/godot-test.sh game/tests/worlds"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [art, lighting]

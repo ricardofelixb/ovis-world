@@ -75,6 +75,10 @@ func _swap_world() -> void:
 	_pending = null
 	add_child(world)
 	user.global_transform = WorldContract.find_anchor(world, "arrival").global_transform
+	var view := world.get_node_or_null("shot_arrival") as Camera3D
+	if view:
+		_camera.far = view.far
+		_camera.fov = view.fov
 	_camera.make_current()
 	_bind_desk(_session.desk_agent_key)
 
