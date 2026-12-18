@@ -265,7 +265,8 @@ static func _elide(value: String, limit: int) -> String:
 func _write_directory(leaf: Node3D, key: String, agent: Dictionary, machine: String, state: String, clock: String) -> bool:
 	var place: Vector2i = _locations.get(key, Vector2i.ZERO)
 	var address := "F%02d  D%02d" % [place.x, place.y] if place.x > 0 and place.y > 0 else "—"
-	var source := "%s / %s" % [_elide(machine, 12), _elide(str(agent.get("workspaceId", "")), 14)]
+	var project := str(agent.workspaceLabel).strip_escapes().strip_edges() if agent.get("workspaceLabel") else ""
+	var source := "%s / %s" % [_elide(machine, 12), "WORKSPACE" if project.is_empty() else _elide(project, 14)]
 	var freshness := str(agent.get("freshness", "live"))
 	if freshness != "live":
 		state = freshness.to_upper()
