@@ -11,7 +11,7 @@ tasks:
     description: "Bus layout and spatial zones"
     verify: "tools/godot-test.sh game/tests/audio"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [audio]

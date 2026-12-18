@@ -1,0 +1,43 @@
+[gd_resource type="AudioBusLayout" format=3]
+
+[sub_resource type="AudioEffectHardLimiter" id="Peak"]
+ceiling_db = -2.0
+
+; Leave 39.8% dry to cap the sidechain cut at 8 dB.
+[sub_resource type="AudioEffectCompressor" id="Duck"]
+sidechain = &"Voice"
+threshold = -40.0
+ratio = 8.0
+attack_us = 15000.0
+release_ms = 180.0
+mix = 0.602
+
+[sub_resource type="AudioEffectLowPassFilter" id="Glass"]
+cutoff_hz = 2600.0
+
+[sub_resource type="AudioEffectReverb" id="Room"]
+room_size = 0.36
+dry = 0.0
+wet = 0.6
+
+[resource]
+bus/0/effect/0/effect = SubResource("Peak")
+bus/0/effect/0/enabled = true
+bus/1/name = &"Ambience"
+bus/1/send = &"Master"
+bus/1/effect/0/effect = SubResource("Duck")
+bus/1/effect/0/enabled = true
+bus/2/name = &"Glass"
+bus/2/send = &"Ambience"
+bus/2/effect/0/effect = SubResource("Glass")
+bus/2/effect/0/enabled = true
+bus/3/name = &"Reflections"
+bus/3/send = &"Master"
+bus/3/effect/0/effect = SubResource("Room")
+bus/3/effect/0/enabled = true
+bus/4/name = &"Foley"
+bus/4/send = &"Master"
+bus/5/name = &"Cues"
+bus/5/send = &"Master"
+bus/6/name = &"Voice"
+bus/6/send = &"Master"
