@@ -20,7 +20,8 @@ export function suite(name: string, world: string = defaultWorld(name), preset?:
     throw Error(`Unknown suite or world: ${name} / ${world}`);
   }
   return entries.map(entry => {
-    const shot = { ...config.defaults, ...entry, world };
+    const atmosphere = ["city", "time-weather"].includes(name);
+    const shot = { ...config.defaults, ...entry, world, ...(atmosphere && { atmosphere }) };
     shot.preset = preset ?? shot.preset;
     if (!["low", "medium", "high", "ultra"].includes(shot.preset)) throw Error("Invalid preset");
     if (!/^[\w-]+$/.test(shot.id) || !/^shot_\w+$/.test(shot.camera)) throw Error("Invalid shot name");

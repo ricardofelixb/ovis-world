@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 usage() {
-    echo 'Usage: tools/perf.sh [--world meridian|testbench] --preset low|medium|high|ultra --res 1920x1080|2560x1440|3840x2160 --path arrival|walk-to-desk|orbit' >&2
+    echo 'Usage: tools/perf.sh [--world meridian|testbench] --preset low|medium|high|ultra --res 1920x1080|2560x1440|3840x2160 --path arrival|walk-to-desk|orbit|dusk-transition|reading-rain' >&2
     exit 2
 }
 world=meridian preset=high res=2560x1440 path=arrival
@@ -17,7 +17,11 @@ while (($#)); do
     esac
     shift 2
 done
-[[ $world =~ ^(meridian|testbench)$ && $path =~ ^(arrival|walk-to-desk|orbit)$ ]] || usage
+case $path in
+    dusk-transition|reading-rain) [[ $world == meridian ]] || usage ;;
+    arrival|walk-to-desk|orbit) [[ $world =~ ^(meridian|testbench)$ ]] || usage ;;
+    *) usage ;;
+esac
 [[ $res =~ ^(1920x1080|2560x1440|3840x2160)$ ]] || usage
 mkdir -p review/perf/out
 out=$(mktemp -d "review/perf/out/$(date -u +%Y%m%dT%H%M%S)-XXXXXX")

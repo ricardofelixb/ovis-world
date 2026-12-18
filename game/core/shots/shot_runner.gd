@@ -6,6 +6,7 @@ const SessionState = preload("res://core/session.gd")
 const MSAA := {"low": Viewport.MSAA_2X, "medium": Viewport.MSAA_4X,
 	"high": Viewport.MSAA_4X, "ultra": Viewport.MSAA_8X}
 const WARMUP := 30
+const Atmosphere = preload("res://worlds/meridian/atmosphere.gd")
 
 
 # Load the scene directly: no interactive camera, world switch or live session startup.
@@ -51,6 +52,12 @@ static func prepare(view: Viewport, session: SessionState, shot: Dictionary) -> 
 		session.graphics.select(str(shot.preset))
 		session.graphics.apply(view, view.find_world_3d().environment)
 	camera.make_current()
+	if shot.world == "meridian" and shot.get("atmosphere", false):
+		var sky := Atmosphere.new()
+		world.add_child(sky)
+		var hour: float = shot.time
+		var freeze: bool = shot.get("reduced_motion", true)
+		sky.capture(hour, StringName(str(shot.weather)), freeze)
 	return camera
 
 
@@ -86,11 +93,14 @@ func _initialize() -> void:
 	if not shot.has("clip"):
 		quit(view.get_texture().get_image().save_png(args[1]))
 		return
+	var sky := view.find_child("Atmosphere", true, false) as Atmosphere
 	var start := camera.global_transform
 	var frames: int = shot.frames
 	for frame in frames:
 		var t := float(frame) / (frames - 1)
 		match shot.clip:
+			"dusk-transition":
+				sky.dusk(t)
 			"harness-orbit":
 				camera.global_transform = start.rotated(Vector3.UP, TAU * t)
 			"arrival":
