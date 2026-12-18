@@ -129,7 +129,7 @@ func refresh() -> void:
 	var width := size.x / grid.x * _zoom
 	var span := grid if _fit else Vector2i(clampi(roundi(size.x / width), 1, grid.x),
 		clampi(floori((size.y - _footer) / (width * 2)), 1, grid.y))
-	_overlay.layout(grid, span, _view.prompt(span.y))
+	_overlay.layout(grid, span, _view.prompt())
 
 
 func _draw() -> void:

@@ -5,14 +5,14 @@ signal painted
 const FONT_PATH := "res://core/terminal/JetBrainsMono-Regular.ttf"
 const PAPER := Color("101820")
 const INK := Color("e1e9ed")
+const MAX_FOOTER_ROWS := 8
+const MIN_GAP_ROWS := 8
 
 var grid_size := Vector2i.ZERO
 var cell_size := Vector2i.ZERO
 var cursor: Dictionary = {}
 var monitor := Crop.new()
 var observing_helper := false
-const MAX_FOOTER_ROWS := 8
-const MIN_GAP_ROWS := 8
 # Each 32 × 9 block of 1:2 cells has the panel's exact aspect ratio.
 const BLOCK := Vector2i(32, 9)
 const WIDTH_PADDING := 1.03
@@ -394,13 +394,13 @@ func receive(frame: Dictionary) -> void:
 		_warm_paint(_generation, _seq)
 
 
-func prompt(rows: int) -> Vector2i:
+func prompt() -> Vector2i:
 	var point := _caret_or_tail()
 	var footer_start := grid_size.y - MAX_FOOTER_ROWS
-	if not observing_helper or rows >= grid_size.y or point.y < footer_start:
+	if not observing_helper or point.y < footer_start:
 		return point
-	# A detached composer can leave the entire working area above the crop.
-	# Use retained ink, not which row changed last (often just a spinner).
+	# Follow the body while the composer is detached. Basing this on the
+	# last patch or crop edge would jump on spinner updates or new lines.
 	var footer_top := point.y
 	for y in range(grid_size.y - 1, -1, -1):
 		if not _lines[y].has_text:
@@ -408,7 +408,7 @@ func prompt(rows: int) -> Vector2i:
 		if y >= footer_start:
 			footer_top = mini(footer_top, y)
 			continue
-		if footer_top - y > MIN_GAP_ROWS and y < grid_size.y - rows:
+		if footer_top - y - 1 >= MIN_GAP_ROWS:
 			return Vector2i(0, y)
 		break
 	return point
@@ -445,7 +445,7 @@ func frame_monitor(zoom := 0) -> void:
 	if _zoom > 0:
 		span = BLOCK * (blocks - _zoom)
 		rows = span.y
-	monitor.layout(grid_size, span.min(grid_size), prompt(rows))
+	monitor.layout(grid_size, span.min(grid_size), prompt())
 	var region := source(monitor.window)
 	var extent := Vector2(BLOCK * cell_size) * (rows / float(BLOCK.y))
 	# The pixel-aligned grid origin can put an odd-width line half a pixel left of center.
