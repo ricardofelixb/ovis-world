@@ -40,6 +40,12 @@ inspected: >-
   Checked synthetic resizes to 268x76 and 100x36 (hidden Gemini-style cursor),
   80x24 and 220x24 (Claude-style prompt), and 80x60. The ordinary 80x24 grid
   stayed intact. The others cropped locally without changing the host geometry.
+  At 2a7f5c5, replayed acceptance and checked scroll reversal with the cards tests
+  and a separate 1080p Vulkan capture using the dense fixture and an ignoring peer.
+  Three Shift+PageUp presses moved the crop from 84 to 49, 14 and 0. After the
+  peer ignored the 21-row overflow, one wheel notch moved the top row from 1
+  to 4. Shift+End restored the prompt. Tests also simulated 5 and 21 history rows.
+  The paired framing stills above are from the original 4904f3d inspection.
 not_inspected: >-
   No real agents, live host, private terminals, physical devices or human playtest.
   The harness styles are synthetic fixtures, not captures from those products.
@@ -53,7 +59,9 @@ evidence:
   - path: game/core/terminal/terminal_view.gd
     sha256: ca28c506481fc8f135e58d7ed3517a25c4f64706a761e48e01d3b76a254e5758
   - path: game/core/terminal/fullscreen.gd
-    sha256: 8b9ac520ff51e446f6a8f345381ccf6606443078617e5ceb4d930eb90dcb65da
+    sha256: 7a033eb92c16864c05c810751090e4187f4f61522acef587b36d5cafd3e94c0a
+  - path: game/tests/cards/test_desk.gd
+    sha256: 120dfef1c5d7a5518976f05ed01acc598a37f35229cb39c4447cc5741963a871
   - path: game/tests/terminal/dense.gd
     sha256: 26cd29985bdf38ef9e4b00ba6ac80ac0c7bc910d06b9296c5b2e3c0061bfc556
   - path: review/baselines/native-desk/dense-1080-before.png

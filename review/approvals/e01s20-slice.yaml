@@ -85,7 +85,8 @@ inspection:
   evidence_kind: agent-inspection
   record: review/approvals/e01s20-native-desk.yaml
   update: >-
-    The 4904f3d desk inspection and acceptance replay used synthetic inputs only.
+    The 4904f3d desk inspection and 2a7f5c5 scroll reversal check and acceptance
+    replay used synthetic inputs only.
     The original live exchange, observation, privacy, soak, performance and package
     results above are historical, not reruns against the new monitor framing.
 not_inspected: >-
@@ -118,7 +119,7 @@ evidence:
   - path: review/approvals/e01s19-voice.yaml
     sha256: 4024a5e70cd0b8792aee303fbea25e793bdaf94e5b627714a4854aaf7d0ed208
   - path: review/approvals/e01s20-native-desk.yaml
-    sha256: f62ee9d733864ed59706606b794e39f28626766067749e4a0e7a59a19a98893a
+    sha256: 897c169aa0e46522bf2687b5b0dda1135dbcefd3ed7b91f9f1f23059cbb3aa06
   - path: review/perf/e01s20/observe.jsonl
     sha256: efb3b19797b614b08b8d57d7051cdaf97e8f1def3a982a7a87e4cecfac408335
   - path: review/perf/e01s20/scratch.txt
