@@ -32,6 +32,9 @@ func test_cut_places_user_and_refusal_keeps_current_world() -> void:
 	check(ready_worlds.size() == 2 and not first.is_inside_tree(), "replace the world")
 	var desk := ready_worlds[1].get_node("desk_slot_reading_room")
 	check(str(desk.get_meta(&"agent_key")) == "term:local:one", "bind the new desk by agent key")
-	loader.free()
 	session.focus("")
+	loader.switch_to(&"testbench")
+	var unfocused := loader.world.get_node("desk_slot_reading_room")
+	check(str(unfocused.get_meta(&"agent_key", "")) == "term:local:one", "blur must not evict the desk occupant")
+	loader.free()
 	session.reduced_motion = false
