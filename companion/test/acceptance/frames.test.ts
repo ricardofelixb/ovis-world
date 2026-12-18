@@ -29,5 +29,7 @@ test("only a deliberate, keep-size, ready grant may write its own pane", () => {
   }
   expect(() => checkFrames(trace([...direct.slice(0, 5), observer[2]]), true)).toThrow();
   expect(() => checkFrames(trace([...direct.slice(0, -1), key]), true)).toThrow();
+  // An observer's pane plus a belated input-ready is not an interact attach.
+  expect(() => checkFrames(trace([...direct.slice(0, 5), direct[6], key]), true)).toThrow();
   expect(() => checkFrames(trace([...direct, observer[0], key]), true)).toThrow();
 });
