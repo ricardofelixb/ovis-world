@@ -135,7 +135,7 @@ function identity(machineId: string, row: RosterRow) {
   const key = id?.trim() ? `conv:${machineId}:${id}` : `selection:${machineId}:` + createHmac("sha256", salt)
     .update(JSON.stringify([paneId, row.terminalId, target.binding])).digest("hex");
   return {
-    key, keyKind: "conv", label: row.label ?? row.agent ?? "Agent",
+    key, keyKind: "conv", label: row.displayLabel || (row.label ?? row.agent ?? "Agent"),
     target: { machineId, paneId, binding: target.binding },
   } as const;
 }
@@ -151,7 +151,7 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
     key, keyKind,
     machineId: machine.id, workspaceId, paneId, terminalId, agentKind: row.agent,
     species: speciesOf(row.agent, row.provider),
-    label: row.displayLabel || label, target,
+    label, target,
     ...(row.changed_at !== undefined && { changedAt: row.changed_at }),
     refusal: targetRefusal && { code: targetRefusal.code, message: targetRefusal.message },
     ...statusOf(row.status, pending, row.turn, row.labels),
