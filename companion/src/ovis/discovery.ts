@@ -51,12 +51,28 @@ export async function discover(owner: AbortSignal, publish: Publish, state: (val
     try {
       const { machines } = await client.machines.list({ signal });
       if (signal.aborted) return;
-      publish({ kind: "snapshot", at: now(), machines: machines.map(({ id, name, state }) => ({ id, name, state, rows: [] })) });
-      state("connected");
       // Observe sockets need not carry machine events. Reconcile other clients'
       // receipts at the same passive cadence as membership, including on join.
       let seen = await readSeen(client.transport, signal);
-      const streams = machines.filter(m => m.state === "connected").map(m => observe(client.machine(m.id), m.name, client.transport, signal, event => {
+      // Keep the dim last-known board until the first populated roster. Don't
+      // block healthy machines on a slow peer, or wait forever on an empty hub.
+      const connected = machines.filter(m => m.state === "connected");
+      const pending = new Set(connected.map(m => m.id));
+      let joined = false;
+      function join(first?: Extract<OvisEvent, { kind: "roster" }>) {
+        const initial = machines.map(({ id, name, state }) =>
+          id === first?.machine.id ? first.machine : { id, name, state, rows: [] });
+        publish({ kind: "snapshot", at: now(), machines: initial, finishes: seen });
+        joined = true;
+        state("connected");
+      }
+      if (!pending.size) join();
+      const streams = connected.map(m => observe(client.machine(m.id), m.name, client.transport, signal, event => {
+        if (!joined && event.kind === "roster") {
+          pending.delete(m.id);
+          if (event.machine.rows.length || !pending.size) join(event);
+          return;
+        }
         publish(event.kind === "roster" ? { ...event, finishes: seen } : event);
       }));
       // Machine membership can change even when no pane stream is active.
