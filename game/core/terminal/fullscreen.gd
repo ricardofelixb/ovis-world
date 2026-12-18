@@ -136,7 +136,10 @@ func refresh() -> void:
 	# The frame sets the pitch even when the entire real grid fits inside it.
 	# Leave one cell at each edge for overhanging ink.
 	var zoom_factor := clampf(pow(View.ZOOM_STEP, _zoom), 0.5, 4.0)
-	var columns := _view.framing_cols * View.WIDTH_PADDING / zoom_factor
+	# On shallow windows leave room for a full footer and one body row
+	# before zooming, whether or not a footer is currently painted.
+	var min_rows := mini(grid.y, View.MAX_FOOTER_ROWS + 1)
+	var columns := maxf(_view.framing_cols, ceilf(size.x * min_rows * 2 / height)) / zoom_factor
 	var span := grid
 	if _fit:
 		cell_width = minf(size.x / (grid.x + 2), height / (grid.y * 2))
