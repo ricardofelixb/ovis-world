@@ -347,7 +347,7 @@ func receive(frame: Dictionary) -> void:
 	elif frame.type == "desk.terminal.grid" and frame.seq > _seq:
 		var cols: int = frame.cols
 		var rows: int = frame.rows
-		_clear_grid(observing_helper and grid_size == Vector2i(cols, rows))
+		_clear_grid(grid_size == Vector2i(cols, rows))
 		_load_fonts()
 		_seq = frame.seq
 		grid_size = Vector2i(cols, rows)
