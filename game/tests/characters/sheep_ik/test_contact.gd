@@ -79,3 +79,24 @@ func test_solved_landmarks_and_gaze_on_a_rotated_desk() -> void:
 	var authored := rig.global_transform * rig.get_bone_global_pose(rig.find_bone("DEF-hand.L"))
 	check(hands[0].origin.distance_to(authored.origin) < 0.001, "Fall back when unreachable")
 	desk.free()
+
+
+func test_flag_belongs_to_blocked_and_a_departed_guest_gets_no_late_wave() -> void:
+	var desk := preload("res://worlds/meridian/desk/hero_desk.tscn").instantiate() as Node3D
+	(Engine.get_main_loop() as SceneTree).root.add_child(desk)
+	var sheep := preload("res://characters/sheep/animated_sheep.tscn").instantiate() as Sheep
+	desk.get_node("seat_mascot").add_child(sheep)
+	var flag := desk.get_node("flag") as Node3D
+	var down := flag.rotation.z
+	sheep.input.state = &"blocked"
+	sheep.input.user_distance = 3
+	sheep.advance(0.1)
+	sheep.input.user_distance = 7
+	for i in 16:
+		sheep.advance(0.1)
+	check(is_zero_approx(flag.rotation.z), "Blocked raises the real pennant")
+	check(sheep.playback.get_current_node() == &"patient", "Cancel the queued wave on departure")
+	sheep.input.state = &"idle"
+	sheep.advance(0.25)
+	check(is_equal_approx(flag.rotation.z, down), "Clear the pennant")
+	desk.free()
