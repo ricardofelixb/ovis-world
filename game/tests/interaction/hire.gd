@@ -3,6 +3,8 @@ extends "res://tests/interaction/rooms.gd"
 const PC := {"state":"connected", "freshness":"live", "drive":true}
 const LEAD := {"key":"a", "machineId":"sky", "workspaceId":"garden", "agentKind":"pi",
 	"paneId":"a", "terminalId":"a", "label":"Atlas", "freshness":"live"}
+const CATALOG := [{"id":"sky", "name":"Sky", "workspaces":[{"id":"lab", "name":"Workshop"},
+	{"id":"garden", "name":"Garden"}], "agents":[{"kind":"pi", "label":"Pi"}, {"kind":"codex", "label":"Codex"}]}]
 var loader := Loader.new()
 var card := Card.new()
 
@@ -10,6 +12,21 @@ var card := Card.new()
 func _live() -> void:
 	peer.receive({"v":1, "type":"world.snapshot", "rev":session.mirror.rev + 1,
 		"machines":{"sky":PC}, "agents":roster.duplicate(true)})
+
+
+func _catalog(id: String) -> void:
+	peer.receive({"v":1, "type":"hire.catalog", "id":id, "machines":CATALOG})
+
+
+func _pick(index: int) -> void:
+	var selector := root.gui_get_focus_owner() as OptionButton
+	assert(selector and not selector.disabled)
+	selector.select(index)
+	selector.item_selected.emit(index)
+
+
+func _tab() -> void:
+	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 
 
 func _run() -> void:
@@ -62,6 +79,61 @@ func _run() -> void:
 	peer.receive({"v":1, "type":"link.state", "state":"reconnecting"})
 	_cursor(true)
 	assert(not card.visible and peer.frames.size() == 2)
+	peer.receive({"v":1, "type":"link.state", "state":"connected"})
+	_press(KEY_E, JOY_BUTTON_A)
+	_finish()
+	var options: Dictionary = peer.frames[-1]
+	_catalog(str(peer.frames[1].id))
+	assert(not root.gui_get_focus_owner() is OptionButton)
+	_catalog(str(options.id))
+	await process_frame
+	var choices := controls.hire.find_children("*", "OptionButton", true, false)
+	if choices.size() != 3:
+		push_error("Expected machine, workspace and harness choices")
+		quit(1)
+		return
+	var machine := choices[0] as OptionButton
+	var workspace := choices[1] as OptionButton
+	assert(machine.disabled and machine.text == "Sky" and workspace.disabled and workspace.text == "Garden")
+	_pick(2)
+	_tab()
+	var task := root.gui_get_focus_owner() as LineEdit
+	assert(task)
+	var key := InputEventKey.new()
+	key.keycode = KEY_E
+	key.unicode = 101
+	key.pressed = true
+	root.push_input(key)
+	key.pressed = false
+	root.push_input(key)
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	_press(KEY_F7, JOY_BUTTON_A)
+	_press(KEY_F11, JOY_BUTTON_A)
+	_hold(KEY_W, JOY_AXIS_LEFT_Y, 12)
+	assert(task.text == "e" and controls.hire.visible and not card.visible and not controls.walk.moving)
+	assert(peer.frames.size() == 3 and not controls.terminal.mic.recording)
+	_tab()
+	assert((root.gui_get_focus_owner() as Button).text == "Hire")
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	var create: Dictionary = peer.frames[-1]
+	assert(create.id != options.id and create == {"v":1, "type":"hire.create", "id":create.id,
+		"machine_id":"sky", "workspace_id":"garden", "kind":"codex", "first_message":"e"})
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	assert(peer.frames.size() == 4)
+	var receipt := {"v":1, "type":"hire.result", "id":options.id, "status":"started",
+		"machine_id":"sky", "workspace_id":"garden", "kind":"codex", "pane_id":"p", "message_state":"held"}
+	peer.receive(receipt)
+	assert(session.mirror.agents.size() == 1)
+	# The roster can fill the requested seat before the receipt arrives.
+	roster.b = LEAD.merged({"key":"b", "agentKind":"codex", "paneId":"p", "terminalId":"p"}, true)
+	_live()
+	receipt.id = create.id
+	peer.receive(receipt)
+	assert(binder.stations[1].key == "b" and peer.frames.size() == 4 and session.focused_agent_key.is_empty())
+	var held := false
+	for label: Label in controls.hire.find_children("*", "Label", true, false):
+		held = held or (label.is_visible_in_tree() and "held" in label.text)
+	assert(held, "Show the confirmed start and held assignment even after the desk fills")
 	controls.free()
 	await create_timer(.3).timeout
 	print("Vacant desk → options only → cancel → click → link loss")
