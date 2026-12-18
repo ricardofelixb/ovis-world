@@ -202,3 +202,20 @@ func test_partial_restart_does_not_overwrite_a_high_floor_preference() -> void:
 		restored = restored and restart.location(key) == seats.location(key)
 	check(restored, "recover every preferred address when the slower machines arrive")
 	DirAccess.remove_absolute(path)
+
+
+func test_stale_preferences_have_a_single_limit_across_restarts() -> void:
+	var path := "user://seating-cache-%s.json" % OS.get_process_id()
+	var seats := Seating.new()
+	seats.configure(path)
+	seats.reconcile(_roster(300))
+	var restart := Seating.new()
+	restart.configure(path)
+	restart.reconcile(_roster(44))
+	restart.reconcile({})
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var recent: Dictionary = saved.recent
+	check(recent.size() <= 256 and not recent.is_empty(), "unreported and removed rows share the stale limit")
+	for digest: String in recent:
+		check(digest.length() == 64 and digest.is_valid_hex_number(), "only SHA-256 keys survive eviction")
+	DirAccess.remove_absolute(path)
