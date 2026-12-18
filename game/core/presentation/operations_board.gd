@@ -87,8 +87,18 @@ static func _age(ms: int) -> String:
 	return "NOW" if minutes <= 0 else "%dM" % minutes if minutes < 60 else "%dH" % floori(minutes / 60.0)
 
 
-static func _short(value: String, length: int) -> String:
-	return value.strip_escapes().strip_edges().to_upper().left(length)
+# Reject controls, paths and identity fallbacks before elision on any surface.
+static var _unsafe := RegEx.create_from_string(r"[\p{Cc}\p{Cf}\p{Zl}\p{Zp}/\\:=]")
+
+
+static func display_name(value: Variant, agent: Dictionary) -> String:
+	if not value is String or _unsafe.search(str(value)):
+		return ""
+	var text := str(value).strip_edges()
+	for field: String in ["key", "workspaceId", "machineId", "paneId", "terminalId"]:
+		if text == agent.get(field):
+			return ""
+	return text
 
 
 func set_directory(locations: Dictionary) -> void:
@@ -123,13 +133,17 @@ func _layout_directory() -> void:
 		_text(leaf, -0.85, -0.05, 0.056, PAPER)
 
 
-static func agent_label(agent: Dictionary) -> String:
-	var label := str(agent.get("label", "")).strip_escapes().strip_edges()
-	if label.is_empty() or label == "Terminal":
-		var kind := str(agent.agentKind) if agent.get("agentKind") else ""
-		if kind.length() <= 22 and kind.replace("-", "_").is_valid_ascii_identifier():
-			return kind
-	return label if label else "Agent"
+static func agent_label(agent: Dictionary, stale := false) -> String:
+	var pane := display_name(agent.get("paneName"), agent)
+	if pane and not stale and agent.get("freshness", "live") == "live":
+		return _short(pane, 22)
+	var label := display_name(agent.get("label"), agent)
+	if label != pane and label.to_lower() not in ["", "terminal", "agent"]:
+		return _short(label, 22)
+	var kind := display_name(agent.get("agentKind"), agent)
+	if kind.length() <= 22 and kind.replace("-", "_").is_valid_ascii_identifier():
+		return kind
+	return "Agent"
 
 
 static func _helper(agent: Dictionary) -> bool:
@@ -177,7 +191,7 @@ func _update_news(helpers: int, now: int) -> void:
 	_stories.clear()
 	for agent: Dictionary in recent.slice(0, 3):
 		var elapsed: int = now - agent.changedAt
-		_stories.append("%s SHIPPED %s" % [_short(agent_label(agent), 14), _age(elapsed)])
+		_stories.append("%s SHIPPED %s" % [agent_label(agent, _stale).to_upper(), _age(elapsed)])
 	var completions := _stories.size()
 	var activity := "%d HELPER%s AT WORK" % [helpers, "" if helpers == 1 else "S"]
 	if helpers:
@@ -228,6 +242,10 @@ static func _elide(value: String, limit: int, fallback: String = "—") -> Strin
 	var text := value.strip_escapes().strip_edges().to_upper()
 	if text.is_empty():
 		return fallback
+	return _short(text, limit)
+
+
+static func _short(text: String, limit: int) -> String:
 	return text if text.length() <= limit else text.left(limit - 5) + "…" + text.right(4)
 
 
@@ -245,7 +263,7 @@ func _write_directory(leaf: Node3D, key: String, agent: Dictionary, machine: Str
 		state = "NEED YOU"
 	var urgent := state in ["BLOCKED", "WAITING", "APPROVAL", "NEED YOU"]
 	var helper := _helper(agent)
-	var values: Array[String] = [address, _elide(agent_label(agent), 22), source, state,
+	var values: Array[String] = [address, agent_label(agent, _stale).to_upper(), source, state,
 		clock, "HELPER" if helper else "LEAD"]
 	var colors: Array[Color] = [GOLD, PAPER, PAPER, GOLD if urgent else MINT, PAPER, MINT if helper else PAPER]
 	return _write_cells(leaf, values, colors, freshness != "live")

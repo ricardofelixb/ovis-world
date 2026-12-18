@@ -159,7 +159,7 @@ func _person(station: Binder.Station, id: String, node: Node3D, badge := false) 
 		target.bounds.position = center - target.bounds.size / 2
 		pointer.targets.append(target)
 	var row: Dictionary = _session.mirror.agents[key]
-	target.action = ("Observe " if Board._helper(row) else "Sit with ") + Board.agent_label(row).left(22)
+	target.action = ("Observe " if Board._helper(row) else "Sit with ") + Board.agent_label(row)
 	if badge:
 		target.action = "Cycle helpers"
 		target.cycle_team = station.team.cycle

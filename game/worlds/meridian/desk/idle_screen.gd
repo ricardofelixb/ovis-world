@@ -16,19 +16,6 @@ var active := 0
 var _changed_at := 0
 
 
-# Use display fields only. Reject paths and identity fallbacks before elision.
-static func display_name(value: Variant, agent: Dictionary) -> String:
-	if not value is String:
-		return ""
-	var text := str(value).strip_edges()
-	if text.is_empty() or text != text.strip_escapes() or "/" in text or "\\" in text or ":" in text or "=" in text:
-		return ""
-	for field: String in ["key", "workspaceId", "machineId", "paneId", "terminalId"]:
-		if text == agent.get(field):
-			return ""
-	return text
-
-
 func display(title: String, source: String, detail: String) -> void:
 	if project == title and machine == source and address == detail:
 		return
@@ -39,12 +26,7 @@ func display(title: String, source: String, detail: String) -> void:
 
 
 func show_agent(agent: Dictionary, helpers: int, stale: bool) -> void:
-	var label := display_name(agent.get("label"), agent)
-	var title := Board.agent_label({
-		"label": "" if label.to_lower() in ["terminal", "agent"] else label,
-		"agentKind": display_name(agent.get("agentKind"), agent),
-	})
-	title = "VACANT" if agent.is_empty() else Board._elide(title, 18, "AGENT")
+	var title := "VACANT" if agent.is_empty() else Board.agent_label(agent, stale).to_upper()
 	var state := str(agent.get("attention", "unknown"))
 	var notice := ""
 	_changed_at = 0
