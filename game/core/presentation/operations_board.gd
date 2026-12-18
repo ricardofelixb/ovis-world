@@ -44,6 +44,7 @@ func _ready() -> void:
 	felt.albedo_color = Color("080e10")
 	back.material = felt
 	liner.mesh = back
+	liner.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	liner.position = Vector3(0, -0.064, -0.017)
 	add_child(liner)
 	var slat := BoxMesh.new()
@@ -57,6 +58,7 @@ func _ready() -> void:
 		for side: int in [-1, 1]:
 			var half := MeshInstance3D.new()
 			half.mesh = slat
+			half.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			half.position.y = side * 0.050
 			leaf.add_child(half)
 		_text(leaf, -0.97, 0, 0.058, GOLD)
@@ -164,7 +166,9 @@ func _write_row(leaf: Node3D, agent: Dictionary, n: int) -> bool:
 			changed = changed or j in [1, 2, 3] # Not the cursor or the clock.
 		var highlight := (j < 2 and n == _cursor) or (j == 3 and state == "NEED YOU")
 		var ink := GOLD if highlight else MINT if j == 3 else PAPER
-		label.modulate = ink.darkened(0.52) if _stale or state == "AWAY" else ink
+		var next_color := ink.darkened(0.52) if _stale or state == "AWAY" else ink
+		if label.modulate != next_color:
+			label.modulate = next_color
 	return changed
 
 

@@ -7,20 +7,30 @@ position = Vector3(0.9, 7.6, -4.5)
 rotation_degrees = Vector3(-69, 154, 0)
 light_color = Color(0.58, 0.74, 1, 1)
 light_energy = 14.0
-light_size = 0.2
+light_cull_mask = 1
 spot_range = 14.0
 spot_angle = 33.0
 shadow_enabled = true
+shadow_caster_mask = 1
+distance_fade_enabled = true
+distance_fade_begin = 22.0
+distance_fade_shadow = 18.0
+distance_fade_length = 6.0
 
 [node name="Meridian" type="SpotLight3D" parent="."]
 position = Vector3(0, 3.08, -1.1)
 rotation_degrees = Vector3(-54, 0, 0)
 light_color = Color(1, 0.78, 0.53, 1)
 light_energy = 4.0
-light_size = 0.13
+light_cull_mask = 1
 spot_range = 6.0
 spot_angle = 54.0
 shadow_enabled = true
+shadow_caster_mask = 1
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_shadow = 12.0
+distance_fade_length = 6.0
 
 [node name="North" type="OmniLight3D" parent="."]
 position = Vector3(0, 3.55, -4.9)
@@ -28,15 +38,22 @@ light_color = Color(1, 0.72, 0.43, 1)
 light_bake_mode = 1
 light_energy = 4.0
 omni_range = 4.5
-shadow_enabled = true
+omni_shadow_mode = 0
+shadow_enabled = false
 
 [node name="Lounge" type="OmniLight3D" parent="."]
 position = Vector3(-3.05, 1.56, -1.05)
 light_color = Color(1, 0.72, 0.42, 1)
 light_energy = 1.4
-light_size = 0.12
+light_cull_mask = 1
 omni_range = 4.8
+omni_shadow_mode = 0
 shadow_enabled = true
+shadow_caster_mask = 1
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_shadow = 12.0
+distance_fade_length = 6.0
 
 [node name="Library" type="OmniLight3D" parent="."]
 position = Vector3(-6.58, 1.56, 1.73)
@@ -44,16 +61,23 @@ light_color = Color(1, 0.7, 0.43, 1)
 light_bake_mode = 1
 light_energy = 1.9
 omni_range = 4.6
-shadow_enabled = true
+omni_shadow_mode = 0
+shadow_enabled = false
 
 [node name="Conversation" type="SpotLight3D" parent="."]
 position = Vector3(-4.71, 2.86, -0.28)
 rotation_degrees = Vector3(-90, 0, 0)
 light_color = Color(1, 0.79, 0.58, 1)
 light_energy = 3.3
+light_cull_mask = 1
 spot_angle = 54.0
 spot_range = 4.2
 shadow_enabled = true
+shadow_caster_mask = 1
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_shadow = 12.0
+distance_fade_length = 6.0
 
 [node name="Threshold" type="OmniLight3D" parent="."]
 position = Vector3(0, 2.87, 5.12)
@@ -61,16 +85,23 @@ light_color = Color(1, 0.74, 0.48, 1)
 light_bake_mode = 1
 light_energy = 5.0
 omni_range = 5.2
-shadow_enabled = true
+omni_shadow_mode = 0
+shadow_enabled = false
 
 [node name="Wash" type="SpotLight3D" parent="."]
 position = Vector3(2.35, 3.91, 2.1)
 rotation_degrees = Vector3(-66, 30, 0)
 light_color = Color(1, 0.81, 0.6, 1)
 light_energy = 5.0
+light_cull_mask = 1
 spot_range = 6.0
 spot_angle = 39.0
 shadow_enabled = true
+shadow_caster_mask = 1
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_shadow = 12.0
+distance_fade_length = 6.0
 
 [node name="Pendant" type="SpotLight3D" parent="."]
 position = Vector3(5.2, 2.82, -3.65)
@@ -81,13 +112,25 @@ light_energy = 7.0
 spot_range = 5.0
 spot_angle = 58.0
 shadow_enabled = true
+shadow_caster_mask = 3
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_shadow = 14.0
+distance_fade_length = 6.0
 
 [node name="Bay" type="OmniLight3D" parent="."]
 position = Vector3(8.38, 1.56, -3.68)
 light_color = Color(1, 0.73, 0.44, 1)
 light_energy = 1.8
+light_cull_mask = 1
 omni_range = 5.0
+omni_shadow_mode = 0
 shadow_enabled = true
+shadow_caster_mask = 1
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_shadow = 12.0
+distance_fade_length = 6.0
 
 [node name="Stacks" type="OmniLight3D" parent="."]
 position = Vector3(9.21, 1.82, 0.47)
@@ -95,17 +138,24 @@ light_color = Color(1, 0.7, 0.41, 1)
 light_bake_mode = 1
 light_energy = 4.0
 omni_range = 4.5
-shadow_enabled = true
+omni_shadow_mode = 0
+shadow_enabled = false
 
 [node name="Rack" type="SpotLight3D" parent="."]
 position = Vector3(5.6, 3.84, 4.15)
 rotation_degrees = Vector3(-54, 180, 0)
 light_color = Color(1, 0.79, 0.55, 1)
 light_energy = 4.2
+light_cull_mask = 1
 light_specular = 0.08
 spot_range = 5.0
 spot_angle = 54.0
 shadow_enabled = true
+shadow_caster_mask = 1
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_shadow = 12.0
+distance_fade_length = 6.0
 
 [node name="LiftProbe" type="LightmapProbe" parent="."]
 position = Vector3(0, 1.45, 5.16)
