@@ -66,6 +66,11 @@ func test_explicit_send_only_and_no_retargeting_or_retry() -> void:
 	key.keycode = KEY_V
 	key.pressed = true
 	card.handle(key)
+	check(card.mic.recording, "lit while held")
+	card.hide()
+	check(not card.mic.recording, "the viewport glyph alone cannot authorize recording behind a hidden card")
+	card.discard()
+	card.handle(key)
 	var audio := PackedVector2Array()
 	audio.resize(4000)
 	card.mic.feed(audio, 16000)
