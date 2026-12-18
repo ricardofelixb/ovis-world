@@ -293,18 +293,18 @@ func test_fullscreen_fits_native_width_with_a_limit_on_cell_size() -> void:
 	_dense_grid()
 	_open_fullscreen()
 	var screen := desk.screen
-	check(screen.cell_width > 9 and screen.cell_width <= 9.6, "retain 200-column pitch at 1920px")
+	check(is_equal_approx(screen.cell_width, 1920.0 / 206), "retain 200-column pitch at 1920px")
 	_dense_grid(94, 76, 2)
 	var reference := screen.cell_width
 	var coverage := reference * 94 / screen.size.x
-	check(coverage > 0.77 and coverage < 0.83, "94 columns should fill about 80%% of F11, got %.1f%%" % (100 * coverage))
-	check(screen.window.end == Vector2i(94, 76) and screen.window.size.x == 94 and screen.window.size.y in range(30, 35),
+	check(coverage > 0.65 and coverage < 0.66, "94 columns should fill about 65%% of F11, got %.1f%%" % (100 * coverage))
+	check(screen.window == Rect2i(0, 37, 94, 39),
 		"keep whole rows around the prompt")
 	screen.size = Vector2(1280, 720)
 	check(is_equal_approx(screen.cell_width * 94 / screen.size.x, coverage), "recalculate pitch on window resize")
 	screen.size = Vector2(1920, 1080)
 	_dense_grid(80, 24, 3)
-	check(screen.cell_width == reference and reference * 80 > screen.size.x * 0.65 and screen.window == Rect2i(0, 0, 80, 24),
+	check(screen.cell_width == reference and reference * 80 > screen.size.x * 0.55 and screen.window == Rect2i(0, 0, 80, 24),
 		"show all 24 rows at a legible width without stretching")
 	peer.frames.clear()
 	var wheel := InputEventMouseButton.new()
@@ -326,11 +326,16 @@ func test_fullscreen_fits_native_width_with_a_limit_on_cell_size() -> void:
 	_dense_grid(8, 3, 4)
 	check(screen.cell_width == reference and screen.window.size == Vector2i(8, 3), "tiny grids do not get giant text")
 	var seq := 4
-	for cols: int in [120, 160, 268]:
+	for grid: Vector2i in [Vector2i(94, 33), Vector2i(96, 34), Vector2i(120, 40), Vector2i(139, 45),
+			Vector2i(140, 45), Vector2i(141, 45), Vector2i(160, 45), Vector2i(268, 45)]:
 		seq += 1
-		_dense_grid(cols, 45, seq)
-		var line_width := screen.cell_width * screen.window.size.x
-		check(screen.window.size.x == cols and line_width > 1800 and line_width < screen.size.x, "%d columns with both edges padded" % cols)
+		_dense_grid(grid.x, grid.y, seq)
+		if grid.x <= 140:
+			check(screen.cell_width == reference and screen.window.size == Vector2i(grid.x, mini(grid.y, 39)),
+				"%s uses the same F11 pitch through 140 columns" % grid)
+		else:
+			check(screen.window.size.x == grid.x and is_equal_approx(screen.cell_width * grid.x, screen.size.x / 1.03),
+				"%s fills F11 with both edges padded" % grid)
 	session.free()
 
 
