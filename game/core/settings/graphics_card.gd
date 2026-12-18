@@ -35,6 +35,21 @@ func _ready() -> void:
 		button.toggled.connect(func(on: bool) -> void:
 			_graphics.overrides[key] = on
 			_changed())
+	var sky := OptionButton.new()
+	column.add_child(sky)
+	for state: StringName in _graphics.WEATHER:
+		sky.add_item("Weather: " + String(state).capitalize())
+	sky.select(_graphics.WEATHER.find(_graphics.weather))
+	sky.item_selected.connect(func(index: int) -> void:
+		_graphics.weather = _graphics.WEATHER[index]
+		_changed())
+	var flashes := CheckBox.new()
+	column.add_child(flashes)
+	flashes.text = "Reduce flashes"
+	flashes.button_pressed = _graphics.reduce_flashes
+	flashes.toggled.connect(func(on: bool) -> void:
+		_graphics.reduce_flashes = on
+		_changed())
 	var close := Button.new()
 	close.text = "Close (Esc)"
 	close.pressed.connect(hide)

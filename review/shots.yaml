@@ -34,6 +34,26 @@ suites:
     - {id: day-flag, camera: shot_flag, time: 12, weather: clear, fixture: desk}
     - {id: night-plate, camera: shot_plate, time: 23, weather: clear, fixture: desk}
     - {id: day-plate, camera: shot_plate, time: 12, weather: clear, fixture: desk}
+  city:
+    - {id: sunrise, camera: shot_glass, time: 6.5, weather: clear, fixture: empty}
+    - {id: dusk, camera: shot_glass, time: 18.75, weather: clear, fixture: empty}
+    - {id: midnight, camera: shot_glass, time: 23, weather: clear, fixture: empty}
+    - {id: drizzle, camera: shot_glass, time: 2, weather: drizzle, fixture: empty}
+  time-weather:
+    - {id: early, camera: shot_meridian, time: 7.5, weather: clear, fixture: desk}
+    - {id: early-desk, camera: shot_reading_room, time: 7.5, weather: clear, fixture: desk}
+    - {id: day, camera: shot_meridian, time: 13, weather: clear, fixture: desk}
+    - {id: day-desk, camera: shot_reading_room, time: 13, weather: clear, fixture: desk}
+    - {id: dusk, camera: shot_meridian, time: 18.75, weather: clear, fixture: desk}
+    - {id: dusk-desk, camera: shot_reading_room, time: 18.75, weather: clear, fixture: desk}
+    - {id: night, camera: shot_meridian, time: 23, weather: clear, fixture: desk}
+    - {id: night-desk, camera: shot_reading_room, time: 23, weather: clear, fixture: desk}
+    - {id: rain, camera: shot_meridian, time: 23, weather: rain, fixture: desk}
+    - {id: rain-desk, camera: shot_reading_room, time: 23, weather: rain, fixture: desk}
+    - {id: late, camera: shot_meridian, time: 2, weather: overcast, fixture: desk}
+    - {id: late-desk, camera: shot_reading_room, time: 2, weather: overcast, fixture: desk}
+    - {id: beads, camera: shot_glass, time: 23, weather: rain, fixture: empty}
+    - {id: skylight, camera: shot_oculus, time: 7.5, weather: rain, fixture: empty}
   close-ups:
     - {id: desk, camera: shot_desk, time: 23, weather: clear, fixture: desk}
   sheep-turntable:

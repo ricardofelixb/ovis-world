@@ -32,6 +32,12 @@ func set_rain(amount: float) -> void:
 	_finish.set_shader_parameter(&"rain", clampf(amount, 0.0, 1.0))
 
 
+func set_sky(sun: Vector3, cloud: float, reduce_flashes: bool) -> void:
+	_finish.set_shader_parameter(&"sun_direction", sun)
+	_finish.set_shader_parameter(&"cloud", cloud)
+	_finish.set_shader_parameter(&"dim", reduce_flashes)
+
+
 func set_reduced_motion(enabled: bool) -> void:
 	_finish.set_shader_parameter(&"still", enabled)
 

@@ -76,6 +76,8 @@ func _swap_world() -> void:
 	world = _pending
 	_pending = null
 	add_child(world)
+	if world.scene_file_path == "res://worlds/meridian/meridian.tscn":
+		world.add_child(preload("res://worlds/meridian/atmosphere.gd").new())
 	user.global_transform = WorldContract.find_anchor(world, "arrival").global_transform
 	var view := world.get_node_or_null("shot_arrival") as Camera3D
 	if view:

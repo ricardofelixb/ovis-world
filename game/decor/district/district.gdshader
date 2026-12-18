@@ -4,6 +4,9 @@ render_mode unshaded, fog_disabled;
 uniform float hour = 23.0;
 uniform float rain : hint_range(0.0, 1.0);
 uniform bool still;
+uniform bool dim;
+uniform float cloud;
+uniform vec3 sun_direction;
 uniform sampler2D heights : filter_linear, repeat_disable;
 
 varying flat vec4 traits;
@@ -33,7 +36,7 @@ void vertex() {
 	int kind = int(traits.x);
 	float noon = 12. - abs(hour - 12.);
 	daylight = smoothstep(4.7,7.8,noon);
-	dusk = 4. * daylight * (1. - daylight) * (1. - rain);
+	dusk = 4. * daylight * (1. - daylight) * (1. - max(cloud,rain));
 	busy = smoothstep(5.,8.,hour) * (1. - smoothstep(22.,25.,hour)) + .26 * (1. - smoothstep(0.,2.,hour));
 	clock = still ? 0. : TIME;
 	span = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
@@ -178,7 +181,8 @@ void fragment() {
 	float d = length(world.xz);
 	vec3 n = normalize(facing);
 	vec3 light = normalize(vec3(sin(hour*.262),.34+daylight*.54,.68));
-	float sun = max(0.,dot(n,light)) * (1.-rain*.75);
+	if (length(sun_direction) > .5) { light = sun_direction; }
+	float sun = max(0.,dot(n,light)) * (1.-max(cloud,rain)*.85);
 	vec3 steel = mix(vec3(.047,.082,.12),vec3(.27,.29,.31),daylight) * (.58+key*.67+sun);
 	steel += vec3(.21,.12,.046)*sun*key*daylight;
 	vec3 col = steel;
@@ -190,7 +194,7 @@ void fragment() {
 		col = mix(vec3(.49,.79,1.),vec3(1.,.66,.29),smoothstep(.34,.83,key)) * (1.5-.79*daylight);
 		if (n.y > .5 && min(span.x,span.z) > 8.) { col = steel; }
 	} else if (kind == 4 || kind == 8) {
-		float pulse = still ? .85 : .32 + 1.65*pow(.5+.5*cos(clock*3.14159+key*8.),5.);
+		float pulse = dim ? .38 : still ? .85 : .32 + 1.65*pow(.5+.5*cos(clock*3.14159+key*8.),5.);
 		col = vec3(1.4,.17,.078) * pulse;
 	} else if (kind == 5 && n.y > .5) {
 		col = avenue();
@@ -242,7 +246,7 @@ void fragment() {
 		col *= 1.-vec3(.53,.43,.32)*shade*daylight*(1.-rain*.72);
 	}
 	vec3 haze = mix(vec3(.13,.231,.355),vec3(.75,.816,.865),daylight) + dusk*vec3(.45,.088,-.096);
-	float depth = d*(.00048+.00068*rain);
+	float depth = d*(.00048+.00015*cloud+.00035*rain);
 	float low = 1.-smoothstep(-150.,140.,world.y);
 	haze += (1.-daylight)*vec3(.19,.067,.016)*low;
 	float veil = 1.-exp(-depth*(.68+.64*low));
