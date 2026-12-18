@@ -17,17 +17,17 @@ notes: >-
   Tesseract only, not for these full-frame images.
 inspected: >-
   Four native frames below plus the idle sibling at the same resolution. The fake hc host
-  fed a 120x36 grid through the companion and Godot at 3d57718. The scratch stage used
-  the HeroDesk studio and focus_camera from 7354b37.
+  fed a 120x36 grid through the companion and Godot at 14d5b51. The guest camera
+  looked at the bound HeroDesk in assembled Meridian, with clear day and night lighting.
 not_inspected: >-
-  No private sessions, live hosts or real terminal content. This covers the desk studio,
-  not the integrated floor, other resolutions or wider grids.
+  No private sessions, live hosts or real terminal content. This inspection does not
+  cover other resolutions or wider grids.
 evidence:
   - path: review/baselines/legibility/1-day.png
-    sha256: 34c0bd8c1b04caf5f6c31f2c89aedb768d71a4417f6cbbc88a6f7bd5d5b9eaff
+    sha256: a0dbaab0c31e5582e499115b52ef5c675b94b613cfd067a919abf80aa148063b
   - path: review/baselines/legibility/1-night.png
-    sha256: 9150c2aee9e3229a6de5b6811ef4405cbbb2a225f54aa48bab071dee0809844b
+    sha256: d5d46a871036f9576e21ad23a346c7b7c488b3f2d30577ba080cf28b4735d13a
   - path: review/baselines/legibility/2-day.png
-    sha256: 2a7f0c7586643175bb46263656e545b35d3530df01053f999d508272481a51f5
+    sha256: f71fa52af5d16387ccd9b95b8f22455a8b72e153fcd4da9ab54ffb0ab91027c6
   - path: review/baselines/legibility/2-night.png
-    sha256: ba95eb53aeafd7c0731fc81cd8cd022914d0d2002c3132a37080984a068e6567
+    sha256: d681dc26d17c7fa579eadec94169e84f311043ba3376bbcd74c729f8231d2062
