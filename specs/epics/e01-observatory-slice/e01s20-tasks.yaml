@@ -19,7 +19,7 @@ tasks:
     description: "Privacy canary audit"
     verify: "tools/privacy-audit.sh"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [acceptance, safety, performance]
