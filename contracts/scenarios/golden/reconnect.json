@@ -1,0 +1,56 @@
+{
+  "rev": 3,
+  "needsSnapshot": false,
+  "agents": {
+    "conv:local:orbit": {
+      "key": "conv:local:orbit",
+      "keyKind": "conv",
+      "machineId": "local",
+      "workspaceId": "w",
+      "paneId": "p1",
+      "terminalId": "term-p1",
+      "agentKind": "codex",
+      "species": "bot",
+      "label": "codex",
+      "target": {
+        "machineId": "local",
+        "paneId": "p1",
+        "binding": "[\"observatory\",\"p1\",\"[\\\"term-p1\\\",\\\"codex\\\",\\\"[\\\\\\\"codex\\\\\\\",\\\\\\\"id\\\\\\\",\\\\\\\"ovis:codex\\\\\\\",\\\\\\\"orbit\\\\\\\",\\\\\\\"orbit-1\\\\\\\"]\\\"]\"]"
+      },
+      "refusal": null,
+      "attention": "done",
+      "mood": "happy",
+      "pendingPrompt": false,
+      "needsYou": false,
+      "finish": {
+        "pc": "local",
+        "epoch": "shift",
+        "pane": "p1",
+        "id": 1
+      },
+      "freshness": "live",
+      "parentKey": null,
+      "helpers": [],
+      "capabilities": {
+        "send": true,
+        "view": true,
+        "seen": true,
+        "speak": false,
+        "dictate": false
+      }
+    }
+  },
+  "machines": {
+    "local": {
+      "id": "local",
+      "name": "Observatory",
+      "state": "connected",
+      "drive": true,
+      "freshness": "live",
+      "attention": "done",
+      "workspaces": {
+        "w": "done"
+      }
+    }
+  }
+}

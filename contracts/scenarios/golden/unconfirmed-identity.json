@@ -1,0 +1,50 @@
+{
+  "rev": 1,
+  "needsSnapshot": false,
+  "agents": {
+    "term:local:p1": {
+      "key": "term:local:p1",
+      "keyKind": "term",
+      "machineId": "local",
+      "workspaceId": "w",
+      "paneId": "p1",
+      "terminalId": "term-p1",
+      "agentKind": "codex",
+      "species": "bot",
+      "label": "Terminal",
+      "target": null,
+      "refusal": {
+        "code": "unconfirmed",
+        "message": "Conversation not confirmed"
+      },
+      "attention": "idle",
+      "mood": "content",
+      "pendingPrompt": false,
+      "needsYou": false,
+      "finish": null,
+      "freshness": "live",
+      "parentKey": null,
+      "helpers": [],
+      "capabilities": {
+        "send": false,
+        "view": true,
+        "seen": true,
+        "speak": false,
+        "dictate": false
+      }
+    }
+  },
+  "machines": {
+    "local": {
+      "id": "local",
+      "name": "Observatory",
+      "state": "connected",
+      "drive": true,
+      "freshness": "live",
+      "attention": "idle",
+      "workspaces": {
+        "w": "idle"
+      }
+    }
+  }
+}

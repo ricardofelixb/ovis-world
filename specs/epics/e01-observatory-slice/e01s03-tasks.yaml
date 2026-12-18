@@ -11,7 +11,7 @@ tasks:
     description: "Model types, keying and pure reducer"
     verify: "bun test --cwd companion test/model/keying.test.ts"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ovis-integration, domain-model]
@@ -19,7 +19,7 @@ tasks:
     description: "Attention via pinned protocol helpers"
     verify: "bun test --cwd companion test/model/attention.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [ovis-integration, domain-model]
@@ -27,7 +27,7 @@ tasks:
     description: "Species/mood parity with the Pixel Office"
     verify: "bun test --cwd companion test/model/species.test.ts"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [ovis-integration, domain-model]
@@ -35,7 +35,7 @@ tasks:
     description: "Helpers and roll-ups"
     verify: "bun test --cwd companion test/model/helpers.test.ts"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [ovis-integration, domain-model]
@@ -43,7 +43,7 @@ tasks:
     description: "Reconnect, runtime move, session switch"
     verify: "bun test --cwd companion test/model/lifecycle.test.ts"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ovis-integration, domain-model]
@@ -51,7 +51,7 @@ tasks:
     description: "Golden snapshots"
     verify: "bun test --cwd companion test/model/golden.test.ts"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [ovis-integration, domain-model]
