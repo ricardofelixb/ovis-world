@@ -4,6 +4,12 @@ const GOLD := Color("ffda92")
 const IVORY := Color("fff3d9")
 const INK := Color("09141cce")
 var _action := Label.new()
+var _key := Label.new()
+var _title := Label.new()
+var _glass := StyleBoxFlat.new()
+var _rim := StyleBoxFlat.new()
+var _face := StyleBoxFlat.new()
+var _unit := 1.0
 var _target := ""
 var _code := KEY_NONE
 var _focus := 0.0
@@ -17,18 +23,47 @@ func _init() -> void:
 	name = "Reticle"
 	hide()
 	mouse_filter = MOUSE_FILTER_IGNORE
+	auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED
+	# Keep the full accessible label, but typeset the key and title separately.
 	add_child(_action)
 	_action.name = "Action"
 	_action.hide()
-	_action.mouse_filter = MOUSE_FILTER_IGNORE
-	_action.grow_horizontal = GROW_DIRECTION_BOTH
-	_action.self_modulate = IVORY
-	_action.add_theme_constant_override("outline_size", 5)
+	_action.clip_text = true
+	_action.visible_characters = 0
+	_action.max_lines_visible = 1
+	_action.draw.connect(_draw_plate)
+	_typeset(_key, "Key", Color("272219"), 0.85)
+	_key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_key.resize_font_to_fit = true
+	_typeset(_title, "Title", IVORY, 0.32)
+	_glass.bg_color = Color("101922e6")
+	_glass.border_color = Color("ffe2ab66")
+	_glass.set_border_width_all(1)
+	_glass.shadow_color = Color("03090f80")
+	_rim.bg_color = Color("ad834c")
+	_rim.shadow_color = Color("03090fbe")
+	_face.bg_color = Color("ffe7b6")
+	_face.border_color = Color("fff6da")
+	_face.border_width_top = 1
+
+
+func _typeset(label: Label, id: String, color: Color, weight: float) -> void:
+	_action.add_child(label)
+	label.name = id
+	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	label.clip_text = true
+	label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS_FORCE
+	var font := FontVariation.new()
+	font.variation_embolden = weight
+	label.add_theme_font_override("font", font)
+	label.add_theme_color_override("font_color", color)
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(PRESET_CENTER)
 	set_process(false)
+	get_viewport().size_changed.connect(_resize)
+	_resize()
 
 
 func aim(roaming: bool, action: String, code: Key, still: bool) -> void:
@@ -52,7 +87,10 @@ func aim(roaming: bool, action: String, code: Key, still: bool) -> void:
 	_code = code
 	_action.visible = not action.is_empty()
 	if _action.visible:
-		_action.text = OS.get_keycode_string(code) + " · " + action
+		_key.text = OS.get_keycode_string(code)
+		_action.text = _key.text + " · " + action
+		_title.text = action.replace("\n", " ").replace("\r", " ").replace("\t", " ")
+		_layout()
 	_from_focus = _focus
 	_lift = 3.0 if changing else 7.0
 	_duration = 0.12 if changing or action.is_empty() else 0.18
@@ -69,17 +107,61 @@ func _set_progress(value: float) -> void:
 	var remaining := pow(1.0 - value, 3)
 	_focus = lerpf(float(_action.visible), _from_focus, remaining)
 	if _action.visible:
-		_action.position.y = 24 + roundf(_lift * remaining)
+		_action.position.y = roundf((24 + _lift * remaining) * _unit)
 		_action.modulate.a = 1.0 - 0.1 * _lift * remaining
 	queue_redraw()
 
 
+func _resize() -> void:
+	var view := get_viewport_rect().size
+	_unit = clampf(minf(view.x / 1536, view.y / 864), 0.9, 2.5)
+	_glass.set_corner_radius_all(roundi(12 * _unit))
+	_glass.shadow_size = roundi(9 * _unit)
+	_glass.shadow_offset.y = roundf(4 * _unit)
+	_rim.set_corner_radius_all(roundi(6 * _unit))
+	_rim.shadow_size = roundi(3 * _unit)
+	_rim.shadow_offset.y = roundf(2 * _unit)
+	_face.set_corner_radius_all(roundi(6 * _unit))
+	_key.maximum_font_size = roundi(18 * _unit)
+	_title.add_theme_font_size_override("font_size", roundi(18 * _unit))
+	if _action.visible:
+		_layout()
+		_set_progress(_progress)
+	queue_redraw()
+
+
+func _layout() -> void:
+	var limit := floorf(minf(560 * _unit, get_viewport_rect().size.x - 24 * _unit))
+	var pad := roundf(9 * _unit)
+	var gap := roundf(12 * _unit)
+	var font_size := _key.maximum_font_size
+	var key_width := _key.get_theme_font("font").get_string_size(_key.text, 0, -1, font_size).x
+	key_width = minf(ceilf(maxf(32 * _unit, key_width + 16 * _unit)), floorf(limit * 0.5))
+	var title_width := _title.get_theme_font("font").get_string_size(_title.text, 0, -1, font_size).x
+	var inset := pad + key_width + gap
+	var width := minf(limit, inset + ceilf(title_width) + 2 * pad)
+	_action.size = Vector2(width, roundf(48 * _unit))
+	_action.position.x = -roundf(width * 0.5)
+	_key.position = Vector2(pad, pad)
+	_key.size = Vector2(key_width, _action.size.y - 2 * pad - roundf(3 * _unit))
+	_title.position = Vector2(inset, 0)
+	_title.size = Vector2(maxf(0, width - inset - pad), _action.size.y)
+	_action.queue_redraw()
+
+
+func _draw_plate() -> void:
+	_action.draw_style_box(_glass, Rect2(Vector2.ZERO, _action.size))
+	var cap := _key.get_rect()
+	_action.draw_style_box(_rim, cap.grow_side(SIDE_BOTTOM, roundf(3 * _unit)))
+	_action.draw_style_box(_face, cap)
+
+
 func _draw() -> void:
-	draw_circle(Vector2.ZERO, 3.4, INK, true, -1, true)
-	draw_circle(Vector2.ZERO, 2.1, IVORY, true, -1, true)
+	draw_circle(Vector2.ZERO, 3.4 * _unit, INK, true, -1, true)
+	draw_circle(Vector2.ZERO, 2.1 * _unit, IVORY, true, -1, true)
 	if _focus > 0:
-		var radius := lerpf(14.0, 8.0, _focus)
+		var radius := lerpf(14.0, 8.0, _focus) * _unit
 		for side in 2:
 			var angle := side * PI
-			draw_arc(Vector2.ZERO, radius, angle - 1.28, angle + 1.28, 24, Color(INK, 0.65 * _focus), 3, true)
-			draw_arc(Vector2.ZERO, radius, angle - 1.28, angle + 1.28, 24, Color(GOLD, _focus), 1.35, true)
+			draw_arc(Vector2.ZERO, radius, angle - 1.28, angle + 1.28, 24, Color(INK, 0.65 * _focus), 3 * _unit, true)
+			draw_arc(Vector2.ZERO, radius, angle - 1.28, angle + 1.28, 24, Color(GOLD, _focus), 1.35 * _unit, true)
