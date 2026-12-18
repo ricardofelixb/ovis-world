@@ -1,0 +1,79 @@
+{
+  "asset_class": "hero_desk",
+  "bones": 0,
+  "materials": 14,
+  "shape_keys": 0,
+  "textures": [
+    {
+      "name": "BrassNormal",
+      "size": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "BrassBase Color",
+      "size": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "HideNormal",
+      "size": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "HideBase Color",
+      "size": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "SilkNormal",
+      "size": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "SilkBase Color",
+      "size": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "GlazeNormal",
+      "size": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "GlazeBase Color",
+      "size": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "ClothNormal",
+      "size": [
+        512,
+        512
+      ]
+    },
+    {
+      "name": "ClothBase Color",
+      "size": [
+        512,
+        512
+      ]
+    }
+  ],
+  "tris": 77548
+}
