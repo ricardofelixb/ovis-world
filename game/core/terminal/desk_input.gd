@@ -1,5 +1,8 @@
 extends CanvasLayer
 
+signal submitted(agent_key: String, input_id: String)
+signal input_started
+
 const SessionState = preload("res://core/session.gd")
 const NAMED := {KEY_ENTER:"Enter", KEY_KP_ENTER:"Enter", KEY_TAB:"Tab", KEY_BACKSPACE:"Backspace",
 	KEY_DELETE:"Delete", KEY_INSERT:"Insert", KEY_HOME:"Home", KEY_END:"End", KEY_LEFT:"Left",
@@ -105,6 +108,8 @@ func close() -> void:
 	_id = ""
 	_held.clear()
 	_cancel_take()
+	if not key.is_empty():
+		input_started.emit()
 	if not key.is_empty() and _session.link.state == SessionState.Link.State.READY:
 		_session.link.send({"v":1, "type":"terminal.end", "agent_key":key})
 
@@ -198,6 +203,9 @@ func _talk(event: InputEvent) -> bool:
 			_hint("Dictation unavailable")
 			return true
 		notice.hide()
+		input_started.emit()
+		if _id.is_empty():
+			return true
 		_button = pad.button_index if pad else -1
 		mic.start()
 		if mic.recording:
@@ -297,10 +305,16 @@ func handle(event: InputEvent) -> bool:
 
 
 func _send(name: String, text: String, key: InputEventKey) -> void:
+	input_started.emit()
+	if _id.is_empty():
+		return
 	screen.follow()
+	var speak: bool = name == "Enter" and not key.get_modifiers_mask() and _session.comfort.values.get("speak_replies", false)
+	if speak:
+		submitted.emit(_owner, _id)
 	_session.link.send({"v":1, "type":"terminal.key", "agent_key":_owner, "input_id":_id,
 		"key":name, "text":text, "shift":key.shift_pressed, "ctrl":key.ctrl_pressed,
-		"alt":key.alt_pressed, "speak":false})
+		"alt":key.alt_pressed, "speak":speak})
 
 
 func _exit_tree() -> void:
