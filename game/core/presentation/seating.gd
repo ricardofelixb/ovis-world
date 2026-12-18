@@ -12,9 +12,11 @@ var _leads: Dictionary[String, String] = {}
 var _helpers: Dictionary[String, Array] = {}
 var _projects: Dictionary[String, Array] = {}
 var _rooms: Dictionary[int, Array] = {}
+# Preference keys are either SHA-256 strings or session-only [project, key]
+# tuples. Only the former can cross the file boundary.
 var _ids: Dictionary = {}
-var _recent: Dictionary = {}
-var _waiting: Dictionary = {}
+var _recent: Dictionary = {}  # Vacated desks, never reserved.
+var _waiting: Dictionary = {}  # Startup preferences not yet restored.
 var _path := ""
 
 
@@ -31,22 +33,20 @@ func configure(path: String) -> void:
 	if json.parse(file.get_as_text()) != OK or not json.data is Dictionary:
 		return
 	var data: Dictionary = json.data
-	for section: String in ["recent", "active"]:
-		if not data.get(section) is Dictionary:
+	_read_preferences(data.get("recent"), _recent)
+	_read_preferences(data.get("active"), _waiting)
+
+
+func _read_preferences(value: Variant, target: Dictionary) -> void:
+	if not value is Dictionary:
+		return
+	var entries: Dictionary = value
+	for id: String in entries:
+		if id.length() != 64 or not ("0x" + id).is_valid_hex_number(true) or not entries[id] is float:
 			continue
-		var entries: Dictionary = data[section]
-		for id: String in entries:
-			if id.length() != 64 or not ("0x" + id).is_valid_hex_number(true):
-				continue
-			if not entries[id] is float:
-				continue
-			var slot: float = entries[id]
-			if slot < 0 or slot > 1000000 or slot != floorf(slot):
-				continue
-			if section == "active":
-				_waiting[id] = int(slot)
-			else:
-				_recent[id] = int(slot)
+		var slot: float = entries[id]
+		if slot >= 0 and slot <= 1_000_000 and slot == floorf(slot):
+			target[id] = int(slot)
 
 
 # Anonymous selections also carry keyKind=conv. Never derive a surrogate
@@ -106,6 +106,27 @@ func reconcile(agents: Dictionary) -> void:
 
 
 func _allocate(projects: Dictionary[String, Array], agents: Dictionary) -> void:
+	var capacity := _capacity(projects)
+	_keep_incumbents(projects, agents, capacity)
+	_restore(_waiting, capacity)
+	_restore(_recent, capacity)
+	_fill_rooms()
+	_trim_stale()
+
+
+# Count dedicated rooms, not just heads, when bounding empty floors.
+func _capacity(projects: Dictionary[String, Array]) -> int:
+	var sizes: Dictionary[Array, int] = {}
+	var capacity := SPARE_FLOORS * DESKS
+	for project: Array in projects.values():
+		var size: int = sizes.get(project, 0)
+		if size % ROOM == 0:
+			capacity += ROOM
+		sizes[project] = size + 1
+	return capacity
+
+
+func _keep_incumbents(projects: Dictionary[String, Array], agents: Dictionary, capacity: int) -> void:
 	var previous := _slots
 	var old_projects := _projects
 	for key in old_projects:
@@ -118,24 +139,12 @@ func _allocate(projects: Dictionary[String, Array], agents: Dictionary) -> void:
 	_occupants.clear()
 	_rooms.clear()
 	floor_count = 1
-	# Count dedicated rooms, not just heads, when bounding empty floors.
-	var sizes: Dictionary[Array, int] = {}
-	var capacity := SPARE_FLOORS * DESKS
-	for project: Array in projects.values():
-		var size: int = sizes.get(project, 0)
-		if size % ROOM == 0:
-			capacity += ROOM
-		sizes[project] = size + 1
 	for key in projects:
 		var row: Dictionary = agents[key]
 		var id: Variant = _identity(key, projects[key], row)
 		_ids[key] = id
 		if old_projects.get(key) == projects[key] and previous[key] < capacity and not _waiting.has(id):
 			_seat(key, previous[key])
-	_restore(_waiting, capacity)
-	_restore(_recent, capacity)
-	_fill_rooms()
-	_trim_stale()
 
 
 func _restore(preferences: Dictionary, capacity: int) -> void:
@@ -172,14 +181,7 @@ func _trim_stale() -> void:
 		_recent.erase(id)
 
 
-func _fill_rooms() -> void:
-	# Only unreported startup peers get soft reservations. A removal in the
-	# running office frees its desk immediately, even if the preference survives.
-	var reserved := {}
-	var reserved_rooms := {}
-	for slot: int in _waiting.values():
-		reserved[slot] = true
-		reserved_rooms[slot - slot % ROOM] = true
+func _openings(reserved: Dictionary) -> Dictionary[Array, Array]:
 	var openings: Dictionary[Array, Array] = {}
 	var rooms := _rooms.keys()
 	rooms.sort()
@@ -188,6 +190,16 @@ func _fill_rooms() -> void:
 		for slot in range(start, start + ROOM):
 			if not _occupants.has(slot) and not reserved.has(slot):
 				holes.append(slot)
+	return openings
+
+
+func _fill_rooms() -> void:
+	var reserved := {}
+	var reserved_rooms := {}
+	for slot: int in _waiting.values():
+		reserved[slot] = true
+		reserved_rooms[slot - slot % ROOM] = true
+	var openings := _openings(reserved)
 	var vacant := 0
 	var skipped := 0
 	for key in _projects:
