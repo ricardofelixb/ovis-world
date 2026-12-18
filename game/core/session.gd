@@ -46,8 +46,14 @@ func _terminal_frame(frame: Dictionary) -> void:
 
 func _link_changed() -> void:
 	terminal_view.clear()
-	if link.state == Link.State.READY and not focused_agent_key.is_empty():
-		link.send({"v": 1, "type": "focus.set", "agent_key": focused_agent_key})
+	if link.state != Link.State.READY or focused_agent_key.is_empty():
+		return
+	# The new peer has no focus. Never replay a stale selection or share seen again.
+	if focused_agent_key != desk_agent_key or not _in_range():
+		focused_agent_key = ""
+		focus_changed.emit("")
+		return
+	link.send({"v": 1, "type": "focus.set", "agent_key": focused_agent_key})
 
 
 func _notification(what: int) -> void:
@@ -65,8 +71,12 @@ func start_desktop() -> void:
 	add_child(_launcher)
 
 
+func _in_range() -> bool:
+	return not desk_in_range.is_valid() or desk_in_range.call()
+
+
 func focus(agent_key: String) -> void:
-	if not agent_key.is_empty() and desk_in_range.is_valid() and not desk_in_range.call():
+	if not agent_key.is_empty() and not _in_range():
 		return
 	if agent_key == focused_agent_key:
 		return
