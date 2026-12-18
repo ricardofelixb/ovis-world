@@ -32,3 +32,53 @@ test("each ten-minute timeline produces the same wire log twice without sleeping
     expect(await replay(name)).toEqual(await replay(name));
   }
 }, 5000);
+
+test("observers adopt existing geometry, ACK only their stream and detach", async () => {
+  const pane_id = "p1";
+  const data = "🌟".repeat(150000);
+  const burst = { type: "pty-data", pane_id, data } as const;
+  const host = await startFakeOvis({ runtime: "hc", steps: [
+    { at_ms: 0, roster: [{ pane: pane_id, conversation: "orbit", status: "working" }] },
+    { at_ms: 1, emit: burst }, { at_ms: 2, emit: burst }, { at_ms: 3, emit: burst },
+    { at_ms: 4, emit: burst }, { at_ms: 5, emit: burst },
+  ] });
+  try {
+    const { ws, send, next } = await open(host.url);
+    send({ type: "role", mode: "observe" });
+    expect(await next()).toEqual({ type: "role-ack", mode: "observe" });
+    const attach = { type: "attach", pane_id, cols: 30, rows: 10, flow_control: "ack" };
+    send(attach);
+    expect(await next()).toMatchObject({ type: "pane-geometry", cols: 80, rows: 24 });
+    const first = await next();
+    expect(first.flow.offset).toBe(Buffer.byteLength(first.data));
+    for (const type of ["resize", "keys", "input"]) {
+      send({ type, pane_id, cols: 1, rows: 2, keys: ["Enter"], text: "no" });
+      expect(await next()).toMatchObject({ type: "error", code: "read_only" });
+    }
+    host.advance(1);
+    const { flow } = await next();
+    expect(flow.offset).toBe(600000 + first.flow.offset);
+    send({ type: "pty-ack", pane_id, ...flow });
+    send({ type: "ping", id: 1 });
+    expect(await next()).toMatchObject({ type: "pong" });
+    host.advance(1);
+    expect((await next()).flow.offset).toBe(600000 + flow.offset);
+    send({ type: "detach", pane_id });
+    send({ type: "ping", id: 2 });
+    expect(await next()).toMatchObject({ type: "pong" });
+    host.advance(1);
+    send(attach);
+    expect(await next()).toMatchObject({ type: "pane-geometry", cols: 80, rows: 24 });
+    expect((await next()).flow.stream_id).not.toBe(flow.stream_id);
+    host.advance(1);
+    await next();
+    send({ type: "pty-ack", pane_id, ...flow });
+    send({ type: "ping", id: 3 });
+    expect(await next()).toMatchObject({ type: "pong" });
+    const closed = new Promise<number>(resolve => ws.onclose = event => resolve(event.code));
+    host.advance(1);
+    expect(await closed).toBe(4008);
+  } finally {
+    await host.close();
+  }
+});
