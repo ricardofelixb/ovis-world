@@ -80,3 +80,49 @@ func test_directory_inputs_only_turn_pages() -> void:
 	check(flips.is_empty(), "turning pages is silent")
 	camera.free()
 	board.free()
+
+
+func test_directory_shows_shared_addresses_and_off_page_activity() -> void:
+	var board := Board.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(board)
+	var flips: Array[int] = []
+	board.flipped.connect(func() -> void: flips.append(1))
+	var machines := {"m":{"name":"Lunar"}, "r":{"name":"Remote"}}
+	var rows := {
+		"helper":{"label":"Atlas", "machineId":"m", "workspaceId":"lab", "parentKey":"lead", "attention":"working"},
+		"lead":{"label":"Atlas Observatory Survey Team 42", "machineId":"m", "workspaceId":"ops", "attention":"waiting"},
+		"ask":{"label":"Beryl", "machineId":"r", "workspaceId":"sky", "attention":"idle", "pendingPrompt":true, "needsYou":true},
+		"stop":{"label":"Luna", "machineId":"r", "workspaceId":"sky", "attention":"blocked", "needsYou":true},
+	}
+	var places := {"helper":Vector2i(1, 2), "lead":Vector2i(1, 2), "ask":Vector2i(1, 3), "stop":Vector2i(1, 4)}
+	for n in 23:
+		var key := "crew%d" % n
+		rows[key] = {"label":key, "attention":"idle", "machineId":"r", "workspaceId":"sky"}
+		places[key] = Vector2i(2 + floori(n / 12.0), 1 + n % 12)
+	rows.crew22.attention = "done"
+	rows.crew22.changedAt = 1000
+	board.set_directory(places)
+	board.update(rows, machines, 2, 1, false, 121000)
+	var text := _visible_text(board)
+	check(text.count("F01  D02") == 2 and "HELPER" in text, "helpers show their shared floor and desk")
+	check("LUNAR / LAB" in text and "LUNAR / OPS" in text and "REMOTE / SKY" in text, "machine and workspace per row")
+	check("WAITING" in text and "APPROVAL" in text and "BLOCKED" in text, "distinct reasons for attention")
+	check("NEED YOU 2" in text and "1 HELPER AT WORK" in text and "CREW22 SHIPPED 2M" in text, "global activity on the first page")
+	check("ATLAS" in " ".join(text) and "…" in " ".join(text) and "42" in " ".join(text), "long names retain a distinguishing suffix")
+	board.reduced = true
+	rows.lead.attention = "working"
+	for tick in 3:
+		board.set_directory(places)
+		board.update(rows, machines, 2, 1, false, 121000 + tick * 60000)
+	check(flips == [1], "only one real status change, not repeated flips for ages or elision")
+	board.move(-1)
+	board.update(rows, machines, 2, 1, false, 301000)
+	text = _visible_text(board)
+	check("F03  D11" in text and "CREW22" in text and "DONE" in text, "heartbeat preserves the partial last page")
+	check("1 HELPER AT WORK" in text, "off-page helpers remain visible")
+	rows.crew22.attention = "idle"
+	board.update(rows, machines, 2, 1, true, 306000)
+	text = _visible_text(board)
+	check("RECONNECTING" in text and "LAST KNOWN STATUS" in text and not "1 HELPER AT WORK" in text, "stale suppresses live activity")
+	check(flips == [1], "stale changes are silent")
+	board.free()
