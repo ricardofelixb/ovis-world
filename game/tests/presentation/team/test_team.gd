@@ -75,3 +75,37 @@ func test_identity_and_pose_follow_the_mirror_without_rebuilding_on_refresh() ->
 	check(team.targets().keys() == ["two"], "no old key on a new floor")
 	check(team.find_children("*", "SubViewport", true, false).is_empty(), "no extra viewport")
 	desk.free()
+
+
+func test_lead_signal_and_inscription_belong_to_one_desk_at_all_distances() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var desks: Array[Node3D] = []
+	var signals: Array[StandardMaterial3D] = []
+	for i in 2:
+		var desk := DESK.instantiate() as Node3D
+		desks.append(desk)
+		var team := Team.new()
+		desk.add_child(team)
+		root.add_child(desk)
+		var lead := LEAD.duplicate()
+		lead.needsYou = true
+		team.apply(41, 3, lead, [], "", false, true)
+		var inscription := desk.get_node("nameplate/Inscription") as Label3D
+		var status := desk.get_node("nameplate/Status") as Label3D
+		check(inscription.text == "Finch" and "41" in status.text and "03" in status.text, "address and name")
+		check("NEED YOU" in status.text, "pending input is legible without motion or color")
+		if i == 1:
+			team.apply(41, 3, lead, [], "", true, false)
+			check("NEED YOU" not in status.text and inscription.modulate.a < 1.0, "no stale call")
+			team.apply(42, 4, {}, [], "", false, false)
+			check(inscription.text == "Vacant" and "04" in status.text, "clear the previous occupant")
+		for plate: MeshInstance3D in desk.find_children("SM_Plate*", "MeshInstance3D", true, false):
+			var lamp := plate.get_active_material(4) as StandardMaterial3D
+			if i == 0:
+				signals.append(lamp)
+			else:
+				check(lamp.emission_energy_multiplier == 0, "vacant lens off")
+	for lamp in signals:
+		check(lamp.emission_energy_multiplier > 0, "another desk going dark does not clear this signal")
+	for desk in desks:
+		desk.free()
