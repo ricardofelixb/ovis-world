@@ -11,7 +11,7 @@ tasks:
     description: "Contract validator and Session autoload"
     verify: "tools/godot-test.sh game/tests/worlds/contract"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [worlds, architecture]
@@ -19,7 +19,7 @@ tasks:
     description: "Test Bench world"
     verify: "tools/godot-test.sh game/tests/worlds/testbench"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [worlds, architecture]
@@ -27,7 +27,7 @@ tasks:
     description: "Switch keeps link, mirror, focus and the terminal view"
     verify: "tools/integration.sh world-switch"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [worlds, architecture]

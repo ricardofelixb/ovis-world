@@ -1,3 +1,11 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://main.gd" id="1_main"]
+[ext_resource type="Script" path="res://core/world_loader.gd" id="2_world"]
+
 [node name="Main" type="Node"]
+script = ExtResource("1_main")
+
+[node name="WorldLoader" type="Node3D" parent="."]
+script = ExtResource("2_world")
+initial_world = &"testbench"
