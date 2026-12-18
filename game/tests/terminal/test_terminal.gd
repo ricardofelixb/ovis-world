@@ -26,7 +26,7 @@ func test_long_lines_fit_through_the_last_column_inside_the_bezel() -> void:
 	view.mount(surface)
 	var seq := 0
 	for grid: Vector2i in [Vector2i(200, 120), Vector2i(160, 45), Vector2i(220, 24),
-			Vector2i(80, 24), Vector2i(80, 60), Vector2i(100, 36), Vector2i(268, 76)]:
+			Vector2i(80, 24), Vector2i(80, 60), Vector2i(100, 36), Vector2i(268, 76), Vector2i(163, 48)]:
 		var cells := []
 		cells.resize(grid.x * (grid.y - 1))
 		cells.fill({"text":" ", "width":1, "flags":0, "fg":null, "bg":null})
