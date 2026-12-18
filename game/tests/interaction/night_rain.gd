@@ -7,7 +7,7 @@ func _initialize() -> void:
 
 func _render() -> void:
 	seed(41)
-	start()
+	start("idle") # Keep A in its row so finishing flips the flap instead of reordering.
 	controls.set_process_input(false)
 	controls.set_physics_process(false)
 	room.get_node("Atmosphere").call("capture", 23.0, &"rain", true)
@@ -19,7 +19,8 @@ func _render() -> void:
 			80: update("a", {"label":"Atlas"})
 			120:
 				controls.walk.body.position = Vector3(5, 0, -2)
-				controls.walk.sit(controls._seat, "") # No focus request to a physical host.
+				var desk := controls._binder.desk_for_agent("a")
+				controls.walk.sit(desk.get_node("focus_camera") as Camera3D, "") # No host focus request.
 			220: _probe()
 			330: update("a", {"needsYou":true})
 			365: update("a", {"needsYou":false, "attention":"done", "finish":{"turn":1}})

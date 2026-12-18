@@ -8,7 +8,7 @@ var room: Node3D
 var events: Array[String] = []
 
 
-func start() -> void:
+func start(b_attention := "working") -> void:
 	session = root.get_node("Session") as SessionState
 	var peer := preload("speech-interrupt.gd").Peer.new()
 	peer.mirror = session.mirror
@@ -32,7 +32,7 @@ func start() -> void:
 	session.link.receive({"v":1, "type":"link.state", "state":"connected"})
 	session.link.receive({"v":1, "type":"world.snapshot", "rev":1, "machines":{}, "agents":{
 		"a":{"key":"a", "label":"A", "attention":"working"},
-		"b":{"key":"b", "label":"B", "attention":"working", "species":"crab"}}})
+		"b":{"key":"b", "label":"B", "attention":b_attention, "species":"crab"}}})
 
 
 func update(key: String, fields: Dictionary) -> void:
