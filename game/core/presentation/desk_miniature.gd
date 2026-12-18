@@ -1,0 +1,110 @@
+extends Node3D
+
+const Cast = preload("res://characters/cast/cast.gd")
+const Sculpt = preload("miniature_sculpt.gd")
+const SEAT := Vector3(0, -.44, -.12)
+const SIZE := .26
+
+var species: StringName
+var _head: MeshInstance3D
+var _eyes: MeshInstance3D
+var _mouth: MeshInstance3D
+var _hands: Array[MeshInstance3D] = []
+var _sleeves: Array[MeshInstance3D] = []
+var _selection: MeshInstance3D
+var _signal := StandardMaterial3D.new()
+var _parts: Dictionary[String, Mesh]
+var _time := 0.0
+var _working := false
+var _asking := false
+var _done := false
+var _rest := false
+
+
+func _init(id: StringName, key: String) -> void:
+	species = id
+	_time = (key.hash() % 997) * .01
+	scale = Vector3.ONE * SIZE
+	var kit := Sculpt.new().accessories()
+	_part(self, "Laptop", kit.Laptop, SEAT)
+	_selection = _part(self, "Selection", kit.Selection, SEAT)
+	_signal.emission_enabled = true
+	_part(self, "Signal", kit.Signal, SEAT).material_override = _signal
+	_parts = Sculpt.new().sheep() if id == &"sheep" else Sculpt.new().build(id)
+	_part(self, "Body", _parts.Body, SEAT)
+	_head = _part(self, "Head", _parts.Head, Vector3.ZERO)
+	var depth: float = Cast.EYE_DEPTH.get(id, .17)
+	_eyes = _part(_head, "Eyes", _parts.Eyes, Vector3(0, 0, depth))
+	var jaw: float = Cast.JAW_DEPTH.get(id, .188)
+	_mouth = _part(_head, "Mouth", _parts.Jaw, Vector3(0, -.072, jaw))
+	for side: int in [-1, 1]:
+		if id == &"herald":
+			var wing := "Wing" + str(side)
+			_part(_head, wing, _parts[wing], Vector3(.209 * side, .086, 0))
+		var hand := "Hand" + str(side)
+		_hands.append(_part(self, hand, _parts[hand], Vector3.ZERO))
+		_sleeves.append(_part(self, "Sleeve" + str(side), _parts.Sleeve, Vector3.ZERO))
+
+
+func _part(parent: Node3D, id: String, mesh: Mesh, at: Vector3) -> MeshInstance3D:
+	var part := MeshInstance3D.new()
+	part.name = id
+	part.mesh = mesh
+	part.layers = 2
+	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	part.visibility_range_end = 8.0
+	part.position = at
+	parent.add_child(part)
+	return part
+
+
+func pose(member: Dictionary, selected: bool, stale: bool, reduced: bool) -> void:
+	_rest = stale or member.get("freshness", "live") != "live"
+	_asking = not _rest and (member.get("needsYou", false) or member.get("attention") == "blocked")
+	_working = not _rest and not _asking and member.get("attention") == "working"
+	_done = not _rest and not _asking and member.get("attention") == "done"
+	_selection.visible = selected
+	_eyes.mesh = _parts.Joy if _done else _parts.Eyes
+	_mouth.mesh = _parts.Jaw if _asking or species == &"penguin" else _parts.Smile
+	var color := Color("ff9744") if _asking else Color("61e9ce") if _working else Color("ffe3ae")
+	_signal.albedo_color = Color("507476") if _rest else color
+	_signal.emission = Color.BLACK if _rest else color
+	set_process(not reduced and not _rest)
+	_animate(_time if is_processing() else 0.0)
+
+
+func _process(delta: float) -> void:
+	if not is_visible_in_tree():
+		return
+	_time += delta
+	_animate(_time)
+
+
+func _animate(t: float) -> void:
+	var bounce := maxf(0, sin(4*t)) if _done else 0.0
+	var wave := sin(10*t) * smoothstep(.3, .9, sin(2*t)) if _asking else 0.0
+	var nod := .12 if _working else -.22 if _asking or _done else -.09
+	var glance := .05 if _working else .19
+	_head.position = SEAT + Vector3.UP * (.5 + .009*sin(t*3) + .034*bounce)
+	_head.rotation = Vector3(nod + .032*sin(t*4), glance*sin(t*1.7), -.13 if _asking else .055*sin(t*2))
+	_eyes.scale.y = .16 if _rest else 1.0 - .92*smoothstep(.996, 1, sin(t*1.45))
+	_arm(0, -1, t, bounce, wave)
+	_arm(1, 1, t, bounce, wave)
+
+
+func _arm(index: int, side: int, t: float, bounce: float, wave: float) -> void:
+	var hand := _hands[index]
+	var point := Vector3(.22*side, .115, .237)
+	var raised := _done or (_asking and side == 1)
+	if raised:
+		point = Vector3((.289 + .021*wave)*side, .472 + .032*wave + .067*bounce, .223)
+	elif _working:
+		point = Vector3(.111*side, .094 + .045*maxf(0, side*sin(19*t)), .333)
+	hand.position = SEAT + point
+	var pitch := .2 if species == &"crab" else -.79
+	hand.rotation = Vector3(pitch, 0, side*(.29 + wave*.51)) if raised else Vector3.ZERO
+	var shoulder := Vector3(.141*side, .213, .053)
+	var axis := point - shoulder
+	var basis := Basis(Quaternion(Vector3.BACK, axis.normalized()))
+	basis.z *= (axis.length() + .026) / .15
+	_sleeves[index].transform = Transform3D(basis, SEAT + (shoulder + point)*.5)
