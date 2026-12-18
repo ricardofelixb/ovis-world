@@ -10,12 +10,12 @@ async function until(done: () => boolean) {
   expect(done()).toBeTrue();
 }
 
-for (const scenario of ["speech-interrupt", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch"]) {
+for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch"]) {
   test(`${scenario}: authenticated native input and terminal-bound voice`, async () => {
     const turns: unknown[] = [];
     let cancelled = false;
-    const fake = await startFakeOvis(scenario === "speech-interrupt" ? "session-switch" : scenario, {
-      manualReceipt: scenario === "send-errors",
+    const fake = await startFakeOvis(scenario.startsWith("speech-interrupt") ? "session-switch" : scenario, {
+      manualReceipt: scenario === "send-errors" || scenario === "speech-interrupt-pending",
       conversation: () => ({ source: "codex-transcript", history_id: "orbit", turns }),
       async speak() {
         const bytes = await speech().bytes();
@@ -129,16 +129,34 @@ for (const scenario of ["speech-interrupt", "send-errors", "unconfirmed-identity
       } else {
         key("", "Sky?");
         await until(() => fake.log.requests.some(r => r.includes("/api/pane/conversation")));
+        await until(() => writes().length === 1);
+        const acknowledge = (i: number) => {
+          const frame = writes()[i]!;
+          if (frame.type !== "input") throw Error("Not a key");
+          fake.emit({ type: "input-result", pane_id: "p1", id: frame.id!, ok: true });
+        };
+        const pending = scenario === "speech-interrupt-pending";
+        if (pending) acknowledge(0);
         await Bun.sleep(25);
         key("Enter", "", false, true);
         await until(() => writes().length === 2);
+        if (pending) {
+          send("speech.stop", { agent_key });
+          send("heartbeat", { id: "stopped" });
+          await until(() => messages.some(m => m.id === "stopped"));
+          acknowledge(1);
+        }
         turns.push({ role: "user", ts: "1", parts: [{ kind: "text", text: "Sky?" }] },
           { role: "assistant", ts: "2", parts: [{ kind: "text", text: "First. Never requested." }] });
-        expect(await waitFor("voice.reply.text")).toMatchObject({ confirm_id: grant.input_id, text: "First." });
-        await waitFor("speech.chunk");
-        send("speech.stop", { agent_key });
-        await until(() => cancelled);
-        expect(fake.log.requests.filter(r => r.includes("/api/speech"))).toHaveLength(1);
+        if (pending) {
+          await Bun.sleep(300);
+        } else {
+          expect(await waitFor("voice.reply.text")).toMatchObject({ confirm_id: grant.input_id, text: "First." });
+          await waitFor("speech.chunk");
+          send("speech.stop", { agent_key });
+          await until(() => cancelled);
+        }
+        expect(fake.log.requests.filter(r => r.includes("/api/speech"))).toHaveLength(pending ? 0 : 1);
         expect(writes()).toHaveLength(2);
         expect(messages.filter(f => f.type === "voice.reply.text")).toBeEmpty();
       }

@@ -105,11 +105,13 @@ test("native input without a reader leaves the reply on the terminal", async () 
 });
 
 test("missing evidence, changed history and intervening or repeated turns never authorize playback", async () => {
-  for (const why of ["unconfirmed", "replaced", "intervening", "later", "duplicate"]) {
+  for (const why of ["unconfirmed", "replaced", "intervening", "later", "duplicate", "whitespace", "split"]) {
     await using f = await fixture(false);
     if (why === "replaced") f.turns.splice(0, 2);
     if (why === "intervening") f.turns.push(turn("user", "Other", "3"));
-    f.turns.push(turn("user", "Sky?", why === "duplicate" ? "1" : "4"));
+    const question = turn("user", why === "whitespace" ? " Sky?" : "Sky?", why === "duplicate" ? "1" : "4");
+    if (why === "split") question.parts.push({ kind: "text", text: "" });
+    f.turns.push(question);
     if (why === "later") f.turns.push(turn("user", "Sky?", "5"));
     f.turns.push(turn("assistant", "Not ours.", "6"));
     await f.begin(why !== "unconfirmed");
