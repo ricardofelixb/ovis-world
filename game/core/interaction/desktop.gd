@@ -118,7 +118,20 @@ func _travel(number: int) -> void:
 	_cancel()
 	pointer.select(null)
 	_binder.travel(number)
-	feedback.caption("Meridian   /   Floor %02d" % _binder.current_floor)
+	_announce_floor()
+
+
+func _announce_floor() -> void:
+	var number := _binder.current_floor
+	var machine := _binder.floors[number - 1].machine
+	var prefix := "Floor %02d · " % number
+	var px := _prefs.number("caption_size")
+	var width := get_viewport().get_visible_rect().size.x - 32
+	var space := width - ThemeDB.fallback_font.get_string_size(prefix, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	if space < px * 6:
+		prefix = "Floor %02d\n" % number
+		space = width
+	feedback.caption(prefix + picker.fit_name(machine, space, px))
 
 
 func _refresh() -> void:
@@ -248,6 +261,7 @@ func advance(delta: float) -> void:
 	if not lift.done:
 		lift.advance(delta)
 		if lift.done:
+			_announce_floor()
 			_sync_cursor()
 		return
 	if _fade.visible:

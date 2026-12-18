@@ -144,6 +144,7 @@ func _visit_carrel(desk: Node3D) -> void:
 
 
 func _run() -> void:
+	root.size = Vector2i(320, 220)
 	session = root.get_node("Session") as SessionState
 	peer.mirror = session.mirror
 	peer.state = Peer.State.READY
@@ -179,7 +180,8 @@ func _run() -> void:
 	for tick in 240:
 		controls.advance(1.0 / 60)
 	var eye := controls.walk.eye
-	assert("Sky" in controls.feedback._caption.text and "Floor 01" in controls.feedback._caption.text)
+	var first := controls.feedback._caption.text
+	assert("Sky" in first and "Floor 01" in first, first)
 	var panel := loader.world.get_node("lift_panel") as Node3D
 	_interrupt_visits(card)
 	for key: Key in [KEY_ENTER, KEY_E]:

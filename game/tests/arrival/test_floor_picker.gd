@@ -129,7 +129,7 @@ func test_long_machine_and_room_names_fit_a_narrow_directory() -> void:
 	var plate := picker._plate
 	var bounds := plate.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, plate.size)
 	check(Rect2(Vector2.ZERO, view.size).encloses(bounds), "header and a complete floor fit")
-	for px in [17, 22]:
+	for px: int in [17, 22]:
 		var text := Picker.fit_name(name, 170, px)
 		var width := ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
 		check(width <= 170 and text.ends_with("0042") and "…" in text, "show the distinguishing suffix without clipping")

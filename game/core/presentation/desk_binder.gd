@@ -39,6 +39,15 @@ class Hire:
 			candidate = key
 		return candidate
 
+class Floor:
+	var machine: String
+	var rooms: PackedStringArray
+	var part := ""
+
+	func _init(name: String, labels: PackedStringArray) -> void:
+		machine = name
+		rooms = labels
+
 class Station:
 	var slot: Node3D
 	var desk: Node3D
@@ -50,7 +59,7 @@ class Station:
 var stations: Array[Station] = []
 var seating := Seating.new()
 var current_floor := 1
-var floors: Array[PackedStringArray] = []
+var floors: Array[Floor] = []
 var needs_you := 0
 var board := Board.new()
 var rack := preload("helper_rack.gd").new()
@@ -283,36 +292,50 @@ func _update_board() -> void:
 
 func _labels() -> void:
 	floors.clear()
+	var by_owner: Dictionary[String, Array] = {}
 	for number in range(1, seating.floor_count + 1):
+		var owner := seating.floor_machine(number)
+		var source: Dictionary = _session.mirror.machines.get(owner, {})
+		var machine := Board.display_name(source.get("name"), {"machineId":owner})
 		var labels := PackedStringArray()
 		for i in ROOM_COUNT:
 			var start := i * Seating.ROOM + 1
-			var title := "Vacant"
-			var machine := ""
+			var occupied := false
+			var workspace := ""
 			for n in range(start, start + Seating.ROOM):
 				var key := seating.occupant(number, n)
 				if key.is_empty():
 					continue
+				occupied = true
 				var agent: Dictionary = _session.mirror.agents[key]
-				var pc := str(agent.get("machineId", ""))
-				var source: Dictionary = _session.mirror.machines.get(pc, {})
-				machine = Board._elide(Board.display_name(source.get("name"), agent), 12, "MACHINE")
-				title = "Workspace"
-				if stale:
-					break
+				machine = Board.display_name(machine, agent)
 				# A room-mate may supply a name missing from the first terminal.
-				var workspace := Board.display_name(agent.get("workspaceLabel"), agent)
-				if not workspace.is_empty():
-					title = workspace
-					break
-			var project := Board._elide(title, 18) if machine else title
-			labels.append(project + " / " + machine if machine else project)
-			if number != current_floor or _signs.is_empty():
-				continue
-			Team.fit_inscription(_signs[i], Board._short(title, 22), .00205, 2.32)
-			for n in range(start, start + Seating.ROOM):
-				stations[n - 1].screen.display(project, machine, "F%02d / D%02d" % [number, n])
-		floors.append(labels)
+				if not stale and workspace.is_empty():
+					workspace = Board.display_name(agent.get("workspaceLabel"), agent)
+			labels.append("Workspace" if occupied and workspace.is_empty() else workspace)
+		var entry := Floor.new(machine if machine else "Machine", labels)
+		floors.append(entry)
+		var group: Array = by_owner.get_or_add(owner, [])
+		group.append(entry)
+	# Floors of one machine need not be adjacent. Never reorder physical addresses.
+	for group: Array in by_owner.values():
+		if group.size() > 1:
+			for i in group.size():
+				var entry: Floor = group[i]
+				entry.part = "%d of %d" % [i + 1, group.size()]
+	if not _signs.is_empty():
+		_paint_labels(floors[current_floor - 1])
+
+
+func _paint_labels(entry: Floor) -> void:
+	for i in ROOM_COUNT:
+		var title := entry.rooms[i]
+		var project := Board._elide(title, 18, "Vacant")
+		var machine := Board._elide(entry.machine, 12) if title else ""
+		Team.fit_inscription(_signs[i], Board._short(title, 22) if title else "Vacant", .00205, 2.32)
+		var start := i * Seating.ROOM + 1
+		for n in range(start, start + Seating.ROOM):
+			stations[n - 1].screen.display(project, machine, "F%02d / D%02d" % [current_floor, n])
 
 
 func _render() -> void:
