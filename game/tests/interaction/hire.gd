@@ -69,7 +69,7 @@ func _run() -> void:
 		await physics_frame
 		await process_frame
 	_distance(240)
-	_approach()
+	await _approach()
 	await _project()
 	await _empty_room()
 	controls.free()
@@ -90,6 +90,10 @@ func _approach() -> void:
 	_live()
 	_finish()
 	_cursor(false)
+	await process_frame
+	await process_frame
+	var cancel := root.gui_get_focus_owner() as Button
+	assert(cancel.text == "Cancel" and root.get_visible_rect().encloses(cancel.get_global_rect()), "loading card fits the window")
 	assert(peer.frames.size() == 1 and peer.frames[0].type == "hire.options" and peer.frames[0].v == 1)
 	assert(not controls.walk.seated and session.focused_agent_key.is_empty())
 	_press(KEY_ESCAPE, JOY_BUTTON_B)
