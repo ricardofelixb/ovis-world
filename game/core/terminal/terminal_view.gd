@@ -19,6 +19,7 @@ var observing_helper := false
 # Each 32 × 9 block of 1:2 cells has the panel's exact aspect ratio.
 const BLOCK := Vector2i(32, 9)
 const WIDTH_PADDING := 1.03
+const ZOOM_STEP := 1.2
 var _width_rows := 0
 var _zoom := 0
 var _seq := 0
@@ -438,16 +439,14 @@ func source(window: Rect2i) -> Rect2:
 func frame_monitor(zoom := 0) -> void:
 	if grid_size == Vector2i.ZERO:
 		return
-	var blocks := ceili(grid_size.x / float(BLOCK.x))
+	# Step from the padded frame, not the amount of ink inside it. Keep the
+	# step index so reversing the wheel undoes whole-row rounding exactly.
 	var fit_rows := maxi(grid_size.y, _width_rows)
-	var zoom_out := ceili((fit_rows - _width_rows) / float(BLOCK.y))
-	_zoom = clampi(_zoom + zoom, -zoom_out, blocks - 1)
-	# Fit the padded width by default. Only an explicit zoom-in crops columns.
-	var rows := mini(_width_rows - _zoom * BLOCK.y, fit_rows)
-	var span := Vector2i(grid_size.x, rows)
-	if _zoom > 0:
-		span = BLOCK * (blocks - _zoom)
-		rows = span.y
+	var zoom_out := ceili(log((fit_rows - 0.5) / _width_rows) / log(ZOOM_STEP))
+	var zoom_in := floori(log(float(_width_rows) / BLOCK.y) / log(ZOOM_STEP))
+	_zoom = clampi(_zoom + zoom, -zoom_out, zoom_in)
+	var rows := mini(roundi(_width_rows / pow(ZOOM_STEP, _zoom)), fit_rows)
+	var span := Vector2i(rows * BLOCK.x / BLOCK.y, rows)
 	monitor.layout(grid_size, span.min(grid_size), prompt())
 	var region := source(monitor.window)
 	var extent := Vector2(BLOCK * cell_size) * (rows / float(BLOCK.y))
