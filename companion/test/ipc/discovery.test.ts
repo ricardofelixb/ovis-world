@@ -77,7 +77,8 @@ test("pane renames follow session changes without confirming an unverified termi
       else owner.abort();
     }, () => {}, undefined, { url: host.url, fetchImpl });
     const [initial, named, renamed, cleared] = seen;
-    expect(initial).toMatchObject({ label: "Terminal", target: null, refusal: { code: "unconfirmed" }, capabilities: { send: false } });
+    expect(initial).toMatchObject({ label: "Terminal", workspaceLabel: "Observatory", target: null,
+      refusal: { code: "unconfirmed" }, capabilities: { send: false } });
     expect(named).toEqual({ ...initial!, paneName: "Turborepo análisis" });
     expect(renamed).toEqual({ ...initial!, paneName: "Phase 3 CI & Secrets" });
     expect(cleared).toEqual(initial);
@@ -181,6 +182,7 @@ test("discovery projects only the matching workspace's safe display name on each
       { ...current, workspaces: [other] },
       // The socket and passive list can straddle a pane move.
       { ...current, panes: current.panes.map(p => ({ ...p, workspace_id: other.workspace_id })) },
+      { ...current, panes: current.panes.map(p => ({ ...p, terminal_id: "reused" })) },
     ];
     const names: (string | undefined)[] = [];
     const unconfirmed: (string | undefined)[] = [];
@@ -193,8 +195,8 @@ test("discovery projects only the matching workspace's safe display name on each
       if (update) host.emit({ type: "snapshot", snapshot: update });
       else owner.abort();
     }, () => {}, undefined, { url: host.url });
-    expect(names).toEqual(["Observatory", "New Moon", "Workspace 9", "Workspace 1", undefined, "x".repeat(79), undefined, undefined]);
-    expect(unconfirmed).toEqual(names.map(() => undefined));
+    expect(names).toEqual(["Observatory", "New Moon", "Workspace 9", "Workspace 1", undefined, "x".repeat(79), undefined, undefined, undefined]);
+    expect(unconfirmed).toEqual(names);
     expect(host.log.requests.filter(path => path.startsWith("GET /api/session"))).toEqual(names.map(() => "GET /api/session/passive?targets=1"));
   } finally {
     await host.close();
