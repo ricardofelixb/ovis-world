@@ -1,74 +1,118 @@
 extends Node
 
 signal needs_you_changed(count: int)
+signal changed
 
 const SessionState = preload("res://core/session.gd")
 const WorldContract = preload("res://core/world_contract.gd")
-const HERO := "res://worlds/meridian/desk/hero_desk.tscn"
+const Seating = preload("seating.gd")
+const Board = preload("operations_board.gd")
+const Team = preload("desk_team.gd")
+const Idle = preload("res://worlds/meridian/desk/idle_screen.gd")
+const HERO = preload("res://worlds/meridian/desk/hero_desk.tscn")
+const ROOMS := ["Team Room", "Glass Studio", "Library"]
 
-var desk: Node3D
-var cues := preload("desk_cues.gd").new()
+class Station:
+	var slot: Node3D
+	var desk: Node3D
+	var cues := preload("desk_cues.gd").new()
+	var team: Team
+	var key := ""
+
+var stations: Array[Station] = []
+var seating := Seating.new()
+var current_floor := 1
+var floors: Array[PackedStringArray] = []
 var needs_you := 0
-var board := preload("operations_board.gd").new()
+var board := Board.new()
 var rack := preload("helper_rack.gd").new()
+var stale := false
 var _next_age := 0
 var _helpers := 0
-var _stale := false
 var _session: SessionState
-var _slot: Node3D
-var _path: String
-var _preferred: String
+var _watch: Array = []
+var _signs: Array[Label3D] = []
 
 
-func mount(session: SessionState, room: Node3D, path := "user://desk_assignments.cfg") -> void:
+func mount(session: SessionState, room: Node3D, path := "user://seating.json") -> void:
 	_session = session
-	_slot = WorldContract.find_anchor(room, "desk_slot_*")
-	session.desk_in_range = _in_range
-	_path = path
-	var cfg := ConfigFile.new()
-	if cfg.load(path) == OK:
-		_preferred = str(cfg.get_value("desk", _slot.name, ""))
-	if room.scene_file_path == "res://worlds/meridian/meridian.tscn" and ResourceLoader.exists(HERO):
-		desk = _slot.get_node_or_null("HeroDesk") as Node3D
-		if not desk:
-			desk = (load(HERO) as PackedScene).instantiate() as Node3D
-			_slot.add_child(desk)
-		cues.mount(desk)
+	var meridian := room.scene_file_path == "res://worlds/meridian/meridian.tscn"
+	if meridian:
+		seating.configure(path)
+		for i in ROOMS.size():
+			_signs.append(room.get_node("room_sign_%d" % (i + 1)) as Label3D)
+	for slot: Node3D in room.find_children("desk_slot_*", "Node3D", true, false):
+		var station := Station.new()
+		stations.append(station)
+		station.slot = slot
+		if not meridian:
+			break
+		station.desk = slot.get_node_or_null("HeroDesk") as Node3D
+		if not station.desk:
+			station.desk = HERO.instantiate() as Node3D
+			slot.add_child(station.desk)
+		station.cues.mount(station.desk)
+		station.team = Team.new()
+		station.desk.add_child(station.team)
 	WorldContract.find_anchor(room, "rack").add_child(rack)
-	rack.position.z = 0.33 if desk else 0.44
-	if not desk:
+	rack.position.z = 0.33 if meridian else 0.44
+	if not meridian:
 		rack.scale = Vector3(0.38, 0.8, 1)
 	WorldContract.find_anchor(room, "board").add_child(board)
-	board.position = Vector3(0, 1.325, 0.28) if desk else Vector3(0, 0, 0.10)
-	board.called.connect(func(key: String) -> void: bind(_slot.name, key))
+	board.position = Vector3(0, 1.325, 0.28) if meridian else Vector3(0, 0, 0.10)
+	session.desk_in_range = _in_range
+	session.desk_for_agent = desk_for_agent
 	session.link.state_changed.connect(_refresh)
 	session.link.received.connect(_received)
 	session.focus_changed.connect(_focus_changed)
 	session.mirror.changed.connect(_refresh)
+	session.comfort.changed.connect(_refresh)
 	_refresh()
 
 
-func bind(slot: StringName, agent_key: String) -> void:
-	if slot != _slot.name or not _session.mirror.agents.has(agent_key):
+func desk_for_agent(key: String) -> Node3D:
+	var place := seating.location(key)
+	if place.x != current_floor or place.y > stations.size():
+		return null
+	var station := stations[place.y - 1]
+	return station.desk if station.desk else station.slot
+
+
+# Snapshot both ends of a helper selection. Status and label edits are not
+# identity changes, but moving a terminal or replacing a parent is.
+func identity(key: String) -> Array:
+	if stale or not desk_for_agent(key):
+		return []
+	var result := [seating.location(key)]
+	var lead := seating.lead_for(key)
+	while true:
+		var row: Dictionary = _session.mirror.agents[key]
+		var target: Dictionary = row.target if row.get("target") is Dictionary else {}
+		result.append([key, row.get("machineId"), row.get("workspaceId"), row.get("paneId"),
+			row.get("terminalId"), row.get("agentKind"), target.get("binding"), row.get("parentKey"), row.get("helper", false)])
+		if key == lead:
+			break
+		key = row.parentKey
+	return result
+
+
+func travel(number: int) -> void:
+	if number < 1 or number > seating.floor_count or number == current_floor:
 		return
-	if _session.focused_agent_key != agent_key:
-		_session.focus("")
-	_preferred = agent_key
-	var cfg := ConfigFile.new()
-	cfg.set_value("desk", slot, agent_key)
-	if cfg.save(_path) != OK:
-		push_warning("Could not save desk assignment")
+	_session.depart()
+	current_floor = number
 	_refresh()
 
 
 func _focus_changed(key: String) -> void:
-	if not key.is_empty():
-		_preferred = key
-	_refresh()
-	if key.is_empty() or cues.pose == &"unknown" or _session.link.state != SessionState.Link.State.READY:
+	if not is_inside_tree():
 		return
-	var agent: Dictionary = _session.mirror.agents.get(key, {})
-	if agent.get("attention") == "done" and agent.get("finish") and not agent.get("finishSeen", false):
+	_watch = identity(key)
+	_render()
+	if _watch.is_empty() or _session.link.state != SessionState.Link.State.READY:
+		return
+	var agent: Dictionary = _session.mirror.agents[key]
+	if not Board._helper(agent) and agent.get("attention") == "done" and agent.get("finish") and not agent.get("finishSeen", false):
 		_session.link.send({"v":1, "type":"seen.share", "agent_key":key, "finish":agent.finish})
 
 
@@ -76,37 +120,95 @@ func _refresh() -> void:
 	if not is_inside_tree():
 		return
 	var agents := _session.mirror.agents
-	var key := _session.desk_agent_key
-	if _session.focused_agent_key.is_empty() and agents.has(_preferred):
-		key = _preferred
-	elif not agents.is_empty() and not agents.has(key):
-		key = str(agents.keys()[0])
-	_session.desk_agent_key = key
-	_slot.set_meta(&"agent_key", key)
+	seating.reconcile(agents)
+	current_floor = mini(current_floor, seating.floor_count)
 	var link := _session.link
-	var stale := link.state == SessionState.Link.State.RECONNECTING or link.host_state == "reconnecting"
-	stale = stale or (_session.mirror.rev >= 0 and _session.mirror.needs_snapshot)
+	stale = link.state == SessionState.Link.State.RECONNECTING or link.host_state == "reconnecting" or _session.mirror.needs_snapshot
 	var count := 0
-	var helpers := 0
-	for agent: Dictionary in agents.values():
-		if agent.get("parentKey") and agent.get("attention") == "working" and agent.get("freshness", "live") == "live":
-			helpers += 1
+	_helpers = 0
+	var places := {}
+	for key: String in agents:
+		var agent: Dictionary = agents[key]
+		var place := seating.location(key)
+		if place.x:
+			places[key] = place
+			if Board._helper(agent) and agent.get("attention") == "working":
+				_helpers += 1
 		if agent.get("needsYou", false):
 			count += 1
 	if count != needs_you:
 		needs_you = count
 		needs_you_changed.emit(count)
-	_helpers = helpers
-	_stale = stale
-	var occupant: Dictionary = agents.get(key, {})
-	cues.apply(occupant, stale, _session.reduced_motion)
-	rack.update(helpers, stale, _session.reduced_motion)
-	if _session.focused_agent_key != key:
-		cues.output(0, Color.BLACK)
+	rack.update(_helpers, stale, _session.reduced_motion)
 	board.reduced = _session.reduced_motion
-	board.set_process_unhandled_input(_session.focused_agent_key.is_empty())
-	board.update(agents, _session.mirror.machines, count, helpers, stale, roundi(Time.get_unix_time_from_system() * 1000))
+	board.set_directory(places)
+	_update_board()
+	_labels()
+	var focus := _session.focused_agent_key
+	if not focus.is_empty():
+		var now := identity(focus)
+		if now.is_empty() or (not _watch.is_empty() and now != _watch):
+			_session.depart()
+			return # focus_changed repaints after revocation
+		_watch = now
+	_render()
+
+
+func _update_board() -> void:
+	board.update(_session.mirror.agents, _session.mirror.machines, needs_you, _helpers, stale, roundi(Time.get_unix_time_from_system() * 1000))
 	_next_age = Time.get_ticks_msec() + 5000
+
+
+func _labels() -> void:
+	floors.clear()
+	for number in range(1, seating.floor_count + 1):
+		var labels := PackedStringArray()
+		for i in ROOMS.size():
+			var start := i * Seating.ROOM + 1
+			var project := "Vacant"
+			var machine := ""
+			for n in range(start, start + Seating.ROOM):
+				var key := seating.occupant(number, n)
+				if key.is_empty():
+					continue
+				var agent: Dictionary = _session.mirror.agents[key]
+				project = Board._elide(str(agent.workspaceLabel) if agent.get("workspaceLabel") else "", 18, "WORKSPACE")
+				var pc := str(agent.get("machineId", ""))
+				var source: Dictionary = _session.mirror.machines.get(pc, {})
+				machine = Board._elide(str(source.get("name", pc)), 12, "MACHINE")
+				break
+			var title := "%s · %s" % [ROOMS[i], project]
+			labels.append(title + (" / " + machine if machine else ""))
+			if number != current_floor or _signs.is_empty():
+				continue
+			var sign := _signs[i]
+			board._fit(sign, title, 2.32)
+			var detail := "F%02d   /   %02d – %02d   ·   %s" % [number, start, start + 3, machine]
+			board._fit(sign.get_node("Address") as Label3D, detail, 2.32)
+			for n in range(start, start + Seating.ROOM):
+				var idle := stations[n - 1].desk.get_node("Terminal/Idle") as Idle
+				idle.display(project, "%s   /   F%02d   D%02d   /   %s" % [ROOMS[i], number, n, machine])
+		floors.append(labels)
+
+
+func _render() -> void:
+	var agents := _session.mirror.agents
+	var selected := _session.focused_agent_key
+	board.set_process_unhandled_input(selected.is_empty())
+	for i in stations.size():
+		var station := stations[i]
+		station.key = seating.occupant(current_floor, i + 1)
+		station.slot.set_meta(&"agent_key", station.key)
+		var lead: Dictionary = agents.get(station.key, {})
+		station.cues.apply(lead, stale, _session.reduced_motion)
+		if selected != station.key:
+			station.cues.output(0, Color.BLACK)
+		if station.team:
+			var members: Array[Dictionary] = []
+			for helper in seating.helpers(station.key):
+				members.append(agents[helper])
+			station.team.apply(current_floor, i + 1, lead, members, selected, stale, _session.reduced_motion)
+	changed.emit()
 
 
 func _received(frame: Dictionary) -> void:
@@ -115,26 +217,30 @@ func _received(frame: Dictionary) -> void:
 
 
 func _process(_delta: float) -> void:
-	var now_ms := Time.get_ticks_msec()
-	if now_ms >= _next_age and board.visible:
-		_next_age = now_ms + 5000
-		board.update(_session.mirror.agents, _session.mirror.machines, needs_you, _helpers, _stale, roundi(Time.get_unix_time_from_system() * 1000))
+	if Time.get_ticks_msec() >= _next_age and board.visible:
+		_update_board()
 	var camera := get_viewport().get_camera_3d()
-	if camera and _slot:
-		cues.gaze(camera.global_position, camera.global_position.distance_to(_slot.global_position))
-	if not _session.focused_agent_key.is_empty() and not _in_range():
-		_session.focus("")
+	if camera:
+		for station in stations:
+			if station.cues.actor:
+				station.cues.gaze(camera.global_position, camera.global_position.distance_to(station.slot.global_position))
+	var key := _session.focused_agent_key
+	if not key.is_empty() and not _in_range(key):
+		_session.depart()
 
 
-func _in_range() -> bool:
+func _in_range(key: String) -> bool:
 	var camera := get_viewport().get_camera_3d()
-	return camera and camera.global_position.distance_to(_slot.global_position) <= 8.0
+	var desk := desk_for_agent(key)
+	return not stale and camera and desk and camera.global_position.distance_to(desk.global_position) <= 8.0
 
 
 func output(agent_key: String, bytes_per_second: float, spill_color: Color) -> void:
-	if not _in_range():
-		_session.focus("")
+	if agent_key.is_empty() or agent_key != _session.focused_agent_key or agent_key != _session.desk_agent_key:
 		return
-	if cues.steam and not agent_key.is_empty() \
-			and agent_key == _session.focused_agent_key and agent_key == _session.desk_agent_key:
-		cues.output(clampf(bytes_per_second / 512.0, 0, 1), spill_color)
+	if not _in_range(agent_key):
+		_session.depart()
+		return
+	var station := stations[seating.location(agent_key).y - 1]
+	if station.cues.steam and station.key == agent_key:
+		station.cues.output(clampf(bytes_per_second / 512.0, 0, 1), spill_color)

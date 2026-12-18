@@ -27,7 +27,7 @@ func _run() -> void:
 	root.add_child(loader)
 	loader.switch_to(&"meridian")
 	var stage := loader.world
-	var desk := loader.binder.desk
+	var desk := loader.binder.stations[0].desk
 	(desk.get_node("focus_camera") as Camera3D).make_current()
 	var atmosphere := stage.get_node("Atmosphere") as Atmosphere
 	atmosphere.capture(23.0, &"clear", true)
@@ -40,9 +40,15 @@ func _run() -> void:
 		_save("idle")
 	session.link.received.connect(_receive)
 	session.start_desktop()
-	# Selection before welcome must be restored without another focus gesture.
-	session.focus(AGENT)
 	var deadline := Time.get_ticks_msec() + 30000
+	while not loader.binder.desk_for_agent(AGENT) and Time.get_ticks_msec() < deadline:
+		await process_frame
+	desk = loader.binder.desk_for_agent(AGENT)
+	if not desk:
+		quit(1)
+		return
+	(desk.get_node("focus_camera") as Camera3D).make_current()
+	session.focus(AGENT)
 	while Time.get_ticks_msec() < deadline:
 		await RenderingServer.frame_post_draw
 		if pending == 0:

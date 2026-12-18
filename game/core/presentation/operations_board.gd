@@ -1,11 +1,9 @@
 extends Node3D
 
-signal called(key: String)
 signal flipped
 
 const PAGE := 4
 const PITCH := 0.213
-const COLUMN_WIDTHS: Array[float] = [0.17, 0.61, 0.49, 0.42, 0.24]
 const DIRECTORY_WIDTHS: Array[float] = [0.41, 1.14, 1.14, 0.45, 0.45, 0.41]
 const SHIPPED_WINDOW_MS := 6 * 3600 * 1000
 const GOLD := Color("ffcb75")
@@ -19,7 +17,6 @@ var accepts_input: Callable
 var _keys: Array = []
 var _agents: Dictionary
 var _machines: Dictionary
-var _directory := false
 var _locations: Dictionary
 var _cursor := 0
 var _now := 0
@@ -70,6 +67,7 @@ func _ready() -> void:
 		_text(leaf, 0.055, 0, 0.058, PAPER)
 		_text(leaf, 0.58, 0, 0.062, MINT)
 		_text(leaf, 0.94, 0, 0.054, PAPER)
+	_layout_directory()
 	visible = false
 
 
@@ -93,14 +91,12 @@ static func _short(value: String, length: int) -> String:
 	return value.strip_escapes().strip_edges().to_upper().left(length)
 
 
-# Opt in even when there are no assigned seats. A directory never calls a row.
 func set_directory(locations: Dictionary) -> void:
-	_directory = true
 	_locations = locations
 
 
 # Use each half of the existing split flap as a separate line. Keep the
-# same physical pitch, page controls, hinges and mouse targets in both modes.
+# same physical pitch, page controls, hinges and mouse targets.
 func _layout_directory() -> void:
 	_text(self, -0.785, 0.443, 0.091, GOLD).text = "DIRECTORY"
 	_heading.position.x = -0.06
@@ -125,10 +121,6 @@ func _layout_directory() -> void:
 		state.pixel_size = 0.071 / 64
 		age.position = Vector3(0.83, -0.05, 0.012)
 		_text(leaf, -0.85, -0.05, 0.056, PAPER)
-		# Even unchanged text needs fitting to the new column widths.
-		for cell: Label3D in [address, agent, source, state, age]:
-			cell.text = ""
-		leaf.remove_meta(&"key")
 
 
 static func _helper(agent: Dictionary) -> bool:
@@ -147,26 +139,17 @@ func _by_desk(a: String, b: String) -> bool:
 
 
 func update(agents: Dictionary, machines: Dictionary, count: int, helpers: int, stale: bool, now: int) -> void:
-	var previous := str(_keys[_cursor]) if _keys else ""
 	_agents = agents
 	_machines = machines
 	_keys = agents.keys()
-	if _directory:
-		if not _activity:
-			_layout_directory()
-		_keys.sort_custom(_by_desk)
-		_cursor = mini(_cursor, maxi(0, _keys.size() - 1))
-		_cursor -= _cursor % PAGE
-	else:
-		_cursor = maxi(0, _keys.find(previous))
+	_keys.sort_custom(_by_desk)
+	_cursor = mini(_cursor, maxi(0, _keys.size() - 1))
+	_cursor -= _cursor % PAGE
 	_now = now
 	_stale = stale
 	visible = stale or not _keys.is_empty()
 	header = "RECONNECTING" if stale else "NEED YOU %d" % count
-	if _directory:
-		_fit(_heading, header, 0.63)
-	else:
-		_heading.text = header
+	_fit(_heading, header, 0.63)
 	_heading.modulate = GOLD.darkened(0.3) if stale else GOLD
 	_update_news(helpers, now)
 	_render(true)
@@ -175,7 +158,7 @@ func update(agents: Dictionary, machines: Dictionary, count: int, helpers: int, 
 func _update_news(helpers: int, now: int) -> void:
 	var recent: Array[Dictionary] = []
 	for agent: Dictionary in _agents.values():
-		if agent.get("freshness", "live") != "live" or (_directory and _helper(agent)):
+		if agent.get("freshness", "live") != "live" or _helper(agent):
 			continue
 		if agent.get("attention") == "done" and not agent.get("parentKey") and agent.has("changedAt"):
 			var age: int = now - agent.changedAt
@@ -191,27 +174,20 @@ func _update_news(helpers: int, now: int) -> void:
 	if helpers:
 		_stories.append(activity)
 	news = "   /   ".join(_stories)
-	var count := completions if _directory else _stories.size()
-	var story := "↑ ↓   BROWSE PAGES" if _directory else "↑ ↓   SELECT     /     ENTER   CALL"
-	if count:
-		story = _stories[floori(now / 5000.0) % count]
+	var story := "↑ ↓   BROWSE PAGES"
+	if completions:
+		story = _stories[floori(now / 5000.0) % completions]
 	if _stale:
 		story = "LAST KNOWN STATUS"
-	if _directory:
-		_fit(_activity, "" if _stale else activity, 0.8)
-		_fit(_ticker, story, 1.24)
-	else:
-		_ticker.text = story
-	_ticker.modulate = GOLD.darkened(0.2 if _directory else 0.5) if _stale else GOLD
+	_fit(_activity, "" if _stale else activity, 0.8)
+	_fit(_ticker, story, 1.24)
+	_ticker.modulate = GOLD.darkened(0.2) if _stale else GOLD
 
 
 func _render(animate: bool) -> void:
 	var start := _cursor - _cursor % PAGE
 	var page := "‹    %02d  /  %02d    ›" % [1 + floori(start / float(PAGE)), ceili(_keys.size() / float(PAGE))] if _keys else ""
-	if _directory:
-		_fit(_pages, page, 0.7)
-	else:
-		_pages.text = page
+	_fit(_pages, page, 0.7)
 	for i in PAGE:
 		var n := start + i
 		var leaf := _leaves[i]
@@ -225,7 +201,7 @@ func _render(animate: bool) -> void:
 		if animate and changed and not _stale and leaf.get_meta(&"key", "") == key:
 			flipped.emit()
 			_flip(i, leaf)
-		elif _directory and not animate and not _stale:
+		elif not animate and not _stale:
 			_flip(i, leaf)
 		leaf.set_meta(&"key", key)
 
@@ -236,17 +212,7 @@ func _write_row(leaf: Node3D, agent: Dictionary, n: int) -> bool:
 	var state := str(agent.get("attention", "unknown")).to_upper()
 	var age: int = _now - agent.get("changedAt", _now)
 	var clock := _age(age) if agent.has("changedAt") else "—"
-	if _directory:
-		return _write_directory(leaf, str(_keys[n]), agent, str(machine.get("name", pc)), state, clock)
-	if agent.get("freshness", "live") != "live":
-		state = "AWAY"
-	elif agent.get("needsYou", false):
-		state = "NEED YOU"
-	var values: Array[String] = ["▶" if n == _cursor else "%02d" % (n + 1),
-		_short(str(agent.get("label", "")), 10), _short(str(machine.get("name", pc)), 9), state, clock]
-	var name_ink := GOLD if n == _cursor else PAPER
-	var colors: Array[Color] = [name_ink, name_ink, PAPER, GOLD if state == "NEED YOU" else MINT, PAPER]
-	return _write_cells(leaf, values, colors, state == "AWAY")
+	return _write_directory(leaf, str(_keys[n]), agent, str(machine.get("name", pc)), state, clock)
 
 
 static func _elide(value: String, limit: int, fallback: String = "—") -> String:
@@ -277,16 +243,13 @@ func _write_directory(leaf: Node3D, key: String, agent: Dictionary, machine: Str
 
 
 func _write_cells(leaf: Node3D, values: Array[String], colors: Array[Color], away: bool) -> bool:
-	var widths := DIRECTORY_WIDTHS if _directory else COLUMN_WIDTHS
-	var dim := 0.2 if _directory else 0.52
 	var changed := false
 	for j in values.size():
 		var label := leaf.get_child(j + 2) as Label3D
 		if label.text != values[j]:
-			_fit(label, values[j], widths[j])
-			# Neither clock ticks nor the legacy selection move a flap.
-			changed = changed or (j != 4 and (_directory or j != 0))
-		var ink := colors[j].darkened(dim) if _stale or away else colors[j]
+			_fit(label, values[j], DIRECTORY_WIDTHS[j])
+			changed = changed or j != 4 # Ignore clock ticks.
+		var ink := colors[j].darkened(0.2) if _stale or away else colors[j]
 		if label.modulate != ink:
 			label.modulate = ink
 	return changed
@@ -308,22 +271,15 @@ func _flip(i: int, leaf: Node3D) -> void:
 
 
 func move(offset: int) -> void:
-	if _directory:
-		if _keys.size() <= PAGE or offset == 0:
-			return
-		# Desktop arrows send ±1 and the board's page buttons send ±PAGE.
-		var pages := ceili(_keys.size() / float(PAGE))
-		_cursor = posmod(_cursor + signi(offset) * PAGE, pages * PAGE)
-	else:
-		_cursor = clampi(_cursor + offset, 0, maxi(0, _keys.size() - 1))
+	if _keys.size() <= PAGE or offset == 0:
+		return
+	var pages := ceili(_keys.size() / float(PAGE))
+	_cursor = posmod(_cursor + signi(offset) * PAGE, pages * PAGE)
 	_render(false)
 
 
 func activate() -> void:
-	if _directory:
-		move(PAGE)
-	elif _keys and not _stale:
-		called.emit(str(_keys[_cursor]))
+	move(PAGE)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -356,8 +312,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			var row := roundi((_leaves[0].position.y - hit.y) / PITCH)
 			if row < 0 or row >= PAGE or not _leaves[row].visible:
 				return
-			if not _directory:
-				move(row - _cursor % PAGE)
 			activate()
 	else:
 		return

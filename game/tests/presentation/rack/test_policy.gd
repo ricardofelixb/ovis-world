@@ -15,16 +15,17 @@ func test_rack_and_observation_boundary() -> void:
 		"b":{"key":"b", "label":"Bee", "machineId":"m", "attention":"working", "parentKey":"a"}}
 	session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":{}, "agents":agents})
 	check(binder.rack.units == 1, "only working helpers light the rack")
+	var cues := binder.stations[0].cues
 	binder.output("a", 100, Color.RED)
-	check(binder.cues.intensity == 0, "ignore unfocused output")
+	check(cues.intensity == 0, "ignore unfocused output")
 	session.focus("a")
 	binder.output("b", 120, Color.RED)
-	check(binder.cues.intensity == 0, "ignore another pane")
+	check(cues.intensity == 0, "ignore another pane")
 	binder.output("a", 100, Color.RED)
-	check(binder.cues.intensity > 0, "real bytes drive typing")
+	check(cues.intensity > 0, "real bytes drive typing")
 	loader.user.position.z = 9
 	binder.output("a", 100, Color.RED)
-	check(binder.cues.intensity == 0 and session.focused_agent_key.is_empty(), "stop distant watch")
+	check(cues.intensity == 0 and session.focused_agent_key.is_empty(), "stop distant watch")
 	session.focus("a")
 	check(session.focused_agent_key.is_empty(), "reject focus before a distant watch or receipt starts")
 	session.mirror.apply({"type":"world.snapshot", "rev":2, "machines":{}, "agents":{}})

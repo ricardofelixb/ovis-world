@@ -68,18 +68,12 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	_last = agent
 	if not _desk:
 		return
-	var label := str(agent.get("label", "Reading Room")).strip_escapes().strip_edges().left(14)
+	var label := str(agent.get("label", "Agent")).strip_escapes().strip_edges().left(14)
 	var word := "RECONNECTING" if stale else "AWAY" if inactive else "NEED YOU" if raised else status.to_upper()
-	var card := "%s   /   %s" % [label, word]
+	var card := "Vacant" if agent.is_empty() else "%s   /   %s" % [label, word]
 	if _card.text != card:
 		_card.text = card
 		(_desk.get_node("Terminal") as SubViewport).render_target_update_mode = SubViewport.UPDATE_ONCE
-	var inscription := _desk.get_node("nameplate/Inscription") as Label3D
-	var detail := _desk.get_node("nameplate/Status") as Label3D
-	inscription.text = label
-	detail.text = ("●  " if not inactive and not agent.is_empty() else "○  ") + word
-	inscription.modulate.a = 0.45 if inactive else 1.0
-	detail.modulate.a = inscription.modulate.a
 	_vapour.visible = steam
 	_vapour.emitting = steam and not reduced
 	# The brass arm rests horizontally about the authored pivot.
@@ -110,6 +104,13 @@ func _finish_pose(agent: Dictionary) -> StringName:
 
 
 func _mascot(agent: Dictionary, inactive: bool, reduced: bool) -> void:
+	if agent.is_empty():
+		if actor:
+			actor.free()
+		actor = null
+		_input = null
+		_species = &""
+		return
 	var species := StringName(str(agent.get("species", "sheep")))
 	if species not in Cast.EYE_DEPTH:
 		species = &"sheep"

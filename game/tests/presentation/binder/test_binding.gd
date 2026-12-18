@@ -27,18 +27,17 @@ func test_project_rooms_restore_by_key_without_watching() -> void:
 		session.mirror.apply({"type":"world.snapshot", "rev":1, "agents":agents, "machines":{}})
 		check(room.find_children("HeroDesk*", "Node3D", true, false).size() == 12, "one complete desk per station")
 		check(not binder.has_method("bind") and not binder.board.has_signal("called"), "no manual assignment")
-		if binder.has_method("travel"):
-			var second := room.get_node("desk_slot_02/HeroDesk")
-			check(binder.call("desk_for_agent", key) as Node == second and binder.call("desk_for_agent", "h") as Node == second, "restore team by key, not pane")
-			check(binder.call("desk_for_agent", "conv:west:12") as Node == null, "hide other floors")
-			for n in 3:
-				var sign := room.get_node("room_sign_%d" % (n + 1)) as Label3D
-				check("PROJECT %d" % n in sign.text.to_upper() and not "PRIVATE" in sign.text, "project per room")
-			check(str(second.get_node("Terminal/Idle").get("project")) == "PROJECT 0", "project on idle glass")
-			binder.call("travel", 2)
-			check(binder.call("desk_for_agent", "conv:west:12") as Node != null and binder.call("desk_for_agent", key) as Node == null, "reuse only active floor")
-			check(second.get_node("seat_mascot").get_child_count() == 0, "vacant seats have no sheep")
-			check((second.get_node("nameplate/Inscription") as Label3D).text == "Vacant", "placard follows cues")
+		var second := room.get_node("desk_slot_02/HeroDesk")
+		check(binder.desk_for_agent(key) == second and binder.desk_for_agent("h") == second, "restore team by key, not pane")
+		check(binder.desk_for_agent("conv:west:12") == null, "hide other floors")
+		for n in 3:
+			var sign := room.get_node("room_sign_%d" % (n + 1)) as Label3D
+			check("PROJECT %d" % n in sign.text.to_upper() and not "PRIVATE" in sign.text, "project per room")
+		check(str(second.get_node("Terminal/Idle").get("project")) == "PROJECT 0", "project on idle glass")
+		binder.travel(2)
+		check(binder.desk_for_agent("conv:west:12") != null and binder.desk_for_agent(key) == null, "reuse only active floor")
+		check(second.get_node("seat_mascot").get_child_count() == 0, "vacant seats have no sheep")
+		check((second.get_node("nameplate/Inscription") as Label3D).text == "Vacant", "placard follows cues")
 		binder.board.activate()
 		check(session.focused_agent_key.is_empty(), "boarding, paging and restart never start a watch")
 		room.free()
