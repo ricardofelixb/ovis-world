@@ -4,6 +4,24 @@ const Comfort = preload("res://core/settings/comfort.gd")
 const Presets = preload("res://core/settings/presets.gd")
 
 
+func test_roaming_interact_preserves_saved_e_and_can_be_rebound() -> void:
+	var path := "user://interact-%d.cfg" % Time.get_ticks_usec()
+	var cfg := ConfigFile.new()
+	cfg.set_value("bindings", "forward", KEY_E)
+	check(cfg.save(path) == OK, "saved walk key")
+	var prefs := Comfort.new(path)
+	var key := InputEventKey.new()
+	key.keycode = KEY_E
+	check(key.is_action("forward") and not key.is_action("interact"), "keep saved E")
+	key.keycode = KEY_W
+	check(key.is_action("interact"), "use the vacated key")
+	check(prefs.remap("interact", KEY_F), "rebind roaming action")
+	prefs = Comfort.new(path)
+	key.keycode = KEY_F
+	check(key.is_action("interact") and not key.is_action("activate"), "not a seated resume key")
+	DirAccess.remove_absolute(path)
+
+
 func test_saved_v_cannot_arm_the_mic() -> void:
 	var path := "user://mic-%d.cfg" % Time.get_ticks_usec()
 	var cfg := ConfigFile.new()
