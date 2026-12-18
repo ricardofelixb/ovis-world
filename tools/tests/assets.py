@@ -1,4 +1,5 @@
 """Exercise the public gates without editing the working tree."""
+import hashlib
 import json
 import shutil
 import subprocess
@@ -6,6 +7,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import yaml
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -24,6 +26,7 @@ class AssetGate(unittest.TestCase):
         for directory in ['art/samples', 'assets/samples']:
             shutil.copytree(ROOT / directory, self.root / directory)
         self.desk = self.root / 'assets/samples/sample_desk.json'
+        subprocess.run(['git', 'init', '-q'], cwd=self.root, check=True)
 
     def check(self, mode, *errors):
         run = subprocess.run(['tools/assets-check.sh', mode], cwd=self.root, text=True,
@@ -31,6 +34,54 @@ class AssetGate(unittest.TestCase):
         self.assertEqual(run.returncode, int(bool(errors)), run.stdout)
         for error in errors:
             self.assertIn(error, run.stdout)
+
+    def test_provenance(self):
+        path = self.root / 'assets/wind.wav'
+        path.write_bytes(b'example')
+        self.check('--provenance', 'wind.wav', 'unlisted')
+        manifest = self.root / 'assets/PROVENANCE.yaml'
+        entries = yaml.safe_load(manifest.read_text())
+        entry = entries['assets/wind.wav'] = dict(source='https://example.org/wind', author='Studio',
+            retrieved='2026-12-01', sha256=hashlib.sha256(path.read_bytes()).hexdigest(), licence='CC0')
+        manifest.write_text(yaml.safe_dump(entries))
+        self.check('--provenance')
+        for key in ['source', 'author', 'retrieved', 'sha256']:
+            value = entry.pop(key)
+            manifest.write_text(yaml.safe_dump(entries))
+            self.check('--provenance', 'wind.wav', key)
+            entry[key] = value
+        for licence in ['CC-BY-NC', 'CC-BY-SA', 'unknown']:
+            entry['licence'] = licence
+            manifest.write_text(yaml.safe_dump(entries))
+            self.check('--provenance', 'wind.wav', licence)
+        entry.update(licence='CC-BY-4.0', attribution='Wind by Studio, CC-BY-4.0')
+        manifest.write_text(yaml.safe_dump(entries))
+        self.check('--provenance', 'wind.wav', 'attribution')
+        (self.root / 'assets/ATTRIBUTION.md').write_text(entry['attribution'])
+        self.check('--provenance')
+        path.write_bytes(b'changed')
+        self.check('--provenance', 'wind.wav', 'sha256')
+
+    def test_unlisted_art(self):
+        (self.root / 'art/unknown.dat').touch()
+        self.check('--provenance', 'unknown.dat', 'unlisted')
+
+    def test_referenced_kits(self):
+        self.check('--provenance')
+        kit = self.root / 'game/decor/plant'
+        kit.mkdir(parents=True)
+        (self.root / 'game/characters').mkdir()
+        (kit / 'plant.tscn').write_text('[ext_resource path="res://characters/coat.tres"]')
+        (self.root / 'game/characters/coat.tres').write_text('[ext_resource path="coat.png"]')
+        Image.new('RGB', (2049, 1)).save(self.root / 'game/characters/coat.png')
+        self.check('--provenance')
+        (self.root / 'game/main.gd').write_text('const Plant = preload("res://decor/plant/plant.tscn")')
+        self.check('--provenance', 'coat.png', 'unlisted')
+        self.check('--budgets', 'coat.png', '2049')
+
+    def test_lfs(self):
+        (self.root / '.gitattributes').write_text('')
+        self.check('--provenance', 'sample_desk.blend', 'LFS')
 
     def test_budgets(self):
         stats = json.loads(self.desk.read_text())
