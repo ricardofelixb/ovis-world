@@ -6,7 +6,7 @@ const TimeOfDay = preload("res://worlds/meridian/time_of_day.gd")
 func test_local_clock_and_repeatable_overrides() -> void:
 	var clock := TimeOfDay.new()
 	var now := Time.get_time_dict_from_system()
-	var local := int(now.hour) + int(now.minute) / 60.0 + int(now.second) / 3600.0
+	var local: float = now.hour + now.minute / 60.0 + now.second / 3600.0
 	check(absf(wrapf(clock.hour - local, -12, 12)) < 2.0 / 3600, "Default to local civil time")
 	for hour: float in [7.5, 13.0, 18.75, 23.0, 2.0, 0.0]:
 		clock.set_override(hour)
