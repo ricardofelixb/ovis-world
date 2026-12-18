@@ -148,9 +148,13 @@ vec3 avenue() {
 	float crossing = abs(mod(span.x > 4400. ? world.x : world.z,128.)-64.);
 	float paint = step(abs(crossing-15.),1.7)*step(.53,fract(z*.8));
 	vec3 street = vec3(.24,.26,.27) * (.7+.22*patch+.65*lane_mark + .82*paint);
-	street += cars * vec3(.24,.22,.19) * step(abs(dx),2.) * step(abs(dz),1.);
+	float roof = step(abs(dx),1.02) + .81 * step(1.65,abs(dx));
+	vec3 paintwork = mix(vec3(.11,.16,.2),vec3(.7,.71,.72),fract(car*4.7));
+	if (car < .085) { paintwork = vec3(.56,.18,.1); }
+	float body = step(abs(dx),1.98+fract(car*7.)) * step(abs(dz),.92);
+	street = mix(street,paintwork*(.24+.76*roof),body*cars*daylight);
 	vec3 bulbs = vec3(1.,.54,.19) * pool * (.86+.6*wet) + stream * cars * glow;
-	return street*(.4+.6*daylight) + bulbs*(1.-daylight*.92);
+	return street*(.4+.6*daylight) + bulbs*(1.-daylight*.97);
 }
 
 vec3 estuary() {
@@ -193,7 +197,7 @@ void fragment() {
 	} else if (kind == 6) {
 		col = estuary();
 	} else if (kind == 7) {
-		col = vec3(.34,.4,.46) + vec3(1.23,1.,.71)*pane(local.x*.53,.36,.1)*step(abs(local.y),1.);
+		col = vec3(.34,.4,.46) + vec3(1.23,1.,.71)*pane(local.x*.53,.36,.1)*step(abs(local.y),1.)*(1.-1.12*daylight);
 		col += vec3(.65,.19,.04)*step(abs(local.y+1.3),.21);
 	} else if (kind == 9) {
 		vec2 slope = vec2(world.x + world.z,world.y)*.008;
@@ -214,6 +218,9 @@ void fragment() {
 		if (kind == 0) {
 			float ao = length(max(abs(local.xz) - vec2(span.x*.28,8.5),vec2(0.)));
 			col *= (.28+.57*smoothstep(0.,6.,ao))*(.74+.38*fract(key*13.));
+		} else if (span.x > 4000.) {
+			float rail = step(abs(abs(local.z)-.78),.14);
+			col *= .46+.26*pane(local.x,.21,.18)+rail*1.4;
 		} else if (span.x > 100.) {
 			vec2 sidewalk = abs(local.xz);
 			float edge = max(sidewalk.x,sidewalk.y);
