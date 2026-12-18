@@ -19,7 +19,7 @@ tasks:
     description: "Test Bench world"
     verify: "tools/godot-test.sh game/tests/worlds/testbench"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [worlds, architecture]

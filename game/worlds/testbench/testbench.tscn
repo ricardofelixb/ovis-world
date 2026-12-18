@@ -1,0 +1,100 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://worlds/testbench/testbench.gd" id="1_world"]
+
+[sub_resource type="Environment" id="Room"]
+background_mode = 1
+background_color = Color(0.13, 0.17, 0.22, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.66, 0.76, 0.86, 1)
+ambient_light_energy = 0.5
+
+[sub_resource type="StandardMaterial3D" id="Slate"]
+albedo_color = Color(0.26, 0.33, 0.39, 1)
+
+[sub_resource type="StandardMaterial3D" id="Teal"]
+albedo_color = Color(0.12, 0.43, 0.43, 1)
+
+[sub_resource type="StandardMaterial3D" id="Wood"]
+albedo_color = Color(0.82, 0.58, 0.33, 1)
+
+[sub_resource type="BoxMesh" id="Block"]
+
+[node name="TestBench" type="Node3D"]
+script = ExtResource("1_world")
+
+[node name="Environment" type="WorldEnvironment" parent="."]
+environment = SubResource("Room")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-51, -32, 0)
+light_color = Color(1, 0.953, 0.875, 1)
+light_energy = 1.3
+shadow_enabled = true
+
+[node name="Floor" type="MeshInstance3D" parent="."]
+position = Vector3(0, -0.1, 0)
+scale = Vector3(10, 0.2, 10)
+mesh = SubResource("Block")
+material_override = SubResource("Slate")
+
+[node name="BackWall" type="MeshInstance3D" parent="."]
+position = Vector3(0, 1.8, -4)
+scale = Vector3(10, 3.6, 0.2)
+mesh = SubResource("Block")
+
+[node name="arrival" type="Marker3D" parent="."]
+position = Vector3(0, 0, 4)
+
+[node name="desk_slot_reading_room" type="Marker3D" parent="."]
+
+[node name="Top" type="MeshInstance3D" parent="desk_slot_reading_room"]
+position = Vector3(0, 0.74, 0)
+scale = Vector3(2.2, 0.09, 0.9)
+mesh = SubResource("Block")
+material_override = SubResource("Wood")
+
+[node name="Left" type="MeshInstance3D" parent="desk_slot_reading_room"]
+position = Vector3(-0.95, 0.35, 0)
+scale = Vector3(0.1, 0.7, 0.8)
+mesh = SubResource("Block")
+
+[node name="Right" type="MeshInstance3D" parent="desk_slot_reading_room"]
+position = Vector3(0.95, 0.35, 0)
+scale = Vector3(0.1, 0.7, 0.8)
+mesh = SubResource("Block")
+
+[node name="board" type="Marker3D" parent="."]
+position = Vector3(-1.8, 1.9, -3.8)
+
+[node name="Panel" type="MeshInstance3D" parent="board"]
+scale = Vector3(3, 1.5, 0.15)
+mesh = SubResource("Block")
+material_override = SubResource("Teal")
+
+[node name="rack" type="Marker3D" parent="."]
+position = Vector3(2.5, 0, -3)
+
+[node name="Cabinet" type="MeshInstance3D" parent="rack"]
+position = Vector3(0, 1, 0)
+scale = Vector3(0.85, 2, 0.85)
+mesh = SubResource("Block")
+material_override = SubResource("Slate")
+
+[node name="sound_zone_lobby" type="Marker3D" parent="arrival"]
+
+[node name="sound_zone_board" type="Marker3D" parent="board"]
+
+[node name="sound_zone_reading" type="Marker3D" parent="desk_slot_reading_room"]
+
+[node name="sound_zone_niche" type="Marker3D" parent="rack"]
+
+[node name="shot_arrival" type="Camera3D" parent="."]
+position = Vector3(0, 1.65, 4)
+rotation_degrees = Vector3(-7, 0, 0)
+fov = 52.0
+
+[node name="shot_reading_room" type="Camera3D" parent="."]
+position = Vector3(1.5, 1.5, 2)
+rotation_degrees = Vector3(-16, 37, 0)
+fov = 45.0
