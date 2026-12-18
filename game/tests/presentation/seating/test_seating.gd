@@ -65,7 +65,7 @@ func test_helpers_share_the_top_reachable_desk_even_with_broken_parent_links() -
 	check(seats.helpers("top").is_empty() and seats.helpers("middle") == ["bottom"], "promote orphan")
 
 
-func test_churn_fills_holes_without_moving_survivors_and_bounds_sparse_floors() -> void:
+func test_churn_fills_holes_without_moving_survivors() -> void:
 	var seats := Seating.new()
 	var agents := _roster(25)
 	seats.reconcile(agents)
@@ -86,9 +86,32 @@ func test_churn_fills_holes_without_moving_survivors_and_bounds_sparse_floors() 
 	seats.reconcile(agents)
 	var last := seats.occupant(20, 12)
 	seats.reconcile({last: agents[last]})
-	check(seats.floor_count == 1 and seats.occupant(1, 1) == last, "do not keep 19 empty floors")
+	check(seats.floor_count == 20 and seats.occupant(20, 12) == last, "keep the last open session at its desk")
 	seats.reconcile({})
 	check(seats.floor_count == 1 and seats.occupant(1, 1) == "", "empty office")
+
+
+func test_only_floors_above_the_highest_surviving_project_are_reclaimed() -> void:
+	var seats := Seating.new()
+	var agents := {}
+	for i in 10:
+		agents[str(i)] = {"machineId": "pc", "workspaceId": str(i)}
+	seats.reconcile(agents)
+	var lead := seats.occupant(4, 1)
+	var remaining := {lead: agents[lead]}
+	seats.reconcile(remaining)
+	check(seats.location(lead) == Vector2i(4, 1), "closing nine projects does not move the tenth")
+	remaining["colleague"] = agents[lead]
+	remaining["new"] = {"machineId": "pc", "workspaceId": "new"}
+	seats.reconcile(remaining)
+	check(seats.occupant(1, 1) == "new", "a new project reuses the lowest vacant room")
+	check(seats.occupant(4, 1) == lead and seats.occupant(4, 2) == "colleague", "join without eviction")
+	remaining.erase(lead)
+	seats.reconcile(remaining)
+	check(seats.floor_count == 4 and seats.occupant(4, 2) == "colleague", "partly occupied floor remains")
+	remaining.erase("colleague")
+	seats.reconcile(remaining)
+	check(seats.floor_count == 1 and seats.occupant(1, 1) == "new", "release all trailing empty floors")
 
 
 func test_rooms_are_dedicated_to_one_machine_and_workspace_until_vacant() -> void:
