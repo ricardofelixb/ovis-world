@@ -6,15 +6,7 @@ import bpy
 from mathutils.geometry import area_tri
 
 
-def check(obj):
-    mesh = obj.data
-    if len(mesh.uv_layers) < 2:
-        raise ValueError('missing UV2')
-    mesh.uv_layers.active_index = 1
-    uv = mesh.uv_layers[1].uv
-    if any(not 0 <= value <= 1 for corner in uv for value in corner.vector):
-        raise ValueError('UV2 outside the unit square')
-
+def check_overlap(obj: bpy.types.Object) -> None:
     # Sync makes Blender select the mesh faces as well as the UV islands.
     bpy.ops.object.select_all(action='DESELECT')
     obj.select_set(True)
@@ -27,9 +19,20 @@ def check(obj):
     if bpy.ops.uv.select_overlap() != {'FINISHED'}:
         raise ValueError('could not check UV2 overlap')
     bpy.ops.object.mode_set(mode='OBJECT')
-    if any(face.select for face in mesh.polygons):
+    if any(face.select for face in obj.data.polygons):
         raise ValueError('overlapping UV2')
 
+
+def check(obj: bpy.types.Object) -> None:
+    mesh = obj.data
+    if len(mesh.uv_layers) < 2:
+        raise ValueError('missing UV2')
+    mesh.uv_layers.active_index = 1
+    check_overlap(obj)
+    # Switching edit modes invalidates earlier references to mesh data.
+    uv = mesh.uv_layers[1].uv
+    if any(not 0 <= value <= 1 for corner in uv for value in corner.vector):
+        raise ValueError('UV2 outside the unit square')
     resolution = obj.get('lightmap_size', 1024)
     for tri in mesh.loop_triangles:
         a, b, c = (uv[i].vector for i in tri.loops)
