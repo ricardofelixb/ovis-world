@@ -17,6 +17,7 @@ func _state(state: String) -> void:
 
 
 func _run() -> void:
+	root.size = Vector2i(640, 460)
 	var session := root.get_node("Session") as SessionState
 	peer.mirror = session.mirror
 	peer.state = Peer.State.READY

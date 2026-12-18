@@ -95,6 +95,17 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	hire.setup(_session, binder)
 	hire.visibility_changed.connect(_sync_cursor)
 	add_child(picker)
+	# Shots and offline fixtures have no mounted launcher. They can inject a
+	# preference without ever reading or writing the player's directory.
+	var launcher := _session._launcher
+	if launcher and launcher.is_inside_tree() and not picker.preference:
+		picker.preference = picker.StartingFloor.new(binder.seating)
+	if picker.preference and (not launcher or not launcher.has_meta(&"starting_floor_checked")):
+		if launcher:
+			launcher.set_meta(&"starting_floor_checked", true)
+		lift.restore(picker.preference)
+		lift.opened.connect(_refresh, CONNECT_ONE_SHOT)
+		picker.visibility_changed.connect(lift.cancel_restore, CONNECT_ONE_SHOT)
 	picker.cancelled.connect(_cancel)
 	picker.chosen.connect(_travel)
 	var panel := room.get_node("lift_panel") as Node3D
@@ -133,6 +144,10 @@ func _announce_floor() -> void:
 
 
 func _refresh() -> void:
+	var start := lift.destination(_binder.current_floor)
+	if start and start != _binder.current_floor:
+		_binder.travel(start)
+		return
 	lift.floor_number = _binder.current_floor
 	if picker.visible:
 		picker.update_floors(_binder.current_floor, _binder.floors)
