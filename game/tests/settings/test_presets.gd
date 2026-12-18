@@ -8,7 +8,7 @@ func test_live_presets_and_saved_overrides() -> void:
 	var settings := Presets.new(file)
 	var view := SubViewport.new()
 	var room := Environment.new()
-	var samples := {"low": 1, "medium": 2, "high": 2, "ultra": 3}
+	var samples: Dictionary[String, int] = {"low": 1, "medium": 2, "high": 2, "ultra": 3}
 	for preset: String in samples:
 		settings.select(preset)
 		settings.apply(view, room)
