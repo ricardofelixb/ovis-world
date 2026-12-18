@@ -1,4 +1,8 @@
 # Paths are repository-relative. Only original work may omit licence metadata.
+assets/characters/sheep/motions.glb: {original: true, sha256: 133726fdcdbd489ec69d73bfaa4edf639d95e63091f251ad972dccf20758d67a}
+assets/characters/sheep/motions.json: {original: true, sha256: 6d6e939d4d0c6c3d6c062563074a15a150d5fe26fe7c0c5c2fa18d6a8cfb4454}
+game/characters/sheep/motions.res: {original: true, asset_class: mascot, tris: 0, sha256: aa7667d4e1355d64fa71ac5e2a7c1fd9055e353d984b3da59b09f5a79feb07e3}
+
 # For an external asset use:
 # assets/wood.png:
 #   source: https://example.org/wood

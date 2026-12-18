@@ -11,7 +11,7 @@ tasks:
     description: "Animation library"
     verify: "tools/godot-test.sh game/tests/characters/sheep_anims"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [animation, character]
@@ -19,7 +19,7 @@ tasks:
     description: "State-driven brain"
     verify: "tools/godot-test.sh game/tests/characters/sheep_brain"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [animation, character]
@@ -27,7 +27,7 @@ tasks:
     description: "IK contact and gaze"
     verify: "tools/godot-test.sh game/tests/characters/sheep_ik"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [animation, character]
@@ -35,7 +35,7 @@ tasks:
     description: "Blinks, saccades, reduce motion"
     verify: "tools/godot-test.sh game/tests/characters/sheep_face"
     risk: P3
-    status: failing
+    status: passing
     allure:
       severity: minor
       categories: [animation, character]
@@ -43,7 +43,7 @@ tasks:
     description: "Agent motion inspection record"
     verify: "tools/review-check.sh review/approvals/e01s13-sheep-motion.yaml"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [animation, character]

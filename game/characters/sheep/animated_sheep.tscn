@@ -1,0 +1,35 @@
+[gd_scene format=3]
+
+[ext_resource type="PackedScene" path="res://characters/sheep/sheep.tscn" id="1"]
+[ext_resource type="Script" path="res://characters/sheep/sheep_brain.gd" id="2"]
+[ext_resource type="AnimationLibrary" path="res://characters/sheep/motions.res" id="3"]
+
+[sub_resource type="StandardMaterial3D" id="paper"]
+albedo_color = Color(1, 0.84, 0.55, 1)
+cull_mode = 2
+
+[sub_resource type="PrismMesh" id="fold"]
+material = SubResource("paper")
+size = Vector3(0.075, 0.18, 0.006)
+left_to_right = 0.0
+
+[node name="AnimatedSheep" instance=ExtResource("1")]
+script = ExtResource("2")
+
+[node name="Plane" type="Node3D" parent="."]
+visible = false
+
+[node name="Left" type="MeshInstance3D" parent="Plane"]
+transform = Transform3D(0, 1, 0, 0.375, 0, 0.927, 0.927, 0, -0.375, 0, 0.014, 0.035)
+mesh = SubResource("fold")
+
+[node name="Right" type="MeshInstance3D" parent="Plane"]
+transform = Transform3D(0, 1, 0, 0.375, 0, -0.927, -0.927, 0, -0.375, 0, 0.014, -0.035)
+mesh = SubResource("fold")
+
+[node name="Actions" type="AnimationPlayer" parent="."]
+libraries = {&"": ExtResource("3")}
+
+[node name="Tree" type="AnimationTree" parent="."]
+anim_player = NodePath("../Actions")
+callback_mode_process = 2

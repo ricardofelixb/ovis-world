@@ -1,0 +1,53 @@
+extends "res://tests/case.gd"
+
+const SessionState = preload("res://core/session.gd")
+const Sheep = preload("res://characters/sheep/sheep_brain.gd")
+
+
+func test_speech_rest_and_reduced_celebration() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var session := root.get_node("Session") as SessionState
+	var previous := session.reduced_motion
+	var peaks: Array[float] = []
+	for reduced: bool in [false, true]:
+		session.reduced_motion = reduced
+		var sheep := preload("res://characters/sheep/animated_sheep.tscn").instantiate() as Sheep
+		root.add_child(sheep)
+		var rig := sheep.get_node("Rig/SheepRig/Skeleton3D") as Skeleton3D
+		var face := rig.get_node("SK_Face") as MeshInstance3D
+		var lids := face.find_blend_shape_by_name("eyeBlinkLeft")
+		var jaw := face.find_blend_shape_by_name("jawOpen")
+		sheep.input.state = &"idle"
+		sheep.input.speaking_envelope = 0.7
+		sheep.advance(0.1)
+		check(face.get_blend_shape_value(jaw) > 0.4, "Use the speaking envelope")
+		sheep.input.speaking_envelope = 0
+		var blink := 0.0
+		for i in 50:
+			sheep.advance(0.01)
+			blink = maxf(blink, face.get_blend_shape_value(lids))
+		check(blink > 0.9, "Blink after speech")
+		sheep.input.state = &"working"
+		var gaze := sheep.get_node("Gaze") as Marker3D
+		var scan := 0.0
+		for i in 150:
+			sheep.advance(0.01)
+			scan = maxf(scan, absf(gaze.position.x))
+		check(scan > 0.002 and scan < 0.04, "Small reading saccades")
+		sheep.input.state = &"done-unseen"
+		var flight := false
+		var peak := 0.0
+		var ear := rig.find_bone("DEF-ear.L.01")
+		for i in 160:
+			sheep.advance(0.01)
+			var plane := sheep.get_node_or_null("Plane") as Node3D
+			flight = flight or (plane and plane.visible)
+			peak = maxf(peak, rig.get_bone_pose_rotation(ear).get_angle())
+		peaks.append(peak)
+		check(flight != reduced, "Paper plane only with motion enabled")
+		sheep.input.state = &"offline"
+		sheep.advance(1)
+		check(face.get_blend_shape_value(lids) == 0 and face.get_blend_shape_value(jaw) == 0, "At rest")
+		sheep.free()
+	check(peaks[0] > 0.3 and peaks[1] < peaks[0] * 0.5, "Reduce physical amplitude: %s" % [peaks])
+	session.reduced_motion = previous

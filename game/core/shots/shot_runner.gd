@@ -88,6 +88,9 @@ func _initialize() -> void:
 		printerr("Cannot prepare shot: ", shot)
 		quit(1)
 		return
+	var sheep: RefCounted
+	if shot.get("sheep", false):
+		sheep = (load("res://core/shots/sheep_motion.gd") as GDScript).new(camera, shot.clip)
 	for frame in WARMUP:
 		await RenderingServer.frame_post_draw
 	if not shot.has("clip"):
@@ -97,6 +100,8 @@ func _initialize() -> void:
 	var start := camera.global_transform
 	var frames: int = shot.frames
 	for frame in frames:
+		if sheep:
+			sheep.call("sample", frame)
 		var t := float(frame) / (frames - 1)
 		match shot.clip:
 			"dusk-transition":

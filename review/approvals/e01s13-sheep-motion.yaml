@@ -1,0 +1,57 @@
+reviewer: {id: bc754c4a-34fc-4e19-9d0b-01ca38bd874b, model: gpt-6.3-astra}
+reviewer_kind: agent
+evidence_kind: agent-inspection
+kind: motion
+suite: sheep-motion
+verdict: approved
+graybox: false
+checklist:
+  approach_blocked_single_wave_then_wait: true
+  working_typing_alternates_on_keys: true
+  done_celebration_single_launch_then_sip: true
+  idle_coffee_seated_weight_and_handle_contact: true
+  listening_ear_lift_and_gaze_follow: true
+  offline_no_activity: true
+inspected: >-
+  Godot 4.8 high, Folio desk studio, synthetic MascotState, 1280x720, 30 fps.
+  Inspected frame strips and every seventh decoded frame across all six 135-frame clips,
+  with closer sequences of the home keys, grip, rim and paper release. Repeated capture
+  against the combined parent archive 736406b matched all twelve files byte for byte.
+notes: >-
+  The pennant goes up before the guest reaches the desk. The hoof lifts beside the cheek
+  once, leaving both eyes visible, then settles. The typing wrists rock on alternate beats
+  without walking across the keyboard. A short dip precedes the throw; the folded plane
+  clears the lamp and the sheep returns to coffee. In profile the stool stays planted and
+  the handle moves with the split hoof through the sip and return. The ears rise on listening
+  and the eyes turn before the head. No blink, tap or gesture in the offline sequence.
+  The rotated-desk test measured a 130 ms lead, 4.00 mm maximum key error and less than
+  0.002 mm grip error during the lift. Mean headless update including modifier flush and
+  sampling was 26.93 microseconds over 240 typing frames.
+not_inspected: >-
+  Frame sampling, not continuous playback or an exhaustive mesh collision test. No live
+  sessions, speech audio, alternate graphics presets, or human review. Timing excludes GPU work.
+evidence:
+  - path: review/baselines/sheep-motion/approach-blocked.mp4
+    sha256: 469edbc77decc85c0ff46a1b5cd67138ae9a3f1c1a4ba3074442652ef034f9bc
+  - path: review/baselines/sheep-motion/approach-blocked.png
+    sha256: a686ed5a1349c1d707fa744fef8fc2e1bd91f4670d8ca3f4216dbd3a1a3e497a
+  - path: review/baselines/sheep-motion/working-typing.mp4
+    sha256: d77d642b3054ca05906ee28bad4a1c1663fb54b10c7320ab18183f32a610c4d5
+  - path: review/baselines/sheep-motion/working-typing.png
+    sha256: 77304c2de7b6dd2dbbd0e026f6040c59e2a9a6a49e6529fdafe9b45f28e2fb3e
+  - path: review/baselines/sheep-motion/done-celebration.mp4
+    sha256: 0ce4578bac53d0c10ae96c375efca1fb931c61eb0836870ff34dd9c232863475
+  - path: review/baselines/sheep-motion/done-celebration.png
+    sha256: a21b11fe1e6ac7294a54343c0a9c16656de56f6be145aa29bb351b813e22f119
+  - path: review/baselines/sheep-motion/idle-coffee.mp4
+    sha256: 478055da8f420f1fe7f9cfd0bbf7c394f4b99a206ceca9a4db99b2d890cf7e7a
+  - path: review/baselines/sheep-motion/idle-coffee.png
+    sha256: d219e686420b87da4de62ec7b29754e6f3e280252ebc5d269ff37f6bad5cdda5
+  - path: review/baselines/sheep-motion/listening.mp4
+    sha256: cf58160cc44bd57161794f8df3a557fdc52ddd4dd4e8b9bc4687274f51162d54
+  - path: review/baselines/sheep-motion/listening.png
+    sha256: 5a8f419306470a7f2c348add3f53133a75ec0ed56f9f913d963927c3bc730d8b
+  - path: review/baselines/sheep-motion/offline.mp4
+    sha256: 301216b23a005a0d306acaaf18631074c092f3dae9663a52c4287ba38d393b10
+  - path: review/baselines/sheep-motion/offline.png
+    sha256: dff400a7310cf59a85e71e548b71a46f17c15cb60db6ab3cf30a07cdfd4aec3c
