@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { startFakeOvis } from "../fake-ovis";
 import type { AgentRecord } from "../../src/model";
 
-for (const scenario of ["speech-interrupt", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch"]) {
+for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch"]) {
   test(`${scenario}: authenticated companion, focused prompt and targeted submit log`, async () => {
     const turns: unknown[] = [];
     let cancelled = false;
-    const fake = await startFakeOvis(scenario === "speech-interrupt" ? "session-switch" : scenario, {
+    const fake = await startFakeOvis(scenario.startsWith("speech-interrupt") ? "session-switch" : scenario, {
       conversation: () => ({ source: "codex-rollout", history_id: "orbit", turns }),
       async speak(req) {
         const { speech } = await import("../fake-ovis/voice");
@@ -73,11 +73,21 @@ for (const scenario of ["speech-interrupt", "send-errors", "unconfirmed-identity
       }
       expect(submit()).toBeEmpty();
       const confirm = (confirm_id: string) => send("send.confirmed", { agent_key: agent.key, target_binding: agent.target?.binding ?? "invalid", text: "Chart the southern sky", confirm_id });
-      if (scenario === "speech-interrupt") {
+      if (scenario.startsWith("speech-interrupt")) {
         send("send.confirmed", { agent_key: agent.key, target_binding: agent.target!.binding, text: "Sky?", confirm_id: "ask", speak: true });
+        const pending = scenario.endsWith("pending");
+        if (pending) send("speech.stop", { agent_key: agent.key });
         expect(await waitFor("action.result")).toMatchObject({ outcome: "sent" });
         turns.push({ role: "user", ts: "1", parts: [{ kind: "text", text: "Sky?" }] },
           { role: "assistant", ts: "2", parts: [{ kind: "text", text: "First. Never requested." }] });
+        if (pending) {
+          await Bun.sleep(350);
+          expect(submit()).toHaveLength(1);
+          expect(fake.log.requests.filter(r => r.includes("/api/speech"))).toBeEmpty();
+          send("bye");
+          expect(await child.exited).toBe(0);
+          return;
+        }
         expect(await waitFor("voice.reply.text")).toMatchObject({ confirm_id: "ask", text: "First." });
         await waitFor("speech.chunk");
         const after = fake.log.frames.length;
