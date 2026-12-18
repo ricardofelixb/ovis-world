@@ -11,7 +11,7 @@ tasks:
     description: "Observe-role attach module (no watch dependency)"
     verify: "bun test --cwd companion test/ovis/observe.test.ts"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ovis-integration, terminal]
