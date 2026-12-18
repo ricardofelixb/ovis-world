@@ -45,6 +45,8 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	walk.arrived.connect(_arrived)
 	add_child(_fade)
 	_fade.covered.connect(_visit)
+	_session.link.state_changed.connect(_interrupt_visit)
+	_prefs.changed.connect(_interrupt_visit)
 	walk.duck_changed.connect(_prefs.mix)
 	walk.footstep.connect(feedback.play)
 	_prefs.changed.connect(_apply)
@@ -54,6 +56,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	_card.visibility_changed.connect(func() -> void:
 		# Settings pause routes, but discard manual momentum.
 		if _card.visible and not walk.moving:
+			_interrupt_visit()
 			walk.stop()
 		_sync_cursor())
 	add_child(lift)
@@ -294,8 +297,25 @@ func _activate() -> void:
 	_go(pointer.current.approach, pointer.current)
 
 
+func _interrupt_visit() -> void:
+	if _fade.visible and _goal:
+		_cancel()
+
+
+func _can_visit(target: Target) -> bool:
+	if target != pointer.current or not pointer.targets.has(target):
+		return false
+	if target.key.is_empty():
+		return target != _rows or _board.visible
+	var link := _session.link
+	return link.state == SessionState.Link.State.READY and link.host_state in ["", "connected"] \
+		and not _session.mirror.needs_snapshot and target.identity == _binder.identity(target.key)
+
+
 func _visit() -> void:
-	if not walk.visit(_goal.approach, _goal.bounds.get_center()):
+	# Recheck both the occupant (including a helper's parent) and the path
+	# before moving the body. Arrival can request terminal control.
+	if not _can_visit(_goal) or not walk.visit(_goal.approach, _goal.bounds.get_center()):
 		_cancel()
 		pointer.select(null)
 
@@ -358,7 +378,7 @@ func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		_focused = false
 		_drag = false
-		if picker.visible or walk.moving:
+		if picker.visible or walk.moving or _fade.visible:
 			picker.close()
 			_cancel()
 		walk.stop()
