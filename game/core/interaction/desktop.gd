@@ -62,6 +62,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, board: Board) -> v
 		walk.eye.add_child(caption)
 		caption.setup(_session, hero.get_node("seat_mascot") as Node3D)
 		caption.conversation.connect(func(active: bool) -> void: walk.conversation(_seat, active))
+		caption.visibility_changed.connect(func() -> void: terminal.screen.suspend(caption.visible))
 		terminal.submitted.connect(caption.accept)
 		terminal.input_started.connect(caption.interrupt)
 		terminal.mic.tick.connect(feedback.play.bind("click"))
@@ -228,8 +229,13 @@ func _input(event: InputEvent) -> void:
 
 
 func _handle(event: InputEvent) -> bool:
-	if walk.seated and caption and caption.handle(event):
-		return true
+	if walk.seated and caption and caption.visible:
+		if caption.handle(event):
+			return true
+		if event is InputEventKey and (event as InputEventKey).keycode == KEY_F11 and event.is_pressed():
+			caption.interrupt()
+			if terminal.screen.visible:
+				return true
 	if walk.seated and terminal.handle(event):
 		return true
 	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out") or event.is_action_pressed("settings"):

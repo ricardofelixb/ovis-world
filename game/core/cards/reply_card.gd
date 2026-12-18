@@ -48,7 +48,7 @@ func _validate() -> void:
 		or row.get("freshness") != "live" or row.get("helper", false) or _session.mirror.needs_snapshot \
 		or _target.is_empty() or row.get("target") != _target:
 		_clear()
-	elif not _session.comfort.enabled("speak_replies"):
+	elif row.get("pendingPrompt", false) or row.get("attention") == "blocked" or not _session.comfort.enabled("speak_replies"):
 		interrupt()
 
 

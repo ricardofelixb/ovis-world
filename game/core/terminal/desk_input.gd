@@ -101,8 +101,7 @@ func begin() -> void:
 
 
 func close() -> void:
-	if screen.visible:
-		screen.toggle()
+	screen.close()
 	notice.hide()
 	var key := _owner
 	_owner = ""
@@ -115,10 +114,15 @@ func close() -> void:
 		_session.link.send({"v":1, "type":"terminal.end", "agent_key":key})
 
 
+func _approval() -> bool:
+	var row: Dictionary = _session.mirror.agents[_owner]
+	return row.get("pendingPrompt", false) or row.get("attention") == "blocked"
+
+
 func _can_dictate() -> bool:
 	var row: Dictionary = _session.mirror.agents[_owner]
 	var caps: Dictionary = row.get("capabilities", {})
-	return caps.get("dictate", false) and not row.get("pendingPrompt", false) and row.get("attention") != "blocked"
+	return caps.get("dictate", false) and not _approval()
 
 
 func _validate() -> void:
@@ -305,7 +309,7 @@ func _send(name: String, text: String, key: InputEventKey) -> void:
 	if _id.is_empty():
 		return
 	screen.follow()
-	var speak: bool = name == "Enter" and not key.get_modifiers_mask() and _session.comfort.values.get("speak_replies", false)
+	var speak := name == "Enter" and not key.get_modifiers_mask() and not _approval() and _session.comfort.enabled("speak_replies")
 	if speak:
 		submitted.emit(_owner, _id)
 	_session.link.send({"v":1, "type":"terminal.key", "agent_key":_owner, "input_id":_id,

@@ -6,6 +6,7 @@ signal scroll(lines: int)
 const View = preload("terminal_view.gd")
 var window := Rect2i()
 var _view: View
+var _suspended := false
 var _fit := false
 var _zoom := 1.0
 var _follow := true
@@ -22,7 +23,23 @@ func setup(view: View, font_size: int) -> void:
 	hide()
 
 
+func suspend(active: bool) -> void:
+	if active and visible:
+		_suspended = true
+		hide()
+	elif not active and _suspended:
+		_suspended = false
+		show()
+		refresh()
+
+
+func close() -> void:
+	_suspended = false
+	hide()
+
+
 func toggle() -> void:
+	_suspended = false
 	visible = not visible
 	_fit = false
 	_zoom = 1
