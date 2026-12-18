@@ -19,6 +19,7 @@ var _working := false
 var _asking := false
 var _done := false
 var _rest := false
+var _moving := false
 
 
 func _init(id: StringName, key: String) -> void:
@@ -69,8 +70,14 @@ func pose(member: Dictionary, selected: bool, stale: bool, reduced: bool) -> voi
 	var color := Color("ff9744") if _asking else Color("61e9ce") if _working else Color("ffe3ae")
 	_signal.albedo_color = Color("507476") if _rest else color
 	_signal.emission = Color.BLACK if _rest else color
-	set_process(not reduced and not _rest)
-	_animate(_time if is_processing() else 0.0)
+	_moving = not reduced and not _rest
+	set_process(_moving)
+	_animate(_time if _moving else 0.0)
+
+
+func _ready() -> void:
+	# Godot auto-enables _process on entry, even if pose ran off-tree.
+	set_process(_moving)
 
 
 func _process(delta: float) -> void:
