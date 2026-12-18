@@ -1,0 +1,130 @@
+extends "res://tests/case.gd"
+
+const Board = preload("res://core/presentation/operations_board.gd")
+
+
+func _visible_text(board: Board) -> PackedStringArray:
+	var text := PackedStringArray()
+	for label: Label3D in board.find_children("*", "Label3D", true, false):
+		if label.is_visible_in_tree():
+			text.append(label.text)
+	return text
+
+
+func _press(view: Viewport, code: Key) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.pressed = true
+	view.push_input(event)
+
+
+func _click(camera: Camera3D, point: Vector3) -> void:
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = camera.unproject_position(point)
+	click.pressed = true
+	camera.get_viewport().push_input(click, true)
+
+
+func test_directory_inputs_only_turn_pages() -> void:
+	var view := (Engine.get_main_loop() as SceneTree).root
+	var board := Board.new()
+	view.add_child(board)
+	var camera := Camera3D.new()
+	camera.position.z = 2
+	view.add_child(camera)
+	camera.make_current()
+	var calls: Array[String] = []
+	var flips: Array[int] = []
+	board.called.connect(func(key: String) -> void: calls.append(key))
+	board.flipped.connect(func() -> void: flips.append(1))
+	var rows := {}
+	var places := {}
+	for i in 27:
+		var key := "crew%02d" % i
+		rows[key] = {"label":key, "attention":"idle"}
+		places[key] = Vector2i(1 + floori(i / 12.0), 1 + i % 12)
+	board.set_directory(places)
+	board.update(rows, {}, 0, 0, false, 0)
+	check(not "CALL" in " ".join(_visible_text(board)), "no call prompt")
+	for page in 7:
+		var text := _visible_text(board)
+		for i in 27:
+			check(("CREW%02d" % i in text) == (floori(i / 4.0) == page), "each agent appears once")
+		board.activate()
+	check("CREW00" in _visible_text(board), "activation wraps after a partial page")
+	board.move(-1)
+	check("CREW26" in _visible_text(board), "desktop reverse traversal wraps")
+	for code: Key in [KEY_ENTER, KEY_KP_ENTER, KEY_DOWN, KEY_PAGEDOWN, KEY_UP, KEY_PAGEUP]:
+		var before := _visible_text(board)
+		_press(view, code)
+		check(before != _visible_text(board), "browse with %s" % OS.get_keycode_string(code))
+	check("CREW04" in _visible_text(board), "keyboard advances and reverses by page")
+	_click(camera, Vector3(0, 0.05, 0))
+	check("CREW08" in _visible_text(board), "row click advances")
+	_click(camera, Vector3(0.45, 0.44, 0))
+	check("CREW04" in _visible_text(board), "previous page button")
+	_click(camera, Vector3(0.91, 0.44, 0))
+	check("CREW08" in _visible_text(board), "next page button")
+	board.accepts_input = func(_event: InputEvent) -> bool: return false
+	_click(camera, Vector3.ZERO)
+	_press(view, KEY_ENTER)
+	check("CREW08" in _visible_text(board), "respect desktop input ownership")
+	board.set_directory({})
+	board.update({"solo":rows.crew00}, {}, 0, 0, false, 0)
+	board.activate()
+	check("CREW00" in _visible_text(board), "an empty location map stays informational")
+	board.update({}, {}, 0, 0, false, 0)
+	board.activate()
+	check(not board.visible and calls.is_empty(), "no input ever calls an agent")
+	check(flips.is_empty(), "turning pages is silent")
+	camera.free()
+	board.free()
+
+
+func test_directory_shows_shared_addresses_and_off_page_activity() -> void:
+	var board := Board.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(board)
+	var flips: Array[int] = []
+	board.flipped.connect(func() -> void: flips.append(1))
+	var machines := {"m":{"name":"Lunar"}, "r":{"name":"Remote"}}
+	var rows := {
+		"helper":{"label":"Atlas", "machineId":"m", "workspaceId":"opaque-1", "workspaceLabel":"lab", "parentKey":"lead", "attention":"working"},
+		"lead":{"label":"Atlas Observatory Survey Team 42", "machineId":"m", "workspaceId":"opaque-2", "workspaceLabel":"ops", "attention":"waiting"},
+		"ask":{"label":"Beryl", "machineId":"r", "workspaceId":"opaque-3", "workspaceLabel":"sky", "attention":"idle", "pendingPrompt":true, "needsYou":true},
+		"stop":{"label":"Luna", "machineId":"r", "workspaceId":"opaque-4", "workspaceLabel":"   ", "attention":"blocked", "needsYou":true},
+	}
+	var places := {"helper":Vector2i(1, 2), "lead":Vector2i(1, 2), "ask":Vector2i(1, 3), "stop":Vector2i(1, 4)}
+	for n in 23:
+		var key := "crew%d" % n
+		rows[key] = {"label":key, "attention":"idle", "machineId":"r", "workspaceId":"opaque-5"}
+		places[key] = Vector2i(2 + floori(n / 12.0), 1 + n % 12)
+	rows.crew22.attention = "done"
+	rows.crew22.changedAt = 1000
+	board.set_directory(places)
+	board.update(rows, machines, 2, 1, false, 121000)
+	var text := _visible_text(board)
+	check(text.count("F01  D02") == 2 and "HELPER" in text, "helpers show their shared floor and desk")
+	check("LUNAR / LAB" in text and "LUNAR / OPS" in text and "REMOTE / SKY" in text, "machine and workspace per row")
+	check("REMOTE / WORKSPACE" in text and not "OPAQUE" in " ".join(text), "blank project labels never reveal workspace IDs")
+	check("WAITING" in text and "APPROVAL" in text and "BLOCKED" in text, "distinct reasons for attention")
+	check("NEED YOU 2" in text and "1 HELPER AT WORK" in text and "CREW22 SHIPPED 2M" in text, "global activity on the first page")
+	check("ATLAS" in " ".join(text) and "…" in " ".join(text) and "42" in " ".join(text), "long names retain a distinguishing suffix")
+	board.reduced = true
+	rows.lead.attention = "working"
+	for tick in 3:
+		board.set_directory(places)
+		board.update(rows, machines, 2, 1, false, 121000 + tick * 60000)
+	check(flips == [1], "only one real status change, not repeated flips for ages or elision")
+	board.move(-1)
+	board.update(rows, machines, 2, 1, false, 301000)
+	text = _visible_text(board)
+	check("F03  D11" in text and "CREW22" in text and "DONE" in text, "heartbeat preserves the partial last page")
+	check("REMOTE / WORKSPACE" in text and not "OPAQUE" in " ".join(text), "missing project labels use the safe fallback")
+	check("1 HELPER AT WORK" in text, "off-page helpers remain visible")
+	rows.crew22.attention = "idle"
+	board.update(rows, machines, 2, 1, true, 306000)
+	text = _visible_text(board)
+	check("RECONNECTING" in text and "LAST KNOWN STATUS" in text and not "1 HELPER AT WORK" in text, "stale suppresses live activity")
+	check(flips == [1], "stale changes are silent")
+	board.free()
