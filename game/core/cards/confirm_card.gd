@@ -58,6 +58,10 @@ func setup(session: SessionState) -> void:
 	add_child(mic)
 	mic.setup(glyph)
 	mic.limit_reached.connect(_release)
+	# A SubViewport's contents remain visible in its tree when its 3D surface hides.
+	visibility_changed.connect(func() -> void:
+		if not is_visible_in_tree():
+			_cancel_take())
 	title.modulate = BRASS
 	title.clip_text = true
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -278,7 +282,7 @@ func receive(frame: Dictionary) -> void:
 
 
 func handle(event: InputEvent) -> bool:
-	if not visible:
+	if not is_visible_in_tree():
 		return false
 	var shoulder := event is InputEventJoypadButton and (event as InputEventJoypadButton).button_index == JOY_BUTTON_RIGHT_SHOULDER and _session.comfort.enabled("gamepad")
 	if shoulder or (event.is_action("push_to_talk") and (not expanded or mic.recording or not event is InputEventKey)):
