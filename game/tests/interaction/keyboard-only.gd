@@ -89,6 +89,29 @@ func _sprint(session: SessionState) -> void:
 	body.position = start
 
 
+func _interrupt_sprint(card: Card) -> void:
+	var start := controls.walk.body.position
+	for menu: bool in [false, true]:
+		_key(KEY_W, true)
+		_key(KEY_SHIFT, true, KEY_LOCATION_RIGHT)
+		_distance(15)
+		assert(is_equal_approx(_distance(1, 0.1), 0.33), "right Shift sprints too")
+		if menu:
+			_press(KEY_ESCAPE, JOY_BUTTON_B)
+			assert(card.visible)
+		else:
+			controls.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+		_key(KEY_SHIFT, false, KEY_LOCATION_RIGHT)
+		_key(KEY_W, false)
+		if menu:
+			_press(KEY_ESCAPE, JOY_BUTTON_B)
+			assert(not card.visible)
+		else:
+			controls.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+		assert(_distance(15) == 0, "no sprint drift on return")
+	controls.walk.body.position = start
+
+
 func _walk_and_look() -> void:
 	var start := controls.walk.body.position
 	# A stick at 0.59 gives half strength past the 0.18 deadzone.
@@ -231,6 +254,7 @@ func _run() -> void:
 	assert(session.focused_agent_key.is_empty(), "settings must not call a board row behind the card")
 	card.hide()
 	_sprint(session)
+	_interrupt_sprint(card)
 	for use_pad: bool in [false, true]:
 		pad = use_pad
 		eye.rotation = Vector3.ZERO
