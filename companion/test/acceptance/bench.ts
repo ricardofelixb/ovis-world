@@ -18,6 +18,8 @@ try {
   }, [preset, res, "all", output, commit, "desktop", kernel, "meridian"]);
   assert.equal(measured, 6);
   assert.equal(checkFrames(events, false).length, 0);
+  const attaches = fake.log.frames.filter(frame => frame.type === "attach");
+  assert.deepEqual(attaches.map(frame => frame.pane_id), ["p1"]);
   assert(events.some(({ frame }) => frame.type === "pty-data" && frame.data.includes("Survey")));
 } finally {
   clearInterval(churn);
