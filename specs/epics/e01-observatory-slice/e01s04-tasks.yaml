@@ -19,7 +19,7 @@ tasks:
     description: "Companion IPC server"
     verify: "bun test --cwd companion test/ipc/server.test.ts"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ipc, lifecycle]
