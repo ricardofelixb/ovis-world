@@ -61,3 +61,28 @@ func test_helpers_share_the_top_reachable_desk_even_with_broken_parent_links() -
 	agents.erase("top")
 	seats.reconcile(agents)
 	check(seats.helpers("top").is_empty() and seats.helpers("middle") == ["bottom"], "promote orphan")
+
+
+func test_churn_fills_holes_without_moving_survivors_and_bounds_sparse_floors() -> void:
+	var seats := Seating.new()
+	var agents := _roster(25)
+	seats.reconcile(agents)
+	var survivor := seats.occupant(3, 1)
+	var removed := seats.occupant(1, 4)
+	agents.erase(removed)
+	agents[survivor] = {"machineId": "pc1", "paneId": "new", "workspaceId": "new",
+		"label": "Renamed", "attention": "done", "finishSeen": true}
+	seats.reconcile(agents)
+	check(seats.occupant(1, 4) == "" and seats.location(removed) == Vector2i.ZERO, "release desk")
+	check(seats.occupant(3, 1) == survivor, "completion and pane moves do not compact seats")
+	agents["aaa"] = {"machineId": "slow"}
+	seats.reconcile(agents)
+	check(seats.occupant(1, 4) == "aaa", "late machine fills the first vacancy")
+	check(seats.occupant(3, 1) == survivor, "insertion does not reshuffle")
+	agents = _roster(240)
+	seats.reconcile(agents)
+	var last := seats.occupant(20, 12)
+	seats.reconcile({last: agents[last]})
+	check(seats.floor_count == 1 and seats.occupant(1, 1) == last, "do not keep 19 empty floors")
+	seats.reconcile({})
+	check(seats.floor_count == 1 and seats.occupant(1, 1) == "", "empty office")
