@@ -39,6 +39,10 @@ func test_directory_and_gaze_use_only_safe_live_names() -> void:
 		"agentKind":"agy", "label":"Terminal", "paneName":"Phase 3 CI & Secrets", "attention":"idle"}
 	_update(board, {row.key:row})
 	check(Board.agent_label(row) == "Phase 3 CI & Secrets" and "PHASE 3 CI & SECRETS" in _visible_text(board), "directory agrees with gaze")
+	check("MACHINE / WORKSPACE" in _visible_text(board), "missing machine name never falls back to its ID")
+	row.workspaceLabel = row.workspaceId
+	_update(board, {row.key:row}, {"m":{"name":"m"}})
+	check("MACHINE / WORKSPACE" in _visible_text(board), "reject identity labels on both sides of the source")
 	row.label = row.paneName
 	_update(board, {row.key:row}, {}, true)
 	check("AGY" in _visible_text(board), "a stale confirmed label cannot restore the pane name")
@@ -148,4 +152,45 @@ func test_directory_groups_helpers_and_keeps_off_page_activity() -> void:
 	text = _visible_text(board)
 	check("RECONNECTING" in text and "LAST KNOWN STATUS" in text and not "1 HELPER AT WORK" in text, "stale suppresses live activity")
 	check(flips == [1], "stale changes are silent")
+	board.free()
+
+
+func test_live_teams_sort_by_request_then_work_then_address_and_key() -> void:
+	var board := Board.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(board)
+	var rows := {
+		"idle":{"label":"Fern", "attention":"idle"},
+		"busy":{"label":"Pearl", "attention":"working"},
+		"done":{"label":"Luna", "attention":"done"},
+		"rest":{"label":"Ivy", "attention":"idle"},
+		"ask":{"label":"Poppy", "attention":"blocked"},
+		"away":{"label":"Fog", "freshness":"away", "attention":"working", "needsYou":true},
+		"child":{"parentKey":"rest", "attention":"idle"},
+		"nested":{"parentKey":"child", "attention":"working"},
+		"worker":{"parentKey":"done", "attention":"working"},
+		"prompt":{"parentKey":"done", "attention":"working", "pendingPrompt":true},
+		"old":{"parentKey":"idle", "freshness":"stale", "attention":"working", "pendingPrompt":true},
+		"lost":{"parentKey":"away", "attention":"working"},
+	}
+	board.set_directory({"away":Vector2i(1, 1), "idle":Vector2i(1, 2), "rest":Vector2i(1, 4),
+		"busy":Vector2i(1, 4), "ask":Vector2i(2, 1), "done":Vector2i(2, 2)})
+	_update(board, rows)
+	var text := _visible_text(board)
+	check(board._keys == ["ask", "done", "busy", "rest", "idle", "away"], "priority, location, then key, not insertion order")
+	check("DONE" in text and "HELPERS 1/2 · APPROVAL" in text, "helper approval is distinct from the lead status")
+	check("IDLE" in text and "HELPERS 1/2" in text, "nested work promotes a resting lead without changing its status")
+	check("NEED YOU 2" in text and "2 HELPERS AT WORK" in text, "pending, unavailable and detached helpers are not working")
+	board.activate()
+	text = _visible_text(board)
+	check("AWAY" in text and "FERN" in text and "HELPERS 1/1" not in text, "away and resting leads last")
+	rows.prompt.pendingPrompt = false
+	rows.prompt.attention = "idle"
+	rows.child.parentKey = "idle"
+	_update(board, rows)
+	check(board._keys == ["ask", "idle", "busy", "done", "rest", "away"], "move the whole branch and demote the former team")
+	check("IVY" in _visible_text(board) and "SOLO" in _visible_text(board), "reordering keeps the current page")
+	rows.erase("rest")
+	rows.erase("away")
+	_update(board, rows)
+	check("FERN" in _visible_text(board) and "‹    01  /  01    ›" in _visible_text(board), "clamp when the last lead page disappears")
 	board.free()
