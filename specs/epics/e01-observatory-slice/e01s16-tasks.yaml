@@ -11,7 +11,7 @@ tasks:
     description: "Interaction layer and pointer adapters"
     verify: "tools/godot-test.sh game/tests/interaction"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [interaction, accessibility]
