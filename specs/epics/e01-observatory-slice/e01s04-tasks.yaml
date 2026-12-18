@@ -11,7 +11,7 @@ tasks:
     description: "IPC v1 schemas and golden examples"
     verify: "bun test --cwd companion test/ipc/schemas.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [ipc, lifecycle]
@@ -19,7 +19,7 @@ tasks:
     description: "Companion IPC server"
     verify: "bun test --cwd companion test/ipc/server.test.ts"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ipc, lifecycle]
@@ -27,7 +27,7 @@ tasks:
     description: "Godot link and mirror"
     verify: "tools/godot-test.sh game/tests/link"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ipc, lifecycle]
@@ -35,7 +35,7 @@ tasks:
     description: "Platform launcher and respawn"
     verify: "tools/godot-test.sh game/tests/platform"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: [ipc, lifecycle]
@@ -43,7 +43,7 @@ tasks:
     description: "Lifecycle integration: closing leaves agents working"
     verify: "tools/integration.sh lifecycle"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: [ipc, lifecycle]

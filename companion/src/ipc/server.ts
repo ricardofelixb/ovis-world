@@ -1,0 +1,88 @@
+import type { ServerWebSocket } from "bun";
+
+export type Send = (message: { type: string; [field: string]: unknown }) => void;
+type Exit = "bye" | "lost" | "incompatible";
+
+export function startIpc(open: (send: Send, signal: AbortSignal) => () => void) {
+  const token = crypto.getRandomValues(new Uint8Array(32)).toHex();
+  const host = new AbortController();
+  const done = Promise.withResolvers<Exit>();
+  const pressure = { queued: 0, dropped: 0 };
+  let game: ServerWebSocket<unknown> | undefined;
+  let resync: () => void;
+  let lastBeat = 0;
+  let claimed = false;
+  let deadline = setTimeout(() => finish("lost"), 5000);
+  const clock = setInterval(() => {
+    if (!game) return;
+    if (performance.now() - lastBeat > 4000) game.terminate();
+    else send({ type: "heartbeat" });
+  }, 1000);
+
+  function finish(reason: Exit) {
+    clearInterval(clock);
+    clearTimeout(deadline);
+    host.abort();
+    void server.stop(true);
+    done.resolve(reason);
+  }
+
+  function send(message: Parameters<Send>[0]) {
+    if (!game) return;
+    const sent = game.send(JSON.stringify({ v: 1, ...message }));
+    if (sent === -1) pressure.queued++;
+    if (sent === 0) {
+      pressure.dropped++;
+      game.terminate(); // Never continue a patch stream with a hole.
+    }
+  }
+
+  const server = Bun.serve({
+    hostname: "127.0.0.1", port: 0,
+    fetch(request, server) {
+      if (server.requestIP(request)?.address === "127.0.0.1" && server.upgrade(request)) return;
+      return new Response(null, { status: 403 });
+    },
+    websocket: {
+      backpressureLimit: 4 * 1024 * 1024, maxPayloadLength: 2 * 1024 * 1024,
+      message(ws, raw) {
+        if (ws.readyState !== WebSocket.OPEN) return;
+        if (typeof raw !== "string") return ws.close(1003);
+        let msg;
+        try { msg = JSON.parse(raw); } catch { return ws.close(1007); }
+        if (ws !== game) {
+          if (claimed || msg?.type !== "hello" || msg.token !== token || msg.protocol !== "ovis-world-ipc" ||
+              !Number.isInteger(msg.minor) || msg.minor < 0 || typeof msg.game_version !== "string") return ws.close(1008);
+          claimed = true;
+          game = ws;
+          if (msg.major !== 1 || msg.v !== 1) {
+            ws.send(JSON.stringify({ v: 1, type: "incompatible", need: 1 }));
+            return ws.close(1000);
+          }
+          clearTimeout(deadline);
+          lastBeat = performance.now();
+          send({ type: "welcome", protocol: "ovis-world-ipc", major: 1, minor: 0 });
+          resync = open(send, host.signal);
+          return;
+        }
+        if (msg?.v !== 1) return ws.close(1008);
+        switch (msg.type) {
+          case "heartbeat":
+            lastBeat = performance.now();
+            if (typeof msg.id === "string") send({ type: "heartbeat", id: msg.id });
+            break;
+          case "world.resync": resync(); break;
+          case "bye": finish("bye"); break;
+        }
+      },
+      close(ws) {
+        if (game !== ws || host.signal.aborted) return;
+        game = undefined;
+        if (!resync) return finish("incompatible");
+        host.abort();
+        deadline = setTimeout(() => finish("lost"), 5000);
+      },
+    },
+  });
+  return { hostname: server.hostname, port: server.port!, token, closed: done.promise, pressure };
+}
