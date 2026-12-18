@@ -59,6 +59,24 @@ func test_route_only_forwarded_actions_to_a_live_floor_number() -> void:
 	Comfort.new()
 
 
+func test_one_floor_per_stick_tilt() -> void:
+	var picker := Picker.new()
+	var tree := Engine.get_main_loop() as SceneTree
+	tree.root.add_child(picker)
+	var trips: Array[int] = []
+	picker.chosen.connect(func(number: int) -> void: trips.append(number))
+	var rooms := PackedStringArray(["", "", ""])
+	picker.open(1, [rooms, rooms, rooms, rooms], true)
+	var stick := InputEventJoypadMotion.new()
+	stick.axis = JOY_AXIS_LEFT_Y
+	for amount: float in [0.7, 0.9, 1.0, 0.0, 0.8]:
+		stick.axis_value = amount
+		picker.handle(stick)
+	picker.handle(_button(JOY_BUTTON_A))
+	check(trips == [3], "two tilts, not four samples")
+	picker.free()
+
+
 func test_mouse_picks_the_displayed_row_after_scroll_and_resize() -> void:
 	var view := SubViewport.new()
 	view.size = Vector2i(640, 460)
