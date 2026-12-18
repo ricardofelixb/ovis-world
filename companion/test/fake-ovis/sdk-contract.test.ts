@@ -70,6 +70,31 @@ test("only a configured credential unlocks the roster and event socket", async (
   expect(JSON.stringify(host.log)).not.toContain(host.token!);
 });
 
+test("a runtime move ends the old pane watch and reopens the same conversation elsewhere", async () => {
+  await using host = await fixture("runtime-move");
+  const link = await host.configure();
+  if (link.state !== "connected") throw new Error(link.state);
+  const row = link.sessions[0]!;
+  await using stream = link.client.sessions.get(row.paneId).events();
+  const events = stream[Symbol.asyncIterator]();
+  expect((await events.next()).value.pane.pane_id).toBe(row.paneId);
+  // The SDK subscribes after processing its opening snapshot. Drain loopback I/O before stepping.
+  for (let i = 0; i < 100 && host.log.frames.length < 3; i++) await Bun.sleep(0);
+  expect(host.log.frames).toEqual([
+    { type: "role", mode: "observe" },
+    { type: "conversation-watch", pane_id: row.paneId, enabled: true, detached: true },
+    { type: "prompt-watch", pane_id: row.paneId, enabled: true },
+  ]);
+  host.advance(100);
+  await expect(events.next()).rejects.toMatchObject({ code: "prompt_watch_ended" });
+  expect(await link.client.sessions.list()).toBeEmpty();
+  host.advance(100);
+  const [moved] = await link.client.sessions.list();
+  expect(moved?.session?.value).toBe(row.session?.value);
+  expect(moved?.paneId).not.toBe(row.paneId);
+  expect(moved?.target?.binding).not.toBe(row.target?.binding);
+});
+
 test("a targeted SDK send succeeds only until the pane changes conversation", async () => {
   await using host = await fixture("session-switch");
   const link = await host.configure();
