@@ -15,6 +15,9 @@ var _vapour: CPUParticles3D
 var _spill: OmniLight3D
 var _species: StringName
 var _last := {}
+var _animate := false
+var _burst := 0.0
+var _remaining := 0.0
 var _celebrated := {}
 
 
@@ -46,15 +49,20 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	var status := str(agent.get("attention", "unknown"))
 	var inactive: bool = stale or agent.get("freshness", "live") != "live"
 	var was_raised := raised
-	raised = not inactive and agent.get("needsYou", false)
-	steam = not inactive and status == "working"
+	raised = not inactive and (agent.get("needsYou", false) or agent.get("pendingPrompt", false))
+	steam = not inactive and not raised and status == "working"
 	if inactive or raised:
 		pose = &"unknown" if inactive else &"blocked"
 	elif status == "done":
 		pose = _finish_pose(agent)
 	else:
 		pose = StringName(status)
-	if not steam or agent.get("key") != _last.get("key"):
+	var replaced: bool = agent.get("key") != _last.get("key")
+	_animate = steam and not reduced
+	if not _animate or replaced:
+		_burst = 0.0
+		_remaining = 0.0
+	if not steam or replaced:
 		output(0, Color.BLACK)
 	_last = agent
 	if not _desk:
@@ -74,6 +82,7 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 			_pulse.tween_property(bulb, "light_energy", 7.0, 0.18)
 			_pulse.tween_property(bulb, "light_energy", 4.5, 0.45)
 	_mascot(agent, inactive, reduced)
+	_pose_hands()
 
 
 # Keep the DONE inscription on reconnect, but don't restart a one-shot action.
@@ -115,8 +124,12 @@ func _mascot(agent: Dictionary, inactive: bool, reduced: bool) -> void:
 		_desk.get_node("seat_mascot").add_child(actor)
 	if actor is Cast:
 		(actor as Cast).set_reduced_motion(reduced or inactive)
-		var resting := inactive or pose == &"idle"
-		(actor as Cast).set_mood(&"content" if resting else StringName(str(agent.get("mood", "content"))))
+		var mood := StringName(str(agent.get("mood", "content")))
+		if inactive or pose == &"idle":
+			mood = &"content"
+		elif steam:
+			mood = &"stab"
+		(actor as Cast).set_mood(mood)
 	elif _input:
 		_input.set("state", pose)
 	if actor and actor.get_meta(&"dim", false) != inactive:
@@ -138,7 +151,28 @@ func output(value: float, color: Color) -> void:
 	if _desk:
 		_spill.visible = value > 0
 		_spill.light_color = color
-		if actor is Cast:
-			(actor as Cast).set_typing(value)
-		elif _input:
-			_input.set("intensity", value)
+		_pose_hands()
+
+
+# Local acting only. Neither a watch nor output is needed to read and type.
+func advance(delta: float) -> void:
+	if not _animate:
+		return
+	_remaining -= delta
+	if _remaining <= 0:
+		_pose_hands()
+
+
+func _pose_hands() -> void:
+	if _animate and _remaining <= 0:
+		if _burst > 0:
+			_burst = 0.0
+			_remaining = randf_range(.65, 1.85)
+		else:
+			_burst = randf_range(.38, .88)
+			_remaining = randf_range(1.3, 3.6)
+	var drive := intensity if intensity > 0 and _animate else _burst
+	if actor is Cast:
+		(actor as Cast).set_typing(drive)
+	elif _input:
+		_input.set("intensity", drive)

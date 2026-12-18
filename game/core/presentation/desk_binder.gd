@@ -229,13 +229,14 @@ func _received(frame: Dictionary) -> void:
 		_refresh()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if Time.get_ticks_msec() >= _next_age and board.visible:
 		_update_board()
 	var camera := get_viewport().get_camera_3d()
-	if camera:
-		for station in stations:
-			if station.cues.actor:
+	for station in stations:
+		if station.cues.actor:
+			station.cues.advance(delta)
+			if camera:
 				station.cues.gaze(camera.global_position, camera.global_position.distance_to(station.slot.global_position))
 	var key := _session.focused_agent_key
 	if not key.is_empty() and not _in_range(key):

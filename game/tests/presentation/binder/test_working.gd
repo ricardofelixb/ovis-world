@@ -37,6 +37,32 @@ func test_working_around_the_room_without_terminal_activity() -> void:
 		agents[key] = {"key":key, "attention":"working", "species":["bot", "sheep", "herald", "penguin", "crab", "arch"][i % 6]}
 	var snapshot := {"type":"world.snapshot", "rev":1, "agents":agents, "machines":{}}
 	session.mirror.apply(snapshot)
+	_check_bursts(binder, snapshot, session)
+	check(peer.frames.is_empty() and session.focused_agent_key.is_empty(), "no watch or traffic to animate")
+	for station in binder.stations:
+		check(station.cues.intensity == 0 and not station.cues._spill.visible, "no invented output or light")
+	eye.global_position = binder.stations[0].desk.global_position
+	_check_focus(binder, session, peer)
+	for edge: String in ["pendingPrompt", "needsYou", "idle", "stale", "reduced"]:
+		_transition(binder, session, snapshot, edge)
+		_transition(binder, session, snapshot, "working")
+	agents.clear()
+	session.mirror.apply(snapshot)
+	check(not binder.stations[0].cues.actor and not binder.stations[1].cues.actor and peer.frames.size() == 2, "vacancy stops both silently")
+	room.free()
+
+
+func _tap(actor: Node3D, delta: float) -> bool:
+	if actor is Sheep:
+		var sheep := actor as Sheep
+		sheep.advance(delta)
+		return sheep.playback.get_current_node() == &"typing" and sheep.contact.pitches[0] > .1
+	(actor as Cast)._process(delta)
+	var hand := actor.get_node("Hand1") as Node3D
+	return hand.position.z > .29 and hand.position.y > .183
+
+
+func _check_bursts(binder: Binder, snapshot: Dictionary, session: SessionState) -> void:
 	var tapping := {}
 	var paused := {}
 	var resumed := {}
@@ -48,16 +74,8 @@ func test_working_around_the_room_without_terminal_activity() -> void:
 		var typing := 0
 		for station in binder.stations:
 			var actor := station.cues.actor
-			if actor is Sheep:
-				var sheep := actor as Sheep
-				sheep.advance(1.0 / 30)
-				if sheep.playback.get_current_node() == &"typing" and sheep.contact.pitches[0] > .1:
-					tapping[actor] = true
-			elif actor is Cast:
-				(actor as Cast)._process(1.0 / 30)
-				var hand := actor.get_node("Hand1") as Node3D
-				if hand.position.z > .29 and hand.position.y > .183:
-					tapping[actor] = true
+			if _tap(actor, 1.0 / 30):
+				tapping[actor] = true
 			if _drive(actor) > 0:
 				typing += 1
 				if paused.has(actor):
@@ -66,11 +84,10 @@ func test_working_around_the_room_without_terminal_activity() -> void:
 				paused[actor] = true
 		staggered = staggered or (typing > 0 and typing < 12)
 	check(tapping.size() == 12 and resumed.size() == 12 and staggered, "all species tap, pause and resume independently")
-	check(peer.frames.is_empty() and session.focused_agent_key.is_empty(), "no watch or traffic to animate")
-	for station in binder.stations:
-		check(station.cues.intensity == 0 and not station.cues._spill.visible, "no invented output or light")
+
+
+func _check_focus(binder: Binder, session: SessionState, peer: Peer) -> void:
 	var first := binder.stations[0]
-	eye.global_position = first.desk.global_position
 	var glass := first.desk.get_node("monitor_surface") as MeshInstance3D
 	var idle := glass.material_override
 	session.focus(first.key)
@@ -83,26 +100,17 @@ func test_working_around_the_room_without_terminal_activity() -> void:
 	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	check(glass.material_override == idle and first.cues.intensity == 0, "blur restores card and stops measured activity")
 	check(peer.frames == [{"v":1, "type":"focus.set", "agent_key":first.key}, {"v":1, "type":"focus.set", "agent_key":null}], "only explicit focus and blur")
-	for edge: String in ["pendingPrompt", "needsYou", "idle", "stale", "reduced"]:
-		for agent: Dictionary in agents.values():
-			agent.attention = "idle" if edge == "idle" else "working"
-			agent.pendingPrompt = edge == "pendingPrompt"
-			agent.needsYou = edge == "needsYou"
-		snapshot.needsSnapshot = edge == "stale"
-		session.reduced_motion = edge == "reduced"
-		session.mirror.apply(snapshot)
-		binder._process(.5)
-		check(_drive(first.cues.actor) == 0 and _drive(binder.stations[1].cues.actor) == 0, "stop both: " + edge)
-		for agent: Dictionary in agents.values():
-			agent.attention = "working"
-			agent.pendingPrompt = false
-			agent.needsYou = false
-		snapshot.needsSnapshot = false
-		session.reduced_motion = false
-		session.mirror.apply(snapshot)
-		binder._process(.1)
-		check(_drive(first.cues.actor) > 0 and _drive(binder.stations[1].cues.actor) > 0, "resume both after " + edge)
-	agents.clear()
+
+
+func _transition(binder: Binder, session: SessionState, snapshot: Dictionary, edge: String) -> void:
+	var agents: Dictionary = snapshot.agents
+	for agent: Dictionary in agents.values():
+		agent.attention = "idle" if edge == "idle" else "working"
+		agent.pendingPrompt = edge == "pendingPrompt"
+		agent.needsYou = edge == "needsYou"
+	snapshot.needsSnapshot = edge == "stale"
+	session.reduced_motion = edge == "reduced"
 	session.mirror.apply(snapshot)
-	check(not first.cues.actor and not binder.stations[1].cues.actor and peer.frames.size() == 2, "vacancy stops both silently")
-	room.free()
+	binder._process(.1)
+	for station in binder.stations:
+		check((_drive(station.cues.actor) > 0) == (edge == "working"), "hand motion: " + edge)
