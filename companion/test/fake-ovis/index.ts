@@ -131,7 +131,7 @@ export async function startFakeOvis(input: string | Scenario, options: { require
         case "POST /api/speech": return speech();
         // Ovis a422cfa0d, apps/host/routes/service-routes.ts
         case "GET /api/seen": return Response.json({ finishes: options.finishes ?? [] });
-        case "POST /api/seen": return req.json().then(body => {
+        case "POST /api/seen": return req.json().catch(() => null).then(body => {
           log.seen.push(body);
           return Response.json({ error: { code: "read_only" } }, { status: 403 });
         });
