@@ -16,7 +16,7 @@ async function fixture(stream: boolean, unavailable = false) {
   const turns = [turn("user", "Sky?", "1"), turn("assistant", "Old reply.", "2")];
   const captions: Record<string, unknown>[] = [], packets: Buffer[] = [], requests: string[] = [];
   const fake = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster: [{ pane: "p1", conversation: "orbit", status: "idle" }] }] }, {
-    conversation: () => ({ source: "pi-transcript", history_id: "orbit", turns }),
+    conversation: () => ({ source: "pi-transcript", history_id: "orbit", transcript_bytes: turns.length * 100, turns }),
     async speak(request) {
       const { text, voice } = await request.json() as { text: string; voice: string };
       requests.push(text);
@@ -61,6 +61,23 @@ test("a watch streams complete sentences without replaying reset, thought or fin
   f.turns.push(turn("assistant", "First. Second", "4"));
   await done;
   expect(f.requests).toEqual(["First.", "Second"]);
+});
+
+test("a preview from before the confirmed question is never voiced even in the same history", async () => {
+  await using f = await fixture(true);
+  f.turns.push(turn("user", "Sky?", "3"));
+  const done = f.begin();
+  for (let n = 0; n < 100 && !f.fake.log.frames.some(m => m.type === "conversation-watch"); n++) await Bun.sleep(5);
+  const preview = (text: string, transcript_bytes: number) => f.fake.emit({ type: "conversation-delta", pane_id: "p1",
+    codex_preview: { history_id: "orbit", transcript_bytes, text } });
+  preview("Not ours.", 200);
+  await Bun.sleep(200);
+  expect(f.requests).toBeEmpty();
+  preview("Ours.", 300);
+  for (let n = 0; n < 100 && !f.requests.length; n++) await Bun.sleep(5);
+  expect(f.requests).toEqual(["Ours."]);
+  f.turns.push(turn("assistant", "Ours.", "4"));
+  await done;
 });
 
 test("speech errors retain the caption; a later user's reply is never ours", async () => {
