@@ -7,6 +7,7 @@ const PAPER := Color("101820")
 const INK := Color("e1e9ed")
 const MAX_FOOTER_ROWS := 8
 const MIN_GAP_ROWS := 8
+const SIDE_PADDING := 1.03
 
 var paper: Color:
 	get: return _background.color
@@ -14,7 +15,7 @@ var grid_size := Vector2i.ZERO
 # Cap magnification on small PTYs and leave side bearings on wide ones.
 # Only the native grid sets the pitch, never the length of a painted line.
 var framing_cols: float:
-	get: return maxi(grid_size.x, 115) * 1.03
+	get: return maxi(grid_size.x, 140) * SIDE_PADDING
 var cell_size := Vector2i.ZERO
 var cursor: Dictionary = {}
 var monitor := Crop.new()
@@ -417,7 +418,8 @@ func receive(frame: Dictionary) -> void:
 		# Where 1080p would upscale the glyphs, spend up to 4096 × 2304
 		# on a sharper source. This never changes the visible row count.
 		var unit := clampi(ceili(texture_rows * 22.0 / 9), 160, 512)
-		var pitch := ceili(1920.0 / framing_cols)
+		# Size the raster for native columns, not the extra paper around them.
+		var pitch := mini(17, ceili(1920.0 / (cols * SIDE_PADDING)))
 		var sharp_unit := mini(256, ceili(texture_rows * pitch * 2.0 / 9))
 		size = Vector2i(16, 9) * maxi(unit, sharp_unit)
 		var width := floori(size.y / (2.0 * texture_rows))
