@@ -1,14 +1,14 @@
 [gd_scene format=3]
 
 [ext_resource type="Material" path="res://worlds/meridian/brass.tres" id="brass"]
-[ext_resource type="Material" path="res://decor/finishes/walnut.tres" id="walnut"]
+[ext_resource type="Material" path="res://decor/finishes/felt.tres" id="felt"]
 
 [sub_resource type="BoxMesh" id="frame"]
 material = ExtResource("brass")
 size = Vector3(2.49, 0.5, 0.066)
 
 [sub_resource type="BoxMesh" id="plaque"]
-material = ExtResource("walnut")
+material = ExtResource("felt")
 size = Vector3(2.454, 0.465, 0.081)
 
 [sub_resource type="CylinderMesh" id="hanger"]

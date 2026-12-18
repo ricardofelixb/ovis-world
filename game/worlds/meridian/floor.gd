@@ -16,7 +16,7 @@ const BLOCKS := [
 	Rect2(1.5, 0.5, 1.75, 1.75), Rect2(11.25, 2.5, 1.75, 1.75), # lobby and team ferns
 	Rect2(13.25, -6.5, 1.75, 1.75), Rect2(13.5, -4.5, 2.5, 4.75), Rect2(15, 0, 1, 1.75), # east bay
 	Rect2(-29, 5.5, 25.5, 1), Rect2(-3.5, 4.75, 2.5, 1.75), Rect2(1, 4.75, 15, 1.75), # gallery, cab and rack
-	Rect2(-29, -4, 1, 6), Rect2(-19.5, -3.25, 1, 5.5), # carrel shelves
+	Rect2(-29, -4, 1.25, 6), Rect2(-19.5, -3.25, 1, 5.5), # carrel shelves
 	Rect2(-18, -3.25, 5, 6), Rect2(-13, -1.75, 1, 3), # salon
 	Rect2(-19, -6.5, 1, 9), Rect2(-19, 4.5, 1, 1), # library partition and jamb
 	Rect2(-12.25, -6.5, 1, 10.5), Rect2(-3.75, -6.5, 1, 10.5), # glass returns

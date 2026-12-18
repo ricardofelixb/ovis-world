@@ -65,9 +65,13 @@ func test_twelve_full_size_stations_from_the_landing() -> void:
 		for offset: Vector3 in [Vector3.LEFT, Vector3.RIGHT, Vector3(0, 0, 0.65), Vector3(0.56, 0, -0.63)]:
 			var p := frame * offset
 			check(NavigationServer3D.map_get_closest_point(map, p).distance_to(p) >= 0.3, "Desk and stools excluded at %s" % p)
-	for stop in stops:
-		_route(map, start, stop, space, walker)
-		_route(map, stop, start, space, walker)
+	# Check every ordered pair, including the brass-line turn used by Walk.go.
+	stops.append(start)
+	stops.append(Vector3(0, 0, 0.5))
+	for source in stops:
+		for stop in stops:
+			if source != stop:
+				_route(map, source, stop, space, walker)
 	NavigationServer3D.free_rid(region)
 	NavigationServer3D.free_rid(map)
 	view.free()
