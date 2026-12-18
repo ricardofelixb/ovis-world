@@ -29,7 +29,7 @@ try {
     const events: string[] = [];
     ws.onmessage = ({ data }) => {
       const frame = JSON.parse(data);
-      if (frame.type === "world.patch") events.push("roster");
+      if (frame.type === "world.snapshot" && frame.agents["conv:local:orbit"]?.paneId === "p1") events.push("roster");
       if (frame.type === "heartbeat") send({ type: "heartbeat" });
       if (frame.type === "desk.terminal.status" && frame.message) events.push(frame.message);
       if (frame.type === "desk.terminal.grid" && frame.cols === 200 && frame.rows === 50 &&
