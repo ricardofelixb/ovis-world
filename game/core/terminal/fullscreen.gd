@@ -7,6 +7,8 @@ const View = preload("terminal_view.gd")
 var _overlay := View.Crop.new()
 var window: Rect2i:
 	get: return _overlay.window
+var footer_rows: int:
+	get: return _overlay.footer_rows
 var cell_width := 0.0
 var _view: View
 var _suspended := false
@@ -36,6 +38,7 @@ func suspend(active: bool) -> void:
 
 
 func close() -> void:
+	_overlay = View.Crop.new()
 	_suspended = false
 	hide()
 
@@ -112,7 +115,7 @@ func _pan(lines: int, horizontal := false) -> void:
 	crop.window.position = (before + delta).maxi(0).min(_view.grid_size - crop.window.size)
 	crop.following = false
 	if visible:
-		queue_redraw()
+		refresh()
 	else:
 		_view.frame_monitor()
 	var remaining := lines + crop.window.position.y - before.y
@@ -127,6 +130,7 @@ func refresh() -> void:
 	var grid := _view.grid_size
 	var height := size.y - _footer
 	if grid == Vector2i.ZERO or size.x <= 0 or height <= 0:
+		_overlay.footer_rows = 0
 		cell_width = 0
 		return
 	# The frame sets the pitch even when the entire real grid fits inside it.
@@ -140,7 +144,7 @@ func refresh() -> void:
 		cell_width = minf(size.x / columns, height / 2)
 		span = Vector2i(clampi(floori(columns) - 2, 1, grid.x),
 			clampi(floori(height / (cell_width * 2)), 1, grid.y))
-	_overlay.layout(grid, span, _view.prompt())
+	_view.layout(_overlay, span, not _fit and _zoom == 0)
 
 
 func _draw() -> void:
@@ -153,4 +157,15 @@ func _draw() -> void:
 		pad if window.end.x == _view.grid_size.x else 0, 0)
 	var area := size - Vector2(0, _footer)
 	var extent := source.size * (cell_width / _view.cell_size.x)
-	draw_texture_rect_region(_view.get_texture(), Rect2((area - extent) * 0.5, extent), source)
+	var target := Rect2((area - extent) * 0.5, extent)
+	if footer_rows:
+		var height := footer_rows * _view.cell_size.y
+		var drawn := footer_rows * cell_width * 2
+		source.size.y -= height
+		target.size.y -= drawn
+		draw_texture_rect_region(_view.get_texture(), target, source)
+		target.position.y = target.end.y
+		target.size.y = drawn
+		source.position.y = source.end.y + (_view.grid_size.y - window.end.y) * _view.cell_size.y
+		source.size.y = height
+	draw_texture_rect_region(_view.get_texture(), target, source)
