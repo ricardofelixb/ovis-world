@@ -85,6 +85,52 @@ func test_only_explicit_sit_authorizes_direct_prompt_keys() -> void:
 	session.free()
 
 
+func test_silent_seat_and_explicit_resume_only_on_the_monitor() -> void:
+	_seat()
+	desk.begin()
+	check(not desk.notice.visible, "no banner when sitting down")
+	_key(KEY_V, "v")
+	check(desk.notice.visible and desk.notice.text == "Key not sent", "report a dropped press, not a control prompt")
+	_ready_input()
+	check(not desk.notice.visible, "no instructions on grant")
+	_key(KEY_F11)
+	check(not desk.notice.visible, "fullscreen without a help strip")
+	_key(KEY_ESCAPE)
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+	peer.frames.clear()
+	var camera := Camera3D.new()
+	session.add_child(camera)
+	camera.make_current()
+	var surface := MeshInstance3D.new()
+	surface.mesh = QuadMesh.new()
+	surface.position.z = -3
+	session.add_child(surface)
+	session.terminal_view.mount(surface)
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	desk.handle(click)
+	check(peer.frames.is_empty(), "a click outside the panel cannot resume")
+	click.position = camera.unproject_position(surface.global_position)
+	desk.handle(click)
+	check(peer.frames.size() == 2 and str(peer.frames[-1].type) == "terminal.begin", "resume from the glass without submitting")
+	peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":false, "input_id":"", "message":"Terminal is read-only"})
+	check(desk.notice.visible and desk.notice.text == "Terminal is read-only", "only the refusal reason")
+	peer.frames.clear()
+	_ready_input("late")
+	_key(KEY_W, "w")
+	check(peer.frames.is_empty(), "late grant after refusal cannot enable typing")
+	_key(KEY_ENTER)
+	_ready_input("fresh")
+	_key(KEY_W, "w")
+	check(str(peer.frames[-1].get("text")) == "w", "explicit retry enables ordinary typing")
+	peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":false, "input_id":"", "message":"Key not delivered"})
+	_key(KEY_W, "w")
+	check(desk.notice.visible and desk.notice.text == "Key not delivered", "preserve delivery failure after revoke")
+	session.free()
+
+
 func test_only_plain_submit_arms_replies_and_new_input_interrupts() -> void:
 	_seat()
 	session.comfort.values.speak_replies = true
@@ -120,16 +166,111 @@ func test_verified_pane_can_type_without_a_conversation_or_composer() -> void:
 	session.free()
 
 
-func test_fullscreen_uses_the_same_grid_and_esc_restores_control() -> void:
-	_seat()
-	desk.begin()
-	_ready_input()
+func _dense_grid() -> void:
 	var view := session.terminal_view
 	var cells := []
 	cells.resize(24000)
 	cells.fill({"text":"x", "width":1, "flags":0, "fg":null, "bg":null})
 	view.receive({"type":"desk.terminal.grid", "seq":1, "cols":200, "rows":120, "cells":cells,
 		"cursor":{"visible":true, "x":199, "y":117}})
+
+
+func test_alternate_screen_reverses_immediately_after_ignored_scroll() -> void:
+	_check_reversal(0)
+
+
+func test_clamped_history_reverses_immediately_after_overshoot() -> void:
+	_check_reversal(5)
+
+
+func test_normal_history_reverses_without_skipping_retained_rows() -> void:
+	_check_reversal(21)
+
+
+func _check_reversal(available: int) -> void:
+	_seat()
+	_dense_grid()
+	var view := session.terminal_view
+	peer.frames.clear()
+	for y: int in [49, 14, 0]:
+		_key(KEY_PAGEUP, "", true)
+		check(view.monitor.window.position.y == y, "page through retained rows")
+	check(peer.frames.size() == 1 and str(peer.frames[0].lines) == "21", "request only the overflow")
+	# Alternate screens ignore the request. Normal screens return shifted rows,
+	# but never report how much of the request fit in scrollback.
+	if available:
+		var rows := []
+		for y in 120:
+			var cells := []
+			cells.resize(200)
+			cells.fill({"text":str((y - available + 120) % 10), "width":1, "flags":0, "fg":null, "bg":null})
+			rows.append({"index":y, "cells":cells})
+		view.receive({"type":"desk.terminal.rows", "seq":2, "rows":rows, "cursor":{"visible":false}})
+	peer.frames.clear()
+	var down := InputEventMouseButton.new()
+	down.pressed = true
+	down.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	desk.handle(down)
+	check(view.monitor.window.position.y == 3 and peer.frames.is_empty(), "first notch moves three rows immediately")
+	for tick in 27:
+		desk.handle(down)
+	check(view.monitor.window.position.y == 84 and peer.frames.is_empty(), "reach the last retained row without double scrolling")
+	_key(KEY_PAGEDOWN, "", true)
+	check(peer.frames.size() == 1 and str(peer.frames[0].lines) == "-35", "host clamps the remaining page to live output")
+	session.free()
+
+
+func test_monitor_navigation_stays_local_until_history_and_follows_dictation() -> void:
+	_seat()
+	desk.begin()
+	_ready_input()
+	_dense_grid()
+	var view := session.terminal_view
+	var crop := view.monitor
+	var initial := crop.window
+	peer.frames.clear()
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	desk.handle(wheel)
+	check(crop.window.position.y == 81 and peer.frames.is_empty(), "wheel pans locally")
+	_key(KEY_PAGEUP, "", true)
+	check(crop.window.position.y == 46, "page by the visible rows")
+	_key(KEY_PAGEUP, "", true)
+	_key(KEY_PAGEUP, "", true)
+	check(peer.frames.size() == 1 and str(peer.frames[-1].lines) == "24", "send just the overflow")
+	_key(KEY_PAGEDOWN, "", true)
+	check(peer.frames.size() == 1 and crop.window.position.y == 35, "move a page in the retained history grid")
+	_key(KEY_END, "", true)
+	check(crop.window == initial and str(peer.frames[-1].get("lines")) == "0", "jump to live without submitting")
+	peer.frames.clear()
+	wheel.ctrl_pressed = true
+	desk.handle(wheel)
+	check(crop.window.size.x < 128 and crop.window.end == initial.end, "zoom at the prompt")
+	wheel.ctrl_pressed = false
+	wheel.shift_pressed = true
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	desk.handle(wheel)
+	check(crop.window.end.x == 197 and peer.frames.is_empty(), "horizontal pan without sending keys")
+	view.receive({"type":"desk.terminal.rows", "seq":2, "rows":[], "cursor":{"visible":true,"x":8,"y":4}})
+	check(crop.window.end.x == 197, "output does not displace a manual reading position")
+	_key(KEY_SPACE, "", true, true)
+	var pcm := PackedVector2Array()
+	pcm.resize(4000)
+	desk.mic.feed(pcm, 16000)
+	_key(KEY_SPACE, "", false, false, false)
+	peer.received.emit({"type":"voice.end", "clip_id":peer.clips[0], "error":""})
+	check(crop.window.has_point(Vector2i(8, 4)), "return to the inserted draft")
+	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "voice.begin", "no automatic submit")
+	session.free()
+
+
+func test_fullscreen_uses_the_same_grid_and_esc_restores_control() -> void:
+	_seat()
+	desk.begin()
+	_ready_input()
+	_dense_grid()
+	var view := session.terminal_view
 	var original := view.size
 	peer.frames.clear()
 	_key(KEY_F11)

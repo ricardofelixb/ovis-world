@@ -23,7 +23,7 @@ notes: >-
   the Send card in e01s15/18/19/20. The older records below attest only to their
   original inspections. The native-desk review replaces the stale wayfinding
   reference. Passive viewing still has zero input. Deliberate sitting can share
-  a finish receipt and request control. Only a ready grant can type into its own
+  a finish receipt and silently begin input. Only a ready grant can type into its own
   pane. No takeover, resize, stop or untargeted submit. Native input has no atomic
   expected-target field: a foreground change on the same PTY can race a key.
 inspected: >-
@@ -84,6 +84,11 @@ automated:
 inspection:
   evidence_kind: agent-inspection
   record: review/approvals/e01s20-native-desk.yaml
+  update: >-
+    The 4904f3d desk inspection and 2a7f5c5 scroll reversal check and acceptance
+    replay used synthetic inputs only.
+    The original live exchange, observation, privacy, soak, performance and package
+    results above are historical, not reruns against the new monitor framing.
 not_inspected: >-
   No physical microphone, headset or loudspeaker listening. Dummy audio only,
   speech disabled for the real exchange. No real connection interruption,
@@ -114,7 +119,7 @@ evidence:
   - path: review/approvals/e01s19-voice.yaml
     sha256: 4024a5e70cd0b8792aee303fbea25e793bdaf94e5b627714a4854aaf7d0ed208
   - path: review/approvals/e01s20-native-desk.yaml
-    sha256: 6cffdd4bfa192f084ef419953231d23a07bdafc99b264b61d6b79f5ee693e538
+    sha256: 897c169aa0e46522bf2687b5b0dda1135dbcefd3ed7b91f9f1f23059cbb3aa06
   - path: review/perf/e01s20/observe.jsonl
     sha256: efb3b19797b614b08b8d57d7051cdaf97e8f1def3a982a7a87e4cecfac408335
   - path: review/perf/e01s20/scratch.txt

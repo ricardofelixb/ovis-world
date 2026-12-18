@@ -9,21 +9,21 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
-func _grid(cols: int, rows: int) -> Dictionary:
+func _grid(cols: int, rows: int, harness := "Pi", seq := 1) -> Dictionary:
 	var cells: Array[Dictionary] = []
+	var prompt := ("  ❯ " if harness == "Claude" else "  > ") + "Compare tonight's readings with the last clear night."
+	var footer := ["  All exposures verified. I saved the comparison in reports/south.md.",
+		"─".repeat(cols), prompt, "─".repeat(cols), "  ~/survey (main)    ·    %s    ·    24%% context used" % harness]
 	for y in rows:
-		var line := "%3d  Simulated output row   " % (y + 1)
-		if y == 0:
-			line = "Synthetic alternate screen   ·   %d × %d   " % [cols, rows]
-		elif y == rows - 3:
-			line = "> Ask a question here   "
-		elif y == rows - 1:
-			line = "Ready for input    ⠿   λ   café   "
-		line = line.rpad(cols - 5, "·") + "   OK"
-		for ch in line:
-			cells.append({"text":ch, "width":1, "flags":0, "fg":0xffda92 if y == 0 or y >= rows - 3 else null, "bg":null})
-	return {"v":1, "type":"desk.terminal.grid", "agent_key":"a", "seq":1, "cols":cols, "rows":rows,
-		"cells":cells, "cursor":{"visible":true, "x":24, "y":rows - 3}}
+		var line := "  %03d   south/field-%03d.fits    30 s   clear   ✓   calibrated" % [y + 1, y + 1]
+		if y % 6 == 0:
+			line = "  Reading exposure group %02d   ·   Meridian   /   Southern survey" % (y / 6 + 1)
+		if y >= rows - footer.size():
+			line = footer[y - rows]
+		for ch in line.rpad(cols):
+			cells.append({"text":ch, "width":1, "flags":0, "fg":0xffda92 if y >= rows - 5 else (0x88cfde if y % 6 == 0 else null), "bg":null})
+	return {"v":1, "type":"desk.terminal.grid", "agent_key":"a", "seq":seq, "cols":cols, "rows":rows,
+		"cells":cells, "cursor":{"visible":harness != "Gemini", "x":prompt.length(), "y":rows - 3}}
 
 
 func _run() -> void:
@@ -87,4 +87,12 @@ func _run() -> void:
 		if desk.screen.visible != (code != KEY_ESCAPE):
 			quit(1)
 			return
+	for sample: Dictionary in [_grid(268, 76, "Gemini", 2), _grid(80, 24, "Claude", 3),
+		_grid(80, 60, "Pi", 4), _grid(100, 36, "Gemini", 5), _grid(220, 24, "Claude", 6)]:
+		view.receive(sample)
+		assert(view.grid_size.x == sample.cols and view.grid_size.y == sample.rows)
+		await create_timer(0.6).timeout
+		await RenderingServer.frame_post_draw
+		if not output.is_empty():
+			root.get_texture().get_image().save_png(output.path_join("monitor-%dx%d.png" % [sample.cols, sample.rows]))
 	quit(int(not missing.is_empty()))

@@ -4,12 +4,13 @@ signal scroll(lines: int)
 
 # A window onto the desk's existing pixels. Never change the host geometry.
 const View = preload("terminal_view.gd")
-var window := Rect2i()
+var _overlay := View.Crop.new()
+var window: Rect2i:
+	get: return _overlay.window
 var _view: View
 var _suspended := false
 var _fit := false
 var _zoom := 1.0
-var _follow := true
 var _footer := 0
 
 
@@ -43,23 +44,30 @@ func toggle() -> void:
 	visible = not visible
 	_fit = false
 	_zoom = 1
-	follow()
+	_overlay.following = true
+	refresh()
 
 
 func fit() -> void:
 	_fit = not _fit
 	_zoom = 1
-	follow()
+	_overlay.following = true
+	refresh()
 
 
 func zoom(direction: int) -> void:
+	if not visible:
+		_view.frame_monitor(direction)
+		return
 	_fit = false
 	_zoom = clampf(_zoom * pow(1.2, direction), 0.5, 4)
 	refresh()
 
 
 func follow() -> void:
-	_follow = true
+	_overlay.following = true
+	_view.monitor.following = true
+	_view.frame_monitor()
 	refresh()
 
 
@@ -68,7 +76,7 @@ func handle(event: InputEvent) -> bool:
 	if mouse and mouse.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		if mouse.pressed:
 			var direction := 1 if mouse.button_index == MOUSE_BUTTON_WHEEL_UP else -1
-			if visible and mouse.ctrl_pressed:
+			if mouse.ctrl_pressed:
 				zoom(direction)
 			else:
 				_pan(3 * direction, mouse.shift_pressed)
@@ -80,9 +88,9 @@ func handle(event: InputEvent) -> bool:
 		if not key.echo:
 			fit()
 	elif key.shift_pressed and key.keycode in [KEY_PAGEUP, KEY_PAGEDOWN]:
-		var page := maxi(1, (window.size.y if visible else _view.grid_size.y) - 1)
+		var page := maxi(1, (window.size.y if visible else _view.monitor.window.size.y) - 1)
 		_pan(page if key.keycode == KEY_PAGEUP else -page)
-	elif visible and key.shift_pressed and key.keycode == KEY_END:
+	elif key.shift_pressed and key.keycode == KEY_END:
 		follow()
 		scroll.emit(0)
 	else:
@@ -91,15 +99,22 @@ func handle(event: InputEvent) -> bool:
 
 
 func _pan(lines: int, horizontal := false) -> void:
-	if not visible or _view.grid_size == Vector2i.ZERO:
-		scroll.emit(lines)
+	var crop := _overlay if visible else _view.monitor
+	if _view.grid_size == Vector2i.ZERO:
+		if not horizontal:
+			scroll.emit(lines)
 		return
-	var before := window.position
+	# Pan retained rows first in either direction. The host can clamp or ignore
+	# overflow, so a request is never evidence of how far history moved.
+	var before := crop.window.position
 	var delta := Vector2i.RIGHT * lines if horizontal else Vector2i.UP * lines
-	window.position = (before + delta).maxi(0).min(_view.grid_size - window.size)
-	_follow = false
-	queue_redraw()
-	var remaining := lines + window.position.y - before.y
+	crop.window.position = (before + delta).maxi(0).min(_view.grid_size - crop.window.size)
+	crop.following = false
+	if visible:
+		queue_redraw()
+	else:
+		_view.frame_monitor()
+	var remaining := lines + crop.window.position.y - before.y
 	if not horizontal and remaining:
 		scroll.emit(remaining)
 
@@ -112,25 +127,16 @@ func refresh() -> void:
 	if grid == Vector2i.ZERO or size.x <= 0:
 		return
 	var width := size.x / grid.x * _zoom
-	window.size = grid if _fit else Vector2i(clampi(roundi(size.x / width), 1, grid.x),
+	var span := grid if _fit else Vector2i(clampi(roundi(size.x / width), 1, grid.x),
 		clampi(floori((size.y - _footer) / (width * 2)), 1, grid.y))
-	if _follow:
-		var cursor := _view.cursor
-		var point := Vector2i(0, grid.y)
-		if cursor.get("visible", false):
-			point.x = cursor.x
-			point.y = cursor.y
-		window.position = point - Vector2i(Vector2(window.size) * Vector2(0.5, 0.75))
-	window.position = window.position.maxi(0).min(grid - window.size)
+	_overlay.layout(grid, span, _view.prompt())
 
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), View.PAPER)
 	if _view.grid_size == Vector2i.ZERO:
 		return
-	var cell := _view.cell_size
-	var origin := ((_view.size - cell * _view.grid_size) * 0.5).floor()
-	var source := Rect2(origin + Vector2(window.position * cell), Vector2(window.size * cell))
+	var source := _view.source(window)
 	var area := size - Vector2(0, _footer)
 	var ratio := area / source.size
 	var extent := source.size * minf(ratio.x, ratio.y)
