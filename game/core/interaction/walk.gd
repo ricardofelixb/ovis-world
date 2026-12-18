@@ -6,7 +6,7 @@ signal duck_changed(db: float)
 
 const Floor = preload("res://worlds/meridian/floor.gd")
 const SessionState = preload("res://core/session.gd")
-const SPEED := 1.4
+const SPEED := 1.65
 const EASE := 0.25
 const STAND := Vector3.UP * 1.65
 const SIT_SECONDS := 0.6
