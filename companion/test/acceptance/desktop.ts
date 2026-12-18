@@ -1,0 +1,55 @@
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import assert from "node:assert/strict";
+
+export const root = resolve(import.meta.dir, "../../..");
+
+// The game owns the actual companion. Keep both processes' outputs private until
+// the caller has audited them, and never echo live game output on errors.
+export async function desktop(mode: string, url: string | null, timeout: number,
+  line: (text: string, pid: number, child: number, dir: string) => void,
+  args: string[] = [], env: Record<string, string> = {}, audit?: (dir: string) => Promise<void>) {
+  const dir = await mkdtemp(`${tmpdir()}/world-qa-`);
+  try {
+    if (url) await Bun.write(`${dir}/ovis-world/config.json`, JSON.stringify({ url, transcribe_via: "vps" }));
+    const display = mode === "soak" ? ["--display-driver", "x11", "--position", "5000,5000", "--resolution", "2x2", "--disable-vsync"] : ["--headless"];
+    const proc = Bun.spawn([`${root}/tools/godot.sh`, "--path", `${root}/game`, ...display, "--audio-driver", "Dummy",
+      "--script", "res://tests/acceptance/desktop.gd", "--", mode, ...args], {
+      env: { ...process.env, ...env, TMPDIR: dir, XDG_DATA_HOME: dir, XDG_CACHE_HOME: dir,
+        ...(url && { XDG_CONFIG_HOME: dir }), STOP_FILE: `${dir}/stop` }, stdout: "pipe", stderr: "pipe",
+    });
+    const timer = setTimeout(() => proc.kill(), timeout);
+    const errors = Bun.write(`${dir}/stderr`, new Response(proc.stderr));
+    let child = 0, complete = false;
+    try {
+      let pending = "";
+      for await (const chunk of proc.stdout) {
+        pending += new TextDecoder().decode(chunk);
+        const lines = pending.split("\n");
+        pending = lines.pop()!;
+        for (const text of lines) {
+          if (text.startsWith("CHILD ")) child = Number(text.slice(6));
+          if (text === "CLOSING") complete = true;
+          line(text, proc.pid, child, dir);
+        }
+      }
+    } finally {
+      if (!complete && proc.exitCode === null) proc.kill();
+      await proc.exited;
+      clearTimeout(timer);
+      await errors;
+      const stderr = await Bun.file(`${dir}/stderr`).text();
+      if (url && stderr) console.error(stderr);
+      if (child) {
+        for (let i = 0; i < 50 && await Bun.file(`/proc/${child}/status`).exists(); i++) await Bun.sleep(100);
+        assert(!await Bun.file(`/proc/${child}/status`).exists(), "companion leaked");
+      }
+      await audit?.(dir);
+      assert(!/ERROR:/.test(stderr), "desktop error");
+    }
+    assert(complete && child > 0 && proc.exitCode === 0, "desktop failed to finish");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+}
