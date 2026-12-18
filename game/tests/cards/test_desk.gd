@@ -85,6 +85,51 @@ func test_only_explicit_sit_authorizes_direct_prompt_keys() -> void:
 	session.free()
 
 
+func _pad(button: JoyButton, pressed: bool) -> void:
+	var event := InputEventJoypadButton.new()
+	event.button_index = button
+	event.pressed = pressed
+	desk.handle(event)
+
+
+func test_dictation_is_bound_on_press_and_never_submits() -> void:
+	_seat()
+	desk.begin()
+	_ready_input()
+	peer.frames.clear()
+	_key(KEY_SPACE, " ")
+	_key(KEY_SPACE, "", true, true)
+	check(desk.mic.recording and str(peer.frames[0].text) == " ", "only chord records")
+	var start := peer.frames[-1]
+	check(str(start.type) == "voice.begin" and str(start.get("input_id")) == "token" and str(start.agent_key) == "a", "bind before audio")
+	var pcm := PackedVector2Array()
+	pcm.resize(4000)
+	desk.mic.feed(pcm, 16000)
+	_key(KEY_CTRL, "", true, false, false)
+	_key(KEY_SPACE, "", false, false, false)
+	check(not desk.mic.recording and peer.clips == [start.get("clip_id")], "release in any order")
+	_key(KEY_ENTER)
+	check(peer.frames.size() == 2, "no submission while transcribing")
+	peer.received.emit({"type":"voice.end", "clip_id":start.get("clip_id"), "error":"Insertion failed"})
+	check(desk.notice.text.contains("Insertion failed"), "show insertion errors")
+	session.comfort.values.toggle_push_to_talk = true
+	_pad(JOY_BUTTON_X, true)
+	_pad(JOY_BUTTON_X, false)
+	check(desk.mic.recording, "controller toggle")
+	desk.mic.feed(pcm, 16000)
+	_pad(JOY_BUTTON_X, true)
+	check(not desk.mic.recording and peer.clips.size() == 2, "toggle finishes once")
+	_pad(JOY_BUTTON_B, true)
+	check(str(peer.frames[-1].type) == "voice.cancel", "cancel pending insertion")
+	_pad(JOY_BUTTON_A, true)
+	check(str(peer.frames[-1].key) == "Enter", "controller explicit submit")
+	_key(KEY_SPACE, "", true, true)
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(not desk.mic.recording and str(peer.frames[-2].type) == "voice.cancel", "blur cancels before release")
+	check(peer.clips.size() == 2, "never send a cancelled take")
+	session.free()
+
+
 func test_blur_disconnect_or_identity_change_requires_new_gesture() -> void:
 	_seat()
 	desk.begin()
