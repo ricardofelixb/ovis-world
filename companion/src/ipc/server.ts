@@ -3,7 +3,8 @@ import type { ServerWebSocket } from "bun";
 export type Send = (message: { type: string; [field: string]: unknown }) => void;
 type Exit = "bye" | "lost" | "incompatible";
 
-export function startIpc(open: (send: Send, signal: AbortSignal) => () => void) {
+export function startIpc(open: (send: Send, signal: AbortSignal) => () => void,
+  focus?: (agentKey: string | null) => void) {
   const token = crypto.getRandomValues(new Uint8Array(32)).toHex();
   const host = new AbortController();
   const done = Promise.withResolvers<Exit>();
@@ -72,6 +73,9 @@ export function startIpc(open: (send: Send, signal: AbortSignal) => () => void) 
             if (typeof msg.id === "string") send({ type: "heartbeat", id: msg.id });
             break;
           case "world.resync": resync(); break;
+          case "focus.set":
+            if (msg.agent_key === null || typeof msg.agent_key === "string") focus?.(msg.agent_key);
+            break;
           case "bye": finish("bye"); break;
         }
       },

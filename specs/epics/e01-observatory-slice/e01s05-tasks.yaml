@@ -27,7 +27,7 @@ tasks:
     description: "Switch keeps link, mirror, focus and the terminal view"
     verify: "tools/integration.sh world-switch"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: [worlds, architecture]
