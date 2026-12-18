@@ -6,7 +6,7 @@ const root = `${import.meta.dir}/../../../contracts/ipc/v1`;
 test("every v1 frame has a golden example and rejects invalid versions and missing fields", async () => {
   const schema = await Bun.file(`${root}/message.schema.json`).json();
   const examples = await Bun.file(`${root}/golden.json`).json();
-  const validate = new Ajv().compile(schema);
+  const validate = new Ajv({ strictTypes: true }).compile(schema);
   expect(examples.map((m: { type: string }) => m.type)).toEqual(
     schema.oneOf.map((s: { properties: { type: { const: string } } }) => s.properties.type.const));
   for (const [index, message] of examples.entries()) {
@@ -29,10 +29,11 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   expect(validate({ ...state, ready: false, input_id: "" })).toBeTrue();
   const key = frame("terminal.key");
   expect(validate({ ...key, key: "a", ctrl: true })).toBeTrue();
-  for (const invalid of [{ key: "F42" }, { key: "a" }, { text: "also" }, { key: "", text: "\r" }, { key: "", text: "a", ctrl: true }]) {
+  for (const invalid of [{ key: "F42" }, { key: "a" }, { key: "" }, { text: "also" }, { key: "\x1b", alt: true },
+    { key: "", text: "\r" }, { key: "", text: "a", ctrl: true }, { key: "", text: "\ud800" }]) {
     expect(validate({ ...key, ...invalid })).toBeFalse();
   }
-  expect(validate({ ...key, key: "", text: "雪" })).toBeTrue();
+  expect(validate({ ...key, key: "", text: "雪🌠" })).toBeTrue();
   expect(validate({ ...key, key: "d", alt: true })).toBeTrue();
   const patch = examples.find((m: { type: string }) => m.type === "world.patch");
   expect(validate({ ...patch, ops: [{ op: "put", collection: "agents", key: "k" }] })).toBe(false);
