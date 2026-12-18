@@ -139,6 +139,8 @@ func _receive(frame: Dictionary) -> void:
 	if frame.type == "voice.end" and _take and frame.clip_id == _take:
 		_take = 0
 		mic.finish(true)
+		if not frame.error:
+			screen.follow()
 		_hint(str(frame.error) if frame.error else "Inserted   ·   Enter to submit")
 		return
 	if frame.type == "link.state":
