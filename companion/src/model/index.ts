@@ -16,6 +16,8 @@ export interface RosterRow extends LiveSession {
   finish_epoch?: string;
   pendingPrompt?: boolean;
   parent_pane_id?: string;
+  changed_at?: number;
+  displayLabel?: string | null;
 }
 
 export interface MachineRoster {
@@ -41,6 +43,7 @@ export interface AgentRecord {
   species: Species;
   mood: Mood;
   attention: KnownStatus;
+  changedAt?: number;
   finish: SeenFinish | null;
   finishSeen?: true;
   // At rest the seen label overrides both idle and done for this turn.
@@ -135,7 +138,8 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
     key, keyKind,
     machineId: machine.id, workspaceId, paneId, terminalId, agentKind: row.agent,
     species: speciesOf(row.agent, row.provider),
-    label, target,
+    label: row.displayLabel || label, target,
+    ...(row.changed_at !== undefined && { changedAt: row.changed_at }),
     refusal: targetRefusal && { code: targetRefusal.code, message: targetRefusal.message },
     ...statusOf(row.status, pending, row.turn, row.labels),
     finish: seenFinishBody({ pc: machine.id, pane: paneId, epoch: row.finish_epoch, id: row.finish_id }),
@@ -238,10 +242,12 @@ function update(agent: AgentRecord, machine: MachineRecord, ev: AttentionEvent):
   const sameFinish = sameEpoch && (frame.finish_id === undefined || frame.finish_id === agent.finish?.id);
   const atRest = frame.agent_status === "idle" || frame.agent_status === "done";
   const sameStatus = frame.agent_status === agent.attention || (atRest && (agent.restFromLabel || agent.finishSeen));
-  if (sameFinish && sameStatus) return agent;
+  if (sameFinish && sameStatus) return frame.changed_at === undefined || frame.changed_at === agent.changedAt
+    ? agent : { ...agent, changedAt: frame.changed_at };
   const finish = seenFinishBody({ pc: machine.id, pane: agent.paneId, epoch: frame.finish_epoch, id: frame.finish_id });
-  const { restFromLabel, ...next } = agent;
-  return retainSeen({ ...next, ...statusOf(frame.agent_status, agent.pendingPrompt), finish }, agent);
+  const { restFromLabel, changedAt, ...next } = agent;
+  return retainSeen({ ...next, ...statusOf(frame.agent_status, agent.pendingPrompt), finish,
+    ...(frame.changed_at !== undefined && { changedAt: frame.changed_at }) }, agent);
 }
 
 function updateAttention(model: WorldModel, ev: AttentionEvent) {

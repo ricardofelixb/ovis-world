@@ -1,5 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { createOvisClient, isOvisError, type MachineClient } from "@ovis/sdk/index";
+import { readSnapshot, type OvisTransport } from "@ovis/sdk/transport";
 import type { OvisEvent } from "../model";
 import { configuredHost } from "./connect";
 import type { SessionSnapshot } from "./protocol";
@@ -7,13 +8,16 @@ import type { SessionSnapshot } from "./protocol";
 type Publish = (event: OvisEvent) => void;
 const now = () => Math.floor(performance.now());
 
-async function observe(pc: MachineClient, name: string, signal: AbortSignal, publish: Publish) {
+async function observe(pc: MachineClient, name: string, transport: OvisTransport, signal: AbortSignal, publish: Publish) {
   const id = pc.id;
   async function refresh(snapshot?: SessionSnapshot) {
-    const sessions = await pc.sessions.list({ signal });
+    const [sessions, current] = await Promise.all([
+      pc.sessions.list({ signal }), snapshot ?? readSnapshot(transport, id, { signal }),
+    ]);
     const rows = sessions.map(row => {
-      const pane = snapshot?.panes.find(p => p.pane_id === row.paneId && p.terminal_id === row.terminalId);
-      return { ...row, parent_pane_id: pane?.parent_pane_id, finish_id: pane?.finish_id, finish_epoch: snapshot?.finish_epoch };
+      const pane = current.panes.find(p => p.pane_id === row.paneId && p.terminal_id === row.terminalId);
+      return { ...row, displayLabel: pane?.label || row.label, parent_pane_id: pane?.parent_pane_id,
+        changed_at: pane?.changed_at, finish_id: pane?.finish_id, finish_epoch: current.finish_epoch };
     });
     if (!signal.aborted) publish({ kind: "roster", at: now(), machine: { id, name, state: "connected", rows } });
   }
@@ -44,7 +48,7 @@ export async function discover(owner: AbortSignal, publish: Publish, state: (val
       if (signal.aborted) return;
       publish({ kind: "snapshot", at: now(), machines: machines.map(({ id, name, state }) => ({ id, name, state, rows: [] })) });
       state("connected");
-      const streams = machines.filter(m => m.state === "connected").map(m => observe(client.machine(m.id), m.name, signal, publish));
+      const streams = machines.filter(m => m.state === "connected").map(m => observe(client.machine(m.id), m.name, client.transport, signal, publish));
       // Machine membership can change even when no pane stream is active.
       const membership = (async () => {
         const key = (list: typeof machines) => JSON.stringify(list.map(m => [m.id, m.name, m.state]));
