@@ -12,7 +12,7 @@ var cursor: Dictionary = {}
 var monitor := Crop.new()
 # Each 32 × 9 block of 1:2 cells has the panel's exact aspect ratio.
 const BLOCK := Vector2i(32, 9)
-var _blocks := 4
+var _zoom := 0
 var _seq := 0
 var _generation := 0
 var _surface: MeshInstance3D
@@ -96,7 +96,7 @@ func clear() -> void:
 	grid_size = Vector2i.ZERO
 	cursor = {}
 	monitor = Crop.new()
-	_blocks = 4
+	_zoom = 0
 	_glass.uv1_offset = Vector3.ZERO
 	_glass.uv1_scale = Vector3.ONE
 	_seq = 0
@@ -178,16 +178,26 @@ func source(window: Rect2i) -> Rect2:
 func frame_monitor(zoom := 0) -> void:
 	if grid_size == Vector2i.ZERO:
 		return
-	var fit := ceili(maxf(grid_size.x / float(BLOCK.x), grid_size.y / float(BLOCK.y)))
-	_blocks = clampi(_blocks - zoom, 1, fit)
-	var span := BLOCK * _blocks
-	monitor.layout(grid_size, span.min(grid_size), prompt())
-	if _blocks == fit:
+	var blocks := Vector2(grid_size) / Vector2(BLOCK)
+	var fit := maxf(blocks.x, blocks.y)
+	var base := minf(4, minf(blocks.x, blocks.y))
+	# Keep near-16:9 terminals intact. Otherwise fill the short axis and
+	# round the cropped one up so any padding falls outside the grid.
+	if fit <= 4 and base >= fit * 0.9:
+		base = fit
+	var zoom_out := 0 if base == fit else ceili(fit) - floori(base)
+	_zoom = clampi(_zoom + zoom, -zoom_out, ceili(base) - 1)
+	var level := base
+	if _zoom != 0:
+		level = (ceilf(base) if _zoom > 0 else floorf(base)) - _zoom
+	var span := Vector2i((Vector2(BLOCK) * level).ceil()).min(grid_size)
+	monitor.layout(grid_size, span, prompt())
+	if span == grid_size:
 		_glass.uv1_offset = Vector3.ZERO
 		_glass.uv1_scale = Vector3.ONE
 		return
 	var region := source(monitor.window)
-	var extent := Vector2(span * cell_size)
+	var extent := Vector2(BLOCK * cell_size) * maxf(span.x / float(BLOCK.x), span.y / float(BLOCK.y))
 	var offset := (region.get_center() - extent * 0.5) / Vector2(size)
 	var scale := extent / Vector2(size)
 	_glass.uv1_offset = Vector3(offset.x, offset.y, 0)

@@ -87,11 +87,12 @@ func _run() -> void:
 		if desk.screen.visible != (code != KEY_ESCAPE):
 			quit(1)
 			return
-	for sample: Dictionary in [_grid(268, 76, "Gemini", 2), _grid(80, 24, "Claude", 3)]:
+	for sample: Dictionary in [_grid(268, 76, "Gemini", 2), _grid(80, 24, "Claude", 3),
+		_grid(80, 60, "Pi", 4), _grid(100, 36, "Gemini", 5), _grid(220, 24, "Claude", 6)]:
 		view.receive(sample)
 		assert(view.grid_size.x == sample.cols and view.grid_size.y == sample.rows)
 		await create_timer(0.6).timeout
 		await RenderingServer.frame_post_draw
 		if not output.is_empty():
-			root.get_texture().get_image().save_png(output.path_join("monitor-%d.png" % sample.cols))
+			root.get_texture().get_image().save_png(output.path_join("monitor-%dx%d.png" % [sample.cols, sample.rows]))
 	quit(int(not missing.is_empty()))
