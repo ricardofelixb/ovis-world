@@ -1,5 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
-import type { ConversationResponse, ConversationTurn } from "@ovis/protocol/conversation";
+import { awaitingCodexReply, awaitingClaudeReply, type ConversationTurn } from "@ovis/protocol/conversation";
+import { isDeepStrictEqual } from "node:util";
+import type { NativeEnter } from "../terminal/input";
 import { SPEECH_MAX_CHARS, type SpeechVoice } from "@ovis/protocol/speech";
 import type { SessionHandle } from "@ovis/sdk/sessions";
 import type { OvisTransport } from "@ovis/sdk/transport";
@@ -62,86 +64,77 @@ function textOf(turn?: ConversationTurn) {
   return turn?.parts.flatMap(p => p.kind === "text" && !p.failed && p.phase !== "commentary" ? [p.text] : []).join("\n").trim() ?? "";
 }
 
-// The detached watch may replay a preview of the previous turn on subscribe.
-// Snapshot previews belong to one exact file revision (Ovis ReplyPreview).
-function follow(session: SessionHandle, agent: AgentRecord, signal: AbortSignal, scope: AbortController) {
-  let text = "", finished = false, working = agent.attention === "working";
-  let revision: { history_id: string; transcript_bytes: number; expires: number } | undefined;
-  async function watch() {
-    for await (const event of session.events({ role: "observe", signal })) {
-      if (event.kind === "snapshot") {
-        const pane = event.pane;
-        if (pane?.terminal_id !== agent.terminalId || pane.parent_pane_id) return scope.abort();
-        working = pane.agent_status === "working";
-      }
-      if (event.kind === "missed") return scope.abort();
-      if (event.kind !== "frame") continue;
-      const f = event.frame;
-      if (f.type === "pane-exited") return scope.abort();
-      if (f.type === "pane-status") working = f.agent_status === "working";
-      if (f.type !== "conversation-delta" || !agent.capabilities.reply_stream || f.kind === "thinking") continue;
-      const snapshot = f.claude_preview ?? f.codex_preview;
-      if ((f.reset && !f.final) || f.resync) { text = ""; revision = undefined; }
-      if (snapshot) revision = { ...snapshot, expires: performance.now() + 3000 };
-      text = snapshot?.text ?? text + (f.delta ?? "");
-      finished = !!f.final;
-    }
-  }
-  void watch().catch(() => {}).finally(() => { text = ""; finished = false; });
-  return (page: ConversationResponse, answer?: ConversationTurn) => {
-    const last = answer?.parts.at(-1);
-    if (answer?.role === "assistant" && last?.kind === "text" && !last.failed && last.phase !== "commentary" && !working) {
-      return { text: textOf(answer), flush: true, final: true };
-    }
-    if (revision && (revision.history_id !== page.history_id || revision.transcript_bytes !== page.transcript_bytes ||
-        revision.expires <= performance.now())) text = "";
-    return { text: text.trimStart(), flush: finished, final: false };
-  };
-}
-
-function nextSentence(rest: string, flush: boolean) {
-  const boundary = /[.!?。！？]+[”'"’]*(?=\s|$)|\n/u.exec(rest);
-  const end = boundary ? boundary.index + boundary[0].length : flush ? rest.length : 0;
-  if (end > SPEECH_MAX_CHARS || (!end && rest.length > SPEECH_MAX_CHARS)) {
-    const highSurrogate = /[\uD800-\uDBFF]/.test(rest[SPEECH_MAX_CHARS - 1]!);
-    return rest.slice(0, SPEECH_MAX_CHARS - Number(highSurrogate));
-  }
-  return rest.slice(0, end);
-}
-
-// Take the baseline before submit, but start no speech until the targeted
-// receipt. A watch is pane-scoped, not proof that a turn belongs to World.
-export async function prepareReply(session: SessionHandle, host: OvisTransport, agent: AgentRecord,
-  msg: { text: string; confirm_id: string }, owner: AbortSignal, send: Send, binary: (p: Buffer) => void) {
-  const { reply_stream, reply_final } = agent.capabilities;
-  if (agent.helper || agent.parentKey) return async () => {};
-  const base = (reply_stream || reply_final) && await session.read({ prompts: 2,
-    signal: AbortSignal.any([owner, AbortSignal.timeout(1800)]) }).catch(() => null);
-  const identity = { type: "voice.reply.text", agent_key: agent.key, confirm_id: msg.confirm_id };
-  const fallback = () => send({ ...identity, sentence_id: ++nextId, text: "Read the reply on the terminal", final: true });
-  return async () => {
-    if (owner.aborted) return;
-    if (!base || base.source === "scrollback") return fallback();
+// The transport reports accepted bytes, not a conversation receipt. Keep the
+// previous user turn in view: a matching *last* question alone isn't evidence.
+export async function followReply(session: SessionHandle, host: OvisTransport,
+  { agent, evidence, input_id, signal: owner, speak: requested }: NativeEnter, send: Send, binary: (p: Buffer) => void) {
+    const { reply_stream, reply_final } = agent.capabilities;
+    if (!requested || !evidence || owner.aborted || agent.helper || agent.parentKey || !(reply_stream || reply_final)) return;
+    const base = evidence.before;
+    const old = base.turns.findLast(t => t.role === "user");
+    if (!base.history_id || base.source === "scrollback" || (old ? !old.ts : base.turns.length || base.cursor)) return;
+    const identity = { type: "voice.reply.text", agent_key: agent.key, confirm_id: input_id };
+    let confirmed: ConversationTurn | undefined;
     const scope = new AbortController();
     const signal = AbortSignal.any([scope.signal, owner, AbortSignal.timeout(300000)]);
-    const preview = follow(session, agent, signal, scope);
-    const old = base.turns.findLast(t => t.role === "user");
-    let spoken = "";
+    let preview: { source: string; bytes: number; text: string } | undefined;
+    let spoken = "", working = agent.attention === "working";
+    async function watch() {
+      for await (const event of session.events({ role: "observe", signal })) {
+        if (event.kind === "snapshot") {
+          if (event.pane?.terminal_id !== agent.terminalId || event.pane.parent_pane_id) return scope.abort();
+          working = event.pane.agent_status === "working";
+        }
+        if (event.kind === "missed") return scope.abort();
+        if (event.kind !== "frame") continue;
+        const f = event.frame;
+        if (f.type === "pane-exited") return scope.abort();
+        if (f.type === "pane-status") working = f.agent_status === "working";
+        if (f.type !== "conversation-delta" || !reply_stream || f.kind === "thinking") continue;
+        // Plain pane deltas may belong to another user. Like Ovis Web,
+        // require a provider snapshot bound to this exact transcript offset.
+        if (f.reset || f.resync) preview = undefined;
+        const snapshot = f.claude_preview ?? f.codex_preview;
+        if (snapshot?.history_id === base.history_id && snapshot) preview = {
+          source: f.claude_preview ? "claude-transcript" : "codex-transcript",
+          bytes: snapshot.transcript_bytes, text: snapshot.text,
+        };
+      }
+    }
+    void watch().catch(() => scope.abort());
     try {
       while (!signal.aborted) {
         const page = await session.read({ prompts: 2, signal });
-        if (page.history_id !== base.history_id || page.source !== base.source) return;
-        const index = page.turns.findLastIndex(t => t.role === "user");
-        const question = page.turns[index];
-        if (question && (!old || question.ts !== old.ts || textOf(question) !== textOf(old))) {
-          if (textOf(question) !== msg.text.trim() || question.parts.some(p => p.kind !== "text")) return;
-          const { text, flush, final } = preview(page, page.turns[index + 1]);
+        if (signal.aborted || page.history_id !== base.history_id || page.source !== base.source) return;
+        const anchor = old ? page.turns.findLastIndex(t => isDeepStrictEqual(t, old)) : -1;
+        if (old ? anchor < 0 || page.turns.some((t, i) => i !== anchor && t.role === "user" && t.ts === old.ts) : page.cursor) return;
+        const tail = page.turns.slice(anchor + 1);
+        const index = tail.findIndex(t => t.role === "user");
+        const question = tail[index];
+        if (!question && confirmed) return;
+        if (question) {
+          if (!question.ts || tail.length > index + 2 || tail[index + 1]?.role === "user" ||
+            question.parts.some(p => p.kind !== "text" || p.failed) || !evidence.matches(textOf(question)) ||
+            (confirmed && !isDeepStrictEqual(confirmed, question))) return;
+          confirmed = question;
+          const answer = tail[index + 1];
+          const last = answer?.parts.at(-1);
+          const final = answer?.role === "assistant" && last?.kind === "text" && !last.failed && last.phase !== "commentary" && !working;
+          const bound = preview && preview.source === page.source && page.transcript_bytes !== undefined &&
+            page.transcript_bytes === preview.bytes && (page.source === "claude-transcript" ? awaitingClaudeReply : awaitingCodexReply)(page.turns.at(-1));
+          const text = final ? textOf(answer) : bound ? preview.text.trimStart() : "";
           if (text.startsWith(spoken)) {
             while (!signal.aborted) {
-              const part = nextSentence(text.slice(spoken.length), flush);
-              if (!part) break;
-              spoken += part;
-              const sentence = part.trim();
+              const rest = text.slice(spoken.length);
+              const boundary = /[.!?。！？]+[”'"’]*(?=\s|$)|\n/u.exec(rest);
+              let end = boundary ? boundary.index + boundary[0].length : final ? rest.length : 0;
+              if (end > SPEECH_MAX_CHARS || (!end && rest.length > SPEECH_MAX_CHARS)) {
+                end = SPEECH_MAX_CHARS;
+                if (/[\uD800-\uDBFF]/.test(rest[end - 1]!)) end--;
+              }
+              if (!end) break;
+              spoken += rest.slice(0, end);
+              const sentence = rest.slice(0, end).trim();
               if (!sentence) continue;
               const caption = { ...identity, sentence_id: ++nextId, text: sentence };
               send({ ...caption, final: false });
@@ -155,7 +148,6 @@ export async function prepareReply(session: SessionHandle, host: OvisTransport, 
         }
         await delay(reply_stream ? 100 : 250, undefined, { signal });
       }
-    } catch { /* Lost interest or transcript: never retry the submit. */ }
+    } catch { /* Lost interest or transcript: no replay. */ }
     finally { scope.abort(); }
-  };
 }
