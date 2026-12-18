@@ -4,7 +4,7 @@ signal changed
 
 const KEYS := {"forward": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D,
 	"look_left": KEY_LEFT, "look_right": KEY_RIGHT, "look_up": KEY_UP, "look_down": KEY_DOWN,
-	"next_target": KEY_TAB, "activate": KEY_ENTER}
+	"next_target": KEY_TAB, "activate": KEY_ENTER, "interact": KEY_E}
 const BUTTONS := {"next_target": JOY_BUTTON_RIGHT_SHOULDER, "previous_target": JOY_BUTTON_LEFT_SHOULDER,
 	"activate": JOY_BUTTON_A, "back_out": JOY_BUTTON_B, "settings": JOY_BUTTON_START,
 	"push_to_talk": JOY_BUTTON_X}
@@ -30,7 +30,9 @@ func _init(path := "user://settings.cfg") -> void:
 		for action: String in keys:
 			var code: Variant = cfg.get_value("bindings", action, keys[action])
 			if code is int and code not in [KEY_NONE, KEY_ESCAPE, KEY_F7]:
-				keys[action] = code
+				# A saved binding can already own a new action's default key.
+				var binding: int = code
+				_swap(action, binding)
 	_bind()
 
 
@@ -64,13 +66,17 @@ func change(name: String, value: Variant) -> void:
 func remap(action: String, code: Key) -> bool:
 	if action not in keys or code in [KEY_NONE, KEY_ESCAPE, KEY_F7, KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META]:
 		return false
+	_swap(action, code)
+	_bind()
+	_save()
+	return true
+
+
+func _swap(action: String, code: int) -> void:
 	var other: Variant = keys.find_key(code)
 	if other != null:
 		keys[other] = keys[action]
 	keys[action] = code
-	_bind()
-	_save()
-	return true
 
 
 func _save() -> void:
