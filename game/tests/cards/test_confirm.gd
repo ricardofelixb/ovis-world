@@ -31,6 +31,7 @@ func test_explicit_send_only_and_no_retargeting_or_retry() -> void:
 	peer.frames.clear()
 	var state := {"type": "card.state", "agent_key": "a", "reason": "", "voice": "Voice input isn't set up", "pending": false}
 	card.receive(state)
+	_test_hint_and_blur(card, session, peer, state)
 	card.compose()
 	card.editor.text = "First draft"
 	card.refresh()
@@ -90,3 +91,41 @@ func test_explicit_send_only_and_no_retargeting_or_retry() -> void:
 	session.focus("")
 	check(not card.visible and card.editor.text.is_empty(), "private on close")
 	session.free()
+
+
+func _test_hint_and_blur(card: Card, session: SessionState, peer: Peer, state: Dictionary) -> void:
+	var key := InputEventKey.new()
+	key.keycode = KEY_ENTER
+	key.pressed = true
+	card._process(0.5)
+	check(card.visible, "show shortcuts on arrival")
+	card._process(3.0)
+	card.receive(state)
+	session.mirror.changed.emit()
+	check(not card.visible, "prompt polls and roster refreshes cannot cover the terminal again")
+	card.handle(key)
+	card._process(4.0)
+	check(card.visible and card.expanded, "Enter still opens a persistent editor")
+	card.editor.text = "Private draft"
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(not card.visible and not card.expanded and card.editor.text.is_empty() and not card.editor.has_undo(), "blur erases the draft")
+	session.focus("a")
+	card.receive(state.merged({"voice": ""}, true))
+	card.mic.stream = null
+	card._process(4.0)
+	key.keycode = KEY_V
+	card.handle(key)
+	check(card.mic.recording and card.visible, "V reopens the lit card after the hint expires")
+	var frames := PackedVector2Array()
+	frames.resize(4000)
+	card.mic.feed(frames, 16000)
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+	key.pressed = false
+	card.handle(key)
+	check(not card.visible and not card.mic.recording and card.mic.samples == 0 and peer.clip_id == 0, "blur drops the take")
+	for frame: Dictionary in peer.frames:
+		check(str(frame.type) == "focus.set", "no automatic submission on blur or return")
+	session.focus("a")
+	card.receive(state)
+	peer.frames.clear()
