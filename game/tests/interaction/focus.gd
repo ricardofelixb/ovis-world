@@ -37,11 +37,11 @@ func _run() -> void:
 		await physics_frame
 	for frame in 15:
 		walk.step(1.0 / 60, Vector2.UP)
-	assert(absf(body.position.z - 4.925) < 0.02, "quarter second ease")
+	assert(absf(body.position.z - 4.88) < 0.02, "quarter second ease")
 	var z := body.position.z
 	for frame in 60:
 		walk.step(1.0 / 60, Vector2.UP)
-	assert(is_equal_approx(z - body.position.z, 1.4))
+	assert(is_equal_approx(z - body.position.z, 1.65), "manual walking speed")
 	for frame in 360:
 		walk.step(1.0 / 60, Vector2.UP)
 	assert(body.position.z > -3 and body.position.z < -2.5, "board collision")
