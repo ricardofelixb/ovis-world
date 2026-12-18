@@ -48,7 +48,11 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	_apply()
 	add_child(feedback)
 	feedback.setup(_prefs)
-	_card.visibility_changed.connect(_sync_cursor)
+	_card.visibility_changed.connect(func() -> void:
+		# Settings pause routes, but discard manual momentum.
+		if _card.visible and not walk.moving:
+			walk.stop()
+		_sync_cursor())
 	add_child(lift)
 	var sky := room.get_node_or_null("Atmosphere")
 	if sky:
@@ -232,7 +236,7 @@ func advance(delta: float) -> void:
 		eye.rotation.x = lerpf(eye.rotation.x, pitch, amount)
 	if _playing and walk.standing:
 		walk.eye.fov = move_toward(walk.eye.fov, walk.fov, 100.0 if _session.reduced_motion else 30 * delta)
-	walk.step(delta, stick)
+	walk.step(delta, stick, Input.is_key_pressed(KEY_SHIFT))
 	_sync_cursor()
 
 
@@ -343,7 +347,7 @@ func _notification(what: int) -> void:
 		if picker.visible or walk.moving:
 			picker.close()
 			_cancel()
-			walk.stop()
+		walk.stop()
 	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN]:
 		_focused = true
 	else:

@@ -35,16 +35,29 @@ func _run() -> void:
 	walk.setup(body, eye)
 	for frame in 6:
 		await physics_frame
+	var steps: Array[String] = []
+	walk.footstep.connect(steps.append)
 	for frame in 15:
 		walk.step(1.0 / 60, Vector2.UP)
-	assert(absf(body.position.z - 4.925) < 0.02, "quarter second ease")
+	assert(absf(body.position.z - 4.88) < 0.02, "quarter second ease")
 	var z := body.position.z
 	for frame in 60:
 		walk.step(1.0 / 60, Vector2.UP)
-	assert(is_equal_approx(z - body.position.z, 1.4))
-	for frame in 360:
-		walk.step(1.0 / 60, Vector2.UP)
-	assert(body.position.z > -3 and body.position.z < -2.5, "board collision")
+	assert(is_equal_approx(z - body.position.z, 1.65), "manual walking speed")
+	for frame in 15:
+		walk.step(1.0 / 60, Vector2.UP, true)
+	z = body.position.z
+	for frame in 10:
+		walk.step(0.1, Vector2.UP, true)
+		assert(steps.size() == floori((START.z - body.position.z) / 0.72), "steps follow distance")
+	assert(is_equal_approx(z - body.position.z, 3.3), "full sprint at 10 FPS")
+	for frame in 12:
+		walk.step(0.5, Vector2.UP, true)
+	assert(is_equal_approx(body.position.z, -2.75), "board collision")
+	# A single 33 cm projection here snaps sideways past the board's right edge.
+	body.position.x = 1.5
+	walk.step(0.5, Vector2.UP, true)
+	assert(body.position.is_equal_approx(Vector3(1.5, 0, -2.75)), "no corner skip during a hitch")
 	assert(not walk.go(DESK), "do not enter furniture")
 	body.position = START
 	assert(walk.go(DESK + Vector3.BACK * 1.5))

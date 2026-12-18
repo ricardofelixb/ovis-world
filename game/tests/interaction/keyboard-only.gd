@@ -34,25 +34,89 @@ func _click(pos: Vector2, button: MouseButton) -> void:
 		root.push_input(mouse)
 
 
-func _hold(code: Key, axis: JoyAxis, ticks: int) -> void:
+func _key(code: Key, down: bool, location := KEY_LOCATION_UNSPECIFIED) -> void:
 	var key := InputEventKey.new()
 	key.keycode = code
-	var stick := InputEventJoypadMotion.new()
-	stick.axis = axis
-	var event: InputEvent = stick if pad else key
+	key.location = location
+	key.pressed = down
+	Input.parse_input_event(key)
+	Input.flush_buffered_events()
+
+
+func _distance(ticks: int, delta := 1.0 / 60) -> float:
+	var start := controls.walk.body.position
+	for tick in ticks:
+		controls.advance(delta)
+	return start.distance_to(controls.walk.body.position)
+
+
+func _hold(code: Key, axis: JoyAxis, ticks: int, strength := 1.0) -> void:
 	for pressed: bool in [true, false]:
-		key.pressed = pressed
-		stick.axis_value = -1 if pressed else 0
-		Input.parse_input_event(event.duplicate() as InputEvent)
-		Input.flush_buffered_events()
-		for tick in ticks:
-			controls.advance(1.0 / 60)
+		if pad:
+			var stick := InputEventJoypadMotion.new()
+			stick.axis = axis
+			stick.axis_value = -strength if pressed else 0
+			Input.parse_input_event(stick)
+			Input.flush_buffered_events()
+		else:
+			_key(code, pressed)
+		_distance(ticks)
+
+
+func _sprint(session: SessionState) -> void:
+	var body := controls.walk.body
+	var start := body.position
+	controls.walk.eye.rotation = Vector3.ZERO
+	body.position = Vector3(0, 0, 4)
+	assert(session.comfort.remap("forward", KEY_I))
+	_key(KEY_SHIFT, true, KEY_LOCATION_LEFT)
+	assert(_distance(15) == 0, "Shift alone stays still")
+	_key(KEY_I, true)
+	_key(KEY_A, true)
+	var easing := _distance(15)
+	assert(easing > 0.3 and easing < 0.6, "ease into sprint")
+	assert(is_equal_approx(_distance(30), 1.65), "remapped diagonal sprint at 3.3 m/s")
+	assert(is_equal_approx(body.position.x, body.position.z - 4))
+	_key(KEY_SHIFT, false, KEY_LOCATION_LEFT)
+	easing = _distance(15)
+	assert(easing > 0.4125 and easing < 0.825, "ease back to walking")
+	assert(is_equal_approx(_distance(15), 0.4125))
+	_key(KEY_I, false)
+	_key(KEY_A, false)
+	_distance(15)
+	assert(session.comfort.remap("forward", KEY_W))
+	body.position = start
+
+
+func _interrupt_sprint(card: Card) -> void:
+	var start := controls.walk.body.position
+	for menu: bool in [false, true]:
+		_key(KEY_W, true)
+		_distance(15)
+		_key(KEY_SHIFT, true, KEY_LOCATION_RIGHT)
+		_distance(15)
+		assert(is_equal_approx(_distance(1, 0.1), 0.33), "right Shift sprints too")
+		if menu:
+			_press(KEY_ESCAPE, JOY_BUTTON_B)
+			assert(card.visible)
+		else:
+			controls.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+		_key(KEY_SHIFT, false, KEY_LOCATION_RIGHT)
+		_key(KEY_W, false)
+		if menu:
+			_press(KEY_ESCAPE, JOY_BUTTON_B)
+			assert(not card.visible)
+		else:
+			controls.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+		assert(_distance(15) == 0, "no sprint drift on return")
+	controls.walk.body.position = start
 
 
 func _walk_and_look() -> void:
 	var start := controls.walk.body.position
-	_hold(KEY_W, JOY_AXIS_LEFT_Y, 30)
-	assert(start.distance_to(controls.walk.body.position) > 0.65)
+	# A stick at 0.59 gives half strength past the 0.18 deadzone.
+	_hold(KEY_W, JOY_AXIS_LEFT_Y, 30, 0.59)
+	assert(absf(start.distance_to(controls.walk.body.position) - (0.4125 if pad else 0.825)) < 0.001)
 	assert(controls.walk.eye.fov == 80)
 	var yaw := controls.walk.eye.rotation.y
 	_hold(KEY_LEFT, JOY_AXIS_RIGHT_X, 1)
@@ -93,7 +157,9 @@ func _terminal(session: SessionState, surface: MeshInstance3D) -> void:
 	var glass := surface.material_override as StandardMaterial3D
 	assert(glass.albedo_texture == session.terminal_view.get_texture())
 	var start := controls.walk.body.position
+	_key(KEY_SHIFT, true)
 	_hold(KEY_W, JOY_AXIS_LEFT_Y, 10)
+	_key(KEY_SHIFT, false)
 	_hold(KEY_LEFT, JOY_AXIS_RIGHT_X, 10)
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	assert(controls.walk.body.position == start and controls.walk.seated, "no walking from polled input")
@@ -141,6 +207,11 @@ func _run() -> void:
 		pad = use_pad
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 		_press(KEY_ENTER, JOY_BUTTON_A)
+		if not pad:
+			_key(KEY_SHIFT, true)
+			_distance(15)
+			assert(is_equal_approx(_distance(30), 0.825), "Shift leaves routes at walking speed")
+			_key(KEY_SHIFT, false)
 		_finish()
 		assert(controls.walk.seated and controls.pointer.active != null)
 		_terminal(session, surface)
@@ -182,6 +253,8 @@ func _run() -> void:
 	_settings(card, room, session)
 	assert(session.focused_agent_key.is_empty(), "settings must not call a board row behind the card")
 	card.hide()
+	_sprint(session)
+	_interrupt_sprint(card)
 	for use_pad: bool in [false, true]:
 		pad = use_pad
 		eye.rotation = Vector3.ZERO

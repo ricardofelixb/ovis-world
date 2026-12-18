@@ -6,8 +6,10 @@ signal duck_changed(db: float)
 
 const Floor = preload("res://worlds/meridian/floor.gd")
 const SessionState = preload("res://core/session.gd")
-const SPEED := 1.4
+const SPEED := 1.65
+const SPRINT_SPEED := 3.3
 const EASE := 0.25
+const MAX_STEP := 0.125 # Half a floor cell so the nearest edge stays on this side.
 const STAND := Vector3.UP * 1.65
 const SIT_SECONDS := 0.6
 
@@ -69,7 +71,7 @@ func look(delta: Vector2) -> void:
 		eye.rotation.x = clampf(eye.rotation.x - delta.y, -1.4, 1.4)
 
 
-func step(delta: float, stick: Vector2) -> void:
+func step(delta: float, stick: Vector2, sprint := false) -> void:
 	if stick != Vector2.ZERO:
 		leave()
 		_route.clear()
@@ -89,15 +91,19 @@ func step(delta: float, stick: Vector2) -> void:
 		heading = here.direction_to(_route[0])
 		if _route.size() == 1:
 			heading *= minf(1, sqrt(2 * here.distance_to(_route[0]) / (SPEED * EASE)))
-	_velocity = _velocity.move_toward(heading * SPEED, SPEED * delta / EASE)
+	var speed := SPRINT_SPEED if sprint and stick != Vector2.ZERO else SPEED
+	_velocity = _velocity.move_toward(heading * speed, speed * delta / EASE)
 	if _velocity.is_zero_approx():
 		return
-	var distance := _velocity.length() * delta
 	if moving:
-		body.global_position = here.move_toward(_route[0], distance)
+		body.global_position = here.move_toward(_route[0], _velocity.length() * delta)
 	else:
-		var next := here + _velocity * minf(delta, 0.1)
-		body.global_position = NavigationServer3D.map_get_closest_point(get_navigation_map(), next)
+		var motion := _velocity * minf(delta, 0.1)
+		var steps := maxi(1, ceili(motion.length() / MAX_STEP))
+		var point := here
+		for i in steps:
+			point = NavigationServer3D.map_get_closest_point(get_navigation_map(), point + motion / steps)
+		body.global_position = point
 	_stride += here.distance_to(body.global_position)
 	if _stride >= 0.72:
 		_stride -= 0.72
