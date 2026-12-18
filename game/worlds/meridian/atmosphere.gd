@@ -15,6 +15,7 @@ var _lights: Dictionary[Light3D, float] = {}
 var _emitters: Dictionary[StandardMaterial3D, StandardMaterial3D] = {}
 var _state: StringName
 var _exposure: float
+var _blending_probes := false
 @onready var _session := get_node("/root/Session") as SessionState
 @onready var _district := $"../District" as District
 @onready var _room := $"../WorldEnvironment" as WorldEnvironment
@@ -100,11 +101,26 @@ func _apply(still: bool) -> void:
 
 
 func _update_bounce() -> void:
+	# Dynamic props use probes, not the atlas. Ease their change across the dip.
+	_blend_probes(clock.house > 0 and clock.house < 1)
 	var bake := _night if clock.night else DAY
 	if _gi.light_data != bake:
 		_gi.shadowmask_mode = LightmapGIData.SHADOWMASK_MODE_NONE if clock.night else LightmapGIData.SHADOWMASK_MODE_OVERLAY
 		_gi.light_data = bake
 	# Both maps were baked at unit exposure. Fade indirect light near the swap.
 	var bounce := 1.0 if clock.night else 0.35 + 0.65 * clock.daylight
-	bounce *= lerpf(0.012, 1.0, absf(2 * clock.house - 1))
+	bounce *= lerpf(0.0004, 1.0, smoothstep(0, 1, absf(2 * clock.house - 1)))
 	RenderingServer.lightmap_set_baked_exposure_normalization(bake.get_rid(), 1.0 / bounce)
+
+
+func _blend_probes(active: bool) -> void:
+	if active != _blending_probes:
+		_blending_probes = active
+		var speed: float = ProjectSettings.get_setting("rendering/lightmapping/probe_capture/update_speed")
+		RenderingServer.lightmap_set_probe_capture_update_speed(1.0 if active else speed)
+
+
+func _exit_tree() -> void:
+	_blend_probes(false)
+	for bake: LightmapGIData in [_night, DAY]:
+		RenderingServer.lightmap_set_baked_exposure_normalization(bake.get_rid(), 1.0)
