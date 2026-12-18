@@ -59,7 +59,7 @@ func _run() -> void:
 		return
 	_cursor(true, "E · Hire agent")
 	assert(peer.frames.is_empty())
-	_press(KEY_E, JOY_BUTTON_A)
+	_press(KEY_ENTER, JOY_BUTTON_A)
 	assert(controls.walk.moving and peer.frames.is_empty())
 	_live()
 	_finish()
@@ -95,7 +95,17 @@ func _run() -> void:
 	var machine := choices[0] as OptionButton
 	var workspace := choices[1] as OptionButton
 	assert(machine.disabled and machine.text == "Sky" and workspace.disabled and workspace.text == "Garden")
-	_pick(2)
+	var harness := choices[2] as OptionButton
+	if harness.selected != 0:
+		push_error("Opening a project must not implicitly choose a harness")
+		quit(1)
+		return
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	assert(harness.get_popup().visible and controls.hire.visible)
+	_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	await process_frame
+	assert(harness.text == "Codex")
 	_tab()
 	var task := root.gui_get_focus_owner() as LineEdit
 	assert(task)
@@ -109,7 +119,9 @@ func _run() -> void:
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	_press(KEY_F7, JOY_BUTTON_A)
 	_press(KEY_F11, JOY_BUTTON_A)
+	var position := loader.user.position
 	_hold(KEY_W, JOY_AXIS_LEFT_Y, 12)
+	assert(loader.user.position == position, "polled movement is paused while typing")
 	assert(task.text == "e" and controls.hire.visible and not card.visible and not controls.walk.moving)
 	assert(peer.frames.size() == 3 and not controls.terminal.mic.recording)
 	_tab()
