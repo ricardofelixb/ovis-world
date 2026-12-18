@@ -18,6 +18,8 @@ var accepts_input: Callable
 var _keys: Array = []
 var _agents: Dictionary
 var _machines: Dictionary
+var _directory := false
+var _locations: Dictionary
 var _cursor := 0
 var _now := 0
 var _stale := false
@@ -89,12 +91,22 @@ static func _short(value: String, length: int) -> String:
 	return value.strip_escapes().strip_edges().to_upper().left(length)
 
 
+# Opt in even when there are no assigned seats. A directory never calls a row.
+func set_directory(locations: Dictionary) -> void:
+	_directory = true
+	_locations = locations
+
+
 func update(agents: Dictionary, machines: Dictionary, count: int, helpers: int, stale: bool, now: int) -> void:
 	var previous := str(_keys[_cursor]) if _keys else ""
 	_agents = agents
 	_machines = machines
 	_keys = agents.keys()
-	_cursor = maxi(0, _keys.find(previous))
+	if _directory:
+		_cursor = mini(_cursor, maxi(0, _keys.size() - 1))
+		_cursor -= _cursor % PAGE
+	else:
+		_cursor = maxi(0, _keys.find(previous))
 	_now = now
 	_stale = stale
 	visible = stale or not _keys.is_empty()
@@ -122,7 +134,8 @@ func _update_news(helpers: int, now: int) -> void:
 	if helpers:
 		_stories.append("%d HELPER%s AT WORK" % [helpers, "" if helpers == 1 else "S"])
 	news = "   /   ".join(_stories)
-	_ticker.text = "↑ ↓   SELECT     /     ENTER   CALL" if _stories.is_empty() else _stories[floori(now / 5000.0) % _stories.size()]
+	var hint := "↑ ↓   BROWSE PAGES" if _directory else "↑ ↓   SELECT     /     ENTER   CALL"
+	_ticker.text = hint if _stories.is_empty() else _stories[floori(now / 5000.0) % _stories.size()]
 	if _stale:
 		_ticker.text = "LAST KNOWN STATUS"
 	_ticker.modulate = GOLD.darkened(0.5) if _stale else GOLD
@@ -189,12 +202,21 @@ func _flip(i: int, leaf: Node3D) -> void:
 
 
 func move(offset: int) -> void:
-	_cursor = clampi(_cursor + offset, 0, maxi(0, _keys.size() - 1))
+	if _directory:
+		if _keys.size() <= PAGE or offset == 0:
+			return
+		# Desktop arrows send ±1 and the board's page buttons send ±PAGE.
+		var pages := ceili(_keys.size() / float(PAGE))
+		_cursor = posmod(_cursor + signi(offset) * PAGE, pages * PAGE)
+	else:
+		_cursor = clampi(_cursor + offset, 0, maxi(0, _keys.size() - 1))
 	_render(false)
 
 
 func activate() -> void:
-	if _keys and not _stale:
+	if _directory:
+		move(PAGE)
+	elif _keys and not _stale:
 		called.emit(str(_keys[_cursor]))
 
 
@@ -228,7 +250,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			var row := roundi((_leaves[0].position.y - hit.y) / PITCH)
 			if row < 0 or row >= PAGE or not _leaves[row].visible:
 				return
-			move(row - _cursor % PAGE)
+			if not _directory:
+				move(row - _cursor % PAGE)
 			activate()
 	else:
 		return
