@@ -3,15 +3,17 @@ extends CanvasLayer
 signal chosen(number: int)
 signal cancelled
 
+const Floor = preload("res://core/presentation/desk_binder.gd").Floor
+const Board = preload("res://core/presentation/operations_board.gd")
 const INK := Color("101c20")
 const BRASS := Color("ffda92")
 const IVORY := Color("fff3dc")
 const RIM := Color("b48a57")
-const PITCH := 96
+const PITCH := 124
 const HEAD := 88
 const EDGE := 16
 
-var _floors: Array[PackedStringArray] = []
+var _floors: Array[Floor] = []
 var _current := 1
 var _selected := 1
 var _first := 1
@@ -42,7 +44,7 @@ func _init() -> void:
 	_frame.shadow_offset = Vector2(0, 6)
 
 
-func open(current: int, floors: Array[PackedStringArray], reduced: bool) -> void:
+func open(current: int, floors: Array[Floor], reduced: bool) -> void:
 	_selected = current
 	_first = 1
 	_tilt = 0
@@ -58,7 +60,7 @@ func open(current: int, floors: Array[PackedStringArray], reduced: bool) -> void
 		_entry.tween_property(self, "offset:y", 0.0, 0.16).from(10.0)
 
 
-func update_floors(current: int, floors: Array[PackedStringArray]) -> void:
+func update_floors(current: int, floors: Array[Floor]) -> void:
 	_current = current
 	_floors = floors
 	_layout()
@@ -173,18 +175,45 @@ func _draw_floor(row: Rect2, number: int) -> void:
 	_plate.draw_rect(row.grow_individual(0, -2, 0, -2), Color("294044") if active else Color("17282c"))
 	if active:
 		_plate.draw_rect(Rect2(pos.x, pos.y + 2, 3, PITCH - 4), BRASS)
-	_draw_button(pos + Vector2(50, 48), number, active)
-	_plate.draw_line(pos + Vector2(98, 15), pos + Vector2(98, 81), Color("53605b"))
-	for slot in 3:
-		var nameplate := _floors[number - 1][slot].strip_escapes().strip_edges()
-		var baseline := pos + Vector2(113, 30 + 24 * slot)
+	var entry := _floors[number - 1]
+	_draw_button(pos + Vector2(50, 62 if entry.part.is_empty() else 49), number, active)
+	if entry.part:
+		_text(pos + Vector2(5, 103), entry.part, 14, IVORY, 90)
+	_plate.draw_line(pos + Vector2(98, 15), pos + Vector2(98, PITCH - 15), Color("53605b"))
+	var width := row.size.x - 132
+	_text(pos + Vector2(113, 33), fit_name(entry.machine, width, 22), 22, BRASS)
+	for slot in entry.rooms.size():
+		var room := entry.rooms[slot]
+		var baseline := pos + Vector2(113, 58 + 24 * slot)
 		_text(baseline, "ABC"[slot], 13, BRASS if active else Color("d1b486"))
-		var line := TextLine.new()
-		line.width = row.size.x - 156
-		line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-		line.add_string(nameplate if nameplate else "Vacant", ThemeDB.fallback_font, 17)
-		var top := baseline + Vector2(24, -line.get_line_ascent())
-		line.draw(_plate.get_canvas_item(), top, IVORY if nameplate else Color("a2b3b1"))
+		var title := fit_name(room, width - 24, 17) if room else "Vacant"
+		_text(baseline + Vector2(24, 0), title, 17, IVORY if room else Color("a2b3b1"))
+
+
+func arrival(number: int, floor_info: Floor, px: int) -> String:
+	var width := get_viewport().get_visible_rect().size.x - 2 * EDGE
+	var prefix := "Floor %02d · " % number
+	var space := width - ThemeDB.fallback_font.get_string_size(prefix, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+	if space < px * 6:
+		return "Floor %02d\n%s" % [number, fit_name(floor_info.machine, width, px)]
+	return prefix + fit_name(floor_info.machine, space, px)
+
+
+# Keep distinguishing suffixes, even for wide glyphs and narrow windows.
+static func fit_name(text: String, width: float, px: int) -> String:
+	var low := 0
+	var high := mini(text.length(), 64)
+	var result := ""
+	var limit := high # Most names fit without elision.
+	while high > low:
+		var candidate := Board._short(text, limit) if limit >= 6 or limit == text.length() else text.left(limit - 1) + "…"
+		if ThemeDB.fallback_font.get_string_size(candidate, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x <= width:
+			low = limit
+			result = candidate
+		else:
+			high = limit - 1
+		limit = ceili((low + high) * .5)
+	return result
 
 
 func _draw_button(center: Vector2, number: int, active: bool) -> void:

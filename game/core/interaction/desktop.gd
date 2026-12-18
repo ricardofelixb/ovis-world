@@ -124,7 +124,12 @@ func _travel(number: int) -> void:
 	_cancel()
 	pointer.select(null)
 	_binder.travel(number)
-	feedback.caption("Meridian   /   Floor %02d" % _binder.current_floor)
+	_announce_floor()
+
+
+func _announce_floor() -> void:
+	var number := _binder.current_floor
+	feedback.caption(picker.arrival(number, _binder.floors[number - 1], _prefs.number("caption_size")))
 
 
 func _refresh() -> void:
@@ -254,6 +259,7 @@ func advance(delta: float) -> void:
 	if not lift.done:
 		lift.advance(delta)
 		if lift.done:
+			_announce_floor()
 			_sync_cursor()
 		return
 	if _fade.visible:

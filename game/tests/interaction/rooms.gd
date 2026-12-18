@@ -4,9 +4,9 @@ var roster := {}
 var session: SessionState
 
 
-func _snapshot() -> void:
+func _snapshot(machine := "Sky") -> void:
 	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1,
-		"machines":{"m":{"name":"Sky", "drive":true}}, "agents":roster.duplicate(true)})
+		"machines":{"m":{"name":machine, "drive":true}}, "agents":roster.duplicate(true)})
 
 
 func _aim_at(node: Node3D) -> void:
@@ -144,6 +144,7 @@ func _visit_carrel(desk: Node3D) -> void:
 
 
 func _run() -> void:
+	root.size = Vector2i(320, 220)
 	session = root.get_node("Session") as SessionState
 	peer.mirror = session.mirror
 	peer.state = Peer.State.READY
@@ -179,6 +180,8 @@ func _run() -> void:
 	for tick in 240:
 		controls.advance(1.0 / 60)
 	var eye := controls.walk.eye
+	var first := controls.feedback._caption.text
+	assert("Sky" in first and "Floor 01" in first, first)
 	var panel := loader.world.get_node("lift_panel") as Node3D
 	_interrupt_visits(card)
 	for key: Key in [KEY_ENTER, KEY_E]:
@@ -206,11 +209,14 @@ func _run() -> void:
 	roster.erase("scout")
 	_press(KEY_E, JOY_BUTTON_A)
 	_finish()
-	assert(controls.picker.visible and "GARDEN 3" in controls.picker._floors[1][0])
-	_snapshot()
+	assert(controls.picker.visible and controls.picker._floors[1].rooms[0] == "Garden 3")
 	_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
+	_snapshot("Orchard")
+	assert(controls.picker._floors[1].machine == "Orchard" and controls.picker._current == 1)
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	assert(binder.current_floor == 2 and controls.pointer.targets[0].key == "lead12")
+	var arrival := controls.feedback._caption.text
+	assert("Orchard" in arrival and "Floor 02" in arrival, arrival)
 	assert(not controls.audio.desk_for_agent.call("lead08"))
 	_aim_at(panel)
 	_press(KEY_E, JOY_BUTTON_A)

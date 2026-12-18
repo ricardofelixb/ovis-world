@@ -231,7 +231,7 @@ func _run() -> void:
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 		_press(KEY_ENTER, JOY_BUTTON_A)
 		_finish()
-		assert(controls.picker.visible and controls.picker._floors[0].size() == 3)
+		assert(controls.picker.visible and controls.picker._floors[0].rooms.size() == 3)
 		_press(KEY_ESCAPE, JOY_BUTTON_B)
 		assert(not controls.picker.visible)
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
