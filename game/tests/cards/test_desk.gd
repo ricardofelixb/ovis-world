@@ -14,7 +14,7 @@ class Peer extends "res://core/link/link.gd":
 var peer := Peer.new()
 var session := SessionState.new()
 var desk := Desk.new()
-var row := {"machineId":"m", "terminalId":"t", "paneId":"p", "freshness":"live",
+var row := {"machineId":"m", "terminalId":"t", "paneId":"p", "agentKind":"pi", "freshness":"live",
 	"target":{"binding":"one"}, "capabilities":{"send":true, "dictate":true}}
 
 
@@ -85,6 +85,20 @@ func test_only_explicit_sit_authorizes_direct_prompt_keys() -> void:
 	session.free()
 
 
+func test_verified_pane_can_type_without_a_conversation_or_composer() -> void:
+	row.target = null
+	row.capabilities.send = false
+	_seat()
+	desk.begin()
+	_ready_input()
+	_key(KEY_V, "v")
+	check(str(peer.frames[-1].get("text")) == "v", "terminal authority is independent of SDK submit")
+	row.agentKind = "claude"
+	session.mirror.changed.emit()
+	check(str(peer.frames[-1].type) == "terminal.end", "occupant changed")
+	session.free()
+
+
 func _pad(button: JoyButton, pressed: bool) -> void:
 	var event := InputEventJoypadButton.new()
 	event.button_index = button
@@ -149,9 +163,9 @@ func test_blur_disconnect_or_identity_change_requires_new_gesture() -> void:
 	peer.frames.clear()
 	_ready_input("second")
 	_key(KEY_V, "v")
-	row.capabilities.send = false
+	row.agentKind = null
 	_key(KEY_ENTER)
-	row.capabilities.send = true
+	row.agentKind = "pi"
 	session.mirror.changed.emit()
 	check(peer.frames.is_empty(), "no keyboard or automatic upgrade while observing")
 	_key(KEY_PAGEUP, "", true)
