@@ -2,7 +2,7 @@
 
 > **Community project.** Ovis World is a community project built on the [Ovis](https://github.com/devswha/ovis) SDK. It is not an official Ovis release. The Ovis name is used with the permission of Ovis author hako.
 
-[Install and connect on Linux](packaging/linux/README.md), then launch **Ovis World** or run `~/.local/bin/ovis-world`. You arrive on floor 01 of Meridian unless you’ve starred a starting floor. Each connected machine has its own floor, even with no agents. Each floor has three rooms with four desks apiece. Agents sit by workspace, and a machine gets more floors as its rooms fill up. Closing World disconnects the companion, not the agents.
+[Install and connect on Linux](packaging/linux/README.md), then launch **Ovis World** or run `~/.local/bin/ovis-world`. Release zips are also built for [macOS on Apple Silicon](packaging/macos/README.md) and [Windows x86_64](packaging/windows/README.md). You arrive on floor 01 of Meridian unless you’ve starred a starting floor. Each connected machine has its own floor, even with no agents. Each floor has three rooms with four desks apiece. Agents sit by workspace, and a machine gets more floors as its rooms fill up. Closing World disconnects the companion, not the agents.
 
 ## Play and controls
 

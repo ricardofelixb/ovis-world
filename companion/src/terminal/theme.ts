@@ -1,9 +1,7 @@
 import { closeSync, constants, fstatSync, openSync, readSync, statSync } from "node:fs";
-import { homedir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
-import { join } from "node:path";
 import type { newEngine } from "../ovis/ghostty";
-import { configDirectory } from "../platform/config";
+import { omarchyThemePaths } from "../platform/config";
 
 export const OMARCHY_COLOR_KEYS = [
   "background", "dark_background", "foreground", "bright_foreground", "accent", "selection", "muted",
@@ -42,10 +40,9 @@ type ThemeCache = { mtimeMs: number; ctimeMs: number; size: number; ino: number;
 
 // Keep the last valid palette across attachments. Once state is in use, a missing
 // directory is a swap, not a reason to briefly show an old config theme.
-export function localTheme() {
-  const path = "omarchy/current/theme/colors.toml";
-  const state = join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), path);
-  const config = join(configDirectory(process.env), path);
+export function localTheme(paths = omarchyThemePaths(process.env)): () => OmarchyTheme["colors"] | undefined {
+  if (!paths) return () => undefined;
+  const { state, config } = paths;
   const cache = new Map<string, ThemeCache>();
   let current: OmarchyTheme["colors"] | undefined;
   let usingState = false;
@@ -69,7 +66,7 @@ function readTheme(file: string, cache: Map<string, ThemeCache>) {
     if (hit && hit.mtimeMs === st.mtimeMs && hit.ctimeMs === st.ctimeMs && hit.size === st.size && hit.ino === st.ino) {
       return hit.colors;
     }
-    const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
+    const fd = openSync(file, constants.O_RDONLY | (constants.O_NONBLOCK ?? 0));
     try {
       const stat = fstatSync(fd);
       if (!stat.isFile() || !stat.size || stat.size > MAX_OMARCHY_THEME_BYTES) {

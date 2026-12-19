@@ -36,7 +36,10 @@ native = re.compile(r'''\b(?:
     (?:env\.|get_environment\(["'])(?:XDG_\w+|APPDATA|LOCALAPPDATA)
 )\b''', re.I | re.X)
 # /root/... in a node lookup is a Godot scene path, not a host filename.
-resource = re.compile(r'''res://(?:/|[A-Za-z]:|[^"'\n]*\\)|["'](?:[A-Za-z]:[/\\]|\\\\|/(?!root/))''')
+bad_resource = re.compile(r'''res://(?:/|[A-Za-z]:|[^"'\n]*\\)''')
+host_path = re.compile(r'''["'](?:[A-Za-z]:[/\\]|\\\\|/(?!root/))''')
+# In scripts, other absolute paths are remote Ovis paths or UI text, not game files.
+file_api = re.compile(r'\b(?:preload|load\w*|save\w*|ResourceLoader|ResourceSaver|FileAccess|DirAccess)\b')
 sources = {'.ts', '.tsx', '.js', '.mjs', '.cjs', '.gd', '.tscn', '.tres', '.godot',
            '.gdshader', '.import', '.gdextension'}
 if '--exports' not in sys.argv:
@@ -50,10 +53,8 @@ if '--exports' not in sys.argv:
                     continue
                 if not platform and native.search(line):
                     errors.append(f'OS-specific code outside platform: {file}:{number}')
-                # Launcher tests exercise synthetic install locations, not game resources.
-                fixture = (file.is_relative_to('game/tests/platform') and
-                           'Launcher.executable(' in line and 'res://' not in line)
-                if base.name == 'game' and not fixture and resource.search(line):
+                if base.name == 'game' and (bad_resource.search(line) or host_path.search(line) and (
+                        file.suffix != '.gd' or file_api.search(line))):
                     errors.append(f'nonportable resource path: {file}:{number}')
 for error in errors:
     print(error, file=sys.stderr)
