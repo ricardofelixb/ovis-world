@@ -72,6 +72,12 @@ static func has_package_asset(assets: Variant, version: String, asset_suffix: St
 		if not (item is Dictionary):
 			continue
 		var entry: Dictionary = item
+		var raw_state: Variant = entry.get("state", "")
+		if not (raw_state is String):
+			continue
+		var asset_state: String = raw_state
+		if asset_state != "uploaded":
+			continue
 		var raw_name: Variant = entry.get("name", "")
 		if not (raw_name is String):
 			continue

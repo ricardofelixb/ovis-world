@@ -59,9 +59,9 @@ func test_parse_latest_response() -> void:
 		"draft": false,
 		"prerelease": false,
 		"assets": [
-			{"name": "ovis-world-v0.2.0-linux-x86_64.tar.gz"},
-			{"name": "ovis-world-v0.2.0-macos-arm64.zip"},
-			{"name": "ovis-world-v0.2.0-windows-x86_64.zip"},
+			{"name": "ovis-world-v0.2.0-linux-x86_64.tar.gz", "state": "uploaded"},
+			{"name": "ovis-world-v0.2.0-macos-arm64.zip", "state": "uploaded"},
+			{"name": "ovis-world-v0.2.0-windows-x86_64.zip", "state": "uploaded"},
 		],
 	}).to_utf8_buffer()
 	var avail := Updates.parse_latest_response(HTTPRequest.RESULT_SUCCESS, 200, newer_body, "0.1.0", linux_suffix)
@@ -84,11 +84,21 @@ func test_parse_latest_response() -> void:
 	var other_os_body := JSON.stringify({
 		"tag_name": "v0.2.0",
 		"html_url": "https://github.com/ricardofelixb/ovis-world/releases/tag/v0.2.0",
-		"assets": [{"name": "ovis-world-v0.2.0-windows-x86_64.zip"}],
+		"assets": [{"name": "ovis-world-v0.2.0-windows-x86_64.zip", "state": "uploaded"}],
 	}).to_utf8_buffer()
 	check(
 		Updates.parse_latest_response(HTTPRequest.RESULT_SUCCESS, 200, other_os_body, "0.1.0", linux_suffix)["status"] == "current",
 		"newer release missing current platform asset is not advertised",
+	)
+
+	var starter_body := JSON.stringify({
+		"tag_name": "v0.2.0",
+		"html_url": "https://github.com/ricardofelixb/ovis-world/releases/tag/v0.2.0",
+		"assets": [{"name": "ovis-world-v0.2.0-linux-x86_64.tar.gz", "state": "starter"}],
+	}).to_utf8_buffer()
+	check(
+		Updates.parse_latest_response(HTTPRequest.RESULT_SUCCESS, 200, starter_body, "0.1.0", linux_suffix)["status"] == "current",
+		"incomplete starter upload is not advertised",
 	)
 
 	var current_body := JSON.stringify({
@@ -145,9 +155,9 @@ func test_settings_card_update_flow() -> void:
 		"tag_name": "v9.9.9",
 		"html_url": "https://github.com/ricardofelixb/ovis-world/releases/tag/v9.9.9",
 		"assets": [
-			{"name": "ovis-world-v9.9.9-linux-x86_64.tar.gz"},
-			{"name": "ovis-world-v9.9.9-macos-arm64.zip"},
-			{"name": "ovis-world-v9.9.9-windows-x86_64.zip"},
+			{"name": "ovis-world-v9.9.9-linux-x86_64.tar.gz", "state": "uploaded"},
+			{"name": "ovis-world-v9.9.9-macos-arm64.zip", "state": "uploaded"},
+			{"name": "ovis-world-v9.9.9-windows-x86_64.zip", "state": "uploaded"},
 		],
 	}).to_utf8_buffer()
 	var done: Callable = pending.pop_back()
