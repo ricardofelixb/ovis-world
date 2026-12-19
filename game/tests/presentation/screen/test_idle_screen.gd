@@ -91,3 +91,134 @@ func test_idle_screen_uses_terminal_paper_background() -> void:
 		var color: Color = paper
 		matched = color == TerminalView.PAPER
 	check(matched, "matches TerminalView.PAPER (#101820)")
+
+
+func test_idle_screen_tracks_plan_context_model_bg_and_sorted_helpers() -> void:
+	var view := _make_viewport()
+	var screen := IdleScreen.new()
+	view.add_child(screen)
+	screen.display("OVIS WORLD", "STUDIO", "F01 / D01")
+
+	var esc := char(27)
+	var agent := {
+		"key": "conv:local:orbit",
+		"paneName": "Idle card polish",
+		"label": "Idle card polish",
+		"agentKind": "claude",
+		"attention": "working",
+		"freshness": "live",
+		"snippet": "2/5 · Wire live card",
+		"plan": {"done": 2.0, "total": 5.0, "current": "Wire live card"},
+		"contextPercent": 68.0,
+		"modelLabel": "  " + esc + "[32mclaude-sonnet-4-5" + esc + "[0m  ",
+		"backgroundTasks": 2.0,
+	}
+	var helpers: Array[Dictionary] = [
+		{"key": "h-idle", "label": "Scout", "agentRole": "explore", "attention": "idle", "freshness": "live"},
+		{"key": "h-work", "label": "Builder", "agentRole": "implement", "attention": "working", "freshness": "live", "snippet": "Running tests"},
+		{"key": "h-urgent", "label": "Auditor", "agentRole": "review", "attention": "blocked", "needsYou": true, "freshness": "live", "snippet": "Check edge case"},
+		{"key": "h-prompt", "label": "Gatekeeper", "attention": "working", "pendingPrompt": true, "freshness": "live"},
+		{"key": "h-away", "label": "Ghost", "attention": "working", "freshness": "away"},
+	]
+
+	screen.call("show_agent", agent, 1, false, helpers)
+	var plan_val: Variant = screen.get("plan")
+	var ctx_val: Variant = screen.get("context_percent")
+	var model_val: Variant = screen.get("model_label")
+	var bg_val: Variant = screen.get("background_tasks")
+	var plan_dict: Dictionary = plan_val if plan_val is Dictionary else {}
+	var ctx_int: int = ctx_val if ctx_val is int else -99
+	var bg_int: int = bg_val if bg_val is int else -99
+	check(plan_val is Dictionary and plan_dict == {"done": 2, "total": 5, "current": "Wire live card"}, "normalizes structured plan")
+	check(ctx_int == 68, "tracks context percent")
+	check(model_val is String and str(model_val) == "claude-sonnet-4-5", "sanitizes model label")
+	check(bg_int == 2, "tracks background task count")
+
+	var raw_summaries: Variant = screen.get("helper_summaries")
+	var summaries: Array = raw_summaries if raw_summaries is Array else []
+	check(summaries.size() == 4, "includes only live helpers")
+	if summaries.size() == 4:
+		var s0: Dictionary = summaries[0]
+		var s1: Dictionary = summaries[1]
+		var s2: Dictionary = summaries[2]
+		var s3: Dictionary = summaries[3]
+		check(str(s0.get("label", "")) == "Auditor" and str(s0.get("role", "")) == "review" and str(s0.get("status", "")) == "Needs input", "urgent review helper sorted first")
+		check(str(s1.get("label", "")) == "Gatekeeper" and str(s1.get("status", "")) == "Approval", "urgent approval helper sorted with urgent group")
+		check(str(s2.get("label", "")) == "Builder" and str(s2.get("role", "")) == "implement" and str(s2.get("snippet", "")) == "Running tests", "working helper sorted after urgent")
+		check(str(s3.get("label", "")) == "Scout" and str(s3.get("role", "")) == "explore" and str(s3.get("status", "")) == "Idle", "idle helper sorted last")
+
+	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	helpers[1].revision = 42
+	screen.call("show_agent", agent, 1, false, helpers)
+	check(view.render_target_update_mode == SubViewport.UPDATE_DISABLED, "unchanged displayed fields skip repaint")
+
+	agent.contextPercent = 0.0
+	screen.call("show_agent", agent, 1, false, helpers)
+	ctx_val = screen.get("context_percent")
+	ctx_int = ctx_val if ctx_val is int else -99
+	check(ctx_int == 0 and view.render_target_update_mode == SubViewport.UPDATE_ONCE, "0% context is preserved and repaints")
+
+	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	agent.plan = {"done": 3, "total": 5, "current": "Render helpers"}
+	screen.call("show_agent", agent, 1, false, helpers)
+	plan_val = screen.get("plan")
+	plan_dict = plan_val if plan_val is Dictionary else {}
+	var done_val: Variant = plan_dict.get("done", -1)
+	var done_int: int = done_val if done_val is int else -1
+	check(done_int == 3 and view.render_target_update_mode == SubViewport.UPDATE_ONCE, "plan progress update repaints")
+
+	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	helpers[1].snippet = "All green"
+	screen.call("show_agent", agent, 1, false, helpers)
+	raw_summaries = screen.get("helper_summaries")
+	summaries = raw_summaries if raw_summaries is Array else []
+	var updated_helper: Dictionary = summaries[2] if summaries.size() > 2 and summaries[2] is Dictionary else {}
+	check(str(updated_helper.get("snippet", "")) == "All green" and view.render_target_update_mode == SubViewport.UPDATE_ONCE, "helper snippet update repaints")
+
+	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	agent.backgroundTasks = 0
+	screen.call("show_agent", agent, 1, false, helpers)
+	bg_val = screen.get("background_tasks")
+	bg_int = bg_val if bg_val is int else -99
+	check(bg_int == 0 and view.render_target_update_mode == SubViewport.UPDATE_ONCE, "clearing background tasks repaints")
+
+	screen.call("show_agent", agent, 1, true, helpers)
+	plan_val = screen.get("plan")
+	ctx_val = screen.get("context_percent")
+	model_val = screen.get("model_label")
+	bg_val = screen.get("background_tasks")
+	raw_summaries = screen.get("helper_summaries")
+	plan_dict = plan_val if plan_val is Dictionary else {"invalid": true}
+	ctx_int = ctx_val if ctx_val is int else -99
+	bg_int = bg_val if bg_val is int else -99
+	summaries = raw_summaries if raw_summaries is Array else ["invalid"]
+	check(plan_dict.is_empty() and ctx_int == -1 and model_val is String and str(model_val) == ""
+		and bg_int == 0 and summaries.is_empty(), "stale clears all live metadata and helpers")
+
+	screen.call("show_agent", agent, 1, false, helpers)
+	agent.freshness = "away"
+	screen.call("show_agent", agent, 1, false, helpers)
+	plan_val = screen.get("plan")
+	ctx_val = screen.get("context_percent")
+	model_val = screen.get("model_label")
+	raw_summaries = screen.get("helper_summaries")
+	plan_dict = plan_val if plan_val is Dictionary else {"invalid": true}
+	ctx_int = ctx_val if ctx_val is int else -99
+	summaries = raw_summaries if raw_summaries is Array else ["invalid"]
+	check(plan_dict.is_empty() and ctx_int == -1 and model_val is String and str(model_val) == ""
+		and summaries.is_empty(), "away clears all live metadata and helpers")
+
+	agent.freshness = "live"
+	screen.call("show_agent", agent, 1, false, helpers)
+	screen.call("show_agent", {}, 0, false, helpers)
+	plan_val = screen.get("plan")
+	ctx_val = screen.get("context_percent")
+	model_val = screen.get("model_label")
+	raw_summaries = screen.get("helper_summaries")
+	plan_dict = plan_val if plan_val is Dictionary else {"invalid": true}
+	ctx_int = ctx_val if ctx_val is int else -99
+	summaries = raw_summaries if raw_summaries is Array else ["invalid"]
+	check(plan_dict.is_empty() and ctx_int == -1 and model_val is String and str(model_val) == ""
+		and summaries.is_empty(), "vacant clears all live metadata and helpers")
+
+	view.free()

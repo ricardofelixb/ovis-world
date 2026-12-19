@@ -6,7 +6,10 @@ import { createOvisClient, isOvisError, type MachineClient } from "@ovis/sdk/ind
 import { readSeen } from "./seen";
 import { canDrive } from "./send";
 import { readSnapshot, type OvisTransport } from "@ovis/sdk/transport";
-import { paneSnippet, statusTime, type MachineRoster, type OvisEvent } from "../model";
+import {
+  contextPercentFrom, paneSnippet, sanitizeAgentRole, sanitizeBackgroundTasks,
+  sanitizeModelLabel, sanitizePlan, statusTime, type MachineRoster, type OvisEvent,
+} from "../model";
 import { configuredHost } from "./connect";
 import type { SessionSnapshot } from "./protocol";
 import type { LiveSession } from "./world";
@@ -71,14 +74,28 @@ async function observe(pc: MachineClient, name: string, transport: OvisTransport
       const agent = source?.agent?.trim();
       const matchedOccupant = Boolean(workspace && source && row.tabId?.trim() && source.tab_id === row.tabId &&
         (agent === row.agent || (!agent && !needsPassive)) && sameAgentSession(source.agent_session, row.session));
-      const paneName = matchedOccupant && source &&
-        paneDisplayName(source, metadata, [...ids, row.tabId, row.session?.value, row.session?.selection,
-          pane?.agent_session?.value, pane?.agent_session?.selection, row.target?.binding]);
-      const snippet = matchedOccupant && source ? paneSnippet(source) : undefined;
-      return { ...row, target: pane ? row.target : null, displayLabel: paneName || row.label, parent_pane_id: pane?.parent_pane_id,
+      const paneIds = [...ids, row.tabId, row.session?.value, row.session?.selection,
+        pane?.agent_session?.value, pane?.agent_session?.selection, row.target?.binding];
+      const paneName = matchedOccupant && source && paneDisplayName(source, metadata, paneIds);
+      const displayLabel = paneName || row.label;
+      const snippet = matchedOccupant && source
+        ? paneSnippet(source, [paneName || undefined, displayLabel, row.agent, source.agent,
+          source.display_agent, workspaceLabel || undefined, source.cwd, source.foreground_cwd, ...paneIds])
+        : undefined;
+      const agentRole = matchedOccupant && source ? sanitizeAgentRole(source.agent_role) : undefined;
+      const plan = matchedOccupant && source ? sanitizePlan(source.plan) : undefined;
+      const contextPercent = matchedOccupant && source ? contextPercentFrom(source.context, source.state_labels) : undefined;
+      const modelLabel = matchedOccupant && source ? sanitizeModelLabel(source.state_labels?.["agent.model"]) : undefined;
+      const backgroundTasks = matchedOccupant && source ? sanitizeBackgroundTasks(source.background_tasks) : undefined;
+      return { ...row, target: pane ? row.target : null, displayLabel, parent_pane_id: pane?.parent_pane_id,
         ...(paneName && { paneName }),
         ...(workspaceLabel && { workspaceLabel }),
         ...(snippet && { snippet }),
+        ...(agentRole && { agentRole }),
+        ...(plan && { plan }),
+        ...(contextPercent !== undefined && { contextPercent }),
+        ...(modelLabel && { modelLabel }),
+        ...(backgroundTasks !== undefined && { backgroundTasks }),
         changed_at: statusTime(row.status, pane),
         finish_id: pane?.finish_id, finish_epoch: current.finish_epoch };
     });

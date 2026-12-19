@@ -394,7 +394,7 @@ func _render() -> void:
 				members.append(member)
 				if member.get("attention") == "working" and not member.get("needsYou", false) and not member.get("pendingPrompt", false):
 					active += 1
-			station.screen.show_agent(lead, active, stale)
+			station.screen.show_agent(lead, active, stale, members)
 			station.team.apply(current_floor, i + 1, lead, members, selected, stale, _session.reduced_motion)
 	changed.emit()
 

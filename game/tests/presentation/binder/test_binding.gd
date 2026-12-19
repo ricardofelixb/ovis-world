@@ -205,3 +205,59 @@ func test_project_rooms_restore_by_key_without_watching() -> void:
 		room.free()
 		session.free()
 	DirAccess.remove_absolute(path)
+
+
+func test_binder_passes_live_helpers_and_metadata_to_idle_screen() -> void:
+	var session := SessionState.new()
+	var room := Room.instantiate() as Node3D
+	(Engine.get_main_loop() as SceneTree).root.add_child(room)
+	var binder := Binder.new()
+	room.add_child(binder)
+	binder.mount(session, room, "")
+	var lead := {
+		"key": "lead", "label": "Auth lead", "agentKind": "claude", "attention": "working", "freshness": "live",
+		"machineId": "pc-id", "workspaceId": "ws", "workspaceLabel": "Garden",
+		"plan": {"done": 2, "total": 4, "current": "Audit tokens"},
+		"contextPercent": 54, "modelLabel": "claude-opus-4-6", "backgroundTasks": 2,
+	}
+	var rows := {
+		"lead": lead,
+		"h1": {"key": "h1", "label": "Builder", "agentRole": "implement", "machineId": "pc-id",
+			"parentKey": "lead", "helper": true, "attention": "working", "freshness": "live", "snippet": "Running tests"},
+		"h2": {"key": "h2", "label": "Reviewer", "agentRole": "review", "machineId": "pc-id",
+			"parentKey": "lead", "helper": true, "attention": "blocked", "needsYou": true, "freshness": "live", "snippet": "Need sign-off"},
+	}
+	var snapshot := {"type": "world.snapshot", "rev": 1, "agents": rows, "machines": {"pc-id": {"name": "Studio"}}}
+	session.mirror.apply(snapshot)
+	var glass := binder.stations[0].screen
+	var plan_val: Variant = glass.get("plan")
+	var ctx_val: Variant = glass.get("context_percent")
+	var model_val: Variant = glass.get("model_label")
+	var bg_val: Variant = glass.get("background_tasks")
+	var plan_dict: Dictionary = plan_val if plan_val is Dictionary else {}
+	var ctx_int: int = ctx_val if ctx_val is int else -99
+	var bg_int: int = bg_val if bg_val is int else -99
+	check(plan_val is Dictionary and plan_dict == {"done": 2, "total": 4, "current": "Audit tokens"}, "binder forwards structured plan")
+	check(ctx_int == 54 and model_val is String and str(model_val) == "claude-opus-4-6", "binder forwards context and model")
+	check(bg_int == 2, "binder forwards background tasks")
+	var raw_summaries: Variant = glass.get("helper_summaries")
+	var summaries: Array = raw_summaries if raw_summaries is Array else []
+	check(summaries.size() == 2, "binder forwards full live helper rows to idle screen")
+	if summaries.size() == 2:
+		var s0: Dictionary = summaries[0]
+		var s1: Dictionary = summaries[1]
+		check(str(s0.get("label", "")) == "Reviewer" and str(s0.get("role", "")) == "review", "urgent helper appears first")
+		check(str(s1.get("label", "")) == "Builder" and str(s1.get("role", "")) == "implement", "working helper appears second")
+	snapshot.needsSnapshot = true
+	session.mirror.apply(snapshot)
+	raw_summaries = glass.get("helper_summaries")
+	plan_val = glass.get("plan")
+	ctx_val = glass.get("context_percent")
+	model_val = glass.get("model_label")
+	summaries = raw_summaries if raw_summaries is Array else ["invalid"]
+	plan_dict = plan_val if plan_val is Dictionary else {"invalid": true}
+	ctx_int = ctx_val if ctx_val is int else -99
+	check(summaries.is_empty() and plan_dict.is_empty() and ctx_int == -1
+		and model_val is String and str(model_val) == "", "reconnect clears live feedback")
+	room.free()
+	session.free()
