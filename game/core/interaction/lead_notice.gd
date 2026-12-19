@@ -78,6 +78,7 @@ func setup(session: SessionState, updates: Updates, binder: Binder = null) -> vo
 	session.mirror.changed.connect(_sync_waiting)
 	session.link.state_changed.connect(_sync_waiting)
 	session.focus_changed.connect(_focus_changed)
+	session.input_focus_changed.connect(_update_badge.unbind(1))
 	get_viewport().size_changed.connect(_layout)
 	session.comfort.changed.connect(_comfort_changed)
 	_sync_waiting()
