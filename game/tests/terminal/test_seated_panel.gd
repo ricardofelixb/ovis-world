@@ -1,6 +1,7 @@
 extends "res://tests/case.gd"
 
 const View = preload("res://core/terminal/terminal_view.gd")
+const Fullscreen = preload("res://core/terminal/fullscreen.gd")
 const SeatedPanel = preload("res://core/terminal/seated_panel.gd")
 
 
@@ -386,7 +387,6 @@ func test_cell_at_maps_points_and_clamps_to_rendered_crop() -> void:
 	check(panel.cell_at(Vector2(-50, -50)) == Vector2i(0, 0), "top-left clamps to (0, 0)")
 	check(panel.cell_at(Vector2(5000, 5000)) == Vector2i(99, 39), "bottom-right clamps to (cols-1, rows-1)")
 
-	const Fullscreen = preload("res://core/terminal/fullscreen.gd")
 	var full := Fullscreen.new()
 	holder.add_child(full)
 	full.setup(view, 18)
@@ -467,4 +467,144 @@ func test_requested_grid_renders_edge_to_edge_even_below_140_cols_while_preservi
 	_dense_grid(view, 80, 24, 2)
 	check(panel.cell_width < 13.0 and panel.window == Rect2i(0, 0, 80, 24),
 		"non-matching fixed pane falls back to readable baseline pitch: %.2f" % panel.cell_width)
+	holder.free()
+
+
+func _cell_point(overlay: Fullscreen, view: View, area: Rect2, cell: Vector2i) -> Vector2:
+	var win: Rect2i = overlay.window
+	var cw: float = overlay.cell_width
+	var src := Fullscreen.source_rect(view, overlay._overlay)
+	var extent := src.size * (cw / view.cell_size.x)
+	var target_pos := area.position + (area.size - extent) * 0.5
+	var left_pad := cw if win.position.x == 0 else 0.0
+	return Vector2(
+		target_pos.x + left_pad + (cell.x - win.position.x + 0.5) * cw,
+		target_pos.y + (cell.y - win.position.y + 0.5) * cw * 2.0,
+	)
+
+
+func test_links_hit_testing_hover_reset_click_and_dismiss_precedence() -> void:
+	var ctx := _setup_panel(Vector2(1920, 1080))
+	var holder: Node3D = ctx.holder
+	var view: View = ctx.view
+	var panel: SeatedPanel = ctx.panel
+
+	var rows_runs: Array = []
+	var rows_links: Array = []
+	rows_runs.resize(40)
+	rows_links.resize(40)
+	rows_runs.fill([])
+	rows_links.fill([])
+	var wrapped := "https://example.com/wrapped/link"
+	rows_runs[0] = [[0, "edge"], [80, "https://top.example"]]
+	rows_links[0] = [[0, 4, "https://edge.example"], [80, 100, "https://top.example"]]
+	rows_runs[10] = [[90, "https://ex"]]
+	rows_links[10] = [[90, 100, wrapped]]
+	rows_runs[11] = [[0, "ample.com/wrapped/link"]]
+	rows_links[11] = [[0, 22, wrapped]]
+	view.receive({"v":1, "type":"desk.terminal.grid", "seq":1, "cols":100, "rows":40,
+		"runs":rows_runs, "links":rows_links, "cursor":{"visible":false}})
+
+	panel.open_from_monitor(true)
+	panel.advance(0.2)
+
+	# Out-of-bounds points return (-1, -1) instead of clamping to edge links at (0, 0).
+	check(panel.cell_hit(Vector2(-50, -50)) == Vector2i(-1, -1), "out-of-bounds top-left does not clamp")
+	check(panel.cell_hit(Vector2(5000, 5000)) == Vector2i(-1, -1), "out-of-bounds bottom-right does not clamp")
+	check(panel.cell_hit(Vector2(4, 4)) == Vector2i(-1, -1), "dimmed margin returns (-1, -1)")
+	check(panel.cell_at(Vector2(-50, -50)) == Vector2i(0, 0), "cell_at still clamps for wheel handling")
+
+	var opened: Array[String] = []
+	panel.open_url = func(url: String) -> void: opened.append(url)
+
+	var inner := panel._inner_rect(panel.target_rect())
+	var wrap_pt := _cell_point(panel, view, inner, Vector2i(5, 11))
+	check(panel.cell_hit(wrap_pt) == Vector2i(5, 11), "cell_hit maps wrapped link cell accurately")
+
+	# Hovering a wrapped segment highlights all segments and sets cursor state.
+	var motion := InputEventMouseMotion.new()
+	motion.position = wrap_pt
+	check(not panel.handle(motion), "mouse motion is not consumed")
+	check(str(panel._hovered_link.get("url", "")) == wrapped, "hover sets wrapped link URL")
+	var hspans: Array = panel._hovered_link.get("spans", [])
+	check(hspans.size() == 2 and panel._cursor_is_hand, "hover groups wrapped spans and activates pointing hand")
+
+	# Leaving link clears hover and resets cursor.
+	motion.position = _cell_point(panel, view, inner, Vector2i(50, 20))
+	panel.handle(motion)
+	check(panel._hovered_link.is_empty() and not panel._cursor_is_hand, "leaving link clears hover and cursor")
+
+	# Hover clears on suspend, yield, fold, and close.
+	motion.position = wrap_pt
+	panel.handle(motion)
+	panel.suspend(true)
+	check(panel._hovered_link.is_empty() and not panel._cursor_is_hand, "suspend clears hover and cursor")
+	panel.suspend(false)
+	panel.handle(motion)
+	panel.set_yielded(true)
+	check(panel._hovered_link.is_empty() and not panel._cursor_is_hand, "yield clears hover and cursor")
+	panel.set_yielded(false)
+	panel.handle(motion)
+	panel.fold_to_monitor(true)
+	check(panel._hovered_link.is_empty() and not panel._cursor_is_hand, "fold clears hover and cursor")
+	panel.close()
+
+	# Re-open and verify plain left-click opens URL, while modified click does not.
+	panel.open_from_monitor(true)
+	panel.advance(0.2)
+	var click := InputEventMouseButton.new()
+	click.pressed = true
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = wrap_pt
+	click.shift_pressed = true
+	check(not panel.handle(click) and opened.is_empty(), "Shift+left-click does not open link")
+	click.shift_pressed = false
+	check(panel.handle(click) and opened == [wrapped], "plain left-click opens safe URL and consumes event")
+
+	# Out-of-bounds click never opens edge link at (0, 0).
+	click.position = Vector2(4, 4)
+	check(not panel.handle(click) and opened.size() == 1, "margin click does not trigger edge link")
+
+	# Dismiss button takes precedence over an overlapping link for hover and click.
+	panel.dismiss_enabled = true
+	var drect := panel.dismiss_rect()
+	var dismiss_cell := panel.cell_hit(drect.get_center())
+	if dismiss_cell.x >= 0 and dismiss_cell.y >= 0:
+		view._row_links[dismiss_cell.y].append({"start": dismiss_cell.x, "end": mini(dismiss_cell.x + 2, 100), "url": "https://under-dismiss.example"})
+	else:
+		# Also verify with a link covering the entire top row.
+		view._row_links[0] = [{"start": 0, "end": 100, "url": "https://under-dismiss.example"}]
+	var dismissed: Array[int] = [0]
+	panel.dismiss_requested.connect(func() -> void: dismissed[0] += 1)
+	motion.position = drect.get_center()
+	panel.handle(motion)
+	check(panel._dismiss_hovered and panel._hovered_link.is_empty() and not panel._cursor_is_hand,
+		"dismiss hover suppresses underlying link hover")
+	click.position = drect.get_center()
+	check(panel.handle(click) and dismissed[0] == 1 and opened.size() == 1,
+		"dismiss click takes precedence over overlapping link")
+
+	# Unsafe URL manually injected into _row_links is rejected by defense-in-depth check.
+	view._row_links[20] = [{"start": 10, "end": 20, "url": "javascript:alert(1)"}]
+	click.position = _cell_point(panel, view, inner, Vector2i(12, 20))
+	check(not panel.handle(click) and opened.size() == 1, "unsafe scheme is never opened")
+
+	# Fullscreen overlay hover, plain click, and close reset.
+	var full := Fullscreen.new()
+	holder.add_child(full)
+	full.setup(view, 18)
+	full.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	full.size = Vector2(1920, 1080)
+	full.open_url = func(url: String) -> void: opened.append(url)
+	full.toggle()
+	var farea := Rect2(Vector2.ZERO, full.size - Vector2(0, full._footer))
+	var fpt := _cell_point(full, view, farea, Vector2i(5, 11))
+	check(full.cell_hit(Vector2(-10, -10)) == Vector2i(-1, -1), "fullscreen out-of-bounds returns (-1, -1)")
+	motion.position = fpt
+	full.handle(motion)
+	check(str(full._hovered_link.get("url", "")) == wrapped and full._cursor_is_hand, "fullscreen tracks link hover")
+	click.position = fpt
+	check(full.handle(click) and opened.size() == 2 and opened[1] == wrapped, "fullscreen plain left-click opens link")
+	full.close()
+	check(full._hovered_link.is_empty() and not full._cursor_is_hand, "fullscreen close resets hover and cursor")
 	holder.free()

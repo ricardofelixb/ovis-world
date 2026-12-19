@@ -11,6 +11,7 @@ var window: Rect2i:
 var footer_rows: int:
 	get: return _overlay.footer_rows
 var cell_width := 0.0
+var open_url: Callable = func(url: String) -> Error: return OS.shell_open(url)
 var _view: View
 var _suspended := false
 var _fit := false
@@ -18,6 +19,10 @@ var _unfit := false
 var _zoom := 0
 var _footer := 0
 var _requested_grid := Vector2i.ZERO
+var _hovered_link: Dictionary = {}
+var _has_pointer := false
+var _pointer_pos := Vector2.ZERO
+var _cursor_is_hand := false
 
 
 func setup(view: View, font_size: int) -> void:
@@ -33,6 +38,7 @@ func setup(view: View, font_size: int) -> void:
 func suspend(active: bool) -> void:
 	if active and visible:
 		_suspended = true
+		clear_hover()
 		hide()
 	elif not active and _suspended:
 		_suspended = false
@@ -41,6 +47,7 @@ func suspend(active: bool) -> void:
 
 
 func close() -> void:
+	clear_hover()
 	_overlay = View.Crop.new()
 	_suspended = false
 	_fit = false
@@ -51,6 +58,7 @@ func close() -> void:
 
 
 func toggle() -> void:
+	clear_hover()
 	_suspended = false
 	visible = not visible
 	_fit = false
@@ -131,8 +139,71 @@ func follow() -> void:
 	refresh()
 
 
+func _set_link_cursor(pointing: bool) -> void:
+	if _cursor_is_hand == pointing:
+		return
+	_cursor_is_hand = pointing
+	if DisplayServer.get_name() == "headless":
+		return
+	Input.set_default_cursor_shape(Input.CURSOR_POINTING_HAND if pointing else Input.CURSOR_ARROW)
+
+
+func _update_link_hover(next_link: Dictionary) -> void:
+	var changed := _hovered_link != next_link
+	_hovered_link = next_link
+	_set_link_cursor(not _hovered_link.is_empty())
+	if changed:
+		queue_redraw()
+
+
+func clear_hover() -> void:
+	_has_pointer = false
+	var had_link := not _hovered_link.is_empty()
+	_hovered_link = {}
+	_set_link_cursor(false)
+	if had_link:
+		queue_redraw()
+
+
+func link_at_point(pos: Vector2) -> Dictionary:
+	if not _view or not visible:
+		return {}
+	var cell := cell_hit(pos)
+	if cell.x < 0 or cell.y < 0:
+		return {}
+	return _view.link_at(cell)
+
+
+func track_hover(pos: Vector2) -> void:
+	if not visible:
+		clear_hover()
+		return
+	_has_pointer = true
+	_pointer_pos = pos
+	_update_link_hover(link_at_point(pos))
+
+
+func _try_open_link(pos: Vector2) -> bool:
+	var link := link_at_point(pos)
+	if link.is_empty():
+		return false
+	var url: String = str(link.get("url", ""))
+	if not View.safe_url(url) or not open_url.is_valid():
+		return false
+	open_url.call(url)
+	return true
+
+
 func handle(event: InputEvent) -> bool:
+	if event is InputEventMouseMotion:
+		if visible:
+			track_hover((event as InputEventMouseMotion).position)
+		return false
 	var mouse := event as InputEventMouseButton
+	if mouse and visible and mouse.pressed and mouse.button_index == MOUSE_BUTTON_LEFT \
+			and mouse.get_modifiers_mask() == 0:
+		if _try_open_link(mouse.position):
+			return true
 	if mouse and mouse.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		if mouse.pressed:
 			var direction := 1 if mouse.button_index == MOUSE_BUTTON_WHEEL_UP else -1
@@ -254,8 +325,89 @@ static func crop_cell_at(view: View, crop: View.Crop, cw: float, area: Rect2, po
 	return Vector2i(col, clampi(row, 0, view.grid_size.y - 1))
 
 
+static func crop_cell_hit(view: View, crop: View.Crop, cw: float, area: Rect2, point: Vector2) -> Vector2i:
+	if not view or view.grid_size == Vector2i.ZERO or cw <= 0.0 or not area.has_area() or view.cell_size.x <= 0:
+		return Vector2i(-1, -1)
+	if not area.has_point(point):
+		return Vector2i(-1, -1)
+	var win := crop.window
+	if win.size.x <= 0 or win.size.y <= 0:
+		return Vector2i(-1, -1)
+	var src := source_rect(view, crop)
+	var extent := src.size * (cw / view.cell_size.x)
+	var target_pos := area.position + (area.size - extent) * 0.5
+	var left_pad := cw if win.position.x == 0 else 0.0
+	var local_col := floori((point.x - (target_pos.x + left_pad)) / cw)
+	var local_row := floori((point.y - target_pos.y) / (cw * 2.0))
+	if local_col < 0 or local_col >= win.size.x or local_row < 0 or local_row >= win.size.y:
+		return Vector2i(-1, -1)
+	var col := win.position.x + local_col
+	var row: int
+	if crop.footer_rows > 0 and local_row >= win.size.y - crop.footer_rows:
+		row = view.grid_size.y - (win.size.y - local_row)
+	else:
+		row = win.position.y + local_row
+	if col < 0 or col >= view.grid_size.x or row < 0 or row >= view.grid_size.y:
+		return Vector2i(-1, -1)
+	return Vector2i(col, row)
+
+
+static func _span_underline_color(view: View, row: int, col: int, alpha: float) -> Color:
+	var color := View.INK
+	if row >= 0 and row < view._lines.size():
+		var data := view._lines[row].data
+		if data and col >= 0 and col < data.cell_fg.size():
+			color = data.cell_fg[col]
+	return Color(color.r, color.g, color.b, color.a * alpha)
+
+
+static func draw_link_underline(canvas: CanvasItem, view: View, crop: View.Crop, cw: float, area: Rect2,
+		link: Dictionary, alpha := 1.0) -> void:
+	if link.is_empty() or not view or view.grid_size == Vector2i.ZERO or cw <= 0.0 or not area.has_area() or view.cell_size.x <= 0:
+		return
+	var win := crop.window
+	if win.size.x <= 0 or win.size.y <= 0:
+		return
+	var spans: Array = link.get("spans", [])
+	if spans.is_empty():
+		return
+	var src := source_rect(view, crop)
+	var extent := src.size * (cw / view.cell_size.x)
+	var target_pos := area.position + (area.size - extent) * 0.5
+	var left_pad := cw if win.position.x == 0 else 0.0
+	var ch := cw * 2.0
+	var body_rows := win.size.y - crop.footer_rows
+	var footer_start_row := view.grid_size.y - crop.footer_rows
+	var thickness := maxf(1.0, roundf(ch * 0.07))
+	var y_off := ch - thickness - maxf(1.0, floorf(ch * 0.06))
+	for raw_span: Variant in spans:
+		var span: Dictionary = raw_span
+		var row: int = span.row
+		var local_row := -1
+		if row >= win.position.y and row < win.position.y + body_rows:
+			local_row = row - win.position.y
+		elif crop.footer_rows > 0 and row >= footer_start_row and row < view.grid_size.y:
+			local_row = body_rows + (row - footer_start_row)
+		if local_row < 0:
+			continue
+		var s_start: int = span.start
+		var s_end: int = span.end
+		var vis_start := maxi(s_start, win.position.x)
+		var vis_end := mini(s_end, win.end.x)
+		if vis_end <= vis_start:
+			continue
+		var x0 := target_pos.x + left_pad + (vis_start - win.position.x) * cw
+		var x1 := target_pos.x + left_pad + (vis_end - win.position.x) * cw
+		var y := target_pos.y + local_row * ch + y_off
+		canvas.draw_rect(Rect2(x0, y, x1 - x0, thickness), _span_underline_color(view, row, vis_start, alpha))
+
+
 func cell_at(point: Vector2) -> Vector2i:
 	return crop_cell_at(_view, _overlay, cell_width, Rect2(Vector2.ZERO, size - Vector2(0, _footer)), point)
+
+
+func cell_hit(point: Vector2) -> Vector2i:
+	return crop_cell_hit(_view, _overlay, cell_width, Rect2(Vector2.ZERO, size - Vector2(0, _footer)), point)
 
 
 func refresh() -> void:
@@ -265,8 +417,17 @@ func refresh() -> void:
 	var area := content_area()
 	var use_fit := _fit or (_zoom == 0 and not _unfit and _can_auto_fit(area))
 	cell_width = layout_crop(_view, _overlay, area, use_fit, _zoom)
+	if _has_pointer:
+		_update_link_hover(link_at_point(_pointer_pos))
 
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), _view.paper)
-	draw_crop(self, _view, _overlay, cell_width, Rect2(Vector2.ZERO, size - Vector2(0, _footer)))
+	var area := Rect2(Vector2.ZERO, size - Vector2(0, _footer))
+	draw_crop(self, _view, _overlay, cell_width, area)
+	if not _hovered_link.is_empty():
+		draw_link_underline(self, _view, _overlay, cell_width, area, _hovered_link)
+
+
+func _exit_tree() -> void:
+	clear_hover()

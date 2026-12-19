@@ -139,6 +139,7 @@ func open_seated(reduced_motion: bool) -> void:
 
 func fold_seated(reduced_motion: bool) -> void:
 	_seated_mode = false
+	seated_panel.clear_hover()
 	if seated_panel.is_active():
 		seated_panel.fold_to_monitor(reduced_motion)
 	_folding_depart = not _session.focused_agent_key.is_empty() and seated_panel.is_folding()
@@ -376,6 +377,8 @@ func _talk(event: InputEvent) -> bool:
 		_button = pad.button_index if pad else -1
 		mic.start()
 		if mic.recording:
+			seated_panel.clear_hover()
+			screen.clear_hover()
 			_serial += 1
 			_take = _serial
 			_session.link.send({"v":1, "type":"voice.begin", "clip_id":_take, "agent_key":_owner, "input_id":_id})
@@ -392,8 +395,12 @@ func _notification(what: int) -> void:
 
 func handle(event: InputEvent) -> bool:
 	if event is InputEventMouseMotion:
-		if _focused and visible and _take == 0 and not screen.visible and seated_panel.visible and seated_panel.is_active():
-			seated_panel.track_hover((event as InputEventMouseMotion).position)
+		if _focused and visible and _take == 0:
+			var pos := (event as InputEventMouseMotion).position
+			if screen.visible:
+				screen.track_hover(pos)
+			elif seated_panel.visible and seated_panel.is_active():
+				seated_panel.track_hover(pos)
 		return not _focused or not visible or _take != 0
 	_validate()
 	if not _focused or not visible or _talk(event):

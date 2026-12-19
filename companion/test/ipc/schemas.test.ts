@@ -87,6 +87,7 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   }
   const grid = frame("desk.terminal.grid");
   expect(grid.runs).toBeDefined();
+  expect(grid.links).toEqual([[[0, 1, "https://example.com"]]]);
   expect(validate({ v: 1, type: "desk.terminal.grid", agent_key: "term:sky:p", cols: 1, rows: 1,
     cells: [{ text: "A", width: 1, flags: 0, fg: 1, bg: 0 }], cursor: { x: 0, y: 0 }, seq: 1 })).toBeTrue();
   expect(validate({ v: 1, type: "desk.terminal.grid", agent_key: "term:sky:p", cols: 2, rows: 1,
@@ -94,12 +95,37 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   expect(validate({ v: 1, type: "desk.terminal.grid", agent_key: "term:sky:p", cols: 1, rows: 1,
     cursor: { x: 0, y: 0 }, seq: 1 })).toBeFalse();
   expect(validate({ ...grid, runs: [[[0, "A", 0, 0, 0, 3]]] })).toBeFalse();
+  expect(validate({ ...grid, links: [[], [[0, 5, "http://localhost:3000/a?b=1"]]] })).toBeTrue();
+  for (const badLink of [
+    [[[-1, 1, "https://example.com"]]],
+    [[[0, 1, "javascript:alert(1)"]]],
+    [[[0, 1, "file:///etc/passwd"]]],
+    [[[0, 1, "data:text/html,hi"]]],
+    [[[0, 1, "https://example.com/with space"]]],
+    [[[0, 1, "https://example.com/\n"]]],
+    [[[0, 1, "https://example.com/" + "a".repeat(2040)]]],
+    [[[0, 1]]],
+    [[[0, 1, "https://example.com", "extra"]]],
+  ]) {
+    expect(validate({ ...grid, links: badLink })).toBeFalse();
+  }
   const rows = frame("desk.terminal.rows");
   expect(rows.rows[0].runs).toBeDefined();
+  expect(rows.rows[0].links).toEqual([[0, 1, "https://example.com"]]);
   expect(validate({ v: 1, type: "desk.terminal.rows", agent_key: "term:sky:p", seq: 2,
     rows: [{ index: 0, cells: [{ text: "B", width: 1, flags: 0, fg: 1, bg: 0 }] }] })).toBeTrue();
   expect(validate({ v: 1, type: "desk.terminal.rows", agent_key: "term:sky:p", seq: 2, cols: 80,
     rows: [{ index: 0, runs: [[0, "B", 1, 0, 0]] }] })).toBeTrue();
+  expect(validate({ v: 1, type: "desk.terminal.rows", agent_key: "term:sky:p", seq: 2, cols: 80,
+    rows: [{ index: 0, runs: [[0, "B", 1, 0, 0]], links: [] }] })).toBeTrue();
+  for (const badRowLinks of [
+    [[0, 1, "javascript:void(0)"]],
+    [[0, 1, "file:///tmp/x"]],
+    [[0, "1", "https://example.com"]],
+  ]) {
+    expect(validate({ v: 1, type: "desk.terminal.rows", agent_key: "term:sky:p", seq: 2, cols: 80,
+      rows: [{ index: 0, runs: [[0, "B", 1, 0, 0]], links: badRowLinks }] })).toBeFalse();
+  }
   expect(validate({ v: 1, type: "desk.terminal.rows", agent_key: "term:sky:p", seq: 2,
     rows: [{ index: 0 }] })).toBeFalse();
   const begin = frame("voice.begin");

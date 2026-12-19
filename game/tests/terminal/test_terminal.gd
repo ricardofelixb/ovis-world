@@ -302,3 +302,90 @@ func test_stationary_cursor_does_not_trigger_extra_redraws() -> void:
 		"rows":[{"index":0, "runs":[[0, "done"]]}], "cursor":{"visible":false, "x":1, "y":1, "style":"block"}})
 	check(view._lines[2].redraws == row2_before + 2, "hidden cursor stays quiet")
 	view.free()
+
+
+func test_terminal_view_links_safe_url_wrapping_patches_and_clear() -> void:
+	const View = preload("res://core/terminal/terminal_view.gd")
+	const Link = preload("res://core/link/link.gd")
+	check(View.safe_url("https://example.com/a?b=1#c"), "allows https URL")
+	check(View.safe_url("http://localhost:8080/test"), "allows http URL")
+	for bad: String in [
+		"",
+		"javascript:alert(1)",
+		"file:///etc/passwd",
+		"data:text/html,hi",
+		"ftp://example.com",
+		"https://",
+		"https:///empty-host",
+		"https://example.com/has space",
+		"https://example.com/\nctrl",
+		"https://example.com/\u007f",
+		"https://example.com/" + "a".repeat(2040),
+	]:
+		check(not View.safe_url(bad), "rejects unsafe url: %s" % bad)
+
+	var tree := Engine.get_main_loop() as SceneTree
+	var view := View.new()
+	tree.root.add_child(view)
+	var wrapped_url := "https://example.com/wrapped/path"
+	var grid := {"v":1, "type":"desk.terminal.grid", "seq":1, "cols":20, "rows":5,
+		"runs":[
+			[[4, "https://example."]],
+			[[0, "com/wrapped/path"]],
+			[[2, "same"]],
+			[[2, "same"]],
+			[[0, "bad"]],
+		],
+		"links":[
+			[[4, 20, wrapped_url]],
+			[[0, 16, wrapped_url]],
+			[[2, 6, "https://dup.example"]],
+			[[2, 6, "https://dup.example"]],
+			[[0, 3, "javascript:alert(1)"]],
+		],
+		"cursor":{"visible":false}}
+	Link._prepare_frame(grid)
+	view.receive(grid)
+	# Simulate async worker disposal clearing the original dictionary.
+	grid.clear()
+
+	check(view.link_at(Vector2i(-1, 0)).is_empty(), "negative col returns empty")
+	check(view.link_at(Vector2i(0, 0)).is_empty(), "non-link cell returns empty")
+	check(view.link_at(Vector2i(0, 4)).is_empty(), "unsafe scheme link filtered out")
+
+	var hit_top := view.link_at(Vector2i(6, 0))
+	var hit_bottom := view.link_at(Vector2i(4, 1))
+	check(str(hit_top.get("url", "")) == wrapped_url, "top segment resolves wrapped URL")
+	check(hit_top == hit_bottom, "hovering either wrapped segment returns identical grouped spans")
+	var spans: Array = hit_top.get("spans", [])
+	check(spans.size() == 2, "wrapped link spans two rows: %s" % [spans])
+	var s0: Dictionary = spans[0]
+	var s1: Dictionary = spans[1]
+	check(s0 == {"row":0, "start":4, "end":20} and s1 == {"row":1, "start":0, "end":16},
+		"wrapped spans cover both rows: %s" % [spans])
+
+	var dup := view.link_at(Vector2i(3, 2))
+	var dup_spans: Array = dup.get("spans", [])
+	check(str(dup.get("url", "")) == "https://dup.example" and dup_spans.size() == 1,
+		"non-wrapping identical URLs on adjacent rows are not merged")
+
+	# Patch row 1 to remove link, patch row 4 to add safe link; row 2 untouched.
+	var patch := {"v":1, "type":"desk.terminal.rows", "seq":2, "cols":20,
+		"rows":[
+			{"index":1, "runs":[[0, "cleared"]]},
+			{"index":4, "runs":[[0, "ok"]], "links":[[0, 2, "https://added.example"]]},
+		],
+		"cursor":{"visible":false}}
+	Link._prepare_frame(patch)
+	view.receive(patch)
+	patch.clear()
+	check(view.link_at(Vector2i(4, 1)).is_empty(), "omitting links on patched row clears old links")
+	var shortened := view.link_at(Vector2i(6, 0))
+	var shortened_spans: Array = shortened.get("spans", [])
+	check(shortened_spans.size() == 1, "row 0 no longer groups with cleared row 1")
+	check(str(view.link_at(Vector2i(1, 4)).get("url", "")) == "https://added.example", "patched row adds safe link")
+	check(str(view.link_at(Vector2i(3, 2)).get("url", "")) == "https://dup.example", "unpatched row keeps links")
+
+	view.clear()
+	check(view.link_at(Vector2i(6, 0)).is_empty() and view.link_at(Vector2i(1, 4)).is_empty(), "clear empties links")
+	view.free()
