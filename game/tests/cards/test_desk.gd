@@ -759,3 +759,122 @@ func test_mouse_motion_skips_validation_while_preserving_seated_behavior() -> vo
 	_key(KEY_V, "v")
 	check(str(peer.frames[-1].type) == "terminal.end", "non-motion input still validates")
 	session.free()
+
+
+func test_seated_panel_routes_navigation_yields_to_f11_and_stands_on_single_escape() -> void:
+	_seat()
+	desk.begin()
+	_ready_input()
+	_dense_grid()
+	var panel := desk.seated_panel
+	check(panel.get_index() < desk.screen.get_index() and desk.screen.get_index() < desk.notice.get_index(),
+		"seated_panel mounts below F11 screen and notice")
+	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	panel.size = Vector2(1920, 1080)
+	desk.open_seated(true)
+	panel.advance(0.2)
+	check(panel.visible and panel.is_active() and not desk.screen.visible, "open_seated shows floating 2D panel")
+
+	# Navigation routes to seated_panel while F11 screen is closed.
+	var view := session.terminal_view
+	var mon_before := view.monitor.window
+	var top_before := panel.window.position.y
+	var wheel := InputEventMouseButton.new()
+	wheel.pressed = true
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	desk.handle(wheel)
+	check(panel.window.position.y == top_before - 3 and view.monitor.window == mon_before,
+		"wheel pans seated_panel instead of 3D monitor")
+	var base_w := panel.cell_width
+	_ctrl_wheel(true)
+	check(panel.cell_width > base_w, "Ctrl+wheel zooms seated_panel")
+	_key(KEY_0, "", false, true)
+	check(panel.window.size == view.grid_size, "Ctrl+0 fits seated_panel")
+	_key(KEY_0, "", false, true)
+	check(is_equal_approx(panel.cell_width, base_w), "second Ctrl+0 restores baseline pitch")
+	_key(KEY_PAGEUP, "", true)
+	check(panel.window.position.y < top_before, "Shift+PageUp pages seated_panel")
+	_key(KEY_END, "", true)
+	check(panel.window.end == view.grid_size, "Shift+End jumps seated_panel to live")
+
+	# Caption suspend/restore while in floating panel.
+	desk.suspend(true)
+	check(not panel.visible and panel.is_active(), "suspend hides seated_panel for spoken reply")
+	desk.suspend(false)
+	check(panel.visible, "unsuspend restores seated_panel after speech")
+
+	# F11 toggles full-bleed on top, hides seated_panel; speech suspend restores F11 cleanly; Escape exits F11 back to seated_panel.
+	_key(KEY_F11)
+	check(desk.screen.visible and not panel.visible, "F11 hides seated_panel while screen is active")
+	desk.suspend(true)
+	check(not desk.screen.visible and not panel.visible, "speech suspends both screen and seated_panel")
+	desk.suspend(false)
+	check(desk.screen.visible and not panel.visible, "speech end restores F11 without exposing seated_panel behind it")
+	var esc := InputEventKey.new()
+	esc.pressed = true
+	esc.keycode = KEY_ESCAPE
+	check(desk.handle(esc), "Escape in F11 is consumed to exit F11")
+	check(not desk.screen.visible and panel.visible, "exiting F11 restores seated_panel")
+	check(not desk.handle(esc), "Escape in seated_panel falls through so a single Escape stands up")
+	session.free()
+
+
+func test_seated_panel_click_resume_margin_stand_fold_and_blur() -> void:
+	_seat()
+	_dense_grid()
+	var panel := desk.seated_panel
+	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	panel.size = Vector2(1920, 1080)
+	var stand_calls: Array[int] = [0]
+	desk.stand_requested.connect(func() -> void: stand_calls[0] += 1)
+	desk.open_seated(true)
+	panel.advance(0.2)
+	peer.frames.clear()
+
+	# Clicking dimmed margin outside panel requests stand without resuming input.
+	var click := InputEventMouseButton.new()
+	click.pressed = true
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = Vector2(4, 4)
+	check(desk.handle(click), "margin click is handled")
+	check(stand_calls[0] == 1 and peer.frames.is_empty(), "margin click requests stand without begin()")
+
+	# Clicking inside panel when _owner is empty calls begin() cleanly.
+	click.position = panel.target_rect().get_center()
+	check(desk.handle(click), "inside panel click is handled")
+	check(stand_calls[0] == 1 and peer.frames.size() == 1 and str(peer.frames[0].type) == "terminal.begin",
+		"clicking inside seated_panel resumes input")
+	_ready_input()
+
+	# Fold preserves animation across paired session.depart(), then finishes and frees snapshot.
+	var fake := Image.create_empty(maxi(16, session.terminal_view.size.x), maxi(16, session.terminal_view.size.y), false, Image.FORMAT_RGBA8)
+	panel.capture_snapshot_from_image(fake)
+	peer.frames.clear()
+	desk.fold_seated(false)
+	session.depart()
+	check(panel.visible and panel.is_folding() and panel.has_snapshot(),
+		"fold_seated survives paired session.depart() with snapshot intact")
+	check(peer.frames.size() >= 1 and str(peer.frames[0].type) == "terminal.end", "fold_seated ends input grant")
+
+	# Blur mid-fold immediately hides and frees snapshot with zero animation.
+	desk.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(not panel.visible and not panel.is_folding() and not panel.has_snapshot(),
+		"blur mid-fold immediately clears panel and snapshot")
+	desk.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+
+	# Re-seat, blur while open, return focus, and resume with Enter reopens seated_panel.
+	session.focus("a")
+	_dense_grid(200, 120, 2)
+	desk.open_seated(true)
+	panel.advance(0.2)
+	desk.begin()
+	_ready_input("second")
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	desk.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(not panel.visible and not panel.is_active(), "blur immediately closes seated_panel")
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+	desk.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+	check(not panel.visible, "focus return alone never reopens seated_panel")
+	_key(KEY_ENTER)
+	check(panel.visible and panel.is_active(), "explicit Enter resume reopens seated_panel")
+	session.free()

@@ -123,52 +123,67 @@ func _pan(lines: int, horizontal := false) -> void:
 		scroll.emit(remaining)
 
 
+static func layout_crop(view: View, crop: View.Crop, area: Vector2, fit_all: bool, zoom_level: int) -> float:
+	var grid := view.grid_size
+	if grid == Vector2i.ZERO or area.x <= 0.0 or area.y <= 0.0:
+		crop.footer_rows = 0
+		return 0.0
+	# The frame sets the pitch even when the entire real grid fits inside it.
+	# Leave one cell at each edge for overhanging ink.
+	var zoom_factor := clampf(pow(View.ZOOM_STEP, zoom_level), 0.5, 4.0)
+	# On shallow windows leave room for a full footer and one body row
+	# before zooming, whether or not a footer is currently painted.
+	var min_rows := mini(grid.y, View.MAX_FOOTER_ROWS + 1)
+	var columns := maxf(view.framing_cols, ceilf(area.x * min_rows * 2 / area.y)) / zoom_factor
+	var span := grid
+	var cw: float
+	if fit_all:
+		cw = minf(area.x / (grid.x + 2), area.y / (grid.y * 2))
+	else:
+		cw = minf(area.x / columns, area.y / 2)
+		span = Vector2i(clampi(floori(columns) - 2, 1, grid.x),
+			clampi(floori(area.y / (cw * 2)), 1, grid.y))
+	view.layout(crop, span, not fit_all and zoom_level == 0)
+	return cw
+
+
+static func source_rect(view: View, crop: View.Crop) -> Rect2:
+	var win := crop.window
+	var src := view.source(win)
+	var pad := view.cell_size.x
+	return src.grow_individual(pad if win.position.x == 0 else 0, 0,
+		pad if win.end.x == view.grid_size.x else 0, 0)
+
+
+static func draw_crop(canvas: CanvasItem, view: View, crop: View.Crop, cw: float, area: Rect2, tint := Color.WHITE) -> Rect2:
+	if view.grid_size == Vector2i.ZERO or cw <= 0.0 or not area.has_area():
+		return Rect2()
+	var source := source_rect(view, crop)
+	var extent := source.size * (cw / view.cell_size.x)
+	var target := Rect2(area.position + (area.size - extent) * 0.5, extent)
+	var total := target
+	var tex := view.get_texture()
+	if crop.footer_rows:
+		var height := crop.footer_rows * view.cell_size.y
+		var drawn := crop.footer_rows * cw * 2
+		source.size.y -= height
+		target.size.y -= drawn
+		canvas.draw_texture_rect_region(tex, target, source, tint)
+		target.position.y = target.end.y
+		target.size.y = drawn
+		source.position.y = source.end.y + (view.grid_size.y - crop.window.end.y) * view.cell_size.y
+		source.size.y = height
+	canvas.draw_texture_rect_region(tex, target, source, tint)
+	return total
+
+
 func refresh() -> void:
 	if not visible:
 		return
 	queue_redraw()
-	var grid := _view.grid_size
-	var height := size.y - _footer
-	if grid == Vector2i.ZERO or size.x <= 0 or height <= 0:
-		_overlay.footer_rows = 0
-		cell_width = 0
-		return
-	# The frame sets the pitch even when the entire real grid fits inside it.
-	# Leave one cell at each edge for overhanging ink.
-	var zoom_factor := clampf(pow(View.ZOOM_STEP, _zoom), 0.5, 4.0)
-	# On shallow windows leave room for a full footer and one body row
-	# before zooming, whether or not a footer is currently painted.
-	var min_rows := mini(grid.y, View.MAX_FOOTER_ROWS + 1)
-	var columns := maxf(_view.framing_cols, ceilf(size.x * min_rows * 2 / height)) / zoom_factor
-	var span := grid
-	if _fit:
-		cell_width = minf(size.x / (grid.x + 2), height / (grid.y * 2))
-	else:
-		cell_width = minf(size.x / columns, height / 2)
-		span = Vector2i(clampi(floori(columns) - 2, 1, grid.x),
-			clampi(floori(height / (cell_width * 2)), 1, grid.y))
-	_view.layout(_overlay, span, not _fit and _zoom == 0)
+	cell_width = layout_crop(_view, _overlay, Vector2(size.x, size.y - _footer), _fit, _zoom)
 
 
 func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), _view.paper)
-	if _view.grid_size == Vector2i.ZERO or cell_width <= 0:
-		return
-	var source := _view.source(window)
-	var pad := _view.cell_size.x
-	source = source.grow_individual(pad if window.position.x == 0 else 0, 0,
-		pad if window.end.x == _view.grid_size.x else 0, 0)
-	var area := size - Vector2(0, _footer)
-	var extent := source.size * (cell_width / _view.cell_size.x)
-	var target := Rect2((area - extent) * 0.5, extent)
-	if footer_rows:
-		var height := footer_rows * _view.cell_size.y
-		var drawn := footer_rows * cell_width * 2
-		source.size.y -= height
-		target.size.y -= drawn
-		draw_texture_rect_region(_view.get_texture(), target, source)
-		target.position.y = target.end.y
-		target.size.y = drawn
-		source.position.y = source.end.y + (_view.grid_size.y - window.end.y) * _view.cell_size.y
-		source.size.y = height
-	draw_texture_rect_region(_view.get_texture(), target, source)
+	draw_crop(self, _view, _overlay, cell_width, Rect2(Vector2.ZERO, size - Vector2(0, _footer)))

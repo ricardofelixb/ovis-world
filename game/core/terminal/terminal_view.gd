@@ -123,6 +123,37 @@ func hits_monitor(point: Vector2) -> bool:
 	return _surface.get_aabb().grow(0.001).intersects_ray(origin, ray) is Vector3
 
 
+func monitor_rect() -> Rect2:
+	if not is_instance_valid(_surface) or not _surface.is_visible_in_tree():
+		return Rect2()
+	var viewport := _surface.get_viewport()
+	if not viewport:
+		return Rect2()
+	var eye := viewport.get_camera_3d()
+	if not eye:
+		return Rect2()
+	var aabb := _surface.get_aabb()
+	if aabb.size.is_zero_approx():
+		return Rect2()
+	var xform := _surface.global_transform
+	var min_pt := Vector2(INF, INF)
+	var max_pt := Vector2(-INF, -INF)
+	for i in 8:
+		var world := xform * aabb.get_endpoint(i)
+		if eye.is_position_behind(world):
+			return Rect2()
+		var pt := eye.unproject_position(world)
+		min_pt = min_pt.min(pt)
+		max_pt = max_pt.max(pt)
+	var rect := Rect2(min_pt, max_pt - min_pt)
+	if rect.size.x < 1.0 or rect.size.y < 1.0:
+		return Rect2()
+	var view_rect := viewport.get_visible_rect()
+	if view_rect.has_area() and not view_rect.intersects(rect):
+		return Rect2()
+	return rect
+
+
 func clear() -> void:
 	observing_helper = false
 	_clear_grid()

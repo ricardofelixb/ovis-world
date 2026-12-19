@@ -2,6 +2,7 @@ extends CanvasLayer
 
 signal submitted(agent_key: String, input_id: String)
 signal input_started
+signal stand_requested
 
 const SessionState = preload("res://core/session.gd")
 const NAMED := {KEY_ENTER:"Enter", KEY_KP_ENTER:"Enter", KEY_TAB:"Tab", KEY_BACKSPACE:"Backspace",
@@ -10,6 +11,7 @@ const NAMED := {KEY_ENTER:"Enter", KEY_KP_ENTER:"Enter", KEY_TAB:"Tab", KEY_BACK
 const READ_ONLY := "Terminal is read-only"
 var mic := preload("res://core/voice/mic.gd").new()
 var notice := Label.new()
+var seated_panel := preload("seated_panel.gd").new()
 var screen := preload("fullscreen.gd").new()
 var _timer := Timer.new()
 var _session: SessionState
@@ -21,10 +23,15 @@ static var _serial := 0
 var _take := 0
 var _button := -1
 var _focused := true
+var _seated_mode := false
+var _folding_depart := false
 
 
 func setup(session: SessionState) -> void:
 	_session = session
+	add_child(seated_panel)
+	seated_panel.scroll.connect(_scroll)
+	seated_panel.setup(_session.terminal_view, _session.comfort.number("caption_size"))
 	add_child(screen)
 	screen.scroll.connect(_scroll)
 	screen.setup(_session.terminal_view, _session.comfort.number("caption_size"))
@@ -53,7 +60,14 @@ func setup(session: SessionState) -> void:
 	visibility_changed.connect(func() -> void:
 		if not visible:
 			close())
-	session.focus_changed.connect(func(_key: String) -> void: close())
+	session.focus_changed.connect(func(key: String) -> void:
+		if key.is_empty() and _folding_depart:
+			_folding_depart = false
+			return
+		_folding_depart = false
+		if _session.desk_agent_key.is_empty():
+			_seated_mode = false
+		close())
 	session.link.received.connect(_receive)
 	session.link.state_changed.connect(_validate)
 	session.mirror.changed.connect(_validate)
@@ -85,6 +99,26 @@ func _target() -> Array:
 	return [row.machineId, row.paneId, row.terminalId, row.agentKind, target.get("binding")]
 
 
+func open_seated(reduced_motion: bool) -> void:
+	_folding_depart = false
+	_seated_mode = true
+	seated_panel.set_yielded(screen.visible)
+	seated_panel.open_from_monitor(reduced_motion)
+
+
+func fold_seated(reduced_motion: bool) -> void:
+	_seated_mode = false
+	if seated_panel.is_active():
+		seated_panel.fold_to_monitor(reduced_motion)
+	_folding_depart = not _session.focused_agent_key.is_empty() and seated_panel.is_folding()
+	_release_session()
+
+
+func suspend(active: bool) -> void:
+	screen.suspend(active)
+	seated_panel.suspend(active)
+
+
 # Only the arrival action and a fresh resume gesture may request control.
 func begin() -> void:
 	if not _owner.is_empty() or not _focused or not visible:
@@ -92,6 +126,9 @@ func begin() -> void:
 	var key := _session.desk_agent_key
 	if _session.mirror.agents.has(key):
 		_session.focus(key)
+	if _seated_mode and not key.is_empty() and _session.focused_agent_key == key and not seated_panel.is_active():
+		seated_panel.set_yielded(screen.visible)
+		seated_panel.open_from_monitor(_session.reduced_motion)
 	_identity = _target()
 	if _identity.is_empty():
 		_hint(READ_ONLY)
@@ -102,6 +139,12 @@ func begin() -> void:
 
 
 func close() -> void:
+	_folding_depart = false
+	seated_panel.close()
+	_release_session()
+
+
+func _release_session() -> void:
 	screen.close()
 	notice.hide()
 	var key := _owner
@@ -127,7 +170,9 @@ func _can_dictate() -> bool:
 
 
 func _validate() -> void:
-	if (screen.visible and not _watching()) \
+	var stale_panel := seated_panel.is_active() and (_session.focused_agent_key.is_empty() \
+		or _session.link.host_state == "reconnecting" or _session.mirror.needs_snapshot)
+	if (screen.visible and not _watching()) or stale_panel \
 		or (not _owner.is_empty() and (_owner != _session.focused_agent_key or _identity != _target())):
 		close()
 		_hint(READ_ONLY)
@@ -142,6 +187,7 @@ func _receive(frame: Dictionary) -> void:
 		mic.finish(true)
 		if not frame.error:
 			screen.follow()
+			seated_panel.follow()
 		_hint(str(frame.error) if frame.error else "Inserted   ·   Enter to submit")
 		return
 	if frame.type == "link.state":
@@ -255,15 +301,29 @@ func handle(event: InputEvent) -> bool:
 		return true
 	if screen.visible and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out")):
 		screen.toggle()
+		seated_panel.set_yielded(false)
 		notice.hide()
 		return true
-	if screen.handle(event):
+	if screen.visible:
+		if screen.handle(event):
+			return true
+	elif seated_panel.visible and seated_panel.is_active():
+		if seated_panel.handle(event):
+			return true
+	elif screen.handle(event):
 		return true
 	var click := event as InputEventMouseButton
-	if click and click.pressed and click.button_index == MOUSE_BUTTON_LEFT and _owner.is_empty() \
-		and not screen.visible and _session.terminal_view.hits_monitor(click.position):
-		begin()
-		return true
+	if click and click.pressed and click.button_index == MOUSE_BUTTON_LEFT and not screen.visible:
+		if seated_panel.visible and seated_panel.is_active():
+			if seated_panel.contains_point(click.position):
+				if _owner.is_empty():
+					begin()
+			else:
+				stand_requested.emit()
+			return true
+		if _owner.is_empty() and _session.terminal_view.hits_monitor(click.position):
+			begin()
+			return true
 	if event is InputEventJoypadButton and event.is_action_pressed("activate"):
 		if _id.is_empty():
 			begin()
@@ -286,6 +346,7 @@ func handle(event: InputEvent) -> bool:
 			_hint("Terminal unavailable")
 		elif not key.echo:
 			screen.toggle()
+			seated_panel.set_yielded(screen.visible)
 		return true
 	if _id.is_empty():
 		if _owner.is_empty() and not key.echo and not key.get_modifiers_mask() and (code in [KEY_ENTER, KEY_KP_ENTER] or key.is_action("activate")):
@@ -318,6 +379,7 @@ func _send(name: String, text: String, key: InputEventKey) -> void:
 	if _id.is_empty():
 		return
 	screen.follow()
+	seated_panel.follow()
 	var submit := name == "Enter" and not key.get_modifiers_mask()
 	if submit:
 		notice.hide()
