@@ -1,6 +1,6 @@
 extends Control
 
-const IVORY := Color("fff3d9")
+const UiTheme = preload("res://core/ui/theme.gd")
 const RETICLE_GAP := 24.0
 const RISE := 7.0
 const KEY_DEPTH := 2.0
@@ -16,9 +16,9 @@ var _action := Label.new()
 var _key := Label.new()
 var _title := Label.new()
 var _secondary := Label.new()
-var _glass := StyleBoxFlat.new()
-var _rim := StyleBoxFlat.new()
-var _face := StyleBoxFlat.new()
+var _glass := UiTheme.box(Color("101922dc"), Color("ffe2ab66"), 0, 1, 0, Color("03090f55"))
+var _rim := UiTheme.box(Color("ad834c"), Color.TRANSPARENT, 0, 0, 0, Color("03090f9e"))
+var _face := UiTheme.box(Color("ffe7b6"), Color("fff6da"), 0, 0)
 var _unit := 1.0
 var _target := ""
 var _secondary_text := ""
@@ -34,6 +34,7 @@ func _init() -> void:
 	hide()
 	mouse_filter = MOUSE_FILTER_IGNORE
 	auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED
+	UiTheme.apply(self)
 	# Keep the full accessible label, but typeset the key and title separately.
 	add_child(_action)
 	_action.name = "Action"
@@ -44,7 +45,7 @@ func _init() -> void:
 	_typeset(_key, "Key", Color("272219"), 0.75)
 	_key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_key.resize_font_to_fit = true
-	_typeset(_title, "Title", IVORY, 0.32)
+	_typeset(_title, "Title", UiTheme.IVORY, 0.32)
 	add_child(_secondary)
 	_secondary.name = "Secondary"
 	_secondary.hide()
@@ -55,18 +56,6 @@ func _init() -> void:
 	_secondary.add_theme_color_override("font_color", Color(0.75, 0.82, 0.81, 0.82))
 	_secondary.add_theme_constant_override("outline_size", 4)
 	_secondary.add_theme_color_override("font_outline_color", Color(0.02, 0.05, 0.08, 0.72))
-	_style_plate()
-
-
-func _style_plate() -> void:
-	_glass.bg_color = Color("101922dc")
-	_glass.border_color = Color("ffe2ab66")
-	_glass.set_border_width_all(1)
-	_glass.shadow_color = Color("03090f55")
-	_rim.bg_color = Color("ad834c")
-	_rim.shadow_color = Color("03090f9e")
-	_face.bg_color = Color("ffe7b6")
-	_face.border_color = Color("fff6da")
 	_face.border_width_top = 1
 
 
@@ -164,13 +153,10 @@ func _set_progress(value: float) -> void:
 func _resize() -> void:
 	var view := get_viewport_rect().size
 	_unit = clampf(minf(view.x / 1536, view.y / 864), 0.9, 2.5)
-	_glass.set_corner_radius_all(roundi(7 * _unit))
 	_glass.shadow_size = roundi(5 * _unit)
 	_glass.shadow_offset.y = roundf(2 * _unit)
-	_rim.set_corner_radius_all(roundi(4 * _unit))
 	_rim.shadow_size = roundi(1 * _unit)
 	_rim.shadow_offset.y = roundf(1 * _unit)
-	_face.set_corner_radius_all(roundi(4 * _unit))
 	_key.maximum_font_size = roundi(12 * _unit)
 	_title.add_theme_font_size_override("font_size", roundi(13 * _unit))
 	_secondary.add_theme_font_size_override("font_size", roundi(12 * _unit))

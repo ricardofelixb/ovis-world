@@ -3,11 +3,13 @@ extends Node
 const Loader = preload("res://core/world_loader.gd")
 const SessionState = preload("res://core/session.gd")
 const Speaker = preload("res://core/voice/speaker.gd")
+const UiTheme = preload("res://core/ui/theme.gd")
 const MIX_TIMEOUT_MS := 500
 var _mix_deadline_usec := 0
 
 
 func _ready() -> void:
+	get_window().theme = UiTheme.make_theme()
 	var session := get_node("/root/Session") as SessionState
 	session.start_desktop()
 	get_tree().auto_accept_quit = false
