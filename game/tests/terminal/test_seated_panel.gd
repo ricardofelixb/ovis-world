@@ -695,6 +695,70 @@ func test_ctrl_zero_fits_an_old_grid_cropped_at_requested_pitch() -> void:
 	holder.free()
 
 
+func test_entry_holds_mismatched_narrow_grid_until_resize_arrives_or_times_out() -> void:
+	var ctx := _setup_panel(Vector2(1920, 1080))
+	var holder: Node3D = ctx.holder
+	var view: View = ctx.view
+	var panel: SeatedPanel = ctx.panel
+	var wanted := panel.desired_grid(16)
+
+	# Sitting down when an old narrower PTY arrives before resize must hold painting it.
+	panel.open_from_monitor(true)
+	panel.set_requested_grid(wanted)
+	_dense_grid(view, 80, 24, 1)
+	check(panel.is_awaiting_resize(), "narrow pre-resize grid is held while resize is in flight")
+
+	# Hover/link hit testing ignores held content while awaiting resize.
+	var inner := panel._inner_rect(panel.target_rect())
+	view._row_links[5] = [{"start": 0, "end": 20, "url": "https://held.example"}]
+	panel.track_hover(inner.get_center())
+	check(panel._hovered_link.is_empty(), "held pre-resize grid does not expose hidden links")
+
+	# Once the requested grid arrives, the panel immediately reveals it.
+	_dense_grid(view, wanted.x, wanted.y, 2)
+	check(not panel.is_awaiting_resize(), "matching resized grid clears the entry hold immediately")
+
+	# A late old grid arriving after adoption must NOT re-blank the live terminal.
+	_dense_grid(view, 80, 24, 3)
+	check(not panel.is_awaiting_resize(), "late transient grid after adoption stays visible")
+
+	# A fixed-size pane never waits for resize.
+	panel.close()
+	view.clear()
+	panel.open_from_monitor(true)
+	panel.set_requested_grid(wanted)
+	_dense_grid(view, 80, 24, 4, true)
+	check(not panel.is_awaiting_resize(), "fixed-size grid reveals immediately")
+
+	# An already-matching pane reveals immediately on sit.
+	panel.close()
+	view.clear()
+	panel.open_from_monitor(true)
+	panel.set_requested_grid(wanted)
+	_dense_grid(view, wanted.x, wanted.y, 5)
+	check(not panel.is_awaiting_resize(), "already-matching grid reveals immediately")
+
+	# If a host clamps or ignores resize, the bounded timeout reveals the grid cleanly.
+	panel.close()
+	view.clear()
+	panel.open_from_monitor(true)
+	panel.set_requested_grid(wanted)
+	_dense_grid(view, 80, 24, 6)
+	check(panel.is_awaiting_resize(), "fresh entry holds mismatched grid again")
+	panel.advance(0.3)
+	check(panel.is_awaiting_resize(), "hold stays active before timeout")
+	panel.advance(0.5)
+	check(not panel.is_awaiting_resize(), "bounded timeout releases hold when host does not resize")
+
+	# Read-only / helper panel with no requested grid never holds.
+	panel.close()
+	view.clear()
+	panel.open_from_monitor(true)
+	_dense_grid(view, 80, 24, 7)
+	check(not panel.is_awaiting_resize(), "unrequested read-only grid reveals immediately")
+	holder.free()
+
+
 func test_fullscreen_keeps_requested_pitch_through_transient_grids() -> void:
 	var ctx := _setup_panel(Vector2(1920, 1080))
 	var holder: Node3D = ctx.holder

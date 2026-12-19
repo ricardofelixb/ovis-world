@@ -13,6 +13,7 @@ const DISMISS_INSET := 5.0
 const OPEN_SECONDS := 0.16
 const FOLD_SECONDS := 0.14
 const REDUCED_SECONDS := 0.07
+const RESIZE_HOLD_SECONDS := 0.7
 const SCRIM_ALPHA := 0.78
 const FALLBACK_SCALE := 0.92
 const SCRIM_COLOR := Color(0.01, 0.03, 0.05, 1.0)
@@ -42,6 +43,8 @@ var _current_rect := Rect2()
 var _last_monitor_rect := Rect2()
 var _scrim_alpha := 0.0
 var _panel_alpha := 0.0
+var _resize_hold_active := false
+var _resize_hold_elapsed := 0.0
 var _fold_snapshot: ImageTexture
 var _fold_paper := View.PAPER
 var _fold_content_uv := Rect2(Vector2.ZERO, Vector2.ONE)
@@ -62,6 +65,16 @@ func is_active() -> bool:
 
 func is_folding() -> bool:
 	return _state == State.FOLDING
+
+
+func is_awaiting_resize() -> bool:
+	if not _resize_hold_active or not _view or _requested_grid == Vector2i.ZERO:
+		return false
+	if _view.grid_fixed or _fit or _unfit or _zoom != 0:
+		return false
+	if _view.grid_size == _requested_grid:
+		return false
+	return _resize_hold_elapsed < RESIZE_HOLD_SECONDS
 
 
 func current_rect() -> Rect2:
@@ -115,6 +128,12 @@ func dismiss_rect() -> Rect2:
 	)
 
 
+func link_at_point(pos: Vector2) -> Dictionary:
+	if is_awaiting_resize():
+		return {}
+	return super.link_at_point(pos)
+
+
 func track_hover(pos: Vector2) -> void:
 	if not visible or not is_active():
 		clear_hover()
@@ -164,6 +183,8 @@ func open_from_monitor(reduced_motion: bool) -> void:
 	_anim_time = 0.0
 	_panel_alpha = 0.0
 	_scrim_alpha = 0.0
+	_resize_hold_active = true
+	_resize_hold_elapsed = 0.0
 	_state = State.OPENING
 	_sync_visibility()
 	refresh()
@@ -207,6 +228,8 @@ func close() -> void:
 	_current_rect = Rect2()
 	_scrim_alpha = 0.0
 	_panel_alpha = 0.0
+	_resize_hold_active = false
+	_resize_hold_elapsed = 0.0
 
 
 func suspend(active: bool) -> void:
@@ -297,6 +320,8 @@ func refresh() -> void:
 		return
 	if not is_active() or not _view:
 		return
+	if _resize_hold_active and (_view.grid_fixed or (_requested_grid != Vector2i.ZERO and _view.grid_size == _requested_grid)):
+		_resize_hold_active = false
 	if _state == State.OPEN or (_state == State.OPENING and _reduced):
 		_current_rect = target_rect()
 	_layout_overlay()
@@ -307,14 +332,22 @@ func refresh() -> void:
 
 
 func _process(delta: float) -> void:
-	if _state == State.OPENING or _state == State.FOLDING:
+	if _state == State.OPENING or _state == State.FOLDING or is_awaiting_resize():
 		advance(delta)
 
 
 func advance(delta: float) -> void:
+	var dt := maxf(delta, 0.0)
+	if is_awaiting_resize():
+		_resize_hold_elapsed += dt
+		if _resize_hold_elapsed >= RESIZE_HOLD_SECONDS:
+			_resize_hold_active = false
+			if _has_pointer and visible:
+				track_hover(_pointer_pos)
+			queue_redraw()
 	if _state != State.OPENING and _state != State.FOLDING:
 		return
-	_anim_time = minf(_anim_time + maxf(delta, 0.0), _anim_duration)
+	_anim_time = minf(_anim_time + dt, _anim_duration)
 	var t := 1.0 if _anim_duration <= 0.0 else clampf(_anim_time / _anim_duration, 0.0, 1.0)
 	if _state == State.OPENING:
 		var dest := target_rect()
@@ -332,6 +365,8 @@ func advance(delta: float) -> void:
 			_current_rect = dest
 			_panel_alpha = 1.0
 			_scrim_alpha = SCRIM_ALPHA
+			if _requested_grid == Vector2i.ZERO:
+				_resize_hold_active = false
 		queue_redraw()
 	else:
 		if _reduced:
@@ -357,7 +392,7 @@ func advance(delta: float) -> void:
 # stalls the pipeline on every exit.
 func _freeze_view() -> void:
 	_release_fold()
-	if not _view:
+	if not _view or is_awaiting_resize():
 		return
 	_fold_paper = _view.paper
 	var regions := _crop_regions()
@@ -454,7 +489,7 @@ func _draw() -> void:
 		return
 	if not _view:
 		return
-	if _view.grid_size != Vector2i.ZERO and cell_width > 0.0:
+	if _view.grid_size != Vector2i.ZERO and cell_width > 0.0 and not is_awaiting_resize():
 		var target_inner := _inner_rect(target_rect())
 		var scale := minf(inner.size.x / target_inner.size.x, inner.size.y / target_inner.size.y) \
 			if _state == State.OPENING and target_inner.has_area() else 1.0

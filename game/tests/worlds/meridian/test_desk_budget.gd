@@ -62,3 +62,31 @@ func test_only_the_close_folio_uses_reading_resolution_and_reflections() -> void
 				check((desk.get_node("lamp/Bulb") as SpotLight3D).shadow_enabled, "Close shadows")
 		check(pixels <= 2 * 1920 * 1080 and probes == 1 and shadows == 1, "One hero at %s" % focused.get_parent().name)
 	view.free()
+
+
+func test_meridian_desks_use_dynamic_gi_without_local_studio_bake() -> void:
+	var view := SubViewport.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	var room := Room.instantiate()
+	var desks: Array[Node3D] = []
+	for slot in room.find_children("desk_slot_*", "Marker3D", true, false):
+		var desk := Desk.instantiate() as Node3D
+		slot.add_child(desk)
+		desks.append(desk)
+	view.add_child(room)
+	for desk in desks:
+		var slot_name := String(desk.get_parent().name)
+		check(desk.get_node_or_null("JoineryGI") == null, "Drop studio JoineryGI in Meridian at %s" % slot_name)
+		for part: MeshInstance3D in desk.find_children("*", "MeshInstance3D", true, false):
+			check(part.gi_mode == GeometryInstance3D.GI_MODE_DYNAMIC,
+				"All desk LODs must use dynamic GI in Meridian: %s/%s" % [slot_name, part.name])
+	view.free()
+
+	# Standalone desk studio has no room LightmapGI and keeps JoineryGI intact.
+	var studio_view := SubViewport.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(studio_view)
+	var studio := (load("res://worlds/meridian/desk/studio.tscn") as PackedScene).instantiate() as Node3D
+	var studio_desk := preload("res://worlds/meridian/desk/hero_desk.gd").mount(studio)
+	studio_view.add_child(studio)
+	check(studio_desk.get_node_or_null("JoineryGI") is LightmapGI, "Standalone studio keeps JoineryGI")
+	studio_view.free()

@@ -55,30 +55,30 @@ func _run() -> void:
 	for entry: String in ["repeat-1", "repeat-2"]:
 		_begin()
 		_grid(OLD)
-		await _sample(entry + "-first-old", false)
+		await _sample(entry + "-first-old", false, false)
 		await _until(750)
-		await _sample(entry + "-still-old", false)
+		await _sample(entry + "-still-old", false, true)
 		await _until(900)
 		_grid(TARGET)
-		await _sample(entry + "-target", true)
+		await _sample(entry + "-target", true, true)
 
 	_begin()
 	await _until(750)
 	_grid(OLD)
-	await _sample("delayed-first-old", false)
+	await _sample("delayed-first-old", false, true)
 	await _until(980)
 	_grid(TARGET)
-	await _sample("delayed-target", true)
+	await _sample("delayed-target", true, true)
 
 	_begin()
 	_grid(TARGET)
-	await _sample("target-first", true)
+	await _sample("target-first", true, true)
 	await _until(250)
 	_grid(OLD)
-	await _sample("target-then-old", false)
+	await _sample("target-then-old", false, true)
 	await _until(450)
 	_grid(TARGET)
-	await _sample("target-again", true)
+	await _sample("target-again", true, true)
 	_session.depart()
 	quit(0 if _ok else 1)
 
@@ -109,7 +109,7 @@ func _grid(grid: Vector2i) -> void:
 		"cols":grid.x, "rows":grid.y, "runs":runs, "cursor":{"visible":false, "x":0, "y":0}})
 
 
-func _sample(label: String, cyan: bool) -> void:
+func _sample(label: String, cyan: bool, visible_expected: bool) -> void:
 	await RenderingServer.frame_post_draw
 	var ms := Time.get_ticks_msec() - _start
 	var image := root.get_texture().get_image()
@@ -125,7 +125,10 @@ func _sample(label: String, cyan: bool) -> void:
 				hi = hi.max(Vector2i(x, y))
 	var bounds := (hi - lo + Vector2i.ONE).max(Vector2i.ZERO)
 	var pitch := _desk.seated_panel.cell_width
-	print("%s %dms: %.3f px, marker %s" % [label, ms, pitch, bounds])
-	_ok = _ok and is_equal_approx(pitch, EXPECTED_PITCH) and absi(bounds.x - 145) <= 2
+	print("%s %dms: %.3f px, marker %s (visible_expected=%s)" % [label, ms, pitch, bounds, visible_expected])
+	if visible_expected:
+		_ok = _ok and is_equal_approx(pitch, EXPECTED_PITCH) and absi(bounds.x - 145) <= 2
+	else:
+		_ok = _ok and is_equal_approx(pitch, EXPECTED_PITCH) and bounds == Vector2i.ZERO
 	if not _shots.is_empty():
 		_ok = image.save_png(_shots.path_join(label + ".png")) == OK and _ok
