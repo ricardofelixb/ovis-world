@@ -18,11 +18,36 @@ const RESIZE_NO_REDRAW_MS = 450;
 const RESIZE_SETTLE_MS = 45;
 const RESIZE_MAX_WAIT_MS = 800;
 
-function rowHasVisibleContent(runs: GhosttyRun[]): boolean {
+type VisibleCell = { text: string; wide: boolean; fg: string | null; bg: string | null; flags: number };
+
+function visibleCellsByCol(runs: GhosttyRun[] | undefined): Map<number, VisibleCell> {
+  const cells = new Map<number, VisibleCell>();
+  if (!runs) return cells;
   for (const run of runs) {
-    if (run.bg !== null) return true;
-    for (const cell of run.cells) {
-      if (cell.text !== "" && cell.text !== " ") return true;
+    let x = run.x;
+    for (const { text, wide } of run.cells) {
+      if (text !== "" && text !== " ") {
+        cells.set(x, { text, wide, fg: run.fg, bg: run.bg, flags: run.flags });
+      }
+      x += wide ? 2 : 1;
+    }
+  }
+  return cells;
+}
+
+function rowPaintedVisibleCell(before: GhosttyRun[] | undefined, after: GhosttyRun[]): boolean {
+  const prev = visibleCellsByCol(before);
+  for (const run of after) {
+    let x = run.x;
+    for (const { text, wide } of run.cells) {
+      if (text !== "" && text !== " ") {
+        const old = prev.get(x);
+        if (!old || old.text !== text || old.wide !== wide ||
+            old.fg !== run.fg || old.bg !== run.bg || old.flags !== run.flags) {
+          return true;
+        }
+      }
+      x += wide ? 2 : 1;
     }
   }
   return false;
@@ -314,6 +339,7 @@ export class TerminalScreen {
   private resizeFloor = 0;
   private resizeDeadline = 0;
   private resizeSawLive = false;
+  private resizeBaseline: GhosttyRun[][] | null = null;
   private pendingBytes = 0;
   private wasBlocked = false;
   private lastMouse = false;
@@ -336,6 +362,7 @@ export class TerminalScreen {
         this.resizeFloor = now + RESIZE_FLOOR_MS;
         this.resizeDeadline = now + RESIZE_MAX_WAIT_MS;
         this.resizeSawLive = false;
+        this.resizeBaseline = null;
         this.next = Math.max(this.next, now + RESIZE_NO_REDRAW_MS);
         clearTimeout(this.timer);
         this.timer = undefined;
@@ -358,6 +385,7 @@ export class TerminalScreen {
         if (!next || next === colors || !this.engine) return;
         colors = next;
         this.defaults = applyTheme(this.engine, colors);
+        this.resizeBaseline = null;
         this.full = true;
         if (!this.waiting) this.schedule();
       }, 500);
@@ -375,16 +403,26 @@ export class TerminalScreen {
     const encoded = this.encoder.encode(data);
     this.pendingBytes += encoded.length;
     const engine = this.engine!;
+    if (replay) this.resizeBaseline = null;
     const checkLive = this.full && this.resizeDeadline > 0 && !replay && !this.resizeSawLive;
-    // Clear pre-existing dirty rows from resize/replay dumps so only cells painted by live bytes count.
-    if (checkLive && !engine.syncOutput()) engine.frame(() => {});
+    // Snapshot pre-live rows and clear dirty flags so erase-only or bg-only clears do not release the resize hold.
+    if (checkLive && !engine.syncOutput() && !this.resizeBaseline) {
+      const baseline: GhosttyRun[][] = Array.from({ length: this.rows }, () => []);
+      engine.frameAll((index, runs) => {
+        baseline[index] = runs;
+      });
+      this.resizeBaseline = baseline;
+    }
     engine.write(encoded);
     if (this.full && this.resizeDeadline > 0 && !replay) {
       let livePaint = this.resizeSawLive;
       if (!livePaint && !engine.syncOutput()) {
-        engine.frame((_index, runs) => {
-          if (!livePaint && rowHasVisibleContent(runs)) livePaint = true;
+        const baseline = this.resizeBaseline;
+        engine.frame((index, runs) => {
+          if (!livePaint && rowPaintedVisibleCell(baseline?.[index], runs)) livePaint = true;
+          if (!livePaint && baseline) baseline[index] = runs;
         });
+        if (livePaint) this.resizeBaseline = null;
       }
       if (livePaint) {
         const settled = Math.min(Math.max(performance.now() + RESIZE_SETTLE_MS, this.resizeFloor), this.resizeDeadline);
@@ -405,6 +443,7 @@ export class TerminalScreen {
     const offset = lines ? Math.max(0, Math.min(scrollback, scrollback - viewportTop + lines)) : 0;
     if (offset === scrollback - viewportTop) return;
     this.engine.scrollFromBottom(offset);
+    this.resizeBaseline = null;
     this.schedule();
   }
 
@@ -458,6 +497,7 @@ export class TerminalScreen {
     this.resizeFloor = 0;
     this.resizeDeadline = 0;
     this.resizeSawLive = false;
+    this.resizeBaseline = null;
     this.pendingBytes = 0;
     this.wasBlocked = false;
     this.lastMouse = false;
@@ -531,6 +571,7 @@ export class TerminalScreen {
       this.resizeFloor = 0;
       this.resizeDeadline = 0;
       this.resizeSawLive = false;
+      this.resizeBaseline = null;
       this.send({ ...header, type: "desk.terminal.grid", cols, rows, runs: grid,
         ...(this.fixed ? { fixed: true } : {}), ...(hasLinks ? { links: gridLinks } : {}) });
       this.full = false;
