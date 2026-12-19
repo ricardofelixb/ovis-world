@@ -147,6 +147,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 func _travel(number: int) -> void:
 	if _ride.visible:
 		return
+	lift.cancel_restore()
 	_cancel()
 	pointer.select(null)
 	walk.stop()
@@ -165,6 +166,8 @@ func _refresh() -> void:
 	var start := lift.destination(_binder.current_floor)
 	if start and start != _binder.current_floor:
 		_binder.travel(start)
+		if lift.done:
+			_announce_floor()
 		return
 	lift.floor_number = _binder.current_floor
 	if picker.visible:
@@ -319,6 +322,7 @@ func advance(delta: float) -> void:
 	if pointer.active == _rows:
 		look.y = 0
 	if stick != Vector2.ZERO:
+		lift.cancel_restore()
 		_cancel()
 		pointer.select(null)
 	if look != Vector2.ZERO:
@@ -358,6 +362,7 @@ func _cancel() -> void:
 
 
 func _go(point: Vector3, target: Target = null) -> void:
+	lift.cancel_restore()
 	_cancel()
 	if not walk.go(point):
 		feedback.caption("No clear path")
@@ -415,6 +420,7 @@ func _jump_to(key: String) -> void:
 	if stamp.is_empty():
 		return
 	notice.mark_jumped(key)
+	lift.cancel_restore()
 	feedback.play("click")
 	_cancel()
 	walk.stop()
