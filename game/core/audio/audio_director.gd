@@ -105,8 +105,12 @@ func _rumble() -> void:
 
 
 func _process(delta: float) -> void:
-	_rain.volume_linear = _weather.rain * 0.82
-	_city.volume_db = lerpf(-9, -2, _clock.daylight)
+	var rain_vol := _weather.rain * 0.82
+	if not is_equal_approx(_rain.volume_linear, rain_vol):
+		_rain.volume_linear = rain_vol
+	var city_db := lerpf(-9, -2, _clock.daylight)
+	if not is_equal_approx(_city.volume_db, city_db):
+		_city.volume_db = city_db
 	if _weather.reduce_flashes and _thunder.playing:
 		_thunder.stop()
 	_train_in -= delta

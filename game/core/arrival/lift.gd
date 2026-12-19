@@ -15,6 +15,9 @@ var _digits := Label3D.new()
 var _port: Node3D
 var _starboard: Node3D
 var _body: Node3D
+var _eye: Camera3D
+var _warmup_cam: Camera3D
+var _warmup_step := 0
 var _arrival: Vector3
 var _black := ColorRect.new()
 var _link: Link
@@ -30,6 +33,7 @@ func start(room: Node3D, user: Node3D, eye: Camera3D, link: Link) -> void:
 	set_process_input(false)
 	_link = link
 	_body = user
+	_eye = eye
 	_arrival = user.global_position
 	user.global_position += CAB
 	var shot := room.get_node_or_null("shot_arrival") as Camera3D
@@ -56,7 +60,29 @@ func start(room: Node3D, user: Node3D, eye: Camera3D, link: Link) -> void:
 	light.omni_range = 2.4
 	light.light_specular = 0.0
 	add_child(light)
+	# Pre-warm 360-degree Vulkan pipelines behind the opaque arrival curtain so
+	# first-turn camera sweeps do not stall compiling materials mid-walk.
+	if DisplayServer.get_name() != "headless" and RenderingServer.get_current_rendering_method() == "forward_plus":
+		_warmup_cam = Camera3D.new()
+		_warmup_cam.fov = 115.0
+		_warmup_cam.far = 5000.0
+		add_child(_warmup_cam)
+		_warmup_cam.global_position = Vector3(0.0, 1.65, 0.0)
+		_warmup_cam.make_current()
+		_warmup_step = 0
 	advance(0)
+
+
+func _exit_tree() -> void:
+	_finish_warmup()
+
+
+func _finish_warmup() -> void:
+	if is_instance_valid(_warmup_cam):
+		_warmup_cam.free()
+	_warmup_cam = null
+	if is_instance_valid(_eye):
+		_eye.make_current()
 
 
 func restore(preference: StartingFloor) -> void:
@@ -104,6 +130,13 @@ func destination(current: int) -> int:
 func advance(delta: float) -> void:
 	if done:
 		return
+	if _warmup_cam:
+		if _warmup_step < 4:
+			_warmup_cam.rotation = Vector3(-0.08, _warmup_step * PI * 0.5, 0.0)
+			_warmup_step += 1
+			_black.color.a = 1.0
+			return
+		_finish_warmup()
 	_elapsed += delta
 	_black.color.a = 1 - smoothstep(0.04, 0.48, _elapsed)
 	var ready := _link.state == Link.State.READY
