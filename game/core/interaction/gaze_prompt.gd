@@ -164,15 +164,15 @@ func _set_progress(value: float) -> void:
 func _resize() -> void:
 	var view := get_viewport_rect().size
 	_unit = clampf(minf(view.x / 1536, view.y / 864), 0.9, 2.5)
-	_glass.set_corner_radius_all(roundi(9 * _unit))
-	_glass.shadow_size = roundi(7 * _unit)
-	_glass.shadow_offset.y = roundf(3 * _unit)
-	_rim.set_corner_radius_all(roundi(5 * _unit))
-	_rim.shadow_size = roundi(2 * _unit)
-	_rim.shadow_offset.y = roundf(1.5 * _unit)
-	_face.set_corner_radius_all(roundi(5 * _unit))
-	_key.maximum_font_size = roundi(14 * _unit)
-	_title.add_theme_font_size_override("font_size", roundi(14 * _unit))
+	_glass.set_corner_radius_all(roundi(7 * _unit))
+	_glass.shadow_size = roundi(5 * _unit)
+	_glass.shadow_offset.y = roundf(2 * _unit)
+	_rim.set_corner_radius_all(roundi(4 * _unit))
+	_rim.shadow_size = roundi(1 * _unit)
+	_rim.shadow_offset.y = roundf(1 * _unit)
+	_face.set_corner_radius_all(roundi(4 * _unit))
+	_key.maximum_font_size = roundi(12 * _unit)
+	_title.add_theme_font_size_override("font_size", roundi(13 * _unit))
 	_secondary.add_theme_font_size_override("font_size", roundi(12 * _unit))
 	if _action.visible:
 		_layout()
@@ -181,14 +181,14 @@ func _resize() -> void:
 
 func _layout() -> void:
 	var view := get_viewport_rect().size
-	var limit := floorf(minf(420 * _unit, view.x - 24 * _unit))
-	var pad := roundf(7 * _unit)
-	var gap := roundf(9 * _unit)
-	var key_width := ceilf(maxf(26 * _unit, _text_width(_key) + 12 * _unit))
+	var limit := floorf(minf(360 * _unit, view.x - 24 * _unit))
+	var pad := roundf(5 * _unit)
+	var gap := roundf(7 * _unit)
+	var key_width := ceilf(maxf(20 * _unit, _text_width(_key, _key.maximum_font_size) + 10 * _unit))
 	key_width = minf(key_width, floorf(limit * 0.5))
 	var inset := pad + key_width + gap
-	var width := minf(limit, inset + ceilf(_text_width(_title)) + 2 * pad)
-	_action.size = Vector2(width, roundf(36 * _unit))
+	var width := minf(limit, inset + ceilf(_text_width(_title, _title.get_theme_font_size("font_size"))) + 2 * pad)
+	_action.size = Vector2(width, roundf(28 * _unit))
 	_action.position.x = -roundf(width * 0.5)
 	_key.position = Vector2(pad, pad)
 	_key.size = Vector2(key_width, _action.size.y - 2 * pad - roundf(KEY_DEPTH * _unit))
@@ -207,9 +207,9 @@ func _layout() -> void:
 	_action.queue_redraw()
 
 
-func _text_width(label: Label) -> float:
+func _text_width(label: Label, font_size: int) -> float:
 	var font := label.get_theme_font("font")
-	return font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, _key.maximum_font_size).x
+	return font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x
 
 
 func _draw_plate() -> void:
