@@ -142,14 +142,20 @@ func _place(view: Vector2) -> void:
 	_pill.queue_redraw()
 
 
+static func arrow_polygon(rect_size: Vector2, dir: Vector2, unit: float) -> PackedVector2Array:
+	var center := rect_size * 0.5
+	var anchor := Vector2(
+		center.x + clampf(dir.x * 4.0, -1.0, 1.0) * center.x,
+		center.y + clampf(dir.y * 4.0, -1.0, 1.0) * center.y,
+	)
+	var edge := anchor + dir * (ARROW_GAP * unit)
+	var perp := Vector2(-dir.y, dir.x)
+	var tip := edge + dir * (ARROW_TIP * unit)
+	var base := edge - dir * (4.0 * unit)
+	var wing := perp * (7.5 * unit)
+	return PackedVector2Array([tip, base + wing, base - wing])
+
+
 func _draw_pill() -> void:
 	_pill.draw_style_box(_box, Rect2(Vector2.ZERO, _pill.size))
-	var center := _pill.size * 0.5
-	var flat_x := maxf(0.0, center.x - center.y)
-	var anchor := Vector2(center.x + clampf(direction.x * 4.0, -1.0, 1.0) * flat_x, center.y)
-	var edge := anchor + direction * (center.y + ARROW_GAP * _unit)
-	var perp := Vector2(-direction.y, direction.x)
-	var tip := edge + direction * (ARROW_TIP * _unit)
-	var base := edge - direction * (4.0 * _unit)
-	var wing := perp * (7.5 * _unit)
-	_pill.draw_colored_polygon(PackedVector2Array([tip, base + wing, base - wing]), _accent)
+	_pill.draw_colored_polygon(arrow_polygon(_pill.size, direction, _unit), _accent)
