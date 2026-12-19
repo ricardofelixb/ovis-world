@@ -84,6 +84,19 @@ func _identity(key: String, project: Array, row: Dictionary) -> Variant:
 	return [project, key]
 
 
+func _sort_key(key: String, project: Array, row: Dictionary) -> String:
+	var machine: String = project[0]
+	if machine.strip_edges().is_empty() or row.get("key", key) != key:
+		return key
+	if key.begins_with("selection:") or key.begins_with("term:"):
+		var pane: Variant = row.get("paneId")
+		if pane is String:
+			var pane_id := str(pane).strip_edges()
+			if not pane_id.is_empty():
+				return "pane:%s:%s" % [machine, pane_id]
+	return key
+
+
 func _save() -> void:
 	if _path.is_empty():
 		return
@@ -122,7 +135,9 @@ func reconcile(agents: Dictionary, hire := "", place := Vector2i.ZERO, machines 
 			connected[machine] = true
 	_leads.clear()
 	_helpers.clear()
-	var projects: Dictionary[String, Array] = {}
+	var leads: Array[String] = []
+	var unsorted: Dictionary[String, Array] = {}
+	var sort_keys: Dictionary[String, String] = {}
 	var keys := agents.keys()
 	keys.sort()
 	for key: String in keys:
@@ -133,10 +148,21 @@ func reconcile(agents: Dictionary, hire := "", place := Vector2i.ZERO, machines 
 		if key == lead:
 			var machine: Variant = row.get("machineId")
 			var workspace: Variant = row.get("workspaceId")
-			projects[key] = [machine if machine is String else "", workspace if workspace is String else ""]
+			var project: Array = [machine if machine is String else "", workspace if workspace is String else ""]
+			leads.append(key)
+			unsorted[key] = project
+			sort_keys[key] = _sort_key(key, project, row)
 		else:
 			var group: Array = _helpers.get_or_add(lead, [])
 			group.append(key)
+	leads.sort_custom(func(a: String, b: String) -> bool:
+		var sa: String = sort_keys[a]
+		var sb: String = sort_keys[b]
+		return sa < sb if sa != sb else a < b
+	)
+	var projects: Dictionary[String, Array] = {}
+	for key: String in leads:
+		projects[key] = unsorted[key]
 	var slot := _slot(place.x, place.y)
 	# A provisional key may have just left the roster. Never displace a
 	# surviving occupant, even if two identities report the same pane.
