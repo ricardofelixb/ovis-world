@@ -1,8 +1,6 @@
 extends Control
 
-const GOLD := Color("ffda92")
 const IVORY := Color("fff3d9")
-const INK := Color("09141cce")
 const RETICLE_GAP := 24.0
 const RISE := 7.0
 const KEY_DEPTH := 3.0
@@ -23,8 +21,6 @@ var _face := StyleBoxFlat.new()
 var _unit := 1.0
 var _target := ""
 var _code := KEY_NONE
-var _focus := 0.0
-var _from_focus := 0.0
 var _progress := 1.0
 var _duration := 0.0
 var _lift := 0.0
@@ -88,7 +84,7 @@ func aim(roaming: bool, action: String, code: Key, still: bool) -> void:
 			hide()
 			_action.hide()
 			_target = ""
-			_focus = 0.0
+			_progress = 1.0
 			set_process(false)
 		return
 	if not visible:
@@ -106,14 +102,16 @@ func _transition(action: String, code: Key, still: bool) -> void:
 	_target = action
 	_code = code
 	_action.visible = not action.is_empty()
-	if _action.visible:
-		_key.text = OS.get_keycode_string(code)
-		_action.text = _key.text + " · " + action
-		_title.text = action.replace("\n", " ").replace("\r", " ").replace("\t", " ")
-		_layout()
-	_from_focus = _focus
+	if not _action.visible:
+		_progress = 1.0
+		set_process(false)
+		return
+	_key.text = OS.get_keycode_string(code)
+	_action.text = _key.text + " · " + action
+	_title.text = action.replace("\n", " ").replace("\r", " ").replace("\t", " ")
+	_layout()
 	_lift = 3.0 if changing else RISE
-	_duration = 0.12 if changing or action.is_empty() else 0.18
+	_duration = 0.12 if changing else 0.18
 	_set_progress(1.0 if still else 0.0)
 
 
@@ -124,13 +122,11 @@ func _process(delta: float) -> void:
 func _set_progress(value: float) -> void:
 	_progress = value
 	set_process(value < 1.0)
-	var remaining := pow(1.0 - value, 3)
-	_focus = lerpf(float(_action.visible), _from_focus, remaining)
 	if _action.visible:
+		var remaining := pow(1.0 - value, 3)
 		var offset := roundf((RETICLE_GAP + _lift * remaining) * _unit)
 		_action.position.y = -offset - _action.size.y if _above else offset
 		_action.modulate.a = 1.0 - 0.1 * _lift * remaining
-	queue_redraw()
 
 
 func _resize() -> void:
@@ -148,7 +144,6 @@ func _resize() -> void:
 	if _action.visible:
 		_layout()
 		_set_progress(_progress)
-	queue_redraw()
 
 
 func _layout() -> void:
@@ -180,14 +175,3 @@ func _draw_plate() -> void:
 	var cap := _key.get_rect()
 	_action.draw_style_box(_rim, cap.grow_side(SIDE_BOTTOM, roundf(KEY_DEPTH * _unit)))
 	_action.draw_style_box(_face, cap)
-
-
-func _draw() -> void:
-	draw_circle(Vector2.ZERO, 3.4 * _unit, INK, true, -1, true)
-	draw_circle(Vector2.ZERO, 2.1 * _unit, IVORY, true, -1, true)
-	if _focus > 0:
-		var radius := lerpf(14.0, 8.0, _focus) * _unit
-		for side in 2:
-			var angle := side * PI
-			draw_arc(Vector2.ZERO, radius, angle - 1.28, angle + 1.28, 24, Color(INK, 0.65 * _focus), 3 * _unit, true)
-			draw_arc(Vector2.ZERO, radius, angle - 1.28, angle + 1.28, 24, Color(GOLD, _focus), 1.35 * _unit, true)
