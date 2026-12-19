@@ -46,6 +46,7 @@ class Floor:
 	var part := ""
 	var machine_id := ""
 	var can_drive := false
+	var waiting := 0 # Lead desks asking for input.
 
 	func _init(name: String, labels: PackedStringArray, drive := false) -> void:
 		machine = name
@@ -68,6 +69,8 @@ var needs_you := 0
 var board := Board.new()
 var rack := preload("helper_rack.gd").new()
 var stale := false
+# Desk range follows this eye, not an overview camera peeking from above.
+var range_eye: Camera3D
 var _next_age := 0
 var _helpers := 0
 var _session: SessionState
@@ -360,6 +363,11 @@ func _labels() -> void:
 			labels.append(_room_label(number, i * Seating.ROOM + 1))
 		var entry := Floor.new(machine if machine else "Machine", labels, can_drive_machine(owner))
 		entry.machine_id = owner
+		for n in range(1, Seating.DESKS + 1):
+			var key := seating.occupant(number, n)
+			var lead: Dictionary = _session.mirror.agents.get(key, {})
+			if lead and Board.Team.new(lead, seating.helpers(key), _session.mirror.agents).priority == Board.Team.Priority.INPUT:
+				entry.waiting += 1
 		floors.append(entry)
 		var group: Array = by_owner.get_or_add(owner, [])
 		group.append(entry)
@@ -431,7 +439,7 @@ func _process(delta: float) -> void:
 
 
 func _in_range(key: String) -> bool:
-	var camera := get_viewport().get_camera_3d()
+	var camera := range_eye if is_instance_valid(range_eye) else get_viewport().get_camera_3d()
 	var desk := desk_for_agent(key)
 	return not stale and camera and desk and camera.global_position.distance_to(desk.global_position) <= 8.0
 

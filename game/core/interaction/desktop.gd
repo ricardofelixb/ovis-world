@@ -31,6 +31,7 @@ var _board: Board
 const Binder = preload("res://core/presentation/desk_binder.gd")
 var picker := preload("res://core/arrival/floor_picker.gd").new()
 var palette := preload("agent_palette.gd").new()
+var overview := preload("office_overview.gd").new()
 var _binder: Binder
 var _people: Dictionary[String, Target] = {}
 var _vacancies: Dictionary[int, Target] = {}
@@ -85,6 +86,8 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	feedback.setup(_prefs)
 	_card.visibility_changed.connect(func() -> void:
 		# Settings pause routes, but discard manual momentum.
+		if _card.visible:
+			_close_overview()
 		if _card.visible and not walk.moving:
 			_interrupt_visit()
 			walk.stop()
@@ -158,6 +161,10 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 		for action: String in ["forward", "back", "left", "right"]:
 			Input.action_release(action)
 		_sync_cursor())
+	add_child(overview)
+	overview.visibility_changed.connect(_sync_cursor)
+	overview.cancelled.connect(_close_overview)
+	overview.desk_chosen.connect(_overview_desk)
 	var panel := room.get_node("lift_panel") as Node3D
 	_lift_panel = _target("Choose floor", panel.global_position, Vector3(.44, .77, .16), panel.to_global(Vector3.BACK * 1.2) * Vector3(1, 0, 1))
 	_lift_panel.tabbable = false
@@ -206,6 +213,52 @@ func _open_floors() -> void:
 func _open_agents() -> void:
 	_pause_for_menu()
 	palette.open(_session.mirror.agents, _binder.seating, _binder.floors, _binder.stale, _session.reduced_motion)
+
+
+func _open_overview() -> void:
+	if _binder.stations.is_empty() or picker.visible or palette.visible:
+		return
+	_pause_for_menu()
+	if walk.seated:
+		terminal.suspend(true)
+	else:
+		_cancel()
+		pointer.select(null)
+	overview.open(_binder, walk.eye)
+
+
+# Cancel keeps an untouched seat; after a floor flip it returns there standing.
+func _close_overview() -> void:
+	if not overview.visible:
+		return
+	overview.close()
+	terminal.suspend(caption != null and caption.visible)
+	if overview.flipped:
+		_cancel()
+		if overview.origin <= _binder.floors.size() and overview.origin != _binder.current_floor:
+			_binder.travel(overview.origin)
+			_announce_floor()
+
+
+func _overview_desk(number: int) -> void:
+	overview.close()
+	terminal.suspend(caption != null and caption.visible)
+	var key := _binder.stations[number - 1].key
+	var vacancy: Target = _vacancies.get(number)
+	if not key.is_empty():
+		_jump_to(key)
+	elif vacancy:
+		_fade_to(vacancy)
+
+
+func _fade_to(target: Target) -> void:
+	lift.cancel_restore()
+	_cancel()
+	walk.stop()
+	pointer.select(target)
+	_goal = target
+	_aim = target
+	_fade.start(_session.reduced_motion)
 
 
 func _on_picker_cancelled() -> void:
@@ -364,6 +417,7 @@ func _apply() -> void:
 
 
 func _exit_tree() -> void:
+	overview.close()
 	pointer.select(null)
 	if _captured:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -401,7 +455,7 @@ func advance(delta: float) -> void:
 		_fade.advance(delta)
 		_sync_cursor()
 		return
-	if _card.visible or picker.visible or palette.visible or not _session.has_input_focus:
+	if _card.visible or picker.visible or palette.visible or overview.visible or not _session.has_input_focus:
 		indicator.refresh(false)
 		return
 	if hire.visible or dismiss.visible:
@@ -646,7 +700,7 @@ func _on_dismissed(agent_key: String) -> void:
 func _sync_cursor(dwell := 0.0) -> void:
 	if not is_inside_tree():
 		return
-	var roam := _session.has_input_focus and lift.done and not _ride.visible and walk.standing and not _card.visible and not hire.visible and not dismiss.visible and not picker.visible and not palette.visible and not pointer.active
+	var roam := _session.has_input_focus and lift.done and not _ride.visible and walk.standing and not _card.visible and not hire.visible and not dismiss.visible and not picker.visible and not palette.visible and not overview.visible and not pointer.active
 	# Embedded views have their own pointer, never lock the host window.
 	var capture := roam and get_viewport() == get_window() and get_window().has_focus()
 	if capture != _captured:
@@ -669,6 +723,7 @@ func _notification(what: int) -> void:
 	if what not in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		return
 	_drag = false
+	_close_overview()
 	if palette.visible:
 		palette.close()
 	if walk.seated:
@@ -712,6 +767,13 @@ func _handle(event: InputEvent) -> bool:
 	# A grant may already be live while the destination is still obscured.
 	if _fade.visible and not (back or settings):
 		return true
+	# The overview owns every event so nothing reaches the seated terminal.
+	if overview.visible:
+		if settings:
+			_card.show()
+		else:
+			overview.handle(event)
+		return true
 	if picker.handle(event):
 		return true
 	if palette.visible:
@@ -731,6 +793,10 @@ func _handle(event: InputEvent) -> bool:
 	if lift.done and event.is_action_pressed("agents_menu", true, true):
 		if not event.is_echo():
 			_open_agents()
+		return true
+	if lift.done and event.is_action_pressed("overview_menu", true, true):
+		if not event.is_echo():
+			_open_overview()
 		return true
 	if walk.seated and caption and caption.visible:
 		if caption.handle(event):
@@ -795,13 +861,7 @@ func _handle(event: InputEvent) -> bool:
 			var target := _action_target()
 			if interact and target and not target.cycle_team.is_valid() \
 				and (not target.identity.is_empty() or target in [_rows, _panel, _lift_panel]):
-				lift.cancel_restore()
-				_cancel()
-				walk.stop()
-				pointer.select(target)
-				_goal = target
-				_aim = target
-				_fade.start(_session.reduced_motion)
+				_fade_to(target)
 			else:
 				pointer.select(target)
 				pointer.activate()
