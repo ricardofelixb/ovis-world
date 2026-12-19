@@ -33,9 +33,11 @@ async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, 
   })])] }).model;
   const agent_key = Object.keys(world.agents)[0]!;
   const states: unknown[] = [], enters: NativeEnter[] = [], pictures: string[] = [];
+  const grids: unknown[] = [];
   const terminal = focusedTerminal({ url: host.url, fetchImpl }, m => {
     if (m.type === "terminal.state") states.push(m);
     else pictures.push(m.type);
+    if (m.type === "desk.terminal.grid") grids.push(m);
   }, () => false);
   terminal.onEnter = event => enters.push(event);
   const id = () => terminal.inputId(agent_key);
@@ -54,7 +56,7 @@ async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, 
   const writes = () => host.log.frames.filter(f => ["input", "keys", "insert"].includes(f.type));
   const roles = () => host.log.frames.filter(f => f.type === "role").map(f => f.mode);
   terminal(world, agent_key);
-  return { ...host, states, enters, pictures, terminal, world, agent_key, begin, end, key, wheel, resize, insert, writes, roles, id,
+  return { ...host, states, enters, pictures, grids, terminal, world, agent_key, begin, end, key, wheel, resize, insert, writes, roles, id,
     async [Symbol.asyncDispose]() { terminal(world, null); await host.close(); } };
 }
 
@@ -623,7 +625,9 @@ test("terminal.resize applies pending handshake resize once ready, deduplicates,
 test("terminal.resize ignores fixed panes, helpers, non-drivable machines, and sends release-size on focus loss", async () => {
   await using fixed = await setup({ geometry: { cols: 90, rows: 30, fixed: true } });
   fixed.begin();
+  fixed.resize(120, 40);
   await until(() => !!fixed.id());
+  expect(fixed.grids[0]).toMatchObject({ cols: 90, rows: 30, fixed: true });
   fixed.resize(140, 44);
   await Bun.sleep(25);
   fixed.end();
@@ -633,6 +637,7 @@ test("terminal.resize ignores fixed panes, helpers, non-drivable machines, and s
   await using h = await setup({ geometry: { cols: 80, rows: 24 } });
   h.begin();
   await until(() => !!h.id());
+  expect(h.grids[0]).not.toHaveProperty("fixed");
   // Matching current live grid skips redundant resize and does not emit release-size.
   h.resize(80, 24);
   await Bun.sleep(20);

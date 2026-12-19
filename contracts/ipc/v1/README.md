@@ -42,6 +42,8 @@ Each `terminal.key` names the agent and current grant. Send a named key or a Ctr
 
 Each `terminal.wheel` names the agent and current grant with a non-zero `delta` in `[-20, 20]`, 0-based `col`/`row`, and modifier booleans. When the focused TUI advertises `mouse` or `alternate` on `desk.terminal.grid`/`desk.terminal.rows`, the companion encodes native mouse wheel or alternate-scroll input; otherwise it falls back to local scrollback.
 
+`desk.terminal.grid` carries optional `fixed: true` when the host reports fixed pane geometry. Without it, a drivable overlay uses its requested display pitch even when the incoming grid has different dimensions. The companion sends a new full grid when fixed sizing changes, even if the dimensions stay the same. This field is for display only; the companion still verifies input and never forwards resize requests to a fixed pane.
+
 At recording start send `voice.begin` with `agent_key`, `input_id` and a fresh uint32 `clip_id`. Send one binary `voice.clip` with that stream ID, sequence 0, format 1 and up to 60 seconds of mono 16 kHz PCM16 WAV, or `voice.cancel`. No transcript frame is returned. Empty `voice.end.error` confirms insertion, not submission. On failure inspect the terminal, never retry automatically. See [examples](golden.json) and [terminal safety](../../../docs/live-desk.md#native-input).
 
 ## Link state

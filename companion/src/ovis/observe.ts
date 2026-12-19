@@ -8,7 +8,7 @@ interface Peer {
 }
 
 interface Screen {
-  geometry(cols: number, rows: number): void;
+  geometry(cols: number, rows: number, fixed?: boolean): void;
   parse(data: string): void;
   clear(message?: string): void;
 }
@@ -75,7 +75,7 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
                 // An explicit fit grant is controller-only even after a role ack.
                 if (frame.windows_fit && frame.fixed === false) return unavailable();
                 clearTimeout(timer);
-                screen.geometry(frame.cols, frame.rows);
+                screen.geometry(frame.cols, frame.rows, frame.fixed);
                 sized = true;
                 break;
               case "pty-data": {

@@ -69,7 +69,7 @@ func test_long_lines_fit_through_the_last_column_inside_the_bezel() -> void:
 			check(is_equal_approx(pitch, 1.0 / 58) and view.cell_size.x == 11, "retain dense monitor pitch and raster")
 		if grid == Vector2i(94, 76):
 			check(view.cell_size.x >= 15 and view.size.x <= 4096, "resolve narrow glyphs within a 4K texture, got %s px" % view.cell_size)
-		check(view.size.x <= 8192 and view.size.y <= 4608, "%s bounds the full retained texture: %s" % [grid, view.size])
+		check(view.size.x <= 5120 and view.size.y <= 2880, "%s bounds the full retained texture: %s" % [grid, view.size])
 		check(Rect2(Vector2.ZERO, view.size).grow(0.01).encloses(Rect2(start, extent)), "%s samples only retained pixels" % grid)
 		check(is_equal_approx(extent.aspect(), 16.0 / 9) and view.cell_size.y == 2 * view.cell_size.x, "undistorted monospace")
 		if grid.y * view.cell_size.y > extent.y + 0.01:
@@ -304,6 +304,51 @@ func test_stationary_cursor_does_not_trigger_extra_redraws() -> void:
 	view.receive({"v":1, "type":"desk.terminal.rows", "seq":6, "cols":20,
 		"rows":[{"index":0, "runs":[[0, "done"]]}], "cursor":{"visible":false, "x":1, "y":1, "style":"block"}})
 	check(view._lines[2].redraws == row2_before + 2, "hidden cursor stays quiet")
+	view.free()
+
+
+func _text_grid(seq: int, rows: int, text: String) -> Dictionary:
+	var runs := []
+	for y in rows:
+		runs.append([[0, "%s %d" % [text, y]]])
+	return {"v":1, "type":"desk.terminal.grid", "seq":seq, "cols":20, "rows":rows, "runs":runs,
+		"cursor":{"visible":true, "x":0, "y":rows - 1}}
+
+
+func test_grid_frames_reuse_line_nodes_and_free_only_excess_rows() -> void:
+	const View = preload("res://core/terminal/terminal_view.gd")
+	var tree := Engine.get_main_loop() as SceneTree
+	var view := View.new()
+	tree.root.add_child(view)
+	view.receive(_text_grid(1, 6, "first"))
+	var original: Array[View.Line] = view._lines.duplicate()
+	view.receive(_text_grid(2, 6, "second"))
+	var same := true
+	for y in 6:
+		if view._lines[y] != original[y]:
+			same = false
+	check(same, "same-size grid reuses every Line node")
+	var caret_y: int = view._lines[5].caret.get("y", -1)
+	check(view._lines[0].data.tx_s[0] == "second" and caret_y == 5,
+		"reused rows take the new content and caret")
+	check(view._lines[4].caret.is_empty(), "reused rows drop stale carets")
+	view.receive(_text_grid(3, 9, "taller"))
+	check(view._lines.size() == 9 and view._lines[0] == original[0] and view._lines[5] == original[5],
+		"taller grid keeps existing rows and allocates only the extras")
+	var last_y: int = view._lines[8].caret.get("y", -1)
+	check(view._lines[5].caret.is_empty() and last_y == 8, "caret moves to the new last row")
+	var extra: Node = view._lines[8]
+	view.receive(_text_grid(4, 3, "shorter"))
+	check(view._lines.size() == 3 and view._lines[2] == original[2], "shorter grid keeps leading rows")
+	var freed_original: Node = original[5]
+	check(not is_instance_valid(extra) and not is_instance_valid(freed_original), "shorter grid frees excess rows")
+	var children := 0
+	for child in view.get_children():
+		if child is View.Line:
+			children += 1
+	check(children == 3, "only live rows stay in the viewport: %d" % children)
+	view.clear()
+	check(view._lines.is_empty(), "clear still frees all rows")
 	view.free()
 
 

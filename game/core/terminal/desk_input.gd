@@ -170,6 +170,8 @@ func begin() -> void:
 	_owner = key
 	notice.hide()
 	_session.link.send({"v":1, "type":"terminal.begin", "agent_key":key})
+	# The companion queues this until the grant is verified, saving a roundtrip.
+	_request_resize(true)
 
 
 func close() -> void:
@@ -209,13 +211,18 @@ func _active_target_grid() -> Vector2i:
 
 
 func _can_resize() -> bool:
-	return not _owner.is_empty() and not _id.is_empty() \
-		and _owner == _session.focused_agent_key and not _target().is_empty()
+	return not _owner.is_empty() and _owner == _session.focused_agent_key and not _target().is_empty()
 
 
 func _request_resize(immediate := false) -> void:
 	if not _can_resize():
 		return
+	# The wire resize is debounced; the overlay pitch is not.
+	var target := _active_target_grid()
+	if screen.visible:
+		screen.set_requested_grid(target)
+	elif seated_panel.is_active():
+		seated_panel.set_requested_grid(target)
 	if immediate:
 		_flush_resize()
 	else:
@@ -227,13 +234,7 @@ func _flush_resize() -> void:
 	if not _can_resize():
 		return
 	var target := _active_target_grid()
-	if target == Vector2i.ZERO:
-		return
-	if screen.visible:
-		screen.set_requested_grid(target)
-	elif seated_panel.is_active():
-		seated_panel.set_requested_grid(target)
-	if target == _last_sent_size:
+	if target == Vector2i.ZERO or target == _last_sent_size:
 		return
 	_last_sent_size = target
 	_session.link.send({"v":1, "type":"terminal.resize", "agent_key":_owner, "cols":target.x, "rows":target.y})

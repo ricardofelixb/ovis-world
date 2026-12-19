@@ -10,9 +10,9 @@ const HEIGHT_RATIO := 0.92
 const BEZEL := 12.0
 const DISMISS_SIZE := 22.0
 const DISMISS_INSET := 5.0
-const OPEN_SECONDS := 0.30
-const FOLD_SECONDS := 0.26
-const REDUCED_SECONDS := 0.12
+const OPEN_SECONDS := 0.16
+const FOLD_SECONDS := 0.14
+const REDUCED_SECONDS := 0.07
 const SCRIM_ALPHA := 0.78
 const FALLBACK_SCALE := 0.92
 const SCRIM_COLOR := Color(0.01, 0.03, 0.05, 1.0)
@@ -45,6 +45,8 @@ var _panel_alpha := 0.0
 var _fold_snapshot: ImageTexture
 var _fold_paper := View.PAPER
 var _fold_content_uv := Rect2(Vector2.ZERO, Vector2.ONE)
+# Texture regions of the frozen view (body, then an optional footer).
+var _fold_regions: Array[Rect2] = []
 
 
 func setup(view: View, font_size: int) -> void:
@@ -71,7 +73,7 @@ func panel_alpha() -> float:
 
 
 func has_snapshot() -> bool:
-	return _fold_snapshot != null
+	return _fold_snapshot != null or not _fold_regions.is_empty()
 
 
 func _viewport_size() -> Vector2:
@@ -139,7 +141,7 @@ func clear_hover() -> void:
 
 func open_from_monitor(reduced_motion: bool) -> void:
 	clear_hover()
-	_fold_snapshot = null
+	_release_fold()
 	_overlay = View.Crop.new()
 	_fit = false
 	_unfit = false
@@ -171,7 +173,7 @@ func fold_to_monitor(reduced_motion: bool) -> void:
 	if _state == State.CLOSED or _state == State.FOLDING:
 		return
 	if _fold_snapshot == null:
-		_capture_snapshot()
+		_freeze_view()
 	elif _view:
 		_fold_paper = _view.paper
 	_from_rect = _current_rect if _current_rect.has_area() else target_rect()
@@ -190,7 +192,7 @@ func fold_to_monitor(reduced_motion: bool) -> void:
 
 
 func close() -> void:
-	_fold_snapshot = null
+	_release_fold()
 	super.close()
 	_state = State.CLOSED
 	_yielded = false
@@ -242,13 +244,11 @@ func content_area() -> Vector2:
 	return _inner_rect(target_rect()).size
 
 
-func _can_auto_fit(area: Vector2) -> bool:
-	if _adopted_requested_grid(area):
-		return true
+func _auto_fit_unrequested_grid(area: Vector2) -> bool:
 	if not _view or _view.grid_size == Vector2i.ZERO or area.x <= 0.0 or area.y <= 0.0:
 		return false
 	var grid := _view.grid_size
-	var fit_cw := minf(area.x / (grid.x + 2), area.y / (grid.y * 2))
+	var fit_cw := fit_cell_width(area, grid)
 	if fit_cw < MIN_FIT_CELL_WIDTH:
 		return false
 	var min_rows := mini(grid.y, View.MAX_FOOTER_ROWS + 1)
@@ -291,13 +291,15 @@ func handle(event: InputEvent) -> bool:
 
 
 func refresh() -> void:
+	if _state == State.FOLDING and not _fold_regions.is_empty() and not _view.is_fold_frozen():
+		# New content took the frozen texture back.
+		close()
+		return
 	if not is_active() or not _view:
 		return
 	if _state == State.OPEN or (_state == State.OPENING and _reduced):
 		_current_rect = target_rect()
-	var area := content_area()
-	var use_fit := _fit or (_zoom == 0 and not _unfit and _can_auto_fit(area))
-	cell_width = layout_crop(_view, _overlay, area, use_fit, _zoom)
+	_layout_overlay()
 	if _has_pointer and visible:
 		track_hover(_pointer_pos)
 	if visible:
@@ -351,25 +353,33 @@ func advance(delta: float) -> void:
 			queue_redraw()
 
 
-func _capture_snapshot() -> void:
-	_fold_snapshot = null
+# Draw the view's own GPU texture while folding. Reading it back to the CPU
+# stalls the pipeline on every exit.
+func _freeze_view() -> void:
+	_release_fold()
 	if not _view:
 		return
 	_fold_paper = _view.paper
-	if _view.grid_size == Vector2i.ZERO or _overlay.window.size == Vector2i.ZERO or DisplayServer.get_name() == "headless":
+	var regions := _crop_regions()
+	if regions.is_empty():
 		return
-	var tex := _view.get_texture()
-	var image := tex.get_image() if tex else null
-	if image and not image.is_empty():
-		capture_snapshot_from_image(image)
+	_view.freeze_for_fold()
+	if _view.is_fold_frozen():
+		_fold_regions = regions
 
 
-func capture_snapshot_from_image(image: Image) -> void:
+func _release_fold() -> void:
 	_fold_snapshot = null
-	if not image or image.is_empty() or not _view or _view.grid_size == Vector2i.ZERO or _overlay.window.size == Vector2i.ZERO:
-		return
-	_fold_paper = _view.paper
-	var bounds := Rect2i(Vector2i.ZERO, image.get_size())
+	_fold_regions.clear()
+	if _view:
+		_view.release_fold()
+
+
+# The crop's body and footer texture regions, and where they sit in the panel.
+func _crop_regions() -> Array[Rect2]:
+	var regions: Array[Rect2] = []
+	if not _view or _view.grid_size == Vector2i.ZERO or _overlay.window.size == Vector2i.ZERO:
+		return regions
 	var src := source_rect(_view, _overlay)
 	var inner := _inner_rect(target_rect())
 	if cell_width > 0.0 and inner.has_area() and _view.cell_size.x > 0:
@@ -378,20 +388,38 @@ func capture_snapshot_from_image(image: Image) -> void:
 	else:
 		_fold_content_uv = Rect2(Vector2.ZERO, Vector2.ONE)
 	if _overlay.footer_rows > 0:
-		var fh := _overlay.footer_rows * _view.cell_size.y
+		var fh := float(_overlay.footer_rows * _view.cell_size.y)
 		var foot_y := src.end.y - fh + (_view.grid_size.y - _overlay.window.end.y) * _view.cell_size.y
-		var b_rect := Rect2i(src.position.floor(), Vector2(src.size.x, src.size.y - fh).ceil()).intersection(bounds)
-		var f_rect := Rect2i(Vector2(src.position.x, foot_y).floor(), Vector2(src.size.x, fh).ceil()).intersection(bounds)
-		if b_rect.has_area() and f_rect.has_area():
-			var composed := Image.create_empty(maxi(b_rect.size.x, f_rect.size.x),
-				b_rect.size.y + f_rect.size.y, false, image.get_format())
-			composed.blit_rect(image, b_rect, Vector2i.ZERO)
-			composed.blit_rect(image, f_rect, Vector2i(0, b_rect.size.y))
-			_fold_snapshot = ImageTexture.create_from_image(composed)
+		regions.append(Rect2(src.position, Vector2(src.size.x, src.size.y - fh)))
+		regions.append(Rect2(Vector2(src.position.x, foot_y), Vector2(src.size.x, fh)))
 	else:
-		var region := Rect2i(src.position.floor(), src.size.ceil()).intersection(bounds)
-		if region.has_area():
-			_fold_snapshot = ImageTexture.create_from_image(image.get_region(region))
+		regions.append(src)
+	return regions
+
+
+func capture_snapshot_from_image(image: Image) -> void:
+	_fold_snapshot = null
+	if not image or image.is_empty():
+		return
+	var regions := _crop_regions()
+	if regions.is_empty():
+		return
+	_fold_paper = _view.paper
+	var bounds := Rect2i(Vector2i.ZERO, image.get_size())
+	var parts: Array[Rect2i] = []
+	for region in regions:
+		var part := Rect2i(region.position.floor(), region.size.ceil()).intersection(bounds)
+		if not part.has_area():
+			return
+		parts.append(part)
+	if parts.size() == 1:
+		_fold_snapshot = ImageTexture.create_from_image(image.get_region(parts[0]))
+		return
+	var composed := Image.create_empty(maxi(parts[0].size.x, parts[1].size.x),
+		parts[0].size.y + parts[1].size.y, false, image.get_format())
+	composed.blit_rect(image, parts[0], Vector2i.ZERO)
+	composed.blit_rect(image, parts[1], Vector2i(0, parts[0].size.y))
+	_fold_snapshot = ImageTexture.create_from_image(composed)
 
 
 func _draw() -> void:
@@ -409,10 +437,20 @@ func _draw() -> void:
 	var inner := _inner_rect(_current_rect)
 	var tint := Color(1.0, 1.0, 1.0, _panel_alpha)
 	if _state == State.FOLDING:
+		var snap_rect := Rect2(inner.position + inner.size * _fold_content_uv.position,
+			inner.size * _fold_content_uv.size)
 		if _fold_snapshot:
-			var snap_rect := Rect2(inner.position + inner.size * _fold_content_uv.position,
-				inner.size * _fold_content_uv.size)
 			draw_texture_rect(_fold_snapshot, snap_rect, false, tint)
+		elif not _fold_regions.is_empty() and _view:
+			var tex := _view.get_texture()
+			var total := 0.0
+			for region in _fold_regions:
+				total += region.size.y
+			var dest := Rect2(snap_rect.position, Vector2(snap_rect.size.x, 0.0))
+			for region in _fold_regions:
+				dest.size.y = snap_rect.size.y * region.size.y / maxf(total, 1.0)
+				draw_texture_rect_region(tex, dest, region, tint)
+				dest.position.y = dest.end.y
 		return
 	if not _view:
 		return
@@ -453,5 +491,5 @@ static func _scaled_center(rect: Rect2, factor: float) -> Rect2:
 
 
 func _exit_tree() -> void:
-	_fold_snapshot = null
+	_release_fold()
 	super._exit_tree()

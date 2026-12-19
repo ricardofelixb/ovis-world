@@ -615,7 +615,9 @@ func test_fullscreen_uses_the_same_grid_and_esc_restores_control() -> void:
 	_open_fullscreen()
 	var screen := desk.screen
 	check(screen.visible and screen.window.end == Vector2i(200, 120), "follow bottom prompt")
-	check(screen.window.size.x == 200 and screen.window.size.y < 60, "fill width")
+	var columns := screen.desired_grid(session.comfort.number("terminal_font_size")).x
+	check(screen.window.size.x == mini(columns, 200) and screen.window.size.y < 60,
+		"crop the unresized grid to the requested width")
 	_key(KEY_PAGEUP, "", true)
 	check(screen.window.position.y < 20, "pan local rows first")
 	_key(KEY_0, "", false, true)
@@ -628,7 +630,7 @@ func test_fullscreen_uses_the_same_grid_and_esc_restores_control() -> void:
 	_key(KEY_0, "", false, true)
 	screen.size = Vector2(1280, 720)
 	view.receive({"type":"desk.terminal.rows", "seq":2, "rows":[], "cursor":{"visible":false}})
-	check(screen.window.end == Vector2i(200, 120), "hidden cursor follows latest")
+	check(screen.window.end.y == 120, "hidden cursor follows latest")
 	wheel.ctrl_pressed = true
 	desk.handle(wheel)
 	check(screen.window.size.x < 200, "zoom")
@@ -918,11 +920,12 @@ func test_seated_panel_click_resume_margin_stand_fold_and_blur() -> void:
 	check(desk.handle(click), "margin click is handled")
 	check(stand_calls[0] == 1 and peer.frames.is_empty(), "margin click requests stand without begin()")
 
-	# Clicking inside panel when _owner is empty calls begin() cleanly.
+	# Clicking inside panel when _owner is empty calls begin() and queues resize cleanly.
 	click.position = panel.target_rect().get_center()
 	check(desk.handle(click), "inside panel click is handled")
-	check(stand_calls[0] == 1 and peer.frames.size() == 1 and str(peer.frames[0].type) == "terminal.begin",
-		"clicking inside seated_panel resumes input")
+	check(stand_calls[0] == 1 and peer.frames.size() == 2 and str(peer.frames[0].type) == "terminal.begin"
+		and str(peer.frames[1].type) == "terminal.resize",
+		"clicking inside seated_panel resumes input and sends immediate resize")
 	_ready_input()
 
 	# Fold preserves animation across paired session.depart(), then finishes and frees snapshot.
@@ -1076,8 +1079,12 @@ func test_wheel_routes_to_terminal_wheel_when_tui_tracks_mouse_or_alternate_and_
 	wheel.pressed = true
 	wheel.alt_pressed = false
 
-	# F11 uses screen.cell_at coordinates and does not locally pan.
+	# F11 uses the requested pitch on its first paint, without waiting for the wire debounce.
 	_open_fullscreen()
+	var area := desk.screen.content_area()
+	var wanted := desk.screen.desired_grid(session.comfort.number("terminal_font_size"))
+	var wanted_cw := minf(area.x / (wanted.x + 2), area.y / (wanted.y * 2))
+	check(is_equal_approx(desk.screen.cell_width, wanted_cw), "F11 uses the requested pitch before sending resize")
 	var f11_top := desk.screen.window.position.y
 	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
 	wheel.position = Vector2(960, 500)
@@ -1132,18 +1139,22 @@ func test_seated_resize_signals_on_ready_font_change_and_viewport_resize() -> vo
 	session.comfort.change("terminal_font_size", 16)
 	peer.frames.clear()
 
-	# Opening seated panel and beginning before ready must not send terminal.resize.
+	# Opening seated panel and beginning sends terminal.resize immediately behind terminal.begin
+	# so companion queues pendingResize before grant() completes.
 	desk.open_seated(true)
 	panel.advance(0.2)
 	desk.begin()
-	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "terminal.begin", "no resize before terminal.state ready")
-
-	# Becoming ready sends terminal.resize for the seated panel at the configured font size.
-	_ready_input("resize-lease")
 	var expected_16 := panel.desired_grid(16)
-	check(peer.frames.size() == 2 and str(peer.frames[1].type) == "terminal.resize", "ready sends terminal.resize")
-	check(str(peer.frames[1].agent_key) == "a" and str(peer.frames[1].cols) == str(expected_16.x) and str(peer.frames[1].rows) == str(expected_16.y),
-		"ready resize matches 16px target grid: %s" % peer.frames[1])
+	check(peer.frames.size() == 2 and str(peer.frames[0].type) == "terminal.begin"
+		and str(peer.frames[1].type) == "terminal.resize",
+		"begin sends terminal.resize immediately behind terminal.begin: %s" % [peer.frames])
+	check(str(peer.frames[1].agent_key) == "a" and str(peer.frames[1].cols) == str(expected_16.x)
+		and str(peer.frames[1].rows) == str(expected_16.y),
+		"immediate begin resize matches 16px target grid: %s" % peer.frames[1])
+
+	# Becoming ready deduplicates unchanged resize without sending a duplicate frame.
+	_ready_input("resize-lease")
+	check(peer.frames.size() == 2, "ready deduplicates already-sent terminal.resize")
 
 	# Changing terminal_font_size while seated & ready sends updated terminal.resize immediately.
 	peer.frames.clear()
@@ -1174,15 +1185,22 @@ func test_seated_resize_signals_on_ready_font_change_and_viewport_resize() -> vo
 	desk._resize_timer.timeout.emit()
 	check(peer.frames.is_empty(), "identical target grid is deduplicated")
 
-	# Standing up clears last sent size so re-sitting sends resize again.
+	# Standing up clears last sent size so re-sitting sends resize immediately again,
+	# and a panel resize during handshake before ready sends the updated target once ready arrives.
 	desk.fold_seated(true)
 	panel.close()
 	peer.frames.clear()
 	desk.open_seated(true)
 	panel.advance(0.2)
 	desk.begin()
+	check(peer.frames.size() == 2 and str(peer.frames[0].type) == "terminal.begin"
+		and str(peer.frames[1].type) == "terminal.resize", "re-sit sends fresh terminal.resize immediately")
+	panel.size = Vector2(1920, 1080)
 	_ready_input("resize-lease-2")
-	check(peer.frames.size() == 2 and str(peer.frames[1].type) == "terminal.resize", "re-sit sends fresh terminal.resize")
+	var expected_1080 := panel.desired_grid(24)
+	check(peer.frames.size() == 3 and str(peer.frames[2].type) == "terminal.resize"
+		and str(peer.frames[2].cols) == str(expected_1080.x) and str(peer.frames[2].rows) == str(expected_1080.y),
+		"ready re-checks and sends updated size if panel changed during handshake: %s" % [peer.frames])
 	session.free()
 	DirAccess.remove_absolute(cfg_path)
 

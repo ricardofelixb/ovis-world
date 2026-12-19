@@ -61,6 +61,27 @@ test("Ghostty resolves split VT, colours, wide graphemes, cursor-only moves and 
   screen.clear();
 });
 
+test("a geometry frame can change fixed sizing without changing dimensions", async () => {
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("desk", m => frames.push(m));
+  try {
+    screen.geometry(80, 24);
+    screen.parse("prompt> ");
+    await Bun.sleep(55);
+    screen.geometry(80, 24, true);
+    await Bun.sleep(55);
+    expect(frames).toHaveLength(2);
+    expect(frames.at(-1)).toMatchObject({ type: "desk.terminal.grid", cols: 80, rows: 24, fixed: true });
+    screen.geometry(80, 24);
+    await Bun.sleep(55);
+    expect(frames).toHaveLength(3);
+    expect(frames.at(-1)).toMatchObject({ type: "desk.terminal.grid", cols: 80, rows: 24 });
+    expect(frames.at(-1)).not.toHaveProperty("fixed");
+  } finally {
+    screen.clear();
+  }
+});
+
 test("wheel uses local history and Ghostty encodes the active agent's keyboard modes", async () => {
   const cells: DecodedCell[] = [];
   const screen = new TerminalScreen("desk", m => {

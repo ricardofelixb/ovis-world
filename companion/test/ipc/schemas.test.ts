@@ -87,6 +87,8 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   }
   const grid = frame("desk.terminal.grid");
   expect(grid.runs).toBeDefined();
+  expect(validate({ ...grid, fixed: true })).toBeTrue();
+  expect(validate({ ...grid, fixed: "true" })).toBeFalse();
   expect(grid.links).toEqual([[[0, 1, "https://example.com"]]]);
   expect(validate({ v: 1, type: "desk.terminal.grid", agent_key: "term:sky:p", cols: 1, rows: 1,
     cells: [{ text: "A", width: 1, flags: 0, fg: 1, bg: 0 }], cursor: { x: 0, y: 0 }, seq: 1 })).toBeTrue();
