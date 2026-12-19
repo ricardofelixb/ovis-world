@@ -211,7 +211,7 @@ func test_migrated_surfaces_have_zero_corner_radii() -> void:
 	notice.advance(6.0)
 	_check_control_tree_sharp(notice, "lead_notice_badge")
 
-	# 5. Alert indicator
+	# 5. Alert indicator (arrow-only, no StyleBoxFlat panel or Target label)
 	var camera := Camera3D.new()
 	camera.position = Vector3(0.0, 1.35, 0.0)
 	screen.add_child(camera)
@@ -224,6 +224,11 @@ func test_migrated_surfaces_have_zero_corner_radii() -> void:
 	indicator.setup(session, binder, notice, camera)
 	indicator.refresh(true)
 	check(indicator.visible, "alert_indicator rendered for verification")
+	var indicator_ctrl := indicator.get_node("Indicator") as Control
+	check(indicator_ctrl.get_node_or_null("Target") == null, "alert_indicator has no Target label")
+	for prop: Dictionary in indicator.get_property_list():
+		check(not (indicator.get(str(prop.name)) is StyleBoxFlat),
+			"alert_indicator has no StyleBoxFlat banner property: " + str(prop.name))
 	_check_control_tree_sharp(indicator, "alert_indicator")
 
 	# 6. Gaze prompt
@@ -272,26 +277,22 @@ func test_core_has_no_stray_rounded_radii_or_duplicate_themes() -> void:
 		check(palette_re.search(source) == null, "no floor_picker palette import in " + path)
 
 
-func test_alert_indicator_arrow_clears_sharp_rectangle_at_all_angles() -> void:
-	for rect_size: Vector2 in [Vector2(68.0, 34.0), Vector2(140.0, 34.0), Vector2(260.0, 34.0)]:
-		var box := Rect2(Vector2.ZERO, rect_size)
-		var clearance_box := box.grow(2.0)
-		var reach := AlertIndicator.ARROW_REACH
+func test_alert_indicator_arrow_fits_within_control_bounds_at_all_angles() -> void:
+	for unit: float in [0.8, 1.0, 1.5]:
+		var box_size := AlertIndicator.indicator_size(unit)
+		var center := box_size * 0.5
+		var safe_box := Rect2(Vector2.ZERO, box_size).grow(-2.0 * unit)
 		for i in 32:
 			var angle := TAU * float(i) / 32.0
 			var dir := Vector2.from_angle(angle)
-			var poly := AlertIndicator.arrow_polygon(rect_size, dir, 1.0)
-			check(poly.size() == 3, "arrow polygon is a triangle")
-			for pt: Vector2 in poly:
-				check(not clearance_box.has_point(pt),
-					"vertex clears sharp box %s at %.1f deg" % [str(rect_size), rad_to_deg(angle)])
-			for step in 9:
-				var sample := poly[1].lerp(poly[2], float(step) / 8.0)
-				check(not clearance_box.has_point(sample),
-					"base segment clears sharp box %s at %.1f deg" % [str(rect_size), rad_to_deg(angle)])
-			var tip := poly[0]
-			check(tip.x >= -maxf(0.0, -dir.x) * reach - 0.01
-				and tip.x <= rect_size.x + maxf(0.0, dir.x) * reach + 0.01
-				and tip.y >= -maxf(0.0, -dir.y) * reach - 0.01
-				and tip.y <= rect_size.y + maxf(0.0, dir.y) * reach + 0.01,
-				"tip stays within ARROW_REACH for %s at %.1f deg" % [str(rect_size), rad_to_deg(angle)])
+			var poly := AlertIndicator.arrow_polygon(box_size, dir, unit)
+			check(poly.size() >= 3, "arrow polygon has sharp vertices")
+			var tip_proj := (poly[0] - center).dot(dir)
+			check(tip_proj > 0.0, "tip points along target direction at %.1f deg" % rad_to_deg(angle))
+			for j in poly.size():
+				var pt := poly[j]
+				check(safe_box.has_point(pt),
+					"vertex %d fits inside %.1fx control with outline margin at %.1f deg" % [j, unit, rad_to_deg(angle)])
+				if j > 0:
+					check((pt - center).dot(dir) < tip_proj,
+						"tip leads all other vertices at %.1f deg" % rad_to_deg(angle))
