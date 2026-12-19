@@ -303,9 +303,6 @@ func _order_machines(machine_list: Array) -> Array[String]:
 	var machines: Array[String] = []
 	machines.assign(machine_list)
 	machines.sort()
-	var active_set := {}
-	for m in machines:
-		active_set[m] = true
 	var next_ranks: Dictionary[String, int] = {}
 	var used_ranks := {}
 	# Keep incumbents' relative order first.
@@ -502,16 +499,11 @@ func _fill_machine_rooms(m_leads: Array, local_slots: Dictionary, local_occupant
 		var project: Array = _projects[key]
 		var holes: Array = openings.get_or_add(project, [])
 		if holes.is_empty():
-			if vacant_rooms.is_empty():
+			while vacant_rooms.is_empty():
 				for start in range(next_floor * DESKS, (next_floor + 1) * DESKS, ROOM):
 					if not reserved_rooms.has(start):
 						vacant_rooms.append(start)
 				next_floor += 1
-				while vacant_rooms.is_empty():
-					for start in range(next_floor * DESKS, (next_floor + 1) * DESKS, ROOM):
-						if not reserved_rooms.has(start):
-							vacant_rooms.append(start)
-					next_floor += 1
 			var start := _take_preferred_room(project, vacant_rooms, open_projects, reserved_rooms)
 			if start < 0:
 				start = vacant_rooms.pop_front()
