@@ -1,6 +1,7 @@
 extends "res://tests/case.gd"
 
 const Desk = preload("res://core/terminal/desk_input.gd")
+const Fullscreen = preload("res://core/terminal/fullscreen.gd")
 const SessionState = preload("res://core/session.gd")
 
 class Peer extends "res://core/link/link.gd":
@@ -1128,3 +1129,83 @@ func test_seated_resize_never_sent_for_helpers_observe_only_or_non_drivable() ->
 	check(peer.frames.is_empty(), "non-drivable machine never sends terminal.resize")
 	session.free()
 	DirAccess.remove_absolute(cfg_path)
+
+
+func _link_cell_point(overlay: Fullscreen, area: Rect2, cell: Vector2i) -> Vector2:
+	var view := session.terminal_view
+	var win: Rect2i = overlay.window
+	var cw: float = overlay.cell_width
+	var src := Fullscreen.source_rect(view, overlay._overlay)
+	var extent := src.size * (cw / view.cell_size.x)
+	var target_pos := area.position + (area.size - extent) * 0.5
+	var left_pad := cw if win.position.x == 0 else 0.0
+	return Vector2(
+		target_pos.x + left_pad + (cell.x - win.position.x + 0.5) * cw,
+		target_pos.y + (cell.y - win.position.y + 0.5) * cw * 2.0,
+	)
+
+
+func test_desk_links_open_on_plain_click_in_seated_and_fullscreen_and_margin_still_stands() -> void:
+	_seat()
+	var view := session.terminal_view
+	var rows_runs: Array = []
+	var rows_links: Array = []
+	rows_runs.resize(40)
+	rows_links.resize(40)
+	rows_runs.fill([])
+	rows_links.fill([])
+	rows_runs[10] = [[10, "https://ovis.example/doc"]]
+	rows_links[10] = [[10, 34, "https://ovis.example/doc"]]
+	view.receive({"v":1, "type":"desk.terminal.grid", "seq":1, "cols":100, "rows":40,
+		"runs":rows_runs, "links":rows_links, "cursor":{"visible":false}})
+
+	var panel := desk.seated_panel
+	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	panel.size = Vector2(1920, 1080)
+	desk.open_seated(true)
+	panel.advance(0.2)
+	peer.frames.clear()
+
+	var opened: Array[String] = []
+	var stands: Array[int] = [0]
+	panel.open_url = func(url: String) -> void: opened.append(url)
+	desk.screen.open_url = func(url: String) -> void: opened.append(url)
+	desk.stand_requested.connect(func() -> void: stands[0] += 1)
+
+	# Plain left-click on a link in seated panel (unowned/read-only) opens URL without beginning or standing.
+	var inner := panel._inner_rect(panel.target_rect())
+	var link_pt := _link_cell_point(panel, inner, Vector2i(15, 10))
+	var motion := InputEventMouseMotion.new()
+	motion.position = link_pt
+	check(not desk.handle(motion) and str(panel._hovered_link.get("url", "")) == "https://ovis.example/doc",
+		"seated motion tracks link hover")
+	var click := InputEventMouseButton.new()
+	click.pressed = true
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = link_pt
+	check(desk.handle(click) and opened == ["https://ovis.example/doc"],
+		"seated plain left-click opens link and consumes event")
+	check(stands[0] == 0 and peer.frames.is_empty(),
+		"link click does not stand up or trigger terminal.begin")
+
+	# Clicking outside seated panel still stands up.
+	click.position = Vector2(4, 4)
+	check(desk.handle(click) and stands[0] == 1, "outside click still emits stand_requested")
+
+	# Fullscreen overlay tracks hover on motion, opens link on plain left-click, and clears hover on focus loss.
+	_open_fullscreen()
+	var farea := Rect2(Vector2.ZERO, desk.screen.size - Vector2(0, desk.screen._footer))
+	var fpt := _link_cell_point(desk.screen, farea, Vector2i(15, 10))
+	motion.position = fpt
+	check(not desk.handle(motion) and str(desk.screen._hovered_link.get("url", "")) == "https://ovis.example/doc",
+		"fullscreen motion tracks link hover")
+	click.position = fpt
+	check(desk.handle(click) and opened.size() == 2 and opened[1] == "https://ovis.example/doc",
+		"fullscreen plain left-click opens link and consumes event")
+
+	desk.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	check(desk.screen._hovered_link.is_empty() and not desk.screen._cursor_is_hand,
+		"focus loss clears fullscreen hover and cursor")
+	check(panel._hovered_link.is_empty() and not panel._cursor_is_hand,
+		"focus loss clears seated hover and cursor")
+	session.free()
