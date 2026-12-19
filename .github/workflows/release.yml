@@ -1,0 +1,124 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing tag to build without publishing. Empty builds the selected branch.
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # Tagged builds are named after the tag. Untagged dry runs use the commit.
+      RELEASE_LABEL: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+          lfs: false
+
+      - name: Fetch game, art and companion LFS objects
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git lfs install --local --skip-repo
+          git -c credential.https://github.com.helper='!gh auth git-credential' \
+            lfs pull --include='game/**,assets/**,companion/**' --exclude='' origin
+
+      - name: Fetch and verify Godot 4.8 and its export templates
+        shell: bash
+        run: |
+          # Checks the editor, binary and template archive against tools/pins/godot.lock.
+          tools/fetch-godot.sh
+          unzip -q tools/bin/Godot_v4.8-stable_export_templates.tpz -d "$RUNNER_TEMP/godot"
+          # Godot looks for templates in a directory named after their version.txt (4.8.stable).
+          templates="$HOME/.local/share/godot/export_templates/$(<"$RUNNER_TEMP/godot/templates/version.txt")"
+          mkdir -p "${templates%/*}"
+          mv "$RUNNER_TEMP/godot/templates" "$templates"
+
+      - name: Install Bun 1.4.5
+        shell: bash
+        run: |
+          curl -fsSL "https://github.com/oven-sh/bun/releases/download/bun-v1.4.5/bun-linux-x64.zip" -o "$RUNNER_TEMP/bun.zip"
+          echo "94559b3b528995a49452f9f2404cec74f2efd7d06e0a000a8cd214b02c3666eb  $RUNNER_TEMP/bun.zip" | sha256sum --check
+          unzip -q "$RUNNER_TEMP/bun.zip" -d "$RUNNER_TEMP"
+          echo "$RUNNER_TEMP/bun-linux-x64" >> "$GITHUB_PATH"
+
+      - name: Fetch and verify pinned upstream Ovis
+        shell: bash
+        env:
+          GIT_TERMINAL_PROMPT: "0"
+          GIT_CONFIG_COUNT: "1"
+          GIT_CONFIG_KEY_0: "credential.helper"
+          GIT_CONFIG_VALUE_0: ""
+        run: tools/fetch-ovis.sh
+
+      - name: Install companion dependencies
+        shell: bash
+        run: bun install --cwd companion --frozen-lockfile
+
+      - name: Typecheck companion
+        shell: bash
+        run: bun run --cwd companion typecheck
+
+      - name: Test companion
+        shell: bash
+        run: bun test --cwd companion
+
+      - name: Package Linux, macOS and Windows
+        shell: bash
+        run: |
+          dist="$RUNNER_TEMP/dist"
+          tools/package-linux.sh "$dist"
+          tools/package-macos.sh "$dist"
+          tools/package-windows.sh "$dist"
+          cd "$dist"
+          sha256sum -- *.tar.gz *.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ovis-world-release
+          path: |
+            ${{ runner.temp }}/dist/*.tar.gz
+            ${{ runner.temp }}/dist/*.zip
+            ${{ runner.temp }}/dist/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: ovis-world-release
+          path: dist
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          (cd dist && sha256sum --check SHA256SUMS.txt)
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "Ovis World $TAG" --generate-notes
