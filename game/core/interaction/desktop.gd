@@ -95,7 +95,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 		lift.opened.connect(audio.lift_opened)
 	lift.start(room, user, walk.eye, _session.link)
 	add_child(terminal)
-	terminal.setup(_session)
+	terminal.setup(_session, _can_restore_terminal)
 	caption = ReplyCard.new()
 	walk.eye.add_child(caption)
 	caption.setup(_session, user)
@@ -131,6 +131,10 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	picker.cancelled.connect(_cancel)
 	picker.chosen.connect(_travel)
 	picker.new_workspace.connect(_open_new_workspace)
+	for modal: CanvasLayer in [_card, hire, dismiss, picker]:
+		modal.visibility_changed.connect(func() -> void:
+			if modal.visible:
+				terminal.discard_blurred_view())
 	var panel := room.get_node("lift_panel") as Node3D
 	_lift_panel = _target("Choose floor", panel.global_position, Vector3(.44, .77, .16), panel.to_global(Vector3.BACK * 1.2) * Vector3(1, 0, 1))
 	_lift_panel.highlight(panel)
@@ -581,6 +585,10 @@ func _sync_cursor() -> void:
 	var target := _action_target() if roam else null
 	feedback.aim(roam, target.action if target else "")
 	indicator.refresh(roam and not _fade.visible and not picker.visible)
+
+
+func _can_restore_terminal() -> bool:
+	return walk.seated and not (_card.visible or hire.visible or dismiss.visible or picker.visible)
 
 
 func _notification(what: int) -> void:

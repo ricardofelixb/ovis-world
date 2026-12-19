@@ -121,7 +121,8 @@ func test_silent_seat_and_explicit_resume_only_on_the_monitor() -> void:
 	check(peer.frames.is_empty(), "a click outside the panel cannot resume")
 	click.position = camera.unproject_position(surface.global_position)
 	desk.handle(click)
-	check(str(peer.frames[0].type) == "focus.set" and str(peer.frames[-1].type) == "terminal.begin", "resume from the glass without submitting")
+	var types := peer.frames.map(func(frame: Dictionary) -> String: return frame.type)
+	check(types == ["heartbeat", "focus.set", "terminal.begin"], "resume from the glass without submitting")
 	_echo_heartbeat()
 	peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":false, "input_id":"", "message":"Terminal is read-only"})
 	check(desk.notice.visible and desk.notice.text == "Terminal is read-only", "only the refusal reason")
@@ -705,8 +706,11 @@ func test_dictation_is_bound_on_press_and_never_submits() -> void:
 	_pad(JOY_BUTTON_A, true)
 	check(str(peer.frames[-1].key) == "Enter", "controller explicit submit")
 	_key(KEY_SPACE, "", true, true)
+	peer.frames.clear()
 	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
-	check(not desk.mic.recording and str(peer.frames[-2].type) == "voice.cancel", "blur cancels before release")
+	var types := peer.frames.map(func(frame: Dictionary) -> String: return frame.type)
+	check(not desk.mic.recording and types == ["voice.cancel", "focus.set", "terminal.end"],
+		"blur cancels before detaching or releasing input")
 	check(peer.clips.size() == 2, "never send a cancelled take")
 	session.free()
 
@@ -723,7 +727,8 @@ func test_blur_disconnect_or_identity_change_requires_new_gesture() -> void:
 	session.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
 	check(peer.frames.is_empty(), "an idle monitor still needs a gesture")
 	_key(KEY_ENTER)
-	check(str(peer.frames[0].type) == "focus.set" and str(peer.frames[-1].type) == "terminal.begin", "resume without newline")
+	var types := peer.frames.map(func(frame: Dictionary) -> String: return frame.type)
+	check(types == ["heartbeat", "focus.set", "terminal.begin"], "resume without newline")
 	_echo_heartbeat()
 	_ready_input("second")
 	row.target = {"binding":"other"}
@@ -904,6 +909,8 @@ func test_seated_panel_click_resume_margin_stand_fold_and_blur() -> void:
 
 func test_focus_return_reopens_seated_terminal_with_a_fresh_grant() -> void:
 	_seat()
+	desk.seated_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	desk.seated_panel.size = Vector2(1920, 1080)
 	desk.open_seated(true)
 	desk.begin()
 	_ready_input("old")
@@ -926,6 +933,7 @@ func test_focus_return_reopens_seated_terminal_with_a_fresh_grant() -> void:
 	var types := peer.frames.map(func(frame: Dictionary) -> String: return frame.type)
 	check(types.filter(func(type: String) -> bool: return type != "terminal.resize") == ["focus.set", "heartbeat", "terminal.begin"],
 		"focus return requests one fresh lease without sending a key")
+	var early_resize := types.has("terminal.resize")
 	# A ready frame sent just before defocus can still be queued in the link.
 	_ready_input("old")
 	_ready_input("in-flight")
@@ -934,6 +942,17 @@ func test_focus_return_reopens_seated_terminal_with_a_fresh_grant() -> void:
 	_key(KEY_V, "v")
 	check(peer.frames.is_empty(), "reject even a previously unseen grant queued before defocus")
 	_ready_input("fresh")
+	check(early_resize or peer.frames.any(func(frame: Dictionary) -> bool: return frame.type == "terminal.resize"),
+		"restored ownership requests a new size")
+	peer.frames.clear()
+	for code: Key in [KEY_V, KEY_W]:
+		var held := InputEventKey.new()
+		held.pressed = true
+		held.echo = true
+		held.keycode = code
+		held.unicode = code + 32
+		desk.handle(held)
+	check(peer.frames.is_empty(), "pre-blur and blurred key repeats stay cleared on the fresh grant")
 	_key(KEY_W, "w")
 	check(peer.frames.any(func(frame: Dictionary) -> bool: return frame.type == "terminal.key" and frame.input_id == "fresh"),
 		"only a new press on the fresh grant reaches the terminal")

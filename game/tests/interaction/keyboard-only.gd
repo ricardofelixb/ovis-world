@@ -170,10 +170,10 @@ func _terminal(session: SessionState, surface: MeshInstance3D) -> void:
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	assert(controls.walk.body.position == start and controls.walk.seated, "no walking from polled input")
 	assert(session.focused_agent_key == key and not controls.walk.moving)
-	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	assert(controls.walk.seated and session.focused_agent_key.is_empty() and surface.material_override != glass and surface.material_override != blank)
-	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
-	assert(session.focused_agent_key.is_empty(), "returning alone cannot select a session")
+	root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+	assert(session.focused_agent_key.is_empty(), "the offline fixture cannot restore a session")
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	assert(session.focused_agent_key == key, "resume the seated terminal without submitting")
 	session.link.receive({"v":1, "type":"desk.terminal.grid", "agent_key":key,

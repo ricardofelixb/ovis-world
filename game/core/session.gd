@@ -1,6 +1,7 @@
 extends Node
 
 signal focus_changed(agent_key: String)
+signal blurring
 
 const Board = preload("res://core/presentation/operations_board.gd")
 const Link = preload("res://core/link/link.gd")
@@ -55,6 +56,7 @@ func _exit_tree() -> void:
 
 func _notification(what: int) -> void:
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
+		blurring.emit()
 		focus("")
 
 

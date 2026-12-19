@@ -27,14 +27,20 @@ static var _serial := 0
 var _take := 0
 var _button := -1
 var _focused := true
+var _can_restore: Callable
+var _restore_key := ""
+var _restore_fullscreen := false
+static var _blur_serial := 0
+var _blur_fence := ""
 var _seated_mode := false
 var _folding_depart := false
 var _font_size := 16
 var _last_sent_size := Vector2i.ZERO
 
 
-func setup(session: SessionState) -> void:
+func setup(session: SessionState, can_restore := Callable()) -> void:
 	_session = session
+	_can_restore = can_restore
 	_font_size = _session.comfort.number("terminal_font_size")
 	add_child(seated_panel)
 	seated_panel.scroll.connect(_scroll)
@@ -74,8 +80,12 @@ func setup(session: SessionState) -> void:
 	mic.limit_reached.connect(_release)
 	visibility_changed.connect(func() -> void:
 		if not visible:
+			discard_blurred_view()
 			close())
+	session.blurring.connect(_remember_blurred_view)
 	session.focus_changed.connect(func(key: String) -> void:
+		if not key.is_empty() or _session.desk_agent_key.is_empty():
+			discard_blurred_view()
 		if key.is_empty() and _folding_depart:
 			_folding_depart = false
 			return
@@ -96,9 +106,13 @@ func _hint(text: String) -> void:
 	_timer.start(4)
 
 
-func _watching() -> bool:
+func _can_observe() -> bool:
 	return _session.link.state == SessionState.Link.State.READY and not _session.mirror.needs_snapshot \
-		and _session.link.host_state != "reconnecting" and not _session.focused_agent_key.is_empty() \
+		and _session.link.host_state != "reconnecting"
+
+
+func _watching() -> bool:
+	return _can_observe() and not _session.focused_agent_key.is_empty() \
 		and _session.focused_agent_key == _session.desk_agent_key
 
 
@@ -138,6 +152,7 @@ func open_seated(reduced_motion: bool) -> void:
 
 
 func fold_seated(reduced_motion: bool) -> void:
+	discard_blurred_view()
 	_seated_mode = false
 	seated_panel.clear_hover()
 	if seated_panel.is_active():
@@ -153,10 +168,14 @@ func suspend(active: bool) -> void:
 	_sync_monitor_obscured()
 
 
-# Only the arrival action and a fresh resume gesture may request control.
+# Arrival, a resume gesture, or returning to an open seated view may request control.
 func begin() -> void:
 	if not _owner.is_empty() or not _focused or not visible:
 		return
+	if not _blur_fence.is_empty() and _can_observe():
+		# The echo arrives after any grant queued before defocus, but before
+		# the new grant. Send begin now rather than wait an extra round trip.
+		_session.link.send({"v":1, "type":"heartbeat", "id":_blur_fence})
 	var key := _session.desk_agent_key
 	if _session.mirror.agents.has(key):
 		_session.focus(key)
@@ -187,6 +206,9 @@ func _release_session() -> void:
 	screen.close()
 	notice.hide()
 	var key := _owner
+	if not key.is_empty() and (not _focused or not _blur_fence.is_empty()):
+		_blur_serial += 1
+		_blur_fence = "desk-blur:%d" % _blur_serial
 	_owner = ""
 	_id = ""
 	_held.clear()
@@ -273,6 +295,8 @@ func _can_speak() -> bool:
 
 
 func _validate() -> void:
+	if not _restore_key.is_empty() and not _live_desk(_restore_key):
+		discard_blurred_view()
 	_sync_dismiss()
 	var stale_panel := seated_panel.is_active() and (_session.focused_agent_key.is_empty() \
 		or _session.link.host_state == "reconnecting" or _session.mirror.needs_snapshot)
@@ -296,7 +320,9 @@ func _receive(frame: Dictionary) -> void:
 		return
 	if frame.type == "link.state":
 		_validate()
-	if _owner.is_empty() or frame.get("agent_key") != _owner:
+	if frame.type == "heartbeat" and frame.get("id") == _blur_fence:
+		_blur_fence = ""
+	if not _focused or _owner.is_empty() or frame.get("agent_key") != _owner:
 		return
 	if frame.type == "desk.terminal.status":
 		# A slow observer can show a waiting message before the first grid.
@@ -304,7 +330,7 @@ func _receive(frame: Dictionary) -> void:
 		if not _id.is_empty() or frame.has("next_agent_key"):
 			close()
 			_hint(READ_ONLY)
-	elif frame.type == "terminal.state":
+	elif frame.type == "terminal.state" and _blur_fence.is_empty():
 		_validate()
 		if _owner.is_empty():
 			return
@@ -385,12 +411,54 @@ func _talk(event: InputEvent) -> bool:
 	return true
 
 
+func _live_desk(key: String) -> bool:
+	var row: Dictionary = _session.mirror.agents.get(key, {})
+	return _can_observe() and key == _session.desk_agent_key and row.get("freshness") == "live"
+
+
+func discard_blurred_view() -> void:
+	_restore_key = ""
+	_restore_fullscreen = false
+
+
+func _remember_blurred_view() -> void:
+	# Session calls this before it detaches and the focus change closes the view.
+	if not _focused:
+		return
+	_focused = false
+	if visible and _seated_mode and (seated_panel.is_active() or screen.visible) \
+		and _watching() and (not _can_restore.is_valid() or _can_restore.call()):
+		_restore_key = _session.desk_agent_key
+		_restore_fullscreen = screen.visible
+	_cancel_take()
+
+
+func _restore_blurred_view() -> void:
+	var key := _restore_key
+	var fullscreen := _restore_fullscreen
+	discard_blurred_view()
+	if key.is_empty() or not visible or not _live_desk(key) \
+		or (_can_restore.is_valid() and not _can_restore.call()):
+		return
+	_session.focus(key)
+	if not _watching():
+		return
+	if fullscreen:
+		screen.toggle()
+	open_seated(true)
+	if not _target().is_empty():
+		begin()
+
+
 func _notification(what: int) -> void:
+	if not _session:
+		return
 	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
-		_focused = false
+		_remember_blurred_view()
 		close()
 	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN]:
 		_focused = true
+		_restore_blurred_view()
 
 
 func handle(event: InputEvent) -> bool:
