@@ -185,21 +185,31 @@ func _select(number: int) -> void:
 	_plate.queue_redraw()
 
 
+func _unmodified_key(event: InputEvent, code: Key) -> bool:
+	if not (event is InputEventKey):
+		return false
+	var key := event as InputEventKey
+	return key.keycode == code and not key.ctrl_pressed and not key.alt_pressed and not key.meta_pressed
+
+
 # Desktop owns cursor capture and forwards viewport events before world actions.
 func handle(event: InputEvent) -> bool:
 	if not visible:
 		return false
-	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out"):
+	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out") \
+		or event.is_action_pressed("floors_menu", false, true):
 		close()
 		cancelled.emit()
+	elif event.is_action_pressed("floors_menu", true, true):
+		return true
 	elif event.is_action_pressed("activate") or event.is_action_pressed("interact"):
 		_choose()
 	elif preference and event.is_pressed() and not event.is_echo() and (
-		(event is InputEventKey and (event as InputEventKey).keycode == _shortcut()) or
+		_unmodified_key(event, _shortcut()) or
 		(event is InputEventJoypadButton and (event as InputEventJoypadButton).button_index == JOY_BUTTON_Y and _gamepad())):
 		_toggle()
 	elif _can_new_workspace(_selected) and event.is_pressed() and not event.is_echo() and (
-		(event is InputEventKey and (event as InputEventKey).keycode == _new_workspace_shortcut()) or
+		_unmodified_key(event, _new_workspace_shortcut()) or
 		(event is InputEventJoypadButton and (event as InputEventJoypadButton).button_index == JOY_BUTTON_X and _gamepad())):
 		_start_new_workspace()
 	elif event.is_action("ui_down") or event.is_action("ui_up"):

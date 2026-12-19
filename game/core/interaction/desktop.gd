@@ -138,7 +138,8 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 		lift.restore(picker.preference)
 		lift.opened.connect(_refresh, CONNECT_ONE_SHOT)
 		picker.visibility_changed.connect(lift.cancel_restore, CONNECT_ONE_SHOT)
-	picker.cancelled.connect(_cancel)
+	picker.visibility_changed.connect(_sync_cursor)
+	picker.cancelled.connect(_on_picker_cancelled)
 	picker.chosen.connect(_travel)
 	picker.new_workspace.connect(_open_new_workspace)
 	var panel := room.get_node("lift_panel") as Node3D
@@ -167,10 +168,35 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	_refresh()
 
 
+func _open_floors() -> void:
+	if _binder.floors.is_empty():
+		return
+	lift.cancel_restore()
+	_drag = false
+	if walk.seated:
+		terminal.clear_input()
+	else:
+		_goal = null
+		_aim = null
+		walk.stop()
+	picker.open(_binder.current_floor, _binder.floors, _session.reduced_motion)
+
+
+func _on_picker_cancelled() -> void:
+	if pointer.active == _lift_panel:
+		_cancel()
+
+
 func _travel(number: int) -> void:
 	if _ride.visible:
 		return
 	lift.cancel_restore()
+	if number == _binder.current_floor:
+		if pointer.active == _lift_panel:
+			_cancel()
+		return
+	if caption and caption.visible:
+		caption.interrupt()
 	_cancel()
 	pointer.select(null)
 	walk.stop()
@@ -181,6 +207,8 @@ func _travel(number: int) -> void:
 
 
 func _open_new_workspace(number: int) -> void:
+	if caption and caption.visible:
+		caption.interrupt()
 	_cancel()
 	pointer.select(null)
 	walk.stop()
@@ -590,7 +618,7 @@ func _on_dismissed(agent_key: String) -> void:
 func _sync_cursor(dwell := 0.0) -> void:
 	if not is_inside_tree():
 		return
-	var roam := _session.has_input_focus and lift.done and not _ride.visible and walk.standing and not _card.visible and not hire.visible and not dismiss.visible and not pointer.active
+	var roam := _session.has_input_focus and lift.done and not _ride.visible and walk.standing and not _card.visible and not hire.visible and not dismiss.visible and not picker.visible and not pointer.active
 	# Embedded views have their own pointer, never lock the host window.
 	var capture := roam and get_viewport() == get_window() and get_window().has_focus()
 	if capture != _captured:
@@ -613,7 +641,10 @@ func _notification(what: int) -> void:
 	if what not in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		return
 	_drag = false
-	if not walk.seated and (picker.visible or walk.moving or _fade.visible or _ride.visible):
+	if walk.seated:
+		if picker.visible:
+			picker.close()
+	elif picker.visible or walk.moving or _fade.visible or _ride.visible:
 		picker.close()
 		_cancel()
 	walk.stop()
@@ -660,6 +691,10 @@ func _handle(event: InputEvent) -> bool:
 			var key := notice.next_target(_session.focused_agent_key)
 			if not key.is_empty():
 				_jump_to(key)
+		return true
+	if lift.done and event.is_action_pressed("floors_menu", true, true):
+		if not event.is_echo():
+			_open_floors()
 		return true
 	if walk.seated and caption and caption.visible:
 		if caption.handle(event):
