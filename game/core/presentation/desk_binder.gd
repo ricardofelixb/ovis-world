@@ -250,7 +250,7 @@ func _focus_changed(key: String) -> void:
 		return
 	_watch = identity(key)
 	_render()
-	if _watch.is_empty() or _session.link.state != SessionState.Link.State.READY:
+	if _watch.is_empty() or not _session.has_input_focus or _session.link.state != SessionState.Link.State.READY:
 		return
 	var agent: Dictionary = _session.mirror.agents[key]
 	if not Board._helper(agent) and agent.get("attention") == "done" and agent.get("finish") and not agent.get("finishSeen", false):

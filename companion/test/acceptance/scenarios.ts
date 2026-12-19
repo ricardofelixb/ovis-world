@@ -43,6 +43,9 @@ export async function scenario(name: string, canary = "", audit?: (dir: string) 
   const out = `${root}/review/out/acceptance`;
   if (name === "night-shift") await mkdir(out, { recursive: true });
   const steps: string[] = [];
+  const attachmentFrames = () => events.filter(({ frame }) =>
+    ["attach", "detach", "role", "resize", "release-size"].includes(frame.type)).length;
+  let beforeBlur = 0;
   try {
     await desktop(name, fake.url, 100000, line => {
       if (line.startsWith("TIMEOUT")) console.error(line);
@@ -60,6 +63,11 @@ export async function scenario(name: string, canary = "", audit?: (dir: string) 
           fake.emit({ type: "pty-data", pane_id: "p1", data: history + `\x1b[36mSurvey complete ${canary}\x1b[0m\r\n› ` });
         }
       }
+      if (name === "blur" && step === "blurring") beforeBlur = attachmentFrames();
+      if (name === "blur" && step === "blurred") {
+        fake.emit({ type: "pty-data", pane_id: "p1", data: "\r\nOutput while away" });
+      }
+      if (name === "blur" && step === "typed") assert.equal(attachmentFrames(), beforeBlur);
       if (step === "revoked" && (name === "runtime-move" || name === "reconnect")) {
         assert.equal(fake.log.seen.length, 0);
         fake.advance(100);
@@ -84,6 +92,8 @@ export async function scenario(name: string, canary = "", audit?: (dir: string) 
         const { snapshot } = await (await fetch(`${fake.url}/api/session/passive`)).json() as { snapshot: SessionSnapshot };
         assert.equal(snapshot.panes.find(p => p.pane_id === "p1")?.agent_status, "working");
       }
+    } else if (name === "blur") {
+      assert.deepEqual(writes.map(frame => frame.type === "input" ? frame.text : frame.type), ["w"]);
     } else {
       assert.equal(writes.length, name === "send-errors" ? 1 : 0);
       if (name === "prompt-card") fake.advance(100);

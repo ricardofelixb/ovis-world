@@ -145,7 +145,7 @@ func _relevant(item: Dictionary) -> bool:
 
 
 func _focus_changed(key: String) -> void:
-	if not key.is_empty():
+	if not key.is_empty() and _session.has_input_focus:
 		var agent: Dictionary = _session.mirror.agents.get(key, {})
 		if Updates.lead(agent) and agent.get("attention") == "done" \
 			and not agent.get("finish") and not agent.get("finishSeen", false):
@@ -163,7 +163,7 @@ func _focus_changed(key: String) -> void:
 
 
 func _updated(_previous: Dictionary, alerts: Dictionary) -> void:
-	var focus := _session.focused_agent_key if _session else ""
+	var focus := _session.focused_agent_key if _session.has_input_focus else ""
 	var current: String = "" if _queue.is_empty() else str(_queue[0].key)
 	for i in range(_queue.size() - 1, -1, -1):
 		if alerts.has(_queue[i].key) or not _relevant(_queue[i]):
@@ -345,7 +345,7 @@ func _update_badge() -> void:
 		_hover_badge = false
 		show()
 		return
-	var focus := _session.focused_agent_key if _session else ""
+	var focus := _session.focused_agent_key if _session.has_input_focus else ""
 	var list := waiting_entries(focus)
 	if list.is_empty():
 		_badge.hide()

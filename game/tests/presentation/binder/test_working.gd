@@ -101,8 +101,11 @@ func _check_focus(binder: Binder, session: SessionState, peer: Peer) -> void:
 		check(_drive(first.cues.actor) == .0625, "measured activity overrides bursts")
 	check(glass.material_override != idle and first.cues._spill.visible, "focused terminal owns the glass")
 	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
-	check(glass.material_override == idle and first.cues.intensity == 0, "blur restores card and stops measured activity")
-	check(peer.frames == [{"v":1, "type":"focus.set", "agent_key":first.key}, {"v":1, "type":"focus.set", "agent_key":null}], "only explicit focus and blur")
+	check(glass.material_override != idle and first.cues.intensity > 0, "blur keeps terminal and measured activity live")
+	check(peer.frames == [{"v":1, "type":"focus.set", "agent_key":first.key}], "blur sends no focus frame")
+	session.depart()
+	check(glass.material_override == idle and first.cues.intensity == 0, "explicit departure restores idle monitor")
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
 
 
 func _transition(binder: Binder, session: SessionState, snapshot: Dictionary, edge: String) -> void:

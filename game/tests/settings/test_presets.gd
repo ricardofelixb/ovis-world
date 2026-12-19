@@ -58,9 +58,9 @@ func test_low_uses_spatial_scaling_only_for_the_focused_desk() -> void:
 		check(view.scaling_3d_mode == mode, "reapply while focused: " + preset)
 		check(is_equal_approx(view.scaling_3d_scale, .77 if preset == "low" else 1.0), "retain scale")
 	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
-	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2, "blur restores temporal scaling")
-	session.focus("lead")
-	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR, "resume desk")
+	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR, "blur keeps the focused monitor's scaling")
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR, "return changes no scaling")
 	session.link.state = session.Link.State.RECONNECTING
 	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2, "lost watch restores temporal scaling")
 	session.focus("lead")

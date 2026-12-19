@@ -35,12 +35,6 @@ func _ready_input(id := "token") -> void:
 	peer.received.emit({"type":"terminal.state", "agent_key":"a", "input_id":id, "ready":true, "message":""})
 
 
-func _echo_heartbeat() -> void:
-	for frame in peer.frames:
-		if frame.type == "heartbeat":
-			peer.receive(frame)
-
-
 func _key(code: Key, text := "", shift := false, ctrl := false, down := true) -> InputEventKey:
 	var event := InputEventKey.new()
 	event.pressed = down
@@ -103,8 +97,7 @@ func test_silent_seat_and_explicit_resume_only_on_the_monitor() -> void:
 	_key(KEY_F11)
 	check(not desk.notice.visible, "fullscreen without a help strip")
 	_key(KEY_ESCAPE)
-	session.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
-	session.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+	desk.close()
 	peer.frames.clear()
 	var camera := Camera3D.new()
 	session.add_child(camera)
@@ -122,8 +115,7 @@ func test_silent_seat_and_explicit_resume_only_on_the_monitor() -> void:
 	click.position = camera.unproject_position(surface.global_position)
 	desk.handle(click)
 	var types := peer.frames.map(func(frame: Dictionary) -> String: return frame.type)
-	check(types == ["heartbeat", "focus.set", "terminal.begin"], "resume from the glass without submitting")
-	_echo_heartbeat()
+	check(types == ["terminal.begin"], "resume from the glass without submitting")
 	peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":false, "input_id":"", "message":"Terminal is read-only"})
 	check(desk.notice.visible and desk.notice.text == "Terminal is read-only", "only the refusal reason")
 	peer.frames.clear()
@@ -163,6 +155,33 @@ func test_only_plain_submit_arms_replies_and_new_input_interrupts() -> void:
 	turns.clear()
 	_key(KEY_ENTER)
 	check(str(peer.frames[-1].speak) == "false" and turns == ["stop"], "hosts without speech never request spoken replies")
+	session.free()
+
+
+func test_blur_interrupts_spoken_reply_without_revoking_input() -> void:
+	_seat()
+	session.comfort.values.speak_replies = true
+	var seat := Node3D.new()
+	session.add_child(seat)
+	var reply := preload("res://core/cards/reply_card.gd").new()
+	seat.add_child(reply)
+	reply.setup(session, seat)
+	desk.submitted.connect(reply.accept)
+	desk.begin()
+	_ready_input()
+	_key(KEY_ENTER)
+	var sentence := {"type":"voice.reply.text", "agent_key":"a", "confirm_id":"token", "sentence_id":12,
+		"text":"Spoken reply", "final":false}
+	peer.received.emit(sentence)
+	check(reply.visible and not reply.speaker.queue.is_empty(), "local Enter arms a reply")
+	peer.frames.clear()
+	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	peer.received.emit(sentence)
+	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+	check(peer.frames == [{"v":1, "type":"speech.stop", "agent_key":"a"}], "stop speech once without revoking the grant")
+	check(not reply.visible and reply.speaker.queue.is_empty() and desk._id == "token", "late speech cannot resume playback")
 	session.free()
 
 
@@ -708,33 +727,49 @@ func test_dictation_is_bound_on_press_and_never_submits() -> void:
 	_key(KEY_SPACE, "", true, true)
 	peer.frames.clear()
 	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_key(KEY_SPACE, "", false, false, false)
 	var types := peer.frames.map(func(frame: Dictionary) -> String: return frame.type)
-	check(not desk.mic.recording and types == ["voice.cancel", "focus.set", "terminal.end"],
-		"blur cancels before detaching or releasing input")
+	check(not desk.mic.recording and types == ["voice.cancel"], "blur cancels recording once without releasing the grant")
 	check(peer.clips.size() == 2, "never send a cancelled take")
+	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+	_key(KEY_SPACE, "", true, true)
+	desk.mic.feed(pcm, 16000)
+	_key(KEY_SPACE, "", true, true)
+	check(not desk.mic.recording and peer.clips.size() == 3, "clip awaits insertion")
+	peer.frames.clear()
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	peer.received.emit({"type":"voice.end", "clip_id":peer.clips[-1], "error":""})
+	check(peer.frames.map(func(frame: Dictionary) -> String: return frame.type) == ["voice.cancel"]
+		and not desk.notice.visible and desk._id == "token", "blur cancels pending insertion and ignores its late receipt")
 	session.free()
 
 
-func test_blur_disconnect_or_identity_change_requires_new_gesture() -> void:
+func test_grant_loss_during_blur_requires_a_new_gesture() -> void:
 	_seat()
-	desk.begin()
-	_ready_input()
-	session.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
-	peer.frames.clear()
-	_ready_input()
-	_key(KEY_V, "v")
-	check(peer.frames.is_empty() and session.focused_agent_key.is_empty(), "blur detaches")
-	session.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
-	check(peer.frames.is_empty(), "an idle monitor still needs a gesture")
-	_key(KEY_ENTER)
-	var types := peer.frames.map(func(frame: Dictionary) -> String: return frame.type)
-	check(types == ["heartbeat", "focus.set", "terminal.begin"], "resume without newline")
-	_echo_heartbeat()
-	_ready_input("second")
-	row.target = {"binding":"other"}
-	session.mirror.changed.emit()
-	check(str(peer.frames[-1].type) == "terminal.end", "release on new identity")
-	peer.frames.clear()
+	for reason: String in ["denied", "different grant", "permission", "identity"]:
+		desk.begin()
+		_ready_input()
+		session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+		match reason:
+			"denied": peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":false, "input_id":"", "message":"Revoked"})
+			"different grant": _ready_input("replacement")
+			"permission":
+				session.mirror.machines.m.drive = false
+				session.mirror.changed.emit()
+			"identity":
+				row.target = {"binding":"other"}
+				session.mirror.changed.emit()
+		check(str(peer.frames[-1].type) == "terminal.end" and desk._id.is_empty(), "release while blurred: " + reason)
+		peer.frames.clear()
+		_ready_input()
+		session.mirror.machines.m.drive = true
+		session.mirror.changed.emit()
+		session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+		_ready_input("stale")
+		_key(KEY_V, "v")
+		check(peer.frames.is_empty(), "return never re-arms a lost grant: " + reason)
 	_ready_input("second")
 	_key(KEY_V, "v")
 	row.agentKind = null
@@ -747,9 +782,11 @@ func test_blur_disconnect_or_identity_change_requires_new_gesture() -> void:
 	check(peer.frames.size() == 2 and str(peer.frames[0].lines) == "1" and str(peer.frames[1].lines) == "-1", "observe scroll")
 	desk.begin()
 	_ready_input("third")
+	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	peer.state = Peer.State.RECONNECTING
 	peer.frames.clear()
 	peer.state = Peer.State.READY
+	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
 	_ready_input("third")
 	_key(KEY_W, "w")
 	check(peer.frames.is_empty(), "no replay on reconnect")
@@ -899,10 +936,10 @@ func test_seated_panel_click_resume_margin_stand_fold_and_blur() -> void:
 	check(peer.frames.size() >= 1 and str(peer.frames[0].type) == "terminal.end", "fold_seated ends input grant")
 
 	# Blur mid-fold immediately hides and frees snapshot with zero animation.
-	desk.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	check(not panel.visible and not panel.is_folding() and not panel.has_snapshot(),
 		"blur mid-fold immediately clears panel and snapshot")
-	desk.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
 
 	session.free()
 
@@ -929,11 +966,15 @@ func test_focus_loss_keeps_the_seated_terminal_and_grant_live() -> void:
 	check(desk.seated_panel.visible and session.focused_agent_key == "a" and desk._id == "original",
 		"blur keeps the seated panel, watch, and grant")
 	check(paints[0] == 0 and peer.frames.is_empty(), "blur neither repaints nor sends frames")
-	view.receive({"type":"desk.terminal.rows", "seq":2, "rows":[], "cursor":{"visible":true,"x":6,"y":117}})
+	view.receive({"type":"desk.terminal.rows", "seq":2, "rows":[], "mouse":true, "cursor":{"visible":true,"x":6,"y":117}})
 	check(paints[0] == 1 and str(view.cursor.get("x")) == "6", "incremental terminal output still paints during blur")
 	_key(KEY_ENTER)
 	_pad(JOY_BUTTON_A, true)
 	_ctrl_wheel(false)
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	desk.handle(wheel)
 	session.propagate_notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
 	_key(KEY_W, "w")
 	check(peer.frames.is_empty(), "no key, controller, or wheel input until both focus sources return")
@@ -956,34 +997,32 @@ func test_focus_loss_keeps_the_seated_terminal_and_grant_live() -> void:
 	session.free()
 
 
-func test_focus_return_restores_fullscreen_observation_but_not_an_invalid_desk() -> void:
+func test_read_only_fullscreen_survives_blur_but_not_departure() -> void:
 	row.helper = true
 	_seat()
 	desk.open_seated(true)
 	_key(KEY_F11)
-	session.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
-	check(not desk.screen.visible, "blur closes fullscreen")
+	_dense_grid()
+	_ctrl_wheel(true)
+	_key(KEY_PAGEUP, "", true)
+	var crop := desk.screen.window
+	var pitch := desk.screen.cell_width
 	peer.frames.clear()
-	session.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_key(KEY_F11)
+	_key(KEY_END, "", true)
 	check(desk.screen.visible and desk.seated_panel.is_active() and not desk.seated_panel.visible,
-		"fullscreen returns with the seated panel underneath")
-	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "focus.set", "helper restoration only observes")
-	for reason: String in ["stand", "gone", "offline", "reconnecting"]:
-		session.focus("a")
-		desk.open_seated(true)
-		session.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
-		match reason:
-			"stand": session.depart()
-			"gone": session.mirror.agents.erase("a")
-			"offline": session.mirror.agents.a.freshness = "away"
-			"reconnecting": peer.host_state = "reconnecting"
-		peer.frames.clear()
-		session.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
-		check(peer.frames.is_empty() and not desk.seated_panel.is_active() and not desk.screen.visible,
-			"no restore after " + reason)
-		session.mirror.agents.a = row.duplicate(true)
-		session.mirror.agents.a.freshness = "live"
-		peer.host_state = ""
+		"fullscreen stays open over the seated helper panel")
+	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	check(desk.screen.visible and desk.screen.window == crop and desk.screen.cell_width == pitch,
+		"read-only fullscreen keeps scroll and zoom on return")
+	check(peer.frames.is_empty(), "helper blur and return send nothing")
+	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	session.depart()
+	peer.frames.clear()
+	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	check(peer.frames.is_empty() and not desk.seated_panel.is_active() and not desk.screen.visible,
+		"return does not undo actual departure")
 	session.free()
 
 
@@ -1282,8 +1321,8 @@ func test_desk_links_open_on_plain_click_in_seated_and_fullscreen_and_margin_sti
 	check(desk.handle(click) and opened.size() == 2 and opened[1] == "https://ovis.example/doc",
 		"fullscreen plain left-click opens link and consumes event")
 
-	desk.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
-	check(desk.screen._hovered_link.is_empty() and not desk.screen._cursor_is_hand,
+	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	check(desk.screen.visible and desk.screen._hovered_link.is_empty() and not desk.screen._cursor_is_hand,
 		"focus loss clears fullscreen hover and cursor")
 	check(panel._hovered_link.is_empty() and not panel._cursor_is_hand,
 		"focus loss clears seated hover and cursor")

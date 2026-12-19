@@ -1,7 +1,7 @@
 extends Node
 
 signal focus_changed(agent_key: String)
-signal blurring
+signal input_focus_changed(active: bool)
 
 const Board = preload("res://core/presentation/operations_board.gd")
 const Link = preload("res://core/link/link.gd")
@@ -11,6 +11,8 @@ var link := Link.new()
 var mirror := link.mirror
 var focused_agent_key := ""
 var desk_agent_key := ""
+var has_input_focus: bool:
+	get: return _application_focused and _window_focused
 var desk_in_range: Callable
 var desk_for_agent: Callable
 var comfort := preload("res://core/settings/comfort.gd").new()
@@ -19,6 +21,9 @@ var graphics := preload("res://core/settings/presets.gd").new()
 var terminal_view := preload("res://core/terminal/terminal_view.gd").new()
 var _launcher: Launcher
 var _contrast := CanvasLayer.new()
+# One source can regain focus before the other, without making input safe yet.
+var _application_focused := true
+var _window_focused := true
 
 
 func _init() -> void:
@@ -55,9 +60,14 @@ func _exit_tree() -> void:
 
 
 func _notification(what: int) -> void:
-	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
-		blurring.emit()
-		focus("")
+	var was_focused := has_input_focus
+	match what:
+		NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_APPLICATION_FOCUS_IN:
+			_application_focused = what == NOTIFICATION_APPLICATION_FOCUS_IN
+		NOTIFICATION_WM_WINDOW_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_IN:
+			_window_focused = what == NOTIFICATION_WM_WINDOW_FOCUS_IN
+	if was_focused != has_input_focus:
+		input_focus_changed.emit(has_input_focus)
 
 
 func _setup_contrast() -> void:
