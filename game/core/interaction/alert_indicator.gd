@@ -2,6 +2,7 @@ extends CanvasLayer
 
 const SessionState = preload("res://core/session.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
+const UiTheme = preload("res://core/ui/theme.gd")
 const Notice = preload("lead_notice.gd")
 const ARROW_TIP := 10.0
 const ARROW_TAIL := 7.0
@@ -10,8 +11,7 @@ const ARROW_WING := 8.0
 const ARROW_RADIUS := 16.0
 const EDGE_MARGIN := 22.0
 const SHADOW_OFFSET := Vector2(0.0, 1.5)
-const SHADOW_COLOR := Color("03090f66")
-const OUTLINE_COLOR := Color("0b1218d9")
+const OUTLINE_COLOR := Color(UiTheme.INK, 0.85)
 
 var target_key := ""
 var direction := Vector2.ZERO
@@ -143,8 +143,8 @@ func _draw_indicator() -> void:
 	var poly := arrow_polygon(_indicator.size, direction, _unit)
 	var shadow_poly := arrow_polygon(_indicator.size, direction, _unit, SHADOW_OFFSET * _unit)
 	for halo: PackedVector2Array in Geometry2D.offset_polygon(shadow_poly, 2.2 * _unit, Geometry2D.JOIN_ROUND):
-		_indicator.draw_colored_polygon(halo, SHADOW_COLOR)
-		_indicator.draw_polyline(_closed_loop(halo), Color(SHADOW_COLOR, SHADOW_COLOR.a * 0.6), 1.2 * _unit, true)
+		_indicator.draw_colored_polygon(halo, UiTheme.SHADOW)
+		_indicator.draw_polyline(_closed_loop(halo), Color(UiTheme.SHADOW, UiTheme.SHADOW.a * 0.6), 1.2 * _unit, true)
 	for rim: PackedVector2Array in Geometry2D.offset_polygon(poly, 1.4 * _unit, Geometry2D.JOIN_MITER):
 		_indicator.draw_colored_polygon(rim, OUTLINE_COLOR)
 		_indicator.draw_polyline(_closed_loop(rim), OUTLINE_COLOR, 1.0 * _unit, true)
