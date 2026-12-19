@@ -5,7 +5,8 @@ signal flipped
 const Seating = preload("seating.gd")
 const PAGE := 4
 const PITCH := 0.213
-const DIRECTORY_WIDTHS: Array[float] = [0.41, 1.14, 0.88, 0.45, 0.41, 0.71]
+const DIRECTORY_WIDTHS: Array[float] = [0.41, 1.19, 0.88, 0.40, 0.41, 0.71]
+const AGENT_LABEL_LIMIT := 40
 const SHIPPED_WINDOW_MS := 6 * 3600 * 1000
 const GOLD := Color("ffcb75")
 const PAPER := Color("fff0cc")
@@ -166,12 +167,12 @@ func set_directory(locations: Dictionary) -> void:
 static func agent_label(agent: Dictionary, stale := false) -> String:
 	var pane := display_name(agent.get("paneName"), agent)
 	if pane and not stale and agent.get("freshness", "live") == "live":
-		return _short(pane, 22)
+		return _short(pane, AGENT_LABEL_LIMIT)
 	var label := display_name(agent.get("label"), agent)
 	if label != pane and label.to_lower() not in ["", "terminal", "agent"]:
-		return _short(label, 22)
+		return _short(label, AGENT_LABEL_LIMIT)
 	var kind := display_name(agent.get("agentKind"), agent)
-	if kind.length() <= 22 and kind.replace("-", "_").is_valid_ascii_identifier():
+	if kind.length() <= AGENT_LABEL_LIMIT and kind.replace("-", "_").is_valid_ascii_identifier():
 		return kind
 	return "Agent"
 
@@ -288,7 +289,7 @@ func _write_row(leaf: Node3D, key: String) -> bool:
 	var place: Vector2i = _locations.get(key, Vector2i.ZERO)
 	var address := "F%02d  D%02d" % [place.x, place.y] if place.x > 0 and place.y > 0 else "—"
 	var project := display_name(agent.get("workspaceLabel"), agent)
-	var source := "%s / %s" % [_elide(machine, 12, "MACHINE"), _elide(project, 14, "WORKSPACE")]
+	var source := "%s / %s" % [_elide(machine, 18, "MACHINE"), _elide(project, 24, "WORKSPACE")]
 	var urgent := team.status in ["BLOCKED", "WAITING", "APPROVAL", "NEED YOU"]
 	var status_ink := GOLD if urgent else MINT if team.status == "WORKING" else PAPER
 	var helper_ink := GOLD if team.alert else MINT if team.working else PAPER

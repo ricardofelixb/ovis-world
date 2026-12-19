@@ -410,11 +410,26 @@ func _line(text: String, x: float, baseline: float, width: float, size: int, col
 	draw_string(face, Vector2(x, baseline), text, align, width, fit, color)
 
 
+func _top_bar_title_width(mono: Font, meta: String, has_telemetry: bool) -> float:
+	if has_telemetry:
+		var meta_w := minf(744.0, mono.get_string_size(meta, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x)
+		var tel_w := 0.0
+		if context_percent >= 0:
+			var ctx_text := "%s · %d%% ctx" % [model_label, context_percent] if not model_label.is_empty() else "%d%% ctx" % context_percent
+			tel_w = minf(608.0, mono.get_string_size(ctx_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x) + 136.0
+		else:
+			tel_w = minf(744.0, mono.get_string_size(model_label, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x)
+		var right_w := minf(744.0, maxf(meta_w, tel_w))
+		return clampf(1784.0 - right_w - 48.0 - 196.0, 820.0, 1220.0)
+	var meta_width := minf(524.0, mono.get_string_size(meta, HORIZONTAL_ALIGNMENT_LEFT, -1, 38).x)
+	return clampf(1784.0 - meta_width - 48.0 - 196.0, 1040.0, 1340.0)
+
+
 func _draw_top_bar(sans: Font, mono: Font, place: String, offline: bool) -> void:
 	var has_telemetry := not offline and (not model_label.is_empty() or context_percent >= 0)
-	draw_circle(Vector2(152, 144), 14.0, INK_MUTED if offline else _accent_color(INK_MUTED), true, -1.0, true)
-	_line(_display_name, 196, 164, 820 if has_telemetry else 1040, 62, INK_SOFT if offline else INK, HORIZONTAL_ALIGNMENT_LEFT, sans)
 	var meta := "%s · %s" % [place, age] if not age.is_empty() else place
+	draw_circle(Vector2(152, 144), 14.0, INK_MUTED if offline else _accent_color(INK_MUTED), true, -1.0, true)
+	_line(_display_name, 196, 164, _top_bar_title_width(mono, meta, has_telemetry), 62, INK_SOFT if offline else INK, HORIZONTAL_ALIGNMENT_LEFT, sans)
 	if has_telemetry:
 		_line(meta, 1040, 124, 744, 34, INK_MUTED, HORIZONTAL_ALIGNMENT_RIGHT, mono)
 		if context_percent >= 0:
@@ -460,7 +475,7 @@ func _draw_helpers(sans: Font, mono: Font) -> void:
 		if h_snippet.is_empty():
 			_line(_fit_text(sans, h_label, avail, 34), cursor_x, baseline, avail, 34, INK, HORIZONTAL_ALIGNMENT_LEFT, sans)
 		else:
-			var label_fit := _fit_text(sans, h_label, minf(avail * 0.45, 460.0), 34)
+			var label_fit := _fit_text(sans, h_label, minf(avail * 0.50, 600.0), 34)
 			var label_w := sans.get_string_size(label_fit, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x
 			_line(label_fit, cursor_x, baseline, label_w + 8.0, 34, INK, HORIZONTAL_ALIGNMENT_LEFT, sans)
 			var detail_x := cursor_x + label_w + 18.0
@@ -483,7 +498,7 @@ func _draw_footer(sans: Font, mono: Font, offline: bool) -> void:
 		_line(pill_text, pill_rect.position.x, 952, pill_w, 32, Board.MINT, HORIZONTAL_ALIGNMENT_CENTER, mono)
 		right_x = pill_rect.position.x - 34.0
 	if not machine.is_empty():
-		var machine_w := minf(520.0, maxf(80.0, right_x - 860.0))
+		var machine_w := minf(560.0, maxf(80.0, right_x - 820.0))
 		var measured_m := sans.get_string_size(machine, HORIZONTAL_ALIGNMENT_LEFT, -1, 38).x
 		var used_m := minf(machine_w, measured_m)
 		_line(machine, right_x - machine_w, 954, machine_w, 38, INK_MUTED, HORIZONTAL_ALIGNMENT_RIGHT, sans)

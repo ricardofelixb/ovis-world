@@ -105,7 +105,8 @@ func test_glass_tracks_the_seated_team_and_status_clock() -> void:
 	check(glass.agent_name == "CODEX" and glass.status == "WORKING", "identify generic terminals")
 	var plate := binder.desk_for_agent("lead").get_node("nameplate/Inscription") as Label3D
 	var fingerprint := binder.identity("lead")
-	for title: String in ["Turborepo análisis", "Phase 3 CI & Secrets", "Fix terminal scaling"]:
+	for title: String in ["Turborepo análisis", "Phase 3 CI & Secrets", "Fix terminal scaling",
+			"Fix terminal and lighting pop", "Push chat dismissal fixes"]:
 		a.paneName = title
 		session.mirror.apply(snapshot)
 		check(glass.agent_name == title.to_upper() and plate.text == title, "fit the pane name on glass and brass: " + title)

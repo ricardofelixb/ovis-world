@@ -329,8 +329,8 @@ func _present() -> void:
 	var priority: int = item.priority
 	_accent = ACCENTS[priority]
 	_status.add_theme_color_override("font_color", _accent)
-	_context.text = "%s  ·  %s" % [Board._short(workspace, 17) if workspace else "Workspace",
-		Board._short(pc, 14) if pc else "Machine"]
+	_context.text = "%s  ·  %s" % [Board._short(workspace, 26) if workspace else "Workspace",
+		Board._short(pc, 18) if pc else "Machine"]
 	_age = 0.0
 	_badge.hide()
 	_hover_badge = false
@@ -359,7 +359,7 @@ func _update_badge() -> void:
 	_badge_key.text = _hotkey_text()
 	if list.size() == 1:
 		var row: Dictionary = _session.mirror.agents.get(top.key, {})
-		var label := Board._short(Board.agent_label(row), 28)
+		var label := Board._short(Board.agent_label(row), Board.AGENT_LABEL_LIMIT)
 		var prefix := ""
 		if _binder:
 			var place := _binder.seating.location(str(top.key))
@@ -447,7 +447,7 @@ func _layout() -> void:
 	_unit = minf(scale * maxf(1, minf(view.x / 1536, view.y / 864)), maxf(0.8, minf(view.x / 300, view.y / 360)))
 	var inset := roundf(minf(view.x / 28, 22 * _unit))
 	if _card.visible:
-		_card.size = Vector2(minf(368 * _unit, view.x - 2 * inset), 102 * _unit).round()
+		_card.size = Vector2(minf(432 * _unit, view.x - 2 * inset), 102 * _unit).round()
 		_card.position = Vector2(view.x - inset - _card.size.x, inset)
 		_glass.shadow_size = roundi(10 * _unit)
 		var hint_width := roundf(92 * _unit)
@@ -455,7 +455,7 @@ func _layout() -> void:
 		_hint.add_theme_font_size_override("font_size", roundi(12 * _unit))
 		_hint.position = Vector2(_card.size.x - 15 * _unit - hint_width, 10 * _unit).round()
 		_hint.size = Vector2(hint_width, 22 * _unit).round()
-		_place(_hero, 23, 32, 33)
+		_place(_hero, 21, 32, 33)
 		_place(_context, 14, 67, 22)
 		_card.queue_redraw()
 		_fade()
@@ -474,7 +474,7 @@ func _layout() -> void:
 		var right_pad := roundf(7 * _unit)
 		var text_w := ceilf(_badge_label.get_theme_font("font").get_string_size(
 			_badge_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label_font_size).x)
-		var max_width := minf(280 * _unit, view.x - 2 * inset)
+		var max_width := minf(360 * _unit, view.x - 2 * inset)
 		var badge_width := floorf(minf(max_width, label_x + text_w + 2.0 + gap + key_w + right_pad))
 		_badge.size = Vector2(badge_width, badge_height).round()
 		_badge.position = Vector2(view.x - inset - _badge.size.x, inset)

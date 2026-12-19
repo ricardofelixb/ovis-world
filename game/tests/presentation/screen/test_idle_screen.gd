@@ -73,6 +73,13 @@ func test_idle_screen_tracks_snippet_clears_when_unavailable_and_repaints_only_o
 	check(screen.status == "AWAY" and screen.active == 0 and str(screen.get("snippet")) == "", "away clears snippet and helpers")
 
 	agent.freshness = "live"
+	agent.paneName = "Fix seated terminal resize replay"
+	screen.show_agent(agent, 1, false)
+	check(screen.agent_name == "FIX SEATED TERMINAL RESIZE REPLAY", "longer pane names are not truncated at 22 chars")
+	var mono := IdleScreen._mono_font()
+	check(screen._top_bar_title_width(mono, "F02 · D01 · 6m", false) > 1100.0, "top bar expands title width into free metadata space")
+	check(screen._top_bar_title_width(mono, "F02 · D01 · 6m", true) > 820.0, "top bar uses open telemetry space for title")
+
 	agent.snippet = "Before vacancy"
 	screen.show_agent(agent, 1, false)
 	check(str(screen.get("snippet")) == "Before vacancy", "sets snippet before vacancy")
