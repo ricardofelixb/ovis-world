@@ -65,6 +65,11 @@ func _workspace_id(project: Array) -> String:
 	return JSON.stringify([machine, workspace]).sha256_text()
 
 
+func _pane_id(row: Dictionary) -> String:
+	var pane: Variant = row.get("paneId")
+	return str(pane).strip_edges() if pane is String else ""
+
+
 # Confirmed conversation IDs win over mutable pane IDs. Otherwise a non-empty
 # paneId provides a durable hashed seat identity for anonymous selections and
 # terminals. Only SHA-256 digests ever leave memory.
@@ -76,11 +81,9 @@ func _identity(key: String, project: Array, row: Dictionary) -> Variant:
 	if key.begins_with(prefix) and not key.trim_prefix(prefix).strip_edges().is_empty() \
 		and row.get("keyKind", "conv") == "conv":
 		return JSON.stringify([project, key]).sha256_text()
-	var pane: Variant = row.get("paneId")
-	if pane is String:
-		var pane_id := str(pane).strip_edges()
-		if not pane_id.is_empty():
-			return JSON.stringify(["pane", project, pane_id]).sha256_text()
+	var pane_id := _pane_id(row)
+	if not pane_id.is_empty():
+		return JSON.stringify(["pane", project, pane_id]).sha256_text()
 	return [project, key]
 
 
@@ -89,11 +92,9 @@ func _sort_key(key: String, project: Array, row: Dictionary) -> String:
 	if machine.strip_edges().is_empty() or row.get("key", key) != key:
 		return key
 	if key.begins_with("selection:") or key.begins_with("term:"):
-		var pane: Variant = row.get("paneId")
-		if pane is String:
-			var pane_id := str(pane).strip_edges()
-			if not pane_id.is_empty():
-				return "pane:%s:%s" % [machine, pane_id]
+		var pane_id := _pane_id(row)
+		if not pane_id.is_empty():
+			return "pane:%s:%s" % [machine, pane_id]
 	return key
 
 
