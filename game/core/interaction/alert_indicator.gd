@@ -4,6 +4,12 @@ const SessionState = preload("res://core/session.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 const Notice = preload("lead_notice.gd")
+const LABEL_LIMIT := 28
+const MIN_PILL_WIDTH := 68.0
+const MAX_PILL_WIDTH := 260.0
+const ARROW_GAP := 11.0
+const ARROW_TIP := 8.0
+const ARROW_REACH := ARROW_GAP + ARROW_TIP
 
 var target_key := ""
 var direction := Vector2.ZERO
@@ -89,7 +95,7 @@ func refresh(roaming: bool) -> void:
 		direction = dir
 		var priority: int = item.priority
 		_accent = Notice.ACCENTS[priority]
-		_label.text = Board._short(Board.agent_label(row), 12)
+		_label.text = Board._short(Board.agent_label(row), LABEL_LIMIT)
 		_place(view)
 		show()
 		return
@@ -104,34 +110,48 @@ func _clear() -> void:
 
 
 func _place(view: Vector2) -> void:
-	var pill_w := minf(124.0 * _unit, view.x * 0.4)
 	var pill_h := roundf(34.0 * _unit)
-	var pad_x := minf(pill_w * 0.5 + 28.0 * _unit, view.x * 0.32)
-	var pad_y := minf(pill_h * 0.5 + 32.0 * _unit, view.y * 0.32)
-	var bounds := Rect2(pad_x, pad_y, maxf(1.0, view.x - 2.0 * pad_x), maxf(1.0, view.y - 2.0 * pad_y))
+	var font_size := roundi(13.0 * _unit)
+	_label.add_theme_font_size_override("font_size", font_size)
+	var h_pad := roundf(12.0 * _unit)
+	var text_w := ceilf(_label.get_theme_font("font").get_string_size(
+		_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x)
+	var max_pill_w := floorf(minf(MAX_PILL_WIDTH * _unit, maxf(40.0 * _unit, view.x - 58.0 * _unit)))
+	var min_pill_w := minf(roundf(MIN_PILL_WIDTH * _unit), max_pill_w)
+	var pill_w := roundf(clampf(text_w + 2.0 * h_pad + 2.0, min_pill_w, max_pill_w))
+	var arrow_reach := ARROW_REACH * _unit
+	var pad_x := minf(pill_w * 0.5 + 28.0 * _unit, view.x * 0.5)
+	var pad_y := minf(pill_h * 0.5 + 32.0 * _unit, view.y * 0.5)
+	var bounds := Rect2(pad_x, pad_y, maxf(0.0, view.x - 2.0 * pad_x), maxf(0.0, view.y - 2.0 * pad_y))
 	var half := bounds.size * 0.5
 	var t := minf(half.x / maxf(absf(direction.x), 0.0001), half.y / maxf(absf(direction.y), 0.0001))
 	indicator_position = (bounds.get_center() + direction * t).round()
-	if _notice.visible and indicator_position.x > view.x - 260.0 * _unit and indicator_position.y < 130.0 * _unit:
-		indicator_position.y = minf(view.y - pad_y, roundf(136.0 * _unit))
-	_pill.size = Vector2(pill_w, pill_h).round()
+	if _notice.visible:
+		var notice_rect := _notice.occupied_rect()
+		if notice_rect.has_area():
+			var outer := Rect2(indicator_position - Vector2(pill_w * 0.5 + arrow_reach, pill_h * 0.5 + arrow_reach),
+				Vector2(pill_w + 2.0 * arrow_reach, pill_h + 2.0 * arrow_reach))
+			if outer.intersects(notice_rect.grow(6.0 * _unit)):
+				indicator_position.y = minf(floorf(view.y - pad_y),
+					ceilf(notice_rect.end.y + pill_h * 0.5 + arrow_reach + 8.0 * _unit))
+	_pill.size = Vector2(pill_w, pill_h)
 	_pill.position = (indicator_position - _pill.size * 0.5).round()
 	_box.border_color = Color(_accent, 0.85)
 	_box.set_corner_radius_all(roundi(17.0 * _unit))
 	_box.shadow_size = roundi(6.0 * _unit)
-	_label.add_theme_font_size_override("font_size", roundi(13.0 * _unit))
-	_label.position = Vector2(12.0 * _unit, 0.0).round()
-	_label.size = Vector2(maxf(1.0, _pill.size.x - 24.0 * _unit), _pill.size.y).round()
+	_label.position = Vector2(h_pad, 0.0)
+	_label.size = Vector2(maxf(1.0, _pill.size.x - 2.0 * h_pad), _pill.size.y)
 	_pill.queue_redraw()
 
 
 func _draw_pill() -> void:
 	_pill.draw_style_box(_box, Rect2(Vector2.ZERO, _pill.size))
 	var center := _pill.size * 0.5
-	var edge := Vector2(center.x + direction.x * (center.x + 11.0 * _unit),
-		center.y + direction.y * (center.y + 11.0 * _unit))
+	var flat_x := maxf(0.0, center.x - center.y)
+	var anchor := Vector2(center.x + clampf(direction.x * 4.0, -1.0, 1.0) * flat_x, center.y)
+	var edge := anchor + direction * (center.y + ARROW_GAP * _unit)
 	var perp := Vector2(-direction.y, direction.x)
-	var tip := edge + direction * (8.0 * _unit)
+	var tip := edge + direction * (ARROW_TIP * _unit)
 	var base := edge - direction * (4.0 * _unit)
 	var wing := perp * (7.5 * _unit)
 	_pill.draw_colored_polygon(PackedVector2Array([tip, base + wing, base - wing]), _accent)

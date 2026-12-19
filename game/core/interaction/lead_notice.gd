@@ -296,6 +296,14 @@ func refresh_floor() -> void:
 	_update_badge()
 
 
+func occupied_rect() -> Rect2:
+	if _card.visible:
+		return _card.get_rect()
+	if _badge.visible:
+		return _badge.get_rect()
+	return Rect2()
+
+
 func _dismiss_current() -> void:
 	if _queue.is_empty():
 		return
