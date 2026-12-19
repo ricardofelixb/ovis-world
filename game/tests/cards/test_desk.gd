@@ -900,3 +900,99 @@ func test_seated_panel_click_resume_margin_stand_fold_and_blur() -> void:
 	_key(KEY_ENTER)
 	check(panel.visible and panel.is_active(), "explicit Enter resume reopens seated_panel")
 	session.free()
+
+
+func test_wheel_routes_to_terminal_wheel_when_tui_tracks_mouse_or_alternate_and_granted() -> void:
+	_seat()
+	var view := session.terminal_view
+	var panel := desk.seated_panel
+	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	panel.size = Vector2(1920, 1080)
+	var cells := []
+	cells.resize(200 * 120)
+	cells.fill({"text":"x", "width":1, "flags":0, "fg":null, "bg":null})
+	view.receive({"type":"desk.terminal.grid", "seq":1, "cols":200, "rows":120, "cells":cells,
+		"mouse":true, "alternate":false, "cursor":{"visible":true, "x":0, "y":119}})
+	check(view.mouse_tracking and not view.alternate_screen, "grid stores mouse_tracking and alternate_screen")
+
+	desk.open_seated(true)
+	panel.advance(0.2)
+	peer.frames.clear()
+
+	# Observing (no grant): wheel stays local pan even when mouse_tracking is active.
+	var top_before := panel.window.position.y
+	var wheel := InputEventMouseButton.new()
+	wheel.pressed = true
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.position = panel.target_rect().get_center()
+	desk.handle(wheel)
+	check(panel.window.position.y == top_before - 3 and peer.frames.is_empty(),
+		"observe-only wheel pans locally instead of sending terminal.wheel")
+	_key(KEY_END, "", true)
+	peer.frames.clear()
+
+	# Grant input: wheel now routes to terminal.wheel with coordinates and no local crop-panning.
+	desk.begin()
+	_ready_input("wheel-lease")
+	peer.frames.clear()
+	top_before = panel.window.position.y
+	var expected_cell := panel.cell_at(wheel.position)
+	wheel.alt_pressed = true
+	desk.handle(wheel)
+	check(panel.window.position.y == top_before, "granted mouse-tracking wheel does not pan local crop")
+	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "terminal.wheel", "sends terminal.wheel")
+	check(str(peer.frames[0].agent_key) == "a" and str(peer.frames[0].input_id) == "wheel-lease", "targets granted agent")
+	check(str(peer.frames[0].delta) == "1" and str(peer.frames[0].col) == str(expected_cell.x) and str(peer.frames[0].row) == str(expected_cell.y),
+		"encodes delta=1 and seated panel cell coordinates")
+	check(str(peer.frames[0].shift) == "false" and str(peer.frames[0].ctrl) == "false" and str(peer.frames[0].alt) == "true", "preserves alt modifier")
+
+	# Release event is consumed without sending a second frame.
+	wheel.pressed = false
+	check(desk.handle(wheel) and peer.frames.size() == 1, "wheel release does not duplicate terminal.wheel")
+	wheel.pressed = true
+	wheel.alt_pressed = false
+
+	# F11 uses screen.cell_at coordinates and does not locally pan.
+	_open_fullscreen()
+	var f11_top := desk.screen.window.position.y
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel.position = Vector2(960, 500)
+	var f11_cell := desk.screen.cell_at(wheel.position)
+	desk.handle(wheel)
+	check(desk.screen.window.position.y == f11_top and peer.frames.size() == 2, "F11 wheel forwards without panning")
+	check(str(peer.frames[1].delta) == "-1" and str(peer.frames[1].col) == str(f11_cell.x) and str(peer.frames[1].row) == str(f11_cell.y),
+		"F11 wheel sends delta=-1 and fullscreen cell coordinates")
+
+	# Ctrl+wheel still zooms locally without sending terminal.wheel.
+	var cw_before := desk.screen.cell_width
+	_ctrl_wheel(true)
+	check(desk.screen.cell_width > cw_before and peer.frames.size() == 2, "Ctrl+wheel stays local zoom")
+	_ctrl_wheel(false)
+	_key(KEY_ESCAPE)
+
+	# Row patch switches to alternate_screen without mouse_tracking -> delta = ±3.
+	view.receive({"type":"desk.terminal.rows", "seq":2, "rows":[], "mouse":false, "alternate":true,
+		"cursor":{"visible":true, "x":0, "y":119}})
+	check(not view.mouse_tracking and view.alternate_screen, "row patch updates mode flags")
+	peer.frames.clear()
+	top_before = panel.window.position.y
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.position = panel.target_rect().get_center()
+	desk.handle(wheel)
+	check(panel.window.position.y == top_before and peer.frames.size() == 1 and str(peer.frames[0].delta) == "3",
+		"alternate screen without mouse tracking forwards delta=3")
+
+	# Leaving both modes returns to local crop-pan + scrollback.
+	view.receive({"type":"desk.terminal.rows", "seq":3, "rows":[], "mouse":false, "alternate":false,
+		"cursor":{"visible":true, "x":0, "y":119}})
+	peer.frames.clear()
+	desk.handle(wheel)
+	check(panel.window.position.y == top_before - 3 and peer.frames.is_empty(),
+		"normal screen returns to local crop-pan")
+
+	# Clearing view resets mode flags.
+	view.receive({"type":"desk.terminal.rows", "seq":4, "rows":[], "mouse":true, "alternate":true,
+		"cursor":{"visible":true, "x":0, "y":119}})
+	view.clear()
+	check(not view.mouse_tracking and not view.alternate_screen, "clear resets mode flags")
+	session.free()
