@@ -57,6 +57,23 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   expect(validate({ ...result, first_message: "private" })).toBeFalse();
   expect(validate({ ...result, message_state: "sent" })).toBeFalse();
   expect(validate({ v: 1, type: "hire.result", id: "a", status: "unknown" })).toBeTrue();
+  const dismiss = frame("agent.dismiss");
+  expect(dismiss).toBeDefined();
+  for (const id of ["", 1, "x".repeat(129), "bad/id"]) expect(validate({ ...dismiss, id })).toBeFalse();
+  for (const invalid of [
+    { extra: 1 }, { force: true }, { agent_key: "" }, { machine_id: "" }, { machine_id: "bad/pc" },
+    { pane_id: "" }, { terminal_id: "" },
+  ]) {
+    expect(validate({ ...dismiss, ...invalid })).toBeFalse();
+  }
+  const dismissResult = frame("agent.dismiss.result");
+  expect(dismissResult).toBeDefined();
+  for (const status of ["closed", "denied", "unavailable", "failed", "unknown"]) {
+    expect(validate({ v: 1, type: "agent.dismiss.result", id: "d-1", status })).toBeTrue();
+  }
+  for (const invalid of [{ extra: 1 }, { message: "raw" }, { status: "started" }, { status: "" }, { id: "" }, { id: "x".repeat(129) }]) {
+    expect(validate({ ...dismissResult, ...invalid })).toBeFalse();
+  }
   for (const type of ["desk.terminal.grid", "desk.terminal.rows"]) {
     const defaults = { fg: 0, bg: 0xffffff, cursor: 0x303446 };
     expect(validate({ ...frame(type), defaults })).toBeTrue();
