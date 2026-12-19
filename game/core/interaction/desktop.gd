@@ -5,6 +5,11 @@ const AudioDirector = preload("res://core/audio/audio_director.gd")
 const Target = preload("interactable.gd")
 const Pointer = preload("pointer.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
+const DESK_MAX_DISTANCE := 5.5
+const AGENT_BOUNDS_CENTER := Vector3(0.22, 1.08, -0.30)
+const AGENT_BOUNDS_SIZE := Vector3(1.16, 0.84, 1.06)
+const VACANT_BOUNDS_CENTER := Vector3(0.08, 1.04, 0.06)
+const VACANT_BOUNDS_SIZE := Vector3(1.06, 0.72, 0.64)
 var pointer := Pointer.new()
 var walk := preload("walk.gd").new()
 var _fade := preload("travel_fade.gd").new()
@@ -235,10 +240,11 @@ func _refresh_vacancies() -> void:
 			pointer.targets.append(target)
 		else:
 			var desk := _binder.stations[number - 1].desk
-			target = _target("Hire agent", desk.to_global(Vector3(0, .8, 0)), _desk_size(desk), desk.to_global(Vector3.BACK * 1.5))
+			target = _target("Hire agent", desk.to_global(VACANT_BOUNDS_CENTER), _desk_size(desk, VACANT_BOUNDS_SIZE), desk.to_global(Vector3.BACK * 1.5))
 			target.tabbable = false
 			target.identity = stamp
 			target.desk = desk
+			target.max_distance = DESK_MAX_DISTANCE
 			target.highlight(desk, desk.get_node("nameplate") as Node3D)
 		next[number] = target
 	_vacancies = next
@@ -246,8 +252,8 @@ func _refresh_vacancies() -> void:
 	dismiss.revalidate()
 
 
-func _desk_size(desk: Node3D) -> Vector3:
-	return (desk.global_basis * Vector3(2.2, 1.6, 1.6)).abs()
+func _desk_size(desk: Node3D, local_size: Vector3) -> Vector3:
+	return (desk.global_basis * local_size).abs()
 
 
 func _person(station: Binder.Station, id: String, node: Node3D, badge := false) -> Target:
@@ -256,16 +262,17 @@ func _person(station: Binder.Station, id: String, node: Node3D, badge := false) 
 	var desk := station.desk
 	var target: Target = _people.get(id)
 	var mini := node != desk
-	var center := node.global_position if mini else desk.to_global(Vector3(0, .8, 0))
+	var center := node.global_position if mini else desk.to_global(AGENT_BOUNDS_CENTER)
 	if not target or target.identity != stamp:
 		var size := Vector3(.15, .12, .07) if badge else Vector3(.18, .19, .16)
 		if not mini:
-			size = _desk_size(desk)
+			size = _desk_size(desk, AGENT_BOUNDS_SIZE)
 		target = _target("", center, size, desk.to_global(Vector3.BACK * 1.5))
 		target.key = key
 		target.identity = stamp
 		target.desk = desk
 		target.miniature = mini
+		target.max_distance = DESK_MAX_DISTANCE
 		target.highlight(node, null if mini else desk.get_node("nameplate") as Node3D)
 	else:
 		target.bounds.position = center - target.bounds.size / 2

@@ -14,6 +14,7 @@ var identity: Array = []
 var desk: Node3D
 var miniature := false
 var tabbable := true
+var max_distance := INF
 var cycle_team: Callable
 var _surfaces: Array[MeshInstance3D] = []
 var _plate: Node3D
