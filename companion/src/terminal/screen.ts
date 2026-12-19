@@ -17,11 +17,15 @@ const RESIZE_FLOOR_MS = 40;
 const RESIZE_NO_REDRAW_MS = 450;
 const RESIZE_SETTLE_MS = 45;
 const RESIZE_MAX_WAIT_MS = 800;
-const ANSI_ESCAPE_RE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
-const CONTROL_CHARS_RE = /[\x00-\x1f\x7f]/g;
 
-function hasVisibleText(data: string): boolean {
-  return data.replace(ANSI_ESCAPE_RE, "").replace(CONTROL_CHARS_RE, "").trim().length > 0;
+function rowHasVisibleContent(runs: GhosttyRun[]): boolean {
+  for (const run of runs) {
+    if (run.bg !== null) return true;
+    for (const cell of run.cells) {
+      if (cell.text !== "" && cell.text !== " ") return true;
+    }
+  }
+  return false;
 }
 const MAX_URL_LENGTH = 2048;
 const URL_RE = /https?:\/\/[^\s<>\u0000-\u001f\u007f-\u009f]+/gi;
@@ -325,20 +329,18 @@ export class TerminalScreen {
         cols > 1000 || rows > 500 || cols * rows > 50000) throw Error("Unsupported grid");
     if (this.engine) {
       const resized = cols !== this.cols || rows !== this.rows;
-      if (resized) this.engine.resize(cols, rows, 0, 0);
-      else if (fixed === this.fixed) return;
-      if (!this.waiting) {
-        if (resized) {
-          const now = performance.now();
-          this.resizeFloor = now + RESIZE_FLOOR_MS;
-          this.resizeDeadline = now + RESIZE_MAX_WAIT_MS;
-          this.resizeSawLive = false;
-          this.next = Math.max(this.next, now + RESIZE_NO_REDRAW_MS);
-          clearTimeout(this.timer);
-          this.timer = undefined;
-        }
-        this.schedule();
-      }
+      const hadTimer = this.timer !== undefined;
+      if (resized) {
+        this.engine.resize(cols, rows, 0, 0);
+        const now = performance.now();
+        this.resizeFloor = now + RESIZE_FLOOR_MS;
+        this.resizeDeadline = now + RESIZE_MAX_WAIT_MS;
+        this.resizeSawLive = false;
+        this.next = Math.max(this.next, now + RESIZE_NO_REDRAW_MS);
+        clearTimeout(this.timer);
+        this.timer = undefined;
+      } else if (fixed === this.fixed) return;
+      if (!this.waiting || hadTimer) this.schedule();
     } else this.engine = newEngine(cols, rows, held => {
       // Match Ovis's synchronized-output limit even if no more bytes arrive.
       clearTimeout(this.hold);
@@ -372,9 +374,19 @@ export class TerminalScreen {
   parse(data: string, replay = false) {
     const encoded = this.encoder.encode(data);
     this.pendingBytes += encoded.length;
-    this.engine!.write(encoded);
+    const engine = this.engine!;
+    const checkLive = this.full && this.resizeDeadline > 0 && !replay && !this.resizeSawLive;
+    // Clear pre-existing dirty rows from resize/replay dumps so only cells painted by live bytes count.
+    if (checkLive && !engine.syncOutput()) engine.frame(() => {});
+    engine.write(encoded);
     if (this.full && this.resizeDeadline > 0 && !replay) {
-      if (this.resizeSawLive || hasVisibleText(data)) {
+      let livePaint = this.resizeSawLive;
+      if (!livePaint && !engine.syncOutput()) {
+        engine.frame((_index, runs) => {
+          if (!livePaint && rowHasVisibleContent(runs)) livePaint = true;
+        });
+      }
+      if (livePaint) {
         const settled = Math.min(Math.max(performance.now() + RESIZE_SETTLE_MS, this.resizeFloor), this.resizeDeadline);
         if (!this.resizeSawLive || settled > this.next) {
           this.resizeSawLive = true;

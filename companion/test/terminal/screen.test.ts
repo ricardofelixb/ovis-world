@@ -123,21 +123,65 @@ test("post-resize replay dump is held until the TUI's delayed live SIGWINCH redr
 });
 
 test("early control bytes after geometry resize do not shorten the wait before the SIGWINCH repaint", async () => {
+  for (const chunks of [
+    ["\x1b[?25l"],
+    ["\x1b(B\x1b[m"],
+    ["\x1b[", "?25l"],
+    ["\x1b[2J\x1b[H"],
+  ]) {
+    const frames: ScreenFrame[] = [];
+    const screen = new TerminalScreen("desk", m => frames.push(m));
+    try {
+      screen.geometry(80, 24);
+      screen.parse("narrow prompt");
+      await Bun.sleep(55);
+      expect(frames).toHaveLength(1);
+      frames.length = 0;
+
+      screen.geometry(160, 48);
+      await Bun.sleep(5);
+      screen.parse("\x1b[2J\x1b[H" + "S".repeat(75), true);
+      for (const chunk of chunks) {
+        screen.parse(chunk);
+        await Bun.sleep(5);
+      }
+      await Bun.sleep(100);
+      expect(frames).toBeEmpty();
+      screen.parse("\x1b[2J\x1b[H" + "R".repeat(150) + "\x1b[?25h");
+      await Bun.sleep(75);
+      expect(frames).toHaveLength(1);
+      const grid = frames[0];
+      assert(grid?.type === "desk.terminal.grid");
+      expect(grid.cols).toBe(160);
+      expect(grid.rows).toBe(48);
+      const row0 = decodeRow(160, grid.runs[0]!).map(c => c.text || " ").join("").trimEnd();
+      expect(row0).toBe("R".repeat(150));
+    } finally {
+      screen.clear();
+    }
+  }
+});
+
+test("split synchronized-output live redraw after replay dump flushes cleanly once sync closes", async () => {
   const frames: ScreenFrame[] = [];
   const screen = new TerminalScreen("desk", m => frames.push(m));
   try {
     screen.geometry(80, 24);
-    screen.parse("narrow prompt");
+    screen.parse("narrow prompt", true);
     await Bun.sleep(55);
     expect(frames).toHaveLength(1);
     frames.length = 0;
 
     screen.geometry(160, 48);
     await Bun.sleep(5);
-    screen.parse("\x1b[?25l");
-    await Bun.sleep(80);
+    screen.parse("\x1b[2J\x1b[H" + "S".repeat(75), true);
+    await Bun.sleep(30);
+    // Start synchronized redraw in chunk 1 without closing it yet.
+    screen.parse("\x1b[?2026h\x1b[2J\x1b[H" + "Z".repeat(75));
+    await Bun.sleep(75);
     expect(frames).toBeEmpty();
-    screen.parse("\x1b[2J\x1b[H" + "R".repeat(150) + "\x1b[?25h");
+    // Finish synchronized redraw in chunk 2.
+    screen.parse("Z".repeat(75) + "\x1b[?2026l");
     await Bun.sleep(75);
     expect(frames).toHaveLength(1);
     const grid = frames[0];
@@ -145,7 +189,7 @@ test("early control bytes after geometry resize do not shorten the wait before t
     expect(grid.cols).toBe(160);
     expect(grid.rows).toBe(48);
     const row0 = decodeRow(160, grid.runs[0]!).map(c => c.text || " ").join("").trimEnd();
-    expect(row0).toBe("R".repeat(150));
+    expect(row0).toBe("Z".repeat(150));
   } finally {
     screen.clear();
   }
