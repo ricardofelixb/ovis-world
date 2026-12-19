@@ -299,79 +299,107 @@ static func layout_crop(view: View, crop: View.Crop, area: Vector2, fit_all: boo
 	return cw
 
 
-static func source_rect(view: View, crop: View.Crop) -> Rect2:
+# Where the crop's first window cell sits, and the size of every cell. Steady
+# crops snap both to whole pixels so glyphs land 1:1 on screen pixels; `scale`
+# shrinks that steady layout around the area's center while a panel animates.
+static func crop_cells(view: View, crop: View.Crop, cw: float, area: Rect2, scale := 1.0) -> Rect2:
 	var win := crop.window
-	var src := view.source(win)
-	var pad := view.cell_size.x
-	return src.grow_individual(pad if win.position.x == 0 else 0, 0,
-		pad if win.end.x == view.grid_size.x else 0, 0)
+	var pad_left := 1 if win.position.x == 0 else 0
+	# Leave one cell at each edge of the grid for overhanging ink.
+	var cols := win.size.x + pad_left + (1 if win.end.x == view.grid_size.x else 0)
+	var cell := Vector2(1, 2) * maxf(1.0, floorf(cw + 0.001)) * scale
+	var origin := area.position + (area.size - cell * Vector2(cols, win.size.y)) * 0.5
+	if scale == 1.0:
+		origin = origin.floor()
+	return Rect2(origin + Vector2(pad_left * cell.x, 0), cell)
 
 
-static func draw_crop(canvas: CanvasItem, view: View, crop: View.Crop, cw: float, area: Rect2, tint := Color.WHITE) -> Rect2:
-	if view.grid_size == Vector2i.ZERO or cw <= 0.0 or not area.has_area():
-		return Rect2()
-	var source := source_rect(view, crop)
-	var extent := source.size * (cw / view.cell_size.x)
-	var target := Rect2(area.position + (area.size - extent) * 0.5, extent)
-	var total := target
-	var tex := view.get_texture()
-	if crop.footer_rows:
-		var height := crop.footer_rows * view.cell_size.y
-		var drawn := crop.footer_rows * cw * 2
-		source.size.y -= height
-		target.size.y -= drawn
-		canvas.draw_texture_rect_region(tex, target, source, tint)
-		target.position.y = target.end.y
-		target.size.y = drawn
-		source.position.y = source.end.y + (view.grid_size.y - crop.window.end.y) * view.cell_size.y
-		source.size.y = height
-	canvas.draw_texture_rect_region(tex, target, source, tint)
-	return total
+# The grid row shown on each window row, top to bottom, ending with any
+# detached footer taken from the bottom of the grid.
+static func crop_rows(view: View, crop: View.Crop) -> PackedInt32Array:
+	var rows := PackedInt32Array()
+	var win := crop.window
+	for local in win.size.y:
+		rows.append(_crop_row(view, crop, local))
+	return rows
 
 
-static func crop_cell_at(view: View, crop: View.Crop, cw: float, area: Rect2, point: Vector2) -> Vector2i:
-	if not view or view.grid_size == Vector2i.ZERO or cw <= 0.0 or not area.has_area() or view.cell_size.x <= 0:
+static func _crop_row(view: View, crop: View.Crop, local_row: int) -> int:
+	if crop.footer_rows > 0 and local_row >= crop.window.size.y - crop.footer_rows:
+		return view.grid_size.y - (crop.window.size.y - local_row)
+	return crop.window.position.y + local_row
+
+
+static func _can_map(view: View, crop: View.Crop, cw: float, area: Rect2) -> bool:
+	return view and view.grid_size != Vector2i.ZERO and cw > 0.0 and area.has_area() \
+		and crop.window.size.x > 0 and crop.window.size.y > 0
+
+
+static func draw_crop(canvas: CanvasItem, view: View, crop: View.Crop, cw: float, area: Rect2, tint := Color.WHITE,
+		scale := 1.0) -> void:
+	if not _can_map(view, crop, cw, area):
+		return
+	var cells := crop_cells(view, crop, cw, area, scale)
+	var rows := []
+	var carets := []
+	for row in crop_rows(view, crop):
+		rows.append(view.row_data(row))
+		carets.append(view.row_caret(row))
+	draw_rows(canvas, view.native_pen(roundi(cells.size.x / scale)), cells, crop.window, rows, carets, tint)
+
+
+# Draw compiled rows top to bottom with the shared row drawer. `cells` is in
+# screen space and may be scaled from the pen's own cell size.
+static func draw_rows(canvas: CanvasItem, pen: View.Pen, cells: Rect2, win: Rect2i, rows: Array, carets: Array,
+		tint := Color.WHITE) -> void:
+	var scale := cells.size.x / pen.cell.x
+	var cols := Vector2i(win.position.x, win.end.x)
+	for local in rows.size():
+		var data: View.CompiledRow = rows[local]
+		if not data:
+			continue
+		var origin := cells.position + Vector2(-win.position.x * cells.size.x, local * cells.size.y)
+		var caret: Dictionary = carets[local]
+		pen.draw_row(canvas, Transform2D(0.0, Vector2(scale, scale), 0.0, origin), data, caret, cols, tint)
+
+
+# Status notices have no grid; draw them centered like the monitor does.
+static func draw_notice(canvas: CanvasItem, view: View, text: String, area: Rect2, tint := Color.WHITE) -> void:
+	if text.is_empty() or not area.has_area():
+		return
+	var font: Font = view.native_fonts()[0]
+	# The monitor letters a 1920-pixel-wide raster at 40 pixels.
+	var width := minf(area.size.x, area.size.y * 16.0 / 9.0)
+	var font_size := maxi(8, roundi(40.0 * width / 1920.0))
+	var lines := text.split("\n").size()
+	var top := area.get_center().y - lines * font.get_height(font_size) * 0.5
+	var pos := Vector2(area.position.x, roundf(top + font.get_ascent(font_size)))
+	canvas.draw_multiline_string(font, pos, text, HORIZONTAL_ALIGNMENT_CENTER, area.size.x, font_size, -1,
+		View.INK * tint)
+
+
+static func crop_cell_at(view: View, crop: View.Crop, cw: float, area: Rect2, point: Vector2, scale := 1.0) -> Vector2i:
+	if not _can_map(view, crop, cw, area):
 		return Vector2i.ZERO
 	var win := crop.window
-	if win.size.x <= 0 or win.size.y <= 0:
-		return Vector2i.ZERO
-	var src := source_rect(view, crop)
-	var extent := src.size * (cw / view.cell_size.x)
-	var target_pos := area.position + (area.size - extent) * 0.5
-	var left_pad := cw if win.position.x == 0 else 0.0
-	var local_col := clampi(floori((point.x - (target_pos.x + left_pad)) / cw), 0, win.size.x - 1)
-	var local_row := clampi(floori((point.y - target_pos.y) / (cw * 2.0)), 0, win.size.y - 1)
+	var cells := crop_cells(view, crop, cw, area, scale)
+	var local := ((point - cells.position) / cells.size).floor()
+	var local_col := clampi(int(local.x), 0, win.size.x - 1)
+	var local_row := clampi(int(local.y), 0, win.size.y - 1)
 	var col := clampi(win.position.x + local_col, 0, view.grid_size.x - 1)
-	var row: int
-	if crop.footer_rows > 0 and local_row >= win.size.y - crop.footer_rows:
-		row = view.grid_size.y - (win.size.y - local_row)
-	else:
-		row = win.position.y + local_row
-	return Vector2i(col, clampi(row, 0, view.grid_size.y - 1))
+	return Vector2i(col, clampi(_crop_row(view, crop, local_row), 0, view.grid_size.y - 1))
 
 
-static func crop_cell_hit(view: View, crop: View.Crop, cw: float, area: Rect2, point: Vector2) -> Vector2i:
-	if not view or view.grid_size == Vector2i.ZERO or cw <= 0.0 or not area.has_area() or view.cell_size.x <= 0:
-		return Vector2i(-1, -1)
-	if not area.has_point(point):
+static func crop_cell_hit(view: View, crop: View.Crop, cw: float, area: Rect2, point: Vector2, scale := 1.0) -> Vector2i:
+	if not _can_map(view, crop, cw, area) or not area.has_point(point):
 		return Vector2i(-1, -1)
 	var win := crop.window
-	if win.size.x <= 0 or win.size.y <= 0:
+	var cells := crop_cells(view, crop, cw, area, scale)
+	var local := ((point - cells.position) / cells.size).floor()
+	if local.x < 0 or local.x >= win.size.x or local.y < 0 or local.y >= win.size.y:
 		return Vector2i(-1, -1)
-	var src := source_rect(view, crop)
-	var extent := src.size * (cw / view.cell_size.x)
-	var target_pos := area.position + (area.size - extent) * 0.5
-	var left_pad := cw if win.position.x == 0 else 0.0
-	var local_col := floori((point.x - (target_pos.x + left_pad)) / cw)
-	var local_row := floori((point.y - target_pos.y) / (cw * 2.0))
-	if local_col < 0 or local_col >= win.size.x or local_row < 0 or local_row >= win.size.y:
-		return Vector2i(-1, -1)
-	var col := win.position.x + local_col
-	var row: int
-	if crop.footer_rows > 0 and local_row >= win.size.y - crop.footer_rows:
-		row = view.grid_size.y - (win.size.y - local_row)
-	else:
-		row = win.position.y + local_row
+	var col := win.position.x + int(local.x)
+	var row := _crop_row(view, crop, int(local.y))
 	if col < 0 or col >= view.grid_size.x or row < 0 or row >= view.grid_size.y:
 		return Vector2i(-1, -1)
 	return Vector2i(col, row)
@@ -379,33 +407,26 @@ static func crop_cell_hit(view: View, crop: View.Crop, cw: float, area: Rect2, p
 
 static func _span_underline_color(view: View, row: int, col: int, alpha: float) -> Color:
 	var color := View.INK
-	if row >= 0 and row < view._lines.size():
-		var data := view._lines[row].data
-		if data and col >= 0 and col < data.cell_fg.size():
-			color = data.cell_fg[col]
+	var data := view.row_data(row)
+	if data and col >= 0 and col < data.cell_fg.size():
+		color = data.cell_fg[col]
 	return Color(color.r, color.g, color.b, color.a * alpha)
 
 
-static func draw_link_underline(canvas: CanvasItem, view: View, crop: View.Crop, cw: float, area: Rect2,
-		link: Dictionary, alpha := 1.0) -> void:
-	if link.is_empty() or not view or view.grid_size == Vector2i.ZERO or cw <= 0.0 or not area.has_area() or view.cell_size.x <= 0:
-		return
+# The visible pieces of a link's underline, as [Rect2, Color] pairs.
+static func link_underlines(view: View, crop: View.Crop, cw: float, area: Rect2, link: Dictionary, alpha := 1.0,
+		scale := 1.0) -> Array:
+	var out := []
+	if link.is_empty() or not _can_map(view, crop, cw, area):
+		return out
 	var win := crop.window
-	if win.size.x <= 0 or win.size.y <= 0:
-		return
-	var spans: Array = link.get("spans", [])
-	if spans.is_empty():
-		return
-	var src := source_rect(view, crop)
-	var extent := src.size * (cw / view.cell_size.x)
-	var target_pos := area.position + (area.size - extent) * 0.5
-	var left_pad := cw if win.position.x == 0 else 0.0
-	var ch := cw * 2.0
+	var cells := crop_cells(view, crop, cw, area, scale)
+	var ch := cells.size.y
 	var body_rows := win.size.y - crop.footer_rows
 	var footer_start_row := view.grid_size.y - crop.footer_rows
 	var thickness := maxf(1.0, roundf(ch * 0.07))
 	var y_off := ch - thickness - maxf(1.0, floorf(ch * 0.06))
-	for raw_span: Variant in spans:
+	for raw_span: Variant in link.get("spans", []):
 		var span: Dictionary = raw_span
 		var row: int = span.row
 		var local_row := -1
@@ -421,10 +442,19 @@ static func draw_link_underline(canvas: CanvasItem, view: View, crop: View.Crop,
 		var vis_end := mini(s_end, win.end.x)
 		if vis_end <= vis_start:
 			continue
-		var x0 := target_pos.x + left_pad + (vis_start - win.position.x) * cw
-		var x1 := target_pos.x + left_pad + (vis_end - win.position.x) * cw
-		var y := target_pos.y + local_row * ch + y_off
-		canvas.draw_rect(Rect2(x0, y, x1 - x0, thickness), _span_underline_color(view, row, vis_start, alpha))
+		var x0 := cells.position.x + (vis_start - win.position.x) * cells.size.x
+		var y := cells.position.y + local_row * ch + y_off
+		out.append([Rect2(x0, y, (vis_end - vis_start) * cells.size.x, thickness),
+			_span_underline_color(view, row, vis_start, alpha)])
+	return out
+
+
+static func draw_link_underline(canvas: CanvasItem, view: View, crop: View.Crop, cw: float, area: Rect2,
+		link: Dictionary, alpha := 1.0, scale := 1.0) -> void:
+	for line: Array in link_underlines(view, crop, cw, area, link, alpha, scale):
+		var rect: Rect2 = line[0]
+		var color: Color = line[1]
+		canvas.draw_rect(rect, color)
 
 
 func cell_at(point: Vector2) -> Vector2i:

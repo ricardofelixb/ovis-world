@@ -105,12 +105,8 @@ func test_fold_to_monitor_tracks_live_rect_and_cleans_snapshot() -> void:
 	panel.open_from_monitor(true)
 	panel.advance(0.2)
 	var dest := panel.target_rect()
-	var fake := Image.create_empty(maxi(16, view.size.x), maxi(16, view.size.y), false, Image.FORMAT_RGBA8)
-	fake.fill(Color("203040"))
-	panel.capture_snapshot_from_image(fake)
-	check(panel.has_snapshot(), "snapshot captured in memory before depart")
-
 	panel.fold_to_monitor(false)
+	check(panel.has_snapshot(), "fold snapshots the visible rows before depart")
 	view.clear()
 	check(panel.visible and panel.is_folding() and not panel.is_active(), "panel enters folding state")
 	check(panel.has_snapshot(), "snapshot survives view.clear during fold")
@@ -129,8 +125,6 @@ func test_fold_to_monitor_tracks_live_rect_and_cleans_snapshot() -> void:
 	_dense_grid(view, 200, 120, 2)
 	panel.open_from_monitor(true)
 	panel.advance(0.2)
-	var fake2 := Image.create_empty(maxi(16, view.size.x), maxi(16, view.size.y), false, Image.FORMAT_RGBA8)
-	panel.capture_snapshot_from_image(fake2)
 	panel.fold_to_monitor(true)
 	view.clear()
 	panel.advance(0.035)
@@ -144,8 +138,6 @@ func test_fold_to_monitor_tracks_live_rect_and_cleans_snapshot() -> void:
 	_dense_grid(view, 200, 120, 3)
 	panel.open_from_monitor(true)
 	panel.advance(0.2)
-	var fake3 := Image.create_empty(maxi(16, view.size.x), maxi(16, view.size.y), false, Image.FORMAT_RGBA8)
-	panel.capture_snapshot_from_image(fake3)
 	panel.fold_to_monitor(false)
 	check(panel.is_folding() and panel.has_snapshot(), "mid-fold before blur")
 	panel.close()
@@ -178,8 +170,6 @@ func test_suspend_and_yield_preserve_state_independently() -> void:
 	panel.set_yielded(false)
 	check(panel.visible, "exiting F11 restores seated panel")
 
-	var fake := Image.create_empty(maxi(16, view.size.x), maxi(16, view.size.y), false, Image.FORMAT_RGBA8)
-	panel.capture_snapshot_from_image(fake)
 	panel.fold_to_monitor(false)
 	panel.suspend(true)
 	check(not panel.visible and not panel.is_folding() and not panel.has_snapshot(),
@@ -481,15 +471,8 @@ func test_requested_grid_renders_edge_to_edge_even_below_140_cols_while_preservi
 
 func _cell_point(overlay: Fullscreen, view: View, area: Rect2, cell: Vector2i) -> Vector2:
 	var win: Rect2i = overlay.window
-	var cw: float = overlay.cell_width
-	var src := Fullscreen.source_rect(view, overlay._overlay)
-	var extent := src.size * (cw / view.cell_size.x)
-	var target_pos := area.position + (area.size - extent) * 0.5
-	var left_pad := cw if win.position.x == 0 else 0.0
-	return Vector2(
-		target_pos.x + left_pad + (cell.x - win.position.x + 0.5) * cw,
-		target_pos.y + (cell.y - win.position.y + 0.5) * cw * 2.0,
-	)
+	var cells := Fullscreen.crop_cells(view, overlay._overlay, overlay.cell_width, area)
+	return cells.position + Vector2(cell.x - win.position.x + 0.5, cell.y - win.position.y + 0.5) * cells.size
 
 
 func test_links_hit_testing_hover_reset_click_and_dismiss_precedence() -> void:
@@ -832,7 +815,7 @@ func test_fullscreen_keeps_requested_pitch_through_transient_grids() -> void:
 	holder.free()
 
 
-func test_fold_draws_frozen_view_texture_without_readback() -> void:
+func test_fold_draws_rows_patched_while_obscured_without_readback() -> void:
 	var ctx := _setup_panel()
 	var holder: Node3D = ctx.holder
 	var view: View = ctx.view
@@ -840,35 +823,47 @@ func test_fold_draws_frozen_view_texture_without_readback() -> void:
 	var panel: SeatedPanel = ctx.panel
 	var idle := surface.material_override
 	_dense_grid(view)
-	check(surface.material_override != idle, "seated grid owns the monitor")
 	panel.open_from_monitor(true)
 	panel.advance(0.2)
-	var raster := view.size
+	view.set_monitor_obscured(true)
+	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	var row := []
+	for ch in "fresh".rpad(200):
+		row.append({"text":ch, "width":1, "flags":0, "fg":null, "bg":null})
+	var shown := panel.window.end.y - 1
+	view.receive({"type":"desk.terminal.rows", "seq":2, "rows":[{"index":shown, "cells":row}],
+		"cursor":{"visible":true, "x":199, "y":117}})
+	check(view.render_target_update_mode == SubViewport.UPDATE_DISABLED, "covered monitor skips the repaint")
 	panel.fold_to_monitor(false)
-	check(panel.is_folding() and panel.has_snapshot() and panel._fold_snapshot == null,
-		"fold keeps the live GPU texture instead of an ImageTexture copy")
-	check(view.is_fold_frozen() and view.render_target_update_mode == SubViewport.UPDATE_DISABLED, "fold freezes the view")
+	var fold := panel._fold
+	check(panel.is_folding() and fold != null and fold.pen != null, "fold snapshots the visible rows")
+	var last: View.CompiledRow = fold.rows[-1]
+	check(fold.rows.size() == panel.window.size.y and last == view.row_data(shown)
+		and view.row_data(shown).tx_s == PackedStringArray(["fresh"]), "fold draws the rows patched while obscured")
+	check(fold.pen.fonts == view.native_fonts(), "fold draws with the screen fonts")
+	view.set_monitor_obscured(false)
+	check(view.render_target_update_mode == SubViewport.UPDATE_ONCE, "uncovered monitor catches up at once")
 	view.clear()
-	check(surface.material_override == idle, "depart restores the idle monitor during the fold")
-	check(view.size == raster and panel.has_snapshot(), "frozen raster survives depart until the fold ends")
+	check(surface.material_override == idle and panel.has_snapshot(), "depart restores the idle monitor during the fold")
 	panel.advance(0.2)
-	check(not panel.visible and not panel.has_snapshot() and not view.is_fold_frozen() and view.size == Vector2i(2, 2),
-		"fold end releases the frozen raster")
+	check(not panel.visible and not panel.has_snapshot(), "fold end releases the snapshot")
 
-	# A new grid mid-fold takes the view back and ends the fold at once.
+	# A new grid mid-fold leaves the snapshot alone.
 	_dense_grid(view, 200, 120, 2)
 	panel.open_from_monitor(true)
 	panel.advance(0.2)
 	panel.fold_to_monitor(false)
+	var rows: Array = panel._fold.rows.duplicate()
 	_dense_grid(view, 120, 40, 3)
-	check(not panel.visible and not panel.is_folding() and not view.is_fold_frozen()
-		and view.render_target_update_mode == SubViewport.UPDATE_ONCE, "new focus content ends the fold")
+	check(panel.is_folding() and panel._fold.rows == rows, "new focus content doesn't disturb the fold")
+	panel.advance(0.2)
+	check(not panel.visible and not panel.is_folding(), "the fold still finishes")
 
-	# Blur mid-fold releases the freeze too.
+	# Blur mid-fold releases the snapshot too.
 	panel.open_from_monitor(true)
 	panel.advance(0.2)
 	panel.fold_to_monitor(true)
 	view.clear()
 	panel.suspend(true)
-	check(not panel.visible and not view.is_fold_frozen() and view.size == Vector2i(2, 2), "blur mid-fold releases the freeze")
+	check(not panel.visible and not panel.has_snapshot(), "blur mid-fold releases the snapshot")
 	holder.free()
