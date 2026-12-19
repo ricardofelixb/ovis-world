@@ -4,6 +4,7 @@ signal scroll(lines: int)
 
 # A window onto the desk's existing pixels. Never change the host geometry.
 const View = preload("terminal_view.gd")
+const MIN_FIT_CELL_WIDTH := 6.5
 var _overlay := View.Crop.new()
 var window: Rect2i:
 	get: return _overlay.window
@@ -13,8 +14,10 @@ var cell_width := 0.0
 var _view: View
 var _suspended := false
 var _fit := false
+var _unfit := false
 var _zoom := 0
 var _footer := 0
+var _requested_grid := Vector2i.ZERO
 
 
 func setup(view: View, font_size: int) -> void:
@@ -40,6 +43,10 @@ func suspend(active: bool) -> void:
 func close() -> void:
 	_overlay = View.Crop.new()
 	_suspended = false
+	_fit = false
+	_unfit = false
+	_zoom = 0
+	_requested_grid = Vector2i.ZERO
 	hide()
 
 
@@ -47,12 +54,60 @@ func toggle() -> void:
 	_suspended = false
 	visible = not visible
 	_fit = false
+	_unfit = false
 	_zoom = 0
 	_overlay.following = true
 	refresh()
 
 
+static func target_grid(area: Vector2, font_size: int) -> Vector2i:
+	if area.x <= 0.0 or area.y <= 0.0 or font_size <= 0:
+		return Vector2i.ZERO
+	var cw := float(font_size) * 0.6
+	var ch := cw * 2.0
+	var cols := clampi(floori(area.x / cw) - 2, 40, 500)
+	var rows := clampi(floori(area.y / ch), 12, 200)
+	if cols * rows > 50000:
+		rows = maxi(12, 50000 / cols)
+	return Vector2i(cols, rows)
+
+
+func content_area() -> Vector2:
+	var vp := size if (size.x > 0.0 and size.y > 0.0) else (get_viewport_rect().size if is_inside_tree() else Vector2.ZERO)
+	return Vector2(vp.x, maxf(vp.y - _footer, 0.0))
+
+
+func desired_grid(font_size: int) -> Vector2i:
+	return target_grid(content_area(), font_size)
+
+
+func set_requested_grid(grid: Vector2i) -> void:
+	if _requested_grid == grid:
+		return
+	_requested_grid = grid
+	refresh()
+
+
+func _adopted_requested_grid(area: Vector2) -> bool:
+	if not _view or _requested_grid == Vector2i.ZERO or _view.grid_size != _requested_grid:
+		return false
+	if area.x <= 0.0 or area.y <= 0.0:
+		return false
+	return minf(area.x / (_view.grid_size.x + 2), area.y / (_view.grid_size.y * 2)) >= MIN_FIT_CELL_WIDTH
+
+
+func _can_auto_fit(area: Vector2) -> bool:
+	return _adopted_requested_grid(area)
+
+
 func fit() -> void:
+	var area := content_area()
+	if _can_auto_fit(area) and _zoom == 0 and not _fit:
+		_unfit = not _unfit
+		_overlay.following = true
+		refresh()
+		return
+	_unfit = false
 	_fit = not _fit
 	_zoom = 0
 	_overlay.following = true
@@ -60,6 +115,7 @@ func fit() -> void:
 
 
 func zoom(direction: int) -> void:
+	_unfit = false
 	if not visible:
 		_view.frame_monitor(direction)
 		return
@@ -206,7 +262,9 @@ func refresh() -> void:
 	if not visible:
 		return
 	queue_redraw()
-	cell_width = layout_crop(_view, _overlay, Vector2(size.x, size.y - _footer), _fit, _zoom)
+	var area := content_area()
+	var use_fit := _fit or (_zoom == 0 and not _unfit and _can_auto_fit(area))
+	cell_width = layout_crop(_view, _overlay, area, use_fit, _zoom)
 
 
 func _draw() -> void:

@@ -14,7 +14,6 @@ const FOLD_SECONDS := 0.26
 const REDUCED_SECONDS := 0.12
 const SCRIM_ALPHA := 0.78
 const FALLBACK_SCALE := 0.92
-const MIN_FIT_CELL_WIDTH := 6.5
 const SCRIM_COLOR := Color(0.01, 0.03, 0.05, 1.0)
 const BORDER_COLOR := Color(0.76, 0.67, 0.54, 0.28)
 const DARK_BORDER := Color(0.08, 0.11, 0.15, 0.42)
@@ -32,7 +31,6 @@ var _dismiss_pill := StyleBoxFlat.new()
 var _frame := StyleBoxFlat.new()
 var _state := State.CLOSED
 var _yielded := false
-var _unfit := false
 var _reduced := false
 var _anim_time := 0.0
 var _anim_duration := 0.0
@@ -223,7 +221,13 @@ func _sync_visibility() -> void:
 	visible = _state == State.FOLDING or (is_active() and not _suspended and not _yielded)
 
 
+func content_area() -> Vector2:
+	return _inner_rect(target_rect()).size
+
+
 func _can_auto_fit(area: Vector2) -> bool:
+	if _adopted_requested_grid(area):
+		return true
 	if not _view or _view.grid_size == Vector2i.ZERO or area.x <= 0.0 or area.y <= 0.0:
 		return false
 	var grid := _view.grid_size
@@ -234,22 +238,6 @@ func _can_auto_fit(area: Vector2) -> bool:
 	var columns := maxf(_view.framing_cols, ceilf(area.x * min_rows * 2 / area.y))
 	var std_cw := minf(area.x / columns, area.y / 2)
 	return floori(area.y / (std_cw * 2)) < grid.y
-
-
-func fit() -> void:
-	var area := _inner_rect(target_rect()).size
-	if _can_auto_fit(area) and _zoom == 0 and not _fit:
-		_unfit = not _unfit
-		_overlay.following = true
-		refresh()
-		return
-	_unfit = false
-	super.fit()
-
-
-func zoom(direction: int) -> void:
-	_unfit = false
-	super.zoom(direction)
 
 
 func cell_at(point: Vector2) -> Vector2i:
@@ -280,7 +268,7 @@ func refresh() -> void:
 		return
 	if _state == State.OPEN or (_state == State.OPENING and _reduced):
 		_current_rect = target_rect()
-	var area := _inner_rect(target_rect()).size
+	var area := content_area()
 	var use_fit := _fit or (_zoom == 0 and not _unfit and _can_auto_fit(area))
 	cell_width = layout_crop(_view, _overlay, area, use_fit, _zoom)
 	if visible:
