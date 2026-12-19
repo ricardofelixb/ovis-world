@@ -67,7 +67,7 @@ func test_rebound_prompt_fits_the_view_without_losing_the_action() -> void:
 	check(action.text == key + " · " + target, "same target picks up the new binding verbatim")
 	var cap := action.get_node_or_null("Key") as Label
 	check(cap != null and cap.text == key, "cap matches the binding")
-	for size: Vector2i in [Vector2i(320, 200), Vector2i(2560, 1440)]:
+	for size: Vector2i in [Vector2i(320, 200), Vector2i(1536, 864), Vector2i(2560, 1440)]:
 		view.size = size
 		var rect := action.get_global_rect()
 		check(view.get_visible_rect().encloses(rect), "prompt fits " + str(size))
@@ -75,6 +75,8 @@ func test_rebound_prompt_fits_the_view_without_losing_the_action() -> void:
 		check(absf(rect.get_center().x - size.x * 0.5) <= 1, "centered on resize")
 		if cap:
 			check(rect.encloses(cap.get_global_rect()), "key fits inside prompt")
+		if size == Vector2i(1536, 864):
+			check(rect.size.y <= 38.0 and rect.size.x <= 420.0, "compact banner dimensions at 1x scale")
 	for node in feedback.find_children("*", "Control", true, false):
 		check((node as Control).mouse_filter == Control.MOUSE_FILTER_IGNORE, "pass through input")
 	view.free()

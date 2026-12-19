@@ -3,7 +3,7 @@ extends Control
 const IVORY := Color("fff3d9")
 const RETICLE_GAP := 24.0
 const RISE := 7.0
-const KEY_DEPTH := 3.0
+const KEY_DEPTH := 2.0
 var caption_space := 0.0:
 	set(value):
 		if caption_space == value:
@@ -132,15 +132,15 @@ func _set_progress(value: float) -> void:
 func _resize() -> void:
 	var view := get_viewport_rect().size
 	_unit = clampf(minf(view.x / 1536, view.y / 864), 0.9, 2.5)
-	_glass.set_corner_radius_all(roundi(12 * _unit))
-	_glass.shadow_size = roundi(9 * _unit)
-	_glass.shadow_offset.y = roundf(4 * _unit)
-	_rim.set_corner_radius_all(roundi(6 * _unit))
-	_rim.shadow_size = roundi(3 * _unit)
-	_rim.shadow_offset.y = roundf(2 * _unit)
-	_face.set_corner_radius_all(roundi(6 * _unit))
-	_key.maximum_font_size = roundi(18 * _unit)
-	_title.add_theme_font_size_override("font_size", roundi(18 * _unit))
+	_glass.set_corner_radius_all(roundi(9 * _unit))
+	_glass.shadow_size = roundi(7 * _unit)
+	_glass.shadow_offset.y = roundf(3 * _unit)
+	_rim.set_corner_radius_all(roundi(5 * _unit))
+	_rim.shadow_size = roundi(2 * _unit)
+	_rim.shadow_offset.y = roundf(1.5 * _unit)
+	_face.set_corner_radius_all(roundi(5 * _unit))
+	_key.maximum_font_size = roundi(14 * _unit)
+	_title.add_theme_font_size_override("font_size", roundi(14 * _unit))
 	if _action.visible:
 		_layout()
 		_set_progress(_progress)
@@ -148,14 +148,14 @@ func _resize() -> void:
 
 func _layout() -> void:
 	var view := get_viewport_rect().size
-	var limit := floorf(minf(560 * _unit, view.x - 24 * _unit))
-	var pad := roundf(9 * _unit)
-	var gap := roundf(12 * _unit)
-	var key_width := ceilf(maxf(32 * _unit, _text_width(_key) + 16 * _unit))
+	var limit := floorf(minf(420 * _unit, view.x - 24 * _unit))
+	var pad := roundf(7 * _unit)
+	var gap := roundf(9 * _unit)
+	var key_width := ceilf(maxf(26 * _unit, _text_width(_key) + 12 * _unit))
 	key_width = minf(key_width, floorf(limit * 0.5))
 	var inset := pad + key_width + gap
 	var width := minf(limit, inset + ceilf(_text_width(_title)) + 2 * pad)
-	_action.size = Vector2(width, roundf(48 * _unit))
+	_action.size = Vector2(width, roundf(36 * _unit))
 	_action.position.x = -roundf(width * 0.5)
 	_key.position = Vector2(pad, pad)
 	_key.size = Vector2(key_width, _action.size.y - 2 * pad - roundf(KEY_DEPTH * _unit))
