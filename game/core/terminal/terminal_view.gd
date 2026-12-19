@@ -40,15 +40,24 @@ var _blank := StandardMaterial3D.new()
 var _glass := StandardMaterial3D.new()
 var _split := ShaderMaterial.new()
 var _fonts: Array[FontVariation] = []
+# Hinted raster fonts for the 2D displays, which draw at 1:1 screen pixels.
+var _native_fonts: Array[FontVariation] = []
+var _pen: Pen
+var _native_pen: Pen
+var _marker := Color.TRANSPARENT
 var _lines: Array[Line] = []
 var _row_links: Array[Array] = []
 var _background := ColorRect.new()
 var _notice := Label.new()
-var _exact_mono := false
-var _mono_adv := 0.0
-var _mono_scale := 1.0
-# While the seated panel folds it draws this texture, so keep its pixels.
-var _fold_frozen := false
+# The 2D displays draw rows themselves while they cover the monitor, so its
+# texture is repainted only once it shows again.
+var _texture_dirty := false
+# Mirrors the high contrast filter on the texture for the 2D displays.
+var high_contrast := false:
+	set(value):
+		if high_contrast != value:
+			high_contrast = value
+			_paint()
 
 
 func _init() -> void:
@@ -96,21 +105,77 @@ func _ready() -> void:
 func _load_fonts() -> void:
 	if not _fonts.is_empty():
 		return
-	var base := FontFile.new()
-	if not OS.has_feature("editor"):
-		base = load(FONT_PATH) as FontFile
-	else:
-		# The headless test runner also works before the first editor import.
-		base.load_dynamic_font(FONT_PATH)
+	var base := _font_file(ResourceLoader.CACHE_MODE_REUSE)
 	base.multichannel_signed_distance_field = true
 	base.generate_mipmaps = true
+	_fonts = _font_pair(base)
+	# The monitor samples its texture in 3D. Screens show glyphs 1:1, where a
+	# hinted raster is sharper than a distance field.
+	var native := _font_file(ResourceLoader.CACHE_MODE_IGNORE)
+	native.multichannel_signed_distance_field = false
+	native.generate_mipmaps = false
+	native.hinting = TextServer.HINTING_LIGHT
+	native.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_AUTO
+	native.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+	# Keep whole-pixel advances so runs stay on the cell grid.
+	native.keep_rounding_remainders = false
+	_native_fonts = _font_pair(native)
+	_notice.add_theme_font_override("font", _fonts[0])
+
+
+static func _font_file(cache: ResourceLoader.CacheMode) -> FontFile:
+	if OS.has_feature("editor"):
+		# The headless test runner also works before the first editor import.
+		var file := FontFile.new()
+		file.load_dynamic_font(FONT_PATH)
+		return file
+	return ResourceLoader.load(FONT_PATH, "FontFile", cache) as FontFile
+
+
+static func _font_pair(base: FontFile) -> Array[FontVariation]:
+	var fonts: Array[FontVariation] = []
 	for italic in 2:
 		var font := FontVariation.new()
 		font.base_font = base
 		if italic:
 			font.variation_transform = Transform2D(Vector2.RIGHT, Vector2(-0.2, 1), Vector2.ZERO)
-		_fonts.append(font)
-	_notice.add_theme_font_override("font", _fonts[0])
+		fonts.append(font)
+	return fonts
+
+
+func native_fonts() -> Array[FontVariation]:
+	_load_fonts()
+	return _native_fonts
+
+
+# The screen pen for a whole-pixel cell pitch, in the current grid's colors.
+func native_pen(pitch: int) -> Pen:
+	var pen := _native_pen
+	if not pen or pen.cell.x != pitch or pen.marker != _marker or pen.paper != paper or pen.contrast != high_contrast:
+		pen = Pen.new(Vector2(pitch, pitch * 2), native_fonts(), _marker, paper, true)
+		pen.contrast = high_contrast
+		_native_pen = pen
+	return pen
+
+
+func row_count() -> int:
+	return _lines.size()
+
+
+func row_data(y: int) -> CompiledRow:
+	return _lines[y].data if y >= 0 and y < _lines.size() else null
+
+
+func row_caret(y: int) -> Dictionary:
+	return _lines[y].caret if y >= 0 and y < _lines.size() else {}
+
+
+func marker() -> Color:
+	return _marker
+
+
+func notice_text() -> String:
+	return _notice.text if grid_size == Vector2i.ZERO else ""
 
 
 func mount(surface: MeshInstance3D) -> void:
@@ -143,6 +208,10 @@ func set_monitor_obscured(obscured: bool) -> void:
 	_obscured = obscured
 	if is_instance_valid(_surface) and _has_content():
 		_surface.material_override = _active_material()
+	if not obscured and _texture_dirty:
+		_texture_dirty = false
+		if _has_content():
+			render_target_update_mode = UPDATE_ONCE
 
 
 func hits_monitor(point: Vector2) -> bool:
@@ -215,30 +284,10 @@ func _clear_grid(keep_framing := false, keep_obscured := false, keep_lines := fa
 	_glass.uv1_offset = Vector3.ZERO
 	_glass.uv1_scale = Vector3.ONE
 	_seq = 0
-	if not _fold_frozen:
-		size = Vector2i(2, 2)
+	_marker = Color.TRANSPARENT
+	size = Vector2i(2, 2)
+	_texture_dirty = false
 	render_target_update_mode = UPDATE_DISABLED
-
-
-func freeze_for_fold() -> void:
-	_fold_frozen = grid_size != Vector2i.ZERO
-	if _fold_frozen:
-		render_target_update_mode = UPDATE_DISABLED
-
-
-func is_fold_frozen() -> bool:
-	return _fold_frozen
-
-
-func release_fold() -> void:
-	if not _fold_frozen:
-		return
-	_fold_frozen = false
-	if grid_size == Vector2i.ZERO and _notice.text.is_empty():
-		size = Vector2i(2, 2)
-	else:
-		# Flush rows patched while the fold held the texture.
-		render_target_update_mode = UPDATE_ONCE
 
 
 # Like Ovis cellPaint, adjust only the drawn ink, never the stored cell or its
@@ -777,7 +826,6 @@ func receive(frame: Dictionary) -> void:
 		_clear_grid(false, true)
 		if str(frame.message).is_empty():
 			return
-		_fold_frozen = false
 		_load_fonts()
 		size = Vector2i(1920, 1080)
 		_notice.size = size
@@ -788,8 +836,6 @@ func receive(frame: Dictionary) -> void:
 		var cols: int = frame.cols
 		var rows: int = frame.rows
 		_clear_grid(grid_size == Vector2i(cols, rows), true, true)
-		# New content resizes the raster, so the fold can't keep drawing it.
-		_fold_frozen = false
 		_load_fonts()
 		_seq = frame.seq
 		grid_size = Vector2i(cols, rows)
@@ -812,20 +858,11 @@ func receive(frame: Dictionary) -> void:
 		size = Vector2i(16, 9) * maxi(unit, sharp_unit)
 		var width := floori(size.y / (2.0 * _texture_rows))
 		cell_size = Vector2i(width, width * 2)
-		var px := roundi(cell_size.x / 0.6)
-		var adv := _fonts[0].get_char_size(65, px).x
-		if adv > 0.0:
-			_mono_adv = adv
-			_mono_scale = 1.0 if absf(adv - float(cell_size.x)) < 0.05 else float(cell_size.x) / adv
-			_exact_mono = absf(adv * _mono_scale - float(cell_size.x)) < 0.05
-		else:
-			_mono_adv = 0.0
-			_mono_scale = 1.0
-			_exact_mono = false
 		var origin := ((size - cell_size * grid_size) * 0.5).floor()
 		var defaults: Dictionary = frame.get("defaults", {})
 		_background.color = _hex_color(defaults.get("bg"), PAPER)
-		var marker := _hex_color(defaults.get("cursor"), Color.TRANSPARENT)
+		_marker = _hex_color(defaults.get("cursor"), Color.TRANSPARENT)
+		_pen = Pen.new(cell_size, _fonts, _marker, paper)
 		if not frame.has("_compiled_grid"):
 			frame = frame.duplicate()
 			compile_frame(frame)
@@ -849,13 +886,7 @@ func receive(frame: Dictionary) -> void:
 				_lines.append(line)
 				add_child(line)
 			line.position = origin + Vector2(0, y * cell_size.y)
-			line.cell = cell_size
-			line.fonts = _fonts
-			line.exact_mono = _exact_mono
-			line.mono_adv = _mono_adv
-			line.mono_scale = _mono_scale
-			line.marker = marker
-			line.paper = paper
+			line.pen = _pen
 			line.data = compiled[y]
 	elif frame.type == "desk.terminal.rows" and not _lines.is_empty() and frame.seq == _seq + 1:
 		_seq = frame.seq
@@ -1048,7 +1079,9 @@ class Crop:
 
 
 func _paint() -> void:
-	if not _fold_frozen:
+	if _obscured:
+		_texture_dirty = true
+	else:
 		render_target_update_mode = UPDATE_ONCE
 	painted.emit()
 
@@ -1095,15 +1128,9 @@ class CompiledRow extends RefCounted:
 
 # Retain draw lists per row; cursor motion only invalidates the two affected rows.
 class Line extends Node2D:
-	var cell: Vector2
-	var fonts: Array[FontVariation]
+	var pen: Pen
 	var data: CompiledRow
 	var caret: Dictionary
-	var marker: Color
-	var paper: Color
-	var exact_mono := false
-	var mono_adv := 0.0
-	var mono_scale := 1.0
 	var redraws := 0
 	var has_text: bool:
 		get: return data != null and data.has_text
@@ -1125,18 +1152,72 @@ class Line extends Node2D:
 			return out
 
 	func _draw() -> void:
-		if not data:
-			return
+		if data:
+			pen.draw_row(self, Transform2D.IDENTITY, data, caret)
+
+
+# How rows are drawn at one cell size: the monitor texture and both 2D
+# displays share this, so colors and glyph layout always match.
+class Pen extends RefCounted:
+	var cell: Vector2
+	var fonts: Array[FontVariation]
+	var marker: Color
+	var paper: Color
+	var px: int
+	var baseline: float
+	var mono_adv := 0.0
+	var mono_scale := 1.0
+	var exact_mono := false
+	# Underline, bar and hollow strokes. Screens scale them to the cell.
+	var stroke := 3.0
+	var under: float
+	var contrast := false
+
+	func _init(cell_size: Vector2, font_pair: Array[FontVariation], cursor_marker: Color, background: Color, native := false) -> void:
+		cell = cell_size
+		fonts = font_pair
+		marker = cursor_marker
+		paper = background
+		px = roundi(cell.x / 0.6)
+		baseline = roundf(cell.y * 0.81)
+		under = cell.y - 4
+		if native:
+			stroke = maxf(1.0, roundf(cell.y * 0.07))
+			under = cell.y - stroke - maxf(1.0, floorf(cell.y * 0.06))
+		# Measure a whole run: shaped runs can drift from one glyph's advance.
+		var probe := TextLine.new()
+		probe.add_string("A".repeat(100), fonts[0], px)
+		var adv := probe.get_line_width() / 100.0
+		if adv > 0.0:
+			mono_adv = adv
+			mono_scale = 1.0 if absf(adv - cell.x) < 0.05 else cell.x / adv
+			exact_mono = absf(adv * mono_scale - cell.x) < 0.05
+
+	func _ink(color: Color, tint: Color) -> Color:
+		if contrast:
+			# Same curve as the monitor's high contrast filter.
+			color = Color(smoothstep(0.12, 0.72, color.r), smoothstep(0.12, 0.72, color.g),
+				smoothstep(0.12, 0.72, color.b), color.a)
+		return color * tint
+
+	# Draw one row with column 0's top-left at the origin of `at`, skipping
+	# columns outside [cols.x, cols.y) so a crop never shows its neighbors.
+	func draw_row(canvas: CanvasItem, at: Transform2D, data: CompiledRow, caret: Dictionary,
+			cols := Vector2i(0, 1 << 30), tint := Color.WHITE) -> void:
 		var cw := cell.x
 		var ch := cell.y
-		var px := roundi(cw / 0.6)
-		var baseline := roundf(ch * 0.81)
+		var first := cols.x
+		var end := cols.y
+		canvas.draw_set_transform_matrix(at)
 
 		var bg_x := data.bg_x
 		var bg_w := data.bg_w
 		var bg_c := data.bg_c
 		for i in bg_x.size():
-			draw_rect(Rect2(bg_x[i] * cw, 0, bg_w[i] * cw, ch), bg_c[i])
+			var x0 := maxi(bg_x[i], first)
+			var x1 := mini(bg_x[i] + bg_w[i], end)
+			if x1 > x0:
+				canvas.draw_rect(Rect2(x0 * cw, 0, (x1 - x0) * cw, ch), _ink(bg_c[i], tint))
 
 		var tx_x := data.tx_x
 		var tx_s := data.tx_s
@@ -1145,72 +1226,92 @@ class Line extends Node2D:
 		var tx_ascii := data.tx_ascii
 		var scaled := false
 		var needs_scale := exact_mono and mono_scale != 1.0
+		var squeeze := at * Transform2D(0.0, Vector2(mono_scale, 1.0), 0.0, Vector2.ZERO)
 		for i in tx_x.size():
+			var start := tx_x[i]
+			var run := tx_s[i]
+			if tx_ascii[i]:
+				var x0 := maxi(start, first)
+				var x1 := mini(start + run.length(), end)
+				if x1 <= x0:
+					continue
+				if x0 != start or x1 != start + run.length():
+					run = run.substr(x0 - start, x1 - x0)
+					start = x0
+			elif start < first or start >= end:
+				continue
 			var style := tx_f[i]
 			var font := fonts[(style >> 1) & 1]
-			var fg := tx_c[i]
-			var run := tx_s[i]
+			var fg := _ink(tx_c[i], tint)
 			var bold := (style & 1) != 0
 			if exact_mono or run.length() == 1 or tx_ascii[i] == 0:
 				var use_scale := needs_scale and tx_ascii[i] != 0 and run.length() > 1
 				if use_scale != scaled:
-					draw_set_transform(Vector2.ZERO, 0.0, Vector2(mono_scale, 1.0) if use_scale else Vector2.ONE)
+					canvas.draw_set_transform_matrix(squeeze if use_scale else at)
 					scaled = use_scale
-				var pos := Vector2(tx_x[i] * (mono_adv if use_scale else cw), baseline)
-				draw_string(font, pos, run, HORIZONTAL_ALIGNMENT_LEFT, -1, px, fg)
+				var pos := Vector2(start * (mono_adv if use_scale else cw), baseline)
+				canvas.draw_string(font, pos, run, HORIZONTAL_ALIGNMENT_LEFT, -1, px, fg)
 				# Emboldening the MSDF outline folds narrow counters on m and w.
 				if bold:
-					draw_string(font, pos + Vector2(1.0 / mono_scale if use_scale else 1.0, 0.0), run, HORIZONTAL_ALIGNMENT_LEFT, -1, px, fg)
+					canvas.draw_string(font, pos + Vector2(1.0 / mono_scale if use_scale else 1.0, 0.0), run, HORIZONTAL_ALIGNMENT_LEFT, -1, px, fg)
 			else:
 				if scaled:
-					draw_set_transform(Vector2.ZERO)
+					canvas.draw_set_transform_matrix(at)
 					scaled = false
-				var start_x := tx_x[i]
 				for k in run.length():
-					var pos := Vector2((start_x + k) * cw, baseline)
+					var pos := Vector2((start + k) * cw, baseline)
 					var ch_str := run.substr(k, 1)
-					draw_string(font, pos, ch_str, HORIZONTAL_ALIGNMENT_LEFT, -1, px, fg)
+					canvas.draw_string(font, pos, ch_str, HORIZONTAL_ALIGNMENT_LEFT, -1, px, fg)
 					if bold:
-						draw_string(font, pos + Vector2.RIGHT, ch_str, HORIZONTAL_ALIGNMENT_LEFT, -1, px, fg)
+						canvas.draw_string(font, pos + Vector2.RIGHT, ch_str, HORIZONTAL_ALIGNMENT_LEFT, -1, px, fg)
 		if scaled:
-			draw_set_transform(Vector2.ZERO)
+			canvas.draw_set_transform_matrix(at)
 
 		var ul_x := data.ul_x
 		var ul_w := data.ul_w
 		var ul_c := data.ul_c
 		for i in ul_x.size():
-			draw_rect(Rect2(ul_x[i] * cw, ch - 4, ul_w[i] * cw, 3), ul_c[i])
+			var x0 := maxi(ul_x[i], first)
+			var x1 := mini(ul_x[i] + ul_w[i], end)
+			if x1 > x0:
+				canvas.draw_rect(Rect2(x0 * cw, under, (x1 - x0) * cw, stroke), _ink(ul_c[i], tint))
 
+		_draw_caret(canvas, data, caret, first, end, tint)
+		canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
+
+	func _draw_caret(canvas: CanvasItem, data: CompiledRow, caret: Dictionary, first: int, end: int, tint: Color) -> void:
 		if caret.is_empty():
 			return
 		var cx: int = caret.get("x", -1)
 		if caret.get("wideTail", false):
 			cx -= 1
-		if cx < 0 or cx >= data.cell_width.size():
+		if cx < 0 or cx >= data.cell_width.size() or cx < first or cx >= end:
 			return
 		var width := data.cell_width[cx]
 		if width == 0:
 			return
+		var cw := cell.x
+		var ch := cell.y
 		var shape: String = caret.get("style", "block")
 		var rect := Rect2(cx * cw, 0, cw * width, ch)
 		# Without a viewer theme, retain the original per-cell inversion.
-		var fg := data.cell_fg[cx] if marker == Color.TRANSPARENT else marker
+		var fg := _ink(data.cell_fg[cx] if marker == Color.TRANSPARENT else marker, tint)
 		var flags := data.cell_flags[cx]
 		if shape == "block":
-			var block_fg := data.cell_bg[cx] if marker == Color.TRANSPARENT else paper
-			draw_rect(rect, fg)
+			var block_fg := _ink(data.cell_bg[cx] if marker == Color.TRANSPARENT else paper, tint)
+			canvas.draw_rect(rect, fg)
 			var text := data.cell_text[cx]
 			if not (flags & 32) and not text.is_empty() and text != " ":
 				var font := fonts[(flags >> 1) & 1]
 				var pos := Vector2(rect.position.x, baseline)
-				draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, block_fg)
+				canvas.draw_string(font, pos, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, block_fg)
 				if flags & 1:
-					draw_string(font, pos + Vector2.RIGHT, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, block_fg)
+					canvas.draw_string(font, pos + Vector2.RIGHT, text, HORIZONTAL_ALIGNMENT_LEFT, -1, px, block_fg)
 			if flags & 0x700:
-				draw_rect(Rect2(rect.position.x, ch - 4, rect.size.x, 3), block_fg)
+				canvas.draw_rect(Rect2(rect.position.x, under, rect.size.x, stroke), block_fg)
 		elif shape == "underline":
-			draw_rect(Rect2(rect.position.x, ch - 4, rect.size.x, 3), fg)
+			canvas.draw_rect(Rect2(rect.position.x, under, rect.size.x, stroke), fg)
 		elif shape == "bar":
-			draw_rect(Rect2(rect.position, Vector2(3, ch)), fg)
+			canvas.draw_rect(Rect2(rect.position, Vector2(stroke, ch)), fg)
 		elif shape == "hollow":
-			draw_rect(rect, fg, false, 2)
+			canvas.draw_rect(rect, fg, false, 2)

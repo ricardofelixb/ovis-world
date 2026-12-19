@@ -85,8 +85,8 @@ func _apply_comfort() -> void:
 	reduced_motion = comfort.enabled("reduce_motion")
 	if _contrast.visible != comfort.enabled("terminal_high_contrast"):
 		_contrast.visible = not _contrast.visible
-		if terminal_view.render_target_update_mode == SubViewport.UPDATE_DISABLED:
-			terminal_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+		# Repaints the monitor texture, or the screens that cover it.
+		terminal_view.high_contrast = _contrast.visible
 
 
 # Only the desktop entry point starts a companion. Headless scene tests and

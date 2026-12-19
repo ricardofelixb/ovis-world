@@ -263,8 +263,8 @@ func test_exact_mono_batched_alignment_across_all_cell_widths() -> void:
 		rows_runs[0] = [[0, "A".repeat(grid.x)]]
 		view.receive({"v":1, "type":"desk.terminal.grid", "seq":seq, "cols":grid.x, "rows":grid.y,
 			"runs":rows_runs, "cursor":{"visible":false}})
-		check(view._exact_mono, "%s (cell %dpx) uses batched ASCII run drawing" % [grid, view.cell_size.x])
-		check(view._mono_adv > 0.0 and absf(view._mono_adv * view._mono_scale - float(view.cell_size.x)) < 0.05,
+		check(view._pen.exact_mono, "%s (cell %dpx) uses batched ASCII run drawing" % [grid, view.cell_size.x])
+		check(view._pen.mono_adv > 0.0 and absf(view._pen.mono_adv * view._pen.mono_scale - float(view.cell_size.x)) < 0.05,
 			"%s scaled advance matches cell width %.2f" % [grid, float(view.cell_size.x)])
 		check(is_equal_approx(view._fonts[1].variation_transform.y.x, -0.2), "%s keeps italic slant" % grid)
 	view.free()

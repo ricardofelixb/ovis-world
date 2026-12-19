@@ -47,11 +47,22 @@ var _panel_alpha := 0.0
 var _resize_hold_active := false
 var _resize_pending_grant := false
 var _resize_hold_elapsed := 0.0
-var _fold_snapshot: ImageTexture
+var _fold: Fold
 var _fold_paper := View.PAPER
-var _fold_content_uv := Rect2(Vector2.ZERO, Vector2.ONE)
-# Texture regions of the frozen view (body, then an optional footer).
-var _fold_regions: Array[Rect2] = []
+
+
+# What the panel showed when it started to fold. Compiled rows are immutable
+# snapshots, so the fold keeps drawing them after the view moves on, and
+# never reads the monitor texture back.
+class Fold:
+	var rows := []
+	var carets := []
+	var pen: View.Pen
+	var window := Rect2i()
+	# The first window cell relative to the steady inner rect's center.
+	var cells := Rect2()
+	var inner := Vector2.ZERO
+	var notice := ""
 
 
 func setup(view: View, font_size: int) -> void:
@@ -122,7 +133,7 @@ func panel_alpha() -> float:
 
 
 func has_snapshot() -> bool:
-	return _fold_snapshot != null or not _fold_regions.is_empty()
+	return _fold != null
 
 
 func _viewport_size() -> Vector2:
@@ -230,10 +241,7 @@ func open_from_monitor(reduced_motion: bool) -> void:
 func fold_to_monitor(reduced_motion: bool) -> void:
 	if _state == State.CLOSED or _state == State.FOLDING:
 		return
-	if _fold_snapshot == null:
-		_freeze_view()
-	elif _view:
-		_fold_paper = _view.paper
+	_snapshot_fold()
 	_from_rect = _current_rect if _current_rect.has_area() else target_rect()
 	var mrect := _view.monitor_rect() if _view else Rect2()
 	if mrect.has_area():
@@ -318,24 +326,26 @@ func _auto_fit_unrequested_grid(area: Vector2) -> bool:
 	return floori(area.y / (std_cw * 2)) < grid.y
 
 
+# How much the opening panel has shrunk the steady layout.
+func _open_scale(inner: Rect2) -> float:
+	var target_inner := _inner_rect(target_rect())
+	if _state != State.OPENING or not target_inner.has_area():
+		return 1.0
+	return minf(inner.size.x / target_inner.size.x, inner.size.y / target_inner.size.y)
+
+
 func cell_at(point: Vector2) -> Vector2i:
 	if not _view or not is_active():
 		return Vector2i.ZERO
 	var inner := _inner_rect(_current_rect if _current_rect.has_area() else target_rect())
-	var target_inner := _inner_rect(target_rect())
-	var scale := minf(inner.size.x / target_inner.size.x, inner.size.y / target_inner.size.y) \
-		if _state == State.OPENING and target_inner.has_area() else 1.0
-	return crop_cell_at(_view, _overlay, cell_width * scale, inner, point)
+	return crop_cell_at(_view, _overlay, cell_width, inner, point, _open_scale(inner))
 
 
 func cell_hit(point: Vector2) -> Vector2i:
 	if not _view or not is_active():
 		return Vector2i(-1, -1)
 	var inner := _inner_rect(_current_rect if _current_rect.has_area() else target_rect())
-	var target_inner := _inner_rect(target_rect())
-	var scale := minf(inner.size.x / target_inner.size.x, inner.size.y / target_inner.size.y) \
-		if _state == State.OPENING and target_inner.has_area() else 1.0
-	return crop_cell_hit(_view, _overlay, cell_width * scale, inner, point)
+	return crop_cell_hit(_view, _overlay, cell_width, inner, point, _open_scale(inner))
 
 
 func handle(event: InputEvent) -> bool:
@@ -352,10 +362,6 @@ func handle(event: InputEvent) -> bool:
 
 
 func refresh() -> void:
-	if _state == State.FOLDING and not _fold_regions.is_empty() and not _view.is_fold_frozen():
-		# New content took the frozen texture back.
-		close()
-		return
 	if not is_active() or not _view:
 		return
 	if _resize_hold_active and (_view.grid_fixed or (_requested_grid != Vector2i.ZERO and _view.grid_size == _requested_grid)):
@@ -429,73 +435,43 @@ func advance(delta: float) -> void:
 			queue_redraw()
 
 
-# Draw the view's own GPU texture while folding. Reading it back to the CPU
-# stalls the pipeline on every exit.
-func _freeze_view() -> void:
+func _snapshot_fold() -> void:
 	_release_fold()
-	if not _view or is_awaiting_resize():
+	if not _view:
 		return
 	_fold_paper = _view.paper
-	var regions := _crop_regions()
-	if regions.is_empty():
-		return
-	_view.freeze_for_fold()
-	if _view.is_fold_frozen():
-		_fold_regions = regions
+	var fold := Fold.new()
+	var inner := _inner_rect(target_rect())
+	fold.inner = inner.size
+	fold.notice = _view.notice_text()
+	if cell_width > 0.0 and inner.has_area() and not is_awaiting_resize() \
+			and _view.grid_size != Vector2i.ZERO and _overlay.window.has_area():
+		var cells := crop_cells(_view, _overlay, cell_width, inner)
+		fold.pen = _view.native_pen(roundi(cells.size.x))
+		fold.window = _overlay.window
+		fold.cells = Rect2(cells.position - inner.get_center(), cells.size)
+		for row in crop_rows(_view, _overlay):
+			fold.rows.append(_view.row_data(row))
+			fold.carets.append(_view.row_caret(row))
+	if fold.pen or not fold.notice.is_empty():
+		_fold = fold
 
 
 func _release_fold() -> void:
-	_fold_snapshot = null
-	_fold_regions.clear()
-	if _view:
-		_view.release_fold()
+	_fold = null
 
 
-# The crop's body and footer texture regions, and where they sit in the panel.
-func _crop_regions() -> Array[Rect2]:
-	var regions: Array[Rect2] = []
-	if not _view or _view.grid_size == Vector2i.ZERO or _overlay.window.size == Vector2i.ZERO:
-		return regions
-	var src := source_rect(_view, _overlay)
-	var inner := _inner_rect(target_rect())
-	if cell_width > 0.0 and inner.has_area() and _view.cell_size.x > 0:
-		var extent := src.size * (cell_width / _view.cell_size.x)
-		_fold_content_uv = Rect2(((inner.size - extent) * 0.5) / inner.size, extent / inner.size)
-	else:
-		_fold_content_uv = Rect2(Vector2.ZERO, Vector2.ONE)
-	if _overlay.footer_rows > 0:
-		var fh := float(_overlay.footer_rows * _view.cell_size.y)
-		var foot_y := src.end.y - fh + (_view.grid_size.y - _overlay.window.end.y) * _view.cell_size.y
-		regions.append(Rect2(src.position, Vector2(src.size.x, src.size.y - fh)))
-		regions.append(Rect2(Vector2(src.position.x, foot_y), Vector2(src.size.x, fh)))
-	else:
-		regions.append(src)
-	return regions
-
-
-func capture_snapshot_from_image(image: Image) -> void:
-	_fold_snapshot = null
-	if not image or image.is_empty():
+func _draw_fold(inner: Rect2, tint: Color) -> void:
+	if not _fold or not inner.has_area():
 		return
-	var regions := _crop_regions()
-	if regions.is_empty():
+	var scale := minf(inner.size.x / _fold.inner.x, inner.size.y / _fold.inner.y)
+	if not _fold.pen:
+		draw_notice(self, _view, _fold.notice, inner, tint)
 		return
-	_fold_paper = _view.paper
-	var bounds := Rect2i(Vector2i.ZERO, image.get_size())
-	var parts: Array[Rect2i] = []
-	for region in regions:
-		var part := Rect2i(region.position.floor(), region.size.ceil()).intersection(bounds)
-		if not part.has_area():
-			return
-		parts.append(part)
-	if parts.size() == 1:
-		_fold_snapshot = ImageTexture.create_from_image(image.get_region(parts[0]))
-		return
-	var composed := Image.create_empty(maxi(parts[0].size.x, parts[1].size.x),
-		parts[0].size.y + parts[1].size.y, false, image.get_format())
-	composed.blit_rect(image, parts[0], Vector2i.ZERO)
-	composed.blit_rect(image, parts[1], Vector2i(0, parts[0].size.y))
-	_fold_snapshot = ImageTexture.create_from_image(composed)
+	var cells := Rect2(inner.get_center() + _fold.cells.position * scale, _fold.cells.size * scale)
+	if scale == 1.0:
+		cells.position = cells.position.round()
+	draw_rows(self, _fold.pen, cells, _fold.window, _fold.rows, _fold.carets, tint)
 
 
 func _draw() -> void:
@@ -513,37 +489,17 @@ func _draw() -> void:
 	var inner := _inner_rect(_current_rect)
 	var tint := Color(1.0, 1.0, 1.0, _panel_alpha)
 	if _state == State.FOLDING:
-		var snap_rect := Rect2(inner.position + inner.size * _fold_content_uv.position,
-			inner.size * _fold_content_uv.size)
-		if _fold_snapshot:
-			draw_texture_rect(_fold_snapshot, snap_rect, false, tint)
-		elif not _fold_regions.is_empty() and _view:
-			var tex := _view.get_texture()
-			var total := 0.0
-			for region in _fold_regions:
-				total += region.size.y
-			var dest := Rect2(snap_rect.position, Vector2(snap_rect.size.x, 0.0))
-			for region in _fold_regions:
-				dest.size.y = snap_rect.size.y * region.size.y / maxf(total, 1.0)
-				draw_texture_rect_region(tex, dest, region, tint)
-				dest.position.y = dest.end.y
+		_draw_fold(inner, tint)
 		return
 	if not _view:
 		return
 	if _view.grid_size != Vector2i.ZERO and cell_width > 0.0 and not is_awaiting_resize():
-		var target_inner := _inner_rect(target_rect())
-		var scale := minf(inner.size.x / target_inner.size.x, inner.size.y / target_inner.size.y) \
-			if _state == State.OPENING and target_inner.has_area() else 1.0
-		draw_crop(self, _view, _overlay, cell_width * scale, inner, tint)
+		var scale := _open_scale(inner)
+		draw_crop(self, _view, _overlay, cell_width, inner, tint, scale)
 		if not _hovered_link.is_empty():
-			draw_link_underline(self, _view, _overlay, cell_width * scale, inner, _hovered_link, _panel_alpha)
-	elif not _view._notice.text.is_empty():
-		var tex := _view.get_texture()
-		if tex:
-			var aspect := float(_view.size.x) / maxf(float(_view.size.y), 1.0)
-			var w := minf(inner.size.x, inner.size.y * aspect)
-			var h := w / aspect
-			draw_texture_rect(tex, Rect2(inner.position + (inner.size - Vector2(w, h)) * 0.5, Vector2(w, h)), false, tint)
+			draw_link_underline(self, _view, _overlay, cell_width, inner, _hovered_link, _panel_alpha, scale)
+	else:
+		draw_notice(self, _view, _view.notice_text(), inner, tint)
 	var drect := dismiss_rect()
 	if drect.has_area():
 		var ink := Color(0.12, 0.14, 0.17) if paper.get_luminance() > 0.5 else Color(0.95, 0.91, 0.84)

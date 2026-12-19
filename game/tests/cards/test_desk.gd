@@ -926,8 +926,8 @@ func test_seated_panel_click_resume_margin_stand_fold_and_blur() -> void:
 	_ready_input()
 
 	# Fold preserves animation across paired session.depart(), then finishes and frees snapshot.
-	var fake := Image.create_empty(maxi(16, session.terminal_view.size.x), maxi(16, session.terminal_view.size.y), false, Image.FORMAT_RGBA8)
-	panel.capture_snapshot_from_image(fake)
+	var resized: Vector2i = panel._requested_grid
+	_dense_grid(resized.x, resized.y, 2)
 	peer.frames.clear()
 	desk.fold_seated(false)
 	session.depart()
@@ -1301,15 +1301,8 @@ func test_seated_resize_allows_helpers_and_blocks_observe_only_or_non_drivable()
 func _link_cell_point(overlay: Fullscreen, area: Rect2, cell: Vector2i) -> Vector2:
 	var view := session.terminal_view
 	var win: Rect2i = overlay.window
-	var cw: float = overlay.cell_width
-	var src := Fullscreen.source_rect(view, overlay._overlay)
-	var extent := src.size * (cw / view.cell_size.x)
-	var target_pos := area.position + (area.size - extent) * 0.5
-	var left_pad := cw if win.position.x == 0 else 0.0
-	return Vector2(
-		target_pos.x + left_pad + (cell.x - win.position.x + 0.5) * cw,
-		target_pos.y + (cell.y - win.position.y + 0.5) * cw * 2.0,
-	)
+	var cells := Fullscreen.crop_cells(view, overlay._overlay, overlay.cell_width, area)
+	return cells.position + Vector2(cell.x - win.position.x + 0.5, cell.y - win.position.y + 0.5) * cells.size
 
 
 func test_desk_links_open_on_plain_click_in_seated_and_fullscreen_and_margin_still_stands() -> void:
