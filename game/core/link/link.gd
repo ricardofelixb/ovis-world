@@ -84,16 +84,21 @@ func receive(frame: Dictionary) -> Dictionary:
 	return {}
 
 
+static func _prepare_frame(message: Dictionary) -> void:
+	if message.get("v") != 1:
+		return
+	var kind: String = str(message.get("type", ""))
+	if kind == "desk.terminal.grid" or kind == "desk.terminal.rows":
+		TerminalView.compile_frame(message)
+		PaneFoley.hash_frame(message)
+
+
 static func _parse_worker(job: _ParseJob) -> void:
 	var frame: Variant = JSON.parse_string(job.raw.get_string_from_utf8())
 	job.raw = PackedByteArray()
 	if frame is Dictionary:
 		var message: Dictionary = frame
-		if message.get("v") == 1:
-			var kind: String = str(message.get("type", ""))
-			if kind == "desk.terminal.grid" or kind == "desk.terminal.rows":
-				TerminalView.compile_frame(message)
-				PaneFoley.hash_frame(message)
+		_prepare_frame(message)
 		job.parsed = message
 
 
@@ -151,6 +156,7 @@ func poll() -> void:
 			var frame: Variant = JSON.parse_string(packet.get_string_from_utf8())
 			if frame is Dictionary:
 				var frame_dict: Dictionary = frame
+				_prepare_frame(frame_dict)
 				_deliver(frame_dict, now, false)
 				if not _peer:
 					return

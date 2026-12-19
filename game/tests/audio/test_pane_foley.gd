@@ -65,3 +65,41 @@ func test_substantial_append_can_sound_once_per_burst() -> void:
 	check(not _rows(["> A"]), "single character")
 	check(_rows(["> A substantial new result"]), "fresh output")
 	check(not _rows(["> A substantial new result and more output"]), "no rapid repeats")
+
+
+func test_compact_runs_match_cells_foley_behaviour() -> void:
+	const Foley = preload("res://core/audio/pane_foley.gd")
+	for prehash: bool in [false, true]:
+		var foley := Foley.new()
+		var grid := {"type":"desk.terminal.grid", "seq":1, "cols":40, "rows":2,
+			"runs":[[[0, ">"]], []]}
+		if prehash:
+			Foley.hash_frame(grid)
+			check(grid.has("_foley_grid"), "pre-hashes compact grid")
+		check(not foley.stroke(grid, 0), "compact attach stays silent")
+		var small := {"type":"desk.terminal.rows", "seq":2, "cols":40,
+			"rows":[{"index":0, "runs":[[0, "> A"]]}]}
+		if prehash:
+			Foley.hash_frame(small)
+		check(not foley.stroke(small, 10), "compact single char stays silent")
+		var burst := {"type":"desk.terminal.rows", "seq":3, "cols":40,
+			"rows":[{"index":0, "runs":[[0, "> A substantial "], [16, "星", null, null, 0, 2], [18, " result"]]}]}
+		if prehash:
+			Foley.hash_frame(burst)
+			check(burst.has("_foley_rows"), "pre-hashes compact patch")
+		check(foley.stroke(burst, 20), "compact append triggers foley")
+		var cleared := {"type":"desk.terminal.rows", "seq":4, "cols":40,
+			"rows":[{"index":0, "runs":[]}]}
+		if prehash:
+			Foley.hash_frame(cleared)
+		check(not foley.stroke(cleared, 3100), "compact clear stays silent")
+		var repaint := {"type":"desk.terminal.rows", "seq":5, "cols":40,
+			"rows":[{"index":0, "runs":[[0, "> A substantial "], [16, "星", null, null, 0, 2], [18, " result"]]}]}
+		if prehash:
+			Foley.hash_frame(repaint)
+		check(not foley.stroke(repaint, 3300), "compact repaint within deadline stays silent")
+		var fresh := {"type":"desk.terminal.rows", "seq":6, "cols":40,
+			"rows":[{"index":1, "runs":[[0, "alpha beta gamma delta"]]}]}
+		if prehash:
+			Foley.hash_frame(fresh)
+		check(foley.stroke(fresh, 3500), "compact fresh output sounds again")
