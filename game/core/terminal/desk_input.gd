@@ -170,6 +170,8 @@ func begin() -> void:
 	_owner = key
 	notice.hide()
 	_session.link.send({"v":1, "type":"terminal.begin", "agent_key":key})
+	# The companion queues this until the grant is verified, saving a roundtrip.
+	_request_resize(true)
 
 
 func close() -> void:
@@ -209,8 +211,7 @@ func _active_target_grid() -> Vector2i:
 
 
 func _can_resize() -> bool:
-	return not _owner.is_empty() and not _id.is_empty() \
-		and _owner == _session.focused_agent_key and not _target().is_empty()
+	return not _owner.is_empty() and _owner == _session.focused_agent_key and not _target().is_empty()
 
 
 func _request_resize(immediate := false) -> void:
