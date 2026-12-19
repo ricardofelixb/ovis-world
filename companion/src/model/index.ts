@@ -21,6 +21,7 @@ export interface RosterRow extends LiveSession {
   displayLabel?: string | null;
   paneName?: string;
   workspaceLabel?: string;
+  snippet?: string;
 }
 
 export interface MachineRoster {
@@ -44,6 +45,7 @@ export interface AgentRecord {
   paneName?: string;
   terminalId: string;
   label: string;
+  snippet?: string;
   agentKind: string | null;
   species: Species;
   mood: Mood;
@@ -105,6 +107,29 @@ export function emptyWorld(): WorldModel {
   return { rev: 0, needsSnapshot: false, agents: {}, machines: {} };
 }
 
+const MAX_SNIPPET_CHARS = 160;
+
+export function sanitizeSnippet(value: unknown): string | undefined {
+  if (typeof value !== "string") return;
+  const clean = Bun.stripANSI(value).replace(/\p{Cf}/gu, "").replace(/[\s\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim();
+  // Drop a lone surrogate if the UTF-16 slice cuts a surrogate pair.
+  const bounded = clean.slice(0, MAX_SNIPPET_CHARS).replace(/\p{Cs}/gu, "").trimEnd();
+  return bounded || undefined;
+}
+
+export function planSnippet(plan?: { done: number; total: number; current: string | null } | null): string | undefined {
+  if (!plan) return;
+  const current = sanitizeSnippet(plan.current);
+  const validCounts = Number.isSafeInteger(plan.done) && Number.isSafeInteger(plan.total)
+    && plan.total > 0 && plan.done >= 0 && plan.done <= plan.total;
+  if (current) return validCounts ? sanitizeSnippet(`${plan.done}/${plan.total} · ${current}`) : current;
+  if (validCounts) return `${plan.done}/${plan.total} ${plan.total === 1 ? "step" : "steps"}`;
+}
+
+export function paneSnippet(pane?: { agent_message?: unknown; plan?: { done: number; total: number; current: string | null } | null }): string | undefined {
+  return sanitizeSnippet(pane?.agent_message) ?? planSnippet(pane?.plan);
+}
+
 export function statusTime(status: string, source?: { changed_at?: number; core_status_time?: { state: string; status_ms: number } }) {
   const core = source?.core_status_time;
   return source?.changed_at ?? (core?.state === status ? core.status_ms : undefined);
@@ -152,11 +177,13 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
     && previous.target?.binding === target?.binding;
   const pending = row.pendingPrompt ?? (same && previous.pendingPrompt);
   const reader = !row.parent_pane_id && !backgroundTerminal(row.labels) && row.agent;
+  const snippet = sanitizeSnippet(row.snippet);
   const agent: AgentRecord = {
     key, keyKind,
     machineId: machine.id, workspaceId, paneId, terminalId, agentKind: row.agent,
     species: speciesOf(row.agent, row.provider),
     label, target,
+    ...(snippet && { snippet }),
     ...(row.paneName && { paneName: row.paneName }),
     ...(row.workspaceLabel && { workspaceLabel: row.workspaceLabel }),
     ...(row.changed_at !== undefined && { changedAt: row.changed_at }),
@@ -198,7 +225,7 @@ function rollup(model: WorldModel, id: string) {
 }
 
 function unavailable(agent: AgentRecord, awayAt?: number): AgentRecord {
-  const { workspaceLabel, paneName, ...rest } = agent;
+  const { workspaceLabel, paneName, snippet: _snippet, ...rest } = agent;
   // Confirmed conversations can also carry the pane's name in their legacy label.
   if (rest.label === paneName) rest.label = "Terminal";
   return {
@@ -267,13 +294,23 @@ function update(agent: AgentRecord, machine: MachineRecord, ev: AttentionEvent):
   const sameFinish = sameEpoch && (frame.finish_id === undefined || frame.finish_id === agent.finish?.id);
   const atRest = frame.agent_status === "idle" || frame.agent_status === "done";
   const sameStatus = frame.agent_status === agent.attention || (atRest && (agent.restFromLabel || agent.finishSeen));
-  if (sameFinish && sameStatus) return frame.changed_at === undefined || frame.changed_at === agent.changedAt
-    ? agent : { ...agent, changedAt: frame.changed_at };
+  const nextSnippet = frame.plan !== undefined ? planSnippet(frame.plan) : agent.snippet;
+  if (sameFinish && sameStatus) {
+    const nextChangedAt = frame.changed_at !== undefined ? frame.changed_at : agent.changedAt;
+    if (nextChangedAt === agent.changedAt && nextSnippet === agent.snippet) return agent;
+    const { snippet: _previousSnippet, ...rest } = agent;
+    return {
+      ...rest,
+      ...(nextChangedAt !== undefined && { changedAt: nextChangedAt }),
+      ...(nextSnippet !== undefined && { snippet: nextSnippet }),
+    };
+  }
   const finish = seenFinishBody({ pc: machine.id, pane: agent.paneId, epoch: frame.finish_epoch, id: frame.finish_id });
-  const { restFromLabel, changedAt: previousTime, ...next } = agent;
+  const { restFromLabel, changedAt: previousTime, snippet: _previousSnippet, ...next } = agent;
   const changedAt = statusTime(frame.agent_status, frame);
   return retainSeen({ ...next, ...statusOf(frame.agent_status, agent.pendingPrompt), finish,
-    ...(changedAt !== undefined && { changedAt }) }, agent);
+    ...(changedAt !== undefined && { changedAt }),
+    ...(nextSnippet !== undefined && { snippet: nextSnippet }) }, agent);
 }
 
 function updateAttention(model: WorldModel, ev: AttentionEvent) {
