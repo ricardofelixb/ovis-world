@@ -83,3 +83,51 @@ test("a revision gap or missed events invalidates every PC and requests a snapsh
     expect(Object.values(model.machines).every(m => m.freshness === "stale")).toBe(true);
   }
 });
+
+test("dismiss removes only the matching live occupant immediately without affecting replacements or ordinary away ghosts", () => {
+  const lead = row({ status: "working" });
+  const helper = row({
+    paneId: "p2", terminalId: "term-p2", conversationId: "helper-1",
+    parent_pane_id: "p1", status: "working",
+    target: { machineId: "local", paneId: "p2", binding: "b-helper" },
+  });
+  const peer = row({
+    paneId: "p3", terminalId: "term-p3", conversationId: "other",
+    status: "idle",
+    target: { machineId: "local", paneId: "p3", binding: "b-other" },
+  });
+  const start = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [machine([lead, helper, peer])] }).model;
+  expect(start.agents[key]).toBeDefined();
+  expect(start.agents["conv:local:helper-1"]?.parentKey).toBe(key);
+  expect(start.machines.local?.attention).toBe("working");
+
+  // Mismatched terminalId / paneId / machineId must not delete the occupant.
+  const wrongTerm = reduce(start, {
+    kind: "dismiss", at: 10, key, machineId: "local", paneId: "p1", terminalId: "term-other",
+  });
+  expect(wrongTerm.model.agents[key]).toBeDefined();
+  expect(wrongTerm.patch.ops).toEqual([]);
+
+  const wrongPane = reduce(start, {
+    kind: "dismiss", at: 11, key, machineId: "local", paneId: "p9", terminalId: "term-p1",
+  });
+  expect(wrongPane.model.agents[key]).toBeDefined();
+
+  // Exact match deletes immediately, clears helper parentKey, and rolls up machine attention.
+  const dismissed = reduce(start, {
+    kind: "dismiss", at: 12, key, machineId: "local", paneId: "p1", terminalId: "term-p1",
+  });
+  expect(dismissed.model.agents[key]).toBeUndefined();
+  expect(dismissed.patch.ops).toContainEqual({ op: "remove", collection: "agents", key });
+  expect(dismissed.model.agents["conv:local:helper-1"]?.parentKey).toBeNull();
+  expect(dismissed.model.machines.local?.attention).toBe("working");
+
+  // Subsequent roster without the dismissed lead does not create an away ghost,
+  // while a non-dismissed peer disappearing still becomes away for 5 minutes.
+  const afterRoster = reduce(dismissed.model, { kind: "roster", at: 20, machine: machine([]) });
+  expect(afterRoster.model.agents[key]).toBeUndefined();
+  expect(afterRoster.model.agents["conv:local:other"]).toMatchObject({
+    freshness: "away", awayUntil: 20 + 5 * 60_000,
+  });
+  expect(afterRoster.model.machines.local?.attention).toBe("unknown");
+});
