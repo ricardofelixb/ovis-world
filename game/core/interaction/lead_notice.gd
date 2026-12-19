@@ -156,12 +156,20 @@ func _focus_changed(key: String) -> void:
 		if Updates.lead(agent) and agent.get("attention") == "done" \
 			and not agent.get("finish") and not agent.get("finishSeen", false):
 			_seen_receiptless[key] = true
-		if not _queue.is_empty() and _queue[0].key == key:
-			_dismiss_current()
+		var removed_active := not _queue.is_empty() and str(_queue[0].key) == key
+		for i in range(_queue.size() - 1, -1, -1):
+			if str(_queue[i].key) == key:
+				_queue.remove_at(i)
+		if removed_active:
+			if _queue.is_empty():
+				_hide_card()
+			else:
+				_present()
 	_sync_waiting()
 
 
 func _updated(_previous: Dictionary, alerts: Dictionary) -> void:
+	var focus := _session.focused_agent_key if _session else ""
 	var current: String = "" if _queue.is_empty() else str(_queue[0].key)
 	for i in range(_queue.size() - 1, -1, -1):
 		if alerts.has(_queue[i].key) or not _relevant(_queue[i]):
@@ -170,8 +178,15 @@ func _updated(_previous: Dictionary, alerts: Dictionary) -> void:
 	for key: String in alerts:
 		_serial += 1
 		_alert_order[key] = _serial
-		_seen_receiptless.erase(key)
 		var kind: String = alerts[key]
+		if key == focus:
+			var row: Dictionary = _session.mirror.agents.get(key, {})
+			if kind == Updates.FINISHED and not row.get("finish") and not row.get("finishSeen", false):
+				_seen_receiptless[key] = true
+			else:
+				_seen_receiptless.erase(key)
+			continue
+		_seen_receiptless.erase(key)
 		var priority := PRIORITY.find(kind)
 		var index := 0
 		while index < _queue.size() and priority <= _queue[index].priority:
@@ -279,6 +294,14 @@ func mark_jumped(key: String) -> void:
 
 func refresh_floor() -> void:
 	_update_badge()
+
+
+func occupied_rect() -> Rect2:
+	if _card.visible:
+		return _card.get_rect()
+	if _badge.visible:
+		return _badge.get_rect()
+	return Rect2()
 
 
 func _dismiss_current() -> void:

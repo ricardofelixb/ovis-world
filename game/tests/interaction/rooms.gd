@@ -277,6 +277,10 @@ func _jump_alerts(binder: Desktop.Binder) -> void:
 		"jumping to finished desk shares seen receipt")
 	# While seated with terminal control, typing 'g' must go to the terminal, never jump away.
 	peer.received.emit({"type":"terminal.state", "agent_key":"lead08", "ready":true, "input_id":"g-grant"})
+	# An alert for the agent whose TUI is already focused must not pop a toast.
+	_patch_agents({"lead08":{"needsYou":true, "attention":"blocked"}})
+	assert(not card_node.visible, "same-agent alert stays silent while seated")
+	_patch_agents({"lead08":{"needsYou":false, "attention":"done", "finish":{"epoch":"e", "id":1}, "finishSeen":true}})
 	_patch_agents({"lead12":{"needsYou":true, "attention":"blocked"}})
 	assert(card_node.visible, "toast appears for floor-2 request while seated")
 	var typed := InputEventKey.new()
