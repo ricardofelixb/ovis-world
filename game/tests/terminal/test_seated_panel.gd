@@ -51,6 +51,8 @@ func test_open_from_monitor_normal_and_reduced_motion() -> void:
 	panel.open_from_monitor(false)
 	check(panel.visible and panel.is_active(), "open_from_monitor makes panel active and visible")
 	check(panel.current_rect().is_equal_approx(mrect), "normal open starts at projected monitor_rect")
+	check(panel.contains_point(dest.get_center()), "clicking destination rect while opening counts as inside")
+	check(not panel.contains_point(Vector2(4, 4)), "clicking dimmed margin while opening counts as outside")
 	panel.advance(0.15)
 	var mid := panel.current_rect()
 	check(mid.size.x > mrect.size.x and mid.size.x < dest.size.x, "mid-open rect interpolates from monitor to target")

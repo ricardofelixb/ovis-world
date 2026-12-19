@@ -1,9 +1,4 @@
-extends Control
-
-signal scroll(lines: int)
-
-const View = preload("terminal_view.gd")
-const Fullscreen = preload("fullscreen.gd")
+extends "fullscreen.gd"
 
 enum State { CLOSED, OPENING, OPEN, FOLDING }
 
@@ -17,22 +12,12 @@ const SCRIM_ALPHA := 0.42
 const FALLBACK_SCALE := 0.92
 const SCRIM_COLOR := Color(0.01, 0.03, 0.05, 1.0)
 const BORDER_COLOR := Color(0.76, 0.67, 0.54, 0.28)
+const DARK_BORDER := Color(0.08, 0.11, 0.15, 0.42)
 const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.52)
 
-var _overlay := View.Crop.new()
-var window: Rect2i:
-	get: return _overlay.window
-var footer_rows: int:
-	get: return _overlay.footer_rows
-var cell_width := 0.0
-
-var _view: View
 var _frame := StyleBoxFlat.new()
 var _state := State.CLOSED
-var _suspended := false
 var _yielded := false
-var _fit := false
-var _zoom := 0
 var _reduced := false
 var _anim_time := 0.0
 var _anim_duration := 0.0
@@ -46,10 +31,8 @@ var _fold_paper := View.PAPER
 var _fold_content_uv := Rect2(Vector2.ZERO, Vector2.ONE)
 
 
-func setup(view: View, _font_size := 18) -> void:
-	_view = view
-	mouse_filter = MOUSE_FILTER_IGNORE
-	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
+func setup(view: View, font_size: int) -> void:
+	super.setup(view, font_size)
 	_frame.bg_color = View.PAPER
 	_frame.border_color = BORDER_COLOR
 	_frame.set_border_width_all(1)
@@ -58,9 +41,6 @@ func setup(view: View, _font_size := 18) -> void:
 	_frame.shadow_size = 22
 	_frame.shadow_offset = Vector2(0, 8)
 	_frame.anti_aliasing = true
-	resized.connect(_on_resized)
-	view.painted.connect(refresh)
-	hide()
 
 
 func is_active() -> bool:
@@ -108,11 +88,13 @@ func _inner_rect(frame: Rect2) -> Rect2:
 
 
 func contains_point(pos: Vector2) -> bool:
-	return visible and is_active() and _current_rect.has_point(pos)
+	if not visible or not is_active():
+		return false
+	return _current_rect.has_point(pos) or (_state == State.OPENING and target_rect().has_point(pos))
 
 
 func open_from_monitor(reduced_motion: bool) -> void:
-	_clear_snapshot()
+	_fold_snapshot = null
 	_overlay = View.Crop.new()
 	_fit = false
 	_zoom = 0
@@ -121,9 +103,7 @@ func open_from_monitor(reduced_motion: bool) -> void:
 	var dest := target_rect()
 	if reduced_motion:
 		_from_rect = dest
-		_current_rect = dest
 		_anim_duration = REDUCED_SECONDS
-		_panel_alpha = 0.0
 	else:
 		var mrect := _view.monitor_rect() if _view else Rect2()
 		if mrect.has_area():
@@ -131,10 +111,10 @@ func open_from_monitor(reduced_motion: bool) -> void:
 			_last_monitor_rect = mrect
 		else:
 			_from_rect = _scaled_center(dest, FALLBACK_SCALE)
-		_current_rect = _from_rect
 		_anim_duration = OPEN_SECONDS
-		_panel_alpha = 0.0
+	_current_rect = _from_rect
 	_anim_time = 0.0
+	_panel_alpha = 0.0
 	_scrim_alpha = 0.0
 	_state = State.OPENING
 	_sync_visibility()
@@ -163,10 +143,9 @@ func fold_to_monitor(reduced_motion: bool) -> void:
 
 
 func close() -> void:
-	_clear_snapshot()
-	_overlay = View.Crop.new()
+	_fold_snapshot = null
+	super.close()
 	_state = State.CLOSED
-	_suspended = false
 	_yielded = false
 	_fit = false
 	_zoom = 0
@@ -177,7 +156,6 @@ func close() -> void:
 	_current_rect = Rect2()
 	_scrim_alpha = 0.0
 	_panel_alpha = 0.0
-	hide()
 
 
 func suspend(active: bool) -> void:
@@ -208,86 +186,18 @@ func _sync_visibility() -> void:
 	visible = _state == State.FOLDING or (is_active() and not _suspended and not _yielded)
 
 
-func fit() -> void:
-	_fit = not _fit
-	_zoom = 0
-	_overlay.following = true
-	refresh()
-
-
-func zoom(direction: int) -> void:
-	if not is_active():
-		return
-	_fit = false
-	_zoom = clampi(_zoom + direction, -4, 8)
-	refresh()
-
-
-func follow() -> void:
-	_overlay.following = true
-	if _view:
-		_view.monitor.following = true
-		_view.frame_monitor()
-	refresh()
-
-
 func handle(event: InputEvent) -> bool:
-	if not visible or not is_active():
-		return false
-	var mouse := event as InputEventMouseButton
-	if mouse and mouse.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-		if mouse.pressed:
-			var direction := 1 if mouse.button_index == MOUSE_BUTTON_WHEEL_UP else -1
-			if mouse.ctrl_pressed:
-				zoom(direction)
-			else:
-				_pan(3 * direction, mouse.shift_pressed)
-		return true
-	var key := event as InputEventKey
-	if not key or not key.pressed or key.meta_pressed:
-		return false
-	if key.keycode == KEY_0 and key.ctrl_pressed:
-		if not key.echo:
-			fit()
-	elif key.shift_pressed and key.keycode in [KEY_PAGEUP, KEY_PAGEDOWN]:
-		var page := maxi(1, window.size.y - 1)
-		_pan(page if key.keycode == KEY_PAGEUP else -page)
-	elif key.shift_pressed and key.keycode == KEY_END:
-		follow()
-		scroll.emit(0)
-	else:
-		return false
-	return true
-
-
-func _pan(lines: int, horizontal := false) -> void:
-	if not _view or _view.grid_size == Vector2i.ZERO:
-		if not horizontal:
-			scroll.emit(lines)
-		return
-	var before := _overlay.window.position
-	var delta := Vector2i.RIGHT * lines if horizontal else Vector2i.UP * lines
-	_overlay.window.position = (before + delta).maxi(0).min(_view.grid_size - _overlay.window.size)
-	_overlay.following = false
-	refresh()
-	var remaining := lines + _overlay.window.position.y - before.y
-	if not horizontal and remaining:
-		scroll.emit(remaining)
+	return visible and is_active() and super.handle(event)
 
 
 func refresh() -> void:
 	if not is_active() or not _view:
 		return
-	var inner := _inner_rect(target_rect())
-	cell_width = Fullscreen.layout_crop(_view, _overlay, inner.size, _fit, _zoom)
-	if visible:
-		queue_redraw()
-
-
-func _on_resized() -> void:
 	if _state == State.OPEN or (_state == State.OPENING and _reduced):
 		_current_rect = target_rect()
-	refresh()
+	cell_width = layout_crop(_view, _overlay, _inner_rect(target_rect()).size, _fit, _zoom)
+	if visible:
+		queue_redraw()
 
 
 func _process(delta: float) -> void:
@@ -296,9 +206,11 @@ func _process(delta: float) -> void:
 
 
 func advance(delta: float) -> void:
+	if _state != State.OPENING and _state != State.FOLDING:
+		return
+	_anim_time = minf(_anim_time + maxf(delta, 0.0), _anim_duration)
+	var t := 1.0 if _anim_duration <= 0.0 else clampf(_anim_time / _anim_duration, 0.0, 1.0)
 	if _state == State.OPENING:
-		_anim_time = minf(_anim_time + maxf(delta, 0.0), _anim_duration)
-		var t := 1.0 if _anim_duration <= 0.0 else clampf(_anim_time / _anim_duration, 0.0, 1.0)
 		var dest := target_rect()
 		if _reduced:
 			_current_rect = dest
@@ -315,9 +227,7 @@ func advance(delta: float) -> void:
 			_panel_alpha = 1.0
 			_scrim_alpha = SCRIM_ALPHA
 		queue_redraw()
-	elif _state == State.FOLDING:
-		_anim_time = minf(_anim_time + maxf(delta, 0.0), _anim_duration)
-		var t := 1.0 if _anim_duration <= 0.0 else clampf(_anim_time / _anim_duration, 0.0, 1.0)
+	else:
 		if _reduced:
 			_current_rect = _from_rect
 			_panel_alpha = 1.0 - t
@@ -338,43 +248,36 @@ func advance(delta: float) -> void:
 
 
 func _capture_snapshot() -> void:
-	_clear_snapshot()
+	_fold_snapshot = null
 	if not _view:
 		return
 	_fold_paper = _view.paper
-	if _view.grid_size == Vector2i.ZERO or _overlay.window.size == Vector2i.ZERO:
-		return
-	if DisplayServer.get_name() == "headless":
+	if _view.grid_size == Vector2i.ZERO or _overlay.window.size == Vector2i.ZERO or DisplayServer.get_name() == "headless":
 		return
 	var tex := _view.get_texture()
-	if not tex:
-		return
-	var image := tex.get_image()
+	var image := tex.get_image() if tex else null
 	if image and not image.is_empty():
 		capture_snapshot_from_image(image)
 
 
 func capture_snapshot_from_image(image: Image) -> void:
-	_clear_snapshot()
+	_fold_snapshot = null
 	if not image or image.is_empty() or not _view or _view.grid_size == Vector2i.ZERO or _overlay.window.size == Vector2i.ZERO:
 		return
 	_fold_paper = _view.paper
 	var bounds := Rect2i(Vector2i.ZERO, image.get_size())
-	var src := Fullscreen.source_rect(_view, _overlay)
+	var src := source_rect(_view, _overlay)
 	var inner := _inner_rect(target_rect())
 	if cell_width > 0.0 and inner.has_area() and _view.cell_size.x > 0:
 		var extent := src.size * (cell_width / _view.cell_size.x)
-		var drawn := Rect2((inner.size - extent) * 0.5, extent)
-		_fold_content_uv = Rect2(drawn.position / inner.size, drawn.size / inner.size)
+		_fold_content_uv = Rect2(((inner.size - extent) * 0.5) / inner.size, extent / inner.size)
 	else:
 		_fold_content_uv = Rect2(Vector2.ZERO, Vector2.ONE)
 	if _overlay.footer_rows > 0:
 		var fh := _overlay.footer_rows * _view.cell_size.y
-		var body_src := Rect2(src.position, Vector2(src.size.x, src.size.y - fh))
 		var foot_y := src.end.y - fh + (_view.grid_size.y - _overlay.window.end.y) * _view.cell_size.y
-		var foot_src := Rect2(Vector2(src.position.x, foot_y), Vector2(src.size.x, fh))
-		var b_rect := Rect2i(body_src.position.floor(), body_src.size.ceil()).intersection(bounds)
-		var f_rect := Rect2i(foot_src.position.floor(), foot_src.size.ceil()).intersection(bounds)
+		var b_rect := Rect2i(src.position.floor(), Vector2(src.size.x, src.size.y - fh).ceil()).intersection(bounds)
+		var f_rect := Rect2i(Vector2(src.position.x, foot_y).floor(), Vector2(src.size.x, fh).ceil()).intersection(bounds)
 		if b_rect.has_area() and f_rect.has_area():
 			var composed := Image.create_empty(maxi(b_rect.size.x, f_rect.size.x),
 				b_rect.size.y + f_rect.size.y, false, image.get_format())
@@ -387,10 +290,6 @@ func capture_snapshot_from_image(image: Image) -> void:
 			_fold_snapshot = ImageTexture.create_from_image(image.get_region(region))
 
 
-func _clear_snapshot() -> void:
-	_fold_snapshot = null
-
-
 func _draw() -> void:
 	var vp := _viewport_size()
 	if _scrim_alpha > 0.001 and vp.x > 0.0 and vp.y > 0.0:
@@ -398,8 +297,9 @@ func _draw() -> void:
 	if _panel_alpha <= 0.001 or not _current_rect.has_area():
 		return
 	var paper := _fold_paper if _state == State.FOLDING else (_view.paper if _view else View.PAPER)
+	var border := DARK_BORDER if paper.get_luminance() > 0.5 else BORDER_COLOR
 	_frame.bg_color = Color(paper.r, paper.g, paper.b, _panel_alpha)
-	_frame.border_color = Color(BORDER_COLOR.r, BORDER_COLOR.g, BORDER_COLOR.b, BORDER_COLOR.a * _panel_alpha)
+	_frame.border_color = Color(border.r, border.g, border.b, border.a * _panel_alpha)
 	_frame.shadow_color = Color(SHADOW_COLOR.r, SHADOW_COLOR.g, SHADOW_COLOR.b, SHADOW_COLOR.a * _panel_alpha)
 	draw_style_box(_frame, _current_rect)
 	var inner := _inner_rect(_current_rect)
@@ -414,18 +314,16 @@ func _draw() -> void:
 		return
 	if _view.grid_size != Vector2i.ZERO and cell_width > 0.0:
 		var target_inner := _inner_rect(target_rect())
-		var scale := 1.0
-		if _state == State.OPENING and target_inner.has_area():
-			scale = minf(inner.size.x / target_inner.size.x, inner.size.y / target_inner.size.y)
-		Fullscreen.draw_crop(self, _view, _overlay, cell_width * scale, inner, tint)
+		var scale := minf(inner.size.x / target_inner.size.x, inner.size.y / target_inner.size.y) \
+			if _state == State.OPENING and target_inner.has_area() else 1.0
+		draw_crop(self, _view, _overlay, cell_width * scale, inner, tint)
 	elif not _view._notice.text.is_empty():
 		var tex := _view.get_texture()
 		if tex:
 			var aspect := float(_view.size.x) / maxf(float(_view.size.y), 1.0)
 			var w := minf(inner.size.x, inner.size.y * aspect)
 			var h := w / aspect
-			var dst := Rect2(inner.position + (inner.size - Vector2(w, h)) * 0.5, Vector2(w, h))
-			draw_texture_rect(tex, dst, false, tint)
+			draw_texture_rect(tex, Rect2(inner.position + (inner.size - Vector2(w, h)) * 0.5, Vector2(w, h)), false, tint)
 
 
 static func _lerp_rect(a: Rect2, b: Rect2, weight: float) -> Rect2:
@@ -438,4 +336,4 @@ static func _scaled_center(rect: Rect2, factor: float) -> Rect2:
 
 
 func _exit_tree() -> void:
-	_clear_snapshot()
+	_fold_snapshot = null
