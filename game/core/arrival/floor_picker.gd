@@ -6,10 +6,7 @@ signal cancelled
 
 const Floor = preload("res://core/presentation/desk_binder.gd").Floor
 const Board = preload("res://core/presentation/operations_board.gd")
-const INK := Color("101c20")
-const BRASS := Color("ffda92")
-const IVORY := Color("fff3dc")
-const RIM := Color("b48a57")
+const UiTheme = preload("res://core/ui/theme.gd")
 const PITCH := 124
 const HEAD := 88
 const EDGE := 16
@@ -29,9 +26,9 @@ var _rows := 0
 var _tilt := 0
 var _shade := ColorRect.new()
 var _plate := Control.new()
-var _frame := StyleBoxFlat.new()
-var _action_idle := StyleBoxFlat.new()
-var _action_hover := StyleBoxFlat.new()
+var _frame := UiTheme.box(UiTheme.INK, UiTheme.RIM, 0, 2, 18, Color(0, 0, 0, 0.55), UiTheme.CORNER_RADIUS, Vector2(0, 6))
+var _action_idle := UiTheme.box(UiTheme.INPUT, UiTheme.BRASS)
+var _action_hover := UiTheme.box(UiTheme.BRASS, UiTheme.BRASS)
 var _entry: Tween
 
 
@@ -39,25 +36,13 @@ func _init() -> void:
 	hide()
 	layer = 4
 	add_child(_shade)
+	UiTheme.apply(_shade)
 	_shade.mouse_behavior_recursive = Control.MOUSE_BEHAVIOR_DISABLED
 	_shade.color = Color(0.01, 0.03, 0.05, 0.5)
 	_shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_shade.add_child(_plate)
 	_plate.draw.connect(_draw_plate)
 	_shade.resized.connect(_layout)
-	_frame.bg_color = INK
-	_frame.border_color = RIM
-	_frame.set_border_width_all(2)
-	_frame.set_corner_radius_all(10)
-	_frame.shadow_color = Color(0, 0, 0, 0.55)
-	_frame.shadow_size = 18
-	_frame.shadow_offset = Vector2(0, 6)
-	for box: StyleBoxFlat in [_action_idle, _action_hover]:
-		box.border_color = BRASS
-		box.set_border_width_all(1)
-		box.set_corner_radius_all(6)
-	_action_idle.bg_color = Color("20353a")
-	_action_hover.bg_color = BRASS
 
 
 func open(current: int, floors: Array[Floor], reduced: bool) -> void:
@@ -253,15 +238,15 @@ func _row(index: int) -> Rect2:
 func _draw_plate() -> void:
 	var w := _plate.size.x
 	_plate.draw_style_box(_frame, Rect2(Vector2.ZERO, _plate.size))
-	_plate.draw_line(Vector2(12, 2), Vector2(w - 12, 2), BRASS)
+	_plate.draw_line(Vector2(12, 2), Vector2(w - 12, 2), UiTheme.BRASS)
 	# Stepped brass inlay over the lift doors.
 	for i in range(-2, 3):
 		var inset := absi(i) * 6
-		_plate.draw_rect(Rect2(51 + i * 6, 23 + inset, 3, 42 - inset), BRASS)
-	_text(Vector2(85, 34), "M E R I D I A N", 13, BRASS)
-	_text(Vector2(84, 65), "Select a floor", 24, IVORY)
-	_text(Vector2(w - 106, 34), "CURRENT", 13, BRASS, 76)
-	_text(Vector2(w - 106, 65), "%02d" % _current, 26, BRASS, 76)
+		_plate.draw_rect(Rect2(51 + i * 6, 23 + inset, 3, 42 - inset), UiTheme.BRASS)
+	_text(Vector2(85, 34), "M E R I D I A N", 13, UiTheme.BRASS)
+	_text(Vector2(84, 65), "Select a floor", 24, UiTheme.IVORY)
+	_text(Vector2(w - 106, 34), "CURRENT", 13, UiTheme.BRASS, 76)
+	_text(Vector2(w - 106, 65), "%02d" % _current, 26, UiTheme.BRASS, 76)
 	var saved := preference.resolve() if preference else 0
 	for i in _rows:
 		_draw_floor(_row(i), _first + i, saved)
@@ -278,14 +263,14 @@ func _draw_plate() -> void:
 		if can_new:
 			var avail := _new_workspace_box().position.x - EDGE - 12
 			var px := 14 if avail < 230 else 15
-			_text(Vector2(EDGE, _plate.size.y - 20), fit_name(hint, maxf(avail, 40), px), px, IVORY if _failed else BRASS)
+			_text(Vector2(EDGE, _plate.size.y - 20), fit_name(hint, maxf(avail, 40), px), px, UiTheme.IVORY if _failed else UiTheme.BRASS)
 		else:
-			_text(Vector2(0, _plate.size.y - 20), hint, 16, IVORY if _failed else BRASS, int(w))
+			_text(Vector2(0, _plate.size.y - 20), hint, 16, UiTheme.IVORY if _failed else UiTheme.BRASS, int(w))
 	if _rows < _floors.size():
 		var track := _rows * PITCH
 		var thumb := maxf(12, float(track * _rows) / _floors.size())
 		var y := (track - thumb) * (_first - 1) / (_floors.size() - _rows)
-		_plate.draw_rect(Rect2(w - 10, HEAD + y, 3, thumb), RIM)
+		_plate.draw_rect(Rect2(w - 10, HEAD + y, 3, thumb), UiTheme.RIM)
 
 
 func _new_workspace_box() -> Rect2:
@@ -303,7 +288,7 @@ func _draw_new_workspace(box: Rect2) -> void:
 	var px := 14 if box.size.x < 195 else 15
 	var text := fit_name(label, box.size.x - 16, px)
 	_text(Vector2(box.position.x, box.position.y + box.size.y * 0.5 + px * 0.35), text, px,
-		INK if _hover_new else IVORY, int(box.size.x))
+		UiTheme.INK if _hover_new else UiTheme.IVORY, int(box.size.x))
 
 
 func _star_box(row: Rect2) -> Rect2:
@@ -312,16 +297,16 @@ func _star_box(row: Rect2) -> Rect2:
 
 func _draw_star(box: Rect2, saved: bool, hover: bool) -> void:
 	var center := box.get_center()
-	_plate.draw_circle(center, 24, INK, true, -1, true)
+	_plate.draw_circle(center, 24, UiTheme.INK, true, -1, true)
 	if hover:
-		_plate.draw_circle(center, 23, BRASS, false, 1.5, true)
+		_plate.draw_circle(center, 23, UiTheme.BRASS, false, 1.5, true)
 	var points := PackedVector2Array()
 	for i in 10:
 		points.append(center + Vector2.UP.rotated(i * PI / 5) * (15 if i % 2 == 0 else 7))
 	if saved:
-		_plate.draw_colored_polygon(points, BRASS)
+		_plate.draw_colored_polygon(points, UiTheme.BRASS)
 	points.append(points[0])
-	_plate.draw_polyline(points, BRASS, 2, true)
+	_plate.draw_polyline(points, UiTheme.BRASS, 2, true)
 
 
 func _draw_floor(row: Rect2, number: int, saved: int) -> void:
@@ -329,23 +314,23 @@ func _draw_floor(row: Rect2, number: int, saved: int) -> void:
 	var pos := row.position
 	_plate.draw_rect(row.grow_individual(0, -2, 0, -2), Color("294044") if active else Color("17282c"))
 	if active:
-		_plate.draw_rect(Rect2(pos.x, pos.y + 2, 3, PITCH - 4), BRASS)
+		_plate.draw_rect(Rect2(pos.x, pos.y + 2, 3, PITCH - 4), UiTheme.BRASS)
 	var entry := _floors[number - 1]
 	_draw_button(pos + Vector2(50, 62 if entry.part.is_empty() else 49), number, active)
 	if entry.part:
-		_text(pos + Vector2(5, 103), entry.part, 14, IVORY, 90)
+		_text(pos + Vector2(5, 103), entry.part, 14, UiTheme.IVORY, 90)
 	_plate.draw_line(pos + Vector2(98, 15), pos + Vector2(98, PITCH - 15), Color("53605b"))
 	var width := row.size.x - 132
 	if preference and preference.can_star(number):
 		_draw_star(_star_box(row), number == saved, number == _hover)
 		width -= 58
-	_text(pos + Vector2(113, 33), fit_name(entry.machine, width, 22), 22, BRASS)
+	_text(pos + Vector2(113, 33), fit_name(entry.machine, width, 22), 22, UiTheme.BRASS)
 	for slot in entry.rooms.size():
 		var room := entry.rooms[slot]
 		var baseline := pos + Vector2(113, 58 + 24 * slot)
-		_text(baseline, "ABC"[slot], 13, BRASS if active else Color("d1b486"))
+		_text(baseline, "ABC"[slot], 13, UiTheme.BRASS if active else Color("d1b486"))
 		var title := fit_name(room, width - 24, 17) if room else "Vacant"
-		_text(baseline + Vector2(24, 0), title, 17, IVORY if room else Color("a2b3b1"))
+		_text(baseline + Vector2(24, 0), title, 17, UiTheme.IVORY if room else UiTheme.MUTED)
 
 
 func arrival(number: int, floor_info: Floor, px: int) -> String:
@@ -376,10 +361,10 @@ static func fit_name(text: String, width: float, px: int) -> String:
 
 func _draw_button(center: Vector2, number: int, active: bool) -> void:
 	_plate.draw_circle(center + Vector2.DOWN * 2, 31, Color("070d10"), true, -1, true)
-	_plate.draw_circle(center, 29, BRASS if active else RIM, true, -1, true)
-	_plate.draw_circle(center, 27, INK, true, -1, true)
-	_plate.draw_circle(center, 24, BRASS if active else Color("243538"), true, -1, true)
-	_text(center + Vector2(-23, 8), "%02d" % number, 22 if number < 100 else 16, INK if active else IVORY, 46)
+	_plate.draw_circle(center, 29, UiTheme.BRASS if active else UiTheme.RIM, true, -1, true)
+	_plate.draw_circle(center, 27, UiTheme.INK, true, -1, true)
+	_plate.draw_circle(center, 24, UiTheme.BRASS if active else Color("243538"), true, -1, true)
+	_text(center + Vector2(-23, 8), "%02d" % number, 22 if number < 100 else 16, UiTheme.INK if active else UiTheme.IVORY, 46)
 
 
 func _text(at: Vector2, text: String, px: int, color: Color, width := -1) -> void:

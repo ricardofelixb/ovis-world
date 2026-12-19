@@ -1,12 +1,12 @@
 extends Sprite3D
 
 # Keep the card legible at the stool across aspect ratios, FOV and comfort scale.
-const BRASS := Color("ffda92")
+const UiTheme = preload("res://core/ui/theme.gd")
 var title := Label.new()
 var notice := Label.new()
 var stop_button := Button.new()
 var _view := SubViewport.new()
-var _theme := Theme.new()
+var _theme: Theme = UiTheme.make_theme()
 var _hover := false
 var _last_view_size := Vector2.ZERO
 var _last_fov := -1.0
@@ -30,11 +30,8 @@ func build_surface() -> void:
 	var panel := PanelContainer.new()
 	_view.add_child(panel)
 	panel.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	var paper := StyleBoxFlat.new()
-	paper.bg_color = Color("131f2a")
-	paper.border_color = BRASS
+	var paper := UiTheme.box(Color("131f2a"), UiTheme.BRASS, 12, 0)
 	paper.border_width_top = 3
-	paper.set_content_margin_all(12)
 	panel.add_theme_stylebox_override("panel", paper)
 	panel.theme = _theme
 	var stack := VBoxContainer.new()
@@ -42,13 +39,13 @@ func build_surface() -> void:
 	var head := HBoxContainer.new()
 	stack.add_child(head)
 	head.add_theme_constant_override("separation", 16)
-	title.modulate = BRASS
+	title.modulate = UiTheme.BRASS
 	title.clip_text = true
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	stop_button.text = "Stop speaking"
 	head.add_child(stop_button)
-	stop_button.add_theme_color_override("font_color", BRASS)
+	stop_button.add_theme_color_override("font_color", UiTheme.BRASS)
 	notice.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	stack.add_child(notice)
 

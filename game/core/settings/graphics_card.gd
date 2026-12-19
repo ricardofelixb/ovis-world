@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 const SessionState = preload("res://core/session.gd")
+const UiTheme = preload("res://core/ui/theme.gd")
 var _picker := OptionButton.new()
 var _card := PanelContainer.new()
 var _bindings: Dictionary[String, Button] = {}
@@ -18,21 +19,15 @@ func _ready() -> void:
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.color = Color(0, 0, 0, 0.46)
 	shade.add_child(_card)
-	_card.theme = Theme.new()
-	var paper := StyleBoxFlat.new()
-	paper.bg_color = Color("142327")
-	paper.border_color = Color("b48a57")
-	paper.set_border_width_all(1)
-	paper.set_corner_radius_all(12)
-	paper.set_content_margin_all(20)
-	_card.add_theme_stylebox_override("panel", paper)
+	UiTheme.apply(_card, 16)
+	_card.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.SURFACE, UiTheme.RIM, 20))
 	var layout := VBoxContainer.new()
 	_card.add_child(layout)
 	var heading := HBoxContainer.new()
 	layout.add_child(heading)
 	var title := Label.new()
 	title.text = "Meridian   /   Settings"
-	title.modulate = Color("ffda92")
+	title.modulate = UiTheme.BRASS
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	heading.add_child(title)
 	_list.follow_focus = true
@@ -117,7 +112,7 @@ func _section(column: VBoxContainer, text: String) -> void:
 	column.add_child(HSeparator.new())
 	var label := Label.new()
 	label.text = text
-	label.modulate = Color("ffda92")
+	label.modulate = UiTheme.BRASS
 	column.add_child(label)
 
 

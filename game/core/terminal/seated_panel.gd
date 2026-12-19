@@ -4,6 +4,7 @@ signal dismiss_requested
 
 enum State { CLOSED, OPENING, OPEN, FOLDING }
 
+const UiTheme = preload("res://core/ui/theme.gd")
 const WIDTH_RATIO := 0.94
 const HEIGHT_RATIO := 0.92
 const BEZEL := 12.0
@@ -27,8 +28,8 @@ var dismiss_enabled := false:
 		_dismiss_hovered = false
 		queue_redraw()
 var _dismiss_hovered := false
-var _dismiss_pill := StyleBoxFlat.new()
-var _frame := StyleBoxFlat.new()
+var _dismiss_pill := UiTheme.box(Color.TRANSPARENT)
+var _frame := UiTheme.box(View.PAPER, BORDER_COLOR, 0, 1, 22, SHADOW_COLOR, UiTheme.CORNER_RADIUS, Vector2(0, 8))
 var _state := State.CLOSED
 var _yielded := false
 var _reduced := false
@@ -46,15 +47,8 @@ var _fold_content_uv := Rect2(Vector2.ZERO, Vector2.ONE)
 
 func setup(view: View, font_size: int) -> void:
 	super.setup(view, font_size)
-	_frame.bg_color = View.PAPER
-	_frame.border_color = BORDER_COLOR
-	_frame.set_border_width_all(1)
-	_frame.set_corner_radius_all(10)
-	_frame.shadow_color = SHADOW_COLOR
-	_frame.shadow_size = 22
-	_frame.shadow_offset = Vector2(0, 8)
+	UiTheme.apply(self)
 	_frame.anti_aliasing = true
-	_dismiss_pill.set_corner_radius_all(6)
 	_dismiss_pill.anti_aliasing = true
 
 

@@ -3,6 +3,7 @@ extends CanvasLayer
 const SessionState = preload("res://core/session.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
+const UiTheme = preload("res://core/ui/theme.gd")
 const Notice = preload("lead_notice.gd")
 const LABEL_LIMIT := 28
 const MIN_PILL_WIDTH := 68.0
@@ -22,7 +23,7 @@ var _camera: Camera3D
 var _unit := 1.0
 var _accent := Notice.ACCENTS[0]
 var _pill := Control.new()
-var _box := StyleBoxFlat.new()
+var _box := UiTheme.box(Color("101922e6"), UiTheme.GLASS_BORDER, 0, 1, 0, UiTheme.SHADOW)
 var _label := Label.new()
 
 
@@ -37,10 +38,8 @@ func setup(session: SessionState, binder: Binder, notice: Notice, camera: Camera
 	_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_pill.focus_mode = Control.FOCUS_NONE
 	_pill.auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED
+	UiTheme.apply(_pill)
 	add_child(_pill)
-	_box.bg_color = Color("101922e6")
-	_box.set_border_width_all(1)
-	_box.shadow_color = Color("03090f66")
 	_pill.draw.connect(_draw_pill)
 	_label.name = "Target"
 	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -137,7 +136,6 @@ func _place(view: Vector2) -> void:
 	_pill.size = Vector2(pill_w, pill_h)
 	_pill.position = (indicator_position - _pill.size * 0.5).round()
 	_box.border_color = Color(_accent, 0.85)
-	_box.set_corner_radius_all(roundi(17.0 * _unit))
 	_box.shadow_size = roundi(6.0 * _unit)
 	_label.position = Vector2(h_pad, 0.0)
 	_label.size = Vector2(maxf(1.0, _pill.size.x - 2.0 * h_pad), _pill.size.y)

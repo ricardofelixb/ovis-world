@@ -5,6 +5,7 @@ signal arrived
 const Picker = preload("floor_picker.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const SessionState = preload("res://core/session.gd")
+const UiTheme = preload("res://core/ui/theme.gd")
 const CLOSE := 0.40
 const OPEN := 0.76
 const END := 1.20
@@ -114,13 +115,13 @@ func _draw_dial() -> void:
 	var r := _radius
 	var center := (_dial.size / 2).round()
 	var direction := -1 if _number > _origin else 1
-	var brass := Picker.BRASS
+	var brass := UiTheme.BRASS
 	# Cut index marks and a backlit chevron, like the directory's brass buttons.
 	for side: int in [-1, 1]:
 		for tick in range(-3, 4):
 			var unit := Vector2.RIGHT.rotated(tick * PI / 18) * side
 			var start := .73 if tick == 0 else .79
-			_dial.draw_line(center + unit * r * start, center + unit * r * .87, Picker.RIM, r * .01, true)
+			_dial.draw_line(center + unit * r * start, center + unit * r * .87, UiTheme.RIM, r * .01, true)
 	var point := center + Vector2.UP * r * .55
 	var rise := Vector2.DOWN * direction * r * .06
 	var wing := Vector2.RIGHT * r * .14
@@ -129,7 +130,7 @@ func _draw_dial() -> void:
 	var px := roundi(r * .157)
 	var machine := Picker.fit_name(_binder.floors[_number - 1].machine, r * 1.26, px)
 	_text(center + Vector2.DOWN * r * .205, "%02d" % _number, roundi(r * (.73 if _number < 100 else .55)), brass)
-	_text(center + Vector2.DOWN * r * .50, machine, px, Picker.IVORY)
+	_text(center + Vector2.DOWN * r * .50, machine, px, UiTheme.IVORY)
 
 
 func _text(at: Vector2, text: String, px: int, ink: Color) -> void:

@@ -184,6 +184,7 @@ static func make_theme(font_size := 16) -> Theme:
 
 	theme.set_stylebox("panel", "TooltipPanel", _padded_box(INK, RIM, 8, 4))
 	theme.set_stylebox("focus", "Label", focus_sb)
+	theme.set_stylebox("focus", "ScrollContainer", focus_sb)
 	return theme
 
 

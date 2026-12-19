@@ -2,7 +2,7 @@ extends CanvasLayer
 
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const SessionState = preload("res://core/session.gd")
-const Palette = preload("res://core/arrival/floor_picker.gd")
+const UiTheme = preload("res://core/ui/theme.gd")
 const UNKNOWN := "Start unknown. Check Ovis before hiring again."
 const NEW_WORKSPACE := &"__new_workspace__"
 const STATES := {"held":"Ovis held the assignment for review.", "queued":"Ovis queued the assignment.",
@@ -515,31 +515,21 @@ func _flash(message: String) -> void:
 	_dismiss.start(8)
 
 
-func _box(fill: Color, edge: Color, margin: int) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = fill
-	box.border_color = edge
-	box.set_border_width_all(1)
-	box.set_corner_radius_all(8)
-	box.set_content_margin_all(margin)
-	return box
-
-
 func _build() -> void:
 	var shade := ColorRect.new()
 	add_child(shade)
-	shade.color = Color(0.01, 0.03, 0.05, 0.52)
+	shade.color = UiTheme.SCRIM
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.add_child(_panel)
-	_panel.theme = Theme.new()
-	_panel.add_theme_stylebox_override("panel", _box(Palette.INK, Palette.RIM, 24))
+	UiTheme.apply(_panel, 17)
+	_panel.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.INK, UiTheme.RIM, 24))
 	var column := VBoxContainer.new()
 	_panel.add_child(column)
 	column.add_theme_constant_override("separation", 12)
 	column.add_child(_address)
-	_address.modulate = Palette.BRASS
+	_address.modulate = UiTheme.BRASS
 	_title.text = "Hire agent"
-	_title.modulate = Palette.IVORY
+	_title.modulate = UiTheme.IVORY
 	column.add_child(_title)
 	column.add_child(HSeparator.new())
 	var scroll := ScrollContainer.new()
@@ -551,7 +541,7 @@ func _build() -> void:
 	_form.add_theme_constant_override("separation", 8)
 	scroll.add_child(_form)
 	_machine.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_machine.modulate = Color("c0d1ce")
+	_machine.modulate = UiTheme.TEXT_SOFT
 	_field("Machine", _machine)
 	_field("Workspace", _workspace)
 	_build_folder_picker()
@@ -561,7 +551,7 @@ func _build() -> void:
 	_task.placeholder_text = "What should the agent do first?"
 	column.add_child(_status)
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status.modulate = Color("c0d1ce")
+	_status.modulate = UiTheme.TEXT_SOFT
 	var actions := HBoxContainer.new()
 	column.add_child(actions)
 	actions.add_theme_constant_override("separation", 12)
@@ -570,20 +560,21 @@ func _build() -> void:
 	for button: Button in [_hire, _close]:
 		actions.add_child(button)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.add_theme_stylebox_override("normal", _box(Palette.BRASS if button == _hire else Color("253b40"), Palette.RIM, 10))
-	_hire.add_theme_color_override("font_color", Palette.INK)
-	_hire.add_theme_color_override("font_focus_color", Palette.INK)
-	_hire.add_theme_color_override("font_hover_color", Palette.INK)
-	_hire.add_theme_stylebox_override("hover", _box(Palette.IVORY, Palette.RIM, 10))
+		button.add_theme_stylebox_override("normal", UiTheme.box(UiTheme.BRASS if button == _hire else UiTheme.CONTROL, UiTheme.RIM, 10))
+	_hire.add_theme_color_override("font_color", UiTheme.INK)
+	_hire.add_theme_color_override("font_focus_color", UiTheme.INK)
+	_hire.add_theme_color_override("font_hover_color", UiTheme.INK)
+	_hire.add_theme_stylebox_override("hover", UiTheme.box(UiTheme.IVORY, UiTheme.RIM, 10))
 	var notices := CanvasLayer.new()
 	add_child(notices)
 	notices.layer = 3
 	notices.add_child(_notice)
+	UiTheme.apply(_notice)
 	_notice.hide()
 	_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	_notice.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	_notice.add_theme_stylebox_override("normal", _box(Palette.INK, Palette.RIM, 12))
+	_notice.add_theme_stylebox_override("normal", UiTheme.box(UiTheme.INK, UiTheme.RIM, 12))
 	_notice.add_child(_dismiss)
 	_dismiss.one_shot = true
 	_dismiss.timeout.connect(_notice.hide)
@@ -596,7 +587,7 @@ func _build_folder_picker() -> void:
 	_form.add_child(_folder_box)
 	var folder_label := Label.new()
 	folder_label.text = "Folder"
-	folder_label.modulate = Palette.BRASS
+	folder_label.modulate = UiTheme.BRASS
 	_folder_box.add_child(folder_label)
 	var bar := HBoxContainer.new()
 	bar.add_theme_constant_override("separation", 6)
@@ -609,55 +600,55 @@ func _build_folder_picker() -> void:
 	_home_btn.custom_minimum_size = Vector2(36, 0)
 	_open_btn.text = "Open"
 	for nav: Button in [_up, _home_btn, _open_btn]:
-		nav.add_theme_stylebox_override("normal", _box(Color("253b40"), Color("536965"), 8))
-		nav.add_theme_stylebox_override("disabled", _box(Color("182a2e"), Color("354845"), 8))
+		nav.add_theme_stylebox_override("normal", UiTheme.box(UiTheme.CONTROL, UiTheme.BORDER_MUTED, 8))
+		nav.add_theme_stylebox_override("disabled", UiTheme.box(UiTheme.CONTROL_DISABLED, UiTheme.BORDER_DISABLED, 8))
 	_path_input.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_path_input.placeholder_text = "/path/to/folder"
 	_path_input.keep_editing_on_text_submit = true
-	_path_input.add_theme_stylebox_override("normal", _box(Color("20353a"), Color("536965"), 8))
+	_path_input.add_theme_stylebox_override("normal", UiTheme.box(UiTheme.INPUT, UiTheme.BORDER_MUTED, 8))
 	bar.add_child(_up)
 	bar.add_child(_home_btn)
 	bar.add_child(_path_input)
 	bar.add_child(_open_btn)
 	_filter_input.placeholder_text = "Filter folders…"
 	_filter_input.keep_editing_on_text_submit = true
-	_filter_input.add_theme_stylebox_override("normal", _box(Color("1a2d32"), Color("435956"), 7))
+	_filter_input.add_theme_stylebox_override("normal", UiTheme.box(UiTheme.INPUT_SUBTLE, UiTheme.BORDER_SUBTLE, 7))
 	_folder_box.add_child(_filter_input)
 	_folder_list.allow_reselect = true
 	_folder_list.same_column_width = true
-	_folder_list.add_theme_stylebox_override("panel", _box(Color("152428"), Color("536965"), 6))
+	_folder_list.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.SURFACE_DEEP, UiTheme.BORDER_MUTED, 6))
 	_folder_list.add_theme_color_override("guide_color", Color(0, 0, 0, 0))
-	_folder_list.add_theme_color_override("font_color", Palette.IVORY)
-	_folder_list.add_theme_color_override("font_selected_color", Palette.INK)
-	_folder_list.add_theme_stylebox_override("selected", _box(Palette.BRASS, Palette.RIM, 4))
-	_folder_list.add_theme_stylebox_override("selected_focus", _box(Palette.BRASS, Palette.IVORY, 4))
+	_folder_list.add_theme_color_override("font_color", UiTheme.IVORY)
+	_folder_list.add_theme_color_override("font_selected_color", UiTheme.INK)
+	_folder_list.add_theme_stylebox_override("selected", UiTheme.box(UiTheme.BRASS, UiTheme.RIM, 4))
+	_folder_list.add_theme_stylebox_override("selected_focus", UiTheme.box(UiTheme.BRASS, UiTheme.IVORY, 4))
 	_folder_box.add_child(_folder_list)
 	_dir_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_dir_status.modulate = Color("a2b3b1")
+	_dir_status.modulate = UiTheme.MUTED
 	_folder_box.add_child(_dir_status)
 	var name_label := Label.new()
 	name_label.text = "Workspace name   ·   optional"
-	name_label.modulate = Palette.BRASS
+	name_label.modulate = UiTheme.BRASS
 	_folder_box.add_child(name_label)
 	_workspace_name.placeholder_text = "Defaults to folder name"
 	_workspace_name.keep_editing_on_text_submit = true
-	_workspace_name.add_theme_stylebox_override("normal", _box(Color("20353a"), Color("536965"), 8))
+	_workspace_name.add_theme_stylebox_override("normal", UiTheme.box(UiTheme.INPUT, UiTheme.BORDER_MUTED, 8))
 	_folder_box.add_child(_workspace_name)
 
 
 func _field(title: String, field: Control) -> void:
 	var label := Label.new()
 	label.text = title
-	label.modulate = Palette.BRASS
+	label.modulate = UiTheme.BRASS
 	_form.add_child(label)
 	_form.add_child(field)
 	if field is OptionButton:
 		var picker := field as OptionButton
 		picker.fit_to_longest_item = false
 		picker.clip_text = true
-		picker.add_theme_color_override("font_disabled_color", Color("c0d1ce"))
-	field.add_theme_stylebox_override("normal", _box(Color("20353a"), Color("536965"), 9))
-	field.add_theme_stylebox_override("disabled", _box(Color("182a2e"), Color("354845"), 9))
+		picker.add_theme_color_override("font_disabled_color", UiTheme.TEXT_SOFT)
+	field.add_theme_stylebox_override("normal", UiTheme.box(UiTheme.INPUT, UiTheme.BORDER_MUTED, 9))
+	field.add_theme_stylebox_override("disabled", UiTheme.box(UiTheme.CONTROL_DISABLED, UiTheme.BORDER_DISABLED, 9))
 
 
 func _resize() -> void:

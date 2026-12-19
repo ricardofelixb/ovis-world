@@ -5,7 +5,7 @@ signal dismissed(agent_key: String)
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 const SessionState = preload("res://core/session.gd")
-const Palette = preload("res://core/arrival/floor_picker.gd")
+const UiTheme = preload("res://core/ui/theme.gd")
 
 enum Phase { CLOSED, CONFIRMING, SENDING, ERROR }
 
@@ -234,43 +234,34 @@ func _shortcut_input(_event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 
 
-func _box(fill: Color, edge: Color, margin: int) -> StyleBoxFlat:
-	var box := StyleBoxFlat.new()
-	box.bg_color = fill
-	box.border_color = edge
-	box.set_border_width_all(1)
-	box.set_corner_radius_all(8)
-	box.set_content_margin_all(margin)
-	return box
-
-
 func _style_btn(button: Button, normal: Color, hover: Color, edge: Color, disabled: Color, disabled_edge: Color) -> void:
-	button.add_theme_stylebox_override("normal", _box(normal, edge, 9))
-	button.add_theme_stylebox_override("hover", _box(hover, Palette.IVORY, 9))
-	button.add_theme_stylebox_override("focus", _box(normal, Palette.IVORY, 9))
-	button.add_theme_stylebox_override("disabled", _box(disabled, disabled_edge, 9))
+	button.add_theme_stylebox_override("normal", UiTheme.box(normal, edge, 9))
+	button.add_theme_stylebox_override("hover", UiTheme.box(hover, UiTheme.IVORY, 9))
+	button.add_theme_stylebox_override("pressed", UiTheme.box(normal, UiTheme.IVORY, 9))
+	button.add_theme_stylebox_override("focus", UiTheme.box(normal, UiTheme.IVORY, 9))
+	button.add_theme_stylebox_override("disabled", UiTheme.box(disabled, disabled_edge, 9))
 
 
 func _build() -> void:
 	var shade := ColorRect.new()
 	add_child(shade)
-	shade.color = Color(0.01, 0.03, 0.05, 0.52)
+	shade.color = UiTheme.SCRIM
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.add_child(_panel)
-	_panel.theme = Theme.new()
-	_panel.add_theme_stylebox_override("panel", _box(Palette.INK, Palette.RIM, 22))
+	UiTheme.apply(_panel, 16)
+	_panel.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.INK, UiTheme.RIM, 22))
 	var column := VBoxContainer.new()
 	_panel.add_child(column)
 	column.add_theme_constant_override("separation", 10)
-	_title.modulate = Palette.IVORY
+	_title.modulate = UiTheme.IVORY
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	column.add_child(_title)
 	for label: Label in [_warning, _status]:
 		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		label.hide()
 		column.add_child(label)
-	_warning.modulate = Color("a2b3b1")
-	_status.modulate = Palette.BRASS
+	_warning.modulate = UiTheme.MUTED
+	_status.modulate = UiTheme.BRASS
 	var actions := HBoxContainer.new()
 	column.add_child(actions)
 	actions.add_theme_constant_override("separation", 12)
@@ -279,10 +270,10 @@ func _build() -> void:
 	for button: Button in [_cancel, _confirm_btn]:
 		actions.add_child(button)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_style_btn(_cancel, Color("253b40"), Color("314c52"), Palette.RIM, Color("182a2e"), Color("354845"))
-	_style_btn(_confirm_btn, Color("b85643"), Color("cf6652"), Color("df8a78"), Color("4a2e2a"), Color("5a3b36"))
+	_style_btn(_cancel, UiTheme.CONTROL, UiTheme.CONTROL_HOVER, UiTheme.RIM, UiTheme.CONTROL_DISABLED, UiTheme.BORDER_DISABLED)
+	_style_btn(_confirm_btn, UiTheme.DANGER, UiTheme.DANGER_HOVER, UiTheme.DANGER_BORDER, UiTheme.DANGER_DISABLED, UiTheme.DANGER_DISABLED_BORDER)
 	for color_name: String in ["font_color", "font_focus_color", "font_hover_color"]:
-		_confirm_btn.add_theme_color_override(color_name, Palette.IVORY)
+		_confirm_btn.add_theme_color_override(color_name, UiTheme.IVORY)
 
 
 func _resize() -> void:

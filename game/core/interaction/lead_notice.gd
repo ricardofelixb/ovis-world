@@ -5,6 +5,7 @@ signal jump_requested(agent_key: String)
 const SessionState = preload("res://core/session.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
+const UiTheme = preload("res://core/ui/theme.gd")
 const Updates = preload("lead_updates.gd")
 const PRIORITY := [Updates.FINISHED, Updates.NEEDS, Updates.APPROVAL]
 const ACCENTS := [Color("89e6c4"), Color("ffda92"), Color("ffb480")]
@@ -28,15 +29,15 @@ var _hover_card := false
 var _hover_badge := false
 
 var _card := Control.new()
-var _glass := StyleBoxFlat.new()
+var _glass := UiTheme.box(UiTheme.GLASS, UiTheme.GLASS_BORDER, 0, 1, 0, Color("03090f77"))
 var _status := Label.new()
 var _hint := Label.new()
 var _hero := Label.new()
 var _context := Label.new()
 
 var _badge := Control.new()
-var _badge_box := StyleBoxFlat.new()
-var _cap_box := StyleBoxFlat.new()
+var _badge_box := UiTheme.box(Color("101922ec"), UiTheme.GLASS_BORDER, 0, 1, 0, UiTheme.SHADOW)
+var _cap_box := UiTheme.box(Color.TRANSPARENT, UiTheme.GLASS_BORDER, 0, 1)
 var _badge_label := Label.new()
 var _badge_key := Label.new()
 
@@ -51,11 +52,8 @@ func setup(session: SessionState, updates: Updates, binder: Binder = null) -> vo
 	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_card.focus_mode = Control.FOCUS_NONE
 	_card.auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED
+	UiTheme.apply(_card)
 	add_child(_card)
-	_glass.bg_color = Color("101922f5")
-	_glass.border_color = Color("ffe2ab88")
-	_glass.set_border_width_all(1)
-	_glass.shadow_color = Color("03090f77")
 	_card.draw.connect(_draw_glass)
 	_label(_card, _status, "Status", Color.WHITE, 0.58)
 	_label(_card, _hint, "Hint", Color("d8e4e8"), 0.32)
@@ -67,13 +65,9 @@ func setup(session: SessionState, updates: Updates, binder: Binder = null) -> vo
 	_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_badge.focus_mode = Control.FOCUS_NONE
 	_badge.auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED
+	UiTheme.apply(_badge)
 	_badge.hide()
 	add_child(_badge)
-	_badge_box.bg_color = Color("101922ec")
-	_badge_box.border_color = Color("ffe2ab88")
-	_badge_box.set_border_width_all(1)
-	_badge_box.shadow_color = Color("03090f66")
-	_cap_box.set_border_width_all(1)
 	_badge.draw.connect(_draw_badge)
 	_label(_badge, _badge_label, "Summary", Color("fff5e0"), 0.45)
 	_label(_badge, _badge_key, "Keycap", Color("fff5e0"), 0.58)
@@ -454,7 +448,6 @@ func _layout() -> void:
 	if _card.visible:
 		_card.size = Vector2(minf(368 * _unit, view.x - 2 * inset), 102 * _unit).round()
 		_card.position = Vector2(view.x - inset - _card.size.x, inset)
-		_glass.set_corner_radius_all(roundi(13 * _unit))
 		_glass.shadow_size = roundi(10 * _unit)
 		var hint_width := roundf(92 * _unit)
 		_place(_status, 14, 10, 22, hint_width + 6 * _unit)
@@ -484,7 +477,6 @@ func _layout() -> void:
 		var badge_width := floorf(minf(max_width, label_x + text_w + 2.0 + gap + key_w + right_pad))
 		_badge.size = Vector2(badge_width, badge_height).round()
 		_badge.position = Vector2(view.x - inset - _badge.size.x, inset)
-		_badge_box.set_corner_radius_all(roundi(16 * _unit))
 		_badge_box.shadow_size = roundi(6 * _unit)
 		_badge_key.position = Vector2(_badge.size.x - right_pad - key_w, (_badge.size.y - key_h) * 0.5).round()
 		_badge_key.size = Vector2(key_w, key_h).round()
@@ -500,7 +492,7 @@ func _place(label: Label, points: int, top: int, height: int, right_pad := 0.0) 
 
 
 func _draw_glass() -> void:
-	_glass.border_color = Color(_accent, 0.92) if _hover_card else Color("ffe2ab88")
+	_glass.border_color = Color(_accent, 0.92) if _hover_card else UiTheme.GLASS_BORDER
 	_card.draw_style_box(_glass, Rect2(Vector2.ZERO, _card.size))
 	_card.draw_set_transform(Vector2(38, 51) * _unit, 0, Vector2.ONE * _unit)
 	_card.draw_circle(Vector2.ZERO, 23, Color(_accent, 0.14 if _hover_card else 0.09), true, -1, true)
@@ -527,7 +519,6 @@ func _draw_badge() -> void:
 	var cap := Rect2(_badge_key.position, _badge_key.size)
 	_cap_box.bg_color = Color(_badge_accent, 0.22 if _hover_badge else 0.14)
 	_cap_box.border_color = Color(_badge_accent, 0.65)
-	_cap_box.set_corner_radius_all(roundi(5 * _unit))
 	_badge.draw_style_box(_cap_box, cap)
 
 
