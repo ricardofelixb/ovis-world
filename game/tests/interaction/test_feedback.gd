@@ -76,7 +76,8 @@ func test_rebound_prompt_fits_the_view_without_losing_the_action() -> void:
 		if cap:
 			check(rect.encloses(cap.get_global_rect()), "key fits inside prompt")
 		if size == Vector2i(1536, 864):
-			check(rect.size.y <= 38.0 and rect.size.x <= 420.0, "compact banner dimensions at 1x scale")
+			check(rect.size.y >= 24.0 and rect.size.y <= 30.0, "slim banner height at 1x scale: " + str(rect.size))
+			check(rect.size.x <= 360.0, "narrow banner width at 1x scale: " + str(rect.size))
 	for node in feedback.find_children("*", "Control", true, false):
 		check((node as Control).mouse_filter == Control.MOUSE_FILTER_IGNORE, "pass through input")
 	view.free()
