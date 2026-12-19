@@ -16,6 +16,7 @@ Report it privately through [GitHub Security Advisories](../../security/advisori
 - Helpers are read-only. You can watch them but not type into them.
 - Dictation sends audio to your Ovis host only when you choose a host transcription mode. The default transcribes on your machine.
 - Spoken replies send reply text to your Ovis host's speech service. Turn them off in settings.
+- Checking for updates in settings queries GitHub Releases only when you click Check for updates.
 - Ovis World collects no telemetry.
 
 Bugs in the Ovis SDK or host belong in the [Ovis repository](https://github.com/devswha/ovis).

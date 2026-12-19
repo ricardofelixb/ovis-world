@@ -2,11 +2,20 @@ extends CanvasLayer
 
 const SessionState = preload("res://core/session.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
+const Updates = preload("res://core/settings/updates.gd")
+var open_url: Callable = func(url: String) -> Error: return OS.shell_open(url)
+var request_latest: Callable
 var _picker := OptionButton.new()
 var _card := PanelContainer.new()
 var _bindings: Dictionary[String, Button] = {}
 var _list := ScrollContainer.new()
 var _waiting := ""
+var _update_http: HTTPRequest
+var _update_status := Label.new()
+var _update_check := Button.new()
+var _update_open := Button.new()
+var _update_url := Updates.RELEASES_URL
+var _checking_updates := false
 @onready var _comfort := (get_node("/root/Session") as SessionState).comfort
 var _buttons: Dictionary[String, CheckBox] = {}
 @onready var _graphics := (get_node("/root/Session") as SessionState).graphics
@@ -74,6 +83,7 @@ func _ready() -> void:
 	close.pressed.connect(hide)
 	heading.add_child(close)
 	_options(column)
+	_updates(column)
 	get_viewport().size_changed.connect(_resize)
 	_resize()
 	visibility_changed.connect(func() -> void:
@@ -155,6 +165,70 @@ func _options(column: VBoxContainer) -> void:
 			_waiting = key
 			_refresh_keys())
 	_refresh_keys()
+
+
+func _updates(column: VBoxContainer) -> void:
+	_section(column, "Updates")
+	_update_status.text = "Version " + Updates.VERSION
+	_update_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_update_status)
+	var actions := HBoxContainer.new()
+	actions.add_theme_constant_override("separation", 8)
+	column.add_child(actions)
+	_update_check.text = "Check for updates"
+	_update_check.pressed.connect(_start_update_check)
+	actions.add_child(_update_check)
+	_update_open.text = "Open release page"
+	_update_open.visible = false
+	_update_open.pressed.connect(func() -> void: open_url.call(_update_url))
+	actions.add_child(_update_open)
+
+
+func _start_update_check() -> void:
+	if _checking_updates:
+		return
+	_checking_updates = true
+	_update_check.disabled = true
+	_update_check.text = "Checking…"
+	_update_status.modulate = Color.WHITE
+	_update_status.text = "Checking GitHub Releases…"
+	if request_latest.is_valid():
+		request_latest.call(Callable(self, "_on_update_checked"))
+		return
+	if _update_http == null:
+		_update_http = HTTPRequest.new()
+		_update_http.timeout = Updates.TIMEOUT_SECONDS
+		_update_http.use_threads = true
+		_update_http.body_size_limit = Updates.MAX_BODY_BYTES
+		_update_http.max_redirects = 3
+		_update_http.request_completed.connect(_on_http_completed)
+		add_child(_update_http)
+	var err := _update_http.request(Updates.LATEST_API_URL, Updates.request_headers())
+	if err != OK:
+		_on_update_checked(HTTPRequest.RESULT_CANT_CONNECT, 0, PackedByteArray())
+
+
+func _on_http_completed(result: int, response_code: int, _headers: PackedStringArray, body: PackedByteArray) -> void:
+	_on_update_checked(result, response_code, body)
+
+
+func _on_update_checked(result: int, response_code: int, body: PackedByteArray) -> void:
+	_checking_updates = false
+	_update_check.disabled = false
+	var outcome := Updates.parse_latest_response(result, response_code, body)
+	var status: String = outcome.get("status", "error")
+	var message: String = outcome.get("message", "Could not check for updates")
+	var url: String = outcome.get("url", Updates.RELEASES_URL)
+	_update_url = url
+	_update_status.text = message
+	if status == "available":
+		_update_status.modulate = UiTheme.BRASS
+		_update_check.text = "Check again"
+		_update_open.visible = true
+	else:
+		_update_status.modulate = Color.WHITE
+		_update_check.text = "Check for updates"
+		_update_open.visible = false
 
 
 func _refresh_keys() -> void:
