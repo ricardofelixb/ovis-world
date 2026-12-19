@@ -10,6 +10,10 @@ Each machine on your Ovis host gets a floor, and each agent gets a desk. The des
 
 ## Tour
 
+![Seven agent pets sitting in a row on the Meridian floor at night, with the city skyline behind them](docs/screenshots/cast-lineup.jpg)
+
+The pet at each desk shows which harness runs there. From left, Antigravity, Hermes, Claude Code, Pi, Codex and OpenCode. The sheep sits in for any other agent.
+
 ![A Codex agent at its desk with two helper miniatures](docs/screenshots/desk-companion.jpg)
 
 A Codex agent on step 3 of 5, with two helpers running beside it.
