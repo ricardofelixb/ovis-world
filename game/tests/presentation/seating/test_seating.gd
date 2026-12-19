@@ -277,6 +277,25 @@ func test_multiple_anonymous_selection_panes_restore_exact_desks_across_restart(
 	DirAccess.remove_absolute(path)
 
 
+func test_anonymous_selection_panes_sort_deterministically_without_saved_seating() -> void:
+	var base := {"machineId": "pc", "workspaceId": "ws", "keyKind": "conv"}
+	var first := Seating.new()
+	first.reconcile({
+		"selection:pc:zzz": base.merged({"paneId": "pane-1"}, true),
+		"selection:pc:mmm": base.merged({"paneId": "pane-2"}, true),
+		"selection:pc:aaa": base.merged({"paneId": "pane-3"}, true),
+	})
+	var second := Seating.new()
+	second.reconcile({
+		"selection:pc:555": base.merged({"paneId": "pane-1"}, true),
+		"selection:pc:999": base.merged({"paneId": "pane-2"}, true),
+		"selection:pc:111": base.merged({"paneId": "pane-3"}, true),
+	})
+	check(first.location("selection:pc:zzz") == Vector2i(1, 1) and second.location("selection:pc:555") == Vector2i(1, 1), "pane-1 gets desk 1 regardless of random selection hash")
+	check(first.location("selection:pc:mmm") == Vector2i(1, 2) and second.location("selection:pc:999") == Vector2i(1, 2), "pane-2 gets desk 2 regardless of random selection hash")
+	check(first.location("selection:pc:aaa") == Vector2i(1, 3) and second.location("selection:pc:111") == Vector2i(1, 3), "pane-3 gets desk 3 regardless of random selection hash")
+
+
 func test_ambiguous_identity_fields_never_produce_a_saved_preference() -> void:
 	var path := "user://seating-identity-%s.json" % OS.get_process_id()
 	var seats := Seating.new()
