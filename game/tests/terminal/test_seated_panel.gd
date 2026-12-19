@@ -867,4 +867,3 @@ func test_fold_draws_rows_patched_while_obscured_without_readback() -> void:
 	panel.suspend(true)
 	check(not panel.visible and not panel.has_snapshot(), "blur mid-fold releases the snapshot")
 	holder.free()
-
