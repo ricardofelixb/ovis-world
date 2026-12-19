@@ -125,6 +125,14 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
     { input_id: "" }, { shift: 1 }, { ctrl: null }, { alt: "no" }]) {
     expect(validate({ ...wheel, ...invalid })).toBeFalse();
   }
+  const resize = frame("terminal.resize");
+  expect(resize).toBeDefined();
+  expect(validate({ ...resize, cols: 1, rows: 1 })).toBeTrue();
+  expect(validate({ ...resize, cols: 1000, rows: 500 })).toBeTrue();
+  for (const invalid of [{ cols: 0 }, { cols: 1001 }, { cols: 80.5 }, { cols: "80" },
+    { rows: 0 }, { rows: 501 }, { rows: 24.5 }, { rows: null }, { agent_key: "" }]) {
+    expect(validate({ ...resize, ...invalid })).toBeFalse();
+  }
   const patch = examples.find((m: { type: string }) => m.type === "world.patch");
   expect(validate({ ...patch, ops: [{ op: "put", collection: "agents", key: "k" }] })).toBe(false);
 });

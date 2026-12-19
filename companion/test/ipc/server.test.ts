@@ -61,12 +61,21 @@ test("only focused, complete native commands reach the input path; binary clips 
   send("terminal.wheel", wheel);
   send("terminal.scroll", { lines: -0.5 });
   send("terminal.scroll", { lines: 0 });
+  send("terminal.resize", { agent_key: "b", cols: 120, rows: 40 });
+  send("terminal.resize", { cols: 0, rows: 40 });
+  send("terminal.resize", { cols: 1001, rows: 40 });
+  send("terminal.resize", { cols: 120.5, rows: 40 });
+  send("terminal.resize", { cols: 120, rows: 0 });
+  send("terminal.resize", { cols: 120, rows: 501 });
+  send("terminal.resize", { cols: 500, rows: 101 });
+  send("terminal.resize", { cols: 120, rows: 40 });
   send("voice.begin", { clip_id: 2 ** 32, input_id: "id" });
   send("voice.begin", { clip_id: 2 });
   send("voice.begin", { clip_id: 2, input_id: "id" });
   send("terminal.end");
   send("focus.set", { agent_key: null });
   send("terminal.key", fields);
+  send("terminal.resize", { cols: 120, rows: 40 });
   send("send.confirmed", { text: "obsolete" });
   const packet = Buffer.alloc(62 + 60 * 32000);
   packet.set(await Bun.file(import.meta.dir + "/../voice/ready.wav").bytes(), 16);
@@ -74,7 +83,7 @@ test("only focused, complete native commands reach the input path; binary clips 
   packet.writeUInt32LE(packet.length - 24, 20); packet.writeUInt32LE(packet.length - 60, 56);
   ws.send(packet);
   await closed;
-  expect(actions).toEqual(["terminal.begin", "terminal.key", "terminal.wheel", "terminal.scroll", "voice.begin", "terminal.end"].map(type => expect.objectContaining({ type })));
+  expect(actions).toEqual(["terminal.begin", "terminal.key", "terminal.wheel", "terminal.scroll", "terminal.resize", "voice.begin", "terminal.end"].map(type => expect.objectContaining({ type })));
 });
 
 test("major mismatch reports incompatible without opening Ovis", async () => {

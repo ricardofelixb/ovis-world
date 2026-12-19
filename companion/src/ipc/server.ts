@@ -97,9 +97,11 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
           case "agent.dismiss": dismiss?.(msg); break;
           case "voice.cancel": action?.(msg); break;
           case "speech.stop": case "terminal.begin": case "terminal.end": case "terminal.scroll":
-          case "terminal.key": case "terminal.wheel": case "voice.begin":
+          case "terminal.resize": case "terminal.key": case "terminal.wheel": case "voice.begin":
             if (!focused || focused !== msg.agent_key) break;
             if (msg.type === "terminal.scroll" && !Number.isSafeInteger(msg.lines)) break;
+            if (msg.type === "terminal.resize" && (!Number.isSafeInteger(msg.cols) || msg.cols < 1 || msg.cols > 1000 ||
+              !Number.isSafeInteger(msg.rows) || msg.rows < 1 || msg.rows > 500 || msg.cols * msg.rows > 50000)) break;
             if ((msg.type === "terminal.key" || msg.type === "terminal.wheel" || msg.type === "voice.begin") &&
               (typeof msg.input_id !== "string" || !msg.input_id)) break;
             if (msg.type === "terminal.key" && (typeof msg.key !== "string" || typeof msg.text !== "string" ||
