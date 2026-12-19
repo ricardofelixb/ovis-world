@@ -21,6 +21,8 @@ export async function startFakeOvis(input: string | Scenario, options: {
   role?: () => "drive" | "watch"; machines?: () => MachineRoster;
   agents?: (machine: string) => unknown[];
   createTab?: (machine: string, request: Request) => Response | Promise<Response>;
+  createWorkspace?: (machine: string, request: Request) => Response | Promise<Response>;
+  directories?: (machine: string, path: string, request: Request) => Response | Promise<Response>;
 } = {}) {
   const scenario = typeof input === "string" ? await loadScenario(input) : input;
   const token = options.requireToken ? crypto.randomUUID() : undefined;
@@ -127,9 +129,15 @@ export async function startFakeOvis(input: string | Scenario, options: {
         return Response.json({ error: { code: "token_required" } }, { status: 401 });
       }
       // Ovis a422cfa0d, machine-scoped requests proxy the same routes as local.
-      const resource = /^\/api\/(?:machines\/([^/]+)\/)?(agents|session\/passive|tab\/create)$/.exec(url.pathname);
+      const resource = /^\/api\/(?:machines\/([^/]+)\/)?(agents|session\/passive|tab\/create|workspace\/create|workspace\/directories)$/.exec(url.pathname);
       if (resource?.[2] === "tab/create" && req.method === "POST" && options.createTab) {
         return options.createTab(resource[1] ?? "local", req);
+      }
+      if (resource?.[2] === "workspace/create" && req.method === "POST" && options.createWorkspace) {
+        return options.createWorkspace(resource[1] ?? "local", req);
+      }
+      if (resource?.[2] === "workspace/directories" && req.method === "GET" && options.directories) {
+        return options.directories(resource[1] ?? "local", url.searchParams.get("path") ?? "", req);
       }
       if (resource && req.method === "GET") {
         const id = resource[1] ?? "local";
