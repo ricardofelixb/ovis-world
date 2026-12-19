@@ -6,6 +6,14 @@ import {
 import type { ServerMessage } from "../ovis/protocol";
 import { moodOf, speciesOf, type Mood, type Species } from "./species";
 
+export type AgentRole = "implement" | "review" | "explore";
+
+export interface AgentPlan {
+  done: number;
+  total: number;
+  current?: string;
+}
+
 // The host can confirm a selection without reporting a session. Never parse a
 // binding or use a transcript path as the conversation ID.
 export interface RosterRow extends LiveSession {
@@ -22,6 +30,11 @@ export interface RosterRow extends LiveSession {
   paneName?: string;
   workspaceLabel?: string;
   snippet?: string;
+  agentRole?: AgentRole;
+  plan?: AgentPlan;
+  contextPercent?: number;
+  modelLabel?: string;
+  backgroundTasks?: number;
 }
 
 export interface MachineRoster {
@@ -46,6 +59,11 @@ export interface AgentRecord {
   terminalId: string;
   label: string;
   snippet?: string;
+  agentRole?: AgentRole;
+  plan?: AgentPlan;
+  contextPercent?: number;
+  modelLabel?: string;
+  backgroundTasks?: number;
   agentKind: string | null;
   species: Species;
   mood: Mood;
@@ -108,13 +126,57 @@ export function emptyWorld(): WorldModel {
 }
 
 const MAX_SNIPPET_CHARS = 160;
+const MAX_MODEL_CHARS = 32;
+const RAW_PATH_PREFIX = /^(?:[/\\]|~(?:[/\\]|$)|\.{1,2}[/\\]|[A-Za-z]:[/\\]|[^\s]+@[^\s]+:)/;
+const BARE_PATH_TOKEN = /^[^\s]*[/\\][^\s]*$/;
 
-export function sanitizeSnippet(value: unknown): string | undefined {
+function sanitizeText(value: unknown, maxChars: number): string | undefined {
   if (typeof value !== "string") return;
   const clean = Bun.stripANSI(value).replace(/\p{Cf}/gu, "").replace(/[\s\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim();
   // Drop a lone surrogate if the UTF-16 slice cuts a surrogate pair.
-  const bounded = clean.slice(0, MAX_SNIPPET_CHARS).replace(/\p{Cs}/gu, "").trimEnd();
+  const bounded = clean.slice(0, maxChars).replace(/\p{Cs}/gu, "").trimEnd();
   return bounded || undefined;
+}
+
+export function sanitizeSnippet(value: unknown): string | undefined {
+  return sanitizeText(value, MAX_SNIPPET_CHARS);
+}
+
+export function sanitizeModelLabel(value: unknown): string | undefined {
+  return sanitizeText(value, MAX_MODEL_CHARS);
+}
+
+export function sanitizeAgentRole(value: unknown): AgentRole | undefined {
+  return value === "implement" || value === "review" || value === "explore" ? value : undefined;
+}
+
+export function sanitizeBackgroundTasks(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+}
+
+export function sanitizeContextPercent(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value) || value < 0 || value > 100) return;
+  return Math.round(value);
+}
+
+export function contextPercentFrom(
+  context?: { used: number; window: number | null } | null,
+  stateLabels?: Record<string, unknown>,
+): number | undefined {
+  if (context && typeof context.used === "number" && Number.isFinite(context.used) && context.used >= 0
+    && typeof context.window === "number" && Number.isFinite(context.window) && context.window > 0) {
+    return Math.min(100, Math.max(0, Math.round((context.used / context.window) * 100)));
+  }
+  return sanitizeContextPercent(stateLabels?.["agent.context"]);
+}
+
+export function sanitizePlan(plan?: { done: number; total: number; current?: string | null } | null): AgentPlan | undefined {
+  if (!plan) return;
+  const validCounts = Number.isSafeInteger(plan.done) && Number.isSafeInteger(plan.total)
+    && plan.total > 0 && plan.done >= 0 && plan.done <= plan.total;
+  if (!validCounts) return;
+  const current = sanitizeSnippet(plan.current);
+  return { done: plan.done, total: plan.total, ...(current && { current }) };
 }
 
 export function planSnippet(plan?: { done: number; total: number; current: string | null } | null): string | undefined {
@@ -126,8 +188,31 @@ export function planSnippet(plan?: { done: number; total: number; current: strin
   if (validCounts) return `${plan.done}/${plan.total} ${plan.total === 1 ? "step" : "steps"}`;
 }
 
-export function paneSnippet(pane?: { agent_message?: unknown; plan?: { done: number; total: number; current: string | null } | null }): string | undefined {
-  return sanitizeSnippet(pane?.agent_message) ?? planSnippet(pane?.plan);
+function terminalTitleSnippet(title: string | undefined, skip?: readonly (string | null | undefined)[]): string | undefined {
+  if (!title) return;
+  if (RAW_PATH_PREFIX.test(title) || BARE_PATH_TOKEN.test(title) || title.includes("\\")) return;
+  const lowered = title.toLowerCase();
+  if (skip?.some(item => typeof item === "string" && item.trim().toLowerCase() === lowered)) return;
+  return title;
+}
+
+export function paneSnippet(
+  pane?: {
+    agent_message?: unknown;
+    plan?: { done: number; total: number; current: string | null } | null;
+    terminal_title_stripped?: string | null;
+    terminal_title?: string | null;
+  },
+  skip?: readonly (string | null | undefined)[],
+): string | undefined {
+  const direct = sanitizeSnippet(pane?.agent_message) ?? planSnippet(pane?.plan);
+  if (direct) return direct;
+  const rawTitle = sanitizeSnippet(pane?.terminal_title_stripped) ?? sanitizeSnippet(pane?.terminal_title);
+  return terminalTitleSnippet(rawTitle, skip);
+}
+
+function samePlan(a?: AgentPlan, b?: AgentPlan): boolean {
+  return a === b || (!!a && !!b && a.done === b.done && a.total === b.total && a.current === b.current);
 }
 
 export function statusTime(status: string, source?: { changed_at?: number; core_status_time?: { state: string; status_ms: number } }) {
@@ -178,12 +263,22 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
   const pending = row.pendingPrompt ?? (same && previous.pendingPrompt);
   const reader = !row.parent_pane_id && !backgroundTerminal(row.labels) && row.agent;
   const snippet = sanitizeSnippet(row.snippet);
+  const agentRole = sanitizeAgentRole(row.agentRole);
+  const plan = sanitizePlan(row.plan);
+  const contextPercent = sanitizeContextPercent(row.contextPercent);
+  const modelLabel = sanitizeModelLabel(row.modelLabel);
+  const backgroundTasks = sanitizeBackgroundTasks(row.backgroundTasks);
   const agent: AgentRecord = {
     key, keyKind,
     machineId: machine.id, workspaceId, paneId, terminalId, agentKind: row.agent,
     species: speciesOf(row.agent, row.provider),
     label, target,
     ...(snippet && { snippet }),
+    ...(agentRole && { agentRole }),
+    ...(plan && { plan }),
+    ...(contextPercent !== undefined && { contextPercent }),
+    ...(modelLabel && { modelLabel }),
+    ...(backgroundTasks !== undefined && { backgroundTasks }),
     ...(row.paneName && { paneName: row.paneName }),
     ...(row.workspaceLabel && { workspaceLabel: row.workspaceLabel }),
     ...(row.changed_at !== undefined && { changedAt: row.changed_at }),
@@ -225,7 +320,11 @@ function rollup(model: WorldModel, id: string) {
 }
 
 function unavailable(agent: AgentRecord, awayAt?: number): AgentRecord {
-  const { workspaceLabel, paneName, snippet: _snippet, ...rest } = agent;
+  const {
+    workspaceLabel, paneName, snippet: _snippet, agentRole: _agentRole, plan: _plan,
+    contextPercent: _contextPercent, modelLabel: _modelLabel, backgroundTasks: _backgroundTasks,
+    ...rest
+  } = agent;
   // Confirmed conversations can also carry the pane's name in their legacy label.
   if (rest.label === paneName) rest.label = "Terminal";
   return {
@@ -295,22 +394,38 @@ function update(agent: AgentRecord, machine: MachineRecord, ev: AttentionEvent):
   const atRest = frame.agent_status === "idle" || frame.agent_status === "done";
   const sameStatus = frame.agent_status === agent.attention || (atRest && (agent.restFromLabel || agent.finishSeen));
   const nextSnippet = frame.plan !== undefined ? planSnippet(frame.plan) : agent.snippet;
+  const nextPlan = frame.plan !== undefined ? sanitizePlan(frame.plan) : agent.plan;
+  const nextContextPercent = frame.context !== undefined ? contextPercentFrom(frame.context) : agent.contextPercent;
+  const nextBackgroundTasks = frame.background_tasks !== undefined
+    ? sanitizeBackgroundTasks(frame.background_tasks) : agent.backgroundTasks;
+  const liveFields = {
+    ...(nextSnippet !== undefined && { snippet: nextSnippet }),
+    ...(nextPlan !== undefined && { plan: nextPlan }),
+    ...(nextContextPercent !== undefined && { contextPercent: nextContextPercent }),
+    ...(nextBackgroundTasks !== undefined && { backgroundTasks: nextBackgroundTasks }),
+  };
   if (sameFinish && sameStatus) {
     const nextChangedAt = frame.changed_at !== undefined ? frame.changed_at : agent.changedAt;
-    if (nextChangedAt === agent.changedAt && nextSnippet === agent.snippet) return agent;
-    const { snippet: _previousSnippet, ...rest } = agent;
+    if (nextChangedAt === agent.changedAt && nextSnippet === agent.snippet && samePlan(nextPlan, agent.plan)
+      && nextContextPercent === agent.contextPercent && nextBackgroundTasks === agent.backgroundTasks) return agent;
+    const {
+      snippet: _previousSnippet, plan: _previousPlan, contextPercent: _previousContext,
+      backgroundTasks: _previousBg, ...rest
+    } = agent;
     return {
       ...rest,
       ...(nextChangedAt !== undefined && { changedAt: nextChangedAt }),
-      ...(nextSnippet !== undefined && { snippet: nextSnippet }),
+      ...liveFields,
     };
   }
   const finish = seenFinishBody({ pc: machine.id, pane: agent.paneId, epoch: frame.finish_epoch, id: frame.finish_id });
-  const { restFromLabel, changedAt: previousTime, snippet: _previousSnippet, ...next } = agent;
+  const {
+    restFromLabel, changedAt: previousTime, snippet: _previousSnippet, plan: _previousPlan,
+    contextPercent: _previousContext, backgroundTasks: _previousBg, ...next
+  } = agent;
   const changedAt = statusTime(frame.agent_status, frame);
   return retainSeen({ ...next, ...statusOf(frame.agent_status, agent.pendingPrompt), finish,
-    ...(changedAt !== undefined && { changedAt }),
-    ...(nextSnippet !== undefined && { snippet: nextSnippet }) }, agent);
+    ...(changedAt !== undefined && { changedAt }), ...liveFields }, agent);
 }
 
 function updateAttention(model: WorldModel, ev: AttentionEvent) {
