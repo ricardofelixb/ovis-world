@@ -9,6 +9,7 @@ const Seating = preload("seating.gd")
 const Board = preload("operations_board.gd")
 const Team = preload("desk_team.gd")
 const Idle = preload("res://worlds/meridian/desk/idle_screen.gd")
+const Pendant = preload("res://worlds/meridian/pendant.gd")
 const HERO = preload("res://worlds/meridian/desk/hero_desk.tscn")
 const ROOM_COUNT := Seating.DESKS / Seating.ROOM
 
@@ -92,7 +93,8 @@ func mount(session: SessionState, room: Node3D, path := "user://seating.json") -
 		if not station.desk:
 			station.desk = HERO.instantiate() as Node3D
 			slot.add_child(station.desk)
-		station.cues.mount(station.desk)
+		var pendant: Pendant = slot.get_meta(&"pendant") if slot.has_meta(&"pendant") else null
+		station.cues.mount(station.desk, pendant)
 		station.screen = station.desk.get_node("Terminal/Idle") as Idle
 		station.team = Team.new()
 		station.desk.add_child(station.team)
