@@ -6,36 +6,53 @@ import type { newEngine } from "../ovis/ghostty";
 import { MAX_OMARCHY_THEME_BYTES, omarchyTheme, type OmarchyTheme } from "../ovis/protocol";
 import { configDirectory } from "../platform/config";
 
+type ThemeCache = { mtimeMs: number; ctimeMs: number; size: number; ino: number; colors: OmarchyTheme["colors"] | undefined };
+
 // Keep the last valid palette across attachments. Once state is in use, a missing
 // directory is a swap, not a reason to briefly show an old config theme.
 export function localTheme() {
   const path = "omarchy/current/theme/colors.toml";
   const state = join(process.env.XDG_STATE_HOME || join(homedir(), ".local/state"), path);
   const config = join(configDirectory(process.env), path);
+  const cache = new Map<string, ThemeCache>();
   let current: OmarchyTheme["colors"] | undefined;
   let usingState = false;
   return () => {
-    const primary = readTheme(state);
+    const primary = readTheme(state, cache);
     if (primary) usingState = true;
-    const colors = primary === null && !usingState ? readTheme(config) : primary;
-    if (colors && !isDeepStrictEqual(colors, current)) current = colors;
+    const colors = primary === null && !usingState ? readTheme(config, cache) : primary;
+    if (colors && colors !== current && !isDeepStrictEqual(colors, current)) current = colors;
     return current;
   };
 }
 
-function readTheme(file: string) {
+function readTheme(file: string, cache: Map<string, ThemeCache>) {
   try {
-    if (!statSync(file, { throwIfNoEntry: false })?.isFile()) return null;
+    const st = statSync(file, { throwIfNoEntry: false });
+    if (!st?.isFile()) {
+      cache.delete(file);
+      return null;
+    }
+    const hit = cache.get(file);
+    if (hit && hit.mtimeMs === st.mtimeMs && hit.ctimeMs === st.ctimeMs && hit.size === st.size && hit.ino === st.ino) {
+      return hit.colors;
+    }
     const fd = openSync(file, constants.O_RDONLY | constants.O_NONBLOCK);
     try {
       const stat = fstatSync(fd);
-      if (!stat.isFile() || !stat.size || stat.size > MAX_OMARCHY_THEME_BYTES) return;
+      if (!stat.isFile() || !stat.size || stat.size > MAX_OMARCHY_THEME_BYTES) {
+        cache.set(file, { mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, size: stat.size, ino: stat.ino, colors: undefined });
+        return;
+      }
       const bytes = Buffer.alloc(stat.size + 1);
       if (readSync(fd, bytes) !== stat.size) return;
-      return omarchyTheme(Bun.TOML.parse(bytes.subarray(0, stat.size)), "")?.colors;
+      const colors = omarchyTheme(Bun.TOML.parse(bytes.subarray(0, stat.size)), "")?.colors;
+      cache.set(file, { mtimeMs: stat.mtimeMs, ctimeMs: stat.ctimeMs, size: stat.size, ino: stat.ino, colors });
+      return colors;
     } finally { closeSync(fd); }
   } catch {
     // Missing, unreadable or mid-swap. Never replace good colors with partial ones.
+    cache.delete(file);
     return;
   }
 }

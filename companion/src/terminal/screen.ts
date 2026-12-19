@@ -1,4 +1,3 @@
-import { isDeepStrictEqual } from "node:util";
 import { newEngine, type EngineCursor, type GhosttyRun } from "../ovis/ghostty";
 import { insertTextProblem } from "../ovis/protocol";
 import type { TerminalKey } from "./input";
@@ -11,28 +10,85 @@ const named = new Map(Object.entries({
 const physical = "`1234567890-=[]\\;',./ ";
 const shifted = '~!@#$%^&*()_+{}|:"<>? ';
 const codes = "BACKQUOTE DIGIT_1 DIGIT_2 DIGIT_3 DIGIT_4 DIGIT_5 DIGIT_6 DIGIT_7 DIGIT_8 DIGIT_9 DIGIT_0 MINUS EQUAL BRACKET_LEFT BRACKET_RIGHT BACKSLASH SEMICOLON QUOTE COMMA PERIOD SLASH SPACE".split(" ");
+const BLANK_SPLIT = 8;
+const INTERACTIVE_MAX_ROWS = 4;
+const INTERACTIVE_MAX_BYTES = 1024;
 
-type Cell = { text: string; width: number; fg: number | null; bg: number | null; flags: number };
-type Row = { index: number; cells: Cell[] };
+export type CompactRun =
+  | [x: number, text: string]
+  | [x: number, text: string, fg: number | null]
+  | [x: number, text: string, fg: number | null, bg: number | null]
+  | [x: number, text: string, fg: number | null, bg: number | null, flags: number]
+  | [x: number, text: string, fg: number | null, bg: number | null, flags: number, width: 1 | 2];
+type Row = { index: number; runs: CompactRun[] };
 type Header = { agent_key: string; seq: number; cursor: EngineCursor; defaults?: ReturnType<typeof applyTheme> };
 export type ScreenFrame =
-  | (Header & { type: "desk.terminal.grid"; cols: number; rows: number; cells: Cell[] })
-  | (Header & { type: "desk.terminal.rows"; rows: Row[] })
+  | (Header & { type: "desk.terminal.grid"; cols: number; rows: number; runs: CompactRun[][] })
+  | (Header & { type: "desk.terminal.rows"; cols: number; rows: Row[] })
   | { type: "desk.terminal.status"; agent_key: string; message: string };
 
-const blank: Cell = { text: "", width: 1, fg: null, bg: null, flags: 0 };
-function expand(cols: number, runs: GhosttyRun[]) {
-  const cells = Array<Cell>(cols).fill(blank);
+function runsEqual(a: GhosttyRun[] | undefined, b: GhosttyRun[]): boolean {
+  if (!a || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const ra = a[i]!, rb = b[i]!;
+    if (ra.x !== rb.x || ra.fg !== rb.fg || ra.bg !== rb.bg || ra.flags !== rb.flags) return false;
+    const ca = ra.cells, cb = rb.cells;
+    if (ca.length !== cb.length) return false;
+    for (let j = 0; j < ca.length; j++) {
+      const aCell = ca[j]!, bCell = cb[j]!;
+      if (aCell !== bCell && (aCell.text !== bCell.text || aCell.wide !== bCell.wide)) return false;
+    }
+  }
+  return true;
+}
+
+function pushNarrow(out: CompactRun[], x: number, text: string, fg: number | null, bg: number | null, flags: number) {
+  if (!text) return;
+  if (flags) out.push([x, text, fg, bg, flags]);
+  else if (bg !== null) out.push([x, text, fg, bg]);
+  else if (fg !== null) out.push([x, text, fg]);
+  else out.push([x, text]);
+}
+
+function encodeRuns(runs: GhosttyRun[]): CompactRun[] {
+  const out: CompactRun[] = [];
   for (const run of runs) {
     const fg = run.fg ? parseInt(run.fg.slice(1), 16) : null;
     const bg = run.bg ? parseInt(run.bg.slice(1), 16) : null;
+    const flags = run.flags;
+    const plain = fg === null && bg === null && flags === 0;
     let x = run.x;
+    let buf = "";
+    let bufX = -1;
+    let spaces = 0;
+    const flushBuf = () => {
+      if (buf) {
+        pushNarrow(out, bufX, buf, fg, bg, flags);
+        buf = "";
+        bufX = -1;
+      }
+      spaces = 0;
+    };
     for (const { text, wide } of run.cells) {
-      cells[x++] = { text, width: wide ? 2 : 1, fg, bg, flags: run.flags };
-      if (wide) cells[x++] = { ...blank, width: 0 };
+      if (plain && !wide && (text === " " || text === "")) {
+        if (buf && ++spaces >= BLANK_SPLIT) flushBuf();
+        x++;
+        continue;
+      }
+      if (!wide && text.length === 1) {
+        if (!buf) bufX = x;
+        else if (spaces) { buf += " ".repeat(spaces); spaces = 0; }
+        buf += text;
+        x++;
+      } else {
+        flushBuf();
+        out.push([x, text, fg, bg, flags, wide ? 2 : 1]);
+        x += wide ? 2 : 1;
+      }
     }
+    flushBuf();
   }
-  return cells;
+  return out;
 }
 
 export class TerminalScreen {
@@ -49,7 +105,10 @@ export class TerminalScreen {
   private waiting?: ReturnType<typeof setTimeout>;
   onFirstGrid?: () => void;
   private next = 0;
+  private pendingBytes = 0;
+  private wasBlocked = false;
   private encoder = new TextEncoder();
+  private decoder = new TextDecoder();
 
   constructor(private agent_key: string, private send: (frame: ScreenFrame) => void, private blocked = () => false,
     private theme = localTheme()) {}
@@ -91,7 +150,9 @@ export class TerminalScreen {
   }
 
   parse(data: string) {
-    this.engine!.write(this.encoder.encode(data));
+    const encoded = this.encoder.encode(data);
+    this.pendingBytes += encoded.length;
+    this.engine!.write(encoded);
     this.schedule();
   }
 
@@ -113,11 +174,11 @@ export class TerminalScreen {
     if (key === "Backspace" && ctrl && !shift && !alt) return "\x17";
     const mods = { shift, ctrl, alt };
     const code = named.get(key);
-    if (code) return new TextDecoder().decode(this.engine.encodeKey({ key: code, mods }));
+    if (code) return this.decoder.decode(this.engine.encodeKey({ key: code, mods }));
     if (!(ctrl || alt) || !/^[ -~]$/.test(key)) return;
     const index = Math.max(physical.indexOf(key), shifted.indexOf(key));
     const unshifted = physical[index] ?? key.toLowerCase();
-    return new TextDecoder().decode(this.engine.encodeKey({ key: codes[index] ?? key.toUpperCase(), mods, unshifted,
+    return this.decoder.decode(this.engine.encodeKey({ key: codes[index] ?? key.toUpperCase(), mods, unshifted,
       text: shift ? shifted[index] ?? key.toUpperCase() : unshifted }));
   }
 
@@ -127,6 +188,9 @@ export class TerminalScreen {
     clearTimeout(this.hold);
     clearTimeout(this.timer);
     this.cols = 0;
+    this.next = 0;
+    this.pendingBytes = 0;
+    this.wasBlocked = false;
     this.timer = undefined;
     this.engine?.dispose();
     this.engine = undefined;
@@ -139,6 +203,7 @@ export class TerminalScreen {
     this.timer ??= setTimeout(() => {
       this.timer = undefined;
       if (this.blocked()) {
+        this.wasBlocked = true;
         this.next = performance.now() + 34;
         return this.schedule();
       }
@@ -149,20 +214,35 @@ export class TerminalScreen {
   private flush() {
     const { engine, cols, rows, agent_key } = this;
     if (!engine || engine.syncOutput()) return;
-    const dirty: Row[] = [];
-    const draw = (index: number, runs: GhosttyRun[]) => {
-      // Moving the cursor can invalidate a row without changing its cells.
-      if (!this.full && isDeepStrictEqual(this.previous[index], runs)) return;
-      this.previous[index] = runs;
-      dirty.push({ index, cells: expand(cols, runs) });
-    };
-    if (this.full) engine.frameAll(draw);
-    else if (!engine.frame(draw)) return;
-    const header = { agent_key, seq: ++this.seq, cursor: engine.cursorState(), defaults: this.defaults };
-    this.next = performance.now() + 1000 / 30;
-    if (this.full) this.send({ ...header, type: "desk.terminal.grid", cols, rows, cells: dirty.flatMap(r => r.cells) });
-    else this.send({ ...header, type: "desk.terminal.rows", rows: dirty });
-    this.full = false;
+    const bytes = this.pendingBytes;
+    const wasBlocked = this.wasBlocked;
+    this.pendingBytes = 0;
+    this.wasBlocked = false;
+    if (this.full) {
+      const grid: CompactRun[][] = Array.from({ length: rows }, () => []);
+      this.previous.length = rows;
+      engine.frameAll((index, runs) => {
+        this.previous[index] = runs;
+        grid[index] = encodeRuns(runs);
+      });
+      const header = { agent_key, seq: ++this.seq, cursor: engine.cursorState(), defaults: this.defaults };
+      this.next = performance.now() + 1000 / 30;
+      this.send({ ...header, type: "desk.terminal.grid", cols, rows, runs: grid });
+      this.full = false;
+    } else {
+      const dirty: Row[] = [];
+      const changed = engine.frame((index, runs) => {
+        // Moving the cursor can invalidate a row without changing its cells.
+        if (runsEqual(this.previous[index], runs)) return;
+        this.previous[index] = runs;
+        dirty.push({ index, runs: encodeRuns(runs) });
+      });
+      if (!changed) return;
+      const header = { agent_key, seq: ++this.seq, cursor: engine.cursorState(), defaults: this.defaults };
+      const interactive = !wasBlocked && dirty.length <= INTERACTIVE_MAX_ROWS && bytes <= INTERACTIVE_MAX_BYTES;
+      this.next = performance.now() + 1000 / (interactive ? 60 : 30);
+      this.send({ ...header, type: "desk.terminal.rows", cols, rows: dirty });
+    }
     if (this.waiting) {
       clearTimeout(this.waiting);
       this.waiting = undefined;
