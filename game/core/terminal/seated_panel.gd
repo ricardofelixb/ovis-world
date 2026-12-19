@@ -250,7 +250,7 @@ func _can_auto_fit(area: Vector2) -> bool:
 	if not _view or _view.grid_size == Vector2i.ZERO or area.x <= 0.0 or area.y <= 0.0:
 		return false
 	var grid := _view.grid_size
-	var fit_cw := minf(area.x / (grid.x + 2), area.y / (grid.y * 2))
+	var fit_cw := fit_cell_width(area, grid)
 	if fit_cw < MIN_FIT_CELL_WIDTH:
 		return false
 	var min_rows := mini(grid.y, View.MAX_FOOTER_ROWS + 1)
@@ -301,10 +301,7 @@ func refresh() -> void:
 		return
 	if _state == State.OPEN or (_state == State.OPENING and _reduced):
 		_current_rect = target_rect()
-	var area := content_area()
-	var pitch := _pending_pitch(area)
-	var use_fit := pitch <= 0.0 and (_fit or (_zoom == 0 and not _unfit and _can_auto_fit(area)))
-	cell_width = layout_crop(_view, _overlay, area, use_fit, _zoom, pitch)
+	_layout_overlay()
 	if _has_pointer and visible:
 		track_hover(_pointer_pos)
 	if visible:

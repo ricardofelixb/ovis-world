@@ -668,7 +668,7 @@ func test_requested_pitch_survives_transient_geometry_and_follows_changed_target
 	holder.free()
 
 
-func test_fullscreen_pending_resize_uses_requested_pitch() -> void:
+func test_fullscreen_keeps_requested_pitch_through_transient_grids() -> void:
 	var ctx := _setup_panel(Vector2(1920, 1080))
 	var holder: Node3D = ctx.holder
 	var view: View = ctx.view

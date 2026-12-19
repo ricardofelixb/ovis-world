@@ -588,7 +588,9 @@ func test_fullscreen_uses_the_same_grid_and_esc_restores_control() -> void:
 	_open_fullscreen()
 	var screen := desk.screen
 	check(screen.visible and screen.window.end == Vector2i(200, 120), "follow bottom prompt")
-	check(screen.window.size.x == 200 and screen.window.size.y < 60, "fill width")
+	var columns := screen.desired_grid(session.comfort.number("terminal_font_size")).x
+	check(screen.window.size.x == mini(columns, 200) and screen.window.size.y < 60,
+		"crop the unresized grid to the requested width")
 	_key(KEY_PAGEUP, "", true)
 	check(screen.window.position.y < 20, "pan local rows first")
 	_key(KEY_0, "", false, true)
@@ -601,7 +603,7 @@ func test_fullscreen_uses_the_same_grid_and_esc_restores_control() -> void:
 	_key(KEY_0, "", false, true)
 	screen.size = Vector2(1280, 720)
 	view.receive({"type":"desk.terminal.rows", "seq":2, "rows":[], "cursor":{"visible":false}})
-	check(screen.window.end == Vector2i(200, 120), "hidden cursor follows latest")
+	check(screen.window.end.y == 120, "hidden cursor follows latest")
 	wheel.ctrl_pressed = true
 	desk.handle(wheel)
 	check(screen.window.size.x < 200, "zoom")

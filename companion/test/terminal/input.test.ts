@@ -4,7 +4,6 @@ import { emptyWorld, reduce } from "../../src/model";
 import { sessionBinding } from "../../src/ovis/protocol";
 import { focusedTerminal } from "../../src/terminal/focus";
 import type { NativeEnter } from "../../src/terminal/input";
-import type { ScreenFrame } from "../../src/terminal/screen";
 import { startFakeOvis } from "../fake-ovis";
 import { snapshot } from "../fake-ovis/scenario";
 import { machine, row } from "../model/roster";
@@ -34,7 +33,7 @@ async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, 
   })])] }).model;
   const agent_key = Object.keys(world.agents)[0]!;
   const states: unknown[] = [], enters: NativeEnter[] = [], pictures: string[] = [];
-  const grids: Extract<ScreenFrame, { type: "desk.terminal.grid" }>[] = [];
+  const grids: unknown[] = [];
   const terminal = focusedTerminal({ url: host.url, fetchImpl }, m => {
     if (m.type === "terminal.state") states.push(m);
     else pictures.push(m.type);

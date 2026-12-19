@@ -31,7 +31,7 @@ type Header = {
   mouse: boolean; alternate: boolean;
 };
 export type ScreenFrame =
-  | (Header & { type: "desk.terminal.grid"; cols: number; rows: number; runs: CompactRun[][]; links?: LinkSpan[][] })
+  | (Header & { type: "desk.terminal.grid"; cols: number; rows: number; fixed?: true; runs: CompactRun[][]; links?: LinkSpan[][] })
   | (Header & { type: "desk.terminal.rows"; cols: number; rows: Row[] })
   | { type: "desk.terminal.status"; agent_key: string; message: string };
 
@@ -285,6 +285,7 @@ export class TerminalScreen {
   private themeTimer?: ReturnType<typeof setInterval>;
   private cols = 0;
   private rows = 0;
+  private fixed = false;
   private seq = 0;
   private full = true;
   private previous: GhosttyRun[][] = [];
@@ -306,12 +307,12 @@ export class TerminalScreen {
   constructor(private agent_key: string, private send: (frame: ScreenFrame) => void, private blocked = () => false,
     private theme = localTheme()) {}
 
-  geometry(cols: number, rows: number) {
+  geometry(cols: number, rows: number, fixed = false) {
     if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || rows < 1 ||
         cols > 1000 || rows > 500 || cols * rows > 50000) throw Error("Unsupported grid");
     if (this.engine) {
-      if (cols === this.cols && rows === this.rows) return;
-      this.engine.resize(cols, rows, 0, 0);
+      if (cols !== this.cols || rows !== this.rows) this.engine.resize(cols, rows, 0, 0);
+      else if (fixed === this.fixed) return;
       if (!this.waiting) this.schedule();
     } else this.engine = newEngine(cols, rows, held => {
       // Match Ovis's synchronized-output limit even if no more bytes arrive.
@@ -339,6 +340,7 @@ export class TerminalScreen {
     }
     this.cols = cols;
     this.rows = rows;
+    this.fixed = fixed;
     this.full = true;
   }
 
@@ -475,9 +477,8 @@ export class TerminalScreen {
       this.lastAlternate = alternate;
       const header = { agent_key, seq: ++this.seq, cursor: engine.cursorState(), defaults: this.defaults, mouse, alternate };
       this.next = performance.now() + 1000 / 30;
-      this.send(hasLinks
-        ? { ...header, type: "desk.terminal.grid", cols, rows, runs: grid, links: gridLinks }
-        : { ...header, type: "desk.terminal.grid", cols, rows, runs: grid });
+      this.send({ ...header, type: "desk.terminal.grid", cols, rows, runs: grid,
+        ...(this.fixed ? { fixed: true } : {}), ...(hasLinks ? { links: gridLinks } : {}) });
       this.full = false;
     } else {
       const dirty: Row[] = [];

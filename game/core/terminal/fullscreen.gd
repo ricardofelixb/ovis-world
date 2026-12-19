@@ -5,8 +5,6 @@ signal scroll(lines: int)
 # A window onto the desk's existing pixels. Never change the host geometry.
 const View = preload("terminal_view.gd")
 const MIN_FIT_CELL_WIDTH := 6.5
-# A fixed pane never adopts the requested grid; stop waiting for it.
-const PENDING_PITCH_SECONDS := 0.6
 var _overlay := View.Crop.new()
 var window: Rect2i:
 	get: return _overlay.window
@@ -21,19 +19,10 @@ var _unfit := false
 var _zoom := 0
 var _footer := 0
 var _requested_grid := Vector2i.ZERO
-var _pitch_timer := Timer.new()
-var _pitch_pending := false
 var _hovered_link: Dictionary = {}
 var _has_pointer := false
 var _pointer_pos := Vector2.ZERO
 var _cursor_is_hand := false
-
-
-func _init() -> void:
-	_pitch_timer.one_shot = true
-	_pitch_timer.wait_time = PENDING_PITCH_SECONDS
-	_pitch_timer.timeout.connect(_end_pending_pitch)
-	add_child(_pitch_timer)
 
 
 func setup(view: View, font_size: int) -> void:
@@ -65,8 +54,6 @@ func close() -> void:
 	_unfit = false
 	_zoom = 0
 	_requested_grid = Vector2i.ZERO
-	_pitch_pending = false
-	_pitch_timer.stop()
 	hide()
 
 
@@ -106,37 +93,18 @@ func set_requested_grid(grid: Vector2i) -> void:
 	if _requested_grid == grid:
 		return
 	_requested_grid = grid
-	_pitch_pending = grid != Vector2i.ZERO
-	_pitch_timer.stop()
-	if _pitch_pending and _pitch_timer.is_inside_tree():
-		_pitch_timer.start()
 	refresh()
 
 
-func _end_pending_pitch() -> void:
-	_pitch_pending = false
-	_pitch_timer.stop()
-	refresh()
-
-
-# Until the host adopts the requested grid, draw the old one at the pitch the
-# requested grid will fit at, so the font doesn't jump when it arrives.
-func _pending_pitch(area: Vector2) -> float:
-	if not _pitch_pending or not _view or _fit or _unfit or _zoom != 0 or area.x <= 0.0 or area.y <= 0.0:
+# Matching geometry doesn't acknowledge a resize: an older grid can still arrive.
+func _requested_pitch(area: Vector2) -> float:
+	if not _view or _view.grid_fixed or _requested_grid == Vector2i.ZERO or area.x <= 0.0 or area.y <= 0.0:
 		return 0.0
-	if _view.grid_size == _requested_grid:
-		_pitch_pending = false
-		_pitch_timer.stop()
-		return 0.0
-	return maxf(MIN_FIT_CELL_WIDTH, minf(area.x / (_requested_grid.x + 2), area.y / (_requested_grid.y * 2)))
+	return fit_cell_width(area, _requested_grid)
 
 
 func _adopted_requested_grid(area: Vector2) -> bool:
-	if not _view or _requested_grid == Vector2i.ZERO or _view.grid_size != _requested_grid:
-		return false
-	if area.x <= 0.0 or area.y <= 0.0:
-		return false
-	return minf(area.x / (_view.grid_size.x + 2), area.y / (_view.grid_size.y * 2)) >= MIN_FIT_CELL_WIDTH
+	return _view and _view.grid_size == _requested_grid and _requested_pitch(area) >= MIN_FIT_CELL_WIDTH
 
 
 func _can_auto_fit(area: Vector2) -> bool:
@@ -285,6 +253,23 @@ func _pan(lines: int, horizontal := false) -> void:
 		scroll.emit(remaining)
 
 
+func _layout_overlay() -> void:
+	var area := content_area()
+	var pitch := 0.0
+	var use_fit := _fit
+	if _zoom == 0 and not _fit and not _unfit:
+		pitch = _requested_pitch(area)
+		# Keep the exact fit for a matching grid rather than rounding its span down.
+		use_fit = _adopted_requested_grid(area) if pitch > 0.0 else _can_auto_fit(area)
+		if pitch > 0.0:
+			pitch = maxf(MIN_FIT_CELL_WIDTH, pitch)
+	cell_width = layout_crop(_view, _overlay, area, use_fit, _zoom, pitch)
+
+
+static func fit_cell_width(area: Vector2, grid: Vector2i) -> float:
+	return minf(area.x / (grid.x + 2), area.y / (grid.y * 2))
+
+
 static func layout_crop(view: View, crop: View.Crop, area: Vector2, fit_all: bool, zoom_level: int, pitch := 0.0) -> float:
 	var grid := view.grid_size
 	if grid == Vector2i.ZERO or area.x <= 0.0 or area.y <= 0.0:
@@ -300,7 +285,7 @@ static func layout_crop(view: View, crop: View.Crop, area: Vector2, fit_all: boo
 	var span := grid
 	var cw: float
 	if fit_all:
-		cw = minf(area.x / (grid.x + 2), area.y / (grid.y * 2))
+		cw = fit_cell_width(area, grid)
 	elif pitch > 0.0:
 		cw = pitch
 		span = Vector2i(clampi(floori(area.x / cw) - 2, 1, grid.x), clampi(floori(area.y / (cw * 2)), 1, grid.y))
@@ -452,10 +437,7 @@ func refresh() -> void:
 	if not visible:
 		return
 	queue_redraw()
-	var area := content_area()
-	var pitch := _pending_pitch(area)
-	var use_fit := pitch <= 0.0 and (_fit or (_zoom == 0 and not _unfit and _can_auto_fit(area)))
-	cell_width = layout_crop(_view, _overlay, area, use_fit, _zoom, pitch)
+	_layout_overlay()
 	if _has_pointer:
 		_update_link_hover(link_at_point(_pointer_pos))
 

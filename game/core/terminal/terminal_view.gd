@@ -13,6 +13,7 @@ const MAX_URL_LENGTH := 2048
 var paper: Color:
 	get: return _background.color
 var grid_size := Vector2i.ZERO
+var grid_fixed := false
 # Cap magnification on small PTYs and leave side bearings on wide ones.
 # Only the native grid sets the pitch, never the length of a painted line.
 var framing_cols: float:
@@ -206,6 +207,7 @@ func _clear_grid(keep_framing := false, keep_obscured := false, keep_lines := fa
 	_notice.text = ""
 	_background.color = PAPER
 	grid_size = Vector2i.ZERO
+	grid_fixed = false
 	cursor = {}
 	mouse_tracking = false
 	alternate_screen = false
@@ -793,6 +795,7 @@ func receive(frame: Dictionary) -> void:
 		_load_fonts()
 		_seq = frame.seq
 		grid_size = Vector2i(cols, rows)
+		grid_fixed = frame.get("fixed", false) == true
 		# Round up to whole rows. Reserve the side bearings in the texture too,
 		# so even overhanging ink is painted before the glass samples it.
 		_width_rows = ceili(framing_cols * BLOCK.y / BLOCK.x)
