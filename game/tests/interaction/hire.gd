@@ -170,8 +170,13 @@ func _project() -> void:
 	var create: Dictionary = peer.frames[-1]
 	assert(create.id != options.id and create == {"v":1, "type":"hire.create", "id":create.id,
 		"machine_id":"sky", "workspace_id":"garden", "kind":"codex", "first_message":"e"})
+	assert(not controls.hire.visible and not card.visible, "confirming hire closes modal immediately")
+	_cursor(true, "E · Hire agent")
+	assert(_shows("Starting the agent in Ovis…"), "starting notice shows via top banner")
 	_press(KEY_ENTER, JOY_BUTTON_A)
-	assert(peer.frames.size() == 4)
+	_finish()
+	assert(peer.frames.size() == 4 and not controls.hire.visible, "single-flight blocks second hire while sending")
+	assert(_shows("Waiting for Ovis to confirm your previous hire."))
 	var receipt := {"v":1, "type":"hire.result", "id":options.id, "status":"started",
 		"machine_id":"sky", "workspace_id":"garden", "kind":"codex", "pane_id":"p", "message_state":"held"}
 	peer.receive(receipt)
@@ -182,7 +187,7 @@ func _project() -> void:
 	receipt.id = create.id
 	peer.receive(receipt)
 	assert(loader.binder.stations[1].key == "b" and peer.frames.size() == 4 and session.focused_agent_key.is_empty())
-	assert(_shows("held"), "show the outcome even after the desk fills")
+	assert(not controls.hire.visible and _shows("held"), "show the outcome via notice even after the desk fills")
 
 
 func _empty_room() -> void:
@@ -214,15 +219,32 @@ func _empty_room() -> void:
 	task.clear()
 	task.text_changed.emit(task.text)
 	await process_frame
+	# Clicking Cancel before confirmation closes the card, restores roam and sends nothing.
+	var cancel := _find_button("Cancel")
+	assert(cancel != null)
+	_click(cancel.get_global_rect().get_center(), MOUSE_BUTTON_LEFT)
+	assert(not controls.hire.visible and not card.visible and peer.frames[-1].type == "hire.options")
+	_cursor(true, "E · Hire agent")
+	_open_desk(8)
+	_catalog(str(peer.frames[-1].id))
+	await process_frame
+	_pick(1)
+	_tab()
+	_pick(1)
+	await process_frame
 	_click(hire.get_global_rect().get_center(), MOUSE_BUTTON_LEFT)
 	var create := peer.frames[-1]
 	assert(create.type == "hire.create" and create.machine_id == "sky" and create.workspace_id == "lab" and create.kind == "pi" and not create.has("first_message"))
-	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	assert(not controls.hire.visible and not card.visible, "mouse hire closes modal immediately")
+	_cursor(true, "E · Hire agent")
+	assert(_shows("Starting the agent in Ovis…"))
 	_press(KEY_E, JOY_BUTTON_A)
 	_finish()
-	assert(peer.frames[-1] == create and not controls.hire.visible, "only one in flight after dismissal")
+	assert(peer.frames[-1] == create and not controls.hire.visible, "only one in flight while sending")
+	assert(_shows("Waiting for Ovis to confirm your previous hire."))
 	peer.receive({"v":1, "type":"hire.result", "status":"started", "id":create.id, "machine_id":"sky",
 		"workspace_id":"lab", "kind":"pi", "pane_id":"lab-pane"})
+	assert(not controls.hire.visible and _shows("Agent started."))
 	roster.c = LEAD.merged({"key":"c", "workspaceId":"lab", "paneId":"lab-pane", "terminalId":"c"}, true)
 	_live()
 	assert(loader.binder.stations[7].key == "c", "receipt before discovery honors desk 8")
@@ -236,9 +258,9 @@ func _empty_room() -> void:
 	var timeout := controls.hire.find_children("*", "Timer", false, false)[0] as Timer
 	timeout.timeout.emit()
 	_catalog(str(peer.frames[-1].id))
-	assert(_shows("in time") and not hire.is_visible_in_tree())
-	_press(KEY_ESCAPE, JOY_BUTTON_B)
-	for outcome: String in ["failed", "wrong pane", "wrong owner", "timeout", "queued"]:
+	assert(not controls.hire.visible and not card.visible and _shows("in time"))
+	_cursor(true, "E · Hire agent")
+	for outcome: String in ["failed", "wrong pane", "wrong owner", "timeout", "disconnect", "queued"]:
 		_open_desk(4)
 		_catalog(str(peer.frames[-1].id))
 		_pick(1)
@@ -246,6 +268,7 @@ func _empty_room() -> void:
 		(root.gui_get_focus_owner() as LineEdit).insert_text_at_caret("Review")
 		_tab()
 		_press(KEY_ENTER, JOY_BUTTON_A)
+		assert(not controls.hire.visible and not card.visible and _shows("Starting the agent in Ovis…"))
 		var result := {"v":1, "type":"hire.result", "status":"started", "id":peer.frames[-1].id,
 			"machine_id":"sky", "workspace_id":"garden", "kind":"pi", "pane_id":"new", "message_state":"queued"}
 		match outcome:
@@ -253,9 +276,12 @@ func _empty_room() -> void:
 			"wrong pane": result.pane_id = ""
 			"wrong owner": result.machine_id = "west"
 			"timeout": timeout.timeout.emit()
+			"disconnect":
+				peer.state = Peer.State.RECONNECTING
+				peer.state = Peer.State.READY
 		peer.receive(result)
+		assert(not controls.hire.visible and not card.visible)
 		assert(_shows(outcome if outcome in ["failed", "queued"] else "unknown"))
-		_press(KEY_ESCAPE, JOY_BUTTON_B)
 
 
 func _find_button(text: String) -> Button:
@@ -344,13 +370,18 @@ func _new_workspace_empty_desk() -> void:
 	var create_ws: Dictionary = peer.frames[-1]
 	assert(create_ws.type == "hire.create_workspace" and create_ws.machine_id == "sky"
 		and create_ws.cwd == "/home/sky/projects/app" and create_ws.label == "App" and create_ws.kind == "codex")
+	assert(not controls.hire.visible and not card.visible, "new-workspace desk hire closes modal immediately")
+	_cursor(true, "E · Hire agent")
+	assert(_shows("Starting the workspace and agent in Ovis…"))
+	controls.hire.open_new_workspace("sky")
+	assert(peer.frames[-1] == create_ws and not controls.hire.visible and _shows("Waiting for Ovis to confirm your previous hire."))
 	peer.receive({"v":1, "type":"hire.result", "id":create_ws.id, "status":"started",
 		"machine_id":"sky", "workspace_id":"ws-app", "pane_id":"pane-app", "kind":"codex"})
+	assert(not controls.hire.visible and _shows("Workspace and agent started."))
 	roster["app"] = LEAD.merged({"key":"app", "workspaceId":"ws-app", "workspaceLabel":"App",
 		"agentKind":"codex", "paneId":"pane-app", "terminalId":"term-app"}, true)
 	_live()
 	assert(loader.binder.stations[7].key == "app", "empty-desk new workspace honors desk 8 via place_hire")
-	_press(KEY_ESCAPE, JOY_BUTTON_B)
 
 
 func _new_workspace_from_floor_directory() -> void:
@@ -385,15 +416,18 @@ func _new_workspace_from_floor_directory() -> void:
 	var create_ws: Dictionary = peer.frames[-1]
 	assert(create_ws.type == "hire.create_workspace" and create_ws.machine_id == "sky"
 		and create_ws.cwd == "/srv/overflow" and create_ws.kind == "pi" and not create_ws.has("label"))
+	assert(not controls.hire.visible and not card.visible, "directory new-workspace hire closes modal immediately")
+	_cursor(true, "E · Sit with Atlas")
+	assert(_shows("Starting the workspace and agent in Ovis…"))
 	peer.receive({"v":1, "type":"hire.result", "id":create_ws.id, "status":"started",
 		"machine_id":"sky", "workspace_id":"ws-overflow", "pane_id":"pane-ov", "kind":"pi"})
+	assert(not controls.hire.visible and _shows("Workspace and agent started."))
 	assert(loader.binder._hire == null or loader.binder._hire.pane != "pane-ov", "directory-opened new workspace uses normal seating, not place_hire")
 	roster["ov"] = LEAD.merged({"key":"ov", "workspaceId":"ws-overflow", "workspaceLabel":"Overflow",
 		"agentKind":"pi", "paneId":"pane-ov", "terminalId":"term-ov"}, true)
 	_live({"sky":PC, "west":PC.merged({"drive":false}, true)})
 	var place := loader.binder.seating.location("ov")
 	assert(place.x >= 2 and loader.binder.seating.floor_machine(place.x) == "sky", "new workspace seats on overflow floor")
-	_press(KEY_ESCAPE, JOY_BUTTON_B)
 	# Losing drive access closes directory-opened hire card cleanly.
 	controls.hire.open_new_workspace("sky")
 	_catalog(str(peer.frames[-1].id))
@@ -408,14 +442,19 @@ func _new_workspace_from_floor_directory() -> void:
 func _authority() -> void:
 	_open_desk(12)
 	peer.receive({"v":1, "type":"hire.catalog", "id":peer.frames[-1].id, "machines":[OTHER]})
-	assert(_shows("No agents") and not root.gui_get_focus_owner() is OptionButton, "no fallback to west")
-	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	assert(not controls.hire.visible and not card.visible and _shows("No agents") and not root.gui_get_focus_owner() is OptionButton, "no fallback to west")
+	_cursor(true, "E · Hire agent")
+	_open_desk(12)
+	peer.receive({"v":1, "type":"hire.catalog", "id":peer.frames[-1].id, "error":"denied"})
+	assert(not controls.hire.visible and not card.visible and _shows("denied"))
+	_cursor(true, "E · Hire agent")
 	_open_desk(12)
 	var unsafe: Dictionary = CATALOG[1].duplicate(true)
 	unsafe.name = "private/path"
 	peer.receive({"v":1, "type":"hire.catalog", "id":peer.frames[-1].id, "machines":[unsafe]})
 	assert(not _shows("private/path"))
 	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	assert(not controls.hire.visible and not card.visible)
 	for stage: String in ["catalog", "submit", "open"]:
 		_open_desk(12)
 		var options := peer.frames[-1]
