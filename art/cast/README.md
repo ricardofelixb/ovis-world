@@ -20,7 +20,7 @@ func add_pet(seat_top: Node3D, viewer: Node3D) -> void:
 
 `sculpt.gd` builds the parts once per species. Each joint batches its trim into one indexed mesh. `finish.gdshader` reads dye from vertex color and finish ID from UV.x. Meshes and paint are shared, never pose them by editing resources.
 
-Run the strict parse and smoke checks from the repository root with Godot 4.8 on `PATH`. The check copies the cast and `game/project.godot` into a temporary project. Until the project file lands, the local Git history must include foundation commit `faff9ea`.
+Run the strict parse and smoke checks from the repository root with Godot 4.8 on `PATH`. The check runs the cast against the Meridian desk in `game/` so gaze and reach use its actual seat and monitor positions.
 
 ```sh
 bash art/cast/check.sh
