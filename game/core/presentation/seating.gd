@@ -20,6 +20,7 @@ var _rooms: Dictionary[int, Array] = {}
 var _ids: Dictionary = {}
 var _recent: Dictionary = {}  # Vacated desks, never reserved.
 var _waiting: Dictionary = {}  # Startup preferences not yet restored.
+var _workspace_rooms: Dictionary = {}  # Workspace digest -> preferred primary room start.
 var _path := ""
 
 
@@ -28,6 +29,7 @@ func configure(path: String) -> void:
 	_homes.clear()
 	_recent.clear()
 	_waiting.clear()
+	_workspace_rooms.clear()
 	if path.is_empty():
 		return
 	var file := FileAccess.open(path, FileAccess.READ)
@@ -40,9 +42,10 @@ func configure(path: String) -> void:
 	_read_preferences(data.get("homes"), _homes)
 	_read_preferences(data.get("recent"), _recent)
 	_read_preferences(data.get("active"), _waiting)
+	_read_preferences(data.get("rooms"), _workspace_rooms, ROOM)
 
 
-func _read_preferences(value: Variant, target: Dictionary) -> void:
+func _read_preferences(value: Variant, target: Dictionary, step := 1) -> void:
 	if not value is Dictionary:
 		return
 	var entries: Dictionary = value
@@ -50,8 +53,16 @@ func _read_preferences(value: Variant, target: Dictionary) -> void:
 		if id.length() != 64 or not ("0x" + id).is_valid_hex_number(true) or not entries[id] is float:
 			continue
 		var slot: float = entries[id]
-		if slot >= 0 and slot <= 1_000_000 and slot == floorf(slot):
+		if slot >= 0 and slot <= 1_000_000 and slot == floorf(slot) and int(slot) % step == 0:
 			target[id] = int(slot)
+
+
+func _workspace_id(project: Array) -> String:
+	var machine: String = project[0]
+	var workspace: String = project[1]
+	if machine.strip_edges().is_empty() or workspace.strip_edges().is_empty():
+		return ""
+	return JSON.stringify([machine, workspace]).sha256_text()
 
 
 # Anonymous selections also carry keyKind=conv. Never derive a surrogate
@@ -80,10 +91,15 @@ func _save() -> void:
 	for id: Variant in _recent:
 		if id is String:
 			recent[id] = _recent[id]
-	if active.is_empty() and recent.is_empty() and _homes.is_empty() and not FileAccess.file_exists(_path):
+	if active.is_empty() and recent.is_empty() and _homes.is_empty() and _workspace_rooms.is_empty() and not FileAccess.file_exists(_path):
 		return
 	var file := FileAccess.open(_path, FileAccess.WRITE)
-	if not file or not file.store_string(JSON.stringify({"active": active, "recent": recent, "homes": _homes}, "", false)):
+	if not file or not file.store_string(JSON.stringify({
+		"active": active,
+		"recent": recent,
+		"homes": _homes,
+		"rooms": _workspace_rooms,
+	}, "", false)):
 		push_warning("Could not save seating preferences")
 
 
@@ -152,6 +168,7 @@ func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: St
 	_restore(_recent, capacity, false)
 	_fill_rooms(rooms.keys(), primary)
 	_remember_homes(primary)
+	_remember_workspace_rooms()
 	_trim_stale()
 	if not _owners.is_empty():
 		floor_count = _owners.keys().max()
@@ -259,6 +276,22 @@ func _fill_rooms(machines: Array, primary: Dictionary) -> void:
 	var vacant := {}
 	var next := _allocate_homes(machines, primary, reserved_floors, reserved_rooms, vacant)
 	var openings := _openings(reserved)
+	var open_projects := {}
+	for project: Array in _rooms.values():
+		open_projects[project] = true
+	for key in _projects:
+		if _slots.has(key):
+			continue
+		var project := _projects[key]
+		var starts: Array = vacant[project[0]]
+		var start := _take_preferred_room(project, starts, open_projects, reserved_rooms)
+		if start < 0:
+			continue
+		open_projects[project] = true
+		var holes: Array = openings.get_or_add(project, [])
+		holes.append_array(range(start, start + ROOM))
+		var slot: int = holes.pop_front()
+		_seat(key, slot)
 	for key in _projects:
 		if _slots.has(key):
 			continue
@@ -273,10 +306,27 @@ func _fill_rooms(machines: Array, primary: Dictionary) -> void:
 				_owners[next] = project[0]
 				starts = range((next - 1) * DESKS, next * DESKS, ROOM) + starts
 				vacant[project[0]] = starts
-			var start: int = starts.pop_front()
+			var start := _take_preferred_room(project, starts, open_projects, reserved_rooms)
+			if start < 0:
+				start = starts.pop_front()
+			open_projects[project] = true
 			holes.append_array(range(start, start + ROOM))
 		var slot: int = holes.pop_front()
 		_seat(key, slot)
+
+
+func _take_preferred_room(project: Array, starts: Array, open_projects: Dictionary, reserved_rooms: Dictionary) -> int:
+	if open_projects.has(project):
+		return -1
+	var ws_id := _workspace_id(project)
+	if ws_id.is_empty() or not _workspace_rooms.has(ws_id):
+		return -1
+	var preferred: int = _workspace_rooms[ws_id]
+	var idx := starts.find(preferred)
+	if idx < 0 or reserved_rooms.has(preferred):
+		return -1
+	starts.remove_at(idx)
+	return preferred
 
 
 func _allocate_homes(machines: Array, primary: Dictionary, reserved_floors: Dictionary,
@@ -316,6 +366,37 @@ func _remember_homes(primary: Dictionary) -> void:
 		if not _owners.has(_homes[digest]):
 			active.get_or_add(digest, _homes[digest])
 	_homes = active
+
+
+func _remember_workspace_rooms() -> void:
+	var active := {}
+	var starts := _rooms.keys()
+	starts.sort()
+	for start: int in starts:
+		var ws_id := _workspace_id(_rooms[start])
+		if ws_id.is_empty():
+			continue
+		var target := start
+		for slot in range(start, start + ROOM):
+			var key: String = _occupants.get(slot, "")
+			if not key.is_empty() and _waiting.has(_ids[key]):
+				var pending: int = _waiting[_ids[key]]
+				target = pending - pending % ROOM
+				break
+		if active.has(ws_id):
+			if _workspace_rooms.get(ws_id, -1) == target:
+				active[ws_id] = target
+		elif active.size() < RECENT_LIMIT:
+			active[ws_id] = target
+	for digest: String in _workspace_rooms:
+		if active.size() >= RECENT_LIMIT:
+			break
+		if active.has(digest):
+			continue
+		var start: int = _workspace_rooms[digest]
+		if not _rooms.has(start):
+			active[digest] = start
+	_workspace_rooms = active
 
 
 # Follow each chain once. Only cycle members can represent a loop, never a

@@ -193,9 +193,9 @@ func test_reject_unverified_receipts_and_conflicting_roster_rows() -> void:
 
 
 func test_pending_placement_is_not_a_reservation_and_cannot_survive_lost_authority() -> void:
-	var session := SessionState.new()
-	var binder := _mount(session)
 	for event: String in ["expiry", "gap", "link", "drive", "replacement", "room", "seat"]:
+		var session := SessionState.new()
+		var binder := _mount(session)
 		_snapshot(session, {})
 		var desk := 1 if event == "seat" else 4
 		binder.place_hire(1, desk, STARTED)
@@ -218,4 +218,4 @@ func test_pending_placement_is_not_a_reservation_and_cannot_survive_lost_authori
 					check(binder.stations[4].key == LEAD.key, "no mixed projects")
 		_snapshot(session, {LEAD.key:LEAD})
 		check(binder.stations[desk - 1].key != LEAD.key, "cancel on %s" % event)
-	binder.get_parent().free()
+		binder.get_parent().free()

@@ -401,3 +401,233 @@ func test_stale_preferences_have_a_single_limit_across_restarts() -> void:
 	for digest: String in recent:
 		check(digest.length() == 64 and digest.is_valid_hex_number(), "only SHA-256 keys survive eviction")
 	DirAccess.remove_absolute(path)
+
+
+func test_workspace_returns_to_remembered_room_after_restart_without_conv_ids() -> void:
+	var path := "user://seating-ws-restart-%s.json" % OS.get_process_id()
+	var live := {"state": "connected"}
+	var machines := {"pc1": live, "pc2": live}
+	var seats := Seating.new()
+	seats.configure(path)
+	seats.reconcile({
+		"selection:pc1:1": {"machineId": "pc1", "workspaceId": "alpha"},
+		"term:pc1:2": {"machineId": "pc1", "workspaceId": "beta"},
+		"term:pc1:3": {"machineId": "pc1", "workspaceId": "gamma"},
+		"selection:pc2:1": {"machineId": "pc2", "workspaceId": "delta"},
+		"term:pc2:2": {"machineId": "pc2", "workspaceId": "epsilon"},
+	}, "", Vector2i.ZERO, machines)
+	check(seats.location("term:pc1:2") == Vector2i(1, 5), "beta starts in room 2")
+	check(seats.location("term:pc1:3") == Vector2i(1, 9), "gamma starts in room 3")
+	check(seats.location("term:pc2:2") == Vector2i(2, 5), "epsilon starts in floor 2 room 2")
+	var solo := Seating.new()
+	solo.configure(path)
+	solo.reconcile({"term:pc1:solo-beta": {"machineId": "pc1", "workspaceId": "beta"}}, "", Vector2i.ZERO, machines)
+	check(solo.location("term:pc1:solo-beta") == Vector2i(1, 5), "solo returning workspace uses remembered room 2 over vacant room 1")
+	var restart := Seating.new()
+	restart.configure(path)
+	var returning := {
+		"selection:pc1:000-new": {"machineId": "pc1", "workspaceId": "fresh"},
+		"selection:pc1:zzz-alpha": {"machineId": "pc1", "workspaceId": "alpha"},
+		"selection:pc1:zzz-gamma": {"machineId": "pc1", "workspaceId": "gamma"},
+		"term:pc2:zzz-epsilon": {"machineId": "pc2", "workspaceId": "epsilon"},
+	}
+	restart.reconcile(returning, "", Vector2i.ZERO, machines)
+	check(restart.location("selection:pc1:zzz-alpha") == Vector2i(1, 1), "alpha keeps room 1 without conv id")
+	check(restart.location("selection:pc1:zzz-gamma") == Vector2i(1, 9), "gamma returns to room 3 without conv id")
+	check(restart.location("selection:pc1:000-new") == Vector2i(1, 5), "new workspace takes remaining vacant room instead of stealing alpha")
+	check(restart.location("term:pc2:zzz-epsilon") == Vector2i(2, 5), "second machine workspace returns to remembered room")
+	DirAccess.remove_absolute(path)
+
+
+func test_workspace_returns_to_remembered_room_after_temporary_empty() -> void:
+	var seats := Seating.new()
+	var agents := {
+		"term:pc:1": {"machineId": "pc", "workspaceId": "alpha"},
+		"term:pc:2": {"machineId": "pc", "workspaceId": "beta"},
+		"term:pc:3": {"machineId": "pc", "workspaceId": "gamma"},
+	}
+	seats.reconcile(agents)
+	check(seats.location("term:pc:2") == Vector2i(1, 5), "beta starts in room 2")
+	check(seats.location("term:pc:3") == Vector2i(1, 9), "gamma starts in room 3")
+	seats.reconcile({"term:pc:3": agents["term:pc:3"]})
+	check(seats.occupant(1, 1) == "" and seats.occupant(1, 5) == "", "rooms 1 and 2 are vacant")
+	seats.reconcile({
+		"term:pc:3": agents["term:pc:3"],
+		"selection:pc:new-beta": {"machineId": "pc", "workspaceId": "beta"},
+	})
+	check(seats.location("selection:pc:new-beta") == Vector2i(1, 5), "beta returns to room 2 even when room 1 is vacant")
+	seats.reconcile({})
+	seats.reconcile({"selection:pc:new-gamma": {"machineId": "pc", "workspaceId": "gamma"}})
+	check(seats.location("selection:pc:new-gamma") == Vector2i(1, 9), "gamma returns to room 3 after full empty")
+
+
+func test_remembered_room_is_skipped_when_occupied_by_another_live_workspace() -> void:
+	var seats := Seating.new()
+	seats.reconcile({
+		"term:pc:1": {"machineId": "pc", "workspaceId": "alpha"},
+		"term:pc:2": {"machineId": "pc", "workspaceId": "beta"},
+	})
+	check(seats.location("term:pc:2") == Vector2i(1, 5), "beta starts in room 2")
+	seats.reconcile({
+		"term:pc:1": {"machineId": "pc", "workspaceId": "alpha"},
+		"term:pc:intruder": {"machineId": "pc", "workspaceId": "intruder"},
+	})
+	check(seats.location("term:pc:intruder") == Vector2i(1, 5), "vacant room remains reusable")
+	seats.reconcile({
+		"term:pc:1": {"machineId": "pc", "workspaceId": "alpha"},
+		"term:pc:intruder": {"machineId": "pc", "workspaceId": "intruder"},
+		"term:pc:beta-return": {"machineId": "pc", "workspaceId": "beta"},
+	})
+	check(seats.occupant(1, 5) == "term:pc:intruder", "never evict a live occupant")
+	check(seats.location("term:pc:beta-return") == Vector2i(1, 9), "returning workspace skips occupied remembered room")
+	seats.reconcile({})
+	seats.reconcile({
+		"term:pc:beta-again": {"machineId": "pc", "workspaceId": "beta"},
+		"term:pc:intruder-again": {"machineId": "pc", "workspaceId": "intruder"},
+	})
+	check(seats.location("term:pc:intruder-again") == Vector2i(1, 5), "latest occupant owns the reused room")
+	check(seats.location("term:pc:beta-again") == Vector2i(1, 9), "beta remembers its new room")
+
+
+func test_remembered_room_respects_startup_waiting_reservation() -> void:
+	var path := "user://seating-ws-wait-%s.json" % OS.get_process_id()
+	var active := {JSON.stringify([["pc", "reserved"], "conv:pc:slow"]).sha256_text(): 4}
+	var rooms := {JSON.stringify(["pc", "beta"]).sha256_text(): 4}
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify({"active": active, "rooms": rooms}))
+	file.close()
+	var seats := Seating.new()
+	seats.configure(path)
+	seats.reconcile({"term:pc:beta": {"machineId": "pc", "workspaceId": "beta"}})
+	check(seats.location("term:pc:beta") != Vector2i(1, 5), "do not claim room reserved by startup waiting slot")
+	seats.reconcile({
+		"term:pc:beta": {"machineId": "pc", "workspaceId": "beta"},
+		"conv:pc:slow": {"machineId": "pc", "workspaceId": "reserved"},
+	})
+	check(seats.location("conv:pc:slow") == Vector2i(1, 5), "waiting conv lead restores into its reserved room")
+	DirAccess.remove_absolute(path)
+
+
+func test_workspace_room_memory_preserves_multi_room_overflow() -> void:
+	var path := "user://seating-ws-overflow-%s.json" % OS.get_process_id()
+	var seats := Seating.new()
+	seats.configure(path)
+	var agents := {"term:pc:alpha": {"machineId": "pc", "workspaceId": "alpha"}}
+	for i in 6:
+		agents["term:pc:beta-%d" % i] = {"machineId": "pc", "workspaceId": "beta"}
+	seats.reconcile(agents)
+	for i in 4:
+		check(seats.location("term:pc:beta-%d" % i) == Vector2i(1, 5 + i), "beta primary room desk %d" % i)
+	check(seats.location("term:pc:beta-4") == Vector2i(1, 9), "beta overflow desk 1")
+	check(seats.location("term:pc:beta-5") == Vector2i(1, 10), "beta overflow desk 2")
+	var restart := Seating.new()
+	restart.configure(path)
+	var returning := {}
+	for i in 5:
+		returning["selection:pc:next-%d" % i] = {"machineId": "pc", "workspaceId": "beta"}
+	restart.reconcile(returning)
+	for i in 4:
+		check(restart.location("selection:pc:next-%d" % i) == Vector2i(1, 5 + i), "primary room restored on overflow restart %d" % i)
+	check(restart.location("selection:pc:next-4") == Vector2i(1, 1), "fifth lead overflows normally into vacant room")
+	DirAccess.remove_absolute(path)
+
+
+func test_workspace_room_privacy_malformed_legacy_and_stale_limit() -> void:
+	var path := "user://seating-ws-privacy-%s.json" % OS.get_process_id()
+	var seats := Seating.new()
+	seats.configure(path)
+	seats.reconcile({
+		"term:secret-pc:pane": {
+			"machineId": "secret-pc",
+			"workspaceId": "secret-ws",
+			"label": "SecretLabel",
+			"paneId": "secret-pane",
+		},
+	})
+	var saved := FileAccess.get_file_as_string(path)
+	check(not saved.is_empty(), "workspace preference persisted without conv id")
+	for raw: String in ["secret-pc", "secret-ws", "SecretLabel", "secret-pane"]:
+		check(not saved.contains(raw), "no raw fields in seating.json: " + raw)
+	var parsed: Variant = JSON.parse_string(saved) if not saved.is_empty() else null
+	check(parsed is Dictionary, "saved seating JSON parses as dictionary")
+	if parsed is Dictionary:
+		var data: Dictionary = parsed
+		check(data.has("rooms") and data.rooms is Dictionary, "rooms map saved")
+		if data.get("rooms") is Dictionary:
+			var rooms: Dictionary = data.rooms
+			check(rooms.size() == 1, "one workspace room saved")
+			for digest: String in rooms:
+				check(digest.length() == 64 and ("0x" + digest).is_valid_hex_number(true), "hashed workspace key")
+				var room_slot: float = rooms[digest]
+				check(int(room_slot) == 0, "room start slot stored")
+
+	# Legacy seating.json without rooms field loads cleanly.
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify({"active": {}, "recent": {}, "homes": {}}))
+	file.close()
+	var legacy := Seating.new()
+	legacy.configure(path)
+	legacy.reconcile({"term:pc:1": {"machineId": "pc", "workspaceId": "legacy"}})
+	check(legacy.location("term:pc:1") == Vector2i(1, 1), "legacy seating.json loads cleanly")
+
+	# Malformed rooms entries are ignored while valid SHA-256 room-aligned entries load.
+	var good_digest := JSON.stringify(["pc", "good"]).sha256_text()
+	var unaligned_digest := JSON.stringify(["pc", "unaligned"]).sha256_text()
+	var negative_digest := JSON.stringify(["pc", "negative"]).sha256_text()
+	var huge_digest := JSON.stringify(["pc", "huge"]).sha256_text()
+	var frac_digest := JSON.stringify(["pc", "frac"]).sha256_text()
+	var bad_type_digest := JSON.stringify(["pc", "badtype"]).sha256_text()
+	file = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify({
+		"rooms": {
+			"raw-machine:workspace": 4,
+			"z".repeat(64): 4,
+			good_digest: 8,
+			unaligned_digest: 5,
+			negative_digest: -4,
+			huge_digest: 1_000_004,
+			frac_digest: 4.5,
+			bad_type_digest: "4",
+		},
+	}))
+	file.close()
+	var malformed := Seating.new()
+	malformed.configure(path)
+	malformed.reconcile({
+		"term:pc:good": {"machineId": "pc", "workspaceId": "good"},
+		"term:pc:unaligned": {"machineId": "pc", "workspaceId": "unaligned"},
+	})
+	check(malformed.location("term:pc:good") == Vector2i(1, 9), "valid workspace room entry loaded")
+	check(malformed.location("term:pc:unaligned") == Vector2i(1, 1), "non-room-aligned entry ignored")
+
+	# Non-dictionary rooms field is ignored cleanly.
+	file = FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify({"rooms": "bad"}))
+	file.close()
+	var wrong_shape := Seating.new()
+	wrong_shape.configure(path)
+	wrong_shape.reconcile({"term:pc:1": {"machineId": "pc", "workspaceId": "ws"}})
+	check(wrong_shape.location("term:pc:1") == Vector2i(1, 1), "non-dictionary rooms ignored")
+
+	# Stale workspace room entries respect RECENT_LIMIT.
+	var limit_seats := Seating.new()
+	limit_seats.configure(path)
+	var many := {}
+	for i in 300:
+		many["term:pc:%03d" % i] = {"machineId": "pc", "workspaceId": "ws-%03d" % i}
+	limit_seats.reconcile(many)
+	limit_seats.reconcile({})
+	var limit_text := FileAccess.get_file_as_string(path)
+	var limit_parsed: Variant = JSON.parse_string(limit_text) if not limit_text.is_empty() else null
+	check(limit_parsed is Dictionary, "limit seating JSON parses as dictionary")
+	if limit_parsed is Dictionary:
+		var limit_data: Dictionary = limit_parsed
+		check(limit_data.get("rooms") is Dictionary, "stale rooms map saved")
+		if limit_data.get("rooms") is Dictionary:
+			var stale_rooms: Dictionary = limit_data.rooms
+			check(stale_rooms.size() <= 256 and not stale_rooms.is_empty(), "stale workspace rooms respect RECENT_LIMIT")
+			for digest: String in stale_rooms:
+				check(digest.length() == 64 and ("0x" + digest).is_valid_hex_number(true), "only SHA-256 keys survive")
+				var slot: float = stale_rooms[digest]
+				check(slot >= 0 and slot <= 1_000_000 and slot == floorf(slot) and int(slot) % 4 == 0, "valid room starts only")
+	DirAccess.remove_absolute(path)
