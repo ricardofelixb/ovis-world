@@ -907,44 +907,41 @@ func test_seated_panel_click_resume_margin_stand_fold_and_blur() -> void:
 	session.free()
 
 
-func test_focus_return_reopens_seated_terminal_with_a_fresh_grant() -> void:
+func test_focus_loss_keeps_the_seated_terminal_and_grant_live() -> void:
 	_seat()
 	desk.seated_panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	desk.seated_panel.size = Vector2(1920, 1080)
 	desk.open_seated(true)
 	desk.begin()
-	_ready_input("old")
+	_ready_input("original")
 	_key(KEY_V, "v")
+	_dense_grid()
+	_ctrl_wheel(true)
+	_key(KEY_PAGEUP, "", true)
+	var crop := desk.seated_panel.window
+	var pitch := desk.seated_panel.cell_width
+	var view := session.terminal_view
+	var paints: Array[int] = [0]
+	view.painted.connect(func() -> void: paints[0] += 1)
 	peer.frames.clear()
 	session.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	session.propagate_notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
-	check(not desk.seated_panel.visible and session.focused_agent_key.is_empty(), "blur closes and detaches immediately")
-	check(peer.frames.size() == 2 and peer.frames[0].agent_key == null and str(peer.frames[1].type) == "terminal.end",
-		"blur detaches and releases ownership once")
-	peer.frames.clear()
-	_ready_input("old")
+	check(desk.seated_panel.visible and session.focused_agent_key == "a" and desk._id == "original",
+		"blur keeps the seated panel, watch, and grant")
+	check(paints[0] == 0 and peer.frames.is_empty(), "blur neither repaints nor sends frames")
+	view.receive({"type":"desk.terminal.rows", "seq":2, "rows":[], "cursor":{"visible":true,"x":6,"y":117}})
+	check(paints[0] == 1 and str(view.cursor.get("x")) == "6", "incremental terminal output still paints during blur")
 	_key(KEY_ENTER)
-	_key(KEY_W, "w")
-	check(peer.frames.is_empty(), "no stale grant or key while blurred")
+	_pad(JOY_BUTTON_A, true)
+	_ctrl_wheel(false)
 	session.propagate_notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	_key(KEY_W, "w")
+	check(peer.frames.is_empty(), "no key, controller, or wheel input until both focus sources return")
 	session.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
-	check(desk.seated_panel.is_active() and desk.seated_panel.visible and session.focused_agent_key == "a",
-		"focus return immediately restores the seated panel")
-	var types := peer.frames.map(func(frame: Dictionary) -> String: return frame.type)
-	check(types.filter(func(type: String) -> bool: return type != "terminal.resize") == ["focus.set", "heartbeat", "terminal.begin"],
-		"focus return requests one fresh lease without sending a key")
-	var early_resize := types.has("terminal.resize")
-	# A ready frame sent just before defocus can still be queued in the link.
-	_ready_input("old")
-	_ready_input("in-flight")
-	_echo_heartbeat()
-	peer.frames.clear()
-	_key(KEY_V, "v")
-	check(peer.frames.is_empty(), "reject even a previously unseen grant queued before defocus")
-	_ready_input("fresh")
-	check(early_resize or peer.frames.any(func(frame: Dictionary) -> bool: return frame.type == "terminal.resize"),
-		"restored ownership requests a new size")
-	peer.frames.clear()
+	session.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+	check(desk.seated_panel.visible and desk.seated_panel.window == crop and desk.seated_panel.cell_width == pitch,
+		"focus return preserves the panel, scroll, and zoom")
+	check(paints[0] == 1 and peer.frames.is_empty(), "return does not repaint, resize, re-begin, or send Enter")
 	for code: Key in [KEY_V, KEY_W]:
 		var held := InputEventKey.new()
 		held.pressed = true
@@ -952,10 +949,10 @@ func test_focus_return_reopens_seated_terminal_with_a_fresh_grant() -> void:
 		held.keycode = code
 		held.unicode = code + 32
 		desk.handle(held)
-	check(peer.frames.is_empty(), "pre-blur and blurred key repeats stay cleared on the fresh grant")
+	check(peer.frames.is_empty(), "pre-blur and blurred key repeats stay cleared on the retained grant")
 	_key(KEY_W, "w")
-	check(peer.frames.any(func(frame: Dictionary) -> bool: return frame.type == "terminal.key" and frame.input_id == "fresh"),
-		"only a new press on the fresh grant reaches the terminal")
+	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "terminal.key" and str(peer.frames[0].input_id) == "original",
+		"only a new press on the original grant reaches the terminal")
 	session.free()
 
 
