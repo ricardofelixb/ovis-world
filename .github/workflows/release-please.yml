@@ -26,7 +26,7 @@ jobs:
     steps:
       # Reads release-please-config.json and .release-please-manifest.json.
       - id: release
-        uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4.4.1
+        uses: googleapis/release-please-action@668c1de704f17c706ec89857d41bc761a4835d9a # v5.0.2
 
   # Builds and attaches the packages here, since the GITHUB_TOKEN tag push starts no workflow.
   package:
