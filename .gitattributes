@@ -26,3 +26,7 @@ game/characters/sheep/motions.res filter=lfs diff=lfs merge=lfs -text
 review/baselines/sheep-motion/*.mp4 filter=lfs diff=lfs merge=lfs -text
 art/**/*.res filter=lfs diff=lfs merge=lfs -text
 assets/**/*.res filter=lfs diff=lfs merge=lfs -text
+
+# README screenshots live in Git, not LFS, so GitHub renders them without LFS bandwidth.
+docs/screenshots/*.jpg -filter -diff -merge binary
+docs/screenshots/*.png -filter -diff -merge binary
