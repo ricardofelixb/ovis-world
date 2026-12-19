@@ -231,6 +231,48 @@ test("a moved conversation takes its new workspace name and loses it on authoriz
   }
 });
 
+test("discovery extracts sanitized live snippets from agent_message or plan without extra requests", async () => {
+  const roster = [{ pane: "a", conversation: "orbit", status: "working" as const }];
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] });
+  const owner = new AbortController();
+  const current = snapshot(roster, 1);
+  const pane = current.panes[0]!;
+  const next = [
+    { ...pane, agent_message: "  \x1b[33mReviewing\tauth\nmiddleware\u202e  ", plan: { done: 1, total: 3, current: "Ignored" } },
+    { ...pane, agent_message: "   ", plan: { done: 2, total: 4, current: "Run unit tests" } },
+    { ...pane, agent_message: undefined, plan: { done: 4, total: 4, current: null } },
+    { ...pane, agent_message: "a".repeat(180), plan: undefined },
+    // Mismatched session occupant must not donate its snippet.
+    { ...pane, agent_message: "Stale occupant text", agent_session: { ...pane.agent_session!, value: "other" } },
+    pane,
+  ];
+  const snippets: (string | undefined)[] = [];
+  try {
+    let world = emptyWorld();
+    await discover(AbortSignal.any([owner.signal, AbortSignal.timeout(2000)]), event => {
+      world = reduce(world, event).model;
+      snippets.push(world.agents["conv:local:orbit"]?.snippet);
+      const update = next.shift();
+      if (update) host.emit({ type: "snapshot", snapshot: { ...current, panes: [update] } });
+      else owner.abort();
+    }, () => {}, undefined, { url: host.url });
+    expect(snippets).toEqual([
+      undefined,
+      "Reviewing auth middleware",
+      "2/4 · Run unit tests",
+      "4/4 steps",
+      "a".repeat(160),
+      undefined,
+      undefined,
+    ]);
+    expect(host.log.requests.filter(path => path.startsWith("GET /api/session"))).toEqual(
+      snippets.map(() => "GET /api/session/passive?targets=1"),
+    );
+  } finally {
+    await host.close();
+  }
+});
+
 test("a roster change retains helper links, finish epoch and the hub status clock", async () => {
   const host = await startFakeOvis({ runtime: "hc", steps: [
     { at_ms: 0, roster: [{ pane: "a", conversation: "orbit", status: "idle" }] },
