@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { emptyWorld, reduce, type RosterRow } from "../../src/model";
+import {
+  contextPercentFrom, emptyWorld, paneSnippet, reduce, sanitizePlan, type RosterRow,
+} from "../../src/model";
 import { machine, row } from "./roster";
 
 const key = "conv:local:orbit";
@@ -99,4 +101,181 @@ test("unavailable clears snippet on drop, offline machine, and away agents", () 
   const offline = reduce(start, { kind: "roster", at: 1, machine: { ...machine([]), state: "disconnected" } });
   expect(offline.model.agents[key]?.freshness).toBe("stale");
   expect(offline.model.agents[key]).not.toHaveProperty("snippet");
+});
+
+test("model validates live role, plan, contextPercent, modelLabel and backgroundTasks", () => {
+  const full = world({
+    agentRole: "implement",
+    plan: { done: 2, total: 5, current: "  \x1b[36mWrite\ttests\u202e  " },
+    contextPercent: 68.4,
+    modelLabel: "  \x1b[32mclaude-sonnet-4-5-extra-long-model-name\x1b[0m  ",
+    backgroundTasks: 3,
+  }).agents[key]!;
+  expect(full.agentRole).toBe("implement");
+  expect(full.plan).toEqual({ done: 2, total: 5, current: "Write tests" });
+  expect(full.contextPercent).toBe(68);
+  expect(full.modelLabel).toBe("claude-sonnet-4-5-extra-long-mod");
+  expect(full.modelLabel!.length).toBeLessThanOrEqual(32);
+  expect(full.backgroundTasks).toBe(3);
+
+  const zeroCtx = world({ contextPercent: 0 }).agents[key]!;
+  expect(zeroCtx.contextPercent).toBe(0);
+
+  const invalid = world({
+    agentRole: "unknown" as unknown as RosterRow["agentRole"],
+    plan: { done: 6, total: 5, current: "Overflow" },
+    contextPercent: 101,
+    modelLabel: " \x1b[31m\t\u202e ",
+    backgroundTasks: 0,
+  }).agents[key]!;
+  expect(invalid).not.toHaveProperty("agentRole");
+  expect(invalid).not.toHaveProperty("plan");
+  expect(invalid).not.toHaveProperty("contextPercent");
+  expect(invalid).not.toHaveProperty("modelLabel");
+  expect(invalid).not.toHaveProperty("backgroundTasks");
+
+  expect(sanitizePlan({ done: 0, total: 3, current: null })).toEqual({ done: 0, total: 3 });
+  expect(sanitizePlan({ done: -1, total: 3, current: "Bad" })).toBeUndefined();
+  expect(sanitizePlan({ done: 1, total: 0, current: "Bad" })).toBeUndefined();
+  expect(contextPercentFrom({ used: 136000, window: 200000 })).toBe(68);
+  expect(contextPercentFrom({ used: 250000, window: 200000 })).toBe(100);
+  expect(contextPercentFrom({ used: 0, window: 200000 })).toBe(0);
+  expect(contextPercentFrom({ used: 5000, window: null }, { "agent.context": 42.6 })).toBe(43);
+  expect(contextPercentFrom(undefined, { "agent.context": 0 })).toBe(0);
+  expect(contextPercentFrom(undefined, { "agent.context": 120 })).toBeUndefined();
+  expect(contextPercentFrom(undefined, { "agent.context": "68" })).toBeUndefined();
+  expect(contextPercentFrom(null, { "agent.context": 55 })).toBe(55);
+  expect(contextPercentFrom(null)).toBeUndefined();
+});
+
+test("paneSnippet falls back to terminal_title_stripped or terminal_title only when informative", () => {
+  const skip = ["Auth refactor", "codex", "Observatory", "local", "w", "p1", "term-p1"];
+  expect(paneSnippet({
+    agent_message: "Direct message",
+    plan: { done: 1, total: 2, current: "Plan step" },
+    terminal_title_stripped: "Fallback title",
+  }, skip)).toBe("Direct message");
+
+  expect(paneSnippet({
+    plan: { done: 1, total: 2, current: "Plan step" },
+    terminal_title_stripped: "Fallback title",
+  }, skip)).toBe("1/2 · Plan step");
+
+  expect(paneSnippet({
+    terminal_title_stripped: "  \x1b[32mRunning\tvitest\u202e  ",
+    terminal_title: "Ignored raw title",
+  }, skip)).toBe("Running vitest");
+
+  expect(paneSnippet({
+    terminal_title_stripped: "   ",
+    terminal_title: "Checking PR comments",
+  }, skip)).toBe("Checking PR comments");
+
+  for (const noisy of [
+    "Auth refactor",
+    "auth refactor",
+    "CODEX",
+    "Observatory",
+    "term-p1",
+    "/home/ricardo/Projects/ovis",
+    "~/Projects/ovis",
+    "~",
+    "./src/index.ts",
+    "../parent",
+    "C:\\Users\\ricardo\\repo",
+    "ricardo@workstation:~/repo",
+    "companion/src/model/index.ts",
+  ]) {
+    expect(paneSnippet({ terminal_title_stripped: noisy }, skip)).toBeUndefined();
+  }
+});
+
+test("pane-status updates and clears plan, contextPercent and backgroundTasks without spurious patches", () => {
+  const start = world({
+    status: "working",
+    plan: { done: 1, total: 4, current: "Init" },
+    contextPercent: 25,
+    backgroundTasks: 1,
+  });
+  const event = { kind: "frame", machineId: "local", at: 1 } as const;
+
+  const sameCtx = reduce(start, {
+    ...event,
+    frame: { type: "pane-status", pane_id: "p1", agent_status: "working", context: { used: 50000, window: 200000 } },
+  });
+  expect(sameCtx.patch.ops).toEqual([]);
+
+  const updated = reduce(start, {
+    ...event,
+    frame: {
+      type: "pane-status",
+      pane_id: "p1",
+      agent_status: "working",
+      plan: { done: 3, total: 4, current: "Verify card" },
+      context: { used: 140000, window: 200000 },
+      background_tasks: 2,
+    },
+  });
+  expect(updated.model.agents[key]).toMatchObject({
+    plan: { done: 3, total: 4, current: "Verify card" },
+    snippet: "3/4 · Verify card",
+    contextPercent: 70,
+    backgroundTasks: 2,
+  });
+  expect(updated.patch.ops.length).toBe(1);
+
+  const repeat = reduce(updated.model, {
+    ...event,
+    frame: {
+      type: "pane-status",
+      pane_id: "p1",
+      agent_status: "working",
+      plan: { done: 3, total: 4, current: "Verify card" },
+      context: { used: 140000, window: 200000 },
+      background_tasks: 2,
+    },
+  });
+  expect(repeat.patch.ops).toEqual([]);
+
+  const cleared = reduce(updated.model, {
+    ...event,
+    frame: {
+      type: "pane-status",
+      pane_id: "p1",
+      agent_status: "done",
+      plan: null,
+      context: null,
+      background_tasks: 0,
+    },
+  });
+  expect(cleared.model.agents[key]).not.toHaveProperty("plan");
+  expect(cleared.model.agents[key]).not.toHaveProperty("snippet");
+  expect(cleared.model.agents[key]).not.toHaveProperty("contextPercent");
+  expect(cleared.model.agents[key]).not.toHaveProperty("backgroundTasks");
+});
+
+test("unavailable clears all live metadata on drop, offline machine and away agents", () => {
+  const start = world({
+    status: "working",
+    snippet: "Sensitive live step",
+    agentRole: "review",
+    plan: { done: 2, total: 3, current: "Secret step" },
+    contextPercent: 77,
+    modelLabel: "claude-opus-4-6",
+    backgroundTasks: 4,
+  });
+
+  for (const result of [
+    reduce(start, { kind: "drop", at: 1 }),
+    reduce(start, { kind: "roster", at: 1, machine: machine([]) }),
+    reduce(start, { kind: "roster", at: 1, machine: { ...machine([]), state: "disconnected" } }),
+  ]) {
+    const agent = result.model.agents[key]!;
+    for (const field of ["snippet", "agentRole", "plan", "contextPercent", "modelLabel", "backgroundTasks"] as const) {
+      expect(agent).not.toHaveProperty(field);
+    }
+    const serialized = JSON.stringify(result);
+    expect(serialized).not.toContain("Secret step");
+    expect(serialized).not.toContain("claude-opus-4-6");
+  }
 });
