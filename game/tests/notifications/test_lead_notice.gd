@@ -235,3 +235,80 @@ func test_focus_purges_queued_toasts_behind_active() -> void:
 	session.focus_changed.emit("f")
 	check(not card.visible, "focusing the active toast hides the card")
 	_cleanup()
+
+
+func test_indicator_pill_sizes_snugly_and_clamps_in_bounds() -> void:
+	_mount()
+	screen.size = Vector2i(1536, 864)
+	var binder := preload("res://core/presentation/desk_binder.gd").new()
+	var indicator := preload("res://core/interaction/alert_indicator.gd").new()
+	var camera := Camera3D.new()
+	camera.position = Vector3(0.0, 1.35, 0.0)
+	screen.add_child(camera)
+	screen.add_child(binder)
+	screen.add_child(binder.board)
+	screen.add_child(binder.rack)
+	for i in 2:
+		var station := preload("res://core/presentation/desk_binder.gd").Station.new()
+		station.slot = Node3D.new()
+		screen.add_child(station.slot)
+		binder.stations.append(station)
+	screen.add_child(indicator)
+	indicator.setup(session, binder, hud, camera)
+	_patch([_put("a", {"finishSeen":true}), _put("b", {"attention":"done", "paneName":"Pi"})])
+	binder.seating.reconcile(session.mirror.agents)
+	var desk := binder.desk_for_agent("b")
+	check(desk != null, "seated desk exists for unread lead")
+	desk.position = Vector3(-10.0, 0.0, 0.0)
+	indicator.refresh(true)
+	var pill := indicator.get_node("Indicator") as Control
+	var target := pill.get_node("Target") as Label
+	check(indicator.visible and target.text == "Pi", "short name displays in indicator")
+	var short_width := pill.size.x
+	check(short_width < 110.0, "short name sizes indicator pill snugly")
+	var short_text_w := target.get_theme_font("font").get_string_size(
+		target.text, HORIZONTAL_ALIGNMENT_LEFT, -1, target.get_theme_font_size("font_size")).x
+	check(target.size.x >= short_text_w, "short label fits without clipping")
+	# Typical ~17-char tab name must not truncate or clip.
+	_patch([_put("b", {"paneName":"Pi Robot & Toasts"})])
+	indicator.refresh(true)
+	check(target.text == "Pi Robot & Toasts", "17-char tab name is not truncated")
+	check(pill.size.x > short_width and pill.size.x <= 260.0, "pill widens snugly within max width")
+	var tab_text_w := target.get_theme_font("font").get_string_size(
+		target.text, HORIZONTAL_ALIGNMENT_LEFT, -1, target.get_theme_font_size("font_size")).x
+	check(target.size.x >= tab_text_w, "17-char tab name fits without clipping")
+	# 22-char tab name also stays untruncated and unclipped.
+	_patch([_put("b", {"paneName":"Workspace Status Board"})])
+	indicator.refresh(true)
+	check(target.text == "Workspace Status Board", "22-char tab name is not truncated")
+	var wide_text_w := target.get_theme_font("font").get_string_size(
+		target.text, HORIZONTAL_ALIGNMENT_LEFT, -1, target.get_theme_font_size("font_size")).x
+	check(pill.size.x <= 260.0 and target.size.x >= wide_text_w, "22-char tab name fits within max width")
+	# Overlong name caps width safely.
+	_patch([_put("b", {"paneName":"A very long workspace agent name beyond twenty eight chars"})])
+	indicator.refresh(true)
+	check(target.text.length() <= 28 and pill.size.x <= 260.0, "overlong name caps length and pill width")
+	# Top-right direction clears active top-right toast card (including arrow reach).
+	var card := hud.get_node("Card") as Control
+	check(card.visible, "toast card active in top-right corner")
+	desk.position = Vector3(10.0, 10.0, 0.0)
+	indicator.refresh(true)
+	var arrow_reach := 19.0
+	check(screen.get_visible_rect().encloses(pill.get_rect()), "top-right pill stays inside viewport")
+	check(pill.position.y - arrow_reach >= card.get_rect().end.y, "top-right indicator and arrow clear notice card")
+	# Narrow viewport clamps pill and directional arrow cleanly inside bounds in all directions.
+	hud.advance(6)
+	screen.size = Vector2i(280, 360)
+	var narrow_unit := minf(1.0, maxf(0.8, minf(280.0 / 300.0, 360.0 / 360.0)))
+	var narrow_arrow := 19.0 * narrow_unit
+	for offset: Vector3 in [Vector3(-10.0, 0.0, 0.0), Vector3(10.0, 0.0, 0.0), Vector3(0.0, 10.0, 0.0), Vector3(0.0, -10.0, 0.0)]:
+		desk.position = offset
+		indicator.refresh(true)
+		var rect := pill.get_rect()
+		check(screen.get_visible_rect().encloses(rect), "narrow viewport clamps pill for " + str(offset))
+		check(rect.position.x - maxf(0.0, -indicator.direction.x) * narrow_arrow >= 0.0
+			and rect.end.x + maxf(0.0, indicator.direction.x) * narrow_arrow <= screen.size.x
+			and rect.position.y - maxf(0.0, -indicator.direction.y) * narrow_arrow >= 0.0
+			and rect.end.y + maxf(0.0, indicator.direction.y) * narrow_arrow <= screen.size.y,
+			"narrow viewport keeps arrow inside bounds for " + str(offset))
+	_cleanup()
