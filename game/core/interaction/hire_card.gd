@@ -610,8 +610,10 @@ func _build_folder_picker() -> void:
 	_folder_box.add_child(bar)
 	_up.text = "↑"
 	_up.tooltip_text = "Parent folder"
+	_up.custom_minimum_size = Vector2(36, 0)
 	_home_btn.text = "~"
 	_home_btn.tooltip_text = "Home folder"
+	_home_btn.custom_minimum_size = Vector2(36, 0)
 	_open_btn.text = "Open"
 	for nav: Button in [_up, _home_btn, _open_btn]:
 		nav.add_theme_stylebox_override("normal", _box(Color("253b40"), Color("536965"), 8))
@@ -631,6 +633,7 @@ func _build_folder_picker() -> void:
 	_folder_list.allow_reselect = true
 	_folder_list.same_column_width = true
 	_folder_list.add_theme_stylebox_override("panel", _box(Color("152428"), Color("536965"), 6))
+	_folder_list.add_theme_color_override("guide_color", Color(0, 0, 0, 0))
 	_folder_list.add_theme_color_override("font_color", Palette.IVORY)
 	_folder_list.add_theme_color_override("font_selected_color", Palette.INK)
 	_folder_list.add_theme_stylebox_override("selected", _box(Palette.BRASS, Palette.RIM, 4))

@@ -278,7 +278,7 @@ func _draw_plate() -> void:
 		if can_new:
 			var avail := _new_workspace_box().position.x - EDGE - 12
 			var px := 14 if avail < 230 else 15
-			_text(Vector2(EDGE, _plate.size.y - 16), fit_name(hint, maxf(avail, 40), px), px, IVORY if _failed else BRASS)
+			_text(Vector2(EDGE, _plate.size.y - 20), fit_name(hint, maxf(avail, 40), px), px, IVORY if _failed else BRASS)
 		else:
 			_text(Vector2(0, _plate.size.y - 20), hint, 16, IVORY if _failed else BRASS, int(w))
 	if _rows < _floors.size():
@@ -292,7 +292,7 @@ func _new_workspace_box() -> Rect2:
 	var w := _plate.size.x
 	var width := clampf(w * 0.44, 156.0, 212.0) if preference else minf(224.0, w - EDGE * 2)
 	var x := w - EDGE - width if preference else (w - width) * 0.5
-	return Rect2(x, _plate.size.y - FOOT + 4, width, FOOT - 10)
+	return Rect2(x, _plate.size.y - FOOT, width, FOOT - 10)
 
 
 func _draw_new_workspace(box: Rect2) -> void:
