@@ -398,15 +398,19 @@ func _talk(event: InputEvent) -> bool:
 	return true
 
 
-func _input_focus_changed(active: bool) -> void:
-	if active:
-		return
+func clear_input() -> void:
 	_held.clear()
 	if _take:
 		_cancel_take()
 		notice.hide()
 	seated_panel.clear_hover()
 	screen.clear_hover()
+
+
+func _input_focus_changed(active: bool) -> void:
+	if active:
+		return
+	clear_input()
 	if seated_panel.is_folding():
 		seated_panel.close()
 

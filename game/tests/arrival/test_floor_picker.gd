@@ -224,3 +224,26 @@ func test_compact_idle_rows_and_mixed_height_scrolling_hit_test() -> void:
 	picker.handle(click)
 	check(trips == [4, 5], "clicking scrolled compact row picks floor 5")
 	view.free()
+
+
+func test_ctrl_shift_f_toggles_picker_closed_without_starring_or_choosing() -> void:
+	var path := "user://lift-chord-%d.cfg" % Time.get_ticks_usec()
+	var controls := Comfort.new(path)
+	var picker := _mount(tree.root)
+	var chord := InputEventKey.new()
+	chord.keycode = KEY_F
+	chord.ctrl_pressed = true
+	chord.shift_pressed = true
+	chord.pressed = true
+	# Echo while open is consumed without closing or choosing.
+	picker.open(2, floors, true)
+	chord.echo = true
+	check(picker.handle(chord) and picker.visible and trips.is_empty(), "echo Ctrl+Shift+F stays open")
+	# Non-echo Ctrl+Shift+F closes and emits cancelled, even when interact is remapped to F.
+	check(controls.remap("interact", KEY_F), "remap interact to F")
+	chord.echo = false
+	check(picker.handle(chord) and not picker.visible and trips == [0],
+		"Ctrl+Shift+F closes picker instead of choosing remapped interact")
+	DirAccess.remove_absolute(path)
+	Comfort.new()
+	picker.free()

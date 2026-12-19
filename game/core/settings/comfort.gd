@@ -93,7 +93,7 @@ func _save() -> void:
 
 
 func _bind() -> void:
-	for action: String in keys.keys() + BUTTONS.keys() + MOUSE.keys():
+	for action: String in keys.keys() + BUTTONS.keys() + MOUSE.keys() + ["floors_menu"]:
 		if not InputMap.has_action(action):
 			InputMap.add_action(action, 0.18)
 		InputMap.action_erase_events(action)
@@ -112,6 +112,11 @@ func _bind() -> void:
 	alert.ctrl_pressed = true
 	alert.shift_pressed = true
 	InputMap.action_add_event("next_alert", alert)
+	var floors := InputEventKey.new()
+	floors.keycode = KEY_F
+	floors.ctrl_pressed = true
+	floors.shift_pressed = true
+	InputMap.action_add_event("floors_menu", floors)
 	for action: String in MOUSE:
 		var click := InputEventMouseButton.new()
 		click.button_index = MOUSE[action]

@@ -45,7 +45,7 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | Walk and look | WASD and mouse, hold Shift to sprint |
 | Go to what you aim at | E to quick-travel, Enter or click to walk |
 | Jump to the next agent waiting on you | Ctrl+Shift+E |
-| Change floors | E at the FLOORS panel by the lift |
+| Change floors | Ctrl+Shift+F anywhere, or E at the FLOORS panel by the lift |
 | Star your starting floor | F in the floor directory |
 | Hire an agent | E at a vacant desk |
 | Dismiss a lead agent | X, or the close button while seated |

@@ -114,3 +114,21 @@ func test_remaps_take_precedence_and_failed_replace_keeps_old_star() -> void:
 	DirAccess.remove_absolute(path + ".cfg")
 	Comfort.new()
 	view.free()
+
+
+func test_ctrl_shift_f_closes_picker_without_toggling_star() -> void:
+	_open(3)
+	var chord := _key(KEY_F)
+	chord.ctrl_pressed = true
+	chord.shift_pressed = true
+	check(picker.handle(chord) and not picker.visible and trips == [0], "Ctrl+Shift+F closes and cancels")
+	check(not FileAccess.file_exists(path) and picker.preference.resolve() == 0,
+		"Ctrl+Shift+F does not star the selected floor")
+	picker.open(1, floors, true)
+	picker.handle(_key(KEY_F))
+	check(picker.visible and picker.preference.resolve() == 1, "plain F still stars the selected floor")
+	picker.handle(chord)
+	check(not picker.visible and picker.preference.resolve() == 1,
+		"Ctrl+Shift+F closes without clearing an existing star")
+	DirAccess.remove_absolute(path)
+	view.free()
