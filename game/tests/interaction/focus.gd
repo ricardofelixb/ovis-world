@@ -35,22 +35,29 @@ func _run() -> void:
 	walk.setup(body, eye)
 	for frame in 6:
 		await physics_frame
+		await process_frame
 	var steps: Array[String] = []
+	var intensities: Array[float] = []
 	walk.footstep.connect(steps.append)
+	walk.footstep.connect(func(_surface: String) -> void: intensities.append(walk.step_intensity))
 	for frame in 15:
 		walk.step(1.0 / 60, Vector2.UP)
 	assert(absf(body.position.z - 4.88) < 0.02, "quarter second ease")
 	var z := body.position.z
+	var walk_start := intensities.size()
 	for frame in 60:
 		walk.step(1.0 / 60, Vector2.UP)
 	assert(is_equal_approx(z - body.position.z, 1.65), "manual walking speed")
+	assert(intensities.size() > walk_start and is_equal_approx(intensities[-1], 0.55), "steady walk intensity")
 	for frame in 15:
 		walk.step(1.0 / 60, Vector2.UP, true)
 	z = body.position.z
+	var sprint_start := intensities.size()
 	for frame in 10:
 		walk.step(0.1, Vector2.UP, true)
 		assert(steps.size() == floori((START.z - body.position.z) / 0.72), "steps follow distance")
 	assert(is_equal_approx(z - body.position.z, 3.3), "full sprint at 10 FPS")
+	assert(intensities.size() > sprint_start and is_equal_approx(intensities[-1], 1.0), "sprint step intensity")
 	for frame in 12:
 		walk.step(0.5, Vector2.UP, true)
 	assert(is_equal_approx(body.position.z, -2.75), "board collision")
@@ -83,5 +90,11 @@ func _run() -> void:
 	assert(eye.global_transform.is_equal_approx(seat.global_transform))
 	walk.leave()
 	assert(eye.position.y > 1.64)
+	body.position = START
+	var slow_start := intensities.size()
+	for frame in 90:
+		walk.step(1.0 / 60, Vector2(0, -0.5))
+	assert(intensities.size() > slow_start and intensities[-1] >= 0.25 and intensities[-1] <= 0.45,
+		"slow ease step intensity")
 	host.state = Host.State.STOPPED
 	quit()

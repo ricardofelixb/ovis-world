@@ -8,6 +8,8 @@ const Floor = preload("res://worlds/meridian/floor.gd")
 const SessionState = preload("res://core/session.gd")
 const SPEED := 1.65
 const SPRINT_SPEED := 3.3
+const WALK_INTENSITY := 0.55
+const MIN_STEP_INTENSITY := 0.15
 const EASE := 0.25
 const MAX_STEP := 0.125 # Half a floor cell so the nearest edge stays on this side.
 const STAND := Vector3.UP * 1.65
@@ -18,6 +20,7 @@ var eye: Camera3D
 var fov := 80.0
 var seated := false
 var duck_db := 0.0
+var step_intensity := WALK_INTENSITY
 var standing: bool:
 	get: return not seated and _time >= SIT_SECONDS
 var moving: bool:
@@ -122,10 +125,21 @@ func step(delta: float, stick: Vector2, sprint := false) -> void:
 		for i in steps:
 			point = NavigationServer3D.map_get_closest_point(get_navigation_map(), point + motion / steps)
 		body.global_position = point
-	_stride += here.distance_to(body.global_position)
+	var moved := here.distance_to(body.global_position)
+	_stride += moved
 	if _stride >= 0.72:
 		_stride -= 0.72
+		var step_dt := delta if moving else minf(delta, 0.1)
+		var actual_speed := _velocity.length() if moving else (
+			minf(_velocity.length(), moved / step_dt) if step_dt > 0.0 else _velocity.length())
+		step_intensity = intensity_for_speed(actual_speed)
 		footstep.emit(Floor.surface(body.global_position))
+
+
+static func intensity_for_speed(speed: float) -> float:
+	if speed <= SPEED:
+		return lerpf(MIN_STEP_INTENSITY, WALK_INTENSITY, clampf(speed / SPEED, 0.0, 1.0))
+	return lerpf(WALK_INTENSITY, 1.0, clampf((speed - SPEED) / (SPRINT_SPEED - SPEED), 0.0, 1.0))
 
 
 func sit(camera: Camera3D, key: String) -> void:

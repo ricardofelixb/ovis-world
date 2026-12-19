@@ -1,16 +1,17 @@
 extends Node
 
 const AudioDirector = preload("res://core/audio/audio_director.gd")
+const Footsteps = preload("res://core/audio/footsteps.gd")
 const Comfort = preload("res://core/settings/comfort.gd")
 const CAPTION_MARGIN := 32
 const CAPTION_LINES := 4
 const RATE := 22050
-# Carrier, duration and noise fraction for short, quiet foley.
-const CUES := {"oak": [118, 0.17, 0.26], "travertine": [260, 0.12, 0.48],
-	"rug": [74, 0.22, 0.65], "click": [635, 0.06, 0.18], "hover": [440, 0.045, 0.04]}
+# Carrier, duration and noise fraction for short, quiet UI cues.
+const CUES := {"click": [635, 0.06, 0.18], "hover": [440, 0.045, 0.04]}
+var footsteps := Footsteps.new()
 var _streams: Dictionary[String, AudioStreamWAV] = {}
 var _hover := AudioStreamPlayer.new()
-var _player := AudioStreamPlayer.new()
+var _click := AudioStreamPlayer.new()
 var _caption := Label.new()
 var _reticle := preload("gaze_prompt.gd").new()
 var _hide := Timer.new()
@@ -29,9 +30,11 @@ func setup(prefs: Comfort) -> void:
 	_hover.bus = &"Foley"
 	_hover.stream = _streams.hover
 	_hover.volume_db = -30
-	add_child(_player)
-	_player.bus = &"Foley"
-	_player.volume_db = -16
+	add_child(_click)
+	_click.bus = &"Foley"
+	_click.stream = _streams.click
+	_click.volume_db = -16
+	add_child(footsteps)
 	var layer := CanvasLayer.new()
 	add_child(layer)
 	layer.add_child(_reticle)
@@ -63,9 +66,17 @@ func aim(roaming: bool, action: String) -> void:
 
 
 func play(cue: String) -> void:
-	_player.stream = _streams[cue]
-	if AudioDirector.has_output():
-		_player.play()
+	if footsteps.has_surface(cue):
+		play_step(cue)
+		return
+	if _streams.has(cue):
+		_click.stream = _streams[cue]
+		if AudioDirector.has_output():
+			_click.play()
+
+
+func play_step(surface: String, intensity := Footsteps.WALK_INTENSITY) -> void:
+	footsteps.play(surface, intensity)
 
 
 func hover() -> void:

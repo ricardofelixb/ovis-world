@@ -183,5 +183,7 @@ func _check_playback() -> void:
 	for player: AudioStreamPlayer3D in controls.audio.find_children("*", "AudioStreamPlayer3D", false, false):
 		var triggered := player.bus in [&"Ambience", &"Glass"] or player.name == &"lift_chime"
 		assert(player.has_stream_playback() == (rendering and triggered), str(player.name))
-	for player: AudioStreamPlayer in controls.feedback.find_children("*", "AudioStreamPlayer", false, false):
-		assert(player.has_stream_playback() == rendering, "hover and footstep playback")
+	assert(controls.feedback._hover.has_stream_playback() == rendering, "hover playback")
+	assert(not controls.feedback._click.has_stream_playback(), "click stays separate from footsteps")
+	assert(controls.feedback.footsteps.active_playback_count() == (1 if rendering else 0),
+		"footstep playback uses one pooled voice")
