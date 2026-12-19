@@ -341,7 +341,7 @@ func _update_badge() -> void:
 	_badge_key.text = _hotkey_text()
 	if list.size() == 1:
 		var row: Dictionary = _session.mirror.agents.get(top.key, {})
-		var label := Board._short(Board.agent_label(row), 14)
+		var label := Board._short(Board.agent_label(row), 28)
 		var prefix := ""
 		if _binder:
 			var place := _binder.seating.location(str(top.key))
@@ -443,20 +443,30 @@ func _layout() -> void:
 		_card.queue_redraw()
 		_fade()
 	if _badge.visible:
-		var badge_width := minf(236 * _unit, view.x - 2 * inset)
-		var badge_height := roundf(42 * _unit)
+		var badge_height := roundf(32 * _unit)
+		var key_font_size := roundi(11 * _unit)
+		var label_font_size := roundi(12 * _unit)
+		_badge_key.add_theme_font_size_override("font_size", key_font_size)
+		_badge_label.add_theme_font_size_override("font_size", label_font_size)
+		var key_text_w := _badge_key.get_theme_font("font").get_string_size(
+			_badge_key.text, HORIZONTAL_ALIGNMENT_LEFT, -1, key_font_size).x
+		var key_w := ceilf(maxf(22 * _unit, key_text_w + 10 * _unit))
+		var key_h := roundf(20 * _unit)
+		var label_x := roundf(28 * _unit)
+		var gap := roundf(8 * _unit)
+		var right_pad := roundf(7 * _unit)
+		var text_w := ceilf(_badge_label.get_theme_font("font").get_string_size(
+			_badge_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label_font_size).x)
+		var max_width := minf(280 * _unit, view.x - 2 * inset)
+		var badge_width := floorf(minf(max_width, label_x + text_w + 2.0 + gap + key_w + right_pad))
 		_badge.size = Vector2(badge_width, badge_height).round()
 		_badge.position = Vector2(view.x - inset - _badge.size.x, inset)
-		_badge_box.set_corner_radius_all(roundi(21 * _unit))
-		_badge_box.shadow_size = roundi(8 * _unit)
-		var key_w := maxf(26 * _unit, (14 + 9 * _badge_key.text.length()) * _unit)
-		var key_h := roundf(24 * _unit)
-		_badge_key.add_theme_font_size_override("font_size", roundi(13 * _unit))
-		_badge_key.position = Vector2(_badge.size.x - 10 * _unit - key_w, (_badge.size.y - key_h) * 0.5).round()
+		_badge_box.set_corner_radius_all(roundi(16 * _unit))
+		_badge_box.shadow_size = roundi(6 * _unit)
+		_badge_key.position = Vector2(_badge.size.x - right_pad - key_w, (_badge.size.y - key_h) * 0.5).round()
 		_badge_key.size = Vector2(key_w, key_h).round()
-		_badge_label.add_theme_font_size_override("font_size", roundi(15 * _unit))
-		_badge_label.position = Vector2(36 * _unit, 0).round()
-		_badge_label.size = Vector2(maxf(1, _badge_key.position.x - 44 * _unit), _badge.size.y).round()
+		_badge_label.position = Vector2(label_x, 0).round()
+		_badge_label.size = Vector2(maxf(1.0, _badge_key.position.x - label_x - gap), _badge.size.y).round()
 		_badge.queue_redraw()
 
 
@@ -488,13 +498,13 @@ func _draw_glass() -> void:
 func _draw_badge() -> void:
 	_badge_box.border_color = Color(_badge_accent, 0.95) if _hover_badge else Color(_badge_accent, 0.58)
 	_badge.draw_style_box(_badge_box, Rect2(Vector2.ZERO, _badge.size))
-	var dot_center := Vector2(20 * _unit, _badge.size.y * 0.5)
-	_badge.draw_circle(dot_center, 8.5 * _unit, Color(_badge_accent, 0.16), true, -1, true)
-	_badge.draw_circle(dot_center, 4.5 * _unit, _badge_accent, true, -1, true)
+	var dot_center := Vector2(15 * _unit, _badge.size.y * 0.5)
+	_badge.draw_circle(dot_center, 6.5 * _unit, Color(_badge_accent, 0.16), true, -1, true)
+	_badge.draw_circle(dot_center, 3.5 * _unit, _badge_accent, true, -1, true)
 	var cap := Rect2(_badge_key.position, _badge_key.size)
 	_cap_box.bg_color = Color(_badge_accent, 0.22 if _hover_badge else 0.14)
 	_cap_box.border_color = Color(_badge_accent, 0.65)
-	_cap_box.set_corner_radius_all(roundi(6 * _unit))
+	_cap_box.set_corner_radius_all(roundi(5 * _unit))
 	_badge.draw_style_box(_cap_box, cap)
 
 

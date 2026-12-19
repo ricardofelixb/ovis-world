@@ -128,7 +128,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	var panel := room.get_node("lift_panel") as Node3D
 	_lift_panel = _target("Choose floor", panel.global_position, Vector3(.44, .77, .16), panel.to_global(Vector3.BACK * 1.2) * Vector3(1, 0, 1))
 	_lift_panel.highlight(panel)
-	for wall: Rect2 in walk.Floor.PARTITIONS:
+	for wall: Rect2 in walk.Floor.OPAQUE_PARTITIONS:
 		var face := wall.grow(-.38) # exclude the navmesh shoulder margin
 		pointer.walls.append(AABB(Vector3(face.position.x, 0, face.position.y), Vector3(face.size.x, 3, face.size.y)))
 	_rows = _target("Browse agents", _board.global_position, Vector3(2.3, 1.3, 0.1), Vector3(0, 0, -1.55))
@@ -260,7 +260,7 @@ func _person(station: Binder.Station, id: String, node: Node3D, badge := false) 
 		target.bounds.position = center - target.bounds.size / 2
 		pointer.targets.append(target)
 	var row: Dictionary = _session.mirror.agents[key]
-	target.action = ("Observe " if Board._helper(row) else "Sit with ") + Board.agent_label(row)
+	target.action = ("Observe " if Board._helper(row) else "") + Board.agent_label(row)
 	if badge:
 		target.action = "Cycle helpers"
 		target.cycle_team = station.team.cycle
@@ -665,14 +665,17 @@ func _handle(event: InputEvent) -> bool:
 				pointer.activate()
 		elif walk.standing or _aim:
 			var target := _action_target()
-			pointer.select(target)
-			# Only a cycle choice has an aim without an ongoing approach.
-			# Leave its prompt in place until the screen is covered.
-			if interact and _aim and not walk.moving and not target.cycle_team.is_valid() \
+			if interact and target and not target.cycle_team.is_valid() \
 				and (not target.identity.is_empty() or target in [_rows, _panel, _lift_panel]):
+				lift.cancel_restore()
+				_cancel()
+				walk.stop()
+				pointer.select(target)
 				_goal = target
+				_aim = target
 				_fade.start(_session.reduced_motion)
 			else:
+				pointer.select(target)
 				pointer.activate()
 		return true
 	if event.is_action_pressed("point"):

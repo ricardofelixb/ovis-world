@@ -109,6 +109,7 @@ func _approach() -> void:
 	_aim_at(screen)
 	_cursor(true, "E · Hire agent")
 	_click(eye.unproject_position(screen.global_position), MOUSE_BUTTON_LEFT)
+	assert(controls.walk.moving and not controls._fade.visible, "click walks to vacant desk")
 	_finish()
 	assert(peer.frames.size() == 2 and peer.frames[1].id != peer.frames[0].id)
 	peer.receive({"v":1, "type":"link.state", "state":"reconnecting"})
@@ -119,6 +120,7 @@ func _approach() -> void:
 
 func _project() -> void:
 	_press(KEY_E, JOY_BUTTON_A)
+	assert(controls._fade.visible and not controls.walk.moving, "gazed E quick-travels to vacant desk")
 	_finish()
 	var options: Dictionary = peer.frames[-1]
 	_catalog(str(peer.frames[1].id))
@@ -417,7 +419,7 @@ func _new_workspace_from_floor_directory() -> void:
 	assert(create_ws.type == "hire.create_workspace" and create_ws.machine_id == "sky"
 		and create_ws.cwd == "/srv/overflow" and create_ws.kind == "pi" and not create_ws.has("label"))
 	assert(not controls.hire.visible and not card.visible, "directory new-workspace hire closes modal immediately")
-	_cursor(true, "E · Sit with Atlas")
+	_cursor(true, "E · Atlas")
 	assert(_shows("Starting the workspace and agent in Ovis…"))
 	peer.receive({"v":1, "type":"hire.result", "id":create_ws.id, "status":"started",
 		"machine_id":"sky", "workspace_id":"ws-overflow", "pane_id":"pane-ov", "kind":"pi"})
