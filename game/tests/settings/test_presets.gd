@@ -16,10 +16,14 @@ func test_live_presets_and_saved_overrides() -> void:
 		check(is_equal_approx(view.scaling_3d_scale, 0.77 if preset == "low" else 1.0), "scale")
 		check((view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR) == (preset == "low"), "spatial FSR on Low")
 		check(is_equal_approx(view.mesh_lod_threshold, 3.0 if preset == "low" else 1.0), "LOD threshold")
-		var expected_aniso := Viewport.ANISOTROPY_2X if preset == "low" else Viewport.ANISOTROPY_4X
+		var expected_aniso := Viewport.ANISOTROPY_2X if preset == "low" else (Viewport.ANISOTROPY_16X if preset == "ultra" else Viewport.ANISOTROPY_4X)
 		check(view.anisotropic_filtering_level == expected_aniso, "anisotropy")
 		var effects := preset in ["high", "ultra"]
 		check(room.ssao_enabled == effects and room.ssil_enabled == effects and room.ssr_enabled == effects, "screen effects")
+		if preset == "ultra":
+			check(room.ssr_max_steps == 64, "ultra SSR steps")
+			check(room.ssao_detail > 0.5 and room.ssao_light_affect > 0.0, "ultra SSAO detail")
+			check(room.volumetric_fog_anisotropy > 0.2 and room.volumetric_fog_length > 14.0, "ultra fog shafts")
 	settings.overrides.ssr = false
 	check(settings.save() == OK, "save graphics preferences")
 	var restored := Presets.new(file)
