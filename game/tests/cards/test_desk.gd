@@ -959,8 +959,12 @@ func test_wheel_routes_to_terminal_wheel_when_tui_tracks_mouse_or_alternate_and_
 	wheel.pressed = true
 	wheel.alt_pressed = false
 
-	# F11 uses screen.cell_at coordinates and does not locally pan.
+	# F11 uses the requested pitch on its first paint, without waiting for the wire debounce.
 	_open_fullscreen()
+	var area := desk.screen.content_area()
+	var wanted := desk.screen.desired_grid(session.comfort.number("terminal_font_size"))
+	var wanted_cw := minf(area.x / (wanted.x + 2), area.y / (wanted.y * 2))
+	check(is_equal_approx(desk.screen.cell_width, wanted_cw), "F11 uses the requested pitch before sending resize")
 	var f11_top := desk.screen.window.position.y
 	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
 	wheel.position = Vector2(960, 500)

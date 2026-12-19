@@ -5,12 +5,15 @@ const Fullscreen = preload("res://core/terminal/fullscreen.gd")
 const SeatedPanel = preload("res://core/terminal/seated_panel.gd")
 
 
-func _dense_grid(view: View, cols := 200, rows := 120, seq := 1) -> void:
+func _dense_grid(view: View, cols := 200, rows := 120, seq := 1, fixed := false) -> void:
 	var cells := []
 	cells.resize(cols * rows)
 	cells.fill({"text":"x", "width":1, "flags":0, "fg":null, "bg":null})
-	view.receive({"type":"desk.terminal.grid", "seq":seq, "cols":cols, "rows":rows, "cells":cells,
-		"cursor":{"visible":true, "x":cols - 1, "y":rows - 3}})
+	var frame := {"type":"desk.terminal.grid", "seq":seq, "cols":cols, "rows":rows, "cells":cells,
+		"cursor":{"visible":true, "x":cols - 1, "y":rows - 3}}
+	if fixed:
+		frame.fixed = true
+	view.receive(frame)
 
 
 func _setup_panel(viewport_size := Vector2(1920, 1080)) -> Dictionary:
@@ -465,10 +468,14 @@ func test_requested_grid_renders_edge_to_edge_even_below_140_cols_while_preservi
 	check(panel.handle(fit_key), "second Ctrl+0 returns to adopted edge-to-edge fit")
 	check(is_equal_approx(panel.cell_width, expected_fit_cw), "second Ctrl+0 restores edge-to-edge fit")
 
-	# Fixed/unresized pane whose grid stays at 80x24 falls back gracefully without stretching.
-	_dense_grid(view, 80, 24, 2)
+	# Fixed geometry overrides the request even when its dimensions happen to match.
+	_dense_grid(view, wanted.x, wanted.y, 2, true)
+	check(is_equal_approx(panel.cell_width, unresized_cw), "matching fixed grid uses normal framing")
+	_dense_grid(view, 80, 24, 3, true)
 	check(panel.cell_width < 13.0 and panel.window == Rect2i(0, 0, 80, 24),
-		"non-matching fixed pane falls back to readable baseline pitch: %.2f" % panel.cell_width)
+		"non-matching fixed grid uses normal framing: %.2f" % panel.cell_width)
+	_dense_grid(view, 80, 24, 4)
+	check(is_equal_approx(panel.cell_width, expected_fit_cw), "resizable geometry restores requested pitch")
 	holder.free()
 
 
@@ -612,7 +619,7 @@ func test_links_hit_testing_hover_reset_click_and_dismiss_precedence() -> void:
 	holder.free()
 
 
-func test_pending_resize_renders_target_pitch_until_adopted_or_timeout() -> void:
+func test_requested_pitch_survives_transient_geometry_and_follows_changed_target() -> void:
 	var ctx := _setup_panel(Vector2(1920, 1080))
 	var holder: Node3D = ctx.holder
 	var view: View = ctx.view
@@ -638,30 +645,26 @@ func test_pending_resize_renders_target_pitch_until_adopted_or_timeout() -> void
 	_dense_grid(view, wanted.x, wanted.y, 2)
 	check(is_equal_approx(panel.cell_width, target_cw) and panel.window == Rect2i(Vector2i.ZERO, wanted),
 		"adopted grid keeps the same pitch with no jump: %.2f" % panel.cell_width)
-	check(panel._pitch_timer.is_stopped(), "adoption ends the pending lock")
-
-	# A fixed pane never adopts. The lock ends after the timeout and framing resumes.
-	panel.close()
 	_dense_grid(view, 80, 24, 3)
-	panel.open_from_monitor(true)
-	panel.advance(0.2)
-	var fixed_cw := panel.cell_width
-	panel.set_requested_grid(wanted)
-	check(is_equal_approx(panel.cell_width, target_cw) and not panel._pitch_timer.is_stopped(),
-		"fixed pane starts at the requested pitch while the resize may still land")
-	check(panel._pitch_timer.wait_time <= 0.7 and panel._pitch_timer.one_shot, "pending lock has a short fallback")
-	panel._pitch_timer.timeout.emit()
-	check(is_equal_approx(panel.cell_width, fixed_cw) and panel.window == Rect2i(0, 0, 80, 24),
-		"unadopted grid falls back to normal framing: %.2f" % panel.cell_width)
+	check(is_equal_approx(panel.cell_width, target_cw), "an old grid after adoption keeps the requested pitch")
+	panel.fit()
+	check(panel.cell_width > target_cw, "explicit fit can enlarge the old grid")
+	panel.fit()
+	check(is_equal_approx(panel.cell_width, target_cw), "leaving explicit fit restores the requested pitch")
 
-	# Zoom overrides the pending pitch.
-	panel.set_requested_grid(Vector2i.ZERO)
-	panel.set_requested_grid(wanted)
+	var next := panel.desired_grid(16)
+	var next_cw := minf(area.x / (next.x + 2), area.y / (next.y * 2))
+	panel.set_requested_grid(next)
+	check(is_equal_approx(panel.cell_width, next_cw), "new target changes pitch before its grid arrives")
+	_dense_grid(view, next.x, next.y, 4)
+	check(is_equal_approx(panel.cell_width, next_cw) and panel.window.size == next,
+		"new target grid keeps the new pitch and shows all its rows and columns")
+
 	var wheel := InputEventMouseButton.new()
 	wheel.pressed = true
 	wheel.ctrl_pressed = true
 	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
-	check(panel.handle(wheel) and not is_equal_approx(panel.cell_width, target_cw), "zoom ignores the pending pitch")
+	check(panel.handle(wheel) and not is_equal_approx(panel.cell_width, next_cw), "zoom overrides requested pitch")
 	holder.free()
 
 
@@ -684,8 +687,11 @@ func test_fullscreen_pending_resize_uses_requested_pitch() -> void:
 		% [screen.cell_width, target_cw])
 	_dense_grid(view, wanted.x, wanted.y, 2)
 	check(is_equal_approx(screen.cell_width, target_cw), "F11 adopted grid keeps the pitch")
+	_dense_grid(view, 80, 24, 3)
+	check(is_equal_approx(screen.cell_width, target_cw), "F11 old grid after adoption keeps the pitch")
 	screen.close()
-	check(screen._pitch_timer.is_stopped(), "close ends the pending lock")
+	screen.toggle()
+	check(not is_equal_approx(screen.cell_width, target_cw), "close clears the request for a later observer")
 	holder.free()
 
 
