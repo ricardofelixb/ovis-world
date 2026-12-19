@@ -98,25 +98,28 @@ func test_terminal_font_size_defaults_clamps_and_persists() -> void:
 	DirAccess.remove_absolute(path)
 
 
-func test_floors_menu_uses_fixed_ctrl_shift_f_chord() -> void:
-	var path := "user://floors-%d.cfg" % Time.get_ticks_usec()
+func test_menus_use_fixed_ctrl_shift_chords() -> void:
+	var path := "user://menus-%d.cfg" % Time.get_ticks_usec()
 	var cfg := ConfigFile.new()
 	cfg.set_value("bindings", "floors_menu", KEY_M)
-	check(cfg.save(path) == OK, "legacy single-key floors binding")
+	cfg.set_value("bindings", "agents_menu", KEY_M)
+	check(cfg.save(path) == OK, "legacy single-key menu bindings")
 	var prefs := Comfort.new(path)
-	var key := InputEventKey.new()
-	key.pressed = true
-	key.keycode = KEY_M
-	check(not key.is_action("floors_menu", true), "legacy M does not trigger floors_menu")
-	key.keycode = KEY_F
-	check(not key.is_action("floors_menu", true), "ordinary F does not trigger floors_menu")
-	key.shift_pressed = true
-	check(not key.is_action("floors_menu", true), "Shift+F does not trigger floors_menu")
-	key.ctrl_pressed = true
-	check(key.is_action("floors_menu", true), "Ctrl+Shift+F triggers floors_menu")
-	key.alt_pressed = true
-	check(not key.is_action("floors_menu", true), "extra Alt modifier does not trigger floors_menu")
-	check(not prefs.remap("floors_menu", KEY_M), "fixed floors chord is not a single-key binding")
+	for pair: Array in [["floors_menu", KEY_F], ["agents_menu", KEY_A]]:
+		var action: String = pair[0]
+		var key := InputEventKey.new()
+		key.pressed = true
+		key.keycode = KEY_M
+		check(not key.is_action(action, true), "legacy M does not trigger " + action)
+		key.keycode = pair[1]
+		check(not key.is_action(action, true), "ordinary letter does not trigger " + action)
+		key.shift_pressed = true
+		check(not key.is_action(action, true), "Shift alone does not trigger " + action)
+		key.ctrl_pressed = true
+		check(key.is_action(action, true), "Ctrl+Shift chord triggers " + action)
+		key.alt_pressed = true
+		check(not key.is_action(action, true), "extra Alt modifier does not trigger " + action)
+		check(not prefs.remap(action, KEY_M), "fixed %s chord is not a single-key binding" % action)
 	DirAccess.remove_absolute(path)
 
 
