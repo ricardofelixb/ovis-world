@@ -1,6 +1,6 @@
 # Meridian interior finishes
 
-All five finishes are original procedural materials for Ovis World. The maps come entirely from local numerical fields. No scan, photograph, generated reference image or third-party texture is included. No external asset URLs or third-party attribution apply. The files remain private project assets, with no separate licence granted. The palette and 180 mm oak course follow the Meridian vision brief.
+All five finishes are original procedural materials for Ovis World. The maps come entirely from local numerical fields. No scan, photograph, generated reference image or third-party texture is included. No external asset URLs or third-party attribution apply. These procedural materials are licensed under the repository MIT license (see LICENSE). The palette and 180 mm oak course follow the Meridian vision brief.
 
 ## Use in Godot 4.8
 
