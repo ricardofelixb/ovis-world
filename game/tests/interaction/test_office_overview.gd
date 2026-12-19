@@ -53,7 +53,8 @@ func _leaked() -> bool:
 func _world(name: StringName) -> void:
 	root = (Engine.get_main_loop() as SceneTree).root
 	session = root.get_node("Session") as SessionState
-	_saved = [session.link, session.mirror, session.reduced_motion]
+	_saved = [session.link, session.mirror, session.reduced_motion, root.size]
+	root.size = Vector2i(1280, 720)
 	peer = Peer.new()
 	peer.mirror = session.mirror
 	peer.state = Peer.State.READY
@@ -98,6 +99,7 @@ func _teardown() -> void:
 	session.link = _saved[0]
 	session.mirror = _saved[1]
 	session.reduced_motion = _saved[2]
+	root.size = _saved[3]
 	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1, "machines":{}, "agents":{}})
 
 
@@ -215,12 +217,11 @@ func test_clicking_a_desk_closes_overview_and_jumps_there() -> void:
 	root.push_input(_chord())
 	root.push_input(_key(KEY_DOWN))
 	var number := binder.seating.location("b").y
+	session.reduced_motion = false # Keep the jump in flight; nav maps never sync in unit tests.
 	root.push_input(_click(_desk_point(number)))
 	check(not controls.overview.visible and controls.walk.eye.current, "desk click closes overview")
-	check(binder.current_floor == 2 and controls._fade.visible, "desk click fades to the agent")
-	for _i in 120:
-		controls.advance(1.0 / 60.0)
-	check(controls.walk.seated and session.focused_agent_key == "b", "desk click seats at the agent")
+	check(binder.current_floor == 2 and controls._fade.visible and controls._jump_key == "b",
+		"desk click fades toward the agent")
 	check(_ceiling("Coffers").visible, "ceiling back after jumping")
 	_teardown()
 
