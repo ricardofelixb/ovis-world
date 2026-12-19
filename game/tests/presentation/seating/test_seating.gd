@@ -709,3 +709,126 @@ func test_workspace_room_privacy_malformed_legacy_and_stale_limit() -> void:
 				var slot: float = stale_rooms[digest]
 				check(slot >= 0 and slot <= 1_000_000 and slot == floorf(slot) and int(slot) % 4 == 0, "valid room starts only")
 	DirAccess.remove_absolute(path)
+
+
+func test_empty_startup_reconcile_preserves_saved_active_seats() -> void:
+	var path := "user://seating-empty-startup-%s.json" % OS.get_process_id()
+	var live := {"state": "connected"}
+	var machines := {"pc1": live, "pc2": live}
+	var seats := Seating.new()
+	seats.configure(path)
+	var a1 := {"machineId": "pc1", "workspaceId": "ws1", "paneId": "p1", "keyKind": "conv"}
+	var b1 := {"machineId": "pc2", "workspaceId": "ws2", "paneId": "p2", "keyKind": "conv"}
+	seats.reconcile({"conv:pc1:one": a1, "selection:pc2:old": b1}, "", Vector2i.ZERO, machines)
+	var before := FileAccess.get_file_as_string(path)
+	check(not before.is_empty(), "initial seats persisted")
+
+	# Empty startup reconciles before any machine connects must not overwrite or demote active seats.
+	var empty := Seating.new()
+	empty.configure(path)
+	empty.reconcile({})
+	empty.reconcile({}, "", Vector2i.ZERO, {})
+	empty.reconcile({}, "", Vector2i.ZERO, {"pc1": {"state": "offline"}})
+	check(FileAccess.get_file_as_string(path) == before, "empty startup leaves seating.json intact")
+
+	# Restart after empty startup still reserves both floors and restores exact seats.
+	var restart := Seating.new()
+	restart.configure(path)
+	restart.reconcile({"conv:pc3:new": {"machineId": "pc3", "workspaceId": "ws3"}}, "", Vector2i.ZERO, {"pc3": live})
+	check(restart.location("conv:pc3:new") == Vector2i(3, 1), "new machine skips both reserved floors after empty startup")
+	restart.reconcile({
+		"conv:pc3:new": {"machineId": "pc3", "workspaceId": "ws3"},
+		"conv:pc1:one": a1,
+		"selection:pc2:new-hash": b1,
+	}, "", Vector2i.ZERO, {"pc1": live, "pc2": live, "pc3": live})
+	check(restart.location("conv:pc1:one") == Vector2i(1, 1), "conv lead restored after empty startup")
+	check(restart.location("selection:pc2:new-hash") == Vector2i(2, 1), "selection pane restored after empty startup")
+
+	# Headless partial-then-empty reconcile without machines dict keeps unreported waiting entries in active.
+	var headless := Seating.new()
+	headless.configure(path)
+	headless.reconcile({"conv:pc1:one": a1})
+	headless.reconcile({})
+	var after_headless: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var headless_active: Dictionary = after_headless.get("active", {})
+	var pc2_id := JSON.stringify(["pane", ["pc2", "ws2"], "p2"]).sha256_text()
+	check(headless_active.has(pc2_id), "unreported seat stays in active after headless empty reconcile")
+	DirAccess.remove_absolute(path)
+
+
+func test_partial_multi_machine_startup_keeps_unconnected_active_and_demotes_vanished() -> void:
+	var path := "user://seating-partial-mm-%s.json" % OS.get_process_id()
+	var live := {"state": "connected"}
+	var machines := {"pc-a": live, "pc-b": live}
+	var a1 := {"machineId": "pc-a", "workspaceId": "ws-a", "paneId": "pa1", "keyKind": "conv"}
+	var a2 := {"machineId": "pc-a", "workspaceId": "ws-a", "paneId": "pa2", "keyKind": "conv"}
+	var b1 := {"machineId": "pc-b", "workspaceId": "ws-b", "paneId": "pb1", "keyKind": "conv"}
+	var b2 := {"machineId": "pc-b", "workspaceId": "ws-b", "paneId": "pb2", "keyKind": "conv"}
+
+	# Part A: Machine A (floor 1) connects first with a2 vanished; Machine B (floor 2) has not connected yet.
+	var seats := Seating.new()
+	seats.configure(path)
+	seats.reconcile({
+		"conv:pc-a:1": a1,
+		"conv:pc-a:2": a2,
+		"selection:pc-b:run1-1": b1,
+		"selection:pc-b:run1-2": b2,
+	}, "", Vector2i.ZERO, machines)
+	check(seats.location("conv:pc-a:1") == Vector2i(1, 1) and seats.location("conv:pc-a:2") == Vector2i(1, 2), "machine A seats on floor 1")
+	check(seats.location("selection:pc-b:run1-1") == Vector2i(2, 1) and seats.location("selection:pc-b:run1-2") == Vector2i(2, 2), "machine B seats on floor 2")
+
+	var partial := Seating.new()
+	partial.configure(path)
+	partial.reconcile({"conv:pc-a:1": a1}, "", Vector2i.ZERO, {"pc-a": live})
+	var saved_a: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var active_a: Dictionary = saved_a.get("active", {})
+	var recent_a: Dictionary = saved_a.get("recent", {})
+	var a2_id := JSON.stringify([["pc-a", "ws-a"], "conv:pc-a:2"]).sha256_text()
+	var b1_id := JSON.stringify(["pane", ["pc-b", "ws-b"], "pb1"]).sha256_text()
+	var b2_id := JSON.stringify(["pane", ["pc-b", "ws-b"], "pb2"]).sha256_text()
+	check(active_a.has(b1_id) and active_a.has(b2_id), "unconnected machine B stays in active")
+	check(not active_a.has(a2_id) and recent_a.has(a2_id), "vanished agent on connected machine A moves to recent")
+
+	# Second restart: vanished a2 does not hold desk (1, 2), while machine B's floor 2 stays reserved.
+	var restart := Seating.new()
+	restart.configure(path)
+	var a_new := {"machineId": "pc-a", "workspaceId": "ws-a", "paneId": "pa-new", "keyKind": "conv"}
+	var c1 := {"machineId": "pc-c", "workspaceId": "ws-c", "paneId": "pc1", "keyKind": "conv"}
+	restart.reconcile({"conv:pc-a:1": a1, "conv:pc-a:new": a_new, "conv:pc-c:1": c1}, "", Vector2i.ZERO, {"pc-a": live, "pc-c": live})
+	check(restart.location("conv:pc-a:new") == Vector2i(1, 2), "vanished agent from connected machine A no longer reserves desk 2")
+	check(restart.location("conv:pc-c:1") == Vector2i(3, 1), "new machine C skips reserved floor 2 belonging to unconnected machine B")
+	restart.reconcile({
+		"conv:pc-a:1": a1,
+		"conv:pc-a:new": a_new,
+		"conv:pc-c:1": c1,
+		"selection:pc-b:run2-2": b2,
+		"selection:pc-b:run2-1": b1,
+	}, "", Vector2i.ZERO, {"pc-a": live, "pc-b": live, "pc-c": live})
+	check(restart.location("selection:pc-b:run2-1") == Vector2i(2, 1), "machine B pane 1 restores to desk 1 on floor 2")
+	check(restart.location("selection:pc-b:run2-2") == Vector2i(2, 2), "machine B pane 2 restores to desk 2 on floor 2")
+
+	# Part B: Reverse order — Machine B (floor 2) connects first while Machine A (floor 1) has not connected yet.
+	# Sparse floor ownership on floor 1 must not demote Machine A's floor 1 seat into recent.
+	var seats_b := Seating.new()
+	seats_b.configure(path)
+	seats_b.reconcile({
+		"conv:pc-a:1": a1,
+		"selection:pc-b:run1-1": b1,
+		"selection:pc-b:run1-2": b2,
+	}, "", Vector2i.ZERO, machines)
+	var partial_b := Seating.new()
+	partial_b.configure(path)
+	partial_b.reconcile({"selection:pc-b:run2-1": b1}, "", Vector2i.ZERO, {"pc-b": live})
+	var saved_b: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var active_b: Dictionary = saved_b.get("active", {})
+	var recent_b: Dictionary = saved_b.get("recent", {})
+	var a1_id := JSON.stringify([["pc-a", "ws-a"], "conv:pc-a:1"]).sha256_text()
+	check(active_b.has(a1_id), "unconnected machine A on sparse floor 1 stays in active")
+	check(not active_b.has(b2_id) and recent_b.has(b2_id), "vanished agent on connected machine B moves to recent")
+	var restart_b := Seating.new()
+	restart_b.configure(path)
+	restart_b.reconcile({"conv:pc-c:1": c1}, "", Vector2i.ZERO, {"pc-c": live})
+	check(restart_b.location("conv:pc-c:1") == Vector2i(3, 1), "new machine C skips reserved floor 1 and floor 2")
+	restart_b.reconcile({"conv:pc-c:1": c1, "conv:pc-a:1": a1}, "", Vector2i.ZERO, {"pc-a": live, "pc-c": live})
+	check(restart_b.location("conv:pc-a:1") == Vector2i(1, 1), "machine A restores to floor 1 desk 1")
+	DirAccess.remove_absolute(path)
