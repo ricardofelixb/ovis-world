@@ -1343,8 +1343,11 @@ func test_desk_links_open_on_plain_click_in_seated_and_fullscreen_and_margin_sti
 	click.pressed = true
 	click.button_index = MOUSE_BUTTON_LEFT
 	click.position = link_pt
+	check(desk.handle(click) and opened.is_empty(), "seated link press waits for release")
+	click.pressed = false
 	check(desk.handle(click) and opened == ["https://ovis.example/doc"],
 		"seated plain left-click opens link and consumes event")
+	click.pressed = true
 	check(stands[0] == 0 and peer.frames.is_empty(),
 		"link click does not stand up or trigger terminal.begin")
 
@@ -1360,6 +1363,8 @@ func test_desk_links_open_on_plain_click_in_seated_and_fullscreen_and_margin_sti
 	check(not desk.handle(motion) and str(desk.screen._hovered_link.get("url", "")) == "https://ovis.example/doc",
 		"fullscreen motion tracks link hover")
 	click.position = fpt
+	check(desk.handle(click) and opened.size() == 1, "fullscreen link press waits for release")
+	click.pressed = false
 	check(desk.handle(click) and opened.size() == 2 and opened[1] == "https://ovis.example/doc",
 		"fullscreen plain left-click opens link and consumes event")
 

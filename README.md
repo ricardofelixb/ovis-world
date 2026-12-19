@@ -52,6 +52,7 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | Watch helpers | E on **+N** to cycle them, read-only |
 | Sit and type | Enter at a desk, Shift+Enter for a new line |
 | Scroll, zoom, fullscreen | Wheel, Ctrl+wheel, F11 |
+| Select, copy, paste terminal text | Drag to select, Ctrl+Shift+C, Ctrl+Shift+V |
 | Dictate | Hold Ctrl+Shift+Space, release, then press Enter yourself |
 | Back out | Escape |
 

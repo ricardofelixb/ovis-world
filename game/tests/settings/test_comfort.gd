@@ -118,3 +118,31 @@ func test_floors_menu_uses_fixed_ctrl_shift_f_chord() -> void:
 	check(not key.is_action("floors_menu", true), "extra Alt modifier does not trigger floors_menu")
 	check(not prefs.remap("floors_menu", KEY_M), "fixed floors chord is not a single-key binding")
 	DirAccess.remove_absolute(path)
+
+
+func test_terminal_copy_and_paste_use_fixed_ctrl_shift_chords() -> void:
+	var path := "user://clipboard-%d.cfg" % Time.get_ticks_usec()
+	var cfg := ConfigFile.new()
+	cfg.set_value("bindings", "terminal_copy", KEY_Y)
+	cfg.set_value("bindings", "terminal_paste", KEY_P)
+	check(cfg.save(path) == OK, "saved single-key clipboard bindings")
+	var prefs := Comfort.new(path)
+	for pair: Array in [["terminal_copy", KEY_C, KEY_Y], ["terminal_paste", KEY_V, KEY_P]]:
+		var action: String = pair[0]
+		var key := InputEventKey.new()
+		key.pressed = true
+		key.keycode = pair[2]
+		check(not key.is_action(action, true), "%s ignores a saved single key" % action)
+		key.keycode = pair[1]
+		check(not key.is_action(action, true), "plain letter belongs to the prompt for %s" % action)
+		key.ctrl_pressed = true
+		check(not key.is_action(action, true), "Ctrl alone stays a terminal control key for %s" % action)
+		key.ctrl_pressed = false
+		key.shift_pressed = true
+		check(not key.is_action(action, true), "Shift alone types a capital for %s" % action)
+		key.ctrl_pressed = true
+		check(key.is_action(action, true), "Ctrl+Shift triggers %s" % action)
+		key.alt_pressed = true
+		check(not key.is_action(action, true), "extra Alt does not trigger %s" % action)
+		check(not prefs.remap(action, KEY_J), "%s is not a single-key binding" % action)
+	DirAccess.remove_absolute(path)

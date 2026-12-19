@@ -12,6 +12,9 @@ const NAMED := {KEY_ENTER:"Enter", KEY_KP_ENTER:"Enter", KEY_TAB:"Tab", KEY_BACK
 	KEY_RIGHT:"Right", KEY_UP:"Up", KEY_DOWN:"Down", KEY_PAGEUP:"PageUp", KEY_PAGEDOWN:"PageDown"}
 const READ_ONLY := "Terminal is read-only"
 const RESIZE_DEBOUNCE := 0.1
+# Matches the terminal.key text limit in contracts/ipc/v1/message.schema.json.
+const PASTE_LIMIT := 32768
+const Fullscreen = preload("fullscreen.gd")
 var mic := preload("res://core/voice/mic.gd").new()
 var notice := Label.new()
 var seated_panel := preload("seated_panel.gd").new()
@@ -30,6 +33,9 @@ var _seated_mode := false
 var _folding_depart := false
 var _font_size := 16
 var _last_sent_size := Vector2i.ZERO
+# Tests swap these so they never touch the host clipboard.
+var clipboard_get := func() -> String: return DisplayServer.clipboard_get()
+var clipboard_set := func(text: String) -> void: DisplayServer.clipboard_set(text)
 
 
 func setup(session: SessionState) -> void:
@@ -415,16 +421,79 @@ func _input_focus_changed(active: bool) -> void:
 		seated_panel.close()
 
 
+# The 2D surface showing the terminal, or null when only the monitor does.
+func _surface() -> Fullscreen:
+	if screen.visible:
+		return screen
+	if seated_panel.visible and seated_panel.is_active():
+		return seated_panel
+	return null
+
+
+func _clear_selection() -> void:
+	screen.clear_selection()
+	seated_panel.clear_selection()
+
+
+func _copy() -> void:
+	var surface := _surface()
+	var text := surface.selected_text() if surface else ""
+	if text.is_empty():
+		_hint("Nothing selected")
+		return
+	clipboard_set.call(text)
+	_hint("Copied")
+
+
+static func paste_text(text: String) -> String:
+	return text.replace("\r\n", "\n").replace("\r", "\n").replace("\t", "    ")
+
+
+# Why the pasted text breaks the terminal.key text rules, or "".
+static func paste_error(text: String) -> String:
+	if text.is_empty():
+		return "Clipboard empty"
+	if text.to_utf8_buffer().size() > PASTE_LIMIT:
+		return "Clipboard too long"
+	for i in text.length():
+		var code := text.unicode_at(i)
+		if code != 10 and (code < 32 or (code >= 127 and code < 160) or code in [0x2028, 0x2029] \
+				or (code >= 0xD800 and code < 0xE000)):
+			return "Cannot paste control characters"
+	return ""
+
+
+func _paste() -> void:
+	if _id.is_empty():
+		_hint("Paste not sent")
+		return
+	var text := paste_text(str(clipboard_get.call()))
+	var error := paste_error(text)
+	if not error.is_empty():
+		_hint(error)
+		return
+	input_started.emit()
+	if _id.is_empty():
+		return
+	_clear_selection()
+	screen.follow()
+	seated_panel.follow()
+	# Shift+Enter starts a new line in agent TUIs; a bare Enter would submit.
+	var lines := text.split("\n")
+	for i in lines.size():
+		if i > 0:
+			_key_frame("Enter", "", true)
+		if not lines[i].is_empty():
+			_key_frame("", lines[i], false)
+
+
 func handle(event: InputEvent) -> bool:
 	if not _session.has_input_focus or not visible:
 		return true
 	if event is InputEventMouseMotion:
-		if _take == 0:
-			var pos := (event as InputEventMouseMotion).position
-			if screen.visible:
-				screen.track_hover(pos)
-			elif seated_panel.visible and seated_panel.is_active():
-				seated_panel.track_hover(pos)
+		var surface := _surface()
+		if _take == 0 and surface:
+			surface.handle(event)
 		return _take != 0
 	_validate()
 	var key := event as InputEventKey
@@ -442,6 +511,14 @@ func handle(event: InputEvent) -> bool:
 			_hint("Dictation cancelled")
 		elif not mic.recording and event.is_pressed():
 			_hint("Transcribing. Key not sent.   ·   Esc cancel")
+		return true
+	# Before key encoding, so these never reach the PTY as Ctrl+C or Ctrl+V.
+	if event.is_action("terminal_copy", true) or event.is_action("terminal_paste", true):
+		if event.is_pressed() and not event.is_echo():
+			if event.is_action("terminal_copy", true):
+				_copy()
+			else:
+				_paste()
 		return true
 	if screen.visible and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out")):
 		seated_panel.set_yielded(false)
@@ -466,7 +543,7 @@ func handle(event: InputEvent) -> bool:
 				"delta":delta, "col":cell.x, "row":cell.y,
 				"shift":wheel.shift_pressed, "ctrl":wheel.ctrl_pressed, "alt":wheel.alt_pressed})
 		return true
-	var display := seated_panel if not screen.visible and seated_panel.visible and seated_panel.is_active() else screen
+	var display := _surface() if _surface() else screen
 	if display.handle(event):
 		if key and key.pressed and not key.echo:
 			_held[key.keycode] = false # Local navigation may repeat, but must not turn into PTY input.
@@ -535,6 +612,7 @@ func _send(name: String, text: String, key: InputEventKey) -> void:
 	input_started.emit()
 	if _id.is_empty():
 		return
+	_clear_selection()
 	screen.follow()
 	seated_panel.follow()
 	var submit := name == "Enter" and not key.get_modifiers_mask()
@@ -543,9 +621,12 @@ func _send(name: String, text: String, key: InputEventKey) -> void:
 	var speak := submit and _can_speak() and _session.comfort.enabled("speak_replies")
 	if speak:
 		submitted.emit(_owner, _id)
+	_key_frame(name, text, key.shift_pressed, key.ctrl_pressed, key.alt_pressed, speak)
+
+
+func _key_frame(name: String, text: String, shift: bool, ctrl := false, alt := false, speak := false) -> void:
 	_session.link.send({"v":1, "type":"terminal.key", "agent_key":_owner, "input_id":_id,
-		"key":name, "text":text, "shift":key.shift_pressed, "ctrl":key.ctrl_pressed,
-		"alt":key.alt_pressed, "speak":speak})
+		"key":name, "text":text, "shift":shift, "ctrl":ctrl, "alt":alt, "speak":speak})
 
 
 func _exit_tree() -> void:

@@ -5,6 +5,10 @@ signal scroll(lines: int)
 # A window onto the desk's existing pixels. Never change the host geometry.
 const View = preload("terminal_view.gd")
 const MIN_FIT_CELL_WIDTH := 6.5
+const SELECTION_COLOR := Color(0.36, 0.56, 0.92, 0.38)
+# Pointer travel, in pixels, that turns a click into a selection drag.
+const DRAG_THRESHOLD := 4.0
+const NO_CELL := Vector2i(-1, -1)
 var _overlay := View.Crop.new()
 var window: Rect2i:
 	get: return _overlay.window
@@ -23,6 +27,13 @@ var _hovered_link: Dictionary = {}
 var _has_pointer := false
 var _pointer_pos := Vector2.ZERO
 var _cursor_is_hand := false
+# Selection ends in grid cells, inclusive, for the grid size they were made on.
+var _sel_from := NO_CELL
+var _sel_to := NO_CELL
+var _sel_grid := Vector2i.ZERO
+var _press_cell := NO_CELL
+var _press_pos := Vector2.ZERO
+var _dragging := false
 
 
 func setup(view: View, font_size: int) -> void:
@@ -155,6 +166,8 @@ func _set_link_cursor(pointing: bool) -> void:
 
 
 func _update_link_hover(next_link: Dictionary) -> void:
+	if _dragging:
+		next_link = {}
 	var changed := _hovered_link != next_link
 	_hovered_link = next_link
 	_set_link_cursor(not _hovered_link.is_empty())
@@ -163,6 +176,7 @@ func _update_link_hover(next_link: Dictionary) -> void:
 
 
 func clear_hover() -> void:
+	clear_selection()
 	_has_pointer = false
 	var had_link := not _hovered_link.is_empty()
 	_hovered_link = {}
@@ -200,16 +214,83 @@ func _try_open_link(pos: Vector2) -> bool:
 	return true
 
 
+func has_selection() -> bool:
+	return _sel_grid != Vector2i.ZERO and _view and _view.grid_size == _sel_grid
+
+
+func selected_text() -> String:
+	return selection_text(_view, _sel_from, _sel_to) if has_selection() else ""
+
+
+func clear_selection() -> void:
+	_press_cell = NO_CELL
+	_dragging = false
+	if _sel_grid == Vector2i.ZERO:
+		return
+	_sel_grid = Vector2i.ZERO
+	queue_redraw()
+
+
+func _drop_stale_selection() -> void:
+	if _sel_grid != Vector2i.ZERO and not has_selection():
+		clear_selection()
+
+
+# Returns whether the motion belongs to a press on the terminal cells.
+func _drag_selection(motion: InputEventMouseMotion) -> bool:
+	if _press_cell == NO_CELL:
+		return false
+	if (motion.button_mask & MOUSE_BUTTON_MASK_LEFT) == 0:
+		_press_cell = NO_CELL
+		_dragging = false
+		return false
+	if not _dragging and motion.position.distance_to(_press_pos) < DRAG_THRESHOLD:
+		return true
+	if not _dragging:
+		_dragging = true
+		_update_link_hover({})
+	_sel_from = _press_cell
+	_sel_to = cell_at(motion.position)
+	_sel_grid = _view.grid_size
+	queue_redraw()
+	return true
+
+
+# A plain press on the cells may start a drag; a release that never dragged is
+# a click, which opens a link. Only link presses are consumed, so a click on
+# the cells still reaches the desk.
+func _handle_left_button(mouse: InputEventMouseButton) -> bool:
+	if mouse.pressed:
+		if mouse.get_modifiers_mask() != 0:
+			return false
+		clear_selection()
+		var cell := cell_hit(mouse.position)
+		if cell == NO_CELL:
+			return false
+		_press_cell = cell
+		_press_pos = mouse.position
+		return not link_at_point(mouse.position).is_empty()
+	if _press_cell == NO_CELL:
+		return false
+	var dragged := _dragging
+	_press_cell = NO_CELL
+	_dragging = false
+	if dragged:
+		track_hover(mouse.position)
+	else:
+		_try_open_link(mouse.position)
+	return true
+
+
 func handle(event: InputEvent) -> bool:
 	if event is InputEventMouseMotion:
-		if visible:
-			track_hover((event as InputEventMouseMotion).position)
+		var motion := event as InputEventMouseMotion
+		if visible and not _drag_selection(motion):
+			track_hover(motion.position)
 		return false
 	var mouse := event as InputEventMouseButton
-	if mouse and visible and mouse.pressed and mouse.button_index == MOUSE_BUTTON_LEFT \
-			and mouse.get_modifiers_mask() == 0:
-		if _try_open_link(mouse.position):
-			return true
+	if mouse and visible and mouse.button_index == MOUSE_BUTTON_LEFT:
+		return _handle_left_button(mouse)
 	if mouse and mouse.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		if mouse.pressed:
 			var direction := 1 if mouse.button_index == MOUSE_BUTTON_WHEEL_UP else -1
@@ -405,6 +486,77 @@ static func crop_cell_hit(view: View, crop: View.Crop, cw: float, area: Rect2, p
 	return Vector2i(col, row)
 
 
+# The first and last selected columns on one grid row, widened to whole wide
+# characters, or an empty span when the row is outside the selection.
+static func _selected_columns(view: View, row: int, from: Vector2i, to: Vector2i) -> Vector2i:
+	if row < from.y or row > to.y:
+		return Vector2i(0, -1)
+	var first := from.x if row == from.y else 0
+	var last := to.x if row == to.y else view.grid_size.x - 1
+	var data := view.row_data(row)
+	if data:
+		var widths := data.cell_width
+		while first > 0 and first < widths.size() and widths[first] == 0:
+			first -= 1
+		if last >= 0 and last < widths.size():
+			last += maxi(widths[last] - 1, 0)
+	return Vector2i(first, mini(last, view.grid_size.x - 1))
+
+
+static func _ordered(a: Vector2i, b: Vector2i) -> Array[Vector2i]:
+	if a.y < b.y or (a.y == b.y and a.x <= b.x):
+		return [a, b]
+	return [b, a]
+
+
+# The text between two cells in either order, one line per grid row, without
+# trailing blanks or the continuation half of wide characters.
+static func selection_text(view: View, a: Vector2i, b: Vector2i) -> String:
+	var ends := _ordered(a, b)
+	var lines := PackedStringArray()
+	for row in range(ends[0].y, ends[1].y + 1):
+		var data := view.row_data(row)
+		var line := ""
+		if data:
+			var span := _selected_columns(view, row, ends[0], ends[1])
+			for col in range(span.x, mini(span.y + 1, data.cell_width.size())):
+				if data.cell_width[col] == 0:
+					continue
+				var text := data.cell_text[col]
+				line += text if not text.is_empty() else " "
+		lines.append(line.rstrip(" "))
+	return "\n".join(lines)
+
+
+# The visible highlight for a selection, one rect per shown row, including
+# detached footer rows, clipped to the window.
+static func selection_rects(view: View, crop: View.Crop, cw: float, area: Rect2, a: Vector2i, b: Vector2i,
+		scale := 1.0) -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	if not _can_map(view, crop, cw, area):
+		return out
+	var ends := _ordered(a, b)
+	var win := crop.window
+	var cells := crop_cells(view, crop, cw, area, scale)
+	var rows := crop_rows(view, crop)
+	for local in rows.size():
+		var span := _selected_columns(view, rows[local], ends[0], ends[1])
+		var start := maxi(span.x, win.position.x)
+		var end := mini(span.y + 1, win.end.x)
+		if end > start:
+			out.append(Rect2(cells.position + Vector2(start - win.position.x, local) * cells.size,
+				Vector2(end - start, 1) * cells.size))
+	return out
+
+
+func _draw_selection(area: Rect2, alpha := 1.0, scale := 1.0) -> void:
+	if not has_selection():
+		return
+	var color := Color(SELECTION_COLOR, SELECTION_COLOR.a * alpha)
+	for rect in selection_rects(_view, _overlay, cell_width, area, _sel_from, _sel_to, scale):
+		draw_rect(rect, color)
+
+
 static func _span_underline_color(view: View, row: int, col: int, alpha: float) -> Color:
 	var color := View.INK
 	var data := view.row_data(row)
@@ -466,6 +618,7 @@ func cell_hit(point: Vector2) -> Vector2i:
 
 
 func refresh() -> void:
+	_drop_stale_selection()
 	if not visible:
 		return
 	queue_redraw()
@@ -478,6 +631,7 @@ func _draw() -> void:
 	draw_rect(Rect2(Vector2.ZERO, size), _view.paper)
 	var area := Rect2(Vector2.ZERO, size - Vector2(0, _footer))
 	draw_crop(self, _view, _overlay, cell_width, area)
+	_draw_selection(area)
 	if not _hovered_link.is_empty():
 		draw_link_underline(self, _view, _overlay, cell_width, area, _hovered_link)
 

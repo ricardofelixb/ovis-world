@@ -551,7 +551,10 @@ func test_links_hit_testing_hover_reset_click_and_dismiss_precedence() -> void:
 	click.shift_pressed = true
 	check(not panel.handle(click) and opened.is_empty(), "Shift+left-click does not open link")
 	click.shift_pressed = false
-	check(panel.handle(click) and opened == [wrapped], "plain left-click opens safe URL and consumes event")
+	check(panel.handle(click) and opened.is_empty(), "plain left-press on a link waits for release")
+	click.pressed = false
+	check(panel.handle(click) and opened == [wrapped], "plain left-click opens safe URL on release and consumes event")
+	click.pressed = true
 
 	# Out-of-bounds click never opens edge link at (0, 0).
 	click.position = Vector2(4, 4)
@@ -596,6 +599,8 @@ func test_links_hit_testing_hover_reset_click_and_dismiss_precedence() -> void:
 	full.handle(motion)
 	check(str(full._hovered_link.get("url", "")) == wrapped and full._cursor_is_hand, "fullscreen tracks link hover")
 	click.position = fpt
+	check(full.handle(click) and opened.size() == 1, "fullscreen press waits for release")
+	click.pressed = false
 	check(full.handle(click) and opened.size() == 2 and opened[1] == wrapped, "fullscreen plain left-click opens link")
 	full.close()
 	check(full._hovered_link.is_empty() and not full._cursor_is_hand, "fullscreen close resets hover and cursor")

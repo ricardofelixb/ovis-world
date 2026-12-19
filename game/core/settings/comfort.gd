@@ -9,6 +9,9 @@ const BUTTONS := {"next_target": JOY_BUTTON_RIGHT_SHOULDER, "previous_target": J
 	"activate": JOY_BUTTON_A, "back_out": JOY_BUTTON_B, "settings": JOY_BUTTON_START,
 	"push_to_talk": JOY_BUTTON_X, "next_alert": JOY_BUTTON_Y}
 const AXES := [["left", "right"], ["forward", "back"], ["look_left", "look_right"], ["look_up", "look_down"]]
+# These Ctrl+Shift chords must never be replaced by a saved single-key binding.
+const CHORDS := {"push_to_talk": KEY_SPACE, "next_alert": KEY_E, "floors_menu": KEY_F,
+	"terminal_copy": KEY_C, "terminal_paste": KEY_V}
 const MOUSE := {"point": MOUSE_BUTTON_LEFT, "drag": MOUSE_BUTTON_RIGHT, "settings": MOUSE_BUTTON_MIDDLE}
 const RANGES := {"fov": [70, 100, 1], "sensitivity": [10, 300, 10], "caption_size": [14, 40, 2],
 	"card_scale": [100, 200, 10], "terminal_font_size": [12, 28, 1],
@@ -93,7 +96,7 @@ func _save() -> void:
 
 
 func _bind() -> void:
-	for action: String in keys.keys() + BUTTONS.keys() + MOUSE.keys() + ["floors_menu"]:
+	for action: String in keys.keys() + BUTTONS.keys() + MOUSE.keys() + CHORDS.keys():
 		if not InputMap.has_action(action):
 			InputMap.add_action(action, 0.18)
 		InputMap.action_erase_events(action)
@@ -101,22 +104,12 @@ func _bind() -> void:
 		var key := InputEventKey.new()
 		key.keycode = keys[action]
 		InputMap.action_add_event(action, key)
-	# These chords must never be replaced by a saved single-key binding.
-	var talk := InputEventKey.new()
-	talk.keycode = KEY_SPACE
-	talk.ctrl_pressed = true
-	talk.shift_pressed = true
-	InputMap.action_add_event("push_to_talk", talk)
-	var alert := InputEventKey.new()
-	alert.keycode = KEY_E
-	alert.ctrl_pressed = true
-	alert.shift_pressed = true
-	InputMap.action_add_event("next_alert", alert)
-	var floors := InputEventKey.new()
-	floors.keycode = KEY_F
-	floors.ctrl_pressed = true
-	floors.shift_pressed = true
-	InputMap.action_add_event("floors_menu", floors)
+	for action: String in CHORDS:
+		var chord := InputEventKey.new()
+		chord.keycode = CHORDS[action]
+		chord.ctrl_pressed = true
+		chord.shift_pressed = true
+		InputMap.action_add_event(action, chord)
 	for action: String in MOUSE:
 		var click := InputEventMouseButton.new()
 		click.button_index = MOUSE[action]
