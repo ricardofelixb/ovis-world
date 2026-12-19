@@ -351,9 +351,6 @@ func cell_hit(point: Vector2) -> Vector2i:
 func handle(event: InputEvent) -> bool:
 	if not visible or not is_active():
 		return false
-	if event is InputEventMouseMotion:
-		track_hover((event as InputEventMouseMotion).position)
-		return false
 	var click := event as InputEventMouseButton
 	if click and click.pressed and click.button_index == MOUSE_BUTTON_LEFT and dismiss_rect().has_point(click.position):
 		dismiss_requested.emit()
@@ -362,6 +359,7 @@ func handle(event: InputEvent) -> bool:
 
 
 func refresh() -> void:
+	_drop_stale_selection()
 	if not is_active() or not _view:
 		return
 	if _resize_hold_active and (_view.grid_fixed or (_requested_grid != Vector2i.ZERO and _view.grid_size == _requested_grid)):
@@ -496,6 +494,7 @@ func _draw() -> void:
 	if _view.grid_size != Vector2i.ZERO and cell_width > 0.0 and not is_awaiting_resize():
 		var scale := _open_scale(inner)
 		draw_crop(self, _view, _overlay, cell_width, inner, tint, scale)
+		_draw_selection(inner, _panel_alpha, scale)
 		if not _hovered_link.is_empty():
 			draw_link_underline(self, _view, _overlay, cell_width, inner, _hovered_link, _panel_alpha, scale)
 	else:

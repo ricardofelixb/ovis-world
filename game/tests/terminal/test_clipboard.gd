@@ -14,9 +14,9 @@ class Peer extends "res://core/link/link.gd":
 		frames.append(frame)
 
 var holder: Node3D
-var peer := Peer.new()
-var session := SessionState.new()
-var desk := Desk.new()
+var peer: Peer
+var session: SessionState
+var desk: Desk
 var row := {"machineId":"m", "terminalId":"t", "paneId":"p", "agentKind":"pi", "freshness":"live",
 	"target":{"binding":"one"}, "capabilities":{"send":true, "dictate":true, "speak":true}}
 
@@ -143,7 +143,8 @@ func test_wide_characters_are_copied_whole() -> void:
 	check(_select(screen, Vector2i(0, 0), Vector2i(1, 0)) == "a雪", "a drag to the left half takes the whole glyph")
 	var rects := Fullscreen.selection_rects(view, screen._overlay, screen.cell_width, _area(screen),
 		Vector2i(0, 0), Vector2i(1, 0))
-	check(rects.size() == 1 and is_equal_approx(rects[0].size.x, 3 * screen.cell_width), "highlight covers both halves")
+	var cells := Fullscreen.crop_cells(view, screen._overlay, screen.cell_width, _area(screen))
+	check(rects.size() == 1 and is_equal_approx(rects[0].size.x, 3 * cells.size.x), "highlight covers both halves")
 	holder.free()
 
 
@@ -221,6 +222,9 @@ func test_selection_clears_when_the_view_changes_or_closes() -> void:
 
 
 func _seat() -> void:
+	peer = Peer.new()
+	session = SessionState.new()
+	desk = Desk.new()
 	var tree := Engine.get_main_loop() as SceneTree
 	tree.root.add_child(session)
 	session.link = peer
@@ -308,9 +312,9 @@ func test_paste_sends_text_and_shift_enter_between_lines() -> void:
 	check(panel.has_selection(), "selection before paste")
 	_chord(KEY_V)
 	var keys := _keys()
-	check(keys.size() == 1 and keys[0].key == "" and keys[0].text == "echo hi" and keys[0].agent_key == "a"
-		and keys[0].input_id == "token" and not keys[0].shift and not keys[0].ctrl and not keys[0].alt
-		and not keys[0].speak, "a single line is one terminal.key text frame: %s" % [keys])
+	var expected := {"v":1, "type":"terminal.key", "agent_key":"a", "input_id":"token", "key":"", "text":"echo hi",
+		"shift":false, "ctrl":false, "alt":false, "speak":false}
+	check(keys == [expected], "a single line is one terminal.key text frame: %s" % [keys])
 	check(not panel.has_selection() and started[0] > 0, "paste clears the selection and interrupts speech")
 
 	peer.frames.clear()
@@ -324,10 +328,10 @@ func test_paste_sends_text_and_shift_enter_between_lines() -> void:
 		"paste frames carry no Ctrl, Alt or submit")
 
 	for case: Array in [["", "Clipboard empty"], ["ls\u001b[31m", "Cannot paste control characters"],
-			["a\u0000b", "Cannot paste control characters"], ["a\u0085b", "Cannot paste control characters"],
+			["a\u0001b", "Cannot paste control characters"], ["a\u0085b", "Cannot paste control characters"],
 			["a\u2028b", "Cannot paste control characters"], ["x".repeat(32769), "Clipboard too long"]]:
 		peer.frames.clear()
 		clipboard[0] = case[0]
 		_chord(KEY_V)
-		check(_keys().is_empty() and desk.notice.text == case[1], "refuse %s cleanly" % case[1])
+		check(_keys().is_empty() and desk.notice.text == str(case[1]), "refuse %s cleanly" % case[1])
 	session.free()
