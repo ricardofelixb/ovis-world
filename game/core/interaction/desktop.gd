@@ -128,7 +128,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	var panel := room.get_node("lift_panel") as Node3D
 	_lift_panel = _target("Choose floor", panel.global_position, Vector3(.44, .77, .16), panel.to_global(Vector3.BACK * 1.2) * Vector3(1, 0, 1))
 	_lift_panel.highlight(panel)
-	for wall: Rect2 in walk.Floor.PARTITIONS:
+	for wall: Rect2 in walk.Floor.OPAQUE_PARTITIONS:
 		var face := wall.grow(-.38) # exclude the navmesh shoulder margin
 		pointer.walls.append(AABB(Vector3(face.position.x, 0, face.position.y), Vector3(face.size.x, 3, face.size.y)))
 	_rows = _target("Browse agents", _board.global_position, Vector3(2.3, 1.3, 0.1), Vector3(0, 0, -1.55))

@@ -437,9 +437,28 @@ func _run() -> void:
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	assert(not controls.picker.visible)
 	var desk := binder.desk_for_agent("lead08")
+	var before_walls := controls.walk.body.global_position
+	# From the salon, only the opaque library partition stands between the eye and lead08.
+	controls.walk.body.global_position = Vector3(-15.0, 0, -3.65)
 	_aim_at(desk.get_node("monitor_surface") as Node3D)
+	assert(controls._action_target() == null, "no gaze through the library partition")
 	_press(KEY_E, JOY_BUTTON_A)
-	assert(not controls.walk.moving, "no gaze through the library partition")
+	assert(not controls.walk.moving and not controls.walk.seated, "no gaze through the library partition")
+	# Glass studio returns and entrance sidelights allow gaze hits.
+	var glass_checks := [
+		[Vector3(-1.5, 0, -1.0), "lead04"], # east glass return
+		[Vector3(-15.0, 0, -3.65), "lead05"], # west glass return
+		[Vector3(-5.4, 0, 4.8), "lead06"], # east studio entrance glass
+		[Vector3(-9.6, 0, 4.8), "lead07"], # west studio entrance glass
+	]
+	for entry: Array in glass_checks:
+		controls.walk.body.global_position = entry[0]
+		var target_key: String = entry[1]
+		var studio_desk := binder.desk_for_agent(target_key)
+		_aim_at(studio_desk.get_node("monitor_surface") as Node3D)
+		var hit := controls._action_target()
+		assert(hit != null and hit.key == target_key, "gaze hits " + target_key + " through glass")
+	controls.walk.body.global_position = before_walls
 	controls.pointer.select(null)
 	for i in 9:
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)

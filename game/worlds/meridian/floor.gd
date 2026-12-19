@@ -20,11 +20,14 @@ const BLOCKS := [
 	Rect2(-18, -3.25, 5, 6), Rect2(-13, -1.75, 1, 3), # salon
 	Rect2(-4.75, 2.5, 1.75, 1.75), Rect2(-20.5, 1.25, 1.75, 1.75), # planters
 ]
-const PARTITIONS := [
+const OPAQUE_PARTITIONS := [
 	Rect2(-19, -6.5, 1, 9), Rect2(-19, 4.5, 1, 1), # library partition and jamb
+]
+const GLASS_PARTITIONS := [
 	Rect2(-12.25, -6.5, 1, 10.5), Rect2(-3.75, -6.5, 1, 10.5), # glass returns
 	Rect2(-11.25, 3, 2.75, 1), Rect2(-6.5, 3, 2.75, 1), # studio entrance
 ]
+const PARTITIONS := OPAQUE_PARTITIONS + GLASS_PARTITIONS
 
 
 func _init() -> void:
