@@ -124,8 +124,8 @@ func test_dismiss_card_confirm_receipt_errors_and_revalidation() -> void:
 	dismiss_btn.pressed.emit()
 	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "agent.dismiss", "sends agent.dismiss")
 	var req := peer.frames[0]
-	check(req.v == 1 and req.agent_key == "conv:sky:a" and req.machine_id == "sky"
-		and req.pane_id == "p1" and req.terminal_id == "term-p1" and not str(req.id).is_empty(),
+	check(str(req.v) == "1" and str(req.agent_key) == "conv:sky:a" and str(req.machine_id) == "sky"
+		and str(req.pane_id) == "p1" and str(req.terminal_id) == "term-p1" and not str(req.id).is_empty(),
 		"request carries full occupant identity and id")
 	check(dismiss_btn.disabled and cancel_btn.disabled, "buttons disabled while in flight")
 	check(_visible_labels(card).has("Dismissing…"), "shows Dismissing… while in flight")
@@ -288,3 +288,35 @@ func test_gaze_prompt_secondary_hint() -> void:
 	feedback.aim(false, "")
 	check(not secondary.visible, "secondary hint hides when not roaming")
 	view.free()
+
+
+func test_dismiss_card_enter_confirm_and_in_flight_link_loss() -> void:
+	var ctx := _setup_card({"conv:sky:a":_lead()})
+	var session: SessionState = ctx.session
+	var peer: Peer = ctx.peer
+	var card: DismissCard = ctx.card
+
+	card.open("conv:sky:a")
+	var enter := InputEventKey.new()
+	enter.pressed = true
+	enter.keycode = KEY_ENTER
+	card._input(enter)
+	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "agent.dismiss", "Enter confirms dismiss")
+
+	# Pressing Escape while in flight must NOT close the card.
+	var esc := InputEventKey.new()
+	esc.pressed = true
+	esc.keycode = KEY_ESCAPE
+	card._input(esc)
+	check(card.visible, "Escape does not close while dismiss is in flight")
+
+	# Link drop while waiting for receipt transitions to unknown error and re-enables Cancel.
+	peer.state = Peer.State.RECONNECTING
+	check(card.visible, "link drop while sending keeps card open with unknown error")
+	check(_visible_labels(card).has("Could not confirm close — check Ovis"), "link drop shows unknown status")
+	var cancel_btn := _find_button(card, "Cancel")
+	var dismiss_btn := _find_button(card, "Dismiss")
+	check(not cancel_btn.disabled and dismiss_btn.disabled, "Cancel enabled and Dismiss disabled after link drop")
+	card._input(enter)
+	check(not card.visible and peer.frames.size() == 1, "Enter closes error state without retrying")
+	session.free()

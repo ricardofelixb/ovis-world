@@ -25,6 +25,7 @@ var _binder: Binder
 var _people: Dictionary[String, Target] = {}
 var _vacancies: Dictionary[int, Target] = {}
 var hire := preload("hire_card.gd").new()
+var dismiss := preload("dismiss_card.gd").new()
 var _lift_panel: Target
 var _rows: Target
 var _panel: Target
@@ -105,11 +106,16 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	terminal.stand_requested.connect(func() -> void:
 		_cancel()
 		walk.stop())
+	terminal.dismiss_requested.connect(_open_dismiss_seated)
 	terminal.mic.tick.connect(feedback.play.bind("click"))
 	_card.visibility_changed.connect(terminal.close)
 	add_child(hire)
 	hire.setup(_session, binder)
 	hire.visibility_changed.connect(_sync_cursor)
+	add_child(dismiss)
+	dismiss.setup(_session, binder)
+	dismiss.visibility_changed.connect(_sync_cursor)
+	dismiss.dismissed.connect(_on_dismissed)
 	add_child(picker)
 	# Shots and offline fixtures have no mounted launcher. They can inject a
 	# preference without ever reading or writing the player's directory.
@@ -233,6 +239,7 @@ func _refresh_vacancies() -> void:
 		next[number] = target
 	_vacancies = next
 	hire.revalidate()
+	dismiss.revalidate()
 
 
 func _desk_size(desk: Node3D) -> Vector3:
@@ -325,7 +332,7 @@ func advance(delta: float) -> void:
 	if _card.visible or picker.visible or not _focused:
 		indicator.refresh(false)
 		return
-	if hire.visible:
+	if hire.visible or dismiss.visible:
 		indicator.refresh(false)
 		return
 	if walk.seated:
@@ -425,7 +432,7 @@ func _jump_agent_stamp(key: String) -> Array:
 
 
 func _jump_to(key: String) -> void:
-	if key.is_empty() or not lift.done or _ride.visible or _fade.visible or _card.visible or hire.visible or picker.visible:
+	if key.is_empty() or not lift.done or _ride.visible or _fade.visible or _card.visible or hire.visible or dismiss.visible or picker.visible:
 		return
 	var link := _session.link
 	if link.state != SessionState.Link.State.READY or link.host_state not in ["", "connected"] \
@@ -545,10 +552,26 @@ func _action_target() -> Target:
 	return _hit(Pointer.GamepadPointer.ray(walk.eye))
 
 
+func _dismissible_target(target: Target) -> bool:
+	return target != null and not target.key.is_empty() and not target.miniature \
+		and not target.cycle_team.is_valid() and dismiss.can_dismiss(target.key)
+
+
+func _open_dismiss_seated() -> void:
+	if walk.seated and not _session.desk_agent_key.is_empty():
+		dismiss.open(_session.desk_agent_key)
+
+
+func _on_dismissed(agent_key: String) -> void:
+	if walk.seated and (_session.desk_agent_key == agent_key or _session.focused_agent_key == agent_key):
+		_cancel()
+		walk.stop()
+
+
 func _sync_cursor() -> void:
 	if not is_inside_tree():
 		return
-	var roam := _focused and lift.done and not _ride.visible and walk.standing and not _card.visible and not hire.visible and not pointer.active
+	var roam := _focused and lift.done and not _ride.visible and walk.standing and not _card.visible and not hire.visible and not dismiss.visible and not pointer.active
 	# Embedded views have their own pointer, never lock the host window.
 	var capture := roam and get_viewport() == get_window() and get_window().has_focus()
 	if capture != _captured:
@@ -556,7 +579,8 @@ func _sync_cursor() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture else Input.MOUSE_MODE_VISIBLE
 	# Gaze is not a Tab selection. Only explicit selection plays hover cues.
 	var target := _action_target() if roam else null
-	feedback.aim(roam, target.action if target else "")
+	var secondary := "X  Dismiss" if _dismissible_target(target) else ""
+	feedback.aim(roam, target.action if target else "", secondary)
 	indicator.refresh(roam and not _fade.visible and not picker.visible)
 
 
@@ -569,8 +593,11 @@ func _notification(what: int) -> void:
 			_cancel()
 		walk.stop()
 		# Embedded option menus take window focus while the app stays active.
-		if what == NOTIFICATION_APPLICATION_FOCUS_OUT and hire.visible:
-			hire.close()
+		if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+			if hire.visible:
+				hire.close()
+			if dismiss.visible:
+				dismiss.close()
 	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN]:
 		_focused = true
 	else:
@@ -580,7 +607,7 @@ func _notification(what: int) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if _card.visible or hire.visible or not _focused:
+	if _card.visible or hire.visible or dismiss.visible or not _focused:
 		_drag = false
 		return
 	if _handle(event):
@@ -637,6 +664,16 @@ func _handle(event: InputEvent) -> bool:
 		return true
 	if walk.seated:
 		return true
+	if event is InputEventKey:
+		var k := event as InputEventKey
+		if k.pressed and not k.echo and k.keycode == KEY_X and not k.get_modifiers_mask() \
+			and walk.standing and not pointer.active:
+			var target := _action_target()
+			if _dismissible_target(target):
+				_cancel()
+				walk.stop()
+				dismiss.open(target.key)
+				return true
 	if event is InputEventMouseMotion:
 		var relative := (event as InputEventMouseMotion).screen_relative
 		if walk.standing and not pointer.active and relative != Vector2.ZERO:
