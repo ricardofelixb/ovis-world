@@ -35,6 +35,7 @@ export function focusedTerminal(config: Parameters<typeof observePane>[0], send:
         case "terminal.end": return peer?.end();
         case "terminal.key": return peer?.key(msg, safe());
         case "terminal.wheel": return peer?.wheel(msg);
+        case "terminal.resize": return drive ? peer?.resize(msg.cols, msg.rows) : undefined;
         case "terminal.scroll": return screen?.scroll(msg.lines);
       }
     },
