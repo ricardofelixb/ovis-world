@@ -134,3 +134,27 @@ func test_clicks_cycling_receiptless_seen_and_rebind() -> void:
 	check((badge.get_node("Keycap") as Label).text == "J", "badge keycap follows rebind")
 	check(session.comfort.remap("next_alert", KEY_G), "restore default jump hotkey")
 	_cleanup()
+
+
+func test_badge_is_compact_snug_and_fits_long_labels() -> void:
+	_mount()
+	screen.size = Vector2i(1536, 864)
+	var badge := hud.get_node("Badge") as Control
+	var summary := badge.get_node("Summary") as Label
+	var keycap := badge.get_node("Keycap") as Label
+	_patch([_put("a", {"finishSeen":true}), _put("b", {"attention":"done", "paneName":"Pi"})])
+	hud.advance(6)
+	check(badge.visible and summary.text == "Pi", "short single-agent label")
+	check(badge.size.y <= 33.0 and keycap.size.y <= 21.0, "compact badge and keycap height at 1x scale")
+	var short_width := badge.size.x
+	check(short_width < 150.0, "short label sizes badge snugly")
+	_patch([_put("b", {"paneName":"Gaze quick travel"})])
+	check(summary.text == "Gaze quick travel", "17-char label is not middle-truncated")
+	check(badge.size.x > short_width and badge.size.x <= 280.0, "longer label expands pill within max width")
+	var text_w := summary.get_theme_font("font").get_string_size(summary.text, HORIZONTAL_ALIGNMENT_LEFT, -1, summary.get_theme_font_size("font_size")).x
+	check(summary.size.x >= text_w, "badge label area fits full text without clipping")
+	_patch([_put("b", {"paneName":"A very long workspace agent name beyond twenty eight chars"})])
+	check(summary.text.length() <= 28 and badge.size.x <= 280.0, "overlong label caps at 28 chars and max width")
+	screen.size = Vector2i(280, 360)
+	check(screen.get_visible_rect().encloses(badge.get_rect()), "narrow viewport clamps badge cleanly")
+	_cleanup()
