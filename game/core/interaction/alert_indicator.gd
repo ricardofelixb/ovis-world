@@ -2,29 +2,28 @@ extends CanvasLayer
 
 const SessionState = preload("res://core/session.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
-const Board = preload("res://core/presentation/operations_board.gd")
-const UiTheme = preload("res://core/ui/theme.gd")
 const Notice = preload("lead_notice.gd")
-const LABEL_LIMIT := 28
-const MIN_PILL_WIDTH := 68.0
-const MAX_PILL_WIDTH := 260.0
-const ARROW_GAP := 11.0
-const ARROW_TIP := 8.0
-const ARROW_REACH := ARROW_GAP + ARROW_TIP
+const ARROW_TIP := 10.0
+const ARROW_TAIL := 7.0
+const ARROW_NOTCH := 3.0
+const ARROW_WING := 8.0
+const ARROW_RADIUS := 16.0
+const EDGE_MARGIN := 22.0
+const SHADOW_OFFSET := Vector2(0.0, 1.5)
+const SHADOW_COLOR := Color("03090f66")
+const OUTLINE_COLOR := Color("0b1218d9")
 
 var target_key := ""
 var direction := Vector2.ZERO
 var indicator_position := Vector2.ZERO
+var accent := Notice.ACCENTS[0]
 
 var _session: SessionState
 var _binder: Binder
 var _notice: Notice
 var _camera: Camera3D
 var _unit := 1.0
-var _accent := Notice.ACCENTS[0]
-var _pill := Control.new()
-var _box := UiTheme.box(Color("101922e6"), UiTheme.GLASS_BORDER, 0, 1, 0, UiTheme.SHADOW)
-var _label := Label.new()
+var _indicator := Control.new()
 
 
 func setup(session: SessionState, binder: Binder, notice: Notice, camera: Camera3D) -> void:
@@ -34,26 +33,12 @@ func setup(session: SessionState, binder: Binder, notice: Notice, camera: Camera
 	_camera = camera
 	layer = 2
 	hide()
-	_pill.name = "Indicator"
-	_pill.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_pill.focus_mode = Control.FOCUS_NONE
-	_pill.auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED
-	UiTheme.apply(_pill)
-	add_child(_pill)
-	_pill.draw.connect(_draw_pill)
-	_label.name = "Target"
-	_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_label.focus_mode = Control.FOCUS_NONE
-	_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_label.clip_text = true
-	_label.max_lines_visible = 1
-	_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS_FORCE
-	var font := FontVariation.new()
-	font.variation_embolden = 0.45
-	_label.add_theme_font_override("font", font)
-	_label.add_theme_color_override("font_color", Color("fff5e0"))
-	_pill.add_child(_label)
+	_indicator.name = "Indicator"
+	_indicator.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_indicator.focus_mode = Control.FOCUS_NONE
+	_indicator.auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED
+	add_child(_indicator)
+	_indicator.draw.connect(_draw_indicator)
 
 
 func refresh(roaming: bool) -> void:
@@ -89,12 +74,10 @@ func refresh(roaming: bool) -> void:
 			dir = Vector2.RIGHT
 		else:
 			dir = dir.normalized()
-		var row: Dictionary = _session.mirror.agents.get(key, {})
 		target_key = key
 		direction = dir
 		var priority: int = item.priority
-		_accent = Notice.ACCENTS[priority]
-		_label.text = Board._short(Board.agent_label(row), LABEL_LIMIT)
+		accent = Notice.ACCENTS[priority]
 		_place(view)
 		show()
 		return
@@ -108,19 +91,17 @@ func _clear() -> void:
 	hide()
 
 
+static func indicator_size(unit: float) -> Vector2:
+	var half := float(ceili(ARROW_RADIUS * unit))
+	return Vector2(half * 2.0, half * 2.0)
+
+
 func _place(view: Vector2) -> void:
-	var pill_h := roundf(34.0 * _unit)
-	var font_size := roundi(13.0 * _unit)
-	_label.add_theme_font_size_override("font_size", font_size)
-	var h_pad := roundf(12.0 * _unit)
-	var text_w := ceilf(_label.get_theme_font("font").get_string_size(
-		_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x)
-	var max_pill_w := floorf(minf(MAX_PILL_WIDTH * _unit, maxf(40.0 * _unit, view.x - 58.0 * _unit)))
-	var min_pill_w := minf(roundf(MIN_PILL_WIDTH * _unit), max_pill_w)
-	var pill_w := roundf(clampf(text_w + 2.0 * h_pad + 2.0, min_pill_w, max_pill_w))
-	var arrow_reach := ARROW_REACH * _unit
-	var pad_x := minf(pill_w * 0.5 + 28.0 * _unit, view.x * 0.5)
-	var pad_y := minf(pill_h * 0.5 + 32.0 * _unit, view.y * 0.5)
+	var box_size := indicator_size(_unit)
+	var half_size := box_size * 0.5
+	var margin := roundf(minf(minf(view.x, view.y) * 0.08, EDGE_MARGIN * _unit))
+	var pad_x := minf(half_size.x + margin, view.x * 0.5)
+	var pad_y := minf(half_size.y + margin, view.y * 0.5)
 	var bounds := Rect2(pad_x, pad_y, maxf(0.0, view.x - 2.0 * pad_x), maxf(0.0, view.y - 2.0 * pad_y))
 	var half := bounds.size * 0.5
 	var t := minf(half.x / maxf(absf(direction.x), 0.0001), half.y / maxf(absf(direction.y), 0.0001))
@@ -128,34 +109,44 @@ func _place(view: Vector2) -> void:
 	if _notice.visible:
 		var notice_rect := _notice.occupied_rect()
 		if notice_rect.has_area():
-			var outer := Rect2(indicator_position - Vector2(pill_w * 0.5 + arrow_reach, pill_h * 0.5 + arrow_reach),
-				Vector2(pill_w + 2.0 * arrow_reach, pill_h + 2.0 * arrow_reach))
-			if outer.intersects(notice_rect.grow(6.0 * _unit)):
+			var gap := ceilf(8.0 * _unit)
+			var rect := Rect2(indicator_position - half_size, box_size)
+			if rect.intersects(notice_rect.grow(gap)):
 				indicator_position.y = minf(floorf(view.y - pad_y),
-					ceilf(notice_rect.end.y + pill_h * 0.5 + arrow_reach + 8.0 * _unit))
-	_pill.size = Vector2(pill_w, pill_h)
-	_pill.position = (indicator_position - _pill.size * 0.5).round()
-	_box.border_color = Color(_accent, 0.85)
-	_box.shadow_size = roundi(6.0 * _unit)
-	_label.position = Vector2(h_pad, 0.0)
-	_label.size = Vector2(maxf(1.0, _pill.size.x - 2.0 * h_pad), _pill.size.y)
-	_pill.queue_redraw()
+					ceilf(notice_rect.end.y + half_size.y + gap))
+	indicator_position.x = clampf(indicator_position.x, half_size.x, maxf(half_size.x, floorf(view.x - half_size.x)))
+	indicator_position.y = clampf(indicator_position.y, half_size.y, maxf(half_size.y, floorf(view.y - half_size.y)))
+	_indicator.size = box_size
+	_indicator.position = (indicator_position - half_size).round()
+	_indicator.queue_redraw()
 
 
-static func arrow_polygon(rect_size: Vector2, dir: Vector2, unit: float) -> PackedVector2Array:
-	var center := rect_size * 0.5
-	var anchor := Vector2(
-		center.x + clampf(dir.x * 4.0, -1.0, 1.0) * center.x,
-		center.y + clampf(dir.y * 4.0, -1.0, 1.0) * center.y,
-	)
-	var edge := anchor + dir * (ARROW_GAP * unit)
-	var perp := Vector2(-dir.y, dir.x)
-	var tip := edge + dir * (ARROW_TIP * unit)
-	var base := edge - dir * (4.0 * unit)
-	var wing := perp * (7.5 * unit)
-	return PackedVector2Array([tip, base + wing, base - wing])
+static func arrow_polygon(rect_size: Vector2, dir: Vector2, unit: float, offset := Vector2.ZERO) -> PackedVector2Array:
+	var d := dir.normalized() if dir.length_squared() > 0.0001 else Vector2.RIGHT
+	var perp := Vector2(-d.y, d.x)
+	var center := rect_size * 0.5 + offset
+	var tip := center + d * (ARROW_TIP * unit)
+	var rear := center - d * (ARROW_TAIL * unit)
+	var notch := center - d * (ARROW_NOTCH * unit)
+	var wing := perp * (ARROW_WING * unit)
+	return PackedVector2Array([tip, rear + wing, notch, rear - wing])
 
 
-func _draw_pill() -> void:
-	_pill.draw_style_box(_box, Rect2(Vector2.ZERO, _pill.size))
-	_pill.draw_colored_polygon(arrow_polygon(_pill.size, direction, _unit), _accent)
+static func _closed_loop(poly: PackedVector2Array) -> PackedVector2Array:
+	var loop := poly.duplicate()
+	if not poly.is_empty():
+		loop.append(poly[0])
+	return loop
+
+
+func _draw_indicator() -> void:
+	var poly := arrow_polygon(_indicator.size, direction, _unit)
+	var shadow_poly := arrow_polygon(_indicator.size, direction, _unit, SHADOW_OFFSET * _unit)
+	for halo: PackedVector2Array in Geometry2D.offset_polygon(shadow_poly, 2.2 * _unit, Geometry2D.JOIN_ROUND):
+		_indicator.draw_colored_polygon(halo, SHADOW_COLOR)
+		_indicator.draw_polyline(_closed_loop(halo), Color(SHADOW_COLOR, SHADOW_COLOR.a * 0.6), 1.2 * _unit, true)
+	for rim: PackedVector2Array in Geometry2D.offset_polygon(poly, 1.4 * _unit, Geometry2D.JOIN_MITER):
+		_indicator.draw_colored_polygon(rim, OUTLINE_COLOR)
+		_indicator.draw_polyline(_closed_loop(rim), OUTLINE_COLOR, 1.0 * _unit, true)
+	_indicator.draw_colored_polygon(poly, accent)
+	_indicator.draw_polyline(_closed_loop(poly), accent, 0.8 * _unit, true)
