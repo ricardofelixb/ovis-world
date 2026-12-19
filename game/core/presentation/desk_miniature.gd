@@ -38,8 +38,7 @@ func _init(id: StringName, key: String) -> void:
 	_head = _part(self, "Head", _parts.Head, Vector3.ZERO)
 	var depth: float = Cast.EYE_DEPTH.get(id, .17)
 	_eyes = _part(_head, "Eyes", _parts.Eyes, Vector3(0, 0, depth))
-	var jaw: float = Cast.JAW_DEPTH.get(id, .188)
-	_mouth = _part(_head, "Mouth", _parts.Jaw, Vector3(0, -.072, jaw))
+	_mouth = _part(_head, "Mouth", _parts.Jaw, Cast.jaw_offset(id))
 	for side: int in [-1, 1]:
 		if id == &"herald":
 			var wing := "Wing" + str(side)
@@ -94,7 +93,8 @@ func _process(delta: float) -> void:
 func _animate(t: float) -> void:
 	var bounce := maxf(0, sin(4*t)) if _done else 0.0
 	var wave := sin(10*t) * smoothstep(.3, .9, sin(2*t)) if _asking else 0.0
-	var nod := .54 if _working else -.22 if _asking or _done else -.09
+	var reading := .42 if species == &"pi" else .54
+	var nod := reading if _working else -.22 if _asking or _done else -.09
 	var glance := .05 if _working else .19
 	_head.position = SEAT + Vector3.UP * (.5 + .009*sin(t*3) + .034*bounce)
 	_head.rotation = Vector3(nod + .032*sin(t*4), glance*sin(t*1.7), -.13 if _asking else .055*sin(t*2))

@@ -19,11 +19,12 @@ func _check() -> void:
 	desk.get_node("seat_mascot").add_child(actor)
 	var screen := desk.get_node("monitor_surface") as Node3D
 	var heads: Array[Mesh] = []
-	for id: StringName in [&"bot", &"crab", &"penguin", &"arch", &"herald"]:
+	for id: StringName in [&"bot", &"pi", &"crab", &"penguin", &"arch", &"herald"]:
 		actor.set_species(id)
 		actor.set_mood(&"content")
 		var head: MeshInstance3D = actor.get_node("Head")
-		assert(head.mesh not in heads and head.position.y == 0.5)
+		assert(head.mesh not in heads and head.position.y == 0.5, str(id))
+		assert(head.mesh == Cast.Sculpt.new().build(id).Head, str(id))
 		heads.append(head.mesh)
 		var bounds := AABB()
 		for part: MeshInstance3D in actor.find_children("*", "MeshInstance3D", true, false):
@@ -76,8 +77,5 @@ func _check() -> void:
 		actor.set_reduced_motion(true)
 		actor.set_speaking(0)
 		actor.set_attention(Vector3(0, .5, 1))
-	actor.set_species(&"bot")
-	var reused_head: MeshInstance3D = actor.get_node("Head")
-	assert(reused_head.mesh == heads[0])
 	print("Cast smoke passed")
 	quit(0)

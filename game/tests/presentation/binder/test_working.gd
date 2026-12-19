@@ -31,15 +31,18 @@ func test_working_around_the_room_without_terminal_activity() -> void:
 	room.add_child(eye)
 	eye.make_current()
 	eye.global_position = Vector3(0, 1, 20)
+	const SPECIES := ["bot", "sheep", "herald", "penguin", "crab", "arch", "pi"]
 	var agents := {}
 	for i in 12:
 		var key := "a%02d" % i
-		agents[key] = {"key":key, "attention":"working", "species":["bot", "sheep", "herald", "penguin", "crab", "arch"][i % 6]}
+		agents[key] = {"key":key, "attention":"working", "species":SPECIES[i % SPECIES.size()]}
 	var snapshot := {"type":"world.snapshot", "rev":1, "agents":agents, "machines":{}}
 	session.mirror.apply(snapshot)
 	_check_bursts(binder, snapshot, session)
 	check(peer.frames.is_empty() and session.focused_agent_key.is_empty(), "no watch or traffic to animate")
 	for station in binder.stations:
+		var species: String = agents[station.key].species
+		check((station.cues.actor is Sheep) == (species == "sheep"), "%s routes to the right rig" % species)
 		check(station.cues.intensity == 0 and not station.cues._spill.visible, "no invented output or light")
 	eye.global_position = binder.stations[0].desk.global_position
 	_check_focus(binder, session, peer)

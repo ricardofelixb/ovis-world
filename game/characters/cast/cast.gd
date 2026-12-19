@@ -1,8 +1,8 @@
 extends Node3D
 
 const Sculpt = preload("sculpt.gd")
-const EYE_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .173, &"penguin": .192, &"arch": .177, &"herald": .164}
-const JAW_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .181, &"penguin": .19, &"arch": .177, &"herald": .174}
+const EYE_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .173, &"penguin": .192, &"arch": .177, &"herald": .164, &"pi": .195}
+const JAW_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .181, &"penguin": .19, &"arch": .177, &"herald": .174, &"pi": .188}
 const SEAT_EYES = Vector3(0, .50, 0)
 const FOCUS_EYES := .62
 const FOCUS_SMILE := .60
@@ -44,6 +44,11 @@ func set_attention(target_local: Vector3) -> void:
 	_aim.y = clampf(atan2(direction.x, maxf(direction.z, .01)), -.42, .42)
 	if _mood != &"stab":
 		_refresh()
+
+static func jaw_offset(species: StringName) -> Vector3:
+	# Keep Pi's mouth above the steep lower curve of the visor at both scales.
+	var depth: float = JAW_DEPTH.get(species, .188)
+	return Vector3(0, -.054 if species == &"pi" else -.072, depth)
 
 func mouth_position() -> Vector3:
 	var jaw: MeshInstance3D = _parts.Jaw
@@ -155,7 +160,7 @@ func _expression(glance: Vector2, joy: float, asking: bool, working: bool) -> vo
 	_parts.Joy.position = eyes.position
 	eyes.scale.y = (1 - .94*blink) * (FOCUS_EYES if working else 1.0 if asking else .85)
 	var jaw: MeshInstance3D = _parts.Jaw
-	jaw.position = Vector3(0,-.072,JAW_DEPTH[_species])
+	jaw.position = jaw_offset(_species)
 	if _species == &"penguin":
 		jaw.rotation.x = .62*_voice
 	else:
