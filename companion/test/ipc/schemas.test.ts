@@ -20,13 +20,35 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   }
   const frame = (type: string) => examples.find((m: { type: string }) => m.type === type);
   for (const type of ["send.confirmed", "action.result", "card.state", "voice.transcript"]) expect(frame(type)).toBeUndefined();
-  for (const type of ["hire.options", "hire.catalog", "hire.create", "hire.result"]) {
+  for (const type of ["hire.options", "hire.catalog", "hire.directories", "hire.directory_list", "hire.create", "hire.create_workspace", "hire.result"]) {
     expect(frame(type)).toBeDefined();
     for (const id of ["", 1, "x".repeat(129)]) expect(validate({ ...frame(type), id })).toBeFalse();
   }
+  const dirs = frame("hire.directories");
+  expect(validate({ v: 1, type: "hire.directories", id: "d", machine_id: "sky" })).toBeTrue();
+  expect(validate({ ...dirs, path: "" })).toBeTrue();
+  for (const invalid of [{ extra: 1 }, { hidden: true }, { path: "x\n" }, { path: "x".repeat(4097) }]) {
+    expect(validate({ ...dirs, ...invalid })).toBeFalse();
+  }
+  const dirList = frame("hire.directory_list");
+  expect(validate({ ...dirList, parent: null })).toBeTrue();
+  expect(validate({ v: 1, type: "hire.directory_list", id: "d", path: "", parent: null, home: "", directories: [], truncated: false, error: "not_found" })).toBeTrue();
+  for (const invalid of [{ extra: 1 }, { error: "other" }, { directories: ["a/b"] }, { directories: ["a\\b"] }, { directories: [""] }, { directories: ["x\x1b"] }]) {
+    expect(validate({ ...dirList, ...invalid })).toBeFalse();
+  }
   const create = frame("hire.create");
-  for (const invalid of [{ args: [] }, { cwd: "/tmp" }, { env: {} }, { first_message: " " }, { first_message: "x\x1b" }]) {
+  for (const invalid of [{ args: [] }, { cwd: "/tmp" }, { label: "New" }, { env: {} }, { first_message: " " }, { first_message: "x\x1b" }]) {
     expect(validate({ ...create, ...invalid })).toBeFalse();
+  }
+  const createWs = frame("hire.create_workspace");
+  expect(validate({ v: 1, type: "hire.create_workspace", id: "w", machine_id: "sky", cwd: "/srv/app", kind: "codex" })).toBeTrue();
+  for (const invalid of [
+    { workspace_id: "w" }, { args: [] }, { env: {} }, { first_message_connection: "c" },
+    { cwd: "" }, { cwd: "   " }, { cwd: "/tmp\n" }, { cwd: "x".repeat(4097) },
+    { label: "" }, { label: "   " }, { label: "a\nb" }, { label: "x".repeat(81) },
+    { first_message: " " }, { first_message: "x\x1b" },
+  ]) {
+    expect(validate({ ...createWs, ...invalid })).toBeFalse();
   }
   const result = frame("hire.result");
   for (const field of ["machine_id", "workspace_id", "pane_id", "kind"]) {
