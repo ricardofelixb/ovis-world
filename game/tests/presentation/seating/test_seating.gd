@@ -19,12 +19,19 @@ func test_twelve_desks_per_floor_for_one_machine_only() -> void:
 		seats.reconcile(agents)
 		check(seats.floor_count == 1 + int(count > 4) + int(count > 24) + int(count > 28), "floors for %d leads" % count)
 		var remaining := agents.keys()
+		var seen_machines := {}
+		var last_machine := ""
 		for floor_number in range(1, seats.floor_count + 1):
+			var floor_machine := seats.floor_machine(floor_number)
+			if floor_machine != last_machine:
+				check(not seen_machines.has(floor_machine), "machine floors stay contiguous")
+				seen_machines[floor_machine] = true
+				last_machine = floor_machine
 			for desk in range(1, 13):
 				var key := seats.occupant(floor_number, desk)
 				if not key.is_empty():
 					check(remaining.has(key), "one desk per lead")
-					check(str(agents[key].machineId) == "pc%d" % ((floor_number - 1) % 2), "exclusive floor and overflow")
+					check(str(agents[key].machineId) == floor_machine, "exclusive floor and overflow")
 					check(seats.location(key) == Vector2i(floor_number, desk), "address round trip")
 					remaining.erase(key)
 		check(remaining.is_empty(), "every lead seated")
@@ -71,7 +78,7 @@ func test_churn_fills_holes_without_moving_survivors() -> void:
 	var seats := Seating.new()
 	var agents := _roster(25)
 	seats.reconcile(agents)
-	var survivor := seats.occupant(3, 1)
+	var survivor := seats.occupant(2, 1)
 	var removed := seats.occupant(1, 4)
 	var replacement: Dictionary = agents[removed]
 	agents.erase(removed)
@@ -79,21 +86,21 @@ func test_churn_fills_holes_without_moving_survivors() -> void:
 	moved.merge({"paneId": "new", "label": "Renamed", "attention": "done", "finishSeen": true}, true)
 	seats.reconcile(agents)
 	check(seats.occupant(1, 4) == "" and seats.location(removed) == Vector2i.ZERO, "release desk")
-	check(seats.occupant(3, 1) == survivor, "completion and pane moves do not compact seats")
+	check(seats.occupant(2, 1) == survivor, "completion and pane moves do not compact seats")
 	agents["aaa"] = replacement
 	seats.reconcile(agents)
 	check(seats.occupant(1, 4) == "aaa", "new colleague fills the first vacancy")
-	check(seats.occupant(3, 1) == survivor, "insertion does not reshuffle")
+	check(seats.occupant(2, 1) == survivor, "insertion does not reshuffle")
 	agents = _roster(240)
 	seats.reconcile(agents)
 	var last := seats.occupant(20, 12)
 	seats.reconcile({last: agents[last]})
-	check(seats.floor_count == 20 and seats.occupant(20, 12) == last, "keep the last open session at its desk")
+	check(seats.floor_count == 1 and seats.occupant(1, 12) == last, "drop empty floors while keeping desk slot")
 	seats.reconcile({})
 	check(seats.floor_count == 1 and seats.occupant(1, 1) == "", "empty office")
 
 
-func test_only_floors_above_the_highest_surviving_project_are_reclaimed() -> void:
+func test_empty_gap_floors_are_reclaimed_while_surviving_desks_stay_in_place() -> void:
 	var seats := Seating.new()
 	var agents := {}
 	for i in 10:
@@ -102,18 +109,18 @@ func test_only_floors_above_the_highest_surviving_project_are_reclaimed() -> voi
 	var lead := seats.occupant(4, 1)
 	var remaining := {lead: agents[lead]}
 	seats.reconcile(remaining)
-	check(seats.location(lead) == Vector2i(4, 1), "closing nine projects does not move the tenth")
+	check(seats.floor_count == 1 and seats.location(lead) == Vector2i(1, 1), "closing earlier floors drops empty gaps")
 	remaining["colleague"] = agents[lead]
 	remaining["new"] = {"machineId": "pc", "workspaceId": "new"}
 	seats.reconcile(remaining)
-	check(seats.occupant(1, 1) == "new", "a new project reuses the lowest vacant room")
-	check(seats.occupant(4, 1) == lead and seats.occupant(4, 2) == "colleague", "join without eviction")
+	check(seats.occupant(1, 5) == "new", "a new project takes the next vacant room on the floor")
+	check(seats.occupant(1, 1) == lead and seats.occupant(1, 2) == "colleague", "join without eviction")
 	remaining.erase(lead)
 	seats.reconcile(remaining)
-	check(seats.floor_count == 4 and seats.occupant(4, 2) == "colleague", "partly occupied floor remains")
+	check(seats.floor_count == 1 and seats.occupant(1, 2) == "colleague", "partly occupied floor remains")
 	remaining.erase("colleague")
 	seats.reconcile(remaining)
-	check(seats.floor_count == 1 and seats.occupant(1, 1) == "new", "release all trailing empty floors")
+	check(seats.floor_count == 1 and seats.occupant(1, 5) == "new", "single surviving project keeps its room")
 
 
 func test_rooms_are_dedicated_to_one_machine_and_workspace_until_vacant() -> void:
@@ -138,8 +145,8 @@ func test_rooms_are_dedicated_to_one_machine_and_workspace_until_vacant() -> voi
 	agents["other"] = {"machineId": "two", "workspaceId": ""}
 	seats.reconcile(agents)
 	check(seats.occupant(1, 2) == "d" and seats.occupant(1, 1) == "", "partial room stays dedicated")
-	check(seats.occupant(3, 1) == "a", "workspace change moves out of former room")
-	check(seats.occupant(2, 5) == "other", "default group is machine-local")
+	check(seats.occupant(2, 1) == "a", "workspace change moves onto machine overflow floor right after floor 1")
+	check(seats.occupant(3, 5) == "other", "default group is machine-local")
 	agents.erase("d")
 	agents["z"] = {"machineId": "one", "workspaceId": "fresh"}
 	seats.reconcile(agents)
@@ -216,7 +223,7 @@ func test_restart_preserves_late_projects_and_hashed_pane_preferences() -> void:
 	restart.configure(path)
 	var returning := {fast: agents[fast], "conv:pc:two:new": {"machineId": "pc:two", "workspaceId": "new"}}
 	restart.reconcile(returning)
-	check(restart.location(fast) == Vector2i(2, 1), "restore before all machines report")
+	check(restart.location(fast) == Vector2i(1, 1) and restart.floor_count == 1, "no empty gap floor before slower machine reports")
 	project.label = "Renamed"
 	project.paneId = "moved"
 	returning[peer] = project
@@ -231,6 +238,7 @@ func test_restart_preserves_late_projects_and_hashed_pane_preferences() -> void:
 	check(restart.location(slow) == Vector2i(1, 1), "late roster retains its original desk")
 	check(restart.location(pi_restarted) == pi_desk, "selection pane restores exact desk even with a new selection hash")
 	check(restart.location(term_pane) == term_desk, "term pane restores exact desk across restart")
+	check(restart.location(fast) == Vector2i(2, 1), "earlier machine returns to floor 1 and shifts pc:two back to floor 2")
 	check(restart.location("conv:pc:two:new") == Vector2i(2, 5), "new project did not take the slow room")
 	DirAccess.remove_absolute(path)
 
@@ -350,7 +358,7 @@ func test_temporary_desk_stays_put_until_its_saved_floor_is_reachable() -> void:
 	var partial := {lead: agents[lead]}
 	restart.reconcile(partial)
 	var temporary := restart.location(lead)
-	check(temporary == Vector2i(3, 1), "bounded startup seat")
+	check(temporary == Vector2i(1, 1), "compact startup seat without empty gap floors")
 	partial["conv:pc:001"] = agents["conv:pc:001"]
 	restart.reconcile(partial)
 	check(restart.location(lead) == temporary, "earlier arrival cannot move the live lead")
@@ -378,13 +386,13 @@ func test_idle_machine_addresses_survive_joins_removals_and_restart() -> void:
 	check(restart.floor_machine(3) == "alpha", "idle addresses restored")
 	machines.erase("zenith")
 	restart.reconcile({}, "", Vector2i.ZERO, machines)
-	check(machines.has(restart.floor_machine(2)) and restart.floor_machine(3) == "alpha", "sparse floor belongs to a remaining machine")
+	check(restart.floor_count == 2 and restart.floor_machine(1) == "beta" and restart.floor_machine(2) == "alpha", "departed machine leaves no empty gap floor")
 	var agents := {"first":{"machineId":"alpha", "workspaceId":"studio"}}
 	restart.reconcile(agents, "", Vector2i.ZERO, machines)
-	check(restart.occupant(3, 1) == "first", "use idle home before claiming an earlier gap")
+	check(restart.occupant(2, 1) == "first", "use alpha floor without gap")
 	machines.zenith = live
 	restart.reconcile(agents, "", Vector2i.ZERO, machines)
-	check(restart.floor_machine(2) == "zenith" and restart.occupant(3, 1) == "first", "reconnect reclaims free floor")
+	check(restart.floor_machine(2) == "zenith" and restart.occupant(3, 1) == "first", "reconnect restores machine order")
 	restart.reconcile({})
 	check(restart.floor_count == 1 and restart.floor_machine(1) == "", "empty building has no authority")
 	DirAccess.remove_absolute(path)
@@ -452,15 +460,18 @@ func test_mixed_preferences_keep_compatible_desks_and_reject_cross_floor_hire() 
 		var key := "conv:%s:lead" % pc
 		agents[key] = {"machineId":pc, "workspaceId":"shared"}
 		active[JSON.stringify([[pc, "shared"], key]).sha256_text()] = 6 if pc == "b" else 2
+	agents["conv:a:clash"] = {"machineId":"a", "workspaceId":"other"}
+	active[JSON.stringify([["a", "other"], "conv:a:clash"]).sha256_text()] = 3
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	file.store_string(JSON.stringify({"active":active}))
 	file.close()
 	var seats := Seating.new()
 	seats.configure(path)
 	seats.reconcile(agents)
-	check(seats.occupant(1, 3) == "conv:a:lead" and seats.occupant(2, 1) == "conv:b:lead", "deterministic conflict resolution")
+	check(seats.occupant(1, 4) == "conv:a:clash" and seats.occupant(1, 5) == "conv:a:lead", "deterministic same-machine room conflict resolution")
+	check(seats.occupant(2, 7) == "conv:b:lead", "machine-local desks do not collide across machines")
 	seats.reconcile(agents, "conv:b:lead", Vector2i(1, 12))
-	check(seats.occupant(2, 1) == "conv:b:lead", "receipt cannot claim another machine's empty room")
+	check(seats.occupant(2, 7) == "conv:b:lead", "receipt cannot claim another machine's empty room")
 	DirAccess.remove_absolute(path)
 
 
@@ -731,11 +742,11 @@ func test_empty_startup_reconcile_preserves_saved_active_seats() -> void:
 	empty.reconcile({}, "", Vector2i.ZERO, {"pc1": {"state": "offline"}})
 	check(FileAccess.get_file_as_string(path) == before, "empty startup leaves seating.json intact")
 
-	# Restart after empty startup still reserves both floors and restores exact seats.
+	# Restart after empty startup still restores exact seats without empty gap floors.
 	var restart := Seating.new()
 	restart.configure(path)
 	restart.reconcile({"conv:pc3:new": {"machineId": "pc3", "workspaceId": "ws3"}}, "", Vector2i.ZERO, {"pc3": live})
-	check(restart.location("conv:pc3:new") == Vector2i(3, 1), "new machine skips both reserved floors after empty startup")
+	check(restart.floor_count == 1 and restart.location("conv:pc3:new") == Vector2i(1, 1), "new machine starts on floor 1 without empty gap floors")
 	restart.reconcile({
 		"conv:pc3:new": {"machineId": "pc3", "workspaceId": "ws3"},
 		"conv:pc1:one": a1,
@@ -743,6 +754,7 @@ func test_empty_startup_reconcile_preserves_saved_active_seats() -> void:
 	}, "", Vector2i.ZERO, {"pc1": live, "pc2": live, "pc3": live})
 	check(restart.location("conv:pc1:one") == Vector2i(1, 1), "conv lead restored after empty startup")
 	check(restart.location("selection:pc2:new-hash") == Vector2i(2, 1), "selection pane restored after empty startup")
+	check(restart.location("conv:pc3:new") == Vector2i(3, 1), "new machine sits after restored machines")
 
 	# Headless partial-then-empty reconcile without machines dict keeps unreported waiting entries in active.
 	var headless := Seating.new()
@@ -789,14 +801,14 @@ func test_partial_multi_machine_startup_keeps_unconnected_active_and_demotes_van
 	check(active_a.has(b1_id) and active_a.has(b2_id), "unconnected machine B stays in active")
 	check(not active_a.has(a2_id) and recent_a.has(a2_id), "vanished agent on connected machine A moves to recent")
 
-	# Second restart: vanished a2 does not hold desk (1, 2), while machine B's floor 2 stays reserved.
+	# Second restart: vanished a2 does not hold desk (1, 2), while machine B's seat restores without a gap floor.
 	var restart := Seating.new()
 	restart.configure(path)
 	var a_new := {"machineId": "pc-a", "workspaceId": "ws-a", "paneId": "pa-new", "keyKind": "conv"}
 	var c1 := {"machineId": "pc-c", "workspaceId": "ws-c", "paneId": "pc1", "keyKind": "conv"}
 	restart.reconcile({"conv:pc-a:1": a1, "conv:pc-a:new": a_new, "conv:pc-c:1": c1}, "", Vector2i.ZERO, {"pc-a": live, "pc-c": live})
 	check(restart.location("conv:pc-a:new") == Vector2i(1, 2), "vanished agent from connected machine A no longer reserves desk 2")
-	check(restart.location("conv:pc-c:1") == Vector2i(3, 1), "new machine C skips reserved floor 2 belonging to unconnected machine B")
+	check(restart.floor_count == 2 and restart.location("conv:pc-c:1") == Vector2i(2, 1), "new machine C leaves no empty gap floor for unconnected machine B")
 	restart.reconcile({
 		"conv:pc-a:1": a1,
 		"conv:pc-a:new": a_new,
@@ -806,9 +818,9 @@ func test_partial_multi_machine_startup_keeps_unconnected_active_and_demotes_van
 	}, "", Vector2i.ZERO, {"pc-a": live, "pc-b": live, "pc-c": live})
 	check(restart.location("selection:pc-b:run2-1") == Vector2i(2, 1), "machine B pane 1 restores to desk 1 on floor 2")
 	check(restart.location("selection:pc-b:run2-2") == Vector2i(2, 2), "machine B pane 2 restores to desk 2 on floor 2")
+	check(restart.location("conv:pc-c:1") == Vector2i(3, 1), "machine C moves cleanly behind restored machine B")
 
-	# Part B: Reverse order — Machine B (floor 2) connects first while Machine A (floor 1) has not connected yet.
-	# Sparse floor ownership on floor 1 must not demote Machine A's floor 1 seat into recent.
+	# Part B: Reverse order — Machine B connects first while Machine A has not connected yet.
 	var seats_b := Seating.new()
 	seats_b.configure(path)
 	seats_b.reconcile({
@@ -823,12 +835,76 @@ func test_partial_multi_machine_startup_keeps_unconnected_active_and_demotes_van
 	var active_b: Dictionary = saved_b.get("active", {})
 	var recent_b: Dictionary = saved_b.get("recent", {})
 	var a1_id := JSON.stringify([["pc-a", "ws-a"], "conv:pc-a:1"]).sha256_text()
-	check(active_b.has(a1_id), "unconnected machine A on sparse floor 1 stays in active")
+	check(active_b.has(a1_id), "unconnected machine A stays in active")
 	check(not active_b.has(b2_id) and recent_b.has(b2_id), "vanished agent on connected machine B moves to recent")
 	var restart_b := Seating.new()
 	restart_b.configure(path)
 	restart_b.reconcile({"conv:pc-c:1": c1}, "", Vector2i.ZERO, {"pc-c": live})
-	check(restart_b.location("conv:pc-c:1") == Vector2i(3, 1), "new machine C skips reserved floor 1 and floor 2")
+	check(restart_b.floor_count == 1 and restart_b.location("conv:pc-c:1") == Vector2i(1, 1), "new machine C has no empty gap floors")
 	restart_b.reconcile({"conv:pc-c:1": c1, "conv:pc-a:1": a1}, "", Vector2i.ZERO, {"pc-a": live, "pc-c": live})
 	check(restart_b.location("conv:pc-a:1") == Vector2i(1, 1), "machine A restores to floor 1 desk 1")
+	check(restart_b.location("conv:pc-c:1") == Vector2i(2, 1), "machine C shifts behind restored machine A")
+	DirAccess.remove_absolute(path)
+
+
+func test_legacy_sparse_seating_drops_empty_vps_gap_and_groups_machine_floors() -> void:
+	var path := "user://seating-legacy-gap-%s.json" % OS.get_process_id()
+	var live := {"state": "connected"}
+	var machines := {"vps": live, "omarchy": live, "mac": live, "book": live}
+	var ghost_id := JSON.stringify([["vps", "closed-ws"], "conv:vps:ghost"]).sha256_text()
+	var legacy := {
+		"homes": {
+			"omarchy".sha256_text(): 2,
+			"vps".sha256_text(): 4,
+			"mac".sha256_text(): 5,
+			"book".sha256_text(): 6,
+		},
+		"active": {
+			JSON.stringify([["vps", "ovis"], "conv:vps:ovis"]).sha256_text(): 0,
+			JSON.stringify([["omarchy", "ovis-world"], "conv:omarchy:ow"]).sha256_text(): 12,
+			JSON.stringify([["omarchy", "orchestrator"], "conv:omarchy:orch"]).sha256_text(): 16,
+			ghost_id: 24,
+			JSON.stringify([["vps", "agents-app"], "conv:vps:agents"]).sha256_text(): 36,
+			JSON.stringify([["vps", "banx-app"], "conv:vps:banx"]).sha256_text(): 40,
+			JSON.stringify([["vps", "hidden"], "conv:vps:hidden"]).sha256_text(): 44,
+		},
+		"rooms": {
+			JSON.stringify(["vps", "ovis"]).sha256_text(): 0,
+			JSON.stringify(["omarchy", "ovis-world"]).sha256_text(): 12,
+			JSON.stringify(["omarchy", "orchestrator"]).sha256_text(): 16,
+			JSON.stringify(["vps", "agents-app"]).sha256_text(): 36,
+			JSON.stringify(["vps", "banx-app"]).sha256_text(): 40,
+			JSON.stringify(["vps", "hidden"]).sha256_text(): 44,
+		},
+		"recent": {},
+	}
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify(legacy))
+	file.close()
+	var seats := Seating.new()
+	seats.configure(path)
+	seats.reconcile({
+		"conv:vps:ovis": {"machineId": "vps", "workspaceId": "ovis", "keyKind": "conv"},
+		"conv:vps:agents": {"machineId": "vps", "workspaceId": "agents-app", "keyKind": "conv"},
+		"conv:vps:banx": {"machineId": "vps", "workspaceId": "banx-app", "keyKind": "conv"},
+		"conv:vps:hidden": {"machineId": "vps", "workspaceId": "hidden", "keyKind": "conv"},
+		"conv:omarchy:ow": {"machineId": "omarchy", "workspaceId": "ovis-world", "keyKind": "conv"},
+		"conv:omarchy:orch": {"machineId": "omarchy", "workspaceId": "orchestrator", "keyKind": "conv"},
+	}, "", Vector2i.ZERO, machines)
+	check(seats.floor_count == 5, "four machines with one overflow need five floors, not six")
+	var vps_floors: Array[int] = []
+	for f in range(1, seats.floor_count + 1):
+		if seats.floor_machine(f) == "vps":
+			vps_floors.append(f)
+	check(vps_floors.size() == 2 and vps_floors[1] == vps_floors[0] + 1, "vps gets two adjacent floors with no empty gap")
+	for f in vps_floors:
+		var any_lead := false
+		for d in range(1, 13):
+			if not seats.occupant(f, d).is_empty():
+				any_lead = true
+		check(any_lead, "no empty vps floor remains")
+	check(seats.location("conv:vps:ovis").x == vps_floors[0], "ovis stays on first vps floor")
+	check(seats.location("conv:vps:agents").x == vps_floors[1]
+		and seats.location("conv:vps:banx").x == vps_floors[1]
+		and seats.location("conv:vps:hidden").x == vps_floors[1], "second vps floor keeps its three workspaces")
 	DirAccess.remove_absolute(path)

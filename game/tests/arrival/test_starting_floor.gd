@@ -15,7 +15,7 @@ func test_restart_follows_machine_and_ordinal_not_address_or_name() -> void:
 		agents[str(i)] = {"machineId":"east-id", "workspaceId":"private-%d" % i}
 	seats.reconcile(agents, "", Vector2i.ZERO, machines)
 	var pref := StartingFloor.new(seats, path)
-	check(seats.floor_machine(2) == "west-id" and pref.toggle(3), "star nonadjacent overflow")
+	check(seats.floor_machine(2) == "east-id" and seats.floor_machine(3) == "west-id" and pref.toggle(2), "star adjacent overflow")
 	var saved := FileAccess.get_file_as_string(path)
 	var contents: Dictionary = JSON.parse_string(saved)
 	check(contents == {"machine":"east-id".sha256_text(), "ordinal":2.0}, "only digest and owner ordinal leave memory")

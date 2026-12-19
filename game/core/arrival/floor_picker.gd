@@ -7,7 +7,13 @@ signal cancelled
 const Floor = preload("res://core/presentation/desk_binder.gd").Floor
 const Board = preload("res://core/presentation/operations_board.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
-const PITCH := 124
+const ROW_IDLE := 64
+const ROW_IDLE_PART := 76
+const ROW_ONE := 74
+const ROW_ONE_PART := 86
+const ROW_TWO := 94
+const ROW_THREE := 116
+const MAX_LIST_HEIGHT := 560
 const HEAD := 88
 const EDGE := 16
 const FOOT := 40
@@ -23,6 +29,7 @@ var _current := 1
 var _selected := 1
 var _first := 1
 var _rows := 0
+var _list_height := 0
 var _tilt := 0
 var _shade := ColorRect.new()
 var _plate := Control.new()
@@ -43,6 +50,20 @@ func _init() -> void:
 	_shade.add_child(_plate)
 	_plate.draw.connect(_draw_plate)
 	_shade.resized.connect(_layout)
+
+
+static func active_rooms(entry: Floor) -> PackedStringArray:
+	var result := PackedStringArray()
+	for room in entry.rooms:
+		if not room.is_empty():
+			result.append(room)
+	return result
+
+
+func shows_star(number: int) -> bool:
+	if not preference or number < 1 or number > _floors.size() or not preference.can_star(number):
+		return false
+	return number == _selected or number == preference.resolve()
 
 
 func open(current: int, floors: Array[Floor], reduced: bool) -> void:
@@ -74,18 +95,75 @@ func close() -> void:
 	hide()
 
 
+func _row_height(number: int) -> int:
+	var entry := _floors[number - 1]
+	var count := active_rooms(entry).size()
+	if count == 0:
+		return ROW_IDLE_PART if not entry.part.is_empty() else ROW_IDLE
+	if count == 1:
+		return ROW_ONE_PART if not entry.part.is_empty() else ROW_ONE
+	if count == 2:
+		return ROW_TWO
+	return ROW_THREE
+
+
+func _total_height() -> int:
+	var total := 0
+	for number in range(1, _floors.size() + 1):
+		total += _row_height(number)
+	return total
+
+
+func _tallest_row() -> int:
+	var tallest := ROW_IDLE
+	for number in range(1, _floors.size() + 1):
+		tallest = maxi(tallest, _row_height(number))
+	return tallest
+
+
+func _visible_count(first: int) -> int:
+	if _floors.is_empty():
+		return 0
+	var used := 0
+	var count := 0
+	for number in range(first, _floors.size() + 1):
+		var h := _row_height(number)
+		if count > 0 and used + h > _list_height:
+			break
+		used += h
+		count += 1
+	return maxi(1, count)
+
+
+func _max_first() -> int:
+	if _floors.is_empty():
+		return 1
+	var used := 0
+	var first := _floors.size()
+	for number in range(_floors.size(), 0, -1):
+		var h := _row_height(number)
+		if number < _floors.size() and used + h > _list_height:
+			break
+		used += h
+		first = number
+	return first
+
+
 func _layout() -> void:
 	var screen := _shade.size
 	if _floors.is_empty() or screen.x <= 0 or screen.y <= 0:
 		return
-	# Keep at least one complete row and the header even in an embedded view.
+	# Keep at least one complete tallest row and the header even in an embedded view.
 	var margin := HEAD + EDGE + (FOOT if _has_footer() else 0)
-	var fit := minf(screen.x / 384, screen.y / (margin + PITCH + 32))
+	var tallest := _tallest_row()
+	var fit := minf(screen.x / 384, screen.y / (margin + tallest + 32))
 	var zoom := minf(fit, clampf(screen.y / 1080, 1, 2))
 	_plate.scale = Vector2.ONE * zoom
 	var room := screen / zoom - Vector2(24, 32)
-	_rows = clampi(floori((room.y - margin) / PITCH), 1, mini(6, _floors.size()))
-	_plate.size = Vector2(minf(room.x, 560), margin + PITCH * _rows)
+	var avail := maxi(tallest, floori(minf(room.y - margin, MAX_LIST_HEIGHT)))
+	var total := _total_height()
+	_list_height = mini(total, avail)
+	_plate.size = Vector2(minf(room.x, 560), margin + _list_height)
 	_plate.position = ((screen - _plate.size * zoom) / 2).round()
 	_select(_selected)
 
@@ -97,9 +175,13 @@ func _select(number: int) -> void:
 		_hover_new = false
 		_failed = false
 	_selected = next
-	# Reveal the selection, then fill any empty space after a resize or removal.
-	_first = clampi(_first, _selected - _rows + 1, _selected)
-	_first = clampi(_first, 1, _floors.size() - _rows + 1)
+	_first = clampi(_first, 1, _max_first())
+	if _selected < _first:
+		_first = _selected
+	_rows = _visible_count(_first)
+	while _selected >= _first + _rows and _first < _max_first():
+		_first += 1
+		_rows = _visible_count(_first)
 	_plate.queue_redraw()
 
 
@@ -202,7 +284,7 @@ func _mouse(event: InputEventMouse) -> void:
 		return
 	if button and button.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		var step := 1 if button.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1
-		_first += step
+		_first = clampi(_first + step, 1, _max_first())
 		_select(_selected + step)
 		return
 	var point := _plate.get_global_transform_with_canvas().affine_inverse() * event.position
@@ -232,7 +314,10 @@ func _mouse(event: InputEventMouse) -> void:
 
 
 func _row(index: int) -> Rect2:
-	return Rect2(EDGE, HEAD + PITCH * index, _plate.size.x - EDGE * 2, PITCH)
+	var y := HEAD
+	for i in index:
+		y += _row_height(_first + i)
+	return Rect2(EDGE, y, _plate.size.x - EDGE * 2, _row_height(_first + index))
 
 
 func _draw_plate() -> void:
@@ -267,9 +352,17 @@ func _draw_plate() -> void:
 		else:
 			_text(Vector2(0, _plate.size.y - 20), hint, 16, UiTheme.IVORY if _failed else UiTheme.BRASS, int(w))
 	if _rows < _floors.size():
-		var track := _rows * PITCH
-		var thumb := maxf(12, float(track * _rows) / _floors.size())
-		var y := (track - thumb) * (_first - 1) / (_floors.size() - _rows)
+		var total := float(_total_height())
+		var before := 0.0
+		for n in range(1, _first):
+			before += _row_height(n)
+		var visible_h := 0.0
+		for i in _rows:
+			visible_h += _row_height(_first + i)
+		var track := float(_list_height)
+		var thumb := clampf(track * visible_h / total, 12.0, track)
+		var max_before := maxf(1.0, total - visible_h)
+		var y := (track - thumb) * clampf(before / max_before, 0.0, 1.0)
 		_plate.draw_rect(Rect2(w - 10, HEAD + y, 3, thumb), UiTheme.RIM)
 
 
@@ -292,45 +385,53 @@ func _draw_new_workspace(box: Rect2) -> void:
 
 
 func _star_box(row: Rect2) -> Rect2:
-	return Rect2(row.end.x - 68, row.get_center().y - 32, 64, 64)
+	return Rect2(row.end.x - 60, row.get_center().y - 26, 52, 52)
 
 
 func _draw_star(box: Rect2, saved: bool, hover: bool) -> void:
 	var center := box.get_center()
-	_plate.draw_circle(center, 24, UiTheme.INK, true, -1, true)
+	_plate.draw_circle(center, 20, UiTheme.INK, true, -1, true)
 	if hover:
-		_plate.draw_circle(center, 23, UiTheme.BRASS, false, 1.5, true)
+		_plate.draw_circle(center, 19, UiTheme.BRASS, false, 1.5, true)
 	var points := PackedVector2Array()
 	for i in 10:
-		points.append(center + Vector2.UP.rotated(i * PI / 5) * (15 if i % 2 == 0 else 7))
+		points.append(center + Vector2.UP.rotated(i * PI / 5) * (12.0 if i % 2 == 0 else 5.5))
 	if saved:
 		_plate.draw_colored_polygon(points, UiTheme.BRASS)
 	points.append(points[0])
-	_plate.draw_polyline(points, UiTheme.BRASS, 2, true)
+	_plate.draw_polyline(points, UiTheme.BRASS, 1.8, true)
 
 
 func _draw_floor(row: Rect2, number: int, saved: int) -> void:
 	var active := number == _selected
 	var pos := row.position
+	var h := row.size.y
+	var entry := _floors[number - 1]
+	var rooms := active_rooms(entry)
+	var idle := rooms.is_empty()
 	_plate.draw_rect(row.grow_individual(0, -2, 0, -2), Color("294044") if active else Color("17282c"))
 	if active:
-		_plate.draw_rect(Rect2(pos.x, pos.y + 2, 3, PITCH - 4), UiTheme.BRASS)
-	var entry := _floors[number - 1]
-	_draw_button(pos + Vector2(50, 62 if entry.part.is_empty() else 49), number, active)
-	if entry.part:
-		_text(pos + Vector2(5, 103), entry.part, 14, UiTheme.IVORY, 90)
-	_plate.draw_line(pos + Vector2(98, 15), pos + Vector2(98, PITCH - 15), Color("53605b"))
-	var width := row.size.x - 132
-	if preference and preference.can_star(number):
-		_draw_star(_star_box(row), number == saved, number == _hover)
-		width -= 58
-	_text(pos + Vector2(113, 33), fit_name(entry.machine, width, 22), 22, UiTheme.BRASS)
-	for slot in entry.rooms.size():
-		var room := entry.rooms[slot]
-		var baseline := pos + Vector2(113, 58 + 24 * slot)
-		_text(baseline, "ABC"[slot], 13, UiTheme.BRASS if active else Color("d1b486"))
-		var title := fit_name(room, width - 24, 17) if room else "Vacant"
-		_text(baseline + Vector2(24, 0), title, 17, UiTheme.IVORY if room else UiTheme.MUTED)
+		_plate.draw_rect(Rect2(pos.x, pos.y + 2, 3, h - 4), UiTheme.BRASS)
+	var badge_y := h * 0.5 if entry.part.is_empty() else h * 0.5 - 10.0
+	_draw_button(pos + Vector2(46, badge_y), number, active)
+	if not entry.part.is_empty():
+		_text(pos + Vector2(6, badge_y + 40.0), entry.part, 13, UiTheme.IVORY if active else UiTheme.MUTED, 80)
+	_plate.draw_line(pos + Vector2(90, 12), pos + Vector2(90, h - 12), Color("53605b"))
+	var width := row.size.x - 122
+	var can_star := preference != null and preference.can_star(number)
+	if can_star:
+		width -= 56
+		if active or number == saved:
+			_draw_star(_star_box(row), number == saved, number == _hover)
+	if idle:
+		var title_color := UiTheme.BRASS if active else Color("b69c6d")
+		_text(pos + Vector2(106, h * 0.5 + 7.0), fit_name(entry.machine, width, 20), 20, title_color)
+		return
+	var title_y := 36.0 if rooms.size() == 1 and not entry.part.is_empty() else 31.0
+	_text(pos + Vector2(106, title_y), fit_name(entry.machine, width, 21), 21, UiTheme.BRASS)
+	for slot in rooms.size():
+		var baseline := pos + Vector2(106, title_y + 24.0 + 22.0 * slot)
+		_text(baseline, fit_name(rooms[slot], width, 17), 17, UiTheme.IVORY)
 
 
 func arrival(number: int, floor_info: Floor, px: int) -> String:
@@ -360,11 +461,11 @@ static func fit_name(text: String, width: float, px: int) -> String:
 
 
 func _draw_button(center: Vector2, number: int, active: bool) -> void:
-	_plate.draw_circle(center + Vector2.DOWN * 2, 31, Color("070d10"), true, -1, true)
-	_plate.draw_circle(center, 29, UiTheme.BRASS if active else UiTheme.RIM, true, -1, true)
-	_plate.draw_circle(center, 27, UiTheme.INK, true, -1, true)
-	_plate.draw_circle(center, 24, UiTheme.BRASS if active else Color("243538"), true, -1, true)
-	_text(center + Vector2(-23, 8), "%02d" % number, 22 if number < 100 else 16, UiTheme.INK if active else UiTheme.IVORY, 46)
+	_plate.draw_circle(center + Vector2.DOWN * 2, 26, Color("070d10"), true, -1, true)
+	_plate.draw_circle(center, 24, UiTheme.BRASS if active else UiTheme.RIM, true, -1, true)
+	_plate.draw_circle(center, 22, UiTheme.INK, true, -1, true)
+	_plate.draw_circle(center, 19, UiTheme.BRASS if active else Color("243538"), true, -1, true)
+	_text(center + Vector2(-19, 7), "%02d" % number, 19 if number < 100 else 14, UiTheme.INK if active else UiTheme.IVORY, 38)
 
 
 func _text(at: Vector2, text: String, px: int, color: Color, width := -1) -> void:

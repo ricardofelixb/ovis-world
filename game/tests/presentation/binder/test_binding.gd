@@ -27,21 +27,24 @@ func test_directory_names_idle_machines_and_numbers_their_overflow_separately() 
 	east.name = "Observatory"
 	session.mirror.apply(snapshot)
 	check(binder.floors[0].machine == "Observatory", "follow a rename without any leads")
+	binder.travel(2)
+	check(binder.current_floor == 2 and binder.floors[1].machine == "Orchard", "stand on Orchard before Observatory overflows")
 	for pc: String in ["east", "west"]:
 		for i in 4:
 			var key := "%s-%d" % [pc, i]
 			agents[key] = {"key":key, "machineId":pc, "workspaceId":key, "workspaceLabel":"Project %d" % i}
 	session.mirror.apply(snapshot)
 	check(binder.floors.size() == 4, "both machines overflow")
+	check(binder.current_floor == 3 and binder.floors[2].machine == "Orchard", "current_floor follows Orchard when Observatory overflows")
 	for i in 4:
 		var entry := binder.floors[i]
-		check(entry.machine == ("Observatory" if i % 2 == 0 else "Orchard"), "owner follows the physical address")
-		check(entry.part == ("1 of 2" if i < 2 else "2 of 2"), "count within each machine")
-		var rooms := ["Project 0", "Project 1", "Project 2"] if i < 2 else ["Project 3", "", ""]
+		check(entry.machine == ("Observatory" if i < 2 else "Orchard"), "machine floors stay grouped together")
+		check(entry.part == ("1 of 2" if i % 2 == 0 else "2 of 2"), "count within each machine")
+		var rooms := ["Project 0", "Project 1", "Project 2"] if i % 2 == 0 else ["Project 3", "", ""]
 		check(entry.rooms == PackedStringArray(rooms), "workspaces match A, B and C on this floor")
 	east.name = "east-3"
 	session.mirror.apply(snapshot)
-	check(binder.floors[0].machine == "Machine" and binder.floors[2].machine == "Machine", "a lead ID on overflow must not become the home floor name")
+	check(binder.floors[0].machine == "Machine" and binder.floors[1].machine == "Machine", "a lead ID on overflow must not become the home floor name")
 	room.free()
 	session.free()
 
