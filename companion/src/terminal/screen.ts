@@ -363,9 +363,12 @@ export class TerminalScreen {
     this.pendingBytes += encoded.length;
     this.engine!.write(encoded);
     if (this.full && this.resizeDeadline > 0) {
-      this.next = Math.min(performance.now() + RESIZE_SETTLE_MS, this.resizeDeadline);
-      clearTimeout(this.timer);
-      this.timer = undefined;
+      const settled = Math.min(performance.now() + RESIZE_SETTLE_MS, this.resizeDeadline);
+      if (settled > this.next) {
+        this.next = settled;
+        clearTimeout(this.timer);
+        this.timer = undefined;
+      }
     }
     this.schedule();
   }

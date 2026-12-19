@@ -89,6 +89,35 @@ test("a geometry resize coalesces an immediate SIGWINCH repaint into the first r
   }
 });
 
+test("early control bytes after geometry resize do not shorten the wait before the SIGWINCH repaint", async () => {
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("desk", m => frames.push(m));
+  try {
+    screen.geometry(80, 24);
+    screen.parse("narrow prompt");
+    await Bun.sleep(55);
+    expect(frames).toHaveLength(1);
+    frames.length = 0;
+
+    screen.geometry(160, 48);
+    await Bun.sleep(5);
+    screen.parse("\x1b[?25l");
+    await Bun.sleep(26);
+    expect(frames).toBeEmpty();
+    screen.parse("\x1b[2J\x1b[H" + "R".repeat(150) + "\x1b[?25h");
+    await Bun.sleep(35);
+    expect(frames).toHaveLength(1);
+    const grid = frames[0];
+    assert(grid?.type === "desk.terminal.grid");
+    expect(grid.cols).toBe(160);
+    expect(grid.rows).toBe(48);
+    const row0 = decodeRow(160, grid.runs[0]!).map(c => c.text || " ").join("").trimEnd();
+    expect(row0).toBe("R".repeat(150));
+  } finally {
+    screen.clear();
+  }
+});
+
 test("a geometry frame can change fixed sizing without changing dimensions", async () => {
   const frames: ScreenFrame[] = [];
   const screen = new TerminalScreen("desk", m => frames.push(m));
