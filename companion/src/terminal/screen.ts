@@ -18,6 +18,7 @@ const RESIZE_NO_REDRAW_MS = 450;
 const RESIZE_SETTLE_MS = 45;
 const RESIZE_MAX_WAIT_MS = 800;
 
+type VtState = "ground" | "esc" | "esc_intermediate" | "csi" | "osc" | "st_string";
 type VisibleCell = { text: string; wide: boolean; fg: string | null; bg: string | null; flags: number };
 
 function visibleCellsByCol(runs: GhosttyRun[] | undefined): Map<number, VisibleCell> {
@@ -340,6 +341,8 @@ export class TerminalScreen {
   private resizeDeadline = 0;
   private resizeSawLive = false;
   private resizeBaseline: GhosttyRun[][] | null = null;
+  private resizePendingGlyph = false;
+  private vtState: VtState = "ground";
   private pendingBytes = 0;
   private wasBlocked = false;
   private lastMouse = false;
@@ -363,6 +366,7 @@ export class TerminalScreen {
         this.resizeDeadline = now + RESIZE_MAX_WAIT_MS;
         this.resizeSawLive = false;
         this.resizeBaseline = null;
+        this.resizePendingGlyph = false;
         this.next = Math.max(this.next, now + RESIZE_NO_REDRAW_MS);
         clearTimeout(this.timer);
         this.timer = undefined;
@@ -399,13 +403,55 @@ export class TerminalScreen {
     this.full = true;
   }
 
+  private scanPrintable(data: string): boolean {
+    let wroteGlyph = false;
+    let state = this.vtState;
+    for (let i = 0; i < data.length; i++) {
+      const code = data.charCodeAt(i);
+      if (code === 0x1b) { state = "esc"; continue; }
+      if (code === 0x18 || code === 0x1a) { state = "ground"; continue; }
+      if (code >= 0x80 && code <= 0x9f) continue;
+      switch (state) {
+        case "ground":
+          if (code > 0x20 && code !== 0x7f) wroteGlyph = true;
+          break;
+        case "esc":
+          if (code < 0x20 || code === 0x7f) break;
+          if (code <= 0x2f) state = "esc_intermediate";
+          else if (code === 0x5b) state = "csi";
+          else if (code === 0x5d) state = "osc";
+          else if (code === 0x50 || code === 0x58 || code === 0x5e || code === 0x5f) state = "st_string";
+          else if (code <= 0x7e) state = "ground";
+          break;
+        case "esc_intermediate":
+          if (code < 0x20 || code === 0x7f) break;
+          if (code >= 0x30 && code <= 0x7e) state = "ground";
+          break;
+        case "csi":
+          if (code >= 0x40 && code <= 0x7e) state = "ground";
+          break;
+        case "osc":
+          if (code === 0x07) state = "ground";
+          break;
+        case "st_string":
+          break;
+      }
+    }
+    this.vtState = state;
+    return wroteGlyph;
+  }
+
   parse(data: string, replay = false) {
     const encoded = this.encoder.encode(data);
     this.pendingBytes += encoded.length;
     const engine = this.engine!;
-    if (replay) this.resizeBaseline = null;
+    const wroteGlyph = this.scanPrintable(data);
+    if (replay) {
+      this.resizeBaseline = null;
+      this.resizePendingGlyph = false;
+    }
     const checkLive = this.full && this.resizeDeadline > 0 && !replay && !this.resizeSawLive;
-    // Snapshot pre-live rows and clear dirty flags so erase-only or bg-only clears do not release the resize hold.
+    // Snapshot pre-live rows and clear dirty flags so erase/scroll-only chunks do not release the resize hold.
     if (checkLive && !engine.syncOutput() && !this.resizeBaseline) {
       const baseline: GhosttyRun[][] = Array.from({ length: this.rows }, () => []);
       engine.frameAll((index, runs) => {
@@ -416,13 +462,18 @@ export class TerminalScreen {
     engine.write(encoded);
     if (this.full && this.resizeDeadline > 0 && !replay) {
       let livePaint = this.resizeSawLive;
-      if (!livePaint && !engine.syncOutput()) {
-        const baseline = this.resizeBaseline;
-        engine.frame((index, runs) => {
-          if (!livePaint && rowPaintedVisibleCell(baseline?.[index], runs)) livePaint = true;
-          if (!livePaint && baseline) baseline[index] = runs;
-        });
-        if (livePaint) this.resizeBaseline = null;
+      if (!livePaint) {
+        if (wroteGlyph) this.resizePendingGlyph = true;
+        if (!engine.syncOutput()) {
+          const hasLiveGlyph = this.resizePendingGlyph;
+          this.resizePendingGlyph = false;
+          const baseline = this.resizeBaseline;
+          engine.frame((index, runs) => {
+            if (!livePaint && hasLiveGlyph && rowPaintedVisibleCell(baseline?.[index], runs)) livePaint = true;
+            if (!livePaint && baseline) baseline[index] = runs;
+          });
+          if (livePaint) this.resizeBaseline = null;
+        }
       }
       if (livePaint) {
         const settled = Math.min(Math.max(performance.now() + RESIZE_SETTLE_MS, this.resizeFloor), this.resizeDeadline);
@@ -498,6 +549,8 @@ export class TerminalScreen {
     this.resizeDeadline = 0;
     this.resizeSawLive = false;
     this.resizeBaseline = null;
+    this.resizePendingGlyph = false;
+    this.vtState = "ground";
     this.pendingBytes = 0;
     this.wasBlocked = false;
     this.lastMouse = false;
@@ -572,6 +625,7 @@ export class TerminalScreen {
       this.resizeDeadline = 0;
       this.resizeSawLive = false;
       this.resizeBaseline = null;
+      this.resizePendingGlyph = false;
       this.send({ ...header, type: "desk.terminal.grid", cols, rows, runs: grid,
         ...(this.fixed ? { fixed: true } : {}), ...(hasLinks ? { links: gridLinks } : {}) });
       this.full = false;

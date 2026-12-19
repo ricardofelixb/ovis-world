@@ -131,6 +131,10 @@ test("early control bytes after geometry resize do not shorten the wait before t
     ["\x1b[1;76H\x1b[K"],
     ["\x1b[1;11H\x1b[K"],
     ["\x1b[48;2;16;16;16m\x1b[2J\x1b[H"],
+    ["\x1b[48;1H\n"],
+    ["\x1b[1;1H\x1b[M"],
+    ["\x1b]0;Window Title\x07"],
+    ["\x1b_Ga=d\x1b\\"],
   ]) {
     const frames: ScreenFrame[] = [];
     const screen = new TerminalScreen("desk", m => frames.push(m));
@@ -143,7 +147,7 @@ test("early control bytes after geometry resize do not shorten the wait before t
 
       screen.geometry(160, 48);
       await Bun.sleep(5);
-      screen.parse("\x1b[2J\x1b[H" + "S".repeat(75), true);
+      screen.parse("\x1b[2J\x1b[H" + "S".repeat(75) + "\r\n" + "T".repeat(75), true);
       for (const chunk of chunks) {
         screen.parse(chunk);
         await Bun.sleep(5);
@@ -180,11 +184,11 @@ test("split synchronized-output live redraw after replay dump flushes cleanly on
     screen.parse("\x1b[2J\x1b[H" + "S".repeat(75), true);
     await Bun.sleep(30);
     // Start synchronized redraw in chunk 1 without closing it yet.
-    screen.parse("\x1b[?2026h\x1b[2J\x1b[H" + "Z".repeat(75));
+    screen.parse("\x1b[?2026h\x1b[2J\x1b[H" + "Z".repeat(150));
     await Bun.sleep(75);
     expect(frames).toBeEmpty();
-    // Finish synchronized redraw in chunk 2.
-    screen.parse("Z".repeat(75) + "\x1b[?2026l");
+    // Finish synchronized redraw with a control-only close chunk.
+    screen.parse("\x1b[?2026l");
     await Bun.sleep(75);
     expect(frames).toHaveLength(1);
     const grid = frames[0];
