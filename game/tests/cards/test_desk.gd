@@ -765,7 +765,14 @@ func test_seated_panel_routes_navigation_yields_to_f11_and_stands_on_single_esca
 	_seat()
 	desk.begin()
 	_ready_input()
+	var surface := MeshInstance3D.new()
+	var idle := StandardMaterial3D.new()
+	surface.material_override = idle
+	session.add_child(surface)
+	session.terminal_view.mount(surface)
 	_dense_grid()
+	var live_glass := surface.material_override as StandardMaterial3D
+	check(live_glass != null and live_glass.albedo_texture == session.terminal_view.get_texture(), "live glass before seated panel")
 	var panel := desk.seated_panel
 	check(panel.get_index() < desk.screen.get_index() and desk.screen.get_index() < desk.notice.get_index(),
 		"seated_panel mounts below F11 screen and notice")
@@ -774,6 +781,8 @@ func test_seated_panel_routes_navigation_yields_to_f11_and_stands_on_single_esca
 	desk.open_seated(true)
 	panel.advance(0.2)
 	check(panel.visible and panel.is_active() and not desk.screen.visible, "open_seated shows floating 2D panel")
+	var mat := surface.material_override as StandardMaterial3D
+	check(mat != null and mat != idle and mat.albedo_texture == null, "3D monitor is blanked while seated panel is open")
 
 	# Navigation routes to seated_panel while F11 screen is closed.
 	var view := session.terminal_view
@@ -800,22 +809,32 @@ func test_seated_panel_routes_navigation_yields_to_f11_and_stands_on_single_esca
 	# Caption suspend/restore while in floating panel.
 	desk.suspend(true)
 	check(not panel.visible and panel.is_active(), "suspend hides seated_panel for spoken reply")
+	check(surface.material_override == live_glass, "suspending seated panel restores live 3D monitor")
 	desk.suspend(false)
 	check(panel.visible, "unsuspend restores seated_panel after speech")
+	check((surface.material_override as StandardMaterial3D).albedo_texture == null, "unsuspending seated panel blanks 3D monitor again")
 
 	# F11 toggles full-bleed on top, hides seated_panel; speech suspend restores F11 cleanly; Escape exits F11 back to seated_panel.
 	_key(KEY_F11)
 	check(desk.screen.visible and not panel.visible, "F11 hides seated_panel while screen is active")
+	check((surface.material_override as StandardMaterial3D).albedo_texture == null, "F11 keeps 3D monitor blanked")
 	desk.suspend(true)
 	check(not desk.screen.visible and not panel.visible, "speech suspends both screen and seated_panel")
+	check(surface.material_override == live_glass, "suspending F11 restores live 3D monitor")
 	desk.suspend(false)
 	check(desk.screen.visible and not panel.visible, "speech end restores F11 without exposing seated_panel behind it")
+	check((surface.material_override as StandardMaterial3D).albedo_texture == null, "restoring F11 blanks 3D monitor again")
 	var esc := InputEventKey.new()
 	esc.pressed = true
 	esc.keycode = KEY_ESCAPE
 	check(desk.handle(esc), "Escape in F11 is consumed to exit F11")
 	check(not desk.screen.visible and panel.visible, "exiting F11 restores seated_panel")
+	check((surface.material_override as StandardMaterial3D).albedo_texture == null, "returning to seated panel keeps 3D monitor blanked")
 	check(not desk.handle(esc), "Escape in seated_panel falls through so a single Escape stands up")
+	desk.close()
+	check(surface.material_override == live_glass, "closing without departing restores live 3D monitor")
+	session.depart()
+	check(surface.material_override == idle, "depart restores idle monitor material")
 	session.free()
 
 
