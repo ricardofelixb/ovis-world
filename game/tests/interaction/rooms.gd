@@ -141,8 +141,24 @@ func _interrupt_gaze_visits(card: Card, binder: Desktop.Binder) -> void:
 	session.comfort.change("reduce_motion", true)
 
 
+# Somewhere across the room, turned away and looking down.
+func _wander() -> Array[Transform3D]:
+	controls.walk.body.global_position = Vector3(3.0, 0, -2.5)
+	controls.walk.eye.rotation = Vector3(-0.4, 1.1, 0)
+	return [controls.walk.body.global_transform, controls.walk.eye.global_transform]
+
+
+# A floor change stands the player at the lift entrance, facing into the room.
+func _assert_arrival(label: String) -> void:
+	var walk := controls.walk
+	var anchor := (controls.get_parent() as Node3D).get_node("arrival") as Node3D
+	assert(walk.standing and walk.body.global_transform.is_equal_approx(anchor.global_transform), label)
+	assert(walk.eye.transform.is_equal_approx(Transform3D(Basis.IDENTITY, walk.STAND)) and walk.eye.fov == walk.fov, label)
+
+
 func _interrupt_rides(binder: Desktop.Binder, card: Card, chimes: Array[String]) -> void:
 	var occupant: Dictionary = roster.lead12
+	var pose := _wander()
 	for reason: String in ["same", "escape", "settings", "blur", "removed", "reassigned", "stale"]:
 		controls.picker.open(1, binder.floors, false)
 		if reason != "same":
@@ -172,6 +188,7 @@ func _interrupt_rides(binder: Desktop.Binder, card: Card, chimes: Array[String])
 		controls.advance(3)
 		controls.advance(1)
 		assert(binder.current_floor == 1 and chimes.is_empty() and not card.visible, reason)
+		assert([controls.walk.body.global_transform, controls.walk.eye.global_transform] == pose, "pose kept: " + reason)
 		roster.lead12 = occupant.duplicate()
 		_snapshot()
 	controls.picker.open(1, binder.floors, false)
@@ -182,6 +199,7 @@ func _interrupt_rides(binder: Desktop.Binder, card: Card, chimes: Array[String])
 	_press(KEY_ESCAPE, JOY_BUTTON_B)
 	controls.advance(2)
 	assert(not card.visible and binder.current_floor == 2 and chimes.size() == 1, "no rollback or replay")
+	_assert_arrival("a stalled ride still lands at the lift")
 	binder.travel(1)
 	chimes.clear()
 
@@ -191,14 +209,15 @@ func _ride_lift(binder: Desktop.Binder, card: Card) -> void:
 	controls.audio.cue_played.connect(func(stem: String, text: String) -> void:
 		if stem == "lift_chime":
 			chimes.append(text))
-	var pose := controls.walk.eye.global_transform
 	session.comfort.change("reduce_motion", false)
 	_interrupt_rides(binder, card, chimes)
+	var pose := _wander()
 	controls.picker.open(1, binder.floors, false)
 	_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	controls.advance(.32)
 	assert(binder.current_floor == 1 and chimes.is_empty(), "wait for closed doors")
+	assert([controls.walk.body.global_transform, controls.walk.eye.global_transform] == pose, "pose held while doors close")
 	_cursor(false)
 	var player := _door_foley()
 	var sliding := player.stream if player else null
@@ -208,6 +227,7 @@ func _ride_lift(binder: Desktop.Binder, card: Card) -> void:
 	_snapshot("Orchard")
 	controls.advance(.18)
 	assert(binder.current_floor == 2 and chimes == ["[Lift chime]"])
+	_assert_arrival("arrive behind closed doors")
 	assert("Floor 02 · Orchard" in controls.feedback._caption.text)
 	if player:
 		assert(player.stream and player.stream != sliding, "latch on contact")
@@ -218,14 +238,16 @@ func _ride_lift(binder: Desktop.Binder, card: Card) -> void:
 	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 	assert(not controls.pointer.current and peer.frames.is_empty())
 	controls.advance(.35)
-	assert(controls.walk.standing and controls.walk.eye.global_transform.is_equal_approx(pose))
+	_assert_arrival("doors open on the lift entrance")
 	assert(chimes.size() == 1)
 	session.comfort.change("reduce_motion", true)
 	controls.feedback._caption.text = ""
+	_wander()
 	controls.picker.open(2, binder.floors, true)
 	_press(KEY_UP, JOY_BUTTON_DPAD_UP)
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	assert(binder.current_floor == 1 and chimes.size() == 2, "immediate reduced motion arrival")
+	_assert_arrival("immediate reduced motion arrival")
 	assert(not controls._ride.visible and "[Lift doors" not in controls.feedback._caption.text)
 
 

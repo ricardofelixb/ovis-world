@@ -86,6 +86,17 @@ func stop() -> void:
 	_velocity = Vector3.ZERO
 
 
+# Stand level at a place, facing its forward. Drops any walk or seat return
+# still in flight so neither can carry on from the old pose afterwards.
+func arrive(place: Transform3D) -> void:
+	leave()
+	stop()
+	_time = SIT_SECONDS
+	body.global_transform = place
+	eye.transform = Transform3D(Basis.IDENTITY, STAND)
+	eye.fov = fov
+
+
 func look(delta: Vector2) -> void:
 	if not seated and _time >= SIT_SECONDS:
 		eye.rotation.y -= delta.x

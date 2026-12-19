@@ -5,6 +5,7 @@ const AudioDirector = preload("res://core/audio/audio_director.gd")
 const Target = preload("interactable.gd")
 const Pointer = preload("pointer.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
+const WorldContract = preload("res://core/world_contract.gd")
 const DESK_MAX_DISTANCE := 7.0
 # Roaming gaze waits this long before naming its target, so quick glances
 # across the room show only the dot. Tab selection and activation stay instant.
@@ -38,6 +39,7 @@ var _lift_panel: Target
 var _rows: Target
 var _panel: Target
 var _seat: Camera3D
+var _arrival: Node3D
 var _goal: Target
 var _aim: Target
 var _gaze_target: Target
@@ -64,7 +66,11 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	_fade.covered.connect(_visit)
 	add_child(_ride)
 	_card.visibility_changed.connect(_ride.hide)
+	_arrival = WorldContract.find_anchor(room, "arrival")
+	# Doors are opaque here (or there are none in reduced motion): step out
+	# of the lift like the first arrival. Alert jumps keep their own pose.
 	_ride.arrived.connect(func() -> void:
+		walk.arrive(_arrival.global_transform)
 		if audio:
 			audio.lift_opened()
 		_announce_floor())
