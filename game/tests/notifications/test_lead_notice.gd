@@ -158,3 +158,80 @@ func test_badge_is_compact_snug_and_fits_long_labels() -> void:
 	screen.size = Vector2i(280, 360)
 	check(screen.get_visible_rect().encloses(badge.get_rect()), "narrow viewport clamps badge cleanly")
 	_cleanup()
+
+
+func test_suppresses_toasts_for_focused_agent_and_keeps_other_alerts() -> void:
+	_mount()
+	var card := hud.get_node("Card") as Control
+	var badge := hud.get_node("Badge") as Control
+	var jumped: Array[String] = []
+	hud.jump_requested.connect(func(key: String) -> void: jumped.append(key))
+	_patch([_put("a", {"finishSeen":true}), _put("e", {"attention":"working", "freshness":"live", "paneName":"Echo"})])
+	session.focused_agent_key = "b"
+	session.focus_changed.emit("b")
+	# All three alert kinds on the focused agent stay silent.
+	_patch([_put("b", {"attention":"done", "finish":{"epoch":"f", "id":1}, "finishSeen":false, "paneName":"Beryl"})])
+	check(not card.visible and not badge.visible, "focused receipted finish does not pop toast")
+	_patch([_put("b", {"attention":"blocked", "needsYou":true})])
+	check(not card.visible and not badge.visible, "focused needs-you does not pop toast")
+	_patch([_put("b", {"attention":"approval", "pendingPrompt":true})])
+	check(not card.visible and not badge.visible, "focused approval does not pop toast")
+	# Reset focused agent, then trigger simultaneous alerts for focused and unfocused agents.
+	_patch([_put("b", {"attention":"working", "needsYou":false, "pendingPrompt":false})])
+	_patch([_put("b", {"attention":"approval", "needsYou":true, "pendingPrompt":true}),
+		_put("e", {"attention":"done", "finish":{"epoch":"e", "id":1}, "finishSeen":false})])
+	check(card.visible and (card.get_node("Conductor") as Label).text == "Echo",
+		"simultaneous alert for another agent still displays toast")
+	check(hud.handle(_click(card.get_rect().get_center()), true, "b"), "other-agent toast remains clickable")
+	check(jumped == ["e"], "clicking other-agent toast requests jump")
+	hud.mark_jumped("e")
+	check(not card.visible and badge.visible and (badge.get_node("Summary") as Label).text == "Echo",
+		"badge tracks unfocused waiting agent cleanly")
+	check(hud.next_target("b") == "e", "cycle targets unfocused agent")
+	_cleanup()
+
+
+func test_focused_receiptless_finish_stays_cleared_and_rearms() -> void:
+	_mount()
+	var card := hud.get_node("Card") as Control
+	var badge := hud.get_node("Badge") as Control
+	_patch([_put("a", {"finishSeen":true})])
+	session.focused_agent_key = "b"
+	session.focus_changed.emit("b")
+	_patch([_put("b", {"attention":"done", "paneName":"Beryl"})])
+	check(not card.visible and not badge.visible, "focused receiptless finish suppresses toast and badge")
+	session.focused_agent_key = ""
+	session.focus_changed.emit("")
+	check(not card.visible and not badge.visible, "departing does not surface unread badge for focused receiptless finish")
+	_patch([_put("b", {"attention":"working"})])
+	_patch([_put("b", {"attention":"done"})])
+	check(card.visible and (card.get_node("Conductor") as Label).text == "Beryl",
+		"later unfocused receiptless finish pops toast")
+	hud.advance(6)
+	check(not card.visible and badge.visible and (badge.get_node("Summary") as Label).text == "Beryl",
+		"later unfocused receiptless finish re-arms badge")
+	_cleanup()
+
+
+func test_focus_purges_queued_toasts_behind_active() -> void:
+	_mount()
+	var card := hud.get_node("Card") as Control
+	_patch([_put("a", {"finishSeen":true}),
+		_put("e", {"attention":"working", "freshness":"live", "paneName":"Echo"}),
+		_put("f", {"attention":"working", "freshness":"live", "paneName":"Fable"})])
+	_patch([_put("e", {"attention":"blocked", "needsYou":true})])
+	_patch([_put("b", {"attention":"blocked", "needsYou":true, "paneName":"Beryl"})])
+	_patch([_put("f", {"attention":"done"})])
+	check(card.visible and (card.get_node("Conductor") as Label).text == "Echo", "first toast is active")
+	# Focus the second queued agent while the first toast is still showing.
+	session.focused_agent_key = "b"
+	session.focus_changed.emit("b")
+	check(card.visible and (card.get_node("Conductor") as Label).text == "Echo",
+		"active toast for another agent stays visible")
+	hud.advance(6)
+	check(card.visible and (card.get_node("Conductor") as Label).text == "Fable",
+		"focused queued agent was purged and skipped")
+	session.focused_agent_key = "f"
+	session.focus_changed.emit("f")
+	check(not card.visible, "focusing the active toast hides the card")
+	_cleanup()
