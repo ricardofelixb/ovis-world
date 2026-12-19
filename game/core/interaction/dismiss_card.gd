@@ -7,11 +7,6 @@ const Board = preload("res://core/presentation/operations_board.gd")
 const SessionState = preload("res://core/session.gd")
 const Palette = preload("res://core/arrival/floor_picker.gd")
 
-const ACCENT := Color("b85643")
-const ACCENT_HOVER := Color("cf6652")
-const ACCENT_DISABLED := Color("4a2e2a")
-const MUTED := Color("a2b3b1")
-
 enum Phase { CLOSED, CONFIRMING, SENDING, ERROR }
 
 static var _serial := 0
@@ -81,12 +76,11 @@ func can_dismiss(agent_key: String) -> bool:
 func open(agent_key: String) -> void:
 	if _phase == Phase.SENDING or not can_dismiss(agent_key):
 		return
-	var row: Dictionary = _session.mirror.agents[agent_key]
 	_agent_key = agent_key
 	_stamp = _identity(agent_key)
 	_request_id = ""
 	_phase = Phase.CONFIRMING
-	_title.text = "Dismiss %s?" % Board.agent_label(row)
+	_title.text = "Dismiss %s?" % Board.agent_label(_session.mirror.agents[agent_key])
 	_update_warning()
 	_status.text = ""
 	_status.hide()
@@ -155,18 +149,14 @@ func _active_helpers(agent_key: String) -> int:
 
 func _update_warning() -> void:
 	var row: Dictionary = _session.mirror.agents.get(_agent_key, {})
-	var parts: PackedStringArray = PackedStringArray()
+	var parts := PackedStringArray()
 	if row.get("attention") == "working":
 		parts.append("Still working")
 	var helpers := _active_helpers(_agent_key)
 	if helpers > 0:
 		parts.append("%d active helper%s" % [helpers, "" if helpers == 1 else "s"])
-	if parts.is_empty():
-		_warning.text = ""
-		_warning.hide()
-	else:
-		_warning.text = " · ".join(parts)
-		_warning.show()
+	_warning.text = " · ".join(parts)
+	_warning.visible = not parts.is_empty()
 
 
 func _confirm() -> void:
@@ -184,11 +174,8 @@ func _confirm() -> void:
 	_status.show()
 	_resize()
 	_timeout.start(20.0)
-	_session.link.send({
-		"v":1, "type":"agent.dismiss", "id":_request_id,
-		"agent_key":_agent_key, "machine_id":_stamp[0],
-		"pane_id":_stamp[1], "terminal_id":_stamp[2],
-	})
+	_session.link.send({"v":1, "type":"agent.dismiss", "id":_request_id,
+		"agent_key":_agent_key, "machine_id":_stamp[0], "pane_id":_stamp[1], "terminal_id":_stamp[2]})
 
 
 func _receive(frame: Dictionary) -> void:
@@ -231,17 +218,13 @@ func _input(event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
 		if _phase != Phase.SENDING:
 			close()
-		return
-	if event is InputEventKey:
+	elif event is InputEventKey:
 		var k := event as InputEventKey
 		if k.pressed and not k.echo and not k.get_modifiers_mask() and k.keycode in [KEY_ENTER, KEY_KP_ENTER]:
 			get_viewport().set_input_as_handled()
-			if _phase == Phase.CONFIRMING:
-				if _cancel.has_focus():
-					close()
-				else:
-					_confirm()
-			elif _phase == Phase.ERROR:
+			if _phase == Phase.CONFIRMING and not _cancel.has_focus():
+				_confirm()
+			elif _phase != Phase.SENDING:
 				close()
 
 
@@ -260,6 +243,13 @@ func _box(fill: Color, edge: Color, margin: int) -> StyleBoxFlat:
 	return box
 
 
+func _style_btn(button: Button, normal: Color, hover: Color, edge: Color, disabled: Color, disabled_edge: Color) -> void:
+	button.add_theme_stylebox_override("normal", _box(normal, edge, 9))
+	button.add_theme_stylebox_override("hover", _box(hover, Palette.IVORY, 9))
+	button.add_theme_stylebox_override("focus", _box(normal, Palette.IVORY, 9))
+	button.add_theme_stylebox_override("disabled", _box(disabled, disabled_edge, 9))
+
+
 func _build() -> void:
 	var shade := ColorRect.new()
 	add_child(shade)
@@ -274,14 +264,12 @@ func _build() -> void:
 	_title.modulate = Palette.IVORY
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	column.add_child(_title)
-	_warning.modulate = MUTED
-	_warning.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_warning.hide()
-	column.add_child(_warning)
+	for label: Label in [_warning, _status]:
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		label.hide()
+		column.add_child(label)
+	_warning.modulate = Color("a2b3b1")
 	_status.modulate = Palette.BRASS
-	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status.hide()
-	column.add_child(_status)
 	var actions := HBoxContainer.new()
 	column.add_child(actions)
 	actions.add_theme_constant_override("separation", 12)
@@ -290,14 +278,8 @@ func _build() -> void:
 	for button: Button in [_cancel, _confirm_btn]:
 		actions.add_child(button)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_cancel.add_theme_stylebox_override("normal", _box(Color("253b40"), Palette.RIM, 9))
-	_cancel.add_theme_stylebox_override("hover", _box(Color("314c52"), Palette.IVORY, 9))
-	_cancel.add_theme_stylebox_override("focus", _box(Color("253b40"), Palette.IVORY, 9))
-	_cancel.add_theme_stylebox_override("disabled", _box(Color("182a2e"), Color("354845"), 9))
-	_confirm_btn.add_theme_stylebox_override("normal", _box(ACCENT, Color("df8a78"), 9))
-	_confirm_btn.add_theme_stylebox_override("hover", _box(ACCENT_HOVER, Palette.IVORY, 9))
-	_confirm_btn.add_theme_stylebox_override("focus", _box(ACCENT, Palette.IVORY, 9))
-	_confirm_btn.add_theme_stylebox_override("disabled", _box(ACCENT_DISABLED, Color("5a3b36"), 9))
+	_style_btn(_cancel, Color("253b40"), Color("314c52"), Palette.RIM, Color("182a2e"), Color("354845"))
+	_style_btn(_confirm_btn, Color("b85643"), Color("cf6652"), Color("df8a78"), Color("4a2e2a"), Color("5a3b36"))
 	for color_name: String in ["font_color", "font_focus_color", "font_hover_color"]:
 		_confirm_btn.add_theme_color_override(color_name, Palette.IVORY)
 
@@ -307,14 +289,12 @@ func _resize() -> void:
 	var zoom := minf(_session.comfort.number("card_scale") / 100.0, maxf(1.0, minf(screen.x / 440.0, screen.y / 480.0)))
 	_panel.theme.default_font_size = roundi(16 * zoom)
 	_title.add_theme_font_size_override("font_size", roundi(22 * zoom))
-	_warning.add_theme_font_size_override("font_size", roundi(14 * zoom))
-	_status.add_theme_font_size_override("font_size", roundi(14 * zoom))
+	for label: Label in [_warning, _status]:
+		label.add_theme_font_size_override("font_size", roundi(14 * zoom))
 	var width := minf(390.0 * zoom, screen.x - 32.0)
-	var text_w := maxf(1.0, width - 44.0)
-	_warning.custom_minimum_size.x = text_w
-	_status.custom_minimum_size.x = text_w
+	_warning.custom_minimum_size.x = maxf(1.0, width - 44.0)
+	_status.custom_minimum_size.x = maxf(1.0, width - 44.0)
 	_panel.custom_minimum_size = Vector2(width, 0.0)
 	_panel.reset_size()
-	var height := minf(maxf(_panel.get_combined_minimum_size().y, 128.0 * zoom), screen.y - 32.0)
-	_panel.size = Vector2(width, height)
+	_panel.size = Vector2(width, minf(maxf(_panel.get_combined_minimum_size().y, 128.0 * zoom), screen.y - 32.0))
 	_panel.position = ((screen - _panel.size) / 2.0).round()
