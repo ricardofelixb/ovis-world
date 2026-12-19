@@ -246,7 +246,7 @@ test("hire.directories browses live drive-capable folders without consuming the 
     agents,
     directories: (_machine, path) => dirReply(path),
     createWorkspace: async (_machine, req) => {
-      const data = await req.json() as { cwd?: string; label?: string };
+      const data: unknown = await req.json();
       expect(data).toEqual({ cwd: "/home/sky/projects/app", label: "App", agent: { kind: "codex" } });
       return Response.json({ workspace_id: "ws-new", pane_id: "p-new", agent_started: true });
     },

@@ -92,7 +92,7 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
             if (typeof msg.id === "string") send({ type: "heartbeat", id: msg.id });
             break;
           case "world.resync": resync(); break;
-          case "hire.options": case "hire.create": hire?.(msg); break;
+          case "hire.options": case "hire.directories": case "hire.create": case "hire.create_workspace": hire?.(msg); break;
           case "voice.cancel": action?.(msg); break;
           case "speech.stop": case "terminal.begin": case "terminal.end": case "terminal.scroll":
           case "terminal.key": case "voice.begin":
