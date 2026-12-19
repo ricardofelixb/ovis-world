@@ -8,8 +8,10 @@ const RECENT_LIMIT := 256
 var floor_count := 1
 var _owners: Dictionary[int, String] = {}
 var _connected: Dictionary[String, bool] = {}
-var _homes: Dictionary = {}  # Machine digest -> preferred primary floor, even when idle.
+var _homes: Dictionary = {}  # Machine digest -> stable order rank.
+var _ranks: Dictionary[String, int] = {}
 var _slots: Dictionary[String, int] = {}
+var _local_slots: Dictionary[String, int] = {}
 var _occupants: Dictionary[int, String] = {}
 var _leads: Dictionary[String, String] = {}
 var _helpers: Dictionary[String, Array] = {}
@@ -18,17 +20,22 @@ var _rooms: Dictionary[int, Array] = {}
 # Preference keys are either SHA-256 strings or session-only [project, key]
 # tuples. Only the former can cross the file boundary.
 var _ids: Dictionary = {}
-var _recent: Dictionary = {}  # Vacated desks, never reserved.
-var _waiting: Dictionary = {}  # Startup preferences not yet restored.
-var _workspace_rooms: Dictionary = {}  # Workspace digest -> preferred primary room start.
+var _recent: Dictionary = {}  # Vacated machine-local desks, never reserved.
+var _recent_owners: Dictionary = {}  # Vacated lead id -> machine id or digest.
+var _waiting: Dictionary = {}  # Startup machine-local preferences not yet restored.
+var _waiting_owners: Dictionary = {}  # Waiting lead digest -> machine digest.
+var _workspace_rooms: Dictionary = {}  # Workspace digest -> preferred local room start.
 var _path := ""
 
 
 func configure(path: String) -> void:
 	_path = path
 	_homes.clear()
+	_ranks.clear()
 	_recent.clear()
+	_recent_owners.clear()
 	_waiting.clear()
+	_waiting_owners.clear()
 	_workspace_rooms.clear()
 	if path.is_empty():
 		return
@@ -43,6 +50,14 @@ func configure(path: String) -> void:
 	_read_preferences(data.get("recent"), _recent)
 	_read_preferences(data.get("active"), _waiting)
 	_read_preferences(data.get("rooms"), _workspace_rooms, ROOM)
+	_read_owners(data.get("owners"), _waiting_owners)
+
+
+func _valid_digest(text: Variant) -> bool:
+	if not text is String:
+		return false
+	var s: String = text
+	return s.length() == 64 and ("0x" + s).is_valid_hex_number(true)
 
 
 func _read_preferences(value: Variant, target: Dictionary, step := 1) -> void:
@@ -50,11 +65,20 @@ func _read_preferences(value: Variant, target: Dictionary, step := 1) -> void:
 		return
 	var entries: Dictionary = value
 	for id: String in entries:
-		if id.length() != 64 or not ("0x" + id).is_valid_hex_number(true) or not entries[id] is float:
+		if not _valid_digest(id) or not entries[id] is float:
 			continue
 		var slot: float = entries[id]
 		if slot >= 0 and slot <= 1_000_000 and slot == floorf(slot) and int(slot) % step == 0:
 			target[id] = int(slot)
+
+
+func _read_owners(value: Variant, target: Dictionary) -> void:
+	if not value is Dictionary:
+		return
+	var entries: Dictionary = value
+	for id: Variant in entries:
+		if _valid_digest(id) and _valid_digest(entries[id]):
+			target[id] = entries[id]
 
 
 func _workspace_id(project: Array) -> String:
@@ -102,21 +126,30 @@ func _save() -> void:
 	if _path.is_empty():
 		return
 	var active := {}
+	var owners := {}
 	var recent := {}
 	for key: String in _ids:
 		if _ids[key] is String:
-			active[_ids[key]] = _waiting.get(_ids[key], _slots[key])
+			var id: String = _ids[key]
+			active[id] = _waiting.get(id, _local_slots[key])
+			var machine: String = _projects[key][0]
+			if not machine.strip_edges().is_empty():
+				owners[id] = machine.sha256_text()
 	for id: Variant in _waiting:
 		if id is String and not active.has(id):
 			active[id] = _waiting[id]
+			if _waiting_owners.has(id):
+				owners[id] = _waiting_owners[id]
 	for id: Variant in _recent:
 		if id is String and not active.has(id):
 			recent[id] = _recent[id]
-	if active.is_empty() and recent.is_empty() and _homes.is_empty() and _workspace_rooms.is_empty() and not FileAccess.file_exists(_path):
+	if active.is_empty() and recent.is_empty() and _homes.is_empty() \
+		and _workspace_rooms.is_empty() and not FileAccess.file_exists(_path):
 		return
 	var file := FileAccess.open(_path, FileAccess.WRITE)
 	if not file or not file.store_string(JSON.stringify({
 		"active": active,
+		"owners": owners,
 		"recent": recent,
 		"homes": _homes,
 		"rooms": _workspace_rooms,
@@ -126,6 +159,32 @@ func _save() -> void:
 
 func floor_machine(number: int) -> String:
 	return _owners.get(number, "")
+
+
+func floor_ordinal(number: int) -> int:
+	var owner := floor_machine(number)
+	if owner.is_empty():
+		return 0
+	var part := 0
+	for n in range(1, number + 1):
+		if _owners.get(n, "") == owner:
+			part += 1
+	return part
+
+
+func machine_floor(machine: String, ordinal: int, fallback := false) -> int:
+	if machine.strip_edges().is_empty() or ordinal < 1:
+		return 0
+	var last := 0
+	var part := 0
+	for n in range(1, floor_count + 1):
+		if _owners.get(n, "") != machine:
+			continue
+		last = n
+		part += 1
+		if part == ordinal:
+			return n
+	return last if fallback else 0
 
 
 func reconcile(agents: Dictionary, hire := "", place := Vector2i.ZERO, machines := {}) -> void:
@@ -165,13 +224,17 @@ func reconcile(agents: Dictionary, hire := "", place := Vector2i.ZERO, machines 
 	for key: String in leads:
 		projects[key] = unsorted[key]
 	var slot := _slot(place.x, place.y)
+	var hire_local := -1
 	# A provisional key may have just left the roster. Never displace a
 	# surviving occupant, even if two identities report the same pane.
 	if not projects.has(hire) or slot < 0 or projects.has(_occupants.get(slot, "")) \
 		or floor_machine(place.x).is_empty() or not _compatible(slot, projects[hire]):
 		hire = ""
+	else:
+		var ordinal := floor_ordinal(place.x)
+		hire_local = (ordinal - 1) * DESKS + (place.y - 1)
 	if projects != _projects or connected != _connected or not hire.is_empty():
-		_allocate(projects, agents, hire, slot, connected)
+		_allocate(projects, agents, hire, hire_local, connected)
 		_save()
 
 
@@ -180,190 +243,282 @@ func _compatible(slot: int, project: Array) -> bool:
 		and _rooms.get(slot - slot % ROOM, project) == project
 
 
-func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: String, slot: int, connected: Dictionary[String, bool]) -> void:
-	# Bound sparse restores by whole floors, including machines without a lead.
-	var rooms: Dictionary[String, int] = {}
-	for machine in connected:
-		rooms[machine] = 0
-	var sizes: Dictionary[Array, int] = {}
-	for project: Array in projects.values():
-		var size: int = sizes.get(project, 0)
-		if size % ROOM == 0:
-			rooms[project[0]] = rooms.get(project[0], 0) + 1
-		sizes[project] = size + 1
-	rooms.sort()
-	var capacity := SPARE_FLOORS * DESKS
-	for count: int in rooms.values():
-		capacity += maxi(1, ceili(count * ROOM / float(DESKS))) * DESKS
-	_owners.clear()
-	_keep_incumbents(projects, agents, capacity, hire, slot)
-	var primary := _restore_homes(connected, capacity)
-	_restore(_waiting, capacity, true)
-	_restore(_recent, capacity, false)
-	_fill_rooms(rooms.keys(), primary)
-	_remember_homes(primary)
-	_remember_workspace_rooms()
-	_demote_waiting()
-	_trim_stale()
-	if not _owners.is_empty():
-		floor_count = _owners.keys().max()
-	# Sparse addresses are spare capacity of the next owner, not homes
-	# that block reconnection. Assign these only after saving real claims.
-	for number in range(floor_count - 1, 0, -1):
-		_owners.get_or_add(number, _owners[number + 1])
-
-
-# Keep idle incumbents before considering any reconnect or saved preference.
-func _restore_homes(connected: Dictionary[String, bool], capacity: int) -> Dictionary:
-	var primary := {}
-	connected.sort()
-	for machine in connected:
-		if _connected.has(machine):
-			var home: int = _homes[machine.sha256_text()]
-			_owners[home] = machine
-			primary[machine] = home
-	_connected = connected
-	for machine in connected:
-		var home: int = _homes.get(machine.sha256_text(), 0)
-		if home > 0 and home * DESKS <= capacity and not _owners.has(home):
-			_owners[home] = machine
-			primary[machine] = home
-	return primary
-
-
-func _keep_incumbents(projects: Dictionary[String, Array], agents: Dictionary, capacity: int, hire: String, slot: int) -> void:
-	var previous := _slots
+func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: String,
+		hire_local: int, connected: Dictionary[String, bool]) -> void:
+	var old_local_slots := _local_slots
 	var old_projects := _projects
 	for key in old_projects:
 		if projects.get(key) != old_projects[key]:
-			_recent[_ids[key]] = _waiting.get(_ids[key], previous[key])
-			_waiting.erase(_ids[key])
+			var prev_id: Variant = _ids[key]
+			_recent[prev_id] = _waiting.get(prev_id, old_local_slots[key])
+			var prev_machine: String = old_projects[key][0]
+			if not prev_machine.strip_edges().is_empty():
+				_recent_owners[prev_id] = prev_machine.sha256_text()
+			_waiting.erase(prev_id)
+			_waiting_owners.erase(prev_id)
 	_ids.clear()
 	_projects = projects
 	_slots = {}
+	_local_slots = {}
 	_occupants.clear()
 	_rooms.clear()
+	_owners.clear()
 	floor_count = 1
+	_connected = connected
+	var by_machine: Dictionary[String, Array] = {}
+	for machine in connected:
+		by_machine[machine] = []
 	for key in projects:
+		var project := projects[key]
 		var row: Dictionary = agents[key]
-		var id: Variant = _identity(key, projects[key], row)
-		_ids[key] = id
-		# A receipt can follow automatic allocation. Move only this lead, before
-		# any saved preferences or simultaneous arrivals can claim its vacancy.
-		if key == hire:
-			_waiting.erase(id)
-			_recent.erase(id)
-			_seat(key, slot)
+		_ids[key] = _identity(key, project, row)
+		var list: Array = by_machine.get_or_add(project[0], [])
+		list.append(key)
+	var ordered := _order_machines(by_machine.keys())
+	var building_floor := 1
+	for machine: String in ordered:
+		var m_leads: Array = by_machine[machine]
+		var layout := _seat_machine(machine, m_leads, old_projects, old_local_slots, hire, hire_local)
+		var count: int = layout.floors
+		for local_f in count:
+			_owners[building_floor + local_f] = machine
+		for key: String in layout.slots:
+			var local_s: int = layout.slots[key]
+			var local_f := floori(local_s / float(DESKS))
+			var global_s := (building_floor + local_f - 1) * DESKS + (local_s % DESKS)
+			_local_slots[key] = local_s
+			_slots[key] = global_s
+			_occupants[global_s] = key
+			_rooms[global_s - global_s % ROOM] = _projects[key]
+		building_floor += count
+	if not _owners.is_empty():
+		floor_count = building_floor - 1
+	_remember_homes()
+	_remember_workspace_rooms()
+	_demote_waiting()
+	_trim_stale()
+
+
+func _order_machines(machine_list: Array) -> Array[String]:
+	var machines: Array[String] = []
+	machines.assign(machine_list)
+	machines.sort()
+	var active_set := {}
+	for m in machines:
+		active_set[m] = true
+	var next_ranks: Dictionary[String, int] = {}
+	var used_ranks := {}
+	# Keep incumbents' relative order first.
+	for m in machines:
+		if _ranks.has(m):
+			var rank: int = _ranks[m]
+			next_ranks[m] = rank
+			used_ranks[rank] = true
+	# Restore saved order for returning machines if their rank is free and in range.
+	var rank_limit := machines.size() + SPARE_FLOORS
+	for m in machines:
+		if next_ranks.has(m) or m.strip_edges().is_empty():
 			continue
-		# Keep even a temporary desk until its saved floor is in range.
-		var can_restore: bool = _waiting.has(id) and _waiting[id] < capacity
-		if old_projects.get(key) == projects[key] and not can_restore:
-			_seat(key, previous[key])
+		var saved: int = _homes.get(m.sha256_text(), 0)
+		if saved > 0 and saved <= rank_limit and not used_ranks.has(saved):
+			next_ranks[m] = saved
+			used_ranks[saved] = true
+	# Reserve ranks of unconnected machines that still have waiting active seats.
+	var reserved_ranks := {}
+	for owner_digest: Variant in _waiting_owners.values():
+		if owner_digest is String and _homes.has(owner_digest):
+			reserved_ranks[_homes[owner_digest]] = true
+	var next_rank := 1
+	for m in machines:
+		if next_ranks.has(m):
+			continue
+		while used_ranks.has(next_rank) or reserved_ranks.has(next_rank):
+			next_rank += 1
+		next_ranks[m] = next_rank
+		used_ranks[next_rank] = true
+		next_rank += 1
+	_ranks = next_ranks
+	machines.sort_custom(func(a: String, b: String) -> bool:
+		var ra: int = next_ranks[a]
+		var rb: int = next_ranks[b]
+		return ra < rb if ra != rb else a < b
+	)
+	return machines
 
 
-func _restore(preferences: Dictionary, capacity: int, startup: bool) -> void:
-	for key: String in _ids:
+func _seat_machine(machine: String, m_leads: Array, old_projects: Dictionary,
+		old_local_slots: Dictionary, hire: String, hire_local: int) -> Dictionary:
+	if m_leads.is_empty():
+		return {"floors": 1, "slots": {}}
+	var ws_counts := {}
+	var room_count := 0
+	for key: String in m_leads:
+		var project: Array = _projects[key]
+		var n: int = ws_counts.get(project, 0)
+		if n % ROOM == 0:
+			room_count += 1
+		ws_counts[project] = n + 1
+	var capacity := (maxi(1, ceili(room_count * ROOM / float(DESKS))) + SPARE_FLOORS) * DESKS
+	var local_slots := {}
+	var local_occupants := {}
+	var local_rooms := {}
+	var restored_waiting := {}
+	# 1. Place explicit hire receipt and keep surviving incumbents.
+	for key: String in m_leads:
 		var id: Variant = _ids[key]
-		if _slots.has(key) or not preferences.has(id):
+		if key == hire and hire_local >= 0:
+			_waiting.erase(id)
+			_waiting_owners.erase(id)
+			_recent.erase(id)
+			_recent_owners.erase(id)
+			_seat_local(key, hire_local, local_slots, local_occupants, local_rooms)
+			continue
+		var can_restore: bool = _waiting.has(id) and _waiting[id] < capacity
+		if old_projects.get(key) == _projects[key] and not can_restore:
+			var prev_slot: int = old_local_slots[key]
+			_seat_local(key, prev_slot, local_slots, local_occupants, local_rooms)
+	# 2. Restore startup waiting seats, then recently vacated seats.
+	_restore_local(m_leads, _waiting, capacity, true, local_slots, local_occupants, local_rooms, restored_waiting)
+	_restore_local(m_leads, _recent, capacity, false, local_slots, local_occupants, local_rooms, restored_waiting)
+	# 3. Collect remaining waiting reservations for this machine.
+	var m_digest := "" if machine.strip_edges().is_empty() else machine.sha256_text()
+	var reserved := {}
+	var reserved_rooms := {}
+	var waiting_floors := {}
+	var live_ids := {}
+	for id: Variant in _ids.values():
+		live_ids[id] = true
+	for id: Variant in _waiting:
+		if live_ids.has(id):
+			continue
+		var owner_digest: String = _waiting_owners.get(id, "")
+		if (not m_digest.is_empty() and owner_digest == m_digest) \
+			or (owner_digest.is_empty() and _connected.is_empty()):
+			var s: int = _waiting[id]
+			waiting_floors[floori(s / float(DESKS))] = true
+			if s < capacity:
+				reserved[s] = true
+				reserved_rooms[s - s % ROOM] = true
+	# 4. Fill remaining unseated leads into open rooms, remembered rooms, or vacant rooms.
+	_fill_machine_rooms(m_leads, local_slots, local_occupants, local_rooms, reserved, reserved_rooms)
+	# 5. Compact empty local floors so no empty gap floor ever remains.
+	var occupied_floors := {}
+	for s: int in local_slots.values():
+		occupied_floors[floori(s / float(DESKS))] = true
+	var floor_list := occupied_floors.keys()
+	floor_list.sort()
+	var floor_map := {}
+	for i in floor_list.size():
+		floor_map[floor_list[i]] = i
+	for key: String in local_slots.keys():
+		var s: int = local_slots[key]
+		var old_f := floori(s / float(DESKS))
+		var new_f: int = floor_map[old_f]
+		local_slots[key] = new_f * DESKS + (s % DESKS)
+		# If a restored startup seat shifted down only because earlier floors
+		# haven't reported yet, keep its original preference pending.
+		if new_f != old_f and restored_waiting.has(key) and _has_waiting_below(waiting_floors, old_f):
+			var id: Variant = _ids[key]
+			_waiting[id] = restored_waiting[key]
+			if not m_digest.is_empty() and id is String:
+				_waiting_owners[id] = m_digest
+	return {"floors": floor_list.size(), "slots": local_slots}
+
+
+func _has_waiting_below(waiting_floors: Dictionary, floor_index: int) -> bool:
+	for f: int in waiting_floors:
+		if f < floor_index:
+			return true
+	return false
+
+
+func _seat_local(key: String, slot: int, local_slots: Dictionary,
+		local_occupants: Dictionary, local_rooms: Dictionary) -> void:
+	local_slots[key] = slot
+	local_occupants[slot] = key
+	local_rooms[slot - slot % ROOM] = _projects[key]
+
+
+func _restore_local(m_leads: Array, preferences: Dictionary, capacity: int, startup: bool,
+		local_slots: Dictionary, local_occupants: Dictionary, local_rooms: Dictionary,
+		restored_waiting: Dictionary) -> void:
+	for key: String in m_leads:
+		if local_slots.has(key):
+			continue
+		var id: Variant = _ids[key]
+		if not preferences.has(id):
 			continue
 		var slot: int = preferences[id]
 		if slot < capacity or not startup:
 			preferences.erase(id)
-		if slot < capacity and not _occupants.has(slot) and _compatible(slot, _projects[key]):
-			_seat(key, slot)
+			if startup:
+				_waiting_owners.erase(id)
+			else:
+				_recent_owners.erase(id)
+		var room_start := slot - slot % ROOM
+		if slot < capacity and not local_occupants.has(slot) \
+			and local_rooms.get(room_start, _projects[key]) == _projects[key]:
+			_seat_local(key, slot, local_slots, local_occupants, local_rooms)
+			if startup:
+				restored_waiting[key] = slot
 
 
-func _demote_waiting() -> void:
-	if _connected.is_empty():
-		return
-	var live := {}
-	for id: Variant in _ids.values():
-		live[id] = true
-	for id: Variant in _waiting.keys():
-		if live.has(id):
-			continue
-		var slot: int = _waiting[id]
-		var owner: String = _owners.get(1 + floori(slot / float(DESKS)), "")
-		if not owner.is_empty() and _connected.has(owner):
-			_recent[id] = slot
-			_waiting.erase(id)
-
-
-func _trim_stale() -> void:
-	for id: Variant in _recent.keys():
-		if _occupants.has(_recent[id]):
-			_recent.erase(id)
-	if _waiting.size() + _recent.size() <= RECENT_LIMIT:
-		return
-	var stale := _waiting.duplicate()
-	for id: Variant in _ids.values():
-		stale.erase(id)
-	stale.merge(_recent)
-	for id: Variant in stale.keys().slice(0, maxi(0, stale.size() - RECENT_LIMIT)):
-		_waiting.erase(id)
-		_recent.erase(id)
-
-
-func _openings(reserved: Dictionary) -> Dictionary[Array, Array]:
-	var openings: Dictionary[Array, Array] = {}
-	var rooms := _rooms.keys()
-	rooms.sort()
-	for start: int in rooms:
-		var holes: Array = openings.get_or_add(_rooms[start], [])
-		for slot in range(start, start + ROOM):
-			if not _occupants.has(slot) and not reserved.has(slot):
-				holes.append(slot)
-	return openings
-
-
-func _fill_rooms(machines: Array, primary: Dictionary) -> void:
-	var reserved := {}
-	var reserved_rooms := {}
-	var reserved_floors := {}
-	for slot: int in _waiting.values():
-		reserved[slot] = true
-		reserved_rooms[slot - slot % ROOM] = true
-		reserved_floors[1 + floori(slot / float(DESKS))] = true
-	var vacant := {}
-	var next := _allocate_homes(machines, primary, reserved_floors, reserved_rooms, vacant)
-	var openings := _openings(reserved)
+func _fill_machine_rooms(m_leads: Array, local_slots: Dictionary, local_occupants: Dictionary,
+		local_rooms: Dictionary, reserved: Dictionary, reserved_rooms: Dictionary) -> void:
+	var openings := {}
+	var room_keys := local_rooms.keys()
+	room_keys.sort()
+	var max_floor := 0
+	for start: int in room_keys:
+		max_floor = maxi(max_floor, floori(start / float(DESKS)))
+		var holes: Array = openings.get_or_add(local_rooms[start], [])
+		for s in range(start, start + ROOM):
+			if not local_occupants.has(s) and not reserved.has(s):
+				holes.append(s)
 	var open_projects := {}
-	for project: Array in _rooms.values():
+	for project: Array in local_rooms.values():
 		open_projects[project] = true
-	for key in _projects:
-		if _slots.has(key):
+	var vacant_rooms: Array[int] = []
+	for f in range(max_floor + 1):
+		for start in range(f * DESKS, (f + 1) * DESKS, ROOM):
+			if not local_rooms.has(start) and not reserved_rooms.has(start):
+				vacant_rooms.append(start)
+	var next_floor := max_floor + 1
+	for key: String in m_leads:
+		if local_slots.has(key):
 			continue
-		var project := _projects[key]
-		var starts: Array = vacant[project[0]]
-		var start := _take_preferred_room(project, starts, open_projects, reserved_rooms)
+		var project: Array = _projects[key]
+		var start := _take_preferred_room(project, vacant_rooms, open_projects, reserved_rooms)
 		if start < 0:
 			continue
 		open_projects[project] = true
 		var holes: Array = openings.get_or_add(project, [])
 		holes.append_array(range(start, start + ROOM))
-		var slot: int = holes.pop_front()
-		_seat(key, slot)
-	for key in _projects:
-		if _slots.has(key):
+		var first_hole: int = holes.pop_front()
+		_seat_local(key, first_hole, local_slots, local_occupants, local_rooms)
+	for key: String in m_leads:
+		if local_slots.has(key):
 			continue
-		var project := _projects[key]
+		var project: Array = _projects[key]
 		var holes: Array = openings.get_or_add(project, [])
 		if holes.is_empty():
-			var starts: Array = vacant[project[0]]
-			while _owners.has(next):
-				next += 1
-			var earlier_gap: bool = not _connected.has(project[0]) and not reserved_floors.has(next)
-			if starts.is_empty() or (earlier_gap and next * DESKS <= starts[0]):
-				_owners[next] = project[0]
-				starts = range((next - 1) * DESKS, next * DESKS, ROOM) + starts
-				vacant[project[0]] = starts
-			var start := _take_preferred_room(project, starts, open_projects, reserved_rooms)
+			if vacant_rooms.is_empty():
+				for start in range(next_floor * DESKS, (next_floor + 1) * DESKS, ROOM):
+					if not reserved_rooms.has(start):
+						vacant_rooms.append(start)
+				next_floor += 1
+				while vacant_rooms.is_empty():
+					for start in range(next_floor * DESKS, (next_floor + 1) * DESKS, ROOM):
+						if not reserved_rooms.has(start):
+							vacant_rooms.append(start)
+					next_floor += 1
+			var start := _take_preferred_room(project, vacant_rooms, open_projects, reserved_rooms)
 			if start < 0:
-				start = starts.pop_front()
+				start = vacant_rooms.pop_front()
 			open_projects[project] = true
 			holes.append_array(range(start, start + ROOM))
-		var slot: int = holes.pop_front()
-		_seat(key, slot)
+		var next_hole: int = holes.pop_front()
+		_seat_local(key, next_hole, local_slots, local_occupants, local_rooms)
 
 
 func _take_preferred_room(project: Array, starts: Array, open_projects: Dictionary, reserved_rooms: Dictionary) -> int:
@@ -380,74 +535,115 @@ func _take_preferred_room(project: Array, starts: Array, open_projects: Dictiona
 	return preferred
 
 
-func _allocate_homes(machines: Array, primary: Dictionary, reserved_floors: Dictionary,
-		reserved_rooms: Dictionary, vacant: Dictionary) -> int:
-	_owners.sort()
-	for number in _owners:
-		var machine := _owners[number]
-		primary.get_or_add(machine, number)
-		var starts: Array = vacant.get_or_add(machine, [])
-		for start in range((number - 1) * DESKS, number * DESKS, ROOM):
-			if not _rooms.has(start) and not reserved_rooms.has(start):
-				starts.append(start)
-	# Allocate missing homes before overflow. Skip a bounded number of
-	# floors while their saved occupants have yet to report.
-	var next := 1
-	var skipped := 0
-	for machine: String in machines:
-		if primary.has(machine):
-			continue
-		while _owners.has(next) or (reserved_floors.has(next) and skipped < SPARE_FLOORS):
-			if not _owners.has(next):
-				skipped += 1
-			next += 1
-		_owners[next] = machine
-		primary[machine] = next
-		vacant[machine] = range((next - 1) * DESKS, next * DESKS, ROOM)
-	return next
-
-
-func _remember_homes(primary: Dictionary) -> void:
+func _remember_homes() -> void:
 	var active := {}
+	var used_ranks := {}
+	var durable_machines := {}
 	for machine in _connected:
-		active[machine.sha256_text()] = primary[machine]
+		durable_machines[machine] = true
+	for key: String in _ids:
+		if _ids[key] is String:
+			var machine: String = _projects[key][0]
+			if not machine.strip_edges().is_empty():
+				durable_machines[machine] = true
+	for machine: String in durable_machines:
+		if not _ranks.has(machine):
+			continue
+		var rank: int = _ranks[machine]
+		active[machine.sha256_text()] = rank
+		used_ranks[rank] = true
 	for digest: String in _homes:
-		if active.size() >= _connected.size() + RECENT_LIMIT:
+		if active.size() >= durable_machines.size() + RECENT_LIMIT:
 			break
-		if not _owners.has(_homes[digest]):
+		if not used_ranks.has(_homes[digest]):
 			active.get_or_add(digest, _homes[digest])
 	_homes = active
 
 
 func _remember_workspace_rooms() -> void:
 	var active := {}
-	var starts := _rooms.keys()
-	starts.sort()
-	for start: int in starts:
-		var ws_id := _workspace_id(_rooms[start])
+	var by_machine_start: Dictionary = {}
+	for key: String in _local_slots:
+		var local_s: int = _local_slots[key]
+		var start := local_s - local_s % ROOM
+		var project: Array = _projects[key]
+		var ws_id := _workspace_id(project)
 		if ws_id.is_empty():
 			continue
 		var target := start
-		for slot in range(start, start + ROOM):
-			var key: String = _occupants.get(slot, "")
-			if not key.is_empty() and _waiting.has(_ids[key]):
-				var pending: int = _waiting[_ids[key]]
-				target = pending - pending % ROOM
-				break
-		if active.has(ws_id):
-			if _workspace_rooms.get(ws_id, -1) == target:
-				active[ws_id] = target
-		elif active.size() < RECENT_LIMIT:
-			active[ws_id] = target
+		if _waiting.has(_ids[key]):
+			var pending: int = _waiting[_ids[key]]
+			target = pending - pending % ROOM
+		var targets_for_ws: Array = by_machine_start.get_or_add(ws_id, [])
+		targets_for_ws.append(target)
+	var ws_keys := by_machine_start.keys()
+	ws_keys.sort()
+	for ws_id: String in ws_keys:
+		var targets: Array = by_machine_start[ws_id]
+		targets.sort()
+		var chosen: int = targets[0]
+		var previous: int = _workspace_rooms.get(ws_id, -1)
+		if targets.has(previous):
+			chosen = previous
+		if active.size() < RECENT_LIMIT:
+			active[ws_id] = chosen
 	for digest: String in _workspace_rooms:
 		if active.size() >= RECENT_LIMIT:
 			break
 		if active.has(digest):
 			continue
-		var start: int = _workspace_rooms[digest]
-		if not _rooms.has(start):
-			active[digest] = start
+		active[digest] = _workspace_rooms[digest]
 	_workspace_rooms = active
+
+
+func _demote_waiting() -> void:
+	if _connected.is_empty():
+		return
+	var live := {}
+	for id: Variant in _ids.values():
+		live[id] = true
+	var connected_digests := {}
+	for machine in _connected:
+		connected_digests[machine.sha256_text()] = true
+	var all_homes_connected := not _homes.is_empty()
+	for digest: String in _homes:
+		if not connected_digests.has(digest):
+			all_homes_connected = false
+			break
+	for id: Variant in _waiting.keys():
+		if live.has(id):
+			continue
+		var owner_digest: String = _waiting_owners.get(id, "")
+		if connected_digests.has(owner_digest) or (owner_digest.is_empty() and all_homes_connected):
+			_recent[id] = _waiting[id]
+			if not owner_digest.is_empty():
+				_recent_owners[id] = owner_digest
+			_waiting.erase(id)
+			_waiting_owners.erase(id)
+
+
+func _trim_stale() -> void:
+	var occupied_local := {}
+	for key: String in _local_slots:
+		var machine: String = _projects[key][0]
+		var digest := "" if machine.strip_edges().is_empty() else machine.sha256_text()
+		occupied_local[[digest, _local_slots[key]]] = true
+	for id: Variant in _recent.keys():
+		var owner_digest: String = _recent_owners.get(id, "")
+		if _waiting.has(id) or (not owner_digest.is_empty() and occupied_local.has([owner_digest, _recent[id]])):
+			_recent.erase(id)
+			_recent_owners.erase(id)
+	if _waiting.size() + _recent.size() <= RECENT_LIMIT:
+		return
+	var stale := _waiting.duplicate()
+	for id: Variant in _ids.values():
+		stale.erase(id)
+	stale.merge(_recent)
+	for id: Variant in stale.keys().slice(0, maxi(0, stale.size() - RECENT_LIMIT)):
+		_waiting.erase(id)
+		_waiting_owners.erase(id)
+		_recent.erase(id)
+		_recent_owners.erase(id)
 
 
 # Follow each chain once. Only cycle members can represent a loop, never a
@@ -482,13 +678,6 @@ func helpers(lead: String) -> Array[String]:
 	if _helpers.has(lead):
 		group.assign(_helpers[lead])
 	return group
-
-
-func _seat(key: String, slot: int) -> void:
-	_slots[key] = slot
-	_occupants[slot] = key
-	_rooms[slot - slot % ROOM] = _projects[key]
-	_owners[location(key).x] = _projects[key][0]
 
 
 func _slot(floor_number: int, desk_number: int) -> int:

@@ -263,11 +263,19 @@ func _refresh() -> void:
 	if not is_inside_tree():
 		return
 	var agents := _session.mirror.agents
+	var prior_owner := seating.floor_machine(current_floor)
+	var prior_ordinal := seating.floor_ordinal(current_floor)
+	var hire_ordinal := seating.floor_ordinal(_hire.place.x) if _hire else 0
 	var place_requested := _hire.place if _hire else Vector2i.ZERO
 	seating.reconcile(agents, _hire_key(agents) if _hire else "", place_requested, _session.mirror.machines)
-	if _hire and seating.floor_machine(_hire.place.x) != _hire.machine:
-		_hire = null
-	current_floor = mini(current_floor, seating.floor_count)
+	if _hire:
+		var hire_floor := seating.machine_floor(_hire.machine, hire_ordinal)
+		if hire_floor:
+			_hire.place.x = hire_floor
+		else:
+			_hire = null
+	var next_floor := seating.machine_floor(prior_owner, prior_ordinal, true) if not prior_owner.is_empty() else 0
+	current_floor = next_floor if next_floor else mini(current_floor, seating.floor_count)
 	var link := _session.link
 	stale = link.state == SessionState.Link.State.RECONNECTING or link.host_state == "reconnecting" or _session.mirror.needs_snapshot
 	var count := 0

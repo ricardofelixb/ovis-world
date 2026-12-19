@@ -460,15 +460,18 @@ func test_mixed_preferences_keep_compatible_desks_and_reject_cross_floor_hire() 
 		var key := "conv:%s:lead" % pc
 		agents[key] = {"machineId":pc, "workspaceId":"shared"}
 		active[JSON.stringify([[pc, "shared"], key]).sha256_text()] = 6 if pc == "b" else 2
+	agents["conv:a:clash"] = {"machineId":"a", "workspaceId":"other"}
+	active[JSON.stringify([["a", "other"], "conv:a:clash"]).sha256_text()] = 3
 	var file := FileAccess.open(path, FileAccess.WRITE)
 	file.store_string(JSON.stringify({"active":active}))
 	file.close()
 	var seats := Seating.new()
 	seats.configure(path)
 	seats.reconcile(agents)
-	check(seats.occupant(1, 3) == "conv:a:lead" and seats.occupant(2, 1) == "conv:b:lead", "deterministic conflict resolution")
+	check(seats.occupant(1, 4) == "conv:a:clash" and seats.occupant(1, 5) == "conv:a:lead", "deterministic same-machine room conflict resolution")
+	check(seats.occupant(2, 7) == "conv:b:lead", "machine-local desks do not collide across machines")
 	seats.reconcile(agents, "conv:b:lead", Vector2i(1, 12))
-	check(seats.occupant(2, 1) == "conv:b:lead", "receipt cannot claim another machine's empty room")
+	check(seats.occupant(2, 7) == "conv:b:lead", "receipt cannot claim another machine's empty room")
 	DirAccess.remove_absolute(path)
 
 
