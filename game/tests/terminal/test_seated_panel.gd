@@ -55,13 +55,15 @@ func test_open_from_monitor_normal_and_reduced_motion() -> void:
 	check(panel.current_rect().is_equal_approx(mrect), "normal open starts at projected monitor_rect")
 	check(panel.contains_point(dest.get_center()), "clicking destination rect while opening counts as inside")
 	check(not panel.contains_point(Vector2(4, 4)), "clicking dimmed margin while opening counts as outside")
-	panel.advance(0.15)
+	check(is_equal_approx(SeatedPanel.OPEN_SECONDS, 0.16) and is_equal_approx(SeatedPanel.FOLD_SECONDS, 0.14)
+		and is_equal_approx(SeatedPanel.REDUCED_SECONDS, 0.07), "open and fold stay brisk on frequent desk switches")
+	panel.advance(0.08)
 	var mid := panel.current_rect()
 	check(mid.size.x > mrect.size.x and mid.size.x < dest.size.x, "mid-open rect interpolates from monitor to target")
 	# Cubic ease-out at t=0.5 is 1 - 0.5^3 = 0.875 (> linear 0.5).
 	var linear_w := lerpf(mrect.size.x, dest.size.x, 0.5)
 	check(mid.size.x > linear_w, "open uses cubic ease-out")
-	panel.advance(0.20)
+	panel.advance(0.10)
 	check(panel.current_rect().is_equal_approx(dest), "open settles cleanly at target_rect")
 
 	# Fallback when monitor_rect is empty scales in from center.
@@ -81,10 +83,10 @@ func test_open_from_monitor_normal_and_reduced_motion() -> void:
 	panel.open_from_monitor(true)
 	check(panel.current_rect().is_equal_approx(dest), "reduced motion places rect immediately")
 	check(panel.panel_alpha() < 0.1, "reduced motion starts transparent")
-	panel.advance(0.06)
+	panel.advance(0.035)
 	check(panel.panel_alpha() > 0.3 and panel.panel_alpha() < 0.8 and panel.current_rect().is_equal_approx(dest),
 		"reduced motion crossfades alpha without moving rect")
-	panel.advance(0.08)
+	panel.advance(0.05)
 	check(is_equal_approx(panel.panel_alpha(), 1.0), "reduced motion finishes at full opacity")
 	holder.free()
 
@@ -112,10 +114,10 @@ func test_fold_to_monitor_tracks_live_rect_and_cleans_snapshot() -> void:
 	# Simulate camera pulling back while folding.
 	camera.position.z += 1.5
 	var pulled := view.monitor_rect()
-	panel.advance(0.13)
+	panel.advance(0.07)
 	var mid := panel.current_rect()
 	check(mid.size.x < dest.size.x and mid.size.x > pulled.size.x, "fold interpolates toward live monitor_rect")
-	panel.advance(0.20)
+	panel.advance(0.10)
 	check(not panel.visible and not panel.is_folding() and not panel.has_snapshot(),
 		"fold finish hides panel and frees ephemeral snapshot immediately")
 
@@ -128,11 +130,11 @@ func test_fold_to_monitor_tracks_live_rect_and_cleans_snapshot() -> void:
 	panel.capture_snapshot_from_image(fake2)
 	panel.fold_to_monitor(true)
 	view.clear()
-	panel.advance(0.06)
+	panel.advance(0.035)
 	check(panel.visible and panel.is_folding() and panel.current_rect().is_equal_approx(dest),
 		"reduced motion fold does not scale rect")
 	check(panel.panel_alpha() > 0.2 and panel.panel_alpha() < 0.8, "reduced motion fold fades alpha")
-	panel.advance(0.08)
+	panel.advance(0.05)
 	check(not panel.visible and not panel.has_snapshot(), "reduced motion fold hides and frees snapshot")
 
 	# Blur / immediate close clears snapshot and hides with zero animation mid-fold.
@@ -607,4 +609,124 @@ func test_links_hit_testing_hover_reset_click_and_dismiss_precedence() -> void:
 	check(full.handle(click) and opened.size() == 2 and opened[1] == wrapped, "fullscreen plain left-click opens link")
 	full.close()
 	check(full._hovered_link.is_empty() and not full._cursor_is_hand, "fullscreen close resets hover and cursor")
+	holder.free()
+
+
+func test_pending_resize_renders_target_pitch_until_adopted_or_timeout() -> void:
+	var ctx := _setup_panel(Vector2(1920, 1080))
+	var holder: Node3D = ctx.holder
+	var view: View = ctx.view
+	var panel: SeatedPanel = ctx.panel
+	var wanted := panel.desired_grid(24)
+	var area := panel.content_area()
+	var target_cw := minf(area.x / (wanted.x + 2), area.y / (wanted.y * 2))
+
+	# The host's first grid is the old, unresized PTY. Draw it at the requested pitch.
+	_dense_grid(view, 200, 60, 1)
+	panel.open_from_monitor(true)
+	var framing_cw := panel.cell_width
+	panel.set_requested_grid(wanted)
+	check(not is_equal_approx(framing_cw, target_cw), "unresized grid would frame at another pitch: %.2f" % framing_cw)
+	check(is_equal_approx(panel.cell_width, target_cw), "pending resize draws at the terminal_font_size pitch: %.2f vs %.2f"
+		% [panel.cell_width, target_cw])
+	check(panel.window.size.x == floori(area.x / target_cw) - 2 and panel.window.size.y == floori(area.y / (target_cw * 2)),
+		"pending crop spans the requested grid: %s" % panel.window)
+	var center := panel.target_rect().get_center()
+	var inner := panel._inner_rect(panel.target_rect())
+	check(panel.cell_at(center) == Fullscreen.crop_cell_at(view, panel._overlay, target_cw, inner, center),
+		"hit testing uses the pending pitch")
+	_dense_grid(view, wanted.x, wanted.y, 2)
+	check(is_equal_approx(panel.cell_width, target_cw) and panel.window == Rect2i(Vector2i.ZERO, wanted),
+		"adopted grid keeps the same pitch with no jump: %.2f" % panel.cell_width)
+	check(panel._pitch_timer.is_stopped(), "adoption ends the pending lock")
+
+	# A fixed pane never adopts. The lock ends after the timeout and framing resumes.
+	panel.close()
+	_dense_grid(view, 80, 24, 3)
+	panel.open_from_monitor(true)
+	panel.advance(0.2)
+	var fixed_cw := panel.cell_width
+	panel.set_requested_grid(wanted)
+	check(is_equal_approx(panel.cell_width, target_cw) and not panel._pitch_timer.is_stopped(),
+		"fixed pane starts at the requested pitch while the resize may still land")
+	check(panel._pitch_timer.wait_time <= 0.7 and panel._pitch_timer.one_shot, "pending lock has a short fallback")
+	panel._pitch_timer.timeout.emit()
+	check(is_equal_approx(panel.cell_width, fixed_cw) and panel.window == Rect2i(0, 0, 80, 24),
+		"unadopted grid falls back to normal framing: %.2f" % panel.cell_width)
+
+	# Zoom overrides the pending pitch.
+	panel.set_requested_grid(Vector2i.ZERO)
+	panel.set_requested_grid(wanted)
+	var wheel := InputEventMouseButton.new()
+	wheel.pressed = true
+	wheel.ctrl_pressed = true
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	check(panel.handle(wheel) and not is_equal_approx(panel.cell_width, target_cw), "zoom ignores the pending pitch")
+	holder.free()
+
+
+func test_fullscreen_pending_resize_uses_requested_pitch() -> void:
+	var ctx := _setup_panel(Vector2(1920, 1080))
+	var holder: Node3D = ctx.holder
+	var view: View = ctx.view
+	var screen := Fullscreen.new()
+	holder.add_child(screen)
+	screen.setup(view, 18)
+	screen.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	screen.size = Vector2(1920, 1080)
+	_dense_grid(view, 200, 60, 1)
+	screen.toggle()
+	var wanted := screen.desired_grid(16)
+	var area := screen.content_area()
+	var target_cw := minf(area.x / (wanted.x + 2), area.y / (wanted.y * 2))
+	screen.set_requested_grid(wanted)
+	check(is_equal_approx(screen.cell_width, target_cw), "F11 pending resize draws at the requested pitch: %.2f vs %.2f"
+		% [screen.cell_width, target_cw])
+	_dense_grid(view, wanted.x, wanted.y, 2)
+	check(is_equal_approx(screen.cell_width, target_cw), "F11 adopted grid keeps the pitch")
+	screen.close()
+	check(screen._pitch_timer.is_stopped(), "close ends the pending lock")
+	holder.free()
+
+
+func test_fold_draws_frozen_view_texture_without_readback() -> void:
+	var ctx := _setup_panel()
+	var holder: Node3D = ctx.holder
+	var view: View = ctx.view
+	var surface: MeshInstance3D = ctx.surface
+	var panel: SeatedPanel = ctx.panel
+	var idle := StandardMaterial3D.new()
+	surface.material_override = idle
+	view.mount(surface)
+	_dense_grid(view)
+	panel.open_from_monitor(true)
+	panel.advance(0.2)
+	var raster := view.size
+	panel.fold_to_monitor(false)
+	check(panel.is_folding() and panel.has_snapshot() and panel._fold_snapshot == null,
+		"fold keeps the live GPU texture instead of an ImageTexture copy")
+	check(view.is_fold_frozen() and view.render_target_update_mode == SubViewport.UPDATE_DISABLED, "fold freezes the view")
+	view.clear()
+	check(surface.material_override == idle, "depart restores the idle monitor during the fold")
+	check(view.size == raster and panel.has_snapshot(), "frozen raster survives depart until the fold ends")
+	panel.advance(0.2)
+	check(not panel.visible and not panel.has_snapshot() and not view.is_fold_frozen() and view.size == Vector2i(2, 2),
+		"fold end releases the frozen raster")
+
+	# A new grid mid-fold takes the view back and ends the fold at once.
+	_dense_grid(view, 200, 120, 2)
+	panel.open_from_monitor(true)
+	panel.advance(0.2)
+	panel.fold_to_monitor(false)
+	_dense_grid(view, 120, 40, 3)
+	check(not panel.visible and not panel.is_folding() and not view.is_fold_frozen()
+		and view.render_target_update_mode == SubViewport.UPDATE_ONCE, "new focus content ends the fold")
+
+	# Blur mid-fold releases the freeze too.
+	panel.open_from_monitor(true)
+	panel.advance(0.2)
+	panel.fold_to_monitor(true)
+	view.clear()
+	panel.suspend(true)
+	check(not panel.visible and not view.is_fold_frozen() and view.size == Vector2i(2, 2), "blur mid-fold releases the freeze")
 	holder.free()
