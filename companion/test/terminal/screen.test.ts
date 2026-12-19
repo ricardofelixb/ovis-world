@@ -56,7 +56,7 @@ test("Ghostty resolves split VT, colours, wide graphemes, cursor-only moves and 
   await Bun.sleep(55);
   expect(frames[2]).toMatchObject({ type: "desk.terminal.rows", cursor: { x: 0, y: 0 } });
   screen.geometry(100, 40);
-  await Bun.sleep(55);
+  await Bun.sleep(480);
   expect(frames[3]).toMatchObject({ type: "desk.terminal.grid", cols: 100, rows: 40 });
   screen.clear();
 });
@@ -76,7 +76,7 @@ test("a geometry resize coalesces an immediate SIGWINCH repaint into the first r
     await Bun.sleep(10);
     expect(frames).toBeEmpty();
     screen.parse("\x1b[2J\x1b[H" + "W".repeat(150));
-    await Bun.sleep(40);
+    await Bun.sleep(70);
     expect(frames).toHaveLength(1);
     const grid = frames[0];
     assert(grid?.type === "desk.terminal.grid");
@@ -84,6 +84,39 @@ test("a geometry resize coalesces an immediate SIGWINCH repaint into the first r
     expect(grid.rows).toBe(48);
     const row0 = decodeRow(160, grid.runs[0]!).map(c => c.text || " ").join("").trimEnd();
     expect(row0).toBe("W".repeat(150));
+  } finally {
+    screen.clear();
+  }
+});
+
+test("post-resize replay dump is held until the TUI's delayed live SIGWINCH redraw lands", async () => {
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("desk", m => frames.push(m));
+  try {
+    screen.geometry(80, 24);
+    screen.parse("narrow prompt", true);
+    await Bun.sleep(55);
+    expect(frames).toHaveLength(1);
+    frames.length = 0;
+
+    // Host sends pane-geometry(160, 48) followed immediately by herdr's stale replay:true dump.
+    screen.geometry(160, 48);
+    await Bun.sleep(5);
+    screen.parse("\x1b[2J\x1b[H" + "N".repeat(75), true);
+    // Still waiting for the TUI's live SIGWINCH redraw 160 ms later: must not flush stale replay.
+    await Bun.sleep(160);
+    expect(frames).toBeEmpty();
+
+    // TUI finishes SIGWINCH layout and emits live (!replay) wide redraw.
+    screen.parse("\x1b[2J\x1b[H" + "L".repeat(150), false);
+    await Bun.sleep(75);
+    expect(frames).toHaveLength(1);
+    const grid = frames[0];
+    assert(grid?.type === "desk.terminal.grid");
+    expect(grid.cols).toBe(160);
+    expect(grid.rows).toBe(48);
+    const row0 = decodeRow(160, grid.runs[0]!).map(c => c.text || " ").join("").trimEnd();
+    expect(row0).toBe("L".repeat(150));
   } finally {
     screen.clear();
   }
@@ -102,10 +135,10 @@ test("early control bytes after geometry resize do not shorten the wait before t
     screen.geometry(160, 48);
     await Bun.sleep(5);
     screen.parse("\x1b[?25l");
-    await Bun.sleep(26);
+    await Bun.sleep(80);
     expect(frames).toBeEmpty();
     screen.parse("\x1b[2J\x1b[H" + "R".repeat(150) + "\x1b[?25h");
-    await Bun.sleep(35);
+    await Bun.sleep(75);
     expect(frames).toHaveLength(1);
     const grid = frames[0];
     assert(grid?.type === "desk.terminal.grid");

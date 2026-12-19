@@ -13,9 +13,16 @@ const codes = "BACKQUOTE DIGIT_1 DIGIT_2 DIGIT_3 DIGIT_4 DIGIT_5 DIGIT_6 DIGIT_7
 const BLANK_SPLIT = 8;
 const INTERACTIVE_MAX_ROWS = 4;
 const INTERACTIVE_MAX_BYTES = 1024;
-const RESIZE_WAIT_MS = 40;
-const RESIZE_SETTLE_MS = 16;
-const RESIZE_MAX_WAIT_MS = 100;
+const RESIZE_FLOOR_MS = 40;
+const RESIZE_NO_REDRAW_MS = 450;
+const RESIZE_SETTLE_MS = 45;
+const RESIZE_MAX_WAIT_MS = 800;
+const ANSI_ESCAPE_RE = /\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\-_])/g;
+const CONTROL_CHARS_RE = /[\x00-\x1f\x7f]/g;
+
+function hasVisibleText(data: string): boolean {
+  return data.replace(ANSI_ESCAPE_RE, "").replace(CONTROL_CHARS_RE, "").trim().length > 0;
+}
 const MAX_URL_LENGTH = 2048;
 const URL_RE = /https?:\/\/[^\s<>\u0000-\u001f\u007f-\u009f]+/gi;
 const UNSAFE_URL_CHARS_RE = /[\s\u0000-\u001f\u007f-\u009f]/;
@@ -300,7 +307,9 @@ export class TerminalScreen {
   private waiting?: ReturnType<typeof setTimeout>;
   onFirstGrid?: () => void;
   private next = 0;
+  private resizeFloor = 0;
   private resizeDeadline = 0;
+  private resizeSawLive = false;
   private pendingBytes = 0;
   private wasBlocked = false;
   private lastMouse = false;
@@ -321,8 +330,10 @@ export class TerminalScreen {
       if (!this.waiting) {
         if (resized) {
           const now = performance.now();
+          this.resizeFloor = now + RESIZE_FLOOR_MS;
           this.resizeDeadline = now + RESIZE_MAX_WAIT_MS;
-          this.next = Math.max(this.next, now + RESIZE_WAIT_MS);
+          this.resizeSawLive = false;
+          this.next = Math.max(this.next, now + RESIZE_NO_REDRAW_MS);
           clearTimeout(this.timer);
           this.timer = undefined;
         }
@@ -358,16 +369,19 @@ export class TerminalScreen {
     this.full = true;
   }
 
-  parse(data: string) {
+  parse(data: string, replay = false) {
     const encoded = this.encoder.encode(data);
     this.pendingBytes += encoded.length;
     this.engine!.write(encoded);
-    if (this.full && this.resizeDeadline > 0) {
-      const settled = Math.min(performance.now() + RESIZE_SETTLE_MS, this.resizeDeadline);
-      if (settled > this.next) {
-        this.next = settled;
-        clearTimeout(this.timer);
-        this.timer = undefined;
+    if (this.full && this.resizeDeadline > 0 && !replay) {
+      if (this.resizeSawLive || hasVisibleText(data)) {
+        const settled = Math.min(Math.max(performance.now() + RESIZE_SETTLE_MS, this.resizeFloor), this.resizeDeadline);
+        if (!this.resizeSawLive || settled > this.next) {
+          this.resizeSawLive = true;
+          this.next = settled;
+          clearTimeout(this.timer);
+          this.timer = undefined;
+        }
       }
     }
     this.schedule();
@@ -429,7 +443,9 @@ export class TerminalScreen {
     clearTimeout(this.timer);
     this.cols = 0;
     this.next = 0;
+    this.resizeFloor = 0;
     this.resizeDeadline = 0;
+    this.resizeSawLive = false;
     this.pendingBytes = 0;
     this.wasBlocked = false;
     this.lastMouse = false;
@@ -500,7 +516,9 @@ export class TerminalScreen {
       this.lastAlternate = alternate;
       const header = { agent_key, seq: ++this.seq, cursor: engine.cursorState(), defaults: this.defaults, mouse, alternate };
       this.next = performance.now() + 1000 / 30;
+      this.resizeFloor = 0;
       this.resizeDeadline = 0;
+      this.resizeSawLive = false;
       this.send({ ...header, type: "desk.terminal.grid", cols, rows, runs: grid,
         ...(this.fixed ? { fixed: true } : {}), ...(hasLinks ? { links: gridLinks } : {}) });
       this.full = false;
