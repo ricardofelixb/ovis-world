@@ -10,7 +10,7 @@ async function until(done: () => boolean) {
   expect(done()).toBeTrue();
 }
 
-for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch", "helper"]) {
+for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "upstream-no-speech", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch", "helper"]) {
   test(`${scenario}: authenticated native input and terminal-bound voice`, async () => {
     const turns: unknown[] = [];
     let cancelled = false;
@@ -19,7 +19,8 @@ for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "send-er
       { at_ms: 0, roster: [{ ...finished, parent_pane_id: "missing" }] },
       { at_ms: 1, roster: [{ ...finished, finish_id: 8 }] },
       { at_ms: 2, roster: [{ ...finished, conversation: "replacement", finish_id: 9 }] },
-    ] } : scenario.startsWith("speech-interrupt") ? "session-switch" : scenario, {
+    ] } : scenario.startsWith("speech-interrupt") || scenario === "upstream-no-speech" ? "session-switch" : scenario, {
+      speech: scenario !== "upstream-no-speech",
       manualReceipt: scenario === "send-errors" || scenario === "speech-interrupt-pending",
       conversation: () => ({ source: "codex-transcript", history_id: "orbit", turns }),
       async speak() {
@@ -175,7 +176,21 @@ for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "send-er
         fake.emit({ type: "input-result", pane_id: "p1", id: enter.id!, ok: false });
         expect(await waitFor("terminal.state")).toMatchObject({ ready: false });
         expect(writes()).toHaveLength(2);
-        expect(fake.log.requests.some(r => r.includes("/api/speech"))).toBeFalse();
+        expect(fake.log.requests.some(r => r.startsWith("POST /api/speech"))).toBeFalse();
+      } else if (scenario === "upstream-no-speech") {
+        expect(row!.capabilities.speak).toBeFalse();
+        key("", "Sky?");
+        await until(() => writes().length === 1);
+        await Bun.sleep(25);
+        key("Enter", "", false, true);
+        await until(() => writes().length === 2);
+        turns.push({ role: "user", ts: "1", parts: [{ kind: "text", text: "Sky?" }] },
+          { role: "assistant", ts: "2", parts: [{ kind: "text", text: "First. Second." }] });
+        await Bun.sleep(300);
+        expect(fake.log.requests.some(r => r.startsWith("POST /api/speech"))).toBeFalse();
+        expect(messages.filter(f => f.type === "voice.reply.text" || f.type === "speech.chunk")).toBeEmpty();
+        expect(JSON.stringify(messages)).not.toContain("Voice unavailable");
+        expect(writes()).toHaveLength(2);
       } else {
         key("", "Sky?");
         await until(() => fake.log.requests.some(r => r.includes("/api/pane/conversation")));
@@ -206,7 +221,7 @@ for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "send-er
           send("speech.stop", { agent_key });
           await until(() => cancelled);
         }
-        expect(fake.log.requests.filter(r => r.includes("/api/speech"))).toHaveLength(pending ? 0 : 1);
+        expect(fake.log.requests.filter(r => r.startsWith("POST /api/speech"))).toHaveLength(pending ? 0 : 1);
         expect(writes()).toHaveLength(2);
         expect(messages.filter(f => f.type === "voice.reply.text")).toBeEmpty();
       }

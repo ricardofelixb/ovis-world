@@ -6,12 +6,12 @@ import { machine, row } from "../model/roster";
 import { startFakeOvis } from "../fake-ovis";
 import { speech } from "../fake-ovis/voice";
 
-function project(change: Partial<RosterRow>) {
-  return Object.values(reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [machine([row(change)])] }).model.agents)[0];
+function project(change: Partial<RosterRow>, speechReachable = true) {
+  return Object.values(reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [{ ...machine([row(change)]), speechReachable }] }).model.agents)[0];
 }
 const turn = (role: string, text: string, ts: string) => ({ role, ts, parts: [{ kind: "text", text }] });
 
-async function fixture(stream: boolean, unavailable = false, kind = stream ? "codex" : "pi") {
+async function fixture(stream: boolean, unavailable: boolean | number = false, kind = stream ? "codex" : "pi", speechReachable = true) {
   const owner = new AbortController();
   const turns = [turn("user", "Sky?", "1"), turn("assistant", "Old reply.", "2")];
   const captions: Record<string, unknown>[] = [], packets: Buffer[] = [], requests: string[] = [];
@@ -21,12 +21,13 @@ async function fixture(stream: boolean, unavailable = false, kind = stream ? "co
       const { text, voice } = await request.json() as { text: string; voice: string };
       requests.push(text);
       expect(voice).toBe(stream ? "george" : "alba");
+      if (typeof unavailable === "number") return new Response(null, { status: unavailable });
       return unavailable ? new Response(null, { status: 503 }) : speech();
     },
   });
   const transport = createHttpTransport({ url: fake.url });
   const session = createNativeClient({ transport }, "local").sessions.get("p1");
-  const agent = project({ agent: kind })!;
+  const agent = project({ agent: kind }, speechReachable)!;
   const before = await session.read({ prompts: 2 });
   const begin = (evidence = true) => followReply(session, transport, {
     agent, input_id: "one", signal: owner.signal, speak: true,
@@ -127,5 +128,25 @@ test("no reply capability for helpers, work runners or agents without a reader",
     const capabilities = project(change)?.capabilities;
     expect(capabilities?.reply_stream).toBeFalsy();
     expect(capabilities?.reply_final).toBeFalsy();
+  }
+});
+
+test("hosts without speech capability never request POST /api/speech or emit captions", async () => {
+  await using f = await fixture(false, false, "pi", false);
+  f.turns.push(turn("user", "Sky?", "3"), turn("assistant", "Blue. Clear.", "4"));
+  await f.begin();
+  expect(f.requests).toBeEmpty();
+  expect(f.captions).toBeEmpty();
+  expect(f.packets).toBeEmpty();
+});
+
+test("unexpected 404 or 501 from /api/speech aborts silently without a Voice unavailable banner", async () => {
+  for (const status of [404, 501]) {
+    await using f = await fixture(false, status, "pi", true);
+    f.turns.push(turn("user", "Sky?", "3"), turn("assistant", "Blue. Clear.", "4"));
+    await f.begin();
+    expect(f.requests).toEqual(["Blue."]);
+    expect(f.captions).toBeEmpty();
+    expect(f.packets).toBeEmpty();
   }
 });

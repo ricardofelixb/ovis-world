@@ -1,4 +1,4 @@
-import { syntheticWorkspace } from "@ovis/hc/snapshot";
+import { syntheticWorkspace } from "./extensions/fork";
 import type { AgentKind } from "@ovis/protocol/agents";
 import type { DirectoryListing } from "@ovis/protocol/directories";
 import { MAX_LABEL_CHARS } from "@ovis/protocol/labels";

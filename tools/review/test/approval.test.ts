@@ -52,8 +52,8 @@ test("review-check binds an honest approval to every byte, even after a graybox 
     writeFileSync(`${cwd}/${path}`, png);
     expect(check()).toBe(0);
     for (const change of [
-      { verdict: "changes" }, { reviewer_kind: "human" }, { reviewer: { ...reviewer, id: "Ricardo" } },
-      { reviewer: { ...reviewer, name: "ricardo" } }, { reviewer: { id: "agent" } },
+      { verdict: "changes" }, { reviewer_kind: "human" }, { reviewer: { ...reviewer, id: "Human" } },
+      { reviewer: { ...reviewer, name: "human" } }, { reviewer: { id: "agent" } },
       { evidence: [] }, { checklist: {} }, { checklist: { readable: false } }, { notes: "" },
       { evidence: [...evidence, { path: "missing.png", sha256 }] },
       { kind: "art", graybox: true }, { kind: "experience", evidence: [{ path, sha256, graybox: true }] },

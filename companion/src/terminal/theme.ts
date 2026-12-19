@@ -3,8 +3,40 @@ import { homedir } from "node:os";
 import { isDeepStrictEqual } from "node:util";
 import { join } from "node:path";
 import type { newEngine } from "../ovis/ghostty";
-import { MAX_OMARCHY_THEME_BYTES, omarchyTheme, type OmarchyTheme } from "../ovis/protocol";
 import { configDirectory } from "../platform/config";
+
+export const OMARCHY_COLOR_KEYS = [
+  "background", "dark_background", "foreground", "bright_foreground", "accent", "selection", "muted",
+  "red", "yellow", "green", "cyan", "blue", "magenta",
+  "bright_red", "bright_yellow", "bright_green", "bright_cyan", "bright_blue", "bright_magenta",
+] as const;
+
+export type OmarchyColorKey = (typeof OMARCHY_COLOR_KEYS)[number];
+
+export interface OmarchyTheme {
+  name: string;
+  mode: "dark" | "light";
+  colors: Record<OmarchyColorKey, string>;
+}
+
+/** The largest colors.toml accepted: Omarchy themes are under 1 KB. */
+export const MAX_OMARCHY_THEME_BYTES = 16 * 1024;
+
+const HEX = /^#[0-9a-f]{6}$/i;
+
+/** Parse a colors.toml mapping into a validated OmarchyTheme, or null if any color is missing or malformed. */
+export function omarchyTheme(raw: unknown, name: unknown): OmarchyTheme | null {
+  if (typeof raw !== "object" || raw === null) return null;
+  const record = raw as Record<string, unknown>;
+  const colors = {} as Record<OmarchyColorKey, string>;
+  for (const key of OMARCHY_COLOR_KEYS) {
+    const value = record[key];
+    if (typeof value !== "string" || !HEX.test(value)) return null;
+    colors[key] = value.toLowerCase();
+  }
+  const label = typeof name === "string" ? name.trim().slice(0, 64) : "";
+  return { name: label, mode: record["mode"] === "light" ? "light" : "dark", colors };
+}
 
 type ThemeCache = { mtimeMs: number; ctimeMs: number; size: number; ino: number; colors: OmarchyTheme["colors"] | undefined };
 
@@ -64,7 +96,7 @@ function rgb(hex: string) {
 }
 
 export function applyTheme(engine: ReturnType<typeof newEngine>, c: OmarchyTheme["colors"]) {
-  // Match the fork's omarchyTheme terminal mapping; Ghostty owns indices 16–255.
+  // Map Omarchy theme colors to ANSI indices 0–15; Ghostty owns indices 16–255.
   const ansi = [c.background, c.red, c.green, c.yellow, c.blue, c.magenta, c.cyan, c.foreground,
     c.muted, c.bright_red, c.bright_green, c.bright_yellow, c.bright_blue, c.bright_magenta, c.bright_cyan, c.bright_foreground];
   engine.setColors({ foreground: rgb(c.foreground), background: rgb(c.background), cursor: rgb(c.bright_foreground),

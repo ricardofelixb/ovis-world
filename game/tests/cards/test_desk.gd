@@ -15,7 +15,7 @@ var peer := Peer.new()
 var session := SessionState.new()
 var desk := Desk.new()
 var row := {"machineId":"m", "terminalId":"t", "paneId":"p", "agentKind":"pi", "freshness":"live",
-	"target":{"binding":"one"}, "capabilities":{"send":true, "dictate":true}}
+	"target":{"binding":"one"}, "capabilities":{"send":true, "dictate":true, "speak":true}}
 
 
 func _seat() -> void:
@@ -149,6 +149,11 @@ func test_only_plain_submit_arms_replies_and_new_input_interrupts() -> void:
 	session.comfort.values.speak_replies = false
 	_key(KEY_ENTER)
 	check(str(peer.frames[-1].speak) == "false" and turns[-1] == "stop", "respect mute")
+	session.comfort.values.speak_replies = true
+	row.capabilities.speak = false
+	turns.clear()
+	_key(KEY_ENTER)
+	check(str(peer.frames[-1].speak) == "false" and turns == ["stop"], "hosts without speech never request spoken replies")
 	session.free()
 
 

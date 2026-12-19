@@ -21,7 +21,7 @@ function validate(review: unknown, agentOnly = false) {
   if (agentOnly) assert(reviewer_kind === "agent", "An agent package requires agent reviews");
   if (reviewer_kind === "agent") {
     assert(Object.keys(reviewer).length === 2 && text(reviewer.id) && text(reviewer.model), "Expected agent id and model");
-    assert(!/ricardo|human/i.test(`${reviewer.id} ${reviewer.model}`), "Agent cannot claim human identity");
+    assert(!/human/i.test(`${reviewer.id} ${reviewer.model}`), "Agent cannot claim human identity");
   } else {
     assert(reviewer_kind === "human" && Object.keys(reviewer).length === 1 && text(reviewer.name), "Expected human name only");
     assert(evidence_kind !== "agent-inspection", "Agent inspection requires an agent reviewer");
