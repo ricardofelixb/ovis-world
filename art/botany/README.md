@@ -7,7 +7,7 @@ Instance `res://decor/botany/olive.tscn` or `res://decor/botany/monstera.tscn` w
 | Olive | 2.343 m | 1.79 × 1.66 m | 0.49 m | 65,820 |
 | Monstera | 1.152 m | 1.23 × 1.05 m | 0.36 m | 57,170 |
 
-Each plant uses one indexed, opaque surface with double-sided shadows. Copies share the baked mesh. Both species share `botany.tres`. The shader reads finish IDs from vertex alpha and builds grain, veins and roughness from UVs. Splits and holes are geometry, including in shadow passes. Budget the full triangle count per visible plant and shadow pass. There are no LODs, runtime scripts or texture files.
+Each plant uses one indexed, opaque surface with double-sided shadows and generated mesh LODs. Copies share the baked mesh. Both species share `botany.tres`. The shader reads finish IDs from vertex alpha and builds grain, veins and roughness from UVs. Splits and holes are geometry, including in shadow passes. There are no runtime scripts or texture files.
 
 Only rebake after editing the geometry. From the repository root with Godot 4.8:
 

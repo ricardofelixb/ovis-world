@@ -27,9 +27,11 @@ func _initialize() -> void:
 		surface.generate_normals()
 		surface.generate_tangents()
 		surface.optimize_indices_for_cache()
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, surface.commit_to_arrays(),
-			[], {}, Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES)
+		var importer := ImporterMesh.new()
+		importer.add_surface(Mesh.PRIMITIVE_TRIANGLES, surface.commit_to_arrays(),
+			[], {}, null, "", Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES)
+		importer.generate_lods(deg_to_rad(25.0), deg_to_rad(60.0), [])
+		var mesh := importer.get_mesh()
 		print(species, ": ", mesh.surface_get_array_len(0), " vertices, ",
 			mesh.surface_get_array_index_len(0) / 3, " triangles, ", mesh.get_aabb())
 		if ResourceSaver.save(mesh, "res://decor/botany/%s.res" % species, ResourceSaver.FLAG_COMPRESS) != OK:
