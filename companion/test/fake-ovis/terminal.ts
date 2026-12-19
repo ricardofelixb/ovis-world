@@ -4,9 +4,23 @@ import type { ClientMessage, ServerMessage } from "../../src/ovis/protocol";
 export class Terminal {
   private generation = 0;
   private streams = new Map<string, { id: string; sent: number; acked: number }>();
+  private sizes = new Map<string, { cols: number; rows: number }>();
+  private initial: { cols: number; rows: number };
+  private fixed: boolean;
   observe = false;
 
-  constructor(private send: (frame: ServerMessage) => void, private close: () => void, private silentAttach = false) {}
+  constructor(private send: (frame: ServerMessage) => void, private close: () => void, private silentAttach = false,
+    geometry?: { cols: number; rows: number; fixed?: boolean }) {
+    this.initial = { cols: geometry?.cols ?? 80, rows: geometry?.rows ?? 24 };
+    this.fixed = Boolean(geometry?.fixed);
+  }
+
+  private geometryFrame(pane_id: string): ServerMessage {
+    const size = this.sizes.get(pane_id) ?? this.initial;
+    return this.fixed
+      ? { type: "pane-geometry", pane_id, cols: size.cols, rows: size.rows, fixed: true }
+      : { type: "pane-geometry", pane_id, cols: size.cols, rows: size.rows };
+  }
 
   output(pane_id: string, data: string) {
     const stream = this.streams.get(pane_id);
@@ -31,13 +45,13 @@ export class Terminal {
       case "attach": {
         const pane_id = frame.pane_id;
         if (this.streams.has(pane_id)) {
-          this.send({ type: "pane-geometry", pane_id, cols: 80, rows: 24 });
+          this.send(this.geometryFrame(pane_id));
           this.send({ type: "input-ready", pane_id });
           break;
         }
         const id = frame.flow_control === "ack" ? String(++this.generation) : "";
         this.streams.set(pane_id, { id, sent: 0, acked: 0 });
-        this.send({ type: "pane-geometry", pane_id, cols: 80, rows: 24 });
+        this.send(this.geometryFrame(pane_id));
         if (!this.silentAttach) this.output(pane_id, "Observatory ready\r\n");
         this.send({ type: "input-ready", pane_id });
         break;
@@ -58,7 +72,23 @@ export class Terminal {
           this.send({ type: frame.type === "insert" ? "insert-result" : "input-result", id: frame.id, pane_id: frame.pane_id, ok: true });
         }
         break;
-      case "resize": case "submit":
+      case "resize":
+        if (this.observe) {
+          this.send({ type: "error", code: "read_only", message: "Observer cannot write" });
+        } else if (this.streams.has(frame.pane_id) && !this.fixed &&
+          Number.isSafeInteger(frame.cols) && frame.cols > 0 && Number.isSafeInteger(frame.rows) && frame.rows > 0) {
+          this.sizes.set(frame.pane_id, { cols: frame.cols, rows: frame.rows });
+          this.send(this.geometryFrame(frame.pane_id));
+        }
+        break;
+      case "release-size":
+        if (this.observe) {
+          this.send({ type: "error", code: "read_only", message: "Observer cannot write" });
+        } else if (this.streams.has(frame.pane_id) && !this.fixed && this.sizes.delete(frame.pane_id)) {
+          this.send(this.geometryFrame(frame.pane_id));
+        }
+        break;
+      case "submit":
         if (this.observe) this.send({ type: "error", code: "read_only", message: "Observer cannot write" });
     }
   }

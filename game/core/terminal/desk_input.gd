@@ -11,11 +11,13 @@ const NAMED := {KEY_ENTER:"Enter", KEY_KP_ENTER:"Enter", KEY_TAB:"Tab", KEY_BACK
 	KEY_DELETE:"Delete", KEY_INSERT:"Insert", KEY_HOME:"Home", KEY_END:"End", KEY_LEFT:"Left",
 	KEY_RIGHT:"Right", KEY_UP:"Up", KEY_DOWN:"Down", KEY_PAGEUP:"PageUp", KEY_PAGEDOWN:"PageDown"}
 const READ_ONLY := "Terminal is read-only"
+const RESIZE_DEBOUNCE := 0.1
 var mic := preload("res://core/voice/mic.gd").new()
 var notice := Label.new()
 var seated_panel := preload("seated_panel.gd").new()
 var screen := preload("fullscreen.gd").new()
 var _timer := Timer.new()
+var _resize_timer := Timer.new()
 var _session: SessionState
 var _owner := ""
 var _identity: Array = []
@@ -27,18 +29,23 @@ var _button := -1
 var _focused := true
 var _seated_mode := false
 var _folding_depart := false
+var _font_size := 16
+var _last_sent_size := Vector2i.ZERO
 
 
 func setup(session: SessionState) -> void:
 	_session = session
+	_font_size = _session.comfort.number("terminal_font_size")
 	add_child(seated_panel)
 	seated_panel.scroll.connect(_scroll)
 	seated_panel.dismiss_requested.connect(dismiss_requested.emit)
 	seated_panel.visibility_changed.connect(_sync_monitor_obscured)
+	seated_panel.resized.connect(_on_surface_resized)
 	seated_panel.setup(_session.terminal_view, _session.comfort.number("caption_size"))
 	add_child(screen)
 	screen.scroll.connect(_scroll)
 	screen.visibility_changed.connect(_sync_monitor_obscured)
+	screen.resized.connect(_on_surface_resized)
 	screen.setup(_session.terminal_view, _session.comfort.number("caption_size"))
 	add_child(notice)
 	notice.hide()
@@ -51,6 +58,9 @@ func setup(session: SessionState) -> void:
 	add_child(_timer)
 	_timer.one_shot = true
 	_timer.timeout.connect(notice.hide)
+	add_child(_resize_timer)
+	_resize_timer.one_shot = true
+	_resize_timer.timeout.connect(_flush_resize)
 	var glyph := Label.new()
 	add_child(glyph)
 	glyph.text = "●  Listening   ·   Esc cancel"
@@ -76,6 +86,7 @@ func setup(session: SessionState) -> void:
 	session.link.received.connect(_receive)
 	session.link.state_changed.connect(_validate)
 	session.mirror.changed.connect(_validate)
+	session.comfort.changed.connect(_on_comfort_changed)
 
 
 func _hint(text: String) -> void:
@@ -123,6 +134,7 @@ func open_seated(reduced_motion: bool) -> void:
 	seated_panel.set_yielded(screen.visible)
 	seated_panel.open_from_monitor(reduced_motion)
 	_sync_monitor_obscured()
+	_request_resize(true)
 
 
 func fold_seated(reduced_motion: bool) -> void:
@@ -167,6 +179,10 @@ func close() -> void:
 
 
 func _release_session() -> void:
+	_resize_timer.stop()
+	_last_sent_size = Vector2i.ZERO
+	seated_panel.set_requested_grid(Vector2i.ZERO)
+	screen.set_requested_grid(Vector2i.ZERO)
 	screen.close()
 	notice.hide()
 	var key := _owner
@@ -178,6 +194,64 @@ func _release_session() -> void:
 		input_started.emit()
 	if not key.is_empty() and _session.link.state == SessionState.Link.State.READY:
 		_session.link.send({"v":1, "type":"terminal.end", "agent_key":key})
+
+
+func _active_target_grid() -> Vector2i:
+	if not _session:
+		return Vector2i.ZERO
+	var font_size := _session.comfort.number("terminal_font_size")
+	if screen.visible:
+		return screen.desired_grid(font_size)
+	if seated_panel.is_active():
+		return seated_panel.desired_grid(font_size)
+	return Vector2i.ZERO
+
+
+func _can_resize() -> bool:
+	return not _owner.is_empty() and not _id.is_empty() \
+		and _owner == _session.focused_agent_key and not _target().is_empty()
+
+
+func _request_resize(immediate := false) -> void:
+	if not _can_resize():
+		return
+	if immediate:
+		_flush_resize()
+	else:
+		_resize_timer.start(RESIZE_DEBOUNCE)
+
+
+func _flush_resize() -> void:
+	_resize_timer.stop()
+	if not _can_resize():
+		return
+	var target := _active_target_grid()
+	if target == Vector2i.ZERO:
+		return
+	if screen.visible:
+		screen.set_requested_grid(target)
+	elif seated_panel.is_active():
+		seated_panel.set_requested_grid(target)
+	if target == _last_sent_size:
+		return
+	_last_sent_size = target
+	_session.link.send({"v":1, "type":"terminal.resize", "agent_key":_owner, "cols":target.x, "rows":target.y})
+
+
+func _on_surface_resized() -> void:
+	_request_resize(false)
+
+
+func _on_comfort_changed() -> void:
+	if not _session:
+		return
+	var next_size := _session.comfort.number("terminal_font_size")
+	if next_size == _font_size:
+		return
+	_font_size = next_size
+	seated_panel.refresh()
+	screen.refresh()
+	_request_resize(true)
 
 
 func _approval() -> bool:
@@ -239,6 +313,7 @@ func _receive(frame: Dictionary) -> void:
 		elif _id.is_empty():
 			_id = frame.input_id
 			notice.hide()
+			_request_resize(true)
 
 
 func _scroll(lines: int) -> void:
@@ -334,6 +409,7 @@ func handle(event: InputEvent) -> bool:
 		seated_panel.set_yielded(false)
 		screen.toggle()
 		notice.hide()
+		_request_resize(false)
 		return true
 	var wheel := event as InputEventMouseButton
 	if wheel and wheel.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] \
@@ -395,6 +471,7 @@ func handle(event: InputEvent) -> bool:
 		elif not key.echo:
 			screen.toggle()
 			seated_panel.set_yielded(screen.visible)
+			_request_resize(false)
 		return true
 	if _id.is_empty():
 		if _owner.is_empty() and not key.echo and not key.get_modifiers_mask() and (code in [KEY_ENTER, KEY_KP_ENTER] or key.is_action("activate")):

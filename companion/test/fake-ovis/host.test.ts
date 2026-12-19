@@ -80,7 +80,7 @@ test("observers adopt existing geometry, ACK only their stream and detach", asyn
     const first = await next();
     expect(first.flow.offset).toBe(Buffer.byteLength(first.data));
     expect(await next()).toMatchObject({ type: "input-ready", pane_id });
-    for (const type of ["resize", "keys", "input", "insert"]) {
+    for (const type of ["resize", "release-size", "keys", "input", "insert"]) {
       send({ type, pane_id, cols: 1, rows: 2, keys: ["Enter"], text: "no" });
       expect(await next()).toMatchObject({ type: "error", code: "read_only" });
     }
@@ -110,5 +110,43 @@ test("observers adopt existing geometry, ACK only their stream and detach", asyn
     expect(await closed).toBe(4008);
   } finally {
     await host.close();
+  }
+});
+
+test("interact connections resize non-fixed panes, restore on release-size, and leave fixed panes unchanged", async () => {
+  const pane_id = "p1";
+  const scenario = { runtime: "hc" as const, steps: [{ at_ms: 0, roster: [{ pane: pane_id, conversation: "orbit", status: "idle" as const }] }] };
+  const host = await startFakeOvis(scenario, { geometry: { cols: 80, rows: 24 } });
+  try {
+    const { send, next } = await open(host.url);
+    send({ type: "role", mode: "interact" });
+    expect(await next()).toEqual({ type: "role-ack", mode: "interact" });
+    send({ type: "attach", pane_id, cols: 80, rows: 24, keep_size: true, flow_control: "ack" });
+    expect(await next()).toMatchObject({ type: "pane-geometry", pane_id, cols: 80, rows: 24 });
+    await next(); // pty-data
+    expect(await next()).toMatchObject({ type: "input-ready", pane_id });
+    send({ type: "resize", pane_id, cols: 132, rows: 42 });
+    expect(await next()).toMatchObject({ type: "pane-geometry", pane_id, cols: 132, rows: 42 });
+    send({ type: "release-size", pane_id });
+    expect(await next()).toMatchObject({ type: "pane-geometry", pane_id, cols: 80, rows: 24 });
+  } finally {
+    await host.close();
+  }
+
+  const fixedHost = await startFakeOvis(scenario, { geometry: { cols: 90, rows: 30, fixed: true } });
+  try {
+    const { send, next } = await open(fixedHost.url);
+    send({ type: "role", mode: "interact" });
+    expect(await next()).toEqual({ type: "role-ack", mode: "interact" });
+    send({ type: "attach", pane_id, cols: 90, rows: 30, keep_size: true, flow_control: "ack" });
+    expect(await next()).toMatchObject({ type: "pane-geometry", pane_id, cols: 90, rows: 30, fixed: true });
+    await next(); // pty-data
+    expect(await next()).toMatchObject({ type: "input-ready", pane_id });
+    send({ type: "resize", pane_id, cols: 132, rows: 42 });
+    send({ type: "release-size", pane_id });
+    send({ type: "ping", id: 7 });
+    expect(await next()).toEqual({ type: "pong", id: 7 });
+  } finally {
+    await fixedHost.close();
   }
 });

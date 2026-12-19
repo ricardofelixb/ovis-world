@@ -9,7 +9,11 @@ export type TerminalWheel = {
   type: "terminal.wheel"; agent_key: string; input_id: string; delta: number; col: number; row: number;
   shift: boolean; ctrl: boolean; alt: boolean;
 };
-export type TerminalAction = TerminalKey | TerminalWheel | { type: "terminal.scroll"; agent_key: string; lines: number }
+export type TerminalResize = {
+  type: "terminal.resize"; agent_key: string; cols: number; rows: number;
+};
+export type TerminalAction = TerminalKey | TerminalWheel | TerminalResize
+  | { type: "terminal.scroll"; agent_key: string; lines: number }
   | { type: "terminal.begin" | "terminal.end"; agent_key: string };
 
 export interface NativeEnter {

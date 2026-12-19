@@ -20,18 +20,28 @@ test("a new attachment cannot borrow another socket's role acknowledgement", () 
   expect(() => checkFrames(trace(direct), false)).toThrow();
 });
 
-test("only a deliberate, keep-size, ready grant may write its own pane", () => {
+test("only a deliberate, keep-size, ready grant may write or resize its own pane", () => {
   expect(() => checkFrames(trace([...direct, key]), true)).not.toThrow();
-  for (const frame of [key, { ...key, pane_id: "p2" }, { ...key, stop: true }, { type: "take-over", pane_id: "p1" },
-    { type: "resize", pane_id: "p1", cols: 1, rows: 1 }, { type: "submit", pane_id: "p1", text: "", payload: "", id: 1 }] as const) {
+  const resize = { type: "resize", pane_id: "p1", cols: 120, rows: 40 } as const;
+  const release = { type: "release-size", pane_id: "p1" } as const;
+  expect(() => checkFrames(trace([...direct, resize, release, observer[0]]), true)).not.toThrow();
+  for (const frame of [key, resize, release, { ...key, pane_id: "p2" }, { ...key, stop: true },
+    { type: "take-over", pane_id: "p1" }, { type: "submit", pane_id: "p1", text: "", payload: "", id: 1 }] as const) {
     expect(() => checkFrames(trace([...observer, frame]), false)).toThrow();
-    if (frame !== key) expect(() => checkFrames(trace([...direct, frame]), true)).toThrow();
+  }
+  for (const frame of [{ ...key, pane_id: "p2" }, { ...key, stop: true }, { type: "take-over", pane_id: "p1" },
+    { ...resize, pane_id: "p2" }, { ...resize, cols: 0 }, { ...release, pane_id: "p2" },
+    { type: "submit", pane_id: "p1", text: "", payload: "", id: 1 }] as const) {
+    expect(() => checkFrames(trace([...direct, frame]), true)).toThrow();
   }
   expect(() => checkFrames(trace([...direct.slice(0, 5), observer[2]]), true)).toThrow();
   expect(() => checkFrames(trace([...direct.slice(0, -1), key]), true)).toThrow();
+  expect(() => checkFrames(trace([...direct.slice(0, -1), resize]), true)).toThrow();
   // An observer's pane plus a belated input-ready is not an interact attach.
   expect(() => checkFrames(trace([...direct.slice(0, 5), direct[6], key]), true)).toThrow();
   expect(() => checkFrames(trace([...direct, observer[0], key]), true)).toThrow();
+  expect(() => checkFrames(trace([...direct, observer[0], resize]), true)).toThrow();
+  expect(() => checkFrames(trace([...direct, observer[0], release]), true)).toThrow();
   expect(() => checkFrames(trace([...direct, { type: "session-changed" }, key]), true)).not.toThrow();
   expect(() => checkFrames(trace([...direct, { type: "pane-moved", from: "p2", to: "p3" }, key]), true)).not.toThrow();
   expect(() => checkFrames(trace([...direct, { type: "pane-moved", from: "p1", to: "p2" }, key]), true)).toThrow();

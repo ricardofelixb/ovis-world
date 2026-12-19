@@ -17,7 +17,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
   conversation?: () => unknown; speak?: (request: Request) => Response | Promise<Response>;
   speech?: boolean;
   requireToken?: boolean; finishes?: unknown[]; manualRole?: boolean; manualReady?: boolean; manualReceipt?: boolean;
-  silentAttach?: boolean; geometry?: { cols: number; rows: number };
+  silentAttach?: boolean; geometry?: { cols: number; rows: number; fixed?: boolean };
   trace?: (socket: string, frame: ClientMessage | ServerMessage) => void;
   transcript?: string; offline?: () => boolean;
   role?: () => "drive" | "watch"; machines?: () => MachineRoster;
@@ -221,8 +221,8 @@ export async function startFakeOvis(input: string | Scenario, options: {
           if (frame.type === "role-ack" && options.manualRole) return;
           if (frame.type === "input-ready" && options.manualReady) return;
           if ((frame.type === "input-result" || frame.type === "insert-result") && options.manualReceipt) return;
-          send(ws, frame.type === "pane-geometry" ? { ...frame, ...options.geometry } : frame);
-        }, () => ws.close(4008, "slow consumer"), options.silentAttach);
+          send(ws, frame);
+        }, () => ws.close(4008, "slow consumer"), options.silentAttach, options.geometry);
         sockets.add(ws);
         const snap = options.machines ? machines().machines.find(m => m.id === (ws.data.machineId ?? "local"))?.snapshot ?? roster : roster;
         send(ws, { type: "features", features, connection: ws.data.id });

@@ -1001,3 +1001,130 @@ func test_wheel_routes_to_terminal_wheel_when_tui_tracks_mouse_or_alternate_and_
 	view.clear()
 	check(not view.mouse_tracking and not view.alternate_screen, "clear resets mode flags")
 	session.free()
+
+
+func test_seated_resize_signals_on_ready_font_change_and_viewport_resize() -> void:
+	var cfg_path := "user://desk-resize-%d.cfg" % Time.get_ticks_usec()
+	_seat()
+	session.comfort._path = cfg_path
+	var panel := desk.seated_panel
+	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	panel.size = Vector2(1920, 1080)
+	session.comfort.change("terminal_font_size", 16)
+	peer.frames.clear()
+
+	# Opening seated panel and beginning before ready must not send terminal.resize.
+	desk.open_seated(true)
+	panel.advance(0.2)
+	desk.begin()
+	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "terminal.begin", "no resize before terminal.state ready")
+
+	# Becoming ready sends terminal.resize for the seated panel at the configured font size.
+	_ready_input("resize-lease")
+	var expected_16 := panel.desired_grid(16)
+	check(peer.frames.size() == 2 and str(peer.frames[1].type) == "terminal.resize", "ready sends terminal.resize")
+	check(str(peer.frames[1].agent_key) == "a" and str(peer.frames[1].cols) == str(expected_16.x) and str(peer.frames[1].rows) == str(expected_16.y),
+		"ready resize matches 16px target grid: %s" % peer.frames[1])
+
+	# Changing terminal_font_size while seated & ready sends updated terminal.resize immediately.
+	peer.frames.clear()
+	session.comfort.change("terminal_font_size", 24)
+	var expected_24 := panel.desired_grid(24)
+	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "terminal.resize", "font size change sends terminal.resize")
+	check(str(peer.frames[0].cols) == str(expected_24.x) and str(peer.frames[0].rows) == str(expected_24.y),
+		"font size 24 resize matches target grid: %s" % peer.frames[0])
+
+	# Unrelated comfort changes do not send terminal.resize.
+	peer.frames.clear()
+	session.comfort.change("fov", 90)
+	check(peer.frames.is_empty(), "unrelated comfort change sends no resize")
+
+	# Continuous viewport drags are debounced and deduplicated to one resize for the latest size.
+	panel.size = Vector2(1600, 900)
+	panel.size = Vector2(1280, 720)
+	check(peer.frames.is_empty() and not desk._resize_timer.is_stopped(), "panel drag debounces resize")
+	desk._resize_timer.timeout.emit()
+	var expected_720 := panel.desired_grid(24)
+	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "terminal.resize", "debounce emits single terminal.resize")
+	check(str(peer.frames[0].cols) == str(expected_720.x) and str(peer.frames[0].rows) == str(expected_720.y),
+		"debounced resize uses latest 720p grid: %s" % peer.frames[0])
+
+	# Identical target size is deduplicated.
+	peer.frames.clear()
+	panel.size = Vector2(1281, 720)
+	desk._resize_timer.timeout.emit()
+	check(peer.frames.is_empty(), "identical target grid is deduplicated")
+
+	# Standing up clears last sent size so re-sitting sends resize again.
+	desk.fold_seated(true)
+	panel.close()
+	peer.frames.clear()
+	desk.open_seated(true)
+	panel.advance(0.2)
+	desk.begin()
+	_ready_input("resize-lease-2")
+	check(peer.frames.size() == 2 and str(peer.frames[1].type) == "terminal.resize", "re-sit sends fresh terminal.resize")
+	session.free()
+	DirAccess.remove_absolute(cfg_path)
+
+
+func test_seated_resize_never_sent_for_helpers_observe_only_or_non_drivable() -> void:
+	var cfg_path := "user://desk-resize-ro-%d.cfg" % Time.get_ticks_usec()
+	# Observe-only (not seated with grant): never sends terminal.resize.
+	_seat()
+	session.comfort._path = cfg_path
+	var panel := desk.seated_panel
+	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	panel.size = Vector2(1920, 1080)
+	desk.open_seated(true)
+	panel.advance(0.2)
+	peer.frames.clear()
+	session.comfort.change("terminal_font_size", 22)
+	panel.size = Vector2(1280, 720)
+	desk._resize_timer.timeout.emit()
+	check(peer.frames.is_empty(), "observe-only panel never sends terminal.resize")
+	session.free()
+
+	# Helper pane: begin is refused locally and never sends terminal.resize.
+	peer = Peer.new()
+	session = SessionState.new()
+	desk = Desk.new()
+	row = {"machineId":"m", "terminalId":"t", "paneId":"p", "agentKind":"pi", "freshness":"live",
+		"helper":true, "target":{"binding":"one"}, "capabilities":{"send":false, "dictate":false, "speak":false}}
+	_seat()
+	session.comfort._path = cfg_path
+	panel = desk.seated_panel
+	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	panel.size = Vector2(1920, 1080)
+	desk.open_seated(true)
+	panel.advance(0.2)
+	peer.frames.clear()
+	desk.begin()
+	session.comfort.change("terminal_font_size", 20)
+	panel.size = Vector2(1280, 720)
+	desk._resize_timer.timeout.emit()
+	check(peer.frames.is_empty(), "helper pane never sends terminal.resize")
+	session.free()
+
+	# Non-drivable machine: never sends terminal.resize.
+	peer = Peer.new()
+	session = SessionState.new()
+	desk = Desk.new()
+	row = {"machineId":"m", "terminalId":"t", "paneId":"p", "agentKind":"pi", "freshness":"live",
+		"target":{"binding":"one"}, "capabilities":{"send":true, "dictate":true, "speak":true}}
+	_seat()
+	session.comfort._path = cfg_path
+	session.mirror.apply({"type":"world.snapshot", "rev":2, "agents":{"a":row}, "machines":{"m":{"drive":false}}})
+	panel = desk.seated_panel
+	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	panel.size = Vector2(1920, 1080)
+	desk.open_seated(true)
+	panel.advance(0.2)
+	peer.frames.clear()
+	desk.begin()
+	session.comfort.change("terminal_font_size", 20)
+	panel.size = Vector2(1280, 720)
+	desk._resize_timer.timeout.emit()
+	check(peer.frames.is_empty(), "non-drivable machine never sends terminal.resize")
+	session.free()
+	DirAccess.remove_absolute(cfg_path)

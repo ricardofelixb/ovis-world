@@ -11,10 +11,11 @@ const BUTTONS := {"next_target": JOY_BUTTON_RIGHT_SHOULDER, "previous_target": J
 const AXES := [["left", "right"], ["forward", "back"], ["look_left", "look_right"], ["look_up", "look_down"]]
 const MOUSE := {"point": MOUSE_BUTTON_LEFT, "drag": MOUSE_BUTTON_RIGHT, "settings": MOUSE_BUTTON_MIDDLE}
 const RANGES := {"fov": [70, 100, 1], "sensitivity": [10, 300, 10], "caption_size": [14, 40, 2],
-	"card_scale": [100, 200, 10], "master": [0, 100, 5], "ambience": [0, 100, 5], "voice": [0, 100, 5]}
+	"card_scale": [100, 200, 10], "terminal_font_size": [12, 28, 1],
+	"master": [0, 100, 5], "ambience": [0, 100, 5], "voice": [0, 100, 5]}
 var values := {"fov": 80, "sensitivity": 100, "invert_y": false, "gamepad": true,
-	"captions": true, "caption_size": 20, "card_scale": 100, "reduce_motion": false,
-	"speak_replies": true, "conversation_view": true,
+	"captions": true, "caption_size": 20, "card_scale": 100, "terminal_font_size": 16,
+	"reduce_motion": false, "speak_replies": true, "conversation_view": true,
 	"terminal_high_contrast": false, "toggle_push_to_talk": false,
 	"master": 100, "ambience": 100, "voice": 100}
 var keys := KEYS.duplicate()

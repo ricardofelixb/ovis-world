@@ -20,6 +20,9 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
   let socket: OvisChannel | undefined;
   let features = new Set<ServerFeature>();
   let grid: { cols: number; rows: number } | undefined;
+  let fixed = false, resized = false;
+  let pendingResize: { cols: number; rows: number } | undefined;
+  let sentResize: { cols: number; rows: number } | undefined;
   let observed = false, painted = false, disconnected = false, seated = false;
   screen.onFirstGrid = () => { painted = true; promote(); };
   let phase: "observe" | "request" | "attach" | "check" | "ready" | "release" = "observe";
@@ -35,22 +38,33 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
   function send(frame: ClientMessage) {
     try { return socket?.send(frame) === true; } catch { return false; }
   }
+  function releaseSize() {
+    if (!resized) return;
+    resized = false;
+    sentResize = undefined;
+    if (!fixed && phase === "ready") send({ type: "release-size", pane_id });
+  }
   function lose(message = "Terminal input unavailable") {
     if (!owner) return;
     const old = owner;
     owner = id = occupant = draft = verified = undefined;
+    pendingResize = sentResize = undefined;
     checking = dirty = false;
     clearTimeout(timer);
     old.abort();
     for (const receipt of pending.values()) receipt.finish(false);
     if (phase !== "observe" && phase !== "release") {
+      releaseSize();
       phase = "release";
       if (!send({ type: "role", mode: "observe" })) socket?.close();
     }
     state("", message);
   }
   function closed() {
+    releaseSize();
     socket = grid = undefined;
+    fixed = resized = false;
+    pendingResize = sentResize = undefined;
     phase = "observe";
     disconnected = true;
     painted = observed = false;
@@ -94,6 +108,15 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     if (dictate && (prompt?.prompt !== null || prompt.restored || row.status === "blocked" || pane.agent_status === "blocked")) return;
     return paneSessionKey(pane);
   }
+  function applyResize(cols: number, rows: number) {
+    if (phase !== "ready" || fixed || !owner) return;
+    if (grid && grid.cols === cols && grid.rows === rows) return;
+    if (sentResize && sentResize.cols === cols && sentResize.rows === rows) return;
+    if (send({ type: "resize", pane_id, cols, rows })) {
+      resized = true;
+      sentResize = { cols, rows };
+    }
+  }
   function grant() {
     if (!owner || phase !== "check" || checking || dirty || !verified) return;
     clearTimeout(timer);
@@ -101,6 +124,11 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     occupant = verified;
     id = crypto.randomUUID();
     state(id, "");
+    if (pendingResize) {
+      const nextSize = pendingResize;
+      pendingResize = undefined;
+      applyResize(nextSize.cols, nextSize.rows);
+    }
   }
   async function check(signal: AbortSignal) {
     if (checking) {
@@ -140,7 +168,10 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
       }
       return;
     }
-    if (f.type === "pane-moved" && f.from === pane_id) return lose("Session changed");
+    if (f.type === "pane-moved" && f.from === pane_id) {
+      resized = false;
+      return lose("Session changed");
+    }
     if (f.type === "session-changed") {
       if (owner && phase !== "observe" && phase !== "release") void check(owner.signal);
       return;
@@ -156,7 +187,15 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
       return;
     }
     if (!("pane_id" in f) || f.pane_id !== pane_id) return;
-    if (f.type === "pane-geometry") grid = { cols: f.cols, rows: f.rows };
+    if (f.type === "pane-geometry") {
+      grid = { cols: f.cols, rows: f.rows };
+      sentResize = undefined;
+      fixed = Boolean(f.fixed);
+      if (fixed) {
+        pendingResize = undefined;
+        resized = false;
+      }
+    }
     if (f.type === "input-ready" || f.type === "output-recovering") {
       if (f.type !== "input-ready" || (f.ready !== undefined && f.ready !== true)) {
         observed = false;
@@ -242,6 +281,17 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     if (!text) return screen.scroll(msg.delta * 3);
     write({ type: "input", pane_id, text });
   }
+  function resize(cols: number, rows: number) {
+    if (!owner || fixed) return;
+    if (!Number.isSafeInteger(cols) || cols < 1 || cols > 1000 ||
+        !Number.isSafeInteger(rows) || rows < 1 || rows > 500 || cols * rows > 50000) return;
+    if (phase === "ready") {
+      pendingResize = undefined;
+      applyResize(cols, rows);
+    } else {
+      pendingResize = { cols, rows };
+    }
+  }
   async function insert(input_id: string, text: string, take: AbortSignal, safe: () => boolean) {
     if (!owner || !id || input_id !== id || !features.has("terminal-insert") || take.aborted || !safe() ||
         insertTextProblem(text) || /[\u2028\u2029]/.test(text)) return false;
@@ -254,5 +304,5 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
       resolve(ok && !signal.aborted && safe());
     }));
   }
-  return { frame, closed, begin, lose, end() { seated = false; lose(""); }, key, wheel, insert, inputId: () => id };
+  return { frame, closed, begin, lose, end() { seated = false; lose(""); }, key, wheel, resize, insert, inputId: () => id };
 }

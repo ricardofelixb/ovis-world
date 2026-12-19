@@ -398,3 +398,73 @@ func test_cell_at_maps_points_and_clamps_to_rendered_crop() -> void:
 	check(full.cell_at(Vector2(-10, -10)) == full.window.position, "fullscreen top-left clamps to crop origin")
 	check(full.cell_at(Vector2(5000, 5000)) == Vector2i(99, 39), "fullscreen bottom-right clamps cleanly")
 	holder.free()
+
+
+func test_target_grid_computes_cols_rows_and_clamps_bounds() -> void:
+	check(SeatedPanel.target_grid(Vector2.ZERO, 16) == Vector2i.ZERO, "zero area yields zero grid")
+	check(SeatedPanel.target_grid(Vector2(1781, 970), 0) == Vector2i.ZERO, "zero font size yields zero grid")
+	check(SeatedPanel.target_grid(Vector2(1781, 970), 16) == Vector2i(183, 50), "16px font on 1920x1080 seated inner area")
+	check(SeatedPanel.target_grid(Vector2(1781, 970), 24) == Vector2i(121, 33), "24px font yields <140 cols cleanly")
+	check(SeatedPanel.target_grid(Vector2(1781, 970), 28) == Vector2i(104, 28), "28px font yields large readable grid")
+	check(SeatedPanel.target_grid(Vector2(200, 100), 28) == Vector2i(40, 12), "tiny area clamps to 40x12 minimum")
+	var huge := SeatedPanel.target_grid(Vector2(10000, 10000), 12)
+	check(huge.x == 500 and huge.y == 100 and huge.x * huge.y <= 50000,
+		"huge area caps cols at 500 and total cells at 50000: %s" % huge)
+
+	var ctx := _setup_panel(Vector2(1920, 1080))
+	var holder: Node3D = ctx.holder
+	var panel: SeatedPanel = ctx.panel
+	check(panel.desired_grid(24) == Vector2i(121, 33), "desired_grid uses seated inner area")
+	holder.free()
+
+
+func test_requested_grid_renders_edge_to_edge_even_below_140_cols_while_preserving_zoom_and_fallback() -> void:
+	var ctx := _setup_panel(Vector2(1920, 1080))
+	var holder: Node3D = ctx.holder
+	var view: View = ctx.view
+	var panel: SeatedPanel = ctx.panel
+
+	var wanted := panel.desired_grid(24)
+	check(wanted == Vector2i(121, 33), "expected 121x33 grid at 24px font")
+	_dense_grid(view, wanted.x, wanted.y, 1)
+	panel.open_from_monitor(true)
+	panel.advance(0.2)
+
+	# Without a matching requested grid (observe-only / helper), 140-col floor limits pitch.
+	var unresized_cw := panel.cell_width
+	check(unresized_cw < 13.0, "unrequested <140-col grid keeps 140-col floor: %.2f" % unresized_cw)
+
+	# Once our requested grid is adopted, render edge-to-edge with fit_all = true.
+	panel.set_requested_grid(wanted)
+	var area := panel.content_area()
+	var expected_fit_cw := minf(area.x / (wanted.x + 2), area.y / (wanted.y * 2))
+	check(panel.window == Rect2i(Vector2i.ZERO, wanted), "adopted requested grid shows all rows and cols")
+	check(is_equal_approx(panel.cell_width, expected_fit_cw) and panel.cell_width > 14.0,
+		"adopted <140-col grid fills edge-to-edge: %.2f vs %.2f" % [panel.cell_width, expected_fit_cw])
+
+	# Ctrl+wheel zoom still works and zooming back to 0 restores edge-to-edge fit.
+	var wheel := InputEventMouseButton.new()
+	wheel.pressed = true
+	wheel.ctrl_pressed = true
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	check(panel.handle(wheel), "Ctrl+wheel zoom in handled")
+	check(panel.cell_width > expected_fit_cw, "Ctrl+wheel zooms larger than adopted fit")
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	check(panel.handle(wheel), "Ctrl+wheel zoom back out handled")
+	check(is_equal_approx(panel.cell_width, expected_fit_cw), "zooming back to 0 restores edge-to-edge fit")
+
+	# Ctrl+0 toggles out of fit to standard framing pitch and back.
+	var fit_key := InputEventKey.new()
+	fit_key.pressed = true
+	fit_key.ctrl_pressed = true
+	fit_key.keycode = KEY_0
+	check(panel.handle(fit_key), "Ctrl+0 leaves adopted edge-to-edge fit")
+	check(is_equal_approx(panel.cell_width, unresized_cw), "leaving fit restores 140-col baseline pitch")
+	check(panel.handle(fit_key), "second Ctrl+0 returns to adopted edge-to-edge fit")
+	check(is_equal_approx(panel.cell_width, expected_fit_cw), "second Ctrl+0 restores edge-to-edge fit")
+
+	# Fixed/unresized pane whose grid stays at 80x24 falls back gracefully without stretching.
+	_dense_grid(view, 80, 24, 2)
+	check(panel.cell_width < 13.0 and panel.window == Rect2i(0, 0, 80, 24),
+		"non-matching fixed pane falls back to readable baseline pitch: %.2f" % panel.cell_width)
+	holder.free()

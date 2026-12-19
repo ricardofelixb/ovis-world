@@ -17,15 +17,15 @@ async function until(done: () => boolean) {
 
 const pane_id = "p1";
 type SetupStep = Parameters<typeof startFakeOvis>[0] extends string | infer S ? S extends { steps: infer T } ? T : never : never;
-async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, silentAttach, fetchImpl, steps }: {
+async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, silentAttach, fetchImpl, steps, geometry }: {
   confirmed?: boolean; manual?: boolean; runtime?: "hc" | "pty-cli"; manualReceipt?: boolean; silentAttach?: boolean;
-  fetchImpl?: typeof fetch; steps?: SetupStep;
+  fetchImpl?: typeof fetch; steps?: SetupStep; geometry?: { cols: number; rows: number; fixed?: boolean };
 } = {}) {
   const first = { pane: pane_id, conversation: "orbit", confirmed, status: "idle" as const };
   const host = await startFakeOvis({ runtime, steps: steps ?? [
     { at_ms: 0, roster: [first] }, { at_ms: 1, prompt: { pane: pane_id, question: "Allow?" } },
     { at_ms: 2, roster: [{ ...first, conversation: "replacement" }] },
-  ] }, { manualRole: manual, manualReady: manual, manualReceipt, silentAttach, conversation: () => ({ source: "codex", history_id: "before", turns: [] }) });
+  ] }, { manualRole: manual, manualReady: manual, manualReceipt, silentAttach, geometry, conversation: () => ({ source: "codex", history_id: "before", turns: [] }) });
   const roster = snapshot([first], 1);
   const binding = sessionBinding(roster.panes[0]!, roster.herdr_lifetime);
   const world = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [machine([row({
@@ -47,11 +47,14 @@ async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, 
   const wheel = (delta: number, col = 4, row = 2, input_id = id() ?? "early") => terminal.action({
     type: "terminal.wheel", agent_key, input_id, delta, col, row, shift: false, ctrl: false, alt: false,
   });
+  const resize = (cols: number, rows: number) => terminal.action({
+    type: "terminal.resize", agent_key, cols, rows,
+  });
   const insert = (text: string, owner = new AbortController().signal) => terminal.insert(agent_key, id()!, text, owner);
   const writes = () => host.log.frames.filter(f => ["input", "keys", "insert"].includes(f.type));
   const roles = () => host.log.frames.filter(f => f.type === "role").map(f => f.mode);
   terminal(world, agent_key);
-  return { ...host, states, enters, pictures, terminal, world, agent_key, begin, end, key, wheel, insert, writes, roles, id,
+  return { ...host, states, enters, pictures, terminal, world, agent_key, begin, end, key, wheel, resize, insert, writes, roles, id,
     async [Symbol.asyncDispose]() { terminal(world, null); await host.close(); } };
 }
 
@@ -106,7 +109,7 @@ test("one explicit begin promotes only after observe, role grant, keep-size atta
   expect(h.enters[0]!.signal.aborted).toBeTrue();
   expect(h.id()).toBeUndefined();
   expect(h.states.at(-1)).toMatchObject({ ready: false, input_id: "" });
-  expect(h.log.frames.some(f => ["detach", "resize", "take-over", "submit"].includes(f.type))).toBeFalse();
+  expect(h.log.frames.some(f => ["detach", "resize", "release-size", "take-over", "submit"].includes(f.type))).toBeFalse();
   h.terminal(h.world, null);
   await until(() => h.log.frames.at(-1)?.type === "detach");
   expect(h.writes()).toHaveLength(4);
@@ -575,4 +578,104 @@ test("terminal.wheel encodes mouse wheel when granted, falls back on normal scre
   h.wheel(1, 10, 5, id);
   await Bun.sleep(20);
   expect(h.writes()).toHaveLength(writesBefore);
+});
+
+test("terminal.resize applies pending handshake resize once ready, deduplicates, and sends release-size before observe on end", async () => {
+  await using h = await setup({ manual: true, geometry: { cols: 80, rows: 24 } });
+  await until(() => h.roles().length === 1);
+  h.emit({ type: "role-ack", mode: "observe" });
+  await until(() => h.log.frames.some(f => f.type === "pty-ack"));
+  // Observe-only resize before begin is ignored and never queued.
+  h.resize(110, 30);
+  expect(h.log.frames.some(f => f.type === "resize")).toBeFalse();
+
+  // Handshake begins: initial attach uses keep_size: true; resize arriving during handshake queues latest size.
+  h.begin();
+  h.resize(100, 32);
+  h.resize(132, 42);
+  h.emit({ type: "input-ready", pane_id });
+  await until(() => h.roles().length === 2);
+  h.emit({ type: "role-ack", mode: "interact" });
+  await until(() => h.log.frames.some(f => f.type === "attach" && f.keep_size === true));
+  expect(h.log.frames.some(f => f.type === "resize")).toBeFalse();
+  h.emit({ type: "input-ready", pane_id });
+  await until(() => !!h.id() && h.log.frames.some(f => f.type === "resize"));
+  expect(h.log.frames.filter(f => f.type === "resize")).toEqual([{ type: "resize", pane_id, cols: 132, rows: 42 }]);
+
+  // Duplicate size matching live grid is skipped; new size is sent.
+  h.resize(132, 42);
+  await Bun.sleep(20);
+  expect(h.log.frames.filter(f => f.type === "resize")).toHaveLength(1);
+  h.resize(150, 48);
+  await until(() => h.log.frames.filter(f => f.type === "resize").length === 2);
+  expect(h.log.frames.filter(f => f.type === "resize").at(-1)).toEqual({ type: "resize", pane_id, cols: 150, rows: 48 });
+
+  // End sends release-size before demoting back to observe role.
+  h.end();
+  await until(() => h.roles().length === 3);
+  const releaseIdx = h.log.frames.findIndex(f => f.type === "release-size");
+  const lastObserveIdx = h.log.frames.findLastIndex(f => f.type === "role" && f.mode === "observe");
+  expect(releaseIdx).toBeGreaterThan(-1);
+  expect(releaseIdx).toBeLessThan(lastObserveIdx);
+  expect(h.log.frames[releaseIdx]).toEqual({ type: "release-size", pane_id });
+});
+
+test("terminal.resize ignores fixed panes, helpers, non-drivable machines, and sends release-size on focus loss", async () => {
+  await using fixed = await setup({ geometry: { cols: 90, rows: 30, fixed: true } });
+  fixed.begin();
+  await until(() => !!fixed.id());
+  fixed.resize(140, 44);
+  await Bun.sleep(25);
+  fixed.end();
+  await until(() => fixed.roles().length === 3);
+  expect(fixed.log.frames.some(f => f.type === "resize" || f.type === "release-size")).toBeFalse();
+
+  await using h = await setup({ geometry: { cols: 80, rows: 24 } });
+  h.begin();
+  await until(() => !!h.id());
+  // Matching current live grid skips redundant resize and does not emit release-size.
+  h.resize(80, 24);
+  await Bun.sleep(20);
+  expect(h.log.frames.some(f => f.type === "resize")).toBeFalse();
+
+  // Out-of-bounds sizes are ignored.
+  h.resize(0, 40);
+  h.resize(1001, 40);
+  h.resize(500, 101);
+  await Bun.sleep(20);
+  expect(h.log.frames.some(f => f.type === "resize")).toBeFalse();
+
+  // Valid resize followed by focus loss (without end) releases size before detach.
+  h.resize(140, 45);
+  await until(() => h.log.frames.some(f => f.type === "resize"));
+  h.terminal(h.world, null);
+  await until(() => h.log.frames.at(-1)?.type === "detach");
+  const releaseIdx = h.log.frames.findLastIndex(f => f.type === "release-size");
+  const detachIdx = h.log.frames.findLastIndex(f => f.type === "detach");
+  expect(releaseIdx).toBeGreaterThan(-1);
+  expect(releaseIdx).toBeLessThan(detachIdx);
+
+  // Helper panes stay strictly observe-only and ignore terminal.resize.
+  const agent = h.world.agents[h.agent_key]!;
+  const helperWorld = { ...h.world, agents: { [agent.key]: { ...agent, helper: true as const } } };
+  const framesBefore = h.log.frames.length;
+  h.terminal(helperWorld, agent.key);
+  await until(() => h.log.frames.slice(framesBefore).some(f => f.type === "pty-ack"));
+  h.resize(130, 40);
+  await Bun.sleep(25);
+  expect(h.log.frames.slice(framesBefore).some(f => f.type === "resize" || f.type === "release-size")).toBeFalse();
+
+  // Non-drivable machines also ignore terminal.resize and send release-size if drive is lost after resize.
+  h.terminal(h.world, null);
+  const readOnlyWorld = {
+    ...h.world,
+    machines: { ...h.world.machines, [agent.machineId]: { ...h.world.machines[agent.machineId]!, drive: false } },
+  };
+  const roBefore = h.log.frames.length;
+  h.terminal(readOnlyWorld, agent.key);
+  await until(() => h.log.frames.slice(roBefore).some(f => f.type === "pty-ack"));
+  h.begin();
+  h.resize(130, 40);
+  await Bun.sleep(25);
+  expect(h.log.frames.slice(roBefore).some(f => f.type === "resize" || f.type === "release-size")).toBeFalse();
 });

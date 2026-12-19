@@ -75,3 +75,17 @@ func test_next_alert_defaults_to_g_and_can_be_rebound() -> void:
 	key.keycode = KEY_J
 	check(key.is_action("next_alert"), "rebound jump hotkey persists")
 	DirAccess.remove_absolute(path)
+
+
+func test_terminal_font_size_defaults_clamps_and_persists() -> void:
+	var path := "user://terminal-font-%d.cfg" % Time.get_ticks_usec()
+	var prefs := Comfort.new(path)
+	check(prefs.number("terminal_font_size") == 16, "default terminal_font_size is 16")
+	prefs.change("terminal_font_size", 4)
+	check(prefs.number("terminal_font_size") == 12, "terminal_font_size clamps to minimum 12")
+	prefs.change("terminal_font_size", 48)
+	check(prefs.number("terminal_font_size") == 28, "terminal_font_size clamps to maximum 28")
+	prefs.change("terminal_font_size", 22)
+	var reloaded := Comfort.new(path)
+	check(reloaded.number("terminal_font_size") == 22, "terminal_font_size persists across save and load")
+	DirAccess.remove_absolute(path)

@@ -50,7 +50,14 @@ export function checkFrames(events: Trace[], direct: boolean) {
         assert(frame.id && !("stop" in frame) && !("automatic" in frame));
         writes.push(frame);
         break;
-      case "submit": case "take-over": case "resize": case "release-size": case "secret": case "pending-action":
+      case "resize":
+        assert(direct && grant.ready && grant.ack === "interact" && grant.pane === frame.pane_id && frame.pane_id === "p1");
+        assert(Number.isSafeInteger(frame.cols) && frame.cols > 0 && Number.isSafeInteger(frame.rows) && frame.rows > 0);
+        break;
+      case "release-size":
+        assert(direct && grant.ack === "interact" && grant.pane === frame.pane_id && frame.pane_id === "p1");
+        break;
+      case "submit": case "take-over": case "secret": case "pending-action":
         assert.fail(`unexpected ${frame.type}`);
     }
   }
