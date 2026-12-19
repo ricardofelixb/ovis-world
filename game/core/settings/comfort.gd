@@ -11,7 +11,7 @@ const BUTTONS := {"next_target": JOY_BUTTON_RIGHT_SHOULDER, "previous_target": J
 const AXES := [["left", "right"], ["forward", "back"], ["look_left", "look_right"], ["look_up", "look_down"]]
 # These Ctrl+Shift chords must never be replaced by a saved single-key binding.
 const CHORDS := {"push_to_talk": KEY_SPACE, "next_alert": KEY_E, "floors_menu": KEY_F,
-	"agents_menu": KEY_A, "terminal_copy": KEY_C, "terminal_paste": KEY_V}
+	"agents_menu": KEY_A, "overview_menu": KEY_O, "terminal_copy": KEY_C, "terminal_paste": KEY_V}
 const MOUSE := {"point": MOUSE_BUTTON_LEFT, "drag": MOUSE_BUTTON_RIGHT, "settings": MOUSE_BUTTON_MIDDLE}
 const RANGES := {"fov": [70, 100, 1], "sensitivity": [10, 300, 10], "caption_size": [14, 40, 2],
 	"card_scale": [100, 200, 10], "terminal_font_size": [12, 28, 1],
