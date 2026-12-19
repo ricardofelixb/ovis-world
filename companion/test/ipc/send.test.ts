@@ -83,12 +83,22 @@ for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "upstrea
         send("terminal.resize", { agent_key, cols: 160, rows: 48 });
         await until(() => fake.log.frames.some(f => f.type === "resize" && f.cols === 160 && f.rows === 48));
         expect(await waitFor("desk.terminal.grid")).toMatchObject({ agent_key, cols: 160, rows: 48 });
+        send("terminal.key", { ...helperGrant, key: "", text: "Sky?", shift: false, speak: false, alt: false, ctrl: false });
+        await until(() => fake.log.requests.some(r => r.includes("/api/pane/conversation")));
+        await until(() => writes().length === 1);
+        await Bun.sleep(25);
+        send("terminal.key", { ...helperGrant, key: "Enter", text: "", shift: false, speak: true, alt: false, ctrl: false });
+        await until(() => writes().length === 2);
+        turns.push({ role: "user", ts: "1", parts: [{ kind: "text", text: "Sky?" }] },
+          { role: "assistant", ts: "2", parts: [{ kind: "text", text: "Helper reply." }] });
+        expect(await waitFor("voice.reply.text")).toMatchObject({ agent_key, confirm_id: helperGrant.input_id, text: "Helper reply." });
+        await waitFor("speech.chunk");
+        send("speech.stop", { agent_key });
+        await until(() => cancelled);
         send("voice.begin", { ...helperGrant, clip_id: 1 });
         clip(1);
         expect(await waitFor("voice.end")).toMatchObject({ clip_id: 1, error: "" });
-        expect(writes()).toMatchObject([{ type: "insert", pane_id: "p1", text: "Chart the southern sky" }]);
-        send("terminal.key", { ...helperGrant, key: "Enter", text: "", shift: false, speak: false, alt: false, ctrl: false });
-        await until(() => writes().length === 2);
+        expect(writes().at(-1)).toMatchObject({ type: "insert", pane_id: "p1", text: "Chart the southern sky" });
         expect(fake.log.seen).toBeEmpty();
         fake.advance(2);
         await until(() => row?.finish?.id === 9);
