@@ -170,10 +170,11 @@ test("early control bytes after geometry resize do not shorten the wait before t
 });
 
 test("unchanged glyph rewrite combined with delete-line in one frame does not release the resize hold", async () => {
-  for (const frame of [
-    "\x1b[1;1Hstatus\x1b[2;1H\x1b[M",
-    "\x1b[?2026h\x1b[1;1Hstatus\x1b[2;1H\x1b[M\x1b[?2026l",
-  ]) {
+  for (const [replay, frame] of [
+    ["\x1b[2J\x1b[Hstatus\r\nold first\r\nold second", "\x1b[1;1Hstatus\x1b[2;1H\x1b[M"],
+    ["\x1b[2J\x1b[Hstatus\r\nold first\r\nold second", "\x1b[?2026h\x1b[1;1Hstatus\x1b[2;1H\x1b[M\x1b[?2026l"],
+    ["\x1b[2J\x1b[H###\r\nold first\r\nold second", "\x1b[2;1H\x1b[M\x1b[1;1H#\x1b[2b"],
+  ] as const) {
     const frames: ScreenFrame[] = [];
     const screen = new TerminalScreen("desk", m => frames.push(m));
     try {
@@ -185,7 +186,7 @@ test("unchanged glyph rewrite combined with delete-line in one frame does not re
 
       screen.geometry(160, 48);
       await Bun.sleep(5);
-      screen.parse("\x1b[2J\x1b[Hstatus\r\nold first\r\nold second", true);
+      screen.parse(replay, true);
       await Bun.sleep(5);
       screen.parse(frame);
       await Bun.sleep(110);
@@ -200,6 +201,41 @@ test("unchanged glyph rewrite combined with delete-line in one frame does not re
       expect(grid.rows).toBe(48);
       const row0 = decodeRow(160, grid.runs[0]!).map(c => c.text || " ").join("").trimEnd();
       expect(row0).toBe("W".repeat(150));
+    } finally {
+      screen.clear();
+    }
+  }
+});
+
+test("CSI b repeat border after unchanged prefix releases the resize hold without waiting for fallback", async () => {
+  for (const chunks of [
+    ["\x1b[2;1H#\x1b[139b"],
+    ["\x1b[?2026h\x1b[2;1H#\x1b[139b\x1b[?2026l"],
+    ["\x1b[2;1H#\x1b[13", "9b"],
+  ]) {
+    const frames: ScreenFrame[] = [];
+    const screen = new TerminalScreen("desk", m => frames.push(m));
+    try {
+      screen.geometry(80, 24);
+      screen.parse("narrow prompt");
+      await Bun.sleep(55);
+      expect(frames).toHaveLength(1);
+      frames.length = 0;
+
+      screen.geometry(160, 48);
+      await Bun.sleep(5);
+      screen.parse("\x1b[2J\x1b[2;1H#", true);
+      await Bun.sleep(5);
+      for (const chunk of chunks) screen.parse(chunk);
+      // Should settle well before the 450 ms no-redraw fallback.
+      await Bun.sleep(100);
+      expect(frames).toHaveLength(1);
+      const grid = frames[0];
+      assert(grid?.type === "desk.terminal.grid");
+      expect(grid.cols).toBe(160);
+      expect(grid.rows).toBe(48);
+      const row1 = decodeRow(160, grid.runs[1]!).map(c => c.text || " ").join("").trimEnd();
+      expect(row1).toBe("#".repeat(140));
     } finally {
       screen.clear();
     }

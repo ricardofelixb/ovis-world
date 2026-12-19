@@ -328,6 +328,8 @@ export class TerminalScreen {
   private resizeSawLive = false;
   private resizePendingPaint = false;
   private vtState: VtState = "ground";
+  private csiNumeric = false;
+  private csiParam = 0;
   private pendingBytes = 0;
   private wasBlocked = false;
   private lastMouse = false;
@@ -386,42 +388,52 @@ export class TerminalScreen {
     this.full = true;
   }
 
-  private stepVt(code: number): boolean {
-    if (code === 0x1b) { this.vtState = "esc"; return false; }
-    if (code === 0x18 || code === 0x1a) { this.vtState = "ground"; return false; }
-    if (code >= 0x80 && code <= 0x9f) return false;
+  private stepVt(code: number): "control" | "glyph" | "repeat" {
+    if (code === 0x1b) { this.vtState = "esc"; return "control"; }
+    if (code === 0x18 || code === 0x1a) { this.vtState = "ground"; return "control"; }
+    if (code >= 0x80 && code <= 0x9f) return "control";
     switch (this.vtState) {
       case "ground":
-        return code > 0x20 && code !== 0x7f;
+        return code > 0x20 && code !== 0x7f ? "glyph" : "control";
       case "esc":
-        if (code < 0x20 || code === 0x7f) return false;
+        if (code < 0x20 || code === 0x7f) return "control";
         if (code <= 0x2f) this.vtState = "esc_intermediate";
-        else if (code === 0x5b) this.vtState = "csi";
-        else if (code === 0x5d) this.vtState = "osc";
+        else if (code === 0x5b) {
+          this.vtState = "csi";
+          this.csiNumeric = true;
+          this.csiParam = 0;
+        } else if (code === 0x5d) this.vtState = "osc";
         else if (code === 0x50 || code === 0x58 || code === 0x5e || code === 0x5f) this.vtState = "st_string";
         else if (code <= 0x7e) this.vtState = "ground";
-        return false;
+        return "control";
       case "esc_intermediate":
         if (code >= 0x30 && code <= 0x7e) this.vtState = "ground";
-        return false;
+        return "control";
       case "csi":
-        if (code >= 0x40 && code <= 0x7e) this.vtState = "ground";
-        return false;
+        if (code >= 0x30 && code <= 0x39) {
+          this.csiParam = Math.min(this.csiParam * 10 + (code - 0x30), 65535);
+        } else if (code >= 0x40 && code <= 0x7e) {
+          this.vtState = "ground";
+          if (code === 0x62 && this.csiNumeric) return "repeat";
+        } else if (code >= 0x20 && code <= 0x3f) {
+          this.csiNumeric = false;
+        }
+        return "control";
       case "osc":
         if (code === 0x07) this.vtState = "ground";
-        return false;
+        return "control";
       case "st_string":
-        return false;
+        return "control";
     }
   }
 
-  private writeGlyphSegment(seg: string): boolean {
+  private writePaintSegment(seg: string, glyphCount: number): boolean {
     const engine = this.engine!;
     const sbBefore = engine.history().scrollback;
     const curBefore = engine.screenCursor();
-    const rowsToSnap = curBefore.x + seg.length * 2 < this.cols
+    const rowsToSnap = curBefore.x + glyphCount * 2 < this.cols
       ? 1
-      : Math.min(this.rows - curBefore.y, Math.ceil((curBefore.x + seg.length * 2) / this.cols) + 1);
+      : Math.min(this.rows - curBefore.y, Math.ceil((curBefore.x + glyphCount * 2) / this.cols) + 1);
     const beforeRows = new Map<number, EngineCell[] | null>();
     for (let dy = 0; dy < rowsToSnap; dy++) {
       const y = curBefore.y + dy;
@@ -442,8 +454,16 @@ export class TerminalScreen {
   private writeAndTrackPaint(data: string): void {
     const engine = this.engine!;
     let start = 0;
+    let escStart = 0;
     let inGlyph = false;
     let hasSeg = false;
+    const finishEarly = (nextIdx: number) => {
+      this.resizePendingPaint = true;
+      if (nextIdx < data.length) {
+        for (let j = nextIdx; j < data.length; j++) this.stepVt(data.charCodeAt(j));
+        engine.write(this.encoder.encode(data.slice(nextIdx)));
+      }
+    };
     const flushSeg = (end: number): boolean => {
       if (end <= start) return false;
       const seg = data.slice(start, end);
@@ -451,10 +471,29 @@ export class TerminalScreen {
         engine.write(this.encoder.encode(seg));
         return false;
       }
-      return this.writeGlyphSegment(seg);
+      return this.writePaintSegment(seg, seg.length);
     };
     for (let i = 0; i < data.length; i++) {
-      const glyph = this.stepVt(data.charCodeAt(i));
+      const code = data.charCodeAt(i);
+      if (code === 0x1b) escStart = i;
+      const kind = this.stepVt(code);
+      if (kind === "repeat") {
+        // Flush any preceding controls (e.g. CSI M) before snapshotting rows for CSI b.
+        const repStart = Math.max(start, escStart);
+        if (hasSeg && repStart > start) {
+          engine.write(this.encoder.encode(data.slice(start, repStart)));
+        }
+        if (this.writePaintSegment(data.slice(repStart, i + 1), Math.max(1, this.csiParam))) {
+          finishEarly(i + 1);
+          return;
+        }
+        start = i + 1;
+        escStart = i + 1;
+        hasSeg = false;
+        inGlyph = false;
+        continue;
+      }
+      const glyph = kind === "glyph";
       if (!hasSeg) {
         inGlyph = glyph;
         hasSeg = true;
@@ -563,6 +602,8 @@ export class TerminalScreen {
     this.resizeSawLive = false;
     this.resizePendingPaint = false;
     this.vtState = "ground";
+    this.csiNumeric = false;
+    this.csiParam = 0;
     this.pendingBytes = 0;
     this.wasBlocked = false;
     this.lastMouse = false;
