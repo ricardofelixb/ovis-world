@@ -1,7 +1,9 @@
 import { expect, spyOn, test } from "bun:test";
 import assert from "node:assert/strict";
 import { renameSync } from "node:fs";
-import { dirname } from "node:path";
+import { homedir } from "node:os";
+import { dirname, join } from "node:path";
+import { omarchyThemePaths } from "../../src/platform/config";
 import { TerminalScreen, type CompactRun, type ScreenFrame } from "../../src/terminal/screen";
 import { localTheme } from "../../src/terminal/theme";
 import { dark, device, light } from "./theme-fixture";
@@ -120,4 +122,24 @@ test("no usable theme keeps the old fallback; a new config theme never grants fi
     await Bun.sleep(60);
     expect(frames[2]).toMatchObject({ type: "desk.terminal.grid", defaults: { bg: 0xeff1f5 } });
   } finally { screen.clear(); }
+});
+
+test("Omarchy theme lookup is Linux-only and follows XDG state and config homes", () => {
+  const file = "omarchy/current/theme/colors.toml";
+  const env = { XDG_STATE_HOME: "/x/state", XDG_CONFIG_HOME: "/x/config", APPDATA: "C:/AppData" };
+  expect(omarchyThemePaths(env, "win32")).toBeNull();
+  expect(omarchyThemePaths(env, "darwin")).toBeNull();
+  expect(omarchyThemePaths(env, "linux")).toEqual({ state: join("/x/state", file), config: join("/x/config", file) });
+  expect(omarchyThemePaths({}, "linux")).toEqual({
+    state: join(homedir(), ".local/state", file), config: join(homedir(), ".config", file),
+  });
+});
+
+test("without Omarchy paths the local theme never reads files and stays unset", async () => {
+  using local = device();
+  await Bun.write(local.state, light);
+  await Bun.write(local.config, dark);
+  const read = localTheme(null);
+  expect(read()).toBeUndefined();
+  expect(read()).toBeUndefined();
 });
