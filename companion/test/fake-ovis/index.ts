@@ -6,6 +6,7 @@ import { speech, transcription } from "./voice";
 
 interface Connection {
   id: string;
+  machineId?: string;
   terminal?: Terminal;
   watches: Set<string>;
   machines?: "notify" | "full";
@@ -23,6 +24,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
   createTab?: (machine: string, request: Request) => Response | Promise<Response>;
   createWorkspace?: (machine: string, request: Request) => Response | Promise<Response>;
   directories?: (machine: string, path: string, request: Request) => Response | Promise<Response>;
+  closePane?: (machine: string, request: Request) => Response | Promise<Response>;
 } = {}) {
   const scenario = typeof input === "string" ? await loadScenario(input) : input;
   const token = options.requireToken ? crypto.randomUUID() : undefined;
@@ -129,7 +131,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
         return Response.json({ error: { code: "token_required" } }, { status: 401 });
       }
       // Ovis a422cfa0d, machine-scoped requests proxy the same routes as local.
-      const resource = /^\/api\/(?:machines\/([^/]+)\/)?(agents|session\/passive|tab\/create|workspace\/create|workspace\/directories)$/.exec(url.pathname);
+      const resource = /^\/api\/(?:machines\/([^/]+)\/)?(agents|session\/passive|tab\/create|workspace\/create|workspace\/directories|pane\/close)$/.exec(url.pathname);
       if (resource?.[2] === "tab/create" && req.method === "POST" && options.createTab) {
         return options.createTab(resource[1] ?? "local", req);
       }
@@ -138,6 +140,32 @@ export async function startFakeOvis(input: string | Scenario, options: {
       }
       if (resource?.[2] === "workspace/directories" && req.method === "GET" && options.directories) {
         return options.directories(resource[1] ?? "local", url.searchParams.get("path") ?? "", req);
+      }
+      if (resource?.[2] === "pane/close" && req.method === "POST") {
+        const id = resource[1] ?? "local";
+        if (options.closePane) return options.closePane(id, req);
+        if ((options.role?.() ?? "drive") !== "drive") {
+          return Response.json({ error: { code: "read_only" } }, { status: 403 });
+        }
+        return req.json().catch(() => null).then((body: unknown) => {
+          const paneId = typeof body === "object" && body !== null && "pane_id" in body && typeof body.pane_id === "string"
+            ? body.pane_id : "";
+          if (!options.machines && id === "local") {
+            if (!paneId || !roster.panes.some(p => p.pane_id === paneId)) {
+              return Response.json({ error: { code: "pane_not_found" } }, { status: 404 });
+            }
+            replaceRoster({ ...roster, panes: roster.panes.filter(p => p.pane_id !== paneId) });
+            return Response.json({ ok: true });
+          }
+          const snap = machines().machines.find(m => m.id === id)?.snapshot;
+          if (!snap || !paneId || !snap.panes.some(p => p.pane_id === paneId)) {
+            return Response.json({ error: { code: "pane_not_found" } }, { status: 404 });
+          }
+          snap.panes = snap.panes.filter(p => p.pane_id !== paneId);
+          emit({ type: "session-changed" });
+          for (const ws of sockets) notify(ws);
+          return Response.json({ ok: true });
+        });
       }
       if (resource && req.method === "GET") {
         const id = resource[1] ?? "local";
@@ -175,7 +203,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
         });
         // Ovis a422cfa0d, apps/host/core/socket.ts
         case "GET /ws":
-          if (server.upgrade(req, { data: { id: String(++connection), watches: new Set<string>() } })) return;
+          if (server.upgrade(req, { data: { id: String(++connection), machineId: url.searchParams.get("machine_id") ?? "local", watches: new Set<string>() } })) return;
           return new Response(null, { status: 400 });
         default: return new Response(null, { status: 404 });
       }
@@ -190,8 +218,9 @@ export async function startFakeOvis(input: string | Scenario, options: {
           send(ws, frame.type === "pane-geometry" ? { ...frame, ...options.geometry } : frame);
         }, () => ws.close(4008, "slow consumer"), options.silentAttach);
         sockets.add(ws);
+        const snap = options.machines ? machines().machines.find(m => m.id === (ws.data.machineId ?? "local"))?.snapshot ?? roster : roster;
         send(ws, { type: "features", features, connection: ws.data.id });
-        send(ws, { type: "snapshot", snapshot: roster, features, connection: ws.data.id });
+        send(ws, { type: "snapshot", snapshot: snap, features, connection: ws.data.id });
       },
       message(ws, raw) {
         const frame: ClientMessage = JSON.parse(raw.toString());

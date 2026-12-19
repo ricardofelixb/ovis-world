@@ -1,3 +1,4 @@
 export {
-  createHttpTransport, createNativeClient, type HttpTransportOptions, type OvisTransport, type SessionHandle,
+  createHttpTransport, createNativeClient, isOvisError, type HttpTransportOptions, type OvisTransport, type SessionHandle,
 } from "@ovis/sdk/core";
+export { requestJson } from "@ovis/sdk/transport";
