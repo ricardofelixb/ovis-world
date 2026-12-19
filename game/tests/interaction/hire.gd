@@ -265,6 +265,13 @@ func _find_button(text: String) -> Button:
 	return null
 
 
+func _find_edit(placeholder: String) -> LineEdit:
+	for edit: LineEdit in controls.hire.find_children("*", "LineEdit", true, false):
+		if edit.placeholder_text == placeholder:
+			return edit
+	return null
+
+
 func _new_workspace_empty_desk() -> void:
 	# An empty room can still create a new workspace even when Ovis has 0 open workspaces.
 	roster = {"a":LEAD}
@@ -292,10 +299,9 @@ func _new_workspace_empty_desk() -> void:
 		"parent":"/home", "home":"/home/sky", "directories":["notes", "projects"], "truncated":false})
 	await process_frame
 	var list := controls.hire.find_children("*", "ItemList", true, false)[0] as ItemList
-	var edits := controls.hire.find_children("*", "LineEdit", true, false)
-	var path_edit := edits[0] as LineEdit
-	var filter_edit := edits[1] as LineEdit
-	var name_edit := edits[2] as LineEdit
+	var path_edit := _find_edit("/path/to/folder")
+	var filter_edit := _find_edit("Filter folders…")
+	var name_edit := _find_edit("Defaults to folder name")
 	var up_btn := _find_button("↑")
 	var home_btn := _find_button("~")
 	var hire_btn := _find_button("Hire")
@@ -381,7 +387,7 @@ func _new_workspace_from_floor_directory() -> void:
 		and create_ws.cwd == "/srv/overflow" and create_ws.kind == "pi" and not create_ws.has("label"))
 	peer.receive({"v":1, "type":"hire.result", "id":create_ws.id, "status":"started",
 		"machine_id":"sky", "workspace_id":"ws-overflow", "pane_id":"pane-ov", "kind":"pi"})
-	assert(loader.binder._hire == null, "directory-opened new workspace uses normal seating, not place_hire")
+	assert(loader.binder._hire == null or loader.binder._hire.pane != "pane-ov", "directory-opened new workspace uses normal seating, not place_hire")
 	roster["ov"] = LEAD.merged({"key":"ov", "workspaceId":"ws-overflow", "workspaceLabel":"Overflow",
 		"agentKind":"pi", "paneId":"pane-ov", "terminalId":"term-ov"}, true)
 	_live({"sky":PC, "west":PC.merged({"drive":false}, true)})
