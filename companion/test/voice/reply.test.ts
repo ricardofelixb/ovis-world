@@ -20,7 +20,7 @@ async function fixture(stream: boolean, unavailable: boolean | number = false, k
     async speak(request) {
       const { text, voice } = await request.json() as { text: string; voice: string };
       requests.push(text);
-      expect(voice).toBe(stream ? "george" : "alba");
+      expect(voice).toBe(kind === "pi" ? "eve" : "george");
       if (typeof unavailable === "number") return new Response(null, { status: unavailable });
       return unavailable ? new Response(null, { status: 503 }) : speech();
     },
