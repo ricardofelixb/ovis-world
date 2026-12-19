@@ -2,7 +2,13 @@ extends RefCounted
 
 const Cast = preload("res://characters/cast/cast.gd")
 const Board = preload("operations_board.gd")
+const Pendant = preload("res://worlds/meridian/pendant.gd")
 const SHEEP := "res://characters/sheep/animated_sheep.tscn"
+const WARM := Color("ffdeb9")
+const MINT := Color("89e6c4")
+const AMBER := Color("ff9c37")
+const CORAL := Color("ff8a5c")
+const PENDANT_STEADY := 1.12
 
 var pose: StringName
 var raised := false
@@ -13,6 +19,9 @@ var actor: Node3D
 var _input: Resource
 var _desk: Node3D
 var _pulse: Tween
+var _pendant: Pendant
+var _pendant_pulse: Tween
+var _pendant_still := false
 var _vapour: CPUParticles3D
 var _spill: OmniLight3D
 var _species: StringName
@@ -23,8 +32,9 @@ var _remaining := 0.0
 var _celebrated := {}
 
 
-func mount(desk: Node3D) -> void:
+func mount(desk: Node3D, pendant: Pendant = null) -> void:
 	_desk = desk
+	_pendant = pendant
 	_vapour = CPUParticles3D.new()
 	_spill = OmniLight3D.new()
 	var mat := StandardMaterial3D.new()
@@ -52,7 +62,8 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	var inactive: bool = stale or agent.get("freshness", "live") != "live"
 	var was_raised := raised
 	var was_finished := finished
-	raised = not inactive and (agent.get("needsYou", false) or agent.get("pendingPrompt", false))
+	var approval: bool = agent.get("pendingPrompt", false) == true or status == "approval"
+	raised = not inactive and (agent.get("needsYou", false) or approval)
 	finished = not inactive and not raised and not Board._helper(agent) \
 		and status == "done" and not agent.get("finishSeen", false)
 	steam = not inactive and not raised and status == "working"
@@ -80,7 +91,7 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	flag.set_meta(&"raised", up)
 	flag.rotation_degrees.z = 0.0 if up else -96.0
 	var bulb := _desk.get_node("lamp/Bulb") as SpotLight3D
-	bulb.light_color = Color("ff9c37") if raised else Color("89e6c4") if finished else Color("ffdeb9")
+	bulb.light_color = AMBER if raised else MINT if finished else WARM
 	var hold_raised := raised and was_raised
 	var hold_finished := finished and was_finished
 	if (not hold_raised and not hold_finished) or reduced:
@@ -91,8 +102,40 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 			_pulse = bulb.create_tween()
 			_pulse.tween_property(bulb, "light_energy", 7.0 if raised else 5.4, 0.18)
 			_pulse.tween_property(bulb, "light_energy", 4.5 if raised else 3.8, 0.45)
+	_update_pendant(approval, reduced, replaced)
 	_mascot(agent, inactive, reduced)
 	_pose_hands()
+
+
+func _update_pendant(approval: bool, reduced: bool, replaced: bool) -> void:
+	if not _pendant:
+		return
+	var tone := Color.TRANSPARENT
+	if raised:
+		tone = CORAL if approval else AMBER
+	elif finished:
+		tone = MINT
+	elif steam:
+		tone = WARM
+	var changed := tone != _pendant.tone or replaced
+	if not changed and reduced == _pendant_still:
+		return
+	_pendant_still = reduced
+	if _pendant_pulse:
+		_pendant_pulse.kill()
+		_pendant_pulse = null
+	if tone == Color.TRANSPARENT:
+		_pendant.release()
+		return
+	var accent := finished and changed and not reduced
+	_pendant.show_status(tone, 1.40 if accent else PENDANT_STEADY)
+	if not reduced and raised:
+		_pendant_pulse = _pendant.create_tween().set_loops().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+		_pendant_pulse.tween_property(_pendant, "level", 0.92, 1.7)
+		_pendant_pulse.tween_property(_pendant, "level", PENDANT_STEADY, 1.7)
+	elif accent:
+		_pendant_pulse = _pendant.create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+		_pendant_pulse.tween_property(_pendant, "level", PENDANT_STEADY, 0.65)
 
 
 # Keep the DONE inscription on reconnect, but don't restart a one-shot action.

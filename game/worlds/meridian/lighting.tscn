@@ -1,5 +1,7 @@
 [gd_scene format=3]
 
+[ext_resource type="Script" path="res://worlds/meridian/pendant.gd" id="pendant"]
+
 [node name="Lighting" type="Node3D"]
 
 [node name="Moon" type="SpotLight3D" parent="."]
@@ -117,6 +119,7 @@ distance_fade_enabled = true
 distance_fade_begin = 18.0
 distance_fade_shadow = 14.0
 distance_fade_length = 6.0
+script = ExtResource("pendant")
 
 [node name="Bay" type="OmniLight3D" parent="."]
 position = Vector3(14.38, 1.56, -3.68)

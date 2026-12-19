@@ -1,6 +1,7 @@
 extends Node
 
 const District = preload("res://decor/district/district.gd")
+const Pendant = preload("pendant.gd")
 const SessionState = preload("res://core/session.gd")
 const TimeOfDay = preload("time_of_day.gd")
 const Weather = preload("weather.gd")
@@ -161,6 +162,10 @@ func _apply(still: bool) -> void:
 		_last_house = clock.house
 		var lit := clock.house > 0.001
 		for light: Light3D in _lights:
+			# Desk pendants scale themselves so a status cue survives daylight.
+			if light is Pendant:
+				(light as Pendant).house = clock.house
+				continue
 			light.light_energy = _lights[light] * clock.house
 			# Hide off room lights so Forward+ skips them entirely during daytime,
 			# while leaving the desk Bulb visible so DeskCues can pulse it anytime.
