@@ -76,8 +76,26 @@ func _ready() -> void:
 
 func _apply_graphics(preset: String) -> void:
 	var low := preset == "low"
-	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if low else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_sun.directional_shadow_max_distance = 18.0 if low else 26.0
+	var ultra := preset == "ultra"
+	if low:
+		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+		_sun.directional_shadow_max_distance = 18.0
+		_sun.directional_shadow_blend_splits = false
+		_sun.light_angular_distance = 0.0
+	elif ultra:
+		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		_sun.directional_shadow_split_1 = 0.12
+		_sun.directional_shadow_split_2 = 0.28
+		_sun.directional_shadow_split_3 = 0.55
+		_sun.directional_shadow_max_distance = 36.0
+		_sun.directional_shadow_blend_splits = true
+		_sun.light_angular_distance = 0.65
+	else:
+		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		_sun.directional_shadow_split_1 = 0.3
+		_sun.directional_shadow_max_distance = 26.0
+		_sun.directional_shadow_blend_splits = false
+		_sun.light_angular_distance = 0.0
 	_drops.set_shader_parameter(&"low_detail", low)
 
 

@@ -242,3 +242,15 @@ intensity = 1.45
 size = Vector3(20, 5.1, 2.5)
 box_projection = true
 ambient_mode = 0
+
+[node name="EastBay" type="ReflectionProbe" parent="."]
+position = Vector3(14.5, 2, -1.8)
+size = Vector3(6.5, 4.6, 10.5)
+box_projection = true
+ambient_mode = 0
+
+[node name="Salon" type="ReflectionProbe" parent="."]
+position = Vector3(-15.2, 2, -1.4)
+size = Vector3(7.2, 4.6, 11)
+box_projection = true
+ambient_mode = 0
