@@ -608,7 +608,9 @@ func _input(event: InputEvent) -> void:
 		return
 	if _handle(event):
 		get_viewport().set_input_as_handled()
-		_sync_cursor()
+		# Mouse motion can arrive at 1-8 kHz; advance() syncs gaze once per frame.
+		if not (event is InputEventMouseMotion):
+			_sync_cursor()
 
 
 func _handle(event: InputEvent) -> bool:

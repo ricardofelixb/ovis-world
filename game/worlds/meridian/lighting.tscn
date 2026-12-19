@@ -42,6 +42,9 @@ light_energy = 4.0
 omni_range = 4.5
 omni_shadow_mode = 0
 shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
 
 [node name="Lounge" type="OmniLight3D" parent="."]
 position = Vector3(-13.55, 1.56, -1.05)
@@ -65,6 +68,9 @@ light_energy = 1.9
 omni_range = 4.6
 omni_shadow_mode = 0
 shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
 
 [node name="Conversation" type="SpotLight3D" parent="."]
 position = Vector3(-15.21, 2.86, -0.28)
@@ -89,6 +95,9 @@ light_energy = 5.0
 omni_range = 5.2
 omni_shadow_mode = 0
 shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
 
 [node name="Wash" type="SpotLight3D" parent="."]
 position = Vector3(2.35, 3.91, 2.1)
@@ -111,10 +120,11 @@ rotation_degrees = Vector3(-90, 0, 0)
 light_color = Color(1, 0.77, 0.54, 1)
 light_bake_mode = 1
 light_energy = 7.0
+light_cull_mask = 1
 spot_range = 5.0
 spot_angle = 58.0
 shadow_enabled = true
-shadow_caster_mask = 3
+shadow_caster_mask = 1
 distance_fade_enabled = true
 distance_fade_begin = 18.0
 distance_fade_shadow = 14.0
@@ -143,6 +153,9 @@ light_energy = 4.0
 omni_range = 4.5
 omni_shadow_mode = 0
 shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
 
 [node name="Rack" type="SpotLight3D" parent="."]
 position = Vector3(5.6, 3.84, 4.15)
@@ -165,18 +178,27 @@ position = Vector3(-23.6, 3.2, -0.8)
 light_color = Color(1, 0.76, 0.49, 1)
 light_energy = 4.8
 omni_range = 8.0
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
 
 [node name="LibraryEntry" type="OmniLight3D" parent="."]
 position = Vector3(-19.85, 2.75, 3.68)
 light_color = Color(1, 0.76, 0.49, 1)
 light_energy = 2.4
 omni_range = 5.0
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
 
 [node name="Gallery" type="OmniLight3D" parent="."]
 position = Vector3(-7.55, 2.8, 4.64)
 light_color = Color(1, 0.79, 0.59, 1)
 light_energy = 2.4
 omni_range = 5.8
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
 
 [node name="LiftProbe" type="LightmapProbe" parent="."]
 position = Vector3(0, 1.45, 5.16)

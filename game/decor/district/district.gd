@@ -22,20 +22,45 @@ var _frames: Array[Transform3D] = []
 var _traits := PackedColorArray()
 var _cylinders: Array[Transform3D] = []
 var _round_traits := PackedColorArray()
+var _transit_frames: Array[Transform3D] = []
+var _transit_traits := PackedColorArray()
+var _hour := 23.0
+var _rain := 0.0
+var _cloud := 0.0
+var _sun_direction := Vector3.ZERO
+
+
+func _sync_atmosphere() -> void:
+	var noon := 12.0 - absf(_hour - 12.0)
+	var daylight := smoothstep(4.7, 7.8, noon)
+	var dusk := 4.0 * daylight * (1.0 - daylight) * (1.0 - maxf(_cloud, _rain))
+	var busy := smoothstep(5.0, 8.0, _hour) * (1.0 - smoothstep(22.0, 25.0, _hour)) + 0.26 * (1.0 - smoothstep(0.0, 2.0, _hour))
+	var light_dir := _sun_direction if _sun_direction.length() > 0.5 else Vector3(sin(_hour * 0.262), 0.34 + daylight * 0.54, 0.68).normalized()
+	_finish.set_shader_parameter(&"daylight_u", daylight)
+	_finish.set_shader_parameter(&"dusk_u", dusk)
+	_finish.set_shader_parameter(&"busy_u", busy)
+	_finish.set_shader_parameter(&"light_dir_u", light_dir)
 
 
 func set_hour(hour: float) -> void:
-	_finish.set_shader_parameter(&"hour", fposmod(hour, 24.0))
+	_hour = fposmod(hour, 24.0)
+	_finish.set_shader_parameter(&"hour", _hour)
+	_sync_atmosphere()
 
 
 func set_rain(amount: float) -> void:
-	_finish.set_shader_parameter(&"rain", clampf(amount, 0.0, 1.0))
+	_rain = clampf(amount, 0.0, 1.0)
+	_finish.set_shader_parameter(&"rain", _rain)
+	_sync_atmosphere()
 
 
 func set_sky(sun: Vector3, cloud: float, reduce_flashes: bool) -> void:
+	_sun_direction = sun
+	_cloud = cloud
 	_finish.set_shader_parameter(&"sun_direction", sun)
 	_finish.set_shader_parameter(&"cloud", cloud)
 	_finish.set_shader_parameter(&"dim", reduce_flashes)
+	_sync_atmosphere()
 
 
 func set_reduced_motion(enabled: bool) -> void:
@@ -44,6 +69,7 @@ func set_reduced_motion(enabled: bool) -> void:
 
 func _init() -> void:
 	_finish.shader = preload("district.gdshader")
+	_sync_atmosphere()
 
 
 func _ready() -> void:
@@ -52,24 +78,48 @@ func _ready() -> void:
 	_waterfront()
 	_finish.set_shader_parameter(&"heights", ImageTexture.create_from_image(_heights))
 	_heights = null
-	_batch("Quays", BoxMesh.new(), _frames, _traits)
+	var box_mesh := BoxMesh.new()
+	_batch_spatial("Quays", box_mesh, _frames, _traits)
+	if not _transit_frames.is_empty():
+		_batch("Transit", box_mesh, _transit_frames, _transit_traits, AABB(Vector3(-3000, -200, -1300), Vector3(6000, 700, 1400)))
 	var drum := CylinderMesh.new()
 	drum.height = 1.0
 	drum.radial_segments = 24
 	drum.rings = 0
-	_batch("Rotundas", drum, _cylinders, _round_traits)
+	_batch_spatial("Rotundas", drum, _cylinders, _round_traits)
 	_promenades()
 	var range_mesh := BoxMesh.new()
 	range_mesh.subdivide_width = 256
-	for layer: int in 2:
-		var radius := 2570.0 + layer * 610.0
-		for side: int in 4:
-			var yaw := side * PI / 2.0
+	for side: int in 4:
+		var yaw := side * PI / 2.0
+		for layer: int in 2:
+			var radius := 2570.0 + layer * 610.0
 			_part(Vector3(0, 75, radius).rotated(Vector3.UP, yaw), Vector3(radius * 2.01, 560, 4), RIDGE, layer, yaw)
-	_batch("Foothills", range_mesh, _frames, _traits)
+		_batch("Foothills_%d" % side, range_mesh, _frames, _traits)
 
 
-func _batch(label: String, shape: Mesh, frames: Array[Transform3D], traits: PackedColorArray) -> void:
+func _batch_spatial(label: String, shape: Mesh, frames: Array[Transform3D], traits: PackedColorArray) -> void:
+	# Four quadrants around the studio let frustum and occlusion culling drop
+	# off-axis city geometry without inflating draw calls.
+	var cell_frames: Dictionary[Vector2i, Array] = {}
+	var cell_traits: Dictionary[Vector2i, PackedColorArray] = {}
+	for i: int in frames.size():
+		var origin := frames[i].origin
+		var key := Vector2i(1 if origin.x >= 0.0 else -1, 1 if origin.z >= 0.0 else -1)
+		if not cell_frames.has(key):
+			cell_frames[key] = []
+			cell_traits[key] = PackedColorArray()
+		cell_frames[key].append(frames[i])
+		cell_traits[key].append(traits[i])
+	frames.clear()
+	traits.clear()
+	for key: Vector2i in cell_frames:
+		var bucket_frames: Array[Transform3D] = []
+		bucket_frames.assign(cell_frames[key])
+		_batch("%s_%d_%d" % [label, key.x, key.y], shape, bucket_frames, cell_traits[key])
+
+
+func _batch(label: String, shape: Mesh, frames: Array[Transform3D], traits: PackedColorArray, bounds := AABB()) -> void:
 	var mesh := MultiMesh.new()
 	mesh.transform_format = MultiMesh.TRANSFORM_3D
 	mesh.use_custom_data = true
@@ -81,6 +131,8 @@ func _batch(label: String, shape: Mesh, frames: Array[Transform3D], traits: Pack
 	var batch := MultiMeshInstance3D.new()
 	batch.name = label
 	batch.multimesh = mesh
+	if bounds.has_volume():
+		batch.custom_aabb = bounds
 	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	batch.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	batch.material_override = _finish
@@ -100,6 +152,9 @@ func _part(p: Vector3, size: Vector3, kind: int, key := 0.0, yaw := 0.0, taper :
 	if kind == DRUM:
 		_cylinders.append(frame)
 		_round_traits.append(traits)
+	elif kind == TRAIN or kind == AIRCRAFT:
+		_transit_frames.append(frame)
+		_transit_traits.append(traits)
 	else:
 		_frames.append(frame)
 		_traits.append(traits)
@@ -251,7 +306,7 @@ func _promenades() -> void:
 	var crown := SphereMesh.new()
 	crown.radial_segments = 7
 	crown.rings = 3
-	_batch("Promenades", crown, _frames, _traits)
+	_batch_spatial("Promenades", crown, _frames, _traits)
 
 
 func _waterfront() -> void:

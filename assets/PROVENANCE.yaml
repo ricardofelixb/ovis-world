@@ -59,8 +59,8 @@ game/core/audio/stems/split_flap.wav: {original: true, sha256: 77241699ad2cc3350
 
 # Optional procedural Godot outputs. Measurements from art/botany/README.md
 # and art/finishes/MANIFEST.md apply only to these exact bytes.
-game/decor/botany/olive.res: {original: true, tris: 65820, sha256: f3426a6f072aff059359e20452f15ad4d2c63f8aad818a59dea9eddba1108336}
-game/decor/botany/monstera.res: {original: true, tris: 57170, sha256: acd0e9b553b7ed318991232c3034b7c1cc4c7ae9478bf715d2c0f2c317087021}
+game/decor/botany/olive.res: {original: true, tris: 65820, sha256: f6941e6b8e87b951789af43db6d42a990b31649b4c6804d4dc554e1b07bab4e3}
+game/decor/botany/monstera.res: {original: true, tris: 57170, sha256: 398fda1eac0881c086b855257b910e25b62af6f125fef46ce30f7a3113a5161a}
 game/decor/finishes/concrete_ao.res: {original: true, size: [1792, 896], sha256: 537464ec3029d5384ec1fd4826bb8d9459e3b035f54fc0a0e17214b49c16b939}
 game/decor/finishes/concrete_color.res: {original: true, size: [1792, 896], sha256: bb07a959e4e3baaafc8a4c2c54b88dea97fa40719edf2a4f1214f374e9fc5039}
 game/decor/finishes/concrete_normal.res: {original: true, size: [1792, 896], sha256: a7137bbecaca1cf8c6edb07f0bfc67bf86a1ad5bb8bd813a08b910301e537e34}

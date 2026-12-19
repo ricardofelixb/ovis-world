@@ -24,6 +24,10 @@ var _notice: Notice
 var _camera: Camera3D
 var _unit := 1.0
 var _indicator := Control.new()
+var _drawn_dir := Vector2.ZERO
+var _drawn_accent := Color.TRANSPARENT
+var _drawn_unit := -1.0
+var _drawn_size := Vector2.ZERO
 
 
 func setup(session: SessionState, binder: Binder, notice: Notice, camera: Camera3D) -> void:
@@ -116,9 +120,18 @@ func _place(view: Vector2) -> void:
 					ceilf(notice_rect.end.y + half_size.y + gap))
 	indicator_position.x = clampf(indicator_position.x, half_size.x, maxf(half_size.x, floorf(view.x - half_size.x)))
 	indicator_position.y = clampf(indicator_position.y, half_size.y, maxf(half_size.y, floorf(view.y - half_size.y)))
-	_indicator.size = box_size
-	_indicator.position = (indicator_position - half_size).round()
-	_indicator.queue_redraw()
+	var next_pos := (indicator_position - half_size).round()
+	if _indicator.size != box_size:
+		_indicator.size = box_size
+	if _indicator.position != next_pos:
+		_indicator.position = next_pos
+	if _drawn_accent != accent or not is_equal_approx(_drawn_unit, _unit) \
+		or _drawn_size != box_size or _drawn_dir.distance_squared_to(direction) > 0.000004:
+		_drawn_dir = direction
+		_drawn_accent = accent
+		_drawn_unit = _unit
+		_drawn_size = box_size
+		_indicator.queue_redraw()
 
 
 static func arrow_polygon(rect_size: Vector2, dir: Vector2, unit: float, offset := Vector2.ZERO) -> PackedVector2Array:

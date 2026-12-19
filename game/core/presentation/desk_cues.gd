@@ -88,10 +88,14 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	# The brass arm rests horizontally about the authored pivot.
 	var flag := _desk.get_node("flag") as Node3D
 	var up := raised or finished
-	flag.set_meta(&"raised", up)
-	flag.rotation_degrees.z = 0.0 if up else -96.0
+	var target_z := 0.0 if up else -96.0
+	if not flag.has_meta(&"raised") or flag.get_meta(&"raised") != up or not is_equal_approx(flag.rotation_degrees.z, target_z):
+		flag.set_meta(&"raised", up)
+		flag.rotation_degrees.z = target_z
 	var bulb := _desk.get_node("lamp/Bulb") as SpotLight3D
-	bulb.light_color = AMBER if raised else MINT if finished else WARM
+	var next_color := AMBER if raised else MINT if finished else WARM
+	if bulb.light_color != next_color:
+		bulb.light_color = next_color
 	var hold_raised := raised and was_raised
 	var hold_finished := finished and was_finished
 	if (not hold_raised and not hold_finished) or reduced:
