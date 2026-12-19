@@ -9,6 +9,7 @@ const CATALOG := [OTHER, {"id":"sky", "name":"Sky", "workspaces":[{"id":"lab", "
 	{"id":"garden", "name":"Garden"}], "agents":[{"kind":"pi", "label":"Pi"}, {"kind":"codex", "label":"Codex"}]}]
 var loader := Loader.new()
 var card := Card.new()
+var locked_height := 0.0
 
 
 func _live(machines := {"sky":PC, "west":PC}) -> void:
@@ -50,6 +51,26 @@ func _shows(text: String) -> bool:
 	return false
 
 
+func _shows_exactly(text: String) -> bool:
+	for label: Label in controls.hire.find_children("*", "Label", true, false):
+		if label.is_visible_in_tree() and label.text == text:
+			return true
+	return false
+
+
+# Space left between the assignment field and the status line.
+func _slack() -> float:
+	var task := _find_edit("What should the agent do first?")
+	for label: Label in controls.hire.find_children("*", "Label", true, false):
+		if label.text.begins_with("Ovis may hold"):
+			return label.get_global_rect().position.y - task.get_global_rect().end.y
+	return INF
+
+
+func _panel() -> PanelContainer:
+	return controls.hire.find_children("*", "PanelContainer", true, false)[0]
+
+
 func _run() -> void:
 	root.size = Vector2i(1152, 648)
 	session = root.get_node("Session") as SessionState
@@ -76,7 +97,7 @@ func _run() -> void:
 	await _empty_room()
 	await _new_workspace_empty_desk()
 	await _new_workspace_from_floor_directory()
-	_authority()
+	await _authority()
 	controls.free()
 	await create_timer(.3).timeout
 	print("Vacancy routes, keyboard and mouse hire, cancel, stale, timeouts and receipts passed")
@@ -130,9 +151,12 @@ func _project() -> void:
 	var choices := controls.hire.find_children("*", "OptionButton", true, false)
 	assert(choices.size() == 2, "machine name is read-only, not a selector")
 	var workspace := choices[0] as OptionButton
-	assert(_shows("Sky") and workspace.disabled and workspace.text == "Garden")
+	assert(workspace.text == "Garden" and not workspace.is_visible_in_tree(), "locked workspace is context, not a field")
+	assert(_shows_exactly("Sky · Garden") and not _shows("Machine") and not _shows("Workspace"))
 	var harness := choices[1] as OptionButton
 	assert(harness.selected == 0 and harness.has_focus(), "focus harness without selecting it")
+	locked_height = _panel().size.y
+	assert(_slack() < 36 and root.get_visible_rect().encloses(_find_button("Hire").get_global_rect()), "locked card fits its fields")
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	assert(harness.get_popup().visible and controls.hire.visible)
 	_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
@@ -194,10 +218,12 @@ func _project() -> void:
 
 func _empty_room() -> void:
 	_open_desk(8)
+	assert(not _shows("Sky"), "loading clears the previous subtitle")
 	_catalog(str(peer.frames[-1].id))
 	await process_frame
 	var selectors := controls.hire.find_children("*", "OptionButton", true, false)
-	assert(selectors.size() == 2 and _shows("Sky") and not _shows("West"))
+	assert(selectors.size() == 2 and _shows_exactly("Sky") and not _shows("West") and not _shows("Machine"))
+	assert(_shows_exactly("Workspace") and _panel().size.y > locked_height and _slack() < 36, "open room keeps its picker")
 	var workspace := selectors[0] as OptionButton
 	var harness := selectors[1] as OptionButton
 	var hire: Button
@@ -312,7 +338,7 @@ func _new_workspace_empty_desk() -> void:
 	var selectors := controls.hire.find_children("*", "OptionButton", true, false)
 	var workspace := selectors[0] as OptionButton
 	var harness := selectors[1] as OptionButton
-	assert(workspace.item_count == 2 and "New workspace" in workspace.get_item_text(1))
+	assert(workspace.item_count == 2 and "New workspace" in workspace.get_item_text(1) and workspace.has_focus())
 	_press(KEY_ESCAPE, JOY_BUTTON_B)
 
 	_open_desk(8)
@@ -407,6 +433,7 @@ func _new_workspace_from_floor_directory() -> void:
 	# Direct New workspace mode immediately requests directories.
 	var dir_req: Dictionary = peer.frames[-1]
 	assert(dir_req.type == "hire.directories" and dir_req.machine_id == "sky")
+	assert(_find_edit("/path/to/folder").has_focus() and _shows_exactly("Sky"))
 	peer.receive({"v":1, "type":"hire.directory_list", "id":dir_req.id, "path":"/srv/overflow",
 		"parent":"/srv", "home":"/home/sky", "directories":[], "truncated":false})
 	await process_frame
@@ -455,6 +482,13 @@ func _authority() -> void:
 	unsafe.name = "private/path"
 	peer.receive({"v":1, "type":"hire.catalog", "id":peer.frames[-1].id, "machines":[unsafe]})
 	assert(not _shows("private/path"))
+	var width := _panel().size.x
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	_open_desk(12)
+	unsafe.name = "Sky" + "y".repeat(300)
+	peer.receive({"v":1, "type":"hire.catalog", "id":peer.frames[-1].id, "machines":[unsafe]})
+	await process_frame
+	assert(_panel().size.x == width and _panel().get_global_rect().encloses(_find_button("Cancel").get_global_rect()), "long names ellipsize")
 	_press(KEY_ESCAPE, JOY_BUTTON_B)
 	assert(not controls.hire.visible and not card.visible)
 	for stage: String in ["catalog", "submit", "open"]:

@@ -104,6 +104,33 @@ func test_make_theme_and_apply_define_sharp_standard_controls() -> void:
 	panel.free()
 
 
+func test_option_button_chevron_is_inset_without_crowding_text() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var screen := SubViewport.new()
+	tree.root.add_child(screen)
+	var panel := PanelContainer.new()
+	screen.add_child(panel)
+	UiTheme.apply(panel)
+	var graphics := GraphicsCard.new()
+	screen.add_child(graphics)
+	var pickers: Array[Node] = graphics.find_children("*", "OptionButton", true, false)
+	for direction: Control.LayoutDirection in [Control.LAYOUT_DIRECTION_LTR, Control.LAYOUT_DIRECTION_RTL]:
+		var picker := OptionButton.new()
+		picker.layout_direction = direction
+		panel.add_child(picker)
+		pickers.append(picker)
+	check(pickers.size() == 4, "graphics preset and weather pickers plus both layouts checked")
+	for node: Node in pickers:
+		var picker := node as OptionButton
+		var mirrored := picker.is_layout_rtl()
+		var box := picker.get_theme_stylebox("normal_mirrored" if mirrored else "normal")
+		var trailing := box.get_margin(SIDE_LEFT if mirrored else SIDE_RIGHT)
+		check(picker.get_theme_constant("arrow_margin") == 14, "%s chevron sits 14px from its trailing edge" % picker.name)
+		# Text stops at style margin + arrow + h_separation; the chevron ends 14px from the edge.
+		check(trailing + picker.get_theme_constant("h_separation") >= 14 + 6, "%s text keeps clear of the chevron" % picker.name)
+	screen.free()
+
+
 func _check_object_styleboxes(obj: Object, label: String) -> void:
 	for prop: Dictionary in obj.get_property_list():
 		var prop_name := str(prop.name)
