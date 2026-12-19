@@ -116,6 +116,14 @@ func _run() -> void:
 	eye.look_at(binder.desk_for_agent("b").to_global(Vector3.UP))
 	controls.advance(0.016)
 	_cursor(true, "F · Beryl")
+	var hint := controls.feedback.find_child("Secondary", true, false) as Label
+	assert(not hint.is_visible_in_tree(), "gazed lead shows no dismiss hint: " + hint.text)
+	_press(KEY_X, JOY_BUTTON_INVALID)
+	assert(controls.dismiss.visible, "X still opens dismiss for the gazed lead")
+	_cursor(false)
+	controls.dismiss.close()
+	controls.advance(0.016)
+	_cursor(true, "F · Beryl")
 	assert(session.comfort.remap("interact", KEY_E))
 	for code: Key in [KEY_E, KEY_ENTER]:
 		loader.user.position = floor_point
