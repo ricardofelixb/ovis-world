@@ -65,16 +65,37 @@ func _workspace_id(project: Array) -> String:
 	return JSON.stringify([machine, workspace]).sha256_text()
 
 
-# Anonymous selections also carry keyKind=conv. Never derive a surrogate
-# from a binding, label, terminal or pane. Only confirmed IDs leave memory.
+func _pane_id(row: Dictionary) -> String:
+	var pane: Variant = row.get("paneId")
+	return str(pane).strip_edges() if pane is String else ""
+
+
+# Confirmed conversation IDs win over mutable pane IDs. Otherwise a non-empty
+# paneId provides a durable hashed seat identity for anonymous selections and
+# terminals. Only SHA-256 digests ever leave memory.
 func _identity(key: String, project: Array, row: Dictionary) -> Variant:
 	var machine: String = project[0]
+	if machine.strip_edges().is_empty() or row.get("key", key) != key:
+		return [project, key]
 	var prefix := "conv:%s:" % machine
-	if not machine.strip_edges().is_empty() and key.begins_with(prefix) \
-		and not key.trim_prefix(prefix).strip_edges().is_empty() \
-		and row.get("key", key) == key and row.get("keyKind", "conv") == "conv":
+	if key.begins_with(prefix) and not key.trim_prefix(prefix).strip_edges().is_empty() \
+		and row.get("keyKind", "conv") == "conv":
 		return JSON.stringify([project, key]).sha256_text()
+	var pane_id := _pane_id(row)
+	if not pane_id.is_empty():
+		return JSON.stringify(["pane", project, pane_id]).sha256_text()
 	return [project, key]
+
+
+func _sort_key(key: String, project: Array, row: Dictionary) -> String:
+	var machine: String = project[0]
+	if machine.strip_edges().is_empty() or row.get("key", key) != key:
+		return key
+	if key.begins_with("selection:") or key.begins_with("term:"):
+		var pane_id := _pane_id(row)
+		if not pane_id.is_empty():
+			return "pane:%s:%s" % [machine, pane_id]
+	return key
 
 
 func _save() -> void:
@@ -87,9 +108,9 @@ func _save() -> void:
 			active[_ids[key]] = _waiting.get(_ids[key], _slots[key])
 	for id: Variant in _waiting:
 		if id is String and not active.has(id):
-			recent[id] = _waiting[id]
+			active[id] = _waiting[id]
 	for id: Variant in _recent:
-		if id is String:
+		if id is String and not active.has(id):
 			recent[id] = _recent[id]
 	if active.is_empty() and recent.is_empty() and _homes.is_empty() and _workspace_rooms.is_empty() and not FileAccess.file_exists(_path):
 		return
@@ -115,7 +136,9 @@ func reconcile(agents: Dictionary, hire := "", place := Vector2i.ZERO, machines 
 			connected[machine] = true
 	_leads.clear()
 	_helpers.clear()
-	var projects: Dictionary[String, Array] = {}
+	var leads: Array[String] = []
+	var unsorted: Dictionary[String, Array] = {}
+	var sort_keys: Dictionary[String, String] = {}
 	var keys := agents.keys()
 	keys.sort()
 	for key: String in keys:
@@ -126,10 +149,21 @@ func reconcile(agents: Dictionary, hire := "", place := Vector2i.ZERO, machines 
 		if key == lead:
 			var machine: Variant = row.get("machineId")
 			var workspace: Variant = row.get("workspaceId")
-			projects[key] = [machine if machine is String else "", workspace if workspace is String else ""]
+			var project: Array = [machine if machine is String else "", workspace if workspace is String else ""]
+			leads.append(key)
+			unsorted[key] = project
+			sort_keys[key] = _sort_key(key, project, row)
 		else:
 			var group: Array = _helpers.get_or_add(lead, [])
 			group.append(key)
+	leads.sort_custom(func(a: String, b: String) -> bool:
+		var sa: String = sort_keys[a]
+		var sb: String = sort_keys[b]
+		return sa < sb if sa != sb else a < b
+	)
+	var projects: Dictionary[String, Array] = {}
+	for key: String in leads:
+		projects[key] = unsorted[key]
 	var slot := _slot(place.x, place.y)
 	# A provisional key may have just left the roster. Never displace a
 	# surviving occupant, even if two identities report the same pane.
@@ -169,6 +203,7 @@ func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: St
 	_fill_rooms(rooms.keys(), primary)
 	_remember_homes(primary)
 	_remember_workspace_rooms()
+	_demote_waiting()
 	_trim_stale()
 	if not _owners.is_empty():
 		floor_count = _owners.keys().max()
@@ -236,6 +271,22 @@ func _restore(preferences: Dictionary, capacity: int, startup: bool) -> void:
 			preferences.erase(id)
 		if slot < capacity and not _occupants.has(slot) and _compatible(slot, _projects[key]):
 			_seat(key, slot)
+
+
+func _demote_waiting() -> void:
+	if _connected.is_empty():
+		return
+	var live := {}
+	for id: Variant in _ids.values():
+		live[id] = true
+	for id: Variant in _waiting.keys():
+		if live.has(id):
+			continue
+		var slot: int = _waiting[id]
+		var owner: String = _owners.get(1 + floori(slot / float(DESKS)), "")
+		if not owner.is_empty() and _connected.has(owner):
+			_recent[id] = slot
+			_waiting.erase(id)
 
 
 func _trim_stale() -> void:
