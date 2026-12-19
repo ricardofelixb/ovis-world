@@ -36,9 +36,9 @@ func test_directory_and_gaze_use_only_safe_live_names() -> void:
 	var board := Board.new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(board)
 	var row := {"key":"term:m:p", "paneId":"p", "terminalId":"term-p", "workspaceId":"w", "machineId":"m",
-		"agentKind":"agy", "label":"Terminal", "paneName":"Phase 3 CI & Secrets", "attention":"idle"}
+		"agentKind":"agy", "label":"Terminal", "paneName":"Fix terminal and lighting pop", "attention":"idle"}
 	_update(board, {row.key:row})
-	check(Board.agent_label(row) == "Phase 3 CI & Secrets" and "PHASE 3 CI & SECRETS" in _visible_text(board), "directory agrees with gaze")
+	check(Board.agent_label(row) == "Fix terminal and lighting pop" and "FIX TERMINAL AND LIGHTING POP" in _visible_text(board), "directory agrees with gaze without cutting medium pane names")
 	check("MACHINE / WORKSPACE" in _visible_text(board), "missing machine name never falls back to its ID")
 	row.workspaceLabel = row.workspaceId
 	_update(board, {row.key:row}, {"m":{"name":"m"}})
@@ -115,7 +115,7 @@ func test_directory_groups_helpers_and_keeps_off_page_activity() -> void:
 	var machines := {"m":{"name":"Lunar"}, "r":{"name":"Remote"}}
 	var rows := {
 		"helper":{"label":"Atlas", "machineId":"m", "workspaceId":"opaque-1", "workspaceLabel":"lab", "parentKey":"lead", "attention":"working"},
-		"lead":{"label":"Atlas Observatory Survey Team 42", "machineId":"m", "workspaceId":"opaque-2", "workspaceLabel":"ops", "attention":"waiting"},
+		"lead":{"label":"Atlas Observatory Deep Sky Survey Operations Team 42", "machineId":"m", "workspaceId":"opaque-2", "workspaceLabel":"ops", "attention":"waiting"},
 		"ask":{"label":"Beryl", "machineId":"r", "workspaceId":"opaque-3", "workspaceLabel":"sky", "attention":"idle", "pendingPrompt":true, "needsYou":true},
 		"stop":{"label":"Luna", "machineId":"r", "workspaceId":"opaque-4", "workspaceLabel":"   ", "attention":"blocked", "needsYou":true},
 	}

@@ -283,7 +283,7 @@ func _resize() -> void:
 	_title.add_theme_font_size_override("font_size", roundi(22 * zoom))
 	for label: Label in [_warning, _status]:
 		label.add_theme_font_size_override("font_size", roundi(14 * zoom))
-	var width := minf(390.0 * zoom, screen.x - 32.0)
+	var width := minf(460.0 * zoom, screen.x - 32.0)
 	_warning.custom_minimum_size.x = maxf(1.0, width - 44.0)
 	_status.custom_minimum_size.x = maxf(1.0, width - 44.0)
 	_panel.custom_minimum_size = Vector2(width, 0.0)

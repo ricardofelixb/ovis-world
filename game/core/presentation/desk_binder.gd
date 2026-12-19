@@ -368,9 +368,9 @@ func _labels() -> void:
 func _paint_labels(entry: Floor) -> void:
 	for i in ROOM_COUNT:
 		var title := entry.rooms[i]
-		var project := Board._elide(title, 18, "Vacant")
-		var machine := Board._elide(entry.machine, 12) if title else ""
-		Team.fit_inscription(_signs[i], Board._short(title, 22) if title else "Vacant", .00205, 2.32)
+		var project := Board._elide(title, 34, "Vacant")
+		var machine := Board._elide(entry.machine, 24) if title else ""
+		Team.fit_inscription(_signs[i], Board._short(title, 36) if title else "Vacant", .00205, 2.32)
 		var start := i * Seating.ROOM + 1
 		for n in range(start, start + Seating.ROOM):
 			stations[n - 1].screen.display(project, machine, "F%02d / D%02d" % [current_floor, n])
