@@ -329,6 +329,7 @@ export class TerminalScreen {
   private resizePendingPaint = false;
   private vtState: VtState = "ground";
   private csiNumeric = false;
+  private csiSgr = false;
   private csiParam = 0;
   private pendingBytes = 0;
   private wasBlocked = false;
@@ -388,42 +389,58 @@ export class TerminalScreen {
     this.full = true;
   }
 
-  private stepVt(code: number): "control" | "glyph" | "repeat" {
-    if (code === 0x1b) { this.vtState = "esc"; return "control"; }
-    if (code === 0x18 || code === 0x1a) { this.vtState = "ground"; return "control"; }
-    if (code >= 0x80 && code <= 0x9f) return "control";
+  private stepVt(code: number): "break" | "esc_part" | "glyph" | "space" | "sgr" | "repeat" {
+    if (code === 0x1b) { this.vtState = "esc"; return "esc_part"; }
+    if (code === 0x18 || code === 0x1a) { this.vtState = "ground"; return "break"; }
+    if (code >= 0x80 && code <= 0x9f) return "break";
     switch (this.vtState) {
       case "ground":
-        return code >= 0x20 && code !== 0x7f ? "glyph" : "control";
+        if (code === 0x20) return "space";
+        return code > 0x20 && code !== 0x7f ? "glyph" : "break";
       case "esc":
-        if (code < 0x20 || code === 0x7f) return "control";
-        if (code <= 0x2f) this.vtState = "esc_intermediate";
-        else if (code === 0x5b) {
+        if (code < 0x20 || code === 0x7f) return "break";
+        if (code === 0x5b) {
           this.vtState = "csi";
           this.csiNumeric = true;
+          this.csiSgr = true;
           this.csiParam = 0;
-        } else if (code === 0x5d) this.vtState = "osc";
+          return "esc_part";
+        }
+        if (code <= 0x2f) this.vtState = "esc_intermediate";
+        else if (code === 0x5d) this.vtState = "osc";
         else if (code === 0x50 || code === 0x58 || code === 0x5e || code === 0x5f) this.vtState = "st_string";
         else if (code <= 0x7e) this.vtState = "ground";
-        return "control";
+        return "break";
       case "esc_intermediate":
         if (code >= 0x30 && code <= 0x7e) this.vtState = "ground";
-        return "control";
+        return "break";
       case "csi":
+        if (code < 0x20 || code === 0x7f) return "break";
         if (code >= 0x30 && code <= 0x39) {
           this.csiParam = Math.min(this.csiParam * 10 + (code - 0x30), 65535);
-        } else if (code >= 0x40 && code <= 0x7e) {
+          return "esc_part";
+        }
+        if (code === 0x3b || code === 0x3a) {
+          this.csiNumeric = false;
+          return "esc_part";
+        }
+        if (code >= 0x40 && code <= 0x7e) {
           this.vtState = "ground";
           if (code === 0x62 && this.csiNumeric) return "repeat";
-        } else if (code >= 0x20 && code <= 0x3f) {
-          this.csiNumeric = false;
+          if (code === 0x6d && this.csiSgr) return "sgr";
+          return "break";
         }
-        return "control";
+        if (code >= 0x20 && code <= 0x3f) {
+          this.csiNumeric = false;
+          this.csiSgr = false;
+          return "esc_part";
+        }
+        return "break";
       case "osc":
         if (code === 0x07) this.vtState = "ground";
-        return "control";
+        return "break";
       case "st_string":
-        return "control";
+        return "break";
     }
   }
 
@@ -464,74 +481,81 @@ export class TerminalScreen {
 
   private writeAndTrackPaint(data: string): void {
     const engine = this.engine!;
-    let start = 0;
+    let ctrlStart = 0;
     let escStart = 0;
-    let inGlyph = false;
-    let hasSeg = false;
-    let segHasNonSpace = false;
-    let segHasNonAscii = false;
-    const finishEarly = (nextIdx: number) => {
+    let inPaint = false;
+    let paintStart = 0;
+    let lastNonSpaceEnd = 0;
+    let paintMaxCols = 0;
+    let pendingSpaces = 0;
+    const finishEarly = (writeFrom: number, vtFrom: number) => {
       this.resizePendingPaint = true;
-      if (nextIdx < data.length) {
-        for (let j = nextIdx; j < data.length; j++) this.stepVt(data.charCodeAt(j));
-        engine.write(this.encoder.encode(data.slice(nextIdx)));
-      }
-    };
-    const flushSeg = (end: number): boolean => {
-      if (end <= start) return false;
-      const seg = data.slice(start, end);
-      if (!inGlyph || !segHasNonSpace) {
-        engine.write(this.encoder.encode(seg));
-        return false;
-      }
-      return this.writePaintSegment(seg, segHasNonAscii ? seg.length * 2 : seg.length);
+      for (let j = vtFrom; j < data.length; j++) this.stepVt(data.charCodeAt(j));
+      if (writeFrom < data.length) engine.write(this.encoder.encode(data.slice(writeFrom)));
     };
     for (let i = 0; i < data.length; i++) {
       const code = data.charCodeAt(i);
       if (code === 0x1b) escStart = i;
       const kind = this.stepVt(code);
-      if (kind === "repeat") {
-        // Flush any preceding controls (e.g. CSI M) before snapshotting rows for CSI b.
-        const repStart = Math.max(start, escStart);
-        if (hasSeg && repStart > start) {
-          engine.write(this.encoder.encode(data.slice(start, repStart)));
+      if (kind === "glyph") {
+        if (!inPaint) {
+          if (i > ctrlStart) engine.write(this.encoder.encode(data.slice(ctrlStart, i)));
+          inPaint = true;
+          paintStart = i;
+          lastNonSpaceEnd = i + 1;
+          paintMaxCols = code >= 0xa0 ? 2 : 1;
+          pendingSpaces = 0;
+        } else {
+          paintMaxCols += pendingSpaces + (code >= 0xa0 ? 2 : 1);
+          pendingSpaces = 0;
+          lastNonSpaceEnd = i + 1;
         }
-        if (this.writePaintSegment(data.slice(repStart, i + 1), Math.max(1, this.csiParam) * 2)) {
-          finishEarly(i + 1);
-          return;
-        }
-        start = i + 1;
-        escStart = i + 1;
-        hasSeg = false;
-        inGlyph = false;
-        segHasNonSpace = false;
-        segHasNonAscii = false;
         continue;
       }
-      const glyph = kind === "glyph";
-      if (!hasSeg) {
-        inGlyph = glyph;
-        hasSeg = true;
-        segHasNonSpace = glyph && code > 0x20;
-        segHasNonAscii = glyph && code >= 0xa0;
-        start = i;
-      } else if (glyph !== inGlyph) {
-        if (flushSeg(i)) {
-          this.resizePendingPaint = true;
-          for (let j = i + 1; j < data.length; j++) this.stepVt(data.charCodeAt(j));
-          engine.write(this.encoder.encode(data.slice(i)));
+      if (kind === "space") {
+        if (inPaint) pendingSpaces++;
+        continue;
+      }
+      if (kind === "sgr" || kind === "esc_part") continue;
+      if (kind === "repeat") {
+        // Flush any active paint run and preceding controls separately before snapshotting rows for CSI b.
+        if (inPaint) {
+          if (this.writePaintSegment(data.slice(paintStart, lastNonSpaceEnd), paintMaxCols)) {
+            finishEarly(lastNonSpaceEnd, i + 1);
+            return;
+          }
+          ctrlStart = lastNonSpaceEnd;
+          inPaint = false;
+        }
+        const repStart = Math.max(ctrlStart, escStart);
+        if (repStart > ctrlStart) engine.write(this.encoder.encode(data.slice(ctrlStart, repStart)));
+        if (this.writePaintSegment(data.slice(repStart, i + 1), Math.max(1, this.csiParam) * 2)) {
+          finishEarly(i + 1, i + 1);
           return;
         }
-        inGlyph = glyph;
-        segHasNonSpace = glyph && code > 0x20;
-        segHasNonAscii = glyph && code >= 0xa0;
-        start = i;
-      } else if (glyph) {
-        if (code > 0x20) segHasNonSpace = true;
-        if (code >= 0xa0) segHasNonAscii = true;
+        ctrlStart = i + 1;
+        escStart = i + 1;
+        continue;
+      }
+      // Non-inline control ("break"): close any active paint run before applying trailing spaces and this control.
+      if (inPaint) {
+        if (this.writePaintSegment(data.slice(paintStart, lastNonSpaceEnd), paintMaxCols)) {
+          finishEarly(lastNonSpaceEnd, i + 1);
+          return;
+        }
+        engine.write(this.encoder.encode(data.slice(lastNonSpaceEnd, i + 1)));
+        inPaint = false;
+        ctrlStart = i + 1;
       }
     }
-    if (hasSeg && flushSeg(data.length)) this.resizePendingPaint = true;
+    if (inPaint) {
+      if (this.writePaintSegment(data.slice(paintStart, lastNonSpaceEnd), paintMaxCols)) {
+        this.resizePendingPaint = true;
+      }
+      if (lastNonSpaceEnd < data.length) engine.write(this.encoder.encode(data.slice(lastNonSpaceEnd)));
+    } else if (ctrlStart < data.length) {
+      engine.write(this.encoder.encode(data.slice(ctrlStart)));
+    }
   }
 
   parse(data: string, replay = false) {
@@ -625,6 +649,7 @@ export class TerminalScreen {
     this.resizePendingPaint = false;
     this.vtState = "ground";
     this.csiNumeric = false;
+    this.csiSgr = false;
     this.csiParam = 0;
     this.pendingBytes = 0;
     this.wasBlocked = false;

@@ -175,6 +175,8 @@ test("unchanged glyph rewrite combined with delete-line in one frame does not re
     ["\x1b[2J\x1b[Hstatus\r\nold first\r\nold second", "\x1b[1;1Hstatus\x1b[2;1H\x1b[M"],
     ["\x1b[2J\x1b[Hstatus\r\nold first\r\nold second", "\x1b[?2026h\x1b[1;1Hstatus\x1b[2;1H\x1b[M\x1b[?2026l"],
     ["\x1b[2J\x1b[H###\r\nold first\r\nold second", "\x1b[2;1H\x1b[M\x1b[1;1H#\x1b[2b"],
+    ["\x1b[?1049h\x1b[2J\x1b[48;157Hdone", "\x1b[48;157Hdone "],
+    ["\x1b[?1049h\x1b[2J\x1b[48;157Hdone", "\x1b[48;157Hdone \x1b[0m"],
   ] as const) {
     const frames: ScreenFrame[] = [];
     const screen = new TerminalScreen("desk", m => frames.push(m));
