@@ -241,3 +241,19 @@ func test_overview_on_testbench_frames_and_restores() -> void:
 	overview.free()
 	eye.free()
 	_teardown()
+
+
+func test_overview_and_agents_palette_exclude_each_other() -> void:
+	_office()
+	var palette_chord := _chord()
+	palette_chord.keycode = KEY_A
+	root.push_input(_chord())
+	root.push_input(palette_chord)
+	check(controls.overview.visible and not controls.palette.visible, "Ctrl+Shift+A stays inside the overview")
+	root.push_input(_key(KEY_ESCAPE))
+	root.push_input(palette_chord)
+	check(controls.palette.visible, "palette opens after the overview closes")
+	root.push_input(_chord())
+	check(controls.palette.visible and not controls.overview.visible, "Ctrl+Shift+O stays inside the palette")
+	controls.palette.close()
+	_teardown()
