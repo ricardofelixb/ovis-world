@@ -825,8 +825,8 @@ func test_seated_panel_click_resume_margin_stand_fold_and_blur() -> void:
 	var panel := desk.seated_panel
 	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	panel.size = Vector2(1920, 1080)
-	var stand_calls := 0
-	desk.stand_requested.connect(func() -> void: stand_calls += 1)
+	var stand_calls: Array[int] = [0]
+	desk.stand_requested.connect(func() -> void: stand_calls[0] += 1)
 	desk.open_seated(true)
 	panel.advance(0.2)
 	peer.frames.clear()
@@ -837,12 +837,12 @@ func test_seated_panel_click_resume_margin_stand_fold_and_blur() -> void:
 	click.button_index = MOUSE_BUTTON_LEFT
 	click.position = Vector2(4, 4)
 	check(desk.handle(click), "margin click is handled")
-	check(stand_calls == 1 and peer.frames.is_empty(), "margin click requests stand without begin()")
+	check(stand_calls[0] == 1 and peer.frames.is_empty(), "margin click requests stand without begin()")
 
 	# Clicking inside panel when _owner is empty calls begin() cleanly.
 	click.position = panel.target_rect().get_center()
 	check(desk.handle(click), "inside panel click is handled")
-	check(stand_calls == 1 and peer.frames.size() == 1 and str(peer.frames[0].type) == "terminal.begin",
+	check(stand_calls[0] == 1 and peer.frames.size() == 1 and str(peer.frames[0].type) == "terminal.begin",
 		"clicking inside seated_panel resumes input")
 	_ready_input()
 

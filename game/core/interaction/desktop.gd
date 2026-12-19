@@ -99,9 +99,12 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	walk.eye.add_child(caption)
 	caption.setup(_session, user)
 	caption.conversation.connect(func(active: bool) -> void: walk.conversation(_seat, active))
-	caption.visibility_changed.connect(func() -> void: terminal.screen.suspend(caption.visible))
+	caption.visibility_changed.connect(func() -> void: terminal.suspend(caption.visible))
 	terminal.submitted.connect(caption.accept)
 	terminal.input_started.connect(caption.interrupt)
+	terminal.stand_requested.connect(func() -> void:
+		_cancel()
+		walk.stop())
 	terminal.mic.tick.connect(feedback.play.bind("click"))
 	_card.visibility_changed.connect(terminal.close)
 	add_child(hire)
@@ -354,6 +357,8 @@ func _cancel() -> void:
 	_aim = null
 	_goal = null
 	pointer.focus(null)
+	if walk.seated:
+		terminal.fold_seated(_session.reduced_motion)
 	walk.leave()
 
 
@@ -503,6 +508,7 @@ func _arrived() -> void:
 		caption.speaker.mount(target.desk.get_node("seat_mascot") as Node3D)
 		walk.sit(_seat, target.key)
 		if _session.focused_agent_key == target.key:
+			terminal.open_seated(_session.reduced_motion)
 			terminal.begin()
 		else:
 			_cancel()
