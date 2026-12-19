@@ -183,3 +183,41 @@ func test_new_workspace_action_uses_button_and_shortcut_only_for_drive_floors() 
 	DirAccess.remove_absolute(path)
 	Comfort.new()
 	view.free()
+
+
+func test_compact_idle_rows_and_mixed_height_scrolling_hit_test() -> void:
+	var view := SubViewport.new()
+	view.size = Vector2i(640, 680)
+	tree.root.add_child(view)
+	var picker := _mount(view)
+	var vps1 := Picker.Floor.new("vps", PackedStringArray(["ovis", "", ""]))
+	vps1.part = "1 of 2"
+	var vps2 := Picker.Floor.new("vps", PackedStringArray(["agents-app", "banx-app", "Hidden"]))
+	vps2.part = "2 of 2"
+	var omarchy := Picker.Floor.new("omarchy", PackedStringArray(["ovis-world", "orchestrator", ""]))
+	var idle_a := Picker.Floor.new("ricardos-mac-mini", PackedStringArray(["", "", ""]))
+	var idle_b := Picker.Floor.new("omarchybook", PackedStringArray(["", "", ""]))
+	var mixed: Array[Picker.Floor] = [vps1, vps2, omarchy, idle_a, idle_b]
+	picker.open(1, mixed, true)
+	check(picker._row(3).size.y < picker._row(0).size.y, "idle machine row collapses below active row")
+	check(picker._row(0).size.y < picker._row(2).size.y, "one-workspace row is shorter than two-workspace row")
+	check(picker._row(2).size.y < picker._row(1).size.y, "two-workspace row is shorter than three-workspace row")
+	# Click the compact idle machine row directly.
+	var click := InputEventMouseButton.new()
+	click.pressed = true
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = picker._plate.get_global_transform_with_canvas() * picker._row(3).get_center()
+	picker.handle(click)
+	check(trips == [4], "clicking compact idle row selects floor 4")
+	# Short viewport scrolls mixed-height rows and keeps the last compact row clickable.
+	view.size = Vector2i(640, 320)
+	picker.open(1, mixed, true)
+	for _i in 4:
+		picker.handle(_key(KEY_DOWN))
+	var last_idx: int = 5 - picker._first
+	var last_row: Rect2 = picker._row(last_idx)
+	check(last_row.end.y <= picker._plate.size.y, "scrolled last row stays inside plate")
+	click.position = picker._plate.get_global_transform_with_canvas() * last_row.get_center()
+	picker.handle(click)
+	check(trips == [4, 5], "clicking scrolled compact row picks floor 5")
+	view.free()
