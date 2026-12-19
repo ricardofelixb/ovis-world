@@ -91,9 +91,16 @@ func test_make_theme_and_apply_define_sharp_standard_controls() -> void:
 					_check_sharp(sb as StyleBoxFlat, "%s/%s" % [type_name, style_name])
 		check(checked_any, "verified StyleBoxFlat entries for " + type_name)
 
+	var tree := Engine.get_main_loop() as SceneTree
 	var panel := PanelContainer.new()
+	tree.root.add_child(panel)
 	var applied := UiTheme.apply(panel, 20)
 	check(panel.theme == applied and applied.default_font_size == 20, "apply attaches theme and font size")
+	var cb := CheckBox.new()
+	panel.add_child(cb)
+	for state: String in ["normal", "pressed", "disabled", "hover", "hover_pressed"]:
+		check(cb.get_theme_stylebox(state) is StyleBoxEmpty,
+			"CheckBox/%s stays frameless instead of inheriting Button box" % state)
 	panel.free()
 
 
