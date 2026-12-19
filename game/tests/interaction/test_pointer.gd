@@ -2,6 +2,9 @@ extends "res://tests/case.gd"
 
 const Pointer = preload("res://core/interaction/pointer.gd")
 const Interactable = preload("res://core/interaction/interactable.gd")
+const Desktop = preload("res://core/interaction/desktop.gd")
+const Team = preload("res://core/presentation/desk_team.gd")
+const DESK = preload("res://worlds/meridian/desk/hero_desk.tscn")
 const Floor = preload("res://worlds/meridian/floor.gd")
 
 
@@ -89,3 +92,140 @@ func test_opaque_partitions_block_gaze_while_glass_studio_panels_stay_clear() ->
 		var point := Vector2(center.x, center.z)
 		for glass: Rect2 in Floor.GLASS_PARTITIONS:
 			check(not glass.has_point(point), "navmesh still excludes glass partition " + str(glass))
+
+
+func test_max_distance_caps_gaze_hits() -> void:
+	var pointer := Pointer.new()
+	var at_limit := Interactable.new(Vector3(0, 0, -6.0), Vector3.ONE)
+	at_limit.max_distance = 5.5
+	var beyond := Interactable.new(Vector3(0, 0, -6.1), Vector3.ONE)
+	beyond.max_distance = 5.5
+	var unlimited := Interactable.new(Vector3(0, 0, -12.0), Vector3.ONE)
+	var negative := Interactable.new(Vector3(0, 0, -2.0), Vector3.ONE)
+	negative.max_distance = -1.0
+	pointer.targets.assign([at_limit])
+	check(pointer.hit(Vector3.ZERO, Vector3.FORWARD) == at_limit, "target right on max_distance still hits")
+	pointer.targets.assign([beyond])
+	check(pointer.hit(Vector3.ZERO, Vector3.FORWARD) == null, "target beyond max_distance does not hit")
+	pointer.targets.assign([beyond, unlimited])
+	check(pointer.hit(Vector3.ZERO, Vector3.FORWARD) == unlimited, "unlimited target stays hittable")
+	pointer.targets.assign([negative])
+	check(pointer.hit(Vector3.ZERO, Vector3.FORWARD) == null, "negative max_distance never hits")
+
+
+func test_miniatures_hit_outside_shrunken_desk_and_respect_occlusion() -> void:
+	var pointer := Pointer.new()
+	var desk_a := Node3D.new()
+	var desk_b := Node3D.new()
+	var lead_a := Interactable.new(Vector3(0.22, 1.08, -3.30), Vector3(1.16, 0.84, 1.06))
+	lead_a.desk = desk_a
+	lead_a.max_distance = 5.5
+	var side_mini := Interactable.new(Vector3(-0.93, 0.86, -2.71), Vector3(0.18, 0.19, 0.16))
+	side_mini.desk = desk_a
+	side_mini.miniature = true
+	side_mini.max_distance = 5.5
+	var enclosed_mini := Interactable.new(Vector3(0.22, 1.08, -3.30), Vector3(0.18, 0.19, 0.16))
+	enclosed_mini.desk = desk_a
+	enclosed_mini.miniature = true
+	enclosed_mini.max_distance = 5.5
+	var eye := Vector3(0, 1.65, 0)
+	pointer.targets.assign([lead_a, side_mini, enclosed_mini])
+	check(pointer.hit(eye, eye.direction_to(side_mini.bounds.get_center())) == side_mini,
+		"miniature outside shrunken desk bounds still hits")
+	check(pointer.hit(eye, eye.direction_to(enclosed_mini.bounds.get_center())) == enclosed_mini,
+		"miniature inside its own desk bounds beats its parent desk")
+	var lead_b := Interactable.new(Vector3(-0.46, 1.25, -1.35), Vector3(1.16, 0.84, 1.06))
+	lead_b.desk = desk_b
+	lead_b.max_distance = 5.5
+	pointer.targets.assign([lead_a, side_mini, lead_b])
+	check(pointer.hit(eye, eye.direction_to(side_mini.bounds.get_center())) == lead_b,
+		"closer other desk occludes miniature behind it")
+	pointer.targets.assign([lead_a, side_mini])
+	pointer.walls.append(AABB(Vector3(-2.0, 0.0, -2.0), Vector3(4.0, 3.0, 0.2)))
+	check(pointer.hit(eye, eye.direction_to(side_mini.bounds.get_center())) == null,
+		"opaque wall blocks miniature outside desk bounds")
+	pointer.walls.clear()
+	var far_mini := Interactable.new(Vector3(-0.93, 0.86, -6.5), Vector3(0.18, 0.19, 0.16))
+	far_mini.desk = desk_a
+	far_mini.miniature = true
+	far_mini.max_distance = 5.5
+	pointer.targets.assign([far_mini])
+	check(pointer.hit(eye, eye.direction_to(far_mini.bounds.get_center())) == null,
+		"miniature beyond max_distance does not hit")
+	desk_a.free()
+	desk_b.free()
+
+
+func test_meridian_desk_bounds_wrap_agent_monitor_and_helpers_across_rotations() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var desk := DESK.instantiate() as Node3D
+	var team := Team.new()
+	desk.add_child(team)
+	root.add_child(desk)
+	var members: Array[Dictionary] = []
+	for i in 4:
+		members.append({"key":"h%d" % i, "species":"bot"})
+	team.apply(1, 1, {"key":"lead", "label":"Atlas", "attention":"working"}, members, "", false, true)
+	for yaw: float in [0.0, 180.0, -90.0, 90.0]:
+		desk.global_position = Vector3(4.0, 0.0, -2.0)
+		desk.rotation_degrees = Vector3(0.0, yaw, 0.0)
+		var pointer := Pointer.new()
+		var occupied := Interactable.new(
+			desk.to_global(Desktop.AGENT_BOUNDS_CENTER),
+			(desk.global_basis * Desktop.AGENT_BOUNDS_SIZE).abs())
+		occupied.desk = desk
+		occupied.max_distance = Desktop.DESK_MAX_DISTANCE
+		pointer.targets.append(occupied)
+		var helper_targets: Dictionary[String, Interactable] = {}
+		for key: String in team.targets():
+			var node := team.targets()[key]
+			var size := Vector3(0.15, 0.12, 0.07) if key == "+N" else Vector3(0.18, 0.19, 0.16)
+			var mini := Interactable.new(node.global_position, size)
+			mini.desk = desk
+			mini.miniature = true
+			mini.max_distance = Desktop.DESK_MAX_DISTANCE
+			pointer.targets.append(mini)
+			helper_targets[key] = mini
+		var near_eye := desk.to_global(Vector3(0.0, 1.65, 2.5))
+		var far_eye := desk.to_global(Vector3(0.0, 1.65, 7.0))
+		check(pointer.hit(near_eye, near_eye.direction_to(desk.to_global(Vector3(0.0, 1.15, 0.0)))) == occupied,
+			"yaw %s monitor hits occupied desk" % yaw)
+		check(pointer.hit(near_eye, near_eye.direction_to(desk.to_global(Vector3(0.56, 1.15, -0.63)))) == occupied,
+			"yaw %s mascot hits occupied desk" % yaw)
+		check(pointer.hit(near_eye, near_eye.direction_to(desk.to_global(Vector3(0.0, 0.45, 0.65)))) == null,
+			"yaw %s empty guest stool misses occupied desk" % yaw)
+		check(pointer.hit(near_eye, near_eye.direction_to(desk.to_global(Vector3(0.0, 0.25, 0.0)))) == null,
+			"yaw %s under-desk space misses occupied desk" % yaw)
+		check(pointer.hit(near_eye, near_eye.direction_to(desk.to_global(Vector3(-0.75, 1.15, 0.0)))) == null,
+			"yaw %s empty left air misses occupied desk" % yaw)
+		for key: String in helper_targets:
+			var mini: Interactable = helper_targets[key]
+			check(pointer.hit(near_eye, near_eye.direction_to(mini.bounds.get_center())) == mini,
+				"yaw %s helper %s hits outside shrunken desk" % [yaw, key])
+		var side_eye := desk.to_global(Vector3(2.2, 1.65, -0.63))
+		check(pointer.hit(side_eye, side_eye.direction_to(desk.to_global(Vector3(0.56, 1.15, -0.63)))) == occupied,
+			"yaw %s mascot hits occupied desk from the side" % yaw)
+		check(pointer.hit(far_eye, far_eye.direction_to(desk.to_global(Vector3(0.0, 1.15, 0.0)))) == null,
+			"yaw %s occupied desk beyond max distance misses" % yaw)
+		check(pointer.hit(far_eye, far_eye.direction_to(helper_targets["h0"].bounds.get_center())) == null,
+			"yaw %s helper beyond max distance misses" % yaw)
+		# Vacant desk wraps monitor and nameplate without the empty guest or mascot stools.
+		var vacant := Interactable.new(
+			desk.to_global(Desktop.VACANT_BOUNDS_CENTER),
+			(desk.global_basis * Desktop.VACANT_BOUNDS_SIZE).abs())
+		vacant.desk = desk
+		vacant.max_distance = Desktop.DESK_MAX_DISTANCE
+		pointer.targets.assign([vacant])
+		check(pointer.hit(near_eye, near_eye.direction_to(desk.to_global(Vector3(0.0, 1.15, 0.0)))) == vacant,
+			"yaw %s vacant monitor hits" % yaw)
+		check(pointer.hit(near_eye, near_eye.direction_to(desk.to_global(Vector3(0.0, 0.80, 0.0)))) == vacant,
+			"yaw %s vacant tabletop center hits" % yaw)
+		check(pointer.hit(near_eye, near_eye.direction_to(desk.to_global(Vector3(0.0, 0.45, 0.65)))) == null,
+			"yaw %s vacant guest stool misses" % yaw)
+		check(not vacant.bounds.has_point(desk.to_global(Vector3(0.56, 1.15, -0.63))),
+			"yaw %s vacant bounds exclude empty mascot seat" % yaw)
+		check(pointer.hit(side_eye, side_eye.direction_to(desk.to_global(Vector3(0.56, 1.15, -0.63)))) == null,
+			"yaw %s vacant empty mascot seat misses from the side" % yaw)
+		check(pointer.hit(far_eye, far_eye.direction_to(desk.to_global(Vector3(0.0, 1.15, 0.0)))) == null,
+			"yaw %s vacant desk beyond max distance misses" % yaw)
+	desk.free()

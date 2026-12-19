@@ -25,32 +25,43 @@ func _depth(bounds: AABB, origin: Vector3, ray: Vector3) -> float:
 	return origin.distance_squared_to(contact)
 
 
+func _within_range(target: Interactable, depth: float) -> bool:
+	if not is_finite(target.max_distance):
+		return true
+	return target.max_distance >= 0.0 and depth <= target.max_distance * target.max_distance
+
+
 func hit(origin: Vector3, ray: Vector3) -> Interactable:
 	var closest: Interactable
-	var distance := INF
+	var wall_limit := INF
 	for wall in walls:
-		distance = minf(distance, _depth(wall, origin, ray))
-	# First find the unobstructed desk. Its team sits inside that volume,
-	# so only compare their depths against one another, never the enclosing box.
-	var limit := distance
+		wall_limit = minf(wall_limit, _depth(wall, origin, ray))
+	var distance := wall_limit
 	for target in targets:
 		if target.miniature:
 			continue
 		var depth := _depth(target.bounds, origin, ray)
-		if depth < distance:
+		if depth < distance and _within_range(target, depth):
 			closest = target
 			distance = depth
-	if closest and closest.desk:
-		for target in targets:
-			if not target.miniature or target.desk != closest.desk:
-				continue
-			if origin.distance_to(target.bounds.get_center()) >= preload("res://core/presentation/desk_miniature.gd").DRAW_DISTANCE:
-				continue
-			var depth := _depth(target.bounds, origin, ray)
-			if depth < limit:
-				closest = target
-				limit = depth
-	return closest
+	# Miniatures sit beside or inside their desk's volume, so they beat their own
+	# desk when unobstructed by walls or closer targets, and still respect draw distance.
+	var mini_best: Interactable
+	var mini_distance := wall_limit
+	var draw_distance := preload("res://core/presentation/desk_miniature.gd").DRAW_DISTANCE
+	for target in targets:
+		if not target.miniature:
+			continue
+		if origin.distance_to(target.bounds.get_center()) >= draw_distance:
+			continue
+		var depth := _depth(target.bounds, origin, ray)
+		if depth >= mini_distance or not _within_range(target, depth):
+			continue
+		if closest and (closest.desk == null or closest.desk != target.desk) and depth >= distance:
+			continue
+		mini_best = target
+		mini_distance = depth
+	return mini_best if mini_best else closest
 
 
 func cycle(direction: int) -> void:

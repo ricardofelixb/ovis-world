@@ -113,7 +113,25 @@ func _run() -> void:
 	_click(Vector2.ZERO if rendered else eye.unproject_position(floor_point), MOUSE_BUTTON_LEFT)
 	_finish()
 	assert(loader.user.position.distance_to(floor_point) < 0.01)
-	eye.look_at(binder.desk_for_agent("b").to_global(Vector3.UP))
+	var beryl_desk := binder.desk_for_agent("b")
+	# Across the lobby (~10m) exceeds the desk gaze cap.
+	eye.look_at(beryl_desk.to_global(Vector3.UP))
+	controls.advance(0.016)
+	_cursor(true)
+	var team_point := Vector3(9.4, 0, -1.2)
+	loader.user.position = team_point
+	# Empty guest stool and left blotter fall outside the tightened agent hitbox.
+	eye.look_at(beryl_desk.to_global(Vector3(0, 0.45, 0.65)))
+	controls.advance(0.016)
+	_cursor(true)
+	eye.look_at(beryl_desk.to_global(Vector3(-0.75, 1.0, 0)))
+	controls.advance(0.016)
+	_cursor(true)
+	# Both the agent mascot and the monitor sit inside the tightened hitbox.
+	eye.look_at(beryl_desk.to_global(Vector3(0.56, 1.15, -0.63)))
+	controls.advance(0.016)
+	_cursor(true, "F · Beryl")
+	eye.look_at(beryl_desk.to_global(Vector3.UP))
 	controls.advance(0.016)
 	_cursor(true, "F · Beryl")
 	var hint := controls.feedback.find_child("Secondary", true, false) as Label
@@ -126,8 +144,8 @@ func _run() -> void:
 	_cursor(true, "F · Beryl")
 	assert(session.comfort.remap("interact", KEY_E))
 	for code: Key in [KEY_E, KEY_ENTER]:
-		loader.user.position = floor_point
-		eye.look_at(binder.desk_for_agent("b").to_global(Vector3.UP))
+		loader.user.position = team_point
+		eye.look_at(beryl_desk.to_global(Vector3.UP))
 		controls.advance(0.016)
 		_cursor(true, "E · Beryl")
 		var key := InputEventKey.new()
@@ -168,8 +186,8 @@ func _run() -> void:
 			controls.advance(1.0 / 60)
 		_cursor(true, "E · Beryl")
 	# Gamepad A while gazing still walks over rather than fading.
-	loader.user.position = floor_point
-	eye.look_at(binder.desk_for_agent("b").to_global(Vector3.UP))
+	loader.user.position = team_point
+	eye.look_at(beryl_desk.to_global(Vector3.UP))
 	controls.advance(0.016)
 	pad = true
 	_press(KEY_ENTER, JOY_BUTTON_A)
