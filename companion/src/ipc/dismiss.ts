@@ -56,14 +56,16 @@ export function dismissAgent(config: HttpTransportOptions | null, send: Send, ow
     const reply = (status: DismissStatus) => { if (!owner.aborted) send({ type: "agent.dismiss.result", id, status }); };
     try {
       const pc = createNativeClient({ transport }, msg.machine_id);
-      const verified = await Promise.all([
-        canDrive(transport, signal),
-        requestJson<MachineRoster>(transport, "/api/machines", { method: "GET", signal }),
-        pc.sessions.list({ signal }),
-        pc.terminals.list({ passive: true, signal }),
-      ]).catch(error => error as unknown);
-      if (!Array.isArray(verified)) {
-        const denied = isOvisError(verified) && (verified.kind === "unauthorized" || verified.kind === "forbidden");
+      let verified;
+      try {
+        verified = await Promise.all([
+          canDrive(transport, signal),
+          requestJson<MachineRoster>(transport, "/api/machines", { method: "GET", signal }),
+          pc.sessions.list({ signal }),
+          pc.terminals.list({ passive: true, signal }),
+        ]);
+      } catch (error) {
+        const denied = isOvisError(error) && (error.kind === "unauthorized" || error.kind === "forbidden");
         return reply(denied ? "denied" : "unavailable");
       }
       const [drive, roster, rows, panes] = verified;
