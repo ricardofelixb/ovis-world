@@ -1,30 +1,55 @@
 extends CanvasLayer
 
+signal jump_requested(agent_key: String)
+
 const SessionState = preload("res://core/session.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
+const Binder = preload("res://core/presentation/desk_binder.gd")
 const Updates = preload("lead_updates.gd")
 const PRIORITY := [Updates.FINISHED, Updates.NEEDS, Updates.APPROVAL]
 const ACCENTS := [Color("89e6c4"), Color("ffda92"), Color("ffb480")]
 const LIMIT := 4
 const HOLD := 4.5
+
 var _session: SessionState
+var _updates: Updates
+var _binder: Binder
 var _queue: Array[Dictionary] = []
+var _waiting: Array[Dictionary] = []
+var _alert_order: Dictionary[String, int] = {}
+var _seen_receiptless: Dictionary[String, bool] = {}
+var _serial := 0
+var _last_jumped := ""
 var _age := 0.0
 var _unit := 1.0
-var _accent: Color
+var _accent := ACCENTS[0]
+var _badge_accent := ACCENTS[0]
+var _hover_card := false
+var _hover_badge := false
+
 var _card := Control.new()
 var _glass := StyleBoxFlat.new()
 var _status := Label.new()
+var _hint := Label.new()
 var _hero := Label.new()
 var _context := Label.new()
 
+var _badge := Control.new()
+var _badge_box := StyleBoxFlat.new()
+var _cap_box := StyleBoxFlat.new()
+var _badge_label := Label.new()
+var _badge_key := Label.new()
 
-func setup(session: SessionState, updates: Updates) -> void:
+
+func setup(session: SessionState, updates: Updates, binder: Binder = null) -> void:
 	_session = session
+	_updates = updates
+	_binder = binder
 	layer = 2
 	_clear()
 	_card.name = "Card"
 	_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_card.focus_mode = Control.FOCUS_NONE
 	_card.auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED
 	add_child(_card)
 	_glass.bg_color = Color("101922f5")
@@ -32,18 +57,42 @@ func setup(session: SessionState, updates: Updates) -> void:
 	_glass.set_border_width_all(1)
 	_glass.shadow_color = Color("03090f77")
 	_card.draw.connect(_draw_glass)
-	_label(_status, "Status", Color.WHITE, 0.58)
-	_label(_hero, "Conductor", Color("fff5e0"), 0.64)
-	_label(_context, "Context", Color("c6d3d9"), 0.14)
+	_label(_card, _status, "Status", Color.WHITE, 0.58)
+	_label(_card, _hint, "Hint", Color("d8e4e8"), 0.32)
+	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_label(_card, _hero, "Conductor", Color("fff5e0"), 0.64)
+	_label(_card, _context, "Context", Color("c6d3d9"), 0.14)
+
+	_badge.name = "Badge"
+	_badge.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_badge.focus_mode = Control.FOCUS_NONE
+	_badge.auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED
+	_badge.hide()
+	add_child(_badge)
+	_badge_box.bg_color = Color("101922ec")
+	_badge_box.border_color = Color("ffe2ab88")
+	_badge_box.set_border_width_all(1)
+	_badge_box.shadow_color = Color("03090f66")
+	_cap_box.set_border_width_all(1)
+	_badge.draw.connect(_draw_badge)
+	_label(_badge, _badge_label, "Summary", Color("fff5e0"), 0.45)
+	_label(_badge, _badge_key, "Keycap", Color("fff5e0"), 0.58)
+	_badge_key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
 	updates.updated.connect(_updated)
 	updates.cleared.connect(_clear)
+	session.mirror.changed.connect(_sync_waiting)
+	session.link.state_changed.connect(_sync_waiting)
+	session.focus_changed.connect(_focus_changed)
 	get_viewport().size_changed.connect(_layout)
-	session.comfort.changed.connect(_layout)
+	session.comfort.changed.connect(_comfort_changed)
+	_sync_waiting()
 
 
-func _label(label: Label, id: String, ink: Color, weight: float) -> void:
+func _label(parent: Control, label: Label, id: String, ink: Color, weight: float) -> void:
 	label.name = id
 	label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	label.focus_mode = Control.FOCUS_NONE
 	label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	label.clip_text = true
 	label.max_lines_visible = 1
@@ -52,13 +101,43 @@ func _label(label: Label, id: String, ink: Color, weight: float) -> void:
 	font.variation_embolden = weight
 	label.add_theme_font_override("font", font)
 	label.add_theme_color_override("font_color", ink)
-	_card.add_child(label)
+	parent.add_child(label)
+
+
+func _hotkey_text() -> String:
+	var code: Key = _session.comfort.keys.get("next_alert", KEY_G)
+	var text := OS.get_keycode_string(code)
+	return text if not text.is_empty() else "G"
+
+
+func _comfort_changed() -> void:
+	_sync_waiting()
+	_layout()
 
 
 func _clear() -> void:
 	_queue.clear()
+	_waiting.clear()
+	_seen_receiptless.clear()
+	_last_jumped = ""
+	_hover_card = false
+	_hover_badge = false
+	_card.hide()
+	_badge.hide()
 	hide()
 	set_process(false)
+
+
+func _kind_for(agent: Dictionary) -> String:
+	if not Updates.lead(agent):
+		return ""
+	if agent.get("pendingPrompt", false):
+		return Updates.APPROVAL
+	if agent.get("needsYou", false):
+		return Updates.NEEDS
+	if agent.get("attention") == "done" and not agent.get("finishSeen", false):
+		return Updates.FINISHED
+	return ""
 
 
 func _relevant(item: Dictionary) -> bool:
@@ -68,27 +147,156 @@ func _relevant(item: Dictionary) -> bool:
 	match item.kind:
 		Updates.APPROVAL: return agent.get("pendingPrompt", false)
 		Updates.NEEDS: return agent.get("needsYou", false)
-		_: return agent.get("attention") == "done" and not agent.get("finishSeen", false)
+		_: return agent.get("attention") == "done" and not agent.get("finishSeen", false) and not _seen_receiptless.has(item.key)
+
+
+func _focus_changed(key: String) -> void:
+	if not key.is_empty():
+		var agent: Dictionary = _session.mirror.agents.get(key, {})
+		if Updates.lead(agent) and agent.get("attention") == "done" \
+			and not agent.get("finish") and not agent.get("finishSeen", false):
+			_seen_receiptless[key] = true
+		if not _queue.is_empty() and _queue[0].key == key:
+			_dismiss_current()
+	_sync_waiting()
 
 
 func _updated(_previous: Dictionary, alerts: Dictionary) -> void:
-	var current: String = "" if _queue.is_empty() else _queue[0].key
+	var current: String = "" if _queue.is_empty() else str(_queue[0].key)
 	for i in range(_queue.size() - 1, -1, -1):
 		if alerts.has(_queue[i].key) or not _relevant(_queue[i]):
 			_queue.remove_at(i)
 	# Stable within each priority; an urgent request can interrupt a finish.
 	for key: String in alerts:
-		var priority := PRIORITY.find(alerts[key])
+		_serial += 1
+		_alert_order[key] = _serial
+		_seen_receiptless.erase(key)
+		var kind: String = alerts[key]
+		var priority := PRIORITY.find(kind)
 		var index := 0
 		while index < _queue.size() and priority <= _queue[index].priority:
 			index += 1
-		_queue.insert(index, {"key":key, "kind":alerts[key], "priority":priority})
+		_queue.insert(index, {"key":key, "kind":kind, "priority":priority})
 		if _queue.size() > LIMIT:
 			_queue.pop_back()
 	if _queue.is_empty():
-		_clear()
-	elif _queue[0].key != current or alerts.has(current):
+		_hide_card()
+	elif str(_queue[0].key) != current or alerts.has(current):
 		_present()
+	_sync_waiting()
+
+
+func _sync_waiting() -> void:
+	if not _updates or not _updates.live():
+		_clear()
+		return
+	var agents := _session.mirror.agents
+	for key: String in _seen_receiptless.keys():
+		var row: Dictionary = agents.get(key, {})
+		if row.is_empty() or row.get("attention") != "done" or row.get("finish") or row.get("finishSeen", false):
+			_seen_receiptless.erase(key)
+	var list: Array[Dictionary] = []
+	for key: String in agents:
+		var row: Dictionary = agents[key]
+		var kind := _kind_for(row)
+		if kind.is_empty():
+			continue
+		if kind == Updates.FINISHED and _seen_receiptless.has(key):
+			continue
+		var priority := PRIORITY.find(kind)
+		var order: int = _alert_order.get(key, 0)
+		var changed_at := 0
+		var raw_changed: Variant = row.get("changedAt", 0)
+		if raw_changed is int:
+			changed_at = raw_changed
+		elif raw_changed is float:
+			var raw_float: float = raw_changed
+			changed_at = roundi(raw_float)
+		list.append({"key":key, "kind":kind, "priority":priority, "order":order, "changed_at":changed_at})
+	list.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ap: int = a.priority
+		var bp: int = b.priority
+		if ap != bp:
+			return ap > bp
+		var ao: int = a.order
+		var bo: int = b.order
+		if ao != bo:
+			return ao > bo
+		var ac: int = a.changed_at
+		var bc: int = b.changed_at
+		if ac != bc:
+			return ac > bc
+		return str(a.key) < str(b.key))
+	_waiting = list
+	if not _queue.is_empty():
+		var changed := false
+		for i in range(_queue.size() - 1, -1, -1):
+			if not _relevant(_queue[i]):
+				_queue.remove_at(i)
+				changed = true
+		if changed:
+			if _queue.is_empty():
+				_hide_card()
+			else:
+				_present()
+	_update_badge()
+
+
+func waiting_entries(exclude_key := "") -> Array[Dictionary]:
+	if exclude_key.is_empty():
+		return _waiting.duplicate()
+	var result: Array[Dictionary] = []
+	for item: Dictionary in _waiting:
+		if str(item.key) != exclude_key:
+			result.append(item)
+	return result
+
+
+func waiting_count(exclude_key := "") -> int:
+	return waiting_entries(exclude_key).size()
+
+
+func next_target(exclude_key := "") -> String:
+	if _card.visible and not _queue.is_empty():
+		var shown := str(_queue[0].key)
+		if shown != exclude_key and _relevant(_queue[0]):
+			return shown
+	var list := waiting_entries(exclude_key)
+	if list.is_empty():
+		return ""
+	if not _last_jumped.is_empty() and list.size() > 1:
+		for i in list.size():
+			if str(list[i].key) == _last_jumped:
+				return str(list[(i + 1) % list.size()].key)
+	return str(list[0].key)
+
+
+func mark_jumped(key: String) -> void:
+	_last_jumped = key
+	if _card.visible and not _queue.is_empty() and str(_queue[0].key) == key:
+		_dismiss_current()
+
+
+func refresh_floor() -> void:
+	_update_badge()
+
+
+func _dismiss_current() -> void:
+	if _queue.is_empty():
+		return
+	_queue.pop_front()
+	if _queue.is_empty():
+		_hide_card()
+	else:
+		_present()
+	_update_badge()
+
+
+func _hide_card() -> void:
+	_card.hide()
+	_hover_card = false
+	set_process(false)
+	_update_badge()
 
 
 func _present() -> void:
@@ -98,15 +306,96 @@ func _present() -> void:
 	var workspace := Board.display_name(row.get("workspaceLabel"), row)
 	var pc := Board.display_name(machine.get("name"), row)
 	_hero.text = Board.agent_label(row)
-	_status.text = item.kind
-	_accent = ACCENTS[item.priority]
+	_status.text = str(item.kind)
+	_hint.text = "%s · Jump" % _hotkey_text()
+	var priority: int = item.priority
+	_accent = ACCENTS[priority]
 	_status.add_theme_color_override("font_color", _accent)
 	_context.text = "%s  ·  %s" % [Board._short(workspace, 17) if workspace else "Workspace",
 		Board._short(pc, 14) if pc else "Machine"]
-	_age = 0
+	_age = 0.0
+	_badge.hide()
+	_hover_badge = false
+	_card.show()
 	show()
 	_layout()
 	set_process(true)
+
+
+func _update_badge() -> void:
+	if _card.visible:
+		_badge.hide()
+		_hover_badge = false
+		show()
+		return
+	var focus := _session.focused_agent_key if _session else ""
+	var list := waiting_entries(focus)
+	if list.is_empty():
+		_badge.hide()
+		_hover_badge = false
+		hide()
+		return
+	var top := list[0]
+	var top_priority: int = top.priority
+	_badge_accent = ACCENTS[top_priority]
+	_badge_key.text = _hotkey_text()
+	if list.size() == 1:
+		var row: Dictionary = _session.mirror.agents.get(top.key, {})
+		var label := Board._short(Board.agent_label(row), 14)
+		var prefix := ""
+		if _binder:
+			var place := _binder.seating.location(str(top.key))
+			if place.x > 0 and place.x != _binder.current_floor:
+				prefix = "F%02d · " % place.x
+		_badge_label.text = prefix + label
+	else:
+		var all_done := true
+		for entry: Dictionary in list:
+			if str(entry.kind) != Updates.FINISHED:
+				all_done = false
+				break
+		_badge_label.text = "%d %s" % [list.size(), "finished" if all_done else "waiting"]
+	_badge.show()
+	show()
+	_layout()
+
+
+func handle(event: InputEvent, allow_click := true, exclude_key := "") -> bool:
+	if not visible or not allow_click:
+		if _hover_card or _hover_badge:
+			_hover_card = false
+			_hover_badge = false
+			_card.queue_redraw()
+			_badge.queue_redraw()
+		return false
+	if event is InputEventMouseMotion:
+		var pos := (event as InputEventMouseMotion).position
+		var card_hit := _card.visible and _card.get_rect().has_point(pos)
+		var badge_hit := _badge.visible and _badge.get_rect().has_point(pos)
+		if card_hit != _hover_card:
+			_hover_card = card_hit
+			_card.queue_redraw()
+		if badge_hit != _hover_badge:
+			_hover_badge = badge_hit
+			_badge.queue_redraw()
+		return false
+	if event is InputEventMouseButton:
+		var mouse := event as InputEventMouseButton
+		if mouse.button_index == MOUSE_BUTTON_LEFT and mouse.pressed:
+			var pos := mouse.position
+			if _card.visible and _card.get_rect().has_point(pos) and not _queue.is_empty():
+				var key := str(_queue[0].key)
+				if key == exclude_key:
+					_dismiss_current()
+				elif _relevant(_queue[0]):
+					jump_requested.emit(key)
+				return true
+			if _badge.visible and _badge.get_rect().has_point(pos):
+				var key := next_target(exclude_key)
+				if not key.is_empty():
+					jump_requested.emit(key)
+				return true
+	return false
 
 
 func _process(delta: float) -> void:
@@ -114,11 +403,14 @@ func _process(delta: float) -> void:
 
 
 func advance(delta: float) -> void:
+	if not _card.visible:
+		set_process(false)
+		return
 	_age += delta
 	if _age >= HOLD:
 		_queue.pop_front()
 		if _queue.is_empty():
-			_clear()
+			_hide_card()
 		else:
 			_present()
 	else:
@@ -136,28 +428,50 @@ func _layout() -> void:
 	var scale := _session.comfort.number("card_scale") / 100.0
 	_unit = minf(scale * maxf(1, minf(view.x / 1536, view.y / 864)), maxf(0.8, minf(view.x / 300, view.y / 360)))
 	var inset := roundf(minf(view.x / 28, 22 * _unit))
-	_card.size = Vector2(minf(368 * _unit, view.x - 2 * inset), 102 * _unit).round()
-	_card.position = Vector2(view.x - inset - _card.size.x, inset)
-	_glass.set_corner_radius_all(roundi(13 * _unit))
-	_glass.shadow_size = roundi(10 * _unit)
-	_place(_status, 14, 10, 22)
-	_place(_hero, 23, 32, 33)
-	_place(_context, 14, 67, 22)
-	_card.queue_redraw()
-	_fade()
+	if _card.visible:
+		_card.size = Vector2(minf(368 * _unit, view.x - 2 * inset), 102 * _unit).round()
+		_card.position = Vector2(view.x - inset - _card.size.x, inset)
+		_glass.set_corner_radius_all(roundi(13 * _unit))
+		_glass.shadow_size = roundi(10 * _unit)
+		var hint_width := roundf(92 * _unit)
+		_place(_status, 14, 10, 22, hint_width + 6 * _unit)
+		_hint.add_theme_font_size_override("font_size", roundi(12 * _unit))
+		_hint.position = Vector2(_card.size.x - 15 * _unit - hint_width, 10 * _unit).round()
+		_hint.size = Vector2(hint_width, 22 * _unit).round()
+		_place(_hero, 23, 32, 33)
+		_place(_context, 14, 67, 22)
+		_card.queue_redraw()
+		_fade()
+	if _badge.visible:
+		var badge_width := minf(236 * _unit, view.x - 2 * inset)
+		var badge_height := roundf(42 * _unit)
+		_badge.size = Vector2(badge_width, badge_height).round()
+		_badge.position = Vector2(view.x - inset - _badge.size.x, inset)
+		_badge_box.set_corner_radius_all(roundi(21 * _unit))
+		_badge_box.shadow_size = roundi(8 * _unit)
+		var key_w := maxf(26 * _unit, (14 + 9 * _badge_key.text.length()) * _unit)
+		var key_h := roundf(24 * _unit)
+		_badge_key.add_theme_font_size_override("font_size", roundi(13 * _unit))
+		_badge_key.position = Vector2(_badge.size.x - 10 * _unit - key_w, (_badge.size.y - key_h) * 0.5).round()
+		_badge_key.size = Vector2(key_w, key_h).round()
+		_badge_label.add_theme_font_size_override("font_size", roundi(15 * _unit))
+		_badge_label.position = Vector2(36 * _unit, 0).round()
+		_badge_label.size = Vector2(maxf(1, _badge_key.position.x - 44 * _unit), _badge.size.y).round()
+		_badge.queue_redraw()
 
 
-func _place(label: Label, points: int, top: int, height: int) -> void:
+func _place(label: Label, points: int, top: int, height: int, right_pad := 0.0) -> void:
 	label.add_theme_font_size_override("font_size", roundi(points * _unit))
 	label.position = (Vector2(76, top) * _unit).round()
-	label.size = Vector2(maxf(1, _card.size.x - 91 * _unit), height * _unit).round()
+	label.size = Vector2(maxf(1, _card.size.x - 91 * _unit - right_pad), height * _unit).round()
 
 
 func _draw_glass() -> void:
+	_glass.border_color = Color(_accent, 0.92) if _hover_card else Color("ffe2ab88")
 	_card.draw_style_box(_glass, Rect2(Vector2.ZERO, _card.size))
 	_card.draw_set_transform(Vector2(38, 51) * _unit, 0, Vector2.ONE * _unit)
-	_card.draw_circle(Vector2.ZERO, 23, Color(_accent, 0.09), true, -1, true)
-	_card.draw_arc(Vector2.ZERO, 23, 0, TAU, 64, Color(_accent, 0.52), 1.2, true)
+	_card.draw_circle(Vector2.ZERO, 23, Color(_accent, 0.14 if _hover_card else 0.09), true, -1, true)
+	_card.draw_arc(Vector2.ZERO, 23, 0, TAU, 64, Color(_accent, 0.72 if _hover_card else 0.52), 1.2, true)
 	match _status.text:
 		Updates.FINISHED:
 			_tick()
@@ -169,6 +483,19 @@ func _draw_glass() -> void:
 				Vector2(6, 10), Vector2(0, 14), Vector2(-6, 10), Vector2(-10, 5), Vector2(-11, -9), Vector2(0, -14)]), _accent, 2, true)
 			_card.draw_set_transform(Vector2(38, 51) * _unit, 0, Vector2.ONE * _unit * 0.57)
 			_tick()
+
+
+func _draw_badge() -> void:
+	_badge_box.border_color = Color(_badge_accent, 0.95) if _hover_badge else Color(_badge_accent, 0.58)
+	_badge.draw_style_box(_badge_box, Rect2(Vector2.ZERO, _badge.size))
+	var dot_center := Vector2(20 * _unit, _badge.size.y * 0.5)
+	_badge.draw_circle(dot_center, 8.5 * _unit, Color(_badge_accent, 0.16), true, -1, true)
+	_badge.draw_circle(dot_center, 4.5 * _unit, _badge_accent, true, -1, true)
+	var cap := Rect2(_badge_key.position, _badge_key.size)
+	_cap_box.bg_color = Color(_badge_accent, 0.22 if _hover_badge else 0.14)
+	_cap_box.border_color = Color(_badge_accent, 0.65)
+	_cap_box.set_corner_radius_all(roundi(6 * _unit))
+	_badge.draw_style_box(_cap_box, cap)
 
 
 func _tick() -> void:

@@ -1,10 +1,12 @@
 extends RefCounted
 
 const Cast = preload("res://characters/cast/cast.gd")
+const Board = preload("operations_board.gd")
 const SHEEP := "res://characters/sheep/animated_sheep.tscn"
 
 var pose: StringName
 var raised := false
+var finished := false
 var steam := false
 var intensity := 0.0
 var actor: Node3D
@@ -49,7 +51,10 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	var status := str(agent.get("attention", "unknown"))
 	var inactive: bool = stale or agent.get("freshness", "live") != "live"
 	var was_raised := raised
+	var was_finished := finished
 	raised = not inactive and (agent.get("needsYou", false) or agent.get("pendingPrompt", false))
+	finished = not inactive and not raised and not Board._helper(agent) \
+		and status == "done" and not agent.get("finishSeen", false)
 	steam = not inactive and not raised and status == "working"
 	if inactive or raised:
 		pose = &"unknown" if inactive else &"blocked"
@@ -70,17 +75,22 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	_vapour.visible = steam
 	_vapour.emitting = steam and not reduced
 	# The brass arm rests horizontally about the authored pivot.
-	(_desk.get_node("flag") as Node3D).rotation_degrees.z = 0.0 if raised else -96.0
+	var flag := _desk.get_node("flag") as Node3D
+	var up := raised or finished
+	flag.set_meta(&"raised", up)
+	flag.rotation_degrees.z = 0.0 if up else -96.0
 	var bulb := _desk.get_node("lamp/Bulb") as SpotLight3D
-	bulb.light_color = Color("ff9c37") if raised else Color("ffdeb9")
-	if not raised or not was_raised or reduced:
+	bulb.light_color = Color("ff9c37") if raised else Color("89e6c4") if finished else Color("ffdeb9")
+	var hold_raised := raised and was_raised
+	var hold_finished := finished and was_finished
+	if (not hold_raised and not hold_finished) or reduced:
 		if _pulse:
 			_pulse.kill()
-		bulb.light_energy = 0.3 if inactive else 4.5 if raised else 1.4
-		if raised and not reduced:
+		bulb.light_energy = 0.3 if inactive else 4.5 if raised else 3.8 if finished else 1.4
+		if (raised or finished) and not reduced:
 			_pulse = bulb.create_tween()
-			_pulse.tween_property(bulb, "light_energy", 7.0, 0.18)
-			_pulse.tween_property(bulb, "light_energy", 4.5, 0.45)
+			_pulse.tween_property(bulb, "light_energy", 7.0 if raised else 5.4, 0.18)
+			_pulse.tween_property(bulb, "light_energy", 4.5 if raised else 3.8, 0.45)
 	_mascot(agent, inactive, reduced)
 	_pose_hands()
 

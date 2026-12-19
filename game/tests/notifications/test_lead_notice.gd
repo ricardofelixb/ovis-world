@@ -1,12 +1,16 @@
 extends "lead_fixture.gd"
 
+const Comfort = preload("res://core/settings/comfort.gd")
 var hud := preload("res://core/interaction/lead_notice.gd").new()
 var screen := SubViewport.new()
 var composer := LineEdit.new()
+var _cfg_path := ""
 
 
 func _mount() -> void:
 	_start()
+	_cfg_path = "user://notice-%d.cfg" % Time.get_ticks_usec()
+	session.comfort = Comfort.new(_cfg_path)
 	session.add_child(screen)
 	screen.size = Vector2i(280, 360)
 	screen.add_child(composer)
@@ -18,25 +22,49 @@ func _mount() -> void:
 	hud.setup(session, updates)
 
 
-func test_notice_is_readable_and_passive_until_expiry() -> void:
+func _cleanup() -> void:
+	session.free()
+	if not _cfg_path.is_empty() and FileAccess.file_exists(_cfg_path):
+		DirAccess.remove_absolute(_cfg_path)
+	_cfg_path = ""
+
+
+func _click(pos: Vector2) -> InputEventMouseButton:
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.pressed = true
+	click.position = pos
+	return click
+
+
+func test_notice_is_readable_keeps_focus_and_hands_off_to_badge() -> void:
 	_mount()
 	_patch([_put("b", {"attention":"done", "paneName":"Atlas", "label":"Other", "machineId":"id1", "workspaceLabel":"Launch"}),
 		{"op":"put", "collection":"machines", "key":"id1", "value":{"name":"Studio"}}])
 	var card := hud.get_node("Card") as Control
-	check(hud.visible and hud.layer == 2 and card.modulate.a == 1, "visible above terminal even when muted, no motion")
+	var badge := hud.get_node("Badge") as Control
+	check(hud.visible and card.visible and not badge.visible and hud.layer == 2 and card.modulate.a == 1,
+		"visible above terminal even when muted, no motion")
 	check((card.get_node("Conductor") as Label).text == "Atlas", "pane name first")
+	check((card.get_node("Hint") as Label).text == "G · Jump", "show jump hotkey on toast")
 	check((card.get_node("Context") as Label).text == "Launch  ·  Studio", "safe workspace and machine")
 	check(screen.get_visible_rect().encloses(card.get_rect()) and card.get_rect().end.y < 180, "fits above composer")
 	for node: Control in hud.find_children("*", "Control", true, false):
-		check(node.mouse_filter == Control.MOUSE_FILTER_IGNORE and node.focus_mode == Control.FOCUS_NONE, "passive " + node.name)
+		check(node.mouse_filter == Control.MOUSE_FILTER_IGNORE and node.focus_mode == Control.FOCUS_NONE, "passive focus " + node.name)
 	check(screen.gui_get_focus_owner() == composer, "composer keeps keyboard focus")
 	hud.advance(6)
-	check(not hud.visible and not hud.is_processing(), "expires without a timer left running")
-	session.free()
+	check(not card.visible and not hud.is_processing(), "toast expires without a timer left running")
+	check(hud.visible and badge.visible and screen.get_visible_rect().encloses(badge.get_rect()) and badge.get_rect().end.y < 180,
+		"persistent unread badge stays in top-right corner")
+	check((badge.get_node("Summary") as Label).text == "2 finished" and (badge.get_node("Keycap") as Label).text == "G",
+		"badge summarizes unread finishes with hotkey")
+	_cleanup()
 
 
 func test_bursts_prioritize_requests_without_leaking_ids_or_stale_cards() -> void:
 	_mount()
+	var card := hud.get_node("Card") as Control
+	var badge := hud.get_node("Badge") as Control
 	var seeds := []
 	for i in 8:
 		seeds.append(_put(str(i), {"attention":"working"}))
@@ -52,9 +80,57 @@ func test_bursts_prioritize_requests_without_leaking_ids_or_stale_cards() -> voi
 	check(status.text == "Finished", "drop demoted lead")
 	for i in 3:
 		hud.advance(6)
-	check(not hud.visible, "bounded to four including current")
+	check(not card.visible and badge.visible, "toast queue bounded to four, badge stays for remaining unread")
 	_patch([_put("a", {"needsYou":true})])
-	check(hud.visible and status.text == "Needs you", "live request")
+	check(hud.visible and card.visible and status.text == "Needs you", "live request")
 	session.link.receive({"v":1, "type":"link.state", "state":"reconnecting"})
-	check(not hud.visible, "clear immediately on host disconnect")
-	session.free()
+	check(not hud.visible and not card.visible and not badge.visible, "clear immediately on host disconnect")
+	_cleanup()
+
+
+func test_clicks_cycling_receiptless_seen_and_rebind() -> void:
+	_mount()
+	var card := hud.get_node("Card") as Control
+	var badge := hud.get_node("Badge") as Control
+	var jumped: Array[String] = []
+	hud.jump_requested.connect(func(key: String) -> void: jumped.append(key))
+	_patch([_put("a", {"finishSeen":true}), _put("b", {"attention":"done", "paneName":"Beryl"})])
+	check(card.visible and hud.next_target() == "b", "active toast is first jump target")
+	check(hud.handle(_click(card.get_rect().get_center())), "clicking toast requests jump")
+	check(jumped == ["b"] and screen.gui_get_focus_owner() == composer, "toast click jumps without stealing focus")
+	hud.mark_jumped("b")
+	check(not card.visible and badge.visible, "jumping dismisses toast and leaves badge until visited")
+	check((badge.get_node("Summary") as Label).text == "Beryl", "single unread badge names conductor")
+	# Visiting a receiptless done lead clears it until a later finish.
+	session.focused_agent_key = "b"
+	session.focus_changed.emit("b")
+	check(not badge.visible and not hud.visible, "visiting receiptless finish clears badge")
+	session.focused_agent_key = ""
+	session.focus_changed.emit("")
+	check(not badge.visible, "stays cleared after leaving desk")
+	_patch([_put("b", {"attention":"working"})])
+	_patch([_put("b", {"attention":"done"})])
+	hud.advance(6)
+	check(badge.visible, "later receiptless finish re-arms badge")
+	# Cycling orders Approval -> Needs you -> Finished and skips the currently focused agent.
+	_patch([_put("a", {"needsYou":true, "pendingPrompt":true, "paneName":"Amber"}),
+		_put("e", {"attention":"working", "freshness":"live", "paneName":"Echo"})])
+	_patch([_put("e", {"needsYou":true})])
+	hud.advance(6)
+	hud.advance(6)
+	check(not card.visible and badge.visible and (badge.get_node("Summary") as Label).text == "3 waiting",
+		"badge counts mixed waiting states")
+	jumped.clear()
+	check(hud.handle(_click(badge.get_rect().get_center())), "clicking badge requests jump")
+	check(jumped == ["a"], "highest priority first")
+	hud.mark_jumped("a")
+	check(hud.next_target() == "e", "cycle advances to Needs you")
+	hud.mark_jumped("e")
+	check(hud.next_target() == "b", "cycle advances to Finished")
+	hud.mark_jumped("b")
+	check(hud.next_target() == "a", "cycle wraps back to top priority")
+	check(hud.next_target("a") == "e", "skips currently focused agent")
+	check(session.comfort.remap("next_alert", KEY_J), "rebind jump hotkey")
+	check((badge.get_node("Keycap") as Label).text == "J", "badge keycap follows rebind")
+	check(session.comfort.remap("next_alert", KEY_G), "restore default jump hotkey")
+	_cleanup()

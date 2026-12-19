@@ -40,6 +40,8 @@ func show_agent(agent: Dictionary, helpers: int, stale: bool) -> void:
 			notice = "APPROVAL PENDING"
 		elif agent.get("needsYou", false) or state == "blocked":
 			notice = "NEEDS INPUT"
+		elif not Board._helper(agent) and state == "done" and not agent.get("finishSeen", false):
+			notice = "FINISHED"
 		# The clock dates the reported status, never the separate approval notice.
 		if state not in ["working", "blocked", "waiting", "idle", "done", "failed"]:
 			state = "unknown"
@@ -87,7 +89,8 @@ func _line(text: String, x: int, baseline: int, width: int, size: int, color: Co
 
 func _draw() -> void:
 	var offline := status in ["RECONNECTING", "AWAY"]
-	var accent := AMBER if alert or status == "FAILED" else Board.MINT if status == "WORKING" else Board.GOLD
+	var urgent := (not alert.is_empty() and alert != "FINISHED") or status == "FAILED"
+	var accent := AMBER if urgent else Board.MINT if (status == "WORKING" or alert == "FINISHED") else Board.GOLD
 	if offline:
 		accent = Color("a9c1cb")
 	draw_rect(Rect2(0, 0, 1920, 1080), INK)

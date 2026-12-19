@@ -175,6 +175,109 @@ func _door_foley() -> AudioStreamPlayer:
 	return player
 
 
+func _patch_agents(changes: Dictionary) -> void:
+	var ops := []
+	for key: String in changes:
+		var current: Dictionary = roster[key]
+		var extra: Dictionary = changes[key]
+		var next := current.merged(extra, true)
+		roster[key] = next
+		ops.append({"op":"put", "collection":"agents", "key":key, "value":next.duplicate(true)})
+	peer.receive({"v":1, "type":"world.patch", "baseRev":session.mirror.rev, "rev":session.mirror.rev + 1, "ops":ops})
+
+
+func _jump_alerts(binder: Desktop.Binder) -> void:
+	var eye := controls.walk.eye
+	var origin_body := controls.walk.body.global_position
+	var origin_eye := eye.rotation
+	peer.host_state = "connected"
+	peer.receive({"v":1, "type":"world.snapshot", "rev":session.mirror.rev + 1,
+		"machines":{"m":{"name":"Sky", "drive":true}}, "agents":roster.duplicate(true)})
+	peer.receive({"v":1, "type":"link.state", "state":"connected"})
+	# Patch a floor-1 lead to unseen done and verify off-screen arrow + steady desk cue + G jump.
+	_patch_agents({"lead08":{"attention":"done", "finish":{"epoch":"e", "id":1}, "finishSeen":false}})
+	var card_node := controls.notice.get_node("Card") as Control
+	var badge_node := controls.notice.get_node("Badge") as Control
+	assert(controls.notice.visible and card_node.visible, "toast appears on live finish")
+	var desk08 := binder.desk_for_agent("lead08")
+	assert(desk08 != null and binder.stations[8].cues.finished, "steady finished cue active on desk")
+	eye.look_at(eye.global_position * 2.0 - desk08.to_global(Vector3(0, 1.35, 0)))
+	controls.advance(0.016)
+	assert(controls.indicator.visible and controls.indicator.target_key == "lead08", "offscreen arrow points to unread desk")
+	eye.look_at(desk08.to_global(Vector3(0, 1.35, 0)))
+	controls.advance(0.016)
+	assert(not controls.indicator.visible, "arrow hides when unread desk is in view")
+	eye.look_at(eye.global_position * 2.0 - desk08.to_global(Vector3(0, 1.35, 0)))
+	controls.advance(0.016)
+	assert(controls.indicator.visible, "arrow returns when looking away again")
+	peer.frames.clear()
+	_press(KEY_G, JOY_BUTTON_Y)
+	controls.advance(0.016)
+	assert(controls.walk.seated and session.focused_agent_key == "lead08", "G jumps straight to finished desk")
+	assert(not controls.indicator.visible, "arrow hides while seated")
+	assert(peer.frames.any(func(f: Dictionary) -> bool: return f.get("type") == "seen.share" and f.get("agent_key") == "lead08"),
+		"jumping to finished desk shares seen receipt")
+	# While seated with terminal control, typing 'g' must go to the terminal, never jump away.
+	peer.received.emit({"type":"terminal.state", "agent_key":"lead08", "ready":true, "input_id":"g-grant"})
+	_patch_agents({"lead12":{"needsYou":true, "attention":"blocked"}})
+	assert(card_node.visible, "toast appears for floor-2 request while seated")
+	var typed := InputEventKey.new()
+	typed.keycode = KEY_G
+	typed.unicode = 103
+	typed.pressed = true
+	root.push_input(typed)
+	typed.pressed = false
+	root.push_input(typed)
+	assert(binder.current_floor == 1 and session.focused_agent_key == "lead08" and peer.frames[-1].get("text") == "g",
+		"typing g in terminal stays at desk")
+	# Clicking the toast while seated leaves the desk and jumps across floors to lead12.
+	_click(card_node.get_rect().get_center(), MOUSE_BUTTON_LEFT)
+	assert(binder.current_floor == 2 and controls.walk.seated and session.focused_agent_key == "lead12",
+		"clicking toast jumps across floors to floor 2 lead")
+	# Stand up, let a floor-1 approval toast fade into the persistent corner badge, then click badge to jump back.
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	_patch_agents({"lead08":{"finishSeen":true}, "lead00":{"pendingPrompt":true, "needsYou":true, "attention":"approval"}})
+	controls.notice.advance(6.0)
+	assert(not card_node.visible and badge_node.visible, "badge persists after toast expires")
+	_click(badge_node.get_rect().get_center(), MOUSE_BUTTON_LEFT)
+	assert(binder.current_floor == 1 and controls.walk.seated and session.focused_agent_key == "lead00",
+		"clicking badge jumps across floors to highest-priority approval")
+	# Interrupting an animated cross-floor jump during fade-out keeps floor 1 and sends no focus frames.
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	_patch_agents({"lead00":{"pendingPrompt":false, "needsYou":false, "attention":"working"}})
+	session.comfort.change("reduce_motion", false)
+	peer.frames.clear()
+	_press(KEY_G, JOY_BUTTON_Y)
+	controls.advance(0.1)
+	assert(binder.current_floor == 1 and not controls.walk.seated and peer.frames.is_empty(),
+		"cross-floor jump waits for fade cover")
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	controls.advance(0.6)
+	assert(binder.current_floor == 1 and controls.walk.standing and peer.frames.is_empty(),
+		"cancelled cross-floor jump stays on floor 1")
+	_press(KEY_G, JOY_BUTTON_Y)
+	controls.advance(0.22)
+	assert(binder.current_floor == 2 and controls.walk.seated and session.focused_agent_key == "lead12",
+		"completed fade jump arrives seated on floor 2")
+	controls.advance(0.4)
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	controls.advance(0.65)
+	# Restore clean floor-1 state for subsequent room tests.
+	session.comfort.change("reduce_motion", true)
+	binder.travel(1)
+	controls.walk.body.global_position = origin_body
+	eye.rotation = origin_eye
+	for key: String in ["lead00", "lead08", "lead12"]:
+		var row: Dictionary = roster[key]
+		row.erase("attention")
+		row.erase("finish")
+		row.erase("finishSeen")
+		row.erase("needsYou")
+		row.erase("pendingPrompt")
+	_snapshot()
+	peer.frames.clear()
+
+
 func _visit_menus(card: Card) -> void:
 	assert(session.comfort.remap("interact", KEY_F))
 	controls.pointer.select(null)
@@ -290,6 +393,7 @@ func _run() -> void:
 	var panel := loader.world.get_node("lift_panel") as Node3D
 	_interrupt_visits(card)
 	_ride_lift(binder, card)
+	_jump_alerts(binder)
 	for key: Key in [KEY_ENTER, KEY_E]:
 		controls.pointer.select(null)
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
