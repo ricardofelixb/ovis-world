@@ -4,7 +4,7 @@ A 3D studio you walk through to check on your Ovis agents.
 
 > Ovis World is a community project built on the [Ovis](https://github.com/devswha/ovis) SDK. It is not an official Ovis release. The Ovis name is used with the permission of Ovis author hako.
 
-![The Meridian studio hall at night, with the directory board under the brass oculus](docs/screenshots/hero-meridian.jpg)
+https://github.com/user-attachments/assets/87e1f339-3384-4864-b8ab-22198d30ad3c
 
 Each machine on your Ovis host gets a floor, and each agent gets a desk. The desk monitor shows what the agent is doing, and its helpers sit beside it as miniatures. Sit down to type into the agent's real terminal or dictate to it, and hire or dismiss agents from the floor.
 
