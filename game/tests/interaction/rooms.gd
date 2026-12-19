@@ -14,6 +14,19 @@ func _aim_at(node: Node3D) -> void:
 	controls.advance(.016)
 
 
+func _jump_alert() -> void:
+	if pad:
+		_press(KEY_NONE, JOY_BUTTON_Y)
+		return
+	var chord := InputEventKey.new()
+	chord.keycode = KEY_E
+	chord.ctrl_pressed = true
+	chord.shift_pressed = true
+	for down: bool in [true, false]:
+		chord.pressed = down
+		root.push_input(chord)
+
+
 func _select(key: String) -> void:
 	controls.pointer.select(null)
 	for i in controls.pointer.targets.size():
@@ -269,13 +282,16 @@ func _jump_alerts(binder: Desktop.Binder) -> void:
 	controls.advance(0.016)
 	assert(controls.indicator.visible, "arrow returns when looking away again")
 	peer.frames.clear()
-	_press(KEY_G, JOY_BUTTON_Y)
+	_press(KEY_G, JOY_BUTTON_INVALID)
 	controls.advance(0.016)
-	assert(controls.walk.seated and session.focused_agent_key == "lead08", "G jumps straight to finished desk")
+	assert(not controls.walk.seated, "plain G no longer jumps")
+	_jump_alert()
+	controls.advance(0.016)
+	assert(controls.walk.seated and session.focused_agent_key == "lead08", "Ctrl+Shift+E jumps straight to finished desk")
 	assert(not controls.indicator.visible, "arrow hides while seated")
 	assert(peer.frames.any(func(f: Dictionary) -> bool: return f.get("type") == "seen.share" and f.get("agent_key") == "lead08"),
 		"jumping to finished desk shares seen receipt")
-	# While seated with terminal control, typing 'g' must go to the terminal, never jump away.
+	# While seated with terminal control, typing 'g' or 'e' must go to the terminal, never jump away.
 	peer.received.emit({"type":"terminal.state", "agent_key":"lead08", "ready":true, "input_id":"g-grant"})
 	# An alert for the agent whose TUI is already focused must not pop a toast.
 	_patch_agents({"lead08":{"needsYou":true, "attention":"blocked"}})
@@ -283,19 +299,20 @@ func _jump_alerts(binder: Desktop.Binder) -> void:
 	_patch_agents({"lead08":{"needsYou":false, "attention":"done", "finish":{"epoch":"e", "id":1}, "finishSeen":true}})
 	_patch_agents({"lead12":{"needsYou":true, "attention":"blocked"}})
 	assert(card_node.visible, "toast appears for floor-2 request while seated")
-	var typed := InputEventKey.new()
-	typed.keycode = KEY_G
-	typed.unicode = 103
-	typed.pressed = true
-	root.push_input(typed)
-	typed.pressed = false
-	root.push_input(typed)
-	assert(binder.current_floor == 1 and session.focused_agent_key == "lead08" and peer.frames[-1].get("text") == "g",
-		"typing g in terminal stays at desk")
-	# Clicking the toast while seated leaves the desk and jumps across floors to lead12.
-	_click(card_node.get_rect().get_center(), MOUSE_BUTTON_LEFT)
+	for pair: Array in [[KEY_G, 103, "g"], [KEY_E, 101, "e"]]:
+		var typed := InputEventKey.new()
+		typed.keycode = pair[0]
+		typed.unicode = pair[1]
+		typed.pressed = true
+		root.push_input(typed)
+		typed.pressed = false
+		root.push_input(typed)
+		assert(binder.current_floor == 1 and session.focused_agent_key == "lead08" and peer.frames[-1].get("text") == pair[2],
+			"typing %s in terminal stays at desk" % pair[2])
+	# Ctrl+Shift+E while seated in a live TUI leaves the desk and jumps across floors to lead12.
+	_jump_alert()
 	assert(binder.current_floor == 2 and controls.walk.seated and session.focused_agent_key == "lead12",
-		"clicking toast jumps across floors to floor 2 lead")
+		"Ctrl+Shift+E while seated jumps across floors to floor 2 lead")
 	# Stand up, let a floor-1 approval toast fade into the persistent corner badge, then click badge to jump back.
 	_press(KEY_ESCAPE, JOY_BUTTON_B)
 	_patch_agents({"lead08":{"finishSeen":true}, "lead00":{"pendingPrompt":true, "needsYou":true, "attention":"approval"}})
@@ -309,7 +326,7 @@ func _jump_alerts(binder: Desktop.Binder) -> void:
 	_patch_agents({"lead00":{"pendingPrompt":false, "needsYou":false, "attention":"working"}})
 	session.comfort.change("reduce_motion", false)
 	peer.frames.clear()
-	_press(KEY_G, JOY_BUTTON_Y)
+	_jump_alert()
 	controls.advance(0.1)
 	assert(binder.current_floor == 1 and not controls.walk.seated and peer.frames.is_empty(),
 		"cross-floor jump waits for fade cover")
@@ -317,7 +334,7 @@ func _jump_alerts(binder: Desktop.Binder) -> void:
 	controls.advance(0.6)
 	assert(binder.current_floor == 1 and controls.walk.standing and peer.frames.is_empty(),
 		"cancelled cross-floor jump stays on floor 1")
-	_press(KEY_G, JOY_BUTTON_Y)
+	_jump_alert()
 	controls.advance(0.22)
 	assert(binder.current_floor == 2 and controls.walk.seated and session.focused_agent_key == "lead12",
 		"completed fade jump arrives seated on floor 2")
@@ -343,15 +360,13 @@ func _jump_alerts(binder: Desktop.Binder) -> void:
 func _visit_menus(card: Card) -> void:
 	assert(session.comfort.remap("interact", KEY_F))
 	controls.pointer.select(null)
+	controls._aim = null
+	var start := controls.walk.body.global_position
 	for target: Desktop.Target in [controls._panel, controls._lift_panel, controls._rows]:
-		var reverse := InputEventKey.new()
-		reverse.keycode = KEY_TAB
-		reverse.shift_pressed = true
-		reverse.pressed = true
-		root.push_input(reverse)
-		reverse.pressed = false
-		root.push_input(reverse)
-		assert(controls.pointer.current == target)
+		controls.walk.body.global_position = Vector3(0.0, 0.0, 2.0)
+		controls.walk.eye.look_at(target.bounds.get_center())
+		controls.advance(0.016)
+		assert(controls._action_target() == target)
 		_press(KEY_E, JOY_BUTTON_A)
 		assert(not controls.walk.moving and not controls.pointer.active and not card.visible)
 		_press(KEY_F, JOY_BUTTON_A)
@@ -360,6 +375,7 @@ func _visit_menus(card: Card) -> void:
 		_cursor(false)
 		_press(KEY_ESCAPE, JOY_BUTTON_B)
 		assert(not card.visible and not controls.pointer.active and not controls.picker.visible and peer.frames.is_empty())
+	controls.walk.body.global_position = start
 	assert(session.comfort.remap("interact", KEY_E))
 
 

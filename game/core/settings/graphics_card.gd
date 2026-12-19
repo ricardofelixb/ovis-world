@@ -250,7 +250,7 @@ func _input(event: InputEvent) -> void:
 		_comfort.remap(_waiting, (event as InputEventKey).keycode)
 		_waiting = ""
 		_refresh_keys()
-	elif event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out") or event.is_action_pressed("settings") or event.is_action_pressed("drag"):
+	elif event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out") or event.is_action_pressed("settings"):
 		hide()
 	else:
 		return

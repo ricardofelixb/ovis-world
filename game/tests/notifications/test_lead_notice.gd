@@ -46,7 +46,7 @@ func test_notice_is_readable_keeps_focus_and_hands_off_to_badge() -> void:
 	check(hud.visible and card.visible and not badge.visible and hud.layer == 2 and card.modulate.a == 1,
 		"visible above terminal even when muted, no motion")
 	check((card.get_node("Conductor") as Label).text == "Atlas", "pane name first")
-	check((card.get_node("Hint") as Label).text == "G · Jump", "show jump hotkey on toast")
+	check((card.get_node("Hint") as Label).text == "Ctrl+Shift+E · Jump", "show jump hotkey on toast")
 	check((card.get_node("Context") as Label).text == "Launch  ·  Studio", "safe workspace and machine")
 	check(screen.get_visible_rect().encloses(card.get_rect()) and card.get_rect().end.y < 180, "fits above composer")
 	for node: Control in hud.find_children("*", "Control", true, false):
@@ -56,7 +56,7 @@ func test_notice_is_readable_keeps_focus_and_hands_off_to_badge() -> void:
 	check(not card.visible and not hud.is_processing(), "toast expires without a timer left running")
 	check(hud.visible and badge.visible and screen.get_visible_rect().encloses(badge.get_rect()) and badge.get_rect().end.y < 180,
 		"persistent unread badge stays in top-right corner")
-	check((badge.get_node("Summary") as Label).text == "2 finished" and (badge.get_node("Keycap") as Label).text == "G",
+	check((badge.get_node("Summary") as Label).text == "2 finished" and (badge.get_node("Keycap") as Label).text == "Ctrl+Shift+E",
 		"badge summarizes unread finishes with hotkey")
 	_cleanup()
 
@@ -130,9 +130,6 @@ func test_clicks_cycling_receiptless_seen_and_rebind() -> void:
 	hud.mark_jumped("b")
 	check(hud.next_target() == "a", "cycle wraps back to top priority")
 	check(hud.next_target("a") == "e", "skips currently focused agent")
-	check(session.comfort.remap("next_alert", KEY_J), "rebind jump hotkey")
-	check((badge.get_node("Keycap") as Label).text == "J", "badge keycap follows rebind")
-	check(session.comfort.remap("next_alert", KEY_G), "restore default jump hotkey")
 	_cleanup()
 
 
@@ -147,14 +144,14 @@ func test_badge_is_compact_snug_and_fits_long_labels() -> void:
 	check(badge.visible and summary.text == "Pi", "short single-agent label")
 	check(badge.size.y <= 33.0 and keycap.size.y <= 21.0, "compact badge and keycap height at 1x scale")
 	var short_width := badge.size.x
-	check(short_width < 150.0, "short label sizes badge snugly")
+	check(short_width < 180.0, "short label sizes badge snugly")
 	_patch([_put("b", {"paneName":"Fix seated terminal resize replay"})])
 	check(summary.text == "Fix seated terminal resize replay", "33-char label is not middle-truncated")
-	check(badge.size.x > short_width and badge.size.x <= 360.0, "longer label expands pill within max width")
+	check(badge.size.x > short_width and badge.size.x <= 420.0, "longer label expands pill within max width")
 	var text_w := summary.get_theme_font("font").get_string_size(summary.text, HORIZONTAL_ALIGNMENT_LEFT, -1, summary.get_theme_font_size("font_size")).x
 	check(summary.size.x >= text_w, "badge label area fits full text without clipping")
 	_patch([_put("b", {"paneName":"A very long workspace agent name beyond forty characters here"})])
-	check(summary.text.length() <= 40 and badge.size.x <= 360.0, "overlong label caps at 40 chars and max width")
+	check(summary.text.length() <= 40 and badge.size.x <= 420.0, "overlong label caps at 40 chars and max width")
 	screen.size = Vector2i(280, 360)
 	check(screen.get_visible_rect().encloses(badge.get_rect()), "narrow viewport clamps badge cleanly")
 	_cleanup()

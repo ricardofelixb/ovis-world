@@ -54,10 +54,17 @@ func hit(origin: Vector3, ray: Vector3) -> Interactable:
 
 
 func cycle(direction: int) -> void:
-	var index := targets.find(current)
+	var choices: Array[Interactable] = []
+	for target in targets:
+		if target.tabbable:
+			choices.append(target)
+	if choices.is_empty():
+		select(null)
+		return
+	var index := choices.find(current)
 	if index == -1 and direction < 0:
 		index = 0
-	select(targets[posmod(index + direction, targets.size())])
+	select(choices[posmod(index + direction, choices.size())])
 
 
 func select(target: Interactable) -> void:

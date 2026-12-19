@@ -34,11 +34,20 @@ func _tab() -> void:
 
 func _open_desk(number: int) -> void:
 	controls.pointer.select(null)
+	controls._aim = null
 	for i in controls.pointer.targets.size():
 		_tab()
-		if controls.pointer.current.desk == loader.binder.stations[number - 1].desk:
-			break
-	assert(controls.pointer.current.action == "Hire agent")
+		assert(controls.pointer.current == null or controls.pointer.current.action != "Hire agent",
+			"Tab skips empty hirable desks")
+	controls.pointer.select(null)
+	controls._aim = null
+	var desk := loader.binder.stations[number - 1].desk
+	var vacancy: Desktop.Target = controls._vacancies.get(number)
+	assert(vacancy != null and vacancy.action == "Hire agent")
+	controls.walk.body.global_position = vacancy.approach
+	controls.walk.eye.look_at(desk.to_global(Vector3(0, .8, 0)))
+	controls.advance(0.016)
+	assert(controls._action_target() == vacancy)
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	_finish()
 	assert(controls.hire.visible and peer.frames[-1].type == "hire.options")
@@ -108,7 +117,14 @@ func _approach() -> void:
 	_tab()
 	assert(controls.pointer.current.key == "a")
 	_tab()
-	assert(controls.pointer.current.action == "Hire agent")
+	assert(controls.pointer.current.key == "a", "Tab skips empty hirable desks")
+	controls.pointer.select(null)
+	controls._aim = null
+	var vacancy: Desktop.Target = controls._vacancies.get(2)
+	assert(vacancy != null and vacancy.action == "Hire agent")
+	var screen := loader.binder.stations[1].desk.get_node("monitor_surface") as Node3D
+	controls.walk.body.global_position = vacancy.approach + Vector3(0, 0, 1.0)
+	_aim_at(screen)
 	_cursor(true, "E · Hire agent")
 	assert(peer.frames.is_empty())
 	_press(KEY_ENTER, JOY_BUTTON_A)
@@ -126,7 +142,6 @@ func _approach() -> void:
 	_cursor(true, "E · Hire agent")
 	assert(not card.visible and peer.frames.size() == 1)
 	var eye := controls.walk.eye
-	var screen := loader.binder.stations[1].desk.get_node("monitor_surface") as Node3D
 	_aim_at(screen)
 	_cursor(true, "E · Hire agent")
 	_click(eye.unproject_position(screen.global_position), MOUSE_BUTTON_LEFT)

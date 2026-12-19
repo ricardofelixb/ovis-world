@@ -117,7 +117,10 @@ func _exercise() -> void:
 	if scenario == "night-shift":
 		assert(loader.binder.needs_you == 1 and board._keys.size() == 3 and _row().needsYou)
 		await _photo("arrival")
-		_choose(controls._rows)
+		controls.pointer.select(null)
+		controls._aim = null
+		controls.walk.eye.look_at(controls._rows.bounds.get_center())
+		controls.advance(0.016)
 		_tap(KEY_ENTER)
 		await _wait("board", func() -> bool: return controls.pointer.active == controls._rows)
 		await _photo("board")
