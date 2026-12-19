@@ -394,7 +394,7 @@ export class TerminalScreen {
     if (code >= 0x80 && code <= 0x9f) return "control";
     switch (this.vtState) {
       case "ground":
-        return code > 0x20 && code !== 0x7f ? "glyph" : "control";
+        return code >= 0x20 && code !== 0x7f ? "glyph" : "control";
       case "esc":
         if (code < 0x20 || code === 0x7f) return "control";
         if (code <= 0x2f) this.vtState = "esc_intermediate";
@@ -427,26 +427,37 @@ export class TerminalScreen {
     }
   }
 
-  private writePaintSegment(seg: string, glyphCount: number): boolean {
+  private writePaintSegment(seg: string, maxCols: number): boolean {
     const engine = this.engine!;
-    const sbBefore = engine.history().scrollback;
+    const histBefore = engine.history();
     const curBefore = engine.screenCursor();
-    const rowsToSnap = curBefore.x + glyphCount * 2 < this.cols
+    const rowsToSnap = curBefore.x + maxCols < this.cols
       ? 1
-      : Math.min(this.rows - curBefore.y, Math.ceil((curBefore.x + glyphCount * 2) / this.cols) + 1);
+      : Math.min(this.rows - curBefore.y, Math.ceil((curBefore.x + maxCols) / this.cols) + 1);
     const beforeRows = new Map<number, EngineCell[] | null>();
     for (let dy = 0; dy < rowsToSnap; dy++) {
       const y = curBefore.y + dy;
-      beforeRows.set(y, engine.rowCells(sbBefore + y));
+      beforeRows.set(y, engine.rowCells(histBefore.scrollback + y));
     }
     engine.write(this.encoder.encode(seg));
-    const sbAfter = engine.history().scrollback;
+    const histAfter = engine.history();
     const curAfter = engine.screenCursor();
-    if (sbAfter > sbBefore || curAfter.y < curBefore.y || (curAfter.y === curBefore.y && curAfter.x < curBefore.x)) {
+    const scrolled = histAfter.scrollback - histBefore.scrollback;
+    if (scrolled > 0) {
+      if (histAfter.total <= histBefore.total) return true;
+      for (let y = curBefore.y; y < this.rows; y++) {
+        if (rowPaintedVisibleCell(beforeRows.get(y) ?? null, engine.rowCells(histBefore.scrollback + y))) return true;
+      }
+      for (let keptY = histBefore.scrollback + this.rows; keptY <= histAfter.scrollback + curAfter.y; keptY++) {
+        if (rowPaintedVisibleCell(null, engine.rowCells(keptY))) return true;
+      }
+      return false;
+    }
+    if (curAfter.y < curBefore.y || (curAfter.y === curBefore.y && curAfter.x < curBefore.x)) {
       return true;
     }
     for (let y = curBefore.y; y <= curAfter.y; y++) {
-      if (rowPaintedVisibleCell(beforeRows.get(y) ?? null, engine.rowCells(sbAfter + y))) return true;
+      if (rowPaintedVisibleCell(beforeRows.get(y) ?? null, engine.rowCells(histAfter.scrollback + y))) return true;
     }
     return false;
   }
@@ -457,6 +468,8 @@ export class TerminalScreen {
     let escStart = 0;
     let inGlyph = false;
     let hasSeg = false;
+    let segHasNonSpace = false;
+    let segHasNonAscii = false;
     const finishEarly = (nextIdx: number) => {
       this.resizePendingPaint = true;
       if (nextIdx < data.length) {
@@ -467,11 +480,11 @@ export class TerminalScreen {
     const flushSeg = (end: number): boolean => {
       if (end <= start) return false;
       const seg = data.slice(start, end);
-      if (!inGlyph) {
+      if (!inGlyph || !segHasNonSpace) {
         engine.write(this.encoder.encode(seg));
         return false;
       }
-      return this.writePaintSegment(seg, seg.length);
+      return this.writePaintSegment(seg, segHasNonAscii ? seg.length * 2 : seg.length);
     };
     for (let i = 0; i < data.length; i++) {
       const code = data.charCodeAt(i);
@@ -483,7 +496,7 @@ export class TerminalScreen {
         if (hasSeg && repStart > start) {
           engine.write(this.encoder.encode(data.slice(start, repStart)));
         }
-        if (this.writePaintSegment(data.slice(repStart, i + 1), Math.max(1, this.csiParam))) {
+        if (this.writePaintSegment(data.slice(repStart, i + 1), Math.max(1, this.csiParam) * 2)) {
           finishEarly(i + 1);
           return;
         }
@@ -491,12 +504,16 @@ export class TerminalScreen {
         escStart = i + 1;
         hasSeg = false;
         inGlyph = false;
+        segHasNonSpace = false;
+        segHasNonAscii = false;
         continue;
       }
       const glyph = kind === "glyph";
       if (!hasSeg) {
         inGlyph = glyph;
         hasSeg = true;
+        segHasNonSpace = glyph && code > 0x20;
+        segHasNonAscii = glyph && code >= 0xa0;
         start = i;
       } else if (glyph !== inGlyph) {
         if (flushSeg(i)) {
@@ -506,7 +523,12 @@ export class TerminalScreen {
           return;
         }
         inGlyph = glyph;
+        segHasNonSpace = glyph && code > 0x20;
+        segHasNonAscii = glyph && code >= 0xa0;
         start = i;
+      } else if (glyph) {
+        if (code > 0x20) segHasNonSpace = true;
+        if (code >= 0xa0) segHasNonAscii = true;
       }
     }
     if (hasSeg && flushSeg(data.length)) this.resizePendingPaint = true;

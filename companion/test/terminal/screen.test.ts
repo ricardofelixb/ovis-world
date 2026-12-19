@@ -135,6 +135,7 @@ test("early control bytes after geometry resize do not shorten the wait before t
     ["\x1b[1;1H\x1b[M"],
     ["\x1b]0;Window Title\x07"],
     ["\x1b_Ga=d\x1b\\"],
+    ["\x1b[1;1H" + " ".repeat(75)],
   ]) {
     const frames: ScreenFrame[] = [];
     const screen = new TerminalScreen("desk", m => frames.push(m));
