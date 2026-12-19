@@ -133,11 +133,13 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	picker.new_workspace.connect(_open_new_workspace)
 	var panel := room.get_node("lift_panel") as Node3D
 	_lift_panel = _target("Choose floor", panel.global_position, Vector3(.44, .77, .16), panel.to_global(Vector3.BACK * 1.2) * Vector3(1, 0, 1))
+	_lift_panel.tabbable = false
 	_lift_panel.highlight(panel)
 	for wall: Rect2 in walk.Floor.OPAQUE_PARTITIONS:
 		var face := wall.grow(-.38) # exclude the navmesh shoulder margin
 		pointer.walls.append(AABB(Vector3(face.position.x, 0, face.position.y), Vector3(face.size.x, 3, face.size.y)))
 	_rows = _target("Browse agents", _board.global_position, Vector3(2.3, 1.3, 0.1), Vector3(0, 0, -1.55))
+	_rows.tabbable = false
 	_board.accepts_input = _board_input
 	_rows.highlight(_board)
 	var sign := Label3D.new()
@@ -148,6 +150,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	sign.global_rotation.y = PI
 	sign.global_position = Vector3(-1.7, 1.46, 5.32)
 	_panel = _target("Settings", sign.global_position, Vector3(0.64, 0.52, 0.16), Vector3(-0.86, 0, 4.25))
+	_panel.tabbable = false
 	_panel.hovered.connect(func() -> void: sign.modulate = Color.WHITE)
 	_panel.unhovered.connect(func() -> void: sign.modulate = Color("ffda92"))
 	binder.changed.connect(_refresh)
@@ -233,6 +236,7 @@ func _refresh_vacancies() -> void:
 		else:
 			var desk := _binder.stations[number - 1].desk
 			target = _target("Hire agent", desk.to_global(Vector3(0, .8, 0)), _desk_size(desk), desk.to_global(Vector3.BACK * 1.5))
+			target.tabbable = false
 			target.identity = stamp
 			target.desk = desk
 			target.highlight(desk, desk.get_node("nameplate") as Node3D)
@@ -444,6 +448,8 @@ func _jump_to(key: String) -> void:
 	if stamp.is_empty():
 		return
 	notice.mark_jumped(key)
+	if caption and caption.visible:
+		caption.interrupt()
 	lift.cancel_restore()
 	feedback.play("click")
 	_cancel()
@@ -629,6 +635,12 @@ func _handle(event: InputEvent) -> bool:
 		return true
 	if lift.done and notice.handle(event, Input.mouse_mode != Input.MOUSE_MODE_CAPTURED, _session.focused_agent_key):
 		return true
+	if lift.done and event.is_action_pressed("next_alert", true, true):
+		if not event.is_echo():
+			var key := notice.next_target(_session.focused_agent_key)
+			if not key.is_empty():
+				_jump_to(key)
+		return true
 	if walk.seated and caption and caption.visible:
 		if caption.handle(event):
 			return true
@@ -648,17 +660,12 @@ func _handle(event: InputEvent) -> bool:
 	if not lift.done:
 		return true
 	if event.is_action("drag"):
-		if not _drag and not event.is_pressed():
-			return true # Settings already handled the press.
+		if walk.seated:
+			_drag = false
+			return true
 		_drag = event.is_pressed()
 		if _drag:
 			_turned = false
-		elif not _turned:
-			if pointer.active or walk.moving:
-				_cancel()
-				walk.stop()
-			else:
-				_card.show()
 		return true
 	if walk.seated:
 		return true
@@ -679,11 +686,6 @@ func _handle(event: InputEvent) -> bool:
 			if _prefs.enabled("invert_y"):
 				relative.y *= -1
 			_look(relative * _prefs.number("sensitivity") * 0.000025)
-		return true
-	if event.is_action_pressed("next_alert"):
-		var key := notice.next_target(_session.focused_agent_key)
-		if not key.is_empty():
-			_jump_to(key)
 		return true
 	if event.is_action_pressed("next_target") or event.is_action_pressed("previous_target"):
 		_cancel()

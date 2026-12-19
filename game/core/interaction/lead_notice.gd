@@ -100,9 +100,7 @@ func _label(parent: Control, label: Label, id: String, ink: Color, weight: float
 
 
 func _hotkey_text() -> String:
-	var code: Key = _session.comfort.keys.get("next_alert", KEY_G)
-	var text := OS.get_keycode_string(code)
-	return text if not text.is_empty() else "G"
+	return "Ctrl+Shift+E"
 
 
 func _comfort_changed() -> void:
@@ -450,9 +448,13 @@ func _layout() -> void:
 		_card.size = Vector2(minf(432 * _unit, view.x - 2 * inset), 102 * _unit).round()
 		_card.position = Vector2(view.x - inset - _card.size.x, inset)
 		_glass.shadow_size = roundi(10 * _unit)
-		var hint_width := roundf(92 * _unit)
+		var hint_font_size := roundi(12 * _unit)
+		_hint.add_theme_font_size_override("font_size", hint_font_size)
+		var hint_text_w := _hint.get_theme_font("font").get_string_size(
+			_hint.text, HORIZONTAL_ALIGNMENT_LEFT, -1, hint_font_size).x
+		var max_hint_w := maxf(92 * _unit, _card.size.x - 160 * _unit)
+		var hint_width := clampf(ceilf(hint_text_w + 6 * _unit), 92 * _unit, max_hint_w)
 		_place(_status, 14, 10, 22, hint_width + 6 * _unit)
-		_hint.add_theme_font_size_override("font_size", roundi(12 * _unit))
 		_hint.position = Vector2(_card.size.x - 15 * _unit - hint_width, 10 * _unit).round()
 		_hint.size = Vector2(hint_width, 22 * _unit).round()
 		_place(_hero, 21, 32, 33)
@@ -474,7 +476,7 @@ func _layout() -> void:
 		var right_pad := roundf(7 * _unit)
 		var text_w := ceilf(_badge_label.get_theme_font("font").get_string_size(
 			_badge_label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label_font_size).x)
-		var max_width := minf(360 * _unit, view.x - 2 * inset)
+		var max_width := minf(420 * _unit, view.x - 2 * inset)
 		var badge_width := floorf(minf(max_width, label_x + text_w + 2.0 + gap + key_w + right_pad))
 		_badge.size = Vector2(badge_width, badge_height).round()
 		_badge.position = Vector2(view.x - inset - _badge.size.x, inset)

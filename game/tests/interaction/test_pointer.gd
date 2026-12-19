@@ -28,6 +28,28 @@ func test_devices_share_activation_and_reading_order() -> void:
 	check(pointer.hit(Vector3.ZERO, Vector3.UP) == null, "empty space")
 
 
+func test_cycle_skips_non_tabbable_targets_while_gaze_still_hits_them() -> void:
+	var pointer := Pointer.new()
+	var agent_a := Interactable.new(Vector3(-3, 0, -5), Vector3.ONE)
+	var vacant := Interactable.new(Vector3(0, 0, -2), Vector3.ONE)
+	vacant.tabbable = false
+	var agent_b := Interactable.new(Vector3(3, 0, -5), Vector3.ONE)
+	pointer.targets.assign([agent_a, vacant, agent_b])
+	pointer.cycle(1)
+	check(pointer.current == agent_a, "first Tab selects first agent")
+	pointer.cycle(1)
+	check(pointer.current == agent_b, "Tab skips vacant desk")
+	pointer.cycle(1)
+	check(pointer.current == agent_a, "Tab wraps across agents only")
+	pointer.cycle(-1)
+	check(pointer.current == agent_b, "Shift+Tab reverses across agents only")
+	check(pointer.hit(Vector3.ZERO, Vector3.FORWARD) == vacant, "gaze still hits non-tabbable targets")
+	agent_a.tabbable = false
+	agent_b.tabbable = false
+	pointer.cycle(1)
+	check(pointer.current == null, "Tab clears selection when no tabbable agents exist")
+
+
 func test_opaque_partitions_block_gaze_while_glass_studio_panels_stay_clear() -> void:
 	check(Floor.OPAQUE_PARTITIONS.size() == 2, "library partition and jamb stay opaque")
 	check(Floor.GLASS_PARTITIONS.size() == 4, "studio returns and entrance sidelights are glass")

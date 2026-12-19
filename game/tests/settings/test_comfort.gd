@@ -61,19 +61,26 @@ func test_settings_coexist_and_remap_without_losing_cancel() -> void:
 	DirAccess.remove_absolute(path)
 
 
-func test_next_alert_defaults_to_g_and_can_be_rebound() -> void:
+func test_next_alert_uses_fixed_ctrl_shift_e_chord_and_gamepad_y() -> void:
 	var path := "user://alert-%d.cfg" % Time.get_ticks_usec()
+	var cfg := ConfigFile.new()
+	cfg.set_value("bindings", "next_alert", KEY_G)
+	check(cfg.save(path) == OK, "legacy single-key alert binding")
 	var prefs := Comfort.new(path)
 	var key := InputEventKey.new()
+	key.pressed = true
 	key.keycode = KEY_G
-	check(key.is_action("next_alert"), "default jump hotkey is G")
+	check(not key.is_action("next_alert", true), "legacy G does not trigger next_alert")
+	key.keycode = KEY_E
+	check(not key.is_action("next_alert", true), "ordinary E does not trigger next_alert")
+	key.shift_pressed = true
+	check(not key.is_action("next_alert", true), "Shift+E belongs to the terminal")
+	key.ctrl_pressed = true
+	check(key.is_action("next_alert", true), "Ctrl+Shift+E triggers next_alert")
 	var pad := InputEventJoypadButton.new()
 	pad.button_index = JOY_BUTTON_Y
-	check(pad.is_action("next_alert"), "gamepad jump button is Y")
-	check(prefs.remap("next_alert", KEY_J), "rebind jump hotkey")
-	prefs = Comfort.new(path)
-	key.keycode = KEY_J
-	check(key.is_action("next_alert"), "rebound jump hotkey persists")
+	check(pad.is_action("next_alert", true), "gamepad jump button is Y")
+	check(not prefs.remap("next_alert", KEY_J), "fixed alert chord is not a single-key binding")
 	DirAccess.remove_absolute(path)
 
 

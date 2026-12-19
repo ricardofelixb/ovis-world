@@ -4,7 +4,7 @@ signal changed
 
 const KEYS := {"forward": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D,
 	"look_left": KEY_LEFT, "look_right": KEY_RIGHT, "look_up": KEY_UP, "look_down": KEY_DOWN,
-	"next_target": KEY_TAB, "activate": KEY_ENTER, "interact": KEY_E, "next_alert": KEY_G}
+	"next_target": KEY_TAB, "activate": KEY_ENTER, "interact": KEY_E}
 const BUTTONS := {"next_target": JOY_BUTTON_RIGHT_SHOULDER, "previous_target": JOY_BUTTON_LEFT_SHOULDER,
 	"activate": JOY_BUTTON_A, "back_out": JOY_BUTTON_B, "settings": JOY_BUTTON_START,
 	"push_to_talk": JOY_BUTTON_X, "next_alert": JOY_BUTTON_Y}
@@ -101,12 +101,17 @@ func _bind() -> void:
 		var key := InputEventKey.new()
 		key.keycode = keys[action]
 		InputMap.action_add_event(action, key)
-	# This chord must never be replaced by a saved single-key binding.
+	# These chords must never be replaced by a saved single-key binding.
 	var talk := InputEventKey.new()
 	talk.keycode = KEY_SPACE
 	talk.ctrl_pressed = true
 	talk.shift_pressed = true
 	InputMap.action_add_event("push_to_talk", talk)
+	var alert := InputEventKey.new()
+	alert.keycode = KEY_E
+	alert.ctrl_pressed = true
+	alert.shift_pressed = true
+	InputMap.action_add_event("next_alert", alert)
 	for action: String in MOUSE:
 		var click := InputEventMouseButton.new()
 		click.button_index = MOUSE[action]
