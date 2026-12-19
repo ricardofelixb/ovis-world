@@ -81,7 +81,8 @@ func _run() -> void:
 	_cursor(true)
 	_hold(KEY_A, JOY_AXIS_LEFT_X, 75)
 	_cursor(true, "E · Browse agents")
-	_press(KEY_E, JOY_BUTTON_A)
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	assert(controls.walk.moving and not controls._fade.visible, "Enter walks to gazed target")
 	_motion(Vector2(500, 0)) # Look away during the approach.
 	_finish()
 	for tick in 60:
@@ -99,6 +100,7 @@ func _run() -> void:
 	controls.advance(0.016)
 	_cursor(true, "E · Settings")
 	_click(Vector2.ZERO if rendered else eye.unproject_position(controls._panel.bounds.get_center()), MOUSE_BUTTON_LEFT)
+	assert(controls.walk.moving and not controls._fade.visible, "left-click walks to gazed target")
 	_finish()
 	assert(card.visible)
 	_cursor(false)
@@ -116,11 +118,19 @@ func _run() -> void:
 	_cursor(true, "F · Beryl")
 	assert(session.comfort.remap("interact", KEY_E))
 	for code: Key in [KEY_E, KEY_ENTER]:
+		loader.user.position = floor_point
+		eye.look_at(binder.desk_for_agent("b").to_global(Vector3.UP))
+		controls.advance(0.016)
+		_cursor(true, "E · Beryl")
 		var key := InputEventKey.new()
 		key.keycode = code
 		key.unicode = 101 if code == KEY_E else 13
 		key.pressed = true
 		root.push_input(key)
+		if code == KEY_E:
+			assert(controls._fade.visible and not controls.walk.moving, "gazed E quick-travels with fade")
+		else:
+			assert(controls.walk.moving and not controls._fade.visible, "gazed Enter walks")
 		_finish()
 		assert(controls.walk.seated and peer.frames[-1].type == "terminal.begin")
 		_cursor(false)
@@ -149,6 +159,19 @@ func _run() -> void:
 		for tick in 60:
 			controls.advance(1.0 / 60)
 		_cursor(true, "E · Beryl")
+	# Gamepad A while gazing still walks over rather than fading.
+	loader.user.position = floor_point
+	eye.look_at(binder.desk_for_agent("b").to_global(Vector3.UP))
+	controls.advance(0.016)
+	pad = true
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	pad = false
+	assert(controls.walk.moving and not controls._fade.visible, "gazed gamepad A walks")
+	_finish()
+	assert(controls.walk.seated)
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	for tick in 60:
+		controls.advance(1.0 / 60)
 	controls.free()
 	assert(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE)
 	await create_timer(0.3).timeout

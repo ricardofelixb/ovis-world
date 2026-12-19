@@ -109,6 +109,7 @@ func _approach() -> void:
 	_aim_at(screen)
 	_cursor(true, "E · Hire agent")
 	_click(eye.unproject_position(screen.global_position), MOUSE_BUTTON_LEFT)
+	assert(controls.walk.moving and not controls._fade.visible, "click walks to vacant desk")
 	_finish()
 	assert(peer.frames.size() == 2 and peer.frames[1].id != peer.frames[0].id)
 	peer.receive({"v":1, "type":"link.state", "state":"reconnecting"})
@@ -119,6 +120,7 @@ func _approach() -> void:
 
 func _project() -> void:
 	_press(KEY_E, JOY_BUTTON_A)
+	assert(controls._fade.visible and not controls.walk.moving, "gazed E quick-travels to vacant desk")
 	_finish()
 	var options: Dictionary = peer.frames[-1]
 	_catalog(str(peer.frames[1].id))

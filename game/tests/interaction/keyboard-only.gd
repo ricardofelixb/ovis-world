@@ -126,7 +126,7 @@ func _walk_and_look() -> void:
 func _finish() -> void:
 	for tick in 2400:
 		controls.advance(1.0 / 60)
-		if not controls.walk.moving:
+		if not controls.walk.moving and not controls._fade.visible:
 			return
 	assert(false, "route did not finish")
 

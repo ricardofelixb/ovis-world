@@ -70,6 +70,64 @@ func _interrupt_visits(card: Card) -> void:
 	session.comfort.change("reduce_motion", true)
 
 
+func _interrupt_gaze_visits(card: Card, binder: Desktop.Binder) -> void:
+	session.comfort.change("reduce_motion", false)
+	var saved_body := controls.walk.body.global_position
+	var saved_rot := controls.walk.eye.rotation
+	var stand := Vector3(3.0, 0, -2.5) # Close enough to hit lead00 and its scout miniature by gaze.
+	controls.walk.body.global_position = stand
+	for reason: String in ["escape", "settings", "card", "blur", "remap", "blocked", "replace", "parent", "stale", "disconnect", "reconnect"]:
+		controls.pointer.select(null)
+		controls._aim = null
+		var node: Node3D = binder.stations[0].team.targets()["scout"] if reason == "parent" \
+			else binder.desk_for_agent("lead00").get_node("monitor_surface") as Node3D
+		_aim_at(node)
+		var target := controls._action_target()
+		assert(target != null and target.key == ("scout" if reason == "parent" else "lead00"), "gaze hits " + reason)
+		var approach := target.approach
+		_press(KEY_E, JOY_BUTTON_A)
+		assert(controls._fade.visible and not controls.walk.moving, "gazed E starts fade: " + reason)
+		controls.advance(.1)
+		match reason:
+			"escape":
+				_cursor(true, "E · Studio lead00")
+				_press(KEY_ESCAPE, JOY_BUTTON_B)
+			"settings":
+				_click(Vector2.ZERO, MOUSE_BUTTON_MIDDLE)
+				assert(card.visible)
+				card.hide()
+			"card":
+				card.show()
+				card.hide()
+			"blur":
+				controls.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+				controls.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+			"remap":
+				assert(session.comfort.remap("interact", KEY_F))
+				assert(session.comfort.remap("interact", KEY_E))
+			"blocked": target.approach = target.desk.global_position
+			"replace":
+				roster.lead00.terminalId = "gaze_another"
+				_snapshot()
+			"parent":
+				roster.lead00.paneId = "gaze_moved"
+				_snapshot()
+			"stale": session.mirror.needs_snapshot = true
+			"disconnect": peer.state = Peer.State.STOPPED
+			"reconnect": peer.receive({"v":1, "type":"link.state", "state":"reconnecting"})
+		controls.advance(.6)
+		assert(not card.visible and controls.walk.standing and not controls.walk.moving and not controls._fade.visible, "gaze " + reason)
+		assert(controls.walk.body.global_position == stand and peer.frames.is_empty(), "gaze " + reason)
+		assert(not controls.pointer.active and session.focused_agent_key.is_empty(), "gaze " + reason)
+		target.approach = approach
+		peer.state = Peer.State.READY
+		peer.host_state = "connected"
+		_snapshot()
+	controls.walk.body.global_position = saved_body
+	controls.walk.eye.rotation = saved_rot
+	session.comfort.change("reduce_motion", true)
+
+
 func _interrupt_rides(binder: Desktop.Binder, card: Card, chimes: Array[String]) -> void:
 	var occupant: Dictionary = roster.lead12
 	for reason: String in ["same", "escape", "settings", "blur", "removed", "reassigned", "stale"]:
@@ -392,6 +450,7 @@ func _run() -> void:
 	assert("Sky" in first and "Floor 01" in first, first)
 	var panel := loader.world.get_node("lift_panel") as Node3D
 	_interrupt_visits(card)
+	_interrupt_gaze_visits(card, binder)
 	_ride_lift(binder, card)
 	_jump_alerts(binder)
 	for key: Key in [KEY_ENTER, KEY_E]:
@@ -409,16 +468,20 @@ func _run() -> void:
 		assert(controls.walk.seated and not controls.walk.moving, "reduced motion skips travel and seating animation")
 		assert(session.focused_agent_key == "scout" and peer.frames.size() == 1 and peer.frames[0].type == "focus.set")
 		_press(KEY_ESCAPE, JOY_BUTTON_B)
-	# Once walking, E follows gaze again, even if Tab started the approach.
+	# Once walking, E cancels the walk and fade-travels to the gazed target.
+	session.comfort.change("reduce_motion", false)
 	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 	_press(KEY_ENTER, JOY_BUTTON_A)
-	assert(controls.walk.moving)
+	assert(controls.walk.moving and not controls._fade.visible)
+	controls.advance(0.1)
 	_motion(Vector2.ONE)
 	_aim_at(panel)
 	_cursor(true, "E · Choose floor")
 	roster.erase("scout")
 	_press(KEY_E, JOY_BUTTON_A)
+	assert(not controls.walk.moving and controls._fade.visible, "gazed E while walking cancels walk and starts fade")
 	_finish()
+	session.comfort.change("reduce_motion", true)
 	assert(controls.picker.visible and controls.picker._floors[1].rooms[0] == "Garden 3")
 	_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
 	_snapshot("Orchard")
@@ -444,7 +507,7 @@ func _run() -> void:
 	assert(controls._action_target() == null, "no gaze through the library partition")
 	_press(KEY_E, JOY_BUTTON_A)
 	assert(not controls.walk.moving and not controls.walk.seated, "no gaze through the library partition")
-	# Glass studio returns and entrance sidelights allow gaze hits.
+	# Glass studio returns and entrance sidelights allow gaze hits and gazed-E fade travel.
 	var glass_checks := [
 		[Vector3(-1.5, 0, -1.0), "lead04"], # east glass return
 		[Vector3(-15.0, 0, -3.65), "lead05"], # west glass return
@@ -458,6 +521,25 @@ func _run() -> void:
 		_aim_at(studio_desk.get_node("monitor_surface") as Node3D)
 		var hit := controls._action_target()
 		assert(hit != null and hit.key == target_key, "gaze hits " + target_key + " through glass")
+	# Gazed E through glass quick-travels with fade, while Enter through glass walks.
+	session.comfort.change("reduce_motion", false)
+	controls.walk.body.global_position = Vector3(-1.5, 0, -1.0)
+	_aim_at(binder.desk_for_agent("lead04").get_node("monitor_surface") as Node3D)
+	_cursor(true, "E · Studio lead04")
+	_press(KEY_E, JOY_BUTTON_A)
+	assert(controls._fade.visible and not controls.walk.moving, "gazed E through glass fades")
+	_finish()
+	assert(controls.walk.seated and session.focused_agent_key == "lead04", "gazed E through glass seats at lead04")
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	for tick in 60:
+		controls.advance(1.0 / 60)
+	controls.walk.body.global_position = Vector3(-5.4, 0, 4.8)
+	_aim_at(binder.desk_for_agent("lead06").get_node("monitor_surface") as Node3D)
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	assert(controls.walk.moving and not controls._fade.visible, "Enter through glass walks")
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	session.comfort.change("reduce_motion", true)
+	peer.frames.clear()
 	controls.walk.body.global_position = before_walls
 	controls.pointer.select(null)
 	for i in 9:
@@ -487,12 +569,12 @@ func _run() -> void:
 	_aim_at(team.targets()["+N"])
 	_cursor(true, "E · Cycle helpers")
 	_press(KEY_E, JOY_BUTTON_A)
-	assert(team.targets().has("mini0") and not controls.walk.moving)
+	assert(team.targets().has("mini0") and not controls.walk.moving and not controls._fade.visible)
 	_press(KEY_E, JOY_BUTTON_A)
 	_aim_at(team.targets().mini3)
 	_cursor(true, "E · Observe Studio mini3")
-	_press(KEY_E, JOY_BUTTON_A)
-	assert(controls.walk.moving)
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	assert(controls.walk.moving and not controls._fade.visible)
 	roster.mini3.parentKey = "lead09"
 	_snapshot()
 	assert(not controls.walk.moving and not controls.pointer.current and peer.frames.is_empty())
