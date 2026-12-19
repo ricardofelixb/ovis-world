@@ -102,16 +102,17 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 			_pulse = bulb.create_tween()
 			_pulse.tween_property(bulb, "light_energy", 7.0 if raised else 5.4, 0.18)
 			_pulse.tween_property(bulb, "light_energy", 4.5 if raised else 3.8, 0.45)
-	_update_pendant(approval, reduced, replaced)
+	var waiting := not inactive and status == "waiting"
+	_update_pendant(approval, raised or waiting, reduced, replaced)
 	_mascot(agent, inactive, reduced)
 	_pose_hands()
 
 
-func _update_pendant(approval: bool, reduced: bool, replaced: bool) -> void:
+func _update_pendant(approval: bool, breathe: bool, reduced: bool, replaced: bool) -> void:
 	if not _pendant:
 		return
 	var tone := Color.TRANSPARENT
-	if raised:
+	if breathe:
 		tone = CORAL if approval else AMBER
 	elif finished:
 		tone = MINT
@@ -129,7 +130,7 @@ func _update_pendant(approval: bool, reduced: bool, replaced: bool) -> void:
 		return
 	var accent := finished and changed and not reduced
 	_pendant.show_status(tone, 1.40 if accent else PENDANT_STEADY)
-	if not reduced and raised:
+	if not reduced and breathe:
 		_pendant_pulse = _pendant.create_tween().set_loops().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		_pendant_pulse.tween_property(_pendant, "level", 0.92, 1.7)
 		_pendant_pulse.tween_property(_pendant, "level", PENDANT_STEADY, 1.7)
