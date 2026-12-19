@@ -20,6 +20,8 @@ var cell_size := Vector2i.ZERO
 var cursor: Dictionary = {}
 var monitor := Crop.new()
 var observing_helper := false
+var mouse_tracking := false
+var alternate_screen := false
 # Each 32 × 9 block of 1:2 cells has the panel's exact aspect ratio.
 const BLOCK := Vector2i(32, 9)
 const ZOOM_STEP := 1.2
@@ -197,6 +199,8 @@ func _clear_grid(keep_framing := false, keep_obscured := false) -> void:
 	_background.color = PAPER
 	grid_size = Vector2i.ZERO
 	cursor = {}
+	mouse_tracking = false
+	alternate_screen = false
 	if not keep_framing:
 		monitor = Crop.new()
 		_zoom = 0
@@ -696,6 +700,10 @@ func receive(frame: Dictionary) -> void:
 			line.mark_dirty()
 	else:
 		return
+	if frame.has("mouse"):
+		mouse_tracking = frame.mouse == true
+	if frame.has("alternate"):
+		alternate_screen = frame.alternate == true
 	var prev_cursor := cursor
 	var next_cursor: Variant = frame.get("cursor")
 	if next_cursor is Dictionary:

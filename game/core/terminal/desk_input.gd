@@ -315,6 +315,23 @@ func handle(event: InputEvent) -> bool:
 		screen.toggle()
 		notice.hide()
 		return true
+	var wheel := event as InputEventMouseButton
+	if wheel and wheel.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] \
+		and not wheel.ctrl_pressed and not wheel.shift_pressed \
+		and not _id.is_empty() \
+		and (_session.terminal_view.mouse_tracking or _session.terminal_view.alternate_screen):
+		if wheel.pressed:
+			var direction := 1 if wheel.button_index == MOUSE_BUTTON_WHEEL_UP else -1
+			var cell := Vector2i.ZERO
+			if screen.visible:
+				cell = screen.cell_at(wheel.position)
+			elif seated_panel.visible and seated_panel.is_active():
+				cell = seated_panel.cell_at(wheel.position)
+			var delta := direction if _session.terminal_view.mouse_tracking else 3 * direction
+			_session.link.send({"v":1, "type":"terminal.wheel", "agent_key":_owner, "input_id":_id,
+				"delta":delta, "col":cell.x, "row":cell.y,
+				"shift":wheel.shift_pressed, "ctrl":wheel.ctrl_pressed, "alt":wheel.alt_pressed})
+		return true
 	if screen.visible:
 		if screen.handle(event):
 			return true
