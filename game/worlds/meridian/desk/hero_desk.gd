@@ -27,7 +27,26 @@ static func mount(room: Node3D) -> Node3D:
 	return desk
 
 
+func _room_has_lightmap() -> bool:
+	var ancestor := get_parent()
+	while ancestor:
+		for child in ancestor.get_children():
+			if child is LightmapGI:
+				return true
+		ancestor = ancestor.get_parent()
+	return false
+
+
 func _ready() -> void:
+	var room_gi := _room_has_lightmap()
+	if room_gi:
+		# A room with its own LightmapGI lights all desk LODs dynamically so
+		# BAKE_STATIC station pendants never pop off at the 3.5 m LOD0 boundary.
+		var joinery_gi := get_node_or_null("JoineryGI") as LightmapGI
+		if joinery_gi:
+			joinery_gi.light_data = null
+			remove_child(joinery_gi)
+			joinery_gi.queue_free()
 	var address := String(get_parent().name).trim_prefix("desk_slot_")
 	if address.is_valid_int():
 		($Terminal/Idle as IdleScreen).address = address
@@ -46,6 +65,8 @@ func _ready() -> void:
 		var name_str := String(part.name)
 		var piece := name_str.get_slice("_LOD", 0)
 		if part is MeshInstance3D:
+			if room_gi:
+				(part as MeshInstance3D).gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
 			if not lod_pieces.has(piece):
 				lod_pieces[piece] = []
 			lod_pieces[piece].append(part)
