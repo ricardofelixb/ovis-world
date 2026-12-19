@@ -1,6 +1,0 @@
-Install, upgrade, collision and launcher checks passed
-game 4cf660418bff27a82033dd15b4f69354e97a2c85
-companion 4cf660418bff27a82033dd15b4f69354e97a2c85
-IPC v1
-Ovis a422cfa0d057a4aef741eca3bcd45bafc8513ee2
-Headless game and companion IPC lifecycle passed without Bun on PATH
