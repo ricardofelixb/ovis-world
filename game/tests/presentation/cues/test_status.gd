@@ -138,6 +138,18 @@ func test_overhead_pendant_reads_desk_status_day_and_night() -> void:
 	check(not pendant.visible and pendant.light_color == idle, "seeing the finish releases the pendant")
 	cues.apply(agent.merged({"helper":true}, true), false, false)
 	check(not pendant.visible and pendant.light_color == idle, "helpers never claim the finish cue")
+	var waiting := {"key":"a", "attention":"waiting", "freshness":"live", "needsYou":false, "pendingPrompt":false}
+	cues.apply(waiting, false, false)
+	var waiting_pulse := cues._pendant_pulse
+	var waiting_peak := pendant.light_energy
+	check(pendant.visible and pendant.light_color == Color("ff9c37") and waiting_peak > 0.0, "live waiting desk stays amber in daylight without a prompt")
+	check(waiting_pulse and waiting_pulse.custom_step(1.7) and pendant.light_energy < waiting_peak, "waiting pendant breathes")
+	var flag_raised: bool = station.desk.get_node("flag").get_meta(&"raised")
+	check(not flag_raised, "waiting does not raise the desk flag")
+	cues.apply(waiting, false, true)
+	check(pendant.visible and pendant.light_color == Color("ff9c37") and not cues._pendant_pulse, "reduced motion holds waiting amber steady")
+	cues.apply(waiting.merged({"freshness":"stale"}, true), false, false)
+	check(not pendant.visible and pendant.light_color == idle, "a stale waiting desk releases the pendant")
 	agent = {"key":"a", "attention":"blocked", "freshness":"live", "needsYou":true}
 	cues.apply(agent, false, false)
 	var pulse := cues._pendant_pulse
