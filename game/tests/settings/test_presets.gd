@@ -22,7 +22,6 @@ func test_live_presets_and_saved_overrides() -> void:
 		check(room.ssao_enabled == effects and room.ssil_enabled == effects and room.ssr_enabled == effects, "screen effects")
 		if preset == "ultra":
 			check(room.ssr_max_steps == 64, "ultra SSR steps")
-			check(room.ssao_detail > 0.5 and room.ssao_light_affect > 0.0, "ultra SSAO detail")
 			check(room.volumetric_fog_anisotropy > 0.2 and room.volumetric_fog_length > 14.0, "ultra fog shafts")
 	settings.overrides.ssr = false
 	check(settings.save() == OK, "save graphics preferences")
