@@ -6,7 +6,7 @@ import { createOvisClient, isOvisError, type MachineClient } from "@ovis/sdk/ind
 import { readSeen } from "./seen";
 import { canDrive } from "./send";
 import { readSnapshot, type OvisTransport } from "@ovis/sdk/transport";
-import { statusTime, type MachineRoster, type OvisEvent } from "../model";
+import { paneSnippet, statusTime, type MachineRoster, type OvisEvent } from "../model";
 import { configuredHost } from "./connect";
 import type { SessionSnapshot } from "./protocol";
 import type { LiveSession } from "./world";
@@ -69,13 +69,16 @@ async function observe(pc: MachineClient, name: string, transport: OvisTransport
       const { pane: source, workspace, ids, snapshot: metadata } = needsPassive && fresh ? matchLocation(id, row, fresh) : location;
       const workspaceLabel = workspace && workspaceName(workspace);
       const agent = source?.agent?.trim();
-      const paneName = workspace && source && row.tabId?.trim() && source.tab_id === row.tabId &&
-        (agent === row.agent || (!agent && !needsPassive)) && sameAgentSession(source.agent_session, row.session) &&
+      const matchedOccupant = Boolean(workspace && source && row.tabId?.trim() && source.tab_id === row.tabId &&
+        (agent === row.agent || (!agent && !needsPassive)) && sameAgentSession(source.agent_session, row.session));
+      const paneName = matchedOccupant && source &&
         paneDisplayName(source, metadata, [...ids, row.tabId, row.session?.value, row.session?.selection,
           pane?.agent_session?.value, pane?.agent_session?.selection, row.target?.binding]);
+      const snippet = matchedOccupant && source ? paneSnippet(source) : undefined;
       return { ...row, target: pane ? row.target : null, displayLabel: paneName || row.label, parent_pane_id: pane?.parent_pane_id,
         ...(paneName && { paneName }),
         ...(workspaceLabel && { workspaceLabel }),
+        ...(snippet && { snippet }),
         changed_at: statusTime(row.status, pane),
         finish_id: pane?.finish_id, finish_epoch: current.finish_epoch };
     });
