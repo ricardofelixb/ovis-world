@@ -114,6 +114,7 @@ export type OvisEvent = { at: number; baseRev?: number } & (
   | { kind: "prompt"; machineId: string; paneId: string; pending: boolean }
   | { kind: "seen"; finishes: readonly SeenFinish[] }
   | { kind: "frame"; machineId: string; frame: Extract<ServerMessage, { type: "pane-status" }> }
+  | { kind: "dismiss"; key: string; machineId: string; paneId: string; terminalId: string }
 );
 
 type Collection = "agents" | "machines";
@@ -467,6 +468,18 @@ export function reduce(before: WorldModel, ev: OvisEvent): { model: WorldModel; 
         if (a.freshness === "live" && a.capabilities.dictate !== ev.enabled) {
           model.agents[a.key] = { ...a, capabilities: { ...a.capabilities, dictate: ev.enabled } };
         }
+      }
+    } else if (ev.kind === "dismiss") {
+      const target = model.agents[ev.key];
+      if (target && target.machineId === ev.machineId && target.paneId === ev.paneId && target.terminalId === ev.terminalId) {
+        delete model.agents[ev.key];
+        for (const other of Object.values(model.agents)) {
+          if (other.parentKey === ev.key) model.agents[other.key] = { ...other, parentKey: null };
+          else if (other.helpers.includes(ev.key)) {
+            model.agents[other.key] = { ...other, helpers: other.helpers.filter(k => k !== ev.key) };
+          }
+        }
+        if (model.machines[ev.machineId]) rollup(model, ev.machineId);
       }
     } else updateAttention(model, ev);
   }

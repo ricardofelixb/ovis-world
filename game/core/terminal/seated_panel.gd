@@ -1,10 +1,14 @@
 extends "fullscreen.gd"
 
+signal dismiss_requested
+
 enum State { CLOSED, OPENING, OPEN, FOLDING }
 
 const WIDTH_RATIO := 0.94
 const HEIGHT_RATIO := 0.92
 const BEZEL := 12.0
+const DISMISS_SIZE := 22.0
+const DISMISS_INSET := 5.0
 const OPEN_SECONDS := 0.30
 const FOLD_SECONDS := 0.26
 const REDUCED_SECONDS := 0.12
@@ -16,6 +20,15 @@ const BORDER_COLOR := Color(0.76, 0.67, 0.54, 0.28)
 const DARK_BORDER := Color(0.08, 0.11, 0.15, 0.42)
 const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.52)
 
+var dismiss_enabled := false:
+	set(value):
+		if dismiss_enabled == value:
+			return
+		dismiss_enabled = value
+		_dismiss_hovered = false
+		queue_redraw()
+var _dismiss_hovered := false
+var _dismiss_pill := StyleBoxFlat.new()
 var _frame := StyleBoxFlat.new()
 var _state := State.CLOSED
 var _yielded := false
@@ -43,6 +56,8 @@ func setup(view: View, font_size: int) -> void:
 	_frame.shadow_size = 22
 	_frame.shadow_offset = Vector2(0, 8)
 	_frame.anti_aliasing = true
+	_dismiss_pill.set_corner_radius_all(6)
+	_dismiss_pill.anti_aliasing = true
 
 
 func is_active() -> bool:
@@ -95,6 +110,22 @@ func contains_point(pos: Vector2) -> bool:
 	return _current_rect.has_point(pos) or (_state == State.OPENING and target_rect().has_point(pos))
 
 
+func dismiss_rect() -> Rect2:
+	if not dismiss_enabled or _state != State.OPEN or not visible or not _current_rect.has_area():
+		return Rect2()
+	return Rect2(
+		Vector2(_current_rect.end.x - DISMISS_INSET - DISMISS_SIZE, _current_rect.position.y + DISMISS_INSET),
+		Vector2(DISMISS_SIZE, DISMISS_SIZE),
+	)
+
+
+func track_hover(pos: Vector2) -> void:
+	var hovered := dismiss_rect().has_point(pos)
+	if hovered != _dismiss_hovered:
+		_dismiss_hovered = hovered
+		queue_redraw()
+
+
 func open_from_monitor(reduced_motion: bool) -> void:
 	_fold_snapshot = null
 	_overlay = View.Crop.new()
@@ -140,6 +171,7 @@ func fold_to_monitor(reduced_motion: bool) -> void:
 	_anim_duration = REDUCED_SECONDS if reduced_motion else FOLD_SECONDS
 	_suspended = false
 	_yielded = false
+	_dismiss_hovered = false
 	_state = State.FOLDING
 	_sync_visibility()
 	queue_redraw()
@@ -150,6 +182,7 @@ func close() -> void:
 	super.close()
 	_state = State.CLOSED
 	_yielded = false
+	_dismiss_hovered = false
 	_fit = false
 	_unfit = false
 	_zoom = 0
@@ -230,7 +263,16 @@ func cell_at(point: Vector2) -> Vector2i:
 
 
 func handle(event: InputEvent) -> bool:
-	return visible and is_active() and super.handle(event)
+	if not visible or not is_active():
+		return false
+	if event is InputEventMouseMotion:
+		track_hover((event as InputEventMouseMotion).position)
+		return false
+	var click := event as InputEventMouseButton
+	if click and click.pressed and click.button_index == MOUSE_BUTTON_LEFT and dismiss_rect().has_point(click.position):
+		dismiss_requested.emit()
+		return true
+	return super.handle(event)
 
 
 func refresh() -> void:
@@ -369,6 +411,17 @@ func _draw() -> void:
 			var w := minf(inner.size.x, inner.size.y * aspect)
 			var h := w / aspect
 			draw_texture_rect(tex, Rect2(inner.position + (inner.size - Vector2(w, h)) * 0.5, Vector2(w, h)), false, tint)
+	var drect := dismiss_rect()
+	if drect.has_area():
+		var ink := Color(0.12, 0.14, 0.17) if paper.get_luminance() > 0.5 else Color(0.95, 0.91, 0.84)
+		if _dismiss_hovered:
+			_dismiss_pill.bg_color = Color(ink.r, ink.g, ink.b, 0.14 * _panel_alpha)
+			draw_style_box(_dismiss_pill, drect)
+		var stroke := Color(ink.r, ink.g, ink.b, (0.85 if _dismiss_hovered else 0.28) * _panel_alpha)
+		var center := drect.get_center()
+		var r := 4.5
+		draw_line(center + Vector2(-r, -r), center + Vector2(r, r), stroke, 1.5, true)
+		draw_line(center + Vector2(r, -r), center + Vector2(-r, r), stroke, 1.5, true)
 
 
 static func _lerp_rect(a: Rect2, b: Rect2, weight: float) -> Rect2:

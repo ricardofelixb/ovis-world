@@ -3,8 +3,10 @@ extends CanvasLayer
 signal submitted(agent_key: String, input_id: String)
 signal input_started
 signal stand_requested
+signal dismiss_requested
 
 const SessionState = preload("res://core/session.gd")
+const DismissCard = preload("res://core/interaction/dismiss_card.gd")
 const NAMED := {KEY_ENTER:"Enter", KEY_KP_ENTER:"Enter", KEY_TAB:"Tab", KEY_BACKSPACE:"Backspace",
 	KEY_DELETE:"Delete", KEY_INSERT:"Insert", KEY_HOME:"Home", KEY_END:"End", KEY_LEFT:"Left",
 	KEY_RIGHT:"Right", KEY_UP:"Up", KEY_DOWN:"Down", KEY_PAGEUP:"PageUp", KEY_PAGEDOWN:"PageDown"}
@@ -31,6 +33,7 @@ func setup(session: SessionState) -> void:
 	_session = session
 	add_child(seated_panel)
 	seated_panel.scroll.connect(_scroll)
+	seated_panel.dismiss_requested.connect(dismiss_requested.emit)
 	seated_panel.visibility_changed.connect(_sync_monitor_obscured)
 	seated_panel.setup(_session.terminal_view, _session.comfort.number("caption_size"))
 	add_child(screen)
@@ -107,9 +110,16 @@ func _sync_monitor_obscured() -> void:
 	_session.terminal_view.set_monitor_obscured(screen.visible or (seated_panel.visible and seated_panel.is_active()))
 
 
+func _sync_dismiss() -> void:
+	if not _session:
+		return
+	seated_panel.dismiss_enabled = _watching() and DismissCard.can_dismiss_agent(_session, _session.focused_agent_key)
+
+
 func open_seated(reduced_motion: bool) -> void:
 	_folding_depart = false
 	_seated_mode = true
+	_sync_dismiss()
 	seated_panel.set_yielded(screen.visible)
 	seated_panel.open_from_monitor(reduced_motion)
 	_sync_monitor_obscured()
@@ -151,6 +161,7 @@ func begin() -> void:
 
 func close() -> void:
 	_folding_depart = false
+	seated_panel.dismiss_enabled = false
 	seated_panel.close()
 	_release_session()
 
@@ -181,6 +192,7 @@ func _can_dictate() -> bool:
 
 
 func _validate() -> void:
+	_sync_dismiss()
 	var stale_panel := seated_panel.is_active() and (_session.focused_agent_key.is_empty() \
 		or _session.link.host_state == "reconnecting" or _session.mirror.needs_snapshot)
 	if (screen.visible and not _watching()) or stale_panel \
@@ -299,6 +311,8 @@ func _notification(what: int) -> void:
 
 func handle(event: InputEvent) -> bool:
 	if event is InputEventMouseMotion:
+		if _focused and visible and _take == 0 and not screen.visible and seated_panel.visible and seated_panel.is_active():
+			seated_panel.track_hover((event as InputEventMouseMotion).position)
 		return not _focused or not visible or _take != 0
 	_validate()
 	if not _focused or not visible or _talk(event):

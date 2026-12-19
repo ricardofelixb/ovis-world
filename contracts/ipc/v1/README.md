@@ -28,6 +28,12 @@ Match `hire.result` by `id`. `started` confirms the machine, workspace, agent ki
 
 For a requested message, `queued` is pending, not delivered. `held` needs attention in Ovis, `failed` means it could not be queued and `unknown` means no confirmation. Never resend via the terminal.
 
+## Dismiss a live lead agent
+
+After explicit operator confirmation, send `agent.dismiss` naming a fresh `id`, `agent_key`, `machine_id`, `pane_id` and `terminal_id`. IDs use 1 to 128 ASCII letters, digits, `_`, `.`, `:` or `-`. Keep one dismiss request in flight. Repeated IDs and malformed IDs are ignored. After 4,096 distinct dismiss requests the link refuses further dismisses rather than forgetting prior IDs. Only a live, non-helper lead on a live, connected, driveable machine may be dismissed, verified fresh against Ovis right before closing.
+
+Match `agent.dismiss.result` by `id`. `closed` confirms the pane closed and immediately removes the matching `(agent_key, machine_id, pane_id, terminal_id)` from the world model without an away ghost. `denied` means permission or request rejection, `unavailable` means the occupant changed, is no longer live, is a helper or the companion is busy, `failed` means the host rejected the close, and `unknown` or link loss means the close could not be confirmed. Check Ovis before acting again. Never retry or replay.
+
 ## Focused terminal
 
 `focus.set` starts observation. A deliberate sit sends one `terminal.begin` for the focused `agent_key`. Only a ready `terminal.state` grants a fresh `input_id`. Never persist that ID or reuse it after loss, a switch or reconnect. `terminal.end` releases input without blurring. `focus.set` with null detaches. In either mode `terminal.scroll.lines` is positive for older history, negative for newer and zero for bottom.

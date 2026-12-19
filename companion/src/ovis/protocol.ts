@@ -8,4 +8,5 @@ export { SPEECH_MAX_CHARS, type SpeechVoice } from "@ovis/protocol/speech";
 export { MAX_OMARCHY_THEME_BYTES, omarchyTheme, type OmarchyTheme } from "@ovis/protocol/omarchy-theme";
 export { insertTextProblem } from "@ovis/protocol/terminal-insert";
 export type { VoiceEvent } from "@ovis/protocol/voice";
-export { sessionBinding } from "@ovis/protocol/live-session";
+export { drivenHere } from "@ovis/protocol/machines";
+export { sameAgentSession, sessionBinding } from "@ovis/protocol/live-session";

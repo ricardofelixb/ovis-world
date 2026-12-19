@@ -1,5 +1,6 @@
 import { configuredHost, configuredVoice } from "./ovis/connect";
 import { deskCard } from "./ipc/card";
+import { dismissAgent } from "./ipc/dismiss";
 import { hireDesk } from "./ipc/hire";
 import { startIpc } from "./ipc/server";
 import { emptyWorld, reduce, type OvisEvent } from "./model";
@@ -13,6 +14,7 @@ const config = await configuredHost().catch(() => null);
 const voice = await configuredVoice(config).catch(() => ({ via: "off" as const }));
 let card: ReturnType<typeof deskCard> | undefined;
 let hire: ReturnType<typeof hireDesk> | undefined;
+let dismiss: ReturnType<typeof dismissAgent> | undefined;
 const seen = config && focusReceipts(config);
 let world = emptyWorld();
 let terminal: ReturnType<typeof focusedTerminal> | undefined;
@@ -34,6 +36,7 @@ const ipc = startIpc((send, signal, blocked, binary) => {
     terminal?.(world);
     card?.sync();
   }
+  dismiss = dismissAgent(config, send, signal, () => world, publish);
   if (config && terminal) card = deskCard(config, voice, terminal, send, signal, () => world, publish, binary);
   snapshot();
   void discover(signal, publish, state => send({ type: "link.state", state }), undefined, config);
@@ -49,7 +52,7 @@ const ipc = startIpc((send, signal, blocked, binary) => {
 }, key => {
   terminal?.(world, key);
   card?.focus(key);
-}, (key, finish) => seen?.(terminal?.focusedLead(key), finish), msg => card?.action(msg), msg => hire?.(msg));
+}, (key, finish) => seen?.(terminal?.focusedLead(key), finish), msg => card?.action(msg), msg => hire?.(msg), msg => dismiss?.(msg));
 process.stdout.write(`OVIS_WORLD_IPC 1 ${ipc.port} ${ipc.token}\n`);
 await ipc.closed;
 process.exit(0);
