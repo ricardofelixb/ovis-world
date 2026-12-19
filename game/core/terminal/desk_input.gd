@@ -26,7 +26,6 @@ var _held := {}
 static var _serial := 0
 var _take := 0
 var _button := -1
-var _focused := true
 var _seated_mode := false
 var _folding_depart := false
 var _font_size := 16
@@ -75,6 +74,7 @@ func setup(session: SessionState) -> void:
 	visibility_changed.connect(func() -> void:
 		if not visible:
 			close())
+	session.input_focus_changed.connect(_input_focus_changed)
 	session.focus_changed.connect(func(key: String) -> void:
 		if key.is_empty() and _folding_depart:
 			_folding_depart = false
@@ -155,7 +155,7 @@ func suspend(active: bool) -> void:
 
 # Only the arrival action and a fresh resume gesture may request control.
 func begin() -> void:
-	if not _owner.is_empty() or not _focused or not visible:
+	if not _owner.is_empty() or not _session.has_input_focus or not visible:
 		return
 	var key := _session.desk_agent_key
 	if _session.mirror.agents.has(key):
@@ -296,6 +296,7 @@ func _receive(frame: Dictionary) -> void:
 		return
 	if frame.type == "link.state":
 		_validate()
+	# A retained grant can still be revoked or replaced while the window is away.
 	if _owner.is_empty() or frame.get("agent_key") != _owner:
 		return
 	if frame.type == "desk.terminal.status":
@@ -312,12 +313,15 @@ func _receive(frame: Dictionary) -> void:
 			close()
 			_hint(str(frame.message) if frame.message else READ_ONLY)
 		elif _id.is_empty():
+			_held.clear()
 			_id = frame.input_id
 			notice.hide()
 			_request_resize(true)
 
 
 func _scroll(lines: int) -> void:
+	if not _session.has_input_focus:
+		return
 	if _watching():
 		_session.link.send({"v":1, "type":"terminal.scroll", "agent_key":_session.focused_agent_key, "lines":lines})
 	else:
@@ -328,12 +332,16 @@ func _cancel_take() -> void:
 	if not _take:
 		return
 	_take = 0
+	_button = -1
 	mic.finish(true)
 	if _session.link.state == SessionState.Link.State.READY:
 		_session.link.send({"v":1, "type":"voice.cancel"})
 
 
 func _release() -> void:
+	if not _session.has_input_focus:
+		_cancel_take()
+		return
 	_validate()
 	if not mic.recording:
 		return
@@ -385,25 +393,39 @@ func _talk(event: InputEvent) -> bool:
 	return true
 
 
-func _notification(what: int) -> void:
-	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
-		_focused = false
-		close()
-	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN]:
-		_focused = true
+func _input_focus_changed(active: bool) -> void:
+	if active:
+		return
+	_held.clear()
+	if _take:
+		_cancel_take()
+		notice.hide()
+	seated_panel.clear_hover()
+	screen.clear_hover()
+	if seated_panel.is_folding():
+		seated_panel.close()
 
 
 func handle(event: InputEvent) -> bool:
+	if not _session.has_input_focus or not visible:
+		return true
 	if event is InputEventMouseMotion:
-		if _focused and visible and _take == 0:
+		if _take == 0:
 			var pos := (event as InputEventMouseMotion).position
 			if screen.visible:
 				screen.track_hover(pos)
 			elif seated_panel.visible and seated_panel.is_active():
 				seated_panel.track_hover(pos)
-		return not _focused or not visible or _take != 0
+		return _take != 0
 	_validate()
-	if not _focused or not visible or _talk(event):
+	var key := event as InputEventKey
+	if key:
+		# Never let a held key cross blur or grant boundaries, even for local scrolling.
+		if key.echo and not _held.has(key.keycode):
+			return true
+		if not key.pressed:
+			_held.erase(key.keycode)
+	if _talk(event):
 		return true
 	if _take:
 		if event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out"):
@@ -435,13 +457,10 @@ func handle(event: InputEvent) -> bool:
 				"delta":delta, "col":cell.x, "row":cell.y,
 				"shift":wheel.shift_pressed, "ctrl":wheel.ctrl_pressed, "alt":wheel.alt_pressed})
 		return true
-	if screen.visible:
-		if screen.handle(event):
-			return true
-	elif seated_panel.visible and seated_panel.is_active():
-		if seated_panel.handle(event):
-			return true
-	elif screen.handle(event):
+	var display := seated_panel if not screen.visible and seated_panel.visible and seated_panel.is_active() else screen
+	if display.handle(event):
+		if key and key.pressed and not key.echo:
+			_held[key.keycode] = false # Local navigation may repeat, but must not turn into PTY input.
 		return true
 	var click := event as InputEventMouseButton
 	if click and click.pressed and click.button_index == MOUSE_BUTTON_LEFT and not screen.visible:
@@ -461,14 +480,12 @@ func handle(event: InputEvent) -> bool:
 		else:
 			_send("Enter", "", InputEventKey.new())
 		return true
-	if not event is InputEventKey:
+	if not key:
 		return false
-	var key := event as InputEventKey
 	var code := key.keycode
 	if code in [KEY_ESCAPE, KEY_F7]:
 		return false
 	if not key.pressed:
-		_held.erase(code)
 		return true
 	if key.meta_pressed or code in [KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META] or (code == KEY_SPACE and key.alt_pressed):
 		return true
@@ -486,10 +503,8 @@ func handle(event: InputEvent) -> bool:
 		elif not key.echo and not notice.visible:
 			_hint("Key not sent")
 		return true
-	# An auto-repeat must belong to this grant, never to the sit/resume key.
-	if key.echo and (not _held.has(code) or code in [KEY_ENTER, KEY_KP_ENTER]):
+	if key.echo and (_held.get(code) != true or code in [KEY_ENTER, KEY_KP_ENTER]):
 		return true
-	_held[code] = true
 	var name: String = NAMED.get(code, "")
 	var text := ""
 	if name.is_empty():
@@ -502,6 +517,7 @@ func handle(event: InputEvent) -> bool:
 	if name.is_empty() and text.is_empty():
 		_hint("Unsupported key. Not sent.")
 	else:
+		_held[code] = true
 		_send(name, text, key)
 	return true
 

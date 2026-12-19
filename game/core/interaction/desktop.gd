@@ -35,7 +35,6 @@ var _aim: Target
 var _jump_key := ""
 var _jump_stamp: Array = []
 var _playing := false
-var _focused := true
 var _captured := false
 var _drag := false
 var _turned := false
@@ -96,6 +95,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	lift.start(room, user, walk.eye, _session.link)
 	add_child(terminal)
 	terminal.setup(_session)
+	_session.input_focus_changed.connect(_sync_cursor.unbind(1))
 	caption = ReplyCard.new()
 	walk.eye.add_child(caption)
 	caption.setup(_session, user)
@@ -329,7 +329,7 @@ func advance(delta: float) -> void:
 		_fade.advance(delta)
 		_sync_cursor()
 		return
-	if _card.visible or picker.visible or not _focused:
+	if _card.visible or picker.visible or not _session.has_input_focus:
 		indicator.refresh(false)
 		return
 	if hire.visible or dismiss.visible:
@@ -400,7 +400,7 @@ func _go(point: Vector3, target: Target = null) -> void:
 # Only the board knows where its individual flaps and page buttons are.
 # Keyboard activation and traversal already run through the desktop actions.
 func _board_input(event: InputEvent) -> bool:
-	return _focused and not _card.visible and pointer.active == _rows and (
+	return _session.has_input_focus and not _card.visible and pointer.active == _rows and (
 		event.is_action("point") or event.is_action("ui_page_up") or event.is_action("ui_page_down"))
 
 
@@ -571,7 +571,7 @@ func _on_dismissed(agent_key: String) -> void:
 func _sync_cursor() -> void:
 	if not is_inside_tree():
 		return
-	var roam := _focused and lift.done and not _ride.visible and walk.standing and not _card.visible and not hire.visible and not dismiss.visible and not pointer.active
+	var roam := _session.has_input_focus and lift.done and not _ride.visible and walk.standing and not _card.visible and not hire.visible and not dismiss.visible and not pointer.active
 	# Embedded views have their own pointer, never lock the host window.
 	var capture := roam and get_viewport() == get_window() and get_window().has_focus()
 	if capture != _captured:
@@ -584,29 +584,26 @@ func _sync_cursor() -> void:
 
 
 func _notification(what: int) -> void:
-	if what in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
-		_focused = false
-		_drag = false
-		if picker.visible or walk.moving or _fade.visible or _ride.visible:
-			picker.close()
-			_cancel()
-		walk.stop()
-		# Embedded option menus take window focus while the app stays active.
-		if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-			if hire.visible:
-				hire.close()
-			if dismiss.visible:
-				dismiss.close()
-	elif what in [NOTIFICATION_APPLICATION_FOCUS_IN, NOTIFICATION_WM_WINDOW_FOCUS_IN]:
-		_focused = true
-	else:
+	if what not in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		return
-	if _card:
-		_sync_cursor()
+	_drag = false
+	if not walk.seated and (picker.visible or walk.moving or _fade.visible or _ride.visible):
+		picker.close()
+		_cancel()
+	walk.stop()
+	# Embedded option menus take window focus while the app stays active.
+	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
+		if hire.visible:
+			hire.close()
+		if dismiss.visible:
+			dismiss.close()
 
 
 func _input(event: InputEvent) -> void:
-	if _card.visible or hire.visible or dismiss.visible or not _focused:
+	if not _session.has_input_focus:
+		get_viewport().set_input_as_handled()
+		return
+	if _card.visible or hire.visible or dismiss.visible:
 		_drag = false
 		return
 	if _handle(event):

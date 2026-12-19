@@ -100,14 +100,14 @@ func _interrupt_sprint(card: Card) -> void:
 			_press(KEY_ESCAPE, JOY_BUTTON_B)
 			assert(card.visible)
 		else:
-			controls.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+			root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
 		_key(KEY_SHIFT, false, KEY_LOCATION_RIGHT)
 		_key(KEY_W, false)
 		if menu:
 			_press(KEY_ESCAPE, JOY_BUTTON_B)
 			assert(not card.visible)
 		else:
-			controls.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+			root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
 		assert(_distance(15) == 0, "no sprint drift on return")
 	controls.walk.body.position = start
 
@@ -170,17 +170,14 @@ func _terminal(session: SessionState, surface: MeshInstance3D) -> void:
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	assert(controls.walk.body.position == start and controls.walk.seated, "no walking from polled input")
 	assert(session.focused_agent_key == key and not controls.walk.moving)
-	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
-	assert(controls.walk.seated and session.focused_agent_key.is_empty() and surface.material_override != glass and surface.material_override != blank)
-	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
-	assert(session.focused_agent_key.is_empty(), "returning alone cannot select a session")
+	root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
 	_press(KEY_ENTER, JOY_BUTTON_A)
-	assert(session.focused_agent_key == key, "resume the seated terminal without submitting")
-	session.link.receive({"v":1, "type":"desk.terminal.grid", "agent_key":key,
-		"seq":1, "cols":1, "rows":1, "cells":[{"text":"B", "width":1, "flags":0, "fg":null, "bg":null}]})
-	assert(surface.material_override == blank and controls.terminal.seated_panel.visible, "resume reopens seated panel with obscured monitor")
+	assert(controls.walk.seated and session.focused_agent_key == key and surface.material_override == blank)
+	root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+	assert(surface.material_override == blank and controls.terminal.seated_panel.visible, "return keeps the seated panel and obscured monitor")
 	controls.terminal.suspend(true)
-	assert(surface.material_override == glass, "resume the live monitor when panel is suspended")
+	assert(surface.material_override == glass, "the original live monitor remains when the panel is suspended")
 	controls.terminal.suspend(false)
 
 

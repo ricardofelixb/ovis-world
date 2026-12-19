@@ -177,10 +177,13 @@ func test_focus_and_blur_own_the_monitor() -> void:
 	session.link.receive(grid)
 	check(surface.material_override == idle and second.material_override != idle, "only one monitor holds the live texture")
 	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
-	session.link.receive(grid)
-	check(session.focused_agent_key == "" and surface.material_override == idle, "restore idle glass on blur")
-	check(view.grid_size == Vector2i.ZERO and view.cursor.is_empty(), "drop late content")
-	check(second.material_override == idle, "second glass also returns to idle")
+	patch.agent_key = "other"
+	session.link.receive(patch)
+	check(session.focused_agent_key == "other" and surface.material_override == idle, "blur leaves the selected watch live")
+	check(view.grid_size == Vector2i(200, 50) and str(view.cursor.get("x")) == "5", "paint an incremental frame while blurred")
+	check(second.material_override != idle, "selected glass remains live")
+	session.depart()
+	check(second.material_override == idle and view.grid_size == Vector2i.ZERO, "explicit departure restores idle glass")
 	late.free()
 	desk.free()
 

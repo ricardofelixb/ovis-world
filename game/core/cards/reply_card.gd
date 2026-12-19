@@ -24,6 +24,9 @@ func setup(session: SessionState, seat: Node3D) -> void:
 	session.link.pcm.connect(speaker.chunk)
 	session.link.received.connect(_receive)
 	session.link.state_changed.connect(_validate)
+	session.input_focus_changed.connect(func(active: bool) -> void:
+		if not active:
+			interrupt())
 	session.focus_changed.connect(func(_key_now: String) -> void: _validate())
 	session.mirror.changed.connect(_validate)
 	session.comfort.changed.connect(_validate)

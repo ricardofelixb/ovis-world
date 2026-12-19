@@ -191,6 +191,31 @@ func test_suppresses_toasts_for_focused_agent_and_keeps_other_alerts() -> void:
 	_cleanup()
 
 
+func test_live_watch_does_not_mark_a_finish_seen_while_away() -> void:
+	_mount()
+	_patch([_put("a", {"finishSeen":true})])
+	session.focused_agent_key = "b"
+	session.focus_changed.emit("b")
+	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	_patch([_put("b", {"attention":"done", "paneName":"Beryl"})])
+	var card := hud.get_node("Card") as Control
+	check(session.focused_agent_key == "b" and card.visible, "a live background watch does not suppress its finish toast")
+	hud.advance(6)
+	var badge := hud.get_node("Badge") as Control
+	check(not card.visible and badge.visible, "finish moves to the badge if the toast expires while away")
+	var click := _click(badge.get_rect().get_center())
+	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	check(not badge.visible and not hud.handle(click, true, "b"), "return hides the ineligible badge and leaves its click alone")
+	check(hud.waiting_count() == 1, "return does not mark a receiptless finish seen")
+	session.focused_agent_key = ""
+	session.focus_changed.emit("")
+	check(badge.visible and hud.waiting_count() == 1, "the finish is still unread on leaving the desk")
+	session.focused_agent_key = "b"
+	session.focus_changed.emit("b")
+	check(hud.waiting_count() == 0, "a deliberate foreground visit marks it seen")
+	_cleanup()
+
+
 func test_focused_receiptless_finish_stays_cleared_and_rearms() -> void:
 	_mount()
 	var card := hud.get_node("Card") as Control
