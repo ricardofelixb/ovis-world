@@ -122,6 +122,9 @@ static func make_theme(font_size := 16) -> Theme:
 	theme.set_color("font_pressed_color", "OptionButton", BRASS)
 	theme.set_color("font_focus_color", "OptionButton", IVORY)
 	theme.set_color("font_disabled_color", "OptionButton", TEXT_SOFT)
+	# Inset the chevron from the trailing edge; h_separation keeps clipped text clear of it.
+	theme.set_constant("arrow_margin", "OptionButton", 14)
+	theme.set_constant("h_separation", "OptionButton", 12)
 
 	theme.set_stylebox("panel", "PopupMenu", box(INK, RIM, 4, 1))
 	theme.set_stylebox("hover", "PopupMenu", _padded_box(CONTROL_HOVER, RIM, 8, 4))

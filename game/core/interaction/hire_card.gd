@@ -38,8 +38,9 @@ var _address := Label.new()
 var _title := Label.new()
 var _status := Label.new()
 var _form := VBoxContainer.new()
-var _machine := Label.new()
+var _subtitle := Label.new()
 var _workspace := OptionButton.new()
+var _workspace_label: Label
 var _folder_box := VBoxContainer.new()
 var _up := Button.new()
 var _home_btn := Button.new()
@@ -128,6 +129,7 @@ func open_new_workspace(machine_id: String) -> void:
 
 func _start_open() -> void:
 	_reset_folder_picker()
+	_subtitle.hide()
 	_notice.hide()
 	show()
 	_wait("Checking Ovis for available agents…")
@@ -395,7 +397,6 @@ func _catalog(frame: Dictionary) -> void:
 		_finish("Ovis denied access." if frame.get("error") == "denied" else "No agents available for this room.")
 		return
 	var nameplate := Binder.Board.display_name(owner.get("name"), {"machineId":_room.machine_id})
-	_machine.text = nameplate if nameplate else "Machine"
 	_reset(_workspace, "Select a workspace")
 	_reset(_agent, "Select a harness")
 	var workspaces: Array = owner.workspaces
@@ -413,6 +414,12 @@ func _catalog(frame: Dictionary) -> void:
 	if _workspace.item_count == 1 or _agent.item_count == 1:
 		_finish("No agents available for this room.")
 		return
+	# A locked room's workspace is context, not a choice.
+	var place := Binder.Board.display_name(_workspace.text, {"machineId":_room.machine_id, "workspaceId":_room.workspace_id})
+	_subtitle.text = " · ".join([nameplate if nameplate else "Machine"] + ([place] if locked and place else []))
+	_subtitle.show()
+	_workspace_label.visible = not locked
+	_workspace.visible = not locked
 	_phase = Phase.CHOOSING
 	_form.show()
 	_hire.show()
@@ -530,7 +537,13 @@ func _build() -> void:
 	_address.modulate = UiTheme.BRASS
 	_title.text = "Hire agent"
 	_title.modulate = UiTheme.IVORY
-	column.add_child(_title)
+	var heading := VBoxContainer.new()
+	heading.add_theme_constant_override("separation", 2)
+	column.add_child(heading)
+	heading.add_child(_title)
+	heading.add_child(_subtitle)
+	_subtitle.modulate = UiTheme.MUTED
+	_subtitle.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	column.add_child(HSeparator.new())
 	var scroll := ScrollContainer.new()
 	scroll.follow_focus = true
@@ -540,10 +553,7 @@ func _build() -> void:
 	_form.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_form.add_theme_constant_override("separation", 8)
 	scroll.add_child(_form)
-	_machine.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_machine.modulate = UiTheme.TEXT_SOFT
-	_field("Machine", _machine)
-	_field("Workspace", _workspace)
+	_workspace_label = _field("Workspace", _workspace)
 	_build_folder_picker()
 	_field("Agent harness", _agent)
 	_field("Assignment   ·   optional", _task)
@@ -636,7 +646,7 @@ func _build_folder_picker() -> void:
 	_folder_box.add_child(_workspace_name)
 
 
-func _field(title: String, field: Control) -> void:
+func _field(title: String, field: Control) -> Label:
 	var label := Label.new()
 	label.text = title
 	label.modulate = UiTheme.BRASS
@@ -649,6 +659,7 @@ func _field(title: String, field: Control) -> void:
 		picker.add_theme_color_override("font_disabled_color", UiTheme.TEXT_SOFT)
 	field.add_theme_stylebox_override("normal", UiTheme.box(UiTheme.INPUT, UiTheme.BORDER_MUTED, 9))
 	field.add_theme_stylebox_override("disabled", UiTheme.box(UiTheme.CONTROL_DISABLED, UiTheme.BORDER_DISABLED, 9))
+	return label
 
 
 func _resize() -> void:
@@ -657,9 +668,12 @@ func _resize() -> void:
 	_panel.theme.default_font_size = roundi(17 * zoom)
 	_address.add_theme_font_size_override("font_size", roundi(13 * zoom))
 	_title.add_theme_font_size_override("font_size", roundi(28 * zoom))
+	_subtitle.add_theme_font_size_override("font_size", roundi(15 * zoom))
 	_dir_status.add_theme_font_size_override("font_size", roundi(13 * zoom))
 	_folder_list.custom_minimum_size = Vector2(0, roundi(126 * zoom))
-	var height := (760 if _folder_box.visible else 610) if _form.visible else 265
+	var height := 265
+	if _form.visible:
+		height = 760 if _folder_box.visible else 502 if _workspace.visible else 420
 	var bounds := Vector2(520 * zoom, height * zoom).min(screen - Vector2.ONE * 32)
 	# Measure wrapped text at the available width before the first layout.
 	_status.size.x = maxf(1, bounds.x - 48)
