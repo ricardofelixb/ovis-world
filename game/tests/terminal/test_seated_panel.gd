@@ -668,6 +668,33 @@ func test_requested_pitch_survives_transient_geometry_and_follows_changed_target
 	holder.free()
 
 
+func test_ctrl_zero_fits_an_old_grid_cropped_at_requested_pitch() -> void:
+	var ctx := _setup_panel()
+	var holder: Node3D = ctx.holder
+	var view: View = ctx.view
+	var panel: SeatedPanel = ctx.panel
+	_dense_grid(view, 80, 55)
+	panel.open_from_monitor(true)
+	panel.advance(0.2)
+	var wanted := panel.desired_grid(16)
+	panel.set_requested_grid(wanted)
+	var requested_cw := panel.cell_width
+	check(panel.window.size == Vector2i(80, 50) and wanted == Vector2i(183, 50),
+		"requested pitch crops the old grid to 50 rows before fit")
+
+	var fit_key := InputEventKey.new()
+	fit_key.pressed = true
+	fit_key.ctrl_pressed = true
+	fit_key.keycode = KEY_0
+	var area := panel.content_area()
+	check(panel.handle(fit_key) and panel.window.size == view.grid_size
+		and is_equal_approx(panel.cell_width, area.y / (view.grid_size.y * 2)),
+		"Ctrl+0 should show all 55 rows, got %d at %.3f px" % [panel.window.size.y, panel.cell_width])
+	check(panel.handle(fit_key) and panel.window.size.y == 50 and is_equal_approx(panel.cell_width, requested_cw),
+		"second Ctrl+0 returns to the requested pitch")
+	holder.free()
+
+
 func test_fullscreen_keeps_requested_pitch_through_transient_grids() -> void:
 	var ctx := _setup_panel(Vector2(1920, 1080))
 	var holder: Node3D = ctx.holder
