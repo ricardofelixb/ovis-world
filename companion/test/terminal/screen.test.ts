@@ -177,6 +177,7 @@ test("unchanged glyph rewrite combined with delete-line in one frame does not re
     ["\x1b[2J\x1b[H###\r\nold first\r\nold second", ["\x1b[2;1H\x1b[M\x1b[1;1H#\x1b[2b"]],
     ["\x1b[?1049h\x1b[2J\x1b[48;157Hdone", ["\x1b[48;157Hdone "]],
     ["\x1b[?1049h\x1b[2J\x1b[48;157Hdone", ["\x1b[48;157Hdone \x1b[0m"]],
+    ["\x1b[?1049h\x1b[2J\x1b[48;157Hdone", ["\x1b[48;157Hdone\x1b(B\x1b[m "]],
     ["\x1b[?1049h\x1b[2J\x1b[1;1Hstale", ["\x1b[48;150H \x1b[15b"]],
     ["\x1b[?1049h\x1b[2J\x1b[1;1Hstale", ["\x1b[48;150H ", "\x1b[15b"]],
   ] as const) {
@@ -244,6 +245,36 @@ test("CSI b repeat border after unchanged prefix releases the resize hold withou
       expect(grid.rows).toBe(48);
       const row1 = decodeRow(160, grid.runs[1]!).map(c => c.text || " ").join("").trimEnd();
       expect(row1).toBe("#".repeat(140));
+    } finally {
+      screen.clear();
+    }
+  }
+});
+
+test("large styled post-resize redraws with CSI m and xterm sgr0 resets stay fast", async () => {
+  for (const reset of ["\x1b[m", "\x1b(B\x1b[m"]) {
+    const frames: ScreenFrame[] = [];
+    const screen = new TerminalScreen("desk", m => frames.push(m));
+    try {
+      screen.geometry(80, 24);
+      screen.parse("init");
+      await Bun.sleep(50);
+      frames.length = 0;
+
+      screen.geometry(320, 90);
+      const line = Array.from({ length: 40 }, (_, i) => `\x1b[38;2;${(i * 6) % 256};180;220mt${i}${reset}`).join(" ");
+      const body = Array.from({ length: 89 }, () => line).join("\r\n");
+      screen.parse("\x1b[?1049h\x1b[2J\x1b[H" + body + "\r\n" + line, true);
+      const t0 = performance.now();
+      screen.parse("\x1b[H" + body + "\r\n" + line.slice(0, -10) + "CHANGED", false);
+      const dt = performance.now() - t0;
+      expect(dt).toBeLessThan(50);
+      await Bun.sleep(75);
+      expect(frames).toHaveLength(1);
+      const grid = frames[0];
+      assert(grid?.type === "desk.terminal.grid");
+      expect(grid.cols).toBe(320);
+      expect(grid.rows).toBe(90);
     } finally {
       screen.clear();
     }

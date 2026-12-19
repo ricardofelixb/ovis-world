@@ -331,6 +331,7 @@ export class TerminalScreen {
   private csiNumeric = false;
   private csiSgr = false;
   private csiParam = 0;
+  private escCharset = false;
   private lastPrintedNonSpace = false;
   private pendingBytes = 0;
   private wasBlocked = false;
@@ -390,7 +391,7 @@ export class TerminalScreen {
     this.full = true;
   }
 
-  private stepVt(code: number): "break" | "esc_part" | "glyph" | "space" | "sgr" | "repeat" {
+  private stepVt(code: number): "break" | "esc_part" | "glyph" | "space" | "inline" | "repeat" {
     if (code === 0x1b) { this.vtState = "esc"; return "esc_part"; }
     if (code === 0x18 || code === 0x1a) { this.vtState = "ground"; return "break"; }
     if (code >= 0x80 && code <= 0x9f) return "break";
@@ -408,14 +409,29 @@ export class TerminalScreen {
           this.csiParam = 0;
           return "esc_part";
         }
+        if (code >= 0x28 && code <= 0x2b) {
+          this.vtState = "esc_intermediate";
+          this.escCharset = true;
+          return "esc_part";
+        }
         if (code === 0x63) this.lastPrintedNonSpace = false;
-        if (code <= 0x2f) this.vtState = "esc_intermediate";
-        else if (code === 0x5d) this.vtState = "osc";
+        if (code <= 0x2f) {
+          this.vtState = "esc_intermediate";
+          this.escCharset = false;
+        } else if (code === 0x5d) this.vtState = "osc";
         else if (code === 0x50 || code === 0x58 || code === 0x5e || code === 0x5f) this.vtState = "st_string";
         else if (code <= 0x7e) this.vtState = "ground";
         return "break";
       case "esc_intermediate":
-        if (code >= 0x30 && code <= 0x7e) this.vtState = "ground";
+        if (code < 0x20 || code === 0x7f) return "break";
+        if (code <= 0x2f) {
+          this.escCharset = false;
+          return "break";
+        }
+        if (code >= 0x30 && code <= 0x7e) {
+          this.vtState = "ground";
+          return this.escCharset ? "inline" : "break";
+        }
         return "break";
       case "csi":
         if (code < 0x20 || code === 0x7f) return "break";
@@ -430,7 +446,7 @@ export class TerminalScreen {
         if (code >= 0x40 && code <= 0x7e) {
           this.vtState = "ground";
           if (code === 0x62 && this.csiNumeric && this.lastPrintedNonSpace) return "repeat";
-          if (code === 0x6d && this.csiSgr) return "sgr";
+          if (code === 0x6d && this.csiSgr) return "inline";
           return "break";
         }
         if (code >= 0x20 && code <= 0x3f) {
@@ -519,7 +535,7 @@ export class TerminalScreen {
         if (inPaint) pendingSpaces++;
         continue;
       }
-      if (kind === "sgr" || kind === "esc_part") continue;
+      if (kind === "inline" || kind === "esc_part") continue;
       if (kind === "repeat") {
         // Flush any active paint run and preceding controls separately before snapshotting rows for CSI b.
         if (inPaint) {
@@ -654,6 +670,7 @@ export class TerminalScreen {
     this.csiNumeric = false;
     this.csiSgr = false;
     this.csiParam = 0;
+    this.escCharset = false;
     this.lastPrintedNonSpace = false;
     this.pendingBytes = 0;
     this.wasBlocked = false;
