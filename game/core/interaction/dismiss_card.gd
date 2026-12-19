@@ -80,7 +80,8 @@ func open(agent_key: String) -> void:
 	_stamp = _identity(agent_key)
 	_request_id = ""
 	_phase = Phase.CONFIRMING
-	_title.text = "Dismiss %s?" % Board.agent_label(_session.mirror.agents[agent_key])
+	var row: Dictionary = _session.mirror.agents[agent_key]
+	_title.text = "Dismiss %s?" % Board.agent_label(row)
 	_update_warning()
 	_status.text = ""
 	_status.hide()
