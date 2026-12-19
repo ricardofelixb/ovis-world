@@ -123,8 +123,11 @@ test("missing evidence, changed history and intervening or repeated turns never 
   }
 });
 
-test("no reply capability for helpers, work runners or agents without a reader", () => {
-  for (const change of [{ parent_pane_id: "parent" }, { labels: { "ovis.view": "work" } }, { agent: "unknown" }]) {
+test("helpers have reply capability while work runners and unknown agents do not", () => {
+  const helperCaps = project({ parent_pane_id: "parent" })?.capabilities;
+  expect(helperCaps?.reply_stream).toBeTrue();
+  expect(helperCaps?.reply_final).toBeTrue();
+  for (const change of [{ labels: { "ovis.view": "work" } }, { agent: "unknown" }]) {
     const capabilities = project(change)?.capabilities;
     expect(capabilities?.reply_stream).toBeFalsy();
     expect(capabilities?.reply_final).toBeFalsy();

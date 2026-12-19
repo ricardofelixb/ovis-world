@@ -3,7 +3,6 @@ extends Node
 signal focus_changed(agent_key: String)
 signal input_focus_changed(active: bool)
 
-const Board = preload("res://core/presentation/operations_board.gd")
 const Link = preload("res://core/link/link.gd")
 const Launcher = preload("res://platform/companion_launcher.gd")
 
@@ -115,8 +114,6 @@ func focus(agent_key: String) -> void:
 	var monitor: MeshInstance3D
 	if not agent_key.is_empty():
 		desk_agent_key = agent_key
-		var agent: Dictionary = mirror.agents.get(agent_key, {})
-		terminal_view.observing_helper = Board._helper(agent)
 		if desk_for_agent.is_valid():
 			var desk: Node3D = desk_for_agent.call(agent_key)
 			if desk:

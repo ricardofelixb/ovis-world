@@ -262,7 +262,7 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
   const same = previous?.freshness === "live" && previous.paneId === paneId && previous.terminalId === terminalId
     && previous.target?.binding === target?.binding;
   const pending = row.pendingPrompt ?? (same && previous.pendingPrompt);
-  const reader = !row.parent_pane_id && !backgroundTerminal(row.labels) && row.agent;
+  const reader = !backgroundTerminal(row.labels) && row.agent;
   const snippet = sanitizeSnippet(row.snippet);
   const agentRole = sanitizeAgentRole(row.agentRole);
   const plan = sanitizePlan(row.plan);
@@ -288,7 +288,7 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
     finish: seenFinishBody({ pc: machine.id, pane: paneId, epoch: row.finish_epoch, id: row.finish_id }),
     freshness: "live", parentKey: null, helpers: [], ...(row.parent_pane_id && { helper: true as const }),
     capabilities: {
-      send: !!target && !!machine.drive && !pending && !row.parent_pane_id, view: !!machine.observeAck, seen: true,
+      send: !!target && !!machine.drive && !pending, view: !!machine.observeAck, seen: true,
       reply_stream: !!reader && ["codex", "claude", "opencode", "acp"].includes(reader),
       reply_final: !!reader && ["codex", "claude", "opencode", "pi", "hermes", "gemini", "agy", "copilot", "grok", "omp", "omo", "gjc", "letta", "kimi", "devin", "cmd", "kiro", "dsh", "muse"].includes(reader),
       speak: !!machine.speechReachable, dictate: !!machine.voiceConfigured,
@@ -383,7 +383,7 @@ function update(agent: AgentRecord, machine: MachineRecord, ev: AttentionEvent):
   if (ev.machineId !== agent.machineId) return agent;
   if (ev.kind === "prompt") {
     if (ev.paneId !== agent.paneId) return agent;
-    const send = machine.drive && !!agent.target && !ev.pending && !agent.helper;
+    const send = machine.drive && !!agent.target && !ev.pending;
     return { ...agent, ...statusOf(agent.attention, ev.pending), capabilities: { ...agent.capabilities, send } };
   }
   const frame = ev.frame;

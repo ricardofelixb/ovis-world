@@ -405,7 +405,8 @@ func _visit_carrel(desk: Node3D) -> void:
 	assert(walk.seated and walk.body.global_position.is_equal_approx(target.approach))
 	assert(eye.global_transform.is_equal_approx(seat.global_transform) and eye.fov == seat.fov)
 	assert(session.focused_agent_key == "lead08" and controls.pointer.active == target)
-	assert(peer.frames.size() == 2 and peer.frames[0].type == "focus.set" and peer.frames[1].type == "terminal.begin")
+	assert(peer.frames.size() == 3 and peer.frames[0].type == "focus.set"
+		and peer.frames[1].type == "terminal.begin" and peer.frames[2].type == "terminal.resize")
 	peer.received.emit({"type":"terminal.state", "agent_key":"lead08", "ready":true, "input_id":"grant"})
 	root.push_input(held)
 	_press(KEY_ENTER, JOY_BUTTON_A)
@@ -415,12 +416,12 @@ func _visit_carrel(desk: Node3D) -> void:
 	held.echo = false
 	held.pressed = false
 	root.push_input(held)
-	assert(peer.frames.size() == 2, "no repeats or input under cover")
+	assert(peer.frames.size() == 3, "no repeats or input under cover")
 	held.pressed = true
 	root.push_input(held)
 	held.pressed = false
 	root.push_input(held)
-	assert(peer.frames.size() == 3 and peer.frames[-1].text == "e", "fresh input after reveal")
+	assert(peer.frames.size() == 4 and peer.frames[-1].text == "e", "fresh input after reveal")
 	_press(KEY_ESCAPE, JOY_BUTTON_B)
 	controls.advance(.65)
 	assert(walk.standing and eye.position.is_equal_approx(walk.STAND) and eye.fov == walk.fov)
@@ -479,7 +480,7 @@ func _run() -> void:
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 		controls.advance(.016)
 		assert(controls.pointer.current.key == "scout" and eye.global_position.distance_to(controls.pointer.current.bounds.get_center()) > 8)
-		_cursor(true, "E · Observe pi")
+		_cursor(true, "E · pi")
 		_press(key, JOY_BUTTON_A)
 		if key == KEY_ENTER:
 			assert(controls.walk.moving and controls._goal.key == "scout")
@@ -569,7 +570,7 @@ func _run() -> void:
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	_finish()
 	assert(session.focused_agent_key == "lead08" and eye.global_transform.is_equal_approx((desk.get_node("focus_camera") as Camera3D).global_transform))
-	assert(peer.frames[-1].type == "terminal.begin")
+	assert(peer.frames.size() >= 2 and peer.frames[-2].type == "terminal.begin" and peer.frames[-1].type == "terminal.resize")
 	peer.received.emit({"type":"terminal.state", "agent_key":"lead08", "ready":true, "input_id":"grant"})
 	roster.lead08.terminalId = "changed"
 	_snapshot()
@@ -596,7 +597,7 @@ func _run() -> void:
 	_press(KEY_E, JOY_BUTTON_A)
 	_aim_at(team.targets().mini3)
 	_dwell()
-	_cursor(true, "E · Observe Studio mini3")
+	_cursor(true, "E · Studio mini3")
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	assert(controls.walk.moving and not controls._fade.visible)
 	roster.mini3.parentKey = "lead09"
@@ -614,12 +615,14 @@ func _run() -> void:
 	peer.receive(grid)
 	assert(parent_surface.material_override != idle and adjacent.material_override == other_idle)
 	_press(KEY_ENTER, JOY_BUTTON_A)
-	assert(peer.frames.size() == 1 and peer.frames[0].type == "focus.set" and not controls.terminal.mic.recording)
+	assert(peer.frames.size() == 3 and peer.frames[0].type == "focus.set"
+		and peer.frames[1].type == "terminal.begin" and peer.frames[2].type == "terminal.resize"
+		and not controls.terminal.mic.recording)
 	roster.erase("mini0")
 	_snapshot()
 	assert(not controls.walk.seated and not controls.pointer.active and session.focused_agent_key.is_empty())
 	assert(parent_surface.material_override == idle and session.terminal_view.grid_size == Vector2i.ZERO)
-	# An orphan may have drive metadata, but its own desk is still observe-only.
+	# An orphan with drive metadata uses the same canonical interactive desk path.
 	var orphan: Dictionary = roster.mini1
 	orphan.parentKey = null
 	roster = {"mini1":orphan}
@@ -627,10 +630,12 @@ func _run() -> void:
 	peer.frames.clear()
 	assert(not binder.board.visible and binder.desk_for_agent("mini1") != null)
 	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
-	_cursor(true, "E · Observe Studio mini1")
+	_cursor(true, "E · Studio mini1")
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	_finish()
-	assert(session.focused_agent_key == "mini1" and peer.frames.size() == 1 and peer.frames[0].type == "focus.set")
+	assert(session.focused_agent_key == "mini1" and peer.frames.size() == 3
+		and peer.frames[0].type == "focus.set" and peer.frames[1].type == "terminal.begin"
+		and peer.frames[2].type == "terminal.resize")
 	peer.receive({"v":1, "type":"link.state", "state":"reconnecting"})
 	assert(not controls.walk.seated and not controls.pointer.current and session.desk_agent_key.is_empty())
 	controls.free()

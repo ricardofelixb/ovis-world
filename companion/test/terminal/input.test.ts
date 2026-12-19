@@ -60,7 +60,7 @@ async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, 
     async [Symbol.asyncDispose]() { terminal(world, null); await host.close(); } };
 }
 
-test("viewer theme swaps on a lead and observed helper do not send host traffic or revoke input", async () => {
+test("viewer theme swaps on a lead and reparented helper do not send host traffic or revoke input", async () => {
   using local = device();
   await Bun.write(local.config, dark);
   await using h = await setup();
@@ -77,11 +77,11 @@ test("viewer theme swaps on a lead and observed helper do not send host traffic 
   await repaint(light);
   expect(h.id()).toBe(id);
   const agent = h.world.agents[h.agent_key]!;
-  h.terminal({ ...h.world, agents: { [agent.key]: { ...agent, parentKey: "lead" } } });
-  await until(() => h.log.frames.filter(f => f.type === "pty-ack").length === 2 && h.pictures.at(-1) === "desk.terminal.grid");
+  // Reparenting as a helper keeps the active grant intact and theme swaps send no host traffic.
+  h.terminal({ ...h.world, agents: { [agent.key]: { ...agent, helper: true as const, parentKey: "lead" } } });
   await repaint(dark);
-  expect(h.id()).toBeUndefined();
-  expect(h.roles()).toEqual(["observe", "interact", "observe"]);
+  expect(h.id()).toBe(id);
+  expect(h.roles()).toEqual(["observe", "interact"]);
 });
 
 test("one explicit begin promotes only after observe, role grant, keep-size attach and fresh readiness", async () => {
@@ -117,46 +117,21 @@ test("one explicit begin promotes only after observe, role grant, keep-size atta
   expect(h.writes()).toHaveLength(4);
 });
 
-test("a lead becoming a helper retires input and stays observe-only through reconnect and reparenting", async () => {
-  await using h = await setup({ manualReceipt: true });
-  h.begin();
-  await until(() => !!h.id());
-  const id = h.id()!;
-  h.key("Enter");
-  await until(() => h.writes().length === 1);
-  const enter = h.writes()[0];
-  if (enter?.type !== "input" || !enter.id) throw Error("missing Enter");
+test("helpers share the canonical interactive, insert, and resize path as leads", async () => {
+  await using h = await setup({ geometry: { cols: 200, rows: 120 } });
   const agent = h.world.agents[h.agent_key]!;
-  const helper = { ...h.world, agents: { [agent.key]: { ...agent, parentKey: "lead" } } };
-  const acks = () => h.log.frames.filter(f => f.type === "pty-ack").length;
-  h.terminal(helper);
-  expect(h.id()).toBeUndefined();
-  await until(() => acks() === 2);
-  h.emit({ type: "input-result", pane_id, id: enter.id, ok: true });
-  h.emit({ type: "input-ready", pane_id });
-  h.key("Enter", "", false, id);
-  expect(await h.terminal.insert(agent.key, id, "late", new AbortController().signal)).toBeFalse();
-  h.drop(1012);
-  await until(() => acks() === 3);
-  h.terminal({ ...helper, needsSnapshot: true });
-  h.terminal(h.world);
-  await until(() => acks() === 4);
-  h.end(); h.begin();
-  expect(h.states.at(-1)).toMatchObject({ ready: false, input_id: "" });
-  h.emit({ type: "input-ready", pane_id });
-  h.emit({ type: "role-ack", mode: "interact" });
-  await until(() => !h.connections());
-  expect(h.roles()).toEqual(["observe", "interact", "observe", "observe", "observe"]);
-  expect(h.enters).toBeEmpty();
-  expect(h.writes()).toHaveLength(1);
-  h.terminal(h.world, null);
-  h.terminal(h.world, agent.key);
+  const helperWorld = { ...h.world, agents: { [agent.key]: { ...agent, helper: true as const, parentKey: "lead" } } };
+  h.terminal(helperWorld, agent.key);
   h.begin();
-  await until(() => !!h.id());
-  expect(h.id()).not.toBe(id);
+  h.resize(160, 48);
+  await until(() => !!h.id() && h.log.frames.some(f => f.type === "resize" && f.cols === 160 && f.rows === 48));
+  expect(await h.insert("check helper")).toBeTrue();
+  h.key("Enter");
+  await until(() => h.writes().length === 2);
+  expect(h.writes()).toMatchObject([{ type: "insert", text: "check helper" }, { type: "input", text: "\r" }]);
 });
 
-test("a delayed approval check cannot follow a lead into a parent-only helper view", async () => {
+test("losing focus or machine drive cancels a delayed approval check", async () => {
   await using h = await setup();
   const owner = new AbortController();
   const reply = Promise.withResolvers<Response>();
@@ -170,7 +145,7 @@ test("a delayed approval check cannot follow a lead into a parent-only helper vi
     card.focus(h.agent_key);
     await until(() => polls === 1);
     const agent = world.agents[h.agent_key]!;
-    world = { ...world, agents: { [agent.key]: { ...agent, parentKey: "lead" } } };
+    world = { ...world, agents: { [agent.key]: { ...agent, freshness: "away" } } };
     h.terminal(world);
     card.sync();
     reply.resolve(Response.json({ prompt: { id: "late" } }));
@@ -570,11 +545,9 @@ test("terminal.wheel encodes mouse wheel when granted, falls back on normal scre
   await until(() => h.pictures.length > picsBefore);
   expect(h.writes()).toHaveLength(writesBefore);
 
-  // Observe-only helper never forwards wheel writes to host.
-  const acksBefore = h.log.frames.filter(f => f.type === "pty-ack").length;
-  const agent = h.world.agents[h.agent_key]!;
-  h.terminal({ ...h.world, agents: { [agent.key]: { ...agent, parentKey: "lead" } } });
-  await until(() => h.log.frames.filter(f => f.type === "pty-ack").length > acksBefore);
+  // Ending input revokes grant so subsequent wheel writes are never forwarded to host.
+  h.end();
+  await until(() => !h.id());
   h.emit({ type: "pty-data", pane_id, data: "\x1b[?1000h\x1b[?1006h" });
   await Bun.sleep(50);
   h.wheel(1, 10, 5, id);
@@ -622,7 +595,7 @@ test("terminal.resize applies pending handshake resize once ready, deduplicates,
   expect(h.log.frames[releaseIdx]).toEqual({ type: "release-size", pane_id });
 });
 
-test("terminal.resize ignores fixed panes, helpers, non-drivable machines, and sends release-size on focus loss", async () => {
+test("terminal.resize resizes helpers, ignores fixed panes and non-drivable machines, and sends release-size on focus loss", async () => {
   await using fixed = await setup({ geometry: { cols: 90, rows: 30, fixed: true } });
   fixed.begin();
   fixed.resize(120, 40);
@@ -660,17 +633,18 @@ test("terminal.resize ignores fixed panes, helpers, non-drivable machines, and s
   expect(releaseIdx).toBeGreaterThan(-1);
   expect(releaseIdx).toBeLessThan(detachIdx);
 
-  // Helper panes stay strictly observe-only and ignore terminal.resize.
+  // Helper panes resize and release-size identically to leads.
   const agent = h.world.agents[h.agent_key]!;
   const helperWorld = { ...h.world, agents: { [agent.key]: { ...agent, helper: true as const } } };
   const framesBefore = h.log.frames.length;
   h.terminal(helperWorld, agent.key);
-  await until(() => h.log.frames.slice(framesBefore).some(f => f.type === "pty-ack"));
+  h.begin();
   h.resize(130, 40);
-  await Bun.sleep(25);
-  expect(h.log.frames.slice(framesBefore).some(f => f.type === "resize" || f.type === "release-size")).toBeFalse();
+  await until(() => h.log.frames.slice(framesBefore).some(f => f.type === "resize" && f.cols === 130 && f.rows === 40));
+  h.end();
+  await until(() => h.log.frames.slice(framesBefore).some(f => f.type === "release-size"));
 
-  // Non-drivable machines also ignore terminal.resize and send release-size if drive is lost after resize.
+  // Non-drivable machines ignore terminal.resize and send no resize frames.
   h.terminal(h.world, null);
   const readOnlyWorld = {
     ...h.world,

@@ -52,7 +52,7 @@ const ipc = startIpc((send, signal, blocked, binary) => {
 }, key => {
   terminal?.(world, key);
   card?.focus(key);
-}, (key, finish) => seen?.(terminal?.focusedLead(key), finish), msg => card?.action(msg), msg => hire?.(msg), msg => dismiss?.(msg));
+}, (key, finish) => seen?.(terminal?.focusedAgent(key), finish), msg => card?.action(msg), msg => hire?.(msg), msg => dismiss?.(msg));
 process.stdout.write(`OVIS_WORLD_IPC 1 ${ipc.port} ${ipc.token}\n`);
 await ipc.closed;
 process.exit(0);

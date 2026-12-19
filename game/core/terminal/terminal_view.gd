@@ -21,7 +21,6 @@ var framing_cols: float:
 var cell_size := Vector2i.ZERO
 var cursor: Dictionary = {}
 var monitor := Crop.new()
-var observing_helper := false
 var mouse_tracking := false
 var alternate_screen := false
 # Each 32 × 9 block of 1:2 cells has the panel's exact aspect ratio.
@@ -189,7 +188,6 @@ func monitor_rect() -> Rect2:
 
 
 func clear() -> void:
-	observing_helper = false
 	_clear_grid()
 
 
@@ -936,9 +934,6 @@ func layout(crop: Crop, span: Vector2i, default_scale: bool) -> void:
 			break
 	if body < 0 or footer_top - body - 1 < MIN_GAP_ROWS:
 		return
-	# Keep the original helper follow target for zoom and ambiguous prompts.
-	if observing_helper:
-		_follow_line(crop, span, body)
 	var footer_rows := grid_size.y - footer_top
 	if not default_scale or footer_lines < 2 or span.y <= footer_rows:
 		return

@@ -416,7 +416,6 @@ func test_helper_monitor_zooms_from_the_reference_pitch_and_keeps_it_on_refresh(
 	cells.resize(94 * 76)
 	cells.fill({"text":" ", "width":1, "fg":null, "bg":null})
 	cells[10 * 94] = {"text":"x", "width":1, "fg":null, "bg":null}
-	cells[74 * 94] = {"text":">", "width":1, "fg":null, "bg":null}
 	var grid := {"type":"desk.terminal.grid", "seq":1, "cols":94, "rows":76, "cells":cells,
 		"cursor":{"visible":false, "x":93, "y":75}}
 	view.receive(grid)
@@ -459,21 +458,19 @@ func test_narrow_detached_footer_keeps_the_body_and_real_caret_on_both_displays(
 		cells.fill({"text":" ", "width":1, "fg":null, "bg":null})
 		for y: int in [25, 68, 70, 75]:
 			cells[y * cols] = {"text":"x", "width":1, "fg":null, "bg":null}
-		for helper: bool in [false, true]:
-			view.observing_helper = helper
-			seq += 1
-			view.receive({"type":"desk.terminal.grid", "seq":seq, "cols":cols, "rows":76, "cells":cells,
-				"cursor":{"visible":true, "x":cols - 1, "y":73}})
-			_open_fullscreen()
-			var screen := desk.screen
-			check(view.monitor.footer_rows == 8 and screen.footer_rows == 8, "keep all eight rows including the caret")
-			for crop: Rect2i in [view.monitor.window, screen.window]:
-				check(crop.position.x == 0 and crop.end.x == cols and crop.position.y <= 25 and crop.end.y - 8 > 25,
-					"show actual output above the footer without cropping the rightmost caret")
-			screen.size = Vector2(1920, 300)
-			check(screen.footer_rows == 8 and screen.window.position.y <= 25 and screen.window.end.y - 8 > 25,
-				"resizing F11 to a shallow window must not hide the footer or the body")
-			_key(KEY_ESCAPE)
+		seq += 1
+		view.receive({"type":"desk.terminal.grid", "seq":seq, "cols":cols, "rows":76, "cells":cells,
+			"cursor":{"visible":true, "x":cols - 1, "y":73}})
+		_open_fullscreen()
+		var screen := desk.screen
+		check(view.monitor.footer_rows == 8 and screen.footer_rows == 8, "keep all eight rows including the caret")
+		for crop: Rect2i in [view.monitor.window, screen.window]:
+			check(crop.position.x == 0 and crop.end.x == cols and crop.position.y <= 25 and crop.end.y - 8 > 25,
+				"show actual output above the footer without cropping the rightmost caret")
+		screen.size = Vector2(1920, 300)
+		check(screen.footer_rows == 8 and screen.window.position.y <= 25 and screen.window.end.y - 8 > 25,
+			"resizing F11 to a shallow window must not hide the footer or the body")
+		_key(KEY_ESCAPE)
 	session.free()
 
 
@@ -1001,8 +998,8 @@ func test_focus_loss_keeps_the_seated_terminal_and_grant_live() -> void:
 
 
 func test_read_only_fullscreen_survives_blur_but_not_departure() -> void:
-	row.helper = true
 	_seat()
+	session.mirror.apply({"type":"world.snapshot", "rev":2, "agents":{"a":row}, "machines":{"m":{"drive":false}}})
 	desk.open_seated(true)
 	_key(KEY_F11)
 	_dense_grid()
@@ -1237,7 +1234,7 @@ func test_seated_resize_signals_on_ready_font_change_and_viewport_resize() -> vo
 	DirAccess.remove_absolute(cfg_path)
 
 
-func test_seated_resize_never_sent_for_helpers_observe_only_or_non_drivable() -> void:
+func test_seated_resize_allows_helpers_and_blocks_observe_only_or_non_drivable() -> void:
 	var cfg_path := "user://desk-resize-ro-%d.cfg" % Time.get_ticks_usec()
 	# Observe-only (not seated with grant): never sends terminal.resize.
 	_seat()
@@ -1254,12 +1251,12 @@ func test_seated_resize_never_sent_for_helpers_observe_only_or_non_drivable() ->
 	check(peer.frames.is_empty(), "observe-only panel never sends terminal.resize")
 	session.free()
 
-	# Helper pane: begin is refused locally and never sends terminal.resize.
+	# Helper pane uses the canonical interactive and resize path, matching conductor font size.
 	peer = Peer.new()
 	session = SessionState.new()
 	desk = Desk.new()
 	row = {"machineId":"m", "terminalId":"t", "paneId":"p", "agentKind":"pi", "freshness":"live",
-		"helper":true, "target":{"binding":"one"}, "capabilities":{"send":false, "dictate":false, "speak":false}}
+		"helper":true, "parentKey":"lead", "target":{"binding":"one"}, "capabilities":{"send":true, "dictate":true, "speak":true}}
 	_seat()
 	session.comfort._path = cfg_path
 	panel = desk.seated_panel
@@ -1269,10 +1266,12 @@ func test_seated_resize_never_sent_for_helpers_observe_only_or_non_drivable() ->
 	panel.advance(0.2)
 	peer.frames.clear()
 	desk.begin()
-	session.comfort.change("terminal_font_size", 20)
-	panel.size = Vector2(1280, 720)
-	desk._resize_timer.timeout.emit()
-	check(peer.frames.is_empty(), "helper pane never sends terminal.resize")
+	var helper_expected := panel.desired_grid(session.comfort.number("terminal_font_size"))
+	check(peer.frames.size() == 2 and str(peer.frames[0].type) == "terminal.begin"
+		and str(peer.frames[1].type) == "terminal.resize"
+		and str(peer.frames[1].cols) == str(helper_expected.x)
+		and str(peer.frames[1].rows) == str(helper_expected.y),
+		"helper pane sends canonical terminal.begin and terminal.resize: %s" % [peer.frames])
 	session.free()
 
 	# Non-drivable machine: never sends terminal.resize.
