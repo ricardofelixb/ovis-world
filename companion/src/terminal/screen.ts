@@ -13,6 +13,9 @@ const codes = "BACKQUOTE DIGIT_1 DIGIT_2 DIGIT_3 DIGIT_4 DIGIT_5 DIGIT_6 DIGIT_7
 const BLANK_SPLIT = 8;
 const INTERACTIVE_MAX_ROWS = 4;
 const INTERACTIVE_MAX_BYTES = 1024;
+const RESIZE_WAIT_MS = 40;
+const RESIZE_SETTLE_MS = 16;
+const RESIZE_MAX_WAIT_MS = 100;
 const MAX_URL_LENGTH = 2048;
 const URL_RE = /https?:\/\/[^\s<>\u0000-\u001f\u007f-\u009f]+/gi;
 const UNSAFE_URL_CHARS_RE = /[\s\u0000-\u001f\u007f-\u009f]/;
@@ -297,6 +300,7 @@ export class TerminalScreen {
   private waiting?: ReturnType<typeof setTimeout>;
   onFirstGrid?: () => void;
   private next = 0;
+  private resizeDeadline = 0;
   private pendingBytes = 0;
   private wasBlocked = false;
   private lastMouse = false;
@@ -311,9 +315,19 @@ export class TerminalScreen {
     if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || rows < 1 ||
         cols > 1000 || rows > 500 || cols * rows > 50000) throw Error("Unsupported grid");
     if (this.engine) {
-      if (cols !== this.cols || rows !== this.rows) this.engine.resize(cols, rows, 0, 0);
+      const resized = cols !== this.cols || rows !== this.rows;
+      if (resized) this.engine.resize(cols, rows, 0, 0);
       else if (fixed === this.fixed) return;
-      if (!this.waiting) this.schedule();
+      if (!this.waiting) {
+        if (resized) {
+          const now = performance.now();
+          this.resizeDeadline = now + RESIZE_MAX_WAIT_MS;
+          this.next = Math.max(this.next, now + RESIZE_WAIT_MS);
+          clearTimeout(this.timer);
+          this.timer = undefined;
+        }
+        this.schedule();
+      }
     } else this.engine = newEngine(cols, rows, held => {
       // Match Ovis's synchronized-output limit even if no more bytes arrive.
       clearTimeout(this.hold);
@@ -348,6 +362,11 @@ export class TerminalScreen {
     const encoded = this.encoder.encode(data);
     this.pendingBytes += encoded.length;
     this.engine!.write(encoded);
+    if (this.full && this.resizeDeadline > 0) {
+      this.next = Math.min(performance.now() + RESIZE_SETTLE_MS, this.resizeDeadline);
+      clearTimeout(this.timer);
+      this.timer = undefined;
+    }
     this.schedule();
   }
 
@@ -407,6 +426,7 @@ export class TerminalScreen {
     clearTimeout(this.timer);
     this.cols = 0;
     this.next = 0;
+    this.resizeDeadline = 0;
     this.pendingBytes = 0;
     this.wasBlocked = false;
     this.lastMouse = false;
@@ -477,6 +497,7 @@ export class TerminalScreen {
       this.lastAlternate = alternate;
       const header = { agent_key, seq: ++this.seq, cursor: engine.cursorState(), defaults: this.defaults, mouse, alternate };
       this.next = performance.now() + 1000 / 30;
+      this.resizeDeadline = 0;
       this.send({ ...header, type: "desk.terminal.grid", cols, rows, runs: grid,
         ...(this.fixed ? { fixed: true } : {}), ...(hasLinks ? { links: gridLinks } : {}) });
       this.full = false;
