@@ -7,7 +7,7 @@ const UNKNOWN := "Start unknown. Check Ovis before hiring again."
 const NEW_WORKSPACE := &"__new_workspace__"
 const STATES := {"held":"Ovis held the assignment for review.", "queued":"Ovis queued the assignment.",
 	"failed":"The assignment failed. Check Ovis."}
-enum Phase { CLOSED, LOADING, CHOOSING, SENDING, DONE }
+enum Phase { CLOSED, LOADING, CHOOSING, SENDING }
 
 static var _serial := 0
 var _phase := Phase.CLOSED
@@ -129,7 +129,6 @@ func open_new_workspace(machine_id: String) -> void:
 func _start_open() -> void:
 	_reset_folder_picker()
 	_notice.hide()
-	_close.text = "Cancel"
 	show()
 	_wait("Checking Ovis for available agents…")
 	_request(Phase.LOADING, {"type":"hire.options"})
@@ -144,7 +143,7 @@ func _valid() -> bool:
 
 
 func revalidate() -> void:
-	if visible and _phase != Phase.DONE and not _valid():
+	if visible and not _valid():
 		close()
 	# Losing the seat doesn't revoke a confirmed request. Only the link can
 	# lose its receipt; keep listening even if the operator has walked away.
@@ -363,15 +362,9 @@ func _result(frame: Dictionary) -> void:
 
 
 func _finish(message: String) -> void:
-	_timeout.stop()
-	_dir_timeout.stop()
-	_dir_request_id = ""
-	_phase = Phase.DONE
-	_close.text = "Close"
-	if visible:
-		_wait(message)
-	else:
-		_flash(message)
+	_phase = Phase.CLOSED
+	close()
+	_flash(message)
 
 
 func _valid_id(value: Variant) -> bool:
@@ -501,11 +494,10 @@ func _confirm() -> void:
 	_assigned = not _task.text.strip_edges().is_empty()
 	if _assigned:
 		request.first_message = _task.text
-	_task.text = ""
-	_reset_folder_picker()
-	_close.text = "Close"
-	_wait("Starting the workspace and agent in Ovis… Closing this card will not cancel the hire." if _confirm_new_workspace
-		else "Starting the agent in Ovis… Closing this card will not cancel the hire.")
+	_phase = Phase.SENDING
+	close()
+	_flash("Starting the workspace and agent in Ovis…" if _confirm_new_workspace
+		else "Starting the agent in Ovis…")
 	_request(Phase.SENDING, request)
 
 
@@ -574,6 +566,7 @@ func _build() -> void:
 	column.add_child(actions)
 	actions.add_theme_constant_override("separation", 12)
 	_hire.text = "Hire"
+	_close.text = "Cancel"
 	for button: Button in [_hire, _close]:
 		actions.add_child(button)
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
