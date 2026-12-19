@@ -43,10 +43,13 @@ class Floor:
 	var machine: String
 	var rooms: PackedStringArray
 	var part := ""
+	var machine_id := ""
+	var can_drive := false
 
-	func _init(name: String, labels: PackedStringArray) -> void:
+	func _init(name: String, labels: PackedStringArray, drive := false) -> void:
 		machine = name
 		rooms = labels
+		can_drive = drive
 
 class Station:
 	var slot: Node3D
@@ -116,10 +119,24 @@ func _can_drive(machine_id: String) -> bool:
 		and machine.get("drive") is bool and machine.drive
 
 
-func _live_desk(floor_number: int, desk_number: int) -> bool:
+func _live_link() -> bool:
 	return is_inside_tree() and _session and _session.link.state == SessionState.Link.State.READY \
-		and _session.link.host_state == "connected" and not _session.mirror.needs_snapshot \
-		and floor_number >= 1 and floor_number <= seating.floor_count and desk_number >= 1 \
+		and _session.link.host_state == "connected" and not _session.mirror.needs_snapshot
+
+
+func can_drive_machine(machine_id: String) -> bool:
+	return _live_link() and _can_drive(machine_id)
+
+
+func drive_machine(floor_number: int) -> String:
+	if not _live_link() or floor_number < 1 or floor_number > seating.floor_count:
+		return ""
+	var owner := seating.floor_machine(floor_number)
+	return owner if _can_drive(owner) else ""
+
+
+func _live_desk(floor_number: int, desk_number: int) -> bool:
+	return _live_link() and floor_number >= 1 and floor_number <= seating.floor_count and desk_number >= 1 \
 		and desk_number <= stations.size() and is_instance_valid(stations[desk_number - 1].desk)
 
 
@@ -331,7 +348,8 @@ func _labels() -> void:
 		var labels := PackedStringArray()
 		for i in ROOM_COUNT:
 			labels.append(_room_label(number, i * Seating.ROOM + 1))
-		var entry := Floor.new(machine if machine else "Machine", labels)
+		var entry := Floor.new(machine if machine else "Machine", labels, can_drive_machine(owner))
+		entry.machine_id = owner
 		floors.append(entry)
 		var group: Array = by_owner.get_or_add(owner, [])
 		group.append(entry)

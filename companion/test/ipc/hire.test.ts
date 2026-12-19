@@ -233,3 +233,159 @@ test("hire lists only live drive choices, including empty remote workspaces, on 
     expect(fake.log.requests.some(r => r.startsWith("POST"))).toBeFalse();
   });
 });
+
+test("hire.directories browses live drive-capable folders without consuming the catalog", async () => {
+  let pc = remote();
+  let watch = false;
+  let dirReply: (path: string) => Response = path => Response.json(path === "/home/sky/projects"
+    ? { path: "/home/sky/projects", parent: "/home/sky", home: "/home/sky", directories: ["app", "bad/name", "ctrl\x1b", ""], truncated: true }
+    : { path: "/home/sky", parent: "/home", home: "/home/sky", directories: ["projects", "notes"], truncated: false });
+  await withGame({
+    machines: () => ({ machines: [pc] }),
+    role: () => watch ? "watch" : "drive",
+    agents,
+    directories: (_machine, path) => dirReply(path),
+    createWorkspace: async (_machine, req) => {
+      const data: unknown = await req.json();
+      expect(data).toEqual({ cwd: "/home/sky/projects/app", label: "App", agent: { kind: "codex" } });
+      return Response.json({ workspace_id: "ws-new", pane_id: "p-new", agent_started: true });
+    },
+  }, async ({ fake, send, wait }) => {
+    // Reject before options are offered.
+    send("hire.directories", { id: "before-catalog", machine_id: "sky" });
+    expect(await wait("before-catalog")).toEqual({
+      v: 1, type: "hire.directory_list", id: "before-catalog",
+      path: "", parent: null, home: "", directories: [], truncated: false, error: "unavailable",
+    });
+
+    send("hire.options", { id: "list" });
+    expect((await wait("list")).machines).toHaveLength(1);
+
+    // Home browse and subfolder browse preserve the catalog and sanitize names.
+    send("hire.directories", { id: "home", machine_id: "sky" });
+    expect(await wait("home")).toEqual({
+      v: 1, type: "hire.directory_list", id: "home",
+      path: "/home/sky", parent: "/home", home: "/home/sky", directories: ["projects", "notes"], truncated: false,
+    });
+    send("hire.directories", { id: "sub", machine_id: "sky", path: "/home/sky/projects" });
+    expect(await wait("sub")).toEqual({
+      v: 1, type: "hire.directory_list", id: "sub",
+      path: "/home/sky/projects", parent: "/home/sky", home: "/home/sky", directories: ["app"], truncated: true,
+    });
+
+    // Not-found and denied map cleanly without consuming the catalog.
+    dirReply = () => Response.json({ error: { code: "invalid_cwd", message: "private" } }, { status: 404 });
+    send("hire.directories", { id: "missing", machine_id: "sky", path: "/nope" });
+    expect(await wait("missing")).toEqual({
+      v: 1, type: "hire.directory_list", id: "missing",
+      path: "", parent: null, home: "", directories: [], truncated: false, error: "not_found",
+    });
+
+    // Forged extra field or control characters are denied.
+    send("hire.directories", { id: "forged", machine_id: "sky", hidden: true });
+    expect((await wait("forged")).error).toBe("denied");
+    send("hire.directories", { id: "ctrl", machine_id: "sky", path: "/tmp\n" });
+    expect((await wait("ctrl")).error).toBe("denied");
+
+    // Watch role revokes browse immediately.
+    watch = true;
+    send("hire.directories", { id: "watch-dir", machine_id: "sky" });
+    expect((await wait("watch-dir")).error).toBe("denied");
+    watch = false;
+
+    // Catalog was still preserved so create_workspace succeeds after browsing!
+    send("hire.create_workspace", { id: "mk", machine_id: "sky", cwd: "/home/sky/projects/app", label: "App", kind: "codex" });
+    expect(await wait("mk")).toEqual({
+      v: 1, type: "hire.result", id: "mk", status: "started",
+      machine_id: "sky", workspace_id: "ws-new", pane_id: "p-new", kind: "codex",
+    });
+    expect(fake.log.requests.filter(r => r.startsWith("POST"))).toEqual(["POST /api/machines/sky/workspace/create"]);
+  });
+});
+
+test("hire.create_workspace enforces single-flight, replay, validation, drive recheck and uncertain reply rules", async () => {
+  let pc = remote();
+  let watch = false;
+  let harness = { ...agents()[0]!, installed: true };
+  let reply: Response | Promise<Response> = Response.json({ workspace_id: "ws-1", pane_id: "p-1", agent_started: true });
+  const posts: unknown[] = [];
+  await withGame({
+    machines: () => ({ machines: [pc] }),
+    role: () => watch ? "watch" : "drive",
+    agents: () => [harness],
+    async createWorkspace(_, req) {
+      posts.push(await req.json());
+      return reply;
+    },
+  }, async ({ fake, send, wait }) => {
+    // Single-flight and concurrent directory/create rejection.
+    const inflight = Promise.withResolvers<Response>();
+    reply = inflight.promise;
+    send("hire.options", { id: "opt-0" });
+    await wait("opt-0");
+    const req0 = { id: "once-ws", machine_id: "sky", cwd: "/srv/app", label: "Service", kind: "codex", first_message: "Boot" };
+    send("hire.create_workspace", req0);
+    send("hire.create_workspace", req0); // exact replay ignored
+    send("hire.create_workspace", { ...req0, id: "concurrent-ws" });
+    send("hire.directories", { id: "concurrent-dir", machine_id: "sky" });
+    expect(await wait("concurrent-ws")).toEqual({ v: 1, type: "hire.result", id: "concurrent-ws", status: "unavailable" });
+    expect((await wait("concurrent-dir")).error).toBe("unavailable");
+    inflight.resolve(Response.json({ workspace_id: "ws-1", pane_id: "p-1", agent_started: true, first_message: { id: "m1" } }));
+    expect(await wait("once-ws")).toEqual({
+      v: 1, type: "hire.result", id: "once-ws", status: "started",
+      machine_id: "sky", workspace_id: "ws-1", pane_id: "p-1", kind: "codex", message_state: "queued",
+    });
+    expect(posts.splice(0)).toEqual([{ cwd: "/srv/app", label: "Service", agent: { kind: "codex" }, first_message: "Boot" }]);
+
+    // Validation & fresh authorization before dispatch (0 extra POSTs).
+    const beforeReject = fake.log.requests.filter(r => r.startsWith("POST")).length;
+    async function reject(id: string, change: () => void, fields: Record<string, unknown> = {}, status = "unavailable") {
+      pc = remote();
+      watch = false;
+      harness = { ...agents()[0]!, installed: true };
+      send("hire.options", { id: `opt-${id}` });
+      await wait(`opt-${id}`);
+      change();
+      send("hire.create_workspace", { id, machine_id: "sky", cwd: "/srv/app", kind: "codex", ...fields });
+      expect(await wait(id), id).toEqual({ v: 1, type: "hire.result", id, status });
+    }
+    await reject("watch", () => { watch = true; }, {}, "denied");
+    await reject("offline", () => { pc.state = "disconnected"; });
+    await reject("view-only", () => { pc.view_only = true; });
+    await reject("uninstalled", () => { harness.installed = false; });
+    for (const [i, bad] of [
+      { workspace_id: "empty" }, { args: ["--x"] }, { env: {} }, { first_message_connection: "c" },
+      { cwd: "" }, { cwd: "   " }, { cwd: "/tmp\x1b" }, { cwd: "x".repeat(4097) },
+      { label: "" }, { label: "  " }, { label: null }, { label: "a\nb" }, { label: "x".repeat(81) },
+      { first_message: "  " }, { first_message: null },
+    ].entries()) {
+      await reject(`bad-${i}`, () => {}, bad, "denied");
+    }
+    expect(fake.log.requests.filter(r => r.startsWith("POST")).length).toBe(beforeReject);
+
+    // Uncertain / failed / synthetic / refused post-dispatch replies never retry.
+    pc = remote();
+    watch = false;
+    harness = { ...agents()[0]!, installed: true };
+    const outcomes: [string, Response, object][] = [
+      ["failed-agent", Response.json({ workspace_id: "ws-2", pane_id: "p-2", agent_started: false, first_message: null }),
+        { status: "failed", machine_id: "sky", workspace_id: "ws-2", pane_id: "p-2", kind: "codex", message_state: "failed" }],
+      ["synthetic-ws", Response.json({ workspace_id: "hc-other", pane_id: "p-3", agent_started: true }),
+        { status: "unknown", message_state: "unknown" }],
+      ["timeout", Response.json({ error: { code: "timeout", message: "private" } }, { status: 504 }),
+        { status: "unknown", message_state: "unknown" }],
+      ["bad-gateway", new Response("private error", { status: 502 }),
+        { status: "unknown", message_state: "unknown" }],
+      ["forbidden", Response.json({ error: { code: "denied", message: "private" } }, { status: 403 }),
+        { status: "denied" }],
+    ];
+    for (const [id, res, expected] of outcomes) {
+      send("hire.options", { id: `opt-${id}` });
+      await wait(`opt-${id}`);
+      reply = res;
+      send("hire.create_workspace", { id, machine_id: "sky", cwd: "/srv/app", kind: "codex", first_message: "Go" });
+      expect(await wait(id), id).toEqual({ v: 1, type: "hire.result", id, ...expected });
+    }
+    expect(fake.log.requests.filter(r => r.startsWith("POST")).length).toBe(beforeReject + outcomes.length);
+  });
+});

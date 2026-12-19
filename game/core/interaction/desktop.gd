@@ -121,6 +121,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 		picker.visibility_changed.connect(lift.cancel_restore, CONNECT_ONE_SHOT)
 	picker.cancelled.connect(_cancel)
 	picker.chosen.connect(_travel)
+	picker.new_workspace.connect(_open_new_workspace)
 	var panel := room.get_node("lift_panel") as Node3D
 	_lift_panel = _target("Choose floor", panel.global_position, Vector3(.44, .77, .16), panel.to_global(Vector3.BACK * 1.2) * Vector3(1, 0, 1))
 	_lift_panel.highlight(panel)
@@ -155,6 +156,17 @@ func _travel(number: int) -> void:
 	_ride.start(_binder, number, _session.reduced_motion)
 	if _ride.visible:
 		feedback.caption("[Lift doors sliding]")
+
+
+func _open_new_workspace(number: int) -> void:
+	_cancel()
+	pointer.select(null)
+	walk.stop()
+	_drag = false
+	var machine_id := _binder.drive_machine(number)
+	if machine_id.is_empty():
+		return
+	hire.open_new_workspace(machine_id)
 
 
 func _announce_floor() -> void:
