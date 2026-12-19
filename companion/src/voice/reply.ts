@@ -11,7 +11,7 @@ import type { AgentRecord } from "../model";
 import type { Send } from "../ipc/server";
 
 const voices: Record<AgentRecord["species"], SpeechVoice> = {
-  sheep: "alba", bot: "george", crab: "anna", penguin: "cosette", arch: "jane", herald: "charles",
+  sheep: "alba", bot: "george", pi: "eve", crab: "anna", penguin: "cosette", arch: "jane", herald: "charles",
 };
 let nextId = 0;
 

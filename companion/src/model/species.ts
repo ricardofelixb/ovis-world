@@ -1,16 +1,10 @@
-// Map Ovis agent kinds and Pi providers to character species and moods.
-export type Species = "herald" | "crab" | "bot" | "penguin" | "arch" | "sheep";
+// Character identity follows the harness, not its model provider.
+export type Species = "herald" | "crab" | "bot" | "pi" | "penguin" | "arch" | "sheep";
 export type Mood = "stab" | "angry" | "happy" | "content";
 
-const providers = new Map<string, Species>([
-  ["openai", "bot"], ["openai-codex", "bot"],
-  ["anthropic", "crab"], ["claude-bridge", "crab"],
-  ["google", "arch"], ["google-gemini-cli", "arch"], ["google-antigravity", "arch"], ["antigravity", "arch"],
-]);
-
-export function speciesOf(agent: string | null, provider?: string): Species {
+export function speciesOf(agent: string | null, _provider?: string): Species {
   const name = agent?.toLowerCase() ?? "";
-  if (name === "pi") return providers.get(provider ?? "") ?? "sheep";
+  if (name === "pi") return "pi";
   if (name.includes("hermes")) return "herald";
   if (name.includes("claude")) return "crab";
   if (name.includes("codex")) return "bot";
