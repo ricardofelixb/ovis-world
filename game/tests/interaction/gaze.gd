@@ -113,7 +113,7 @@ func _run() -> void:
 	assert(loader.user.position.distance_to(floor_point) < 0.01)
 	eye.look_at(binder.desk_for_agent("b").to_global(Vector3.UP))
 	controls.advance(0.016)
-	_cursor(true, "F · Sit with Beryl")
+	_cursor(true, "F · Beryl")
 	assert(session.comfort.remap("interact", KEY_E))
 	for code: Key in [KEY_E, KEY_ENTER]:
 		var key := InputEventKey.new()
@@ -148,7 +148,7 @@ func _run() -> void:
 		_press(KEY_ESCAPE, JOY_BUTTON_B)
 		for tick in 60:
 			controls.advance(1.0 / 60)
-		_cursor(true, "E · Sit with Beryl")
+		_cursor(true, "E · Beryl")
 	controls.free()
 	assert(Input.mouse_mode == Input.MOUSE_MODE_VISIBLE)
 	await create_timer(0.3).timeout

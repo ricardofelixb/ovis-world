@@ -34,7 +34,7 @@ func _interrupt_visits(card: Card) -> void:
 		controls.advance(.1)
 		match reason:
 			"escape":
-				_cursor(true, "E · Sit with Studio lead00") # Don't switch the prompt to gaze during fade-out.
+				_cursor(true, "E · Studio lead00") # Don't switch the prompt to gaze during fade-out.
 				_press(KEY_ESCAPE, JOY_BUTTON_B)
 			"settings":
 				_click(Vector2.ZERO, MOUSE_BUTTON_MIDDLE)
