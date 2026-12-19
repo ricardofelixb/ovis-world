@@ -1,9 +1,21 @@
 extends Node2D
 
 const Board = preload("res://core/presentation/operations_board.gd")
-const INK := Color("0b2026")
-const RULE := Color("426469")
+const TerminalView = preload("res://core/terminal/terminal_view.gd")
+
+const PAPER := TerminalView.PAPER
+const INK := TerminalView.INK
+const INK_SOFT := Color("a9bac6")
+const INK_MUTED := Color("6c8090")
+const FRAME := Color("243442")
+const RULE := Color("1c2a36")
+const PILL_BG := Color("15222c")
 const AMBER := Color("ffad51")
+const MAX_SNIPPET_CHARS := 160
+
+static var _ansi := RegEx.create_from_string(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
+static var _ws := RegEx.create_from_string(r"[\s\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+")
+static var _mono: Font
 
 var project := "Vacant"
 var machine := ""
@@ -13,6 +25,9 @@ var status := ""
 var alert := ""
 var age := ""
 var active := 0
+var snippet := ""
+
+var _display_name := "Vacant"
 var _changed_at := 0
 
 
@@ -26,12 +41,15 @@ func display(title: String, source: String, detail: String) -> void:
 
 
 func show_agent(agent: Dictionary, helpers: int, stale: bool) -> void:
-	var title := "VACANT" if agent.is_empty() else Board.agent_label(agent, stale).to_upper()
+	var label := "Vacant" if agent.is_empty() else Board.agent_label(agent, stale)
+	var title := label.to_upper()
 	var state := str(agent.get("attention", "unknown"))
 	var notice := ""
+	var note := ""
 	_changed_at = 0
 	if agent.is_empty():
 		state = ""
+		helpers = 0
 	elif stale or agent.get("freshness", "live") != "live":
 		state = "RECONNECTING" if stale else "AWAY"
 		helpers = 0
@@ -48,13 +66,17 @@ func show_agent(agent: Dictionary, helpers: int, stale: bool) -> void:
 		elif agent.get("changedAt") is int or agent.get("changedAt") is float:
 			_changed_at = agent.changedAt
 		state = state.to_upper()
+		note = _clean_snippet(agent.get("snippet", ""))
 	refresh_age(roundi(Time.get_unix_time_from_system() * 1000))
-	if agent_name == title and status == state and alert == notice and active == helpers:
+	if agent_name == title and _display_name == label and status == state \
+			and alert == notice and active == helpers and snippet == note:
 		return
 	agent_name = title
+	_display_name = label
 	status = state
 	alert = notice
 	active = helpers
+	snippet = note
 	_repaint()
 
 
@@ -74,54 +96,211 @@ func refresh_age(now: int) -> void:
 		_repaint()
 
 
+static func _clean_snippet(value: Variant) -> String:
+	if not value is String:
+		return ""
+	var text := _ansi.sub(str(value), "", true)
+	text = _ws.sub(text, " ", true).strip_edges()
+	if text.length() > MAX_SNIPPET_CHARS:
+		text = text.left(MAX_SNIPPET_CHARS).strip_edges()
+	return text
+
+
+static func _mono_font() -> Font:
+	if _mono:
+		return _mono
+	var loaded: FontFile = null
+	if not OS.has_feature("editor"):
+		loaded = load(TerminalView.FONT_PATH) as FontFile
+	else:
+		loaded = FontFile.new()
+		if loaded.load_dynamic_font(TerminalView.FONT_PATH) != OK:
+			loaded = null
+	if loaded:
+		loaded.multichannel_signed_distance_field = true
+		loaded.generate_mipmaps = true
+		_mono = loaded
+	else:
+		_mono = ThemeDB.fallback_font
+	return _mono
+
+
 func _repaint() -> void:
 	queue_redraw()
 	(get_parent() as SubViewport).render_target_update_mode = SubViewport.UPDATE_ONCE
 
 
-func _line(text: String, x: int, baseline: int, width: int, size: int, color: Color, right := false) -> void:
-	var font := ThemeDB.fallback_font
-	var measured := font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
-	var fit := mini(size, floori(size * width / maxf(1, measured)))
-	var align := HORIZONTAL_ALIGNMENT_RIGHT if right else HORIZONTAL_ALIGNMENT_LEFT
-	draw_string(font, Vector2(x, baseline), text, align, width, fit, color)
+func _status_label() -> String:
+	if alert == "APPROVAL PENDING":
+		return "Approval pending"
+	if alert == "NEEDS INPUT":
+		return "Needs input"
+	if alert == "FINISHED":
+		return "Finished"
+	match status:
+		"WORKING": return "Working"
+		"BLOCKED": return "Needs input"
+		"WAITING": return "Waiting"
+		"FAILED": return "Failed"
+		"DONE": return "Finished"
+		"IDLE": return "Idle"
+		"RECONNECTING": return "Reconnecting"
+		"AWAY": return "Away"
+		"UNKNOWN": return "Unknown"
+	return "Idle"
+
+
+func _dot_color() -> Color:
+	if alert in ["APPROVAL PENDING", "NEEDS INPUT"] or status in ["BLOCKED", "FAILED"]:
+		return AMBER
+	if status == "WORKING":
+		return Board.MINT
+	if alert == "FINISHED" or status == "DONE":
+		return Board.GOLD
+	return INK_MUTED
+
+
+func _status_color(offline: bool) -> Color:
+	if offline:
+		return INK_MUTED
+	if alert in ["APPROVAL PENDING", "NEEDS INPUT"] or status in ["BLOCKED", "FAILED"]:
+		return AMBER
+	if status == "WORKING":
+		return Board.MINT
+	if alert == "FINISHED" or status == "DONE":
+		return Board.GOLD
+	return INK_SOFT
+
+
+func _subtitle() -> String:
+	if status == "RECONNECTING":
+		return "Waiting for companion link"
+	if status == "AWAY":
+		return "Session away"
+	if active > 0:
+		return "%d active %s" % [active, "helper" if active == 1 else "helpers"]
+	if alert == "APPROVAL PENDING":
+		return "Waiting for your approval"
+	if alert == "NEEDS INPUT":
+		return "Waiting for your reply"
+	return ""
+
+
+func _fit_text(font: Font, text: String, width: float, size: int) -> String:
+	if font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x <= width:
+		return text
+	var lo := 0
+	var hi := text.length()
+	while lo < hi:
+		var mid := ceili((lo + hi) / 2.0)
+		if font.get_string_size(text.left(mid).strip_edges() + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, size).x <= width:
+			lo = mid
+		else:
+			hi = mid - 1
+	var cut := text.left(lo)
+	var boundary := cut.rfind(" ")
+	if boundary > lo / 2:
+		cut = cut.left(boundary)
+	return cut.strip_edges() + "…" if lo > 0 else "…"
+
+
+func _wrap_lines(font: Font, text: String, width: float, size: int, max_lines: int) -> PackedStringArray:
+	var result := PackedStringArray()
+	var remaining := text.strip_edges()
+	while not remaining.is_empty() and result.size() < max_lines:
+		if result.size() == max_lines - 1:
+			result.append(_fit_text(font, remaining, width, size))
+			break
+		if font.get_string_size(remaining, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x <= width:
+			result.append(remaining)
+			break
+		var words := remaining.split(" ")
+		var line := ""
+		var used := 0
+		for word in words:
+			var candidate := word if line.is_empty() else line + " " + word
+			if font.get_string_size(candidate, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x <= width:
+				line = candidate
+				used += 1
+			else:
+				break
+		if used == 0:
+			var lo := 1
+			var hi := remaining.length()
+			while lo < hi:
+				var mid := ceili((lo + hi) / 2.0)
+				if font.get_string_size(remaining.left(mid), HORIZONTAL_ALIGNMENT_LEFT, -1, size).x <= width:
+					lo = mid
+				else:
+					hi = mid - 1
+			result.append(remaining.left(lo))
+			remaining = remaining.substr(lo).strip_edges()
+		else:
+			result.append(line)
+			remaining = " ".join(words.slice(used)).strip_edges()
+	return result
+
+
+func _line(text: String, x: float, baseline: float, width: float, size: int, color: Color,
+		align := HORIZONTAL_ALIGNMENT_LEFT, font: Font = null) -> void:
+	if text.is_empty():
+		return
+	var face := font if font else ThemeDB.fallback_font
+	var measured := face.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var fit := mini(size, floori(size * width / maxf(1.0, measured)))
+	draw_string(face, Vector2(x, baseline), text, align, width, fit, color)
 
 
 func _draw() -> void:
-	var offline := status in ["RECONNECTING", "AWAY"]
-	var urgent := (not alert.is_empty() and alert != "FINISHED") or status == "FAILED"
-	var accent := AMBER if urgent else Board.MINT if (status == "WORKING" or alert == "FINISHED") else Board.GOLD
-	if offline:
-		accent = Color("a9c1cb")
-	draw_rect(Rect2(0, 0, 1920, 1080), INK)
-	_rosette(Vector2(153, 117), 75, accent)
-	_line(alert if alert else "M E R I D I A N", 268, 154, 930, 98 if alert else 78, accent)
-	_line(address, 1210, 154, 620, 101, Board.PAPER, true)
-	draw_line(Vector2(88, 225), Vector2(1832, 225), RULE, 7)
-	if not status:
-		_rosette(Vector2(1470, 624), 319, RULE)
-		_line(agent_name, 80, 650, 1050, 214, Board.PAPER)
-		if machine:
-			_line(project, 88, 830, 1040, 113, Board.GOLD)
-			_line(machine, 88, 984, 1040, 97, Board.PAPER)
+	var sans := ThemeDB.fallback_font
+	var mono := _mono_font()
+	var place := address.replace(" / ", " · ")
+	draw_rect(Rect2(0, 0, 1920, 1080), PAPER)
+	draw_rect(Rect2(56, 52, 1808, 976), FRAME, false, 2.0)
+
+	if status.is_empty():
+		_line(place, 1260, 148, 524, 38, INK_MUTED, HORIZONTAL_ALIGNMENT_RIGHT, mono)
+		_line("Vacant", 136, 536, 1648, 76, INK_SOFT.darkened(0.22), HORIZONTAL_ALIGNMENT_CENTER, sans)
+		var room_meta := "%s · %s" % [project, machine] if not machine.is_empty() else (
+			project if not project.is_empty() and project.to_lower() != "vacant" else ""
+		)
+		if not room_meta.is_empty():
+			_line(room_meta, 136, 614, 1648, 38, INK_MUTED, HORIZONTAL_ALIGNMENT_CENTER, mono)
 		return
-	_line(agent_name, 75, 459, 1760, 228, Board.PAPER)
-	draw_rect(Rect2(80, 526, 1760, 202), accent)
-	_line(status, 119, 680, 1110 if age else 1670, 154, INK)
-	if age:
-		_line(age, 1240, 680, 556, 147, INK, true)
-	_line(project, 84, 884, 1120, 126, Board.PAPER)
-	_line(machine, 88, 1016, 1120, 104, Board.GOLD)
-	if not offline:
-		draw_line(Vector2(1240, 790), Vector2(1240, 1016), RULE, 7)
-		_line("%d ACTIVE" % active, 1280, 881, 553, 114, Board.MINT if active else Board.PAPER, true)
-		_line("HELPER" if active == 1 else "HELPERS", 1280, 1016, 553, 102, Board.PAPER, true)
 
+	var offline := status in ["RECONNECTING", "AWAY"]
+	# Top bar: status indicator dot, clean agent name, quiet desk address + elapsed age.
+	draw_circle(Vector2(152, 144), 14.0, _dot_color(), true, -1.0, true)
+	_line(_display_name, 196, 164, 1040, 62, INK_SOFT if offline else INK, HORIZONTAL_ALIGNMENT_LEFT, sans)
+	var meta := "%s · %s" % [place, age] if not age.is_empty() else place
+	_line(meta, 1260, 158, 524, 38, INK_MUTED, HORIZONTAL_ALIGNMENT_RIGHT, mono)
+	draw_line(Vector2(136, 228), Vector2(1784, 228), RULE, 2.0)
 
-func _rosette(centre: Vector2, radius: float, color: Color) -> void:
-	draw_arc(centre, radius, 0, TAU, 96, color, 5, true)
-	for i in 12:
-		var spoke := Vector2.RIGHT.rotated(TAU * i / 12) * radius
-		draw_line(centre + spoke * .94, centre + spoke * 1.10, color, 5, true)
-		draw_arc(centre + spoke * .4, radius * .5, 0, TAU, 48, color, 4, true)
-	draw_circle(centre, radius * .09, Board.PAPER)
+	# Center body: calm status label paired with up to 2 wrapped snippet lines or subtle subtitle.
+	var has_snippet := not snippet.is_empty()
+	var subtitle := "" if has_snippet else _subtitle()
+	var status_y := 454.0 if (has_snippet or not subtitle.is_empty()) else 556.0
+	_line(_status_label(), 136, status_y, 1648, 84, _status_color(offline), HORIZONTAL_ALIGNMENT_LEFT, sans)
+	if has_snippet:
+		var lines := _wrap_lines(mono, snippet, 1648.0, 46, 2)
+		for i in lines.size():
+			_line(lines[i], 136, 558.0 + i * 74.0, 1648, 46, INK_SOFT, HORIZONTAL_ALIGNMENT_LEFT, mono)
+	elif not subtitle.is_empty():
+		_line(subtitle, 136, 554, 1648, 44, INK_MUTED, HORIZONTAL_ALIGNMENT_LEFT, sans)
+
+	# Bottom subtle footer: muted workspace name left, machine name + active helper pill right.
+	draw_line(Vector2(136, 852), Vector2(1784, 852), RULE, 2.0)
+	_line(project, 136, 954, 920, 38, INK_MUTED, HORIZONTAL_ALIGNMENT_LEFT, sans)
+	if not offline and active > 0:
+		var pill_text := "%d %s" % [active, "helper" if active == 1 else "helpers"]
+		var text_w := mono.get_string_size(pill_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 32).x
+		var pill_w := text_w + 48.0
+		var pill_rect := Rect2(1784.0 - pill_w, 912.0, pill_w, 58.0)
+		draw_rect(pill_rect, PILL_BG, true)
+		draw_rect(pill_rect, Color(Board.MINT, 0.38), false, 2.0)
+		_line(pill_text, pill_rect.position.x, 952, pill_w, 32, Board.MINT, HORIZONTAL_ALIGNMENT_CENTER, mono)
+		var machine_right := pill_rect.position.x - 34.0
+		var machine_width := maxf(80.0, machine_right - 1080.0)
+		_line(machine, machine_right - machine_width, 954, machine_width, 38, INK_MUTED, HORIZONTAL_ALIGNMENT_RIGHT, sans)
+	else:
+		_line(machine, 1080, 954, 704, 38, INK_MUTED, HORIZONTAL_ALIGNMENT_RIGHT, sans)
