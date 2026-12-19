@@ -1,6 +1,8 @@
 shader_type spatial;
 render_mode cull_disabled, diffuse_burley;
 
+uniform bool low_detail = false;
+
 float grain(vec2 p) {
 	vec3 q = fract(p.xyx * vec3(.1031, .1030, .0973));
 	q += dot(q, q.yzx + 33.33);
@@ -56,10 +58,11 @@ void fragment() {
 		float midrib = line(UV.x, (broad ? .018 : .043) * (1.22 - t));
 		float y = (broad ? UV.y : 8. * t) - .12 * x * (1. - x);
 		float lateral = line(fract(y + .025 * age) - .5, .024 * (1. - x));
-		float net = line(fract(7. * y + .48 * age) - .5, .07);
+		float net = low_detail ? 0. : line(fract(7. * y + .48 * age) - .5, .07);
 		float veins = midrib + (.63 * lateral + .17 * net) * (1. - .8 * x);
 		float edge = smoothstep(.93, 1., x);
-		pigment *= .83 + .27 * age + .09 * edge + .09 * noise2d(UV * vec2(41., 12.));
+		float speckle = low_detail ? .5 : noise2d(UV * vec2(41., 12.));
+		pigment *= .83 + .27 * age + .09 * edge + .09 * speckle;
 		pigment += vec3(.21, .17, .042) * veins;
 		if (!FRONT_FACING) {
 			pigment = mix(pigment, vec3(.71, .75, .63), broad ? .17 : .4);
@@ -67,14 +70,16 @@ void fragment() {
 		rough = (broad ? .375 : .51) + .16 * age + .10 * veins;
 		relief = (broad ? .0011 : .00009) * (veins + .42 * age);
 	}
-	// Height derivatives in view space avoid an extra normal map and texture reads.
-	vec3 dx = dFdx(VERTEX);
-	vec3 dy = dFdy(VERTEX);
-	vec3 s = cross(dy, NORMAL);
-	vec3 r = cross(NORMAL, dx);
-	float det = dot(dx, s);
-	vec3 gradient = dFdx(relief) * s + dFdy(relief) * r;
-	NORMAL = normalize(NORMAL - sign(det) * gradient / max(abs(det), 1e-10));
+	if (!low_detail) {
+		// Height derivatives in view space avoid an extra normal map and texture reads.
+		vec3 dx = dFdx(VERTEX);
+		vec3 dy = dFdy(VERTEX);
+		vec3 s = cross(dy, NORMAL);
+		vec3 r = cross(NORMAL, dx);
+		float det = dot(dx, s);
+		vec3 gradient = dFdx(relief) * s + dFdy(relief) * r;
+		NORMAL = normalize(NORMAL - sign(det) * gradient / max(abs(det), 1e-10));
+	}
 	// MSAA can extrapolate pigment below zero at a leaf edge. NaNs spread through glow.
 	pigment = max(pigment, vec3(0.));
 	ALBEDO = OUTPUT_IS_SRGB ? pigment : pow(pigment, vec3(2.2));

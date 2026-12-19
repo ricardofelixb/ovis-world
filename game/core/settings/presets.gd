@@ -1,23 +1,29 @@
 extends RefCounted
 
+signal applied(preset: String)
+
 const ROWS := {
 	"low": {"msaa": Viewport.MSAA_2X, "atlas": 1024, "effects": false, "fog": 0.0,
-		"glow": false, "scale": 0.77, "mode": Viewport.SCALING_3D_MODE_FSR2,
+		"glow": false, "scale": 0.77, "mode": Viewport.SCALING_3D_MODE_FSR,
+		"lod_threshold": 3.0, "aniso": Viewport.ANISOTROPY_2X,
 		"shadow_q": RenderingServer.SHADOW_QUALITY_HARD, "ssr_steps": 16,
 		"ssao_q": RenderingServer.ENV_SSAO_QUALITY_VERY_LOW, "ssil_q": RenderingServer.ENV_SSIL_QUALITY_VERY_LOW,
 		"ss_blur": 1, "fog_size": 32, "fog_depth": 32, "fog_filter": false},
 	"medium": {"msaa": Viewport.MSAA_4X, "atlas": 2048, "effects": false, "fog": 0.005,
 		"glow": true, "scale": 1.0, "mode": Viewport.SCALING_3D_MODE_BILINEAR,
+		"lod_threshold": 1.0, "aniso": Viewport.ANISOTROPY_4X,
 		"shadow_q": RenderingServer.SHADOW_QUALITY_SOFT_LOW, "ssr_steps": 16,
 		"ssao_q": RenderingServer.ENV_SSAO_QUALITY_LOW, "ssil_q": RenderingServer.ENV_SSIL_QUALITY_VERY_LOW,
 		"ss_blur": 1, "fog_size": 32, "fog_depth": 32, "fog_filter": false},
 	"high": {"msaa": Viewport.MSAA_4X, "atlas": 2048, "effects": true, "fog": 0.01,
 		"glow": true, "scale": 1.0, "mode": Viewport.SCALING_3D_MODE_BILINEAR,
+		"lod_threshold": 1.0, "aniso": Viewport.ANISOTROPY_4X,
 		"shadow_q": RenderingServer.SHADOW_QUALITY_SOFT_LOW, "ssr_steps": 18,
 		"ssao_q": RenderingServer.ENV_SSAO_QUALITY_LOW, "ssil_q": RenderingServer.ENV_SSIL_QUALITY_VERY_LOW,
 		"ss_blur": 1, "fog_size": 32, "fog_depth": 32, "fog_filter": false},
 	"ultra": {"msaa": Viewport.MSAA_8X, "atlas": 4096, "effects": true, "fog": 0.02,
 		"glow": true, "scale": 1.0, "mode": Viewport.SCALING_3D_MODE_BILINEAR,
+		"lod_threshold": 1.0, "aniso": Viewport.ANISOTROPY_4X,
 		"shadow_q": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, "ssr_steps": 36,
 		"ssao_q": RenderingServer.ENV_SSAO_QUALITY_MEDIUM, "ssil_q": RenderingServer.ENV_SSIL_QUALITY_LOW,
 		"ss_blur": 2, "fog_size": 48, "fog_depth": 48, "fog_filter": true},
@@ -124,6 +130,9 @@ func apply(view: Viewport, room: Environment) -> void:
 	RenderingServer.environment_set_volumetric_fog_filter_active(fog_filter)
 	_apply_scaling_mode(view)
 	view.scaling_3d_scale = row.scale
+	view.mesh_lod_threshold = row.lod_threshold
+	var aniso: Viewport.AnisotropicFiltering = row.aniso
+	view.anisotropic_filtering_level = aniso
 	if room:
 		room.ssao_enabled = enabled("ssao")
 		room.ssil_enabled = enabled("ssil")
@@ -133,3 +142,4 @@ func apply(view: Viewport, room: Environment) -> void:
 		room.glow_enabled = enabled("glow")
 		room.volumetric_fog_enabled = row.fog > 0.0
 		room.volumetric_fog_density = row.fog
+	applied.emit(preset)

@@ -5,6 +5,7 @@ uniform sampler2D view_color : hint_screen_texture, repeat_disable, filter_linea
 uniform float rain;
 uniform float glint;
 uniform bool still;
+uniform bool low_detail = false;
 varying vec2 pane;
 varying flat float roof;
 
@@ -44,10 +45,13 @@ vec3 drops(vec2 p, float t, float moving) {
 void fragment() {
 	float t = still ? 0. : TIME;
 	vec2 p = pane * (1.-.35*roof);
-	vec3 lens = drops(p,t,0.) + drops(p*.55+2.,t,0.);
+	vec3 lens = drops(p,t,0.);
+	if (!low_detail) {
+		lens += drops(p*.55+2.,t,0.);
+	}
 	if (roof < .5) {
 		lens += drops(p,t,1.);
-		if (rain > .01) {
+		if (!low_detail && rain > .01) {
 			lens += drops(p*1.6+4., t*.76,1.) * rain;
 		}
 	}

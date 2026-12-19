@@ -2,11 +2,20 @@ extends "res://tests/case.gd"
 
 const Room := preload("res://worlds/meridian/meridian.tscn")
 const Desk := preload("res://worlds/meridian/desk/hero_desk.tscn")
+const SessionState := preload("res://core/session.gd")
+
+
+func _session() -> SessionState:
+	return (Engine.get_main_loop() as SceneTree).root.get_node("/root/Session") as SessionState
 
 
 func test_only_the_close_folio_uses_reading_resolution_and_reflections() -> void:
 	var view := SubViewport.new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	var session := _session()
+	var prev_preset := session.graphics.preset
+	session.graphics.select("high")
+	session.graphics.apply(view, null)
 	var camera := Camera3D.new()
 	view.add_child(camera)
 	var room := Room.instantiate()
@@ -65,6 +74,43 @@ func test_only_the_close_folio_uses_reading_resolution_and_reflections() -> void
 				check((desk.get_node("GlassProbe") as ReflectionProbe).visible, "Close glass")
 				check((desk.get_node("lamp/Bulb") as SpotLight3D).shadow_enabled, "Close shadows")
 		check(pixels <= 2 * 1920 * 1080 and probes == 1 and shadows == 1, "One hero at %s" % focused.get_parent().name)
+	session.graphics.select(prev_preset)
+	view.free()
+
+
+func test_low_preset_trims_meridian_shadows_probes_and_distant_detail() -> void:
+	var view := SubViewport.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	var session := _session()
+	var prev_preset := session.graphics.preset
+	session.graphics.select("low")
+	session.graphics.apply(view, null)
+	var camera := Camera3D.new()
+	view.add_child(camera)
+	var room := Room.instantiate()
+	var desk := Desk.instantiate() as Node3D
+	room.get_node("desk_slot_reading_room").add_child(desk)
+	view.add_child(room)
+	camera.make_current()
+	camera.global_transform = (desk.get_node("focus_camera") as Camera3D).global_transform
+	desk.call("_process", 0.0)
+	var card := desk.get_node("Terminal") as SubViewport
+	check(card.size == Vector2i(1920, 1080), "Low still uses full reading resolution at the close desk")
+	check(not (desk.get_node("GlassProbe") as ReflectionProbe).visible, "Low skips per-desk GlassProbe cubemap")
+	check(not (desk.get_node("lamp/Bulb") as SpotLight3D).shadow_enabled, "Low skips per-desk close Bulb shadow")
+	check((room.get_node("Lighting/Moon") as SpotLight3D).shadow_enabled, "Low keeps Moon hero shadow")
+	check((room.get_node("Lighting/Pendant") as SpotLight3D).shadow_enabled, "Low keeps Pendant hero shadow")
+	check(not (room.get_node("Lighting/Lounge") as OmniLight3D).shadow_enabled, "Low drops secondary Lounge shadow")
+	check(not (room.get_node("Lighting/Bay") as OmniLight3D).shadow_enabled, "Low drops secondary Bay shadow")
+	for child in room.get_node("District").get_children():
+		if child is MultiMeshInstance3D and String(child.name).begins_with("Promenades_"):
+			check(not (child as Node3D).visible, "Low hides street-level promenade trees")
+	session.graphics.select("high")
+	session.graphics.apply(view, null)
+	check((desk.get_node("GlassProbe") as ReflectionProbe).visible, "Switching back to High restores GlassProbe")
+	check((desk.get_node("lamp/Bulb") as SpotLight3D).shadow_enabled, "Switching back to High restores Bulb shadow")
+	check((room.get_node("Lighting/Lounge") as OmniLight3D).shadow_enabled, "Switching back to High restores Lounge shadow")
+	session.graphics.select(prev_preset)
 	view.free()
 
 

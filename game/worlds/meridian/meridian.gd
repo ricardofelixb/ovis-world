@@ -2,9 +2,15 @@ extends Node3D
 
 const Floor := preload("floor.gd")
 const District = preload("res://decor/district/district.gd")
+const SessionState = preload("res://core/session.gd")
+const BOTANY_MATERIAL := preload("res://decor/botany/botany.tres")
+const LOW_NO_SHADOW_LIGHTS: Array[StringName] = [&"Lounge", &"Conversation", &"Bay", &"Rack"]
+const FAR_FILL_LIGHTS: Array[StringName] = [&"North", &"Library", &"Threshold", &"Stacks", &"LibraryAisle", &"LibraryEntry", &"Gallery"]
 
 @onready var district := $District as District
 var _slots: Array[Marker3D] = []
+var _secondary_pendants: Array[SpotLight3D] = []
+var _session: SessionState
 
 
 # The loader validates and mounts before the world enters the tree.
@@ -34,10 +40,37 @@ func _ready() -> void:
 			light.light_energy = 5.0
 			light.distance_fade_begin = 13.0
 			$Lighting.add_child(light)
+			_secondary_pendants.append(light)
 		# Align the status halo with the bar fixture tiled at this station.
 		light.rotation_degrees.y = station.y
 		_slots[i].set_meta(&"pendant", light)
+	_session = get_node_or_null("/root/Session") as SessionState
+	if _session:
+		_session.graphics.applied.connect(_apply_graphics)
+		_apply_graphics(_session.graphics.preset)
 	set_time_weather(23.0, &"clear")
+
+
+func _apply_graphics(preset: String) -> void:
+	var low := preset == "low"
+	district.set_low_detail(low)
+	BOTANY_MATERIAL.set_shader_parameter(&"low_detail", low)
+	for light_name: StringName in LOW_NO_SHADOW_LIGHTS:
+		var light := $Lighting.get_node_or_null(NodePath(light_name)) as Light3D
+		if light:
+			light.shadow_enabled = not low
+	for light_name: StringName in FAR_FILL_LIGHTS:
+		var light := $Lighting.get_node_or_null(NodePath(light_name)) as Light3D
+		if light:
+			light.distance_fade_begin = 12.0 if low else 18.0
+	for pendant: SpotLight3D in _secondary_pendants:
+		pendant.distance_fade_begin = 9.0 if low else 13.0
+
+
+func _exit_tree() -> void:
+	if _session and _session.graphics.applied.is_connected(_apply_graphics):
+		_session.graphics.applied.disconnect(_apply_graphics)
+	BOTANY_MATERIAL.set_shader_parameter(&"low_detail", false)
 
 
 func set_time_weather(hour: float, weather: StringName) -> void:
