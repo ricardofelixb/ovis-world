@@ -1,0 +1,49 @@
+name: Bug report
+description: Something in Ovis World breaks or behaves wrong.
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what you saw instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Sit at a desk with a Codex agent
+        2. Hold Ctrl+Shift+Space
+        3. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Ovis World version
+      description: Run `ovis-world --version`, or give the commit if you built from source.
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Linux
+        - macOS
+        - Windows
+    validations:
+      required: true
+  - type: input
+    id: ovis
+    attributes:
+      label: Ovis host version and agent harness
+      placeholder: Ovis 1.0.0, Claude Code
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs and screenshots
+      description: Remove tokens, host URLs and anything private before you paste.
+      render: text

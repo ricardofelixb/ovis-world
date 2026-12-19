@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Security vulnerability
+    url: https://github.com/ricardofelixb/ovis-world/security/advisories/new
+    about: Report it privately. Don't open a public issue.
+  - name: Ovis SDK or host bug
+    url: https://github.com/devswha/ovis/issues
+    about: Problems in Ovis itself belong in the Ovis repository.
