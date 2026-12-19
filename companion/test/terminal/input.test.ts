@@ -506,6 +506,90 @@ test("mid-handshake session-changed switching the pane blocks stale overlapped v
   expect(h.states.at(-1)).toMatchObject({ ready: false, input_id: "", message: "Session changed" });
 });
 
+test("begin verifies identity during the observe handshake so input-ready grants and resizes without another round-trip", async () => {
+  await using h = await setup({ manual: true, geometry: { cols: 80, rows: 24 } });
+  const healthChecks = () => h.log.requests.filter(r => r.startsWith("GET /api/health")).length;
+  await until(() => h.roles().length === 1);
+  h.begin();
+  h.resize(132, 42);
+  await until(() => healthChecks() === 1);
+  expect(h.log.frames.some(f => f.type === "pty-ack")).toBeFalse();
+  await Bun.sleep(30);
+
+  h.emit({ type: "role-ack", mode: "observe" });
+  await until(() => h.log.frames.some(f => f.type === "pty-ack"));
+  h.emit({ type: "input-ready", pane_id });
+  await until(() => h.roles().length === 2);
+  h.emit({ type: "role-ack", mode: "interact" });
+  await until(() => h.log.frames.some(f => f.type === "attach" && f.keep_size === true));
+  expect(h.id()).toBeUndefined();
+  expect(h.log.frames.some(f => f.type === "resize")).toBeFalse();
+  h.emit({ type: "input-ready", pane_id });
+  await until(() => !!h.id());
+  expect(h.log.frames.filter(f => f.type === "resize")).toEqual([{ type: "resize", pane_id, cols: 132, rows: 42 }]);
+  expect(healthChecks()).toBe(1);
+});
+
+test("session-changed during the observe handshake discards the early verification before any grant", async () => {
+  const first = { pane: pane_id, conversation: "orbit", confirmed: true, status: "idle" as const };
+  const other = { pane: "p2", conversation: "side", confirmed: true, status: "working" as const };
+  let hold: PromiseWithResolvers<void> | undefined, held = false;
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (hold && url.pathname === "/api/health") {
+      held = true;
+      await hold.promise;
+    }
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  const healthChecks = (h: { log: { requests: string[] } }) => h.log.requests.filter(r => r.startsWith("GET /api/health")).length;
+  const handshake = async (h: Awaited<ReturnType<typeof setup>>) => {
+    h.emit({ type: "role-ack", mode: "observe" });
+    await until(() => h.log.frames.some(f => f.type === "pty-ack"));
+    h.emit({ type: "input-ready", pane_id });
+    await until(() => h.roles().length === 2);
+    h.emit({ type: "role-ack", mode: "interact" });
+    await until(() => h.log.frames.some(f => f.type === "attach" && f.keep_size === true));
+    h.emit({ type: "input-ready", pane_id });
+  };
+
+  {
+    await using h = await setup({ manual: true, fetchImpl, steps: [
+      { at_ms: 0, roster: [first] },
+      { at_ms: 1, roster: [first, other] },
+    ] });
+    h.begin();
+    await until(() => healthChecks(h) === 1);
+    await Bun.sleep(20);
+    hold = Promise.withResolvers();
+    h.advance(1);
+    await until(() => held);
+    await handshake(h);
+    await Bun.sleep(25);
+    expect(h.id()).toBeUndefined();
+    hold.resolve();
+    hold = undefined;
+    await until(() => !!h.id());
+  }
+
+  await using h = await setup({ manual: true, steps: [
+    { at_ms: 0, roster: [first] },
+    { at_ms: 1, roster: [{ ...first, conversation: "replacement" }] },
+  ] });
+  h.begin();
+  await until(() => healthChecks(h) === 1);
+  await Bun.sleep(20);
+  h.advance(1);
+  await until(() => h.states.length > 0);
+  expect(h.states.at(-1)).toMatchObject({ ready: false, input_id: "", message: "Session changed" });
+  h.emit({ type: "role-ack", mode: "observe" });
+  await until(() => h.log.frames.some(f => f.type === "pty-ack"));
+  h.emit({ type: "input-ready", pane_id });
+  await Bun.sleep(25);
+  expect(h.id()).toBeUndefined();
+  expect(h.roles()).toEqual(["observe"]);
+});
+
 test("terminal.wheel encodes mouse wheel when granted, falls back on normal screen, and blocks unauthorized writes", async () => {
   await using h = await setup();
   await until(() => h.log.frames.some(f => f.type === "pty-ack"));

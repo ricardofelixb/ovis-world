@@ -77,7 +77,7 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     if (!supportsInput()) return lose();
     phase = "request";
     if (!send({ type: "role", mode: "interact" })) return lose();
-    void check(owner.signal);
+    if (!checking && !verified) void check(owner.signal);
   }
   function begin() {
     if (seated) return;
@@ -85,6 +85,8 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     if (disconnected || (phase !== "observe" && phase !== "release")) return state("", "Terminal input unavailable");
     owner = new AbortController();
     timer = setTimeout(lose, 8000);
+    // Verify over HTTP while the socket finishes its observe and interact handshake.
+    void check(owner.signal);
     promote();
   }
 
@@ -118,7 +120,7 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     }
   }
   function grant() {
-    if (!owner || phase !== "check" || checking || dirty || !verified) return;
+    if (!owner || phase !== "check" || checking || dirty || !verified || !painted) return;
     clearTimeout(timer);
     phase = "ready";
     occupant = verified;
@@ -173,7 +175,7 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
       return lose("Session changed");
     }
     if (f.type === "session-changed") {
-      if (owner && phase !== "observe" && phase !== "release") void check(owner.signal);
+      if (owner) void check(owner.signal);
       return;
     }
     if (f.type === "role-ack") {

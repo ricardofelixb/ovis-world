@@ -314,6 +314,66 @@ test("split synchronized-output live redraw after replay dump flushes cleanly on
   }
 });
 
+test("a synchronized post-resize redraw flushes when its block closes; streaming and replay-only blocks still settle", async () => {
+  const resized = async (body: (screen: TerminalScreen, frames: ScreenFrame[]) => Promise<void>) => {
+    const frames: ScreenFrame[] = [];
+    const screen = new TerminalScreen("desk", m => frames.push(m));
+    try {
+      screen.geometry(80, 24);
+      screen.parse("narrow prompt");
+      await Bun.sleep(55);
+      frames.length = 0;
+      screen.geometry(160, 48);
+      await Bun.sleep(5);
+      screen.parse("\x1b[2J\x1b[H" + "S".repeat(75), true);
+      await Bun.sleep(5);
+      await body(screen, frames);
+    } finally {
+      screen.clear();
+    }
+  };
+  const row0 = (frames: ScreenFrame[]) => {
+    const grid = frames[0];
+    assert(grid?.type === "desk.terminal.grid");
+    expect([grid.cols, grid.rows]).toEqual([160, 48]);
+    return decodeRow(160, grid.runs[0]!).map(c => c.text || " ").join("").trimEnd();
+  };
+
+  for (const chunks of [
+    ["\x1b[?2026h\x1b[2J\x1b[H" + "Z".repeat(150) + "\x1b[?2026l"],
+    ["\x1b[?2026h\x1b[2J\x1b[H" + "Z".repeat(150), "\x1b[?2026l"],
+  ]) {
+    await resized(async (screen, frames) => {
+      for (const chunk of chunks.slice(0, -1)) {
+        screen.parse(chunk);
+        await Bun.sleep(20);
+        expect(frames).toBeEmpty();
+      }
+      screen.parse(chunks.at(-1)!);
+      await Bun.sleep(15);
+      expect(frames).toHaveLength(1);
+      expect(row0(frames)).toBe("Z".repeat(150));
+    });
+  }
+
+  // A synchronized block that only erases or rewrites unchanged text keeps holding.
+  await resized(async (screen, frames) => {
+    screen.parse("\x1b[?2026h\x1b[1;1H" + "S".repeat(75) + "\x1b[2;1H\x1b[K\x1b[?2026l");
+    await Bun.sleep(110);
+    expect(frames).toBeEmpty();
+  });
+
+  // Streaming live redraws without synchronized output still wait for the settle window.
+  await resized(async (screen, frames) => {
+    screen.parse("\x1b[2J\x1b[H" + "L".repeat(150));
+    await Bun.sleep(15);
+    expect(frames).toBeEmpty();
+    await Bun.sleep(60);
+    expect(frames).toHaveLength(1);
+    expect(row0(frames)).toBe("L".repeat(150));
+  });
+});
+
 test("a geometry frame can change fixed sizing without changing dimensions", async () => {
   const frames: ScreenFrame[] = [];
   const screen = new TerminalScreen("desk", m => frames.push(m));

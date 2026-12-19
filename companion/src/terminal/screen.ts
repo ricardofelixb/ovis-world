@@ -327,6 +327,8 @@ export class TerminalScreen {
   private resizeDeadline = 0;
   private resizeSawLive = false;
   private resizePendingPaint = false;
+  // The pending paint landed inside a synchronized-output block, so its close marks the frame complete.
+  private resizePaintInSync = false;
   private vtState: VtState = "ground";
   private csiNumeric = false;
   private csiSgr = false;
@@ -507,8 +509,12 @@ export class TerminalScreen {
     let lastNonSpaceEnd = 0;
     let paintMaxCols = 0;
     let pendingSpaces = 0;
-    const finishEarly = (writeFrom: number, vtFrom: number) => {
+    const painted = () => {
       this.resizePendingPaint = true;
+      this.resizePaintInSync = engine.syncOutput();
+    };
+    const finishEarly = (writeFrom: number, vtFrom: number) => {
+      painted();
       for (let j = vtFrom; j < data.length; j++) this.stepVt(data.charCodeAt(j));
       if (writeFrom < data.length) engine.write(this.encoder.encode(data.slice(writeFrom)));
     };
@@ -568,9 +574,7 @@ export class TerminalScreen {
       }
     }
     if (inPaint) {
-      if (this.writePaintSegment(data.slice(paintStart, lastNonSpaceEnd), paintMaxCols)) {
-        this.resizePendingPaint = true;
-      }
+      if (this.writePaintSegment(data.slice(paintStart, lastNonSpaceEnd), paintMaxCols)) painted();
       if (lastNonSpaceEnd < data.length) engine.write(this.encoder.encode(data.slice(lastNonSpaceEnd)));
     } else if (ctrlStart < data.length) {
       engine.write(this.encoder.encode(data.slice(ctrlStart)));
@@ -592,7 +596,13 @@ export class TerminalScreen {
     }
     if (this.full && this.resizeDeadline > 0 && !replay) {
       const livePaint = this.resizeSawLive || (this.resizePendingPaint && !engine.syncOutput());
-      if (livePaint) {
+      if (this.resizePendingPaint && this.resizePaintInSync && !engine.syncOutput()) {
+        this.resizePendingPaint = false;
+        this.resizeSawLive = true;
+        this.next = performance.now();
+        clearTimeout(this.timer);
+        this.timer = undefined;
+      } else if (livePaint) {
         this.resizePendingPaint = false;
         const settled = Math.min(Math.max(performance.now() + RESIZE_SETTLE_MS, this.resizeFloor), this.resizeDeadline);
         if (!this.resizeSawLive || settled > this.next) {
