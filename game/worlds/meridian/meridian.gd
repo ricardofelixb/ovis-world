@@ -26,6 +26,10 @@ func _init() -> void:
 
 
 func _ready() -> void:
+	# The baked probe bounds only span the central studio (~[-12, 12] on X),
+	# so looking outward from the east or west wings would frustum-cull NightGI
+	# and drop the room lightmap to raw ambient light.
+	RenderingServer.instance_set_ignore_culling(($NightGI as LightmapGI).get_instance(), true)
 	# The reading bay has the original key light. Other pendants use a short,
 	# shadowless pool; the desk lamps supply contact shadows up close.
 	var key := $Lighting/Pendant as SpotLight3D
