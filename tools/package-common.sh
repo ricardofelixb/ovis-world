@@ -25,6 +25,14 @@ package_start() {
     # Use the same commit for both binaries, the pins and the release metadata.
     git -c filter.lfs.process='git-lfs filter-process' -c filter.lfs.required=true archive "$revision" \
         game assets companion tools/{godot.sh,fetch-ovis.sh,pins} "$3" | tar -xf - -C "$src"
+    if [[ ${RELEASE_LABEL:-} =~ ^v([0-9]+\.[0-9]+\.[0-9]+)$ ]]; then
+        expected=${BASH_REMATCH[1]}
+        embedded=$(sed -nE 's/^const VERSION := "([^"]+)".*$/\1/p' "$src/game/core/settings/updates.gd" | head -n1)
+        if [[ $embedded != "$expected" ]]; then
+            echo "Embedded game version ($embedded) does not match RELEASE_LABEL ($RELEASE_LABEL)." >&2
+            exit 1
+        fi
+    fi
     # A skipped smudge would otherwise quietly export pointer text instead of art.
     git lfs ls-files -l -I 'game/**,assets/**,companion/**' "$revision" |
         while read -r hash _ file; do

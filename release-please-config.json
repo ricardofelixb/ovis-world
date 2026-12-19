@@ -14,6 +14,13 @@
     { "type": "refactor", "section": "Refactoring" }
   ],
   "packages": {
-    ".": {}
+    ".": {
+      "extra-files": [
+        {
+          "type": "generic",
+          "path": "game/core/settings/updates.gd"
+        }
+      ]
+    }
   }
 }
