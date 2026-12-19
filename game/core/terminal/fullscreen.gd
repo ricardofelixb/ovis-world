@@ -103,17 +103,20 @@ func _requested_pitch(area: Vector2) -> float:
 	return fit_cell_width(area, _requested_grid)
 
 
-func _adopted_requested_grid(area: Vector2) -> bool:
-	return _view and _view.grid_size == _requested_grid and _requested_pitch(area) >= MIN_FIT_CELL_WIDTH
+func _can_auto_fit(area: Vector2, pitch: float) -> bool:
+	if pitch > 0.0:
+		# Keep the exact fit for a matching grid rather than rounding its span down.
+		return _view.grid_size == _requested_grid and pitch >= MIN_FIT_CELL_WIDTH
+	return _auto_fit_unrequested_grid(area)
 
 
-func _can_auto_fit(area: Vector2) -> bool:
-	return _adopted_requested_grid(area)
+func _auto_fit_unrequested_grid(_area: Vector2) -> bool:
+	return false
 
 
 func fit() -> void:
 	var area := content_area()
-	if _can_auto_fit(area) and _zoom == 0 and not _fit:
+	if _zoom == 0 and not _fit and _can_auto_fit(area, _requested_pitch(area)):
 		_unfit = not _unfit
 		_overlay.following = true
 		refresh()
@@ -259,8 +262,7 @@ func _layout_overlay() -> void:
 	var use_fit := _fit
 	if _zoom == 0 and not _fit and not _unfit:
 		pitch = _requested_pitch(area)
-		# Keep the exact fit for a matching grid rather than rounding its span down.
-		use_fit = _adopted_requested_grid(area) if pitch > 0.0 else _can_auto_fit(area)
+		use_fit = _can_auto_fit(area, pitch)
 		if pitch > 0.0:
 			pitch = maxf(MIN_FIT_CELL_WIDTH, pitch)
 	cell_width = layout_crop(_view, _overlay, area, use_fit, _zoom, pitch)

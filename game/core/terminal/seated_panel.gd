@@ -244,9 +244,7 @@ func content_area() -> Vector2:
 	return _inner_rect(target_rect()).size
 
 
-func _can_auto_fit(area: Vector2) -> bool:
-	if _adopted_requested_grid(area):
-		return true
+func _auto_fit_unrequested_grid(area: Vector2) -> bool:
 	if not _view or _view.grid_size == Vector2i.ZERO or area.x <= 0.0 or area.y <= 0.0:
 		return false
 	var grid := _view.grid_size
