@@ -199,3 +199,95 @@ test("a 2 MB/s burst skips blocked pictures but never drops bytes or exceeds 30 
   await Bun.sleep(55);
   expect(times.length).toBe(count);
 });
+
+test("extracts OSC 8 and plain-text URLs with punctuation trimming, precedence, and scheme filtering", async () => {
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("desk", m => frames.push(m));
+  screen.geometry(80, 6);
+  // Row 0: plain-text URLs with trailing punctuation and balanced parens
+  screen.parse("See (https://en.wikipedia.org/wiki/Rust_(lang)), http://localhost:3000/a.\r\n");
+  // Row 1: OSC 8 hyperlink with custom label + OSC 8 taking precedence over plain-text URL
+  screen.parse("\x1b]8;;https://docs.example/guide\x1b\\Guide\x1b]8;;\x1b\\ \x1b]8;;https://real.example\x1b\\https://shown.example\x1b]8;;\x1b\\\r\n");
+  // Row 2: unsafe OSC 8 schemes and overly long URL rejected
+  const tooLong = `https://example.com/${"x".repeat(2040)}`;
+  screen.parse(
+    "\x1b]8;;javascript:alert(1)\x1b\\js\x1b]8;;\x1b\\ " +
+    "\x1b]8;;file:///etc/passwd\x1b\\file\x1b]8;;\x1b\\ " +
+    "\x1b]8;;data:text/html,hi\x1b\\data\x1b]8;;\x1b\\ " +
+    `\x1b]8;;${tooLong}\x1b\\long\x1b]8;;\x1b\\\r\n`,
+  );
+  // Row 3: plain text without links
+  screen.parse("plain text only");
+  await Bun.sleep(60);
+
+  const grid = frames[0];
+  assert(grid?.type === "desk.terminal.grid");
+  expect(grid.links).toBeDefined();
+  expect(grid.links![0]).toEqual([
+    [5, 46, "https://en.wikipedia.org/wiki/Rust_(lang)"],
+    [49, 72, "http://localhost:3000/a"],
+  ]);
+  expect(grid.links![1]).toEqual([
+    [0, 5, "https://docs.example/guide"],
+    [6, 27, "https://real.example"],
+  ]);
+  expect(grid.links![2]).toEqual([]);
+  expect(grid.links![3]).toEqual([]);
+
+  // Clear links on a grid without any links -> grid.links omitted for compactness.
+  screen.geometry(40, 4);
+  screen.parse("\x1b[2J\x1b[Hno links here");
+  await Bun.sleep(60);
+  const compact = frames.at(-1);
+  assert(compact?.type === "desk.terminal.grid");
+  expect(compact.links).toBeUndefined();
+  screen.clear();
+});
+
+test("extracts soft-wrapped URLs across rows, respects scrolled viewportTop, and patches link-only changes", async () => {
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("desk", m => frames.push(m));
+  screen.geometry(20, 4);
+  // Write a soft-wrapped URL spanning rows 0 and 1 (length 31 -> cols 4..20 on row 0, 0..15 on row 1)
+  const wrapped = "https://example.com/long/path/1";
+  screen.parse(`Go: ${wrapped}.`);
+  await Bun.sleep(60);
+
+  const grid = frames[0];
+  assert(grid?.type === "desk.terminal.grid");
+  expect(grid.links?.[0]).toEqual([[4, 20, wrapped]]);
+  expect(grid.links?.[1]).toEqual([[0, 15, wrapped]]);
+
+  // Link-only metadata change on row 2: write plain text first, then rewrite same text with OSC 8 link, then remove link.
+  screen.parse("\x1b[3;1HClick");
+  await Bun.sleep(55);
+  const beforeCount = frames.length;
+  screen.parse("\x1b[3;1H\x1b]8;;https://patched.example\x1b\\Click\x1b]8;;\x1b\\");
+  await Bun.sleep(55);
+  expect(frames.length).toBeGreaterThan(beforeCount);
+  const addPatch = frames.at(-1);
+  assert(addPatch?.type === "desk.terminal.rows");
+  const row2Add = addPatch.rows.find(r => r.index === 2);
+  expect(row2Add?.links).toEqual([[0, 5, "https://patched.example"]]);
+
+  const removeCount = frames.length;
+  screen.parse("\x1b[3;1HClick");
+  await Bun.sleep(55);
+  expect(frames.length).toBeGreaterThan(removeCount);
+  const remPatch = frames.at(-1);
+  assert(remPatch?.type === "desk.terminal.rows");
+  const row2Rem = remPatch.rows.find(r => r.index === 2);
+  expect(row2Rem).toBeDefined();
+  expect(row2Rem?.links).toBeUndefined();
+
+  // Push wrapped URL into scrollback, then scroll back up to verify viewportTop mapping.
+  screen.parse("\x1b[4;1H\r\nline4\r\nline5\r\nline6\r\nline7");
+  await Bun.sleep(55);
+  screen.scroll(99);
+  await Bun.sleep(55);
+  const scrolled = frames.at(-1);
+  assert(scrolled?.type === "desk.terminal.rows");
+  expect(scrolled.rows.find(r => r.index === 0)?.links).toEqual([[4, 20, wrapped]]);
+  expect(scrolled.rows.find(r => r.index === 1)?.links).toEqual([[0, 15, wrapped]]);
+  screen.clear();
+});
