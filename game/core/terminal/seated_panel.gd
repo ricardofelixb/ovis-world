@@ -13,7 +13,8 @@ const DISMISS_INSET := 5.0
 const OPEN_SECONDS := 0.16
 const FOLD_SECONDS := 0.14
 const REDUCED_SECONDS := 0.07
-const RESIZE_HOLD_SECONDS := 1.5
+const RESIZE_HOLD_SECONDS := 2.0
+const RESIZE_HANDSHAKE_HOLD_SECONDS := 5.0
 const SCRIM_ALPHA := 0.78
 const FALLBACK_SCALE := 0.92
 const SCRIM_COLOR := Color(0.01, 0.03, 0.05, 1.0)
@@ -44,6 +45,7 @@ var _last_monitor_rect := Rect2()
 var _scrim_alpha := 0.0
 var _panel_alpha := 0.0
 var _resize_hold_active := false
+var _resize_pending_grant := false
 var _resize_hold_elapsed := 0.0
 var _fold_snapshot: ImageTexture
 var _fold_paper := View.PAPER
@@ -67,6 +69,29 @@ func is_folding() -> bool:
 	return _state == State.FOLDING
 
 
+func _resize_hold_limit() -> float:
+	return RESIZE_HANDSHAKE_HOLD_SECONDS if _resize_pending_grant else RESIZE_HOLD_SECONDS
+
+
+func set_resize_pending_grant(pending: bool) -> void:
+	if _resize_pending_grant == pending:
+		return
+	_resize_pending_grant = pending
+	if pending:
+		if is_active() and _view and not _view.grid_fixed \
+				and (_requested_grid == Vector2i.ZERO or _view.grid_size != _requested_grid):
+			_resize_hold_active = true
+			_resize_hold_elapsed = 0.0
+	else:
+		# Start the post-dispatch resize hold once companion grants input and sends resize to host.
+		_resize_hold_elapsed = 0.0
+		if _resize_hold_active and _view \
+				and (_view.grid_fixed or (_requested_grid != Vector2i.ZERO and _view.grid_size == _requested_grid)):
+			_resize_hold_active = false
+	if visible:
+		queue_redraw()
+
+
 func is_awaiting_resize() -> bool:
 	if not _resize_hold_active or not _view or _requested_grid == Vector2i.ZERO:
 		return false
@@ -74,7 +99,7 @@ func is_awaiting_resize() -> bool:
 		return false
 	if _view.grid_size == _requested_grid:
 		return false
-	return _resize_hold_elapsed < RESIZE_HOLD_SECONDS
+	return _resize_hold_elapsed < _resize_hold_limit()
 
 
 func current_rect() -> Rect2:
@@ -184,6 +209,7 @@ func open_from_monitor(reduced_motion: bool) -> void:
 	_panel_alpha = 0.0
 	_scrim_alpha = 0.0
 	_resize_hold_active = true
+	_resize_pending_grant = false
 	_resize_hold_elapsed = 0.0
 	_state = State.OPENING
 	_sync_visibility()
@@ -229,6 +255,7 @@ func close() -> void:
 	_scrim_alpha = 0.0
 	_panel_alpha = 0.0
 	_resize_hold_active = false
+	_resize_pending_grant = false
 	_resize_hold_elapsed = 0.0
 
 
@@ -322,6 +349,7 @@ func refresh() -> void:
 		return
 	if _resize_hold_active and (_view.grid_fixed or (_requested_grid != Vector2i.ZERO and _view.grid_size == _requested_grid)):
 		_resize_hold_active = false
+		_resize_pending_grant = false
 	if _state == State.OPEN or (_state == State.OPENING and _reduced):
 		_current_rect = target_rect()
 	_layout_overlay()
@@ -340,8 +368,9 @@ func advance(delta: float) -> void:
 	var dt := maxf(delta, 0.0)
 	if is_awaiting_resize():
 		_resize_hold_elapsed += dt
-		if _resize_hold_elapsed >= RESIZE_HOLD_SECONDS:
+		if _resize_hold_elapsed >= _resize_hold_limit():
 			_resize_hold_active = false
+			_resize_pending_grant = false
 			if _has_pointer and visible:
 				track_hover(_pointer_pos)
 			queue_redraw()
@@ -367,6 +396,7 @@ func advance(delta: float) -> void:
 			_scrim_alpha = SCRIM_ALPHA
 			if _requested_grid == Vector2i.ZERO:
 				_resize_hold_active = false
+				_resize_pending_grant = false
 		queue_redraw()
 	else:
 		if _reduced:

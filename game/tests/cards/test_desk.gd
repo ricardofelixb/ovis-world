@@ -1195,12 +1195,21 @@ func test_seated_resize_signals_on_ready_font_change_and_viewport_resize() -> vo
 	desk.begin()
 	check(peer.frames.size() == 2 and str(peer.frames[0].type) == "terminal.begin"
 		and str(peer.frames[1].type) == "terminal.resize", "re-sit sends fresh terminal.resize immediately")
+	# Relayed hosts can take > 1.5 s for observe + verify before terminal.state grants resize;
+	# seated_panel must stay held across the handshake and get a fresh post-dispatch hold once ready arrives.
+	_dense_grid(200, 120, 1)
+	panel.advance(2.2)
+	check(panel.is_awaiting_resize(), "seated panel keeps narrow grid held while terminal.state grant is pending")
 	panel.size = Vector2(1920, 1080)
 	_ready_input("resize-lease-2")
 	var expected_1080 := panel.desired_grid(24)
 	check(peer.frames.size() == 3 and str(peer.frames[2].type) == "terminal.resize"
 		and str(peer.frames[2].cols) == str(expected_1080.x) and str(peer.frames[2].rows) == str(expected_1080.y),
 		"ready re-checks and sends updated size if panel changed during handshake: %s" % [peer.frames])
+	panel.advance(1.0)
+	check(panel.is_awaiting_resize(), "grant starts fresh post-dispatch hold for resize roundtrip")
+	_dense_grid(expected_1080.x, expected_1080.y, 2)
+	check(not panel.is_awaiting_resize(), "matching resized grid reveals immediately after grant")
 	session.free()
 	DirAccess.remove_absolute(cfg_path)
 
