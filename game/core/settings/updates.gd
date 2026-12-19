@@ -96,7 +96,7 @@ static func parse_latest_response(result: int, response_code: int, body: PackedB
 	var shown := current_norm if not current_norm.is_empty() else VERSION
 	return {
 		"status": "current",
-		"message": "Version " + shown + "   /   Up to date",
+		"message": "Up to date",
 		"version": shown,
 		"url": safe_url,
 	}

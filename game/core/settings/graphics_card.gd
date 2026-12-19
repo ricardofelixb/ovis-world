@@ -11,6 +11,7 @@ var _bindings: Dictionary[String, Button] = {}
 var _list := ScrollContainer.new()
 var _waiting := ""
 var _update_http: HTTPRequest
+var _update_version := Label.new()
 var _update_status := Label.new()
 var _update_check := Button.new()
 var _update_open := Button.new()
@@ -169,7 +170,9 @@ func _options(column: VBoxContainer) -> void:
 
 func _updates(column: VBoxContainer) -> void:
 	_section(column, "Updates")
-	_update_status.text = "Version " + Updates.VERSION
+	_update_version.text = "Version " + Updates.VERSION
+	column.add_child(_update_version)
+	_update_status.visible = false
 	_update_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	column.add_child(_update_status)
 	var actions := HBoxContainer.new()
@@ -190,6 +193,7 @@ func _start_update_check() -> void:
 	_checking_updates = true
 	_update_check.disabled = true
 	_update_check.text = "Checking…"
+	_update_status.visible = true
 	_update_status.modulate = Color.WHITE
 	_update_status.text = "Checking GitHub Releases…"
 	if request_latest.is_valid():
@@ -220,6 +224,7 @@ func _on_update_checked(result: int, response_code: int, body: PackedByteArray) 
 	var message: String = outcome.get("message", "Could not check for updates")
 	var url: String = outcome.get("url", Updates.RELEASES_URL)
 	_update_url = url
+	_update_status.visible = true
 	_update_status.text = message
 	if status == "available":
 		_update_status.modulate = UiTheme.BRASS
