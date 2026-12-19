@@ -169,6 +169,18 @@ function extractLogicalLineLinks(
     const url = sanitizeUrl(trimmed);
     if (!url) continue;
     const endIdx = startIdx + trimmed.length;
+    let overlapsOsc = false;
+    for (let i = startIdx; i < endIdx; i++) {
+      const r = charRow[i]!;
+      const c = charCol[i]!;
+      const w = charWidth[i]!;
+      const owned = oscOwned.get(r);
+      if (owned && (owned[c] || (w === 2 && c + 1 < cols && owned[c + 1]))) {
+        overlapsOsc = true;
+        break;
+      }
+    }
+    if (overlapsOsc) continue;
     let segRow = -1;
     let segStart = -1;
     let segEnd = -1;
@@ -184,11 +196,6 @@ function extractLogicalLineLinks(
       const r = charRow[i]!;
       const c = charCol[i]!;
       const w = charWidth[i]!;
-      const owned = oscOwned.get(r);
-      if (owned && (owned[c] || (w === 2 && c + 1 < cols && owned[c + 1]))) {
-        flushSeg();
-        continue;
-      }
       const nextEnd = Math.min(cols, c + w);
       if (segRow === r && c <= segEnd) {
         if (nextEnd > segEnd) segEnd = nextEnd;

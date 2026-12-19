@@ -208,10 +208,10 @@ test("extracts OSC 8 and plain-text URLs with punctuation trimming, precedence, 
   screen.parse("See (https://en.wikipedia.org/wiki/Rust_(lang)), http://localhost:3000/a.\r\n");
   // Row 1: OSC 8 hyperlink with custom label + OSC 8 taking precedence over plain-text URL
   screen.parse("\x1b]8;;https://docs.example/guide\x1b\\Guide\x1b]8;;\x1b\\ \x1b]8;;https://real.example\x1b\\https://shown.example\x1b]8;;\x1b\\\r\n");
-  // Row 2: unsafe OSC 8 schemes and overly long URL rejected
+  // Row 2: unsafe OSC 8 schemes and overly long URL rejected (even if visible text looks like a URL)
   const tooLong = `https://example.com/${"x".repeat(2040)}`;
   screen.parse(
-    "\x1b]8;;javascript:alert(1)\x1b\\js\x1b]8;;\x1b\\ " +
+    "\x1b]8;;javascript:alert(1)\x1b\\https://fake\x1b]8;;\x1b\\.example " +
     "\x1b]8;;file:///etc/passwd\x1b\\file\x1b]8;;\x1b\\ " +
     "\x1b]8;;data:text/html,hi\x1b\\data\x1b]8;;\x1b\\ " +
     `\x1b]8;;${tooLong}\x1b\\long\x1b]8;;\x1b\\\r\n`,
