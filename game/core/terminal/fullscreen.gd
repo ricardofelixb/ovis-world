@@ -29,6 +29,13 @@ var _pointer_pos := Vector2.ZERO
 var _cursor_is_hand := false
 
 
+func _init() -> void:
+	_pitch_timer.one_shot = true
+	_pitch_timer.wait_time = PENDING_PITCH_SECONDS
+	_pitch_timer.timeout.connect(_end_pending_pitch)
+	add_child(_pitch_timer)
+
+
 func setup(view: View, font_size: int) -> void:
 	_view = view
 	_footer = font_size * 2
@@ -36,10 +43,6 @@ func setup(view: View, font_size: int) -> void:
 	set_anchors_and_offsets_preset(PRESET_FULL_RECT)
 	resized.connect(refresh)
 	view.painted.connect(refresh)
-	_pitch_timer.one_shot = true
-	_pitch_timer.wait_time = PENDING_PITCH_SECONDS
-	_pitch_timer.timeout.connect(_end_pending_pitch)
-	add_child(_pitch_timer)
 	hide()
 
 
