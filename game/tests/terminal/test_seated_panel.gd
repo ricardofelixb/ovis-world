@@ -279,9 +279,11 @@ func test_monitor_obscured_blanks_surface_and_restores_live_or_idle() -> void:
 	var view: View = ctx.view
 	var surface: MeshInstance3D = ctx.surface
 	var idle := StandardMaterial3D.new()
+	var dummy := MeshInstance3D.new()
+	view.mount(dummy)
 	surface.material_override = idle
-	view.mount(MeshInstance3D.new()) # reset mount to capture idle
 	view.mount(surface)
+	dummy.free()
 
 	_dense_grid(view, 140, 50, 1)
 	var live := surface.material_override as StandardMaterial3D
@@ -393,6 +395,6 @@ func test_cell_at_maps_points_and_clamps_to_rendered_crop() -> void:
 	full.toggle()
 	var fmid := full.cell_at(Vector2(960, (1080 - 36) * 0.5))
 	check(fmid.x >= 48 and fmid.x <= 51 and fmid.y >= 18 and fmid.y <= 21, "fullscreen center maps to middle cell: %s" % fmid)
-	check(full.cell_at(Vector2(-10, -10)) == Vector2i(0, 0), "fullscreen top-left clamps to (0, 0)")
+	check(full.cell_at(Vector2(-10, -10)) == full.window.position, "fullscreen top-left clamps to crop origin")
 	check(full.cell_at(Vector2(5000, 5000)) == Vector2i(99, 39), "fullscreen bottom-right clamps cleanly")
 	holder.free()

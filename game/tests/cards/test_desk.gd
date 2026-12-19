@@ -542,11 +542,14 @@ func test_follow_keeps_output_and_detached_composer_together_on_helpers_and_lead
 	session.focus("lead")
 	grid.agent_key = "lead"
 	peer.receive(grid)
+	check(surface.material_override == split and view.monitor.footer_rows == 6,
+		"3D monitor samples the lead footer with the live caret")
 	_key(KEY_F11)
 	check(view.monitor.window == initial and screen.window == full, "show the same output on a lead without losing the composer")
-	check(surface.material_override == split and view.monitor.footer_rows == 6 and screen.footer_rows == 6,
-		"both views sample the lead footer with the live caret")
+	check(surface.material_override != split and view.monitor.footer_rows == 6 and screen.footer_rows == 6,
+		"F11 blanks 3D monitor while both views keep the lead footer crop")
 	_key(KEY_ESCAPE)
+	check(surface.material_override == split, "exiting F11 restores live split shader on 3D monitor")
 	_ctrl_wheel(true)
 	var zoomed := view.monitor.window
 	grid.seq = 5

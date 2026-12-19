@@ -2,14 +2,15 @@ extends "fullscreen.gd"
 
 enum State { CLOSED, OPENING, OPEN, FOLDING }
 
-const WIDTH_RATIO := 0.88
-const HEIGHT_RATIO := 0.86
+const WIDTH_RATIO := 0.94
+const HEIGHT_RATIO := 0.92
 const BEZEL := 12.0
 const OPEN_SECONDS := 0.30
 const FOLD_SECONDS := 0.26
 const REDUCED_SECONDS := 0.12
-const SCRIM_ALPHA := 0.42
+const SCRIM_ALPHA := 0.78
 const FALLBACK_SCALE := 0.92
+const MIN_FIT_CELL_WIDTH := 6.5
 const SCRIM_COLOR := Color(0.01, 0.03, 0.05, 1.0)
 const BORDER_COLOR := Color(0.76, 0.67, 0.54, 0.28)
 const DARK_BORDER := Color(0.08, 0.11, 0.15, 0.42)
@@ -18,6 +19,7 @@ const SHADOW_COLOR := Color(0.0, 0.0, 0.0, 0.52)
 var _frame := StyleBoxFlat.new()
 var _state := State.CLOSED
 var _yielded := false
+var _unfit := false
 var _reduced := false
 var _anim_time := 0.0
 var _anim_duration := 0.0
@@ -97,6 +99,7 @@ func open_from_monitor(reduced_motion: bool) -> void:
 	_fold_snapshot = null
 	_overlay = View.Crop.new()
 	_fit = false
+	_unfit = false
 	_zoom = 0
 	_suspended = false
 	_reduced = reduced_motion
@@ -148,6 +151,7 @@ func close() -> void:
 	_state = State.CLOSED
 	_yielded = false
 	_fit = false
+	_unfit = false
 	_zoom = 0
 	cell_width = 0.0
 	_anim_time = 0.0
@@ -186,6 +190,45 @@ func _sync_visibility() -> void:
 	visible = _state == State.FOLDING or (is_active() and not _suspended and not _yielded)
 
 
+func _can_auto_fit(area: Vector2) -> bool:
+	if not _view or _view.grid_size == Vector2i.ZERO or area.x <= 0.0 or area.y <= 0.0:
+		return false
+	var grid := _view.grid_size
+	var fit_cw := minf(area.x / (grid.x + 2), area.y / (grid.y * 2))
+	if fit_cw < MIN_FIT_CELL_WIDTH:
+		return false
+	var min_rows := mini(grid.y, View.MAX_FOOTER_ROWS + 1)
+	var columns := maxf(_view.framing_cols, ceilf(area.x * min_rows * 2 / area.y))
+	var std_cw := minf(area.x / columns, area.y / 2)
+	return floori(area.y / (std_cw * 2)) < grid.y
+
+
+func fit() -> void:
+	var area := _inner_rect(target_rect()).size
+	if _can_auto_fit(area) and _zoom == 0 and not _fit:
+		_unfit = not _unfit
+		_overlay.following = true
+		refresh()
+		return
+	_unfit = false
+	super.fit()
+
+
+func zoom(direction: int) -> void:
+	_unfit = false
+	super.zoom(direction)
+
+
+func cell_at(point: Vector2) -> Vector2i:
+	if not _view or not is_active():
+		return Vector2i.ZERO
+	var inner := _inner_rect(_current_rect if _current_rect.has_area() else target_rect())
+	var target_inner := _inner_rect(target_rect())
+	var scale := minf(inner.size.x / target_inner.size.x, inner.size.y / target_inner.size.y) \
+		if _state == State.OPENING and target_inner.has_area() else 1.0
+	return crop_cell_at(_view, _overlay, cell_width * scale, inner, point)
+
+
 func handle(event: InputEvent) -> bool:
 	return visible and is_active() and super.handle(event)
 
@@ -195,7 +238,9 @@ func refresh() -> void:
 		return
 	if _state == State.OPEN or (_state == State.OPENING and _reduced):
 		_current_rect = target_rect()
-	cell_width = layout_crop(_view, _overlay, _inner_rect(target_rect()).size, _fit, _zoom)
+	var area := _inner_rect(target_rect()).size
+	var use_fit := _fit or (_zoom == 0 and not _unfit and _can_auto_fit(area))
+	cell_width = layout_crop(_view, _overlay, area, use_fit, _zoom)
 	if visible:
 		queue_redraw()
 
