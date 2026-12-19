@@ -150,26 +150,14 @@ func _status_label() -> String:
 	return "Idle"
 
 
-func _dot_color() -> Color:
+func _accent_color(fallback: Color) -> Color:
 	if alert in ["APPROVAL PENDING", "NEEDS INPUT"] or status in ["BLOCKED", "FAILED"]:
 		return AMBER
 	if status == "WORKING":
 		return Board.MINT
 	if alert == "FINISHED" or status == "DONE":
 		return Board.GOLD
-	return INK_MUTED
-
-
-func _status_color(offline: bool) -> Color:
-	if offline:
-		return INK_MUTED
-	if alert in ["APPROVAL PENDING", "NEEDS INPUT"] or status in ["BLOCKED", "FAILED"]:
-		return AMBER
-	if status == "WORKING":
-		return Board.MINT
-	if alert == "FINISHED" or status == "DONE":
-		return Board.GOLD
-	return INK_SOFT
+	return fallback
 
 
 func _subtitle() -> String:
@@ -199,7 +187,7 @@ func _fit_text(font: Font, text: String, width: float, size: int) -> String:
 			hi = mid - 1
 	var cut := text.left(lo)
 	var boundary := cut.rfind(" ")
-	if boundary > lo / 2:
+	if boundary > floori(lo / 2.0):
 		cut = cut.left(boundary)
 	return cut.strip_edges() + "…" if lo > 0 else "…"
 
@@ -270,7 +258,7 @@ func _draw() -> void:
 
 	var offline := status in ["RECONNECTING", "AWAY"]
 	# Top bar: status indicator dot, clean agent name, quiet desk address + elapsed age.
-	draw_circle(Vector2(152, 144), 14.0, _dot_color(), true, -1.0, true)
+	draw_circle(Vector2(152, 144), 14.0, INK_MUTED if offline else _accent_color(INK_MUTED), true, -1.0, true)
 	_line(_display_name, 196, 164, 1040, 62, INK_SOFT if offline else INK, HORIZONTAL_ALIGNMENT_LEFT, sans)
 	var meta := "%s · %s" % [place, age] if not age.is_empty() else place
 	_line(meta, 1260, 158, 524, 38, INK_MUTED, HORIZONTAL_ALIGNMENT_RIGHT, mono)
@@ -280,7 +268,7 @@ func _draw() -> void:
 	var has_snippet := not snippet.is_empty()
 	var subtitle := "" if has_snippet else _subtitle()
 	var status_y := 454.0 if (has_snippet or not subtitle.is_empty()) else 556.0
-	_line(_status_label(), 136, status_y, 1648, 84, _status_color(offline), HORIZONTAL_ALIGNMENT_LEFT, sans)
+	_line(_status_label(), 136, status_y, 1648, 84, INK_MUTED if offline else _accent_color(INK_SOFT), HORIZONTAL_ALIGNMENT_LEFT, sans)
 	if has_snippet:
 		var lines := _wrap_lines(mono, snippet, 1648.0, 46, 2)
 		for i in lines.size():
