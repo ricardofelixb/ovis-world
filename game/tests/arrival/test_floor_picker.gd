@@ -198,6 +198,9 @@ func test_compact_idle_rows_and_mixed_height_scrolling_hit_test() -> void:
 	var idle_a := Picker.Floor.new("ricardos-mac-mini", PackedStringArray(["", "", ""]))
 	var idle_b := Picker.Floor.new("omarchybook", PackedStringArray(["", "", ""]))
 	var mixed: Array[Picker.Floor] = [vps1, vps2, omarchy, idle_a, idle_b]
+	check(Picker.active_rooms(vps1) == PackedStringArray(["ovis"]), "active_rooms omits empty slots")
+	check(Picker.active_rooms(omarchy) == PackedStringArray(["ovis-world", "orchestrator"]), "active_rooms preserves active order")
+	check(Picker.active_rooms(idle_a).is_empty(), "idle machine has no active workspaces")
 	picker.open(1, mixed, true)
 	check(picker._row(3).size.y < picker._row(0).size.y, "idle machine row collapses below active row")
 	check(picker._row(0).size.y < picker._row(2).size.y, "one-workspace row is shorter than two-workspace row")
