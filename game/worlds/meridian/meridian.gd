@@ -30,6 +30,7 @@ func _ready() -> void:
 			light = key.duplicate() as SpotLight3D
 			light.position = Vector3(station.x, key.position.y, station.z)
 			light.shadow_enabled = false
+			light.light_cull_mask = 3
 			light.light_energy = 5.0
 			light.distance_fade_begin = 13.0
 			$Lighting.add_child(light)

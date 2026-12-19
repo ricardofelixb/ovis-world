@@ -25,6 +25,7 @@ var _base: float
 var _color: Color
 var _bake: BakeMode
 var _halo: MeshInstance3D
+var _mascot_fill: SpotLight3D
 var _glow := StandardMaterial3D.new()
 
 
@@ -42,8 +43,24 @@ func _ready() -> void:
 	_halo.position.z = LIFT
 	_halo.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_halo.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-	# Internal, so pendant copies build their own halo.
+	# Internal, so pendant copies build their own halo (kept at child index 0).
 	add_child(_halo, false, INTERNAL_MODE_BACK)
+	# Keep shadow-casting pendants cached on layer 1; light animated layer-2 mascots
+	# with a shadowless twin so mascot motion never invalidates the room shadow map.
+	if shadow_enabled and light_cull_mask == 1:
+		_mascot_fill = SpotLight3D.new()
+		_mascot_fill.light_color = light_color
+		_mascot_fill.light_energy = light_energy
+		_mascot_fill.light_bake_mode = Light3D.BAKE_DYNAMIC
+		_mascot_fill.light_cull_mask = 2
+		_mascot_fill.spot_range = spot_range
+		_mascot_fill.spot_angle = spot_angle
+		_mascot_fill.spot_attenuation = spot_attenuation
+		_mascot_fill.shadow_enabled = false
+		_mascot_fill.distance_fade_enabled = distance_fade_enabled
+		_mascot_fill.distance_fade_begin = distance_fade_begin
+		_mascot_fill.distance_fade_length = distance_fade_length
+		add_child(_mascot_fill, false, INTERNAL_MODE_BACK)
 	show_status(tone, level)
 
 
@@ -58,6 +75,8 @@ func show_status(color: Color, strength: float) -> void:
 	light_bake_mode = BAKE_DYNAMIC if claimed else _bake
 	_halo.visible = claimed
 	_glow.emission = tone
+	if _mascot_fill:
+		_mascot_fill.light_color = light_color
 
 
 func release() -> void:
@@ -70,3 +89,6 @@ func _update_energy() -> void:
 	var claimed := tone.a > 0.0
 	light_energy = _base * (level * lerpf(DAY, 1.0, house) if claimed else house)
 	visible = claimed or house > 0.001
+	if _mascot_fill:
+		_mascot_fill.light_energy = light_energy
+		_mascot_fill.visible = visible

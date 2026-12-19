@@ -75,8 +75,14 @@ func _ready() -> void:
 			part.reparent(get_node(socket), false)
 			(part as Node3D).transform = Transform3D.IDENTITY
 	# Only one LOD per desk piece casts shadows; duplicate LODs multiply shadow draw calls.
+	# The moving brass status pennant and flat nameplate never cast room shadows so
+	# status changes do not invalidate cached shadow maps across the studio.
 	for piece: String in lod_pieces:
 		var group: Array = lod_pieces[piece]
+		if piece == "SM_Pennant" or piece == "SM_Plate":
+			for item: MeshInstance3D in group:
+				item.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			continue
 		if group.size() <= 1:
 			continue
 		var caster: MeshInstance3D = null

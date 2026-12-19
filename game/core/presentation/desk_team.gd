@@ -102,19 +102,30 @@ func _placard(floor_number: int, desk_number: int, lead: Dictionary, stale: bool
 	_inscribe(_name, "Vacant" if vacant else label, .00036, dim)
 	_inscribe(_detail, address if vacant else address + "    ·    " + word, .00027, dim)
 	var tint := Color("ff973e") if asking else Color("64dbc2") if status == "WORKING" else Color("ffe1a5")
+	var next_albedo := Color("344549") if dim else tint
+	var next_energy := 0.0 if dim else 1.8 if asking else .48
 	for lens in _lenses:
-		lens.albedo_color = Color("344549") if dim else tint
-		lens.emission = tint
-		lens.emission_energy_multiplier = 0.0 if dim else 1.8 if asking else .48
+		if lens.albedo_color != next_albedo:
+			lens.albedo_color = next_albedo
+		if lens.emission != tint:
+			lens.emission = tint
+		if not is_equal_approx(lens.emission_energy_multiplier, next_energy):
+			lens.emission_energy_multiplier = next_energy
 
 
 static func _inscribe(line: Label3D, text: String, size: float, dim: bool) -> void:
-	line.modulate.a = .5 if dim else 1.0
+	var alpha := .5 if dim else 1.0
+	if not is_equal_approx(line.modulate.a, alpha):
+		line.modulate.a = alpha
 	fit_inscription(line, text, size, .195)
 
 
 # Keep the frame and child labels at their original physical size.
 static func fit_inscription(line: Label3D, text: String, size: float, span: float) -> void:
+	var key := Vector2(size, span)
+	if line.text == text and line.get_meta(&"_fit", Vector2.ZERO) == key:
+		return
+	line.set_meta(&"_fit", key)
 	line.text = text
 	var width := ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, line.font_size).x
 	line.pixel_size = minf(size, span / maxf(1, width))

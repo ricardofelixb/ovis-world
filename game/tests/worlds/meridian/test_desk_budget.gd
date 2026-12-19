@@ -23,6 +23,10 @@ func test_only_the_close_folio_uses_reading_resolution_and_reflections() -> void
 		var pendant: SpotLight3D = slot.get_meta(&"pendant")
 		check(pendant.global_position.is_equal_approx(slot.global_position + Vector3.UP * 2.82), "Pendant above %s" % slot.name)
 		pendant_shadows += int(pendant.shadow_enabled)
+		if pendant.shadow_enabled:
+			check(pendant.light_cull_mask == 1 and pendant.shadow_caster_mask == 1, "Shadowed pendant caches static layer 1")
+			var fill := pendant.get_child(1, true) as SpotLight3D
+			check(fill != null and not fill.shadow_enabled and fill.light_cull_mask == 2, "Shadowless layer-2 mascot fill")
 		var halo := pendant.get_child(0, true) as MeshInstance3D
 		var glow := halo.get_active_material(0) as StandardMaterial3D
 		check(halo.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "No halo shadows")

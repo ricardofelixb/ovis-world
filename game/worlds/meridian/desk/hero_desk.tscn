@@ -70,7 +70,9 @@ script = ExtResource("card")
 visible = false
 position = Vector3(0, 1.15, 0.08)
 size = Vector3(0.74, 0.5, 0.26)
+max_distance = 22.0
 intensity = 0.16
+ambient_mode = 0
 
 [node name="monitor_surface" type="MeshInstance3D" parent="."]
 material_override = SubResource("glass")
