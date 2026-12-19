@@ -169,6 +169,43 @@ test("early control bytes after geometry resize do not shorten the wait before t
   }
 });
 
+test("unchanged glyph rewrite combined with delete-line in one frame does not release the resize hold", async () => {
+  for (const frame of [
+    "\x1b[1;1Hstatus\x1b[2;1H\x1b[M",
+    "\x1b[?2026h\x1b[1;1Hstatus\x1b[2;1H\x1b[M\x1b[?2026l",
+  ]) {
+    const frames: ScreenFrame[] = [];
+    const screen = new TerminalScreen("desk", m => frames.push(m));
+    try {
+      screen.geometry(80, 24);
+      screen.parse("narrow prompt");
+      await Bun.sleep(55);
+      expect(frames).toHaveLength(1);
+      frames.length = 0;
+
+      screen.geometry(160, 48);
+      await Bun.sleep(5);
+      screen.parse("\x1b[2J\x1b[Hstatus\r\nold first\r\nold second", true);
+      await Bun.sleep(5);
+      screen.parse(frame);
+      await Bun.sleep(110);
+      expect(frames).toBeEmpty();
+
+      screen.parse("\x1b[2J\x1b[H" + "W".repeat(150));
+      await Bun.sleep(75);
+      expect(frames).toHaveLength(1);
+      const grid = frames[0];
+      assert(grid?.type === "desk.terminal.grid");
+      expect(grid.cols).toBe(160);
+      expect(grid.rows).toBe(48);
+      const row0 = decodeRow(160, grid.runs[0]!).map(c => c.text || " ").join("").trimEnd();
+      expect(row0).toBe("W".repeat(150));
+    } finally {
+      screen.clear();
+    }
+  }
+});
+
 test("split synchronized-output live redraw after replay dump flushes cleanly once sync closes", async () => {
   const frames: ScreenFrame[] = [];
   const screen = new TerminalScreen("desk", m => frames.push(m));

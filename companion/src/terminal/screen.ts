@@ -1,4 +1,4 @@
-import { newEngine, type EngineCursor, type EngineRowText, type GhosttyRun } from "../ovis/ghostty";
+import { newEngine, type EngineCell, type EngineCursor, type EngineRowText, type GhosttyRun, type WrittenColor } from "../ovis/ghostty";
 import { insertTextProblem } from "../ovis/protocol";
 import type { TerminalKey, TerminalWheel } from "./input";
 import { applyTheme, localTheme } from "./theme";
@@ -19,36 +19,22 @@ const RESIZE_SETTLE_MS = 45;
 const RESIZE_MAX_WAIT_MS = 800;
 
 type VtState = "ground" | "esc" | "esc_intermediate" | "csi" | "osc" | "st_string";
-type VisibleCell = { text: string; wide: boolean; fg: string | null; bg: string | null; flags: number };
 
-function visibleCellsByCol(runs: GhosttyRun[] | undefined): Map<number, VisibleCell> {
-  const cells = new Map<number, VisibleCell>();
-  if (!runs) return cells;
-  for (const run of runs) {
-    let x = run.x;
-    for (const { text, wide } of run.cells) {
-      if (text !== "" && text !== " ") {
-        cells.set(x, { text, wide, fg: run.fg, bg: run.bg, flags: run.flags });
-      }
-      x += wide ? 2 : 1;
-    }
-  }
-  return cells;
+function writtenColorEqual(a: WrittenColor | null, b: WrittenColor | null): boolean {
+  if (a === b) return true;
+  if (!Array.isArray(a) || !Array.isArray(b)) return false;
+  return a[0] === b[0] && a[1] === b[1] && a[2] === b[2];
 }
 
-function rowPaintedVisibleCell(before: GhosttyRun[] | undefined, after: GhosttyRun[]): boolean {
-  const prev = visibleCellsByCol(before);
-  for (const run of after) {
-    let x = run.x;
-    for (const { text, wide } of run.cells) {
-      if (text !== "" && text !== " ") {
-        const old = prev.get(x);
-        if (!old || old.text !== text || old.wide !== wide ||
-            old.fg !== run.fg || old.bg !== run.bg || old.flags !== run.flags) {
-          return true;
-        }
-      }
-      x += wide ? 2 : 1;
+function rowPaintedVisibleCell(before: EngineCell[] | null, after: EngineCell[] | null): boolean {
+  if (!after) return false;
+  for (let col = 0; col < after.length; col++) {
+    const cur = after[col]!;
+    if (cur.text === "" || cur.text === " ") continue;
+    const prev = before?.[col];
+    if (!prev || prev.text !== cur.text || prev.width !== cur.width || prev.flags !== cur.flags ||
+        !writtenColorEqual(prev.fg, cur.fg) || !writtenColorEqual(prev.bg, cur.bg)) {
+      return true;
     }
   }
   return false;
@@ -340,8 +326,7 @@ export class TerminalScreen {
   private resizeFloor = 0;
   private resizeDeadline = 0;
   private resizeSawLive = false;
-  private resizeBaseline: GhosttyRun[][] | null = null;
-  private resizePendingGlyph = false;
+  private resizePendingPaint = false;
   private vtState: VtState = "ground";
   private pendingBytes = 0;
   private wasBlocked = false;
@@ -365,8 +350,7 @@ export class TerminalScreen {
         this.resizeFloor = now + RESIZE_FLOOR_MS;
         this.resizeDeadline = now + RESIZE_MAX_WAIT_MS;
         this.resizeSawLive = false;
-        this.resizeBaseline = null;
-        this.resizePendingGlyph = false;
+        this.resizePendingPaint = false;
         this.next = Math.max(this.next, now + RESIZE_NO_REDRAW_MS);
         clearTimeout(this.timer);
         this.timer = undefined;
@@ -389,7 +373,6 @@ export class TerminalScreen {
         if (!next || next === colors || !this.engine) return;
         colors = next;
         this.defaults = applyTheme(this.engine, colors);
-        this.resizeBaseline = null;
         this.full = true;
         if (!this.waiting) this.schedule();
       }, 500);
@@ -403,79 +386,110 @@ export class TerminalScreen {
     this.full = true;
   }
 
-  private scanPrintable(data: string): boolean {
-    let wroteGlyph = false;
-    let state = this.vtState;
+  private stepVt(code: number): boolean {
+    if (code === 0x1b) { this.vtState = "esc"; return false; }
+    if (code === 0x18 || code === 0x1a) { this.vtState = "ground"; return false; }
+    if (code >= 0x80 && code <= 0x9f) return false;
+    switch (this.vtState) {
+      case "ground":
+        return code > 0x20 && code !== 0x7f;
+      case "esc":
+        if (code < 0x20 || code === 0x7f) return false;
+        if (code <= 0x2f) this.vtState = "esc_intermediate";
+        else if (code === 0x5b) this.vtState = "csi";
+        else if (code === 0x5d) this.vtState = "osc";
+        else if (code === 0x50 || code === 0x58 || code === 0x5e || code === 0x5f) this.vtState = "st_string";
+        else if (code <= 0x7e) this.vtState = "ground";
+        return false;
+      case "esc_intermediate":
+        if (code >= 0x30 && code <= 0x7e) this.vtState = "ground";
+        return false;
+      case "csi":
+        if (code >= 0x40 && code <= 0x7e) this.vtState = "ground";
+        return false;
+      case "osc":
+        if (code === 0x07) this.vtState = "ground";
+        return false;
+      case "st_string":
+        return false;
+    }
+  }
+
+  private writeGlyphSegment(seg: string): boolean {
+    const engine = this.engine!;
+    const sbBefore = engine.history().scrollback;
+    const curBefore = engine.screenCursor();
+    const rowsToSnap = curBefore.x + seg.length * 2 < this.cols
+      ? 1
+      : Math.min(this.rows - curBefore.y, Math.ceil((curBefore.x + seg.length * 2) / this.cols) + 1);
+    const beforeRows = new Map<number, EngineCell[] | null>();
+    for (let dy = 0; dy < rowsToSnap; dy++) {
+      const y = curBefore.y + dy;
+      beforeRows.set(y, engine.rowCells(sbBefore + y));
+    }
+    engine.write(this.encoder.encode(seg));
+    const sbAfter = engine.history().scrollback;
+    const curAfter = engine.screenCursor();
+    if (sbAfter > sbBefore || curAfter.y < curBefore.y || (curAfter.y === curBefore.y && curAfter.x < curBefore.x)) {
+      return true;
+    }
+    for (let y = curBefore.y; y <= curAfter.y; y++) {
+      if (rowPaintedVisibleCell(beforeRows.get(y) ?? null, engine.rowCells(sbAfter + y))) return true;
+    }
+    return false;
+  }
+
+  private writeAndTrackPaint(data: string): void {
+    const engine = this.engine!;
+    let start = 0;
+    let inGlyph = false;
+    let hasSeg = false;
+    const flushSeg = (end: number): boolean => {
+      if (end <= start) return false;
+      const seg = data.slice(start, end);
+      if (!inGlyph) {
+        engine.write(this.encoder.encode(seg));
+        return false;
+      }
+      return this.writeGlyphSegment(seg);
+    };
     for (let i = 0; i < data.length; i++) {
-      const code = data.charCodeAt(i);
-      if (code === 0x1b) { state = "esc"; continue; }
-      if (code === 0x18 || code === 0x1a) { state = "ground"; continue; }
-      if (code >= 0x80 && code <= 0x9f) continue;
-      switch (state) {
-        case "ground":
-          if (code > 0x20 && code !== 0x7f) wroteGlyph = true;
-          break;
-        case "esc":
-          if (code < 0x20 || code === 0x7f) break;
-          if (code <= 0x2f) state = "esc_intermediate";
-          else if (code === 0x5b) state = "csi";
-          else if (code === 0x5d) state = "osc";
-          else if (code === 0x50 || code === 0x58 || code === 0x5e || code === 0x5f) state = "st_string";
-          else if (code <= 0x7e) state = "ground";
-          break;
-        case "esc_intermediate":
-          if (code < 0x20 || code === 0x7f) break;
-          if (code >= 0x30 && code <= 0x7e) state = "ground";
-          break;
-        case "csi":
-          if (code >= 0x40 && code <= 0x7e) state = "ground";
-          break;
-        case "osc":
-          if (code === 0x07) state = "ground";
-          break;
-        case "st_string":
-          break;
+      const glyph = this.stepVt(data.charCodeAt(i));
+      if (!hasSeg) {
+        inGlyph = glyph;
+        hasSeg = true;
+        start = i;
+      } else if (glyph !== inGlyph) {
+        if (flushSeg(i)) {
+          this.resizePendingPaint = true;
+          for (let j = i + 1; j < data.length; j++) this.stepVt(data.charCodeAt(j));
+          engine.write(this.encoder.encode(data.slice(i)));
+          return;
+        }
+        inGlyph = glyph;
+        start = i;
       }
     }
-    this.vtState = state;
-    return wroteGlyph;
+    if (hasSeg && flushSeg(data.length)) this.resizePendingPaint = true;
   }
 
   parse(data: string, replay = false) {
     const encoded = this.encoder.encode(data);
     this.pendingBytes += encoded.length;
     const engine = this.engine!;
-    const wroteGlyph = this.scanPrintable(data);
-    if (replay) {
-      this.resizeBaseline = null;
-      this.resizePendingGlyph = false;
+    if (replay) this.resizePendingPaint = false;
+    const trackLive = this.full && this.resizeDeadline > 0 && !replay && !this.resizeSawLive && !this.resizePendingPaint;
+    // Compare only printable-glyph segments against the live grid so erases, scrolls, and unchanged rewrites keep holding.
+    if (trackLive) {
+      this.writeAndTrackPaint(data);
+    } else {
+      for (let i = 0; i < data.length; i++) this.stepVt(data.charCodeAt(i));
+      engine.write(encoded);
     }
-    const checkLive = this.full && this.resizeDeadline > 0 && !replay && !this.resizeSawLive;
-    // Snapshot pre-live rows and clear dirty flags so erase/scroll-only chunks do not release the resize hold.
-    if (checkLive && !engine.syncOutput() && !this.resizeBaseline) {
-      const baseline: GhosttyRun[][] = Array.from({ length: this.rows }, () => []);
-      engine.frameAll((index, runs) => {
-        baseline[index] = runs;
-      });
-      this.resizeBaseline = baseline;
-    }
-    engine.write(encoded);
     if (this.full && this.resizeDeadline > 0 && !replay) {
-      let livePaint = this.resizeSawLive;
-      if (!livePaint) {
-        if (wroteGlyph) this.resizePendingGlyph = true;
-        if (!engine.syncOutput()) {
-          const hasLiveGlyph = this.resizePendingGlyph;
-          this.resizePendingGlyph = false;
-          const baseline = this.resizeBaseline;
-          engine.frame((index, runs) => {
-            if (!livePaint && hasLiveGlyph && rowPaintedVisibleCell(baseline?.[index], runs)) livePaint = true;
-            if (!livePaint && baseline) baseline[index] = runs;
-          });
-          if (livePaint) this.resizeBaseline = null;
-        }
-      }
+      const livePaint = this.resizeSawLive || (this.resizePendingPaint && !engine.syncOutput());
       if (livePaint) {
+        this.resizePendingPaint = false;
         const settled = Math.min(Math.max(performance.now() + RESIZE_SETTLE_MS, this.resizeFloor), this.resizeDeadline);
         if (!this.resizeSawLive || settled > this.next) {
           this.resizeSawLive = true;
@@ -494,7 +508,6 @@ export class TerminalScreen {
     const offset = lines ? Math.max(0, Math.min(scrollback, scrollback - viewportTop + lines)) : 0;
     if (offset === scrollback - viewportTop) return;
     this.engine.scrollFromBottom(offset);
-    this.resizeBaseline = null;
     this.schedule();
   }
 
@@ -548,8 +561,7 @@ export class TerminalScreen {
     this.resizeFloor = 0;
     this.resizeDeadline = 0;
     this.resizeSawLive = false;
-    this.resizeBaseline = null;
-    this.resizePendingGlyph = false;
+    this.resizePendingPaint = false;
     this.vtState = "ground";
     this.pendingBytes = 0;
     this.wasBlocked = false;
@@ -624,8 +636,7 @@ export class TerminalScreen {
       this.resizeFloor = 0;
       this.resizeDeadline = 0;
       this.resizeSawLive = false;
-      this.resizeBaseline = null;
-      this.resizePendingGlyph = false;
+      this.resizePendingPaint = false;
       this.send({ ...header, type: "desk.terminal.grid", cols, rows, runs: grid,
         ...(this.fixed ? { fixed: true } : {}), ...(hasLinks ? { links: gridLinks } : {}) });
       this.full = false;
