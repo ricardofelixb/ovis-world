@@ -44,8 +44,9 @@ func test_open_from_monitor_normal_and_reduced_motion() -> void:
 
 	var mrect := view.monitor_rect()
 	var dest := panel.target_rect()
-	check(is_equal_approx(dest.size.x, roundf(1920.0 * 0.88)) and is_equal_approx(dest.size.y, roundf(1080.0 * 0.86)),
-		"target_rect is ~88%% x ~86%% of viewport: %s" % dest)
+	check(is_equal_approx(dest.size.x, roundf(1920.0 * 0.94)) and is_equal_approx(dest.size.y, roundf(1080.0 * 0.92)),
+		"target_rect is ~94%% x ~92%% of viewport: %s" % dest)
+	check(is_equal_approx(SeatedPanel.SCRIM_ALPHA, 0.78), "scrim cleanly grounds the room")
 	check(dest.get_center().distance_to(Vector2(960, 540)) <= 1.0, "target_rect is centered")
 
 	panel.open_from_monitor(false)
@@ -269,4 +270,131 @@ func test_monitor_rect_projects_surface_and_rejects_invalid_or_behind_camera() -
 	surface.mesh = null
 	check(view.monitor_rect() == Rect2(), "surface without mesh yields empty monitor_rect")
 
+	holder.free()
+
+
+func test_monitor_obscured_blanks_surface_and_restores_live_or_idle() -> void:
+	var ctx := _setup_panel()
+	var holder: Node3D = ctx.holder
+	var view: View = ctx.view
+	var surface: MeshInstance3D = ctx.surface
+	var idle := StandardMaterial3D.new()
+	var dummy := MeshInstance3D.new()
+	view.mount(dummy)
+	surface.material_override = idle
+	view.mount(surface)
+	dummy.free()
+
+	_dense_grid(view, 140, 50, 1)
+	var live := surface.material_override as StandardMaterial3D
+	check(live != null and live.albedo_texture == view.get_texture(), "live monitor renders terminal texture")
+
+	view.set_monitor_obscured(true)
+	var blank := surface.material_override as StandardMaterial3D
+	check(blank != null and blank != idle and blank != live and blank.albedo_texture == null,
+		"obscured monitor applies dedicated solid material without duplicate text")
+	check(blank.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and blank.albedo_color == view.paper,
+		"blank material is unshaded and synced to terminal paper color")
+
+	# Incoming grids, row patches, and notices never leak live text while obscured.
+	view.receive({"type":"desk.terminal.grid", "seq":2, "cols":140, "rows":50,
+		"defaults":{"fg":0xffffff, "bg":0x203040, "cursor":0xffffff},
+		"runs":[[[0, "hi"]]], "cursor":{"visible":true, "x":2, "y":0}})
+	check(surface.material_override == blank and blank.albedo_color == Color.hex(0x203040ff),
+		"grid update keeps monitor obscured and syncs paper color")
+	view.receive({"type":"desk.terminal.rows", "seq":3, "cols":140,
+		"rows":[{"index":0, "runs":[[0, "yo"]]}], "cursor":{"visible":true, "x":2, "y":0}})
+	check(surface.material_override == blank, "row patch keeps monitor obscured")
+	view.receive({"type":"desk.terminal.status", "message":"Waiting for terminal output"})
+	check(surface.material_override == blank, "status notice keeps monitor obscured")
+
+	# Unobscuring restores live glass when content is present.
+	_dense_grid(view, 140, 50, 4)
+	check(surface.material_override == blank, "grid after status stays obscured")
+	view.set_monitor_obscured(false)
+	check(surface.material_override == live, "unobscuring restores live monitor glass")
+
+	# Clearing (depart/blur) resets obscured state and restores idle material.
+	view.set_monitor_obscured(true)
+	check(surface.material_override == blank, "re-obscured before depart")
+	view.clear()
+	check(surface.material_override == idle, "clear restores idle monitor material")
+	_dense_grid(view, 80, 24, 1)
+	check(surface.material_override == live, "new grid after clear paints live glass because _obscured reset")
+	holder.free()
+
+
+func test_auto_fit_shows_full_readable_grid_without_cropping_bottom_row() -> void:
+	var ctx := _setup_panel(Vector2(1920, 1080))
+	var holder: Node3D = ctx.holder
+	var view: View = ctx.view
+	var panel: SeatedPanel = ctx.panel
+
+	# Typical desktop harness TUI grids (140x50, 160x60) fit all rows cleanly by default.
+	_dense_grid(view, 140, 50, 1)
+	panel.open_from_monitor(true)
+	panel.advance(0.2)
+	check(panel.window == Rect2i(0, 0, 140, 50), "140x50 fits all rows without cropping bottom composer: %s" % panel.window)
+	check(panel.cell_width >= SeatedPanel.MIN_FIT_CELL_WIDTH, "140x50 auto-fit stays readable: %.2f" % panel.cell_width)
+	var auto_w := panel.cell_width
+
+	# Ctrl+wheel zooms in (cropping rows), zooming back out restores full-grid fit.
+	var wheel := InputEventMouseButton.new()
+	wheel.pressed = true
+	wheel.ctrl_pressed = true
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	check(panel.handle(wheel), "Ctrl+wheel zoom in handled")
+	check(panel.cell_width > auto_w and panel.window.size.y < 50, "Ctrl+wheel zooms in from auto-fit")
+	wheel.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	check(panel.handle(wheel), "Ctrl+wheel zoom back out handled")
+	check(panel.window == Rect2i(0, 0, 140, 50) and is_equal_approx(panel.cell_width, auto_w),
+		"zooming back to 0 restores full-grid auto-fit")
+
+	# Ctrl+0 toggles between full-grid fit and standard readable pitch.
+	var fit_key := InputEventKey.new()
+	fit_key.pressed = true
+	fit_key.ctrl_pressed = true
+	fit_key.keycode = KEY_0
+	check(panel.handle(fit_key), "Ctrl+0 toggles out of auto-fit")
+	check(panel.window.size.y < 50 and panel.cell_width > auto_w, "leaving auto-fit restores standard pitch")
+	check(panel.handle(fit_key), "second Ctrl+0 returns to full-grid fit")
+	check(panel.window == Rect2i(0, 0, 140, 50), "second Ctrl+0 fits all rows again")
+
+	# 160x60 also auto-fits cleanly.
+	_dense_grid(view, 160, 60, 2)
+	check(panel.window == Rect2i(0, 0, 160, 60), "160x60 fits all rows cleanly: %s" % panel.window)
+
+	# Ultra-tall 200x120 falls back to readable cropped pitch instead of microscopic glyphs.
+	_dense_grid(view, 200, 120, 3)
+	check(panel.window.size.y < 120 and panel.window.end == Vector2i(200, 120),
+		"ultra-tall 200x120 keeps readable cropped pitch at bottom: %s" % panel.window)
+	holder.free()
+
+
+func test_cell_at_maps_points_and_clamps_to_rendered_crop() -> void:
+	var ctx := _setup_panel(Vector2(1920, 1080))
+	var holder: Node3D = ctx.holder
+	var view: View = ctx.view
+	var panel: SeatedPanel = ctx.panel
+	_dense_grid(view, 100, 40, 1)
+	panel.open_from_monitor(true)
+	panel.advance(0.2)
+
+	var center := panel.target_rect().get_center()
+	var mid := panel.cell_at(center)
+	check(mid.x >= 48 and mid.x <= 51 and mid.y >= 19 and mid.y <= 20, "center maps to middle cell: %s" % mid)
+	check(panel.cell_at(Vector2(-50, -50)) == Vector2i(0, 0), "top-left clamps to (0, 0)")
+	check(panel.cell_at(Vector2(5000, 5000)) == Vector2i(99, 39), "bottom-right clamps to (cols-1, rows-1)")
+
+	const Fullscreen = preload("res://core/terminal/fullscreen.gd")
+	var full := Fullscreen.new()
+	holder.add_child(full)
+	full.setup(view, 18)
+	full.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	full.size = Vector2(1920, 1080)
+	full.toggle()
+	var fmid := full.cell_at(Vector2(960, (1080 - 36) * 0.5))
+	check(fmid.x >= 48 and fmid.x <= 51 and fmid.y >= 18 and fmid.y <= 21, "fullscreen center maps to middle cell: %s" % fmid)
+	check(full.cell_at(Vector2(-10, -10)) == full.window.position, "fullscreen top-left clamps to crop origin")
+	check(full.cell_at(Vector2(5000, 5000)) == Vector2i(99, 39), "fullscreen bottom-right clamps cleanly")
 	holder.free()

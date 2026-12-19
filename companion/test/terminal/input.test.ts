@@ -44,11 +44,14 @@ async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, 
   const key = (key: string, text = "", shift = false, input_id = id() ?? "early") => terminal.action({
     type: "terminal.key", agent_key, input_id, text, key, shift, ctrl: false, alt: false, speak: true,
   });
+  const wheel = (delta: number, col = 4, row = 2, input_id = id() ?? "early") => terminal.action({
+    type: "terminal.wheel", agent_key, input_id, delta, col, row, shift: false, ctrl: false, alt: false,
+  });
   const insert = (text: string, owner = new AbortController().signal) => terminal.insert(agent_key, id()!, text, owner);
   const writes = () => host.log.frames.filter(f => ["input", "keys", "insert"].includes(f.type));
   const roles = () => host.log.frames.filter(f => f.type === "role").map(f => f.mode);
   terminal(world, agent_key);
-  return { ...host, states, enters, pictures, terminal, world, agent_key, begin, end, key, insert, writes, roles, id,
+  return { ...host, states, enters, pictures, terminal, world, agent_key, begin, end, key, wheel, insert, writes, roles, id,
     async [Symbol.asyncDispose]() { terminal(world, null); await host.close(); } };
 }
 
@@ -521,4 +524,55 @@ test("mid-handshake session-changed switching the pane blocks stale overlapped v
   await until(() => h.states.length > 0);
   expect(h.id()).toBeUndefined();
   expect(h.states.at(-1)).toMatchObject({ ready: false, input_id: "", message: "Session changed" });
+});
+
+test("terminal.wheel encodes mouse wheel when granted, falls back on normal screen, and blocks unauthorized writes", async () => {
+  await using h = await setup();
+  await until(() => h.log.frames.some(f => f.type === "pty-ack"));
+  // Before begin: wheel is ignored even if mouse mode is enabled.
+  h.emit({ type: "pty-data", pane_id, data: "\x1b[?1000h\x1b[?1006h" });
+  await Bun.sleep(50);
+  h.wheel(1, 10, 5, "early");
+  expect(h.writes()).toBeEmpty();
+
+  h.begin();
+  await until(() => !!h.id());
+  const id = h.id()!;
+
+  // Stale/wrong input_id is ignored.
+  h.wheel(1, 10, 5, "stale");
+  await Bun.sleep(20);
+  expect(h.writes()).toBeEmpty();
+
+  // Valid grant + SGR mouse mode sends encoded wheel sequence without disturbing draft.
+  h.key("", "hello");
+  await until(() => h.log.requests.some(r => r.includes("/pane/conversation")));
+  await Bun.sleep(20);
+  h.wheel(1, 10, 5, id);
+  h.wheel(-1, 10, 5, id);
+  await until(() => h.writes().length === 3);
+  expect(h.writes().map(f => "text" in f && f.text)).toEqual(["hello", "\x1b[<64;11;6M", "\x1b[<65;11;6M"]);
+  h.key("Enter");
+  await until(() => h.enters.length === 1);
+  expect(h.enters[0]?.evidence?.matches("hello")).toBeTrue();
+
+  // Normal screen (mouse off, alternate off) falls back to local scrollback without writing to host.
+  h.emit({ type: "pty-data", pane_id, data: "\x1b[?1000l\x1b[?1006l" + "line\r\n".repeat(40) });
+  await Bun.sleep(60);
+  const writesBefore = h.writes().length;
+  const picsBefore = h.pictures.length;
+  h.wheel(1, 10, 5, id);
+  await until(() => h.pictures.length > picsBefore);
+  expect(h.writes()).toHaveLength(writesBefore);
+
+  // Observe-only helper never forwards wheel writes to host.
+  const acksBefore = h.log.frames.filter(f => f.type === "pty-ack").length;
+  const agent = h.world.agents[h.agent_key]!;
+  h.terminal({ ...h.world, agents: { [agent.key]: { ...agent, parentKey: "lead" } } });
+  await until(() => h.log.frames.filter(f => f.type === "pty-ack").length > acksBefore);
+  h.emit({ type: "pty-data", pane_id, data: "\x1b[?1000h\x1b[?1006h" });
+  await Bun.sleep(50);
+  h.wheel(1, 10, 5, id);
+  await Bun.sleep(20);
+  expect(h.writes()).toHaveLength(writesBefore);
 });

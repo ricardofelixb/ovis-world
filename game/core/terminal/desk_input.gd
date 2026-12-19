@@ -31,9 +31,11 @@ func setup(session: SessionState) -> void:
 	_session = session
 	add_child(seated_panel)
 	seated_panel.scroll.connect(_scroll)
+	seated_panel.visibility_changed.connect(_sync_monitor_obscured)
 	seated_panel.setup(_session.terminal_view, _session.comfort.number("caption_size"))
 	add_child(screen)
 	screen.scroll.connect(_scroll)
+	screen.visibility_changed.connect(_sync_monitor_obscured)
 	screen.setup(_session.terminal_view, _session.comfort.number("caption_size"))
 	add_child(notice)
 	notice.hide()
@@ -99,11 +101,18 @@ func _target() -> Array:
 	return [row.machineId, row.paneId, row.terminalId, row.agentKind, target.get("binding")]
 
 
+func _sync_monitor_obscured() -> void:
+	if not _session:
+		return
+	_session.terminal_view.set_monitor_obscured(screen.visible or (seated_panel.visible and seated_panel.is_active()))
+
+
 func open_seated(reduced_motion: bool) -> void:
 	_folding_depart = false
 	_seated_mode = true
 	seated_panel.set_yielded(screen.visible)
 	seated_panel.open_from_monitor(reduced_motion)
+	_sync_monitor_obscured()
 
 
 func fold_seated(reduced_motion: bool) -> void:
@@ -112,11 +121,13 @@ func fold_seated(reduced_motion: bool) -> void:
 		seated_panel.fold_to_monitor(reduced_motion)
 	_folding_depart = not _session.focused_agent_key.is_empty() and seated_panel.is_folding()
 	_release_session()
+	_sync_monitor_obscured()
 
 
 func suspend(active: bool) -> void:
 	screen.suspend(active)
 	seated_panel.suspend(active)
+	_sync_monitor_obscured()
 
 
 # Only the arrival action and a fresh resume gesture may request control.
@@ -300,9 +311,26 @@ func handle(event: InputEvent) -> bool:
 			_hint("Transcribing. Key not sent.   ·   Esc cancel")
 		return true
 	if screen.visible and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out")):
-		screen.toggle()
 		seated_panel.set_yielded(false)
+		screen.toggle()
 		notice.hide()
+		return true
+	var wheel := event as InputEventMouseButton
+	if wheel and wheel.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN] \
+		and not wheel.ctrl_pressed and not wheel.shift_pressed \
+		and not _id.is_empty() \
+		and (_session.terminal_view.mouse_tracking or _session.terminal_view.alternate_screen):
+		if wheel.pressed:
+			var direction := 1 if wheel.button_index == MOUSE_BUTTON_WHEEL_UP else -1
+			var cell := Vector2i.ZERO
+			if screen.visible:
+				cell = screen.cell_at(wheel.position)
+			elif seated_panel.visible and seated_panel.is_active():
+				cell = seated_panel.cell_at(wheel.position)
+			var delta := direction if _session.terminal_view.mouse_tracking else 3 * direction
+			_session.link.send({"v":1, "type":"terminal.wheel", "agent_key":_owner, "input_id":_id,
+				"delta":delta, "col":cell.x, "row":cell.y,
+				"shift":wheel.shift_pressed, "ctrl":wheel.ctrl_pressed, "alt":wheel.alt_pressed})
 		return true
 	if screen.visible:
 		if screen.handle(event):

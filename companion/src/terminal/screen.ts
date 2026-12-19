@@ -1,6 +1,6 @@
 import { newEngine, type EngineCursor, type GhosttyRun } from "../ovis/ghostty";
 import { insertTextProblem } from "../ovis/protocol";
-import type { TerminalKey } from "./input";
+import type { TerminalKey, TerminalWheel } from "./input";
 import { applyTheme, localTheme } from "./theme";
 
 const named = new Map(Object.entries({
@@ -21,7 +21,10 @@ export type CompactRun =
   | [x: number, text: string, fg: number | null, bg: number | null, flags: number]
   | [x: number, text: string, fg: number | null, bg: number | null, flags: number, width: 1 | 2];
 type Row = { index: number; runs: CompactRun[] };
-type Header = { agent_key: string; seq: number; cursor: EngineCursor; defaults?: ReturnType<typeof applyTheme> };
+type Header = {
+  agent_key: string; seq: number; cursor: EngineCursor; defaults?: ReturnType<typeof applyTheme>;
+  mouse: boolean; alternate: boolean;
+};
 export type ScreenFrame =
   | (Header & { type: "desk.terminal.grid"; cols: number; rows: number; runs: CompactRun[][] })
   | (Header & { type: "desk.terminal.rows"; cols: number; rows: Row[] })
@@ -107,6 +110,8 @@ export class TerminalScreen {
   private next = 0;
   private pendingBytes = 0;
   private wasBlocked = false;
+  private lastMouse = false;
+  private lastAlternate = false;
   private encoder = new TextEncoder();
   private decoder = new TextDecoder();
 
@@ -182,6 +187,29 @@ export class TerminalScreen {
       text: shift ? shifted[index] ?? key.toUpperCase() : unshifted }));
   }
 
+  encodeWheel({ delta, col, row, shift, ctrl, alt }: Pick<TerminalWheel, "delta" | "col" | "row" | "shift" | "ctrl" | "alt">) {
+    if (!this.engine || !delta || !Number.isSafeInteger(delta)) return;
+    const count = Math.min(Math.abs(delta), 5);
+    if (this.engine.mouseMode() !== "none") {
+      const seq = this.decoder.decode(this.engine.encodeMouse({
+        action: "press",
+        button: delta > 0 ? "wheelUp" : "wheelDown",
+        col: Math.max(0, Math.min(col, Math.max(0, this.cols - 1))),
+        row: Math.max(0, Math.min(row, Math.max(0, this.rows - 1))),
+        mods: { shift, ctrl, alt },
+      }));
+      return seq ? seq.repeat(count) : undefined;
+    }
+    if (this.engine.alternate()) {
+      const seq = this.decoder.decode(this.engine.encodeKey({
+        key: delta > 0 ? "ARROW_UP" : "ARROW_DOWN",
+        mods: {},
+      }));
+      return seq ? seq.repeat(count) : undefined;
+    }
+    return;
+  }
+
   clear(message?: string) {
     clearInterval(this.themeTimer);
     clearTimeout(this.waiting);
@@ -191,6 +219,8 @@ export class TerminalScreen {
     this.next = 0;
     this.pendingBytes = 0;
     this.wasBlocked = false;
+    this.lastMouse = false;
+    this.lastAlternate = false;
     this.timer = undefined;
     this.engine?.dispose();
     this.engine = undefined;
@@ -218,6 +248,8 @@ export class TerminalScreen {
     const wasBlocked = this.wasBlocked;
     this.pendingBytes = 0;
     this.wasBlocked = false;
+    const mouse = engine.mouseMode() !== "none";
+    const alternate = engine.alternate();
     if (this.full) {
       const grid: CompactRun[][] = Array.from({ length: rows }, () => []);
       this.previous.length = rows;
@@ -225,7 +257,9 @@ export class TerminalScreen {
         this.previous[index] = runs;
         grid[index] = encodeRuns(runs);
       });
-      const header = { agent_key, seq: ++this.seq, cursor: engine.cursorState(), defaults: this.defaults };
+      this.lastMouse = mouse;
+      this.lastAlternate = alternate;
+      const header = { agent_key, seq: ++this.seq, cursor: engine.cursorState(), defaults: this.defaults, mouse, alternate };
       this.next = performance.now() + 1000 / 30;
       this.send({ ...header, type: "desk.terminal.grid", cols, rows, runs: grid });
       this.full = false;
@@ -237,8 +271,10 @@ export class TerminalScreen {
         this.previous[index] = runs;
         dirty.push({ index, runs: encodeRuns(runs) });
       });
-      if (!changed) return;
-      const header = { agent_key, seq: ++this.seq, cursor: engine.cursorState(), defaults: this.defaults };
+      if (!changed && mouse === this.lastMouse && alternate === this.lastAlternate) return;
+      this.lastMouse = mouse;
+      this.lastAlternate = alternate;
+      const header = { agent_key, seq: ++this.seq, cursor: engine.cursorState(), defaults: this.defaults, mouse, alternate };
       const interactive = !wasBlocked && dirty.length <= INTERACTIVE_MAX_ROWS && bytes <= INTERACTIVE_MAX_BYTES;
       this.next = performance.now() + 1000 / (interactive ? 60 : 30);
       this.send({ ...header, type: "desk.terminal.rows", cols, rows: dirty });

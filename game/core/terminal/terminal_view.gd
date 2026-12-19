@@ -20,6 +20,8 @@ var cell_size := Vector2i.ZERO
 var cursor: Dictionary = {}
 var monitor := Crop.new()
 var observing_helper := false
+var mouse_tracking := false
+var alternate_screen := false
 # Each 32 × 9 block of 1:2 cells has the panel's exact aspect ratio.
 const BLOCK := Vector2i(32, 9)
 const ZOOM_STEP := 1.2
@@ -30,6 +32,8 @@ var _seq := 0
 var _generation := 0
 var _surface: MeshInstance3D
 var _idle: Material
+var _obscured := false
+var _blank := StandardMaterial3D.new()
 var _glass := StandardMaterial3D.new()
 var _split := ShaderMaterial.new()
 var _fonts: Array[FontVariation] = []
@@ -43,6 +47,8 @@ var _mono_scale := 1.0
 
 func _init() -> void:
 	# Off-tree desk sessions can be freed without ever reaching _ready.
+	_blank.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_blank.albedo_color = PAPER
 	add_child(_background)
 	add_child(_notice)
 
@@ -108,8 +114,29 @@ func mount(surface: MeshInstance3D) -> void:
 		_surface.material_override = _idle
 	_surface = surface
 	_idle = surface.material_override
-	if not _lines.is_empty() or not _notice.text.is_empty():
-		surface.material_override = _split if monitor.footer_rows else _glass
+	if _has_content():
+		surface.material_override = _active_material()
+
+
+func _has_content() -> bool:
+	return not _lines.is_empty() or not _notice.text.is_empty()
+
+
+func _active_material() -> Material:
+	if _obscured:
+		_blank.albedo_color = paper
+		return _blank
+	if not _lines.is_empty() and monitor.footer_rows:
+		return _split
+	return _glass
+
+
+func set_monitor_obscured(obscured: bool) -> void:
+	if _obscured == obscured:
+		return
+	_obscured = obscured
+	if is_instance_valid(_surface) and _has_content():
+		_surface.material_override = _active_material()
 
 
 func hits_monitor(point: Vector2) -> bool:
@@ -159,8 +186,10 @@ func clear() -> void:
 	_clear_grid()
 
 
-func _clear_grid(keep_framing := false) -> void:
+func _clear_grid(keep_framing := false, keep_obscured := false) -> void:
 	_generation += 1
+	if not keep_obscured:
+		_obscured = false
 	if is_instance_valid(_surface):
 		_surface.material_override = _idle
 	for line in _lines:
@@ -170,6 +199,8 @@ func _clear_grid(keep_framing := false) -> void:
 	_background.color = PAPER
 	grid_size = Vector2i.ZERO
 	cursor = {}
+	mouse_tracking = false
+	alternate_screen = false
 	if not keep_framing:
 		monitor = Crop.new()
 		_zoom = 0
@@ -591,7 +622,7 @@ static func _hex_color(value: Variant, fallback: Color) -> Color:
 
 func receive(frame: Dictionary) -> void:
 	if frame.type == "desk.terminal.status":
-		_clear_grid()
+		_clear_grid(false, true)
 		if str(frame.message).is_empty():
 			return
 		_load_fonts()
@@ -599,11 +630,11 @@ func receive(frame: Dictionary) -> void:
 		_notice.size = size
 		_notice.text = frame.message
 		if is_instance_valid(_surface):
-			_surface.material_override = _glass
+			_surface.material_override = _active_material()
 	elif frame.type == "desk.terminal.grid" and frame.seq > _seq:
 		var cols: int = frame.cols
 		var rows: int = frame.rows
-		_clear_grid(grid_size == Vector2i(cols, rows))
+		_clear_grid(grid_size == Vector2i(cols, rows), true)
 		_load_fonts()
 		_seq = frame.seq
 		grid_size = Vector2i(cols, rows)
@@ -669,6 +700,10 @@ func receive(frame: Dictionary) -> void:
 			line.mark_dirty()
 	else:
 		return
+	if frame.has("mouse"):
+		mouse_tracking = frame.mouse == true
+	if frame.has("alternate"):
+		alternate_screen = frame.alternate == true
 	var prev_cursor := cursor
 	var next_cursor: Variant = frame.get("cursor")
 	if next_cursor is Dictionary:
@@ -817,7 +852,7 @@ func frame_monitor(zoom := 0) -> void:
 		_split.set_shader_parameter(&"seam", 1.0 - float(monitor.footer_rows) / rows)
 		_split.set_shader_parameter(&"skip_rows", float(grid_size.y - monitor.window.end.y) * cell_size.y / size.y)
 	if is_instance_valid(_surface):
-		_surface.material_override = _split if monitor.footer_rows else _glass
+		_surface.material_override = _active_material()
 
 
 # Both displays inspect the same retained rows, but keep independent framing.

@@ -177,6 +177,31 @@ static func draw_crop(canvas: CanvasItem, view: View, crop: View.Crop, cw: float
 	return total
 
 
+static func crop_cell_at(view: View, crop: View.Crop, cw: float, area: Rect2, point: Vector2) -> Vector2i:
+	if not view or view.grid_size == Vector2i.ZERO or cw <= 0.0 or not area.has_area() or view.cell_size.x <= 0:
+		return Vector2i.ZERO
+	var win := crop.window
+	if win.size.x <= 0 or win.size.y <= 0:
+		return Vector2i.ZERO
+	var src := source_rect(view, crop)
+	var extent := src.size * (cw / view.cell_size.x)
+	var target_pos := area.position + (area.size - extent) * 0.5
+	var left_pad := cw if win.position.x == 0 else 0.0
+	var local_col := clampi(floori((point.x - (target_pos.x + left_pad)) / cw), 0, win.size.x - 1)
+	var local_row := clampi(floori((point.y - target_pos.y) / (cw * 2.0)), 0, win.size.y - 1)
+	var col := clampi(win.position.x + local_col, 0, view.grid_size.x - 1)
+	var row: int
+	if crop.footer_rows > 0 and local_row >= win.size.y - crop.footer_rows:
+		row = view.grid_size.y - (win.size.y - local_row)
+	else:
+		row = win.position.y + local_row
+	return Vector2i(col, clampi(row, 0, view.grid_size.y - 1))
+
+
+func cell_at(point: Vector2) -> Vector2i:
+	return crop_cell_at(_view, _overlay, cell_width, Rect2(Vector2.ZERO, size - Vector2(0, _footer)), point)
+
+
 func refresh() -> void:
 	if not visible:
 		return

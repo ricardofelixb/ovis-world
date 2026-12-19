@@ -5,7 +5,11 @@ export type TerminalKey = {
   type: "terminal.key"; agent_key: string; input_id: string; key: string; text: string;
   shift: boolean; ctrl: boolean; alt: boolean; speak: boolean;
 };
-export type TerminalAction = TerminalKey | { type: "terminal.scroll"; agent_key: string; lines: number }
+export type TerminalWheel = {
+  type: "terminal.wheel"; agent_key: string; input_id: string; delta: number; col: number; row: number;
+  shift: boolean; ctrl: boolean; alt: boolean;
+};
+export type TerminalAction = TerminalKey | TerminalWheel | { type: "terminal.scroll"; agent_key: string; lines: number }
   | { type: "terminal.begin" | "terminal.end"; agent_key: string };
 
 export interface NativeEnter {

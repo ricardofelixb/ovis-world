@@ -15,6 +15,7 @@
   {"v":1,"type":"terminal.begin","agent_key":"term:sky:p"},
   {"v":1,"type":"terminal.state","agent_key":"term:sky:p","input_id":"lease","ready":true,"message":""},
   {"v":1,"type":"terminal.key","agent_key":"term:sky:p","input_id":"lease","key":"Enter","text":"","shift":false,"ctrl":false,"alt":false,"speak":false},
+  {"v":1,"type":"terminal.wheel","agent_key":"term:sky:p","input_id":"lease","delta":1,"col":10,"row":5,"shift":false,"ctrl":false,"alt":false},
   {"v":1,"type":"terminal.scroll","agent_key":"term:sky:p","lines":-1},
   {"v":1,"type":"terminal.end","agent_key":"term:sky:p"},
   {"v":1,"type":"desk.terminal.status","agent_key":"term:sky:p","message":"Terminal closed"},

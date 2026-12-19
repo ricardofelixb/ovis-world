@@ -51,6 +51,14 @@ test("only focused, complete native commands reach the input path; binary clips 
   send("terminal.key", { ...fields, shift: 1 });
   send("terminal.key", { ...fields, speak: null });
   send("terminal.key", fields);
+  const wheel = { input_id: "id", delta: 1, col: 10, row: 5, shift: false, ctrl: false, alt: false };
+  send("terminal.wheel", { ...wheel, delta: 0 });
+  send("terminal.wheel", { ...wheel, delta: 21 });
+  send("terminal.wheel", { ...wheel, delta: -21 });
+  send("terminal.wheel", { ...wheel, col: -1 });
+  send("terminal.wheel", { ...wheel, input_id: "" });
+  send("terminal.wheel", { ...wheel, alt: 1 });
+  send("terminal.wheel", wheel);
   send("terminal.scroll", { lines: -0.5 });
   send("terminal.scroll", { lines: 0 });
   send("voice.begin", { clip_id: 2 ** 32, input_id: "id" });
@@ -66,7 +74,7 @@ test("only focused, complete native commands reach the input path; binary clips 
   packet.writeUInt32LE(packet.length - 24, 20); packet.writeUInt32LE(packet.length - 60, 56);
   ws.send(packet);
   await closed;
-  expect(actions).toEqual(["terminal.begin", "terminal.key", "terminal.scroll", "voice.begin", "terminal.end"].map(type => expect.objectContaining({ type })));
+  expect(actions).toEqual(["terminal.begin", "terminal.key", "terminal.wheel", "terminal.scroll", "voice.begin", "terminal.end"].map(type => expect.objectContaining({ type })));
 });
 
 test("major mismatch reports incompatible without opening Ovis", async () => {
