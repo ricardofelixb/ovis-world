@@ -80,7 +80,7 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
                 break;
               case "pty-data": {
                 if (!sized || frame.zstd !== undefined) return unavailable();
-                screen.parse(frame.data, Boolean(frame.replay));
+                screen.parse(frame.data, Boolean(frame.replay || frame.paint));
                 const flow = frame.flow;
                 if (flow && channel === socket && !socket.send({ type: "pty-ack", pane_id,
                   stream_id: flow.stream_id, offset: flow.offset })) unavailable();

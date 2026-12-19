@@ -56,17 +56,17 @@ func _run() -> void:
 		_begin()
 		_grid(OLD)
 		await _sample(entry + "-first-old", false, false)
-		await _until(1600)
+		await _until(2100)
 		await _sample(entry + "-still-old", false, true)
-		await _until(1750)
+		await _until(2250)
 		_grid(TARGET)
 		await _sample(entry + "-target", true, true)
 
 	_begin()
-	await _until(1600)
+	await _until(2100)
 	_grid(OLD)
 	await _sample("delayed-first-old", false, true)
-	await _until(1800)
+	await _until(2300)
 	_grid(TARGET)
 	await _sample("delayed-target", true, true)
 
@@ -89,6 +89,7 @@ func _begin() -> void:
 	_session.focus("a")
 	_desk.open_seated(true)
 	_desk.begin()
+	_link.receive({"v":1, "type":"terminal.state", "agent_key":"a", "input_id":"entry-%d" % _seq, "ready":true, "message":""})
 	_desk.seated_panel.advance(0.07) # Isolate resize from the opening animation.
 	_start = Time.get_ticks_msec()
 	_ok = _link.requested == TARGET and _ok

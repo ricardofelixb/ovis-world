@@ -133,6 +133,7 @@ func open_seated(reduced_motion: bool) -> void:
 	_sync_dismiss()
 	seated_panel.set_yielded(screen.visible)
 	seated_panel.open_from_monitor(reduced_motion)
+	seated_panel.set_resize_pending_grant(not _owner.is_empty() and _id.is_empty())
 	_sync_monitor_obscured()
 	_request_resize(true)
 
@@ -169,6 +170,7 @@ func begin() -> void:
 		return
 	_owner = key
 	notice.hide()
+	seated_panel.set_resize_pending_grant(_id.is_empty())
 	_session.link.send({"v":1, "type":"terminal.begin", "agent_key":key})
 	# The companion queues this until the grant is verified, saving a roundtrip.
 	_request_resize(true)
@@ -184,6 +186,7 @@ func close() -> void:
 func _release_session() -> void:
 	_resize_timer.stop()
 	_last_sent_size = Vector2i.ZERO
+	seated_panel.set_resize_pending_grant(false)
 	seated_panel.set_requested_grid(Vector2i.ZERO)
 	screen.set_requested_grid(Vector2i.ZERO)
 	screen.close()
@@ -317,6 +320,7 @@ func _receive(frame: Dictionary) -> void:
 			_held.clear()
 			_id = frame.input_id
 			notice.hide()
+			seated_panel.set_resize_pending_grant(false)
 			_request_resize(true)
 
 
