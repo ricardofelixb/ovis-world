@@ -273,6 +273,99 @@ test("discovery extracts sanitized live snippets from agent_message or plan with
   }
 });
 
+test("discovery extracts live role, plan, context, model, bg tasks and informative terminal title with zero extra requests", async () => {
+  const roster = [{ pane: "a", conversation: "orbit", status: "working" as const }];
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] });
+  const owner = new AbortController();
+  const current = snapshot(roster, 1);
+  const pane = current.panes[0]!;
+  const next = [
+    {
+      ...pane,
+      label: "Auth refactor",
+      agent_role: "implement" as const,
+      plan: { done: 2, total: 5, current: "Wire live card" },
+      context: { used: 136000, window: 200000 },
+      state_labels: { "agent.model": "  \x1b[32mclaude-sonnet-4-5\x1b[0m  ", "agent.context": 12 },
+      background_tasks: 2,
+    },
+    {
+      ...pane,
+      label: "Auth refactor",
+      agent_role: "review" as const,
+      context: { used: 12000, window: null },
+      state_labels: { "agent.model": "gpt-5.4", "agent.context": 64.2 },
+      terminal_title_stripped: "Auditing OAuth callback",
+      background_tasks: 0,
+    },
+    {
+      ...pane,
+      label: "Auth refactor",
+      terminal_title_stripped: "Auth refactor",
+      terminal_title: "Should not leak when stripped matched",
+    },
+    {
+      ...pane,
+      label: "Auth refactor",
+      terminal_title_stripped: "/home/ricardo/Projects/ovis",
+    },
+    {
+      ...pane,
+      label: "Auth refactor",
+      terminal_title_stripped: null,
+      terminal_title: "Running integration suite",
+    },
+    // Mismatched session occupant must not donate any live metadata.
+    {
+      ...pane,
+      agent_role: "explore" as const,
+      plan: { done: 1, total: 2, current: "Leaked" },
+      context: { used: 50000, window: 100000 },
+      state_labels: { "agent.model": "secret-model", "agent.context": 50 },
+      background_tasks: 3,
+      terminal_title_stripped: "Leaked title",
+      agent_session: { ...pane.agent_session!, value: "other" },
+    },
+  ];
+  const observed: (AgentRecord | undefined)[] = [];
+  try {
+    let world = emptyWorld();
+    await discover(AbortSignal.any([owner.signal, AbortSignal.timeout(2000)]), event => {
+      world = reduce(world, event).model;
+      observed.push(world.agents["conv:local:orbit"]);
+      const update = next.shift();
+      if (update) host.emit({ type: "snapshot", snapshot: { ...current, panes: [update] } });
+      else owner.abort();
+    }, () => {}, undefined, { url: host.url });
+    expect(observed[1]).toMatchObject({
+      agentRole: "implement",
+      plan: { done: 2, total: 5, current: "Wire live card" },
+      snippet: "2/5 · Wire live card",
+      contextPercent: 68,
+      modelLabel: "claude-sonnet-4-5",
+      backgroundTasks: 2,
+    });
+    expect(observed[2]).toMatchObject({
+      agentRole: "review",
+      contextPercent: 64,
+      modelLabel: "gpt-5.4",
+      snippet: "Auditing OAuth callback",
+    });
+    expect(observed[2]).not.toHaveProperty("backgroundTasks");
+    expect(observed[3]).not.toHaveProperty("snippet");
+    expect(observed[4]).not.toHaveProperty("snippet");
+    expect(observed[5]?.snippet).toBe("Running integration suite");
+    for (const field of ["agentRole", "plan", "contextPercent", "modelLabel", "backgroundTasks", "snippet"] as const) {
+      expect(observed[6]).not.toHaveProperty(field);
+    }
+    expect(host.log.requests.filter(path => path.startsWith("GET /api/session"))).toEqual(
+      observed.map(() => "GET /api/session/passive?targets=1"),
+    );
+  } finally {
+    await host.close();
+  }
+});
+
 test("a roster change retains helper links, finish epoch and the hub status clock", async () => {
   const host = await startFakeOvis({ runtime: "hc", steps: [
     { at_ms: 0, roster: [{ pane: "a", conversation: "orbit", status: "idle" }] },
