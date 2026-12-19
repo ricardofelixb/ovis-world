@@ -4,10 +4,10 @@ signal changed
 
 const KEYS := {"forward": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D,
 	"look_left": KEY_LEFT, "look_right": KEY_RIGHT, "look_up": KEY_UP, "look_down": KEY_DOWN,
-	"next_target": KEY_TAB, "activate": KEY_ENTER, "interact": KEY_E}
+	"next_target": KEY_TAB, "activate": KEY_ENTER, "interact": KEY_E, "next_alert": KEY_G}
 const BUTTONS := {"next_target": JOY_BUTTON_RIGHT_SHOULDER, "previous_target": JOY_BUTTON_LEFT_SHOULDER,
 	"activate": JOY_BUTTON_A, "back_out": JOY_BUTTON_B, "settings": JOY_BUTTON_START,
-	"push_to_talk": JOY_BUTTON_X}
+	"push_to_talk": JOY_BUTTON_X, "next_alert": JOY_BUTTON_Y}
 const AXES := [["left", "right"], ["forward", "back"], ["look_left", "look_right"], ["look_up", "look_down"]]
 const MOUSE := {"point": MOUSE_BUTTON_LEFT, "drag": MOUSE_BUTTON_RIGHT, "settings": MOUSE_BUTTON_MIDDLE}
 const RANGES := {"fov": [70, 100, 1], "sensitivity": [10, 300, 10], "caption_size": [14, 40, 2],

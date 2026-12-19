@@ -59,3 +59,19 @@ func test_settings_coexist_and_remap_without_losing_cancel() -> void:
 	key.keycode = KEY_I
 	check(key.is_action("forward"), "saved binding applies")
 	DirAccess.remove_absolute(path)
+
+
+func test_next_alert_defaults_to_g_and_can_be_rebound() -> void:
+	var path := "user://alert-%d.cfg" % Time.get_ticks_usec()
+	var prefs := Comfort.new(path)
+	var key := InputEventKey.new()
+	key.keycode = KEY_G
+	check(key.is_action("next_alert"), "default jump hotkey is G")
+	var pad := InputEventJoypadButton.new()
+	pad.button_index = JOY_BUTTON_Y
+	check(pad.is_action("next_alert"), "gamepad jump button is Y")
+	check(prefs.remap("next_alert", KEY_J), "rebind jump hotkey")
+	prefs = Comfort.new(path)
+	key.keycode = KEY_J
+	check(key.is_action("next_alert"), "rebound jump hotkey persists")
+	DirAccess.remove_absolute(path)

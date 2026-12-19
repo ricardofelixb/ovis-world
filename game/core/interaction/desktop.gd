@@ -15,6 +15,8 @@ var audio: AudioDirector
 const ReplyCard = preload("res://core/cards/reply_card.gd")
 var caption: ReplyCard
 var terminal := preload("res://core/terminal/desk_input.gd").new()
+var notice := preload("lead_notice.gd").new()
+var indicator := preload("alert_indicator.gd").new()
 var _card: CanvasLayer
 var _board: Board
 const Binder = preload("res://core/presentation/desk_binder.gd")
@@ -29,6 +31,8 @@ var _panel: Target
 var _seat: Camera3D
 var _goal: Target
 var _aim: Target
+var _jump_key := ""
+var _jump_stamp: Array = []
 var _playing := false
 var _focused := true
 var _captured := false
@@ -72,9 +76,11 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	var updates := preload("lead_updates.gd").new()
 	add_child(updates)
 	updates.setup(_session)
-	var notice := preload("lead_notice.gd").new()
 	add_child(notice)
-	notice.setup(_session, updates)
+	notice.setup(_session, updates, _binder)
+	notice.jump_requested.connect(_jump_to)
+	add_child(indicator)
+	indicator.setup(_session, _binder, notice, walk.eye)
 	var sky := room.get_node_or_null("Atmosphere")
 	if sky:
 		audio = AudioDirector.new()
@@ -186,6 +192,7 @@ func _refresh() -> void:
 	if pointer.current and not pointer.targets.has(pointer.current):
 		pointer.select(null)
 		_aim = null
+	notice.refresh_floor()
 
 
 func _refresh_vacancies() -> void:
@@ -298,11 +305,14 @@ func advance(delta: float) -> void:
 		_sync_cursor()
 		return
 	if _card.visible or picker.visible or not _focused:
+		indicator.refresh(false)
 		return
 	if hire.visible:
+		indicator.refresh(false)
 		return
 	if walk.seated:
 		walk.step(delta, Vector2.ZERO)
+		indicator.refresh(false)
 		return
 	var stick := Input.get_vector("left", "right", "forward", "back")
 	var look := Input.get_vector("look_left", "look_right", "look_up", "look_down")
@@ -338,6 +348,8 @@ func _look(amount: Vector2) -> void:
 func _cancel() -> void:
 	_ride.hide()
 	_fade.hide()
+	_jump_key = ""
+	_jump_stamp = []
 	_playing = true
 	_aim = null
 	_goal = null
@@ -376,8 +388,40 @@ func _activate() -> void:
 
 
 func _interrupt_visit() -> void:
-	if _fade.visible and _goal:
+	if _fade.visible and (_goal or not _jump_key.is_empty()):
 		_cancel()
+
+
+func _jump_agent_stamp(key: String) -> Array:
+	var place := _binder.seating.location(key)
+	if _binder.stale or place.x < 1 or not _session.mirror.agents.has(key):
+		return []
+	var row: Dictionary = _session.mirror.agents[key]
+	var target: Dictionary = row.target if row.get("target") is Dictionary else {}
+	return [place, row.get("machineId"), row.get("workspaceId"), row.get("paneId"),
+		row.get("terminalId"), row.get("agentKind"), target.get("binding"), row.get("parentKey"), row.get("helper", false)]
+
+
+func _jump_to(key: String) -> void:
+	if key.is_empty() or not lift.done or _ride.visible or _fade.visible or _card.visible or hire.visible or picker.visible:
+		return
+	var link := _session.link
+	if link.state != SessionState.Link.State.READY or link.host_state not in ["", "connected"] \
+		or _session.mirror.needs_snapshot or _binder.stale:
+		return
+	if walk.seated and _session.focused_agent_key == key:
+		return
+	var stamp := _jump_agent_stamp(key)
+	if stamp.is_empty():
+		return
+	notice.mark_jumped(key)
+	feedback.play("click")
+	_cancel()
+	walk.stop()
+	pointer.select(null)
+	_jump_key = key
+	_jump_stamp = stamp
+	_fade.start(_session.reduced_motion)
 
 
 func _can_visit(target: Target) -> bool:
@@ -392,6 +436,39 @@ func _can_visit(target: Target) -> bool:
 
 
 func _visit() -> void:
+	if not _jump_key.is_empty():
+		var key := _jump_key
+		var stamp := _jump_stamp
+		_jump_key = ""
+		_jump_stamp = []
+		var link := _session.link
+		if link.state != SessionState.Link.State.READY or link.host_state not in ["", "connected"] \
+			or _session.mirror.needs_snapshot or _binder.stale or _jump_agent_stamp(key) != stamp:
+			_cancel()
+			pointer.select(null)
+			return
+		var place := _binder.seating.location(key)
+		if place.x != _binder.current_floor:
+			_binder.travel(place.x)
+			if _binder.current_floor != place.x:
+				_cancel()
+				pointer.select(null)
+				return
+			_announce_floor()
+			if audio:
+				audio.lift_opened()
+		var target: Target = _people.get(key)
+		if not target:
+			_cancel()
+			pointer.select(null)
+			return
+		pointer.select(target)
+		_goal = target
+		_aim = target
+		if not _can_visit(target) or not walk.visit(target.approach, target.bounds.get_center()):
+			_cancel()
+			pointer.select(null)
+		return
 	# Recheck both the occupant (including a helper's parent) and the path
 	# before moving the body. Arrival can request terminal control.
 	if not _can_visit(_goal) or not walk.visit(_goal.approach, _goal.bounds.get_center()):
@@ -456,6 +533,7 @@ func _sync_cursor() -> void:
 	# Gaze is not a Tab selection. Only explicit selection plays hover cues.
 	var target := _action_target() if roam else null
 	feedback.aim(roam, target.action if target else "")
+	indicator.refresh(roam and not _fade.visible and not picker.visible)
 
 
 func _notification(what: int) -> void:
@@ -500,6 +578,8 @@ func _handle(event: InputEvent) -> bool:
 		return true
 	if picker.handle(event):
 		return true
+	if lift.done and notice.handle(event, Input.mouse_mode != Input.MOUSE_MODE_CAPTURED, _session.focused_agent_key):
+		return true
 	if walk.seated and caption and caption.visible:
 		if caption.handle(event):
 			return true
@@ -540,6 +620,11 @@ func _handle(event: InputEvent) -> bool:
 			if _prefs.enabled("invert_y"):
 				relative.y *= -1
 			_look(relative * _prefs.number("sensitivity") * 0.000025)
+		return true
+	if event.is_action_pressed("next_alert"):
+		var key := notice.next_target(_session.focused_agent_key)
+		if not key.is_empty():
+			_jump_to(key)
 		return true
 	if event.is_action_pressed("next_target") or event.is_action_pressed("previous_target"):
 		_cancel()
