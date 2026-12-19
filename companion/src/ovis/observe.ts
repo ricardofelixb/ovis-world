@@ -9,7 +9,7 @@ interface Peer {
 
 interface Screen {
   geometry(cols: number, rows: number, fixed?: boolean): void;
-  parse(data: string): void;
+  parse(data: string, replay?: boolean): void;
   clear(message?: string): void;
 }
 
@@ -80,7 +80,7 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
                 break;
               case "pty-data": {
                 if (!sized || frame.zstd !== undefined) return unavailable();
-                screen.parse(frame.data);
+                screen.parse(frame.data, Boolean(frame.replay));
                 const flow = frame.flow;
                 if (flow && channel === socket && !socket.send({ type: "pty-ack", pane_id,
                   stream_id: flow.stream_id, offset: flow.offset })) unavailable();

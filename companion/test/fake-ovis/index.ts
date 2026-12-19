@@ -67,7 +67,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
     for (const ws of sockets) {
       if (frame.type === "prompt-changed" && !ws.data.watches.has(`prompt-watch:${frame.pane_id}`)) continue;
       if ((frame.type === "conversation-changed" || frame.type === "conversation-delta") && !ws.data.watches.has(`conversation-watch:${frame.pane_id}`)) continue;
-      if (frame.type === "pty-data") ws.data.terminal?.output(frame.pane_id, frame.data);
+      if (frame.type === "pty-data") ws.data.terminal?.output(frame.pane_id, frame.data, frame.replay);
       else send(ws, frame);
     }
   }

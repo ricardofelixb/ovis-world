@@ -745,9 +745,9 @@ func test_entry_holds_mismatched_narrow_grid_until_resize_arrives_or_times_out()
 	panel.set_requested_grid(wanted)
 	_dense_grid(view, 80, 24, 6)
 	check(panel.is_awaiting_resize(), "fresh entry holds mismatched grid again")
-	panel.advance(0.3)
+	panel.advance(0.8)
 	check(panel.is_awaiting_resize(), "hold stays active before timeout")
-	panel.advance(0.5)
+	panel.advance(0.8)
 	check(not panel.is_awaiting_resize(), "bounded timeout releases hold when host does not resize")
 
 	# Read-only / helper panel with no requested grid never holds.

@@ -56,7 +56,7 @@ test("Ghostty resolves split VT, colours, wide graphemes, cursor-only moves and 
   await Bun.sleep(55);
   expect(frames[2]).toMatchObject({ type: "desk.terminal.rows", cursor: { x: 0, y: 0 } });
   screen.geometry(100, 40);
-  await Bun.sleep(55);
+  await Bun.sleep(480);
   expect(frames[3]).toMatchObject({ type: "desk.terminal.grid", cols: 100, rows: 40 });
   screen.clear();
 });
@@ -76,7 +76,7 @@ test("a geometry resize coalesces an immediate SIGWINCH repaint into the first r
     await Bun.sleep(10);
     expect(frames).toBeEmpty();
     screen.parse("\x1b[2J\x1b[H" + "W".repeat(150));
-    await Bun.sleep(40);
+    await Bun.sleep(70);
     expect(frames).toHaveLength(1);
     const grid = frames[0];
     assert(grid?.type === "desk.terminal.grid");
@@ -89,30 +89,226 @@ test("a geometry resize coalesces an immediate SIGWINCH repaint into the first r
   }
 });
 
-test("early control bytes after geometry resize do not shorten the wait before the SIGWINCH repaint", async () => {
+test("post-resize replay dump is held until the TUI's delayed live SIGWINCH redraw lands", async () => {
   const frames: ScreenFrame[] = [];
   const screen = new TerminalScreen("desk", m => frames.push(m));
   try {
     screen.geometry(80, 24);
-    screen.parse("narrow prompt");
+    screen.parse("narrow prompt", true);
     await Bun.sleep(55);
     expect(frames).toHaveLength(1);
     frames.length = 0;
 
+    // Host sends pane-geometry(160, 48) followed immediately by herdr's stale replay:true dump.
     screen.geometry(160, 48);
     await Bun.sleep(5);
-    screen.parse("\x1b[?25l");
-    await Bun.sleep(26);
+    screen.parse("\x1b[2J\x1b[H" + "N".repeat(75), true);
+    // Still waiting for the TUI's live SIGWINCH redraw 160 ms later: must not flush stale replay.
+    await Bun.sleep(160);
     expect(frames).toBeEmpty();
-    screen.parse("\x1b[2J\x1b[H" + "R".repeat(150) + "\x1b[?25h");
-    await Bun.sleep(35);
+
+    // TUI finishes SIGWINCH layout and emits live (!replay) wide redraw.
+    screen.parse("\x1b[2J\x1b[H" + "L".repeat(150), false);
+    await Bun.sleep(75);
     expect(frames).toHaveLength(1);
     const grid = frames[0];
     assert(grid?.type === "desk.terminal.grid");
     expect(grid.cols).toBe(160);
     expect(grid.rows).toBe(48);
     const row0 = decodeRow(160, grid.runs[0]!).map(c => c.text || " ").join("").trimEnd();
-    expect(row0).toBe("R".repeat(150));
+    expect(row0).toBe("L".repeat(150));
+  } finally {
+    screen.clear();
+  }
+});
+
+test("early control bytes after geometry resize do not shorten the wait before the SIGWINCH repaint", async () => {
+  for (const chunks of [
+    ["\x1b[?25l"],
+    ["\x1b(B\x1b[m"],
+    ["\x1b[", "?25l"],
+    ["\x1b[2J\x1b[H"],
+    ["\x1b[1;76H\x1b[K"],
+    ["\x1b[1;11H\x1b[K"],
+    ["\x1b[48;2;16;16;16m\x1b[2J\x1b[H"],
+    ["\x1b[48;1H\n"],
+    ["\x1b[1;1H\x1b[M"],
+    ["\x1b]0;Window Title\x07"],
+    ["\x1b_Ga=d\x1b\\"],
+    ["\x1b[1;1H" + " ".repeat(75)],
+  ]) {
+    const frames: ScreenFrame[] = [];
+    const screen = new TerminalScreen("desk", m => frames.push(m));
+    try {
+      screen.geometry(80, 24);
+      screen.parse("narrow prompt");
+      await Bun.sleep(55);
+      expect(frames).toHaveLength(1);
+      frames.length = 0;
+
+      screen.geometry(160, 48);
+      await Bun.sleep(5);
+      screen.parse("\x1b[2J\x1b[H" + "S".repeat(75) + "\r\n" + "T".repeat(75), true);
+      for (const chunk of chunks) {
+        screen.parse(chunk);
+        await Bun.sleep(5);
+      }
+      await Bun.sleep(100);
+      expect(frames).toBeEmpty();
+      screen.parse("\x1b[2J\x1b[H" + "R".repeat(150) + "\x1b[?25h");
+      await Bun.sleep(75);
+      expect(frames).toHaveLength(1);
+      const grid = frames[0];
+      assert(grid?.type === "desk.terminal.grid");
+      expect(grid.cols).toBe(160);
+      expect(grid.rows).toBe(48);
+      const row0 = decodeRow(160, grid.runs[0]!).map(c => c.text || " ").join("").trimEnd();
+      expect(row0).toBe("R".repeat(150));
+    } finally {
+      screen.clear();
+    }
+  }
+});
+
+test("unchanged glyph rewrite combined with delete-line in one frame does not release the resize hold", async () => {
+  for (const [replay, chunks] of [
+    ["\x1b[2J\x1b[Hstatus\r\nold first\r\nold second", ["\x1b[1;1Hstatus\x1b[2;1H\x1b[M"]],
+    ["\x1b[2J\x1b[Hstatus\r\nold first\r\nold second", ["\x1b[?2026h\x1b[1;1Hstatus\x1b[2;1H\x1b[M\x1b[?2026l"]],
+    ["\x1b[2J\x1b[H###\r\nold first\r\nold second", ["\x1b[2;1H\x1b[M\x1b[1;1H#\x1b[2b"]],
+    ["\x1b[?1049h\x1b[2J\x1b[48;157Hdone", ["\x1b[48;157Hdone "]],
+    ["\x1b[?1049h\x1b[2J\x1b[48;157Hdone", ["\x1b[48;157Hdone \x1b[0m"]],
+    ["\x1b[?1049h\x1b[2J\x1b[48;157Hdone", ["\x1b[48;157Hdone\x1b(B\x1b[m "]],
+    ["\x1b[?1049h\x1b[2J\x1b[1;1Hstale", ["\x1b[48;150H \x1b[15b"]],
+    ["\x1b[?1049h\x1b[2J\x1b[1;1Hstale", ["\x1b[48;150H ", "\x1b[15b"]],
+  ] as const) {
+    const frames: ScreenFrame[] = [];
+    const screen = new TerminalScreen("desk", m => frames.push(m));
+    try {
+      screen.geometry(80, 24);
+      screen.parse("narrow prompt");
+      await Bun.sleep(55);
+      expect(frames).toHaveLength(1);
+      frames.length = 0;
+
+      screen.geometry(160, 48);
+      await Bun.sleep(5);
+      screen.parse(replay, true);
+      await Bun.sleep(5);
+      for (const chunk of chunks) {
+        screen.parse(chunk);
+        await Bun.sleep(5);
+      }
+      await Bun.sleep(110);
+      expect(frames).toBeEmpty();
+
+      screen.parse("\x1b[2J\x1b[H" + "W".repeat(150));
+      await Bun.sleep(75);
+      expect(frames).toHaveLength(1);
+      const grid = frames[0];
+      assert(grid?.type === "desk.terminal.grid");
+      expect(grid.cols).toBe(160);
+      expect(grid.rows).toBe(48);
+      const row0 = decodeRow(160, grid.runs[0]!).map(c => c.text || " ").join("").trimEnd();
+      expect(row0).toBe("W".repeat(150));
+    } finally {
+      screen.clear();
+    }
+  }
+});
+
+test("CSI b repeat border after unchanged prefix releases the resize hold without waiting for fallback", async () => {
+  for (const chunks of [
+    ["\x1b[2;1H#\x1b[139b"],
+    ["\x1b[?2026h\x1b[2;1H#\x1b[139b\x1b[?2026l"],
+    ["\x1b[2;1H#\x1b[13", "9b"],
+  ]) {
+    const frames: ScreenFrame[] = [];
+    const screen = new TerminalScreen("desk", m => frames.push(m));
+    try {
+      screen.geometry(80, 24);
+      screen.parse("narrow prompt");
+      await Bun.sleep(55);
+      expect(frames).toHaveLength(1);
+      frames.length = 0;
+
+      screen.geometry(160, 48);
+      await Bun.sleep(5);
+      screen.parse("\x1b[2J\x1b[2;1H#", true);
+      await Bun.sleep(5);
+      for (const chunk of chunks) screen.parse(chunk);
+      // Should settle well before the 450 ms no-redraw fallback.
+      await Bun.sleep(100);
+      expect(frames).toHaveLength(1);
+      const grid = frames[0];
+      assert(grid?.type === "desk.terminal.grid");
+      expect(grid.cols).toBe(160);
+      expect(grid.rows).toBe(48);
+      const row1 = decodeRow(160, grid.runs[1]!).map(c => c.text || " ").join("").trimEnd();
+      expect(row1).toBe("#".repeat(140));
+    } finally {
+      screen.clear();
+    }
+  }
+});
+
+test("large styled post-resize redraws with CSI m and xterm sgr0 resets stay fast", async () => {
+  for (const reset of ["\x1b[m", "\x1b(B\x1b[m"]) {
+    const frames: ScreenFrame[] = [];
+    const screen = new TerminalScreen("desk", m => frames.push(m));
+    try {
+      screen.geometry(80, 24);
+      screen.parse("init");
+      await Bun.sleep(50);
+      frames.length = 0;
+
+      screen.geometry(320, 90);
+      const line = Array.from({ length: 40 }, (_, i) => `\x1b[38;2;${(i * 6) % 256};180;220mt${i}${reset}`).join(" ");
+      const body = Array.from({ length: 89 }, () => line).join("\r\n");
+      screen.parse("\x1b[?1049h\x1b[2J\x1b[H" + body + "\r\n" + line, true);
+      const t0 = performance.now();
+      screen.parse("\x1b[H" + body + "\r\n" + line.slice(0, -10) + "CHANGED", false);
+      const dt = performance.now() - t0;
+      expect(dt).toBeLessThan(50);
+      await Bun.sleep(75);
+      expect(frames).toHaveLength(1);
+      const grid = frames[0];
+      assert(grid?.type === "desk.terminal.grid");
+      expect(grid.cols).toBe(320);
+      expect(grid.rows).toBe(90);
+    } finally {
+      screen.clear();
+    }
+  }
+});
+
+test("split synchronized-output live redraw after replay dump flushes cleanly once sync closes", async () => {
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("desk", m => frames.push(m));
+  try {
+    screen.geometry(80, 24);
+    screen.parse("narrow prompt", true);
+    await Bun.sleep(55);
+    expect(frames).toHaveLength(1);
+    frames.length = 0;
+
+    screen.geometry(160, 48);
+    await Bun.sleep(5);
+    screen.parse("\x1b[2J\x1b[H" + "S".repeat(75), true);
+    await Bun.sleep(30);
+    // Start synchronized redraw in chunk 1 without closing it yet.
+    screen.parse("\x1b[?2026h\x1b[2J\x1b[H" + "Z".repeat(150));
+    await Bun.sleep(75);
+    expect(frames).toBeEmpty();
+    // Finish synchronized redraw with a control-only close chunk.
+    screen.parse("\x1b[?2026l");
+    await Bun.sleep(75);
+    expect(frames).toHaveLength(1);
+    const grid = frames[0];
+    assert(grid?.type === "desk.terminal.grid");
+    expect(grid.cols).toBe(160);
+    expect(grid.rows).toBe(48);
+    const row0 = decodeRow(160, grid.runs[0]!).map(c => c.text || " ").join("").trimEnd();
+    expect(row0).toBe("Z".repeat(150));
   } finally {
     screen.clear();
   }

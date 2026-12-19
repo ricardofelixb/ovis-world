@@ -22,12 +22,13 @@ export class Terminal {
       : { type: "pane-geometry", pane_id, cols: size.cols, rows: size.rows };
   }
 
-  output(pane_id: string, data: string) {
+  output(pane_id: string, data: string, replay?: true) {
     const stream = this.streams.get(pane_id);
     if (!stream) return;
     stream.sent += Buffer.byteLength(data);
     if (stream.id && stream.sent - stream.acked > 1024 * 1024) return this.close();
     this.send({ type: "pty-data", pane_id, data,
+      ...(replay ? { replay: true as const } : {}),
       ...(stream.id && { flow: { stream_id: stream.id, offset: stream.sent } }) });
   }
 

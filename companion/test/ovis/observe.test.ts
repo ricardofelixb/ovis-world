@@ -18,7 +18,7 @@ async function setup(failParse = false) {
   const events: unknown[] = [];
   const stop = observePane({ url: host.url }, { machineId: "local", paneId: "p1" }, {
     geometry(cols, rows) { events.push([cols, rows]); },
-    parse(data) { if (failParse) throw Error(); events.push(data); },
+    parse(data, replay) { if (failParse) throw Error(); events.push(replay ? [data, true] : data); },
     clear(message) { events.push(message); },
   });
   const allow = () => host.emit({ type: "role-ack", mode: "observe" });
@@ -44,8 +44,11 @@ test("hc: each connection waits for its own observe ack and parses before return
   h.emit({ type: "pty-data", pane_id: "p1", data: "星" });
   await until(() => frames.length === 7);
   expect(frames.at(-1)).toEqual({ ...ack, offset: 22 });
-  h.stop();
+  h.emit({ type: "pty-data", pane_id: "p1", data: "old", replay: true });
   await until(() => frames.length === 8);
+  expect(h.events.at(-1)).toEqual(["old", true]);
+  h.stop();
+  await until(() => frames.length === 9);
   expect(frames.at(-1)).toEqual(detach);
 });
 
