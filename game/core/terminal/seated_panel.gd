@@ -25,6 +25,8 @@ var dismiss_enabled := false:
 			return
 		dismiss_enabled = value
 		_dismiss_hovered = false
+		if _has_pointer and visible and is_active():
+			track_hover(_pointer_pos)
 		queue_redraw()
 var _dismiss_hovered := false
 var _dismiss_pill := StyleBoxFlat.new()
@@ -118,13 +120,31 @@ func dismiss_rect() -> Rect2:
 
 
 func track_hover(pos: Vector2) -> void:
+	if not visible or not is_active():
+		clear_hover()
+		return
+	_has_pointer = true
+	_pointer_pos = pos
 	var hovered := dismiss_rect().has_point(pos)
 	if hovered != _dismiss_hovered:
 		_dismiss_hovered = hovered
 		queue_redraw()
+	if hovered:
+		_update_link_hover({})
+		return
+	_update_link_hover(link_at_point(pos))
+
+
+func clear_hover() -> void:
+	var had_dismiss := _dismiss_hovered
+	_dismiss_hovered = false
+	super.clear_hover()
+	if had_dismiss:
+		queue_redraw()
 
 
 func open_from_monitor(reduced_motion: bool) -> void:
+	clear_hover()
 	_fold_snapshot = null
 	_overlay = View.Crop.new()
 	_fit = false
@@ -169,7 +189,7 @@ func fold_to_monitor(reduced_motion: bool) -> void:
 	_anim_duration = REDUCED_SECONDS if reduced_motion else FOLD_SECONDS
 	_suspended = false
 	_yielded = false
-	_dismiss_hovered = false
+	clear_hover()
 	_state = State.FOLDING
 	_sync_visibility()
 	queue_redraw()
@@ -195,6 +215,7 @@ func close() -> void:
 
 func suspend(active: bool) -> void:
 	if active:
+		clear_hover()
 		if _state == State.FOLDING:
 			close()
 			return
@@ -212,6 +233,8 @@ func set_yielded(active: bool) -> void:
 	if _yielded == active:
 		return
 	_yielded = active
+	if active:
+		clear_hover()
 	_sync_visibility()
 	if visible:
 		refresh()
@@ -250,6 +273,16 @@ func cell_at(point: Vector2) -> Vector2i:
 	return crop_cell_at(_view, _overlay, cell_width * scale, inner, point)
 
 
+func cell_hit(point: Vector2) -> Vector2i:
+	if not _view or not is_active():
+		return Vector2i(-1, -1)
+	var inner := _inner_rect(_current_rect if _current_rect.has_area() else target_rect())
+	var target_inner := _inner_rect(target_rect())
+	var scale := minf(inner.size.x / target_inner.size.x, inner.size.y / target_inner.size.y) \
+		if _state == State.OPENING and target_inner.has_area() else 1.0
+	return crop_cell_hit(_view, _overlay, cell_width * scale, inner, point)
+
+
 func handle(event: InputEvent) -> bool:
 	if not visible or not is_active():
 		return false
@@ -271,6 +304,8 @@ func refresh() -> void:
 	var area := content_area()
 	var use_fit := _fit or (_zoom == 0 and not _unfit and _can_auto_fit(area))
 	cell_width = layout_crop(_view, _overlay, area, use_fit, _zoom)
+	if _has_pointer and visible:
+		track_hover(_pointer_pos)
 	if visible:
 		queue_redraw()
 
@@ -392,6 +427,8 @@ func _draw() -> void:
 		var scale := minf(inner.size.x / target_inner.size.x, inner.size.y / target_inner.size.y) \
 			if _state == State.OPENING and target_inner.has_area() else 1.0
 		draw_crop(self, _view, _overlay, cell_width * scale, inner, tint)
+		if not _hovered_link.is_empty():
+			draw_link_underline(self, _view, _overlay, cell_width * scale, inner, _hovered_link, _panel_alpha)
 	elif not _view._notice.text.is_empty():
 		var tex := _view.get_texture()
 		if tex:
@@ -423,3 +460,4 @@ static func _scaled_center(rect: Rect2, factor: float) -> Rect2:
 
 func _exit_tree() -> void:
 	_fold_snapshot = null
+	super._exit_tree()
