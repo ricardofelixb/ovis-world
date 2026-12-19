@@ -5,7 +5,10 @@ const AudioDirector = preload("res://core/audio/audio_director.gd")
 const Target = preload("interactable.gd")
 const Pointer = preload("pointer.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
-const DESK_MAX_DISTANCE := 5.5
+const DESK_MAX_DISTANCE := 7.0
+# Roaming gaze waits this long before naming its target, so quick glances
+# across the room show only the dot. Tab selection and activation stay instant.
+const GAZE_DWELL_SECONDS := 0.15
 const AGENT_BOUNDS_CENTER := Vector3(0.22, 1.08, -0.30)
 const AGENT_BOUNDS_SIZE := Vector3(1.16, 0.84, 1.06)
 const VACANT_BOUNDS_CENTER := Vector3(0.08, 1.04, 0.06)
@@ -37,6 +40,8 @@ var _panel: Target
 var _seat: Camera3D
 var _goal: Target
 var _aim: Target
+var _gaze_target: Target
+var _gaze_dwell := 0.0
 var _jump_key := ""
 var _jump_stamp: Array = []
 var _playing := false
@@ -371,7 +376,7 @@ func advance(delta: float) -> void:
 	if _playing and walk.standing:
 		walk.eye.fov = move_toward(walk.eye.fov, walk.fov, 100.0 if _session.reduced_motion else 30 * delta)
 	walk.step(delta, stick, Input.is_key_pressed(KEY_SHIFT))
-	_sync_cursor()
+	_sync_cursor(delta)
 
 
 func _look(amount: Vector2) -> void:
@@ -581,7 +586,8 @@ func _on_dismissed(agent_key: String) -> void:
 		walk.stop()
 
 
-func _sync_cursor() -> void:
+# Only advance() passes elapsed time, so input events never count as dwell.
+func _sync_cursor(dwell := 0.0) -> void:
 	if not is_inside_tree():
 		return
 	var roam := _session.has_input_focus and lift.done and not _ride.visible and walk.standing and not _card.visible and not hire.visible and not dismiss.visible and not pointer.active
@@ -592,7 +598,14 @@ func _sync_cursor() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture else Input.MOUSE_MODE_VISIBLE
 	# Gaze is not a Tab selection. Only explicit selection plays hover cues.
 	var target := _action_target() if roam else null
-	feedback.aim(roam, target.action if target else "")
+	var gaze := target if not _fade.visible else null
+	if gaze and gaze == _gaze_target:
+		_gaze_dwell += dwell
+	else:
+		_gaze_dwell = 0.0
+	_gaze_target = gaze
+	var shown := target and (target == _aim or _gaze_dwell >= GAZE_DWELL_SECONDS)
+	feedback.aim(roam, target.action if shown else "")
 	indicator.refresh(roam and not _fade.visible and not picker.visible)
 
 

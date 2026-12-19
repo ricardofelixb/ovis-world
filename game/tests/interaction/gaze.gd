@@ -22,6 +22,11 @@ func _cursor(roaming: bool, prompt := "") -> void:
 		assert(label.text == prompt, label.text)
 
 
+# Roaming gaze shows its banner only after the dwell delay.
+func _dwell() -> void:
+	controls.advance(Desktop.GAZE_DWELL_SECONDS)
+
+
 func _run() -> void:
 	var session := root.get_node("Session") as SessionState
 	peer.mirror = session.mirror
@@ -61,10 +66,23 @@ func _run() -> void:
 	assert(not controls.walk.moving)
 	eye.rotation = Vector3.ZERO
 	controls.advance(0.016)
+	_cursor(true) # A quick glance shows only the dot.
+	controls.advance(0.1)
+	_cursor(true)
+	_dwell()
+	_cursor(true, "E · Browse agents")
+	eye.rotation = Vector3(-0.6, 0, 0)
+	controls.advance(0.016)
+	_cursor(true)
+	eye.rotation = Vector3.ZERO
+	controls.advance(0.016)
+	_cursor(true) # Empty space restarts the dwell.
+	_dwell()
 	_cursor(true, "E · Browse agents")
 	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 	controls.advance(0.016)
 	assert(controls.pointer.current.key == "a", "gaze cannot take first Tab or interrupt its turn")
+	_cursor(true, "E · Atlas") # Tab selection needs no dwell.
 	_motion(Vector2(-20, 0))
 	eye.rotation = Vector3.ZERO
 	controls.advance(0.016)
@@ -75,6 +93,8 @@ func _run() -> void:
 	assert(eye.rotation == Vector3.ZERO)
 	root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
 	controls.advance(0.016)
+	_cursor(true) # Losing focus restarts the dwell.
+	_dwell()
 	_cursor(true, "E · Browse agents")
 	_hold(KEY_W, JOY_AXIS_LEFT_Y, 45)
 	_hold(KEY_D, JOY_AXIS_LEFT_X, 75)
@@ -98,7 +118,7 @@ func _run() -> void:
 	controls.advance(0.016)
 	eye.look_at(controls._panel.bounds.get_center())
 	controls.advance(0.016)
-	_cursor(true, "E · Settings")
+	_cursor(true) # Click acts before the banner appears.
 	_click(Vector2.ZERO if rendered else eye.unproject_position(controls._panel.bounds.get_center()), MOUSE_BUTTON_LEFT)
 	assert(controls.walk.moving and not controls._fade.visible, "left-click walks to gazed target")
 	_finish()
@@ -130,24 +150,36 @@ func _run() -> void:
 	# Both the agent mascot and the monitor sit inside the tightened hitbox.
 	eye.look_at(beryl_desk.to_global(Vector3(0.56, 1.15, -0.63)))
 	controls.advance(0.016)
+	_cursor(true)
+	_dwell()
 	_cursor(true, "F · Beryl")
 	eye.look_at(beryl_desk.to_global(Vector3.UP))
 	controls.advance(0.016)
-	_cursor(true, "F · Beryl")
+	_cursor(true, "F · Beryl") # Same target keeps its dwell.
+	eye.look_at(beryl_desk.to_global(Vector3(0, 0.45, 0.65)))
+	controls.advance(0.016)
+	eye.look_at(beryl_desk.to_global(Vector3.UP))
+	controls.advance(0.016)
+	_cursor(true)
 	var hint := controls.feedback.find_child("Secondary", true, false) as Label
 	assert(not hint.is_visible_in_tree(), "gazed lead shows no dismiss hint: " + hint.text)
 	_press(KEY_X, JOY_BUTTON_INVALID)
-	assert(controls.dismiss.visible, "X still opens dismiss for the gazed lead")
+	assert(controls.dismiss.visible, "X opens dismiss before the banner appears")
 	_cursor(false)
 	controls.dismiss.close()
 	controls.advance(0.016)
+	_cursor(true) # A modal restarts the dwell.
+	_dwell()
 	_cursor(true, "F · Beryl")
 	assert(session.comfort.remap("interact", KEY_E))
 	for code: Key in [KEY_E, KEY_ENTER]:
 		loader.user.position = team_point
+		eye.look_at(beryl_desk.to_global(Vector3(0, 0.45, 0.65)))
+		controls.advance(0.016)
 		eye.look_at(beryl_desk.to_global(Vector3.UP))
 		controls.advance(0.016)
-		_cursor(true, "E · Beryl")
+		controls.advance(0.1)
+		_cursor(true) # E and Enter act before the banner appears.
 		var key := InputEventKey.new()
 		key.keycode = code
 		key.unicode = 101 if code == KEY_E else 13
@@ -158,6 +190,7 @@ func _run() -> void:
 		else:
 			assert(controls.walk.moving and not controls._fade.visible, "gazed Enter walks")
 		_finish()
+		assert(controls._gaze_target == null and controls._gaze_dwell == 0.0, "sitting restarts the dwell")
 		assert(controls.walk.seated and peer.frames[-1].type == "terminal.begin")
 		_cursor(false)
 		peer.received.emit({"type":"terminal.state", "agent_key":"b", "ready":true, "input_id":"grant"})
