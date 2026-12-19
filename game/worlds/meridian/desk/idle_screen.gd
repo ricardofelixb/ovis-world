@@ -410,26 +410,8 @@ func _line(text: String, x: float, baseline: float, width: float, size: int, col
 	draw_string(face, Vector2(x, baseline), text, align, width, fit, color)
 
 
-func _draw() -> void:
-	var sans := ThemeDB.fallback_font
-	var mono := _mono_font()
-	var place := address.replace(" / ", " · ")
-	draw_rect(Rect2(0, 0, 1920, 1080), PAPER)
-	draw_rect(Rect2(56, 52, 1808, 976), FRAME, false, 2.0)
-
-	if status.is_empty():
-		_line(place, 1260, 148, 524, 38, INK_MUTED, HORIZONTAL_ALIGNMENT_RIGHT, mono)
-		_line("Vacant", 136, 536, 1648, 76, INK_SOFT.darkened(0.22), HORIZONTAL_ALIGNMENT_CENTER, sans)
-		var room_meta := "%s · %s" % [project, machine] if not machine.is_empty() else (
-			project if not project.is_empty() and project.to_lower() != "vacant" else ""
-		)
-		if not room_meta.is_empty():
-			_line(room_meta, 136, 614, 1648, 38, INK_MUTED, HORIZONTAL_ALIGNMENT_CENTER, mono)
-		return
-
-	var offline := status in ["RECONNECTING", "AWAY"]
+func _draw_top_bar(sans: Font, mono: Font, place: String, offline: bool) -> void:
 	var has_telemetry := not offline and (not model_label.is_empty() or context_percent >= 0)
-	# Top bar: status indicator dot, clean agent name, optional model/context + desk address & elapsed age.
 	draw_circle(Vector2(152, 144), 14.0, INK_MUTED if offline else _accent_color(INK_MUTED), true, -1.0, true)
 	_line(_display_name, 196, 164, 820 if has_telemetry else 1040, 62, INK_SOFT if offline else INK, HORIZONTAL_ALIGNMENT_LEFT, sans)
 	var meta := "%s · %s" % [place, age] if not age.is_empty() else place
@@ -449,6 +431,93 @@ func _draw() -> void:
 	else:
 		_line(meta, 1260, 158, 524, 38, INK_MUTED, HORIZONTAL_ALIGNMENT_RIGHT, mono)
 	draw_line(Vector2(136, 228), Vector2(1784, 228), RULE, 2.0)
+
+
+func _draw_helpers(sans: Font, mono: Font) -> void:
+	draw_line(Vector2(136, 540), Vector2(1784, 540), RULE, 2.0)
+	_line("HELPERS", 136, 592, 400, 26, INK_MUTED, HORIZONTAL_ALIGNMENT_LEFT, mono)
+	if helper_summaries.size() > MAX_HELPER_ROWS:
+		_line("+%d more" % (helper_summaries.size() - MAX_HELPER_ROWS), 1384, 592, 400, 26, INK_MUTED, HORIZONTAL_ALIGNMENT_RIGHT, mono)
+	var visible_count := mini(MAX_HELPER_ROWS, helper_summaries.size())
+	for i in visible_count:
+		var row: Dictionary = helper_summaries[i]
+		var baseline := 660.0 + i * 68.0
+		var tone_color := _tone_color(str(row.get("tone", "muted")))
+		draw_circle(Vector2(150, baseline - 12.0), 8.0, tone_color, true, -1.0, true)
+		var cursor_x := 180.0
+		var role_text := str(row.get("role", ""))
+		if not role_text.is_empty():
+			var role_w := mono.get_string_size(role_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x + 28.0
+			var role_rect := Rect2(cursor_x, baseline - 32.0, role_w, 42.0)
+			draw_rect(role_rect, PILL_BG, true)
+			draw_rect(role_rect, FRAME, false, 1.5)
+			_line(role_text, role_rect.position.x, baseline - 4.0, role_w, 24, INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER, mono)
+			cursor_x += role_w + 22.0
+		_line(str(row.get("status", "")), 1524, baseline, 260, 30, tone_color, HORIZONTAL_ALIGNMENT_RIGHT, mono)
+		var avail := maxf(120.0, 1500.0 - cursor_x)
+		var h_label := str(row.get("label", "Helper"))
+		var h_snippet := str(row.get("snippet", ""))
+		if h_snippet.is_empty():
+			_line(_fit_text(sans, h_label, avail, 34), cursor_x, baseline, avail, 34, INK, HORIZONTAL_ALIGNMENT_LEFT, sans)
+		else:
+			var label_fit := _fit_text(sans, h_label, minf(avail * 0.45, 460.0), 34)
+			var label_w := sans.get_string_size(label_fit, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x
+			_line(label_fit, cursor_x, baseline, label_w + 8.0, 34, INK, HORIZONTAL_ALIGNMENT_LEFT, sans)
+			var detail_x := cursor_x + label_w + 18.0
+			var detail_w := maxf(0.0, 1500.0 - detail_x)
+			if detail_w > 48.0:
+				_line(_fit_text(mono, "· " + h_snippet, detail_w, 30), detail_x, baseline, detail_w, 30, INK_MUTED, HORIZONTAL_ALIGNMENT_LEFT, mono)
+
+
+func _draw_footer(sans: Font, mono: Font, offline: bool) -> void:
+	draw_line(Vector2(136, 852), Vector2(1784, 852), RULE, 2.0)
+	var right_x := 1784.0
+	var show_pill := not offline and active > 0 and (helper_summaries.is_empty() or helper_summaries.size() > MAX_HELPER_ROWS)
+	if show_pill:
+		var pill_text := "%d %s" % [active, "helper" if active == 1 else "helpers"]
+		var text_w := mono.get_string_size(pill_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 32).x
+		var pill_w := text_w + 48.0
+		var pill_rect := Rect2(right_x - pill_w, 912.0, pill_w, 58.0)
+		draw_rect(pill_rect, PILL_BG, true)
+		draw_rect(pill_rect, Color(Board.MINT, 0.38), false, 2.0)
+		_line(pill_text, pill_rect.position.x, 952, pill_w, 32, Board.MINT, HORIZONTAL_ALIGNMENT_CENTER, mono)
+		right_x = pill_rect.position.x - 34.0
+	if not machine.is_empty():
+		var machine_w := minf(520.0, maxf(80.0, right_x - 860.0))
+		var measured_m := sans.get_string_size(machine, HORIZONTAL_ALIGNMENT_LEFT, -1, 38).x
+		var used_m := minf(machine_w, measured_m)
+		_line(machine, right_x - machine_w, 954, machine_w, 38, INK_MUTED, HORIZONTAL_ALIGNMENT_RIGHT, sans)
+		right_x -= used_m + 34.0
+	if not offline and background_tasks > 0:
+		var bg_text := "%d bg" % background_tasks
+		var bg_w := mono.get_string_size(bg_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x + 36.0
+		var bg_rect := Rect2(right_x - bg_w, 916.0, bg_w, 50.0)
+		draw_rect(bg_rect, PILL_BG, true)
+		draw_rect(bg_rect, FRAME, false, 1.5)
+		_line(bg_text, bg_rect.position.x, 951, bg_w, 30, INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER, mono)
+		right_x = bg_rect.position.x - 30.0
+	_line(project, 136, 954, maxf(240.0, right_x - 160.0), 38, INK_MUTED, HORIZONTAL_ALIGNMENT_LEFT, sans)
+
+
+func _draw() -> void:
+	var sans := ThemeDB.fallback_font
+	var mono := _mono_font()
+	var place := address.replace(" / ", " · ")
+	draw_rect(Rect2(0, 0, 1920, 1080), PAPER)
+	draw_rect(Rect2(56, 52, 1808, 976), FRAME, false, 2.0)
+
+	if status.is_empty():
+		_line(place, 1260, 148, 524, 38, INK_MUTED, HORIZONTAL_ALIGNMENT_RIGHT, mono)
+		_line("Vacant", 136, 536, 1648, 76, INK_SOFT.darkened(0.22), HORIZONTAL_ALIGNMENT_CENTER, sans)
+		var room_meta := "%s · %s" % [project, machine] if not machine.is_empty() else (
+			project if not project.is_empty() and project.to_lower() != "vacant" else ""
+		)
+		if not room_meta.is_empty():
+			_line(room_meta, 136, 614, 1648, 38, INK_MUTED, HORIZONTAL_ALIGNMENT_CENTER, mono)
+		return
+
+	var offline := status in ["RECONNECTING", "AWAY"]
+	_draw_top_bar(sans, mono, place, offline)
 
 	# Center body: calm status label (with slim plan bar) + up to 2 wrapped snippet lines or subtle subtitle.
 	var has_helpers := not offline and not helper_summaries.is_empty()
@@ -482,65 +551,5 @@ func _draw() -> void:
 		_line(subtitle, 136, 420.0 if has_helpers else 554.0, 1648, 38 if has_helpers else 44, INK_MUTED, HORIZONTAL_ALIGNMENT_LEFT, sans)
 
 	if has_helpers:
-		draw_line(Vector2(136, 540), Vector2(1784, 540), RULE, 2.0)
-		_line("HELPERS", 136, 592, 400, 26, INK_MUTED, HORIZONTAL_ALIGNMENT_LEFT, mono)
-		if helper_summaries.size() > MAX_HELPER_ROWS:
-			_line("+%d more" % (helper_summaries.size() - MAX_HELPER_ROWS), 1384, 592, 400, 26, INK_MUTED, HORIZONTAL_ALIGNMENT_RIGHT, mono)
-		var visible_count := mini(MAX_HELPER_ROWS, helper_summaries.size())
-		for i in visible_count:
-			var row: Dictionary = helper_summaries[i]
-			var baseline := 660.0 + i * 68.0
-			var tone_color := _tone_color(str(row.get("tone", "muted")))
-			draw_circle(Vector2(150, baseline - 12.0), 8.0, tone_color, true, -1.0, true)
-			var cursor_x := 180.0
-			var role_text := str(row.get("role", ""))
-			if not role_text.is_empty():
-				var role_w := mono.get_string_size(role_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x + 28.0
-				var role_rect := Rect2(cursor_x, baseline - 32.0, role_w, 42.0)
-				draw_rect(role_rect, PILL_BG, true)
-				draw_rect(role_rect, FRAME, false, 1.5)
-				_line(role_text, role_rect.position.x, baseline - 4.0, role_w, 24, INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER, mono)
-				cursor_x += role_w + 22.0
-			_line(str(row.get("status", "")), 1524, baseline, 260, 30, tone_color, HORIZONTAL_ALIGNMENT_RIGHT, mono)
-			var avail := maxf(120.0, 1500.0 - cursor_x)
-			var h_label := str(row.get("label", "Helper"))
-			var h_snippet := str(row.get("snippet", ""))
-			if h_snippet.is_empty():
-				_line(_fit_text(sans, h_label, avail, 34), cursor_x, baseline, avail, 34, INK, HORIZONTAL_ALIGNMENT_LEFT, sans)
-			else:
-				var label_fit := _fit_text(sans, h_label, minf(avail * 0.45, 460.0), 34)
-				var label_w := sans.get_string_size(label_fit, HORIZONTAL_ALIGNMENT_LEFT, -1, 34).x
-				_line(label_fit, cursor_x, baseline, label_w + 8.0, 34, INK, HORIZONTAL_ALIGNMENT_LEFT, sans)
-				var detail_x := cursor_x + label_w + 18.0
-				var detail_w := maxf(0.0, 1500.0 - detail_x)
-				if detail_w > 48.0:
-					_line(_fit_text(mono, "· " + h_snippet, detail_w, 30), detail_x, baseline, detail_w, 30, INK_MUTED, HORIZONTAL_ALIGNMENT_LEFT, mono)
-
-	# Bottom subtle footer: muted workspace left, optional N bg count + machine name + fallback helper pill right.
-	draw_line(Vector2(136, 852), Vector2(1784, 852), RULE, 2.0)
-	var right_x := 1784.0
-	var show_pill := not offline and active > 0 and (helper_summaries.is_empty() or helper_summaries.size() > MAX_HELPER_ROWS)
-	if show_pill:
-		var pill_text := "%d %s" % [active, "helper" if active == 1 else "helpers"]
-		var text_w := mono.get_string_size(pill_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 32).x
-		var pill_w := text_w + 48.0
-		var pill_rect := Rect2(right_x - pill_w, 912.0, pill_w, 58.0)
-		draw_rect(pill_rect, PILL_BG, true)
-		draw_rect(pill_rect, Color(Board.MINT, 0.38), false, 2.0)
-		_line(pill_text, pill_rect.position.x, 952, pill_w, 32, Board.MINT, HORIZONTAL_ALIGNMENT_CENTER, mono)
-		right_x = pill_rect.position.x - 34.0
-	if not machine.is_empty():
-		var machine_w := minf(520.0, maxf(80.0, right_x - 860.0))
-		var measured_m := sans.get_string_size(machine, HORIZONTAL_ALIGNMENT_LEFT, -1, 38).x
-		var used_m := minf(machine_w, measured_m)
-		_line(machine, right_x - machine_w, 954, machine_w, 38, INK_MUTED, HORIZONTAL_ALIGNMENT_RIGHT, sans)
-		right_x -= used_m + 34.0
-	if not offline and background_tasks > 0:
-		var bg_text := "%d bg" % background_tasks
-		var bg_w := mono.get_string_size(bg_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x + 36.0
-		var bg_rect := Rect2(right_x - bg_w, 916.0, bg_w, 50.0)
-		draw_rect(bg_rect, PILL_BG, true)
-		draw_rect(bg_rect, FRAME, false, 1.5)
-		_line(bg_text, bg_rect.position.x, 951, bg_w, 30, INK_SOFT, HORIZONTAL_ALIGNMENT_CENTER, mono)
-		right_x = bg_rect.position.x - 30.0
-	_line(project, 136, 954, maxf(240.0, right_x - 160.0), 38, INK_MUTED, HORIZONTAL_ALIGNMENT_LEFT, sans)
+		_draw_helpers(sans, mono)
+	_draw_footer(sans, mono, offline)
