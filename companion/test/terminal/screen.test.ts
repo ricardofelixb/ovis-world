@@ -93,6 +93,41 @@ test("wheel uses local history and Ghostty encodes the active agent's keyboard m
   expect(key("Enter")).toBeUndefined();
 });
 
+test("screen headers report mouse/alternate modes and encodeWheel matches active TUI mode", async () => {
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("desk", m => frames.push(m));
+  screen.geometry(80, 24);
+  screen.parse("prompt> ");
+  await Bun.sleep(55);
+  expect(frames[0]).toMatchObject({ type: "desk.terminal.grid", mouse: false, alternate: false });
+  expect(screen.encodeWheel({ delta: 1, col: 10, row: 5, shift: false, ctrl: false, alt: false })).toBeUndefined();
+
+  // Enable SGR mouse mode without alternate screen.
+  screen.parse("\x1b[?1000h\x1b[?1006h");
+  await Bun.sleep(55);
+  expect(frames.at(-1)).toMatchObject({ type: "desk.terminal.rows", mouse: true, alternate: false });
+  expect(screen.encodeWheel({ delta: 1, col: 10, row: 5, shift: false, ctrl: false, alt: false })).toBe("\x1b[<64;11;6M");
+  expect(screen.encodeWheel({ delta: -1, col: 10, row: 5, shift: false, ctrl: false, alt: false })).toBe("\x1b[<65;11;6M");
+  expect(screen.encodeWheel({ delta: 2, col: 0, row: 0, shift: false, ctrl: false, alt: false })).toBe("\x1b[<64;1;1M".repeat(2));
+  expect(screen.encodeWheel({ delta: 10, col: 0, row: 0, shift: false, ctrl: false, alt: false })).toBe("\x1b[<64;1;1M".repeat(5));
+  expect(screen.encodeWheel({ delta: 0, col: 0, row: 0, shift: false, ctrl: false, alt: false })).toBeUndefined();
+
+  // Disable mouse mode and enter alternate screen (alternate-scroll via arrow keys).
+  screen.parse("\x1b[?1000l\x1b[?1006l\x1b[?1049h");
+  await Bun.sleep(55);
+  expect(frames.at(-1)).toMatchObject({ type: "desk.terminal.rows", mouse: false, alternate: true });
+  expect(screen.encodeWheel({ delta: 3, col: 10, row: 5, shift: false, ctrl: false, alt: false })).toBe("\x1b[A".repeat(3));
+  expect(screen.encodeWheel({ delta: -2, col: 10, row: 5, shift: false, ctrl: false, alt: false })).toBe("\x1b[B".repeat(2));
+
+  // Leave alternate screen back to normal screen.
+  screen.parse("\x1b[?1049l");
+  await Bun.sleep(55);
+  expect(frames.at(-1)).toMatchObject({ type: "desk.terminal.rows", mouse: false, alternate: false });
+  expect(screen.encodeWheel({ delta: 1, col: 10, row: 5, shift: false, ctrl: false, alt: false })).toBeUndefined();
+  screen.clear();
+  expect(screen.encodeWheel({ delta: 1, col: 10, row: 5, shift: false, ctrl: false, alt: false })).toBeUndefined();
+});
+
 test("large alternate grid recovers even when the synchronized first paint never ends", async () => {
   const frames: ScreenFrame[] = [];
   const screen = new TerminalScreen("desk", frame => frames.push(frame));

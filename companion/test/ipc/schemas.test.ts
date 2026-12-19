@@ -60,6 +60,10 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   for (const type of ["desk.terminal.grid", "desk.terminal.rows"]) {
     const defaults = { fg: 0, bg: 0xffffff, cursor: 0x303446 };
     expect(validate({ ...frame(type), defaults })).toBeTrue();
+    expect(validate({ ...frame(type), mouse: true, alternate: true })).toBeTrue();
+    expect(validate({ ...frame(type), mouse: false, alternate: false })).toBeTrue();
+    expect(validate({ ...frame(type), mouse: 1 })).toBeFalse();
+    expect(validate({ ...frame(type), alternate: "yes" })).toBeFalse();
     for (const invalid of [{ fg: -1 }, { bg: 0x1000000 }, { cursor: null }, { cursor: undefined }]) {
       expect(validate({ ...frame(type), defaults: { ...defaults, ...invalid } })).toBeFalse();
     }
@@ -96,6 +100,14 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   }
   expect(validate({ ...key, key: "", text: "雪🌠" })).toBeTrue();
   expect(validate({ ...key, key: "d", alt: true })).toBeTrue();
+  const wheel = frame("terminal.wheel");
+  expect(wheel).toBeDefined();
+  expect(validate({ ...wheel, delta: -20, col: 0, row: 0, shift: true, ctrl: false, alt: true })).toBeTrue();
+  expect(validate({ ...wheel, delta: 20 })).toBeTrue();
+  for (const invalid of [{ delta: 0 }, { delta: 21 }, { delta: -21 }, { delta: 1.5 }, { col: -1 }, { row: -1 },
+    { input_id: "" }, { shift: 1 }, { ctrl: null }, { alt: "no" }]) {
+    expect(validate({ ...wheel, ...invalid })).toBeFalse();
+  }
   const patch = examples.find((m: { type: string }) => m.type === "world.patch");
   expect(validate({ ...patch, ops: [{ op: "put", collection: "agents", key: "k" }] })).toBe(false);
 });
