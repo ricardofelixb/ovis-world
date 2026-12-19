@@ -7,10 +7,6 @@ const BOTANY_MATERIAL := preload("res://decor/botany/botany.tres")
 const LOW_NO_SHADOW_LIGHTS: Array[StringName] = [&"Lounge", &"Conversation", &"Bay", &"Rack"]
 const FAR_FILL_LIGHTS: Array[StringName] = [&"North", &"Library", &"Threshold", &"Stacks", &"LibraryAisle", &"LibraryEntry", &"Gallery"]
 const LOUNGE_PROBES: Array[StringName] = [&"EastBay", &"Salon"]
-const ULTRA_LIGHT_SIZES: Dictionary[StringName, float] = {
-	&"Moon": 0.28, &"Meridian": 0.16, &"Wash": 0.18, &"Pendant": 0.14,
-	&"Lounge": 0.14, &"Conversation": 0.14, &"Bay": 0.14, &"Rack": 0.14,
-}
 
 @onready var district := $District as District
 var _slots: Array[Marker3D] = []
@@ -62,20 +58,12 @@ func _ready() -> void:
 
 func _apply_graphics(preset: String) -> void:
 	var low := preset == "low"
-	var ultra := preset == "ultra"
 	district.set_low_detail(low)
 	BOTANY_MATERIAL.set_shader_parameter(&"low_detail", low)
 	for light_name: StringName in LOW_NO_SHADOW_LIGHTS:
 		var light := $Lighting.get_node_or_null(NodePath(light_name)) as Light3D
 		if light:
 			light.shadow_enabled = not low
-	for light_name: StringName in ULTRA_LIGHT_SIZES:
-		var light := $Lighting.get_node_or_null(NodePath(light_name))
-		var size := ULTRA_LIGHT_SIZES[light_name] if ultra else 0.0
-		if light is SpotLight3D:
-			(light as SpotLight3D).light_size = size
-		elif light is OmniLight3D:
-			(light as OmniLight3D).light_size = size
 	for light_name: StringName in FAR_FILL_LIGHTS:
 		var light := $Lighting.get_node_or_null(NodePath(light_name)) as Light3D
 		if light:

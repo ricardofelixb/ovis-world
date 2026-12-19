@@ -111,11 +111,6 @@ func test_low_preset_trims_meridian_shadows_probes_and_distant_detail() -> void:
 	check((desk.get_node("lamp/Bulb") as SpotLight3D).shadow_enabled, "Switching back to High restores Bulb shadow")
 	check((room.get_node("Lighting/Lounge") as OmniLight3D).shadow_enabled, "Switching back to High restores Lounge shadow")
 	check((room.get_node("Lighting/EastBay") as ReflectionProbe).visible, "High keeps EastBay lounge reflections")
-	check(is_zero_approx((room.get_node("Lighting/Moon") as SpotLight3D).light_size), "High keeps zero PCSS light_size")
-	session.graphics.select("ultra")
-	session.graphics.apply(view, null)
-	check((room.get_node("Lighting/Moon") as SpotLight3D).light_size > 0.0, "Ultra enables physical PCSS light_size on Moon")
-	check((room.get_node("Lighting/Pendant") as SpotLight3D).light_size > 0.0, "Ultra enables physical PCSS light_size on Pendant")
 	session.graphics.select(prev_preset)
 	view.free()
 
