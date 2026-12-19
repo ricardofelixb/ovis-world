@@ -358,7 +358,10 @@ func test_terminal_view_links_safe_url_wrapping_patches_and_clear() -> void:
 	check(str(hit_top.get("url", "")) == wrapped_url, "top segment resolves wrapped URL")
 	check(hit_top == hit_bottom, "hovering either wrapped segment returns identical grouped spans")
 	var spans: Array = hit_top.get("spans", [])
-	check(spans.size() == 2 and spans[0] == {"row":0, "start":4, "end":20} and spans[1] == {"row":1, "start":0, "end":16},
+	check(spans.size() == 2, "wrapped link spans two rows: %s" % [spans])
+	var s0: Dictionary = spans[0]
+	var s1: Dictionary = spans[1]
+	check(s0 == {"row":0, "start":4, "end":20} and s1 == {"row":1, "start":0, "end":16},
 		"wrapped spans cover both rows: %s" % [spans])
 
 	var dup := view.link_at(Vector2i(3, 2))

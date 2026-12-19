@@ -8,6 +8,7 @@ const INK := Color("e1e9ed")
 const MAX_FOOTER_ROWS := 8
 const MIN_GAP_ROWS := 8
 const SIDE_PADDING := 1.03
+const MAX_URL_LENGTH := 2048
 
 var paper: Color:
 	get: return _background.color
@@ -38,6 +39,7 @@ var _glass := StandardMaterial3D.new()
 var _split := ShaderMaterial.new()
 var _fonts: Array[FontVariation] = []
 var _lines: Array[Line] = []
+var _row_links: Array[Array] = []
 var _background := ColorRect.new()
 var _notice := Label.new()
 var _exact_mono := false
@@ -195,6 +197,7 @@ func _clear_grid(keep_framing := false, keep_obscured := false) -> void:
 	for line in _lines:
 		line.free()
 	_lines.clear()
+	_row_links.clear()
 	_notice.text = ""
 	_background.color = PAPER
 	grid_size = Vector2i.ZERO
@@ -559,6 +562,114 @@ static func compile_row_runs(runs: Array, cols: int, ink := INK, background := P
 	return out
 
 
+static func safe_url(url: String) -> bool:
+	if url.is_empty() or url.length() > MAX_URL_LENGTH:
+		return false
+	var lower := url.to_lower()
+	var prefix_len := 0
+	if lower.begins_with("https://"):
+		prefix_len = 8
+	elif lower.begins_with("http://"):
+		prefix_len = 7
+	else:
+		return false
+	if url.length() <= prefix_len:
+		return false
+	var first_host := url.unicode_at(prefix_len)
+	if first_host == 47 or first_host == 63 or first_host == 35:
+		return false
+	for i in url.length():
+		var code := url.unicode_at(i)
+		if code <= 0x20 or (code >= 0x7f and code <= 0x9f) or code == 0x00a0 or code == 0x1680 \
+			or (code >= 0x2000 and code <= 0x200a) or code == 0x2028 or code == 0x2029 \
+			or code == 0x202f or code == 0x205f or code == 0x3000 or code == 0xfeff:
+			return false
+	return true
+
+
+static func _parse_row_links(raw_links: Variant, cols: int) -> Array:
+	if not (raw_links is Array) or cols <= 0:
+		return []
+	var items: Array = raw_links
+	if items.is_empty():
+		return []
+	var out: Array = []
+	for item: Variant in items:
+		if not (item is Array):
+			continue
+		var tuple: Array = item
+		if tuple.size() < 3:
+			continue
+		if not (tuple[0] is int or tuple[0] is float) or not (tuple[1] is int or tuple[1] is float) or not (tuple[2] is String):
+			continue
+		var start_col: int = tuple[0]
+		var end_col: int = tuple[1]
+		end_col = mini(end_col, cols)
+		var url: String = tuple[2]
+		if start_col < 0 or end_col <= start_col or start_col >= cols or not safe_url(url):
+			continue
+		out.append({"start": start_col, "end": end_col, "url": url})
+	return out
+
+
+func link_at(cell: Vector2i) -> Dictionary:
+	if cell.y < 0 or cell.y >= _row_links.size() or cell.x < 0 or cell.x >= grid_size.x:
+		return {}
+	var matched: Dictionary = {}
+	for raw_span: Variant in _row_links[cell.y]:
+		var span: Dictionary = raw_span
+		var start_col: int = span.start
+		var end_col: int = span.end
+		if cell.x >= start_col and cell.x < end_col:
+			matched = span
+			break
+	if matched.is_empty():
+		return {}
+	var url: String = matched.url
+	if not safe_url(url):
+		return {}
+	var m_start: int = matched.start
+	var m_end: int = matched.end
+	var spans: Array[Dictionary] = [{"row": cell.y, "start": m_start, "end": m_end}]
+	var cur_row := cell.y
+	var cur_start := m_start
+	while cur_start == 0 and cur_row > 0:
+		var prev_row := cur_row - 1
+		var found: Dictionary = {}
+		for raw_span: Variant in _row_links[prev_row]:
+			var span: Dictionary = raw_span
+			var s_end: int = span.end
+			if s_end == grid_size.x and str(span.url) == url:
+				found = span
+				break
+		if found.is_empty():
+			break
+		var f_start: int = found.start
+		var f_end: int = found.end
+		spans.push_front({"row": prev_row, "start": f_start, "end": f_end})
+		cur_row = prev_row
+		cur_start = f_start
+	cur_row = cell.y
+	var cur_end := m_end
+	while cur_end == grid_size.x and cur_row + 1 < _row_links.size():
+		var next_row := cur_row + 1
+		var found: Dictionary = {}
+		for raw_span: Variant in _row_links[next_row]:
+			var span: Dictionary = raw_span
+			var s_start: int = span.start
+			if s_start == 0 and str(span.url) == url:
+				found = span
+				break
+		if found.is_empty():
+			break
+		var f_start: int = found.start
+		var f_end: int = found.end
+		spans.append({"row": next_row, "start": f_start, "end": f_end})
+		cur_row = next_row
+		cur_end = f_end
+	return {"url": url, "spans": spans}
+
+
 static func compile_frame(frame: Dictionary, fallback_cols := 0) -> void:
 	# Workers can finish out of order. Resolve each patch from its own header.
 	var defaults: Dictionary = frame.get("defaults", {})
@@ -573,6 +684,12 @@ static func compile_frame(frame: Dictionary, fallback_cols := 0) -> void:
 		var rows: int = frame.rows
 		var compiled: Array[CompiledRow] = []
 		compiled.resize(rows)
+		var compiled_links: Array[Array] = []
+		compiled_links.resize(rows)
+		var raw_links: Variant = frame.get("links")
+		var grid_links: Array = raw_links if raw_links is Array else []
+		for y in rows:
+			compiled_links[y] = _parse_row_links(grid_links[y], cols) if y < grid_links.size() else []
 		var raw_runs: Variant = frame.get("runs")
 		if raw_runs is Array:
 			var grid_runs: Array = raw_runs
@@ -580,6 +697,7 @@ static func compile_frame(frame: Dictionary, fallback_cols := 0) -> void:
 				var row_runs: Array = grid_runs[y] if y < grid_runs.size() else []
 				compiled[y] = compile_row_runs(row_runs, cols, ink, background, contrast)
 			frame["_compiled_grid"] = compiled
+			frame["_compiled_grid_links"] = compiled_links
 			return
 		var raw_cells: Variant = frame.get("cells")
 		if not (raw_cells is Array):
@@ -588,6 +706,7 @@ static func compile_frame(frame: Dictionary, fallback_cols := 0) -> void:
 		for y in rows:
 			compiled[y] = compile_row(cells.slice(y * cols, (y + 1) * cols), ink, background, contrast)
 		frame["_compiled_grid"] = compiled
+		frame["_compiled_grid_links"] = compiled_links
 	elif kind == "desk.terminal.rows":
 		var raw_rows: Variant = frame.get("rows")
 		if not (raw_rows is Array):
@@ -595,12 +714,15 @@ static func compile_frame(frame: Dictionary, fallback_cols := 0) -> void:
 		var rows_arr: Array = raw_rows
 		var row_cols: int = frame.get("cols", fallback_cols)
 		var compiled_rows: Array[CompiledRow] = []
+		var compiled_row_links: Array[Array] = []
 		var row_indices := PackedInt32Array()
 		compiled_rows.resize(rows_arr.size())
+		compiled_row_links.resize(rows_arr.size())
 		row_indices.resize(rows_arr.size())
 		for i in rows_arr.size():
 			var row: Dictionary = rows_arr[i]
 			row_indices[i] = row.index
+			var cols_for_links := row_cols
 			if row.has("runs"):
 				if row_cols <= 0:
 					return
@@ -608,9 +730,12 @@ static func compile_frame(frame: Dictionary, fallback_cols := 0) -> void:
 				compiled_rows[i] = compile_row_runs(row_runs, row_cols, ink, background, contrast)
 			else:
 				var row_cells: Array = row.cells
+				cols_for_links = row_cells.size()
 				compiled_rows[i] = compile_row(row_cells, ink, background, contrast)
+			compiled_row_links[i] = _parse_row_links(row.get("links"), cols_for_links)
 		frame["_compiled_indices"] = row_indices
 		frame["_compiled_rows"] = compiled_rows
+		frame["_compiled_row_links"] = compiled_row_links
 
 
 static func _hex_color(value: Variant, fallback: Color) -> Color:
@@ -674,7 +799,10 @@ func receive(frame: Dictionary) -> void:
 			frame = frame.duplicate()
 			compile_frame(frame)
 		var compiled: Array = frame._compiled_grid
+		var compiled_links: Array = frame.get("_compiled_grid_links", [])
+		_row_links.resize(rows)
 		for y in rows:
+			_row_links[y] = compiled_links[y] if y < compiled_links.size() else []
 			var line := Line.new()
 			line.position = origin + Vector2(0, y * cell_size.y)
 			line.cell = cell_size
@@ -693,11 +821,15 @@ func receive(frame: Dictionary) -> void:
 			frame = frame.duplicate()
 			compile_frame(frame, grid_size.x)
 		var compiled: Array = frame._compiled_rows
+		var compiled_row_links: Array = frame.get("_compiled_row_links", [])
 		var indices: PackedInt32Array = frame._compiled_indices
 		for i in indices.size():
-			var line := _lines[indices[i]]
+			var row_idx := indices[i]
+			var line := _lines[row_idx]
 			line.data = compiled[i]
 			line.mark_dirty()
+			if row_idx >= 0 and row_idx < _row_links.size():
+				_row_links[row_idx] = compiled_row_links[i] if i < compiled_row_links.size() else []
 	else:
 		return
 	if frame.has("mouse"):
