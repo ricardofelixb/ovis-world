@@ -10,7 +10,7 @@ tools/package-linux.sh --install
 
 The build snapshots `HEAD`, checks the LFS bytes and Ovis tree, installs locked production dependencies and exports the Linux release in a temporary directory. Commit changes first. No Blender export is required. Omit `--install` to build only. The archive is `ovis-world-<commit>-linux-x86_64.tar.gz` in `$XDG_CACHE_HOME/ovis-world/packages`, by default `~/.cache/ovis-world/packages`. Pass an output directory as the last argument to change that location. Existing archives are never replaced.
 
-Set `RELEASE_LABEL=<tag>` to name the archive `ovis-world-<tag>-linux-x86_64.tar.gz` instead. `tools/package-macos.sh` and `tools/package-windows.sh` build `ovis-world-<version>-macos-arm64.zip` and `ovis-world-<version>-windows-x86_64.zip` the same way, also on Linux x86_64, and take `--label <tag>`. They need the official macOS and Windows export templates and `zip`. Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds all three with `SHA256SUMS.txt` and publishes a GitHub Release.
+Set `RELEASE_LABEL=<tag>` to name the archive `ovis-world-<tag>-linux-x86_64.tar.gz` instead. `tools/package-macos.sh` and `tools/package-windows.sh` build `ovis-world-<version>-macos-arm64.zip` and `ovis-world-<version>-windows-x86_64.zip` the same way, also on Linux x86_64, and take `--label <tag>`. They need the official macOS and Windows export templates and `zip`. Pushing a `v*` tag runs `.github/workflows/release.yml`, which builds all three with `SHA256SUMS.txt` and publishes a GitHub Release. Merging a Release Please pull request runs the same build through `.github/workflows/release-please.yml` and uploads the files to the release it creates.
 
 ## Install from the archive
 
