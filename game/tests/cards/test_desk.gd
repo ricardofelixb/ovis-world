@@ -867,11 +867,12 @@ func test_seated_panel_click_resume_margin_stand_fold_and_blur() -> void:
 	check(desk.handle(click), "margin click is handled")
 	check(stand_calls[0] == 1 and peer.frames.is_empty(), "margin click requests stand without begin()")
 
-	# Clicking inside panel when _owner is empty calls begin() cleanly.
+	# Clicking inside panel when _owner is empty calls begin() and queues resize cleanly.
 	click.position = panel.target_rect().get_center()
 	check(desk.handle(click), "inside panel click is handled")
-	check(stand_calls[0] == 1 and peer.frames.size() == 1 and str(peer.frames[0].type) == "terminal.begin",
-		"clicking inside seated_panel resumes input")
+	check(stand_calls[0] == 1 and peer.frames.size() == 2 and str(peer.frames[0].type) == "terminal.begin"
+		and str(peer.frames[1].type) == "terminal.resize",
+		"clicking inside seated_panel resumes input and sends immediate resize")
 	_ready_input()
 
 	# Fold preserves animation across paired session.depart(), then finishes and frees snapshot.
@@ -1014,18 +1015,22 @@ func test_seated_resize_signals_on_ready_font_change_and_viewport_resize() -> vo
 	session.comfort.change("terminal_font_size", 16)
 	peer.frames.clear()
 
-	# Opening seated panel and beginning before ready must not send terminal.resize.
+	# Opening seated panel and beginning sends terminal.resize immediately behind terminal.begin
+	# so companion queues pendingResize before grant() completes.
 	desk.open_seated(true)
 	panel.advance(0.2)
 	desk.begin()
-	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "terminal.begin", "no resize before terminal.state ready")
-
-	# Becoming ready sends terminal.resize for the seated panel at the configured font size.
-	_ready_input("resize-lease")
 	var expected_16 := panel.desired_grid(16)
-	check(peer.frames.size() == 2 and str(peer.frames[1].type) == "terminal.resize", "ready sends terminal.resize")
-	check(str(peer.frames[1].agent_key) == "a" and str(peer.frames[1].cols) == str(expected_16.x) and str(peer.frames[1].rows) == str(expected_16.y),
-		"ready resize matches 16px target grid: %s" % peer.frames[1])
+	check(peer.frames.size() == 2 and str(peer.frames[0].type) == "terminal.begin"
+		and str(peer.frames[1].type) == "terminal.resize",
+		"begin sends terminal.resize immediately behind terminal.begin: %s" % [peer.frames])
+	check(str(peer.frames[1].agent_key) == "a" and str(peer.frames[1].cols) == str(expected_16.x)
+		and str(peer.frames[1].rows) == str(expected_16.y),
+		"immediate begin resize matches 16px target grid: %s" % peer.frames[1])
+
+	# Becoming ready deduplicates unchanged resize without sending a duplicate frame.
+	_ready_input("resize-lease")
+	check(peer.frames.size() == 2, "ready deduplicates already-sent terminal.resize")
 
 	# Changing terminal_font_size while seated & ready sends updated terminal.resize immediately.
 	peer.frames.clear()
@@ -1056,15 +1061,22 @@ func test_seated_resize_signals_on_ready_font_change_and_viewport_resize() -> vo
 	desk._resize_timer.timeout.emit()
 	check(peer.frames.is_empty(), "identical target grid is deduplicated")
 
-	# Standing up clears last sent size so re-sitting sends resize again.
+	# Standing up clears last sent size so re-sitting sends resize immediately again,
+	# and a panel resize during handshake before ready sends the updated target once ready arrives.
 	desk.fold_seated(true)
 	panel.close()
 	peer.frames.clear()
 	desk.open_seated(true)
 	panel.advance(0.2)
 	desk.begin()
+	check(peer.frames.size() == 2 and str(peer.frames[0].type) == "terminal.begin"
+		and str(peer.frames[1].type) == "terminal.resize", "re-sit sends fresh terminal.resize immediately")
+	panel.size = Vector2(1920, 1080)
 	_ready_input("resize-lease-2")
-	check(peer.frames.size() == 2 and str(peer.frames[1].type) == "terminal.resize", "re-sit sends fresh terminal.resize")
+	var expected_1080 := panel.desired_grid(24)
+	check(peer.frames.size() == 3 and str(peer.frames[2].type) == "terminal.resize"
+		and str(peer.frames[2].cols) == str(expected_1080.x) and str(peer.frames[2].rows) == str(expected_1080.y),
+		"ready re-checks and sends updated size if panel changed during handshake: %s" % [peer.frames])
 	session.free()
 	DirAccess.remove_absolute(cfg_path)
 
