@@ -92,7 +92,6 @@ func arrive(place: Transform3D) -> void:
 	leave()
 	stop()
 	_time = SIT_SECONDS
-	_standing_angles = Vector3.ZERO
 	body.global_transform = place
 	eye.transform = Transform3D(Basis.IDENTITY, STAND)
 	eye.fov = fov
