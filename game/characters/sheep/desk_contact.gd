@@ -2,10 +2,11 @@ extends RefCounted
 
 # Offsets from the hand pivots to the sole and forward split of the felt hoof.
 const GRIP := Vector3(-0.03, -0.018, 0.088)
+const LOWERED := deg_to_rad(-96.0)
 var seat: Node3D
 var keys: Node3D
 var flag: Node3D
-var lowered: float
+var lowered := LOWERED
 var mug: Node3D
 var handle: Node3D
 var coaster: Transform3D
@@ -22,7 +23,7 @@ func _init(body: Node3D, skeleton: Skeleton3D) -> void:
 	seat = body
 	rig = skeleton
 	flag = seat.get_node("../../flag")
-	lowered = flag.rotation.z
+	lowered = flag.rotation.z if not is_zero_approx(flag.rotation.z) else LOWERED
 	keys = seat.get_node("../../keyboard/home")
 	mug = seat.get_node("../../mug")
 	handle = mug.get_node("handle")
@@ -61,8 +62,9 @@ func _level_wrist(i: int) -> void:
 
 
 func advance(pose: StringName, time: float, intensity: float, delta: float) -> void:
-	var blocked := pose in [&"flag", &"wave", &"patient"]
-	var target_flag := 0.0 if blocked else lowered
+	var flagged: bool = flag.get_meta(&"raised", false)
+	var up := pose in [&"flag", &"wave", &"patient"] or flagged
+	var target_flag := 0.0 if up else lowered
 	if not is_equal_approx(flag.rotation.z, target_flag):
 		flag.rotation.z = move_toward(flag.rotation.z, target_flag, absf(lowered) * delta / 0.24)
 	var sip := pose == &"coffee"
