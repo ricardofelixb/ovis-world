@@ -171,12 +171,14 @@ test("early control bytes after geometry resize do not shorten the wait before t
 });
 
 test("unchanged glyph rewrite combined with delete-line in one frame does not release the resize hold", async () => {
-  for (const [replay, frame] of [
-    ["\x1b[2J\x1b[Hstatus\r\nold first\r\nold second", "\x1b[1;1Hstatus\x1b[2;1H\x1b[M"],
-    ["\x1b[2J\x1b[Hstatus\r\nold first\r\nold second", "\x1b[?2026h\x1b[1;1Hstatus\x1b[2;1H\x1b[M\x1b[?2026l"],
-    ["\x1b[2J\x1b[H###\r\nold first\r\nold second", "\x1b[2;1H\x1b[M\x1b[1;1H#\x1b[2b"],
-    ["\x1b[?1049h\x1b[2J\x1b[48;157Hdone", "\x1b[48;157Hdone "],
-    ["\x1b[?1049h\x1b[2J\x1b[48;157Hdone", "\x1b[48;157Hdone \x1b[0m"],
+  for (const [replay, chunks] of [
+    ["\x1b[2J\x1b[Hstatus\r\nold first\r\nold second", ["\x1b[1;1Hstatus\x1b[2;1H\x1b[M"]],
+    ["\x1b[2J\x1b[Hstatus\r\nold first\r\nold second", ["\x1b[?2026h\x1b[1;1Hstatus\x1b[2;1H\x1b[M\x1b[?2026l"]],
+    ["\x1b[2J\x1b[H###\r\nold first\r\nold second", ["\x1b[2;1H\x1b[M\x1b[1;1H#\x1b[2b"]],
+    ["\x1b[?1049h\x1b[2J\x1b[48;157Hdone", ["\x1b[48;157Hdone "]],
+    ["\x1b[?1049h\x1b[2J\x1b[48;157Hdone", ["\x1b[48;157Hdone \x1b[0m"]],
+    ["\x1b[?1049h\x1b[2J\x1b[1;1Hstale", ["\x1b[48;150H \x1b[15b"]],
+    ["\x1b[?1049h\x1b[2J\x1b[1;1Hstale", ["\x1b[48;150H ", "\x1b[15b"]],
   ] as const) {
     const frames: ScreenFrame[] = [];
     const screen = new TerminalScreen("desk", m => frames.push(m));
@@ -191,7 +193,10 @@ test("unchanged glyph rewrite combined with delete-line in one frame does not re
       await Bun.sleep(5);
       screen.parse(replay, true);
       await Bun.sleep(5);
-      screen.parse(frame);
+      for (const chunk of chunks) {
+        screen.parse(chunk);
+        await Bun.sleep(5);
+      }
       await Bun.sleep(110);
       expect(frames).toBeEmpty();
 

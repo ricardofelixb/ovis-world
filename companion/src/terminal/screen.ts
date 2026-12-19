@@ -331,6 +331,7 @@ export class TerminalScreen {
   private csiNumeric = false;
   private csiSgr = false;
   private csiParam = 0;
+  private lastPrintedNonSpace = false;
   private pendingBytes = 0;
   private wasBlocked = false;
   private lastMouse = false;
@@ -395,8 +396,9 @@ export class TerminalScreen {
     if (code >= 0x80 && code <= 0x9f) return "break";
     switch (this.vtState) {
       case "ground":
-        if (code === 0x20) return "space";
-        return code > 0x20 && code !== 0x7f ? "glyph" : "break";
+        if (code === 0x20) { this.lastPrintedNonSpace = false; return "space"; }
+        if (code > 0x20 && code !== 0x7f) { this.lastPrintedNonSpace = true; return "glyph"; }
+        return "break";
       case "esc":
         if (code < 0x20 || code === 0x7f) return "break";
         if (code === 0x5b) {
@@ -406,6 +408,7 @@ export class TerminalScreen {
           this.csiParam = 0;
           return "esc_part";
         }
+        if (code === 0x63) this.lastPrintedNonSpace = false;
         if (code <= 0x2f) this.vtState = "esc_intermediate";
         else if (code === 0x5d) this.vtState = "osc";
         else if (code === 0x50 || code === 0x58 || code === 0x5e || code === 0x5f) this.vtState = "st_string";
@@ -426,7 +429,7 @@ export class TerminalScreen {
         }
         if (code >= 0x40 && code <= 0x7e) {
           this.vtState = "ground";
-          if (code === 0x62 && this.csiNumeric) return "repeat";
+          if (code === 0x62 && this.csiNumeric && this.lastPrintedNonSpace) return "repeat";
           if (code === 0x6d && this.csiSgr) return "sgr";
           return "break";
         }
@@ -651,6 +654,7 @@ export class TerminalScreen {
     this.csiNumeric = false;
     this.csiSgr = false;
     this.csiParam = 0;
+    this.lastPrintedNonSpace = false;
     this.pendingBytes = 0;
     this.wasBlocked = false;
     this.lastMouse = false;
