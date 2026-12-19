@@ -14,8 +14,9 @@ func test_gaze_settles_once_and_cancels_on_suppression() -> void:
 	feedback.setup(prefs)
 	var dot := feedback.find_child("Reticle", true, false) as Control
 	var action := dot.get_node("Action") as Label
+	check(not dot.has_method("_draw") and dot.draw.get_connections().is_empty(), "reticle draws no crosshair")
 	feedback.aim(true, "")
-	check(dot.visible and not action.visible and not dot.is_processing(), "idle dot")
+	check(dot.visible and not action.visible and not dot.is_processing(), "idle reticle")
 	feedback.aim(true, "Browse agents")
 	check(action.visible and dot.is_processing(), "acquisition starts immediately")
 	var start := action.position.y
@@ -32,10 +33,14 @@ func test_gaze_settles_once_and_cancels_on_suppression() -> void:
 	feedback.aim(true, "Sit down")
 	check(not dot.is_processing() and action.visible, "reduced motion stays still on changes")
 	prefs.values.reduce_motion = false
+	feedback.aim(true, "Browse agents")
+	check(action.visible and dot.is_processing(), "new target restarts transition")
 	feedback.aim(true, "")
-	check(not action.visible and dot.is_processing(), "loss releases the ring without a stale action")
+	check(dot.visible and not action.visible and not dot.is_processing(), "loss hides the action immediately without processing")
+	feedback.aim(true, "Settings")
+	check(action.visible and dot.is_processing(), "re-acquiring after loss animates cleanly")
 	feedback.aim(false, "")
-	check(not dot.visible and not dot.is_processing(), "suppression cancels all motion")
+	check(not dot.visible and not action.visible and not dot.is_processing(), "suppression cancels all motion")
 	feedback.free()
 	prefs.values.reduce_motion = previous
 
