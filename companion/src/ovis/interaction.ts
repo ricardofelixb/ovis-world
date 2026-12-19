@@ -26,6 +26,8 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
   let owner: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let id: string | undefined, occupant: string | undefined;
+  let verified: string | undefined;
+  let checking = false, dirty = false;
   let next = 0;
   const pending = new Map<number, { insert: boolean; finish(ok: boolean): void }>();
   let draft: ReturnType<typeof draftEvidence> | null | undefined;
@@ -36,11 +38,12 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
   function lose(message = "Terminal input unavailable") {
     if (!owner) return;
     const old = owner;
-    owner = id = occupant = draft = undefined;
+    owner = id = occupant = draft = verified = undefined;
+    checking = dirty = false;
     clearTimeout(timer);
     old.abort();
     for (const receipt of pending.values()) receipt.finish(false);
-    if (phase !== "observe") {
+    if (phase !== "observe" && phase !== "release") {
       phase = "release";
       if (!send({ type: "role", mode: "observe" })) socket?.close();
     }
@@ -59,12 +62,13 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     if (!owner || phase !== "observe" || !observed || !painted || !grid) return;
     if (!supportsInput()) return lose();
     phase = "request";
-    if (!send({ type: "role", mode: "interact" })) lose();
+    if (!send({ type: "role", mode: "interact" })) return lose();
+    void check(owner.signal);
   }
   function begin() {
     if (seated) return;
     seated = true;
-    if (disconnected || phase !== "observe") return state("", "Terminal input unavailable");
+    if (disconnected || (phase !== "observe" && phase !== "release")) return state("", "Terminal input unavailable");
     owner = new AbortController();
     timer = setTimeout(lose, 8000);
     promote();
@@ -90,15 +94,37 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     if (dictate && (prompt?.prompt !== null || prompt.restored || row.status === "blocked" || pane.agent_status === "blocked")) return;
     return paneSessionKey(pane);
   }
-  async function authorize(signal: AbortSignal) {
-    const identity = await verify(signal, false).catch(() => undefined);
-    if (signal.aborted) return;
-    if (!identity) return lose();
+  function grant() {
+    if (!owner || phase !== "check" || checking || dirty || !verified) return;
     clearTimeout(timer);
     phase = "ready";
-    occupant = identity;
+    occupant = verified;
     id = crypto.randomUUID();
     state(id, "");
+  }
+  async function check(signal: AbortSignal) {
+    if (checking) {
+      dirty = true;
+      return;
+    }
+    checking = true;
+    try {
+      while (!signal.aborted) {
+        dirty = false;
+        verified = undefined;
+        const identity = await verify(signal, false).catch(() => undefined);
+        if (signal.aborted) return;
+        if (!identity) {
+          lose(phase === "ready" ? "Session changed" : undefined);
+          return;
+        }
+        verified = identity;
+        if (!dirty) break;
+      }
+    } finally {
+      if (owner?.signal === signal) checking = false;
+    }
+    if (!signal.aborted) grant();
   }
 
   function frame(channel: OvisChannel, f: ServerMessage) {
@@ -114,10 +140,16 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
       }
       return;
     }
-    if (f.type === "session-changed" || (f.type === "pane-moved" && f.from === pane_id)) return lose("Session changed");
+    if (f.type === "pane-moved" && f.from === pane_id) return lose("Session changed");
+    if (f.type === "session-changed") {
+      if (owner && phase !== "observe" && phase !== "release") void check(owner.signal);
+      return;
+    }
     if (f.type === "role-ack") {
-      if (phase === "release" && f.mode === "observe") phase = "observe";
-      else if (phase === "request" && f.mode === "interact" && grid) {
+      if (phase === "release" && f.mode === "observe") {
+        phase = "observe";
+        promote();
+      } else if (phase === "request" && f.mode === "interact" && grid) {
         phase = "attach";
         if (!send({ type: "attach", pane_id, ...grid, keep_size: true, flow_control: "ack" })) lose();
       } else if (phase !== "release") lose("Terminal is read-only");
@@ -136,7 +168,7 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
         promote();
       } else if (phase === "attach" && owner) {
         phase = "check";
-        void authorize(owner.signal);
+        grant();
       }
     }
     if (f.type === "input-result" || f.type === "insert-result") {

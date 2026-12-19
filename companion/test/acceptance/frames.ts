@@ -35,9 +35,15 @@ export function checkFrames(events: Trace[], direct: boolean) {
       case "input-ready":
         grant.ready = grant.attached && frame.ready !== false && grant.pane === frame.pane_id;
         break;
-      case "output-recovering": case "session-changed": case "pane-moved": case "detach":
+      case "output-recovering": case "detach":
         grant.ready = false;
         delete grant.pane;
+        break;
+      case "pane-moved":
+        if (frame.from === grant.pane) {
+          grant.ready = false;
+          delete grant.pane;
+        }
         break;
       case "insert": case "keys": case "input":
         assert(direct && grant.ready && grant.ack === "interact" && grant.pane === frame.pane_id && frame.pane_id === "p1");

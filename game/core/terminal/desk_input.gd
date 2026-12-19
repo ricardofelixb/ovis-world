@@ -241,6 +241,8 @@ func _notification(what: int) -> void:
 
 
 func handle(event: InputEvent) -> bool:
+	if event is InputEventMouseMotion:
+		return not _focused or not visible or _take != 0
 	_validate()
 	if not _focused or not visible or _talk(event):
 		return true

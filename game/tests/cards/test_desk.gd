@@ -731,3 +731,31 @@ func test_blur_disconnect_or_identity_change_requires_new_gesture() -> void:
 	_key(KEY_W, "w")
 	check(peer.frames.is_empty(), "no replay on reconnect")
 	session.free()
+
+
+func test_mouse_motion_skips_validation_while_preserving_seated_behavior() -> void:
+	_seat()
+	desk.begin()
+	_ready_input()
+	peer.frames.clear()
+	var motion := InputEventMouseMotion.new()
+	check(not desk.handle(motion), "idle seated mouse motion is not consumed")
+	# Mutate identity without emitting mirror.changed: mouse motion must not
+	# invoke _validate(), while non-motion input still validates.
+	row.agentKind = "claude"
+	check(not desk.handle(motion), "mouse motion skips _validate")
+	check(peer.frames.is_empty() and desk._id == "token", "grant stays untouched on mouse motion")
+	row.agentKind = "pi"
+	_key(KEY_SPACE, "", true, true)
+	check(desk.mic.recording and desk.handle(motion), "mouse motion is consumed while dictating")
+	_key(KEY_ESCAPE)
+	desk.visible = false
+	check(desk.handle(motion), "mouse motion is consumed when desk input is hidden")
+	desk.visible = true
+	desk.begin()
+	_ready_input("second")
+	peer.frames.clear()
+	row.agentKind = "claude"
+	_key(KEY_V, "v")
+	check(str(peer.frames[-1].type) == "terminal.end", "non-motion input still validates")
+	session.free()
