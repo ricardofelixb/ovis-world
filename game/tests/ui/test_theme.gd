@@ -263,3 +263,28 @@ func test_core_has_no_stray_rounded_radii_or_duplicate_themes() -> void:
 		check(theme_re.search(source) == null, "no duplicate Theme.new() in " + path)
 		check(box_re.search(source) == null, "no raw StyleBoxFlat.new() outside UiTheme in " + path)
 		check(palette_re.search(source) == null, "no floor_picker palette import in " + path)
+
+
+func test_alert_indicator_arrow_clears_sharp_rectangle_at_all_angles() -> void:
+	for rect_size: Vector2 in [Vector2(68.0, 34.0), Vector2(140.0, 34.0), Vector2(260.0, 34.0)]:
+		var box := Rect2(Vector2.ZERO, rect_size)
+		var clearance_box := box.grow(2.0)
+		var reach := AlertIndicator.ARROW_REACH
+		for i in 32:
+			var angle := TAU * float(i) / 32.0
+			var dir := Vector2.from_angle(angle)
+			var poly := AlertIndicator.arrow_polygon(rect_size, dir, 1.0)
+			check(poly.size() == 3, "arrow polygon is a triangle")
+			for pt: Vector2 in poly:
+				check(not clearance_box.has_point(pt),
+					"vertex clears sharp box %s at %.1f deg" % [str(rect_size), rad_to_deg(angle)])
+			for step in 9:
+				var sample := poly[1].lerp(poly[2], float(step) / 8.0)
+				check(not clearance_box.has_point(sample),
+					"base segment clears sharp box %s at %.1f deg" % [str(rect_size), rad_to_deg(angle)])
+			var tip := poly[0]
+			check(tip.x >= -maxf(0.0, -dir.x) * reach - 0.01
+				and tip.x <= rect_size.x + maxf(0.0, dir.x) * reach + 0.01
+				and tip.y >= -maxf(0.0, -dir.y) * reach - 0.01
+				and tip.y <= rect_size.y + maxf(0.0, dir.y) * reach + 0.01,
+				"tip stays within ARROW_REACH for %s at %.1f deg" % [str(rect_size), rad_to_deg(angle)])
