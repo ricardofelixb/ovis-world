@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 signal chosen(number: int)
+signal new_workspace(number: int)
 signal cancelled
 
 const Floor = preload("res://core/presentation/desk_binder.gd").Floor
@@ -18,6 +19,7 @@ const StartingFloor = preload("starting_floor.gd")
 var preference: StartingFloor
 var _failed := false
 var _hover := 0
+var _hover_new := false
 
 var _floors: Array[Floor] = []
 var _current := 1
@@ -28,6 +30,8 @@ var _tilt := 0
 var _shade := ColorRect.new()
 var _plate := Control.new()
 var _frame := StyleBoxFlat.new()
+var _action_idle := StyleBoxFlat.new()
+var _action_hover := StyleBoxFlat.new()
 var _entry: Tween
 
 
@@ -48,6 +52,12 @@ func _init() -> void:
 	_frame.shadow_color = Color(0, 0, 0, 0.55)
 	_frame.shadow_size = 18
 	_frame.shadow_offset = Vector2(0, 6)
+	for box: StyleBoxFlat in [_action_idle, _action_hover]:
+		box.border_color = BRASS
+		box.set_border_width_all(1)
+		box.set_corner_radius_all(6)
+	_action_idle.bg_color = Color("20353a")
+	_action_hover.bg_color = BRASS
 
 
 func open(current: int, floors: Array[Floor], reduced: bool) -> void:
@@ -56,6 +66,7 @@ func open(current: int, floors: Array[Floor], reduced: bool) -> void:
 	_tilt = 0
 	_failed = false
 	_hover = 0
+	_hover_new = false
 	update_floors(current, floors)
 	show()
 	if _entry:
@@ -83,7 +94,7 @@ func _layout() -> void:
 	if _floors.is_empty() or screen.x <= 0 or screen.y <= 0:
 		return
 	# Keep at least one complete row and the header even in an embedded view.
-	var margin := HEAD + EDGE + (FOOT if preference else 0)
+	var margin := HEAD + EDGE + (FOOT if _has_footer() else 0)
 	var fit := minf(screen.x / 384, screen.y / (margin + PITCH + 32))
 	var zoom := minf(fit, clampf(screen.y / 1080, 1, 2))
 	_plate.scale = Vector2.ONE * zoom
@@ -98,6 +109,7 @@ func _select(number: int) -> void:
 	var next := clampi(number, 1, _floors.size())
 	if next != _selected:
 		_hover = 0
+		_hover_new = false
 		_failed = false
 	_selected = next
 	# Reveal the selection, then fill any empty space after a resize or removal.
@@ -119,6 +131,10 @@ func handle(event: InputEvent) -> bool:
 		(event is InputEventKey and (event as InputEventKey).keycode == _shortcut()) or
 		(event is InputEventJoypadButton and (event as InputEventJoypadButton).button_index == JOY_BUTTON_Y and _gamepad())):
 		_toggle()
+	elif _can_new_workspace(_selected) and event.is_pressed() and not event.is_echo() and (
+		(event is InputEventKey and (event as InputEventKey).keycode == _new_workspace_shortcut()) or
+		(event is InputEventJoypadButton and (event as InputEventJoypadButton).button_index == JOY_BUTTON_X and _gamepad())):
+		_start_new_workspace()
 	elif event.is_action("ui_down") or event.is_action("ui_up"):
 		_navigate(event)
 	elif event is InputEventMouse:
@@ -134,6 +150,40 @@ func _shortcut() -> Key:
 		if not key.is_action("interact") and not key.is_action("activate"):
 			return code
 	return KEY_NONE
+
+
+func _new_workspace_shortcut() -> Key:
+	var key := InputEventKey.new()
+	var star := _shortcut() if preference else KEY_NONE
+	for code: Key in [KEY_N, KEY_W, KEY_V]:
+		if code == star:
+			continue
+		key.keycode = code
+		if not key.is_action("interact") and not key.is_action("activate"):
+			return code
+	return KEY_NONE
+
+
+func _any_drive() -> bool:
+	for entry in _floors:
+		if entry.can_drive:
+			return true
+	return false
+
+
+func _has_footer() -> bool:
+	return preference != null or _any_drive()
+
+
+func _can_new_workspace(number: int) -> bool:
+	return number >= 1 and number <= _floors.size() and _floors[number - 1].can_drive
+
+
+func _start_new_workspace() -> void:
+	if not _can_new_workspace(_selected):
+		return
+	close()
+	new_workspace.emit(_selected)
 
 
 func _gamepad() -> bool:
@@ -171,22 +221,28 @@ func _mouse(event: InputEventMouse) -> void:
 		_select(_selected + step)
 		return
 	var point := _plate.get_global_transform_with_canvas().affine_inverse() * event.position
+	var hover_new := _can_new_workspace(_selected) and _new_workspace_box().has_point(point)
+	if hover_new and event.is_action_pressed("point"):
+		_start_new_workspace()
+		return
 	var hover := 0
-	for i in _rows:
-		var row := _row(i)
-		if not row.has_point(point):
-			continue
-		if _selected != _first + i:
-			_select(_first + i)
-		if preference and preference.can_star(_selected) and _star_box(row).has_point(point):
-			hover = _selected
-			if event.is_action_pressed("point"):
-				_toggle()
-		elif event.is_action_pressed("point"):
-			_choose()
-		break
-	if _hover != hover:
+	if not hover_new:
+		for i in _rows:
+			var row := _row(i)
+			if not row.has_point(point):
+				continue
+			if _selected != _first + i:
+				_select(_first + i)
+			if preference and preference.can_star(_selected) and _star_box(row).has_point(point):
+				hover = _selected
+				if event.is_action_pressed("point"):
+					_toggle()
+			elif event.is_action_pressed("point"):
+				_choose()
+			break
+	if _hover != hover or _hover_new != hover_new:
 		_hover = hover
+		_hover_new = hover_new
 		_plate.queue_redraw()
 
 
@@ -209,6 +265,9 @@ func _draw_plate() -> void:
 	var saved := preference.resolve() if preference else 0
 	for i in _rows:
 		_draw_floor(_row(i), _first + i, saved)
+	var can_new := _can_new_workspace(_selected)
+	if can_new:
+		_draw_new_workspace(_new_workspace_box())
 	if preference:
 		var hint := OS.get_keycode_string(_shortcut()) + ("  /  Y" if _gamepad() else "")
 		hint += "    Clear starting floor" if saved == _selected else "    Set starting floor"
@@ -216,12 +275,35 @@ func _draw_plate() -> void:
 			hint = "No machine on this floor"
 		elif _failed:
 			hint = "Could not save starting floor"
-		_text(Vector2(0, _plate.size.y - 20), hint, 16, IVORY if _failed else BRASS, int(w))
+		if can_new:
+			var avail := _new_workspace_box().position.x - EDGE - 12
+			var px := 14 if avail < 230 else 15
+			_text(Vector2(EDGE, _plate.size.y - 16), fit_name(hint, maxf(avail, 40), px), px, IVORY if _failed else BRASS)
+		else:
+			_text(Vector2(0, _plate.size.y - 20), hint, 16, IVORY if _failed else BRASS, int(w))
 	if _rows < _floors.size():
 		var track := _rows * PITCH
 		var thumb := maxf(12, float(track * _rows) / _floors.size())
 		var y := (track - thumb) * (_first - 1) / (_floors.size() - _rows)
 		_plate.draw_rect(Rect2(w - 10, HEAD + y, 3, thumb), RIM)
+
+
+func _new_workspace_box() -> Rect2:
+	var w := _plate.size.x
+	var width := clampf(w * 0.44, 156.0, 212.0) if preference else minf(224.0, w - EDGE * 2)
+	var x := w - EDGE - width if preference else (w - width) * 0.5
+	return Rect2(x, _plate.size.y - FOOT + 4, width, FOOT - 10)
+
+
+func _draw_new_workspace(box: Rect2) -> void:
+	_plate.draw_style_box(_action_hover if _hover_new else _action_idle, box)
+	var key := _new_workspace_shortcut()
+	var suffix := "" if key == KEY_NONE else "  (%s%s)" % [OS.get_keycode_string(key), "/X" if _gamepad() else ""]
+	var label := "+ New workspace" + suffix
+	var px := 14 if box.size.x < 195 else 15
+	var text := fit_name(label, box.size.x - 16, px)
+	_text(Vector2(box.position.x, box.position.y + box.size.y * 0.5 + px * 0.35), text, px,
+		INK if _hover_new else IVORY, int(box.size.x))
 
 
 func _star_box(row: Rect2) -> Rect2:
