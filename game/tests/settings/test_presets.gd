@@ -14,7 +14,10 @@ func test_live_presets_and_saved_overrides() -> void:
 		settings.apply(view, room)
 		check(view.msaa_3d == samples[preset], preset + " MSAA")
 		check(is_equal_approx(view.scaling_3d_scale, 0.77 if preset == "low" else 1.0), "scale")
-		check((view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2) == (preset == "low"), "FSR2")
+		check((view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR) == (preset == "low"), "spatial FSR on Low")
+		check(is_equal_approx(view.mesh_lod_threshold, 3.0 if preset == "low" else 1.0), "LOD threshold")
+		var expected_aniso := Viewport.ANISOTROPY_2X if preset == "low" else Viewport.ANISOTROPY_4X
+		check(view.anisotropic_filtering_level == expected_aniso, "anisotropy")
 		var effects := preset in ["high", "ultra"]
 		check(room.ssao_enabled == effects and room.ssil_enabled == effects and room.ssr_enabled == effects, "screen effects")
 	settings.overrides.ssr = false
@@ -29,7 +32,7 @@ func test_live_presets_and_saved_overrides() -> void:
 	DirAccess.remove_absolute(file)
 
 
-func test_low_uses_spatial_scaling_only_for_the_focused_desk() -> void:
+func test_low_keeps_spatial_scaling_across_focus_changes() -> void:
 	var session := preload("res://core/session.gd").new()
 	var view := SubViewport.new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(view)
@@ -43,14 +46,10 @@ func test_low_uses_spatial_scaling_only_for_the_focused_desk() -> void:
 	graphics.select("low")
 	graphics.apply(view, null)
 	session.focus("unmounted")
-	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2, "focus without a desk keeps FSR2")
+	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR, "walking on Low uses spatial FSR")
 	session.desk_for_agent = func(_key: String) -> Node3D: return desk
 	session.focus("lead")
-	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR, "do not reproject old terminal glyphs")
-	var other := SubViewport.new()
-	graphics.apply(other, null)
-	check(other.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2, "unrelated viewport keeps FSR2")
-	other.free()
+	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR, "focused desk on Low keeps spatial FSR")
 	for preset: String in ["low", "medium", "high", "ultra", "low"]:
 		graphics.select(preset)
 		graphics.apply(view, null)
@@ -58,17 +57,17 @@ func test_low_uses_spatial_scaling_only_for_the_focused_desk() -> void:
 		check(view.scaling_3d_mode == mode, "reapply while focused: " + preset)
 		check(is_equal_approx(view.scaling_3d_scale, .77 if preset == "low" else 1.0), "retain scale")
 	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
-	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR, "blur keeps the focused monitor's scaling")
+	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR, "blur keeps spatial scaling")
 	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
 	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR, "return changes no scaling")
 	session.link.state = session.Link.State.RECONNECTING
-	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2, "lost watch restores temporal scaling")
+	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR, "lost watch keeps spatial scaling")
 	session.focus("lead")
 	session.focus("helper")
 	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR, "helper on the same monitor")
 	session.depart()
-	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2, "walking restores temporal scaling")
+	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR, "walking keeps spatial scaling")
 	session.focus("lead")
 	desk.free()
-	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2, "world teardown releases the viewport")
+	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR, "world teardown keeps spatial scaling")
 	view.free()

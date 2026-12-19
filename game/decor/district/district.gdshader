@@ -5,6 +5,7 @@ uniform float hour = 23.0;
 uniform float rain : hint_range(0.0, 1.0);
 uniform bool still;
 uniform bool dim;
+uniform bool low_detail = false;
 uniform float cloud;
 uniform vec3 sun_direction;
 uniform float daylight_u;
@@ -78,7 +79,7 @@ vec3 windows(vec2 uv, float key, float sun, float distance_m) {
 	float room = hash(cell + id);
 	float suite = hash(vec2(floor((cell.x + floor(row*4.)) / (5. - 3.*hotel)),floor_id));
 	float glass = pane(bay.x,.466 - .11*rib - .07*hotel,blur.x) * pane(bay.y,.41 - .13*hotel - .09*key,blur.y);
-	float bars = pane(bay.x*3.,.47,blur.x);
+	float bars = low_detail ? 0.85 : pane(bay.x*3.,.47,blur.x);
 	float plant = step(1.5, mod(cell.y + floor(id), 11. + floor(9.*key)));
 	float h = world.y + 160.;
 	float shine = smoothstep(20.,260.,h);
@@ -86,7 +87,7 @@ vec3 windows(vec2 uv, float key, float sun, float distance_m) {
 	vec3 clad = mix(vec3(.17,.24,.31),vec3(.65,.59,.49),rib) * wall;
 	if (hotel > .5) { clad = mix(vec3(.42,.28,.2),vec3(.77,.73,.64),smoothstep(.43,.63,key)); }
 	vec3 air = mix(vec3(.21,.31,.39),vec3(.63,.77,.85),shine);
-	float skyline = noise(vec2(uv.x*.038 + id, 1.));
+	float skyline = low_detail ? 0.5 : noise(vec2(uv.x*.038 + id, 1.));
 	float reflection = smoothstep(skyline*153.,skyline*153.+9.,h) * .31 + stack*.07;
 	air *= (.28 + reflection + .12 * room + .13 * row) * (1. + sun * .88);
 	air += vec3(1.,.77,.52) * pow(sun,5.) * (.21 + reflection);
@@ -234,8 +235,10 @@ void fragment() {
 	}
 	if (daylight_u > .01 && d < 1800.) {
 		float shade = 0.;
-		for (int i=1; i<=5; i++) {
-			vec3 q = world + light * (float(i*i)*5.5 + 6.);
+		int taps = low_detail ? 2 : 5;
+		for (int i=1; i<=taps; i++) {
+			float s = low_detail ? float(i * i) * 18.0 + 12.0 : float(i * i) * 5.5 + 6.0;
+			vec3 q = world + light * s;
 			float roof = texture(heights,q.xz/4096.+.5).r*450.;
 			shade = max(shade, smoothstep(0.,14.,roof-q.y-160.));
 		}

@@ -24,6 +24,8 @@ var _cylinders: Array[Transform3D] = []
 var _round_traits := PackedColorArray()
 var _transit_frames: Array[Transform3D] = []
 var _transit_traits := PackedColorArray()
+var _promenade_chunks: Array[MultiMeshInstance3D] = []
+var _low_detail := false
 var _hour := 23.0
 var _rain := 0.0
 var _cloud := 0.0
@@ -65,6 +67,13 @@ func set_sky(sun: Vector3, cloud: float, reduce_flashes: bool) -> void:
 
 func set_reduced_motion(enabled: bool) -> void:
 	_finish.set_shader_parameter(&"still", enabled)
+
+
+func set_low_detail(enabled: bool) -> void:
+	_low_detail = enabled
+	_finish.set_shader_parameter(&"low_detail", enabled)
+	for chunk in _promenade_chunks:
+		chunk.visible = not enabled
 
 
 func _init() -> void:
@@ -136,6 +145,9 @@ func _batch(label: String, shape: Mesh, frames: Array[Transform3D], traits: Pack
 	batch.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	batch.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
 	batch.material_override = _finish
+	if label.begins_with("Promenades_"):
+		batch.visible = not _low_detail
+		_promenade_chunks.append(batch)
 	add_child(batch)
 	frames.clear()
 	traits.clear()

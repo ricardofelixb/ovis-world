@@ -69,7 +69,16 @@ func _ready() -> void:
 	_sun.light_angular_distance = 0.0
 	_sun.shadow_caster_mask = 3
 	add_child(_sun)
+	_session.graphics.applied.connect(_apply_graphics)
+	_apply_graphics(_session.graphics.preset)
 	_process(0)
+
+
+func _apply_graphics(preset: String) -> void:
+	var low := preset == "low"
+	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL if low else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+	_sun.directional_shadow_max_distance = 18.0 if low else 26.0
+	_drops.set_shader_parameter(&"low_detail", low)
 
 
 func capture(hour: float, state: StringName, still: bool) -> void:
@@ -200,6 +209,8 @@ func _blend_probes(active: bool) -> void:
 
 
 func _exit_tree() -> void:
+	if _session and _session.graphics.applied.is_connected(_apply_graphics):
+		_session.graphics.applied.disconnect(_apply_graphics)
 	_blend_probes(false)
 	for bake: LightmapGIData in [_night, DAY]:
 		RenderingServer.lightmap_set_baked_exposure_normalization(bake.get_rid(), 1.0)

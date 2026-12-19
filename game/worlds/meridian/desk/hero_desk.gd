@@ -4,6 +4,7 @@ extends Node3D
 ## Parent at a desk_slot_* marker. The guest looks down local -Z.
 ## The mascot faces +Z, home row 30 cm ahead.
 const IdleScreen := preload("idle_screen.gd")
+const SessionState = preload("res://core/session.gd")
 const MONITOR_SURFACE := ^"monitor_surface"
 const LAMP := ^"lamp"
 const FLAG := ^"flag"
@@ -18,6 +19,9 @@ const FOCUS_CAMERA := ^"focus_camera"
 @onready var _card := $Terminal as SubViewport
 @onready var _bulb := $lamp/Bulb as SpotLight3D
 @onready var _probe := $GlassProbe as ReflectionProbe
+var _session: SessionState
+var _low := false
+var _close := false
 
 
 static func mount(room: Node3D) -> Node3D:
@@ -56,8 +60,13 @@ func _ready() -> void:
 	monitor_surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_bulb.shadow_caster_mask = 3
 	_bulb.distance_fade_enabled = true
-	_bulb.distance_fade_begin = 12.0
 	_bulb.distance_fade_length = 4.0
+	_session = get_node_or_null("/root/Session") as SessionState
+	if _session:
+		_session.graphics.applied.connect(_apply_graphics)
+		_apply_graphics(_session.graphics.preset)
+	else:
+		_bulb.distance_fade_begin = 12.0
 	# Each moving part is authored with its origin on the matching socket.
 	var sockets := {"SM_Shade": LAMP, "SM_Pennant": FLAG, "SM_Mug": MUG}
 	var lod_pieces: Dictionary[String, Array] = {}
@@ -96,15 +105,28 @@ func _ready() -> void:
 			item.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if item == caster else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 
+func _apply_graphics(preset: String) -> void:
+	_low = preset == "low"
+	_bulb.distance_fade_begin = 8.0 if _low else 12.0
+	_probe.visible = _close and not _low
+	_bulb.shadow_enabled = _close and not _low
+
+
+func _exit_tree() -> void:
+	if _session and _session.graphics.applied.is_connected(_apply_graphics):
+		_session.graphics.applied.disconnect(_apply_graphics)
+
+
 func _process(_delta: float) -> void:
 	# Include the standing approach, with hysteresis below half the narrowest
 	# bay spacing. The live terminal has its own viewport and is never resized.
 	var eye := get_viewport().get_camera_3d()
-	var radius := 1.98 if _probe.visible else 1.75
+	var radius := 1.98 if _close else 1.75
 	var close := eye != null and eye.global_position.distance_squared_to(monitor_surface.global_position) < radius * radius
-	if close == _probe.visible:
+	if close == _close:
 		return
-	_probe.visible = close
-	_bulb.shadow_enabled = close
+	_close = close
+	_probe.visible = close and not _low
+	_bulb.shadow_enabled = close and not _low
 	_card.size = _card.size_2d_override if close else _card.size_2d_override / 4
 	_card.render_target_update_mode = SubViewport.UPDATE_ONCE
