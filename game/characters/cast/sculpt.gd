@@ -15,10 +15,11 @@ const DISPLAY = 9
 const GOLD = "e8b04a"
 const CREAM = "f5f1e6"
 const INK = "1b2140"
+const ICE = "52cdff"
 const COLORS: Dictionary[StringName, Array] = {
 	&"bot": ["5b6cf0", "4553c9", "dde4ff"], &"crab": ["d97757", "b5593b", "2a1a14"],
 	&"penguin": ["35425e", "2e3a52", "1b2130"], &"arch": ["3186ff", "2367ba", "14131f"],
-	&"herald": ["2f3346", "22263a", CREAM],
+	&"herald": ["2f3346", "22263a", CREAM], &"pi": ["f5fbff", "afc9e4", "ffffff"],
 }
 static var library: Dictionary[StringName, Dictionary] = {}
 static var paint := ShaderMaterial.new()
@@ -104,12 +105,13 @@ func _body() -> void:
 	var crab := species == &"crab"
 	var soft := bird or species == &"herald"
 	var cloth := FELT if soft else VINYL
-	_p(coat, 0,168,0, 178,168,148, 0 if soft or crab else 83, SEA if species == &"arch" else cloth)
+	var bevel := 134 if species == &"pi" else 83
+	_p(coat, 0,168,0, 178,168,148, 0 if soft or crab else bevel, SEA if species == &"arch" else cloth)
 	_p(shade, 0,323,0, 114,76,100, 0,cloth)
 	if bird:
 		_p(CREAM, 0,160,48, 151,145,122, 0,FELT)
 		_p(shade, 0,75,-135, 70,45,66, 0,FELT,0,16)
-	elif not soft and not crab:
+	elif species in [&"bot", &"arch"]:
 		_p(shade, 0,311,0, 152,36,124, 32,cloth)
 		_p(coat, 0,312,1, 155,11,126, 11)
 	_feet(bird, crab, soft, cloth)
@@ -141,6 +143,11 @@ func _badge(bird: bool, crab: bool) -> void:
 		for s: int in [-1,1]:
 			_p(eye, -27,210+s*11,166, 21,6,4, 4,LIGHT,-s*38)
 		_p(eye, 22,190,166, 20,6,4, 4,LIGHT)
+	elif species == &"pi":
+		_p(shade, 0,198,145, 46,46,12, 0,METAL)
+		_p(INK, 0,198,150, 39,39,10, 0,GLASS)
+		for s: int in [-1,1]:
+			_p(ICE, s*9,198,160, 12,21,12, 12,LIGHT,-s*42)
 	elif species == &"arch":
 		_p("eaf6ff", 0,210,150, 54,52,10, 10)
 		const STRIPES: Array[String] = ["fc413d","f5a83a","9bcb4e"]
@@ -165,8 +172,37 @@ func _badge(bird: bool, crab: bool) -> void:
 			_p(shade, s*18,181,165, 23,4,3, 3,VINYL,s*32)
 		_p(shade, 0,151,165, 28,3,3, 3)
 
+func _pi_hood() -> void:
+	# Taper the hood and visor together from broad cheeks to a domed crown.
+	const TAPER := .85
+	_p(coat, 0,31,0, 219,193,177, 171)
+	_p(INK, 0,31,75, 173,154,125, 125,GLASS)
+	for i in vertices.size():
+		var v := vertices[i]
+		var width := 1.0 - TAPER * v.y
+		vertices[i].x *= width
+		# Inverse transpose keeps the glass highlights on the tilted surface.
+		var n := normals[i]
+		n.x /= width
+		n.y += TAPER * v.x * n.x
+		normals[i] = n.normalized()
+
 func _head() -> void:
 	match species:
+		&"pi":
+			_pi_hood()
+			for s: int in [-1,1]:
+				_p("53698d", s*220,0,0, 25,77,75)
+				_p(shade, s*232,0,0, 30,74,72, 0,METAL)
+				_p(coat, s*239,0,0, 35,72,70)
+				_p(shade, s*271,0,0, 5,32,30)
+				_p(ICE, s*275,0,0, 3,19,18, 0,LIGHT)
+			# Tilt the strokes of π along the forehead, above the moving eye joint.
+			_p(ICE, 0,131,178, 46,8,8, 8,LIGHT,0,-34)
+			_p(ICE, -20,102,193, 8,35,8, 8,LIGHT,-7,-23)
+			_p(ICE, 17,102,193, 8,35,8, 8,LIGHT,0,-23)
+			_p(ICE, 27,75,200, 16,8,8, 8,LIGHT)
+			_p(ICE, 38,80,199, 8,13,8, 8,LIGHT,-24,-10)
 		&"bot":
 			_p(coat, 0,0,0, 243,168,167, 76)
 			_p(shade, 0,0,117, 220,142,65, 63)
@@ -233,20 +269,30 @@ func _head() -> void:
 			_join("Wing"+str(s))
 
 func _face() -> void:
-	var luminous := species in [&"herald", &"bot"]
+	var luminous := species in [&"herald", &"bot", &"pi"]
 	var glass := LIGHT if luminous else GLASS
+	var spacing := 76 if species == &"pi" else 86
 	for s: int in [-1,1]:
-		_p(eye, s*86,0,0, 33,47,19, 18 if species == &"bot" else 0,DISPLAY if luminous else IRIS)
+		if species == &"pi":
+			_p(eye, s*spacing,0,0, 19,36,19, 19,LIGHT)
+			continue
+		_p(eye, s*spacing,0,0, 33,47,19, 18 if species == &"bot" else 0,DISPLAY if luminous else IRIS)
 		_p("ffffff", s*86-8,15,17, 10,11,5, 0,LIGHT)
 		_p("cdeaff", s*86+11,-9,17, 4,4,3, 0,LIGHT)
 	_join("Eyes")
 	for s: int in [-1,1]:
 		for j: int in [-1,1]:
-			_p(eye, s*86+16*j,4,9, 24,7,7, 7,glass,-j*29)
+			_p(eye, s*spacing+16*j,4,9, 24,7,7, 7,glass,-j*29)
 	_join("Joy")
 	if species == &"penguin":
 		_p("673523", 0,3,19, 30,10,29)
 		_p("e0861c", 0,-4,24, 33,14,36)
+	elif species == &"pi":
+		for s: int in [-1,1]:
+			_p(ICE, s*17,1,1, 12,5,5, 5,LIGHT,s*24,24)
+		_p(ICE, 0,-2,0, 15,5,5, 5,LIGHT,0,24)
+		_join("Smile")
+		_p(ICE, 0,0,0, 18,17,7, 0,LIGHT,0,24)
 	else:
 		for s: int in [-1,1]:
 			_p(eye, s*12,2,0, 16,6,6, 6,glass,s*18)
