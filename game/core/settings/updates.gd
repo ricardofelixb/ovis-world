@@ -1,5 +1,7 @@
 extends RefCounted
 
+const ReleasePlatform = preload("res://platform/release_platform.gd")
+
 const VERSION := "0.1.0" # x-release-please-version
 const REPO := "ricardofelixb/ovis-world"
 const LATEST_API_URL := "https://api.github.com/repos/ricardofelixb/ovis-world/releases/latest"
@@ -60,7 +62,37 @@ static func release_url(raw_url: String, tag: String) -> String:
 	return RELEASES_URL
 
 
-static func parse_latest_response(result: int, response_code: int, body: PackedByteArray, current: String = VERSION) -> Dictionary[String, String]:
+static func has_package_asset(assets: Variant, version: String, asset_suffix: String = ReleasePlatform.asset_suffix()) -> bool:
+	if not (assets is Array) or version.is_empty():
+		return false
+	var list: Array = assets
+	var prefix := "ovis-world-v" + version
+	var expected := prefix + asset_suffix
+	for item: Variant in list:
+		if not (item is Dictionary):
+			continue
+		var entry: Dictionary = item
+		var raw_name: Variant = entry.get("name", "")
+		if not (raw_name is String):
+			continue
+		var asset_name: String = raw_name
+		if not asset_suffix.is_empty():
+			if asset_name == expected:
+				return true
+		else:
+			for suffix: String in ReleasePlatform.SUFFIXES.values():
+				if asset_name == prefix + suffix:
+					return true
+	return false
+
+
+static func parse_latest_response(
+	result: int,
+	response_code: int,
+	body: PackedByteArray,
+	current: String = VERSION,
+	asset_suffix: String = ReleasePlatform.asset_suffix(),
+) -> Dictionary[String, String]:
 	var error_reply: Dictionary[String, String] = {
 		"status": "error",
 		"message": "Could not check for updates",
@@ -85,7 +117,7 @@ static func parse_latest_response(result: int, response_code: int, body: PackedB
 	var raw_url: Variant = data.get("html_url", "")
 	var url_text: String = raw_url if raw_url is String else ""
 	var safe_url := release_url(url_text, tag)
-	if is_newer(latest, current):
+	if is_newer(latest, current) and has_package_asset(data.get("assets", []), latest, asset_suffix):
 		return {
 			"status": "available",
 			"message": "Update available   /   v" + latest,

@@ -2,6 +2,7 @@ extends "res://tests/case.gd"
 
 const Updates = preload("res://core/settings/updates.gd")
 const GraphicsCard = preload("res://core/settings/graphics_card.gd")
+const ReleasePlatform = preload("res://platform/release_platform.gd")
 
 
 func test_semver_parsing_and_comparison() -> void:
@@ -45,16 +46,50 @@ func test_release_url_validation() -> void:
 
 
 func test_parse_latest_response() -> void:
+	var linux_suffix := ReleasePlatform.asset_suffix("Linux")
+	var mac_suffix := ReleasePlatform.asset_suffix("macOS")
+	var win_suffix := ReleasePlatform.asset_suffix("Windows")
+	check(linux_suffix == "-linux-x86_64.tar.gz", "linux asset suffix")
+	check(mac_suffix == "-macos-arm64.zip", "macOS asset suffix")
+	check(win_suffix == "-windows-x86_64.zip", "windows asset suffix")
+
 	var newer_body := JSON.stringify({
 		"tag_name": "v0.2.0",
 		"html_url": "https://github.com/ricardofelixb/ovis-world/releases/tag/v0.2.0",
 		"draft": false,
 		"prerelease": false,
+		"assets": [
+			{"name": "ovis-world-v0.2.0-linux-x86_64.tar.gz"},
+			{"name": "ovis-world-v0.2.0-macos-arm64.zip"},
+			{"name": "ovis-world-v0.2.0-windows-x86_64.zip"},
+		],
 	}).to_utf8_buffer()
-	var avail := Updates.parse_latest_response(HTTPRequest.RESULT_SUCCESS, 200, newer_body, "0.1.0")
-	check(avail["status"] == "available", "newer release reported available")
+	var avail := Updates.parse_latest_response(HTTPRequest.RESULT_SUCCESS, 200, newer_body, "0.1.0", linux_suffix)
+	check(avail["status"] == "available", "newer release with matching asset reported available")
 	check(avail["version"] == "0.2.0", "normalized version returned")
 	check(avail["url"] == "https://github.com/ricardofelixb/ovis-world/releases/tag/v0.2.0", "release URL returned")
+	check(Updates.parse_latest_response(HTTPRequest.RESULT_SUCCESS, 200, newer_body, "0.1.0", mac_suffix)["status"] == "available", "macOS asset recognized")
+	check(Updates.parse_latest_response(HTTPRequest.RESULT_SUCCESS, 200, newer_body, "0.1.0", win_suffix)["status"] == "available", "Windows asset recognized")
+
+	var empty_assets_body := JSON.stringify({
+		"tag_name": "v0.2.0",
+		"html_url": "https://github.com/ricardofelixb/ovis-world/releases/tag/v0.2.0",
+		"assets": [],
+	}).to_utf8_buffer()
+	check(
+		Updates.parse_latest_response(HTTPRequest.RESULT_SUCCESS, 200, empty_assets_body, "0.1.0", linux_suffix)["status"] == "current",
+		"newer release without uploaded assets is not advertised yet",
+	)
+
+	var other_os_body := JSON.stringify({
+		"tag_name": "v0.2.0",
+		"html_url": "https://github.com/ricardofelixb/ovis-world/releases/tag/v0.2.0",
+		"assets": [{"name": "ovis-world-v0.2.0-windows-x86_64.zip"}],
+	}).to_utf8_buffer()
+	check(
+		Updates.parse_latest_response(HTTPRequest.RESULT_SUCCESS, 200, other_os_body, "0.1.0", linux_suffix)["status"] == "current",
+		"newer release missing current platform asset is not advertised",
+	)
 
 	var current_body := JSON.stringify({
 		"tag_name": "v0.1.0",
@@ -109,6 +144,11 @@ func test_settings_card_update_flow() -> void:
 	var newer_body := JSON.stringify({
 		"tag_name": "v9.9.9",
 		"html_url": "https://github.com/ricardofelixb/ovis-world/releases/tag/v9.9.9",
+		"assets": [
+			{"name": "ovis-world-v9.9.9-linux-x86_64.tar.gz"},
+			{"name": "ovis-world-v9.9.9-macos-arm64.zip"},
+			{"name": "ovis-world-v9.9.9-windows-x86_64.zip"},
+		],
 	}).to_utf8_buffer()
 	var done: Callable = pending.pop_back()
 	done.call(HTTPRequest.RESULT_SUCCESS, 200, newer_body)
