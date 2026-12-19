@@ -158,14 +158,24 @@ func _exercise() -> void:
 			_tap(KEY_ESCAPE)
 			assert(not terminal.mic.recording and terminal._id != "")
 			_key(KEY_SPACE, 0, false, false, false)
+			_key(KEY_SPACE, 0, true, true)
+			assert(terminal.mic.recording)
+			var previous_id := terminal._id
 			root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
 			_tap(KEY_V, 118)
-			root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
-			_tap(KEY_W, 119)
 			assert(session.focused_agent_key == "" and terminal._id == "" and _text() == "")
-			_tap(KEY_ENTER)
-			# Re-enter before the old socket has finished detaching.
+			assert(not terminal.mic.recording and not terminal.seated_panel.visible)
+			# Return before the old socket has finished detaching, without pressing Enter.
+			root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+			assert(controls.walk.seated and session.focused_agent_key == selected and terminal.seated_panel.visible)
+			_tap(KEY_W, 119)
 			await _wait("resumed", func() -> bool: return terminal._id != "")
+			assert(terminal._id != previous_id)
+			root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+			controls._card.show()
+			root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+			assert(not terminal.seated_panel.visible and session.focused_agent_key.is_empty() and terminal._id.is_empty())
+			controls._card.hide()
 			_tap(KEY_ESCAPE)
 			assert(not controls.walk.seated and terminal._id.is_empty())
 		"night-shift", "privacy", "interrupt", "speech-drop":
