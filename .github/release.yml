@@ -1,0 +1,16 @@
+# Categories for notes generated on manually pushed v* tags.
+changelog:
+  exclude:
+    labels: [ignore-for-release]
+    authors: ['dependabot[bot]']
+  categories:
+    - title: New Features
+      labels: [enhancement, feat]
+    - title: Bug Fixes
+      labels: [bug, fix]
+    - title: Documentation
+      labels: [documentation, docs]
+    - title: Maintenance
+      labels: [dependencies, chore]
+    - title: Other Changes
+      labels: ['*']
