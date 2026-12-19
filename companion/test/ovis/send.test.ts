@@ -18,12 +18,13 @@ test("verified selections need neither a conversation ID nor a path, and change 
   expect(path.key).not.toContain("opaque");
   expect(JSON.stringify(path)).not.toContain("/private/");
   expect(project({ session: null, target: { ...row().target!, binding: "other" } }).key).not.toBe(agent.key);
-  for (const change of [{ terminalId: "" }, { parent_pane_id: "parent" }, { target: null }]) {
+  expect(project({ parent_pane_id: "parent", session: null }).capabilities.send).toBeTrue();
+  for (const change of [{ terminalId: "" }, { target: null }]) {
     expect(project({ ...change, session: null }).capabilities.send).toBeFalse();
   }
 });
 
-for (const change of ["held", "role", "shell", "terminal", "selection", "helper", "unavailable"]) {
+for (const change of ["held", "role", "shell", "terminal", "selection", "unavailable"]) {
   test(`an authorized terminal rechecks ${change} immediately before insertion`, () => checkInsertion(change));
 }
 
@@ -40,7 +41,6 @@ async function checkInsertion(change: string) {
     const body = await response.json() as { snapshot: { panes: Record<string, unknown>[] } };
     const pane = body.snapshot.panes[0]!;
     if (changed === "shell") pane.agent = null;
-    if (changed === "helper") pane.parent_pane_id = "other";
     if (changed === "terminal") pane.terminal_id = "replacement";
     if (changed === "selection") Object.assign(pane.agent_session!, { selection: "replacement" });
     return Response.json(body);

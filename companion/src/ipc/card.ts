@@ -19,7 +19,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
   let pendingEnters = 0;
   let focused = "";
   let scope: AbortController | undefined;
-  const current = () => terminal.focusedLead(focused);
+  const current = () => terminal.focusedAgent(focused);
   void dictation(voiceConfig, send).then(value => {
     voice = value;
     if (Object.keys(world().agents).length) publish({ kind: "voice", at: Math.floor(performance.now()), enabled: !value.reason });

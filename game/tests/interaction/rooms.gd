@@ -479,7 +479,7 @@ func _run() -> void:
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 		controls.advance(.016)
 		assert(controls.pointer.current.key == "scout" and eye.global_position.distance_to(controls.pointer.current.bounds.get_center()) > 8)
-		_cursor(true, "E · Observe pi")
+		_cursor(true, "E · pi")
 		_press(key, JOY_BUTTON_A)
 		if key == KEY_ENTER:
 			assert(controls.walk.moving and controls._goal.key == "scout")
@@ -596,7 +596,7 @@ func _run() -> void:
 	_press(KEY_E, JOY_BUTTON_A)
 	_aim_at(team.targets().mini3)
 	_dwell()
-	_cursor(true, "E · Observe Studio mini3")
+	_cursor(true, "E · Studio mini3")
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	assert(controls.walk.moving and not controls._fade.visible)
 	roster.mini3.parentKey = "lead09"
@@ -614,12 +614,14 @@ func _run() -> void:
 	peer.receive(grid)
 	assert(parent_surface.material_override != idle and adjacent.material_override == other_idle)
 	_press(KEY_ENTER, JOY_BUTTON_A)
-	assert(peer.frames.size() == 1 and peer.frames[0].type == "focus.set" and not controls.terminal.mic.recording)
+	assert(peer.frames.size() == 3 and peer.frames[0].type == "focus.set"
+		and peer.frames[1].type == "terminal.begin" and peer.frames[2].type == "terminal.resize"
+		and not controls.terminal.mic.recording)
 	roster.erase("mini0")
 	_snapshot()
 	assert(not controls.walk.seated and not controls.pointer.active and session.focused_agent_key.is_empty())
 	assert(parent_surface.material_override == idle and session.terminal_view.grid_size == Vector2i.ZERO)
-	# An orphan may have drive metadata, but its own desk is still observe-only.
+	# An orphan with drive metadata uses the same canonical interactive desk path.
 	var orphan: Dictionary = roster.mini1
 	orphan.parentKey = null
 	roster = {"mini1":orphan}
@@ -627,10 +629,12 @@ func _run() -> void:
 	peer.frames.clear()
 	assert(not binder.board.visible and binder.desk_for_agent("mini1") != null)
 	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
-	_cursor(true, "E · Observe Studio mini1")
+	_cursor(true, "E · Studio mini1")
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	_finish()
-	assert(session.focused_agent_key == "mini1" and peer.frames.size() == 1 and peer.frames[0].type == "focus.set")
+	assert(session.focused_agent_key == "mini1" and peer.frames.size() == 3
+		and peer.frames[0].type == "focus.set" and peer.frames[1].type == "terminal.begin"
+		and peer.frames[2].type == "terminal.resize")
 	peer.receive({"v":1, "type":"link.state", "state":"reconnecting"})
 	assert(not controls.walk.seated and not controls.pointer.current and session.desk_agent_key.is_empty())
 	controls.free()

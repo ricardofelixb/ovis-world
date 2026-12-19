@@ -49,7 +49,7 @@ func _validate() -> void:
 	var row: Dictionary = _session.mirror.agents.get(_key, {})
 	var caps: Dictionary = row.get("capabilities", {})
 	if _session.link.state != SessionState.Link.State.READY or _session.focused_agent_key != _key \
-		or row.get("freshness") != "live" or row.get("helper", false) or _session.mirror.needs_snapshot \
+		or row.get("freshness") != "live" or _session.mirror.needs_snapshot \
 		or _target.is_empty() or row.get("target") != _target:
 		_clear()
 	elif row.get("pendingPrompt", false) or row.get("attention") == "blocked" \

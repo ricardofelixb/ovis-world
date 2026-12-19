@@ -82,7 +82,7 @@ function follow(session: SessionHandle, agent: AgentRecord, signal: AbortSignal,
     for await (const event of session.events({ role: "observe", signal })) {
       if (event.kind === "snapshot") {
         const pane = event.pane;
-        if (pane?.terminal_id !== agent.terminalId || pane.parent_pane_id) return;
+        if (pane?.terminal_id !== agent.terminalId) return;
         working = pane.agent_status === "working";
       }
       if (event.kind === "missed") return;
@@ -149,7 +149,7 @@ function attribution({ before, matches }: NonNullable<NativeEnter["evidence"]>) 
 export async function followReply(session: SessionHandle, host: OvisTransport,
   { agent, evidence, input_id, signal: owner, speak: requested }: NativeEnter, send: Send, binary: (p: Buffer) => void) {
   const { reply_stream, reply_final, speak: canSpeak } = agent.capabilities;
-  if (!requested || !canSpeak || !evidence || owner.aborted || agent.helper || agent.parentKey || !(reply_stream || reply_final)) return;
+  if (!requested || !canSpeak || !evidence || owner.aborted || !(reply_stream || reply_final)) return;
   const match = attribution(evidence);
   if (!match) return;
   const identity = { type: "voice.reply.text", agent_key: agent.key, confirm_id: input_id };

@@ -97,7 +97,7 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     if (signal.aborted) return;
     const row = rows.find(r => r.paneId === pane_id);
     const pane = panes.find(p => p.pane_id === pane_id);
-    if (!drive || !pane || pane.parent_pane_id || !row || !agent.agentKind || row.agent !== agent.agentKind ||
+    if (!drive || !pane || !row || !agent.agentKind || row.agent !== agent.agentKind ||
         pane.agent !== row.agent || row.terminalId !== agent.terminalId || pane.terminal_id !== agent.terminalId ||
         !sameAgentSession(row.session, pane.agent_session) || row.target?.binding !== agent.target?.binding ||
         (row.target && (row.target.machineId !== pc.id || row.target.paneId !== pane_id)) ||
