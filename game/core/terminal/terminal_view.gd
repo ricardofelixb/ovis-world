@@ -351,19 +351,40 @@ static func compile_row(cells: Array, ink := INK, background := PAPER, contrast:
 	return out
 
 
+static func _push_bg(out: CompiledRow, x: int, w: int, c: Color) -> void:
+	var last := out.bg_x.size() - 1
+	if last >= 0 and out.bg_x[last] + out.bg_w[last] == x and out.bg_c[last] == c:
+		out.bg_w[last] += w
+	else:
+		out.bg_x.append(x)
+		out.bg_w.append(w)
+		out.bg_c.append(c)
+
+
+static func _push_ul(out: CompiledRow, x: int, w: int, c: Color) -> void:
+	var last := out.ul_x.size() - 1
+	if last >= 0 and out.ul_x[last] + out.ul_w[last] == x and out.ul_c[last] == c:
+		out.ul_w[last] += w
+	else:
+		out.ul_x.append(x)
+		out.ul_w.append(w)
+		out.ul_c.append(c)
+
+
+static func _push_ascii(out: CompiledRow, x: int, s: String, c: Color, f: int) -> void:
+	var last := out.tx_x.size() - 1
+	if last >= 0 and out.tx_ascii[last] == 1 and out.tx_x[last] + out.tx_s[last].length() == x and out.tx_c[last] == c and out.tx_f[last] == f:
+		out.tx_s[last] += s
+	else:
+		out.tx_x.append(x)
+		out.tx_s.append(s)
+		out.tx_c.append(c)
+		out.tx_f.append(f)
+		out.tx_ascii.append(1)
+
+
 static func compile_row_runs(runs: Array, cols: int, ink := INK, background := PAPER, contrast: Contrast = null) -> CompiledRow:
 	var out := CompiledRow.new()
-	var bg_x := PackedInt32Array()
-	var bg_w := PackedInt32Array()
-	var bg_c := PackedColorArray()
-	var tx_x := PackedInt32Array()
-	var tx_s := PackedStringArray()
-	var tx_c := PackedColorArray()
-	var tx_f := PackedInt32Array()
-	var tx_ascii := PackedByteArray()
-	var ul_x := PackedInt32Array()
-	var ul_w := PackedInt32Array()
-	var ul_c := PackedColorArray()
 	var cell_text := PackedStringArray()
 	var cell_fg := PackedColorArray()
 	var cell_bg := PackedColorArray()
@@ -377,18 +398,6 @@ static func compile_row_runs(runs: Array, cols: int, ink := INK, background := P
 	cell_flags.resize(cols)
 	cell_width.resize(cols)
 	cell_width.fill(1)
-
-	var cur_bg_x := -1
-	var cur_bg_end := -1
-	var cur_bg_c := background
-	var cur_ul_x := -1
-	var cur_ul_end := -1
-	var cur_ul_c := ink
-	var cur_tx_x := -1
-	var cur_tx_end := -1
-	var cur_tx_s := ""
-	var cur_tx_c := ink
-	var cur_tx_f := -1
 
 	for raw_run: Variant in runs:
 		var run: Array = raw_run
@@ -421,8 +430,8 @@ static func compile_row_runs(runs: Array, cols: int, ink := INK, background := P
 
 		if single_w > 0:
 			var w := mini(single_w, cols - start_x)
-			cell_width[start_x] = single_w
-			if single_w == 2 and start_x + 1 < cols:
+			cell_width[start_x] = w
+			if w == 2:
 				cell_width[start_x + 1] = 0
 			if plain and (text.is_empty() or text == " "):
 				continue
@@ -433,45 +442,21 @@ static func compile_row_runs(runs: Array, cols: int, ink := INK, background := P
 			cell_bg[start_x] = bg
 			cell_flags[start_x] = flags
 			if bg != background:
-				if cur_bg_x >= 0 and start_x == cur_bg_end and bg == cur_bg_c:
-					cur_bg_end = start_x + w
-				else:
-					if cur_bg_x >= 0:
-						bg_x.append(cur_bg_x); bg_w.append(cur_bg_end - cur_bg_x); bg_c.append(cur_bg_c)
-					cur_bg_x = start_x; cur_bg_end = start_x + w; cur_bg_c = bg
+				_push_bg(out, start_x, w, bg)
 			if underlined:
-				if cur_ul_x >= 0 and start_x == cur_ul_end and fg == cur_ul_c:
-					cur_ul_end = start_x + w
-				else:
-					if cur_ul_x >= 0:
-						ul_x.append(cur_ul_x); ul_w.append(cur_ul_end - cur_ul_x); ul_c.append(cur_ul_c)
-					cur_ul_x = start_x; cur_ul_end = start_x + w; cur_ul_c = fg
+				_push_ul(out, start_x, w, fg)
 			if not invisible and not text.is_empty() and text != " ":
-				if cur_tx_x >= 0:
-					tx_x.append(cur_tx_x); tx_s.append(cur_tx_s); tx_c.append(cur_tx_c); tx_f.append(cur_tx_f); tx_ascii.append(1)
-					cur_tx_x = -1
-				tx_x.append(start_x); tx_s.append(text); tx_c.append(fg); tx_f.append(style_flags); tx_ascii.append(0)
+				out.tx_x.append(start_x); out.tx_s.append(text); out.tx_c.append(fg); out.tx_f.append(style_flags); out.tx_ascii.append(0)
 			continue
 
 		var count := mini(text.length(), cols - start_x)
 		if count <= 0:
 			continue
 		if bg != background:
-			if cur_bg_x >= 0 and start_x == cur_bg_end and bg == cur_bg_c:
-				cur_bg_end = start_x + count
-			else:
-				if cur_bg_x >= 0:
-					bg_x.append(cur_bg_x); bg_w.append(cur_bg_end - cur_bg_x); bg_c.append(cur_bg_c)
-				cur_bg_x = start_x; cur_bg_end = start_x + count; cur_bg_c = bg
+			_push_bg(out, start_x, count, bg)
 		var uniform_ul := underlined and contrast_fg == plain_fg
 		if uniform_ul:
-			var ul_color := plain_fg if invisible else contrast_fg
-			if cur_ul_x >= 0 and start_x == cur_ul_end and ul_color == cur_ul_c:
-				cur_ul_end = start_x + count
-			else:
-				if cur_ul_x >= 0:
-					ul_x.append(cur_ul_x); ul_w.append(cur_ul_end - cur_ul_x); ul_c.append(cur_ul_c)
-				cur_ul_x = start_x; cur_ul_end = start_x + count; cur_ul_c = ul_color
+			_push_ul(out, start_x, count, plain_fg if invisible else contrast_fg)
 
 		var ascii_start := -1
 		for i in count:
@@ -480,14 +465,7 @@ static func compile_row_runs(runs: Array, cols: int, ink := INK, background := P
 			var is_space := code == 32
 			if plain and is_space:
 				if ascii_start >= 0:
-					var seg_x := start_x + ascii_start
-					var seg := text.substr(ascii_start, i - ascii_start)
-					if cur_tx_x >= 0 and seg_x == cur_tx_end and contrast_fg == cur_tx_c and style_flags == cur_tx_f:
-						cur_tx_s += seg; cur_tx_end = x
-					else:
-						if cur_tx_x >= 0:
-							tx_x.append(cur_tx_x); tx_s.append(cur_tx_s); tx_c.append(cur_tx_c); tx_f.append(cur_tx_f); tx_ascii.append(1)
-						cur_tx_x = seg_x; cur_tx_end = x; cur_tx_s = seg; cur_tx_c = contrast_fg; cur_tx_f = style_flags
+					_push_ascii(out, start_x + ascii_start, text.substr(ascii_start, i - ascii_start), contrast_fg, style_flags)
 					ascii_start = -1
 				continue
 			var ch := text.substr(i, 1)
@@ -501,53 +479,21 @@ static func compile_row_runs(runs: Array, cols: int, ink := INK, background := P
 				cell_bg[x] = bg
 				cell_flags[x] = flags
 				if underlined and not uniform_ul:
-					if cur_ul_x >= 0 and x == cur_ul_end and fg == cur_ul_c:
-						cur_ul_end = x + 1
-					else:
-						if cur_ul_x >= 0:
-							ul_x.append(cur_ul_x); ul_w.append(cur_ul_end - cur_ul_x); ul_c.append(cur_ul_c)
-						cur_ul_x = x; cur_ul_end = x + 1; cur_ul_c = fg
+					_push_ul(out, x, 1, fg)
 			if not invisible and code >= 33 and code <= 126:
 				if ascii_start < 0:
 					ascii_start = i
 				continue
 			if ascii_start >= 0:
-				var seg_x := start_x + ascii_start
-				var seg := text.substr(ascii_start, i - ascii_start)
-				if cur_tx_x >= 0 and seg_x == cur_tx_end and contrast_fg == cur_tx_c and style_flags == cur_tx_f:
-					cur_tx_s += seg; cur_tx_end = x
-				else:
-					if cur_tx_x >= 0:
-						tx_x.append(cur_tx_x); tx_s.append(cur_tx_s); tx_c.append(cur_tx_c); tx_f.append(cur_tx_f); tx_ascii.append(1)
-					cur_tx_x = seg_x; cur_tx_end = x; cur_tx_s = seg; cur_tx_c = contrast_fg; cur_tx_f = style_flags
+				_push_ascii(out, start_x + ascii_start, text.substr(ascii_start, i - ascii_start), contrast_fg, style_flags)
 				ascii_start = -1
 			if not invisible and not is_space:
-				if cur_tx_x >= 0:
-					tx_x.append(cur_tx_x); tx_s.append(cur_tx_s); tx_c.append(cur_tx_c); tx_f.append(cur_tx_f); tx_ascii.append(1)
-					cur_tx_x = -1
-				tx_x.append(x); tx_s.append(ch); tx_c.append(fg); tx_f.append(style_flags); tx_ascii.append(0)
+				out.tx_x.append(x); out.tx_s.append(ch); out.tx_c.append(fg); out.tx_f.append(style_flags); out.tx_ascii.append(0)
 		if ascii_start >= 0:
-			var seg_x := start_x + ascii_start
-			var seg := text.substr(ascii_start, count - ascii_start)
-			if cur_tx_x >= 0 and seg_x == cur_tx_end and contrast_fg == cur_tx_c and style_flags == cur_tx_f:
-				cur_tx_s += seg; cur_tx_end = start_x + count
-			else:
-				if cur_tx_x >= 0:
-					tx_x.append(cur_tx_x); tx_s.append(cur_tx_s); tx_c.append(cur_tx_c); tx_f.append(cur_tx_f); tx_ascii.append(1)
-				cur_tx_x = seg_x; cur_tx_end = start_x + count; cur_tx_s = seg; cur_tx_c = contrast_fg; cur_tx_f = style_flags
+			_push_ascii(out, start_x + ascii_start, text.substr(ascii_start, count - ascii_start), contrast_fg, style_flags)
 
-	if cur_bg_x >= 0:
-		bg_x.append(cur_bg_x); bg_w.append(cur_bg_end - cur_bg_x); bg_c.append(cur_bg_c)
-	if cur_ul_x >= 0:
-		ul_x.append(cur_ul_x); ul_w.append(cur_ul_end - cur_ul_x); ul_c.append(cur_ul_c)
-	if cur_tx_x >= 0:
-		tx_x.append(cur_tx_x); tx_s.append(cur_tx_s); tx_c.append(cur_tx_c); tx_f.append(cur_tx_f); tx_ascii.append(1)
-
-	out.bg_x = bg_x; out.bg_w = bg_w; out.bg_c = bg_c
-	out.tx_x = tx_x; out.tx_s = tx_s; out.tx_c = tx_c; out.tx_f = tx_f; out.tx_ascii = tx_ascii
-	out.ul_x = ul_x; out.ul_w = ul_w; out.ul_c = ul_c
 	out.cell_text = cell_text; out.cell_fg = cell_fg; out.cell_bg = cell_bg; out.cell_flags = cell_flags; out.cell_width = cell_width
-	out.has_text = not tx_x.is_empty()
+	out.has_text = not out.tx_x.is_empty()
 	return out
 
 
