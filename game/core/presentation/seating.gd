@@ -107,9 +107,9 @@ func _save() -> void:
 			active[_ids[key]] = _waiting.get(_ids[key], _slots[key])
 	for id: Variant in _waiting:
 		if id is String and not active.has(id):
-			recent[id] = _waiting[id]
+			active[id] = _waiting[id]
 	for id: Variant in _recent:
-		if id is String:
+		if id is String and not active.has(id):
 			recent[id] = _recent[id]
 	if active.is_empty() and recent.is_empty() and _homes.is_empty() and _workspace_rooms.is_empty() and not FileAccess.file_exists(_path):
 		return
@@ -202,6 +202,7 @@ func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: St
 	_fill_rooms(rooms.keys(), primary)
 	_remember_homes(primary)
 	_remember_workspace_rooms()
+	_demote_waiting()
 	_trim_stale()
 	if not _owners.is_empty():
 		floor_count = _owners.keys().max()
@@ -269,6 +270,22 @@ func _restore(preferences: Dictionary, capacity: int, startup: bool) -> void:
 			preferences.erase(id)
 		if slot < capacity and not _occupants.has(slot) and _compatible(slot, _projects[key]):
 			_seat(key, slot)
+
+
+func _demote_waiting() -> void:
+	if _connected.is_empty():
+		return
+	var live := {}
+	for id: Variant in _ids.values():
+		live[id] = true
+	for id: Variant in _waiting.keys():
+		if live.has(id):
+			continue
+		var slot: int = _waiting[id]
+		var owner: String = _owners.get(1 + floori(slot / float(DESKS)), "")
+		if not owner.is_empty() and _connected.has(owner):
+			_recent[id] = slot
+			_waiting.erase(id)
 
 
 func _trim_stale() -> void:
