@@ -155,6 +155,13 @@ static func make_theme(font_size := 16) -> Theme:
 	theme.set_color("font_selected_color", "ItemList", INK)
 	theme.set_color("font_hovered_selected_color", "ItemList", INK)
 
+	var empty_cb := StyleBoxEmpty.new()
+	empty_cb.set_content_margin_all(4)
+	theme.set_stylebox("normal", "CheckBox", empty_cb)
+	theme.set_stylebox("pressed", "CheckBox", empty_cb)
+	theme.set_stylebox("disabled", "CheckBox", empty_cb)
+	theme.set_stylebox("hover", "CheckBox", empty_cb)
+	theme.set_stylebox("hover_pressed", "CheckBox", empty_cb)
 	theme.set_stylebox("focus", "CheckBox", focus_sb)
 	theme.set_color("font_color", "CheckBox", IVORY)
 	theme.set_color("font_hover_color", "CheckBox", IVORY)
