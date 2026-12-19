@@ -95,13 +95,17 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
           case "hire.options": case "hire.directories": case "hire.create": case "hire.create_workspace": hire?.(msg); break;
           case "voice.cancel": action?.(msg); break;
           case "speech.stop": case "terminal.begin": case "terminal.end": case "terminal.scroll":
-          case "terminal.key": case "voice.begin":
+          case "terminal.key": case "terminal.wheel": case "voice.begin":
             if (!focused || focused !== msg.agent_key) break;
             if (msg.type === "terminal.scroll" && !Number.isSafeInteger(msg.lines)) break;
-            if ((msg.type === "terminal.key" || msg.type === "voice.begin") &&
+            if ((msg.type === "terminal.key" || msg.type === "terminal.wheel" || msg.type === "voice.begin") &&
               (typeof msg.input_id !== "string" || !msg.input_id)) break;
             if (msg.type === "terminal.key" && (typeof msg.key !== "string" || typeof msg.text !== "string" ||
               ![msg.shift, msg.ctrl, msg.alt, msg.speak].every(value => typeof value === "boolean"))) break;
+            if (msg.type === "terminal.wheel" && (!Number.isSafeInteger(msg.delta) || msg.delta === 0 ||
+              msg.delta < -20 || msg.delta > 20 || !Number.isSafeInteger(msg.col) || msg.col < 0 || msg.col > 0xffffffff ||
+              !Number.isSafeInteger(msg.row) || msg.row < 0 || msg.row > 0xffffffff ||
+              ![msg.shift, msg.ctrl, msg.alt].every(value => typeof value === "boolean"))) break;
             if (msg.type === "voice.begin" && (!Number.isInteger(msg.clip_id) || msg.clip_id < 0 || msg.clip_id > 0xffffffff)) break;
             action?.(msg);
             break;

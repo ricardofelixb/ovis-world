@@ -34,6 +34,8 @@ For a requested message, `queued` is pending, not delivered. `held` needs attent
 
 Each `terminal.key` names the agent and current grant. Send a named key or a Ctrl/Alt physical ASCII key with empty `text`, otherwise printable Unicode with empty `key`. Never buffer or replay keys. Only plain Enter can request a spoken reply via `speak`. `voice.reply.text.confirm_id` echoes the grant for that reply. `speech.stop` also disarms a pending Enter receipt.
 
+Each `terminal.wheel` names the agent and current grant with a non-zero `delta` in `[-20, 20]`, 0-based `col`/`row`, and modifier booleans. When the focused TUI advertises `mouse` or `alternate` on `desk.terminal.grid`/`desk.terminal.rows`, the companion encodes native mouse wheel or alternate-scroll input; otherwise it falls back to local scrollback.
+
 At recording start send `voice.begin` with `agent_key`, `input_id` and a fresh uint32 `clip_id`. Send one binary `voice.clip` with that stream ID, sequence 0, format 1 and up to 60 seconds of mono 16 kHz PCM16 WAV, or `voice.cancel`. No transcript frame is returned. Empty `voice.end.error` confirms insertion, not submission. On failure inspect the terminal, never retry automatically. See [examples](golden.json) and [terminal safety](../../../docs/live-desk.md#native-input).
 
 ## Link state

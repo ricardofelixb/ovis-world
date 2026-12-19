@@ -528,6 +528,7 @@ test("mid-handshake session-changed switching the pane blocks stale overlapped v
 
 test("terminal.wheel encodes mouse wheel when granted, falls back on normal screen, and blocks unauthorized writes", async () => {
   await using h = await setup();
+  await until(() => h.log.frames.some(f => f.type === "pty-ack"));
   // Before begin: wheel is ignored even if mouse mode is enabled.
   h.emit({ type: "pty-data", pane_id, data: "\x1b[?1000h\x1b[?1006h" });
   await Bun.sleep(50);
@@ -565,9 +566,10 @@ test("terminal.wheel encodes mouse wheel when granted, falls back on normal scre
   expect(h.writes()).toHaveLength(writesBefore);
 
   // Observe-only helper never forwards wheel writes to host.
+  const acksBefore = h.log.frames.filter(f => f.type === "pty-ack").length;
   const agent = h.world.agents[h.agent_key]!;
   h.terminal({ ...h.world, agents: { [agent.key]: { ...agent, parentKey: "lead" } } });
-  await until(() => h.log.frames.filter(f => f.type === "pty-ack").length === 2);
+  await until(() => h.log.frames.filter(f => f.type === "pty-ack").length > acksBefore);
   h.emit({ type: "pty-data", pane_id, data: "\x1b[?1000h\x1b[?1006h" });
   await Bun.sleep(50);
   h.wheel(1, 10, 5, id);

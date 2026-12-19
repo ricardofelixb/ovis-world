@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { createHttpTransport, createNativeClient, type HttpTransportOptions, type OvisChannel } from "@ovis/sdk/core";
 import { paneSessionKey, sameAgentSession } from "@ovis/protocol/live-session";
 import type { AgentRecord } from "../model";
-import type { TerminalInput, TerminalKey } from "../terminal/input";
+import type { TerminalInput, TerminalKey, TerminalWheel } from "../terminal/input";
 import type { TerminalScreen } from "../terminal/screen";
 import { insertTextProblem, type ClientMessage, type ConversationResponse, type ServerFeature, type ServerMessage } from "./protocol";
 import { canDrive } from "./send";
@@ -236,6 +236,12 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     }
     write({ type: "input", pane_id, text });
   }
+  function wheel(msg: TerminalWheel) {
+    if (!owner || !id || msg.input_id !== id) return;
+    const text = screen.encodeWheel(msg);
+    if (!text) return screen.scroll(msg.delta * 3);
+    write({ type: "input", pane_id, text });
+  }
   async function insert(input_id: string, text: string, take: AbortSignal, safe: () => boolean) {
     if (!owner || !id || input_id !== id || !features.has("terminal-insert") || take.aborted || !safe() ||
         insertTextProblem(text) || /[\u2028\u2029]/.test(text)) return false;
@@ -248,5 +254,5 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
       resolve(ok && !signal.aborted && safe());
     }));
   }
-  return { frame, closed, begin, lose, end() { seated = false; lose(""); }, key, insert, inputId: () => id };
+  return { frame, closed, begin, lose, end() { seated = false; lose(""); }, key, wheel, insert, inputId: () => id };
 }
