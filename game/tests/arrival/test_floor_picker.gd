@@ -140,3 +140,46 @@ func test_long_machine_and_room_names_fit_a_narrow_directory() -> void:
 	picker.handle(_key(KEY_ENTER))
 	check(trips == [2], "open on the physical floor, not the machine ordinal")
 	view.free()
+
+
+func test_new_workspace_action_uses_button_and_shortcut_only_for_drive_floors() -> void:
+	var path := "user://lift-new-%d.cfg" % Time.get_ticks_usec()
+	var controls := Comfort.new(path)
+	var view := SubViewport.new()
+	view.size = Vector2i(640, 460)
+	tree.root.add_child(view)
+	var picker := _mount(view)
+	var requests: Array[int] = []
+	picker.new_workspace.connect(func(number: int) -> void: requests.append(number))
+	var readonly_floor := Picker.Floor.new("Watch", PackedStringArray(["A", "B", "C"]), false)
+	var full_drive := Picker.Floor.new("Sky", PackedStringArray(["A", "B", "C"]), true)
+	picker.open(1, [readonly_floor, full_drive], true)
+	# Non-drive floor ignores shortcut and button area.
+	picker.handle(_key(KEY_N))
+	picker.handle(_button(JOY_BUTTON_X))
+	check(picker.visible and requests.is_empty(), "watch-only floor cannot open new workspace")
+	# Move to full drive floor (all 3 rooms occupied).
+	picker.handle(_key(KEY_DOWN))
+	picker.handle(_key(KEY_N))
+	check(not picker.visible and requests == [2] and trips.is_empty(), "N shortcut closes picker and emits floor number")
+	# Click the footer button directly on the drive floor.
+	picker.open(2, [readonly_floor, full_drive], true)
+	var box: Rect2 = picker._new_workspace_box()
+	var center: Vector2 = picker._plate.get_global_transform_with_canvas() * box.get_center()
+	var click := InputEventMouseButton.new()
+	click.position = center
+	click.pressed = true
+	click.button_index = MOUSE_BUTTON_LEFT
+	picker.handle(click)
+	check(not picker.visible and requests == [2, 2], "clicking New workspace emits the highlighted drive floor")
+	# Remapped interact key takes precedence over N.
+	check(controls.remap("interact", KEY_N), "remap interact to N")
+	picker.open(2, [readonly_floor, full_drive], true)
+	picker.handle(_key(KEY_N))
+	check(trips == [2] and requests == [2, 2], "remapped interact travels instead of new workspace")
+	picker.open(2, [readonly_floor, full_drive], true)
+	picker.handle(_key(KEY_W))
+	check(not picker.visible and requests == [2, 2, 2], "fallback shortcut opens new workspace")
+	DirAccess.remove_absolute(path)
+	Comfort.new()
+	view.free()

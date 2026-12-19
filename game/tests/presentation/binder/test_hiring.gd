@@ -68,6 +68,25 @@ func test_vacancy_requires_a_physical_desk_and_live_drive_for_its_room() -> void
 	binder.get_parent().free()
 
 
+func test_drive_machine_and_floor_metadata_follow_live_drive_access() -> void:
+	var session := SessionState.new()
+	var binder := _mount(session)
+	var full := {}
+	for i in 12:
+		var key := "a%02d" % i
+		full[key] = LEAD.merged({"key":key, "workspaceId":"w%d" % (i / 4), "paneId":key, "terminalId":key}, true)
+	_snapshot(session, full, {"pc":MACHINE, "watch":MACHINE.merged({"drive":false}, true)})
+	check(binder.vacancy(1, 1).is_empty(), "floor 1 has no vacant desk")
+	check(binder.drive_machine(1) == "pc" and binder.can_drive_machine("pc"), "full floor still reports drive machine")
+	check(binder.floors[0].can_drive and binder.floors[0].machine_id == "pc", "floor entry carries drive capability")
+	check(binder.drive_machine(2).is_empty() and not binder.can_drive_machine("watch"), "watch-only floor is not driveable")
+	check(not binder.floors[1].can_drive and binder.floors[1].machine_id == "watch", "watch floor entry marks can_drive false")
+	session.link.receive({"v":1, "type":"link.state", "state":"reconnecting"})
+	check(binder.drive_machine(1).is_empty() and not binder.can_drive_machine("pc"), "reconnecting link revokes drive")
+	check(not binder.floors[0].can_drive, "floor metadata updates on link loss")
+	binder.get_parent().free()
+
+
 func test_machine_only_refresh_and_receipts_on_empty_floors() -> void:
 	var session := SessionState.new()
 	var binder := _mount(session)
