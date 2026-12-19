@@ -149,3 +149,25 @@ func test_terminal_copy_and_paste_use_fixed_ctrl_shift_chords() -> void:
 		check(not key.is_action(action, true), "extra Alt does not trigger %s" % action)
 		check(not prefs.remap(action, KEY_J), "%s is not a single-key binding" % action)
 	DirAccess.remove_absolute(path)
+
+
+func test_overview_menu_uses_fixed_ctrl_shift_o_chord() -> void:
+	var path := "user://overview-%d.cfg" % Time.get_ticks_usec()
+	var cfg := ConfigFile.new()
+	cfg.set_value("bindings", "overview_menu", KEY_M)
+	check(cfg.save(path) == OK, "legacy single-key overview binding")
+	var prefs := Comfort.new(path)
+	var key := InputEventKey.new()
+	key.pressed = true
+	key.keycode = KEY_M
+	check(not key.is_action("overview_menu", true), "saved M does not trigger overview_menu")
+	key.keycode = KEY_O
+	check(not key.is_action("overview_menu", true), "ordinary O does not trigger overview_menu")
+	key.shift_pressed = true
+	check(not key.is_action("overview_menu", true), "Shift+O does not trigger overview_menu")
+	key.ctrl_pressed = true
+	check(key.is_action("overview_menu", true), "Ctrl+Shift+O triggers overview_menu")
+	key.alt_pressed = true
+	check(not key.is_action("overview_menu", true), "extra Alt modifier does not trigger overview_menu")
+	check(not prefs.remap("overview_menu", KEY_M), "fixed overview chord is not a single-key binding")
+	DirAccess.remove_absolute(path)
