@@ -16,11 +16,13 @@ async function until(done: () => boolean) {
 }
 
 const pane_id = "p1";
-async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, silentAttach, fetchImpl }: {
-  confirmed?: boolean; manual?: boolean; runtime?: "hc" | "pty-cli"; manualReceipt?: boolean; silentAttach?: boolean; fetchImpl?: typeof fetch;
+type SetupStep = Parameters<typeof startFakeOvis>[0] extends string | infer S ? S extends { steps: infer T } ? T : never : never;
+async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, silentAttach, fetchImpl, steps }: {
+  confirmed?: boolean; manual?: boolean; runtime?: "hc" | "pty-cli"; manualReceipt?: boolean; silentAttach?: boolean;
+  fetchImpl?: typeof fetch; steps?: SetupStep;
 } = {}) {
   const first = { pane: pane_id, conversation: "orbit", confirmed, status: "idle" as const };
-  const host = await startFakeOvis({ runtime, steps: [
+  const host = await startFakeOvis({ runtime, steps: steps ?? [
     { at_ms: 0, roster: [first] }, { at_ms: 1, prompt: { pane: pane_id, question: "Allow?" } },
     { at_ms: 2, roster: [{ ...first, conversation: "replacement" }] },
   ] }, { manualRole: manual, manualReady: manual, manualReceipt, silentAttach, conversation: () => ({ source: "codex", history_id: "before", turns: [] }) });
@@ -371,4 +373,152 @@ test("loss, stale readiness and reconnect cannot arm or replay; a new sit gets a
   h.terminal({ ...h.world, needsSnapshot: true });
   expect(h.id()).toBeUndefined();
   expect(h.writes()).toBeEmpty();
+});
+
+test("unrelated session-changed preserves focus and delivers subsequent keys", async () => {
+  const first = { pane: pane_id, conversation: "orbit", confirmed: true, status: "idle" as const };
+  const other = { pane: "p2", conversation: "helper", confirmed: true, status: "working" as const };
+  await using h = await setup({ steps: [
+    { at_ms: 0, roster: [first] },
+    { at_ms: 1, roster: [first, other] },
+    { at_ms: 2, roster: [first] },
+  ] });
+  h.begin();
+  await until(() => !!h.id());
+  const id = h.id()!;
+  const healthChecks = () => h.log.requests.filter(r => r.startsWith("GET /api/health")).length;
+  const before = healthChecks();
+  h.advance(1);
+  await until(() => healthChecks() > before);
+  await Bun.sleep(20);
+  expect(h.id()).toBe(id);
+  const mid = healthChecks();
+  h.advance(1);
+  h.emit({ type: "session-changed" });
+  await until(() => healthChecks() > mid);
+  await Bun.sleep(20);
+  expect(h.id()).toBe(id);
+  expect(h.roles()).toEqual(["observe", "interact"]);
+  h.key("", "a");
+  await until(() => h.writes().length === 1);
+  expect(h.writes()[0]).toMatchObject({ type: "input", pane_id, text: "a" });
+});
+
+test("session-changed that switches the focused pane revokes authority and blocks keys", async () => {
+  const first = { pane: pane_id, conversation: "orbit", confirmed: true, status: "idle" as const };
+  await using h = await setup({ steps: [
+    { at_ms: 0, roster: [first] },
+    { at_ms: 1, roster: [{ ...first, conversation: "replacement" }] },
+  ] });
+  h.begin();
+  await until(() => !!h.id());
+  const id = h.id()!;
+  h.advance(1);
+  await until(() => !h.id());
+  expect(h.states.at(-1)).toMatchObject({ ready: false, input_id: "", message: "Session changed" });
+  h.key("Enter", "", false, id);
+  await Bun.sleep(20);
+  expect(h.writes()).toBeEmpty();
+});
+
+test("end then begin while awaiting observe role-ack promotes cleanly once observe ack arrives", async () => {
+  await using h = await setup({ manual: true });
+  h.begin();
+  await until(() => h.roles().length === 1);
+  h.emit({ type: "role-ack", mode: "observe" });
+  await until(() => h.log.frames.some(f => f.type === "pty-ack"));
+  h.emit({ type: "input-ready", pane_id });
+  await until(() => h.roles().length === 2);
+  h.emit({ type: "role-ack", mode: "interact" });
+  await until(() => h.log.frames.some(f => f.type === "attach" && f.keep_size === true));
+  h.emit({ type: "input-ready", pane_id });
+  await until(() => !!h.id());
+  const firstId = h.id()!;
+
+  h.end();
+  await until(() => h.roles().length === 3);
+  expect(h.id()).toBeUndefined();
+  const statesAfterEnd = h.states.length;
+  h.begin();
+  await Bun.sleep(20);
+  expect(h.states.slice(statesAfterEnd)).toBeEmpty();
+  expect(h.roles()).toEqual(["observe", "interact", "observe"]);
+
+  h.emit({ type: "role-ack", mode: "observe" });
+  await until(() => h.roles().length === 4);
+  expect(h.roles()).toEqual(["observe", "interact", "observe", "interact"]);
+  h.emit({ type: "role-ack", mode: "interact" });
+  await until(() => h.log.frames.filter(f => f.type === "attach" && f.keep_size === true).length === 2);
+  h.emit({ type: "input-ready", pane_id });
+  await until(() => !!h.id());
+  expect(h.id()).not.toBe(firstId);
+  h.key("", "x");
+  await until(() => h.writes().length === 1);
+  expect(h.writes()[0]).toMatchObject({ type: "input", pane_id, text: "x" });
+});
+
+test("overlapped verify never grants before input-ready and re-verifies on mid-handshake session-changed", async () => {
+  const first = { pane: pane_id, conversation: "orbit", confirmed: true, status: "idle" as const };
+  const other = { pane: "p2", conversation: "side", confirmed: true, status: "working" as const };
+  await using h = await setup({ manual: true, steps: [
+    { at_ms: 0, roster: [first] },
+    { at_ms: 1, roster: [first, other] },
+  ] });
+  h.begin();
+  await until(() => h.roles().length === 1);
+  h.emit({ type: "role-ack", mode: "observe" });
+  await until(() => h.log.frames.some(f => f.type === "pty-ack"));
+  h.emit({ type: "input-ready", pane_id });
+  await until(() => h.roles().length === 2);
+  h.emit({ type: "role-ack", mode: "interact" });
+  await until(() => h.log.frames.some(f => f.type === "attach" && f.keep_size === true));
+  const healthChecks = () => h.log.requests.filter(r => r.startsWith("GET /api/health")).length;
+  await until(() => healthChecks() === 1);
+  await Bun.sleep(20);
+  expect(h.id()).toBeUndefined();
+
+  h.advance(1);
+  h.emit({ type: "input-ready", pane_id });
+  await until(() => !!h.id());
+  expect(healthChecks()).toBeGreaterThanOrEqual(2);
+});
+
+test("mid-handshake session-changed switching the pane blocks stale overlapped verify and revokes", async () => {
+  const first = { pane: pane_id, conversation: "orbit", confirmed: true, status: "idle" as const };
+  let holdNext = false;
+  let release: (() => void) | undefined;
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input));
+    if (holdNext && url.pathname === "/api/health") {
+      holdNext = false;
+      await held;
+    }
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  await using h = await setup({ manual: true, fetchImpl, steps: [
+    { at_ms: 0, roster: [first] },
+    { at_ms: 1, roster: [{ ...first, conversation: "replacement" }] },
+  ] });
+  h.begin();
+  await until(() => h.roles().length === 1);
+  h.emit({ type: "role-ack", mode: "observe" });
+  await until(() => h.log.frames.some(f => f.type === "pty-ack"));
+  h.emit({ type: "input-ready", pane_id });
+  await until(() => h.roles().length === 2);
+  h.emit({ type: "role-ack", mode: "interact" });
+  await until(() => h.log.frames.some(f => f.type === "attach" && f.keep_size === true));
+  await until(() => h.log.requests.some(r => r.startsWith("GET /api/health")));
+  await Bun.sleep(20);
+  expect(h.id()).toBeUndefined();
+
+  holdNext = true;
+  h.advance(1);
+  h.emit({ type: "input-ready", pane_id });
+  await Bun.sleep(25);
+  expect(h.id()).toBeUndefined();
+  release!();
+  await until(() => h.states.length > 0);
+  expect(h.id()).toBeUndefined();
+  expect(h.states.at(-1)).toMatchObject({ ready: false, input_id: "", message: "Session changed" });
 });
