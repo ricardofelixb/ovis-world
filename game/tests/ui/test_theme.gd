@@ -4,6 +4,7 @@ const UiTheme = preload("res://core/ui/theme.gd")
 const SessionState = preload("res://core/session.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const Comfort = preload("res://core/settings/comfort.gd")
+const AgentPalette = preload("res://core/interaction/agent_palette.gd")
 const FloorPicker = preload("res://core/arrival/floor_picker.gd")
 const HireCard = preload("res://core/interaction/hire_card.gd")
 const DismissCard = preload("res://core/interaction/dismiss_card.gd")
@@ -206,6 +207,9 @@ func test_migrated_surfaces_have_zero_corner_radii() -> void:
 	var picker := FloorPicker.new()
 	screen.add_child(picker)
 	_check_control_tree_sharp(picker, "floor_picker")
+	var palette := AgentPalette.new()
+	screen.add_child(palette)
+	_check_control_tree_sharp(palette, "agent_palette")
 
 	# 2. Hire card
 	var hire := HireCard.new()

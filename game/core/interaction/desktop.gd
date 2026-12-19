@@ -30,6 +30,7 @@ var _card: CanvasLayer
 var _board: Board
 const Binder = preload("res://core/presentation/desk_binder.gd")
 var picker := preload("res://core/arrival/floor_picker.gd").new()
+var palette := preload("agent_palette.gd").new()
 var _binder: Binder
 var _people: Dictionary[String, Target] = {}
 var _vacancies: Dictionary[int, Target] = {}
@@ -87,6 +88,8 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 		if _card.visible and not walk.moving:
 			_interrupt_visit()
 			walk.stop()
+		if _card.visible:
+			palette.close()
 		_sync_cursor())
 	add_child(lift)
 	var updates := preload("lead_updates.gd").new()
@@ -148,6 +151,13 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	picker.cancelled.connect(_on_picker_cancelled)
 	picker.chosen.connect(_travel)
 	picker.new_workspace.connect(_open_new_workspace)
+	add_child(palette)
+	palette.chosen.connect(_jump_to)
+	palette.visibility_changed.connect(func() -> void:
+		# Letters typed into the search must not keep walking once it closes.
+		for action: String in ["forward", "back", "left", "right"]:
+			Input.action_release(action)
+		_sync_cursor())
 	var panel := room.get_node("lift_panel") as Node3D
 	_lift_panel = _target("Choose floor", panel.global_position, Vector3(.44, .77, .16), panel.to_global(Vector3.BACK * 1.2) * Vector3(1, 0, 1))
 	_lift_panel.tabbable = false
@@ -174,9 +184,8 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	_refresh()
 
 
-func _open_floors() -> void:
-	if _binder.floors.is_empty():
-		return
+# Menus pause roaming, but stay seated until a destination is chosen.
+func _pause_for_menu() -> void:
 	lift.cancel_restore()
 	_drag = false
 	if walk.seated:
@@ -185,7 +194,18 @@ func _open_floors() -> void:
 		_goal = null
 		_aim = null
 		walk.stop()
+
+
+func _open_floors() -> void:
+	if _binder.floors.is_empty():
+		return
+	_pause_for_menu()
 	picker.open(_binder.current_floor, _binder.floors, _session.reduced_motion)
+
+
+func _open_agents() -> void:
+	_pause_for_menu()
+	palette.open(_session.mirror.agents, _binder.seating, _binder.floors, _binder.stale, _session.reduced_motion)
 
 
 func _on_picker_cancelled() -> void:
@@ -240,6 +260,8 @@ func _refresh() -> void:
 	lift.floor_number = _binder.current_floor
 	if picker.visible:
 		picker.update_floors(_binder.current_floor, _binder.floors)
+	if palette.visible:
+		palette.update(_session.mirror.agents, _binder.seating, _binder.floors, _binder.stale)
 	var next: Dictionary[String, Target] = {}
 	pointer.targets.clear()
 	if not _binder.stale:
@@ -379,7 +401,7 @@ func advance(delta: float) -> void:
 		_fade.advance(delta)
 		_sync_cursor()
 		return
-	if _card.visible or picker.visible or not _session.has_input_focus:
+	if _card.visible or picker.visible or palette.visible or not _session.has_input_focus:
 		indicator.refresh(false)
 		return
 	if hire.visible or dismiss.visible:
@@ -624,7 +646,7 @@ func _on_dismissed(agent_key: String) -> void:
 func _sync_cursor(dwell := 0.0) -> void:
 	if not is_inside_tree():
 		return
-	var roam := _session.has_input_focus and lift.done and not _ride.visible and walk.standing and not _card.visible and not hire.visible and not dismiss.visible and not picker.visible and not pointer.active
+	var roam := _session.has_input_focus and lift.done and not _ride.visible and walk.standing and not _card.visible and not hire.visible and not dismiss.visible and not picker.visible and not palette.visible and not pointer.active
 	# Embedded views have their own pointer, never lock the host window.
 	var capture := roam and get_viewport() == get_window() and get_window().has_focus()
 	if capture != _captured:
@@ -647,6 +669,8 @@ func _notification(what: int) -> void:
 	if what not in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		return
 	_drag = false
+	if palette.visible:
+		palette.close()
 	if walk.seated:
 		if picker.visible:
 			picker.close()
@@ -690,6 +714,8 @@ func _handle(event: InputEvent) -> bool:
 		return true
 	if picker.handle(event):
 		return true
+	if palette.visible:
+		return palette.handle(event)
 	if lift.done and notice.handle(event, Input.mouse_mode != Input.MOUSE_MODE_CAPTURED, _session.focused_agent_key):
 		return true
 	if lift.done and event.is_action_pressed("next_alert", true, true):
@@ -701,6 +727,10 @@ func _handle(event: InputEvent) -> bool:
 	if lift.done and event.is_action_pressed("floors_menu", true, true):
 		if not event.is_echo():
 			_open_floors()
+		return true
+	if lift.done and event.is_action_pressed("agents_menu", true, true):
+		if not event.is_echo():
+			_open_agents()
 		return true
 	if walk.seated and caption and caption.visible:
 		if caption.handle(event):
