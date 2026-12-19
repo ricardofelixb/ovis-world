@@ -241,6 +241,7 @@ func test_indicator_pill_sizes_snugly_and_clamps_in_bounds() -> void:
 	_mount()
 	screen.size = Vector2i(1536, 864)
 	var binder := preload("res://core/presentation/desk_binder.gd").new()
+	binder.set_process(false)
 	var indicator := preload("res://core/interaction/alert_indicator.gd").new()
 	var camera := Camera3D.new()
 	camera.position = Vector3(0.0, 1.35, 0.0)
