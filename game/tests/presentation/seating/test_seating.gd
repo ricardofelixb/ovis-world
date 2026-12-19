@@ -181,7 +181,7 @@ func test_a_reused_desk_belongs_to_the_latest_occupant_after_a_drop() -> void:
 	check(seats.occupant(1, 1) == "b", "old preferences cannot reclaim a reused desk")
 
 
-func test_restart_preserves_late_projects_and_does_not_remember_anonymous_selections() -> void:
+func test_restart_preserves_late_projects_and_hashed_pane_preferences() -> void:
 	var path := "user://seating-%s.json" % OS.get_process_id()
 	var seats := Seating.new()
 	seats.configure(path)
@@ -190,19 +190,28 @@ func test_restart_preserves_late_projects_and_does_not_remember_anonymous_select
 	var slow := "conv:pc:one:slow"
 	var fast := "conv:pc:two:fast"
 	var peer := "conv:pc:one:peer"
+	var pi_pane := "selection:pc:one:old-hmac"
+	var term_pane := "term:pc:one:term-pane"
 	var agents := {slow: project}
 	seats.reconcile(agents)
 	agents[fast] = {"machineId": "pc:two", "workspaceId": "private"}
 	agents[peer] = project
+	agents[term_pane] = {"machineId": "pc:one", "workspaceId": "private", "paneId": "term-pane", "keyKind": "term"}
 	seats.reconcile(agents)
+	agents[pi_pane] = project.merged({"paneId": "pi-pane"}, true)
+	seats.reconcile(agents)
+	var term_desk := seats.location(term_pane)
+	var pi_desk := seats.location(pi_pane)
+	check(term_desk == Vector2i(1, 3) and pi_desk == Vector2i(1, 4), "term sits at desk 3 before pi at desk 4")
 	var saved := FileAccess.get_file_as_string(path)
 	check(not saved.is_empty(), "write stable preferences")
-	for raw: String in ["pc:", "slow", "peer", "fast", "private", "Mutable", "pane", "confidential"]:
+	for raw: String in ["pc:", "slow", "peer", "fast", "private", "Mutable", "pane", "pi-pane", "term-pane", "confidential"]:
 		check(not saved.contains(raw), "no raw mirror fields: " + raw)
-	for key: String in ["selection:pc:one:opaque", "term:pc:one:pane", "conv:pc:one: ", "conv:other:id", "unknown"]:
-		agents[key] = project
+	var no_pane := {"machineId": "pc:one", "workspaceId": "private", "label": "Mutable", "keyKind": "conv"}
+	for key: String in ["selection:pc:one:opaque", "term:pc:one:nopane", "conv:pc:one: ", "conv:other:id", "unknown"]:
+		agents[key] = no_pane
 	seats.reconcile(agents)
-	check(FileAccess.get_file_as_string(path) == saved, "even a conv keyKind does not prove stable identity")
+	check(FileAccess.get_file_as_string(path) == saved, "rows without a valid conv id or paneId never persist")
 	var restart := Seating.new()
 	restart.configure(path)
 	var returning := {fast: agents[fast], "conv:pc:two:new": {"machineId": "pc:two", "workspaceId": "new"}}
@@ -213,10 +222,58 @@ func test_restart_preserves_late_projects_and_does_not_remember_anonymous_select
 	returning[peer] = project
 	restart.reconcile(returning)
 	returning[slow] = project
+	var pi_restarted := "selection:pc:one:brand-new-hmac"
+	returning[pi_restarted] = {"machineId": "pc:one", "workspaceId": "private", "label": "PiRenamed",
+		"paneId": "pi-pane", "target": {"binding": "other"}, "keyKind": "conv"}
+	returning[term_pane] = {"machineId": "pc:one", "workspaceId": "private", "paneId": "term-pane", "keyKind": "term"}
 	restart.reconcile(returning)
 	check(restart.location(peer) == Vector2i(1, 2), "restore by conversation, not mutable fields")
 	check(restart.location(slow) == Vector2i(1, 1), "late roster retains its original desk")
+	check(restart.location(pi_restarted) == pi_desk, "selection pane restores exact desk even with a new selection hash")
+	check(restart.location(term_pane) == term_desk, "term pane restores exact desk across restart")
 	check(restart.location("conv:pc:two:new") == Vector2i(2, 5), "new project did not take the slow room")
+	DirAccess.remove_absolute(path)
+
+
+func test_multiple_anonymous_selection_panes_restore_exact_desks_across_restart() -> void:
+	var path := "user://seating-selection-panes-%s.json" % OS.get_process_id()
+	var seats := Seating.new()
+	seats.configure(path)
+	var live := {"state": "connected"}
+	var machines := {"pc-secret": live}
+	var base := {"machineId": "pc-secret", "workspaceId": "ws-secret", "label": "PiSecret",
+		"target": {"binding": "bind-secret"}, "keyKind": "conv"}
+	# Seat in non-alphabetical paneId order: pane-c -> desk 1, pane-a -> desk 2, pane-b -> desk 3.
+	var agents := {"selection:pc-secret:run1-c": base.merged({"paneId": "pane-c"}, true)}
+	seats.reconcile(agents, "", Vector2i.ZERO, machines)
+	agents["selection:pc-secret:run1-a"] = base.merged({"paneId": "pane-a"}, true)
+	seats.reconcile(agents, "", Vector2i.ZERO, machines)
+	agents["selection:pc-secret:run1-b"] = base.merged({"paneId": "pane-b"}, true)
+	seats.reconcile(agents, "", Vector2i.ZERO, machines)
+	check(seats.location("selection:pc-secret:run1-c") == Vector2i(1, 1), "pane-c starts at desk 1")
+	check(seats.location("selection:pc-secret:run1-a") == Vector2i(1, 2), "pane-a starts at desk 2")
+	check(seats.location("selection:pc-secret:run1-b") == Vector2i(1, 3), "pane-b starts at desk 3")
+	var saved := FileAccess.get_file_as_string(path)
+	check(not saved.is_empty(), "selection pane seats saved")
+	for raw: String in ["pc-secret", "ws-secret", "PiSecret", "bind-secret", "pane-a", "pane-b", "pane-c", "run1-"]:
+		check(not saved.contains(raw), "no raw fields in seating.json: " + raw)
+	var parsed: Dictionary = JSON.parse_string(saved)
+	var active: Dictionary = parsed.get("active", {})
+	check(active.size() == 3, "three hashed pane seats persisted")
+	for digest: String in active:
+		check(digest.length() == 64 and ("0x" + digest).is_valid_hex_number(true), "hashed active key")
+	var restart := Seating.new()
+	restart.configure(path)
+	# Restart with completely different random selection hashes in reversed order.
+	var returning := {
+		"selection:pc-secret:999-a": base.merged({"paneId": "pane-a"}, true),
+		"selection:pc-secret:555-b": base.merged({"paneId": "pane-b"}, true),
+		"selection:pc-secret:111-c": base.merged({"paneId": "pane-c"}, true),
+	}
+	restart.reconcile(returning, "", Vector2i.ZERO, machines)
+	check(restart.location("selection:pc-secret:111-c") == Vector2i(1, 1), "pane-c restores to desk 1")
+	check(restart.location("selection:pc-secret:999-a") == Vector2i(1, 2), "pane-a restores to desk 2")
+	check(restart.location("selection:pc-secret:555-b") == Vector2i(1, 3), "pane-b restores to desk 3")
 	DirAccess.remove_absolute(path)
 
 
@@ -225,10 +282,12 @@ func test_ambiguous_identity_fields_never_produce_a_saved_preference() -> void:
 	var seats := Seating.new()
 	seats.configure(path)
 	var agents := {
-		"conv:pc:one": {"machineId": null},
+		"conv:pc:one": {"machineId": null, "paneId": "pane-null-machine"},
 		"conv:pc:two": {"machineId": "pc", "keyKind": "term"},
-		"conv:pc:three": {"machineId": "pc", "key": "selection:pc:anonymous"},
+		"conv:pc:three": {"machineId": "pc", "key": "selection:pc:anonymous", "paneId": "pane-mismatched-key"},
 		"selection:pc:anonymous": {"machineId": "pc", "keyKind": "conv", "label": "conv:pc:one"},
+		"selection:pc:blank-pane": {"machineId": "pc", "keyKind": "conv", "paneId": "   "},
+		"term:pc:non-string-pane": {"machineId": "pc", "keyKind": "term", "paneId": 42},
 	}
 	seats.reconcile(agents)
 	check(not FileAccess.file_exists(path), "no durable identity to store")
