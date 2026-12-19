@@ -53,6 +53,13 @@ func _open_desk(number: int) -> void:
 	assert(controls.hire.visible and peer.frames[-1].type == "hire.options")
 
 
+# Closing a modal restarts the gaze dwell before the banner returns.
+func _reroam(prompt: String) -> void:
+	_cursor(true)
+	_dwell()
+	_cursor(true, prompt)
+
+
 func _shows(text: String) -> bool:
 	for label: Label in controls.hire.find_children("*", "Label", true, false):
 		if label.is_visible_in_tree() and text in label.text:
@@ -125,9 +132,19 @@ func _approach() -> void:
 	var screen := loader.binder.stations[1].desk.get_node("monitor_surface") as Node3D
 	controls.walk.body.global_position = vacancy.approach + Vector3(0, 0, 1.0)
 	_aim_at(screen)
+	_cursor(true)
+	_dwell()
 	_cursor(true, "E · Hire agent")
+	# Another vacant desk with the same label restarts the dwell.
+	var neighbor := loader.binder.stations[2].desk.get_node("monitor_surface") as Node3D
+	_aim_at(neighbor)
+	assert(controls._action_target() == controls._vacancies.get(3))
+	_cursor(true)
+	_aim_at(screen)
+	assert(controls._action_target() == vacancy)
+	_cursor(true)
 	assert(peer.frames.is_empty())
-	_press(KEY_ENTER, JOY_BUTTON_A)
+	_press(KEY_ENTER, JOY_BUTTON_A) # Enter acts before the banner appears.
 	assert(controls.walk.moving and peer.frames.is_empty())
 	_live()
 	_finish()
@@ -139,7 +156,7 @@ func _approach() -> void:
 	assert(peer.frames.size() == 1 and peer.frames[0].type == "hire.options" and peer.frames[0].v == 1)
 	assert(not controls.walk.seated and session.focused_agent_key.is_empty())
 	_press(KEY_ESCAPE, JOY_BUTTON_B)
-	_cursor(true, "E · Hire agent")
+	_reroam("E · Hire agent")
 	assert(not card.visible and peer.frames.size() == 1)
 	var eye := controls.walk.eye
 	_aim_at(screen)
@@ -212,7 +229,7 @@ func _project() -> void:
 	assert(create.id != options.id and create == {"v":1, "type":"hire.create", "id":create.id,
 		"machine_id":"sky", "workspace_id":"garden", "kind":"codex", "first_message":"e"})
 	assert(not controls.hire.visible and not card.visible, "confirming hire closes modal immediately")
-	_cursor(true, "E · Hire agent")
+	_reroam("E · Hire agent")
 	assert(_shows("Starting the agent in Ovis…"), "starting notice shows via top banner")
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	_finish()
@@ -267,7 +284,7 @@ func _empty_room() -> void:
 	assert(cancel != null)
 	_click(cancel.get_global_rect().get_center(), MOUSE_BUTTON_LEFT)
 	assert(not controls.hire.visible and not card.visible and peer.frames[-1].type == "hire.options")
-	_cursor(true, "E · Hire agent")
+	_reroam("E · Hire agent")
 	_open_desk(8)
 	_catalog(str(peer.frames[-1].id))
 	await process_frame
@@ -279,7 +296,7 @@ func _empty_room() -> void:
 	var create := peer.frames[-1]
 	assert(create.type == "hire.create" and create.machine_id == "sky" and create.workspace_id == "lab" and create.kind == "pi" and not create.has("first_message"))
 	assert(not controls.hire.visible and not card.visible, "mouse hire closes modal immediately")
-	_cursor(true, "E · Hire agent")
+	_reroam("E · Hire agent")
 	assert(_shows("Starting the agent in Ovis…"))
 	_press(KEY_E, JOY_BUTTON_A)
 	_finish()
@@ -302,7 +319,7 @@ func _empty_room() -> void:
 	timeout.timeout.emit()
 	_catalog(str(peer.frames[-1].id))
 	assert(not controls.hire.visible and not card.visible and _shows("in time"))
-	_cursor(true, "E · Hire agent")
+	_reroam("E · Hire agent")
 	for outcome: String in ["failed", "wrong pane", "wrong owner", "timeout", "disconnect", "queued"]:
 		_open_desk(4)
 		_catalog(str(peer.frames[-1].id))
@@ -414,7 +431,7 @@ func _new_workspace_empty_desk() -> void:
 	assert(create_ws.type == "hire.create_workspace" and create_ws.machine_id == "sky"
 		and create_ws.cwd == "/home/sky/projects/app" and create_ws.label == "App" and create_ws.kind == "codex")
 	assert(not controls.hire.visible and not card.visible, "new-workspace desk hire closes modal immediately")
-	_cursor(true, "E · Hire agent")
+	_reroam("E · Hire agent")
 	assert(_shows("Starting the workspace and agent in Ovis…"))
 	controls.hire.open_new_workspace("sky")
 	assert(peer.frames[-1] == create_ws and not controls.hire.visible and _shows("Waiting for Ovis to confirm your previous hire."))
@@ -461,7 +478,7 @@ func _new_workspace_from_floor_directory() -> void:
 	assert(create_ws.type == "hire.create_workspace" and create_ws.machine_id == "sky"
 		and create_ws.cwd == "/srv/overflow" and create_ws.kind == "pi" and not create_ws.has("label"))
 	assert(not controls.hire.visible and not card.visible, "directory new-workspace hire closes modal immediately")
-	_cursor(true, "E · Atlas")
+	_reroam("E · Atlas")
 	assert(_shows("Starting the workspace and agent in Ovis…"))
 	peer.receive({"v":1, "type":"hire.result", "id":create_ws.id, "status":"started",
 		"machine_id":"sky", "workspace_id":"ws-overflow", "pane_id":"pane-ov", "kind":"pi"})
@@ -487,11 +504,11 @@ func _authority() -> void:
 	_open_desk(12)
 	peer.receive({"v":1, "type":"hire.catalog", "id":peer.frames[-1].id, "machines":[OTHER]})
 	assert(not controls.hire.visible and not card.visible and _shows("No agents") and not root.gui_get_focus_owner() is OptionButton, "no fallback to west")
-	_cursor(true, "E · Hire agent")
+	_reroam("E · Hire agent")
 	_open_desk(12)
 	peer.receive({"v":1, "type":"hire.catalog", "id":peer.frames[-1].id, "error":"denied"})
 	assert(not controls.hire.visible and not card.visible and _shows("denied"))
-	_cursor(true, "E · Hire agent")
+	_reroam("E · Hire agent")
 	_open_desk(12)
 	var unsafe: Dictionary = CATALOG[1].duplicate(true)
 	unsafe.name = "private/path"

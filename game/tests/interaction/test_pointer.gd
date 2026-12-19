@@ -187,7 +187,8 @@ func test_meridian_desk_bounds_wrap_agent_monitor_and_helpers_across_rotations()
 			pointer.targets.append(mini)
 			helper_targets[key] = mini
 		var near_eye := desk.to_global(Vector3(0.0, 1.65, 2.5))
-		var far_eye := desk.to_global(Vector3(0.0, 1.65, 7.0))
+		var mid_eye := desk.to_global(Vector3(0.0, 1.65, 6.7))
+		var far_eye := desk.to_global(Vector3(0.0, 1.65, 8.0))
 		check(pointer.hit(near_eye, near_eye.direction_to(desk.to_global(Vector3(0.0, 1.15, 0.0)))) == occupied,
 			"yaw %s monitor hits occupied desk" % yaw)
 		check(pointer.hit(near_eye, near_eye.direction_to(desk.to_global(Vector3(0.56, 1.15, -0.63)))) == occupied,
@@ -205,8 +206,20 @@ func test_meridian_desk_bounds_wrap_agent_monitor_and_helpers_across_rotations()
 		var side_eye := desk.to_global(Vector3(2.2, 1.65, -0.63))
 		check(pointer.hit(side_eye, side_eye.direction_to(desk.to_global(Vector3(0.56, 1.15, -0.63)))) == occupied,
 			"yaw %s mascot hits occupied desk from the side" % yaw)
+		check(pointer.hit(mid_eye, mid_eye.direction_to(desk.to_global(Vector3(0.0, 1.15, 0.0)))) == occupied,
+			"yaw %s occupied desk ~6.5 m away still hits" % yaw)
 		check(pointer.hit(far_eye, far_eye.direction_to(desk.to_global(Vector3(0.0, 1.15, 0.0)))) == null,
 			"yaw %s occupied desk beyond max distance misses" % yaw)
+		# Helpers stop at the desk cap even inside their 8 m draw distance.
+		var front := desk.global_basis.z.normalized()
+		for key: String in helper_targets:
+			var mini: Interactable = helper_targets[key]
+			var center := mini.bounds.get_center()
+			for reach: float in [6.5, 7.5]:
+				var eye := center + front * reach
+				var expected: Interactable = mini if reach < Desktop.DESK_MAX_DISTANCE else null
+				check(pointer.hit(eye, eye.direction_to(center)) == expected,
+					"yaw %s helper %s at %s m" % [yaw, key, reach])
 		check(pointer.hit(far_eye, far_eye.direction_to(helper_targets["h0"].bounds.get_center())) == null,
 			"yaw %s helper beyond max distance misses" % yaw)
 		# Vacant desk wraps monitor and nameplate without the empty guest or mascot stools.
@@ -226,6 +239,8 @@ func test_meridian_desk_bounds_wrap_agent_monitor_and_helpers_across_rotations()
 			"yaw %s vacant bounds exclude empty mascot seat" % yaw)
 		check(pointer.hit(side_eye, side_eye.direction_to(desk.to_global(Vector3(0.56, 1.15, -0.63)))) == null,
 			"yaw %s vacant empty mascot seat misses from the side" % yaw)
+		check(pointer.hit(mid_eye, mid_eye.direction_to(desk.to_global(Vector3(0.0, 1.15, 0.0)))) == vacant,
+			"yaw %s vacant desk ~6.5 m away still hits" % yaw)
 		check(pointer.hit(far_eye, far_eye.direction_to(desk.to_global(Vector3(0.0, 1.15, 0.0)))) == null,
 			"yaw %s vacant desk beyond max distance misses" % yaw)
 	desk.free()
