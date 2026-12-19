@@ -21,6 +21,7 @@ var _link: Link
 var _elapsed := 0.0
 var _ready_at := -1.0
 var _opening := -1.0
+var _saw_connected := false
 var _pending: StartingFloor
 @onready var _session := get_node("/root/Session") as SessionState
 
@@ -69,24 +70,35 @@ func cancel_restore() -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if event.is_pressed():
+	if not event.is_pressed():
+		return
+	if event is InputEventKey:
+		var key := event as InputEventKey
+		if key.is_echo() or key.keycode in [KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META, KEY_CAPSLOCK]:
+			return
+		cancel_restore()
+	elif event is InputEventJoypadButton:
 		cancel_restore()
 
 
 # The first snapshot may be empty, and overflow can follow in a patch.
 # Allow a primary-floor fallback only once the doors start to open.
 func destination(current: int) -> int:
-	if not _pending or done:
+	if not _pending:
 		return 0
 	if current != 1 or _link.state == Link.State.RECONNECTING or _link.host_state == "reconnecting":
 		cancel_restore()
 		return 0
 	if _link.state != Link.State.READY or _link.host_state != "connected" or _link.mirror.needs_snapshot:
 		return 0
-	var number := _pending.resolve(_opening >= 0)
+	_saw_connected = true
+	var number := _pending.resolve(_opening >= 0 or done)
 	if number:
 		cancel_restore() # travel emits changed synchronously
-	return number
+		return number
+	if done:
+		cancel_restore()
+	return 0
 
 
 func advance(delta: float) -> void:
@@ -124,6 +136,6 @@ func advance(delta: float) -> void:
 		progress = 1.0 if t >= 0.94 else 0.0
 	_body.global_position = _arrival + CAB * (1 - progress)
 	done = progress >= 1
-	if done:
+	if done and _saw_connected:
 		cancel_restore()
 	visible = not done

@@ -28,7 +28,7 @@ func _run() -> void:
 	var seats := Preference.Seating.new()
 	seats.reconcile(agents, "", Vector2i.ZERO, MACHINES)
 	assert(Preference.new(seats, path).toggle(3))
-	for scenario: String in ["late", "fallback", "absent", "key", "manual", "reconnect", "timeout"]:
+	for scenario: String in ["late", "fallback", "absent", "key", "modifier", "manual", "reconnect", "timeout", "slow_connect", "slow_walk"]:
 		_state("connecting")
 		_snapshot({})
 		var loader := Loader.new()
@@ -43,9 +43,19 @@ func _run() -> void:
 		controls.picker.preference = Preference.new(binder.seating, path)
 		controls.setup(loader.world, loader.user, card, binder)
 		controls.set_physics_process(false)
-		controls.advance(2.21 if scenario == "timeout" else 0.1)
+		if scenario in ["slow_connect", "slow_walk"]:
+			controls.advance(2.21)
+			controls.advance(1.5)
+			assert(controls.lift.done, "lift opened while still connecting")
+		else:
+			controls.advance(2.21 if scenario == "timeout" else 0.1)
 		if scenario == "key":
 			_press(KEY_E, JOY_BUTTON_A)
+		elif scenario == "modifier":
+			_press(KEY_META, JOY_BUTTON_INVALID)
+			_click(Vector2(20, 20), MOUSE_BUTTON_LEFT)
+		elif scenario == "slow_walk":
+			_press(KEY_W, JOY_BUTTON_A)
 		if scenario == "reconnect":
 			_state("reconnecting")
 		_snapshot({"east":MACHINES.east} if scenario == "absent" else MACHINES)
@@ -54,16 +64,18 @@ func _run() -> void:
 		if scenario == "manual":
 			controls.picker.open(1, binder.floors, true)
 			_press(KEY_ENTER, JOY_BUTTON_A)
-		if scenario not in ["absent", "fallback", "timeout"]:
+		if scenario not in ["absent", "fallback", "timeout", "slow_connect", "slow_walk"]:
 			_snapshot(MACHINES, agents)
 		controls.advance(0.3)
-		var expected := 3 if scenario == "late" else (2 if scenario in ["fallback", "timeout"] else 1)
+		var expected := 3 if scenario in ["late", "modifier"] else (2 if scenario in ["fallback", "timeout", "slow_connect"] else 1)
 		assert(binder.current_floor == expected, scenario)
-		assert(controls.lift._digits.text == "%02d" % expected, scenario)
+		if not controls.lift.done:
+			assert(controls.lift._digits.text == "%02d" % expected, scenario)
 		controls.advance(1.4)
 		assert(controls.lift.done)
 		var caption := controls.feedback._caption.text
-		assert(("Floor %02d" % expected) in caption and ("Sky" if expected == 1 else "Orchard") in caption, caption)
+		var expected_machine := "Machine" if scenario == "slow_walk" else ("Sky" if expected == 1 else "Orchard")
+		assert(("Floor %02d" % expected) in caption and expected_machine in caption, caption)
 		binder.travel(1)
 		_state("reconnecting")
 		_snapshot(MACHINES, agents)
