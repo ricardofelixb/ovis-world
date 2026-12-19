@@ -3,6 +3,7 @@ extends "res://tests/case.gd"
 const Loader = preload("res://core/world_loader.gd")
 const SessionState = preload("res://core/session.gd")
 const Idle = preload("res://worlds/meridian/desk/idle_screen.gd")
+const Pendant = preload("res://worlds/meridian/pendant.gd")
 
 
 func test_reconnecting_does_not_replay_a_celebration() -> void:
@@ -96,3 +97,52 @@ func test_finished_desk_keeps_steady_mint_glow_and_raised_flag_until_seen() -> v
 	cues.apply(helper_done, false, true)
 	check(not cues.finished and is_equal_approx(flag.rotation_degrees.z, -96.0), "helpers do not raise finished desk cue")
 	desk.free()
+
+
+func test_overhead_pendant_reads_desk_status_day_and_night() -> void:
+	var room := preload("res://worlds/meridian/meridian.tscn").instantiate() as Node3D
+	(Engine.get_main_loop() as SceneTree).root.add_child(room)
+	var sky := preload("res://worlds/meridian/atmosphere.gd").new()
+	room.add_child(sky)
+	var slot := room.get_node("desk_slot_03") as Node3D
+	var pendant: Pendant = slot.get_meta(&"pendant")
+	check(pendant and is_equal_approx(pendant.global_position.x, slot.global_position.x), "each desk owns the pendant above it")
+	var desk := preload("res://worlds/meridian/desk/hero_desk.tscn").instantiate() as Node3D
+	slot.add_child(desk)
+	var cues := preload("res://core/presentation/desk_cues.gd").new()
+	cues.mount(desk, pendant)
+	var idle := pendant.light_color
+	sky.capture(23.0, &"clear", true)
+	cues.apply({}, false, false)
+	var night := pendant.light_energy
+	check(pendant.visible and night > 0 and pendant.light_color == idle, "empty desk keeps the dim warm house pool at night")
+	sky.capture(13.0, &"clear", true)
+	check(not pendant.visible, "empty desk pendant stays off in daylight")
+	var agent := {"key":"a", "attention":"working", "freshness":"live"}
+	cues.apply(agent, false, false)
+	check(pendant.visible and pendant.light_color == Color("ffdeb9") and pendant.light_energy > night, "working desk reads in daylight")
+	sky.capture(23.0, &"clear", true)
+	check(pendant.visible and pendant.light_color == Color("ffdeb9") and pendant.light_energy > night, "atmosphere keeps a working pendant at night")
+	var working := pendant.light_energy
+	agent = {"key":"a", "attention":"done", "freshness":"live"}
+	cues.apply(agent, false, false)
+	check(pendant.light_color == Color("89e6c4") and pendant.light_energy > working, "unseen finish turns mint with an accent")
+	cues.apply(agent.merged({"helper":true}, true), false, false)
+	check(pendant.light_color == idle, "helpers never claim the finish cue")
+	agent = {"key":"a", "attention":"blocked", "freshness":"live", "needsYou":true}
+	cues.apply(agent, false, false)
+	check(pendant.light_color == Color("ff9c37") and cues.breathing(), "needs you breathes amber")
+	cues.apply(agent.merged({"pendingPrompt":true}, true), false, false)
+	check(pendant.light_color == Color("ff8a5c") and cues.breathing(), "approval breathes coral")
+	cues.apply(agent, false, true)
+	var steady := pendant.light_energy
+	check(pendant.light_color == Color("ff9c37") and not cues.breathing(), "reduced motion holds a steady amber glow")
+	cues.apply(agent, false, true)
+	check(is_equal_approx(pendant.light_energy, steady), "steady glow does not drift")
+	cues.apply(agent, true, false)
+	check(pendant.light_color == idle and is_equal_approx(pendant.light_energy, night) and not cues.breathing(), "stale desk returns to house light")
+	cues.apply(agent, false, false)
+	cues.apply({}, false, false)
+	sky.capture(13.0, &"clear", true)
+	check(pendant.light_color == idle and not pendant.visible and not cues.breathing(), "vacated desk releases its pendant")
+	room.free()

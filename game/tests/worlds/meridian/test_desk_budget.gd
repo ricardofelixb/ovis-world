@@ -17,6 +17,12 @@ func test_only_the_close_folio_uses_reading_resolution_and_reflections() -> void
 		desks.append(desk)
 	view.add_child(room)
 	camera.make_current()
+	var pendants := 0
+	for slot: Node3D in room.find_children("desk_slot_*", "Marker3D", true, false):
+		var pendant: SpotLight3D = slot.get_meta(&"pendant")
+		check(is_equal_approx(pendant.global_position.z, slot.global_position.z), "Pendant above %s" % slot.name)
+		pendants += int(pendant.shadow_enabled)
+	check(pendants == 1, "Only the reading bay pendant casts shadows")
 	var materials: Dictionary[Material, Node3D] = {}
 	for desk in desks:
 		var glass := (desk.get_node("monitor_surface") as MeshInstance3D).material_override as StandardMaterial3D
