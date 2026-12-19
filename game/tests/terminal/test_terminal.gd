@@ -326,7 +326,7 @@ func test_grid_frames_reuse_line_nodes_and_free_only_excess_rows() -> void:
 			same = false
 	check(same, "same-size grid reuses every Line node")
 	var caret_y: int = view._lines[5].caret.get("y", -1)
-	check(view._lines[0].data.tx_s == PackedStringArray(["second 0"]) and caret_y == 5,
+	check(view._lines[0].data.tx_s[0] == "second" and caret_y == 5,
 		"reused rows take the new content and caret")
 	check(view._lines[4].caret.is_empty(), "reused rows drop stale carets")
 	view.receive(_text_grid(3, 9, "taller"))

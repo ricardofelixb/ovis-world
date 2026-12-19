@@ -26,6 +26,8 @@ var alternate_screen := false
 # Each 32 × 9 block of 1:2 cells has the panel's exact aspect ratio.
 const BLOCK := Vector2i(32, 9)
 const ZOOM_STEP := 1.2
+# 120 rows keep 22 px rows; denser grids get a finer pitch, not a bigger texture.
+const MAX_UNIT := 320
 var _width_rows := 0
 var _texture_rows := 0
 var _zoom := 0
@@ -45,6 +47,8 @@ var _notice := Label.new()
 var _exact_mono := false
 var _mono_adv := 0.0
 var _mono_scale := 1.0
+# While the seated panel folds it draws this texture, so keep its pixels.
+var _fold_frozen := false
 
 
 func _init() -> void:
@@ -188,15 +192,16 @@ func clear() -> void:
 	_clear_grid()
 
 
-func _clear_grid(keep_framing := false, keep_obscured := false) -> void:
+func _clear_grid(keep_framing := false, keep_obscured := false, keep_lines := false) -> void:
 	_generation += 1
 	if not keep_obscured:
 		_obscured = false
 	if is_instance_valid(_surface):
 		_surface.material_override = _idle
-	for line in _lines:
-		line.free()
-	_lines.clear()
+	if not keep_lines:
+		for line in _lines:
+			line.free()
+		_lines.clear()
 	_row_links.clear()
 	_notice.text = ""
 	_background.color = PAPER
@@ -210,8 +215,30 @@ func _clear_grid(keep_framing := false, keep_obscured := false) -> void:
 	_glass.uv1_offset = Vector3.ZERO
 	_glass.uv1_scale = Vector3.ONE
 	_seq = 0
-	size = Vector2i(2, 2)
+	if not _fold_frozen:
+		size = Vector2i(2, 2)
 	render_target_update_mode = UPDATE_DISABLED
+
+
+func freeze_for_fold() -> void:
+	_fold_frozen = grid_size != Vector2i.ZERO
+	if _fold_frozen:
+		render_target_update_mode = UPDATE_DISABLED
+
+
+func is_fold_frozen() -> bool:
+	return _fold_frozen
+
+
+func release_fold() -> void:
+	if not _fold_frozen:
+		return
+	_fold_frozen = false
+	if grid_size == Vector2i.ZERO and _notice.text.is_empty():
+		size = Vector2i(2, 2)
+	else:
+		# Flush rows patched while the fold held the texture.
+		render_target_update_mode = UPDATE_ONCE
 
 
 # Like Ovis cellPaint, adjust only the drawn ink, never the stored cell or its
@@ -750,6 +777,7 @@ func receive(frame: Dictionary) -> void:
 		_clear_grid(false, true)
 		if str(frame.message).is_empty():
 			return
+		_fold_frozen = false
 		_load_fonts()
 		size = Vector2i(1920, 1080)
 		_notice.size = size
@@ -759,7 +787,9 @@ func receive(frame: Dictionary) -> void:
 	elif frame.type == "desk.terminal.grid" and frame.seq > _seq:
 		var cols: int = frame.cols
 		var rows: int = frame.rows
-		_clear_grid(grid_size == Vector2i(cols, rows), true)
+		_clear_grid(grid_size == Vector2i(cols, rows), true, true)
+		# New content resizes the raster, so the fold can't keep drawing it.
+		_fold_frozen = false
 		_load_fonts()
 		_seq = frame.seq
 		grid_size = Vector2i(cols, rows)
@@ -773,8 +803,8 @@ func receive(frame: Dictionary) -> void:
 			# with it so the extra margin doesn't cost glyph resolution.
 			_texture_rows = roundi(_width_rows * ZOOM_STEP)
 			min_unit = ceili(min_unit * float(_texture_rows) / _width_rows)
-		# Keep the dense raster, capped at 8192 × 4608 even for 500 rows.
-		var unit := clampi(ceili(_texture_rows * 22.0 / 9), min_unit, 512)
+		# Keep the dense raster, capped at 5120 × 2880 even for 500 rows.
+		var unit := clampi(ceili(_texture_rows * 22.0 / 9), min_unit, MAX_UNIT)
 		# Size the raster for native columns, not the extra paper around them.
 		var pitch := mini(17, ceili(1920.0 / (cols * SIDE_PADDING)))
 		var sharp_unit := mini(256, ceili(_texture_rows * pitch * 2.0 / 9))
@@ -801,9 +831,22 @@ func receive(frame: Dictionary) -> void:
 		var compiled: Array = frame._compiled_grid
 		var compiled_links: Array = frame.get("_compiled_grid_links", [])
 		_row_links.resize(rows)
+		# Reuse row nodes; allocate only the extras and free only the excess.
+		while _lines.size() > rows:
+			var excess: Line = _lines.pop_back()
+			excess.free()
+		var reused := _lines.size()
 		for y in rows:
 			_row_links[y] = compiled_links[y] if y < compiled_links.size() else []
-			var line := Line.new()
+			var line: Line
+			if y < reused:
+				line = _lines[y]
+				line.caret = {}
+				line.queue_redraw()
+			else:
+				line = Line.new()
+				_lines.append(line)
+				add_child(line)
 			line.position = origin + Vector2(0, y * cell_size.y)
 			line.cell = cell_size
 			line.fonts = _fonts
@@ -813,8 +856,6 @@ func receive(frame: Dictionary) -> void:
 			line.marker = marker
 			line.paper = paper
 			line.data = compiled[y]
-			_lines.append(line)
-			add_child(line)
 	elif frame.type == "desk.terminal.rows" and not _lines.is_empty() and frame.seq == _seq + 1:
 		_seq = frame.seq
 		if not frame.has("_compiled_rows"):
@@ -1009,7 +1050,8 @@ class Crop:
 
 
 func _paint() -> void:
-	render_target_update_mode = UPDATE_ONCE
+	if not _fold_frozen:
+		render_target_update_mode = UPDATE_ONCE
 	painted.emit()
 
 

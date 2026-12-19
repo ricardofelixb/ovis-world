@@ -695,10 +695,9 @@ func test_fold_draws_frozen_view_texture_without_readback() -> void:
 	var view: View = ctx.view
 	var surface: MeshInstance3D = ctx.surface
 	var panel: SeatedPanel = ctx.panel
-	var idle := StandardMaterial3D.new()
-	surface.material_override = idle
-	view.mount(surface)
+	var idle := surface.material_override
 	_dense_grid(view)
+	check(surface.material_override != idle, "seated grid owns the monitor")
 	panel.open_from_monitor(true)
 	panel.advance(0.2)
 	var raster := view.size
