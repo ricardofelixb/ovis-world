@@ -65,15 +65,22 @@ func _workspace_id(project: Array) -> String:
 	return JSON.stringify([machine, workspace]).sha256_text()
 
 
-# Anonymous selections also carry keyKind=conv. Never derive a surrogate
-# from a binding, label, terminal or pane. Only confirmed IDs leave memory.
+# Confirmed conversation IDs win over mutable pane IDs. Otherwise a non-empty
+# paneId provides a durable hashed seat identity for anonymous selections and
+# terminals. Only SHA-256 digests ever leave memory.
 func _identity(key: String, project: Array, row: Dictionary) -> Variant:
 	var machine: String = project[0]
+	if machine.strip_edges().is_empty() or row.get("key", key) != key:
+		return [project, key]
 	var prefix := "conv:%s:" % machine
-	if not machine.strip_edges().is_empty() and key.begins_with(prefix) \
-		and not key.trim_prefix(prefix).strip_edges().is_empty() \
-		and row.get("key", key) == key and row.get("keyKind", "conv") == "conv":
+	if key.begins_with(prefix) and not key.trim_prefix(prefix).strip_edges().is_empty() \
+		and row.get("keyKind", "conv") == "conv":
 		return JSON.stringify([project, key]).sha256_text()
+	var pane: Variant = row.get("paneId")
+	if pane is String:
+		var pane_id := str(pane).strip_edges()
+		if not pane_id.is_empty():
+			return JSON.stringify(["pane", project, pane_id]).sha256_text()
 	return [project, key]
 
 
