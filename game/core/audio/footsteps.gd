@@ -157,10 +157,10 @@ func play(surface: String, intensity := WALK_INTENSITY) -> AudioStreamPlayer:
 func _pick_variant(count: int, previous: int) -> int:
 	if count <= 1:
 		return 0
+	if previous < 0:
+		return _rng.randi_range(0, count - 1)
 	var pick := _rng.randi_range(0, count - 2)
-	if previous >= 0 and pick >= previous:
-		pick += 1
-	return pick
+	return pick + 1 if pick >= previous else pick
 
 
 func _next_voice() -> AudioStreamPlayer:
