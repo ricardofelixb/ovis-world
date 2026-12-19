@@ -776,11 +776,31 @@ func test_entry_holds_mismatched_narrow_grid_until_resize_arrives_or_times_out()
 	panel.advance(5.1)
 	check(not panel.is_awaiting_resize(), "handshake safety ceiling releases hold if grant never arrives")
 
+	# Starting with an already-matching grid keeps grant pending; resizing before grant re-arms
+	# the hold without extending the original handshake deadline.
+	panel.close()
+	view.clear()
+	panel.open_from_monitor(true)
+	panel.set_resize_pending_grant(true)
+	panel.set_requested_grid(wanted)
+	_dense_grid(view, wanted.x, wanted.y, 9)
+	check(not panel.is_awaiting_resize(), "matching grid reveals immediately even while grant is pending")
+	panel.advance(3.0)
+	var resized_target := Vector2i(wanted.x - 40, wanted.y - 10)
+	panel.set_requested_grid(resized_target)
+	check(panel.is_awaiting_resize(), "changing target before grant re-arms hold on previously matching grid")
+	panel.advance(1.8)
+	check(panel.is_awaiting_resize(), "re-armed hold stays active until original handshake deadline")
+	panel.advance(0.3)
+	check(not panel.is_awaiting_resize(), "re-armed hold does not extend original handshake deadline")
+	panel.set_requested_grid(Vector2i(wanted.x - 50, wanted.y - 12))
+	check(not panel.is_awaiting_resize(), "expired handshake deadline does not re-arm on further resizes")
+
 	# Read-only / helper panel with no requested grid never holds.
 	panel.close()
 	view.clear()
 	panel.open_from_monitor(true)
-	_dense_grid(view, 80, 24, 9)
+	_dense_grid(view, 80, 24, 10)
 	check(not panel.is_awaiting_resize(), "unrequested read-only grid reveals immediately")
 	holder.free()
 

@@ -73,15 +73,26 @@ func _resize_hold_limit() -> float:
 	return RESIZE_HANDSHAKE_HOLD_SECONDS if _resize_pending_grant else RESIZE_HOLD_SECONDS
 
 
+func set_requested_grid(grid: Vector2i) -> void:
+	if _requested_grid == grid:
+		return
+	_requested_grid = grid
+	if _resize_pending_grant and is_active() and _view and not _view.grid_fixed \
+			and _requested_grid != Vector2i.ZERO and _view.grid_size != _requested_grid \
+			and _resize_hold_elapsed < RESIZE_HANDSHAKE_HOLD_SECONDS:
+		_resize_hold_active = true
+	refresh()
+
+
 func set_resize_pending_grant(pending: bool) -> void:
 	if _resize_pending_grant == pending:
 		return
 	_resize_pending_grant = pending
 	if pending:
+		_resize_hold_elapsed = 0.0
 		if is_active() and _view and not _view.grid_fixed \
 				and (_requested_grid == Vector2i.ZERO or _view.grid_size != _requested_grid):
 			_resize_hold_active = true
-			_resize_hold_elapsed = 0.0
 	else:
 		# Start the post-dispatch resize hold once companion grants input and sends resize to host.
 		_resize_hold_elapsed = 0.0
@@ -349,7 +360,6 @@ func refresh() -> void:
 		return
 	if _resize_hold_active and (_view.grid_fixed or (_requested_grid != Vector2i.ZERO and _view.grid_size == _requested_grid)):
 		_resize_hold_active = false
-		_resize_pending_grant = false
 	if _state == State.OPEN or (_state == State.OPENING and _reduced):
 		_current_rect = target_rect()
 	_layout_overlay()
@@ -360,20 +370,22 @@ func refresh() -> void:
 
 
 func _process(delta: float) -> void:
-	if _state == State.OPENING or _state == State.FOLDING or is_awaiting_resize():
+	if _state == State.OPENING or _state == State.FOLDING or is_awaiting_resize() \
+			or (_resize_pending_grant and _resize_hold_elapsed < RESIZE_HANDSHAKE_HOLD_SECONDS):
 		advance(delta)
 
 
 func advance(delta: float) -> void:
 	var dt := maxf(delta, 0.0)
-	if is_awaiting_resize():
+	var awaiting := is_awaiting_resize()
+	if awaiting or (_resize_pending_grant and _resize_hold_elapsed < RESIZE_HANDSHAKE_HOLD_SECONDS):
 		_resize_hold_elapsed += dt
-		if _resize_hold_elapsed >= _resize_hold_limit():
+		if _resize_hold_active and _resize_hold_elapsed >= _resize_hold_limit():
 			_resize_hold_active = false
-			_resize_pending_grant = false
-			if _has_pointer and visible:
-				track_hover(_pointer_pos)
-			queue_redraw()
+			if awaiting:
+				if _has_pointer and visible:
+					track_hover(_pointer_pos)
+				queue_redraw()
 	if _state != State.OPENING and _state != State.FOLDING:
 		return
 	_anim_time = minf(_anim_time + dt, _anim_duration)
@@ -394,9 +406,8 @@ func advance(delta: float) -> void:
 			_current_rect = dest
 			_panel_alpha = 1.0
 			_scrim_alpha = SCRIM_ALPHA
-			if _requested_grid == Vector2i.ZERO:
+			if _requested_grid == Vector2i.ZERO and not _resize_pending_grant:
 				_resize_hold_active = false
-				_resize_pending_grant = false
 		queue_redraw()
 	else:
 		if _reduced:

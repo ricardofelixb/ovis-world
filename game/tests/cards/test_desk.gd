@@ -1210,6 +1210,29 @@ func test_seated_resize_signals_on_ready_font_change_and_viewport_resize() -> vo
 	check(panel.is_awaiting_resize(), "grant starts fresh post-dispatch hold for resize roundtrip")
 	_dense_grid(expected_1080.x, expected_1080.y, 2)
 	check(not panel.is_awaiting_resize(), "matching resized grid reveals immediately after grant")
+
+	# Starting with an already-matching grid still keeps the grant pending so a viewport
+	# resize before terminal.state re-arms the hold until the host redraws at the new size.
+	desk.fold_seated(true)
+	panel.close()
+	peer.frames.clear()
+	desk.open_seated(true)
+	panel.advance(0.2)
+	desk.begin()
+	_dense_grid(expected_1080.x, expected_1080.y, 3)
+	check(not panel.is_awaiting_resize(), "already-matching grid is visible immediately while awaiting grant")
+	panel.advance(2.5)
+	panel.size = Vector2(1280, 720)
+	check(panel.is_awaiting_resize(), "viewport resize before grant re-arms hold from matching grid")
+	_ready_input("resize-lease-3")
+	check(str(peer.frames.back().type) == "terminal.resize"
+		and str(peer.frames.back().cols) == str(expected_720.x)
+		and str(peer.frames.back().rows) == str(expected_720.y),
+		"ready dispatches resized target after matching-grid viewport change: %s" % [peer.frames])
+	panel.advance(1.0)
+	check(panel.is_awaiting_resize(), "re-armed hold receives fresh post-dispatch window on grant")
+	_dense_grid(expected_720.x, expected_720.y, 4)
+	check(not panel.is_awaiting_resize(), "re-armed hold clears when resized grid arrives")
 	session.free()
 	DirAccess.remove_absolute(cfg_path)
 
