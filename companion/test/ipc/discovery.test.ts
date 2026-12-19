@@ -309,7 +309,7 @@ test("discovery extracts live role, plan, context, model, bg tasks and informati
     {
       ...pane,
       label: "Auth refactor",
-      terminal_title_stripped: "/home/ricardo/Projects/ovis",
+      terminal_title_stripped: "/home/alex/projects/demo",
     },
     {
       ...pane,

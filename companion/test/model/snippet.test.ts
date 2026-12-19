@@ -177,13 +177,13 @@ test("paneSnippet falls back to terminal_title_stripped or terminal_title only w
     "CODEX",
     "Observatory",
     "term-p1",
-    "/home/ricardo/Projects/ovis",
+    "/home/alex/projects/demo",
     "~/Projects/ovis",
     "~",
     "./src/index.ts",
     "../parent",
-    "C:\\Users\\ricardo\\repo",
-    "ricardo@workstation:~/repo",
+    "C:\\Users\\alex\\repo",
+    "alex@workstation:~/repo",
     "companion/src/model/index.ts",
   ]) {
     expect(paneSnippet({ terminal_title_stripped: noisy }, skip)).toBeUndefined();
