@@ -579,8 +579,7 @@ func _sync_cursor() -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture else Input.MOUSE_MODE_VISIBLE
 	# Gaze is not a Tab selection. Only explicit selection plays hover cues.
 	var target := _action_target() if roam else null
-	var secondary := "X  Dismiss" if _dismissible_target(target) else ""
-	feedback.aim(roam, target.action if target else "", secondary)
+	feedback.aim(roam, target.action if target else "")
 	indicator.refresh(roam and not _fade.visible and not picker.visible)
 
 
