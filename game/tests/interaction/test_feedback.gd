@@ -1,6 +1,8 @@
 extends "res://tests/case.gd"
 
 const Feedback = preload("res://core/interaction/feedback.gd")
+const Footsteps = preload("res://core/audio/footsteps.gd")
+const Walk = preload("res://core/interaction/walk.gd")
 const SessionState = preload("res://core/session.gd")
 
 
@@ -77,3 +79,46 @@ func test_rebound_prompt_fits_the_view_without_losing_the_action() -> void:
 		check((node as Control).mouse_filter == Control.MOUSE_FILTER_IGNORE, "pass through input")
 	view.free()
 	prefs.keys.interact = original
+
+
+func test_click_does_not_interrupt_footstep_voices_and_surface_play_delegates() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var prefs := (tree.root.get_node("Session") as SessionState).comfort
+	var feedback := Feedback.new()
+	tree.root.add_child(feedback)
+	feedback.setup(prefs)
+	feedback.play_step("oak", Footsteps.WALK_INTENSITY)
+	var step_voice := feedback.footsteps.last_voice
+	var step_stream := step_voice.stream
+	check(step_voice != null and step_stream != null, "step assigns pooled voice")
+	check(feedback.footsteps.last_surface == "oak", "tracks oak surface")
+	check(feedback.footsteps.last_gait == Footsteps.GAIT_WALK, "walk intensity uses walk gait")
+	feedback.play("click")
+	var click_stream := feedback._click.stream
+	check(click_stream != null, "click loads its own stream")
+	check(feedback._click.bus == &"Foley", "click uses Foley bus")
+	check(feedback._click != step_voice and feedback._click != feedback._hover, "click has dedicated player")
+	check(not (feedback._click in feedback.footsteps.voices()), "click is separate from footstep pool")
+	check(step_voice.stream == step_stream, "click never overwrites active footstep voice")
+	feedback.play("travertine")
+	check(feedback.footsteps.last_surface == "travertine", "play(surface) delegates to footsteps")
+	check(feedback.footsteps.last_gait == Footsteps.GAIT_WALK, "play(surface) defaults to walk gait")
+	check(feedback._click.stream == click_stream, "play(surface) leaves click player untouched")
+	feedback.play_step("rug", 1.0)
+	check(feedback.footsteps.last_surface == "rug", "play_step plays rug")
+	check(feedback.footsteps.last_gait == Footsteps.GAIT_SPRINT, "sprint intensity uses sprint gait")
+	feedback.free()
+
+
+func test_walk_step_intensity_maps_ease_walk_and_sprint() -> void:
+	var walk := Walk.new()
+	check(is_equal_approx(walk.step_intensity, Footsteps.WALK_INTENSITY), "default step intensity is steady walk")
+	var slow := Walk.intensity_for_speed(Walk.SPEED * 0.5)
+	var steady := Walk.intensity_for_speed(Walk.SPEED)
+	var sprint := Walk.intensity_for_speed(Walk.SPRINT_SPEED)
+	check(slow >= 0.25 and slow <= 0.45, "ease intensity stays soft")
+	check(is_equal_approx(steady, 0.55), "steady walk intensity is 0.55")
+	check(is_equal_approx(sprint, 1.0), "sprint intensity reaches 1.0")
+	check(Walk.intensity_for_speed(0.0) >= 0.0 and Walk.intensity_for_speed(0.0) < slow, "zero speed is softest")
+	check(is_equal_approx(Walk.intensity_for_speed(Walk.SPRINT_SPEED * 2.0), 1.0), "clamps above sprint speed")
+	walk.free()
