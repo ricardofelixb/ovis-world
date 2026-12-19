@@ -74,6 +74,8 @@ func _run() -> void:
 	await _approach()
 	await _project()
 	await _empty_room()
+	await _new_workspace_empty_desk()
+	await _new_workspace_from_floor_directory()
 	_authority()
 	controls.free()
 	await create_timer(.3).timeout
@@ -196,7 +198,8 @@ func _empty_room() -> void:
 		if button.text == "Hire":
 			hire = button
 	assert(workspace.has_focus() and not workspace.disabled and not harness.disabled)
-	assert(workspace.item_count == 3 and harness.item_count == 3, "only sky choices")
+	assert(workspace.item_count == 4 and harness.item_count == 3, "open sky choices plus New workspace")
+	assert(workspace.get_item_text(1) == "Workshop" and workspace.get_item_text(2) == "Garden" and "New workspace" in workspace.get_item_text(3))
 	assert(workspace.selected == 0 and harness.selected == 0 and hire.disabled)
 	_pick(1)
 	_tab()
@@ -253,6 +256,147 @@ func _empty_room() -> void:
 		peer.receive(result)
 		assert(_shows(outcome if outcome in ["failed", "queued"] else "unknown"))
 		_press(KEY_ESCAPE, JOY_BUTTON_B)
+
+
+func _find_button(text: String) -> Button:
+	for button: Button in controls.hire.find_children("*", "Button", true, false):
+		if button.text == text:
+			return button
+	return null
+
+
+func _new_workspace_empty_desk() -> void:
+	# An empty room can still create a new workspace even when Ovis has 0 open workspaces.
+	roster = {"a":LEAD}
+	_live()
+	_open_desk(8)
+	var empty_ws_catalog := [{"id":"sky", "name":"Sky", "workspaces":[],
+		"agents":[{"kind":"pi", "label":"Pi"}, {"kind":"codex", "label":"Codex"}]}]
+	peer.receive({"v":1, "type":"hire.catalog", "id":peer.frames[-1].id, "machines":empty_ws_catalog})
+	await process_frame
+	var selectors := controls.hire.find_children("*", "OptionButton", true, false)
+	var workspace := selectors[0] as OptionButton
+	var harness := selectors[1] as OptionButton
+	assert(workspace.item_count == 2 and "New workspace" in workspace.get_item_text(1))
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+
+	_open_desk(8)
+	_catalog(str(peer.frames[-1].id))
+	await process_frame
+	workspace.select(3)
+	workspace.item_selected.emit(3)
+	await process_frame
+	var dirs_req: Dictionary = peer.frames[-1]
+	assert(dirs_req.type == "hire.directories" and dirs_req.machine_id == "sky" and not dirs_req.has("path"))
+	peer.receive({"v":1, "type":"hire.directory_list", "id":dirs_req.id, "path":"/home/sky",
+		"parent":"/home", "home":"/home/sky", "directories":["notes", "projects"], "truncated":false})
+	await process_frame
+	var list := controls.hire.find_children("*", "ItemList", true, false)[0] as ItemList
+	var edits := controls.hire.find_children("*", "LineEdit", true, false)
+	var path_edit := edits[0] as LineEdit
+	var filter_edit := edits[1] as LineEdit
+	var name_edit := edits[2] as LineEdit
+	var up_btn := _find_button("↑")
+	var home_btn := _find_button("~")
+	var hire_btn := _find_button("Hire")
+	assert(path_edit.text == "/home/sky" and list.item_count == 2 and not up_btn.disabled and home_btn.disabled)
+	assert(hire_btn.disabled, "harness not yet chosen")
+	# Filter narrows visible folders without sending requests.
+	filter_edit.text = "pro"
+	filter_edit.text_changed.emit("pro")
+	assert(list.item_count == 1 and list.get_item_text(0) == "projects")
+	# Activating a folder navigates into it.
+	list.item_activated.emit(0)
+	var sub_req: Dictionary = peer.frames[-1]
+	assert(sub_req.type == "hire.directories" and sub_req.path == "/home/sky/projects")
+	peer.receive({"v":1, "type":"hire.directory_list", "id":sub_req.id, "path":"/home/sky/projects",
+		"parent":"/home/sky", "home":"/home/sky", "directories":["app"], "truncated":false})
+	await process_frame
+	assert(path_edit.text == "/home/sky/projects" and not home_btn.disabled and list.item_count == 1)
+	# Up navigates back to parent.
+	up_btn.pressed.emit()
+	assert(peer.frames[-1].type == "hire.directories" and peer.frames[-1].path == "/home/sky")
+	peer.receive({"v":1, "type":"hire.directory_list", "id":peer.frames[-1].id, "path":"/home/sky",
+		"parent":"/home", "home":"/home/sky", "directories":["notes", "projects"], "truncated":false})
+	# Typing a path and pressing Enter browses that path.
+	path_edit.text = "/home/sky/projects/app"
+	path_edit.text_submitted.emit("/home/sky/projects/app")
+	assert(peer.frames[-1].type == "hire.directories" and peer.frames[-1].path == "/home/sky/projects/app")
+	peer.receive({"v":1, "type":"hire.directory_list", "id":peer.frames[-1].id, "path":"/home/sky/projects/app",
+		"parent":"/home/sky/projects", "home":"/home/sky", "directories":[], "truncated":false})
+	await process_frame
+	harness.select(2)
+	harness.item_selected.emit(2)
+	# Reject overlong workspace name before sending.
+	name_edit.text = "x".repeat(81)
+	name_edit.text_changed.emit(name_edit.text)
+	assert(hire_btn.disabled, "reject workspace name over 80 chars")
+	name_edit.text = "App"
+	name_edit.text_changed.emit("App")
+	assert(not hire_btn.disabled)
+	hire_btn.pressed.emit()
+	var create_ws: Dictionary = peer.frames[-1]
+	assert(create_ws.type == "hire.create_workspace" and create_ws.machine_id == "sky"
+		and create_ws.cwd == "/home/sky/projects/app" and create_ws.label == "App" and create_ws.kind == "codex")
+	peer.receive({"v":1, "type":"hire.result", "id":create_ws.id, "status":"started",
+		"machine_id":"sky", "workspace_id":"ws-app", "pane_id":"pane-app", "kind":"codex"})
+	roster["app"] = LEAD.merged({"key":"app", "workspaceId":"ws-app", "workspaceLabel":"App",
+		"agentKind":"codex", "paneId":"pane-app", "terminalId":"term-app"}, true)
+	_live()
+	assert(loader.binder.stations[7].key == "app", "empty-desk new workspace honors desk 8 via place_hire")
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+
+
+func _new_workspace_from_floor_directory() -> void:
+	# Fill all 12 desks (3 rooms) on sky's floor 1.
+	roster.clear()
+	for i in 12:
+		var k := "full%02d" % i
+		roster[k] = LEAD.merged({"key":k, "workspaceId":"w%d" % (i / 4), "workspaceLabel":"Room %d" % (i / 4),
+			"paneId":k, "terminalId":k}, true)
+	_live({"sky":PC, "west":PC.merged({"drive":false}, true)})
+	for d in range(1, 13):
+		assert(loader.binder.vacancy(1, d).is_empty(), "all 12 desks on floor 1 are occupied")
+	# Open floor directory and launch New workspace via shortcut N on full drive floor.
+	controls.picker.open(loader.binder.current_floor, loader.binder.floors, true)
+	assert(controls.picker.visible and loader.binder.floors[0].can_drive)
+	_press(KEY_N, JOY_BUTTON_X)
+	assert(not controls.picker.visible and controls.hire.visible)
+	assert(peer.frames[-1].type == "hire.options")
+	_catalog(str(peer.frames[-1].id))
+	await process_frame
+	# Direct New workspace mode immediately requests directories.
+	var dir_req: Dictionary = peer.frames[-1]
+	assert(dir_req.type == "hire.directories" and dir_req.machine_id == "sky")
+	peer.receive({"v":1, "type":"hire.directory_list", "id":dir_req.id, "path":"/srv/overflow",
+		"parent":"/srv", "home":"/home/sky", "directories":[], "truncated":false})
+	await process_frame
+	var selectors := controls.hire.find_children("*", "OptionButton", true, false)
+	var harness := selectors[1] as OptionButton
+	harness.select(1)
+	harness.item_selected.emit(1)
+	_find_button("Hire").pressed.emit()
+	var create_ws: Dictionary = peer.frames[-1]
+	assert(create_ws.type == "hire.create_workspace" and create_ws.machine_id == "sky"
+		and create_ws.cwd == "/srv/overflow" and create_ws.kind == "pi" and not create_ws.has("label"))
+	peer.receive({"v":1, "type":"hire.result", "id":create_ws.id, "status":"started",
+		"machine_id":"sky", "workspace_id":"ws-overflow", "pane_id":"pane-ov", "kind":"pi"})
+	assert(loader.binder._hire == null, "directory-opened new workspace uses normal seating, not place_hire")
+	roster["ov"] = LEAD.merged({"key":"ov", "workspaceId":"ws-overflow", "workspaceLabel":"Overflow",
+		"agentKind":"pi", "paneId":"pane-ov", "terminalId":"term-ov"}, true)
+	_live({"sky":PC, "west":PC.merged({"drive":false}, true)})
+	var place := loader.binder.seating.location("ov")
+	assert(place.x >= 2 and loader.binder.seating.floor_machine(place.x) == "sky", "new workspace seats on overflow floor")
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	# Losing drive access closes directory-opened hire card cleanly.
+	controls.hire.open_new_workspace("sky")
+	_catalog(str(peer.frames[-1].id))
+	await process_frame
+	_live({"sky":PC.merged({"drive":false}, true)})
+	assert(not controls.hire.visible, "lost drive closes directory-opened new workspace dialog")
+	# Restore clean roster for _authority().
+	roster = {"a":LEAD}
+	_live()
 
 
 func _authority() -> void:
