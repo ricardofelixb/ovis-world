@@ -1,4 +1,4 @@
-import { newEngine, type EngineCursor, type GhosttyRun } from "../ovis/ghostty";
+import { newEngine, type EngineCursor, type EngineRowText, type GhosttyRun } from "../ovis/ghostty";
 import { insertTextProblem } from "../ovis/protocol";
 import type { TerminalKey, TerminalWheel } from "./input";
 import { applyTheme, localTheme } from "./theme";
@@ -13,6 +13,9 @@ const codes = "BACKQUOTE DIGIT_1 DIGIT_2 DIGIT_3 DIGIT_4 DIGIT_5 DIGIT_6 DIGIT_7
 const BLANK_SPLIT = 8;
 const INTERACTIVE_MAX_ROWS = 4;
 const INTERACTIVE_MAX_BYTES = 1024;
+const MAX_URL_LENGTH = 2048;
+const URL_RE = /https?:\/\/[^\s<>\u0000-\u001f\u007f-\u009f]+/gi;
+const UNSAFE_URL_CHARS_RE = /[\s\u0000-\u001f\u007f-\u009f]/;
 
 export type CompactRun =
   | [x: number, text: string]
@@ -20,15 +23,190 @@ export type CompactRun =
   | [x: number, text: string, fg: number | null, bg: number | null]
   | [x: number, text: string, fg: number | null, bg: number | null, flags: number]
   | [x: number, text: string, fg: number | null, bg: number | null, flags: number, width: 1 | 2];
-type Row = { index: number; runs: CompactRun[] };
+/** Half-open column range [startCol, endCol) for a validated http/https URL on one visible row. */
+export type LinkSpan = [startCol: number, endCol: number, url: string];
+type Row = { index: number; runs: CompactRun[]; links?: LinkSpan[] };
 type Header = {
   agent_key: string; seq: number; cursor: EngineCursor; defaults?: ReturnType<typeof applyTheme>;
   mouse: boolean; alternate: boolean;
 };
 export type ScreenFrame =
-  | (Header & { type: "desk.terminal.grid"; cols: number; rows: number; runs: CompactRun[][] })
+  | (Header & { type: "desk.terminal.grid"; cols: number; rows: number; runs: CompactRun[][]; links?: LinkSpan[][] })
   | (Header & { type: "desk.terminal.rows"; cols: number; rows: Row[] })
   | { type: "desk.terminal.status"; agent_key: string; message: string };
+
+function sanitizeUrl(raw: string): string | null {
+  if (!raw || raw.length > MAX_URL_LENGTH || UNSAFE_URL_CHARS_RE.test(raw)) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(raw);
+  } catch {
+    return null;
+  }
+  if ((parsed.protocol !== "http:" && parsed.protocol !== "https:") || !parsed.hostname) return null;
+  return raw.replace(/^[a-z]+:/i, parsed.protocol);
+}
+
+function trimUrlMatch(raw: string): string {
+  let url = raw;
+  while (url.length > 0) {
+    const last = url[url.length - 1]!;
+    if (last === "." || last === "," || last === ";" || last === ":" || last === "!" ||
+        last === "?" || last === "'" || last === '"' || last === "`" || last === ">") {
+      url = url.slice(0, -1);
+      continue;
+    }
+    if (last === ")" || last === "]" || last === "}") {
+      const open = last === ")" ? "(" : last === "]" ? "[" : "{";
+      let opens = 0, closes = 0;
+      for (let i = 0; i < url.length; i++) {
+        if (url[i] === open) opens++;
+        else if (url[i] === last) closes++;
+      }
+      if (closes > opens) {
+        url = url.slice(0, -1);
+        continue;
+      }
+    }
+    break;
+  }
+  return url;
+}
+
+function linksEqual(a: LinkSpan[] | undefined, b: LinkSpan[]): boolean {
+  if (!a) return b.length === 0;
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const la = a[i]!, lb = b[i]!;
+    if (la[0] !== lb[0] || la[1] !== lb[1] || la[2] !== lb[2]) return false;
+  }
+  return true;
+}
+
+function extractLogicalLineLinks(
+  rowIndices: number[],
+  getRow: (y: number) => EngineRowText | null,
+  cols: number,
+  out: Map<number, LinkSpan[]>,
+): void {
+  const oscOwned = new Map<number, Uint8Array>();
+  let lineText = "";
+  const charRow: number[] = [];
+  const charCol: number[] = [];
+  const charWidth: number[] = [];
+
+  for (const y of rowIndices) {
+    const spans: LinkSpan[] = [];
+    out.set(y, spans);
+    const rt = getRow(y);
+    if (!rt) continue;
+
+    // 1. OSC 8 hyperlinks take precedence over plain-text matches.
+    const owned = new Uint8Array(cols);
+    oscOwned.set(y, owned);
+    let curStart = -1;
+    let curEnd = -1;
+    let curUrl = "";
+    const flushOsc = () => {
+      if (curStart >= 0) {
+        spans.push([curStart, curEnd, curUrl]);
+        curStart = -1;
+        curEnd = -1;
+        curUrl = "";
+      }
+    };
+    if (rt.hyperlinks.size > 0) {
+      for (let col = 0; col < cols; col++) {
+        const rawUri = rt.hyperlinks.get(col);
+        if (rawUri === undefined) {
+          flushOsc();
+          continue;
+        }
+        owned[col] = 1;
+        const w = rt.widths[col] === 2 ? Math.min(2, cols - col) : 1;
+        if (w === 2) owned[col + 1] = 1;
+        const safe = sanitizeUrl(rawUri);
+        if (!safe) {
+          flushOsc();
+          continue;
+        }
+        const nextEnd = col + w;
+        if (curStart >= 0 && curUrl === safe && col <= curEnd) {
+          if (nextEnd > curEnd) curEnd = nextEnd;
+        } else {
+          flushOsc();
+          curStart = col;
+          curEnd = nextEnd;
+          curUrl = safe;
+        }
+      }
+      flushOsc();
+    }
+
+    // Build logical line text and cell mapping across soft-wrapped rows.
+    for (let col = 0; col < cols; col++) {
+      const w = rt.widths[col]!;
+      if (w === 0) continue;
+      const grapheme = rt.graphemes.get(col);
+      const code = rt.codes[col]!;
+      const text = grapheme ?? (code ? String.fromCodePoint(code) : " ");
+      for (let k = 0; k < text.length; k++) {
+        charRow.push(y);
+        charCol.push(col);
+        charWidth.push(w);
+      }
+      lineText += text;
+    }
+  }
+
+  // 2. Plain-text http:// and https:// URLs across the joined logical line.
+  URL_RE.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = URL_RE.exec(lineText)) !== null) {
+    const startIdx = match.index;
+    if (startIdx > 0 && /[A-Za-z0-9]/.test(lineText[startIdx - 1]!)) continue;
+    const trimmed = trimUrlMatch(match[0]);
+    const url = sanitizeUrl(trimmed);
+    if (!url) continue;
+    const endIdx = startIdx + trimmed.length;
+    let segRow = -1;
+    let segStart = -1;
+    let segEnd = -1;
+    const flushSeg = () => {
+      if (segRow >= 0 && segEnd > segStart) {
+        out.get(segRow)!.push([segStart, segEnd, url]);
+      }
+      segRow = -1;
+      segStart = -1;
+      segEnd = -1;
+    };
+    for (let i = startIdx; i < endIdx; i++) {
+      const r = charRow[i]!;
+      const c = charCol[i]!;
+      const w = charWidth[i]!;
+      const owned = oscOwned.get(r);
+      if (owned && (owned[c] || (w === 2 && c + 1 < cols && owned[c + 1]))) {
+        flushSeg();
+        continue;
+      }
+      const nextEnd = Math.min(cols, c + w);
+      if (segRow === r && c <= segEnd) {
+        if (nextEnd > segEnd) segEnd = nextEnd;
+      } else {
+        flushSeg();
+        segRow = r;
+        segStart = c;
+        segEnd = nextEnd;
+      }
+    }
+    flushSeg();
+  }
+
+  for (const y of rowIndices) {
+    const spans = out.get(y)!;
+    if (spans.length > 1) spans.sort((a, b) => a[0] - b[0]);
+  }
+}
 
 function runsEqual(a: GhosttyRun[] | undefined, b: GhosttyRun[]): boolean {
   if (!a || a.length !== b.length) return false;
@@ -103,6 +281,9 @@ export class TerminalScreen {
   private seq = 0;
   private full = true;
   private previous: GhosttyRun[][] = [];
+  private previousLinks: LinkSpan[][] = [];
+  private previousContinues: boolean[] = [];
+  private lastViewportTop = 0;
   private timer?: ReturnType<typeof setTimeout>;
   private hold?: ReturnType<typeof setTimeout>;
   private waiting?: ReturnType<typeof setTimeout>;
@@ -225,6 +406,9 @@ export class TerminalScreen {
     this.engine?.dispose();
     this.engine = undefined;
     this.previous = [];
+    this.previousLinks = [];
+    this.previousContinues = [];
+    this.lastViewportTop = 0;
     this.send({ type: "desk.terminal.status", agent_key: this.agent_key, message: message ?? "" });
   }
 
@@ -252,26 +436,104 @@ export class TerminalScreen {
     const alternate = engine.alternate();
     if (this.full) {
       const grid: CompactRun[][] = Array.from({ length: rows }, () => []);
-      this.previous.length = rows;
+      this.previous = Array.from({ length: rows }, () => []);
       engine.frameAll((index, runs) => {
         this.previous[index] = runs;
         grid[index] = encodeRuns(runs);
       });
+      const { viewportTop } = engine.history();
+      const rowTexts = new Map<number, EngineRowText | null>();
+      const getRow = (y: number) => {
+        if (!rowTexts.has(y)) rowTexts.set(y, engine.rowText(viewportTop + y));
+        return rowTexts.get(y)!;
+      };
+      const extracted = new Map<number, LinkSpan[]>();
+      this.previousContinues = Array.from({ length: rows }, () => false);
+      let group: number[] = [];
+      for (let y = 0; y < rows; y++) {
+        const cont = getRow(y)?.continues ?? false;
+        this.previousContinues[y] = cont;
+        if (!cont && group.length > 0) {
+          extractLogicalLineLinks(group, getRow, cols, extracted);
+          group = [];
+        }
+        group.push(y);
+      }
+      if (group.length > 0) extractLogicalLineLinks(group, getRow, cols, extracted);
+      const gridLinks: LinkSpan[][] = Array.from({ length: rows }, (_, y) => extracted.get(y) ?? []);
+      this.previousLinks = gridLinks;
+      this.lastViewportTop = viewportTop;
+      const hasLinks = gridLinks.some(rowLinks => rowLinks.length > 0);
       this.lastMouse = mouse;
       this.lastAlternate = alternate;
       const header = { agent_key, seq: ++this.seq, cursor: engine.cursorState(), defaults: this.defaults, mouse, alternate };
       this.next = performance.now() + 1000 / 30;
-      this.send({ ...header, type: "desk.terminal.grid", cols, rows, runs: grid });
+      this.send(hasLinks
+        ? { ...header, type: "desk.terminal.grid", cols, rows, runs: grid, links: gridLinks }
+        : { ...header, type: "desk.terminal.grid", cols, rows, runs: grid });
       this.full = false;
     } else {
       const dirty: Row[] = [];
+      const visited = new Map<number, GhosttyRun[]>();
       const changed = engine.frame((index, runs) => {
-        // Moving the cursor can invalidate a row without changing its cells.
-        if (runsEqual(this.previous[index], runs)) return;
-        this.previous[index] = runs;
-        dirty.push({ index, runs: encodeRuns(runs) });
+        visited.set(index, runs);
       });
-      if (!changed && mouse === this.lastMouse && alternate === this.lastAlternate) return;
+      const { viewportTop } = engine.history();
+      const need = new Set<number>();
+      if (viewportTop !== this.lastViewportTop) {
+        for (let y = 0; y < rows; y++) need.add(y);
+      } else {
+        for (const y of visited.keys()) {
+          need.add(y);
+          if (y > 0 && this.previousContinues[y]) need.add(y - 1);
+        }
+      }
+      if (need.size > 0) {
+        const rowTexts = new Map<number, EngineRowText | null>();
+        const getRow = (y: number) => {
+          if (!rowTexts.has(y)) rowTexts.set(y, engine.rowText(viewportTop + y));
+          return rowTexts.get(y)!;
+        };
+        for (const seed of Array.from(need)) {
+          let cur = seed;
+          while (cur > 0 && getRow(cur)?.continues) {
+            cur--;
+            need.add(cur);
+          }
+          let next = seed + 1;
+          while (next < rows && getRow(next)?.continues) {
+            need.add(next);
+            next++;
+          }
+        }
+        const sortedNeed = Array.from(need).sort((a, b) => a - b);
+        const extracted = new Map<number, LinkSpan[]>();
+        let group: number[] = [];
+        for (const y of sortedNeed) {
+          const cont = getRow(y)?.continues ?? false;
+          this.previousContinues[y] = cont;
+          if (group.length > 0 && (!cont || y !== group[group.length - 1]! + 1)) {
+            extractLogicalLineLinks(group, getRow, cols, extracted);
+            group = [];
+          }
+          group.push(y);
+        }
+        if (group.length > 0) extractLogicalLineLinks(group, getRow, cols, extracted);
+
+        for (const y of sortedNeed) {
+          const nextRuns = visited.get(y);
+          const runsChanged = nextRuns !== undefined && !runsEqual(this.previous[y], nextRuns);
+          const nextLinks = extracted.get(y) ?? [];
+          const linksChanged = !linksEqual(this.previousLinks[y], nextLinks);
+          if (!runsChanged && !linksChanged) continue;
+          if (nextRuns !== undefined) this.previous[y] = nextRuns;
+          this.previousLinks[y] = nextLinks;
+          const runs = encodeRuns(this.previous[y] ?? []);
+          dirty.push(nextLinks.length > 0 ? { index: y, runs, links: nextLinks } : { index: y, runs });
+        }
+      }
+      this.lastViewportTop = viewportTop;
+      if (!changed && dirty.length === 0 && mouse === this.lastMouse && alternate === this.lastAlternate) return;
       this.lastMouse = mouse;
       this.lastAlternate = alternate;
       const header = { agent_key, seq: ++this.seq, cursor: engine.cursorState(), defaults: this.defaults, mouse, alternate };
