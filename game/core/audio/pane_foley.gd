@@ -21,6 +21,13 @@ func clear() -> void:
 static func hash_frame(frame: Dictionary) -> void:
 	var kind: String = str(frame.get("type", ""))
 	if kind == "desk.terminal.grid":
+		var raw_runs: Variant = frame.get("runs")
+		if raw_runs is Array and frame.has("cols") and frame.has("rows"):
+			var cols: int = frame.cols
+			var rows: int = frame.rows
+			var grid_runs: Array = raw_runs
+			frame["_foley_grid"] = _hash_grid_runs(grid_runs, cols, rows)
+			return
 		var raw_cells: Variant = frame.get("cells")
 		if not (raw_cells is Array):
 			return
@@ -31,6 +38,7 @@ static func hash_frame(frame: Dictionary) -> void:
 		if not (raw_rows is Array):
 			return
 		var rows_arr: Array = raw_rows
+		var frame_cols: int = frame.get("cols", 0)
 		var hashes: Array[PackedInt64Array] = []
 		var indices := PackedInt32Array()
 		hashes.resize(rows_arr.size())
@@ -38,10 +46,58 @@ static func hash_frame(frame: Dictionary) -> void:
 		for i in rows_arr.size():
 			var row: Dictionary = rows_arr[i]
 			indices[i] = row.index
-			var row_cells: Array = row.cells
-			hashes[i] = _hash_cells(row_cells)
+			if row.has("runs"):
+				if frame_cols <= 0:
+					return
+				var row_runs: Array = row.runs
+				hashes[i] = _hash_row_runs(row_runs, frame_cols)
+			else:
+				var row_cells: Array = row.cells
+				hashes[i] = _hash_cells(row_cells)
 		frame["_foley_indices"] = indices
 		frame["_foley_rows"] = hashes
+
+
+static func _fill_row_runs(out: PackedInt64Array, offset: int, runs: Array, cols: int) -> void:
+	for raw_run: Variant in runs:
+		var run: Array = raw_run
+		if run.size() < 2:
+			continue
+		var x: int = run[0]
+		if x < 0 or x >= cols:
+			continue
+		var text: String = str(run[1])
+		var single_w: int = run[5] if run.size() > 5 else 0
+		if single_w > 0:
+			if not text.is_empty() and text != " " and not text.strip_edges().is_empty():
+				out[offset + x] = text.hash()
+		else:
+			var count := mini(text.length(), cols - x)
+			for i in count:
+				var code := text.unicode_at(i)
+				if code == 32:
+					continue
+				var ch := text.substr(i, 1)
+				if code > 32 and code <= 126:
+					out[offset + x + i] = ch.hash()
+				elif not ch.strip_edges().is_empty():
+					out[offset + x + i] = ch.hash()
+
+
+static func _hash_row_runs(runs: Array, cols: int) -> PackedInt64Array:
+	var out := PackedInt64Array()
+	out.resize(cols)
+	_fill_row_runs(out, 0, runs, cols)
+	return out
+
+
+static func _hash_grid_runs(grid_runs: Array, cols: int, rows: int) -> PackedInt64Array:
+	var out := PackedInt64Array()
+	out.resize(cols * rows)
+	for y in mini(rows, grid_runs.size()):
+		var row_runs: Array = grid_runs[y]
+		_fill_row_runs(out, y * cols, row_runs, cols)
+	return out
 
 
 static func _hash_cells(cells: Array) -> PackedInt64Array:
@@ -94,6 +150,12 @@ func stroke(frame: Dictionary, now := Time.get_ticks_msec()) -> bool:
 			var hashes: PackedInt64Array = pre
 			_cells.resize(hashes.size())
 			_replace_hashes(0, hashes, now)
+		elif frame.has("runs"):
+			var rows_count: int = frame.rows
+			var grid_runs: Array = frame.runs
+			var hashes := _hash_grid_runs(grid_runs, _cols, rows_count)
+			_cells.resize(hashes.size())
+			_replace_hashes(0, hashes, now)
 		else:
 			var grid: Array = frame.cells
 			_cells.resize(grid.size())
@@ -116,8 +178,13 @@ func stroke(frame: Dictionary, now := Time.get_ticks_msec()) -> bool:
 		else:
 			for row: Dictionary in frame.rows:
 				var index: int = row.index
-				var cells: Array = row.cells
-				var count := _replace(index * _cols, cells, now)
+				var count: int
+				if row.has("runs"):
+					var row_runs: Array = row.runs
+					count = _replace_hashes(index * _cols, _hash_row_runs(row_runs, _cols), now)
+				else:
+					var cells: Array = row.cells
+					count = _replace(index * _cols, cells, now)
 				if count < 0:
 					redraw = true
 				added += count

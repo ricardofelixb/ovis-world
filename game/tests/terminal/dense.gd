@@ -11,7 +11,7 @@ func _initialize() -> void:
 
 
 func _grid(cols: int, rows: int, harness := "Pi", seq := 1) -> Dictionary:
-	var cells: Array[Dictionary] = []
+	var grid_runs: Array = []
 	var prompt := ("  ❯ " if harness == "Claude" else "  > ") + "Compare tonight's readings with the last clear night."
 	var report := "  All exposures verified. I saved the comparison in reports/south.md."
 	var footer := [report.rpad(cols - 11, ".") + " Review NOW",
@@ -22,16 +22,18 @@ func _grid(cols: int, rows: int, harness := "Pi", seq := 1) -> Dictionary:
 			line = "  Reading exposure group %02d   ·   Meridian   /   Southern survey" % (y / 6 + 1)
 		if y >= rows - footer.size():
 			line = footer[y - rows]
-		for ch in line.rpad(cols):
-			cells.append({"text":ch, "width":1, "flags":0, "fg":0xffda92 if y >= rows - 5 else (0x88cfde if y % 6 == 0 else null), "bg":null})
+		var fg: Variant = 0xffda92 if y >= rows - 5 else (0x88cfde if y % 6 == 0 else null)
 		if y == rows - footer.size():
 			# Isolate the first and last glyphs from the rest of the row.
-			cells[-cols].text = "W"
-			for index: int in [-cols, -1]:
-				cells[index].fg = 0x00ff00
-				cells[index].flags = 3 # Bold italic W overhangs its cell.
+			grid_runs.append([
+				[0, "W", 0x00ff00, null, 3],
+				[1, line.substr(1, cols - 2), fg],
+				[cols - 1, line.right(1), 0x00ff00, null, 3],
+			])
+		else:
+			grid_runs.append([[0, line] if fg == null else [0, line, fg]])
 	return {"v":1, "type":"desk.terminal.grid", "agent_key":"a", "seq":seq, "cols":cols, "rows":rows,
-		"cells":cells, "cursor":{"visible":harness != "Gemini", "x":prompt.length(), "y":rows - 3}}
+		"runs":grid_runs, "cursor":{"visible":harness != "Gemini", "x":prompt.length(), "y":rows - 3}}
 
 
 # Inspect the seat camera's image, not just the uncropped viewport texture.
@@ -118,7 +120,7 @@ func _run() -> void:
 			for x in view.cell_size.x * 200:
 				if image.get_pixelv(start + Vector2i(x, y)).r > 0.45:
 					lit += 1
-		if lit < 100 and str(frame.cells[row * 200 + 2].text).strip_edges() != "":
+		if lit < 100 and view._lines[row].has_text:
 			missing.append(row + 1)
 	print("Missing rendered rows: ", missing)
 	# Exercise the observe-only navigation path, with no transport attached.

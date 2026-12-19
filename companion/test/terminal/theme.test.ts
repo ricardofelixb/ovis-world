@@ -1,9 +1,19 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import assert from "node:assert/strict";
 import { renameSync } from "node:fs";
 import { dirname } from "node:path";
-import { TerminalScreen, type ScreenFrame } from "../../src/terminal/screen";
+import { TerminalScreen, type CompactRun, type ScreenFrame } from "../../src/terminal/screen";
+import { localTheme } from "../../src/terminal/theme";
 import { dark, device, light } from "./theme-fixture";
+
+function rowCells(cols: number, runs: CompactRun[]) {
+  const cells = Array.from({ length: cols }, () => ({ text: "", fg: null as number | null, bg: null as number | null }));
+  for (const [x, text, fg = null, bg = null, , w = 0] of runs) {
+    if (w > 0) cells[x] = { text, fg, bg };
+    else { let col = x; for (const ch of text) cells[col++] = { text: ch, fg, bg }; }
+  }
+  return cells;
+}
 
 test("the viewer's first Codex grid uses Omarchy defaults and ANSI without remapping RGB or 253", async () => {
   using local = device();
@@ -18,10 +28,11 @@ test("the viewer's first Codex grid uses Omarchy defaults and ANSI without remap
     await Bun.sleep(60);
     const grid = frames[0];
     assert(grid?.type === "desk.terminal.grid");
+    const cells = rowCells(grid.cols, grid.runs[0]!);
     expect(grid.defaults).toEqual({ fg: 0x4c4f69, bg: 0xeff1f5, cursor: 0x303446 });
-    expect(grid.cells[0]).toMatchObject({ fg: null, bg: 0xe2e5eb });
-    expect(grid.cells[1]).toMatchObject({ fg: null, bg: 0xdadada });
-    expect(grid.cells.slice(2, 18).map(c => c.fg)).toEqual(ansi);
+    expect(cells[0]).toMatchObject({ fg: null, bg: 0xe2e5eb });
+    expect(cells[1]).toMatchObject({ fg: null, bg: 0xdadada });
+    expect(cells.slice(2, 18).map(c => c.fg)).toEqual(ansi);
     screen.parse("D");
     await Bun.sleep(55);
     expect(frames[1]).toMatchObject({ type: "desk.terminal.rows", seq: 2, defaults: grid.defaults });
@@ -44,7 +55,7 @@ test("a directory swap repaints idle scrollback once, after pressure drains, wit
     const first = frames[0];
     assert(first?.type === "desk.terminal.grid");
     expect(first.defaults?.bg).toBe(0xeff1f5);
-    expect(first.cells[0]).toMatchObject({ text: "A", fg: 0xd20f39 });
+    expect(rowCells(first.cols, first.runs[0]!)[0]).toMatchObject({ text: "A", fg: 0xd20f39 });
     renameSync(dirname(local.state), dirname(local.state) + ".old");
     await Bun.sleep(600);
     await Bun.write(local.state, dark.replace("#ff8888", "red"));
@@ -62,9 +73,10 @@ test("a directory swap repaints idle scrollback once, after pressure drains, wit
     assert(grid?.type === "desk.terminal.grid");
     expect(grid.seq).toBe(2);
     expect(grid.defaults).toEqual({ fg: 0xe1e9ed, bg: 0x101820, cursor: 0xffffff });
-    expect(grid.cells[0]).toMatchObject({ text: "A", fg: 0xff8888 });
-    expect(grid.cells[1]).toMatchObject({ text: "B", fg: 0xd20f39 });
-    expect(grid.cells[2]).toMatchObject({ text: "C", bg: 0xdadada });
+    const cells = rowCells(grid.cols, grid.runs[0]!);
+    expect(cells[0]).toMatchObject({ text: "A", fg: 0xff8888 });
+    expect(cells[1]).toMatchObject({ text: "B", fg: 0xd20f39 });
+    expect(cells[2]).toMatchObject({ text: "C", bg: 0xdadada });
     expect(screen.encode({ key: "Up", text: "", shift: false, ctrl: false, alt: false })).toBe("\x1bOA");
     screen.scroll(0);
     await Bun.sleep(600);
@@ -72,6 +84,22 @@ test("a directory swap repaints idle scrollback once, after pressure drains, wit
     expect(frames[2]).toMatchObject({ type: "desk.terminal.rows", seq: 3, defaults: grid.defaults });
     expect(ready).toBe(1);
   } finally { screen.clear(); }
+});
+
+test("unchanged theme file skips TOML parsing on repeated polls", async () => {
+  using local = device();
+  await Bun.write(local.state, light);
+  const parseSpy = spyOn(Bun.TOML, "parse");
+  try {
+    const read = localTheme();
+    const first = read();
+    const second = read();
+    const third = read();
+    expect(first).toBeDefined();
+    expect(second).toBe(first);
+    expect(third).toBe(first);
+    expect(parseSpy).toHaveBeenCalledTimes(1);
+  } finally { parseSpy.mockRestore(); }
 });
 
 test("no usable theme keeps the old fallback; a new config theme never grants first paint on a silent pane", async () => {

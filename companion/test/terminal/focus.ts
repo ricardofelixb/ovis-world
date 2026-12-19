@@ -38,7 +38,8 @@ try {
         events.push(frame.ready ? "ready" : "inactive");
       }
       if (frame.type === "desk.terminal.grid" && frame.cols === 200 && frame.rows === 120 &&
-          frame.cells.slice(0, 11).map((cell: { text: string }) => cell.text).join("") === "Observatory") {
+          Array.isArray(frame.runs) && frame.runs[0]?.[0]?.[0] === 0 &&
+          String(frame.runs[0]?.[0]?.[1] ?? "").startsWith("Observatory")) {
         events.push(frame.agent_key);
       }
     };

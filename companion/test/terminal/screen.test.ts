@@ -1,6 +1,28 @@
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
-import { TerminalScreen, type ScreenFrame } from "../../src/terminal/screen";
+import { TerminalScreen, type CompactRun, type ScreenFrame } from "../../src/terminal/screen";
+
+type DecodedCell = { text: string; width: number; fg: number | null; bg: number | null; flags: number };
+const blankCell = (): DecodedCell => ({ text: "", width: 1, fg: null, bg: null, flags: 0 });
+
+function decodeRow(cols: number, runs: CompactRun[]): DecodedCell[] {
+  const cells = Array.from({ length: cols }, blankCell);
+  for (const run of runs) {
+    const [x, text, fg = null, bg = null, flags = 0, w = 0] = run;
+    if (w > 0) {
+      cells[x] = { text, width: w, fg, bg, flags };
+      if (w === 2 && x + 1 < cols) cells[x + 1] = { ...blankCell(), width: 0 };
+    } else {
+      let col = x;
+      for (const ch of text) cells[col++] = { text: ch, width: 1, fg, bg, flags };
+    }
+  }
+  return cells;
+}
+
+function decodeGrid(cols: number, rows: CompactRun[][]): DecodedCell[] {
+  return rows.flatMap(r => decodeRow(cols, r));
+}
 
 test("Ghostty resolves split VT, colours, wide graphemes, cursor-only moves and geometry", async () => {
   const frames: ScreenFrame[] = [];
@@ -8,22 +30,28 @@ test("Ghostty resolves split VT, colours, wide graphemes, cursor-only moves and 
   screen.geometry(200, 50);
   expect(frames).toBeEmpty();
   screen.parse("\x1b[1;3;4;7;38;2;18;");
-  screen.parse("52;86m星A\x1b[0m");
+  screen.parse("52;86m星A\x1b[0m \x1b[48;2;1;2;3m  \x1b[0me\u0301");
   await Bun.sleep(60);
   const grid = frames[0];
   assert(grid?.type === "desk.terminal.grid");
   expect(grid).toMatchObject({ type: "desk.terminal.grid", agent_key: "desk", cols: 200, rows: 50, seq: 1,
-    cursor: { visible: true, x: 3, y: 0 } });
-  expect(grid.cells).toHaveLength(10000);
-  expect(grid.cells[0]).toMatchObject({ text: "星", width: 2, fg: 0x123456, flags: 275 });
-  expect(grid.cells[1]!.width).toBe(0);
-  expect(grid.cells[2]!.text).toBe("A");
+    cursor: { visible: true, x: 7, y: 0 } });
+  const cells = decodeGrid(grid.cols, grid.runs);
+  expect(cells).toHaveLength(10000);
+  expect(cells[0]).toMatchObject({ text: "星", width: 2, fg: 0x123456, flags: 275 });
+  expect(cells[1]!.width).toBe(0);
+  expect(cells[2]!.text).toBe("A");
+  expect(cells[4]).toMatchObject({ text: " ", width: 1, bg: 0x010203 });
+  expect(cells[5]).toMatchObject({ text: " ", width: 1, bg: 0x010203 });
+  expect(cells[6]).toMatchObject({ text: "e\u0301", width: 1 });
   screen.parse("\x1b[3;8HX");
   await Bun.sleep(55);
   const patch = frames[1];
   assert(patch?.type === "desk.terminal.rows");
+  expect(patch.cols).toBe(200);
   expect(patch.rows.map(r => r.index)).toEqual([2]);
-  expect(patch.rows[0]!.cells[7]!.text).toBe("X");
+  expect(decodeRow(200, patch.rows[0]!.runs)[7]!.text).toBe("X");
+  expect(Buffer.byteLength(JSON.stringify({ v: 1, ...patch }))).toBeLessThan(350);
   screen.parse("\x1b[H");
   await Bun.sleep(55);
   expect(frames[2]).toMatchObject({ type: "desk.terminal.rows", cursor: { x: 0, y: 0 } });
@@ -34,10 +62,10 @@ test("Ghostty resolves split VT, colours, wide graphemes, cursor-only moves and 
 });
 
 test("wheel uses local history and Ghostty encodes the active agent's keyboard modes", async () => {
-  const cells: { text: string }[] = [];
+  const cells: DecodedCell[] = [];
   const screen = new TerminalScreen("desk", m => {
-    if (m.type === "desk.terminal.grid") cells.splice(0, cells.length, ...m.cells);
-    if (m.type === "desk.terminal.rows") for (const row of m.rows) cells.splice(row.index * 8, 8, ...row.cells);
+    if (m.type === "desk.terminal.grid") cells.splice(0, cells.length, ...decodeGrid(m.cols, m.runs));
+    if (m.type === "desk.terminal.rows") for (const row of m.rows) cells.splice(row.index * 8, 8, ...decodeRow(8, row.runs));
   });
   screen.geometry(8, 2);
   screen.parse("a\r\nb\r\nc\r\nd\r\ne");
@@ -73,9 +101,10 @@ test("large alternate grid recovers even when the synchronized first paint never
   await Bun.sleep(1150);
   const grid = frames.at(-1);
   assert(grid?.type === "desk.terminal.grid");
-  expect(grid.cells).toHaveLength(24000);
-  expect(grid.cells.at(-1)).toMatchObject({ text: "X", fg: 0xf4723a, bg: 0x101010 });
-  expect(Buffer.byteLength(JSON.stringify({ v: 1, ...grid }))).toBeLessThan(4 * 1024 * 1024);
+  const cells = decodeGrid(grid.cols, grid.runs);
+  expect(cells).toHaveLength(24000);
+  expect(cells.at(-1)).toMatchObject({ text: "X", fg: 0xf4723a, bg: 0x101010 });
+  expect(Buffer.byteLength(JSON.stringify({ v: 1, ...grid }))).toBeLessThan(64 * 1024);
   screen.geometry(268, 76);
   screen.parse("\x1b[?1049l\x1b[Hnew");
   await Bun.sleep(60);
@@ -83,15 +112,34 @@ test("large alternate grid recovers even when the synchronized first paint never
   screen.clear();
 });
 
+test("small interactive updates flush at up to 60 Hz", async () => {
+  let count = 0;
+  const screen = new TerminalScreen("desk", m => {
+    if (m.type === "desk.terminal.rows") count++;
+  });
+  screen.geometry(80, 24);
+  screen.parse("init");
+  await Bun.sleep(50);
+  const start = performance.now();
+  for (let i = 0; i < 20; i++) {
+    screen.parse(String.fromCharCode(97 + (i % 26)));
+    await Bun.sleep(Math.max(0, start + (i + 1) * 18 - performance.now()));
+  }
+  await Bun.sleep(30);
+  // At 30 Hz (33.3 ms), 360 ms yields at most 11 frames; at 60 Hz (16.7 ms), >= 15.
+  expect(count).toBeGreaterThanOrEqual(15);
+  screen.clear();
+});
+
 test("a 2 MB/s burst skips blocked pictures but never drops bytes or exceeds 30 Hz", async () => {
   const times: number[] = [];
   let blocked = true;
-  let cells: { text: string }[] = [];
+  let cells: DecodedCell[] = [];
   const screen = new TerminalScreen("desk", m => {
     if (m.type === "desk.terminal.status") return;
     times.push(performance.now());
-    if (m.type === "desk.terminal.grid") cells = m.cells;
-    else for (const row of m.rows) cells.splice(row.index * 120, 120, ...row.cells);
+    if (m.type === "desk.terminal.grid") cells = decodeGrid(m.cols, m.runs);
+    else for (const row of m.rows) cells.splice(row.index * 120, 120, ...decodeRow(120, row.runs));
   }, () => blocked);
   screen.geometry(120, 36);
   const line = "\r" + "#".repeat(99);

@@ -42,6 +42,23 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
       expect(validate({ ...frame(type), defaults: { ...defaults, ...invalid } })).toBeFalse();
     }
   }
+  const grid = frame("desk.terminal.grid");
+  expect(grid.runs).toBeDefined();
+  expect(validate({ v: 1, type: "desk.terminal.grid", agent_key: "term:sky:p", cols: 1, rows: 1,
+    cells: [{ text: "A", width: 1, flags: 0, fg: 1, bg: 0 }], cursor: { x: 0, y: 0 }, seq: 1 })).toBeTrue();
+  expect(validate({ v: 1, type: "desk.terminal.grid", agent_key: "term:sky:p", cols: 2, rows: 1,
+    runs: [[[0, "星", 0x123456, null, 275, 2]]], cursor: { x: 0, y: 0 }, seq: 1 })).toBeTrue();
+  expect(validate({ v: 1, type: "desk.terminal.grid", agent_key: "term:sky:p", cols: 1, rows: 1,
+    cursor: { x: 0, y: 0 }, seq: 1 })).toBeFalse();
+  expect(validate({ ...grid, runs: [[[0, "A", 0, 0, 0, 3]]] })).toBeFalse();
+  const rows = frame("desk.terminal.rows");
+  expect(rows.rows[0].runs).toBeDefined();
+  expect(validate({ v: 1, type: "desk.terminal.rows", agent_key: "term:sky:p", seq: 2,
+    rows: [{ index: 0, cells: [{ text: "B", width: 1, flags: 0, fg: 1, bg: 0 }] }] })).toBeTrue();
+  expect(validate({ v: 1, type: "desk.terminal.rows", agent_key: "term:sky:p", seq: 2, cols: 80,
+    rows: [{ index: 0, runs: [[0, "B", 1, 0, 0]] }] })).toBeTrue();
+  expect(validate({ v: 1, type: "desk.terminal.rows", agent_key: "term:sky:p", seq: 2,
+    rows: [{ index: 0 }] })).toBeFalse();
   const begin = frame("voice.begin");
   for (const clip_id of [-1, 1.2, 2 ** 32]) expect(validate({ ...begin, clip_id })).toBeFalse();
   expect(validate({ ...begin, input_id: "" })).toBeFalse();

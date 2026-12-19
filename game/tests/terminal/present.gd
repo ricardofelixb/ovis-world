@@ -98,8 +98,12 @@ func _receive(frame: Dictionary) -> void:
 				if row.index != 0:
 					continue
 				var text := ""
-				for cell: Dictionary in row.cells:
-					text += str(cell.text)
+				if row.has("runs"):
+					for run: Array in row.runs:
+						text += str(run[1])
+				else:
+					for cell: Dictionary in row.cells:
+						text += str(cell.text)
 				index = text.get_slice(":", 0).to_int()
 				pending = text.get_slice(":", 1).to_int()
 		else:

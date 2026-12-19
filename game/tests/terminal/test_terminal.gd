@@ -183,3 +183,122 @@ func test_focus_and_blur_own_the_monitor() -> void:
 	check(second.material_override == idle, "second glass also returns to idle")
 	late.free()
 	desk.free()
+
+
+func test_compact_runs_compile_and_render_identically_to_cells() -> void:
+	const View = preload("res://core/terminal/terminal_view.gd")
+	const Link = preload("res://core/link/link.gd")
+	const DARK := {"fg":0xcdd6f4, "bg":0x1e1e2e, "cursor":0xcdd6f4}
+	var cells := [
+		{"text":"星", "width":2, "fg":0x123456, "bg":null, "flags":275},
+		{"text":"", "width":0, "fg":null, "bg":null, "flags":0},
+		{"text":"A", "width":1, "fg":0x123456, "bg":null, "flags":275},
+		{"text":" ", "width":1, "fg":null, "bg":null, "flags":0},
+		{"text":" ", "width":1, "fg":null, "bg":0x304050, "flags":0},
+		{"text":"B", "width":1, "fg":null, "bg":0x304050, "flags":4},
+		{"text":"e\u0301", "width":1, "fg":null, "bg":null, "flags":0},
+		{"text":"─", "width":1, "fg":0xcdd6f4, "bg":0xe2e5eb, "flags":0},
+		{"text":"H", "width":1, "fg":null, "bg":0xe2e5eb, "flags":32},
+		{"text":" ", "width":1, "fg":null, "bg":null, "flags":0},
+	]
+	var runs := [
+		[0, "星", 0x123456, null, 275, 2],
+		[2, "A", 0x123456, null, 275],
+		[4, " ", null, 0x304050],
+		[5, "B", null, 0x304050, 4],
+		[6, "e\u0301", null, null, 0, 1],
+		[7, "─", 0xcdd6f4, 0xe2e5eb],
+		[8, "H", null, 0xe2e5eb, 32],
+	]
+	var from_cells := View.compile_row(cells, Color("cdd6f4"), Color("1e1e2e"), View.Contrast.new())
+	var from_runs := View.compile_row_runs(runs, 10, Color("cdd6f4"), Color("1e1e2e"), View.Contrast.new())
+	check(from_runs.bg_x == from_cells.bg_x and from_runs.bg_w == from_cells.bg_w and from_runs.bg_c == from_cells.bg_c, "bg runs match")
+	check(from_runs.tx_x == from_cells.tx_x and from_runs.tx_s == from_cells.tx_s and from_runs.tx_c == from_cells.tx_c, "tx runs match")
+	check(from_runs.tx_f == from_cells.tx_f and from_runs.tx_ascii == from_cells.tx_ascii, "tx flags and ascii match")
+	check(from_runs.ul_x == from_cells.ul_x and from_runs.ul_w == from_cells.ul_w and from_runs.ul_c == from_cells.ul_c, "ul runs match")
+	check(from_runs.cell_text == from_cells.cell_text and from_runs.cell_width == from_cells.cell_width, "cell text and width match")
+	check(from_runs.cell_flags == from_cells.cell_flags and from_runs.has_text == from_cells.has_text, "cell flags and has_text match")
+	for x in 10:
+		if from_cells.cell_width[x] != 0:
+			check(from_runs.cell_fg[x] == from_cells.cell_fg[x] and from_runs.cell_bg[x] == from_cells.cell_bg[x],
+				"cell color at col %d matches" % x)
+
+	var tree := Engine.get_main_loop() as SceneTree
+	var view := View.new()
+	tree.root.add_child(view)
+	var grid := {"v":1, "type":"desk.terminal.grid", "seq":1, "cols":10, "rows":2,
+		"runs":[runs, []], "defaults":DARK, "cursor":{"visible":true, "x":0, "y":0, "style":"block"}}
+	Link._prepare_frame(grid)
+	check(grid.has("_compiled_grid") and grid.has("_foley_grid"), "fast path compiles and hashes compact grid")
+	view.receive(grid)
+	var c0: Dictionary = view._lines[0].cells[0]
+	var c1: Dictionary = view._lines[0].cells[1]
+	var c6: Dictionary = view._lines[0].cells[6]
+	var r1c0: Dictionary = view._lines[1].cells[0]
+	check(str(c0.text) == "星" and str(c0.width) == "2" and str(c1.width) == "0", "Line.cells preserves wide grapheme")
+	check(str(c6.text) == "e\u0301" and str(r1c0.text) == "" and str(r1c0.width) == "1", "Line.cells preserves grapheme and blanks")
+	var patch := {"v":1, "type":"desk.terminal.rows", "seq":2, "cols":10,
+		"rows":[{"index":1, "runs":[[2, "hello"]]}], "defaults":DARK, "cursor":{"visible":true, "x":7, "y":1}}
+	Link._prepare_frame(patch)
+	check(patch.has("_compiled_rows") and patch.has("_foley_rows"), "fast path compiles and hashes compact patch")
+	view.receive(patch)
+	check(view._lines[1].data.tx_s == PackedStringArray(["hello"]) and view._lines[1].data.tx_x == PackedInt32Array([2]), "compact patch updates row")
+	view.free()
+
+
+func test_exact_mono_batched_alignment_across_all_cell_widths() -> void:
+	const View = preload("res://core/terminal/terminal_view.gd")
+	var tree := Engine.get_main_loop() as SceneTree
+	var view := View.new()
+	tree.root.add_child(view)
+	var seq := 0
+	for grid: Vector2i in [Vector2i(200, 120), Vector2i(160, 45), Vector2i(140, 50), Vector2i(94, 76), Vector2i(80, 24), Vector2i(268, 76)]:
+		seq += 1
+		var rows_runs: Array = []
+		rows_runs.resize(grid.y)
+		rows_runs.fill([])
+		rows_runs[0] = [[0, "A".repeat(grid.x)]]
+		view.receive({"v":1, "type":"desk.terminal.grid", "seq":seq, "cols":grid.x, "rows":grid.y,
+			"runs":rows_runs, "cursor":{"visible":false}})
+		check(view._exact_mono, "%s (cell %dpx) uses batched ASCII run drawing" % [grid, view.cell_size.x])
+		check(view._mono_adv > 0.0 and absf(view._mono_adv * view._mono_scale - float(view.cell_size.x)) < 0.05,
+			"%s scaled advance matches cell width %.2f" % [grid, float(view.cell_size.x)])
+		check(is_equal_approx(view._fonts[1].variation_transform.y.x, -0.2), "%s keeps italic slant" % grid)
+	view.free()
+
+
+func test_stationary_cursor_does_not_trigger_extra_redraws() -> void:
+	const View = preload("res://core/terminal/terminal_view.gd")
+	var tree := Engine.get_main_loop() as SceneTree
+	var view := View.new()
+	tree.root.add_child(view)
+	view.receive({"v":1, "type":"desk.terminal.grid", "seq":1, "cols":20, "rows":4,
+		"runs":[[], [], [], [[0, "> "]]], "cursor":{"visible":true, "x":2, "y":3, "style":"block"}})
+	var cursor_line := view._lines[3]
+	var top_line := view._lines[0]
+	var before_cursor := cursor_line.redraws
+	var before_top := top_line.redraws
+	# Patch row 0 while cursor stays stationary on row 3.
+	view.receive({"v":1, "type":"desk.terminal.rows", "seq":2, "cols":20,
+		"rows":[{"index":0, "runs":[[0, "status"]]}], "cursor":{"visible":true, "x":2, "y":3, "style":"block"}})
+	check(top_line.redraws == before_top + 1, "patched row redraws once")
+	check(cursor_line.redraws == before_cursor, "stationary cursor row does not redraw")
+	# Move cursor horizontally on row 3 while also patching row 3 (typing echo).
+	view.receive({"v":1, "type":"desk.terminal.rows", "seq":3, "cols":20,
+		"rows":[{"index":3, "runs":[[0, "> a"]]}], "cursor":{"visible":true, "x":3, "y":3, "style":"block"}})
+	check(cursor_line.redraws == before_cursor + 1, "typing row redraws once, not twice")
+	# Move cursor vertically to row 2 without patching cells.
+	var row2_before := view._lines[2].redraws
+	view.receive({"v":1, "type":"desk.terminal.rows", "seq":4, "cols":20,
+		"rows":[], "cursor":{"visible":true, "x":0, "y":2, "style":"block"}})
+	check(cursor_line.redraws == before_cursor + 2 and cursor_line.caret.is_empty(), "old cursor row clears once")
+	var row2_caret_y: int = view._lines[2].caret.get("y", -1)
+	check(view._lines[2].redraws == row2_before + 1 and row2_caret_y == 2, "new cursor row draws once")
+	# Hide cursor, then patch row 0 again.
+	view.receive({"v":1, "type":"desk.terminal.rows", "seq":5, "cols":20,
+		"rows":[], "cursor":{"visible":false, "x":0, "y":2, "style":"block"}})
+	check(view._lines[2].redraws == row2_before + 2 and view._lines[2].caret.is_empty(), "hiding cursor clears once")
+	view.receive({"v":1, "type":"desk.terminal.rows", "seq":6, "cols":20,
+		"rows":[{"index":0, "runs":[[0, "done"]]}], "cursor":{"visible":false, "x":1, "y":1, "style":"block"}})
+	check(view._lines[2].redraws == row2_before + 2, "hidden cursor stays quiet")
+	view.free()
