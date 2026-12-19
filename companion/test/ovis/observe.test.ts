@@ -47,8 +47,11 @@ test("hc: each connection waits for its own observe ack and parses before return
   h.emit({ type: "pty-data", pane_id: "p1", data: "old", replay: true });
   await until(() => frames.length === 8);
   expect(h.events.at(-1)).toEqual(["old", true]);
-  h.stop();
+  h.emit({ type: "pty-data", pane_id: "p1", data: "painted", paint: true });
   await until(() => frames.length === 9);
+  expect(h.events.at(-1)).toEqual(["painted", true]);
+  h.stop();
+  await until(() => frames.length === 10);
   expect(frames.at(-1)).toEqual(detach);
 });
 
