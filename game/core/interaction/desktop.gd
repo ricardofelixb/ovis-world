@@ -760,9 +760,11 @@ func _update_focus(delta: float, target: Target) -> void:
 		_desk_focus.advance(delta, _binder.desk_for_agent(_session.desk_agent_key), true)
 		return
 	var ray := Pointer.GamepadPointer.ray(walk.eye)
-	# A desk crossing the reticle while strafing or retreating isn't a look.
-	# Use eased travel, not key state, so coasting doesn't start a fresh dwell.
-	if walk.standing and not walk.velocity.is_zero_approx() and walk.velocity.normalized().dot(ray) < 0.5:
+	# Compare floor headings so a diagonal pass stays clear even when looking
+	# level, and looking down doesn't disqualify a straight approach.
+	var heading := Vector3(ray.x, 0, ray.z).normalized()
+	var visiting := walk.moving and _goal and target and target.desk == _goal.desk
+	if walk.standing and not visiting and walk.velocity.dot(heading) < 0.8 * walk.velocity.length():
 		target = null
 	elif not walk.standing or (target and _tab_selected()):
 		# Tab and the return from a seat bypass the cursor ray.
