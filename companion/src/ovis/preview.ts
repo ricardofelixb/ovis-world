@@ -26,7 +26,7 @@ function prose(value: unknown) {
   const plain = Bun.stripANSI(value).trim().split(/\r?\n[ \t]*\r?\n/, 1)[0]!.split(/\r?\n/)
     .filter(line => !/^(?:[-*] )?(?:https?:\/\/\S+|\[[^\]]+\]\((?:https?:\/\/|\/)[^)]*\))$/.test(line.trim()))
     .join(" ").replace(/[\p{Cc}\p{Cf}]/gu, " ");
-  if (/^\s*tool output\b/i.test(plain)) return "";
+  if (/\btool\s+output\b/i.test(plain)) return "";
   if (/^\s*(?:error\b|failed\b|thinking\b|reasoning\b|working\b|finished\b|done|idle)\s*(?:$|[:(…])/i.test(plain)) return "";
   if (/password|passwd|passphrase|secret|credential|token|authorization|bearer|cookie|api[ _-]?key|private[ _-]?key|access[ _-]?key|\botp\b|pin code|mnemonic|recovery code/i.test(plain)
     || /[=@\\/<>$]|```|\d{6}|[\w+.-]{24}|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-|eyJ)/i.test(plain)) return "";
@@ -77,9 +77,15 @@ function latest(page: ConversationResponse, agent: AgentRecord) {
   // no timestamps, so use transcript order unless the clock proves a stale call.
   const previous = turns.slice(0, prompt).findLastIndex(turn => turn.role === "user");
   const start = previous < 0 ? prompt : previous;
+  // Bound each exchange separately so a long tool run can't bury the last reply.
   let text = "", command = "", calls = 0, remaining = 64;
-  for (let i = turns.length - 1; i > start && remaining && !(text && command); i--) {
-    if (i === prompt) continue;
+  for (let i = turns.length - 1; i > start && !(text && command); i--) {
+    if (i === prompt) {
+      if (text) break;
+      remaining = 64;
+      continue;
+    }
+    if (!remaining) continue;
     const turn = turns[i]!;
     if (turn.role !== "assistant") return;
     const at = Date.parse(turn.end_ts ?? turn.ts ?? "");
