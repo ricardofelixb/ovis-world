@@ -77,7 +77,7 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     lose();
   }
   const supportsInput = () => features.has("input-ready") && features.has("input-receipt");
-  function granted(attach: (size: { cols: number; rows: number; keep_size?: boolean }) => void,
+  function granted(attach: (size: { cols: number; rows: number; keep_size?: boolean }, adopt?: boolean) => void,
     fallback: { cols: number; rows: number }) {
     if (!owner || phase !== "request") return;
     attachVerified = () => {
@@ -88,7 +88,7 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
       const size = pendingResize;
       pendingResize = undefined;
       resized = !!size && !fixed;
-      attach(resized && size ? size : { cols: fallback.cols, rows: fallback.rows, keep_size: true });
+      attach(resized && size ? size : { cols: fallback.cols, rows: fallback.rows, keep_size: true }, resized && !!size);
     };
     attachVerified();
   }

@@ -4,6 +4,7 @@ import type { ServerMessage, ServerFeature } from "./protocol";
 
 export type TerminalLoss = (machineId: string, paneId?: string) => void;
 type Role = "observe" | "interact";
+type Size = { cols: number; rows: number };
 interface Listener {
   opened(): void;
   frame(socket: OvisChannel, frame: ServerMessage): void;
@@ -21,6 +22,7 @@ function machineSocket(transport: ReturnType<typeof createHttpTransport>, id: st
   const fenced = new Set<string>();
   const pending: Role[] = [];
   const retired = new Set<string>();
+  const grids = new Map<string, Size>();
   let slow = -Infinity;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -34,6 +36,7 @@ function machineSocket(transport: ReturnType<typeof createHttpTransport>, id: st
     fenced.clear();
     socket?.dispose();
     retired.clear();
+    grids.clear();
   }
   function request(mode: Role) {
     if (!channel) return;
@@ -55,6 +58,11 @@ function machineSocket(transport: ReturnType<typeof createHttpTransport>, id: st
         frame(f) {
           if (channel !== socket) return;
           if ((f.type === "features" || f.type === "snapshot") && f.features) features = f.features;
+          if (f.type === "snapshot") {
+            grids.clear();
+            for (const pane of f.snapshot.panes) if (pane.grid) grids.set(pane.pane_id, pane.grid);
+          }
+          if (f.type === "pane-geometry") grids.set(f.pane_id, { cols: f.cols, rows: f.rows });
           if (f.type === "role-ack") {
             // Role replies have no request id. Drain cancelled generations in FIFO
             // order; never dispatch an intermediate ack to the current desk.
@@ -67,8 +75,8 @@ function machineSocket(transport: ReturnType<typeof createHttpTransport>, id: st
             role = f.mode;
           }
           // Loss applies to parked desks too, even with no active listener.
-          if (f.type === "terminals-lost") lost?.(id);
-          if (f.type === "pane-exited" || f.type === "pty-exit") lost?.(id, f.pane_id);
+          if (f.type === "terminals-lost") { grids.clear(); lost?.(id); }
+          if (f.type === "pane-exited" || f.type === "pty-exit") { grids.delete(f.pane_id); lost?.(id, f.pane_id); }
           if (!listener && (f.type === "error" || f.type === "terminals-lost")) return close();
           listener?.frame(socket, f);
         },
@@ -88,6 +96,8 @@ function machineSocket(transport: ReturnType<typeof createHttpTransport>, id: st
   open();
   return {
     retired,
+    grid: (pane: string) => grids.get(pane),
+    setGrid(pane: string, size: Size) { grids.set(pane, size); },
     subscribe(next: Listener) {
       listener = next;
       if (!channel && !timer) open();

@@ -36,13 +36,13 @@ async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, 
   })])] }).model;
   const agent_key = Object.keys(world.agents)[0]!;
   const states: unknown[] = [], enters: NativeEnter[] = [], pictures: string[] = [];
-  const grids: Array<{ cols: number; rows: number; runs: unknown[][][] }> = [];
-  const statuses: Array<{ message: string }> = [];
+  const grids: Record<string, unknown>[] = [];
+  const statuses: Record<string, unknown>[] = [];
   const terminal = focusedTerminal({ url: host.url, fetchImpl }, m => {
     if (m.type === "terminal.state") states.push(m);
     else pictures.push(m.type);
-    if (m.type === "desk.terminal.grid") grids.push(m as { cols: number; rows: number; runs: unknown[][][] });
-    if (m.type === "desk.terminal.status") statuses.push(m as { message: string });
+    if (m.type === "desk.terminal.grid") grids.push(m);
+    if (m.type === "desk.terminal.status") statuses.push(m);
   }, () => false);
   terminal.onEnter = event => enters.push(event);
   const id = () => terminal.inputId(agent_key);
@@ -946,7 +946,7 @@ test("direct sizing sit adopts requested geometry without pane-geometry when inp
   h.resize(132, 42);
   await until(() => h.log.frames.some(f => f.type === "attach" && f.cols === 132 && f.rows === 42));
   // Real Ovis omits pane-geometry on a fresh driving attach and sends input-ready before pty-data.
-  h.emit({ type: "pty-data", pane_id, data: "\x1b[?2026h\x1b[2J\x1b[Hlive pane\x1b[?2026l", flow: { stream_id: "1", offset: 32 } });
+  h.emit({ type: "pty-data", pane_id, data: "\x1b[?2026h\x1b[2J\x1b[Hlive pane\x1b[?2026l" });
   await until(() => !!h.id() && h.grids.length === 1);
   expect(h.grids[0]).toMatchObject({ cols: 132, rows: 42 });
   expect(h.statuses.some(s => s.message === "Terminal view unavailable")).toBeFalse();
@@ -964,17 +964,15 @@ test("direct sizing sit holds stale pre-SIGWINCH replay until synchronized live 
   h.begin();
   h.resize(132, 42);
   await until(() => h.log.frames.some(f => f.type === "attach" && f.cols === 132 && f.rows === 42));
-  const replay = "garbled 200x120 reflow\r\n";
-  h.emit({ type: "pty-data", pane_id, data: replay, replay: true, flow: { stream_id: "1", offset: Buffer.byteLength(replay) } });
+  h.emit({ type: "pty-data", pane_id, data: "garbled 200x120 reflow\r\n", replay: true });
   await Bun.sleep(60);
   // Pre-SIGWINCH replay is held back instead of flashing before the app redraws.
   expect(h.grids).toBeEmpty();
-  const redraw = "\x1b[?2026h\x1b[2J\x1b[Hsettled 132x42\x1b[?2026l";
-  h.emit({ type: "pty-data", pane_id, data: redraw, flow: { stream_id: "1", offset: Buffer.byteLength(replay) + Buffer.byteLength(redraw) } });
+  h.emit({ type: "pty-data", pane_id, data: "\x1b[?2026h\x1b[2J\x1b[Hsettled 132x42\x1b[?2026l" });
   await until(() => h.grids.length === 1 && !!h.id());
   expect(h.grids).toHaveLength(1);
   expect(h.grids[0]).toMatchObject({ cols: 132, rows: 42 });
-  expect(h.grids[0]!.runs[0]![0]![1]).toBe("settled 132x42");
+  expect((h.grids[0]!.runs as unknown[][][])[0]![0]![1]).toBe("settled 132x42");
 });
 
 test("direct sizing sit on a resized-back cached desk holds stale replay behind the cached frame", async () => {
@@ -982,8 +980,7 @@ test("direct sizing sit on a resized-back cached desk holds stale replay behind 
   h.begin();
   h.resize(132, 42);
   await until(() => h.log.frames.some(f => f.type === "attach" && f.cols === 132 && f.rows === 42));
-  const first = "\x1b[?2026h\x1b[2J\x1b[Hfirst visit\x1b[?2026l";
-  h.emit({ type: "pty-data", pane_id, data: first, flow: { stream_id: "1", offset: Buffer.byteLength(first) } });
+  h.emit({ type: "pty-data", pane_id, data: "\x1b[?2026h\x1b[2J\x1b[Hfirst visit\x1b[?2026l" });
   await until(() => h.grids.length === 1 && !!h.id());
 
   // Stand up (releases size) and leave desk.
@@ -997,17 +994,15 @@ test("direct sizing sit on a resized-back cached desk holds stale replay behind 
   h.begin();
   h.resize(132, 42);
   expect(h.grids).toHaveLength(2);
-  expect(h.grids[1]!.runs[0]![0]![1]).toBe("first visit");
+  expect((h.grids[1]!.runs as unknown[][][])[0]![0]![1]).toBe("first visit");
 
   await until(() => h.log.frames.filter(f => f.type === "attach").length > attachesBefore);
   h.emit({ type: "pane-geometry", pane_id, cols: 132, rows: 42 });
-  const stale = "garbled reflow\r\n";
-  h.emit({ type: "pty-data", pane_id, data: stale, replay: true, flow: { stream_id: "2", offset: Buffer.byteLength(stale) } });
+  h.emit({ type: "pty-data", pane_id, data: "garbled reflow\r\n", replay: true });
   await Bun.sleep(60);
   // Cached picture stays steady; stale reflow never flashes.
   expect(h.grids).toHaveLength(2);
-  const settled = "\x1b[?2026h\x1b[2J\x1b[Hsecond visit\x1b[?2026l";
-  h.emit({ type: "pty-data", pane_id, data: settled, flow: { stream_id: "2", offset: Buffer.byteLength(stale) + Buffer.byteLength(settled) } });
+  h.emit({ type: "pty-data", pane_id, data: "\x1b[?2026h\x1b[2J\x1b[Hsecond visit\x1b[?2026l" });
   await until(() => h.grids.length === 3 && !!h.id());
-  expect(h.grids[2]!.runs[0]![0]![1]).toBe("second visit");
+  expect((h.grids[2]!.runs as unknown[][][])[0]![0]![1]).toBe("second visit");
 });
