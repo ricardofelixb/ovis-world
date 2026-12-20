@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "description": "IPC v1 text frames and decoded binary headers. Audio only: 16 bytes, little endian uint32 version, stream_id, seq, format (1 = voice.clip WAV, 2 = speech.chunk PCM s16 mono 24 kHz), followed by payload.",
+  "description": "IPC v1 text frames and decoded binary headers. 16 bytes, little endian uint32 version, stream_id, seq, format (1 = voice.clip WAV, 2 = speech.chunk PCM s16 mono 24 kHz, 3 = terminal.image). Format 3 uses image_key as stream_id, seq 0, then uint32 LE width, height, codec (0 raw or 1 zlib), then RGBA8 payload.",
   "type": "object", "required": ["v","type"], "properties": {"v":{"const":1},"id":{"type":"string"}},
   "definitions": {
     "uint": {"type":"integer","minimum":0,"maximum":4294967295},
@@ -40,6 +40,11 @@
       {"type":"string","minLength":1,"maxLength":2048,"pattern":"^https?://[^\\s\\u0000-\\u001f\\u007f-\\u009f]+$"}
     ]},
     "rowLinks": {"type":"array","items":{"$ref":"#/definitions/linkSpan"}},
+    "images": {"type":"array","items":{"type":"array","minItems":11,"maxItems":11,"items":[
+      {"$ref":"#/definitions/uint"},{"type":"integer","minimum":0,"maximum":2},{"type":"integer"},
+      {"type":"number"},{"type":"number"},{"type":"number","exclusiveMinimum":0},{"type":"number","exclusiveMinimum":0},
+      {"$ref":"#/definitions/uint"},{"$ref":"#/definitions/uint"},{"type":"integer","minimum":1},{"type":"integer","minimum":1}
+    ]}},
     "row": {"type":"object","required":["index"],"properties":{
       "index":{"$ref":"#/definitions/uint"},"cells":{"$ref":"#/definitions/cells"},"runs":{"$ref":"#/definitions/runs"},"links":{"$ref":"#/definitions/rowLinks"}},
       "oneOf":[{"required":["cells"]},{"required":["runs"]}]}
@@ -95,8 +100,8 @@
     {"properties":{"type":{"const":"terminal.resize"},"agent_key":{"$ref":"#/definitions/key"},"cols":{"type":"integer","minimum":1,"maximum":1000},"rows":{"type":"integer","minimum":1,"maximum":500}},"required":["agent_key","cols","rows"]},
     {"properties":{"type":{"const":"terminal.end"},"agent_key":{"$ref":"#/definitions/key"}},"required":["agent_key"]},
     {"properties":{"type":{"const":"desk.terminal.status"},"agent_key":{"$ref":"#/definitions/key"},"next_agent_key":{"$ref":"#/definitions/key"},"message":{"type":"string"}},"required":["agent_key","message"]},
-    {"properties":{"type":{"const":"desk.terminal.grid"},"fixed":{"const":true},"defaults":{"$ref":"#/definitions/defaults"},"agent_key":{"$ref":"#/definitions/key"},"cols":{"type":"integer","minimum":1},"rows":{"type":"integer","minimum":1},"cells":{"$ref":"#/definitions/cells"},"runs":{"type":"array","items":{"$ref":"#/definitions/runs"}},"links":{"type":"array","items":{"$ref":"#/definitions/rowLinks"}},"cursor":{"type":"object"},"mouse":{"type":"boolean"},"alternate":{"type":"boolean"},"seq":{"$ref":"#/definitions/uint"}},"required":["agent_key","cols","rows","cursor","seq"],"oneOf":[{"required":["cells"]},{"required":["runs"]}]},
-    {"properties":{"type":{"const":"desk.terminal.rows"},"defaults":{"$ref":"#/definitions/defaults"},"cursor":{"type":"object"},"mouse":{"type":"boolean"},"alternate":{"type":"boolean"},"agent_key":{"$ref":"#/definitions/key"},"cols":{"type":"integer","minimum":1},"rows":{"type":"array","items":{"$ref":"#/definitions/row"}},"seq":{"$ref":"#/definitions/uint"}},"required":["agent_key","seq","rows"]},
+    {"properties":{"type":{"const":"desk.terminal.grid"},"images":{"$ref":"#/definitions/images"},"fixed":{"const":true},"defaults":{"$ref":"#/definitions/defaults"},"agent_key":{"$ref":"#/definitions/key"},"cols":{"type":"integer","minimum":1},"rows":{"type":"integer","minimum":1},"cells":{"$ref":"#/definitions/cells"},"runs":{"type":"array","items":{"$ref":"#/definitions/runs"}},"links":{"type":"array","items":{"$ref":"#/definitions/rowLinks"}},"cursor":{"type":"object"},"mouse":{"type":"boolean"},"alternate":{"type":"boolean"},"seq":{"$ref":"#/definitions/uint"}},"required":["agent_key","cols","rows","cursor","seq"],"oneOf":[{"required":["cells"]},{"required":["runs"]}]},
+    {"properties":{"type":{"const":"desk.terminal.rows"},"images":{"$ref":"#/definitions/images"},"defaults":{"$ref":"#/definitions/defaults"},"cursor":{"type":"object"},"mouse":{"type":"boolean"},"alternate":{"type":"boolean"},"agent_key":{"$ref":"#/definitions/key"},"cols":{"type":"integer","minimum":1},"rows":{"type":"array","items":{"$ref":"#/definitions/row"}},"seq":{"$ref":"#/definitions/uint"}},"required":["agent_key","seq","rows"]},
     {"properties":{"type":{"const":"voice.begin"},"agent_key":{"$ref":"#/definitions/key"},"input_id":{"$ref":"#/definitions/key"},"clip_id":{"$ref":"#/definitions/uint"}},"required":["agent_key","input_id","clip_id"]},
     {"properties":{"type":{"const":"voice.cancel"}},"required":[]},
     {"properties":{"type":{"const":"voice.end"},"clip_id":{"$ref":"#/definitions/uint"},"error":{"type":"string"}},"required":["clip_id","error"]},

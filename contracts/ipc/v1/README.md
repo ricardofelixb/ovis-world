@@ -44,6 +44,10 @@ Each `terminal.wheel` names the agent and current grant with a non-zero `delta` 
 
 `desk.terminal.grid` carries optional `fixed: true` when the host reports fixed pane geometry. Without it, a drivable overlay uses its requested display pitch even when the incoming grid has different dimensions. The companion sends a new full grid when fixed sizing changes, even if the dimensions stay the same. This field is for display only; the companion still verifies input and never forwards resize requests to a fixed pane.
 
+`desk.terminal.grid` and `desk.terminal.rows` optionally carry `images`, the complete list of Kitty placements sorted by `(layer, z)`. Each tuple is `[image_key, layer, z, col_x, row_y, cell_w, cell_h, src_x, src_y, src_w, src_h]`. Layers 0, 1 and 2 draw below cell backgrounds, below text and above text respectively. Destination coordinates use fractional cells (10 × 20 reference pixels) and can be negative after scrolling. Source rectangles use pixels. An omitted list means empty on a grid and unchanged on a patch. `images: []` clears placements. An image-only patch has `rows: []`.
+
+Before a placement first references a key, the companion sends a binary `terminal.image` packet (at most 6 MiB). Its seven little-endian uint32 words are `[1, image_key, 0, 3, width, height, codec]`, followed by `width × height × 4` RGBA8 bytes, raw (0) or zlib-compressed (1). Each dimension is 1–4096. Discard textures no longer referenced after replacing placements or clearing the terminal.
+
 At recording start send `voice.begin` with `agent_key`, `input_id` and a fresh uint32 `clip_id`. Send one binary `voice.clip` with that stream ID, sequence 0, format 1 and up to 60 seconds of mono 16 kHz PCM16 WAV, or `voice.cancel`. No transcript frame is returned. Empty `voice.end.error` confirms insertion, not submission. On failure inspect the terminal, never retry automatically. See [examples](golden.json) and [terminal safety](../../../docs/live-desk.md#native-input).
 
 ## Link state
