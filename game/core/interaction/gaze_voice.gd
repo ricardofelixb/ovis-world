@@ -12,6 +12,7 @@ var _session: SessionState
 var _binder: Binder
 var _identity: Array = []
 var _key := ""
+var _live_key := ""
 var _stamp := ""
 var _unbound := false
 var _pane_identity: Array = []
@@ -107,6 +108,7 @@ func _begin(key: String, row: Dictionary) -> void:
 		stop()
 		return
 	_key = key
+	_live_key = key
 	_stamp = row.previewStamp
 	_unbound = row.get("target") == null
 	_pane_identity = [row.get("machineId"), row.get("workspaceId"), row.get("paneId"), row.get("terminalId"), row.get("agentKind")]
@@ -152,14 +154,22 @@ func _output_changed() -> void:
 func _validate() -> void:
 	if not _clip or not is_inside_tree():
 		return
-	var row := _row(_key)
+	var row := _row(_live_key)
+	if row.is_empty() and _sent and _unbound:
+		for candidate: Dictionary in _session.mirror.agents.values():
+			if [candidate.get("machineId"), candidate.get("workspaceId"), candidate.get("paneId"),
+				candidate.get("terminalId"), candidate.get("agentKind")] == _pane_identity:
+				row = candidate
+				_live_key = str(candidate.get("key", ""))
+				_identity = _binder.identity(_live_key)
+				break
 	var refusal := _refusal(row)
 	var same_pane := [row.get("machineId"), row.get("workspaceId"), row.get("paneId"), row.get("terminalId"), row.get("agentKind")] == _pane_identity
-	if _sent and _unbound and same_pane and row.get("previewStamp") and refusal.is_empty() and _binder.identity(_key) == _identity:
-		_stamp = row.previewStamp
-		if row.get("target") != null:
+	if _sent and _unbound and same_pane and row.get("previewStamp") and refusal.is_empty() and _binder.identity(_live_key) == _identity:
+		if row.previewStamp != _stamp or _live_key != _key:
+			_stamp = row.previewStamp
 			_unbound = false
-	if row.get("previewStamp") != _stamp or not refusal.is_empty() or _binder.identity(_key) != _identity:
+	if row.get("previewStamp") != _stamp or not refusal.is_empty() or _binder.identity(_live_key) != _identity:
 		stop(refusal if not refusal.is_empty() else UNAVAILABLE)
 
 
@@ -215,6 +225,7 @@ func stop(message := "") -> void:
 	speaker.interrupt()
 	speaker.roaming_source = null
 	_identity = []
+	_live_key = ""
 	_unbound = false
 	_pane_identity = []
 	_timeout.stop()

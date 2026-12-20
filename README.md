@@ -61,7 +61,7 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 
 Open **Settings → Controls** to see shortcuts for Roaming, Office and Desk. Select a button under Roaming to change a shortcut.
 
-When your Ovis host offers speech, the agent at your desk can read a new final reply aloud. Press **Ctrl+Shift+S** or use **Settings → Voices** to toggle spoken replies. The shortcut briefly confirms the change at the bottom of the screen. Turning off spoken replies leaves the microphone available. Typing, pressing Esc, or leaving the desk stops the reply and restores your view. If Codex has no transcript, the game waits a couple of seconds to confirm the visible reply.
+When your Ovis host offers speech, the agent at your desk can read a new final reply aloud. Press **Ctrl+Shift+S** or use **Settings → Voices** to toggle spoken replies. The shortcut briefly confirms the change at the bottom of the screen. Turning off spoken replies leaves the microphone available. Typing, pressing Esc, or leaving the desk stops the reply; your camera stays on the desk while it speaks. If Codex has no transcript and no completion footer yet, the game waits a couple of seconds to confirm the visible reply.
 
 **Privacy:** Enabling spoken replies sends the full, unfiltered final answer to the connected Ovis host for speech. It can read private text aloud, even when the desk preview hides it.
 

@@ -58,7 +58,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
   type Read = Awaited<ReturnType<typeof verifiedPreview>>;
   // A standing listener follows one take, not the focused terminal.
   let seat: { request: Extract<Request, { type: "speech.listen" }>; agent: AgentRecord; spoken?: string; paused?: boolean;
-    standing?: { prompt: string; base?: Read; startedAt: number; lastCheck?: AgentRecord; unbound: boolean } } | undefined;
+    standing?: { prompt: string; base?: Read; startedAt: number; lastCheck?: AgentRecord; unbound: boolean; liveKey: string } } | undefined;
   let checkpoint: Read;
   let workingSince = 0;
   function interrupt() {
@@ -174,17 +174,25 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     if (!seat) return;
     const { agent: prior, request, standing } = seat;
     if (standing) {
-      agent = world().agents[request.agent_key];
+      agent = world().agents[standing.liveKey] ?? (standing.lastCheck && standing.unbound && !prior.target
+        ? Object.values(world().agents).find(a => a.machineId === prior.machineId && a.workspaceId === prior.workspaceId &&
+            a.paneId === prior.paneId && a.terminalId === prior.terminalId && a.agentKind === prior.agentKind)
+        : undefined);
       grant = request.input_id;
     }
-    const acquiredSession = Boolean(standing?.lastCheck && standing.unbound && !prior.target && agent?.target);
+    const acquiredSession = Boolean(standing?.lastCheck && standing.unbound && !prior.target && agent &&
+      (agent.previewStamp !== prior.previewStamp || agent.key !== standing.liveKey));
     const sameStamp = agent?.previewStamp === prior.previewStamp || acquiredSession;
     const sameTarget = agent?.target?.binding === prior.target?.binding || acquiredSession;
-    if (!agent || grant !== request.input_id || agent.key !== request.agent_key || !sameStamp ||
+    const sameKey = agent?.key === (standing ? standing.liveKey : request.agent_key) || acquiredSession;
+    if (!agent || grant !== request.input_id || !sameKey || !sameStamp ||
         agent.terminalId !== prior.terminalId || agent.paneId !== prior.paneId || agent.workspaceId !== prior.workspaceId ||
         agent.machineId !== prior.machineId || agent.agentKind !== prior.agentKind ||
         !sameTarget || agent.refusal || !agent.capabilities.speak || agent.freshness !== "live") return stop("reply");
-    if (acquiredSession && standing) standing.unbound = false;
+    if (acquiredSession && standing) {
+      standing.liveKey = agent.key;
+      standing.unbound = false;
+    }
     seat.agent = agent;
     // A turn that ends while away is never eligible on return.
     if (seat.paused && (agent.pendingPrompt || agent.attention !== "working")) return stop("reply");
@@ -238,7 +246,9 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
   async function talk(request: Extract<Request, { type: "speech.listen" }>, agent: AgentRecord, text: string, deadline: AbortSignal) {
     if (!supported()) return;
     stop("reply");
-    const standing: NonNullable<NonNullable<typeof seat>["standing"]> = { prompt: normalizedPrompt(text), startedAt: 0, unbound: !agent.target };
+    const standing: NonNullable<NonNullable<typeof seat>["standing"]> = {
+      prompt: normalizedPrompt(text), startedAt: 0, unbound: !agent.target, liveKey: request.agent_key,
+    };
     const armed = seat = { request, agent, standing };
     const signal = AbortSignal.any([start(), deadline]);
     const base = await read(agent, signal, true);
