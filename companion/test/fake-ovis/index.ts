@@ -15,7 +15,8 @@ type Socket = ServerWebSocket<Connection>;
 
 export async function startFakeOvis(input: string | Scenario, options: {
   conversation?: () => unknown; speak?: (request: Request) => Response | Promise<Response>;
-  speech?: boolean;
+  speech?: boolean; terminalInsert?: boolean;
+  paneImage?: (machine: string, request: Request) => Response | Promise<Response>;
   requireToken?: boolean; finishes?: unknown[]; manualRole?: boolean; manualReady?: boolean; manualReceipt?: boolean;
   replay?: ConstructorParameters<typeof Terminal>[4];
   silentAttach?: boolean; geometry?: { cols: number; rows: number; fixed?: boolean };
@@ -35,7 +36,8 @@ export async function startFakeOvis(input: string | Scenario, options: {
   const prompts = new Map<string, PanePromptResponse>();
   const features: ServerFeature[] = ["submit", "input-ready", "agent-only", "session-target", "prompt-watch",
     "conversation-watch", "conversation-watch-detached", "machine-events", "machine-events-notify", "ping"];
-  features.push("input-receipt", "keys-receipt", "terminal-insert");
+  features.push("input-receipt", "keys-receipt");
+  if (options.terminalInsert !== false) features.push("terminal-insert");
   if (scenario.runtime === "pty-cli") features.push("watch");
   else features.push("terminal-history", "terminal-modes");
   let roster = snapshot([], 0);
@@ -133,7 +135,13 @@ export async function startFakeOvis(input: string | Scenario, options: {
         return Response.json({ error: { code: "token_required" } }, { status: 401 });
       }
       // Machine-scoped requests proxy the same routes as local.
-      const resource = /^\/api\/(?:machines\/([^/]+)\/)?(agents|session\/passive|tab\/create|workspace\/create|workspace\/directories|pane\/close)$/.exec(url.pathname);
+      const resource = /^\/api\/(?:machines\/([^/]+)\/)?(agents|session\/passive|tab\/create|workspace\/create|workspace\/directories|pane\/(?:close|image|prompt))$/.exec(url.pathname);
+      if (resource?.[2] === "pane/image" && req.method === "POST") {
+        return options.paneImage?.(resource[1] ?? "local", req) ?? Response.json({ path: "/tmp/paste.png" });
+      }
+      if (resource?.[2] === "pane/prompt" && req.method === "GET") {
+        return Response.json(prompts.get(url.searchParams.get("pane_id") ?? "") ?? { prompt: null });
+      }
       if (resource?.[2] === "tab/create" && req.method === "POST" && options.createTab) {
         return options.createTab(resource[1] ?? "local", req);
       }
@@ -190,8 +198,6 @@ export async function startFakeOvis(input: string | Scenario, options: {
             [p.pane_id, { code: "unconfirmed", message: "Conversation not confirmed" }]));
           return Response.json({ snapshot: roster, targets: {}, refusals });
         }
-        // Ovis host pane prompt route
-        case "GET /api/pane/prompt": return Response.json(prompts.get(url.searchParams.get("pane_id") ?? "") ?? { prompt: null });
         // Ovis host voice routes and optional speech synthesis endpoint
         case "GET /api/voice": return Response.json({ configured: true });
         case "POST /api/voice/transcribe": return transcription(options.transcript);

@@ -7,5 +7,6 @@ export {
 export { insertTextProblem } from "@ovis/protocol/terminal-insert";
 export { TERMINAL_ZSTD_MIN_BYTES } from "@ovis/protocol/terminal-zstd";
 export type { VoiceEvent } from "@ovis/protocol/voice";
-export { drivenHere } from "@ovis/protocol/machines";
+export { drivenHere, machinePath } from "@ovis/protocol/machines";
+export { imageMention } from "@ovis/protocol/attachments";
 export { sameAgentSession, sessionBinding } from "@ovis/protocol/live-session";

@@ -52,6 +52,8 @@ Each `terminal.wheel` names the agent and current grant with a non-zero `delta` 
 
 Before a placement first references a key, the companion sends a binary `terminal.image` packet (at most 6 MiB). Its seven little-endian uint32 words are `[1, image_key, 0, 3, width, height, codec]`, followed by `width × height × 4` RGBA8 bytes, raw (0) or zlib-compressed (1). Each dimension is 1–4096. Discard textures no longer referenced after replacing placements or clearing the terminal.
 
+For a clipboard image send `image.begin` with `agent_key`, `input_id` and a fresh uint32 `clip_id` shared with the voice counter. Follow with one binary `image.paste`: four little-endian uint32 words `[1, clip_id, 0, 4]` then up to 16 MiB of PNG starting with `89 50 4E 47 0D 0A 1A 0A`. On window blur send `image.cancel` with that ID since the grant survives blur. An empty `image.end.error` confirms insertion of `@path ` on the pane's machine, never submission. Check the prompt on failure. Do not retry automatically.
+
 At recording start send `voice.begin` with `agent_key`, `input_id` and a fresh uint32 `clip_id`. Send one binary `voice.clip` with that stream ID, sequence 0, format 1 and up to 60 seconds of mono 16 kHz PCM16 WAV, or `voice.cancel`. No transcript frame is returned. Empty `voice.end.error` confirms insertion, not submission. On failure inspect the terminal, never retry automatically. See [examples](golden.json) and [terminal safety](../../../docs/live-desk.md#native-input).
 
 ## Link state

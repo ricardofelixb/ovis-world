@@ -136,9 +136,16 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   }
   expect(validate({ v: 1, type: "desk.terminal.rows", agent_key: "term:sky:p", seq: 2,
     rows: [{ index: 0 }] })).toBeFalse();
-  const begin = frame("voice.begin");
-  for (const clip_id of [-1, 1.2, 2 ** 32]) expect(validate({ ...begin, clip_id })).toBeFalse();
-  expect(validate({ ...begin, input_id: "" })).toBeFalse();
+  for (const type of ["voice.begin", "image.begin", "image.cancel", "image.end"]) {
+    expect(frame(type)).toBeDefined();
+    for (const clip_id of [-1, 1.2, 2 ** 32]) expect(validate({ ...frame(type), clip_id })).toBeFalse();
+    if (type.endsWith(".begin")) expect(validate({ ...frame(type), input_id: "" })).toBeFalse();
+  }
+  expect(validate({ ...frame("image.end"), error: null })).toBeFalse();
+  expect(frame("image.paste")).toBeDefined();
+  for (const invalid of [{ format: 3 }, { seq: 1 }, { stream_id: -1 }]) {
+    expect(validate({ ...frame("image.paste"), ...invalid })).toBeFalse();
+  }
   const state = frame("terminal.state");
   expect(validate({ ...state, input_id: "" })).toBeFalse();
   expect(validate({ ...state, ready: false })).toBeFalse();

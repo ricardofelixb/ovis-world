@@ -45,7 +45,7 @@ func connect_local(port: int, token: String) -> void:
 	_flush_tasks()
 	_peer = WebSocketPeer.new()
 	_peer.inbound_buffer_size = 8388608
-	_peer.outbound_buffer_size = 2097152
+	_peer.outbound_buffer_size = 16 * 1024 * 1024 + 65536
 	_token = token
 	_last_seen = Time.get_ticks_msec()
 	mirror.needs_snapshot = true
@@ -61,12 +61,21 @@ func send(frame: Dictionary) -> void:
 
 
 func clip(id: int, wav: PackedByteArray) -> void:
+	_send_clip(id, 1, wav)
+
+
+func image_paste(id: int, png: PackedByteArray) -> void:
+	_send_clip(id, 4, png)
+
+
+func _send_clip(id: int, format: int, data: PackedByteArray) -> void:
 	var packet := PackedByteArray()
 	packet.resize(16)
 	packet.encode_u32(0, 1)
 	packet.encode_u32(4, id)
-	packet.encode_u32(12, 1)
-	packet.append_array(wav)
+	packet.encode_u32(8, 0)
+	packet.encode_u32(12, format)
+	packet.append_array(data)
 	if _peer.send(packet) != OK:
 		state = State.RECONNECTING
 

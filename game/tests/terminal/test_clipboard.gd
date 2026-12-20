@@ -8,6 +8,8 @@ const SessionState = preload("res://core/session.gd")
 
 class Peer extends "res://core/link/link.gd":
 	var frames: Array[Dictionary] = []
+	func image_paste(id: int, png: PackedByteArray) -> void:
+		frames.append({"type":"image.paste", "id":id, "png":png})
 	func clip(_id: int, _wav: PackedByteArray) -> void:
 		pass
 	func send(frame: Dictionary) -> void:
@@ -247,7 +249,7 @@ func _grant() -> void:
 	peer.frames.clear()
 
 
-func _chord(code: Key, echo := false) -> void:
+func _chord(code: Key, echo := false, shift := true) -> void:
 	for down: bool in [true, false]:
 		var event := InputEventKey.new()
 		event.pressed = down
@@ -255,7 +257,7 @@ func _chord(code: Key, echo := false) -> void:
 		event.keycode = code
 		event.physical_keycode = code
 		event.ctrl_pressed = true
-		event.shift_pressed = true
+		event.shift_pressed = shift
 		desk.handle(event)
 
 
@@ -298,8 +300,78 @@ func test_copy_writes_selection_and_never_sends_ctrl_c() -> void:
 	session.free()
 
 
+func test_image_paste_shortcuts_and_results() -> void:
+	_seat()
+	var image := Image.create_empty(2, 1, false, Image.FORMAT_RGB8)
+	var clipboard := [""]
+	desk.clipboard_get = func() -> String: return clipboard[0]
+	desk.clipboard_has_image = func() -> bool: return true
+	desk.clipboard_get_image = func() -> Image: return image
+	_chord(KEY_V)
+	check(desk.notice.text == "Paste not sent", "an image needs a grant")
+	_grant()
+	var starts := []
+	desk.input_started.connect(func() -> void: starts.append(true))
+	_select(desk.seated_panel, Vector2i.ZERO, Vector2i(3, 0))
+	_chord(KEY_V)
+	check(not desk.seated_panel.has_selection() and starts.size() == 1, "image clears selection and stops speech")
+	var id: int = peer.frames[0].clip_id
+	check(peer.frames == [{"type":"image.begin", "v":1, "agent_key":"a", "input_id":"token", "clip_id":id},
+		{"type":"image.paste", "id":id, "png":image.save_png_to_buffer()}], "begin then PNG on the seated grant")
+	peer.received.emit({"type":"image.end", "clip_id":id + 1, "error":"stale"})
+	_chord(KEY_V, false, false)
+	var enter := InputEventKey.new()
+	enter.pressed = true
+	enter.keycode = KEY_ENTER
+	desk.handle(enter)
+	check(peer.frames.size() == 2 and desk.notice.text == "Uploading image...", "no second upload or racing Enter")
+	peer.received.emit({"type":"image.end", "clip_id":id, "error":""})
+	check(desk.notice.text == "Image pasted", "matched insertion confirmed")
+	desk.screen.toggle()
+	clipboard[0] = "text"
+	_chord(KEY_V)
+	check(_keys().size() == 1 and str(_keys()[0].text) == "text", "Ctrl+Shift+V prefers text")
+	peer.frames.clear()
+	_chord(KEY_V, false, false)
+	var next: int = peer.frames[0].clip_id
+	check(next > id and peer.frames.size() == 2 and _keys().is_empty(), "fullscreen Ctrl+V prefers an image with a fresh ID")
+	peer.received.emit({"type":"image.end", "clip_id":next, "error":"Upload failed"})
+	check(desk.notice.text == "Upload failed", "upload errors reach the desk")
+	desk.clipboard_has_image = func() -> bool: return false
+	_chord(KEY_V, false, false)
+	var ctrl: bool = _keys().size() == 1 and _keys()[0].ctrl
+	check(ctrl and str(_keys()[0].key) == "v", "Ctrl+V still reaches the PTY without an image")
+	session.free()
+
+
+func test_image_paste_rejects_empty_and_large_images_and_cancels_on_blur() -> void:
+	_seat()
+	_grant()
+	desk.clipboard_has_image = func() -> bool: return true
+	desk.clipboard_get_image = func() -> Image: return null
+	_chord(KEY_V, false, false)
+	check(peer.frames.is_empty() and desk.notice.text == "Clipboard empty", "clipboard can change before the read")
+	desk.clipboard_get_image = func() -> Image:
+		return Image.create_from_data(2048, 2100, false, Image.FORMAT_RGBA8, Crypto.new().generate_random_bytes(2048 * 2100 * 4))
+	_chord(KEY_V, false, false)
+	check(peer.frames.is_empty() and desk.notice.text == "Image too large", "over 16 MiB encoded never begins")
+	desk.clipboard_get_image = func() -> Image: return Image.create_empty(1, 1, false, Image.FORMAT_RGB8)
+	_chord(KEY_V, false, false)
+	var id: int = peer.frames[0].clip_id
+	session.input_focus_changed.emit(false)
+	check(peer.frames[-1] == {"v":1, "type":"image.cancel", "clip_id":id}, "blur cancels only the current upload")
+	peer.received.emit({"type":"image.end", "clip_id":id, "error":"late"})
+	check(not desk.notice.visible, "a late response after blur stays silent")
+	session.input_focus_changed.emit(true)
+	_chord(KEY_V, false, false)
+	var resumed: bool = peer.frames[-1].type == "image.paste" and peer.frames[-1].id > id
+	check(resumed, "can paste again after resume")
+	session.free()
+
+
 func test_paste_sends_text_and_shift_enter_between_lines() -> void:
 	_seat()
+	desk.clipboard_has_image = func() -> bool: return false
 	var clipboard := ["echo hi"]
 	desk.clipboard_get = func() -> String: return clipboard[0]
 	_chord(KEY_V)
