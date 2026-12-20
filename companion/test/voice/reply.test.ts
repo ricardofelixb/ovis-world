@@ -1,4 +1,6 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test, vi } from "bun:test";
+import * as timers from "node:timers/promises";
+import { snapshot } from "../fake-ovis/scenario";
 import { emptyWorld, reduce } from "../../src/model";
 import { discover } from "../../src/ovis/discovery";
 import { SPEECH_VOICES } from "../../src/ovis/extensions/speech";
@@ -7,7 +9,7 @@ import { startFakeOvis } from "../fake-ovis";
 import { speech } from "../fake-ovis/voice";
 
 const turn = (role: string, text: string, ts: string) => ({ role, ts, parts: [{ kind: "text", text }] });
-async function fixture(conversation = "", unavailable = false) {
+async function fixture(conversation = "", unavailable = false, fetchImpl?: typeof fetch) {
   const owner = new AbortController();
   const page = { source: "codex-transcript", history_id: "orbit", turns: [turn("user", "Sky?", "1"), turn("assistant", "Old.", "2")] as unknown[] };
   const frames: Record<string, unknown>[] = [], packets: Buffer[] = [], requests: { text: string; voice: string }[] = [];
@@ -22,15 +24,15 @@ async function fixture(conversation = "", unavailable = false) {
   const initial = new AbortController();
   let world = emptyWorld();
   await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
-  const channel = speechChannel(config, () => world, owner.signal, f => frames.push(f), p => packets.push(p));
+  const channel = speechChannel({ ...config, fetchImpl }, () => world, owner.signal, f => frames.push(f), p => packets.push(p));
   const agent = () => Object.values(world.agents)[0]!;
   let grant = "sit";
   function listen(confirm_id = "one", input_id = "sit") {
     grant = input_id;
     channel.listen({ type: "speech.listen", voice: "anna", agent_key: agent().key, input_id, confirm_id }, agent(), input_id);
   }
-  async function status(agent_status: "working" | "done" | "idle" | "blocked") {
-    const frame = { type: "pane-status", pane_id: "p1", agent_status } as const;
+  async function status(agent_status: "working" | "done" | "idle" | "blocked", changed_at?: number) {
+    const frame = { type: "pane-status", pane_id: "p1", agent_status, changed_at } as const;
     fake.emit(frame);
     world = reduce(world, { kind: "frame", at: 1, machineId: "local", frame }).model;
     channel.sync(agent(), grant);
@@ -38,6 +40,60 @@ async function fixture(conversation = "", unavailable = false) {
   }
   return { page, frames, packets, requests, channel, listen, status, async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
 }
+
+test("slow visible confirmations overlap settlement and still recheck the live occupant", async () => {
+  const roster = snapshot([{ pane: "p1", conversation: "", status: "working", changed_at: 1 }], 1);
+  const pane = roster.panes[0]!;
+  const screens: number[] = [], checks: number[] = [], spoken: string[] = [];
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const { pathname } = new URL(String(input));
+    if (pathname === "/api/speech") {
+      spoken.push(JSON.parse(String(init?.body)).text);
+      return speech();
+    }
+    const start = performance.now();
+    await Bun.sleep(pathname === "/api/pane/read" ? 449 : 575);
+    if (pathname === "/api/session/passive") {
+      checks.push(start);
+      return Response.json({ snapshot: roster });
+    }
+    if (pathname === "/api/pane/conversation") return Response.json({ source: "scrollback", unavailable: "not_found", turns: [] });
+    screens.push(start);
+    const text = `› Sky?\n\n• ${pane.agent_status === "working" ? "Checking." : "Blue."}\n\n›\n\n  GPT-5 high`;
+    return Response.json({ read: { ...pane, source: "visible", format: "text", truncated: false, text } });
+  }, { preconnect: fetch.preconnect });
+  await using f = await fixture("", false, fetchImpl);
+  vi.useFakeTimers();
+  // Node's promise timers don't use Bun's fake clock.
+  const delay = spyOn(timers, "setTimeout").mockImplementation(async (ms = 0, value) => { await Bun.sleep(ms); return value!; });
+  async function advanceUntil(ready: () => boolean) {
+    for (let i = 0; i < 50 && !ready() && vi.getTimerCount(); i++) {
+      vi.advanceTimersToNextTimer();
+      await timers.setImmediate();
+    }
+  }
+  try {
+    f.listen();
+    const working = f.status("working", 1);
+    await advanceUntil(() => screens.length === 1 && checks.length >= 2 && checks.at(-1)! > screens[0]!);
+    await working;
+    expect(screens).toHaveLength(1);
+    screens.length = checks.length = 0;
+    pane.agent_status = "done";
+    pane.changed_at = 2;
+    const doneAt = performance.now();
+    const done = f.status("done", 2);
+    await advanceUntil(() => f.packets.length > 0);
+    await done;
+    expect(spoken).toEqual(["Blue."]);
+    expect(f.packets).toHaveLength(1);
+    expect(performance.now() - doneAt).toBeLessThanOrEqual(3800);
+    expect(screens).toHaveLength(2);
+    expect(screens[1]! - doneAt).toBeGreaterThanOrEqual(2000);
+    expect(checks).toHaveLength(4);
+    expect(checks[3]).toBeGreaterThan(screens[1]!);
+  } finally { delay.mockRestore(); vi.useRealTimers(); }
+});
 
 test.each(["", "orbit"])("only a fresh final, once, without any terminal event (binding: %s)", async conversation => {
   await using f = await fixture(conversation);
