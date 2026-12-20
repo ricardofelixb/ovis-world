@@ -5,6 +5,7 @@ const Pendant = preload("pendant.gd")
 const SessionState = preload("res://core/session.gd")
 const TimeOfDay = preload("time_of_day.gd")
 const Weather = preload("weather.gd")
+const WindowReflection = preload("window_reflection.gd")
 const DAY := preload("day.lmbake")
 
 var clock := TimeOfDay.new()
@@ -75,7 +76,8 @@ func _ready() -> void:
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	_sun.directional_shadow_split_1 = 0.3
 	_sun.directional_shadow_max_distance = 26.0
-	_sun.shadow_caster_mask = 3 | preload("window_reflection.gd").WEST_FRAME_LAYER
+	# The smoked pane shares its layer with the bronze posts on Studio/Pause.
+	_sun.shadow_caster_mask = 3 | WindowReflection.WEST_FRAME_LAYER | WindowReflection.GLASS_LAYER
 	add_child(_sun)
 	_session.graphics.applied.connect(_apply_graphics)
 	_apply_graphics(_session.graphics.preset)
