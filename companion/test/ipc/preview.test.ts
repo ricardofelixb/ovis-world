@@ -1,0 +1,92 @@
+import { expect, test } from "bun:test";
+import { emptyWorld, reduce } from "../../src/model";
+import { discover } from "../../src/ovis/discovery";
+import { deskPreviews } from "../../src/ovis/preview";
+import { startFakeOvis } from "../fake-ovis";
+
+const ts = "2026-01-01T00:00:05Z";
+const prompt = { role: "user", ts, parts: [{ kind: "text", text: "Private request" }] };
+const assistant = (...parts: unknown[]) => ({ role: "assistant", ts, parts });
+const text = (text: string) => ({ kind: "text", phase: "commentary", text });
+const tool = (input: string, name = "Bash") => ({ kind: "tool", name, input, summary: "private", output: "private" });
+const page = (...parts: unknown[]) => ({ source: "codex-transcript", turns: [prompt, assistant(...parts)] });
+
+async function fixture(read: (pane: string) => unknown) {
+  const roster = ["a", "b", "c", "helper"].map(pane => ({ pane, conversation: pane, status: "working" as const,
+    changed_at: Date.parse(ts) - 1000, ...(pane === "helper" && { parent_pane_id: "a" }) }));
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster },
+    { at_ms: 1, roster: [{ ...roster[0]!, conversation: "replacement" }] }] });
+  const paths: string[] = [];
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(String(input));
+    paths.push(url.pathname + url.search);
+    if (url.pathname === "/api/pane/conversation") return Response.json(await read(url.searchParams.get("pane_id")!));
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  const config = { url: host.url, fetchImpl };
+  const initial = new AbortController();
+  let world = emptyWorld();
+  await discover(AbortSignal.any([initial.signal, AbortSignal.timeout(1500)]), event => {
+    world = reduce(world, event).model;
+    initial.abort();
+  }, () => {}, undefined, config);
+  paths.length = 0;
+  const owner = new AbortController();
+  const frames: unknown[] = [];
+  const request = deskPreviews(config, frame => frames.push(frame), owner.signal, () => world);
+  return { paths, frames, owner, host, world,
+    ask: (pane: string) => request({ id: pane, agent_key: `conv:local:${pane}` }),
+    async close() { owner.abort(); await host.close(); } };
+}
+
+test("two nearby leads get only their own latest commentary and allowlisted action, without a terminal", async () => {
+  const f = await fixture(pane => page(text("Earlier"), { kind: "thinking", text: "private" },
+    text(`\x1b[33mChecking\u202e\n${pane}`), { kind: "shell", command: "private" },
+    pane === "a" ? tool('{"cmd":"git diff -- private"}', "exec_command") : tool("bun test private")));
+  try {
+    await f.ask("helper");
+    expect(f.paths).toEqual([]);
+    await Promise.all([f.ask("a"), f.ask("b"), f.ask("a"), f.ask("c")]);
+    await f.ask("c");
+    expect(f.frames).toHaveLength(2);
+    for (const id of ["a", "b"]) expect(f.frames).toContainEqual({ type: "desk.preview", id, agent_key: `conv:local:${id}`,
+      text: `Checking ${id}`, command: id === "a" ? "git diff" : "bun test" });
+    expect(f.paths.filter(p => p.includes("conversation")).sort()).toEqual([
+      "/api/pane/conversation?pane_id=a&prompts=1", "/api/pane/conversation?pane_id=b&prompts=1"]);
+    expect(f.paths.every(p => p.includes("session/passive") || p.includes("conversation"))).toBeTrue();
+  } finally { await f.close(); }
+});
+
+test.each([
+  { ...page(text("old")), turns: [prompt, assistant(text("old"), tool("git diff")), prompt] },
+  { ...page(text("old")), source: "scrollback" },
+  { ...page(text("old")), turns: [prompt, { ...assistant(text("old")), ts: "2025-12-31T23:00:00Z" }] },
+  page({ kind: "thinking", text: "private" }, { kind: "shell", command: "git diff" }, tool("git diff", "Read")),
+  page(text("Use the password: hunter2"), tool("echo secret; git diff")),
+  page(text("See https://example.org/private"), tool("git private")),
+  page(text("Pushed ghp_1234567890abcdefghijklmnop"), tool("bun test; echo private")),
+  page({ ...text("error"), failed: true }, tool("git diff-private")),
+])("no previous prompt, untrusted role, credentials, or raw tool data %#", async response => {
+  const f = await fixture(() => response);
+  try {
+    await f.ask("a");
+    expect(f.frames).toEqual([{ type: "desk.preview", id: "a", agent_key: "conv:local:a", text: "", command: "" }]);
+  } finally { await f.close(); }
+});
+
+test.each(["passive", "disconnect", "terminal", "turn", "away"])("drop outstanding reads on %s change", async reason => {
+  const f = await fixture(() => {
+    const a = f.world.agents["conv:local:a"]!;
+    if (reason === "passive") f.host.advance(1);
+    if (reason === "disconnect") f.owner.abort();
+    if (reason === "terminal") f.world.agents[a.key] = { ...a, terminalId: "new" };
+    if (reason === "turn") f.world.agents[a.key] = { ...a, changedAt: Date.parse(ts) + 5000 };
+    if (reason === "away") f.world.agents[a.key] = { ...a, freshness: "away" };
+    return page(text("Old desk"));
+  });
+  try {
+    await f.ask("a");
+    expect(f.paths.some(p => p.includes("conversation"))).toBeTrue();
+    expect(f.frames).toEqual([]);
+  } finally { await f.close(); }
+});

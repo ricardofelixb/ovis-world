@@ -25,11 +25,16 @@ func test_twelve_full_size_stations_from_the_landing() -> void:
 		Vector3(5.6, 0, 4.6), Vector3(panel.position.x, 0, panel.position.z - 1.5)]
 	var floor_mesh := (room.get_node("Studio/Parquet") as MeshInstance3D).get_aabb()
 	var frames: Array[Transform3D] = []
+	var headers: Array[Vector2] = [Vector2(8.1, 3.5), Vector2(-7.5, 3.5), Vector2(-18.5, 3.5)]
 	for index in range(1, 4):
-		var sign := room.find_child("room_sign_%d" % index, true, false) as Label3D
+		var sign := room.get_node("room_sign_%d" % index) as Label3D
 		check(sign and sign.text == "Vacant", "Vacant entrance %d before mounting" % index)
 		check(sign.find_children("*", "Label3D", true, false).is_empty(), "No second line on entrance %d" % index)
 		var plaque := sign.get_node("Plaque") as MeshInstance3D
+		var facing := Basis(Vector3.UP, PI / 2) if index == 3 else Basis.IDENTITY
+		check(sign.basis.is_equal_approx(facing), "Square to portal %d" % index)
+		var center := sign.transform * plaque.position
+		check(Vector2(center.x, center.z).is_equal_approx(headers[index - 1]), "Under header %d" % index)
 		check(is_zero_approx(plaque.position.x) and is_zero_approx(plaque.position.y) and
 			sign.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER and sign.vertical_alignment == VERTICAL_ALIGNMENT_CENTER,
 			"Center the inscription on the plaque")

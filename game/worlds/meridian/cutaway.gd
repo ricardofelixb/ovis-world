@@ -4,7 +4,7 @@ const Atmosphere = preload("atmosphere.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 # Studio batches by material, not height: Lamps includes the pendant bars,
 # GalleryWalnut the full-height ribs, and Panorama even the oculus glazing.
-const SHELL := ["Coffers", "Beams", "Reveals", "Oculus", "Armillary", "Lamps",
+const SHELL := ["Coffers", "Beams", "Reveals", "Oculus", "Armillary", "Lamps", "Bulbs",
 	"Rear", "Cab", "Drives", "PortDoor", "StarboardDoor", "Niche", "Type", "Curtainwall",
 	"Panorama", "Pause", "GalleryLow", "GalleryDrawn", "GalleryWalnut", "GalleryPale"]
 const ROOMS := ["Reading room", "Studio", "Gallery"]
@@ -28,6 +28,7 @@ func _init(binder: Binder) -> void:
 	_view.volumetric_fog_enabled = false
 	_view.background_mode = Environment.BG_COLOR
 	_view.background_color = Color("101c20")
+	_collect(_sky)
 	for part: String in SHELL:
 		_collect(world.get_node("Studio/" + part))
 	for part: String in ["District", "rack", "lift_panel", "room_sign_1", "room_sign_2", "room_sign_3"]:

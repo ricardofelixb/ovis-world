@@ -9,24 +9,35 @@ const Picker = preload("res://core/arrival/floor_picker.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
 const Priority = Board.Team.Priority
 const DESK_BOX := AABB(Vector3(-1.1, 0, -0.85), Vector3(2.2, 1.55, 1.7))
-const CARD := Vector2(156, 60)
-const SPACE := 16
+# The closest room centers are about 410 layout pixels apart.
+const CARD := Vector2(194, 50)
+const SPACE := 10
+const TEXT_X := 18
+const LABEL_PX := 13
+const STATUS_PX := 11
 const ROOM := Binder.Seating.ROOM
 
 class Mark:
 	var desk: Node3D
 	var number: int
+	var key: String
 	var rect: Rect2
 	var pin: Vector2
 	var front: bool
+	var column: int
 	var hire: bool
+	var pane_name: String
 	var label: String
 	var status: String
 	var priority := Priority.AWAY
 
 	func clickable() -> bool:
-		return hire or not label.is_empty()
+		return hire or not pane_name.is_empty()
 
+var on_strip := false:
+	set(value):
+		on_strip = value
+		queue_redraw()
 var hover := 0:
 	set(value):
 		if hover != value:
@@ -34,6 +45,8 @@ var hover := 0:
 			queue_redraw()
 var _camera: Camera3D
 var _marks: Array[Mark] = []
+var _choices: Array[int] = []
+var _floor := 0
 var _headers: Array[Vector2] = []
 var _rooms: PackedStringArray
 var _projects: PackedStringArray
@@ -44,7 +57,11 @@ var _urgent := UiTheme.box(UiTheme.BRASS, UiTheme.IVORY)
 @onready var _session := get_node("/root/Session") as SessionState
 
 
-func populate(binder: Binder, camera: Camera3D, rooms: PackedStringArray) -> void:
+func populate(binder: Binder, camera: Camera3D, rooms: PackedStringArray, middle_z: float) -> void:
+	var previous := _marks[hover - 1].key if hover else ""
+	if _floor != binder.current_floor:
+		hover = 0
+	_floor = binder.current_floor
 	_camera = camera
 	_rooms = rooms
 	if not rooms.is_empty():
@@ -55,13 +72,15 @@ func populate(binder: Binder, camera: Camera3D, rooms: PackedStringArray) -> voi
 		var mark := Mark.new()
 		mark.desk = station.desk if station.desk else station.slot
 		mark.number = _marks.size() + 1
+		mark.key = station.key
+		mark.front = mark.desk.global_position.z > middle_z
 		_marks.append(mark)
 		if station.key.is_empty():
 			mark.hire = not binder.vacancy(binder.current_floor, mark.number).is_empty()
 			continue
 		var lead: Dictionary = agents.get(station.key, {})
 		var team := Board.Team.new(lead, binder.seating.helpers(station.key), agents)
-		mark.label = Picker.fit_name(Board.agent_label(lead, binder.stale), CARD.x - 42, 18)
+		mark.pane_name = Board.agent_label(lead, binder.stale)
 		mark.priority = Priority.AWAY if binder.stale else team.priority
 		mark.status = "STALE" if binder.stale else team.status
 		if mark.priority == Priority.INPUT:
@@ -70,10 +89,71 @@ func populate(binder: Binder, camera: Camera3D, rooms: PackedStringArray) -> voi
 			if team.working:
 				mark.status = "WORKING"
 			mark.status += "  +%d" % team.total
-		mark.status = Picker.fit_name(mark.status, CARD.x - 42, 13)
+		mark.status = Picker.fit_name(mark.status, CARD.x - TEXT_X - 6, STATUS_PX)
+
+	_order_desks()
+	if hover not in _choices or _marks[hover - 1].key != previous:
+		var seat := binder.seating.location(_session.desk_agent_key)
+		hover = seat.y if seat.x == _floor and seat.y in _choices else _preferred()
+
+
+# Use the settled view's axes even before the camera has flown overhead.
+func _order_desks() -> void:
+	var ordered: Array[Mark] = _marks.duplicate()
+	ordered.sort_custom(func(a: Mark, b: Mark) -> bool:
+		if a.front != b.front:
+			return not a.front
+		return a.desk.global_position.x < b.desk.global_position.x)
+	_choices.clear()
+	var columns: Array[int] = [0, 0]
+	for mark in ordered:
+		var rail := int(mark.front)
+		mark.column = columns[rail]
+		columns[rail] += 1
+		if mark.clickable():
+			_choices.append(mark.number)
+
+
+func _preferred() -> int:
+	var occupied := 0
+	for number in _choices:
+		var mark := _marks[number - 1]
+		if mark.priority == Priority.INPUT:
+			return number
+		if not occupied and not mark.hire:
+			occupied = number
+	if occupied or _choices.is_empty():
+		return occupied
+	return _choices[0]
+
+
+func cycle(step: int) -> void:
+	var index := _choices.find(hover)
+	if on_strip:
+		index = -1 if step > 0 else 0
+	hover = _choices[posmod(index + step, _choices.size())]
+
+
+func neighbor(direction: Vector2i) -> int:
+	var current := _marks[hover - 1]
+	var best := 0
+	var nearest := INF
+	for number in _choices:
+		var other := _marks[number - 1]
+		var dx := other.column - current.column
+		var dy := int(other.front) - int(current.front)
+		if direction.x * dx + direction.y * dy <= 0:
+			continue
+		# Prefer the current rail to even the closest diagonal.
+		var distance := absi(dx) + absi(dy) * _marks.size()
+		if distance < nearest:
+			best = number
+			nearest = distance
+	return best
 
 
 func place(bounds: AABB, zoom: float) -> void:
+	var resized := _zoom != zoom
 	_zoom = zoom
 	_headers.clear()
 	var back := _camera.unproject_position(Vector3(0, 0, bounds.position.z)).y - 10 * zoom
@@ -93,10 +173,12 @@ func place(bounds: AABB, zoom: float) -> void:
 				_headers.append(Vector2(_camera.unproject_position(center).x, back - (CARD.y + 28) * zoom))
 			var middle := _headers[-1].x
 			x = middle + signf(at.x - middle) * (CARD.x + SPACE) * zoom / 2
-		mark.front = point.z > bounds.get_center().z
 		var y := front if mark.front else back - CARD.y * zoom
 		mark.rect = Rect2(Vector2(x - CARD.x * zoom / 2, y).round(), (CARD * zoom).round())
 		mark.pin = at + Vector2.DOWN * (1 if mark.front else -1) * 45 * zoom
+		# Match the rounded font size used by draw_string, especially at 720p.
+		if not mark.pane_name.is_empty() and (resized or mark.label.is_empty()):
+			mark.label = Picker.fit_name(mark.pane_name, mark.rect.size.x - roundi((TEXT_X + 6) * zoom), roundi(LABEL_PX * zoom))
 	queue_redraw()
 
 
@@ -133,7 +215,7 @@ func _draw() -> void:
 
 
 func _draw_mark(mark: Mark, pulse: float) -> void:
-	var active := mark.number == hover
+	var active := not on_strip and mark.number == hover
 	var urgent := mark.priority == Priority.INPUT
 	var rect := mark.rect
 	var start := Vector2(rect.get_center().x, rect.position.y if mark.front else rect.end.y)
@@ -155,14 +237,14 @@ func _draw_mark(mark: Mark, pulse: float) -> void:
 		draw_rect(rect.grow((3 + 3 * pulse) * _zoom), Color(UiTheme.BRASS, 0.75 - 0.55 * pulse), false, 2 * _zoom)
 	draw_style_box(_focus if active else _urgent if urgent else _card, rect)
 	if mark.label.is_empty():
-		_center(rect.get_center() + Vector2.DOWN * 6 * _zoom, "+  Hire" if mark.hire else "Vacant", 17, ink)
+		_center(rect.get_center() + Vector2.DOWN * 6 * _zoom, "+  Hire" if mark.hire else "Vacant", 15, ink)
 		return
 	var cue: Color = {Priority.ACTIVE: Board.MINT, Priority.REST: UiTheme.IVORY,
 		Priority.AWAY: UiTheme.MUTED}.get(mark.priority, UiTheme.BRASS if active else UiTheme.INK)
-	var dot := rect.position + Vector2(18, 20) * _zoom
-	draw_circle(dot, 5 * _zoom, cue, true, -1, true)
-	_text(rect.position + Vector2(32, 26) * _zoom, mark.label, 18, UiTheme.INK if urgent and not active else UiTheme.IVORY)
-	_text(rect.position + Vector2(32, 46) * _zoom, mark.status, 13, cue)
+	var dot := rect.position + Vector2(9, 16) * _zoom
+	draw_circle(dot, 3.5 * _zoom, cue, true, -1, true)
+	_text(rect.position + Vector2(TEXT_X, 21) * _zoom, mark.label, LABEL_PX, UiTheme.INK if urgent and not active else UiTheme.IVORY)
+	_text(rect.position + Vector2(TEXT_X, 38) * _zoom, mark.status, STATUS_PX, cue)
 
 
 func _center(at: Vector2, text: String, px: int, color: Color) -> void:
