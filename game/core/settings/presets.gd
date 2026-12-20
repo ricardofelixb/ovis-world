@@ -124,6 +124,8 @@ static func _resize_ultra(view: Viewport) -> void:
 static func apply_sampling(view: Viewport, value: String) -> void:
 	var resize := _resize_ultra.bind(view)
 	if value == "ultra":
+		# Godot reconfigures on each setter. Leave FSR before going above 1x.
+		view.scaling_3d_mode = ROWS.ultra.mode
 		view.use_taa = false
 		if not view.size_changed.is_connected(resize):
 			view.size_changed.connect(resize)
@@ -160,8 +162,9 @@ func apply(view: Viewport, room: Environment) -> void:
 	var fog_filter: bool = row.fog_filter
 	RenderingServer.environment_set_volumetric_fog_volume_size(fog_size, fog_depth)
 	RenderingServer.environment_set_volumetric_fog_filter_active(fog_filter)
-	_apply_scaling_mode(view)
 	apply_sampling(view, preset)
+	# Restore the lower scale before switching back to Low's FSR.
+	_apply_scaling_mode(view)
 	view.mesh_lod_threshold = row.lod_threshold
 	var aniso: Viewport.AnisotropicFiltering = row.aniso
 	view.anisotropic_filtering_level = aniso
