@@ -27,7 +27,7 @@ const MAX_LINES := 5
 static var _ansi := RegEx.create_from_string(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 static var _ws := RegEx.create_from_string(r"[\s\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+")
 # Only shell prefixes get a prompt. Tool labels are fixed, never arguments.
-static var _tool := RegEx.create_from_string(r"^(?:Read file|Edit file|Search files|Web search|1 tool call|(?:[2-9]|[1-9][0-9]{1,3}) tool calls)\z")
+static var _tool := RegEx.create_from_string(r"^(?:Read file|Edit file|Search files|Web search|1 tool call|1 command|(?:[2-9]|[1-9][0-9]{1,3}) (?:tool calls|commands))\z")
 static var _command := RegEx.create_from_string(r"^(?:git (?:diff|status|log|show|add|commit|fetch|pull|push|branch|switch|checkout|merge|rebase)|(?:bun|npm|pnpm|yarn) (?:test|install|build)|cargo (?:build|test|check|fmt)|go (?:build|test)|pytest|rg|ls|make|godot)\z")
 static var _mono: Font
 static var _sans: Font

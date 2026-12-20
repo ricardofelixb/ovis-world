@@ -92,8 +92,10 @@ function visibleCodex(value: string, working: boolean) {
   const lines = value.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n").map(line => line.trimEnd());
   if (lines.length > 120 || lines.some(line => line.includes("\r"))) return;
   const composer = lines.findLastIndex(line => /^›(?: |$)/.test(line));
+  // A status line, or a model line and a shortcuts line. Never read.
   const footer = lines.slice(composer + 1).filter(Boolean);
-  if (composer < 3 || lines[composer - 1] || footer.length !== 1 || !/^  \S/.test(footer[0]!)) return;
+  if (composer < 3 || lines[composer - 1] || footer.length < 1 || footer.length > 2 ||
+      footer.some(line => !/^  [^\s•›▸└│├]/.test(line))) return;
   const body = lines.slice(0, composer);
   const prompt = body.findLastIndex(line => /^›(?: |$)/.test(line));
   if (prompt < 0 || !/^› \S/.test(body[prompt]!)) return;
@@ -105,26 +107,50 @@ function visibleCodex(value: string, working: boolean) {
     const line = body[i++]!;
     if (!line) continue;
     if (progress) return;
-    if (/^• Working \([^)]+\)$/.test(line)) {
+    // Trailing status segments after the parenthesis are never read.
+    if (/^• Working \([^)]+\)(?: |$)/.test(line)) {
       progress = true;
       if (body[i]?.startsWith("  └ ")) i++;
       continue;
     }
-    const group = /^    ▸ ([1-9]\d{0,3}) tool calls? · (Ran|Running) (.+)$/.exec(line);
-    if (group) {
-      const count = Number(group[1]);
-      command = commandPrefix(group[3]) || `${count} tool call${count === 1 ? "" : "s"}`;
+    // The idle divider between a turn's work and its final answer.
+    if (/^▸ Worked for (?:\d+h )?(?:\d+m )?\d+s(?: • .+)?$/.test(line)) continue;
+    const activity = groupLabel(line);
+    if (activity === undefined) return;
+    if (activity) {
+      command = activity;
       continue;
     }
-    if (!/^• \S/.test(line)) return;
+    if (!/^• \S/.test(line) || /^• (?:Ran|Running|Explored|Exploring|Edited|Editing|Searched|Searching|Called|Calling|Waited|Waiting|Thinking|Thought|Worked|Working|Error|Failed)\b/i.test(line)) return;
     const message = [line.slice(2)];
     while (/^  \S/.test(body[i] ?? "")) {
       if (/^  [└│├▸•›]/.test(body[i]!)) return;
       message.push(body[i++]!.slice(2));
     }
+    // Later paragraphs of the same answer are skipped, never shown.
+    for (let next = i; body[next] === "" || /^  \S/.test(body[next] ?? ""); next++) {
+      if (body[next] && !/^  [└│├▸•›]/.test(body[next]!)) i = next + 1;
+      else if (body[next]) return;
+    }
     text = prose(message.join("\n")) || text;
   }
   if (working === progress) return { text, command };
+}
+
+// "" for a line that isn't a tool group, undefined for a malformed one.
+function groupLabel(line: string) {
+  if (!line.startsWith("    ▸ ")) return "";
+  const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+  const group = /^    ▸ (\d+) tool calls? · (?:Ran|Running) (.+)$/.exec(line);
+  if (group) return valid(group[1]) ? commandPrefix(group[2]) || plural(Number(group[1]), "tool call") : undefined;
+  const commands = /^    ▸ Ran (\d+) commands?$/.exec(line);
+  if (commands) return valid(commands[1]) ? plural(Number(commands[1]), "command") : undefined;
+  const one = /^    ▸ (?:Ran|Running) (\S.*)$/.exec(line);
+  if (one && !/^\d/.test(one[1]!)) return commandPrefix(one[1]) || "1 tool call";
+}
+
+function valid(count: string | undefined) {
+  return /^[1-9]\d{0,3}$/.test(count ?? "");
 }
 
 export function deskPreviews(config: HttpTransportOptions, send: Send, owner: AbortSignal, world: () => WorldModel) {
