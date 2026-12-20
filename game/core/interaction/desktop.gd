@@ -69,7 +69,12 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 		_desk_focus.setup(walk.eye, room.get_node("WorldEnvironment") as WorldEnvironment)
 	walk.arrived.connect(_arrived)
 	add_child(_fade)
-	_fade.covered.connect(_visit)
+	_fade.covered.connect(func() -> void:
+		_desk_focus.clear()
+		_visit()
+		# visit() finishes the seat camera under cover. Match it before reveal.
+		if walk.seated:
+			_update_focus(walk.SIT_SECONDS, null, true))
 	add_child(_ride)
 	_card.visibility_changed.connect(_ride.hide)
 	_arrival = WorldContract.find_anchor(room, "arrival")
@@ -541,6 +546,8 @@ func _look(amount: Vector2) -> void:
 
 func _cancel() -> void:
 	_ride.hide()
+	if _fade.visible:
+		_desk_focus.clear()
 	_fade.hide()
 	_jump_key = ""
 	_jump_stamp = []
@@ -751,11 +758,11 @@ func _roaming() -> bool:
 	return _live_view() and walk.standing and not pointer.active
 
 
-func _update_focus(delta: float, target: Target) -> void:
-	if _session.graphics.preset != "ultra" or _session.reduced_motion or _fade.visible or not _live_view():
+func _update_focus(delta: float, target: Target, covered := false) -> void:
+	if _session.graphics.preset != "ultra" or _session.reduced_motion or not _live_view() or not _desk_focus.sync_camera():
 		_desk_focus.clear()
 		return
-	if delta <= 0:
+	if delta <= 0 or (_fade.visible and not covered):
 		return
 	if walk.seated:
 		target = _people.get(_session.desk_agent_key)

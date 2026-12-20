@@ -71,12 +71,15 @@ func across_desk(pointer: Pointer, ray: Vector3, hit: Target) -> Target:
 	return _focused if pointer.unobstructed(_eye.global_position, ray, desk.to_global(contact), hit) else hit
 
 
-func advance(delta: float, target: Target, seated: bool) -> void:
+func sync_camera() -> bool:
 	if not _eye or not _eye.current or (_eye.attributes and _eye.attributes != _lens):
-		clear()
-		return
-	# Camera overrides replace exposure too, even during dwell.
+		return false
+	# Camera overrides replace exposure too, even during dwell and travel.
 	_lens.exposure_multiplier = _room.exposure_multiplier
+	return true
+
+
+func advance(delta: float, target: Target, seated: bool) -> void:
 	var desk := target.desk if target else null
 	var goal := 0.0
 	if desk:
