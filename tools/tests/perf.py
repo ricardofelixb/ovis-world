@@ -3,6 +3,7 @@ import json
 import math
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,32 @@ class HeadlessWayland(unittest.TestCase):
     def run_helper(self, script):
         return subprocess.run(['tools/headless-wayland.sh', sys.executable, '-c', script],
                               env=self.env, text=True, capture_output=True, timeout=10)
+
+    def assert_desktop_unchanged(self):
+        run = self.run_helper('import os; print(os.environ["XDG_RUNTIME_DIR"], os.environ["WAYLAND_DISPLAY"])')
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout.strip(), '/desktop host')
+        self.assertEqual(list(self.root.glob('tmp.*')), [])
+        return run.stderr
+
+    def test_disabled_skips_sway(self):
+        self.env['OVIS_HEADLESS_WAYLAND'] = '0'
+        sway = self.root / 'sway'
+        sway.write_text('#!/bin/sh\ntouch "$TMPDIR/started"\n')
+        sway.chmod(0o755)
+        self.assertEqual(self.assert_desktop_unchanged(), '')
+        self.assertFalse((self.root / 'started').exists())
+
+    def test_missing_sway_uses_desktop(self):
+        (self.root / 'bash').symlink_to(shutil.which('bash'))
+        self.env['PATH'] = str(self.root)
+        self.assertEqual(self.assert_desktop_unchanged(), '')
+
+    def test_failed_startup_warns_and_uses_desktop(self):
+        sway = self.root / 'sway'
+        sway.write_text('#!/bin/sh\ntouch "$XDG_RUNTIME_DIR/wayland-1.lock"\nexit 1\n')
+        sway.chmod(0o755)
+        self.assertIn('sway', self.assert_desktop_unchanged())
 
     def test_private_display_and_cleanup_on_child_failure(self):
         sway = self.root / 'sway'
