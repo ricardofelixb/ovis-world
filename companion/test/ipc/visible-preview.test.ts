@@ -101,6 +101,31 @@ test.each(["agy", "pi", "claude", "codex"])("unbound %s reads identified SDK his
   } finally { await f.close(); }
 });
 
+test.each([
+  ["run_command", { CommandLine: "git diff -- private" }, "git diff"],
+  ["read_file", { Path: "private" }, "Read file"],
+  ["read_file", { AbsolutePath: "private" }, "Read file"],
+  ["search_web", { Query: "private" }, "Web search"],
+  ["replace_file_content", { TargetFile: "private" }, "Edit file"],
+  ["private_extension", { Query: "private" }, "1 tool call"],
+] as const)("agy shows a previous answer with current %s activity only", async (name, args, command) => {
+  const f = await remote("working", false, "agy");
+  try {
+    const page = native("agy", { kind: "text", text: "The desk is ready.\n\nSee /private/file" },
+      { kind: "tool", name: "Bash", input: "git push" });
+    const turns = [...page.turns, page.turns[0]];
+    f.data.page = { ...page, turns };
+    await f.ask();
+    f.data.page = { ...page, turns: [...turns, { role: "assistant", ts: null, parts: [
+      { kind: "thinking", text: "private" }, { kind: "tool", name, input: JSON.stringify(args), output: "private" },
+      { kind: "tool", name: "Tool output", input: "private", output: "private" }, { kind: "text", text: "Tool output: private" },
+    ] }] };
+    await f.ask();
+    expect(f.frames).toMatchObject([{ text: "The desk is ready.", command: "" }, { text: "The desk is ready.", command }]);
+    expect(JSON.stringify(f.frames)).not.toMatch(/private|history/i);
+  } finally { await f.close(); }
+});
+
 test.each([native("pi"), { ...native("codex"), history_id: undefined }, { ...missing, recovery: "waiting" },
   { ...missing, unavailable: "unreadable" }, { ...missing, turns: [{}] }, { ...missing, history_id: "private" }])(
   "ambiguous SDK pages never authorize unbound Codex reads of the screen %#", async response => {

@@ -58,14 +58,15 @@ test("two nearby leads get only their own latest commentary and allowlisted acti
 });
 
 test.each([
-  { ...page(text("old")), turns: [prompt, assistant(text("old"), tool("git diff")), prompt] },
-  { ...page(text("old")), turns: [prompt, { ...assistant(text("old")), ts: "2025-12-31T23:00:00Z" }] },
+  { ...page(), turns: [assistant(text("unattributed"), tool("git diff"))] },
+  page(text("Tool output: private"), tool("private", "Tool output"), { ...text("private"), phase: "reasoning" }),
+  page(text(`Helpful words ${"for you ".repeat(22)}password: private\n\nPublic.`)),
   page({ kind: "thinking", text: "private" }, { kind: "shell", command: "git diff" }, tool("git diff", "Read")),
-  page(text("Use the password: hunter2"), tool("echo secret; git diff")),
-  page(text("See https://example.org/private"), tool("git private")),
-  page(text("Pushed ghp_1234567890abcdefghijklmnop"), tool("bun test; echo private")),
-  page({ ...text("error"), failed: true }, tool("git diff-private")),
-])("no previous prompt, untrusted role, credentials, or raw tool data %#", async response => {
+  page(text("Use the password: hunter2")),
+  page(text("See https://example.org/private")),
+  page(text("Pushed ghp_1234567890abcdefghijklmnop")),
+  page({ ...text("error"), failed: true }),
+])("no untrusted role, credentials, or raw tool data %#", async response => {
   const f = await fixture(() => response);
   try {
     await f.ask("a");
@@ -93,11 +94,25 @@ test.each([
 });
 
 test.each([
-  { source: "codex-transcript", turns: [prompt, assistant(text("Old"), tool("git log")), prompt, assistant(text("secret"))] },
-  { source: "codex-transcript", turns: [prompt, { ...assistant(text("Old")), ts: null }, assistant(text("secret"))] },
+  [[prompt], "Old", ""],
+  [[prompt, assistant(text("secret"))], "Old", ""],
+  [[prompt, { ...assistant(tool("git diff -- private")), ts: null }], "Old", "git diff"],
+  [[prompt, { ...assistant(text("Here is the fix.\nIt works.\n\nDetails at /private/path")), ts: null }], "Here is the fix. It works.", ""],
+  [[prompt, assistant(tool("git diff-private"), tool("bun test; echo private"), tool("git private"), tool("echo private"))], "Old", "4 tool calls"],
+  [[], "Old", ""],
+] as const)("a new turn replaces only the fields it supplies %#", async (tail, reply, command) => {
+  const f = await fixture(() => ({ source: "codex-transcript", turns: [prompt,
+    { ...assistant(text("Old"), tool("git log")), ts: "2025-12-31T23:00:00Z" }, ...tail] }));
+  try {
+    await f.ask("a");
+    expect(f.frames).toMatchObject([{ text: reply, command }]);
+  } finally { await f.close(); }
+});
+
+test.each([
   page(text("Error: private failure"), { ...tool("git diff"), error: true }),
   page(text("password:\nprivate\nhttps://example.org")),
-])("filtered native activity cannot reveal earlier prompts or failed parts %#", async response => {
+])("filtered native activity cannot reveal credentials or failed parts %#", async response => {
   const f = await fixture(() => response);
   try {
     await f.ask("a");
