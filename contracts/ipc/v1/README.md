@@ -34,6 +34,10 @@ After explicit operator confirmation, send `agent.dismiss` naming a fresh `id`, 
 
 Match `agent.dismiss.result` by `id`. `closed` confirms the pane closed and immediately removes the matching `(agent_key, machine_id, pane_id, terminal_id)` from the world model without an away ghost. `denied` means permission or request rejection, `unavailable` means the occupant changed, is no longer live, is a helper or the companion is busy, `failed` means the host rejected the close, and `unknown` or link loss means the close could not be confirmed. Check Ovis before acting again. Never retry or replay.
 
+## Desk preview
+
+While walking, send `desk.preview.read` with a fresh `id` (same ID rules as dismiss) and a lead's `agent_key` for at most two nearby visible desks, each at most every 3 s. Match `desk.preview` by `id` and `agent_key`, and drop it if the occupant, terminal, turn, floor or link changed since the read. `text` is at most 160 characters of the lead's latest assistant update in its current turn, a blocked message or the current plan step. `command` is empty or a program and subcommand from a fixed allowlist, such as `git diff` or `bun test`, never its arguments. Both may be empty. The companion reads one prompt of history per request, at most two at a time, and never attaches, focuses, sends seen receipts or stores the preview.
+
 ## Focused terminal
 
 `focus.set` starts observation. A deliberate sit sends one `terminal.begin` for the focused `agent_key`. Only a ready `terminal.state` grants a fresh `input_id`. Never persist that ID or reuse it after loss, a switch or reconnect. `terminal.end` releases input without blurring. `focus.set` with null detaches. In either mode `terminal.scroll.lines` is positive for older history, negative for newer and zero for bottom.

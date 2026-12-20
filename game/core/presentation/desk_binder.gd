@@ -12,6 +12,12 @@ const Idle = preload("res://worlds/meridian/desk/idle_screen.gd")
 const Pendant = preload("res://worlds/meridian/pendant.gd")
 const HERO = preload("res://worlds/meridian/desk/hero_desk.tscn")
 const ROOM_COUNT := Seating.DESKS / Seating.ROOM
+## Read the latest update for at most this many visible lead desks this close.
+const PREVIEW_DESKS := 2
+const PREVIEW_RANGE := 5.0
+const PREVIEW_EVERY := 3000
+## Drop an update the desk has not refreshed, so old work never reads as current.
+const PREVIEW_TTL := 12000
 
 class Hire:
 	var place: Vector2i
@@ -60,6 +66,11 @@ class Station:
 	var team: Team
 	var screen: Idle
 	var key := ""
+	# The occupant and turn a preview belongs to, and the one outstanding read.
+	var token := []
+	var ask := ""
+	var asked := 0
+	var shown := 0
 
 var stations: Array[Station] = []
 var seating := Seating.new()
@@ -77,6 +88,8 @@ var _session: SessionState
 var _hire: Hire
 var _watch: Array = []
 var _signs: Array[Label3D] = []
+var _asks := 0
+var _next_preview := 0
 
 
 func mount(session: SessionState, room: Node3D, path := "user://seating.json") -> void:
@@ -314,9 +327,6 @@ func _refresh() -> void:
 func _update_board() -> void:
 	var now := roundi(Time.get_unix_time_from_system() * 1000)
 	board.update(_session.mirror.agents, _session.mirror.machines, seating, stale, now)
-	for station in stations:
-		if station.screen:
-			station.screen.refresh_age(now)
 	_next_age = Time.get_ticks_msec() + 5000
 
 
@@ -384,12 +394,7 @@ func _labels() -> void:
 func _paint_labels(entry: Floor) -> void:
 	for i in ROOM_COUNT:
 		var title := entry.rooms[i]
-		var project := Board._elide(title, 34, "Vacant")
-		var machine := Board._elide(entry.machine, 24) if title else ""
 		Team.fit_inscription(_signs[i], Board._short(title, 36) if title else "Vacant", .00205, 2.32)
-		var start := i * Seating.ROOM + 1
-		for n in range(start, start + Seating.ROOM):
-			stations[n - 1].screen.display(project, machine, "F%02d / D%02d" % [current_floor, n])
 
 
 func _render() -> void:
@@ -406,20 +411,83 @@ func _render() -> void:
 			station.cues.output(0, Color.BLACK)
 		if station.team:
 			var members: Array[Dictionary] = []
-			var active := 0
 			for helper in seating.helpers(station.key):
-				var member: Dictionary = agents[helper]
-				members.append(member)
-				if member.get("attention") == "working" and not member.get("needsYou", false) and not member.get("pendingPrompt", false):
-					active += 1
-			station.screen.show_agent(lead, active, stale, members)
+				members.append(agents[helper])
+			station.screen.show_agent(lead, stale)
+			_check_preview(station, lead)
 			station.team.apply(current_floor, i + 1, lead, members, selected, stale, _session.reduced_motion)
 	changed.emit()
+
+
+# A new occupant, terminal, floor, turn or link drops the update and any read
+# in flight. Values are copied: the mirror edits rows in place.
+func _check_preview(station: Station, lead: Dictionary) -> void:
+	var token := [] if lead.is_empty() or stale else [current_floor, identity(station.key),
+		lead.get("attention"), lead.get("changedAt"), lead.get("freshness")]
+	if token == station.token:
+		return
+	station.token = token
+	station.ask = ""
+	station.asked = 0
+	if station.shown:
+		station.shown = 0
+		station.screen.show_preview("", "")
+
+
+func _previewable(station: Station) -> bool:
+	var lead: Dictionary = _session.mirror.agents.get(station.key, {})
+	var abilities: Dictionary = lead.capabilities if lead.get("capabilities") is Dictionary else {}
+	return station.screen != null and not station.token.is_empty() and station.key != _session.focused_agent_key \
+		and lead.get("freshness") == "live" and not Board._helper(lead) and abilities.get("reply_final") == true
+
+
+# Ask the companion for the nearest visible desks' latest agent update. Reads
+# are passive: no attachment, focus or seen receipt. The overview never asks.
+func _poll_previews(now: int) -> void:
+	for station in stations:
+		if station.shown and now - station.shown > PREVIEW_TTL:
+			station.shown = 0
+			station.screen.show_preview("", "")
+	var camera := get_viewport().get_camera_3d()
+	if not _live_link() or stale or is_instance_valid(range_eye) or not camera:
+		return
+	var nearby: Array[Station] = []
+	var eye := camera.global_position
+	for station in stations:
+		var glass: Node3D = station.desk.get_node_or_null("monitor_surface") as Node3D if station.desk else null
+		if not glass or not _previewable(station) or eye.distance_to(glass.global_position) > PREVIEW_RANGE \
+				or not camera.is_position_in_frustum(glass.global_position) \
+				or glass.global_basis.z.dot(eye - glass.global_position) <= 0:
+			continue
+		nearby.append(station)
+	nearby.sort_custom(func(a: Station, b: Station) -> bool:
+		return eye.distance_squared_to(a.desk.global_position) < eye.distance_squared_to(b.desk.global_position))
+	for station: Station in nearby.slice(0, PREVIEW_DESKS):
+		if station.asked and now - station.asked < PREVIEW_EVERY:
+			continue
+		_asks += 1
+		station.ask = "desk-%d" % _asks
+		station.asked = now
+		_session.link.send({"v":1, "type":"desk.preview.read", "id":station.ask, "agent_key":station.key})
+
+
+func _preview(frame: Dictionary) -> void:
+	if not _live_link() or stale or not frame.get("id") is String or str(frame.id).is_empty():
+		return
+	for station in stations:
+		if station.ask == frame.id:
+			station.ask = ""
+			if frame.get("agent_key") == station.key and _previewable(station):
+				station.shown = station.asked
+				station.screen.show_preview(frame.get("text", ""), frame.get("command", ""))
+			return
 
 
 func _received(frame: Dictionary) -> void:
 	if frame.type == "link.state":
 		_refresh()
+	elif frame.type == "desk.preview":
+		_preview(frame)
 
 
 func _process(delta: float) -> void:
@@ -433,6 +501,10 @@ func _process(delta: float) -> void:
 			station.cues.advance(delta)
 			if camera:
 				station.cues.gaze(camera.global_position, camera.global_position.distance_to(station.slot.global_position))
+	var tick := Time.get_ticks_msec()
+	if tick >= _next_preview:
+		_next_preview = tick + 250
+		_poll_previews(tick)
 	var key := _session.focused_agent_key
 	if not key.is_empty() and not _in_range(key):
 		_session.depart()

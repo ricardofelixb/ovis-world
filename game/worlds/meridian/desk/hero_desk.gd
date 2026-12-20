@@ -3,7 +3,6 @@ extends Node3D
 
 ## Parent at a desk_slot_* marker. The guest looks down local -Z.
 ## The mascot faces +Z, home row 30 cm ahead.
-const IdleScreen := preload("idle_screen.gd")
 const SessionState = preload("res://core/session.gd")
 const MONITOR_SURFACE := ^"monitor_surface"
 const LAMP := ^"lamp"
@@ -24,6 +23,7 @@ const ULTRA_LOD_SCALE := 2.5
 var _session: SessionState
 var _low := false
 var _ultra := false
+var _reduced := false
 var _close := false
 var _lod_ranges: Dictionary[MeshInstance3D, Vector2] = {}
 
@@ -57,12 +57,9 @@ func _ready() -> void:
 			joinery_gi.queue_free()
 	var address := String(get_parent().name).trim_prefix("desk_slot_")
 	if address.is_valid_int():
-		($Terminal/Idle as IdleScreen).address = address
 		($nameplate/Inscription as Label3D).text = "F O L I O    /    " + address
-	var glass := monitor_surface.material_override as StandardMaterial3D
-	glass.emission_texture = _card.get_texture()
-	# Idle text stays legible at oblique angles; the viewport sets the level (16x on Ultra).
-	glass.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	# The shader filters the unmipmapped card at distance and oblique angles.
+	(monitor_surface.material_override as ShaderMaterial).set_shader_parameter("card", _card.get_texture())
 	monitor_surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_bulb.shadow_caster_mask = 3
 	_bulb.distance_fade_enabled = true
@@ -116,6 +113,7 @@ func _ready() -> void:
 func _apply_graphics(preset: String) -> void:
 	_low = preset == "low"
 	_ultra = preset == "ultra"
+	_reduced = preset in ["low", "medium"]
 	_bulb.distance_fade_begin = 8.0 if _low else 22.0 if _ultra else 12.0
 	_probe.visible = _close and not _low
 	_bulb.shadow_enabled = _close and not _low
@@ -147,10 +145,10 @@ func _process(_delta: float) -> void:
 	_resize_card()
 
 
-# Ultra keeps every idle card at reading resolution. It renders once per
-# change, so the only cost is texture memory.
+# High and Ultra keep every idle card at reading resolution. It renders once
+# per change, so the only cost is texture memory.
 func _resize_card() -> void:
-	var size := _card.size_2d_override if _close or _ultra else _card.size_2d_override / 4
+	var size := _card.size_2d_override if _close or not _reduced else _card.size_2d_override / 4
 	if _card.size == size:
 		return
 	_card.size = size

@@ -14,6 +14,14 @@ Aim and press E to quick-travel with a brief fade, or press Enter or click to wa
 
 `game/core/world_loader.gd` exposes `loader.binder` after `world_ready`. `binder.seating.location(key)` returns the floor and desk. `binder.stations` holds the twelve physical desks reused by `binder.travel(number)`. `binder.desk_for_agent(key)` returns the active desk (shared by a lead and its helpers) or null off-floor. Testbench has one anchor and no HeroDesk. Directory pages use `board.set_directory` and never assign seats. `binder.needs_you_changed` and `board.flipped` describe status changes, not page turns.
 
+## Idle glass
+
+The nameplate and desk cues already show the pane and its state, so idle glass shows only large text on terminal paper, with no border. An alert line (**Approval pending**, **Needs input**, **Failed** or **Finished**) sits above the agent's latest short update. A recognizable recent command such as `$ git diff` or `$ bun test` appears below it. Arguments, user messages, thinking, tool output and anything that looks like a secret never reach the glass. Without an update, a working or blocked lead shows its current plan step. An idle lead shows nothing. Empty, offline and stale desks read **Vacant**, **Away** or **Reconnecting**.
+
+While you walk, the two nearest visible lead desks within 5 m ask the companion for an update every 3 s. A new occupant, terminal, turn, floor or link drops the update and any late reply. An update is dropped after 12 s without a refresh. The overview, a seated watch and disconnected links never ask. Previews come from Ovis session history (one prompt per read). They are never attached, focused, marked seen or saved. Every graphics preset uses this design. High and Ultra render every idle card at 1920×1080. Low and Medium use a quarter-resolution card for distant desks. A shader averages the card's texels at distance and oblique angles, because viewport textures have no mipmaps.
+
+## Watch a terminal
+
 After checking the approach and identity, `Session.focus(key)` watches the selected terminal through the companion. Only that desk's `monitor_surface` displays the live viewport. `Session.focus("")` restores idle glass when the watch ends. `Session.depart()` also clears the seat on exit, loss of range (8 m), reassignment or floor change. A reconnect requires a fresh selection. Never infer activity from grid redraws or send `seen.share` on retries or on returning to the window.
 
 ## Native input

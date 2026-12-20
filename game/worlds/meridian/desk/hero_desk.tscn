@@ -4,18 +4,12 @@
 
 [ext_resource type="PackedScene" path="res://worlds/meridian/desk/folio.scn" id="folio"]
 [ext_resource type="Script" path="res://worlds/meridian/desk/idle_screen.gd" id="card"]
+[ext_resource type="Shader" path="res://worlds/meridian/desk/idle_glass.gdshader" id="glass_shader"]
 [ext_resource type="LightmapGIData" path="res://worlds/meridian/desk/joinery.lmbake" id="bake"]
 
-[sub_resource type="StandardMaterial3D" id="glass"]
+[sub_resource type="ShaderMaterial" id="glass"]
 resource_local_to_scene = true
-albedo_color = Color(0.006, 0.008, 0.009, 1)
-metallic_specular = 0.10
-roughness = 0.43
-clearcoat_enabled = true
-clearcoat = 0.075
-clearcoat_roughness = 0.44
-emission_enabled = true
-emission_energy_multiplier = 1.25
+shader = ExtResource("glass_shader")
 
 [sub_resource type="QuadMesh" id="panel"]
 size = Vector2(0.597, 0.336)

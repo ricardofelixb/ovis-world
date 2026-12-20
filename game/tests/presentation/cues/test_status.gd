@@ -71,11 +71,11 @@ func test_finished_desk_keeps_steady_mint_glow_and_raised_flag_until_seen() -> v
 	var bulb := desk.get_node("lamp/Bulb") as SpotLight3D
 	var done := {"key":"a", "attention":"done", "freshness":"live", "finish":{"pc":"m", "pane":"p", "epoch":"e", "id":1}}
 	cues.apply(done, false, true)
-	screen.show_agent(done, 0, false)
+	screen.show_agent(done, false)
 	check(cues.finished and not cues.raised, "unseen finish marks finished cue, not blocked")
 	check(is_zero_approx(flag.rotation_degrees.z), "unseen finish raises the desk flag")
 	check(bulb.light_color == Color("89e6c4") and bulb.light_energy > 3.0, "steady mint lamp glow on finished desk")
-	check(screen.alert == "FINISHED", "idle monitor shows finished banner while unseen")
+	check(screen.alert == "Finished", "idle monitor shows finished banner while unseen")
 	var sheep := cues.actor as Node3D
 	check(sheep != null, "sheep spawned on desk")
 	if sheep:
@@ -84,7 +84,7 @@ func test_finished_desk_keeps_steady_mint_glow_and_raised_flag_until_seen() -> v
 	check(is_zero_approx(flag.rotation.z), "flag stays upright after one-shot celebration ends")
 	var seen := done.merged({"finishSeen":true}, true)
 	cues.apply(seen, false, true)
-	screen.show_agent(seen, 0, false)
+	screen.show_agent(seen, false)
 	check(not cues.finished and not cues.raised, "seen finish clears finished cue")
 	check(is_equal_approx(flag.rotation_degrees.z, -96.0), "seen finish lowers the desk flag")
 	check(bulb.light_color == Color("ffdeb9") and is_equal_approx(bulb.light_energy, 1.4), "lamp returns to warm idle")

@@ -15,7 +15,7 @@ func test_only_the_close_folio_uses_reading_resolution_and_reflections() -> void
 	(Engine.get_main_loop() as SceneTree).root.add_child(view)
 	var session := _session()
 	var prev_preset := session.graphics.preset
-	session.graphics.select("high")
+	session.graphics.select("medium")
 	session.graphics.apply(view, null)
 	var camera := Camera3D.new()
 	view.add_child(camera)
@@ -45,9 +45,11 @@ func test_only_the_close_folio_uses_reading_resolution_and_reflections() -> void
 	check(pendant_shadows == 1, "Only the reading bay pendant casts shadows")
 	var materials: Dictionary[Material, Node3D] = {}
 	for desk in desks:
-		var glass := (desk.get_node("monitor_surface") as MeshInstance3D).material_override as StandardMaterial3D
+		var glass := (desk.get_node("monitor_surface") as MeshInstance3D).material_override as ShaderMaterial
 		var card := desk.get_node("Terminal") as SubViewport
-		check(glass.emission_texture == card.get_texture(), "Local idle card")
+		check(is_same(glass.get_shader_parameter("card"), card.get_texture()), "Local idle card")
+		check(not materials.has(glass), "Local idle glass")
+		materials[glass] = desk
 		check(card.size_2d_override == Vector2i(1920, 1080) and card.size_2d_override_stretch, "Keep the logical canvas")
 		var cues := 0
 		for piece: MeshInstance3D in desk.find_children("*", "MeshInstance3D", true, false):
@@ -57,7 +59,7 @@ func test_only_the_close_folio_uses_reading_resolution_and_reflections() -> void
 					check(not materials.has(material) or materials[material] == desk, "Local emission: %s" % piece.name)
 					materials[material] = desk
 					cues += 1
-		check(cues >= 3, "Glass, lamp and signal checked")
+		check(cues >= 2, "Lamp and signal checked")
 	for focused in desks:
 		camera.global_transform = (focused.get_node("focus_camera") as Camera3D).global_transform
 		var pixels := 0
@@ -147,7 +149,9 @@ func test_ultra_preset_raises_monitor_resolution_and_distance_fidelity() -> void
 	for desk in desks:
 		desk.call("_process", 0.0)
 	var far_card := far.get_node("Terminal") as SubViewport
-	check(far_card.size == Vector2i(480, 270), "High keeps far idle monitors at quarter size")
+	check(far_card.size == Vector2i(1920, 1080), "High keeps far idle monitors at reading size")
+	check((hero.get_node("GlassProbe") as ReflectionProbe).visible and not (far.get_node("GlassProbe") as ReflectionProbe).visible
+		and not (far.get_node("lamp/Bulb") as SpotLight3D).shadow_enabled, "High keeps reflections and shadows close only")
 	var authored := _folio_ranges(far)
 	check(authored["SM_Joinery"] == Vector2(0.0, 3.5) and authored["SM_Joinery_LOD2"] == Vector2(8.0, 0.0),
 		"High keeps authored Folio LOD ranges")
@@ -162,8 +166,8 @@ func test_ultra_preset_raises_monitor_resolution_and_distance_fidelity() -> void
 		desk.call("_process", 0.0)
 		var card := desk.get_node("Terminal") as SubViewport
 		check(card.size == Vector2i(1920, 1080), "Ultra idle monitor at full size: %s" % desk.get_parent().name)
-		var glass := (desk.get_node("monitor_surface") as MeshInstance3D).material_override as StandardMaterial3D
-		check(glass.texture_filter == BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC, "Anisotropic idle monitor")
+		var glass := (desk.get_node("monitor_surface") as MeshInstance3D).material_override as ShaderMaterial
+		check(glass.shader.code.contains("dFdx"), "Footprint-filtered idle monitor without viewport mipmaps")
 	var ultra := _folio_ranges(far)
 	for key: String in authored:
 		check(ultra[key].is_equal_approx(authored[key] * 2.5), "Ultra scales %s LOD range" % key)
@@ -179,7 +183,12 @@ func test_ultra_preset_raises_monitor_resolution_and_distance_fidelity() -> void
 
 	session.graphics.select("high")
 	session.graphics.apply(view, null)
-	check(far_card.size == Vector2i(480, 270), "Back to High shrinks far idle monitors")
+	check(far_card.size == Vector2i(1920, 1080), "Back to High keeps far idle monitors at reading size")
+	session.graphics.select("medium")
+	session.graphics.apply(view, null)
+	check(far_card.size == Vector2i(480, 270), "Medium shrinks far idle monitors")
+	session.graphics.select("high")
+	session.graphics.apply(view, null)
 	check(_folio_ranges(far) == authored, "Back to High restores authored LOD ranges")
 	check(is_equal_approx(bulb.distance_fade_begin, 12.0), "High desk bulb fade")
 	check(is_equal_approx(fill.distance_fade_begin, 18.0), "High fill light fade")
