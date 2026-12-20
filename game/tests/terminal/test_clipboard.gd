@@ -330,7 +330,7 @@ func test_image_paste_shortcuts_and_results() -> void:
 	desk.screen.toggle()
 	clipboard[0] = "text"
 	_chord(KEY_V)
-	check(_keys().size() == 1 and _keys()[0].text == "text", "Ctrl+Shift+V prefers text")
+	check(_keys().size() == 1 and str(_keys()[0].text) == "text", "Ctrl+Shift+V prefers text")
 	peer.frames.clear()
 	_chord(KEY_V, false, false)
 	var next: int = peer.frames[0].clip_id
@@ -339,7 +339,7 @@ func test_image_paste_shortcuts_and_results() -> void:
 	check(desk.notice.text == "Upload failed", "upload errors reach the desk")
 	desk.clipboard_has_image = func() -> bool: return false
 	_chord(KEY_V, false, false)
-	check(_keys().size() == 1 and _keys()[0].ctrl and _keys()[0].key == "v", "Ctrl+V still reaches the PTY without an image")
+	check(_keys().size() == 1 and bool(_keys()[0].ctrl) and str(_keys()[0].key) == "v", "Ctrl+V still reaches the PTY without an image")
 	session.free()
 
 
@@ -358,12 +358,12 @@ func test_image_paste_rejects_empty_and_large_images_and_cancels_on_blur() -> vo
 	_chord(KEY_V, false, false)
 	var id: int = peer.frames[0].clip_id
 	session.input_focus_changed.emit(false)
-	check(peer.frames.back() == {"v":1, "type":"image.cancel", "clip_id":id}, "blur cancels only the current upload")
+	check(peer.frames[-1] == {"v":1, "type":"image.cancel", "clip_id":id}, "blur cancels only the current upload")
 	peer.received.emit({"type":"image.end", "clip_id":id, "error":"late"})
 	check(not desk.notice.visible, "a late response after blur stays silent")
 	session.input_focus_changed.emit(true)
 	_chord(KEY_V, false, false)
-	check(peer.frames.back().type == "image.paste" and peer.frames.back().id > id, "can paste again after resume")
+	check(str(peer.frames[-1].type) == "image.paste" and int(peer.frames[-1].id) > id, "can paste again after resume")
 	session.free()
 
 
