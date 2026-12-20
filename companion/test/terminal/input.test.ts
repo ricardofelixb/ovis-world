@@ -19,7 +19,9 @@ async function until(done: () => boolean) {
 
 const pane_id = "p1";
 type SetupStep = Parameters<typeof startFakeOvis>[0] extends string | infer S ? S extends { steps: infer T } ? T : never : never;
-async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, silentAttach, fetchImpl, steps, geometry, replay }: {
+async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, silentAttach, fetchImpl, steps, geometry, replay,
+  liveGrid, manualGeometry, terminalMirror }: {
+  liveGrid?: { cols: number; rows: number }; manualGeometry?: boolean; terminalMirror?: boolean;
   confirmed?: boolean; manual?: boolean; runtime?: "hc" | "pty-cli"; manualReceipt?: boolean; silentAttach?: boolean;
   fetchImpl?: typeof fetch; steps?: SetupStep; geometry?: { cols: number; rows: number; fixed?: boolean };
   replay?: Awaited<ReturnType<typeof replayBlocks>>;
@@ -28,12 +30,19 @@ async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, 
   const host = await startFakeOvis({ runtime, steps: steps ?? [
     { at_ms: 0, roster: [first] }, { at_ms: 1, prompt: { pane: pane_id, question: "Allow?" } },
     { at_ms: 2, roster: [{ ...first, conversation: "replacement" }] },
-  ] }, { manualRole: manual, manualReady: manual, manualReceipt, silentAttach, geometry, replay, conversation: () => ({ source: "codex", history_id: "before", turns: [] }) });
+  ] }, { manualRole: manual, manualReady: manual, manualReceipt, silentAttach, manualGeometry, geometry, replay, conversation: () => ({ source: "codex", history_id: "before", turns: [] }) });
   const roster = snapshot([first], 1);
+  if (liveGrid) {
+    roster.panes[0]!.grid = liveGrid;
+    fetchImpl = Object.assign((input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      if (String(input).endsWith("/api/session/passive")) return Promise.resolve(Response.json({ snapshot: roster }));
+      return fetch(input, init);
+    }, { preconnect: fetch.preconnect });
+  }
   const binding = sessionBinding(roster.panes[0]!, roster.herdr_lifetime);
-  const world = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [machine([row({
-    target: binding ? { ...row().target!, binding } : null,
-  })])] }).model;
+  const local = machine([row({ target: binding ? { ...row().target!, binding } : null })]);
+  if (terminalMirror) local.terminalMirror = true;
+  const world = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [local] }).model;
   const agent_key = Object.keys(world.agents)[0]!;
   const states: unknown[] = [], enters: NativeEnter[] = [], pictures: string[] = [];
   const grids: Record<string, unknown>[] = [];
@@ -875,6 +884,12 @@ test("terminal.resize applies pending handshake resize once ready, deduplicates,
   expect(releaseIdx).toBeGreaterThan(-1);
   expect(releaseIdx).toBeLessThan(lastObserveIdx);
   expect(h.log.frames[releaseIdx]).toEqual({ type: "release-size", pane_id });
+
+  // A late reply from the detached driver must not size the passive attachment.
+  h.emit({ type: "pane-geometry", pane_id, cols: 150, rows: 48 });
+  h.emit({ type: "role-ack", mode: "observe" });
+  await until(() => h.log.frames.filter(f => f.type === "attach").length === 3);
+  expect(h.log.frames.findLast(f => f.type === "attach")).toMatchObject({ cols: 120, rows: 36 });
 });
 
 test("terminal.resize resizes helpers, ignores fixed panes and non-drivable machines, and sends release-size on focus loss", async () => {
@@ -976,6 +991,58 @@ test("direct sizing sit holds stale pre-SIGWINCH replay until synchronized live 
   expect((h.grids[0]!.runs as unknown[][][])[0]![0]![1]).toBe("settled 132x42");
 });
 
+const panel = { cols: 262, rows: 72 };
+const defaultPty = { cols: 200, rows: 120 };
+for (const [name, liveGrid] of [["reverted", defaultPty], ["unchanged", panel], ["unknown", undefined]] as const) {
+  test(`cached direct attach without pane-geometry: ${name} host grid`, async () => {
+    await using h = await setup({ silentAttach: true, manualGeometry: true, geometry: liveGrid, liveGrid });
+    const sit = () => { h.begin(); h.resize(panel.cols, panel.rows); };
+    const attaches = () => h.log.frames.filter(f => f.type === "attach");
+    const cached = "\x1b[?2026h\x1b[2J\x1b[Hfirst visit\x1b[?2026l";
+    sit();
+    await until(() => attaches().length === 1);
+    h.emit({ type: "pty-data", pane_id, data: cached });
+    await until(() => !!h.id());
+    h.terminal(h.world, null);
+    await until(() => h.log.frames.some(f => f.type === "detach"));
+    expect(h.log.frames.filter(f => f.type === "release-size" || f.type === "detach").map(f => f.type))
+      .toEqual(["release-size", "detach"]);
+
+    const before = h.pictures.length;
+    h.terminal(h.world, h.agent_key);
+    sit();
+    expect(h.grids[1]).toMatchObject({ ...panel, runs: h.grids[0]!.runs });
+    await until(() => attaches().length === 2);
+    expect(attaches()[1]).toMatchObject(panel);
+    const matching = liveGrid === panel;
+    h.emit({ type: "pty-data", pane_id, data: matching ? cached : "stale 200x120 reflow", paint: true });
+    await until(() => h.log.frames.filter(f => f.type === "pty-ack").length === 2);
+    if (!matching) {
+      await Bun.sleep(60);
+      expect(h.pictures.slice(before)).toEqual(["desk.terminal.grid"]);
+      expect(h.id()).toBeUndefined();
+      h.emit({ type: "pty-data", pane_id, data: "\x1b[?2026h\x1b[2J\x1b[Hsecond visit\x1b[?2026l" });
+    }
+    const start = performance.now();
+    await until(() => !!h.id());
+    expect(performance.now() - start).toBeLessThan(250);
+    expect(h.pictures.slice(before)).toEqual(matching ? ["desk.terminal.grid"] : ["desk.terminal.grid", "desk.terminal.rows"]);
+  });
+}
+
+test("verified mirror keeps its host grid and still accepts a verified insertion", async () => {
+  await using h = await setup({ terminalMirror: true, geometry: { ...defaultPty, fixed: true }, liveGrid: defaultPty });
+  h.begin(); h.resize(panel.cols, panel.rows);
+  await until(() => !!h.id());
+  expect(h.log.frames.find(f => f.type === "attach")).toMatchObject({ ...defaultPty, keep_size: true });
+  expect(h.grids[0]).toMatchObject({ ...defaultPty, fixed: true });
+  expect(await h.insert("still here")).toBeTrue();
+  expect(h.writes()).toMatchObject([{ type: "insert", text: "still here" }]);
+  h.end();
+  await until(() => h.roles().length === 3);
+  expect(h.log.frames.some(f => f.type === "resize" || f.type === "release-size")).toBeFalse();
+});
+
 test("direct sizing sit on a resized-back cached desk holds stale replay behind the cached frame", async () => {
   await using h = await setup({ silentAttach: true, geometry: { cols: 200, rows: 120 } });
   h.begin();
@@ -1011,7 +1078,8 @@ test("direct sizing sit on a resized-back cached desk holds stale replay behind 
 });
 
 test("revisiting a matching-size desk with redundant host pane-geometry skips the 450 ms resize hold", async () => {
-  await using h = await setup({ silentAttach: true, geometry: { cols: 132, rows: 42 } });
+  const geometry = { cols: 132, rows: 42 };
+  await using h = await setup({ silentAttach: true, geometry, liveGrid: geometry });
   h.begin();
   h.resize(132, 42);
   await until(() => h.log.frames.some(f => f.type === "attach" && f.cols === 132 && f.rows === 42));

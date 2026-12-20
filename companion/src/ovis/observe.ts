@@ -6,7 +6,7 @@ import { terminalPool } from "./pool";
 type Size = { cols: number; rows: number };
 interface Peer {
   bind(select: (active: boolean) => void): void;
-  granted(attach: (size: Size, adopt?: boolean) => void, fallback: Size): void;
+  granted(attach: (size: Size, adopt?: boolean, prior?: Size) => void, fallback: Size): void;
   frame(socket: OvisChannel, frame: ServerMessage): void;
   closed(): void;
 }
@@ -20,7 +20,6 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
   peer?: Peer, pool = terminalPool(config)) {
   const link = pool.get(target.machineId);
   const pane_id = target.paneId;
-  let grid = link.grid(pane_id) ?? { cols: 120, rows: 36 };
   let attached: OvisChannel | undefined;
   let pendingSize: Size | undefined;
   let active = false, sized = false, started = false, stopped = false, refit = false;
@@ -45,7 +44,6 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
     const next = pendingSize;
     pendingSize = undefined;
     clearTimeout(timer);
-    grid = next;
     link.setGrid(pane_id, next);
     screen.geometry(next.cols, next.rows, false, refit);
     refit = false;
@@ -78,7 +76,6 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
       if (stopped) return;
       peer?.closed();
       detach();
-      grid = { cols: 120, rows: 36 };
       active = false;
       started = true;
       screen.clear(message);
@@ -88,20 +85,19 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
       try {
         if (frame.type === "error") return link.fail();
         if (frame.type === "terminals-lost") return stop("Terminal closed");
-        if (frame.type === "snapshot") grid = frame.snapshot.panes.find(p => p.pane_id === pane_id)?.grid ?? grid;
         if (frame.type === "role-ack") {
           if (!started || attached) return;
-          function attach(size: Size, adopt = false) {
-            const prior = link.grid(pane_id);
+          function attach(size: Size, adopt = false, prior = link.grid(pane_id)) {
             refit = Boolean(adopt && (!prior || prior.cols !== size.cols || prior.rows !== size.rows));
             pendingSize = adopt ? { cols: size.cols, rows: size.rows } : undefined;
             attached = socket;
             timer = setTimeout(link.fail, 8000);
             if (!socket.send({ type: "attach", pane_id, ...size, flow_control: "ack", compress: TERMINAL_ZSTD })) link.fail();
           }
-          if (active && frame.mode === "interact") peer?.granted(attach, link.grid(pane_id) ?? grid);
+          const { cols, rows } = link.grid(pane_id) ?? { cols: 120, rows: 36 };
+          if (active && frame.mode === "interact") peer?.granted(attach, { cols, rows });
           else if (active) peer?.frame(socket, frame);
-          else attach({ cols: grid.cols, rows: grid.rows });
+          else attach({ cols, rows });
           return;
         }
         if (!("pane_id" in frame)) return peer?.frame(socket, frame);
@@ -114,8 +110,6 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
             pendingSize = undefined;
             refit = false;
             clearTimeout(timer);
-            grid = { cols: frame.cols, rows: frame.rows };
-            link.setGrid(pane_id, grid);
             screen.geometry(frame.cols, frame.rows, frame.fixed, hold);
             sized = true;
             break;

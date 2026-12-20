@@ -19,7 +19,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
   paneImage?: (machine: string, request: Request) => Response | Promise<Response>;
   detachedWatch?: boolean; requireToken?: boolean; finishes?: unknown[]; manualRole?: boolean; manualReady?: boolean; manualReceipt?: boolean;
   replay?: ConstructorParameters<typeof Terminal>[4];
-  silentAttach?: boolean; geometry?: { cols: number; rows: number; fixed?: boolean };
+  silentAttach?: boolean; manualGeometry?: boolean; geometry?: { cols: number; rows: number; fixed?: boolean };
   trace?: (socket: string, frame: ClientMessage | ServerMessage) => void;
   transcript?: string; offline?: () => boolean;
   role?: () => "drive" | "watch"; machines?: () => MachineRoster;
@@ -228,6 +228,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
         ws.data.terminal = new Terminal(frame => {
           if (frame.type === "role-ack" && options.manualRole) return;
           if (frame.type === "input-ready" && options.manualReady) return;
+          if (frame.type === "pane-geometry" && options.manualGeometry) return;
           if ((frame.type === "input-result" || frame.type === "insert-result") && options.manualReceipt) return;
           send(ws, frame);
         }, () => ws.close(4008, "slow consumer"), options.silentAttach, options.geometry, options.replay);

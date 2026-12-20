@@ -10,6 +10,7 @@ import { canDrive } from "./send";
 // Receipts carry no attachment id. Number them per process, so a late receipt
 // from a left sit on the pooled socket never matches a fresh write.
 let next = 0;
+type Size = { cols: number; rows: number };
 type Write = Extract<ClientMessage, { type: "input" | "keys" }> | Omit<Extract<ClientMessage, { type: "insert" }>, "id">;
 
 // Shares the observer's attachment. Neither a reconnect nor an unsolicited role or
@@ -22,10 +23,10 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
   const session = pc.sessions.get(pane_id);
   let socket: OvisChannel | undefined;
   let features = new Set<ServerFeature>();
-  let grid: { cols: number; rows: number } | undefined;
+  let grid: Size | undefined;
   let fixed = mirror, resized = false;
-  let pendingResize: { cols: number; rows: number } | undefined;
-  let sentResize: { cols: number; rows: number } | undefined;
+  let pendingResize: Size | undefined;
+  let sentResize: Size | undefined;
   let painted = false, seated = false;
   screen.onFirstGrid = () => { painted = true; grant(); };
   let select: (active: boolean) => void;
@@ -34,7 +35,7 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
   let owner: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let id: string | undefined, occupant: string | undefined;
-  let verified: string | undefined;
+  let verified: Awaited<ReturnType<typeof verify>>;
   let checking = false, dirty = false;
   const pending = new Map<number, { insert: boolean; finish(ok: boolean): void }>();
   let draft: ReturnType<typeof draftEvidence> | null | undefined;
@@ -77,18 +78,19 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     lose();
   }
   const supportsInput = () => features.has("input-ready") && features.has("input-receipt");
-  function granted(attach: (size: { cols: number; rows: number; keep_size?: boolean }, adopt?: boolean) => void,
-    fallback: { cols: number; rows: number }) {
+  function granted(attach: (size: Size & { keep_size?: boolean }, adopt?: boolean, prior?: Size) => void, fallback: Size) {
     if (!owner || phase !== "request") return;
     attachVerified = () => {
       if (checking || dirty || !verified || !supportsInput()) return;
       attachVerified = undefined;
       phase = "attach";
-      occupant = verified;
-      const size = pendingResize;
+      occupant = verified.key;
+      const size = fixed ? undefined : pendingResize;
       pendingResize = undefined;
-      resized = !!size && !fixed;
-      attach(resized && size ? size : { cols: fallback.cols, rows: fallback.rows, keep_size: true }, resized && !!size);
+      resized = !!size;
+      if (size) return attach(size, true, verified.grid);
+      const { cols, rows } = verified.grid ?? fallback;
+      attach({ cols, rows, keep_size: true });
     };
     attachVerified();
   }
@@ -120,7 +122,7 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
       return;
     }
     if (dictate && (prompt?.prompt !== null || prompt.restored || row.status === "blocked" || pane.agent_status === "blocked")) return;
-    return paneSessionKey(pane);
+    return { key: paneSessionKey(pane), grid: pane.grid };
   }
   function applyResize(cols: number, rows: number) {
     if (phase !== "ready" || fixed || !owner) return;
@@ -135,7 +137,7 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     if (!owner || phase !== "check" || checking || dirty || !verified || !painted) return;
     clearTimeout(timer);
     phase = "ready";
-    occupant = verified;
+    occupant = verified.key;
     id = crypto.randomUUID();
     state(id, "");
     if (pendingResize) {
