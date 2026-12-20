@@ -18,11 +18,22 @@ export async function desktop(mode: string, url: string | null, timeout: number,
       const data = process.env.XDG_DATA_HOME || `${process.env.HOME}/.local/share`;
       await symlink(`${data}/ovis-world/local-stt`, `${dir}/ovis-world/local-stt`);
     }
-    const display = ["bench", "soak", "scratch"].includes(mode) || env.SYNTHETIC_SHOTS ? ["--display-driver", "x11", "--position", "5000,5000", "--resolution", "2x2", "--disable-vsync"] : ["--headless"];
+    const childEnv = { ...process.env, ...env };
+    const display: string[] = [];
+    if (["bench", "soak", "scratch"].includes(mode) || env.SYNTHETIC_SHOTS) {
+      if (process.platform === "linux") {
+        const driver = childEnv.OVIS_DISPLAY_DRIVER || (childEnv.WAYLAND_DISPLAY ? "wayland" : "x11");
+        display.push("--display-driver", driver);
+        if (driver === "x11") display.push("--position", "5000,5000");
+      }
+      display.push("--resolution", "2x2", "--disable-vsync");
+    } else {
+      display.push("--headless");
+    }
     const script = ["observe", "soak"].includes(mode) ? "desktop" : ["bench", "scratch"].includes(mode) ? mode : "scenario";
     const proc = Bun.spawn([`${root}/tools/godot.sh`, "--path", `${root}/game`, ...display, "--audio-driver", "Dummy",
       "--script", `res://tests/acceptance/${script}.gd`, "--", mode, ...args], {
-      env: { ...process.env, ...env, TMPDIR: dir, XDG_DATA_HOME: dir, XDG_CACHE_HOME: dir,
+      env: { ...childEnv, TMPDIR: dir, XDG_DATA_HOME: dir, XDG_CACHE_HOME: dir,
         ...(url && { XDG_CONFIG_HOME: dir }), STOP_FILE: `${dir}/stop` }, stdout: "pipe", stderr: "pipe",
     });
     const timer = setTimeout(() => proc.kill(), timeout);
