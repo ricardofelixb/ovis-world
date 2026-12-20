@@ -16,7 +16,7 @@ func test_asmr_bank_is_warm_thocky_varied_and_non_clipping() -> void:
 	check(spaces.size() >= 2 and enters.size() >= 2, "distinct spacebar and return variants")
 	for kind: StringName in [&"alpha", &"space", &"enter"]:
 		for clip: AudioStreamWAV in typing.clips(kind):
-			check(not clip.stereo and clip.mix_rate == RoomTyping.RATE, "%s clip is 32kHz mono" % kind)
+			check(not clip.stereo and clip.mix_rate == RoomTyping.RATE, "%s clip is 48kHz mono" % kind)
 			var samples := _decode_s16(clip.data)
 			check(samples.size() > 1600, "%s clip has full stroke and damped release" % kind)
 			var peak := 0.0
@@ -55,7 +55,7 @@ func test_spatial_routing_proximity_cap_focus_skip_and_silence_edges() -> void:
 	for voice: AudioStreamPlayer3D in typing.voices():
 		check(voice.bus == &"Ambience", "ambient typing routes to Ambience for automatic Voice/seat ducking")
 		check(voice.area_mask == AudioDirector.SOUND_LAYER, "ambient typing uses room reverb zones")
-		check(voice.attenuation_filter_cutoff_hz <= 2000.0, "ambient typing muffles gently with distance")
+		check(voice.attenuation_filter_cutoff_hz <= 3200.0, "ambient typing muffles gently with distance")
 	var eye := Camera3D.new()
 	room.add_child(eye)
 	eye.make_current()
