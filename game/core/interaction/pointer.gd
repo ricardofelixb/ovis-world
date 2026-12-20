@@ -31,11 +31,21 @@ func _within_range(target: Interactable, depth: float) -> bool:
 	return target.max_distance >= 0.0 and depth <= target.max_distance * target.max_distance
 
 
+func _wall_limit(origin: Vector3, ray: Vector3) -> float:
+	var limit := INF
+	for wall in walls:
+		limit = minf(limit, _depth(wall, origin, ray))
+	return limit
+
+
+func unobstructed(origin: Vector3, ray: Vector3, point: Vector3, target: Interactable) -> bool:
+	var depth := origin.distance_squared_to(point)
+	return depth < _wall_limit(origin, ray) and (not target or depth < _depth(target.bounds, origin, ray))
+
+
 func hit(origin: Vector3, ray: Vector3) -> Interactable:
 	var closest: Interactable
-	var wall_limit := INF
-	for wall in walls:
-		wall_limit = minf(wall_limit, _depth(wall, origin, ray))
+	var wall_limit := _wall_limit(origin, ray)
 	var distance := wall_limit
 	for target in targets:
 		if target.miniature:

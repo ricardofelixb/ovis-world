@@ -369,6 +369,7 @@ func _refresh() -> void:
 	if _board.visible:
 		pointer.targets.append(_rows)
 	pointer.targets.append_array([_lift_panel, _panel])
+	_desk_focus.revalidate(pointer)
 	if (_goal and not pointer.targets.has(_goal)) or (pointer.active and not pointer.targets.has(pointer.active)) \
 		or (walk.seated and pointer.active and _session.desk_agent_key != pointer.active.key):
 		_cancel()
@@ -757,7 +758,8 @@ func _update_focus(delta: float, target: Target) -> void:
 	if delta <= 0:
 		return
 	if walk.seated:
-		_desk_focus.advance(delta, _binder.desk_for_agent(_session.desk_agent_key), true)
+		target = _people.get(_session.desk_agent_key)
+		_desk_focus.advance(delta, target, true)
 		return
 	var ray := Pointer.GamepadPointer.ray(walk.eye)
 	# Compare floor headings so a diagonal pass stays clear even when looking
@@ -765,11 +767,12 @@ func _update_focus(delta: float, target: Target) -> void:
 	var heading := Vector3(ray.x, 0, ray.z).normalized()
 	var visiting := walk.moving and _goal and target and target.desk == _goal.desk
 	if walk.standing and not visiting and walk.velocity.dot(heading) < 0.8 * walk.velocity.length():
-		target = null
-	elif not walk.standing or (target and _tab_selected()):
+		_desk_focus.advance(delta, null, false)
+		return
+	if not walk.standing or (target and _tab_selected()):
 		# Tab and the return from a seat bypass the cursor ray.
 		target = _hit(ray)
-	_desk_focus.advance(delta, target.desk if target else null, false)
+	_desk_focus.advance(delta, _desk_focus.across_desk(pointer, ray, target), false)
 
 
 func _voice_key(target: Target) -> String:
