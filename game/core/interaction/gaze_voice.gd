@@ -174,8 +174,11 @@ func _validate() -> void:
 				candidate.get("terminalId"), candidate.get("agentKind")] == _pane_identity:
 				var next_key := str(candidate.get("key", ""))
 				var next_identity := _binder.identity(next_key)
-				if next_identity.size() < 2 or _identity.size() < 2 or next_identity[0] != _identity[0] \
-					or next_identity.slice(2) != _identity.slice(2):
+				if next_identity.size() < 2 or _identity.size() < 2 or next_identity.slice(2) != _identity.slice(2):
+					continue
+				var next_place: Vector2i = next_identity[0]
+				var prev_place: Vector2i = _identity[0]
+				if next_place.x != prev_place.x:
 					continue
 				var next_self: Array = next_identity[1]
 				var prev_self: Array = _identity[1]

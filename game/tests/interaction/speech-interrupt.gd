@@ -312,8 +312,39 @@ func _roaming_mix(session: SessionState) -> void:
 	await _helper_mix(session)
 	agents.erase("h")
 	session.mirror.changed.emit()
+	await _same_floor_promotion_mix(session)
 	loader.user.transform = start
 	eye.transform = head
+
+
+func _same_floor_promotion_mix(session: SessionState) -> void:
+	var agents := session.mirror.agents
+	var saved_zero: Dictionary = agents["0"]
+	var lead: Dictionary = agents.a
+	agents["u"] = lead.merged({"key":"u", "label":"Unbound", "terminalId":"tu", "paneId":"pu", "target":null}, true)
+	session.mirror.changed.emit()
+	var before_place := loader.binder.seating.location("u")
+	# Vacate desk 1 so confirming the unbound agent reallocates it onto desk 1 of the same floor.
+	agents.erase("0")
+	session.mirror.changed.emit()
+	_take("u")
+	var u_row: Dictionary = agents["u"]
+	var promoted := u_row.merged({"key":"conv:m:u", "previewStamp":"promoted-lead", "target":{"binding":"lead-session"}}, true)
+	agents.erase("u")
+	agents["conv:m:u"] = promoted
+	session.mirror.changed.emit()
+	var after_place := loader.binder.seating.location("conv:m:u")
+	assert(after_place.x == before_place.x and after_place.y != before_place.y)
+	assert(peer.frames[-1].type != "voice.cancel")
+	var next_actor: Node3D = loader.binder.stations[after_place.y - 1].cues.actor
+	assert(controls.gaze_voice.speaker.roaming_source.get_ref() == next_actor)
+	var levels := await _levels("lead promoted same floor")
+	assert(levels.length() > 0.05)
+	_key(KEY_ESCAPE)
+	assert(peer.frames[-1].type == "voice.cancel")
+	agents.erase("conv:m:u")
+	agents["0"] = saved_zero
+	session.mirror.changed.emit()
 
 
 func _helper_mix(session: SessionState) -> void:
