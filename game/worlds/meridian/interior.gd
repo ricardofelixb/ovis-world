@@ -13,12 +13,12 @@ var _last_cutaway := -1.0
 
 func furnish(room: Node) -> void:
 	name = "Interior"
-	_silk = _diffuser(room.get_node("Studio/Bulbs") as MeshInstance3D)
+	_silk = local_diffuser(room.get_node("Studio/Bulbs") as MeshInstance3D)
 	for fixture: String in ["Lounge", "Library", "Bay"]:
 		var lamp := room.get_node("Lighting/" + fixture) as OmniLight3D
 		_pool(lamp.position, 3.35, 1.42, 0.18)
-	_shelves = _diffuser(room.get_node("Studio/Library") as MeshInstance3D)
-	_reveals = _diffuser(room.get_node("Studio/Reveals") as MeshInstance3D)
+	_shelves = local_diffuser(room.get_node("Studio/Library") as MeshInstance3D)
+	_reveals = local_diffuser(room.get_node("Studio/Reveals") as MeshInstance3D)
 	_stacks(-28.735, -1.16, 1)
 	_stacks(-19.065, -0.56, -1)
 	_stacks(-17.935, -0.56, 1)
@@ -36,7 +36,7 @@ func _ceiling() -> void:
 	# Broad overlapping bounce from the coffer reveals, not the desk bars.
 	for x: float in [-26, -20, -14, -8, -2, 4, 10, 16]:
 		for z: float in [-3, 3]:
-			var fill := _pool(Vector3(x, 3.21, z), 6.4, 0.55, 0.115)
+			var fill := _pool(Vector3(x, 3.21, z), 6.4, 0.55, 0.0)
 			fill.light_color = Color("ffedd8")
 			fill.light_specular = 0
 			fill.omni_attenuation = 0.42
@@ -58,7 +58,7 @@ func _plinth(at: Vector3, reach: float) -> void:
 	wash.light_color = Color("ffd39b")
 
 
-func _diffuser(item: MeshInstance3D) -> StandardMaterial3D:
+func local_diffuser(item: MeshInstance3D) -> StandardMaterial3D:
 	# Each batch has one diffuser. Localize it without depending on surface
 	# order or changing the shared lamp and halo used by the house circuit.
 	for surface in item.mesh.get_surface_count():
@@ -101,10 +101,12 @@ func illuminate(daylight: float, cloud: float, rain: float, house: float, cutawa
 	_last_cutaway = cutaway
 	# The overview has its own house pools. Fade the extra light out with
 	# its fittings, and recompute from the live weather on the way back.
-	var output := Vector2(level * (1.0 - house), house) * (1.0 - cutaway)
+	var output := Vector2(level * (1.0 - house), house * 0.3) * (1.0 - cutaway)
 	visible = cutaway < 1.0
-	_silk.emission_energy_multiplier = 0.9 + level * 1.3
-	_shelves.emission_energy_multiplier = 0.35 + level * 0.63
-	_reveals.emission_energy_multiplier = 0.28 + 0.53 * level
+	# Rain can demand full daytime output. Dim only as the house takes over.
+	var glow := lerpf(1.0, 0.25, house)
+	_silk.emission_energy_multiplier = (0.9 + level * 1.3) * glow
+	_shelves.emission_energy_multiplier = (0.35 + level * 0.63) * glow
+	_reveals.emission_energy_multiplier = (0.28 + 0.53 * level) * glow
 	for light in _pools:
 		light.light_energy = _pools[light].dot(output)
