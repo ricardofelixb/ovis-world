@@ -91,7 +91,14 @@ func populate(binder: Binder, camera: Camera3D, rooms: PackedStringArray, middle
 			mark.status += "  +%d" % team.total
 		mark.status = Picker.fit_name(mark.status, CARD.x - TEXT_X - 6, STATUS_PX)
 
-	# Use the settled view's axes even before the camera has flown overhead.
+	_order_desks()
+	if hover not in _choices or _marks[hover - 1].key != previous:
+		var seat := binder.seating.location(_session.desk_agent_key)
+		hover = seat.y if seat.x == _floor and seat.y in _choices else _preferred()
+
+
+# Use the settled view's axes even before the camera has flown overhead.
+func _order_desks() -> void:
 	var ordered: Array[Mark] = _marks.duplicate()
 	ordered.sort_custom(func(a: Mark, b: Mark) -> bool:
 		if a.front != b.front:
@@ -105,9 +112,6 @@ func populate(binder: Binder, camera: Camera3D, rooms: PackedStringArray, middle
 		columns[rail] += 1
 		if mark.clickable():
 			_choices.append(mark.number)
-	if hover not in _choices or _marks[hover - 1].key != previous:
-		var seat := binder.seating.location(_session.desk_agent_key)
-		hover = seat.y if seat.x == _floor and seat.y in _choices else _preferred()
 
 
 func _preferred() -> int:

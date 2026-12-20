@@ -137,15 +137,29 @@ func dive(number: int) -> void:
 func handle(event: InputEvent) -> void:
 	if _returning or _dive > 0.0:
 		return
-	var key := event as InputEventKey
-	var code := key.keycode if key and key.pressed and not (key.ctrl_pressed or key.alt_pressed or key.meta_pressed) else KEY_NONE
-	var wheel := event as InputEventMouseButton
-	if wheel and wheel.button_index not in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
-		wheel = null
+	var motion := event as InputEventMouseMotion
+	if motion:
+		if _flight == FLIGHT and not motion.relative.is_zero_approx():
+			_point(motion.position, false)
+		return
 	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out") \
 		or event.is_action_pressed("overview_menu", false, true):
 		cancelled.emit()
-	elif code in [KEY_PAGEUP, KEY_BRACKETLEFT]:
+		return
+	var mouse := event as InputEventMouseButton
+	if mouse and mouse.pressed:
+		if mouse.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			flip(_binder.current_floor + (1 if mouse.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1))
+		elif _flight == FLIGHT and mouse.is_action_pressed("point"):
+			_point(mouse.position, true)
+		return
+	_navigate(event)
+
+
+func _navigate(event: InputEvent) -> void:
+	var key := event as InputEventKey
+	var code := key.keycode if key and key.pressed and not (key.ctrl_pressed or key.alt_pressed or key.meta_pressed) else KEY_NONE
+	if code in [KEY_PAGEUP, KEY_BRACKETLEFT]:
 		flip(_binder.current_floor - 1)
 	elif code in [KEY_PAGEDOWN, KEY_BRACKETRIGHT]:
 		flip(_binder.current_floor + 1)
@@ -167,29 +181,23 @@ func handle(event: InputEvent) -> void:
 		_move(Vector2i.UP)
 	elif event.is_action_pressed("ui_down", true) or code in [KEY_S, KEY_J]:
 		_move(Vector2i.DOWN)
-	elif wheel:
-		if wheel.pressed:
-			flip(_binder.current_floor + (1 if wheel.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1))
-	elif event is InputEventMouse and _flight == FLIGHT:
-		var motion := event as InputEventMouseMotion
-		var click := event.is_action_pressed("point")
-		if not click and (not motion or motion.relative.is_zero_approx()):
-			return
-		var point := (event as InputEventMouse).position
-		var row := _row_at(point)
-		if row != _hover_row:
-			_hover_row = row
-			_strip.queue_redraw()
-		if row:
-			if click:
-				flip(row)
-			return
-		var number := desk_at(point)
-		if number:
-			desks.hover = number
-			_focus_strip(false)
-			if click:
-				desk_chosen.emit(number)
+
+
+func _point(point: Vector2, click: bool) -> void:
+	var row := _row_at(point)
+	if row != _hover_row:
+		_hover_row = row
+		_strip.queue_redraw()
+	if row:
+		if click:
+			flip(row)
+		return
+	var number := desk_at(point)
+	if number:
+		desks.hover = number
+		_focus_strip(false)
+		if click:
+			desk_chosen.emit(number)
 
 
 func _focus_strip(active: bool) -> void:
