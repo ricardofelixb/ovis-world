@@ -57,6 +57,8 @@ func _validate() -> void:
 	var caps: Dictionary = row.get("capabilities", {})
 	var attention := str(row.get("attention", ""))
 	if attention == "working" and _attention != "working":
+		if visible:
+			_clear_audio()
 		_can_interrupt = true
 	_attention = attention
 	if _paused or _grant.is_empty() or not _session.speech_supported() or not _session.has_input_focus \

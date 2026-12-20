@@ -127,7 +127,10 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
   async function complete(request: Request, before: ReturnType<typeof read>, signal: AbortSignal) {
     const base = await before;
     if (!base || signal.aborted || (!base.preview && (base.visible || !base.empty))) return;
-    for (const wait of [0, 100, 250, 500, 1000]) {
+    let visibleCandidate: string | undefined;
+    for (const wait of [0, base.visible ? 250 : 100, 250, 500, 1000]) {
+      const previousCandidate = visibleCandidate;
+      visibleCandidate = undefined;
       if (wait) await delay(wait, undefined, { signal }).catch(() => {});
       if (signal.aborted || !seat) return;
       const result = await read(seat.agent, signal);
@@ -142,6 +145,12 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       if (prior?.answered) {
         if (answer.previous !== prior.prompt || answer.prompt === prior.prompt) continue;
       } else if (prior ? answer.prompt !== prior.prompt : answer.previous) continue;
+      if (base.visible) {
+        // Completion can arrive before the viewport replaces its last commentary.
+        // Confirm the new prose on consecutive verified reads, not on one repaint.
+        visibleCandidate = answer.candidate;
+        if (visibleCandidate !== previousCandidate) continue;
+      }
       return play(request, answer.speech, signal);
     }
   }
