@@ -10,9 +10,10 @@ const answer = "Orion rises.\n\n- on\n- off";
 const wav = fileURLToPath(new URL("desk.wav", import.meta.url));
 const shots = process.env.GAZE_SHOTS;
 
-async function run(vanilla: boolean) {
+async function run(mode: "audible" | "vanilla" | "muted-helper") {
   const root = await mkdtemp(`${tmpdir()}/gaze-voice-`);
-  const codex = { pane: "p1", conversation: "" };
+  const vanilla = mode === "vanilla", helper = mode === "muted-helper";
+  const codex = { pane: "p1", conversation: "", ...(helper && { parent_pane_id: "other" }) };
   const other = { pane: "other", conversation: "other", status: "idle" as const };
   const screen = (text: string) => `› ${prompt}\n\n${text}\n\n› Ask anything\n\n  100% context left\n`;
   let visible = "› Store an old note\n\n• Old answer.\n\n› Ask anything\n\n  100% context left\n";
@@ -51,13 +52,15 @@ async function run(vanilla: boolean) {
   }, 5);
   try {
     await Bun.write(`${root}/ovis-world/config.json`, JSON.stringify({ url: fake.url, transcribe_via: "vps" }));
-    const rendered = shots && !vanilla;
-    const child = Bun.spawn(["tools/godot.sh", ...rendered ? ["--resolution", "1280x720"] : ["--headless"],
+    const rendered = shots && mode === "audible";
+    const display = !rendered ? ["--headless"] : ["--resolution", "1280x720",
+      ...process.env.WAYLAND_DISPLAY ? ["--display-driver", "wayland", "--rendering-method", "gl_compatibility"] : []];
+    const child = Bun.spawn(["tools/godot.sh", ...display,
       "--audio-driver", "Dummy", "--path", "game", "--script", "res://tests/interaction/gaze-voice.gd"], {
       env: { ...process.env, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, GAZE_MIC_WAV: wav,
-        GAZE_VANILLA: vanilla ? "1" : "0", GAZE_SHOTS: rendered ? shots : "" }, stdout: "pipe", stderr: "pipe",
+        GAZE_MODE: mode, GAZE_SHOTS: rendered ? shots : "" }, stdout: "pipe", stderr: "pipe",
     });
-    const timeout = setTimeout(() => child.kill(), 18000);
+    const timeout = setTimeout(() => child.kill(), rendered ? 60000 : 18000);
     try {
       const [out, err, code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
       process.stdout.write(out);
@@ -70,8 +73,11 @@ async function run(vanilla: boolean) {
       assert(fake.log.frames.filter(f => f.type === "attach").every(f => f.keep_size && f.pane_id === codex.pane));
       assert(!fake.log.frames.some(f => ["input", "resize", "keys", "insert"].includes(f.type)));
       if (!vanilla) {
-        assert(tookMic && out.includes("Voice mix with nonzero samples"));
+        assert(tookMic);
         assert.deepEqual(submits.map(f => [f.text, f.pane_id, f.agent_only, f.expected_target]), [[prompt, codex.pane, true, undefined]]);
+      }
+      if (mode === "audible") {
+        assert(out.includes("Voice mix with nonzero samples"));
         assert.equal(spoken.map(x => (x as { text: string }).text).join(""), answer);
         assert(spoken.every(x => (x as { voice: string }).voice === "george"));
       } else assert.deepEqual(spoken, []);
@@ -88,6 +94,7 @@ async function run(vanilla: boolean) {
   }
 }
 
-await run(false);
-await run(true);
-console.log("Gaze voice: one direct unbound Codex send; no focus, terminal input, or vanilla send");
+await run("audible");
+await run("muted-helper");
+await run("vanilla");
+console.log("Gaze voice: one direct send per take, including a muted helper; no focus, terminal input, or vanilla send");

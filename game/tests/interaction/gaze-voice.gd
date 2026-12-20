@@ -7,14 +7,20 @@ var shots := OS.get_environment("GAZE_SHOTS")
 
 
 func _run() -> void:
+	var mode := OS.get_environment("GAZE_MODE")
 	var session := root.get_node("Session") as SessionState
 	session.comfort.values.reduce_motion = true
 	session.comfort.values.speak_replies = true
+	if mode == "muted-helper":
+		session.comfort.change("voice", 0)
 	session.comfort.favorites.assign(["george"])
 	session.start_desktop()
 	var loader := Loader.new()
 	root.add_child(loader)
 	loader.switch_to(&"meridian")
+	if not shots.is_empty() and RenderingServer.get_current_rendering_method() == "gl_compatibility":
+		for node: Node in loader.world.find_children("*", "OmniLight3D", true, false):
+			(node as OmniLight3D).omni_shadow_mode = OmniLight3D.SHADOW_CUBE
 	var card := Card.new()
 	card.hide()
 	root.add_child(card)
@@ -40,7 +46,7 @@ func _run() -> void:
 	controls.advance(0.2)
 	controls.advance(0.2)
 	var hint := controls.feedback.find_child("Secondary", true, false) as Label
-	var vanilla := OS.get_environment("GAZE_VANILLA") == "1"
+	var vanilla := mode == "vanilla"
 	assert(hint.is_visible_in_tree() != vanilla, "V must be discoverable on a live fork target only")
 	if vanilla:
 		_press(KEY_V, JOY_BUTTON_INVALID)
@@ -56,6 +62,18 @@ func _run() -> void:
 	var mic := talk.get_node("Mic") as Mic
 	var speaker := talk.get_node("Speaker") as Speaker
 	mic.stream = null
+	if mode == "muted-helper":
+		assert(target.miniature and session.mirror.agents[key].helper)
+		_press(KEY_V, JOY_BUTTON_INVALID)
+		assert(mic.recording)
+		_feed(mic)
+		_press(KEY_V, JOY_BUTTON_INVALID)
+		while not status.text.begins_with("Sent to"):
+			await process_frame
+			assert(walk_is_free(session))
+		assert(not speaker.playing)
+		quit()
+		return
 
 	# Tab may leave a selected agent even when the reticle is pointing away.
 	eye.look_at(eye.global_position + Vector3.UP + Vector3.FORWARD)
@@ -63,7 +81,7 @@ func _run() -> void:
 	_press(KEY_V, JOY_BUTTON_INVALID)
 	assert(not mic.recording)
 	eye.look_at(target.bounds.get_center())
-	for cancel: String in ["escape", "blur", "empty", "menu"]:
+	for cancel: String in ["escape", "blur", "empty", "menu", "timeout"]:
 		_press(KEY_V, JOY_BUTTON_INVALID)
 		assert(mic.recording and "V send" in status.text and "Esc cancel" in status.text)
 		if cancel != "empty":
@@ -78,6 +96,12 @@ func _run() -> void:
 				card.show()
 				_press(KEY_V, JOY_BUTTON_INVALID)
 				card.hide()
+			"timeout":
+				var silence := PackedVector2Array()
+				silence.resize(Mic.LIMIT - mic.samples)
+				mic.feed(silence, Mic.RATE)
+				# The input event can arrive before the next audio process tick.
+				_press(KEY_V, JOY_BUTTON_INVALID)
 		assert(not mic.recording and not card.visible)
 		await process_frame
 
