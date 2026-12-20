@@ -5,6 +5,7 @@ extends RefCounted
 const WORK_AREA := AABB(Vector3(-1.12, 0.6, -1.0), Vector3(2.24, 1.1, 1.5))
 const CLOSE_AMOUNT := 0.065
 const READING_AMOUNT := 0.032
+const MIN_AMOUNT := 0.001
 
 var _eye: Camera3D
 var _room: CameraAttributesPractical
@@ -42,18 +43,10 @@ func advance(delta: float, desk: Node3D, seated: bool) -> void:
 	_dwell += delta
 	var goal := 0.0
 	if desk and (seated or _lens.dof_blur_amount > 0 or _dwell >= 0.15):
-		var local := _eye.global_transform.affine_inverse() * desk.global_transform
-		var distance := (local * Vector3(0, 1.1, 0)).length()
-		goal = (READING_AMOUNT if seated else CLOSE_AMOUNT) * (1.0 - smoothstep(1.65, 4.0, distance))
-		# Camera space looks down -Z. Ease inward, but never let the plane
-		# lag behind the back edge when standing up or backing away.
-		var depth := -(local * WORK_AREA).position.z + 0.15
-		if _lens.dof_blur_amount > 0:
-			depth = maxf(depth, lerpf(_lens.dof_blur_far_distance, depth, 1.0 - exp(-8 * delta)))
-		_lens.dof_blur_far_distance = depth
+		goal = _focus_desk(delta, seated)
 	var amount := lerpf(_lens.dof_blur_amount, goal, 1.0 - exp(-7 * delta))
 	# The first step toward visible blur can be tiny at high refresh rates.
-	if goal < 0.001 and amount < 0.001:
+	if goal == 0.0 and amount < MIN_AMOUNT:
 		if _eye.attributes == _lens:
 			clear()
 		return
@@ -63,3 +56,19 @@ func advance(delta: float, desk: Node3D, seated: bool) -> void:
 	_lens.exposure_multiplier = _room.exposure_multiplier
 	if _eye.attributes != _lens:
 		_eye.attributes = _lens
+
+
+func _focus_desk(delta: float, seated: bool) -> float:
+	var local := _eye.global_transform.affine_inverse() * _desk.global_transform
+	var distance := (local * Vector3(0, 1.1, 0)).length()
+	var goal := (READING_AMOUNT if seated else CLOSE_AMOUNT) * (1.0 - smoothstep(1.65, 4.0, distance))
+	# A distant desk behind the target is a miss, not a new focus plane.
+	if goal < MIN_AMOUNT:
+		return 0.0
+	# Camera space looks down -Z. Ease inward, but never let the plane
+	# lag behind the back edge when standing up or backing away.
+	var depth := -(local * WORK_AREA).position.z + 0.15
+	if _lens.dof_blur_amount > 0:
+		depth = maxf(depth, lerpf(_lens.dof_blur_far_distance, depth, 1.0 - exp(-8 * delta)))
+	_lens.dof_blur_far_distance = depth
+	return goal
