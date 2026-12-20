@@ -81,3 +81,31 @@ func test_rain_lights_the_gallery_and_stacks_without_leaving_floating_fixtures_i
 	for light: OmniLight3D in fills:
 		check(light.distance_fade_enabled and light.light_energy > 0, "Return to lit clear day")
 	loader.free()
+
+
+func test_cabinets_are_solid_and_clear_of_the_promenade_on_mount() -> void:
+	var view := SubViewport.new()
+	view.own_world_3d = true
+	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	var room := Room.instantiate() as Node3D
+	view.add_child(room)
+	var sky := Atmosphere.new()
+	room.add_child(sky)
+	var space := room.get_world_3d().direct_space_state
+	var query := PhysicsShapeQueryParameters3D.new()
+	var walker := CapsuleShape3D.new()
+	walker.radius = 0.29
+	walker.height = 1.75
+	query.shape = walker
+	for x: float in [-24.1, -13.9, -8.55, 13.65]:
+		var west := x < 0
+		query.transform.origin = Vector3(x, 0.93, 6.22 if west else 6.48)
+		var solid := false
+		for hit: Dictionary in space.intersect_shape(query):
+			var collider: Node = hit.collider
+			if sky.is_ancestor_of(collider):
+				solid = true
+		check(solid, "Cabinet solid on mount at %s" % x)
+		query.transform.origin.z = 5.5 if west else 4.75
+		check(space.intersect_shape(query).is_empty(), "Clear shoulder at the navigation edge")
+	view.free()
