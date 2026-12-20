@@ -1,14 +1,8 @@
 import type { OvisTransport } from "@ovis/sdk/core";
-
-/** Built-in voices exposed by the fork's speech route. */
-export const SPEECH_VOICES = [
-  "alba", "anna", "azelma", "bill_boerst", "caro_davy", "charles", "cosette", "eponine", "eve", "fantine", "george",
-  "jane", "jean", "javert", "marius", "mary", "michael", "paul", "peter_yearsley", "stuart_bell", "vera",
-] as const;
-export type SpeechVoice = (typeof SPEECH_VOICES)[number];
-
-/** The longest stretch one speech synthesis request may carry. */
-export const SPEECH_MAX_CHARS = 1000;
+export {
+  SPEECH_DEFAULT_VOICE, SPEECH_MAX_CHARS, SPEECH_VOICES, type SpeechRequest, type SpeechVoice,
+} from "@ovis-fork/packages/protocol/speech.ts";
+export { speechChunks, speechText, wavFormat } from "@ovis-fork/apps/web/src/fork/voice/speech.ts";
 
 /**
  * Probe whether the connected Ovis host exposes POST /api/speech without triggering synthesis.

@@ -5,6 +5,7 @@ import { startFakeOvis } from "../fake-ovis";
 import { speech } from "../fake-ovis/voice";
 import { emptyWorld, reduce, type AgentRecord } from "../../src/model";
 import { deskCard } from "../../src/ipc/card";
+import { speechChunks, speechText } from "../../src/ovis/extensions/speech";
 import { focusedTerminal } from "../../src/terminal/focus";
 import { snapshot } from "../fake-ovis/scenario";
 import { machine, row } from "../model/roster";
@@ -98,6 +99,7 @@ const visibleAnswers: Record<string, string> = {
     + "Working with [links](https://example.org) and /paths\n```\n    x = 42\n```\n" + "a".repeat(70_000),
   "unbound-visible-timer": "Here you go.",
   "unbound-visible-timer-short": "Worked for 3s",
+  "unbound-visible-ran-prose": "Ran all 42 tests. Everything passed.",
   "unbound-visible-timer-minutes": "Here you go.\nWorked for 3s\n\nPassword: synthetic / literal",
   "unbound-visible-literal-timer": "Literal status:\nWorked for 3s",
   "unbound-seated-pi": "Literal status:\n\nWorked for 3s\n\n• on/off",
@@ -105,6 +107,7 @@ const visibleAnswers: Record<string, string> = {
 const footers: Record<string, string> = {
   "unbound-visible-timer": "3s",
   "unbound-visible-timer-short": "<1s • 11:19",
+  "unbound-visible-ran-prose": "5s • 1:32 PM",
   "unbound-visible-timer-minutes": "2m 14s • 7:05 PM",
 };
 
@@ -300,9 +303,14 @@ for (const scenario of [
         fake.advance(1);
         await until(() => row?.attention === "done");
         if (answer) {
-          await waitFor("speech.chunk", 3500);
-          await until(() => messages.some(m => m.type === "voice.reply.text" && m.final && !m.more));
-          expect(requests.map(r => r.text).join("")).toBe(answer);
+          const expected = speechChunks(speechText(answer));
+          if (expected.length) {
+            await waitFor("speech.chunk", 3500);
+            await until(() => messages.some(m => m.type === "voice.reply.text" && m.final && !m.more));
+          } else {
+            await Bun.sleep(200);
+          }
+          expect(requests.map(r => r.text)).toEqual(expected);
           if (pi) expect(fake.log.requests.some(r => r.startsWith("GET /api/pane/read"))).toBeFalse();
           expect(requests.every(r => r.voice === "anna" && r.text.length <= 1000)).toBeTrue();
         } else {
@@ -312,7 +320,7 @@ for (const scenario of [
           expect(await waitFor("voice.reply.text", 3000)).toMatchObject({ agent_key, confirm_id: "seat", text: "Blue." });
           await waitFor("speech.chunk");
           await until(() => requests.length === 2);
-          expect(requests).toEqual([{ voice: "anna", text: "Blue." }, { voice: "anna", text: "\n\nClear today." }]);
+          expect(requests).toEqual([{ voice: "anna", text: "Blue." }, { voice: "anna", text: "Clear today." }]);
         }
       } else if (scenario === "prompt-card") {
         await until(() => !!row?.pendingPrompt);

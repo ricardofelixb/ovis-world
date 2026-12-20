@@ -3,7 +3,7 @@ import * as timers from "node:timers/promises";
 import { snapshot } from "../fake-ovis/scenario";
 import { emptyWorld, reduce } from "../../src/model";
 import { discover } from "../../src/ovis/discovery";
-import { SPEECH_VOICES } from "../../src/ovis/extensions/speech";
+import { SPEECH_VOICES, speechChunks, speechText } from "../../src/ovis/extensions/speech";
 import { speechChannel } from "../../src/voice/reply";
 import { startFakeOvis } from "../fake-ovis";
 import { speech } from "../fake-ovis/voice";
@@ -113,7 +113,7 @@ test.each(["", "orbit"])("only a fresh final, once, without any terminal event (
   await f.status("done");
   await f.status("done");
   await f.status("idle");
-  expect(f.requests).toEqual([{ text: "Blue.", voice: "anna" }, { text: `\n\n${body}`, voice: "anna" }]);
+  expect(f.requests).toEqual([{ text: "Blue.", voice: "anna" }, { text: body, voice: "anna" }]);
   expect(f.packets.map(p => [p.readUInt32LE(), p.readUInt32LE(4), p.readUInt32LE(8), p.readUInt32LE(12), p.length])).toEqual(
     f.frames.filter(c => c.final).map(c => [1, Number(c.sentence_id), 0, 2, 496]));
 });
@@ -176,7 +176,7 @@ test.each([
   "Blue.\n\nBearer example", "✅", "Y", "Done", "Working: approval required…",
   "Password: synthetic\n\n```ts\n\tlet a = '<>'\n```\n[link](https://example.org/a)\n  • on/off",
   "a".repeat(999) + "🔊" + "b".repeat(9000),
-])("sends the entire synthetic transcript final without a desk snippet %#", async text => {
+])("sends Ovis fork speechText and speechChunks without a desk snippet %#", async text => {
   await using f = await fixture("orbit");
   f.listen();
   await f.status("working");
@@ -186,9 +186,10 @@ test.each([
     { kind: "text", phase: "final_answer", text },
   ] }];
   await f.status("done");
-  expect(f.requests.map(r => r.text).join("") === text).toBeTrue();
+  const expected = speechChunks(speechText(text)).map(chunk => chunk.toWellFormed());
+  expect(f.requests.map(r => r.text)).toEqual(expected);
   expect(f.requests.every(r => r.text.length <= 1000 && r.text.isWellFormed())).toBeTrue();
-  expect(f.packets.length).toBe(f.requests.length);
+  expect(f.packets.length).toBe(expected.length);
 });
 
 test.each([["Blue.\n", ["Blue."]], ["Blue. \n\n", ["Blue."]], [" \n\t", []]])("never sends blank text for %j", async (text, sent) => {

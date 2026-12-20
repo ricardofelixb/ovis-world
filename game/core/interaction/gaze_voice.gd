@@ -12,10 +12,14 @@ var _session: SessionState
 var _binder: Binder
 var _identity: Array = []
 var _key := ""
+var _live_key := ""
 var _stamp := ""
+var _unbound := false
+var _pane_identity: Array = []
 var _label := ""
 var _voice := ""
 var _clip := 0
+var _submitting := false
 var _sent := false
 var _final := false
 
@@ -105,19 +109,29 @@ func _begin(key: String, row: Dictionary) -> void:
 		stop()
 		return
 	_key = key
+	_live_key = key
 	_stamp = row.previewStamp
+	_unbound = row.get("target") == null
+	_pane_identity = [row.get("machineId"), row.get("workspaceId"), row.get("paneId"), row.get("terminalId"), row.get("agentKind")]
 	_identity = _binder.identity(key)
 	_clip = SessionState.Link.next_clip()
 	var frame := {"v":1, "type":"talk.begin", "agent_key":key, "stamp":_stamp, "clip_id":_clip}
 	if _can_speak() and not _identity.is_empty():
-		# Pin the actual actor, not a reusable desk or the current reticle.
-		var station := _binder.stations[_binder.seating.location(key).y - 1]
-		var source: Node3D = station.cues.actor if station.key == key else station.team.targets().get(key)
+		var source := _source_for(key)
 		if is_instance_valid(source):
 			speaker.roaming_source = weakref(source)
 			_voice = _session.comfort.agent_voice(key, row)
 			frame.voice = _voice
 	_session.link.send(frame)
+
+
+func _source_for(key: String) -> Node3D:
+	# Pin the actual actor, not a reusable desk or the current reticle.
+	var place := _binder.seating.location(key)
+	if place.y < 1 or place.y > _binder.stations.size():
+		return null
+	var station := _binder.stations[place.y - 1]
+	return station.cues.actor if station.key == key else station.team.targets().get(key)
 
 
 func _send() -> void:
@@ -131,6 +145,7 @@ func _send() -> void:
 	if wav.is_empty():
 		stop("Recording too short. Not sent.")
 	else:
+		_submitting = true
 		_show("Transcribing for %s…   ·   Esc cancel" % _label)
 		_session.link.clip(_clip, wav)
 
@@ -148,9 +163,46 @@ func _output_changed() -> void:
 func _validate() -> void:
 	if not _clip or not is_inside_tree():
 		return
-	var row := _row(_key)
+	var row := _row(_live_key)
+	var promoted := false
+	var can_promote := (_submitting or _sent) and _unbound
+	if row.is_empty() and can_promote:
+		for candidate: Dictionary in _session.mirror.agents.values():
+			if candidate.get("freshness") != "live":
+				continue
+			if [candidate.get("machineId"), candidate.get("workspaceId"), candidate.get("paneId"),
+				candidate.get("terminalId"), candidate.get("agentKind")] == _pane_identity:
+				var next_key := str(candidate.get("key", ""))
+				var next_identity := _binder.identity(next_key)
+				if next_identity.size() < 2 or _identity.size() < 2 or next_identity.slice(2) != _identity.slice(2):
+					continue
+				var next_place: Vector2i = next_identity[0]
+				var prev_place: Vector2i = _identity[0]
+				if next_place.x != prev_place.x:
+					continue
+				var next_self: Array = next_identity[1]
+				var prev_self: Array = _identity[1]
+				if next_self.slice(7) != prev_self.slice(7):
+					continue
+				row = candidate
+				_live_key = next_key
+				_identity = next_identity
+				promoted = true
+				break
 	var refusal := _refusal(row)
-	if row.get("previewStamp") != _stamp or not refusal.is_empty() or _binder.identity(_key) != _identity:
+	var same_pane := [row.get("machineId"), row.get("workspaceId"), row.get("paneId"), row.get("terminalId"), row.get("agentKind")] == _pane_identity
+	if can_promote and same_pane and row.get("previewStamp") and refusal.is_empty() and _binder.identity(_live_key) == _identity:
+		if row.previewStamp != _stamp or promoted:
+			_stamp = row.previewStamp
+			_unbound = row.get("target") == null
+			if promoted and not _voice.is_empty():
+				var source := _source_for(_live_key)
+				if is_instance_valid(source):
+					speaker.roaming_source = weakref(source)
+				else:
+					stop(UNAVAILABLE)
+					return
+	if row.get("previewStamp") != _stamp or not refusal.is_empty() or _binder.identity(_live_key) != _identity:
 		stop(refusal if not refusal.is_empty() else UNAVAILABLE)
 
 
@@ -199,6 +251,7 @@ func _show(text: String, seconds := 0.0) -> void:
 func stop(message := "") -> void:
 	var cancel := _clip != 0
 	_clip = 0
+	_submitting = false
 	_sent = false
 	_final = false
 	_voice = ""
@@ -206,6 +259,9 @@ func stop(message := "") -> void:
 	speaker.interrupt()
 	speaker.roaming_source = null
 	_identity = []
+	_live_key = ""
+	_unbound = false
+	_pane_identity = []
 	_timeout.stop()
 	_status.hide()
 	if cancel and _session.link.state == SessionState.Link.State.READY:

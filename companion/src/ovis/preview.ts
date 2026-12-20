@@ -117,56 +117,111 @@ const speechReaderAliases = new Map([["prime-agent", "pi"], ["dsh-tui", "dsh"]])
 function transcriptAnswer(page: ConversationResponse) {
   const last = page.turns.at(-1);
   if (last?.role !== "assistant") return;
-  const from = last.parts.findLastIndex(p => p.kind !== "text" || p.failed ||
+  let end = last.parts.length;
+  while (end > 0) {
+    const part = last.parts[end - 1]!;
+    if (part.kind === "thinking" || part.kind === "skill" || (part.kind === "text" && !part.failed && !part.text.trim())) {
+      end--;
+    } else break;
+  }
+  const tail = last.parts.slice(0, end);
+  if (!tail.length) return;
+  const from = tail.findLastIndex(p => p.kind !== "text" || p.failed ||
     (p.phase !== undefined && p.phase !== "final_answer")) + 1;
-  const text = last.parts.slice(from).map(p => p.kind === "text" ? p.text : "").join("\n\n").trimEnd();
+  const text = tail.slice(from).map(p => p.kind === "text" ? p.text : "").join("\n\n").trimEnd();
   const user = page.turns.findLast(turn => turn.role === "user");
   const prompt = user?.parts.map(part => part.kind === "text" ? part.text : "").join("\n");
-  if (text) return { text, id: fingerprint([last.ts, text]), prompt, promptTime: user?.ts, answerTime: last.end_ts ?? last.ts };
+  if (text) return { text, id: fingerprint([last.ts, text]), prompt, promptTime: user?.ts, answerTime: last.end_ts ?? last.ts, completedFooter: false };
 }
 
 const worked = /^▸ Worked for (?:\d+h )?(?:\d+m )?\d+s(?: • .+)?$/;
 // Codex's bottom status row, separate from the answer bullet and its continuations.
 const footerClock = "(?:(?:1[0-2]|[1-9]):[0-5]\\d [AP]M|(?:[01]\\d|2[0-3]):[0-5]\\d)";
 const turnFooter = new RegExp(`^  Worked for <?\\d+(?:ms|s|m|h)(?: \\d+(?:ms|s|m|h))*(?: • (?:[A-Z][a-z]{2} \\d{1,2}(?:, \\d{4})? at )?${footerClock})?$`);
+const promptRow = /^[›»](?: |$)/;
+const emptyComposer = /^[›»](?:\s+Ask Codex to do anything)?$/;
+const codexInProgressTool = /^• (?:You ran|Running|Calling|Exploring|Searching|Waiting)(?:\s|$)/;
+const codexWorking = /^[•◦]\s*(?:Working|Reconnecting(?:\.{3}|…)?(?: waiting for network)?)\s*\([^)]*•\s*esc to interrupt\)/;
+const codexPanel = /^• (?:Updated Plan$|(?:Edited|Added|Deleted) .+ \(\+\d+ -\d+\)$|Messages to be submitted after next tool call\b|WAITING$)/;
+const codexActivity = /^• (?:(?:Thinking|Reasoning|Working|Editing)(?:$|…|\.\.\.| \([^)]+\)$)|Thought for \d|(?:Error|Failed|Tool output|Tip):)/i;
+const codexFolded = /^ {4,}[▸▾⌕] \S/;
+const backgroundNotice = /^\s*[1-9]\d* background terminals? running · \/ps to view · \/stop to close$/;
+const modelRow = /^\S+(?:[ \t]+\S+){0,3}[ \t]+(?:default|minimal|none|low|medium|high|xhigh|max|ultra)(?:[ \t]+[Ff]ast)?[ \t]*·/;
+const statusFooter = new RegExp(`${modelRow.source}|^(?:\\d+% context left\\b|⚠\\s*\\d+\\s*warnings?\\b|(?:←[^·]*·\\s*)?\\?\\s*for shortcuts\\b|[/\\\\]|[A-Za-z]:\\\\)`);
+const usageLimit = new RegExp(`^⚠(?:(?:5h|daily|weekly|monthly|annual|usage|secondaryusage)|monthlyspend)(?:limit:(?:only)?(?:<1|100|\\d{1,2})%left(?:·resetsat${footerClock.replace(" ", "")}(?:on\\d{1,2}[A-Z][a-z]{2})?)?(?:·/status)?|(?:<1|100|\\d{1,2})%left)$`, "u");
+const usageHeadsUp = /^⚠Headsup,youhavelessthan(?:100|\d{1,2})%ofyour(?:5h|daily|weekly|monthly|annual|usage|secondaryusage)limitleft\.(?:Run\/statusforabreakdown\.)?$/u;
 
 // The composer and its footer are outside the answer even when a draft is present.
 function codexBody(lines: string[]) {
-  const composer = lines.findLastIndex(line => /^›(?: |$)/.test(line));
-  const footer = lines.slice(composer + 1).filter(Boolean);
-  if (composer < 3 || lines[composer - 1] || footer.length < 1 || footer.length > 2 ||
-      footer.some(line => !/^  [^\s•›▸└│├]/.test(line))) return;
-  return lines.slice(0, composer);
+  const composer = lines.findLastIndex(line => promptRow.test(line));
+  if (composer < 3) return;
+  const top = lines[composer - 1];
+  const bordered = !!top && /^─+$/.test(top) && lines[composer + 1] === top;
+  const footer = lines.slice(composer + (bordered ? 2 : 1)).filter(Boolean);
+  const bodyEnd = bordered ? composer - 1 : composer;
+  if (bodyEnd < 2 || lines[bodyEnd - 1] || footer.length < 1 || footer.length > 2 ||
+      footer.some(line => !/^  [^\s•›»▸└│├]/.test(line))) return;
+  return { body: lines.slice(0, bodyEnd), composer: lines[composer]!, footer };
+}
+
+function stripCodexNotices(body: string[]): number {
+  const rows = body.map((line, at) => ({ line, at })).filter(row => row.line);
+  let end = rows.length - 1;
+  const seen = new Set<string>();
+  while (end >= 0 && seen.size < 3) {
+    const trimmed = rows[end]!.line.trim();
+    if (backgroundNotice.test(trimmed) && !seen.has("background")) {
+      seen.add("background");
+      end--;
+      continue;
+    }
+    let start = end, compact = trimmed.replace(/\s/gu, "");
+    while (start > 0 && !compact.startsWith("⚠") && compact.length < 82) {
+      compact = rows[--start]!.line.replace(/\s/gu, "") + compact;
+    }
+    const kind = compact.length <= 82 ? (usageLimit.test(compact) ? "limit" : usageHeadsUp.test(compact) ? "heads-up" : "") : "";
+    if (!kind || seen.has(kind)) break;
+    seen.add(kind);
+    end = start - 1;
+  }
+  return end >= 0 ? rows[end]!.at + 1 : 0;
 }
 
 function visibleAnswer(value: string) {
-  const body = codexBody(value.split(/\r?\n/).map(line => line.trimEnd()));
-  if (!body) return;
-  // Codex starts an answer at column zero. Remove just its two-column
-  // gutter from subsequent lines, including nested lists and code.
-  const start = body.findLastIndex(line => /^›(?: |$)/.test(line) || worked.test(line));
-  if (start < 0) return;
-  let i = start + 1;
-  while (body[i]?.startsWith("  ")) i++;
-  if (body[i] !== "") return;
-  while (body[i] === "") i++;
-  const first = body[i++];
-  if (!first?.startsWith("• ") || /^• Working \([^)]+• esc to interrupt\)/.test(first)) return;
-  let end = body.findLastIndex(Boolean) + 1;
-  if (end > i && body[end - 2] === "" && turnFooter.test(body[end - 1]!)) end--;
-  const lines = [first.slice(2)];
-  for (; i < end; i++) {
+  const parsed = codexBody(value.split(/\r?\n/).map(line => line.trimEnd()));
+  if (!parsed) return;
+  const { body, composer, footer } = parsed;
+  let end = stripCodexNotices(body);
+  if (end < 1) return;
+  const tail = body[end - 1]!;
+  const footed = end >= 3 && body[end - 2] === "" && turnFooter.test(tail);
+  const completedFooter = footed && !!body[end - 3] && emptyComposer.test(composer) && footer.every(row => statusFooter.test(row.trim()));
+  if (footed) end--;
+  // Walk backwards from the end of the turn to the last bulleted answer block.
+  let first = end - 1;
+  while (first > 0 && /^(?:\s|$)/.test(body[first]!)) first--;
+  const title = body[first];
+  if (!title?.startsWith("• ") || (first > 0 && body[first - 1] !== "")) return;
+  if (codexWorking.test(title) || codexPanel.test(title) || codexActivity.test(title) ||
+      (!footed && codexInProgressTool.test(title))) return;
+  if (turnFooter.test(`  ${title.slice(2)}`) && !footed) return;
+  const lines = [title.slice(2)];
+  for (let i = first + 1; i < end; i++) {
     const line = body[i]!;
-    if (line && (!line.startsWith("  ") || line.startsWith("  └ ") || line.startsWith("    ▸ "))) return;
+    if (line && (!line.startsWith("  ") || /^\s+[└│├↳]/.test(line) || codexFolded.test(line) ||
+        (!body[i - 1] && turnFooter.test(line)))) return;
     lines.push(line.slice(2));
   }
   while (lines.at(-1) === "") lines.pop();
   const text = lines.join("\n");
-  const user = body.findLastIndex((line, index) => index <= start && /^›(?: |$)/.test(line));
-  const promptLines = user < 0 ? [] : [body[user]!.slice(2)];
-  for (let j = user + 1; user >= 0 && body[j]?.startsWith("  "); j++) promptLines.push(body[j]!.slice(2));
-  const prompt = promptLines.join("\n");
-  if (text) return { text, id: fingerprint([prompt, text]), prompt, promptTime: undefined, answerTime: undefined };
+  const user = body.findLastIndex((line, index) => index < first && promptRow.test(line));
+  let prompt: string | undefined;
+  if (user >= 0) {
+    const promptLines = [body[user]!.slice(2)];
+    for (let j = user + 1; j < first && body[j]?.startsWith("  "); j++) promptLines.push(body[j]!.slice(2));
+    prompt = promptLines.join("\n");
+  }
+  if (text) return { text, id: fingerprint([prompt ?? "", text]), prompt, promptTime: undefined, answerTime: undefined, completedFooter };
 }
 
 // Parse only the last complete Codex exchange above the composer. No
@@ -175,7 +230,7 @@ function visibleCodex(value: string, working: boolean) {
   if (typeof value !== "string" || value.length > 65536 || /[^\P{Cc}\n\r]|\p{Cf}/u.test(value)) return;
   const lines = value.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n").map(line => line.trimEnd());
   if (lines.length > 120 || lines.some(line => line.includes("\r"))) return;
-  const body = codexBody(lines);
+  const body = codexBody(lines)?.body;
   if (!body) return;
   const prompt = body.findLastIndex(line => /^›(?: |$)/.test(line));
   if (prompt < 0 || !/^› \S/.test(body[prompt]!)) return;
@@ -306,20 +361,26 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
   agent: AgentRecord, signal: AbortSignal, purpose: "desk" | "speech" | "talk" = "desk", confirmingVisible = false) {
     const { key: agent_key, machineId, paneId, workspaceId, agentKind, target } = agent;
     const pc = client.machine(machineId);
-    // A repaint need not reach the mirror before a standing take ends. Match
-    // the visible read to the fresh revision and check it again after reading.
-    const occupant = () => verifiedOccupant(client.transport, agent, signal, purpose === "talk" ? "fresh-revision" : "mirror");
-    const current = () => !signal.aborted && !world().needsSnapshot && Bun.deepEquals(world().agents[agent_key], agent);
+    // A repaint need not reach the mirror before a speech read ends. Match
+    // visible reads to the fresh revision and check again after reading.
+    const speech = purpose !== "desk";
+    const occupant = () => verifiedOccupant(client.transport, agent, signal, speech ? "fresh-revision" : "mirror");
+    const sameOccupant = (live?: AgentRecord) => !!live && live.freshness === "live" && !live.refusal &&
+      live.machineId === machineId && live.workspaceId === workspaceId && live.paneId === paneId &&
+      live.terminalId === agent.terminalId && live.agentKind === agentKind &&
+      live.target?.binding === target?.binding && live.previewStamp === agent.previewStamp;
+    const current = () => !signal.aborted && !world().needsSnapshot && (speech
+      ? sameOccupant(world().agents[agent_key]) && world().agents[agent_key]!.capabilities.speak
+      : Bun.deepEquals(world().agents[agent_key], agent));
     try {
       const before = await occupant();
       if (!before || !current()) return;
       const session = pc.sessions.get(paneId);
-      const speech = purpose !== "desk";
       const reader = speech && agentKind ? speechReaderAliases.get(agentKind) ?? agentKind : agentKind;
       const canReadVisible = agentKind === "codex" && ["working", "idle", "done"].includes(agent.attention) &&
-        Number.isSafeInteger(before.revision) && before.revision > 0 && !before.scroll?.offset_from_bottom &&
+        Number.isSafeInteger(before.revision) && before.revision >= 0 && !before.scroll?.offset_from_bottom &&
         before.state_labels?.["ovis.view"] !== "work" && (target || !before.agent_session) &&
-        (agent.previewRevision !== undefined || agent.changedAt || agent.finish);
+        (speech || agent.previewRevision !== undefined || agent.changedAt || agent.finish);
       const readVisible = () => session.terminal.read({ source: "visible", format: "text", lines: speech ? undefined : 120, signal });
       const history = session.read({ prompts: speech ? 1 : 2, signal });
       // Only overlap a repeat of an unbound speech fallback. The current
@@ -330,12 +391,14 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
       if (page.recovery || !Array.isArray(page.turns)) return;
       const notFound = page.source === "scrollback" && page.unavailable === "not_found" &&
         page.history_id === undefined && !page.turns.length;
-      let preview, conversation, answer, awaitingHistory = false, visible = false;
+      let preview, conversation, transcript, answer, awaitingHistory = false, visible = false;
       if (page.source === `${reader}-transcript` && !page.unavailable) {
         // A terminal can outlive its transcript, even with no session in the roster.
         if (page.history_id !== undefined) {
           if (!page.history_id.trim()) return;
           conversation = createHmac("sha256", salt).update(JSON.stringify([agent.previewStamp, page.history_id])).digest("hex");
+          transcript = createHmac("sha256", salt)
+            .update(JSON.stringify([machineId, workspaceId, paneId, agent.terminalId, agentKind, page.history_id])).digest("hex");
         } else if (!target && (!speech || page.turns.length)) return;
         if (speech) {
           awaitingHistory = !page.turns.length && (page.history_id === undefined || page.history_id.startsWith("unwritten:"));
@@ -353,9 +416,10 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
       } else if (speech && notFound) awaitingHistory = true;
       else return;
       const after = await occupant();
-      if (!current() || !after || after.agent_status !== before.agent_status || after.revision !== before.revision ||
-          after.finish_id !== before.finish_id || !Bun.deepEquals(after.core_status_time, before.core_status_time) ||
-          !Bun.deepEquals(after.scroll?.offset_from_bottom, before.scroll?.offset_from_bottom) || after.turn_failed !== before.turn_failed) return;
-      return { conversation, preview, answer, visible, awaitingHistory, receivedAt, serverTime: page.server_time };
+      if (!current() || !after || after.agent_status !== before.agent_status ||
+          after.finish_id !== before.finish_id || after.turn_failed !== before.turn_failed) return;
+      if (visible && (after.revision !== before.revision || !Bun.deepEquals(after.core_status_time, before.core_status_time) ||
+          !Bun.deepEquals(after.scroll?.offset_from_bottom, before.scroll?.offset_from_bottom))) return;
+      return { conversation, transcript, preview, answer, visible, awaitingHistory, receivedAt, serverTime: page.server_time };
     } catch { /* Never refresh the desk on a failed read. */ }
 }

@@ -9,7 +9,7 @@ import type { focusedTerminal } from "../terminal/focus";
 import { speechChannel } from "../voice/reply";
 import { dictation, type VoiceConfig } from "../voice/dictation";
 
-type Talk = Extract<DeskAction, { type: "talk.begin" }> & { agent: AgentRecord };
+type Talk = Extract<DeskAction, { type: "talk.begin" }> & { agent: AgentRecord; sending?: boolean; liveKey?: string; unbound?: boolean };
 type Take = (Extract<DeskAction, { type: "voice.begin" }> | Talk) & { processing: boolean };
 const changed = "Agent changed or unavailable. Check the desk.";
 
@@ -37,12 +37,30 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
   function valid(bound: Take | Paste): boolean {
     if (bound.type === "talk.begin") {
       const { agent, stamp } = bound;
-      const a = world().agents[agent.key];
-      return !signal.aborted && !focused && !world().needsSnapshot && a?.previewStamp === stamp && !!stamp &&
+      const liveKey = bound.liveKey ?? agent.key;
+      let a = world().agents[liveKey];
+      let promoted = false;
+      if (!a && bound.sending && bound.unbound && !agent.target) {
+        a = Object.values(world().agents).find(c => c.freshness === "live" &&
+          c.machineId === agent.machineId && c.workspaceId === agent.workspaceId &&
+          c.paneId === agent.paneId && c.terminalId === agent.terminalId && c.agentKind === agent.agentKind);
+        promoted = !!a;
+      }
+      const canPromote = Boolean(bound.sending && bound.unbound && !agent.target && a?.previewStamp);
+      const sameStamp = a?.previewStamp === stamp || canPromote;
+      const sameTarget = a?.target?.binding === agent.target?.binding || canPromote;
+      const ok = !signal.aborted && !focused && !world().needsSnapshot && !!stamp && !!a?.previewStamp && sameStamp &&
         a.machineId === agent.machineId && a.paneId === agent.paneId && a.terminalId === agent.terminalId && a.workspaceId === agent.workspaceId &&
-        !!a.agentKind?.trim() && a.agentKind === agent.agentKind && a.target?.binding === agent.target?.binding && a.freshness === "live" &&
+        !!a.agentKind?.trim() && a.agentKind === agent.agentKind && sameTarget && a.freshness === "live" &&
         world().machines[a.machineId]?.drive === true && a.capabilities.speak && a.capabilities.dictate && !a.refusal &&
         !a.pendingPrompt && a.attention !== "blocked";
+      if (ok && a?.previewStamp && canPromote && (promoted || a.previewStamp !== stamp)) {
+        bound.liveKey = a.key;
+        bound.stamp = a.previewStamp;
+        bound.agent = a;
+        bound.unbound = !a.target;
+      }
+      return ok;
     }
     const { agent_key, input_id } = bound;
     const a = current();
@@ -85,10 +103,12 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         }
       } catch { return "Couldn't verify this desk. Not sent."; }
       const before = { agent: world().agents[agent.key]!, startedAt: performance.now() };
+      bound.sending = true;
+      arm?.dispatching();
       await pc.send(text, { signal: deadline, ...agent.target && { target: agent.target } });
       submitted = true;
       // Godot must see the successful receipt before any reply or playback error.
-      return () => { if (bound.voice && !arm?.(before)) speech.unavailable(agent.key, confirm_id); };
+      return () => { if (bound.voice && !arm?.finish(before)) speech.unavailable(agent.key, confirm_id); };
     } catch (error) {
       if (isOvisError(error)) {
         if (error.code === "input_draft") return "Unsent draft. Clear it at the desk first.";
@@ -96,7 +116,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         if (["agent_not_ready", "pending_target_changed", "session_target_unsupported", "agent_only_unsupported"].includes(error.code)) return changed;
       }
       return "Couldn't confirm delivery. Check the desk before resending.";
-    } finally { if (!submitted) arm?.(); }
+    } finally { if (!submitted) arm?.finish(); }
   }
   function cancelPaste() {
     const bound = paste;
@@ -199,7 +219,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         clips.add(msg.clip_id);
         cancel();
         const agent = world().agents[msg.agent_key];
-        const next = agent && { ...msg, agent, processing: false };
+        const next = agent && { ...msg, agent, liveKey: agent.key, unbound: !agent.target, processing: false };
         if (!next || !valid(next) || !voice || voice.reason) {
           return send({ type: "voice.end", clip_id: msg.clip_id, error: voice?.reason || changed });
         }

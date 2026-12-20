@@ -3,6 +3,7 @@ import { deskCard } from "../../src/ipc/card";
 import { emptyWorld, reduce } from "../../src/model";
 import { discover } from "../../src/ovis/discovery";
 import { focusedTerminal } from "../../src/terminal/focus";
+import { speechChunks, speechText } from "../../src/ovis/extensions/speech";
 import { startFakeOvis } from "../fake-ovis";
 import { speech, transcription } from "../fake-ovis/voice";
 
@@ -161,6 +162,8 @@ test.each(["", "bound"])("standing voice can submit only to the named helper (%s
 
 test.each([
   ["agy", "agy-transcript"], ["claude", "claude-transcript"], ["pi", "pi-transcript"],
+  ["opencode", "opencode-transcript"], ["gemini", "gemini-transcript"], ["copilot", "copilot-transcript"],
+  ["hermes", "hermes-transcript"], ["omp", "omp-transcript"], ["omo", "omo-transcript"], ["gjc", "gjc-transcript"],
   ["prime-agent", "pi-transcript"], ["dsh-tui", "dsh-transcript"],
 ])("unbound %s can submit and speak a fresh final from %s", async (harness, source) => {
   await using f = await fixture("", "", undefined, harness, source);
@@ -174,7 +177,7 @@ test.each([
   f.page.turns.push(turn("user", "Chart the southern sky", "3"), turn("assistant", text, "4"));
   await f.status("done", 1);
   for (let i = 0; i < 100 && !f.frames.some(x => x.final && !x.more); i++) await Bun.sleep(10);
-  expect(f.requests.map(r => r.text).join("")).toBe(text);
+  expect(f.requests.map(r => r.text)).toEqual(speechChunks(speechText(text)));
   expect(f.fake.log.requests.some(r => r.startsWith("GET /api/pane/read"))).toBeFalse();
 });
 
@@ -222,7 +225,7 @@ test.each(["fast", "working"])("arms before submit and speaks exactly one new %s
   await f.status("idle");
   await f.status("done", 2);
   await Bun.sleep(300);
-  expect(f.requests.map(r => r.text.trim())).toEqual(["Orion rises.", "- on\n- off"]);
+  expect(f.requests.map(r => r.text)).toEqual(speechChunks(speechText("Orion rises.\n\n- on\n- off")));
   expect(f.frames.filter(x => x.type === "voice.reply.text").every(x => x.confirm_id === "talk-1" && x.agent_key === f.agent.key)).toBeTrue();
 });
 
@@ -294,4 +297,406 @@ test.each(["esc", "failed", "replaced", "muted"])("a standing take that is %s ne
   await f.status("done", 1);
   await Bun.sleep(300);
   expect(f.requests).toBeEmpty();
+});
+
+test("unbound Codex V reply speaks after tool calls without a top divider and skips extra settle on completed footer", async () => {
+  const owner = new AbortController(), initial = new AbortController();
+  let visible = "› Old prompt\n\n• Old reply.\n\n› Ask Codex to do anything\n\n  GPT-5.4 high · 98% left\n";
+  const requests: { text: string; voice: string }[] = [];
+  const fake = await startFakeOvis({ runtime: "hc", steps: [
+    { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "", agent: "codex" }] },
+  ] }, {
+    speech: true,
+    visible: () => visible,
+    conversation: () => ({ source: "scrollback", turns: [], unavailable: "not_found" }),
+    async speak(request) {
+      requests.push(await request.json() as { text: string; voice: string });
+      return speech();
+    },
+  });
+  try {
+    const config = { url: fake.url };
+    let world = emptyWorld();
+    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    const frames: Record<string, unknown>[] = [];
+    const card = deskCard(config, { via: "vps", host: (path, init) => fetch(fake.url + path, init) },
+      focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
+      e => { world = reduce(world, e).model; }, () => {});
+    for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
+    const agent = Object.values(world.agents)[0]!;
+    card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id: 1, voice: "anna" });
+    card.action({ type: "voice.clip", id: 1, wav: new Uint8Array(6400) });
+    for (let i = 0; !frames.some(f => f.type === "voice.end") && i < 200; i++) await Bun.sleep(5);
+    expect(frames.find(f => f.type === "voice.end")).toMatchObject({ error: "" });
+    visible = [
+      "› Chart the southern sky", "",
+      "• I am checking the bell.", "",
+      "• Ran sleep 10",
+      "  └ (no output)", "",
+      "• The bronze bell is ringing.", "",
+      "  Worked for 13s • 1:26 PM", "",
+      "› Ask Codex to do anything", "",
+      "  GPT-5.4 high · 98% left",
+      "  ← for agents · ? for shortcuts", "",
+    ].join("\n");
+    const doneAt = performance.now();
+    const frame = { type: "pane-status", pane_id: "p1", agent_status: "done", finish_id: 1 } as const;
+    fake.emit(frame);
+    world = reduce(world, { kind: "frame", at: 1, machineId: "local", frame }).model;
+    card.sync();
+    for (let i = 0; i < 150 && !requests.length; i++) await Bun.sleep(10);
+    expect(requests).toEqual([{ text: "The bronze bell is ringing.", voice: "anna" }]);
+    expect(performance.now() - doneAt).toBeLessThan(1500);
+  } finally { owner.abort(); await fake.close(); }
+});
+
+test("unbound Codex V reply speaks prose starting with a tool verb while still rejecting tool blocks", async () => {
+  const owner = new AbortController(), initial = new AbortController();
+  let visible = "› Old prompt\n\n• Old reply.\n\n› Ask Codex to do anything\n\n  GPT-5.4 high · 98% left\n";
+  const requests: { text: string; voice: string }[] = [];
+  const fake = await startFakeOvis({ runtime: "hc", steps: [
+    { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "", agent: "codex" }] },
+  ] }, {
+    speech: true,
+    visible: () => visible,
+    conversation: () => ({ source: "scrollback", turns: [], unavailable: "not_found" }),
+    async speak(request) {
+      requests.push(await request.json() as { text: string; voice: string });
+      return speech();
+    },
+  });
+  try {
+    const config = { url: fake.url };
+    let world = emptyWorld();
+    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    const frames: Record<string, unknown>[] = [];
+    const card = deskCard(config, { via: "vps", host: (path, init) => fetch(fake.url + path, init) },
+      focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
+      e => { world = reduce(world, e).model; }, () => {});
+    for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
+    const agent = Object.values(world.agents)[0]!;
+    card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id: 1, voice: "anna" });
+    card.action({ type: "voice.clip", id: 1, wav: new Uint8Array(6400) });
+    for (let i = 0; !frames.some(f => f.type === "voice.end") && i < 200; i++) await Bun.sleep(5);
+    expect(frames.find(f => f.type === "voice.end")).toMatchObject({ error: "" });
+    visible = [
+      "› Chart the southern sky", "",
+      "• Ran bun test",
+      "  └ 42 pass", "",
+      "› Ask Codex to do anything", "",
+      "  GPT-5.4 high · 98% left", "",
+    ].join("\n");
+    const toolFrame = { type: "pane-status", pane_id: "p1", agent_status: "done", finish_id: 1, finish_epoch: "e1" } as const;
+    fake.emit(toolFrame);
+    world = reduce(world, { kind: "frame", at: 1, machineId: "local", frame: toolFrame }).model;
+    card.sync();
+    await Bun.sleep(150);
+    expect(requests).toBeEmpty();
+    visible = [
+      "› Chart the southern sky", "",
+      "• Ran all 42 tests. Everything passed.", "",
+      "  Worked for 5s • 1:32 PM", "",
+      "› Ask Codex to do anything", "",
+      "  GPT-5.4 high · 98% left", "",
+    ].join("\n");
+    const doneFrame = { type: "pane-status", pane_id: "p1", agent_status: "done", finish_id: 2, finish_epoch: "e1" } as const;
+    fake.emit(doneFrame);
+    world = reduce(world, { kind: "frame", at: 2, machineId: "local", frame: doneFrame }).model;
+    card.sync();
+    for (let i = 0; i < 150 && !requests.length; i++) await Bun.sleep(10);
+    expect(requests).toEqual([{ text: "Ran all 42 tests.", voice: "anna" }, { text: "Everything passed.", voice: "anna" }]);
+  } finally { owner.abort(); await fake.close(); }
+});
+
+test("unbound Codex V reply speaks when prompt scrolled off screen with background notice and Ultra composer", async () => {
+  const owner = new AbortController(), initial = new AbortController();
+  let visible = "› Old prompt\n\n• Old reply.\n\n» Ask Codex to do anything\n\n  GPT-5.4 ultra · 98% left\n";
+  const requests: { text: string; voice: string }[] = [];
+  const fake = await startFakeOvis({ runtime: "hc", steps: [
+    { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "", agent: "codex" }] },
+  ] }, {
+    speech: true,
+    visible: () => visible,
+    conversation: () => ({ source: "scrollback", turns: [], unavailable: "not_found" }),
+    async speak(request) {
+      requests.push(await request.json() as { text: string; voice: string });
+      return speech();
+    },
+  });
+  try {
+    const config = { url: fake.url };
+    let world = emptyWorld();
+    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    const frames: Record<string, unknown>[] = [];
+    const card = deskCard(config, { via: "vps", host: (path, init) => fetch(fake.url + path, init) },
+      focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
+      e => { world = reduce(world, e).model; }, () => {});
+    for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
+    const agent = Object.values(world.agents)[0]!;
+    card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id: 1, voice: "anna" });
+    card.action({ type: "voice.clip", id: 1, wav: new Uint8Array(6400) });
+    for (let i = 0; !frames.some(f => f.type === "voice.end") && i < 200; i++) await Bun.sleep(5);
+    expect(frames.find(f => f.type === "voice.end")).toMatchObject({ error: "" });
+    visible = [
+      "  continued output from earlier...", "",
+      "• The scrolled answer arrived.", "",
+      "  Worked for 4s • 1:27 PM", "",
+      "  1 background terminal running · /ps to view · /stop to close", "",
+      "» Ask Codex to do anything", "",
+      "  GPT-5.4 ultra · 98% left", "",
+    ].join("\n");
+    const frame = { type: "pane-status", pane_id: "p1", agent_status: "done", finish_id: 1 } as const;
+    fake.emit(frame);
+    world = reduce(world, { kind: "frame", at: 1, machineId: "local", frame }).model;
+    card.sync();
+    for (let i = 0; i < 150 && !requests.length; i++) await Bun.sleep(10);
+    expect(requests).toEqual([{ text: "The scrolled answer arrived.", voice: "anna" }]);
+  } finally { owner.abort(); await fake.close(); }
+});
+
+test("standing V survives benign metadata updates, trailing thinking parts, and Ovis markdown cleanup", async () => {
+  await using f = await fixture("", "", undefined, "opencode", "opencode-transcript");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  await f.status("working");
+  f.page.turns.push(
+    turn("user", "Chart the southern sky", "3"),
+    {
+      role: "assistant", ts: "4", parts: [
+        { kind: "text", text: "Check [the sky](https://example.com) now.\n\n```ts\nconst hidden = 1;\n```\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n**All clear.**" },
+        { kind: "thinking", text: "internal reasoning" },
+      ],
+    },
+  );
+  await f.status("done", 1);
+  // Benign status/seen flip to idle while reply is reading must not abort playback.
+  await f.status("idle", 1);
+  for (let i = 0; i < 100 && !f.frames.some(x => x.final && !x.more); i++) await Bun.sleep(10);
+  expect(f.requests.map(r => r.text)).toEqual(["Check the sky now.", "All clear."]);
+});
+
+test("unbound Codex at revision 0 speaks its first V reply", async () => {
+  const owner = new AbortController(), initial = new AbortController();
+  let visible = "› Ask Codex to do anything\n\n  GPT-5.4 high · 100% left\n";
+  const requests: { text: string; voice: string }[] = [];
+  const fake = await startFakeOvis({ runtime: "hc", steps: [
+    { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "", agent: "codex", revision: 0 }] },
+  ] }, {
+    speech: true,
+    visible: () => visible,
+    conversation: () => ({ source: "scrollback", turns: [], unavailable: "not_found" }),
+    async speak(request) {
+      requests.push(await request.json() as { text: string; voice: string });
+      return speech();
+    },
+  });
+  try {
+    const config = { url: fake.url };
+    let world = emptyWorld();
+    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    const frames: Record<string, unknown>[] = [];
+    const card = deskCard(config, { via: "vps", host: (path, init) => fetch(fake.url + path, init) },
+      focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
+      e => { world = reduce(world, e).model; }, () => {});
+    for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
+    const agent = Object.values(world.agents)[0]!;
+    card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id: 1, voice: "anna" });
+    card.action({ type: "voice.clip", id: 1, wav: new Uint8Array(6400) });
+    for (let i = 0; !frames.some(f => f.type === "voice.end") && i < 200; i++) await Bun.sleep(5);
+    expect(frames.find(f => f.type === "voice.end")).toMatchObject({ error: "" });
+    visible = "› Chart the southern sky\n\n• Ready on revision zero.\n\n  Worked for 2s • 1:30 PM\n\n› Ask Codex to do anything\n\n  GPT-5.4 high · 99% left\n";
+    const frame = { type: "pane-status", pane_id: "p1", agent_status: "done", finish_id: 1 } as const;
+    fake.emit(frame);
+    world = reduce(world, { kind: "frame", at: 1, machineId: "local", frame }).model;
+    card.sync();
+    for (let i = 0; i < 150 && !requests.length; i++) await Bun.sleep(10);
+    expect(requests).toEqual([{ text: "Ready on revision zero.", voice: "anna" }]);
+  } finally { owner.abort(); await fake.close(); }
+});
+
+test("unbound agent acquiring its first session after V submit still speaks its reply", async () => {
+  const owner = new AbortController(), initial = new AbortController();
+  const turns: unknown[] = [];
+  let historyId = "";
+  const requests: { text: string; voice: string }[] = [];
+  const fake = await startFakeOvis({ runtime: "hc", steps: [
+    { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "", confirmed: false, agent: "agy" }] },
+    { at_ms: 1, roster: [{ pane: "p1", status: "done", conversation: "first-session", confirmed: false, agent: "agy", finish_id: 1 }] },
+  ] }, {
+    speech: true,
+    conversation: () => historyId
+      ? { source: "agy-transcript", history_id: historyId, server_time: hostClock(), turns }
+      : { source: "scrollback", turns: [], unavailable: "not_found" },
+    async speak(request) {
+      requests.push(await request.json() as { text: string; voice: string });
+      return speech();
+    },
+  });
+  try {
+    const config = { url: fake.url };
+    let world = emptyWorld();
+    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    const frames: Record<string, unknown>[] = [];
+    const card = deskCard(config, { via: "vps", host: (path, init) => fetch(fake.url + path, init) },
+      focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
+      e => { world = reduce(world, e).model; }, () => {});
+    for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
+    const agent = Object.values(world.agents)[0]!;
+    card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id: 1, voice: "anna" });
+    card.action({ type: "voice.clip", id: 1, wav: new Uint8Array(6400) });
+    for (let i = 0; !frames.some(f => f.type === "voice.end") && i < 200; i++) await Bun.sleep(5);
+    expect(frames.find(f => f.type === "voice.end")).toMatchObject({ error: "" });
+    historyId = "first-session";
+    turns.push(turn("user", "Chart the southern sky", hostClock()), turn("assistant", "Session acquired.", hostClock()));
+    fake.advance(1);
+    const refresh = new AbortController();
+    await discover(refresh.signal, event => {
+      if (event.kind === "roster") event.machine.voiceConfigured = card.enabled;
+      if (event.kind === "snapshot") for (const machine of event.machines) machine.voiceConfigured = card.enabled;
+      world = reduce(world, event).model;
+      refresh.abort();
+    }, () => {}, undefined, config);
+    card.sync();
+    // A second sync after promotion must keep tracking the promoted live key.
+    card.sync();
+    for (let i = 0; i < 150 && !requests.length; i++) await Bun.sleep(10);
+    expect(requests).toEqual([{ text: "Session acquired.", voice: "anna" }]);
+  } finally { owner.abort(); await fake.close(); }
+});
+
+test("unbound agent acquiring its first session before the send receipt arrives still speaks after receipt", async () => {
+  const owner = new AbortController(), initial = new AbortController();
+  const turns: unknown[] = [];
+  let historyId = "";
+  const requests: { text: string; voice: string }[] = [];
+  let releaseReceipt!: () => void;
+  let reachedSend!: () => void;
+  const atSend = new Promise<void>(resolve => { reachedSend = resolve; });
+  const holdReceipt = new Promise<void>(resolve => { releaseReceipt = resolve; });
+  const fake = await startFakeOvis({ runtime: "hc", steps: [
+    { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "", confirmed: false, agent: "agy" }] },
+    { at_ms: 1, roster: [{ pane: "p1", status: "done", conversation: "first-session", confirmed: false, agent: "agy", finish_id: 1 }] },
+  ] }, {
+    speech: true,
+    beforeSubmitReceipt: async () => {
+      reachedSend();
+      await holdReceipt;
+    },
+    conversation: () => historyId
+      ? { source: "agy-transcript", history_id: historyId, server_time: hostClock(), turns }
+      : { source: "scrollback", turns: [], unavailable: "not_found" },
+    async speak(request) {
+      requests.push(await request.json() as { text: string; voice: string });
+      return speech();
+    },
+  });
+  try {
+    const config = { url: fake.url };
+    let world = emptyWorld();
+    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    const frames: Record<string, unknown>[] = [];
+    const card = deskCard(config, { via: "vps", host: (path, init) => fetch(fake.url + path, init) },
+      focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
+      e => { world = reduce(world, e).model; }, () => {});
+    for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
+    const agent = Object.values(world.agents)[0]!;
+    card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id: 1, voice: "anna" });
+    card.action({ type: "voice.clip", id: 1, wav: new Uint8Array(6400) });
+    await atSend;
+    // Promote on the same pane while the send receipt is still in flight.
+    historyId = "first-session";
+    turns.push(turn("user", "Chart the southern sky", hostClock()), turn("assistant", "Session acquired before receipt.", hostClock()));
+    fake.advance(1);
+    const refresh = new AbortController();
+    await discover(refresh.signal, event => {
+      if (event.kind === "roster") event.machine.voiceConfigured = card.enabled;
+      if (event.kind === "snapshot") for (const machine of event.machines) machine.voiceConfigured = card.enabled;
+      world = reduce(world, event).model;
+      refresh.abort();
+    }, () => {}, undefined, config);
+    card.sync();
+    card.sync();
+    await Bun.sleep(80);
+    // Must neither fail the take nor speak before the host confirms delivery.
+    expect(frames.filter(f => f.type === "voice.end")).toBeEmpty();
+    expect(requests).toBeEmpty();
+    releaseReceipt();
+    for (let i = 0; !frames.some(f => f.type === "voice.end") && i < 200; i++) await Bun.sleep(5);
+    expect(frames.find(f => f.type === "voice.end")).toMatchObject({ error: "" });
+    for (let i = 0; i < 150 && !requests.length; i++) await Bun.sleep(10);
+    expect(requests).toEqual([{ text: "Session acquired before receipt.", voice: "anna" }]);
+  } finally { releaseReceipt?.(); owner.abort(); await fake.close(); }
+});
+
+test("unbound agent with readable transcript and an away prior session still speaks after pre-receipt confirmation", async () => {
+  const owner = new AbortController(), initial = new AbortController();
+  const turns: unknown[] = [
+    turn("user", "Earlier prompt", hostClock(-5000)),
+    turn("assistant", "Earlier answer.", hostClock(-4000)),
+  ];
+  const requests: { text: string; voice: string }[] = [];
+  let releaseReceipt!: () => void;
+  let reachedSend!: () => void;
+  const atSend = new Promise<void>(resolve => { reachedSend = resolve; });
+  const holdReceipt = new Promise<void>(resolve => { releaseReceipt = resolve; });
+  const fake = await startFakeOvis({ runtime: "hc", steps: [
+    { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "old-session", confirmed: false, agent: "agy" }] },
+    { at_ms: 1, roster: [{ pane: "p1", status: "idle", conversation: "", confirmed: false, agent: "agy" }] },
+    { at_ms: 2, roster: [{ pane: "p1", status: "done", conversation: "current-session", confirmed: false, agent: "agy", finish_id: 1 }] },
+  ] }, {
+    speech: true,
+    beforeSubmitReceipt: async () => {
+      reachedSend();
+      await holdReceipt;
+    },
+    conversation: () => ({ source: "agy-transcript", history_id: "current-session", server_time: hostClock(), turns }),
+    async speak(request) {
+      requests.push(await request.json() as { text: string; voice: string });
+      return speech();
+    },
+  });
+  try {
+    const config = { url: fake.url };
+    let world = emptyWorld();
+    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    const frames: Record<string, unknown>[] = [];
+    const card = deskCard(config, { via: "vps", host: (path, init) => fetch(fake.url + path, init) },
+      focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
+      e => { world = reduce(world, e).model; }, () => {});
+    for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
+    const syncRoster = async (at: number) => {
+      fake.advance(at);
+      const refresh = new AbortController();
+      await discover(refresh.signal, event => {
+        if (event.kind === "snapshot") {
+          const machine = event.machines[0]!;
+          machine.voiceConfigured = card.enabled;
+          world = reduce(world, { kind: "roster", at: event.at, machine }).model;
+        }
+        refresh.abort();
+      }, () => {}, undefined, config);
+    };
+    // Step 1 leaves conv:local:old-session marked away while p1 becomes unbound term:local:p1.
+    await syncRoster(1);
+    expect(world.agents["conv:local:old-session"]?.freshness).toBe("away");
+    const unbound = world.agents["term:local:p1"]!;
+    expect(unbound?.freshness).toBe("live");
+    card.action({ type: "talk.begin", agent_key: unbound.key, stamp: unbound.previewStamp!, clip_id: 1, voice: "anna" });
+    card.action({ type: "voice.clip", id: 1, wav: new Uint8Array(6400) });
+    await atSend;
+    // Step 2 confirms current-session (same history_id as baseline) while the away row is still present.
+    turns.push(turn("user", "Chart the southern sky", hostClock()), turn("assistant", "Confirmed same transcript.", hostClock()));
+    await syncRoster(2);
+    expect(world.agents["conv:local:old-session"]?.freshness).toBe("away");
+    expect(world.agents["conv:local:current-session"]?.freshness).toBe("live");
+    card.sync();
+    card.sync();
+    await Bun.sleep(80);
+    expect(frames.filter(f => f.type === "voice.end")).toBeEmpty();
+    expect(requests).toBeEmpty();
+    releaseReceipt();
+    for (let i = 0; !frames.some(f => f.type === "voice.end") && i < 200; i++) await Bun.sleep(5);
+    expect(frames.find(f => f.type === "voice.end")).toMatchObject({ error: "" });
+    for (let i = 0; i < 150 && !requests.length; i++) await Bun.sleep(10);
+    expect(requests).toEqual([{ text: "Confirmed same transcript.", voice: "anna" }]);
+  } finally { releaseReceipt?.(); owner.abort(); await fake.close(); }
 });

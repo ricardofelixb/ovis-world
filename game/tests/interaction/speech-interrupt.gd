@@ -8,12 +8,14 @@ const Sheep = preload("res://characters/sheep/sheep_brain.gd")
 
 class Peer extends "res://core/link/link.gd":
 	var frames: Array[Dictionary] = []
+	var hold_receipt := false
 	func send(frame: Dictionary) -> void:
 		frames.append(frame)
 
 	func clip(id: int, wav: PackedByteArray) -> void:
 		assert(wav.size() > 44)
-		received.emit({"type":"voice.end", "clip_id":id, "error":""})
+		if not hold_receipt:
+			received.emit({"type":"voice.end", "clip_id":id, "error":""})
 
 var peer := Peer.new()
 var controls := Desktop.new()
@@ -140,8 +142,6 @@ func _run() -> void:
 		peer.received.emit(frame)
 		await process_frame
 		await process_frame
-		if session.reduced_motion:
-			assert(eye.transform != monitor)
 		for tick in 45:
 			controls.advance(1.0 / 60)
 		await create_timer(0.34).timeout
@@ -152,9 +152,9 @@ func _run() -> void:
 			assert(jaw.rotation.x > 0.1 and controls.caption.speaker.global_position.distance_to(jaw.global_position) < 0.01)
 		else:
 			assert(sheep.input.speaking_envelope > 0.1 and sheep.input.user_position.is_equal_approx(eye.global_position))
-		assert(eye.transform != monitor and controls.caption.visible)
-		assert(not controls.terminal.screen.visible, "fullscreen must not obscure a spoken reply")
+		assert(eye.transform.is_equal_approx(monitor) and controls.caption.visible)
 		if key == KEY_ESCAPE:
+			assert(controls.terminal.screen.visible, "speaking must not switch away from fullscreen")
 			await _shot("speaking")
 		capture.clear_buffer()
 		await create_timer(0.30).timeout
@@ -312,8 +312,39 @@ func _roaming_mix(session: SessionState) -> void:
 	await _helper_mix(session)
 	agents.erase("h")
 	session.mirror.changed.emit()
+	await _same_floor_promotion_mix(session)
 	loader.user.transform = start
 	eye.transform = head
+
+
+func _same_floor_promotion_mix(session: SessionState) -> void:
+	var agents := session.mirror.agents
+	var saved_zero: Dictionary = agents["0"]
+	var lead: Dictionary = agents.a
+	agents["u"] = lead.merged({"key":"u", "label":"Unbound", "terminalId":"tu", "paneId":"pu", "target":null}, true)
+	session.mirror.changed.emit()
+	var before_place := loader.binder.seating.location("u")
+	# Vacate desk 1 so confirming the unbound agent reallocates it onto desk 1 of the same floor.
+	agents.erase("0")
+	session.mirror.changed.emit()
+	_take("u")
+	var u_row: Dictionary = agents["u"]
+	var promoted := u_row.merged({"key":"conv:m:u", "previewStamp":"promoted-lead", "target":{"binding":"lead-session"}}, true)
+	agents.erase("u")
+	agents["conv:m:u"] = promoted
+	session.mirror.changed.emit()
+	var after_place := loader.binder.seating.location("conv:m:u")
+	assert(after_place.x == before_place.x and after_place.y != before_place.y)
+	assert(peer.frames[-1].type != "voice.cancel")
+	var next_actor: Node3D = loader.binder.stations[after_place.y - 1].cues.actor
+	assert(controls.gaze_voice.speaker.roaming_source.get_ref() == next_actor)
+	var levels := await _levels("lead promoted same floor")
+	assert(levels.length() > 0.05)
+	_key(KEY_ESCAPE)
+	assert(peer.frames[-1].type == "voice.cancel")
+	agents.erase("conv:m:u")
+	agents["0"] = saved_zero
+	session.mirror.changed.emit()
 
 
 func _helper_mix(session: SessionState) -> void:
@@ -324,6 +355,71 @@ func _helper_mix(session: SessionState) -> void:
 	mini.position.x += 2
 	var shifted := await _levels("helper moved")
 	assert(helper.x > 1.25 * helper.y and shifted.y > 1.25 * shifted.x)
+	# An unbound helper acquiring its first confirmed session rekeys and replaces its miniature.
+	var helper_row: Dictionary = agents.h
+	var promoted: Dictionary = helper_row.merged({"key":"conv:m:h", "previewStamp":"promoted", "target":{"binding":"helper-session"}}, true)
+	agents.erase("h")
+	agents["conv:m:h"] = promoted
+	session.mirror.changed.emit()
+	assert(not is_instance_valid(mini))
+	var next_mini: Node3D = loader.binder.stations[1].team.targets()["conv:m:h"]
+	assert(is_instance_valid(next_mini) and peer.frames[-1].type != "voice.cancel")
+	var after_promote := await _levels("helper promoted")
+	assert(after_promote.length() > 0.05 and after_promote.x > 1.25 * after_promote.y)
+	next_mini.position.x += 2
+	var moved_promoted := await _levels("helper promoted moved")
+	assert(moved_promoted.y > 1.25 * moved_promoted.x)
+	# Restore unbound key and verify pre-receipt promotion preserves the take while still waiting for voice.end.
+	_key(KEY_ESCAPE)
+	assert(peer.frames[-1].type == "voice.cancel")
+	agents.erase("conv:m:h")
+	agents.h = promoted.merged({"key":"h", "previewStamp":"test", "target":null}, true)
+	session.mirror.changed.emit()
+	mini = loader.binder.stations[1].team.targets()["h"]
+	var target := controls._people["h"]
+	loader.user.position = target.approach
+	controls.walk.eye.look_at(target.bounds.get_center())
+	peer.hold_receipt = true
+	_key(KEY_V)
+	var begin := peer.frames[-1]
+	assert(begin.type == "talk.begin" and begin.agent_key == "h")
+	var clip_id: int = begin.clip_id
+	var input := PackedVector2Array()
+	input.resize(4000)
+	controls.gaze_voice.mic.feed(input, 16000)
+	controls.walk.eye.rotation = Vector3.ZERO
+	_key(KEY_V)
+	peer.hold_receipt = false
+	assert(not controls.gaze_voice.mic.recording)
+	var away_prior: Dictionary = promoted.merged({"key":"conv:m:old", "previewStamp":"old", "freshness":"away", "target":null}, true)
+	agents.erase("h")
+	agents["conv:m:old"] = away_prior
+	agents["conv:m:h"] = promoted
+	session.mirror.changed.emit()
+	assert(not is_instance_valid(mini))
+	next_mini = loader.binder.stations[1].team.targets()["conv:m:h"]
+	assert(is_instance_valid(next_mini) and peer.frames[-1].type != "voice.cancel")
+	var pre_reply := {"type":"voice.reply.text", "agent_key":"h", "confirm_id":"talk-%d" % clip_id, "sentence_id":900, "text":"Too early.", "final":true}
+	peer.received.emit(pre_reply)
+	assert(controls.gaze_voice.speaker.queue.is_empty())
+	peer.received.emit({"type":"voice.end", "clip_id":clip_id, "error":""})
+	peer.received.emit({"type":"voice.reply.text", "agent_key":"h", "confirm_id":"talk-%d" % clip_id, "sentence_id":901, "text":"Ready.", "final":false})
+	peer.pcm.emit(_tone(901, 4))
+	peer.received.emit({"type":"voice.reply.text", "agent_key":"h", "confirm_id":"talk-%d" % clip_id, "sentence_id":901, "text":"Ready.", "final":true})
+	var pre_receipt_levels := await _levels("helper promoted before receipt")
+	assert(pre_receipt_levels.length() > 0.05 and pre_receipt_levels.x > 1.25 * pre_receipt_levels.y)
+	next_mini.position.x += 2
+	var pre_receipt_moved := await _levels("helper promoted before receipt moved")
+	assert(pre_receipt_moved.y > 1.25 * pre_receipt_moved.x)
+	# Restore unbound key for the replacement/freed checks below.
+	_key(KEY_ESCAPE)
+	assert(peer.frames[-1].type == "voice.cancel")
+	agents.erase("conv:m:old")
+	agents.erase("conv:m:h")
+	agents.h = promoted.merged({"key":"h", "previewStamp":"test", "target":null}, true)
+	session.mirror.changed.emit()
+	reply = _take("h")
+	mini = loader.binder.stations[1].team.targets()["h"]
 	# The helper key and stamp survive replacement of its parent.
 	agents.a.target.binding = "replacement"
 	session.mirror.changed.emit()
@@ -362,13 +458,13 @@ func _between_sentences(session: SessionState, receipt: String) -> void:
 	frame.final = true
 	peer.received.emit(frame)
 	await create_timer(0.08).timeout
-	assert(controls.caption.visible and not controls.terminal.screen.visible)
+	assert(controls.caption.visible and controls.terminal.screen.visible)
 	await create_timer(0.45).timeout
 	assert(controls.caption.speaker.queue.is_empty() and controls.caption.visible)
 	peer.frames.clear()
 	session.mirror.agents.a.attention = "working"
 	session.mirror.changed.emit()
-	assert(not controls.caption.visible and controls.terminal.screen.visible, "new work restores fullscreen between sentences")
+	assert(not controls.caption.visible and controls.terminal.screen.visible, "new work keeps fullscreen between sentences")
 	assert(not peer.frames.any(func(f: Dictionary) -> bool: return str(f.type).begins_with("speech.")))
 	session.mirror.agents.a.attention = "done"
 	session.mirror.changed.emit()

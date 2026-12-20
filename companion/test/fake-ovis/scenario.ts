@@ -10,6 +10,7 @@ interface Row {
   finish_id?: number;
   changed_at?: number;
   parent_pane_id?: string;
+  revision?: number;
 }
 
 type Step = { at_ms: number } & (
@@ -38,8 +39,8 @@ export function snapshot(rows: Row[], revision: number, previous?: SessionSnapsh
     return `${conversation}-${revision}`;
   }
   const group = { workspace_id: "w", focused: true, label: "Observatory", number: 1, pane_count: rows.length, agent_status: rows[0]?.status ?? "idle" };
-  const panes = rows.map(({ pane, conversation, agent = "codex", status, confirmed, finish_id, changed_at, parent_pane_id }, i) => ({
-    workspace_id: "w", tab_id: "t", pane_id: pane, terminal_id: `term-${pane}`, focused: i === 0, revision,
+  const panes = rows.map(({ pane, conversation, agent = "codex", status, confirmed, finish_id, changed_at, parent_pane_id, revision: paneRevision }, i) => ({
+    workspace_id: "w", tab_id: "t", pane_id: pane, terminal_id: `term-${pane}`, focused: i === 0, revision: paneRevision ?? revision,
     agent, agent_status: status, finish_id, changed_at, parent_pane_id,
     agent_session: !conversation ? undefined : { agent, kind: "id", value: conversation, source: `ovis:${agent}`,
       selection: confirmed === false ? undefined : selection(pane, conversation) },

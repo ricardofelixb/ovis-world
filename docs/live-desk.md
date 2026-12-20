@@ -50,4 +50,4 @@ Before inserting, the companion rechecks drive access, machine, pane, terminal, 
 
 With spoken replies enabled, World checks for a new final answer when the seated agent stops working. It verifies the desk and session, not what you typed. If Codex has no transcript, World checks the visible answer above the composer again after the screen settles. Only text still visible on that screen is available in this mode.
 
-World sends the full answer to the connected host’s speech service in chunks of up to 1,000 characters. It does not apply the desk preview’s privacy filters. Private text can be read aloud. Press Ctrl+Shift+S to turn speech off.
+World normalizes the answer with the Ovis fork’s speech rules (keeping prose and link text, stripping code blocks, tables and URLs) and sends it to the connected host’s speech service in chunks of up to 1,000 characters. It does not apply the desk preview’s privacy filters. Private text can be read aloud. Press Ctrl+Shift+S to turn speech off.
