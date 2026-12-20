@@ -117,7 +117,7 @@ function transcriptAnswer(page: ConversationResponse) {
   if (last?.role !== "assistant") return;
   const from = last.parts.findLastIndex(p => p.kind !== "text" || p.failed ||
     (p.phase !== undefined && p.phase !== "final_answer")) + 1;
-  const text = last.parts.slice(from).map(p => p.kind === "text" ? p.text : "").join("\n\n");
+  const text = last.parts.slice(from).map(p => p.kind === "text" ? p.text : "").join("\n\n").trimEnd();
   if (text) return { text, id: fingerprint([last.ts, text]) };
 }
 
