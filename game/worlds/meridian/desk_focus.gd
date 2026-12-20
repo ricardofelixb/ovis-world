@@ -102,7 +102,7 @@ func _back_edge(desk: Node3D) -> float:
 func retreat(delta: float) -> void:
 	# The eye is still pulling back during the fade, especially on seat exit.
 	if _focused:
-		_lens.dof_blur_far_distance = maxf(_lens.dof_blur_far_distance, _back_edge(_focused.desk))
+		_follow_depth(delta, true)
 	advance(delta, null, false)
 
 
@@ -147,11 +147,13 @@ func advance(delta: float, target: Target, seated: bool) -> void:
 
 # Rack between desks without clearing the lens. Once acquired, follow
 # the back edge immediately on retreat and ease only inward.
-func _follow_depth(delta: float) -> void:
+func _follow_depth(delta: float, retreating := false) -> void:
 	var depth := _back_edge(_focused.desk)
 	if _rack_time < RACK_SECONDS:
 		_rack_time += delta
 		depth = lerpf(_rack_from, depth, smoothstep(0, RACK_SECONDS, _rack_time))
+	elif retreating:
+		depth = maxf(depth, _lens.dof_blur_far_distance)
 	elif _lens.dof_blur_amount > 0:
 		depth = maxf(depth, lerpf(_lens.dof_blur_far_distance, depth, 1.0 - exp(-8 * delta)))
 	_lens.dof_blur_far_distance = depth
