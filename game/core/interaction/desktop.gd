@@ -16,6 +16,7 @@ const VACANT_BOUNDS_CENTER := Vector3(0.08, 1.04, 0.06)
 const VACANT_BOUNDS_SIZE := Vector3(1.06, 0.72, 0.64)
 var pointer := Pointer.new()
 var walk := preload("walk.gd").new()
+var _desk_focus := preload("res://worlds/meridian/desk_focus.gd").new()
 var _fade := preload("travel_fade.gd").new()
 var _ride := preload("res://core/arrival/floor_transition.gd").new()
 var lift := preload("res://core/arrival/lift.gd").new()
@@ -64,6 +65,8 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	add_child(walk)
 	walk.setup(user, user.get_child(0) as Camera3D)
 	walk.eye.make_current()
+	if room.scene_file_path == "res://worlds/meridian/meridian.tscn":
+		_desk_focus.setup(walk.eye, room.get_node("WorldEnvironment") as WorldEnvironment)
 	walk.arrived.connect(_arrived)
 	add_child(_fade)
 	_fade.covered.connect(_visit)
@@ -453,6 +456,7 @@ func _apply() -> void:
 
 
 func _exit_tree() -> void:
+	_desk_focus.clear()
 	overview.close()
 	pointer.select(null)
 	if _captured:
@@ -493,14 +497,13 @@ func advance(delta: float) -> void:
 		_fade.advance(delta)
 		_sync_cursor()
 		return
-	if _card.visible or picker.visible or palette.visible or overview.visible or not _session.has_input_focus:
-		indicator.refresh(false)
-		return
-	if hire.visible or dismiss.visible:
+	if not _live_view():
+		_desk_focus.clear()
 		indicator.refresh(false)
 		return
 	if walk.seated:
 		walk.step(delta, Vector2.ZERO)
+		_update_focus(delta, null)
 		indicator.refresh(false)
 		return
 	var stick := Input.get_vector("left", "right", "forward", "back")
@@ -714,10 +717,12 @@ func _hit(ray: Vector3) -> Target:
 
 # Tab can select a lead agent beyond its draw distance or behind a partition.
 # Starting the walk or looking manually hands the reticle back to gaze.
+func _tab_selected() -> bool:
+	return _aim != null and not walk.moving
+
+
 func _action_target() -> Target:
-	if _aim and not walk.moving:
-		return _aim
-	return _hit(Pointer.GamepadPointer.ray(walk.eye))
+	return _aim if _tab_selected() else _hit(Pointer.GamepadPointer.ray(walk.eye))
 
 
 func _dismissible_target(target: Target) -> bool:
@@ -736,8 +741,26 @@ func _on_dismissed(agent_key: String) -> void:
 		walk.stop()
 
 
+func _live_view() -> bool:
+	return _session.has_input_focus and lift.done and not _ride.visible and not _card.visible \
+		and not hire.visible and not dismiss.visible and not picker.visible and not palette.visible and not overview.visible
+
+
 func _roaming() -> bool:
-	return _session.has_input_focus and lift.done and not _ride.visible and walk.standing and not _card.visible and not hire.visible and not dismiss.visible and not picker.visible and not palette.visible and not overview.visible and not pointer.active
+	return _live_view() and walk.standing and not pointer.active
+
+
+func _update_focus(delta: float, target: Target) -> void:
+	if _session.graphics.preset != "ultra" or _session.reduced_motion or _fade.visible or not _live_view():
+		_desk_focus.clear()
+	elif delta > 0:
+		if walk.seated:
+			_desk_focus.advance(delta, _binder.desk_for_agent(_session.desk_agent_key), true)
+		else:
+			# Only Tab bypassed the center ray. Otherwise reuse the cursor hit.
+			if target and _tab_selected():
+				target = _hit(Pointer.GamepadPointer.ray(walk.eye))
+			_desk_focus.advance(delta, target.desk if target else null, false)
 
 
 func _voice_key(target: Target) -> String:
@@ -757,6 +780,7 @@ func _sync_cursor(dwell := 0.0) -> void:
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture else Input.MOUSE_MODE_VISIBLE
 	# Gaze is not a Tab selection. Only explicit selection plays hover cues.
 	var target := _action_target() if roam else null
+	_update_focus(dwell, target)
 	var gaze := target if not _fade.visible else null
 	if gaze and gaze == _gaze_target:
 		_gaze_dwell += dwell
