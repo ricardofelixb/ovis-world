@@ -111,6 +111,35 @@ func test_nearby_visible_leads_show_their_own_update_and_command() -> void:
 	room.free() # Also frees the session added to it.
 
 
+func test_walking_preview_starts_at_ten_metres() -> void:
+	var parts := _setup()
+	var session: SessionState = parts[0]
+	var peer: Peer = parts[1]
+	var binder: Binder = parts[2]
+	var camera: Camera3D = parts[4]
+	var key := "conv:pc:0"
+	peer.deliver({"v":1, "type":"world.snapshot", "rev":2, "agents":{key:_lead(0)}, "machines":{"pc":MACHINE}})
+	var glass := binder.desk_for_agent(key).get_node("monitor_surface") as Node3D
+	camera.global_position = glass.to_global(Vector3(0, 0, 10.1))
+	camera.look_at(glass.global_position)
+	binder._poll_previews(10_000)
+	check(_reads(peer).is_empty(), "no reads beyond 10 m")
+	camera.global_position = glass.to_global(Vector3(0, 0, 10))
+	binder.range_eye = camera
+	binder._poll_previews(13_000)
+	check(_reads(peer).is_empty(), "overview never reads even with a desk in range")
+	binder.range_eye = null
+	binder._poll_previews(16_000)
+	var reads := _reads(peer)
+	check(reads.size() == 1, "start reading at 10 m, before reaching the old 5 m limit")
+	for request in reads:
+		_reply(session, request, "Already here")
+	var screen := binder.stations[binder.seating.location(key).y - 1].screen
+	check(screen.text == "Already here", "show the preview on approach")
+	var room: Node = parts[3]
+	room.free()
+
+
 func test_late_or_stale_updates_are_discarded_on_identity_and_turn_changes() -> void:
 	var parts := _setup()
 	var session: SessionState = parts[0]
