@@ -319,14 +319,29 @@ func test_ultra_windows_reflect_the_eye_across_the_north_wall() -> void:
 		check(camera.global_basis.z.is_equal_approx(eye.global_basis.z.bounce(Vector3.BACK)), "Match the viewing angle")
 		check(camera.fov == eye.fov and camera.cull_mask & panes.layers == 0, "Match lens without capturing the glass")
 		var reflection := camera.get_viewport() as SubViewport
+		check(reflection.msaa_3d == Viewport.MSAA_4X and not reflection.use_taa and reflection.use_hdr_2d,
+			"Resolve the linear office reflection with spatial coverage only")
+		check(reflection.size == view.size, "Match the smaller window at native resolution")
+		for dimensions: Vector2i in [Vector2i(1920, 1080), Vector2i(2560, 1440), Vector2i(3840, 2160),
+				Vector2i(1440, 2560), Vector2i(3440, 1440)]:
+			view.size = dimensions
+			RenderingServer.frame_pre_draw.emit()
+			var target := reflection.size
+			check(target.x * target.y <= 1920 * 1080 and (target.x + 1) * (target.y + 1) > 1920 * 1080,
+				"Fill the 1080p reflection budget within whole pixels at %s" % dimensions)
+			check(absf(target.aspect() / dimensions.aspect() - 1.0) < 0.001,
+				"Keep the reflected lens aligned at %s" % dimensions)
+		check(panes.find_children("*", "SubViewport", true, false) == [reflection], "Resize one shared view")
 		eye.rotation = Vector3(0, PI, 0)
 		RenderingServer.frame_pre_draw.emit()
 		check(reflection.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Skip the wall behind the player")
+		view.size = Vector2i(1280, 720)
 		eye.rotation = Vector3.ZERO
 		eye.position.x += 1
 		RenderingServer.frame_pre_draw.emit()
 		check(reflection.render_target_update_mode != SubViewport.UPDATE_DISABLED
-			and is_equal_approx(camera.global_position.x, eye.global_position.x), "Resume at the new eye position")
+			and reflection.size == view.size and is_equal_approx(camera.global_position.x, eye.global_position.x),
+			"Resume at the new size and eye position")
 	graphics.overrides["ssr"] = false
 	graphics.apply(view, null)
 	check(panes.material_override == null and panes.find_children("*", "Camera3D", true, false).is_empty(),
