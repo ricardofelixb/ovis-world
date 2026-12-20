@@ -26,7 +26,6 @@ func build(parent: Node3D, books: MeshInstance3D, shade: StandardMaterial3D, poo
 			"paper": _pages = finish
 	_wall = StaticBody3D.new()
 	_wall.name = "GalleryFittings"
-	parent.add_child(_wall)
 	# Each backplate lands on a rib, clear of the glass at x = -18.5.
 	for rib: int in [12, 50, 79, 110, 147]:
 		_sconce(Vector3(-28.9 + 0.16 * rib, 2.04, 6.57), pool)
@@ -37,6 +36,8 @@ func build(parent: Node3D, books: MeshInstance3D, shade: StandardMaterial3D, poo
 	_sideboard(-8.55, 6.22, LEDGE, -1, pool)
 	_sideboard(13.65, 6.48, 0, 1, pool)
 	_commit()
+	# Register the completed body so all four shapes exist on the first query.
+	parent.add_child(_wall)
 
 
 func _commit() -> void:
