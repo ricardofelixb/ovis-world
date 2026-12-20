@@ -103,9 +103,14 @@ var _previews: Dictionary[String, Preview] = {}
 var _queued: Dictionary[String, bool] = {}
 var _priority_preview := ""
 var _asks := 0
+const LIVE_SPILL_COLOR := Color("b8e0ea")
+const LIVE_SPILL_HOLD := 0.85
+
 var _next_preview := 0
 var _next_preview_batch := 0
 var _clock: Object
+var _live_spill_key := ""
+var _live_spill_ttl := 0.0
 var _preview_clock := 0
 
 
@@ -433,6 +438,9 @@ func _paint_labels(entry: Floor) -> void:
 func _render() -> void:
 	var agents := _session.mirror.agents
 	var selected := _session.focused_agent_key
+	if selected != _live_spill_key:
+		_live_spill_key = ""
+		_live_spill_ttl = 0.0
 	board.set_process_unhandled_input(selected.is_empty())
 	for i in stations.size():
 		var station := stations[i]
@@ -440,6 +448,7 @@ func _render() -> void:
 		station.slot.set_meta(&"agent_key", station.key)
 		var lead: Dictionary = agents.get(station.key, {})
 		station.cues.apply(lead, stale, _session.reduced_motion)
+		station.cues.set_focused(selected == station.key)
 		if selected != station.key:
 			station.cues.output(0, Color.BLACK)
 		if station.team:
@@ -589,6 +598,58 @@ func _received(frame: Dictionary) -> void:
 		_refresh()
 	elif frame.type in ["desk.preview", "desk.preview.changed"]:
 		_preview(frame)
+	elif str(frame.type).begins_with("desk.terminal."):
+		_terminal_spill(frame)
+
+
+func _terminal_spill(frame: Dictionary) -> void:
+	var key := _session.focused_agent_key
+	if key.is_empty() or key != _session.desk_agent_key or frame.get("next_agent_key", frame.get("agent_key")) != key:
+		return
+	var kind := str(frame.type)
+	if kind == "desk.terminal.status":
+		if _live_spill_key == key:
+			_live_spill_key = ""
+			_live_spill_ttl = 0.0
+			_apply_output(key, 0.0, Color.BLACK)
+		return
+	if kind != "desk.terminal.rows":
+		return
+	var glyphs := _frame_glyphs(frame)
+	if glyphs <= 0:
+		return
+	var bps := clampf(float(glyphs) * 24.0, 96.0, 512.0)
+	_live_spill_key = key
+	_live_spill_ttl = LIVE_SPILL_HOLD
+	_apply_output(key, bps, LIVE_SPILL_COLOR)
+
+
+static func _frame_glyphs(frame: Dictionary) -> int:
+	var rows_var: Variant = frame.get("rows")
+	if not rows_var is Array:
+		return 0
+	var rows: Array = rows_var
+	var count := 0
+	for raw_row: Variant in rows:
+		if not raw_row is Dictionary:
+			continue
+		var row: Dictionary = raw_row
+		if row.has("runs") and row.runs is Array:
+			var runs: Array = row.runs
+			for raw_run: Variant in runs:
+				if raw_run is Array:
+					var run: Array = raw_run
+					if run.size() >= 2:
+						count += str(run[1]).strip_edges().length()
+		elif row.has("cells") and row.cells is Array:
+			var cells: Array = row.cells
+			for raw_cell: Variant in cells:
+				if raw_cell is Dictionary:
+					var cell: Dictionary = raw_cell
+					var text := str(cell.get("text", "")).strip_edges()
+					if not text.is_empty():
+						count += text.length()
+	return count
 
 
 func _process(delta: float) -> void:
@@ -614,6 +675,14 @@ func _process(delta: float) -> void:
 	var key := _session.focused_agent_key
 	if not key.is_empty() and not _in_range(key):
 		_session.depart()
+	elif _live_spill_ttl > 0.0:
+		_live_spill_ttl -= delta
+		if _live_spill_ttl <= 0.0:
+			var prev := _live_spill_key
+			_live_spill_key = ""
+			_live_spill_ttl = 0.0
+			if not prev.is_empty():
+				_apply_output(prev, 0.0, Color.BLACK)
 
 
 func _in_range(key: String) -> bool:
@@ -623,6 +692,12 @@ func _in_range(key: String) -> bool:
 
 
 func output(agent_key: String, bytes_per_second: float, spill_color: Color) -> void:
+	_live_spill_key = ""
+	_live_spill_ttl = 0.0
+	_apply_output(agent_key, bytes_per_second, spill_color)
+
+
+func _apply_output(agent_key: String, bytes_per_second: float, spill_color: Color) -> void:
 	if agent_key.is_empty() or agent_key != _session.focused_agent_key or agent_key != _session.desk_agent_key:
 		return
 	if not _in_range(agent_key):

@@ -135,6 +135,57 @@ func test_spatial_routing_proximity_cap_focus_skip_and_silence_edges() -> void:
 	room.free()
 
 
+func test_floor_change_stops_playing_voices_and_resets_typists() -> void:
+	var session := SessionState.new()
+	var room := preload("res://worlds/meridian/meridian.tscn").instantiate() as Node3D
+	(Engine.get_main_loop() as SceneTree).root.add_child(room)
+	room.add_child(session)
+	var binder := Binder.new()
+	room.add_child(binder)
+	binder.mount(session, room, "")
+	var sound := AudioDirector.new()
+	room.add_child(sound)
+	sound.mount(room, AudioDirector.Weather.new(41), AudioDirector.TimeOfDay.new())
+	var updates := preload("res://core/interaction/lead_updates.gd").new()
+	room.add_child(updates)
+	updates.setup(session)
+	sound.bind_events(session, binder.board, func(_t: String) -> void: pass, updates)
+	sound.bind_room_typing(binder)
+	var typing := sound.get_node("RoomTyping") as RoomTyping
+	var eye := Camera3D.new()
+	room.add_child(eye)
+	eye.make_current()
+	# Two machines -> Floor 1 has working agent, Floor 2 is vacant.
+	session.link.state = SessionState.Link.State.READY
+	session.link.receive({"v": 1, "type": "link.state", "state": "connected"})
+	session.mirror.apply({"type": "world.snapshot", "rev": 1,
+		"machines": {"m1": {"id": "m1", "name": "One", "state": "connected", "freshness": "live"},
+			"m2": {"id": "m2", "name": "Two", "state": "connected", "freshness": "live"}},
+		"agents": {"a1": {"key": "a1", "machineId": "m1", "workspaceId": "ws1",
+			"attention": "working", "species": "bot", "freshness": "live"}}})
+	eye.global_position = binder.stations[0].desk.global_position + Vector3(0, 1.5, 1.8)
+	binder.stations[0].cues._burst = 0.7
+	binder.stations[0].cues._remaining = 10.0
+	for _tick in 25:
+		typing.advance(0.05)
+		if typing.stroke_count > 0:
+			break
+	check(typing.stroke_count > 0, "floor 1 starts typing")
+	# Force an active voice playback even in headless mode to verify stop() on travel.
+	var v0 := typing.voices()[0]
+	v0.stream = typing.clips(&"alpha")[0]
+	v0.play()
+	var resets_before := typing.reset_count
+	binder.travel(2)
+	check(typing.reset_count == resets_before + 1, "floor change resets room typing immediately")
+	check(not v0.playing, "floor change stops previous floor voice")
+	var strokes_after := typing.stroke_count
+	for _tick in 20:
+		typing.advance(0.05)
+	check(typing.stroke_count == strokes_after, "vacant destination floor stays silent")
+	room.free()
+
+
 static func _decode_s16(data: PackedByteArray) -> PackedFloat32Array:
 	var n := data.size() >> 1
 	var out := PackedFloat32Array()

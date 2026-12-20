@@ -59,6 +59,7 @@ class ActiveDesk extends RefCounted:
 static var _shared_bank: Dictionary[StringName, Array] = {}
 
 var stroke_count := 0
+var reset_count := 0
 var last_agent_key := ""
 var last_kind: StringName = &""
 var last_stream: AudioStreamWAV
@@ -74,6 +75,7 @@ var _voice_cursor := 0
 var _typists: Dictionary[String, Typist] = {}
 var _room_cooldown := 0.0
 var _last_room_alpha := -1
+var _floor := 0
 
 
 func _init() -> void:
@@ -97,8 +99,39 @@ func _init() -> void:
 
 
 func bind(session: SessionState, binder: Node) -> void:
+	if is_instance_valid(_binder) and _binder.has_signal("changed") and _binder.is_connected("changed", _on_binder_changed):
+		_binder.disconnect("changed", _on_binder_changed)
 	_session = session
 	_binder = binder
+	_floor = _current_floor()
+	if is_instance_valid(_binder) and _binder.has_signal("changed"):
+		_binder.connect("changed", _on_binder_changed)
+
+
+func _current_floor() -> int:
+	if not is_instance_valid(_binder):
+		return 0
+	var raw: Variant = _binder.get("current_floor")
+	if raw is int:
+		var floor_num: int = raw
+		return floor_num
+	return 0
+
+
+func _on_binder_changed() -> void:
+	var floor_now := _current_floor()
+	if floor_now != _floor:
+		_floor = floor_now
+		_reset_floor()
+
+
+func _reset_floor() -> void:
+	for voice: AudioStreamPlayer3D in _voices:
+		voice.stop()
+	_typists.clear()
+	_room_cooldown = 0.0
+	_last_room_alpha = -1
+	reset_count += 1
 
 
 func clips(kind: StringName) -> Array[AudioStreamWAV]:
@@ -114,6 +147,8 @@ func voices() -> Array[AudioStreamPlayer3D]:
 
 
 func _exit_tree() -> void:
+	if is_instance_valid(_binder) and _binder.has_signal("changed") and _binder.is_connected("changed", _on_binder_changed):
+		_binder.disconnect("changed", _on_binder_changed)
 	for voice: AudioStreamPlayer3D in _voices:
 		voice.stop()
 
@@ -127,6 +162,11 @@ func advance(delta: float) -> void:
 		return
 	if _session.reduced_motion:
 		_clear_active_flags()
+		return
+	var floor_now := _current_floor()
+	if floor_now != _floor:
+		_floor = floor_now
+		_reset_floor()
 		return
 	var camera := get_viewport().get_camera_3d()
 	if not camera:

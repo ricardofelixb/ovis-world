@@ -37,6 +37,7 @@ var _worked_s := 0.0
 var _was_working := false
 var _inactive := true
 var _reduced := false
+var _focused := false
 var _spill_phase := 0.0
 var _measured_color := Color.BLACK
 
@@ -252,6 +253,13 @@ func gaze(eye: Vector3, distance: float) -> void:
 		_input.set("user_distance", distance)
 
 
+func set_focused(focused: bool) -> void:
+	if _focused == focused:
+		return
+	_focused = focused
+	_update_spill()
+
+
 func output(value: float, color: Color) -> void:
 	intensity = value
 	_measured_color = color
@@ -271,7 +279,7 @@ func _update_spill() -> void:
 		_spill.visible = true
 		_spill.light_color = _measured_color
 		_spill.light_energy = lerpf(0.35, 1.05, clampf(intensity, 0.0, 1.0))
-	elif steam:
+	elif steam and not _focused:
 		_spill.visible = true
 		_spill.light_color = AMBIENT_SPILL
 		if _reduced:

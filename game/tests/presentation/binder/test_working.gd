@@ -95,7 +95,16 @@ func _check_focus(binder: Binder, session: SessionState, peer: Peer) -> void:
 	var first := binder.stations[0]
 	var glass := first.desk.get_node("monitor_surface") as MeshInstance3D
 	var idle := glass.material_override
+	check(first.cues._spill.visible and first.cues.intensity == 0, "ambient spill active before focus")
 	session.focus(first.key)
+	check(not first.cues._spill.visible and first.cues.intensity == 0, "focus drops ambient spill before live terminal output")
+	# Real terminal output frame drives measured spill, then clears when output goes quiet.
+	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 2,
+		"rows": [{"index": 0, "runs": [[0, "Compiling release build..."]]}]})
+	check(first.cues._spill.visible and first.cues.intensity > 0, "live terminal rows frame drives measured spill")
+	for _t in 10:
+		binder._process(0.1)
+	check(not first.cues._spill.visible and first.cues.intensity == 0, "live terminal spill decays when output stops")
 	session.terminal_view.receive({"type":"desk.terminal.status", "message":"Synthetic"})
 	binder.output(first.key, 32, Color.RED)
 	for tick in 30:
@@ -107,6 +116,7 @@ func _check_focus(binder: Binder, session: SessionState, peer: Peer) -> void:
 	check(peer.frames == [{"v":1, "type":"focus.set", "agent_key":first.key}], "blur sends no focus frame")
 	session.depart()
 	check(glass.material_override == idle and first.cues.intensity == 0, "explicit departure restores idle monitor")
+	check(first.cues._spill.visible and first.cues._spill.light_color == first.cues.AMBIENT_SPILL, "departure restores ambient spill on working desk")
 	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
 
 
