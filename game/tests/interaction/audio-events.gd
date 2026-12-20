@@ -150,7 +150,7 @@ func _check_direct_exit() -> void:
 
 
 func _finish_reply(id: int) -> AudioStreamPlayback:
-	var speaker := controls.caption.speaker
+	var speaker := controls.gaze_voice.speaker
 	var frame := {"sentence_id":id, "text":"Reply", "final":false}
 	speaker.sentence(frame)
 	var packet := PackedByteArray()
@@ -175,7 +175,8 @@ func _finish_reply(id: int) -> AudioStreamPlayback:
 func _check_retiring_replies() -> void:
 	start()
 	var main := root.get_node("Main")
-	var speaker := controls.caption.speaker
+	var speaker := controls.gaze_voice.speaker
+	speaker.roaming_source = weakref(room)
 	# Keep the first playback alive longer than the second, as a late mixer would.
 	var first := await _finish_reply(1)
 	var last: WeakRef = weakref(await _finish_reply(2))

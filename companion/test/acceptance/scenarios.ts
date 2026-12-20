@@ -4,35 +4,29 @@ import { desktop, root } from "./desktop";
 import { checkFrames, type Trace } from "./frames";
 import { startFakeOvis } from "../fake-ovis";
 import type { SessionSnapshot } from "../../src/ovis/protocol";
-import { speech } from "../fake-ovis/voice";
 
-const suite = ["observer", "night-shift", "blur", "interrupt", "speech-drop", "reconnect", "runtime-move", "session-switch", "unconfirmed-identity", "send-errors", "prompt-card"];
+const suite = ["observer", "night-shift", "blur", "interrupt", "desk-drop", "reconnect", "runtime-move", "session-switch", "unconfirmed-identity", "send-errors", "prompt-card"];
 export const wav = `${root}/companion/test/voice/ready.wav`;
 const turn = (role: string, text: string, ts: string) => ({ role, ts, parts: [{ kind: "text", text }] });
 
 export async function scenario(name: string, canary = "", audit?: (dir: string) => Promise<void>) {
   const events: Trace[] = [];
-  const night = ["night-shift", "interrupt", "speech-drop", "privacy"].includes(name);
+  const night = ["night-shift", "interrupt", "desk-drop", "privacy"].includes(name);
   const fixture = night || name === "observer" ? "night-shift" : name === "blur" ? "session-switch" : name;
   const text = canary || "Chart the southern sky";
   const turns = [turn("user", "Sky?", "1"), turn("assistant", "Clear.", "2")];
-  const pcm = Buffer.alloc(24000 * 2 * 5);
-  for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16LE(Math.round(4000 * Math.sin(i / 23)), i);
-  let outage = 0, voiced = false, submitted = false, inserted = false;
+  let outage = 0, submitted = false, inserted = false;
   const offline = () => performance.now() < outage;
   const fake = await startFakeOvis(fixture, {
     offline, manualReceipt: name === "send-errors", transcript: text,
     conversation: () => ({ source: "pi-transcript", history_id: "orbit", turns, transcript_bytes: turns.length * 100 }),
-    async speak(request) {
-      voiced = (await request.text()).includes(text);
-      return speech(pcm);
-    },
     trace(socket, frame) {
       events.push({ socket, frame });
       if (frame.type === "input" && name === "send-errors") {
         fake.emit({ type: "input-result", id: frame.id!, pane_id: frame.pane_id, ok: false });
       } else if (frame.type === "input" && frame.text === "\r") {
         submitted = true;
+        fake.emit({ type: "pty-data", pane_id: frame.pane_id, data: "\r\nReply received\r\n" });
         turns.push(turn("user", `WASDv\n${text}`, "3"), turn("assistant", `Reply ${text}.`, "4"));
       } else if (frame.type === "insert" || frame.type === "input") {
         if (frame.type === "insert") inserted = true;
@@ -73,21 +67,21 @@ export async function scenario(name: string, canary = "", audit?: (dir: string) 
         fake.advance(100);
       }
       if (step === "draft") assert(inserted && !submitted);
-      if (step === "speaking") {
-        if (name === "speech-drop") fake.drop(1012);
+      if (step === "reply") {
+        if (name === "desk-drop") fake.drop(1012);
         else if (name !== "interrupt") fake.emit({ type: "pane-status", pane_id: "p1", agent_status: "working" });
       }
     }, [], { QA_WAV: wav, QA_TEXT: text, SYNTHETIC_SHOTS: name === "night-shift" && process.env.QA_PHOTOS === "1" ? out : "" }, audit);
     const writes = checkFrames(events, name !== "observer");
     assert.equal(fake.connections(), 0);
-    const writesOutsideVoice = fake.log.requests.filter(route => route.startsWith("POST ") && !["POST /api/speech", "POST /api/voice/transcribe"].includes(route));
+    const writesOutsideVoice = fake.log.requests.filter(route => route.startsWith("POST ") && route !== "POST /api/voice/transcribe");
     // Only a fresh selection of the now-finished lead can share this receipt.
     assert.deepEqual(writesOutsideVoice, name === "reconnect" ? ["POST /api/seen"] : []);
     if (name === "reconnect") assert.deepEqual(fake.log.seen, [{ pc: "local", pane: "p1", epoch: "shift", id: 1, presented: "new" }]);
     if (night) {
-      assert(voiced && submitted && inserted && steps.includes("draft") && steps.includes("speaking"));
+      assert(submitted && inserted && steps.includes("draft") && steps.includes("reply"));
       assert.deepEqual(writes.map(f => f.type === "input" ? f.text : f.type), [..."WASDv", "\x1b\r", "insert", "\r"]);
-      if (name !== "speech-drop") assert(fake.log.frames.some(f => f.type === "detach" && f.pane_id === "p1"));
+      if (name !== "desk-drop") assert(fake.log.frames.some(f => f.type === "detach" && f.pane_id === "p1"));
       if (steps.includes("working")) {
         const { snapshot } = await (await fetch(`${fake.url}/api/session/passive`)).json() as { snapshot: SessionSnapshot };
         assert.equal(snapshot.panes.find(p => p.pane_id === "p1")?.agent_status, "working");

@@ -94,11 +94,6 @@ func _draft() -> void:
 	await create_timer(0.5).timeout
 
 
-func _speaking() -> bool:
-	var card := controls.caption
-	return card.visible and not card.speaker.queue.is_empty() and card.speaker.queue[0].cursor > 0
-
-
 func _exercise() -> void:
 	var scenario := args[0]
 	var terminal := controls.terminal
@@ -181,7 +176,7 @@ func _exercise() -> void:
 			await _wait("typed", func() -> bool: return "Output while awayw" in _text())
 			_tap(KEY_ESCAPE)
 			assert(not controls.walk.seated and terminal._id.is_empty())
-		"night-shift", "privacy", "interrupt", "speech-drop":
+		"night-shift", "privacy", "interrupt", "desk-drop":
 			await _wait("outside", func() -> bool: return "Survey complete" in _text() and _row().attention == "idle" and not loader.binder.needs_you)
 			await _photo("focused")
 			_tap(KEY_F11)
@@ -200,16 +195,17 @@ func _exercise() -> void:
 			await _draft()
 			await _photo("draft")
 			_tap(KEY_ENTER)
-			await _wait("speaking", _speaking)
+			await _wait("reply", func() -> bool: return "Reply received" in _text())
+			assert(controls.gaze_voice.speaker.queue.is_empty())
 			assert(not terminal.notice.visible, "Do not prompt a second Enter after submission")
 			await _photo("reply")
 			if scenario == "interrupt":
 				_tap(KEY_ESCAPE)
-				assert(not controls.caption.visible and controls.walk.seated)
-			elif scenario == "speech-drop":
-				await _wait("quiet", func() -> bool: return terminal._id == "" and not controls.caption.visible)
+				assert(not controls.walk.seated and terminal._id.is_empty())
+			elif scenario == "desk-drop":
+				await _wait("revoked", func() -> bool: return terminal._id.is_empty())
 			else:
 				await _wait("working", func() -> bool: return _row().attention == "working")
-				assert(_speaking())
+				assert(controls.walk.seated and not terminal._id.is_empty())
 		_: assert(false)
 	await create_timer(0.15).timeout

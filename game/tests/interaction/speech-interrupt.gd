@@ -89,132 +89,34 @@ func _run() -> void:
 	session.terminal_view.receive({"type":"desk.terminal.grid", "agent_key":"a", "seq":1,"cols":64,"rows":18,"cells":cells})
 	assert(peer.frames.any(func(f: Dictionary) -> bool: return f.type == "terminal.begin"))
 	peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":true, "input_id":"grant", "message":""})
-	var receipt: String = peer.frames.filter(func(f: Dictionary) -> bool: return f.type == "speech.listen")[-1].confirm_id
-	await create_timer(0.16).timeout
-	if not shots.is_empty():
-		await create_timer(3.2).timeout
 	await _shot("monitor")
-	for key: Key in [KEY_ESCAPE, KEY_V, KEY_NONE, KEY_M]:
-		var mute := key == KEY_M
-		if mute:
-			session.mirror.agents.a.species = "penguin"
-			session.mirror.changed.emit()
-		peer.frames.clear()
-		session.comfort.values.reduce_motion = key == KEY_V
-		session.comfort.changed.emit()
-		if key == KEY_ESCAPE:
-			_key(KEY_F11)
-			assert(controls.terminal.screen.visible)
-		session.mirror.agents.a.attention = "working"
+	_key(KEY_F11)
+	assert(controls.terminal.screen.visible)
+	root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+	var shortcut := InputEventKey.new()
+	shortcut.keycode = KEY_S
+	shortcut.ctrl_pressed = true
+	shortcut.shift_pressed = true
+	shortcut.pressed = true
+	root.push_input(shortcut)
+	assert(peer.frames[-1].type == "terminal.key" and peer.frames[-1].key == "s")
+	shortcut.pressed = false
+	root.push_input(shortcut)
+	_key(KEY_V)
+	_key(KEY_ENTER)
+	assert(peer.frames[-1].key == "Enter" and peer.frames[-2].text == "v" and not controls.terminal.mic.recording)
+	for status: String in ["working", "done"]:
+		session.mirror.agents.a.attention = status
 		session.mirror.changed.emit()
-		if key == KEY_NONE:
-			for menu: bool in [false, true]:
-				peer.frames.clear()
-				if menu:
-					card.show()
-				else:
-					root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
-				assert(peer.frames[0].type == "speech.stop" and peer.frames[0].get("pause", false))
-				peer.received.emit({"type":"voice.reply.text", "agent_key":"a", "confirm_id":receipt,
-					"sentence_id":11, "text":"While away.", "final":true})
-				assert(not controls.caption.visible and controls.caption.speaker.queue.is_empty())
-				if menu:
-					card.hide()
-				else:
-					root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
-				assert(peer.frames.size() == 2 and peer.frames[-1].type == "speech.listen")
-				assert(peer.frames[-1].input_id == "grant" and peer.frames[-1].confirm_id != receipt)
-				receipt = peer.frames[-1].confirm_id
-		if key == KEY_V:
-			_key(KEY_V)
-			_key(KEY_ENTER)
-			assert(peer.frames[-1].key == "Enter" and peer.frames[-2].text == "v")
-			assert(not peer.frames.any(func(f: Dictionary) -> bool: return f.type == "speech.listen"),
-				"typing a follow-up must keep the receipt for the working turn")
-		session.mirror.agents.a.attention = "done"
-		session.mirror.changed.emit()
-		var frame := {"type":"voice.reply.text", "agent_key":"a", "confirm_id":receipt,
-			"sentence_id":12, "text":"Orion is rising just above the eastern horizon.", "final":false}
-		peer.received.emit(frame)
-		var packet := _tone(12, 2)
-		peer.pcm.emit(packet)
-		frame.final = true
-		peer.received.emit(frame)
-		await process_frame
-		await process_frame
-		for tick in 45:
-			controls.advance(1.0 / 60)
-		await create_timer(0.34).timeout
-		var actor := loader.binder.stations[1].cues.actor
-		var sheep := actor as Sheep
-		if mute:
-			var jaw := actor.get_node("Head/Jaw") as Node3D
-			assert(jaw.rotation.x > 0.1 and controls.caption.speaker.global_position.distance_to(jaw.global_position) < 0.01)
-		else:
-			assert(sheep.input.speaking_envelope > 0.1 and sheep.input.user_position.is_equal_approx(eye.global_position))
-		assert(eye.transform.is_equal_approx(monitor) and controls.caption.visible)
-		if key == KEY_ESCAPE:
-			assert(controls.terminal.screen.visible, "speaking must not switch away from fullscreen")
-			await _shot("speaking")
-		capture.clear_buffer()
-		await create_timer(0.30).timeout
-		var cutoff := capture.get_frames_available()
-		if mute:
-			session.comfort.values.speak_replies = false
-			session.comfort.changed.emit()
-		elif key == KEY_NONE:
-			var button := controls.caption.stop_button
-			var pos := button.get_global_rect().get_center() - Vector2(button.get_viewport_rect().size) / 2
-			var pixel := eye.unproject_position(controls.caption.to_global(Vector3(pos.x, -pos.y, 0) * controls.caption.pixel_size))
-			for down: bool in [true, false]:
-				var click := InputEventMouseButton.new()
-				click.position = pixel
-				click.button_index = MOUSE_BUTTON_LEFT
-				click.pressed = down
-				root.push_input(click)
-		else:
-			_key(key)
-		if key == KEY_V:
-			var typed: Dictionary = peer.frames.pop_back()
-			assert(typed.type == "terminal.key" and typed.text == "v" and not controls.terminal.mic.recording)
-		assert(peer.frames[-1].type == ("speech.stop" if mute else "speech.listen") and session.focused_agent_key == "a")
-		if not mute:
-			receipt = peer.frames[-1].confirm_id
-		frame.final = false
-		peer.received.emit(frame)
-		peer.pcm.emit(packet)
-		for tick in 45:
-			controls.advance(1.0 / 60)
-		await create_timer(0.26).timeout
-		if mute:
-			assert((actor.get_node("Head/Jaw") as Node3D).rotation.x == 0)
-			session.comfort.values.speak_replies = true
-			session.comfort.changed.emit()
-			receipt = peer.frames[-1].confirm_id
-		else:
-			assert(sheep.input.speaking_envelope == 0)
-		assert(eye.transform.is_equal_approx(monitor))
-		if key == KEY_ESCAPE:
-			assert(controls.terminal.screen.visible, "restore fullscreen after speech")
-			_key(KEY_ESCAPE)
-			assert(controls.walk.seated and not controls.terminal.screen.visible)
-		var mix := capture.get_buffer(capture.get_frames_available())
-		if key == KEY_ESCAPE:
-			var seated := _rms("seated", mix.slice(0, cutoff))
-			assert(seated.y > 1.08 * seated.x, "Alba sits to the right of the guest")
-		var last := -1
-		var gap := 0
-		for i in mix.size():
-			if mix[i].length() > 0.0001:
-				if last >= 0 and i < cutoff:
-					gap = maxi(gap, i - last - 1)
-				last = i
-		# A continuous tone must survive even a full Dummy mixer burst.
-		assert(gap < 0.002 * AudioServer.get_mix_rate(), "Silent frames inside tone: %d" % gap)
-		var tail := (last - cutoff) * 1000 / AudioServer.get_mix_rate()
-		print("Voice frames=", mix.size(), " tail_ms=", tail)
-		assert(last > 0 and tail <= 100 and tail > -50)
-	await _between_sentences(session, receipt)
+	assert(not peer.frames.any(func(f: Dictionary) -> bool: return str(f.type).begins_with("speech.")))
+	peer.received.emit({"type":"voice.reply.text", "agent_key":"a", "confirm_id":"grant",
+		"sentence_id":12, "text":"Late reply.", "final":false})
+	peer.pcm.emit(_tone(12, 1))
+	assert(controls.gaze_voice.speaker.queue.is_empty() and controls.terminal.screen.visible)
+	assert(eye.transform.is_equal_approx(monitor) and controls.terminal._id == "grant")
+	_key(KEY_ESCAPE)
+	assert(controls.walk.seated and not controls.terminal.screen.visible)
 	session.mirror.agents.a.pendingPrompt = true
 	session.mirror.changed.emit()
 	_key(KEY_UP)
@@ -261,13 +163,13 @@ func _levels(label: String) -> Vector2:
 	return _rms(label, capture.get_buffer(capture.get_frames_available()))
 
 
-func _take(key: String) -> Dictionary:
+func _take(key: String, audible := true) -> Dictionary:
 	var target := controls._people[key]
 	loader.user.position = target.approach
 	controls.walk.eye.look_at(target.bounds.get_center())
 	_key(KEY_V)
 	var begin := peer.frames[-1]
-	assert(begin.type == "talk.begin" and begin.agent_key == key)
+	assert(begin.type == "talk.begin" and begin.agent_key == key and begin.has("voice") == audible)
 	var input := PackedVector2Array()
 	input.resize(4000)
 	controls.gaze_voice.mic.feed(input, 16000)
@@ -294,10 +196,16 @@ func _roaming_mix(session: SessionState) -> void:
 		"paneId":"h", "target":null}, true)
 	session.mirror.changed.emit()
 	controls.gaze_voice.mic.stream = null
+	session.comfort.change("master", 0)
+	_take("a", false)
+	assert(controls.gaze_voice.speaker.queue.is_empty())
+	session.comfort.change("master", 100)
 	_take("a")
 	var seat := controls._people.a.desk.get_node("seat_mascot") as Node3D
 	eye.global_position = seat.global_position + Vector3(1.2, 0.4, 0.9)
 	var left := await _levels("roaming left")
+	var sheep := loader.binder.stations[1].cues.actor as Sheep
+	assert(sheep.input.speaking_envelope > 0.1)
 	eye.rotate_y(PI)
 	var right := await _levels("turned")
 	eye.global_position += Vector3.LEFT * 2.4
@@ -306,8 +214,23 @@ func _roaming_mix(session: SessionState) -> void:
 	var far := await _levels("distant")
 	assert(left.x > 1.4 * left.y and right.y > 1.4 * right.x and moved.x > 1.4 * moved.y)
 	assert(left.length() > 0.1 and far.length() > left.length() * 0.4 and far.length() < left.length() * 0.85)
+	capture.clear_buffer()
+	await create_timer(0.30).timeout
+	var cutoff := capture.get_frames_available()
 	_key(KEY_ESCAPE)
-	assert(peer.frames[-1].type == "voice.cancel")
+	assert(peer.frames[-1].type == "voice.cancel" and sheep.input.speaking_envelope == 0)
+	await create_timer(0.26).timeout
+	var mix := capture.get_buffer(capture.get_frames_available())
+	var last := -1
+	var gap := 0
+	for i in mix.size():
+		if mix[i].length() > 0.0001:
+			if last >= 0 and i < cutoff:
+				gap = maxi(gap, i - last - 1)
+			last = i
+	assert(gap < 0.002 * AudioServer.get_mix_rate(), "Silent frames inside tone: %d" % gap)
+	var tail := (last - cutoff) * 1000 / AudioServer.get_mix_rate()
+	assert(last > 0 and tail <= 100 and tail > -50)
 	eye.transform = head
 	await _helper_mix(session)
 	agents.erase("h")
@@ -439,106 +362,10 @@ func _helper_mix(session: SessionState) -> void:
 	assert(not controls.gaze_voice.speaker.playing and controls.gaze_voice.speaker.queue.is_empty())
 
 
-func _between_sentences(session: SessionState, receipt: String) -> void:
-	_key(KEY_F11)
-	assert(controls.terminal.screen.visible)
-	session.mirror.agents.a.attention = "working"
-	session.mirror.changed.emit()
-	session.mirror.agents.a.attention = "done"
-	session.mirror.changed.emit()
-	var frame := {"type":"voice.reply.text", "agent_key":"a", "confirm_id":receipt,
-		"sentence_id":14, "text":"First sentence.", "final":false, "more":true}
-	peer.received.emit(frame)
-	var packet := PackedByteArray()
-	packet.resize(16 + 9600)
-	packet.encode_u32(0, 1)
-	packet.encode_u32(4, 14)
-	packet.encode_u32(12, 2)
-	peer.pcm.emit(packet)
-	frame.final = true
-	peer.received.emit(frame)
-	await create_timer(0.08).timeout
-	assert(controls.caption.visible and controls.terminal.screen.visible)
-	await create_timer(0.45).timeout
-	assert(controls.caption.speaker.queue.is_empty() and controls.caption.visible)
-	peer.frames.clear()
-	session.mirror.agents.a.attention = "working"
-	session.mirror.changed.emit()
-	assert(not controls.caption.visible and controls.terminal.screen.visible, "new work keeps fullscreen between sentences")
-	assert(not peer.frames.any(func(f: Dictionary) -> bool: return str(f.type).begins_with("speech.")))
-	session.mirror.agents.a.attention = "done"
-	session.mirror.changed.emit()
-	frame.sentence_id += 1
-	frame.final = false
-	frame.more = false
-	peer.received.emit(frame)
-	assert(controls.caption.visible, "the existing receipt still accepts the new turn")
-	_key(KEY_ESCAPE)
-	_key(KEY_ESCAPE)
-
-
 func _preview_settings(session: SessionState) -> void:
-	var notice := controls.feedback.find_child("SpeechNotice", true, false) as Label
-	assert(not notice.visible, "startup and settings changes show no notice")
-	var shortcut := InputEventKey.new()
-	shortcut.keycode = KEY_S
-	shortcut.ctrl_pressed = true
-	shortcut.shift_pressed = true
-	shortcut.pressed = true
-	shortcut.alt_pressed = true
-	assert(not session.speech_shortcut(shortcut))
-	shortcut.alt_pressed = false
-	var machine: Dictionary = session.mirror.machines.m
-	machine.erase("speech")
-	session.mirror.changed.emit()
-	root.push_input(shortcut)
-	assert(peer.frames[-1].type == "terminal.key" and peer.frames[-1].key == "s")
-	assert(not notice.visible and session.comfort.enabled("speak_replies"))
-	machine.speech = true
-	session.mirror.changed.emit()
-	peer.frames.clear()
-	var focus := root.gui_get_focus_owner()
-	root.push_input(shortcut)
-	assert(not session.comfort.enabled("speak_replies"))
-	assert(notice.visible and notice.text == "Spoken replies off")
-	shortcut.echo = true
-	root.push_input(shortcut)
-	shortcut.echo = false
-	shortcut.pressed = false
-	root.push_input(shortcut)
-	assert(notice.text == "Spoken replies off" and not session.comfort.enabled("speak_replies"))
-	await _shot("seated-off")
-	var rect := notice.get_global_rect()
-	var screen := root.get_visible_rect().size
-	assert(absf(rect.get_center().x - screen.x / 2.0) <= 1 and screen.y - rect.end.y == 32)
-	_key(KEY_F11)
-	assert(controls.terminal.screen.visible)
-	await create_timer(0.65).timeout
-	shortcut.pressed = true
-	for i in 3:
-		root.push_input(shortcut)
-	session.mirror.changed.emit()
-	assert(notice.visible and notice.text == "Spoken replies on" and session.comfort.enabled("speak_replies"))
-	assert(root.gui_get_focus_owner() == focus and notice.mouse_filter == Control.MOUSE_FILTER_IGNORE)
-	assert(not peer.frames.any(func(f: Dictionary) -> bool: return f.type == "terminal.key"))
-	await _shot("fullscreen-on")
-	await create_timer(1.65).timeout
-	assert(notice.text == "Spoken replies on", "latest press restarts the notice")
-	await create_timer(0.75).timeout
-	assert(not notice.visible)
-	await _shot("fullscreen-clear")
-	_key(KEY_ESCAPE)
 	_key(KEY_ESCAPE)
 	assert(not controls.walk.seated)
-	await create_timer(0.4).timeout
-	controls.feedback.caption("Footsteps")
-	root.push_input(shortcut)
-	assert(not notice.get_global_rect().intersects(controls.feedback._caption.get_global_rect()))
-	assert(notice.visible and notice.text == "Spoken replies off")
-	await _shot("roaming-off")
-	await create_timer(2.4).timeout
-	assert(not notice.visible)
-	await _shot("roaming")
+	var machine: Dictionary = session.mirror.machines.m
 	if DisplayServer.get_name() == "headless":
 		root.size = Vector2i(1280, 720)
 	session.mirror.agents.a.capabilities.dictate = true
@@ -571,9 +398,8 @@ func _preview_settings(session: SessionState) -> void:
 	desk.button_pressed = true
 	await process_frame
 	var dictate := card.find_child("Dictate", true, false) as Label
-	var spoken := card.find_child("SpokenReplies", true, false) as Label
 	assert(dictate.is_visible_in_tree() and dictate.text == "Ctrl+Shift+Space")
-	assert(spoken.is_visible_in_tree() and spoken.text == "Ctrl+Shift+S")
+	assert(not card.find_child("SpokenReplies", true, false))
 	await _shot("controls-desk")
 	desk.button_pressed = false
 	assert(card._voice_controls.is_visible_in_tree() and card._previews.size() == 21)
@@ -604,7 +430,7 @@ func _preview_settings(session: SessionState) -> void:
 	card._previews.vera.pressed.emit()
 	var sample: Dictionary = peer.frames[-1]
 	assert(sample.type == "speech.preview" and sample.voice == "vera" and not sample.has("agent_key"))
-	assert(card._previews.vera.text == "Stop" and not controls.caption.visible)
+	assert(card._previews.vera.text == "Stop")
 	card._previews.george.pressed.emit()
 	assert(peer.frames.size() == 3 and peer.frames[1].type == "speech.stop" and peer.frames[2].voice == "george")
 	peer.received.emit({"type":"speech.preview.audio", "confirm_id":sample.confirm_id, "sentence_id":18, "final":true})
@@ -623,19 +449,15 @@ func _preview_settings(session: SessionState) -> void:
 	assert(not disclosure.button_pressed and card._preview.voice.is_empty() and peer.frames[-1].type == "speech.stop")
 	peer.receive({"v":1, "type":"link.state", "state":"reconnecting"})
 	card.show()
-	assert(not card._voice_controls.is_visible_in_tree() and not session.speech_shortcut(shortcut))
+	assert(not card._voice_controls.is_visible_in_tree())
 	peer.receive({"v":1, "type":"link.state", "state":"connected"})
 	assert(card._voice_controls.is_visible_in_tree())
-	root.push_input(shortcut)
-	root.push_input(shortcut)
-	assert(notice.visible and notice.text == "Spoken replies off")
 	machine.erase("speech")
 	session.mirror.changed.emit()
-	assert(not card._voice_controls.is_visible_in_tree() and not notice.visible)
-	assert(not session.speech_shortcut(shortcut) and not session.comfort.enabled("speak_replies"))
+	assert(not card._voice_controls.is_visible_in_tree())
 	roam.button_pressed = true
 	desk.button_pressed = true
-	assert(not card._bindings.talk.is_visible_in_tree() and not spoken.is_visible_in_tree())
+	assert(not card._bindings.talk.is_visible_in_tree())
 	assert(dictate.is_visible_in_tree(), "seated dictation can work without spoken replies")
 	var caps: Dictionary = session.mirror.agents.a.capabilities
 	caps.erase("dictate")

@@ -23,8 +23,7 @@ func _key(code: Key, unicode := 0, shift := false, ctrl := false, pressed := tru
 
 
 func _exercise() -> void:
-	session.comfort.change("speak_replies", false)
-	assert(not session.comfort.enabled("speak_replies") and not controls.terminal.mic.stream)
+	assert(not controls.terminal.mic.stream)
 	await _wait("roster", func() -> bool: return session.mirror.agents.values().any(_owned), 30)
 	var board := loader.binder.board
 	for key: String in session.mirror.agents:
