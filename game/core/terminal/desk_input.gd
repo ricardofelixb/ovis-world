@@ -45,12 +45,14 @@ func setup(session: SessionState) -> void:
 	_font_size = _session.comfort.number("terminal_font_size")
 	add_child(seated_panel)
 	seated_panel.scroll.connect(_scroll)
+	seated_panel.selection_finished.connect(_copy.bind(true))
 	seated_panel.dismiss_requested.connect(dismiss_requested.emit)
 	seated_panel.visibility_changed.connect(_sync_monitor_obscured)
 	seated_panel.resized.connect(_on_surface_resized)
 	seated_panel.setup(_session.terminal_view, _session.comfort.number("caption_size"))
 	add_child(screen)
 	screen.scroll.connect(_scroll)
+	screen.selection_finished.connect(_copy.bind(true))
 	screen.visibility_changed.connect(_sync_monitor_obscured)
 	screen.resized.connect(_on_surface_resized)
 	screen.setup(_session.terminal_view, _session.comfort.number("caption_size"))
@@ -447,14 +449,14 @@ func _clear_selection() -> void:
 	seated_panel.clear_selection()
 
 
-func _copy() -> void:
+func _copy(silent := false) -> void:
 	var surface := _surface()
 	var text := surface.selected_text() if surface else ""
-	if text.is_empty():
-		_hint("Nothing selected")
-		return
-	clipboard_set.call(text)
-	_hint("Copied")
+	var blank := text.strip_edges().is_empty()
+	if not blank:
+		clipboard_set.call(text)
+	if not silent:
+		_hint("Nothing selected" if blank else "Copied")
 
 
 static func paste_text(text: String) -> String:
