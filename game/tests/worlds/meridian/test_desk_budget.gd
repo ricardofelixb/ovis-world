@@ -199,6 +199,62 @@ func test_ultra_preset_raises_monitor_resolution_and_distance_fidelity() -> void
 	view.free()
 
 
+func test_ultra_grounds_each_folio_on_parquet_only() -> void:
+	var view := SubViewport.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	var graphics := _session().graphics
+	var previous := graphics.preset
+	graphics.select("ultra")
+	var room := Room.instantiate()
+	view.add_child(room)
+	var floor_mesh := room.get_node("Studio/Parquet") as MeshInstance3D
+	var slots := room.find_children("desk_slot_*", "Marker3D", true, false)
+	for slot in slots:
+		slot.add_child(Desk.instantiate())
+	var studio := (load("res://worlds/meridian/desk/studio.tscn") as PackedScene).instantiate() as Node3D
+	var isolated := preload("res://worlds/meridian/desk/hero_desk.gd").mount(studio)
+	view.add_child(studio)
+	for preset: String in ["ultra", "low", "medium", "high", "ultra"]:
+		graphics.select(preset)
+		graphics.apply(view, null)
+		check(isolated.find_children("*", "Decal", true, false).is_empty(), "No shadow in the isolated studio")
+		var masks := room.find_children("*", "Decal", true, false)
+		if preset != "ultra":
+			check(masks.is_empty() and floor_mesh.layers == 1, "No floor shadow work on " + preset)
+			continue
+		check(masks.size() == 12, "One Ultra floor shadow per station")
+		if masks.size() != 12:
+			continue
+		var first := masks[0] as Decal
+		check(first.cull_mask & floor_mesh.layers and not first.cull_mask & 3, "Only parquet, not furniture or mascots")
+		for i in slots.size():
+			var shadow := masks[i] as Decal
+			check(shadow.global_transform.is_equal_approx((slots[i] as Node3D).global_transform)
+				and shadow.texture_albedo == first.texture_albedo and shadow.cull_mask == first.cull_mask,
+				"Shared mask follows rotated station %s" % slots[i].name)
+		_check_footprints(first)
+	graphics.select(previous)
+	view.free()
+
+
+func _check_footprints(shadow: Decal) -> void:
+	var mask := shadow.texture_albedo.get_image()
+	var origin := Vector2(mask.get_size()) / 2
+	var scale := Vector2(mask.get_size()) / Vector2(shadow.size.x, shadow.size.z)
+	# Local X/Z centres and foot offsets measured at floor level in folio.scn.
+	for footprint: Vector4 in [Vector4(0, 0, 0.948, 0.331), Vector4(0, 0.65, 0.138, 0.138), Vector4(0.56, -0.63, 0.138, 0.138)]:
+		var center := Vector2(footprint.x, footprint.y)
+		var shade := mask.get_pixelv(Vector2i(origin + center * scale)).a
+		check(shade > 0.1 and shade < 0.65, "Soft occlusion under tabletop and seats")
+		for corner: Vector2 in [Vector2(-1, -1), Vector2(-1, 1), Vector2(1, -1), Vector2(1, 1)]:
+			var foot := center + corner * Vector2(footprint.z, footprint.w)
+			var pixel := origin + foot * scale
+			var contact := mask.get_pixelv(Vector2i(pixel))
+			var edge := mask.get_pixelv(Vector2i(pixel + corner * 0.05 * scale))
+			check(contact.v == 0 and contact.a > shade and contact.a > edge.a and edge.a > 0,
+				"Black contact softens outward at %s" % foot)
+
+
 func test_meridian_desks_use_dynamic_gi_without_local_studio_bake() -> void:
 	var view := SubViewport.new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(view)

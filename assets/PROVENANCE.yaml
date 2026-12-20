@@ -33,6 +33,7 @@ art/meridian/desk/folio.blend: {original: true, sha256: 81cd68b92224c3334b9626da
 assets/meridian/desk/folio.glb: {original: true, sha256: 757d0c0eb11136b5a5f8c6342f388c8cff7d9a3cf0660ffa4ca334d23575425d}
 assets/meridian/desk/folio.json: {original: true, sha256: 034527d0611f6efe59b637bbe99b211cedb60d1caae2b82fa5f93d760af4f5c8}
 game/worlds/meridian/desk/folio.scn: {original: true, sha256: 3ef62dcdb02dbe9e3224e28f135f7b272c9806a0c5cef778ea525e92554874fa}
+game/worlds/meridian/desk/floor_shadow.res: {original: true, size: [512, 512], sha256: 13a57664c9fba77ae261b09464365e2c7c38b38017df7c13e0ebeb707e739857}
 game/worlds/meridian/desk/joinery.lmbake: {original: true, sha256: acb00f228f692736e23a83aa3ac26a9c429089c48409c30b9fb4f52b6108d830}
 
 game/core/terminal/JetBrainsMono-Regular.ttf:

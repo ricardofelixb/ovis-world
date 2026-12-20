@@ -7,6 +7,8 @@ const BOTANY_MATERIAL := preload("res://decor/botany/botany.tres")
 const LOW_NO_SHADOW_LIGHTS: Array[StringName] = [&"Lounge", &"Conversation", &"Bay", &"Rack"]
 const FAR_FILL_LIGHTS: Array[StringName] = [&"North", &"Library", &"Threshold", &"Stacks", &"LibraryAisle", &"LibraryEntry", &"Gallery"]
 const LOUNGE_PROBES: Array[StringName] = [&"EastBay", &"Salon"]
+# Layer 1 remains lit by the room; layer 2 belongs to moving mascots.
+const PARQUET_LAYER := 3
 
 @onready var district := $District as District
 var _slots: Array[Marker3D] = []
@@ -22,6 +24,7 @@ func _init() -> void:
 		slot.name = "desk_slot_reading_room" if i == 0 else "desk_slot_%02d" % (i + 1)
 		slot.position = Vector3(address.x, 0, address.z)
 		slot.rotation_degrees.y = address.y
+		slot.set_meta(&"parquet_mask", 1 << (PARQUET_LAYER - 1))
 		add_child(slot)
 		_slots.append(slot)
 
@@ -59,6 +62,9 @@ func _ready() -> void:
 func _apply_graphics(preset: String) -> void:
 	var low := preset == "low"
 	var ultra := preset == "ultra"
+	var parquet := $Studio/Parquet as MeshInstance3D
+	if parquet.get_layer_mask_value(PARQUET_LAYER) != ultra:
+		parquet.set_layer_mask_value(PARQUET_LAYER, ultra)
 	district.set_low_detail(low)
 	BOTANY_MATERIAL.set_shader_parameter(&"low_detail", low)
 	for light_name: StringName in LOW_NO_SHADOW_LIGHTS:
