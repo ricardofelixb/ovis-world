@@ -262,12 +262,17 @@ func _chord(code: Key, echo := false, shift := true) -> void:
 	for down: bool in [true, false]:
 		var event := InputEventKey.new()
 		event.pressed = down
-		event.echo = echo and down
 		event.keycode = code
 		event.physical_keycode = code
-		event.ctrl_pressed = true
+		if code == KEY_V and not shift:
+			event.command_or_control_autoremap = true
+		else:
+			event.ctrl_pressed = true
 		event.shift_pressed = shift
 		desk.handle(event)
+		if down and echo:
+			event.echo = true
+			desk.handle(event)
 
 
 func _keys() -> Array:
@@ -292,7 +297,6 @@ func test_drag_copies_on_release_and_ctrl_shift_c_copies_again() -> void:
 	check(copied == [" world\nsec"] and desk.notice.text == "Copied", "Ctrl+Shift+C copies the selection")
 	check(_keys().is_empty(), "Ctrl+Shift+C with a selection sends nothing")
 	panel.clear_selection()
-	_chord(KEY_C)
 	_chord(KEY_C, true)
 	check(copied.size() == 1 and _keys().is_empty(), "Ctrl+Shift+C without a selection never becomes Ctrl+C")
 
@@ -415,7 +419,6 @@ func test_paste_sends_text_and_shift_enter_between_lines() -> void:
 	var panel := desk.seated_panel
 	_drag(desk.handle, _point(panel, Vector2i(0, 0)), _point(panel, Vector2i(4, 0)))
 	check(panel.has_selection(), "selection before paste")
-	_chord(KEY_V, false, false)
 	_chord(KEY_V, true, false)
 	var keys := _keys()
 	var expected := {"v":1, "type":"terminal.key", "agent_key":"a", "input_id":"token", "key":"", "text":"echo hi",
