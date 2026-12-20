@@ -45,12 +45,14 @@ func setup(session: SessionState) -> void:
 	_font_size = _session.comfort.number("terminal_font_size")
 	add_child(seated_panel)
 	seated_panel.scroll.connect(_scroll)
+	seated_panel.selection_finished.connect(_copy.bind(true))
 	seated_panel.dismiss_requested.connect(dismiss_requested.emit)
 	seated_panel.visibility_changed.connect(_sync_monitor_obscured)
 	seated_panel.resized.connect(_on_surface_resized)
 	seated_panel.setup(_session.terminal_view, _session.comfort.number("caption_size"))
 	add_child(screen)
 	screen.scroll.connect(_scroll)
+	screen.selection_finished.connect(_copy.bind(true))
 	screen.visibility_changed.connect(_sync_monitor_obscured)
 	screen.resized.connect(_on_surface_resized)
 	screen.setup(_session.terminal_view, _session.comfort.number("caption_size"))
@@ -447,14 +449,14 @@ func _clear_selection() -> void:
 	seated_panel.clear_selection()
 
 
-func _copy() -> void:
+func _copy(silent := false) -> void:
 	var surface := _surface()
 	var text := surface.selected_text() if surface else ""
-	if text.is_empty():
-		_hint("Nothing selected")
-		return
-	clipboard_set.call(text)
-	_hint("Copied")
+	var blank := text.strip_edges().is_empty()
+	if not blank:
+		clipboard_set.call(text)
+	if not silent:
+		_hint("Nothing selected" if blank else "Copied")
 
 
 static func paste_text(text: String) -> String:
@@ -487,9 +489,6 @@ func _start_input() -> bool:
 
 
 func _paste_image() -> void:
-	if _id.is_empty():
-		_hint("Paste not sent")
-		return
 	var image: Image = clipboard_get_image.call()
 	if not image or image.is_empty():
 		_hint("Clipboard empty")
@@ -562,16 +561,11 @@ func handle(event: InputEvent) -> bool:
 		elif not mic.recording and event.is_pressed():
 			_hint("Transcribing. Key not sent.   ·   Esc cancel")
 		return true
-	# Keep plain Ctrl+V for the PTY unless the clipboard actually holds pixels.
-	if key and key.pressed and not key.echo and key.keycode == KEY_V and key.ctrl_pressed \
-			and not key.shift_pressed and not key.alt_pressed and not key.meta_pressed \
-			and not _id.is_empty() and clipboard_has_image.call():
-		_paste_image()
-		return true
 	# Before key encoding, so these never reach the PTY as Ctrl+C or Ctrl+V.
-	if event.is_action("terminal_copy", true) or event.is_action("terminal_paste", true):
+	var copy := event.is_action("terminal_copy", true)
+	if copy or event.is_action("terminal_paste", true) or event.is_action("ui_paste", true):
 		if event.is_pressed() and not event.is_echo():
-			if event.is_action("terminal_copy", true):
+			if copy:
 				_copy()
 			else:
 				_paste()

@@ -1,6 +1,7 @@
 extends Control
 
 signal scroll(lines: int)
+signal selection_finished
 
 # A window onto the desk's existing pixels. Never change the host geometry.
 const View = preload("terminal_view.gd")
@@ -273,11 +274,15 @@ func _handle_left_button(mouse: InputEventMouseButton) -> bool:
 		return not link_at_point(mouse.position).is_empty()
 	if _press_cell == NO_CELL:
 		return false
+	if mouse.canceled:
+		clear_selection()
+		return true
 	var dragged := _dragging
 	_press_cell = NO_CELL
 	_dragging = false
 	if dragged:
 		track_hover(mouse.position)
+		selection_finished.emit()
 	else:
 		_try_open_link(mouse.position)
 	return true
