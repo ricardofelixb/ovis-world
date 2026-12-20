@@ -11,7 +11,12 @@ export interface PreviewRequest { id: string; agent_key: string }
 // check before clipping so a credential crossing the cut can't leave a prefix).
 function prose(value: unknown) {
   if (typeof value !== "string" || value.length > 8192) return "";
-  const plain = Bun.stripANSI(value).replace(/[\p{Cc}\p{Cf}]/gu, " ");
+  // A final answer often ends with a link on a line of its own. Discard
+  // that line, not arbitrary fragments of sentences or credentials.
+  const plain = Bun.stripANSI(value).split(/\r?\n/)
+    .filter(line => !/^(?:[-*] )?(?:https?:\/\/\S+|\[[^\]]+\]\((?:https?:\/\/|\/)[^)]*\))$/.test(line.trim()))
+    .join(" ").replace(/[\p{Cc}\p{Cf}]/gu, " ");
+  if (/^\s*(?:error\b|failed\b|thinking\b|reasoning\b|working\b|finished\b|done|idle)\s*(?:$|[:(…])/i.test(plain)) return "";
   if (/password|passwd|passphrase|secret|credential|token|authorization|bearer|cookie|api[ _-]?key|private[ _-]?key|access[ _-]?key|\botp\b|pin code|mnemonic|recovery code/i.test(plain)
     || /[=@\\/<>$]|```|\d{6}|[\w+.-]{24}|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-|eyJ)/i.test(plain)) return "";
   const short = sanitizeSnippet(plain) ?? "";
@@ -20,7 +25,20 @@ function prose(value: unknown) {
 
 // Never forward input, summary, output or even a free-form program name.
 function action(name: string, input: string) {
-  if (!/^(?:bash|shell|shell_command|exec_command)$/i.test(name) || typeof input !== "string" || input.length > 8192) return "";
+  if (typeof name !== "string" || typeof input !== "string" || input.length > 8192) return "";
+  switch (name.toLowerCase().replace(/^functions\./, "")) {
+    case "apply_patch": case "edit": case "write": return "Edit file";
+    case "web_search": case "websearch": return "Web search";
+    case "grep": case "glob": return "Search files";
+    case "read": case "read_file": {
+      try {
+        const args = JSON.parse(input);
+        return typeof (args.file_path ?? args.path) === "string" ? "Read file" : "";
+      } catch { return ""; }
+    }
+    case "bash": case "shell": case "shell_command": case "exec": case "exec_command": break;
+    default: return "";
+  }
   let command = input.trim();
   if (command.startsWith("{")) {
     try {
@@ -32,16 +50,23 @@ function action(name: string, input: string) {
 }
 
 function latest(page: ConversationResponse, agent: AgentRecord) {
-  if (page.unavailable || !page.source.endsWith("-transcript")) return;
-  const turn = page.turns.at(-1);
-  if (turn?.role !== "assistant" || page.turns.at(-2)?.role !== "user") return;
-  // During a transition the reader can still be serving the last finished prompt.
-  const at = Date.parse(turn.end_ts ?? turn.ts ?? "");
-  if (agent.attention === "working" && agent.changedAt && !(at >= agent.changedAt)) return;
-  let text = "", command = "";
-  for (const part of turn.parts.slice(-64)) {
-    if (part.kind === "text" && !part.failed && (!part.phase || ["commentary", "final_answer"].includes(part.phase))) text = prose(part.text);
-    if (part.kind === "tool") command = action(part.name, part.input);
+  if (page.unavailable || page.source !== `${agent.agentKind}-transcript`) return;
+  const turns = page.turns.slice(-65);
+  const prompt = turns.findLastIndex(turn => turn.role === "user");
+  if (prompt < 0) return;
+  // Several assistant records can answer one prompt. Search backwards for
+  // each field independently; a filtered part is not a new update.
+  let text = "", command = "", remaining = 64;
+  for (let i = turns.length - 1; i > prompt && remaining && !(text && command); i--) {
+    const turn = turns[i]!;
+    if (turn.role !== "assistant") return;
+    const at = Date.parse(turn.end_ts ?? turn.ts ?? "");
+    if (agent.attention === "working" && agent.changedAt && !(at >= agent.changedAt)) break;
+    for (const part of turn.parts.slice(-remaining).reverse()) {
+      remaining--;
+      if (part.kind === "text" && !part.failed && (!part.phase || ["commentary", "final_answer"].includes(part.phase))) text ||= prose(part.text);
+      if (part.kind === "tool" && !part.error && part.state !== "error") command ||= action(part.name, part.input);
+    }
   }
   return { text, command };
 }
