@@ -195,6 +195,8 @@ func _mascot(agent: Dictionary, inactive: bool, reduced: bool) -> void:
 	if species not in Cast.EYE_DEPTH:
 		species = &"sheep"
 	if _species != species:
+		_habits.cancel()
+		_restore_mug()
 		_species = species
 		if actor:
 			actor.free()
@@ -267,21 +269,37 @@ static func _system_hour() -> float:
 
 
 func _habit_state() -> StringName:
-	return &"working" if steam else (&"idle" if pose == &"idle" else pose)
+	if steam:
+		return &"working"
+	if pose == &"idle":
+		return &"idle"
+	if pose == &"done-unseen" and actor is Cast and not (actor as Cast).is_celebrating():
+		return &"idle"
+	return pose
 
 
 # Local acting only. Neither a watch nor output is needed to read and type.
 func advance(delta: float, hour := -1.0) -> void:
 	if _animate:
 		_worked_s += delta
-		_remaining -= delta
-		if _remaining <= 0:
-			_pose_hands()
 	if actor is Cast and not _inactive and not _reduced:
 		var cast := actor as Cast
 		var clock_hour := hour if hour >= 0.0 else _system_hour()
-		_habits.advance(delta, _habit_state(), clock_hour, cast.is_speaking(), intensity > 0.0)
+		# Start working sips only between local typing bursts; measured output
+		# still interrupts any active habit immediately.
+		var defer_start := steam and _burst > 0.0
+		_habits.advance(delta, _habit_state(), clock_hour, cast.is_speaking(), intensity > 0.0, defer_start)
 		cast.set_habit(_habits.active, _habits.elapsed, _habits.duration, _habits.side)
+	if not _animate:
+		return
+	if _habits.active != &"" and intensity <= 0.0:
+		if _burst > 0.0:
+			_burst = 0.0
+			_pose_hands()
+		return
+	_remaining -= delta
+	if _remaining <= 0:
+		_pose_hands()
 
 
 func _pose_hands() -> void:

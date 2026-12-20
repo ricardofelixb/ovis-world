@@ -32,6 +32,7 @@ var _smoke: CPUParticles3D
 
 func set_species(value: StringName) -> void:
 	if value in Sculpt.COLORS and value != _species:
+		_clear_habit()
 		_species = value
 		if is_node_ready():
 			_build()
@@ -43,7 +44,7 @@ func set_mood(value: StringName) -> void:
 		_elapsed = 0
 		_mood = value
 		_typing = 0
-	if _mood in [&"angry", &"happy"]:
+	if _mood == &"angry" or is_celebrating():
 		_clear_habit()
 	_refresh()
 
@@ -76,8 +77,11 @@ func set_speaking(amount: float) -> void:
 func is_speaking() -> bool:
 	return _voice > 0.035
 
+func is_celebrating() -> bool:
+	return _mood == &"happy" and (_reduced or _elapsed < 1.35)
+
 func set_habit(habit: StringName, elapsed: float, duration: float, look_side := 1) -> void:
-	if _reduced or _voice > 0.035 or _mood in [&"angry", &"happy"] or habit == &"":
+	if _reduced or _voice > 0.035 or _mood == &"angry" or is_celebrating() or habit == &"":
 		_clear_habit()
 		return
 	if _habit != habit:
@@ -306,7 +310,7 @@ func _pose(delta: float) -> void:
 	var t := 0.0 if _reduced else _time
 	var working := _mood == &"stab"
 	var asking := _mood == &"angry"
-	var habit := &"" if _reduced or asking or _mood == &"happy" or _voice > 0.035 else _habit
+	var habit := &"" if _reduced or asking or is_celebrating() or _voice > 0.035 else _habit
 	var ht := _habit_time
 	var hdur := _habit_duration
 	var stretch := 0.0

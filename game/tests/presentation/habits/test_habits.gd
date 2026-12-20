@@ -189,3 +189,116 @@ func test_all_six_cast_species_run_all_habits_cleanly() -> void:
 			check(mug.transform.is_equal_approx(coaster), "%s %s returns mug" % [species, habit])
 			check(actor.find_child("Cigar", true, false) == null, "%s %s cleans up cigar" % [species, habit])
 	desk.free()
+
+
+func test_post_finish_boost_waits_for_celebration_and_keeps_unread_flag() -> void:
+	var desk := HeroDesk.instantiate() as Node3D
+	(Engine.get_main_loop() as SceneTree).root.add_child(desk)
+	var flag := desk.get_node("flag") as Node3D
+	var cues := Cues.new()
+	cues.mount(desk)
+	var working := {"key": "fin-1", "species": "bot", "attention": "working", "freshness": "live"}
+	cues.apply(working, false, false)
+	for _i in 35:
+		cues.advance(1.0, 23.0)
+	var done := {"key": "fin-1", "species": "bot", "attention": "done", "mood": "happy",
+		"freshness": "live", "finish": {"pc": "m", "pane": "p", "epoch": "e", "id": 1}}
+	cues.apply(done, false, false)
+	var actor := cues.actor as Cast
+	# Still celebrating: habit window must not expire and no habit starts yet.
+	check(actor.is_celebrating(), "cast celebrates on new finish")
+	cues.advance(0.5, 23.0)
+	actor._process(0.5)
+	check(cues._habits.active == &"", "no habit starts during celebration")
+	# Even after celebration ends while finishSeen is still false, unread flag
+	# stays raised and the pet can take its boosted post-finish break.
+	actor._process(1.0)
+	check(not actor.is_celebrating(), "celebration ends after 1.35s")
+	check(cues._habits._after_finish and cues._habits._finish_left > 85.0, "post-finish window stays intact until celebration finishes")
+	var started := false
+	for _i in 25:
+		cues.advance(1.0, 23.0)
+		actor._process(0.1)
+		if cues._habits.active != &"":
+			started = true
+			break
+	check(started, "pet takes boosted post-finish break while finish stays unread")
+	check(cues.finished and is_zero_approx(flag.rotation_degrees.z), "unread flag stays raised independently of habit")
+	# Unrelated mirror refresh while unread does not cancel the active break.
+	var active_before := cues._habits.active
+	cues.apply(done.duplicate(true), false, false)
+	check(cues._habits.active == active_before, "unread refresh keeps active post-finish habit")
+	desk.free()
+
+
+func test_working_sip_waits_for_burst_pause_and_defers_next_burst() -> void:
+	var desk := HeroDesk.instantiate() as Node3D
+	(Engine.get_main_loop() as SceneTree).root.add_child(desk)
+	var cues := Cues.new()
+	cues.mount(desk)
+	var working := {"key": "work-1", "species": "bot", "attention": "working", "freshness": "live"}
+	cues.apply(working, false, false)
+	# Drive into an active local typing burst.
+	cues._burst = 0.7
+	cues._remaining = 2.0
+	cues._habits.wait_remaining = 0.05
+	cues.advance(0.1, 9.0)
+	check(cues._habits.active == &"", "habit does not start mid local typing burst")
+	# Once between bursts, a working sip can start and defers the next burst.
+	cues._burst = 0.0
+	cues._remaining = 0.2
+	cues.trigger_habit(&"coffee")
+	cues.advance(0.5, 9.0)
+	check(cues._habits.active == &"coffee" and cues._burst == 0.0, "active working sip defers local typing bursts")
+	# Measured output still interrupts the sip immediately.
+	cues.output(0.8, Color.WHITE)
+	cues.advance(0.1, 9.0)
+	check(cues._habits.active == &"", "measured output interrupts working sip")
+	desk.free()
+
+
+func test_species_change_cancels_active_sip_and_restores_mug() -> void:
+	var desk := HeroDesk.instantiate() as Node3D
+	(Engine.get_main_loop() as SceneTree).root.add_child(desk)
+	var mug := desk.get_node("mug") as Node3D
+	var coaster := mug.transform
+	var cues := Cues.new()
+	cues.mount(desk)
+	var agent := {"key": "same-key", "species": "bot", "attention": "idle", "freshness": "live"}
+	cues.apply(agent, false, false)
+	cues.trigger_habit(&"coffee")
+	cues.advance(1.6, 10.0)
+	(cues.actor as Cast)._process(0.1)
+	check(mug.transform.origin.y > coaster.origin.y + 0.12, "bot lifted mug")
+	# Change species on the same key mid-sip.
+	cues.apply(agent.merged({"species": "crab"}, true), false, false)
+	cues.advance(0.1, 10.0)
+	(cues.actor as Cast)._process(0.1)
+	check(cues._habits.active == &"", "species swap cancels active habit")
+	check(mug.transform.is_equal_approx(coaster), "species swap restores mug and keeps it down")
+	# In-place Cast.set_species also clears an active habit cleanly.
+	var actor := cues.actor as Cast
+	cues.trigger_habit(&"cigar")
+	cues.advance(1.5, 23.0)
+	actor._process(0.1)
+	check(actor.find_child("Cigar", true, false) != null, "cigar mounted before in-place species change")
+	actor.set_species(&"pi")
+	check(actor.find_child("Cigar", true, false) == null, "in-place set_species clears cigar")
+	desk.free()
+
+
+func test_interrupted_cigar_enforces_cooldown() -> void:
+	var habits := Habits.new()
+	habits.configure("smoker-1", 11)
+	habits.force_habit(&"cigar")
+	habits.advance(1.2, &"idle", 23.0, false, false)
+	# Interrupt mid-puff with speech after cigar visibly started.
+	habits.advance(0.1, &"idle", 23.0, true, false)
+	check(habits.active == &"", "speech interrupts cigar")
+	var early_cigar := false
+	for _sec in 380:
+		habits.advance(1.0, &"idle", 23.0, false, false)
+		if habits.active == &"cigar":
+			early_cigar = true
+			break
+	check(not early_cigar, "interrupted cigar still enforces 420-second cooldown")

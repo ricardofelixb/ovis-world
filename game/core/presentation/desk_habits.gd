@@ -38,6 +38,7 @@ var _last_at: Dictionary[StringName, float] = {}
 var _affinity: Dictionary[StringName, float] = {}
 var _after_finish := false
 var _finish_left := 0.0
+var _finish_nudged := false
 var _rng := RandomNumberGenerator.new()
 
 
@@ -54,6 +55,7 @@ func configure(agent_key: String, salt := 0) -> void:
 	_last_at.clear()
 	_after_finish = false
 	_finish_left = 0.0
+	_finish_nudged = false
 	var key_hash := agent_key.hash()
 	# Personality stays stable for a given agent key while schedule timing
 	# desynchronizes across desks and sessions.
@@ -76,12 +78,16 @@ func note_finish(worked_seconds: float) -> void:
 		return
 	_after_finish = true
 	_finish_left = FINISH_WINDOW
-	if active == &"":
-		wait_remaining = minf(wait_remaining, _rng.randf_range(6.0, 18.0))
+	_finish_nudged = false
 
 
 func cancel() -> void:
 	if active != &"":
+		# Record a habit once it has visibly started so interrupting a cigar
+		# mid-puff still enforces its cooldown.
+		if elapsed >= 0.35:
+			_last_habit = active
+			_last_at[active] = _clock
 		active = &""
 		elapsed = 0.0
 		duration = 0.0
@@ -133,17 +139,23 @@ func weight_for(habit: StringName, state: StringName, hour: float, after_finish:
 	return weight
 
 
-func advance(delta: float, state: StringName, hour: float, speaking: bool, busy_output: bool) -> void:
+func advance(delta: float, state: StringName, hour: float, speaking: bool, busy_output: bool, defer_start := false) -> void:
 	if delta <= 0.0:
 		return
 	_clock += delta
-	if _after_finish:
-		_finish_left -= delta
-		if _finish_left <= 0.0:
-			_after_finish = false
 	if speaking or busy_output or state not in [&"idle", &"working"]:
 		cancel()
 		return
+	# Only spend the post-finish breather window once the pet is actually idle
+	# and able to roll a break.
+	if _after_finish and state == &"idle":
+		if not _finish_nudged and active == &"":
+			_finish_nudged = true
+			wait_remaining = minf(wait_remaining, _rng.randf_range(6.0, 18.0))
+		_finish_left -= delta
+		if _finish_left <= 0.0:
+			_after_finish = false
+			_finish_nudged = false
 	if active != &"":
 		if weight_for(active, state, hour, _after_finish) <= 0.0:
 			cancel()
@@ -154,10 +166,13 @@ func advance(delta: float, state: StringName, hour: float, speaking: bool, busy_
 			_last_at[active] = _clock
 			_after_finish = false
 			_finish_left = 0.0
+			_finish_nudged = false
 			active = &""
 			elapsed = 0.0
 			duration = 0.0
 			wait_remaining = _next_wait(state, false)
+		return
+	if defer_start:
 		return
 	wait_remaining -= delta
 	if wait_remaining > 0.0:
