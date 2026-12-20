@@ -4,7 +4,7 @@ extends SubViewport
 const WALL_Z := -7.0
 const WINDOWS := AABB(Vector3(-30, 0, WALL_Z - 0.01), Vector3(48, 4.2, 0.02))
 const GLASS_LAYER := 1 << 3
-const MAX_EDGE := 1024
+const PIXEL_BUDGET := 1920.0 * 1080
 var _camera := Camera3D.new()
 @onready var _glass := get_parent() as MeshInstance3D
 
@@ -13,7 +13,7 @@ func _ready() -> void:
 	# Keep the office in linear light. The player's view applies exposure,
 	# glow and tone mapping once, after combining reflection and transmission.
 	use_hdr_2d = true
-	msaa_3d = MSAA_2X
+	msaa_3d = MSAA_4X
 	positional_shadow_atlas_size = 0
 	mesh_lod_threshold = 2.5
 	_setup_camera()
@@ -56,8 +56,9 @@ func _align() -> void:
 	if dimensions.x < 2 or dimensions.y < 2 or not _windows_visible(eye):
 		render_target_update_mode = UPDATE_DISABLED
 		return
-	var scale := minf(MAX_EDGE / maxf(dimensions.x, dimensions.y), 1.0)
-	var target := Vector2i((dimensions * scale).round()).maxi(2)
+	# Scale both axes together and truncate to stay within the pixel budget.
+	var scale := minf(sqrt(PIXEL_BUDGET / (dimensions.x * dimensions.y)), 1.0)
+	var target := Vector2i(dimensions * scale).maxi(2)
 	if size != target:
 		size = target
 	_mirror(eye)
@@ -71,6 +72,8 @@ func _mirror(eye: Camera3D) -> void:
 	pose.basis = Basis(-pose.basis.x.bounce(Vector3.BACK),
 		pose.basis.y.bounce(Vector3.BACK), pose.basis.z.bounce(Vector3.BACK))
 	_camera.global_transform = pose
+	# Pre-draw runs after the normal transform flush. Submit this frame's pose now.
+	_camera.force_update_transform()
 	_camera.keep_aspect = eye.keep_aspect
 	_camera.fov = eye.fov
 
