@@ -377,6 +377,15 @@ func test_quick_travel_changes_lenses_only_under_cover() -> void:
 	root.push_input(interact)
 	var lens := eye.attributes as CameraAttributesPractical
 	check(controls._fade.visible and lens and lens.dof_blur_amount > 0.064, "E holds the outgoing view")
+	controls.advance(5.0 / 60)
+	var escape := _tab()
+	escape.keycode = KEY_ESCAPE
+	root.push_input(escape)
+	check(not controls._fade.visible and eye.attributes == lens and lens.dof_blur_amount > 0.064,
+		"Escape before cover preserves the outgoing desk")
+	controls.advance(8.0 / 60)
+	check(eye.attributes == lens and lens.dof_blur_amount > 0.064, "no fresh dwell after cancelling")
+	root.push_input(interact)
 	controls.advance(0.16)
 	check(eye.attributes and not controls.walk.seated, "still focused before cover")
 	controls.advance(0.04)
