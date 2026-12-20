@@ -199,6 +199,9 @@ function groupLabel(line: string) {
   const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
   const group = /^    ▸ (\d+) tool calls? · (?:Ran|Running) (.+)$/.exec(line);
   if (group) return valid(group[1]) ? commandPrefix(group[2]) || plural(Number(group[1]), "tool call") : undefined;
+  // A Viewed group can name a private file. Keep only the count.
+  const viewed = /^    ▸ (\d+) tool calls? · Viewed \S.*$/.exec(line);
+  if (viewed) return valid(viewed[1]) ? plural(Number(viewed[1]), "tool call") : undefined;
   const commands = /^    ▸ Ran (\d+) commands?$/.exec(line);
   if (commands) return valid(commands[1]) ? plural(Number(commands[1]), "command") : undefined;
   const one = /^    ▸ (?:Ran|Running) (\S.*)$/.exec(line);
