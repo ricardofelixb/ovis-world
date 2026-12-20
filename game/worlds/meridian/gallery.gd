@@ -19,8 +19,11 @@ func build(parent: Node3D, books: MeshInstance3D, shade: StandardMaterial3D, poo
 	_shade = shade
 	_ceramic.albedo_color = Color("48736c")
 	_ceramic.roughness = 0.25
-	_bindings = [books.get_active_material(3), books.get_active_material(10), books.get_active_material(8)]
-	_pages = books.get_active_material(6)
+	for surface in books.mesh.get_surface_count():
+		var finish := books.get_active_material(surface)
+		match finish.resource_name:
+			"ink", "wine", "sage": _bindings.append(finish)
+			"paper": _pages = finish
 	_wall = StaticBody3D.new()
 	_wall.name = "GalleryFittings"
 	parent.add_child(_wall)
@@ -33,6 +36,10 @@ func build(parent: Node3D, books: MeshInstance3D, shade: StandardMaterial3D, poo
 	_sideboard(-13.9, 6.22, LEDGE, 1, pool)
 	_sideboard(-8.55, 6.22, LEDGE, -1, pool)
 	_sideboard(13.65, 6.48, 0, 1, pool)
+	_commit()
+
+
+func _commit() -> void:
 	for finish in _batch:
 		var item := MeshInstance3D.new()
 		item.mesh = _batch[finish].commit()
@@ -59,13 +66,25 @@ func _sconce(at: Vector3, pool: Callable) -> void:
 func _sideboard(x: float, z: float, bottom: float, hand: int, pool: Callable) -> void:
 	var foot := Vector3(x, bottom, z)
 	var top := Vector3(x, TOP, z)
-	var height := TOP - bottom
+	_cabinet(foot, TOP - bottom)
+	_lamp(top + Vector3.RIGHT * (0.738 * hand), pool)
+	_books(top, hand)
+	var plant := PLANT.instantiate() as MeshInstance3D
+	plant.position = top - Vector3.RIGHT * (0.787 * hand)
+	plant.scale = Vector3.ONE * 0.34
+	plant.rotation.y = hand * 0.7
+	plant.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+	plant.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_wall.add_child(plant)
+
+
+func _cabinet(foot: Vector3, height: float) -> void:
 	var front := foot + Vector3(0, height * 0.5 + 0.029, -0.242)
 	# A recessed toe, brass reveal, inset door pairs and overhanging cap.
 	_box(WOOD, foot + Vector3.UP * 0.04, Vector3(2.04, 0.08, 0.405))
 	_box(BRASS, foot + Vector3.UP * 0.082, Vector3(2.08, 0.008, 0.43))
 	_box(WOOD, front + Vector3(0, 0, 0.25), Vector3(2.21, height - 0.114, 0.476))
-	_box(WOOD, top - Vector3.UP * 0.014, Vector3(2.26, 0.028, 0.535))
+	_box(WOOD, foot + Vector3.UP * (height - 0.014), Vector3(2.26, 0.028, 0.535))
 	for i in 4:
 		var door := front + Vector3.RIGHT * ((i - 1.5) * 0.544)
 		_box(WOOD, door, Vector3(0.535, height - 0.14, 0.028))
@@ -80,13 +99,10 @@ func _sideboard(x: float, z: float, bottom: float, hand: int, pool: Callable) ->
 	collision.shape = shape
 	collision.position = foot + Vector3.UP * height * 0.5
 	_wall.add_child(collision)
-	_lamp(top + Vector3.RIGHT * (0.738 * hand), pool)
-	var plant := PLANT.instantiate() as MeshInstance3D
-	plant.position = top - Vector3.RIGHT * (0.787 * hand)
-	plant.scale = Vector3.ONE * 0.34
-	plant.rotation.y = hand * 0.7
-	_wall.add_child(plant)
-	for i in 3:
+
+
+func _books(top: Vector3, hand: int) -> void:
+	for i in _bindings.size():
 		var book := top + Vector3((0.12 - i * 0.025) * hand, 0.025 + i * 0.05, -0.026)
 		var yaw := (0.09 * i - 0.06) * hand
 		var width := 0.365 - 0.028 * i
@@ -107,7 +123,7 @@ func _lamp(at: Vector3, pool: Callable) -> void:
 	body.height = 0.291
 	body.radial_segments = 32
 	body.rings = 16
-	_add(_ceramic, body, at + Vector3.UP * 0.142)
+	_add(_ceramic, body, at + Vector3.UP * 0.151)
 	_turn(_ceramic, at + Vector3.UP * 0.29, 0.083, 0.11, 0.043)
 	_turn(BRASS, at + Vector3.UP * 0.088, 0.13, 0.006)
 	_turn(BRASS, at + Vector3.UP * 0.344, 0.05, 0.018)

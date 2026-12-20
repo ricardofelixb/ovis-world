@@ -13,12 +13,12 @@ var _last_cutaway := -1.0
 
 func furnish(room: Node) -> void:
 	name = "Interior"
-	_silk = _diffuser(room.get_node("Studio/Bulbs") as MeshInstance3D, 0)
+	_silk = _diffuser(room.get_node("Studio/Bulbs") as MeshInstance3D)
 	for fixture: String in ["Lounge", "Library", "Bay"]:
 		var lamp := room.get_node("Lighting/" + fixture) as OmniLight3D
 		_pool(lamp.position, 3.35, 1.42, 0.18)
-	_shelves = _diffuser(room.get_node("Studio/Library") as MeshInstance3D, 2)
-	_reveals = _diffuser(room.get_node("Studio/Reveals") as MeshInstance3D, 1)
+	_shelves = _diffuser(room.get_node("Studio/Library") as MeshInstance3D)
+	_reveals = _diffuser(room.get_node("Studio/Reveals") as MeshInstance3D)
 	_stacks(-28.735, -1.16, 1)
 	_stacks(-19.065, -0.56, -1)
 	_stacks(-17.935, -0.56, 1)
@@ -29,11 +29,16 @@ func furnish(room: Node) -> void:
 		_plinth(Vector3(-28.35 + 1.96 * i, 0.35, 5.98), 1.76)
 	# The dark felt return has no stone to bounce light back onto the doors.
 	_pool(Vector3(13.65, 2.76, 5.18), 3.32, 1.21, 1.05)
+	_ceiling()
+
+
+func _ceiling() -> void:
 	# Broad overlapping bounce from the coffer reveals, not the desk bars.
 	for x: float in [-26, -20, -14, -8, -2, 4, 10, 16]:
 		for z: float in [-3, 3]:
 			var fill := _pool(Vector3(x, 3.21, z), 6.4, 0.55, 0.115)
 			fill.light_color = Color("ffedd8")
+			fill.light_specular = 0
 			fill.omni_attenuation = 0.42
 
 
@@ -53,11 +58,16 @@ func _plinth(at: Vector3, reach: float) -> void:
 	wash.light_color = Color("ffd39b")
 
 
-func _diffuser(item: MeshInstance3D, surface: int) -> StandardMaterial3D:
-	# The packed shades share 'lamp' with the pendant bars.
-	var local := item.get_active_material(surface).duplicate() as StandardMaterial3D
-	item.set_surface_override_material(surface, local)
-	return local
+func _diffuser(item: MeshInstance3D) -> StandardMaterial3D:
+	# Each batch has one diffuser. Localize it without depending on surface
+	# order or changing the shared lamp and halo used by the house circuit.
+	for surface in item.mesh.get_surface_count():
+		var original := item.mesh.surface_get_material(surface) as StandardMaterial3D
+		if original and original.emission_enabled:
+			var local := original.duplicate() as StandardMaterial3D
+			item.set_surface_override_material(surface, local)
+			return local
+	return null
 
 
 func _pool(at: Vector3, reach: float, day: float, night: float) -> OmniLight3D:
