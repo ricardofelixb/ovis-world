@@ -19,13 +19,13 @@ async function until(done: () => boolean) {
 const pane_id = "p1";
 type SetupStep = Parameters<typeof startFakeOvis>[0] extends string | infer S ? S extends { steps: infer T } ? T : never : never;
 async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, silentAttach, fetchImpl, steps, geometry, replay,
-  liveGrid, manualGeometry, terminalMirror }: {
-  liveGrid?: { cols: number; rows: number }; manualGeometry?: boolean; terminalMirror?: boolean;
+  liveGrid, manualGeometry, terminalMirror, agent = "codex" }: {
+  agent?: "codex" | "pi"; liveGrid?: { cols: number; rows: number }; manualGeometry?: boolean; terminalMirror?: boolean;
   confirmed?: boolean; manual?: boolean; runtime?: "hc" | "pty-cli"; manualReceipt?: boolean; silentAttach?: boolean;
   fetchImpl?: typeof fetch; steps?: SetupStep; geometry?: { cols: number; rows: number; fixed?: boolean };
   replay?: Awaited<ReturnType<typeof replayBlocks>>;
 } = {}) {
-  const first = { pane: pane_id, conversation: "orbit", confirmed, status: "idle" as const };
+  const first = { pane: pane_id, conversation: "orbit", agent, confirmed, status: "idle" as const };
   const host = await startFakeOvis({ runtime, steps: steps ?? [
     { at_ms: 0, roster: [first] }, { at_ms: 1, prompt: { pane: pane_id, question: "Allow?" } },
     { at_ms: 2, roster: [{ ...first, conversation: "replacement" }] },
@@ -38,8 +38,9 @@ async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, 
       return fetch(input, init);
     }, { preconnect: fetch.preconnect });
   }
-  const binding = sessionBinding(roster.panes[0]!, roster.herdr_lifetime);
-  const local = machine([row({ target: binding ? { ...row().target!, binding } : null })]);
+  const pane = roster.panes[0]!;
+  const binding = agent === "pi" ? null : sessionBinding(pane, roster.herdr_lifetime);
+  const local = machine([row({ agent, session: pane.agent_session, target: binding ? { ...row().target!, binding } : null })]);
   if (terminalMirror) local.terminalMirror = true;
   const world = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [local] }).model;
   const agent_key = Object.keys(world.agents)[0]!;
@@ -261,6 +262,15 @@ test("one explicit begin needs a role grant, one direct attach and fresh readine
   h.terminal(h.world, null);
   await until(() => h.log.frames.some(f => f.type === "detach"));
   expect(h.writes()).toHaveLength(4);
+});
+
+test("Pi gets an explicit Shift+Enter between pasted lines and CR only on submit", async () => {
+  await using h = await setup({ agent: "pi" });
+  h.begin();
+  await until(() => !!h.id());
+  h.key("", "first"); h.key("Enter", "", true); h.key("", "second"); h.key("Enter");
+  await until(() => h.writes().length === 4);
+  expect(h.writes().map(f => "text" in f && f.text)).toEqual(["first", "\x1b[13;2u", "second", "\r"]);
 });
 
 test("helpers share the canonical interactive, insert, and resize path as leads", async () => {
