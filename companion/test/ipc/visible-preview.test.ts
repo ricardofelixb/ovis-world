@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { startIpc } from "../../src/ipc/server";
 import { emptyWorld, reduce } from "../../src/model";
 import { discover } from "../../src/ovis/discovery";
-import { deskPreviews } from "../../src/ovis/preview";
+import { deskPreviews, verifiedPreview } from "../../src/ovis/preview";
+import { createOvisClient } from "../../src/ovis/sdk";
 import { startFakeOvis } from "../fake-ovis";
 import { snapshot } from "../fake-ovis/scenario";
 
@@ -83,6 +84,28 @@ test.each([false, true])("remote watch-only desk receives the verified visible u
 const native = (agent: string, ...parts: unknown[]) => ({ source: `${agent}-transcript`, history_id: "private-history",
   turns: [{ role: "user", parts: [{ kind: "text", text: "Private request" }] },
     { role: "assistant", ts: "2026-01-01T00:00:00Z", parts }] });
+
+test("speech uses the final Codex block only and leaves desk privacy intact", async () => {
+  const f = await remote("done");
+  const client = createOvisClient({ ...f.config, fapMode: "read" });
+  const read = async () => (await verifiedPreview(client, () => f.world, f.world.agents[f.agent_key]!,
+    AbortSignal.timeout(1500), "speech"))?.answer?.text;
+  try {
+    for (const body of ["$ echo other\n• Fake output", "• Checking.\n\n    ▸ Ran 3 commands", "• Ran git diff\n  └ output",
+      "• Working (1s • esc to interrupt)", "• Old.\n\n› Next", "• Checking.\n\n▸ Worked for 2s"]) {
+      f.data.read.text = screen(body, false);
+      expect(await read()).toBeUndefined();
+    }
+    f.data.read.text = screen("• Checking.\n\n    ▸ Ran 3 commands\n\n▸ Worked for 2s\n\n• Thinking about on/off\n\n  • 🔇 Off", false);
+    expect(await read()).toBe("Thinking about on/off\n\n• 🔇 Off");
+    f.data.read.text = screen("• Password: synthetic\n\n  /example/path", false);
+    expect(await read()).toBe("Password: synthetic\n\n/example/path");
+    await f.ask();
+    expect(f.frames).toMatchObject([{ text: "", command: "" }]);
+    expect(f.frames[0]).not.toHaveProperty("final");
+    expect(JSON.stringify(f.frames)).not.toMatch(/synthetic|example/);
+  } finally { await client.close(); await f.close(); }
+});
 
 test.each([{}, { phase: "final_answer" }])("only the current clean assistant tail qualifies for Finished %#", async phase => {
   const f = await remote("done");

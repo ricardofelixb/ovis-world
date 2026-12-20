@@ -10,11 +10,11 @@ const turn = (role: string, text: string, ts: string) => ({ role, ts, parts: [{ 
 async function fixture(conversation = "", unavailable = false) {
   const owner = new AbortController();
   const page = { source: "codex-transcript", history_id: "orbit", turns: [turn("user", "Sky?", "1"), turn("assistant", "Old.", "2")] as unknown[] };
-  const frames: Record<string, unknown>[] = [], packets: Buffer[] = [], requests: unknown[] = [];
+  const frames: Record<string, unknown>[] = [], packets: Buffer[] = [], requests: { text: string; voice: string }[] = [];
   const fake = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster: [{ pane: "p1", conversation, status: "idle" }] }] }, {
     speech: true, conversation: () => page,
     async speak(request) {
-      requests.push(await request.json());
+      requests.push(await request.json() as { text: string; voice: string });
       return unavailable ? new Response(null, { status: 503 }) : speech();
     },
   });
@@ -52,22 +52,21 @@ test.each(["", "orbit"])("only a fresh final, once, without any terminal event (
   await f.status("done");
   await f.status("done");
   await f.status("idle");
-  expect(f.requests).toEqual([{ text: "Blue.", voice: "anna" }, { text: body, voice: "anna" }]);
+  expect(f.requests).toEqual([{ text: "Blue.", voice: "anna" }, { text: `\n\n${body}`, voice: "anna" }]);
   expect(f.packets.map(p => [p.readUInt32LE(), p.readUInt32LE(4), p.readUInt32LE(8), p.readUInt32LE(12), p.length])).toEqual(
     f.frames.filter(c => c.final).map(c => [1, Number(c.sentence_id), 0, 2, 496]));
 });
 
-test.each(["old", "secret", "commentary", "failed", "tool", "blocked", "changed", "another", "interrupt"])("reject %s instead of searching back for prose", async why => {
+test.each(["old", "commentary", "failed", "tool", "blocked", "changed", "interrupt"])("reject %s instead of searching back for prose", async why => {
   await using f = await fixture();
   f.listen();
   if (why !== "old") f.page.turns.push(turn("user", "New?", "3"));
   await f.status("working");
   if (why === "blocked") await f.status("blocked");
   if (why === "changed") f.page.history_id = "other";
-  if (why === "another") f.page.turns.push(turn("user", "Other?", "4"));
   if (why === "interrupt") f.channel.interrupt();
   if (why !== "old") f.page.turns.push({ role: "assistant", parts: [{ kind: why === "tool" ? "tool" : "text",
-    text: why === "secret" ? "Blue.\n\nBearer example" : "Do not read.", failed: why === "failed",
+    text: "Do not read.", failed: why === "failed",
     phase: why === "commentary" ? why : "final_answer" }] });
   await f.status("done");
   expect(f.requests).toBeEmpty();
@@ -77,16 +76,22 @@ test.each(["old", "secret", "commentary", "failed", "tool", "blocked", "changed"
 test.each([
   "Your PIN is 1234.", "Your passcode is 4321.",
   "Your verification code is 123 456.", "Your one-time login code is 1234.",
-])("never synthesize a transcript containing %s", async credential => {
+  "Blue.\n\nBearer example", "✅", "Y", "Done", "Working: approval required…",
+  "Password: synthetic\n\n```ts\n\tlet a = '<>'\n```\n[link](https://example.org/a)\n  • on/off",
+  "a".repeat(999) + "🔊" + "b".repeat(9000),
+])("sends the entire synthetic transcript final without a desk snippet %#", async text => {
   await using f = await fixture("orbit");
   f.listen();
-  f.page.turns.push(turn("user", "New?", "3"));
   await f.status("working");
-  f.page.turns.push(turn("assistant", `Blue. ${credential}`, "4"));
+  f.page.turns = [{ role: "assistant", ts: "4", parts: [
+    { kind: "text", text: "Not the answer", failed: true },
+    { kind: "text", phase: "commentary", text: "Progress" },
+    { kind: "text", phase: "final_answer", text },
+  ] }];
   await f.status("done");
-  await Bun.sleep(2000);
-  expect(f.requests).toBeEmpty();
-  expect(f.frames).toBeEmpty();
+  expect(f.requests.map(r => r.text).join("") === text).toBeTrue();
+  expect(f.requests.every(r => r.text.length <= 1000 && r.text.isWellFormed())).toBeTrue();
+  expect(f.packets.length).toBe(f.requests.length);
 });
 
 test("each preview is fixed, bounded to a named voice and independent of terminal focus", async () => {
