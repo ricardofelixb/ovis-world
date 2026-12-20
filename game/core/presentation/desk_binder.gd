@@ -67,8 +67,10 @@ class Station:
 	var team: Team
 	var screen: Idle
 	var key := ""
-	# The occupant and turn a preview belongs to, and the one outstanding read.
-	var token := []
+	# A reply belongs to the conversation. Only actions and reads belong to a turn.
+	var occupant := []
+	var conversation := ""
+	var turn := []
 	var ask := ""
 	var asked := 0
 	var shown := 0
@@ -425,34 +427,42 @@ func _render() -> void:
 	changed.emit()
 
 
-# A new occupant, terminal, floor, turn or link drops the update and any read
-# in flight. Values are copied: the mirror edits rows in place.
+# Copy scalar fields: the mirror can edit rows in place.
 func _check_preview(station: Station, lead: Dictionary) -> void:
-	var finish: Dictionary = lead.finish if lead.get("finish") is Dictionary else {}
-	var token := [] if lead.is_empty() or stale or lead.get("refusal") else [current_floor, identity(station.key),
-		lead.get("previewStamp"), lead.get("previewRevision"), finish.get("epoch"), finish.get("id"),
-		lead.get("attention"), lead.get("changedAt"), lead.get("freshness")]
-	if token == station.token:
+	var occupant := []
+	var turn := []
+	var abilities: Dictionary = lead.capabilities if lead.get("capabilities") is Dictionary else {}
+	var machine: Dictionary = _session.mirror.machines.get(lead.get("machineId", ""), {})
+	if _live_link() and machine.get("state") == "connected" and machine.get("freshness") == "live" \
+			and lead.get("freshness") == "live" and lead.get("previewStamp") and not lead.get("refusal") \
+			and not Board._helper(lead) and abilities.get("reply_final") == true:
+		occupant = [identity(station.key), lead.previewStamp]
+		var finish: Dictionary = lead.finish if lead.get("finish") is Dictionary else {}
+		turn = [lead.get("previewRevision"), finish.get("epoch"), finish.get("id"),
+			lead.get("attention"), lead.get("changedAt"), lead.get("pendingPrompt")]
+	var same := occupant == station.occupant
+	if same and turn == station.turn:
 		return
-	station.token = token
+	station.occupant = occupant
+	station.turn = turn
 	station.ask = ""
 	station.asked = 0
-	if station.shown:
+	if not same:
 		station.shown = 0
-		station.screen.show_preview("", "")
+		station.conversation = ""
+	station.screen.show_preview("", "", same)
 
 
 func _previewable(station: Station) -> bool:
-	var lead: Dictionary = _session.mirror.agents.get(station.key, {})
-	var abilities: Dictionary = lead.capabilities if lead.get("capabilities") is Dictionary else {}
-	return station.screen != null and not station.token.is_empty() and station.key != _session.focused_agent_key \
-		and lead.get("freshness") == "live" and not Board._helper(lead) and abilities.get("reply_final") == true
+	return not station.occupant.is_empty() and station.key != _session.focused_agent_key
 
 
 # Ask the companion for the nearest visible desks' latest agent update. Reads
 # are passive: no attachment, focus or seen receipt. The overview never asks.
 func _poll_previews(now: int) -> void:
 	for station in stations:
+		if station.ask and now - station.asked > PREVIEW_TTL:
+			station.ask = ""
 		if station.shown and now - station.shown > PREVIEW_TTL:
 			station.shown = 0
 			station.screen.show_preview("", "")
@@ -486,8 +496,11 @@ func _preview(frame: Dictionary) -> void:
 		if station.ask == frame.id:
 			station.ask = ""
 			if frame.get("agent_key") == station.key and _previewable(station):
+				var conversation := str(frame.get("conversation", ""))
+				station.screen.show_preview(frame.get("text", ""), frame.get("command", ""),
+					conversation == station.conversation)
+				station.conversation = conversation
 				station.shown = station.asked
-				station.screen.show_preview(frame.get("text", ""), frame.get("command", ""))
 			return
 
 

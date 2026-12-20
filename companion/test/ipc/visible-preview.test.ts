@@ -12,10 +12,11 @@ const update = "• I’m checking the\n  monitor refresh.\n\n    ▸ 5 tool cal
 const missing = { source: "scrollback", unavailable: "not_found", turns: [] };
 const status = "  GPT-5 high · private · private · private\n  private · ? for shortcuts          private · tab to queue";
 
-async function remote(status: "working" | "done" | "idle" = "working", bound = false) {
+async function remote(status: "working" | "done" | "idle" = "working", bound = false, agent = "codex") {
   const current = snapshot([{ pane: "a", conversation: "chat", status, changed_at: 100 }], 7);
   const pane = current.panes[0]!;
   if (!bound) delete pane.agent_session;
+  pane.agent = agent;
   const host = await startFakeOvis({ runtime: "hc", steps: [] }, {
     role: () => "watch", machines: () => ({ machines: [{ id: "sky", name: "Sky", kind: "ssh", enabled: true,
       state: "connected", error: null, snapshot: current }] }),
@@ -75,9 +76,67 @@ test.each([false, true])("remote watch-only desk receives the verified visible u
       agent_key: f.agent_key, text: "I’m checking the monitor refresh.", command: "git diff" });
     expect(f.paths).toContain("GET /api/machines/sky/pane/read?pane_id=a&source=visible&format=text&lines=120");
     expect(f.paths.every(path => /^GET \/api\/machines\/sky\/(session\/passive|pane\/(conversation|read))/.test(path))).toBeTrue();
-    if (bound) expect(f.paths.filter(path => path.includes("/pane/"))[0]).toEndWith("/conversation?pane_id=a&prompts=1");
+    expect(f.paths.filter(path => path.includes("/pane/"))[0]).toEndWith("/conversation?pane_id=a&prompts=2");
   } finally { ws.send('{"v":1,"type":"bye"}'); await server.closed; await f.close(); }
 });
+
+const native = (agent: string, ...parts: unknown[]) => ({ source: `${agent}-transcript`, history_id: "private-history",
+  turns: [{ role: "user", parts: [{ kind: "text", text: "Private request" }] },
+    { role: "assistant", ts: "2026-01-01T00:00:00Z", parts }] });
+
+test.each(["agy", "pi", "claude", "codex"])("unbound %s reads identified SDK history without terminal or drive", async agent => {
+  const f = await remote("working", false, agent);
+  try {
+    expect(f.world.agents[f.agent_key]).toMatchObject({ target: null, capabilities: { send: false } });
+    f.data.page = native(agent, { kind: "text", text: "The desk is ready." });
+    await f.ask();
+    f.data.page = { ...native(agent), history_id: "replacement-history", turns: [] };
+    await f.ask();
+    expect(f.paths.filter(p => p.includes("/pane/"))).toEqual(Array(2).fill("GET /api/machines/sky/pane/conversation?pane_id=a&prompts=2"));
+    expect(f.frames).toMatchObject([{ text: "The desk is ready.", command: "", conversation: expect.any(String) },
+      { text: "", command: "", conversation: expect.any(String) }]);
+    const [first, second] = f.frames as { conversation: string }[];
+    expect(first!.conversation).not.toBe(second!.conversation);
+    expect(JSON.stringify(f.frames)).not.toMatch(/history|private/i);
+  } finally { await f.close(); }
+});
+
+test.each([
+  ["run_command", { CommandLine: "git diff -- private" }, "git diff"],
+  ["read_file", { Path: "private" }, "Read file"],
+  ["read_file", { AbsolutePath: "private" }, "Read file"],
+  ["search_web", { Query: "private" }, "Web search"],
+  ["replace_file_content", { TargetFile: "private" }, "Edit file"],
+  ["private_extension", { Query: "private" }, "1 tool call"],
+] as const)("agy shows a previous answer with current %s activity only", async (name, args, command) => {
+  const f = await remote("working", false, "agy");
+  try {
+    const page = native("agy", { kind: "text", text: "The desk is ready.\n\nSee /private/file" },
+      { kind: "tool", name: "Bash", input: "git push" });
+    const turns = [...page.turns, page.turns[0]];
+    f.data.page = { ...page, turns };
+    await f.ask();
+    f.data.page = { ...page, turns: [...turns, { role: "assistant", ts: null, parts: [
+      { kind: "thinking", text: "private" }, { kind: "tool", name, input: JSON.stringify(args), output: "private" },
+      { kind: "tool", name: "Tool output", input: "private", output: "private" }, { kind: "text", text: "Tool output: private" },
+    ] }] };
+    await f.ask();
+    expect(f.frames).toMatchObject([{ text: "The desk is ready.", command: "" }, { text: "The desk is ready.", command }]);
+    expect(JSON.stringify(f.frames)).not.toMatch(/private|history/i);
+  } finally { await f.close(); }
+});
+
+test.each([native("pi"), { ...native("codex"), history_id: undefined }, { ...missing, recovery: "waiting" },
+  { ...missing, unavailable: "unreadable" }, { ...missing, turns: [{}] }, { ...missing, history_id: "private" }])(
+  "ambiguous SDK pages never authorize unbound Codex reads of the screen %#", async response => {
+    const f = await remote();
+    try {
+      f.data.page = response;
+      await f.ask();
+      expect(f.paths.filter(p => p.includes("/pane/"))).toEqual(["GET /api/machines/sky/pane/conversation?pane_id=a&prompts=2"]);
+      expect(f.frames).toEqual([]);
+    } finally { await f.close(); }
+  });
 
 test.each(["idle", "done"] as const)("%s shows the last safe answer and real tool count", async status => {
   const f = await remote(status);
@@ -173,7 +232,17 @@ test.each(["revision", "changed_at", "session", "terminal", "tab", "lifetime", "
   } finally { await f.close(); }
 });
 
-test.each(["refused", "shell", "missing agent", "old turn", "new host", "moved", "scrolled", "duplicate"])("do not read an unverified %s", async change => {
+test("scrolled Codex may read SDK history but never the visible fallback", async () => {
+  const f = await remote();
+  try {
+    f.pane.scroll = { offset_from_bottom: 1, max_offset_from_bottom: 2, viewport_rows: 120 };
+    await f.ask();
+    expect(f.paths.some(path => path.includes("/pane/read"))).toBeFalse();
+    expect(f.frames).toEqual([]);
+  } finally { await f.close(); }
+});
+
+test.each(["refused", "shell", "missing agent", "old turn", "new host", "moved", "failed", "restore", "duplicate"])("do not read an unverified %s", async change => {
   const f = await remote();
   try {
     switch (change) {
@@ -183,7 +252,8 @@ test.each(["refused", "shell", "missing agent", "old turn", "new host", "moved",
       case "old turn": f.pane.revision--; break;
       case "new host": f.current.herdr_lifetime = "new"; break;
       case "moved": f.pane.tab_id = "new"; break;
-      case "scrolled": f.pane.scroll = { offset_from_bottom: 1, max_offset_from_bottom: 2, viewport_rows: 120 }; break;
+      case "failed": f.pane.turn_failed = true; break;
+      case "restore": f.pane.restore_error = "failed"; break;
       case "duplicate": f.current.panes.push(f.pane); break;
     }
     await f.ask();

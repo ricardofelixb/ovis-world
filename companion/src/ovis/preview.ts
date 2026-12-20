@@ -17,15 +17,16 @@ export function previewStamp(snapshot: SessionSnapshot, pane: SessionSnapshot["p
     pane.tab_id, agentSessionKey(pane.agent_session)])).digest("hex");
 }
 
-// Only plain prose. Reject the whole part, not just a matching substring (and
-// check before clipping so a credential crossing the cut can't leave a prefix).
+// Check the entire opening paragraph before clipping so a credential
+// crossing the cut can't leave a prefix.
 function prose(value: unknown) {
   if (typeof value !== "string" || value.length > 8192) return "";
   // A final answer often ends with a link on a line of its own. Discard
   // that line, not arbitrary fragments of sentences or credentials.
-  const plain = Bun.stripANSI(value).split(/\r?\n/)
+  const plain = Bun.stripANSI(value).trim().split(/\r?\n[ \t]*\r?\n/, 1)[0]!.split(/\r?\n/)
     .filter(line => !/^(?:[-*] )?(?:https?:\/\/\S+|\[[^\]]+\]\((?:https?:\/\/|\/)[^)]*\))$/.test(line.trim()))
     .join(" ").replace(/[\p{Cc}\p{Cf}]/gu, " ");
+  if (/\btool\s+output\b/i.test(plain)) return "";
   if (/^\s*(?:error\b|failed\b|thinking\b|reasoning\b|working\b|finished\b|done|idle)\s*(?:$|[:(…])/i.test(plain)) return "";
   if (/password|passwd|passphrase|secret|credential|token|authorization|bearer|cookie|api[ _-]?key|private[ _-]?key|access[ _-]?key|\botp\b|pin code|mnemonic|recovery code/i.test(plain)
     || /[=@\\/<>$]|```|\d{6}|[\w+.-]{24}|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-|eyJ)/i.test(plain)) return "";
@@ -33,27 +34,32 @@ function prose(value: unknown) {
   return plain.trim().length > 160 && short.length >= 159 ? short.slice(0, 157).replace(/\p{Cs}/gu, "") + "…" : short;
 }
 
-// Never forward input, summary, output or even a free-form program name.
+// Undefined skips malformed calls and pseudo-cells. An empty label counts
+// a call without disclosing an unknown tool or command name.
 function action(name: string, input: string) {
-  if (typeof name !== "string" || typeof input !== "string" || input.length > 8192) return "";
+  if (typeof name !== "string" || !/^[\w.-]+$/.test(name) || typeof input !== "string") return;
   switch (name.toLowerCase().replace(/^functions\./, "")) {
-    case "apply_patch": case "edit": case "write": return "Edit file";
-    case "web_search": case "websearch": return "Web search";
+    case "apply_patch": case "edit": case "write": case "write_file": case "edit_file":
+    case "write_to_file": case "replace_file_content": case "multi_replace_file_content": return "Edit file";
+    case "web_search": case "websearch": case "search_web": return "Web search";
     case "grep": case "glob": return "Search files";
     case "read": case "read_file": {
+      if (input.length > 8192) return;
       try {
         const args = JSON.parse(input);
-        return typeof (args.file_path ?? args.path) === "string" ? "Read file" : "";
-      } catch { return ""; }
+        if (typeof (args.file_path ?? args.path ?? args.Path ?? args.AbsolutePath) === "string") return "Read file";
+      } catch { /* Not a file call. */ }
+      return;
     }
-    case "bash": case "shell": case "shell_command": case "exec": case "exec_command": break;
+    case "bash": case "shell": case "shell_command": case "exec": case "exec_command": case "run_command": break;
     default: return "";
   }
+  if (input.length > 8192) return "";
   let command = input.trim();
   if (command.startsWith("{")) {
     try {
       const args = JSON.parse(command);
-      command = args.cmd ?? args.command;
+      command = args.cmd ?? args.command ?? args.CommandLine;
     } catch { return ""; }
   }
   return commandPrefix(command);
@@ -64,24 +70,37 @@ function commandPrefix(command: unknown) {
 }
 
 function latest(page: ConversationResponse, agent: AgentRecord) {
-  if (page.unavailable || page.source !== `${agent.agentKind}-transcript`) return;
   const turns = page.turns.slice(-65);
   const prompt = turns.findLastIndex(turn => turn.role === "user");
   if (prompt < 0) return;
-  // Several assistant records can answer one prompt. Search backwards for
-  // each field independently; a filtered part is not a new update.
-  let text = "", command = "", remaining = 64;
-  for (let i = turns.length - 1; i > prompt && remaining && !(text && command); i--) {
+  // Answers can cross one prompt boundary. Actions can't. Some readers have
+  // no timestamps, so use transcript order unless the clock proves a stale call.
+  const previous = turns.slice(0, prompt).findLastIndex(turn => turn.role === "user");
+  const start = previous < 0 ? prompt : previous;
+  // Bound each exchange separately so a long tool run can't bury the last reply.
+  let text = "", command = "", calls = 0, remaining = 64;
+  for (let i = turns.length - 1; i > start && !(text && command); i--) {
+    if (i === prompt) {
+      if (text) break;
+      remaining = 64;
+      continue;
+    }
+    if (!remaining) continue;
     const turn = turns[i]!;
     if (turn.role !== "assistant") return;
     const at = Date.parse(turn.end_ts ?? turn.ts ?? "");
-    if (agent.attention === "working" && agent.changedAt && !(at >= agent.changedAt)) break;
+    const stale = agent.attention === "working" && agent.changedAt && at < agent.changedAt;
     for (const part of turn.parts.slice(-remaining).reverse()) {
       remaining--;
       if (part.kind === "text" && !part.failed && (!part.phase || ["commentary", "final_answer"].includes(part.phase))) text ||= prose(part.text);
-      if (part.kind === "tool" && !part.error && part.state !== "error") command ||= action(part.name, part.input);
+      if (i > prompt && !stale && part.kind === "tool" && !part.error && part.state !== "error") {
+        const label = action(part.name, part.input);
+        if (label !== undefined) calls++;
+        command ||= label ?? "";
+      }
     }
   }
+  if (!command && calls) command = `${calls} tool call${calls === 1 ? "" : "s"}`;
   return { text, command };
 }
 
@@ -162,7 +181,7 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
     if (owner.aborted || typeof id !== "string" || !/^[A-Za-z0-9_.:-]{1,128}$/.test(id) || typeof agent_key !== "string") return;
     const agent = world().agents[agent_key];
     if (world().needsSnapshot || !agent?.previewStamp || agent.refusal || agent.freshness !== "live" || agent.helper || agent.parentKey ||
-        (!agent.target && agent.agentKind !== "codex") || !agent.capabilities.reply_final || pending.has(agent_key) || pending.size >= 2) return;
+        !agent.capabilities.reply_final || pending.has(agent_key) || pending.size >= 2) return;
     const now = performance.now();
     while (starts.length && starts[0]! <= now - 2000) starts.shift();
     if (starts.length >= 2) return;
@@ -181,6 +200,7 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
       const panes = snapshot.panes.filter(p => p.pane_id === paneId);
       const row = rows[0], pane = panes[0];
       if (rows.length !== 1 || panes.length !== 1 || !row || !pane || row.targetRefusal || pane.parent_pane_id ||
+          pane.turn_failed || pane.restore_error || (pane.agent_session && pane.agent_session.agent !== agentKind) ||
           !terminalId?.trim() || !workspaceId?.trim() || !row.tabId?.trim() || row.tabId !== pane.tab_id ||
           row.terminalId !== terminalId || pane.terminal_id !== terminalId || row.workspaceId !== workspaceId || pane.workspace_id !== workspaceId ||
           row.agent !== agentKind || pane.agent !== agentKind || row.target?.binding !== target?.binding ||
@@ -194,28 +214,34 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
       const before = await occupant();
       if (!before) return;
       const session = pc.sessions.get(paneId);
-      const page = target ? await session.read({ prompts: 1, signal }) : undefined;
-      let preview = page && latest(page, agent);
-      if (agentKind === "codex" && (!page || (page.source === "scrollback" && !page.recovery && !page.turns.length &&
-          (page.unavailable === "not_found" || page.unavailable === "no_reader")))) {
+      const page = await session.read({ prompts: 2, signal });
+      if (page.recovery || !Array.isArray(page.turns)) return;
+      let preview, conversation;
+      if (page.source === `${agentKind}-transcript` && !page.unavailable) {
+        // A terminal can outlive its transcript, even with no session in the roster.
+        if (page.history_id !== undefined) {
+          if (!page.history_id.trim()) return;
+          conversation = createHmac("sha256", salt).update(JSON.stringify([agent.previewStamp, page.history_id])).digest("hex");
+        } else if (!target) return;
+        preview = latest(page, agent);
+      } else if (agentKind === "codex" && page.source === "scrollback" && page.history_id === undefined && !page.turns.length &&
+          (page.unavailable === "not_found" || page.unavailable === "no_reader")) {
         if (!["working", "idle", "done"].includes(agent.attention) || !Number.isSafeInteger(before.revision) || before.revision <= 0 ||
-            before.scroll?.offset_from_bottom || before.turn_failed || before.restore_error || before.state_labels?.["ovis.view"] === "work" ||
+            before.scroll?.offset_from_bottom || before.state_labels?.["ovis.view"] === "work" ||
             (!target && before.agent_session) || (agent.previewRevision === undefined && !agent.changedAt && !agent.finish)) return;
         const read = await session.terminal.read({ source: "visible", format: "text", lines: 120, signal });
         if (read.pane_id !== paneId || read.workspace_id !== workspaceId || read.tab_id !== before.tab_id || read.revision !== before.revision ||
             read.source !== "visible" || read.format !== "text" || read.truncated !== false) return;
         preview = visibleCodex(read.text, agent.attention === "working");
-      }
-      let text = preview?.text ?? "";
-      if (!text && agent.attention === "blocked") text = prose(before.agent_message);
-      if (!text && ["working", "blocked"].includes(agent.attention)) text = prose(agent.plan?.current);
+      } else return;
       const after = await occupant();
       if (signal.aborted || !after || after.agent_status !== before.agent_status || after.revision !== before.revision ||
           after.finish_id !== before.finish_id || !Bun.deepEquals(after.core_status_time, before.core_status_time) ||
           !Bun.deepEquals(after.scroll?.offset_from_bottom, before.scroll?.offset_from_bottom) || after.turn_failed !== before.turn_failed ||
           world().needsSnapshot || !Bun.deepEquals(world().agents[agent_key], agent)) return;
-      send({ type: "desk.preview", id, agent_key, text, command: preview?.command ?? "" });
-    } catch { /* Leave the screen blank on timeout, missing reader or ambiguous identity. */ }
+      send({ type: "desk.preview", id, agent_key, ...(conversation && { conversation }),
+        text: preview?.text ?? "", command: preview?.command ?? "" });
+    } catch { /* Never refresh the desk on a failed read. */ }
     finally { pending.delete(agent_key); }
   };
 }

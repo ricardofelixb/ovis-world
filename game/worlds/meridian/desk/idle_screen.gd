@@ -72,11 +72,13 @@ func show_agent(agent: Dictionary, stale: bool) -> void:
 	_apply(notice)
 
 
-## Show the agent's own latest update. Empty strings return to the fallback.
-func show_preview(update: Variant, action: Variant) -> void:
+## An empty refresh can clear the action without replacing the last reply.
+func show_preview(update: Variant, action: Variant, keep_reply := false) -> void:
 	if _offline:
 		return
-	_update = _clean_text(update)
+	var reply := _clean_text(update)
+	if reply or not keep_reply:
+		_update = reply
 	_action = str(action) if action is String and (_command.search(str(action)) or _tool.search(str(action))) else ""
 	_apply(alert)
 

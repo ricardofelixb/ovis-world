@@ -20,7 +20,7 @@ class Peer extends "res://core/link/link.gd":
 
 func _lead(n: int) -> Dictionary:
 	return {"key":"conv:pc:%d" % n, "machineId":"pc", "workspaceId":"garden", "workspaceLabel":"Garden",
-		"paneId":"pane%d" % n, "terminalId":"terminal%d" % n, "agentKind":"codex", "freshness":"live",
+		"paneId":"pane%d" % n, "terminalId":"terminal%d" % n, "agentKind":"codex", "freshness":"live", "previewStamp":"stamp%d" % n,
 		"attention":"working", "changedAt":1_700_000_000_000 + n, "target":{"binding":"b%d" % n},
 		"plan":{"done":1, "total":3, "current":"Plan step %d" % n}, "capabilities":{"reply_final":true}}
 
@@ -140,7 +140,7 @@ func test_late_or_stale_updates_are_discarded_on_identity_and_turn_changes() -> 
 			"late": session.link.receive({"v":1, "type":"desk.preview", "id":"stranger", "agent_key":key, "text":"Forged", "command":""})
 		snapshot.rev += 1
 		session.mirror.apply(snapshot)
-		check(screen.text != "Old update" or change == "late", "%s: clear the previous update" % change)
+		check((screen.text == "Old update") == (change in ["turn", "late"]), "%s: retain only for this occupant" % change)
 		check(screen.command == "" or change == "late", "%s: clear the previous command" % change)
 		_reply(session, late, "Late update", "git status")
 		check(screen.text != "Late update" or change == "late", "%s: discard a reply that was in flight" % change)
@@ -173,7 +173,7 @@ func test_late_or_stale_updates_are_discarded_on_identity_and_turn_changes() -> 
 	room.free() # Also frees the session added to it.
 
 
-func test_watch_only_codex_keeps_the_reply_only_for_the_same_session_and_turn() -> void:
+func test_watch_only_codex_keeps_the_reply_across_turns_but_not_sessions() -> void:
 	var parts := _setup()
 	var session: SessionState = parts[0]
 	var peer: Peer = parts[1]
@@ -188,7 +188,7 @@ func test_watch_only_codex_keeps_the_reply_only_for_the_same_session_and_turn() 
 	_stand_at(camera, binder.desk_for_agent(key))
 	var screen: Idle = binder.stations[binder.seating.location(key).y - 1].screen
 	var tick := 10000
-	for field: String in ["previewRevision", "previewStamp", "attention", "refusal"]:
+	for field: String in ["previewRevision", "attention", "finish", "pendingPrompt", "previewStamp", "refusal"]:
 		peer.frames.clear()
 		binder._poll_previews(tick)
 		var request: Dictionary = _reads(peer)[0]
@@ -203,15 +203,57 @@ func test_watch_only_codex_keeps_the_reply_only_for_the_same_session_and_turn() 
 			"previewRevision": lead.previewRevision += 1
 			"previewStamp": lead.previewStamp = "replacement"
 			"attention": lead.attention = "idle"
+			"finish": lead.finish.id += 1
+			"pendingPrompt": lead.pendingPrompt = true
 			"refusal": lead.refusal = {"code":"unconfirmed"}
 		snapshot.rev += 1
 		peer.deliver(snapshot)
 		_reply(session, pending, "Late reply", "git diff")
-		check(screen.text == "" and screen.command == "", field + ": invalidate shown and pending previews")
+		var expected := "" if field in ["previewStamp", "refusal"] else "The fix is ready."
+		check(screen.text == expected and screen.command == "", field + ": discard pending reads and stale actions")
+		if expected:
+			peer.frames.clear()
+			binder._poll_previews(tick + 7000)
+			_reply(session, _reads(peer)[0], "")
+			check(screen.text == expected, field + ": empty visible refresh while typing keeps the reply")
 		tick += 10000
 	peer.frames.clear()
 	binder._poll_previews(tick)
 	check(_reads(peer).is_empty(), "never request a refused desk")
+	var room: Node = parts[3]
+	room.free()
+
+
+func test_native_reply_survives_valid_refreshes_not_new_history_or_timeout() -> void:
+	var parts := _setup()
+	var peer: Peer = parts[1]
+	var binder: Binder = parts[2]
+	var camera: Camera3D = parts[4]
+	var key := "term:pc:pane0"
+	var lead := _lead(0).merged({"key":key, "target":null, "agentKind":"agy"}, true)
+	var snapshot := {"v":1, "type":"world.snapshot", "rev":2, "agents":{key:lead}, "machines":{"pc":MACHINE}}
+	peer.deliver(snapshot)
+	_stand_at(camera, binder.desk_for_agent(key))
+	var screen: Idle = binder.stations[binder.seating.location(key).y - 1].screen
+	var tick := 10000
+	for step: Array in [
+		["a", "First answer", "git status", "First answer"],
+		["a", "", "Read file", "First answer"],
+		["a", "", "", "First answer"],
+		["a", "", "", "First answer"],
+		["a", "", "Web search", "First answer"],
+		["a", "New answer", "", "New answer"],
+		["b", "", "Edit file", "Plan step 0"],
+		["b", "Other answer", "", "Other answer"],
+	]:
+		peer.frames.clear()
+		binder._poll_previews(tick)
+		peer.deliver({"v":1, "type":"desk.preview", "id":_reads(peer)[0].id, "agent_key":key,
+			"conversation":str(step[0]).repeat(64), "text":step[1], "command":step[2]})
+		check(screen.text == str(step[3]) and screen.command == str(step[2]), "reply and action after %s" % [step])
+		tick += 3500
+	binder._poll_previews(tick + 12000)
+	check(screen.text == "Plan step 0" and screen.command == "", "no refresh expires the display")
 	var room: Node = parts[3]
 	room.free()
 
