@@ -1,0 +1,122 @@
+extends "res://tests/case.gd"
+
+const Desktop = preload("res://core/interaction/desktop.gd")
+const Loader = preload("res://core/world_loader.gd")
+const Card = preload("res://core/settings/graphics_card.gd")
+const SessionState = preload("res://core/session.gd")
+const Peer = preload("res://tests/interaction/speech-interrupt.gd").Peer
+
+var root: Window
+var session: SessionState
+var loader: Loader
+var card: Card
+var controls: Desktop
+var saved_link: Variant
+var saved_mirror: Variant
+var saved_reduced := false
+
+
+func _tab(shift := false) -> InputEventKey:
+	var key := InputEventKey.new()
+	key.keycode = KEY_TAB
+	key.shift_pressed = shift
+	key.pressed = true
+	return key
+
+
+func _mount(agents: Dictionary) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	root = tree.root
+	session = root.get_node("Session") as SessionState
+	saved_link = session.link
+	saved_mirror = session.mirror
+	saved_reduced = session.reduced_motion
+	var peer := Peer.new()
+	peer.mirror = session.mirror
+	peer.state = Peer.State.READY
+	peer.host_state = "connected"
+	session.link = peer
+	session.reduced_motion = true
+	loader = Loader.new()
+	root.add_child(loader)
+	card = Card.new()
+	card.hide()
+	root.add_child(card)
+	loader.switch_to(&"meridian")
+	controls = Desktop.new()
+	loader.world.add_child(controls)
+	controls.setup(loader.world, loader.user, card, loader.binder)
+	controls.set_physics_process(false)
+	session.mirror.apply({"type": "world.snapshot", "rev": session.mirror.rev + 1,
+		"machines": {"m1": {"name": "Sky", "state": "connected", "freshness": "live", "drive": true}},
+		"agents": agents})
+	for _i in 240:
+		controls.advance(1.0 / 60.0)
+
+
+func _unmount() -> void:
+	controls.free()
+	card.free()
+	loader.free()
+	session.reduced_motion = saved_reduced
+	session.link = saved_link
+	session.mirror = saved_mirror
+	session.mirror.apply({"type": "world.snapshot", "rev": session.mirror.rev + 1,
+		"machines": {}, "agents": {}})
+
+
+func test_tab_cycles_only_lead_agents_skipping_helpers_and_cycle_badge() -> void:
+	var lead_a := {"key": "lead_a", "label": "Atlas", "machineId": "m1", "workspaceId": "w1",
+		"workspaceLabel": "Garden", "paneId": "p1", "terminalId": "t1", "agentKind": "pi", "freshness": "live"}
+	var roster := {
+		"lead_a": lead_a,
+		"lead_b": {"key": "lead_b", "label": "Beryl", "machineId": "m1", "workspaceId": "w1",
+			"workspaceLabel": "Garden", "paneId": "p2", "terminalId": "t2", "agentKind": "pi", "freshness": "live"},
+	}
+	for i in 4:
+		var key := "mini_%d" % i
+		roster[key] = lead_a.merged({"key": key, "label": "Helper %d" % i,
+			"parentKey": "lead_a", "helper": true}, true)
+	_mount(roster)
+	var team := loader.binder.stations[0].team.targets()
+	check(team.has("mini_0") and team.has("+N"), "team mounted helper miniatures and +N badge")
+
+	# Tab cycles forward and backward across lead agents only.
+	var seen: Array[String] = []
+	for _i in 4:
+		root.push_input(_tab())
+		var current := controls.pointer.current
+		check(current != null and not current.miniature and not current.cycle_team.is_valid(),
+			"Tab never selects a helper miniature or +N badge")
+		seen.append(current.key if current else "")
+	check(seen == ["lead_a", "lead_b", "lead_a", "lead_b"], "Tab wraps across lead agents only")
+
+	root.push_input(_tab(true))
+	check(controls.pointer.current != null and controls.pointer.current.key == "lead_a",
+		"Shift+Tab reverses across lead agents only")
+
+	# Direct gaze still reaches helpers and the +N badge up close.
+	var mini_node: Node3D = team["mini_0"]
+	var badge_node: Node3D = team["+N"]
+	var origin := mini_node.global_position + Vector3(0, 0.2, 1.2)
+	var hit_mini := controls.pointer.hit(origin, (mini_node.global_position - origin).normalized())
+	check(hit_mini != null and hit_mini.key == "mini_0" and hit_mini.miniature,
+		"direct gaze still hits helper miniatures")
+	var badge_origin := badge_node.global_position + Vector3(0, 0.2, 1.2)
+	var hit_badge := controls.pointer.hit(badge_origin, (badge_node.global_position - badge_origin).normalized())
+	check(hit_badge != null and hit_badge.cycle_team.is_valid(),
+		"direct gaze still hits the +N badge")
+	_unmount()
+
+
+func test_tab_skips_orphan_helper_seated_at_desk() -> void:
+	var roster := {
+		"orphan": {"key": "orphan", "label": "Subagent", "machineId": "m1", "workspaceId": "w1",
+			"workspaceLabel": "Garden", "paneId": "p1", "terminalId": "t1", "agentKind": "pi",
+			"helper": true, "parentKey": null, "freshness": "live"},
+	}
+	_mount(roster)
+	check(loader.binder.desk_for_agent("orphan") != null, "orphan helper is seated at a desk")
+	root.push_input(_tab())
+	check(controls.pointer.current == null, "Tab skips orphan helper agents too")
+	_unmount()
