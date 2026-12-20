@@ -120,7 +120,8 @@ func _write_results(args: PackedStringArray) -> Error:
 		"frames": count, "commit": args[4], "machine": args[5], "kernel": args[6],
 		"cpu": OS.get_processor_name(), "gpu": RenderingServer.get_video_adapter_name(),
 		"driver": " ".join(OS.get_video_adapter_driver_info()), "warnings": _warnings,
-		"backend": RenderingServer.get_current_rendering_driver_name()}
+		"backend": RenderingServer.get_current_rendering_driver_name(),
+		"display_driver": DisplayServer.get_name()}
 	for p: int in [50, 95, 99]:
 		summary["p%d_ms" % p] = _totals[ceili(count * p / 100.0) - 1]
 	summary["p99_9_ms"] = _totals[(count * 999 + 999) / 1000 - 1]
