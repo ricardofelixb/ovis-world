@@ -36,10 +36,13 @@ python3 .agents/skills/optimize-fps/scripts/measure.py run \
 Capture reference visuals before editing so you can prove fidelity held:
 
 ```sh
-bun tools/review/shots.ts night --preset high
-rm -rf review/out/baseline-high-night && cp -r review/out/night review/out/baseline-high-night
-bun tools/review/shots.ts night --preset ultra
-rm -rf review/out/baseline-ultra-night && cp -r review/out/night review/out/baseline-ultra-night
+bun tools/review/shots.ts night --preset high \
+  && rm -rf review/out/baseline-high-night \
+  && cp -r review/out/night review/out/baseline-high-night
+
+bun tools/review/shots.ts night --preset ultra \
+  && rm -rf review/out/baseline-ultra-night \
+  && cp -r review/out/night review/out/baseline-ultra-night
 ```
 
 Also capture `rain` or `dusk` (`bun tools/review/shots.ts rain --preset ultra`, etc.) if you plan to touch atmosphere, weather, or lighting.
@@ -79,13 +82,13 @@ Confirm:
 - Visual fidelity held by re-rendering the reference suites and comparing RMSE against your saved baselines:
 
 ```sh
-bun tools/review/shots.ts night --preset high
+bun tools/review/shots.ts night --preset high && \
 for f in review/out/baseline-high-night/*.png; do
   name=$(basename "$f")
   magick compare -metric RMSE "$f" "review/out/night/$name" null:
 done
 
-bun tools/review/shots.ts night --preset ultra
+bun tools/review/shots.ts night --preset ultra && \
 for f in review/out/baseline-ultra-night/*.png; do
   name=$(basename "$f")
   magick compare -metric RMSE "$f" "review/out/night/$name" null:
