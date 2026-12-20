@@ -111,6 +111,8 @@ const footers: Record<string, string> = {
 for (const scenario of [
   "unbound-visible", "unbound-visible-400", "unbound-visible-1200", ...Object.keys(visibleAnswers),
   "speech-interrupt", "speech-interrupt-pending",
+  "speech-interrupt-follow-typed", "speech-interrupt-follow-dictated",
+  "unbound-visible-follow-typed", "unbound-visible-follow-dictated",
   "upstream-no-speech", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch", "helper",
 ]) {
   test(`${scenario}: authenticated native input and terminal-bound voice`, async () => {
@@ -124,12 +126,14 @@ for (const scenario of [
     const pi = scenario === "unbound-seated-pi";
     const unbound = { pane: "p1", conversation: "", ...(pi && { agent: "pi" }) };
     const visibleOnly = scenario.startsWith("unbound-visible");
+    const follow = scenario.includes("-follow-");
     const unboundReply = visibleOnly || pi;
+    const desk = unboundReply ? unbound : { pane: "p1", conversation: "orbit" };
     const requests: { voice: string; text: string }[] = [];
-    const fake = await startFakeOvis(unboundReply ? { runtime: "hc", steps: [
-      { at_ms: 0, roster: [{ ...unbound, status: "idle" }] },
-      { at_ms: 1, roster: [{ ...unbound, status: "working" }] },
-      { at_ms: 2, roster: [{ ...unbound, status: "done", finish_id: 1 }] },
+    const fake = await startFakeOvis(unboundReply || follow ? { runtime: "hc", steps: [
+      { at_ms: 0, roster: [{ ...desk, status: "idle" }] },
+      { at_ms: 1, roster: [{ ...desk, status: "working" }] },
+      { at_ms: 2, roster: [{ ...desk, status: "done", finish_id: 1 }] },
     ] } : scenario === "helper" ? { runtime: "hc", steps: [
       { at_ms: 0, roster: [{ ...finished, parent_pane_id: "missing" }] },
       { at_ms: 1, roster: [{ ...finished, finish_id: 8 }] },
@@ -142,7 +146,7 @@ for (const scenario of [
         : { source: pi ? "pi-transcript" : "codex-transcript", history_id: "orbit", turns },
       async speak(request) {
         requests.push(await request.json() as { voice: string; text: string });
-        if (unboundReply) return speech();
+        if (unboundReply || follow) return speech();
         const bytes = await speech().bytes();
         return new Response(new ReadableStream({
           start(controller) { controller.enqueue(bytes.slice(0, 23)); controller.enqueue(bytes.slice(23)); },
@@ -246,7 +250,36 @@ for (const scenario of [
         clip(clip_id);
         expect(await waitFor("voice.end")).toMatchObject({ clip_id, error: expect.stringMatching(/.+/) });
       };
-      if (unboundReply) {
+      if (follow) {
+        send("speech.listen", { ...grant, voice: "anna", confirm_id: "seat" });
+        key("", "Sky?"); key("Enter");
+        await until(() => writes().length === 2);
+        turns.push({ role: "assistant", ts: "1", parts: [{ kind: "text", text: "Old." }] });
+        visible = "› Sky?\n\n• Checking.\n\n›\n\n  GPT-5 high";
+        fake.advance(1);
+        await until(() => row?.attention === "working");
+        await until(() => fake.log.requests.some(r => r.includes(visibleOnly ? "/pane/read" : "/pane/conversation")));
+        if (scenario.endsWith("dictated")) {
+          begin(1); clip(1);
+          expect(await waitFor("voice.end")).toMatchObject({ clip_id: 1, error: "" });
+          expect(writes().at(-1)).toMatchObject({ type: "insert" });
+        } else key("", "Also?");
+        key("Enter");
+        await until(() => writes().length === 4);
+        fake.advance(1);
+        await until(() => row?.attention === "done");
+        // The old transcript tail or commentary can linger after done.
+        await Bun.sleep(200);
+        expect(requests).toBeEmpty();
+        turns.push({ role: "assistant", ts: "2", parts: [{ kind: "text", phase: "final_answer", text: "Blue." }] });
+        visible = "› Sky?\n\n• Checking.\n\n› Also?\n\n▸ Worked for 2s\n\n• Blue.\n\n›\n\n  GPT-5 high";
+        await waitFor("speech.chunk", 3500);
+        await until(() => messages.some(m => m.type === "voice.reply.text" && m.final));
+        expect(requests).toEqual([{ voice: "anna", text: "Blue." }]);
+        expect(messages.filter(m => m.type === "voice.reply.text" && m.final)).toMatchObject([
+          { confirm_id: "seat", text: "Blue.", more: false, error: "" },
+        ]);
+      } else if (unboundReply) {
         expect(row).toMatchObject({ target: null, capabilities: { send: false } });
         send("speech.listen", { ...grant, voice: "anna", confirm_id: "seat" });
         key("", "Skyx"); key("Backspace"); key("", "?"); key("Enter");

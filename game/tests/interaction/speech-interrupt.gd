@@ -100,6 +100,12 @@ func _run() -> void:
 			assert(controls.terminal.screen.visible)
 		session.mirror.agents.a.attention = "working"
 		session.mirror.changed.emit()
+		if key == KEY_V:
+			_key(KEY_V)
+			_key(KEY_ENTER)
+			assert(peer.frames[-1].key == "Enter" and peer.frames[-2].text == "v")
+			assert(not peer.frames.any(func(f: Dictionary) -> bool: return f.type == "speech.listen"),
+				"typing a follow-up must keep the receipt for the working turn")
 		session.mirror.agents.a.attention = "done"
 		session.mirror.changed.emit()
 		var frame := {"type":"voice.reply.text", "agent_key":"a", "confirm_id":receipt,
