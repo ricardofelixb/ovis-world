@@ -14,6 +14,7 @@ var controls: Desktop
 var saved_link: Variant
 var saved_mirror: Variant
 var saved_reduced := false
+var saved_preset: String
 
 
 func _tab(shift := false) -> InputEventKey:
@@ -31,6 +32,7 @@ func _mount(agents: Dictionary) -> void:
 	saved_link = session.link
 	saved_mirror = session.mirror
 	saved_reduced = session.reduced_motion
+	saved_preset = session.graphics.preset
 	var peer := Peer.new()
 	peer.mirror = session.mirror
 	peer.state = Peer.State.READY
@@ -59,6 +61,7 @@ func _unmount() -> void:
 	card.free()
 	loader.free()
 	session.reduced_motion = saved_reduced
+	session.graphics.preset = saved_preset
 	session.link = saved_link
 	session.mirror = saved_mirror
 	session.mirror.apply({"type": "world.snapshot", "rev": session.mirror.rev + 1,
@@ -106,6 +109,51 @@ func test_tab_cycles_only_lead_agents_skipping_helpers_and_cycle_badge() -> void
 	var hit_badge := controls.pointer.hit(badge_origin, (badge_node.global_position - badge_origin).normalized())
 	check(hit_badge != null and hit_badge.cycle_team.is_valid(),
 		"direct gaze still hits the +N badge")
+	_unmount()
+
+
+func _focus_office(count := 1) -> Camera3D:
+	var agents := {}
+	for i in count:
+		var key := "lead_%02d" % i
+		agents[key] = {"key": key, "label": key, "machineId": "m1", "workspaceId": key, "attention": "working"}
+	_mount(agents)
+	session.graphics.preset = "ultra"
+	session.reduced_motion = false
+	return controls.walk.eye
+
+
+func test_tabletop_retains_only_visible_focus_without_expanding_the_pointer() -> void:
+	var eye := _focus_office(12)
+	var pointer := controls.pointer
+	for index: int in [0, 8]:
+		var desk := loader.binder.stations[index].desk
+		loader.user.global_position = desk.to_global(Vector3(0, 0, 1.5))
+		var edge := desk.to_global(Vector3(-0.75, 1.04, 0))
+		eye.look_at(edge)
+		controls.advance(1.0)
+		check(not eye.attributes, "the tabletop alone cannot acquire focus")
+		var monitor := desk.to_global(Vector3.UP)
+		eye.look_at(monitor)
+		controls.advance(1.0)
+		eye.look_at(edge)
+		var ray := -eye.global_basis.z
+		check(not pointer.hit(eye.global_position, ray), "the blotter is not clickable")
+		controls.advance(0.1)
+		var lens := eye.attributes as CameraAttributesPractical
+		check(lens and lens.dof_blur_amount > 0.064, "looking across the desk keeps full focus")
+		var block := AABB(eye.global_position + ray * 0.6 - Vector3.ONE * 0.1, Vector3.ONE * 0.2)
+		pointer.walls.append(block)
+		controls.advance(1.0)
+		check(not eye.attributes, "a nearer partition blocks the work area")
+		pointer.walls.pop_back()
+		eye.look_at(monitor)
+		controls.advance(1.0)
+		eye.look_at(edge)
+		pointer.targets.append(Desktop.Target.new(block.get_center(), block.size))
+		controls.advance(1.0)
+		check(not eye.attributes, "a nearer target also blocks the work area")
+		pointer.targets.pop_back()
 	_unmount()
 
 
