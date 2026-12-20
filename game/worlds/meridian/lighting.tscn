@@ -47,7 +47,7 @@ distance_fade_begin = 18.0
 distance_fade_length = 6.0
 
 [node name="Lounge" type="OmniLight3D" parent="."]
-position = Vector3(-13.55, 1.56, -1.05)
+position = Vector3(-13.55, 1.47, -1.05)
 light_color = Color(1, 0.72, 0.42, 1)
 light_energy = 1.4
 light_cull_mask = 1
@@ -61,7 +61,7 @@ distance_fade_shadow = 12.0
 distance_fade_length = 6.0
 
 [node name="Library" type="OmniLight3D" parent="."]
-position = Vector3(-17.08, 1.56, 1.73)
+position = Vector3(-17.08, 1.47, 1.73)
 light_color = Color(1, 0.7, 0.43, 1)
 light_bake_mode = 1
 light_energy = 1.9
@@ -132,7 +132,7 @@ distance_fade_length = 6.0
 script = ExtResource("pendant")
 
 [node name="Bay" type="OmniLight3D" parent="."]
-position = Vector3(14.38, 1.56, -3.68)
+position = Vector3(14.38, 1.47, -3.68)
 light_color = Color(1, 0.73, 0.44, 1)
 light_energy = 1.8
 light_cull_mask = 1

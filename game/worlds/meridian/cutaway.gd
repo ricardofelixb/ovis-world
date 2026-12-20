@@ -4,7 +4,7 @@ const Atmosphere = preload("atmosphere.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 # Studio batches by material, not height: Lamps includes the pendant bars,
 # GalleryWalnut the full-height ribs, and Panorama even the oculus glazing.
-const SHELL := ["Coffers", "Beams", "Reveals", "Oculus", "Armillary", "Lamps",
+const SHELL := ["Coffers", "Beams", "Reveals", "Oculus", "Armillary", "Lamps", "Bulbs",
 	"Rear", "Cab", "Drives", "PortDoor", "StarboardDoor", "Niche", "Type", "Curtainwall",
 	"Panorama", "Pause", "GalleryLow", "GalleryDrawn", "GalleryWalnut", "GalleryPale"]
 const ROOMS := ["Reading room", "Studio", "Gallery"]
