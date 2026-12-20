@@ -8,7 +8,12 @@ export type Send = (message: { type: string; [field: string]: unknown }) => void
 type Exit = "bye" | "lost" | "incompatible";
 export type DeskAction = TerminalAction | { type: "speech.stop"; agent_key: string }
   | { type: "voice.begin"; agent_key: string; input_id: string; clip_id: number }
+  | { type: "image.begin"; agent_key: string; input_id: string; clip_id: number }
+  | { type: "image.cancel"; clip_id: number } | { type: "image.paste"; id: number; png: Uint8Array }
   | { type: "voice.cancel" } | { type: "voice.clip"; id: number; wav: Uint8Array };
+
+const pngMagic = Buffer.from("89504e470d0a1a0a", "hex");
+const clipId = (id: number) => Number.isInteger(id) && id >= 0 && id <= 0xffffffff;
 
 export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => boolean, binary: (packet: Buffer) => void) => () => void,
   focus?: (agentKey: string | null) => void, seen?: (agentKey: string, finish: unknown) => void,
@@ -59,12 +64,16 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
       return new Response(null, { status: 403 });
     },
     websocket: {
-      backpressureLimit: 8 * 1024 * 1024, maxPayloadLength: 2 * 1024 * 1024,
+      backpressureLimit: 8 * 1024 * 1024, maxPayloadLength: 16 * 1024 * 1024 + 65536,
       message(ws, raw) {
         if (ws.readyState !== WebSocket.OPEN) return;
         if (typeof raw !== "string") {
-          if (ws !== game || !resync || raw.length < 62 || raw.length > 60 + 60 * 32000 || raw.length % 2 ||
-            raw.readUInt32LE(0) !== 1 || raw.readUInt32LE(8) !== 0 || raw.readUInt32LE(12) !== 1 ||
+          if (ws !== game || !resync || raw.length < 24 || raw.readUInt32LE(0) !== 1 || raw.readUInt32LE(8) !== 0) return ws.close(1003);
+          if (raw.readUInt32LE(12) === 4) {
+            if (raw.length > 16 * 1024 * 1024 + 16 || !raw.subarray(16, 24).equals(pngMagic)) return ws.close(1003);
+            return action?.({ type: "image.paste", id: raw.readUInt32LE(4), png: raw.subarray(16) });
+          }
+          if (raw.length < 62 || raw.length > 60 + 60 * 32000 || raw.length % 2 || raw.readUInt32LE(12) !== 1 ||
             raw.toString("ascii", 16, 20) !== "RIFF" || raw.readUInt32LE(20) !== raw.length - 24 ||
             raw.toString("ascii", 24, 32) !== "WAVEfmt " || raw.readUInt32LE(40) !== 16000 ||
             raw.readUInt16LE(38) !== 1 || raw.readUInt16LE(50) !== 16 || raw.readUInt32LE(56) !== raw.length - 60) return ws.close(1003);
@@ -99,13 +108,15 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
           case "desk.preview.read": preview?.(msg); break;
           case "agent.dismiss": dismiss?.(msg); break;
           case "voice.cancel": action?.(msg); break;
+          case "image.cancel": if (clipId(msg.clip_id)) action?.(msg); break;
           case "speech.stop": case "terminal.begin": case "terminal.end": case "terminal.scroll":
-          case "terminal.resize": case "terminal.key": case "terminal.wheel": case "voice.begin":
+          case "terminal.resize": case "terminal.key": case "terminal.wheel": case "voice.begin": case "image.begin":
             if (!focused || focused !== msg.agent_key) break;
             if (msg.type === "terminal.scroll" && !Number.isSafeInteger(msg.lines)) break;
             if (msg.type === "terminal.resize" && (!Number.isSafeInteger(msg.cols) || msg.cols < 1 || msg.cols > 1000 ||
               !Number.isSafeInteger(msg.rows) || msg.rows < 1 || msg.rows > 500 || msg.cols * msg.rows > 50000)) break;
-            if ((msg.type === "terminal.key" || msg.type === "terminal.wheel" || msg.type === "voice.begin") &&
+            const begin = msg.type === "voice.begin" || msg.type === "image.begin";
+            if ((msg.type === "terminal.key" || msg.type === "terminal.wheel" || begin) &&
               (typeof msg.input_id !== "string" || !msg.input_id)) break;
             if (msg.type === "terminal.key" && (typeof msg.key !== "string" || typeof msg.text !== "string" ||
               ![msg.shift, msg.ctrl, msg.alt, msg.speak].every(value => typeof value === "boolean"))) break;
@@ -113,7 +124,7 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
               msg.delta < -20 || msg.delta > 20 || !Number.isSafeInteger(msg.col) || msg.col < 0 || msg.col > 0xffffffff ||
               !Number.isSafeInteger(msg.row) || msg.row < 0 || msg.row > 0xffffffff ||
               ![msg.shift, msg.ctrl, msg.alt].every(value => typeof value === "boolean"))) break;
-            if (msg.type === "voice.begin" && (!Number.isInteger(msg.clip_id) || msg.clip_id < 0 || msg.clip_id > 0xffffffff)) break;
+            if (begin && !clipId(msg.clip_id)) break;
             action?.(msg);
             break;
           case "focus.set":
