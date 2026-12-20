@@ -70,6 +70,10 @@ func _batch_joinery(suffix: String) -> void:
 			surfaces[finish].set_material(finish)
 			surfaces[finish].commit(merged)
 		_joinery[suffix] = merged
+	# The walnut override belongs to the old surface order. The merged mesh
+	# already includes each active finish, including that override.
+	for i in target.get_surface_override_material_count():
+		target.set_surface_override_material(i, null)
 	target.transform = Transform3D.IDENTITY
 	target.mesh = _joinery[suffix]
 
