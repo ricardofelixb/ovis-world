@@ -6,6 +6,7 @@ const Sheep = preload("res://characters/sheep/sheep_brain.gd")
 const Cast = preload("res://characters/cast/cast.gd")
 const WINDOW := 480 # 20 ms, mono s16 at 24 kHz
 const PREROLL := 3 * WINDOW # 60 ms
+const MIX_BURST := 5 * WINDOW # 100 ms covers the mixer's 4096 output frames
 const MAX_TRIM := 20 * WINDOW # 400 ms
 const SHAPES: Array[StringName] = [&"viseme_U", &"viseme_O", &"viseme_A", &"viseme_E"]
 
@@ -100,7 +101,8 @@ func chunk(packet: PackedByteArray) -> void:
 
 
 func _trim_lead_in(item: Sentence, start: int) -> void:
-	var quiet := mini(item.data.size() >> 1, MAX_TRIM - _trimmed + PREROLL)
+	var samples := item.data.size() >> 1
+	var quiet := mini(samples, MAX_TRIM - _trimmed + PREROLL)
 	for i in range(start, quiet):
 		# Sampled s16 lead-ins peak at 31 in the first 10 ms, then fall
 		# below 10. Stop permanently on even a single louder sample.
@@ -109,15 +111,15 @@ func _trim_lead_in(item: Sentence, start: int) -> void:
 			quiet = i
 			_lead_in = null
 			break
-	# Remove whole windows before playback so captions and mouth poses
-	# use the same timeline, retaining 60 to 80 ms across packet splits.
-	var cut := maxi(0, quiet - PREROLL)
+	if _trimmed + quiet >= MAX_TRIM + PREROLL:
+		_lead_in = null
+	# Keep a mixer burst if already available, never wait for it. Remove
+	# whole windows before playback so captions and poses share the cut.
+	var cut := maxi(0, mini(quiet - PREROLL, samples - MIX_BURST))
 	cut -= cut % WINDOW
 	if cut:
 		item.data = item.data.slice(cut * 2)
 		_trimmed += cut
-		if _trimmed == MAX_TRIM:
-			_lead_in = null
 
 
 func interrupt() -> void:
