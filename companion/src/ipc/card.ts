@@ -49,29 +49,38 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
     return !signal.aborted && focused === agent_key && terminal.inputId(agent_key) === input_id &&
       !!a && !a.pendingPrompt && a.attention !== "blocked";
   }
-  async function submit(bound: Take & Talk, text: string, owner: AbortSignal): Promise<string | (() => void)> {
+  const deliveryDeadline = (owner: AbortSignal) => AbortSignal.any([owner, AbortSignal.timeout(15000)]);
+  async function verify(bound: Take & Talk, deadline: AbortSignal, preflight?: Promise<boolean>) {
+    const stale = () => take !== bound || !valid(bound) || deadline.aborted;
+    if (preflight) {
+      // A refusal or outage during STT may have cleared. Reuse only a success.
+      const ready = await preflight;
+      if (stale()) return changed;
+      if (ready) return "";
+    }
+    const { agent } = bound;
+    const [drive, pane, prompt] = await Promise.all([canDrive(transport, deadline),
+      verifiedOccupant(transport, agent, deadline, "submit"), session(agent).prompt({ signal: deadline })]);
+    if (!drive) return "Drive permission required.";
+    if (!pane) return changed;
+    if (prompt.prompt !== null || prompt.restored || pane.agent_status === "blocked") return "Resolve the prompt at the desk first.";
+    return stale() ? changed : "";
+  }
+  async function submit(bound: Take & Talk, text: string, owner: AbortSignal, preflight?: Promise<boolean>): Promise<string | (() => void)> {
     const { agent } = bound;
     const pc = session(agent);
     const confirm_id = `talk-${bound.clip_id}`;
-    const deadline = AbortSignal.any([owner, AbortSignal.timeout(15000)]);
-    async function verify() {
-      const [drive, pane, prompt] = await Promise.all([canDrive(transport, deadline),
-        verifiedOccupant(transport, agent, deadline, "submit"), pc.prompt({ signal: deadline })]);
-      if (!drive) return "Drive permission required.";
-      if (!pane) return changed;
-      if (prompt.prompt !== null || prompt.restored || pane.agent_status === "blocked") return "Resolve the prompt at the desk first.";
-      return take !== bound || !valid(bound) || deadline.aborted ? changed : "";
-    }
+    const deadline = deliveryDeadline(owner);
     let arm: Awaited<ReturnType<typeof speech.talk>> = undefined;
     let submitted = false;
     try {
       try {
-        const refused = await verify();
+        const refused = await verify(bound, deadline, preflight);
         if (refused) return refused;
         if (bound.voice) {
           arm = await speech.talk({ type: "speech.listen", agent_key: agent.key, input_id: bound.stamp,
             confirm_id, voice: bound.voice }, world().agents[agent.key]!, text, deadline);
-          const changedDuringRead = await verify();
+          const changedDuringRead = await verify(bound, deadline);
           if (changedDuringRead) return changedDuringRead;
         }
       } catch { return "Couldn't verify this desk. Not sent."; }
@@ -220,8 +229,11 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
           return send({ type: "voice.end", clip_id: msg.id, error: voice?.reason || "No active recording for this terminal." });
         }
         bound.processing = true;
-        void voice.take(msg.id, msg.wav, async (text, owner) => bound.type === "talk.begin" ? submit(bound, text, owner)
-          : take === bound && valid(bound) && terminal.insert(bound.agent_key, bound.input_id, text, owner))
+        // Without a spoken reply the first check is also the final one: never move it earlier.
+        const prepare = bound.type === "talk.begin" && bound.voice
+          ? async (owner: AbortSignal) => (await verify(bound, deliveryDeadline(owner))) === "" : undefined;
+        void voice.take(msg.id, msg.wav, async (text, owner, prepared) => bound.type === "talk.begin" ? submit(bound, text, owner, prepared)
+          : take === bound && valid(bound) && terminal.insert(bound.agent_key, bound.input_id, text, owner), prepare)
           .finally(() => { if (take === bound) take = undefined; });
         return;
       }
