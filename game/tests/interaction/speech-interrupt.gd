@@ -305,6 +305,8 @@ func _preview_settings(session: SessionState) -> void:
 	await create_timer(2.4).timeout
 	assert(not notice.visible)
 	await _shot("roaming")
+	if DisplayServer.get_name() == "headless":
+		root.size = Vector2i(1280, 720)
 	session.mirror.agents.a.capabilities.dictate = true
 	session.mirror.changed.emit()
 	card.show()
@@ -350,13 +352,19 @@ func _preview_settings(session: SessionState) -> void:
 	assert(card._previews.george.is_visible_in_tree() and not card._previews.vera.is_visible_in_tree())
 	assert(card._hearts.george.button_pressed and not card._hearts.vera.button_pressed)
 	var more := card.find_child("OtherVoicesDisclosure", true, false) as Button
-	card._list.ensure_control_visible(more)
+	await process_frame
+	await process_frame
 	await _shot("voices")
+	assert(card._list.get_global_rect().encloses(card._previews.george.get_global_rect()), "favorite preview is on screen")
 	more.button_pressed = true
 	await process_frame
 	assert(card._previews.vera.is_visible_in_tree())
 	assert(card._previews.george.get_parent().get_parent().get_index() < more.get_index())
 	assert(card._previews.vera.get_parent().get_parent().get_index() > more.get_index())
+	await process_frame
+	await process_frame
+	await _shot("other-voices")
+	assert(card._list.get_global_rect().encloses(card._previews.azelma.get_global_rect()), "other previews are on screen")
 	card._list.ensure_control_visible(card._previews.vera)
 	peer.frames.clear()
 	card._previews.vera.pressed.emit()
