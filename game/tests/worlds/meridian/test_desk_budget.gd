@@ -296,8 +296,9 @@ func test_meridian_desks_use_dynamic_gi_without_local_studio_bake() -> void:
 	studio_view.free()
 
 
-func _reflection_for(panes: MeshInstance3D, sampler: StringName) -> SubViewport:
-	var glass := panes.material_override as ShaderMaterial
+func _reflection_for(panes: MeshInstance3D, sampler: StringName, glass: ShaderMaterial = null) -> SubViewport:
+	if not glass:
+		glass = panes.material_override as ShaderMaterial
 	for view: SubViewport in panes.find_children("*", "SubViewport", true, false):
 		if glass.get_shader_parameter(sampler) == view.get_texture():
 			return view
@@ -349,21 +350,26 @@ func test_ultra_windows_reflect_the_eye_across_the_north_wall() -> void:
 		check(reflection.render_target_update_mode != SubViewport.UPDATE_DISABLED
 			and reflection.size == view.size and is_equal_approx(camera.global_position.x, eye.global_position.x),
 			"Resume at the new size and eye position")
+	var pause := room.get_node("Studio/Pause") as MeshInstance3D
 	graphics.overrides["ssr"] = false
 	graphics.apply(view, null)
 	check(panes.material_override == null and panes.layers == 1
 		and panes.find_children("*", "Camera3D", true, false).is_empty()
 		and panes.find_children("*", "SubViewport", true, false).is_empty(), "Disabling SSR releases every view")
+	check(pause.layers == 1 and pause.get_surface_override_material(1) == null
+		and pause.get_active_material(1) == pause.mesh.surface_get_material(1), "SSR off restores the smoked pane")
 	graphics.overrides["ssr"] = true
 	graphics.apply(view, null)
 	var restored := panes.find_children("*", "SubViewport", true, false)
 	graphics.apply(view, null)
 	check(restored.size() == 3 and panes.find_children("*", "SubViewport", true, false) == restored
 		and panes.find_children("*", "Camera3D", true, false).size() == 3 and panes.layers != 1
-		and panes.material_override != null, "Reapplying Ultra reuses one capture per wall")
+		and panes.material_override != null and pause.get_active_material(1) is ShaderMaterial,
+		"Reapplying Ultra reuses one capture per wall")
 	graphics.select("high")
 	graphics.apply(view, null)
-	check(panes.material_override == null and panes.layers == 1
+	check(panes.material_override == null and panes.layers == 1 and pause.layers == 1
+		and pause.get_surface_override_material(1) == null
 		and panes.find_children("*", "SubViewport", true, false).is_empty(), "High restores the original glass")
 	graphics.select(previous)
 	graphics.overrides.assign(overrides)
@@ -390,7 +396,12 @@ func test_ultra_corner_windows_track_and_cull_each_wall_independently() -> void:
 		"The interior partitions keep their original glass")
 	var north := _reflection_for(panes, &"office")
 	var east := _reflection_for(panes, &"east_office")
-	var west := _reflection_for(panes, &"west_office")
+	var pause := room.get_node("Studio/Pause") as MeshInstance3D
+	var smoke := pause.get_active_material(1) as ShaderMaterial
+	var tint := (pause.mesh.surface_get_material(1) as StandardMaterial3D).albedo_color
+	check(pause.get_active_material(0) == pause.mesh.surface_get_material(0)
+		and smoke != null and is_same(smoke.get_shader_parameter(&"smoke"), tint), "Keep the bronze and smoke tint")
+	var west := _reflection_for(panes, &"office", smoke) if smoke else null
 	check(north != null and east != null and west != null, "Bind a live office view to each wall")
 	if north and east and west:
 		for side: int in [1, -1]:
@@ -404,25 +415,29 @@ func test_ultra_corner_windows_track_and_cull_each_wall_independently() -> void:
 			check(facing.render_target_update_mode == SubViewport.UPDATE_ALWAYS
 				and north.render_target_update_mode == SubViewport.UPDATE_ALWAYS
 				and opposite.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Only the two corner walls render")
-			check(camera.global_position.is_equal_approx(Vector3(-6 + 28 * side, 1.6, -3))
+			var wall_x := 18.0 if side == 1 else -29.475
+			check(camera.global_position.is_equal_approx(Vector3(2 * wall_x - eye.position.x, 1.6, -3))
 				and north.get_camera_3d().global_position.is_equal_approx(Vector3(eye.position.x, 1.6, -11)),
 				"Reflect the same eye across each corner plane")
 			check(camera.global_basis.z.is_equal_approx(eye.global_basis.z.bounce(Vector3.RIGHT))
 				and camera.global_basis.x.is_equal_approx(-eye.global_basis.x.bounce(Vector3.RIGHT))
 				and camera.fov == eye.fov and camera.keep_aspect == eye.keep_aspect, "Match side angle, roll and lens")
 			check(facing.msaa_3d == Viewport.MSAA_4X and facing.use_hdr_2d and not facing.use_taa
-				and camera.cull_mask & panes.layers == 0, "Match north quality without reflecting the windows")
+				and camera.cull_mask & (panes.layers | pause.layers) == 0, "Match north quality without reflecting the windows")
 			panes.hide()
+			pause.hide()
 			RenderingServer.frame_pre_draw.emit()
 			check(facing.render_target_update_mode == SubViewport.UPDATE_DISABLED
 				and north.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Skip hidden cutaway glass")
 			panes.show()
+			pause.show()
 			view.size = Vector2i(1280, 720)
 			eye.position = Vector3(-6 - 20 * side, 1.6, 0)
 			eye.rotation_degrees = Vector3(0, -90 * side, 0)
 			RenderingServer.frame_pre_draw.emit()
 			check(facing.render_target_update_mode == SubViewport.UPDATE_ALWAYS and facing.size == view.size
-				and camera.global_position.is_equal_approx(Vector3(-6 + 68 * side, 1.6, 0)) and camera.far >= 92,
+				and camera.global_position.is_equal_approx(Vector3(2 * wall_x - eye.position.x, 1.6, 0))
+				and camera.is_position_in_frustum(Vector3(-6 - 23 * side, 1.6, 0)),
 				"Resume at the new size and reflect the full room from the far end")
 	graphics.select(previous)
 	graphics.overrides.assign(overrides)
