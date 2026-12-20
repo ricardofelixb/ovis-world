@@ -47,6 +47,11 @@ func mount(seat: Node3D) -> void:
 	bus = &"Reply"
 	unit_size = 1.5
 	max_db = 0
+	if not seat:
+		# Standing replies stay centered and audible while walking away.
+		attenuation_model = ATTENUATION_DISABLED
+		attenuation_filter_db = 0.0
+		panning_strength = 0.0
 	var generator := AudioStreamGenerator.new()
 	generator.mix_rate = 24000
 	# The mixer can consume 4096 output frames (~93 ms) in one burst.
@@ -115,7 +120,7 @@ func _exit_tree() -> void:
 
 
 func _mouth(pose: Vector2) -> void:
-	if not _seat.get_child_count():
+	if not is_instance_valid(_seat) or not _seat.get_child_count():
 		return
 	var actor := _seat.get_child(0)
 	if actor is Sheep:
@@ -164,7 +169,7 @@ func _process(delta: float) -> void:
 			item.cursor += 2
 		for i in range(count, WINDOW):
 			_sample_buf[i] = Vector2.ZERO
-		var pose := envelope(_sample_buf)
+		var pose := envelope(_sample_buf) if _seat else Vector2.ZERO
 		_poses.append(pose)
 		_playback.push_buffer(_sample_buf)
 	_mouth(Vector2.ZERO if _poses.is_empty() else _poses[0])

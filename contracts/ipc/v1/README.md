@@ -67,7 +67,9 @@ Before a placement first references a key, the companion sends a binary `termina
 
 For a clipboard image send `image.begin` with `agent_key`, `input_id` and a fresh uint32 `clip_id` shared with the voice counter. Follow with one binary `image.paste`: four little-endian uint32 words `[1, clip_id, 0, 4]` then up to 16 MiB of PNG starting with `89 50 4E 47 0D 0A 1A 0A`. On window blur send `image.cancel` with that ID since the grant survives blur. An empty `image.end.error` confirms insertion of `@path ` on the pane's machine, never submission. Check the prompt on failure. Do not retry automatically.
 
-At recording start send `voice.begin` with `agent_key`, `input_id` and a fresh uint32 `clip_id`. Send one binary `voice.clip` with that stream ID, sequence 0, format 1 and up to 60 seconds of mono 16 kHz PCM16 WAV, or `voice.cancel`. No transcript frame is returned. Empty `voice.end.error` confirms insertion, not submission. On failure inspect the terminal, never retry automatically. See [examples](golden.json) and [terminal safety](../../../docs/live-desk.md#native-input).
+At recording start send `voice.begin` with `agent_key`, `input_id` and a fresh uint32 `clip_id`. Send one binary `voice.clip` with that stream ID, sequence 0, format 1 and up to 60 seconds of mono 16 kHz PCM16 WAV, or `voice.cancel`. No transcript frame is returned. For seated dictation, empty `voice.end.error` confirms insertion, not submission.
+
+On a fork with voice input, while unfocused send `talk.begin` instead, with the gazed `agent_key`, its `previewStamp` as `stamp`, the new `clip_id` and an optional favorite `voice`. Empty `voice.end.error` confirms a direct agent submit, with the current binding when present and no terminal input grant. A subsequent matching final can play once via `voice.reply.text` with `confirm_id` set to `talk-<clip_id>`. Before delivery, `voice.cancel` drops the take; after delivery it stops the reply, not the already-sent message. On failure inspect the desk, never retry automatically. See [examples](golden.json) and [terminal safety](../../../docs/live-desk.md#native-input).
 
 ## Link state
 

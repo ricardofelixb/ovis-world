@@ -31,6 +31,13 @@ var _beat := 0
 var _last_seen := 0
 var _parse_queue: Array[_ParseJob] = []
 var _dispose_tasks := PackedInt64Array()
+static var _clip_serial := 0
+
+
+# One binary stream ID space for seated dictation, image paste and gaze talk.
+static func next_clip() -> int:
+	_clip_serial += 1
+	return _clip_serial
 
 
 func status() -> String:

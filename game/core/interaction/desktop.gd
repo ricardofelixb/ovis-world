@@ -24,6 +24,7 @@ var audio: AudioDirector
 const ReplyCard = preload("res://core/cards/reply_card.gd")
 var caption: ReplyCard
 var terminal := preload("res://core/terminal/desk_input.gd").new()
+var gaze_voice := preload("gaze_voice.gd").new()
 var notice := preload("lead_notice.gd").new()
 var indicator := preload("alert_indicator.gd").new()
 var _card: CanvasLayer
@@ -124,6 +125,10 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	lift.start(room, user, walk.eye, _session.link)
 	add_child(terminal)
 	terminal.setup(_session)
+	gaze_voice.name = "GazeVoice"
+	add_child(gaze_voice)
+	gaze_voice.setup(_session)
+	gaze_voice.mic.tick.connect(feedback.play.bind("click"))
 	_session.input_focus_changed.connect(_sync_cursor.unbind(1))
 	caption = ReplyCard.new()
 	walk.eye.add_child(caption)
@@ -723,11 +728,20 @@ func _on_dismissed(agent_key: String) -> void:
 		walk.stop()
 
 
+func _roaming() -> bool:
+	return _session.has_input_focus and lift.done and not _ride.visible and walk.standing and not _card.visible and not hire.visible and not dismiss.visible and not picker.visible and not palette.visible and not overview.visible and not pointer.active
+
+
+func _voice_key(target: Target) -> String:
+	return target.key if target and not target.cycle_team.is_valid() else ""
+
+
 # Only advance() passes elapsed time, so input events never count as dwell.
 func _sync_cursor(dwell := 0.0) -> void:
 	if not is_inside_tree():
 		return
-	var roam := _session.has_input_focus and lift.done and not _ride.visible and walk.standing and not _card.visible and not hire.visible and not dismiss.visible and not picker.visible and not palette.visible and not overview.visible and not pointer.active
+	var roam := _roaming()
+	gaze_voice.update(roam and not _fade.visible)
 	# Embedded views have their own pointer, never lock the host window.
 	var capture := roam and get_viewport() == get_window() and get_window().has_focus()
 	if capture != _captured:
@@ -742,7 +756,11 @@ func _sync_cursor(dwell := 0.0) -> void:
 		_gaze_dwell = 0.0
 	_gaze_target = gaze
 	var shown := target and (target == _aim or _gaze_dwell >= GAZE_DWELL_SECONDS)
-	feedback.aim(roam, target.action if shown else "")
+	var talk_hint := ""
+	if shown and not _fade.visible and KEY_V not in _prefs.keys.values() \
+		and (target != _aim or target == _hit(Pointer.GamepadPointer.ray(walk.eye))):
+		talk_hint = gaze_voice.hint(_voice_key(target))
+	feedback.aim(roam, target.action if shown else "", talk_hint)
 	indicator.refresh(roam and not _fade.visible and not picker.visible)
 
 
@@ -850,6 +868,12 @@ func _handle(event: InputEvent) -> bool:
 		caption.interrupt()
 	if walk.seated and terminal.handle(event):
 		return true
+	if event is InputEventKey and _roaming() and not _fade.visible:
+		var key := event as InputEventKey
+		if key.keycode in [KEY_V, KEY_ESCAPE] and key.pressed:
+			var gazed := _hit(Pointer.GamepadPointer.ray(walk.eye)) if key.keycode == KEY_V else null
+			if gaze_voice.handle(key, _voice_key(gazed)):
+				return true
 	if back or settings:
 		if settings or (not pointer.active and not walk.moving and not _fade.visible):
 			_card.show()

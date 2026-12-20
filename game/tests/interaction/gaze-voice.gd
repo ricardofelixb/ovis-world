@@ -112,6 +112,8 @@ func _run() -> void:
 		await process_frame
 		assert(walk_is_free(session))
 	AudioServer.remove_bus_effect(bus, AudioServer.get_bus_effect_count(bus) - 1)
+	loader.queue_free()
+	await create_timer(0.25).timeout # Let the mixer retire the generator.
 	quit()
 
 

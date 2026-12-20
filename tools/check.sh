@@ -51,6 +51,7 @@ case ${1:-all} in
         bun test --cwd companion test/voice/reply.test.ts
         tools/godot-test.sh game/tests/speaker
         tools/integration.sh speech-interrupt
+        tools/integration.sh gaze-voice
         tools/latency-trace.sh speech
         ;;
     send)

@@ -26,7 +26,6 @@ var _owner := ""
 var _identity: Array = []
 var _id := ""
 var _held := {}
-static var _serial := 0
 var _take := 0
 var _image := 0
 var _button := -1
@@ -401,8 +400,7 @@ func _talk(event: InputEvent) -> bool:
 		if mic.recording:
 			seated_panel.clear_hover()
 			screen.clear_hover()
-			_serial += 1
-			_take = _serial
+			_take = SessionState.Link.next_clip()
 			_session.link.send({"v":1, "type":"voice.begin", "clip_id":_take, "agent_key":_owner, "input_id":_id})
 	return true
 
@@ -505,8 +503,7 @@ func _paste_image() -> void:
 		return
 	if not _start_input():
 		return
-	_serial += 1
-	_image = _serial
+	_image = SessionState.Link.next_clip()
 	_hint("Uploading image...")
 	_session.link.send({"v":1, "type":"image.begin", "clip_id":_image, "agent_key":_owner, "input_id":_id})
 	if _image:
