@@ -9,7 +9,8 @@ uniform bool reflect_office = false;
 varying flat float north;
 
 void vertex() {
-    north = step(0.99, (MODEL_NORMAL_MATRIX * NORMAL).z);
+    // Panorama also contains the side windows and skylight.
+    north = (VERTEX.z < -6.98 && NORMAL.z > 0.99) ? 1.0 : 0.0;
 }
 
 void fragment() {
@@ -24,7 +25,11 @@ void fragment() {
         float reflection = mix(0.14, 0.85, grazing);
         SPECULAR = 0.0;
         ALPHA = reflection;
-        EMISSION = texture(office, uv).rgb * reflection;
+        // Soften subpixel brass strips and pendant filaments in the glass.
+        vec2 r = vec2(0.65) / vec2(textureSize(office, 0));
+        vec3 reflected = texture(office, uv + r).rgb + texture(office, uv - r).rgb
+            + texture(office, uv + vec2(r.x, -r.y)).rgb + texture(office, uv + vec2(-r.x, r.y)).rgb;
+        EMISSION = reflected * (0.25 * reflection);
     }
     PREMUL_ALPHA_FACTOR = 1.0;
 }"

@@ -2,8 +2,9 @@ extends SubViewport
 
 # All three banks of desks face the same 48 m curtain wall.
 const WALL_Z := -7.0
+const WINDOWS := AABB(Vector3(-30, 0, WALL_Z - 0.01), Vector3(48, 4.2, 0.02))
 const GLASS_LAYER := 1 << 3
-const MAX_WIDTH := 1280
+const MAX_EDGE := 1024
 var _camera := Camera3D.new()
 @onready var _glass := get_parent() as MeshInstance3D
 
@@ -12,9 +13,20 @@ func _ready() -> void:
 	# Keep the office in linear light. The player's view applies exposure,
 	# glow and tone mapping once, after combining reflection and transmission.
 	use_hdr_2d = true
-	disable_3d = false
+	msaa_3d = MSAA_2X
 	positional_shadow_atlas_size = 0
 	mesh_lod_threshold = 2.5
+	_setup_camera()
+	_glass.layers = GLASS_LAYER
+	var material := _glass.get_active_material(0).duplicate() as ShaderMaterial
+	material.set_shader_parameter(&"office", get_texture())
+	material.set_shader_parameter(&"reflect_office", true)
+	_glass.material_override = material
+	RenderingServer.frame_pre_draw.connect(_align)
+	_align()
+
+
+func _setup_camera() -> void:
 	_camera.environment = Environment.new()
 	_camera.environment.background_mode = Environment.BG_COLOR
 	_camera.environment.background_color = Color.BLACK
@@ -25,27 +37,34 @@ func _ready() -> void:
 	_camera.far = 50.0
 	_camera.cull_mask = 3
 	add_child(_camera)
-	_glass.layers = GLASS_LAYER
-	var material := _glass.get_active_material(0).duplicate() as ShaderMaterial
-	material.set_shader_parameter(&"office", get_texture())
-	material.set_shader_parameter(&"reflect_office", true)
-	_glass.material_override = material
-	RenderingServer.frame_pre_draw.connect(_align)
-	_align()
+
+
+func _windows_visible(eye: Camera3D) -> bool:
+	if not eye or not _glass.is_visible_in_tree():
+		return false
+	# Reject only when the entire wall lies outside a frustum plane.
+	for plane in eye.get_frustum():
+		if plane.is_point_over(WINDOWS.get_support(-plane.normal)):
+			return false
+	return true
 
 
 func _align() -> void:
 	var view := _glass.get_viewport()
 	var eye := view.get_camera_3d()
-	if not eye or not _glass.is_visible_in_tree():
+	var dimensions := view.get_visible_rect().size
+	if dimensions.x < 2 or dimensions.y < 2 or not _windows_visible(eye):
 		render_target_update_mode = UPDATE_DISABLED
 		return
-	var dimensions := view.get_visible_rect().size
-	if dimensions.x < 2 or dimensions.y < 2:
-		return
-	var target := Vector2i((dimensions * minf(MAX_WIDTH / dimensions.x, 1.0)).round())
+	var scale := minf(MAX_EDGE / maxf(dimensions.x, dimensions.y), 1.0)
+	var target := Vector2i((dimensions * scale).round()).maxi(2)
 	if size != target:
 		size = target
+	_mirror(eye)
+	render_target_update_mode = UPDATE_ALWAYS
+
+
+func _mirror(eye: Camera3D) -> void:
 	var pose := eye.get_camera_transform()
 	pose.origin.z = 2.0 * WALL_Z - pose.origin.z
 	# Restore a right-handed camera. The shader reverses screen X.
@@ -54,7 +73,6 @@ func _align() -> void:
 	_camera.global_transform = pose
 	_camera.keep_aspect = eye.keep_aspect
 	_camera.fov = eye.fov
-	render_target_update_mode = UPDATE_ALWAYS
 
 
 func _exit_tree() -> void:
