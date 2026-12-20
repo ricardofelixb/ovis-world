@@ -15,8 +15,10 @@ async function run(mode: "audible" | "vanilla" | "muted-helper") {
   const vanilla = mode === "vanilla", helper = mode === "muted-helper";
   const codex = { pane: "p1", conversation: "", ...(helper && { parent_pane_id: "other" }) };
   const other = { pane: "other", conversation: "other", status: "idle" as const };
-  const screen = (text: string) => `› ${prompt}\n\n${text}\n\n› Ask anything\n\n  100% context left\n`;
-  let visible = "› Store an old note\n\n• Old answer.\n\n› Ask anything\n\n  100% context left\n";
+  const screen = (text: string, question = prompt) => `› ${question}\n\n${text}\n\n› Ask anything\n\n  100% context left\n`;
+  // An identical answer to another question isn't this take's baseline exchange.
+  const final = "• Orion rises.\n\n  - on\n  - off";
+  let visible = screen(final, "Store an old note");
   let tookMic = false;
   const spoken: unknown[] = [];
   const fake = await startFakeOvis({ runtime: "hc", steps: [
@@ -46,7 +48,7 @@ async function run(mode: "audible" | "vanilla" | "muted-helper") {
     visible = screen("• Working (1s • esc to interrupt)");
     fake.advance(1);
     finish = setTimeout(() => {
-      visible = screen("• Orion rises.\n\n  - on\n  - off");
+      visible = screen(final);
       fake.advance(1);
     }, 220);
   }, 5);

@@ -277,7 +277,11 @@ export async function startFakeOvis(input: string | Scenario, options: {
       close(ws) { sockets.delete(ws); },
     },
   });
-  return { url: server.url.origin, token, log, advance, emit, dropSubmit() { dropSubmit = true; }, drop(code: number) {
+  function repaint(paneId: string) {
+    const pane = roster.panes.find(p => p.pane_id === paneId);
+    if (pane) pane.revision++;
+  }
+  return { url: server.url.origin, token, log, advance, emit, repaint, dropSubmit() { dropSubmit = true; }, drop(code: number) {
     for (const ws of sockets) ws.close(code);
   }, connections: () => sockets.size, close: () => server.stop(true) };
 }

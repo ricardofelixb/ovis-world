@@ -21,7 +21,7 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
   ] }, { role: () => drive ? "drive" : "watch", speech: reason !== "vanilla",
     beforeSubmitReceipt, conversation: () => {
       if (reason === "baseline") fake.advance(2);
-      return page;
+      return reason === "unreadable" ? { ...page, recovery: true } : page;
     }, async speak(request) {
       requests.push(await request.json() as { text: string; voice: string });
       return speech();
@@ -35,6 +35,7 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
       if (reason === "approval") fake.advance(1);
       if (reason === "changed") fake.advance(2);
       if (reason === "watch") drive = false;
+      if (reason === "repaint") fake.repaint("helper");
     }
     return fetch(fake.url + path, init);
   } }, focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
@@ -103,6 +104,26 @@ test.each(["accepted", "draft"])("a final seen before the %s receipt can't speak
   expect(await sent).toMatchObject({ error: receipt === "accepted" ? "" : expect.stringMatching(/draft/i) });
   await Bun.sleep(120);
   expect(f.requests.map(r => r.text)).toEqual(receipt === "accepted" ? ["Orion rises."] : []);
+});
+
+test("a repaint during the take doesn't lose the reply", async () => {
+  await using f = await fixture("repaint");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  expect(f.fake.log.frames.filter(x => x.type === "submit")).toHaveLength(1);
+  f.page.turns.push(turn("user", "Chart the southern sky", "3"), turn("assistant", "Orion rises.", "4"));
+  await f.status("done", 1);
+  for (let i = 0; i < 100 && !f.requests.length; i++) await Bun.sleep(10);
+  expect(f.requests.map(r => r.text)).toEqual(["Orion rises."]);
+});
+
+test("reports unavailable playback separately from successful delivery", async () => {
+  await using f = await fixture("unreadable");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  expect(f.fake.log.frames.filter(x => x.type === "submit")).toHaveLength(1);
+  expect(f.frames.filter(x => x.type === "voice.reply.text")).toEqual([expect.objectContaining({
+    confirm_id: "talk-1", agent_key: f.agent.key, final: true, error: "Voice unavailable",
+  })]);
+  expect(f.requests).toBeEmpty();
 });
 
 test("rechecks the occupant after a slow baseline", async () => {
