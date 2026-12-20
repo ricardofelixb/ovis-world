@@ -65,7 +65,10 @@ func _check_neon(room: Node3D, number: int, title: String) -> void:
 			if title:
 				var finish := face.get_active_material(0) as StandardMaterial3D
 				check(finish.emission_enabled and finish.emission_energy_multiplier > 1, "HDR lettering")
-				check(letters.get_aabb().size.x * face.scale.x < 4.3, "Long names fit the window")
+				var frame := (face.get_parent() as MeshInstance3D).get_aabb()
+				var bounds := face.transform * letters.get_aabb()
+				check(bounds.size.x > 0 and bounds.position.x > frame.position.x and bounds.end.x < frame.end.x,
+					"Fit long names inside each rim")
 	check(inscriptions == 3, "Lift, promenade and room inscriptions")
 	for light: OmniLight3D in neon.find_children("*", "OmniLight3D", true, false):
 		check(light.is_visible_in_tree() == (not title.is_empty()), "No wash on an empty room")
@@ -102,6 +105,7 @@ func test_room_sign_tracks_only_the_current_workspace() -> void:
 	_check_neon(room, 1, "Workspace")
 	check(sign.text == "Workspace" and binder.floors[0].rooms[0] == "Workspace" and binder.floors[0].machine == "Sky" and glass.text == "Reconnecting", "hide stale workspace")
 	session.link.receive({"v":1, "type":"link.state", "state":"connected"})
+	_check_neon(room, 1, "Garden")
 	check(sign.text == "Garden", "recover after reconnect")
 	for label: Variant in [null, "private", "/private/path"]:
 		lead.workspaceLabel = label

@@ -89,7 +89,7 @@ var _session: SessionState
 var _hire: Hire
 var _watch: Array = []
 var _signs: Array[Label3D] = []
-var _neon: Array[Neon] = []
+var neon_signs: Array[Neon] = []
 var _asks := 0
 var _next_preview := 0
 
@@ -101,9 +101,9 @@ func mount(session: SessionState, room: Node3D, path := "user://seating.json") -
 		seating.configure(path)
 		for i in ROOM_COUNT:
 			_signs.append(room.get_node("room_sign_%d" % (i + 1)) as Label3D)
-			var neon := Neon.new(i)
+			var neon := Neon.new(i, _signs[i])
 			room.add_child(neon)
-			_neon.append(neon)
+			neon_signs.append(neon)
 	for slot: Node3D in room.find_children("desk_slot_*", "Node3D", true, false):
 		var station := Station.new()
 		stations.append(station)
@@ -400,7 +400,7 @@ func _paint_labels(entry: Floor) -> void:
 	for i in ROOM_COUNT:
 		var title := Board._short(entry.rooms[i], 36)
 		Team.fit_inscription(_signs[i], title if title else "Vacant", .00205, 2.32)
-		_neon[i].paint(title)
+		neon_signs[i].paint(title)
 
 
 func _render() -> void:

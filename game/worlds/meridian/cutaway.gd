@@ -35,7 +35,7 @@ func _init(binder: Binder) -> void:
 	for part: String in ["District", "rack", "lift_panel", "room_sign_1", "room_sign_2", "room_sign_3"]:
 		_collect(world.get_node(part))
 	# Collect even vacant fittings: travel can light a different room mid-cutaway.
-	for neon in world.find_children("Neon*", "Node3D", false, false):
+	for neon in binder.neon_signs:
 		_collect(neon)
 		for wash: OmniLight3D in neon.find_children("*", "OmniLight3D", true, false):
 			_washes[wash] = wash.light_energy
