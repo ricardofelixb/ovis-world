@@ -96,6 +96,7 @@ func test_spatial_routing_proximity_cap_focus_skip_and_silence_edges() -> void:
 				min_gap = minf(min_gap, now - last_stroke_t)
 			last_stroke_t = now
 	check(typing.stroke_count >= 12, "ambient typing plays during working bursts (%d)" % typing.stroke_count)
+	check(typing.last_volume_db >= -20.0 and typing.last_volume_db <= -4.0, "nearby typing sits audibly above the room bed (%.1f dB)" % typing.last_volume_db)
 	check(heard_keys.size() <= RoomTyping.MAX_AUDIBLE_DESKS, "caps audible desks at once (%d)" % heard_keys.size())
 	check(heard_keys.has(binder.stations[0].key), "closest working desk is prioritized")
 	var alpha_count: int = kinds.get(&"alpha", 0)
