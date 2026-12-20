@@ -487,9 +487,6 @@ func _start_input() -> bool:
 
 
 func _paste_image() -> void:
-	if _id.is_empty():
-		_hint("Paste not sent")
-		return
 	var image: Image = clipboard_get_image.call()
 	if not image or image.is_empty():
 		_hint("Clipboard empty")
@@ -562,16 +559,11 @@ func handle(event: InputEvent) -> bool:
 		elif not mic.recording and event.is_pressed():
 			_hint("Transcribing. Key not sent.   ·   Esc cancel")
 		return true
-	# Keep plain Ctrl+V for the PTY unless the clipboard actually holds pixels.
-	if key and key.pressed and not key.echo and key.keycode == KEY_V and key.ctrl_pressed \
-			and not key.shift_pressed and not key.alt_pressed and not key.meta_pressed \
-			and not _id.is_empty() and clipboard_has_image.call():
-		_paste_image()
-		return true
 	# Before key encoding, so these never reach the PTY as Ctrl+C or Ctrl+V.
-	if event.is_action("terminal_copy", true) or event.is_action("terminal_paste", true):
+	var copy := event.is_action("terminal_copy", true)
+	if copy or event.is_action("terminal_paste", true) or event.is_action("ui_paste", true):
 		if event.is_pressed() and not event.is_echo():
-			if event.is_action("terminal_copy", true):
+			if copy:
 				_copy()
 			else:
 				_paste()
