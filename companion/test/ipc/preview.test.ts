@@ -51,7 +51,7 @@ test("two nearby leads get only their own latest commentary and allowlisted acti
     expect(f.frames).toHaveLength(2);
     for (const id of ["a", "b"]) expect(f.frames).toContainEqual({ type: "desk.preview", id, agent_key: `conv:local:${id}`,
       text: `Checking ${id}`, command: id === "a" ? "git diff" : "bun test" });
-    expect(f.paths.filter(p => p.includes("conversation"))).toEqual([
+    expect(f.paths.filter(p => p.includes("conversation")).sort()).toEqual([
       "/api/pane/conversation?pane_id=a&prompts=1", "/api/pane/conversation?pane_id=b&prompts=1"]);
     expect(f.paths.every(p => p.includes("session/passive") || p.includes("conversation"))).toBeTrue();
   } finally { await f.close(); }
