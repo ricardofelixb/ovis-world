@@ -19,6 +19,8 @@ const RESIZE_FLOOR_MS = 40;
 const RESIZE_NO_REDRAW_MS = 450;
 const RESIZE_SETTLE_MS = 45;
 const RESIZE_MAX_WAIT_MS = 800;
+// Replay blocks arrive back to back; a screen still blank after this is really blank.
+const STALE_BLANK_MS = 250;
 
 type VtState = "ground" | "esc" | "esc_intermediate" | "csi" | "osc" | "st_string";
 
@@ -334,6 +336,8 @@ export class TerminalScreen {
   private seq = 0;
   private snapshot?: Extract<ScreenFrame, { type: "desk.terminal.grid" }>;
   private parked = false;
+  // The viewer still shows a parked picture that a blank replay prefix must not erase.
+  private stale = false;
   private full = true;
   private uploaded = new Map<number, { generation: number; key: number }>();
   private lastImages: Placement[] = [];
@@ -346,6 +350,7 @@ export class TerminalScreen {
   private timer?: ReturnType<typeof setTimeout>;
   private hold?: ReturnType<typeof setTimeout>;
   private waiting?: ReturnType<typeof setTimeout>;
+  private staleTimer?: ReturnType<typeof setTimeout>;
   onFirstGrid?: () => void;
   private next = 0;
   private resizeFloor = 0;
@@ -388,6 +393,7 @@ export class TerminalScreen {
       // Rebuild scrollback from the new replay, without clearing the viewer.
       this.reset();
       this.parked = false;
+      this.stale = !!this.snapshot;
     }
     if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || rows < 1 ||
         cols > 1000 || rows > 500 || cols * rows > 50000) throw Error("Unsupported grid");
@@ -632,6 +638,10 @@ export class TerminalScreen {
     this.pendingBytes += encoded.length;
     const engine = this.engine!;
     if (replay) this.resizePendingPaint = false;
+    if (this.stale) this.staleTimer ??= setTimeout(() => {
+      this.stale = false;
+      this.schedule();
+    }, STALE_BLANK_MS);
     const trackLive = this.full && this.resizeDeadline > 0 && !replay && !this.resizeSawLive && !this.resizePendingPaint;
     // Compare only printable-glyph segments against the live grid so erases, scrolls, and unchanged rewrites keep holding.
     if (trackLive) {
@@ -732,11 +742,13 @@ export class TerminalScreen {
     clearTimeout(this.waiting);
     clearTimeout(this.hold);
     clearTimeout(this.timer);
-    this.waiting = this.hold = this.timer = this.themeTimer = undefined;
+    clearTimeout(this.staleTimer);
+    this.waiting = this.hold = this.timer = this.themeTimer = this.staleTimer = undefined;
   }
 
   private reset() {
     this.pause();
+    this.stale = false;
     this.cols = 0;
     this.next = 0;
     this.resizeFloor = 0;
@@ -810,6 +822,13 @@ export class TerminalScreen {
   private flush() {
     const { engine, cols, rows, agent_key } = this;
     if (!engine || engine.syncOutput()) return;
+    if (this.stale) {
+      const { viewportTop } = engine.history();
+      for (let y = 0; y < rows && this.stale; y++) {
+        if (engine.rowCells(viewportTop + y)?.some(c => c.text !== "" && c.text !== " ")) this.stale = false;
+      }
+      if (this.stale) return;
+    }
     const bytes = this.pendingBytes;
     const wasBlocked = this.wasBlocked;
     this.pendingBytes = 0;
