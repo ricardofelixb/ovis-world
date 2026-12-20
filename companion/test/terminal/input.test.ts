@@ -386,6 +386,65 @@ test("a refused insert cannot be credited to a simultaneous Enter or fall back t
   expect(h.writes()).toHaveLength(2);
 });
 
+test("cached paint survives a slow, blank replay prefix but never grants a new sit", async () => {
+  const gate = Promise.withResolvers<void>();
+  let checks = 0;
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (String(input).endsWith("/api/health") && ++checks === 2) await gate.promise;
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  await using h = await setup({ manual: true, silentAttach: true, fetchImpl });
+  h.begin();
+  await approve(h);
+  const attaches = () => h.log.frames.filter(f => f.type === "attach");
+  await until(() => attaches().length === 1);
+  h.emit({ type: "pty-data", pane_id, data: "old" });
+  h.emit({ type: "input-ready", pane_id });
+  await until(() => !!h.id());
+  const old = h.id()!;
+  h.emit({ type: "pty-data", pane_id, data: " desk" });
+  await until(() => h.pictures.at(-1) === "desk.terminal.rows");
+  h.emit({ type: "pty-data", pane_id, data: "\x1b[?2026hpartial" });
+  await until(() => h.log.frames.filter(f => f.type === "pty-ack").length === 3);
+  h.terminal(h.world, null);
+  const n = h.pictures.length;
+  await Bun.sleep(1050); // the old synchronized-output hold cannot fire while parked
+  h.terminal(h.world, h.agent_key);
+  expect(h.pictures.slice(n)).toEqual(["desk.terminal.grid"]);
+  expect(h.grids[1]).toMatchObject({ seq: 3, cols: 80, rows: 24 });
+  expect(JSON.stringify(h.grids[1])).toContain("old desk");
+  h.begin(); h.resize(100, 30);
+  await until(() => checks === 2 && h.roles().length === 4);
+  h.emit({ type: "role-ack", mode: "observe" });
+  h.emit({ type: "role-ack", mode: "interact" });
+  h.emit({ type: "input-ready", pane_id });
+  await Bun.sleep(25);
+  h.key("Enter", "", false, old);
+  expect(h.id()).toBeUndefined();
+  expect(attaches()).toHaveLength(1);
+  gate.resolve();
+  await until(() => attaches().length === 2);
+  await Bun.sleep(1250); // even the slow-attach notice must not erase the snapshot
+  expect(h.pictures.slice(n)).toEqual(["desk.terminal.grid"]);
+  h.emit({ type: "pty-data", pane_id, data: "\x1b[2J\x1b[H", replay: true });
+  await Bun.sleep(40);
+  expect(h.pictures.slice(n)).toEqual(["desk.terminal.grid"]);
+  h.emit({ type: "pty-data", pane_id, data: "fresh", replay: true });
+  await until(() => h.grids.length === 3);
+  expect(h.grids[2]).toMatchObject({ seq: 4, cols: 100, rows: 30 });
+  expect(JSON.stringify(h.grids[2])).not.toContain("old desk");
+  expect(JSON.stringify(h.grids[2])).toContain("fresh");
+  h.key("Enter"); h.resize(105, 32);
+  expect(h.id()).toBeUndefined();
+  expect(h.writes()).toBeEmpty();
+  expect(h.log.frames.some(f => f.type === "resize")).toBeFalse();
+  h.emit({ type: "input-ready", pane_id });
+  await until(() => !!h.id());
+  expect(h.id()).not.toBe(old);
+  h.key("Enter");
+  await until(() => h.writes().length === 1);
+});
+
 test("a silent attach shows a notice, never accepts blind typing and recovers on a late first paint", async () => {
   await using h = await setup({ silentAttach: true });
   h.begin();
