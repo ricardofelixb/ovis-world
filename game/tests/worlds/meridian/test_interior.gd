@@ -40,3 +40,44 @@ func test_sofa_shades_and_pools_follow_clouds_without_claiming_desk_cues() -> vo
 	check(bulb.light_energy == 4.5 and pendant.light_energy == cue and pendant.light_color == Color.CYAN,
 		"Weather leaves the active bulb and pendant alone")
 	room.free()
+
+
+func test_rain_lights_the_gallery_and_stacks_without_leaving_floating_fixtures_in_overview() -> void:
+	var loader := preload("res://core/world_loader.gd").new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(loader)
+	loader.switch_to(&"meridian")
+	var room := loader.world
+	var sky := room.get_node("Atmosphere") as Atmosphere
+	sky.capture(15, &"rain", true)
+	var west := false
+	var east := false
+	var shelf := false
+	var indirect := false
+	var fills := sky.find_children("*", "OmniLight3D", true, false)
+	for light: OmniLight3D in fills:
+		var p := light.global_position
+		check(light.distance_fade_enabled and not light.shadow_enabled and light.omni_range <= 7,
+			"Bounded, shadowless accent")
+		if not light.visible or light.light_energy <= 0 or light.light_bake_mode == Light3D.BAKE_STATIC:
+			continue
+		west = west or (p.y < 2.5 and p.z > 5.5 and p.x < -4)
+		east = east or (p.y < 2.5 and p.z > 5.5 and p.x > 11)
+		shelf = shelf or (p.x < -19 and p.y < 0.5 and absf(p.z) < 2)
+		indirect = indirect or (p.y > 3 and absf(p.x) < 8)
+	check(west and east and shelf and indirect, "Real fill on both promenades, shelf bases and ceiling")
+	var fittings := sky.find_children("*", "MeshInstance3D", true, false)
+	check(not fittings.is_empty(), "Gallery has physical fittings")
+	fittings.append(room.get_node("Studio/Bulbs"))
+	var overview := preload("res://core/interaction/office_overview.gd").new()
+	room.add_child(overview)
+	overview.open(loader.binder, room.get_viewport().get_camera_3d())
+	overview.advance(1.0)
+	for item: MeshInstance3D in fittings:
+		check(not item.is_visible_in_tree(), "No fitting without its support: %s" % item.name)
+	sky.capture(13, &"clear", true)
+	overview.close()
+	for item: MeshInstance3D in fittings:
+		check(item.is_visible_in_tree(), "Restore %s" % item.name)
+	for light: OmniLight3D in fills:
+		check(light.distance_fade_enabled and light.light_energy > 0, "Return to lit clear day")
+	loader.free()
