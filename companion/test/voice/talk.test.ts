@@ -4,7 +4,7 @@ import { emptyWorld, reduce } from "../../src/model";
 import { discover } from "../../src/ovis/discovery";
 import { focusedTerminal } from "../../src/terminal/focus";
 import { startFakeOvis } from "../fake-ovis";
-import { speech } from "../fake-ovis/voice";
+import { speech, transcription } from "../fake-ovis/voice";
 
 const turn = (role: string, text: string, ts: string) => ({ role, ts, parts: [{ kind: "text", text }] });
 const hostClock = (offset = 0) => new Date(Date.now() + 120_000 + offset).toISOString();
@@ -18,12 +18,14 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
   let drive = true;
   const fake = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster: [...roster] },
     ...reason === "draft" ? [{ at_ms: 0, send_error: "input_draft" as const }] : [],
-    { at_ms: 1, prompt: { pane: "helper", question: reason === "approval" ? "Proceed?" : null } },
+    { at_ms: 1, prompt: { pane: "helper", question: reason.includes("approval") ? "Proceed?" : null } },
     { at_ms: 2, roster: [roster[0], { ...roster[1], conversation: "changed" }] },
   ] }, { role: () => drive ? "drive" : "watch", speech: reason !== "vanilla",
     targets: pane => pane === "helper" && conversation === "bound" ? `${harness}:confirmed` : undefined,
     beforeSubmitReceipt, conversation: () => {
       if (reason === "baseline") fake.advance(2);
+      if (reason === "baseline approval") fake.advance(1);
+      if (reason === "baseline watch") drive = false;
       if (reason === "unreadable") return { source: "scrollback", turns: [], unavailable: "no_reader" };
       if (reason === "not_found" && !page.history_id) return { source: "scrollback", turns: [], unavailable: "not_found" };
       return reason === "not_found" || reason === "unwritten" ? { ...page, server_time: hostClock() } : page;
@@ -35,22 +37,43 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
   let world = emptyWorld();
   await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
   const frames: Record<string, unknown>[] = [];
-  const card = deskCard(config, { via: "vps", host: async (path, init) => {
+  const paths: string[] = [];
+  const pending = new Map<string, ReturnType<typeof Promise.withResolvers<Response>>>();
+  const signals = new Map<string, AbortSignal>();
+  function hold(path: string) {
+    const gate = Promise.withResolvers<Response>();
+    pending.set(path, gate);
+    return gate;
+  }
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const path = new URL(String(input)).pathname;
+    paths.push(path);
+    const gate = pending.get(path);
+    if (!gate) return fetch(input, init);
+    pending.delete(path);
+    signals.set(path, init!.signal!);
+    return gate.promise;
+  }, { preconnect: fetch.preconnect });
+  const card = deskCard({ ...config, fetchImpl }, { via: "vps", host: async (path, init) => {
     if (path.endsWith("transcribe")) {
       if (reason === "approval") fake.advance(1);
       if (reason === "changed") fake.advance(2);
       if (reason === "watch") drive = false;
       if (reason === "repaint") fake.repaint("helper");
     }
-    return fetch(fake.url + path, init);
+    return fetchImpl(fake.url + path, init);
   } }, focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
   e => { world = reduce(world, e).model; }, () => {});
   for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
   const agent = Object.values(world.agents).find(a => a.paneId === "helper")!;
-  async function talk(voice?: "anna", clip_id = 1) {
+  paths.length = 0;
+  function start(voice?: "anna", clip_id = 1) {
     if (reason === "unknown") fake.dropSubmit();
     card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id, ...voice && { voice } });
     card.action({ type: "voice.clip", id: clip_id, wav: new Uint8Array(6400) });
+  }
+  async function talk(voice?: "anna", clip_id = 1) {
+    start(voice, clip_id);
     for (let i = 0; !frames.some(f => f.type === "voice.end") && i < 200; i++) await Bun.sleep(5);
     return frames.splice(frames.findIndex(f => f.type === "voice.end"), 1)[0];
   }
@@ -61,8 +84,82 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
     card.sync();
     await Bun.sleep(60);
   }
-  return { agent, talk, fake, page, requests, frames, card, status, async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
+  return { agent, start, talk, hold, signals, paths, fake, page, requests, frames, card, status,
+    async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
 }
+
+const stt = "/api/voice/transcribe", health = "/api/health", prompt = "/api/pane/prompt", history = "/api/pane/conversation";
+const permission = (role = "drive") => Response.json({ auth: { authenticated: true, role } });
+
+test.each(["host", "transcript"])("voiced preflight overlaps STT even when %s finishes first", async first => {
+  await using f = await fixture("", "bound");
+  const transcript = f.hold(stt), host = f.hold(health);
+  const end = f.talk("anna");
+  expect(f.paths).toEqual(expect.arrayContaining([stt, health, prompt, "/api/session/passive"]));
+  if (first === "host") host.resolve(permission());
+  else transcript.resolve(transcription());
+  await Bun.sleep(0);
+  expect(f.paths).not.toContain(history);
+  expect(f.paths).not.toContain("/api/pane/read");
+  expect(f.fake.log.frames.some(x => x.type === "submit")).toBeFalse();
+  if (first === "host") transcript.resolve(transcription());
+  else host.resolve(permission());
+  expect(await end).toMatchObject({ error: "" });
+  expect(f.paths.filter(p => [health, prompt, history].includes(p))).toEqual([health, prompt, history, health, prompt]);
+  expect(f.fake.log.frames.filter(x => x.type === "submit")).toMatchObject([{ expected_target: f.agent.target!.binding }]);
+});
+
+test.each(["watch", "unreachable"])("retry a temporary %s preflight after STT", async reason => {
+  await using f = await fixture();
+  const transcript = f.hold(stt), host = f.hold(health);
+  const end = f.talk("anna");
+  expect(f.signals.has(health)).toBeTrue();
+  if (reason === "watch") host.resolve(permission("watch"));
+  else host.reject(Error("offline"));
+  await Bun.sleep(0);
+  expect(f.paths.filter(p => p === health)).toHaveLength(1);
+  transcript.resolve(transcription());
+  expect(await end).toMatchObject({ error: "" });
+  expect(f.paths.filter(p => p === health || p === history)).toEqual([health, health, history, health]);
+  expect(f.fake.log.frames.filter(x => x.type === "submit")).toHaveLength(1);
+});
+
+test.each(["cancel", "replace", "failed STT", "cancel after STT"])("discard outstanding preflight on %s", async reason => {
+  await using f = await fixture();
+  const transcript = f.hold(stt), host = f.hold(health);
+  f.start("anna");
+  expect(f.signals.has(health)).toBeTrue();
+  if (reason === "failed STT") transcript.resolve(transcription(""));
+  if (reason === "cancel after STT") transcript.resolve(transcription());
+  await Bun.sleep(0);
+  if (reason === "replace") f.card.action({ type: "talk.begin", agent_key: f.agent.key, stamp: f.agent.previewStamp!, clip_id: 2 });
+  else if (reason !== "failed STT") f.card.action({ type: "voice.cancel" });
+  expect(f.signals.get(health)?.aborted).toBeTrue();
+  if (reason !== "failed STT") expect(f.signals.get(stt)?.aborted).toBeTrue();
+  host.reject(Error("cancelled"));
+  transcript.resolve(transcription());
+  await Bun.sleep(0);
+  expect(f.paths).not.toContain(history);
+  expect(f.fake.log.frames.some(x => x.type === "submit")).toBeFalse();
+  expect(f.frames).toEqual(reason === "failed STT" ? [{ type: "voice.end", clip_id: 1, error: "Couldn't transcribe that" }] : []);
+  if (reason === "replace") expect(await f.talk("anna", 2)).toMatchObject({ clip_id: 2, error: "" });
+});
+
+test("unvoiced delivery waits for STT before its only desk check", async () => {
+  await using f = await fixture();
+  const transcript = f.hold(stt);
+  const end = f.talk();
+  expect(f.paths).toEqual([stt]);
+  transcript.resolve(transcription());
+  expect(await end).toMatchObject({ error: "" });
+  expect(f.paths.filter(p => [health, prompt, history].includes(p))).toEqual([health, prompt]);
+});
+
+test.each(["watch", "approval"])("a new %s during the speech baseline prevents submission", async reason => {
+  await using f = await fixture(`baseline ${reason}`);
+  expect(await f.talk("anna")).toMatchObject({ error: expect.stringMatching(reason === "watch" ? /drive/i : /prompt/i) });
+  expect(f.fake.log.frames.some(x => x.type === "submit")).toBeFalse();
+});
 
 test.each(["", "bound"])("standing voice can submit only to the named helper (%s)", async conversation => {
   await using f = await fixture("", conversation);
