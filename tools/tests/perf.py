@@ -9,6 +9,54 @@ import tempfile
 import unittest
 
 
+class HeadlessWayland(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.env = dict(os.environ, TMPDIR=tmp.name, XDG_RUNTIME_DIR='/desktop',
+                        WAYLAND_DISPLAY='host', DISPLAY=':9', SWAYSOCK='host-ipc',
+                        OVIS_HEADLESS_WAYLAND='1', PATH=tmp.name + os.pathsep + os.environ['PATH'])
+
+    def run_helper(self, script):
+        return subprocess.run(['tools/headless-wayland.sh', sys.executable, '-c', script],
+                              env=self.env, text=True, capture_output=True, timeout=10)
+
+    def test_private_display_and_cleanup_on_child_failure(self):
+        sway = self.root / 'sway'
+        sway.write_text(f'#!{sys.executable}\n' + '''
+import os, signal, socket
+from pathlib import Path
+assert not {'DISPLAY', 'WAYLAND_DISPLAY', 'SWAYSOCK'} & os.environ.keys()
+assert os.environ['WLR_BACKENDS'] == 'headless'
+assert os.environ['WLR_RENDERER'] == 'gles2'
+assert os.environ['WLR_LIBINPUT_NO_DEVICES'] == '1'
+os.chdir(os.environ['XDG_RUNTIME_DIR'])
+Path('wayland-0.lock').touch()
+Path('pid').write_text(str(os.getpid()))
+sock = socket.socket(socket.AF_UNIX)
+sock.bind('wayland-7')
+signal.pause()
+''')
+        sway.chmod(0o755)
+        run = self.run_helper('''
+import os, sys
+from pathlib import Path
+runtime = Path(os.environ['XDG_RUNTIME_DIR'])
+assert runtime.parent == Path(os.environ['TMPDIR'])
+assert runtime.stat().st_mode & 0o777 == 0o700
+assert os.environ['WAYLAND_DISPLAY'] == 'wayland-7'
+assert (runtime / 'wayland-7').is_socket()
+print(runtime, (runtime / 'pid').read_text(), sep='\\n')
+sys.exit(23)
+''')
+        self.assertEqual(run.returncode, 23, run.stderr)
+        runtime, pid = run.stdout.splitlines()
+        self.assertFalse(Path(runtime).exists())
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(pid), 0)
+
+
 class Performance(unittest.TestCase):
     def test_budget_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
