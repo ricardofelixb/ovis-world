@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import assert from "node:assert/strict";
+import { inflateSync } from "node:zlib";
 import { TerminalScreen, type CompactRun, type ScreenFrame } from "../../src/terminal/screen";
 
 type DecodedCell = { text: string; width: number; fg: number | null; bg: number | null; flags: number };
@@ -59,6 +60,60 @@ test("Ghostty resolves split VT, colours, wide graphemes, cursor-only moves and 
   await Bun.sleep(480);
   expect(frames[3]).toMatchObject({ type: "desk.terminal.grid", cols: 100, rows: 40 });
   screen.clear();
+});
+
+test("Kitty pixels precede image-only patches, follow scroll and release the resize hold", async () => {
+  const frames: ScreenFrame[] = [];
+  const packets: Buffer[] = [];
+  const screen = new TerminalScreen("desk", f => frames.push(f), undefined, undefined, packet => {
+    packets.push(packet);
+    expect(frames.at(-1)).not.toHaveProperty("images");
+  });
+  const rgba = Buffer.alloc(800, 255);
+  const kitty = `\x1b_Ga=T,f=32,s=10,v=20,i=1,c=4,r=2,C=1;${rgba.toString("base64")}\x1b\\`;
+  try {
+    screen.geometry(80, 6);
+    screen.parse("\x1b[H");
+    await Bun.sleep(55);
+    screen.parse(kitty + "\x1b_Ga=p,i=1,c=3,r=2,X=5,Y=5,z=-1,C=1;\x1b\\");
+    await Bun.sleep(55);
+    const packet = packets[0]!;
+    expect(packets).toHaveLength(1);
+    const key = packet.readUInt32LE(4);
+    expect([0, 4, 8, 12, 16, 20, 24].map(i => packet.readUInt32LE(i))).toEqual([1, key, 0, 3, 10, 20, 1]);
+    expect(inflateSync(packet.subarray(28))).toEqual(rgba);
+    const images = [[key, 1, -1, 0.5, 0.25, 2.5, 1.75, 0, 0, 10, 20], [key, 2, 0, 0, 0, 4, 2, 0, 0, 10, 20]];
+    expect(frames[1]).toMatchObject({ type: "desk.terminal.rows", rows: [], images });
+    screen.geometry(80, 6, true);
+    await Bun.sleep(55);
+    expect(frames[2]).toMatchObject({ type: "desk.terminal.grid", images });
+    screen.parse("\x1b[6;1H\n");
+    await Bun.sleep(55);
+    const scroll = frames[3];
+    assert(scroll?.type === "desk.terminal.rows");
+    expect(scroll.images?.map(p => p[4])).toEqual([-0.75, -1]);
+    screen.parse("A");
+    await Bun.sleep(55);
+    expect(frames[4]).not.toHaveProperty("images");
+    expect(packets).toHaveLength(1);
+    screen.parse("\x1b_Ga=d,d=A;\x1b\\");
+    await Bun.sleep(55);
+    expect(frames[5]).toMatchObject({ rows: [], images: [] });
+    screen.clear();
+    screen.geometry(80, 6);
+    screen.parse("\x1b[H");
+    await Bun.sleep(55);
+    screen.geometry(100, 8);
+    screen.parse(kitty.slice(0, -2));
+    screen.parse(kitty.slice(-2));
+    await Bun.sleep(100);
+    expect(packets).toHaveLength(2);
+    const next = packets[1]!.readUInt32LE(4);
+    expect(next).not.toBe(key);
+    expect(frames.at(-1)).toMatchObject({ type: "desk.terminal.grid", cols: 100, images: [[next, ...images[1]!.slice(1)]] });
+  } finally {
+    screen.clear();
+  }
 });
 
 test("a geometry resize coalesces an immediate SIGWINCH repaint into the first resized grid", async () => {
