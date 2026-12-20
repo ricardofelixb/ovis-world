@@ -85,7 +85,7 @@ func _patch(peer: Peer, key: String, fields: Dictionary) -> void:
 		"ops":[{"op":"put", "collection":"agents", "key":key, "value":row.merged(fields, true)}]})
 
 
-func test_delayed_off_floor_finish_uses_one_budget_slot_and_keeps_the_original_deadline() -> void:
+func test_delayed_off_floor_finish_uses_one_budget_slot_and_gets_a_full_hold() -> void:
 	var parts := _setup()
 	var session: SessionState = parts[0]
 	var peer: Peer = parts[1]
@@ -107,10 +107,13 @@ func test_delayed_off_floor_finish_uses_one_budget_slot_and_keeps_the_original_d
 	binder._poll_previews(10000)
 	for request in _reads(peer):
 		_reply(peer, request, "Other desk")
-	_patch(peer, key, {"attention":"done", "finish":{"epoch":"first", "id":1}})
 	var card := notice.get_node("Card") as Control
-	check(card.visible and card.size.y == 102, "no space reserved before delivery")
+	var badge := notice.get_node("Badge") as Control
+	var flashes := []
+	badge.visibility_changed.connect(func() -> void: flashes.append(badge.visible))
+	_patch(peer, key, {"attention":"done", "finish":{"epoch":"first", "id":1}})
 	notice.advance(3.0)
+	check(not card.visible and flashes.is_empty() and notice.waiting_count() == 0, "no early toast, badge or jump target")
 	binder._poll_previews(12999)
 	check(peer.frames.is_empty(), "no extra reads or seen receipts")
 	binder._poll_previews(13000)
@@ -121,7 +124,7 @@ func test_delayed_off_floor_finish_uses_one_budget_slot_and_keeps_the_original_d
 	for request in reads:
 		_reply(peer, request, "\u001b[32m" + answer if request.agent_key == key else "Other desk", "git diff", "a", true)
 	var reply := card.get_node_or_null("Reply") as Label
-	check(reply and reply.visible and reply.text == answer, "only the matching cleaned answer appears")
+	check(card.visible and reply and reply.visible and reply.text == answer, "first presentation includes the cleaned answer")
 	if reply:
 		var hero := card.get_node("Conductor") as Label
 		var context := card.get_node("Context") as Label
@@ -141,8 +144,7 @@ func test_delayed_off_floor_finish_uses_one_budget_slot_and_keeps_the_original_d
 		click.pressed = true
 		click.position = card.position + context.get_rect().get_center()
 		check(notice.handle(click) and clicked == [key] and view.gui_get_focus_owner() == composer, "expanded area jumps without focus theft")
-	notice.advance(3.0)
-	var badge := notice.get_node("Badge") as Control
+	notice.advance(6.0)
 	check(card.visible and card.modulate.a == 1 and reply and reply.visible and not badge.visible,
 		"delayed reply is still fully visible six seconds after presentation")
 	notice.advance(0.5)
@@ -172,17 +174,14 @@ func test_finish_cannot_reuse_monitor_history_or_a_replaced_occupant() -> void:
 	_patch(peer, a, {"attention":"done"})
 	var card := notice.get_node("Card") as Control
 	var reply := card.get_node_or_null("Reply") as Label
-	check(card.size.y == 102 and binder.stations[0].screen.text == "Earlier reply", "receiptless finish starts empty despite history")
+	check(not card.visible and binder.stations[0].screen.text == "Earlier reply", "receiptless finish waits despite history")
 	binder._poll_previews(13000)
 	_reply(peer, _reads(peer)[0], "Earlier reply", "git diff", "a")
-	check(card.size.y == 102, "a previous exchange is not a final answer")
+	check(card.visible and card.size.y == 102 and not reply.visible, "non-final delivery gives a normal notification")
 	_activity(peer, a)
 	binder._poll_previews(16000)
 	_reply(peer, _reads(peer)[0], "Current reply", "", "a", true)
-	check(reply and reply.visible and reply.text == "Current reply", "receiptless current answer")
-	if not reply:
-		room.free()
-		return
+	check(not reply.visible and binder.stations[0].screen.text == "Current reply", "late answers only update the desk")
 	_patch(peer, b, {"needsYou":true})
 	check(card.size.y == 102 and not reply.visible, "urgent request never inherits an answer")
 	_patch(peer, a, {"finish":{"epoch":"first", "id":1}})
@@ -193,14 +192,14 @@ func test_finish_cannot_reuse_monitor_history_or_a_replaced_occupant() -> void:
 	notice.advance(Notice.HOLD)
 	check(reply.visible and reply.text == "Queued answer", "matching result ready when queued finish opens")
 	_patch(peer, a, {"finish":{"epoch":"first", "id":2}})
-	check(not reply.visible and card.size.y == 102, "same-key replacement loses the previous answer")
+	check(not card.visible and not reply.visible, "same-key replacement waits for its own answer")
 	binder._poll_previews(22000)
 	var late := _reads(peer)[0]
 	_patch(peer, a, {"previewStamp":"replacement"})
 	_reply(peer, late, "Late", "", "a", true)
 	binder._poll_previews(25000)
 	_reply(peer, _reads(peer)[0], "Different session", "", "b", true)
-	check(not reply.visible, "neither the old ID nor the new occupant can fill this toast")
+	check(not card.visible, "neither the old ID nor the new occupant can present this toast")
 	_patch(peer, a, {"finish":{"epoch":"first", "id":3}})
 	binder._poll_previews(28000)
 	_reply(peer, _reads(peer)[0], "Latest", "", "b", true)
@@ -214,6 +213,63 @@ func test_finish_cannot_reuse_monitor_history_or_a_replaced_occupant() -> void:
 	_reply(peer, _reads(peer)[0], "Verified", "", "b", true)
 	_patch(peer, a, {"refusal":{"code":"unconfirmed"}})
 	check(not reply.visible and card.size.y == 102, "refusal withdraws the visible answer")
+	room.free()
+
+
+func test_timeout_keeps_other_unread_items_and_late_results_cannot_fill_or_restart() -> void:
+	var parts := _setup()
+	var peer: Peer = parts[1]
+	var binder: Binder = parts[2]
+	var session: SessionState = parts[0]
+	var room: Node = parts[3]
+	var notice := _notice(session, binder)
+	var a := "conv:pc:0"
+	var b := "conv:pc:1"
+	_snapshot(peer, {a:_lead(0), b:_lead(1).merged({"attention":"done", "paneName":"Beryl"}, true)})
+	_patch(peer, a, {"attention":"done"})
+	binder._poll_previews(10000)
+	var late := _reads(peer)[0]
+	var card := notice.get_node("Card") as Control
+	var badge := notice.get_node("Badge") as Control
+	notice.advance(1.0)
+	check(not card.visible and badge.visible and notice.next_target() == b and notice.waiting_count() == 1,
+		"waiting for a finish does not hide another unread badge")
+	notice.advance(4.5)
+	check(card.visible and card.size.y == 102 and not badge.visible, "silent read falls back before desk retry")
+	notice.advance(6.0)
+	_reply(peer, late, "Too late", "", "a", true)
+	check(card.visible and card.size.y == 102, "late delivery cannot resize the fallback")
+	notice.advance(0.5)
+	check(not card.visible and badge.visible and notice.waiting_count() == 2, "fallback gets one full hold")
+	room.free()
+
+
+func test_pending_finish_is_cancelled_by_seen_focus_or_disconnect() -> void:
+	var parts := _setup()
+	var session: SessionState = parts[0]
+	var peer: Peer = parts[1]
+	var binder: Binder = parts[2]
+	var room: Node = parts[3]
+	var notice := _notice(session, binder)
+	var key := "conv:pc:0"
+	_snapshot(peer, {key:_lead(0)})
+	var tick := 10000
+	for reason: String in ["seen", "focus", "disconnect"]:
+		_patch(peer, key, {"attention":"done", "finishSeen":false, "finish":{"id":tick}})
+		binder._poll_previews(tick)
+		var late := _reads(peer)[0]
+		check(not notice.visible, "no early presentation before " + reason)
+		match reason:
+			"seen": _patch(peer, key, {"finishSeen":true})
+			"focus":
+				session.focused_agent_key = key
+				session.focus_changed.emit(key)
+			"disconnect": peer.deliver({"v":1, "type":"link.state", "state":"reconnecting"})
+		_reply(peer, late, "Discarded", "", "a", true)
+		notice.advance(5.5)
+		check(not notice.visible, "no stale presentation after " + reason)
+		session.focused_agent_key = ""
+		tick += 3000
 	room.free()
 
 
