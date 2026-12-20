@@ -19,6 +19,8 @@ export async function scenario(name: string, canary = "", audit?: (dir: string) 
   const offline = () => performance.now() < outage;
   const fake = await startFakeOvis(fixture, {
     offline, manualReceipt: name === "send-errors", transcript: text,
+    // The history exercise needs the entire 24-row pane to fit in fullscreen.
+    geometry: night ? { cols: 80, rows: 24, fixed: true } : undefined,
     conversation: () => ({ source: "pi-transcript", history_id: "orbit", turns, transcript_bytes: turns.length * 100 }),
     trace(socket, frame) {
       events.push({ socket, frame });
