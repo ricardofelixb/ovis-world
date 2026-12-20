@@ -26,7 +26,7 @@ Run each preset once across all six paths. Keep 2,000 frames per path so the 0.1
 
 On Linux, benchmarks use `--display-driver wayland` when `WAYLAND_DISPLAY` is set and X11 otherwise. If your shell lacks `WAYLAND_DISPLAY`, set it to the active Wayland socket name. Use `OVIS_DISPLAY_DRIVER=x11` or `OVIS_DISPLAY_DRIVER=wayland` to override detection. Use the same driver for both snapshots.
 
-Keep the benchmark workspace active throughout the run. Switching away can cause Wayland compositors like Hyprland to throttle the hidden window to 1 FPS.
+On Linux with `sway` installed, Wayland benchmarks automatically use a private headless display. No window appears on your desktop, and switching workspaces cannot throttle the run. Set `OVIS_HEADLESS_WAYLAND=0` to disable isolation. If disabled or `sway` is unavailable, keep the benchmark workspace active to avoid 1 FPS throttling.
 
 ```sh
 python3 .agents/skills/optimize-fps/scripts/measure.py run \
