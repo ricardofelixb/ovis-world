@@ -7,6 +7,9 @@ import type { TerminalScreen } from "../terminal/screen";
 import { insertTextProblem, type ClientMessage, type ConversationResponse, type ServerFeature, type ServerMessage } from "./protocol";
 import { canDrive } from "./send";
 
+// Receipts carry no attachment id. Number them per process, so a late receipt
+// from a left sit on the pooled socket never matches a fresh write.
+let next = 0;
 type Write = Extract<ClientMessage, { type: "input" | "keys" }> | Omit<Extract<ClientMessage, { type: "insert" }>, "id">;
 
 // Shares the observer's attachment. Neither a reconnect nor an unsolicited role or
@@ -33,7 +36,6 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
   let id: string | undefined, occupant: string | undefined;
   let verified: string | undefined;
   let checking = false, dirty = false;
-  let next = 0;
   const pending = new Map<number, { insert: boolean; finish(ok: boolean): void }>();
   let draft: ReturnType<typeof draftEvidence> | null | undefined;
 
