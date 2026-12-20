@@ -22,6 +22,58 @@ func test_contract() -> void:
 		check(frame.has_all(required), "required fields for %s" % frame.type)
 
 
+func test_binary_images_share_json_fifo_but_not_the_pcm_path() -> void:
+	var server := TCPServer.new()
+	check(server.listen(0, "127.0.0.1") == OK, "listen on loopback")
+	var peer := WebSocketPeer.new()
+	var link := Link.new()
+	link.connect_local(server.get_local_port(), "test")
+	for i in 500:
+		link.poll()
+		if server.is_connection_available():
+			peer.accept_stream(server.take_connection())
+		peer.poll()
+		if peer.get_ready_state() == WebSocketPeer.STATE_OPEN:
+			break
+		OS.delay_msec(1)
+	server.stop()
+	check(peer.get_ready_state() == WebSocketPeer.STATE_OPEN, "connected")
+	var events := []
+	var audio := []
+	link.pcm.connect(func(packet: PackedByteArray) -> void: audio.append(packet))
+	link.received.connect(func(frame: Dictionary) -> void: events.append(frame.type))
+	link.terminal_image.connect(func(key: int, image: Image) -> void:
+		events.append(key)
+		check(image.get_format() == Image.FORMAT_RGBA8, "RGBA8")
+		if key == 42:
+			check(image.get_data() == "ff00ff80".hex_decode(), "raw pixels")
+		else:
+			var expected := PackedByteArray()
+			expected.resize(800)
+			expected.fill(255)
+			check(image.get_size() == Vector2i(10, 20) and image.get_data() == expected, "node:zlib pixels"))
+	peer.send_text(JSON.stringify(frames[1]))
+	var pcm := "01000000070000000000000002000000efbe".hex_decode()
+	var raw := "010000002a0000000000000003000000010000000100000000000000ff00ff80".hex_decode()
+	peer.send(raw.slice(0, 12))
+	peer.send(raw.slice(0, 31))
+	peer.send(raw)
+	# node:zlib.deflateSync(Buffer.alloc(800, 255))
+	peer.send("010000002b00000000000000030000000a0000001400000001000000789cfbff7f148c8251800b0000f8921d0e".hex_decode())
+	peer.send_text(JSON.stringify({"v": 1, "type": "desk.terminal.rows", "rows": [], "images": [[43,2,0,0,0,1,1,0,0,10,20]]}))
+	peer.send(pcm)
+	for i in 500:
+		peer.poll()
+		link.poll()
+		if events.has("desk.terminal.rows") and not audio.is_empty():
+			break
+		OS.delay_msec(1)
+	check(events == ["welcome", 42, 43, "desk.terminal.rows"], "uploads before the referencing patch")
+	check(audio == [pcm], "only unchanged speech reaches the speaker")
+	link.stop()
+	peer.close()
+
+
 func test_rebuild_after_gap() -> void:
 	var link := Link.new()
 	link.receive(frames[1])
