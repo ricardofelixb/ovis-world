@@ -74,8 +74,13 @@ test("warm passive focus switches panes, drops old streams and disposes on disco
   expect(h.connections()).toBe(1);
   h.terminal(world, b.key);
   await until(() => h.grids.length === 2);
+  const before = h.pictures.length;
   h.terminal(world, a.key);
-  await until(() => h.grids.length === 3);
+  expect(h.pictures.slice(before)).toEqual(["desk.terminal.grid"]);
+  expect(h.grids[2]).toEqual({ ...h.grids[0] as object, seq: 3 });
+  await until(() => h.grids.length === 4);
+  expect(h.grids[3]).toEqual({ ...h.grids[0] as object, seq: 4 });
+  expect(h.pictures.slice(before)).toEqual(["desk.terminal.grid", "desk.terminal.grid"]);
   h.emit({ type: "pty-data", pane_id, data: "old", flow: { stream_id: "1", offset: 22 } });
   h.emit({ type: "input-ready", pane_id: b.paneId });
   await Bun.sleep(30);
