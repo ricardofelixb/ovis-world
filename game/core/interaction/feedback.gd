@@ -94,6 +94,10 @@ func _reserve_captions() -> void:
 	_reticle.caption_space = CAPTION_MARGIN + CAPTION_LINES * (height + spacing) if _prefs.enabled("captions") else 0.0
 
 
+func caption_space() -> float:
+	return _reticle.caption_space
+
+
 func aim(roaming: bool, action: String, secondary := "") -> void:
 	var code: Key = _prefs.keys.interact
 	_reticle.aim(roaming, action, code, _prefs.enabled("reduce_motion"), secondary)

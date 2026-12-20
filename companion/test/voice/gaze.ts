@@ -53,8 +53,7 @@ async function run(mode: "audible" | "vanilla" | "muted-helper") {
   try {
     await Bun.write(`${root}/ovis-world/config.json`, JSON.stringify({ url: fake.url, transcribe_via: "vps" }));
     const rendered = shots && mode === "audible";
-    const display = !rendered ? ["--headless"] : ["--resolution", "1280x720",
-      ...process.env.WAYLAND_DISPLAY ? ["--display-driver", "wayland", "--rendering-method", "gl_compatibility"] : []];
+    const display = rendered ? ["--resolution", "1280x720"] : ["--headless"];
     const child = Bun.spawn(["tools/godot.sh", ...display,
       "--audio-driver", "Dummy", "--path", "game", "--script", "res://tests/interaction/gaze-voice.gd"], {
       env: { ...process.env, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, GAZE_MIC_WAV: wav,

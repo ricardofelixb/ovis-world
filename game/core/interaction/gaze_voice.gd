@@ -27,7 +27,6 @@ func setup(session: SessionState) -> void:
 	_status.add_theme_constant_override("outline_size", 6)
 	add_child(_status)
 	_status.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	_status.position.y -= 52
 	_status.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_status.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	mic.name = "Mic"
@@ -176,7 +175,8 @@ func _receive(frame: Dictionary) -> void:
 			_final = frame.final and not frame.get("more", false)
 
 
-func update(roaming: bool) -> void:
+func update(roaming: bool, caption_space: float) -> void:
+	_status.offset_bottom = -maxf(52.0, caption_space + 8.0)
 	if not roaming and (_clip or _status.visible):
 		stop()
 	elif (_final or (_reply_deadline and Time.get_ticks_msec() >= _reply_deadline)) and speaker.queue.is_empty():

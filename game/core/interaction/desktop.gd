@@ -741,7 +741,7 @@ func _sync_cursor(dwell := 0.0) -> void:
 	if not is_inside_tree():
 		return
 	var roam := _roaming()
-	gaze_voice.update(roam and not _fade.visible)
+	gaze_voice.update(roam and not _fade.visible, feedback.caption_space())
 	# Embedded views have their own pointer, never lock the host window.
 	var capture := roam and get_viewport() == get_window() and get_window().has_focus()
 	if capture != _captured:

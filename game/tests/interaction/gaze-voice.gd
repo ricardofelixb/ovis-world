@@ -18,9 +18,6 @@ func _run() -> void:
 	var loader := Loader.new()
 	root.add_child(loader)
 	loader.switch_to(&"meridian")
-	if not shots.is_empty() and RenderingServer.get_current_rendering_method() == "gl_compatibility":
-		for node: Node in loader.world.find_children("*", "OmniLight3D", true, false):
-			(node as OmniLight3D).omni_shadow_mode = OmniLight3D.SHADOW_CUBE
 	var card := Card.new()
 	card.hide()
 	root.add_child(card)

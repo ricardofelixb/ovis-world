@@ -34,14 +34,14 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
 
   // The binary frame names only a clip. Never infer its destination from the
   // current focus, even when the same desk has been selected again.
-  function valid(bound: Take | Paste) {
+  function valid(bound: Take | Paste): boolean {
     if (bound.type === "talk.begin") {
       const { agent, stamp } = bound;
       const a = world().agents[agent.key];
       return !signal.aborted && !focused && !world().needsSnapshot && a?.previewStamp === stamp && !!stamp &&
         a.machineId === agent.machineId && a.paneId === agent.paneId && a.terminalId === agent.terminalId && a.workspaceId === agent.workspaceId &&
         a.agentKind === agent.agentKind && a.target?.binding === agent.target?.binding && a.freshness === "live" &&
-        world().machines[a.machineId]?.drive && a.capabilities.speak && a.capabilities.dictate && !a.refusal &&
+        world().machines[a.machineId]?.drive === true && a.capabilities.speak && a.capabilities.dictate && !a.refusal &&
         !a.pendingPrompt && a.attention !== "blocked" && (!!a.target || a.agentKind === "codex");
     }
     const { agent_key, input_id } = bound;
@@ -49,7 +49,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
     return !signal.aborted && focused === agent_key && terminal.inputId(agent_key) === input_id &&
       !!a && !a.pendingPrompt && a.attention !== "blocked";
   }
-  async function submit(bound: Take & Talk, text: string, owner: AbortSignal) {
+  async function submit(bound: Take & Talk, text: string, owner: AbortSignal): Promise<string> {
     const { agent } = bound;
     const pc = session(agent);
     const deadline = AbortSignal.any([owner, AbortSignal.timeout(15000)]);
@@ -61,7 +61,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
       if (prompt.prompt !== null || prompt.restored || pane.agent_status === "blocked") return "Resolve the prompt at the desk first.";
       return take !== bound || !valid(bound) || deadline.aborted ? changed : "";
     }
-    let arm: Awaited<ReturnType<typeof speech.talk>>;
+    let arm: Awaited<ReturnType<typeof speech.talk>> = undefined;
     let submitted: AgentRecord | undefined;
     try {
       try {
