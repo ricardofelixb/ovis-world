@@ -57,7 +57,7 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
       return new Response(null, { status: 403 });
     },
     websocket: {
-      backpressureLimit: 4 * 1024 * 1024, maxPayloadLength: 2 * 1024 * 1024,
+      backpressureLimit: 8 * 1024 * 1024, maxPayloadLength: 2 * 1024 * 1024,
       message(ws, raw) {
         if (ws.readyState !== WebSocket.OPEN) return;
         if (typeof raw !== "string") {

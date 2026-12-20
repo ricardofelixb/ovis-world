@@ -6,7 +6,8 @@ import type { TerminalAction, TerminalInput } from "./input";
 import { TerminalScreen } from "./screen";
 import { localTheme } from "./theme";
 
-export function focusedTerminal(config: Parameters<typeof observePane>[0], send: Send, blocked: () => boolean) {
+export function focusedTerminal(config: Parameters<typeof observePane>[0], send: Send, blocked: () => boolean,
+  binary?: (packet: Buffer) => void) {
   const theme = localTheme();
   let key: string | null = null;
   let current: AgentRecord | undefined;
@@ -64,7 +65,7 @@ export function focusedTerminal(config: Parameters<typeof observePane>[0], send:
     if (!next) return;
     if (previous) send({ type: "desk.terminal.status", agent_key: focus, message: "Session changed", next_agent_key: next.key });
     key = next.key;
-    screen = new TerminalScreen(key, send, blocked, theme);
+    screen = new TerminalScreen(key, send, blocked, theme, binary);
     peer = interaction(config, next, screen, input, (id, message) => {
       // Explicit defocus already revoked the game grant. A late denial from
       // teardown would instead cancel a fresh resume on the same pane.

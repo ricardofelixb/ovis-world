@@ -22,7 +22,7 @@ const ipc = startIpc((send, signal, blocked, binary) => {
   if (config) terminal = focusedTerminal(config, frame => {
     if (frame.type === "terminal.state") card?.sync();
     send(frame);
-  }, blocked);
+  }, blocked, binary);
   hire = hireDesk(config, send, signal, () => world);
   const snapshot = () => send({ type: "world.snapshot", ...world });
   function publish(event: OvisEvent) {
