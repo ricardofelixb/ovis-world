@@ -9,8 +9,8 @@ import { focusedTerminal } from "../../src/terminal/focus";
 import { snapshot } from "../fake-ovis/scenario";
 import { machine, row } from "../model/roster";
 
-async function until(done: () => boolean) {
-  for (let i = 0; i < 300 && !done(); i++) await Bun.sleep(5);
+async function until(done: () => boolean, timeoutMs = 1500) {
+  for (let i = 0; i < timeoutMs / 5 && !done(); i++) await Bun.sleep(5);
   expect(done()).toBeTrue();
 }
 
@@ -90,7 +90,7 @@ for (const problem of ["upload", "path", "terminal-insert"]) test(`image paste r
   expect(h.writes()).toBeEmpty();
 });
 
-for (const scenario of ["unbound-visible", "unbound-visible-pin", "unbound-visible-passcode", "speech-interrupt", "speech-interrupt-pending", "upstream-no-speech", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch", "helper"]) {
+for (const scenario of ["unbound-visible", "unbound-visible-400", "unbound-visible-1200", "unbound-visible-pin", "unbound-visible-passcode", "speech-interrupt", "speech-interrupt-pending", "upstream-no-speech", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch", "helper"]) {
   test(`${scenario}: authenticated native input and terminal-bound voice`, async () => {
     const turns: unknown[] = [];
     let cancelled = false;
@@ -144,8 +144,8 @@ for (const scenario of ["unbound-visible", "unbound-visible-pin", "unbound-visib
         for (const op of frame.ops ?? []) if (op.collection === "agents" && op.value?.freshness === "live") row = op.value;
         messages.push(frame);
       };
-      async function waitFor(type: string) {
-        await until(() => messages.some(m => m.type === type));
+      async function waitFor(type: string, timeoutMs?: number) {
+        await until(() => messages.some(m => m.type === type), timeoutMs);
         return messages.splice(messages.findIndex(m => m.type === type), 1)[0]!;
       }
       await waitFor("welcome");
@@ -229,18 +229,21 @@ for (const scenario of ["unbound-visible", "unbound-visible-pin", "unbound-visib
         await Bun.sleep(80);
         const secret = scenario === "unbound-visible-pin" ? "Your PIN is 1234." :
           scenario === "unbound-visible-passcode" ? "Your passcode is 4321." : "";
-        visible = `› Sky?\n\n• ${secret ? `Blue. ${secret}` : "Checking the sky."}\n\n›\n\n  GPT-5 high`;
+        const delayMs = scenario === "unbound-visible-1200" ? 1200 : scenario === "unbound-visible-400" ? 400 : 150;
+        // Exercise both a lingering commentary line and a final that is the first prose to appear.
+        const provisional = secret ? `• Blue. ${secret}\n\n` : delayMs === 1200 ? "" : "• Checking the sky.\n\n";
+        visible = `› Sky?\n\n${provisional}›\n\n  GPT-5 high`;
         fake.advance(1);
         await until(() => row?.attention === "done");
         if (secret) {
           // Never synthesize even the harmless first sentence of an unsafe answer.
-          await Bun.sleep(2000);
+          await Bun.sleep(2700);
           expect(requests).toBeEmpty();
         } else {
-          await Bun.sleep(150);
+          await Bun.sleep(delayMs);
           expect(requests).toBeEmpty();
           visible = "› Sky?\n\n• Blue.\n\n  Clear today.\n\n›\n\n  GPT-5 high";
-          expect(await waitFor("voice.reply.text")).toMatchObject({ agent_key, confirm_id: "seat", text: "Blue." });
+          expect(await waitFor("voice.reply.text", 3000)).toMatchObject({ agent_key, confirm_id: "seat", text: "Blue." });
           await waitFor("speech.chunk");
           await until(() => requests.length === 2);
           expect(requests).toEqual([{ voice: "anna", text: "Blue." }, { voice: "anna", text: "Clear today." }]);
