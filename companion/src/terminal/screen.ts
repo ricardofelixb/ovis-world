@@ -277,6 +277,25 @@ function runsEqual(a: GhosttyRun[] | undefined, b: GhosttyRun[]): boolean {
   return true;
 }
 
+function compactRunsEqual(a: CompactRun[], b: CompactRun[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const ra = a[i]!, rb = b[i]!;
+    if (ra.length !== rb.length) return false;
+    for (let j = 0; j < ra.length; j++) if (ra[j] !== rb[j]) return false;
+  }
+  return true;
+}
+
+function cursorEqual(a: EngineCursor, b: EngineCursor): boolean {
+  return a.visible === b.visible && (!a.visible ||
+    (a.x === b.x && a.y === b.y && a.style === b.style && a.blinking === b.blinking && a.wideTail === b.wideTail));
+}
+
+function defaultsEqual(a?: Header["defaults"], b?: Header["defaults"]): boolean {
+  return a === b || (Boolean(a && b) && a!.fg === b!.fg && a!.bg === b!.bg && a!.cursor === b!.cursor);
+}
+
 function pushNarrow(out: CompactRun[], x: number, text: string, fg: number | null, bg: number | null, flags: number) {
   if (!text) return;
   if (flags) out.push([x, text, fg, bg, flags]);
@@ -336,6 +355,8 @@ export class TerminalScreen {
   private seq = 0;
   private snapshot?: Extract<ScreenFrame, { type: "desk.terminal.grid" }>;
   private parked = false;
+  // True once repaint() sent the cached snapshot and the viewer is still showing it.
+  private paintedSnapshot = false;
   // The viewer still shows a parked picture that a blank replay prefix must not erase.
   private stale = false;
   private full = true;
@@ -381,11 +402,14 @@ export class TerminalScreen {
   park() {
     this.pause();
     this.parked = true;
+    this.paintedSnapshot = false;
     this.onFirstGrid = undefined;
   }
 
   repaint() {
-    if (this.snapshot) this.send({ ...this.snapshot, seq: this.nextSeq() });
+    if (!this.snapshot) return;
+    this.send({ ...this.snapshot, seq: this.nextSeq() });
+    this.paintedSnapshot = true;
   }
 
   private armResize() {
@@ -742,6 +766,7 @@ export class TerminalScreen {
   clear(message?: string) {
     this.reset();
     this.snapshot = undefined;
+    this.paintedSnapshot = false;
     if (!this.parked || message) this.send({ type: "desk.terminal.status", agent_key: this.agent_key, message: message ?? "" });
   }
 
@@ -875,18 +900,42 @@ export class TerminalScreen {
       const hasLinks = gridLinks.some(rowLinks => rowLinks.length > 0);
       this.lastMouse = mouse;
       this.lastAlternate = alternate;
-      const header = { agent_key, seq: this.nextSeq(), cursor: engine.cursorState(), defaults: this.defaults, mouse, alternate };
+      const cursor = engine.cursorState();
       this.next = performance.now() + 1000 / 30;
       this.resizeFloor = 0;
       this.resizeDeadline = 0;
       this.resizeSawLive = false;
       this.resizePendingPaint = false;
-      // Cached paint is text only: the game drops a desk's image textures once
-      // another desk shows, and the live replay uploads them again.
-      this.snapshot = { ...header, type: "desk.terminal.grid", cols, rows, runs: grid,
-        ...(this.fixed ? { fixed: true } : {}), ...(hasLinks ? { links: gridLinks.slice() } : {}) };
+      const prev = this.paintedSnapshot ? this.snapshot : undefined;
+      this.paintedSnapshot = false;
       const images = this.flushImages();
-      this.send({ ...this.snapshot, ...(images && { images }) });
+      const reuse = prev && prev.cols === cols && prev.rows === rows &&
+        Boolean(prev.fixed) === this.fixed && defaultsEqual(prev.defaults, this.defaults) && !images;
+      if (reuse) {
+        const dirty: Row[] = [];
+        for (let y = 0; y < rows; y++) {
+          const nextRuns = grid[y]!;
+          const nextLinks = gridLinks[y]!;
+          if (!compactRunsEqual(prev.runs[y] ?? [], nextRuns) || !linksEqual(prev.links?.[y] ?? [], nextLinks)) {
+            dirty.push(nextLinks.length > 0 ? { index: y, runs: nextRuns, links: nextLinks } : { index: y, runs: nextRuns });
+          }
+        }
+        const changed = dirty.length > 0 || !cursorEqual(prev.cursor, cursor) ||
+          prev.mouse !== mouse || prev.alternate !== alternate;
+        if (changed) {
+          const header = { agent_key, seq: this.nextSeq(), cursor, defaults: this.defaults, mouse, alternate };
+          this.snapshot = { ...header, type: "desk.terminal.grid", cols, rows, runs: grid,
+            ...(this.fixed ? { fixed: true } : {}), ...(hasLinks ? { links: gridLinks.slice() } : {}) };
+          this.send({ ...header, type: "desk.terminal.rows", cols, rows: dirty });
+        }
+      } else {
+        const header = { agent_key, seq: this.nextSeq(), cursor, defaults: this.defaults, mouse, alternate };
+        // Cached paint is text only: the game drops a desk's image textures once
+        // another desk shows, and the live replay uploads them again.
+        this.snapshot = { ...header, type: "desk.terminal.grid", cols, rows, runs: grid,
+          ...(this.fixed ? { fixed: true } : {}), ...(hasLinks ? { links: gridLinks.slice() } : {}) };
+        this.send({ ...this.snapshot, ...(images && { images }) });
+      }
       this.full = false;
     } else {
       const dirty: Row[] = [];

@@ -82,7 +82,8 @@ func toggle() -> void:
 static func target_grid(area: Vector2, font_size: int) -> Vector2i:
 	if area.x <= 0.0 or area.y <= 0.0 or font_size <= 0:
 		return Vector2i.ZERO
-	var cw := float(font_size) * 0.6
+	# Match crop_cells integer pixel snapping so the grid fills the panel cleanly.
+	var cw := maxf(1.0, floorf(float(font_size) * 0.6))
 	var ch := cw * 2.0
 	var cols := clampi(floori(area.x / cw) - 2, 40, 500)
 	var rows := clampi(floori(area.y / ch), 12, 200)

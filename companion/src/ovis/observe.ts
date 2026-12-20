@@ -110,7 +110,7 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
           case "pane-exited": case "pty-exit": return stop("Terminal closed");
           case "pane-geometry": {
             if (frame.windows_fit && frame.fixed === false) return link.fail();
-            const hold = refit || (pendingSize !== undefined && !frame.fixed);
+            const hold = refit;
             pendingSize = undefined;
             refit = false;
             clearTimeout(timer);
