@@ -2,11 +2,17 @@ extends Node
 
 const ROOM := AABB(Vector3(-30, 0, -7), Vector3(48, 4.2, 14))
 const GLASS_LAYER := 1 << 3
+const WEST_FRAME_LAYER := 1 << 4
+const WEST_X := -29.475
 const SMOKE := 1
 const PIXEL_BUDGET := 1920.0 * 1080
 var _walls: Array[Wall] = []
 @onready var _glass := get_parent() as MeshInstance3D
 @onready var _pause := _glass.get_node("../Pause") as MeshInstance3D
+@onready var _frame := _glass.get_node("../Curtainwall") as MeshInstance3D
+@onready var _packed_frame := _frame.mesh
+@onready var _gi := _glass.get_node("../../NightGI") as LightmapGI
+var _west_frame := MeshInstance3D.new()
 
 
 func _ready() -> void:
@@ -20,18 +26,57 @@ func _ready() -> void:
 
 	# The west room sees the smoked inner pane, not the wall behind it.
 	# Override only the glass surface; surface 0 is the bronze frame.
+	_split_west_frame()
 	var tint := (_pause.get_active_material(SMOKE) as StandardMaterial3D).albedo_color
 	var smoked := _glass.get_active_material(0).duplicate() as ShaderMaterial
 	smoked.set_shader_parameter(&"reflect_office", true)
 	smoked.set_shader_parameter(&"smoke", tint)
 	smoked.set_shader_parameter(&"office", _capture(_pause, Vector3.RIGHT,
-		AABB(Vector3(-29.475, 0, -6.96), Vector3(0, 4.2, 13.92))))
+		AABB(Vector3(WEST_X, 0, -6.96), Vector3(0, 4.2, 13.92))))
 	_glass.layers = GLASS_LAYER
 	_pause.layers = GLASS_LAYER
 	_glass.material_override = clear
 	_pause.set_surface_override_material(SMOKE, smoked)
 	RenderingServer.frame_pre_draw.connect(_align)
 	_align()
+
+
+# The packed curtain wall spans all three sides. Only the posts behind the
+# smoke obstruct its virtual eye. Keep the continuous sill and distant frames.
+func _split_west_frame() -> void:
+	var inside := ArrayMesh.new()
+	var outside := ArrayMesh.new()
+	for surface in _packed_frame.get_surface_count():
+		var arrays := _packed_frame.surface_get_arrays(surface)
+		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+		var room := PackedInt32Array()
+		var west := PackedInt32Array()
+		for i in range(0, indices.size(), 3):
+			var a := indices[i]
+			var b := indices[i + 1]
+			var c := indices[i + 2]
+			var behind := vertices[a].x < WEST_X and vertices[b].x < WEST_X and vertices[c].x < WEST_X
+			var target := west if behind else room
+			target.append(a)
+			target.append(b)
+			target.append(c)
+		for mesh: ArrayMesh in [inside, outside]:
+			arrays[Mesh.ARRAY_INDEX] = west if mesh == outside else room
+			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			mesh.surface_set_material(surface, _packed_frame.surface_get_material(surface))
+	_set_frame_mesh(inside)
+	_west_frame.mesh = outside
+	_west_frame.layers = WEST_FRAME_LAYER
+	_frame.add_child(_west_frame)
+
+
+func _set_frame_mesh(mesh: Mesh) -> void:
+	_frame.mesh = mesh
+	# Changing the mesh drops the instance's atlas binding. Reapply the active
+	# day or night bake on a live toggle, not while the room is unloading.
+	if is_instance_valid(_gi) and _gi.is_inside_tree():
+		_gi.set_light_data(_gi.light_data)
 
 
 func _capture(mesh: MeshInstance3D, normal: Vector3, bounds: AABB) -> ViewportTexture:
@@ -65,6 +110,9 @@ func _exit_tree() -> void:
 	RenderingServer.frame_pre_draw.disconnect(_align)
 	_glass.material_override = null
 	_glass.layers = 1
+	if is_instance_valid(_frame):
+		_set_frame_mesh(_packed_frame)
+		_west_frame.free()
 	if is_instance_valid(_pause):
 		_pause.set_surface_override_material(SMOKE, null)
 		_pause.layers = 1
@@ -93,7 +141,7 @@ class Wall extends SubViewport:
 		_camera.environment.ambient_light_color = Color("8aa3d6")
 		_camera.environment.ambient_light_energy = 0.34
 		_camera.attributes = CameraAttributesPractical.new()
-		_camera.cull_mask = 3
+		_camera.cull_mask = 3 if normal == Vector3.RIGHT else 3 | WEST_FRAME_LAYER
 		add_child(_camera)
 
 	func windows_visible(frustum: Array[Plane]) -> bool:
