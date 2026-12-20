@@ -184,15 +184,21 @@ func test_a_new_desk_earns_focus_but_a_glance_back_needs_no_dwell() -> void:
 		check(lens.dof_blur_amount >= low, "returning to the same desk recovers immediately")
 		controls.advance(1.0)
 		eye.look_at(far_desk.to_global(Vector3.UP))
+		var largest_step := 0.0
+		var minimum := amount
 		for frame in range(rate / 2):
 			var depth := lens.dof_blur_far_distance
 			controls.advance(1.0 / rate)
-			if lens.dof_blur_far_distance - depth > 0.6:
-				check(lens.dof_blur_amount < 0.002, "no visible jump to the farther back edge")
-		check(lens.dof_blur_far_distance > plane + 0.6, "a sustained gaze moves the plane")
+			largest_step = maxf(largest_step, absf(lens.dof_blur_far_distance - depth))
+			minimum = minf(minimum, lens.dof_blur_amount)
+		check(largest_step < 9.0 / rate, "no single-frame jump to the farther back edge")
+		check(lens.dof_blur_far_distance > -eye.to_local(far_desk.to_global(Vector3(0, 0.6, -1))).z,
+			"the new work area is sharp once acquired")
 		if rate == 30:
 			reference = lens.dof_blur_amount
 		check(absf(lens.dof_blur_amount - reference) < 0.0001, "same transition at %d Hz" % rate)
+		controls.advance(1.0)
+		check(minimum >= lens.dof_blur_amount, "a handoff never dips below both strengths")
 	_unmount()
 
 
