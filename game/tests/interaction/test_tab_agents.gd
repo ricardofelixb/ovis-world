@@ -421,6 +421,31 @@ func test_quick_travel_changes_lenses_only_under_cover() -> void:
 	NavigationServer3D.free_rid(map)
 
 
+func test_retreat_during_a_desk_switch_keeps_depth_continuous() -> void:
+	var eye := _focus_office(12)
+	var map := _navigation_map()
+	var near := loader.binder.stations[4].desk
+	var far_desk := loader.binder.stations[6].desk
+	loader.user.global_position = near.to_global(Vector3(0, 0, 1.8))
+	eye.look_at(near.to_global(Vector3.UP))
+	controls.advance(1.0)
+	eye.look_at(far_desk.to_global(Vector3.UP))
+	controls.advance(10.0 / 60)
+	var lens := eye.attributes as CameraAttributesPractical
+	var largest_step := 0.0
+	Input.action_press("back")
+	for frame in 16:
+		var depth := lens.dof_blur_far_distance
+		controls.advance(1.0 / 60)
+		largest_step = maxf(largest_step, absf(lens.dof_blur_far_distance - depth))
+	Input.action_release("back")
+	check(largest_step < 0.20, "largest retreat step during handoff: %.3f m" % largest_step)
+	check(lens.dof_blur_far_distance > -eye.to_local(far_desk.to_global(Vector3(0, 0.6, -1))).z,
+		"the fading lens still reaches the new desk's back edge")
+	_unmount()
+	NavigationServer3D.free_rid(map)
+
+
 func test_focus_matches_the_seat_ease_unless_already_retreating() -> void:
 	var eye := _focus_office()
 	var map := _navigation_map()
