@@ -793,6 +793,73 @@ func test_entry_holds_mismatched_narrow_grid_until_resize_arrives_or_times_out()
 	holder.free()
 
 
+func _word_grid(view: View, size: Vector2i, seq: int, words: Array) -> void:
+	var runs := []
+	for y in size.y:
+		runs.append([[0, words[y]]] if y < words.size() else [])
+	view.receive({"type":"desk.terminal.grid", "seq":seq, "cols":size.x, "rows":size.y, "runs":runs,
+		"cursor":{"visible":false}})
+
+
+func test_cached_desk_grid_shows_at_once_and_the_live_attach_replaces_it() -> void:
+	var ctx := _setup_panel(Vector2(1920, 1080))
+	var holder: Node3D = ctx.holder
+	var view: View = ctx.view
+	var panel: SeatedPanel = ctx.panel
+	var wanted := panel.desired_grid(16)
+	_word_grid(view, wanted, 5, ["other"])
+	panel.open_from_monitor(true)
+	panel.set_resize_pending_grant(true)
+	panel.set_requested_grid(wanted)
+
+	# The companion repaints a parked desk as the next full grid, with no status between.
+	_word_grid(view, wanted, 6, ["cached", "stale"])
+	check(not panel.is_awaiting_resize() and panel.is_active(), "cached matching grid shows while grant is pending")
+	check(view.row_data(0).tx_s == PackedStringArray(["cached"]), "cached grid replaces the previous desk")
+	view.receive({"type":"desk.terminal.rows", "seq":8, "rows":[{"index":0, "runs":[[0, "early"]]}],
+		"cursor":{"visible":false}})
+	check(view.row_data(0).tx_s == PackedStringArray(["cached"]), "a patch past the next seq is ignored")
+
+	# The live replay arrives as a fresh full grid and leaves nothing of the cached one.
+	_word_grid(view, wanted, 7, ["fresh"])
+	check(view.row_data(0).tx_s == PackedStringArray(["fresh"]) and view.row_data(1).tx_s.is_empty(),
+		"live grid replaces every cached row")
+	view.receive({"type":"desk.terminal.rows", "seq":8, "rows":[{"index":1, "runs":[[0, "typed"]]}],
+		"cursor":{"visible":false}})
+	check(view.row_data(1).tx_s == PackedStringArray(["typed"]), "live patches follow the fresh grid")
+	panel.set_resize_pending_grant(false)
+	check(not panel.is_awaiting_resize() and panel.is_active(), "grant keeps the live grid shown")
+
+	# A cached grid of another size is held until the live attach brings the requested one.
+	panel.close()
+	view.clear()
+	panel.open_from_monitor(true)
+	panel.set_resize_pending_grant(true)
+	panel.set_requested_grid(wanted)
+	_word_grid(view, Vector2i(80, 24), 1, ["cached"])
+	check(panel.is_awaiting_resize() and panel.is_active(), "mismatched cached grid is held, not revoked")
+	_word_grid(view, wanted, 2, ["fresh"])
+	check(not panel.is_awaiting_resize() and view.row_data(0).tx_s == PackedStringArray(["fresh"]),
+		"live grid at the requested size ends the hold")
+
+	# F11 fits a matching cached grid at the requested pitch at once.
+	panel.close()
+	view.clear()
+	var screen := Fullscreen.new()
+	holder.add_child(screen)
+	screen.setup(view, 18)
+	screen.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	screen.size = Vector2(1920, 1080)
+	var full := screen.desired_grid(16)
+	_word_grid(view, full, 1, ["cached"])
+	screen.toggle()
+	screen.set_requested_grid(full)
+	var area := screen.content_area()
+	check(is_equal_approx(screen.cell_width, minf(area.x / (full.x + 2), area.y / (full.y * 2))),
+		"F11 draws a matching cached grid at the requested pitch")
+	holder.free()
+
+
 func test_fullscreen_keeps_requested_pitch_through_transient_grids() -> void:
 	var ctx := _setup_panel(Vector2(1920, 1080))
 	var holder: Node3D = ctx.holder

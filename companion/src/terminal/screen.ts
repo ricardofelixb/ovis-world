@@ -19,6 +19,8 @@ const RESIZE_FLOOR_MS = 40;
 const RESIZE_NO_REDRAW_MS = 450;
 const RESIZE_SETTLE_MS = 45;
 const RESIZE_MAX_WAIT_MS = 800;
+// Replay blocks arrive back to back; a screen still blank after this is really blank.
+const STALE_BLANK_MS = 250;
 
 type VtState = "ground" | "esc" | "esc_intermediate" | "csi" | "osc" | "st_string";
 
@@ -332,6 +334,10 @@ export class TerminalScreen {
   private rows = 0;
   private fixed = false;
   private seq = 0;
+  private snapshot?: Extract<ScreenFrame, { type: "desk.terminal.grid" }>;
+  private parked = false;
+  // The viewer still shows a parked picture that a blank replay prefix must not erase.
+  private stale = false;
   private full = true;
   private uploaded = new Map<number, { generation: number; key: number }>();
   private lastImages: Placement[] = [];
@@ -344,6 +350,7 @@ export class TerminalScreen {
   private timer?: ReturnType<typeof setTimeout>;
   private hold?: ReturnType<typeof setTimeout>;
   private waiting?: ReturnType<typeof setTimeout>;
+  private staleTimer?: ReturnType<typeof setTimeout>;
   onFirstGrid?: () => void;
   private next = 0;
   private resizeFloor = 0;
@@ -366,9 +373,28 @@ export class TerminalScreen {
   private decoder = new TextDecoder();
 
   constructor(private agent_key: string, private send: (frame: ScreenFrame) => void, private blocked = () => false,
-    private theme = localTheme(), private binary: (packet: Buffer) => void = () => {}) {}
+    private theme = localTheme(), private binary: (packet: Buffer) => void = () => {},
+    private nextSeq = () => ++this.seq) {}
+
+  // The last complete IPC picture survives both a pending flush and a new
+  // attach. Replaying it never runs the live grid callback.
+  park() {
+    this.pause();
+    this.parked = true;
+    this.onFirstGrid = undefined;
+  }
+
+  repaint() {
+    if (this.snapshot) this.send({ ...this.snapshot, seq: this.nextSeq() });
+  }
 
   geometry(cols: number, rows: number, fixed = false) {
+    if (this.parked) {
+      // Rebuild scrollback from the new replay, without clearing the viewer.
+      this.reset();
+      this.parked = false;
+      this.stale = !!this.snapshot;
+    }
     if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || rows < 1 ||
         cols > 1000 || rows > 500 || cols * rows > 50000) throw Error("Unsupported grid");
     if (this.engine) {
@@ -408,6 +434,7 @@ export class TerminalScreen {
         if (!this.waiting) this.schedule();
       }, 500);
       this.waiting = setTimeout(() => {
+        if (this.snapshot) return;
         this.send({ type: "desk.terminal.status", agent_key: this.agent_key, message: "Waiting for terminal output" });
       }, 1200);
     }
@@ -611,6 +638,10 @@ export class TerminalScreen {
     this.pendingBytes += encoded.length;
     const engine = this.engine!;
     if (replay) this.resizePendingPaint = false;
+    if (this.stale) this.staleTimer ??= setTimeout(() => {
+      this.stale = false;
+      this.schedule();
+    }, STALE_BLANK_MS);
     const trackLive = this.full && this.resizeDeadline > 0 && !replay && !this.resizeSawLive && !this.resizePendingPaint;
     // Compare only printable-glyph segments against the live grid so erases, scrolls, and unchanged rewrites keep holding.
     if (trackLive) {
@@ -652,7 +683,7 @@ export class TerminalScreen {
   }
 
   scroll(lines: number) {
-    if (!this.engine || !Number.isSafeInteger(lines) || this.engine.alternate()) return;
+    if (this.parked || !this.engine || !Number.isSafeInteger(lines) || this.engine.alternate()) return;
     const { scrollback, viewportTop } = this.engine.history();
     const offset = lines ? Math.max(0, Math.min(scrollback, scrollback - viewportTop + lines)) : 0;
     if (offset === scrollback - viewportTop) return;
@@ -701,10 +732,23 @@ export class TerminalScreen {
   }
 
   clear(message?: string) {
+    this.reset();
+    this.snapshot = undefined;
+    if (!this.parked || message) this.send({ type: "desk.terminal.status", agent_key: this.agent_key, message: message ?? "" });
+  }
+
+  private pause() {
     clearInterval(this.themeTimer);
     clearTimeout(this.waiting);
     clearTimeout(this.hold);
     clearTimeout(this.timer);
+    clearTimeout(this.staleTimer);
+    this.waiting = this.hold = this.timer = this.themeTimer = this.staleTimer = undefined;
+  }
+
+  private reset() {
+    this.pause();
+    this.stale = false;
     this.cols = 0;
     this.next = 0;
     this.resizeFloor = 0;
@@ -721,7 +765,6 @@ export class TerminalScreen {
     this.wasBlocked = false;
     this.lastMouse = false;
     this.lastAlternate = false;
-    this.timer = undefined;
     this.engine?.dispose();
     this.engine = undefined;
     this.uploaded.clear();
@@ -731,7 +774,6 @@ export class TerminalScreen {
     this.previousLinks = [];
     this.previousContinues = [];
     this.lastViewportTop = 0;
-    this.send({ type: "desk.terminal.status", agent_key: this.agent_key, message: message ?? "" });
   }
 
   // Leave dirty bits in Ghostty while IPC drains. Only parsing is on the credit path.
@@ -780,6 +822,13 @@ export class TerminalScreen {
   private flush() {
     const { engine, cols, rows, agent_key } = this;
     if (!engine || engine.syncOutput()) return;
+    if (this.stale) {
+      const { viewportTop } = engine.history();
+      for (let y = 0; y < rows && this.stale; y++) {
+        if (engine.rowCells(viewportTop + y)?.some(c => c.text !== "" && c.text !== " ")) this.stale = false;
+      }
+      if (this.stale) return;
+    }
     const bytes = this.pendingBytes;
     const wasBlocked = this.wasBlocked;
     this.pendingBytes = 0;
@@ -818,15 +867,18 @@ export class TerminalScreen {
       const hasLinks = gridLinks.some(rowLinks => rowLinks.length > 0);
       this.lastMouse = mouse;
       this.lastAlternate = alternate;
-      const header = { agent_key, seq: ++this.seq, cursor: engine.cursorState(), defaults: this.defaults, mouse, alternate };
+      const header = { agent_key, seq: this.nextSeq(), cursor: engine.cursorState(), defaults: this.defaults, mouse, alternate };
       this.next = performance.now() + 1000 / 30;
       this.resizeFloor = 0;
       this.resizeDeadline = 0;
       this.resizeSawLive = false;
       this.resizePendingPaint = false;
+      // Cached paint is text only: the game drops a desk's image textures once
+      // another desk shows, and the live replay uploads them again.
+      this.snapshot = { ...header, type: "desk.terminal.grid", cols, rows, runs: grid,
+        ...(this.fixed ? { fixed: true } : {}), ...(hasLinks ? { links: gridLinks.slice() } : {}) };
       const images = this.flushImages();
-      this.send({ ...header, type: "desk.terminal.grid", cols, rows, runs: grid, ...(images && { images }),
-        ...(this.fixed ? { fixed: true } : {}), ...(hasLinks ? { links: gridLinks } : {}) });
+      this.send({ ...this.snapshot, ...(images && { images }) });
       this.full = false;
     } else {
       const dirty: Row[] = [];
@@ -893,7 +945,11 @@ export class TerminalScreen {
       if (!images && !changed && dirty.length === 0 && mouse === this.lastMouse && alternate === this.lastAlternate) return;
       this.lastMouse = mouse;
       this.lastAlternate = alternate;
-      const header = { agent_key, seq: ++this.seq, cursor: engine.cursorState(), defaults: this.defaults, mouse, alternate };
+      const header = { agent_key, seq: this.nextSeq(), cursor: engine.cursorState(), defaults: this.defaults, mouse, alternate };
+      const runs = this.snapshot!.runs.slice();
+      for (const row of dirty) runs[row.index] = row.runs;
+      this.snapshot = { ...this.snapshot!, ...header, runs,
+        links: this.previousLinks.some(row => row.length) ? this.previousLinks.slice() : undefined };
       const interactive = !wasBlocked && dirty.length <= INTERACTIVE_MAX_ROWS && bytes <= INTERACTIVE_MAX_BYTES;
       this.next = performance.now() + 1000 / (interactive ? 60 : 30);
       this.send({ ...header, type: "desk.terminal.rows", cols, rows: dirty, ...(images && { images }) });

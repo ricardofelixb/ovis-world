@@ -1,16 +1,41 @@
 import type { Send } from "../ipc/server";
 import type { AgentRecord, WorldModel } from "../model";
 import { observePane } from "../ovis/observe";
-import { terminalPool } from "../ovis/pool";
+import { terminalPool, type TerminalLoss } from "../ovis/pool";
 import { interaction } from "../ovis/interaction";
 import type { TerminalAction, TerminalInput } from "./input";
 import { TerminalScreen } from "./screen";
 import { localTheme } from "./theme";
 
+const SCREEN_LIMIT = 4;
+
+function sameDesk(a: AgentRecord, b: AgentRecord) {
+  return a.key === b.key && a.machineId === b.machineId && a.paneId === b.paneId &&
+    a.terminalId === b.terminalId && a.agentKind === b.agentKind && a.target?.binding === b.target?.binding;
+}
+
 export function focusedTerminal(config: Parameters<typeof observePane>[0], send: Send, blocked: () => boolean,
   binary?: (packet: Buffer) => void) {
   const theme = localTheme();
-  const pool = terminalPool(config);
+  const pool = terminalPool(config, lost);
+  // In insertion order, including the focused desk as the newest entry.
+  const desks = new Map<string, { agent: AgentRecord; screen: TerminalScreen }>();
+  let seq = 0;
+  function evict(id: string, message?: string) {
+    desks.get(id)?.screen.clear(message);
+    desks.delete(id);
+  }
+  function lost(machineId: string, paneId?: string) {
+    for (const [id, { agent }] of desks) {
+      if (agent.machineId !== machineId || (paneId !== undefined && paneId !== agent.paneId)) continue;
+      if (id === key) {
+        stop?.();
+        stop = screen = peer = current = undefined;
+        key = null;
+        evict(id, "Terminal closed");
+      } else evict(id);
+    }
+  }
   let key: string | null = null;
   let current: AgentRecord | undefined;
   let stop: (() => void) | undefined;
@@ -22,13 +47,16 @@ export function focusedTerminal(config: Parameters<typeof observePane>[0], send:
     send({ type: "terminal.state", agent_key, input_id, ready: !!input_id, message });
 
   const input: typeof update & TerminalInput & {
+    lost: TerminalLoss;
     dispose(): void;
     focusedAgent(agent_key: string): AgentRecord | undefined;
     action(msg: TerminalAction): void;
   } = Object.assign(update, {
+    lost,
     dispose() {
       key = null;
       stop?.();
+      for (const id of desks.keys()) evict(id);
       stop = screen = peer = current = undefined;
       pool.dispose();
     },
@@ -60,24 +88,35 @@ export function focusedTerminal(config: Parameters<typeof observePane>[0], send:
         a.paneId === previous.paneId && a.terminalId === previous.terminalId);
     }
     const connected = Object.values(world.machines).filter(m => m.state === "connected" && m.freshness === "live");
-    if (next?.freshness !== "live" || world.needsSnapshot || !connected.some(m => m.id === next?.machineId)) next = undefined;
+    const live = (a?: AgentRecord) => a?.freshness === "live" && !world.needsSnapshot && connected.some(m => m.id === a.machineId);
+    if (!live(next)) next = undefined;
+    const replacement = previous && focus === key;
+    const unchanged = previous && next && sameDesk(previous, next);
     key = focus;
     current = next;
     drive = !!(next?.agentKind && next.terminalId && world.machines[next.machineId]?.drive);
-    if (previous && next && next.key === previous.key &&
-        next.paneId === previous.paneId && next.agentKind === previous.agentKind &&
-        next.terminalId === previous.terminalId && next.target?.binding === previous.target?.binding) {
-      pool.sync(connected.map(m => m.id));
+    if (!unchanged) {
+      stop?.();
+      if (!replacement) screen?.park();
+      stop = screen = peer = undefined;
+    }
+    for (const [id, { agent }] of desks) {
+      const record = world.agents[id];
+      if (!record || !live(record) || !sameDesk(agent, record)) evict(id);
+    }
+    pool.sync(connected.map(m => m.id));
+    if (unchanged) {
       if (!drive) peer?.lose();
       return;
     }
-    stop?.();
-    stop = screen = peer = undefined;
-    pool.sync(connected.map(m => m.id));
     if (!next) return;
-    if (previous) send({ type: "desk.terminal.status", agent_key: focus, message: "Session changed", next_agent_key: next.key });
+    if (replacement) send({ type: "desk.terminal.status", agent_key: focus, message: "Session changed", next_agent_key: next.key });
     key = next.key;
-    screen = new TerminalScreen(key, send, blocked, theme, binary);
+    screen = desks.get(key)?.screen ?? new TerminalScreen(key, send, blocked, theme, binary, () => ++seq);
+    desks.delete(key);
+    desks.set(key, { agent: next, screen });
+    if (desks.size > SCREEN_LIMIT) evict(desks.keys().next().value!);
+    screen.repaint();
     peer = interaction(config, next, screen, input, (id, message) => {
       // Explicit defocus already revoked the game grant. A late denial from
       // teardown would instead cancel a fresh resume on the same pane.

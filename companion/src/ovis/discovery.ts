@@ -15,6 +15,7 @@ import { paneAgentRole } from "./extensions/fork";
 import { probeSpeech } from "./extensions/speech";
 import type { SessionSnapshot } from "./protocol";
 import type { LiveSession } from "./world";
+import type { TerminalLoss } from "./pool";
 
 type Publish = (event: OvisEvent) => void;
 const now = () => Math.floor(performance.now());
@@ -53,7 +54,7 @@ function matchLocation(id: string, row: LiveSession, snapshot: SessionSnapshot) 
 }
 
 async function observe(pc: MachineClient, name: string, transport: OvisTransport, signal: AbortSignal,
-  publish: Publish, speechReachable: boolean) {
+  publish: Publish, speechReachable: boolean, lost?: TerminalLoss) {
   const id = pc.id;
   async function refresh(snapshot?: SessionSnapshot) {
     const [sessions, current, drive] = await Promise.all([
@@ -115,14 +116,18 @@ async function observe(pc: MachineClient, name: string, transport: OvisTransport
           if (id === "local" && frame.event.type === "seen") publish({ kind: "seen", at: now(), finishes: frame.event.finishes });
           break;
         case "pane-status": publish({ kind: "frame", at: now(), machineId: id, frame }); break;
-        case "session-changed": case "pane-exited": case "pane-moved": case "terminals-lost": await refresh(); break;
+        case "pane-exited": case "pty-exit": case "terminals-lost":
+          lost?.(id, frame.type === "terminals-lost" ? undefined : frame.pane_id);
+          await refresh();
+          break;
+        case "session-changed": case "pane-moved": await refresh(); break;
       }
     }
   }
 }
 
 export async function discover(owner: AbortSignal, publish: Publish, state: (value: string) => void,
-  env?: Parameters<typeof configuredHost>[0], supplied?: Awaited<ReturnType<typeof configuredHost>> | null) {
+  env?: Parameters<typeof configuredHost>[0], supplied?: Awaited<ReturnType<typeof configuredHost>> | null, lost?: TerminalLoss) {
   const config = supplied === undefined ? await configuredHost(env).catch(() => null) : supplied;
   if (!config) return state("Ovis not configured");
   while (!owner.aborted) {
@@ -160,7 +165,7 @@ export async function discover(owner: AbortSignal, publish: Publish, state: (val
           return;
         }
         publish(event.kind === "roster" ? { ...event, finishes: seen } : event);
-      }, speechReachable));
+      }, speechReachable, lost));
       // Machine membership can change even when no pane stream is active.
       const membership = (async () => {
         const key = (list: typeof machines) => JSON.stringify(list.map(m => [m.id, m.name, m.state]));

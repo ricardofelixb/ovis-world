@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import * as ghostty from "../../src/ovis/ghostty";
 import { deskCard } from "../../src/ipc/card";
 import { emptyWorld, reduce } from "../../src/model";
 import { sessionBinding } from "../../src/ovis/protocol";
@@ -74,8 +75,13 @@ test("warm passive focus switches panes, drops old streams and disposes on disco
   expect(h.connections()).toBe(1);
   h.terminal(world, b.key);
   await until(() => h.grids.length === 2);
+  const before = h.pictures.length;
   h.terminal(world, a.key);
-  await until(() => h.grids.length === 3);
+  expect(h.pictures.slice(before)).toEqual(["desk.terminal.grid"]);
+  expect(h.grids[2]).toEqual({ ...h.grids[0] as object, seq: 3 });
+  await until(() => h.grids.length === 4);
+  expect(h.grids[3]).toEqual({ ...h.grids[0] as object, seq: 4 });
+  expect(h.pictures.slice(before)).toEqual(["desk.terminal.grid", "desk.terminal.grid"]);
   h.emit({ type: "pty-data", pane_id, data: "old", flow: { stream_id: "1", offset: 22 } });
   h.emit({ type: "input-ready", pane_id: b.paneId });
   await Bun.sleep(30);
@@ -94,6 +100,65 @@ test("warm passive focus switches panes, drops old streams and disposes on disco
   await Bun.sleep(1100);
   expect(h.connections()).toBe(0);
 });
+
+test("four desks include the active one; a hit promotes it and eviction and shutdown dispose WASM", async () => {
+  const engines = spyOn(ghostty, "newEngine");
+  try {
+    await using h = await setup();
+    const a = h.world.agents[h.agent_key]!;
+    const agents = { ...h.world.agents };
+    for (const key of ["b", "c", "d", "e"]) agents[key] = { ...a, key, paneId: key, terminalId: `term-${key}` };
+    const world = { ...h.world, agents };
+    await until(() => h.grids.length === 1);
+    for (const key of ["b", "c", "d"]) {
+      const n = h.grids.length;
+      h.terminal(world, key);
+      await until(() => h.grids.length === n + 1);
+    }
+    const engine = (i: number) => engines.mock.results[i]!.value as ReturnType<typeof ghostty.newEngine>;
+    expect(() => engine(0).history()).not.toThrow();
+    h.terminal(world, a.key);
+    expect(h.grids).toHaveLength(5);
+    await until(() => h.grids.length === 6);
+    h.terminal(world, "e");
+    expect(() => engine(1).history()).toThrow("disposed");
+    await until(() => h.grids.length === 7);
+    h.terminal(world, "b");
+    expect(h.grids).toHaveLength(7);
+    h.terminal.dispose();
+    for (let i = 0; i < engines.mock.calls.length; i++) expect(() => engine(i).history()).toThrow("disposed");
+  } finally { engines.mockRestore(); }
+});
+
+test("a parked desk is forgotten on any identity or liveness change, even if restored before focus", async () => {
+  await using h = await setup();
+  const { world, agent_key: key } = h;
+  const a = world.agents[key]!;
+  const changed = (fields: Partial<typeof a>) => ({ ...world, agents: { [key]: { ...a, ...fields } } });
+  for (const invalid of [changed({ freshness: "away" }), changed({ paneId: "other" }), changed({ terminalId: "new" }),
+    changed({ agentKind: "other" }), changed({ target: { ...a.target!, binding: "other" } }), changed({ machineId: "other" }),
+    { ...world, agents: {} }, { ...world, needsSnapshot: true }, { ...world, machines: {} }]) {
+    const n = h.grids.length;
+    await until(() => h.grids.length === n + 1);
+    h.terminal(world, null);
+    h.terminal(invalid);
+    h.terminal(world, key);
+    expect(h.grids).toHaveLength(n + 1);
+  }
+});
+
+for (const exit of [{ type: "pane-exited", pane_id }, { type: "pty-exit", pane_id, code: 0 }, { type: "terminals-lost" }] as const) {
+  test(`idle pooled socket evicts parked desks on ${exit.type}`, async () => {
+    await using h = await setup();
+    await until(() => h.grids.length === 1);
+    h.terminal(h.world, null);
+    await until(() => h.log.frames.at(-1)?.type === "detach");
+    h.emit(exit);
+    await Bun.sleep(25);
+    h.terminal(h.world, h.agent_key);
+    expect(h.grids).toHaveLength(1);
+  });
+}
 
 test("each attach replays a fresh zstd stream, decoded across blocks and credited in plain bytes", async () => {
   const history = Array.from({ length: 60 }, (_, i) => `\x1b[36m${String(i).padStart(2, "0")}\x1b[0m survey row \u661f\r\n`).join("");
@@ -319,6 +384,65 @@ test("a refused insert cannot be credited to a simultaneous Enter or fall back t
   await until(() => h.enters.length === 1);
   expect(h.enters[0]?.evidence).toBeUndefined();
   expect(h.writes()).toHaveLength(2);
+});
+
+test("cached paint survives a slow, blank replay prefix but never grants a new sit", async () => {
+  const gate = Promise.withResolvers<void>();
+  let checks = 0;
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    if (String(input).endsWith("/api/health") && ++checks === 2) await gate.promise;
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  await using h = await setup({ manual: true, silentAttach: true, fetchImpl });
+  h.begin();
+  await approve(h);
+  const attaches = () => h.log.frames.filter(f => f.type === "attach");
+  await until(() => attaches().length === 1);
+  h.emit({ type: "pty-data", pane_id, data: "old" });
+  h.emit({ type: "input-ready", pane_id });
+  await until(() => !!h.id());
+  const old = h.id()!;
+  h.emit({ type: "pty-data", pane_id, data: " desk" });
+  await until(() => h.pictures.at(-1) === "desk.terminal.rows");
+  h.emit({ type: "pty-data", pane_id, data: "\x1b[?2026hpartial" });
+  await until(() => h.log.frames.filter(f => f.type === "pty-ack").length === 3);
+  h.terminal(h.world, null);
+  const n = h.pictures.length;
+  await Bun.sleep(1050); // the old synchronized-output hold cannot fire while parked
+  h.terminal(h.world, h.agent_key);
+  expect(h.pictures.slice(n)).toEqual(["desk.terminal.grid"]);
+  expect(h.grids[1]).toMatchObject({ seq: 3, cols: 80, rows: 24 });
+  expect(JSON.stringify(h.grids[1])).toContain("old desk");
+  h.begin(); h.resize(100, 30);
+  await until(() => checks === 2 && h.roles().length === 4);
+  h.emit({ type: "role-ack", mode: "observe" });
+  h.emit({ type: "role-ack", mode: "interact" });
+  h.emit({ type: "input-ready", pane_id });
+  await Bun.sleep(25);
+  h.key("Enter", "", false, old);
+  expect(h.id()).toBeUndefined();
+  expect(attaches()).toHaveLength(1);
+  gate.resolve();
+  await until(() => attaches().length === 2);
+  await Bun.sleep(1250); // even the slow-attach notice must not erase the snapshot
+  expect(h.pictures.slice(n)).toEqual(["desk.terminal.grid"]);
+  h.emit({ type: "pty-data", pane_id, data: "\x1b[2J\x1b[H", replay: true });
+  await Bun.sleep(40);
+  expect(h.pictures.slice(n)).toEqual(["desk.terminal.grid"]);
+  h.emit({ type: "pty-data", pane_id, data: "fresh", replay: true });
+  await until(() => h.grids.length === 3);
+  expect(h.grids[2]).toMatchObject({ seq: 4, cols: 100, rows: 30 });
+  expect(JSON.stringify(h.grids[2])).not.toContain("old desk");
+  expect(JSON.stringify(h.grids[2])).toContain("fresh");
+  h.key("Enter"); h.resize(105, 32);
+  expect(h.id()).toBeUndefined();
+  expect(h.writes()).toBeEmpty();
+  expect(h.log.frames.some(f => f.type === "resize")).toBeFalse();
+  h.emit({ type: "input-ready", pane_id });
+  await until(() => !!h.id());
+  expect(h.id()).not.toBe(old);
+  h.key("Enter");
+  await until(() => h.writes().length === 1);
 });
 
 test("a silent attach shows a notice, never accepts blind typing and recovers on a late first paint", async () => {
