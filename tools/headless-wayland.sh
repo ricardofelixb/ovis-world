@@ -2,6 +2,10 @@
 # Keep GPU rendering active even when the desktop switches workspaces.
 set -euo pipefail
 
+if [[ ${OVIS_HEADLESS_WAYLAND:-} == 0 ]] || ! command -v sway >/dev/null 2>&1; then
+    exec "$@"
+fi
+
 tmp=$(mktemp -d)
 child= compositor=
 cleanup() {
@@ -36,4 +40,8 @@ for ((i=0; i<100; i++)); do
     done
     sleep 0.05
 done
-exit 1
+
+cleanup
+trap - EXIT INT TERM
+echo 'Headless sway did not create a socket; using the desktop display.' >&2
+exec "$@"
