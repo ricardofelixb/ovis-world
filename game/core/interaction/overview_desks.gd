@@ -20,6 +20,7 @@ class Mark:
 	var rect: Rect2
 	var pin: Vector2
 	var front: bool
+	var column: int
 	var hire: bool
 	var label: String
 	var status: String
@@ -28,6 +29,10 @@ class Mark:
 	func clickable() -> bool:
 		return hire or not label.is_empty()
 
+var on_strip := false:
+	set(value):
+		on_strip = value
+		queue_redraw()
 var hover := 0:
 	set(value):
 		if hover != value:
@@ -88,7 +93,11 @@ func populate(binder: Binder, camera: Camera3D, rooms: PackedStringArray, middle
 			return not a.front
 		return a.desk.global_position.x < b.desk.global_position.x)
 	_choices.clear()
+	var columns: Array[int] = [0, 0]
 	for mark in ordered:
+		var rail := int(mark.front)
+		mark.column = columns[rail]
+		columns[rail] += 1
 		if mark.clickable():
 			_choices.append(mark.number)
 	if hover not in _choices or _marks[hover - 1].key != previous:
@@ -104,7 +113,34 @@ func _preferred() -> int:
 			return number
 		if not occupied and not mark.hire:
 			occupied = number
-	return occupied if occupied else _choices.front() if _choices else 0
+	if occupied or _choices.is_empty():
+		return occupied
+	return _choices[0]
+
+
+func cycle(step: int) -> void:
+	var index := _choices.find(hover)
+	if on_strip:
+		index = -1 if step > 0 else 0
+	hover = _choices[posmod(index + step, _choices.size())]
+
+
+func neighbor(direction: Vector2i) -> int:
+	var current := _marks[hover - 1]
+	var best := 0
+	var nearest := INF
+	for number in _choices:
+		var other := _marks[number - 1]
+		var dx := other.column - current.column
+		var dy := int(other.front) - int(current.front)
+		if direction.x * dx + direction.y * dy <= 0:
+			continue
+		# Prefer the current rail to even the closest diagonal.
+		var distance := absi(dx) + absi(dy) * _marks.size()
+		if distance < nearest:
+			best = number
+			nearest = distance
+	return best
 
 
 func place(bounds: AABB, zoom: float) -> void:
@@ -166,7 +202,7 @@ func _draw() -> void:
 
 
 func _draw_mark(mark: Mark, pulse: float) -> void:
-	var active := mark.number == hover
+	var active := not on_strip and mark.number == hover
 	var urgent := mark.priority == Priority.INPUT
 	var rect := mark.rect
 	var start := Vector2(rect.get_center().x, rect.position.y if mark.front else rect.end.y)

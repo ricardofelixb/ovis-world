@@ -18,7 +18,7 @@ const STRIP := 248
 const EDGE := 16
 const HEAD := 88
 const ROW := 56
-const FOOT := 52
+const FOOT := 62
 
 var camera := Camera3D.new()
 var origin := 0
@@ -70,6 +70,7 @@ func open(binder: Binder, eye: Camera3D) -> void:
 	origin = binder.current_floor
 	flipped = false
 	desks.hover = 0
+	desks.on_strip = false
 	_hover_row = 0
 	binder.range_eye = eye
 	# Frame every desk and, where the world has one, the walkable floor.
@@ -90,6 +91,8 @@ func open(binder: Binder, eye: Camera3D) -> void:
 
 func _refresh() -> void:
 	desks.populate(_binder, camera, Cutaway.ROOMS if _cutaway else [], _bounds.get_center().z)
+	if not desks.hover:
+		desks.on_strip = true
 	_layout()
 
 
@@ -134,29 +137,79 @@ func dive(number: int) -> void:
 func handle(event: InputEvent) -> void:
 	if _returning or _dive > 0.0:
 		return
+	var key := event as InputEventKey
+	var code := key.keycode if key and key.pressed and not (key.ctrl_pressed or key.alt_pressed or key.meta_pressed) else KEY_NONE
 	var wheel := event as InputEventMouseButton
 	if wheel and wheel.button_index not in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		wheel = null
 	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out") \
 		or event.is_action_pressed("overview_menu", false, true):
 		cancelled.emit()
-	elif event.is_action_pressed("ui_down", true) or event.is_action_pressed("ui_up", true):
-		flip(_binder.current_floor + (1 if event.is_action_pressed("ui_down", true) else -1))
+	elif code in [KEY_PAGEUP, KEY_BRACKETLEFT]:
+		flip(_binder.current_floor - 1)
+	elif code in [KEY_PAGEDOWN, KEY_BRACKETRIGHT]:
+		flip(_binder.current_floor + 1)
+	elif code >= KEY_1 and code <= KEY_9:
+		flip(code - KEY_1 + 1)
+	elif code == KEY_TAB and desks.hover:
+		desks.cycle(-1 if key.shift_pressed else 1)
+		_focus_strip(false)
+	elif event.is_action_pressed("ui_accept"):
+		if desks.on_strip:
+			_focus_strip(false)
+		elif desks.hover:
+			desk_chosen.emit(desks.hover)
+	elif event.is_action_pressed("ui_left", true) or code in [KEY_A, KEY_H]:
+		_move(Vector2i.LEFT)
+	elif event.is_action_pressed("ui_right", true) or code in [KEY_D, KEY_L]:
+		_move(Vector2i.RIGHT)
+	elif event.is_action_pressed("ui_up", true) or code in [KEY_W, KEY_K]:
+		_move(Vector2i.UP)
+	elif event.is_action_pressed("ui_down", true) or code in [KEY_S, KEY_J]:
+		_move(Vector2i.DOWN)
 	elif wheel:
 		if wheel.pressed:
 			flip(_binder.current_floor + (1 if wheel.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1))
 	elif event is InputEventMouse and _flight == FLIGHT:
+		var motion := event as InputEventMouseMotion
+		var click := event.is_action_pressed("point")
+		if not click and (not motion or motion.relative.is_zero_approx()):
+			return
 		var point := (event as InputEventMouse).position
 		var row := _row_at(point)
 		if row != _hover_row:
 			_hover_row = row
 			_strip.queue_redraw()
-		desks.hover = 0 if row else desk_at(point)
-		if event.is_action_pressed("point"):
-			if _hover_row:
-				flip(_hover_row)
-			elif desks.hover:
-				desk_chosen.emit(desks.hover)
+		if row:
+			if click:
+				flip(row)
+			return
+		var number := desk_at(point)
+		if number:
+			desks.hover = number
+			_focus_strip(false)
+			if click:
+				desk_chosen.emit(number)
+
+
+func _focus_strip(active: bool) -> void:
+	if desks.on_strip != active and desks.hover:
+		desks.on_strip = active
+		_strip.queue_redraw()
+
+
+func _move(direction: Vector2i) -> void:
+	if desks.on_strip:
+		if direction.y:
+			flip(_binder.current_floor + direction.y)
+		elif direction.x > 0:
+			_focus_strip(false)
+		return
+	var number := desks.neighbor(direction)
+	if number:
+		desks.hover = number
+	elif direction.x < 0:
+		_focus_strip(true)
 
 
 func desk_at(point: Vector2) -> int:
@@ -258,6 +311,8 @@ func _draw_strip() -> void:
 		_strip.draw_rect(row, shade)
 		if active:
 			_strip.draw_rect(Rect2(row.position, Vector2(3, row.size.y)), UiTheme.BRASS)
+			if desks.on_strip:
+				_strip.draw_rect(row, UiTheme.BRASS, false, 2)
 		var badge := Vector2(row.position.x + 26, row.get_center().y)
 		_strip.draw_circle(badge, 16, UiTheme.BRASS if active else UiTheme.RIM, true, -1, true)
 		_strip.draw_circle(badge, 14, UiTheme.BRASS if active else UiTheme.INK, true, -1, true)
@@ -269,7 +324,9 @@ func _draw_strip() -> void:
 			var count := Rect2(row.end.x - 38, badge.y - 11, 30, 22)
 			_strip.draw_style_box(_urgent, count)
 			_text(count.position + Vector2(0, 16), str(entry.waiting), 14, UiTheme.INK, 30)
-	_text(Vector2(0, _strip.size.y - 20), "↑ ↓  floors    ·    Esc  close", 14, UiTheme.TEXT_SOFT, STRIP)
+	var hint := "↑ ↓  floors    ·    →  desks" if desks.on_strip else "Arrows / Tab  desks    ·    Enter  go"
+	_text(Vector2(0, _strip.size.y - 36), hint, 13, UiTheme.BRASS, STRIP)
+	_text(Vector2(0, _strip.size.y - 15), "PgUp / PgDn  floors    ·    Esc  close", 13, UiTheme.TEXT_SOFT, STRIP)
 
 
 func _text(at: Vector2, text: String, px: int, color: Color, width := -1) -> void:

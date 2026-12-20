@@ -47,7 +47,7 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | Jump to the next agent waiting on you | Ctrl+Shift+E |
 | Change floors | Ctrl+Shift+F anywhere, or E at the FLOORS panel by the lift |
 | Search agents on every floor and go to one | Ctrl+Shift+A |
-| Office overview | Ctrl+Shift+Q; Up/Down, the wheel or a row flips floors, click a desk to go there, Esc closes |
+| Office overview | Ctrl+Shift+Q opens. Arrows, WASD or HJKL move between desks. Tab / Shift+Tab cycles. Enter, Space or click visits a desk. PageUp / PageDown, `[` / `]`, 1–9, the wheel or a row click switches floors. Left past the first desk focuses the floor list, then Up / Down switches floors and Right or Enter returns to desks. Esc closes. |
 | Star your starting floor | F in the floor directory |
 | Hire an agent | E at a vacant desk |
 | Dismiss a lead agent | X, or the close button while seated |
