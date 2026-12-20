@@ -4,6 +4,14 @@
 code = "shader_type spatial;
 render_mode blend_premul_alpha, specular_disabled;
 
+uniform sampler2D office : repeat_disable, filter_linear;
+uniform bool reflect_office = false;
+varying flat float north;
+
+void vertex() {
+    north = step(0.99, (MODEL_NORMAL_MATRIX * NORMAL).z);
+}
+
 void fragment() {
     // Keep the probe reflection independent of the transmission tint.
     float grazing = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 5.0);
@@ -11,6 +19,13 @@ void fragment() {
     SPECULAR = 0.43;
     ROUGHNESS = 0.035;
     ALPHA = 0.03 + 0.97 * grazing;
+    if (reflect_office && north > 0.5) {
+        vec2 uv = vec2(1.0 - SCREEN_UV.x, SCREEN_UV.y);
+        float reflection = mix(0.14, 0.85, grazing);
+        SPECULAR = 0.0;
+        ALPHA = reflection;
+        EMISSION = texture(office, uv).rgb * reflection;
+    }
     PREMUL_ALPHA_FACTOR = 1.0;
 }"
 

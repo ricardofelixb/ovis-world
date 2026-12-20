@@ -296,6 +296,7 @@ func test_ultra_windows_reflect_the_eye_across_the_north_wall() -> void:
 	var eye := room.get_node("shot_glass") as Camera3D
 	eye.make_current()
 	graphics.apply(view, null)
+	RenderingServer.frame_pre_draw.emit()
 	var panes := room.get_node("Studio/Panorama") as MeshInstance3D
 	var mirror := panes.find_children("*", "Camera3D", true, false)
 	check(mirror.size() == 1, "One shared reflection for the north windows")
