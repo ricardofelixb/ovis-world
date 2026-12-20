@@ -13,6 +13,7 @@ var _sky: Atmosphere
 var _shell: Dictionary[GeometryInstance3D, float] = {}
 var _halos: Array[MeshInstance3D] = []
 var _lights: Array[Light3D] = []
+var _washes: Dictionary[OmniLight3D, float] = {}
 var _view: Environment
 var _amount := 0.0
 
@@ -33,6 +34,11 @@ func _init(binder: Binder) -> void:
 		_collect(world.get_node("Studio/" + part))
 	for part: String in ["District", "rack", "lift_panel", "room_sign_1", "room_sign_2", "room_sign_3"]:
 		_collect(world.get_node(part))
+	# Collect even vacant fittings: travel can light a different room mid-cutaway.
+	for neon in world.find_children("Neon*", "Node3D", false, false):
+		_collect(neon)
+		for wash: OmniLight3D in neon.find_children("*", "OmniLight3D", true, false):
+			_washes[wash] = wash.light_energy
 	# The pendant toggles its internal diffuser on every status change. Leave
 	# visibility to it so a floor flip can't bring back a floating bar.
 	for station in binder.stations:
@@ -68,6 +74,9 @@ func reveal(camera: Camera3D, amount: float) -> void:
 	for light in _lights:
 		if is_instance_valid(light):
 			light.distance_fade_enabled = amount < 0.5
+	for wash in _washes:
+		if is_instance_valid(wash):
+			wash.light_energy = _washes[wash] * (1.0 - amount)
 	for halo in _halos:
 		if is_instance_valid(halo):
 			halo.transparency = amount
