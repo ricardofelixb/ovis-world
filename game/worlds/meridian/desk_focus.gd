@@ -18,7 +18,8 @@ var _lens: CameraAttributesPractical
 var _focused: Target
 var _candidate: Target
 var _dwell := 0.0
-var _outgoing := 0.0
+var _rack_from := 0.0
+var _rack_time := 0.0
 var _from := 0.0
 var _elapsed := 0.0
 var _fading := false
@@ -91,24 +92,24 @@ func advance(delta: float, target: Target, seated: bool) -> void:
 	if not same and not seated:
 		if not _candidate or desk != _candidate.desk:
 			_dwell = 0.0
-			_outgoing = _lens.dof_blur_amount
 		_candidate = target
 		_dwell += delta
-		var wait := DWELL
-		# An outward rack would pass through the new desk. Hide that
-		# step in the outgoing fade, leaving short glances untouched.
-		if _focused and depth > _lens.dof_blur_far_distance + 0.15:
-			wait = 0.18
-			_lens.dof_blur_amount = _outgoing * (1.0 - smoothstep(0.08, wait, _dwell))
-			_fading = true
-		if _dwell < wait:
+		if _dwell < DWELL:
 			return
-		delta = _dwell - wait
+		delta = _dwell - DWELL
 	_candidate = null
+	# Rack between desks without clearing the lens. Once acquired, follow
+	# the back edge immediately on retreat and ease only inward.
+	if not same:
+		_rack_from = _lens.dof_blur_far_distance if _focused else 0.0
+		_rack_time = 0.0
 	_focused = target
-	# Camera space looks down -Z. Ease inward, but never let the plane
-	# lag behind the back edge when standing up or backing away.
-	if _lens.dof_blur_amount > 0:
+	if _rack_from > 0.0:
+		_rack_time += delta
+		depth = lerpf(_rack_from, depth, smoothstep(0, 0.24, _rack_time))
+		if _rack_time >= 0.24:
+			_rack_from = 0.0
+	elif _lens.dof_blur_amount > 0:
 		depth = maxf(depth, lerpf(_lens.dof_blur_far_distance, depth, 1.0 - exp(-8 * delta)))
 	_lens.dof_blur_far_distance = depth
 	_blend(delta, goal, not same)
