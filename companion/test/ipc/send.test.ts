@@ -3,12 +3,92 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { startFakeOvis } from "../fake-ovis";
 import { speech } from "../fake-ovis/voice";
-import type { AgentRecord } from "../../src/model";
+import { emptyWorld, reduce, type AgentRecord } from "../../src/model";
+import { deskCard } from "../../src/ipc/card";
+import { focusedTerminal } from "../../src/terminal/focus";
+import { snapshot } from "../fake-ovis/scenario";
+import { machine, row } from "../model/roster";
 
 async function until(done: () => boolean) {
   for (let i = 0; i < 300 && !done(); i++) await Bun.sleep(5);
   expect(done()).toBeTrue();
 }
+
+const png = Buffer.from("89504e470d0a1a0a", "hex");
+
+async function imageDesk(options: Parameters<typeof startFakeOvis>[1] = {}, id = "local") {
+  const pane = { pane: "p1", conversation: "orbit", confirmed: false, status: "idle" as const };
+  const fake = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster: [pane] }] }, {
+    machines: () => ({ machines: [{ id, kind: id === "local" ? "local" : "ssh", name: id, state: "connected",
+      enabled: true, error: null, snapshot: snapshot([pane], 1) }] }), ...options,
+  });
+  const world = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [{ ...machine([row({ target: null })]), id }] }).model;
+  const agent_key = Object.keys(world.agents)[0]!;
+  const config = { url: fake.url };
+  const controller = new AbortController();
+  const terminal = focusedTerminal(config, frame => { if (frame.type === "terminal.state") card.sync(); }, () => false);
+  const ends: Record<string, unknown>[] = [];
+  const card = deskCard(config, { via: "off" }, terminal, frame => { if (frame.type === "image.end") ends.push(frame); },
+    controller.signal, () => world, () => {}, () => {});
+  terminal(world, agent_key);
+  card.focus(agent_key);
+  card.action({ type: "terminal.begin", agent_key });
+  await until(() => !!terminal.inputId(agent_key));
+  const grant = { agent_key, input_id: terminal.inputId(agent_key)! };
+  const begin = (clip_id: number, input_id = grant.input_id) => card.action({ type: "image.begin", agent_key, input_id, clip_id });
+  const paste = (id: number) => card.action({ type: "image.paste", id, png });
+  return { ...fake, card, controller, ends, begin, paste, grant, agent: world.agents[agent_key]!,
+    writes: () => fake.log.frames.filter(f => ["input", "insert", "keys", "submit"].includes(f.type)),
+    async [Symbol.asyncDispose]() { controller.abort(); terminal.dispose(); await fake.close(); } };
+}
+
+for (const id of ["local", "sky"]) test(`image paste uploads to ${id} and inserts exactly once without submitting`, async () => {
+  const bodies: unknown[] = [];
+  await using h = await imageDesk({ async paneImage(machine, request) {
+    bodies.push([machine, await request.json()]);
+    return Response.json({ path: `/tmp/${machine}.png` });
+  } }, id);
+  h.paste(1);
+  h.begin(1); h.paste(1);
+  h.begin(2, "stale"); h.paste(2);
+  h.begin(3); h.paste(3); h.paste(3);
+  h.card.action({ type: "terminal.key", ...h.grant, key: "Enter", text: "", ctrl: false, alt: false, shift: false, speak: true });
+  await until(() => h.ends.some(e => e.clip_id === 3));
+  expect(h.ends).toMatchObject([{ clip_id: 1, error: expect.stringMatching(/.+/) }, { clip_id: 1, error: expect.stringMatching(/.+/) },
+    { clip_id: 2, error: expect.stringMatching(/.+/) }, { clip_id: 3, error: "" }]);
+  expect(h.log.requests.filter(r => r.endsWith("/pane/image"))).toEqual([`POST /api/${id === "local" ? "" : "machines/sky/"}pane/image`]);
+  expect(bodies).toEqual([[id, { pane_id: "p1", content_type: "image/png", data_base64: png.toString("base64") }]]);
+  expect(h.writes()).toMatchObject([{ type: "insert", pane_id: "p1", text: `@/tmp/${id}.png ` }]);
+});
+
+for (const reason of ["focus", "blur", "grant", "prompt", "blocked", "abort"]) test(`image paste aborts on ${reason}`, async () => {
+  let request: Request | undefined;
+  const upload = Promise.withResolvers<Response>();
+  await using h = await imageDesk({ paneImage(_, req) { request = req; return upload.promise; } });
+  h.begin(5); h.paste(5);
+  try {
+    await until(() => !!request);
+    if (reason === "focus") h.card.focus(null);
+    if (reason === "blur") h.card.action({ type: "image.cancel", clip_id: 5 });
+    if (reason === "abort") h.controller.abort();
+    if (reason === "grant") h.card.action({ type: "terminal.end", agent_key: h.grant.agent_key });
+    if (reason === "prompt") h.agent.pendingPrompt = true;
+    if (reason === "blocked") h.agent.attention = "blocked";
+    h.card.sync();
+    await until(() => !!request?.signal.aborted);
+    expect(h.ends).toMatchObject([{ clip_id: 5, error: expect.stringMatching(/.+/) }]);
+    expect(h.writes()).toBeEmpty();
+  } finally { upload.resolve(Response.json({ path: "/late.png" })); }
+});
+
+for (const problem of ["upload", "path", "terminal-insert"]) test(`image paste reports ${problem} failure without typing`, async () => {
+  await using h = await imageDesk({ terminalInsert: problem !== "terminal-insert", paneImage: () => problem === "upload"
+    ? new Response("private", { status: 503 }) : Response.json({ path: problem === "path" ? " " : "/ok.png" }) });
+  h.begin(1); h.paste(1);
+  await until(() => !!h.ends.length);
+  expect(h.ends[0]).toMatchObject({ clip_id: 1, error: expect.stringMatching(problem === "terminal-insert" ? /insert/i : /upload/i) });
+  expect(h.writes()).toBeEmpty();
+});
 
 for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "upstream-no-speech", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch", "helper"]) {
   test(`${scenario}: authenticated native input and terminal-bound voice`, async () => {
