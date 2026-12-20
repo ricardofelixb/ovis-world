@@ -405,6 +405,7 @@ func test_west_mirror_skips_only_the_frame_behind_the_smoked_pane() -> void:
 	var north := _reflection_for(panes, &"office")
 	var east := _reflection_for(panes, &"east_office")
 	var eye := room.get_node("shot_glass") as Camera3D
+	check((sun.shadow_caster_mask & pause.layers) != 0, "The bronze post on the smoked pane still casts a sun shadow")
 	var pieces: Array[MeshInstance3D] = [frame]
 	pieces.append_array(frame.find_children("*", "MeshInstance3D", true, false))
 	var total := 0
