@@ -766,7 +766,7 @@ func _update_focus(delta: float, target: Target) -> void:
 	# level, and looking down doesn't disqualify a straight approach.
 	var heading := Vector3(ray.x, 0, ray.z).normalized()
 	var visiting := walk.moving and _goal and target and target.desk == _goal.desk
-	if walk.standing and not visiting and walk.velocity.dot(heading) < 0.8 * walk.velocity.length():
+	if not visiting and walk.velocity.dot(heading) < 0.8 * walk.velocity.length():
 		_desk_focus.advance(delta, null, false)
 		return
 	if not walk.standing or (target and _tab_selected()):

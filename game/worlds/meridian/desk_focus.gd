@@ -2,6 +2,7 @@ extends RefCounted
 
 const Pointer = preload("res://core/interaction/pointer.gd")
 const Target = preload("res://core/interaction/interactable.gd")
+const Walk = preload("res://core/interaction/walk.gd")
 
 # The interaction boxes deliberately omit parts of the tabletop. Protect the
 # entire work area, including the far stool, from every viewing angle.
@@ -22,6 +23,8 @@ var _rack_from := 0.0
 var _rack_time := 0.0
 var _from := 0.0
 var _elapsed := 0.0
+var _duration := EASE_SECONDS
+var _seated := false
 var _fading := false
 
 
@@ -43,6 +46,7 @@ func clear() -> void:
 	_elapsed = 0.0
 	_fading = false
 	_focused = null
+	_seated = false
 	_candidate = null
 	_dwell = 0.0
 
@@ -112,16 +116,19 @@ func advance(delta: float, target: Target, seated: bool) -> void:
 	elif _lens.dof_blur_amount > 0:
 		depth = maxf(depth, lerpf(_lens.dof_blur_far_distance, depth, 1.0 - exp(-8 * delta)))
 	_lens.dof_blur_far_distance = depth
-	_blend(delta, goal, not same)
+	var changing_seat := seated != _seated
+	_seated = seated
+	_blend(delta, goal, not same or changing_seat, Walk.SIT_SECONDS if changing_seat else EASE_SECONDS)
 
 
-func _blend(delta: float, goal: float, restart := false) -> void:
+func _blend(delta: float, goal: float, restart := false, duration := EASE_SECONDS) -> void:
 	if restart or _fading != (goal == 0.0):
 		_from = _lens.dof_blur_amount
 		_elapsed = 0.0
+		_duration = duration
 		_fading = goal == 0.0
 	_elapsed += delta
-	var amount := lerpf(_from, goal, smoothstep(0, EASE_SECONDS, _elapsed))
+	var amount := lerpf(_from, goal, smoothstep(0, _duration, _elapsed))
 	if _fading and amount < MIN_AMOUNT:
 		clear()
 		return
