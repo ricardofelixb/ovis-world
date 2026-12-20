@@ -487,9 +487,8 @@ func _check_preview(key: String, lead: Dictionary, seated: bool) -> void:
 		_previews[key] = preview
 	var finish: Dictionary = lead.finish if lead.get("finish") is Dictionary else {}
 	var plan: Dictionary = lead.plan if lead.get("plan") is Dictionary else {}
-	var turn := [lead.get("previewRevision"), finish.duplicate(),
-		lead.get("attention"), lead.get("changedAt"), lead.get("pendingPrompt")]
-	var meta := [lead.get("snippet"), plan.get("current"), plan.get("done"), plan.get("total"),
+	var turn := [finish.duplicate(), lead.get("attention"), lead.get("changedAt"), lead.get("pendingPrompt")]
+	var meta := [lead.get("previewRevision"), lead.get("snippet"), plan.get("current"), plan.get("done"), plan.get("total"),
 		lead.get("contextPercent"), lead.get("backgroundTasks")]
 	if preview.turn != turn:
 		preview.turn = turn

@@ -201,14 +201,30 @@ test.each([
   "Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig",
   "token: supersecretvalue12345",
   "Saved to /home/ricardo/private/file.txt",
+  "Saved to `/home/alex/private/config.json`.",
   "Opened ~/private/notes.md",
+  "Opened `~/private/notes.md`.",
   "Check C:\\Users\\private\\secret.txt",
+  "Check `C:\\Users\\alex\\secret.txt`.",
+  "Check `C:/Users/alex/secret.txt`.",
   "Key sk-1234567890abcdefghijklmnop",
 ])("prose still filters credential and raw path %#", async unsafe => {
   const f = await fixture(() => page(text(unsafe)));
   try {
     await f.ask("a");
     expect(f.frames).toEqual([{ type: "desk.preview", id: "a", agent_key: "conv:local:a", text: "", command: "" }]);
+  } finally { await f.close(); }
+});
+
+test("prose allows relative paths in inline code", async () => {
+  const f = await fixture(() => page(text("Updated `src/main.ts` and `companion/src/ovis/preview.ts`.")));
+  try {
+    await f.ask("a");
+    expect(f.frames).toEqual([{
+      type: "desk.preview", id: "a", agent_key: "conv:local:a",
+      text: "Updated `src/main.ts` and `companion/src/ovis/preview.ts`.",
+      command: "",
+    }]);
   } finally { await f.close(); }
 });
 
@@ -311,5 +327,51 @@ test("reuses ETag 304 on unchanged refreshes and settles unflushed done replies 
     expect(seenEtags.at(-1)).toBe('W/"v2"');
     expect(frames).toHaveLength(2);
     expect(frames[1]).toMatchObject({ type: "desk.preview", id: "done-2", text: "Flushed final reply.", final: true });
+  } finally { owner.abort(); await host.close(); }
+});
+
+test("a Finished request replaces an in-flight working read instead of being dropped", async () => {
+  const roster = [{ pane: "a", conversation: "a", status: "working" as const, changed_at: Date.parse(ts) - 1000 }];
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster },
+    { at_ms: 1, roster: [{ ...roster[0]!, status: "done" as const, finish_id: 1, changed_at: Date.parse(ts) }] }] });
+  const hold = Promise.withResolvers<void>();
+  let calls = 0;
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/pane/conversation") {
+      calls++;
+      if (calls === 1) {
+        await Promise.race([hold.promise, new Promise<void>(resolve => init?.signal?.addEventListener("abort", () => resolve(), { once: true }))]);
+        return Response.json(page(text("Still working.")));
+      }
+      return Response.json({
+        source: "codex-transcript", history_id: "h-a",
+        turns: [prompt, assistant({ kind: "text", phase: "final_answer", text: "All done." })],
+      });
+    }
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  const config = { url: host.url, fetchImpl };
+  const initial = new AbortController();
+  let world = emptyWorld();
+  await discover(AbortSignal.any([initial.signal, AbortSignal.timeout(1500)]), event => {
+    world = reduce(world, event).model;
+    initial.abort();
+  }, () => {}, undefined, config);
+  const owner = new AbortController();
+  const frames: unknown[] = [];
+  const request = deskPreviews(config, frame => frames.push(frame), owner.signal, () => world);
+  try {
+    const workingRead = request({ id: "work-1", agent_key: "conv:local:a" });
+    for (let i = 0; i < 50 && calls === 0; i++) await Bun.sleep(5);
+    expect(calls).toBe(1);
+    host.advance(1);
+    const prev = world.agents["conv:local:a"]!;
+    world = { ...world, agents: { ...world.agents, "conv:local:a": { ...prev, attention: "done",
+      changedAt: Date.parse(ts), finish: { pc: "local", pane: "a", epoch: "shift", id: 1 } } } };
+    const doneRead = request({ id: "done-1", agent_key: "conv:local:a" });
+    hold.resolve();
+    await Promise.all([workingRead, doneRead]);
+    expect(frames).toMatchObject([{ type: "desk.preview", id: "done-1", agent_key: "conv:local:a", text: "All done.", final: true }]);
   } finally { owner.abort(); await host.close(); }
 });

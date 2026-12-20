@@ -20,7 +20,7 @@ const blockMark = /^\s*(?:#{1,6} |[-*+] |\d+[.)] |> )/u;
 const inlineLink = /!?\[([^\]\n]{0,200})\]\(([^()\s]{1,2000})(?:\s+"[^"\n]{0,200}")?\)/gu;
 const linkTarget = /[/.#:]/u;
 const standaloneLink = /^(?:[-*] )?(?:(?:https?|file):\/\/\S+|\[[^\]]+\]\((?:(?:https?|file):\/\/|\/)[^)]*\))$/;
-const rawPath = /(?:^|[\s([{'"])(?:~\/|\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+|[A-Za-z]:\\)/;
+const rawPath = /(?:^|[\s([{'"`=:])(?:~\/|\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+|[A-Za-z]:[\\/])/;
 const secretKeyword = /\b(?:password|passwd|passphrase|secret|credential|authorization|bearer|api[ _-]?key|private[ _-]?key|access[ _-]?key|auth[ _-]?token|access[ _-]?token|refresh[ _-]?token|device[ _-]?token|session[ _-]?cookie|otp|pin code|mnemonic|recovery code)\b|\b(?:token|cookie)\s*[:=]\s*\S/i;
 const secretLiteral = /\b(?:sk-|gh[pousr]_|github_pat_|glpat-|npm_|pypi-|AKIA|xox[baprs]-|eyJ)|-----BEGIN\b|\b[0-9a-f]{32,}\b/i;
 
@@ -361,7 +361,7 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
     waiters.clear();
     void client.close();
   }, { once: true });
-  const pending = new Set<string>();
+  const pending = new Map<string, AbortController>();
   const starts: number[] = [];
   const cache = new Map<string, CachedConversation>();
   const waiters = new Map<string, () => void>();
@@ -390,9 +390,13 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
     if (owner.aborted || typeof id !== "string" || !/^[A-Za-z0-9_.:-]{1,128}$/.test(id) || typeof agent_key !== "string") return;
     const agent = world().agents[agent_key];
     if (world().needsSnapshot || !agent?.previewStamp || agent.refusal || agent.freshness !== "live" || agent.helper || agent.parentKey ||
-        !agent.capabilities.reply_final || pending.has(agent_key)) return;
+        !agent.capabilities.reply_final) return;
     const urgent = agent.attention === "done" && !agent.finishSeen;
-    if (urgent) {
+    const existing = pending.get(agent_key);
+    if (existing) {
+      if (!urgent) return;
+      existing.abort();
+    } else if (urgent) {
       if (pending.size >= MAX_URGENT_CONCURRENCY) return;
     } else {
       if (pending.size >= MAX_PREVIEW_CONCURRENCY) return;
@@ -401,9 +405,10 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
       if (starts.length >= MAX_PREVIEW_CONCURRENCY) return;
       starts.push(now);
     }
-    pending.add(agent_key);
+    const controller = new AbortController();
+    pending.set(agent_key, controller);
     const startedAt = performance.now();
-    const signal = AbortSignal.any([owner, AbortSignal.timeout(1800)]);
+    const signal = AbortSignal.any([owner, controller.signal, AbortSignal.timeout(1800)]);
     try {
       let result = await verifiedPreview(client, world, agent, signal, "desk", false, cache, remember);
       if (result && urgent && !result.preview?.final && result.flushing) {
@@ -415,21 +420,23 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
           if (signal.aborted || !samePreviewAgent(world().agents[agent_key], agent)) return;
           const next = await verifiedPreview(client, world, agent, signal, "desk", false, cache, remember);
           if (!next) {
-            if (owner.aborted || !samePreviewAgent(world().agents[agent_key], agent)) return;
+            if (owner.aborted || controller.signal.aborted || !samePreviewAgent(world().agents[agent_key], agent)) return;
             break;
           }
           result = next;
           if (result.preview?.final || !result.flushing) break;
         }
       }
-      if (!result || owner.aborted || !samePreviewAgent(world().agents[agent_key], agent)) return;
+      if (!result || owner.aborted || controller.signal.aborted || !samePreviewAgent(world().agents[agent_key], agent)) return;
       const { conversation, preview } = result;
       send({ type: "desk.preview", id, agent_key, ...(conversation && { conversation }),
         ...(agent.attention === "done" && preview?.final && { final: true }),
         text: preview?.text ?? "", command: preview?.command ?? "" });
     } finally {
-      pending.delete(agent_key);
-      waiters.delete(agent_key);
+      if (pending.get(agent_key) === controller) {
+        pending.delete(agent_key);
+        waiters.delete(agent_key);
+      }
     }
   };
   return Object.assign(request, {
@@ -560,7 +567,10 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
             read.source !== "visible" || read.format !== "text" || read.truncated !== false) return;
         visible = true;
         if (speech) answer = visibleAnswer(read.text);
-        else preview = visibleCodex(read.text, agent.attention === "working");
+        else {
+          preview = visibleCodex(read.text, agent.attention === "working");
+          flushing = page.unavailable === "not_found" && agent.attention === "done" && !preview?.final;
+        }
       } else if (speech && notFound) awaitingHistory = true;
       else if (!speech && notFound && agent.attention === "done") flushing = true;
       else return;

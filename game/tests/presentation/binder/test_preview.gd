@@ -120,14 +120,14 @@ func test_delayed_off_floor_finish_dispatches_immediately_and_gets_a_full_hold()
 	binder._poll_previews(10250)
 	var urgent := _reads(peer)
 	check(urgent.size() == 1 and str(urgent[0].agent_key) == key, "active finish dispatches immediately without waiting for batch window")
-	# Post-finish metadata ticks must not cancel the in-flight finish read or wipe the visible reply.
-	_patch(peer, key, {"contextPercent":47, "backgroundTasks":0, "plan":{"done":3, "total":3, "current":"Done"}})
+	# Post-finish metadata and repaint revision ticks must not cancel the in-flight finish read or wipe the visible reply.
+	_patch(peer, key, {"previewRevision":9, "contextPercent":47, "backgroundTasks":0, "plan":{"done":3, "total":3, "current":"Done"}})
 	var answer := "The layout now fits on smaller screens. The tests cover the expanded card, the compact badge and the jump shortcut, including when a reply arrives late."
 	_reply(peer, urgent[0], "\u001b[32m" + answer, "git diff", "a", true)
 	var reply := card.get_node_or_null("Reply") as Label
 	check(card.visible and reply and reply.visible and reply.text == answer, "first presentation includes the cleaned answer after metadata ticks")
-	_patch(peer, key, {"contextPercent":48, "snippet":"updated"})
-	check(card.visible and reply and reply.visible and reply.text == answer, "later metadata ticks keep the visible toast reply intact")
+	_patch(peer, key, {"previewRevision":10, "contextPercent":48, "snippet":"updated"})
+	check(card.visible and reply and reply.visible and reply.text == answer, "later metadata and revision ticks keep the visible toast reply intact")
 	if reply:
 		var hero := card.get_node("Conductor") as Label
 		var context := card.get_node("Context") as Label
@@ -392,7 +392,7 @@ func test_watch_only_reply_survives_turns_but_not_identity_or_availability_chang
 	_snapshot(peer, {key:lead}, machines)
 	var screen := binder.stations[0].screen
 	var tick := 10000
-	for field: String in ["previewRevision", "attention", "finish", "pendingPrompt", "changedAt", "previewStamp", "terminal", "refusal", "offline", "away", "reconnect", "removed"]:
+	for field: String in ["attention", "finish", "pendingPrompt", "changedAt", "previewStamp", "terminal", "refusal", "offline", "away", "reconnect", "removed"]:
 		binder._poll_previews(tick)
 		var reads := _reads(peer)
 		check(reads.size() == 1 and str(reads[0].agent_key) == key, field + ": the unbound lead is readable without drive")
@@ -404,7 +404,6 @@ func test_watch_only_reply_survives_turns_but_not_identity_or_availability_chang
 		binder._poll_previews(tick + 3000)
 		var pending := _reads(peer)[0]
 		match field:
-			"previewRevision": lead.previewRevision += 1
 			"attention": lead.attention = "idle"
 			"finish": lead.finish.id += 1
 			"pendingPrompt": lead.pendingPrompt = true
@@ -417,7 +416,7 @@ func test_watch_only_reply_survives_turns_but_not_identity_or_availability_chang
 			"reconnect": peer.deliver({"v":1, "type":"link.state", "state":"reconnecting"})
 		_snapshot(peer, {} if field == "removed" else {key:lead}, machines)
 		_reply(peer, pending, "Late reply", "git diff")
-		var keep := field in ["previewRevision", "attention", "finish", "pendingPrompt", "changedAt"]
+		var keep := field in ["attention", "finish", "pendingPrompt", "changedAt"]
 		check((screen.text == "The fix is ready.") == keep and screen.text != "Late reply" and screen.command == "", field + ": discard pending reads and stale actions")
 		if field in ["refusal", "offline", "away", "reconnect", "removed"]:
 			_activity(peer, key)

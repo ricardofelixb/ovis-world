@@ -150,6 +150,19 @@ test.each(["• Password: private", "    ▸ Ran 3 commands", "▸ Worked for 15
   } finally { await f.close(); }
 });
 
+test("done Codex retries not_found when visible screen has no final answer yet and native transcript flushes", async () => {
+  const f = await remote("done");
+  try {
+    f.data.read.text = screen("• Checking.\n\n▸ Worked for 15s", false);
+    const pending = f.ask();
+    setTimeout(() => {
+      f.data.page = native("codex", { kind: "text", phase: "final_answer", text: "Flushed Codex reply." });
+    }, 40);
+    await pending;
+    expect(f.frames).toMatchObject([{ text: "Flushed Codex reply.", final: true }]);
+  } finally { await f.close(); }
+});
+
 test.each(["agy", "pi", "claude", "codex"])("unbound %s reads identified SDK history without terminal or drive", async agent => {
   const f = await remote("working", false, agent);
   try {
