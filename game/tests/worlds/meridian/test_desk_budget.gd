@@ -395,7 +395,10 @@ func test_west_mirror_skips_only_the_frame_behind_the_smoked_pane() -> void:
 	var room := Room.instantiate()
 	var frame := room.get_node("Studio/Curtainwall") as MeshInstance3D
 	var original := frame.mesh
+	var sky := Atmosphere.new()
+	room.add_child(sky)
 	view.add_child(room)
+	var sun := sky.find_children("*", "DirectionalLight3D", false, false)[0] as DirectionalLight3D
 	var panes := room.get_node("Studio/Panorama") as MeshInstance3D
 	var pause := room.get_node("Studio/Pause") as MeshInstance3D
 	var west := _reflection_for(panes, &"office", pause.get_active_material(1) as ShaderMaterial)
@@ -409,6 +412,7 @@ func test_west_mirror_skips_only_the_frame_behind_the_smoked_pane() -> void:
 	for part in pieces:
 		var points := part.mesh.get_faces().size()
 		total += points
+		check((sun.shadow_caster_mask & part.layers) != 0, "Every frame piece still casts sun shadows on the parquet")
 		check((eye.cull_mask & north.get_camera_3d().cull_mask & east.get_camera_3d().cull_mask & part.layers) != 0,
 			"Keep all frame pieces in the main, north and east views")
 		if west.get_camera_3d().cull_mask & part.layers:
