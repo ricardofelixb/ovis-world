@@ -244,16 +244,61 @@ func _between_sentences(session: SessionState, receipt: String) -> void:
 
 
 func _preview_settings(session: SessionState) -> void:
-	_key(KEY_ESCAPE)
-	assert(not controls.walk.seated)
+	var icon := controls.feedback.speech_icon
+	assert(icon.visible and icon.text == "🔊", "startup and settings changes show no notice")
 	var shortcut := InputEventKey.new()
 	shortcut.keycode = KEY_S
 	shortcut.ctrl_pressed = true
 	shortcut.shift_pressed = true
 	shortcut.pressed = true
+	shortcut.alt_pressed = true
+	assert(not session.speech_shortcut(shortcut))
+	shortcut.alt_pressed = false
+	var machine: Dictionary = session.mirror.machines.m
+	machine.erase("speech")
+	session.mirror.changed.emit()
+	root.push_input(shortcut)
+	assert(peer.frames[-1].type == "terminal.key" and peer.frames[-1].key == "s")
+	assert(not icon.visible and session.comfort.enabled("speak_replies"))
+	machine.speech = true
+	session.mirror.changed.emit()
+	peer.frames.clear()
+	var focus := root.gui_get_focus_owner()
 	root.push_input(shortcut)
 	assert(not session.comfort.enabled("speak_replies"))
-	assert(not controls.feedback.speech_icon.visible)
+	assert(icon.visible and icon.text == "🔇 Spoken replies off")
+	shortcut.echo = true
+	root.push_input(shortcut)
+	shortcut.echo = false
+	shortcut.pressed = false
+	root.push_input(shortcut)
+	assert(icon.text == "🔇 Spoken replies off" and not session.comfort.enabled("speak_replies"))
+	await _shot("seated-off")
+	_key(KEY_F11)
+	assert(controls.terminal.screen.visible)
+	await create_timer(0.65).timeout
+	shortcut.pressed = true
+	for i in 3:
+		root.push_input(shortcut)
+	session.mirror.changed.emit()
+	assert(icon.visible and icon.text == "🔊 Spoken replies on" and session.comfort.enabled("speak_replies"))
+	assert(root.gui_get_focus_owner() == focus and icon.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(not peer.frames.any(func(f: Dictionary) -> bool: return f.type == "terminal.key"))
+	await _shot("fullscreen-on")
+	await create_timer(1.65).timeout
+	assert(icon.text == "🔊 Spoken replies on", "latest press restarts the notice")
+	await create_timer(0.75).timeout
+	assert(icon.visible and icon.text == "🔊" and icon.modulate.a == 1.0)
+	await _shot("fullscreen-icon")
+	_key(KEY_ESCAPE)
+	_key(KEY_ESCAPE)
+	assert(not controls.walk.seated)
+	root.push_input(shortcut)
+	assert(icon.visible and icon.text == "🔇 Spoken replies off")
+	await _shot("roaming-off")
+	await create_timer(2.4).timeout
+	assert(not icon.visible)
+	await _shot("roaming")
 	card.show()
 	await process_frame
 	assert(card._voice_controls.is_visible_in_tree() and card._previews.size() == 21)
@@ -300,7 +345,9 @@ func _preview_settings(session: SessionState) -> void:
 	assert(not card._voice_controls.is_visible_in_tree() and not session.speech_shortcut(shortcut))
 	peer.receive({"v":1, "type":"link.state", "state":"connected"})
 	assert(card._voice_controls.is_visible_in_tree())
-	var machine: Dictionary = session.mirror.machines.m
+	root.push_input(shortcut)
+	root.push_input(shortcut)
+	assert(icon.visible and icon.text == "🔇 Spoken replies off")
 	machine.erase("speech")
 	session.mirror.changed.emit()
 	assert(not card._voice_controls.is_visible_in_tree() and not controls.feedback.speech_icon.visible)
