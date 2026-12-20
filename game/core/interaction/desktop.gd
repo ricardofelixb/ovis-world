@@ -22,8 +22,6 @@ var _ride := preload("res://core/arrival/floor_transition.gd").new()
 var lift := preload("res://core/arrival/lift.gd").new()
 var feedback := preload("feedback.gd").new()
 var audio: AudioDirector
-const ReplyCard = preload("res://core/cards/reply_card.gd")
-var caption: ReplyCard
 var terminal := preload("res://core/terminal/desk_input.gd").new()
 var gaze_voice := preload("gaze_voice.gd").new()
 var notice := preload("lead_notice.gd").new()
@@ -93,11 +91,6 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	_apply()
 	add_child(feedback)
 	feedback.setup(_prefs)
-	_session.mirror.changed.connect(_sync_speech_support)
-	_session.link.state_changed.connect(_sync_speech_support)
-	_session.link.received.connect(func(frame: Dictionary) -> void:
-		if frame.type == "link.state":
-			_sync_speech_support())
 	_card.visibility_changed.connect(func() -> void:
 		# Settings pause routes, but discard manual momentum.
 		if _card.visible:
@@ -137,23 +130,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	gaze_voice.setup(_session, binder)
 	gaze_voice.mic.tick.connect(feedback.play.bind("click"))
 	_session.input_focus_changed.connect(_sync_cursor.unbind(1))
-	caption = ReplyCard.new()
-	walk.eye.add_child(caption)
-	caption.setup(_session, user)
-	_card.visibility_changed.connect(func() -> void:
-		if _card.visible:
-			caption.pause(true)
-		# Keep only a pending reply's existing grant. Never reacquire on return.
-		if walk.seated and caption.turn_paused:
-			terminal.clear_input()
-			terminal.suspend(_card.visible)
-		else:
-			terminal.close()
-		if not _card.visible:
-			caption.pause(false))
-	caption.pause(_card.visible)
-	terminal.grant_changed.connect(caption.seat_grant)
-	terminal.input_started.connect(caption.interrupt)
+	_card.visibility_changed.connect(terminal.close)
 	terminal.stand_requested.connect(func() -> void:
 		_cancel()
 		walk.stop())
@@ -314,8 +291,6 @@ func _travel(number: int) -> void:
 		if pointer.active == _lift_panel:
 			_cancel()
 		return
-	if caption and caption.visible:
-		caption.interrupt()
 	_cancel()
 	pointer.select(null)
 	walk.stop()
@@ -327,8 +302,6 @@ func _travel(number: int) -> void:
 
 
 func _open_new_workspace(number: int) -> void:
-	if caption and caption.visible:
-		caption.interrupt()
 	_cancel()
 	pointer.select(null)
 	walk.stop()
@@ -465,8 +438,6 @@ func _exit_tree() -> void:
 	pointer.select(null)
 	if _captured:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-	if is_instance_valid(caption):
-		caption.queue_free()
 	if walk.body:
 		walk.leave()
 		walk.eye.transform = Transform3D(Basis.IDENTITY, walk.STAND)
@@ -623,8 +594,6 @@ func _jump_to(key: String) -> void:
 	if stamp.is_empty():
 		return
 	notice.mark_jumped(key)
-	if caption and caption.visible:
-		caption.interrupt()
 	lift.cancel_restore()
 	feedback.play("click")
 	_cancel()
@@ -713,7 +682,6 @@ func _arrived() -> void:
 		picker.open(_binder.current_floor, _binder.floors, _session.reduced_motion)
 	elif target.desk:
 		_seat = target.desk.get_node("focus_camera") as Camera3D
-		caption.speaker.mount(target.desk.get_node("seat_mascot") as Node3D)
 		walk.sit(_seat, target.key)
 		if _session.focused_agent_key == target.key:
 			terminal.open_seated(_session.reduced_motion)
@@ -844,18 +812,8 @@ func _notification(what: int) -> void:
 			dismiss.close()
 
 
-func _sync_speech_support() -> void:
-	if feedback.speech_notice.visible:
-		feedback.sync_speech(_session.speech_supported())
-
-
 func _input(event: InputEvent) -> void:
 	if not _session.has_input_focus:
-		get_viewport().set_input_as_handled()
-		return
-	if _session.speech_shortcut(event):
-		if event.is_pressed() and not event.is_echo():
-			feedback.sync_speech(true, true)
 		get_viewport().set_input_as_handled()
 		return
 	if _card.visible or hire.visible or dismiss.visible:
@@ -916,10 +874,6 @@ func _handle(event: InputEvent) -> bool:
 		if not event.is_echo():
 			_open_overview()
 		return true
-	if walk.seated and caption and caption.visible and caption.handle(event):
-		return true
-	if walk.seated and back:
-		caption.interrupt(true)
 	if walk.seated and terminal.handle(event):
 		return true
 	if event is InputEventKey and _roaming() and not _fade.visible:

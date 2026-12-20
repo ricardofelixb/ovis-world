@@ -27,7 +27,7 @@ func _run() -> void:
 	session.link.pcm.connect(speaker.chunk)
 	session.link.received.connect(func(frame: Dictionary) -> void:
 		if frame.type == "voice.end":
-			assert(frame.error.is_empty(), frame.error)
+			assert(frame.error == "", str(frame.error))
 			receipt = "talk-%d" % frame.clip_id
 		if frame.type == "voice.reply.text" and frame.confirm_id == receipt:
 			speaker.sentence(frame))
@@ -35,8 +35,10 @@ func _run() -> void:
 	while session.mirror.agents.is_empty():
 		await process_frame
 	var wav := FileAccess.get_file_as_bytes(OS.get_environment("QA_WAV"))
-	while not session.mirror.agents.values()[0].capabilities.get("dictate"):
+	var caps: Dictionary = session.mirror.agents.values()[0].capabilities
+	while not caps.get("dictate"):
 		await process_frame
+		caps = session.mirror.agents.values()[0].capabilities
 	for i in 20:
 		capture.clear_buffer()
 		var agent: Dictionary = session.mirror.agents.values()[0]

@@ -250,10 +250,8 @@ func test_ultra_desk_focus_follows_sight_not_tab_selection() -> void:
 		controls.advance(1.0)
 		lens = eye.attributes as CameraAttributesPractical
 		check(lens and lens.dof_blur_amount > 0 and lens.dof_blur_amount < close, "seated reading gets less blur")
-		controls.walk.conversation(seat, true)
-		controls.advance(0.3)
 		check(eye.attributes and lens.dof_blur_far_distance > -eye.to_local(desk.to_global(Vector3(0.56, 1, -0.9))).z,
-			"the far stool stays sharp during conversation")
+			"the far stool stays sharp while reading")
 		card.show()
 		check(not eye.attributes, "settings clear the live lens")
 		card.hide()
