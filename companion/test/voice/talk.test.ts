@@ -4,8 +4,12 @@ import { emptyWorld, reduce } from "../../src/model";
 import { discover } from "../../src/ovis/discovery";
 import { focusedTerminal } from "../../src/terminal/focus";
 import { startFakeOvis } from "../fake-ovis";
+import { speech } from "../fake-ovis/voice";
 
+const turn = (role: string, text: string, ts: string) => ({ role, ts, parts: [{ kind: "text", text }] });
 async function fixture(reason = "", conversation = "") {
+  const page = { source: "codex-transcript", history_id: "orbit", turns: [turn("user", "Sky?", "1"), turn("assistant", "Old.", "2")] };
+  const requests: { text: string; voice: string }[] = [];
   const owner = new AbortController(), initial = new AbortController();
   const roster = [{ pane: "parent", status: "idle", conversation: "lead" },
     { pane: "helper", status: "idle", conversation, parent_pane_id: "parent" }] as const;
@@ -14,7 +18,11 @@ async function fixture(reason = "", conversation = "") {
     ...reason === "draft" ? [{ at_ms: 0, send_error: "input_draft" as const }] : [],
     { at_ms: 1, prompt: { pane: "helper", question: reason === "approval" ? "Proceed?" : null } },
     { at_ms: 2, roster: [roster[0], { ...roster[1], conversation: "changed" }] },
-  ] }, { role: () => drive ? "drive" : "watch", speech: reason !== "vanilla" });
+  ] }, { role: () => drive ? "drive" : "watch", speech: reason !== "vanilla",
+    conversation: () => page, async speak(request) {
+      requests.push(await request.json() as { text: string; voice: string });
+      return speech();
+    } });
   const config = { url: fake.url };
   let world = emptyWorld();
   await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
@@ -30,14 +38,21 @@ async function fixture(reason = "", conversation = "") {
   e => { world = reduce(world, e).model; }, () => {});
   for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
   const agent = Object.values(world.agents).find(a => a.paneId === "helper")!;
-  async function talk() {
+  async function talk(voice?: "anna", clip_id = 1) {
     if (reason === "unknown") fake.dropSubmit();
-    card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id: 1 });
-    card.action({ type: "voice.clip", id: 1, wav: new Uint8Array(6400) });
-    for (let i = 0; !frames.length && i < 200; i++) await Bun.sleep(5);
-    return frames[0];
+    card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id, ...voice && { voice } });
+    card.action({ type: "voice.clip", id: clip_id, wav: new Uint8Array(6400) });
+    for (let i = 0; !frames.some(f => f.type === "voice.end") && i < 200; i++) await Bun.sleep(5);
+    return frames.splice(frames.findIndex(f => f.type === "voice.end"), 1)[0];
   }
-  return { agent, talk, fake, async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
+  async function status(agent_status: "working" | "done" | "idle", finish_id?: number) {
+    const frame = { type: "pane-status", pane_id: "helper", agent_status, finish_id } as const;
+    fake.emit(frame);
+    world = reduce(world, { kind: "frame", at: 1, machineId: "local", frame }).model;
+    card.sync();
+    await Bun.sleep(60);
+  }
+  return { agent, talk, fake, page, requests, frames, card, status, async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
 }
 
 test.each(["", "bound"])("standing voice can submit only to the named helper (%s)", async conversation => {
@@ -55,4 +70,36 @@ test.each(["vanilla", "changed", "watch", "approval", "draft", "unknown"])("refu
   const end = await f.talk();
   expect(end?.error).toMatch(reason === "unknown" ? /check/i : reason === "draft" ? /draft/i : /\S/);
   expect(f.fake.log.frames.filter(x => x.type === "submit")).toHaveLength(Number(["draft", "unknown"].includes(reason)));
+});
+
+test.each(["fast", "working"])("arms before submit and speaks exactly one new %s final while standing", async pace => {
+  await using f = await fixture();
+  if (pace === "fast") {
+    // The host can finish before the world ever reports working.
+    f.page.turns.push(turn("user", "Chart the southern sky", "3"), turn("assistant", "Orion rises.\n\n- on\n- off", "4"));
+  }
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  if (pace === "working") {
+    await f.status("working");
+    f.page.turns.push(turn("user", "Chart the southern sky", "3"), turn("assistant", "Orion rises.\n\n- on\n- off", "4"));
+  }
+  await f.status("done", 1);
+  for (let i = 0; i < 100 && !f.frames.some(x => x.final && !x.more); i++) await Bun.sleep(10);
+  await f.status("idle");
+  await f.status("done", 2);
+  await Bun.sleep(300);
+  expect(f.requests.map(r => r.text.trim())).toEqual(["Orion rises.", "- on", "- off"]);
+  expect(f.frames.filter(x => x.type === "voice.reply.text").every(x => x.confirm_id === "talk-1" && x.agent_key === f.agent.key)).toBeTrue();
+});
+
+test.each(["esc", "failed", "replaced", "muted"])("a standing take that is %s never speaks an old or other reply", async why => {
+  await using f = await fixture(why === "failed" ? "draft" : "");
+  expect(await f.talk(why === "muted" ? undefined : "anna")).toMatchObject({ error: why === "failed" ? expect.stringMatching(/draft/i) : "" });
+  if (why === "esc") f.card.action({ type: "voice.cancel" });
+  if (why === "replaced") f.card.action({ type: "talk.begin", agent_key: f.agent.key, stamp: f.agent.previewStamp!, clip_id: 2 });
+  await f.status("working");
+  f.page.turns.push(turn("user", "Chart the southern sky", "3"), turn("assistant", "Orion rises.", "4"));
+  await f.status("done", 1);
+  await Bun.sleep(300);
+  expect(f.requests).toBeEmpty();
 });
