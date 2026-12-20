@@ -313,6 +313,8 @@ func test_meridian_desks_use_dynamic_gi_without_local_studio_bake() -> void:
 			var lod := desk.get_node("Folio/" + key) as MeshInstance3D
 			check(lod.mesh == shared and desk.get_node("Folio").get_child_count() == 6
 				and desk.has_node("Folio/SM_Plate" + suffix), "Only shared joinery and local plates in Folio")
+			for i in shared.get_surface_count():
+				check(lod.get_active_material(i) == shared.surface_get_material(i), "Keep merged finish: %s/%d" % [key, i])
 			check(Vector2(lod.visibility_range_begin, lod.visibility_range_end) == authored[key], "Keep ranges: " + key)
 			var caster := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if suffix == "_LOD2" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			check(lod.cast_shadow == caster, "Only far joinery casts shadows: " + key)
