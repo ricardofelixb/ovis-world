@@ -127,8 +127,12 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
   async function complete(request: Request, before: ReturnType<typeof read>, signal: AbortSignal) {
     const base = await before;
     if (!base || signal.aborted || (!base.preview && (base.visible || !base.empty))) return;
+    // Done can arrive well before Codex replaces a commentary line. Let the
+    // viewport settle through the completion window, then allow two rechecks
+    // so a late repaint can still be confirmed rather than guessed at.
+    const waits = base.visible ? [2000, 250, 250] : [0, 100, 250, 500, 1000];
     let visibleCandidate: string | undefined;
-    for (const wait of [0, base.visible ? 250 : 100, 250, 500, 1000]) {
+    for (const wait of waits) {
       const previousCandidate = visibleCandidate;
       visibleCandidate = undefined;
       if (wait) await delay(wait, undefined, { signal }).catch(() => {});
@@ -146,8 +150,6 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
         if (answer.previous !== prior.prompt || answer.prompt === prior.prompt) continue;
       } else if (prior ? answer.prompt !== prior.prompt : answer.previous) continue;
       if (base.visible) {
-        // Completion can arrive before the viewport replaces its last commentary.
-        // Confirm the new prose on consecutive verified reads, not on one repaint.
         visibleCandidate = answer.candidate;
         if (visibleCandidate !== previousCandidate) continue;
       }
