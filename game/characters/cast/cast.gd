@@ -8,6 +8,9 @@ const JAW_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .181, &
 const SEAT_EYES = Vector3(0, .50, 0)
 const FOCUS_EYES := .62
 const FOCUS_SMILE := .60
+const CIGAR_ORIGIN := Vector3(-0.024, 0.022, 0.056)
+const CIGAR_ROT := Vector3(-0.14, 0.92, 0.0)
+const CIGAR_MOUTHPIECE_Z := -0.041
 var _species := &"bot"
 var _mood := &"content"
 var _reduced := false
@@ -174,8 +177,8 @@ func _ensure_cigar() -> void:
 		return
 	var prop := Node3D.new()
 	prop.name = "Cigar"
-	prop.position = Vector3(-0.024, 0.022, 0.056)
-	prop.rotation = Vector3(-0.14, 0.92, 0.0)
+	prop.position = CIGAR_ORIGIN
+	prop.rotation = CIGAR_ROT
 	var body_mesh := CylinderMesh.new()
 	body_mesh.top_radius = 0.0128
 	body_mesh.bottom_radius = 0.0138
@@ -441,9 +444,13 @@ func _arm(side: int, working: bool, asking: bool, joy: float, t: float, delta: f
 	elif cigar_show > 0.0 and side == 1:
 		habit_arm = true
 		var casual := Vector3(0.245, 0.285, 0.23)
-		var inhale := Vector3(0.095, 0.375, 0.285)
+		var inhale_angle := Vector3(-0.28, -0.22, -0.14)
+		var tip_in_hand := CIGAR_ORIGIN + Basis.from_euler(CIGAR_ROT) * Vector3(0.0, 0.0, CIGAR_MOUTHPIECE_Z)
+		var mouth_pad := Vector3(0.0, 0.016, 0.055) if _species == &"penguin" else Vector3(0.012, 0.0, 0.014)
+		var mouth_local := _head.position + _head.basis * (jaw_offset(_species) + mouth_pad)
+		var inhale := mouth_local - Basis.from_euler(inhale_angle) * tip_in_hand
 		point = point.lerp(casual.lerp(inhale, cigar_puff), cigar_show)
-		angle = Vector3(-0.28 * cigar_puff * cigar_show, -0.22 * cigar_show, -0.14 * cigar_show)
+		angle = Vector3(inhale_angle.x * cigar_puff * cigar_show, inhale_angle.y * cigar_show, inhale_angle.z * cigar_show)
 	if not habit_arm:
 		var wave := 0.0 if _reduced else sin(_elapsed*14) * (1-smoothstep(.68,1.10,_elapsed))
 		point = point.lerp(Vector3((.266+.027*wave)*side,.436+.03*wave,.219),lift)

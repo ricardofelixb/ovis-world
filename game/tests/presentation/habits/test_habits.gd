@@ -182,10 +182,20 @@ func test_all_six_cast_species_run_all_habits_cleanly() -> void:
 		var actor := cues.actor as Cast
 		for habit: StringName in [&"glance", &"stretch", &"coffee", &"cigar"]:
 			cues.trigger_habit(habit)
-			var steps := ceili(Habits.DURATIONS[habit] / 0.25) + 1
+			var peak_checked := false
+			var steps := ceili(Habits.DURATIONS[habit] / 0.1) + 1
 			for _tick in steps:
-				cues.advance(0.25, 23.0)
-				actor._process(0.05)
+				cues.advance(0.1, 23.0)
+				actor._process(0.1)
+				if habit == &"cigar" and not peak_checked and cues._habits.elapsed >= 1.7:
+					peak_checked = true
+					var cigar := actor.find_child("Cigar", true, false) as Node3D
+					check(cigar != null, "%s cigar exists at puff peak" % species)
+					if cigar:
+						var unlit := cigar.to_global(Vector3(0.0, 0.0, Cast.CIGAR_MOUTHPIECE_Z))
+						var mouth := actor.mouth_position()
+						var max_dist := 0.065 if species == "penguin" else 0.030
+						check(unlit.distance_to(mouth) <= max_dist, "%s cigar reaches mouth at puff peak (%.3fm)" % [species, unlit.distance_to(mouth)])
 			check(mug.transform.is_equal_approx(coaster), "%s %s returns mug" % [species, habit])
 			check(actor.find_child("Cigar", true, false) == null, "%s %s cleans up cigar" % [species, habit])
 	desk.free()
