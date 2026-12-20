@@ -4,6 +4,19 @@ const Runner = preload("res://core/shots/shot_runner.gd")
 const SessionState = preload("res://core/session.gd")
 
 
+func test_testbench_uses_ultra_sampling_without_room_effects() -> void:
+	var view := SubViewport.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	var session := SessionState.new()
+	var shot := {"world": "testbench", "camera": "shot_reading_room", "time": 23.0,
+		"weather": "clear", "preset": "ultra", "fixture": "desk", "seed": 41}
+	check(Runner.prepare(view, session, shot) != null, "prepare Ultra shot")
+	check(view.msaa_3d == Viewport.MSAA_4X and view.scaling_3d_scale == 1.5 and not view.use_taa,
+		"testbench matches live Ultra sampling")
+	view.free()
+	session.free()
+
+
 func test_capture_uses_the_requested_camera_light_and_fixture() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var viewport := SubViewport.new()
