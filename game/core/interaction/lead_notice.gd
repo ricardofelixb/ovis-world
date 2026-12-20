@@ -33,6 +33,7 @@ var _glass := UiTheme.box(UiTheme.GLASS, UiTheme.GLASS_BORDER, 0, 1, 0, Color("0
 var _status := Label.new()
 var _hint := Label.new()
 var _hero := Label.new()
+var _reply := Label.new()
 var _context := Label.new()
 
 var _badge := Control.new()
@@ -59,6 +60,9 @@ func setup(session: SessionState, updates: Updates, binder: Binder = null) -> vo
 	_label(_card, _hint, "Hint", Color("d8e4e8"), 0.32)
 	_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_label(_card, _hero, "Conductor", Color("fff5e0"), 0.64)
+	_label(_card, _reply, "Reply", Color("e1ebef"), 0.14)
+	_reply.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_reply.max_lines_visible = 3
 	_label(_card, _context, "Context", Color("c6d3d9"), 0.14)
 
 	_badge.name = "Badge"
@@ -73,6 +77,8 @@ func setup(session: SessionState, updates: Updates, binder: Binder = null) -> vo
 	_label(_badge, _badge_key, "Keycap", Color("fff5e0"), 0.58)
 	_badge_key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
+	if _binder:
+		_binder.preview_changed.connect(_refresh_reply)
 	updates.updated.connect(_updated)
 	updates.cleared.connect(_clear)
 	session.mirror.changed.connect(_sync_waiting)
@@ -116,6 +122,7 @@ func _clear() -> void:
 	_hover_card = false
 	_hover_badge = false
 	_card.hide()
+	_sync_reply()
 	_badge.hide()
 	hide()
 	set_process(false)
@@ -184,7 +191,10 @@ func _updated(_previous: Dictionary, alerts: Dictionary) -> void:
 		var index := 0
 		while index < _queue.size() and priority <= _queue[index].priority:
 			index += 1
-		_queue.insert(index, {"key":key, "kind":kind, "priority":priority})
+		var item := {"key":key, "kind":kind, "priority":priority}
+		if _binder and kind == Updates.FINISHED:
+			item.finish = _binder.finish_token(key)
+		_queue.insert(index, item)
 		if _queue.size() > LIMIT:
 			_queue.pop_back()
 	if _queue.is_empty():
@@ -247,6 +257,7 @@ func _sync_waiting() -> void:
 				_hide_card()
 			else:
 				_present()
+	_refresh_reply()
 	_update_badge()
 
 
@@ -310,6 +321,7 @@ func _dismiss_current() -> void:
 
 func _hide_card() -> void:
 	_card.hide()
+	_sync_reply()
 	_hover_card = false
 	set_process(false)
 	_update_badge()
@@ -334,8 +346,30 @@ func _present() -> void:
 	_hover_badge = false
 	_card.show()
 	show()
+	_sync_reply()
 	_layout()
 	set_process(true)
+
+
+func _sync_reply() -> void:
+	var text := ""
+	if _binder:
+		if _card.visible and not _queue.is_empty() and _queue[0].has("finish"):
+			var token: Array = _queue[0].finish
+			text = _binder.track_finish(str(_queue[0].key), token)
+		else:
+			_binder.track_finish()
+	_reply.text = text
+	_reply.visible = not text.is_empty()
+
+
+func _refresh_reply(key := "") -> void:
+	if not _card.visible or _queue.is_empty() or (key and key != _queue[0].key):
+		return
+	var before := _reply.text
+	_sync_reply()
+	if _reply.text != before:
+		_layout()
 
 
 func _update_badge() -> void:
@@ -459,6 +493,13 @@ func _layout() -> void:
 		_hint.size = Vector2(hint_width, 22 * _unit).round()
 		_place(_hero, 21, 32, 33)
 		_place(_context, 14, 67, 22)
+		if _reply.visible:
+			_place(_reply, 16, 67, 72)
+			var lines := mini(_reply.get_line_count(), _reply.max_lines_visible)
+			_reply.size.y = lines * _reply.get_line_height() + (lines - 1) * _reply.get_theme_constant("line_spacing")
+			var extra := _reply.size.y + roundf(7 * _unit)
+			_context.position.y += extra
+			_card.size.y += extra
 		_card.queue_redraw()
 		_fade()
 	if _badge.visible:

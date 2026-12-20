@@ -36,7 +36,7 @@ Match `agent.dismiss.result` by `id`. `closed` confirms the pane closed and imme
 
 ## Desk preview
 
-When the world opens, queue one `desk.preview.read` for every eligible lead on every floor, independent of camera, distance or floor. Send at most two reads in total every 3 s, each with a fresh `id` (same ID rules as dismiss) and a lead's `agent_key`, first in, first out, with one queue slot per lead. Skip the seated desk. Walking, travel and an unchanged roster send nothing, and there is no idle polling. A read unanswered after 12 s is retried once.
+When the world opens, queue one `desk.preview.read` for every eligible lead on every floor, independent of camera, distance or floor. Send at most two reads in total every 3 s, each with a fresh `id` (same ID rules as dismiss) and a lead's `agent_key`, first in, first out, with one queue slot per lead. A visible Finished toast may promote its queued lead to the first slot of a batch; the other stays FIFO. Skip the seated desk. Walking, travel and an unchanged roster send nothing, and there is no idle polling. A read unanswered after 12 s is retried once.
 
 Queue another read for a lead only on activity: a roster change to its status, revision, finish, plan, snippet, context or background tasks, or a `desk.preview.changed {agent_key}` hint. The companion sends that hint when Ovis reports `conversation-changed` or `conversation-delta` on a detached `conversation-watch` (feature `conversation-watch-detached`, at most 32 per machine connection). The hint carries no content and is coalesced over 250 ms; after a reconnect, each watched lead gets one. Hosts without the feature, or readers that emit neither event, refresh on roster changes only.
 
