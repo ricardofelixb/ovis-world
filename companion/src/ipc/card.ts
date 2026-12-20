@@ -41,7 +41,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
       let a = world().agents[liveKey];
       let promoted = false;
       if (!a && bound.sending && bound.unbound && !agent.target) {
-        a = Object.values(world().agents).find(c =>
+        a = Object.values(world().agents).find(c => c.freshness === "live" &&
           c.machineId === agent.machineId && c.workspaceId === agent.workspaceId &&
           c.paneId === agent.paneId && c.terminalId === agent.terminalId && c.agentKind === agent.agentKind);
         promoted = !!a;

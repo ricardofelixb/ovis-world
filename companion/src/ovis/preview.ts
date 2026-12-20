@@ -391,12 +391,14 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
       if (page.recovery || !Array.isArray(page.turns)) return;
       const notFound = page.source === "scrollback" && page.unavailable === "not_found" &&
         page.history_id === undefined && !page.turns.length;
-      let preview, conversation, answer, awaitingHistory = false, visible = false;
+      let preview, conversation, transcript, answer, awaitingHistory = false, visible = false;
       if (page.source === `${reader}-transcript` && !page.unavailable) {
         // A terminal can outlive its transcript, even with no session in the roster.
         if (page.history_id !== undefined) {
           if (!page.history_id.trim()) return;
           conversation = createHmac("sha256", salt).update(JSON.stringify([agent.previewStamp, page.history_id])).digest("hex");
+          transcript = createHmac("sha256", salt)
+            .update(JSON.stringify([machineId, workspaceId, paneId, agent.terminalId, agentKind, page.history_id])).digest("hex");
         } else if (!target && (!speech || page.turns.length)) return;
         if (speech) {
           awaitingHistory = !page.turns.length && (page.history_id === undefined || page.history_id.startsWith("unwritten:"));
@@ -418,6 +420,6 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
           after.finish_id !== before.finish_id || after.turn_failed !== before.turn_failed) return;
       if (visible && (after.revision !== before.revision || !Bun.deepEquals(after.core_status_time, before.core_status_time) ||
           !Bun.deepEquals(after.scroll?.offset_from_bottom, before.scroll?.offset_from_bottom))) return;
-      return { conversation, preview, answer, visible, awaitingHistory, receivedAt, serverTime: page.server_time };
+      return { conversation, transcript, preview, answer, visible, awaitingHistory, receivedAt, serverTime: page.server_time };
     } catch { /* Never refresh the desk on a failed read. */ }
 }

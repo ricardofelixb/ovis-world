@@ -626,3 +626,77 @@ test("unbound agent acquiring its first session before the send receipt arrives 
     expect(requests).toEqual([{ text: "Session acquired before receipt.", voice: "anna" }]);
   } finally { releaseReceipt?.(); owner.abort(); await fake.close(); }
 });
+
+test("unbound agent with readable transcript and an away prior session still speaks after pre-receipt confirmation", async () => {
+  const owner = new AbortController(), initial = new AbortController();
+  const turns: unknown[] = [
+    turn("user", "Earlier prompt", hostClock(-5000)),
+    turn("assistant", "Earlier answer.", hostClock(-4000)),
+  ];
+  const requests: { text: string; voice: string }[] = [];
+  let releaseReceipt!: () => void;
+  let reachedSend!: () => void;
+  const atSend = new Promise<void>(resolve => { reachedSend = resolve; });
+  const holdReceipt = new Promise<void>(resolve => { releaseReceipt = resolve; });
+  const fake = await startFakeOvis({ runtime: "hc", steps: [
+    { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "old-session", confirmed: false, agent: "agy" }] },
+    { at_ms: 1, roster: [{ pane: "p1", status: "idle", conversation: "", confirmed: false, agent: "agy" }] },
+    { at_ms: 2, roster: [{ pane: "p1", status: "done", conversation: "current-session", confirmed: false, agent: "agy", finish_id: 1 }] },
+  ] }, {
+    speech: true,
+    beforeSubmitReceipt: async () => {
+      reachedSend();
+      await holdReceipt;
+    },
+    conversation: () => ({ source: "agy-transcript", history_id: "current-session", server_time: hostClock(), turns }),
+    async speak(request) {
+      requests.push(await request.json() as { text: string; voice: string });
+      return speech();
+    },
+  });
+  try {
+    const config = { url: fake.url };
+    let world = emptyWorld();
+    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    const frames: Record<string, unknown>[] = [];
+    const card = deskCard(config, { via: "vps", host: (path, init) => fetch(fake.url + path, init) },
+      focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
+      e => { world = reduce(world, e).model; }, () => {});
+    for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
+    const syncRoster = async (at: number) => {
+      fake.advance(at);
+      const refresh = new AbortController();
+      await discover(refresh.signal, event => {
+        if (event.kind === "snapshot") {
+          const machine = event.machines[0]!;
+          machine.voiceConfigured = card.enabled;
+          world = reduce(world, { kind: "roster", at: event.at, machine }).model;
+        }
+        refresh.abort();
+      }, () => {}, undefined, config);
+    };
+    // Step 1 leaves conv:local:old-session marked away while p1 becomes unbound term:local:p1.
+    await syncRoster(1);
+    expect(world.agents["conv:local:old-session"]?.freshness).toBe("away");
+    const unbound = world.agents["term:local:p1"]!;
+    expect(unbound?.freshness).toBe("live");
+    card.action({ type: "talk.begin", agent_key: unbound.key, stamp: unbound.previewStamp!, clip_id: 1, voice: "anna" });
+    card.action({ type: "voice.clip", id: 1, wav: new Uint8Array(6400) });
+    await atSend;
+    // Step 2 confirms current-session (same history_id as baseline) while the away row is still present.
+    turns.push(turn("user", "Chart the southern sky", hostClock()), turn("assistant", "Confirmed same transcript.", hostClock()));
+    await syncRoster(2);
+    expect(world.agents["conv:local:old-session"]?.freshness).toBe("away");
+    expect(world.agents["conv:local:current-session"]?.freshness).toBe("live");
+    card.sync();
+    card.sync();
+    await Bun.sleep(80);
+    expect(frames.filter(f => f.type === "voice.end")).toBeEmpty();
+    expect(requests).toBeEmpty();
+    releaseReceipt();
+    for (let i = 0; !frames.some(f => f.type === "voice.end") && i < 200; i++) await Bun.sleep(5);
+    expect(frames.find(f => f.type === "voice.end")).toMatchObject({ error: "" });
+    for (let i = 0; i < 150 && !requests.length; i++) await Bun.sleep(10);
+    expect(requests).toEqual([{ text: "Confirmed same transcript.", voice: "anna" }]);
+  } finally { releaseReceipt?.(); owner.abort(); await fake.close(); }
+});

@@ -360,7 +360,9 @@ func _helper_mix(session: SessionState) -> void:
 	_key(KEY_V)
 	peer.hold_receipt = false
 	assert(not controls.gaze_voice.mic.recording)
+	var away_prior: Dictionary = promoted.merged({"key":"conv:m:old", "previewStamp":"old", "freshness":"away", "target":null}, true)
 	agents.erase("h")
+	agents["conv:m:old"] = away_prior
 	agents["conv:m:h"] = promoted
 	session.mirror.changed.emit()
 	assert(not is_instance_valid(mini))
@@ -381,6 +383,7 @@ func _helper_mix(session: SessionState) -> void:
 	# Restore unbound key for the replacement/freed checks below.
 	_key(KEY_ESCAPE)
 	assert(peer.frames[-1].type == "voice.cancel")
+	agents.erase("conv:m:old")
 	agents.erase("conv:m:h")
 	agents.h = promoted.merged({"key":"h", "previewStamp":"test", "target":null}, true)
 	session.mirror.changed.emit()

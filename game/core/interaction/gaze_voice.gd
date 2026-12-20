@@ -168,17 +168,19 @@ func _validate() -> void:
 	var can_promote := (_submitting or _sent) and _unbound
 	if row.is_empty() and can_promote:
 		for candidate: Dictionary in _session.mirror.agents.values():
+			if candidate.get("freshness") != "live":
+				continue
 			if [candidate.get("machineId"), candidate.get("workspaceId"), candidate.get("paneId"),
 				candidate.get("terminalId"), candidate.get("agentKind")] == _pane_identity:
 				var next_key := str(candidate.get("key", ""))
 				var next_identity := _binder.identity(next_key)
 				if next_identity.size() < 2 or _identity.size() < 2 or next_identity[0] != _identity[0] \
 					or next_identity.slice(2) != _identity.slice(2):
-					break
+					continue
 				var next_self: Array = next_identity[1]
 				var prev_self: Array = _identity[1]
 				if next_self.slice(7) != prev_self.slice(7):
-					break
+					continue
 				row = candidate
 				_live_key = next_key
 				_identity = next_identity
