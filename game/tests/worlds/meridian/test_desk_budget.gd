@@ -281,3 +281,33 @@ func test_meridian_desks_use_dynamic_gi_without_local_studio_bake() -> void:
 	studio_view.add_child(studio)
 	check(studio_desk.get_node_or_null("JoineryGI") is LightmapGI, "Standalone studio keeps JoineryGI")
 	studio_view.free()
+
+
+func test_ultra_windows_reflect_the_eye_across_the_north_wall() -> void:
+	var view := SubViewport.new()
+	view.size = Vector2i(1600, 900)
+	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	var graphics := _session().graphics
+	var previous := graphics.preset
+	var overrides := graphics.overrides.duplicate()
+	graphics.select("ultra")
+	var room := Room.instantiate()
+	view.add_child(room)
+	var eye := room.get_node("shot_glass") as Camera3D
+	eye.make_current()
+	graphics.apply(view, null)
+	var panes := room.get_node("Studio/Panorama") as MeshInstance3D
+	var mirror := panes.find_children("*", "Camera3D", true, false)
+	check(mirror.size() == 1, "One shared reflection for the north windows")
+	if mirror.size() == 1:
+		var camera := mirror[0] as Camera3D
+		check(camera.global_position.is_equal_approx(Vector3(3.6, 1.48, -7.9)), "Eye mirrored about z = -7")
+		check(camera.global_basis.z.is_equal_approx(eye.global_basis.z.bounce(Vector3.BACK)), "Match the viewing angle")
+		check(camera.fov == eye.fov and camera.cull_mask & panes.layers == 0, "Match lens without capturing the glass")
+	graphics.overrides["ssr"] = false
+	graphics.apply(view, null)
+	check(panes.material_override == null and panes.find_children("*", "Camera3D", true, false).is_empty(),
+		"Disabling reflections releases the extra view")
+	graphics.select(previous)
+	graphics.overrides.assign(overrides)
+	view.free()
