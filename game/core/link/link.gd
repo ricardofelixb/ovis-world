@@ -2,6 +2,7 @@ extends RefCounted
 
 signal state_changed
 signal pcm(packet: PackedByteArray)
+signal terminal_image(image_key: int, image: Image)
 signal received(frame: Dictionary)
 
 const TerminalView = preload("res://core/terminal/terminal_view.gd")
@@ -14,6 +15,7 @@ class _ParseJob extends RefCounted:
 	var raw: PackedByteArray
 	var parsed: Variant
 	var task_id := -1
+	var image_key := -1
 
 var state := State.STOPPED:
 	set(value):
@@ -42,7 +44,7 @@ func status() -> String:
 func connect_local(port: int, token: String) -> void:
 	_flush_tasks()
 	_peer = WebSocketPeer.new()
-	_peer.inbound_buffer_size = 4194304
+	_peer.inbound_buffer_size = 8388608
 	_peer.outbound_buffer_size = 2097152
 	_token = token
 	_last_seen = Time.get_ticks_msec()
@@ -94,6 +96,17 @@ static func _prepare_frame(message: Dictionary) -> void:
 
 
 static func _parse_worker(job: _ParseJob) -> void:
+	if job.image_key >= 0:
+		var w := job.raw.decode_u32(16)
+		var h := job.raw.decode_u32(20)
+		var codec := job.raw.decode_u32(24)
+		var rgba := job.raw.slice(28)
+		job.raw = PackedByteArray()
+		if codec == 1:
+			rgba = rgba.decompress(w * h * 4, FileAccess.COMPRESSION_DEFLATE)
+		if rgba.size() == w * h * 4:
+			job.parsed = Image.create_from_data(w, h, false, Image.FORMAT_RGBA8, rgba)
+		return
 	var frame: Variant = JSON.parse_string(job.raw.get_string_from_utf8())
 	job.raw = PackedByteArray()
 	if frame is Dictionary:
@@ -141,18 +154,32 @@ func poll() -> void:
 		WorkerThreadPool.wait_for_task_completion(done_job.task_id)
 		var parsed: Variant = done_job.parsed
 		done_job.parsed = null
-		if parsed is Dictionary:
+		if parsed is Image:
+			terminal_image.emit(done_job.image_key, parsed)
+		elif parsed is Dictionary:
 			var parsed_dict: Dictionary = parsed
 			_deliver(parsed_dict, now, true)
-			if not _peer:
-				return
+		if not _peer:
+			return
 	while _peer.get_available_packet_count() > 0:
 		var packet := _peer.get_packet()
+		var image_key := -1
 		if not _peer.was_string_packet():
-			if state == State.READY:
+			if state != State.READY or packet.size() < 16 or packet.decode_u32(0) != 1:
+				continue
+			var format := packet.decode_u32(12)
+			if format == 2:
 				pcm.emit(packet)
-			continue
-		if _parse_queue.is_empty() and packet.size() < ASYNC_PARSE_BYTES:
+				continue
+			if format != 3 or packet.size() <= 28 or packet.size() > 6 * 1024 * 1024 or packet.decode_u32(8) != 0:
+				continue
+			var w := packet.decode_u32(16)
+			var h := packet.decode_u32(20)
+			var codec := packet.decode_u32(24)
+			if w < 1 or w > 4096 or h < 1 or h > 4096 or codec > 1 or (codec == 0 and packet.size() != 28 + w * h * 4):
+				continue
+			image_key = packet.decode_u32(4)
+		elif _parse_queue.is_empty() and packet.size() < ASYNC_PARSE_BYTES:
 			var frame: Variant = JSON.parse_string(packet.get_string_from_utf8())
 			if frame is Dictionary:
 				var frame_dict: Dictionary = frame
@@ -160,12 +187,13 @@ func poll() -> void:
 				_deliver(frame_dict, now, false)
 				if not _peer:
 					return
-		else:
-			_last_seen = now
-			var job := _ParseJob.new()
-			job.raw = packet
-			job.task_id = WorkerThreadPool.add_task(_parse_worker.bind(job))
-			_parse_queue.append(job)
+			continue
+		_last_seen = now
+		var job := _ParseJob.new()
+		job.raw = packet
+		job.image_key = image_key
+		job.task_id = WorkerThreadPool.add_task(_parse_worker.bind(job))
+		_parse_queue.append(job)
 	if state == State.INCOMPATIBLE:
 		return
 	if _peer.get_ready_state() == WebSocketPeer.STATE_CLOSED or now - _last_seen > 4000:
