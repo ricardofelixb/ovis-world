@@ -90,20 +90,31 @@ for (const problem of ["upload", "path", "terminal-insert"]) test(`image paste r
   expect(h.writes()).toBeEmpty();
 });
 
-for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "upstream-no-speech", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch", "helper"]) {
+for (const scenario of ["unbound-visible", "speech-interrupt", "speech-interrupt-pending", "upstream-no-speech", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch", "helper"]) {
   test(`${scenario}: authenticated native input and terminal-bound voice`, async () => {
     const turns: unknown[] = [];
     let cancelled = false;
     const finished = { pane: "p1", conversation: "orbit", status: "done" as const, finish_id: 7 };
-    const fake = await startFakeOvis(scenario === "helper" ? { runtime: "hc", steps: [
+    let visible = "› Sky?\n\n• Working (1s • esc to interrupt)\n\n›\n\n  GPT-5 high";
+    const unbound = { pane: "p1", conversation: "" };
+    const requests: unknown[] = [];
+    const fake = await startFakeOvis(scenario === "unbound-visible" ? { runtime: "hc", steps: [
+      { at_ms: 0, roster: [{ ...unbound, status: "idle" }] },
+      { at_ms: 1, roster: [{ ...unbound, status: "working" }] },
+      { at_ms: 2, roster: [{ ...unbound, status: "done", finish_id: 1 }] },
+    ] } : scenario === "helper" ? { runtime: "hc", steps: [
       { at_ms: 0, roster: [{ ...finished, parent_pane_id: "missing" }] },
       { at_ms: 1, roster: [{ ...finished, finish_id: 8 }] },
       { at_ms: 2, roster: [{ ...finished, conversation: "replacement", finish_id: 9 }] },
     ] } : scenario.startsWith("speech-interrupt") || scenario === "upstream-no-speech" ? "session-switch" : scenario, {
       speech: scenario !== "upstream-no-speech",
       manualReceipt: scenario === "send-errors" || scenario === "speech-interrupt-pending",
-      conversation: () => ({ source: "codex-transcript", history_id: "orbit", turns }),
-      async speak() {
+      visible: () => visible,
+      conversation: () => scenario === "unbound-visible" ? { source: "scrollback", unavailable: "not_found", turns: [] }
+        : { source: "codex-transcript", history_id: "orbit", turns },
+      async speak(request) {
+        requests.push(await request.json());
+        if (scenario === "unbound-visible") return speech();
         const bytes = await speech().bytes();
         return new Response(new ReadableStream({
           start(controller) { controller.enqueue(bytes.slice(0, 23)); controller.enqueue(bytes.slice(23)); },
@@ -203,7 +214,21 @@ for (const scenario of ["speech-interrupt", "speech-interrupt-pending", "upstrea
         clip(clip_id);
         expect(await waitFor("voice.end")).toMatchObject({ clip_id, error: expect.stringMatching(/.+/) });
       };
-      if (scenario === "prompt-card") {
+      if (scenario === "unbound-visible") {
+        expect(row!.target).toBeNull();
+        send("speech.listen", { ...grant, voice: "anna", confirm_id: "seat" });
+        key("", "Skyx"); key("Backspace"); key("", "?"); key("Enter", "", false, true);
+        await until(() => writes().length === 4);
+        fake.advance(1);
+        await until(() => row?.attention === "working");
+        await Bun.sleep(80);
+        visible = "› Sky?\n\n• Blue.\n\n  Clear today.\n\n›\n\n  GPT-5 high";
+        fake.advance(1);
+        expect(await waitFor("voice.reply.text")).toMatchObject({ agent_key, confirm_id: "seat", text: "Blue." });
+        await waitFor("speech.chunk");
+        await until(() => requests.length === 2);
+        expect(requests).toEqual([{ voice: "anna", text: "Blue." }, { voice: "anna", text: "Clear today." }]);
+      } else if (scenario === "prompt-card") {
         await until(() => !!row?.pendingPrompt);
         begin(1); await refused(1);
         expect(messages.some(m => JSON.stringify(m).includes("constellation"))).toBeFalse();
