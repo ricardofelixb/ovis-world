@@ -96,6 +96,7 @@ const visibleAnswers: Record<string, string> = {
   "unbound-visible-short": "✅",
   "unbound-visible-long": "Password: synthetic\n\nYour PIN is 1234. Your passcode is 4321.\nYour verification code is 123 456. Your one-time login code is 1234.\n\n"
     + "Working with [links](https://example.org) and /paths\n```\n    x = 42\n```\n" + "a".repeat(70_000),
+  "unbound-visible-timer": "Here you go.",
 };
 
 for (const scenario of [
@@ -247,7 +248,8 @@ for (const scenario of [
         const delayMs = scenario === "unbound-visible-1200" ? 1200 : scenario === "unbound-visible-400" ? 400 : 150;
         // Exercise both a lingering commentary line and a final that is the first prose to appear.
         const provisional = answer ? `• ${answer.replaceAll("\n", "\n  ")}\n\n` : delayMs === 1200 ? "" : "• Checking the sky.\n\n";
-        visible = `› Sky?\n\n${activity}${divider}${provisional}› unsent draft\n\n  GPT-5 high`;
+        const timer = scenario === "unbound-visible-timer" ? "  Worked for 3s\n\n" : "";
+        visible = `› Sky?\n\n${activity}${divider}${provisional}${timer}› unsent draft\n\n  GPT-5 high`;
         fake.advance(1);
         await until(() => row?.attention === "done");
         if (answer) {

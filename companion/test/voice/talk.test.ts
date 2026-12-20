@@ -7,12 +7,12 @@ import { startFakeOvis } from "../fake-ovis";
 import { speech } from "../fake-ovis/voice";
 
 const turn = (role: string, text: string, ts: string) => ({ role, ts, parts: [{ kind: "text", text }] });
-async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () => Promise<void>) {
-  const page = { source: "codex-transcript", history_id: "orbit", turns: [turn("user", "Sky?", "1"), turn("assistant", "Old.", "2")] };
+async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () => Promise<void>, harness = "codex") {
+  const page = { source: `${harness}-transcript`, history_id: "orbit", turns: [turn("user", "Sky?", "1"), turn("assistant", "Old.", "2")] };
   const requests: { text: string; voice: string }[] = [];
   const owner = new AbortController(), initial = new AbortController();
   const roster = [{ pane: "parent", status: "idle", conversation: "lead" },
-    { pane: "helper", status: "idle", conversation, parent_pane_id: "parent" }] as const;
+    { pane: "helper", status: "idle", conversation, agent: harness, parent_pane_id: "parent" }] as const;
   let drive = true;
   const fake = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster: [...roster] },
     ...reason === "draft" ? [{ at_ms: 0, send_error: "input_draft" as const }] : [],
@@ -67,6 +67,21 @@ test.each(["", "bound"])("standing voice can submit only to the named helper (%s
   })]);
   expect(f.fake.log.frames.filter(x => x.type === "attach")).toMatchObject([{ keep_size: true, pane_id: "helper" }]);
   expect(f.fake.log.frames.some(x => ["input", "resize", "keys", "insert"].includes(x.type))).toBeFalse();
+});
+
+test.each(["agy", "claude", "pi"])("unbound %s can submit and speak a fresh final", async harness => {
+  await using f = await fixture("", "", undefined, harness);
+  expect(f.agent).toMatchObject({ agentKind: harness, target: null, capabilities: { send: false } });
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  expect(f.fake.log.frames.filter(x => x.type === "submit")).toMatchObject([
+    { agent_only: true, pane_id: "helper", text: "Chart the southern sky" },
+  ]);
+  expect(f.fake.log.frames.find(x => x.type === "submit")).not.toHaveProperty("expected_target");
+  const text = "Worked for 3s\n\n• on/off\nPassword: synthetic";
+  f.page.turns.push(turn("user", "Chart the southern sky", "3"), turn("assistant", text, "4"));
+  await f.status("done", 1);
+  for (let i = 0; i < 100 && !f.frames.some(x => x.final && !x.more); i++) await Bun.sleep(10);
+  expect(f.requests.map(r => r.text).join("")).toBe(text);
 });
 
 test.each(["vanilla", "changed", "watch", "approval", "draft", "unknown"])("refuse or report %s without retrying", async reason => {
