@@ -26,7 +26,8 @@ const MAX_LINES := 5
 
 static var _ansi := RegEx.create_from_string(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 static var _ws := RegEx.create_from_string(r"[\s\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+")
-# The companion forwards only a program and subcommand from this list.
+# Only shell prefixes get a prompt. Tool labels are fixed, never arguments.
+static var _tool := RegEx.create_from_string(r"^(?:Read file|Edit file|Search files|Web search|1 tool call|(?:[2-9]|[1-9][0-9]{1,3}) tool calls)\z")
 static var _command := RegEx.create_from_string(r"^(?:git (?:diff|status|log|show|add|commit|fetch|pull|push|branch|switch|checkout|merge|rebase)|(?:bun|npm|pnpm|yarn) (?:test|install|build)|cargo (?:build|test|check|fmt)|go (?:build|test)|pytest|rg|ls|make|godot)\z")
 static var _mono: Font
 static var _sans: Font
@@ -76,7 +77,7 @@ func show_preview(update: Variant, action: Variant) -> void:
 	if _offline:
 		return
 	_update = _clean_text(update)
-	_action = str(action) if action is String and _command.search(str(action)) else ""
+	_action = str(action) if action is String and (_command.search(str(action)) or _tool.search(str(action))) else ""
 	_apply(alert)
 
 
@@ -215,5 +216,6 @@ func _draw() -> void:
 		draw_string(sans, Vector2(MARGIN, y + 140), line, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, MAIN_SIZE, ink)
 		y += LINE_STEP
 	if command:
-		draw_string(_mono_font(), Vector2(MARGIN, y + 118), "$ " + command, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH,
+		var label := command if _tool.search(command) else "$ " + command
+		draw_string(_mono_font(), Vector2(MARGIN, y + 118), label, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH,
 			COMMAND_SIZE, MINT)

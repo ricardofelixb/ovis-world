@@ -422,7 +422,9 @@ func _render() -> void:
 # A new occupant, terminal, floor, turn or link drops the update and any read
 # in flight. Values are copied: the mirror edits rows in place.
 func _check_preview(station: Station, lead: Dictionary) -> void:
-	var token := [] if lead.is_empty() or stale else [current_floor, identity(station.key),
+	var finish: Dictionary = lead.finish if lead.get("finish") is Dictionary else {}
+	var token := [] if lead.is_empty() or stale or lead.get("refusal") else [current_floor, identity(station.key),
+		lead.get("previewStamp"), lead.get("previewRevision"), finish.get("epoch"), finish.get("id"),
 		lead.get("attention"), lead.get("changedAt"), lead.get("freshness")]
 	if token == station.token:
 		return
