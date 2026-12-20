@@ -1,8 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { createOvisClient } from "@ovis/sdk/index";
 import { SPEECH_MAX_CHARS, type SpeechVoice } from "../ovis/extensions/speech";
 import { verifiedPreview } from "../ovis/preview";
-import type { HttpTransportOptions, OvisTransport } from "../ovis/sdk";
+import { createOvisClient, type HttpTransportOptions, type OvisTransport } from "../ovis/sdk";
 import type { AgentRecord, WorldModel } from "../model";
 import type { DeskAction, Send } from "../ipc/server";
 
