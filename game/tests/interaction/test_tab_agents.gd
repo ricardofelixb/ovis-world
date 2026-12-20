@@ -322,6 +322,52 @@ func _navigation_map() -> RID:
 	return map
 
 
+func test_translucent_menus_ease_out_and_resume_only_an_unchanged_view() -> void:
+	var eye := _focus_office(13)
+	var desk := loader.binder.stations[0].desk
+	loader.user.global_position = desk.to_global(Vector3(0, 0, 1.5))
+	eye.look_at(desk.to_global(Vector3.UP))
+	for code: Key in [KEY_F, KEY_A]:
+		controls.advance(1.0)
+		var chord := _tab(true)
+		chord.ctrl_pressed = true
+		chord.keycode = code
+		root.push_input(chord)
+		var lens := eye.attributes as CameraAttributesPractical
+		check(lens and lens.dof_blur_amount > 0.064, "opening a menu does not snap focus off")
+		controls.advance(0.06)
+		check(lens and lens.dof_blur_amount > 0.01 and lens.dof_blur_amount < 0.055, "ease out with shade")
+		controls.advance(0.3)
+		check(not eye.attributes, "overlay settles on the room lens")
+		root.push_input(chord)
+		controls.advance(0.05)
+		lens = eye.attributes as CameraAttributesPractical
+		check(lens and lens.dof_blur_amount > 0.001 and lens.dof_blur_amount < 0.05, "resume without fresh dwell")
+	controls.advance(1.0)
+	controls._open_floors()
+	controls.advance(0.3)
+	eye.look_at(desk.to_global(Vector3(0.2, 1.1, 0)))
+	controls.picker.close()
+	controls.advance(0.05)
+	check(not eye.attributes, "changed camera must dwell even on the same desk")
+	controls.advance(1.0)
+	controls._open_agents()
+	controls.advance(0.3)
+	var replacement := CameraAttributesPractical.new()
+	eye.attributes = replacement
+	controls.advance(0.1)
+	controls.palette.close()
+	check(eye.attributes == replacement, "never overwrite another lens")
+	eye.attributes = null
+	controls.advance(0.05)
+	check(not eye.attributes, "a replacement lens discards paused focus")
+	controls.advance(1.0)
+	controls._open_floors()
+	controls._travel(2)
+	check(not eye.attributes, "an actual ride clears immediately")
+	_unmount()
+
+
 func test_quick_travel_changes_lenses_only_under_cover() -> void:
 	var eye := _focus_office(13)
 	var map := _navigation_map()
