@@ -15,12 +15,12 @@ const GOLD := Color("ffcb75")
 const MINT := Color("98e5ce")
 const MAX_TEXT_CHARS := 160
 ## About 186 px across the whole monitor at 2 m with an 80 degree walking FOV.
-const MAIN_SIZE := 144
+const MAIN_SIZE := 136
 const ALERT_SIZE := 92
 const COMMAND_SIZE := 104
 const MARGIN := 96.0
 const TEXT_WIDTH := 1920.0 - 2 * MARGIN
-const LINE_STEP := 172.0
+const LINE_STEP := 160.0
 const BAND := 150.0
 const MAX_LINES := 5
 
