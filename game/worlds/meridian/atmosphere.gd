@@ -9,6 +9,7 @@ const DAY := preload("day.lmbake")
 
 var clock := TimeOfDay.new()
 var weather := Weather.new(randi())
+var _interior := preload("interior.gd").new()
 var _sun := DirectionalLight3D.new()
 var _sky := ShaderMaterial.new()
 var _drops := ShaderMaterial.new()
@@ -62,6 +63,9 @@ func _ready() -> void:
 				if not _emitters.has(material):
 					_emitters[material] = material.duplicate() as StandardMaterial3D
 				item.set_surface_override_material(i, _emitters[material])
+	# Keep independent diffusers and all-day fills out of the house circuit.
+	add_child(_interior)
+	_interior.furnish(get_parent())
 	_sun.light_bake_mode = Light3D.BAKE_DYNAMIC
 	_sun.shadow_enabled = true
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -76,6 +80,7 @@ func _ready() -> void:
 
 
 func _apply_graphics(preset: String) -> void:
+	_interior.apply_graphics(preset)
 	var low := preset == "low"
 	if low:
 		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
@@ -187,6 +192,7 @@ func _light_room(force: bool) -> void:
 	var want_sun_shadow := not clock.night and sun_energy > 0.06
 	if force or _sun.shadow_enabled != want_sun_shadow:
 		_sun.shadow_enabled = want_sun_shadow
+	_interior.illuminate(clock.daylight, weather.cloud, weather.rain, clock.house, _cutaway)
 	var house := lerpf(clock.house, 1, _cutaway)
 	if force or absf(house - _last_house) > 0.0005:
 		_last_house = house
