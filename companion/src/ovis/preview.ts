@@ -111,6 +111,9 @@ function latest(page: ConversationResponse, agent: AgentRecord) {
   return { text, command, final };
 }
 
+// The host uses the writer's transcript format, not always the pane's agent kind.
+const speechReaderAliases = new Map([["prime-agent", "pi"], ["dsh-tui", "dsh"]]);
+
 // Speech reads the final assistant segment, never a desk snippet or an earlier turn.
 function transcriptAnswer(page: ConversationResponse) {
   const last = page.turns.at(-1);
@@ -302,13 +305,14 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
       if (!before) return;
       const session = pc.sessions.get(paneId);
       const speech = purpose !== "desk";
+      const reader = speech && agentKind ? speechReaderAliases.get(agentKind) ?? agentKind : agentKind;
       const page = await session.read({ prompts: speech ? 1 : 2, signal });
       const receivedAt = performance.now();
       if (page.recovery || !Array.isArray(page.turns)) return;
       const notFound = page.source === "scrollback" && page.unavailable === "not_found" &&
         page.history_id === undefined && !page.turns.length;
       let preview, conversation, answer, awaitingHistory = false, visible = false;
-      if (page.source === `${agentKind}-transcript` && !page.unavailable) {
+      if (page.source === `${reader}-transcript` && !page.unavailable) {
         // A terminal can outlive its transcript, even with no session in the roster.
         if (page.history_id !== undefined) {
           if (!page.history_id.trim()) return;

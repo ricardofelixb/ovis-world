@@ -8,8 +8,9 @@ import { speech } from "../fake-ovis/voice";
 
 const turn = (role: string, text: string, ts: string) => ({ role, ts, parts: [{ kind: "text", text }] });
 const hostClock = (offset = 0) => new Date(Date.now() + 120_000 + offset).toISOString();
-async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () => Promise<void>, harness = "codex") {
-  const page = { source: `${harness}-transcript`, history_id: "orbit", turns: [turn("user", "Sky?", "1"), turn("assistant", "Old.", "2")] };
+async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () => Promise<void>,
+  harness = "codex", source = `${harness}-transcript`) {
+  const page = { source, history_id: "orbit", turns: [turn("user", "Sky?", "1"), turn("assistant", "Old.", "2")] };
   const requests: { text: string; voice: string }[] = [];
   const owner = new AbortController(), initial = new AbortController();
   const roster = [{ pane: "parent", status: "idle", conversation: "lead" },
@@ -73,8 +74,11 @@ test.each(["", "bound"])("standing voice can submit only to the named helper (%s
   expect(f.fake.log.frames.some(x => ["input", "resize", "keys", "insert"].includes(x.type))).toBeFalse();
 });
 
-test.each(["agy", "claude", "pi"])("unbound %s can submit and speak a fresh final", async harness => {
-  await using f = await fixture("", "", undefined, harness);
+test.each([
+  ["agy", "agy-transcript"], ["claude", "claude-transcript"], ["pi", "pi-transcript"],
+  ["prime-agent", "pi-transcript"], ["dsh-tui", "dsh-transcript"],
+])("unbound %s can submit and speak a fresh final from %s", async (harness, source) => {
+  await using f = await fixture("", "", undefined, harness, source);
   expect(f.agent).toMatchObject({ agentKind: harness, target: null, capabilities: { send: false } });
   expect(await f.talk("anna")).toMatchObject({ error: "" });
   expect(f.fake.log.frames.filter(x => x.type === "submit")).toMatchObject([
@@ -162,8 +166,10 @@ test("a repaint during the take doesn't lose the reply", async () => {
   expect(f.requests.map(r => r.text)).toEqual(["Orion rises."]);
 });
 
-test("reports unavailable playback separately from successful delivery", async () => {
-  await using f = await fixture("unreadable", "", undefined, "agy");
+test.each([
+  ["unreadable", "agy", "agy-transcript"], ["mismatched", "dsh-tui", "pi-transcript"],
+])("reports %s playback separately from successful delivery", async (reason, harness, source) => {
+  await using f = await fixture(reason, "", undefined, harness, source);
   expect(await f.talk("anna")).toMatchObject({ error: "" });
   expect(f.fake.log.frames.filter(x => x.type === "submit")).toHaveLength(1);
   expect(f.frames.filter(x => x.type === "voice.reply.text")).toEqual([expect.objectContaining({
