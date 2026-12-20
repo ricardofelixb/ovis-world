@@ -339,9 +339,12 @@ func _disclosure(parent: VBoxContainer, button: Button, details: VBoxContainer, 
 func _reveal_details(button: Button, details: VBoxContainer) -> void:
 	# Wait for nested rows to settle before scrolling the group into view.
 	await get_tree().process_frame
-	if details.is_visible_in_tree() and (button.position.y < _list.scroll_vertical or
-			details.get_rect().end.y > _list.scroll_vertical + _list.size.y):
-		_list.scroll_vertical = roundi(button.position.y)
+	if not details.is_visible_in_tree():
+		return
+	var viewport := _list.get_global_rect()
+	var top := button.global_position.y
+	if top < viewport.position.y or details.get_global_rect().end.y > viewport.end.y:
+		_list.scroll_vertical += roundi(top - viewport.position.y)
 
 
 func _refresh_voice_support() -> void:
