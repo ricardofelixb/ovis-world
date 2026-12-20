@@ -74,15 +74,10 @@ test.each(["vanilla", "changed", "watch", "approval", "draft", "unknown"])("refu
 
 test.each(["fast", "working"])("arms before submit and speaks exactly one new %s final while standing", async pace => {
   await using f = await fixture();
-  if (pace === "fast") {
-    // The host can finish before the world ever reports working.
-    f.page.turns.push(turn("user", "Chart the southern sky", "3"), turn("assistant", "Orion rises.\n\n- on\n- off", "4"));
-  }
   expect(await f.talk("anna")).toMatchObject({ error: "" });
-  if (pace === "working") {
-    await f.status("working");
-    f.page.turns.push(turn("user", "Chart the southern sky", "3"), turn("assistant", "Orion rises.\n\n- on\n- off", "4"));
-  }
+  // A fast host can finish before the world ever reports working.
+  if (pace === "working") await f.status("working");
+  f.page.turns.push(turn("user", "Chart the southern sky", "3"), turn("assistant", "Orion rises.\n\n- on\n- off", "4"));
   await f.status("done", 1);
   for (let i = 0; i < 100 && !f.frames.some(x => x.final && !x.more); i++) await Bun.sleep(10);
   await f.status("idle");

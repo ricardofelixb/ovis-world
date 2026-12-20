@@ -79,8 +79,9 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
   const supported = () => !world().needsSnapshot && Object.values(world().machines).some(m => m.speech && m.freshness === "live");
   let active: AbortController | undefined;
   let sample: AbortController | undefined;
-  let seat: { request: Extract<Request, { type: "speech.listen" }>; agent: AgentRecord; spoken?: string } | undefined;
   type Read = Awaited<ReturnType<typeof verifiedPreview>>;
+  // A standing listener follows one take, not the focused terminal.
+  let seat: { request: Extract<Request, { type: "speech.listen" }>; agent: AgentRecord; spoken?: string; standing?: true } | undefined;
   let checkpoint: Read;
   function interrupt() {
     active?.abort();
@@ -97,8 +98,10 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       seat = undefined;
     }
   }
-  function start() {
+  function start(clear = true) {
+    const kept = checkpoint;
     interrupt();
+    if (!clear) checkpoint = kept;
     active = new AbortController();
     return AbortSignal.any([owner, active.signal]);
   }
@@ -134,30 +137,42 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       if (wait) await delay(wait, undefined, { signal }).catch(() => {});
       if (signal.aborted || !seat) return;
       const result = await read(seat.agent, signal);
-      if (signal.aborted) return;
+      if (signal.aborted || !seat) return;
       if (!result) continue;
       if (base?.conversation && result.conversation !== base.conversation) return;
+      if (seat.standing && base?.visible !== result.visible) return;
       visible = result.visible;
       const answer = result.answer;
       const previous = candidate;
       candidate = answer?.id;
       if (!answer || answer.id === base?.answer?.id || answer.id === seat.spoken) continue;
       if (visible && answer.id !== previous) continue;
+      const { request } = seat;
       seat.spoken = answer.id;
-      return play(seat.request, answer.text, signal);
+      if (seat.standing) seat = undefined;
+      return play(request, answer.text, signal);
     }
   }
   function sync(agent?: AgentRecord, grant?: string) {
     if (!supported()) return stop();
     if (!seat) return;
-    const { agent: prior, request } = seat;
+    const { agent: prior, request, standing } = seat;
+    if (standing) {
+      agent = world().agents[request.agent_key];
+      grant = request.input_id;
+    }
     if (!agent || grant !== request.input_id || agent.key !== request.agent_key || agent.previewStamp !== prior.previewStamp ||
         agent.terminalId !== prior.terminalId || agent.paneId !== prior.paneId || agent.workspaceId !== prior.workspaceId ||
         agent.target?.binding !== prior.target?.binding || agent.refusal || !agent.capabilities.speak || agent.freshness !== "live") return stop("reply");
     seat.agent = agent;
     if (agent.pendingPrompt || !["working", "idle", "done"].includes(agent.attention)) return interrupt();
     if (sample) return;
-    if (prior.attention !== "working" && agent.attention === "working") {
+    if (standing) {
+      // Keep the pre-submit baseline. A fast reply can finish before any
+      // working status reaches the world.
+      if (agent.attention !== "working" && checkpoint && active && (prior.attention !== agent.attention ||
+          prior.finish?.id !== agent.finish?.id || prior.changedAt !== agent.changedAt)) void complete(checkpoint, start(false));
+    } else if (prior.attention !== "working" && agent.attention === "working") {
       // An early snapshot can identify a stale tail, but the agent often
       // changes during that read. Never wait for it to start completion.
       const signal = start();
@@ -180,5 +195,14 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     stop("reply");
     seat = { request, agent };
   }
-  return { stop, interrupt, listen, sync };
+  // Read the baseline before the submit so a fast reply can't become it.
+  function talk(request: Extract<Request, { type: "speech.listen" }>, agent: AgentRecord) {
+    if (!supported() || !agent.previewStamp || agent.refusal || agent.freshness !== "live" || !agent.capabilities.reply_final ||
+        !agent.capabilities.speak || (!agent.target && agent.agentKind !== "codex")) return stop("reply");
+    stop("reply");
+    seat = { request, agent, standing: true };
+    const signal = start();
+    return read(agent, signal).then(result => { if (!signal.aborted) checkpoint = result; });
+  }
+  return { stop, interrupt, listen, sync, talk };
 }

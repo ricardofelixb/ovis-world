@@ -60,11 +60,15 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
       if (!pane || (!agent.target && pane.agent_session)) return changed;
       if (prompt.prompt !== null || prompt.restored || pane.agent_status === "blocked") return "Resolve the prompt at the desk first.";
       if (take !== bound || !valid(bound) || deadline.aborted) return changed;
+      if (bound.voice) await speech.talk({ type: "speech.listen", agent_key: agent.key, input_id: bound.stamp,
+        confirm_id: `talk-${bound.clip_id}`, voice: bound.voice }, agent);
+      if (take !== bound || !valid(bound) || deadline.aborted) return changed;
     } catch { return "Couldn't verify this desk. Not sent."; }
     try {
       await pc.send(text, { signal: deadline, ...agent.target && { target: agent.target } });
       return "";
     } catch (error) {
+      speech.stop("reply");
       if (isOvisError(error) && error.code === "input_draft") return "Unsent draft. Clear it at the desk first.";
       return "Couldn't confirm delivery. Check the desk before resending.";
     }
@@ -161,7 +165,9 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         void pasteImage(paste, msg.png);
         return;
       }
-      case "voice.cancel": return cancel();
+      case "voice.cancel":
+        if (!focused) speech.stop("reply");
+        return cancel();
       case "talk.begin": {
         if (focused || clips.has(msg.clip_id)) return;
         clips.add(msg.clip_id);
@@ -171,7 +177,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         if (!next || !valid(next) || !voice || voice.reason) {
           return send({ type: "voice.end", clip_id: msg.clip_id, error: voice?.reason || changed });
         }
-        speech.interrupt();
+        speech.stop("reply");
         take = next;
         return;
       }
