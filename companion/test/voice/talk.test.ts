@@ -1,0 +1,159 @@
+import { expect, test } from "bun:test";
+import { deskCard } from "../../src/ipc/card";
+import { emptyWorld, reduce } from "../../src/model";
+import { discover } from "../../src/ovis/discovery";
+import { focusedTerminal } from "../../src/terminal/focus";
+import { startFakeOvis } from "../fake-ovis";
+import { speech } from "../fake-ovis/voice";
+
+const turn = (role: string, text: string, ts: string) => ({ role, ts, parts: [{ kind: "text", text }] });
+async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () => Promise<void>) {
+  const page = { source: "codex-transcript", history_id: "orbit", turns: [turn("user", "Sky?", "1"), turn("assistant", "Old.", "2")] };
+  const requests: { text: string; voice: string }[] = [];
+  const owner = new AbortController(), initial = new AbortController();
+  const roster = [{ pane: "parent", status: "idle", conversation: "lead" },
+    { pane: "helper", status: "idle", conversation, parent_pane_id: "parent" }] as const;
+  let drive = true;
+  const fake = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster: [...roster] },
+    ...reason === "draft" ? [{ at_ms: 0, send_error: "input_draft" as const }] : [],
+    { at_ms: 1, prompt: { pane: "helper", question: reason === "approval" ? "Proceed?" : null } },
+    { at_ms: 2, roster: [roster[0], { ...roster[1], conversation: "changed" }] },
+  ] }, { role: () => drive ? "drive" : "watch", speech: reason !== "vanilla",
+    beforeSubmitReceipt, conversation: () => {
+      if (reason === "baseline") fake.advance(2);
+      return reason === "unreadable" ? { ...page, recovery: true } : page;
+    }, async speak(request) {
+      requests.push(await request.json() as { text: string; voice: string });
+      return speech();
+    } });
+  const config = { url: fake.url };
+  let world = emptyWorld();
+  await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+  const frames: Record<string, unknown>[] = [];
+  const card = deskCard(config, { via: "vps", host: async (path, init) => {
+    if (path.endsWith("transcribe")) {
+      if (reason === "approval") fake.advance(1);
+      if (reason === "changed") fake.advance(2);
+      if (reason === "watch") drive = false;
+      if (reason === "repaint") fake.repaint("helper");
+    }
+    return fetch(fake.url + path, init);
+  } }, focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
+  e => { world = reduce(world, e).model; }, () => {});
+  for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
+  const agent = Object.values(world.agents).find(a => a.paneId === "helper")!;
+  async function talk(voice?: "anna", clip_id = 1) {
+    if (reason === "unknown") fake.dropSubmit();
+    card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id, ...voice && { voice } });
+    card.action({ type: "voice.clip", id: clip_id, wav: new Uint8Array(6400) });
+    for (let i = 0; !frames.some(f => f.type === "voice.end") && i < 200; i++) await Bun.sleep(5);
+    return frames.splice(frames.findIndex(f => f.type === "voice.end"), 1)[0];
+  }
+  async function status(agent_status: "working" | "done" | "idle", finish_id?: number) {
+    const frame = { type: "pane-status", pane_id: "helper", agent_status, finish_id } as const;
+    fake.emit(frame);
+    world = reduce(world, { kind: "frame", at: 1, machineId: "local", frame }).model;
+    card.sync();
+    await Bun.sleep(60);
+  }
+  return { agent, talk, fake, page, requests, frames, card, status, async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
+}
+
+test.each(["", "bound"])("standing voice can submit only to the named helper (%s)", async conversation => {
+  await using f = await fixture("", conversation);
+  expect(await f.talk()).toMatchObject({ type: "voice.end", clip_id: 1, error: "" });
+  expect(f.fake.log.frames.filter(x => x.type === "submit")).toEqual([expect.objectContaining({
+    agent_only: true, pane_id: "helper", text: "Chart the southern sky", ...(conversation && { expected_target: f.agent.target?.binding }),
+  })]);
+  expect(f.fake.log.frames.filter(x => x.type === "attach")).toMatchObject([{ keep_size: true, pane_id: "helper" }]);
+  expect(f.fake.log.frames.some(x => ["input", "resize", "keys", "insert"].includes(x.type))).toBeFalse();
+});
+
+test.each(["vanilla", "changed", "watch", "approval", "draft", "unknown"])("refuse or report %s without retrying", async reason => {
+  await using f = await fixture(reason);
+  const end = await f.talk();
+  expect(end?.error).toMatch(reason === "unknown" ? /check/i : reason === "draft" ? /draft/i : /\S/);
+  expect(f.fake.log.frames.filter(x => x.type === "submit")).toHaveLength(Number(["draft", "unknown"].includes(reason)));
+});
+
+test.each(["fast", "working"])("arms before submit and speaks exactly one new %s final while standing", async pace => {
+  await using f = await fixture();
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  // A fast host can finish before the world ever reports working.
+  if (pace === "working") await f.status("working");
+  f.page.turns.push(turn("user", "Chart the southern sky", "3"), turn("assistant", "Orion rises.\n\n- on\n- off", "4"));
+  await f.status("done", 1);
+  for (let i = 0; i < 100 && !f.frames.some(x => x.final && !x.more); i++) await Bun.sleep(10);
+  await f.status("idle");
+  await f.status("done", 2);
+  await Bun.sleep(300);
+  expect(f.requests.map(r => r.text.trim())).toEqual(["Orion rises.", "- on\n- off"]);
+  expect(f.frames.filter(x => x.type === "voice.reply.text").every(x => x.confirm_id === "talk-1" && x.agent_key === f.agent.key)).toBeTrue();
+});
+
+test.each(["accepted", "draft"])("a final seen before the %s receipt can't speak yet", async receipt => {
+  const gate = Promise.withResolvers<void>();
+  await using f = await fixture(receipt, "", () => gate.promise);
+  const sent = f.talk("anna");
+  for (let i = 0; i < 100 && !f.fake.log.frames.some(x => x.type === "submit"); i++) await Bun.sleep(5);
+  expect(f.fake.log.frames.some(x => x.type === "submit")).toBeTrue();
+  f.page.turns.push(turn("user", "Chart the southern sky", "3"), turn("assistant", "Orion rises.", "4"));
+  await f.status("done", 1);
+  await Bun.sleep(120);
+  try { expect(f.requests).toBeEmpty(); } finally { gate.resolve(); }
+  expect(await sent).toMatchObject({ error: receipt === "accepted" ? "" : expect.stringMatching(/draft/i) });
+  await Bun.sleep(120);
+  expect(f.requests.map(r => r.text)).toEqual(receipt === "accepted" ? ["Orion rises."] : []);
+});
+
+test("a repaint during the take doesn't lose the reply", async () => {
+  await using f = await fixture("repaint");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  expect(f.fake.log.frames.filter(x => x.type === "submit")).toHaveLength(1);
+  f.page.turns.push(turn("user", "Chart the southern sky", "3"), turn("assistant", "Orion rises.", "4"));
+  await f.status("done", 1);
+  for (let i = 0; i < 100 && !f.requests.length; i++) await Bun.sleep(10);
+  expect(f.requests.map(r => r.text)).toEqual(["Orion rises."]);
+});
+
+test("reports unavailable playback separately from successful delivery", async () => {
+  await using f = await fixture("unreadable");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  expect(f.fake.log.frames.filter(x => x.type === "submit")).toHaveLength(1);
+  expect(f.frames.filter(x => x.type === "voice.reply.text")).toEqual([expect.objectContaining({
+    confirm_id: "talk-1", agent_key: f.agent.key, final: true, error: "Voice unavailable",
+  })]);
+  expect(f.requests).toBeEmpty();
+});
+
+test("rechecks the occupant after a slow baseline", async () => {
+  await using f = await fixture("baseline");
+  expect(await f.talk("anna")).toMatchObject({ error: expect.stringMatching(/changed/i) });
+  expect(f.fake.log.frames.filter(x => x.type === "submit")).toBeEmpty();
+});
+
+test("ignores a different prompt without losing the watch for the take", async () => {
+  await using f = await fixture();
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  f.page.turns.push(turn("user", "Chart the northern sky", "3"), turn("assistant", "Ursa Major.", "4"));
+  await f.status("done", 1);
+  await Bun.sleep(3900); // Let the completion reads for the other turn finish.
+  expect(f.requests).toBeEmpty();
+  await f.status("working");
+  f.page.turns.push(turn("user", "Chart the southern sky", "5"), turn("assistant", "Orion rises.", "6"));
+  await f.status("done", 2);
+  for (let i = 0; i < 100 && !f.requests.length; i++) await Bun.sleep(10);
+  expect(f.requests.map(r => r.text)).toEqual(["Orion rises."]);
+}, 8000);
+
+test.each(["esc", "failed", "replaced", "muted"])("a standing take that is %s never speaks an old or other reply", async why => {
+  await using f = await fixture(why === "failed" ? "draft" : "");
+  expect(await f.talk(why === "muted" ? undefined : "anna")).toMatchObject({ error: why === "failed" ? expect.stringMatching(/draft/i) : "" });
+  if (why === "esc") f.card.action({ type: "voice.cancel" });
+  if (why === "replaced") f.card.action({ type: "talk.begin", agent_key: f.agent.key, stamp: f.agent.previewStamp!, clip_id: 2 });
+  await f.status("working");
+  f.page.turns.push(turn("user", "Chart the southern sky", "3"), turn("assistant", "Orion rises.", "4"));
+  await f.status("done", 1);
+  await Bun.sleep(300);
+  expect(f.requests).toBeEmpty();
+});

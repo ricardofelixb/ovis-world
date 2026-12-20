@@ -17,7 +17,7 @@ type Step = { at_ms: number } & (
   | { emit: ServerMessage }
   | { expect: string }
   | { prompt: { pane: string; question: string | null } }
-  | { send_error: "pending_target_changed" | "session_target_unsupported" | "outcome_unknown" }
+  | { send_error: "input_draft" | "pending_target_changed" | "session_target_unsupported" | "outcome_unknown" }
 );
 export interface Scenario {
   runtime: "hc" | "pty-cli";

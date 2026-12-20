@@ -16,13 +16,14 @@ type Socket = ServerWebSocket<Connection>;
 export async function startFakeOvis(input: string | Scenario, options: {
   visible?: () => string;
   conversation?: () => unknown; speak?: (request: Request) => Response | Promise<Response>;
+  beforeSubmitReceipt?: () => Promise<void>;
   speech?: boolean; terminalInsert?: boolean;
   paneImage?: (machine: string, request: Request) => Response | Promise<Response>;
   detachedWatch?: boolean; requireToken?: boolean; finishes?: unknown[]; manualRole?: boolean; manualReady?: boolean; manualReceipt?: boolean;
   replay?: ConstructorParameters<typeof Terminal>[4];
   silentAttach?: boolean; manualGeometry?: boolean; geometry?: { cols: number; rows: number; fixed?: boolean };
   trace?: (socket: string, frame: ClientMessage | ServerMessage) => void;
-  transcript?: string; offline?: () => boolean;
+  transcript?: string; transcribe?: (request: Request) => Response | Promise<Response>; offline?: () => boolean;
   role?: () => "drive" | "watch"; machines?: () => MachineRoster;
   agents?: (machine: string) => unknown[];
   createTab?: (machine: string, request: Request) => Response | Promise<Response>;
@@ -202,7 +203,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
         }
         // Ovis host voice routes and optional speech synthesis endpoint
         case "GET /api/voice": return Response.json({ configured: true });
-        case "POST /api/voice/transcribe": return transcription(options.transcript);
+        case "POST /api/voice/transcribe": return options.transcribe?.(req) ?? transcription(options.transcript);
         case "GET /api/pane/read": return Response.json({ read: { ...roster.panes[0], source: "visible", format: "text",
           truncated: false, text: options.visible?.() } });
         case "GET /api/pane/conversation": return Response.json(options.conversation?.() ?? { source: "scrollback", turns: [], unavailable: "no_reader" });
@@ -262,8 +263,12 @@ export async function startFakeOvis(input: string | Scenario, options: {
             if (ws.data.terminal?.observe) return ws.data.terminal.receive(frame);
             if (dropSubmit) return ws.terminate();
             const { id, pane_id, expected_target } = frame;
-            const code = !expected_target || expected_target !== binding(pane_id) ? "pending_target_changed" : sendError;
-            send(ws, { type: "submit-result", id, pane_id, ok: !code, code });
+            const pane = roster.panes.find(p => p.pane_id === pane_id);
+            const ok = expected_target ? expected_target === binding(pane_id) : frame.agent_only && pane?.agent && !pane.agent_session;
+            const code = ok ? sendError : "pending_target_changed";
+            const receipt = () => send(ws, { type: "submit-result", id, pane_id, ok: !code, code });
+            if (options.beforeSubmitReceipt) void options.beforeSubmitReceipt().then(receipt);
+            else receipt();
             break;
           }
           default: ws.data.terminal?.receive(frame);
@@ -272,7 +277,11 @@ export async function startFakeOvis(input: string | Scenario, options: {
       close(ws) { sockets.delete(ws); },
     },
   });
-  return { url: server.url.origin, token, log, advance, emit, dropSubmit() { dropSubmit = true; }, drop(code: number) {
+  function repaint(paneId: string) {
+    const pane = roster.panes.find(p => p.pane_id === paneId);
+    if (pane) pane.revision++;
+  }
+  return { url: server.url.origin, token, log, advance, emit, repaint, dropSubmit() { dropSubmit = true; }, drop(code: number) {
     for (const ws of sockets) ws.close(code);
   }, connections: () => sockets.size, close: () => server.stop(true) };
 }

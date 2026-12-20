@@ -57,10 +57,14 @@ func _process(_delta: float) -> void:
 	var count := _capture.get_frames_available()
 	if count > 0:
 		feed(_capture.get_buffer(count), roundi(AudioServer.get_mix_rate()))
-	if samples >= LIMIT or Time.get_ticks_msec() >= _deadline:
+	if expired():
 		limit_reached.emit()
 		if recording:
 			finish(true)
+
+
+func expired() -> bool:
+	return recording and (samples >= LIMIT or Time.get_ticks_msec() >= _deadline)
 
 
 # Average the stereo input over each output sample, retaining fractional

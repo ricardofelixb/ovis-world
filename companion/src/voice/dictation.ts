@@ -59,7 +59,8 @@ export async function dictation({ via, host }: VoiceConfig, send: Send, local = 
   if (canOffline || remote) reason = "";
   let active: AbortController | undefined;
   const cancel = () => { active?.abort(); active = undefined; };
-  async function take(clip_id: number, wav: Uint8Array, insert: (text: string, signal: AbortSignal) => Promise<boolean>) {
+  async function take(clip_id: number, wav: Uint8Array,
+    deliver: (text: string, signal: AbortSignal) => Promise<boolean | string | (() => void)>) {
     cancel();
     const controller = active = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(90000)]);
@@ -72,13 +73,18 @@ export async function dictation({ via, host }: VoiceConfig, send: Send, local = 
       } catch { error = failed; }
     }
     // Auto can choose a local transcriber, never a second delivery path.
+    let afterReceipt: (() => void) | undefined;
     if (!error && !signal.aborted) {
-      try { if (!await insert(text, signal)) error = "Couldn't confirm insertion. Check the terminal."; }
-      catch { error = "Couldn't confirm insertion. Check the terminal."; }
+      const result = await deliver(text, signal).catch(() => false);
+      if (typeof result === "string") error = result;
+      else if (typeof result === "function") afterReceipt = result;
+      else if (!result) error = "Couldn't confirm insertion. Check the terminal.";
     }
     if (active === controller) {
       active = undefined;
-      send({ type: "voice.end", clip_id, error: signal.aborted ? failed : error });
+      const receiptError = signal.aborted ? failed : error;
+      send({ type: "voice.end", clip_id, error: receiptError });
+      if (!receiptError) afterReceipt?.();
     }
   }
   return { take, cancel, reason };

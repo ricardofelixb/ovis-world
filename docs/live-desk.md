@@ -10,6 +10,12 @@ The top line shows the lead's own status. **IDLE** above **HELPERS 1/3** means t
 
 Aim and press E to quick-travel with a brief fade, or press Enter or click to walk over. Tab and Shift+Tab select by name, including distant helpers; E quick-travels and Enter walks until you look around or start walking. Gamepad shoulders cycle targets, A walks to the target and B backs out. Use **+N** to page through helpers. A miniature opens a read-only watch on its team's monitor. Helpers without a parent remain read-only, with no dictation or seen receipts.
 
+## Talk while roaming
+
+On a fork with voice input, look directly at an agent or helper and tap **V**. Tap **V** again to transcribe and send to that same agent, even after you look away or move. **Esc** cancels the take or stops the reply. Nothing is sent on key release, loss of window focus or recording timeout.
+
+This does not open the terminal or take control of it. An unsent draft or approval stays at the desk. If World can't confirm a send, check the desk before trying again. With spoken replies on, you'll hear the next verified reply at the same volume as you move. Turning speech off doesn't disable the microphone.
+
 ## Integration
 
 `game/core/world_loader.gd` exposes `loader.binder` after `world_ready`. `binder.seating.location(key)` returns the floor and desk. `binder.stations` holds the twelve physical desks reused by `binder.travel(number)`. `binder.desk_for_agent(key)` returns the active desk (shared by a lead and its helpers) or null off-floor. Testbench has one anchor and no HeroDesk. Directory pages use `board.set_directory` and never assign seats. `binder.needs_you_changed` and `board.flipped` describe status changes, not page turns.

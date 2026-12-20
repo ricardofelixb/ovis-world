@@ -62,6 +62,8 @@ async function speak(host: OvisTransport, signal: AbortSignal, voice: SpeechVoic
   if (!seq || held.length) throw Error();
 }
 
+const normalizedPrompt = (text: string) => text.trim().replace(/\s+/gu, " ");
+
 function nextSentence(rest: string) {
   const boundary = /[.!?。！？]+[”'"’]*(?=\s|$)/u.exec(rest.slice(0, SPEECH_MAX_CHARS + 1));
   const end = boundary ? boundary.index + boundary[0].length : rest.length;
@@ -79,8 +81,10 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
   const supported = () => !world().needsSnapshot && Object.values(world().machines).some(m => m.speech && m.freshness === "live");
   let active: AbortController | undefined;
   let sample: AbortController | undefined;
-  let seat: { request: Extract<Request, { type: "speech.listen" }>; agent: AgentRecord; spoken?: string } | undefined;
   type Read = Awaited<ReturnType<typeof verifiedPreview>>;
+  // A standing listener follows one take, not the focused terminal.
+  let seat: { request: Extract<Request, { type: "speech.listen" }>; agent: AgentRecord; spoken?: string;
+    standing?: { prompt: string; base?: Read; lastCheck?: AgentRecord } } | undefined;
   let checkpoint: Read;
   function interrupt() {
     active?.abort();
@@ -121,8 +125,11 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       if (error) return;
     }
   }
-  const read = (agent: AgentRecord, signal: AbortSignal) => verifiedPreview(client, world, agent,
-    AbortSignal.any([signal, AbortSignal.timeout(5000)]), "speech");
+  const read = (agent: AgentRecord, signal: AbortSignal, standing = false) => verifiedPreview(client, world, agent,
+    AbortSignal.any([signal, AbortSignal.timeout(5000)]), standing ? "talk" : "speech");
+  function unavailable(agent_key: string, confirm_id: string) {
+    send({ type: "voice.reply.text", agent_key, confirm_id, sentence_id: ++nextId, text: "", final: true, error: "Voice unavailable" });
+  }
   async function complete(base: Read, signal: AbortSignal) {
     // Done can precede the final repaint. Confirm the same visible answer
     // twice, with at least one read after the commentary has had time to clear.
@@ -133,15 +140,17 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       const wait = visible ? Math.max(250, settle - performance.now()) : backoff;
       if (wait) await delay(wait, undefined, { signal }).catch(() => {});
       if (signal.aborted || !seat) return;
-      const result = await read(seat.agent, signal);
-      if (signal.aborted) return;
+      const result = await read(seat.agent, signal, !!seat.standing);
+      if (signal.aborted || !seat) return;
       if (!result) continue;
       if (base?.conversation && result.conversation !== base.conversation) return;
+      if (seat.standing && base?.visible !== result.visible) return;
       visible = result.visible;
       const answer = result.answer;
       const previous = candidate;
       candidate = answer?.id;
       if (!answer || answer.id === base?.answer?.id || answer.id === seat.spoken) continue;
+      if (seat.standing && normalizedPrompt(answer.prompt ?? "") !== seat.standing.prompt) continue;
       if (visible && answer.id !== previous) continue;
       seat.spoken = answer.id;
       return play(seat.request, answer.text, signal);
@@ -150,14 +159,30 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
   function sync(agent?: AgentRecord, grant?: string) {
     if (!supported()) return stop();
     if (!seat) return;
-    const { agent: prior, request } = seat;
+    const { agent: prior, request, standing } = seat;
+    if (standing) {
+      agent = world().agents[request.agent_key];
+      grant = request.input_id;
+    }
     if (!agent || grant !== request.input_id || agent.key !== request.agent_key || agent.previewStamp !== prior.previewStamp ||
         agent.terminalId !== prior.terminalId || agent.paneId !== prior.paneId || agent.workspaceId !== prior.workspaceId ||
+        agent.machineId !== prior.machineId || agent.agentKind !== prior.agentKind ||
         agent.target?.binding !== prior.target?.binding || agent.refusal || !agent.capabilities.speak || agent.freshness !== "live") return stop("reply");
     seat.agent = agent;
     if (agent.pendingPrompt || !["working", "idle", "done"].includes(agent.attention)) return interrupt();
     if (sample) return;
-    if (prior.attention !== "working" && agent.attention === "working") {
+    if (standing) {
+      // Don't consume the baseline or play anything until the host confirms
+      // delivery. A fast reply can finish while the receipt is still in flight.
+      const last = standing.lastCheck;
+      if (last && !seat.spoken && agent.attention === "working") return interrupt();
+      if (last && !seat.spoken && standing.base &&
+          (prior.attention === "working" || last.attention !== agent.attention || last.finish?.id !== agent.finish?.id ||
+           last.changedAt !== agent.changedAt || last.previewRevision !== agent.previewRevision)) {
+        standing.lastCheck = agent;
+        void complete(standing.base, start());
+      }
+    } else if (prior.attention !== "working" && agent.attention === "working") {
       // An early snapshot can identify a stale tail, but the agent often
       // changes during that read. Never wait for it to start completion.
       const signal = start();
@@ -180,5 +205,27 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     stop("reply");
     seat = { request, agent };
   }
-  return { stop, interrupt, listen, sync };
+  // Read the baseline before the submit so a fast reply can't become it.
+  async function talk(request: Extract<Request, { type: "speech.listen" }>, agent: AgentRecord, text: string, deadline: AbortSignal) {
+    if (!supported() || !agent.capabilities.reply_final) return;
+    stop("reply");
+    const standing: NonNullable<NonNullable<typeof seat>["standing"]> = { prompt: normalizedPrompt(text) };
+    const armed = seat = { request, agent, standing };
+    const signal = AbortSignal.any([start(), deadline]);
+    const base = await read(agent, signal, true);
+    if (seat !== armed) return;
+    if (!base || signal.aborted) return stop("reply");
+    standing.base = base;
+    return (submitted?: AgentRecord) => {
+      if (seat !== armed) return false;
+      if (!submitted || deadline.aborted) {
+        stop("reply");
+        return false;
+      }
+      standing.lastCheck = submitted;
+      sync();
+      return seat === armed;
+    };
+  }
+  return { stop, interrupt, listen, sync, talk, unavailable };
 }

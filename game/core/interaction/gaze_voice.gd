@@ -1,0 +1,211 @@
+extends CanvasLayer
+
+const SessionState = preload("res://core/session.gd")
+const Board = preload("res://core/presentation/operations_board.gd")
+const UNAVAILABLE := "Agent changed or unavailable. Check the desk."
+var mic := preload("res://core/voice/mic.gd").new()
+var speaker := preload("res://core/voice/speaker.gd").new()
+var _status := Label.new()
+var _timeout := Timer.new()
+var _session: SessionState
+var _key := ""
+var _stamp := ""
+var _label := ""
+var _voice := ""
+var _clip := 0
+var _sent := false
+var _final := false
+
+
+func setup(session: SessionState) -> void:
+	_session = session
+	_status.name = "VoiceStatus"
+	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status.modulate = Color("ffda92")
+	_status.add_theme_constant_override("outline_size", 6)
+	add_child(_status)
+	_status.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_status.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_status.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	mic.name = "Mic"
+	add_child(mic)
+	mic.setup(_status)
+	mic.limit_reached.connect(stop.bind("Recording timed out. Not sent."))
+	speaker.name = "Speaker"
+	add_child(speaker)
+	speaker.mount(null)
+	add_child(_timeout)
+	_timeout.one_shot = true
+	_timeout.timeout.connect(_status.hide)
+	_session.link.received.connect(_receive)
+	_session.link.pcm.connect(speaker.chunk)
+	_session.link.state_changed.connect(_validate)
+	_session.mirror.changed.connect(_validate)
+	_session.comfort.changed.connect(_output_changed)
+
+
+func _row(key: String) -> Dictionary:
+	return _session.mirror.agents.get(key, {})
+
+
+func _refusal(row: Dictionary) -> String:
+	var caps: Dictionary = row.get("capabilities", {})
+	var machine: Dictionary = _session.mirror.machines.get(row.get("machineId"), {})
+	var target: Variant = row.get("target")
+	if not _session.speech_supported() or not machine.get("speech", false) \
+		or row.get("freshness") != "live" or not row.get("previewStamp") or not row.get("terminalId") \
+		or row.get("refusal") or (not target and row.get("agentKind") != "codex"):
+		return UNAVAILABLE
+	if not machine.get("drive"):
+		return "Drive permission required."
+	if row.get("pendingPrompt") or row.get("attention") == "blocked":
+		return "Resolve the prompt at the desk first."
+	return "" if caps.get("dictate") and caps.get("speak") else "Voice input unavailable."
+
+
+func hint(key: String) -> String:
+	return "V · Talk" if not _clip and not key.is_empty() and _refusal(_row(key)).is_empty() else ""
+
+
+func handle(event: InputEvent, gaze_key: String) -> bool:
+	var key := event as InputEventKey
+	if not key or not key.pressed or key.get_modifiers_mask():
+		return false
+	if key.keycode == KEY_ESCAPE and _clip:
+		if not event.is_echo():
+			stop()
+		return true
+	if key.keycode != KEY_V or KEY_V in _session.comfort.keys.values():
+		return false
+	if _clip and not _sent:
+		if mic.recording and not event.is_echo():
+			_send()
+		return true
+	var row := _row(gaze_key)
+	var machine: Dictionary = _session.mirror.machines.get(row.get("machineId"), {})
+	if not _session.speech_supported() or not machine.get("speech", false):
+		return false
+	if not event.is_echo():
+		var refused := _refusal(row)
+		if refused.is_empty():
+			_begin(gaze_key, row)
+		elif not _clip:
+			_show(refused, 4)
+	return true
+
+
+func _begin(key: String, row: Dictionary) -> void:
+	stop()
+	_label = Board.agent_label(row).replace("\n", " ").replace("\r", " ")
+	_show("●  %s listening   ·   V send   ·   Esc cancel" % _label)
+	mic.start()
+	if not mic.recording:
+		stop()
+		return
+	_key = key
+	_stamp = row.previewStamp
+	_clip = SessionState.Link.next_clip()
+	var frame := {"v":1, "type":"talk.begin", "agent_key":key, "stamp":_stamp, "clip_id":_clip}
+	if _can_speak():
+		_voice = _session.comfort.agent_voice(key, row)
+		frame.voice = _voice
+	_session.link.send(frame)
+
+
+func _send() -> void:
+	_validate()
+	if not _clip:
+		return
+	if mic.expired():
+		stop("Recording timed out. Not sent.")
+		return
+	var wav := mic.finish()
+	if wav.is_empty():
+		stop("Recording too short. Not sent.")
+	else:
+		_show("Transcribing for %s…   ·   Esc cancel" % _label)
+		_session.link.clip(_clip, wav)
+
+
+func _can_speak() -> bool:
+	var prefs := _session.comfort
+	return prefs.enabled("speak_replies") and prefs.number("voice") > 0 and prefs.number("master") > 0
+
+
+func _output_changed() -> void:
+	if _sent and not _can_speak():
+		stop("Sent to %s" % _label)
+
+
+func _validate() -> void:
+	if not _clip or not is_inside_tree():
+		return
+	var row := _row(_key)
+	var refusal := _refusal(row)
+	if row.get("previewStamp") != _stamp or not refusal.is_empty():
+		stop(refusal if not refusal.is_empty() else UNAVAILABLE)
+
+
+func _receive(frame: Dictionary) -> void:
+	if not _clip or not is_inside_tree():
+		return
+	if frame.type == "link.state":
+		_validate()
+	elif frame.type == "voice.end" and frame.clip_id == _clip:
+		if frame.error:
+			stop(str(frame.error))
+		else:
+			_sent = true
+			if _voice.is_empty() or not _can_speak():
+				stop("Sent to %s" % _label)
+			else:
+				_show("Sent to %s   ·   Esc stop reply" % _label, 4)
+	elif frame.type == "voice.reply.text" and _sent and frame.agent_key == _key and frame.confirm_id == "talk-%d" % _clip:
+		if not _can_speak():
+			stop()
+		elif frame.get("error"):
+			stop("Sent to %s. Voice unavailable." % _label)
+		else:
+			speaker.sentence(frame)
+			_show("%s replying   ·   Esc stop" % _label)
+			_final = frame.final and not frame.get("more", false)
+
+
+func update(roaming: bool, caption_space: float) -> void:
+	_status.offset_bottom = -maxf(52.0, caption_space + 8.0)
+	if not roaming and (_clip or _status.visible):
+		stop()
+	elif _final and speaker.queue.is_empty():
+		stop()
+
+
+func _show(text: String, seconds := 0.0) -> void:
+	_status.text = text
+	_status.add_theme_font_size_override("font_size", _session.comfort.number("caption_size"))
+	_status.show()
+	_timeout.stop()
+	if seconds > 0:
+		_timeout.start(seconds)
+
+
+func stop(message := "") -> void:
+	var cancel := _clip != 0
+	_clip = 0
+	_sent = false
+	_final = false
+	_voice = ""
+	mic.finish(true)
+	speaker.interrupt()
+	_timeout.stop()
+	_status.hide()
+	if cancel and _session.link.state == SessionState.Link.State.READY:
+		_session.link.send({"v":1, "type":"voice.cancel"})
+	if not message.is_empty():
+		_show(message, 4)
+
+
+func _exit_tree() -> void:
+	if _clip and _session.link.state == SessionState.Link.State.READY:
+		_session.link.send({"v":1, "type":"voice.cancel"})
+	_clip = 0
