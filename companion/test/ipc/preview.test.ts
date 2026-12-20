@@ -52,14 +52,13 @@ test("two nearby leads get only their own latest commentary and allowlisted acti
     for (const id of ["a", "b"]) expect(f.frames).toContainEqual({ type: "desk.preview", id, agent_key: `conv:local:${id}`,
       text: `Checking ${id}`, command: id === "a" ? "git diff" : "bun test" });
     expect(f.paths.filter(p => p.includes("conversation")).sort()).toEqual([
-      "/api/pane/conversation?pane_id=a&prompts=1", "/api/pane/conversation?pane_id=b&prompts=1"]);
+      "/api/pane/conversation?pane_id=a&prompts=2", "/api/pane/conversation?pane_id=b&prompts=2"]);
     expect(f.paths.every(p => p.includes("session/passive") || p.includes("conversation"))).toBeTrue();
   } finally { await f.close(); }
 });
 
 test.each([
   { ...page(text("old")), turns: [prompt, assistant(text("old"), tool("git diff")), prompt] },
-  { ...page(text("old")), source: "scrollback" },
   { ...page(text("old")), turns: [prompt, { ...assistant(text("old")), ts: "2025-12-31T23:00:00Z" }] },
   page({ kind: "thinking", text: "private" }, { kind: "shell", command: "git diff" }, tool("git diff", "Read")),
   page(text("Use the password: hunter2"), tool("echo secret; git diff")),
@@ -96,7 +95,6 @@ test.each([
 test.each([
   { source: "codex-transcript", turns: [prompt, assistant(text("Old"), tool("git log")), prompt, assistant(text("secret"))] },
   { source: "codex-transcript", turns: [prompt, { ...assistant(text("Old")), ts: null }, assistant(text("secret"))] },
-  { ...page(text("Other program")), source: "claude-transcript" },
   page(text("Error: private failure"), { ...tool("git diff"), error: true }),
   page(text("password:\nprivate\nhttps://example.org")),
 ])("filtered native activity cannot reveal earlier prompts or failed parts %#", async response => {
@@ -104,6 +102,14 @@ test.each([
   try {
     await f.ask("a");
     expect(f.frames).toEqual([{ type: "desk.preview", id: "a", agent_key: "conv:local:a", text: "", command: "" }]);
+  } finally { await f.close(); }
+});
+
+test.each(["scrollback", "claude-transcript"])("ignore a mismatched %s page instead of refreshing the desk", async source => {
+  const f = await fixture(() => ({ ...page(text("Other program")), source }));
+  try {
+    await f.ask("a");
+    expect(f.frames).toEqual([]);
   } finally { await f.close(); }
 });
 
