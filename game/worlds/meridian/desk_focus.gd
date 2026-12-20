@@ -95,6 +95,18 @@ func pause(delta: float) -> void:
 	_blend(delta, 0.0, opening, 0.12)
 
 
+func _back_edge(desk: Node3D) -> float:
+	var local := _eye.global_transform.affine_inverse() * desk.global_transform
+	return -(local * WORK_AREA).position.z + 0.15
+
+
+func retreat(delta: float) -> void:
+	# The eye is still pulling back during the fade, especially on seat exit.
+	if _focused:
+		_lens.dof_blur_far_distance = maxf(_lens.dof_blur_far_distance, _back_edge(_focused.desk))
+	advance(delta, null, false)
+
+
 func advance(delta: float, target: Target, seated: bool) -> void:
 	var desk := target.desk if target else null
 	if _paused and desk != _focused.desk:
@@ -113,8 +125,6 @@ func advance(delta: float, target: Target, seated: bool) -> void:
 
 	# Helpers share a desk. Only that same desk can reclaim a fading lens
 	# without dwelling. Count just the part of the frame left after dwell.
-	var local := _eye.global_transform.affine_inverse() * desk.global_transform
-	var depth := -(local * WORK_AREA).position.z + 0.15
 	var same := _focused != null and desk == _focused.desk
 	if not same and not seated:
 		if not _candidate or desk != _candidate.desk:
@@ -131,6 +141,7 @@ func advance(delta: float, target: Target, seated: bool) -> void:
 		_rack_from = _lens.dof_blur_far_distance if _focused else 0.0
 		_rack_time = 0.0
 	_focused = target
+	var depth := _back_edge(desk)
 	if _rack_from > 0.0:
 		_rack_time += delta
 		depth = lerpf(_rack_from, depth, smoothstep(0, 0.24, _rack_time))

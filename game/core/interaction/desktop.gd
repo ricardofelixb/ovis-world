@@ -781,7 +781,7 @@ func _update_focus(delta: float, target: Target, covered := false) -> void:
 	var heading := Vector3(ray.x, 0, ray.z).normalized()
 	var visiting := walk.moving and _goal and target and target.desk == _goal.desk
 	if not visiting and walk.velocity.dot(heading) < 0.8 * walk.velocity.length():
-		_desk_focus.advance(delta, null, false)
+		_desk_focus.retreat(delta)
 		return
 	if not walk.standing or (target and _tab_selected()):
 		# Tab and the return from a seat bypass the cursor ray.
