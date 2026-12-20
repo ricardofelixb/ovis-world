@@ -388,7 +388,20 @@ export class TerminalScreen {
     if (this.snapshot) this.send({ ...this.snapshot, seq: this.nextSeq() });
   }
 
-  geometry(cols: number, rows: number, fixed = false) {
+  private armResize() {
+    this.resizeApc = false;
+    const now = performance.now();
+    this.resizeFloor = now + RESIZE_FLOOR_MS;
+    this.resizeDeadline = now + RESIZE_MAX_WAIT_MS;
+    this.resizeSawLive = false;
+    this.resizePendingPaint = false;
+    this.resizePaintInSync = false;
+    this.next = Math.max(this.next, now + RESIZE_NO_REDRAW_MS);
+    clearTimeout(this.timer);
+    this.timer = undefined;
+  }
+
+  geometry(cols: number, rows: number, fixed = false, resized = false) {
     if (this.parked) {
       // Rebuild scrollback from the new replay, without clearing the viewer.
       this.reset();
@@ -398,29 +411,24 @@ export class TerminalScreen {
     if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || rows < 1 ||
         cols > 1000 || rows > 500 || cols * rows > 50000) throw Error("Unsupported grid");
     if (this.engine) {
-      const resized = cols !== this.cols || rows !== this.rows;
+      const changed = cols !== this.cols || rows !== this.rows;
       const hadTimer = this.timer !== undefined;
-      if (resized) {
+      if (changed) {
         this.engine.resize(cols, rows, CELL_W, CELL_H);
-        this.resizeApc = false;
-        const now = performance.now();
-        this.resizeFloor = now + RESIZE_FLOOR_MS;
-        this.resizeDeadline = now + RESIZE_MAX_WAIT_MS;
-        this.resizeSawLive = false;
-        this.resizePendingPaint = false;
-        this.next = Math.max(this.next, now + RESIZE_NO_REDRAW_MS);
-        clearTimeout(this.timer);
-        this.timer = undefined;
+        this.armResize();
       } else if (fixed === this.fixed) return;
       if (!this.waiting || hadTimer) this.schedule();
-    } else this.engine = newEngine(cols, rows, held => {
-      // Match Ovis's synchronized-output limit even if no more bytes arrive.
-      clearTimeout(this.hold);
-      if (held) this.hold = setTimeout(() => {
-        this.engine?.releaseHold();
-        this.schedule();
-      }, 1000);
-    });
+    } else {
+      this.engine = newEngine(cols, rows, held => {
+        // Match Ovis's synchronized-output limit even if no more bytes arrive.
+        clearTimeout(this.hold);
+        if (held) this.hold = setTimeout(() => {
+          this.engine?.releaseHold();
+          this.schedule();
+        }, 1000);
+      });
+      if (resized) this.armResize();
+    }
     if (!this.cols) {
       let colors = this.theme();
       this.defaults = colors && applyTheme(this.engine, colors);
