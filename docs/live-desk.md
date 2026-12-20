@@ -8,7 +8,7 @@ The top line shows the lead's own status. **IDLE** above **HELPERS 1/3** means t
 
 **F02 D09** means floor 02, desk 09. Open the FLOORS panel at the lift with E or Tab then Enter. Choose with Up/Down and Enter or click, or cancel with Escape. Facing the board, look to the right for desks 01–04, to the left for 05–08 and through the bookshelves beyond the salon for 09–12.
 
-Aim and press E to quick-travel with a brief fade, or press Enter or click to walk over. Tab and Shift+Tab select by name, including distant helpers; E quick-travels and Enter walks until you look around or start walking. Gamepad shoulders cycle targets, A walks to the target and B backs out. Use **+N** to page through helpers. A miniature opens a read-only watch on its team's monitor. Helpers without a parent remain read-only, with no dictation or seen receipts.
+Aim and press E to quick-travel with a brief fade, or press Enter or click to walk over. Tab and Shift+Tab cycle lead agents by name; E quick-travels and Enter walks until you look around or start walking. Gamepad shoulders cycle targets, A walks to the target and B backs out. Use **+N** to page through helpers. A miniature opens a read-only watch on its team's monitor. Helpers without a parent remain read-only, with no dictation or seen receipts.
 
 ## Talk while roaming
 

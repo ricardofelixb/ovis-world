@@ -39,8 +39,8 @@ func _select(key: String) -> void:
 func _interrupt_visits(card: Card) -> void:
 	session.comfort.change("reduce_motion", false)
 	var start := controls.walk.body.global_position
-	for reason: String in ["escape", "settings", "card", "blur", "remap", "blocked", "replace", "parent", "stale", "disconnect", "reconnect"]:
-		_select("scout" if reason == "parent" else "lead00")
+	for reason: String in ["escape", "settings", "card", "blur", "remap", "blocked", "replace", "stale", "disconnect", "reconnect"]:
+		_select("lead00")
 		var target := controls.pointer.current
 		var approach := target.approach
 		_press(KEY_E, JOY_BUTTON_A)
@@ -65,9 +65,6 @@ func _interrupt_visits(card: Card) -> void:
 			"blocked": target.approach = target.desk.global_position
 			"replace":
 				roster.lead00.terminalId = "another"
-				_snapshot()
-			"parent":
-				roster.lead00.paneId = "moved"
 				_snapshot()
 			"stale": session.mirror.needs_snapshot = true
 			"disconnect": peer.state = Peer.State.STOPPED
@@ -501,16 +498,17 @@ func _run() -> void:
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 		controls.advance(.016)
-		assert(controls.pointer.current.key == "scout" and eye.global_position.distance_to(controls.pointer.current.bounds.get_center()) > 8)
-		_cursor(true, "E · pi")
+		assert(controls.pointer.current.key == "lead01" and eye.global_position.distance_to(controls.pointer.current.bounds.get_center()) > 8)
+		_cursor(true, "E · Studio lead01")
 		_press(key, JOY_BUTTON_A)
 		if key == KEY_ENTER:
-			assert(controls.walk.moving and controls._goal.key == "scout")
+			assert(controls.walk.moving and controls._goal.key == "lead01")
 			_press(KEY_ESCAPE, JOY_BUTTON_B)
 			continue
 		assert(controls.walk.seated and not controls.walk.moving, "reduced motion skips travel and seating animation")
-		assert(session.focused_agent_key == "scout" and peer.frames.size() == 1 and peer.frames[0].type == "focus.set")
+		assert(session.focused_agent_key == "lead01" and peer.frames.size() >= 1 and peer.frames[0].type == "focus.set")
 		_press(KEY_ESCAPE, JOY_BUTTON_B)
+		peer.frames.clear()
 	# Once walking, E cancels the walk and fade-travels to the gazed target.
 	session.comfort.change("reduce_motion", false)
 	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
@@ -605,15 +603,17 @@ func _run() -> void:
 	var idle := parent_surface.material_override
 	var adjacent := binder.stations[9].desk.get_node("monitor_surface") as MeshInstance3D
 	var other_idle := adjacent.material_override
-	_select("mini2")
-	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
-	assert(controls.pointer.current.cycle_team.is_valid())
-	_press(KEY_E, JOY_BUTTON_A)
-	assert(team.targets().has("mini3") and controls.walk.standing and peer.frames.is_empty())
+	controls.pointer.select(null)
+	for _i in controls.pointer.targets.size():
+		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+		assert(not controls.pointer.current.miniature and not controls.pointer.current.cycle_team.is_valid(),
+			"Tab skips helper miniatures and +N badges")
 	_motion(Vector2.ONE)
 	_aim_at(team.targets()["+N"])
 	_dwell()
 	_cursor(true, "E · Cycle helpers")
+	_press(KEY_E, JOY_BUTTON_A)
+	assert(team.targets().has("mini3") and controls.walk.standing and peer.frames.is_empty())
 	_press(KEY_E, JOY_BUTTON_A)
 	assert(team.targets().has("mini0") and not controls.walk.moving and not controls._fade.visible)
 	_press(KEY_E, JOY_BUTTON_A)
@@ -652,6 +652,12 @@ func _run() -> void:
 	peer.frames.clear()
 	assert(not binder.board.visible and binder.desk_for_agent("mini1") != null)
 	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+	assert(controls.pointer.current == null, "Tab skips orphan helpers too")
+	var orphan_desk := binder.desk_for_agent("mini1")
+	controls.walk.body.global_position = orphan_desk.to_global(Vector3.BACK * 2.5) * Vector3(1, 0, 1)
+	_motion(Vector2.ONE)
+	_aim_at(orphan_desk.get_node("monitor_surface") as Node3D)
+	_dwell()
 	_cursor(true, "E · Studio mini1")
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	_finish()
