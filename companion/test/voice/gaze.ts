@@ -1,34 +1,42 @@
 import assert from "node:assert/strict";
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { startFakeOvis } from "../fake-ovis";
 import { speech, transcription } from "../fake-ovis/voice";
 
 const prompt = "Chart the southern sky";
-const answer = "Orion rises.\n\n- on\n- off";
+const answer = "Orion rises.\n\n• on/off\n• Password: synthetic\n\n> Worked for 3s\n\n```\n    Worked for 3s\n```";
 const wav = fileURLToPath(new URL("desk.wav", import.meta.url));
 const shots = process.env.GAZE_SHOTS;
 
-async function run(mode: "audible" | "vanilla" | "muted-helper") {
+async function run(mode: "audible" | "vanilla" | "muted-helper", harness: "agy" | "pi" | "codex") {
   const root = await mkdtemp(`${tmpdir()}/gaze-voice-`);
   const vanilla = mode === "vanilla", helper = mode === "muted-helper";
   // Optional real-time regression: Godot's monotonic clock ignores time_scale.
-  const replyDelay = mode === "audible" && process.env.GAZE_SLOW_REPLY === "1" ? 125000 : 220;
-  const codex = { pane: "p1", conversation: "", ...(helper && { parent_pane_id: "other" }) };
+  const delayReply = mode === "audible" && harness === "agy" && process.env.GAZE_SLOW_REPLY === "1";
+  const replyDelay = delayReply ? 125000 : 220;
+  const desk = { pane: "p1", conversation: "", agent: harness, ...(helper && { parent_pane_id: "other" }) };
   const other = { pane: "other", conversation: "other", status: "idle" as const };
   const screen = (text: string, question = prompt) => `› ${question}\n\n${text}\n\n› Ask anything\n\n  100% context left\n`;
   // An identical answer to another question isn't this take's baseline exchange.
-  const final = "• Orion rises.\n\n  - on\n  - off";
+  const final = `• ${answer.replaceAll("\n", "\n  ")}`;
   let visible = screen(final, "Store an old note");
+  let promptTime = "", answerTime = "";
   let tookMic = false;
   const spoken: unknown[] = [];
   const fake = await startFakeOvis({ runtime: "hc", steps: [
-    { at_ms: 0, roster: [{ ...codex, status: "idle", changed_at: 1 }, other] },
-    { at_ms: 1, roster: [{ ...codex, status: "working", changed_at: 2 }, other] },
-    { at_ms: 2, roster: [{ ...codex, status: "done", changed_at: 3, finish_id: 1 }, other] },
+    { at_ms: 0, roster: [{ ...desk, status: "idle", changed_at: 1 }, other] },
+    { at_ms: 1, roster: [{ ...desk, status: "working", changed_at: 2 }, other] },
+    { at_ms: 2, roster: [{ ...desk, status: "done", changed_at: 3, finish_id: 1 }, other] },
   ] }, {
     speech: !vanilla, visible: () => visible,
+    conversation: () => harness === "codex" ? { source: "scrollback", turns: [], unavailable: "no_reader" }
+      : { source: `${harness}-transcript`, history_id: answerTime ? "orbit" : "unwritten:orbit",
+          server_time: new Date().toISOString(), turns: answerTime ? [
+            { role: "user", ts: promptTime, parts: [{ kind: "text", text: prompt }] },
+            { role: "assistant", ts: answerTime, parts: [{ kind: "text", text: answer }] },
+          ] : [] },
     async transcribe(request) {
       const audio = (await request.formData()).get("audio");
       const take = Buffer.from(audio instanceof Blob ? await audio.arrayBuffer() : new ArrayBuffer(0));
@@ -45,23 +53,26 @@ async function run(mode: "audible" | "vanilla" | "muted-helper") {
   let working = false;
   let finish: ReturnType<typeof setTimeout> | undefined;
   const inject = setInterval(() => {
-    if (working || !fake.log.frames.some(f => f.type === "submit" && f.pane_id === codex.pane)) return;
+    if (working || !fake.log.frames.some(f => f.type === "submit" && f.pane_id === desk.pane)) return;
     working = true;
+    promptTime = new Date().toISOString();
     visible = screen("• Working (1s • esc to interrupt)");
     fake.advance(1);
     finish = setTimeout(() => {
-      visible = screen(final);
+      answerTime = new Date().toISOString();
+      visible = screen(`▸ Worked for 2s\n\n${final}\n\n  Worked for 1h 3m 4s • Oct 29, 2025 at 7:05 PM   \n\n`).replaceAll("\n", "\r\n");
       fake.advance(1);
     }, replyDelay);
   }, 5);
   try {
     await Bun.write(`${root}/ovis-world/config.json`, JSON.stringify({ url: fake.url, transcribe_via: "vps" }));
-    const rendered = shots && mode === "audible";
+    const rendered = shots && mode === "audible" && `${shots}/${harness}`;
+    if (rendered) await mkdir(rendered, { recursive: true });
     const display = rendered ? ["--resolution", "1280x720"] : ["--headless"];
     const child = Bun.spawn(["tools/godot.sh", ...display,
       "--audio-driver", "Dummy", "--path", "game", "--script", "res://tests/interaction/gaze-voice.gd"], {
       env: { ...process.env, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, GAZE_MIC_WAV: wav,
-        GAZE_MODE: mode, GAZE_SHOTS: rendered ? shots : "" }, stdout: "pipe", stderr: "pipe",
+        GAZE_MODE: mode, GAZE_AGENT: harness, GAZE_SHOTS: rendered || "", GAZE_SLOW_REPLY: delayReply ? "1" : "" }, stdout: "pipe", stderr: "pipe",
     });
     const timeout = setTimeout(() => child.kill(), replyDelay + (rendered ? 60000 : 18000));
     try {
@@ -73,11 +84,12 @@ async function run(mode: "audible" | "vanilla" | "muted-helper") {
       assert.equal(fake.log.requests.filter(r => r === "POST /api/voice/transcribe").length, vanilla ? 0 : 1);
       const submits = fake.log.frames.filter(f => f.type === "submit");
       assert.equal(submits.length, vanilla ? 0 : 1);
-      assert(fake.log.frames.filter(f => f.type === "attach").every(f => f.keep_size && f.pane_id === codex.pane));
+      assert(fake.log.frames.filter(f => f.type === "attach").every(f => f.keep_size && f.pane_id === desk.pane));
       assert(!fake.log.frames.some(f => ["input", "resize", "keys", "insert"].includes(f.type)));
+      if (harness !== "codex") assert(!fake.log.requests.some(r => r.startsWith("GET /api/pane/read")));
       if (!vanilla) {
         assert(tookMic);
-        assert.deepEqual(submits.map(f => [f.text, f.pane_id, f.agent_only, f.expected_target]), [[prompt, codex.pane, true, undefined]]);
+        assert.deepEqual(submits.map(f => [f.text, f.pane_id, f.agent_only, f.expected_target]), [[prompt, desk.pane, true, undefined]]);
       }
       if (mode === "audible") {
         assert(out.includes("Voice mix with nonzero samples"));
@@ -97,7 +109,8 @@ async function run(mode: "audible" | "vanilla" | "muted-helper") {
   }
 }
 
-await run("audible");
-await run("muted-helper");
-await run("vanilla");
+await run("audible", "agy");
+await run("audible", "codex");
+await run("muted-helper", "pi");
+await run("vanilla", "agy");
 console.log("Gaze voice: one direct send per take, including a muted helper; no focus, terminal input, or vanilla send");

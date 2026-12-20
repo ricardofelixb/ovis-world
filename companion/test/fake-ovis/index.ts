@@ -16,6 +16,7 @@ type Socket = ServerWebSocket<Connection>;
 export async function startFakeOvis(input: string | Scenario, options: {
   visible?: () => string;
   conversation?: () => unknown; speak?: (request: Request) => Response | Promise<Response>;
+  targets?: (paneId: string) => string | undefined;
   beforeSubmitReceipt?: () => Promise<void>;
   speech?: boolean; terminalInsert?: boolean;
   paneImage?: (machine: string, request: Request) => Response | Promise<Response>;
@@ -48,6 +49,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
   let dropSubmit = false;
   function binding(paneId: string) {
     const pane = roster.panes.find(p => p.pane_id === paneId);
+    if (pane?.agent && ["agy", "claude", "pi"].includes(pane.agent)) return options.targets?.(paneId) ?? null;
     return pane && sessionBinding(pane, roster.herdr_lifetime);
   }
   let now = 0, cursor = 0, connection = 0;
@@ -197,15 +199,16 @@ export async function startFakeOvis(input: string | Scenario, options: {
         case "GET /api/session":
         case "GET /api/session/passive": {
           if (url.searchParams.get("targets") !== "1") return Response.json({ snapshot: roster });
-          const refusals = Object.fromEntries(roster.panes.filter(p => p.agent_session && !binding(p.pane_id)).map(p =>
+          const refusals = Object.fromEntries(roster.panes.filter(p => p.agent === "codex" && p.agent_session && !binding(p.pane_id)).map(p =>
             [p.pane_id, { code: "unconfirmed", message: "Conversation not confirmed" }]));
-          return Response.json({ snapshot: roster, targets: {}, refusals });
+          const targets = Object.fromEntries(roster.panes.map(p => [p.pane_id, options.targets?.(p.pane_id)]));
+          return Response.json({ snapshot: roster, targets, refusals });
         }
         // Ovis host voice routes and optional speech synthesis endpoint
         case "GET /api/voice": return Response.json({ configured: true });
         case "POST /api/voice/transcribe": return options.transcribe?.(req) ?? transcription(options.transcript);
-        case "GET /api/pane/read": return Response.json({ read: { ...roster.panes[0], source: "visible", format: "text",
-          truncated: false, text: options.visible?.() } });
+        case "GET /api/pane/read": return Response.json({ read: { ...roster.panes.find(p => p.pane_id === url.searchParams.get("pane_id")),
+          source: "visible", format: "text", truncated: false, text: options.visible?.() } });
         case "GET /api/pane/conversation": return Response.json(options.conversation?.() ?? { source: "scrollback", turns: [], unavailable: "no_reader" });
         case "GET /api/speech":
         case "HEAD /api/speech":
@@ -264,7 +267,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
             if (dropSubmit) return ws.terminate();
             const { id, pane_id, expected_target } = frame;
             const pane = roster.panes.find(p => p.pane_id === pane_id);
-            const ok = expected_target ? expected_target === binding(pane_id) : frame.agent_only && pane?.agent && !pane.agent_session;
+            const ok = expected_target ? expected_target === binding(pane_id) : frame.agent_only && !!pane?.agent;
             const code = ok ? sendError : "pending_target_changed";
             const receipt = () => send(ws, { type: "submit-result", id, pane_id, ok: !code, code });
             if (options.beforeSubmitReceipt) void options.beforeSubmitReceipt().then(receipt);

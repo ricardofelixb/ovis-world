@@ -40,9 +40,9 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
       const a = world().agents[agent.key];
       return !signal.aborted && !focused && !world().needsSnapshot && a?.previewStamp === stamp && !!stamp &&
         a.machineId === agent.machineId && a.paneId === agent.paneId && a.terminalId === agent.terminalId && a.workspaceId === agent.workspaceId &&
-        a.agentKind === agent.agentKind && a.target?.binding === agent.target?.binding && a.freshness === "live" &&
+        !!a.agentKind?.trim() && a.agentKind === agent.agentKind && a.target?.binding === agent.target?.binding && a.freshness === "live" &&
         world().machines[a.machineId]?.drive === true && a.capabilities.speak && a.capabilities.dictate && !a.refusal &&
-        !a.pendingPrompt && a.attention !== "blocked" && (!!a.target || a.agentKind === "codex");
+        !a.pendingPrompt && a.attention !== "blocked";
     }
     const { agent_key, input_id } = bound;
     const a = current();
@@ -58,7 +58,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
       const [drive, pane, prompt] = await Promise.all([canDrive(transport, deadline),
         verifiedOccupant(transport, agent, deadline, "submit"), pc.prompt({ signal: deadline })]);
       if (!drive) return "Drive permission required.";
-      if (!pane || (!agent.target && pane.agent_session)) return changed;
+      if (!pane) return changed;
       if (prompt.prompt !== null || prompt.restored || pane.agent_status === "blocked") return "Resolve the prompt at the desk first.";
       return take !== bound || !valid(bound) || deadline.aborted ? changed : "";
     }
@@ -75,7 +75,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
           if (changedDuringRead) return changedDuringRead;
         }
       } catch { return "Couldn't verify this desk. Not sent."; }
-      const before = world().agents[agent.key]!;
+      const before = { agent: world().agents[agent.key]!, startedAt: performance.now() };
       await pc.send(text, { signal: deadline, ...agent.target && { target: agent.target } });
       submitted = true;
       // Godot must see the successful receipt before any reply or playback error.
@@ -83,7 +83,8 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
     } catch (error) {
       if (isOvisError(error)) {
         if (error.code === "input_draft") return "Unsent draft. Clear it at the desk first.";
-        if (["agent_not_ready", "pending_target_changed"].includes(error.code)) return changed;
+        if (error.code === "read_only") return "Drive permission required.";
+        if (["agent_not_ready", "pending_target_changed", "session_target_unsupported", "agent_only_unsupported"].includes(error.code)) return changed;
       }
       return "Couldn't confirm delivery. Check the desk before resending.";
     } finally { if (!submitted) arm?.(); }

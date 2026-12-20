@@ -120,10 +120,13 @@ function transcriptAnswer(page: ConversationResponse) {
   const text = last.parts.slice(from).map(p => p.kind === "text" ? p.text : "").join("\n\n").trimEnd();
   const user = page.turns.findLast(turn => turn.role === "user");
   const prompt = user?.parts.map(part => part.kind === "text" ? part.text : "").join("\n");
-  if (text) return { text, id: fingerprint([last.ts, text]), prompt };
+  if (text) return { text, id: fingerprint([last.ts, text]), prompt, promptTime: user?.ts, answerTime: last.end_ts ?? last.ts };
 }
 
 const worked = /^▸ Worked for (?:\d+h )?(?:\d+m )?\d+s(?: • .+)?$/;
+// Codex's bottom status row, separate from the answer bullet and its continuations.
+const footerClock = "(?:(?:1[0-2]|[1-9]):[0-5]\\d [AP]M|(?:[01]\\d|2[0-3]):[0-5]\\d)";
+const turnFooter = new RegExp(`^  Worked for <?\\d+(?:ms|s|m|h)(?: \\d+(?:ms|s|m|h))*(?: • (?:[A-Z][a-z]{2} \\d{1,2}(?:, \\d{4})? at )?${footerClock})?$`);
 
 // The composer and its footer are outside the answer even when a draft is present.
 function codexBody(lines: string[]) {
@@ -147,8 +150,10 @@ function visibleAnswer(value: string) {
   while (body[i] === "") i++;
   const first = body[i++];
   if (!first?.startsWith("• ") || /^• Working \([^)]+• esc to interrupt\)/.test(first)) return;
+  let end = body.findLastIndex(Boolean) + 1;
+  if (end > i && body[end - 2] === "" && turnFooter.test(body[end - 1]!)) end--;
   const lines = [first.slice(2)];
-  for (; i < body.length; i++) {
+  for (; i < end; i++) {
     const line = body[i]!;
     if (line && (!line.startsWith("  ") || line.startsWith("  └ ") || line.startsWith("    ▸ "))) return;
     lines.push(line.slice(2));
@@ -159,7 +164,7 @@ function visibleAnswer(value: string) {
   const promptLines = user < 0 ? [] : [body[user]!.slice(2)];
   for (let j = user + 1; user >= 0 && body[j]?.startsWith("  "); j++) promptLines.push(body[j]!.slice(2));
   const prompt = promptLines.join("\n");
-  if (text) return { text, id: fingerprint([prompt, text]), prompt };
+  if (text) return { text, id: fingerprint([prompt, text]), prompt, promptTime: undefined, answerTime: undefined };
 }
 
 // Parse only the last complete Codex exchange above the composer. No
@@ -298,16 +303,21 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
       const session = pc.sessions.get(paneId);
       const speech = purpose !== "desk";
       const page = await session.read({ prompts: speech ? 1 : 2, signal });
+      const receivedAt = performance.now();
       if (page.recovery || !Array.isArray(page.turns)) return;
-      let preview, conversation, answer;
+      const notFound = page.source === "scrollback" && page.unavailable === "not_found" &&
+        page.history_id === undefined && !page.turns.length;
+      let preview, conversation, answer, awaitingHistory = false, visible = false;
       if (page.source === `${agentKind}-transcript` && !page.unavailable) {
         // A terminal can outlive its transcript, even with no session in the roster.
         if (page.history_id !== undefined) {
           if (!page.history_id.trim()) return;
           conversation = createHmac("sha256", salt).update(JSON.stringify([agent.previewStamp, page.history_id])).digest("hex");
-        } else if (!target) return;
-        if (speech) answer = transcriptAnswer(page);
-        else preview = latest(page, agent);
+        } else if (!target && (!speech || page.turns.length)) return;
+        if (speech) {
+          awaitingHistory = !page.turns.length && (page.history_id === undefined || page.history_id.startsWith("unwritten:"));
+          if (agent.attention === "working" || (page.activity !== "thinking" && page.activity !== "working")) answer = transcriptAnswer(page);
+        } else preview = latest(page, agent);
       } else if (agentKind === "codex" && page.source === "scrollback" && page.history_id === undefined && !page.turns.length &&
           (page.unavailable === "not_found" || page.unavailable === "no_reader")) {
         if (!["working", "idle", "done"].includes(agent.attention) || !Number.isSafeInteger(before.revision) || before.revision <= 0 ||
@@ -316,14 +326,16 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
         const read = await session.terminal.read({ source: "visible", format: "text", lines: speech ? undefined : 120, signal });
         if (read.pane_id !== paneId || read.workspace_id !== workspaceId || read.tab_id !== before.tab_id || read.revision !== before.revision ||
             read.source !== "visible" || read.format !== "text" || read.truncated !== false) return;
+        visible = true;
         if (speech) answer = visibleAnswer(read.text);
         else preview = visibleCodex(read.text, agent.attention === "working");
-      } else return;
+      } else if (speech && notFound) awaitingHistory = true;
+      else return;
       const after = await occupant();
       if (signal.aborted || !after || after.agent_status !== before.agent_status || after.revision !== before.revision ||
           after.finish_id !== before.finish_id || !Bun.deepEquals(after.core_status_time, before.core_status_time) ||
           !Bun.deepEquals(after.scroll?.offset_from_bottom, before.scroll?.offset_from_bottom) || after.turn_failed !== before.turn_failed ||
           world().needsSnapshot || !Bun.deepEquals(world().agents[agent_key], agent)) return;
-      return { conversation, preview, answer, visible: page.source === "scrollback" };
+      return { conversation, preview, answer, visible, awaitingHistory, receivedAt, serverTime: page.server_time };
     } catch { /* Never refresh the desk on a failed read. */ }
 }
