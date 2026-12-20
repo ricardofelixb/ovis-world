@@ -131,7 +131,7 @@ test("a geometry resize coalesces an immediate SIGWINCH repaint into the first r
     await Bun.sleep(10);
     expect(frames).toBeEmpty();
     screen.parse("\x1b[2J\x1b[H" + "W".repeat(150));
-    await Bun.sleep(70);
+    await Bun.sleep(130);
     expect(frames).toHaveLength(1);
     const grid = frames[0];
     assert(grid?.type === "desk.terminal.grid");
@@ -164,7 +164,7 @@ test("post-resize replay dump is held until the TUI's delayed live SIGWINCH redr
 
     // TUI finishes SIGWINCH layout and emits live (!replay) wide redraw.
     screen.parse("\x1b[2J\x1b[H" + "L".repeat(150), false);
-    await Bun.sleep(75);
+    await Bun.sleep(130);
     expect(frames).toHaveLength(1);
     const grid = frames[0];
     assert(grid?.type === "desk.terminal.grid");
@@ -211,7 +211,7 @@ test("early control bytes after geometry resize do not shorten the wait before t
       await Bun.sleep(100);
       expect(frames).toBeEmpty();
       screen.parse("\x1b[2J\x1b[H" + "R".repeat(150) + "\x1b[?25h");
-      await Bun.sleep(75);
+      await Bun.sleep(130);
       expect(frames).toHaveLength(1);
       const grid = frames[0];
       assert(grid?.type === "desk.terminal.grid");
@@ -257,7 +257,7 @@ test("unchanged glyph rewrite combined with delete-line in one frame does not re
       expect(frames).toBeEmpty();
 
       screen.parse("\x1b[2J\x1b[H" + "W".repeat(150));
-      await Bun.sleep(75);
+      await Bun.sleep(130);
       expect(frames).toHaveLength(1);
       const grid = frames[0];
       assert(grid?.type === "desk.terminal.grid");
@@ -292,7 +292,7 @@ test("CSI b repeat border after unchanged prefix releases the resize hold withou
       await Bun.sleep(5);
       for (const chunk of chunks) screen.parse(chunk);
       // Should settle well before the 450 ms no-redraw fallback.
-      await Bun.sleep(100);
+      await Bun.sleep(130);
       expect(frames).toHaveLength(1);
       const grid = frames[0];
       assert(grid?.type === "desk.terminal.grid");
@@ -324,7 +324,7 @@ test("large styled post-resize redraws with CSI m and xterm sgr0 resets stay fas
       screen.parse("\x1b[H" + body + "\r\n" + line.slice(0, -10) + "CHANGED", false);
       const dt = performance.now() - t0;
       expect(dt).toBeLessThan(50);
-      await Bun.sleep(75);
+      await Bun.sleep(130);
       expect(frames).toHaveLength(1);
       const grid = frames[0];
       assert(grid?.type === "desk.terminal.grid");
@@ -356,7 +356,7 @@ test("split synchronized-output live redraw after replay dump flushes cleanly on
     expect(frames).toBeEmpty();
     // Finish synchronized redraw with a control-only close chunk.
     screen.parse("\x1b[?2026l");
-    await Bun.sleep(75);
+    await Bun.sleep(130);
     expect(frames).toHaveLength(1);
     const grid = frames[0];
     assert(grid?.type === "desk.terminal.grid");
@@ -369,7 +369,7 @@ test("split synchronized-output live redraw after replay dump flushes cleanly on
   }
 });
 
-test("a synchronized post-resize redraw flushes when its block closes; streaming and replay-only blocks still settle", async () => {
+test("synchronized and streaming post-resize redraws settle cleanly while replay-only blocks keep holding", async () => {
   const resized = async (body: (screen: TerminalScreen, frames: ScreenFrame[]) => Promise<void>) => {
     const frames: ScreenFrame[] = [];
     const screen = new TerminalScreen("desk", m => frames.push(m));
@@ -405,7 +405,9 @@ test("a synchronized post-resize redraw flushes when its block closes; streaming
         expect(frames).toBeEmpty();
       }
       screen.parse(chunks.at(-1)!);
-      await Bun.sleep(15);
+      await Bun.sleep(25);
+      expect(frames).toBeEmpty();
+      await Bun.sleep(110);
       expect(frames).toHaveLength(1);
       expect(row0(frames)).toBe("Z".repeat(150));
     });
@@ -421,9 +423,9 @@ test("a synchronized post-resize redraw flushes when its block closes; streaming
   // Streaming live redraws without synchronized output still wait for the settle window.
   await resized(async (screen, frames) => {
     screen.parse("\x1b[2J\x1b[H" + "L".repeat(150));
-    await Bun.sleep(15);
+    await Bun.sleep(25);
     expect(frames).toBeEmpty();
-    await Bun.sleep(60);
+    await Bun.sleep(110);
     expect(frames).toHaveLength(1);
     expect(row0(frames)).toBe("L".repeat(150));
   });
@@ -531,7 +533,7 @@ test("large alternate grid recovers even when the synchronized first paint never
   expect(Buffer.byteLength(JSON.stringify({ v: 1, ...grid }))).toBeLessThan(64 * 1024);
   screen.geometry(268, 76);
   screen.parse("\x1b[?1049l\x1b[Hnew");
-  await Bun.sleep(60);
+  await Bun.sleep(130);
   expect(frames.at(-1)).toMatchObject({ type: "desk.terminal.grid", cols: 268, rows: 76 });
   screen.clear();
 });
@@ -626,7 +628,7 @@ test("extracts OSC 8 and plain-text URLs with punctuation trimming, precedence, 
   // Clear links on a grid without any links -> grid.links omitted for compactness.
   screen.geometry(40, 4);
   screen.parse("\x1b[2J\x1b[Hno links here");
-  await Bun.sleep(60);
+  await Bun.sleep(130);
   const compact = frames.at(-1);
   assert(compact?.type === "desk.terminal.grid");
   expect(compact.links).toBeUndefined();
@@ -689,7 +691,7 @@ test("fresh geometry with resized=true holds pre-SIGWINCH replay until synchroni
   await Bun.sleep(60);
   expect(frames).toBeEmpty();
   screen.parse("\x1b[?2026h\x1b[2J\x1b[Hclean redrawn screen\x1b[?2026l", false);
-  await Bun.sleep(25);
+  await Bun.sleep(130);
   expect(frames).toHaveLength(1);
   const grid = frames[0];
   assert(grid?.type === "desk.terminal.grid");
@@ -737,4 +739,47 @@ test("revisiting a cached screen at matching geometry skips identical grid rebui
   expect(patch.rows.map(r => r.index)).toEqual([1]);
   expect(firstGrids).toBe(3);
   screen.clear();
+});
+
+test("multi-block synchronized post-resize redraws settle into one frame and keep cached revisits flicker-free", async () => {
+  const frames: ScreenFrame[] = [];
+  let firstGrids = 0;
+  const screen = new TerminalScreen("desk", m => frames.push(m));
+  try {
+    // Cold resize: pre-SIGWINCH paint followed by three separate CSI ? 2026 h..l blocks (banner, middle, final)
+    // with a ~45 ms gap before the final block must emit only the final settled grid.
+    screen.onFirstGrid = () => { firstGrids++; };
+    screen.geometry(120, 40, false, true);
+    screen.parse("stale 200x120 paint\r\n", true);
+    screen.parse("\x1b[?2026h\x1b[2J\x1b[Hbanner scrollback\x1b[?2026l", false);
+    await Bun.sleep(20);
+    screen.parse("\x1b[?2026h\x1b[2J\x1b[Hmiddle history\x1b[?2026l", false);
+    await Bun.sleep(45);
+    screen.parse("\x1b[?2026h\x1b[2J\x1b[Hfinal live viewport\x1b[?2026l", false);
+    await Bun.sleep(150);
+    expect(frames).toHaveLength(1);
+    const grid = frames[0];
+    assert(grid?.type === "desk.terminal.grid");
+    expect(decodeRow(120, grid.runs[0] ?? []).map(c => c.text).join("").trim()).toBe("final live viewport");
+    expect(firstGrids).toBe(1);
+
+    // Cached revisit whose host reverted to default size and replays the same 3-block redraw:
+    // repaint shows the cached grid immediately, and the settled redraw diffs to zero extra frames.
+    screen.park();
+    screen.repaint();
+    expect(frames).toHaveLength(2);
+    screen.onFirstGrid = () => { firstGrids++; };
+    screen.geometry(120, 40, false, true);
+    screen.parse("stale 200x120 paint\r\n", true);
+    screen.parse("\x1b[?2026h\x1b[2J\x1b[Hbanner scrollback\x1b[?2026l", false);
+    await Bun.sleep(20);
+    screen.parse("\x1b[?2026h\x1b[2J\x1b[Hmiddle history\x1b[?2026l", false);
+    await Bun.sleep(45);
+    screen.parse("\x1b[?2026h\x1b[2J\x1b[Hfinal live viewport\x1b[?2026l", false);
+    await Bun.sleep(150);
+    expect(frames).toHaveLength(2);
+    expect(firstGrids).toBe(2);
+  } finally {
+    screen.clear();
+  }
 });
