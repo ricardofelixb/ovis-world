@@ -109,6 +109,164 @@ func test_tab_cycles_only_lead_agents_skipping_helpers_and_cycle_badge() -> void
 	_unmount()
 
 
+func test_ultra_desk_focus_follows_sight_not_tab_selection() -> void:
+	_mount({"a": {"key": "a", "label": "Atlas", "machineId": "m1", "attention": "working"}})
+	var preset := session.graphics.preset
+	session.graphics.preset = "ultra"
+	session.reduced_motion = false
+	var eye := controls.walk.eye
+	var desk := loader.binder.desk_for_agent("a")
+	var room := loader.world.get_node("WorldEnvironment") as WorldEnvironment
+	var shared := room.camera_attributes as CameraAttributesPractical
+	loader.user.global_position = desk.to_global(Vector3(0, 0, 4.2))
+	controls._input(_tab())
+	controls.advance(1.0)
+	check(controls.pointer.current.desk == desk and not eye.attributes, "distant Tab selection stays clear")
+	loader.user.global_position = desk.to_global(Vector3(0, 0, 1.5))
+	controls.pointer.walls.append(AABB(desk.to_global(Vector3(-1, 0, 0.7)), Vector3(2, 3, 0.1)))
+	controls.advance(1.0)
+	check(not eye.attributes, "Tab cannot focus through a wall")
+	controls.pointer.walls.pop_back()
+	controls.advance(0.05)
+	check(not eye.attributes, "a passing glance stays clear")
+	controls.advance(0.95)
+	var lens := eye.attributes as CameraAttributesPractical
+	check(lens and lens.dof_blur_far_enabled and not lens.dof_blur_near_enabled, "only distant scenery softens")
+	check(not shared.dof_blur_far_enabled, "other cameras keep the clear room")
+	if lens:
+		var close := lens.dof_blur_amount
+		check(close >= 0.05 and close <= 0.07 and lens.dof_blur_far_transition >= 3.0, "gentle far gradient")
+		loader.world.get_node("Atmosphere").call("capture", 12.0, &"clear", true)
+		loader.user.global_position = desk.to_global(Vector3(0, 0, 3.1))
+		controls.advance(1.0)
+		check(lens.dof_blur_amount > 0 and lens.dof_blur_amount < close, "strength falls with distance")
+		check(is_equal_approx(lens.exposure_multiplier, shared.exposure_multiplier), "follows daylight")
+		var far_corner := desk.to_global(Vector3(-1.07, 0.7, -0.42))
+		check(lens.dof_blur_far_distance > -eye.to_local(far_corner).z, "even the back edge stays sharp")
+		var plane := lens.dof_blur_far_distance
+		loader.user.global_position = desk.to_global(Vector3(0, 0, 6))
+		controls.advance(0.016)
+		check(is_equal_approx(plane, lens.dof_blur_far_distance), "a distant hit cannot snap the plane during fade-out")
+		var amount := lens.dof_blur_amount
+		controls._look(Vector2(PI, 0))
+		controls.advance(0.03)
+		check(eye.attributes == lens and lens.dof_blur_amount > 0 and lens.dof_blur_amount < amount, "ease out")
+		controls.advance(1.0)
+		check(not eye.attributes, "roaming restores the room lens")
+		var seat := desk.get_node("focus_camera") as Camera3D
+		controls.walk.sit(seat, "a")
+		controls.advance(1.0)
+		lens = eye.attributes as CameraAttributesPractical
+		check(lens and lens.dof_blur_amount > 0 and lens.dof_blur_amount < close, "seated reading gets less blur")
+		controls.walk.conversation(seat, true)
+		controls.advance(0.3)
+		check(eye.attributes and lens.dof_blur_far_distance > -eye.to_local(desk.to_global(Vector3(0.56, 1, -0.9))).z,
+			"the far stool stays sharp during conversation")
+		card.show()
+		check(not eye.attributes, "settings clear the live lens")
+		card.hide()
+		controls.advance(1.0)
+		session.reduced_motion = true
+		controls.advance(0.01)
+		check(not eye.attributes, "reduced motion clears focus immediately")
+		session.reduced_motion = false
+		session.graphics.preset = "high"
+		controls.advance(1.0)
+		check(not eye.attributes, "no blur below Ultra")
+		session.graphics.preset = "ultra"
+		controls.advance(1.0)
+		check(eye.attributes != null, "resume while seated")
+		session.reduced_motion = true
+		loader.switch_to(&"testbench")
+		check(not eye.attributes, "the persistent camera carries no lens into another world")
+	session.graphics.preset = preset
+	_unmount()
+
+
+func test_focus_builds_at_high_refresh_and_holds_through_standing_up() -> void:
+	_mount({"a": {"key": "a", "label": "Atlas", "machineId": "m1", "attention": "working"}})
+	var preset := session.graphics.preset
+	session.graphics.preset = "ultra"
+	session.reduced_motion = false
+	var eye := controls.walk.eye
+	var desk := loader.binder.desk_for_agent("a")
+	loader.user.global_position = desk.to_global(Vector3(0, 0, 3.25))
+	var reference := 0.0
+	for rate: int in [60, 240]:
+		eye.look_at(desk.to_global(Vector3(0, 1.15, 0)))
+		for frame in rate:
+			controls.advance(1.0 / rate)
+		var lens := eye.attributes as CameraAttributesPractical
+		var amount := lens.dof_blur_amount if lens else 0.0
+		if rate == 60:
+			reference = amount
+		check(amount > 0.0 and absf(amount - reference) < 0.0001, "same soft background at %d FPS" % rate)
+		eye.rotate_y(PI)
+		controls.advance(1.0)
+	loader.user.global_position = desk.to_global(Vector3(0, 0, 1.5))
+	eye.look_at(desk.to_global(Vector3(0, 1.15, 0)))
+	controls.walk.sit(desk.get_node("focus_camera") as Camera3D, "a")
+	controls.advance(1.0)
+	controls.walk.leave()
+	var minimum := INF
+	for frame in 45:
+		controls.advance(1.0 / 60)
+		var lens := eye.attributes as CameraAttributesPractical
+		minimum = minf(minimum, lens.dof_blur_amount if lens else 0.0)
+	check(minimum > 0.025, "standing up facing the same desk never loses focus")
+	session.graphics.preset = preset
+	_unmount()
+
+
+func test_fixed_view_walk_by_stays_clear_but_approaching_focuses() -> void:
+	_mount({"a": {"key": "a", "label": "Atlas", "machineId": "m1", "attention": "working"}})
+	var preset := session.graphics.preset
+	session.graphics.preset = "ultra"
+	session.reduced_motion = false
+	var walk := controls.walk
+	var desk := loader.binder.desk_for_agent("a")
+	# As in test_layout, flush only an isolated map for the synchronous runner.
+	var map := NavigationServer3D.map_create()
+	NavigationServer3D.map_set_use_async_iterations(map, false)
+	NavigationServer3D.region_set_use_async_iterations(walk.get_rid(), false)
+	walk.set_navigation_map(map)
+	NavigationServer3D.map_force_update(map)
+	for action: String in ["right", "back", "forward+right", "forward+left", "forward"]:
+		walk.stop()
+		walk.eye.global_rotation = Vector3(0, PI, 0)
+		controls.advance(1.0)
+		var start := Vector3(0, 0, 1.55)
+		match action:
+			"right": start.x = -1.7
+			"forward+right": start = Vector3(-1.7, 0, 4.3)
+			"forward+left": start = Vector3(1.7, 0, 4.3)
+			"forward": start.z = 3.95
+		walk.body.global_position = desk.to_global(start)
+		var keys := action.split("+")
+		walk.eye.global_rotation_degrees = Vector3(-14 if keys.size() == 2 else -20, 0, 0)
+		for key in keys:
+			Input.action_press(key)
+		var peak := 0.0
+		for frame in 210:
+			controls.advance(1.0 / 60)
+			var lens := walk.eye.attributes as CameraAttributesPractical
+			if lens:
+				peak = maxf(peak, lens.dof_blur_amount)
+		for key in keys:
+			Input.action_release(key)
+		check(walk.body.global_position.distance_to(desk.to_global(start)) > 2, "walked " + action)
+		check(peak > 0.05 if action == "forward" else peak == 0.0, "%s peak blur %.5f" % [action, peak])
+	walk.stop()
+	Input.action_press("back")
+	controls.advance(1.0 / 60)
+	Input.action_release("back")
+	var fading := walk.eye.attributes as CameraAttributesPractical
+	check(fading and fading.dof_blur_amount > 0 and fading.dof_blur_amount < 0.06, "retreat eases existing focus out")
+	_unmount()
+	NavigationServer3D.free_rid(map)
+	session.graphics.preset = preset
+
+
 func test_tab_skips_orphan_helper_seated_at_desk() -> void:
 	var roster := {
 		"orphan": {"key": "orphan", "label": "Subagent", "machineId": "m1", "workspaceId": "w1",

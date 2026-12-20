@@ -25,6 +25,8 @@ var standing: bool:
 	get: return not seated and _time >= SIT_SECONDS
 var moving: bool:
 	get: return not _route.is_empty()
+var velocity: Vector3:
+	get: return _velocity
 var _route := PackedVector3Array()
 var _velocity := Vector3.ZERO
 var _stride := 0.0
