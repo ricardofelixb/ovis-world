@@ -19,7 +19,7 @@ var _saved: Array = []
 
 func _chord(echo := false) -> InputEventKey:
 	var key := InputEventKey.new()
-	key.keycode = KEY_O
+	key.keycode = KEY_Q
 	key.ctrl_pressed = true
 	key.shift_pressed = true
 	key.pressed = true
@@ -133,7 +133,7 @@ func test_roaming_overview_hides_ceiling_counts_waiting_and_flips_floors() -> vo
 
 	root.push_input(_chord())
 	var overview := controls.overview
-	check(overview.visible and overview.camera.current, "Ctrl+Shift+O opens the overview camera")
+	check(overview.visible and overview.camera.current, "Ctrl+Shift+Q opens the overview camera")
 	check(not coffers.visible and not _ceiling("Oculus").visible, "ceiling occluders hidden from above")
 	check(not reticle.is_visible_in_tree(), "roaming reticle hidden in overview")
 	check(overview.camera.global_position.y > 20, "camera high above the floor")
@@ -254,6 +254,6 @@ func test_overview_and_agents_palette_exclude_each_other() -> void:
 	root.push_input(palette_chord)
 	check(controls.palette.visible, "palette opens after the overview closes")
 	root.push_input(_chord())
-	check(controls.palette.visible and not controls.overview.visible, "Ctrl+Shift+O stays inside the palette")
+	check(controls.palette.visible and not controls.overview.visible, "Ctrl+Shift+Q stays inside the palette")
 	controls.palette.close()
 	_teardown()

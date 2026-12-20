@@ -151,7 +151,7 @@ func test_terminal_copy_and_paste_use_fixed_ctrl_shift_chords() -> void:
 	DirAccess.remove_absolute(path)
 
 
-func test_overview_menu_uses_fixed_ctrl_shift_o_chord() -> void:
+func test_overview_menu_uses_fixed_ctrl_shift_q_chord() -> void:
 	var path := "user://overview-%d.cfg" % Time.get_ticks_usec()
 	var cfg := ConfigFile.new()
 	cfg.set_value("bindings", "overview_menu", KEY_M)
@@ -161,12 +161,15 @@ func test_overview_menu_uses_fixed_ctrl_shift_o_chord() -> void:
 	key.pressed = true
 	key.keycode = KEY_M
 	check(not key.is_action("overview_menu", true), "saved M does not trigger overview_menu")
-	key.keycode = KEY_O
-	check(not key.is_action("overview_menu", true), "ordinary O does not trigger overview_menu")
+	key.keycode = KEY_Q
+	check(not key.is_action("overview_menu", true), "ordinary Q does not trigger overview_menu")
 	key.shift_pressed = true
-	check(not key.is_action("overview_menu", true), "Shift+O does not trigger overview_menu")
+	check(not key.is_action("overview_menu", true), "Shift+Q does not trigger overview_menu")
 	key.ctrl_pressed = true
-	check(key.is_action("overview_menu", true), "Ctrl+Shift+O triggers overview_menu")
+	check(key.is_action("overview_menu", true), "Ctrl+Shift+Q triggers overview_menu")
+	key.keycode = KEY_O
+	check(not key.is_action("overview_menu", true), "old chord is released")
+	key.keycode = KEY_Q
 	key.alt_pressed = true
 	check(not key.is_action("overview_menu", true), "extra Alt modifier does not trigger overview_menu")
 	check(not prefs.remap("overview_menu", KEY_M), "fixed overview chord is not a single-key binding")
