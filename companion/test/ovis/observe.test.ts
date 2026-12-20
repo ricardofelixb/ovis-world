@@ -9,7 +9,7 @@ async function until(done: () => boolean, ms = 500) {
 }
 
 const role = { type: "role", mode: "observe" } as const;
-const attach = { type: "attach", pane_id: "p1", flow_control: "ack", cols: 120, rows: 36 } as const;
+const attach = { type: "attach", pane_id: "p1", flow_control: "ack", compress: "zstd", cols: 120, rows: 36 } as const;
 const ack = { type: "pty-ack", pane_id: "p1", stream_id: "1", offset: 19 } as const;
 const detach = { type: "detach", pane_id: "p1" } as const;
 
@@ -53,6 +53,25 @@ test("hc: each connection waits for its own observe ack and parses before return
   h.stop();
   await until(() => frames.length === 10);
   expect(frames.at(-1)).toEqual(detach);
+});
+
+test("decodes flushed replay blocks, plain echoes and a fresh stream before acknowledging bytes", async () => {
+  await using h = await setup();
+  h.allow();
+  await until(() => h.log.frames.length === 3);
+  // Two ZSTD_e_flush blocks, not independent zstd frames.
+  const block = (stream_id: string, offset: number, zstd = "KLUv/QBYZAAAKGZpcnN0AQDsUIsW") =>
+    h.emit({ type: "pty-data", pane_id: "p1", data: "", replay: true, zstd, flow: { stream_id, offset } });
+  block("a", 500);
+  h.emit({ type: "pty-data", pane_id: "p1", data: "星", flow: { stream_id: "a", offset: 503 } });
+  block("a", 1103, "bAAAMHNlY29uZAEAT1KVIg==");
+  block("b", 500);
+  await until(() => h.events.length >= 6);
+  expect(h.events.slice(-4)).toEqual([["first".repeat(100), true], "星", ["second".repeat(100), true], ["first".repeat(100), true]]);
+  block("b", 1099, "bAAAMHNlY29uZAEAT1KVIg==");
+  await until(() => h.log.frames.at(-1)?.type === "detach");
+  expect(h.events.at(-1)).toBe("Terminal view unavailable");
+  expect(h.log.frames.filter(f => f.type === "pty-ack").map(f => f.offset)).toEqual([19, 500, 503, 1103, 500]);
 });
 
 test("failed parsing detaches without granting any credit", async () => {
