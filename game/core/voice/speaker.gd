@@ -6,6 +6,7 @@ const Sheep = preload("res://characters/sheep/sheep_brain.gd")
 const Cast = preload("res://characters/cast/cast.gd")
 const WINDOW := 480 # 20 ms, mono s16 at 24 kHz
 const PREROLL := 3 * WINDOW # 60 ms
+const MAX_TRIM := 20 * WINDOW # 400 ms
 const SHAPES: Array[StringName] = [&"viseme_U", &"viseme_O", &"viseme_A", &"viseme_E"]
 
 class Sentence:
@@ -36,6 +37,7 @@ var roaming_source: WeakRef
 var _continuation := false
 var _lead_in: Sentence
 var _trimmed := 0
+var _lead_wait := 0.0
 var _seat: Node3D
 var _playback: AudioStreamGeneratorPlayback
 var _capacity := 0
@@ -75,6 +77,7 @@ func sentence(frame: Dictionary) -> void:
 		queue.append(item)
 		_lead_in = null if _continuation else item
 		_trimmed = 0
+		_lead_wait = 0.0
 	var current := queue[-1]
 	current.final = frame.final
 	current.error = str(frame.get("error", ""))
@@ -97,7 +100,7 @@ func chunk(packet: PackedByteArray) -> void:
 
 
 func _trim_lead_in(item: Sentence, start: int) -> void:
-	var quiet := item.data.size() >> 1
+	var quiet := mini(item.data.size() >> 1, MAX_TRIM - _trimmed + PREROLL)
 	for i in range(start, quiet):
 		# Sampled s16 lead-ins peak at 31 in the first 10 ms, then fall
 		# below 10. Stop permanently on even a single louder sample.
@@ -113,6 +116,8 @@ func _trim_lead_in(item: Sentence, start: int) -> void:
 	if cut:
 		item.data = item.data.slice(cut * 2)
 		_trimmed += cut
+		if _trimmed == MAX_TRIM:
+			_lead_in = null
 
 
 func interrupt() -> void:
@@ -207,8 +212,12 @@ func _process(delta: float) -> void:
 		var distance := global_position.distance_to(eye.global_position)
 		volume_db = -6.0 * smoothstep(unit_size, 12.0, distance)
 	var item := queue[0]
-	if item == _lead_in:
-		return
+	if item == _lead_in and not item.data.is_empty():
+		# A slow stream should not have to deliver the entire trim budget.
+		_lead_wait += delta
+		if _lead_wait < 0.16:
+			return
+		_lead_in = null
 	if not playing and item.data.size() > 0:
 		_mouth(Vector2.ZERO)
 		_gain(1.0)
