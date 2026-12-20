@@ -28,6 +28,7 @@ func _init(binder: Binder) -> void:
 	_view.volumetric_fog_enabled = false
 	_view.background_mode = Environment.BG_COLOR
 	_view.background_color = Color("101c20")
+	_collect(_sky)
 	for part: String in SHELL:
 		_collect(world.get_node("Studio/" + part))
 	for part: String in ["District", "rack", "lift_panel", "room_sign_1", "room_sign_2", "room_sign_3"]:

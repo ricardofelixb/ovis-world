@@ -192,7 +192,7 @@ func _light_room(force: bool) -> void:
 	var want_sun_shadow := not clock.night and sun_energy > 0.06
 	if force or _sun.shadow_enabled != want_sun_shadow:
 		_sun.shadow_enabled = want_sun_shadow
-	_interior.illuminate(clock.daylight, weather.cloud, weather.rain, clock.house)
+	_interior.illuminate(clock.daylight, weather.cloud, weather.rain, clock.house, _cutaway)
 	var house := lerpf(clock.house, 1, _cutaway)
 	if force or absf(house - _last_house) > 0.0005:
 		_last_house = house
