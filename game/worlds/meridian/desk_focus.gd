@@ -9,13 +9,19 @@ const WORK_AREA := AABB(Vector3(-1.12, 0.6, -1.0), Vector3(2.24, 1.1, 1.5))
 const CLOSE_AMOUNT := 0.065
 const READING_AMOUNT := 0.032
 const MIN_AMOUNT := 0.001
+const DWELL := 0.15
+const EASE_SECONDS := 0.45
 
 var _eye: Camera3D
 var _room: CameraAttributesPractical
 var _lens: CameraAttributesPractical
 var _focused: Target
-var _desk: Node3D
+var _candidate: Target
 var _dwell := 0.0
+var _outgoing := 0.0
+var _from := 0.0
+var _elapsed := 0.0
+var _fading := false
 
 
 func setup(eye: Camera3D, room: WorldEnvironment) -> void:
@@ -30,15 +36,21 @@ func setup(eye: Camera3D, room: WorldEnvironment) -> void:
 func clear() -> void:
 	if _eye and _eye.attributes == _lens:
 		_eye.attributes = null
+	if _lens:
 		_lens.dof_blur_amount = 0.0
+	_from = 0.0
+	_elapsed = 0.0
+	_fading = false
 	_focused = null
-	_desk = null
+	_candidate = null
 	_dwell = 0.0
 
 
 func revalidate(pointer: Pointer) -> void:
 	if _focused and not pointer.targets.has(_focused):
 		clear()
+	if _candidate and not pointer.targets.has(_candidate):
+		_candidate = null
 
 
 # Only an acquired desk gets the larger silhouette. Never change the action ray.
@@ -58,43 +70,60 @@ func advance(delta: float, target: Target, seated: bool) -> void:
 	if not _eye or not _eye.current or (_eye.attributes and _eye.attributes != _lens):
 		clear()
 		return
-	# Dwell on the desk, not its individual helpers. A momentary miss should
-	# fade the existing focus, not start a fresh wait on re-entry.
-	var desk := target.desk if target else null
-	if desk != _desk:
-		_dwell = 0.0
-		_desk = desk
-	_dwell += delta
-	var goal := 0.0
-	if desk and (seated or _lens.dof_blur_amount > 0 or _dwell >= 0.15):
-		goal = _focus_desk(delta, seated)
-		if goal > 0:
-			_focused = target
-	var amount := lerpf(_lens.dof_blur_amount, goal, 1.0 - exp(-7 * delta))
-	# The first step toward visible blur can be tiny at high refresh rates.
-	if goal == 0.0 and amount < MIN_AMOUNT:
-		if _eye.attributes == _lens:
-			clear()
-		return
-	_lens.dof_blur_amount = amount
-	# Camera overrides replace exposure too. Follow the live atmosphere
-	# without changing the lens seen by reflections, shots or the overview.
+	# Camera overrides replace exposure too, even during dwell.
 	_lens.exposure_multiplier = _room.exposure_multiplier
-	if _eye.attributes != _lens:
-		_eye.attributes = _lens
-
-
-func _focus_desk(delta: float, seated: bool) -> float:
-	var local := _eye.global_transform.affine_inverse() * _desk.global_transform
-	var distance := (local * Vector3(0, 1.1, 0)).length()
-	var goal := (READING_AMOUNT if seated else CLOSE_AMOUNT) * (1.0 - smoothstep(1.65, 4.0, distance))
-	# A distant desk behind the target is a miss, not a new focus plane.
+	var desk := target.desk if target else null
+	var goal := 0.0
+	if desk:
+		var distance := _eye.global_position.distance_to(desk.to_global(Vector3(0, 1.1, 0)))
+		goal = (READING_AMOUNT if seated else CLOSE_AMOUNT) * (1.0 - smoothstep(1.65, 4.0, distance))
 	if goal < MIN_AMOUNT:
-		return 0.0
+		if _focused:
+			_blend(delta, 0.0, _candidate != null)
+		_candidate = null
+		return
+
+	# Helpers share a desk. Only that same desk can reclaim a fading lens
+	# without dwelling. Count just the part of the frame left after dwell.
+	var local := _eye.global_transform.affine_inverse() * desk.global_transform
+	var depth := -(local * WORK_AREA).position.z + 0.15
+	var same := _focused != null and desk == _focused.desk
+	if not same and not seated:
+		if not _candidate or desk != _candidate.desk:
+			_dwell = 0.0
+			_outgoing = _lens.dof_blur_amount
+		_candidate = target
+		_dwell += delta
+		var wait := DWELL
+		# An outward rack would pass through the new desk. Hide that
+		# step in the outgoing fade, leaving short glances untouched.
+		if _focused and depth > _lens.dof_blur_far_distance + 0.15:
+			wait = 0.18
+			_lens.dof_blur_amount = _outgoing * (1.0 - smoothstep(0.08, wait, _dwell))
+			_fading = true
+		if _dwell < wait:
+			return
+		delta = _dwell - wait
+	_candidate = null
+	_focused = target
 	# Camera space looks down -Z. Ease inward, but never let the plane
 	# lag behind the back edge when standing up or backing away.
-	var depth := -(local * WORK_AREA).position.z + 0.15
 	if _lens.dof_blur_amount > 0:
 		depth = maxf(depth, lerpf(_lens.dof_blur_far_distance, depth, 1.0 - exp(-8 * delta)))
 	_lens.dof_blur_far_distance = depth
-	return goal
+	_blend(delta, goal, not same)
+
+
+func _blend(delta: float, goal: float, restart := false) -> void:
+	if restart or _fading != (goal == 0.0):
+		_from = _lens.dof_blur_amount
+		_elapsed = 0.0
+		_fading = goal == 0.0
+	_elapsed += delta
+	var amount := lerpf(_from, goal, smoothstep(0, EASE_SECONDS, _elapsed))
+	if _fading and amount < MIN_AMOUNT:
+		clear()
+		return
+	_lens.dof_blur_amount = amount
+	if _eye.attributes != _lens:
+		_eye.attributes = _lens
