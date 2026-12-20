@@ -95,7 +95,9 @@ for (const scenario of ["unbound-visible", "unbound-visible-400", "unbound-visib
     const turns: unknown[] = [];
     let cancelled = false;
     const finished = { pane: "p1", conversation: "orbit", status: "done" as const, finish_id: 7 };
-    let visible = "› Sky?\n\n• Working (1s • esc to interrupt)\n\n›\n\n  GPT-5 high";
+    const activity = scenario === "unbound-visible-1200" ? "    ▸ 9 tool calls · Viewed image\n\n" : "";
+    const divider = activity ? "▸ Worked for 2s\n\n" : "";
+    let visible = `› Sky?\n\n${activity}• Working (1s • esc to interrupt)\n\n›\n\n  GPT-5 high`;
     const unbound = { pane: "p1", conversation: "" };
     const visibleOnly = scenario.startsWith("unbound-visible");
     const requests: unknown[] = [];
@@ -232,7 +234,7 @@ for (const scenario of ["unbound-visible", "unbound-visible-400", "unbound-visib
         const delayMs = scenario === "unbound-visible-1200" ? 1200 : scenario === "unbound-visible-400" ? 400 : 150;
         // Exercise both a lingering commentary line and a final that is the first prose to appear.
         const provisional = secret ? `• Blue. ${secret}\n\n` : delayMs === 1200 ? "" : "• Checking the sky.\n\n";
-        visible = `› Sky?\n\n${provisional}›\n\n  GPT-5 high`;
+        visible = `› Sky?\n\n${activity}${divider}${provisional}›\n\n  GPT-5 high`;
         fake.advance(1);
         await until(() => row?.attention === "done");
         if (secret) {
@@ -242,7 +244,7 @@ for (const scenario of ["unbound-visible", "unbound-visible-400", "unbound-visib
         } else {
           await Bun.sleep(delayMs);
           expect(requests).toBeEmpty();
-          visible = "› Sky?\n\n• Blue.\n\n  Clear today.\n\n›\n\n  GPT-5 high";
+          visible = `› Sky?\n\n${activity}${divider}• Blue.\n\n  Clear today.\n\n›\n\n  GPT-5 high`;
           expect(await waitFor("voice.reply.text", 3000)).toMatchObject({ agent_key, confirm_id: "seat", text: "Blue." });
           await waitFor("speech.chunk");
           await until(() => requests.length === 2);
