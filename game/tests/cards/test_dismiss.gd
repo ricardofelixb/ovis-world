@@ -2,7 +2,6 @@ extends "res://tests/case.gd"
 
 const DismissCard = preload("res://core/interaction/dismiss_card.gd")
 const Desk = preload("res://core/terminal/desk_input.gd")
-const Feedback = preload("res://core/interaction/feedback.gd")
 const SessionState = preload("res://core/session.gd")
 
 class Peer extends "res://core/link/link.gd":
@@ -259,35 +258,6 @@ func test_seated_panel_dismiss_icon_hover_click_and_visibility() -> void:
 	session.mirror.changed.emit()
 	check(not panel.dismiss_enabled and not panel.dismiss_rect().has_area(), "icon hidden for helpers")
 	session.free()
-
-
-func test_gaze_prompt_secondary_hint() -> void:
-	var tree := Engine.get_main_loop() as SceneTree
-	var prefs := (tree.root.get_node("Session") as SessionState).comfort
-	var view := SubViewport.new()
-	view.size = Vector2i(1536, 864)
-	tree.root.add_child(view)
-	var feedback := Feedback.new()
-	view.add_child(feedback)
-	feedback.setup(prefs)
-	var action := feedback.find_child("Action", true, false) as Label
-	var secondary := feedback.find_child("Secondary", true, false) as Label
-	check(secondary != null and secondary.mouse_filter == Control.MOUSE_FILTER_IGNORE, "secondary label exists and ignores mouse")
-
-	feedback.aim(true, "Atlas", "X  Dismiss")
-	check(action.visible and action.text.ends_with(" · Atlas"), "primary prompt text unchanged")
-	check(secondary.visible and secondary.text == "X  Dismiss", "secondary hint displays cleanly")
-	check(view.get_visible_rect().encloses(secondary.get_global_rect()), "secondary hint fits viewport")
-	check(not secondary.get_global_rect().intersects(action.get_global_rect()), "secondary hint does not overlap main plate")
-
-	feedback.aim(true, "Settings")
-	check(action.visible and not secondary.visible, "secondary hint hides when omitted")
-
-	feedback.aim(true, "Atlas", "X  Dismiss")
-	check(secondary.visible, "secondary hint reappears for dismissible lead")
-	feedback.aim(false, "")
-	check(not secondary.visible, "secondary hint hides when not roaming")
-	view.free()
 
 
 func test_dismiss_card_enter_confirm_and_in_flight_link_loss() -> void:

@@ -162,10 +162,16 @@ func _run() -> void:
 	controls.advance(0.016)
 	_cursor(true)
 	var hint := controls.feedback.find_child("Secondary", true, false) as Label
-	assert(not hint.is_visible_in_tree(), "gazed lead shows no dismiss hint: " + hint.text)
+	assert(not hint or not hint.is_visible_in_tree(), "gazed lead shows no dismiss hint")
 	_press(KEY_X, JOY_BUTTON_INVALID)
 	assert(controls.dismiss.visible, "X opens dismiss before the banner appears")
 	_cursor(false)
+	controls.dismiss.close()
+	assert(session.comfort.remap("dismiss", KEY_Z))
+	_press(KEY_X, JOY_BUTTON_INVALID)
+	assert(not controls.dismiss.visible)
+	_press(KEY_Z, JOY_BUTTON_INVALID)
+	assert(controls.dismiss.visible)
 	controls.dismiss.close()
 	controls.advance(0.016)
 	_cursor(true) # A modal restarts the dwell.
@@ -183,6 +189,7 @@ func _run() -> void:
 		var key := InputEventKey.new()
 		key.keycode = code
 		key.unicode = 101 if code == KEY_E else 13
+		var start := peer.frames.size()
 		key.pressed = true
 		root.push_input(key)
 		if code == KEY_E:
@@ -191,7 +198,9 @@ func _run() -> void:
 			assert(controls.walk.moving and not controls._fade.visible, "gazed Enter walks")
 		_finish()
 		assert(controls._gaze_target == null and controls._gaze_dwell == 0.0, "sitting restarts the dwell")
-		assert(controls.walk.seated and peer.frames[-1].type == "terminal.begin")
+		assert(controls.walk.seated and peer.frames.slice(start).any(func(f: Dictionary) -> bool:
+			return f.type == "terminal.begin" and f.agent_key == "b"))
+		var count := peer.frames.size()
 		_cursor(false)
 		peer.received.emit({"type":"terminal.state", "agent_key":"b", "ready":true, "input_id":"grant"})
 		key.echo = true
@@ -199,8 +208,8 @@ func _run() -> void:
 		key.echo = false
 		key.pressed = false
 		root.push_input(key)
-		assert(peer.frames[-1].type == "terminal.begin", "no held activation key in TUI")
-		for letter: Key in [KEY_E, KEY_F]:
+		assert(peer.frames.size() == count, "no held activation key in TUI")
+		for letter: Key in [KEY_E, KEY_F, KEY_Z, KEY_V]:
 			key.pressed = true
 			key.keycode = letter
 			key.unicode = letter + 32

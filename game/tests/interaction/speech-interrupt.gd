@@ -244,8 +244,8 @@ func _between_sentences(session: SessionState, receipt: String) -> void:
 
 
 func _preview_settings(session: SessionState) -> void:
-	var icon := controls.feedback.speech_icon
-	assert(icon.visible and icon.text == "🔊", "startup and settings changes show no notice")
+	var notice := controls.feedback.find_child("SpeechNotice", true, false) as Label
+	assert(not notice.visible, "startup and settings changes show no notice")
 	var shortcut := InputEventKey.new()
 	shortcut.keycode = KEY_S
 	shortcut.ctrl_pressed = true
@@ -259,21 +259,24 @@ func _preview_settings(session: SessionState) -> void:
 	session.mirror.changed.emit()
 	root.push_input(shortcut)
 	assert(peer.frames[-1].type == "terminal.key" and peer.frames[-1].key == "s")
-	assert(not icon.visible and session.comfort.enabled("speak_replies"))
+	assert(not notice.visible and session.comfort.enabled("speak_replies"))
 	machine.speech = true
 	session.mirror.changed.emit()
 	peer.frames.clear()
 	var focus := root.gui_get_focus_owner()
 	root.push_input(shortcut)
 	assert(not session.comfort.enabled("speak_replies"))
-	assert(icon.visible and icon.text == "🔇 Spoken replies off")
+	assert(notice.visible and notice.text == "Spoken replies off")
 	shortcut.echo = true
 	root.push_input(shortcut)
 	shortcut.echo = false
 	shortcut.pressed = false
 	root.push_input(shortcut)
-	assert(icon.text == "🔇 Spoken replies off" and not session.comfort.enabled("speak_replies"))
+	assert(notice.text == "Spoken replies off" and not session.comfort.enabled("speak_replies"))
 	await _shot("seated-off")
+	var rect := notice.get_global_rect()
+	var screen := root.get_visible_rect().size
+	assert(absf(rect.get_center().x - screen.x / 2.0) <= 1 and screen.y - rect.end.y == 32)
 	_key(KEY_F11)
 	assert(controls.terminal.screen.visible)
 	await create_timer(0.65).timeout
@@ -281,26 +284,64 @@ func _preview_settings(session: SessionState) -> void:
 	for i in 3:
 		root.push_input(shortcut)
 	session.mirror.changed.emit()
-	assert(icon.visible and icon.text == "🔊 Spoken replies on" and session.comfort.enabled("speak_replies"))
-	assert(root.gui_get_focus_owner() == focus and icon.mouse_filter == Control.MOUSE_FILTER_IGNORE)
+	assert(notice.visible and notice.text == "Spoken replies on" and session.comfort.enabled("speak_replies"))
+	assert(root.gui_get_focus_owner() == focus and notice.mouse_filter == Control.MOUSE_FILTER_IGNORE)
 	assert(not peer.frames.any(func(f: Dictionary) -> bool: return f.type == "terminal.key"))
 	await _shot("fullscreen-on")
 	await create_timer(1.65).timeout
-	assert(icon.text == "🔊 Spoken replies on", "latest press restarts the notice")
+	assert(notice.text == "Spoken replies on", "latest press restarts the notice")
 	await create_timer(0.75).timeout
-	assert(icon.visible and icon.text == "🔊" and icon.modulate.a == 1.0)
-	await _shot("fullscreen-icon")
+	assert(not notice.visible)
+	await _shot("fullscreen-clear")
 	_key(KEY_ESCAPE)
 	_key(KEY_ESCAPE)
 	assert(not controls.walk.seated)
+	await create_timer(0.4).timeout
+	controls.feedback.caption("Footsteps")
 	root.push_input(shortcut)
-	assert(icon.visible and icon.text == "🔇 Spoken replies off")
+	assert(not notice.get_global_rect().intersects(controls.feedback._caption.get_global_rect()))
+	assert(notice.visible and notice.text == "Spoken replies off")
 	await _shot("roaming-off")
 	await create_timer(2.4).timeout
-	assert(not icon.visible)
+	assert(not notice.visible)
 	await _shot("roaming")
+	if DisplayServer.get_name() == "headless":
+		root.size = Vector2i(1280, 720)
+	session.mirror.agents.a.capabilities.dictate = true
+	session.mirror.changed.emit()
 	card.show()
 	await process_frame
+	var roam := card.find_child("RoamingDisclosure", true, false) as Button
+	var office := card.find_child("OfficeDisclosure", true, false) as Button
+	var desk := card.find_child("DeskDisclosure", true, false) as Button
+	assert(not card._bindings.talk.is_visible_in_tree())
+	roam.button_pressed = true
+	await process_frame
+	assert(card._bindings.talk.is_visible_in_tree() and card._bindings.talk.text == "V")
+	assert(card._bindings.dismiss.text == "X")
+	await _shot("controls-roaming")
+	if not shots.is_empty():
+		for action: String in ["talk", "dismiss"]:
+			assert(card._list.get_global_rect().encloses(card._bindings[action].get_global_rect()))
+	card._bindings.next_target.pressed.emit()
+	_key(KEY_N)
+	var previous := card.find_child("PreviousAgent", true, false) as Label
+	assert(previous.text == "Shift+N")
+	roam.button_pressed = false
+	office.button_pressed = true
+	await process_frame
+	var alert := card.find_child("NextAlert", true, false) as Label
+	assert(alert.text == "Ctrl+Shift+E")
+	await _shot("controls-office")
+	office.button_pressed = false
+	desk.button_pressed = true
+	await process_frame
+	var dictate := card.find_child("Dictate", true, false) as Label
+	var spoken := card.find_child("SpokenReplies", true, false) as Label
+	assert(dictate.is_visible_in_tree() and dictate.text == "Ctrl+Shift+Space")
+	assert(spoken.is_visible_in_tree() and spoken.text == "Ctrl+Shift+S")
+	await _shot("controls-desk")
+	desk.button_pressed = false
 	assert(card._voice_controls.is_visible_in_tree() and card._previews.size() == 21)
 	assert(not card._previews.vera.is_visible_in_tree(), "settings start with Voices collapsed")
 	var disclosure := card.find_child("VoicesDisclosure", true, false) as Button
@@ -311,13 +352,19 @@ func _preview_settings(session: SessionState) -> void:
 	assert(card._previews.george.is_visible_in_tree() and not card._previews.vera.is_visible_in_tree())
 	assert(card._hearts.george.button_pressed and not card._hearts.vera.button_pressed)
 	var more := card.find_child("OtherVoicesDisclosure", true, false) as Button
-	card._list.ensure_control_visible(more)
+	await process_frame
+	await process_frame
 	await _shot("voices")
+	assert(card._list.get_global_rect().encloses(card._previews.george.get_global_rect()), "favorite preview is on screen")
 	more.button_pressed = true
 	await process_frame
 	assert(card._previews.vera.is_visible_in_tree())
 	assert(card._previews.george.get_parent().get_parent().get_index() < more.get_index())
 	assert(card._previews.vera.get_parent().get_parent().get_index() > more.get_index())
+	await process_frame
+	await process_frame
+	await _shot("other-voices")
+	assert(card._list.get_global_rect().encloses(card._previews.azelma.get_global_rect()), "other previews are on screen")
 	card._list.ensure_control_visible(card._previews.vera)
 	peer.frames.clear()
 	card._previews.vera.pressed.emit()
@@ -347,9 +394,19 @@ func _preview_settings(session: SessionState) -> void:
 	assert(card._voice_controls.is_visible_in_tree())
 	root.push_input(shortcut)
 	root.push_input(shortcut)
-	assert(icon.visible and icon.text == "🔇 Spoken replies off")
+	assert(notice.visible and notice.text == "Spoken replies off")
 	machine.erase("speech")
 	session.mirror.changed.emit()
-	assert(not card._voice_controls.is_visible_in_tree() and not controls.feedback.speech_icon.visible)
+	assert(not card._voice_controls.is_visible_in_tree() and not notice.visible)
 	assert(not session.speech_shortcut(shortcut) and not session.comfort.enabled("speak_replies"))
+	roam.button_pressed = true
+	desk.button_pressed = true
+	assert(not card._bindings.talk.is_visible_in_tree() and not spoken.is_visible_in_tree())
+	assert(dictate.is_visible_in_tree(), "seated dictation can work without spoken replies")
+	var caps: Dictionary = session.mirror.agents.a.capabilities
+	caps.erase("dictate")
+	session.mirror.changed.emit()
+	assert(not dictate.is_visible_in_tree() and card._bindings.dismiss.is_visible_in_tree())
+	await process_frame
+	card._list.ensure_control_visible(card._bindings.dismiss)
 	await _shot("vanilla-settings")

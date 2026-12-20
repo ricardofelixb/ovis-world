@@ -50,6 +50,7 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | Office overview | Ctrl+Shift+Q opens. Arrows, WASD or HJKL move between desks. Tab / Shift+Tab cycles. Enter, Space or click visits a desk. PageUp / PageDown, `[` / `]`, 1–9, the wheel or a row click switches floors. Left past the first desk focuses the floor list, then Up / Down switches floors and Right or Enter returns to desks. Esc closes. |
 | Star your starting floor | F in the floor directory |
 | Hire an agent | E at a vacant desk |
+| Talk to an agent or helper | Aim and tap V to record, tap again to send, Esc to cancel |
 | Dismiss a lead agent | X, or the close button while seated |
 | Watch helpers | E on **+N** to cycle them, read-only |
 | Sit and type | Enter at a desk, Shift+Enter for a new line |
@@ -58,7 +59,9 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | Dictate | Hold Ctrl+Shift+Space, release, then press Enter yourself |
 | Back out | Escape |
 
-When your Ovis host offers speech, the agent at your desk can read a new final reply aloud. Press **Ctrl+Shift+S** or use **Settings → Voices** to toggle spoken replies. The shortcut briefly shows “Spoken replies on” or “Spoken replies off”. The speaker icon stays visible while speech is enabled and audible. Typing, pressing Esc, or leaving the desk stops the reply and restores your view. If Codex has no transcript, the game waits a couple of seconds to confirm the visible reply.
+Open **Settings → Controls** to see shortcuts for Roaming, Office and Desk. Select a button under Roaming to change a shortcut.
+
+When your Ovis host offers speech, the agent at your desk can read a new final reply aloud. Press **Ctrl+Shift+S** or use **Settings → Voices** to toggle spoken replies. The shortcut briefly confirms the change at the bottom of the screen. Turning off spoken replies leaves the microphone available. Typing, pressing Esc, or leaving the desk stops the reply and restores your view. If Codex has no transcript, the game waits a couple of seconds to confirm the visible reply.
 
 **Privacy:** Enabling spoken replies sends the full, unfiltered final answer to the connected Ovis host for speech. It can read private text aloud, even when the desk preview hides it.
 

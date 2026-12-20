@@ -15,13 +15,11 @@ var caption_space := 0.0:
 var _action := Label.new()
 var _key := Label.new()
 var _title := Label.new()
-var _secondary := Label.new()
 var _glass := UiTheme.box(Color("101922dc"), Color("ffe2ab66"), 0, 1, 0, Color("03090f55"))
 var _rim := UiTheme.box(Color("ad834c"), Color.TRANSPARENT, 0, 0, 0, Color("03090f9e"))
 var _face := UiTheme.box(Color("ffe7b6"), Color("fff6da"), 0, 0)
 var _unit := 1.0
 var _target := ""
-var _secondary_text := ""
 var _code := KEY_NONE
 var _progress := 1.0
 var _duration := 0.0
@@ -46,16 +44,6 @@ func _init() -> void:
 	_key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_key.resize_font_to_fit = true
 	_typeset(_title, "Title", UiTheme.IVORY, 0.32)
-	add_child(_secondary)
-	_secondary.name = "Secondary"
-	_secondary.hide()
-	_secondary.mouse_filter = MOUSE_FILTER_IGNORE
-	_secondary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_secondary.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	_secondary.max_lines_visible = 1
-	_secondary.add_theme_color_override("font_color", Color(0.75, 0.82, 0.81, 0.82))
-	_secondary.add_theme_constant_override("outline_size", 4)
-	_secondary.add_theme_color_override("font_outline_color", Color(0.02, 0.05, 0.08, 0.72))
 	_face.border_width_top = 1
 
 
@@ -79,32 +67,21 @@ func _ready() -> void:
 	_resize()
 
 
-func aim(roaming: bool, action: String, code: Key, still: bool, secondary := "") -> void:
+func aim(roaming: bool, action: String, code: Key, still: bool) -> void:
 	if not roaming:
 		if visible:
 			hide()
 			_action.hide()
-			_secondary.hide()
 			_target = ""
-			_secondary_text = ""
 			_progress = 1.0
 			set_process(false)
 		return
 	if not visible:
 		show()
-	var clean_secondary := "" if action.is_empty() else secondary
-	if _target == action and (action.is_empty() or _code == code) and _secondary_text == clean_secondary:
+	if _target == action and (action.is_empty() or _code == code):
 		if still and is_processing():
 			_set_progress(1.0)
 		return
-	if _target == action and (action.is_empty() or _code == code):
-		_secondary_text = clean_secondary
-		_update_secondary()
-		_layout()
-		_set_progress(_progress)
-		return
-
-	_secondary_text = clean_secondary
 	_transition(action, code, still)
 
 
@@ -113,7 +90,6 @@ func _transition(action: String, code: Key, still: bool) -> void:
 	_target = action
 	_code = code
 	_action.visible = not action.is_empty()
-	_update_secondary()
 	if not _action.visible:
 		_progress = 1.0
 		set_process(false)
@@ -125,11 +101,6 @@ func _transition(action: String, code: Key, still: bool) -> void:
 	_lift = 3.0 if changing else RISE
 	_duration = 0.12 if changing else 0.18
 	_set_progress(1.0 if still else 0.0)
-
-
-func _update_secondary() -> void:
-	_secondary.visible = _action.visible and not _secondary_text.is_empty()
-	_secondary.text = _secondary_text
 
 
 func _process(delta: float) -> void:
@@ -144,10 +115,6 @@ func _set_progress(value: float) -> void:
 		var offset := roundf((RETICLE_GAP + _lift * remaining) * _unit)
 		_action.position.y = -offset - _action.size.y if _above else offset
 		_action.modulate.a = 1.0 - 0.1 * _lift * remaining
-		if _secondary.visible:
-			var gap := roundf(5 * _unit)
-			_secondary.position.y = _action.position.y - _secondary.size.y - gap if _above else _action.position.y + _action.size.y + gap
-			_secondary.modulate.a = _action.modulate.a
 
 
 func _resize() -> void:
@@ -159,7 +126,6 @@ func _resize() -> void:
 	_rim.shadow_offset.y = roundf(1 * _unit)
 	_key.maximum_font_size = roundi(12 * _unit)
 	_title.add_theme_font_size_override("font_size", roundi(13 * _unit))
-	_secondary.add_theme_font_size_override("font_size", roundi(12 * _unit))
 	if _action.visible:
 		_layout()
 		_set_progress(_progress)
@@ -180,16 +146,7 @@ func _layout() -> void:
 	_key.size = Vector2(key_width, _action.size.y - 2 * pad - roundf(KEY_DEPTH * _unit))
 	_title.position = Vector2(inset, 0)
 	_title.size = Vector2(maxf(0, width - inset - pad), _action.size.y)
-	var extra_height := 0.0
-	if _secondary.visible:
-		var sfont := _secondary.get_theme_font("font")
-		var ssize := roundi(12 * _unit)
-		var sw := minf(limit, ceilf(sfont.get_string_size(_secondary.text, HORIZONTAL_ALIGNMENT_LEFT, -1, ssize).x) + 12 * _unit)
-		var sh := roundf(18 * _unit)
-		_secondary.size = Vector2(sw, sh)
-		_secondary.position.x = -roundf(sw * 0.5)
-		extra_height = sh + roundf(5 * _unit)
-	_above = view.y * 0.5 < caption_space + _action.size.y + extra_height + (RETICLE_GAP + RISE) * _unit + _glass.shadow_size
+	_above = view.y * 0.5 < caption_space + _action.size.y + (RETICLE_GAP + RISE) * _unit + _glass.shadow_size
 	_action.queue_redraw()
 
 
