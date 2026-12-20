@@ -33,7 +33,7 @@ func test_first_sentence_keeps_quiet_onset_and_pauses_across_packets() -> void:
 	var first := _packet(7, 0, pcm.slice(0, 140 * MS - 2))
 	speaker.chunk(first)
 	preview.chunk(first)
-	check(item.cursor == 0 and item.data.size() < 80 * MS, "bound pending preroll before final")
+	check(item.cursor == 0 and item.data.size() < 120 * MS, "bound pending preroll before final")
 	var next := _packet(7, 1, pcm.slice(140 * MS - 2, 140 * MS + 2))
 	speaker.chunk(next.slice(0, -1))
 	speaker.chunk(_packet(7, 2, pcm))
@@ -41,20 +41,24 @@ func test_first_sentence_keeps_quiet_onset_and_pauses_across_packets() -> void:
 	check(item.seq == 1, "odd, out-of-order and foreign PCM cannot decide the onset")
 	speaker.chunk(next)
 	preview.chunk(next)
-	check(item.data == pcm.slice(80 * MS, 140 * MS + 2), "retain 60 ms before the first quiet sample")
+	check(item.data == pcm.slice(40 * MS, 140 * MS + 2), "keep one mixer burst when the packet ends at onset")
 	var tail := _packet(7, 2, pcm.slice(140 * MS + 2))
 	speaker.chunk(tail)
 	preview.chunk(tail)
 	check(preview.data == pcm, "previews retain every sample")
-	check(item.data == pcm.slice(80 * MS) and item.cursor == 0, "caption and mouth start at the retained PCM")
+	check(item.data == pcm.slice(40 * MS) and item.cursor == 0, "caption and mouth start at the retained PCM")
 	frame.final = true
 	speaker.sentence(frame)
 	speaker.chunk(_packet(7, 3, pcm))
-	check(item.data == pcm.slice(80 * MS), "no late PCM after final")
+	check(item.data == pcm.slice(40 * MS), "no late PCM after final")
 	speaker.queue.pop_front() # Playback can drain before the next header arrives.
 	speaker.sentence({"sentence_id":8, "text":"Second.", "final":false})
 	speaker.chunk(_packet(8, 0, pcm))
 	check(speaker.queue[0].data == pcm, "later sentences retain their spacing")
+	speaker.sentence({"sentence_id":8, "text":"Second.", "final":true})
+	speaker.sentence({"sentence_id":9, "text":"Next reply.", "final":false})
+	speaker.chunk(_packet(9, 0, pcm))
+	check(speaker.queue[-1].data == pcm.slice(80 * MS), "a full packet needs only 60 ms before the quiet onset")
 	speaker.free()
 
 
@@ -75,7 +79,7 @@ func test_silent_lead_in_releases_on_final_or_either_limit() -> void:
 		speaker.chunk(_packet(2, 0, silence.slice(0, 160 * MS)))
 		speaker._process(0.01)
 		var item := speaker.queue[0]
-		check(item.cursor == 0 and item.data.size() == 60 * MS, "interrupt resets pending preroll")
+		check(item.cursor == 0 and item.data.size() == 100 * MS, "interrupt resets pending preroll")
 		match reason:
 			"final":
 				frame.final = true
