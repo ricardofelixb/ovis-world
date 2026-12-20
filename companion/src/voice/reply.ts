@@ -62,6 +62,8 @@ async function speak(host: OvisTransport, signal: AbortSignal, voice: SpeechVoic
   if (!seq || held.length) throw Error();
 }
 
+const normalizedPrompt = (text: string) => text.trim().replace(/\s+/gu, " ");
+
 function nextSentence(rest: string) {
   const boundary = /[.!?。！？]+[”'"’]*(?=\s|$)/u.exec(rest.slice(0, SPEECH_MAX_CHARS + 1));
   const end = boundary ? boundary.index + boundary[0].length : rest.length;
@@ -81,7 +83,8 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
   let sample: AbortController | undefined;
   type Read = Awaited<ReturnType<typeof verifiedPreview>>;
   // A standing listener follows one take, not the focused terminal.
-  let seat: { request: Extract<Request, { type: "speech.listen" }>; agent: AgentRecord; spoken?: string; standing?: true } | undefined;
+  let seat: { request: Extract<Request, { type: "speech.listen" }>; agent: AgentRecord; spoken?: string;
+    standing?: { prompt: string; submitted?: AgentRecord } } | undefined;
   let checkpoint: Read;
   function interrupt() {
     active?.abort();
@@ -98,10 +101,8 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       seat = undefined;
     }
   }
-  function start(clear = true) {
-    const kept = checkpoint;
+  function start() {
     interrupt();
-    if (!clear) checkpoint = kept;
     active = new AbortController();
     return AbortSignal.any([owner, active.signal]);
   }
@@ -146,11 +147,10 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       const previous = candidate;
       candidate = answer?.id;
       if (!answer || answer.id === base?.answer?.id || answer.id === seat.spoken) continue;
+      if (seat.standing && normalizedPrompt(answer.prompt ?? "") !== seat.standing.prompt) continue;
       if (visible && answer.id !== previous) continue;
-      const { request } = seat;
       seat.spoken = answer.id;
-      if (seat.standing) seat = undefined;
-      return play(request, answer.text, signal);
+      return play(seat.request, answer.text, signal);
     }
   }
   function sync(agent?: AgentRecord, grant?: string) {
@@ -163,15 +163,21 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     }
     if (!agent || grant !== request.input_id || agent.key !== request.agent_key || agent.previewStamp !== prior.previewStamp ||
         agent.terminalId !== prior.terminalId || agent.paneId !== prior.paneId || agent.workspaceId !== prior.workspaceId ||
+        agent.machineId !== prior.machineId || agent.agentKind !== prior.agentKind ||
         agent.target?.binding !== prior.target?.binding || agent.refusal || !agent.capabilities.speak || agent.freshness !== "live") return stop("reply");
     seat.agent = agent;
     if (agent.pendingPrompt || !["working", "idle", "done"].includes(agent.attention)) return interrupt();
     if (sample) return;
     if (standing) {
-      // Keep the pre-submit baseline. A fast reply can finish before any
-      // working status reaches the world.
-      if (agent.attention !== "working" && checkpoint && active && (prior.attention !== agent.attention ||
-          prior.finish?.id !== agent.finish?.id || prior.changedAt !== agent.changedAt)) void complete(checkpoint, start(false));
+      // Don't consume the baseline or play anything until the host confirms
+      // delivery. A fast reply can finish while the receipt is still in flight.
+      const submitted = standing.submitted;
+      if (submitted && agent.attention !== "working" && checkpoint &&
+          (submitted.attention !== agent.attention || submitted.finish?.id !== agent.finish?.id ||
+           submitted.changedAt !== agent.changedAt || submitted.previewRevision !== agent.previewRevision)) {
+        const base = checkpoint;
+        void complete(base, start());
+      }
     } else if (prior.attention !== "working" && agent.attention === "working") {
       // An early snapshot can identify a stale tail, but the agent often
       // changes during that read. Never wait for it to start completion.
@@ -196,13 +202,22 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     seat = { request, agent };
   }
   // Read the baseline before the submit so a fast reply can't become it.
-  function talk(request: Extract<Request, { type: "speech.listen" }>, agent: AgentRecord) {
-    if (!supported() || !agent.previewStamp || agent.refusal || agent.freshness !== "live" || !agent.capabilities.reply_final ||
-        !agent.capabilities.speak || (!agent.target && agent.agentKind !== "codex")) return stop("reply");
+  async function talk(request: Extract<Request, { type: "speech.listen" }>, agent: AgentRecord, text: string, deadline: AbortSignal) {
+    if (!supported() || !agent.capabilities.reply_final) return;
     stop("reply");
-    seat = { request, agent, standing: true };
-    const signal = start();
-    return read(agent, signal).then(result => { if (!signal.aborted) checkpoint = result; });
+    const standing: NonNullable<NonNullable<typeof seat>["standing"]> = { prompt: normalizedPrompt(text) };
+    const armed = seat = { request, agent, standing };
+    const signal = AbortSignal.any([start(), deadline]);
+    const base = await read(agent, signal);
+    if (seat !== armed) return;
+    if (!base || signal.aborted) return stop("reply");
+    checkpoint = base;
+    return (submitted?: AgentRecord) => {
+      if (seat !== armed) return;
+      if (!submitted || deadline.aborted) return stop("reply");
+      standing.submitted = submitted;
+      sync();
+    };
   }
   return { stop, interrupt, listen, sync, talk };
 }

@@ -118,7 +118,9 @@ function transcriptAnswer(page: ConversationResponse) {
   const from = last.parts.findLastIndex(p => p.kind !== "text" || p.failed ||
     (p.phase !== undefined && p.phase !== "final_answer")) + 1;
   const text = last.parts.slice(from).map(p => p.kind === "text" ? p.text : "").join("\n\n").trimEnd();
-  if (text) return { text, id: fingerprint([last.ts, text]) };
+  const user = page.turns.findLast(turn => turn.role === "user");
+  const prompt = user?.parts.map(part => part.kind === "text" ? part.text : "").join("\n");
+  if (text) return { text, id: fingerprint([last.ts, text]), prompt };
 }
 
 const worked = /^▸ Worked for (?:\d+h )?(?:\d+m )?\d+s(?: • .+)?$/;
@@ -153,7 +155,10 @@ function visibleAnswer(value: string) {
   }
   while (lines.at(-1) === "") lines.pop();
   const text = lines.join("\n");
-  if (text) return { text, id: fingerprint(text) };
+  const user = body.findLastIndex((line, index) => index <= start && /^›(?: |$)/.test(line));
+  const promptLines = user < 0 ? [] : [body[user]!.slice(2)];
+  for (let j = user + 1; user >= 0 && body[j]?.startsWith("  "); j++) promptLines.push(body[j]!.slice(2));
+  if (text) return { text, id: fingerprint(text), prompt: promptLines.join("\n") };
 }
 
 // Parse only the last complete Codex exchange above the composer. No
