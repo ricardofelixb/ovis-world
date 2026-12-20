@@ -18,6 +18,35 @@ func _grid(view: View, seq := 1) -> void:
 		"cursor":{"visible":true, "x":2, "y":116}})
 
 
+func test_image_layers_and_proportional_clipping_across_a_detached_footer() -> void:
+	var view := View.new()
+	_grid(view)
+	var crop := View.Crop.new()
+	view.layout(crop, Vector2i(80, 24), true)
+	check(crop.footer_rows == 6, "prompt starts detached")
+	var pixels := Image.create_empty(100, 120, false, Image.FORMAT_RGBA8)
+	view.receive_image(9, pixels)
+	var placements := [[9, 0, -2147483648, 1, -1, 4, 4, 10, 10, 80, 80],
+		[9, 1, -1, 2, 114, 1, 1, 0, 0, 100, 120], [9, 2, 1, 2, 2, 1, 1, 0, 0, 100, 120]]
+	view.receive({"type":"desk.terminal.rows", "seq":2, "rows":[], "images":placements})
+	var layers := view._image_layers
+	check(layers.size() == 3 and view._background.z_index < layers[0].z_index
+		and layers[0].z_index < layers[1].z_index and layers[1].z_index < view._lines[0].z_index
+		and view._lines[0].z_index < layers[2].z_index and view._pen.split, "paper, under, backgrounds + mid, ink, over")
+	crop.window = Rect2i(2, 1, 2, 10)
+	var images := Fullscreen.crop_images(view, crop)
+	check(images.size() == 3 and images[0].rect == Rect2(0, 0, 2, 2) and images[0].src == Rect2(30, 50, 40, 40),
+		"scroll and horizontal crop advance source pixels proportionally")
+	check(images[1].rect == Rect2(0, 4, 1, 1), "footer image moves with detached rows")
+	placements.append([9, 2, 2, 0, 54, 2, 4, 0, 0, 100, 120])
+	view.receive({"type":"desk.terminal.rows", "seq":3, "rows":[], "images":placements})
+	view.layout(crop, Vector2i(80, 24), true)
+	check(crop.footer_rows == 0, "never collapse a gap containing an image")
+	view.receive({"type":"desk.terminal.rows", "seq":4, "rows":[], "images":[]})
+	check(view._image_layers.is_empty() and not view._pen.split, "back to single-pass rows")
+	view.free()
+
+
 func test_screen_fonts_are_hinted_rasters_while_the_monitor_keeps_msdf() -> void:
 	var view := View.new()
 	_grid(view)
