@@ -94,6 +94,16 @@ test.each([
   expect(f.packets.length).toBe(f.requests.length);
 });
 
+test.each([["Blue.\n", ["Blue."]], ["Blue. \n\n", ["Blue."]], [" \n\t", []]])("never sends blank text for %j", async (text, sent) => {
+  await using f = await fixture("orbit");
+  f.listen();
+  await f.status("working");
+  f.page.turns = [{ role: "assistant", ts: "4", parts: [{ kind: "text", phase: "final_answer", text }] }];
+  await f.status("done");
+  expect(f.requests.map(r => r.text)).toEqual(sent);
+  expect(f.frames.filter(c => c.final).map(c => c.more)).toEqual(sent.map(() => false));
+});
+
 test.each(["failed", "raced", "different prompt"])("a %s working read cannot veto a new final or replay it", async why => {
   await using f = await fixture();
   f.listen();
