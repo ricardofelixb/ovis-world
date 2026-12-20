@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run repeated Meridian FPS benchmarks and compare before/after snapshots."""
+"""Run Meridian FPS benchmarks and compare before/after snapshots."""
 
 from __future__ import annotations
 
@@ -130,9 +130,15 @@ def format_tail_viewport(metrics: dict[str, Any]) -> str:
     return f"{cpu_str} / {gpu_str}"
 
 
+def table_heading(report: dict[str, Any]) -> str:
+    runs = report.get("runs")
+    label = "1 run" if runs == 1 else f"median of {runs} runs"
+    return f"Meridian {report.get('resolution')}, {report.get('frames')} frames/path, {label}:"
+
+
 def format_run_table(report: dict[str, Any]) -> str:
     lines = [
-        f"Meridian {report['resolution']}, {report['frames']} frames/path, median of {report['runs']} runs:",
+        table_heading(report),
         "",
         "| Preset | Path | 0.1% Low FPS | 1% Low FPS | Median FPS | p99.9 ms | p99 ms | p50 ms | Max ms | Viewport CPU / GPU ms (slowest 1%) |",
         "|---|---|---:|---:|---:|---:|---:|---:|---:|---|",
@@ -187,7 +193,7 @@ def format_compare(before: dict[str, Any], after: dict[str, Any]) -> str:
         lines.append("")
 
     lines.extend([
-        f"Meridian {after.get('resolution')}, {after.get('frames')} frames/path, median of {after.get('runs')} runs:",
+        table_heading(after),
         "",
         "| Preset | Path | 0.1% Low FPS | 1% Low FPS | Median FPS | p99.9 ms | p99 ms | p50 ms | Viewport CPU / GPU ms (after, slowest 1%) |",
         "|---|---|---|---|---|---|---|---|---|",
@@ -268,11 +274,11 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="Measure and compare Meridian FPS snapshots.")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    run_parser = subparsers.add_parser("run", help="Run repeated benchmarks and write a median snapshot.")
+    run_parser = subparsers.add_parser("run", help="Benchmark Meridian and save an FPS snapshot.")
     run_parser.add_argument("--presets", default="high,ultra", help="Comma-separated presets (default: high,ultra)")
     run_parser.add_argument("--res", default="2560x1440", help="Resolution (default: 2560x1440)")
     run_parser.add_argument("--frames", type=int, default=2000, help="Frames per path (default: 2000)")
-    run_parser.add_argument("--runs", type=int, default=3, help="Runs per preset to take median across (default: 3)")
+    run_parser.add_argument("--runs", type=int, default=1, help="Runs per preset, taking the median if repeated (default: 1)")
     run_parser.add_argument("--out", required=True, help="Output JSON snapshot path")
     run_parser.add_argument("--perf-bin", default="tools/perf.sh", help="Benchmark runner path (default: tools/perf.sh)")
     run_parser.set_defaults(func=cmd_run)
