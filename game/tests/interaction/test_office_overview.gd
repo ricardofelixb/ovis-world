@@ -123,6 +123,39 @@ func _desk_point(number: int) -> Vector2:
 	return controls.overview.camera.unproject_position(desk.to_global(Vector3(0, 0.78, 0)))
 
 
+func test_overview_selects_seat_then_waiting_then_first_occupied_in_reading_order() -> void:
+	_office()
+	var desks := controls.overview.desks
+	var binder := loader.binder
+	var waiting := binder.seating.location("a").y
+	var working := binder.seating.location("c").y
+	_sit("c")
+	root.push_input(_chord())
+	check(desks.hover == working, "the current seat wins over a waiting desk")
+	root.push_input(_key(KEY_ESCAPE))
+	controls._cancel()
+	root.push_input(_chord())
+	check(desks.hover == waiting, "roaming starts at Needs You, ahead of hireable desks")
+	var agents := session.mirror.agents.duplicate(true)
+	agents.a.attention = "working"
+	agents.a.needsYou = false
+	var extra: Dictionary = agents.c
+	agents.d = extra.merged({"key":"d", "paneId":"p4", "workspaceId":"w3"}, true)
+	session.mirror.apply({"type":"world.snapshot", "rev":2, "agents":agents, "machines":session.mirror.machines})
+	check(desks.hover == waiting, "roster edits preserve a still-clickable selection")
+	root.push_input(_key(KEY_ESCAPE))
+	root.push_input(_chord())
+	check(desks.hover == binder.seating.location("d").y, "studio comes before the reading room visually")
+	agents.erase("d")
+	session.mirror.apply({"type":"world.snapshot", "rev":3, "agents":agents, "machines":session.mirror.machines})
+	check(desks.hover == waiting, "a departed agent's newly vacant desk is not silently selected for hire")
+	agents.erase("a")
+	agents.erase("c")
+	session.mirror.apply({"type":"world.snapshot", "rev":4, "agents":agents, "machines":session.mirror.machines})
+	check(desks.hover == 10, "first hireable desk is the back left gallery desk")
+	_teardown()
+
+
 func test_cutaway_restores_the_shell_lights_and_original_environment() -> void:
 	_office()
 	var room := loader.world
