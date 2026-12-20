@@ -47,7 +47,7 @@ func test_only_the_close_folio_uses_reading_resolution_and_reflections() -> void
 	for desk in desks:
 		var glass := (desk.get_node("monitor_surface") as MeshInstance3D).material_override as ShaderMaterial
 		var card := desk.get_node("Terminal") as SubViewport
-		check(glass.get_shader_parameter("card") == card.get_texture(), "Local idle card")
+		check(is_same(glass.get_shader_parameter("card"), card.get_texture()), "Local idle card")
 		check(not materials.has(glass), "Local idle glass")
 		materials[glass] = desk
 		check(card.size_2d_override == Vector2i(1920, 1080) and card.size_2d_override_stretch, "Keep the logical canvas")

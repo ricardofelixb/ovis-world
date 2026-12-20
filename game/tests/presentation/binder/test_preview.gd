@@ -3,6 +3,7 @@ extends "res://tests/case.gd"
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const SessionState = preload("res://core/session.gd")
 const Meridian = preload("res://worlds/meridian/meridian.tscn")
+const Idle = preload("res://worlds/meridian/desk/idle_screen.gd")
 const MACHINE := {"state":"connected", "freshness":"live", "drive":true}
 
 
@@ -75,8 +76,8 @@ func test_nearby_visible_leads_show_their_own_update_and_command() -> void:
 	check(reads.any(func(f: Dictionary) -> bool: return f.agent_key == "conv:pc:0"), "the desk in front is read")
 	check(not reads.any(func(f: Dictionary) -> bool: return f.agent_key == "helper"), "helpers are never read")
 	for f: Dictionary in reads:
-		check(f.keys().size() == 4 and f.v == 1 and str(f.id) != "", "read carries only a request ID and the lead key")
-	var screen = binder.stations[binder.seating.location("conv:pc:0").y - 1].screen
+		check(f.keys().size() == 4 and str(f.get("v")) == "1" and not str(f.get("id", "")).is_empty(), "read carries only a request ID and the lead key")
+	var screen: Idle = binder.stations[binder.seating.location("conv:pc:0").y - 1].screen
 	check(screen.text == "Plan step 0" and screen.command == "", "plan fallback before the first update")
 	var request: Dictionary = reads.filter(func(f: Dictionary) -> bool: return f.agent_key == "conv:pc:0")[0]
 	_reply(session, request, "Wiring the desk preview\u001b[31m into the binder", "git diff")
@@ -84,7 +85,7 @@ func test_nearby_visible_leads_show_their_own_update_and_command() -> void:
 	for other: Dictionary in reads:
 		if other != request:
 			_reply(session, other, "Other desk update")
-			var place := binder.seating.location(other.agent_key)
+			var place := binder.seating.location(str(other.agent_key))
 			check(binder.stations[place.y - 1].screen.text == "Other desk update", "a second nearby desk gets its own update")
 	check(screen.text == "Wiring the desk preview into the binder", "one desk's reply never paints another")
 
@@ -100,8 +101,8 @@ func test_nearby_visible_leads_show_their_own_update_and_command() -> void:
 	camera.look_at(Vector3.ZERO, Vector3.FORWARD)
 	binder._poll_previews(20_000)
 	check(_reads(peer).is_empty(), "distant overview camera reads nothing")
-	parts[3].free()
-	session.free()
+	var room: Node = parts[3]
+	room.free() # Also frees the session added to it.
 
 
 func test_late_or_stale_updates_are_discarded_on_identity_and_turn_changes() -> void:
@@ -113,7 +114,7 @@ func test_late_or_stale_updates_are_discarded_on_identity_and_turn_changes() -> 
 	var agents: Dictionary = parts[5]
 	var key := "conv:pc:0"
 	_stand_at(camera, binder.desk_for_agent(key))
-	var screen = binder.stations[binder.seating.location(key).y - 1].screen
+	var screen: Idle = binder.stations[binder.seating.location(key).y - 1].screen
 	var snapshot := {"type":"world.snapshot", "rev":2, "agents":agents, "machines":{"pc":MACHINE}}
 	for change: String in ["turn", "terminal", "away", "reconnect", "late"]:
 		peer.frames.clear()
@@ -162,8 +163,8 @@ func test_late_or_stale_updates_are_discarded_on_identity_and_turn_changes() -> 
 	session.link.state = SessionState.Link.State.RECONNECTING
 	binder._poll_previews(990_000)
 	check(_reads(peer).is_empty(), "no reads without a live link")
-	parts[3].free()
-	session.free()
+	var room: Node = parts[3]
+	room.free() # Also frees the session added to it.
 
 
 func test_seated_desk_is_not_previewed() -> void:
@@ -180,5 +181,5 @@ func test_seated_desk_is_not_previewed() -> void:
 	check(not _reads(peer).any(func(f: Dictionary) -> bool: return f.agent_key == key), "the live terminal needs no preview")
 	check(not peer.frames.any(func(f: Dictionary) -> bool: return f.get("type") in ["seen.share", "terminal.attach"]),
 		"previews never attach or mark finishes seen")
-	parts[3].free()
-	session.free()
+	var room: Node = parts[3]
+	room.free() # Also frees the session added to it.
