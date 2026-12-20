@@ -219,6 +219,46 @@ func test_finish_cannot_reuse_monitor_history_or_a_replaced_occupant() -> void:
 	room.free()
 
 
+func test_unresolved_finish_refreshes_on_later_revision_without_altering_toast() -> void:
+	var parts := _setup()
+	var session: SessionState = parts[0]
+	var peer: Peer = parts[1]
+	var binder: Binder = parts[2]
+	var room: Node = parts[3]
+	var notice := _notice(session, binder)
+	var a := "conv:pc:0"
+	_snapshot(peer, {a:_lead(0).merged({"previewRevision":1}, true)})
+	binder._poll_previews(10000)
+	_reply(peer, _reads(peer)[0], "Working...", "", "a")
+	_patch(peer, a, {"attention":"done", "finish":{"epoch":"first", "id":1}, "previewRevision":2})
+	binder._poll_previews(10250)
+	var first := _reads(peer)
+	check(first.size() == 1, "finish dispatches initial read")
+	# A revision bump while the initial finish read is still in flight does not cancel it and queues a follow-up if commentary returns.
+	_patch(peer, a, {"previewRevision":3})
+	_reply(peer, first[0], "Still running...", "git diff", "a")
+	var card := notice.get_node("Card") as Control
+	var reply := card.get_node_or_null("Reply") as Label
+	check(binder.stations[0].screen.text == "Still running...", "initial non-final commentary lands on desk")
+	binder._poll_previews(11250)
+	var second := _reads(peer)
+	check(second.size() == 1 and str(second[0].agent_key) == a, "in-flight revision queues follow-up after non-final commentary")
+	_reply(peer, second[0], "Still wrapping up...", "git diff", "a")
+	check(card.visible and card.size.y == 102 and not reply.visible, "fallback toast presented without reply once queue drains")
+	# Once the non-final toast is presented, a later revision queues a refresh without altering the toast.
+	_patch(peer, a, {"previewRevision":4})
+	binder._poll_previews(12250)
+	var refresh := _reads(peer)
+	check(refresh.size() == 1 and str(refresh[0].agent_key) == a, "revision change on unresolved finish queues a refresh")
+	_reply(peer, refresh[0], "Late final reply", "", "a", true)
+	check(card.visible and card.size.y == 102 and not reply.visible and binder.stations[0].screen.text == "Late final reply",
+		"late final reply updates the desk without altering the already-presented toast")
+	_patch(peer, a, {"previewRevision":5})
+	binder._poll_previews(13250)
+	check(_reads(peer).is_empty(), "revision changes stop re-queuing once the finish reply is final")
+	room.free()
+
+
 func test_timeout_keeps_other_unread_items_and_late_results_cannot_fill_or_restart() -> void:
 	var parts := _setup()
 	var peer: Peer = parts[1]

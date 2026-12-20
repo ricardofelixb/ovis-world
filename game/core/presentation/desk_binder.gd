@@ -502,8 +502,9 @@ func _check_preview(key: String, lead: Dictionary, seated: bool) -> void:
 		preview.action = ""
 		_queued[key] = true
 	elif preview.meta != meta:
+		var revision_changed: bool = preview.meta.is_empty() or preview.meta[0] != meta[0]
 		preview.meta = meta
-		if lead.get("attention") != "done":
+		if lead.get("attention") != "done" or (not preview.final and revision_changed):
 			_queued[key] = true
 
 
@@ -605,6 +606,8 @@ func _preview(frame: Dictionary) -> void:
 		preview.reply = reply
 	preview.conversation = conversation
 	preview.final = frame.get("final") == true and not reply.is_empty() and not preview.finish.is_empty()
+	if preview.final:
+		_queued.erase(key)
 	preview.action = Idle.clean_action(frame.get("command"))
 	preview_changed.emit(key)
 	for station in stations:

@@ -181,7 +181,7 @@ test("live terminal repaints and metadata ticks do not drop native transcript pr
 });
 
 test("prose keeps coding replies, inline markdown links, Done openings, and >8 KB answers while filtering secrets and raw paths", async () => {
-  const longBody = `Done. Fixed [preview.ts](file:///private/repo/preview.ts) for @ovis/sdk (3/4 checks, timeout=5000) and reduced token usage.\n\n${"Detail line.\n".repeat(900)}`;
+  const longBody = `Done. Fixed [preview.ts](file:///private/repo/preview.ts) for @ovis/sdk (3/4 checks, timeout=5000) and reduced latency.\n\n${"Detail line.\n".repeat(900)}`;
   const f = await fixture(() => ({
     source: "codex-transcript",
     turns: [prompt, assistant({ kind: "text", phase: "final_answer", text: longBody })],
@@ -190,7 +190,7 @@ test("prose keeps coding replies, inline markdown links, Done openings, and >8 K
     await f.ask("a");
     expect(f.frames).toEqual([{
       type: "desk.preview", id: "a", agent_key: "conv:local:a",
-      text: "Done. Fixed preview.ts for @ovis/sdk (3/4 checks, timeout=5000) and reduced token usage.",
+      text: "Done. Fixed preview.ts for @ovis/sdk (3/4 checks, timeout=5000) and reduced latency.",
       command: "",
     }]);
     expect(JSON.stringify(f.frames)).not.toContain("private");
@@ -200,14 +200,20 @@ test("prose keeps coding replies, inline markdown links, Done openings, and >8 K
 test.each([
   "Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig",
   "token: supersecretvalue12345",
+  "The token is example-value-for-review-only.",
+  "The cookie is session-abc.",
   "The verification code in the email is 915207.",
   "Your one-time login code is 482910.",
   "Your passcode is 4321.",
+  "Your PIN is 4321.",
   "Saved to /home/ricardo/private/file.txt",
   "Saved to `/home/alex/private/config.json`.",
+  "Updated /資料/config.json.",
+  "Updated `/資料/config.json`.",
   "Opened `/work`.",
   "Read `/shared drive/payroll.csv`.",
   "Copy `\\\\fileserver\\share\\payroll.csv`.",
+  "Copy `\\\\сервер\\share\\file.txt`.",
   "Opened ~/private/notes.md",
   "Opened `~/private/notes.md`.",
   "Check C:\\Users\\private\\secret.txt",
@@ -380,4 +386,19 @@ test("a Finished request replaces an in-flight working read instead of being dro
     await Promise.all([workingRead, doneRead]);
     expect(frames).toMatchObject([{ type: "desk.preview", id: "done-1", agent_key: "conv:local:a", text: "All done.", final: true }]);
   } finally { owner.abort(); await host.close(); }
+});
+
+test("queues the next preload batch instead of dropping it when slow remote reads are still in flight", async () => {
+  const f = await fixture(async pane => {
+    await Bun.sleep(1200);
+    return page(text(`Slow reply ${pane}`));
+  });
+  try {
+    const batch1 = Promise.all([f.ask("a"), f.ask("b"), f.ask("c"), f.ask("d")]);
+    await Bun.sleep(1000);
+    const batch2 = f.ask("e");
+    await Promise.all([batch1, batch2]);
+    expect(f.frames).toHaveLength(5);
+    expect(f.frames).toContainEqual({ type: "desk.preview", id: "e", agent_key: "conv:local:e", text: "Slow reply e", command: "" });
+  } finally { await f.close(); }
 });

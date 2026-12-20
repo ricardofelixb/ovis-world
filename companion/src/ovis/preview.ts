@@ -20,8 +20,8 @@ const blockMark = /^\s*(?:#{1,6} |[-*+] |\d+[.)] |> )/u;
 const inlineLink = /!?\[([^\]\n]{0,200})\]\(([^()\s]{1,2000})(?:\s+"[^"\n]{0,200}")?\)/gu;
 const linkTarget = /[/.#:]/u;
 const standaloneLink = /^(?:[-*] )?(?:(?:https?|file):\/\/\S+|\[[^\]]+\]\((?:(?:https?|file):\/\/|\/)[^)]*\))$/;
-const rawPath = /(?:^|[\s([{'"`=:,*])(?:~[\\/]|\\\\[A-Za-z0-9._-]+|[A-Za-z]:[\\/]|\/[A-Za-z0-9._-])/;
-const secretKeyword = /\b(?:password|passwd|passphrase|passcode|secret|credential|authorization|bearer|api[ _-]?key|private[ _-]?key|access[ _-]?key|auth[ _-]?token|access[ _-]?token|refresh[ _-]?token|device[ _-]?token|session[ _-]?cookie|t?otp|mnemonic|one[ -]?time(?:[ _-]+\w+){0,2}[ _-]+code|(?:verification|login|sign[ -]?in|security|auth(?:entication)?|confirmation|2fa|mfa|pin|backup|recovery|reset|access|device|pairing)[ _-]+code)\b|\b(?:token|cookie|pin)\s*[:=]\s*\S/i;
+const rawPath = /(?:^|[\s([{'"`=:,*])(?:~[\\/]|\\\\[^\s\\]|[A-Za-z]:[\\/]|\/[^\s/])/u;
+const secretKeyword = /password|passwd|passphrase|passcode|secret|credential|token|authorization|bearer|cookie|api[ _-]?key|private[ _-]?key|access[ _-]?key|\bt?otp\b|mnemonic|\bone[ -]?time(?:[ _-]+\w+){0,2}[ _-]+code\b|\b(?:verification|login|sign[ -]?in|security|auth(?:entication)?|confirmation|2fa|mfa|pin|backup|recovery|reset|access|device|pairing)[ _-]+code\b|\bpin\s*(?:[:=]|is\b)\s*\S/i;
 const secretLiteral = /\b(?:sk-|gh[pousr]_|github_pat_|glpat-|npm_|pypi-|AKIA|xox[baprs]-|eyJ)|-----BEGIN\b|\b[0-9a-f]{32,}\b/i;
 
 // Check the entire opening paragraph before clipping so a credential
@@ -327,7 +327,8 @@ function valid(count: string | undefined) {
 
 const MAX_PREVIEW_CONCURRENCY = 4;
 const MAX_URGENT_CONCURRENCY = 6;
-const BURST_WINDOW_MS = 1000;
+const MAX_PREVIEW_QUEUE = 12;
+const BURST_WINDOW_MS = 500;
 const FINISH_RETRY_DELAYS = [120, 280, 500] as const;
 const FINISH_SETTLE_BUDGET_MS = 1400;
 const ETAG_CACHE_MAX = 128;
@@ -356,15 +357,53 @@ function samePreviewAgent(current: AgentRecord | undefined, agent: AgentRecord) 
 
 export function deskPreviews(config: HttpTransportOptions, send: Send, owner: AbortSignal, world: () => WorldModel): DeskPreviewHandle {
   const client = createOvisClient({ ...config, fapMode: "read" });
-  owner.addEventListener("abort", () => {
-    cache.clear();
-    waiters.clear();
-    void client.close();
-  }, { once: true });
+  interface QueuedSlot {
+    agentKey: string;
+    urgent: boolean;
+    controller: AbortController;
+    resolve: (granted: boolean) => void;
+  }
   const pending = new Map<string, AbortController>();
+  const queued = new Map<string, QueuedSlot>();
+  const waitQueue: QueuedSlot[] = [];
   const starts: number[] = [];
   const cache = new Map<string, CachedConversation>();
   const waiters = new Map<string, () => void>();
+
+  function releaseQueue(slot: QueuedSlot, granted: boolean) {
+    const idx = waitQueue.indexOf(slot);
+    if (idx >= 0) waitQueue.splice(idx, 1);
+    if (queued.get(slot.agentKey) === slot) queued.delete(slot.agentKey);
+    slot.resolve(granted);
+  }
+
+  function pump() {
+    while (waitQueue.length) {
+      const next = waitQueue[0]!;
+      const limit = next.urgent ? MAX_URGENT_CONCURRENCY : MAX_PREVIEW_CONCURRENCY;
+      if (pending.size >= limit) break;
+      waitQueue.shift();
+      if (queued.get(next.agentKey) === next) queued.delete(next.agentKey);
+      if (owner.aborted || next.controller.signal.aborted) {
+        next.resolve(false);
+        continue;
+      }
+      pending.set(next.agentKey, next.controller);
+      next.resolve(true);
+    }
+  }
+
+  owner.addEventListener("abort", () => {
+    cache.clear();
+    waiters.clear();
+    while (waitQueue.length) {
+      const slot = waitQueue.shift()!;
+      slot.controller.abort();
+      slot.resolve(false);
+    }
+    queued.clear();
+    void client.close();
+  }, { once: true });
 
   function remember(key: string, entry: CachedConversation) {
     cache.delete(key);
@@ -393,23 +432,40 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
         !agent.capabilities.reply_final) return;
     const urgent = agent.attention === "done" && !agent.finishSeen;
     const existing = pending.get(agent_key);
+    const waiting = queued.get(agent_key);
     if (existing) {
       if (!urgent) return;
       existing.abort();
-    } else if (urgent) {
-      if (pending.size >= MAX_URGENT_CONCURRENCY) return;
-    } else {
-      if (pending.size >= MAX_PREVIEW_CONCURRENCY) return;
+    }
+    if (waiting) {
+      if (!urgent) return;
+      waiting.controller.abort();
+      releaseQueue(waiting, false);
+    }
+    if (!urgent) {
       const now = performance.now();
       while (starts.length && starts[0]! <= now - BURST_WINDOW_MS) starts.shift();
       if (starts.length >= MAX_PREVIEW_CONCURRENCY) return;
+      if (pending.size >= MAX_PREVIEW_CONCURRENCY && waitQueue.length >= MAX_PREVIEW_QUEUE) return;
       starts.push(now);
     }
     const controller = new AbortController();
-    pending.set(agent_key, controller);
+    const limit = urgent ? MAX_URGENT_CONCURRENCY : MAX_PREVIEW_CONCURRENCY;
+    if (!existing && pending.size >= limit) {
+      const granted = await new Promise<boolean>(resolve => {
+        const slot: QueuedSlot = { agentKey: agent_key, urgent, controller, resolve };
+        queued.set(agent_key, slot);
+        if (urgent) waitQueue.unshift(slot);
+        else waitQueue.push(slot);
+      });
+      if (!granted) return;
+    } else {
+      pending.set(agent_key, controller);
+    }
     const startedAt = performance.now();
     const signal = AbortSignal.any([owner, controller.signal, AbortSignal.timeout(1800)]);
     try {
+      if (owner.aborted || controller.signal.aborted || !samePreviewAgent(world().agents[agent_key], agent)) return;
       let result = await verifiedPreview(client, world, agent, signal, "desk", false, cache, remember);
       if (result && urgent && !result.preview?.final && result.flushing) {
         const settleDeadline = startedAt + FINISH_SETTLE_BUDGET_MS;
@@ -437,6 +493,7 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
         pending.delete(agent_key);
         waiters.delete(agent_key);
       }
+      pump();
     }
   };
   return Object.assign(request, {
