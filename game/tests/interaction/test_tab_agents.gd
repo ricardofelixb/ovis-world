@@ -311,6 +311,49 @@ func test_focus_builds_at_high_refresh_and_holds_through_standing_up() -> void:
 	_unmount()
 
 
+func _navigation_map() -> RID:
+	var walk := controls.walk
+	# As in test_layout, flush only an isolated map for the synchronous runner.
+	var map := NavigationServer3D.map_create()
+	NavigationServer3D.map_set_use_async_iterations(map, false)
+	NavigationServer3D.region_set_use_async_iterations(walk.get_rid(), false)
+	walk.set_navigation_map(map)
+	NavigationServer3D.map_force_update(map)
+	return map
+
+
+func test_focus_matches_the_seat_ease_unless_already_retreating() -> void:
+	var eye := _focus_office()
+	var map := _navigation_map()
+	var walk := controls.walk
+	var desk := loader.binder.stations[0].desk
+	walk.body.global_position = desk.to_global(Vector3(0, 0, 1.5))
+	eye.look_at(desk.to_global(Vector3.UP))
+	controls.advance(1.0)
+	var lens := eye.attributes as CameraAttributesPractical
+	for retreat: bool in [false, true]:
+		walk.sit(desk.get_node("focus_camera") as Camera3D, loader.binder.stations[0].key)
+		controls.advance(walk.SIT_SECONDS / 2)
+		check(absf(lens.dof_blur_amount - 0.0485) < 0.001, "halfway to reading strength at mid-sit")
+		controls.advance(walk.SIT_SECONDS / 2)
+		walk.leave()
+		if retreat:
+			Input.action_press("back")
+			var previous := lens.dof_blur_amount
+			for frame in 36:
+				controls.advance(1.0 / 60)
+				check(lens.dof_blur_amount <= previous, "backing away never strengthens focus")
+				previous = lens.dof_blur_amount
+			Input.action_release("back")
+			check(not eye.attributes, "clear by the time the camera stands")
+		else:
+			controls.advance(walk.SIT_SECONDS / 2)
+			check(absf(lens.dof_blur_amount - 0.0485) < 0.001, "stationary rise matches the camera")
+			controls.advance(walk.SIT_SECONDS / 2)
+	_unmount()
+	NavigationServer3D.free_rid(map)
+
+
 func test_fixed_view_walk_by_stays_clear_but_approaching_focuses() -> void:
 	_mount({"a": {"key": "a", "label": "Atlas", "machineId": "m1", "attention": "working"}})
 	var preset := session.graphics.preset
@@ -318,12 +361,7 @@ func test_fixed_view_walk_by_stays_clear_but_approaching_focuses() -> void:
 	session.reduced_motion = false
 	var walk := controls.walk
 	var desk := loader.binder.desk_for_agent("a")
-	# As in test_layout, flush only an isolated map for the synchronous runner.
-	var map := NavigationServer3D.map_create()
-	NavigationServer3D.map_set_use_async_iterations(map, false)
-	NavigationServer3D.region_set_use_async_iterations(walk.get_rid(), false)
-	walk.set_navigation_map(map)
-	NavigationServer3D.map_force_update(map)
+	var map := _navigation_map()
 	for action: String in ["right", "back", "forward+right", "forward+left", "forward"]:
 		walk.stop()
 		walk.eye.global_rotation = Vector3(0, PI, 0)
