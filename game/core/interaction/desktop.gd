@@ -255,7 +255,7 @@ func _overview_desk(number: int) -> void:
 		_fade_to(vacancy)
 	if _fade.visible:
 		overview.dive(number)
-	else:
+	elif overview.visible:
 		# Already seated here, or the destination is no longer live.
 		overview.return_to_eye()
 
@@ -777,21 +777,20 @@ func _handle(event: InputEvent) -> bool:
 			if settings:
 				_card.show()
 		return true
-	# A grant may already be live while the destination is still obscured.
-	if _fade.visible and not (back or settings):
-		return true
-	# The overview owns every event so nothing reaches the seated terminal.
-	if overview.visible and _fade.visible:
-		_cancel()
-		_close_overview(settings)
-		if settings:
-			_card.show()
-		return true
+	# Keep ownership through both flights, including the cancellable part
+	# of a desk dive. No motion, click or chord reaches a seated terminal.
 	if overview.visible:
 		if settings:
 			_card.show()
+		elif _fade.visible:
+			if back or event.is_action_pressed("overview_menu", false, true):
+				_cancel()
+				_close_overview(false)
 		else:
 			overview.handle(event)
+		return true
+	# A grant may already be live while the destination is still obscured.
+	if _fade.visible and not (back or settings):
 		return true
 	if picker.handle(event):
 		return true

@@ -1,5 +1,6 @@
 extends RefCounted
 
+const Atmosphere = preload("atmosphere.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 # Studio batches by material, not height: Lamps includes the pendant bars,
 # GalleryWalnut the full-height ribs, and Panorama even the oculus glazing.
@@ -8,7 +9,8 @@ const SHELL := ["Coffers", "Beams", "Reveals", "Oculus", "Armillary", "Lamps",
 	"Panorama", "Pause", "GalleryLow", "GalleryDrawn", "GalleryWalnut", "GalleryPale"]
 const ROOMS := ["Reading room", "Studio", "Gallery"]
 var _binder: Binder
-var _shell: Array[GeometryInstance3D] = []
+var _sky: Atmosphere
+var _shell: Dictionary[GeometryInstance3D, float] = {}
 var _halos: Array[MeshInstance3D] = []
 var _lights: Array[Light3D] = []
 var _view: Environment
@@ -18,6 +20,7 @@ var _amount := 0.0
 func _init(binder: Binder) -> void:
 	_binder = binder
 	var world := binder.get_parent() as Node3D
+	_sky = world.get_node("Atmosphere") as Atmosphere
 	binder.changed.connect(_show_helpers)
 	_show_helpers()
 	# Atmosphere owns the live sky and the day/night cycle. Never edit it.
@@ -41,7 +44,8 @@ func _init(binder: Binder) -> void:
 
 func _collect(node: Node) -> void:
 	if node is GeometryInstance3D and (node as GeometryInstance3D).visible:
-		_shell.append(node)
+		var mesh := node as GeometryInstance3D
+		_shell[mesh] = mesh.transparency
 	for child in node.get_children():
 		_collect(child)
 
@@ -57,16 +61,18 @@ func reveal(camera: Camera3D, amount: float) -> void:
 	if amount == _amount:
 		return
 	_amount = amount
-	camera.environment = _view if amount >= 0.5 else null
+	if is_instance_valid(_sky):
+		_sky.cutaway(amount)
+	camera.environment = _view if amount >= 0.9 else null
 	for light in _lights:
 		if is_instance_valid(light):
 			light.distance_fade_enabled = amount < 0.5
 	for halo in _halos:
 		if is_instance_valid(halo):
 			halo.transparency = amount
-	for mesh in _shell:
+	for mesh: GeometryInstance3D in _shell:
 		if is_instance_valid(mesh):
-			mesh.transparency = amount
+			mesh.transparency = lerpf(_shell[mesh], 1.0, amount)
 			mesh.visible = amount < 1.0
 
 
