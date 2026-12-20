@@ -75,6 +75,12 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
     expect(validate({ ...dismissResult, ...invalid })).toBeFalse();
   }
   for (const type of ["desk.terminal.grid", "desk.terminal.rows"]) {
+    const image = [42, 1, -1, 0.5, -0.25, 2, 1, 0, 0, 20, 20];
+    expect(validate({ ...frame(type), images: [image] })).toBeTrue();
+    expect(validate({ ...frame(type), images: [] })).toBeTrue();
+    for (const invalid of [image.slice(1), image.with(0, 2 ** 32), image.with(1, 3), image.with(5, 0), image.with(9, -1)]) {
+      expect(validate({ ...frame(type), images: [invalid] })).toBeFalse();
+    }
     const defaults = { fg: 0, bg: 0xffffff, cursor: 0x303446 };
     expect(validate({ ...frame(type), defaults })).toBeTrue();
     expect(validate({ ...frame(type), mouse: true, alternate: true })).toBeTrue();
