@@ -26,6 +26,8 @@ var _elapsed := 0.0
 var _duration := EASE_SECONDS
 var _seated := false
 var _fading := false
+var _paused := false
+var _view: Transform3D
 
 
 func setup(eye: Camera3D, room: WorldEnvironment) -> void:
@@ -45,6 +47,7 @@ func clear() -> void:
 	_from = 0.0
 	_elapsed = 0.0
 	_fading = false
+	_paused = false
 	_focused = null
 	_seated = false
 	_candidate = null
@@ -74,13 +77,30 @@ func across_desk(pointer: Pointer, ray: Vector3, hit: Target) -> Target:
 func sync_camera() -> bool:
 	if not _eye or not _eye.current or (_eye.attributes and _eye.attributes != _lens):
 		return false
+	if _paused and not _view.is_equal_approx(_eye.global_transform):
+		clear()
 	# Camera overrides replace exposure too, even during dwell and travel.
 	_lens.exposure_multiplier = _room.exposure_multiplier
 	return true
 
 
+func pause(delta: float) -> void:
+	_candidate = null
+	if not _focused:
+		return
+	var opening := not _paused
+	if opening:
+		_paused = true
+		_view = _eye.global_transform
+	_blend(delta, 0.0, opening, 0.12)
+
+
 func advance(delta: float, target: Target, seated: bool) -> void:
 	var desk := target.desk if target else null
+	if _paused and desk != _focused.desk:
+		clear()
+	var resuming := _paused
+	_paused = false
 	var goal := 0.0
 	if desk:
 		var distance := _eye.global_position.distance_to(desk.to_global(Vector3(0, 1.1, 0)))
@@ -121,7 +141,8 @@ func advance(delta: float, target: Target, seated: bool) -> void:
 	_lens.dof_blur_far_distance = depth
 	var changing_seat := seated != _seated
 	_seated = seated
-	_blend(delta, goal, not same or changing_seat, Walk.SIT_SECONDS if changing_seat else EASE_SECONDS)
+	var duration := Walk.SIT_SECONDS if changing_seat else EASE_SECONDS
+	_blend(delta, goal, not same or changing_seat, 0.18 if resuming else duration)
 
 
 func _blend(delta: float, goal: float, restart := false, duration := EASE_SECONDS) -> void:
@@ -133,7 +154,11 @@ func _blend(delta: float, goal: float, restart := false, duration := EASE_SECOND
 	_elapsed += delta
 	var amount := lerpf(_from, goal, smoothstep(0, _duration, _elapsed))
 	if _fading and amount < MIN_AMOUNT:
-		clear()
+		if _paused:
+			_lens.dof_blur_amount = 0.0
+			_eye.attributes = null
+		else:
+			clear()
 		return
 	_lens.dof_blur_amount = amount
 	if _eye.attributes != _lens:

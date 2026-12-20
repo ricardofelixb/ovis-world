@@ -325,6 +325,7 @@ func _travel(number: int) -> void:
 	_drag = false
 	_ride.start(_binder, number, _session.reduced_motion)
 	if _ride.visible:
+		_desk_focus.clear()
 		feedback.caption("[Lift doors sliding]")
 
 
@@ -504,7 +505,7 @@ func advance(delta: float) -> void:
 		_sync_cursor()
 		return
 	if not _live_view():
-		_desk_focus.clear()
+		_update_focus(delta, null)
 		indicator.refresh(false)
 		return
 	if walk.seated:
@@ -749,9 +750,12 @@ func _on_dismissed(agent_key: String) -> void:
 		walk.stop()
 
 
+func _world_view() -> bool:
+	return _session.has_input_focus and lift.done and not _ride.visible and not _card.visible and not overview.visible
+
+
 func _live_view() -> bool:
-	return _session.has_input_focus and lift.done and not _ride.visible and not _card.visible \
-		and not hire.visible and not dismiss.visible and not picker.visible and not palette.visible and not overview.visible
+	return _world_view() and not hire.visible and not dismiss.visible and not picker.visible and not palette.visible
 
 
 func _roaming() -> bool:
@@ -759,8 +763,11 @@ func _roaming() -> bool:
 
 
 func _update_focus(delta: float, target: Target, covered := false) -> void:
-	if _session.graphics.preset != "ultra" or _session.reduced_motion or not _live_view() or not _desk_focus.sync_camera():
+	if _session.graphics.preset != "ultra" or _session.reduced_motion or not _world_view() or not _desk_focus.sync_camera():
 		_desk_focus.clear()
+		return
+	if not _live_view():
+		_desk_focus.pause(delta)
 		return
 	if delta <= 0 or (_fade.visible and not covered):
 		return
@@ -814,6 +821,7 @@ func _sync_cursor(dwell := 0.0) -> void:
 func _notification(what: int) -> void:
 	if what not in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		return
+	_desk_focus.clear()
 	_drag = false
 	_close_overview()
 	if palette.visible:
