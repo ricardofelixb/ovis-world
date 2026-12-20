@@ -78,7 +78,7 @@ function latest(page: ConversationResponse, agent: AgentRecord) {
   const previous = turns.slice(0, prompt).findLastIndex(turn => turn.role === "user");
   const start = previous < 0 ? prompt : previous;
   // Bound each exchange separately so a long tool run can't bury the last reply.
-  let text = "", command = "", calls = 0, remaining = 64;
+  let text = "", command = "", calls = 0, remaining = 64, final = false;
   for (let i = turns.length - 1; i > start && !(text && command); i--) {
     if (i === prompt) {
       if (text) break;
@@ -92,7 +92,12 @@ function latest(page: ConversationResponse, agent: AgentRecord) {
     const stale = agent.attention === "working" && agent.changedAt && at < agent.changedAt;
     for (const part of turn.parts.slice(-remaining).reverse()) {
       remaining--;
-      if (part.kind === "text" && !part.failed && (!part.phase || ["commentary", "final_answer"].includes(part.phase))) text ||= prose(part.text);
+      if (!text && part.kind === "text" && !part.failed && (!part.phase || ["commentary", "final_answer"].includes(part.phase))) {
+        text = prose(part.text);
+        // A desk may look further back. A finish must end with this exact, safe part.
+        final = !!text && i === turns.length - 1 && part === turn.parts.at(-1) &&
+          (part.phase === undefined || part.phase === "final_answer");
+      }
       if (i > prompt && !stale && part.kind === "tool" && !part.error && part.state !== "error") {
         const label = action(part.name, part.input);
         if (label !== undefined) calls++;
@@ -101,7 +106,7 @@ function latest(page: ConversationResponse, agent: AgentRecord) {
     }
   }
   if (!command && calls) command = `${calls} tool call${calls === 1 ? "" : "s"}`;
-  return { text, command };
+  return { text, command, final };
 }
 
 // Parse only the last complete Codex exchange above the composer. No
@@ -121,11 +126,12 @@ function visibleCodex(value: string, working: boolean) {
   let i = prompt + 1;
   while (/^  \S/.test(body[i] ?? "")) i++;
   if (body[i] !== "") return;
-  let text = "", command = "", progress = false;
+  let text = "", command = "", progress = false, final = false;
   while (i < body.length) {
     const line = body[i++]!;
     if (!line) continue;
     if (progress) return;
+    final = false;
     // Trailing status segments after the parenthesis are never read.
     if (/^• Working \([^)]+\)(?: |$)/.test(line)) {
       progress = true;
@@ -151,9 +157,11 @@ function visibleCodex(value: string, working: boolean) {
       if (body[next] && !/^  [└│├▸•›]/.test(body[next]!)) i = next + 1;
       else if (body[next]) return;
     }
-    text = prose(message.join("\n")) || text;
+    const answer = prose(message.join("\n"));
+    final = !!answer;
+    text = answer || text;
   }
-  if (working === progress) return { text, command };
+  if (working === progress) return { text, command, final };
 }
 
 // "" for a line that isn't a tool group, undefined for a malformed one.
@@ -240,6 +248,7 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
           !Bun.deepEquals(after.scroll?.offset_from_bottom, before.scroll?.offset_from_bottom) || after.turn_failed !== before.turn_failed ||
           world().needsSnapshot || !Bun.deepEquals(world().agents[agent_key], agent)) return;
       send({ type: "desk.preview", id, agent_key, ...(conversation && { conversation }),
+        ...(agent.attention === "done" && preview?.final && { final: true }),
         text: preview?.text ?? "", command: preview?.command ?? "" });
     } catch { /* Never refresh the desk on a failed read. */ }
     finally { pending.delete(agent_key); }
