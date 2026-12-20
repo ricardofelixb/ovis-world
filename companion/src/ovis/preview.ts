@@ -1,7 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { agentSessionKey } from "@ovis/protocol/live-session";
 import { createNativeClient, createOvisClient, type OvisTransport } from "./sdk";
-import { readSnapshot } from "@ovis/sdk/transport";
 import type { Send } from "../ipc/server";
 import { sanitizeSnippet, statusTime, type AgentRecord, type WorldModel } from "../model";
 import { sameAgentSession, type ConversationResponse, type SessionSnapshot } from "./protocol";
@@ -272,10 +271,20 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
 export async function verifiedOccupant(transport: OvisTransport, agent: AgentRecord, signal: AbortSignal,
   check: "mirror" | "fresh-revision" | "submit" = "mirror") {
   const { machineId, paneId, terminalId, workspaceId, agentKind, target } = agent;
-  const pc = createNativeClient({ transport }, machineId);
-  const [sessions, snapshot] = await Promise.all([
-    pc.sessions.list({ signal }), readSnapshot(transport, machineId, { passive: true, signal }),
-  ]);
+  // sessions.list reads the passive snapshot with targets. Keep its response
+  // local to this one check: the post-read check must always hit the host again.
+  let passive: ReturnType<Response["clone"]> | undefined;
+  const pc = createNativeClient({ transport: {
+    ...transport,
+    async fetch(path, init) {
+      const response = await transport.fetch(path, init);
+      if (response.ok) passive = response.clone();
+      return response;
+    },
+  } }, machineId);
+  const sessions = await pc.sessions.list({ signal });
+  if (!passive) return;
+  const { snapshot } = await passive.json() as { snapshot: SessionSnapshot };
   const rows = sessions.filter(r => r.paneId === paneId);
   const panes = snapshot.panes.filter(p => p.pane_id === paneId);
   const row = rows[0], pane = panes[0];
@@ -294,19 +303,29 @@ export async function verifiedOccupant(transport: OvisTransport, agent: AgentRec
 }
 
 export async function verifiedPreview(client: ReturnType<typeof createOvisClient>, world: () => WorldModel,
-  agent: AgentRecord, signal: AbortSignal, purpose: "desk" | "speech" | "talk" = "desk") {
+  agent: AgentRecord, signal: AbortSignal, purpose: "desk" | "speech" | "talk" = "desk", confirmingVisible = false) {
     const { key: agent_key, machineId, paneId, workspaceId, agentKind, target } = agent;
     const pc = client.machine(machineId);
     // A repaint need not reach the mirror before a standing take ends. Match
     // the visible read to the fresh revision and check it again after reading.
     const occupant = () => verifiedOccupant(client.transport, agent, signal, purpose === "talk" ? "fresh-revision" : "mirror");
+    const current = () => !signal.aborted && !world().needsSnapshot && Bun.deepEquals(world().agents[agent_key], agent);
     try {
       const before = await occupant();
-      if (!before) return;
+      if (!before || !current()) return;
       const session = pc.sessions.get(paneId);
       const speech = purpose !== "desk";
       const reader = speech && agentKind ? speechReaderAliases.get(agentKind) ?? agentKind : agentKind;
-      const page = await session.read({ prompts: speech ? 1 : 2, signal });
+      const canReadVisible = agentKind === "codex" && ["working", "idle", "done"].includes(agent.attention) &&
+        Number.isSafeInteger(before.revision) && before.revision > 0 && !before.scroll?.offset_from_bottom &&
+        before.state_labels?.["ovis.view"] !== "work" && (target || !before.agent_session) &&
+        (agent.previewRevision !== undefined || agent.changedAt || agent.finish);
+      const readVisible = () => session.terminal.read({ source: "visible", format: "text", lines: speech ? undefined : 120, signal });
+      const history = session.read({ prompts: speech ? 1 : 2, signal });
+      // Only overlap a repeat of an unbound speech fallback. The current
+      // history response still decides whether we can use the screen at all.
+      const pending = speech && confirmingVisible && !target && canReadVisible ? readVisible().catch(() => undefined) : undefined;
+      const page = await history;
       const receivedAt = performance.now();
       if (page.recovery || !Array.isArray(page.turns)) return;
       const notFound = page.source === "scrollback" && page.unavailable === "not_found" &&
@@ -324,11 +343,9 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
         } else preview = latest(page, agent);
       } else if (agentKind === "codex" && page.source === "scrollback" && page.history_id === undefined && !page.turns.length &&
           (page.unavailable === "not_found" || page.unavailable === "no_reader")) {
-        if (!["working", "idle", "done"].includes(agent.attention) || !Number.isSafeInteger(before.revision) || before.revision <= 0 ||
-            before.scroll?.offset_from_bottom || before.state_labels?.["ovis.view"] === "work" ||
-            (!target && before.agent_session) || (agent.previewRevision === undefined && !agent.changedAt && !agent.finish)) return;
-        const read = await session.terminal.read({ source: "visible", format: "text", lines: speech ? undefined : 120, signal });
-        if (read.pane_id !== paneId || read.workspace_id !== workspaceId || read.tab_id !== before.tab_id || read.revision !== before.revision ||
+        if (!canReadVisible || !current()) return;
+        const read = await (pending ?? readVisible());
+        if (!read || read.pane_id !== paneId || read.workspace_id !== workspaceId || read.tab_id !== before.tab_id || read.revision !== before.revision ||
             read.source !== "visible" || read.format !== "text" || read.truncated !== false) return;
         visible = true;
         if (speech) answer = visibleAnswer(read.text);
@@ -336,10 +353,9 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
       } else if (speech && notFound) awaitingHistory = true;
       else return;
       const after = await occupant();
-      if (signal.aborted || !after || after.agent_status !== before.agent_status || after.revision !== before.revision ||
+      if (!current() || !after || after.agent_status !== before.agent_status || after.revision !== before.revision ||
           after.finish_id !== before.finish_id || !Bun.deepEquals(after.core_status_time, before.core_status_time) ||
-          !Bun.deepEquals(after.scroll?.offset_from_bottom, before.scroll?.offset_from_bottom) || after.turn_failed !== before.turn_failed ||
-          world().needsSnapshot || !Bun.deepEquals(world().agents[agent_key], agent)) return;
+          !Bun.deepEquals(after.scroll?.offset_from_bottom, before.scroll?.offset_from_bottom) || after.turn_failed !== before.turn_failed) return;
       return { conversation, preview, answer, visible, awaitingHistory, receivedAt, serverTime: page.server_time };
     } catch { /* Never refresh the desk on a failed read. */ }
 }

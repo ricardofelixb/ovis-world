@@ -87,10 +87,13 @@ test("slow visible confirmations overlap settlement and still recheck the live o
     await done;
     expect(spoken).toEqual(["Blue."]);
     expect(f.packets).toHaveLength(1);
-    expect(performance.now() - doneAt).toBeLessThanOrEqual(3800);
+    // The first read fits inside the seated repaint window. Only the second
+    // read's three round trips remain on the critical path after settlement.
+    expect(performance.now() - doneAt).toBeLessThanOrEqual(2750 + 3 * 575);
     expect(screens).toHaveLength(2);
-    expect(screens[1]! - doneAt).toBeGreaterThanOrEqual(2000);
+    expect(screens[1]! - doneAt).toBeGreaterThanOrEqual(2750);
     expect(checks).toHaveLength(4);
+    expect(checks[0]).toBe(doneAt);
     expect(checks[3]).toBeGreaterThan(screens[1]!);
   } finally { delay.mockRestore(); vi.useRealTimers(); }
 });

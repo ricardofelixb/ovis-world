@@ -134,23 +134,26 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       if (error) return;
     }
   }
-  const read = (agent: AgentRecord, signal: AbortSignal, standing = false) => verifiedPreview(client, world, agent,
-    AbortSignal.any([signal, AbortSignal.timeout(5000)]), standing ? "talk" : "speech");
+  const read = (agent: AgentRecord, signal: AbortSignal, standing = false, confirmingVisible = false) => verifiedPreview(client, world, agent,
+    AbortSignal.any([signal, AbortSignal.timeout(5000)]), standing ? "talk" : "speech", confirmingVisible);
   function unavailable(agent_key: string, confirm_id: string) {
     send({ type: "voice.reply.text", agent_key, confirm_id, sentence_id: ++nextId, text: "", final: true, error: "Voice unavailable" });
   }
   async function complete(base: Read, signal: AbortSignal, startedAt: number) {
-    // Seated Codex commentary can linger for 2.6s after done. Wait out
-    // that repaint before confirming the same visible answer twice.
+    // Seated Codex commentary can linger for 2.6s after done. Require two
+    // matching visible answers, with at least one read after the repaint window.
     const settle = performance.now() + (seat?.standing ? 2000 : 2750);
+    let nextVisible = 0;
     let visible = base?.visible;
     let candidate: string | undefined;
     let sawHistory = false;
     for (const backoff of [0, 100, 250, 500, 1000, 1500]) {
-      const wait = visible ? Math.max(250, settle - performance.now()) : backoff;
+      const wait = visible ? Math.max(0, nextVisible - performance.now()) : backoff;
       if (wait) await delay(wait, undefined, { signal }).catch(() => {});
       if (signal.aborted || !seat) return;
-      const result = await read(seat.agent, signal, !!seat.standing);
+      // Start immediately. Count time spent verifying toward the next poll.
+      nextVisible = Math.max(settle, performance.now() + 250);
+      const result = await read(seat.agent, signal, !!seat.standing, visible);
       if (signal.aborted || !seat) return;
       if (!result) continue;
       if (base?.conversation && !base.awaitingHistory && result.conversation !== base.conversation) return;
