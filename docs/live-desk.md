@@ -14,7 +14,7 @@ Aim and press E to quick-travel with a brief fade, or press Enter or click to wa
 
 On an Ovis fork with voice input and speech, look directly at an agent or helper and tap **V**. Tap **V** again to transcribe and send to that same agent, even after you look away or move. **Esc** cancels the take or stops the reply. Nothing is sent on key release, loss of window focus or recording timeout. Change the Talk shortcut in **Settings → Controls → Roaming**.
 
-This does not open the terminal or take control of it. An unsent draft or approval stays at the desk. If World can't confirm a send, check the desk before trying again. With spoken replies on, you'll hear the next verified reply at the same volume as you move. Turning speech off doesn't disable the microphone.
+This does not open the terminal or take control of it. An unsent draft or approval stays at the desk. If World can't confirm a send, check the desk before trying again. With spoken replies on, you'll hear the next verified reply from the agent or helper you addressed. The voice shifts left or right as you turn and gets a little quieter as you walk away. If the speaker disappears or is replaced, playback stops. Voice previews in Settings stay centered. Turning speech off doesn't disable the microphone.
 
 ## Integration
 

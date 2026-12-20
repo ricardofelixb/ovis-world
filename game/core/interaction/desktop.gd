@@ -125,7 +125,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	terminal.setup(_session)
 	gaze_voice.name = "GazeVoice"
 	add_child(gaze_voice)
-	gaze_voice.setup(_session)
+	gaze_voice.setup(_session, binder)
 	gaze_voice.mic.tick.connect(feedback.play.bind("click"))
 	_session.input_focus_changed.connect(_sync_cursor.unbind(1))
 	caption = ReplyCard.new()

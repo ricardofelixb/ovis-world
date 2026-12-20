@@ -1,5 +1,7 @@
 extends AudioStreamPlayer3D
 
+signal source_lost
+
 const Sheep = preload("res://characters/sheep/sheep_brain.gd")
 const Cast = preload("res://characters/cast/cast.gd")
 const WINDOW := 480 # 20 ms, mono s16 at 24 kHz
@@ -29,12 +31,13 @@ const MAX_RETIRING := 32
 static var _retiring: Array[WeakRef] = []
 
 var queue: Array[Sentence] = []
+var roaming_source: WeakRef
 var _seat: Node3D
 var _playback: AudioStreamGeneratorPlayback
 var _capacity := 0
 var _poses: Array[Vector2] = []
 var _fade: Tween
-var _cached_actor: Node
+var _cached_actor_id := 0
 var _cached_jaw_bone := -1
 var _cached_shapes := PackedInt32Array()
 var _sample_buf := PackedVector2Array()
@@ -48,10 +51,9 @@ func mount(seat: Node3D) -> void:
 	unit_size = 1.5
 	max_db = 0
 	if not seat:
-		# Standing replies stay centered and audible while walking away.
+		# Keep Godot's stereo panning, but bound distance loss in _process.
 		attenuation_model = ATTENUATION_DISABLED
 		attenuation_filter_db = 0.0
-		panning_strength = 0.0
 	var generator := AudioStreamGenerator.new()
 	generator.mix_rate = 24000
 	# The mixer can consume 4096 output frames (~93 ms) in one burst.
@@ -119,35 +121,55 @@ func _exit_tree() -> void:
 		_release()
 
 
-func _mouth(pose: Vector2) -> void:
-	if not is_instance_valid(_seat) or not _seat.get_child_count():
-		return
-	var actor := _seat.get_child(0)
+func _position_voice(actor: Node3D) -> void:
 	if actor is Sheep:
 		var sheep := actor as Sheep
 		var face := sheep.gaze.face
 		var rig := face.get_parent() as Skeleton3D
-		if actor != _cached_actor:
-			_cached_actor = actor
+		if actor.get_instance_id() != _cached_actor_id:
+			_cached_actor_id = actor.get_instance_id()
 			_cached_jaw_bone = rig.find_bone("DEF-jaw")
 			_cached_shapes.resize(SHAPES.size())
 			for i in SHAPES.size():
 				_cached_shapes[i] = face.find_blend_shape_by_name(SHAPES[i])
 		if _cached_jaw_bone >= 0:
 			global_position = rig.to_global(rig.get_bone_global_pose(_cached_jaw_bone).origin)
+			return
+	if actor is Cast:
+		global_position = (actor as Cast).mouth_position()
+	else:
+		# The miniature's origin is its head, not the lead's seat.
+		global_position = actor.global_position
+
+
+func _mouth(pose: Vector2) -> void:
+	if not is_instance_valid(_seat) or not _seat.get_child_count():
+		return
+	var actor := _seat.get_child(0) as Node3D
+	_position_voice(actor)
+	if actor is Sheep:
+		var sheep := actor as Sheep
+		var face := sheep.gaze.face
 		sheep.input.speaking_envelope = pose.x
 		for i in _cached_shapes.size():
 			if _cached_shapes[i] >= 0:
 				face.set_blend_shape_value(_cached_shapes[i], 0.65 * pose.x if i == int(pose.y) else 0.0)
 	elif actor is Cast:
-		var cast := actor as Cast
-		global_position = cast.mouth_position()
-		cast.set_speaking(pose.x)
+		(actor as Cast).set_speaking(pose.x)
 
 
 func _process(delta: float) -> void:
 	if queue.is_empty() or (_fade and _fade.is_running()):
 		return
+	if not _seat:
+		var actor: Node3D = roaming_source.get_ref() if roaming_source else null
+		var eye := get_viewport().get_camera_3d()
+		if not actor or not actor.is_inside_tree() or actor.is_queued_for_deletion() or not eye:
+			source_lost.emit()
+			return
+		_position_voice(actor)
+		var distance := global_position.distance_to(eye.global_position)
+		volume_db = -6.0 * smoothstep(unit_size, 12.0, distance)
 	var item := queue[0]
 	if not playing and item.data.size() > 0:
 		_mouth(Vector2.ZERO)
