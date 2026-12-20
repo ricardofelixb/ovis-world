@@ -323,6 +323,42 @@ func test_cutaway_restores_the_shell_lights_and_original_environment() -> void:
 	_teardown()
 
 
+func test_neon_fades_with_the_shell_and_restores_the_current_floor() -> void:
+	_office()
+	var sky := loader.world.get_node("Atmosphere") as Atmosphere
+	var neon := loader.world.get_node("Neon1")
+	var panels := neon.find_children("*", "MeshInstance3D", true, false)
+	var washes := neon.find_children("*", "OmniLight3D", true, false)
+	check(not panels.is_empty() and not washes.is_empty(), "Both letters and local wash")
+	for hour: int in [23, 13]:
+		sky.capture(hour, &"clear", true)
+		for panel: MeshInstance3D in panels:
+			if panel.mesh is TextMesh:
+				var tube := panel.get_active_material(0) as StandardMaterial3D
+				check(tube.emission_energy_multiplier > 1 and panel.is_visible_in_tree(), "Day and night neon")
+	var cutaway := preload("res://worlds/meridian/cutaway.gd").new(loader.binder)
+	var camera := root.get_camera_3d()
+	var energy := (washes[0] as OmniLight3D).light_energy
+	cutaway.reveal(camera, 0.5)
+	for wash: OmniLight3D in washes:
+		check(wash.light_energy > 0 and wash.light_energy < energy, "Fade spill with the shell")
+	cutaway.reveal(camera, 1)
+	loader.binder.travel(2)
+	for panel: MeshInstance3D in panels:
+		check(not panel.is_visible_in_tree(), "No floating neon during floor travel")
+	for wash: OmniLight3D in washes:
+		check(not wash.is_visible_in_tree() and is_zero_approx(wash.light_energy), "No overview spill")
+	cutaway.restore(camera)
+	for panel: MeshInstance3D in panels:
+		check(panel.is_visible_in_tree() and is_zero_approx(panel.transparency), "Restore the whole fitting")
+		if panel.mesh is TextMesh:
+			check((panel.mesh as TextMesh).text == "Orchard", "Restore the destination name")
+	for wash: OmniLight3D in washes:
+		check(wash.is_visible_in_tree() and is_equal_approx(wash.light_energy, energy), "Restore neon wash")
+	check(not (loader.world.get_node("Neon2") as Node3D).is_visible_in_tree(), "Vacant stays off")
+	_teardown()
+
+
 func test_sign_backlights_follow_house_lights_and_leave_with_the_shell() -> void:
 	_office()
 	var sky := loader.world.get_node("Atmosphere") as Atmosphere
