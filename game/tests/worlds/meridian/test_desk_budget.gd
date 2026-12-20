@@ -367,6 +367,11 @@ func test_ultra_windows_reflect_the_eye_across_the_north_wall() -> void:
 		eye.rotation = Vector3(0, PI, 0)
 		RenderingServer.frame_pre_draw.emit()
 		check(reflection.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Skip the wall behind the player")
+		var inside := eye.position
+		eye.position.z = -8
+		RenderingServer.frame_pre_draw.emit()
+		check(reflection.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Skip the back face even in view")
+		eye.position = inside
 		view.size = Vector2i(1280, 720)
 		eye.rotation = Vector3.ZERO
 		eye.position.x += 1
@@ -483,6 +488,13 @@ func test_ultra_corner_windows_track_and_cull_each_wall_independently() -> void:
 	var west := _reflection_for(panes, &"office", smoke) if smoke else null
 	check(north != null and east != null and west != null, "Bind a live office view to each wall")
 	if north and east and west:
+		var probe := room.get_node("Lighting/EastBay") as ReflectionProbe
+		var batches := room.get_node("District").find_children("*", "MultiMeshInstance3D", false, false)
+		check(not batches.is_empty(), "City geometry loaded")
+		var mirrors := north.get_camera_3d().cull_mask | east.get_camera_3d().cull_mask | west.get_camera_3d().cull_mask
+		for batch: MultiMeshInstance3D in batches:
+			check(batch.layers == 1 << 5 and batch.layers & eye.cull_mask & probe.cull_mask
+				and not batch.layers & mirrors, "City visible to player and probes only: " + batch.name)
 		for side: int in [1, -1]:
 			var facing := east if side == 1 else west
 			var opposite := west if side == 1 else east
