@@ -410,6 +410,22 @@ test("loss, stale readiness and reconnect cannot arm or replay; a new sit gets a
   expect(h.writes()).toBeEmpty();
 });
 
+test("a late receipt from a left sit cannot answer a write on the reused socket", async () => {
+  await using h = await setup({ manualReceipt: true });
+  h.begin();
+  await until(() => !!h.id());
+  h.key("", "a");
+  h.terminal(h.world, null);
+  h.terminal(h.world, h.agent_key);
+  h.begin();
+  await until(() => !!h.id());
+  h.key("", "b");
+  await until(() => h.writes().length === 2);
+  expect(h.connections()).toBe(1);
+  const [old, fresh] = h.writes() as { id: number }[];
+  expect(fresh!.id).not.toBe(old!.id);
+});
+
 test("unrelated session-changed preserves focus and delivers subsequent keys", async () => {
   const first = { pane: pane_id, conversation: "orbit", confirmed: true, status: "idle" as const };
   const other = { pane: "p2", conversation: "helper", confirmed: true, status: "working" as const };
