@@ -15,7 +15,6 @@ var _voice := ""
 var _clip := 0
 var _sent := false
 var _final := false
-var _reply_deadline := 0
 
 
 func setup(session: SessionState) -> void:
@@ -161,7 +160,6 @@ func _receive(frame: Dictionary) -> void:
 			if _voice.is_empty() or not _can_speak():
 				stop("Sent to %s" % _label)
 			else:
-				_reply_deadline = Time.get_ticks_msec() + 120000
 				_show("Sent to %s   ·   Esc stop reply" % _label, 4)
 	elif frame.type == "voice.reply.text" and _sent and frame.agent_key == _key and frame.confirm_id == "talk-%d" % _clip:
 		if not _can_speak():
@@ -170,7 +168,6 @@ func _receive(frame: Dictionary) -> void:
 			stop("Sent to %s. Voice unavailable." % _label)
 		else:
 			speaker.sentence(frame)
-			_reply_deadline = Time.get_ticks_msec() + 120000
 			_show("%s replying   ·   Esc stop" % _label)
 			_final = frame.final and not frame.get("more", false)
 
@@ -179,7 +176,7 @@ func update(roaming: bool, caption_space: float) -> void:
 	_status.offset_bottom = -maxf(52.0, caption_space + 8.0)
 	if not roaming and (_clip or _status.visible):
 		stop()
-	elif (_final or (_reply_deadline and Time.get_ticks_msec() >= _reply_deadline)) and speaker.queue.is_empty():
+	elif _final and speaker.queue.is_empty():
 		stop()
 
 
@@ -197,7 +194,6 @@ func stop(message := "") -> void:
 	_clip = 0
 	_sent = false
 	_final = false
-	_reply_deadline = 0
 	_voice = ""
 	mic.finish(true)
 	speaker.interrupt()
