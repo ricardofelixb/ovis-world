@@ -237,6 +237,61 @@ func test_seated_overview_keeps_terminal_and_never_leaks_input() -> void:
 	_teardown()
 
 
+func test_flight_reverses_to_the_eye_and_keeps_input_until_landing() -> void:
+	_office()
+	_sit("a")
+	peer.frames.clear()
+	session.reduced_motion = false
+	var overview := controls.overview
+	var eye := controls.walk.eye
+	var pose := eye.global_transform
+	root.push_input(_chord())
+	check(overview.camera.global_transform.is_equal_approx(pose) and overview.camera.fov == eye.fov,
+		"take off at the live pose and lens")
+	controls.advance(0.19)
+	var halfway := overview.camera.global_position.y
+	controls.advance(0.25)
+	var top := overview.camera.global_position.y
+	check(halfway > eye.global_position.y and halfway < top, "camera climbs over time")
+	root.push_input(_key(KEY_ESCAPE))
+	controls.advance(0.19)
+	var height := overview.camera.global_position.y
+	check(overview.visible and overview.camera.current and height > eye.global_position.y and height < top,
+		"camera glides down before handing back the eye")
+	root.push_input(_key(KEY_A))
+	root.push_input(_click(Vector2.ZERO, MOUSE_BUTTON_WHEEL_UP))
+	controls.advance(0.25)
+	check(not overview.visible and eye.current and pose.is_equal_approx(eye.global_transform), "land exactly at seat")
+	check(not _leaked() and controls.walk.seated, "return flight consumes input without leaving seat")
+	root.push_input(_chord())
+	controls.advance(0.14)
+	var rising := overview.camera.global_transform
+	root.push_input(_chord())
+	check(overview.camera.global_transform.is_equal_approx(rising), "no snap on mid-flight cancel")
+	controls.advance(0.2)
+	check(eye.current and _ceiling("Coffers").visible, "short flight reverses cleanly")
+	_teardown()
+
+
+func test_floor_settle_and_interrupted_flight() -> void:
+	_office()
+	var overview := controls.overview
+	root.push_input(_chord())
+	var top := overview.camera.global_position
+	session.reduced_motion = false
+	root.push_input(_key(KEY_DOWN))
+	controls.advance(0.07)
+	check(not overview.camera.global_position.is_equal_approx(top), "floor change lifts the camera")
+	controls.advance(0.22)
+	check(overview.camera.global_position.is_equal_approx(top), "settles back into registration")
+	root.push_input(_key(KEY_ESCAPE))
+	controls.advance(0.1)
+	card.show()
+	check(not overview.visible and controls.walk.eye.current and _ceiling("Coffers").visible,
+		"settings immediately restores an interrupted return")
+	_teardown()
+
+
 func test_clicking_a_desk_closes_overview_and_jumps_there() -> void:
 	_office()
 	var binder := loader.binder
@@ -245,9 +300,13 @@ func test_clicking_a_desk_closes_overview_and_jumps_there() -> void:
 	var number := binder.seating.location("b").y
 	session.reduced_motion = false # Keep the jump in flight; nav maps never sync in unit tests.
 	root.push_input(_click(_desk_point(number)))
-	check(not controls.overview.visible and controls.walk.eye.current, "desk click closes overview")
+	var top := controls.overview.camera.global_position.y
+	controls.advance(0.09)
+	check(controls.overview.camera.current and controls.overview.camera.global_position.y < top, "dive toward desk")
 	check(binder.current_floor == 2 and controls._fade.visible and controls._jump_key == "b",
 		"desk click fades toward the agent")
+	controls.advance(0.1)
+	check(not controls.overview.visible and controls.walk.eye.current, "handoff under travel fade")
 	check(_ceiling("Coffers").visible, "ceiling back after jumping")
 	_teardown()
 
@@ -260,7 +319,8 @@ func test_overview_on_testbench_frames_and_restores() -> void:
 	loader.world.add_child(eye)
 	eye.make_current()
 	overview.open(loader.binder, eye)
-	check(overview.visible and overview.camera.current, "overview opens on testbench")
+	check(overview.visible and overview.camera.current and overview.camera.environment == null,
+		"reduced motion opens immediately without Meridian overrides")
 	check(overview.desk_at(Vector2(-100, -100)) == 0, "no desk outside the view")
 	overview.close()
 	check(not overview.visible and eye.current, "testbench eye restored")
