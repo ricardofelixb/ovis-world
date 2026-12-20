@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""Run repeated Meridian FPS benchmarks and compare before/after snapshots."""
+
+from __future__ import annotations
+
+import argparse
+import csv
+import json
+from pathlib import Path
+import statistics
+import subprocess
+import sys
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parents[4]
+VALID_PRESETS = ("low", "medium", "high", "ultra")
+MEDIAN_METRICS = (
+    "p50_ms",
+    "p95_ms",
+    "p99_ms",
+    "p99_9_ms",
+    "max_ms",
+    "median_fps",
+    "low_1_fps",
+    "low_0_1_fps",
+)
+
+
+def parse_tail_breakdown(csv_path: Path) -> tuple[float, float | None]:
+    """Return mean CPU and GPU ms across the slowest 1% of frames."""
+    rows: list[tuple[float, float, float | None]] = []
+    with csv_path.open(newline="") as handle:
+        for row in csv.DictReader(handle):
+            total = float(row["total_ms"])
+            cpu = float(row["cpu_ms"])
+            gpu_raw = (row.get("gpu_ms") or "").strip()
+            gpu = float(gpu_raw) if gpu_raw else None
+            rows.append((total, cpu, gpu))
+    if not rows:
+        return 0.0, None
+    rows.sort(key=lambda item: item[0])
+    tail_count = max(1, (len(rows) + 99) // 100)
+    tail = rows[-tail_count:]
+    cpu_avg = sum(item[1] for item in tail) / len(tail)
+    gpu_values = [item[2] for item in tail if item[2] is not None and item[2] > 0.0]
+    gpu_avg = sum(gpu_values) / len(gpu_values) if gpu_values else None
+    return cpu_avg, gpu_avg
+
+
+def run_once(perf_bin: str, preset: str, res: str, frames: int) -> dict[str, dict[str, Any]]:
+    runner = Path(perf_bin)
+    cwd = REPO_ROOT if not runner.is_absolute() else None
+    cmd = [
+        str(REPO_ROOT / runner) if cwd is not None else perf_bin,
+        "--world", "meridian",
+        "--preset", preset,
+        "--res", res,
+        "--path", "all",
+        "--frames", str(frames),
+        "--no-gate",
+    ]
+    proc = subprocess.run(cmd, capture_output=True, text=True, cwd=cwd)
+    if proc.returncode != 0:
+        sys.stderr.write(proc.stdout)
+        sys.stderr.write(proc.stderr)
+        raise SystemExit(f"Benchmark command failed ({proc.returncode}): {' '.join(cmd)}")
+
+    results: dict[str, dict[str, Any]] = {}
+    for line in proc.stdout.splitlines():
+        candidate = line.strip()
+        if not candidate.endswith("/summary.json"):
+            continue
+        summary_path = Path(candidate)
+        if not summary_path.is_absolute() and cwd is not None:
+            summary_path = cwd / summary_path
+        if not summary_path.is_file():
+            continue
+        data = json.loads(summary_path.read_text())
+        csv_path = summary_path.with_name("frames.csv")
+        tail_cpu, tail_gpu = parse_tail_breakdown(csv_path) if csv_path.is_file() else (0.0, None)
+        data["tail_cpu_ms"] = tail_cpu
+        data["tail_gpu_ms"] = tail_gpu
+        data["summary_path"] = str(summary_path)
+        results[data["path"]] = data
+
+    if not results:
+        sys.stderr.write(proc.stdout)
+        sys.stderr.write(proc.stderr)
+        raise SystemExit(f"No summary.json paths produced by: {' '.join(cmd)}")
+    return results
+
+
+def aggregate_runs(run_results: list[dict[str, dict[str, Any]]]) -> dict[str, dict[str, Any]]:
+    paths = list(run_results[0].keys())
+    expected = set(paths)
+    for idx, run in enumerate(run_results[1:], start=2):
+        if set(run.keys()) != expected:
+            raise SystemExit(
+                f"Run {idx} produced paths {sorted(run.keys())}, expected {sorted(expected)}"
+            )
+    aggregated: dict[str, dict[str, Any]] = {}
+    for path in paths:
+        samples = [run[path] for run in run_results]
+        entry: dict[str, Any] = {}
+        for key in MEDIAN_METRICS:
+            values = [float(sample[key]) for sample in samples if key in sample]
+            entry[key] = round(statistics.median(values), 3) if values else 0.0
+
+        tail_cpus = [float(sample["tail_cpu_ms"]) for sample in samples]
+        tail_gpus = [float(sample["tail_gpu_ms"]) for sample in samples if sample.get("tail_gpu_ms") is not None]
+        entry["tail_cpu_ms"] = round(statistics.median(tail_cpus), 3) if tail_cpus else 0.0
+        entry["tail_gpu_ms"] = round(statistics.median(tail_gpus), 3) if tail_gpus else None
+        if entry["tail_gpu_ms"] is None:
+            entry["bottleneck"] = "cpu-only"
+        elif entry["tail_gpu_ms"] >= entry["tail_cpu_ms"]:
+            entry["bottleneck"] = "gpu"
+        else:
+            entry["bottleneck"] = "cpu"
+
+        warnings: list[str] = []
+        for sample in samples:
+            for warning in sample.get("warnings", []):
+                if warning not in warnings:
+                    warnings.append(warning)
+        entry["warnings"] = warnings
+        entry["summaries"] = [sample["summary_path"] for sample in samples]
+        aggregated[path] = entry
+    return aggregated
+
+
+def format_run_table(report: dict[str, Any]) -> str:
+    lines = [
+        f"Meridian {report['resolution']}, {report['frames']} frames/path, median of {report['runs']} runs:",
+        "",
+        "| Preset | Path | 0.1% Low FPS | 1% Low FPS | Median FPS | p99.9 ms | p99 ms | p50 ms | Max ms | Bottleneck |",
+        "|---|---|---:|---:|---:|---:|---:|---:|---:|---|",
+    ]
+    for preset, paths in report["presets"].items():
+        for path, m in paths.items():
+            lines.append(
+                f"| {preset} | {path} | {m['low_0_1_fps']:.1f} | {m['low_1_fps']:.1f} | "
+                f"{m['median_fps']:.1f} | {m['p99_9_ms']:.2f} | {m['p99_ms']:.2f} | "
+                f"{m['p50_ms']:.2f} | {m['max_ms']:.2f} | {m['bottleneck']} |"
+            )
+    return "\n".join(lines)
+
+
+def fmt_delta(before: float, after: float, precision: int) -> str:
+    delta = after - before
+    sign = "+" if delta >= 0 else ""
+    return f"{before:.{precision}f} -> {after:.{precision}f} ({sign}{delta:.{precision}f})"
+
+
+def format_compare(before: dict[str, Any], after: dict[str, Any]) -> str:
+    lines: list[str] = []
+    if (
+        before.get("resolution") != after.get("resolution")
+        or before.get("frames") != after.get("frames")
+        or before.get("runs") != after.get("runs")
+    ):
+        lines.append(
+            "WARNING: Snapshot settings differ "
+            f"(before: {before.get('resolution')} {before.get('frames')}f x{before.get('runs')}, "
+            f"after: {after.get('resolution')} {after.get('frames')}f x{after.get('runs')})."
+        )
+        lines.append("")
+
+    lines.extend([
+        f"Meridian {after.get('resolution')}, {after.get('frames')} frames/path, median of {after.get('runs')} runs:",
+        "",
+        "| Preset | Path | 0.1% Low FPS | 1% Low FPS | Median FPS | p99.9 ms | p99 ms | p50 ms | Bottleneck |",
+        "|---|---|---|---|---|---|---|---|---|",
+    ])
+
+    regressions: list[str] = []
+    compared = 0
+    for preset, after_paths in after.get("presets", {}).items():
+        before_paths = before.get("presets", {}).get(preset, {})
+        for path, a in after_paths.items():
+            if path not in before_paths:
+                continue
+            compared += 1
+            b = before_paths[path]
+            lines.append(
+                f"| {preset} | {path} "
+                f"| {fmt_delta(b['low_0_1_fps'], a['low_0_1_fps'], 1)} "
+                f"| {fmt_delta(b['low_1_fps'], a['low_1_fps'], 1)} "
+                f"| {fmt_delta(b['median_fps'], a['median_fps'], 1)} "
+                f"| {fmt_delta(b['p99_9_ms'], a['p99_9_ms'], 2)} "
+                f"| {fmt_delta(b['p99_ms'], a['p99_ms'], 2)} "
+                f"| {fmt_delta(b['p50_ms'], a['p50_ms'], 2)} "
+                f"| {a.get('bottleneck', '-')} |"
+            )
+            for label, key in (("0.1% low FPS", "low_0_1_fps"), ("1% low FPS", "low_1_fps"), ("median FPS", "median_fps")):
+                if b[key] > 0 and (a[key] - b[key]) / b[key] < -0.05:
+                    pct = ((a[key] - b[key]) / b[key]) * 100.0
+                    regressions.append(f"{preset}/{path} {label} {pct:.1f}%")
+
+    if compared == 0:
+        raise SystemExit("No matching preset/path entries between snapshots.")
+
+    if regressions:
+        lines.append("")
+        lines.append("Regressions (>5% FPS drop): " + ", ".join(regressions))
+    return "\n".join(lines)
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    presets = [item.strip() for item in args.presets.split(",") if item.strip()]
+    if not presets or any(p not in VALID_PRESETS for p in presets):
+        raise SystemExit(f"Invalid presets: {args.presets}. Choose from {', '.join(VALID_PRESETS)}")
+    if args.frames <= 0 or args.runs <= 0:
+        raise SystemExit("--frames and --runs must be positive integers")
+
+    report: dict[str, Any] = {
+        "world": "meridian",
+        "resolution": args.res,
+        "frames": args.frames,
+        "runs": args.runs,
+        "presets": {},
+    }
+
+    meta_captured = False
+    for preset in presets:
+        run_results: list[dict[str, dict[str, Any]]] = []
+        for index in range(1, args.runs + 1):
+            print(f"[{preset}] run {index}/{args.runs} ({args.frames} frames @ {args.res})...", file=sys.stderr)
+            result = run_once(args.perf_bin, preset, args.res, args.frames)
+            if not meta_captured:
+                sample = next(iter(result.values()))
+                for key in ("commit", "cpu", "gpu", "driver", "kernel", "backend"):
+                    if key in sample:
+                        report[key] = sample[key]
+                meta_captured = True
+            run_results.append(result)
+        report["presets"][preset] = aggregate_runs(run_results)
+
+    out_path = Path(args.out)
+    out_path.parent.mkdir(parents=True, exist_ok=True)
+    out_path.write_text(json.dumps(report, indent=2) + "\n")
+    print(format_run_table(report))
+    print(f"\nSaved snapshot: {out_path}", file=sys.stderr)
+    return 0
+
+
+def cmd_compare(args: argparse.Namespace) -> int:
+    before = json.loads(Path(args.before).read_text())
+    after = json.loads(Path(args.after).read_text())
+    print(format_compare(before, after))
+    return 0
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Measure and compare Meridian FPS snapshots.")
+    subparsers = parser.add_subparsers(dest="command", required=True)
+
+    run_parser = subparsers.add_parser("run", help="Run repeated benchmarks and write a median snapshot.")
+    run_parser.add_argument("--presets", default="high,ultra", help="Comma-separated presets (default: high,ultra)")
+    run_parser.add_argument("--res", default="2560x1440", help="Resolution (default: 2560x1440)")
+    run_parser.add_argument("--frames", type=int, default=2000, help="Frames per path (default: 2000)")
+    run_parser.add_argument("--runs", type=int, default=3, help="Runs per preset to take median across (default: 3)")
+    run_parser.add_argument("--out", required=True, help="Output JSON snapshot path")
+    run_parser.add_argument("--perf-bin", default="tools/perf.sh", help="Benchmark runner path (default: tools/perf.sh)")
+    run_parser.set_defaults(func=cmd_run)
+
+    cmp_parser = subparsers.add_parser("compare", help="Compare before and after snapshots.")
+    cmp_parser.add_argument("before", help="Baseline JSON snapshot")
+    cmp_parser.add_argument("after", help="After-optimization JSON snapshot")
+    cmp_parser.set_defaults(func=cmd_compare)
+
+    args = parser.parse_args()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
