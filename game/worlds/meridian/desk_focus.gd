@@ -52,7 +52,8 @@ func advance(delta: float, desk: Node3D, seated: bool) -> void:
 			depth = maxf(depth, lerpf(_lens.dof_blur_far_distance, depth, 1.0 - exp(-8 * delta)))
 		_lens.dof_blur_far_distance = depth
 	var amount := lerpf(_lens.dof_blur_amount, goal, 1.0 - exp(-7 * delta))
-	if amount < 0.001:
+	# The first step toward visible blur can be tiny at high refresh rates.
+	if goal < 0.001 and amount < 0.001:
 		if _eye.attributes == _lens:
 			clear()
 		return

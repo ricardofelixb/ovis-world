@@ -757,8 +757,9 @@ func _update_focus(delta: float, target: Target) -> void:
 		if walk.seated:
 			_desk_focus.advance(delta, _binder.desk_for_agent(_session.desk_agent_key), true)
 		else:
-			# Only Tab bypassed the center ray. Otherwise reuse the cursor hit.
-			if target and _tab_selected():
+			# Tab and the return from a seat bypass the cursor ray. Keep
+			# tracking the actual view while the controls are still locked.
+			if not walk.standing or (target and _tab_selected()):
 				target = _hit(Pointer.GamepadPointer.ray(walk.eye))
 			_desk_focus.advance(delta, target.desk if target else null, false)
 
