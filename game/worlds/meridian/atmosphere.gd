@@ -75,7 +75,7 @@ func _ready() -> void:
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	_sun.directional_shadow_split_1 = 0.3
 	_sun.directional_shadow_max_distance = 26.0
-	_sun.shadow_caster_mask = 3
+	_sun.shadow_caster_mask = 3 | preload("window_reflection.gd").WEST_FRAME_LAYER
 	add_child(_sun)
 	_session.graphics.applied.connect(_apply_graphics)
 	_apply_graphics(_session.graphics.preset)
