@@ -1,7 +1,7 @@
 import type { Send } from "../ipc/server";
 import type { AgentRecord, WorldModel } from "../model";
 import { observePane } from "../ovis/observe";
-import { terminalPool } from "../ovis/pool";
+import { terminalPool, type TerminalLoss } from "../ovis/pool";
 import { interaction } from "../ovis/interaction";
 import type { TerminalAction, TerminalInput } from "./input";
 import { TerminalScreen } from "./screen";
@@ -17,13 +17,24 @@ function sameDesk(a: AgentRecord, b: AgentRecord) {
 export function focusedTerminal(config: Parameters<typeof observePane>[0], send: Send, blocked: () => boolean,
   binary?: (packet: Buffer) => void) {
   const theme = localTheme();
-  const pool = terminalPool(config);
+  const pool = terminalPool(config, lost);
   // In insertion order, including the focused desk as the newest entry.
   const desks = new Map<string, { agent: AgentRecord; screen: TerminalScreen }>();
   let seq = 0;
-  function evict(id: string) {
-    desks.get(id)?.screen.clear();
+  function evict(id: string, message?: string) {
+    desks.get(id)?.screen.clear(message);
     desks.delete(id);
+  }
+  function lost(machineId: string, paneId?: string) {
+    for (const [id, { agent }] of desks) {
+      if (agent.machineId !== machineId || (paneId !== undefined && paneId !== agent.paneId)) continue;
+      if (id === key) {
+        stop?.();
+        stop = screen = peer = current = undefined;
+        key = null;
+        evict(id, "Terminal closed");
+      } else evict(id);
+    }
   }
   let key: string | null = null;
   let current: AgentRecord | undefined;
@@ -36,10 +47,12 @@ export function focusedTerminal(config: Parameters<typeof observePane>[0], send:
     send({ type: "terminal.state", agent_key, input_id, ready: !!input_id, message });
 
   const input: typeof update & TerminalInput & {
+    lost: TerminalLoss;
     dispose(): void;
     focusedAgent(agent_key: string): AgentRecord | undefined;
     action(msg: TerminalAction): void;
   } = Object.assign(update, {
+    lost,
     dispose() {
       key = null;
       stop?.();

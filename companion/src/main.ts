@@ -42,7 +42,7 @@ const ipc = startIpc((send, signal, blocked, binary) => {
   dismiss = dismissAgent(config, send, signal, () => world, publish);
   if (config && terminal) card = deskCard(config, voice, terminal, send, signal, () => world, publish, binary);
   snapshot();
-  void discover(signal, publish, state => send({ type: "link.state", state }), undefined, config);
+  void discover(signal, publish, state => send({ type: "link.state", state }), undefined, config, terminal?.lost);
   const clock = setInterval(() => {
     const at = Math.floor(performance.now());
     if (Object.values(world.agents).some(a => a.awayUntil !== undefined && a.awayUntil <= at)) publish({ kind: "tick", at });

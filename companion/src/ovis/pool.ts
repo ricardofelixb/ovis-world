@@ -2,6 +2,7 @@ import { createHttpTransport, OvisChannel, type HttpTransportOptions } from "@ov
 import { wsEventsPath } from "@ovis/protocol/machines";
 import type { ServerMessage, ServerFeature } from "./protocol";
 
+export type TerminalLoss = (machineId: string, paneId?: string) => void;
 type Role = "observe" | "interact";
 interface Listener {
   opened(): void;
@@ -11,7 +12,7 @@ interface Listener {
 const unavailable = "Terminal view unavailable";
 
 // One reader owns the wire order, including replies still in flight at detach.
-function machineSocket(transport: ReturnType<typeof createHttpTransport>, id: string) {
+function machineSocket(transport: ReturnType<typeof createHttpTransport>, id: string, lost?: TerminalLoss) {
   let channel: OvisChannel | undefined, listener: Listener | undefined;
   let features: ServerFeature[] | undefined;
   let role: Role | undefined;
@@ -65,6 +66,9 @@ function machineSocket(transport: ReturnType<typeof createHttpTransport>, id: st
             timer = undefined;
             role = f.mode;
           }
+          // Loss applies to parked desks too, even with no active listener.
+          if (f.type === "terminals-lost") lost?.(id);
+          if (f.type === "pane-exited" || f.type === "pty-exit") lost?.(id, f.pane_id);
           if (!listener && (f.type === "error" || f.type === "terminals-lost")) return close();
           listener?.frame(socket, f);
         },
@@ -110,12 +114,12 @@ function machineSocket(transport: ReturnType<typeof createHttpTransport>, id: st
   };
 }
 
-export function terminalPool(config: HttpTransportOptions) {
+export function terminalPool(config: HttpTransportOptions, lost?: TerminalLoss) {
   const transport = createHttpTransport(config);
   const machines = new Map<string, ReturnType<typeof machineSocket>>();
   function get(id: string) {
     let socket = machines.get(id);
-    if (!socket) machines.set(id, socket = machineSocket(transport, id));
+    if (!socket) machines.set(id, socket = machineSocket(transport, id, lost));
     return socket;
   }
   function sync(ids: string[]) {
