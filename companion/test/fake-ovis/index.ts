@@ -23,7 +23,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
   replay?: ConstructorParameters<typeof Terminal>[4];
   silentAttach?: boolean; manualGeometry?: boolean; geometry?: { cols: number; rows: number; fixed?: boolean };
   trace?: (socket: string, frame: ClientMessage | ServerMessage) => void;
-  transcript?: string; offline?: () => boolean;
+  transcript?: string; transcribe?: (request: Request) => Response | Promise<Response>; offline?: () => boolean;
   role?: () => "drive" | "watch"; machines?: () => MachineRoster;
   agents?: (machine: string) => unknown[];
   createTab?: (machine: string, request: Request) => Response | Promise<Response>;
@@ -203,7 +203,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
         }
         // Ovis host voice routes and optional speech synthesis endpoint
         case "GET /api/voice": return Response.json({ configured: true });
-        case "POST /api/voice/transcribe": return transcription(options.transcript);
+        case "POST /api/voice/transcribe": return options.transcribe?.(req) ?? transcription(options.transcript);
         case "GET /api/pane/read": return Response.json({ read: { ...roster.panes[0], source: "visible", format: "text",
           truncated: false, text: options.visible?.() } });
         case "GET /api/pane/conversation": return Response.json(options.conversation?.() ?? { source: "scrollback", turns: [], unavailable: "no_reader" });
