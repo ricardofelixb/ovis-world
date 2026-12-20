@@ -17,7 +17,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
   conversation?: () => unknown; speak?: (request: Request) => Response | Promise<Response>;
   speech?: boolean; terminalInsert?: boolean;
   paneImage?: (machine: string, request: Request) => Response | Promise<Response>;
-  requireToken?: boolean; finishes?: unknown[]; manualRole?: boolean; manualReady?: boolean; manualReceipt?: boolean;
+  detachedWatch?: boolean; requireToken?: boolean; finishes?: unknown[]; manualRole?: boolean; manualReady?: boolean; manualReceipt?: boolean;
   replay?: ConstructorParameters<typeof Terminal>[4];
   silentAttach?: boolean; geometry?: { cols: number; rows: number; fixed?: boolean };
   trace?: (socket: string, frame: ClientMessage | ServerMessage) => void;
@@ -35,7 +35,8 @@ export async function startFakeOvis(input: string | Scenario, options: {
   const sockets = new Set<Socket>();
   const prompts = new Map<string, PanePromptResponse>();
   const features: ServerFeature[] = ["submit", "input-ready", "agent-only", "session-target", "prompt-watch",
-    "conversation-watch", "conversation-watch-detached", "machine-events", "machine-events-notify", "ping"];
+    "conversation-watch", "conversation-watch-detached", "machine-events", "machine-events-notify", "ping"]
+    .filter(f => options.detachedWatch !== false || f !== "conversation-watch-detached");
   features.push("input-receipt", "keys-receipt");
   if (options.terminalInsert !== false) features.push("terminal-insert");
   if (scenario.runtime === "pty-cli") features.push("watch");
