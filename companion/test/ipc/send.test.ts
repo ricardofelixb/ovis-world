@@ -110,6 +110,7 @@ for (const scenario of [
     const activity = scenario === "unbound-visible-1200" ? "    ▸ 9 tool calls · Viewed image\n\n" : "";
     const divider = activity ? "▸ Worked for 2s\n\n" : "";
     let visible = `› Sky?\n\n${activity}• Working (1s • esc to interrupt)\n\n›\n\n  GPT-5 high`;
+    let recovery = scenario === "unbound-visible-list";
     const unbound = { pane: "p1", conversation: "" };
     const visibleOnly = scenario.startsWith("unbound-visible");
     const requests: { voice: string; text: string }[] = [];
@@ -125,7 +126,7 @@ for (const scenario of [
       speech: scenario !== "upstream-no-speech",
       manualReceipt: scenario === "send-errors" || scenario === "speech-interrupt-pending",
       visible: () => visible,
-      conversation: () => visibleOnly ? { source: "scrollback", unavailable: "not_found", turns: [] }
+      conversation: () => visibleOnly ? { source: "scrollback", unavailable: "not_found", turns: [], recovery: recovery ? "waiting" : undefined }
         : { source: "codex-transcript", history_id: "orbit", turns },
       async speak(request) {
         requests.push(await request.json() as { voice: string; text: string });
@@ -241,6 +242,7 @@ for (const scenario of [
         fake.advance(1);
         await until(() => row?.attention === "working");
         await Bun.sleep(80);
+        recovery = false;
         const answer = visibleAnswers[scenario];
         const delayMs = scenario === "unbound-visible-1200" ? 1200 : scenario === "unbound-visible-400" ? 400 : 150;
         // Exercise both a lingering commentary line and a final that is the first prose to appear.

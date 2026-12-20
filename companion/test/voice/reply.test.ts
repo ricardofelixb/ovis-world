@@ -94,6 +94,29 @@ test.each([
   expect(f.packets.length).toBe(f.requests.length);
 });
 
+test.each(["failed", "raced", "different prompt"])("a %s working read cannot veto a new final or replay it", async why => {
+  await using f = await fixture();
+  f.listen();
+  f.page.turns.push(turn("user", "First prompt", "3"));
+  if (why === "failed") f.page.history_id = "";
+  const working = f.status("working");
+  if (why !== "raced") await working;
+  f.page.history_id = "orbit";
+  f.page.turns.push(turn("user", "Revised prompt", "4"), turn("assistant", "First answer", "5"));
+  await f.status("idle");
+  await working;
+  expect(f.requests).toEqual([{ text: "First answer", voice: "anna" }]);
+  // A repeated completion with no new transcript must wait, not replay the tail.
+  f.page.history_id = "";
+  await f.status("working");
+  f.page.history_id = "orbit";
+  await f.status("done");
+  expect(f.requests).toHaveLength(1);
+  f.page.turns.push(turn("assistant", "First answer", "6"));
+  await Bun.sleep(200);
+  expect(f.requests).toHaveLength(2);
+});
+
 test("each preview is fixed, bounded to a named voice and independent of terminal focus", async () => {
   await using f = await fixture();
   for (const voice of SPEECH_VOICES) {
