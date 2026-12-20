@@ -34,8 +34,8 @@ export async function startFakeOvis(input: string | Scenario, options: {
   const log = { seen: [] as unknown[], requests: [] as string[], frames: [] as ClientMessage[], sent: [] as ServerMessage[] };
   const sockets = new Set<Socket>();
   const prompts = new Map<string, PanePromptResponse>();
-  const features: ServerFeature[] = ["submit", "input-ready", "agent-only", "session-target", "prompt-watch",
-    "conversation-watch", "conversation-watch-detached", "machine-events", "machine-events-notify", "ping"]
+  const features = (["submit", "input-ready", "agent-only", "session-target", "prompt-watch",
+    "conversation-watch", "conversation-watch-detached", "machine-events", "machine-events-notify", "ping"] as ServerFeature[])
     .filter(f => options.detachedWatch !== false || f !== "conversation-watch-detached");
   features.push("input-receipt", "keys-receipt");
   if (options.terminalInsert !== false) features.push("terminal-insert");

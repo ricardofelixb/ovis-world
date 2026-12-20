@@ -62,6 +62,8 @@
       "agent_key":{"$ref":"#/definitions/key"},"conversation":{"type":"string","pattern":"^[0-9a-f]{64}$"},
       "text":{"type":"string","maxLength":160},"command":{"type":"string","maxLength":32}},
       "required":["id","agent_key","text","command"]},
+    {"additionalProperties":false,"properties":{"v":{},"type":{"const":"desk.preview.changed"},"agent_key":{"$ref":"#/definitions/key"}},
+      "required":["agent_key"]},
     {"additionalProperties":false,"properties":{"v":{},"type":{"const":"hire.options"},"id":{"$ref":"#/definitions/hireId"}},"required":["id"]},
     {"additionalProperties":false,"properties":{"v":{},"type":{"const":"hire.catalog"},"id":{"$ref":"#/definitions/hireId"},
       "machines":{"type":"array","items":{"$ref":"#/definitions/hireMachine"}},"error":{"enum":["denied","unavailable"]}},"required":["id","machines"]},

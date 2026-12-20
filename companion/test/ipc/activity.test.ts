@@ -65,7 +65,7 @@ test("a new session on the same pane takes the hint; a departed lead drops its w
     f.sync();
     await until(() => f.watched().length === 3);
     const a = f.world.agents["conv:local:a"]!;
-    const agents = { ...f.world.agents, "conv:local:a2": { ...a, key: "conv:local:a2", previewStamp: "other" } };
+    const agents: typeof f.world.agents = { ...f.world.agents, "conv:local:a2": { ...a, key: "conv:local:a2", previewStamp: "other" } };
     delete agents["conv:local:a"];
     delete agents["conv:local:c"];
     f.world = { ...f.world, agents };
