@@ -4,6 +4,8 @@ const Binder = preload("res://core/presentation/desk_binder.gd")
 const SessionState = preload("res://core/session.gd")
 const Meridian = preload("res://worlds/meridian/meridian.tscn")
 const Idle = preload("res://worlds/meridian/desk/idle_screen.gd")
+const Notice = preload("res://core/interaction/lead_notice.gd")
+const Updates = preload("res://core/interaction/lead_updates.gd")
 const MACHINE := {"state":"connected", "freshness":"live", "drive":true}
 
 
@@ -29,9 +31,11 @@ func _reads(peer: Peer) -> Array[Dictionary]:
 	return reads
 
 
-func _reply(peer: Peer, request: Dictionary, text: String, command := "", conversation := "") -> void:
+func _reply(peer: Peer, request: Dictionary, text: String, command := "", conversation := "", final := false) -> void:
 	var frame := {"v":1, "type":"desk.preview", "id":request.id, "agent_key":request.agent_key,
 		"text":text, "command":command}
+	if final:
+		frame.final = true
 	if conversation:
 		frame.conversation = conversation.repeat(64)
 	peer.deliver(frame)
@@ -59,6 +63,155 @@ func _snapshot(peer: Peer, agents: Dictionary, machines := {"pc":MACHINE}) -> vo
 
 func _activity(peer: Peer, key: String) -> void:
 	peer.deliver({"v":1, "type":"desk.preview.changed", "agent_key":key})
+
+
+func _notice(session: SessionState, binder: Binder) -> Notice:
+	var updates := Updates.new()
+	session.add_child(updates)
+	updates.setup(session)
+	var view := SubViewport.new()
+	session.add_child(view)
+	view.size = Vector2i(1536, 864)
+	session.comfort.values.card_scale = 100
+	var notice := Notice.new()
+	view.add_child(notice)
+	notice.setup(session, updates, binder)
+	return notice
+
+
+func _patch(peer: Peer, key: String, fields: Dictionary) -> void:
+	var row: Dictionary = peer.mirror.agents[key]
+	peer.deliver({"v":1, "type":"world.patch", "baseRev":peer.mirror.rev, "rev":peer.mirror.rev + 1,
+		"ops":[{"op":"put", "collection":"agents", "key":key, "value":row.merged(fields, true)}]})
+
+
+func test_delayed_off_floor_finish_uses_one_budget_slot_and_keeps_the_original_deadline() -> void:
+	var parts := _setup()
+	var session: SessionState = parts[0]
+	var peer: Peer = parts[1]
+	var binder: Binder = parts[2]
+	var room: Node = parts[3]
+	var notice := _notice(session, binder)
+	var view := notice.get_viewport() as SubViewport
+	var composer := LineEdit.new()
+	view.add_child(composer)
+	composer.grab_focus()
+	var agents := {}
+	for i in 6:
+		var lead := _lead(i)
+		agents[lead.key] = lead
+	var key := "conv:west:7"
+	agents[key] = _lead(7).merged({"key":key, "machineId":"west", "paneName":"Atlas"}, true)
+	_snapshot(peer, agents, {"pc":MACHINE, "west":MACHINE.merged({"name":"Studio"})})
+	check(binder.seating.location(key).x != binder.current_floor, "delayed answer is on another floor")
+	binder._poll_previews(10000)
+	for request in _reads(peer):
+		_reply(peer, request, "Other desk")
+	_patch(peer, key, {"attention":"done", "finish":{"epoch":"first", "id":1}})
+	var card := notice.get_node("Card") as Control
+	check(card.visible and card.size.y == 102, "no space reserved before delivery")
+	notice.advance(3.0)
+	binder._poll_previews(12999)
+	check(peer.frames.is_empty(), "no extra reads or seen receipts")
+	binder._poll_previews(13000)
+	var reads := _reads(peer)
+	check(reads.size() == 2 and str(reads[0].agent_key) == key and str(reads[1].agent_key) == "conv:pc:2",
+		"active finish jumps the preload queue but FIFO keeps the second slot")
+	var answer := "The layout now fits on smaller screens. The tests cover the expanded card, the compact badge and the jump shortcut, including when a reply arrives late."
+	for request in reads:
+		_reply(peer, request, "\u001b[32m" + answer if request.agent_key == key else "Other desk", "git diff", "a", true)
+	var reply := card.get_node_or_null("Reply") as Label
+	check(reply and reply.visible and reply.text == answer, "only the matching cleaned answer appears")
+	if reply:
+		var hero := card.get_node("Conductor") as Label
+		var context := card.get_node("Context") as Label
+		check(hero.text == "Atlas" and context.text == "Garden  ·  Studio", "keep agent and location")
+		for size: Vector2i in [Vector2i(1536, 864), Vector2i(280, 360), Vector2i(1280, 800)]:
+			view.size = size
+			session.comfort.values.card_scale = 100 if size.x == 1536 else 200
+			session.comfort.changed.emit()
+			check(reply.get_line_count() > 3 and reply.get_visible_line_count() == 3 and
+				reply.text_overrun_behavior == TextServer.OVERRUN_TRIM_ELLIPSIS_FORCE, "three lines with ellipsis")
+			check(reply.position.y >= hero.get_rect().end.y and reply.get_rect().end.y <= context.position.y and
+				context.get_rect().end.y <= card.size.y and view.get_visible_rect().encloses(notice.occupied_rect()), "scaled card fits")
+		var clicked := []
+		notice.jump_requested.connect(func(target: String) -> void: clicked.append(target))
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = true
+		click.position = card.position + context.get_rect().get_center()
+		check(notice.handle(click) and clicked == [key] and view.gui_get_focus_owner() == composer, "expanded area jumps without focus theft")
+	notice.advance(1.51)
+	var badge := notice.get_node("Badge") as Control
+	check(not card.visible and badge.visible and (badge.get_node("Summary") as Label).text == "F02 · Atlas" and
+		badge.size.y == 64 and badge.get_child_count() == 2, "original deadline and compact badge")
+	binder._poll_previews(16000)
+	for request in _reads(peer):
+		check(str(request.agent_key) != key, "the toast did not queue another read")
+		_reply(peer, request, "Late", "", "", true)
+	check(not card.visible and badge.visible and peer.frames.is_empty(), "late previews never replay or mark seen")
+	room.free()
+
+
+func test_finish_cannot_reuse_monitor_history_or_a_replaced_occupant() -> void:
+	var parts := _setup()
+	var peer: Peer = parts[1]
+	var binder: Binder = parts[2]
+	var room: Node = parts[3]
+	var session: SessionState = parts[0]
+	var notice := _notice(session, binder)
+	var a := "conv:pc:0"
+	var b := "conv:pc:1"
+	_snapshot(peer, {a:_lead(0), b:_lead(1)})
+	binder._poll_previews(10000)
+	for request in _reads(peer):
+		_reply(peer, request, "Earlier reply", "", "a")
+	_patch(peer, a, {"attention":"done"})
+	var card := notice.get_node("Card") as Control
+	var reply := card.get_node_or_null("Reply") as Label
+	check(card.size.y == 102 and binder.stations[0].screen.text == "Earlier reply", "receiptless finish starts empty despite history")
+	binder._poll_previews(13000)
+	_reply(peer, _reads(peer)[0], "Earlier reply", "git diff", "a")
+	check(card.size.y == 102, "a previous exchange is not a final answer")
+	_activity(peer, a)
+	binder._poll_previews(16000)
+	_reply(peer, _reads(peer)[0], "Current reply", "", "a", true)
+	check(reply and reply.visible and reply.text == "Current reply", "receiptless current answer")
+	if not reply:
+		room.free()
+		return
+	_patch(peer, b, {"needsYou":true})
+	check(card.size.y == 102 and not reply.visible, "urgent request never inherits an answer")
+	_patch(peer, a, {"finish":{"epoch":"first", "id":1}})
+	binder._poll_previews(19000)
+	for request in _reads(peer):
+		_reply(peer, request, "Queued answer", "", "a", true)
+	check(card.size.y == 102 and not reply.visible, "delivery cannot preempt Needs you")
+	notice.advance(5)
+	check(reply.visible and reply.text == "Queued answer", "matching result ready when queued finish opens")
+	_patch(peer, a, {"finish":{"epoch":"first", "id":2}})
+	check(not reply.visible and card.size.y == 102, "same-key replacement loses the previous answer")
+	binder._poll_previews(22000)
+	var late := _reads(peer)[0]
+	_patch(peer, a, {"previewStamp":"replacement"})
+	_reply(peer, late, "Late", "", "a", true)
+	binder._poll_previews(25000)
+	_reply(peer, _reads(peer)[0], "Different session", "", "b", true)
+	check(not reply.visible, "neither the old ID nor the new occupant can fill this toast")
+	_patch(peer, a, {"finish":{"epoch":"first", "id":3}})
+	binder._poll_previews(28000)
+	_reply(peer, _reads(peer)[0], "Latest", "", "b", true)
+	check(reply.visible, "a new finish can show a reply")
+	_activity(peer, a)
+	binder._poll_previews(31000)
+	_reply(peer, _reads(peer)[0], "", "", "b")
+	check(not reply.visible and binder.stations[0].screen.text == "Latest", "empty delivery clears only the toast")
+	_activity(peer, a)
+	binder._poll_previews(34000)
+	_reply(peer, _reads(peer)[0], "Verified", "", "b", true)
+	_patch(peer, a, {"refusal":{"code":"unconfirmed"}})
+	check(not reply.visible and card.size.y == 102, "refusal withdraws the visible answer")
+	room.free()
 
 
 func test_preload_every_floor_once_without_camera_or_movement_requests() -> void:
