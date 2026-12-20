@@ -3,6 +3,7 @@ extends Node
 const AudioDirector = preload("res://core/audio/audio_director.gd")
 const Footsteps = preload("res://core/audio/footsteps.gd")
 const Comfort = preload("res://core/settings/comfort.gd")
+const UiTheme = preload("res://core/ui/theme.gd")
 const CAPTION_MARGIN := 32
 const CAPTION_LINES := 4
 const RATE := 22050
@@ -13,7 +14,7 @@ var _streams: Dictionary[String, AudioStreamWAV] = {}
 var _hover := AudioStreamPlayer.new()
 var _click := AudioStreamPlayer.new()
 var _caption := Label.new()
-var speech_icon := Label.new()
+var speech_notice := Label.new()
 var _speech_fade: Tween
 var _reticle := preload("gaze_prompt.gd").new()
 var _hide := Timer.new()
@@ -42,22 +43,25 @@ func setup(prefs: Comfort) -> void:
 	layer.add_child(_reticle)
 	layer.add_child(_caption)
 	var hud := CanvasLayer.new()
-	hud.layer = 3 # Above the fullscreen terminal.
+	hud.layer = 6 # Above settings and the fullscreen terminal.
 	add_child(hud)
-	hud.add_child(speech_icon)
-	speech_icon.hide()
-	speech_icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	speech_icon.add_theme_constant_override("outline_size", 5)
-	speech_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	speech_icon.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
-	speech_icon.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	speech_icon.position += Vector2(-18, 12)
+	hud.add_child(speech_notice)
+	speech_notice.name = "SpeechNotice"
+	speech_notice.hide()
+	UiTheme.apply(speech_notice)
+	var glass := UiTheme.box(UiTheme.GLASS, UiTheme.GLASS_BORDER, 8, 1, 4, UiTheme.SHADOW)
+	glass.content_margin_left = 16
+	glass.content_margin_right = 16
+	speech_notice.add_theme_stylebox_override("normal", glass)
+	speech_notice.add_theme_color_override("font_color", UiTheme.BRASS)
+	speech_notice.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	speech_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	speech_notice.visibility_changed.connect(_reserve_captions)
 	_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_caption.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
 	_caption.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	_caption.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_caption.position.y -= CAPTION_MARGIN
 	_caption.add_theme_constant_override("outline_size", 6)
 	_prefs.changed.connect(_reserve_captions)
 	_reserve_captions()
@@ -67,31 +71,36 @@ func setup(prefs: Comfort) -> void:
 
 
 func sync_speech(supported: bool, notify := false) -> void:
-	var enabled := _prefs.enabled("speak_replies")
+	if supported and not notify:
+		return
 	if _speech_fade:
-		if supported and not notify:
-			return
 		_speech_fade.kill()
 		_speech_fade = null
-	speech_icon.modulate.a = 1.0
-	speech_icon.text = "🔊"
-	speech_icon.visible = supported and enabled and _prefs.number("voice") > 0 and _prefs.number("master") > 0
-	if supported and notify:
-		speech_icon.text = "🔊 Spoken replies on" if enabled else "🔇 Spoken replies off"
-		speech_icon.show()
-		_speech_fade = create_tween()
-		_speech_fade.tween_interval(2.0)
-		_speech_fade.tween_property(speech_icon, "modulate:a", 0.0, 0.2)
-		_speech_fade.tween_callback(func() -> void:
-			_speech_fade = null
-			sync_speech(true))
+	if not supported:
+		speech_notice.hide()
+		return
+	speech_notice.text = "Spoken replies on" if _prefs.enabled("speak_replies") else "Spoken replies off"
+	speech_notice.modulate.a = 1.0
+	speech_notice.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	speech_notice.position.y -= CAPTION_MARGIN
+	speech_notice.show()
+	_speech_fade = create_tween()
+	_speech_fade.tween_interval(1.8)
+	if not _prefs.enabled("reduce_motion"):
+		_speech_fade.tween_property(speech_notice, "modulate:a", 0.0, 0.2)
+	_speech_fade.tween_callback(speech_notice.hide)
 
 
 # Reserve the whole stack so the prompt never jumps as captions come and go.
 func _reserve_captions() -> void:
 	var height := _caption.get_theme_font("font").get_height(_prefs.number("caption_size"))
 	var spacing := _caption.get_theme_constant("line_spacing")
-	_reticle.caption_space = CAPTION_MARGIN + CAPTION_LINES * (height + spacing) if _prefs.enabled("captions") else 0.0
+	var margin := CAPTION_MARGIN + (speech_notice.size.y + 8 if speech_notice.visible else 0.0)
+	_caption.position.y = get_viewport().get_visible_rect().size.y - margin - _caption.size.y
+	var reserved := margin if speech_notice.visible else 0.0
+	if _prefs.enabled("captions"):
+		reserved = margin + CAPTION_LINES * (height + spacing)
+	_reticle.caption_space = reserved
 
 
 func caption_space() -> float:

@@ -70,8 +70,12 @@ func _notification(what: int) -> void:
 		input_focus_changed.emit(has_input_focus)
 
 
+func has_live_snapshot() -> bool:
+	return link.state == Link.State.READY and link.host_state != "reconnecting" and not mirror.needs_snapshot
+
+
 func speech_supported() -> bool:
-	if link.state != Link.State.READY or link.host_state == "reconnecting" or mirror.needs_snapshot:
+	if not has_live_snapshot():
 		return false
 	for machine: Dictionary in mirror.machines.values():
 		if machine.get("freshness") == "live" and machine.get("speech", false):

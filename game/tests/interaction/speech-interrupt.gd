@@ -275,7 +275,8 @@ func _preview_settings(session: SessionState) -> void:
 	assert(notice.text == "Spoken replies off" and not session.comfort.enabled("speak_replies"))
 	await _shot("seated-off")
 	var rect := notice.get_global_rect()
-	assert(absf(rect.get_center().x - root.size.x / 2.0) <= 1 and rect.end.y > root.size.y * 0.85)
+	var screen := root.get_visible_rect().size
+	assert(absf(rect.get_center().x - screen.x / 2.0) <= 1 and screen.y - rect.end.y == 32)
 	_key(KEY_F11)
 	assert(controls.terminal.screen.visible)
 	await create_timer(0.65).timeout
@@ -295,7 +296,10 @@ func _preview_settings(session: SessionState) -> void:
 	_key(KEY_ESCAPE)
 	_key(KEY_ESCAPE)
 	assert(not controls.walk.seated)
+	await create_timer(0.4).timeout
+	controls.feedback.caption("Footsteps")
 	root.push_input(shortcut)
+	assert(not notice.get_global_rect().intersects(controls.feedback._caption.get_global_rect()))
 	assert(notice.visible and notice.text == "Spoken replies off")
 	await _shot("roaming-off")
 	await create_timer(2.4).timeout
@@ -313,8 +317,10 @@ func _preview_settings(session: SessionState) -> void:
 	await process_frame
 	assert(card._bindings.talk.is_visible_in_tree() and card._bindings.talk.text == "V")
 	assert(card._bindings.dismiss.text == "X")
-	card._list.ensure_control_visible(card._bindings.dismiss)
 	await _shot("controls-roaming")
+	if not shots.is_empty():
+		for action: String in ["talk", "dismiss"]:
+			assert(card._list.get_global_rect().encloses(card._bindings[action].get_global_rect()))
 	card._bindings.next_target.pressed.emit()
 	_key(KEY_N)
 	var previous := card.find_child("PreviousAgent", true, false) as Label
@@ -322,7 +328,8 @@ func _preview_settings(session: SessionState) -> void:
 	roam.button_pressed = false
 	office.button_pressed = true
 	await process_frame
-	card._list.ensure_control_visible(office.get_parent().get_child(office.get_index()+1) as Control)
+	var alert := card.find_child("NextAlert", true, false) as Label
+	assert(alert.text == "Ctrl+Shift+E")
 	await _shot("controls-office")
 	office.button_pressed = false
 	desk.button_pressed = true
@@ -331,7 +338,6 @@ func _preview_settings(session: SessionState) -> void:
 	var spoken := card.find_child("SpokenReplies", true, false) as Label
 	assert(dictate.is_visible_in_tree() and dictate.text == "Ctrl+Shift+Space")
 	assert(spoken.is_visible_in_tree() and spoken.text == "Ctrl+Shift+S")
-	card._list.ensure_control_visible(spoken)
 	await _shot("controls-desk")
 	desk.button_pressed = false
 	assert(card._voice_controls.is_visible_in_tree() and card._previews.size() == 21)

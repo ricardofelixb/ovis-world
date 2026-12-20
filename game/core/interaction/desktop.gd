@@ -85,13 +85,11 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	_apply()
 	add_child(feedback)
 	feedback.setup(_prefs)
-	_session.mirror.changed.connect(_sync_speech_icon)
-	_session.link.state_changed.connect(_sync_speech_icon)
+	_session.mirror.changed.connect(_sync_speech_support)
+	_session.link.state_changed.connect(_sync_speech_support)
 	_session.link.received.connect(func(frame: Dictionary) -> void:
 		if frame.type == "link.state":
-			_sync_speech_icon())
-	_prefs.changed.connect(_sync_speech_icon)
-	_sync_speech_icon()
+			_sync_speech_support())
 	_card.visibility_changed.connect(func() -> void:
 		# Settings pause routes, but discard manual momentum.
 		if _card.visible:
@@ -783,8 +781,9 @@ func _notification(what: int) -> void:
 			dismiss.close()
 
 
-func _sync_speech_icon() -> void:
-	feedback.sync_speech(_session.speech_supported())
+func _sync_speech_support() -> void:
+	if feedback.speech_notice.visible:
+		feedback.sync_speech(_session.speech_supported())
 
 
 func _input(event: InputEvent) -> void:

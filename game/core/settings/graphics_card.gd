@@ -8,6 +8,11 @@ var request_latest: Callable
 var _picker := OptionButton.new()
 var _card := PanelContainer.new()
 var _bindings: Dictionary[String, Button] = {}
+var _groups: Array[Button] = []
+var _previous := Label.new()
+var _dictate := Label.new()
+var _spoken := Label.new()
+var _dictation_toggle := CheckBox.new()
 var _list := ScrollContainer.new()
 var _waiting := ""
 var _update_http: HTTPRequest
@@ -102,9 +107,12 @@ func _ready() -> void:
 		_waiting = ""
 		_refresh_keys()
 		if visible:
+			_refresh_voice_support()
 			_picker.grab_focus()
 			_list.scroll_vertical = 0
 		else:
+			for group in _groups:
+				group.button_pressed = false
 			_voices_fold.button_pressed = false
 			_other_fold.button_pressed = false
 			_preview.cancel())
@@ -149,7 +157,7 @@ func _options(column: VBoxContainer) -> void:
 		notice.text = "No audio device. Sound is off."
 		column.add_child(notice)
 	for key: String in _comfort.values:
-		if key in ["voice", "speak_replies"]:
+		if key in ["voice", "speak_replies", "toggle_push_to_talk"]:
 			continue
 		if key in _comfort.RANGES:
 			_slider(column, key)
@@ -160,15 +168,86 @@ func _options(column: VBoxContainer) -> void:
 			toggle.toggled.connect(func(on: bool) -> void: _comfort.change(key, on))
 			column.add_child(toggle)
 	_voices(column)
-	_section(column, "Keyboard   /   Select to rebind")
-	for key: String in _comfort.keys:
-		var button := Button.new()
-		_bindings[key] = button
-		column.add_child(button)
-		button.pressed.connect(func() -> void:
-			_waiting = key
-			_refresh_keys())
+	_controls(column)
+	_refresh_voice_support()
+
+
+func _controls(column: VBoxContainer) -> void:
+	_section(column, "Controls")
+	var roam := _group(column, "Roaming")
+	_binding(roam, "interact", "Quick travel")
+	_binding(roam, "activate", "Walk to target")
+	_binding(roam, "talk", "Talk · tap again to send")
+	_binding(roam, "dismiss", "Dismiss agent")
+	_binding(roam, "next_target", "Next agent")
+	_fixed(roam, "Previous agent", "", _previous)
+	_fixed(roam, "Sprint", "Shift")
+	_fixed(roam, "Settings / Cancel", "Esc")
+	for action: String in ["forward", "back", "left", "right", "look_left", "look_right", "look_up", "look_down"]:
+		_binding(roam, action, action.capitalize())
+	var office := _group(column, "Office")
+	_fixed(office, "Search agents", _chord("agents_menu"))
+	_fixed(office, "Floors", _chord("floors_menu"))
+	_fixed(office, "Overview", _chord("overview_menu"))
+	_fixed(office, "Next alert", _chord("next_alert"))
+	var desk := _group(column, "Desk")
+	_fixed(desk, "Spoken replies", _chord("toggle_speech"), _spoken)
+	_fixed(desk, "Dictate", _chord("push_to_talk"), _dictate)
+	_dictation_toggle.text = "Tap instead of hold to dictate"
+	_dictation_toggle.button_pressed = _comfort.enabled("toggle_push_to_talk")
+	_dictation_toggle.toggled.connect(func(on: bool) -> void: _comfort.change("toggle_push_to_talk", on))
+	desk.add_child(_dictation_toggle)
+	_fixed(desk, "Fullscreen", "F11")
+	_fixed(desk, "Fit fullscreen", "Ctrl+0")
+	_fixed(desk, "Zoom", "Ctrl+Wheel")
+	_fixed(desk, "Copy", _chord("terminal_copy"))
+	_fixed(desk, "Paste", _chord("terminal_paste"))
+	_fixed(desk, "New line", "Shift+Enter")
+	_fixed(desk, "Back", "Esc")
 	_refresh_keys()
+
+
+func _group(column: VBoxContainer, title: String) -> VBoxContainer:
+	var fold := Button.new()
+	fold.name = title + "Disclosure"
+	_groups.append(fold)
+	var rows := VBoxContainer.new()
+	_disclosure(column, fold, rows, title)
+	return rows
+
+
+func _chord(action: String) -> String:
+	var code: Key = _comfort.CHORDS[action]
+	return "Ctrl+Shift+" + OS.get_keycode_string(code)
+
+
+func _row(parent: VBoxContainer, title: String, shortcut: Control) -> void:
+	var row := HBoxContainer.new()
+	parent.add_child(row)
+	var label := Label.new()
+	label.text = title
+	label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	row.add_child(label)
+	row.add_child(shortcut)
+
+
+func _binding(parent: VBoxContainer, action: String, title: String) -> void:
+	var button := Button.new()
+	button.custom_minimum_size.x = 96
+	button.tooltip_text = "Change shortcut"
+	_bindings[action] = button
+	_row(parent, title, button)
+	button.pressed.connect(func() -> void:
+		_waiting = action
+		_refresh_keys())
+
+
+func _fixed(parent: VBoxContainer, title: String, text: String, shortcut := Label.new()) -> void:
+	shortcut.name = title.replace("/", "").to_pascal_case()
+	shortcut.text = text
+	shortcut.modulate = UiTheme.BRASS
+	_row(parent, title, shortcut)
 
 
 func _slider(column: VBoxContainer, key: String) -> void:
@@ -235,7 +314,6 @@ func _voices(column: VBoxContainer) -> void:
 	_session.input_focus_changed.connect(func(active: bool) -> void:
 		if not active:
 			_preview.cancel())
-	_refresh_voice_support()
 	_refresh_voices()
 
 
@@ -250,17 +328,47 @@ func _disclosure(parent: VBoxContainer, button: Button, details: VBoxContainer, 
 		button.text = ("▾  " if open else "▸  ") + label
 		details.visible = open
 		if open:
-			_reveal_voice_details.call_deferred(details)
-		_refresh_voices())
+			_reveal_details.call_deferred(button, details)
+		if button in _groups:
+			_waiting = ""
+			_refresh_keys()
+		else:
+			_refresh_voices())
 
 
-func _reveal_voice_details(details: VBoxContainer) -> void:
-	if details.is_visible_in_tree() and details.get_child_count() > 0:
-		_list.ensure_control_visible(details.get_child(0) as Control)
+func _reveal_details(button: Button, details: VBoxContainer) -> void:
+	# Wait for nested rows to settle before scrolling the group into view.
+	await get_tree().process_frame
+	if details.is_visible_in_tree() and (button.position.y < _list.scroll_vertical or
+			details.get_rect().end.y > _list.scroll_vertical + _list.size.y):
+		_list.scroll_vertical = roundi(button.position.y)
 
 
 func _refresh_voice_support() -> void:
+	if not visible:
+		return
 	_voice_controls.visible = _session.speech_supported()
+	_spoken.get_parent_control().visible = _voice_controls.visible
+	var dictate := false
+	var talk := false
+	if _session.has_live_snapshot():
+		for agent: Dictionary in _session.mirror.agents.values():
+			var caps: Dictionary = agent.get("capabilities", {})
+			if agent.get("freshness") != "live" or not caps.get("dictate"):
+				continue
+			var machine: Dictionary = _session.mirror.machines.get(agent.get("machineId"), {})
+			if machine.get("freshness") != "live":
+				continue
+			dictate = true
+			if machine.get("speech") and caps.get("speak"):
+				talk = true
+				break
+	_dictate.get_parent_control().visible = dictate
+	_dictation_toggle.visible = dictate
+	_bindings.talk.get_parent_control().visible = talk
+	if not talk and _waiting == "talk":
+		_waiting = ""
+		_refresh_keys()
 	if not _voice_controls.visible:
 		_preview.cancel(false)
 		_voices_fold.button_pressed = false
@@ -361,16 +469,17 @@ func _on_update_checked(result: int, response_code: int, body: PackedByteArray) 
 
 func _refresh_keys() -> void:
 	for action: String in _bindings:
-		var code: Key = _comfort.keys[action]
-		var label := "Press a key…" if _waiting == action else OS.get_keycode_string(code)
-		_bindings[action].text = action.capitalize() + "    /    " + label
+		_bindings[action].text = "Press a key…" if _waiting == action else _comfort.key_label(action)
+	_previous.text = "Shift+" + _comfort.key_label("next_target")
 
 
 func _input(event: InputEvent) -> void:
 	if not visible or not event.is_pressed():
 		return
 	if _waiting and event is InputEventKey and not event.is_echo():
-		_comfort.remap(_waiting, (event as InputEventKey).keycode)
+		var key := event as InputEventKey
+		if not key.get_modifiers_mask():
+			_comfort.remap(_waiting, key.keycode)
 		_waiting = ""
 		_refresh_keys()
 	elif event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out") or event.is_action_pressed("settings"):
