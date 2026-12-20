@@ -305,6 +305,15 @@ func test_ultra_windows_reflect_the_eye_across_the_north_wall() -> void:
 		check(camera.global_position.is_equal_approx(Vector3(3.6, 1.48, -7.9)), "Eye mirrored about z = -7")
 		check(camera.global_basis.z.is_equal_approx(eye.global_basis.z.bounce(Vector3.BACK)), "Match the viewing angle")
 		check(camera.fov == eye.fov and camera.cull_mask & panes.layers == 0, "Match lens without capturing the glass")
+		var reflection := camera.get_viewport() as SubViewport
+		eye.rotation = Vector3(0, PI, 0)
+		RenderingServer.frame_pre_draw.emit()
+		check(reflection.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Skip the wall behind the player")
+		eye.rotation = Vector3.ZERO
+		eye.position.x += 1
+		RenderingServer.frame_pre_draw.emit()
+		check(reflection.render_target_update_mode != SubViewport.UPDATE_DISABLED
+			and is_equal_approx(camera.global_position.x, eye.global_position.x), "Resume at the new eye position")
 	graphics.overrides["ssr"] = false
 	graphics.apply(view, null)
 	check(panes.material_override == null and panes.find_children("*", "Camera3D", true, false).is_empty(),
