@@ -26,7 +26,8 @@ function prose(value: unknown, full = false) {
   const plain = full ? value.trim() : Bun.stripANSI(value).trim().split(/\r?\n[ \t]*\r?\n/, 1)[0]!.split(/\r?\n/)
     .filter(line => !/^(?:[-*] )?(?:https?:\/\/\S+|\[[^\]]+\]\((?:https?:\/\/|\/)[^)]*\))$/.test(line.trim()))
     .join(" ").replace(/[\p{Cc}\p{Cf}]/gu, " ");
-  if (full && /\b(?:pins?|pass[ _-]?codes?|personal identification numbers?)\b/i.test(plain)) return "";
+  if (full && (/\b(?:pins?|pass[ _-]?codes?|personal identification numbers?)\b/i.test(plain)
+    || /\b(?:verification|one[\s_\p{Pd}]+time(?:[\s_\p{Pd}]+login)?)[\s_\p{Pd}]+codes?\b/iu.test(plain))) return "";
   if (/\btool\s+output\b/i.test(plain)) return "";
   if (/^\s*(?:error\b|failed\b|thinking\b|reasoning\b|working\b|finished\b|done|idle)\s*(?:$|[:(…])/i.test(plain)) return "";
   if (/password|passwd|passphrase|secret|credential|token|authorization|bearer|cookie|api[ _-]?key|private[ _-]?key|access[ _-]?key|\botp\b|pin code|mnemonic|recovery code/i.test(plain)
