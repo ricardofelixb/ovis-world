@@ -17,7 +17,7 @@ const ROOM_COUNT := Seating.DESKS / Seating.ROOM
 const PREVIEW_DESKS := 2
 const PREVIEW_RANGE := 5.0
 const PREVIEW_EVERY := 3000
-## Drop an update the desk has not refreshed, so old work never reads as current.
+## Only pending reads and tool activity expire. The reply belongs to the conversation.
 const PREVIEW_TTL := 12000
 
 class Hire:
@@ -465,7 +465,7 @@ func _poll_previews(now: int) -> void:
 			station.ask = ""
 		if station.shown and now - station.shown > PREVIEW_TTL:
 			station.shown = 0
-			station.screen.show_preview("", "")
+			station.screen.show_preview("", "", true)
 	var camera := get_viewport().get_camera_3d()
 	if not _live_link() or stale or is_instance_valid(range_eye) or not camera:
 		return
