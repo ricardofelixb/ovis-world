@@ -434,11 +434,16 @@ func test_focus_matches_the_seat_ease_unless_already_retreating() -> void:
 		if retreat:
 			Input.action_press("back")
 			var previous := lens.dof_blur_amount
+			var far_edge := desk.to_global(Vector3(0, 0.6, -1))
+			var sharp := true
 			for frame in 36:
 				controls.advance(1.0 / 60)
 				check(lens.dof_blur_amount <= previous, "backing away never strengthens focus")
+				if lens.dof_blur_amount > 0 and lens.dof_blur_far_distance < -eye.to_local(far_edge).z:
+					sharp = false
 				previous = lens.dof_blur_amount
 			Input.action_release("back")
+			check(sharp, "the far edge stays sharp as the seat lens fades")
 			check(not eye.attributes, "clear by the time the camera stands")
 		else:
 			controls.advance(walk.SIT_SECONDS / 2)
