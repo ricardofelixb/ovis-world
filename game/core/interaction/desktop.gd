@@ -51,6 +51,7 @@ var _jump_key := ""
 var _jump_stamp: Array = []
 var _playing := false
 var _captured := false
+var _v_bound := false
 var _drag := false
 var _turned := false
 @onready var _session := get_node("/root/Session") as SessionState
@@ -438,6 +439,7 @@ func _target(action: String, center: Vector3, size: Vector3, approach: Vector3) 
 
 
 func _apply() -> void:
+	_v_bound = KEY_V in _prefs.keys.values()
 	walk.fov = _prefs.number("fov")
 	_prefs.mix(walk.duck_db)
 	if _card.visible:
@@ -757,7 +759,7 @@ func _sync_cursor(dwell := 0.0) -> void:
 	_gaze_target = gaze
 	var shown := target and (target == _aim or _gaze_dwell >= GAZE_DWELL_SECONDS)
 	var talk_hint := ""
-	if shown and not _fade.visible and KEY_V not in _prefs.keys.values() \
+	if shown and not _fade.visible and not _v_bound \
 		and (target != _aim or target == _hit(Pointer.GamepadPointer.ray(walk.eye))):
 		talk_hint = gaze_voice.hint(_voice_key(target))
 	feedback.aim(roam, target.action if shown else "", talk_hint)

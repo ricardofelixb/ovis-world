@@ -105,13 +105,15 @@ var _priority_preview := ""
 var _asks := 0
 var _next_preview := 0
 var _next_preview_batch := 0
-var _atmosphere: Node
+var _clock: Object
 var _preview_clock := 0
 
 
 func mount(session: SessionState, room: Node3D, path := "user://seating.json") -> void:
 	_session = session
-	_atmosphere = room.get_node_or_null("Atmosphere")
+	var atmosphere := room.get_node_or_null("Atmosphere")
+	var clock: Variant = atmosphere.get("clock") if atmosphere else null
+	_clock = clock if clock is Object else null
 	var meridian := room.scene_file_path == "res://worlds/meridian/meridian.tscn"
 	if meridian:
 		seating.configure(path)
@@ -596,13 +598,10 @@ func _process(delta: float) -> void:
 		_update_board()
 	var camera := get_viewport().get_camera_3d()
 	var hour := -1.0
-	if is_instance_valid(_atmosphere):
-		var clock: Variant = _atmosphere.get("clock")
-		if clock is Object:
-			var clock_obj: Object = clock
-			var raw_hour: Variant = clock_obj.get("hour")
-			if raw_hour is float:
-				hour = raw_hour
+	if is_instance_valid(_clock):
+		var raw_hour: Variant = _clock.get("hour")
+		if raw_hour is float:
+			hour = raw_hour
 	for station in stations:
 		if station.cues.actor:
 			station.cues.advance(delta, hour)

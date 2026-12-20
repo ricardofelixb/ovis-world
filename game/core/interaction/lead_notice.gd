@@ -266,6 +266,8 @@ func _sync_waiting() -> void:
 
 
 func waiting_entries(exclude_key := "") -> Array[Dictionary]:
+	if _waiting.is_empty():
+		return []
 	var pending := {}
 	for item in _queue:
 		if item.kind == Updates.FINISHED and not item.presented:

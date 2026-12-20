@@ -92,7 +92,7 @@ func _align() -> void:
 	var dimensions := view.get_visible_rect().size
 	if not eye or dimensions.x < 2 or dimensions.y < 2:
 		for wall in _walls:
-			wall.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			wall.disable()
 		return
 	# Scale both axes together and truncate to stay within the per-wall budget.
 	var scale := minf(sqrt(PIXEL_BUDGET / (dimensions.x * dimensions.y)), 1.0)
@@ -100,10 +100,10 @@ func _align() -> void:
 	var frustum := eye.get_frustum()
 	var pose := eye.get_camera_transform()
 	for wall in _walls:
-		if wall.windows_visible(frustum):
+		if wall.windows_visible(frustum, pose):
 			wall.mirror(eye, pose, target)
 		else:
-			wall.render_target_update_mode = SubViewport.UPDATE_DISABLED
+			wall.disable()
 
 
 func _exit_tree() -> void:
@@ -144,8 +144,12 @@ class Wall extends SubViewport:
 		_camera.cull_mask = 3 if normal == Vector3.RIGHT else 3 | WEST_FRAME_LAYER
 		add_child(_camera)
 
-	func windows_visible(frustum: Array[Plane]) -> bool:
-		if not _mesh.is_visible_in_tree():
+	func disable() -> void:
+		if render_target_update_mode != UPDATE_DISABLED:
+			render_target_update_mode = UPDATE_DISABLED
+
+	func windows_visible(frustum: Array[Plane], pose: Transform3D) -> bool:
+		if _plane.distance_to(pose.origin) <= 0.0 or not _mesh.is_visible_in_tree():
 			return false
 		# Reject only when the entire wall lies outside a frustum plane.
 		for plane in frustum:
@@ -160,12 +164,18 @@ class Wall extends SubViewport:
 		pose.origin -= 2.0 * _plane.distance_to(pose.origin) * normal
 		# Restore a right-handed camera. The shader reverses screen X.
 		pose.basis = Basis(-pose.basis.x.bounce(normal), pose.basis.y.bounce(normal), pose.basis.z.bounce(normal))
-		_camera.global_transform = pose
-		# Pre-draw runs after the normal transform flush. Submit this frame's pose now.
-		_camera.force_update_transform()
-		_camera.keep_aspect = eye.keep_aspect
-		_camera.fov = eye.fov
+		if _camera.global_transform != pose:
+			_camera.global_transform = pose
+			# Pre-draw runs after the normal transform flush. Submit this frame's pose now.
+			_camera.force_update_transform()
+		if _camera.keep_aspect != eye.keep_aspect:
+			_camera.keep_aspect = eye.keep_aspect
+		if _camera.fov != eye.fov:
+			_camera.fov = eye.fov
 		# A side mirror can look through two room lengths. Stop just past the far corner.
 		var forward := -pose.basis.z
-		_camera.far = maxf(50.0, forward.dot(ROOM.get_support(forward) - pose.origin) + 0.1)
-		render_target_update_mode = UPDATE_ALWAYS
+		var limit := maxf(50.0, forward.dot(ROOM.get_support(forward) - pose.origin) + 0.1)
+		if not is_equal_approx(_camera.far, limit):
+			_camera.far = limit
+		if render_target_update_mode != UPDATE_ALWAYS:
+			render_target_update_mode = UPDATE_ALWAYS

@@ -94,8 +94,11 @@ func apply_graphics(preset: String) -> void:
 
 func illuminate(daylight: float, cloud: float, rain: float, house: float, cutaway: float) -> void:
 	var level := 1.0 - daylight * (0.46 - 0.28 * cloud - 0.18 * rain)
-	if cutaway == _last_cutaway and absf(level - _last_level) < 0.0005 and absf(house - _last_house) < 0.0005:
-		return
+	# Only throttle daylight drift at full output. Tiny changes during a
+	# house or cutaway fade can cross the pool visibility threshold.
+	if cutaway == _last_cutaway and house == _last_house:
+		if level == _last_level or (house == 0 and cutaway == 0 and absf(level - _last_level) < 0.0005):
+			return
 	_last_level = level
 	_last_house = house
 	_last_cutaway = cutaway
@@ -109,4 +112,10 @@ func illuminate(daylight: float, cloud: float, rain: float, house: float, cutawa
 	_shelves.emission_energy_multiplier = (0.35 + level * 0.63) * glow
 	_reveals.emission_energy_multiplier = (0.28 + 0.53 * level) * glow
 	for light in _pools:
-		light.light_energy = _pools[light].dot(output)
+		var energy := _pools[light].dot(output)
+		if light.light_energy != energy:
+			light.light_energy = energy
+		# Forward+ still clusters visible lights with zero energy.
+		var lit := energy > 0.0005
+		if light.visible != lit:
+			light.visible = lit

@@ -15,6 +15,8 @@ const SEAT_GUEST := ^"seat_guest"
 const FOCUS_CAMERA := ^"focus_camera"
 ## Ultra draws each Folio LOD this much farther; 0.0 (unbounded) stays 0.0.
 const ULTRA_LOD_SCALE := 2.5
+const FIXED_PIECES := ["SM_Display", "SM_Guest", "SM_Joinery", "SM_Keys", "SM_Mascot", "SM_Pivot", "SM_Stationery", "SM_Stem"]
+static var _joinery: Dictionary[String, ArrayMesh] = {}
 
 @onready var monitor_surface := get_node(MONITOR_SURFACE) as MeshInstance3D
 @onready var _card := $Terminal as SubViewport
@@ -46,6 +48,42 @@ func _room_has_lightmap() -> bool:
 	return false
 
 
+# The studio bake addresses individual pieces. Only the dynamically lit room
+# can share one surface per finish, leaving sockets and emissive plates local.
+func _batch_joinery(suffix: String) -> void:
+	var target := $Folio.get_node("SM_Joinery" + suffix) as MeshInstance3D
+	var build := not _joinery.has(suffix)
+	var surfaces: Dictionary[Material, SurfaceTool] = {}
+	for piece: String in FIXED_PIECES:
+		var part := $Folio.get_node(piece + suffix) as MeshInstance3D
+		if build:
+			for i in part.mesh.get_surface_count():
+				var finish := part.get_active_material(i)
+				if not surfaces.has(finish):
+					surfaces[finish] = SurfaceTool.new()
+				surfaces[finish].append_from(part.mesh, i, part.transform)
+		if part != target:
+			$Folio.remove_child(part)
+			part.queue_free()
+	if build:
+		var merged := ArrayMesh.new()
+		for finish in surfaces:
+			surfaces[finish].set_material(finish)
+			surfaces[finish].commit(merged)
+		_joinery[suffix] = merged
+	# The walnut override belongs to the old surface order. The merged mesh
+	# already includes each active finish, including that override.
+	for i in target.get_surface_override_material_count():
+		target.set_surface_override_material(i, null)
+	# Expand symmetrically so the display and stools don't shift the point
+	# used for LOD distances and dynamic lightmap sampling.
+	var center := target.transform * target.get_aabb().get_center()
+	target.transform = Transform3D.IDENTITY
+	target.mesh = _joinery[suffix]
+	var bounds := target.get_aabb().grow(0.00001) # Allow for rounding at the mirrored edge.
+	target.custom_aabb = bounds.merge(AABB(2 * center - bounds.end, bounds.size))
+
+
 func _ready() -> void:
 	var room_gi := _room_has_lightmap()
 	if room_gi:
@@ -56,6 +94,8 @@ func _ready() -> void:
 			joinery_gi.light_data = null
 			remove_child(joinery_gi)
 			joinery_gi.queue_free()
+		for suffix: String in ["", "_LOD1", "_LOD2"]:
+			_batch_joinery(suffix)
 	var address := String(get_parent().name).trim_prefix("desk_slot_")
 	if address.is_valid_int():
 		($nameplate/Inscription as Label3D).text = "F O L I O    /    " + address

@@ -284,7 +284,6 @@ func test_meridian_desks_use_dynamic_gi_without_local_studio_bake() -> void:
 		for part: MeshInstance3D in desk.find_children("*", "MeshInstance3D", true, false):
 			check(part.gi_mode == GeometryInstance3D.GI_MODE_DYNAMIC,
 				"All desk LODs must use dynamic GI in Meridian: %s/%s" % [slot_name, part.name])
-	view.free()
 
 	# Standalone desk studio has no room LightmapGI and keeps JoineryGI intact.
 	var studio_view := SubViewport.new()
@@ -292,8 +291,39 @@ func test_meridian_desks_use_dynamic_gi_without_local_studio_bake() -> void:
 	var studio := (load("res://worlds/meridian/desk/studio.tscn") as PackedScene).instantiate() as Node3D
 	var studio_desk := preload("res://worlds/meridian/desk/hero_desk.gd").mount(studio)
 	studio_view.add_child(studio)
-	check(studio_desk.get_node_or_null("JoineryGI") is LightmapGI, "Standalone studio keeps JoineryGI")
+	var bake := studio_desk.get_node_or_null("JoineryGI") as LightmapGI
+	check(bake and bake.light_data and bake.light_data.get_user_count() > 0, "Standalone studio keeps JoineryGI")
+	var authored := _folio_ranges(studio_desk)
+	for suffix: String in ["", "_LOD1", "_LOD2"]:
+		var expected: Dictionary[Material, int] = {}
+		for piece: String in ["Display", "Guest", "Joinery", "Keys", "Mascot", "Pivot", "Stationery", "Stem"]:
+			var part := studio_desk.get_node("Folio/SM_" + piece + suffix) as MeshInstance3D
+			var mesh := part.mesh as ArrayMesh
+			for i in mesh.get_surface_count():
+				var finish := part.get_active_material(i)
+				expected[finish] = expected.get(finish, 0) + mesh.surface_get_array_index_len(i)
+		var key := "SM_Joinery" + suffix
+		var original := studio_desk.get_node("Folio/" + key) as MeshInstance3D
+		var shared := (desks[0].get_node("Folio/" + key) as MeshInstance3D).mesh as ArrayMesh
+		var actual: Dictionary[Material, int] = {}
+		for i in shared.get_surface_count():
+			actual[shared.surface_get_material(i)] = shared.surface_get_array_index_len(i)
+		check(actual == expected and shared.get_surface_count() == expected.size(),
+			"All authored triangles in one surface per material: " + key)
+		for desk in desks:
+			var lod := desk.get_node("Folio/" + key) as MeshInstance3D
+			check(lod.mesh == shared and desk.get_node("Folio").get_child_count() == 6
+				and desk.has_node("Folio/SM_Plate" + suffix), "Only shared joinery and local plates in Folio")
+			for i in shared.get_surface_count():
+				check(lod.get_active_material(i) == shared.surface_get_material(i), "Keep merged finish: %s/%d" % [key, i])
+			var bounds := lod.custom_aabb if lod.custom_aabb.has_volume() else lod.get_aabb()
+			check(bounds.get_center().is_equal_approx(original.get_aabb().get_center())
+				and bounds.encloses(shared.get_aabb()), "Keep the original joinery LOD center and cover all pieces: " + key)
+			check(Vector2(lod.visibility_range_begin, lod.visibility_range_end) == authored[key], "Keep ranges: " + key)
+			var caster := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if suffix == "_LOD2" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			check(lod.cast_shadow == caster, "Only far joinery casts shadows: " + key)
 	studio_view.free()
+	view.free()
 
 
 func _reflection_for(panes: MeshInstance3D, sampler: StringName, glass: ShaderMaterial = null) -> SubViewport:
@@ -343,6 +373,11 @@ func test_ultra_windows_reflect_the_eye_across_the_north_wall() -> void:
 		eye.rotation = Vector3(0, PI, 0)
 		RenderingServer.frame_pre_draw.emit()
 		check(reflection.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Skip the wall behind the player")
+		var inside := eye.position
+		eye.position.z = -8
+		RenderingServer.frame_pre_draw.emit()
+		check(reflection.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Skip the back face even in view")
+		eye.position = inside
 		view.size = Vector2i(1280, 720)
 		eye.rotation = Vector3.ZERO
 		eye.position.x += 1
@@ -459,6 +494,13 @@ func test_ultra_corner_windows_track_and_cull_each_wall_independently() -> void:
 	var west := _reflection_for(panes, &"office", smoke) if smoke else null
 	check(north != null and east != null and west != null, "Bind a live office view to each wall")
 	if north and east and west:
+		var probe := room.get_node("Lighting/EastBay") as ReflectionProbe
+		var batches := room.get_node("District").find_children("*", "MultiMeshInstance3D", false, false)
+		check(not batches.is_empty(), "City geometry loaded")
+		var mirrors := north.get_camera_3d().cull_mask | east.get_camera_3d().cull_mask | west.get_camera_3d().cull_mask
+		for batch: MultiMeshInstance3D in batches:
+			check(batch.layers == 1 << 5 and batch.layers & eye.cull_mask & probe.cull_mask
+				and not batch.layers & mirrors, "City visible to player and probes only: " + batch.name)
 		for side: int in [1, -1]:
 			var facing := east if side == 1 else west
 			var opposite := west if side == 1 else east

@@ -23,36 +23,48 @@ vec3 random3(vec2 cell) {
 }
 
 // XY lens slope, Z coverage. Each moving bead leaves a winding, tapering film.
-vec3 drops(vec2 p, float t, float moving) {
-	vec2 grid = p * mix(vec2(21.), vec2(7.,1.4), moving);
+vec3 drops(vec2 p, float footprint, float t, bool moving) {
+	vec2 grid = p * (moving ? vec2(7.,1.4) : vec2(21.));
 	float lane = random3(vec2(floor(grid.x),1.)).x;
-	grid.y += lane*57. + moving*(t*(.08+.29*lane) + .04*sin(t*4.+lane*21.));
+	float offset = lane*57.;
+	if (moving) {
+		offset += t*(.08+.29*lane) + .04*sin(t*4.+lane*21.);
+	}
+	grid.y += offset;
 	vec3 key = random3(floor(grid));
 	vec2 q = fract(grid)-.5;
-	q.x += .55*(key.x-.5) + moving*(.031*sin(p.y*52.+lane*55.)+.045*sin(p.y*19.));
-	q.y += .58*(key.y-.5)*(1.-moving);
-	float size = (.044+.15*key.y*key.y) * (1.-.46*moving);
-	vec2 lens = q * vec2(1.,1.+3.*moving) / size;
+	float size = .044+.15*key.y*key.y;
+	if (moving) {
+		q.x += .55*(key.x-.5) + (.031*sin(p.y*52.+lane*55.)+.045*sin(p.y*19.));
+		size *= .54;
+	} else {
+		q += vec2(.55,.58)*(key.xy-.5);
+	}
+	vec2 lens = (moving ? q*vec2(1.,4.) : q) / size;
 	float d = length(lens);
-	float aa = clamp(length(fwidth(p))*42., .055,.7);
+	float aa = clamp(footprint*42., .055,.7);
 	float bead = 1.-smoothstep(1.-aa,1.+aa,d);
-	float film = moving * smoothstep(.0,.035,q.y) * (1.-smoothstep(.08,.49,q.y));
-	film *= 1.-smoothstep(.13,.75,abs(lens.x));
 	float wet = smoothstep(key.z,key.z+.14,rain*.91) * (1.-smoothstep(.39,.5,abs(q.y)));
+	if (!moving) {
+		return vec3(lens*bead, bead) * wet;
+	}
+	float film = smoothstep(.0,.035,q.y) * (1.-smoothstep(.08,.49,q.y));
+	film *= 1.-smoothstep(.13,.75,abs(lens.x));
 	return vec3(lens*bead + vec2(lens.x*film*2.,0.), bead+.62*film) * wet;
 }
 
 void fragment() {
 	float t = still ? 0. : TIME;
 	vec2 p = pane * (1.-.35*roof);
-	vec3 lens = drops(p,t,0.);
+	float footprint = length(fwidth(p));
+	vec3 lens = drops(p,footprint,t,false);
 	if (!low_detail) {
-		lens += drops(p*.55+2.,t,0.);
+		lens += drops(p*.55+2.,footprint*.55,t,false);
 	}
 	if (roof < .5) {
-		lens += drops(p,t,1.);
+		lens += drops(p,footprint,t,true);
 		if (!low_detail && rain > .01) {
-			lens += drops(p*1.6+4., t*.76,1.) * rain;
+			lens += drops(p*1.6+4.,footprint*1.6,t*.76,true) * rain;
 		}
 	}
 	vec3 scene = textureLod(view_color,SCREEN_UV-lens.xy*vec2(.003,.006),0.).rgb;
