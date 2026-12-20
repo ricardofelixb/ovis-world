@@ -84,7 +84,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
   type Read = Awaited<ReturnType<typeof verifiedPreview>>;
   // A standing listener follows one take, not the focused terminal.
   let seat: { request: Extract<Request, { type: "speech.listen" }>; agent: AgentRecord; spoken?: string;
-    standing?: { prompt: string; submitted?: AgentRecord } } | undefined;
+    standing?: { prompt: string; base?: Read; lastCheck?: AgentRecord } } | undefined;
   let checkpoint: Read;
   function interrupt() {
     active?.abort();
@@ -171,12 +171,13 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     if (standing) {
       // Don't consume the baseline or play anything until the host confirms
       // delivery. A fast reply can finish while the receipt is still in flight.
-      const submitted = standing.submitted;
-      if (submitted && agent.attention !== "working" && checkpoint &&
-          (submitted.attention !== agent.attention || submitted.finish?.id !== agent.finish?.id ||
-           submitted.changedAt !== agent.changedAt || submitted.previewRevision !== agent.previewRevision)) {
-        const base = checkpoint;
-        void complete(base, start());
+      const last = standing.lastCheck;
+      if (last && !seat.spoken && agent.attention === "working") return interrupt();
+      if (last && !seat.spoken && standing.base &&
+          (prior.attention === "working" || last.attention !== agent.attention || last.finish?.id !== agent.finish?.id ||
+           last.changedAt !== agent.changedAt || last.previewRevision !== agent.previewRevision)) {
+        standing.lastCheck = agent;
+        void complete(standing.base, start());
       }
     } else if (prior.attention !== "working" && agent.attention === "working") {
       // An early snapshot can identify a stale tail, but the agent often
@@ -211,11 +212,11 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     const base = await read(agent, signal);
     if (seat !== armed) return;
     if (!base || signal.aborted) return stop("reply");
-    checkpoint = base;
+    standing.base = base;
     return (submitted?: AgentRecord) => {
       if (seat !== armed) return;
       if (!submitted || deadline.aborted) return stop("reply");
-      standing.submitted = submitted;
+      standing.lastCheck = submitted;
       sync();
     };
   }
