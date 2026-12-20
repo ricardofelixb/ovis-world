@@ -170,9 +170,12 @@ func test_a_new_desk_earns_focus_but_a_glance_back_needs_no_dwell() -> void:
 		var lens := eye.attributes as CameraAttributesPractical
 		var plane := lens.dof_blur_far_distance
 		var amount := lens.dof_blur_amount
+		var room := loader.world.get_node("WorldEnvironment") as WorldEnvironment
+		room.camera_attributes.exposure_multiplier += 0.05
 		eye.look_at(far_desk.to_global(Vector3.UP))
 		for frame in range(rate / 10):
 			controls.advance(1.0 / rate)
+		check(is_equal_approx(lens.exposure_multiplier, room.camera_attributes.exposure_multiplier), "daylight during dwell")
 		check(is_equal_approx(lens.dof_blur_far_distance, plane), "100 ms glance leaves the plane alone")
 		check(lens.dof_blur_amount > 0.85 * amount, "no sharp pulse during a glance")
 		var low := lens.dof_blur_amount
@@ -181,8 +184,11 @@ func test_a_new_desk_earns_focus_but_a_glance_back_needs_no_dwell() -> void:
 		check(lens.dof_blur_amount >= low, "returning to the same desk recovers immediately")
 		controls.advance(1.0)
 		eye.look_at(far_desk.to_global(Vector3.UP))
-		for frame in range(rate / 5):
+		for frame in range(rate / 2):
+			var depth := lens.dof_blur_far_distance
 			controls.advance(1.0 / rate)
+			if lens.dof_blur_far_distance - depth > 0.6:
+				check(lens.dof_blur_amount < 0.002, "no visible jump to the farther back edge")
 		check(lens.dof_blur_far_distance > plane + 0.6, "a sustained gaze moves the plane")
 		if rate == 30:
 			reference = lens.dof_blur_amount
@@ -338,11 +344,12 @@ func test_fixed_view_walk_by_stays_clear_but_approaching_focuses() -> void:
 		check(walk.body.global_position.distance_to(desk.to_global(start)) > 2, "walked " + action)
 		check(peak > 0.05 if action == "forward" else peak == 0.0, "%s peak blur %.5f" % [action, peak])
 	walk.stop()
+	var close := (walk.eye.attributes as CameraAttributesPractical).dof_blur_amount
 	Input.action_press("back")
 	controls.advance(1.0 / 60)
 	Input.action_release("back")
 	var fading := walk.eye.attributes as CameraAttributesPractical
-	check(fading and fading.dof_blur_amount > 0 and fading.dof_blur_amount < 0.06, "retreat eases existing focus out")
+	check(fading and fading.dof_blur_amount > 0 and fading.dof_blur_amount < close, "retreat eases existing focus out")
 	_unmount()
 	NavigationServer3D.free_rid(map)
 	session.graphics.preset = preset
