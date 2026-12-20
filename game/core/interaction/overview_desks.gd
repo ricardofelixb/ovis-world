@@ -9,8 +9,12 @@ const Picker = preload("res://core/arrival/floor_picker.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
 const Priority = Board.Team.Priority
 const DESK_BOX := AABB(Vector3(-1.1, 0, -0.85), Vector3(2.2, 1.55, 1.7))
-const CARD := Vector2(156, 60)
-const SPACE := 16
+# The closest room centers are about 410 layout pixels apart.
+const CARD := Vector2(194, 50)
+const SPACE := 10
+const TEXT_X := 18
+const LABEL_PX := 13
+const STATUS_PX := 11
 const ROOM := Binder.Seating.ROOM
 
 class Mark:
@@ -22,12 +26,13 @@ class Mark:
 	var front: bool
 	var column: int
 	var hire: bool
+	var pane_name: String
 	var label: String
 	var status: String
 	var priority := Priority.AWAY
 
 	func clickable() -> bool:
-		return hire or not label.is_empty()
+		return hire or not pane_name.is_empty()
 
 var on_strip := false:
 	set(value):
@@ -75,7 +80,7 @@ func populate(binder: Binder, camera: Camera3D, rooms: PackedStringArray, middle
 			continue
 		var lead: Dictionary = agents.get(station.key, {})
 		var team := Board.Team.new(lead, binder.seating.helpers(station.key), agents)
-		mark.label = Picker.fit_name(Board.agent_label(lead, binder.stale), CARD.x - 42, 18)
+		mark.pane_name = Board.agent_label(lead, binder.stale)
 		mark.priority = Priority.AWAY if binder.stale else team.priority
 		mark.status = "STALE" if binder.stale else team.status
 		if mark.priority == Priority.INPUT:
@@ -84,7 +89,7 @@ func populate(binder: Binder, camera: Camera3D, rooms: PackedStringArray, middle
 			if team.working:
 				mark.status = "WORKING"
 			mark.status += "  +%d" % team.total
-		mark.status = Picker.fit_name(mark.status, CARD.x - 42, 13)
+		mark.status = Picker.fit_name(mark.status, CARD.x - TEXT_X - 6, STATUS_PX)
 
 	# Use the settled view's axes even before the camera has flown overhead.
 	var ordered: Array[Mark] = _marks.duplicate()
@@ -144,6 +149,7 @@ func neighbor(direction: Vector2i) -> int:
 
 
 func place(bounds: AABB, zoom: float) -> void:
+	var resized := _zoom != zoom
 	_zoom = zoom
 	_headers.clear()
 	var back := _camera.unproject_position(Vector3(0, 0, bounds.position.z)).y - 10 * zoom
@@ -166,6 +172,9 @@ func place(bounds: AABB, zoom: float) -> void:
 		var y := front if mark.front else back - CARD.y * zoom
 		mark.rect = Rect2(Vector2(x - CARD.x * zoom / 2, y).round(), (CARD * zoom).round())
 		mark.pin = at + Vector2.DOWN * (1 if mark.front else -1) * 45 * zoom
+		# Match the rounded font size used by draw_string, especially at 720p.
+		if not mark.pane_name.is_empty() and (resized or mark.label.is_empty()):
+			mark.label = Picker.fit_name(mark.pane_name, mark.rect.size.x - roundi((TEXT_X + 6) * zoom), roundi(LABEL_PX * zoom))
 	queue_redraw()
 
 
@@ -224,14 +233,14 @@ func _draw_mark(mark: Mark, pulse: float) -> void:
 		draw_rect(rect.grow((3 + 3 * pulse) * _zoom), Color(UiTheme.BRASS, 0.75 - 0.55 * pulse), false, 2 * _zoom)
 	draw_style_box(_focus if active else _urgent if urgent else _card, rect)
 	if mark.label.is_empty():
-		_center(rect.get_center() + Vector2.DOWN * 6 * _zoom, "+  Hire" if mark.hire else "Vacant", 17, ink)
+		_center(rect.get_center() + Vector2.DOWN * 6 * _zoom, "+  Hire" if mark.hire else "Vacant", 15, ink)
 		return
 	var cue: Color = {Priority.ACTIVE: Board.MINT, Priority.REST: UiTheme.IVORY,
 		Priority.AWAY: UiTheme.MUTED}.get(mark.priority, UiTheme.BRASS if active else UiTheme.INK)
-	var dot := rect.position + Vector2(18, 20) * _zoom
-	draw_circle(dot, 5 * _zoom, cue, true, -1, true)
-	_text(rect.position + Vector2(32, 26) * _zoom, mark.label, 18, UiTheme.INK if urgent and not active else UiTheme.IVORY)
-	_text(rect.position + Vector2(32, 46) * _zoom, mark.status, 13, cue)
+	var dot := rect.position + Vector2(9, 16) * _zoom
+	draw_circle(dot, 3.5 * _zoom, cue, true, -1, true)
+	_text(rect.position + Vector2(TEXT_X, 21) * _zoom, mark.label, LABEL_PX, UiTheme.INK if urgent and not active else UiTheme.IVORY)
+	_text(rect.position + Vector2(TEXT_X, 38) * _zoom, mark.status, STATUS_PX, cue)
 
 
 func _center(at: Vector2, text: String, px: int, color: Color) -> void:
