@@ -78,7 +78,8 @@ test("warm passive focus switches panes, drops old streams and disposes on disco
   h.emit({ type: "input-ready", pane_id: b.paneId });
   await Bun.sleep(30);
   expect(h.log.frames.filter(f => f.type === "pty-ack").map(f => f.stream_id)).toEqual(["1", "2", "3"]);
-  expect(h.roles().every(role => role === "observe")).toBeTrue();
+  // Only the return to p1 waits on a role reply to fence its late frames.
+  expect(h.roles()).toEqual(["observe", "observe"]);
   expect(h.log.frames.some(f => ["resize", "take-over", "input"].includes(f.type))).toBeFalse();
   expect(h.id()).toBeUndefined();
   h.terminal(emptyWorld(), null);
