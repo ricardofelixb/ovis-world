@@ -9,6 +9,9 @@ if [[ $# -gt 1 || ( $# == 1 && $1 != --verify ) ]]; then
 fi
 mode=${1:-}
 vendor=../companion/vendor
+stages=()
+cleanup() { (( ${#stages[@]} )) && rm -rf "${stages[@]}" || true; }
+trap cleanup EXIT
 
 verify_tree() {
     local dir=$1 expected=$2 label=$3 commit=$4
@@ -39,7 +42,7 @@ fetch_pin() {
     mkdir -p "$vendor"
     local stage
     stage=$(mktemp -d "$vendor/.fetch.XXXXXXXX")
-    trap 'rm -rf "${stage:-}"' RETURN
+    stages+=("$stage")
     mkdir "$stage/tree"
     local local_src=${!env_name:-}
     local src=${local_src:-$stage/repo}
