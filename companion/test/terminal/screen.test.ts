@@ -680,3 +680,21 @@ test("extracts soft-wrapped URLs across rows, respects scrolled viewportTop, and
   expect(scrolled.rows.find(r => r.index === 1)?.links).toEqual([[0, 15, wrapped]]);
   screen.clear();
 });
+
+test("fresh geometry with resized=true holds pre-SIGWINCH replay until synchronized live redraw closes", async () => {
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("desk", m => frames.push(m));
+  screen.geometry(120, 40, false, true);
+  screen.parse("stale reflowed replay\r\n", true);
+  await Bun.sleep(60);
+  expect(frames).toBeEmpty();
+  screen.parse("\x1b[?2026h\x1b[2J\x1b[Hclean redrawn screen\x1b[?2026l", false);
+  await Bun.sleep(25);
+  expect(frames).toHaveLength(1);
+  const grid = frames[0];
+  assert(grid?.type === "desk.terminal.grid");
+  expect(grid.cols).toBe(120);
+  expect(grid.rows).toBe(40);
+  expect(decodeRow(120, grid.runs[0] ?? []).map(c => c.text).join("").trim()).toBe("clean redrawn screen");
+  screen.clear();
+});

@@ -69,10 +69,12 @@ export class Terminal {
         break;
       case "attach": {
         const pane_id = frame.pane_id;
-        if (!this.observe && !this.fixed && !frame.keep_size) this.sizes.set(pane_id, { cols: frame.cols, rows: frame.rows });
+        const drives = !this.observe && !frame.keep_size;
+        if (drives && !this.fixed) this.sizes.set(pane_id, { cols: frame.cols, rows: frame.rows });
         const id = frame.flow_control === "ack" ? String(++this.generation) : "";
         this.streams.set(pane_id, { id, sent: 0, acked: 0 });
-        this.send(this.geometryFrame(pane_id));
+        // Real Ovis omits pane-geometry when a driving attach adopts its requested grid.
+        if (this.fixed || !drives) this.send(this.geometryFrame(pane_id));
         if (this.replay) {
           for (const { data, zstd } of this.replay) this.output(pane_id, data, true, true, frame.compress && id ? zstd : undefined);
         } else if (!this.silentAttach) this.output(pane_id, "Observatory ready\r\n");

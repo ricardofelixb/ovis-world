@@ -36,11 +36,13 @@ async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, 
   })])] }).model;
   const agent_key = Object.keys(world.agents)[0]!;
   const states: unknown[] = [], enters: NativeEnter[] = [], pictures: string[] = [];
-  const grids: unknown[] = [];
+  const grids: Array<{ cols: number; rows: number; runs: unknown[][][] }> = [];
+  const statuses: Array<{ message: string }> = [];
   const terminal = focusedTerminal({ url: host.url, fetchImpl }, m => {
     if (m.type === "terminal.state") states.push(m);
     else pictures.push(m.type);
-    if (m.type === "desk.terminal.grid") grids.push(m);
+    if (m.type === "desk.terminal.grid") grids.push(m as { cols: number; rows: number; runs: unknown[][][] });
+    if (m.type === "desk.terminal.status") statuses.push(m as { message: string });
   }, () => false);
   terminal.onEnter = event => enters.push(event);
   const id = () => terminal.inputId(agent_key);
@@ -59,7 +61,7 @@ async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, 
   const writes = () => host.log.frames.filter(f => ["input", "keys", "insert"].includes(f.type));
   const roles = () => host.log.frames.filter(f => f.type === "role").map(f => f.mode);
   terminal(world, agent_key);
-  return { ...host, states, enters, pictures, grids, terminal, world, agent_key, begin, end, key, wheel, resize, insert, writes, roles, id,
+  return { ...host, states, enters, pictures, grids, statuses, terminal, world, agent_key, begin, end, key, wheel, resize, insert, writes, roles, id,
     async [Symbol.asyncDispose]() { terminal(emptyWorld(), null); await host.close(); } };
 }
 
@@ -936,4 +938,76 @@ test("terminal.resize resizes helpers, ignores fixed panes and non-drivable mach
   h.resize(130, 40);
   await Bun.sleep(25);
   expect(h.log.frames.slice(roBefore).some(f => f.type === "resize" || f.type === "release-size")).toBeFalse();
+});
+
+test("direct sizing sit adopts requested geometry without pane-geometry when input-ready precedes pty-data", async () => {
+  await using h = await setup({ silentAttach: true, geometry: { cols: 200, rows: 120 } });
+  h.begin();
+  h.resize(132, 42);
+  await until(() => h.log.frames.some(f => f.type === "attach" && f.cols === 132 && f.rows === 42));
+  // Real Ovis omits pane-geometry on a fresh driving attach and sends input-ready before pty-data.
+  h.emit({ type: "pty-data", pane_id, data: "\x1b[?2026h\x1b[2J\x1b[Hlive pane\x1b[?2026l", flow: { stream_id: "1", offset: 32 } });
+  await until(() => !!h.id() && h.grids.length === 1);
+  expect(h.grids[0]).toMatchObject({ cols: 132, rows: 42 });
+  expect(h.statuses.some(s => s.message === "Terminal view unavailable")).toBeFalse();
+  // Matching resize after grant should not resend a redundant wire resize.
+  h.resize(132, 42);
+  await Bun.sleep(25);
+  expect(h.log.frames.some(f => f.type === "resize")).toBeFalse();
+  h.key("", "a");
+  await until(() => h.writes().length === 1);
+  expect(h.writes()[0]).toMatchObject({ type: "input", pane_id, text: "a" });
+});
+
+test("direct sizing sit holds stale pre-SIGWINCH replay until synchronized live redraw closes", async () => {
+  await using h = await setup({ silentAttach: true, geometry: { cols: 200, rows: 120 } });
+  h.begin();
+  h.resize(132, 42);
+  await until(() => h.log.frames.some(f => f.type === "attach" && f.cols === 132 && f.rows === 42));
+  const replay = "garbled 200x120 reflow\r\n";
+  h.emit({ type: "pty-data", pane_id, data: replay, replay: true, flow: { stream_id: "1", offset: Buffer.byteLength(replay) } });
+  await Bun.sleep(60);
+  // Pre-SIGWINCH replay is held back instead of flashing before the app redraws.
+  expect(h.grids).toBeEmpty();
+  const redraw = "\x1b[?2026h\x1b[2J\x1b[Hsettled 132x42\x1b[?2026l";
+  h.emit({ type: "pty-data", pane_id, data: redraw, flow: { stream_id: "1", offset: Buffer.byteLength(replay) + Buffer.byteLength(redraw) } });
+  await until(() => h.grids.length === 1 && !!h.id());
+  expect(h.grids).toHaveLength(1);
+  expect(h.grids[0]).toMatchObject({ cols: 132, rows: 42 });
+  expect(h.grids[0]!.runs[0]![0]![1]).toBe("settled 132x42");
+});
+
+test("direct sizing sit on a resized-back cached desk holds stale replay behind the cached frame", async () => {
+  await using h = await setup({ silentAttach: true, geometry: { cols: 200, rows: 120 } });
+  h.begin();
+  h.resize(132, 42);
+  await until(() => h.log.frames.some(f => f.type === "attach" && f.cols === 132 && f.rows === 42));
+  const first = "\x1b[?2026h\x1b[2J\x1b[Hfirst visit\x1b[?2026l";
+  h.emit({ type: "pty-data", pane_id, data: first, flow: { stream_id: "1", offset: Buffer.byteLength(first) } });
+  await until(() => h.grids.length === 1 && !!h.id());
+
+  // Stand up (releases size) and leave desk.
+  h.end();
+  h.terminal(h.world, null);
+  await until(() => h.log.frames.some(f => f.type === "detach"));
+
+  // Revisit: cached 132x42 paints immediately, host sends pane-geometry for resize + stale replay.
+  const attachesBefore = h.log.frames.filter(f => f.type === "attach").length;
+  h.terminal(h.world, h.agent_key);
+  h.begin();
+  h.resize(132, 42);
+  expect(h.grids).toHaveLength(2);
+  expect(h.grids[1]!.runs[0]![0]![1]).toBe("first visit");
+
+  await until(() => h.log.frames.filter(f => f.type === "attach").length > attachesBefore);
+  h.emit({ type: "pane-geometry", pane_id, cols: 132, rows: 42 });
+  const stale = "garbled reflow\r\n";
+  h.emit({ type: "pty-data", pane_id, data: stale, replay: true, flow: { stream_id: "2", offset: Buffer.byteLength(stale) } });
+  await Bun.sleep(60);
+  // Cached picture stays steady; stale reflow never flashes.
+  expect(h.grids).toHaveLength(2);
+  const settled = "\x1b[?2026h\x1b[2J\x1b[Hsecond visit\x1b[?2026l";
+  h.emit({ type: "pty-data", pane_id, data: settled, flow: { stream_id: "2", offset: Buffer.byteLength(stale) + Buffer.byteLength(settled) } });
+  await until(() => h.grids.length === 3 && !!h.id());
+  expect(h.grids[2]!.runs[0]![0]![1]).toBe("second visit");
 });
