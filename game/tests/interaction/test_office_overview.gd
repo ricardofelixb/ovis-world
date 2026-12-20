@@ -157,6 +157,29 @@ func test_overview_selects_seat_then_waiting_then_first_occupied_in_reading_orde
 	_teardown()
 
 
+func test_pane_names_fit_six_columns_at_both_window_sizes() -> void:
+	_office()
+	var agents := session.mirror.agents.duplicate(true)
+	var name := "Review session persistence"
+	agents.a.paneName = name
+	agents.c.paneName = "Investigate flaky integration tests"
+	session.mirror.apply({"type":"world.snapshot", "rev":2, "agents":agents, "machines":session.mirror.machines})
+	root.push_input(_chord())
+	var desks := controls.overview.desks
+	for size: Vector2i in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = size
+		check(desks.size == Vector2(size), "overview resized to %s" % size)
+		check(desks._marks[0].label == name, "26-character pane name fits at %s" % size)
+		check(desks._marks[1].label.length() >= 25 and desks._marks[1].label.ends_with("ests"),
+			"longer names keep their distinguishing suffix at %s" % size)
+		for mark in desks._marks:
+			check(Rect2(Vector2.ZERO, desks.size).encloses(mark.rect), "desk %d stays on screen" % mark.number)
+			for other in desks._marks:
+				if other.number > mark.number:
+					check(not mark.rect.intersects(other.rect), "desks %d and %d do not overlap" % [mark.number, other.number])
+	_teardown()
+
+
 func test_keyboard_follows_visual_columns_rails_and_strip_during_takeoff() -> void:
 	_office()
 	session.reduced_motion = false
