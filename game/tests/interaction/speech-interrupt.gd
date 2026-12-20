@@ -8,12 +8,14 @@ const Sheep = preload("res://characters/sheep/sheep_brain.gd")
 
 class Peer extends "res://core/link/link.gd":
 	var frames: Array[Dictionary] = []
+	var hold_receipt := false
 	func send(frame: Dictionary) -> void:
 		frames.append(frame)
 
 	func clip(id: int, wav: PackedByteArray) -> void:
 		assert(wav.size() > 44)
-		received.emit({"type":"voice.end", "clip_id":id, "error":""})
+		if not hold_receipt:
+			received.emit({"type":"voice.end", "clip_id":id, "error":""})
 
 var peer := Peer.new()
 var controls := Desktop.new()
@@ -336,6 +338,46 @@ func _helper_mix(session: SessionState) -> void:
 	next_mini.position.x += 2
 	var moved_promoted := await _levels("helper promoted moved")
 	assert(moved_promoted.y > 1.25 * moved_promoted.x)
+	# Restore unbound key and verify pre-receipt promotion preserves the take while still waiting for voice.end.
+	_key(KEY_ESCAPE)
+	assert(peer.frames[-1].type == "voice.cancel")
+	agents.erase("conv:m:h")
+	agents.h = promoted.merged({"key":"h", "previewStamp":"test", "target":null}, true)
+	session.mirror.changed.emit()
+	mini = loader.binder.stations[1].team.targets()["h"]
+	var target := controls._people["h"]
+	loader.user.position = target.approach
+	controls.walk.eye.look_at(target.bounds.get_center())
+	peer.hold_receipt = true
+	_key(KEY_V)
+	var begin := peer.frames[-1]
+	assert(begin.type == "talk.begin" and begin.agent_key == "h")
+	var clip_id: int = begin.clip_id
+	var input := PackedVector2Array()
+	input.resize(4000)
+	controls.gaze_voice.mic.feed(input, 16000)
+	controls.walk.eye.rotation = Vector3.ZERO
+	_key(KEY_V)
+	peer.hold_receipt = false
+	assert(not controls.gaze_voice.mic.recording)
+	agents.erase("h")
+	agents["conv:m:h"] = promoted
+	session.mirror.changed.emit()
+	assert(not is_instance_valid(mini))
+	next_mini = loader.binder.stations[1].team.targets()["conv:m:h"]
+	assert(is_instance_valid(next_mini) and peer.frames[-1].type != "voice.cancel")
+	var pre_reply := {"type":"voice.reply.text", "agent_key":"h", "confirm_id":"talk-%d" % clip_id, "sentence_id":900, "text":"Too early.", "final":true}
+	peer.received.emit(pre_reply)
+	assert(controls.gaze_voice.speaker.queue.is_empty())
+	peer.received.emit({"type":"voice.end", "clip_id":clip_id, "error":""})
+	peer.received.emit({"type":"voice.reply.text", "agent_key":"h", "confirm_id":"talk-%d" % clip_id, "sentence_id":901, "text":"Ready.", "final":false})
+	peer.pcm.emit(_tone(901, 4))
+	peer.received.emit({"type":"voice.reply.text", "agent_key":"h", "confirm_id":"talk-%d" % clip_id, "sentence_id":901, "text":"Ready.", "final":true})
+	var pre_receipt_levels := await _levels("helper promoted before receipt")
+	assert(pre_receipt_levels.length() > 0.05 and pre_receipt_levels.x > 1.25 * pre_receipt_levels.y)
+	next_mini.position.x += 2
+	var pre_receipt_moved := await _levels("helper promoted before receipt moved")
+	assert(pre_receipt_moved.y > 1.25 * pre_receipt_moved.x)
 	# Restore unbound key for the replacement/freed checks below.
 	_key(KEY_ESCAPE)
 	assert(peer.frames[-1].type == "voice.cancel")

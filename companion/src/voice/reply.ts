@@ -58,7 +58,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
   type Read = Awaited<ReturnType<typeof verifiedPreview>>;
   // A standing listener follows one take, not the focused terminal.
   let seat: { request: Extract<Request, { type: "speech.listen" }>; agent: AgentRecord; spoken?: string; paused?: boolean;
-    standing?: { prompt: string; base?: Read; startedAt: number; lastCheck?: AgentRecord; unbound: boolean; liveKey: string } } | undefined;
+    standing?: { prompt: string; base?: Read; startedAt: number; lastCheck?: AgentRecord; sending: boolean; unbound: boolean; liveKey: string } } | undefined;
   let checkpoint: Read;
   let workingSince = 0;
   function interrupt() {
@@ -174,13 +174,13 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     if (!seat) return;
     const { agent: prior, request, standing } = seat;
     if (standing) {
-      agent = world().agents[standing.liveKey] ?? (standing.lastCheck && standing.unbound && !prior.target
+      agent = world().agents[standing.liveKey] ?? (standing.sending && standing.unbound && !prior.target
         ? Object.values(world().agents).find(a => a.machineId === prior.machineId && a.workspaceId === prior.workspaceId &&
             a.paneId === prior.paneId && a.terminalId === prior.terminalId && a.agentKind === prior.agentKind)
         : undefined);
       grant = request.input_id;
     }
-    const acquiredSession = Boolean(standing?.lastCheck && standing.unbound && !prior.target && agent &&
+    const acquiredSession = Boolean(standing?.sending && standing.unbound && !prior.target && agent &&
       (agent.previewStamp !== prior.previewStamp || agent.key !== standing.liveKey));
     const sameStamp = agent?.previewStamp === prior.previewStamp || acquiredSession;
     const sameTarget = agent?.target?.binding === prior.target?.binding || acquiredSession;
@@ -205,7 +205,8 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       if (last && !seat.spoken && agent.attention === "working") return interrupt();
       const newFinish = prior.attention === "working" || (last && last.finish?.id !== agent.finish?.id);
       const changed = last && (newFinish || last.attention !== agent.attention ||
-        last.changedAt !== agent.changedAt || last.previewRevision !== agent.previewRevision);
+        last.changedAt !== agent.changedAt || last.previewRevision !== agent.previewRevision ||
+        last.key !== agent.key || last.previewStamp !== agent.previewStamp);
       if (last && !seat.spoken && standing.base && changed && (!completing || newFinish)) {
         standing.lastCheck = agent;
         void complete(standing.base, start(), standing.startedAt);
@@ -247,7 +248,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     if (!supported()) return;
     stop("reply");
     const standing: NonNullable<NonNullable<typeof seat>["standing"]> = {
-      prompt: normalizedPrompt(text), startedAt: 0, unbound: !agent.target, liveKey: request.agent_key,
+      prompt: normalizedPrompt(text), startedAt: 0, sending: false, unbound: !agent.target, liveKey: request.agent_key,
     };
     const armed = seat = { request, agent, standing };
     const signal = AbortSignal.any([start(), deadline]);
@@ -255,16 +256,22 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     if (seat !== armed) return;
     if (!base || signal.aborted) return stop("reply");
     standing.base = base;
-    return (submitted?: { agent: AgentRecord; startedAt: number }) => {
-      if (seat !== armed) return false;
-      if (!submitted || deadline.aborted) {
-        stop("reply");
-        return false;
-      }
-      standing.lastCheck = submitted.agent;
-      standing.startedAt = submitted.startedAt;
-      sync();
-      return seat === armed;
+    return {
+      dispatching() {
+        if (seat === armed) standing.sending = true;
+      },
+      finish(submitted?: { agent: AgentRecord; startedAt: number }) {
+        if (seat !== armed) return false;
+        if (!submitted || deadline.aborted) {
+          stop("reply");
+          return false;
+        }
+        standing.sending = true;
+        standing.lastCheck = submitted.agent;
+        standing.startedAt = submitted.startedAt;
+        sync();
+        return seat === armed;
+      },
     };
   }
   return { stop, interrupt, input, listen, sync, talk, unavailable };

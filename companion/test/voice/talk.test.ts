@@ -549,11 +549,80 @@ test("unbound agent acquiring its first session after V submit still speaks its 
     turns.push(turn("user", "Chart the southern sky", hostClock()), turn("assistant", "Session acquired.", hostClock()));
     fake.advance(1);
     const refresh = new AbortController();
-    await discover(refresh.signal, event => { world = reduce(world, event).model; refresh.abort(); }, () => {}, undefined, config);
+    await discover(refresh.signal, event => {
+      if (event.kind === "roster") event.machine.voiceConfigured = card.enabled;
+      if (event.kind === "snapshot") for (const machine of event.machines) machine.voiceConfigured = card.enabled;
+      world = reduce(world, event).model;
+      refresh.abort();
+    }, () => {}, undefined, config);
     card.sync();
     // A second sync after promotion must keep tracking the promoted live key.
     card.sync();
     for (let i = 0; i < 150 && !requests.length; i++) await Bun.sleep(10);
     expect(requests).toEqual([{ text: "Session acquired.", voice: "anna" }]);
   } finally { owner.abort(); await fake.close(); }
+});
+
+test("unbound agent acquiring its first session before the send receipt arrives still speaks after receipt", async () => {
+  const owner = new AbortController(), initial = new AbortController();
+  const turns: unknown[] = [];
+  let historyId = "";
+  const requests: { text: string; voice: string }[] = [];
+  let releaseReceipt!: () => void;
+  let reachedSend!: () => void;
+  const atSend = new Promise<void>(resolve => { reachedSend = resolve; });
+  const holdReceipt = new Promise<void>(resolve => { releaseReceipt = resolve; });
+  const fake = await startFakeOvis({ runtime: "hc", steps: [
+    { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "", confirmed: false, agent: "agy" }] },
+    { at_ms: 1, roster: [{ pane: "p1", status: "done", conversation: "first-session", confirmed: false, agent: "agy", finish_id: 1 }] },
+  ] }, {
+    speech: true,
+    beforeSubmitReceipt: async () => {
+      reachedSend();
+      await holdReceipt;
+    },
+    conversation: () => historyId
+      ? { source: "agy-transcript", history_id: historyId, server_time: hostClock(), turns }
+      : { source: "scrollback", turns: [], unavailable: "not_found" },
+    async speak(request) {
+      requests.push(await request.json() as { text: string; voice: string });
+      return speech();
+    },
+  });
+  try {
+    const config = { url: fake.url };
+    let world = emptyWorld();
+    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    const frames: Record<string, unknown>[] = [];
+    const card = deskCard(config, { via: "vps", host: (path, init) => fetch(fake.url + path, init) },
+      focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
+      e => { world = reduce(world, e).model; }, () => {});
+    for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
+    const agent = Object.values(world.agents)[0]!;
+    card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id: 1, voice: "anna" });
+    card.action({ type: "voice.clip", id: 1, wav: new Uint8Array(6400) });
+    await atSend;
+    // Promote on the same pane while the send receipt is still in flight.
+    historyId = "first-session";
+    turns.push(turn("user", "Chart the southern sky", hostClock()), turn("assistant", "Session acquired before receipt.", hostClock()));
+    fake.advance(1);
+    const refresh = new AbortController();
+    await discover(refresh.signal, event => {
+      if (event.kind === "roster") event.machine.voiceConfigured = card.enabled;
+      if (event.kind === "snapshot") for (const machine of event.machines) machine.voiceConfigured = card.enabled;
+      world = reduce(world, event).model;
+      refresh.abort();
+    }, () => {}, undefined, config);
+    card.sync();
+    card.sync();
+    await Bun.sleep(80);
+    // Must neither fail the take nor speak before the host confirms delivery.
+    expect(frames.filter(f => f.type === "voice.end")).toBeEmpty();
+    expect(requests).toBeEmpty();
+    releaseReceipt();
+    for (let i = 0; !frames.some(f => f.type === "voice.end") && i < 200; i++) await Bun.sleep(5);
+    expect(frames.find(f => f.type === "voice.end")).toMatchObject({ error: "" });
+    for (let i = 0; i < 150 && !requests.length; i++) await Bun.sleep(10);
+    expect(requests).toEqual([{ text: "Session acquired before receipt.", voice: "anna" }]);
+  } finally { releaseReceipt?.(); owner.abort(); await fake.close(); }
 });

@@ -19,6 +19,7 @@ var _pane_identity: Array = []
 var _label := ""
 var _voice := ""
 var _clip := 0
+var _submitting := false
 var _sent := false
 var _final := false
 
@@ -144,6 +145,7 @@ func _send() -> void:
 	if wav.is_empty():
 		stop("Recording too short. Not sent.")
 	else:
+		_submitting = true
 		_show("Transcribing for %s…   ·   Esc cancel" % _label)
 		_session.link.clip(_clip, wav)
 
@@ -163,7 +165,8 @@ func _validate() -> void:
 		return
 	var row := _row(_live_key)
 	var promoted := false
-	if row.is_empty() and _sent and _unbound:
+	var can_promote := (_submitting or _sent) and _unbound
+	if row.is_empty() and can_promote:
 		for candidate: Dictionary in _session.mirror.agents.values():
 			if [candidate.get("machineId"), candidate.get("workspaceId"), candidate.get("paneId"),
 				candidate.get("terminalId"), candidate.get("agentKind")] == _pane_identity:
@@ -183,7 +186,7 @@ func _validate() -> void:
 				break
 	var refusal := _refusal(row)
 	var same_pane := [row.get("machineId"), row.get("workspaceId"), row.get("paneId"), row.get("terminalId"), row.get("agentKind")] == _pane_identity
-	if _sent and _unbound and same_pane and row.get("previewStamp") and refusal.is_empty() and _binder.identity(_live_key) == _identity:
+	if can_promote and same_pane and row.get("previewStamp") and refusal.is_empty() and _binder.identity(_live_key) == _identity:
 		if row.previewStamp != _stamp or promoted:
 			_stamp = row.previewStamp
 			_unbound = row.get("target") == null
@@ -243,6 +246,7 @@ func _show(text: String, seconds := 0.0) -> void:
 func stop(message := "") -> void:
 	var cancel := _clip != 0
 	_clip = 0
+	_submitting = false
 	_sent = false
 	_final = false
 	_voice = ""
