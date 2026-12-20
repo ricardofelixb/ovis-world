@@ -177,16 +177,13 @@ def format_compare(before: dict[str, Any], after: dict[str, Any]) -> str:
         raise SystemExit("Mismatched preset/path sets between snapshots (" + "; ".join(parts) + ").")
 
     lines: list[str] = []
-    if (
-        before.get("resolution") != after.get("resolution")
-        or before.get("frames") != after.get("frames")
-        or before.get("runs") != after.get("runs")
-    ):
-        lines.append(
-            "WARNING: Snapshot settings differ "
-            f"(before: {before.get('resolution')} {before.get('frames')}f x{before.get('runs')}, "
-            f"after: {after.get('resolution')} {after.get('frames')}f x{after.get('runs')})."
-        )
+    differences = [
+        f"{key}: {before.get(key, 'unknown')} -> {after.get(key, 'unknown')}"
+        for key in ("resolution", "frames", "runs", "display_driver")
+        if before.get(key) != after.get(key)
+    ]
+    if differences:
+        lines.append("WARNING: Snapshot settings differ: " + ", ".join(differences))
         lines.append("")
 
     lines.extend([
@@ -245,7 +242,7 @@ def cmd_run(args: argparse.Namespace) -> int:
             result = run_once(args.perf_bin, preset, args.res, args.frames)
             if not meta_captured:
                 sample = next(iter(result.values()))
-                for key in ("commit", "cpu", "gpu", "driver", "kernel", "backend"):
+                for key in ("commit", "cpu", "gpu", "driver", "kernel", "backend", "display_driver"):
                     if key in sample:
                         report[key] = sample[key]
                 meta_captured = True
