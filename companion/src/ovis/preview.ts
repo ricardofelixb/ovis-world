@@ -17,15 +17,16 @@ export function previewStamp(snapshot: SessionSnapshot, pane: SessionSnapshot["p
     pane.tab_id, agentSessionKey(pane.agent_session)])).digest("hex");
 }
 
-// Only plain prose. Reject the whole part, not just a matching substring (and
-// check before clipping so a credential crossing the cut can't leave a prefix).
+// Check the entire opening paragraph before clipping so a credential
+// crossing the cut can't leave a prefix.
 function prose(value: unknown) {
   if (typeof value !== "string" || value.length > 8192) return "";
   // A final answer often ends with a link on a line of its own. Discard
   // that line, not arbitrary fragments of sentences or credentials.
-  const plain = Bun.stripANSI(value).split(/\r?\n/)
+  const plain = Bun.stripANSI(value).trim().split(/\r?\n[ \t]*\r?\n/, 1)[0]!.split(/\r?\n/)
     .filter(line => !/^(?:[-*] )?(?:https?:\/\/\S+|\[[^\]]+\]\((?:https?:\/\/|\/)[^)]*\))$/.test(line.trim()))
     .join(" ").replace(/[\p{Cc}\p{Cf}]/gu, " ");
+  if (/^\s*tool output\b/i.test(plain)) return "";
   if (/^\s*(?:error\b|failed\b|thinking\b|reasoning\b|working\b|finished\b|done|idle)\s*(?:$|[:(…])/i.test(plain)) return "";
   if (/password|passwd|passphrase|secret|credential|token|authorization|bearer|cookie|api[ _-]?key|private[ _-]?key|access[ _-]?key|\botp\b|pin code|mnemonic|recovery code/i.test(plain)
     || /[=@\\/<>$]|```|\d{6}|[\w+.-]{24}|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-|eyJ)/i.test(plain)) return "";
@@ -33,27 +34,32 @@ function prose(value: unknown) {
   return plain.trim().length > 160 && short.length >= 159 ? short.slice(0, 157).replace(/\p{Cs}/gu, "") + "…" : short;
 }
 
-// Never forward input, summary, output or even a free-form program name.
+// Undefined skips malformed calls and pseudo-cells. An empty label counts
+// a call without disclosing an unknown tool or command name.
 function action(name: string, input: string) {
-  if (typeof name !== "string" || typeof input !== "string" || input.length > 8192) return "";
+  if (typeof name !== "string" || !/^[\w.-]+$/.test(name) || typeof input !== "string") return;
   switch (name.toLowerCase().replace(/^functions\./, "")) {
-    case "apply_patch": case "edit": case "write": return "Edit file";
-    case "web_search": case "websearch": return "Web search";
+    case "apply_patch": case "edit": case "write": case "write_file": case "edit_file":
+    case "write_to_file": case "replace_file_content": case "multi_replace_file_content": return "Edit file";
+    case "web_search": case "websearch": case "search_web": return "Web search";
     case "grep": case "glob": return "Search files";
     case "read": case "read_file": {
+      if (input.length > 8192) return;
       try {
         const args = JSON.parse(input);
-        return typeof (args.file_path ?? args.path) === "string" ? "Read file" : "";
-      } catch { return ""; }
+        if (typeof (args.file_path ?? args.path ?? args.Path ?? args.AbsolutePath) === "string") return "Read file";
+      } catch { /* Not a file call. */ }
+      return;
     }
-    case "bash": case "shell": case "shell_command": case "exec": case "exec_command": break;
+    case "bash": case "shell": case "shell_command": case "exec": case "exec_command": case "run_command": break;
     default: return "";
   }
+  if (input.length > 8192) return "";
   let command = input.trim();
   if (command.startsWith("{")) {
     try {
       const args = JSON.parse(command);
-      command = args.cmd ?? args.command;
+      command = args.cmd ?? args.command ?? args.CommandLine;
     } catch { return ""; }
   }
   return commandPrefix(command);
@@ -67,20 +73,28 @@ function latest(page: ConversationResponse, agent: AgentRecord) {
   const turns = page.turns.slice(-65);
   const prompt = turns.findLastIndex(turn => turn.role === "user");
   if (prompt < 0) return;
-  // Several assistant records can answer one prompt. Search backwards for
-  // each field independently; a filtered part is not a new update.
-  let text = "", command = "", remaining = 64;
-  for (let i = turns.length - 1; i > prompt && remaining && !(text && command); i--) {
+  // Answers can cross one prompt boundary. Actions can't. Some readers have
+  // no timestamps, so use transcript order unless the clock proves a stale call.
+  const previous = turns.slice(0, prompt).findLastIndex(turn => turn.role === "user");
+  const start = previous < 0 ? prompt : previous;
+  let text = "", command = "", calls = 0, remaining = 64;
+  for (let i = turns.length - 1; i > start && remaining && !(text && command); i--) {
+    if (i === prompt) continue;
     const turn = turns[i]!;
     if (turn.role !== "assistant") return;
     const at = Date.parse(turn.end_ts ?? turn.ts ?? "");
-    if (agent.attention === "working" && agent.changedAt && !(at >= agent.changedAt)) break;
+    const stale = agent.attention === "working" && agent.changedAt && at < agent.changedAt;
     for (const part of turn.parts.slice(-remaining).reverse()) {
       remaining--;
       if (part.kind === "text" && !part.failed && (!part.phase || ["commentary", "final_answer"].includes(part.phase))) text ||= prose(part.text);
-      if (part.kind === "tool" && !part.error && part.state !== "error") command ||= action(part.name, part.input);
+      if (i > prompt && !stale && part.kind === "tool" && !part.error && part.state !== "error") {
+        const label = action(part.name, part.input);
+        if (label !== undefined) calls++;
+        command ||= label ?? "";
+      }
     }
   }
+  if (!command && calls) command = `${calls} tool call${calls === 1 ? "" : "s"}`;
   return { text, command };
 }
 
