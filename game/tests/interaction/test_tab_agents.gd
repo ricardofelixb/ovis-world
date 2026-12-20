@@ -157,6 +157,39 @@ func test_tabletop_retains_only_visible_focus_without_expanding_the_pointer() ->
 	_unmount()
 
 
+func test_a_new_desk_earns_focus_but_a_glance_back_needs_no_dwell() -> void:
+	var eye := _focus_office(8)
+	var near := loader.binder.stations[4].desk
+	var far_desk := loader.binder.stations[6].desk
+	loader.user.global_position = near.to_global(Vector3(0, 0, 1.8))
+	var reference := 0.0
+	for rate: int in [30, 60, 120, 240]:
+		eye.look_at(near.to_global(Vector3.UP))
+		for frame in rate:
+			controls.advance(1.0 / rate)
+		var lens := eye.attributes as CameraAttributesPractical
+		var plane := lens.dof_blur_far_distance
+		var amount := lens.dof_blur_amount
+		eye.look_at(far_desk.to_global(Vector3.UP))
+		for frame in range(rate / 10):
+			controls.advance(1.0 / rate)
+		check(is_equal_approx(lens.dof_blur_far_distance, plane), "100 ms glance leaves the plane alone")
+		check(lens.dof_blur_amount > 0.85 * amount, "no sharp pulse during a glance")
+		var low := lens.dof_blur_amount
+		eye.look_at(near.to_global(Vector3.UP))
+		controls.advance(0.05)
+		check(lens.dof_blur_amount >= low, "returning to the same desk recovers immediately")
+		controls.advance(1.0)
+		eye.look_at(far_desk.to_global(Vector3.UP))
+		for frame in range(rate / 5):
+			controls.advance(1.0 / rate)
+		check(lens.dof_blur_far_distance > plane + 0.6, "a sustained gaze moves the plane")
+		if rate == 30:
+			reference = lens.dof_blur_amount
+		check(absf(lens.dof_blur_amount - reference) < 0.0001, "same transition at %d Hz" % rate)
+	_unmount()
+
+
 func test_ultra_desk_focus_follows_sight_not_tab_selection() -> void:
 	_mount({"a": {"key": "a", "label": "Atlas", "machineId": "m1", "attention": "working"}})
 	var preset := session.graphics.preset
