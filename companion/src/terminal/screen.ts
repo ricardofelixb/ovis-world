@@ -15,9 +15,8 @@ const codes = "BACKQUOTE DIGIT_1 DIGIT_2 DIGIT_3 DIGIT_4 DIGIT_5 DIGIT_6 DIGIT_7
 const BLANK_SPLIT = 8;
 const INTERACTIVE_MAX_ROWS = 4;
 const INTERACTIVE_MAX_BYTES = 1024;
-const RESIZE_FLOOR_MS = 40;
 const RESIZE_NO_REDRAW_MS = 450;
-const RESIZE_SETTLE_MS = 45;
+const RESIZE_SETTLE_MS = 100;
 const RESIZE_MAX_WAIT_MS = 800;
 // Replay blocks arrive back to back; a screen still blank after this is really blank.
 const STALE_BLANK_MS = 250;
@@ -374,12 +373,9 @@ export class TerminalScreen {
   private staleTimer?: ReturnType<typeof setTimeout>;
   onFirstGrid?: () => void;
   private next = 0;
-  private resizeFloor = 0;
   private resizeDeadline = 0;
   private resizeSawLive = false;
   private resizePendingPaint = false;
-  // The pending paint landed inside a synchronized-output block, so its close marks the frame complete.
-  private resizePaintInSync = false;
   private vtState: VtState = "ground";
   private csiNumeric = false;
   private csiSgr = false;
@@ -415,11 +411,9 @@ export class TerminalScreen {
   private armResize() {
     this.resizeApc = false;
     const now = performance.now();
-    this.resizeFloor = now + RESIZE_FLOOR_MS;
     this.resizeDeadline = now + RESIZE_MAX_WAIT_MS;
     this.resizeSawLive = false;
     this.resizePendingPaint = false;
-    this.resizePaintInSync = false;
     this.next = Math.max(this.next, now + RESIZE_NO_REDRAW_MS);
     clearTimeout(this.timer);
     this.timer = undefined;
@@ -594,7 +588,6 @@ export class TerminalScreen {
     let pendingSpaces = 0;
     const painted = () => {
       this.resizePendingPaint = true;
-      this.resizePaintInSync = engine.syncOutput();
     };
     const finishEarly = (writeFrom: number, vtFrom: number) => {
       painted();
@@ -685,7 +678,6 @@ export class TerminalScreen {
         if (placed !== null) {
           this.pendingImages = placed;
           this.resizePendingPaint = true;
-          this.resizePaintInSync = false;
         }
       }
     } else {
@@ -694,15 +686,9 @@ export class TerminalScreen {
     }
     if (this.full && this.resizeDeadline > 0 && !replay) {
       const livePaint = this.resizeSawLive || (this.resizePendingPaint && !engine.syncOutput());
-      if (this.resizePendingPaint && this.resizePaintInSync && !engine.syncOutput()) {
+      if (livePaint) {
         this.resizePendingPaint = false;
-        this.resizeSawLive = true;
-        this.next = performance.now();
-        clearTimeout(this.timer);
-        this.timer = undefined;
-      } else if (livePaint) {
-        this.resizePendingPaint = false;
-        const settled = Math.min(Math.max(performance.now() + RESIZE_SETTLE_MS, this.resizeFloor), this.resizeDeadline);
+        const settled = Math.min(performance.now() + RESIZE_SETTLE_MS, this.resizeDeadline);
         if (!this.resizeSawLive || settled > this.next) {
           this.resizeSawLive = true;
           this.next = settled;
@@ -784,7 +770,6 @@ export class TerminalScreen {
     this.stale = false;
     this.cols = 0;
     this.next = 0;
-    this.resizeFloor = 0;
     this.resizeDeadline = 0;
     this.resizeSawLive = false;
     this.resizePendingPaint = false;
@@ -902,7 +887,6 @@ export class TerminalScreen {
       this.lastAlternate = alternate;
       const cursor = engine.cursorState();
       this.next = performance.now() + 1000 / 30;
-      this.resizeFloor = 0;
       this.resizeDeadline = 0;
       this.resizeSawLive = false;
       this.resizePendingPaint = false;
