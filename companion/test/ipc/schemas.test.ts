@@ -19,7 +19,10 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
     }
   }
   const frame = (type: string) => examples.find((m: { type: string }) => m.type === type);
-  for (const type of ["send.confirmed", "action.result", "card.state", "voice.transcript"]) expect(frame(type)).toBeUndefined();
+  for (const type of ["send.confirmed", "action.result", "card.state", "voice.transcript", "speech.listen"]) expect(frame(type)).toBeUndefined();
+  expect(validate({ v: 1, type: "speech.stop" })).toBeTrue();
+  for (const legacy of [{ agent_key: "desk" }, { pause: true }]) expect(validate({ ...frame("speech.stop"), ...legacy })).toBeFalse();
+  expect(frame("voice.reply.text").confirm_id).toBe(`talk-${frame("talk.begin").clip_id}`);
   for (const type of ["hire.options", "hire.catalog", "hire.directories", "hire.directory_list", "hire.create", "hire.create_workspace", "hire.result"]) {
     expect(frame(type)).toBeDefined();
     for (const id of ["", 1, "x".repeat(129)]) expect(validate({ ...frame(type), id })).toBeFalse();
