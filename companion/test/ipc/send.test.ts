@@ -266,10 +266,11 @@ for (const scenario of [
         } else key("", "Also?");
         key("Enter");
         await until(() => writes().length === 4);
+        // Commentary can change after the working checkpoint and outlast done.
+        visible = "› Sky?\n\n• Checking the forecast.\n\n›\n\n  GPT-5 high";
         fake.advance(1);
         await until(() => row?.attention === "done");
-        // The old transcript tail or commentary can linger after done.
-        await Bun.sleep(200);
+        await Bun.sleep(visibleOnly ? 2600 : 200);
         expect(requests).toBeEmpty();
         turns.push({ role: "assistant", ts: "2", parts: [{ kind: "text", phase: "final_answer", text: "Blue." }] });
         visible = "› Sky?\n\n• Checking.\n\n› Also?\n\n▸ Worked for 2s\n\n• Blue.\n\n›\n\n  GPT-5 high";
