@@ -62,7 +62,7 @@ function machineSocket(transport: ReturnType<typeof createHttpTransport>, id: st
             grids.clear();
             for (const pane of f.snapshot.panes) if (pane.grid) grids.set(pane.pane_id, pane.grid);
           }
-          if (f.type === "pane-geometry") grids.set(f.pane_id, { cols: f.cols, rows: f.rows });
+          if (f.type === "pane-geometry" && !fenced.has(f.pane_id)) grids.set(f.pane_id, { cols: f.cols, rows: f.rows });
           if (f.type === "role-ack") {
             // Role replies have no request id. Drain cancelled generations in FIFO
             // order; never dispatch an intermediate ack to the current desk.
@@ -113,7 +113,11 @@ function machineSocket(transport: ReturnType<typeof createHttpTransport>, id: st
       } else if (pending.length) return;
       else listener?.frame(channel, { type: "role-ack", mode });
     },
-    detached(pane: string) { fenced.add(pane); },
+    detached(pane: string) {
+      // Releasing the last viewer can reset the PTY without a geometry reply.
+      grids.delete(pane);
+      fenced.add(pane);
+    },
     release() {
       listener = undefined;
       // Leave the channel read-only while idle, including cancelled interact requests.
