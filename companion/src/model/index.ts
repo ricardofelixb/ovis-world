@@ -26,6 +26,8 @@ export interface RosterRow extends LiveSession {
   pendingPrompt?: boolean;
   parent_pane_id?: string;
   changed_at?: number;
+  previewStamp?: string;
+  previewRevision?: number;
   displayLabel?: string | null;
   paneName?: string;
   workspaceLabel?: string;
@@ -70,6 +72,8 @@ export interface AgentRecord {
   mood: Mood;
   attention: KnownStatus;
   changedAt?: number;
+  previewStamp?: string;
+  previewRevision?: number;
   finish: SeenFinish | null;
   finishSeen?: true;
   // At rest the seen label overrides both idle and done for this turn.
@@ -285,6 +289,7 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
     ...(row.paneName && { paneName: row.paneName }),
     ...(row.workspaceLabel && { workspaceLabel: row.workspaceLabel }),
     ...(row.changed_at !== undefined && { changedAt: row.changed_at }),
+    ...(row.previewStamp && { previewStamp: row.previewStamp, previewRevision: row.previewRevision }),
     refusal: targetRefusal && { code: targetRefusal.code, message: targetRefusal.message },
     ...statusOf(row.status, pending, row.turn, row.labels),
     finish: seenFinishBody({ pc: machine.id, pane: paneId, epoch: row.finish_epoch, id: row.finish_id }),
@@ -424,7 +429,8 @@ function update(agent: AgentRecord, machine: MachineRecord, ev: AttentionEvent):
   }
   const finish = seenFinishBody({ pc: machine.id, pane: agent.paneId, epoch: frame.finish_epoch, id: frame.finish_id });
   const {
-    restFromLabel, changedAt: previousTime, snippet: _previousSnippet, plan: _previousPlan,
+    // A status transition may advance the terminal turn. Frames have no revision.
+    previewRevision: _previousRevision, restFromLabel, changedAt: previousTime, snippet: _previousSnippet, plan: _previousPlan,
     contextPercent: _previousContext, backgroundTasks: _previousBg, ...next
   } = agent;
   const changedAt = statusTime(frame.agent_status, frame);

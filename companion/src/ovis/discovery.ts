@@ -4,6 +4,7 @@ import { sameAgentSession } from "@ovis/protocol/live-session";
 import { paneWindowName } from "@ovis/protocol/notify-policy";
 import { createOvisClient, isOvisError, type MachineClient } from "@ovis/sdk/index";
 import { readSeen } from "./seen";
+import { previewStamp } from "./preview";
 import { canDrive } from "./send";
 import { readSnapshot, type OvisTransport } from "@ovis/sdk/transport";
 import {
@@ -92,6 +93,9 @@ async function observe(pc: MachineClient, name: string, transport: OvisTransport
       const modelLabel = matchedOccupant && source ? sanitizeModelLabel(source.state_labels?.["agent.model"]) : undefined;
       const backgroundTasks = matchedOccupant && source ? sanitizeBackgroundTasks(source.background_tasks) : undefined;
       return { ...row, target: pane ? row.target : null, displayLabel, parent_pane_id: pane?.parent_pane_id,
+        ...(matchedOccupant && source && row.agent === source.agent && !row.targetRefusal && {
+          previewStamp: previewStamp(metadata, source), previewRevision: source.revision,
+        }),
         ...(paneName && { paneName }),
         ...(workspaceLabel && { workspaceLabel }),
         ...(snippet && { snippet }),
