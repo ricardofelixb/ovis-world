@@ -11,6 +11,7 @@ type Exit = "bye" | "lost" | "incompatible";
 export type DeskAction = TerminalAction | { type: "speech.stop"; agent_key?: string }
   | { type: "speech.listen"; agent_key: string; input_id: string; confirm_id: string; voice: SpeechVoice }
   | { type: "speech.preview"; confirm_id: string; voice: SpeechVoice }
+  | { type: "talk.begin"; agent_key: string; stamp: string; clip_id: number; voice?: SpeechVoice }
   | { type: "voice.begin"; agent_key: string; input_id: string; clip_id: number }
   | { type: "image.begin"; agent_key: string; input_id: string; clip_id: number }
   | { type: "image.cancel"; clip_id: number } | { type: "image.paste"; id: number; png: Uint8Array }
@@ -111,6 +112,10 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
           case "hire.options": case "hire.directories": case "hire.create": case "hire.create_workspace": hire?.(msg); break;
           case "desk.preview.read": preview?.(msg); break;
           case "agent.dismiss": dismiss?.(msg); break;
+          case "talk.begin":
+            if (!focused && clipId(msg.clip_id) && typeof msg.agent_key === "string" && typeof msg.stamp === "string" &&
+              /^[a-f0-9]{64}$/.test(msg.stamp) && (msg.voice === undefined || SPEECH_VOICES.includes(msg.voice))) action?.(msg);
+            break;
           case "voice.cancel": action?.(msg); break;
           case "image.cancel": if (clipId(msg.clip_id)) action?.(msg); break;
           case "speech.stop":

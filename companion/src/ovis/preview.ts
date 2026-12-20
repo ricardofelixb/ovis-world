@@ -1,6 +1,6 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { agentSessionKey } from "@ovis/protocol/live-session";
-import { createOvisClient } from "@ovis/sdk/index";
+import { createNativeClient, createOvisClient, type OvisTransport } from "./sdk";
 import { readSnapshot } from "@ovis/sdk/transport";
 import type { Send } from "../ipc/server";
 import { sanitizeSnippet, statusTime, type AgentRecord, type WorldModel } from "../model";
@@ -14,7 +14,7 @@ export interface PreviewRequest { id: string; agent_key: string }
 const salt = randomBytes(32);
 export function previewStamp(snapshot: SessionSnapshot, pane: SessionSnapshot["panes"][number]) {
   return createHmac("sha256", salt).update(JSON.stringify([snapshot.herdr_lifetime, snapshot.finish_epoch,
-    pane.tab_id, agentSessionKey(pane.agent_session)])).digest("hex");
+    pane.workspace_id, pane.tab_id, pane.pane_id, pane.terminal_id, pane.agent, pane.parent_pane_id, agentSessionKey(pane.agent_session)])).digest("hex");
 }
 
 // Check the entire opening paragraph before clipping so a credential
@@ -253,30 +253,36 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
   };
 }
 
+// The roster verifies bindings/refusals; only the passive snapshot also
+// names the foreground process, host lifetime and terminal turn.
+export async function verifiedOccupant(transport: OvisTransport, agent: AgentRecord, signal: AbortSignal, submit = false) {
+  const { machineId, paneId, terminalId, workspaceId, agentKind, target } = agent;
+  const pc = createNativeClient({ transport }, machineId);
+  const [sessions, snapshot] = await Promise.all([
+    pc.sessions.list({ signal }), readSnapshot(transport, machineId, { passive: true, signal }),
+  ]);
+  const rows = sessions.filter(r => r.paneId === paneId);
+  const panes = snapshot.panes.filter(p => p.pane_id === paneId);
+  const row = rows[0], pane = panes[0];
+  if (rows.length !== 1 || panes.length !== 1 || !row || !pane || row.targetRefusal || !!pane.parent_pane_id !== !!agent.helper ||
+      pane.turn_failed || pane.restore_error || (pane.agent_session && pane.agent_session.agent !== agentKind) ||
+      !terminalId?.trim() || !workspaceId?.trim() || !row.tabId?.trim() || row.tabId !== pane.tab_id ||
+      row.terminalId !== terminalId || pane.terminal_id !== terminalId || row.workspaceId !== workspaceId || pane.workspace_id !== workspaceId ||
+      row.agent !== agentKind || pane.agent !== agentKind || row.target?.binding !== target?.binding ||
+      !sameAgentSession(row.session, pane.agent_session) || previewStamp(snapshot, pane) !== agent.previewStamp ||
+      row.status !== pane.agent_status) return;
+  if (submit) return pane;
+  if ((row.status !== agent.attention && !(agent.finishSeen && row.status === "done")) ||
+      statusTime(row.status, pane) !== agent.changedAt || (agent.finish && agent.finish.id !== pane.finish_id) ||
+      (agent.previewRevision !== undefined && agent.previewRevision !== pane.revision)) return;
+  return pane;
+}
+
 export async function verifiedPreview(client: ReturnType<typeof createOvisClient>, world: () => WorldModel,
   agent: AgentRecord, signal: AbortSignal, purpose: "desk" | "speech" = "desk") {
-    const { key: agent_key, machineId, paneId, terminalId, workspaceId, agentKind, target } = agent;
+    const { key: agent_key, machineId, paneId, workspaceId, agentKind, target } = agent;
     const pc = client.machine(machineId);
-    // The SDK roster verifies bindings/refusals; only the passive snapshot
-    // also names the foreground process, host lifetime and terminal turn.
-    async function occupant() {
-      const [sessions, snapshot] = await Promise.all([
-        pc.sessions.list({ signal }), readSnapshot(client.transport, machineId, { passive: true, signal }),
-      ]);
-      const rows = sessions.filter(r => r.paneId === paneId);
-      const panes = snapshot.panes.filter(p => p.pane_id === paneId);
-      const row = rows[0], pane = panes[0];
-      if (rows.length !== 1 || panes.length !== 1 || !row || !pane || row.targetRefusal || !!pane.parent_pane_id !== !!agent.helper ||
-          pane.turn_failed || pane.restore_error || (pane.agent_session && pane.agent_session.agent !== agentKind) ||
-          !terminalId?.trim() || !workspaceId?.trim() || !row.tabId?.trim() || row.tabId !== pane.tab_id ||
-          row.terminalId !== terminalId || pane.terminal_id !== terminalId || row.workspaceId !== workspaceId || pane.workspace_id !== workspaceId ||
-          row.agent !== agentKind || pane.agent !== agentKind || row.target?.binding !== target?.binding ||
-          !sameAgentSession(row.session, pane.agent_session) || previewStamp(snapshot, pane) !== agent!.previewStamp ||
-          row.status !== pane.agent_status || (row.status !== agent!.attention && !(agent!.finishSeen && row.status === "done")) ||
-          statusTime(row.status, pane) !== agent!.changedAt || (agent!.finish && agent!.finish.id !== pane.finish_id) ||
-          (agent!.previewRevision !== undefined && agent!.previewRevision !== pane.revision)) return;
-      return pane;
-    }
+    const occupant = () => verifiedOccupant(client.transport, agent, signal);
     try {
       const before = await occupant();
       if (!before) return;

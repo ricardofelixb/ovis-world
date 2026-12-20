@@ -1,14 +1,17 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { createHttpTransport, createNativeClient, type HttpTransportOptions } from "../ovis/sdk";
+import { createHttpTransport, createNativeClient, isOvisError, type HttpTransportOptions } from "../ovis/sdk";
 import { imageMention } from "../ovis/protocol";
-import { uploadPaneImage } from "../ovis/send";
+import { verifiedOccupant } from "../ovis/preview";
+import { canDrive, uploadPaneImage } from "../ovis/send";
 import type { DeskAction, Send } from "./server";
 import type { AgentRecord, OvisEvent, WorldModel } from "../model";
 import type { focusedTerminal } from "../terminal/focus";
 import { speechChannel } from "../voice/reply";
 import { dictation, type VoiceConfig } from "../voice/dictation";
 
-type Take = Extract<DeskAction, { type: "voice.begin" }> & { processing: boolean };
+type Talk = Extract<DeskAction, { type: "talk.begin" }> & { agent: AgentRecord };
+type Take = (Extract<DeskAction, { type: "voice.begin" }> | Talk) & { processing: boolean };
+const changed = "Agent changed or unavailable. Check the desk.";
 
 type Paste = Extract<DeskAction, { type: "image.begin" }> & { controller?: AbortController };
 
@@ -31,10 +34,40 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
 
   // The binary frame names only a clip. Never infer its destination from the
   // current focus, even when the same desk has been selected again.
-  function valid({ agent_key, input_id }: Take | Paste) {
+  function valid(bound: Take | Paste) {
+    if (bound.type === "talk.begin") {
+      const { agent, stamp } = bound;
+      const a = world().agents[agent.key];
+      return !signal.aborted && !focused && !world().needsSnapshot && a?.previewStamp === stamp && !!stamp &&
+        a.machineId === agent.machineId && a.paneId === agent.paneId && a.terminalId === agent.terminalId &&
+        a.agentKind === agent.agentKind && a.target?.binding === agent.target?.binding && a.freshness === "live" &&
+        world().machines[a.machineId]?.drive && a.capabilities.speak && a.capabilities.dictate && !a.refusal &&
+        !a.pendingPrompt && a.attention !== "blocked" && (!!a.target || a.agentKind === "codex");
+    }
+    const { agent_key, input_id } = bound;
     const a = current();
     return !signal.aborted && focused === agent_key && terminal.inputId(agent_key) === input_id &&
       !!a && !a.pendingPrompt && a.attention !== "blocked";
+  }
+  async function submit(bound: Take & Talk, text: string, owner: AbortSignal) {
+    const { agent } = bound;
+    const pc = session(agent);
+    const deadline = AbortSignal.any([owner, AbortSignal.timeout(15000)]);
+    try {
+      const [drive, pane, prompt] = await Promise.all([canDrive(transport, deadline),
+        verifiedOccupant(transport, agent, deadline, true), pc.prompt({ signal: deadline })]);
+      if (!drive) return "Drive permission required.";
+      if (!pane || (!agent.target && pane.agent_session)) return changed;
+      if (prompt.prompt !== null || prompt.restored || pane.agent_status === "blocked") return "Resolve the prompt at the desk first.";
+      if (take !== bound || !valid(bound) || deadline.aborted) return changed;
+    } catch { return "Couldn't verify this desk. Not sent."; }
+    try {
+      await pc.send(text, { signal: deadline, ...agent.target && { target: agent.target } });
+      return "";
+    } catch (error) {
+      if (isOvisError(error) && error.code === "input_draft") return "Unsent draft. Clear it at the desk first.";
+      return "Couldn't confirm delivery. Check the desk before resending.";
+    }
   }
   function cancelPaste() {
     const bound = paste;
@@ -68,7 +101,8 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
     if (!current()) scope?.abort();
     if (paste && !valid(paste)) cancelPaste();
     if (take && !valid(take)) {
-      if (take.processing) send({ type: "voice.end", clip_id: take.clip_id, error: "Terminal changed. Check the prompt." });
+      if (take.type === "talk.begin" || take.processing) send({ type: "voice.end", clip_id: take.clip_id,
+        error: take.type === "talk.begin" ? changed : "Terminal changed. Check the prompt." });
       cancel();
     }
     speech.sync(current(), terminal.inputId(focused));
@@ -128,6 +162,19 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         return;
       }
       case "voice.cancel": return cancel();
+      case "talk.begin": {
+        if (focused || clips.has(msg.clip_id)) return;
+        clips.add(msg.clip_id);
+        cancel();
+        const agent = world().agents[msg.agent_key];
+        const next = agent && { ...msg, agent, processing: false };
+        if (!next || !valid(next) || !voice || voice.reason) {
+          return send({ type: "voice.end", clip_id: msg.clip_id, error: voice?.reason || changed });
+        }
+        speech.interrupt();
+        take = next;
+        return;
+      }
       case "voice.begin": {
         const { clip_id, agent_key, input_id } = msg;
         if (clips.has(clip_id)) return;
@@ -150,8 +197,9 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
           return send({ type: "voice.end", clip_id: msg.id, error: voice?.reason || "No active recording for this terminal." });
         }
         bound.processing = true;
-        void voice.take(msg.id, msg.wav, async (text, owner) => take === bound && valid(bound) &&
-          terminal.insert(bound.agent_key, bound.input_id, text, owner)).finally(() => { if (take === bound) take = undefined; });
+        void voice.take(msg.id, msg.wav, async (text, owner) => bound.type === "talk.begin" ? submit(bound, text, owner)
+          : take === bound && valid(bound) && terminal.insert(bound.agent_key, bound.input_id, text, owner))
+          .finally(() => { if (take === bound) take = undefined; });
         return;
       }
       case "speech.stop": return speech.stop(msg.agent_key ? "reply" : "preview");
