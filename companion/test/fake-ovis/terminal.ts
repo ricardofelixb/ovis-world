@@ -1,8 +1,10 @@
 import type { ClientMessage, ServerMessage } from "../../src/ovis/protocol";
 
 import { constants, createZstdCompress } from "node:zlib";
+import { TERMINAL_ZSTD_MIN_BYTES } from "@ovis/protocol/terminal-zstd";
 
 // Flush, don't end: the second block can reference the first block's history.
+// Short output goes plain and never enters the stream, as Ovis sends it.
 export async function replayBlocks(parts: string[]) {
   const encoder = createZstdCompress();
   const chunks: Buffer[] = [];
@@ -10,6 +12,10 @@ export async function replayBlocks(parts: string[]) {
   const blocks = [];
   try {
     for (const data of parts) {
+      if (Buffer.byteLength(data) < TERMINAL_ZSTD_MIN_BYTES) {
+        blocks.push({ data, zstd: undefined });
+        continue;
+      }
       encoder.write(data);
       await new Promise<void>(resolve => encoder.flush(constants.ZSTD_e_flush, resolve));
       blocks.push({ data, zstd: Buffer.concat(chunks.splice(0)).toString("base64") });

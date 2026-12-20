@@ -5,6 +5,7 @@ import { sessionBinding } from "../../src/ovis/protocol";
 import { focusedTerminal } from "../../src/terminal/focus";
 import type { NativeEnter } from "../../src/terminal/input";
 import { startFakeOvis } from "../fake-ovis";
+import { replayBlocks } from "../fake-ovis/terminal";
 import { snapshot } from "../fake-ovis/scenario";
 import { machine, row } from "../model/roster";
 import { dark, device, light } from "./theme-fixture";
@@ -17,15 +18,16 @@ async function until(done: () => boolean) {
 
 const pane_id = "p1";
 type SetupStep = Parameters<typeof startFakeOvis>[0] extends string | infer S ? S extends { steps: infer T } ? T : never : never;
-async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, silentAttach, fetchImpl, steps, geometry }: {
+async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, silentAttach, fetchImpl, steps, geometry, replay }: {
   confirmed?: boolean; manual?: boolean; runtime?: "hc" | "pty-cli"; manualReceipt?: boolean; silentAttach?: boolean;
   fetchImpl?: typeof fetch; steps?: SetupStep; geometry?: { cols: number; rows: number; fixed?: boolean };
+  replay?: Awaited<ReturnType<typeof replayBlocks>>;
 } = {}) {
   const first = { pane: pane_id, conversation: "orbit", confirmed, status: "idle" as const };
   const host = await startFakeOvis({ runtime, steps: steps ?? [
     { at_ms: 0, roster: [first] }, { at_ms: 1, prompt: { pane: pane_id, question: "Allow?" } },
     { at_ms: 2, roster: [{ ...first, conversation: "replacement" }] },
-  ] }, { manualRole: manual, manualReady: manual, manualReceipt, silentAttach, geometry, conversation: () => ({ source: "codex", history_id: "before", turns: [] }) });
+  ] }, { manualRole: manual, manualReady: manual, manualReceipt, silentAttach, geometry, replay, conversation: () => ({ source: "codex", history_id: "before", turns: [] }) });
   const roster = snapshot([first], 1);
   const binding = sessionBinding(roster.panes[0]!, roster.herdr_lifetime);
   const world = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [machine([row({
@@ -91,6 +93,25 @@ test("warm passive focus switches panes, drops old streams and disposes on disco
   h.terminal.dispose();
   await Bun.sleep(1100);
   expect(h.connections()).toBe(0);
+});
+
+test("each attach replays a fresh zstd stream, decoded across blocks and credited in plain bytes", async () => {
+  const history = Array.from({ length: 60 }, (_, i) => `\x1b[36m${String(i).padStart(2, "0")}\x1b[0m survey row \u661f\r\n`).join("");
+  const replay = await replayBlocks([history, history, "\x1b[1mlast\x1b[0m \u203a "]);
+  await using h = await setup({ replay });
+  const a = h.world.agents[h.agent_key]!;
+  const world = { ...h.world, agents: { ...h.world.agents, b: { ...a, key: "b", paneId: "p2", terminalId: "term-p2" } } };
+  await until(() => h.log.frames.filter(f => f.type === "pty-ack").length === 3);
+  h.terminal(world, "b");
+  await until(() => h.log.frames.filter(f => f.type === "pty-ack").length === 6);
+  h.emit({ type: "pty-data", pane_id: "p2", data: "x", flow: { stream_id: "2", offset: replay.reduce((n, b) => n + Buffer.byteLength(b.data), 1) } });
+  await until(() => h.log.frames.filter(f => f.type === "pty-ack").length === 7);
+  const bytes = (n: number) => replay.slice(0, n).reduce((sum, b) => sum + Buffer.byteLength(b.data), 0);
+  expect(h.log.frames.filter(f => f.type === "pty-ack").map(f => [f.stream_id, f.offset]))
+    .toEqual([["1", bytes(1)], ["1", bytes(2)], ["1", bytes(3)], ["2", bytes(1)], ["2", bytes(2)], ["2", bytes(3)], ["2", bytes(3) + 1]]);
+  expect(h.log.frames.filter(f => f.type === "attach").every(f => f.compress === "zstd")).toBeTrue();
+  expect(replay.map(b => b.zstd !== undefined && b.zstd.length < Buffer.byteLength(b.data))).toEqual([true, true, false]);
+  expect(replay[2]!.zstd).toBeUndefined();
 });
 
 test("a failed drive check demotes without ever sizing or arming the pane", async () => {
