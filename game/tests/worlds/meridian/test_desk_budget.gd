@@ -303,6 +303,7 @@ func test_meridian_desks_use_dynamic_gi_without_local_studio_bake() -> void:
 				var finish := part.get_active_material(i)
 				expected[finish] = expected.get(finish, 0) + mesh.surface_get_array_index_len(i)
 		var key := "SM_Joinery" + suffix
+		var original := studio_desk.get_node("Folio/" + key) as MeshInstance3D
 		var shared := (desks[0].get_node("Folio/" + key) as MeshInstance3D).mesh as ArrayMesh
 		var actual: Dictionary[Material, int] = {}
 		for i in shared.get_surface_count():
@@ -315,6 +316,9 @@ func test_meridian_desks_use_dynamic_gi_without_local_studio_bake() -> void:
 				and desk.has_node("Folio/SM_Plate" + suffix), "Only shared joinery and local plates in Folio")
 			for i in shared.get_surface_count():
 				check(lod.get_active_material(i) == shared.surface_get_material(i), "Keep merged finish: %s/%d" % [key, i])
+			var bounds := lod.custom_aabb if lod.custom_aabb.has_volume() else lod.get_aabb()
+			check(bounds.get_center().is_equal_approx(original.get_aabb().get_center())
+				and bounds.encloses(shared.get_aabb()), "Keep the original joinery LOD center and cover all pieces: " + key)
 			check(Vector2(lod.visibility_range_begin, lod.visibility_range_end) == authored[key], "Keep ranges: " + key)
 			var caster := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if suffix == "_LOD2" else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			check(lod.cast_shadow == caster, "Only far joinery casts shadows: " + key)
