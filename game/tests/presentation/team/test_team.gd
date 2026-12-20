@@ -2,6 +2,7 @@ extends "res://tests/case.gd"
 
 const Team = preload("res://core/presentation/desk_team.gd")
 const DESK = preload("res://worlds/meridian/desk/hero_desk.tscn")
+const SessionState = preload("res://core/session.gd")
 const LEAD := {"key":"lead", "label":"Finch", "attention":"working"}
 
 
@@ -149,3 +150,47 @@ func test_lead_signal_and_inscription_belong_to_one_desk_at_all_distances() -> v
 		check(lamp.emission_energy_multiplier > 0, "another desk going dark does not clear this signal")
 	for desk in desks:
 		desk.free()
+
+
+func _check_draw_distance(team: Team, distance: float, label: String) -> void:
+	var targets := team.targets()
+	check(targets.has("+N"), label + ": badge shown")
+	for key: String in targets:
+		var target := targets[key] as Node3D
+		var meshes := target.find_children("*", "GeometryInstance3D", true, false)
+		check(not meshes.is_empty(), label + ": meshes on " + key)
+		if target is GeometryInstance3D:
+			meshes.append(target)
+		for mesh: GeometryInstance3D in meshes:
+			check(is_equal_approx(mesh.visibility_range_end, distance), "%s: %s/%s draws to %s m" % [label, key, mesh.name, distance])
+
+
+func test_ultra_extends_helper_draw_distance_and_high_restores_it() -> void:
+	var session := (Engine.get_main_loop() as SceneTree).root.get_node("/root/Session") as SessionState
+	var graphics := session.graphics
+	var prev_preset := graphics.preset
+	var view := SubViewport.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	graphics.select("high")
+	graphics.apply(view, null)
+	var desk := DESK.instantiate() as Node3D
+	var team := Team.new()
+	desk.add_child(team)
+	view.add_child(desk)
+	var members: Array[Dictionary] = []
+	for i in 8:
+		members.append({"key":str(i), "species":"bot"})
+	team.apply(41, 3, LEAD, members, "", false, false)
+	_check_draw_distance(team, Team.Miniature.DRAW_DISTANCE, "High")
+	graphics.select("ultra")
+	graphics.apply(view, null)
+	_check_draw_distance(team, Team.Miniature.ULTRA_DRAW_DISTANCE, "Ultra existing helpers")
+	check(is_equal_approx(Team.Miniature.ULTRA_DRAW_DISTANCE, 28.0), "Ultra helpers draw to 28 m")
+	team.cycle()
+	check(team.targets().keys() == ["3", "4", "5", "+N"], "next page spawns new helpers")
+	_check_draw_distance(team, Team.Miniature.ULTRA_DRAW_DISTANCE, "Ultra new helpers")
+	graphics.select("high")
+	graphics.apply(view, null)
+	_check_draw_distance(team, Team.Miniature.DRAW_DISTANCE, "Back to High")
+	graphics.select(prev_preset)
+	view.free()

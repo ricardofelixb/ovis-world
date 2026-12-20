@@ -58,6 +58,7 @@ func _ready() -> void:
 
 func _apply_graphics(preset: String) -> void:
 	var low := preset == "low"
+	var ultra := preset == "ultra"
 	district.set_low_detail(low)
 	BOTANY_MATERIAL.set_shader_parameter(&"low_detail", low)
 	for light_name: StringName in LOW_NO_SHADOW_LIGHTS:
@@ -67,13 +68,13 @@ func _apply_graphics(preset: String) -> void:
 	for light_name: StringName in FAR_FILL_LIGHTS:
 		var light := $Lighting.get_node_or_null(NodePath(light_name)) as Light3D
 		if light:
-			light.distance_fade_begin = 12.0 if low else 18.0
+			light.distance_fade_begin = 12.0 if low else 30.0 if ultra else 18.0
 	for probe_name: StringName in LOUNGE_PROBES:
 		var probe := $Lighting.get_node_or_null(NodePath(probe_name)) as ReflectionProbe
 		if probe:
 			probe.visible = not low
 	for pendant: SpotLight3D in _secondary_pendants:
-		pendant.distance_fade_begin = 9.0 if low else 13.0
+		pendant.distance_fade_begin = 9.0 if low else 26.0 if ultra else 13.0
 
 
 func _exit_tree() -> void:

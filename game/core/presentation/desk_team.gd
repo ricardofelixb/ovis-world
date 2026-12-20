@@ -3,6 +3,7 @@ extends Node3D
 ## Mount directly under HeroDesk. Apply after DeskCues so the Folio's existing
 ## nameplate shows the desk address as well as the lead's status.
 const Miniature = preload("desk_miniature.gd")
+const SessionState = preload("res://core/session.gd")
 const LIMIT := 3
 var _stale := false
 var _reduced := false
@@ -17,6 +18,9 @@ var _badge := Label3D.new()
 var _name: Label3D
 var _detail: Label3D
 var _lenses: Array[StandardMaterial3D] = []
+var _frame := MeshInstance3D.new()
+var _session: SessionState
+var _draw_distance := Miniature.DRAW_DISTANCE
 
 
 func _init() -> void:
@@ -25,13 +29,35 @@ func _init() -> void:
 	_badge.visibility_range_end = Miniature.DRAW_DISTANCE
 	_badge.outline_size = 0
 	_badge.modulate = Color("ffdda1")
-	var frame := MeshInstance3D.new()
-	frame.mesh = Miniature.Sculpt.new().accessories().Badge
-	frame.visibility_range_end = Miniature.DRAW_DISTANCE
-	frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_badge.add_child(frame)
+	_frame.mesh = Miniature.Sculpt.new().accessories().Badge
+	_frame.visibility_range_end = Miniature.DRAW_DISTANCE
+	_frame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_badge.add_child(_frame)
 	_badge.hide()
 	add_child(_badge)
+
+
+func _enter_tree() -> void:
+	_session = get_node_or_null("/root/Session") as SessionState
+	if _session:
+		_session.graphics.applied.connect(_apply_graphics)
+		_apply_graphics(_session.graphics.preset)
+
+
+func _exit_tree() -> void:
+	if _session and _session.graphics.applied.is_connected(_apply_graphics):
+		_session.graphics.applied.disconnect(_apply_graphics)
+	_session = null
+
+
+# Ultra shows helpers across the floor. Pointer reach keeps DRAW_DISTANCE.
+func _apply_graphics(preset: String) -> void:
+	_draw_distance = Miniature.ULTRA_DRAW_DISTANCE if preset == "ultra" else Miniature.DRAW_DISTANCE
+	_badge.visibility_range_end = _draw_distance
+	_frame.visibility_range_end = _draw_distance
+	for target: Node3D in _targets.values():
+		if target is Miniature:
+			(target as Miniature).set_draw_distance(_draw_distance)
 
 
 func apply(floor_number: int, desk_number: int, lead: Dictionary, members: Array[Dictionary],
@@ -164,6 +190,7 @@ func _seat(member: Dictionary, slot: int) -> Miniature:
 		target.free()
 	if not is_instance_valid(target):
 		target = Miniature.new(species, key)
+		target.set_draw_distance(_draw_distance)
 		add_child(target)
 	# The notebook ends at z=.167, the flag pivot at .191. Leave the
 	# guest's centreline clear, even when the lead lowers the pennant.

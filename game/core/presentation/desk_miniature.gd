@@ -5,7 +5,9 @@ const Sculpt = preload("miniature_sculpt.gd")
 const SEAT := Vector3(0, -.44, -.12)
 const SIZE := .26
 const CENTER_HEIGHT := (.022 - SEAT.y) * SIZE # Blotter thickness plus seat to gaze centre.
+## Low/Medium/High draw distance. Pointer.hit() keeps this reach on every preset.
 const DRAW_DISTANCE := 8.0
+const ULTRA_DRAW_DISTANCE := 28.0
 
 var species: StringName
 var _head: MeshInstance3D
@@ -22,6 +24,7 @@ var _asking := false
 var _done := false
 var _rest := false
 var _moving := false
+var _draw_distance := DRAW_DISTANCE
 
 
 func _init(id: StringName, key: String) -> void:
@@ -54,10 +57,16 @@ func _part(parent: Node3D, id: String, mesh: Mesh, at: Vector3) -> MeshInstance3
 	part.mesh = mesh
 	part.layers = 2
 	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	part.visibility_range_end = DRAW_DISTANCE
+	part.visibility_range_end = _draw_distance
 	part.position = at
 	parent.add_child(part)
 	return part
+
+
+func set_draw_distance(distance: float) -> void:
+	_draw_distance = distance
+	for part: MeshInstance3D in find_children("*", "MeshInstance3D", true, false):
+		part.visibility_range_end = distance
 
 
 func pose(member: Dictionary, selected: bool, stale: bool, reduced: bool) -> void:
