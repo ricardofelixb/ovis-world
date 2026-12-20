@@ -15,7 +15,7 @@ Report it privately through [GitHub Security Advisories](../../security/advisori
 - Dismissing an agent closes its pane on the host.
 - Helpers are read-only. You can watch them but not type into them.
 - Dictation sends audio to your Ovis host only when you choose a host transcription mode. The default transcribes on your machine.
-- Spoken replies send reply text to your Ovis host's speech service. Turn them off in settings.
+- When spoken replies are on, World sends the full, unfiltered final answer to the connected Ovis host's speech service. It can read private text aloud, including credentials omitted from desk previews. Turn speech off with Ctrl+Shift+S or in Settings → Voices.
 - Checking for updates in settings queries GitHub Releases only when you click Check for updates.
 - Ovis World collects no telemetry.
 

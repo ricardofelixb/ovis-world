@@ -63,7 +63,7 @@ async function speak(host: OvisTransport, signal: AbortSignal, voice: SpeechVoic
 }
 
 function nextSentence(rest: string) {
-  const boundary = /[.!?。！？]+[”'"’]*(?=\s|$)|\n/u.exec(rest);
+  const boundary = /[.!?。！？]+[”'"’]*(?=\s|$)/u.exec(rest.slice(0, SPEECH_MAX_CHARS + 1));
   const end = boundary ? boundary.index + boundary[0].length : rest.length;
   if (end > SPEECH_MAX_CHARS) {
     const highSurrogate = /[\uD800-\uDBFF]/.test(rest[SPEECH_MAX_CHARS - 1]!);
@@ -103,9 +103,8 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
   }
   async function play(request: Request, rest: string, signal: AbortSignal) {
     while (rest && !signal.aborted) {
-      const part = nextSentence(rest);
-      rest = rest.slice(part.length).trimStart();
-      const text = part.trim();
+      const text = nextSentence(rest);
+      rest = rest.slice(text.length);
       const frame = { confirm_id: request.confirm_id, sentence_id: ++nextId,
         ...request.type === "speech.listen" ? { type: "voice.reply.text", agent_key: request.agent_key, text, more: !!rest }
           : { type: "speech.preview.audio" } };
@@ -122,10 +121,10 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     }
   }
   const read = (agent: AgentRecord, signal: AbortSignal) => verifiedPreview(client, world, agent,
-    AbortSignal.any([signal, AbortSignal.timeout(1800)]));
+    AbortSignal.any([signal, AbortSignal.timeout(1800)]), "speech");
   async function complete(request: Request, before: ReturnType<typeof read>, signal: AbortSignal) {
     const base = await before;
-    if (!base || signal.aborted || (!base.preview && (base.visible || !base.empty))) return;
+    if (!base || signal.aborted) return;
     // Done can arrive well before Codex replaces a commentary line. Let the
     // viewport settle through the completion window, then allow two rechecks
     // so a late repaint can still be confirmed rather than guessed at.
@@ -139,20 +138,13 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       const result = await read(seat.agent, signal);
       if (!result || signal.aborted) continue;
       if (base.visible !== result.visible || base.conversation !== result.conversation) return;
-      const answer = result.preview;
-      if (!answer?.speech) continue;
-      // The working snapshot either names the pending question, or still
-      // shows the previous exchange. Never read that earlier answer aloud.
-      if (base.visible && (result.revision <= base.revision || answer.candidate === base.preview?.candidate)) continue;
-      const prior = base.preview;
-      if (prior?.answered) {
-        if (answer.previous !== prior.prompt || answer.prompt === prior.prompt) continue;
-      } else if (prior ? answer.prompt !== prior.prompt : answer.previous) continue;
+      const answer = result.answer;
+      if (!answer || answer.id === base.answer?.id) continue;
       if (base.visible) {
-        visibleCandidate = answer.candidate;
+        visibleCandidate = answer.id;
         if (visibleCandidate !== previousCandidate) continue;
       }
-      return play(request, answer.speech, signal);
+      return play(request, answer.text, signal);
     }
   }
   function sync(agent?: AgentRecord, grant?: string) {

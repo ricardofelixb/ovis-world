@@ -19,20 +19,15 @@ export function previewStamp(snapshot: SessionSnapshot, pane: SessionSnapshot["p
 
 // Check the entire opening paragraph before clipping so a credential
 // crossing the cut can't leave a prefix.
-function prose(value: unknown, full = false) {
+function prose(value: unknown) {
   if (typeof value !== "string" || value.length > 8192) return "";
-  // Speech is all-or-nothing. Only the desk snippet can drop a standalone link.
-  if (full && (/[^\P{Cc}\n\r]|\p{Cf}|…|\.\.\.$/u.test(value) || /(?:https?:|www\.|\btruncated\b|\bapproval required\b)/i.test(value))) return "";
-  const plain = full ? value.trim() : Bun.stripANSI(value).trim().split(/\r?\n[ \t]*\r?\n/, 1)[0]!.split(/\r?\n/)
+  const plain = Bun.stripANSI(value).trim().split(/\r?\n[ \t]*\r?\n/, 1)[0]!.split(/\r?\n/)
     .filter(line => !/^(?:[-*] )?(?:https?:\/\/\S+|\[[^\]]+\]\((?:https?:\/\/|\/)[^)]*\))$/.test(line.trim()))
     .join(" ").replace(/[\p{Cc}\p{Cf}]/gu, " ");
-  if (full && (/\b(?:pins?|pass[ _-]?codes?|personal identification numbers?)\b/i.test(plain)
-    || /\b(?:verification|one[\s_\p{Pd}]+time(?:[\s_\p{Pd}]+login)?)[\s_\p{Pd}]+codes?\b/iu.test(plain))) return "";
   if (/\btool\s+output\b/i.test(plain)) return "";
   if (/^\s*(?:error\b|failed\b|thinking\b|reasoning\b|working\b|finished\b|done|idle)\s*(?:$|[:(…])/i.test(plain)) return "";
   if (/password|passwd|passphrase|secret|credential|token|authorization|bearer|cookie|api[ _-]?key|private[ _-]?key|access[ _-]?key|\botp\b|pin code|mnemonic|recovery code/i.test(plain)
     || /[=@\\/<>$]|```|\d{6}|[\w+.-]{24}|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-|eyJ)/i.test(plain)) return "";
-  if (full) return plain;
   const short = sanitizeSnippet(plain) ?? "";
   return plain.trim().length > 160 && short.length >= 159 ? short.slice(0, 157).replace(/\p{Cs}/gu, "") + "…" : short;
 }
@@ -113,16 +108,52 @@ function latest(page: ConversationResponse, agent: AgentRecord) {
     }
   }
   if (!command && calls) command = `${calls} tool call${calls === 1 ? "" : "s"}`;
-  const last = turns.at(-1)!;
-  const parts = last.parts;
-  const end = parts.at(-1);
-  const answer = last.role === "assistant" && end?.kind === "text" && !end.failed &&
-    (end.phase === undefined || end.phase === "final_answer");
-  const from = parts.findLastIndex(p => p.kind !== "text" || p.phase === "commentary") + 1;
-  const failed = turns.slice(prompt).some(t => t.parts.some(p => p.kind === "text" && p.failed));
-  const speech = answer && !failed ? prose(parts.slice(from).map(p => p.kind === "text" ? p.text : "").join("\n"), true) : "";
-  return { text, command, final, speech, candidate: "", answered: !!answer, prompt: fingerprint(turns[prompt]),
-    previous: previous >= 0 ? fingerprint(turns[previous]) : "" };
+  return { text, command, final };
+}
+
+// Speech reads the final assistant segment, never a desk snippet or an earlier turn.
+function transcriptAnswer(page: ConversationResponse) {
+  const last = page.turns.at(-1);
+  if (last?.role !== "assistant") return;
+  const from = last.parts.findLastIndex(p => p.kind !== "text" || p.failed ||
+    (p.phase !== undefined && p.phase !== "final_answer")) + 1;
+  const text = last.parts.slice(from).map(p => p.kind === "text" ? p.text : "").join("\n\n");
+  if (text) return { text, id: fingerprint([last.ts, last.end_ts, text]) };
+}
+
+const worked = /^▸ Worked for (?:\d+h )?(?:\d+m )?\d+s(?: • .+)?$/;
+
+// The composer and its footer are outside the answer even when a draft is present.
+function codexBody(lines: string[]) {
+  const composer = lines.findLastIndex(line => /^›(?: |$)/.test(line));
+  const footer = lines.slice(composer + 1).filter(Boolean);
+  if (composer < 3 || lines[composer - 1] || footer.length < 1 || footer.length > 2 ||
+      footer.some(line => !/^  [^\s•›▸└│├]/.test(line))) return;
+  return lines.slice(0, composer);
+}
+
+function visibleAnswer(value: string) {
+  const body = codexBody(value.split(/\r?\n/).map(line => line.trimEnd()));
+  if (!body) return;
+  // Codex starts an answer at column zero. Remove just its two-column
+  // gutter from subsequent lines, including nested lists and code.
+  const start = body.findLastIndex(line => /^›(?: |$)/.test(line) || worked.test(line));
+  if (start < 0) return;
+  let i = start + 1;
+  while (body[i]?.startsWith("  ")) i++;
+  if (body[i] !== "") return;
+  while (body[i] === "") i++;
+  const first = body[i++];
+  if (!first?.startsWith("• ") || /^• Working \([^)]+• esc to interrupt\)/.test(first)) return;
+  const lines = [first.slice(2)];
+  for (; i < body.length; i++) {
+    const line = body[i]!;
+    if (line && (!line.startsWith("  ") || line.startsWith("  └ ") || line.startsWith("    ▸ "))) return;
+    lines.push(line.slice(2));
+  }
+  while (lines.at(-1) === "") lines.pop();
+  const text = lines.join("\n");
+  if (text) return { text, id: fingerprint(text) };
 }
 
 // Parse only the last complete Codex exchange above the composer. No
@@ -131,19 +162,14 @@ function visibleCodex(value: string, working: boolean) {
   if (typeof value !== "string" || value.length > 65536 || /[^\P{Cc}\n\r]|\p{Cf}/u.test(value)) return;
   const lines = value.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n").map(line => line.trimEnd());
   if (lines.length > 120 || lines.some(line => line.includes("\r"))) return;
-  const composer = lines.findLastIndex(line => /^›(?: |$)/.test(line));
-  // A status line, or a model line and a shortcuts line. Never read.
-  const footer = lines.slice(composer + 1).filter(Boolean);
-  if (composer < 3 || lines[composer - 1] || footer.length < 1 || footer.length > 2 ||
-      footer.some(line => !/^  [^\s•›▸└│├]/.test(line))) return;
-  const body = lines.slice(0, composer);
+  const body = codexBody(lines);
+  if (!body) return;
   const prompt = body.findLastIndex(line => /^›(?: |$)/.test(line));
   if (prompt < 0 || !/^› \S/.test(body[prompt]!)) return;
   let i = prompt + 1;
   while (/^  \S/.test(body[i] ?? "")) i++;
   if (body[i] !== "") return;
-  const question = fingerprint(body.slice(prompt, i));
-  let text = "", command = "", progress = false, final = false, speech = "", messages = 0, work = false;
+  let text = "", command = "", progress = false, final = false;
   while (i < body.length) {
     const line = body[i++]!;
     if (!line) continue;
@@ -156,16 +182,11 @@ function visibleCodex(value: string, working: boolean) {
       continue;
     }
     // The idle divider between a turn's work and its final answer.
-    if (/^▸ Worked for (?:\d+h )?(?:\d+m )?\d+s(?: • .+)?$/.test(line)) {
-      messages = 0;
-      work = false;
-      continue;
-    }
+    if (worked.test(line)) continue;
     const activity = groupLabel(line);
     if (activity === undefined) return;
     if (activity) {
       command = activity;
-      work = true;
       continue;
     }
     if (!/^• \S/.test(line) || /^• (?:Ran|Running|Explored|Exploring|Edited|Editing|Searched|Searching|Called|Calling|Waited|Waiting|Thinking|Thought|Worked|Working|Error|Failed)\b/i.test(line)) return;
@@ -175,23 +196,15 @@ function visibleCodex(value: string, working: boolean) {
       message.push(body[i++]!.slice(2));
     }
     const opening = message.join("\n");
-    // Keep later paragraphs for speech only.
-    for (let next = i; body[next] === "" || /^  \S/.test(body[next] ?? ""); next++) {
-      if (body[next] && !/^  [└│├▸•›]/.test(body[next]!)) {
-        message.push((next > i ? "\n" : " ") + body[next]!.slice(2));
-        i = next + 1;
-      }
-      else if (body[next]) return;
+    while (body[i] === "" || /^  \S/.test(body[i] ?? "")) {
+      if (/^  [└│├▸•›]/.test(body[i]!)) return;
+      i++;
     }
     const answer = prose(opening);
-    messages++;
-    speech = prose(message.join(" "), true);
     final = !!answer;
     text = answer || text;
   }
-  if (working === progress) return { text, command, final,
-    speech: final && !work && messages === 1 && /[.!?。！？][”'’]?$/.test(speech) ? speech : "",
-    candidate: speech && fingerprint(speech), prompt: question, previous: "", answered: final };
+  if (working === progress) return { text, command, final };
 }
 
 // "" for a line that isn't a tool group, undefined for a malformed one.
@@ -241,7 +254,7 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
 }
 
 export async function verifiedPreview(client: ReturnType<typeof createOvisClient>, world: () => WorldModel,
-  agent: AgentRecord, signal: AbortSignal) {
+  agent: AgentRecord, signal: AbortSignal, purpose: "desk" | "speech" = "desk") {
     const { key: agent_key, machineId, paneId, terminalId, workspaceId, agentKind, target } = agent;
     const pc = client.machine(machineId);
     // The SDK roster verifies bindings/refusals; only the passive snapshot
@@ -268,31 +281,34 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
       const before = await occupant();
       if (!before) return;
       const session = pc.sessions.get(paneId);
-      const page = await session.read({ prompts: 2, signal });
+      const speech = purpose === "speech";
+      const page = await session.read({ prompts: speech ? 1 : 2, signal });
       if (page.recovery || !Array.isArray(page.turns)) return;
-      let preview, conversation;
+      let preview, conversation, answer;
       if (page.source === `${agentKind}-transcript` && !page.unavailable) {
         // A terminal can outlive its transcript, even with no session in the roster.
         if (page.history_id !== undefined) {
           if (!page.history_id.trim()) return;
           conversation = createHmac("sha256", salt).update(JSON.stringify([agent.previewStamp, page.history_id])).digest("hex");
         } else if (!target) return;
-        preview = latest(page, agent);
+        if (speech) answer = transcriptAnswer(page);
+        else preview = latest(page, agent);
       } else if (agentKind === "codex" && page.source === "scrollback" && page.history_id === undefined && !page.turns.length &&
           (page.unavailable === "not_found" || page.unavailable === "no_reader")) {
         if (!["working", "idle", "done"].includes(agent.attention) || !Number.isSafeInteger(before.revision) || before.revision <= 0 ||
             before.scroll?.offset_from_bottom || before.state_labels?.["ovis.view"] === "work" ||
             (!target && before.agent_session) || (agent.previewRevision === undefined && !agent.changedAt && !agent.finish)) return;
-        const read = await session.terminal.read({ source: "visible", format: "text", lines: 120, signal });
+        const read = await session.terminal.read({ source: "visible", format: "text", lines: speech ? undefined : 120, signal });
         if (read.pane_id !== paneId || read.workspace_id !== workspaceId || read.tab_id !== before.tab_id || read.revision !== before.revision ||
             read.source !== "visible" || read.format !== "text" || read.truncated !== false) return;
-        preview = visibleCodex(read.text, agent.attention === "working");
+        if (speech) answer = visibleAnswer(read.text);
+        else preview = visibleCodex(read.text, agent.attention === "working");
       } else return;
       const after = await occupant();
       if (signal.aborted || !after || after.agent_status !== before.agent_status || after.revision !== before.revision ||
           after.finish_id !== before.finish_id || !Bun.deepEquals(after.core_status_time, before.core_status_time) ||
           !Bun.deepEquals(after.scroll?.offset_from_bottom, before.scroll?.offset_from_bottom) || after.turn_failed !== before.turn_failed ||
           world().needsSnapshot || !Bun.deepEquals(world().agents[agent_key], agent)) return;
-      return { conversation, preview, revision: before.revision, visible: page.source === "scrollback", empty: !page.turns.length };
+      return { conversation, preview, answer, visible: page.source === "scrollback" };
     } catch { /* Never refresh the desk on a failed read. */ }
 }
