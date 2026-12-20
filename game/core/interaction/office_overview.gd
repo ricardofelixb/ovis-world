@@ -12,8 +12,7 @@ const Picker = preload("res://core/arrival/floor_picker.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
 const Priority = Board.Team.Priority
 const PITCH := 1.01 # About 58 degrees down.
-# Anything wholly above head height (coffers, beams) blocks the view from above.
-const CEILING := 3.5
+const Cutaway = preload("res://worlds/meridian/cutaway.gd")
 const MARGIN := 3.0
 const DESK_BOX := AABB(Vector3(-1.0, 0, -0.8), Vector3(2.0, 1.35, 1.6))
 const STRIP := 248
@@ -27,7 +26,7 @@ var origin := 0
 var flipped := false
 var _binder: Binder
 var _eye: Camera3D
-var _hidden: Array[GeometryInstance3D] = []
+var _cutaway: Cutaway
 var _marks := Control.new()
 var _strip := Control.new()
 var _callouts: Array[Callout] = []
@@ -88,11 +87,8 @@ func open(binder: Binder, eye: Camera3D) -> void:
 		for point in region.navigation_mesh.get_vertices() if region.navigation_mesh else PackedVector3Array():
 			_bounds = _bounds.expand(region.global_transform * point)
 	_bounds = _bounds.grow(MARGIN)
-	for node in binder.get_parent().find_children("*", "GeometryInstance3D", true, false):
-		var mesh := node as GeometryInstance3D
-		if mesh.visible and (mesh.global_transform * mesh.get_aabb()).position.y >= CEILING:
-			mesh.visible = false
-			_hidden.append(mesh)
+	if binder.get_parent().scene_file_path == "res://worlds/meridian/meridian.tscn":
+		_cutaway = Cutaway.new(binder, camera)
 	show()
 	_layout()
 	camera.make_current()
@@ -102,14 +98,18 @@ func close() -> void:
 	if not visible:
 		return
 	hide()
-	for mesh in _hidden:
-		if is_instance_valid(mesh):
-			mesh.visible = true
-	_hidden.clear()
+	if _cutaway:
+		_cutaway.restore()
+		_cutaway = null
+		camera.environment = null
 	if is_instance_valid(_binder):
 		_binder.range_eye = null
 	if is_instance_valid(_eye):
 		_eye.make_current()
+
+
+func _exit_tree() -> void:
+	close()
 
 
 func flip(number: int) -> void:
