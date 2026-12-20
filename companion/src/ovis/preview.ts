@@ -140,7 +140,7 @@ const footerClock = "(?:(?:1[0-2]|[1-9]):[0-5]\\d [AP]M|(?:[01]\\d|2[0-3]):[0-5]
 const turnFooter = new RegExp(`^  Worked for <?\\d+(?:ms|s|m|h)(?: \\d+(?:ms|s|m|h))*(?: • (?:[A-Z][a-z]{2} \\d{1,2}(?:, \\d{4})? at )?${footerClock})?$`);
 const promptRow = /^[›»](?: |$)/;
 const emptyComposer = /^[›»](?:\s+Ask Codex to do anything)?$/;
-const codexToolCall = /^• (?:Ran|You ran|Called|Explored|Searched|Waited|Running|Calling|Exploring|Searching|Waiting)(?:\s|$)/;
+const codexInProgressTool = /^• (?:You ran|Running|Calling|Exploring|Searching|Waiting)(?:\s|$)/;
 const codexWorking = /^[•◦]\s*(?:Working|Reconnecting(?:\.{3}|…)?(?: waiting for network)?)\s*\([^)]*•\s*esc to interrupt\)/;
 const codexPanel = /^• (?:Updated Plan$|(?:Edited|Added|Deleted) .+ \(\+\d+ -\d+\)$|Messages to be submitted after next tool call\b|WAITING$)/;
 const codexActivity = /^• (?:(?:Thinking|Reasoning|Working|Editing)(?:$|…|\.\.\.| \([^)]+\)$)|Thought for \d|(?:Error|Failed|Tool output|Tip):)/i;
@@ -202,7 +202,8 @@ function visibleAnswer(value: string) {
   while (first > 0 && /^(?:\s|$)/.test(body[first]!)) first--;
   const title = body[first];
   if (!title?.startsWith("• ") || (first > 0 && body[first - 1] !== "")) return;
-  if (codexWorking.test(title) || codexToolCall.test(title) || codexPanel.test(title) || codexActivity.test(title)) return;
+  if (codexWorking.test(title) || codexPanel.test(title) || codexActivity.test(title) ||
+      (!footed && codexInProgressTool.test(title))) return;
   if (turnFooter.test(`  ${title.slice(2)}`) && !footed) return;
   const lines = [title.slice(2)];
   for (let i = first + 1; i < end; i++) {

@@ -99,6 +99,7 @@ const visibleAnswers: Record<string, string> = {
     + "Working with [links](https://example.org) and /paths\n```\n    x = 42\n```\n" + "a".repeat(70_000),
   "unbound-visible-timer": "Here you go.",
   "unbound-visible-timer-short": "Worked for 3s",
+  "unbound-visible-ran-prose": "Ran all 42 tests. Everything passed.",
   "unbound-visible-timer-minutes": "Here you go.\nWorked for 3s\n\nPassword: synthetic / literal",
   "unbound-visible-literal-timer": "Literal status:\nWorked for 3s",
   "unbound-seated-pi": "Literal status:\n\nWorked for 3s\n\n• on/off",
@@ -106,6 +107,7 @@ const visibleAnswers: Record<string, string> = {
 const footers: Record<string, string> = {
   "unbound-visible-timer": "3s",
   "unbound-visible-timer-short": "<1s • 11:19",
+  "unbound-visible-ran-prose": "5s • 1:32 PM",
   "unbound-visible-timer-minutes": "2m 14s • 7:05 PM",
 };
 

@@ -191,7 +191,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
         !sameTarget || agent.refusal || !agent.capabilities.speak || agent.freshness !== "live") return stop("reply");
     if (acquiredSession && standing) {
       standing.liveKey = agent.key;
-      standing.unbound = false;
+      standing.unbound = !agent.target;
     }
     seat.agent = agent;
     // A turn that ends while away is never eligible on return.

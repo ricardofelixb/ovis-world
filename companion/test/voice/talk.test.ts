@@ -350,6 +350,64 @@ test("unbound Codex V reply speaks after tool calls without a top divider and sk
   } finally { owner.abort(); await fake.close(); }
 });
 
+test("unbound Codex V reply speaks prose starting with a tool verb while still rejecting tool blocks", async () => {
+  const owner = new AbortController(), initial = new AbortController();
+  let visible = "› Old prompt\n\n• Old reply.\n\n› Ask Codex to do anything\n\n  GPT-5.4 high · 98% left\n";
+  const requests: { text: string; voice: string }[] = [];
+  const fake = await startFakeOvis({ runtime: "hc", steps: [
+    { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "", agent: "codex" }] },
+  ] }, {
+    speech: true,
+    visible: () => visible,
+    conversation: () => ({ source: "scrollback", turns: [], unavailable: "not_found" }),
+    async speak(request) {
+      requests.push(await request.json() as { text: string; voice: string });
+      return speech();
+    },
+  });
+  try {
+    const config = { url: fake.url };
+    let world = emptyWorld();
+    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    const frames: Record<string, unknown>[] = [];
+    const card = deskCard(config, { via: "vps", host: (path, init) => fetch(fake.url + path, init) },
+      focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
+      e => { world = reduce(world, e).model; }, () => {});
+    for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
+    const agent = Object.values(world.agents)[0]!;
+    card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id: 1, voice: "anna" });
+    card.action({ type: "voice.clip", id: 1, wav: new Uint8Array(6400) });
+    for (let i = 0; !frames.some(f => f.type === "voice.end") && i < 200; i++) await Bun.sleep(5);
+    expect(frames.find(f => f.type === "voice.end")).toMatchObject({ error: "" });
+    visible = [
+      "› Chart the southern sky", "",
+      "• Ran bun test",
+      "  └ 42 pass", "",
+      "› Ask Codex to do anything", "",
+      "  GPT-5.4 high · 98% left", "",
+    ].join("\n");
+    const toolFrame = { type: "pane-status", pane_id: "p1", agent_status: "done", finish_id: 1, finish_epoch: "e1" } as const;
+    fake.emit(toolFrame);
+    world = reduce(world, { kind: "frame", at: 1, machineId: "local", frame: toolFrame }).model;
+    card.sync();
+    await Bun.sleep(150);
+    expect(requests).toBeEmpty();
+    visible = [
+      "› Chart the southern sky", "",
+      "• Ran all 42 tests. Everything passed.", "",
+      "  Worked for 5s • 1:32 PM", "",
+      "› Ask Codex to do anything", "",
+      "  GPT-5.4 high · 98% left", "",
+    ].join("\n");
+    const doneFrame = { type: "pane-status", pane_id: "p1", agent_status: "done", finish_id: 2, finish_epoch: "e1" } as const;
+    fake.emit(doneFrame);
+    world = reduce(world, { kind: "frame", at: 2, machineId: "local", frame: doneFrame }).model;
+    card.sync();
+    for (let i = 0; i < 150 && !requests.length; i++) await Bun.sleep(10);
+    expect(requests).toEqual([{ text: "Ran all 42 tests.", voice: "anna" }, { text: "Everything passed.", voice: "anna" }]);
+  } finally { owner.abort(); await fake.close(); }
+});
+
 test("unbound Codex V reply speaks when prompt scrolled off screen with background notice and Ultra composer", async () => {
   const owner = new AbortController(), initial = new AbortController();
   let visible = "› Old prompt\n\n• Old reply.\n\n» Ask Codex to do anything\n\n  GPT-5.4 ultra · 98% left\n";

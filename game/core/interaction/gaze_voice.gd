@@ -116,14 +116,21 @@ func _begin(key: String, row: Dictionary) -> void:
 	_clip = SessionState.Link.next_clip()
 	var frame := {"v":1, "type":"talk.begin", "agent_key":key, "stamp":_stamp, "clip_id":_clip}
 	if _can_speak() and not _identity.is_empty():
-		# Pin the actual actor, not a reusable desk or the current reticle.
-		var station := _binder.stations[_binder.seating.location(key).y - 1]
-		var source: Node3D = station.cues.actor if station.key == key else station.team.targets().get(key)
+		var source := _source_for(key)
 		if is_instance_valid(source):
 			speaker.roaming_source = weakref(source)
 			_voice = _session.comfort.agent_voice(key, row)
 			frame.voice = _voice
 	_session.link.send(frame)
+
+
+func _source_for(key: String) -> Node3D:
+	# Pin the actual actor, not a reusable desk or the current reticle.
+	var place := _binder.seating.location(key)
+	if place.y < 1 or place.y > _binder.stations.size():
+		return null
+	var station := _binder.stations[place.y - 1]
+	return station.cues.actor if station.key == key else station.team.targets().get(key)
 
 
 func _send() -> void:
@@ -155,20 +162,38 @@ func _validate() -> void:
 	if not _clip or not is_inside_tree():
 		return
 	var row := _row(_live_key)
+	var promoted := false
 	if row.is_empty() and _sent and _unbound:
 		for candidate: Dictionary in _session.mirror.agents.values():
 			if [candidate.get("machineId"), candidate.get("workspaceId"), candidate.get("paneId"),
 				candidate.get("terminalId"), candidate.get("agentKind")] == _pane_identity:
+				var next_key := str(candidate.get("key", ""))
+				var next_identity := _binder.identity(next_key)
+				if next_identity.size() < 2 or _identity.size() < 2 or next_identity[0] != _identity[0] \
+					or next_identity.slice(2) != _identity.slice(2):
+					break
+				var next_self: Array = next_identity[1]
+				var prev_self: Array = _identity[1]
+				if next_self.slice(7) != prev_self.slice(7):
+					break
 				row = candidate
-				_live_key = str(candidate.get("key", ""))
-				_identity = _binder.identity(_live_key)
+				_live_key = next_key
+				_identity = next_identity
+				promoted = true
 				break
 	var refusal := _refusal(row)
 	var same_pane := [row.get("machineId"), row.get("workspaceId"), row.get("paneId"), row.get("terminalId"), row.get("agentKind")] == _pane_identity
 	if _sent and _unbound and same_pane and row.get("previewStamp") and refusal.is_empty() and _binder.identity(_live_key) == _identity:
-		if row.previewStamp != _stamp or _live_key != _key:
+		if row.previewStamp != _stamp or promoted:
 			_stamp = row.previewStamp
-			_unbound = false
+			_unbound = row.get("target") == null
+			if promoted and not _voice.is_empty():
+				var source := _source_for(_live_key)
+				if is_instance_valid(source):
+					speaker.roaming_source = weakref(source)
+				else:
+					stop(UNAVAILABLE)
+					return
 	if row.get("previewStamp") != _stamp or not refusal.is_empty() or _binder.identity(_live_key) != _identity:
 		stop(refusal if not refusal.is_empty() else UNAVAILABLE)
 

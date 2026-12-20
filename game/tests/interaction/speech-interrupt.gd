@@ -322,6 +322,28 @@ func _helper_mix(session: SessionState) -> void:
 	mini.position.x += 2
 	var shifted := await _levels("helper moved")
 	assert(helper.x > 1.25 * helper.y and shifted.y > 1.25 * shifted.x)
+	# An unbound helper acquiring its first confirmed session rekeys and replaces its miniature.
+	var helper_row: Dictionary = agents.h
+	var promoted: Dictionary = helper_row.merged({"key":"conv:m:h", "previewStamp":"promoted", "target":{"binding":"helper-session"}}, true)
+	agents.erase("h")
+	agents["conv:m:h"] = promoted
+	session.mirror.changed.emit()
+	assert(not is_instance_valid(mini))
+	var next_mini: Node3D = loader.binder.stations[1].team.targets()["conv:m:h"]
+	assert(is_instance_valid(next_mini) and peer.frames[-1].type != "voice.cancel")
+	var after_promote := await _levels("helper promoted")
+	assert(after_promote.length() > 0.05 and after_promote.x > 1.25 * after_promote.y)
+	next_mini.position.x += 2
+	var moved_promoted := await _levels("helper promoted moved")
+	assert(moved_promoted.y > 1.25 * moved_promoted.x)
+	# Restore unbound key for the replacement/freed checks below.
+	_key(KEY_ESCAPE)
+	assert(peer.frames[-1].type == "voice.cancel")
+	agents.erase("conv:m:h")
+	agents.h = promoted.merged({"key":"h", "previewStamp":"test", "target":null}, true)
+	session.mirror.changed.emit()
+	reply = _take("h")
+	mini = loader.binder.stations[1].team.targets()["h"]
 	# The helper key and stamp survive replacement of its parent.
 	agents.a.target.binding = "replacement"
 	session.mirror.changed.emit()
