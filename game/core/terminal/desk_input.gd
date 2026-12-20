@@ -28,6 +28,7 @@ var _id := ""
 var _held := {}
 static var _serial := 0
 var _take := 0
+var _image := 0
 var _button := -1
 var _seated_mode := false
 var _folding_depart := false
@@ -35,6 +36,8 @@ var _font_size := 16
 var _last_sent_size := Vector2i.ZERO
 # Tests swap these so they never touch the host clipboard.
 var clipboard_get := func() -> String: return DisplayServer.clipboard_get()
+var clipboard_has_image := func() -> bool: return DisplayServer.clipboard_has_image()
+var clipboard_get_image := func() -> Image: return DisplayServer.clipboard_get_image()
 var clipboard_set := func(text: String) -> void: DisplayServer.clipboard_set(text)
 
 
@@ -201,6 +204,7 @@ func _release_session() -> void:
 	_owner = ""
 	_id = ""
 	_held.clear()
+	_cancel_image()
 	_cancel_take()
 	if not key.is_empty():
 		input_started.emit()
@@ -296,6 +300,10 @@ func _validate() -> void:
 
 
 func _receive(frame: Dictionary) -> void:
+	if frame.type == "image.end" and _image and frame.clip_id == _image:
+		_image = 0
+		_hint(str(frame.error) if frame.error else "Image pasted")
+		return
 	if frame.type == "voice.end" and _take and frame.clip_id == _take:
 		_take = 0
 		mic.finish(true)
@@ -404,8 +412,19 @@ func _talk(event: InputEvent) -> bool:
 	return true
 
 
+func _cancel_image() -> void:
+	if not _image:
+		return
+	var id := _image
+	_image = 0
+	notice.hide()
+	if _session.link.state == SessionState.Link.State.READY:
+		_session.link.send({"v":1, "type":"image.cancel", "clip_id":id})
+
+
 func clear_input() -> void:
 	_held.clear()
+	_cancel_image()
 	if _take:
 		_cancel_take()
 		notice.hide()
@@ -463,21 +482,56 @@ static func paste_error(text: String) -> String:
 	return ""
 
 
+func _start_input() -> bool:
+	var grant := _id
+	input_started.emit()
+	if _id.is_empty() or _id != grant or not _session.has_input_focus:
+		return false
+	_clear_selection()
+	screen.follow()
+	seated_panel.follow()
+	return true
+
+
+func _paste_image() -> void:
+	if _id.is_empty():
+		_hint("Paste not sent")
+		return
+	var image: Image = clipboard_get_image.call()
+	if not image or image.is_empty():
+		_hint("Clipboard empty")
+		return
+	var png := image.save_png_to_buffer()
+	if png.is_empty():
+		_hint("Image paste failed")
+		return
+	if png.size() > 16 * 1024 * 1024:
+		_hint("Image too large")
+		return
+	if not _start_input():
+		return
+	_serial += 1
+	_image = _serial
+	_hint("Uploading image...")
+	_session.link.send({"v":1, "type":"image.begin", "clip_id":_image, "agent_key":_owner, "input_id":_id})
+	if _image:
+		_session.link.image_paste(_image, png)
+
+
 func _paste() -> void:
 	if _id.is_empty():
 		_hint("Paste not sent")
 		return
 	var text := paste_text(str(clipboard_get.call()))
+	if text.is_empty() and clipboard_has_image.call():
+		_paste_image()
+		return
 	var error := paste_error(text)
 	if not error.is_empty():
 		_hint(error)
 		return
-	input_started.emit()
-	if _id.is_empty():
+	if not _start_input():
 		return
-	_clear_selection()
-	screen.follow()
-	seated_panel.follow()
 	# Shift+Enter starts a new line in agent TUIs; a bare Enter would submit.
 	var lines := text.split("\n")
 	for i in lines.size():
@@ -503,6 +557,10 @@ func handle(event: InputEvent) -> bool:
 			return true
 		if not key.pressed:
 			_held.erase(key.keycode)
+	if _image:
+		if event.is_pressed() and not event.is_echo():
+			_hint("Uploading image...")
+		return true
 	if _talk(event):
 		return true
 	if _take:
@@ -511,6 +569,12 @@ func handle(event: InputEvent) -> bool:
 			_hint("Dictation cancelled")
 		elif not mic.recording and event.is_pressed():
 			_hint("Transcribing. Key not sent.   ·   Esc cancel")
+		return true
+	# Keep plain Ctrl+V for the PTY unless the clipboard actually holds pixels.
+	if key and key.pressed and not key.echo and key.keycode == KEY_V and key.ctrl_pressed \
+			and not key.shift_pressed and not key.alt_pressed and not key.meta_pressed \
+			and not _id.is_empty() and clipboard_has_image.call():
+		_paste_image()
 		return true
 	# Before key encoding, so these never reach the PTY as Ctrl+C or Ctrl+V.
 	if event.is_action("terminal_copy", true) or event.is_action("terminal_paste", true):
@@ -609,12 +673,8 @@ func handle(event: InputEvent) -> bool:
 
 
 func _send(name: String, text: String, key: InputEventKey) -> void:
-	input_started.emit()
-	if _id.is_empty():
+	if not _start_input():
 		return
-	_clear_selection()
-	screen.follow()
-	seated_panel.follow()
 	var submit := name == "Enter" and not key.get_modifiers_mask()
 	if submit:
 		notice.hide()
