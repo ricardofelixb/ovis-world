@@ -9,6 +9,7 @@ const Seating = preload("seating.gd")
 const Board = preload("operations_board.gd")
 const Team = preload("desk_team.gd")
 const Idle = preload("res://worlds/meridian/desk/idle_screen.gd")
+const Neon = preload("res://worlds/meridian/workspace_neon.gd")
 const Pendant = preload("res://worlds/meridian/pendant.gd")
 const HERO = preload("res://worlds/meridian/desk/hero_desk.tscn")
 const ROOM_COUNT := Seating.DESKS / Seating.ROOM
@@ -88,6 +89,7 @@ var _session: SessionState
 var _hire: Hire
 var _watch: Array = []
 var _signs: Array[Label3D] = []
+var _neon: Array[Neon] = []
 var _asks := 0
 var _next_preview := 0
 
@@ -99,6 +101,9 @@ func mount(session: SessionState, room: Node3D, path := "user://seating.json") -
 		seating.configure(path)
 		for i in ROOM_COUNT:
 			_signs.append(room.get_node("room_sign_%d" % (i + 1)) as Label3D)
+			var neon := Neon.new(i)
+			room.add_child(neon)
+			_neon.append(neon)
 	for slot: Node3D in room.find_children("desk_slot_*", "Node3D", true, false):
 		var station := Station.new()
 		stations.append(station)
@@ -393,8 +398,9 @@ func _labels() -> void:
 
 func _paint_labels(entry: Floor) -> void:
 	for i in ROOM_COUNT:
-		var title := entry.rooms[i]
-		Team.fit_inscription(_signs[i], Board._short(title, 36) if title else "Vacant", .00205, 2.32)
+		var title := Board._short(entry.rooms[i], 36)
+		Team.fit_inscription(_signs[i], title if title else "Vacant", .00205, 2.32)
+		_neon[i].paint(title)
 
 
 func _render() -> void:
