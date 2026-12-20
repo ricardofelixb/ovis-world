@@ -125,3 +125,21 @@ func test_walk_step_intensity_maps_ease_walk_and_sprint() -> void:
 	check(Walk.intensity_for_speed(0.0) >= 0.0 and Walk.intensity_for_speed(0.0) < slow, "zero speed is softest")
 	check(is_equal_approx(Walk.intensity_for_speed(Walk.SPRINT_SPEED * 2.0), 1.0), "clamps above sprint speed")
 	walk.free()
+
+
+func test_spoken_replies_only_appear_on_toggle() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var prefs := (tree.root.get_node("Session") as SessionState).comfort
+	var feedback := Feedback.new()
+	tree.root.add_child(feedback)
+	feedback.setup(prefs)
+	var notice := feedback.find_child("SpeechNotice", true, false) as Label
+	check(notice != null, "speech notice exists")
+	if notice:
+		feedback.sync_speech(true)
+		check(not notice.visible, "no persistent speaker")
+		feedback.sync_speech(true, true)
+		check(notice.visible and notice.text in ["Spoken replies on", "Spoken replies off"], "text-only confirmation")
+		feedback.sync_speech(false)
+		check(not notice.visible, "hide immediately on disconnect")
+	feedback.free()
