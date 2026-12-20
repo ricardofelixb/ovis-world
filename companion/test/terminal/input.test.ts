@@ -1,4 +1,5 @@
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
+import * as ghostty from "../../src/ovis/ghostty";
 import { deskCard } from "../../src/ipc/card";
 import { emptyWorld, reduce } from "../../src/model";
 import { sessionBinding } from "../../src/ovis/protocol";
@@ -99,6 +100,65 @@ test("warm passive focus switches panes, drops old streams and disposes on disco
   await Bun.sleep(1100);
   expect(h.connections()).toBe(0);
 });
+
+test("four desks include the active one; a hit promotes it and eviction and shutdown dispose WASM", async () => {
+  const engines = spyOn(ghostty, "newEngine");
+  try {
+    await using h = await setup();
+    const a = h.world.agents[h.agent_key]!;
+    const agents = { ...h.world.agents };
+    for (const key of ["b", "c", "d", "e"]) agents[key] = { ...a, key, paneId: key, terminalId: `term-${key}` };
+    const world = { ...h.world, agents };
+    await until(() => h.grids.length === 1);
+    for (const key of ["b", "c", "d"]) {
+      const n = h.grids.length;
+      h.terminal(world, key);
+      await until(() => h.grids.length === n + 1);
+    }
+    const engine = (i: number) => engines.mock.results[i]!.value as ReturnType<typeof ghostty.newEngine>;
+    expect(() => engine(0).history()).not.toThrow();
+    h.terminal(world, a.key);
+    expect(h.grids).toHaveLength(5);
+    await until(() => h.grids.length === 6);
+    h.terminal(world, "e");
+    expect(() => engine(1).history()).toThrow("disposed");
+    await until(() => h.grids.length === 7);
+    h.terminal(world, "b");
+    expect(h.grids).toHaveLength(7);
+    h.terminal.dispose();
+    for (let i = 0; i < engines.mock.calls.length; i++) expect(() => engine(i).history()).toThrow("disposed");
+  } finally { engines.mockRestore(); }
+});
+
+test("a parked desk is forgotten on any identity or liveness change, even if restored before focus", async () => {
+  await using h = await setup();
+  const { world, agent_key: key } = h;
+  const a = world.agents[key]!;
+  const changed = (fields: Partial<typeof a>) => ({ ...world, agents: { [key]: { ...a, ...fields } } });
+  for (const invalid of [changed({ freshness: "away" }), changed({ paneId: "other" }), changed({ terminalId: "new" }),
+    changed({ agentKind: "other" }), changed({ target: { ...a.target!, binding: "other" } }), changed({ machineId: "other" }),
+    { ...world, agents: {} }, { ...world, needsSnapshot: true }, { ...world, machines: {} }]) {
+    const n = h.grids.length;
+    await until(() => h.grids.length === n + 1);
+    h.terminal(world, null);
+    h.terminal(invalid);
+    h.terminal(world, key);
+    expect(h.grids).toHaveLength(n + 1);
+  }
+});
+
+for (const exit of [{ type: "pane-exited", pane_id }, { type: "pty-exit", pane_id, code: 0 }, { type: "terminals-lost" }] as const) {
+  test(`idle pooled socket evicts parked desks on ${exit.type}`, async () => {
+    await using h = await setup();
+    await until(() => h.grids.length === 1);
+    h.terminal(h.world, null);
+    await until(() => h.log.frames.at(-1)?.type === "detach");
+    h.emit(exit);
+    await Bun.sleep(25);
+    h.terminal(h.world, h.agent_key);
+    expect(h.grids).toHaveLength(1);
+  });
+}
 
 test("each attach replays a fresh zstd stream, decoded across blocks and credited in plain bytes", async () => {
   const history = Array.from({ length: 60 }, (_, i) => `\x1b[36m${String(i).padStart(2, "0")}\x1b[0m survey row \u661f\r\n`).join("");
