@@ -42,6 +42,65 @@ func test_sofa_shades_and_pools_follow_clouds_without_claiming_desk_cues() -> vo
 	room.free()
 
 
+func test_night_fades_the_interior_below_a_breathing_desk_signal() -> void:
+	var loader := preload("res://core/world_loader.gd").new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(loader)
+	loader.switch_to(&"meridian")
+	var room := loader.world
+	var sky := room.get_node("Atmosphere") as Atmosphere
+	var lamps := room.get_node("Studio/Lamps") as MeshInstance3D
+	var bars := lamps.get_active_material(2) as StandardMaterial3D
+	var cab := (room.get_node("Studio/Cab") as MeshInstance3D).get_active_material(2) as StandardMaterial3D
+	var shades := (room.get_node("Studio/Bulbs") as MeshInstance3D).get_active_material(0) as StandardMaterial3D
+	var shelves := (room.get_node("Studio/Library") as MeshInstance3D).get_active_material(2) as StandardMaterial3D
+	var reveals := (room.get_node("Studio/Reveals") as MeshInstance3D).get_active_material(1) as StandardMaterial3D
+	var ceiling: OmniLight3D
+	var corridor: OmniLight3D
+	for light: OmniLight3D in sky.find_children("*", "OmniLight3D", true, false):
+		if light.position.y > 3:
+			ceiling = light
+		elif light.position.z > 5.5 and light.position.y < 0.5:
+			corridor = light
+	sky.capture(15, &"clear", true)
+	check(is_equal_approx(ceiling.light_energy, 0.297) and is_equal_approx(shades.emission_energy_multiplier, 1.602),
+		"Keep the clear afternoon fill and shade glow")
+	sky.capture(15, &"rain", true)
+	check(is_equal_approx(ceiling.light_energy, 0.55) and is_equal_approx(shades.emission_energy_multiplier, 2.2)
+		and bars.emission_energy_multiplier == 0, "Rain still gets full daytime light")
+	var station := loader.binder.stations[2]
+	station.cues.apply({"key":"a", "attention":"blocked", "needsYou":true}, false, false)
+	station.cues._pendant_pulse.custom_step(1.7)
+	var pendant: Pendant = station.slot.get_meta(&"pendant")
+	var halo := pendant.get_child(0, true) as MeshInstance3D
+	var signal_light := halo.get_active_material(0) as StandardMaterial3D
+	var trough := signal_light.emission_energy_multiplier
+	sky.dusk(0.5)
+	var twilight := shades.emission_energy_multiplier
+	check(is_equal_approx(ceiling.light_energy, 0.275), "Ceiling hands off smoothly to the house")
+	sky.capture(23, &"clear", true)
+	check(ceiling.light_energy == 0 and corridor.light_energy > 0 and corridor.light_energy < 0.4,
+		"No extra ceiling wash, just a low gallery pool")
+	check(shades.emission_energy_multiplier < 0.8 and shades.emission_energy_multiplier < twilight and twilight < 2.2,
+		"Shades fade through dusk instead of flaring")
+	for strip: StandardMaterial3D in [shelves, reveals]:
+		check(strip.emission_energy_multiplier > 0 and strip.emission_energy_multiplier < 0.4, "Low warm trim at night")
+	check(bars.emission_energy_multiplier > 0 and bars.emission_energy_multiplier < trough * 0.5,
+		"Neutral strips stay well below even the amber pulse minimum")
+	var original := lamps.mesh.surface_get_material(2) as StandardMaterial3D
+	check(cab.emission_energy_multiplier == original.emission_energy_multiplier, "Other house diffusers keep full output")
+	var overview := preload("res://core/interaction/office_overview.gd").new()
+	room.add_child(overview)
+	overview.open(loader.binder, room.get_viewport().get_camera_3d())
+	overview.advance(1.0)
+	check(not lamps.visible and corridor.light_energy == 0, "Overview removes the strips and extra pools")
+	overview.close()
+	check(lamps.visible and bars.emission_energy_multiplier < trough * 0.5 and corridor.light_energy > 0
+		and corridor.light_energy < 0.4 and ceiling.light_energy == 0, "Restore subdued night lighting")
+	check(halo.visible and halo.transparency == 0 and signal_light.emission == Color("ff9c37")
+		and signal_light.emission_energy_multiplier == trough, "The live amber signal survives dusk and overview")
+	loader.free()
+
+
 func test_rain_lights_the_gallery_and_stacks_without_leaving_floating_fixtures_in_overview() -> void:
 	var loader := preload("res://core/world_loader.gd").new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(loader)
