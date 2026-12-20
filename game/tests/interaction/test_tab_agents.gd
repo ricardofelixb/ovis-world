@@ -322,6 +322,54 @@ func _navigation_map() -> RID:
 	return map
 
 
+func test_quick_travel_changes_lenses_only_under_cover() -> void:
+	var eye := _focus_office(13)
+	var map := _navigation_map()
+	var binder := loader.binder
+	var desk := binder.stations[0].desk
+	loader.user.global_position = desk.to_global(Vector3(0, 0, 1.5))
+	eye.look_at(desk.to_global(Vector3.UP))
+	controls.advance(1.0)
+	var interact := _tab()
+	interact.keycode = KEY_E
+	root.push_input(interact)
+	var lens := eye.attributes as CameraAttributesPractical
+	check(controls._fade.visible and lens and lens.dof_blur_amount > 0.064, "E holds the outgoing view")
+	controls.advance(0.16)
+	check(eye.attributes and not controls.walk.seated, "still focused before cover")
+	controls.advance(0.04)
+	lens = eye.attributes as CameraAttributesPractical
+	check(controls.walk.seated and lens and is_equal_approx(lens.dof_blur_amount, 0.032),
+		"the destination has reading focus before reveal")
+	controls.advance(0.30)
+	var other := ""
+	for key: String in session.mirror.agents:
+		if binder.seating.location(key).x == 2:
+			other = key
+	controls._jump_to(other)
+	controls.advance(0.1)
+	check(eye.attributes and binder.current_floor == 1, "jump holds the outgoing seat")
+	controls.advance(0.1)
+	lens = eye.attributes as CameraAttributesPractical
+	check(binder.current_floor == 2 and session.desk_agent_key == other and lens and
+		is_equal_approx(lens.dof_blur_amount, 0.032), "jump prepares the validated seat on the new floor")
+	controls.advance(0.30)
+	controls._fade_to(controls._rows)
+	controls.advance(0.20)
+	check(not eye.attributes and not controls.walk.seated, "no desk lens on arrival at the board")
+	controls.advance(0.30)
+	controls._jump_to(other)
+	session.mirror.agents[other].terminalId = "replaced"
+	controls.advance(0.20)
+	check(not eye.attributes and not controls.walk.seated and not controls._fade.visible,
+		"retargeting during cover cannot install a lens")
+	session.reduced_motion = true
+	controls._jump_to(other)
+	check(not eye.attributes, "synchronous travel never primes a reduced motion lens")
+	_unmount()
+	NavigationServer3D.free_rid(map)
+
+
 func test_focus_matches_the_seat_ease_unless_already_retreating() -> void:
 	var eye := _focus_office()
 	var map := _navigation_map()
