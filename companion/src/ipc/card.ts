@@ -96,8 +96,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         const refused = await verify(bound, deadline, preflight);
         if (refused) return refused;
         if (bound.voice) {
-          arm = await speech.talk({ type: "speech.listen", agent_key: agent.key, input_id: bound.stamp,
-            confirm_id, voice: bound.voice }, world().agents[agent.key]!, text, deadline);
+          arm = await speech.talk({ agent_key: agent.key, confirm_id, voice: bound.voice }, world().agents[agent.key]!, text, deadline);
           const changedDuringRead = await verify(bound, deadline);
           if (changedDuringRead) return changedDuringRead;
         }
@@ -155,7 +154,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         error: take.type === "talk.begin" ? changed : "Terminal changed. Check the prompt." });
       cancel();
     }
-    speech.sync(current(), terminal.inputId(focused));
+    speech.sync();
   }
   signal.addEventListener("abort", () => { cancelPaste(); cancel(); speech.stop(); }, { once: true });
 
@@ -193,7 +192,6 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         if (clips.has(msg.clip_id)) return;
         clips.add(msg.clip_id);
         if (!paste && !take && valid(msg)) {
-          speech.input();
           paste = { type: msg.type, agent_key: msg.agent_key, input_id: msg.input_id, clip_id: msg.clip_id };
         }
         return;
@@ -233,10 +231,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         clips.add(clip_id);
         cancel();
         const next: Take = { type: msg.type, clip_id, agent_key, input_id, processing: false };
-        if (!paste && valid(next)) {
-          speech.input();
-          take = next;
-        }
+        if (!paste && valid(next)) take = next;
         return;
       }
       case "voice.clip": {
@@ -257,13 +252,11 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
           .finally(() => { if (take === bound) take = undefined; });
         return;
       }
-      case "speech.stop": return speech.stop(msg.agent_key ? "reply" : "preview", msg.pause === true);
-      case "terminal.end": speech.stop("reply"); break;
-      case "speech.preview": case "speech.listen": return speech.listen(msg, current(), terminal.inputId(focused));
+      case "speech.stop": return speech.stop("preview");
+      case "speech.preview": return speech.preview(msg);
       case "terminal.key":
         // A racing Enter must neither submit the insertion nor queue behind it.
         if (take || paste) return;
-        if (terminal.inputId(msg.agent_key) === msg.input_id) speech.input();
         break;
     }
     terminal.action(msg);

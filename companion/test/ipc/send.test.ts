@@ -122,7 +122,7 @@ for (const scenario of [
     const activity = scenario === "unbound-visible-1200" ? "    ▸ 9 tool calls · Viewed image\n\n" : "";
     const divider = activity ? "▸ Worked for 2s\n\n" : "";
     let visible = `› Sky?\n\n${activity}• Working (1s • esc to interrupt)\n\n›\n\n  GPT-5 high`;
-    let recovery = scenario === "unbound-visible-list";
+    let recovery = false;
     const visibleOnly = scenario.startsWith("unbound-visible");
     const follow = scenario.includes("-follow-");
     const desk = { pane: "p1", conversation: visibleOnly ? "" : "orbit" };
@@ -140,8 +140,12 @@ for (const scenario of [
       manualReceipt: scenario === "send-errors",
       transcript: visibleOnly ? "Sky?" : undefined,
       visible: () => visible,
-      conversation: () => visibleOnly ? { source: "scrollback", unavailable: "not_found", turns: [], recovery: recovery ? "waiting" : undefined }
-        : { source: "codex-transcript", history_id: "orbit", turns },
+      conversation: () => {
+        if (!visibleOnly) return { source: "codex-transcript", history_id: "orbit", turns };
+        const waiting = recovery;
+        recovery = false;
+        return { source: "scrollback", unavailable: "not_found", turns: [], recovery: waiting ? "waiting" : undefined };
+      },
       async speak(request) {
         requests.push(await request.json() as { voice: string; text: string });
         if (visibleOnly || follow) return speech();
@@ -196,7 +200,8 @@ for (const scenario of [
         expect(writes()).toMatchObject([{ type: "submit", text: "Sky?" }]);
         fake.advance(1);
         await until(() => row?.attention === "working");
-        recovery = false;
+        // V needs a verified baseline. Recover on the first read after submission.
+        recovery = scenario === "unbound-visible-list";
         const answer = visibleAnswers[scenario];
         const delayMs = scenario === "unbound-visible-1200" ? 1200 : scenario === "unbound-visible-400" ? 400 : 150;
         const provisional = answer ? `• ${answer.replaceAll("\n", "\n  ")}\n\n` : delayMs === 1200 ? "" : "• Checking the sky.\n\n";
