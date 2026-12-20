@@ -58,7 +58,9 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | Dictate | Hold Ctrl+Shift+Space, release, then press Enter yourself |
 | Back out | Escape |
 
-Spoken replies turn on when your Ovis host offers speech. You can turn them off in settings.
+When your Ovis host offers speech, the agent at your desk can read a new final reply aloud. Press **Ctrl+Shift+S** or use **Settings → Voices** to toggle spoken replies. The speaker icon shows when they're on. Typing, pressing Esc, or leaving the desk stops the reply and restores your view.
+
+Open **Voices** to see your favorites, or expand **Other voices** to find the rest. Use **Play** to hear any voice at your saved volume, even with spoken replies off. Heart the voices you want agents to use. Each agent gets a voice from your favorites and keeps it when its identity is known. Hosts without speech don't show these controls; dictation is separate.
 
 Your keys reach whatever runs in the agent's terminal, so check it before you press Enter. Read the [desk limits](docs/live-desk.md#native-input) and how to set up [offline dictation](companion/local-stt/README.md).
 

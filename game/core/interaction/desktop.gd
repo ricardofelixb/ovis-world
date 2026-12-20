@@ -84,6 +84,13 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	_apply()
 	add_child(feedback)
 	feedback.setup(_prefs)
+	_session.mirror.changed.connect(_sync_speech_icon)
+	_session.link.state_changed.connect(_sync_speech_icon)
+	_session.link.received.connect(func(frame: Dictionary) -> void:
+		if frame.type == "link.state":
+			_sync_speech_icon())
+	_prefs.changed.connect(_sync_speech_icon)
+	_sync_speech_icon()
 	_card.visibility_changed.connect(func() -> void:
 		# Settings pause routes, but discard manual momentum.
 		if _card.visible:
@@ -121,9 +128,13 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	caption = ReplyCard.new()
 	walk.eye.add_child(caption)
 	caption.setup(_session, user)
-	caption.conversation.connect(func(active: bool) -> void: walk.conversation(_seat, active))
-	caption.visibility_changed.connect(func() -> void: terminal.suspend(caption.visible))
-	terminal.submitted.connect(caption.accept)
+	caption.conversation.connect(func(active: bool) -> void:
+		terminal.suspend(active)
+		if is_instance_valid(_seat):
+			walk.conversation(_seat, active))
+	_card.visibility_changed.connect(func() -> void: caption.pause(_card.visible))
+	caption.pause(_card.visible)
+	terminal.grant_changed.connect(caption.seat_grant)
 	terminal.input_started.connect(caption.interrupt)
 	terminal.stand_requested.connect(func() -> void:
 		_cancel()
@@ -757,8 +768,13 @@ func _notification(what: int) -> void:
 			dismiss.close()
 
 
+func _sync_speech_icon() -> void:
+	feedback.speech_icon.visible = _session.speech_supported() and _prefs.enabled("speak_replies") \
+		and _prefs.number("voice") > 0 and _prefs.number("master") > 0
+
+
 func _input(event: InputEvent) -> void:
-	if not _session.has_input_focus:
+	if not _session.has_input_focus or _session.speech_shortcut(event):
 		get_viewport().set_input_as_handled()
 		return
 	if _card.visible or hire.visible or dismiss.visible:
@@ -826,6 +842,8 @@ func _handle(event: InputEvent) -> bool:
 			caption.interrupt()
 			if terminal.screen.visible:
 				return true
+	if walk.seated and back:
+		caption.interrupt()
 	if walk.seated and terminal.handle(event):
 		return true
 	if back or settings:

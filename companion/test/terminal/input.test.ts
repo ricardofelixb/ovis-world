@@ -4,7 +4,6 @@ import { deskCard } from "../../src/ipc/card";
 import { emptyWorld, reduce } from "../../src/model";
 import { sessionBinding } from "../../src/ovis/protocol";
 import { focusedTerminal } from "../../src/terminal/focus";
-import type { NativeEnter } from "../../src/terminal/input";
 import { startFakeOvis } from "../fake-ovis";
 import { replayBlocks } from "../fake-ovis/terminal";
 import { snapshot } from "../fake-ovis/scenario";
@@ -44,7 +43,7 @@ async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, 
   if (terminalMirror) local.terminalMirror = true;
   const world = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [local] }).model;
   const agent_key = Object.keys(world.agents)[0]!;
-  const states: unknown[] = [], enters: NativeEnter[] = [], pictures: string[] = [];
+  const states: unknown[] = [], pictures: string[] = [];
   const grids: Record<string, unknown>[] = [];
   const statuses: Record<string, unknown>[] = [];
   const terminal = focusedTerminal({ url: host.url, fetchImpl }, m => {
@@ -53,12 +52,11 @@ async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, 
     if (m.type === "desk.terminal.grid") grids.push(m);
     if (m.type === "desk.terminal.status") statuses.push(m);
   }, () => false);
-  terminal.onEnter = event => enters.push(event);
   const id = () => terminal.inputId(agent_key);
   const begin = () => terminal.action({ type: "terminal.begin", agent_key });
   const end = () => terminal.action({ type: "terminal.end", agent_key });
   const key = (key: string, text = "", shift = false, input_id = id() ?? "early") => terminal.action({
-    type: "terminal.key", agent_key, input_id, text, key, shift, ctrl: false, alt: false, speak: true,
+    type: "terminal.key", agent_key, input_id, text, key, shift, ctrl: false, alt: false,
   });
   const wheel = (delta: number, col = 4, row = 2, input_id = id() ?? "early") => terminal.action({
     type: "terminal.wheel", agent_key, input_id, delta, col, row, shift: false, ctrl: false, alt: false,
@@ -70,7 +68,7 @@ async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, 
   const writes = () => host.log.frames.filter(f => ["input", "keys", "insert"].includes(f.type));
   const roles = () => host.log.frames.filter(f => f.type === "role").map(f => f.mode);
   terminal(world, agent_key);
-  return { ...host, states, enters, pictures, grids, statuses, terminal, world, agent_key, begin, end, key, wheel, resize, insert, writes, roles, id,
+  return { ...host, states, pictures, grids, statuses, terminal, world, agent_key, begin, end, key, wheel, resize, insert, writes, roles, id,
     async [Symbol.asyncDispose]() { terminal(emptyWorld(), null); await host.close(); } };
 }
 
@@ -252,13 +250,11 @@ test("one explicit begin needs a role grant, one direct attach and fresh readine
   const id = h.id()!;
   expect(h.states).toEqual([{ type: "terminal.state", agent_key: h.agent_key, input_id: id, ready: true, message: "" }]);
   h.key("Enter", "", false, "stale"); h.key("", "星"); h.key("Enter", "", true); h.key("Up"); h.key("Enter");
-  await until(() => h.enters.length === 1);
+  await until(() => h.writes().length === 4);
   expect(h.writes().map(f => "text" in f && f.text)).toEqual(["星", "\x1b\r", "\x1b[A", "\r"]);
-  expect(h.enters[0]).toMatchObject({ speak: true, input_id: id });
   h.end(); h.key("Enter", "", false, id);
   await until(() => h.roles().length === 3);
   expect(h.roles()).toEqual(["observe", "interact", "observe"]);
-  expect(h.enters[0]!.signal.aborted).toBeTrue();
   expect(h.id()).toBeUndefined();
   expect(h.states.at(-1)).toMatchObject({ ready: false, input_id: "" });
   expect(h.log.frames.some(f => ["resize", "release-size", "take-over", "submit"].includes(f.type))).toBeFalse();
@@ -363,22 +359,6 @@ test("permission and feature loss revoke input even on a still-attached socket",
   expect(h.writes()).toBeEmpty();
 });
 
-test("no Enter attribution before the previous writes have receipts", async () => {
-  await using h = await setup({ manualReceipt: true });
-  h.begin();
-  await until(() => !!h.id());
-  h.key("", "unconfirmed");
-  await until(() => h.log.requests.some(r => r.includes("/pane/conversation")));
-  await Bun.sleep(20);
-  h.key("Enter");
-  await until(() => h.writes().length === 2);
-  const enter = h.writes()[1];
-  if (enter?.type !== "input" || !enter.id) throw Error("missing Enter");
-  h.emit({ type: "input-result", pane_id, id: enter.id, ok: true });
-  await until(() => h.enters.length === 1);
-  expect(h.enters[0]?.evidence).toBeUndefined();
-});
-
 test("a refused insert cannot be credited to a simultaneous Enter or fall back to typing", async () => {
   await using h = await setup({ manualReceipt: true });
   h.begin();
@@ -393,8 +373,6 @@ test("a refused insert cannot be credited to a simultaneous Enter or fall back t
   h.emit({ type: "insert-result", pane_id, id: insert.id, ok: false });
   expect(await inserted).toBeFalse();
   h.emit({ type: "input-result", pane_id, id: enter.id, ok: true });
-  await until(() => h.enters.length === 1);
-  expect(h.enters[0]?.evidence).toBeUndefined();
   expect(h.writes()).toHaveLength(2);
 });
 
@@ -495,7 +473,7 @@ test("a refused role and an old readiness frame grant no authority", async () =>
   expect(h.writes()).toBeEmpty();
 });
 
-test("only a delivered, literal World turn has pre-Enter evidence; edits and late receipts abstain", async () => {
+test("native edits, duplicate and late receipts never request transcripts", async () => {
   await using h = await setup({ manualReceipt: true });
   h.begin();
   await until(() => !!h.id());
@@ -505,25 +483,15 @@ test("only a delivered, literal World turn has pre-Enter evidence; edits and lat
     h.emit({ type: "input-result", id: f.id, pane_id, ok: true });
   };
   h.key("", "hello");
-  await until(() => h.log.requests.some(r => r.includes("/pane/conversation")));
-  await Bun.sleep(20);
   h.key("Enter");
   await until(() => h.writes().length === 2);
-  expect(h.enters).toBeEmpty();
   receipt(0); receipt(1); receipt(1);
-  await until(() => h.enters.length === 1);
-  const proof = h.enters[0]!.evidence;
-  expect(proof?.before.history_id).toBe("before");
-  expect(proof?.matches("hello")).toBeTrue();
-  expect(proof?.matches("other")).toBeFalse();
   h.key("", "x"); h.key("Backspace"); h.key("Enter"); h.key("Enter");
   await until(() => h.writes().length === 6);
   receipt(2); receipt(3); receipt(4);
-  await until(() => h.enters.length === 2);
-  expect(h.enters[1]?.evidence).toBeUndefined();
   h.end(); receipt(5);
   await Bun.sleep(15);
-  expect(h.enters).toHaveLength(2);
+  expect(h.log.requests.some(r => r.includes("/pane/conversation"))).toBeFalse();
 });
 
 test("cancellation during verification, prompt, and stale focus never insert", async () => {
@@ -817,15 +785,12 @@ test("terminal.wheel encodes mouse wheel when granted, falls back on normal scre
 
   // Valid grant + SGR mouse mode sends encoded wheel sequence without disturbing draft.
   h.key("", "hello");
-  await until(() => h.log.requests.some(r => r.includes("/pane/conversation")));
-  await Bun.sleep(20);
   h.wheel(1, 10, 5, id);
   h.wheel(-1, 10, 5, id);
   await until(() => h.writes().length === 3);
   expect(h.writes().map(f => "text" in f && f.text)).toEqual(["hello", "\x1b[<64;11;6M", "\x1b[<65;11;6M"]);
   h.key("Enter");
-  await until(() => h.enters.length === 1);
-  expect(h.enters[0]?.evidence?.matches("hello")).toBeTrue();
+  await until(() => h.writes().length === 4);
 
   // Normal screen (mouse off, alternate off) falls back to local scrollback without writing to host.
   h.emit({ type: "pty-data", pane_id, data: "\x1b[?1000l\x1b[?1006l" + "line\r\n".repeat(40) });

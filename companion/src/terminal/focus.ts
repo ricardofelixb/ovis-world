@@ -70,7 +70,7 @@ export function focusedTerminal(config: Parameters<typeof observePane>[0], send:
       switch (msg.type) {
         case "terminal.begin": return peer?.begin();
         case "terminal.end": return peer?.end();
-        case "terminal.key": return peer?.key(msg, safe());
+        case "terminal.key": return peer?.key(msg);
         case "terminal.wheel": return peer?.wheel(msg);
         case "terminal.resize": return drive ? peer?.resize(msg.cols, msg.rows) : undefined;
         case "terminal.scroll": return screen?.scroll(msg.lines);
@@ -117,7 +117,7 @@ export function focusedTerminal(config: Parameters<typeof observePane>[0], send:
     desks.set(key, { agent: next, screen });
     if (desks.size > SCREEN_LIMIT) evict(desks.keys().next().value!);
     screen.repaint();
-    peer = interaction(config, next, screen, input, (id, message) => {
+    peer = interaction(config, next, screen, (id, message) => {
       // Explicit defocus already revoked the game grant. A late denial from
       // teardown would instead cancel a fresh resume on the same pane.
       if (key === next.key) state(next.key, id, message);

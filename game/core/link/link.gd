@@ -16,6 +16,7 @@ class _ParseJob extends RefCounted:
 	var parsed: Variant
 	var task_id := -1
 	var image_key := -1
+	var audio := false
 
 var state := State.STOPPED:
 	set(value):
@@ -158,8 +159,17 @@ func poll() -> void:
 			"game_version": ProjectSettings.get_setting("application/config/version", "dev"), "token": _token})
 		_token = ""
 	# Deliver completed off-thread parses first to preserve strict FIFO order.
-	while not _parse_queue.is_empty() and WorkerThreadPool.is_task_completed(_parse_queue[0].task_id):
-		var done_job: _ParseJob = _parse_queue.pop_front()
+	while not _parse_queue.is_empty():
+		var done_job := _parse_queue[0]
+		if not done_job.audio and not WorkerThreadPool.is_task_completed(done_job.task_id):
+			break
+		_parse_queue.pop_front()
+		if done_job.audio:
+			if state == State.READY:
+				pcm.emit(done_job.raw)
+			if not _peer:
+				return
+			continue
 		WorkerThreadPool.wait_for_task_completion(done_job.task_id)
 		var parsed: Variant = done_job.parsed
 		done_job.parsed = null
@@ -178,7 +188,18 @@ func poll() -> void:
 				continue
 			var format := packet.decode_u32(12)
 			if format == 2:
-				pcm.emit(packet)
+				_last_seen = now
+				# Audio must follow its sentence header, even behind a terminal parse.
+				if _parse_queue.is_empty():
+					if state == State.READY:
+						pcm.emit(packet)
+				else:
+					var audio_job := _ParseJob.new()
+					audio_job.raw = packet
+					audio_job.audio = true
+					_parse_queue.append(audio_job)
+				if not _peer:
+					return
 				continue
 			if format != 3 or packet.size() <= 28 or packet.size() > 6 * 1024 * 1024 or packet.decode_u32(8) != 0:
 				continue

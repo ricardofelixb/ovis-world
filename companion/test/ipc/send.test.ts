@@ -52,7 +52,7 @@ for (const id of ["local", "sky"]) test(`image paste uploads to ${id} and insert
   h.begin(1); h.paste(1);
   h.begin(2, "stale"); h.paste(2);
   h.begin(3); h.paste(3); h.paste(3);
-  h.card.action({ type: "terminal.key", ...h.grant, key: "Enter", text: "", ctrl: false, alt: false, shift: false, speak: true });
+  h.card.action({ type: "terminal.key", ...h.grant, key: "Enter", text: "", ctrl: false, alt: false, shift: false });
   await until(() => h.ends.some(e => e.clip_id === 3));
   expect(h.ends).toMatchObject([{ clip_id: 1, error: expect.stringMatching(/.+/) }, { clip_id: 1, error: expect.stringMatching(/.+/) },
     { clip_id: 2, error: expect.stringMatching(/.+/) }, { clip_id: 3, error: "" }]);
@@ -95,7 +95,7 @@ for (const scenario of ["unbound-visible", "speech-interrupt", "speech-interrupt
     const turns: unknown[] = [];
     let cancelled = false;
     const finished = { pane: "p1", conversation: "orbit", status: "done" as const, finish_id: 7 };
-    let visible = "› Sky?\n\n• Working (1s • esc to interrupt)\n\n›\n\n  GPT-5 high";
+    let visible = "› Sky?\n\n• Checking the sky.\n\n• Working (1s • esc to interrupt)\n\n›\n\n  GPT-5 high";
     const unbound = { pane: "p1", conversation: "" };
     const requests: unknown[] = [];
     const fake = await startFakeOvis(scenario === "unbound-visible" ? { runtime: "hc", steps: [
@@ -174,14 +174,18 @@ for (const scenario of ["unbound-visible", "speech-interrupt", "speech-interrupt
         send("terminal.resize", { agent_key, cols: 160, rows: 48 });
         await until(() => fake.log.frames.some(f => f.type === "resize" && f.cols === 160 && f.rows === 48));
         expect(await waitFor("desk.terminal.grid")).toMatchObject({ agent_key, cols: 160, rows: 48 });
-        send("terminal.key", { ...helperGrant, key: "", text: "Sky?", shift: false, speak: false, alt: false, ctrl: false });
-        await until(() => fake.log.requests.some(r => r.includes("/api/pane/conversation")));
+        send("speech.listen", { ...helperGrant, confirm_id: helperGrant.input_id, voice: "george" });
+        send("terminal.key", { ...helperGrant, key: "", text: "Sky?", shift: false, alt: false, ctrl: false });
         await until(() => writes().length === 1);
         await Bun.sleep(25);
-        send("terminal.key", { ...helperGrant, key: "Enter", text: "", shift: false, speak: true, alt: false, ctrl: false });
+        send("terminal.key", { ...helperGrant, key: "Enter", text: "", shift: false, alt: false, ctrl: false });
         await until(() => writes().length === 2);
-        turns.push({ role: "user", ts: "1", parts: [{ kind: "text", text: "Sky?" }] },
-          { role: "assistant", ts: "2", parts: [{ kind: "text", text: "Helper reply." }] });
+        turns.push({ role: "user", ts: "1", parts: [{ kind: "text", text: "Sky?" }] });
+        fake.emit({ type: "pane-status", pane_id: "p1", agent_status: "working" });
+        await until(() => fake.log.requests.some(r => r.includes("/api/pane/conversation")));
+        await Bun.sleep(30);
+        turns.push({ role: "assistant", ts: "2", parts: [{ kind: "text", text: "Helper reply." }] });
+        fake.emit({ type: "pane-status", pane_id: "p1", agent_status: "idle" });
         expect(await waitFor("voice.reply.text")).toMatchObject({ agent_key, confirm_id: helperGrant.input_id, text: "Helper reply." });
         await waitFor("speech.chunk");
         send("speech.stop", { agent_key });
@@ -207,8 +211,8 @@ for (const scenario of ["unbound-visible", "speech-interrupt", "speech-interrupt
       expect(state).toMatchObject({ agent_key, ready: true });
       expect(typeof state.input_id).toBe("string");
       const grant = { agent_key, input_id: state.input_id };
-      const key = (key: string, text = "", shift = false, speak = false) =>
-        send("terminal.key", { ...grant, key, text, shift, speak, alt: false, ctrl: false });
+      const key = (key: string, text = "", shift = false) =>
+        send("terminal.key", { ...grant, key, text, shift, alt: false, ctrl: false });
       const begin = (clip_id: number) => send("voice.begin", { ...grant, clip_id });
       const refused = async (clip_id: number) => {
         clip(clip_id);
@@ -217,13 +221,17 @@ for (const scenario of ["unbound-visible", "speech-interrupt", "speech-interrupt
       if (scenario === "unbound-visible") {
         expect(row!.target).toBeNull();
         send("speech.listen", { ...grant, voice: "anna", confirm_id: "seat" });
-        key("", "Skyx"); key("Backspace"); key("", "?"); key("Enter", "", false, true);
+        key("", "Skyx"); key("Backspace"); key("", "?"); key("Enter");
         await until(() => writes().length === 4);
         fake.advance(1);
         await until(() => row?.attention === "working");
         await Bun.sleep(80);
-        visible = "› Sky?\n\n• Blue.\n\n  Clear today.\n\n›\n\n  GPT-5 high";
+        visible = "› Sky?\n\n• Checking the sky.\n\n›\n\n  GPT-5 high";
         fake.advance(1);
+        await until(() => row?.attention === "done");
+        await Bun.sleep(150);
+        expect(requests).toBeEmpty();
+        visible = "› Sky?\n\n• Blue.\n\n  Clear today.\n\n›\n\n  GPT-5 high";
         expect(await waitFor("voice.reply.text")).toMatchObject({ agent_key, confirm_id: "seat", text: "Blue." });
         await waitFor("speech.chunk");
         await until(() => requests.length === 2);
@@ -274,7 +282,7 @@ for (const scenario of ["unbound-visible", "speech-interrupt", "speech-interrupt
         if (insert.type !== "insert") throw Error("Not an insert");
         fake.emit({ type: "insert-result", pane_id: "p1", id: insert.id, ok: false, message: "private" });
         expect(await waitFor("voice.end")).toMatchObject({ clip_id: 1, error: expect.stringContaining("terminal") });
-        key("Enter", "", false, true);
+        key("Enter");
         await until(() => writes().length === 2);
         const enter = writes()[1]!;
         if (enter.type !== "input") throw Error("Not a key");
@@ -284,10 +292,12 @@ for (const scenario of ["unbound-visible", "speech-interrupt", "speech-interrupt
         expect(fake.log.requests.some(r => r.startsWith("POST /api/speech"))).toBeFalse();
       } else if (scenario === "upstream-no-speech") {
         expect(row!.capabilities.speak).toBeFalse();
+        send("speech.preview", { voice: "alba", confirm_id: "preview" });
+        send("speech.listen", { ...grant, confirm_id: grant.input_id, voice: "alba" });
         key("", "Sky?");
         await until(() => writes().length === 1);
         await Bun.sleep(25);
-        key("Enter", "", false, true);
+        key("Enter");
         await until(() => writes().length === 2);
         turns.push({ role: "user", ts: "1", parts: [{ kind: "text", text: "Sky?" }] },
           { role: "assistant", ts: "2", parts: [{ kind: "text", text: "First. Second." }] });
@@ -297,8 +307,8 @@ for (const scenario of ["unbound-visible", "speech-interrupt", "speech-interrupt
         expect(JSON.stringify(messages)).not.toContain("Voice unavailable");
         expect(writes()).toHaveLength(2);
       } else {
+        send("speech.listen", { ...grant, confirm_id: grant.input_id, voice: "george" });
         key("", "Sky?");
-        await until(() => fake.log.requests.some(r => r.includes("/api/pane/conversation")));
         await until(() => writes().length === 1);
         const acknowledge = (i: number) => {
           const frame = writes()[i]!;
@@ -308,7 +318,7 @@ for (const scenario of ["unbound-visible", "speech-interrupt", "speech-interrupt
         const pending = scenario === "speech-interrupt-pending";
         if (pending) acknowledge(0);
         await Bun.sleep(25);
-        key("Enter", "", false, true);
+        key("Enter");
         await until(() => writes().length === 2);
         if (pending) {
           send("speech.stop", { agent_key });
@@ -316,8 +326,13 @@ for (const scenario of ["unbound-visible", "speech-interrupt", "speech-interrupt
           await until(() => messages.some(m => m.id === "stopped"));
           acknowledge(1);
         }
-        turns.push({ role: "user", ts: "1", parts: [{ kind: "text", text: "Sky?" }] },
-          { role: "assistant", ts: "2", parts: [{ kind: "text", text: "First. Never requested." }] });
+        turns.push({ role: "user", ts: "1", parts: [{ kind: "text", text: "Sky?" }] });
+        fake.emit({ type: "pane-status", pane_id: "p1", agent_status: "working" });
+        await until(() => row?.attention === "working");
+        await Bun.sleep(40);
+        fake.emit({ type: "pane-status", pane_id: "p1", agent_status: "done" });
+        await Bun.sleep(50);
+        turns.push({ role: "assistant", ts: "2", parts: [{ kind: "text", text: "First. Never requested." }] });
         if (pending) {
           await Bun.sleep(300);
         } else {

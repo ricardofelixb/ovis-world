@@ -17,7 +17,18 @@ var _update_check := Button.new()
 var _update_open := Button.new()
 var _update_url := Updates.RELEASES_URL
 var _checking_updates := false
-@onready var _comfort := (get_node("/root/Session") as SessionState).comfort
+@onready var _session := get_node("/root/Session") as SessionState
+@onready var _comfort := _session.comfort
+var _voice_controls := VBoxContainer.new()
+var _voice_details := VBoxContainer.new()
+var _favorite_rows := VBoxContainer.new()
+var _other_rows := VBoxContainer.new()
+var _voices_fold := Button.new()
+var _other_fold := Button.new()
+var _speech_toggle := CheckBox.new()
+var _hearts: Dictionary[String, Button] = {}
+var _previews: Dictionary[String, Button] = {}
+var _preview := preload("voice_preview.gd").new()
 var _buttons: Dictionary[String, CheckBox] = {}
 @onready var _graphics := (get_node("/root/Session") as SessionState).graphics
 
@@ -92,7 +103,11 @@ func _ready() -> void:
 		_refresh_keys()
 		if visible:
 			_picker.grab_focus()
-			_list.scroll_vertical = 0)
+			_list.scroll_vertical = 0
+		else:
+			_voices_fold.button_pressed = false
+			_other_fold.button_pressed = false
+			_preview.cancel())
 	get_tree().node_added.connect(func(node: Node) -> void:
 		if node is WorldEnvironment and node.get_viewport() == get_viewport():
 			_apply.call_deferred())
@@ -134,29 +149,17 @@ func _options(column: VBoxContainer) -> void:
 		notice.text = "No audio device. Sound is off."
 		column.add_child(notice)
 	for key: String in _comfort.values:
+		if key in ["voice", "speak_replies"]:
+			continue
 		if key in _comfort.RANGES:
-			var slider := HSlider.new()
-			var bounds: Array = _comfort.RANGES[key]
-			slider.min_value = bounds[0]
-			slider.max_value = bounds[1]
-			slider.step = bounds[2]
-			slider.value = _comfort.values[key]
-			var label := Label.new()
-			column.add_child(label)
-			column.add_child(slider)
-			var format := ("FOV" if key == "fov" else key.capitalize()) + "    %d"
-			label.text = format % slider.value
-			slider.value_changed.connect(func(value: float) -> void:
-				label.text = format % value
-				_comfort.change(key, int(value))
-				if key == "card_scale":
-					_resize())
+			_slider(column, key)
 		else:
 			var toggle := CheckBox.new()
-			toggle.text = "Speak replies to my questions" if key == "speak_replies" else key.capitalize()
+			toggle.text = key.capitalize()
 			toggle.button_pressed = _comfort.values[key]
 			toggle.toggled.connect(func(on: bool) -> void: _comfort.change(key, on))
 			column.add_child(toggle)
+	_voices(column)
 	_section(column, "Keyboard   /   Select to rebind")
 	for key: String in _comfort.keys:
 		var button := Button.new()
@@ -166,6 +169,126 @@ func _options(column: VBoxContainer) -> void:
 			_waiting = key
 			_refresh_keys())
 	_refresh_keys()
+
+
+func _slider(column: VBoxContainer, key: String) -> void:
+	var slider := HSlider.new()
+	var bounds: Array = _comfort.RANGES[key]
+	slider.min_value = bounds[0]
+	slider.max_value = bounds[1]
+	slider.step = bounds[2]
+	slider.value = _comfort.values[key]
+	var label := Label.new()
+	column.add_child(label)
+	column.add_child(slider)
+	var format := ("FOV" if key == "fov" else key.capitalize()) + "    %d"
+	label.text = format % slider.value
+	slider.value_changed.connect(func(value: float) -> void:
+		label.text = format % value
+		_comfort.change(key, int(value))
+		if key == "card_scale":
+			_resize())
+
+
+func _voices(column: VBoxContainer) -> void:
+	column.add_child(_voice_controls)
+	_voice_controls.add_child(HSeparator.new())
+	_voices_fold.name = "VoicesDisclosure"
+	_other_fold.name = "OtherVoicesDisclosure"
+	_disclosure(_voice_controls, _voices_fold, _voice_details, "Voices")
+	_speech_toggle.text = "Spoken replies   /   Ctrl+Shift+S"
+	_speech_toggle.toggled.connect(func(on: bool) -> void: _comfort.change("speak_replies", on))
+	_voice_details.add_child(_speech_toggle)
+	_slider(_voice_details, "voice")
+	_voice_details.add_child(_favorite_rows)
+	_disclosure(_voice_details, _other_fold, _other_rows, "Other voices")
+	for voice: String in _comfort.VOICES:
+		var row := HBoxContainer.new()
+		var group := _favorite_rows if voice in _comfort.favorites else _other_rows
+		group.add_child(row)
+		var name_label := Label.new()
+		name_label.text = voice.capitalize()
+		name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(name_label)
+		var heart := Button.new()
+		heart.toggle_mode = true
+		heart.custom_minimum_size.x = 40
+		heart.tooltip_text = "Favorite " + name_label.text
+		row.add_child(heart)
+		_hearts[voice] = heart
+		heart.toggled.connect(func(on: bool) -> void: _comfort.favorite(voice, on))
+		var preview := Button.new()
+		preview.tooltip_text = "Preview " + name_label.text
+		preview.custom_minimum_size.x = 100
+		row.add_child(preview)
+		_previews[voice] = preview
+		preview.pressed.connect(func() -> void: _preview.toggle(voice))
+	add_child(_preview)
+	_preview.setup(_session.link)
+	_preview.changed.connect(_refresh_voices)
+	_comfort.changed.connect(_refresh_voices)
+	_session.mirror.changed.connect(_refresh_voice_support)
+	_session.link.state_changed.connect(_refresh_voice_support)
+	_session.link.received.connect(func(frame: Dictionary) -> void:
+		if frame.type == "link.state":
+			_refresh_voice_support())
+	_session.input_focus_changed.connect(func(active: bool) -> void:
+		if not active:
+			_preview.cancel())
+	_refresh_voice_support()
+	_refresh_voices()
+
+
+func _disclosure(parent: VBoxContainer, button: Button, details: VBoxContainer, label: String) -> void:
+	button.toggle_mode = true
+	button.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	button.text = "▸  " + label
+	parent.add_child(button)
+	details.hide()
+	parent.add_child(details)
+	button.toggled.connect(func(open: bool) -> void:
+		button.text = ("▾  " if open else "▸  ") + label
+		details.visible = open
+		if open:
+			_reveal_voice_details.call_deferred(details)
+		_refresh_voices())
+
+
+func _reveal_voice_details(details: VBoxContainer) -> void:
+	if details.is_visible_in_tree() and details.get_child_count() > 0:
+		_list.ensure_control_visible(details.get_child(0) as Control)
+
+
+func _refresh_voice_support() -> void:
+	_voice_controls.visible = _session.speech_supported()
+	if not _voice_controls.visible:
+		_preview.cancel(false)
+		_voices_fold.button_pressed = false
+		_other_fold.button_pressed = false
+
+
+func _refresh_voices() -> void:
+	if _preview.voice and (not _voices_fold.button_pressed or \
+		not _other_fold.button_pressed and _preview.voice not in _comfort.favorites):
+		_preview.cancel()
+	_speech_toggle.set_pressed_no_signal(_comfort.enabled("speak_replies"))
+	for voice: String in _hearts:
+		var favored := voice in _comfort.favorites
+		var row := _hearts[voice].get_parent() as Control
+		var group := _favorite_rows if favored else _other_rows
+		if row.get_parent() != group:
+			var focus := row.get_viewport().gui_get_focus_owner()
+			row.reparent(group, false)
+			if focus and row.is_ancestor_of(focus):
+				if row.is_visible_in_tree():
+					focus.grab_focus()
+				else:
+					_other_fold.grab_focus()
+		_hearts[voice].set_pressed_no_signal(favored)
+		_hearts[voice].text = "♥" if favored else "♡"
+		_hearts[voice].disabled = favored and _comfort.favorites.size() == 1
+		_previews[voice].text = "Stop" if _preview.voice == voice else ("Unavailable" if _preview.unavailable == voice else "Play")
+	_other_fold.visible = _other_rows.get_child_count() > 0
 
 
 func _updates(column: VBoxContainer) -> void:

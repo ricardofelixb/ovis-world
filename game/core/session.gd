@@ -70,6 +70,23 @@ func _notification(what: int) -> void:
 		input_focus_changed.emit(has_input_focus)
 
 
+func speech_supported() -> bool:
+	if link.state != Link.State.READY or link.host_state == "reconnecting" or mirror.needs_snapshot:
+		return false
+	for machine: Dictionary in mirror.machines.values():
+		if machine.get("freshness") == "live" and machine.get("speech", false):
+			return true
+	return false
+
+
+func speech_shortcut(event: InputEvent) -> bool:
+	if not event.is_action("toggle_speech", true) or not speech_supported():
+		return false
+	if event.is_pressed() and not event.is_echo():
+		comfort.change("speak_replies", not comfort.enabled("speak_replies"))
+	return true
+
+
 func _setup_contrast() -> void:
 	terminal_view.add_child(_contrast)
 	var filter := ColorRect.new()

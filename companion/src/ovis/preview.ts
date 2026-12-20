@@ -19,17 +19,18 @@ export function previewStamp(snapshot: SessionSnapshot, pane: SessionSnapshot["p
 
 // Check the entire opening paragraph before clipping so a credential
 // crossing the cut can't leave a prefix.
-function prose(value: unknown) {
+function prose(value: unknown, full = false) {
   if (typeof value !== "string" || value.length > 8192) return "";
-  // A final answer often ends with a link on a line of its own. Discard
-  // that line, not arbitrary fragments of sentences or credentials.
-  const plain = Bun.stripANSI(value).trim().split(/\r?\n[ \t]*\r?\n/, 1)[0]!.split(/\r?\n/)
+  // Speech is all-or-nothing. Only the desk snippet can drop a standalone link.
+  if (full && (/[^\P{Cc}\n\r]|\p{Cf}|…|\.\.\.$/u.test(value) || /(?:https?:|www\.|\btruncated\b|\bapproval required\b)/i.test(value))) return "";
+  const plain = full ? value.trim() : Bun.stripANSI(value).trim().split(/\r?\n[ \t]*\r?\n/, 1)[0]!.split(/\r?\n/)
     .filter(line => !/^(?:[-*] )?(?:https?:\/\/\S+|\[[^\]]+\]\((?:https?:\/\/|\/)[^)]*\))$/.test(line.trim()))
     .join(" ").replace(/[\p{Cc}\p{Cf}]/gu, " ");
   if (/\btool\s+output\b/i.test(plain)) return "";
   if (/^\s*(?:error\b|failed\b|thinking\b|reasoning\b|working\b|finished\b|done|idle)\s*(?:$|[:(…])/i.test(plain)) return "";
   if (/password|passwd|passphrase|secret|credential|token|authorization|bearer|cookie|api[ _-]?key|private[ _-]?key|access[ _-]?key|\botp\b|pin code|mnemonic|recovery code/i.test(plain)
     || /[=@\\/<>$]|```|\d{6}|[\w+.-]{24}|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-|eyJ)/i.test(plain)) return "";
+  if (full) return plain;
   const short = sanitizeSnippet(plain) ?? "";
   return plain.trim().length > 160 && short.length >= 159 ? short.slice(0, 157).replace(/\p{Cs}/gu, "") + "…" : short;
 }
@@ -69,6 +70,10 @@ function commandPrefix(command: unknown) {
   return typeof command === "string" ? /^(?:git (?:diff|status|log|show|add|commit|fetch|pull|push|branch|switch|checkout|merge|rebase)|(?:bun|npm|pnpm|yarn) (?:test|install|build)|cargo (?:build|test|check|fmt)|go (?:build|test)|pytest|rg|ls|make|godot)(?=[ \t]|$)/.exec(command)?.[0] ?? "" : "";
 }
 
+function fingerprint(value: unknown) {
+  return createHmac("sha256", salt).update(JSON.stringify(value)).digest("hex");
+}
+
 function latest(page: ConversationResponse, agent: AgentRecord) {
   const turns = page.turns.slice(-65);
   const prompt = turns.findLastIndex(turn => turn.role === "user");
@@ -106,7 +111,16 @@ function latest(page: ConversationResponse, agent: AgentRecord) {
     }
   }
   if (!command && calls) command = `${calls} tool call${calls === 1 ? "" : "s"}`;
-  return { text, command, final };
+  const last = turns.at(-1)!;
+  const parts = last.parts;
+  const end = parts.at(-1);
+  const answer = last.role === "assistant" && end?.kind === "text" && !end.failed &&
+    (end.phase === undefined || end.phase === "final_answer");
+  const from = parts.findLastIndex(p => p.kind !== "text" || p.phase === "commentary") + 1;
+  const failed = turns.slice(prompt).some(t => t.parts.some(p => p.kind === "text" && p.failed));
+  const speech = answer && !failed ? prose(parts.slice(from).map(p => p.kind === "text" ? p.text : "").join("\n"), true) : "";
+  return { text, command, final, speech, candidate: "", answered: !!answer, prompt: fingerprint(turns[prompt]),
+    previous: previous >= 0 ? fingerprint(turns[previous]) : "" };
 }
 
 // Parse only the last complete Codex exchange above the composer. No
@@ -126,7 +140,8 @@ function visibleCodex(value: string, working: boolean) {
   let i = prompt + 1;
   while (/^  \S/.test(body[i] ?? "")) i++;
   if (body[i] !== "") return;
-  let text = "", command = "", progress = false, final = false;
+  const question = fingerprint(body.slice(prompt, i));
+  let text = "", command = "", progress = false, final = false, speech = "", messages = 0, work = false;
   while (i < body.length) {
     const line = body[i++]!;
     if (!line) continue;
@@ -139,11 +154,16 @@ function visibleCodex(value: string, working: boolean) {
       continue;
     }
     // The idle divider between a turn's work and its final answer.
-    if (/^▸ Worked for (?:\d+h )?(?:\d+m )?\d+s(?: • .+)?$/.test(line)) continue;
+    if (/^▸ Worked for (?:\d+h )?(?:\d+m )?\d+s(?: • .+)?$/.test(line)) {
+      messages = 0;
+      work = false;
+      continue;
+    }
     const activity = groupLabel(line);
     if (activity === undefined) return;
     if (activity) {
       command = activity;
+      work = true;
       continue;
     }
     if (!/^• \S/.test(line) || /^• (?:Ran|Running|Explored|Exploring|Edited|Editing|Searched|Searching|Called|Calling|Waited|Waiting|Thinking|Thought|Worked|Working|Error|Failed)\b/i.test(line)) return;
@@ -152,16 +172,24 @@ function visibleCodex(value: string, working: boolean) {
       if (/^  [└│├▸•›]/.test(body[i]!)) return;
       message.push(body[i++]!.slice(2));
     }
-    // Later paragraphs of the same answer are skipped, never shown.
+    const opening = message.join("\n");
+    // Keep later paragraphs for speech only.
     for (let next = i; body[next] === "" || /^  \S/.test(body[next] ?? ""); next++) {
-      if (body[next] && !/^  [└│├▸•›]/.test(body[next]!)) i = next + 1;
+      if (body[next] && !/^  [└│├▸•›]/.test(body[next]!)) {
+        message.push((next > i ? "\n" : " ") + body[next]!.slice(2));
+        i = next + 1;
+      }
       else if (body[next]) return;
     }
-    const answer = prose(message.join("\n"));
+    const answer = prose(opening);
+    messages++;
+    speech = prose(message.join(" "), true);
     final = !!answer;
     text = answer || text;
   }
-  if (working === progress) return { text, command, final };
+  if (working === progress) return { text, command, final,
+    speech: final && !work && messages === 1 && /[.!?。！？][”'’]?$/.test(speech) ? speech : "",
+    candidate: speech && fingerprint(speech), prompt: question, previous: "", answered: final };
 }
 
 // "" for a line that isn't a tool group, undefined for a malformed one.
@@ -196,7 +224,20 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
     starts.push(now);
     pending.add(agent_key);
     const signal = AbortSignal.any([owner, AbortSignal.timeout(1800)]);
-    const { machineId, paneId, terminalId, workspaceId, agentKind, target } = agent;
+    try {
+      const result = await verifiedPreview(client, world, agent, signal);
+      if (!result) return;
+      const { conversation, preview } = result;
+      send({ type: "desk.preview", id, agent_key, ...(conversation && { conversation }),
+        ...(agent.attention === "done" && preview?.final && { final: true }),
+        text: preview?.text ?? "", command: preview?.command ?? "" });
+    } finally { pending.delete(agent_key); }
+  };
+}
+
+export async function verifiedPreview(client: ReturnType<typeof createOvisClient>, world: () => WorldModel,
+  agent: AgentRecord, signal: AbortSignal) {
+    const { key: agent_key, machineId, paneId, terminalId, workspaceId, agentKind, target } = agent;
     const pc = client.machine(machineId);
     // The SDK roster verifies bindings/refusals; only the passive snapshot
     // also names the foreground process, host lifetime and terminal turn.
@@ -207,7 +248,7 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
       const rows = sessions.filter(r => r.paneId === paneId);
       const panes = snapshot.panes.filter(p => p.pane_id === paneId);
       const row = rows[0], pane = panes[0];
-      if (rows.length !== 1 || panes.length !== 1 || !row || !pane || row.targetRefusal || pane.parent_pane_id ||
+      if (rows.length !== 1 || panes.length !== 1 || !row || !pane || row.targetRefusal || !!pane.parent_pane_id !== !!agent.helper ||
           pane.turn_failed || pane.restore_error || (pane.agent_session && pane.agent_session.agent !== agentKind) ||
           !terminalId?.trim() || !workspaceId?.trim() || !row.tabId?.trim() || row.tabId !== pane.tab_id ||
           row.terminalId !== terminalId || pane.terminal_id !== terminalId || row.workspaceId !== workspaceId || pane.workspace_id !== workspaceId ||
@@ -247,10 +288,6 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
           after.finish_id !== before.finish_id || !Bun.deepEquals(after.core_status_time, before.core_status_time) ||
           !Bun.deepEquals(after.scroll?.offset_from_bottom, before.scroll?.offset_from_bottom) || after.turn_failed !== before.turn_failed ||
           world().needsSnapshot || !Bun.deepEquals(world().agents[agent_key], agent)) return;
-      send({ type: "desk.preview", id, agent_key, ...(conversation && { conversation }),
-        ...(agent.attention === "done" && preview?.final && { final: true }),
-        text: preview?.text ?? "", command: preview?.command ?? "" });
+      return { conversation, preview, revision: before.revision, visible: page.source === "scrollback", empty: !page.turns.length };
     } catch { /* Never refresh the desk on a failed read. */ }
-    finally { pending.delete(agent_key); }
-  };
 }

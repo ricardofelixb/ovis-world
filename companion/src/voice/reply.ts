@@ -1,18 +1,12 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { isDeepStrictEqual } from "node:util";
-import {
-  awaitingCodexReply, awaitingClaudeReply, PREVIEW_REPLAY_MS,
-  type ConversationResponse, type ConversationTurn,
-} from "../ovis/protocol";
+import { createOvisClient } from "@ovis/sdk/index";
 import { SPEECH_MAX_CHARS, type SpeechVoice } from "../ovis/extensions/speech";
-import type { OvisTransport, SessionHandle } from "../ovis/sdk";
-import type { NativeEnter } from "../terminal/input";
-import type { AgentRecord } from "../model";
-import type { Send } from "../ipc/server";
+import { verifiedPreview } from "../ovis/preview";
+import type { HttpTransportOptions, OvisTransport } from "../ovis/sdk";
+import type { AgentRecord, WorldModel } from "../model";
+import type { DeskAction, Send } from "../ipc/server";
 
-const voices: Record<AgentRecord["species"], SpeechVoice> = {
-  sheep: "alba", bot: "george", pi: "eve", crab: "anna", penguin: "cosette", arch: "jane", herald: "charles",
-};
+type Request = Extract<DeskAction, { type: "speech.listen" | "speech.preview" }>;
 let nextId = 0;
 
 // Pocket streams a RIFF with placeholder lengths. Neither HTTP reads nor
@@ -38,16 +32,14 @@ function dataOffset(b: Buffer) {
 }
 
 async function speak(host: OvisTransport, signal: AbortSignal, voice: SpeechVoice, text: string, id: number,
-  binary: (p: Buffer) => void, onStart: () => void): Promise<"ok" | "unsupported"> {
+  binary: (p: Buffer) => void, onStart: () => void, maxBytes: number) {
   const response = await host.fetch("/api/speech", { method: "POST", signal,
     headers: { "content-type": "application/json" }, body: JSON.stringify({ text, voice }) });
-  if (response.status === 404 || response.status === 501) {
+  if (!response.ok || !response.body) {
     void response.body?.cancel();
-    return "unsupported";
+    throw Error();
   }
-  if (!response.ok || !response.body) throw Error();
-  onStart();
-  let held = Buffer.alloc(0), start = 0, seq = 0;
+  let held = Buffer.alloc(0), start = 0, seq = 0, total = 0;
   for await (const bytes of response.body) {
     signal.throwIfAborted();
     held = Buffer.concat([held, bytes]);
@@ -55,9 +47,12 @@ async function speak(host: OvisTransport, signal: AbortSignal, voice: SpeechVoic
       start = dataOffset(held);
       if (!start) continue;
       held = held.subarray(start);
+      onStart();
     }
     while (held.length >= 2) {
       const count = Math.min(16384, held.length & ~1);
+      total += count;
+      if (total > maxBytes) throw Error();
       const packet = Buffer.alloc(16 + count);
       packet.writeUInt32LE(1); packet.writeUInt32LE(id, 4); packet.writeUInt32LE(seq++, 8); packet.writeUInt32LE(2, 12);
       held.copy(packet, 16, 0, count);
@@ -66,131 +61,121 @@ async function speak(host: OvisTransport, signal: AbortSignal, voice: SpeechVoic
     }
   }
   if (!seq || held.length) throw Error();
-  return "ok";
 }
 
-function textOf(turn?: ConversationTurn) {
-  return turn?.parts.flatMap(p => p.kind === "text" && !p.failed && p.phase !== "commentary" ? [p.text] : []).join("\n").trim() ?? "";
-}
-
-// A watch can replay an old preview on subscribe. A bare pane delta has no
-// transcript identity, even after receiving a valid snapshot.
-function follow(session: SessionHandle, agent: AgentRecord, signal: AbortSignal, scope: AbortController) {
-  let preview: { source: string; history_id: string; transcript_bytes: number; text: string; expires: number } | undefined;
-  let working = agent.attention === "working";
-  async function watch() {
-    for await (const event of session.events({ role: "observe", signal })) {
-      if (event.kind === "snapshot") {
-        const pane = event.pane;
-        if (pane?.terminal_id !== agent.terminalId) return;
-        working = pane.agent_status === "working";
-      }
-      if (event.kind === "missed") return;
-      if (event.kind !== "frame") continue;
-      const f = event.frame;
-      if (f.type === "pane-exited") return;
-      if (f.type === "pane-status") working = f.agent_status === "working";
-      if (f.type !== "conversation-delta" || !agent.capabilities.reply_stream || f.kind === "thinking") continue;
-      const snapshot = f.claude_preview ?? f.codex_preview;
-      if (f.reset || f.resync) preview = undefined;
-      if (snapshot) preview = { ...snapshot, source: f.claude_preview ? "claude-transcript" : "codex-transcript",
-        expires: performance.now() + 3 * PREVIEW_REPLAY_MS };
-    }
-  }
-  void watch().then(() => scope.abort(), () => scope.abort());
-  return (page: ConversationResponse, answer?: ConversationTurn) => {
-    const last = answer?.parts.at(-1);
-    if (answer?.role === "assistant" && last?.kind === "text" && !last.failed && last.phase !== "commentary" && !working) {
-      return { text: textOf(answer), final: true };
-    }
-    const awaiting = page.source === "claude-transcript" ? awaitingClaudeReply : awaitingCodexReply;
-    const text = preview && preview.source === page.source && preview.history_id === page.history_id &&
-      page.transcript_bytes !== undefined && page.transcript_bytes === preview.transcript_bytes &&
-      performance.now() < preview.expires && awaiting(page.turns.at(-1)) ? preview.text.trimStart() : "";
-    return { text, final: false };
-  };
-}
-
-function nextSentence(rest: string, flush: boolean) {
+function nextSentence(rest: string) {
   const boundary = /[.!?。！？]+[”'"’]*(?=\s|$)|\n/u.exec(rest);
-  const end = boundary ? boundary.index + boundary[0].length : flush ? rest.length : 0;
-  if (end > SPEECH_MAX_CHARS || (!end && rest.length > SPEECH_MAX_CHARS)) {
+  const end = boundary ? boundary.index + boundary[0].length : rest.length;
+  if (end > SPEECH_MAX_CHARS) {
     const highSurrogate = /[\uD800-\uDBFF]/.test(rest[SPEECH_MAX_CHARS - 1]!);
     return rest.slice(0, SPEECH_MAX_CHARS - Number(highSurrogate));
   }
   return rest.slice(0, end);
 }
 
-// The transport reports accepted bytes, not a conversation receipt. Keep the
-// previous user turn in view: a matching *last* question alone isn't evidence.
-function attribution({ before, matches }: NonNullable<NativeEnter["evidence"]>) {
-  if (!before.history_id || before.unavailable || before.source === "scrollback") return;
-  const old = before.turns.findLast(t => t.role === "user");
-  const anchors = (page: ConversationResponse) => page.turns.filter(t => t.role === "user" && t.ts === old?.ts);
-  if (old ? !old.ts || anchors(before).length !== 1 : before.turns.length || before.cursor) return;
-  let confirmed: ConversationTurn | undefined;
-  return (page: ConversationResponse) => {
-    if (page.unavailable || page.history_id !== before.history_id || page.source !== before.source) return;
-    const anchor = old ? page.turns.findIndex(t => isDeepStrictEqual(t, old)) : -1;
-    if (old ? anchor < 0 || anchors(page).length !== 1 : page.cursor) return;
-    const tail = page.turns.slice(anchor + 1);
-    const index = tail.findIndex(t => t.role === "user");
-    const question = tail[index];
-    if (!question) return confirmed ? undefined : { waiting: true } as const;
-    const part = question.parts[0];
-    if (!question.ts || (!old && index !== 0) || tail.length > index + 2 || tail[index + 1]?.role === "user" ||
-      question.parts.length !== 1 || part?.kind !== "text" || part.failed || !matches(part.text) ||
-      (confirmed && !isDeepStrictEqual(confirmed, question))) return;
-    confirmed = question;
-    return { waiting: false, answer: tail[index + 1] } as const;
-  };
-}
-
-export async function followReply(session: SessionHandle, host: OvisTransport,
-  { agent, evidence, input_id, signal: owner, speak: requested }: NativeEnter, send: Send, binary: (p: Buffer) => void) {
-  const { reply_stream, reply_final, speak: canSpeak } = agent.capabilities;
-  if (!requested || !canSpeak || !evidence || owner.aborted || !(reply_stream || reply_final)) return;
-  const match = attribution(evidence);
-  if (!match) return;
-  const identity = { type: "voice.reply.text", agent_key: agent.key, confirm_id: input_id };
-  const scope = new AbortController();
-  const signal = AbortSignal.any([scope.signal, owner, AbortSignal.timeout(300000)]);
-  const preview = follow(session, agent, signal, scope);
-  let spoken = "";
-  try {
-    while (!signal.aborted) {
-      const page = await session.read({ prompts: 2, signal });
-      const turn = match(page);
-      if (!turn || signal.aborted) return;
-      const { text, final } = turn.waiting ? { text: "", final: false } : preview(page, turn.answer);
-      if (text && !text.startsWith(spoken)) return;
-      while (!signal.aborted) {
-        const part = nextSentence(text.slice(spoken.length), final);
-        if (!part) break;
-        spoken += part;
-        const sentence = part.trim();
-        if (!sentence) continue;
-        const caption = { ...identity, sentence_id: ++nextId, text: sentence };
-        let started = false;
-        const start = () => {
-          if (started || signal.aborted) return;
-          started = true;
-          send({ ...caption, final: false });
-        };
-        let error = "";
-        try {
-          if (await speak(host, signal, voices[agent.species], sentence, caption.sentence_id, binary, start) === "unsupported") return;
-        } catch {
-          error = "Voice unavailable";
-        }
-        if (!signal.aborted) {
-          start();
-          send({ ...caption, final: true, error });
-        }
-      }
-      if (final) return;
-      await delay(reply_stream ? 100 : 250, undefined, { signal });
+export function speechChannel(config: HttpTransportOptions, world: () => WorldModel, owner: AbortSignal,
+  send: Send, binary: (p: Buffer) => void) {
+  const client = createOvisClient({ ...config, fapMode: "read" });
+  owner.addEventListener("abort", () => void client.close(), { once: true });
+  const supported = () => !world().needsSnapshot && Object.values(world().machines).some(m => m.speech && m.freshness === "live");
+  let active: AbortController | undefined;
+  let sample: AbortController | undefined;
+  let seat: { request: Extract<Request, { type: "speech.listen" }>; agent: AgentRecord } | undefined;
+  let checkpoint: ReturnType<typeof verifiedPreview> | undefined;
+  function interrupt() {
+    active?.abort();
+    active = undefined;
+    checkpoint = undefined;
+  }
+  function stop(channel: "reply" | "preview" | "all" = "all") {
+    if (channel !== "reply") {
+      sample?.abort();
+      sample = undefined;
     }
-  } catch { /* Lost interest or transcript: no replay. */ }
-  finally { scope.abort(); }
+    if (channel !== "preview") {
+      interrupt();
+      seat = undefined;
+    }
+  }
+  function start() {
+    interrupt();
+    active = new AbortController();
+    return AbortSignal.any([owner, active.signal]);
+  }
+  async function play(request: Request, rest: string, signal: AbortSignal) {
+    while (rest && !signal.aborted) {
+      const part = nextSentence(rest);
+      rest = rest.slice(part.length).trimStart();
+      const text = part.trim();
+      const frame = { confirm_id: request.confirm_id, sentence_id: ++nextId,
+        ...request.type === "speech.listen" ? { type: "voice.reply.text", agent_key: request.agent_key, text, more: !!rest }
+          : { type: "speech.preview.audio" } };
+      let error = "";
+      try {
+        const preview = request.type === "speech.preview";
+        const deadline = AbortSignal.timeout(preview ? 8000 : 30000);
+        await speak(client.transport, AbortSignal.any([signal, deadline]), request.voice, text, frame.sentence_id,
+          binary, () => send({ ...frame, final: false }), 48000 * (preview ? 8 : 120));
+      } catch { error = "Voice unavailable"; }
+      if (signal.aborted) return;
+      send({ ...frame, final: true, error });
+      if (error) return;
+    }
+  }
+  const read = (agent: AgentRecord, signal: AbortSignal) => verifiedPreview(client, world, agent,
+    AbortSignal.any([signal, AbortSignal.timeout(1800)]));
+  async function complete(request: Request, before: ReturnType<typeof read>, signal: AbortSignal) {
+    const base = await before;
+    if (!base || signal.aborted || (!base.preview && (base.visible || !base.empty))) return;
+    for (const wait of [0, 100, 250, 500, 1000]) {
+      if (wait) await delay(wait, undefined, { signal }).catch(() => {});
+      if (signal.aborted || !seat) return;
+      const result = await read(seat.agent, signal);
+      if (!result || signal.aborted) continue;
+      if (base.visible !== result.visible || base.conversation !== result.conversation) return;
+      const answer = result.preview;
+      if (!answer?.speech) continue;
+      // The working snapshot either names the pending question, or still
+      // shows the previous exchange. Never read that earlier answer aloud.
+      if (base.visible && (result.revision <= base.revision || answer.candidate === base.preview?.candidate)) continue;
+      const prior = base.preview;
+      if (prior?.answered) {
+        if (answer.previous !== prior.prompt || answer.prompt === prior.prompt) continue;
+      } else if (prior ? answer.prompt !== prior.prompt : answer.previous) continue;
+      return play(request, answer.speech, signal);
+    }
+  }
+  function sync(agent?: AgentRecord, grant?: string) {
+    if (!supported()) return stop();
+    if (!seat) return;
+    const { agent: prior, request } = seat;
+    if (!agent || grant !== request.input_id || agent.key !== request.agent_key || agent.previewStamp !== prior.previewStamp ||
+        agent.terminalId !== prior.terminalId || agent.paneId !== prior.paneId || agent.workspaceId !== prior.workspaceId ||
+        agent.target?.binding !== prior.target?.binding || agent.refusal || !agent.capabilities.speak || agent.freshness !== "live") return stop("reply");
+    seat.agent = agent;
+    if (agent.pendingPrompt || !["working", "idle", "done"].includes(agent.attention)) return interrupt();
+    if (sample) return;
+    if (prior.attention !== "working" && agent.attention === "working") {
+      checkpoint = read(agent, start());
+    } else if (prior.attention === "working" && agent.attention !== "working" && checkpoint && active) {
+      const before = checkpoint;
+      checkpoint = undefined;
+      void complete(request, before, AbortSignal.any([owner, active.signal]));
+    }
+  }
+  function listen(request: Request, agent?: AgentRecord, grant?: string) {
+    if (!supported()) return;
+    if (request.type === "speech.preview") {
+      stop("preview");
+      interrupt();
+      const current = sample = new AbortController();
+      return void play(request, "Here is how I sound.", AbortSignal.any([owner, current.signal]))
+        .finally(() => { if (sample === current) sample = undefined; });
+    }
+    if (agent?.key !== request.agent_key || !grant || grant !== request.input_id || !agent.previewStamp || agent.refusal || agent.freshness !== "live" ||
+        !agent.capabilities.reply_final || !agent.capabilities.speak || (!agent.target && agent.agentKind !== "codex")) return;
+    stop("reply");
+    seat = { request, agent };
+  }
+  return { stop, interrupt, listen, sync };
 }

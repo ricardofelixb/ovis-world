@@ -385,7 +385,7 @@ func test_paste_sends_text_and_shift_enter_between_lines() -> void:
 	_chord(KEY_V)
 	var keys := _keys()
 	var expected := {"v":1, "type":"terminal.key", "agent_key":"a", "input_id":"token", "key":"", "text":"echo hi",
-		"shift":false, "ctrl":false, "alt":false, "speak":false}
+		"shift":false, "ctrl":false, "alt":false}
 	check(keys == [expected], "a single line is one terminal.key text frame: %s" % [keys])
 	check(not panel.has_selection() and started[0] > 0, "paste clears the selection and interrupts speech")
 
@@ -396,7 +396,7 @@ func test_paste_sends_text_and_shift_enter_between_lines() -> void:
 		return "<S-Enter>" if frame.key == "Enter" and frame.shift and frame.text == "" else str(frame.key) + str(frame.text))
 	check(sent == ["one", "<S-Enter>", "two", "<S-Enter>", "<S-Enter>", "    three", "<S-Enter>", "four"],
 		"multi-line paste puts Shift+Enter between lines: %s" % [sent])
-	check(_keys().all(func(frame: Dictionary) -> bool: return not frame.ctrl and not frame.alt and not frame.speak),
+	check(_keys().all(func(frame: Dictionary) -> bool: return not frame.ctrl and not frame.alt and not frame.has("speak")),
 		"paste frames carry no Ctrl, Alt or submit")
 
 	for case: Array in [["", "Clipboard empty"], ["ls\u001b[31m", "Cannot paste control characters"],
