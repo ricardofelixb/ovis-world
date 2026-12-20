@@ -315,6 +315,34 @@ func _text_grid(seq: int, rows: int, text: String) -> Dictionary:
 		"cursor":{"visible":true, "x":0, "y":rows - 1}}
 
 
+func test_image_cache_follows_placement_snapshots_and_status() -> void:
+	var session := SessionState.new()
+	var view := session.terminal_view
+	var image := Image.create_empty(10, 20, false, Image.FORMAT_RGBA8)
+	session.link.terminal_image.emit(42, image)
+	session.link.terminal_image.emit(43, image)
+	var grid := _text_grid(1, 5, "test")
+	grid.images = [[42, 2, 0, 0, 0, 1, 1, 0, 0, 10, 20], [42], [42, 3, 0, 0, 0, 1, 1, 0, 0, 10, 20]]
+	view.receive(grid)
+	check(view._placements.size() == 1 and view._image_textures.keys() == [42], "grid retains only referenced uploads")
+	view.receive({"type":"desk.terminal.rows", "seq":2, "rows":[]})
+	check(view._placements.size() == 1, "omitted images keep placements")
+	view.receive({"type":"desk.terminal.rows", "seq":3, "rows":[], "images":[]})
+	check(view._placements.is_empty() and view._image_textures.is_empty(), "clear patch prunes textures")
+	grid.seq = 4
+	view.receive(grid)
+	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	view.receive_image(42, image)
+	check(view.render_target_update_mode == SubViewport.UPDATE_ONCE, "late pixels repaint a visible placement")
+	view.receive(_text_grid(5, 5, "test"))
+	check(view._placements.is_empty() and view._image_textures.is_empty(), "grid without images resets placements")
+	view.receive_image(43, image)
+	view.receive({"type":"desk.terminal.rows", "seq":6, "rows":[], "images":[[43, 1, -1, 0, 0, 1, 1, 0, 0, 10, 20]]})
+	view.receive({"type":"desk.terminal.status", "message":"Disconnected"})
+	check(view._placements.is_empty() and view._image_textures.is_empty(), "notice replaces image layers")
+	session.free()
+
+
 func test_grid_frames_reuse_line_nodes_and_free_only_excess_rows() -> void:
 	const View = preload("res://core/terminal/terminal_view.gd")
 	var tree := Engine.get_main_loop() as SceneTree

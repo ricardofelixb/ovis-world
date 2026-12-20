@@ -836,7 +836,10 @@ func test_fold_draws_rows_patched_while_obscured_without_readback() -> void:
 	for ch in "fresh".rpad(200):
 		row.append({"text":ch, "width":1, "flags":0, "fg":null, "bg":null})
 	var shown := panel.window.end.y - 1
+	view.receive_image(7, Image.create_empty(2, 2, false, Image.FORMAT_RGBA8))
+	var texture := view._image_textures[7]
 	view.receive({"type":"desk.terminal.rows", "seq":2, "rows":[{"index":shown, "cells":row}],
+		"images":[[7, 2, 0, panel.window.position.x, shown, 1, 1, 0, 0, 2, 2], [7, 2, 0, -5, -5, 1, 1, 0, 0, 2, 2]],
 		"cursor":{"visible":true, "x":199, "y":117}})
 	check(view.render_target_update_mode == SubViewport.UPDATE_DISABLED, "covered monitor skips the repaint")
 	panel.fold_to_monitor(false)
@@ -850,6 +853,7 @@ func test_fold_draws_rows_patched_while_obscured_without_readback() -> void:
 	check(view.render_target_update_mode == SubViewport.UPDATE_ONCE, "uncovered monitor catches up at once")
 	view.clear()
 	check(surface.material_override == idle and panel.has_snapshot(), "depart restores the idle monitor during the fold")
+	check(fold.images.size() == 1 and is_same(fold.images[0].texture, texture), "fold retains visible pixels after clear")
 	panel.advance(0.2)
 	check(not panel.visible and not panel.has_snapshot(), "fold end releases the snapshot")
 

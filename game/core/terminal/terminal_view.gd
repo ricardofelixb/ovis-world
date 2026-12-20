@@ -47,6 +47,9 @@ var _native_pen: Pen
 var _marker := Color.TRANSPARENT
 var _lines: Array[Line] = []
 var _row_links: Array[Array] = []
+var _image_textures: Dictionary[int, ImageTexture] = {}
+var _placements: Array[Dictionary] = []
+var _image_layers: Dictionary[int, Node2D] = {}
 var _background := ColorRect.new()
 var _notice := Label.new()
 # The 2D displays draw rows themselves while they cover the monitor, so its
@@ -64,6 +67,7 @@ func _init() -> void:
 	# Off-tree desk sessions can be freed without ever reaching _ready.
 	_blank.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_blank.albedo_color = PAPER
+	_background.z_index = -2
 	add_child(_background)
 	add_child(_notice)
 
@@ -267,6 +271,11 @@ func _clear_grid(keep_framing := false, keep_obscured := false, keep_lines := fa
 	if is_instance_valid(_surface):
 		_surface.material_override = _idle
 	if not keep_lines:
+		_placements.clear()
+		_image_textures.clear()
+		for layer: Node2D in _image_layers.values():
+			layer.free()
+		_image_layers.clear()
 		for line in _lines:
 			line.free()
 		_lines.clear()
@@ -746,7 +755,36 @@ func link_at(cell: Vector2i) -> Dictionary:
 	return {"url": url, "spans": spans}
 
 
+static func _parse_images(raw: Variant) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if not raw is Array:
+		return out
+	for item: Variant in raw:
+		if not item is Array:
+			continue
+		var tuple: Array = item
+		if tuple.size() != 11:
+			continue
+		var p := PackedFloat64Array()
+		for i in tuple.size():
+			if not (tuple[i] is int or tuple[i] is float):
+				break
+			var n: float = tuple[i]
+			if not is_finite(n) or ((i < 3 or i > 6) and n != floorf(n)):
+				break
+			p.append(n)
+		if p.size() != 11 or p[0] < 0 or p[0] > 0xffffffff or p[1] < 0 or p[1] > 2 or p[7] < 0 or p[8] < 0:
+			continue
+		var rect := Rect2(p[3], p[4], p[5], p[6])
+		var src := Rect2(p[7], p[8], p[9], p[10])
+		if rect.is_finite() and rect.has_area() and src.is_finite() and src.has_area():
+			out.append({"key":int(p[0]), "layer":int(p[1]), "rect":rect, "src":src})
+	return out
+
+
 static func compile_frame(frame: Dictionary, fallback_cols := 0) -> void:
+	if frame.has("images"):
+		frame["_compiled_images"] = _parse_images(frame.images)
 	# Workers can finish out of order. Resolve each patch from its own header.
 	var defaults: Dictionary = frame.get("defaults", {})
 	var ink := _hex_color(defaults.get("fg"), INK)
@@ -821,6 +859,89 @@ static func _hex_color(value: Variant, fallback: Color) -> Color:
 	return Color.hex((rgb << 8) | 255)
 
 
+func receive_image(image_key: int, image: Image) -> void:
+	_image_textures[image_key] = ImageTexture.create_from_image(image)
+	var visible := false
+	for p in _placements:
+		if p.key == image_key:
+			_image_layers[p.layer].queue_redraw()
+			visible = true
+	if visible:
+		_paint()
+
+
+func _replace_images(frame: Dictionary) -> void:
+	_placements = frame.get("_compiled_images", [] as Array[Dictionary])
+	var keys := {}
+	var layers := {}
+	for p in _placements:
+		keys[p.key] = true
+		layers[p.layer] = true
+	for key: int in _image_textures.keys():
+		if not keys.has(key):
+			_image_textures.erase(key)
+	# Only the middle layer requires a separate pass for cell backgrounds.
+	if _pen.split != layers.has(1):
+		_pen.split = layers.has(1)
+		for line in _lines:
+			line.queue_redraw()
+	for layer in 3:
+		if layers.has(layer):
+			if not _image_layers.has(layer):
+				var node := Node2D.new()
+				node.z_index = 2 if layer == 2 else layer - 1
+				node.draw.connect(_draw_image_layer.bind(layer))
+				_image_layers[layer] = node
+				add_child(node)
+			_image_layers[layer].queue_redraw()
+		elif _image_layers.has(layer):
+			_image_layers[layer].free()
+			_image_layers.erase(layer)
+
+
+func _draw_image_layer(layer: int) -> void:
+	var canvas := _image_layers[layer]
+	if layer == 1:
+		for line in _lines:
+			_pen.draw_background(canvas, line.transform, line.data, Vector2i(0, grid_size.x), Color.WHITE)
+		canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
+	var win := Rect2i(Vector2i.ZERO, grid_size)
+	var cells := Rect2(source(win).position, Vector2(cell_size))
+	draw_images(canvas, cells, image_regions(Rect2(win)), layer, Color.WHITE)
+
+
+# Cell-space regions own their textures so a fold survives a focus change.
+func image_regions(window: Rect2, footer := Rect2()) -> Array[Dictionary]:
+	var regions: Array[Dictionary] = []
+	for p in _placements:
+		var texture: ImageTexture = _image_textures.get(p.key)
+		var src: Rect2 = p.src
+		if not texture or not Rect2(Vector2.ZERO, texture.get_size()).encloses(src):
+			continue
+		var rect: Rect2 = p.rect
+		var ratio := src.size / rect.size
+		for bounds: Rect2 in [window, footer]:
+			var part := rect.intersection(bounds)
+			if not part.has_area():
+				continue
+			var pixels := Rect2(src.position + (part.position - rect.position) * ratio, part.size * ratio)
+			part.position -= bounds.position
+			if bounds == footer:
+				part.position.y += window.size.y
+			regions.append({"texture":texture, "layer":p.layer, "rect":part, "src":pixels})
+	return regions
+
+
+static func draw_images(canvas: CanvasItem, cells: Rect2, images: Array[Dictionary], layer: int, tint: Color) -> void:
+	for region in images:
+		if region.layer == layer:
+			var rect: Rect2 = region.rect
+			var dst := Rect2(cells.position + rect.position * cells.size, rect.size * cells.size)
+			var texture: ImageTexture = region.texture
+			var src: Rect2 = region.src
+			canvas.draw_texture_rect_region(texture, dst, src, tint)
+
+
 func receive(frame: Dictionary) -> void:
 	if frame.type == "desk.terminal.status":
 		_clear_grid(false, true)
@@ -883,11 +1004,14 @@ func receive(frame: Dictionary) -> void:
 				line.queue_redraw()
 			else:
 				line = Line.new()
+				line.z_index = 1
 				_lines.append(line)
 				add_child(line)
 			line.position = origin + Vector2(0, y * cell_size.y)
 			line.pen = _pen
 			line.data = compiled[y]
+		if frame.has("images") or not _placements.is_empty() or not _image_textures.is_empty():
+			_replace_images(frame)
 	elif frame.type == "desk.terminal.rows" and not _lines.is_empty() and frame.seq == _seq + 1:
 		_seq = frame.seq
 		if not frame.has("_compiled_rows"):
@@ -903,6 +1027,10 @@ func receive(frame: Dictionary) -> void:
 			line.mark_dirty()
 			if row_idx >= 0 and row_idx < _row_links.size():
 				_row_links[row_idx] = compiled_row_links[i] if i < compiled_row_links.size() else []
+		if frame.has("images"):
+			_replace_images(frame)
+		elif _pen.split and not indices.is_empty():
+			_image_layers[1].queue_redraw()
 	else:
 		return
 	if frame.has("mouse"):
@@ -968,6 +1096,10 @@ func layout(crop: Crop, span: Vector2i, default_scale: bool) -> void:
 	var footer_rows := grid_size.y - footer_top
 	if not default_scale or footer_lines < 2 or span.y <= footer_rows:
 		return
+	for p in _placements:
+		var rect: Rect2 = p.rect
+		if rect.position.y < footer_top and rect.end.y > body + 1:
+			return
 	var bottom := grid_size.y - span.y
 	for y in bottom:
 		if not _lines[y].painted:
@@ -1172,6 +1304,7 @@ class Pen extends RefCounted:
 	var stroke := 3.0
 	var under: float
 	var contrast := false
+	var split := false
 
 	func _init(cell_size: Vector2, font_pair: Array[FontVariation], cursor_marker: Color, background: Color, native := false) -> void:
 		cell = cell_size
@@ -1200,25 +1333,28 @@ class Pen extends RefCounted:
 				smoothstep(0.12, 0.72, color.b), color.a)
 		return color * tint
 
-	# Draw one row with column 0's top-left at the origin of `at`, skipping
-	# columns outside [cols.x, cols.y) so a crop never shows its neighbors.
-	func draw_row(canvas: CanvasItem, at: Transform2D, data: CompiledRow, caret: Dictionary,
-			cols := Vector2i(0, 1 << 30), tint := Color.WHITE) -> void:
-		var cw := cell.x
-		var ch := cell.y
-		var first := cols.x
-		var end := cols.y
+	func draw_background(canvas: CanvasItem, at: Transform2D, data: CompiledRow, cols: Vector2i, tint: Color) -> void:
 		canvas.draw_set_transform_matrix(at)
-
 		var bg_x := data.bg_x
 		var bg_w := data.bg_w
 		var bg_c := data.bg_c
 		for i in bg_x.size():
-			var x0 := maxi(bg_x[i], first)
-			var x1 := mini(bg_x[i] + bg_w[i], end)
+			var x0 := maxi(bg_x[i], cols.x)
+			var x1 := mini(bg_x[i] + bg_w[i], cols.y)
 			if x1 > x0:
-				canvas.draw_rect(Rect2(x0 * cw, 0, (x1 - x0) * cw, ch), _ink(bg_c[i], tint))
+				canvas.draw_rect(Rect2(x0 * cell.x, 0, (x1 - x0) * cell.x, cell.y), _ink(bg_c[i], tint))
 
+	# Draw one row with column 0's top-left at the origin of `at`, skipping
+	# columns outside [cols.x, cols.y) so a crop never shows its neighbors.
+	func draw_row(canvas: CanvasItem, at: Transform2D, data: CompiledRow, caret: Dictionary,
+			cols := Vector2i(0, 1 << 30), tint := Color.WHITE, foreground_only := false) -> void:
+		var cw := cell.x
+		var first := cols.x
+		var end := cols.y
+		if split or foreground_only:
+			canvas.draw_set_transform_matrix(at)
+		else:
+			draw_background(canvas, at, data, cols, tint)
 		var tx_x := data.tx_x
 		var tx_s := data.tx_s
 		var tx_c := data.tx_c

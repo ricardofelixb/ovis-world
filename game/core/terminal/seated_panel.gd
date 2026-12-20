@@ -57,6 +57,7 @@ var _fold_paper := View.PAPER
 class Fold:
 	var rows := []
 	var carets := []
+	var images: Array[Dictionary] = []
 	var pen: View.Pen
 	var window := Rect2i()
 	# The first window cell relative to the steady inner rect's center.
@@ -447,6 +448,7 @@ func _snapshot_fold() -> void:
 		var cells := crop_cells(_view, _overlay, cell_width, inner)
 		fold.pen = _view.native_pen(roundi(cells.size.x))
 		fold.window = _overlay.window
+		fold.images = crop_images(_view, _overlay)
 		fold.cells = Rect2(cells.position - inner.get_center(), cells.size)
 		for row in crop_rows(_view, _overlay):
 			fold.rows.append(_view.row_data(row))
@@ -469,7 +471,7 @@ func _draw_fold(inner: Rect2, tint: Color) -> void:
 	var cells := Rect2(inner.get_center() + _fold.cells.position * scale, _fold.cells.size * scale)
 	if scale == 1.0:
 		cells.position = cells.position.round()
-	draw_rows(self, _fold.pen, cells, _fold.window, _fold.rows, _fold.carets, tint)
+	draw_rows(self, _fold.pen, cells, _fold.window, _fold.rows, _fold.carets, tint, _fold.images)
 
 
 func _draw() -> void:

@@ -1,4 +1,6 @@
-import { newEngine, type EngineCell, type EngineCursor, type EngineRowText, type GhosttyRun, type WrittenColor } from "../ovis/ghostty";
+import { deflateSync } from "node:zlib";
+import { CELL_H, CELL_W, newEngine, type EngineCell, type EngineCursor, type EngineRowText,
+  type GhosttyImage, type GhosttyPixels, type GhosttyRun, type WrittenColor } from "../ovis/ghostty";
 import { insertTextProblem } from "../ovis/protocol";
 import type { TerminalKey, TerminalWheel } from "./input";
 import { applyTheme, localTheme } from "./theme";
@@ -52,7 +54,24 @@ export type CompactRun =
 /** Half-open column range [startCol, endCol) for a validated http/https URL on one visible row. */
 export type LinkSpan = [startCol: number, endCol: number, url: string];
 type Row = { index: number; runs: CompactRun[]; links?: LinkSpan[] };
+type Placement = [key: number, layer: number, z: number, x: number, y: number, w: number, h: number,
+  srcX: number, srcY: number, srcW: number, srcH: number];
+let nextImageKey = 1;
+
+function imagePacket(key: number, { width, height, rgba }: GhosttyPixels) {
+  if (width > 4096 || height > 4096) return;
+  const raw = Buffer.from(rgba.buffer, rgba.byteOffset, rgba.byteLength);
+  const compressed = deflateSync(raw);
+  const payload = compressed.length < raw.length ? compressed : raw;
+  if (28 + payload.length > 6 * 1024 * 1024) return;
+  const packet = Buffer.allocUnsafe(28 + payload.length);
+  [1, key, 0, 3, width, height, Number(payload === compressed)].forEach((n, i) => packet.writeUInt32LE(n, i * 4));
+  payload.copy(packet, 28);
+  return packet;
+}
+
 type Header = {
+  images?: Placement[];
   agent_key: string; seq: number; cursor: EngineCursor; defaults?: ReturnType<typeof applyTheme>;
   mouse: boolean; alternate: boolean;
 };
@@ -314,6 +333,10 @@ export class TerminalScreen {
   private fixed = false;
   private seq = 0;
   private full = true;
+  private uploaded = new Map<number, { generation: number; key: number }>();
+  private lastImages: Placement[] = [];
+  private pendingImages: GhosttyImage[] | null = null;
+  private resizeApc = false;
   private previous: GhosttyRun[][] = [];
   private previousLinks: LinkSpan[][] = [];
   private previousContinues: boolean[] = [];
@@ -343,7 +366,7 @@ export class TerminalScreen {
   private decoder = new TextDecoder();
 
   constructor(private agent_key: string, private send: (frame: ScreenFrame) => void, private blocked = () => false,
-    private theme = localTheme()) {}
+    private theme = localTheme(), private binary: (packet: Buffer) => void = () => {}) {}
 
   geometry(cols: number, rows: number, fixed = false) {
     if (!Number.isInteger(cols) || !Number.isInteger(rows) || cols < 1 || rows < 1 ||
@@ -352,7 +375,8 @@ export class TerminalScreen {
       const resized = cols !== this.cols || rows !== this.rows;
       const hadTimer = this.timer !== undefined;
       if (resized) {
-        this.engine.resize(cols, rows, 0, 0);
+        this.engine.resize(cols, rows, CELL_W, CELL_H);
+        this.resizeApc = false;
         const now = performance.now();
         this.resizeFloor = now + RESIZE_FLOOR_MS;
         this.resizeDeadline = now + RESIZE_MAX_WAIT_MS;
@@ -521,6 +545,7 @@ export class TerminalScreen {
     for (let i = 0; i < data.length; i++) {
       const code = data.charCodeAt(i);
       if (code === 0x1b) escStart = i;
+      if (this.vtState === "esc" && code === 0x5f) this.resizeApc = true;
       const kind = this.stepVt(code);
       if (kind === "glyph") {
         if (!inPaint) {
@@ -590,6 +615,16 @@ export class TerminalScreen {
     // Compare only printable-glyph segments against the live grid so erases, scrolls, and unchanged rewrites keep holding.
     if (trackLive) {
       this.writeAndTrackPaint(data);
+      if (this.resizeApc && this.vtState === "ground" && !engine.syncOutput()) {
+        this.resizeApc = false;
+        // Refresh consumes the placement generation. Keep it for the resized grid.
+        const placed = engine.refreshPlacedImages();
+        if (placed !== null) {
+          this.pendingImages = placed;
+          this.resizePendingPaint = true;
+          this.resizePaintInSync = false;
+        }
+      }
     } else {
       for (let i = 0; i < data.length; i++) this.stepVt(data.charCodeAt(i));
       engine.write(encoded);
@@ -689,6 +724,9 @@ export class TerminalScreen {
     this.timer = undefined;
     this.engine?.dispose();
     this.engine = undefined;
+    this.uploaded.clear();
+    this.lastImages = [];
+    this.pendingImages = null;
     this.previous = [];
     this.previousLinks = [];
     this.previousContinues = [];
@@ -707,6 +745,36 @@ export class TerminalScreen {
       }
       this.flush();
     }, Math.max(0, Math.ceil(this.next - performance.now())));
+  }
+
+  private flushImages() {
+    const engine = this.engine!;
+    const placed = engine.placedImages() ?? this.pendingImages;
+    this.pendingImages = null;
+    if (!placed) return this.full && this.lastImages.length ? this.lastImages : undefined;
+    const images: Placement[] = [];
+    const visible = new Set<number>();
+    for (const p of placed) {
+      visible.add(p.id);
+      let upload = this.uploaded.get(p.id);
+      if (upload?.generation !== p.generation) {
+        const pixels = engine.imagePixels(p.id);
+        if (!pixels) continue;
+        const key = nextImageKey++ >>> 0;
+        const packet = imagePacket(key, pixels);
+        if (packet) this.binary(packet);
+        // Remember oversized generations too, so scrolling doesn't recompress them.
+        upload = { generation: p.generation, key: packet ? key : -1 };
+        this.uploaded.set(p.id, upload);
+      }
+      if (upload.key < 0) continue;
+      const s = p.source;
+      images.push([upload.key, p.layer, p.z, p.col + p.offsetX / CELL_W, p.row + p.offsetY / CELL_H,
+        p.width / CELL_W, p.height / CELL_H, s.x, s.y, s.width, s.height]);
+    }
+    for (const id of this.uploaded.keys()) if (!visible.has(id)) this.uploaded.delete(id);
+    this.lastImages = images.sort((a, b) => a[1] - b[1] || a[2] - b[2]);
+    return this.full && !images.length ? undefined : images;
   }
 
   private flush() {
@@ -756,7 +824,8 @@ export class TerminalScreen {
       this.resizeDeadline = 0;
       this.resizeSawLive = false;
       this.resizePendingPaint = false;
-      this.send({ ...header, type: "desk.terminal.grid", cols, rows, runs: grid,
+      const images = this.flushImages();
+      this.send({ ...header, type: "desk.terminal.grid", cols, rows, runs: grid, ...(images && { images }),
         ...(this.fixed ? { fixed: true } : {}), ...(hasLinks ? { links: gridLinks } : {}) });
       this.full = false;
     } else {
@@ -820,13 +889,14 @@ export class TerminalScreen {
         }
       }
       this.lastViewportTop = viewportTop;
-      if (!changed && dirty.length === 0 && mouse === this.lastMouse && alternate === this.lastAlternate) return;
+      const images = this.flushImages();
+      if (!images && !changed && dirty.length === 0 && mouse === this.lastMouse && alternate === this.lastAlternate) return;
       this.lastMouse = mouse;
       this.lastAlternate = alternate;
       const header = { agent_key, seq: ++this.seq, cursor: engine.cursorState(), defaults: this.defaults, mouse, alternate };
       const interactive = !wasBlocked && dirty.length <= INTERACTIVE_MAX_ROWS && bytes <= INTERACTIVE_MAX_BYTES;
       this.next = performance.now() + 1000 / (interactive ? 60 : 30);
-      this.send({ ...header, type: "desk.terminal.rows", cols, rows: dirty });
+      this.send({ ...header, type: "desk.terminal.rows", cols, rows: dirty, ...(images && { images }) });
     }
     if (this.waiting) {
       clearTimeout(this.waiting);
