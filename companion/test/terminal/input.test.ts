@@ -81,9 +81,10 @@ test("warm passive focus switches panes, drops old streams and disposes on disco
   h.terminal(world, a.key);
   expect(h.pictures.slice(before)).toEqual(["desk.terminal.grid"]);
   expect(h.grids[2]).toEqual({ ...h.grids[0] as object, seq: 3 });
-  await until(() => h.grids.length === 4);
-  expect(h.grids[3]).toEqual({ ...h.grids[0] as object, seq: 4 });
-  expect(h.pictures.slice(before)).toEqual(["desk.terminal.grid", "desk.terminal.grid"]);
+  await until(() => h.log.frames.filter(f => f.type === "pty-ack").length === 3);
+  await Bun.sleep(50);
+  // Identical live replay after cached repaint emits no duplicate full-grid rebuild.
+  expect(h.pictures.slice(before)).toEqual(["desk.terminal.grid"]);
   h.emit({ type: "pty-data", pane_id, data: "old", flow: { stream_id: "1", offset: 22 } });
   h.emit({ type: "input-ready", pane_id: b.paneId });
   await Bun.sleep(30);
@@ -121,12 +122,12 @@ test("four desks include the active one; a hit promotes it and eviction and shut
     expect(() => engine(0).history()).not.toThrow();
     h.terminal(world, a.key);
     expect(h.grids).toHaveLength(5);
-    await until(() => h.grids.length === 6);
+    await until(() => h.log.frames.filter(f => f.type === "pty-ack").length === 5);
     h.terminal(world, "e");
     expect(() => engine(1).history()).toThrow("disposed");
-    await until(() => h.grids.length === 7);
+    await until(() => h.grids.length === 6);
     h.terminal(world, "b");
-    expect(h.grids).toHaveLength(7);
+    expect(h.grids).toHaveLength(6);
     h.terminal.dispose();
     for (let i = 0; i < engines.mock.calls.length; i++) expect(() => engine(i).history()).toThrow("disposed");
   } finally { engines.mockRestore(); }
@@ -988,8 +989,9 @@ test("direct sizing sit on a resized-back cached desk holds stale replay behind 
   h.terminal(h.world, null);
   await until(() => h.log.frames.some(f => f.type === "detach"));
 
-  // Revisit: cached 132x42 paints immediately, host sends pane-geometry for resize + stale replay.
+  // Revisit: cached 132x42 paints immediately; host reverted to 200x120 on release-size, so attach resizes back and sends pane-geometry + stale replay.
   const attachesBefore = h.log.frames.filter(f => f.type === "attach").length;
+  const picsBefore = h.pictures.length;
   h.terminal(h.world, h.agent_key);
   h.begin();
   h.resize(132, 42);
@@ -1001,8 +1003,37 @@ test("direct sizing sit on a resized-back cached desk holds stale replay behind 
   h.emit({ type: "pty-data", pane_id, data: "garbled reflow\r\n", replay: true });
   await Bun.sleep(60);
   // Cached picture stays steady; stale reflow never flashes.
-  expect(h.grids).toHaveLength(2);
+  expect(h.pictures.slice(picsBefore)).toEqual(["desk.terminal.grid"]);
   h.emit({ type: "pty-data", pane_id, data: "\x1b[?2026h\x1b[2J\x1b[Hsecond visit\x1b[?2026l" });
-  await until(() => h.grids.length === 3 && !!h.id());
-  expect((h.grids[2]!.runs as unknown[][][])[0]![0]![1]).toBe("second visit");
+  await until(() => !!h.id() && h.pictures.length === picsBefore + 2);
+  // Same 132x42 cached desk updates via row patch rather than a full-grid rebuild.
+  expect(h.pictures.slice(picsBefore)).toEqual(["desk.terminal.grid", "desk.terminal.rows"]);
+});
+
+test("revisiting a matching-size desk with redundant host pane-geometry skips the 450 ms resize hold", async () => {
+  await using h = await setup({ silentAttach: true, geometry: { cols: 132, rows: 42 } });
+  h.begin();
+  h.resize(132, 42);
+  await until(() => h.log.frames.some(f => f.type === "attach" && f.cols === 132 && f.rows === 42));
+  h.emit({ type: "pane-geometry", pane_id, cols: 132, rows: 42 });
+  h.emit({ type: "pty-data", pane_id, data: "ready screen\r\n", replay: true });
+  await until(() => h.grids.length === 1 && !!h.id());
+
+  // Leave desk without changing host size (132x42 stays 132x42).
+  h.terminal(h.world, null);
+  await until(() => h.log.frames.some(f => f.type === "detach"));
+
+  // Revisit at same 132x42; host sends redundant pane-geometry + replay-only output (idle TUI).
+  const attachesBefore = h.log.frames.filter(f => f.type === "attach").length;
+  const start = performance.now();
+  h.terminal(h.world, h.agent_key);
+  h.begin();
+  h.resize(132, 42);
+  await until(() => h.log.frames.filter(f => f.type === "attach").length > attachesBefore);
+  h.emit({ type: "pane-geometry", pane_id, cols: 132, rows: 42 });
+  h.emit({ type: "pty-data", pane_id, data: "ready screen\r\n", replay: true });
+  await until(() => !!h.id());
+  // Must grant promptly without waiting for RESIZE_NO_REDRAW_MS (450 ms) and without rebuilding the grid.
+  expect(performance.now() - start).toBeLessThan(250);
+  expect(h.grids).toHaveLength(2);
 });

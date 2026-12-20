@@ -698,3 +698,43 @@ test("fresh geometry with resized=true holds pre-SIGWINCH replay until synchroni
   expect(decodeRow(120, grid.runs[0] ?? []).map(c => c.text).join("").trim()).toBe("clean redrawn screen");
   screen.clear();
 });
+
+test("revisiting a cached screen at matching geometry skips identical grid rebuilds and patches only changed rows", async () => {
+  const frames: ScreenFrame[] = [];
+  let firstGrids = 0;
+  const screen = new TerminalScreen("desk", m => frames.push(m));
+  screen.onFirstGrid = () => { firstGrids++; };
+  screen.geometry(80, 24);
+  screen.parse("line 0\r\nline 1\r\n");
+  await Bun.sleep(60);
+  expect(frames).toHaveLength(1);
+  expect(frames[0]?.type).toBe("desk.terminal.grid");
+  expect(firstGrids).toBe(1);
+
+  // Park, revisit with identical content: cached repaint fires once, live refresh sends nothing yet still fires onFirstGrid.
+  screen.park();
+  screen.repaint();
+  expect(frames).toHaveLength(2);
+  expect(frames[1]?.type).toBe("desk.terminal.grid");
+  screen.onFirstGrid = () => { firstGrids++; };
+  screen.geometry(80, 24);
+  screen.parse("line 0\r\nline 1\r\n", true);
+  await Bun.sleep(60);
+  expect(frames).toHaveLength(2);
+  expect(firstGrids).toBe(2);
+
+  // Park again, revisit with 1 changed row: live refresh patches only the changed row via desk.terminal.rows.
+  screen.park();
+  screen.repaint();
+  expect(frames).toHaveLength(3);
+  screen.onFirstGrid = () => { firstGrids++; };
+  screen.geometry(80, 24);
+  screen.parse("line 0\r\nline 1 updated\r\n", true);
+  await Bun.sleep(60);
+  expect(frames).toHaveLength(4);
+  const patch = frames[3];
+  assert(patch?.type === "desk.terminal.rows");
+  expect(patch.rows.map(r => r.index)).toEqual([1]);
+  expect(firstGrids).toBe(3);
+  screen.clear();
+});
