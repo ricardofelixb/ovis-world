@@ -1,6 +1,7 @@
 extends "res://tests/case.gd"
 
 const Presets = preload("res://core/settings/presets.gd")
+const SCALES: Dictionary[String, float] = {"low": 0.77, "medium": 1.0, "high": 1.0, "ultra": 1.5}
 
 
 func test_live_presets_and_saved_overrides() -> void:
@@ -8,12 +9,11 @@ func test_live_presets_and_saved_overrides() -> void:
 	var settings := Presets.new(file)
 	var view := SubViewport.new()
 	var room := Environment.new()
-	var samples: Dictionary[String, int] = {"low": 1, "medium": 2, "high": 2, "ultra": 3}
-	for preset: String in samples:
+	for preset: String in SCALES:
 		settings.select(preset)
 		settings.apply(view, room)
-		check(view.msaa_3d == samples[preset], preset + " MSAA")
-		check(is_equal_approx(view.scaling_3d_scale, 0.77 if preset == "low" else 1.0), "scale")
+		check(view.msaa_3d == (Viewport.MSAA_2X if preset == "low" else Viewport.MSAA_4X), preset + " MSAA")
+		check(is_equal_approx(view.scaling_3d_scale, SCALES[preset]), preset + " scale")
 		check((view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR) == (preset == "low"), "spatial FSR on Low")
 		var lods: Dictionary[String, float] = {"low": 3.0, "medium": 1.0, "high": 1.0, "ultra": 0.35}
 		var lod := lods[preset]
@@ -40,11 +40,39 @@ func test_live_presets_and_saved_overrides() -> void:
 	restored.select("high")
 	restored.apply(view, room)
 	check(room.ssr_enabled, "selecting a preset clears overrides without editing its defaults")
+	check(view.scaling_3d_scale == 1.0, "returning to High restores native rendering")
 	view.free()
 	DirAccess.remove_absolute(file)
 
 
-func test_low_keeps_spatial_scaling_across_focus_changes() -> void:
+func test_ultra_limits_supersampling_on_live_resize() -> void:
+	var graphics := Presets.new()
+	var view := SubViewport.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	view.size = Vector2i(2560, 1440)
+	view.use_taa = true
+	graphics.select("ultra")
+	graphics.apply(view, null)
+	check(not view.use_taa and view.scaling_3d_mode == Viewport.SCALING_3D_MODE_BILINEAR, "spatial resolve only")
+	check(view.scaling_3d_scale == 1.5 and view.msaa_3d == Viewport.MSAA_4X, "1440p renders at 4K")
+	graphics.apply(view, null)
+	view.size = Vector2i(3440, 1440)
+	var pixels := view.size.x * view.size.y * pow(view.scaling_3d_scale, 2)
+	check(is_equal_approx(pixels, 3840.0 * 2160), "ultrawide stays within the 4K pixel budget")
+	view.size = Vector2i(3840, 2160)
+	check(view.scaling_3d_scale == 1.0 and view.msaa_3d == Viewport.MSAA_8X, "4K retains native Ultra")
+	view.size = Vector2i(5120, 2880)
+	check(view.scaling_3d_scale == 1.0, "never undersample larger displays")
+	view.size = Vector2i(1920, 1080)
+	check(view.scaling_3d_scale == 1.5 and view.msaa_3d == Viewport.MSAA_4X, "restore supersampling")
+	graphics.select("low")
+	graphics.apply(view, null)
+	view.size = Vector2i(3840, 2160)
+	check(is_equal_approx(view.scaling_3d_scale, 0.77) and view.msaa_3d == Viewport.MSAA_2X, "resize respects Low")
+	view.free()
+
+
+func test_spatial_scaling_across_focus_changes() -> void:
 	var session := preload("res://core/session.gd").new()
 	var view := SubViewport.new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(view)
@@ -62,17 +90,28 @@ func test_low_keeps_spatial_scaling_across_focus_changes() -> void:
 	session.desk_for_agent = func(_key: String) -> Node3D: return desk
 	session.focus("lead")
 	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR, "focused desk on Low keeps spatial FSR")
-	for preset: String in ["low", "medium", "high", "ultra", "low"]:
+	for preset: String in SCALES:
 		graphics.select(preset)
 		graphics.apply(view, null)
 		var mode := Viewport.SCALING_3D_MODE_FSR if preset == "low" else Viewport.SCALING_3D_MODE_BILINEAR
 		check(view.scaling_3d_mode == mode, "reapply while focused: " + preset)
-		check(is_equal_approx(view.scaling_3d_scale, .77 if preset == "low" else 1.0), "retain scale")
+		check(is_equal_approx(view.scaling_3d_scale, SCALES[preset]) and not view.use_taa, "focused scale: " + preset)
+	check(session.terminal_view.disable_3d and session.terminal_view.scaling_3d_scale == 1.0, "native terminal")
+	session.depart()
+	check(view.scaling_3d_scale == 1.5, "leaving a desk keeps Ultra buffers")
+	session.focus("lead")
+	check(view.scaling_3d_scale == 1.5, "entering a desk keeps Ultra buffers")
+	session.link.state = session.Link.State.RECONNECTING
+	check(view.scaling_3d_scale == 1.5, "disconnect keeps Ultra buffers")
+	session.focus("lead")
+	graphics.select("low")
+	graphics.apply(view, null)
+	check(is_equal_approx(view.scaling_3d_scale, 0.77), "switching back to Low while focused")
 	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR, "blur keeps spatial scaling")
 	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
 	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR, "return changes no scaling")
-	session.link.state = session.Link.State.RECONNECTING
+	session.link.state = session.Link.State.STOPPED
 	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR, "lost watch keeps spatial scaling")
 	session.focus("lead")
 	session.focus("helper")

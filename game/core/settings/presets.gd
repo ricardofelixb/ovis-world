@@ -2,6 +2,8 @@ extends RefCounted
 
 signal applied(preset: String)
 
+# 1.5x per axis at 1440p. Never supersample beyond a 4K frame's worth of pixels.
+const ULTRA_PIXEL_BUDGET := 3840.0 * 2160
 const ROWS := {
 	"low": {"msaa": Viewport.MSAA_2X, "atlas": 1024, "effects": false, "fog": 0.0,
 		"glow": false, "glow_bicubic": false, "scale": 0.77, "mode": Viewport.SCALING_3D_MODE_FSR,
@@ -24,8 +26,8 @@ const ROWS := {
 		"ssao_q": RenderingServer.ENV_SSAO_QUALITY_LOW, "ssil_q": RenderingServer.ENV_SSIL_QUALITY_VERY_LOW,
 		"ss_blur": 1, "fog_size": 32, "fog_depth": 32, "fog_filter": false,
 		"fog_anisotropy": 0.2, "fog_length": 14.0, "ss_fade_from": 14.0, "ss_fade_to": 22.0},
-	"ultra": {"msaa": Viewport.MSAA_8X, "atlas": 4096, "effects": true, "fog": 0.02,
-		"glow": true, "glow_bicubic": true, "scale": 1.0, "mode": Viewport.SCALING_3D_MODE_BILINEAR,
+	"ultra": {"msaa": Viewport.MSAA_4X, "atlas": 4096, "effects": true, "fog": 0.02,
+		"glow": true, "glow_bicubic": true, "scale": 1.5, "mode": Viewport.SCALING_3D_MODE_BILINEAR,
 		"lod_threshold": 0.35, "aniso": Viewport.ANISOTROPY_16X,
 		"shadow_q": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, "ssr_steps": 64,
 		"ssao_q": RenderingServer.ENV_SSAO_QUALITY_MEDIUM, "ssil_q": RenderingServer.ENV_SSIL_QUALITY_LOW,
@@ -110,9 +112,33 @@ func _apply_scaling_mode(view: Viewport) -> void:
 		view.scaling_3d_mode = mode
 
 
+static func _resize_ultra(view: Viewport) -> void:
+	var pixels := maxf(view.get_visible_rect().get_area(), 1.0)
+	var scale := clampf(sqrt(ULTRA_PIXEL_BUDGET / pixels), 1.0, ROWS.ultra.scale)
+	# At 4K and above, keep the old native Ultra edge coverage.
+	view.msaa_3d = Viewport.MSAA_8X if scale == 1.0 else ROWS.ultra.msaa
+	view.scaling_3d_scale = scale
+
+
+# Testbench shots also need the live sampling policy, without applying room effects.
+static func apply_sampling(view: Viewport, value: String) -> void:
+	var resize := _resize_ultra.bind(view)
+	if value == "ultra":
+		# Godot reconfigures on each setter. Leave FSR before going above 1x.
+		view.scaling_3d_mode = ROWS.ultra.mode
+		view.use_taa = false
+		if not view.size_changed.is_connected(resize):
+			view.size_changed.connect(resize)
+		_resize_ultra(view)
+	else:
+		if view.size_changed.is_connected(resize):
+			view.size_changed.disconnect(resize)
+		view.msaa_3d = ROWS[value].msaa
+		view.scaling_3d_scale = ROWS[value].scale
+
+
 func apply(view: Viewport, room: Environment) -> void:
 	var row: Dictionary = ROWS[preset]
-	view.msaa_3d = row.msaa
 	view.positional_shadow_atlas_size = row.atlas
 	view.positional_shadow_atlas_quad_0 = Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_4
 	view.positional_shadow_atlas_quad_1 = Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_4
@@ -136,8 +162,9 @@ func apply(view: Viewport, room: Environment) -> void:
 	var fog_filter: bool = row.fog_filter
 	RenderingServer.environment_set_volumetric_fog_volume_size(fog_size, fog_depth)
 	RenderingServer.environment_set_volumetric_fog_filter_active(fog_filter)
+	apply_sampling(view, preset)
+	# Restore the lower scale before switching back to Low's FSR.
 	_apply_scaling_mode(view)
-	view.scaling_3d_scale = row.scale
 	view.mesh_lod_threshold = row.lod_threshold
 	var aniso: Viewport.AnisotropicFiltering = row.aniso
 	view.anisotropic_filtering_level = aniso

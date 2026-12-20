@@ -3,23 +3,22 @@ extends SceneTree
 const District = preload("res://decor/district/district.gd")
 const WorldContract = preload("res://core/world_contract.gd")
 const SessionState = preload("res://core/session.gd")
-const MSAA := {"low": Viewport.MSAA_2X, "medium": Viewport.MSAA_4X,
-	"high": Viewport.MSAA_4X, "ultra": Viewport.MSAA_8X}
+const Presets = preload("res://core/settings/presets.gd")
 const WARMUP := 30
 const Atmosphere = preload("res://worlds/meridian/atmosphere.gd")
 
 
 # Load the scene directly: no interactive camera, world switch or live session startup.
 static func prepare(view: Viewport, session: SessionState, shot: Dictionary) -> Camera3D:
-	if shot.world not in ["testbench", "meridian", "studio"] or shot.preset not in MSAA:
+	if shot.world not in ["testbench", "meridian", "studio"] or shot.preset not in Presets.ROWS:
 		return null
 	if shot.fixture not in ["empty", "desk", "sheep"]:
 		return null
 	var weather_seed: int = shot.seed
 	seed(weather_seed)
 	view.use_taa = false
-	view.msaa_3d = MSAA[shot.preset]
-	view.scaling_3d_scale = 0.77 if shot.preset == "low" else 1.0
+	if shot.world == "testbench" or shot.fixture == "sheep":
+		Presets.apply_sampling(view, str(shot.preset))
 	if shot.fixture == "sheep":
 		return preload("res://characters/sheep/turntable.gd").prepare(view, shot)
 	session.focus("fixture:desk" if shot.fixture == "desk" else "")
