@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { mkdir, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
+import { speechChunks, speechText } from "../../src/ovis/extensions/speech";
 import { startFakeOvis } from "../fake-ovis";
 import { speech, transcription } from "../fake-ovis/voice";
 
@@ -93,7 +94,7 @@ async function run(mode: "audible" | "vanilla" | "muted-helper", harness: "agy" 
       }
       if (mode === "audible") {
         assert(out.includes("Voice mix with nonzero samples"));
-        assert.equal(spoken.map(x => (x as { text: string }).text).join(""), answer);
+        assert.deepEqual(spoken.map(x => (x as { text: string }).text), speechChunks(speechText(answer)));
         assert(spoken.every(x => (x as { voice: string }).voice === "george"));
       } else assert.deepEqual(spoken, []);
     } finally {

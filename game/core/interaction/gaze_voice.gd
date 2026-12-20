@@ -13,6 +13,8 @@ var _binder: Binder
 var _identity: Array = []
 var _key := ""
 var _stamp := ""
+var _unbound := false
+var _pane_identity: Array = []
 var _label := ""
 var _voice := ""
 var _clip := 0
@@ -106,6 +108,8 @@ func _begin(key: String, row: Dictionary) -> void:
 		return
 	_key = key
 	_stamp = row.previewStamp
+	_unbound = row.get("target") == null
+	_pane_identity = [row.get("machineId"), row.get("workspaceId"), row.get("paneId"), row.get("terminalId"), row.get("agentKind")]
 	_identity = _binder.identity(key)
 	_clip = SessionState.Link.next_clip()
 	var frame := {"v":1, "type":"talk.begin", "agent_key":key, "stamp":_stamp, "clip_id":_clip}
@@ -150,6 +154,11 @@ func _validate() -> void:
 		return
 	var row := _row(_key)
 	var refusal := _refusal(row)
+	var same_pane := [row.get("machineId"), row.get("workspaceId"), row.get("paneId"), row.get("terminalId"), row.get("agentKind")] == _pane_identity
+	if _sent and _unbound and same_pane and row.get("previewStamp") and refusal.is_empty() and _binder.identity(_key) == _identity:
+		_stamp = row.previewStamp
+		if row.get("target") != null:
+			_unbound = false
 	if row.get("previewStamp") != _stamp or not refusal.is_empty() or _binder.identity(_key) != _identity:
 		stop(refusal if not refusal.is_empty() else UNAVAILABLE)
 
@@ -206,6 +215,8 @@ func stop(message := "") -> void:
 	speaker.interrupt()
 	speaker.roaming_source = null
 	_identity = []
+	_unbound = false
+	_pane_identity = []
 	_timeout.stop()
 	_status.hide()
 	if cancel and _session.link.state == SessionState.Link.State.READY:

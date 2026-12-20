@@ -6,7 +6,7 @@ From the repository root, build and install the current commit for your user:
 tools/package-linux.sh --install
 ```
 
-`tools/fetch-ovis.sh` fetches public upstream Ovis directly at the commit pinned in `tools/pins/ovis.lock`; pass `OVIS_SRC=/path/to/ovis` as an optional override to build from a local checkout. `GODOT_BIN` defaults to this checkout's `tools/bin/godot-4.8-stable`. Install the official 4.8 stable Linux export templates in Godot's user data directory. Also install Git with Git LFS, Bun 1.4.5, Bash, GNU coreutils, tar and gzip. Run `git lfs pull` if assets are missing.
+`tools/fetch-ovis.sh` fetches public upstream Ovis pinned in `tools/pins/ovis.lock` and the Ovis fork speech module pinned in `tools/pins/ovis-fork.lock`; pass `OVIS_SRC=/path/to/ovis` and `OVIS_FORK_SRC=/path/to/ovis-fork` as optional overrides to build from local checkouts. `GODOT_BIN` defaults to this checkout's `tools/bin/godot-4.8-stable`. Install the official 4.8 stable Linux export templates in Godot's user data directory. Also install Git with Git LFS, Bun 1.4.5, Bash, GNU coreutils, tar and gzip. Run `git lfs pull` if assets are missing.
 
 The build snapshots `HEAD`, checks the LFS bytes and Ovis tree, installs locked production dependencies and exports the Linux release in a temporary directory. Commit changes first. No Blender export is required. Omit `--install` to build only. The archive is `ovis-world-<commit>-linux-x86_64.tar.gz` in `$XDG_CACHE_HOME/ovis-world/packages`, by default `~/.cache/ovis-world/packages`. Pass an output directory as the last argument to change that location. Existing archives are never replaced.
 
