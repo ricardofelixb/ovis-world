@@ -3,7 +3,14 @@ import { startFakeOvis } from "../fake-ovis";
 import { checkFrames, type Trace } from "./frames";
 import { desktop } from "./desktop";
 
-const [preset, res, output, commit, kernel] = Bun.argv.slice(2) as [string, string, string, string, string];
+const [preset, res, output, commit, kernel, framesArg = "600", gateArg = "gate"] = Bun.argv.slice(2) as [
+  string, string, string, string, string, string?, string?,
+];
+assert(preset && res && output && commit && kernel, "Missing benchmark arguments");
+const frameCount = Number(framesArg);
+assert(Number.isInteger(frameCount) && frameCount > 0, `Invalid frame count: ${framesArg}`);
+assert(gateArg === "gate" || gateArg === "no-gate", `Invalid gate mode: ${gateArg}`);
+const timeoutMs = Math.max(180000, Math.ceil(frameCount / 600) * 180000);
 const events: Trace[] = [];
 const fake = await startFakeOvis("night-shift", { trace: (socket, frame) => events.push({ socket, frame }) });
 let tick = 0;
@@ -13,9 +20,9 @@ const churn = setInterval(() => {
 }, 100);
 try {
   let measured = 0;
-  await desktop("bench", fake.url, 180000, line => {
+  await desktop("bench", fake.url, timeoutMs, line => {
     if (line.startsWith("MEASURED ")) measured++;
-  }, [preset, res, "all", output, commit, "desktop", kernel, "meridian"]);
+  }, [preset, res, "all", output, commit, "desktop", kernel, "meridian", String(frameCount), gateArg]);
   assert.equal(measured, 6);
   assert.equal(checkFrames(events, false).length, 0);
   const attaches = fake.log.frames.filter(frame => frame.type === "attach");
