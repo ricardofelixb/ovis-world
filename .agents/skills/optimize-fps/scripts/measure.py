@@ -110,12 +110,6 @@ def aggregate_runs(run_results: list[dict[str, dict[str, Any]]]) -> dict[str, di
         tail_gpus = [float(sample["tail_gpu_ms"]) for sample in samples if sample.get("tail_gpu_ms") is not None]
         entry["tail_cpu_ms"] = round(statistics.median(tail_cpus), 3) if tail_cpus else 0.0
         entry["tail_gpu_ms"] = round(statistics.median(tail_gpus), 3) if tail_gpus else None
-        if entry["tail_gpu_ms"] is None:
-            entry["bottleneck"] = "cpu-only"
-        elif entry["tail_gpu_ms"] >= entry["tail_cpu_ms"]:
-            entry["bottleneck"] = "gpu"
-        else:
-            entry["bottleneck"] = "cpu"
 
         warnings: list[str] = []
         for sample in samples:
@@ -128,11 +122,19 @@ def aggregate_runs(run_results: list[dict[str, dict[str, Any]]]) -> dict[str, di
     return aggregated
 
 
+def format_tail_viewport(metrics: dict[str, Any]) -> str:
+    cpu = metrics.get("tail_cpu_ms")
+    gpu = metrics.get("tail_gpu_ms")
+    cpu_str = f"{float(cpu):.2f}" if cpu is not None else "unavailable"
+    gpu_str = f"{float(gpu):.2f}" if gpu is not None else "unavailable"
+    return f"{cpu_str} / {gpu_str}"
+
+
 def format_run_table(report: dict[str, Any]) -> str:
     lines = [
         f"Meridian {report['resolution']}, {report['frames']} frames/path, median of {report['runs']} runs:",
         "",
-        "| Preset | Path | 0.1% Low FPS | 1% Low FPS | Median FPS | p99.9 ms | p99 ms | p50 ms | Max ms | Bottleneck |",
+        "| Preset | Path | 0.1% Low FPS | 1% Low FPS | Median FPS | p99.9 ms | p99 ms | p50 ms | Max ms | Viewport CPU / GPU ms (slowest 1%) |",
         "|---|---|---:|---:|---:|---:|---:|---:|---:|---|",
     ]
     for preset, paths in report["presets"].items():
@@ -140,7 +142,7 @@ def format_run_table(report: dict[str, Any]) -> str:
             lines.append(
                 f"| {preset} | {path} | {m['low_0_1_fps']:.1f} | {m['low_1_fps']:.1f} | "
                 f"{m['median_fps']:.1f} | {m['p99_9_ms']:.2f} | {m['p99_ms']:.2f} | "
-                f"{m['p50_ms']:.2f} | {m['max_ms']:.2f} | {m['bottleneck']} |"
+                f"{m['p50_ms']:.2f} | {m['max_ms']:.2f} | {format_tail_viewport(m)} |"
             )
     return "\n".join(lines)
 
@@ -151,7 +153,29 @@ def fmt_delta(before: float, after: float, precision: int) -> str:
     return f"{before:.{precision}f} -> {after:.{precision}f} ({sign}{delta:.{precision}f})"
 
 
+def snapshot_keys(snapshot: dict[str, Any]) -> set[tuple[str, str]]:
+    keys: set[tuple[str, str]] = set()
+    for preset, paths in snapshot.get("presets", {}).items():
+        for path in paths:
+            keys.add((preset, path))
+    return keys
+
+
 def format_compare(before: dict[str, Any], after: dict[str, Any]) -> str:
+    before_keys = snapshot_keys(before)
+    after_keys = snapshot_keys(after)
+    if not before_keys or not after_keys:
+        raise SystemExit("Snapshots must contain at least one preset/path entry.")
+    missing_in_after = sorted(before_keys - after_keys)
+    missing_in_before = sorted(after_keys - before_keys)
+    if missing_in_after or missing_in_before:
+        parts: list[str] = []
+        if missing_in_after:
+            parts.append("missing in after: " + ", ".join(f"{p}/{path}" for p, path in missing_in_after))
+        if missing_in_before:
+            parts.append("missing in before: " + ", ".join(f"{p}/{path}" for p, path in missing_in_before))
+        raise SystemExit("Mismatched preset/path sets between snapshots (" + "; ".join(parts) + ").")
+
     lines: list[str] = []
     if (
         before.get("resolution") != after.get("resolution")
@@ -168,18 +192,14 @@ def format_compare(before: dict[str, Any], after: dict[str, Any]) -> str:
     lines.extend([
         f"Meridian {after.get('resolution')}, {after.get('frames')} frames/path, median of {after.get('runs')} runs:",
         "",
-        "| Preset | Path | 0.1% Low FPS | 1% Low FPS | Median FPS | p99.9 ms | p99 ms | p50 ms | Bottleneck |",
+        "| Preset | Path | 0.1% Low FPS | 1% Low FPS | Median FPS | p99.9 ms | p99 ms | p50 ms | Viewport CPU / GPU ms (after, slowest 1%) |",
         "|---|---|---|---|---|---|---|---|---|",
     ])
 
     regressions: list[str] = []
-    compared = 0
     for preset, after_paths in after.get("presets", {}).items():
-        before_paths = before.get("presets", {}).get(preset, {})
+        before_paths = before["presets"][preset]
         for path, a in after_paths.items():
-            if path not in before_paths:
-                continue
-            compared += 1
             b = before_paths[path]
             lines.append(
                 f"| {preset} | {path} "
@@ -189,15 +209,12 @@ def format_compare(before: dict[str, Any], after: dict[str, Any]) -> str:
                 f"| {fmt_delta(b['p99_9_ms'], a['p99_9_ms'], 2)} "
                 f"| {fmt_delta(b['p99_ms'], a['p99_ms'], 2)} "
                 f"| {fmt_delta(b['p50_ms'], a['p50_ms'], 2)} "
-                f"| {a.get('bottleneck', '-')} |"
+                f"| {format_tail_viewport(a)} |"
             )
             for label, key in (("0.1% low FPS", "low_0_1_fps"), ("1% low FPS", "low_1_fps"), ("median FPS", "median_fps")):
                 if b[key] > 0 and (a[key] - b[key]) / b[key] < -0.05:
                     pct = ((a[key] - b[key]) / b[key]) * 100.0
                     regressions.append(f"{preset}/{path} {label} {pct:.1f}%")
-
-    if compared == 0:
-        raise SystemExit("No matching preset/path entries between snapshots.")
 
     if regressions:
         lines.append("")

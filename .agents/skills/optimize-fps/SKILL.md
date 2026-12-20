@@ -37,16 +37,16 @@ Capture reference visuals before editing so you can prove fidelity held:
 
 ```sh
 bun tools/review/shots.ts night --preset high
-cp -r review/out/night review/out/baseline-high-night
+rm -rf review/out/baseline-high-night && cp -r review/out/night review/out/baseline-high-night
 bun tools/review/shots.ts night --preset ultra
-cp -r review/out/night review/out/baseline-ultra-night
+rm -rf review/out/baseline-ultra-night && cp -r review/out/night review/out/baseline-ultra-night
 ```
 
 Also capture `rain` or `dusk` (`bun tools/review/shots.ts rain --preset ultra`, etc.) if you plan to touch atmosphere, weather, or lighting.
 
 Inspect the baseline table:
 - Find the worst paths for **0.1% low FPS** and **1% low FPS** on both High and Ultra.
-- Check the `Bottleneck` column (`gpu` vs `cpu`) and inspect the slowest frames in the run's `frames.csv` files (listed under `summaries` in `review/perf/out/baseline.json`) to separate CPU hitches from steady GPU cost.
+- Compare the viewport CPU / GPU timings on the slowest 1% frames against end-to-end `p99.9 ms` / `p99 ms`, and inspect the worst frames in `frames.csv` (listed under `summaries` in `review/perf/out/baseline.json`). If end-to-end frame time is much higher than viewport CPU + GPU, investigate stalls outside the SubViewport render pass (main-thread script work, scene/resource hitches, terminal redraws, or compositor/driver contention).
 
 ## 2. Profile and optimize
 

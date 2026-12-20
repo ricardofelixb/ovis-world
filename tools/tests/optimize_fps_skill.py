@@ -121,11 +121,54 @@ class OptimizeFpsSkill(unittest.TestCase):
             self.assertAlmostEqual(high_arrival['p50_ms'], 8.0, places=3)
             self.assertAlmostEqual(high_arrival['median_fps'], 125.0, places=3)
             self.assertAlmostEqual(high_arrival['low_0_1_fps'], 1000.0 / 24.0, places=3)
-            self.assertEqual(high_arrival['bottleneck'], 'gpu')
+            self.assertNotIn('bottleneck', high_arrival)
+            self.assertGreater(high_arrival['tail_cpu_ms'], 0.0)
+            self.assertGreater(high_arrival['tail_gpu_ms'], 0.0)
             ultra_arrival = report['presets']['ultra']['arrival']
             self.assertAlmostEqual(ultra_arrival['p50_ms'], 12.0, places=3)
             self.assertIn('high', proc.stdout)
             self.assertIn('ultra', proc.stdout)
+            self.assertIn('Viewport CPU / GPU ms', proc.stdout)
+            self.assertNotIn('Bottleneck', proc.stdout)
+
+    def test_measure_run_reports_unavailable_gpu_timestamps(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            fake_perf = tmp_path / 'fake_perf_nogpu.sh'
+            fake_perf.write_text(
+                '#!/usr/bin/env python3\n'
+                'import csv, json, sys\n'
+                'from pathlib import Path\n'
+                f'pdir = Path({str(tmp_path)!r}) / "arrival"\n'
+                'pdir.mkdir(parents=True, exist_ok=True)\n'
+                'with (pdir / "frames.csv").open("w", newline="") as f:\n'
+                '    w = csv.writer(f)\n'
+                '    w.writerow(["frame", "cpu_ms", "gpu_ms", "total_ms"])\n'
+                '    w.writerow([0, 1.5, "", 10.0])\n'
+                'summary = {\n'
+                '    "world": "meridian", "path": "arrival", "preset": "high",\n'
+                '    "resolution": "2560x1440", "frames": 1,\n'
+                '    "p50_ms": 10.0, "p95_ms": 10.0, "p99_ms": 10.0, "p99_9_ms": 10.0, "max_ms": 10.0,\n'
+                '    "median_fps": 100.0, "low_1_fps": 100.0, "low_0_1_fps": 100.0,\n'
+                '    "warnings": ["GPU timestamps unavailable; CPU-only for affected frames"],\n'
+                '}\n'
+                'sfile = pdir / "summary.json"\n'
+                'sfile.write_text(json.dumps(summary))\n'
+                'print(str(sfile))\n'
+            )
+            fake_perf.chmod(fake_perf.stat().st_mode | stat.S_IXUSR)
+
+            out_json = tmp_path / 'nogpu.json'
+            proc = subprocess.run(
+                [sys.executable, str(MEASURE_PY), 'run',
+                 '--perf-bin', str(fake_perf),
+                 '--presets', 'high', '--frames', '1', '--runs', '1', '--out', str(out_json)],
+                capture_output=True, text=True, check=True,
+            )
+            report = json.loads(out_json.read_text())
+            self.assertIsNone(report['presets']['high']['arrival']['tail_gpu_ms'])
+            self.assertIn('1.50 / unavailable', proc.stdout)
+            self.assertNotIn('cpu-only', proc.stdout)
 
     def test_measure_compare_reports_deltas(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -137,14 +180,14 @@ class OptimizeFpsSkill(unittest.TestCase):
                         'arrival': {
                             'p50_ms': 10.0, 'p99_ms': 15.0, 'p99_9_ms': 25.0, 'max_ms': 30.0,
                             'median_fps': 100.0, 'low_1_fps': 60.0, 'low_0_1_fps': 35.0,
-                            'bottleneck': 'gpu',
+                            'tail_cpu_ms': 1.2, 'tail_gpu_ms': 5.4,
                         },
                     },
                     'ultra': {
                         'arrival': {
                             'p50_ms': 15.0, 'p99_ms': 22.0, 'p99_9_ms': 40.0, 'max_ms': 45.0,
                             'median_fps': 66.7, 'low_1_fps': 42.0, 'low_0_1_fps': 22.0,
-                            'bottleneck': 'gpu',
+                            'tail_cpu_ms': 1.8, 'tail_gpu_ms': 9.1,
                         },
                     },
                 },
@@ -156,14 +199,14 @@ class OptimizeFpsSkill(unittest.TestCase):
                         'arrival': {
                             'p50_ms': 8.0, 'p99_ms': 12.0, 'p99_9_ms': 16.0, 'max_ms': 18.0,
                             'median_fps': 125.0, 'low_1_fps': 75.0, 'low_0_1_fps': 55.0,
-                            'bottleneck': 'gpu',
+                            'tail_cpu_ms': 1.0, 'tail_gpu_ms': 4.2,
                         },
                     },
                     'ultra': {
                         'arrival': {
                             'p50_ms': 12.0, 'p99_ms': 18.0, 'p99_9_ms': 25.0, 'max_ms': 28.0,
                             'median_fps': 83.3, 'low_1_fps': 52.0, 'low_0_1_fps': 36.0,
-                            'bottleneck': 'gpu',
+                            'tail_cpu_ms': 1.4, 'tail_gpu_ms': 7.5,
                         },
                     },
                 },
@@ -183,21 +226,34 @@ class OptimizeFpsSkill(unittest.TestCase):
             self.assertIn('Median FPS', proc.stdout)
             self.assertIn('+20.0', proc.stdout)
             self.assertIn('+14.0', proc.stdout)
+            self.assertIn('1.00 / 4.20', proc.stdout)
 
-    def test_measure_compare_fails_when_snapshots_have_no_overlap(self):
+    def test_measure_compare_rejects_mismatched_preset_or_path_sets(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
+            sample = {
+                'p50_ms': 10.0, 'p99_ms': 15.0, 'p99_9_ms': 25.0, 'max_ms': 30.0,
+                'median_fps': 100.0, 'low_1_fps': 60.0, 'low_0_1_fps': 35.0,
+                'tail_cpu_ms': 1.0, 'tail_gpu_ms': 4.0,
+            }
             before_path = tmp_path / 'before.json'
             after_path = tmp_path / 'after.json'
-            before_path.write_text(json.dumps({'resolution': '2560x1440', 'frames': 2000, 'runs': 3, 'presets': {'high': {}}}))
-            after_path.write_text(json.dumps({'resolution': '2560x1440', 'frames': 2000, 'runs': 3, 'presets': {'ultra': {}}}))
+            before_path.write_text(json.dumps({
+                'resolution': '2560x1440', 'frames': 2000, 'runs': 3,
+                'presets': {'high': {'arrival': sample}, 'ultra': {'arrival': sample}},
+            }))
+            after_path.write_text(json.dumps({
+                'resolution': '2560x1440', 'frames': 2000, 'runs': 3,
+                'presets': {'high': {'arrival': sample}},
+            }))
 
             proc = subprocess.run(
                 [sys.executable, str(MEASURE_PY), 'compare', str(before_path), str(after_path)],
                 capture_output=True, text=True,
             )
             self.assertNotEqual(proc.returncode, 0)
-            self.assertIn('No matching preset/path entries', proc.stderr)
+            self.assertIn('Mismatched preset/path sets', proc.stderr)
+            self.assertIn('ultra/arrival', proc.stderr)
 
 
 if __name__ == '__main__':
