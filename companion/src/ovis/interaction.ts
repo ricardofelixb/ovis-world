@@ -237,7 +237,7 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
   function key(msg: TerminalKey) {
     if (!owner || !id || msg.input_id !== id) return;
     const { key, ctrl, shift, alt } = msg;
-    const text = screen.encode(msg);
+    const text = screen.encode(msg, agent.agentKind);
     if (!text) return;
     if (!features.has("terminal-modes") && features.has("keys-receipt") && !shift && !alt && !ctrl && /^(Left|Right|Up|Down)$/.test(key)) {
       return write({ type: "keys", pane_id, keys: [key.toLowerCase()] });

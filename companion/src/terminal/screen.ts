@@ -709,12 +709,16 @@ export class TerminalScreen {
     this.schedule();
   }
 
-  encode({ key, text, shift, ctrl, alt }: Pick<TerminalKey, "key" | "text" | "shift" | "ctrl" | "alt">) {
+  encode({ key, text, shift, ctrl, alt }: Pick<TerminalKey, "key" | "text" | "shift" | "ctrl" | "alt">, agentKind?: string | null) {
     if (!this.engine) return;
     if (key === "") return ctrl || alt || insertTextProblem(text) || /[\u2028\u2029]/.test(text) ? undefined : text;
     if (text !== "") return;
     // Ovis terminalTyping.ts overrides the terminal encoder for agent newlines and word erase.
-    if (key === "Enter" && !ctrl && !alt) return shift ? "\x1b\r" : "\r";
+    if (key === "Enter" && !ctrl && !alt) {
+      if (!shift) return "\r";
+      // Pi treats ESC CR as submit. CSI u keeps the newline editable.
+      return agentKind === "pi" ? "\x1b[13;2u" : "\x1b\r";
+    }
     if (key === "Backspace" && ctrl && !shift && !alt) return "\x17";
     const mods = { shift, ctrl, alt };
     const code = named.get(key);
