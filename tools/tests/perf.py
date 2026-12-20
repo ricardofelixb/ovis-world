@@ -14,12 +14,37 @@ class Performance(unittest.TestCase):
             command = ['tools/perf-compare.sh', 'review/perf/budgets.yaml', str(summary)]
             data = dict(preset='high', resolution='2560x1440', p95_ms=9, p99_ms=16.7)
             summary.write_text(json.dumps(data))
-            report = subprocess.check_output(command, text=True)
-            self.assertIn('MISS', report)
-            self.assertIn('8.33', report)
+            report = subprocess.run(command, check=True, capture_output=True, text=True)
+            self.assertIn('MISS', report.stdout)
+            self.assertIn('8.33', report.stdout)
+            self.assertEqual(report.stderr, '')
             for preset in ['low', 'medium', 'high', 'ultra']:
                 summary.write_text(json.dumps(dict(data, preset=preset, p99_ms=16.701)))
-                self.assertEqual(subprocess.run(command, capture_output=True).returncode, 1)
+                report = subprocess.run(command, capture_output=True, text=True)
+                self.assertEqual(report.returncode, 1)
+                self.assertIn('16.7 ms FAIL', report.stdout)
+                self.assert_p99_hint(report)
+
+    def assert_p99_hint(self, report):
+        self.assertIn('If the GPU was shared', report.stderr)
+        self.assertIn('compare base and change', report.stderr)
+        self.assertIn('otherwise idle reference desktop', report.stderr)
+        self.assertNotIn('If the GPU was shared', report.stdout)
+
+    def test_bench_diagnostics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            command = ['tools/godot.sh', '--headless', '--path', 'game', '--script',
+                       'res://tests/acceptance/bench_samples.gd', '--', tmp]
+            rain = subprocess.run(command + ['reading-rain', '16.7'], capture_output=True, text=True, check=True)
+            self.assertNotIn('If the GPU was shared', rain.stderr)
+            dusk = subprocess.run(command + ['dusk-transition', '34'], capture_output=True, text=True)
+            self.assertEqual(dusk.returncode, 1)
+            self.assertIn('Dusk frame exceeded 33 ms', dusk.stderr)
+            self.assertNotIn('If the GPU was shared', dusk.stderr)
+            rain = subprocess.run(command + ['reading-rain', '16.701'], capture_output=True, text=True)
+            self.assertEqual(rain.returncode, 1)
+            self.assertIn('Reading Room rain p99 exceeded 16.7 ms', rain.stderr)
+            self.assert_p99_hint(rain)
 
     def test_full_slice_paths(self):
         run = subprocess.run(['tools/perf.sh', '--world', 'meridian', '--preset', 'high',
