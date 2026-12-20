@@ -101,7 +101,7 @@ func mount(session: SessionState, room: Node3D, path := "user://seating.json") -
 		seating.configure(path)
 		for i in ROOM_COUNT:
 			_signs.append(room.get_node("room_sign_%d" % (i + 1)) as Label3D)
-			var neon := Neon.new(i, _signs[i])
+			var neon := Neon.new(i)
 			room.add_child(neon)
 			neon_signs.append(neon)
 	for slot: Node3D in room.find_children("desk_slot_*", "Node3D", true, false):

@@ -54,7 +54,6 @@ func _check_neon(room: Node3D, number: int, title: String) -> void:
 	check(neon != null, "Neon for room %d" % number)
 	if not neon:
 		return
-	check(room.find_children("Neon*", "Node3D", true, false).size() == 3, "Only three neon mounts on the floor")
 	check(neon.visible == (not title.is_empty()), "Vacancies hide the whole sign")
 	var faces := neon.find_children("*", "GeometryInstance3D", true, false)
 	var washes := neon.find_children("*", "OmniLight3D", true, false)
@@ -71,8 +70,8 @@ func _check_neon(room: Node3D, number: int, title: String) -> void:
 	check(labels.size() == 1 and (labels[0] as Label).text == title, "Single live inscription: " + title)
 	if title and labels.size() == 1:
 		var letters := labels[0] as Label
-		check(letters.get_visible_line_count() == letters.get_line_count() and letters.get_line_count() > 0,
-			"Fit every line, including long names")
+		check(letters.get_viewport_rect().encloses(letters.get_rect()) and letters.get_visible_line_count() == letters.get_line_count(),
+			"Fit every line inside the sign, including long names")
 	for light: OmniLight3D in washes:
 		check(light.is_visible_in_tree() == (not title.is_empty()), "No wash on an empty room")
 		check(not light.shadow_enabled and light.omni_range <= 2, "Keep spill local and shadowless")
@@ -187,6 +186,8 @@ func test_project_rooms_restore_by_key_without_watching() -> void:
 		agents[key].paneId = "new" if restart else "old"
 		session.mirror.apply({"type":"world.snapshot", "rev":1, "agents":agents, "machines":{}})
 		check(room.find_children("HeroDesk*", "Node3D", true, false).size() == 12, "one complete desk per station")
+		var mounts := room.find_children("*", "Node3D", true, false).filter(func(node: Node) -> bool: return node is Binder.Neon)
+		check(mounts.size() == 3, "Exactly three neon mounts on the floor, counting even unnamed duplicates")
 		check(not binder.has_method("bind") and not binder.board.has_signal("called"), "no manual assignment")
 		var second := room.get_node("desk_slot_02/HeroDesk")
 		check(binder.desk_for_agent(key) == second and binder.desk_for_agent("h") == second, "restore team by key, not pane")
