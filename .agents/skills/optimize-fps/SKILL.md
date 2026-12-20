@@ -10,7 +10,7 @@ disable-model-invocation: true
 
 # Optimize FPS
 
-Run an end-to-end performance optimization pass on Meridian, focusing on **0.1% low FPS** (`p99_9_ms`), **1% low FPS** (`p99_ms`), and **median FPS** (`p50_ms`) across both **High** and **Ultra** at **2560x1440**, without sacrificing visual fidelity.
+Optimize Meridian's **0.1% low FPS**, **1% low FPS**, and **median FPS** on **High** and **Ultra** at **2560x1440** without sacrificing visual fidelity. Track p99.9 ms and p99 ms separately. Each low FPS value uses the mean frame time of the slowest frames, not the percentile cutoff.
 
 ## Rules
 
@@ -22,18 +22,22 @@ Run an end-to-end performance optimization pass on Meridian, focusing on **0.1% 
 
 ## 1. Measure baseline and save reference visuals
 
-Run the deep benchmark helper across High and Ultra at 1440p (six Meridian paths, 2,000 frames per path, median of 3 runs). On Wayland sessions where `DISPLAY` is unset, prefix with `DISPLAY=:1` (or the active socket in `/tmp/.X11-unix`) because the desktop harness launches Godot with `--display-driver x11`. Both `review/perf/out/` and `review/out/` are gitignored.
+Run each preset once across all six paths. Keep 2,000 frames per path so the 0.1% low uses the slowest two frames and the 1% low uses the slowest 20. If desktop GPU load is noisy, use `--runs 3` for both snapshots to take the median across runs.
+
+On Linux, benchmarks use `--display-driver wayland` when `WAYLAND_DISPLAY` is set and X11 otherwise. If your shell lacks `WAYLAND_DISPLAY`, set it to the active Wayland socket name. Use `OVIS_DISPLAY_DRIVER=x11` or `OVIS_DISPLAY_DRIVER=wayland` to override detection. Use the same driver for both snapshots.
+
+On Linux with `sway` installed, Wayland benchmarks automatically use a private headless display. No window appears on your desktop, and switching workspaces cannot throttle the run. Set `OVIS_HEADLESS_WAYLAND=0` to disable isolation. If disabled or `sway` is unavailable, keep the benchmark workspace active to avoid 1 FPS throttling.
 
 ```sh
 python3 .agents/skills/optimize-fps/scripts/measure.py run \
   --presets high,ultra \
   --res 2560x1440 \
   --frames 2000 \
-  --runs 3 \
+  --runs 1 \
   --out review/perf/out/baseline.json
 ```
 
-Capture reference visuals before editing so you can prove fidelity held:
+Capture reference visuals before editing. `tools/review/shots.ts` still uses X11 through `tools/review/render.sh`. For screenshots only, if `DISPLAY` is unset, set it to the active XWayland display, for example `DISPLAY=:1` for `/tmp/.X11-unix/X1`. Both output directories are gitignored.
 
 ```sh
 (
@@ -76,7 +80,7 @@ python3 .agents/skills/optimize-fps/scripts/measure.py run \
   --presets high,ultra \
   --res 2560x1440 \
   --frames 2000 \
-  --runs 3 \
+  --runs 1 \
   --out review/perf/out/after.json
 
 python3 .agents/skills/optimize-fps/scripts/measure.py compare \
@@ -121,6 +125,6 @@ Commit cleanly with Conventional Commits (`perf(<scope>): ...`) explaining why e
 
 Push the branch and open a PR that includes:
 - Summary of the bottlenecks found and what each optimization changed.
-- The full markdown table from `measure.py compare` (High and Ultra at 1440p, 2,000 frames, median of 3 runs) plus hardware/driver info from `after.json`.
+- The full markdown table from `measure.py compare` for High and Ultra at 1440p, plus the run count, hardware and drivers from `after.json`.
 - Visual fidelity verification (before/after RMSE or screenshots).
 - Exact checks run and their results.

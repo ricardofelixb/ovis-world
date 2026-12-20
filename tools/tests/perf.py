@@ -1,10 +1,87 @@
 import csv
 import json
 import math
+import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
+
+
+class HeadlessWayland(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.env = dict(os.environ, TMPDIR=tmp.name, XDG_RUNTIME_DIR='/desktop',
+                        WAYLAND_DISPLAY='host', DISPLAY=':9', SWAYSOCK='host-ipc',
+                        OVIS_HEADLESS_WAYLAND='1', PATH=tmp.name + os.pathsep + os.environ['PATH'])
+
+    def run_helper(self, script):
+        return subprocess.run(['tools/headless-wayland.sh', sys.executable, '-c', script],
+                              env=self.env, text=True, capture_output=True, timeout=10)
+
+    def assert_desktop_unchanged(self):
+        run = self.run_helper('import os; print(os.environ["XDG_RUNTIME_DIR"], os.environ["WAYLAND_DISPLAY"])')
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(run.stdout.strip(), '/desktop host')
+        self.assertEqual(list(self.root.glob('tmp.*')), [])
+        return run.stderr
+
+    def test_disabled_skips_sway(self):
+        self.env['OVIS_HEADLESS_WAYLAND'] = '0'
+        sway = self.root / 'sway'
+        sway.write_text('#!/bin/sh\ntouch "$TMPDIR/started"\n')
+        sway.chmod(0o755)
+        self.assertEqual(self.assert_desktop_unchanged(), '')
+        self.assertFalse((self.root / 'started').exists())
+
+    def test_missing_sway_uses_desktop(self):
+        (self.root / 'bash').symlink_to(shutil.which('bash'))
+        self.env['PATH'] = str(self.root)
+        self.assertEqual(self.assert_desktop_unchanged(), '')
+
+    def test_failed_startup_warns_and_uses_desktop(self):
+        sway = self.root / 'sway'
+        sway.write_text('#!/bin/sh\ntouch "$XDG_RUNTIME_DIR/wayland-1.lock"\nexit 1\n')
+        sway.chmod(0o755)
+        self.assertIn('sway', self.assert_desktop_unchanged())
+
+    def test_private_display_and_cleanup_on_child_failure(self):
+        sway = self.root / 'sway'
+        sway.write_text(f'#!{sys.executable}\n' + '''
+import os, signal, socket
+from pathlib import Path
+assert not {'DISPLAY', 'WAYLAND_DISPLAY', 'SWAYSOCK'} & os.environ.keys()
+assert os.environ['WLR_BACKENDS'] == 'headless'
+assert os.environ['WLR_RENDERER'] == 'gles2'
+assert os.environ['WLR_LIBINPUT_NO_DEVICES'] == '1'
+os.chdir(os.environ['XDG_RUNTIME_DIR'])
+Path('wayland-0.lock').touch()
+Path('pid').write_text(str(os.getpid()))
+sock = socket.socket(socket.AF_UNIX)
+sock.bind('wayland-7')
+signal.pause()
+''')
+        sway.chmod(0o755)
+        run = self.run_helper('''
+import os, sys
+from pathlib import Path
+runtime = Path(os.environ['XDG_RUNTIME_DIR'])
+assert runtime.parent == Path(os.environ['TMPDIR'])
+assert runtime.stat().st_mode & 0o777 == 0o700
+assert os.environ['WAYLAND_DISPLAY'] == 'wayland-7'
+assert (runtime / 'wayland-7').is_socket()
+print(runtime, (runtime / 'pid').read_text(), sep='\\n')
+sys.exit(23)
+''')
+        self.assertEqual(run.returncode, 23, run.stderr)
+        runtime, pid = run.stdout.splitlines()
+        self.assertFalse(Path(runtime).exists())
+        with self.assertRaises(ProcessLookupError):
+            os.kill(int(pid), 0)
 
 
 class Performance(unittest.TestCase):
@@ -57,6 +134,7 @@ class Performance(unittest.TestCase):
             )
             self.assertIn('Reading Room rain p99 exceeded 16.7 ms', run.stderr)
             summary = json.loads((Path(tmp) / 'summary.json').read_text())
+            self.assertEqual(summary['display_driver'], 'headless')
             self.assertEqual(summary['frames'], 2000)
             self.assertAlmostEqual(summary['p50_ms'], 10.0)
             self.assertAlmostEqual(summary['p95_ms'], 10.0)
@@ -81,6 +159,13 @@ class Performance(unittest.TestCase):
             )
             self.assertEqual(run.returncode, 2)
 
+    def assert_desktop_driver(self, summary):
+        driver = summary['display_driver']
+        self.assertTrue(driver)
+        if sys.platform == 'linux':
+            default = 'wayland' if os.environ.get('WAYLAND_DISPLAY') else 'x11'
+            self.assertEqual(driver.lower(), os.environ.get('OVIS_DISPLAY_DRIVER') or default)
+
     def test_full_slice_paths(self):
         run = subprocess.run(['tools/perf.sh', '--world', 'meridian', '--preset', 'high',
                               '--res', '2560x1440', '--path', 'all'], check=True,
@@ -91,6 +176,7 @@ class Performance(unittest.TestCase):
                 continue
             path = Path(line)
             summary = json.loads(path.read_text())
+            self.assert_desktop_driver(summary)
             self.assertEqual(summary['world'], 'meridian')
             self.assertEqual(summary['resolution'], '2560x1440')
             self.assertEqual(summary['preset'], 'high')
@@ -108,6 +194,7 @@ class Performance(unittest.TestCase):
                              stdout=subprocess.PIPE, text=True)
         path = Path(run.stdout.splitlines()[-1])
         summary = json.loads(path.read_text())
+        self.assert_desktop_driver(summary)
         for key in ['machine', 'cpu', 'gpu', 'driver', 'kernel', 'commit']:
             self.assertTrue(summary[key])
         self.assertEqual(summary['resolution'], '1920x1080')

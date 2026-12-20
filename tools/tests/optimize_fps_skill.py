@@ -45,6 +45,34 @@ class OptimizeFpsSkill(unittest.TestCase):
         self.assertEqual(os.readlink(claude_skills), '../.agents/skills')
         self.assertEqual((claude_skills / 'optimize-fps' / 'SKILL.md').resolve(), SKILL_MD.resolve())
 
+    def test_measure_run_defaults_to_one_full_run_per_preset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / 'summary.json'
+            summary.write_text(json.dumps({'path': 'arrival'}))
+            runner = Path(tmp) / 'perf.sh'
+            runner.write_text(f'#!/bin/sh\necho "$@" >> "{tmp}/calls"\necho "{summary}"\n')
+            runner.chmod(0o755)
+            out = Path(tmp) / 'snapshot.json'
+            proc = subprocess.run(
+                [sys.executable, MEASURE_PY, 'run', '--perf-bin', runner, '--out', out],
+                capture_output=True, text=True, check=True,
+            )
+            calls = (Path(tmp) / 'calls').read_text().splitlines()
+            self.assertEqual(len(calls), 2)
+            for preset, call in zip(('high', 'ultra'), calls):
+                self.assertIn(f'--preset {preset}', call)
+                self.assertIn('--frames 2000', call)
+            report = json.loads(out.read_text())
+            self.assertEqual(report['runs'], 1)
+            self.assertEqual(report['frames'], 2000)
+            self.assertIn('2000 frames/path, 1 run:', proc.stdout)
+            compare = subprocess.run(
+                [sys.executable, MEASURE_PY, 'compare', out, out],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertIn('2000 frames/path, 1 run:', compare.stdout)
+            self.assertNotIn('WARNING', compare.stdout)
+
     def test_measure_run_aggregates_median_across_runs(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
@@ -78,7 +106,7 @@ class OptimizeFpsSkill(unittest.TestCase):
                 '    s = sorted(totals)\n'
                 '    summary = {\n'
                 '        "world": "meridian", "path": path, "preset": preset,\n'
-                '        "resolution": "2560x1440", "frames": frames,\n'
+                '        "resolution": "2560x1440", "frames": frames, "display_driver": "Wayland",\n'
                 '        "p50_ms": s[(frames * 50 + 99) // 100 - 1],\n'
                 '        "p95_ms": s[(frames * 95 + 99) // 100 - 1],\n'
                 '        "p99_ms": s[(frames * 99 + 99) // 100 - 1],\n'
@@ -117,6 +145,7 @@ class OptimizeFpsSkill(unittest.TestCase):
             self.assertEqual(report['frames'], 1000)
             self.assertEqual(report['runs'], 3)
             self.assertEqual(report['resolution'], '2560x1440')
+            self.assertEqual(report['display_driver'], 'Wayland')
             high_arrival = report['presets']['high']['arrival']
             self.assertAlmostEqual(high_arrival['p50_ms'], 8.0, places=3)
             self.assertAlmostEqual(high_arrival['median_fps'], 125.0, places=3)
@@ -126,6 +155,7 @@ class OptimizeFpsSkill(unittest.TestCase):
             self.assertGreater(high_arrival['tail_gpu_ms'], 0.0)
             ultra_arrival = report['presets']['ultra']['arrival']
             self.assertAlmostEqual(ultra_arrival['p50_ms'], 12.0, places=3)
+            self.assertIn('median of 3 runs:', proc.stdout)
             self.assertIn('high', proc.stdout)
             self.assertIn('ultra', proc.stdout)
             self.assertIn('Viewport CPU / GPU ms', proc.stdout)
@@ -174,7 +204,7 @@ class OptimizeFpsSkill(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             before = {
-                'resolution': '2560x1440', 'frames': 2000, 'runs': 3,
+                'resolution': '2560x1440', 'frames': 2000, 'runs': 3, 'display_driver': 'X11',
                 'presets': {
                     'high': {
                         'arrival': {
@@ -193,7 +223,7 @@ class OptimizeFpsSkill(unittest.TestCase):
                 },
             }
             after = {
-                'resolution': '2560x1440', 'frames': 2000, 'runs': 3,
+                'resolution': '2560x1440', 'frames': 2000, 'runs': 3, 'display_driver': 'Wayland',
                 'presets': {
                     'high': {
                         'arrival': {
@@ -220,6 +250,7 @@ class OptimizeFpsSkill(unittest.TestCase):
                 [sys.executable, str(MEASURE_PY), 'compare', str(before_path), str(after_path)],
                 capture_output=True, text=True, check=True,
             )
+            self.assertRegex(proc.stdout, r'WARNING: .*X11.*Wayland')
             self.assertIn('| Preset | Path |', proc.stdout)
             self.assertIn('0.1% Low FPS', proc.stdout)
             self.assertIn('1% Low FPS', proc.stdout)

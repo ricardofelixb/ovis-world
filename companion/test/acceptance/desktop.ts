@@ -18,16 +18,29 @@ export async function desktop(mode: string, url: string | null, timeout: number,
       const data = process.env.XDG_DATA_HOME || `${process.env.HOME}/.local/share`;
       await symlink(`${data}/ovis-world/local-stt`, `${dir}/ovis-world/local-stt`);
     }
-    const display = ["bench", "soak", "scratch"].includes(mode) || env.SYNTHETIC_SHOTS ? ["--display-driver", "x11", "--position", "5000,5000", "--resolution", "2x2", "--disable-vsync"] : ["--headless"];
+    const childEnv = { ...process.env, ...env };
+    const godot = [`${root}/tools/godot.sh`];
+    const display: string[] = [];
+    if (["bench", "soak", "scratch"].includes(mode) || env.SYNTHETIC_SHOTS) {
+      if (process.platform === "linux") {
+        const driver = childEnv.OVIS_DISPLAY_DRIVER || (childEnv.WAYLAND_DISPLAY ? "wayland" : "x11");
+        display.push("--display-driver", driver);
+        if (driver === "x11") display.push("--position", "5000,5000");
+        if (driver === "wayland") godot.unshift(`${root}/tools/headless-wayland.sh`);
+      }
+      display.push("--resolution", "2x2", "--disable-vsync");
+    } else {
+      display.push("--headless");
+    }
     const script = ["observe", "soak"].includes(mode) ? "desktop" : ["bench", "scratch"].includes(mode) ? mode : "scenario";
-    const proc = Bun.spawn([`${root}/tools/godot.sh`, "--path", `${root}/game`, ...display, "--audio-driver", "Dummy",
+    const proc = Bun.spawn([...godot, "--path", `${root}/game`, ...display, "--audio-driver", "Dummy",
       "--script", `res://tests/acceptance/${script}.gd`, "--", mode, ...args], {
-      env: { ...process.env, ...env, TMPDIR: dir, XDG_DATA_HOME: dir, XDG_CACHE_HOME: dir,
+      env: { ...childEnv, TMPDIR: dir, XDG_DATA_HOME: dir, XDG_CACHE_HOME: dir,
         ...(url && { XDG_CONFIG_HOME: dir }), STOP_FILE: `${dir}/stop` }, stdout: "pipe", stderr: "pipe",
     });
     const timer = setTimeout(() => proc.kill(), timeout);
     const errors = Bun.write(`${dir}/stderr`, new Response(proc.stderr));
-    let child = 0, complete = false;
+    let game = proc.pid, child = 0, complete = false;
     const log = Bun.file(`${dir}/stdout`).writer();
     try {
       let pending = "";
@@ -37,9 +50,16 @@ export async function desktop(mode: string, url: string | null, timeout: number,
         const lines = pending.split("\n");
         pending = lines.pop()!;
         for (const text of lines) {
-          if (text.startsWith("CHILD ")) child = Number(text.slice(6));
+          if (text.startsWith("CHILD ")) {
+            child = Number(text.slice(6));
+            // The wrapper owns proc.pid. Soak needs the companion's parent for Godot RSS.
+            if (mode === "soak" && process.platform === "linux") {
+              const status = await Bun.file(`/proc/${child}/status`).text();
+              game = Number(/^PPid:\s+(\d+)/m.exec(status)![1]);
+            }
+          }
           if (text === "CLOSING") complete = true;
-          line(text, proc.pid, child, dir);
+          line(text, game, child, dir);
         }
       }
     } finally {
