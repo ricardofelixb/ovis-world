@@ -121,9 +121,11 @@ func _hide_sentence() -> void:
 	_shown = -1
 
 
-func interrupt() -> void:
-	# Rotate the receipt once per interrupted turn so queued packets cannot
-	# restart speech. Ordinary input still goes straight to the terminal.
+func interrupt(explicit := false) -> void:
+	# A follow-up during work still belongs to this turn. Once done, rotate
+	# even before playback starts so queued packets cannot restart speech.
+	if not explicit and _attention == "working" and not visible:
+		return
 	if not _receipt.is_empty() and _can_interrupt:
 		_listen()
 

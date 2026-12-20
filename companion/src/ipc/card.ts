@@ -164,7 +164,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         if (clips.has(msg.clip_id)) return;
         clips.add(msg.clip_id);
         if (!paste && !take && valid(msg)) {
-          speech.interrupt();
+          speech.input();
           paste = { type: msg.type, agent_key: msg.agent_key, input_id: msg.input_id, clip_id: msg.clip_id };
         }
         return;
@@ -205,7 +205,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         cancel();
         const next: Take = { type: msg.type, clip_id, agent_key, input_id, processing: false };
         if (!paste && valid(next)) {
-          speech.interrupt();
+          speech.input();
           take = next;
         }
         return;
@@ -231,7 +231,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
       case "terminal.key":
         // A racing Enter must neither submit the insertion nor queue behind it.
         if (take || paste) return;
-        if (terminal.inputId(msg.agent_key) === msg.input_id) speech.interrupt();
+        if (terminal.inputId(msg.agent_key) === msg.input_id) speech.input();
         break;
     }
     terminal.action(msg);

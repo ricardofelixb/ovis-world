@@ -92,6 +92,10 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     active = undefined;
     checkpoint = undefined;
   }
+  function input() {
+    // While seated and working, active owns the baseline read, not playback.
+    if (seat?.standing || seat?.agent.attention !== "working") interrupt();
+  }
   function stop(channel: "reply" | "preview" | "all" = "all") {
     if (channel !== "reply") {
       sample?.abort();
@@ -249,5 +253,5 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       return seat === armed;
     };
   }
-  return { stop, interrupt, listen, sync, talk, unavailable };
+  return { stop, interrupt, input, listen, sync, talk, unavailable };
 }

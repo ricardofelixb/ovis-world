@@ -861,7 +861,7 @@ func _handle(event: InputEvent) -> bool:
 			if terminal.screen.visible:
 				return true
 	if walk.seated and back:
-		caption.interrupt()
+		caption.interrupt(true)
 	if walk.seated and terminal.handle(event):
 		return true
 	if event is InputEventKey and _roaming() and not _fade.visible:
