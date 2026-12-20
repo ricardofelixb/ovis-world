@@ -769,12 +769,16 @@ func _notification(what: int) -> void:
 
 
 func _sync_speech_icon() -> void:
-	feedback.speech_icon.visible = _session.speech_supported() and _prefs.enabled("speak_replies") \
-		and _prefs.number("voice") > 0 and _prefs.number("master") > 0
+	feedback.sync_speech(_session.speech_supported())
 
 
 func _input(event: InputEvent) -> void:
-	if not _session.has_input_focus or _session.speech_shortcut(event):
+	if not _session.has_input_focus:
+		get_viewport().set_input_as_handled()
+		return
+	if _session.speech_shortcut(event):
+		if event.is_pressed() and not event.is_echo():
+			feedback.sync_speech(true, true)
 		get_viewport().set_input_as_handled()
 		return
 	if _card.visible or hire.visible or dismiss.visible:

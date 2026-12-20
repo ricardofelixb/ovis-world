@@ -14,6 +14,7 @@ var _hover := AudioStreamPlayer.new()
 var _click := AudioStreamPlayer.new()
 var _caption := Label.new()
 var speech_icon := Label.new()
+var _speech_fade: Tween
 var _reticle := preload("gaze_prompt.gd").new()
 var _hide := Timer.new()
 var _prefs: Comfort
@@ -40,9 +41,13 @@ func setup(prefs: Comfort) -> void:
 	add_child(layer)
 	layer.add_child(_reticle)
 	layer.add_child(_caption)
-	layer.add_child(speech_icon)
+	var hud := CanvasLayer.new()
+	hud.layer = 3 # Above the fullscreen terminal.
+	add_child(hud)
+	hud.add_child(speech_icon)
 	speech_icon.hide()
-	speech_icon.text = "🔊"
+	speech_icon.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	speech_icon.add_theme_constant_override("outline_size", 5)
 	speech_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	speech_icon.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
 	speech_icon.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -59,6 +64,27 @@ func setup(prefs: Comfort) -> void:
 	add_child(_hide)
 	_hide.one_shot = true
 	_hide.timeout.connect(_caption.hide)
+
+
+func sync_speech(supported: bool, notify := false) -> void:
+	var enabled := _prefs.enabled("speak_replies")
+	if _speech_fade:
+		if supported and not notify:
+			return
+		_speech_fade.kill()
+		_speech_fade = null
+	speech_icon.modulate.a = 1.0
+	speech_icon.text = "🔊"
+	speech_icon.visible = supported and enabled and _prefs.number("voice") > 0 and _prefs.number("master") > 0
+	if supported and notify:
+		speech_icon.text = "🔊 Spoken replies on" if enabled else "🔇 Spoken replies off"
+		speech_icon.show()
+		_speech_fade = create_tween()
+		_speech_fade.tween_interval(2.0)
+		_speech_fade.tween_property(speech_icon, "modulate:a", 0.0, 0.2)
+		_speech_fade.tween_callback(func() -> void:
+			_speech_fade = null
+			sync_speech(true))
 
 
 # Reserve the whole stack so the prompt never jumps as captions come and go.

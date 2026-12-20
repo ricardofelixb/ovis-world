@@ -90,9 +90,17 @@ for (const problem of ["upload", "path", "terminal-insert"]) test(`image paste r
   expect(h.writes()).toBeEmpty();
 });
 
+const visibleAnswers: Record<string, string> = {
+  "unbound-visible-slash": "Use Ctrl+Shift+S to toggle spoken replies on/off.",
+  "unbound-visible-list": "Here’s what you’ll see:\n\n• 🔊 Spoken replies on\n• 🔇 Spoken replies off",
+  "unbound-visible-short": "✅",
+  "unbound-visible-long": "Password: synthetic\n\nYour PIN is 1234. Your passcode is 4321.\nYour verification code is 123 456. Your one-time login code is 1234.\n\n"
+    + "Working with [links](https://example.org) and /paths\n```\n    x = 42\n```\n" + "a".repeat(70_000),
+};
+
 for (const scenario of [
-  "unbound-visible", "unbound-visible-400", "unbound-visible-1200", "unbound-visible-pin", "unbound-visible-passcode",
-  "unbound-visible-verification", "unbound-visible-one-time-login", "speech-interrupt", "speech-interrupt-pending",
+  "unbound-visible", "unbound-visible-400", "unbound-visible-1200", ...Object.keys(visibleAnswers),
+  "speech-interrupt", "speech-interrupt-pending",
   "upstream-no-speech", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch", "helper",
 ]) {
   test(`${scenario}: authenticated native input and terminal-bound voice`, async () => {
@@ -102,9 +110,10 @@ for (const scenario of [
     const activity = scenario === "unbound-visible-1200" ? "    ▸ 9 tool calls · Viewed image\n\n" : "";
     const divider = activity ? "▸ Worked for 2s\n\n" : "";
     let visible = `› Sky?\n\n${activity}• Working (1s • esc to interrupt)\n\n›\n\n  GPT-5 high`;
+    let recovery = scenario === "unbound-visible-list";
     const unbound = { pane: "p1", conversation: "" };
     const visibleOnly = scenario.startsWith("unbound-visible");
-    const requests: unknown[] = [];
+    const requests: { voice: string; text: string }[] = [];
     const fake = await startFakeOvis(visibleOnly ? { runtime: "hc", steps: [
       { at_ms: 0, roster: [{ ...unbound, status: "idle" }] },
       { at_ms: 1, roster: [{ ...unbound, status: "working" }] },
@@ -117,10 +126,10 @@ for (const scenario of [
       speech: scenario !== "upstream-no-speech",
       manualReceipt: scenario === "send-errors" || scenario === "speech-interrupt-pending",
       visible: () => visible,
-      conversation: () => visibleOnly ? { source: "scrollback", unavailable: "not_found", turns: [] }
+      conversation: () => visibleOnly ? { source: "scrollback", unavailable: "not_found", turns: [], recovery: recovery ? "waiting" : undefined }
         : { source: "codex-transcript", history_id: "orbit", turns },
       async speak(request) {
-        requests.push(await request.json());
+        requests.push(await request.json() as { voice: string; text: string });
         if (visibleOnly) return speech();
         const bytes = await speech().bytes();
         return new Response(new ReadableStream({
@@ -233,20 +242,19 @@ for (const scenario of [
         fake.advance(1);
         await until(() => row?.attention === "working");
         await Bun.sleep(80);
-        const secret = scenario === "unbound-visible-pin" ? "Your PIN is 1234." :
-          scenario === "unbound-visible-passcode" ? "Your passcode is 4321." :
-          scenario === "unbound-visible-verification" ? "Your verification code is 123 456." :
-          scenario === "unbound-visible-one-time-login" ? "Your one-time login code is 1234." : "";
+        recovery = false;
+        const answer = visibleAnswers[scenario];
         const delayMs = scenario === "unbound-visible-1200" ? 1200 : scenario === "unbound-visible-400" ? 400 : 150;
         // Exercise both a lingering commentary line and a final that is the first prose to appear.
-        const provisional = secret ? `• Blue. ${secret}\n\n` : delayMs === 1200 ? "" : "• Checking the sky.\n\n";
-        visible = `› Sky?\n\n${activity}${divider}${provisional}›\n\n  GPT-5 high`;
+        const provisional = answer ? `• ${answer.replaceAll("\n", "\n  ")}\n\n` : delayMs === 1200 ? "" : "• Checking the sky.\n\n";
+        visible = `› Sky?\n\n${activity}${divider}${provisional}› unsent draft\n\n  GPT-5 high`;
         fake.advance(1);
         await until(() => row?.attention === "done");
-        if (secret) {
-          // Never synthesize even the harmless first sentence of an unsafe answer.
-          await Bun.sleep(2700);
-          expect(requests).toBeEmpty();
+        if (answer) {
+          await waitFor("speech.chunk", 3500);
+          await until(() => messages.some(m => m.type === "voice.reply.text" && m.final && !m.more));
+          expect(requests.map(r => r.text).join("") === answer).toBeTrue();
+          expect(requests.every(r => r.voice === "anna" && r.text.length <= 1000)).toBeTrue();
         } else {
           await Bun.sleep(delayMs);
           expect(requests).toBeEmpty();
@@ -254,7 +262,7 @@ for (const scenario of [
           expect(await waitFor("voice.reply.text", 3000)).toMatchObject({ agent_key, confirm_id: "seat", text: "Blue." });
           await waitFor("speech.chunk");
           await until(() => requests.length === 2);
-          expect(requests).toEqual([{ voice: "anna", text: "Blue." }, { voice: "anna", text: "Clear today." }]);
+          expect(requests).toEqual([{ voice: "anna", text: "Blue." }, { voice: "anna", text: "\n\nClear today." }]);
         }
       } else if (scenario === "prompt-card") {
         await until(() => !!row?.pendingPrompt);

@@ -58,7 +58,9 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | Dictate | Hold Ctrl+Shift+Space, release, then press Enter yourself |
 | Back out | Escape |
 
-When your Ovis host offers speech, the agent at your desk can read a new final reply aloud. Press **Ctrl+Shift+S** or use **Settings → Voices** to toggle spoken replies. The speaker icon shows when they're on. Typing, pressing Esc, or leaving the desk stops the reply and restores your view. If Codex has no transcript, the game waits a couple of seconds to confirm the visible reply.
+When your Ovis host offers speech, the agent at your desk can read a new final reply aloud. Press **Ctrl+Shift+S** or use **Settings → Voices** to toggle spoken replies. The shortcut briefly shows “Spoken replies on” or “Spoken replies off”. The speaker icon stays visible while speech is enabled and audible. Typing, pressing Esc, or leaving the desk stops the reply and restores your view. If Codex has no transcript, the game waits a couple of seconds to confirm the visible reply.
+
+**Privacy:** Enabling spoken replies sends the full, unfiltered final answer to the connected Ovis host for speech. It can read private text aloud, even when the desk preview hides it.
 
 Open **Voices** to see your favorites, or expand **Other voices** to find the rest. Use **Play** to hear any voice at your saved volume, even with spoken replies off. Heart the voices you want agents to use. Each agent gets a voice from your favorites and keeps it when its identity is known. Hosts without speech don't show these controls; dictation is separate.
 

@@ -42,4 +42,6 @@ Ctrl+Shift+Space binds a recording to the current grant. World drops keys during
 
 Before inserting, the companion rechecks drive access, machine, pane, terminal, foreground coding agent, session identity, any supplied target binding, pending prompts and held input. HC need not supply a chat ID when terminal identity is verifiable. The host checks the attachment, readiness and password prompts at write time. **Same-PTY race:** Ovis doesn't accept an expected conversation or foreground program on `insert`. A different prompt, program or shell can take over that PTY between the last check and the write. Don't dictate sensitive text. Check the prompt before pressing Enter.
 
-Spoken replies require accepted literal input, a pre-Enter transcript baseline and the exact next user turn in the same history. Edits, missing evidence, other turns or a switch can leave the reply silent. World ignores unbound pane text. It never delays typing to wait for attribution.
+With spoken replies enabled, World checks for a new final answer when the seated agent stops working. It verifies the desk and session, not what you typed. If Codex has no transcript, World checks the visible answer above the composer again after the screen settles. Only text still visible on that screen is available in this mode.
+
+World sends the full answer to the connected host’s speech service in chunks of up to 1,000 characters. It does not apply the desk preview’s privacy filters. Private text can be read aloud. Press Ctrl+Shift+S to turn speech off.

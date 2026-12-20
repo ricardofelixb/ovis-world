@@ -63,7 +63,7 @@ async function speak(host: OvisTransport, signal: AbortSignal, voice: SpeechVoic
 }
 
 function nextSentence(rest: string) {
-  const boundary = /[.!?。！？]+[”'"’]*(?=\s|$)|\n/u.exec(rest);
+  const boundary = /[.!?。！？]+[”'"’]*(?=\s|$)/u.exec(rest.slice(0, SPEECH_MAX_CHARS + 1));
   const end = boundary ? boundary.index + boundary[0].length : rest.length;
   if (end > SPEECH_MAX_CHARS) {
     const highSurrogate = /[\uD800-\uDBFF]/.test(rest[SPEECH_MAX_CHARS - 1]!);
@@ -79,8 +79,9 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
   const supported = () => !world().needsSnapshot && Object.values(world().machines).some(m => m.speech && m.freshness === "live");
   let active: AbortController | undefined;
   let sample: AbortController | undefined;
-  let seat: { request: Extract<Request, { type: "speech.listen" }>; agent: AgentRecord } | undefined;
-  let checkpoint: ReturnType<typeof verifiedPreview> | undefined;
+  let seat: { request: Extract<Request, { type: "speech.listen" }>; agent: AgentRecord; spoken?: string } | undefined;
+  type Read = Awaited<ReturnType<typeof verifiedPreview>>;
+  let checkpoint: Read;
   function interrupt() {
     active?.abort();
     active = undefined;
@@ -103,9 +104,8 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
   }
   async function play(request: Request, rest: string, signal: AbortSignal) {
     while (rest && !signal.aborted) {
-      const part = nextSentence(rest);
-      rest = rest.slice(part.length).trimStart();
-      const text = part.trim();
+      const text = nextSentence(rest);
+      rest = rest.slice(text.length);
       const frame = { confirm_id: request.confirm_id, sentence_id: ++nextId,
         ...request.type === "speech.listen" ? { type: "voice.reply.text", agent_key: request.agent_key, text, more: !!rest }
           : { type: "speech.preview.audio" } };
@@ -122,37 +122,29 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     }
   }
   const read = (agent: AgentRecord, signal: AbortSignal) => verifiedPreview(client, world, agent,
-    AbortSignal.any([signal, AbortSignal.timeout(1800)]));
-  async function complete(request: Request, before: ReturnType<typeof read>, signal: AbortSignal) {
-    const base = await before;
-    if (!base || signal.aborted || (!base.preview && (base.visible || !base.empty))) return;
-    // Done can arrive well before Codex replaces a commentary line. Let the
-    // viewport settle through the completion window, then allow two rechecks
-    // so a late repaint can still be confirmed rather than guessed at.
-    const waits = base.visible ? [2000, 250, 250] : [0, 100, 250, 500, 1000];
-    let visibleCandidate: string | undefined;
-    for (const wait of waits) {
-      const previousCandidate = visibleCandidate;
-      visibleCandidate = undefined;
+    AbortSignal.any([signal, AbortSignal.timeout(5000)]), "speech");
+  async function complete(base: Read, signal: AbortSignal) {
+    // Done can precede the final repaint. Confirm the same visible answer
+    // twice, with at least one read after the commentary has had time to clear.
+    const settle = performance.now() + 2000;
+    let visible = base?.visible;
+    let candidate: string | undefined;
+    for (const backoff of [0, 100, 250, 500, 1000, 1500]) {
+      const wait = visible ? Math.max(250, settle - performance.now()) : backoff;
       if (wait) await delay(wait, undefined, { signal }).catch(() => {});
       if (signal.aborted || !seat) return;
       const result = await read(seat.agent, signal);
-      if (!result || signal.aborted) continue;
-      if (base.visible !== result.visible || base.conversation !== result.conversation) return;
-      const answer = result.preview;
-      if (!answer?.speech) continue;
-      // The working snapshot either names the pending question, or still
-      // shows the previous exchange. Never read that earlier answer aloud.
-      if (base.visible && (result.revision <= base.revision || answer.candidate === base.preview?.candidate)) continue;
-      const prior = base.preview;
-      if (prior?.answered) {
-        if (answer.previous !== prior.prompt || answer.prompt === prior.prompt) continue;
-      } else if (prior ? answer.prompt !== prior.prompt : answer.previous) continue;
-      if (base.visible) {
-        visibleCandidate = answer.candidate;
-        if (visibleCandidate !== previousCandidate) continue;
-      }
-      return play(request, answer.speech, signal);
+      if (signal.aborted) return;
+      if (!result) continue;
+      if (base?.conversation && result.conversation !== base.conversation) return;
+      visible = result.visible;
+      const answer = result.answer;
+      const previous = candidate;
+      candidate = answer?.id;
+      if (!answer || answer.id === base?.answer?.id || answer.id === seat.spoken) continue;
+      if (visible && answer.id !== previous) continue;
+      seat.spoken = answer.id;
+      return play(seat.request, answer.text, signal);
     }
   }
   function sync(agent?: AgentRecord, grant?: string) {
@@ -166,11 +158,12 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     if (agent.pendingPrompt || !["working", "idle", "done"].includes(agent.attention)) return interrupt();
     if (sample) return;
     if (prior.attention !== "working" && agent.attention === "working") {
-      checkpoint = read(agent, start());
-    } else if (prior.attention === "working" && agent.attention !== "working" && checkpoint && active) {
-      const before = checkpoint;
-      checkpoint = undefined;
-      void complete(request, before, AbortSignal.any([owner, active.signal]));
+      // An early snapshot can identify a stale tail, but the agent often
+      // changes during that read. Never wait for it to start completion.
+      const signal = start();
+      void read(agent, signal).then(result => { if (!signal.aborted) checkpoint = result; });
+    } else if (prior.attention === "working" && agent.attention !== "working" && active) {
+      void complete(checkpoint, start());
     }
   }
   function listen(request: Request, agent?: AgentRecord, grant?: string) {
