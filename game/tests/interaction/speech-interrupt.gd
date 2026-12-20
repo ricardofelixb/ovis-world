@@ -11,6 +11,10 @@ class Peer extends "res://core/link/link.gd":
 	func send(frame: Dictionary) -> void:
 		frames.append(frame)
 
+	func clip(id: int, wav: PackedByteArray) -> void:
+		assert(wav.size() > 44)
+		received.emit({"type":"voice.end", "clip_id":id, "error":""})
+
 var peer := Peer.new()
 var controls := Desktop.new()
 var capture := AudioEffectCapture.new()
@@ -64,6 +68,10 @@ func _run() -> void:
 		await process_frame
 	for tick in 240:
 		controls.advance(1.0 / 60)
+	capture.buffer_length = 4
+	var bus := AudioServer.get_bus_index("Voice")
+	AudioServer.add_bus_effect(bus, capture)
+	await _roaming_mix(session)
 	_key(KEY_TAB)
 	_key(KEY_TAB)
 	_key(KEY_ENTER)
@@ -80,9 +88,6 @@ func _run() -> void:
 	assert(peer.frames.any(func(f: Dictionary) -> bool: return f.type == "terminal.begin"))
 	peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":true, "input_id":"grant", "message":""})
 	var receipt: String = peer.frames.filter(func(f: Dictionary) -> bool: return f.type == "speech.listen")[-1].confirm_id
-	capture.buffer_length = 4
-	var bus := AudioServer.get_bus_index("Voice")
-	AudioServer.add_bus_effect(bus, capture)
 	await create_timer(0.16).timeout
 	if not shots.is_empty():
 		await create_timer(3.2).timeout
@@ -105,13 +110,7 @@ func _run() -> void:
 		var frame := {"type":"voice.reply.text", "agent_key":"a", "confirm_id":receipt,
 			"sentence_id":12, "text":"Orion is rising just above the eastern horizon.", "final":false}
 		peer.received.emit(frame)
-		var packet := PackedByteArray()
-		packet.resize(16 + 96000)
-		packet.encode_u32(0, 1)
-		packet.encode_u32(4, 12)
-		packet.encode_u32(12, 2)
-		for i in 48000:
-			packet.encode_s16(16 + 2 * i, roundi(sin(i * TAU * 660 / 24000) * 5600))
+		var packet := _tone(12, 2)
 		peer.pcm.emit(packet)
 		frame.final = true
 		peer.received.emit(frame)
@@ -176,6 +175,9 @@ func _run() -> void:
 			_key(KEY_ESCAPE)
 			assert(controls.walk.seated and not controls.terminal.screen.visible)
 		var mix := capture.get_buffer(capture.get_frames_available())
+		if key == KEY_ESCAPE:
+			var seated := _rms("seated", mix.slice(0, cutoff))
+			assert(seated.y > 1.08 * seated.x, "Alba sits to the right of the guest")
 		var last := -1
 		var gap := 0
 		for i in mix.size():
@@ -203,6 +205,104 @@ func _run() -> void:
 	for label in images:
 		assert(images[label].save_png(shots.path_join(label + ".png")) == OK)
 	quit()
+
+
+func _tone(id: int, seconds: int) -> PackedByteArray:
+	var packet := PackedByteArray()
+	packet.resize(16 + 48000 * seconds)
+	packet.encode_u32(0, 1)
+	packet.encode_u32(4, id)
+	packet.encode_u32(12, 2)
+	for i in 24000 * seconds:
+		packet.encode_s16(16 + 2 * i, roundi(sin(i * TAU * 660 / 24000) * 5600))
+	return packet
+
+
+func _rms(label: String, mix: PackedVector2Array) -> Vector2:
+	assert(not mix.is_empty())
+	var power := Vector2.ZERO
+	for sample in mix:
+		power += sample * sample
+	power /= mix.size()
+	var rms := Vector2(sqrt(power.x), sqrt(power.y))
+	print("Voice RMS ", label, " L/R=", rms)
+	return rms
+
+
+func _levels(label: String) -> Vector2:
+	# Allow for the pan ramp and a full 4096-frame Dummy mixer burst.
+	await create_timer(0.22).timeout
+	capture.clear_buffer()
+	await create_timer(0.20).timeout
+	return _rms(label, capture.get_buffer(capture.get_frames_available()))
+
+
+func _take(key: String) -> Dictionary:
+	var target := controls._people[key]
+	loader.user.position = target.approach
+	controls.walk.eye.look_at(target.bounds.get_center())
+	_key(KEY_V)
+	var begin := peer.frames[-1]
+	assert(begin.type == "talk.begin" and begin.agent_key == key)
+	var input := PackedVector2Array()
+	input.resize(4000)
+	controls.gaze_voice.mic.feed(input, 16000)
+	controls.walk.eye.rotation = Vector3.ZERO
+	_key(KEY_V)
+	var frame := {"type":"voice.reply.text", "agent_key":key, "confirm_id":"talk-%d" % begin.clip_id,
+		"sentence_id":11, "text":"Testing the stereo mix.", "final":false}
+	peer.received.emit(frame)
+	peer.pcm.emit(_tone(11, 4))
+	frame.final = true
+	peer.received.emit(frame)
+	return frame
+
+
+func _roaming_mix(session: SessionState) -> void:
+	var eye := controls.walk.eye
+	var start := loader.user.transform
+	var head := eye.transform
+	var agents := session.mirror.agents
+	var lead: Dictionary = agents.a
+	lead.previewStamp = "test"
+	lead.capabilities.dictate = true
+	agents.h = lead.merged({"key":"h", "parentKey":"a", "helper":true, "terminalId":"helper", "paneId":"h"}, true)
+	session.mirror.changed.emit()
+	controls.gaze_voice.mic.stream = null
+	_take("a")
+	var seat := controls._people.a.desk.get_node("seat_mascot") as Node3D
+	eye.global_position = seat.global_position + Vector3(1.2, 0.4, 0.9)
+	var left := await _levels("roaming left")
+	eye.rotate_y(PI)
+	var right := await _levels("turned")
+	eye.global_position += Vector3.LEFT * 2.4
+	var moved := await _levels("walked past")
+	eye.global_position += Vector3.FORWARD * 13
+	var far := await _levels("distant")
+	assert(left.x > 1.4 * left.y and right.y > 1.4 * right.x and moved.x > 1.4 * moved.y)
+	assert(left.length() > 0.1 and far.length() > left.length() * 0.4 and far.length() < left.length() * 0.85)
+	_key(KEY_ESCAPE)
+	assert(peer.frames[-1].type == "voice.cancel")
+	eye.transform = head
+	var reply := _take("h")
+	var mini := loader.binder.stations[1].team.targets()["h"]
+	var helper := await _levels("helper")
+	mini.position.x += 2
+	var shifted := await _levels("helper moved")
+	assert(helper.x > 1.25 * helper.y and shifted.y > 1.25 * shifted.x)
+	# The helper key and stamp survive replacement of its parent.
+	agents.a.target.binding = "replacement"
+	session.mirror.changed.emit()
+	assert(peer.frames[-1].type == "voice.cancel")
+	reply.final = false
+	peer.received.emit(reply)
+	peer.pcm.emit(_tone(11, 1))
+	var stopped := await _levels("replaced")
+	assert(stopped.length() < 0.0001 and controls.gaze_voice.speaker.queue.is_empty())
+	agents.erase("h")
+	session.mirror.changed.emit()
+	loader.user.transform = start
+	eye.transform = head
 
 
 func _between_sentences(session: SessionState, receipt: String) -> void:
