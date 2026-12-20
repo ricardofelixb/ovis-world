@@ -2,6 +2,7 @@ extends RefCounted
 
 const Cast = preload("res://characters/cast/cast.gd")
 const Board = preload("operations_board.gd")
+const Habits = preload("desk_habits.gd")
 const Pendant = preload("res://worlds/meridian/pendant.gd")
 const SHEEP := "res://characters/sheep/animated_sheep.tscn"
 const WARM := Color("ffdeb9")
@@ -30,6 +31,11 @@ var _animate := false
 var _burst := 0.0
 var _remaining := 0.0
 var _celebrated := {}
+var _habits := Habits.new()
+var _worked_s := 0.0
+var _was_working := false
+var _inactive := true
+var _reduced := false
 
 
 func mount(desk: Node3D, pendant: Pendant = null) -> void:
@@ -50,7 +56,12 @@ func mount(desk: Node3D, pendant: Pendant = null) -> void:
 	_vapour.position.y = 0.11
 	_vapour.gravity = Vector3(0.04, 0.3, 0)
 	_vapour.emitting = false
-	desk.get_node("mug").add_child(_vapour)
+	var mug := desk.get_node("mug") as Node3D
+	if not mug.has_meta(&"coaster"):
+		mug.set_meta(&"coaster", mug.transform)
+	for node in mug.find_children("*", "MeshInstance3D", true, false):
+		(node as MeshInstance3D).layers = 2
+	mug.add_child(_vapour)
 	_spill.position.z = 0.14
 	_spill.omni_range = 0.95
 	_spill.visible = false
@@ -74,6 +85,23 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	else:
 		pose = StringName(status)
 	var replaced: bool = agent.get("key") != _last.get("key")
+	_inactive = inactive or agent.is_empty()
+	_reduced = reduced
+	if replaced:
+		_habits.configure(str(agent.get("key", "")))
+		_worked_s = 0.0
+		_was_working = false
+		_restore_mug()
+	elif _was_working and not steam and not _inactive and not raised and pose in [&"idle", &"done-unseen"]:
+		_habits.note_finish(_worked_s)
+		_worked_s = 0.0
+	_was_working = steam
+	if _inactive or raised or reduced:
+		_habits.cancel()
+		_restore_mug()
+	elif _habits.active != &"" and _habits.weight_for(_habits.active, _habit_state(), 12.0, false) <= 0.0:
+		_habits.cancel()
+		_restore_mug()
 	_animate = steam and not reduced
 	if not _animate or replaced:
 		_burst = 0.0
@@ -167,6 +195,8 @@ func _mascot(agent: Dictionary, inactive: bool, reduced: bool) -> void:
 	if species not in Cast.EYE_DEPTH:
 		species = &"sheep"
 	if _species != species:
+		_habits.cancel()
+		_restore_mug()
 		_species = species
 		if actor:
 			actor.free()
@@ -176,18 +206,23 @@ func _mascot(agent: Dictionary, inactive: bool, reduced: bool) -> void:
 			return
 		actor = (load(path) as PackedScene).instantiate() as Node3D
 		if actor is Cast:
-			(actor as Cast).set_species(species)
+			var cast_actor := actor as Cast
+			cast_actor.set_species(species)
+			cast_actor.species_changed.connect(_on_species_changed)
 		else:
 			_input = actor.get("input")
 		_desk.get_node("seat_mascot").add_child(actor)
 	if actor is Cast:
-		(actor as Cast).set_reduced_motion(reduced or inactive)
+		var cast := actor as Cast
+		cast.set_reduced_motion(reduced or inactive)
 		var mood := StringName(str(agent.get("mood", "content")))
 		if inactive or pose == &"idle":
 			mood = &"content"
 		elif steam:
 			mood = &"stab"
-		(actor as Cast).set_mood(mood)
+		cast.set_mood(mood)
+		if _habits.active == &"":
+			cast.set_habit(&"", 0.0, 0.0)
 	elif _input:
 		_input.set("state", pose)
 	if actor and actor.get_meta(&"dim", false) != inactive:
@@ -212,9 +247,63 @@ func output(value: float, color: Color) -> void:
 		_pose_hands()
 
 
+func trigger_habit(habit: StringName, look_side := 1) -> void:
+	if _inactive or _reduced or raised or not (actor is Cast):
+		return
+	_habits.force_habit(habit, look_side)
+	(actor as Cast).set_habit(_habits.active, _habits.elapsed, _habits.duration, _habits.side)
+
+
+func _on_species_changed(species: StringName) -> void:
+	_species = species
+	_habits.cancel()
+	_restore_mug()
+
+
+func _restore_mug() -> void:
+	if not is_instance_valid(_desk) or not _desk.has_node("mug"):
+		return
+	var mug := _desk.get_node("mug") as Node3D
+	if mug.has_meta(&"coaster"):
+		var home: Transform3D = mug.get_meta(&"coaster")
+		if not mug.transform.is_equal_approx(home):
+			mug.transform = home
+
+
+static func _system_hour() -> float:
+	var local := Time.get_time_dict_from_system()
+	var seconds: float = local.hour * 3600 + local.minute * 60 + local.second
+	return seconds / 3600.0
+
+
+func _habit_state() -> StringName:
+	if steam:
+		return &"working"
+	if pose == &"idle":
+		return &"idle"
+	if pose == &"done-unseen" and actor is Cast and not (actor as Cast).is_celebrating():
+		return &"idle"
+	return pose
+
+
 # Local acting only. Neither a watch nor output is needed to read and type.
-func advance(delta: float) -> void:
+func advance(delta: float, hour := -1.0) -> void:
+	if _animate:
+		_worked_s += delta
+	if actor is Cast and not _inactive and not _reduced:
+		var cast := actor as Cast
+		var clock_hour := hour if hour >= 0.0 else _system_hour()
+		# Start working sips only between local typing bursts; measured output
+		# still interrupts any active habit immediately.
+		var defer_start := steam and _burst > 0.0
+		_habits.advance(delta, _habit_state(), clock_hour, cast.is_speaking(), intensity > 0.0, defer_start)
+		cast.set_habit(_habits.active, _habits.elapsed, _habits.duration, _habits.side)
 	if not _animate:
+		return
+	if _habits.active != &"" and intensity <= 0.0:
+		if _burst > 0.0:
+			_burst = 0.0
+			_pose_hands()
 		return
 	_remaining -= delta
 	if _remaining <= 0:

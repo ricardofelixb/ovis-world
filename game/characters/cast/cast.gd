@@ -1,11 +1,16 @@
 extends Node3D
 
+signal species_changed(species: StringName)
+
 const Sculpt = preload("sculpt.gd")
 const EYE_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .173, &"penguin": .192, &"arch": .177, &"herald": .164, &"pi": .195}
 const JAW_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .181, &"penguin": .19, &"arch": .177, &"herald": .174, &"pi": .188}
 const SEAT_EYES = Vector3(0, .50, 0)
 const FOCUS_EYES := .62
 const FOCUS_SMILE := .60
+const CIGAR_ORIGIN := Vector3(-0.045, 0.018, 0.008)
+const CIGAR_ROT := Vector3(-0.14, 0.55, 0.0)
+const CIGAR_MOUTHPIECE_Z := -0.057
 var _species := &"bot"
 var _mood := &"content"
 var _reduced := false
@@ -19,12 +24,24 @@ var _reading := Vector2(.36, 0) # Down at the keys when staged without a desk.
 var _look := Vector2.ZERO
 var _parts: Dictionary[String, MeshInstance3D] = {}
 var _head: MeshInstance3D
+var _habit: StringName = &""
+var _habit_time := 0.0
+var _habit_duration := 0.0
+var _habit_side := 1
+var _mug: Node3D
+var _handle: Node3D
+var _coaster := Transform3D.IDENTITY
+var _cigar: Node3D
+var _ember: StandardMaterial3D
+var _smoke: CPUParticles3D
 
 func set_species(value: StringName) -> void:
 	if value in Sculpt.COLORS and value != _species:
+		_clear_habit()
 		_species = value
 		if is_node_ready():
 			_build()
+		species_changed.emit(_species)
 
 func set_mood(value: StringName) -> void:
 	if value not in [&"stab", &"angry", &"happy", &"content"]:
@@ -33,6 +50,8 @@ func set_mood(value: StringName) -> void:
 		_elapsed = 0
 		_mood = value
 		_typing = 0
+	if _mood == &"angry" or is_celebrating():
+		_clear_habit()
 	_refresh()
 
 func set_typing(intensity: float) -> void:
@@ -57,12 +76,37 @@ func mouth_position() -> Vector3:
 
 func set_speaking(amount: float) -> void:
 	_voice = clampf(amount, 0, 1)
+	if _voice > 0.035:
+		_clear_habit()
 	_refresh()
+
+func is_speaking() -> bool:
+	return _voice > 0.035
+
+func is_celebrating() -> bool:
+	return _mood == &"happy" and (_reduced or _elapsed < 1.35)
+
+func set_habit(habit: StringName, elapsed: float, duration: float, look_side := 1) -> void:
+	if _reduced or _voice > 0.035 or _mood == &"angry" or is_celebrating() or habit == &"":
+		_clear_habit()
+		return
+	if _habit != habit:
+		if _habit == &"coffee":
+			_restore_mug()
+		if _habit == &"cigar":
+			_clear_cigar()
+	_habit = habit
+	_habit_time = maxf(0.0, elapsed)
+	_habit_duration = maxf(0.01, duration)
+	_habit_side = -1 if look_side < 0 else 1
+	if _habit == &"cigar":
+		_ensure_cigar()
 
 func set_reduced_motion(enabled: bool) -> void:
 	_reduced = enabled
 	if enabled:
 		_typing = 0
+		_clear_habit()
 	set_process(not enabled)
 	_refresh()
 
@@ -72,12 +116,155 @@ func _ready() -> void:
 	if screen:
 		var line := to_local(screen.to_global(Vector3(.18, -.115, 0))) - SEAT_EYES
 		_reading = Vector2(atan2(-line.y, line.length()), atan2(line.x, line.z))
+	_bind_mug()
 	_time = randf_range(0, 10)
 	_blink = randf_range(1, 5)
 	set_process(not _reduced)
 	_build()
 
+func _exit_tree() -> void:
+	_clear_habit()
+
+func _bind_mug() -> void:
+	_mug = get_node_or_null("../../mug") as Node3D
+	if not _mug:
+		return
+	_handle = _mug.get_node_or_null("handle") as Node3D
+	if not _mug.has_meta(&"coaster"):
+		_mug.set_meta(&"coaster", _mug.transform)
+	_coaster = _mug.get_meta(&"coaster")
+	for node in _mug.find_children("*", "MeshInstance3D", true, false):
+		(node as MeshInstance3D).layers = 2
+
+func _restore_mug() -> void:
+	if is_instance_valid(_mug) and _mug.has_meta(&"coaster"):
+		var home: Transform3D = _mug.get_meta(&"coaster")
+		if not _mug.transform.is_equal_approx(home):
+			_mug.transform = home
+
+func _clear_habit() -> void:
+	if _habit == &"coffee":
+		_restore_mug()
+	elif _habit == &"cigar":
+		_clear_cigar()
+	_habit = &""
+	_habit_time = 0.0
+	_habit_duration = 0.0
+
+func _clear_cigar() -> void:
+	if is_instance_valid(_smoke):
+		_smoke.emitting = false
+	if is_instance_valid(_cigar):
+		_cigar.free()
+	_cigar = null
+	_ember = null
+	_smoke = null
+
+func _cigar_part(parent: Node3D, label: String, mesh: PrimitiveMesh, mat: StandardMaterial3D, pos: Vector3, rot_x := PI * 0.5) -> MeshInstance3D:
+	mesh.material = mat
+	var part := MeshInstance3D.new()
+	part.name = label
+	part.mesh = mesh
+	part.position = pos
+	part.rotation.x = rot_x
+	part.layers = 2
+	part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	parent.add_child(part)
+	return part
+
+func _ensure_cigar() -> void:
+	if is_instance_valid(_cigar) or not _parts.has("Hand1"):
+		return
+	var prop := Node3D.new()
+	prop.name = "Cigar"
+	prop.position = CIGAR_ORIGIN
+	prop.rotation = CIGAR_ROT
+	var body_mesh := CylinderMesh.new()
+	body_mesh.top_radius = 0.0128
+	body_mesh.bottom_radius = 0.0138
+	body_mesh.height = 0.118
+	body_mesh.radial_segments = 14
+	var wrap_mat := StandardMaterial3D.new()
+	wrap_mat.albedo_color = Color("522d16")
+	wrap_mat.roughness = 0.72
+	_cigar_part(prop, "Wrapper", body_mesh, wrap_mat, Vector3(0.0, 0.0, 0.002))
+	var band_mesh := CylinderMesh.new()
+	band_mesh.top_radius = 0.0146
+	band_mesh.bottom_radius = 0.0146
+	band_mesh.height = 0.018
+	band_mesh.radial_segments = 14
+	var band_mat := StandardMaterial3D.new()
+	band_mat.albedo_color = Color("e8b248")
+	band_mat.metallic = 0.75
+	band_mat.roughness = 0.24
+	_cigar_part(prop, "Band", band_mesh, band_mat, Vector3(0.0, 0.0, -0.018))
+	var ash_mesh := CylinderMesh.new()
+	ash_mesh.top_radius = 0.0122
+	ash_mesh.bottom_radius = 0.0128
+	ash_mesh.height = 0.018
+	ash_mesh.radial_segments = 12
+	var ash_mat := StandardMaterial3D.new()
+	ash_mat.albedo_color = Color("969188")
+	ash_mat.roughness = 0.94
+	_cigar_part(prop, "Ash", ash_mesh, ash_mat, Vector3(0.0, 0.0, 0.063))
+	var tip_mesh := SphereMesh.new()
+	tip_mesh.radius = 0.0124
+	tip_mesh.height = 0.016
+	tip_mesh.radial_segments = 12
+	tip_mesh.rings = 6
+	_ember = StandardMaterial3D.new()
+	_ember.albedo_color = Color("ff7828")
+	_ember.emission_enabled = true
+	_ember.emission = Color("ff4a0e")
+	_ember.emission_energy_multiplier = 2.2
+	_cigar_part(prop, "Ember", tip_mesh, _ember, Vector3(0.0, 0.0, 0.072), 0.0)
+	_smoke = CPUParticles3D.new()
+	_smoke.name = "CigarSmoke"
+	var puff_mat := StandardMaterial3D.new()
+	puff_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	puff_mat.vertex_color_use_as_albedo = true
+	puff_mat.albedo_color = Color(0.86, 0.90, 0.94, 1.0)
+	puff_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	puff_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var puff := SphereMesh.new()
+	puff.radius = 0.016
+	puff.height = 0.026
+	puff.radial_segments = 10
+	puff.rings = 5
+	puff.material = puff_mat
+	var ramp := Gradient.new()
+	ramp.offsets = PackedFloat32Array([0.0, 0.18, 0.65, 1.0])
+	ramp.colors = PackedColorArray([
+		Color(0.88, 0.91, 0.95, 0.0),
+		Color(0.88, 0.91, 0.95, 0.24),
+		Color(0.84, 0.88, 0.92, 0.13),
+		Color(0.82, 0.86, 0.90, 0.0),
+	])
+	var grow := Curve.new()
+	grow.add_point(Vector2(0.0, 0.35))
+	grow.add_point(Vector2(0.45, 1.05))
+	grow.add_point(Vector2(1.0, 1.9))
+	_smoke.mesh = puff
+	_smoke.layers = 2
+	_smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_smoke.local_coords = false
+	_smoke.amount = 22
+	_smoke.lifetime = 2.4
+	_smoke.position = Vector3(0.0, 0.008, 0.074)
+	_smoke.direction = Vector3(0.15, 1.0, 0.05)
+	_smoke.spread = 20.0
+	_smoke.initial_velocity_min = 0.03
+	_smoke.initial_velocity_max = 0.07
+	_smoke.gravity = Vector3(0.025, 0.18, 0.01)
+	_smoke.scale_amount_curve = grow
+	_smoke.color_ramp = ramp
+	_smoke.emitting = false
+	prop.add_child(_smoke)
+	_parts["Hand1"].add_child(prop)
+	_cigar = prop
+
 func _build() -> void:
+	_clear_cigar()
 	# Freeing Head also frees its facial parts. Only iterate direct children.
 	var parts := _parts.values()
 	for child in get_children():
@@ -97,6 +284,8 @@ func _build() -> void:
 			var facial := key in ["Eyes", "Jaw", "Smile", "Joy", "Wing-1", "Wing1"]
 			var parent: Node3D = _head if facial else self
 			_attach(key, meshes[key], parent)
+	if _habit == &"cigar" and not _reduced:
+		_ensure_cigar()
 	_pose(0)
 
 func _attach(key: String, mesh: Mesh, parent: Node3D) -> void:
@@ -127,38 +316,92 @@ func _pose(delta: float) -> void:
 	var t := 0.0 if _reduced else _time
 	var working := _mood == &"stab"
 	var asking := _mood == &"angry"
+	var habit := &"" if _reduced or asking or is_celebrating() or _voice > 0.035 else _habit
+	var ht := _habit_time
+	var hdur := _habit_duration
+	var stretch := 0.0
+	var coffee_grip := 0.0
+	var coffee_lift := 0.0
+	var cigar_show := 0.0
+	var cigar_puff := 0.0
+	var glance_amt := 0.0
+	match habit:
+		&"glance":
+			glance_amt = smoothstep(0.0, 0.55, ht) * (1.0 - smoothstep(hdur - 0.6, hdur, ht))
+		&"stretch":
+			stretch = smoothstep(0.0, 0.75, ht) * (1.0 - smoothstep(hdur - 0.85, hdur, ht))
+		&"coffee":
+			coffee_grip = smoothstep(0.0, 0.65, ht) * (1.0 - smoothstep(hdur - 0.7, hdur, ht))
+			coffee_lift = smoothstep(0.65, 1.45, ht) * (1.0 - smoothstep(2.75, 3.5, ht))
+		&"cigar":
+			cigar_show = smoothstep(0.0, 0.75, ht) * (1.0 - smoothstep(hdur - 0.85, hdur, ht))
+			var puff1 := smoothstep(0.85, 1.45, ht) * (1.0 - smoothstep(1.95, 2.55, ht))
+			var puff2 := smoothstep(4.75, 5.35, ht) * (1.0 - smoothstep(5.85, 6.45, ht))
+			cigar_puff = maxf(puff1, puff2)
+	_update_props(coffee_lift, cigar_show, cigar_puff)
 	var joy := 0.0
 	if _mood == &"happy":
 		joy = 1.0 if _reduced else smoothstep(0,.19,_elapsed) * (1 - smoothstep(.8,1.34,_elapsed))
-	var bob := sin(t*2.3) * .004 + joy * (.018 + .012*sin(12*_elapsed))
+	var pleased := maxf(joy, maxf(stretch * 0.85, coffee_lift * 0.75))
+	var bob := sin(t*2.3) * .004 + joy * (.018 + .012*sin(12*_elapsed)) + stretch * 0.024
 	var glance := _aim
-	if working:
+	if working and habit == &"":
 		glance = _reading
 		if not _reduced:
 			glance.y += .048 * sin(2.7*t)
 			glance.x += .045 * smoothstep(.5, .96, sin(1.8*t))
+	elif habit == &"glance":
+		glance = Vector2(-0.05 * glance_amt, clampf(_aim.y + 0.34 * _habit_side * glance_amt, -0.52, 0.52))
+	elif habit == &"stretch":
+		glance = Vector2(-0.22 * stretch, _aim.y * (1.0 - 0.6 * stretch))
+	elif habit == &"coffee":
+		glance = Vector2(-0.11 * coffee_lift + 0.14 * coffee_grip * (1.0 - coffee_lift), 0.12 * coffee_grip * (1.0 - coffee_lift))
+	elif habit == &"cigar":
+		var exhale := cigar_show * (1.0 - cigar_puff)
+		glance = Vector2(-0.13 * exhale - 0.04 * cigar_puff, 0.16 * _habit_side * exhale)
 	elif not asking and not _reduced:
 		glance.y += .13 * smoothstep(.8,.99,sin(t*1.2))
 	# The eyes pick up the next line before the head follows.
 	_look = glance if delta == 0 else _look.lerp(glance, 1 - exp(-delta*8))
+	var roll := -.11 if asking else .09 * _habit_side * glance_amt + .046 * sin(t*1.5)
 	_head.position = SEAT_EYES + Vector3.UP * bob
-	_head.rotation = Vector3(_look.x - joy*.08, _look.y, -.11 if asking else .046*sin(t*1.5))
-	_expression(glance, joy, asking, working)
+	_head.rotation = Vector3(_look.x - joy*.08, _look.y, roll)
+	_expression(glance, pleased, asking, working and habit == &"", cigar_show)
 	for side: int in [-1,1]:
 		if _species == &"herald":
 			var wing: MeshInstance3D = _parts["Wing"+str(side)]
 			wing.position = Vector3(side*.209,.086,0)
-			wing.rotation.z = side * (.018*sin(3*t) - joy*.23*sin(16*t))
-		_arm(side, working, asking, joy, t, delta)
+			wing.rotation.z = side * (.018*sin(3*t) - (joy + stretch * 0.5)*.23*sin(16*t))
+		_arm(side, working, asking, joy, t, delta, stretch, coffee_grip, cigar_show, cigar_puff)
 
-func _expression(glance: Vector2, joy: float, asking: bool, working: bool) -> void:
+func _update_props(coffee_lift: float, cigar_show: float, cigar_puff: float) -> void:
+	if is_instance_valid(_mug) and _mug.has_meta(&"coaster"):
+		var home: Transform3D = _mug.get_meta(&"coaster")
+		var target := home
+		if coffee_lift > 0.0 and get_parent() is Node3D:
+			var drink := Transform3D(Basis(Vector3.UP, -1.85) * Basis(Vector3.RIGHT, 0.22), Vector3(0.055, 0.345, 0.305))
+			target = home.interpolate_with((get_parent() as Node3D).transform * drink, coffee_lift)
+		if not _mug.transform.is_equal_approx(target):
+			_mug.transform = target
+	if is_instance_valid(_cigar):
+		_cigar.visible = cigar_show > 0.02
+		_cigar.scale = Vector3.ONE * clampf(cigar_show * 1.4, 0.01, 1.0)
+		if _ember:
+			_ember.emission_energy_multiplier = lerpf(2.2, 6.8, cigar_puff)
+		if is_instance_valid(_smoke):
+			var puffing := cigar_show > 0.25 and not _reduced
+			_smoke.emitting = puffing
+			_smoke.visible = puffing
+
+func _expression(glance: Vector2, joy: float, asking: bool, working: bool, cigar_show := 0.0) -> void:
 	var blink := 0.0 if _reduced else 1.0 - smoothstep(0,.09,absf(_blink+.09))
 	var eyes: MeshInstance3D = _parts.Eyes
 	eyes.visible = joy < .55
 	_parts.Joy.visible = not eyes.visible
 	eyes.position = Vector3(glance.y*.026,-glance.x*.035,EYE_DEPTH[_species])
 	_parts.Joy.position = eyes.position
-	eyes.scale.y = (1 - .94*blink) * (FOCUS_EYES if working else 1.0 if asking else .85)
+	var calm := lerpf(1.0, 0.62, cigar_show)
+	eyes.scale.y = (1 - .94*blink) * (FOCUS_EYES if working else 1.0 if asking else .85) * calm
 	var jaw: MeshInstance3D = _parts.Jaw
 	jaw.position = jaw_offset(_species)
 	if _species == &"penguin":
@@ -171,23 +414,50 @@ func _expression(glance: Vector2, joy: float, asking: bool, working: bool) -> vo
 		smile.visible = not jaw.visible
 		jaw.scale = Vector3(.7 + .3*_voice, .4 + .6*_voice, 1)
 
-func _arm(side: int, working: bool, asking: bool, joy: float, t: float, delta: float) -> void:
+func _arm(side: int, working: bool, asking: bool, joy: float, t: float, delta: float,
+		stretch := 0.0, coffee_grip := 0.0, cigar_show := 0.0, cigar_puff := 0.0) -> void:
 	var suffix := str(side)
 	var hand: MeshInstance3D = _parts["Hand" + suffix]
 	var point := Vector3(.185*side,.166,.163)
 	var lift := joy
-	if working:
+	var angle := Vector3.ZERO
+	var habit_arm := false
+	if working and coffee_grip <= 0.0:
 		var tap := 0.0 if _reduced else .031*smoothstep(0,.2,_typing)*maxf(0,sin(19*t)*side)
 		point = Vector3(.112*side,.165+tap,.30)
 	elif asking and side == 1:
 		lift = 1.0
 		if not _reduced:
 			lift = smoothstep(0,.28,_elapsed) * (1 - .28*smoothstep(1.1,1.57,_elapsed))
-	var wave := 0.0 if _reduced else sin(_elapsed*14) * (1-smoothstep(.68,1.10,_elapsed))
-	point = point.lerp(Vector3((.266+.027*wave)*side,.436+.03*wave,.219),lift)
-	var weight := 1.0 if delta == 0 else 1 - exp(-delta*(36 if working else 15))
-	var pitch := .22 if _species == &"crab" else -.81
-	var angle := Vector3(pitch*lift,0,side*lift*(.27+wave*.45))
+	if stretch > 0.0:
+		habit_arm = true
+		var reach := Vector3(0.285 * side, 0.475, 0.145)
+		point = point.lerp(reach, stretch)
+		angle = Vector3(-0.68 * stretch, 0.0, side * 0.34 * stretch)
+	elif coffee_grip > 0.0 and side == 1:
+		habit_arm = true
+		var mug_target := Vector3(0.08, 0.35, 0.28)
+		if is_instance_valid(_handle):
+			mug_target = to_local(_handle.global_position) + Vector3(0.02, -0.005, -0.025)
+		point = point.lerp(mug_target, coffee_grip)
+		angle = Vector3(-0.35 * coffee_grip, 0.0, 0.22 * coffee_grip)
+	elif cigar_show > 0.0 and side == 1:
+		habit_arm = true
+		var casual := Vector3(0.255, 0.285, 0.275)
+		var inhale_angle := Vector3(-0.22, -0.18, -0.10)
+		var tip_in_hand := CIGAR_ORIGIN + Basis.from_euler(CIGAR_ROT) * Vector3(0.0, 0.0, CIGAR_MOUTHPIECE_Z)
+		var mouth_pad := Vector3(0.0, 0.016, 0.055) if _species == &"penguin" else Vector3(0.012, 0.0, 0.016)
+		var mouth_local := _head.position + _head.basis * (jaw_offset(_species) + mouth_pad)
+		var inhale := mouth_local - Basis.from_euler(inhale_angle) * tip_in_hand
+		var arc := Vector3(0.0, 0.0, 0.055 * sin(cigar_puff * PI))
+		point = point.lerp(casual.lerp(inhale, cigar_puff) + arc, cigar_show)
+		angle = Vector3(inhale_angle.x * cigar_puff * cigar_show, inhale_angle.y * cigar_show, inhale_angle.z * cigar_show)
+	if not habit_arm:
+		var wave := 0.0 if _reduced else sin(_elapsed*14) * (1-smoothstep(.68,1.10,_elapsed))
+		point = point.lerp(Vector3((.266+.027*wave)*side,.436+.03*wave,.219),lift)
+		var pitch := .22 if _species == &"crab" else -.81
+		angle = Vector3(pitch*lift,0,side*lift*(.27+wave*.45))
+	var weight := 1.0 if delta == 0 else 1 - exp(-delta*(36 if working and not habit_arm else 14))
 	# Leave settled joints alone at idle and between keyboard bursts.
 	if hand.position.is_equal_approx(point) and hand.rotation.is_equal_approx(angle):
 		return
