@@ -26,6 +26,8 @@ Run each preset once across all six paths. Keep 2,000 frames per path so the 0.1
 
 On Linux, benchmarks use `--display-driver wayland` when `WAYLAND_DISPLAY` is set and X11 otherwise. If your shell lacks `WAYLAND_DISPLAY`, set it to the active Wayland socket name. Use `OVIS_DISPLAY_DRIVER=x11` or `OVIS_DISPLAY_DRIVER=wayland` to override detection. Use the same driver for both snapshots.
 
+Keep the benchmark window visible on the active workspace until both presets finish. Wayland compositors can suspend hidden windows, adding one-second stalls to the frame times. If that happens, rerun the snapshot rather than discarding slow frames.
+
 ```sh
 python3 .agents/skills/optimize-fps/scripts/measure.py run \
   --presets high,ultra \
