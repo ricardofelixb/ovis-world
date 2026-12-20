@@ -13,6 +13,8 @@ const shots = process.env.GAZE_SHOTS;
 async function run(mode: "audible" | "vanilla" | "muted-helper") {
   const root = await mkdtemp(`${tmpdir()}/gaze-voice-`);
   const vanilla = mode === "vanilla", helper = mode === "muted-helper";
+  // Optional real-time regression: Godot's monotonic clock ignores time_scale.
+  const replyDelay = mode === "audible" && process.env.GAZE_SLOW_REPLY === "1" ? 125000 : 220;
   const codex = { pane: "p1", conversation: "", ...(helper && { parent_pane_id: "other" }) };
   const other = { pane: "other", conversation: "other", status: "idle" as const };
   const screen = (text: string, question = prompt) => `› ${question}\n\n${text}\n\n› Ask anything\n\n  100% context left\n`;
@@ -50,7 +52,7 @@ async function run(mode: "audible" | "vanilla" | "muted-helper") {
     finish = setTimeout(() => {
       visible = screen(final);
       fake.advance(1);
-    }, 220);
+    }, replyDelay);
   }, 5);
   try {
     await Bun.write(`${root}/ovis-world/config.json`, JSON.stringify({ url: fake.url, transcribe_via: "vps" }));
@@ -61,7 +63,7 @@ async function run(mode: "audible" | "vanilla" | "muted-helper") {
       env: { ...process.env, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, GAZE_MIC_WAV: wav,
         GAZE_MODE: mode, GAZE_SHOTS: rendered ? shots : "" }, stdout: "pipe", stderr: "pipe",
     });
-    const timeout = setTimeout(() => child.kill(), rendered ? 60000 : 18000);
+    const timeout = setTimeout(() => child.kill(), replyDelay + (rendered ? 60000 : 18000));
     try {
       const [out, err, code] = await Promise.all([child.stdout.text(), child.stderr.text(), child.exited]);
       process.stdout.write(out);
