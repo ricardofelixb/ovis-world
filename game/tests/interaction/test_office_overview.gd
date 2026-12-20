@@ -122,6 +122,32 @@ func _desk_point(number: int) -> Vector2:
 	return controls.overview.camera.unproject_position(desk.to_global(Vector3(0, 0.78, 0)))
 
 
+func test_cutaway_restores_the_shell_lights_and_original_environment() -> void:
+	_office()
+	var room := loader.world
+	var light := room.get_node("Lighting/Library") as Light3D
+	var lamp := loader.binder.stations[0].desk.get_node("lamp/Bulb") as Light3D
+	var night := room.get_world_3d().environment
+	var fog := night.volumetric_fog_enabled
+	var shell := ["Coffers", "Beams", "Reveals", "Armillary", "Rear", "Cab", "Curtainwall",
+		"Panorama", "Lamps", "GalleryLow", "GalleryDrawn", "GalleryWalnut"]
+	check(light.distance_fade_enabled and lamp.distance_fade_enabled, "room and desk use distance fades")
+	root.push_input(_chord())
+	var view := controls.overview.camera.environment
+	check(view != null and view != night and not view.volumetric_fog_enabled, "fog-free camera override")
+	check(not light.distance_fade_enabled and not lamp.distance_fade_enabled, "keep local pools at overview distance")
+	for mesh: String in shell:
+		check(not _ceiling(mesh).visible, "remove obstruction: " + mesh)
+	check(_ceiling("Parquet").visible and _ceiling("Sofa").visible, "retain furnishings")
+	controls.free()
+	check(light.distance_fade_enabled and lamp.distance_fade_enabled, "restore distance fades on exit")
+	check(room.get_world_3d().environment == night and night.volumetric_fog_enabled == fog, "night unchanged")
+	for mesh: String in shell:
+		check(_ceiling(mesh).visible, "restore " + mesh)
+	check(loader.binder.range_eye == null and loader.user.get_child(0) == root.get_camera_3d(), "walk eye restored")
+	_teardown()
+
+
 func test_roaming_overview_hides_ceiling_counts_waiting_and_flips_floors() -> void:
 	_office()
 	var binder := loader.binder
