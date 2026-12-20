@@ -100,5 +100,7 @@ func _write_results(args: PackedStringArray) -> Error:
 		return FAILED
 	if args[2] == "reading-rain" and summary.p99_ms > 16.7:
 		printerr("Reading Room rain p99 exceeded 16.7 ms: ", summary.p99_ms)
+		printerr("If the GPU was shared, compare base and change under similar load. ",
+			"Rerun on the otherwise idle reference desktop for absolute p99.")
 		return FAILED
 	return OK

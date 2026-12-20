@@ -4,6 +4,20 @@ Meridian needs screen-space lighting and volumetric fog. Keep Forward+ on deskto
 
 Press Esc to change the graphics preset. Low uses spatial FSR at 77% render scale, coarser mesh LODs, 2x anisotropy, and lighter scene detail for weak GPUs. Low and Medium drop screen-space effects. Selecting a preset resets the individual effect switches.
 
-Run `tools/perf.sh --preset high --res 2560x1440 --path arrival` for the Test Bench. The fixed offscreen viewport renders a clear noon desk fixture. `orbit`, `arrival` and `walk-to-desk` advance by frame index. After 120 warmup frames, record 600 frames with vsync disabled. CPU and GPU columns are viewport render timings. Total is elapsed time between completed draw callbacks, not their sum or a measurement of monitor presentation.
+## Interpreting frame times
 
-`tools/perf-compare.sh review/perf/budgets.yaml` checks all saved runs. Append summary paths to check only those runs. The p99 limit is binding. The High 1440p p95 goal is advisory until Meridian acceptance in e01s20. Test Bench results do not establish Meridian performance.
+The absolute p99 limit of 16.7 ms, about 60 FPS, applies to a controlled run on the otherwise idle reference desktop: RTX 4090 and i9-14900KF. The reference workload is [Meridian on High at 2560x1440](../../review/perf/e01s20/frames.json). The comparator applies the same p99 limit across all presets. The High 2560x1440 p95 goal of 8.33 ms is advisory.
+
+If a game or other agents share the GPU, use timings only for comparison:
+
+1. Keep the user's game running. Run GPU tests one at a time.
+2. Benchmark the base commit and the change under similar load with the same scene, path, preset and resolution.
+3. Report both timings, the difference, the load and any failed checks. A nonzero exit still means failure.
+
+Flag real regressions, but don't block a change or reduce quality solely because a shared GPU missed the limit. Rerun on the otherwise idle reference desktop to assess absolute performance.
+
+## Running benchmarks
+
+`tools/perf.sh` defaults to Meridian. Run `tools/perf.sh --world testbench --preset high --res 2560x1440 --path arrival` for the Test Bench. Its fixed offscreen viewport renders a clear noon desk fixture. `orbit`, `arrival` and `walk-to-desk` advance by frame index. After 120 warmup frames, record 600 frames with vsync disabled. CPU and GPU columns are viewport render timings. Total is elapsed time between completed draw callbacks, not their sum or a measurement of monitor presentation. Test Bench results do not establish Meridian performance.
+
+`tools/perf-compare.sh review/perf/budgets.yaml` discovers only `review/perf/out/*/summary.json`. Append explicit summary paths to check just those files. `tools/perf.sh --path all` writes nested summaries and passes them explicitly to the comparator at 2560x1440. The 4K acceptance run records timings without gating on them.
