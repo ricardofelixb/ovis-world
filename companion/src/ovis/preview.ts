@@ -1,10 +1,9 @@
 import { createHmac, randomBytes } from "node:crypto";
 import { agentSessionKey } from "@ovis/protocol/live-session";
-import { createNativeClient, createOvisClient, type OvisTransport } from "./sdk";
+import { conversationUrl, createNativeClient, createOvisClient, readConversation, type HttpTransportOptions, type OvisTransport } from "./sdk";
 import type { Send } from "../ipc/server";
 import { sanitizeSnippet, statusTime, type AgentRecord, type WorldModel } from "../model";
-import { sameAgentSession, type ConversationResponse, type SessionSnapshot } from "./protocol";
-import type { HttpTransportOptions } from "./sdk";
+import { cutText, sameAgentSession, type ConversationResponse, type ConversationTurn, type SessionSnapshot } from "./protocol";
 
 export interface PreviewRequest { id: string; agent_key: string }
 
@@ -16,19 +15,31 @@ export function previewStamp(snapshot: SessionSnapshot, pane: SessionSnapshot["p
     pane.workspace_id, pane.tab_id, pane.pane_id, pane.terminal_id, pane.agent, pane.parent_pane_id, agentSessionKey(pane.agent_session)])).digest("hex");
 }
 
+const fenceLine = /^\s*(?:`{3,}[^`]*|~{3,}.*)$/u;
+const blockMark = /^\s*(?:#{1,6} |[-*+] |\d+[.)] |> )/u;
+const inlineLink = /!?\[([^\]\n]{0,200})\]\(([^()\s]{1,2000})(?:\s+"[^"\n]{0,200}")?\)/gu;
+const linkTarget = /[/.#:]/u;
+const standaloneLink = /^(?:[-*] )?(?:(?:https?|file):\/\/\S+|\[[^\]]+\]\((?:(?:https?|file):\/\/|\/)[^)]*\))$/;
+const rawPath = /(?:^|[\s([{'"])(?:~\/|\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+|[A-Za-z]:\\)/;
+const secretKeyword = /\b(?:password|passwd|passphrase|secret|credential|authorization|bearer|api[ _-]?key|private[ _-]?key|access[ _-]?key|auth[ _-]?token|access[ _-]?token|refresh[ _-]?token|device[ _-]?token|session[ _-]?cookie|otp|pin code|mnemonic|recovery code)\b|\b(?:token|cookie)\s*[:=]\s*\S/i;
+const secretLiteral = /\b(?:sk-|gh[pousr]_|github_pat_|glpat-|npm_|pypi-|AKIA|xox[baprs]-|eyJ)|-----BEGIN\b|\b[0-9a-f]{32,}\b/i;
+
 // Check the entire opening paragraph before clipping so a credential
 // crossing the cut can't leave a prefix.
 function prose(value: unknown) {
-  if (typeof value !== "string" || value.length > 8192) return "";
-  const plain = Bun.stripANSI(value).trim().split(/\r?\n[ \t]*\r?\n/, 1)[0]!.split(/\r?\n/)
-    .filter(line => !/^(?:[-*] )?(?:https?:\/\/\S+|\[[^\]]+\]\((?:https?:\/\/|\/)[^)]*\))$/.test(line.trim()))
+  if (typeof value !== "string") return "";
+  const opening = Bun.stripANSI(value).trim().split(/\r?\n[ \t]*\r?\n/, 1)[0]!;
+  if (opening.length > 65536) return "";
+  const plain = opening.split(/\r?\n/)
+    .filter(line => !fenceLine.test(line) && !standaloneLink.test(line.trim()))
+    .map(line => line.replace(blockMark, "").replace(inlineLink, (link, label: string, target: string) => linkTarget.test(target) ? label : link))
     .join(" ").replace(/[\p{Cc}\p{Cf}]/gu, " ");
   if (/\btool\s+output\b/i.test(plain)) return "";
-  if (/^\s*(?:error\b|failed\b|thinking\b|reasoning\b|working\b|finished\b|done|idle)\s*(?:$|[:(…])/i.test(plain)) return "";
-  if (/password|passwd|passphrase|secret|credential|token|authorization|bearer|cookie|api[ _-]?key|private[ _-]?key|access[ _-]?key|\botp\b|pin code|mnemonic|recovery code/i.test(plain)
-    || /[=@\\/<>$]|```|\d{6}|[\w+.-]{24}|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-|eyJ)/i.test(plain)) return "";
-  const short = sanitizeSnippet(plain) ?? "";
-  return plain.trim().length > 160 && short.length >= 159 ? short.slice(0, 157).replace(/\p{Cs}/gu, "") + "…" : short;
+  if (/^\s*(?:error\b|failed\b|thinking\b|reasoning\b|working\b)\s*(?:$|[:(…])/i.test(plain)) return "";
+  if (/(?:https?|file):\/\/\S+/i.test(plain) || rawPath.test(plain) || secretKeyword.test(plain) || secretLiteral.test(plain)) return "";
+  const cleaned = plain.replace(/\s+/gu, " ").trim();
+  const short = sanitizeSnippet(cleaned) ?? "";
+  return cleaned.length > 160 && short.length >= 159 ? cutText(short, 157).trimEnd() + "…" : short;
 }
 
 // Undefined skips malformed calls and pseudo-cells. An empty label counts
@@ -70,16 +81,29 @@ function fingerprint(value: unknown) {
   return createHmac("sha256", salt).update(JSON.stringify(value)).digest("hex");
 }
 
+const runtimeParts = new Set(["compact", "notice", "task_result", "goal_wait"]);
+const userWrote = (turn: ConversationTurn) => turn.role === "user" && !turn.parts.some(part => runtimeParts.has(part.kind));
+
+function needsFlush(page: ConversationResponse) {
+  if (page.activity === "thinking" || page.activity === "working") return true;
+  const last = page.turns.at(-1);
+  if (!last) return page.history_id === undefined || page.history_id.startsWith("unwritten:");
+  if (userWrote(last)) return true;
+  if (last.role !== "assistant") return false;
+  const tail = last.parts.findLast(part => part.kind !== "thinking" && part.kind !== "skill");
+  return !tail || tail.kind === "tool" || (tail.kind === "text" && tail.phase === "commentary");
+}
+
 function latest(page: ConversationResponse, agent: AgentRecord) {
   const turns = page.turns.slice(-65);
-  const prompt = turns.findLastIndex(turn => turn.role === "user");
+  const prompt = turns.findLastIndex(userWrote);
   if (prompt < 0) return;
   // Answers can cross one prompt boundary. Actions can't. Some readers have
   // no timestamps, so use transcript order unless the clock proves a stale call.
-  const previous = turns.slice(0, prompt).findLastIndex(turn => turn.role === "user");
+  const previous = turns.slice(0, prompt).findLastIndex(userWrote);
   const start = previous < 0 ? prompt : previous;
   // Bound each exchange separately so a long tool run can't bury the last reply.
-  let text = "", command = "", calls = 0, remaining = 64, final = false;
+  let text = "", command = "", calls = 0, remaining = 64, final = false, blockedFinal = false;
   for (let i = turns.length - 1; i > start && !(text && command); i--) {
     if (i === prompt) {
       if (text) break;
@@ -88,16 +112,23 @@ function latest(page: ConversationResponse, agent: AgentRecord) {
     }
     if (!remaining) continue;
     const turn = turns[i]!;
+    if (turn.role === "user" && !userWrote(turn)) continue;
     if (turn.role !== "assistant") return;
     const at = Date.parse(turn.end_ts ?? turn.ts ?? "");
     const stale = agent.attention === "working" && agent.changedAt && at < agent.changedAt;
     for (const part of turn.parts.slice(-remaining).reverse()) {
       remaining--;
-      if (!text && part.kind === "text" && !part.failed && (!part.phase || ["commentary", "final_answer"].includes(part.phase))) {
-        text = prose(part.text);
-        // A desk may look further back. A finish must end with this exact, safe part.
-        final = !!text && i === turns.length - 1 && part === turn.parts.at(-1) &&
-          (part.phase === undefined || part.phase === "final_answer");
+      if (!text) {
+        if (part.kind === "text" && !part.failed && (!part.phase || ["commentary", "final_answer"].includes(part.phase))) {
+          const candidate = prose(part.text);
+          if (candidate) {
+            text = candidate;
+            // A desk may look further back. A finish must end with this exact, safe part.
+            final = !blockedFinal && i > prompt && (part.phase === undefined || part.phase === "final_answer");
+          } else if (i > prompt) blockedFinal = true;
+        } else if (i > prompt && part.kind !== "thinking" && part.kind !== "skill") {
+          blockedFinal = true;
+        }
       }
       if (i > prompt && !stale && part.kind === "tool" && !part.error && part.state !== "error") {
         const label = action(part.name, part.input);
@@ -111,7 +142,7 @@ function latest(page: ConversationResponse, agent: AgentRecord) {
 }
 
 // The host uses the writer's transcript format, not always the pane's agent kind.
-const speechReaderAliases = new Map([["prime-agent", "pi"], ["dsh-tui", "dsh"]]);
+const readerAliases = new Map([["prime-agent", "pi"], ["dsh-tui", "dsh"], ["kimi-code", "kimi"]]);
 
 // Speech reads the final assistant segment, never a desk snippet or an earlier turn.
 function transcriptAnswer(page: ConversationResponse) {
@@ -294,31 +325,116 @@ function valid(count: string | undefined) {
   return /^[1-9]\d{0,3}$/.test(count ?? "");
 }
 
-export function deskPreviews(config: HttpTransportOptions, send: Send, owner: AbortSignal, world: () => WorldModel) {
+const MAX_PREVIEW_CONCURRENCY = 4;
+const MAX_URGENT_CONCURRENCY = 6;
+const BURST_WINDOW_MS = 1000;
+const FINISH_RETRY_DELAYS = [120, 280, 500] as const;
+const FINISH_SETTLE_BUDGET_MS = 1400;
+const ETAG_CACHE_MAX = 128;
+
+interface CachedConversation {
+  stamp: string;
+  etag: string;
+  page: ConversationResponse;
+  serverTime?: string;
+}
+
+export interface DeskPreviewHandle {
+  (request: PreviewRequest): Promise<void>;
+  notify(agentKey: string): void;
+}
+
+function samePreviewAgent(current: AgentRecord | undefined, agent: AgentRecord) {
+  return !!current && current.freshness === "live" && !current.refusal && !current.helper && !current.parentKey &&
+    current.previewStamp === agent.previewStamp && current.machineId === agent.machineId &&
+    current.workspaceId === agent.workspaceId && current.paneId === agent.paneId &&
+    current.terminalId === agent.terminalId && current.agentKind === agent.agentKind &&
+    current.target?.binding === agent.target?.binding && current.attention === agent.attention &&
+    current.changedAt === agent.changedAt && current.finish?.epoch === agent.finish?.epoch &&
+    current.finish?.id === agent.finish?.id && current.finishSeen === agent.finishSeen;
+}
+
+export function deskPreviews(config: HttpTransportOptions, send: Send, owner: AbortSignal, world: () => WorldModel): DeskPreviewHandle {
   const client = createOvisClient({ ...config, fapMode: "read" });
-  owner.addEventListener("abort", () => void client.close(), { once: true });
+  owner.addEventListener("abort", () => {
+    cache.clear();
+    waiters.clear();
+    void client.close();
+  }, { once: true });
   const pending = new Set<string>();
   const starts: number[] = [];
-  return async ({ id, agent_key }: PreviewRequest) => {
+  const cache = new Map<string, CachedConversation>();
+  const waiters = new Map<string, () => void>();
+
+  function remember(key: string, entry: CachedConversation) {
+    cache.delete(key);
+    cache.set(key, entry);
+    if (cache.size > ETAG_CACHE_MAX) cache.delete(cache.keys().next().value!);
+  }
+
+  function waitForActivity(key: string, ms: number, signal: AbortSignal) {
+    return new Promise<void>(resolve => {
+      const done = () => {
+        if (waiters.get(key) === wake) waiters.delete(key);
+        signal.removeEventListener("abort", wake);
+        resolve();
+      };
+      const wake = () => { clearTimeout(timer); done(); };
+      const timer = setTimeout(done, ms);
+      waiters.set(key, wake);
+      signal.addEventListener("abort", wake, { once: true });
+    });
+  }
+
+  const request = async ({ id, agent_key }: PreviewRequest) => {
     if (owner.aborted || typeof id !== "string" || !/^[A-Za-z0-9_.:-]{1,128}$/.test(id) || typeof agent_key !== "string") return;
     const agent = world().agents[agent_key];
     if (world().needsSnapshot || !agent?.previewStamp || agent.refusal || agent.freshness !== "live" || agent.helper || agent.parentKey ||
-        !agent.capabilities.reply_final || pending.has(agent_key) || pending.size >= 2) return;
-    const now = performance.now();
-    while (starts.length && starts[0]! <= now - 2000) starts.shift();
-    if (starts.length >= 2) return;
-    starts.push(now);
+        !agent.capabilities.reply_final || pending.has(agent_key)) return;
+    const urgent = agent.attention === "done" && !agent.finishSeen;
+    if (urgent) {
+      if (pending.size >= MAX_URGENT_CONCURRENCY) return;
+    } else {
+      if (pending.size >= MAX_PREVIEW_CONCURRENCY) return;
+      const now = performance.now();
+      while (starts.length && starts[0]! <= now - BURST_WINDOW_MS) starts.shift();
+      if (starts.length >= MAX_PREVIEW_CONCURRENCY) return;
+      starts.push(now);
+    }
     pending.add(agent_key);
+    const startedAt = performance.now();
     const signal = AbortSignal.any([owner, AbortSignal.timeout(1800)]);
     try {
-      const result = await verifiedPreview(client, world, agent, signal);
-      if (!result) return;
+      let result = await verifiedPreview(client, world, agent, signal, "desk", false, cache, remember);
+      if (result && urgent && !result.preview?.final && result.flushing) {
+        const settleDeadline = startedAt + FINISH_SETTLE_BUDGET_MS;
+        for (const delayMs of FINISH_RETRY_DELAYS) {
+          const left = settleDeadline - performance.now();
+          if (left <= 0 || signal.aborted || !samePreviewAgent(world().agents[agent_key], agent)) break;
+          await waitForActivity(agent_key, Math.min(delayMs, left), signal);
+          if (signal.aborted || !samePreviewAgent(world().agents[agent_key], agent)) return;
+          const next = await verifiedPreview(client, world, agent, signal, "desk", false, cache, remember);
+          if (!next) {
+            if (owner.aborted || !samePreviewAgent(world().agents[agent_key], agent)) return;
+            break;
+          }
+          result = next;
+          if (result.preview?.final || !result.flushing) break;
+        }
+      }
+      if (!result || owner.aborted || !samePreviewAgent(world().agents[agent_key], agent)) return;
       const { conversation, preview } = result;
       send({ type: "desk.preview", id, agent_key, ...(conversation && { conversation }),
         ...(agent.attention === "done" && preview?.final && { final: true }),
         text: preview?.text ?? "", command: preview?.command ?? "" });
-    } finally { pending.delete(agent_key); }
+    } finally {
+      pending.delete(agent_key);
+      waiters.delete(agent_key);
+    }
   };
+  return Object.assign(request, {
+    notify(agentKey: string) { waiters.get(agentKey)?.(); },
+  });
 }
 
 // The roster verifies bindings/refusals; only the passive snapshot also
@@ -353,12 +469,37 @@ export async function verifiedOccupant(transport: OvisTransport, agent: AgentRec
   if (check === "submit") return pane;
   if ((row.status !== agent.attention && !(agent.finishSeen && row.status === "done")) ||
       statusTime(row.status, pane) !== agent.changedAt || (agent.finish && agent.finish.id !== pane.finish_id) ||
-      (check === "mirror" && agent.previewRevision !== undefined && agent.previewRevision !== pane.revision)) return;
+      (check === "mirror" && agent.previewRevision !== undefined && pane.revision < agent.previewRevision)) return;
   return pane;
 }
 
+async function readConversationCached(
+  transport: OvisTransport,
+  machineId: string,
+  paneId: string,
+  prompts: number,
+  signal: AbortSignal,
+  cached?: CachedConversation,
+): Promise<{ page: ConversationResponse; etag?: string; notModified: boolean }> {
+  const url = conversationUrl(paneId, machineId, { prompts });
+  let etag: string | undefined;
+  let notModified = false;
+  const page = await readConversation<ConversationResponse>(async (path, init) => {
+    const response = await transport.fetch(path, init);
+    etag = response.headers.get("etag") ?? undefined;
+    if (response.status === 304 && cached) {
+      notModified = true;
+      return cached.page;
+    }
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.json() as ConversationResponse;
+  }, url, { signal, etag: cached?.etag });
+  return { page, etag: etag ?? cached?.etag, notModified };
+}
+
 export async function verifiedPreview(client: ReturnType<typeof createOvisClient>, world: () => WorldModel,
-  agent: AgentRecord, signal: AbortSignal, purpose: "desk" | "speech" | "talk" = "desk", confirmingVisible = false) {
+  agent: AgentRecord, signal: AbortSignal, purpose: "desk" | "speech" | "talk" = "desk", confirmingVisible = false,
+  etagCache?: Map<string, CachedConversation>, remember?: (key: string, entry: CachedConversation) => void) {
     const { key: agent_key, machineId, paneId, workspaceId, agentKind, target } = agent;
     const pc = client.machine(machineId);
     // A repaint need not reach the mirror before a speech read ends. Match
@@ -371,27 +512,31 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
       live.target?.binding === target?.binding && live.previewStamp === agent.previewStamp;
     const current = () => !signal.aborted && !world().needsSnapshot && (speech
       ? sameOccupant(world().agents[agent_key]) && world().agents[agent_key]!.capabilities.speak
-      : Bun.deepEquals(world().agents[agent_key], agent));
+      : samePreviewAgent(world().agents[agent_key], agent));
     try {
       const before = await occupant();
       if (!before || !current()) return;
       const session = pc.sessions.get(paneId);
-      const reader = speech && agentKind ? speechReaderAliases.get(agentKind) ?? agentKind : agentKind;
+      const reader = agentKind ? readerAliases.get(agentKind) ?? agentKind : agentKind;
       const canReadVisible = agentKind === "codex" && ["working", "idle", "done"].includes(agent.attention) &&
         Number.isSafeInteger(before.revision) && before.revision >= 0 && !before.scroll?.offset_from_bottom &&
         before.state_labels?.["ovis.view"] !== "work" && (target || !before.agent_session) &&
         (speech || agent.previewRevision !== undefined || agent.changedAt || agent.finish);
       const readVisible = () => session.terminal.read({ source: "visible", format: "text", lines: speech ? undefined : 120, signal });
-      const history = session.read({ prompts: speech ? 1 : 2, signal });
+      const cached = !speech && agent.previewStamp ? etagCache?.get(agent_key) : undefined;
+      const validCache = cached && cached.stamp === agent.previewStamp ? cached : undefined;
+      const history = speech
+        ? session.read({ prompts: 1, signal }).then(page => ({ page, etag: undefined, notModified: false }))
+        : readConversationCached(client.transport, machineId, paneId, 2, signal, validCache);
       // Only overlap a repeat of an unbound speech fallback. The current
       // history response still decides whether we can use the screen at all.
       const pending = speech && confirmingVisible && !target && canReadVisible ? readVisible().catch(() => undefined) : undefined;
-      const page = await history;
+      const { page, etag, notModified } = await history;
       const receivedAt = performance.now();
       if (page.recovery || !Array.isArray(page.turns)) return;
       const notFound = page.source === "scrollback" && page.unavailable === "not_found" &&
         page.history_id === undefined && !page.turns.length;
-      let preview, conversation, transcript, answer, awaitingHistory = false, visible = false;
+      let preview, conversation, transcript, answer, awaitingHistory = false, visible = false, flushing = false;
       if (page.source === `${reader}-transcript` && !page.unavailable) {
         // A terminal can outlive its transcript, even with no session in the roster.
         if (page.history_id !== undefined) {
@@ -403,7 +548,10 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
         if (speech) {
           awaitingHistory = !page.turns.length && (page.history_id === undefined || page.history_id.startsWith("unwritten:"));
           if (agent.attention === "working" || (page.activity !== "thinking" && page.activity !== "working")) answer = transcriptAnswer(page);
-        } else preview = latest(page, agent);
+        } else {
+          preview = latest(page, agent);
+          flushing = !preview?.final && needsFlush(page);
+        }
       } else if (agentKind === "codex" && page.source === "scrollback" && page.history_id === undefined && !page.turns.length &&
           (page.unavailable === "not_found" || page.unavailable === "no_reader")) {
         if (!canReadVisible || !current()) return;
@@ -414,12 +562,18 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
         if (speech) answer = visibleAnswer(read.text);
         else preview = visibleCodex(read.text, agent.attention === "working");
       } else if (speech && notFound) awaitingHistory = true;
+      else if (!speech && notFound && agent.attention === "done") flushing = true;
       else return;
-      const after = await occupant();
-      if (!current() || !after || after.agent_status !== before.agent_status ||
-          after.finish_id !== before.finish_id || after.turn_failed !== before.turn_failed) return;
-      if (visible && (after.revision !== before.revision || !Bun.deepEquals(after.core_status_time, before.core_status_time) ||
-          !Bun.deepEquals(after.scroll?.offset_from_bottom, before.scroll?.offset_from_bottom))) return;
-      return { conversation, transcript, preview, answer, visible, awaitingHistory, receivedAt, serverTime: page.server_time };
+      if (!notModified) {
+        const after = await occupant();
+        if (!current() || !after || after.agent_status !== before.agent_status ||
+            after.finish_id !== before.finish_id || after.turn_failed !== before.turn_failed) return;
+        if (visible && (after.revision !== before.revision || !Bun.deepEquals(after.core_status_time, before.core_status_time) ||
+            !Bun.deepEquals(after.scroll?.offset_from_bottom, before.scroll?.offset_from_bottom))) return;
+      } else if (!current()) return;
+      if (!speech && etag && agent.previewStamp && !visible && page.source !== "scrollback" && !page.unavailable) {
+        remember?.(agent_key, { stamp: agent.previewStamp, etag, page, serverTime: page.server_time });
+      }
+      return { conversation, transcript, preview, answer, visible, awaitingHistory, flushing, receivedAt, serverTime: page.server_time };
     } catch { /* Never refresh the desk on a failed read. */ }
 }

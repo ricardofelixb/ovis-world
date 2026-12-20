@@ -12,7 +12,7 @@ const tool = (input: string, name = "Bash") => ({ kind: "tool", name, input, sum
 const page = (...parts: unknown[]) => ({ source: "codex-transcript", turns: [prompt, assistant(...parts)] });
 
 async function fixture(read: (pane: string) => unknown) {
-  const roster = ["a", "b", "c", "helper"].map(pane => ({ pane, conversation: pane, status: "working" as const,
+  const roster = ["a", "b", "c", "d", "e", "helper"].map(pane => ({ pane, conversation: pane, status: "working" as const,
     changed_at: Date.parse(ts) - 1000, ...(pane === "helper" && { parent_pane_id: "a" }) }));
   const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster },
     { at_ms: 1, roster: [{ ...roster[0]!, conversation: "replacement" }] }] });
@@ -39,20 +39,21 @@ async function fixture(read: (pane: string) => unknown) {
     async close() { owner.abort(); await host.close(); } };
 }
 
-test("two nearby leads get only their own latest commentary and allowlisted action, without a terminal", async () => {
+test("up to four leads get only their own latest commentary and allowlisted action, without a terminal", async () => {
   const f = await fixture(pane => page(text("Earlier"), { kind: "thinking", text: "private" },
     text(`\x1b[33mChecking\u202e\n${pane}`), { kind: "shell", command: "private" },
     pane === "a" ? tool('{"cmd":"git diff -- private"}', "exec_command") : tool("bun test private")));
   try {
     await f.ask("helper");
     expect(f.paths).toEqual([]);
-    await Promise.all([f.ask("a"), f.ask("b"), f.ask("a"), f.ask("c")]);
-    await f.ask("c");
-    expect(f.frames).toHaveLength(2);
-    for (const id of ["a", "b"]) expect(f.frames).toContainEqual({ type: "desk.preview", id, agent_key: `conv:local:${id}`,
+    await Promise.all([f.ask("a"), f.ask("b"), f.ask("a"), f.ask("c"), f.ask("d"), f.ask("e")]);
+    await f.ask("e");
+    expect(f.frames).toHaveLength(4);
+    for (const id of ["a", "b", "c", "d"]) expect(f.frames).toContainEqual({ type: "desk.preview", id, agent_key: `conv:local:${id}`,
       text: `Checking ${id}`, command: id === "a" ? "git diff" : "bun test" });
     expect(f.paths.filter(p => p.includes("conversation")).sort()).toEqual([
-      "/api/pane/conversation?pane_id=a&prompts=2", "/api/pane/conversation?pane_id=b&prompts=2"]);
+      "/api/pane/conversation?pane_id=a&prompts=2", "/api/pane/conversation?pane_id=b&prompts=2",
+      "/api/pane/conversation?pane_id=c&prompts=2", "/api/pane/conversation?pane_id=d&prompts=2"]);
     expect(f.paths.every(p => p.includes("session/passive") || p.includes("conversation"))).toBeTrue();
   } finally { await f.close(); }
 });
@@ -141,19 +142,174 @@ test("an equivalent roster refresh does not cancel the pending native preview", 
   } finally { await f.close(); }
 });
 
-test.each(["passive", "disconnect", "terminal", "turn", "away"])("drop outstanding reads on %s change", async reason => {
+test("drop outstanding reads on passive, disconnect, terminal, turn, and away changes", async () => {
+  for (const reason of ["passive", "disconnect", "terminal", "turn", "away"] as const) {
+    const f = await fixture(() => {
+      const a = f.world.agents["conv:local:a"]!;
+      if (reason === "passive") f.host.advance(1);
+      if (reason === "disconnect") f.owner.abort();
+      if (reason === "terminal") f.world.agents[a.key] = { ...a, terminalId: "new" };
+      if (reason === "turn") f.world.agents[a.key] = { ...a, changedAt: Date.parse(ts) + 5000 };
+      if (reason === "away") f.world.agents[a.key] = { ...a, freshness: "away" };
+      return page(text("Old desk"));
+    });
+    try {
+      await f.ask("a");
+      expect(f.paths.some(p => p.includes("conversation"))).toBeTrue();
+      expect(f.frames).toEqual([]);
+    } finally { await f.close(); }
+  }
+});
+
+test("live terminal repaints and metadata ticks do not drop native transcript previews", async () => {
   const f = await fixture(() => {
     const a = f.world.agents["conv:local:a"]!;
-    if (reason === "passive") f.host.advance(1);
-    if (reason === "disconnect") f.owner.abort();
-    if (reason === "terminal") f.world.agents[a.key] = { ...a, terminalId: "new" };
-    if (reason === "turn") f.world.agents[a.key] = { ...a, changedAt: Date.parse(ts) + 5000 };
-    if (reason === "away") f.world.agents[a.key] = { ...a, freshness: "away" };
-    return page(text("Old desk"));
+    f.world.agents[a.key] = { ...a, contextPercent: 48, backgroundTasks: 2, plan: { done: 2, total: 4, current: "Verify" } };
+    return page(text("Updated src/preview.ts -> fixed on/off handling for conversation-watch-detached."));
   });
   try {
+    const a = f.world.agents["conv:local:a"]!;
+    // Simulate terminal revision advancing on the host after the initial snapshot.
+    f.world.agents[a.key] = { ...a, previewRevision: 0 };
     await f.ask("a");
-    expect(f.paths.some(p => p.includes("conversation"))).toBeTrue();
-    expect(f.frames).toEqual([]);
+    expect(f.frames).toEqual([{
+      type: "desk.preview", id: "a", agent_key: "conv:local:a",
+      text: "Updated src/preview.ts -> fixed on/off handling for conversation-watch-detached.",
+      command: "",
+    }]);
   } finally { await f.close(); }
+});
+
+test("prose keeps coding replies, inline markdown links, Done openings, and >8 KB answers while filtering secrets and raw paths", async () => {
+  const longBody = `Done. Fixed [preview.ts](file:///private/repo/preview.ts) for @ovis/sdk (3/4 checks, timeout=5000) and reduced token usage.\n\n${"Detail line.\n".repeat(900)}`;
+  const f = await fixture(() => ({
+    source: "codex-transcript",
+    turns: [prompt, assistant({ kind: "text", phase: "final_answer", text: longBody })],
+  }));
+  try {
+    await f.ask("a");
+    expect(f.frames).toEqual([{
+      type: "desk.preview", id: "a", agent_key: "conv:local:a",
+      text: "Done. Fixed preview.ts for @ovis/sdk (3/4 checks, timeout=5000) and reduced token usage.",
+      command: "",
+    }]);
+    expect(JSON.stringify(f.frames)).not.toContain("private");
+  } finally { await f.close(); }
+});
+
+test.each([
+  "Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig",
+  "token: supersecretvalue12345",
+  "Saved to /home/ricardo/private/file.txt",
+  "Opened ~/private/notes.md",
+  "Check C:\\Users\\private\\secret.txt",
+  "Key sk-1234567890abcdefghijklmnop",
+])("prose still filters credential and raw path %#", async unsafe => {
+  const f = await fixture(() => page(text(unsafe)));
+  try {
+    await f.ask("a");
+    expect(f.frames).toEqual([{ type: "desk.preview", id: "a", agent_key: "conv:local:a", text: "", command: "" }]);
+  } finally { await f.close(); }
+});
+
+test("runtime turns and trailing thinking or skill parts preserve final answers across all harnesses", async () => {
+  for (const [agent, source] of [
+    ["dsh-tui", "dsh-transcript"],
+    ["prime-agent", "pi-transcript"],
+    ["kimi-code", "kimi-transcript"],
+    ["qwen", "qwen-transcript"],
+    ["future-harness", "future-harness-transcript"],
+  ] as const) {
+    const roster = [{ pane: "p1", conversation: "c1", agent, status: "done" as const, changed_at: Date.parse(ts) - 1000 }];
+    const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] });
+    const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/api/pane/conversation") {
+        return Response.json({
+          source, history_id: `h-${agent}`,
+          turns: [
+            prompt,
+            assistant(
+              { kind: "text", phase: "final_answer", text: `Ready from ${agent}.` },
+              { kind: "thinking", text: "private reflection" },
+              { kind: "skill", skill: { name: "audit", evidence: "invocation", status: "loaded" } },
+            ),
+            { role: "user", ts, parts: [{ kind: "notice", text: "compacted", source: "async-result" }] },
+          ],
+        });
+      }
+      return fetch(input, init);
+    }, { preconnect: fetch.preconnect });
+    const config = { url: host.url, fetchImpl };
+    const initial = new AbortController();
+    let world = emptyWorld();
+    await discover(AbortSignal.any([initial.signal, AbortSignal.timeout(1500)]), event => {
+      world = reduce(world, event).model;
+      initial.abort();
+    }, () => {}, undefined, config);
+    const owner = new AbortController();
+    const frames: unknown[] = [];
+    const request = deskPreviews(config, frame => frames.push(frame), owner.signal, () => world);
+    try {
+      expect(world.agents["conv:local:c1"]?.capabilities.reply_final).toBeTrue();
+      await request({ id: `id-${agent}`, agent_key: "conv:local:c1" });
+      expect(frames).toMatchObject([{
+        type: "desk.preview", id: `id-${agent}`, agent_key: "conv:local:c1",
+        text: `Ready from ${agent}.`, final: true,
+      }]);
+    } finally { owner.abort(); await host.close(); }
+  }
+});
+
+test("reuses ETag 304 on unchanged refreshes and settles unflushed done replies on activity wakeup", async () => {
+  const roster = [{ pane: "p1", conversation: "c1", agent: "claude", status: "done" as const, changed_at: Date.parse(ts) - 1000 }];
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] });
+  let reads = 0, notModified = 0;
+  const seenEtags: (string | null)[] = [];
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/pane/conversation") {
+      reads++;
+      const headers = new Headers(init?.headers);
+      const ifNoneMatch = headers.get("if-none-match");
+      seenEtags.push(ifNoneMatch);
+      if (reads === 1) {
+        return Response.json({
+          source: "claude-transcript", history_id: "h-claude",
+          turns: [prompt, assistant({ kind: "text", phase: "commentary", text: "Almost done." })],
+        }, { headers: { etag: 'W/"v1"' } });
+      }
+      if (ifNoneMatch === 'W/"v2"') {
+        notModified++;
+        return new Response(null, { status: 304, headers: { etag: 'W/"v2"' } });
+      }
+      return Response.json({
+        source: "claude-transcript", history_id: "h-claude",
+        turns: [prompt, assistant({ kind: "text", phase: "final_answer", text: "Flushed final reply." })],
+      }, { headers: { etag: 'W/"v2"' } });
+    }
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  const config = { url: host.url, fetchImpl };
+  const initial = new AbortController();
+  let world = emptyWorld();
+  await discover(AbortSignal.any([initial.signal, AbortSignal.timeout(1500)]), event => {
+    world = reduce(world, event).model;
+    initial.abort();
+  }, () => {}, undefined, config);
+  const owner = new AbortController();
+  const frames: unknown[] = [];
+  const request = deskPreviews(config, frame => frames.push(frame), owner.signal, () => world);
+  const key = Object.keys(world.agents)[0]!;
+  try {
+    const first = request({ id: "done-1", agent_key: key });
+    setTimeout(() => request.notify(key), 30);
+    await first;
+    expect(frames).toMatchObject([{ type: "desk.preview", id: "done-1", text: "Flushed final reply.", final: true }]);
+    await request({ id: "done-2", agent_key: key });
+    expect(notModified).toBe(1);
+    expect(seenEtags.at(-1)).toBe('W/"v2"');
+    expect(frames).toHaveLength(2);
+    expect(frames[1]).toMatchObject({ type: "desk.preview", id: "done-2", text: "Flushed final reply.", final: true });
+  } finally { owner.abort(); await host.close(); }
 });
