@@ -72,8 +72,8 @@ class Station:
 	var conversation := ""
 	var turn := []
 	var ask := ""
-	var asked := 0
-	var shown := 0
+	var asked := -1
+	var shown := -1
 
 var stations: Array[Station] = []
 var seating := Seating.new()
@@ -94,6 +94,7 @@ var _signs: Array[Label3D] = []
 var neon_signs: Array[Neon] = []
 var _asks := 0
 var _next_preview := 0
+var _next_preview_batch := 0
 
 
 func mount(session: SessionState, room: Node3D, path := "user://seating.json") -> void:
@@ -446,9 +447,9 @@ func _check_preview(station: Station, lead: Dictionary) -> void:
 	station.occupant = occupant
 	station.turn = turn
 	station.ask = ""
-	station.asked = 0
+	station.shown = -1
 	if not same:
-		station.shown = 0
+		station.asked = -1
 		station.conversation = ""
 	station.screen.show_preview("", "", same)
 
@@ -457,15 +458,16 @@ func _previewable(station: Station) -> bool:
 	return not station.occupant.is_empty() and station.key != _session.focused_agent_key
 
 
-# Ask the companion for the nearest visible desks' latest agent update. Reads
-# are passive: no attachment, focus or seen receipt. The overview never asks.
+# Reads are passive: no attachment, focus or seen receipt. The overview never asks.
 func _poll_previews(now: int) -> void:
 	for station in stations:
 		if station.ask and now - station.asked > PREVIEW_TTL:
 			station.ask = ""
-		if station.shown and now - station.shown > PREVIEW_TTL:
-			station.shown = 0
+		if station.shown >= 0 and now - station.shown > PREVIEW_TTL:
+			station.shown = -1
 			station.screen.show_preview("", "", true)
+	if now < _next_preview_batch:
+		return
 	var camera := get_viewport().get_camera_3d()
 	if not _live_link() or stale or is_instance_valid(range_eye) or not camera:
 		return
@@ -478,11 +480,15 @@ func _poll_previews(now: int) -> void:
 				or glass.global_basis.z.dot(eye - glass.global_position) <= 0:
 			continue
 		nearby.append(station)
+	if nearby.is_empty():
+		return
+	_next_preview_batch = now + PREVIEW_EVERY
+	# Unrequested leads first, then the oldest attempt, even if it returned nothing.
 	nearby.sort_custom(func(a: Station, b: Station) -> bool:
+		if a.asked != b.asked:
+			return a.asked < b.asked
 		return eye.distance_squared_to(a.desk.global_position) < eye.distance_squared_to(b.desk.global_position))
 	for station: Station in nearby.slice(0, PREVIEW_DESKS):
-		if station.asked and now - station.asked < PREVIEW_EVERY:
-			continue
 		_asks += 1
 		station.ask = "desk-%d" % _asks
 		station.asked = now
