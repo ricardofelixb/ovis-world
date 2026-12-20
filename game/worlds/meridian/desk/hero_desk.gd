@@ -77,7 +77,7 @@ func _ready() -> void:
 			var lod := part as MeshInstance3D
 			_lod_ranges[lod] = Vector2(lod.visibility_range_begin, lod.visibility_range_end)
 			if room_gi:
-				(part as MeshInstance3D).gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+				lod.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
 			if not lod_pieces.has(piece):
 				lod_pieces[piece] = []
 			lod_pieces[piece].append(part)
