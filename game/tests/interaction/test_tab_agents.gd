@@ -158,7 +158,7 @@ func test_tabletop_retains_only_visible_focus_without_expanding_the_pointer() ->
 
 
 func test_a_new_desk_earns_focus_but_a_glance_back_needs_no_dwell() -> void:
-	var eye := _focus_office(8)
+	var eye := _focus_office(12)
 	var near := loader.binder.stations[4].desk
 	var far_desk := loader.binder.stations[6].desk
 	loader.user.global_position = near.to_global(Vector3(0, 0, 1.8))
@@ -326,13 +326,13 @@ func test_focus_matches_the_seat_ease_unless_already_retreating() -> void:
 	var eye := _focus_office()
 	var map := _navigation_map()
 	var walk := controls.walk
-	var desk := loader.binder.stations[0].desk
+	var desk := loader.binder.desk_for_agent("lead_00")
 	walk.body.global_position = desk.to_global(Vector3(0, 0, 1.5))
 	eye.look_at(desk.to_global(Vector3.UP))
 	controls.advance(1.0)
 	var lens := eye.attributes as CameraAttributesPractical
 	for retreat: bool in [false, true]:
-		walk.sit(desk.get_node("focus_camera") as Camera3D, loader.binder.stations[0].key)
+		walk.sit(desk.get_node("focus_camera") as Camera3D, "lead_00")
 		controls.advance(walk.SIT_SECONDS / 2)
 		check(absf(lens.dof_blur_amount - 0.0485) < 0.001, "halfway to reading strength at mid-sit")
 		controls.advance(walk.SIT_SECONDS / 2)
