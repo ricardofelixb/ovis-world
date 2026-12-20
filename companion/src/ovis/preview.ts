@@ -20,9 +20,11 @@ const blockMark = /^\s*(?:#{1,6} |[-*+] |\d+[.)] |> )/u;
 const inlineLink = /!?\[([^\]\n]{0,200})\]\(([^()\s]{1,2000})(?:\s+"[^"\n]{0,200}")?\)/gu;
 const linkTarget = /[/.#:]/u;
 const standaloneLink = /^(?:[-*] )?(?:(?:https?|file):\/\/\S+|\[[^\]]+\]\((?:(?:https?|file):\/\/|\/)[^)]*\))$/;
-const rawPath = /(?:^|[\s([{'"`=:,*])(?:~[\\/]|\\\\[^\s\\]|[A-Za-z]:[\\/]|\/[^\s/])/u;
-const secretKeyword = /password|passwd|passphrase|passcode|secret|credential|token|authorization|bearer|cookie|api[ _-]?key|private[ _-]?key|access[ _-]?key|\bt?otp\b|mnemonic|\bone[ -]?time(?:[ _-]+\w+){0,2}[ _-]+code\b|\b(?:verification|login|sign[ -]?in|security|auth(?:entication)?|confirmation|2fa|mfa|pin|backup|recovery|reset|access|device|pairing)[ _-]+code\b|\bpin\s*(?:[:=]|is\b)\s*\S/i;
-const secretLiteral = /\b(?:sk-|gh[pousr]_|github_pat_|glpat-|npm_|pypi-|AKIA|xox[baprs]-|eyJ)|-----BEGIN\b|\b[0-9a-f]{32,}\b/i;
+const rawUrl = /[a-z][a-z0-9+.-]*:\/\/\S+/i;
+const rawPath = /(?:^|[\s([{'"`=:,*<])(?:~[\\/]|\\\\[^\s\\]|[A-Za-z]:[\\/]|\/[^\s/])/u;
+const userAtHost = /[^\s@([{'"`<]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|[^\s@([{'"`<]+:[^\s@]+@[A-Za-z0-9.-]+/u;
+const secretKeyword = /password|passwd|passphrase|passcode|secret|credential|token|authorization|bearer|cookie|api[ _-]?key|private[ _-]?key|access[ _-]?key|\bt?otp\b|mnemonic|\bone[ -]?time(?:[ _-]+\w+){0,2}[ _-]+code\b|\b(?:verification|login|sign[ -]?in|security|auth(?:entication)?|confirmation|2fa|mfa|pin|backup|recovery|reset|access|device|pairing)[ _-]+code\b|\bpin\s*(?:[:=]|is\b)\s*\S|\b[a-z0-9_]*_key\s*[:=]\s*\S/i;
+const secretLiteral = /\b(?:sk-|sk_(?:live|test)_|rk_(?:live|test)_|gh[pousr]_|github_pat_|glpat-|npm_|pypi-|AKIA|ASIA|AIza|ya29\.|SG\.|xox[baprs]-|eyJ)|-----BEGIN\b|\b[0-9a-f]{32,}\b/i;
 
 // Check the entire opening paragraph before clipping so a credential
 // crossing the cut can't leave a prefix.
@@ -36,7 +38,7 @@ function prose(value: unknown) {
     .join(" ").replace(/[\p{Cc}\p{Cf}]/gu, " ");
   if (/\btool\s+output\b/i.test(plain)) return "";
   if (/^\s*(?:error\b|failed\b|thinking\b|reasoning\b|working\b)\s*(?:$|[:(…])/i.test(plain)) return "";
-  if (/(?:https?|file):\/\/\S+/i.test(plain) || rawPath.test(plain) || secretKeyword.test(plain) || secretLiteral.test(plain)) return "";
+  if (rawUrl.test(plain) || rawPath.test(plain) || userAtHost.test(plain) || secretKeyword.test(plain) || secretLiteral.test(plain)) return "";
   const cleaned = plain.replace(/\s+/gu, " ").trim();
   const short = sanitizeSnippet(cleaned) ?? "";
   return cleaned.length > 160 && short.length >= 159 ? cutText(short, 157).trimEnd() + "…" : short;
