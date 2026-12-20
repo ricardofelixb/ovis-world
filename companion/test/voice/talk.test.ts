@@ -7,21 +7,26 @@ import { startFakeOvis } from "../fake-ovis";
 import { speech } from "../fake-ovis/voice";
 
 const turn = (role: string, text: string, ts: string) => ({ role, ts, parts: [{ kind: "text", text }] });
-async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () => Promise<void>) {
-  const page = { source: "codex-transcript", history_id: "orbit", turns: [turn("user", "Sky?", "1"), turn("assistant", "Old.", "2")] };
+const hostClock = (offset = 0) => new Date(Date.now() + 120_000 + offset).toISOString();
+async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () => Promise<void>,
+  harness = "codex", source = `${harness}-transcript`) {
+  const page = { source, history_id: "orbit", turns: [turn("user", "Sky?", "1"), turn("assistant", "Old.", "2")] };
   const requests: { text: string; voice: string }[] = [];
   const owner = new AbortController(), initial = new AbortController();
   const roster = [{ pane: "parent", status: "idle", conversation: "lead" },
-    { pane: "helper", status: "idle", conversation, parent_pane_id: "parent" }] as const;
+    { pane: "helper", status: "idle", conversation, agent: harness, parent_pane_id: "parent" }] as const;
   let drive = true;
   const fake = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster: [...roster] },
     ...reason === "draft" ? [{ at_ms: 0, send_error: "input_draft" as const }] : [],
     { at_ms: 1, prompt: { pane: "helper", question: reason === "approval" ? "Proceed?" : null } },
     { at_ms: 2, roster: [roster[0], { ...roster[1], conversation: "changed" }] },
   ] }, { role: () => drive ? "drive" : "watch", speech: reason !== "vanilla",
+    targets: pane => pane === "helper" && conversation === "bound" ? `${harness}:confirmed` : undefined,
     beforeSubmitReceipt, conversation: () => {
       if (reason === "baseline") fake.advance(2);
-      return reason === "unreadable" ? { ...page, recovery: true } : page;
+      if (reason === "unreadable") return { source: "scrollback", turns: [], unavailable: "no_reader" };
+      if (reason === "not_found" && !page.history_id) return { source: "scrollback", turns: [], unavailable: "not_found" };
+      return reason === "not_found" || reason === "unwritten" ? { ...page, server_time: hostClock() } : page;
     }, async speak(request) {
       requests.push(await request.json() as { text: string; voice: string });
       return speech();
@@ -69,8 +74,53 @@ test.each(["", "bound"])("standing voice can submit only to the named helper (%s
   expect(f.fake.log.frames.some(x => ["input", "resize", "keys", "insert"].includes(x.type))).toBeFalse();
 });
 
+test.each([
+  ["agy", "agy-transcript"], ["claude", "claude-transcript"], ["pi", "pi-transcript"],
+  ["prime-agent", "pi-transcript"], ["dsh-tui", "dsh-transcript"],
+])("unbound %s can submit and speak a fresh final from %s", async (harness, source) => {
+  await using f = await fixture("", "", undefined, harness, source);
+  expect(f.agent).toMatchObject({ agentKind: harness, target: null, capabilities: { send: false } });
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  expect(f.fake.log.frames.filter(x => x.type === "submit")).toMatchObject([
+    { agent_only: true, pane_id: "helper", text: "Chart the southern sky" },
+  ]);
+  expect(f.fake.log.frames.find(x => x.type === "submit")).not.toHaveProperty("expected_target");
+  const text = "Worked for 3s\n\n• on/off\nPassword: synthetic";
+  f.page.turns.push(turn("user", "Chart the southern sky", "3"), turn("assistant", text, "4"));
+  await f.status("done", 1);
+  for (let i = 0; i < 100 && !f.frames.some(x => x.final && !x.more); i++) await Bun.sleep(10);
+  expect(f.requests.map(r => r.text).join("")).toBe(text);
+  expect(f.fake.log.requests.some(r => r.startsWith("GET /api/pane/read"))).toBeFalse();
+});
+
+test.each(["bound", "observed"])("a non-Codex helper uses only the %s binding", async conversation => {
+  await using f = await fixture("", conversation, undefined, "claude");
+  const binding = conversation === "bound" ? "claude:confirmed" : undefined;
+  expect(f.agent.target?.binding).toBe(binding);
+  expect(await f.talk()).toMatchObject({ error: "" });
+  const submits = f.fake.log.frames.filter(x => x.type === "submit");
+  expect(submits).toMatchObject([{ pane_id: "helper", agent_only: true }]);
+  expect(submits[0]?.expected_target).toBe(binding);
+});
+
+test.each(["not_found", "unwritten"])("uses a fresh transcript after a %s baseline, not an old copy of the prompt", async reason => {
+  await using f = await fixture(reason, "", undefined, "agy");
+  f.page.history_id = reason === "unwritten" ? "unwritten:helper" : "";
+  f.page.turns.length = 0;
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  f.page.history_id = "prior-history";
+  f.page.turns.push(turn("user", "Chart the southern sky", hostClock(-20000)), turn("assistant", "Old.", hostClock(-19000)));
+  await f.status("done", 1);
+  expect(f.requests).toBeEmpty();
+  f.page.history_id = "new-history";
+  f.page.turns.splice(0, 2, turn("user", "Chart the southern sky", hostClock()), turn("assistant", "Fresh.", hostClock()));
+  await f.status("done", 2);
+  for (let i = 0; i < 100 && !f.requests.length; i++) await Bun.sleep(10);
+  expect(f.requests.map(r => r.text)).toEqual(["Fresh."]);
+});
+
 test.each(["vanilla", "changed", "watch", "approval", "draft", "unknown"])("refuse or report %s without retrying", async reason => {
-  await using f = await fixture(reason);
+  await using f = await fixture(reason, "", undefined, "pi");
   const end = await f.talk();
   expect(end?.error).toMatch(reason === "unknown" ? /check/i : reason === "draft" ? /draft/i : /\S/);
   expect(f.fake.log.frames.filter(x => x.type === "submit")).toHaveLength(Number(["draft", "unknown"].includes(reason)));
@@ -116,8 +166,10 @@ test("a repaint during the take doesn't lose the reply", async () => {
   expect(f.requests.map(r => r.text)).toEqual(["Orion rises."]);
 });
 
-test("reports unavailable playback separately from successful delivery", async () => {
-  await using f = await fixture("unreadable");
+test.each([
+  ["unreadable", "agy", "agy-transcript"], ["mismatched", "dsh-tui", "pi-transcript"],
+])("reports %s playback separately from successful delivery", async (reason, harness, source) => {
+  await using f = await fixture(reason, "", undefined, harness, source);
   expect(await f.talk("anna")).toMatchObject({ error: "" });
   expect(f.fake.log.frames.filter(x => x.type === "submit")).toHaveLength(1);
   expect(f.frames.filter(x => x.type === "voice.reply.text")).toEqual([expect.objectContaining({
@@ -147,7 +199,7 @@ test("ignores a different prompt without losing the watch for the take", async (
 }, 8000);
 
 test.each(["esc", "failed", "replaced", "muted"])("a standing take that is %s never speaks an old or other reply", async why => {
-  await using f = await fixture(why === "failed" ? "draft" : "");
+  await using f = await fixture(why === "failed" ? "draft" : "", "", undefined, "claude");
   expect(await f.talk(why === "muted" ? undefined : "anna")).toMatchObject({ error: why === "failed" ? expect.stringMatching(/draft/i) : "" });
   if (why === "esc") f.card.action({ type: "voice.cancel" });
   if (why === "replaced") f.card.action({ type: "talk.begin", agent_key: f.agent.key, stamp: f.agent.previewStamp!, clip_id: 2 });

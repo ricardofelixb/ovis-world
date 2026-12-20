@@ -96,6 +96,16 @@ const visibleAnswers: Record<string, string> = {
   "unbound-visible-short": "✅",
   "unbound-visible-long": "Password: synthetic\n\nYour PIN is 1234. Your passcode is 4321.\nYour verification code is 123 456. Your one-time login code is 1234.\n\n"
     + "Working with [links](https://example.org) and /paths\n```\n    x = 42\n```\n" + "a".repeat(70_000),
+  "unbound-visible-timer": "Here you go.",
+  "unbound-visible-timer-short": "Worked for 3s",
+  "unbound-visible-timer-minutes": "Here you go.\nWorked for 3s\n\nPassword: synthetic / literal",
+  "unbound-visible-literal-timer": "Literal status:\nWorked for 3s",
+  "unbound-seated-pi": "Literal status:\n\nWorked for 3s\n\n• on/off",
+};
+const footers: Record<string, string> = {
+  "unbound-visible-timer": "3s",
+  "unbound-visible-timer-short": "<1s • 11:19",
+  "unbound-visible-timer-minutes": "2m 14s • 7:05 PM",
 };
 
 for (const scenario of [
@@ -111,10 +121,12 @@ for (const scenario of [
     const divider = activity ? "▸ Worked for 2s\n\n" : "";
     let visible = `› Sky?\n\n${activity}• Working (1s • esc to interrupt)\n\n›\n\n  GPT-5 high`;
     let recovery = scenario === "unbound-visible-list";
-    const unbound = { pane: "p1", conversation: "" };
+    const pi = scenario === "unbound-seated-pi";
+    const unbound = { pane: "p1", conversation: "", ...(pi && { agent: "pi" }) };
     const visibleOnly = scenario.startsWith("unbound-visible");
+    const unboundReply = visibleOnly || pi;
     const requests: { voice: string; text: string }[] = [];
-    const fake = await startFakeOvis(visibleOnly ? { runtime: "hc", steps: [
+    const fake = await startFakeOvis(unboundReply ? { runtime: "hc", steps: [
       { at_ms: 0, roster: [{ ...unbound, status: "idle" }] },
       { at_ms: 1, roster: [{ ...unbound, status: "working" }] },
       { at_ms: 2, roster: [{ ...unbound, status: "done", finish_id: 1 }] },
@@ -127,10 +139,10 @@ for (const scenario of [
       manualReceipt: scenario === "send-errors" || scenario === "speech-interrupt-pending",
       visible: () => visible,
       conversation: () => visibleOnly ? { source: "scrollback", unavailable: "not_found", turns: [], recovery: recovery ? "waiting" : undefined }
-        : { source: "codex-transcript", history_id: "orbit", turns },
+        : { source: pi ? "pi-transcript" : "codex-transcript", history_id: "orbit", turns },
       async speak(request) {
         requests.push(await request.json() as { voice: string; text: string });
-        if (visibleOnly) return speech();
+        if (unboundReply) return speech();
         const bytes = await speech().bytes();
         return new Response(new ReadableStream({
           start(controller) { controller.enqueue(bytes.slice(0, 23)); controller.enqueue(bytes.slice(23)); },
@@ -234,8 +246,8 @@ for (const scenario of [
         clip(clip_id);
         expect(await waitFor("voice.end")).toMatchObject({ clip_id, error: expect.stringMatching(/.+/) });
       };
-      if (visibleOnly) {
-        expect(row!.target).toBeNull();
+      if (unboundReply) {
+        expect(row).toMatchObject({ target: null, capabilities: { send: false } });
         send("speech.listen", { ...grant, voice: "anna", confirm_id: "seat" });
         key("", "Skyx"); key("Backspace"); key("", "?"); key("Enter");
         await until(() => writes().length === 4);
@@ -247,13 +259,17 @@ for (const scenario of [
         const delayMs = scenario === "unbound-visible-1200" ? 1200 : scenario === "unbound-visible-400" ? 400 : 150;
         // Exercise both a lingering commentary line and a final that is the first prose to appear.
         const provisional = answer ? `• ${answer.replaceAll("\n", "\n  ")}\n\n` : delayMs === 1200 ? "" : "• Checking the sky.\n\n";
-        visible = `› Sky?\n\n${activity}${divider}${provisional}› unsent draft\n\n  GPT-5 high`;
+        const timer = footers[scenario] ? `  Worked for ${footers[scenario]}\n\n\n` : "";
+        visible = `› Sky?\n\n${activity}${divider}${provisional}${timer}› unsent draft\n\n  GPT-5 high`;
+        if (pi) turns.push({ role: "user", ts: "1", parts: [{ kind: "text", text: "Sky?" }] },
+          { role: "assistant", ts: "2", parts: [{ kind: "text", text: answer }] });
         fake.advance(1);
         await until(() => row?.attention === "done");
         if (answer) {
           await waitFor("speech.chunk", 3500);
           await until(() => messages.some(m => m.type === "voice.reply.text" && m.final && !m.more));
-          expect(requests.map(r => r.text).join("") === answer).toBeTrue();
+          expect(requests.map(r => r.text).join("")).toBe(answer);
+          if (pi) expect(fake.log.requests.some(r => r.startsWith("GET /api/pane/read"))).toBeFalse();
           expect(requests.every(r => r.voice === "anna" && r.text.length <= 1000)).toBeTrue();
         } else {
           await Bun.sleep(delayMs);

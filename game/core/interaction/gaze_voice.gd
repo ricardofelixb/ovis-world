@@ -52,10 +52,9 @@ func _row(key: String) -> Dictionary:
 func _refusal(row: Dictionary) -> String:
 	var caps: Dictionary = row.get("capabilities", {})
 	var machine: Dictionary = _session.mirror.machines.get(row.get("machineId"), {})
-	var target: Variant = row.get("target")
 	if not _session.speech_supported() or not machine.get("speech", false) \
 		or row.get("freshness") != "live" or not row.get("previewStamp") or not row.get("terminalId") \
-		or row.get("refusal") or (not target and row.get("agentKind") != "codex"):
+		or row.get("refusal") or not row.get("agentKind"):
 		return UNAVAILABLE
 	if not machine.get("drive"):
 		return "Drive permission required."
