@@ -90,7 +90,11 @@ for (const problem of ["upload", "path", "terminal-insert"]) test(`image paste r
   expect(h.writes()).toBeEmpty();
 });
 
-for (const scenario of ["unbound-visible", "unbound-visible-400", "unbound-visible-1200", "unbound-visible-pin", "unbound-visible-passcode", "speech-interrupt", "speech-interrupt-pending", "upstream-no-speech", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch", "helper"]) {
+for (const scenario of [
+  "unbound-visible", "unbound-visible-400", "unbound-visible-1200", "unbound-visible-pin", "unbound-visible-passcode",
+  "unbound-visible-verification", "unbound-visible-one-time-login", "speech-interrupt", "speech-interrupt-pending",
+  "upstream-no-speech", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch", "helper",
+]) {
   test(`${scenario}: authenticated native input and terminal-bound voice`, async () => {
     const turns: unknown[] = [];
     let cancelled = false;
@@ -230,7 +234,9 @@ for (const scenario of ["unbound-visible", "unbound-visible-400", "unbound-visib
         await until(() => row?.attention === "working");
         await Bun.sleep(80);
         const secret = scenario === "unbound-visible-pin" ? "Your PIN is 1234." :
-          scenario === "unbound-visible-passcode" ? "Your passcode is 4321." : "";
+          scenario === "unbound-visible-passcode" ? "Your passcode is 4321." :
+          scenario === "unbound-visible-verification" ? "Your verification code is 123 456." :
+          scenario === "unbound-visible-one-time-login" ? "Your one-time login code is 1234." : "";
         const delayMs = scenario === "unbound-visible-1200" ? 1200 : scenario === "unbound-visible-400" ? 400 : 150;
         // Exercise both a lingering commentary line and a final that is the first prose to appear.
         const provisional = secret ? `• Blue. ${secret}\n\n` : delayMs === 1200 ? "" : "• Checking the sky.\n\n";

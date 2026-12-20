@@ -74,7 +74,10 @@ test.each(["old", "secret", "commentary", "failed", "tool", "blocked", "changed"
   expect(f.frames).toBeEmpty();
 });
 
-test.each(["Your PIN is 1234.", "Your passcode is 4321."])("never synthesize a transcript containing %s", async credential => {
+test.each([
+  "Your PIN is 1234.", "Your passcode is 4321.",
+  "Your verification code is 123 456.", "Your one-time login code is 1234.",
+])("never synthesize a transcript containing %s", async credential => {
   await using f = await fixture("orbit");
   f.listen();
   f.page.turns.push(turn("user", "New?", "3"));
