@@ -79,8 +79,12 @@ func show_preview(update: Variant, action: Variant, keep_reply := false) -> void
 	var reply := _clean_text(update)
 	if reply or not keep_reply:
 		_update = reply
-	_action = str(action) if action is String and (_command.search(str(action)) or _tool.search(str(action))) else ""
+	_action = clean_action(action)
 	_apply(alert)
+
+
+static func clean_action(action: Variant) -> String:
+	return str(action) if action is String and (_command.search(str(action)) or _tool.search(str(action))) else ""
 
 
 static func text_font() -> Font:

@@ -5,6 +5,7 @@ import { hireDesk } from "./ipc/hire";
 import { startIpc } from "./ipc/server";
 import { emptyWorld, reduce, type OvisEvent } from "./model";
 import { discover } from "./ovis/discovery";
+import { deskActivity } from "./ovis/activity";
 import { deskPreviews } from "./ovis/preview";
 import { focusReceipts } from "./ovis/seen";
 import { focusedTerminal } from "./terminal/focus";
@@ -26,6 +27,7 @@ const ipc = startIpc((send, signal, blocked, binary) => {
     send(frame);
   }, blocked, binary);
   if (config) preview = deskPreviews(config, send, signal, () => world);
+  const activity = config && deskActivity(config, send, signal, () => world);
   hire = hireDesk(config, send, signal, () => world);
   const snapshot = () => send({ type: "world.snapshot", ...world });
   function publish(event: OvisEvent) {
@@ -38,6 +40,7 @@ const ipc = startIpc((send, signal, blocked, binary) => {
     else send({ type: "world.patch", ...patch });
     terminal?.(world);
     card?.sync();
+    activity?.();
   }
   dismiss = dismissAgent(config, send, signal, () => world, publish);
   if (config && terminal) card = deskCard(config, voice, terminal, send, signal, () => world, publish, binary);

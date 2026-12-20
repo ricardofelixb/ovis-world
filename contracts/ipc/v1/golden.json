@@ -7,6 +7,7 @@
   {"v":1,"type":"world.resync"},
   {"v":1,"type":"desk.preview.read","id":"1","agent_key":"conv:local:orbit"},
   {"v":1,"type":"desk.preview","id":"1","agent_key":"conv:local:orbit","text":"Checking the layout","command":"git diff"},
+  {"v":1,"type":"desk.preview.changed","agent_key":"conv:local:orbit"},
   {"v":1,"type":"hire.options","id":"choices-1"},
   {"v":1,"type":"hire.catalog","id":"choices-1","machines":[{"id":"sky","name":"Sky","workspaces":[{"id":"w","name":"Observatory"}],"agents":[{"kind":"codex","label":"Codex"}]}]},
   {"v":1,"type":"hire.directories","id":"dirs-1","machine_id":"sky","path":"/home/user/projects"},

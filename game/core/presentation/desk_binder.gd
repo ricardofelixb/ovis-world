@@ -13,11 +13,10 @@ const Neon = preload("res://worlds/meridian/workspace_neon.gd")
 const Pendant = preload("res://worlds/meridian/pendant.gd")
 const HERO = preload("res://worlds/meridian/desk/hero_desk.tscn")
 const ROOM_COUNT := Seating.DESKS / Seating.ROOM
-## Read the latest update for at most this many visible lead desks this close.
+## One shared read budget for all floors.
 const PREVIEW_DESKS := 2
-const PREVIEW_RANGE := 5.0
 const PREVIEW_EVERY := 3000
-## Drop an update the desk has not refreshed, so old work never reads as current.
+## Only pending reads and tool activity expire. The reply belongs to the conversation.
 const PREVIEW_TTL := 12000
 
 class Hire:
@@ -67,13 +66,17 @@ class Station:
 	var team: Team
 	var screen: Idle
 	var key := ""
-	# A reply belongs to the conversation. Only actions and reads belong to a turn.
-	var occupant := []
-	var conversation := ""
+
+# Stations are reused across floors. Only the verified lead owns this content.
+class Preview:
+	var occupant: Array
 	var turn := []
+	var conversation := ""
+	var reply := ""
+	var action := ""
 	var ask := ""
-	var asked := 0
-	var shown := 0
+	var asked := -1
+	var retry := false
 
 var stations: Array[Station] = []
 var seating := Seating.new()
@@ -92,8 +95,12 @@ var _hire: Hire
 var _watch: Array = []
 var _signs: Array[Label3D] = []
 var neon_signs: Array[Neon] = []
+var _previews: Dictionary[String, Preview] = {}
+# Dictionary insertion order gives one FIFO slot per lead, including during a read.
+var _queued: Dictionary[String, bool] = {}
 var _asks := 0
 var _next_preview := 0
+var _next_preview_batch := 0
 
 
 func mount(session: SessionState, room: Node3D, path := "user://seating.json") -> void:
@@ -253,13 +260,17 @@ func identity(key: String) -> Array:
 	var lead := seating.lead_for(key)
 	while true:
 		var row: Dictionary = _session.mirror.agents[key]
-		var target: Dictionary = row.target if row.get("target") is Dictionary else {}
-		result.append([key, row.get("machineId"), row.get("workspaceId"), row.get("paneId"),
-			row.get("terminalId"), row.get("agentKind"), target.get("binding"), row.get("parentKey"), row.get("helper", false)])
+		result.append(_agent_identity(key, row))
 		if key == lead:
 			break
 		key = row.parentKey
 	return result
+
+
+func _agent_identity(key: String, row: Dictionary) -> Array:
+	var target: Dictionary = row.target if row.get("target") is Dictionary else {}
+	return [key, row.get("machineId"), row.get("workspaceId"), row.get("paneId"),
+		row.get("terminalId"), row.get("agentKind"), target.get("binding"), row.get("parentKey"), row.get("helper", false)]
 
 
 func travel(number: int) -> void:
@@ -304,9 +315,14 @@ func _refresh() -> void:
 	var count := 0
 	_helpers = 0
 	var places := {}
+	for key: String in _previews.keys():
+		if not agents.has(key):
+			_previews.erase(key)
+			_queued.erase(key)
 	for key: String in agents:
 		var agent: Dictionary = agents[key]
 		var place := seating.location(key)
+		_check_preview(key, agent, place.x != 0)
 		if place.x:
 			places[key] = place
 			if Board._helper(agent) and agent.get("attention") == "working":
@@ -422,92 +438,110 @@ func _render() -> void:
 			for helper in seating.helpers(station.key):
 				members.append(agents[helper])
 			station.screen.show_agent(lead, stale)
-			_check_preview(station, lead)
+			_paint_preview(station)
 			station.team.apply(current_floor, i + 1, lead, members, selected, stale, _session.reduced_motion)
 	changed.emit()
 
 
 # Copy scalar fields: the mirror can edit rows in place.
-func _check_preview(station: Station, lead: Dictionary) -> void:
-	var occupant := []
-	var turn := []
+func _check_preview(key: String, lead: Dictionary, seated: bool) -> void:
 	var abilities: Dictionary = lead.capabilities if lead.get("capabilities") is Dictionary else {}
 	var machine: Dictionary = _session.mirror.machines.get(lead.get("machineId", ""), {})
-	if _live_link() and machine.get("state") == "connected" and machine.get("freshness") == "live" \
-			and lead.get("freshness") == "live" and lead.get("previewStamp") and not lead.get("refusal") \
-			and not Board._helper(lead) and abilities.get("reply_final") == true:
-		occupant = [identity(station.key), lead.previewStamp]
-		var finish: Dictionary = lead.finish if lead.get("finish") is Dictionary else {}
-		turn = [lead.get("previewRevision"), finish.get("epoch"), finish.get("id"),
-			lead.get("attention"), lead.get("changedAt"), lead.get("pendingPrompt")]
-	var same := occupant == station.occupant
-	if same and turn == station.turn:
+	if not seated or not _live_link() or machine.get("state") != "connected" or machine.get("freshness") != "live" \
+			or lead.get("freshness") != "live" or not lead.get("previewStamp") or lead.get("refusal") \
+			or Board._helper(lead) or abilities.get("reply_final") != true:
+		_previews.erase(key)
+		_queued.erase(key)
 		return
-	station.occupant = occupant
-	station.turn = turn
-	station.ask = ""
-	station.asked = 0
-	if not same:
-		station.shown = 0
-		station.conversation = ""
-	station.screen.show_preview("", "", same)
+	var occupant := [_agent_identity(key, lead), lead.previewStamp]
+	var preview: Preview = _previews.get(key)
+	if not preview or preview.occupant != occupant:
+		preview = Preview.new()
+		preview.occupant = occupant
+		_previews[key] = preview
+	var finish: Dictionary = lead.finish if lead.get("finish") is Dictionary else {}
+	var plan: Dictionary = lead.plan if lead.get("plan") is Dictionary else {}
+	var turn := [lead.get("previewRevision"), finish.get("epoch"), finish.get("id"),
+		lead.get("attention"), lead.get("changedAt"), lead.get("pendingPrompt"), lead.get("snippet"),
+		plan.get("current"), plan.get("done"), plan.get("total"), lead.get("contextPercent"), lead.get("backgroundTasks")]
+	if preview.turn != turn:
+		preview.turn = turn
+		preview.ask = ""
+		preview.action = ""
+		_queued[key] = true
 
 
-func _previewable(station: Station) -> bool:
-	return not station.occupant.is_empty() and station.key != _session.focused_agent_key
+func _paint_preview(station: Station) -> void:
+	var preview: Preview = _previews.get(station.key)
+	if preview:
+		station.screen.show_preview(preview.reply, preview.action)
+	else:
+		station.screen.show_preview("", "")
 
 
-# Ask the companion for the nearest visible desks' latest agent update. Reads
-# are passive: no attachment, focus or seen receipt. The overview never asks.
+# Expire only pending reads and actions. An unanswered read gets one retry at the tail.
 func _poll_previews(now: int) -> void:
-	for station in stations:
-		if station.ask and now - station.asked > PREVIEW_TTL:
-			station.ask = ""
-		if station.shown and now - station.shown > PREVIEW_TTL:
-			station.shown = 0
-			station.screen.show_preview("", "")
-	var camera := get_viewport().get_camera_3d()
-	if not _live_link() or stale or is_instance_valid(range_eye) or not camera:
+	if not _live_link() or stale:
 		return
-	var nearby: Array[Station] = []
-	var eye := camera.global_position
-	for station in stations:
-		var glass: Node3D = station.desk.get_node_or_null("monitor_surface") as Node3D if station.desk else null
-		if not glass or not _previewable(station) or eye.distance_to(glass.global_position) > PREVIEW_RANGE \
-				or not camera.is_position_in_frustum(glass.global_position) \
-				or glass.global_basis.z.dot(eye - glass.global_position) <= 0:
+	for key: String in _previews:
+		var preview := _previews[key]
+		if now - preview.asked <= PREVIEW_TTL:
 			continue
-		nearby.append(station)
-	nearby.sort_custom(func(a: Station, b: Station) -> bool:
-		return eye.distance_squared_to(a.desk.global_position) < eye.distance_squared_to(b.desk.global_position))
-	for station: Station in nearby.slice(0, PREVIEW_DESKS):
-		if station.asked and now - station.asked < PREVIEW_EVERY:
+		if preview.ask:
+			preview.ask = ""
+			if not preview.retry and not _queued.has(key):
+				_queued[key] = false
+		if preview.action:
+			preview.action = ""
+			for station in stations:
+				if station.key == key and station.screen:
+					station.screen.show_preview("", "", true)
+	if now < _next_preview_batch or _queued.is_empty():
+		return
+	var sent := 0
+	for key: String in _queued.keys():
+		var preview := _previews[key]
+		if preview.ask or key == _session.focused_agent_key:
 			continue
+		preview.retry = not _queued[key]
+		_queued.erase(key)
 		_asks += 1
-		station.ask = "desk-%d" % _asks
-		station.asked = now
-		_session.link.send({"v":1, "type":"desk.preview.read", "id":station.ask, "agent_key":station.key})
+		preview.ask = "desk-%d" % _asks
+		preview.asked = now
+		_next_preview_batch = now + PREVIEW_EVERY
+		_session.link.send({"v":1, "type":"desk.preview.read", "id":preview.ask, "agent_key":key})
+		sent += 1
+		if sent == PREVIEW_DESKS or not _live_link():
+			break
 
 
 func _preview(frame: Dictionary) -> void:
-	if not _live_link() or stale or not frame.get("id") is String or str(frame.id).is_empty():
+	var key := str(frame.get("agent_key", ""))
+	var preview: Preview = _previews.get(key)
+	if not preview or not _live_link() or stale:
 		return
+	if frame.type == "desk.preview.changed":
+		_queued[key] = true
+		return
+	if not preview.ask or preview.ask != frame.get("id"):
+		return
+	preview.ask = ""
+	var conversation := str(frame.get("conversation", ""))
+	var reply := Idle._clean_text(frame.get("text"))
+	if reply or conversation != preview.conversation:
+		preview.reply = reply
+	preview.conversation = conversation
+	preview.action = Idle.clean_action(frame.get("command"))
 	for station in stations:
-		if station.ask == frame.id:
-			station.ask = ""
-			if frame.get("agent_key") == station.key and _previewable(station):
-				var conversation := str(frame.get("conversation", ""))
-				station.screen.show_preview(frame.get("text", ""), frame.get("command", ""),
-					conversation == station.conversation)
-				station.conversation = conversation
-				station.shown = station.asked
-			return
+		if station.key == key and station.screen:
+			_paint_preview(station)
+			break
 
 
 func _received(frame: Dictionary) -> void:
 	if frame.type == "link.state":
 		_refresh()
-	elif frame.type == "desk.preview":
+	elif frame.type in ["desk.preview", "desk.preview.changed"]:
 		_preview(frame)
 
 
