@@ -8,6 +8,7 @@ if (( $# > 1 )) || [[ ${1:-} == -* ]]; then
 fi
 out=$(realpath -m "${1:-${XDG_CACHE_HOME:-$HOME/.cache}/ovis-world/packages}")
 if [[ -n ${OVIS_SRC:-} ]]; then OVIS_SRC=$(realpath "$OVIS_SRC"); fi
+if [[ -n ${OVIS_FORK_SRC:-} ]]; then OVIS_FORK_SRC=$(realpath "$OVIS_FORK_SRC"); fi
 if [[ -n ${GODOT_BIN:-} ]]; then GODOT_BIN=$(realpath "$GODOT_BIN"); fi
 cd "$(dirname "$0")/.."
 source tools/package-common.sh

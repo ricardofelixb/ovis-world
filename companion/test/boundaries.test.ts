@@ -8,7 +8,7 @@ test("only src/ovis may reference Ovis packages, including type-only imports", a
   for await (const path of files.scan(root)) {
     if (/^(src\/ovis|vendor|node_modules)\//.test(path)) continue;
     const source = await Bun.file(join(root, path)).text();
-    if (/["'`](@ovis\/|[^"'`\n]*vendor\/ovis\/)/.test(source)) violations.push(path);
+    if (/["'`](@ovis(?:-fork)?\/|[^"'`\n]*vendor\/ovis(?:-fork)?\/)/.test(source)) violations.push(path);
   }
   expect(violations).toEqual([]);
 });
