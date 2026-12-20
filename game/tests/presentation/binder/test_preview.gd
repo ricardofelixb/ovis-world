@@ -141,10 +141,13 @@ func test_delayed_off_floor_finish_uses_one_budget_slot_and_keeps_the_original_d
 		click.pressed = true
 		click.position = card.position + context.get_rect().get_center()
 		check(notice.handle(click) and clicked == [key] and view.gui_get_focus_owner() == composer, "expanded area jumps without focus theft")
-	notice.advance(1.51)
+	notice.advance(3.0)
 	var badge := notice.get_node("Badge") as Control
+	check(card.visible and card.modulate.a == 1 and reply and reply.visible and not badge.visible,
+		"delayed reply is still fully visible six seconds after presentation")
+	notice.advance(0.5)
 	check(not card.visible and badge.visible and (badge.get_node("Summary") as Label).text == "F02 · Atlas" and
-		badge.size.y == 64 and badge.get_child_count() == 2, "original deadline and compact badge")
+		badge.size.y == 64 and badge.get_child_count() == 2, "delayed reply hands off to the compact badge at 6.5 seconds from presentation")
 	binder._poll_previews(16000)
 	for request in _reads(peer):
 		check(str(request.agent_key) != key, "the toast did not queue another read")
@@ -187,7 +190,7 @@ func test_finish_cannot_reuse_monitor_history_or_a_replaced_occupant() -> void:
 	for request in _reads(peer):
 		_reply(peer, request, "Queued answer", "", "a", true)
 	check(card.size.y == 102 and not reply.visible, "delivery cannot preempt Needs you")
-	notice.advance(5)
+	notice.advance(Notice.HOLD)
 	check(reply.visible and reply.text == "Queued answer", "matching result ready when queued finish opens")
 	_patch(peer, a, {"finish":{"epoch":"first", "id":2}})
 	check(not reply.visible and card.size.y == 102, "same-key replacement loses the previous answer")

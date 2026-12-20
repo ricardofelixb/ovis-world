@@ -52,7 +52,7 @@ func test_notice_is_readable_keeps_focus_and_hands_off_to_badge() -> void:
 	for node: Control in hud.find_children("*", "Control", true, false):
 		check(node.mouse_filter == Control.MOUSE_FILTER_IGNORE and node.focus_mode == Control.FOCUS_NONE, "passive focus " + node.name)
 	check(screen.gui_get_focus_owner() == composer, "composer keeps keyboard focus")
-	hud.advance(6)
+	hud.advance(hud.HOLD)
 	check(not card.visible and not hud.is_processing(), "toast expires without a timer left running")
 	check(hud.visible and badge.visible and screen.get_visible_rect().encloses(badge.get_rect()) and badge.get_rect().end.y < 180,
 		"persistent unread badge stays in top-right corner")
@@ -79,7 +79,7 @@ func test_bursts_prioritize_requests_without_leaking_ids_or_stale_cards() -> voi
 	_patch([_put("b", {"helper":true})])
 	check(status.text == "Finished", "drop demoted lead")
 	for i in 3:
-		hud.advance(6)
+		hud.advance(hud.HOLD)
 	check(not card.visible and badge.visible, "toast queue bounded to four, badge stays for remaining unread")
 	_patch([_put("a", {"needsYou":true})])
 	check(hud.visible and card.visible and status.text == "Needs you", "live request")
@@ -110,14 +110,14 @@ func test_clicks_cycling_receiptless_seen_and_rebind() -> void:
 	check(not badge.visible, "stays cleared after leaving desk")
 	_patch([_put("b", {"attention":"working"})])
 	_patch([_put("b", {"attention":"done"})])
-	hud.advance(6)
+	hud.advance(hud.HOLD)
 	check(badge.visible, "later receiptless finish re-arms badge")
 	# Cycling orders Approval -> Needs you -> Finished and skips the currently focused agent.
 	_patch([_put("a", {"needsYou":true, "pendingPrompt":true, "paneName":"Amber"}),
 		_put("e", {"attention":"working", "freshness":"live", "paneName":"Echo"})])
 	_patch([_put("e", {"needsYou":true})])
-	hud.advance(6)
-	hud.advance(6)
+	hud.advance(hud.HOLD)
+	hud.advance(hud.HOLD)
 	check(not card.visible and badge.visible and (badge.get_node("Summary") as Label).text == "3 waiting",
 		"badge counts mixed waiting states")
 	jumped.clear()
@@ -140,7 +140,7 @@ func test_badge_is_compact_snug_and_fits_long_labels() -> void:
 	var summary := badge.get_node("Summary") as Label
 	var keycap := badge.get_node("Keycap") as Label
 	_patch([_put("a", {"finishSeen":true}), _put("b", {"attention":"done", "paneName":"Pi"})])
-	hud.advance(6)
+	hud.advance(hud.HOLD)
 	check(badge.visible and summary.text == "Pi", "short single-agent label")
 	check(badge.size.y <= 33.0 and keycap.size.y <= 21.0, "compact badge and keycap height at 1x scale")
 	var short_width := badge.size.x
@@ -197,7 +197,7 @@ func test_live_watch_does_not_mark_a_finish_seen_while_away() -> void:
 	_patch([_put("b", {"attention":"done", "paneName":"Beryl"})])
 	var card := hud.get_node("Card") as Control
 	check(session.focused_agent_key == "b" and card.visible, "a live background watch does not suppress its finish toast")
-	hud.advance(6)
+	hud.advance(hud.HOLD)
 	var badge := hud.get_node("Badge") as Control
 	check(not card.visible and badge.visible, "finish moves to the badge if the toast expires while away")
 	var click := _click(badge.get_rect().get_center())
@@ -229,7 +229,7 @@ func test_focused_receiptless_finish_stays_cleared_and_rearms() -> void:
 	_patch([_put("b", {"attention":"done"})])
 	check(card.visible and (card.get_node("Conductor") as Label).text == "Beryl",
 		"later unfocused receiptless finish pops toast")
-	hud.advance(6)
+	hud.advance(hud.HOLD)
 	check(not card.visible and badge.visible and (badge.get_node("Summary") as Label).text == "Beryl",
 		"later unfocused receiptless finish re-arms badge")
 	_cleanup()
@@ -250,7 +250,7 @@ func test_focus_purges_queued_toasts_behind_active() -> void:
 	session.focus_changed.emit("b")
 	check(card.visible and (card.get_node("Conductor") as Label).text == "Echo",
 		"active toast for another agent stays visible")
-	hud.advance(6)
+	hud.advance(hud.HOLD)
 	check(card.visible and (card.get_node("Conductor") as Label).text == "Fable",
 		"focused queued agent was purged and skipped")
 	session.focused_agent_key = "f"
@@ -319,7 +319,7 @@ func test_indicator_arrow_positions_colors_and_clamps_in_bounds() -> void:
 		and arrow.get_rect().position.y >= hud.occupied_rect().end.y,
 		"top-right arrow clears active toast card")
 	# Top-right direction also clears persistent unread badge after toast expires.
-	hud.advance(6)
+	hud.advance(hud.HOLD)
 	var badge := hud.get_node("Badge") as Control
 	check(not card.visible and badge.visible, "unread badge active in top-right corner")
 	desk.position = Vector3(10.0, 5.8, 0.0)

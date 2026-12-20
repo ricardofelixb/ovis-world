@@ -239,7 +239,7 @@ func test_migrated_surfaces_have_zero_corner_radii() -> void:
 		"ops":[{"op":"put", "collection":"agents", "key":"a",
 			"value":{"key":"a", "attention":"done", "freshness":"live", "paneName":"Atlas", "machineId":"m1"}}]})
 	_check_control_tree_sharp(notice, "lead_notice_toast")
-	notice.advance(6.0)
+	notice.advance(LeadNotice.HOLD)
 	_check_control_tree_sharp(notice, "lead_notice_badge")
 
 	# 5. Alert indicator (arrow-only, no StyleBoxFlat panel or Target label)

@@ -338,7 +338,7 @@ func _jump_alerts(binder: Desktop.Binder) -> void:
 	# Stand up, let a floor-1 approval toast fade into the persistent corner badge, then click badge to jump back.
 	_press(KEY_ESCAPE, JOY_BUTTON_B)
 	_patch_agents({"lead08":{"finishSeen":true}, "lead00":{"pendingPrompt":true, "needsYou":true, "attention":"approval"}})
-	controls.notice.advance(6.0)
+	controls.notice.advance(controls.notice.HOLD)
 	assert(not card_node.visible and badge_node.visible, "badge persists after toast expires")
 	_click(badge_node.get_rect().get_center(), MOUSE_BUTTON_LEFT)
 	assert(binder.current_floor == 1 and controls.walk.seated and session.focused_agent_key == "lead00",
