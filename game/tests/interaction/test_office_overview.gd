@@ -28,9 +28,10 @@ func _chord(echo := false) -> InputEventKey:
 	return key
 
 
-func _key(code: Key) -> InputEventKey:
+func _key(code: Key, shift := false) -> InputEventKey:
 	var key := InputEventKey.new()
 	key.keycode = code
+	key.shift_pressed = shift
 	key.pressed = true
 	return key
 
@@ -123,6 +124,179 @@ func _desk_point(number: int) -> Vector2:
 	return controls.overview.camera.unproject_position(desk.to_global(Vector3(0, 0.78, 0)))
 
 
+func test_overview_selects_seat_then_waiting_then_first_occupied_in_reading_order() -> void:
+	_office()
+	var desks := controls.overview.desks
+	var binder := loader.binder
+	var waiting := binder.seating.location("a").y
+	var working := binder.seating.location("c").y
+	_sit("c")
+	root.push_input(_chord())
+	check(desks.hover == working, "the current seat wins over a waiting desk")
+	root.push_input(_key(KEY_ESCAPE))
+	controls._cancel()
+	root.push_input(_chord())
+	check(desks.hover == waiting, "roaming starts at Needs You, ahead of hireable desks")
+	var agents := session.mirror.agents.duplicate(true)
+	agents.a.attention = "working"
+	agents.a.needsYou = false
+	var extra: Dictionary = agents.c
+	agents.d = extra.merged({"key":"d", "paneId":"p4", "workspaceId":"w3"}, true)
+	session.mirror.apply({"type":"world.snapshot", "rev":2, "agents":agents, "machines":session.mirror.machines})
+	check(desks.hover == waiting, "roster edits preserve a still-clickable selection")
+	root.push_input(_key(KEY_ESCAPE))
+	root.push_input(_chord())
+	check(desks.hover == binder.seating.location("d").y, "studio comes before the reading room visually")
+	agents.erase("d")
+	session.mirror.apply({"type":"world.snapshot", "rev":3, "agents":agents, "machines":session.mirror.machines})
+	check(desks.hover == waiting, "a departed agent's newly vacant desk is not silently selected for hire")
+	agents.erase("a")
+	agents.erase("c")
+	session.mirror.apply({"type":"world.snapshot", "rev":4, "agents":agents, "machines":session.mirror.machines})
+	check(desks.hover == 10, "first hireable desk is the back left gallery desk")
+	_teardown()
+
+
+func test_pane_names_fit_six_columns_at_both_window_sizes() -> void:
+	_office()
+	var agents := session.mirror.agents.duplicate(true)
+	var name := "Review session persistence"
+	agents.a.paneName = name
+	agents.c.paneName = "Investigate flaky integration tests"
+	session.mirror.apply({"type":"world.snapshot", "rev":2, "agents":agents, "machines":session.mirror.machines})
+	root.push_input(_chord())
+	var desks := controls.overview.desks
+	for size: Vector2i in [Vector2i(1920, 1080), Vector2i(1280, 720)]:
+		root.size = size
+		check(desks.size == Vector2(size), "overview resized to %s" % size)
+		check(desks._marks[0].label == name, "26-character pane name fits at %s" % size)
+		check(desks._marks[1].label.length() >= 25 and desks._marks[1].label.ends_with("ests"),
+			"longer names keep their distinguishing suffix at %s" % size)
+		for mark in desks._marks:
+			check(Rect2(Vector2.ZERO, desks.size).encloses(mark.rect), "desk %d stays on screen" % mark.number)
+			for other in desks._marks:
+				if other.number > mark.number:
+					check(not mark.rect.intersects(other.rect), "desks %d and %d do not overlap" % [mark.number, other.number])
+	_teardown()
+
+
+func test_keyboard_follows_visual_columns_rails_and_strip_during_takeoff() -> void:
+	_office()
+	session.reduced_motion = false
+	var view := controls.overview
+	var binder := loader.binder
+	root.push_input(_chord())
+	for step: Array in [[KEY_LEFT, 5], [KEY_A, 6], [KEY_H, 9], [KEY_DOWN, 11], [KEY_J, 11],
+		[KEY_D, 8], [KEY_L, 7], [KEY_UP, 5], [KEY_S, 7], [KEY_W, 5], [KEY_J, 7],
+		[KEY_K, 5], [KEY_RIGHT, 1], [KEY_RIGHT, 2], [KEY_TAB, 12]]:
+		var code: Key = step[0]
+		var number: int = step[1]
+		root.push_input(_key(code))
+		check(view.desks.hover == number, "key %s reaches desk %d" % step)
+	root.push_input(_key(KEY_LEFT))
+	root.push_input(_key(KEY_DOWN))
+	check(binder.current_floor == 2, "left edge enters floor strip")
+	root.push_input(_key(KEY_K))
+	check(binder.current_floor == 1, "strip keeps focus across floor changes")
+	root.push_input(_key(KEY_S))
+	root.push_input(_key(KEY_RIGHT))
+	root.push_input(_key(KEY_DOWN))
+	check(binder.current_floor == 2 and view.desks.hover == 3, "Right returns to the new floor's desks")
+	controls.advance(0.1)
+	root.push_input(_key(KEY_W))
+	root.push_input(_key(KEY_ENTER))
+	check(controls._fade.visible and controls._jump_key == "b", "early Enter dives to the selected agent")
+	root.push_input(_key(KEY_1))
+	check(binder.current_floor == 2, "dive owns the keyboard")
+	_teardown()
+
+
+func test_sparse_navigation_prefers_the_same_rail_then_falls_back() -> void:
+	_office()
+	var machines := session.mirror.machines.duplicate(true)
+	machines.m1.drive = false
+	var agents := session.mirror.agents.duplicate(true)
+	var waiting: Dictionary = agents.a
+	for key: String in ["d", "e", "f"]:
+		agents[key] = waiting.merged({"key":key, "paneId":key, "workspaceId":"w3"}, true)
+	session.mirror.apply({"type":"world.snapshot", "rev":2, "machines":machines, "agents":agents})
+	agents.erase("d")
+	session.mirror.apply({"type":"world.snapshot", "rev":3, "machines":machines, "agents":agents})
+	root.push_input(_chord())
+	var desks := controls.overview.desks
+	check(desks.hover == 6, "leftmost back desk breaks a Needs You tie")
+	root.push_input(_key(KEY_RIGHT))
+	check(desks.hover == 1, "skip a closer front desk if the back rail continues")
+	root.push_input(_key(KEY_DOWN))
+	check(desks.hover == 7, "switch rails to the closest clickable column")
+	root.push_input(_key(KEY_LEFT))
+	check(desks.hover == 6, "use the opposite rail when the front rail ends")
+	_teardown()
+
+
+func test_tab_wraps_and_mouse_motion_resumes_keyboard_selection() -> void:
+	_office()
+	root.push_input(_chord())
+	var view := controls.overview
+	var motion := InputEventMouseMotion.new()
+	motion.position = _desk_point(10)
+	motion.relative = Vector2.ONE
+	root.push_input(motion)
+	check(view.desks.hover == 10, "mouse picks a desk")
+	root.push_input(_key(KEY_TAB, true))
+	motion.relative = Vector2.ZERO
+	root.push_input(motion)
+	check(view.desks.hover == 4, "Shift+Tab wraps to the last front desk despite a stationary cursor")
+	root.push_input(_key(KEY_TAB))
+	check(view.desks.hover == 10, "Tab wraps to the first back desk")
+	root.push_input(_key(KEY_H))
+	root.push_input(_key(KEY_ENTER))
+	check(view.visible and not controls._fade.visible, "Enter leaves the strip without diving")
+	root.push_input(_key(KEY_A))
+	root.push_input(_key(KEY_TAB))
+	root.push_input(_key(KEY_DOWN))
+	check(loader.binder.current_floor == 1 and view.desks.hover == 12, "Tab enters the first desk from the strip")
+	root.push_input(_key(KEY_LEFT))
+	motion.relative = Vector2.ONE
+	motion.position = view.strip_row(2).get_center()
+	root.push_input(motion)
+	check(view._hover_row == 2, "strip hover follows the mouse")
+	motion.position = _desk_point(6)
+	root.push_input(motion)
+	root.push_input(_key(KEY_DOWN))
+	check(view._hover_row == 0 and view.desks.hover == 8, "mouse returns focus to desks")
+	session.reduced_motion = false
+	root.push_input(_key(KEY_SPACE))
+	check(controls._fade.visible and controls._goal == controls._vacancies[8], "Space visits the selected vacancy")
+	_teardown()
+
+
+func test_floor_shortcuts_and_empty_floor_keep_the_strip_usable() -> void:
+	_office()
+	var binder := loader.binder
+	root.push_input(_chord())
+	for step: Array in [[KEY_PAGEDOWN, 2], [KEY_PAGEUP, 1], [KEY_BRACKETRIGHT, 2], [KEY_BRACKETLEFT, 1],
+		[KEY_2, 2], [KEY_9, 2], [KEY_1, 1]]:
+		var code: Key = step[0]
+		var number: int = step[1]
+		root.push_input(_key(code))
+		check(binder.current_floor == number, "floor key %s goes to %d" % step)
+	var machines := session.mirror.machines.duplicate(true)
+	machines.m2.drive = false
+	var agents := session.mirror.agents.duplicate(true)
+	agents.erase("b")
+	session.mirror.apply({"type":"world.snapshot", "rev":2, "machines":machines, "agents":agents})
+	root.push_input(_key(KEY_2))
+	for code: Key in [KEY_RIGHT, KEY_TAB, KEY_ENTER, KEY_SPACE]:
+		root.push_input(_key(code))
+	check(controls.overview.visible and not controls.overview.desks.hover, "empty floor has no activation target")
+	root.push_input(_key(KEY_UP))
+	check(binder.current_floor == 1, "Up still works from an empty floor")
+	root.push_input(_key(KEY_J))
+	check(binder.current_floor == 2, "strip focus survives returning to a populated floor")
+	_teardown()
+
+
 func test_cutaway_restores_the_shell_lights_and_original_environment() -> void:
 	_office()
 	var room := loader.world
@@ -191,16 +365,16 @@ func test_roaming_overview_hides_ceiling_counts_waiting_and_flips_floors() -> vo
 	check(reticle.is_visible_in_tree(), "reticle back after closing")
 
 	root.push_input(_chord())
-	root.push_input(_key(KEY_DOWN))
-	check(binder.current_floor == 2 and overview.visible and overview.flipped, "Down flips floors instantly")
+	root.push_input(_key(KEY_PAGEDOWN))
+	check(binder.current_floor == 2 and overview.visible and overview.flipped, "PageDown flips floors instantly")
 	check(not controls._ride.visible, "no lift ride while peeking")
-	root.push_input(_key(KEY_UP))
-	check(binder.current_floor == 1, "Up flips back")
+	root.push_input(_key(KEY_PAGEUP))
+	check(binder.current_floor == 1, "PageUp flips back")
 	root.push_input(_click(Vector2.ZERO, MOUSE_BUTTON_WHEEL_DOWN))
 	check(binder.current_floor == 2, "wheel flips floors")
 	root.push_input(_click(overview.strip_row(1).get_center()))
 	check(binder.current_floor == 1 and overview.visible, "clicking a strip row flips floors")
-	root.push_input(_key(KEY_DOWN))
+	root.push_input(_key(KEY_2))
 	root.push_input(_key(KEY_ESCAPE))
 	check(not overview.visible and binder.current_floor == 1 and not controls.walk.seated,
 		"Escape returns to the origin floor")
@@ -235,12 +409,11 @@ func test_seated_overview_keeps_terminal_and_never_leaks_input() -> void:
 	check(overview.visible and controls.walk.seated, "overview opens while seated")
 	binder._process(1.0 / 60.0)
 	check(session.focused_agent_key == "a", "peeking from above keeps the desk in range")
-	root.push_input(_key(KEY_UP))
 	root.push_input(_click(Vector2.ZERO, MOUSE_BUTTON_WHEEL_UP))
-	root.push_input(_key(KEY_A))
-	root.push_input(_chord())
+	for code: Key in [KEY_DOWN, KEY_UP, KEY_LEFT, KEY_RIGHT, KEY_W, KEY_A, KEY_S, KEY_D, KEY_1, KEY_9, KEY_UP, KEY_ENTER]:
+		root.push_input(_key(code))
 	check(not overview.visible and controls.walk.seated and session.focused_agent_key == "a",
-		"chord closes and keeps the seat")
+		"Enter on the current desk closes and keeps the seat")
 	check(controls.walk.eye.current, "eye restored when seated")
 	root.push_input(_chord())
 	root.push_input(_key(KEY_ESCAPE))
@@ -249,11 +422,24 @@ func test_seated_overview_keeps_terminal_and_never_leaks_input() -> void:
 	check(not _leaked(), "overview never sends keys, wheel or scroll to the terminal")
 
 	root.push_input(_chord())
-	root.push_input(_key(KEY_DOWN))
+	root.push_input(_key(KEY_BRACKETRIGHT))
 	check(binder.current_floor == 2, "seated peek flips floors")
 	root.push_input(_key(KEY_ESCAPE))
 	check(binder.current_floor == 1 and not controls.walk.seated, "returning from a flip leaves the user standing")
 	check(not _leaked(), "flipping never leaks to the terminal")
+	_teardown()
+
+
+func test_overview_releases_movement_before_roaming_resumes() -> void:
+	_office()
+	root.push_input(_chord())
+	# push_input bypasses Input's global action state. Simulate held WASD.
+	for action: String in ["forward", "back", "left", "right"]:
+		Input.action_press(action)
+	root.push_input(_key(KEY_ESCAPE))
+	for action: String in ["forward", "back", "left", "right"]:
+		check(not Input.is_action_pressed(action), "closing releases " + action)
+		Input.action_release(action)
 	_teardown()
 
 
@@ -299,7 +485,7 @@ func test_floor_settle_and_interrupted_flight() -> void:
 	root.push_input(_chord())
 	var top := overview.camera.global_position
 	session.reduced_motion = false
-	root.push_input(_key(KEY_DOWN))
+	root.push_input(_key(KEY_PAGEDOWN))
 	controls.advance(0.07)
 	check(not overview.camera.global_position.is_equal_approx(top), "floor change lifts the camera")
 	controls.advance(0.22)
@@ -316,7 +502,7 @@ func test_clicking_a_desk_closes_overview_and_jumps_there() -> void:
 	_office()
 	var binder := loader.binder
 	root.push_input(_chord())
-	root.push_input(_key(KEY_DOWN))
+	root.push_input(_key(KEY_2))
 	var number := binder.seating.location("b").y
 	session.reduced_motion = false # Keep the jump in flight; nav maps never sync in unit tests.
 	root.push_input(_click(_desk_point(number)))
@@ -366,6 +552,13 @@ func test_overview_on_testbench_frames_and_restores() -> void:
 	check(overview.visible and overview.camera.current and overview.camera.environment == null,
 		"reduced motion opens immediately without Meridian overrides")
 	check(overview.desk_at(Vector2(-100, -100)) == 0, "no desk outside the view")
+	session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":{},
+		"agents":{"a":{"key":"a", "label":"Atlas", "freshness":"live"}}})
+	var chosen: Array[int] = []
+	overview.desk_chosen.connect(func(number: int) -> void: chosen.append(number))
+	for code: Key in [KEY_L, KEY_TAB, KEY_UP, KEY_LEFT, KEY_RIGHT, KEY_ENTER]:
+		overview.handle(_key(code))
+	check(chosen == [1], "one testbench desk cycles and activates without room headers")
 	overview.close()
 	check(not overview.visible and eye.current, "testbench eye restored")
 	overview.free()

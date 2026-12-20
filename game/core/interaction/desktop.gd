@@ -156,16 +156,12 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	picker.new_workspace.connect(_open_new_workspace)
 	add_child(palette)
 	palette.chosen.connect(_jump_to)
-	palette.visibility_changed.connect(func() -> void:
-		# Letters typed into the search must not keep walking once it closes.
-		for action: String in ["forward", "back", "left", "right"]:
-			Input.action_release(action)
-		_sync_cursor())
+	palette.visibility_changed.connect(_menu_visibility_changed)
 	add_child(overview)
 	overview.visibility_changed.connect(func() -> void:
 		if not overview.visible:
 			terminal.suspend(caption != null and caption.visible)
-		_sync_cursor())
+		_menu_visibility_changed())
 	overview.cancelled.connect(_close_overview.bind(false))
 	overview.desk_chosen.connect(_overview_desk)
 	var panel := room.get_node("lift_panel") as Node3D
@@ -192,6 +188,13 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	_panel.unhovered.connect(func() -> void: sign.modulate = Color("ffda92"))
 	binder.changed.connect(_refresh)
 	_refresh()
+
+
+func _menu_visibility_changed() -> void:
+	# Search and desk navigation both consume letters used for walking.
+	for action: String in ["forward", "back", "left", "right"]:
+		Input.action_release(action)
+	_sync_cursor()
 
 
 # Menus pause roaming, but stay seated until a destination is chosen.
