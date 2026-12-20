@@ -84,6 +84,49 @@ const native = (agent: string, ...parts: unknown[]) => ({ source: `${agent}-tran
   turns: [{ role: "user", parts: [{ kind: "text", text: "Private request" }] },
     { role: "assistant", ts: "2026-01-01T00:00:00Z", parts }] });
 
+test.each([{}, { phase: "final_answer" }])("only the current clean assistant tail qualifies for Finished %#", async phase => {
+  const f = await remote("done");
+  try {
+    const page = native("codex", { kind: "text", text: "Checking.", phase: "commentary" },
+      { kind: "text", text: "Tests passed.\n\n/private/path", ...phase });
+    f.data.page = page;
+    await f.ask();
+    f.data.page = { ...page, turns: [...page.turns, page.turns[0]] };
+    await f.ask();
+    expect(f.frames).toMatchObject([{ text: "Tests passed.", final: true }, { text: "Tests passed." }]);
+    expect(f.frames[1]).not.toHaveProperty("final");
+    expect(JSON.stringify(f.frames)).not.toMatch(/private/i);
+  } finally { await f.close(); }
+});
+
+test.each([
+  { kind: "text", text: "Still checking.", phase: "commentary" },
+  { kind: "text", text: "Private failure", failed: true },
+  { kind: "text", text: "Password: private", phase: "final_answer" },
+  { kind: "text", text: "" }, { kind: "tool", name: "bash", input: "git diff", output: "private" },
+])("never promote a desk fallback past an ineligible tail %#", async tail => {
+  const f = await remote("done");
+  try {
+    f.data.page = native("codex", { kind: "text", text: "Previous answer." }, tail);
+    await f.ask();
+    expect(f.frames).toHaveLength(1);
+    expect(f.frames[0]).not.toHaveProperty("final");
+    expect(JSON.stringify(f.frames)).not.toMatch(/private/i);
+  } finally { await f.close(); }
+});
+
+test.each(["• Password: private", "    ▸ Ran 3 commands", "▸ Worked for 15s"])("Codex verifies the last answer, not an earlier update before %s", async tail => {
+  const f = await remote("done");
+  try {
+    f.data.read.text = screen("• Checking.\n\n▸ Worked for 15s\n\n• Tests passed.", false);
+    await f.ask();
+    f.data.read.text = screen(`• Checking.\n\n${tail}`, false);
+    await f.ask();
+    expect(f.frames).toMatchObject([{ text: "Tests passed.", final: true }, { text: "Checking." }]);
+    expect(f.frames[1]).not.toHaveProperty("final");
+  } finally { await f.close(); }
+});
+
 test.each(["agy", "pi", "claude", "codex"])("unbound %s reads identified SDK history without terminal or drive", async agent => {
   const f = await remote("working", false, agent);
   try {
