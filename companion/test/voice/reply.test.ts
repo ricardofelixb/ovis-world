@@ -24,14 +24,16 @@ async function fixture(conversation = "", unavailable = false) {
   await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
   const channel = speechChannel(config, () => world, owner.signal, f => frames.push(f), p => packets.push(p));
   const agent = () => Object.values(world.agents)[0]!;
-  function listen() {
-    channel.listen({ type: "speech.listen", voice: "anna", agent_key: agent().key, input_id: "sit", confirm_id: "one" }, agent(), "sit");
+  let grant = "sit";
+  function listen(confirm_id = "one", input_id = "sit") {
+    grant = input_id;
+    channel.listen({ type: "speech.listen", voice: "anna", agent_key: agent().key, input_id, confirm_id }, agent(), input_id);
   }
   async function status(agent_status: "working" | "done" | "idle" | "blocked") {
     const frame = { type: "pane-status", pane_id: "p1", agent_status } as const;
     fake.emit(frame);
     world = reduce(world, { kind: "frame", at: 1, machineId: "local", frame }).model;
-    channel.sync(agent(), "sit");
+    channel.sync(agent(), grant);
     await Bun.sleep(35);
   }
   return { page, frames, packets, requests, channel, listen, status, async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
@@ -55,6 +57,42 @@ test.each(["", "orbit"])("only a fresh final, once, without any terminal event (
   expect(f.requests).toEqual([{ text: "Blue.", voice: "anna" }, { text: `\n\n${body}`, voice: "anna" }]);
   expect(f.packets.map(p => [p.readUInt32LE(), p.readUInt32LE(4), p.readUInt32LE(8), p.readUInt32LE(12), p.length])).toEqual(
     f.frames.filter(c => c.final).map(c => [1, Number(c.sentence_id), 0, 2, 496]));
+});
+
+test.each(["working", "finished", "stopped", "new grant", "blocked"])("return to a %s seated turn", async state => {
+  await using f = await fixture("orbit");
+  f.listen();
+  await f.status("working");
+  f.channel.stop("reply", true);
+  if (state === "stopped") f.channel.stop("reply");
+  if (state === "blocked") await f.status("blocked");
+  if (state === "finished") {
+    f.page.turns.push(turn("assistant", "Finished while away.", "3"));
+    await f.status("done");
+  }
+  f.listen("back", state === "new grant" ? "other" : "sit");
+  await f.status("done");
+  // A resumed turn must still reject the tail captured before the pause.
+  expect(f.requests).toBeEmpty();
+  f.page.turns.push(turn("assistant", "Fresh.", "4"));
+  await Bun.sleep(200);
+  expect(f.requests.map(r => r.text)).toEqual(state === "working" ? ["Fresh."] : []);
+  expect(f.frames.filter(m => m.final).map(m => m.confirm_id)).toEqual(state === "working" ? ["back"] : []);
+});
+
+test("previewing a voice in Settings keeps the paused working turn", async () => {
+  await using f = await fixture("orbit");
+  f.listen();
+  await f.status("working");
+  f.channel.stop("reply", true);
+  f.channel.listen({ type: "speech.preview", confirm_id: "sample", voice: "alba" });
+  for (let i = 0; i < 100 && !f.frames.at(-1)?.final; i++) await Bun.sleep(3);
+  expect(f.frames.at(-1)).toMatchObject({ type: "speech.preview.audio", final: true, error: "" });
+  f.listen("back");
+  f.page.turns.push(turn("assistant", "Fresh.", "3"));
+  await f.status("done");
+  expect(f.requests.map(r => r.text)).toEqual(["Here is how I sound.", "Fresh."]);
+  expect(f.frames.at(-1)).toMatchObject({ type: "voice.reply.text", confirm_id: "back", final: true });
 });
 
 test.each(["old", "commentary", "failed", "tool", "blocked", "changed", "interrupt"])("reject %s instead of searching back for prose", async why => {

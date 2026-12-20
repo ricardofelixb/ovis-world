@@ -127,7 +127,7 @@
     {"properties":{"type":{"const":"link.state"},"state":{"type":"string"}},"required":["state"]},
     {"properties":{"type":{"const":"focus.set"},"agent_key":{"type":["string","null"]}},"required":["agent_key"]},
     {"properties":{"type":{"const":"voice.clip"},"stream_id":{"$ref":"#/definitions/uint"},"seq":{"$ref":"#/definitions/uint"},"format":{"const":1}},"required":["stream_id","seq","format"]},
-    {"properties":{"type":{"const":"speech.stop"},"agent_key":{"$ref":"#/definitions/key"}},"required":[]},
+    {"properties":{"type":{"const":"speech.stop"},"agent_key":{"$ref":"#/definitions/key"},"pause":{"type":"boolean"}},"required":[]},
     {"properties":{"type":{"const":"seen.share"},"agent_key":{"$ref":"#/definitions/key"},"finish":{"type":"object","required":["pc","pane","epoch","id"]}},"required":["agent_key","finish"]},
     {"properties":{"type":{"const":"heartbeat"}},"required":[]},
     {"properties":{"type":{"const":"bye"}},"required":[]}

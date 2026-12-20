@@ -135,7 +135,17 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 		terminal.suspend(active)
 		if is_instance_valid(_seat):
 			walk.conversation(_seat, active))
-	_card.visibility_changed.connect(func() -> void: caption.pause(_card.visible))
+	_card.visibility_changed.connect(func() -> void:
+		if _card.visible:
+			caption.pause(true)
+		# Keep only a pending reply's existing grant. Never reacquire on return.
+		if walk.seated and caption.turn_paused:
+			terminal.clear_input()
+			terminal.suspend(_card.visible)
+		else:
+			terminal.close()
+		if not _card.visible:
+			caption.pause(false))
 	caption.pause(_card.visible)
 	terminal.grant_changed.connect(caption.seat_grant)
 	terminal.input_started.connect(caption.interrupt)
@@ -144,7 +154,6 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 		walk.stop())
 	terminal.dismiss_requested.connect(_open_dismiss_seated)
 	terminal.mic.tick.connect(feedback.play.bind("click"))
-	_card.visibility_changed.connect(terminal.close)
 	add_child(hire)
 	hire.setup(_session, binder)
 	hire.visibility_changed.connect(_sync_cursor)
@@ -861,7 +870,7 @@ func _handle(event: InputEvent) -> bool:
 			if terminal.screen.visible:
 				return true
 	if walk.seated and back:
-		caption.interrupt()
+		caption.interrupt(true)
 	if walk.seated and terminal.handle(event):
 		return true
 	if event is InputEventKey and _roaming() and not _fade.visible:

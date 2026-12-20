@@ -83,7 +83,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
   let sample: AbortController | undefined;
   type Read = Awaited<ReturnType<typeof verifiedPreview>>;
   // A standing listener follows one take, not the focused terminal.
-  let seat: { request: Extract<Request, { type: "speech.listen" }>; agent: AgentRecord; spoken?: string;
+  let seat: { request: Extract<Request, { type: "speech.listen" }>; agent: AgentRecord; spoken?: string; paused?: boolean;
     standing?: { prompt: string; base?: Read; startedAt: number; lastCheck?: AgentRecord } } | undefined;
   let checkpoint: Read;
   let workingSince = 0;
@@ -92,7 +92,15 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     active = undefined;
     checkpoint = undefined;
   }
-  function stop(channel: "reply" | "preview" | "all" = "all") {
+  function input() {
+    // While seated and working, active owns the baseline read, not playback.
+    if (seat?.standing || seat?.agent.attention !== "working") interrupt();
+  }
+  function stop(channel: "reply" | "preview" | "all" = "all", pause = false) {
+    if (pause && channel === "reply" && active && !seat?.standing && seat?.agent.attention === "working") {
+      seat.paused = true;
+      return;
+    }
     if (channel !== "reply") {
       sample?.abort();
       sample = undefined;
@@ -132,9 +140,9 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     send({ type: "voice.reply.text", agent_key, confirm_id, sentence_id: ++nextId, text: "", final: true, error: "Voice unavailable" });
   }
   async function complete(base: Read, signal: AbortSignal, startedAt: number) {
-    // Done can precede the final repaint. Confirm the same visible answer
-    // twice, with at least one read after the commentary has had time to clear.
-    const settle = performance.now() + 2000;
+    // Seated Codex commentary can linger for 2.6s after done. Wait out
+    // that repaint before confirming the same visible answer twice.
+    const settle = performance.now() + (seat?.standing ? 2000 : 2750);
     let visible = base?.visible;
     let candidate: string | undefined;
     let sawHistory = false;
@@ -189,6 +197,8 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
         agent.machineId !== prior.machineId || agent.agentKind !== prior.agentKind ||
         agent.target?.binding !== prior.target?.binding || agent.refusal || !agent.capabilities.speak || agent.freshness !== "live") return stop("reply");
     seat.agent = agent;
+    // A turn that ends while away is never eligible on return.
+    if (seat.paused && (agent.pendingPrompt || agent.attention !== "working")) return stop("reply");
     if (agent.pendingPrompt || !["working", "idle", "done"].includes(agent.attention)) return interrupt();
     if (sample) return;
     if (standing) {
@@ -216,13 +226,21 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     if (!supported()) return;
     if (request.type === "speech.preview") {
       stop("preview");
-      interrupt();
+      if (!seat?.paused) interrupt();
       const current = sample = new AbortController();
       return void play(request, "Here is how I sound.", AbortSignal.any([owner, current.signal]))
         .finally(() => { if (sample === current) sample = undefined; });
     }
     if (agent?.key !== request.agent_key || !grant || grant !== request.input_id || !agent.previewStamp || agent.refusal || agent.freshness !== "live" ||
         !agent.agentKind || !agent.capabilities.speak) return;
+    if (seat?.paused) {
+      sync(agent, grant); // Recheck the original seat, grant and occupant.
+      if (seat?.paused) {
+        seat.request = request;
+        seat.paused = false;
+        return;
+      }
+    }
     stop("reply");
     seat = { request, agent };
   }
@@ -249,5 +267,5 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       return seat === armed;
     };
   }
-  return { stop, interrupt, listen, sync, talk, unavailable };
+  return { stop, interrupt, input, listen, sync, talk, unavailable };
 }
