@@ -231,21 +231,29 @@ func test_fixed_view_walk_by_stays_clear_but_approaching_focuses() -> void:
 	NavigationServer3D.region_set_use_async_iterations(walk.get_rid(), false)
 	walk.set_navigation_map(map)
 	NavigationServer3D.map_force_update(map)
-	for action: String in ["right", "back", "forward"]:
+	for action: String in ["right", "back", "forward+right", "forward+left", "forward"]:
 		walk.stop()
 		walk.eye.global_rotation = Vector3(0, PI, 0)
 		controls.advance(1.0)
-		var start := Vector3(-1.7 if action == "right" else 0.0, 0, 3.95 if action == "forward" else 1.55)
+		var start := Vector3(0, 0, 1.55)
+		match action:
+			"right": start.x = -1.7
+			"forward+right": start = Vector3(-1.7, 0, 4.3)
+			"forward+left": start = Vector3(1.7, 0, 4.3)
+			"forward": start.z = 3.95
 		walk.body.global_position = desk.to_global(start)
-		walk.eye.global_rotation_degrees = Vector3(-20, 0, 0)
-		Input.action_press(action)
+		var keys := action.split("+")
+		walk.eye.global_rotation_degrees = Vector3(-14 if keys.size() == 2 else -20, 0, 0)
+		for key in keys:
+			Input.action_press(key)
 		var peak := 0.0
-		for frame in 130:
+		for frame in 210:
 			controls.advance(1.0 / 60)
 			var lens := walk.eye.attributes as CameraAttributesPractical
 			if lens:
 				peak = maxf(peak, lens.dof_blur_amount)
-		Input.action_release(action)
+		for key in keys:
+			Input.action_release(key)
 		check(walk.body.global_position.distance_to(desk.to_global(start)) > 2, "walked " + action)
 		check(peak > 0.05 if action == "forward" else peak == 0.0, "%s peak blur %.5f" % [action, peak])
 	walk.stop()
