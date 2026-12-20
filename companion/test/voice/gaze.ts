@@ -85,7 +85,7 @@ async function run(mode: "audible" | "vanilla" | "muted-helper", harness: "agy" 
       const submits = fake.log.frames.filter(f => f.type === "submit");
       assert.equal(submits.length, vanilla ? 0 : 1);
       assert(fake.log.frames.filter(f => f.type === "attach").every(f => f.keep_size && f.pane_id === desk.pane));
-      assert(!fake.log.frames.some(f => ["input", "resize", "keys", "insert"].includes(f.type)));
+      assert(!fake.log.frames.some(f => ["take-over", "input", "resize", "keys", "insert"].includes(f.type)));
       if (harness !== "codex") assert(!fake.log.requests.some(r => r.startsWith("GET /api/pane/read")));
       if (!vanilla) {
         assert(tookMic);
