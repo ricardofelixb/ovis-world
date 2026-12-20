@@ -226,7 +226,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     if (!supported()) return;
     if (request.type === "speech.preview") {
       stop("preview");
-      interrupt();
+      if (!seat?.paused) interrupt();
       const current = sample = new AbortController();
       return void play(request, "Here is how I sound.", AbortSignal.any([owner, current.signal]))
         .finally(() => { if (sample === current) sample = undefined; });
