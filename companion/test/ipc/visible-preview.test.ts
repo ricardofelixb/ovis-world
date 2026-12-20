@@ -1,0 +1,160 @@
+import { expect, test } from "bun:test";
+import { startIpc } from "../../src/ipc/server";
+import { emptyWorld, reduce } from "../../src/model";
+import { discover } from "../../src/ovis/discovery";
+import { deskPreviews } from "../../src/ovis/preview";
+import { startFakeOvis } from "../fake-ovis";
+import { snapshot } from "../fake-ovis/scenario";
+
+const working = "• Working (12s • esc to interrupt)\n  └ Private progress\n\n";
+const screen = (body: string, busy = true) => `› Private request\n\n${body}\n\n${busy ? working : ""}› Private draft\n\n  gpt-5 · 70% left\n`;
+const update = "• I’m checking the\n  monitor refresh.\n\n    ▸ 5 tool calls · Ran git diff -- private";
+const missing = { source: "scrollback", unavailable: "not_found", turns: [] };
+
+async function remote(status: "working" | "done" | "idle" = "working", bound = false) {
+  const current = snapshot([{ pane: "a", conversation: "chat", status, changed_at: 100 }], 7);
+  const pane = current.panes[0]!;
+  if (!bound) delete pane.agent_session;
+  const host = await startFakeOvis({ runtime: "hc", steps: [] }, {
+    role: () => "watch", machines: () => ({ machines: [{ id: "sky", name: "Sky", kind: "ssh", enabled: true,
+      state: "connected", error: null, snapshot: current }] }),
+  });
+  const paths: string[] = [];
+  const data = { read: { pane_id: "a", workspace_id: "w", tab_id: "t", revision: 7, source: "visible", format: "text",
+    truncated: false, text: screen(update, status === "working") }, page: missing as unknown, refused: false, during: () => {} };
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(String(input));
+    paths.push(`${init?.method ?? "GET"} ${url.pathname}${url.search}`);
+    if (url.pathname === "/api/machines/sky/pane/conversation") return Response.json(data.page);
+    if (url.pathname === "/api/machines/sky/pane/read") {
+      data.during();
+      return Response.json({ read: data.read });
+    }
+    if (data.refused && url.pathname.endsWith("/session/passive")) return Response.json({ snapshot: current,
+      refusals: { a: { code: "unconfirmed", message: "Private" } } });
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  const config = { url: host.url, fetchImpl };
+  const initial = new AbortController();
+  let world = emptyWorld();
+  await discover(AbortSignal.any([initial.signal, AbortSignal.timeout(1500)]), event => {
+    world = reduce(world, event).model;
+    initial.abort();
+  }, () => {}, undefined, config);
+  paths.length = 0;
+  const owner = new AbortController();
+  const frames: unknown[] = [];
+  const request = deskPreviews(config, frame => frames.push(frame), owner.signal, () => world);
+  const agent_key = bound ? "conv:sky:chat" : "term:sky:a";
+  const ask = () => request({ id: "desk-1", agent_key });
+  return { data, pane, current, paths, frames, ask, agent_key, config, world, async close() { owner.abort(); await host.close(); } };
+}
+
+test.each([false, true])("remote watch-only desk receives the verified visible update over IPC (bound: %s)", async bound => {
+  const f = await remote("working", bound);
+  let request: ReturnType<typeof deskPreviews>;
+  const server = startIpc((send, owner) => {
+    request = deskPreviews(f.config, send, owner, () => f.world);
+    return () => {};
+  }, undefined, undefined, undefined, undefined, undefined, msg => void request(msg));
+  const ws = new WebSocket(`ws://127.0.0.1:${server.port}`);
+  const result = Promise.withResolvers<unknown>();
+  ws.onopen = () => ws.send(JSON.stringify({ v: 1, type: "hello", protocol: "ovis-world-ipc", major: 1, minor: 0,
+    game_version: "test", token: server.token }));
+  ws.onmessage = event => {
+    const frame = JSON.parse(String(event.data));
+    if (frame.type === "welcome") ws.send(JSON.stringify({ v: 1, type: "desk.preview.read", id: "desk-1", agent_key: f.agent_key }));
+    else if (frame.type === "desk.preview") result.resolve(frame);
+  };
+  try {
+    const agent = f.world.agents[f.agent_key]!;
+    expect(agent.capabilities.send).toBeFalse();
+    f.data.during = () => { f.world.agents[f.agent_key] = structuredClone(agent); };
+    expect(await Promise.race([result.promise, Bun.sleep(1000)])).toEqual({ v: 1, type: "desk.preview", id: "desk-1",
+      agent_key: f.agent_key, text: "I’m checking the monitor refresh.", command: "git diff" });
+    expect(f.paths).toContain("GET /api/machines/sky/pane/read?pane_id=a&source=visible&format=text&lines=120");
+    expect(f.paths.every(path => /^GET \/api\/machines\/sky\/(session\/passive|pane\/(conversation|read))/.test(path))).toBeTrue();
+    if (bound) expect(f.paths.filter(path => path.includes("/pane/"))[0]).toEndWith("/conversation?pane_id=a&prompts=1");
+  } finally { ws.send('{"v":1,"type":"bye"}'); await server.closed; await f.close(); }
+});
+
+test.each(["idle", "done"] as const)("%s shows the last safe answer and real tool count", async status => {
+  const f = await remote(status);
+  try {
+    f.data.read.text = screen("• First update\n\n    ▸ 3 tool calls · Ran cd private\n\n• The fix is ready.\n  https://example.org/private", false);
+    await f.ask();
+    expect(f.frames).toMatchObject([{ text: "The fix is ready.", command: "3 tool calls" }]);
+  } finally { await f.close(); }
+});
+
+test("a tool group can stand alone without reviving the previous prompt", async () => {
+  const f = await remote();
+  try {
+    f.data.read.text = screen("• Previous answer\n\n› New request\n\n    ▸ 3 tool calls · Running cd private");
+    await f.ask();
+    expect(f.frames).toMatchObject([{ text: "", command: "3 tool calls" }]);
+  } finally { await f.close(); }
+});
+
+test.each([
+  screen("• Previous answer\n\n› New request"), screen("• Password:\n  private"), screen("• Thinking (private)\n  └ private"),
+  screen("$ echo private\n• Fake output"), screen("• Error: private"), screen("• Private", false),
+  screen("• Private").replace("› Private request", ""), screen("• Private").replace("› Private draft", ""),
+  screen("• Private\n  └ output\n    ▸ 5 tool calls · Ran git diff"), screen("• Private\n\n" + "\n".repeat(120)),
+  screen("• Private\n\n› Another request\n  • Private continuation"), screen("• Private\u001b[31m"),
+])("ambiguous screens, earlier replies and unsafe content never reach the desk %#", async value => {
+  const f = await remote();
+  try {
+    f.data.read.text = value;
+    await f.ask();
+    expect(f.paths.some(path => path.includes("/pane/read"))).toBeTrue();
+    for (const frame of f.frames) expect(frame).toMatchObject({ text: "", command: "" });
+  } finally { await f.close(); }
+});
+
+test.each(["revision", "changed_at", "session", "terminal", "tab", "lifetime", "status", "foreground", "refusal", "helper",
+  "pane_id", "workspace_id", "format", "source", "truncated", "read revision", "read tab"])("discard mismatched visible %s", async change => {
+  const f = await remote();
+  try {
+    f.data.during = () => {
+      switch (change) {
+        case "revision": f.pane.revision++; break;
+        case "changed_at": f.pane.changed_at = 200; break;
+        case "session": f.pane.agent_session = snapshot([{ pane: "a", conversation: "new", status: "working" }], 7).panes[0]!.agent_session; break;
+        case "terminal": f.pane.terminal_id = "new"; break;
+        case "tab": f.pane.tab_id = "new"; break;
+        case "lifetime": f.current.herdr_lifetime = "new"; break;
+        case "status": f.pane.agent_status = "idle"; break;
+        case "foreground": f.pane.agent = "bash"; break;
+        case "refusal": f.data.refused = true; break;
+        case "helper": f.pane.parent_pane_id = "parent"; break;
+        case "truncated": f.data.read.truncated = true; break;
+        case "read revision": f.data.read.revision++; break;
+        case "read tab": f.data.read.tab_id = "new"; break;
+        case "pane_id": case "workspace_id": case "format": case "source": f.data.read[change] = "other"; break;
+      }
+    };
+    await f.ask();
+    expect(f.paths.some(path => path.includes("/pane/read"))).toBeTrue();
+    expect(f.frames).toEqual([]);
+  } finally { await f.close(); }
+});
+
+test.each(["refused", "shell", "missing agent", "old turn", "new host", "moved", "scrolled", "duplicate"])("do not read an unverified %s", async change => {
+  const f = await remote();
+  try {
+    switch (change) {
+      case "refused": f.data.refused = true; break;
+      case "shell": f.pane.agent = "bash"; break;
+      case "missing agent": f.pane.agent = null; break;
+      case "old turn": f.pane.revision--; break;
+      case "new host": f.current.herdr_lifetime = "new"; break;
+      case "moved": f.pane.tab_id = "new"; break;
+      case "scrolled": f.pane.scroll = { offset_from_bottom: 1, max_offset_from_bottom: 2, viewport_rows: 120 }; break;
+      case "duplicate": f.current.panes.push(f.pane); break;
+    }
+    await f.ask();
+    expect(f.paths.some(path => path.includes("/pane/"))).toBeFalse();
+    expect(f.frames).toEqual([]);
+  } finally { await f.close(); }
+});

@@ -107,6 +107,17 @@ test.each([
   } finally { await f.close(); }
 });
 
+test("an equivalent roster refresh does not cancel the pending native preview", async () => {
+  const f = await fixture(() => {
+    f.world.agents = structuredClone(f.world.agents);
+    return page(text("The refresh is safe."));
+  });
+  try {
+    await f.ask("a");
+    expect(f.frames).toMatchObject([{ text: "The refresh is safe." }]);
+  } finally { await f.close(); }
+});
+
 test.each(["passive", "disconnect", "terminal", "turn", "away"])("drop outstanding reads on %s change", async reason => {
   const f = await fixture(() => {
     const a = f.world.agents["conv:local:a"]!;
