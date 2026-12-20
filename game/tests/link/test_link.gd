@@ -70,6 +70,20 @@ func test_binary_images_share_json_fifo_but_not_the_pcm_path() -> void:
 		OS.delay_msec(1)
 	check(events == ["welcome", 42, 43, "desk.terminal.rows"], "uploads before the referencing patch")
 	check(audio == [pcm], "only unchanged speech reaches the speaker")
+	var png := Image.create_empty(1, 1, false, Image.FORMAT_RGBA8).save_png_to_buffer()
+	link.image_paste(0x12345678, png)
+	var binary := PackedByteArray()
+	for i in 500:
+		link.poll()
+		peer.poll()
+		while peer.get_available_packet_count():
+			var packet := peer.get_packet()
+			if not peer.was_string_packet():
+				binary = packet
+		if not binary.is_empty():
+			break
+		OS.delay_msec(1)
+	check(binary == "01000000785634120000000004000000".hex_decode() + png, "clipboard PNG uses format 4 and zero sequence")
 	link.stop()
 	peer.close()
 
