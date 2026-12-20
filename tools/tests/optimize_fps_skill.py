@@ -45,6 +45,34 @@ class OptimizeFpsSkill(unittest.TestCase):
         self.assertEqual(os.readlink(claude_skills), '../.agents/skills')
         self.assertEqual((claude_skills / 'optimize-fps' / 'SKILL.md').resolve(), SKILL_MD.resolve())
 
+    def test_measure_run_defaults_to_one_full_run_per_preset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / 'summary.json'
+            summary.write_text(json.dumps({'path': 'arrival'}))
+            runner = Path(tmp) / 'perf.sh'
+            runner.write_text(f'#!/bin/sh\necho "$@" >> "{tmp}/calls"\necho "{summary}"\n')
+            runner.chmod(0o755)
+            out = Path(tmp) / 'snapshot.json'
+            proc = subprocess.run(
+                [sys.executable, MEASURE_PY, 'run', '--perf-bin', runner, '--out', out],
+                capture_output=True, text=True, check=True,
+            )
+            calls = (Path(tmp) / 'calls').read_text().splitlines()
+            self.assertEqual(len(calls), 2)
+            for preset, call in zip(('high', 'ultra'), calls):
+                self.assertIn(f'--preset {preset}', call)
+                self.assertIn('--frames 2000', call)
+            report = json.loads(out.read_text())
+            self.assertEqual(report['runs'], 1)
+            self.assertEqual(report['frames'], 2000)
+            self.assertIn('2000 frames/path, 1 run:', proc.stdout)
+            compare = subprocess.run(
+                [sys.executable, MEASURE_PY, 'compare', out, out],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertIn('2000 frames/path, 1 run:', compare.stdout)
+            self.assertNotIn('WARNING', compare.stdout)
+
     def test_measure_run_aggregates_median_across_runs(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
@@ -127,6 +155,7 @@ class OptimizeFpsSkill(unittest.TestCase):
             self.assertGreater(high_arrival['tail_gpu_ms'], 0.0)
             ultra_arrival = report['presets']['ultra']['arrival']
             self.assertAlmostEqual(ultra_arrival['p50_ms'], 12.0, places=3)
+            self.assertIn('median of 3 runs:', proc.stdout)
             self.assertIn('high', proc.stdout)
             self.assertIn('ultra', proc.stdout)
             self.assertIn('Viewport CPU / GPU ms', proc.stdout)
