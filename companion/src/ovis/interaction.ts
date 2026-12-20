@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { createHttpTransport, createNativeClient, type HttpTransportOptions, type OvisChannel } from "@ovis/sdk/core";
+import { TERMINAL_ZSTD } from "@ovis/protocol/terminal-zstd";
 import { paneSessionKey, sameAgentSession } from "@ovis/protocol/live-session";
 import type { AgentRecord } from "../model";
 import type { TerminalInput, TerminalKey, TerminalWheel } from "../terminal/input";
@@ -184,7 +185,7 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
         promote();
       } else if (phase === "request" && f.mode === "interact" && grid) {
         phase = "attach";
-        if (!send({ type: "attach", pane_id, ...grid, keep_size: true, flow_control: "ack" })) lose();
+        if (!send({ type: "attach", pane_id, ...grid, keep_size: true, flow_control: "ack", compress: TERMINAL_ZSTD })) lose();
       } else if (phase !== "release") lose("Terminal is read-only");
       return;
     }

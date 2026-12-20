@@ -1,5 +1,6 @@
 import { createHttpTransport, OvisChannel, type HttpTransportOptions } from "@ovis/sdk/core";
 import { wsEventsPath } from "@ovis/protocol/machines";
+import { TERMINAL_ZSTD, zstdStream } from "@ovis/protocol/terminal-zstd";
 import type { ServerMessage } from "./protocol";
 
 interface Peer {
@@ -40,6 +41,7 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
   function open() {
     let grid = { cols: 120, rows: 36 };
     let sized = false;
+    let stream: { id: string; offset: number; decode: ReturnType<typeof zstdStream> } | undefined;
     let requested = false;
     timer = setTimeout(unavailable, 3000);
     try {
@@ -66,7 +68,7 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
               clearTimeout(timer);
               timer = setTimeout(unavailable, 8000);
               attached = true;
-              if (!socket.send({ type: "attach", pane_id, cols: grid.cols, rows: grid.rows, flow_control: "ack" })) unavailable();
+              if (!socket.send({ type: "attach", pane_id, cols: grid.cols, rows: grid.rows, flow_control: "ack", compress: TERMINAL_ZSTD })) unavailable();
             }
             if (!attached || !("pane_id" in frame) || frame.pane_id !== pane_id) return;
             switch (frame.type) {
@@ -79,9 +81,18 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
                 sized = true;
                 break;
               case "pty-data": {
-                if (!sized || frame.zstd !== undefined) return unavailable();
-                screen.parse(frame.data, Boolean(frame.replay || frame.paint));
-                const flow = frame.flow;
+                const { flow, zstd } = frame;
+                if (!sized || (zstd !== undefined && !flow)) return unavailable();
+                let data = frame.data;
+                if (flow) {
+                  if (stream?.id !== flow.stream_id) stream = { id: flow.stream_id, offset: 0, decode: zstdStream() };
+                  const bytes = flow.offset - stream.offset;
+                  if (!Number.isSafeInteger(flow.offset) || bytes < 0) return unavailable();
+                  if (zstd !== undefined) data = stream.decode(zstd, bytes);
+                  else if (Buffer.byteLength(data) !== bytes) return unavailable();
+                  stream.offset = flow.offset;
+                }
+                screen.parse(data, Boolean(frame.replay || frame.paint));
                 if (flow && channel === socket && !socket.send({ type: "pty-ack", pane_id,
                   stream_id: flow.stream_id, offset: flow.offset })) unavailable();
                 break;
