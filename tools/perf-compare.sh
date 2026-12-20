@@ -21,4 +21,6 @@ for (const file of files) {
     if (preset === 'high' && resolution === '2560x1440')
         console.log(`High goal: p95 ${p95_ms} ms / ${goal} ms ${p95_ms > goal ? 'MISS' : 'PASS'}`);
 }
+if (process.exitCode === 1)
+    console.error('If the GPU was shared, compare base and change under similar load. Rerun on the otherwise idle reference desktop for absolute p99.');
 JS
