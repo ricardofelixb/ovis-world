@@ -43,7 +43,9 @@ func test_working_around_the_room_without_terminal_activity() -> void:
 	for station in binder.stations:
 		var species: String = agents[station.key].species
 		check((station.cues.actor is Sheep) == (species == "sheep"), "%s routes to the right rig" % species)
-		check(station.cues.intensity == 0 and not station.cues._spill.visible, "no invented output or light")
+		check(station.cues.intensity == 0, "no invented measured output")
+		check(station.cues._spill.visible and station.cues._spill.light_energy > 0.0 and station.cues._spill.light_energy < 0.45,
+			"unfocused working desk shows subtle ambient screen glow")
 	eye.global_position = binder.stations[0].desk.global_position
 	_check_focus(binder, session, peer)
 	for edge: String in ["pendingPrompt", "needsYou", "idle", "stale", "reduced"]:
@@ -120,3 +122,8 @@ func _transition(binder: Binder, session: SessionState, snapshot: Dictionary, ed
 	binder._process(.1)
 	for station in binder.stations:
 		check((_drive(station.cues.actor) > 0) == (edge == "working"), "hand motion: " + edge)
+		if edge in ["pendingPrompt", "needsYou", "idle", "stale"]:
+			check(not station.cues._spill.visible, "ambient screen glow turns off on " + edge)
+		elif edge == "reduced":
+			check(station.cues._spill.visible and is_equal_approx(station.cues._spill.light_energy, 0.20),
+				"reduced motion holds ambient screen glow steady")

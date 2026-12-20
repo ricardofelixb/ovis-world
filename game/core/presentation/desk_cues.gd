@@ -9,6 +9,7 @@ const WARM := Color("ffdeb9")
 const MINT := Color("89e6c4")
 const AMBER := Color("ff9c37")
 const CORAL := Color("ff8a5c")
+const AMBIENT_SPILL := Color("a6d8e3")
 const PENDANT_STEADY := 1.12
 
 var pose: StringName
@@ -36,6 +37,8 @@ var _worked_s := 0.0
 var _was_working := false
 var _inactive := true
 var _reduced := false
+var _spill_phase := 0.0
+var _measured_color := Color.BLACK
 
 
 func mount(desk: Node3D, pendant: Pendant = null) -> void:
@@ -62,8 +65,16 @@ func mount(desk: Node3D, pendant: Pendant = null) -> void:
 	for node in mug.find_children("*", "MeshInstance3D", true, false):
 		(node as MeshInstance3D).layers = 2
 	mug.add_child(_vapour)
-	_spill.position.z = 0.14
-	_spill.omni_range = 0.95
+	_spill.position = Vector3(0.14, -0.04, -0.08)
+	_spill.omni_range = 1.45
+	_spill.omni_attenuation = 1.35
+	_spill.light_specular = 0.28
+	_spill.light_bake_mode = Light3D.BAKE_DISABLED
+	_spill.light_cull_mask = 3
+	_spill.shadow_enabled = false
+	_spill.distance_fade_enabled = true
+	_spill.distance_fade_begin = 11.0
+	_spill.distance_fade_length = 4.0
 	_spill.visible = false
 	desk.get_node("monitor_surface").add_child(_spill)
 
@@ -89,6 +100,7 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	_reduced = reduced
 	if replaced:
 		_habits.configure(str(agent.get("key", "")))
+		_spill_phase = float(absi(str(agent.get("key", "")).hash()) % 997) * 0.017
 		_worked_s = 0.0
 		_was_working = false
 		_restore_mug()
@@ -138,6 +150,7 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	_update_pendant(approval, raised or waiting, reduced, replaced)
 	_mascot(agent, inactive, reduced)
 	_pose_hands()
+	_update_spill()
 
 
 func _update_pendant(approval: bool, breathe: bool, reduced: bool, replaced: bool) -> void:
@@ -241,10 +254,36 @@ func gaze(eye: Vector3, distance: float) -> void:
 
 func output(value: float, color: Color) -> void:
 	intensity = value
+	_measured_color = color
 	if _desk:
-		_spill.visible = value > 0
-		_spill.light_color = color
+		_update_spill()
 		_pose_hands()
+
+
+func is_typing_burst() -> bool:
+	return _animate and _burst > 0.0 and intensity <= 0.0 and _habits.active == &""
+
+
+func _update_spill() -> void:
+	if not is_instance_valid(_spill):
+		return
+	if intensity > 0.0:
+		_spill.visible = true
+		_spill.light_color = _measured_color
+		_spill.light_energy = lerpf(0.35, 1.05, clampf(intensity, 0.0, 1.0))
+	elif steam:
+		_spill.visible = true
+		_spill.light_color = AMBIENT_SPILL
+		if _reduced:
+			_spill.light_energy = 0.20
+		elif _burst > 0.0 and _habits.active == &"":
+			var ripple := 0.65 + 0.35 * sin(_spill_phase * 5.7) * cos(_spill_phase * 2.3)
+			_spill.light_energy = 0.24 + 0.14 * _burst * ripple
+		else:
+			_spill.light_energy = 0.14 + 0.025 * sin(_spill_phase * 1.4)
+	else:
+		_spill.visible = false
+		_spill.light_energy = 0.0
 
 
 func trigger_habit(habit: StringName, look_side := 1) -> void:
@@ -290,6 +329,7 @@ func _habit_state() -> StringName:
 func advance(delta: float, hour := -1.0) -> void:
 	if _animate:
 		_worked_s += delta
+		_spill_phase += delta
 	if actor is Cast and not _inactive and not _reduced:
 		var cast := actor as Cast
 		var clock_hour := hour if hour >= 0.0 else _system_hour()
@@ -299,15 +339,18 @@ func advance(delta: float, hour := -1.0) -> void:
 		_habits.advance(delta, _habit_state(), clock_hour, cast.is_speaking(), intensity > 0.0, defer_start)
 		cast.set_habit(_habits.active, _habits.elapsed, _habits.duration, _habits.side)
 	if not _animate:
+		_update_spill()
 		return
 	if _habits.active != &"" and intensity <= 0.0:
 		if _burst > 0.0:
 			_burst = 0.0
 			_pose_hands()
+		_update_spill()
 		return
 	_remaining -= delta
 	if _remaining <= 0:
 		_pose_hands()
+	_update_spill()
 
 
 func _pose_hands() -> void:
