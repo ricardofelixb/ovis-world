@@ -376,6 +376,56 @@ func test_ultra_windows_reflect_the_eye_across_the_north_wall() -> void:
 	view.free()
 
 
+func _west_frame_faces(mesh: Mesh) -> int:
+	var points := mesh.get_faces()
+	var count := 0
+	for i in range(0, points.size(), 3):
+		if maxf(points[i].x, maxf(points[i + 1].x, points[i + 2].x)) < -29.475:
+			count += 1
+	return count
+
+
+func test_west_mirror_skips_only_the_frame_behind_the_smoked_pane() -> void:
+	var view := SubViewport.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	var graphics := _session().graphics
+	var previous := graphics.preset
+	var overrides := graphics.overrides.duplicate()
+	graphics.select("ultra")
+	var room := Room.instantiate()
+	var frame := room.get_node("Studio/Curtainwall") as MeshInstance3D
+	var original := frame.mesh
+	view.add_child(room)
+	var panes := room.get_node("Studio/Panorama") as MeshInstance3D
+	var pause := room.get_node("Studio/Pause") as MeshInstance3D
+	var west := _reflection_for(panes, &"office", pause.get_active_material(1) as ShaderMaterial)
+	var north := _reflection_for(panes, &"office")
+	var east := _reflection_for(panes, &"east_office")
+	var eye := room.get_node("shot_glass") as Camera3D
+	var pieces: Array[MeshInstance3D] = [frame]
+	pieces.append_array(frame.find_children("*", "MeshInstance3D", true, false))
+	var total := 0
+	var skipped := 0
+	for part in pieces:
+		var points := part.mesh.get_faces().size()
+		total += points
+		check((eye.cull_mask & north.get_camera_3d().cull_mask & east.get_camera_3d().cull_mask & part.layers) != 0,
+			"Keep all frame pieces in the main, north and east views")
+		if west.get_camera_3d().cull_mask & part.layers:
+			check(_west_frame_faces(part.mesh) == 0, "No exterior mullions between the mirror camera and west glass")
+		else:
+			skipped += points
+	check(total == original.get_faces().size() and skipped > 0 and skipped == 3 * _west_frame_faces(original),
+		"Keep the distant frames and continuous sill in the west reflection")
+	graphics.overrides["ssr"] = false
+	graphics.apply(view, null)
+	check(frame.mesh == original and frame.find_children("*", "MeshInstance3D", true, false).is_empty(),
+		"Disabling SSR restores the packed curtain wall")
+	graphics.select(previous)
+	graphics.overrides.assign(overrides)
+	view.free()
+
+
 func test_ultra_corner_windows_track_and_cull_each_wall_independently() -> void:
 	var view := SubViewport.new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(view)
