@@ -179,6 +179,41 @@ func test_ultra_desk_focus_follows_sight_not_tab_selection() -> void:
 	_unmount()
 
 
+func test_focus_builds_at_high_refresh_and_holds_through_standing_up() -> void:
+	_mount({"a": {"key": "a", "label": "Atlas", "machineId": "m1", "attention": "working"}})
+	var preset := session.graphics.preset
+	session.graphics.preset = "ultra"
+	session.reduced_motion = false
+	var eye := controls.walk.eye
+	var desk := loader.binder.desk_for_agent("a")
+	loader.user.global_position = desk.to_global(Vector3(0, 0, 3.25))
+	var reference := 0.0
+	for rate: int in [60, 240]:
+		eye.look_at(desk.to_global(Vector3(0, 1.15, 0)))
+		for frame in rate:
+			controls.advance(1.0 / rate)
+		var lens := eye.attributes as CameraAttributesPractical
+		var amount := lens.dof_blur_amount if lens else 0.0
+		if rate == 60:
+			reference = amount
+		check(amount > 0.0 and absf(amount - reference) < 0.0001, "same soft background at %d FPS" % rate)
+		eye.rotate_y(PI)
+		controls.advance(1.0)
+	loader.user.global_position = desk.to_global(Vector3(0, 0, 1.5))
+	eye.look_at(desk.to_global(Vector3(0, 1.15, 0)))
+	controls.walk.sit(desk.get_node("focus_camera") as Camera3D, "a")
+	controls.advance(1.0)
+	controls.walk.leave()
+	var minimum := INF
+	for frame in 45:
+		controls.advance(1.0 / 60)
+		var lens := eye.attributes as CameraAttributesPractical
+		minimum = minf(minimum, lens.dof_blur_amount if lens else 0.0)
+	check(minimum > 0.025, "standing up facing the same desk never loses focus")
+	session.graphics.preset = preset
+	_unmount()
+
+
 func test_tab_skips_orphan_helper_seated_at_desk() -> void:
 	var roster := {
 		"orphan": {"key": "orphan", "label": "Subagent", "machineId": "m1", "workspaceId": "w1",
