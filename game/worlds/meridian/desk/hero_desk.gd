@@ -25,6 +25,7 @@ var _low := false
 var _ultra := false
 var _reduced := false
 var _close := false
+var _floor_shadow: Decal
 var _lod_ranges: Dictionary[MeshInstance3D, Vector2] = {}
 
 
@@ -124,6 +125,21 @@ func _apply_graphics(preset: String) -> void:
 		lod.visibility_range_begin = authored.x * lod_scale
 		lod.visibility_range_end = authored.y * lod_scale
 	_resize_card()
+	_set_floor_shadow()
+
+
+# Static pendants were baked without the desks. Darken only the parquet albedo,
+# independently of the close bulb, the active mesh LOD and station occupancy.
+func _set_floor_shadow() -> void:
+	if _ultra and not _floor_shadow and get_parent().has_meta(&"parquet_mask"):
+		_floor_shadow = Decal.new()
+		_floor_shadow.size = Vector3(3.2, 0.05, 3.2)
+		_floor_shadow.cull_mask = get_parent().get_meta(&"parquet_mask")
+		_floor_shadow.texture_albedo = load("res://worlds/meridian/desk/floor_shadow.res")
+		add_child(_floor_shadow)
+	elif not _ultra and _floor_shadow:
+		_floor_shadow.free()
+		_floor_shadow = null
 
 
 func _exit_tree() -> void:
