@@ -36,12 +36,11 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
   const config = { url: fake.url };
   let world = emptyWorld();
   await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
-  const frames: Record<string, unknown>[] = [];
-  const paths: string[] = [];
-  const pending = new Map<string, ReturnType<typeof Promise.withResolvers<Response>>>();
-  const signals = new Map<string, AbortSignal>();
+  const frames: Record<string, unknown>[] = [], paths: string[] = [];
+  type Gate = ReturnType<typeof Promise.withResolvers<Response>> & { signal?: AbortSignal };
+  const pending = new Map<string, Gate>();
   function hold(path: string) {
-    const gate = Promise.withResolvers<Response>();
+    const gate: Gate = Promise.withResolvers<Response>();
     pending.set(path, gate);
     return gate;
   }
@@ -51,7 +50,7 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
     const gate = pending.get(path);
     if (!gate) return fetch(input, init);
     pending.delete(path);
-    signals.set(path, init!.signal!);
+    gate.signal = init?.signal ?? undefined;
     return gate.promise;
   }, { preconnect: fetch.preconnect });
   const card = deskCard({ ...config, fetchImpl }, { via: "vps", host: async (path, init) => {
@@ -84,7 +83,7 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
     card.sync();
     await Bun.sleep(60);
   }
-  return { agent, start, talk, hold, signals, paths, fake, page, requests, frames, card, status,
+  return { agent, start, talk, hold, paths, fake, page, requests, frames, card, status,
     async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
 }
 
@@ -93,14 +92,12 @@ const permission = (role = "drive") => Response.json({ auth: { authenticated: tr
 
 test.each(["host", "transcript"])("voiced preflight overlaps STT even when %s finishes first", async first => {
   await using f = await fixture("", "bound");
-  const transcript = f.hold(stt), host = f.hold(health);
-  const end = f.talk("anna");
+  const transcript = f.hold(stt), host = f.hold(health), end = f.talk("anna");
   expect(f.paths).toEqual(expect.arrayContaining([stt, health, prompt, "/api/session/passive"]));
   if (first === "host") host.resolve(permission());
   else transcript.resolve(transcription());
   await Bun.sleep(0);
-  expect(f.paths).not.toContain(history);
-  expect(f.paths).not.toContain("/api/pane/read");
+  expect(f.paths.filter(p => p === history || p === "/api/pane/read")).toBeEmpty();
   expect(f.fake.log.frames.some(x => x.type === "submit")).toBeFalse();
   if (first === "host") transcript.resolve(transcription());
   else host.resolve(permission());
@@ -111,9 +108,8 @@ test.each(["host", "transcript"])("voiced preflight overlaps STT even when %s fi
 
 test.each(["watch", "unreachable"])("retry a temporary %s preflight after STT", async reason => {
   await using f = await fixture();
-  const transcript = f.hold(stt), host = f.hold(health);
-  const end = f.talk("anna");
-  expect(f.signals.has(health)).toBeTrue();
+  const transcript = f.hold(stt), host = f.hold(health), end = f.talk("anna");
+  expect(host.signal).toBeDefined();
   if (reason === "watch") host.resolve(permission("watch"));
   else host.reject(Error("offline"));
   await Bun.sleep(0);
@@ -128,14 +124,13 @@ test.each(["cancel", "replace", "failed STT", "cancel after STT"])("discard outs
   await using f = await fixture();
   const transcript = f.hold(stt), host = f.hold(health);
   f.start("anna");
-  expect(f.signals.has(health)).toBeTrue();
   if (reason === "failed STT") transcript.resolve(transcription(""));
   if (reason === "cancel after STT") transcript.resolve(transcription());
   await Bun.sleep(0);
   if (reason === "replace") f.card.action({ type: "talk.begin", agent_key: f.agent.key, stamp: f.agent.previewStamp!, clip_id: 2 });
   else if (reason !== "failed STT") f.card.action({ type: "voice.cancel" });
-  expect(f.signals.get(health)?.aborted).toBeTrue();
-  if (reason !== "failed STT") expect(f.signals.get(stt)?.aborted).toBeTrue();
+  expect(host.signal?.aborted).toBeTrue();
+  if (reason !== "failed STT") expect(transcript.signal?.aborted).toBeTrue();
   host.reject(Error("cancelled"));
   transcript.resolve(transcription());
   await Bun.sleep(0);
@@ -147,18 +142,11 @@ test.each(["cancel", "replace", "failed STT", "cancel after STT"])("discard outs
 
 test("unvoiced delivery waits for STT before its only desk check", async () => {
   await using f = await fixture();
-  const transcript = f.hold(stt);
-  const end = f.talk();
+  const transcript = f.hold(stt), end = f.talk();
   expect(f.paths).toEqual([stt]);
   transcript.resolve(transcription());
   expect(await end).toMatchObject({ error: "" });
   expect(f.paths.filter(p => [health, prompt, history].includes(p))).toEqual([health, prompt]);
-});
-
-test.each(["watch", "approval"])("a new %s during the speech baseline prevents submission", async reason => {
-  await using f = await fixture(`baseline ${reason}`);
-  expect(await f.talk("anna")).toMatchObject({ error: expect.stringMatching(reason === "watch" ? /drive/i : /prompt/i) });
-  expect(f.fake.log.frames.some(x => x.type === "submit")).toBeFalse();
 });
 
 test.each(["", "bound"])("standing voice can submit only to the named helper (%s)", async conversation => {
@@ -275,11 +263,12 @@ test.each([
   expect(f.requests).toBeEmpty();
 });
 
-test("rechecks the occupant after a slow baseline", async () => {
-  await using f = await fixture("baseline");
-  expect(await f.talk("anna")).toMatchObject({ error: expect.stringMatching(/changed/i) });
-  expect(f.fake.log.frames.filter(x => x.type === "submit")).toBeEmpty();
-});
+test.each([["baseline", "changed"], ["baseline watch", "Drive"], ["baseline approval", "prompt"]])(
+  "a desk change during the speech baseline prevents submission (%s)", async (reason, message) => {
+    await using f = await fixture(reason);
+    expect((await f.talk("anna"))?.error).toContain(message);
+    expect(f.fake.log.frames.filter(x => x.type === "submit")).toBeEmpty();
+  });
 
 test("ignores a different prompt without losing the watch for the take", async () => {
   await using f = await fixture();
