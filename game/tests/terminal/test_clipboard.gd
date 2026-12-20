@@ -174,23 +174,26 @@ func test_detached_footer_rows_select_and_highlight() -> void:
 
 
 func test_drag_over_link_selects_without_opening_and_click_still_opens() -> void:
-	var view := _view()
-	_grid(view, [[[0, "see https://a.example now"]]], 40, 10, 1, [[0, 4, 21, "https://a.example"]])
-	var panel := _panel(view)
+	_seat()
+	_grant()
+	_grid(session.terminal_view, [[[0, "see https://a.example now"]]], 40, 10, 2, [[0, 4, 21, "https://a.example"]])
+	var panel := desk.seated_panel
+	panel.advance(SeatedPanel.RESIZE_HOLD_SECONDS)
 	var opened: Array[String] = []
 	panel.open_url = func(url: String) -> void: opened.append(url)
 	check(_select(panel, Vector2i(6, 0), Vector2i(24, 0)) == "tps://a.example now", "drag from a link selects text")
-	check(opened.is_empty() and panel.has_selection(), "a drag never opens the link")
+	check(opened.is_empty() and copied == ["tps://a.example now"], "a drag copies instead of opening the link")
+	copied.clear()
 	var link := _point(panel, Vector2i(8, 0))
 	check(panel.handle(_press(link)) and opened.is_empty(), "press on a link waits for release")
 	check(panel.handle(_press(link, false)) and opened == ["https://a.example"], "click on a link opens it")
-	check(not panel.has_selection(), "click on a link clears the selection")
+	check(not panel.has_selection() and copied.is_empty(), "click on a link clears the selection without copying")
 	_select(panel, Vector2i(0, 0), Vector2i(2, 0))
 	panel.dismiss_enabled = true
 	var dismissed: Array[int] = [0]
 	panel.dismiss_requested.connect(func() -> void: dismissed[0] += 1)
 	check(panel.handle(_press(panel.dismiss_rect().get_center())) and dismissed[0] == 1, "dismiss button still works")
-	holder.free()
+	session.free()
 
 
 func test_selection_clears_when_the_view_changes_or_closes() -> void:
@@ -271,14 +274,22 @@ func _keys() -> Array:
 	return peer.frames.filter(func(frame: Dictionary) -> bool: return frame.type == "terminal.key")
 
 
-func test_copy_writes_selection_and_never_sends_ctrl_c() -> void:
+func test_drag_copies_on_release_and_ctrl_shift_c_copies_again() -> void:
 	_seat()
 	_grant()
 	var panel := desk.seated_panel
-	_drag(desk.handle, _point(panel, Vector2i(6, 0)), _point(panel, Vector2i(2, 1)))
-	check(panel.selected_text() == "world\nsec", "desk routes a seated drag: %s" % panel.selected_text().c_escape())
+	var start := _point(panel, Vector2i(5, 0))
+	var end := _point(panel, Vector2i(2, 1))
+	desk.handle(_press(start))
+	desk.handle(_motion(start.lerp(end, 0.5)))
+	desk.handle(_motion(end))
+	check(panel.has_selection() and copied.is_empty(), "drag highlights without copying")
+	desk.handle(_press(end, false))
+	check(copied == [" world\nsec"] and not desk.notice.visible, "release silently copies once, preserving whitespace")
+	check(panel.selected_text() == " world\nsec", "the seated selection stays highlighted")
+	copied.clear()
 	_chord(KEY_C)
-	check(copied == ["world\nsec"] and desk.notice.text == "Copied", "Ctrl+Shift+C copies the selection")
+	check(copied == [" world\nsec"] and desk.notice.text == "Copied", "Ctrl+Shift+C copies the selection")
 	check(_keys().is_empty(), "Ctrl+Shift+C with a selection sends nothing")
 	panel.clear_selection()
 	_chord(KEY_C)
@@ -292,15 +303,39 @@ func test_copy_writes_selection_and_never_sends_ctrl_c() -> void:
 	desk.screen.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	desk.screen.size = Vector2(1920, 1080)
 	check(desk.screen.visible, "fullscreen opens")
+	copied.clear()
 	_drag(desk.handle, _point(desk.screen, Vector2i(0, 1)), _point(desk.screen, Vector2i(5, 1)))
+	check(copied == ["second"] and desk.screen.has_selection(), "fullscreen release copies once and keeps the highlight")
 	_chord(KEY_C)
-	check(copied.size() == 2 and copied[1] == "second" and _keys().is_empty(), "fullscreen copies its selection")
-	var key := InputEventKey.new()
-	key.pressed = true
-	key.keycode = KEY_X
-	key.unicode = "x".unicode_at(0)
-	desk.handle(key)
-	check(not desk.screen.has_selection() and _keys().size() == 1, "typing clears the selection")
+	check(copied == ["second", "second"] and _keys().is_empty(), "fullscreen Ctrl+Shift+C copies again")
+	_chord(KEY_C, false, false)
+	var interrupt: bool = _keys().size() == 1 and _keys()[0].ctrl and _keys()[0].key == "c"
+	check(interrupt and not desk.screen.has_selection(), "plain Ctrl+C still interrupts and clears the selection")
+	session.free()
+
+
+func test_click_blank_rows_and_cancelled_drag_leave_clipboard_alone() -> void:
+	_seat()
+	_grant()
+	var panel := desk.seated_panel
+	var start := _point(panel, Vector2i.ZERO)
+	var end := _point(panel, Vector2i(8, 0))
+	desk.handle(_press(start))
+	desk.handle(_press(start, false))
+	check(copied.is_empty(), "a plain click does not copy")
+	_drag(desk.handle, _point(panel, Vector2i(0, 2)), _point(panel, Vector2i(3, 4)))
+	check(panel.selected_text() == "\n\n" and copied.is_empty() and not desk.notice.visible, "blank rows copy nothing")
+	desk.handle(_press(start))
+	desk.handle(_motion(end))
+	var cancel := _press(end, false)
+	cancel.canceled = true
+	desk.handle(cancel)
+	check(copied.is_empty(), "a cancelled drag does not copy")
+	desk.handle(_press(start))
+	desk.handle(_motion(end))
+	desk.clear_input()
+	desk.handle(_press(end, false))
+	check(copied.is_empty(), "a late release after clearing input does not copy")
 	session.free()
 
 
