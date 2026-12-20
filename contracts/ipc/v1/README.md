@@ -36,7 +36,13 @@ Match `agent.dismiss.result` by `id`. `closed` confirms the pane closed and imme
 
 ## Desk preview
 
-While walking, send `desk.preview.read` with a fresh `id` (same ID rules as dismiss) and a lead's `agent_key` for at most two nearby visible desks, each at most every 3 s. Match `desk.preview` by `id` and `agent_key`, and drop it if the occupant, terminal, turn, floor or link changed since the read. `text` is at most 160 characters of the lead's latest assistant update in its current turn, a blocked message or the current plan step. `command` is empty, a program and subcommand from a fixed allowlist, such as `git diff` or `bun test`, never its arguments, or a fixed label: `Read file`, `Edit file`, `Search files`, `Web search`, `N tool calls` or `N commands`. Both may be empty. The companion reads one prompt of history per request, at most two at a time, and never attaches, focuses, sends seen receipts or stores the preview. When a Codex pane has no transcript reader, including a pane without a send target, it reads that pane's visible screen once, keeps only the last exchange's first answer paragraph and tool-group labels, and drops the read unless the pane, tab, terminal turn, session and status match before and after.
+While walking, send `desk.preview.read` with a fresh `id` (same ID rules as dismiss) and a lead's `agent_key` for at most two nearby visible desks, each at most every 3 s. Match `desk.preview` by `id` and `agent_key`. Discard pending reads and clear the action on turn, revision or status changes.
+
+The companion verifies the passive roster and pane before and after reading. It calls the Ovis SDK's `session.read({ prompts: 2 })` even without a send target. Native history must match the agent and, for an unbound pane, identify the conversation. Only a verified Codex pane with an empty `scrollback` response marked `not_found` or `no_reader` can use one visible-screen read of the last exchange. Failed or ambiguous reads do not authorize fallback. Previews never attach, focus, send input, mark seen or persist content.
+
+- `text`: up to 160 characters from the latest safe assistant opening paragraph across the two exchanges. Empty means keep the displayed reply for the same conversation, even while the next prompt is in progress.
+- `command`: current exchange only. Empty clears the action. Otherwise show an allowlisted prefix (`git diff`, `bun test`), a fixed label (`Read file`, `Edit file`, `Search files`, `Web search`) or a call or command count. Never show arguments, output, reasoning or user messages.
+- `conversation`: optional, process-local comparison tag (64 hex characters) for identified native history. Never expose the history ID. A tag change, including appearance or disappearance, invalidates the previous reply. Clear previews on occupant, session, terminal, floor or link changes, refusal, offline status or 12 s without a refresh.
 
 ## Focused terminal
 
