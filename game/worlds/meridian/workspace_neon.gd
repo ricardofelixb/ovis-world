@@ -1,82 +1,76 @@
 extends Node3D
 
-# Share the same raised lettering across all three sightlines for a room.
-const COLORS: Array[Color] = [Color("11ffaa"), Color("109aff"), Color("aa45ff")]
-const BRASS := preload("brass.tres")
-const FELT := preload("res://decor/finishes/felt.tres")
-var _letters := TextMesh.new()
-var _faces: Dictionary[MeshInstance3D, Vector2] = {}
+# Centres of uninterrupted panes on the north curtain wall (1.5 m grid).
+const BAYS: Array[float] = [6.75, -6.75, -23.25]
+const COLORS: Array[Color] = [Color("00ff73"), Color("007dff"), Color("ad00ff")]
+const SIZE := Vector2i(768, 576)
+const TEXT_WIDTH := 564
+const TEXT_HEIGHT := 384
+const FONT_SIZES := [240, 216, 184, 152, 128, 112, 96, 80, 72, 64, 56, 48, 40, 32]
+var _mask := SubViewport.new()
+var _letters := Label.new()
+var _bar := Line2D.new()
+var _blur := ShaderMaterial.new()
+var _face := MeshInstance3D.new()
 
 
-func _init(index: int, plaque: Label3D) -> void:
+func _init(index: int) -> void:
 	name = "Neon%d" % (index + 1)
+	position = Vector3(BAYS[index], 2.58, -6.96)
 	visible = false
-	_shape_letters(COLORS[index])
-	# West to east above the directory. Mount on the inside of the mullions,
-	# not on the glass behind them. Leave the studio corner post clear.
-	_mount(Vector3((1 - index) * 2.12, 3.0, -6.855), 0, Vector2(2.0, 0.69))
-	var window := Vector2(4.28, 0.92)
-	match index:
-		0:
-			_mount(Vector3(9, 2.55, -6.855), 0, window)
-			_mount(Vector3(17.855, 2.55, 3.75), -PI / 2, window)
-		1:
-			_mount(Vector3(-11.675, 2.47, -4.3), PI / 2, window)
-			_mount(Vector3(-3.175, 2.47, 0.5), PI / 2, Vector2(2.56, 0.72))
-		2:
-			_mount(Vector3(-24, 2.55, -6.855), 0, window)
-			# Only the library header faces down the promenade. Seat the neon
-			# inside its rim rather than crowding the narrow pane beside it.
-			_mount(plaque.position + plaque.basis.z * 0.002, plaque.rotation.y, Vector2(2.46, 0.42))
+	_build_mask()
+	_mount(COLORS[index])
 
 
-func _shape_letters(color: Color) -> void:
-	var tube := StandardMaterial3D.new()
-	tube.albedo_color = color
-	tube.emission_enabled = true
-	tube.emission = color
-	tube.emission_energy_multiplier = 6.5
-	_letters.material = tube
-	var typeface := FontVariation.new()
-	typeface.base_font = ThemeDB.fallback_font
-	typeface.spacing_glyph = 4
-	_letters.font = typeface
-	_letters.font_size = 64
-	_letters.depth = 0.025
+func _build_mask() -> void:
+	_mask.disable_3d = true
+	_mask.transparent_bg = true
+	_mask.size = SIZE
+	_mask.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(_mask)
+	var font := FontVariation.new()
+	font.base_font = ThemeDB.fallback_font
+	font.variation_transform = Transform2D(Vector2(1, 0.65), Vector2.DOWN, Vector2.ZERO)
+	font.variation_embolden = -0.62
+	_letters.add_theme_font_override("font", font)
+	_letters.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
+	_letters.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_letters.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Separate channels let the shader interrupt the bar around descenders.
+	_letters.modulate = Color.RED
+	_bar.default_color = Color.GREEN
+	_bar.begin_cap_mode = Line2D.LINE_CAP_ROUND
+	_bar.end_cap_mode = Line2D.LINE_CAP_ROUND
+	_mask.add_child(_bar)
+	_mask.add_child(_letters)
+	var bake := ColorRect.new()
+	_blur.shader = preload("neon_mask.gdshader")
+	bake.material = _blur
+	bake.size = SIZE
+	_mask.add_child(bake)
 
 
-func _plate(size: Vector3, finish: Material) -> MeshInstance3D:
-	var box := BoxMesh.new()
-	box.size = size
-	box.material = finish
-	var plate := MeshInstance3D.new()
-	plate.mesh = box
-	plate.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return plate
-
-
-func _mount(at: Vector3, yaw: float, size: Vector2) -> void:
-	var panel := _plate(Vector3(size.x, size.y, 0.05), BRASS)
-	panel.rotation.y = yaw
-	panel.position = at + panel.basis.z * 0.025
-	add_child(panel)
-	var inset := _plate(Vector3(size.x - 0.04, size.y - 0.04, 0.012), FELT)
-	inset.position.z = 0.031
-	panel.add_child(inset)
-	var face := MeshInstance3D.new()
-	face.mesh = _letters
-	face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	panel.add_child(face)
-	_faces[face] = size
+func _mount(color: Color) -> void:
+	var tube := ShaderMaterial.new()
+	tube.shader = preload("neon_tube.gdshader")
+	tube.set_shader_parameter(&"mask", _mask.get_texture())
+	tube.set_shader_parameter(&"tint", color)
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.18, 0.885)
+	quad.material = tube
+	_face.mesh = quad
+	_face.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(_face)
 	var wash := OmniLight3D.new()
-	wash.light_color = (_letters.material as StandardMaterial3D).emission
+	wash.light_color = color
 	wash.light_bake_mode = Light3D.BAKE_DISABLED
 	wash.light_specular = 0
 	wash.light_volumetric_fog_energy = 0
-	wash.omni_range = 1.8
-	wash.position.z = 0.44
-	wash.light_energy = 2.2
-	panel.add_child(wash)
+	wash.omni_range = 1.4
+	wash.position.z = 0.36
+	wash.light_energy = 1.25
+	# Cutaway hides the face at the end of the fade, including its wash.
+	_face.add_child(wash)
 
 
 func paint(title: String) -> void:
@@ -86,10 +80,26 @@ func paint(title: String) -> void:
 	visible = not title.is_empty()
 	if not visible:
 		return
-	# Fit actual glyph extents, including descenders, without stretching short names.
-	var bounds := _letters.get_aabb()
-	for face in _faces:
-		var size := _faces[face]
-		var fit := minf(size.x * 0.86 / maxf(bounds.size.x, 0.01), size.y * 0.57 / maxf(bounds.size.y, 0.45))
-		face.scale = Vector3(fit, fit, 1)
-		face.position = Vector3(0, 0, 0.06) - bounds.get_center() * face.scale
+	var size := _fit_letters()
+	var font := _letters.get_theme_font("font")
+	var single := _letters.get_line_count() == 1
+	var width: float = font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x if single else TEXT_WIDTH
+	_letters.position = (Vector2(SIZE) - _letters.size) / 2 - Vector2(0.19, 0.12) * size
+	_bar.width = maxf(4, size * 0.049)
+	_bar.position = Vector2(SIZE.x / 2, _letters.position.y + _letters.size.y - size * 0.105)
+	_bar.points = PackedVector2Array([Vector2(-width / 2, 0), Vector2(width / 2, 0)])
+	_face.rotation.z = deg_to_rad(13 if single else 5)
+	_face.scale.y = 1.12 if single else 1.0
+	_blur.set_shader_parameter(&"radius", _bar.width)
+	_mask.render_target_update_mode = SubViewport.UPDATE_ONCE
+
+
+func _fit_letters() -> int:
+	# Keep short names on one line. Wrap longer names before the tubes get too thin.
+	for pixels: int in FONT_SIZES:
+		_letters.add_theme_font_size_override("font_size", pixels)
+		_letters.add_theme_constant_override("line_spacing", -pixels / 5)
+		_letters.size = Vector2(TEXT_WIDTH, 0)
+		if _letters.size.y <= TEXT_HEIGHT and (_letters.get_line_count() == 1 or _letters.text.length() > 10):
+			break
+	return _letters.get_theme_font_size("font_size")
