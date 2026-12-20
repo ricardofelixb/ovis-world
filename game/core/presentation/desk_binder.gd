@@ -115,8 +115,8 @@ var _clock: Object
 var _spill_foley := PaneFoley.new()
 var _live_spill_key := ""
 var _live_spill_ttl := 0.0
-var _live_spill_glyphs := 0
-var _live_spill_window := 0.0
+var _live_spill_batches: Array[Vector2] = []
+var _spill_clock := 0.0
 var _preview_clock := 0
 
 
@@ -612,8 +612,12 @@ func _received(frame: Dictionary) -> void:
 func _clear_live_spill() -> void:
 	_live_spill_key = ""
 	_live_spill_ttl = 0.0
-	_live_spill_glyphs = 0
-	_live_spill_window = 0.0
+	_live_spill_batches.clear()
+
+
+func _prune_live_spill() -> void:
+	while not _live_spill_batches.is_empty() and _spill_clock - _live_spill_batches[0].x > LIVE_SPILL_WINDOW:
+		_live_spill_batches.pop_front()
 
 
 func _terminal_spill(frame: Dictionary) -> void:
@@ -631,11 +635,14 @@ func _terminal_spill(frame: Dictionary) -> void:
 	var added := _spill_foley.appended_glyphs(frame)
 	if added <= 0:
 		return
-	_live_spill_glyphs = mini(64, _live_spill_glyphs + added)
-	_live_spill_window = LIVE_SPILL_WINDOW
-	if _live_spill_glyphs < LIVE_SPILL_MIN_GLYPHS:
+	_prune_live_spill()
+	_live_spill_batches.append(Vector2(_spill_clock, float(added)))
+	var total := 0
+	for batch: Vector2 in _live_spill_batches:
+		total += int(batch.y)
+	if total < LIVE_SPILL_MIN_GLYPHS:
 		return
-	var bps := clampf(float(_live_spill_glyphs) * 16.0, 96.0, 512.0)
+	var bps := clampf(float(mini(64, total)) * 16.0, 96.0, 512.0)
 	_live_spill_key = key
 	_live_spill_ttl = LIVE_SPILL_HOLD
 	_apply_output(key, bps, LIVE_SPILL_COLOR)
@@ -661,15 +668,12 @@ func _process(delta: float) -> void:
 	if tick >= _next_preview:
 		_next_preview = tick + 250
 		_poll_previews(tick)
+	_spill_clock += delta
 	var key := _session.focused_agent_key
 	if not key.is_empty() and not _in_range(key):
 		_session.depart()
 	else:
-		if _live_spill_window > 0.0:
-			_live_spill_window -= delta
-			if _live_spill_window <= 0.0:
-				_live_spill_window = 0.0
-				_live_spill_glyphs = 0
+		_prune_live_spill()
 		if _live_spill_ttl > 0.0:
 			_live_spill_ttl -= delta
 			if _live_spill_ttl <= 0.0:

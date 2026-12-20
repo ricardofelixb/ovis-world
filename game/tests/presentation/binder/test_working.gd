@@ -106,24 +106,31 @@ func _check_focus(binder: Binder, session: SessionState, peer: Peer) -> void:
 	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 2,
 		"cols": 32, "rows": [{"index": 0, "runs": [[0, "/ Working on release build..."]]}]})
 	check(not first.cues._spill.visible and first.cues.intensity == 0, "spinner repaint does not trigger focused spill")
-	# Streamed token-by-token output across small frames accumulates and lights the desk.
+	# Slow trickle expires older batches so 2+2+2 over 0.8s stays dark.
 	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 3,
-		"cols": 32, "rows": [{"index": 1, "runs": [[0, "Here"]]}]})
-	binder._process(0.1)
+		"cols": 32, "rows": [{"index": 1, "runs": [[0, "It"]]}]})
+	binder._process(0.4)
 	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 4,
-		"cols": 32, "rows": [{"index": 1, "runs": [[0, "Here is"]]}]})
-	binder._process(0.1)
+		"cols": 32, "rows": [{"index": 1, "runs": [[0, "It is"]]}]})
+	binder._process(0.4)
 	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 5,
-		"cols": 32, "rows": [{"index": 1, "runs": [[0, "Here is the"]]}]})
-	binder._process(0.1)
+		"cols": 32, "rows": [{"index": 1, "runs": [[0, "It is ok"]]}]})
+	check(not first.cues._spill.visible and first.cues.intensity == 0, "slow trickle expires old batches before threshold")
+	binder._process(0.7)
+	# Fast split tokens accumulate across frames (4 + 2 = 6) even across an unrelated mirror refresh.
 	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 6,
-		"cols": 32, "rows": [{"index": 1, "runs": [[0, "Here is the result"]]}]})
-	check(first.cues._spill.visible and first.cues.intensity > 0, "streamed token-by-token output drives measured spill")
+		"cols": 32, "rows": [{"index": 2, "runs": [[0, "Here"]]}]})
+	check(not first.cues._spill.visible and first.cues.intensity == 0, "first 4-glyph token stays below threshold")
+	session.mirror.apply({"type": "world.snapshot", "rev": 2, "agents": session.mirror.agents.duplicate(true), "machines": {}})
+	binder._process(0.1)
+	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 7,
+		"cols": 32, "rows": [{"index": 2, "runs": [[0, "Here is"]]}]})
+	check(first.cues._spill.visible and first.cues.intensity > 0, "second small token accumulates past threshold")
 	for _t in 10:
 		binder._process(0.1)
 	check(not first.cues._spill.visible and first.cues.intensity == 0, "live terminal spill decays when output stops")
-	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 7,
-		"cols": 32, "rows": [{"index": 0, "runs": [[0, "Here is the result"]]}, {"index": 1, "runs": [[0, "Done."]]}]})
+	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 8,
+		"cols": 32, "rows": [{"index": 0, "runs": [[0, "Here is"]]}, {"index": 1, "runs": [[0, "Done."]]}]})
 	check(not first.cues._spill.visible and first.cues.intensity == 0, "scrolling overwrite does not trigger focused spill")
 	session.terminal_view.receive({"type":"desk.terminal.status", "message":"Synthetic"})
 	binder.output(first.key, 32, Color.RED)
