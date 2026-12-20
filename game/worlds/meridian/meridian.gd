@@ -14,6 +14,7 @@ const PARQUET_LAYER := 3
 var _slots: Array[Marker3D] = []
 var _secondary_pendants: Array[SpotLight3D] = []
 var _session: SessionState
+var _reflection: SubViewport
 
 
 # The loader validates and mounts before the world enters the tree.
@@ -62,6 +63,13 @@ func _ready() -> void:
 func _apply_graphics(preset: String) -> void:
 	var low := preset == "low"
 	var ultra := preset == "ultra"
+	var reflect_windows := ultra and _session.graphics.enabled("ssr")
+	if reflect_windows and not _reflection:
+		_reflection = preload("window_reflection.gd").new()
+		$Studio/Panorama.add_child(_reflection)
+	elif not reflect_windows and _reflection:
+		_reflection.free()
+		_reflection = null
 	var parquet := $Studio/Parquet as MeshInstance3D
 	if parquet.get_layer_mask_value(PARQUET_LAYER) != ultra:
 		parquet.set_layer_mask_value(PARQUET_LAYER, ultra)
