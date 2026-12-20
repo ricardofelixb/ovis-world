@@ -339,7 +339,8 @@ func test_image_paste_shortcuts_and_results() -> void:
 	check(desk.notice.text == "Upload failed", "upload errors reach the desk")
 	desk.clipboard_has_image = func() -> bool: return false
 	_chord(KEY_V, false, false)
-	check(_keys().size() == 1 and bool(_keys()[0].ctrl) and str(_keys()[0].key) == "v", "Ctrl+V still reaches the PTY without an image")
+	var ctrl: bool = _keys().size() == 1 and _keys()[0].ctrl
+	check(ctrl and str(_keys()[0].key) == "v", "Ctrl+V still reaches the PTY without an image")
 	session.free()
 
 
@@ -363,7 +364,8 @@ func test_image_paste_rejects_empty_and_large_images_and_cancels_on_blur() -> vo
 	check(not desk.notice.visible, "a late response after blur stays silent")
 	session.input_focus_changed.emit(true)
 	_chord(KEY_V, false, false)
-	check(str(peer.frames[-1].type) == "image.paste" and int(peer.frames[-1].id) > id, "can paste again after resume")
+	var resumed: bool = peer.frames[-1].type == "image.paste" and peer.frames[-1].id > id
+	check(resumed, "can paste again after resume")
 	session.free()
 
 
