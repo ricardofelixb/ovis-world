@@ -158,7 +158,8 @@ function visibleAnswer(value: string) {
   const user = body.findLastIndex((line, index) => index <= start && /^›(?: |$)/.test(line));
   const promptLines = user < 0 ? [] : [body[user]!.slice(2)];
   for (let j = user + 1; user >= 0 && body[j]?.startsWith("  "); j++) promptLines.push(body[j]!.slice(2));
-  if (text) return { text, id: fingerprint(text), prompt: promptLines.join("\n") };
+  const prompt = promptLines.join("\n");
+  if (text) return { text, id: fingerprint([prompt, text]), prompt };
 }
 
 // Parse only the last complete Codex exchange above the composer. No
@@ -260,7 +261,8 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
 
 // The roster verifies bindings/refusals; only the passive snapshot also
 // names the foreground process, host lifetime and terminal turn.
-export async function verifiedOccupant(transport: OvisTransport, agent: AgentRecord, signal: AbortSignal, submit = false) {
+export async function verifiedOccupant(transport: OvisTransport, agent: AgentRecord, signal: AbortSignal,
+  check: "mirror" | "fresh-revision" | "submit" = "mirror") {
   const { machineId, paneId, terminalId, workspaceId, agentKind, target } = agent;
   const pc = createNativeClient({ transport }, machineId);
   const [sessions, snapshot] = await Promise.all([
@@ -276,23 +278,25 @@ export async function verifiedOccupant(transport: OvisTransport, agent: AgentRec
       row.agent !== agentKind || pane.agent !== agentKind || row.target?.binding !== target?.binding ||
       !sameAgentSession(row.session, pane.agent_session) || previewStamp(snapshot, pane) !== agent.previewStamp ||
       row.status !== pane.agent_status) return;
-  if (submit) return pane;
+  if (check === "submit") return pane;
   if ((row.status !== agent.attention && !(agent.finishSeen && row.status === "done")) ||
       statusTime(row.status, pane) !== agent.changedAt || (agent.finish && agent.finish.id !== pane.finish_id) ||
-      (agent.previewRevision !== undefined && agent.previewRevision !== pane.revision)) return;
+      (check === "mirror" && agent.previewRevision !== undefined && agent.previewRevision !== pane.revision)) return;
   return pane;
 }
 
 export async function verifiedPreview(client: ReturnType<typeof createOvisClient>, world: () => WorldModel,
-  agent: AgentRecord, signal: AbortSignal, purpose: "desk" | "speech" = "desk") {
+  agent: AgentRecord, signal: AbortSignal, purpose: "desk" | "speech" | "talk" = "desk") {
     const { key: agent_key, machineId, paneId, workspaceId, agentKind, target } = agent;
     const pc = client.machine(machineId);
-    const occupant = () => verifiedOccupant(client.transport, agent, signal);
+    // A repaint need not reach the mirror before a standing take ends. Match
+    // the visible read to the fresh revision and check it again after reading.
+    const occupant = () => verifiedOccupant(client.transport, agent, signal, purpose === "talk" ? "fresh-revision" : "mirror");
     try {
       const before = await occupant();
       if (!before) return;
       const session = pc.sessions.get(paneId);
-      const speech = purpose === "speech";
+      const speech = purpose !== "desk";
       const page = await session.read({ prompts: speech ? 1 : 2, signal });
       if (page.recovery || !Array.isArray(page.turns)) return;
       let preview, conversation, answer;

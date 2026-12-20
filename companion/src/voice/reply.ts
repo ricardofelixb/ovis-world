@@ -125,8 +125,11 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       if (error) return;
     }
   }
-  const read = (agent: AgentRecord, signal: AbortSignal) => verifiedPreview(client, world, agent,
-    AbortSignal.any([signal, AbortSignal.timeout(5000)]), "speech");
+  const read = (agent: AgentRecord, signal: AbortSignal, standing = false) => verifiedPreview(client, world, agent,
+    AbortSignal.any([signal, AbortSignal.timeout(5000)]), standing ? "talk" : "speech");
+  function unavailable(agent_key: string, confirm_id: string) {
+    send({ type: "voice.reply.text", agent_key, confirm_id, sentence_id: ++nextId, text: "", final: true, error: "Voice unavailable" });
+  }
   async function complete(base: Read, signal: AbortSignal) {
     // Done can precede the final repaint. Confirm the same visible answer
     // twice, with at least one read after the commentary has had time to clear.
@@ -137,7 +140,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       const wait = visible ? Math.max(250, settle - performance.now()) : backoff;
       if (wait) await delay(wait, undefined, { signal }).catch(() => {});
       if (signal.aborted || !seat) return;
-      const result = await read(seat.agent, signal);
+      const result = await read(seat.agent, signal, !!seat.standing);
       if (signal.aborted || !seat) return;
       if (!result) continue;
       if (base?.conversation && result.conversation !== base.conversation) return;
@@ -209,16 +212,20 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     const standing: NonNullable<NonNullable<typeof seat>["standing"]> = { prompt: normalizedPrompt(text) };
     const armed = seat = { request, agent, standing };
     const signal = AbortSignal.any([start(), deadline]);
-    const base = await read(agent, signal);
+    const base = await read(agent, signal, true);
     if (seat !== armed) return;
     if (!base || signal.aborted) return stop("reply");
     standing.base = base;
     return (submitted?: AgentRecord) => {
-      if (seat !== armed) return;
-      if (!submitted || deadline.aborted) return stop("reply");
+      if (seat !== armed) return false;
+      if (!submitted || deadline.aborted) {
+        stop("reply");
+        return false;
+      }
       standing.lastCheck = submitted;
       sync();
+      return seat === armed;
     };
   }
-  return { stop, interrupt, listen, sync, talk };
+  return { stop, interrupt, listen, sync, talk, unavailable };
 }

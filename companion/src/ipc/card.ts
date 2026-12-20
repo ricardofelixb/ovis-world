@@ -49,42 +49,44 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
     return !signal.aborted && focused === agent_key && terminal.inputId(agent_key) === input_id &&
       !!a && !a.pendingPrompt && a.attention !== "blocked";
   }
-  async function submit(bound: Take & Talk, text: string, owner: AbortSignal): Promise<string> {
+  async function submit(bound: Take & Talk, text: string, owner: AbortSignal): Promise<string | (() => void)> {
     const { agent } = bound;
     const pc = session(agent);
+    const confirm_id = `talk-${bound.clip_id}`;
     const deadline = AbortSignal.any([owner, AbortSignal.timeout(15000)]);
     async function verify() {
       const [drive, pane, prompt] = await Promise.all([canDrive(transport, deadline),
-        verifiedOccupant(transport, agent, deadline, true), pc.prompt({ signal: deadline })]);
+        verifiedOccupant(transport, agent, deadline, "submit"), pc.prompt({ signal: deadline })]);
       if (!drive) return "Drive permission required.";
       if (!pane || (!agent.target && pane.agent_session)) return changed;
       if (prompt.prompt !== null || prompt.restored || pane.agent_status === "blocked") return "Resolve the prompt at the desk first.";
       return take !== bound || !valid(bound) || deadline.aborted ? changed : "";
     }
     let arm: Awaited<ReturnType<typeof speech.talk>> = undefined;
-    let submitted: AgentRecord | undefined;
+    let submitted = false;
     try {
       try {
         const refused = await verify();
         if (refused) return refused;
         if (bound.voice) {
           arm = await speech.talk({ type: "speech.listen", agent_key: agent.key, input_id: bound.stamp,
-            confirm_id: `talk-${bound.clip_id}`, voice: bound.voice }, world().agents[agent.key]!, text, deadline);
+            confirm_id, voice: bound.voice }, world().agents[agent.key]!, text, deadline);
           const changedDuringRead = await verify();
           if (changedDuringRead) return changedDuringRead;
         }
       } catch { return "Couldn't verify this desk. Not sent."; }
       const before = world().agents[agent.key]!;
       await pc.send(text, { signal: deadline, ...agent.target && { target: agent.target } });
-      submitted = before;
-      return "";
+      submitted = true;
+      // Godot must see the successful receipt before any reply or playback error.
+      return () => { if (bound.voice && !arm?.(before)) speech.unavailable(agent.key, confirm_id); };
     } catch (error) {
       if (isOvisError(error)) {
         if (error.code === "input_draft") return "Unsent draft. Clear it at the desk first.";
         if (["agent_not_ready", "pending_target_changed"].includes(error.code)) return changed;
       }
       return "Couldn't confirm delivery. Check the desk before resending.";
-    } finally { arm?.(submitted); }
+    } finally { if (!submitted) arm?.(); }
   }
   function cancelPaste() {
     const bound = paste;
