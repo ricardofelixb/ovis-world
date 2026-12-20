@@ -143,6 +143,10 @@ func test_ultra_desk_focus_follows_sight_not_tab_selection() -> void:
 		check(is_equal_approx(lens.exposure_multiplier, shared.exposure_multiplier), "follows daylight")
 		var far_corner := desk.to_global(Vector3(-1.07, 0.7, -0.42))
 		check(lens.dof_blur_far_distance > -eye.to_local(far_corner).z, "even the back edge stays sharp")
+		var plane := lens.dof_blur_far_distance
+		loader.user.global_position = desk.to_global(Vector3(0, 0, 6))
+		controls.advance(0.016)
+		check(is_equal_approx(plane, lens.dof_blur_far_distance), "a distant hit cannot snap the plane during fade-out")
 		var amount := lens.dof_blur_amount
 		controls._look(Vector2(PI, 0))
 		controls.advance(0.03)
