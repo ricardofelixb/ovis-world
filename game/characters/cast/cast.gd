@@ -443,13 +443,14 @@ func _arm(side: int, working: bool, asking: bool, joy: float, t: float, delta: f
 		angle = Vector3(-0.35 * coffee_grip, 0.0, 0.22 * coffee_grip)
 	elif cigar_show > 0.0 and side == 1:
 		habit_arm = true
-		var casual := Vector3(0.245, 0.285, 0.23)
+		var casual := Vector3(0.255, 0.285, 0.275)
 		var inhale_angle := Vector3(-0.22, -0.18, -0.10)
 		var tip_in_hand := CIGAR_ORIGIN + Basis.from_euler(CIGAR_ROT) * Vector3(0.0, 0.0, CIGAR_MOUTHPIECE_Z)
 		var mouth_pad := Vector3(0.0, 0.016, 0.055) if _species == &"penguin" else Vector3(0.012, 0.0, 0.016)
 		var mouth_local := _head.position + _head.basis * (jaw_offset(_species) + mouth_pad)
 		var inhale := mouth_local - Basis.from_euler(inhale_angle) * tip_in_hand
-		point = point.lerp(casual.lerp(inhale, cigar_puff), cigar_show)
+		var arc := Vector3(0.0, 0.0, 0.055 * sin(cigar_puff * PI))
+		point = point.lerp(casual.lerp(inhale, cigar_puff) + arc, cigar_show)
 		angle = Vector3(inhale_angle.x * cigar_puff * cigar_show, inhale_angle.y * cigar_show, inhale_angle.z * cigar_show)
 	if not habit_arm:
 		var wave := 0.0 if _reduced else sin(_elapsed*14) * (1-smoothstep(.68,1.10,_elapsed))

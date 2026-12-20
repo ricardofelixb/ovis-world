@@ -196,19 +196,35 @@ func test_all_six_cast_species_run_all_habits_cleanly() -> void:
 						var mouth := actor.mouth_position()
 						var max_dist := 0.065 if species == "penguin" else 0.032
 						check(unlit.distance_to(mouth) <= max_dist, "%s cigar reaches mouth at puff peak (%.3fm)" % [species, unlit.distance_to(mouth)])
-						if species == "bot":
-							var hand := actor.get_node("Hand1") as MeshInstance3D
-							var head := actor.get_node("Head") as MeshInstance3D
-							var head_to_hand := head.global_transform.affine_inverse() * hand.global_transform
-							var verts: PackedVector3Array = hand.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
-							var clipped := 0
-							for v in verts:
-								var p := head_to_hand * v
-								if absf(p.x) < 0.215 and absf(p.y) < 0.135 and p.z < 0.192:
-									clipped += 1
-							check(clipped == 0, "bot hand stays clear of visor during puff (%d verts clipped)" % clipped)
 			check(mug.transform.is_equal_approx(coaster), "%s %s returns mug" % [species, habit])
 			check(actor.find_child("Cigar", true, false) == null, "%s %s cleans up cigar" % [species, habit])
+	# Sweep bot cigar at 60 FPS across both look sides and full duration so neither
+	# puff nor its raise/lower arc clips the visor.
+	cues.apply({"key": "bot-sweep", "species": "bot", "attention": "idle", "freshness": "live"}, false, false)
+	var bot := cues.actor as Cast
+	var hand := bot.get_node("Hand1") as MeshInstance3D
+	var head := bot.get_node("Head") as MeshInstance3D
+	var verts: PackedVector3Array = hand.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	for look_side: int in [-1, 1]:
+		bot._time = 2.25
+		cues.trigger_habit(&"cigar", look_side)
+		var max_clipped := 0
+		var worst_t := 0.0
+		var dt := 1.0 / 60.0
+		var frames := ceili(Habits.DURATIONS[&"cigar"] / dt) + 2
+		for _f in frames:
+			cues.advance(dt, 23.0)
+			bot._process(dt)
+			var head_to_hand := head.global_transform.affine_inverse() * hand.global_transform
+			var clipped := 0
+			for v in verts:
+				var p := head_to_hand * v
+				if absf(p.x) < 0.243 and absf(p.y) < 0.168 and p.z < 0.193:
+					clipped += 1
+			if clipped > max_clipped:
+				max_clipped = clipped
+				worst_t = cues._habits.elapsed
+		check(max_clipped == 0, "bot hand stays clear of visor for look_side %d (%d verts at %.2fs)" % [look_side, max_clipped, worst_t])
 	desk.free()
 
 
