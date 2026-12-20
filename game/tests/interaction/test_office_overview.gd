@@ -323,6 +323,31 @@ func test_cutaway_restores_the_shell_lights_and_original_environment() -> void:
 	_teardown()
 
 
+func test_sign_backlights_follow_house_lights_and_leave_with_the_shell() -> void:
+	_office()
+	var sky := loader.world.get_node("Atmosphere") as Atmosphere
+	sky.capture(23, &"clear", true)
+	var backlights: Array[MeshInstance3D] = []
+	for index in range(1, 4):
+		var backlight := loader.world.get_node_or_null("room_sign_%d/Backlight" % index) as MeshInstance3D
+		check(backlight != null, "Backlit workspace %d" % index)
+		if backlight:
+			backlights.append(backlight)
+			var material := backlight.get_active_material(0) as StandardMaterial3D
+			check(material.emission_enabled and material.emission_energy_multiplier > 0, "Lit at night")
+	sky.capture(13, &"clear", true)
+	for backlight in backlights:
+		var material := backlight.get_active_material(0) as StandardMaterial3D
+		check(is_zero_approx(material.emission_energy_multiplier), "Sign dims with house lights")
+	root.push_input(_chord())
+	for backlight in backlights:
+		check(not backlight.is_visible_in_tree(), "No floating sign light in overview")
+	root.push_input(_key(KEY_ESCAPE))
+	for backlight in backlights:
+		check(backlight.is_visible_in_tree() and is_zero_approx(backlight.transparency), "Restore the sign on exit")
+	_teardown()
+
+
 func test_daylight_cutaway_keeps_warm_pools_and_restores_live_weather() -> void:
 	_office()
 	var sky := loader.world.get_node("Atmosphere") as Atmosphere
