@@ -90,15 +90,16 @@ for (const problem of ["upload", "path", "terminal-insert"]) test(`image paste r
   expect(h.writes()).toBeEmpty();
 });
 
-for (const scenario of ["unbound-visible", "speech-interrupt", "speech-interrupt-pending", "upstream-no-speech", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch", "helper"]) {
+for (const scenario of ["unbound-visible", "unbound-visible-pin", "unbound-visible-passcode", "speech-interrupt", "speech-interrupt-pending", "upstream-no-speech", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch", "helper"]) {
   test(`${scenario}: authenticated native input and terminal-bound voice`, async () => {
     const turns: unknown[] = [];
     let cancelled = false;
     const finished = { pane: "p1", conversation: "orbit", status: "done" as const, finish_id: 7 };
-    let visible = "› Sky?\n\n• Checking the sky.\n\n• Working (1s • esc to interrupt)\n\n›\n\n  GPT-5 high";
+    let visible = "› Sky?\n\n• Working (1s • esc to interrupt)\n\n›\n\n  GPT-5 high";
     const unbound = { pane: "p1", conversation: "" };
+    const visibleOnly = scenario.startsWith("unbound-visible");
     const requests: unknown[] = [];
-    const fake = await startFakeOvis(scenario === "unbound-visible" ? { runtime: "hc", steps: [
+    const fake = await startFakeOvis(visibleOnly ? { runtime: "hc", steps: [
       { at_ms: 0, roster: [{ ...unbound, status: "idle" }] },
       { at_ms: 1, roster: [{ ...unbound, status: "working" }] },
       { at_ms: 2, roster: [{ ...unbound, status: "done", finish_id: 1 }] },
@@ -110,11 +111,11 @@ for (const scenario of ["unbound-visible", "speech-interrupt", "speech-interrupt
       speech: scenario !== "upstream-no-speech",
       manualReceipt: scenario === "send-errors" || scenario === "speech-interrupt-pending",
       visible: () => visible,
-      conversation: () => scenario === "unbound-visible" ? { source: "scrollback", unavailable: "not_found", turns: [] }
+      conversation: () => visibleOnly ? { source: "scrollback", unavailable: "not_found", turns: [] }
         : { source: "codex-transcript", history_id: "orbit", turns },
       async speak(request) {
         requests.push(await request.json());
-        if (scenario === "unbound-visible") return speech();
+        if (visibleOnly) return speech();
         const bytes = await speech().bytes();
         return new Response(new ReadableStream({
           start(controller) { controller.enqueue(bytes.slice(0, 23)); controller.enqueue(bytes.slice(23)); },
@@ -218,7 +219,7 @@ for (const scenario of ["unbound-visible", "speech-interrupt", "speech-interrupt
         clip(clip_id);
         expect(await waitFor("voice.end")).toMatchObject({ clip_id, error: expect.stringMatching(/.+/) });
       };
-      if (scenario === "unbound-visible") {
+      if (visibleOnly) {
         expect(row!.target).toBeNull();
         send("speech.listen", { ...grant, voice: "anna", confirm_id: "seat" });
         key("", "Skyx"); key("Backspace"); key("", "?"); key("Enter");
@@ -226,16 +227,24 @@ for (const scenario of ["unbound-visible", "speech-interrupt", "speech-interrupt
         fake.advance(1);
         await until(() => row?.attention === "working");
         await Bun.sleep(80);
-        visible = "› Sky?\n\n• Checking the sky.\n\n›\n\n  GPT-5 high";
+        const secret = scenario === "unbound-visible-pin" ? "Your PIN is 1234." :
+          scenario === "unbound-visible-passcode" ? "Your passcode is 4321." : "";
+        visible = `› Sky?\n\n• ${secret ? `Blue. ${secret}` : "Checking the sky."}\n\n›\n\n  GPT-5 high`;
         fake.advance(1);
         await until(() => row?.attention === "done");
-        await Bun.sleep(150);
-        expect(requests).toBeEmpty();
-        visible = "› Sky?\n\n• Blue.\n\n  Clear today.\n\n›\n\n  GPT-5 high";
-        expect(await waitFor("voice.reply.text")).toMatchObject({ agent_key, confirm_id: "seat", text: "Blue." });
-        await waitFor("speech.chunk");
-        await until(() => requests.length === 2);
-        expect(requests).toEqual([{ voice: "anna", text: "Blue." }, { voice: "anna", text: "Clear today." }]);
+        if (secret) {
+          // Never synthesize even the harmless first sentence of an unsafe answer.
+          await Bun.sleep(2000);
+          expect(requests).toBeEmpty();
+        } else {
+          await Bun.sleep(150);
+          expect(requests).toBeEmpty();
+          visible = "› Sky?\n\n• Blue.\n\n  Clear today.\n\n›\n\n  GPT-5 high";
+          expect(await waitFor("voice.reply.text")).toMatchObject({ agent_key, confirm_id: "seat", text: "Blue." });
+          await waitFor("speech.chunk");
+          await until(() => requests.length === 2);
+          expect(requests).toEqual([{ voice: "anna", text: "Blue." }, { voice: "anna", text: "Clear today." }]);
+        }
       } else if (scenario === "prompt-card") {
         await until(() => !!row?.pendingPrompt);
         begin(1); await refused(1);

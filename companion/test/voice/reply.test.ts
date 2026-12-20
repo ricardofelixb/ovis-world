@@ -74,6 +74,18 @@ test.each(["old", "secret", "commentary", "failed", "tool", "blocked", "changed"
   expect(f.frames).toBeEmpty();
 });
 
+test.each(["Your PIN is 1234.", "Your passcode is 4321."])("never synthesize a transcript containing %s", async credential => {
+  await using f = await fixture("orbit");
+  f.listen();
+  f.page.turns.push(turn("user", "New?", "3"));
+  await f.status("working");
+  f.page.turns.push(turn("assistant", `Blue. ${credential}`, "4"));
+  await f.status("done");
+  await Bun.sleep(2000);
+  expect(f.requests).toBeEmpty();
+  expect(f.frames).toBeEmpty();
+});
+
 test("each preview is fixed, bounded to a named voice and independent of terminal focus", async () => {
   await using f = await fixture();
   for (const voice of SPEECH_VOICES) {

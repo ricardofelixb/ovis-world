@@ -188,6 +188,7 @@ func _run() -> void:
 		var tail := (last - cutoff) * 1000 / AudioServer.get_mix_rate()
 		print("Voice frames=", mix.size(), " tail_ms=", tail)
 		assert(last > 0 and tail <= 100 and tail > -50)
+	await _between_sentences(session, receipt)
 	session.mirror.agents.a.pendingPrompt = true
 	session.mirror.changed.emit()
 	_key(KEY_UP)
@@ -202,6 +203,44 @@ func _run() -> void:
 	for label in images:
 		assert(images[label].save_png(shots.path_join(label + ".png")) == OK)
 	quit()
+
+
+func _between_sentences(session: SessionState, receipt: String) -> void:
+	_key(KEY_F11)
+	assert(controls.terminal.screen.visible)
+	session.mirror.agents.a.attention = "working"
+	session.mirror.changed.emit()
+	session.mirror.agents.a.attention = "done"
+	session.mirror.changed.emit()
+	var frame := {"type":"voice.reply.text", "agent_key":"a", "confirm_id":receipt,
+		"sentence_id":14, "text":"First sentence.", "final":false, "more":true}
+	peer.received.emit(frame)
+	var packet := PackedByteArray()
+	packet.resize(16 + 9600)
+	packet.encode_u32(0, 1)
+	packet.encode_u32(4, 14)
+	packet.encode_u32(12, 2)
+	peer.pcm.emit(packet)
+	frame.final = true
+	peer.received.emit(frame)
+	await create_timer(0.08).timeout
+	assert(controls.caption.visible and not controls.terminal.screen.visible)
+	await create_timer(0.45).timeout
+	assert(controls.caption.speaker.queue.is_empty() and controls.caption.visible)
+	peer.frames.clear()
+	session.mirror.agents.a.attention = "working"
+	session.mirror.changed.emit()
+	assert(not controls.caption.visible and controls.terminal.screen.visible, "new work restores fullscreen between sentences")
+	assert(not peer.frames.any(func(f: Dictionary) -> bool: return str(f.type).begins_with("speech.")))
+	session.mirror.agents.a.attention = "done"
+	session.mirror.changed.emit()
+	frame.sentence_id += 1
+	frame.final = false
+	frame.more = false
+	peer.received.emit(frame)
+	assert(controls.caption.visible, "the existing receipt still accepts the new turn")
+	_key(KEY_ESCAPE)
+	_key(KEY_ESCAPE)
 
 
 func _preview_settings(session: SessionState) -> void:
