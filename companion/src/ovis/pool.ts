@@ -15,7 +15,9 @@ function machineSocket(transport: ReturnType<typeof createHttpTransport>, id: st
   let channel: OvisChannel | undefined, listener: Listener | undefined;
   let features: ServerFeature[] | undefined;
   let role: Role | undefined;
-  let fence = false;
+  // Panes detached since the last role reply. Their late frames carry no
+  // attachment id, so returning to one waits for a role reply as a barrier.
+  const fenced = new Set<string>();
   const pending: Role[] = [];
   const retired = new Set<string>();
   let slow = -Infinity;
@@ -26,9 +28,9 @@ function machineSocket(transport: ReturnType<typeof createHttpTransport>, id: st
     timer = undefined;
     const socket = channel;
     channel = role = features = undefined;
-    fence = false;
     pending.length = 0;
     listener?.closed(message);
+    fenced.clear();
     socket?.dispose();
     retired.clear();
   }
@@ -58,6 +60,7 @@ function machineSocket(transport: ReturnType<typeof createHttpTransport>, id: st
             const expected = pending.shift();
             if (!expected || (expected !== f.mode && f.mode !== "observe")) return close(unavailable);
             if (pending.length) return;
+            fenced.clear();
             clearTimeout(timer);
             timer = undefined;
             role = f.mode;
@@ -89,20 +92,18 @@ function machineSocket(transport: ReturnType<typeof createHttpTransport>, id: st
         next.opened();
       }
     },
-    select(mode: Role) {
+    select(mode: Role, pane: string) {
       if (!channel || (!role && !pending.length)) return;
-      if (fence || (pending.at(-1) ?? role) !== mode) {
-        fence = false;
+      if (fenced.has(pane) || (pending.at(-1) ?? role) !== mode) {
         request(mode);
       } else if (pending.length) return;
       else listener?.frame(channel, { type: "role-ack", mode });
     },
+    detached(pane: string) { fenced.add(pane); },
     release() {
       listener = undefined;
-      // An ack after detach fences even a return to the same pane. Leave the
-      // channel read-only while idle, including cancelled interact requests.
+      // Leave the channel read-only while idle, including cancelled interact requests.
       if ((pending.at(-1) ?? role) === "interact") request("observe");
-      else if (role && !pending.length) fence = true;
     },
     fail() { if (channel) close(unavailable); },
     dispose() { close(); listener = undefined; },

@@ -34,6 +34,7 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
     const socket = attached;
     attached = undefined;
     if (socket) {
+      link.detached(pane_id);
       try { if (!socket.send({ type: "detach", pane_id })) link.fail(); } catch { link.fail(); }
     }
   }
@@ -51,14 +52,14 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
     detach();
     active = interact;
     started = true;
-    link.select(active ? "interact" : "observe");
+    link.select(active ? "interact" : "observe", pane_id);
   }
   peer?.bind(select);
   // Godot sends focus, begin and size in separate messages in one turn.
   if (peer) timer = setTimeout(() => select(false), 0);
   else started = true;
   link.subscribe({
-    opened() { if (started) link.select(active ? "interact" : "observe"); },
+    opened() { if (started) link.select(active ? "interact" : "observe", pane_id); },
     closed(message) {
       if (stopped) return;
       peer?.closed();
