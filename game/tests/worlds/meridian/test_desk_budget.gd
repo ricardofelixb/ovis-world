@@ -296,6 +296,14 @@ func test_meridian_desks_use_dynamic_gi_without_local_studio_bake() -> void:
 	studio_view.free()
 
 
+func _reflection_for(panes: MeshInstance3D, sampler: StringName) -> SubViewport:
+	var glass := panes.material_override as ShaderMaterial
+	for view: SubViewport in panes.find_children("*", "SubViewport", true, false):
+		if glass.get_shader_parameter(sampler) == view.get_texture():
+			return view
+	return null
+
+
 func test_ultra_windows_reflect_the_eye_across_the_north_wall() -> void:
 	var view := SubViewport.new()
 	view.size = Vector2i(1600, 900)
@@ -311,14 +319,13 @@ func test_ultra_windows_reflect_the_eye_across_the_north_wall() -> void:
 	graphics.apply(view, null)
 	RenderingServer.frame_pre_draw.emit()
 	var panes := room.get_node("Studio/Panorama") as MeshInstance3D
-	var mirror := panes.find_children("*", "Camera3D", true, false)
-	check(mirror.size() == 1, "One shared reflection for the north windows")
-	if mirror.size() == 1:
-		var camera := mirror[0] as Camera3D
+	var reflection := _reflection_for(panes, &"office")
+	check(reflection != null, "One shared reflection for the north windows")
+	if reflection:
+		var camera := reflection.get_camera_3d()
 		check(camera.global_position.is_equal_approx(Vector3(3.6, 1.48, -7.9)), "Eye mirrored about z = -7")
 		check(camera.global_basis.z.is_equal_approx(eye.global_basis.z.bounce(Vector3.BACK)), "Match the viewing angle")
 		check(camera.fov == eye.fov and camera.cull_mask & panes.layers == 0, "Match lens without capturing the glass")
-		var reflection := camera.get_viewport() as SubViewport
 		check(reflection.msaa_3d == Viewport.MSAA_4X and not reflection.use_taa and reflection.use_hdr_2d,
 			"Resolve the linear office reflection with spatial coverage only")
 		check(reflection.size == view.size, "Match the smaller window at native resolution")
@@ -331,7 +338,7 @@ func test_ultra_windows_reflect_the_eye_across_the_north_wall() -> void:
 				"Fill the 1080p reflection budget within whole pixels at %s" % dimensions)
 			check(absf(target.aspect() / dimensions.aspect() - 1.0) < 0.001,
 				"Keep the reflected lens aligned at %s" % dimensions)
-		check(panes.find_children("*", "SubViewport", true, false) == [reflection], "Resize one shared view")
+		check(_reflection_for(panes, &"office") == reflection, "Resize the same north view")
 		eye.rotation = Vector3(0, PI, 0)
 		RenderingServer.frame_pre_draw.emit()
 		check(reflection.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Skip the wall behind the player")
@@ -344,8 +351,79 @@ func test_ultra_windows_reflect_the_eye_across_the_north_wall() -> void:
 			"Resume at the new size and eye position")
 	graphics.overrides["ssr"] = false
 	graphics.apply(view, null)
-	check(panes.material_override == null and panes.find_children("*", "Camera3D", true, false).is_empty(),
-		"Disabling reflections releases the extra view")
+	check(panes.material_override == null and panes.layers == 1
+		and panes.find_children("*", "Camera3D", true, false).is_empty()
+		and panes.find_children("*", "SubViewport", true, false).is_empty(), "Disabling SSR releases every view")
+	graphics.overrides["ssr"] = true
+	graphics.apply(view, null)
+	var restored := panes.find_children("*", "SubViewport", true, false)
+	graphics.apply(view, null)
+	check(restored.size() == 3 and panes.find_children("*", "SubViewport", true, false) == restored
+		and panes.find_children("*", "Camera3D", true, false).size() == 3 and panes.layers != 1
+		and panes.material_override != null, "Reapplying Ultra reuses one capture per wall")
+	graphics.select("high")
+	graphics.apply(view, null)
+	check(panes.material_override == null and panes.layers == 1
+		and panes.find_children("*", "SubViewport", true, false).is_empty(), "High restores the original glass")
+	graphics.select(previous)
+	graphics.overrides.assign(overrides)
+	view.free()
+
+
+func test_ultra_corner_windows_track_and_cull_each_wall_independently() -> void:
+	var view := SubViewport.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	var graphics := _session().graphics
+	var previous := graphics.preset
+	var overrides := graphics.overrides.duplicate()
+	graphics.select("ultra")
+	var room := Room.instantiate()
+	view.add_child(room)
+	var eye := room.get_node("shot_glass") as Camera3D
+	eye.make_current()
+	eye.keep_aspect = Camera3D.KEEP_WIDTH
+	eye.fov = 56.0
+	var panes := room.get_node("Studio/Panorama") as MeshInstance3D
+	var partition := room.get_node("Studio/GalleryLow") as MeshInstance3D
+	var original := preload("res://worlds/meridian/glass.tres")
+	check(partition.get_active_material(0) == original and not is_same(original.get_shader_parameter(&"reflect_office"), true),
+		"The interior partitions keep their original glass")
+	var north := _reflection_for(panes, &"office")
+	var east := _reflection_for(panes, &"east_office")
+	var west := _reflection_for(panes, &"west_office")
+	check(north != null and east != null and west != null, "Bind a live office view to each wall")
+	if north and east and west:
+		for side: int in [1, -1]:
+			var facing := east if side == 1 else west
+			var opposite := west if side == 1 else east
+			var camera := facing.get_camera_3d()
+			view.size = Vector2i(1600, 900)
+			eye.position = Vector3(-6 + 20 * side, 1.6, -3)
+			eye.rotation_degrees = Vector3(-5, -45 * side, 3)
+			RenderingServer.frame_pre_draw.emit()
+			check(facing.render_target_update_mode == SubViewport.UPDATE_ALWAYS
+				and north.render_target_update_mode == SubViewport.UPDATE_ALWAYS
+				and opposite.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Only the two corner walls render")
+			check(camera.global_position.is_equal_approx(Vector3(-6 + 28 * side, 1.6, -3))
+				and north.get_camera_3d().global_position.is_equal_approx(Vector3(eye.position.x, 1.6, -11)),
+				"Reflect the same eye across each corner plane")
+			check(camera.global_basis.z.is_equal_approx(eye.global_basis.z.bounce(Vector3.RIGHT))
+				and camera.global_basis.x.is_equal_approx(-eye.global_basis.x.bounce(Vector3.RIGHT))
+				and camera.fov == eye.fov and camera.keep_aspect == eye.keep_aspect, "Match side angle, roll and lens")
+			check(facing.msaa_3d == Viewport.MSAA_4X and facing.use_hdr_2d and not facing.use_taa
+				and camera.cull_mask & panes.layers == 0, "Match north quality without reflecting the windows")
+			panes.hide()
+			RenderingServer.frame_pre_draw.emit()
+			check(facing.render_target_update_mode == SubViewport.UPDATE_DISABLED
+				and north.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Skip hidden cutaway glass")
+			panes.show()
+			view.size = Vector2i(1280, 720)
+			eye.position = Vector3(-6 - 20 * side, 1.6, 0)
+			eye.rotation_degrees = Vector3(0, -90 * side, 0)
+			RenderingServer.frame_pre_draw.emit()
+			check(facing.render_target_update_mode == SubViewport.UPDATE_ALWAYS and facing.size == view.size
+				and camera.global_position.is_equal_approx(Vector3(-6 + 68 * side, 1.6, 0)) and camera.far >= 92,
+				"Resume at the new size and reflect the full room from the far end")
 	graphics.select(previous)
 	graphics.overrides.assign(overrides)
 	view.free()
