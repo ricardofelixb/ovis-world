@@ -25,11 +25,12 @@ void fragment() {
         float reflection = mix(0.14, 0.85, grazing);
         SPECULAR = 0.0;
         ALPHA = reflection;
-        // Soften subpixel brass strips and pendant filaments in the glass.
-        vec2 r = vec2(0.65) / vec2(textureSize(office, 0));
-        vec3 reflected = texture(office, uv + r).rgb + texture(office, uv - r).rgb
+        // Weight the center twice to keep furniture clear between the soft diagonal taps.
+        vec2 r = vec2(0.8) / vec2(textureSize(office, 0));
+        vec3 reflected = 2.0 * texture(office, uv).rgb
+            + texture(office, uv + r).rgb + texture(office, uv - r).rgb
             + texture(office, uv + vec2(r.x, -r.y)).rgb + texture(office, uv + vec2(-r.x, r.y)).rgb;
-        EMISSION = reflected * (0.25 * reflection);
+        EMISSION = reflected * (reflection / 6.0);
     }
     PREMUL_ALPHA_FACTOR = 1.0;
 }"
