@@ -98,9 +98,9 @@ func caption_space() -> float:
 	return _reticle.caption_space
 
 
-func aim(roaming: bool, action: String, secondary := "") -> void:
+func aim(roaming: bool, action: String) -> void:
 	var code: Key = _prefs.keys.interact
-	_reticle.aim(roaming, action, code, _prefs.enabled("reduce_motion"), secondary)
+	_reticle.aim(roaming, action, code, _prefs.enabled("reduce_motion"))
 
 
 func play(cue: String) -> void:

@@ -51,7 +51,6 @@ var _jump_key := ""
 var _jump_stamp: Array = []
 var _playing := false
 var _captured := false
-var _v_bound := false
 var _drag := false
 var _turned := false
 @onready var _session := get_node("/root/Session") as SessionState
@@ -440,7 +439,6 @@ func _target(action: String, center: Vector3, size: Vector3, approach: Vector3) 
 
 
 func _apply() -> void:
-	_v_bound = KEY_V in _prefs.keys.values()
 	walk.fov = _prefs.number("fov")
 	_prefs.mix(walk.duck_db)
 	if _card.visible:
@@ -759,11 +757,7 @@ func _sync_cursor(dwell := 0.0) -> void:
 		_gaze_dwell = 0.0
 	_gaze_target = gaze
 	var shown := target and (target == _aim or _gaze_dwell >= GAZE_DWELL_SECONDS)
-	var talk_hint := ""
-	if shown and not _fade.visible and not _v_bound \
-		and (target != _aim or target == _hit(Pointer.GamepadPointer.ray(walk.eye))):
-		talk_hint = gaze_voice.hint(_voice_key(target))
-	feedback.aim(roam, target.action if shown else "", talk_hint)
+	feedback.aim(roam, target.action if shown else "")
 	indicator.refresh(roam and not _fade.visible and not picker.visible)
 
 
@@ -873,8 +867,9 @@ func _handle(event: InputEvent) -> bool:
 		return true
 	if event is InputEventKey and _roaming() and not _fade.visible:
 		var key := event as InputEventKey
-		if key.keycode in [KEY_V, KEY_ESCAPE] and key.pressed:
-			var gazed := _hit(Pointer.GamepadPointer.ray(walk.eye)) if key.keycode == KEY_V else null
+		var talking := key.is_action_pressed("talk", true, true)
+		if talking or (key.keycode == KEY_ESCAPE and key.pressed):
+			var gazed := _hit(Pointer.GamepadPointer.ray(walk.eye)) if talking else null
 			if gaze_voice.handle(key, _voice_key(gazed)):
 				return true
 	if back or settings:
@@ -898,7 +893,7 @@ func _handle(event: InputEvent) -> bool:
 		return true
 	if event is InputEventKey:
 		var k := event as InputEventKey
-		if k.pressed and not k.echo and k.keycode == KEY_X and not k.get_modifiers_mask() \
+		if k.is_action_pressed("dismiss", false, true) \
 			and walk.standing and not pointer.active:
 			var target := _action_target()
 			if _dismissible_target(target):

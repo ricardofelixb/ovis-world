@@ -45,7 +45,7 @@ func _run() -> void:
 	var hint := controls.feedback.find_child("Secondary", true, false) as Label
 	var vanilla := mode == "vanilla"
 	assert(session.mirror.agents[key].agentKind == OS.get_environment("GAZE_AGENT"))
-	assert(hint.is_visible_in_tree() != vanilla, "V must be discoverable on a live fork agent only")
+	assert(not hint or not hint.is_visible_in_tree(), "gaze shows only the primary action")
 	if vanilla:
 		_press(KEY_V, JOY_BUTTON_INVALID)
 		var notice := controls.get_node_or_null("GazeVoice/VoiceStatus") as Label

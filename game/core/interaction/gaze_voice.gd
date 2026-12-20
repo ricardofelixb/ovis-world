@@ -63,10 +63,6 @@ func _refusal(row: Dictionary) -> String:
 	return "" if caps.get("dictate") and caps.get("speak") else "Voice input unavailable."
 
 
-func hint(key: String) -> String:
-	return "V · Talk" if not _clip and not key.is_empty() and _refusal(_row(key)).is_empty() else ""
-
-
 func handle(event: InputEvent, gaze_key: String) -> bool:
 	var key := event as InputEventKey
 	if not key or not key.pressed or key.get_modifiers_mask():
@@ -75,7 +71,7 @@ func handle(event: InputEvent, gaze_key: String) -> bool:
 		if not event.is_echo():
 			stop()
 		return true
-	if key.keycode != KEY_V or KEY_V in _session.comfort.keys.values():
+	if not key.is_action_pressed("talk", true, true):
 		return false
 	if _clip and not _sent:
 		if mic.recording and not event.is_echo():
@@ -97,7 +93,8 @@ func handle(event: InputEvent, gaze_key: String) -> bool:
 func _begin(key: String, row: Dictionary) -> void:
 	stop()
 	_label = Board.agent_label(row).replace("\n", " ").replace("\r", " ")
-	_show("●  %s listening   ·   V send   ·   Esc cancel" % _label)
+	var shortcut := _session.comfort.key_label("talk")
+	_show("●  %s listening   ·   %s send   ·   Esc cancel" % [_label, shortcut])
 	mic.start()
 	if not mic.recording:
 		stop()
