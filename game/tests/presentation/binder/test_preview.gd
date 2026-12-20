@@ -1,0 +1,184 @@
+extends "res://tests/case.gd"
+
+const Binder = preload("res://core/presentation/desk_binder.gd")
+const SessionState = preload("res://core/session.gd")
+const Meridian = preload("res://worlds/meridian/meridian.tscn")
+const MACHINE := {"state":"connected", "freshness":"live", "drive":true}
+
+
+class Peer extends "res://core/link/link.gd":
+	var frames: Array[Dictionary] = []
+	func send(frame: Dictionary) -> void:
+		frames.append(frame)
+
+
+func _lead(n: int) -> Dictionary:
+	return {"key":"conv:pc:%d" % n, "machineId":"pc", "workspaceId":"garden", "workspaceLabel":"Garden",
+		"paneId":"pane%d" % n, "terminalId":"terminal%d" % n, "agentKind":"codex", "freshness":"live",
+		"attention":"working", "changedAt":1_700_000_000_000 + n, "target":{"binding":"b%d" % n},
+		"plan":{"done":1, "total":3, "current":"Plan step %d" % n}, "capabilities":{"reply_final":true}}
+
+
+func _reads(peer: Peer) -> Array[Dictionary]:
+	return peer.frames.filter(func(f: Dictionary) -> bool: return f.get("type") == "desk.preview.read")
+
+
+func _reply(session: SessionState, request: Dictionary, text: String, command := "") -> void:
+	session.link.receive({"v":1, "type":"desk.preview", "id":request.id, "agent_key":request.agent_key,
+		"text":text, "command":command})
+
+
+func _setup() -> Array:
+	var session := SessionState.new()
+	var peer := Peer.new()
+	session.link = peer
+	var room := Meridian.instantiate() as Node3D
+	(Engine.get_main_loop() as SceneTree).root.add_child(room)
+	room.add_child(session)
+	peer.state = SessionState.Link.State.READY
+	peer.host_state = "connected"
+	var binder := Binder.new()
+	room.add_child(binder)
+	binder.mount(session, room, "")
+	var agents := {}
+	for n in 4:
+		var lead := _lead(n)
+		agents[lead.key] = lead
+	agents.helper = {"key":"helper", "machineId":"pc", "parentKey":"conv:pc:0", "helper":true,
+		"attention":"working", "freshness":"live"}
+	session.mirror.apply({"type":"world.snapshot", "rev":1, "agents":agents, "machines":{"pc":MACHINE}})
+	var camera := Camera3D.new()
+	camera.fov = 80
+	room.add_child(camera)
+	camera.make_current()
+	return [session, peer, binder, room, camera, agents]
+
+
+# Stand 2 m in front of a monitor, as when walking past a desk.
+func _stand_at(camera: Camera3D, desk: Node3D) -> void:
+	var glass := desk.get_node("monitor_surface") as Node3D
+	camera.global_position = glass.to_global(Vector3(0, 0.15, 2.0))
+	camera.look_at(glass.global_position)
+
+
+func test_nearby_visible_leads_show_their_own_update_and_command() -> void:
+	var parts := _setup()
+	var session: SessionState = parts[0]
+	var peer: Peer = parts[1]
+	var binder: Binder = parts[2]
+	var camera: Camera3D = parts[4]
+	var first := binder.desk_for_agent("conv:pc:0")
+	_stand_at(camera, first)
+	binder._poll_previews(10_000)
+	var reads := _reads(peer)
+	check(reads.size() >= 1 and reads.size() <= 2, "only the nearest visible leads, two at most")
+	check(reads.any(func(f: Dictionary) -> bool: return f.agent_key == "conv:pc:0"), "the desk in front is read")
+	check(not reads.any(func(f: Dictionary) -> bool: return f.agent_key == "helper"), "helpers are never read")
+	for f: Dictionary in reads:
+		check(f.keys().size() == 4 and f.v == 1 and str(f.id) != "", "read carries only a request ID and the lead key")
+	var screen = binder.stations[binder.seating.location("conv:pc:0").y - 1].screen
+	check(screen.text == "Plan step 0" and screen.command == "", "plan fallback before the first update")
+	var request: Dictionary = reads.filter(func(f: Dictionary) -> bool: return f.agent_key == "conv:pc:0")[0]
+	_reply(session, request, "Wiring the desk preview\u001b[31m into the binder", "git diff")
+	check(screen.text == "Wiring the desk preview into the binder" and screen.command == "git diff", "show the agent's own update")
+	for other: Dictionary in reads:
+		if other != request:
+			_reply(session, other, "Other desk update")
+			var place := binder.seating.location(other.agent_key)
+			check(binder.stations[place.y - 1].screen.text == "Other desk update", "a second nearby desk gets its own update")
+	check(screen.text == "Wiring the desk preview into the binder", "one desk's reply never paints another")
+
+	peer.frames.clear()
+	binder._poll_previews(10_500)
+	check(_reads(peer).is_empty(), "no request storm between refreshes")
+	binder._poll_previews(13_500)
+	check(_reads(peer).size() >= 1, "nearby desks refresh on a slow cadence")
+
+	# Overview flies above the floor and must not trigger reads.
+	peer.frames.clear()
+	camera.global_position = Vector3(0, 60, 0)
+	camera.look_at(Vector3.ZERO, Vector3.FORWARD)
+	binder._poll_previews(20_000)
+	check(_reads(peer).is_empty(), "distant overview camera reads nothing")
+	parts[3].free()
+	session.free()
+
+
+func test_late_or_stale_updates_are_discarded_on_identity_and_turn_changes() -> void:
+	var parts := _setup()
+	var session: SessionState = parts[0]
+	var peer: Peer = parts[1]
+	var binder: Binder = parts[2]
+	var camera: Camera3D = parts[4]
+	var agents: Dictionary = parts[5]
+	var key := "conv:pc:0"
+	_stand_at(camera, binder.desk_for_agent(key))
+	var screen = binder.stations[binder.seating.location(key).y - 1].screen
+	var snapshot := {"type":"world.snapshot", "rev":2, "agents":agents, "machines":{"pc":MACHINE}}
+	for change: String in ["turn", "terminal", "away", "reconnect", "late"]:
+		peer.frames.clear()
+		binder._poll_previews(100_000 * (["turn", "terminal", "away", "reconnect", "late"].find(change) + 1))
+		var request: Dictionary = _reads(peer).filter(func(f: Dictionary) -> bool: return f.agent_key == key)[0]
+		_reply(session, request, "Old update", "bun test")
+		check(screen.text == "Old update", "%s: shown while current" % change)
+		peer.frames.clear()
+		binder._poll_previews(100_000 * (["turn", "terminal", "away", "reconnect", "late"].find(change) + 1) + 5000)
+		var late: Dictionary = _reads(peer).filter(func(f: Dictionary) -> bool: return f.agent_key == key)[0]
+		var lead: Dictionary = agents[key]
+		match change:
+			"turn": lead.changedAt += 1000
+			"terminal": lead.terminalId = "reused"
+			"away": lead.freshness = "away"
+			"reconnect": session.link.receive({"v":1, "type":"link.state", "state":"reconnecting"})
+			"late": session.link.receive({"v":1, "type":"desk.preview", "id":"stranger", "agent_key":key, "text":"Forged", "command":""})
+		snapshot.rev += 1
+		session.mirror.apply(snapshot)
+		check(screen.text != "Old update" or change == "late", "%s: clear the previous update" % change)
+		check(screen.command == "" or change == "late", "%s: clear the previous command" % change)
+		_reply(session, late, "Late update", "git status")
+		check(screen.text != "Late update" or change == "late", "%s: discard a reply that was in flight" % change)
+		check(change != "late" or screen.text == "Late update", "an unrelated ID cannot paint, the live one can")
+		lead.merge(_lead(0), true)
+		session.link.receive({"v":1, "type":"link.state", "state":"connected"})
+		snapshot.rev += 1
+		session.mirror.apply(snapshot)
+
+	# Another floor reuses the same physical desk.
+	peer.frames.clear()
+	binder._poll_previews(900_000)
+	var request: Dictionary = _reads(peer).filter(func(f: Dictionary) -> bool: return f.agent_key == key)[0]
+	var west := _lead(9).merged({"key":"conv:west:9", "machineId":"west"}, true)
+	agents[west.key] = west
+	snapshot.machines = {"pc":MACHINE, "west":MACHINE}
+	snapshot.rev += 1
+	session.mirror.apply(snapshot)
+	binder.travel(2)
+	_reply(session, request, "Floor one update")
+	for station in binder.stations:
+		check(station.screen.text != "Floor one update", "a reply never follows the desk to another floor")
+
+	# The link must be up to ask at all.
+	peer.frames.clear()
+	session.link.state = SessionState.Link.State.RECONNECTING
+	binder._poll_previews(990_000)
+	check(_reads(peer).is_empty(), "no reads without a live link")
+	parts[3].free()
+	session.free()
+
+
+func test_seated_desk_is_not_previewed() -> void:
+	var parts := _setup()
+	var session: SessionState = parts[0]
+	var peer: Peer = parts[1]
+	var binder: Binder = parts[2]
+	var camera: Camera3D = parts[4]
+	var key := "conv:pc:0"
+	_stand_at(camera, binder.desk_for_agent(key))
+	session.focus(key)
+	peer.frames.clear()
+	binder._poll_previews(10_000)
+	check(not _reads(peer).any(func(f: Dictionary) -> bool: return f.agent_key == key), "the live terminal needs no preview")
+	check(not peer.frames.any(func(f: Dictionary) -> bool: return f.get("type") in ["seen.share", "terminal.attach"]),
+		"previews never attach or mark finishes seen")
+	parts[3].free()
+	session.free()
