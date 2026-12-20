@@ -140,9 +140,9 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     send({ type: "voice.reply.text", agent_key, confirm_id, sentence_id: ++nextId, text: "", final: true, error: "Voice unavailable" });
   }
   async function complete(base: Read, signal: AbortSignal, startedAt: number) {
-    // Done can precede the final repaint. Confirm the same visible answer
-    // twice, with at least one read after the commentary has had time to clear.
-    const settle = performance.now() + 2000;
+    // Seated Codex commentary can linger for 2.6s after done. Wait out
+    // that repaint before confirming the same visible answer twice.
+    const settle = performance.now() + (seat?.standing ? 2000 : 2750);
     let visible = base?.visible;
     let candidate: string | undefined;
     let sawHistory = false;
