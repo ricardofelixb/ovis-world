@@ -58,6 +58,80 @@ game/core/audio/stems/room_hvac.ogg: {original: true, sha256: 9b4ee422d1fad593f7
 game/core/audio/stems/server_fans.ogg: {original: true, sha256: d21b4d5fbe9453b0631f817c507349727f5f280d887be2a2e05bbcb572e0fc41}
 game/core/audio/stems/split_flap.wav: {original: true, sha256: 77241699ad2cc3350fad99bd696fc0f45ec62c0c190982ac8378412eb63abe23}
 
+# Sliced isolated strokes from CC0 close-mic creamy mechanical keyboard recording.
+game/core/audio/stems/asmr_alpha_1.wav:
+  source: https://freesound.org/people/adamlenhart/sounds/868632/
+  author: adamlenhart
+  licence: CC0
+  retrieved: 2026-12-20
+  sha256: 3a10986c73d2fc7174413063777bad6de7fac7c9732ece883e5fa19f35b73893
+game/core/audio/stems/asmr_alpha_2.wav:
+  source: https://freesound.org/people/adamlenhart/sounds/868632/
+  author: adamlenhart
+  licence: CC0
+  retrieved: 2026-12-20
+  sha256: 761f4781fcdb45ffc2faa1c4365f40d0f813f36832b96db57808e290b150a44d
+game/core/audio/stems/asmr_alpha_3.wav:
+  source: https://freesound.org/people/adamlenhart/sounds/868632/
+  author: adamlenhart
+  licence: CC0
+  retrieved: 2026-12-20
+  sha256: b5fc46b4f5f0b2ca8998987ed347f76334358e85b8be4a063e8ca2f3a002c88f
+game/core/audio/stems/asmr_alpha_4.wav:
+  source: https://freesound.org/people/adamlenhart/sounds/868632/
+  author: adamlenhart
+  licence: CC0
+  retrieved: 2026-12-20
+  sha256: 443449ab876a56b14d33d08cc6c2c06079d56f9b25a1de1bdc60171588566d2c
+game/core/audio/stems/asmr_alpha_5.wav:
+  source: https://freesound.org/people/adamlenhart/sounds/868632/
+  author: adamlenhart
+  licence: CC0
+  retrieved: 2026-12-20
+  sha256: d3ad52024d1ffb9105fdcf7fa6f6fa6cd3514ad94e27de551c2c15ae865a48a5
+game/core/audio/stems/asmr_alpha_6.wav:
+  source: https://freesound.org/people/adamlenhart/sounds/868632/
+  author: adamlenhart
+  licence: CC0
+  retrieved: 2026-12-20
+  sha256: e5c22c85042914274b3f82e3621c893525e3b279db0619b60cbd7da29919f30d
+game/core/audio/stems/asmr_alpha_7.wav:
+  source: https://freesound.org/people/adamlenhart/sounds/868632/
+  author: adamlenhart
+  licence: CC0
+  retrieved: 2026-12-20
+  sha256: ca8fb22bc6c042e2185e0152688709f3b70b817d36519ef3944c345bcae7f10c
+game/core/audio/stems/asmr_alpha_8.wav:
+  source: https://freesound.org/people/adamlenhart/sounds/868632/
+  author: adamlenhart
+  licence: CC0
+  retrieved: 2026-12-20
+  sha256: 0436827284d9a65f66fac8ef14dbf469e1e1e7e012debf2fd70be64ccfeba2d1
+game/core/audio/stems/asmr_space_1.wav:
+  source: https://freesound.org/people/adamlenhart/sounds/868632/
+  author: adamlenhart
+  licence: CC0
+  retrieved: 2026-12-20
+  sha256: 5419f77d794301a41261ad235eb4cc4c80e4ff91a68a209276695eb836ef82b7
+game/core/audio/stems/asmr_space_2.wav:
+  source: https://freesound.org/people/adamlenhart/sounds/868632/
+  author: adamlenhart
+  licence: CC0
+  retrieved: 2026-12-20
+  sha256: b8f31acbdf1e346e81980c1741eeaaf6fc9cf5118542d887e4862117c21305ac
+game/core/audio/stems/asmr_enter_1.wav:
+  source: https://freesound.org/people/adamlenhart/sounds/868632/
+  author: adamlenhart
+  licence: CC0
+  retrieved: 2026-12-20
+  sha256: 40129a14cf8d7aa269918cbdebbd917c52ff2ced8541fce57e26e60a22b0c22c
+game/core/audio/stems/asmr_enter_2.wav:
+  source: https://freesound.org/people/adamlenhart/sounds/868632/
+  author: adamlenhart
+  licence: CC0
+  retrieved: 2026-12-20
+  sha256: 0e4d00c506251b1bc759529c6116696382d6f8de139ec485be35a1bf9c70d3c1
+
 # Optional procedural Godot outputs. Measurements from art/botany/README.md
 # and art/finishes/MANIFEST.md apply only to these exact bytes.
 game/decor/botany/olive.res: {original: true, tris: 65820, sha256: f6941e6b8e87b951789af43db6d42a990b31649b4c6804d4dc554e1b07bab4e3}
