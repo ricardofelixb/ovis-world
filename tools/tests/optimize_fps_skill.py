@@ -78,7 +78,7 @@ class OptimizeFpsSkill(unittest.TestCase):
                 '    s = sorted(totals)\n'
                 '    summary = {\n'
                 '        "world": "meridian", "path": path, "preset": preset,\n'
-                '        "resolution": "2560x1440", "frames": frames,\n'
+                '        "resolution": "2560x1440", "frames": frames, "display_driver": "Wayland",\n'
                 '        "p50_ms": s[(frames * 50 + 99) // 100 - 1],\n'
                 '        "p95_ms": s[(frames * 95 + 99) // 100 - 1],\n'
                 '        "p99_ms": s[(frames * 99 + 99) // 100 - 1],\n'
@@ -117,6 +117,7 @@ class OptimizeFpsSkill(unittest.TestCase):
             self.assertEqual(report['frames'], 1000)
             self.assertEqual(report['runs'], 3)
             self.assertEqual(report['resolution'], '2560x1440')
+            self.assertEqual(report['display_driver'], 'Wayland')
             high_arrival = report['presets']['high']['arrival']
             self.assertAlmostEqual(high_arrival['p50_ms'], 8.0, places=3)
             self.assertAlmostEqual(high_arrival['median_fps'], 125.0, places=3)
@@ -174,7 +175,7 @@ class OptimizeFpsSkill(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             before = {
-                'resolution': '2560x1440', 'frames': 2000, 'runs': 3,
+                'resolution': '2560x1440', 'frames': 2000, 'runs': 3, 'display_driver': 'X11',
                 'presets': {
                     'high': {
                         'arrival': {
@@ -193,7 +194,7 @@ class OptimizeFpsSkill(unittest.TestCase):
                 },
             }
             after = {
-                'resolution': '2560x1440', 'frames': 2000, 'runs': 3,
+                'resolution': '2560x1440', 'frames': 2000, 'runs': 3, 'display_driver': 'Wayland',
                 'presets': {
                     'high': {
                         'arrival': {
@@ -220,6 +221,7 @@ class OptimizeFpsSkill(unittest.TestCase):
                 [sys.executable, str(MEASURE_PY), 'compare', str(before_path), str(after_path)],
                 capture_output=True, text=True, check=True,
             )
+            self.assertRegex(proc.stdout, r'WARNING: .*X11.*Wayland')
             self.assertIn('| Preset | Path |', proc.stdout)
             self.assertIn('0.1% Low FPS', proc.stdout)
             self.assertIn('1% Low FPS', proc.stdout)
