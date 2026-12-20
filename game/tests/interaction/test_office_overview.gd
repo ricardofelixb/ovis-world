@@ -6,6 +6,7 @@ const Card = preload("res://core/settings/graphics_card.gd")
 const SessionState = preload("res://core/session.gd")
 const Overview = preload("res://core/interaction/office_overview.gd")
 const Peer = preload("res://tests/interaction/speech-interrupt.gd").Peer
+const Atmosphere = preload("res://worlds/meridian/atmosphere.gd")
 const LEAKS := ["terminal.key", "terminal.wheel", "terminal.scroll"]
 
 var root: Window
@@ -19,7 +20,7 @@ var _saved: Array = []
 
 func _chord(echo := false) -> InputEventKey:
 	var key := InputEventKey.new()
-	key.keycode = KEY_O
+	key.keycode = KEY_Q
 	key.ctrl_pressed = true
 	key.shift_pressed = true
 	key.pressed = true
@@ -122,6 +123,51 @@ func _desk_point(number: int) -> Vector2:
 	return controls.overview.camera.unproject_position(desk.to_global(Vector3(0, 0.78, 0)))
 
 
+func test_cutaway_restores_the_shell_lights_and_original_environment() -> void:
+	_office()
+	var room := loader.world
+	var light := room.get_node("Lighting/Library") as Light3D
+	var lamp := loader.binder.stations[0].desk.get_node("lamp/Bulb") as Light3D
+	var night := room.get_world_3d().environment
+	var fog := night.volumetric_fog_enabled
+	var shell := ["Coffers", "Beams", "Reveals", "Armillary", "Rear", "Cab", "Curtainwall",
+		"Panorama", "Lamps", "GalleryLow", "GalleryDrawn", "GalleryWalnut"]
+	check(light.distance_fade_enabled and lamp.distance_fade_enabled, "room and desk use distance fades")
+	root.push_input(_chord())
+	var view := controls.overview.camera.environment
+	check(view != null and view != night and not view.volumetric_fog_enabled, "fog-free camera override")
+	check(not light.distance_fade_enabled and not lamp.distance_fade_enabled, "keep local pools at overview distance")
+	for mesh: String in shell:
+		check(not _ceiling(mesh).visible, "remove obstruction: " + mesh)
+	check(_ceiling("Parquet").visible and _ceiling("Sofa").visible, "retain furnishings")
+	controls.free()
+	check(light.distance_fade_enabled and lamp.distance_fade_enabled, "restore distance fades on exit")
+	check(room.get_world_3d().environment == night and night.volumetric_fog_enabled == fog, "night unchanged")
+	for mesh: String in shell:
+		check(_ceiling(mesh).visible, "restore " + mesh)
+	check(loader.binder.range_eye == null and loader.user.get_child(0) == root.get_camera_3d(), "walk eye restored")
+	_teardown()
+
+
+func test_daylight_cutaway_keeps_warm_pools_and_restores_live_weather() -> void:
+	_office()
+	var sky := loader.world.get_node("Atmosphere") as Atmosphere
+	var light := loader.world.get_node("Lighting/Library") as Light3D
+	sky.capture(13, &"clear", true)
+	var noon := sky._sun.light_energy
+	check(not light.visible and noon > 0, "sun replaces house lights by day")
+	root.push_input(_chord())
+	check(light.visible and light.light_energy > 0 and sky._sun.light_energy < noon,
+		"warm pools remain visible without direct sun bleaching out desks")
+	sky.capture(14, &"rain", true)
+	root.push_input(_key(KEY_ESCAPE))
+	var restored := sky._sun.light_energy
+	sky.capture(14, &"rain", true)
+	check(not light.visible and is_equal_approx(restored, sky._sun.light_energy) and restored < noon,
+		"return to current weather, not a snapshot of noon")
+	_teardown()
+
+
 func test_roaming_overview_hides_ceiling_counts_waiting_and_flips_floors() -> void:
 	_office()
 	var binder := loader.binder
@@ -133,7 +179,7 @@ func test_roaming_overview_hides_ceiling_counts_waiting_and_flips_floors() -> vo
 
 	root.push_input(_chord())
 	var overview := controls.overview
-	check(overview.visible and overview.camera.current, "Ctrl+Shift+O opens the overview camera")
+	check(overview.visible and overview.camera.current, "Ctrl+Shift+Q opens the overview camera")
 	check(not coffers.visible and not _ceiling("Oculus").visible, "ceiling occluders hidden from above")
 	check(not reticle.is_visible_in_tree(), "roaming reticle hidden in overview")
 	check(overview.camera.global_position.y > 20, "camera high above the floor")
@@ -211,6 +257,61 @@ func test_seated_overview_keeps_terminal_and_never_leaks_input() -> void:
 	_teardown()
 
 
+func test_flight_reverses_to_the_eye_and_keeps_input_until_landing() -> void:
+	_office()
+	_sit("a")
+	peer.frames.clear()
+	session.reduced_motion = false
+	var overview := controls.overview
+	var eye := controls.walk.eye
+	var pose := eye.global_transform
+	root.push_input(_chord())
+	check(overview.camera.global_transform.is_equal_approx(pose) and overview.camera.fov == eye.fov,
+		"take off at the live pose and lens")
+	controls.advance(0.19)
+	var halfway := overview.camera.global_position.y
+	controls.advance(0.25)
+	var top := overview.camera.global_position.y
+	check(halfway > eye.global_position.y and halfway < top, "camera climbs over time")
+	root.push_input(_key(KEY_ESCAPE))
+	controls.advance(0.19)
+	var height := overview.camera.global_position.y
+	check(overview.visible and overview.camera.current and height > eye.global_position.y and height < top,
+		"camera glides down before handing back the eye")
+	root.push_input(_key(KEY_A))
+	root.push_input(_click(Vector2.ZERO, MOUSE_BUTTON_WHEEL_UP))
+	controls.advance(0.25)
+	check(not overview.visible and eye.current and pose.is_equal_approx(eye.global_transform), "land exactly at seat")
+	check(not _leaked() and controls.walk.seated, "return flight consumes input without leaving seat")
+	root.push_input(_chord())
+	controls.advance(0.14)
+	var rising := overview.camera.global_transform
+	root.push_input(_chord())
+	check(overview.camera.global_transform.is_equal_approx(rising), "no snap on mid-flight cancel")
+	controls.advance(0.2)
+	check(eye.current and _ceiling("Coffers").visible, "short flight reverses cleanly")
+	_teardown()
+
+
+func test_floor_settle_and_interrupted_flight() -> void:
+	_office()
+	var overview := controls.overview
+	root.push_input(_chord())
+	var top := overview.camera.global_position
+	session.reduced_motion = false
+	root.push_input(_key(KEY_DOWN))
+	controls.advance(0.07)
+	check(not overview.camera.global_position.is_equal_approx(top), "floor change lifts the camera")
+	controls.advance(0.22)
+	check(overview.camera.global_position.is_equal_approx(top), "settles back into registration")
+	root.push_input(_key(KEY_ESCAPE))
+	controls.advance(0.1)
+	card.show()
+	check(not overview.visible and controls.walk.eye.current and _ceiling("Coffers").visible,
+		"settings immediately restores an interrupted return")
+	_teardown()
+
+
 func test_clicking_a_desk_closes_overview_and_jumps_there() -> void:
 	_office()
 	var binder := loader.binder
@@ -219,10 +320,38 @@ func test_clicking_a_desk_closes_overview_and_jumps_there() -> void:
 	var number := binder.seating.location("b").y
 	session.reduced_motion = false # Keep the jump in flight; nav maps never sync in unit tests.
 	root.push_input(_click(_desk_point(number)))
-	check(not controls.overview.visible and controls.walk.eye.current, "desk click closes overview")
+	var top := controls.overview.camera.global_position.y
+	controls.advance(0.09)
+	check(controls.overview.camera.current and controls.overview.camera.global_position.y < top, "dive toward desk")
 	check(binder.current_floor == 2 and controls._fade.visible and controls._jump_key == "b",
 		"desk click fades toward the agent")
+	controls.advance(0.1)
+	check(not controls.overview.visible and controls.walk.eye.current, "handoff under travel fade")
 	check(_ceiling("Coffers").visible, "ceiling back after jumping")
+	_teardown()
+
+
+func test_vacant_desk_dive_and_picker_exclusion() -> void:
+	_office()
+	var floors := _chord()
+	floors.keycode = KEY_F
+	root.push_input(floors)
+	root.push_input(_chord())
+	check(controls.picker.visible and not controls.overview.visible, "picker owns the overview shortcut")
+	controls.picker.close()
+	root.push_input(_chord())
+	root.push_input(floors)
+	check(controls.overview.visible and not controls.picker.visible, "overview owns the picker shortcut")
+	var number: int = controls._vacancies.keys()[0]
+	session.reduced_motion = false
+	root.push_input(_click(_desk_point(number)))
+	check(controls._fade.visible and controls._goal == controls._vacancies[number], "dive to hireable desk")
+	controls.advance(0.09)
+	root.push_input(_chord())
+	check(not controls._fade.visible and not controls._goal, "cancel releases the pending visit")
+	controls.advance(0.5)
+	check(not controls.overview.visible and controls.walk.eye.current and not controls._goal and not controls.hire.visible,
+		"shortcut cancels a dive before travel commits")
 	_teardown()
 
 
@@ -234,7 +363,8 @@ func test_overview_on_testbench_frames_and_restores() -> void:
 	loader.world.add_child(eye)
 	eye.make_current()
 	overview.open(loader.binder, eye)
-	check(overview.visible and overview.camera.current, "overview opens on testbench")
+	check(overview.visible and overview.camera.current and overview.camera.environment == null,
+		"reduced motion opens immediately without Meridian overrides")
 	check(overview.desk_at(Vector2(-100, -100)) == 0, "no desk outside the view")
 	overview.close()
 	check(not overview.visible and eye.current, "testbench eye restored")
@@ -254,6 +384,6 @@ func test_overview_and_agents_palette_exclude_each_other() -> void:
 	root.push_input(palette_chord)
 	check(controls.palette.visible, "palette opens after the overview closes")
 	root.push_input(_chord())
-	check(controls.palette.visible and not controls.overview.visible, "Ctrl+Shift+O stays inside the palette")
+	check(controls.palette.visible and not controls.overview.visible, "Ctrl+Shift+Q stays inside the palette")
 	controls.palette.close()
 	_teardown()

@@ -25,6 +25,7 @@ var _last_flash := -1.0
 var _last_still := false
 var _last_reduce_flashes := false
 var _last_house := -1.0
+var _cutaway := 0.0
 var _last_daylight := -1.0
 var _last_sun_dir := Vector3.ZERO
 var _last_sun_energy := -1.0
@@ -163,8 +164,20 @@ func _apply(still: bool) -> void:
 	if force or not sun_color.is_equal_approx(_last_sun_color):
 		_last_sun_color = sun_color
 		_sun.light_color = sun_color
+	_light_room(force)
+	_update_bounce()
+
+
+# Removing the roof exposes every desk to direct sun. Keep the local pools
+# legible and continue tracking the live weather underneath the cutaway.
+func cutaway(amount: float) -> void:
+	_cutaway = amount
+	_light_room(false)
+
+
+func _light_room(force: bool) -> void:
 	var direct := 0.05 * smoothstep(0, 0.25, -clock.sun.y) if clock.night else 1.85 * smoothstep(0, 0.28, clock.sun.y)
-	var sun_energy := direct * (1 - weather.cloud * 0.94)
+	var sun_energy := direct * (1 - weather.cloud * 0.94) * lerpf(1, 0.15, _cutaway)
 	if force or absf(sun_energy - _last_sun_energy) > 0.0005:
 		_last_sun_energy = sun_energy
 		_sun.light_energy = sun_energy
@@ -174,22 +187,22 @@ func _apply(still: bool) -> void:
 	var want_sun_shadow := not clock.night and sun_energy > 0.06
 	if force or _sun.shadow_enabled != want_sun_shadow:
 		_sun.shadow_enabled = want_sun_shadow
-	if force or absf(clock.house - _last_house) > 0.0005:
-		_last_house = clock.house
-		var lit := clock.house > 0.001
+	var house := lerpf(clock.house, 1, _cutaway)
+	if force or absf(house - _last_house) > 0.0005:
+		_last_house = house
+		var lit := house > 0.001
 		for light: Light3D in _lights:
 			# Desk pendants scale themselves so a status cue survives daylight.
 			if light is Pendant:
-				(light as Pendant).house = clock.house
+				(light as Pendant).house = house
 				continue
-			light.light_energy = _lights[light] * clock.house
+			light.light_energy = _lights[light] * house
 			# Hide off room lights so Forward+ skips them entirely during daytime,
 			# while leaving the desk Bulb visible so DeskCues can pulse it anytime.
 			if light.name != &"Bulb":
 				light.visible = lit
 		for lamp: StandardMaterial3D in _emitters:
-			_emitters[lamp].emission_energy_multiplier = lamp.emission_energy_multiplier * clock.house
-	_update_bounce()
+			_emitters[lamp].emission_energy_multiplier = lamp.emission_energy_multiplier * house
 
 
 func _update_bounce() -> void:
