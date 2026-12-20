@@ -2,6 +2,8 @@ extends Node3D
 
 # Dimensions in metres above the road datum. The two missing rows are the estuary.
 const STREET := -160.0
+# The main view and probes see the skyline; office-only mirrors do not.
+const DISTRICT_LAYER := 1 << 5
 const CROSSINGS := [-1728, -1216, -704, -64, 448, 1088, 1728]
 # Block -> height and crown. Keep a low fan between the lift and the water.
 const ANCHORS := {
@@ -139,6 +141,7 @@ func _batch(label: String, shape: Mesh, frames: Array[Transform3D], traits: Pack
 		mesh.set_instance_custom_data(i, traits[i])
 	var batch := MultiMeshInstance3D.new()
 	batch.name = label
+	batch.layers = DISTRICT_LAYER
 	batch.multimesh = mesh
 	if bounds.has_volume():
 		batch.custom_aabb = bounds
