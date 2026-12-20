@@ -15,6 +15,7 @@ var _sky := ShaderMaterial.new()
 var _drops := ShaderMaterial.new()
 var _lights: Dictionary[Light3D, float] = {}
 var _emitters: Dictionary[StandardMaterial3D, StandardMaterial3D] = {}
+var _strip: StandardMaterial3D
 var _state: StringName
 var _exposure: float
 var _blending_probes := false
@@ -63,6 +64,9 @@ func _ready() -> void:
 				if not _emitters.has(material):
 					_emitters[material] = material.duplicate() as StandardMaterial3D
 				item.set_surface_override_material(i, _emitters[material])
+	# The neutral strip shares its finish with the cab and oculus. Claimed
+	# desks draw a separate status halo over it, even at the pulse minimum.
+	_strip = _interior.local_diffuser($"../Studio/Lamps" as MeshInstance3D)
 	# Keep independent diffusers and all-day fills out of the house circuit.
 	add_child(_interior)
 	_interior.furnish(get_parent())
@@ -209,6 +213,7 @@ func _light_room(force: bool) -> void:
 				light.visible = lit
 		for lamp: StandardMaterial3D in _emitters:
 			_emitters[lamp].emission_energy_multiplier = lamp.emission_energy_multiplier * house
+		_strip.emission_energy_multiplier = 0.2 * house
 
 
 func _update_bounce() -> void:
