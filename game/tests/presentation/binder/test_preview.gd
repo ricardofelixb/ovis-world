@@ -259,7 +259,14 @@ func test_seated_desk_is_not_previewed() -> void:
 	var room: Node = parts[3]
 	var lead := _lead(0)
 	_snapshot(peer, {lead.key:lead})
+	# Sitting down still needs a camera in reach; preload does not.
+	var camera := Camera3D.new()
+	room.add_child(camera)
+	camera.make_current()
+	var glass := binder.desk_for_agent(str(lead.key)).get_node("monitor_surface") as Node3D
+	camera.global_position = glass.to_global(Vector3(0, 0.15, 2.0))
 	session.focus(str(lead.key))
+	check(session.focused_agent_key == str(lead.key), "seated at the desk")
 	peer.frames.clear()
 	binder._poll_previews(10_000)
 	check(peer.frames.is_empty(), "the live terminal needs no preview, attachment or seen receipt")
