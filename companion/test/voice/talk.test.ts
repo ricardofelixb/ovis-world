@@ -111,14 +111,19 @@ test("rechecks the occupant after a slow baseline", async () => {
   expect(f.fake.log.frames.filter(x => x.type === "submit")).toBeEmpty();
 });
 
-test("does not speak a final for a different prompt", async () => {
+test("ignores a different prompt without losing the watch for the take", async () => {
   await using f = await fixture();
   expect(await f.talk("anna")).toMatchObject({ error: "" });
   f.page.turns.push(turn("user", "Chart the northern sky", "3"), turn("assistant", "Ursa Major.", "4"));
   await f.status("done", 1);
-  await Bun.sleep(300);
+  await Bun.sleep(3900); // Let the completion reads for the other turn finish.
   expect(f.requests).toBeEmpty();
-});
+  await f.status("working");
+  f.page.turns.push(turn("user", "Chart the southern sky", "5"), turn("assistant", "Orion rises.", "6"));
+  await f.status("done", 2);
+  for (let i = 0; i < 100 && !f.requests.length; i++) await Bun.sleep(10);
+  expect(f.requests.map(r => r.text)).toEqual(["Orion rises."]);
+}, 8000);
 
 test.each(["esc", "failed", "replaced", "muted"])("a standing take that is %s never speaks an old or other reply", async why => {
   await using f = await fixture(why === "failed" ? "draft" : "");
