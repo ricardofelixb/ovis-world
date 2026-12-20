@@ -52,7 +52,7 @@ func _run() -> void:
 		assert(not notice or not notice.visible)
 		quit()
 		return
-	assert(hint.text.begins_with("V"))
+	assert((controls.feedback.find_child("Action", true, false) as Label).is_visible_in_tree())
 	assert(session.mirror.agents[key].target == null and not session.mirror.agents[key].capabilities.send)
 	await _shot("gaze")
 	var talk := controls.gaze_voice
@@ -62,10 +62,13 @@ func _run() -> void:
 	mic.stream = null
 	if mode == "muted-helper":
 		assert(target.miniature and session.mirror.agents[key].helper)
+		assert(session.comfort.remap("talk", KEY_T))
 		_press(KEY_V, JOY_BUTTON_INVALID)
-		assert(mic.recording)
+		assert(not mic.recording)
+		_press(KEY_T, JOY_BUTTON_INVALID)
+		assert(mic.recording and "T send" in status.text)
 		_feed(mic)
-		_press(KEY_V, JOY_BUTTON_INVALID)
+		_press(KEY_T, JOY_BUTTON_INVALID)
 		while not status.text.begins_with("Sent to"):
 			await process_frame
 			assert(walk_is_free(session))

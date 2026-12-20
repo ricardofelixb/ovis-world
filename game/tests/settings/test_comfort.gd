@@ -22,6 +22,21 @@ func test_roaming_interact_preserves_saved_e_and_can_be_rebound() -> void:
 	DirAccess.remove_absolute(path)
 
 
+func test_roaming_talk_and_dismiss_respect_saved_bindings() -> void:
+	var path := "user://roaming-%d.cfg" % Time.get_ticks_usec()
+	var cfg := ConfigFile.new()
+	cfg.set_value("bindings", "forward", KEY_V)
+	cfg.set_value("bindings", "left", KEY_X)
+	check(cfg.save(path) == OK, "saved movement keys")
+	var prefs := Comfort.new(path)
+	check([prefs.keys.forward, prefs.keys.left] == [KEY_V, KEY_X], "keep existing movement")
+	check([prefs.keys.get("talk"), prefs.keys.get("dismiss")] == [KEY_W, KEY_A], "use vacated shortcuts")
+	check(prefs.remap("talk", KEY_A), "swap talk and dismiss")
+	prefs = Comfort.new(path)
+	check([prefs.keys.get("talk"), prefs.keys.get("dismiss")] == [KEY_A, KEY_W], "swap survives reload")
+	DirAccess.remove_absolute(path)
+
+
 func test_voice_favorites_shuffle_without_reassigning_known_agents() -> void:
 	var path := "user://voices-%d.cfg" % Time.get_ticks_usec()
 	var prefs := Comfort.new(path)
