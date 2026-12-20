@@ -1,7 +1,6 @@
-import type { ClientMessage, ServerMessage } from "../../src/ovis/protocol";
+import { TERMINAL_ZSTD_MIN_BYTES, type ClientMessage, type ServerMessage } from "../../src/ovis/protocol";
 
 import { constants, createZstdCompress } from "node:zlib";
-import { TERMINAL_ZSTD_MIN_BYTES } from "@ovis/protocol/terminal-zstd";
 
 // Flush, don't end: the second block can reference the first block's history.
 // Short output goes plain and never enters the stream, as Ovis sends it.
