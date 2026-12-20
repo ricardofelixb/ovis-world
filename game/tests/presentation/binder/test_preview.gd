@@ -140,6 +140,51 @@ func test_walking_preview_starts_at_ten_metres() -> void:
 	room.free()
 
 
+func test_four_visible_desks_share_two_reads_every_three_seconds() -> void:
+	var parts := _setup()
+	var session: SessionState = parts[0]
+	var peer: Peer = parts[1]
+	var binder: Binder = parts[2]
+	var camera: Camera3D = parts[4]
+	var agents: Dictionary = parts[5]
+	# Keep all four screens in view, with the farthest first in the roster.
+	camera.global_transform = Transform3D(Basis.IDENTITY, Vector3(0, 1.15, 0))
+	for n in 4:
+		var desk := binder.desk_for_agent("conv:pc:%d" % n)
+		desk.global_transform = Transform3D(Basis.IDENTITY, Vector3(n - 1.5, 0, -9 + n * 2))
+	var far := binder.stations[binder.seating.location("conv:pc:0").y - 1].screen
+	for batch in 6:
+		var tick := 10_000 + batch * 3000
+		peer.frames.clear()
+		binder._poll_previews(tick)
+		var keys := []
+		for request in _reads(peer):
+			keys.append(request.agent_key)
+			if request.agent_key != "conv:pc:0":
+				_reply(session, request, "")
+			elif batch == 3: # The first attempt went unanswered.
+				peer.deliver({"v":1, "type":"desk.preview", "id":request.id, "agent_key":request.agent_key,
+					"conversation":"a".repeat(64), "text":"Recovered", "command":""})
+			elif batch == 5:
+				peer.deliver({"v":1, "type":"desk.preview", "id":request.id, "agent_key":request.agent_key,
+					"conversation":"b".repeat(64), "text":"", "command":""})
+		var expected := ["conv:pc:3", "conv:pc:2"] if batch % 2 == 0 else ["conv:pc:1", "conv:pc:0"]
+		check(keys == expected, "batch %d: nearest first, then rotate even after empty reads" % batch)
+		if batch == 3:
+			check(far.text == "Recovered", "a distant desk retries after a missed response")
+		if batch == 5:
+			check(far.text == "Plan step 0", "a later native history change clears the distant reply")
+		# Prompt changes must not buy extra reads or restart first-load priority.
+		agents["conv:pc:3"].changedAt += 1
+		session.mirror.apply({"type":"world.snapshot", "rev":batch + 2, "agents":agents, "machines":{"pc":MACHINE}})
+		peer.frames.clear()
+		binder._poll_previews(tick + 250)
+		binder._poll_previews(tick + 2999)
+		check(_reads(peer).is_empty(), "no bursts between batches")
+	var room: Node = parts[3]
+	room.free()
+
+
 func test_late_or_stale_updates_are_discarded_on_identity_and_turn_changes() -> void:
 	var parts := _setup()
 	var session: SessionState = parts[0]
