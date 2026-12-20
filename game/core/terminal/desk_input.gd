@@ -1,6 +1,5 @@
 extends CanvasLayer
 
-signal grant_changed(agent_key: String, input_id: String)
 signal input_started
 signal stand_requested
 signal dismiss_requested
@@ -207,10 +206,8 @@ func _release_session() -> void:
 	_held.clear()
 	_cancel_image()
 	_cancel_take()
-	if not key.is_empty():
-		grant_changed.emit("", "")
-		if _session.link.state == SessionState.Link.State.READY:
-			_session.link.send({"v":1, "type":"terminal.end", "agent_key":key})
+	if not key.is_empty() and _session.link.state == SessionState.Link.State.READY:
+		_session.link.send({"v":1, "type":"terminal.end", "agent_key":key})
 
 
 func _active_target_grid() -> Vector2i:
@@ -328,7 +325,6 @@ func _receive(frame: Dictionary) -> void:
 		elif _id.is_empty():
 			_held.clear()
 			_id = frame.input_id
-			grant_changed.emit(_owner, _id)
 			notice.hide()
 			seated_panel.set_resize_pending_grant(false)
 			_request_resize(true)

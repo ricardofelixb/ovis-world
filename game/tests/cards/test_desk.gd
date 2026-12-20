@@ -132,7 +132,7 @@ func test_silent_seat_and_explicit_resume_only_on_the_monitor() -> void:
 	session.free()
 
 
-func test_vanilla_passes_speech_chord_and_keeps_dictation() -> void:
+func test_vanilla_forwards_ctrl_shift_s_and_keeps_dictation() -> void:
 	_seat()
 	desk.begin()
 	_ready_input()
@@ -839,9 +839,8 @@ func test_seated_panel_routes_navigation_yields_to_f11_and_stands_on_single_esca
 	_key(KEY_END, "", true)
 	check(panel.window.end == view.grid_size, "Shift+End jumps seated_panel to live")
 
-	# Caption suspend/restore while in floating panel.
 	desk.suspend(true)
-	check(not panel.visible and panel.is_active(), "suspend hides seated_panel for spoken reply")
+	check(not panel.visible and panel.is_active(), "suspend hides seated_panel without closing it")
 	check(surface.material_override == live_glass, "suspending seated panel restores live 3D monitor")
 	desk.suspend(false)
 	check(panel.visible, "unsuspend restores seated_panel")
