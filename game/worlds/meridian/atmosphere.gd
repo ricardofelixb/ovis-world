@@ -75,7 +75,6 @@ func _ready() -> void:
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
 	_sun.directional_shadow_split_1 = 0.3
 	_sun.directional_shadow_max_distance = 26.0
-	_sun.light_angular_distance = 0.0
 	_sun.shadow_caster_mask = 3
 	add_child(_sun)
 	_session.graphics.applied.connect(_apply_graphics)
@@ -85,6 +84,7 @@ func _ready() -> void:
 
 func _apply_graphics(preset: String) -> void:
 	_interior.apply_graphics(preset)
+	_sun.light_angular_distance = 0.5 if preset == "ultra" else 0.0
 	var low := preset == "low"
 	if low:
 		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL

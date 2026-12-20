@@ -156,6 +156,10 @@ func test_ultra_preset_raises_monitor_resolution_and_distance_fidelity() -> void
 	check(authored["SM_Joinery"] == Vector2(0.0, 3.5) and authored["SM_Joinery_LOD2"] == Vector2(8.0, 0.0),
 		"High keeps authored Folio LOD ranges")
 	var bulb := far.get_node("lamp/Bulb") as SpotLight3D
+	var close_lamp := hero.get_node("lamp/Bulb") as SpotLight3D
+	var overhead := room.get_node("Lighting/Pendant") as SpotLight3D
+	var original_specular := overhead.light_specular
+	var lounge := room.get_node("Lighting/Lounge") as OmniLight3D
 	var fill := room.get_node("Lighting/North") as Light3D
 	var pendant: SpotLight3D = room.get_node("desk_slot_%02d" % 2).get_meta(&"pendant")
 	var sun := room.get_node("Atmosphere").find_children("*", "DirectionalLight3D", false, false)[0] as DirectionalLight3D
@@ -175,6 +179,12 @@ func test_ultra_preset_raises_monitor_resolution_and_distance_fidelity() -> void
 			var piece := key.trim_suffix("_LOD1")
 			check(is_equal_approx(ultra[piece].y, ultra[key].x) and is_equal_approx(ultra[key].y, ultra[piece + "_LOD2"].x)
 				and is_zero_approx(ultra[piece + "_LOD2"].y), "Seamless Ultra LODs for %s" % piece)
+	check(overhead.shadow_enabled and overhead.light_size > 0.0 and overhead.light_specular < original_specular,
+		"Ultra softens the overhead shadow without blowing out brass highlights")
+	check(close_lamp.shadow_enabled and close_lamp.light_size > 0.0 and close_lamp.light_size < overhead.light_size,
+		"The desk lamp casts a tighter shadow than the overhead bar")
+	check(not pendant.shadow_enabled and not bulb.shadow_enabled, "No extra shadow maps for secondary desks")
+	check(lounge.light_size > 0.0 and sun.light_angular_distance > 0.0, "Soft lounge and daylight shadows")
 	check(is_equal_approx(bulb.distance_fade_begin, 22.0), "Ultra desk bulb fades at 22 m")
 	check(is_equal_approx(fill.distance_fade_begin, 30.0), "Ultra fill lights fade at 30 m")
 	check(is_equal_approx(pendant.distance_fade_begin, 26.0), "Ultra secondary pendants fade at 26 m")
@@ -183,6 +193,9 @@ func test_ultra_preset_raises_monitor_resolution_and_distance_fidelity() -> void
 
 	session.graphics.select("high")
 	session.graphics.apply(view, null)
+	check(overhead.light_size == 0 and close_lamp.light_size == 0 and lounge.light_size == 0
+		and sun.light_angular_distance == 0, "High restores the original shadow filters")
+	check(overhead.light_specular == original_specular, "High restores brass highlights")
 	check(far_card.size == Vector2i(1920, 1080), "Back to High keeps far idle monitors at reading size")
 	session.graphics.select("medium")
 	session.graphics.apply(view, null)

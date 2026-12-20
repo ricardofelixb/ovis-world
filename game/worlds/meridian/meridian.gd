@@ -11,6 +11,7 @@ const LOUNGE_PROBES: Array[StringName] = [&"EastBay", &"Salon"]
 const PARQUET_LAYER := 3
 
 @onready var district := $District as District
+@onready var _pendant_specular := ($Lighting/Pendant as SpotLight3D).light_specular
 var _slots: Array[Marker3D] = []
 var _secondary_pendants: Array[SpotLight3D] = []
 var _session: SessionState
@@ -73,6 +74,13 @@ func _apply_graphics(preset: String) -> void:
 	var parquet := $Studio/Parquet as MeshInstance3D
 	if parquet.get_layer_mask_value(PARQUET_LAYER) != ultra:
 		parquet.set_layer_mask_value(PARQUET_LAYER, ultra)
+	# The wide diffuser softens the tabletop shadow. Limit its broadened
+	# highlight so the polished brass on the nameplate stays readable.
+	var overhead := $Lighting/Pendant as SpotLight3D
+	overhead.light_size = 0.55 if ultra else 0.0
+	overhead.light_specular = 0.01 if ultra else _pendant_specular
+	($Lighting/Lounge as OmniLight3D).light_size = 0.12 if ultra else 0.0
+	($Lighting/Bay as OmniLight3D).light_size = 0.12 if ultra else 0.0
 	district.set_low_detail(low)
 	BOTANY_MATERIAL.set_shader_parameter(&"low_detail", low)
 	for light_name: StringName in LOW_NO_SHADOW_LIGHTS:
