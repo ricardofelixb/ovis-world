@@ -86,6 +86,38 @@ test("only focused, complete native commands reach the input path; binary clips 
   expect(actions).toEqual(["terminal.begin", "terminal.key", "terminal.wheel", "terminal.scroll", "terminal.resize", "voice.begin", "terminal.end"].map(type => expect.objectContaining({ type })));
 });
 
+test("focused image clips accept up to 16 MiB of PNG, alongside WAV, and reject bad magic or overflow", async () => {
+  const limit = 16 * 1024 * 1024;
+  for (const size of [limit, limit + 1]) {
+    const actions: unknown[] = [];
+    const server = startIpc(() => () => {}, undefined, undefined, msg => {
+      actions.push(msg.type === "image.paste" ? [msg.type, msg.id, msg.png.length, msg.png[0]] : msg.type);
+    });
+    const { ws, messages, closed } = dial(server.port, server.token);
+    while (!messages.length) await Bun.sleep(2);
+    const begin = { v: 1, type: "image.begin", agent_key: "a", input_id: "grant", clip_id: 42 };
+    ws.send(JSON.stringify(begin));
+    ws.send(JSON.stringify({ v: 1, type: "focus.set", agent_key: "a" }));
+    for (const fields of [{ agent_key: "b" }, { input_id: "" }, { clip_id: -1 }, { clip_id: 2 ** 32 }, {}]) {
+      ws.send(JSON.stringify({ ...begin, ...fields }));
+    }
+    const wav = await Bun.file(import.meta.dir + "/../voice/ready.wav").bytes();
+    ws.send(Buffer.concat([Buffer.from("01000000030000000000000001000000", "hex"), wav]));
+    const packet = Buffer.alloc(16 + size);
+    packet.write("010000002a000000000000000400000089504e470d0a1a0a", "hex");
+    ws.send(packet);
+    if (size === limit) {
+      ws.send(JSON.stringify({ v: 1, type: "image.cancel", clip_id: 42 }));
+      const bad = packet.subarray(0, 24);
+      bad[23] = 0;
+      ws.send(bad);
+    }
+    await closed;
+    expect(actions).toEqual(size === limit ? ["image.begin", "voice.clip", ["image.paste", 42, limit, 137], "image.cancel"]
+      : ["image.begin", "voice.clip"]);
+  }
+});
+
 test("major mismatch reports incompatible without opening Ovis", async () => {
   let opened = false;
   const server = startIpc(() => { opened = true; return () => {}; });
