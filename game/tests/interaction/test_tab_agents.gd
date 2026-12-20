@@ -14,6 +14,7 @@ var controls: Desktop
 var saved_link: Variant
 var saved_mirror: Variant
 var saved_reduced := false
+var saved_preset: String
 
 
 func _tab(shift := false) -> InputEventKey:
@@ -31,6 +32,7 @@ func _mount(agents: Dictionary) -> void:
 	saved_link = session.link
 	saved_mirror = session.mirror
 	saved_reduced = session.reduced_motion
+	saved_preset = session.graphics.preset
 	var peer := Peer.new()
 	peer.mirror = session.mirror
 	peer.state = Peer.State.READY
@@ -59,6 +61,7 @@ func _unmount() -> void:
 	card.free()
 	loader.free()
 	session.reduced_motion = saved_reduced
+	session.graphics.preset = saved_preset
 	session.link = saved_link
 	session.mirror = saved_mirror
 	session.mirror.apply({"type": "world.snapshot", "rev": session.mirror.rev + 1,
@@ -109,9 +112,98 @@ func test_tab_cycles_only_lead_agents_skipping_helpers_and_cycle_badge() -> void
 	_unmount()
 
 
+func _focus_office(count := 1) -> Camera3D:
+	var agents := {}
+	for i in count:
+		var key := "lead_%02d" % i
+		agents[key] = {"key": key, "label": key, "machineId": "m1", "workspaceId": key, "attention": "working"}
+	_mount(agents)
+	session.graphics.preset = "ultra"
+	session.reduced_motion = false
+	return controls.walk.eye
+
+
+func test_tabletop_retains_only_visible_focus_without_expanding_the_pointer() -> void:
+	var eye := _focus_office(12)
+	var pointer := controls.pointer
+	for index: int in [0, 8]:
+		var desk := loader.binder.stations[index].desk
+		loader.user.global_position = desk.to_global(Vector3(0, 0, 1.5))
+		var edge := desk.to_global(Vector3(-0.75, 1.04, 0))
+		eye.look_at(edge)
+		controls.advance(1.0)
+		check(not eye.attributes, "the tabletop alone cannot acquire focus")
+		var monitor := desk.to_global(Vector3.UP)
+		eye.look_at(monitor)
+		controls.advance(1.0)
+		eye.look_at(edge)
+		var ray := -eye.global_basis.z
+		check(not pointer.hit(eye.global_position, ray), "the blotter is not clickable")
+		controls.advance(0.1)
+		var lens := eye.attributes as CameraAttributesPractical
+		check(lens and lens.dof_blur_amount > 0.064, "looking across the desk keeps full focus")
+		var block := AABB(eye.global_position + ray * 0.6 - Vector3.ONE * 0.1, Vector3.ONE * 0.2)
+		pointer.walls.append(block)
+		controls.advance(1.0)
+		check(not eye.attributes, "a nearer partition blocks the work area")
+		pointer.walls.pop_back()
+		eye.look_at(monitor)
+		controls.advance(1.0)
+		eye.look_at(edge)
+		pointer.targets.append(Desktop.Target.new(block.get_center(), block.size))
+		controls.advance(1.0)
+		check(not eye.attributes, "a nearer target also blocks the work area")
+		pointer.targets.pop_back()
+	_unmount()
+
+
+func test_a_new_desk_earns_focus_but_a_glance_back_needs_no_dwell() -> void:
+	var eye := _focus_office(12)
+	var near := loader.binder.stations[4].desk
+	var far_desk := loader.binder.stations[6].desk
+	loader.user.global_position = near.to_global(Vector3(0, 0, 1.8))
+	var reference := 0.0
+	for rate: int in [30, 60, 120, 240]:
+		eye.look_at(near.to_global(Vector3.UP))
+		for frame in rate:
+			controls.advance(1.0 / rate)
+		var lens := eye.attributes as CameraAttributesPractical
+		var plane := lens.dof_blur_far_distance
+		var amount := lens.dof_blur_amount
+		var room := loader.world.get_node("WorldEnvironment") as WorldEnvironment
+		room.camera_attributes.exposure_multiplier += 0.05
+		eye.look_at(far_desk.to_global(Vector3.UP))
+		for frame in range(rate / 10):
+			controls.advance(1.0 / rate)
+		check(is_equal_approx(lens.exposure_multiplier, room.camera_attributes.exposure_multiplier), "daylight during dwell")
+		check(is_equal_approx(lens.dof_blur_far_distance, plane), "100 ms glance leaves the plane alone")
+		check(lens.dof_blur_amount > 0.85 * amount, "no sharp pulse during a glance")
+		var low := lens.dof_blur_amount
+		eye.look_at(near.to_global(Vector3.UP))
+		controls.advance(0.05)
+		check(lens.dof_blur_amount >= low, "returning to the same desk recovers immediately")
+		controls.advance(1.0)
+		eye.look_at(far_desk.to_global(Vector3.UP))
+		var largest_step := 0.0
+		var minimum := amount
+		for frame in range(rate / 2):
+			var depth := lens.dof_blur_far_distance
+			controls.advance(1.0 / rate)
+			largest_step = maxf(largest_step, absf(lens.dof_blur_far_distance - depth))
+			minimum = minf(minimum, lens.dof_blur_amount)
+		check(largest_step < 9.0 / rate, "no single-frame jump to the farther back edge")
+		check(lens.dof_blur_far_distance > -eye.to_local(far_desk.to_global(Vector3(0, 0.6, -1))).z,
+			"the new work area is sharp once acquired")
+		if rate == 30:
+			reference = lens.dof_blur_amount
+		check(absf(lens.dof_blur_amount - reference) < 0.0001, "same transition at %d Hz" % rate)
+		controls.advance(1.0)
+		check(minimum >= lens.dof_blur_amount, "a handoff never dips below both strengths")
+	_unmount()
+
+
 func test_ultra_desk_focus_follows_sight_not_tab_selection() -> void:
 	_mount({"a": {"key": "a", "label": "Atlas", "machineId": "m1", "attention": "working"}})
-	var preset := session.graphics.preset
 	session.graphics.preset = "ultra"
 	session.reduced_motion = false
 	var eye := controls.walk.eye
@@ -179,13 +271,11 @@ func test_ultra_desk_focus_follows_sight_not_tab_selection() -> void:
 		session.reduced_motion = true
 		loader.switch_to(&"testbench")
 		check(not eye.attributes, "the persistent camera carries no lens into another world")
-	session.graphics.preset = preset
 	_unmount()
 
 
 func test_focus_builds_at_high_refresh_and_holds_through_standing_up() -> void:
 	_mount({"a": {"key": "a", "label": "Atlas", "machineId": "m1", "attention": "working"}})
-	var preset := session.graphics.preset
 	session.graphics.preset = "ultra"
 	session.reduced_motion = false
 	var eye := controls.walk.eye
@@ -214,23 +304,192 @@ func test_focus_builds_at_high_refresh_and_holds_through_standing_up() -> void:
 		var lens := eye.attributes as CameraAttributesPractical
 		minimum = minf(minimum, lens.dof_blur_amount if lens else 0.0)
 	check(minimum > 0.025, "standing up facing the same desk never loses focus")
-	session.graphics.preset = preset
 	_unmount()
 
 
-func test_fixed_view_walk_by_stays_clear_but_approaching_focuses() -> void:
-	_mount({"a": {"key": "a", "label": "Atlas", "machineId": "m1", "attention": "working"}})
-	var preset := session.graphics.preset
-	session.graphics.preset = "ultra"
-	session.reduced_motion = false
+func _navigation_map() -> RID:
 	var walk := controls.walk
-	var desk := loader.binder.desk_for_agent("a")
 	# As in test_layout, flush only an isolated map for the synchronous runner.
 	var map := NavigationServer3D.map_create()
 	NavigationServer3D.map_set_use_async_iterations(map, false)
 	NavigationServer3D.region_set_use_async_iterations(walk.get_rid(), false)
 	walk.set_navigation_map(map)
 	NavigationServer3D.map_force_update(map)
+	return map
+
+
+func test_translucent_menus_ease_out_and_resume_only_an_unchanged_view() -> void:
+	var eye := _focus_office(13)
+	var desk := loader.binder.stations[0].desk
+	loader.user.global_position = desk.to_global(Vector3(0, 0, 1.5))
+	eye.look_at(desk.to_global(Vector3.UP))
+	for code: Key in [KEY_F, KEY_A]:
+		controls.advance(1.0)
+		var chord := _tab(true)
+		chord.ctrl_pressed = true
+		chord.keycode = code
+		root.push_input(chord)
+		var lens := eye.attributes as CameraAttributesPractical
+		check(lens and lens.dof_blur_amount > 0.064, "opening a menu does not snap focus off")
+		controls.advance(0.06)
+		check(lens and lens.dof_blur_amount > 0.01 and lens.dof_blur_amount < 0.055, "ease out with shade")
+		controls.advance(0.3)
+		check(not eye.attributes, "overlay settles on the room lens")
+		root.push_input(chord)
+		controls.advance(0.05)
+		lens = eye.attributes as CameraAttributesPractical
+		check(lens and lens.dof_blur_amount > 0.001 and lens.dof_blur_amount < 0.05, "resume without fresh dwell")
+	controls.advance(1.0)
+	controls._open_floors()
+	controls.advance(0.3)
+	eye.look_at(desk.to_global(Vector3(0.2, 1.1, 0)))
+	controls.picker.close()
+	controls.advance(0.05)
+	check(not eye.attributes, "changed camera must dwell even on the same desk")
+	controls.advance(1.0)
+	controls._open_agents()
+	controls.advance(0.3)
+	var replacement := CameraAttributesPractical.new()
+	eye.attributes = replacement
+	controls.advance(0.1)
+	controls.palette.close()
+	check(eye.attributes == replacement, "never overwrite another lens")
+	eye.attributes = null
+	controls.advance(0.05)
+	check(not eye.attributes, "a replacement lens discards paused focus")
+	controls.advance(1.0)
+	controls._open_floors()
+	controls._travel(2)
+	check(not eye.attributes, "an actual ride clears immediately")
+	_unmount()
+
+
+func test_quick_travel_changes_lenses_only_under_cover() -> void:
+	var eye := _focus_office(13)
+	var map := _navigation_map()
+	var binder := loader.binder
+	var desk := binder.stations[0].desk
+	loader.user.global_position = desk.to_global(Vector3(0, 0, 1.5))
+	eye.look_at(desk.to_global(Vector3.UP))
+	controls.advance(1.0)
+	var interact := _tab()
+	interact.keycode = KEY_E
+	root.push_input(interact)
+	var lens := eye.attributes as CameraAttributesPractical
+	check(controls._fade.visible and lens and lens.dof_blur_amount > 0.064, "E holds the outgoing view")
+	controls.advance(5.0 / 60)
+	var escape := _tab()
+	escape.keycode = KEY_ESCAPE
+	root.push_input(escape)
+	check(not controls._fade.visible and eye.attributes == lens and lens.dof_blur_amount > 0.064,
+		"Escape before cover preserves the outgoing desk")
+	controls.advance(8.0 / 60)
+	check(eye.attributes == lens and lens.dof_blur_amount > 0.064, "no fresh dwell after cancelling")
+	root.push_input(interact)
+	controls.advance(0.16)
+	check(eye.attributes and not controls.walk.seated, "still focused before cover")
+	controls.advance(0.04)
+	lens = eye.attributes as CameraAttributesPractical
+	check(controls.walk.seated and lens and is_equal_approx(lens.dof_blur_amount, 0.032),
+		"the destination has reading focus before reveal")
+	controls.advance(0.30)
+	var other := ""
+	for key: String in session.mirror.agents:
+		if binder.seating.location(key).x == 2:
+			other = key
+	controls._jump_to(other)
+	controls.advance(0.1)
+	check(eye.attributes and binder.current_floor == 1, "jump holds the outgoing seat")
+	controls.advance(0.1)
+	lens = eye.attributes as CameraAttributesPractical
+	check(binder.current_floor == 2 and session.desk_agent_key == other and lens and
+		is_equal_approx(lens.dof_blur_amount, 0.032), "jump prepares the validated seat on the new floor")
+	controls.advance(0.30)
+	controls._fade_to(controls._rows)
+	controls.advance(0.20)
+	check(not eye.attributes and not controls.walk.seated, "no desk lens on arrival at the board")
+	controls.advance(0.30)
+	controls._jump_to(other)
+	session.mirror.agents[other].terminalId = "replaced"
+	controls.advance(0.20)
+	check(not eye.attributes and not controls.walk.seated and not controls._fade.visible,
+		"retargeting during cover cannot install a lens")
+	session.reduced_motion = true
+	controls._jump_to(other)
+	check(not eye.attributes, "synchronous travel never primes a reduced motion lens")
+	_unmount()
+	NavigationServer3D.free_rid(map)
+
+
+func test_retreat_during_a_desk_switch_keeps_depth_continuous() -> void:
+	var eye := _focus_office(12)
+	var map := _navigation_map()
+	var near := loader.binder.stations[4].desk
+	var far_desk := loader.binder.stations[6].desk
+	loader.user.global_position = near.to_global(Vector3(0, 0, 1.8))
+	eye.look_at(near.to_global(Vector3.UP))
+	controls.advance(1.0)
+	eye.look_at(far_desk.to_global(Vector3.UP))
+	controls.advance(10.0 / 60)
+	var lens := eye.attributes as CameraAttributesPractical
+	var largest_step := 0.0
+	Input.action_press("back")
+	for frame in 16:
+		var depth := lens.dof_blur_far_distance
+		controls.advance(1.0 / 60)
+		largest_step = maxf(largest_step, absf(lens.dof_blur_far_distance - depth))
+	Input.action_release("back")
+	check(largest_step < 0.20, "largest retreat step during handoff: %.3f m" % largest_step)
+	check(lens.dof_blur_far_distance > -eye.to_local(far_desk.to_global(Vector3(0, 0.6, -1))).z,
+		"the fading lens still reaches the new desk's back edge")
+	_unmount()
+	NavigationServer3D.free_rid(map)
+
+
+func test_focus_matches_the_seat_ease_unless_already_retreating() -> void:
+	var eye := _focus_office()
+	var map := _navigation_map()
+	var walk := controls.walk
+	var desk := loader.binder.desk_for_agent("lead_00")
+	walk.body.global_position = desk.to_global(Vector3(0, 0, 1.5))
+	eye.look_at(desk.to_global(Vector3.UP))
+	controls.advance(1.0)
+	var lens := eye.attributes as CameraAttributesPractical
+	for retreat: bool in [false, true]:
+		walk.sit(desk.get_node("focus_camera") as Camera3D, "lead_00")
+		controls.advance(walk.SIT_SECONDS / 2)
+		check(absf(lens.dof_blur_amount - 0.0485) < 0.001, "halfway to reading strength at mid-sit")
+		controls.advance(walk.SIT_SECONDS / 2)
+		walk.leave()
+		if retreat:
+			Input.action_press("back")
+			var previous := lens.dof_blur_amount
+			var far_edge := desk.to_global(Vector3(0, 0.6, -1))
+			var sharp := true
+			for frame in 36:
+				controls.advance(1.0 / 60)
+				check(lens.dof_blur_amount <= previous, "backing away never strengthens focus")
+				if lens.dof_blur_amount > 0 and lens.dof_blur_far_distance < -eye.to_local(far_edge).z:
+					sharp = false
+				previous = lens.dof_blur_amount
+			Input.action_release("back")
+			check(sharp, "the far edge stays sharp as the seat lens fades")
+			check(not eye.attributes, "clear by the time the camera stands")
+		else:
+			controls.advance(walk.SIT_SECONDS / 2)
+			check(absf(lens.dof_blur_amount - 0.0485) < 0.001, "stationary rise matches the camera")
+			controls.advance(walk.SIT_SECONDS / 2)
+	_unmount()
+	NavigationServer3D.free_rid(map)
+
+
+func test_fixed_view_walk_by_stays_clear_but_approaching_focuses() -> void:
+	_mount({"a": {"key": "a", "label": "Atlas", "machineId": "m1", "attention": "working"}})
+	session.graphics.preset = "ultra"
+	session.reduced_motion = false
+	var walk := controls.walk
+	var desk := loader.binder.desk_for_agent("a")
+	var map := _navigation_map()
 	for action: String in ["right", "back", "forward+right", "forward+left", "forward"]:
 		walk.stop()
 		walk.eye.global_rotation = Vector3(0, PI, 0)
@@ -257,14 +516,14 @@ func test_fixed_view_walk_by_stays_clear_but_approaching_focuses() -> void:
 		check(walk.body.global_position.distance_to(desk.to_global(start)) > 2, "walked " + action)
 		check(peak > 0.05 if action == "forward" else peak == 0.0, "%s peak blur %.5f" % [action, peak])
 	walk.stop()
+	var close := (walk.eye.attributes as CameraAttributesPractical).dof_blur_amount
 	Input.action_press("back")
 	controls.advance(1.0 / 60)
 	Input.action_release("back")
 	var fading := walk.eye.attributes as CameraAttributesPractical
-	check(fading and fading.dof_blur_amount > 0 and fading.dof_blur_amount < 0.06, "retreat eases existing focus out")
+	check(fading and fading.dof_blur_amount > 0 and fading.dof_blur_amount < close, "retreat eases existing focus out")
 	_unmount()
 	NavigationServer3D.free_rid(map)
-	session.graphics.preset = preset
 
 
 func test_tab_skips_orphan_helper_seated_at_desk() -> void:

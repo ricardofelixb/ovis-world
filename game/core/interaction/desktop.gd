@@ -69,7 +69,12 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 		_desk_focus.setup(walk.eye, room.get_node("WorldEnvironment") as WorldEnvironment)
 	walk.arrived.connect(_arrived)
 	add_child(_fade)
-	_fade.covered.connect(_visit)
+	_fade.covered.connect(func() -> void:
+		_desk_focus.clear()
+		_visit()
+		# visit() finishes the seat camera under cover. Match it before reveal.
+		if walk.seated:
+			_update_focus(walk.SIT_SECONDS, null, true))
 	add_child(_ride)
 	_card.visibility_changed.connect(_ride.hide)
 	_arrival = WorldContract.find_anchor(room, "arrival")
@@ -317,6 +322,7 @@ func _travel(number: int) -> void:
 	_drag = false
 	_ride.start(_binder, number, _session.reduced_motion)
 	if _ride.visible:
+		_desk_focus.clear()
 		feedback.caption("[Lift doors sliding]")
 
 
@@ -366,6 +372,7 @@ func _refresh() -> void:
 	if _board.visible:
 		pointer.targets.append(_rows)
 	pointer.targets.append_array([_lift_panel, _panel])
+	_desk_focus.revalidate(pointer)
 	if (_goal and not pointer.targets.has(_goal)) or (pointer.active and not pointer.targets.has(pointer.active)) \
 		or (walk.seated and pointer.active and _session.desk_agent_key != pointer.active.key):
 		_cancel()
@@ -495,7 +502,7 @@ func advance(delta: float) -> void:
 		_sync_cursor()
 		return
 	if not _live_view():
-		_desk_focus.clear()
+		_update_focus(delta, null)
 		indicator.refresh(false)
 		return
 	if walk.seated:
@@ -537,6 +544,10 @@ func _look(amount: Vector2) -> void:
 
 func _cancel() -> void:
 	_ride.hide()
+	# Before cover the camera still shows the outgoing desk. Only discard
+	# a destination lens when cancelling the reveal.
+	if _fade.visible and not _visit_pending():
+		_desk_focus.clear()
 	_fade.hide()
 	_jump_key = ""
 	_jump_stamp = []
@@ -580,8 +591,12 @@ func _activate() -> void:
 	_go(pointer.current.approach, pointer.current)
 
 
+func _visit_pending() -> bool:
+	return _fade.visible and (_goal or not _jump_key.is_empty())
+
+
 func _interrupt_visit() -> void:
-	if _fade.visible and (_goal or not _jump_key.is_empty()):
+	if _visit_pending():
 		_cancel()
 
 
@@ -738,35 +753,43 @@ func _on_dismissed(agent_key: String) -> void:
 		walk.stop()
 
 
+func _world_view() -> bool:
+	return _session.has_input_focus and lift.done and not _ride.visible and not _card.visible and not overview.visible
+
+
 func _live_view() -> bool:
-	return _session.has_input_focus and lift.done and not _ride.visible and not _card.visible \
-		and not hire.visible and not dismiss.visible and not picker.visible and not palette.visible and not overview.visible
+	return _world_view() and not hire.visible and not dismiss.visible and not picker.visible and not palette.visible
 
 
 func _roaming() -> bool:
 	return _live_view() and walk.standing and not pointer.active
 
 
-func _update_focus(delta: float, target: Target) -> void:
-	if _session.graphics.preset != "ultra" or _session.reduced_motion or _fade.visible or not _live_view():
+func _update_focus(delta: float, target: Target, covered := false) -> void:
+	if _session.graphics.preset != "ultra" or _session.reduced_motion or not _world_view() or not _desk_focus.sync_camera():
 		_desk_focus.clear()
 		return
-	if delta <= 0:
+	if not _live_view():
+		_desk_focus.pause(delta)
+		return
+	if delta <= 0 or (_fade.visible and not covered):
 		return
 	if walk.seated:
-		_desk_focus.advance(delta, _binder.desk_for_agent(_session.desk_agent_key), true)
+		target = _people.get(_session.desk_agent_key)
+		_desk_focus.advance(delta, target, true)
 		return
 	var ray := Pointer.GamepadPointer.ray(walk.eye)
 	# Compare floor headings so a diagonal pass stays clear even when looking
 	# level, and looking down doesn't disqualify a straight approach.
 	var heading := Vector3(ray.x, 0, ray.z).normalized()
 	var visiting := walk.moving and _goal and target and target.desk == _goal.desk
-	if walk.standing and not visiting and walk.velocity.dot(heading) < 0.8 * walk.velocity.length():
-		target = null
-	elif not walk.standing or (target and _tab_selected()):
+	if not visiting and walk.velocity.dot(heading) < 0.8 * walk.velocity.length():
+		_desk_focus.retreat(delta)
+		return
+	if not walk.standing or (target and _tab_selected()):
 		# Tab and the return from a seat bypass the cursor ray.
 		target = _hit(ray)
-	_desk_focus.advance(delta, target.desk if target else null, false)
+	_desk_focus.advance(delta, _desk_focus.across_desk(pointer, ray, target), false)
 
 
 func _voice_key(target: Target) -> String:
@@ -801,6 +824,7 @@ func _sync_cursor(dwell := 0.0) -> void:
 func _notification(what: int) -> void:
 	if what not in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		return
+	_desk_focus.clear()
 	_drag = false
 	_close_overview()
 	if palette.visible:
