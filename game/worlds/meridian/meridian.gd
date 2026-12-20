@@ -15,7 +15,7 @@ const PARQUET_LAYER := 3
 var _slots: Array[Marker3D] = []
 var _secondary_pendants: Array[SpotLight3D] = []
 var _session: SessionState
-var _reflection: SubViewport
+var _reflection: Node
 
 
 # The loader validates and mounts before the world enters the tree.
