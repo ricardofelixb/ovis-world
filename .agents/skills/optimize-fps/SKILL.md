@@ -38,10 +38,15 @@ Capture reference visuals before editing so you can prove fidelity held:
 ```sh
 (
   set -euo pipefail
+  stage=$(mktemp -d review/out/baseline-stage-XXXXXX)
+  trap 'rm -rf "$stage"' EXIT
   for preset in high ultra; do
     bun tools/review/shots.ts night --preset "$preset"
+    cp -r review/out/night "$stage/baseline-${preset}-night"
+  done
+  for preset in high ultra; do
     rm -rf "review/out/baseline-${preset}-night"
-    cp -r review/out/night "review/out/baseline-${preset}-night"
+    mv "$stage/baseline-${preset}-night" "review/out/baseline-${preset}-night"
   done
 )
 ```
