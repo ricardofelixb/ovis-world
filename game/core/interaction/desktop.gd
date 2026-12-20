@@ -421,6 +421,7 @@ func _person(station: Binder.Station, id: String, node: Node3D, badge := false) 
 		target.bounds.position = center - target.bounds.size / 2
 		pointer.targets.append(target)
 	var row: Dictionary = _session.mirror.agents[key]
+	target.tabbable = not mini and not Board._helper(row)
 	target.action = Board.agent_label(row)
 	if badge:
 		target.action = "Cycle helpers"
@@ -706,7 +707,7 @@ func _hit(ray: Vector3) -> Target:
 	return null if target == _rows and not _board.visible else target
 
 
-# Tab can select a miniature beyond its draw distance or behind a partition.
+# Tab can select a lead agent beyond its draw distance or behind a partition.
 # Starting the walk or looking manually hands the reticle back to gaze.
 func _action_target() -> Target:
 	if _aim and not walk.moving:
