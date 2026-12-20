@@ -38,6 +38,7 @@ Capture reference visuals before editing so you can prove fidelity held:
 ```sh
 (
   set -euo pipefail
+  mkdir -p review/out
   stage=$(mktemp -d review/out/baseline-stage-XXXXXX)
   trap 'rm -rf "$stage"' EXIT
   for preset in high ultra; do
