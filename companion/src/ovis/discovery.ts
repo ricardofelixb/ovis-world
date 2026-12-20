@@ -153,6 +153,7 @@ export async function discover(owner: AbortSignal, publish: Publish, state: (val
       }
       if (!connected.length) join();
       const streams = connected.map(m => observe(client.machine(m.id), m.name, client.transport, signal, event => {
+        if (event.kind === "roster" && m.herdr?.terminal_mirror) event.machine.terminalMirror = true;
         if (!joined && event.kind === "roster") {
           received.set(m.id, event.machine);
           if (event.machine.rows.length || received.size === connected.length) join();

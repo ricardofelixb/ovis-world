@@ -7,12 +7,15 @@ import type { TerminalScreen } from "../terminal/screen";
 import { insertTextProblem, type ClientMessage, type ConversationResponse, type ServerFeature, type ServerMessage } from "./protocol";
 import { canDrive } from "./send";
 
+// Receipts carry no attachment id. Number them per process, so a late receipt
+// from a left sit on the pooled socket never matches a fresh write.
+let next = 0;
 type Write = Extract<ClientMessage, { type: "input" | "keys" }> | Omit<Extract<ClientMessage, { type: "insert" }>, "id">;
 
 // Shares the observer's attachment. Neither a reconnect nor an unsolicited role or
 // input-ready frame can start an interaction. Only receipts survive a write, never keys.
 export function interaction(config: HttpTransportOptions, agent: AgentRecord, screen: TerminalScreen,
-  hooks: TerminalInput, state: (id: string, message: string) => void) {
+  hooks: TerminalInput, state: (id: string, message: string) => void, mirror = false) {
   const { paneId: pane_id } = agent;
   const transport = createHttpTransport(config);
   const pc = createNativeClient({ transport }, agent.machineId);
@@ -20,18 +23,19 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
   let socket: OvisChannel | undefined;
   let features = new Set<ServerFeature>();
   let grid: { cols: number; rows: number } | undefined;
-  let fixed = false, resized = false;
+  let fixed = mirror, resized = false;
   let pendingResize: { cols: number; rows: number } | undefined;
   let sentResize: { cols: number; rows: number } | undefined;
-  let observed = false, painted = false, disconnected = false, seated = false;
-  screen.onFirstGrid = () => { painted = true; promote(); };
-  let phase: "observe" | "request" | "attach" | "check" | "ready" | "release" = "observe";
+  let painted = false, seated = false;
+  screen.onFirstGrid = () => { painted = true; grant(); };
+  let select: (active: boolean) => void;
+  let attachVerified: (() => void) | undefined;
+  let phase: "observe" | "request" | "attach" | "check" | "ready" = "observe";
   let owner: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
   let id: string | undefined, occupant: string | undefined;
   let verified: string | undefined;
   let checking = false, dirty = false;
-  let next = 0;
   const pending = new Map<number, { insert: boolean; finish(ok: boolean): void }>();
   let draft: ReturnType<typeof draftEvidence> | null | undefined;
 
@@ -42,7 +46,7 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     if (!resized) return;
     resized = false;
     sentResize = undefined;
-    if (!fixed && phase === "ready") send({ type: "release-size", pane_id });
+    if (!fixed) send({ type: "release-size", pane_id });
   }
   function lose(message = "Terminal input unavailable") {
     if (!owner) return;
@@ -53,41 +57,49 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     clearTimeout(timer);
     old.abort();
     for (const receipt of pending.values()) receipt.finish(false);
-    if (phase !== "observe" && phase !== "release") {
+    attachVerified = undefined;
+    if (phase !== "observe") {
       releaseSize();
-      phase = "release";
-      if (!send({ type: "role", mode: "observe" })) socket?.close();
+      phase = "observe";
+      select(false);
     }
     state("", message);
   }
   function closed() {
     releaseSize();
     socket = grid = undefined;
-    fixed = resized = false;
+    fixed = mirror;
+    resized = false;
     pendingResize = sentResize = undefined;
     phase = "observe";
-    disconnected = true;
-    painted = observed = false;
+    painted = false;
     features.clear();
     lose();
   }
   const supportsInput = () => features.has("input-ready") && features.has("input-receipt");
-  function promote() {
-    if (!owner || phase !== "observe" || !observed || !painted || !grid) return;
-    if (!supportsInput()) return lose();
-    phase = "request";
-    if (!send({ type: "role", mode: "interact" })) return lose();
-    if (!checking && !verified) void check(owner.signal);
+  function granted(attach: (size: { cols: number; rows: number; keep_size?: boolean }) => void,
+    fallback: { cols: number; rows: number }) {
+    if (!owner || phase !== "request") return;
+    attachVerified = () => {
+      if (checking || dirty || !verified || !supportsInput()) return;
+      attachVerified = undefined;
+      phase = "attach";
+      occupant = verified;
+      const size = pendingResize;
+      pendingResize = undefined;
+      resized = !!size && !fixed;
+      attach(resized && size ? size : { cols: fallback.cols, rows: fallback.rows, keep_size: true });
+    };
+    attachVerified();
   }
   function begin() {
     if (seated) return;
     seated = true;
-    if (disconnected || (phase !== "observe" && phase !== "release")) return state("", "Terminal input unavailable");
+    phase = "request";
     owner = new AbortController();
     timer = setTimeout(lose, 8000);
-    // Verify over HTTP while the socket finishes its observe and interact handshake.
     void check(owner.signal);
-    promote();
+    select(true);
   }
 
   // The host has no expected_target on insert or keyboard frames. Recheck the
@@ -154,7 +166,10 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     } finally {
       if (owner?.signal === signal) checking = false;
     }
-    if (!signal.aborted) grant();
+    if (!signal.aborted) {
+      attachVerified?.();
+      grant();
+    }
   }
 
   function frame(channel: OvisChannel, f: ServerMessage) {
@@ -163,6 +178,7 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
       if (f.features) {
         features = new Set(f.features);
         if (!supportsInput()) return lose();
+        attachVerified?.();
       }
       if (f.type === "snapshot") {
         const pane = f.snapshot.panes.find(p => p.pane_id === pane_id);
@@ -178,21 +194,12 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
       if (owner) void check(owner.signal);
       return;
     }
-    if (f.type === "role-ack") {
-      if (phase === "release" && f.mode === "observe") {
-        phase = "observe";
-        promote();
-      } else if (phase === "request" && f.mode === "interact" && grid) {
-        phase = "attach";
-        if (!send({ type: "attach", pane_id, ...grid, keep_size: true, flow_control: "ack" })) lose();
-      } else if (phase !== "release") lose("Terminal is read-only");
-      return;
-    }
+    if (f.type === "role-ack") return lose("Terminal is read-only");
     if (!("pane_id" in f) || f.pane_id !== pane_id) return;
     if (f.type === "pane-geometry") {
       grid = { cols: f.cols, rows: f.rows };
       sentResize = undefined;
-      fixed = Boolean(f.fixed);
+      fixed = mirror || Boolean(f.fixed);
       if (fixed) {
         pendingResize = undefined;
         resized = false;
@@ -200,14 +207,9 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     }
     if (f.type === "input-ready" || f.type === "output-recovering") {
       if (f.type !== "input-ready" || (f.ready !== undefined && f.ready !== true)) {
-        observed = false;
         return lose();
       }
-      if (phase === "observe") {
-        disconnected = false;
-        observed = true;
-        promote();
-      } else if (phase === "attach" && owner) {
+      if (phase === "attach" && owner) {
         phase = "check";
         grant();
       }
@@ -306,5 +308,5 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
       resolve(ok && !signal.aborted && safe());
     }));
   }
-  return { frame, closed, begin, lose, end() { seated = false; lose(""); }, key, wheel, resize, insert, inputId: () => id };
+  return { bind(request: typeof select) { select = request; }, granted, frame, closed, begin, lose, end() { seated = false; lose(""); }, key, wheel, resize, insert, inputId: () => id };
 }

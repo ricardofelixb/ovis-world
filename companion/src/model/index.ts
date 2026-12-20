@@ -43,6 +43,7 @@ export interface MachineRoster {
   state: MachineState;
   rows: readonly RosterRow[];
   drive?: boolean;
+  terminalMirror?: boolean;
   observeAck?: boolean;
   speechReachable?: boolean;
   voiceConfigured?: boolean;
@@ -90,6 +91,7 @@ export interface MachineRecord {
   name: string;
   state: MachineState;
   drive: boolean;
+  terminalMirror?: boolean;
   freshness: "live" | "stale";
   attention: KnownStatus;
   workspaces: Record<string, KnownStatus>;
@@ -341,6 +343,7 @@ function replaceRoster(model: WorldModel, machine: MachineRoster, at: number) {
   const online = state === "connected";
   model.machines[id] = {
     id, name, state, drive: online && !!machine.drive, freshness: online ? "live" : "stale",
+    ...(machine.terminalMirror && { terminalMirror: true }),
     attention: "unknown", workspaces: {},
   };
   const next = online ? machine.rows.map(row => agentOf(machine, row, model.agents)) : [];

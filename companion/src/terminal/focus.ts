@@ -1,6 +1,7 @@
 import type { Send } from "../ipc/server";
 import type { AgentRecord, WorldModel } from "../model";
 import { observePane } from "../ovis/observe";
+import { terminalPool } from "../ovis/pool";
 import { interaction } from "../ovis/interaction";
 import type { TerminalAction, TerminalInput } from "./input";
 import { TerminalScreen } from "./screen";
@@ -9,6 +10,7 @@ import { localTheme } from "./theme";
 export function focusedTerminal(config: Parameters<typeof observePane>[0], send: Send, blocked: () => boolean,
   binary?: (packet: Buffer) => void) {
   const theme = localTheme();
+  const pool = terminalPool(config);
   let key: string | null = null;
   let current: AgentRecord | undefined;
   let stop: (() => void) | undefined;
@@ -20,9 +22,16 @@ export function focusedTerminal(config: Parameters<typeof observePane>[0], send:
     send({ type: "terminal.state", agent_key, input_id, ready: !!input_id, message });
 
   const input: typeof update & TerminalInput & {
+    dispose(): void;
     focusedAgent(agent_key: string): AgentRecord | undefined;
     action(msg: TerminalAction): void;
   } = Object.assign(update, {
+    dispose() {
+      key = null;
+      stop?.();
+      stop = screen = peer = current = undefined;
+      pool.dispose();
+    },
     focusedAgent: (agent_key: string) => agent_key === key ? current : undefined,
     inputId: (agent_key: string) => agent_key === key ? peer?.inputId() : undefined,
     insert: async (agent_key: string, input_id: string, text: string, owner: AbortSignal) =>
@@ -50,18 +59,21 @@ export function focusedTerminal(config: Parameters<typeof observePane>[0], send:
       next = Object.values(world.agents).find(a => a.freshness === "live" && a.machineId === previous.machineId &&
         a.paneId === previous.paneId && a.terminalId === previous.terminalId);
     }
-    if (next?.freshness !== "live" || world.needsSnapshot) next = undefined;
+    const connected = Object.values(world.machines).filter(m => m.state === "connected" && m.freshness === "live");
+    if (next?.freshness !== "live" || world.needsSnapshot || !connected.some(m => m.id === next?.machineId)) next = undefined;
     key = focus;
     current = next;
     drive = !!(next?.agentKind && next.terminalId && world.machines[next.machineId]?.drive);
     if (previous && next && next.key === previous.key &&
         next.paneId === previous.paneId && next.agentKind === previous.agentKind &&
         next.terminalId === previous.terminalId && next.target?.binding === previous.target?.binding) {
+      pool.sync(connected.map(m => m.id));
       if (!drive) peer?.lose();
       return;
     }
     stop?.();
     stop = screen = peer = undefined;
+    pool.sync(connected.map(m => m.id));
     if (!next) return;
     if (previous) send({ type: "desk.terminal.status", agent_key: focus, message: "Session changed", next_agent_key: next.key });
     key = next.key;
@@ -70,8 +82,8 @@ export function focusedTerminal(config: Parameters<typeof observePane>[0], send:
       // Explicit defocus already revoked the game grant. A late denial from
       // teardown would instead cancel a fresh resume on the same pane.
       if (key === next.key) state(next.key, id, message);
-    });
-    stop = observePane(config, next, screen, peer);
+    }, world.machines[next.machineId]?.terminalMirror);
+    stop = observePane(config, next, screen, peer, pool);
   }
   return input;
 }

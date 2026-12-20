@@ -4,29 +4,33 @@ import type { ClientMessage, ServerMessage } from "../../src/ovis/protocol";
 export type Trace = { socket: string; frame: ClientMessage | ServerMessage };
 
 export function checkFrames(events: Trace[], direct: boolean) {
-  type Grant = { requested?: string; ack?: string; pane?: string; attached?: boolean; ready?: boolean };
+  // Role replies carry no request id, so a warm socket answers them in order.
+  type Grant = { requested: string[]; ack?: string; pane?: string; attached?: boolean; ready?: boolean };
   const sockets = new Map<string, Grant>();
   const writes: ClientMessage[] = [];
   let attaches = 0;
   for (const { socket, frame } of events) {
-    const grant: Grant = sockets.get(socket) ?? {};
+    const grant: Grant = sockets.get(socket) ?? { requested: [] };
     sockets.set(socket, grant);
     switch (frame.type) {
       case "role":
-        assert(frame.mode === "observe" || (direct && grant.pane === "p1"));
-        grant.requested = frame.mode;
+        assert(frame.mode === "observe" || direct);
+        grant.requested.push(frame.mode);
         delete grant.ack;
         grant.attached = grant.ready = false;
         break;
-      case "role-ack":
-        assert.equal(grant.requested, frame.mode);
-        grant.ack = frame.mode;
+      case "role-ack": {
+        const expected = grant.requested.shift();
+        assert(expected === frame.mode || (expected && frame.mode === "observe"));
+        if (!grant.requested.length) grant.ack = frame.mode;
         break;
+      }
       case "attach":
         assert.equal(frame.flow_control, "ack");
-        if (grant.ack === "interact") {
-          assert(direct && frame.keep_size === true && frame.pane_id === grant.pane);
-        } else assert.equal(grant.ack, "observe");
+        assert.equal(frame.compress, "zstd");
+        assert(!grant.requested.length && !grant.attached);
+        if (grant.ack === "interact") assert(direct && frame.pane_id === "p1");
+        else assert.equal(grant.ack, "observe");
         grant.pane = frame.pane_id;
         grant.attached = true;
         grant.ready = false;
@@ -37,6 +41,7 @@ export function checkFrames(events: Trace[], direct: boolean) {
         break;
       case "output-recovering": case "detach":
         grant.ready = false;
+        if (frame.type === "detach") grant.attached = false;
         delete grant.pane;
         break;
       case "pane-moved":

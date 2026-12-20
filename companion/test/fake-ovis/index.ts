@@ -17,6 +17,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
   conversation?: () => unknown; speak?: (request: Request) => Response | Promise<Response>;
   speech?: boolean;
   requireToken?: boolean; finishes?: unknown[]; manualRole?: boolean; manualReady?: boolean; manualReceipt?: boolean;
+  replay?: ConstructorParameters<typeof Terminal>[4];
   silentAttach?: boolean; geometry?: { cols: number; rows: number; fixed?: boolean };
   trace?: (socket: string, frame: ClientMessage | ServerMessage) => void;
   transcript?: string; offline?: () => boolean;
@@ -67,7 +68,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
     for (const ws of sockets) {
       if (frame.type === "prompt-changed" && !ws.data.watches.has(`prompt-watch:${frame.pane_id}`)) continue;
       if ((frame.type === "conversation-changed" || frame.type === "conversation-delta") && !ws.data.watches.has(`conversation-watch:${frame.pane_id}`)) continue;
-      if (frame.type === "pty-data") ws.data.terminal?.output(frame.pane_id, frame.data, frame.replay, frame.paint);
+      if (frame.type === "pty-data" && !frame.flow && frame.zstd === undefined) ws.data.terminal?.output(frame.pane_id, frame.data, frame.replay, frame.paint);
       else send(ws, frame);
     }
   }
@@ -222,7 +223,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
           if (frame.type === "input-ready" && options.manualReady) return;
           if ((frame.type === "input-result" || frame.type === "insert-result") && options.manualReceipt) return;
           send(ws, frame);
-        }, () => ws.close(4008, "slow consumer"), options.silentAttach, options.geometry);
+        }, () => ws.close(4008, "slow consumer"), options.silentAttach, options.geometry, options.replay);
         sockets.add(ws);
         const snap = options.machines ? machines().machines.find(m => m.id === (ws.data.machineId ?? "local"))?.snapshot ?? roster : roster;
         send(ws, { type: "features", features, connection: ws.data.id });
