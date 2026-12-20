@@ -6,6 +6,7 @@ const Card = preload("res://core/settings/graphics_card.gd")
 const SessionState = preload("res://core/session.gd")
 const Overview = preload("res://core/interaction/office_overview.gd")
 const Peer = preload("res://tests/interaction/speech-interrupt.gd").Peer
+const Atmosphere = preload("res://worlds/meridian/atmosphere.gd")
 const LEAKS := ["terminal.key", "terminal.wheel", "terminal.scroll"]
 
 var root: Window
@@ -145,6 +146,25 @@ func test_cutaway_restores_the_shell_lights_and_original_environment() -> void:
 	for mesh: String in shell:
 		check(_ceiling(mesh).visible, "restore " + mesh)
 	check(loader.binder.range_eye == null and loader.user.get_child(0) == root.get_camera_3d(), "walk eye restored")
+	_teardown()
+
+
+func test_daylight_cutaway_keeps_warm_pools_and_restores_live_weather() -> void:
+	_office()
+	var sky := loader.world.get_node("Atmosphere") as Atmosphere
+	var light := loader.world.get_node("Lighting/Library") as Light3D
+	sky.capture(13, &"clear", true)
+	var noon := sky._sun.light_energy
+	check(not light.visible and noon > 0, "sun replaces house lights by day")
+	root.push_input(_chord())
+	check(light.visible and light.light_energy > 0 and sky._sun.light_energy < noon,
+		"warm pools remain visible without direct sun bleaching out desks")
+	sky.capture(14, &"rain", true)
+	root.push_input(_key(KEY_ESCAPE))
+	var restored := sky._sun.light_energy
+	sky.capture(14, &"rain", true)
+	check(not light.visible and is_equal_approx(restored, sky._sun.light_energy) and restored < noon,
+		"return to current weather, not a snapshot of noon")
 	_teardown()
 
 
@@ -308,6 +328,30 @@ func test_clicking_a_desk_closes_overview_and_jumps_there() -> void:
 	controls.advance(0.1)
 	check(not controls.overview.visible and controls.walk.eye.current, "handoff under travel fade")
 	check(_ceiling("Coffers").visible, "ceiling back after jumping")
+	_teardown()
+
+
+func test_vacant_desk_dive_and_picker_exclusion() -> void:
+	_office()
+	var floors := _chord()
+	floors.keycode = KEY_F
+	root.push_input(floors)
+	root.push_input(_chord())
+	check(controls.picker.visible and not controls.overview.visible, "picker owns the overview shortcut")
+	controls.picker.close()
+	root.push_input(_chord())
+	root.push_input(floors)
+	check(controls.overview.visible and not controls.picker.visible, "overview owns the picker shortcut")
+	var number: int = controls._vacancies.keys()[0]
+	session.reduced_motion = false
+	root.push_input(_click(_desk_point(number)))
+	check(controls._fade.visible and controls._goal == controls._vacancies[number], "dive to hireable desk")
+	controls.advance(0.09)
+	root.push_input(_chord())
+	check(not controls._fade.visible and not controls._goal, "cancel releases the pending visit")
+	controls.advance(0.5)
+	check(not controls.overview.visible and controls.walk.eye.current and not controls._goal and not controls.hire.visible,
+		"shortcut cancels a dive before travel commits")
 	_teardown()
 
 
