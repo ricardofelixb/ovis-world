@@ -38,6 +38,7 @@ Ovis World ships for Linux, macOS and Windows. Put OS-specific code in `game/pla
 ## Pull requests
 
 - Keep each pull request to one change, and branch from `main`.
+- PR titles must follow Conventional Commits, such as `feat(terminal): add search` or `fix: restore focus`, because squash merges drive the changelog.
 - Add a test when you fix a bug or change a sensitive flow such as terminal input, hiring or dismissing.
 - Attach before and after screenshots for anything you can see in the game.
 - Run the checks above and say in the pull request which ones you ran.
