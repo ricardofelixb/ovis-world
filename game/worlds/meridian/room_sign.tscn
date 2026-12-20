@@ -5,32 +5,52 @@
 
 [sub_resource type="BoxMesh" id="frame"]
 material = ExtResource("brass")
-size = Vector3(2.49, 0.5, 0.066)
+size = Vector3(2.56, 0.5, 0.066)
+
+[sub_resource type="StandardMaterial3D" id="opal"]
+resource_name = "halo"
+albedo_color = Color(0.96, 0.78, 0.52, 1)
+roughness = 0.6
+emission_enabled = true
+emission = Color(1, 0.61, 0.28, 1)
+emission_energy_multiplier = 4.2
+
+[sub_resource type="BoxMesh" id="diffuser"]
+material = SubResource("opal")
+size = Vector3(2.512, 0.458, 0.01)
 
 [sub_resource type="BoxMesh" id="plaque"]
 material = ExtResource("felt")
-size = Vector3(2.454, 0.465, 0.081)
+size = Vector3(2.49, 0.43, 0.082)
 
 [sub_resource type="CylinderMesh" id="hanger"]
 material = ExtResource("brass")
 top_radius = 0.018
 bottom_radius = 0.018
-height = 0.3
+height = 0.07
 
 [node name="Sign" type="Label3D"]
 text = "Vacant"
-modulate = Color(1, 0.882, 0.68, 1)
-font_size = 112
+modulate = Color(1, 0.94, 0.81, 1)
+font_size = 128
 pixel_size = 0.00205
 outline_size = 0
 
-[node name="Hanger" type="MeshInstance3D" parent="."]
-position = Vector3(0, 0.38, -0.046)
+[node name="LeftHanger" type="MeshInstance3D" parent="."]
+position = Vector3(-0.96, 0.27, -0.046)
+mesh = SubResource("hanger")
+
+[node name="RightHanger" type="MeshInstance3D" parent="."]
+position = Vector3(0.96, 0.27, -0.046)
 mesh = SubResource("hanger")
 
 [node name="Rim" type="MeshInstance3D" parent="."]
 position = Vector3(0, 0, -0.046)
 mesh = SubResource("frame")
+
+[node name="Backlight" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -0.014)
+mesh = SubResource("diffuser")
 
 [node name="Plaque" type="MeshInstance3D" parent="."]
 position = Vector3(0, 0, -0.046)
