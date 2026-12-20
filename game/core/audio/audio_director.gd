@@ -120,7 +120,7 @@ func _process(delta: float) -> void:
 		_train_in = randf_range(540, 840)
 
 
-func bind_events(session: SessionState, board: Node3D, caption: Callable, updates: Updates) -> void:
+func bind_events(session: SessionState, board: Node3D, caption: Callable, updates: Updates, finish_announced := Signal()) -> void:
 	_session = session
 	_caption = caption
 	_pool("lift_chime", &"Cues", Vector3(0, 1.7, 5.48), 0)
@@ -130,7 +130,10 @@ func bind_events(session: SessionState, board: Node3D, caption: Callable, update
 	for i in range(1, 5):
 		_pool("key_%d" % i, &"Foley", _desk, -21)
 	_updates = updates
-	updates.updated.connect(_updated)
+	# Without a HUD, retain the immediate desk-only cues.
+	updates.updated.connect(_updated.bind(finish_announced.is_null()))
+	if not finish_announced.is_null():
+		finish_announced.connect(_announce.bind(Updates.FINISHED))
 	updates.cleared.connect(_clear)
 	board.connect("flipped", func() -> void: _flips += 1)
 	session.link.received.connect(_received)
@@ -196,7 +199,7 @@ func _received(frame: Dictionary) -> void:
 		_terminal(frame)
 
 
-func _updated(previous: Dictionary, alerts: Dictionary) -> void:
+func _updated(previous: Dictionary, alerts: Dictionary, immediate_finishes: bool) -> void:
 	# Flips are anonymous. Helper rows, reordering and summaries add no voices.
 	var agents := _session.mirror.agents
 	for key: String in previous:
@@ -209,9 +212,9 @@ func _updated(previous: Dictionary, alerts: Dictionary) -> void:
 			_play("split_flap", "[board] updated")
 	_flips = 0
 	for key: String in alerts:
-		var agent: Dictionary = agents[key]
 		var kind: String = alerts[key]
-		_announce(key, agent, kind)
+		if immediate_finishes or kind != Updates.FINISHED:
+			_announce(key, kind)
 
 
 static func _lead_changed(before: Dictionary, current: Dictionary) -> bool:
@@ -232,7 +235,8 @@ func _terminal(frame: Dictionary) -> void:
 		_play("key_%d" % randi_range(1, 4), "", key)
 
 
-func _announce(key: String, agent: Dictionary, kind: String) -> void:
+func _announce(key: String, kind: String) -> void:
+	var agent: Dictionary = _session.mirror.agents[key]
 	var who := Board.agent_label(agent)
 	if kind == Updates.FINISHED:
 		_play("completion_chirp", "[chirp] %s finished" % who, key)

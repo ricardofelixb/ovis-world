@@ -229,13 +229,13 @@ func test_migrated_surfaces_have_zero_corner_radii() -> void:
 	updates.setup(session)
 	session.link.state = SessionState.Link.State.READY
 	session.link.host_state = "connected"
-	session.mirror.apply({"type":"world.snapshot", "rev":1,
+	session.link.receive({"v":1, "type":"world.snapshot", "rev":1,
 		"agents":{"a":{"key":"a", "attention":"working", "freshness":"live", "paneName":"Atlas", "machineId":"m1"}},
 		"machines":{"m1":{"id":"m1", "name":"Studio", "state":"connected", "freshness":"live", "drive":true}}})
 	var notice := LeadNotice.new()
 	screen.add_child(notice)
 	notice.setup(session, updates, binder)
-	session.mirror.apply({"type":"world.patch", "baseRev":1, "rev":2,
+	session.link.receive({"v":1, "type":"world.patch", "baseRev":1, "rev":2,
 		"ops":[{"op":"put", "collection":"agents", "key":"a",
 			"value":{"key":"a", "attention":"done", "freshness":"live", "paneName":"Atlas", "machineId":"m1"}}]})
 	_check_control_tree_sharp(notice, "lead_notice_toast")

@@ -105,6 +105,7 @@ var _priority_preview := ""
 var _asks := 0
 var _next_preview := 0
 var _next_preview_batch := 0
+var _preview_clock := 0
 
 
 func mount(session: SessionState, room: Node3D, path := "user://seating.json") -> void:
@@ -465,7 +466,7 @@ func _check_preview(key: String, lead: Dictionary, seated: bool) -> void:
 		_previews[key] = preview
 	var finish: Dictionary = lead.finish if lead.get("finish") is Dictionary else {}
 	var plan: Dictionary = lead.plan if lead.get("plan") is Dictionary else {}
-	var turn := [lead.get("previewRevision"), finish.get("epoch"), finish.get("pane"), finish.get("id"),
+	var turn := [lead.get("previewRevision"), finish.duplicate(),
 		lead.get("attention"), lead.get("changedAt"), lead.get("pendingPrompt"), lead.get("snippet"),
 		plan.get("current"), plan.get("done"), plan.get("total"), lead.get("contextPercent"), lead.get("backgroundTasks")]
 	if preview.turn != turn:
@@ -474,8 +475,7 @@ func _check_preview(key: String, lead: Dictionary, seated: bool) -> void:
 		preview.finish = []
 		if lead.get("attention") == "done":
 			# A replacement or re-admitted occupant must not inherit a queued toast.
-			preview.finish = [preview.get_instance_id(), finish.get("epoch"), finish.get("pane"),
-				finish.get("id"), lead.get("changedAt") if finish.is_empty() else null]
+			preview.finish = [preview.get_instance_id(), finish.duplicate(), lead.get("changedAt") if finish.is_empty() else null]
 		preview.ask = ""
 		preview.action = ""
 		_queued[key] = true
@@ -485,14 +485,25 @@ func finish_token(key: String) -> Array:
 	return _previews[key].finish if _previews.has(key) else []
 
 
-# Only promote an existing queue entry. The other slot always serves FIFO.
-func track_finish(key := "", token: Array = []) -> String:
-	_priority_preview = ""
+func finish_reply(key: String, token: Array) -> String:
 	if token.is_empty() or token != finish_token(key):
 		return ""
-	_priority_preview = key
 	var preview := _previews[key]
 	return preview.reply if preview.final else ""
+
+
+# The finish edge already queued a fresh read. Allow one batch delay plus the
+# companion's 1.8 s timeout and scheduling slack, never the desk's retry timer.
+func prioritize_finish(key := "", token: Array = []) -> float:
+	_priority_preview = ""
+	if token.is_empty() or token != finish_token(key) or key == _session.focused_agent_key:
+		return 0.0
+	if _previews[key].ask:
+		return 2.25
+	if not _queued.has(key):
+		return 0.0
+	_priority_preview = key
+	return 2.25 + clampi(_next_preview_batch - _preview_clock, 0, PREVIEW_EVERY) / 1000.0
 
 
 func _paint_preview(station: Station) -> void:
@@ -505,6 +516,7 @@ func _paint_preview(station: Station) -> void:
 
 # Expire only pending reads and actions. An unanswered read gets one retry at the tail.
 func _poll_previews(now: int) -> void:
+	_preview_clock = now
 	if not _live_link() or stale:
 		return
 	for key: String in _previews:
