@@ -14,6 +14,8 @@ const MUG := ^"mug"
 const SEAT_MASCOT := ^"seat_mascot"
 const SEAT_GUEST := ^"seat_guest"
 const FOCUS_CAMERA := ^"focus_camera"
+## Ultra draws each Folio LOD this much farther; 0.0 (unbounded) stays 0.0.
+const ULTRA_LOD_SCALE := 2.5
 
 @onready var monitor_surface := get_node(MONITOR_SURFACE) as MeshInstance3D
 @onready var _card := $Terminal as SubViewport
@@ -21,7 +23,9 @@ const FOCUS_CAMERA := ^"focus_camera"
 @onready var _probe := $GlassProbe as ReflectionProbe
 var _session: SessionState
 var _low := false
+var _ultra := false
 var _close := false
+var _lod_ranges: Dictionary[MeshInstance3D, Vector2] = {}
 
 
 static func mount(room: Node3D) -> Node3D:
@@ -57,16 +61,12 @@ func _ready() -> void:
 		($nameplate/Inscription as Label3D).text = "F O L I O    /    " + address
 	var glass := monitor_surface.material_override as StandardMaterial3D
 	glass.emission_texture = _card.get_texture()
+	# Idle text stays legible at oblique angles; the viewport sets the level (16x on Ultra).
+	glass.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	monitor_surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	_bulb.shadow_caster_mask = 3
 	_bulb.distance_fade_enabled = true
 	_bulb.distance_fade_length = 4.0
-	_session = get_node_or_null("/root/Session") as SessionState
-	if _session:
-		_session.graphics.applied.connect(_apply_graphics)
-		_apply_graphics(_session.graphics.preset)
-	else:
-		_bulb.distance_fade_begin = 12.0
 	# Each moving part is authored with its origin on the matching socket.
 	var sockets := {"SM_Shade": LAMP, "SM_Pennant": FLAG, "SM_Mug": MUG}
 	var lod_pieces: Dictionary[String, Array] = {}
@@ -74,6 +74,8 @@ func _ready() -> void:
 		var name_str := String(part.name)
 		var piece := name_str.get_slice("_LOD", 0)
 		if part is MeshInstance3D:
+			var lod := part as MeshInstance3D
+			_lod_ranges[lod] = Vector2(lod.visibility_range_begin, lod.visibility_range_end)
 			if room_gi:
 				(part as MeshInstance3D).gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
 			if not lod_pieces.has(piece):
@@ -103,13 +105,27 @@ func _ready() -> void:
 			caster = first
 		for item: MeshInstance3D in group:
 			item.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if item == caster else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_session = get_node_or_null("/root/Session") as SessionState
+	if _session:
+		_session.graphics.applied.connect(_apply_graphics)
+		_apply_graphics(_session.graphics.preset)
+	else:
+		_bulb.distance_fade_begin = 12.0
 
 
 func _apply_graphics(preset: String) -> void:
 	_low = preset == "low"
-	_bulb.distance_fade_begin = 8.0 if _low else 12.0
+	_ultra = preset == "ultra"
+	_bulb.distance_fade_begin = 8.0 if _low else 22.0 if _ultra else 12.0
 	_probe.visible = _close and not _low
 	_bulb.shadow_enabled = _close and not _low
+	# Scaling every authored bound by one factor keeps adjacent LODs seamless.
+	var lod_scale := ULTRA_LOD_SCALE if _ultra else 1.0
+	for lod: MeshInstance3D in _lod_ranges:
+		var authored := _lod_ranges[lod]
+		lod.visibility_range_begin = authored.x * lod_scale
+		lod.visibility_range_end = authored.y * lod_scale
+	_resize_card()
 
 
 func _exit_tree() -> void:
@@ -128,5 +144,14 @@ func _process(_delta: float) -> void:
 	_close = close
 	_probe.visible = close and not _low
 	_bulb.shadow_enabled = close and not _low
-	_card.size = _card.size_2d_override if close else _card.size_2d_override / 4
+	_resize_card()
+
+
+# Ultra keeps every idle card at reading resolution. It renders once per
+# change, so the only cost is texture memory.
+func _resize_card() -> void:
+	var size := _card.size_2d_override if _close or _ultra else _card.size_2d_override / 4
+	if _card.size == size:
+		return
+	_card.size = size
 	_card.render_target_update_mode = SubViewport.UPDATE_ONCE
