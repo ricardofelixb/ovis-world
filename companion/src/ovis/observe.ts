@@ -45,7 +45,7 @@ export function observePane(config: HttpTransportOptions, target: { machineId: s
     detach();
     if (peer) link.release();
     else pool.dispose();
-    screen.clear(message);
+    if (!peer || message) screen.clear(message);
   }
   function select(interact: boolean) {
     if (stopped) return;
