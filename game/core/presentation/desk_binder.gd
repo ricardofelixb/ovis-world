@@ -15,7 +15,7 @@ const HERO = preload("res://worlds/meridian/desk/hero_desk.tscn")
 const ROOM_COUNT := Seating.DESKS / Seating.ROOM
 ## Read the latest update for at most this many visible lead desks this close.
 const PREVIEW_DESKS := 2
-const PREVIEW_RANGE := 5.0
+const PREVIEW_RANGE := 10.0
 const PREVIEW_EVERY := 3000
 ## Only pending reads and tool activity expire. The reply belongs to the conversation.
 const PREVIEW_TTL := 12000
