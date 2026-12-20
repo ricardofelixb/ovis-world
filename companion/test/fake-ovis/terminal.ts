@@ -1,5 +1,23 @@
 import type { ClientMessage, ServerMessage } from "../../src/ovis/protocol";
 
+import { constants, createZstdCompress } from "node:zlib";
+
+// Flush, don't end: the second block can reference the first block's history.
+export async function replayBlocks(parts: string[]) {
+  const encoder = createZstdCompress();
+  const chunks: Buffer[] = [];
+  encoder.on("data", chunk => chunks.push(chunk));
+  const blocks = [];
+  try {
+    for (const data of parts) {
+      encoder.write(data);
+      await new Promise<void>(resolve => encoder.flush(constants.ZSTD_e_flush, resolve));
+      blocks.push({ data, zstd: Buffer.concat(chunks.splice(0)).toString("base64") });
+    }
+    return blocks;
+  } finally { encoder.close(); }
+}
+
 // Models the Ovis host terminal output window hard byte limit (without adaptive pause timers).
 export class Terminal {
   private generation = 0;
@@ -10,7 +28,7 @@ export class Terminal {
   observe = false;
 
   constructor(private send: (frame: ServerMessage) => void, private close: () => void, private silentAttach = false,
-    geometry?: { cols: number; rows: number; fixed?: boolean }) {
+    geometry?: { cols: number; rows: number; fixed?: boolean }, private replay?: Awaited<ReturnType<typeof replayBlocks>>) {
     this.initial = { cols: geometry?.cols ?? 80, rows: geometry?.rows ?? 24 };
     this.fixed = Boolean(geometry?.fixed);
   }
@@ -22,12 +40,12 @@ export class Terminal {
       : { type: "pane-geometry", pane_id, cols: size.cols, rows: size.rows };
   }
 
-  output(pane_id: string, data: string, replay?: true, paint?: true) {
+  output(pane_id: string, data: string, replay?: true, paint?: true, zstd?: string) {
     const stream = this.streams.get(pane_id);
     if (!stream) return;
     stream.sent += Buffer.byteLength(data);
     if (stream.id && stream.sent - stream.acked > 1024 * 1024) return this.close();
-    this.send({ type: "pty-data", pane_id, data,
+    this.send({ type: "pty-data", pane_id, data: zstd ? "" : data, ...(zstd && { zstd }),
       ...(replay ? { replay: true as const } : {}),
       ...(paint ? { paint: true as const } : {}),
       ...(stream.id && { flow: { stream_id: stream.id, offset: stream.sent } }) });
@@ -46,15 +64,13 @@ export class Terminal {
         break;
       case "attach": {
         const pane_id = frame.pane_id;
-        if (this.streams.has(pane_id)) {
-          this.send(this.geometryFrame(pane_id));
-          this.send({ type: "input-ready", pane_id });
-          break;
-        }
+        if (!this.observe && !this.fixed && !frame.keep_size) this.sizes.set(pane_id, { cols: frame.cols, rows: frame.rows });
         const id = frame.flow_control === "ack" ? String(++this.generation) : "";
         this.streams.set(pane_id, { id, sent: 0, acked: 0 });
         this.send(this.geometryFrame(pane_id));
-        if (!this.silentAttach) this.output(pane_id, "Observatory ready\r\n");
+        if (this.replay) {
+          for (const { data, zstd } of this.replay) this.output(pane_id, data, true, true, frame.compress && id ? zstd : undefined);
+        } else if (!this.silentAttach) this.output(pane_id, "Observatory ready\r\n");
         this.send({ type: "input-ready", pane_id });
         break;
       }

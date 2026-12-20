@@ -57,8 +57,57 @@ async function setup({ confirmed = true, manual, runtime = "hc", manualReceipt, 
   const roles = () => host.log.frames.filter(f => f.type === "role").map(f => f.mode);
   terminal(world, agent_key);
   return { ...host, states, enters, pictures, grids, terminal, world, agent_key, begin, end, key, wheel, resize, insert, writes, roles, id,
-    async [Symbol.asyncDispose]() { terminal(world, null); await host.close(); } };
+    async [Symbol.asyncDispose]() { terminal(emptyWorld(), null); await host.close(); } };
 }
+
+test("warm passive focus switches panes, drops old streams and disposes on disconnect", async () => {
+  await using h = await setup();
+  const a = h.world.agents[h.agent_key]!;
+  const b = { ...a, key: "b", paneId: "p2", terminalId: "term-p2" };
+  const world = { ...h.world, agents: { ...h.world.agents, b } };
+  await until(() => h.grids.length === 1);
+  h.resize(111, 44);
+  h.terminal(world, null);
+  await until(() => h.log.frames.at(-1)?.type === "detach");
+  expect(h.connections()).toBe(1);
+  h.terminal(world, b.key);
+  await until(() => h.grids.length === 2);
+  h.terminal(world, a.key);
+  await until(() => h.grids.length === 3);
+  h.emit({ type: "pty-data", pane_id, data: "old", flow: { stream_id: "1", offset: 22 } });
+  h.emit({ type: "input-ready", pane_id: b.paneId });
+  await Bun.sleep(30);
+  expect(h.log.frames.filter(f => f.type === "pty-ack").map(f => f.stream_id)).toEqual(["1", "2", "3"]);
+  expect(h.roles().every(role => role === "observe")).toBeTrue();
+  expect(h.log.frames.some(f => ["resize", "take-over", "input"].includes(f.type))).toBeFalse();
+  expect(h.id()).toBeUndefined();
+  h.terminal(emptyWorld(), null);
+  await until(() => h.connections() === 0);
+  h.terminal(world, null);
+  await until(() => h.connections() === 1);
+  h.drop(1012);
+  await until(() => h.connections() === 0);
+  h.terminal.dispose();
+  await Bun.sleep(1100);
+  expect(h.connections()).toBe(0);
+});
+
+test("a failed drive check demotes without ever sizing or arming the pane", async () => {
+  const reply = Promise.withResolvers<Response>();
+  const fetchImpl = Object.assign((input: Parameters<typeof fetch>[0], init?: RequestInit) =>
+    String(input).endsWith("/api/health") ? reply.promise : fetch(input, init), { preconnect: fetch.preconnect });
+  await using h = await setup({ fetchImpl });
+  h.begin(); h.resize(115, 45);
+  await until(() => h.roles().includes("interact"));
+  await Bun.sleep(20);
+  expect(h.log.frames.some(f => f.type === "attach")).toBeFalse();
+  reply.resolve(Response.json({ auth: { authenticated: true, role: "observe" } }));
+  await until(() => h.roles().at(-1) === "observe" && h.grids.length === 1);
+  h.key("Enter");
+  expect(h.id()).toBeUndefined();
+  expect(h.log.frames.some(f => f.type === "resize" || (f.type === "attach" && f.cols === 115))).toBeFalse();
+  expect(h.writes()).toBeEmpty();
+});
 
 test("viewer theme swaps on a lead and reparented helper do not send host traffic or revoke input", async () => {
   using local = device();
@@ -84,17 +133,19 @@ test("viewer theme swaps on a lead and reparented helper do not send host traffi
   expect(h.roles()).toEqual(["observe", "interact"]);
 });
 
-test("one explicit begin promotes only after observe, role grant, keep-size attach and fresh readiness", async () => {
+async function approve(h: Awaited<ReturnType<typeof setup>>) {
+  await until(() => h.roles().length === 2);
+  h.emit({ type: "role-ack", mode: "observe" });
+  h.emit({ type: "input-ready", pane_id });
+  h.emit({ type: "role-ack", mode: "interact" });
+}
+
+test("one explicit begin needs a role grant, one direct attach and fresh readiness", async () => {
   await using h = await setup({ manual: true });
   h.begin(); h.begin(); h.key("Enter");
-  await until(() => h.roles().length === 1);
-  h.emit({ type: "role-ack", mode: "observe" });
+  await approve(h);
   await until(() => h.log.frames.some(f => f.type === "pty-ack"));
-  h.emit({ type: "input-ready", pane_id });
-  await until(() => h.roles().length === 2);
-  h.key("Enter");
-  h.emit({ type: "role-ack", mode: "interact" });
-  await until(() => h.log.frames.some(f => f.type === "attach" && f.keep_size === true));
+  expect(h.log.frames.filter(f => f.type === "attach")).toMatchObject([{ keep_size: true, compress: "zstd" }]);
   expect(h.id()).toBeUndefined();
   h.key("Enter");
   h.emit({ type: "input-ready", pane_id });
@@ -111,9 +162,9 @@ test("one explicit begin promotes only after observe, role grant, keep-size atta
   expect(h.enters[0]!.signal.aborted).toBeTrue();
   expect(h.id()).toBeUndefined();
   expect(h.states.at(-1)).toMatchObject({ ready: false, input_id: "" });
-  expect(h.log.frames.some(f => ["detach", "resize", "release-size", "take-over", "submit"].includes(f.type))).toBeFalse();
+  expect(h.log.frames.some(f => ["resize", "release-size", "take-over", "submit"].includes(f.type))).toBeFalse();
   h.terminal(h.world, null);
-  await until(() => h.log.frames.at(-1)?.type === "detach");
+  await until(() => h.log.frames.some(f => f.type === "detach"));
   expect(h.writes()).toHaveLength(4);
 });
 
@@ -124,7 +175,9 @@ test("helpers share the canonical interactive, insert, and resize path as leads"
   h.terminal(helperWorld, agent.key);
   h.begin();
   h.resize(160, 48);
-  await until(() => !!h.id() && h.log.frames.some(f => f.type === "resize" && f.cols === 160 && f.rows === 48));
+  await until(() => !!h.id());
+  expect(h.log.frames.filter(f => f.type === "attach")).toEqual([{ type: "attach", pane_id, cols: 160, rows: 48, flow_control: "ack", compress: "zstd" }]);
+  expect(h.log.frames.some(f => f.type === "resize")).toBeFalse();
   expect(await h.insert("check helper")).toBeTrue();
   h.key("Enter");
   await until(() => h.writes().length === 2);
@@ -252,7 +305,7 @@ test("a silent attach shows a notice, never accepts blind typing and recovers on
   await until(() => h.pictures.includes("desk.terminal.status"));
   expect(h.id()).toBeUndefined();
   h.key("Enter");
-  expect(h.roles()).toEqual(["observe"]);
+  expect(h.roles()).toEqual(["observe", "interact"]);
   h.emit({ type: "pty-data", pane_id, data: "late draw" });
   await until(() => h.pictures.includes("desk.terminal.grid") && !!h.id());
   expect(h.writes()).toBeEmpty();
@@ -273,11 +326,8 @@ test("a lost runtime may replace every agent with a shell, even without individu
 test("a refused role and an old readiness frame grant no authority", async () => {
   await using h = await setup({ manual: true });
   h.begin();
-  await until(() => h.roles().length === 1);
-  h.emit({ type: "role-ack", mode: "observe" });
-  await until(() => h.log.frames.some(f => f.type === "pty-ack"));
-  h.emit({ type: "input-ready", pane_id });
   await until(() => h.roles().length === 2);
+  h.emit({ type: "role-ack", mode: "observe" });
   h.emit({ type: "role-ack", mode: "observe" });
   h.emit({ type: "input-ready", pane_id });
   await until(() => !!h.states.length);
@@ -407,13 +457,8 @@ test("session-changed that switches the focused pane revokes authority and block
 test("end then begin while awaiting observe role-ack promotes cleanly once observe ack arrives", async () => {
   await using h = await setup({ manual: true });
   h.begin();
-  await until(() => h.roles().length === 1);
-  h.emit({ type: "role-ack", mode: "observe" });
+  await approve(h);
   await until(() => h.log.frames.some(f => f.type === "pty-ack"));
-  h.emit({ type: "input-ready", pane_id });
-  await until(() => h.roles().length === 2);
-  h.emit({ type: "role-ack", mode: "interact" });
-  await until(() => h.log.frames.some(f => f.type === "attach" && f.keep_size === true));
   h.emit({ type: "input-ready", pane_id });
   await until(() => !!h.id());
   const firstId = h.id()!;
@@ -425,7 +470,7 @@ test("end then begin while awaiting observe role-ack promotes cleanly once obser
   h.begin();
   await Bun.sleep(20);
   expect(h.states.slice(statesAfterEnd)).toBeEmpty();
-  expect(h.roles()).toEqual(["observe", "interact", "observe"]);
+  expect(h.id()).toBeUndefined();
 
   h.emit({ type: "role-ack", mode: "observe" });
   await until(() => h.roles().length === 4);
@@ -448,13 +493,8 @@ test("overlapped verify never grants before input-ready and re-verifies on mid-h
     { at_ms: 1, roster: [first, other] },
   ] });
   h.begin();
-  await until(() => h.roles().length === 1);
-  h.emit({ type: "role-ack", mode: "observe" });
+  await approve(h);
   await until(() => h.log.frames.some(f => f.type === "pty-ack"));
-  h.emit({ type: "input-ready", pane_id });
-  await until(() => h.roles().length === 2);
-  h.emit({ type: "role-ack", mode: "interact" });
-  await until(() => h.log.frames.some(f => f.type === "attach" && f.keep_size === true));
   const healthChecks = () => h.log.requests.filter(r => r.startsWith("GET /api/health")).length;
   await until(() => healthChecks() === 1);
   await Bun.sleep(20);
@@ -484,13 +524,8 @@ test("mid-handshake session-changed switching the pane blocks stale overlapped v
     { at_ms: 1, roster: [{ ...first, conversation: "replacement" }] },
   ] });
   h.begin();
-  await until(() => h.roles().length === 1);
-  h.emit({ type: "role-ack", mode: "observe" });
+  await approve(h);
   await until(() => h.log.frames.some(f => f.type === "pty-ack"));
-  h.emit({ type: "input-ready", pane_id });
-  await until(() => h.roles().length === 2);
-  h.emit({ type: "role-ack", mode: "interact" });
-  await until(() => h.log.frames.some(f => f.type === "attach" && f.keep_size === true));
   await until(() => h.log.requests.some(r => r.startsWith("GET /api/health")));
   await Bun.sleep(20);
   expect(h.id()).toBeUndefined();
@@ -516,17 +551,14 @@ test("begin verifies identity during the observe handshake so input-ready grants
   expect(h.log.frames.some(f => f.type === "pty-ack")).toBeFalse();
   await Bun.sleep(30);
 
-  h.emit({ type: "role-ack", mode: "observe" });
+  await approve(h);
   await until(() => h.log.frames.some(f => f.type === "pty-ack"));
-  h.emit({ type: "input-ready", pane_id });
-  await until(() => h.roles().length === 2);
-  h.emit({ type: "role-ack", mode: "interact" });
-  await until(() => h.log.frames.some(f => f.type === "attach" && f.keep_size === true));
+  expect(h.log.frames.filter(f => f.type === "attach")).toEqual([{ type: "attach", pane_id, cols: 132, rows: 42, flow_control: "ack", compress: "zstd" }]);
   expect(h.id()).toBeUndefined();
   expect(h.log.frames.some(f => f.type === "resize")).toBeFalse();
   h.emit({ type: "input-ready", pane_id });
   await until(() => !!h.id());
-  expect(h.log.frames.filter(f => f.type === "resize")).toEqual([{ type: "resize", pane_id, cols: 132, rows: 42 }]);
+  expect(h.log.frames.filter(f => f.type === "resize")).toBeEmpty();
   expect(healthChecks()).toBe(1);
 });
 
@@ -544,12 +576,7 @@ test("session-changed during the observe handshake discards the early verificati
   }, { preconnect: fetch.preconnect });
   const healthChecks = (h: { log: { requests: string[] } }) => h.log.requests.filter(r => r.startsWith("GET /api/health")).length;
   const handshake = async (h: Awaited<ReturnType<typeof setup>>) => {
-    h.emit({ type: "role-ack", mode: "observe" });
-    await until(() => h.log.frames.some(f => f.type === "pty-ack"));
-    h.emit({ type: "input-ready", pane_id });
-    await until(() => h.roles().length === 2);
-    h.emit({ type: "role-ack", mode: "interact" });
-    await until(() => h.log.frames.some(f => f.type === "attach" && f.keep_size === true));
+    await approve(h);
     h.emit({ type: "input-ready", pane_id });
   };
 
@@ -569,6 +596,9 @@ test("session-changed during the observe handshake discards the early verificati
     expect(h.id()).toBeUndefined();
     hold.resolve();
     hold = undefined;
+    await until(() => h.log.frames.some(f => f.type === "pty-ack"));
+    expect(h.id()).toBeUndefined();
+    h.emit({ type: "input-ready", pane_id });
     await until(() => !!h.id());
   }
 
@@ -582,12 +612,14 @@ test("session-changed during the observe handshake discards the early verificati
   h.advance(1);
   await until(() => h.states.length > 0);
   expect(h.states.at(-1)).toMatchObject({ ready: false, input_id: "", message: "Session changed" });
+  await until(() => h.roles().length === 3);
   h.emit({ type: "role-ack", mode: "observe" });
-  await until(() => h.log.frames.some(f => f.type === "pty-ack"));
+  h.emit({ type: "role-ack", mode: "interact" });
   h.emit({ type: "input-ready", pane_id });
   await Bun.sleep(25);
+  expect(h.log.frames.some(f => f.type === "attach")).toBeFalse();
   expect(h.id()).toBeUndefined();
-  expect(h.roles()).toEqual(["observe"]);
+  expect(h.roles()).toEqual(["observe", "interact", "observe"]);
 });
 
 test("terminal.wheel encodes mouse wheel when granted, falls back on normal screen, and blocks unauthorized writes", async () => {
@@ -648,14 +680,14 @@ test("terminal.resize applies pending handshake resize once ready, deduplicates,
   h.resize(110, 30);
   expect(h.log.frames.some(f => f.type === "resize")).toBeFalse();
 
-  // Handshake begins: initial attach uses keep_size: true; resize arriving during handshake queues latest size.
+  // Without a target the attach keeps size. Later requests queue until ready.
   h.begin();
-  h.resize(100, 32);
-  h.resize(132, 42);
   h.emit({ type: "input-ready", pane_id });
   await until(() => h.roles().length === 2);
   h.emit({ type: "role-ack", mode: "interact" });
   await until(() => h.log.frames.some(f => f.type === "attach" && f.keep_size === true));
+  h.resize(100, 32);
+  h.resize(132, 42);
   expect(h.log.frames.some(f => f.type === "resize")).toBeFalse();
   h.emit({ type: "input-ready", pane_id });
   await until(() => !!h.id() && h.log.frames.some(f => f.type === "resize"));
@@ -711,7 +743,7 @@ test("terminal.resize resizes helpers, ignores fixed panes and non-drivable mach
   h.resize(140, 45);
   await until(() => h.log.frames.some(f => f.type === "resize"));
   h.terminal(h.world, null);
-  await until(() => h.log.frames.at(-1)?.type === "detach");
+  await until(() => h.log.frames.some(f => f.type === "detach"));
   const releaseIdx = h.log.frames.findLastIndex(f => f.type === "release-size");
   const detachIdx = h.log.frames.findLastIndex(f => f.type === "detach");
   expect(releaseIdx).toBeGreaterThan(-1);
@@ -724,7 +756,7 @@ test("terminal.resize resizes helpers, ignores fixed panes and non-drivable mach
   h.terminal(helperWorld, agent.key);
   h.begin();
   h.resize(130, 40);
-  await until(() => h.log.frames.slice(framesBefore).some(f => f.type === "resize" && f.cols === 130 && f.rows === 40));
+  await until(() => h.log.frames.slice(framesBefore).some(f => f.type === "attach" && f.cols === 130 && f.rows === 40));
   h.end();
   await until(() => h.log.frames.slice(framesBefore).some(f => f.type === "release-size"));
 
