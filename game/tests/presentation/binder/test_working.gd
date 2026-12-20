@@ -101,19 +101,29 @@ func _check_focus(binder: Binder, session: SessionState, peer: Peer) -> void:
 	# Mount an initial grid first; spinner repaints and scroll overwrites stay dark,
 	# while genuinely appended output lights the focused desk then decays.
 	peer.receive({"v": 1, "type": "desk.terminal.grid", "agent_key": first.key, "seq": 1,
-		"rows": 2, "cols": 32, "runs": [[[0, "| Working on release build..."]], []]})
+		"rows": 3, "cols": 32, "runs": [[[0, "| Working on release build..."]], [], []]})
 	check(not first.cues._spill.visible and first.cues.intensity == 0, "initial grid stays quiet")
 	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 2,
 		"cols": 32, "rows": [{"index": 0, "runs": [[0, "/ Working on release build..."]]}]})
 	check(not first.cues._spill.visible and first.cues.intensity == 0, "spinner repaint does not trigger focused spill")
+	# Streamed token-by-token output across small frames accumulates and lights the desk.
 	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 3,
-		"cols": 32, "rows": [{"index": 1, "runs": [[0, "Compiling release build..."]]}]})
-	check(first.cues._spill.visible and first.cues.intensity > 0, "appended terminal output drives measured spill")
+		"cols": 32, "rows": [{"index": 1, "runs": [[0, "Here"]]}]})
+	binder._process(0.1)
+	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 4,
+		"cols": 32, "rows": [{"index": 1, "runs": [[0, "Here is"]]}]})
+	binder._process(0.1)
+	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 5,
+		"cols": 32, "rows": [{"index": 1, "runs": [[0, "Here is the"]]}]})
+	binder._process(0.1)
+	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 6,
+		"cols": 32, "rows": [{"index": 1, "runs": [[0, "Here is the result"]]}]})
+	check(first.cues._spill.visible and first.cues.intensity > 0, "streamed token-by-token output drives measured spill")
 	for _t in 10:
 		binder._process(0.1)
 	check(not first.cues._spill.visible and first.cues.intensity == 0, "live terminal spill decays when output stops")
-	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 4,
-		"cols": 32, "rows": [{"index": 0, "runs": [[0, "Compiling release build..."]]}, {"index": 1, "runs": [[0, "Done."]]}]})
+	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 7,
+		"cols": 32, "rows": [{"index": 0, "runs": [[0, "Here is the result"]]}, {"index": 1, "runs": [[0, "Done."]]}]})
 	check(not first.cues._spill.visible and first.cues.intensity == 0, "scrolling overwrite does not trigger focused spill")
 	session.terminal_view.receive({"type":"desk.terminal.status", "message":"Synthetic"})
 	binder.output(first.key, 32, Color.RED)

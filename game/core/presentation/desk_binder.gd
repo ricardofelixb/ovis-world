@@ -106,6 +106,8 @@ var _priority_preview := ""
 var _asks := 0
 const LIVE_SPILL_COLOR := Color("b8e0ea")
 const LIVE_SPILL_HOLD := 0.85
+const LIVE_SPILL_WINDOW := 0.6
+const LIVE_SPILL_MIN_GLYPHS := 6
 
 var _next_preview := 0
 var _next_preview_batch := 0
@@ -113,6 +115,8 @@ var _clock: Object
 var _spill_foley := PaneFoley.new()
 var _live_spill_key := ""
 var _live_spill_ttl := 0.0
+var _live_spill_glyphs := 0
+var _live_spill_window := 0.0
 var _preview_clock := 0
 
 
@@ -301,8 +305,7 @@ func _focus_changed(key: String) -> void:
 	if not is_inside_tree():
 		return
 	_spill_foley.clear()
-	_live_spill_key = ""
-	_live_spill_ttl = 0.0
+	_clear_live_spill()
 	_watch = identity(key)
 	_render()
 	if _watch.is_empty() or not _session.has_input_focus or _session.link.state != SessionState.Link.State.READY:
@@ -443,9 +446,8 @@ func _paint_labels(entry: Floor) -> void:
 func _render() -> void:
 	var agents := _session.mirror.agents
 	var selected := _session.focused_agent_key
-	if selected != _live_spill_key:
-		_live_spill_key = ""
-		_live_spill_ttl = 0.0
+	if not _live_spill_key.is_empty() and selected != _live_spill_key:
+		_clear_live_spill()
 	board.set_process_unhandled_input(selected.is_empty())
 	for i in stations.size():
 		var station := stations[i]
@@ -607,6 +609,13 @@ func _received(frame: Dictionary) -> void:
 		_terminal_spill(frame)
 
 
+func _clear_live_spill() -> void:
+	_live_spill_key = ""
+	_live_spill_ttl = 0.0
+	_live_spill_glyphs = 0
+	_live_spill_window = 0.0
+
+
 func _terminal_spill(frame: Dictionary) -> void:
 	var key := _session.focused_agent_key
 	if key.is_empty() or key != _session.desk_agent_key or frame.get("next_agent_key", frame.get("agent_key")) != key:
@@ -614,15 +623,19 @@ func _terminal_spill(frame: Dictionary) -> void:
 	var kind := str(frame.type)
 	if kind == "desk.terminal.status":
 		_spill_foley.clear()
-		if _live_spill_key == key:
-			_live_spill_key = ""
-			_live_spill_ttl = 0.0
+		var had_live := _live_spill_key == key
+		_clear_live_spill()
+		if had_live:
 			_apply_output(key, 0.0, Color.BLACK)
 		return
 	var added := _spill_foley.appended_glyphs(frame)
-	if added < PaneFoley.MIN_GLYPHS:
+	if added <= 0:
 		return
-	var bps := clampf(float(added) * 16.0, 96.0, 512.0)
+	_live_spill_glyphs = mini(64, _live_spill_glyphs + added)
+	_live_spill_window = LIVE_SPILL_WINDOW
+	if _live_spill_glyphs < LIVE_SPILL_MIN_GLYPHS:
+		return
+	var bps := clampf(float(_live_spill_glyphs) * 16.0, 96.0, 512.0)
 	_live_spill_key = key
 	_live_spill_ttl = LIVE_SPILL_HOLD
 	_apply_output(key, bps, LIVE_SPILL_COLOR)
@@ -651,14 +664,20 @@ func _process(delta: float) -> void:
 	var key := _session.focused_agent_key
 	if not key.is_empty() and not _in_range(key):
 		_session.depart()
-	elif _live_spill_ttl > 0.0:
-		_live_spill_ttl -= delta
-		if _live_spill_ttl <= 0.0:
-			var prev := _live_spill_key
-			_live_spill_key = ""
-			_live_spill_ttl = 0.0
-			if not prev.is_empty():
-				_apply_output(prev, 0.0, Color.BLACK)
+	else:
+		if _live_spill_window > 0.0:
+			_live_spill_window -= delta
+			if _live_spill_window <= 0.0:
+				_live_spill_window = 0.0
+				_live_spill_glyphs = 0
+		if _live_spill_ttl > 0.0:
+			_live_spill_ttl -= delta
+			if _live_spill_ttl <= 0.0:
+				var prev := _live_spill_key
+				_live_spill_key = ""
+				_live_spill_ttl = 0.0
+				if not prev.is_empty():
+					_apply_output(prev, 0.0, Color.BLACK)
 
 
 func _in_range(key: String) -> bool:
@@ -668,8 +687,7 @@ func _in_range(key: String) -> bool:
 
 
 func output(agent_key: String, bytes_per_second: float, spill_color: Color) -> void:
-	_live_spill_key = ""
-	_live_spill_ttl = 0.0
+	_clear_live_spill()
 	_apply_output(agent_key, bytes_per_second, spill_color)
 
 
