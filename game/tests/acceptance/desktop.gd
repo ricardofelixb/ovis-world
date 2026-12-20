@@ -49,8 +49,8 @@ func _run() -> void:
 	else:
 		if args[0] == "speech-drop":
 			# Losing focus hides the caption before the speaker finishes fading.
-			controls.caption.conversation.connect(func(active: bool) -> void:
-				if not active:
+			controls.caption.visibility_changed.connect(func() -> void:
+				if not controls.caption.visible:
 					_dropped_reply = weakref(controls.caption.speaker.get_stream_playback()))
 		await _exercise()
 	print("CLOSING")

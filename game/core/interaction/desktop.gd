@@ -135,10 +135,6 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	caption = ReplyCard.new()
 	walk.eye.add_child(caption)
 	caption.setup(_session, user)
-	caption.conversation.connect(func(active: bool) -> void:
-		terminal.suspend(active)
-		if is_instance_valid(_seat):
-			walk.conversation(_seat, active))
 	_card.visibility_changed.connect(func() -> void:
 		if _card.visible:
 			caption.pause(true)
@@ -187,7 +183,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	add_child(overview)
 	overview.visibility_changed.connect(func() -> void:
 		if not overview.visible:
-			terminal.suspend(caption != null and caption.visible)
+			terminal.suspend(false)
 		_menu_visibility_changed())
 	overview.cancelled.connect(_close_overview.bind(false))
 	overview.desk_chosen.connect(_overview_desk)
@@ -896,13 +892,8 @@ func _handle(event: InputEvent) -> bool:
 		if not event.is_echo():
 			_open_overview()
 		return true
-	if walk.seated and caption and caption.visible:
-		if caption.handle(event):
-			return true
-		if event is InputEventKey and (event as InputEventKey).keycode == KEY_F11 and event.is_pressed():
-			caption.interrupt()
-			if terminal.screen.visible:
-				return true
+	if walk.seated and caption and caption.visible and caption.handle(event):
+		return true
 	if walk.seated and back:
 		caption.interrupt(true)
 	if walk.seated and terminal.handle(event):

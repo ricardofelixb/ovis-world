@@ -96,7 +96,7 @@ func _draft() -> void:
 
 func _speaking() -> bool:
 	var card := controls.caption
-	return card.visible and card._framed and not card.speaker.queue.is_empty() and card.speaker.queue[0].cursor > 0
+	return card.visible and not card.speaker.queue.is_empty() and card.speaker.queue[0].cursor > 0
 
 
 func _exercise() -> void:

@@ -186,7 +186,7 @@ func _position_voice(actor: Node3D) -> void:
 
 
 func _mouth(pose: Vector2) -> void:
-	if not is_instance_valid(_seat) or not _seat.get_child_count():
+	if not is_inside_tree() or not is_instance_valid(_seat) or not _seat.is_inside_tree() or not _seat.get_child_count():
 		return
 	var actor := _seat.get_child(0) as Node3D
 	_position_voice(actor)

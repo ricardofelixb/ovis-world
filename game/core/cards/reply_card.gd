@@ -1,7 +1,5 @@
 extends "card_surface.gd"
 
-signal conversation(active: bool)
-
 const SessionState = preload("res://core/session.gd")
 var speaker := preload("res://core/voice/speaker.gd").new()
 var _session: SessionState
@@ -16,7 +14,6 @@ var _attention := ""
 var _paused := false
 var turn_paused := false
 static var _serial := 0
-var _framed := false
 var _shown := -1
 var _elapsed := 0.0
 
@@ -96,12 +93,6 @@ func _receive(frame: Dictionary) -> void:
 		show()
 
 
-func _frame(active: bool) -> void:
-	if _framed != active:
-		_framed = active
-		conversation.emit(active)
-
-
 func _clear_audio() -> void:
 	speaker.interrupt()
 	_can_interrupt = false
@@ -121,7 +112,6 @@ func _disarm(pause_turn := false) -> void:
 
 func _hide_sentence() -> void:
 	hide()
-	_frame(false)
 	notice.text = ""
 	title.text = ""
 	_shown = -1
@@ -189,6 +179,4 @@ func _process(delta: float) -> void:
 		dirty = true
 	if dirty:
 		_request_paint()
-	if not item.data.is_empty():
-		_frame(true)
 	super(delta)

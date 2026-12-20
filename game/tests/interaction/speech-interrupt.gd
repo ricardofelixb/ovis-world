@@ -140,8 +140,6 @@ func _run() -> void:
 		peer.received.emit(frame)
 		await process_frame
 		await process_frame
-		if session.reduced_motion:
-			assert(eye.transform != monitor)
 		for tick in 45:
 			controls.advance(1.0 / 60)
 		await create_timer(0.34).timeout
@@ -152,9 +150,9 @@ func _run() -> void:
 			assert(jaw.rotation.x > 0.1 and controls.caption.speaker.global_position.distance_to(jaw.global_position) < 0.01)
 		else:
 			assert(sheep.input.speaking_envelope > 0.1 and sheep.input.user_position.is_equal_approx(eye.global_position))
-		assert(eye.transform != monitor and controls.caption.visible)
-		assert(not controls.terminal.screen.visible, "fullscreen must not obscure a spoken reply")
+		assert(eye.transform.is_equal_approx(monitor) and controls.caption.visible)
 		if key == KEY_ESCAPE:
+			assert(controls.terminal.screen.visible, "speaking must not switch away from fullscreen")
 			await _shot("speaking")
 		capture.clear_buffer()
 		await create_timer(0.30).timeout
@@ -362,13 +360,13 @@ func _between_sentences(session: SessionState, receipt: String) -> void:
 	frame.final = true
 	peer.received.emit(frame)
 	await create_timer(0.08).timeout
-	assert(controls.caption.visible and not controls.terminal.screen.visible)
+	assert(controls.caption.visible and controls.terminal.screen.visible)
 	await create_timer(0.45).timeout
 	assert(controls.caption.speaker.queue.is_empty() and controls.caption.visible)
 	peer.frames.clear()
 	session.mirror.agents.a.attention = "working"
 	session.mirror.changed.emit()
-	assert(not controls.caption.visible and controls.terminal.screen.visible, "new work restores fullscreen between sentences")
+	assert(not controls.caption.visible and controls.terminal.screen.visible, "new work keeps fullscreen between sentences")
 	assert(not peer.frames.any(func(f: Dictionary) -> bool: return str(f.type).begins_with("speech.")))
 	session.mirror.agents.a.attention = "done"
 	session.mirror.changed.emit()
