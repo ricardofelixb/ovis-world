@@ -46,6 +46,41 @@ class Performance(unittest.TestCase):
             self.assertIn('Reading Room rain p99 exceeded 16.7 ms', rain.stderr)
             self.assert_p99_hint(rain)
 
+    def test_bench_tail_metrics_and_no_gate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            command = ['tools/godot.sh', '--headless', '--path', 'game', '--script',
+                       'res://tests/acceptance/bench_samples.gd', '--', tmp]
+            # 2000 frames: 1979 frames at 10 ms, 19 frames at 20 ms, 2 frames at 50 ms.
+            run = subprocess.run(
+                command + ['reading-rain', '10:1979,20:19,50:2', '2000', 'no-gate'],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertIn('Reading Room rain p99 exceeded 16.7 ms', run.stderr)
+            summary = json.loads((Path(tmp) / 'summary.json').read_text())
+            self.assertEqual(summary['frames'], 2000)
+            self.assertAlmostEqual(summary['p50_ms'], 10.0)
+            self.assertAlmostEqual(summary['p95_ms'], 10.0)
+            self.assertAlmostEqual(summary['p99_ms'], 20.0)
+            self.assertAlmostEqual(summary['p99_9_ms'], 20.0)
+            self.assertAlmostEqual(summary['max_ms'], 50.0)
+            self.assertAlmostEqual(summary['median_fps'], 100.0, places=3)
+            # Slowest 1% (20 frames): 18 * 20 ms + 2 * 50 ms = 460 ms -> avg 23 ms -> 43.478 FPS
+            self.assertAlmostEqual(summary['low_1_fps'], 1000.0 / 23.0, places=3)
+            # Slowest 0.1% (2 frames): 2 * 50 ms -> avg 50 ms -> 20.0 FPS
+            self.assertAlmostEqual(summary['low_0_1_fps'], 20.0, places=3)
+            with (Path(tmp) / 'frames.csv').open() as file:
+                rows = list(csv.DictReader(file))
+            self.assertEqual(len(rows), 2000)
+
+    def test_perf_cli_rejects_invalid_frames(self):
+        for bad in ('0', '-5', 'abc'):
+            run = subprocess.run(
+                ['tools/perf.sh', '--world', 'testbench', '--preset', 'high',
+                 '--res', '1920x1080', '--path', 'orbit', '--frames', bad],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(run.returncode, 2)
+
     def test_full_slice_paths(self):
         run = subprocess.run(['tools/perf.sh', '--world', 'meridian', '--preset', 'high',
                               '--res', '2560x1440', '--path', 'all'], check=True,
@@ -85,6 +120,25 @@ class Performance(unittest.TestCase):
         frames = sorted(float(row['total_ms']) for row in rows)
         for p in [50, 95, 99]:
             self.assertEqual(summary[f'p{p}_ms'], frames[math.ceil(len(rows) * p / 100) - 1])
+        self.assertEqual(summary['p99_9_ms'], frames[(len(rows) * 999 + 999) // 1000 - 1])
+        self.assertGreater(summary['median_fps'], 0)
+        self.assertGreater(summary['low_1_fps'], 0)
+        self.assertGreater(summary['low_0_1_fps'], 0)
+
+    def test_custom_frames_and_no_gate(self):
+        run = subprocess.run(
+            ['tools/perf.sh', '--world', 'testbench', '--preset', 'high',
+             '--res', '1920x1080', '--path', 'orbit', '--frames', '120', '--no-gate'],
+            check=True, stdout=subprocess.PIPE, text=True,
+        )
+        path = Path(run.stdout.splitlines()[-1])
+        summary = json.loads(path.read_text())
+        self.assertEqual(summary['frames'], 120)
+        with path.with_name('frames.csv').open() as file:
+            rows = list(csv.DictReader(file))
+        self.assertEqual(len(rows), 120)
+        self.assertIn('p99_9_ms', summary)
+        self.assertIn('low_0_1_fps', summary)
 
 
 if __name__ == '__main__':

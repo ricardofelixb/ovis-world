@@ -13,6 +13,7 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args().slice(1)
 	var session := root.get_node("Session") as SessionState
 	assert(RenderingServer.get_current_rendering_method() == "forward_plus" and args[0] in session.graphics.ROWS)
+	assert(_parse_options(args))
 	var dimensions := args[1].split("x")
 	var view := SubViewport.new()
 	view.size = Vector2i(dimensions[0].to_int(), dimensions[1].to_int())
