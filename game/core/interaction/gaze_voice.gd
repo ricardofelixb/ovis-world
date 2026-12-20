@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 const SessionState = preload("res://core/session.gd")
+const Board = preload("res://core/presentation/operations_board.gd")
 const UNAVAILABLE := "Agent changed or unavailable. Check the desk."
 var mic := preload("res://core/voice/mic.gd").new()
 var speaker := preload("res://core/voice/speaker.gd").new()
@@ -98,7 +99,7 @@ func handle(event: InputEvent, gaze_key: String) -> bool:
 
 func _begin(key: String, row: Dictionary) -> void:
 	stop()
-	_label = str(row.get("label", "Agent")).replace("\n", " ").replace("\r", " ").left(48)
+	_label = Board.agent_label(row).replace("\n", " ").replace("\r", " ")
 	_show("●  %s listening   ·   V send   ·   Esc cancel" % _label)
 	mic.start()
 	if not mic.recording:
@@ -117,6 +118,9 @@ func _begin(key: String, row: Dictionary) -> void:
 func _send() -> void:
 	_validate()
 	if not _clip:
+		return
+	if mic.expired():
+		stop("Recording timed out. Not sent.")
 		return
 	var wav := mic.finish()
 	if wav.is_empty():
