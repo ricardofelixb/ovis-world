@@ -4,8 +4,8 @@ extends SceneTree
 const SessionState = preload("res://core/session.gd")
 const Desk = preload("res://core/terminal/desk_input.gd")
 const OLD := Vector2i(80, 24)
-const TARGET := Vector2i(183, 50)
-const EXPECTED_PITCH := 9.627027
+const TARGET := Vector2i(195, 53)
+const EXPECTED_PITCH := 9.040609
 const MARKER := "WWWWWWWWWWWWWWW"
 
 class MockLink extends "res://core/link/link.gd":

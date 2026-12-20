@@ -398,9 +398,9 @@ func test_cell_at_maps_points_and_clamps_to_rendered_crop() -> void:
 func test_target_grid_computes_cols_rows_and_clamps_bounds() -> void:
 	check(SeatedPanel.target_grid(Vector2.ZERO, 16) == Vector2i.ZERO, "zero area yields zero grid")
 	check(SeatedPanel.target_grid(Vector2(1781, 970), 0) == Vector2i.ZERO, "zero font size yields zero grid")
-	check(SeatedPanel.target_grid(Vector2(1781, 970), 16) == Vector2i(183, 50), "16px font on 1920x1080 seated inner area")
-	check(SeatedPanel.target_grid(Vector2(1781, 970), 24) == Vector2i(121, 33), "24px font yields <140 cols cleanly")
-	check(SeatedPanel.target_grid(Vector2(1781, 970), 28) == Vector2i(104, 28), "28px font yields large readable grid")
+	check(SeatedPanel.target_grid(Vector2(1781, 970), 16) == Vector2i(195, 53), "16px font snaps to 9px cell pitch on 1920x1080 seated inner area")
+	check(SeatedPanel.target_grid(Vector2(1781, 970), 24) == Vector2i(125, 34), "24px font yields <140 cols cleanly")
+	check(SeatedPanel.target_grid(Vector2(1781, 970), 28) == Vector2i(109, 30), "28px font yields large readable grid")
 	check(SeatedPanel.target_grid(Vector2(200, 100), 28) == Vector2i(40, 12), "tiny area clamps to 40x12 minimum")
 	var huge := SeatedPanel.target_grid(Vector2(10000, 10000), 12)
 	check(huge.x == 500 and huge.y == 100 and huge.x * huge.y <= 50000,
@@ -409,7 +409,15 @@ func test_target_grid_computes_cols_rows_and_clamps_bounds() -> void:
 	var ctx := _setup_panel(Vector2(1920, 1080))
 	var holder: Node3D = ctx.holder
 	var panel: SeatedPanel = ctx.panel
-	check(panel.desired_grid(24) == Vector2i(121, 33), "desired_grid uses seated inner area")
+	check(panel.desired_grid(24) == Vector2i(125, 34), "desired_grid uses seated inner area")
+	# Integer cell snapping should fill at least 97% of the inner area at 16px.
+	var grid16 := panel.desired_grid(16)
+	var inner := panel.content_area()
+	var cw16 := SeatedPanel.fit_cell_width(inner, grid16)
+	var snapped := floorf(cw16 + 0.001)
+	check((grid16.x + 2) * snapped >= inner.x * 0.97 and grid16.y * snapped * 2.0 >= inner.y * 0.97,
+		"16px requested grid fills seated area after pixel snapping: %.0fx%.0f of %.0fx%.0f" % [
+			(grid16.x + 2) * snapped, grid16.y * snapped * 2.0, inner.x, inner.y])
 	holder.free()
 
 
@@ -420,7 +428,7 @@ func test_requested_grid_renders_edge_to_edge_even_below_140_cols_while_preservi
 	var panel: SeatedPanel = ctx.panel
 
 	var wanted := panel.desired_grid(24)
-	check(wanted == Vector2i(121, 33), "expected 121x33 grid at 24px font")
+	check(wanted == Vector2i(125, 34), "expected 125x34 grid at 24px font")
 	_dense_grid(view, wanted.x, wanted.y, 1)
 	panel.open_from_monitor(true)
 	panel.advance(0.2)
@@ -667,8 +675,8 @@ func test_ctrl_zero_fits_an_old_grid_cropped_at_requested_pitch() -> void:
 	var wanted := panel.desired_grid(16)
 	panel.set_requested_grid(wanted)
 	var requested_cw := panel.cell_width
-	check(panel.window.size == Vector2i(80, 50) and wanted == Vector2i(183, 50),
-		"requested pitch crops the old grid to 50 rows before fit")
+	check(panel.window.size == Vector2i(80, 53) and wanted == Vector2i(195, 53),
+		"requested pitch crops the old grid to 53 rows before fit")
 
 	var fit_key := InputEventKey.new()
 	fit_key.pressed = true
@@ -678,7 +686,7 @@ func test_ctrl_zero_fits_an_old_grid_cropped_at_requested_pitch() -> void:
 	check(panel.handle(fit_key) and panel.window.size == view.grid_size
 		and is_equal_approx(panel.cell_width, area.y / (view.grid_size.y * 2)),
 		"Ctrl+0 should show all 55 rows, got %d at %.3f px" % [panel.window.size.y, panel.cell_width])
-	check(panel.handle(fit_key) and panel.window.size.y == 50 and is_equal_approx(panel.cell_width, requested_cw),
+	check(panel.handle(fit_key) and panel.window.size.y == 53 and is_equal_approx(panel.cell_width, requested_cw),
 		"second Ctrl+0 returns to the requested pitch")
 	holder.free()
 
