@@ -54,23 +54,26 @@ func _check_neon(room: Node3D, number: int, title: String) -> void:
 	check(neon != null, "Neon for room %d" % number)
 	if not neon:
 		return
-	var faces := neon.find_children("*", "MeshInstance3D", true, false)
-	var inscriptions := 0
-	for face: MeshInstance3D in faces:
-		check(face.is_visible_in_tree() == (not title.is_empty()), "Only active workspaces light up")
-		var letters := face.mesh as TextMesh
-		if letters:
-			inscriptions += 1
-			check(letters.text == title, "Every neon face follows the safe name: %s" % title)
-			if title:
-				var finish := face.get_active_material(0) as StandardMaterial3D
-				check(finish.emission_enabled and finish.emission_energy_multiplier > 1, "HDR lettering")
-				var frame := (face.get_parent() as MeshInstance3D).get_aabb()
-				var bounds := face.transform * letters.get_aabb()
-				check(bounds.size.x > 0 and bounds.position.x > frame.position.x and bounds.end.x < frame.end.x,
-					"Fit long names inside each rim")
-	check(inscriptions == 3, "Lift, promenade and room inscriptions")
-	for light: OmniLight3D in neon.find_children("*", "OmniLight3D", true, false):
+	check(room.find_children("Neon*", "Node3D", true, false).size() == 3, "Only three neon mounts on the floor")
+	check(neon.visible == (not title.is_empty()), "Vacancies hide the whole sign")
+	var faces := neon.find_children("*", "GeometryInstance3D", true, false)
+	var washes := neon.find_children("*", "OmniLight3D", true, false)
+	check(faces.size() == 1 and washes.size() == 1, "One face and wash per room, no backing or duplicates")
+	if faces.size() != 1:
+		return
+	var face := faces[0] as MeshInstance3D
+	check(face.mesh is QuadMesh and face.get_active_material(0) is ShaderMaterial, "Bare tube shader, no box or raised lettering")
+	var bounds := face.global_transform * face.get_aabb()
+	var bay: float = [6.75, -6.75, -23.25][number - 1]
+	check(bounds.position.x > bay - 0.69 and bounds.end.x < bay + 0.69 and absf(bounds.get_center().z + 7) < 0.1,
+		"Inside the room's rear pane, clear of mullions and the directory")
+	var labels := neon.find_children("*", "Label", true, false)
+	check(labels.size() == 1 and (labels[0] as Label).text == title, "Single live inscription: " + title)
+	if title and labels.size() == 1:
+		var letters := labels[0] as Label
+		check(letters.get_visible_line_count() == letters.get_line_count() and letters.get_line_count() > 0,
+			"Fit every line, including long names")
+	for light: OmniLight3D in washes:
 		check(light.is_visible_in_tree() == (not title.is_empty()), "No wash on an empty room")
 		check(not light.shadow_enabled and light.omni_range <= 2, "Keep spill local and shadowless")
 

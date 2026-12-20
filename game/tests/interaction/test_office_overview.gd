@@ -326,36 +326,40 @@ func test_cutaway_restores_the_shell_lights_and_original_environment() -> void:
 func test_neon_fades_with_the_shell_and_restores_the_current_floor() -> void:
 	_office()
 	var sky := loader.world.get_node("Atmosphere") as Atmosphere
-	var neon := loader.world.get_node("Neon1")
-	var panels := neon.find_children("*", "MeshInstance3D", true, false)
-	var washes := neon.find_children("*", "OmniLight3D", true, false)
-	check(not panels.is_empty() and not washes.is_empty(), "Both letters and local wash")
+	var agents := session.mirror.agents.duplicate(true)
+	var other: Dictionary = agents.b
+	agents.d = other.merged({"key":"d", "workspaceId":"w3", "workspaceLabel":"Ovis"}, true)
+	session.mirror.apply({"type":"world.snapshot", "rev":2, "agents":agents, "machines":session.mirror.machines})
+	var faces: Array[MeshInstance3D] = []
+	var washes: Array[OmniLight3D] = []
+	var energies: Array[float] = []
+	for neon in loader.binder.neon_signs:
+		faces.append_array(neon.find_children("*", "MeshInstance3D", true, false))
+		washes.append_array(neon.find_children("*", "OmniLight3D", true, false))
+	check(faces.size() == 3 and washes.size() == 3, "One face and wash per room, including vacant rooms")
+	for wash in washes:
+		energies.append(wash.light_energy)
 	for hour: int in [23, 13]:
 		sky.capture(hour, &"clear", true)
-		for panel: MeshInstance3D in panels:
-			if panel.mesh is TextMesh:
-				var tube := panel.get_active_material(0) as StandardMaterial3D
-				check(tube.emission_energy_multiplier > 1 and panel.is_visible_in_tree(), "Day and night neon")
+		check(faces[0].is_visible_in_tree() and washes[0].is_visible_in_tree(), "Day and night neon")
 	var cutaway := preload("res://worlds/meridian/cutaway.gd").new(loader.binder)
 	var camera := root.get_camera_3d()
-	var energy := (washes[0] as OmniLight3D).light_energy
 	cutaway.reveal(camera, 0.5)
-	for wash: OmniLight3D in washes:
-		check(wash.light_energy > 0 and wash.light_energy < energy, "Fade spill with the shell")
+	for i in 3:
+		check(is_equal_approx(faces[i].transparency, 0.5), "Fade tubes with the shell")
+		check(energies[i] > 0 and is_equal_approx(washes[i].light_energy, energies[i] * 0.5), "Fade local spill")
 	cutaway.reveal(camera, 1)
 	loader.binder.travel(2)
-	for panel: MeshInstance3D in panels:
-		check(not panel.is_visible_in_tree(), "No floating neon during floor travel")
-	for wash: OmniLight3D in washes:
-		check(not wash.is_visible_in_tree() and is_zero_approx(wash.light_energy), "No overview spill")
+	for i in 3:
+		check(not faces[i].is_visible_in_tree(), "No floating neon during floor travel")
+		check(not washes[i].is_visible_in_tree() and is_zero_approx(washes[i].light_energy), "No overview spill")
 	cutaway.restore(camera)
-	for panel: MeshInstance3D in panels:
-		check(panel.is_visible_in_tree() and is_zero_approx(panel.transparency), "Restore the whole fitting")
-		if panel.mesh is TextMesh:
-			check((panel.mesh as TextMesh).text == "Orchard", "Restore the destination name")
-	for wash: OmniLight3D in washes:
-		check(wash.is_visible_in_tree() and is_equal_approx(wash.light_energy, energy), "Restore neon wash")
-	check(not (loader.world.get_node("Neon2") as Node3D).is_visible_in_tree(), "Vacant stays off")
+	for i in 3:
+		var title: String = ["Orchard", "Ovis", ""][i]
+		var labels := loader.binder.neon_signs[i].find_children("*", "Label", true, false)
+		check(labels.size() == 1 and (labels[0] as Label).text == title, "Restore the destination name: " + title)
+		check(faces[i].is_visible_in_tree() == (i < 2) and is_zero_approx(faces[i].transparency), "Restore occupied signs only")
+		check(washes[i].is_visible_in_tree() == (i < 2) and is_equal_approx(washes[i].light_energy, energies[i]), "Restore occupied washes only")
 	_teardown()
 
 
