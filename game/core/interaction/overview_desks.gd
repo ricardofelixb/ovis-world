@@ -16,6 +16,7 @@ const ROOM := Binder.Seating.ROOM
 class Mark:
 	var desk: Node3D
 	var number: int
+	var key: String
 	var rect: Rect2
 	var pin: Vector2
 	var front: bool
@@ -34,6 +35,8 @@ var hover := 0:
 			queue_redraw()
 var _camera: Camera3D
 var _marks: Array[Mark] = []
+var _choices: Array[int] = []
+var _floor := 0
 var _headers: Array[Vector2] = []
 var _rooms: PackedStringArray
 var _projects: PackedStringArray
@@ -44,7 +47,11 @@ var _urgent := UiTheme.box(UiTheme.BRASS, UiTheme.IVORY)
 @onready var _session := get_node("/root/Session") as SessionState
 
 
-func populate(binder: Binder, camera: Camera3D, rooms: PackedStringArray) -> void:
+func populate(binder: Binder, camera: Camera3D, rooms: PackedStringArray, middle_z: float) -> void:
+	var previous := _marks[hover - 1].key if hover else ""
+	if _floor != binder.current_floor:
+		hover = 0
+	_floor = binder.current_floor
 	_camera = camera
 	_rooms = rooms
 	if not rooms.is_empty():
@@ -55,6 +62,8 @@ func populate(binder: Binder, camera: Camera3D, rooms: PackedStringArray) -> voi
 		var mark := Mark.new()
 		mark.desk = station.desk if station.desk else station.slot
 		mark.number = _marks.size() + 1
+		mark.key = station.key
+		mark.front = mark.desk.global_position.z > middle_z
 		_marks.append(mark)
 		if station.key.is_empty():
 			mark.hire = not binder.vacancy(binder.current_floor, mark.number).is_empty()
@@ -71,6 +80,31 @@ func populate(binder: Binder, camera: Camera3D, rooms: PackedStringArray) -> voi
 				mark.status = "WORKING"
 			mark.status += "  +%d" % team.total
 		mark.status = Picker.fit_name(mark.status, CARD.x - 42, 13)
+
+	# Use the settled view's axes even before the camera has flown overhead.
+	var ordered: Array[Mark] = _marks.duplicate()
+	ordered.sort_custom(func(a: Mark, b: Mark) -> bool:
+		if a.front != b.front:
+			return not a.front
+		return a.desk.global_position.x < b.desk.global_position.x)
+	_choices.clear()
+	for mark in ordered:
+		if mark.clickable():
+			_choices.append(mark.number)
+	if hover not in _choices or _marks[hover - 1].key != previous:
+		var seat := binder.seating.location(_session.desk_agent_key)
+		hover = seat.y if seat.x == _floor and seat.y in _choices else _preferred()
+
+
+func _preferred() -> int:
+	var occupied := 0
+	for number in _choices:
+		var mark := _marks[number - 1]
+		if mark.priority == Priority.INPUT:
+			return number
+		if not occupied and not mark.hire:
+			occupied = number
+	return occupied if occupied else _choices.front() if _choices else 0
 
 
 func place(bounds: AABB, zoom: float) -> void:
@@ -93,7 +127,6 @@ func place(bounds: AABB, zoom: float) -> void:
 				_headers.append(Vector2(_camera.unproject_position(center).x, back - (CARD.y + 28) * zoom))
 			var middle := _headers[-1].x
 			x = middle + signf(at.x - middle) * (CARD.x + SPACE) * zoom / 2
-		mark.front = point.z > bounds.get_center().z
 		var y := front if mark.front else back - CARD.y * zoom
 		mark.rect = Rect2(Vector2(x - CARD.x * zoom / 2, y).round(), (CARD * zoom).round())
 		mark.pin = at + Vector2.DOWN * (1 if mark.front else -1) * 45 * zoom

@@ -89,7 +89,7 @@ func open(binder: Binder, eye: Camera3D) -> void:
 
 
 func _refresh() -> void:
-	desks.populate(_binder, camera, Cutaway.ROOMS if _cutaway else [])
+	desks.populate(_binder, camera, Cutaway.ROOMS if _cutaway else [], _bounds.get_center().z)
 	_layout()
 
 
@@ -118,7 +118,6 @@ func flip(number: int) -> void:
 	_settle = 0.0 if _session.reduced_motion else SETTLE
 	_binder.travel(number)
 	flipped = flipped or _binder.current_floor == number
-	desks.hover = 0
 
 
 func return_to_eye() -> void:
