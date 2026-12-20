@@ -162,8 +162,11 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 			Input.action_release(action)
 		_sync_cursor())
 	add_child(overview)
-	overview.visibility_changed.connect(_sync_cursor)
-	overview.cancelled.connect(_close_overview)
+	overview.visibility_changed.connect(func() -> void:
+		if not overview.visible:
+			terminal.suspend(caption != null and caption.visible)
+		_sync_cursor())
+	overview.cancelled.connect(_close_overview.bind(false))
 	overview.desk_chosen.connect(_overview_desk)
 	var panel := room.get_node("lift_panel") as Node3D
 	_lift_panel = _target("Choose floor", panel.global_position, Vector3(.44, .77, .16), panel.to_global(Vector3.BACK * 1.2) * Vector3(1, 0, 1))
@@ -228,27 +231,33 @@ func _open_overview() -> void:
 
 
 # Cancel keeps an untouched seat; after a floor flip it returns there standing.
-func _close_overview() -> void:
+func _close_overview(immediate := true) -> void:
 	if not overview.visible:
 		return
-	overview.close()
-	terminal.suspend(caption != null and caption.visible)
 	if overview.flipped:
 		_cancel()
+		walk.step(walk.SIT_SECONDS, Vector2.ZERO)
 		if overview.origin <= _binder.floors.size() and overview.origin != _binder.current_floor:
 			_binder.travel(overview.origin)
 			_announce_floor()
+	if immediate:
+		overview.close()
+	else:
+		overview.return_to_eye()
 
 
 func _overview_desk(number: int) -> void:
-	overview.close()
-	terminal.suspend(caption != null and caption.visible)
 	var key := _binder.stations[number - 1].key
 	var vacancy: Target = _vacancies.get(number)
 	if not key.is_empty():
 		_jump_to(key)
 	elif vacancy:
 		_fade_to(vacancy)
+	if _fade.visible:
+		overview.dive(number)
+	else:
+		# Already seated here, or the destination is no longer live.
+		overview.return_to_eye()
 
 
 func _fade_to(target: Target) -> void:
@@ -451,6 +460,8 @@ func advance(delta: float) -> void:
 		_ride.advance(delta)
 		_sync_cursor()
 		return
+	if overview.visible:
+		overview.advance(delta)
 	if _fade.visible:
 		_fade.advance(delta)
 		_sync_cursor()
@@ -594,6 +605,8 @@ func _can_visit(target: Target) -> bool:
 
 
 func _visit() -> void:
+	# Hand off to the validated walk/seat pose only under opaque travel ink.
+	overview.close()
 	if not _jump_key.is_empty():
 		var key := _jump_key
 		var stamp := _jump_stamp
@@ -768,6 +781,12 @@ func _handle(event: InputEvent) -> bool:
 	if _fade.visible and not (back or settings):
 		return true
 	# The overview owns every event so nothing reaches the seated terminal.
+	if overview.visible and _fade.visible:
+		_cancel()
+		_close_overview(settings)
+		if settings:
+			_card.show()
+		return true
 	if overview.visible:
 		if settings:
 			_card.show()

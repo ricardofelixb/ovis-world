@@ -11,7 +11,11 @@ const Board = preload("res://core/presentation/operations_board.gd")
 const Picker = preload("res://core/arrival/floor_picker.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
 const Priority = Board.Team.Priority
-const PITCH := 1.01 # About 58 degrees down.
+const PITCH := 1.08
+const LENS := 32.0
+const FLIGHT := 0.42
+const SETTLE := 0.22
+const DIVE := preload("travel_fade.gd").OUT
 const Cutaway = preload("res://worlds/meridian/cutaway.gd")
 const MARGIN := 3.0
 const DESK_BOX := AABB(Vector3(-1.0, 0, -0.8), Vector3(2.0, 1.35, 1.6))
@@ -27,6 +31,12 @@ var flipped := false
 var _binder: Binder
 var _eye: Camera3D
 var _cutaway: Cutaway
+var _flight := 0.0
+var _returning := false
+var _settle := 0.0
+var _direction := 0
+var _dive := 0.0
+var _destination := Vector3.ZERO
 var _marks := Control.new()
 var _strip := Control.new()
 var _callouts: Array[Callout] = []
@@ -61,8 +71,6 @@ func _init() -> void:
 	hide()
 	layer = 4
 	add_child(camera)
-	camera.fov = 40
-	camera.far = 600
 	for control: Control in [_marks, _strip]:
 		add_child(control)
 		control.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -74,6 +82,12 @@ func _init() -> void:
 func open(binder: Binder, eye: Camera3D) -> void:
 	_binder = binder
 	_eye = eye
+	_flight = FLIGHT if _session.reduced_motion else 0.0
+	_returning = false
+	_settle = 0.0
+	_dive = 0.0
+	camera.far = maxf(eye.far, 600)
+	camera.near = eye.near
 	origin = binder.current_floor
 	flipped = false
 	_hover = 0
@@ -88,7 +102,7 @@ func open(binder: Binder, eye: Camera3D) -> void:
 			_bounds = _bounds.expand(region.global_transform * point)
 	_bounds = _bounds.grow(MARGIN)
 	if binder.get_parent().scene_file_path == "res://worlds/meridian/meridian.tscn":
-		_cutaway = Cutaway.new(binder, camera)
+		_cutaway = Cutaway.new(binder)
 	show()
 	_layout()
 	camera.make_current()
@@ -97,15 +111,14 @@ func open(binder: Binder, eye: Camera3D) -> void:
 func close() -> void:
 	if not visible:
 		return
-	hide()
 	if _cutaway:
-		_cutaway.restore()
+		_cutaway.restore(camera)
 		_cutaway = null
-		camera.environment = null
 	if is_instance_valid(_binder):
 		_binder.range_eye = null
-	if is_instance_valid(_eye):
+	if is_instance_valid(_eye) and _eye.is_inside_tree():
 		_eye.make_current()
+	hide()
 
 
 func _exit_tree() -> void:
@@ -115,13 +128,29 @@ func _exit_tree() -> void:
 func flip(number: int) -> void:
 	if number < 1 or number > _binder.floors.size() or number == _binder.current_floor:
 		return
+	_direction = signi(number - _binder.current_floor)
+	_settle = 0.0 if _session.reduced_motion else SETTLE
 	_binder.travel(number)
 	flipped = flipped or _binder.current_floor == number
 	_hover = 0
 	_layout()
 
 
+func return_to_eye() -> void:
+	_returning = true
+	_dive = 0.0
+	if _session.reduced_motion or _flight == 0.0:
+		close()
+
+
+func dive(number: int) -> void:
+	_destination = _spot(number).global_position
+	_dive = DIVE
+
+
 func handle(event: InputEvent) -> void:
+	if _returning or _dive > 0.0:
+		return
 	var wheel := event as InputEventMouseButton
 	if wheel and wheel.button_index not in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
 		wheel = null
@@ -133,7 +162,7 @@ func handle(event: InputEvent) -> void:
 	elif wheel:
 		if wheel.pressed:
 			flip(_binder.current_floor + (1 if wheel.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1))
-	elif event is InputEventMouse:
+	elif event is InputEventMouse and _flight == FLIGHT:
 		var point := (event as InputEventMouse).position
 		var row := _row_at(point)
 		var desk := 0 if row else desk_at(point)
@@ -185,24 +214,47 @@ func _spot(number: int) -> Node3D:
 	return station.desk if station.desk else station.slot
 
 
-func _process(_delta: float) -> void:
-	if visible:
-		_layout()
+func advance(delta: float) -> void:
+	var target := 0.0 if _returning else FLIGHT
+	_flight = move_toward(_flight, target, FLIGHT if _session.reduced_motion else delta)
+	if _returning and _flight == 0.0:
+		close()
+		return
+	_settle = move_toward(_settle, 0.0, delta)
+	_dive = move_toward(_dive, 0.0, delta)
+	_layout()
 
 
 func _place(screen: Vector2) -> void:
 	var bounds := _bounds
 	var side := minf(screen.x / 2, (STRIP + EDGE * 2) * _zoom)
-	var tall := tan(deg_to_rad(camera.fov) / 2)
+	var tall := tan(deg_to_rad(LENS) / 2)
 	var wide := tall * (screen.x - side) / screen.y
 	# The near edge sits closer to the lens, so fit it rather than the center.
 	var near := bounds.size.z / 2 * cos(PITCH)
 	var reach := maxf(bounds.size.x / 2 / wide, bounds.size.z * sin(PITCH) / 2 / tall) + near
 	var center := bounds.get_center() * Vector3(1, 0, 1)
-	camera.global_transform = Transform3D(Basis.from_euler(Vector3(-PITCH, 0, 0)),
-		center + Vector3(0, sin(PITCH), cos(PITCH)) * reach)
-	# Center the floor in the space beside the strip.
-	camera.h_offset = -side / screen.y * tall * reach
+	var t := _flight / FLIGHT
+	var lift := smoothstep(0, 1, t)
+	var beat := sin(PI * _settle / SETTLE)
+	var plunge := 1.0 - smoothstep(0, DIVE, _dive) if _dive > 0 else 0.0
+	var basis := Basis(Vector3.RIGHT, -PITCH)
+	# Rise clear of the furniture before tracking sideways. The same curve
+	# runs backwards on cancel, even when interrupted halfway through.
+	center.x -= side / screen.y * tall * reach
+	center.y += _direction * beat * 0.85
+	var above := center + basis.z * reach
+	above = above.lerp(_destination + basis.z * 6, plunge)
+	var pose := _eye.global_transform.interpolate_with(Transform3D(basis, above), smoothstep(0, 0.59, t))
+	pose.origin = _eye.global_position.lerp(above, lift * lift)
+	pose.origin.y = lerpf(_eye.global_position.y, above.y, pow(lift, 1.55))
+	camera.global_transform = pose
+	camera.fov = lerpf(_eye.fov, LENS, lift)
+	if _cutaway:
+		_cutaway.reveal(camera, smoothstep(0.01, 0.24, t))
+	var alpha := smoothstep(0.72, 1.0, t) * (1.0 - smoothstep(0, 0.28, plunge))
+	_marks.modulate.a = alpha * (1.0 - beat * 0.45)
+	_strip.modulate.a = alpha
 
 
 func _layout() -> void:
@@ -213,9 +265,11 @@ func _layout() -> void:
 	_rows = mini(count, maxi(1, floori((screen.y / _zoom - EDGE * 2 - HEAD - FOOT) / ROW)))
 	_first = clampi(_binder.current_floor - floori(_rows / 2.0), 1, maxi(1, count - _rows + 1))
 	_strip.scale = Vector2.ONE * _zoom
-	_strip.position = Vector2.ONE * EDGE * _zoom
+	_strip.position = (Vector2.ONE * EDGE + Vector2.LEFT * (1 - _strip.modulate.a) * 30) * _zoom
 	_strip.size = Vector2(STRIP, HEAD + _rows * ROW + FOOT)
 	_callouts.clear()
+	if _marks.modulate.a <= 0:
+		return
 	var agents := _session.mirror.agents
 	for number in range(1, _binder.stations.size() + 1):
 		var spot := _spot(number)
