@@ -29,9 +29,12 @@ func _reads(peer: Peer) -> Array[Dictionary]:
 	return peer.frames.filter(func(f: Dictionary) -> bool: return f.get("type") == "desk.preview.read")
 
 
-func _reply(session: SessionState, request: Dictionary, text: String, command := "") -> void:
-	session.link.receive({"v":1, "type":"desk.preview", "id":request.id, "agent_key":request.agent_key,
-		"text":text, "command":command})
+func _reply(session: SessionState, request: Dictionary, text: String, command := "", conversation := "") -> void:
+	var frame := {"v":1, "type":"desk.preview", "id":request.id, "agent_key":request.agent_key,
+		"text":text, "command":command}
+	if conversation:
+		frame.conversation = conversation
+	session.link.receive(frame)
 
 
 func _setup() -> Array:
@@ -163,11 +166,9 @@ func test_four_visible_desks_share_two_reads_every_three_seconds() -> void:
 			if request.agent_key != "conv:pc:0":
 				_reply(session, request, "")
 			elif batch == 3: # The first attempt went unanswered.
-				peer.deliver({"v":1, "type":"desk.preview", "id":request.id, "agent_key":request.agent_key,
-					"conversation":"a".repeat(64), "text":"Recovered", "command":""})
+				_reply(session, request, "Recovered", "", "a".repeat(64))
 			elif batch == 5:
-				peer.deliver({"v":1, "type":"desk.preview", "id":request.id, "agent_key":request.agent_key,
-					"conversation":"b".repeat(64), "text":"", "command":""})
+				_reply(session, request, "", "", "b".repeat(64))
 		var expected := ["conv:pc:3", "conv:pc:2"] if batch % 2 == 0 else ["conv:pc:1", "conv:pc:0"]
 		check(keys == expected, "batch %d: nearest first, then rotate even after empty reads" % batch)
 		if batch == 3:
@@ -196,20 +197,23 @@ func test_late_or_stale_updates_are_discarded_on_identity_and_turn_changes() -> 
 	_stand_at(camera, binder.desk_for_agent(key))
 	var screen: Idle = binder.stations[binder.seating.location(key).y - 1].screen
 	var snapshot := {"type":"world.snapshot", "rev":2, "agents":agents, "machines":{"pc":MACHINE}}
-	for change: String in ["turn", "terminal", "away", "reconnect", "late"]:
+	var tick := 0
+	for change: String in ["turn", "terminal", "away", "offline", "reconnect", "late"]:
+		tick += 100_000
 		peer.frames.clear()
-		binder._poll_previews(100_000 * (["turn", "terminal", "away", "reconnect", "late"].find(change) + 1))
+		binder._poll_previews(tick)
 		var request: Dictionary = _reads(peer).filter(func(f: Dictionary) -> bool: return f.agent_key == key)[0]
 		_reply(session, request, "Old update", "bun test")
 		check(screen.text == "Old update", "%s: shown while current" % change)
 		peer.frames.clear()
-		binder._poll_previews(100_000 * (["turn", "terminal", "away", "reconnect", "late"].find(change) + 1) + 5000)
+		binder._poll_previews(tick + 5000)
 		var late: Dictionary = _reads(peer).filter(func(f: Dictionary) -> bool: return f.agent_key == key)[0]
 		var lead: Dictionary = agents[key]
 		match change:
 			"turn": lead.changedAt += 1000
 			"terminal": lead.terminalId = "reused"
 			"away": lead.freshness = "away"
+			"offline": snapshot.machines = {"pc":MACHINE.merged({"state":"disconnected"}, true)}
 			"reconnect": session.link.receive({"v":1, "type":"link.state", "state":"reconnecting"})
 			"late": session.link.receive({"v":1, "type":"desk.preview", "id":"stranger", "agent_key":key, "text":"Forged", "command":""})
 		snapshot.rev += 1
@@ -220,6 +224,7 @@ func test_late_or_stale_updates_are_discarded_on_identity_and_turn_changes() -> 
 		check(screen.text != "Late update" or change == "late", "%s: discard a reply that was in flight" % change)
 		check(change != "late" or screen.text == "Late update", "an unrelated ID cannot paint, the live one can")
 		lead.merge(_lead(0), true)
+		snapshot.machines = {"pc":MACHINE}
 		session.link.receive({"v":1, "type":"link.state", "state":"connected"})
 		snapshot.rev += 1
 		session.mirror.apply(snapshot)
@@ -233,7 +238,9 @@ func test_late_or_stale_updates_are_discarded_on_identity_and_turn_changes() -> 
 	snapshot.machines = {"pc":MACHINE, "west":MACHINE}
 	snapshot.rev += 1
 	session.mirror.apply(snapshot)
+	check(screen.text == "Late update", "the last reply is still visible before travel")
 	binder.travel(2)
+	check(screen.text != "Late update", "a reused desk clears the previous floor's reply")
 	_reply(session, request, "Floor one update")
 	for station in binder.stations:
 		check(station.screen.text != "Floor one update", "a reply never follows the desk to another floor")
@@ -336,8 +343,7 @@ func test_native_reply_survives_walking_away_but_not_a_history_change() -> void:
 	binder._poll_previews(tick)
 	check(_reads(peer).is_empty(), "no reads while away")
 	check(screen.text == "Other answer" and screen.command == "", "only the tool expires while away")
-	peer.deliver({"v":1, "type":"desk.preview", "id":pending.id, "agent_key":key,
-		"conversation":"b".repeat(64), "text":"Late answer", "command":"git diff"})
+	_reply(session, pending, "Late answer", "git diff", "b".repeat(64))
 	check(screen.text == "Other answer" and screen.command == "", "expired read cannot replace the reply")
 
 	_stand_at(camera, binder.desk_for_agent(key))
@@ -346,8 +352,7 @@ func test_native_reply_survives_walking_away_but_not_a_history_change() -> void:
 		tick += 3000
 		binder._poll_previews(tick)
 		check(screen.text == "Other answer", "the last reply is visible before refresh completes")
-		peer.deliver({"v":1, "type":"desk.preview", "id":_reads(peer)[0].id, "agent_key":key,
-			"conversation":"b".repeat(64), "text":text, "command":""})
+		_reply(session, _reads(peer)[0], text, "", "b".repeat(64))
 	check(screen.text == "Fresh answer", "new text replaces the retained reply")
 	peer.frames.clear()
 	binder._poll_previews(tick + 3000)
