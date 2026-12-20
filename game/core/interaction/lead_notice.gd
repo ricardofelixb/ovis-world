@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 signal jump_requested(agent_key: String)
+signal finish_announced(agent_key: String)
 
 const SessionState = preload("res://core/session.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
@@ -10,7 +11,7 @@ const Updates = preload("lead_updates.gd")
 const PRIORITY := [Updates.FINISHED, Updates.NEEDS, Updates.APPROVAL]
 const ACCENTS := [Color("89e6c4"), Color("ffda92"), Color("ffb480")]
 const LIMIT := 4
-const HOLD := 4.5
+const HOLD := 6.5
 
 var _session: SessionState
 var _updates: Updates
@@ -22,6 +23,7 @@ var _seen_receiptless: Dictionary[String, bool] = {}
 var _serial := 0
 var _last_jumped := ""
 var _age := 0.0
+var _preview_wait := 0.0
 var _unit := 1.0
 var _accent := ACCENTS[0]
 var _badge_accent := ACCENTS[0]
@@ -78,10 +80,12 @@ func setup(session: SessionState, updates: Updates, binder: Binder = null) -> vo
 	_badge_key.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 
 	if _binder:
-		_binder.preview_changed.connect(_refresh_reply)
+		_binder.preview_changed.connect(_preview_changed)
 	updates.updated.connect(_updated)
 	updates.cleared.connect(_clear)
-	session.mirror.changed.connect(_sync_waiting)
+	# A mirror patch arrives before Updates has classified its edges. Only
+	# rebuild the badge after _updated has reserved pending finishes.
+	session.link.received.connect(_baseline)
 	session.link.state_changed.connect(_sync_waiting)
 	session.focus_changed.connect(_focus_changed)
 	session.input_focus_changed.connect(_update_badge.unbind(1))
@@ -114,6 +118,11 @@ func _comfort_changed() -> void:
 	_layout()
 
 
+func _baseline(frame: Dictionary) -> void:
+	if frame.type in ["world.snapshot", "link.state"]:
+		_sync_waiting()
+
+
 func _clear() -> void:
 	_queue.clear()
 	_waiting.clear()
@@ -121,11 +130,9 @@ func _clear() -> void:
 	_last_jumped = ""
 	_hover_card = false
 	_hover_badge = false
-	_card.hide()
-	_sync_reply()
+	_hide_card()
 	_badge.hide()
 	hide()
-	set_process(false)
 
 
 func _kind_for(agent: Dictionary) -> String:
@@ -147,7 +154,10 @@ func _relevant(item: Dictionary) -> bool:
 	match item.kind:
 		Updates.APPROVAL: return agent.get("pendingPrompt", false)
 		Updates.NEEDS: return agent.get("needsYou", false)
-		_: return agent.get("attention") == "done" and not agent.get("finishSeen", false) and not _seen_receiptless.has(item.key)
+		_:
+			if not item.presented and item.has("finish") and item.finish != _binder.finish_token(str(item.key)):
+				return false
+			return agent.get("attention") == "done" and not agent.get("finishSeen", false) and not _seen_receiptless.has(item.key)
 
 
 func _focus_changed(key: String) -> void:
@@ -161,11 +171,10 @@ func _focus_changed(key: String) -> void:
 			if str(_queue[i].key) == key:
 				_queue.remove_at(i)
 		if removed_active:
-			if _queue.is_empty():
-				_hide_card()
-			else:
-				_present()
-	_sync_waiting()
+			_present()
+		_sync_waiting()
+	else:
+		_update_badge()
 
 
 func _updated(_previous: Dictionary, alerts: Dictionary) -> void:
@@ -181,6 +190,8 @@ func _updated(_previous: Dictionary, alerts: Dictionary) -> void:
 		var kind: String = alerts[key]
 		if key == focus:
 			var row: Dictionary = _session.mirror.agents.get(key, {})
+			if kind == Updates.FINISHED:
+				finish_announced.emit(key)
 			if kind == Updates.FINISHED and not row.get("finish") and not row.get("finishSeen", false):
 				_seen_receiptless[key] = true
 			else:
@@ -191,16 +202,21 @@ func _updated(_previous: Dictionary, alerts: Dictionary) -> void:
 		var index := 0
 		while index < _queue.size() and priority <= _queue[index].priority:
 			index += 1
-		var item := {"key":key, "kind":kind, "priority":priority}
+		var item := {"key":key, "kind":kind, "priority":priority, "presented":false}
 		if _binder and kind == Updates.FINISHED:
-			item.finish = _binder.finish_token(key)
+			var token := _binder.finish_token(key)
+			if not token.is_empty():
+				item.finish = token
 		_queue.insert(index, item)
 		if _queue.size() > LIMIT:
-			_queue.pop_back()
-	if _queue.is_empty():
-		_hide_card()
-	elif str(_queue[0].key) != current or alerts.has(current):
+			var dropped: Dictionary = _queue.pop_back()
+			# Like focused leads, overflow keeps its cue even without a toast.
+			if dropped.kind == Updates.FINISHED and not dropped.presented:
+				finish_announced.emit(dropped.key)
+	if _queue.is_empty() or str(_queue[0].key) != current or alerts.has(current):
 		_present()
+	else:
+		_validate_reply()
 	_sync_waiting()
 
 
@@ -246,27 +262,17 @@ func _sync_waiting() -> void:
 			return ac > bc
 		return str(a.key) < str(b.key))
 	_waiting = list
-	if not _queue.is_empty():
-		var changed := false
-		for i in range(_queue.size() - 1, -1, -1):
-			if not _relevant(_queue[i]):
-				_queue.remove_at(i)
-				changed = true
-		if changed:
-			if _queue.is_empty():
-				_hide_card()
-			else:
-				_present()
-	_refresh_reply()
 	_update_badge()
 
 
 func waiting_entries(exclude_key := "") -> Array[Dictionary]:
-	if exclude_key.is_empty():
-		return _waiting.duplicate()
+	var pending := {}
+	for item in _queue:
+		if item.kind == Updates.FINISHED and not item.presented:
+			pending[item.key] = true
 	var result: Array[Dictionary] = []
 	for item: Dictionary in _waiting:
-		if str(item.key) != exclude_key:
+		if str(item.key) != exclude_key and not pending.has(item.key):
 			result.append(item)
 	return result
 
@@ -312,23 +318,47 @@ func _dismiss_current() -> void:
 	if _queue.is_empty():
 		return
 	_queue.pop_front()
-	if _queue.is_empty():
-		_hide_card()
-	else:
-		_present()
+	_present()
 	_update_badge()
 
 
 func _hide_card() -> void:
 	_card.hide()
-	_sync_reply()
+	_reply.hide()
+	_reply.text = ""
 	_hover_card = false
+	_preview_wait = 0.0
+	if _binder:
+		_binder.prioritize_finish()
 	set_process(false)
-	_update_badge()
 
 
 func _present() -> void:
+	_hide_card()
+	if _queue.is_empty():
+		return
 	var item := _queue[0]
+	if item.has("finish") and not item.presented:
+		var token: Array = item.finish
+		_preview_wait = _binder.prioritize_finish(str(item.key), token)
+		if _preview_wait > 0:
+			set_process(true)
+			return
+	_show_card()
+
+
+func _show_card(timed_out := false) -> void:
+	var item := _queue[0]
+	if item.has("finish"):
+		_binder.prioritize_finish()
+		var token: Array = item.finish
+		var text := _binder.finish_reply(str(item.key), token)
+		if not item.presented:
+			item.reply = "" if timed_out else text
+		if item.reply == text:
+			_reply.text = text
+			_reply.visible = not text.is_empty()
+	_preview_wait = 0.0
 	var row: Dictionary = _session.mirror.agents[item.key]
 	var machine: Dictionary = _session.mirror.machines.get(row.get("machineId"), {})
 	var workspace := Board.display_name(row.get("workspaceLabel"), row)
@@ -346,29 +376,34 @@ func _present() -> void:
 	_hover_badge = false
 	_card.show()
 	show()
-	_sync_reply()
 	_layout()
 	set_process(true)
+	if item.kind == Updates.FINISHED and not item.presented:
+		item.presented = true
+		finish_announced.emit(item.key)
 
 
-func _sync_reply() -> void:
-	var text := ""
-	if _binder:
-		if _card.visible and not _queue.is_empty() and _queue[0].has("finish"):
-			var token: Array = _queue[0].finish
-			text = _binder.track_finish(str(_queue[0].key), token)
-		else:
-			_binder.track_finish()
-	_reply.text = text
-	_reply.visible = not text.is_empty()
-
-
-func _refresh_reply(key := "") -> void:
-	if not _card.visible or _queue.is_empty() or (key and key != _queue[0].key):
+func _preview_changed(key: String) -> void:
+	if _queue.is_empty() or key != _queue[0].key:
 		return
-	var before := _reply.text
-	_sync_reply()
-	if _reply.text != before:
+	if _preview_wait > 0:
+		var token: Array = _queue[0].finish
+		if _binder.prioritize_finish(key, token) == 0:
+			_show_card()
+	else:
+		_validate_reply()
+
+
+# A later read can withdraw an answer, never fill or restart the toast.
+func _validate_reply() -> void:
+	if not _reply.visible:
+		return
+	var item := _queue[0]
+	var token: Array = item.finish
+	if _reply.text != _binder.finish_reply(str(item.key), token):
+		item.reply = ""
+		_reply.text = ""
+		_reply.hide()
 		_layout()
 
 
@@ -453,16 +488,16 @@ func _process(delta: float) -> void:
 
 
 func advance(delta: float) -> void:
+	if _preview_wait > 0:
+		_preview_wait -= delta
+		if _preview_wait <= 0:
+			_show_card(true)
+		return
 	if not _card.visible:
-		set_process(false)
 		return
 	_age += delta
 	if _age >= HOLD:
-		_queue.pop_front()
-		if _queue.is_empty():
-			_hide_card()
-		else:
-			_present()
+		_dismiss_current()
 	else:
 		_fade()
 

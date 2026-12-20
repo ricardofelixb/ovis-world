@@ -2,6 +2,7 @@ extends "res://tests/interaction/audio_fixture.gd"
 
 const Atmosphere = preload("res://worlds/meridian/atmosphere.gd")
 const Loader = preload("res://core/world_loader.gd")
+const Fixture = preload("speech-interrupt.gd")
 var _closing_bed: WeakRef
 
 
@@ -109,8 +110,37 @@ func _mix_on_removal(main: Node) -> bool:
 	return AudioServer.get_time_since_last_mix() * 1000000 <= Time.get_ticks_usec() - start_usec
 
 
+func _check_finish_audio() -> void:
+	var peer := session.link as Fixture.Peer
+	var lead := {"key":"a", "machineId":"pc", "freshness":"live", "attention":"working", "paneName":"Atlas",
+		"previewStamp":"session", "capabilities":{"reply_final":true}}
+	peer.receive({"v":1, "type":"world.snapshot", "rev":2, "machines":{"pc":{"state":"connected", "freshness":"live"}},
+		"agents":{"a":lead, "b":lead.merged({"key":"b", "paneName":"Beryl"}, true)}})
+	var card := controls.notice.get_node("Card") as Control
+	var reply := card.get_node("Reply") as Label
+	var caption := controls.feedback._caption
+	events.clear()
+	update("a", {"attention":"done"})
+	controls._binder._poll_previews(10000)
+	var read: Dictionary = peer.frames.filter(func(f: Dictionary) -> bool: return f.type == "desk.preview.read")[0]
+	assert(read.agent_key == "a" and not card.visible and not events.has("completion_chirp") and not "[chirp]" in caption.text)
+	controls.notice.advance(1.0)
+	peer.receive({"v":1, "type":"desk.preview", "agent_key":"a", "id":read.id, "text":"Ready", "final":true})
+	assert(card.visible and reply.visible and reply.text == "Ready" and events.count("completion_chirp") == 1)
+	assert("[chirp] Atlas finished" in caption.text)
+	update("b", {"needsYou":true})
+	assert(events.has("attention_bell") and not reply.visible)
+	controls.notice.advance(controls.notice.HOLD)
+	assert(reply.visible and events.count("completion_chirp") == 1, "resume without repeating completion audio")
+	update("a", {"finish":{"id":2}})
+	assert(not card.visible and events.count("completion_chirp") == 1)
+	controls.notice.advance(5.5)
+	assert(card.visible and not reply.visible and events.count("completion_chirp") == 2, "timeout chirps once")
+
+
 func _check_direct_exit() -> void:
 	start()
+	_check_finish_audio()
 	var main := root.get_node("Main")
 	var bed := await _active_bed()
 	var mixed := _mix_on_removal(main)
