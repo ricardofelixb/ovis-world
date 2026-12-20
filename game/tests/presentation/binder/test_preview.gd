@@ -85,7 +85,7 @@ func _patch(peer: Peer, key: String, fields: Dictionary) -> void:
 		"ops":[{"op":"put", "collection":"agents", "key":key, "value":row.merged(fields, true)}]})
 
 
-func test_delayed_off_floor_finish_uses_one_budget_slot_and_gets_a_full_hold() -> void:
+func test_delayed_off_floor_finish_dispatches_immediately_and_gets_a_full_hold() -> void:
 	var parts := _setup()
 	var session: SessionState = parts[0]
 	var peer: Peer = parts[1]
@@ -105,26 +105,29 @@ func test_delayed_off_floor_finish_uses_one_budget_slot_and_gets_a_full_hold() -
 	_snapshot(peer, agents, {"pc":MACHINE, "west":MACHINE.merged({"name":"Studio"})})
 	check(binder.seating.location(key).x != binder.current_floor, "delayed answer is on another floor")
 	binder._poll_previews(10000)
-	for request in _reads(peer):
+	var initial := _reads(peer)
+	check(initial.size() == 4, "preload sends four reads per batch")
+	for request in initial:
 		_reply(peer, request, "Other desk")
 	var card := notice.get_node("Card") as Control
 	var badge := notice.get_node("Badge") as Control
 	var flashes := []
 	badge.visibility_changed.connect(func() -> void: flashes.append(badge.visible))
 	_patch(peer, key, {"attention":"done", "finish":{"epoch":"first", "id":1}})
-	notice.advance(3.0)
+	notice.advance(0.25)
 	check(not card.visible and flashes.is_empty() and notice.waiting_count() == 0, "no early toast, badge or jump target")
-	binder._poll_previews(12999)
-	check(peer.frames.is_empty(), "no extra reads or seen receipts")
-	binder._poll_previews(13000)
-	var reads := _reads(peer)
-	check(reads.size() == 2 and str(reads[0].agent_key) == key and str(reads[1].agent_key) == "conv:pc:2",
-		"active finish jumps the preload queue but FIFO keeps the second slot")
+	# Urgent finish dispatches before the next regular batch window without sending preload reads early.
+	binder._poll_previews(10250)
+	var urgent := _reads(peer)
+	check(urgent.size() == 1 and str(urgent[0].agent_key) == key, "active finish dispatches immediately without waiting for batch window")
+	# Post-finish metadata ticks must not cancel the in-flight finish read or wipe the visible reply.
+	_patch(peer, key, {"contextPercent":47, "backgroundTasks":0, "plan":{"done":3, "total":3, "current":"Done"}})
 	var answer := "The layout now fits on smaller screens. The tests cover the expanded card, the compact badge and the jump shortcut, including when a reply arrives late."
-	for request in reads:
-		_reply(peer, request, "\u001b[32m" + answer if request.agent_key == key else "Other desk", "git diff", "a", true)
+	_reply(peer, urgent[0], "\u001b[32m" + answer, "git diff", "a", true)
 	var reply := card.get_node_or_null("Reply") as Label
-	check(card.visible and reply and reply.visible and reply.text == answer, "first presentation includes the cleaned answer")
+	check(card.visible and reply and reply.visible and reply.text == answer, "first presentation includes the cleaned answer after metadata ticks")
+	_patch(peer, key, {"contextPercent":48, "snippet":"updated"})
+	check(card.visible and reply and reply.visible and reply.text == answer, "later metadata ticks keep the visible toast reply intact")
 	if reply:
 		var hero := card.get_node("Conductor") as Label
 		var context := card.get_node("Context") as Label
@@ -150,9 +153,9 @@ func test_delayed_off_floor_finish_uses_one_budget_slot_and_gets_a_full_hold() -
 	notice.advance(0.5)
 	check(not card.visible and badge.visible and (badge.get_node("Summary") as Label).text == "F02 · Atlas" and
 		badge.size.y == 64 and badge.get_child_count() == 2, "delayed reply hands off to the compact badge at 6.5 seconds from presentation")
-	binder._poll_previews(16000)
+	binder._poll_previews(11000)
 	for request in _reads(peer):
-		check(str(request.agent_key) != key, "the toast did not queue another read")
+		check(str(request.agent_key) != key, "the toast and metadata ticks did not queue another read for the finished lead")
 		_reply(peer, request, "Late", "", "", true)
 	check(not card.visible and badge.visible and peer.frames.is_empty(), "late previews never replay or mark seen")
 	room.free()
@@ -297,15 +300,16 @@ func test_preload_every_floor_once_without_camera_or_movement_requests() -> void
 	camera.make_current()
 	binder.range_eye = camera
 	var seen := []
-	for tick: int in [10000, 13000, 16000]:
+	for tick: int in [10000, 11000]:
 		binder._poll_previews(tick)
-		check(peer.frames.size() == 2, "only two passive requests per batch")
-		for request in _reads(peer):
+		var reads := _reads(peer)
+		check(reads.size() == (4 if tick == 10000 else 2), "at most four passive requests per batch")
+		for request in reads:
 			check(request.keys().size() == 4 and not str(request.id).is_empty(), "only ID and key accompany the request")
 			seen.append(request.agent_key)
 			_reply(peer, request, "Reply \u001b[31m" + str(request.agent_key), "git diff")
 		_activity(peer, "conv:pc:0")
-		binder._poll_previews(tick + 2999)
+		binder._poll_previews(tick + 999)
 		check(peer.frames.is_empty(), "no bursts during preload")
 	check(seen.slice(0, 5) == expected, "a busy lead waits behind all five first loads, including another floor")
 	check(session.focused_agent_key == "", "no focus, attachment or receipt")
@@ -313,7 +317,7 @@ func test_preload_every_floor_once_without_camera_or_movement_requests() -> void
 	var first := binder.stations[binder.seating.location("conv:pc:0").y - 1].screen
 	check(first.text == "Reply conv:pc:0" and first.command == "git diff", "show only the desk's own safe text and action")
 	# Drain the final activity, then move the camera, switch floors and replay the roster.
-	binder._poll_previews(19000)
+	binder._poll_previews(12000)
 	for request in _reads(peer):
 		_reply(peer, request, "")
 	binder._poll_previews(3_600_000)
@@ -351,9 +355,9 @@ func test_activity_during_read_coalesces_and_missed_reads_retry_only_once() -> v
 		_activity(peer, str(lead.key))
 		_activity(peer, "stranger")
 	_reply(peer, reads[0], "First", "git diff", "a")
-	binder._poll_previews(12999)
+	binder._poll_previews(10999)
 	check(peer.frames.is_empty(), "activity cannot bypass the shared budget")
-	binder._poll_previews(13000)
+	binder._poll_previews(11000)
 	var pending := _reads(peer)
 	check(pending.size() == 1, "a burst during the read queues one follow-up")
 	binder._poll_previews(20000)
