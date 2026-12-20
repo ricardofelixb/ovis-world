@@ -11,6 +11,11 @@ class Peer extends "res://core/link/link.gd":
 	var frames: Array[Dictionary] = []
 	func send(frame: Dictionary) -> void:
 		frames.append(frame)
+	func deliver(frame: Dictionary) -> void:
+		var parsed: Variant = JSON.parse_string(JSON.stringify(frame))
+		if parsed is Dictionary:
+			var message: Dictionary = parsed
+			receive(message)
 
 
 func _lead(n: int) -> Dictionary:
@@ -33,6 +38,7 @@ func _setup() -> Array:
 	var session := SessionState.new()
 	var peer := Peer.new()
 	session.link = peer
+	session.mirror = peer.mirror
 	var room := Meridian.instantiate() as Node3D
 	(Engine.get_main_loop() as SceneTree).root.add_child(room)
 	room.add_child(session)
@@ -165,6 +171,49 @@ func test_late_or_stale_updates_are_discarded_on_identity_and_turn_changes() -> 
 	check(_reads(peer).is_empty(), "no reads without a live link")
 	var room: Node = parts[3]
 	room.free() # Also frees the session added to it.
+
+
+func test_watch_only_codex_keeps_the_reply_only_for_the_same_session_and_turn() -> void:
+	var parts := _setup()
+	var session: SessionState = parts[0]
+	var peer: Peer = parts[1]
+	var binder: Binder = parts[2]
+	var camera: Camera3D = parts[4]
+	var key := "term:pc:pane0"
+	var lead := _lead(0).merged({"key":key, "keyKind":"term", "target":null, "attention":"done",
+		"previewStamp":"first", "previewRevision":7, "finish":{"epoch":"one", "id":1}}, true)
+	var snapshot := {"v":1, "type":"world.snapshot", "rev":2, "agents":{key:lead},
+		"machines":{"pc":MACHINE.merged({"drive":false}, true)}}
+	peer.deliver(snapshot)
+	_stand_at(camera, binder.desk_for_agent(key))
+	var screen: Idle = binder.stations[binder.seating.location(key).y - 1].screen
+	var tick := 10000
+	for field: String in ["previewRevision", "previewStamp", "attention", "refusal"]:
+		peer.frames.clear()
+		binder._poll_previews(tick)
+		var request: Dictionary = _reads(peer)[0]
+		check(str(request.agent_key) == key, "the unbound lead is readable without drive")
+		peer.deliver({"v":1, "type":"desk.preview", "id":request.id,
+			"agent_key":key, "text":"The fix is ready.", "command":"3 tool calls"})
+		check(screen.text == "The fix is ready." and screen.command == "3 tool calls", "show answer and tool count at rest")
+		peer.frames.clear()
+		binder._poll_previews(tick + 3500)
+		var pending: Dictionary = _reads(peer)[0]
+		match field:
+			"previewRevision": lead.previewRevision += 1
+			"previewStamp": lead.previewStamp = "replacement"
+			"attention": lead.attention = "idle"
+			"refusal": lead.refusal = {"code":"unconfirmed"}
+		snapshot.rev += 1
+		peer.deliver(snapshot)
+		_reply(session, pending, "Late reply", "git diff")
+		check(screen.text == "" and screen.command == "", field + ": invalidate shown and pending previews")
+		tick += 10000
+	peer.frames.clear()
+	binder._poll_previews(tick)
+	check(_reads(peer).is_empty(), "never request a refused desk")
+	var room: Node = parts[3]
+	room.free()
 
 
 func test_seated_desk_is_not_previewed() -> void:

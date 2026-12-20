@@ -1,17 +1,32 @@
+import { createHmac, randomBytes } from "node:crypto";
+import { agentSessionKey } from "@ovis/protocol/live-session";
 import { createOvisClient } from "@ovis/sdk/index";
 import { readSnapshot } from "@ovis/sdk/transport";
 import type { Send } from "../ipc/server";
-import { sanitizeSnippet, type AgentRecord, type WorldModel } from "../model";
-import { sameAgentSession, type ConversationResponse } from "./protocol";
+import { sanitizeSnippet, statusTime, type AgentRecord, type WorldModel } from "../model";
+import { sameAgentSession, type ConversationResponse, type SessionSnapshot } from "./protocol";
 import type { HttpTransportOptions } from "./sdk";
 
 export interface PreviewRequest { id: string; agent_key: string }
+
+// A terminal key alone survives a new host or session. Give the mirror a
+// preview-only comparison token, never a transcript path or session ID.
+const salt = randomBytes(32);
+export function previewStamp(snapshot: SessionSnapshot, pane: SessionSnapshot["panes"][number]) {
+  return createHmac("sha256", salt).update(JSON.stringify([snapshot.herdr_lifetime, snapshot.finish_epoch,
+    pane.tab_id, agentSessionKey(pane.agent_session)])).digest("hex");
+}
 
 // Only plain prose. Reject the whole part, not just a matching substring (and
 // check before clipping so a credential crossing the cut can't leave a prefix).
 function prose(value: unknown) {
   if (typeof value !== "string" || value.length > 8192) return "";
-  const plain = Bun.stripANSI(value).replace(/[\p{Cc}\p{Cf}]/gu, " ");
+  // A final answer often ends with a link on a line of its own. Discard
+  // that line, not arbitrary fragments of sentences or credentials.
+  const plain = Bun.stripANSI(value).split(/\r?\n/)
+    .filter(line => !/^(?:[-*] )?(?:https?:\/\/\S+|\[[^\]]+\]\((?:https?:\/\/|\/)[^)]*\))$/.test(line.trim()))
+    .join(" ").replace(/[\p{Cc}\p{Cf}]/gu, " ");
+  if (/^\s*(?:error\b|failed\b|thinking\b|reasoning\b|working\b|finished\b|done|idle)\s*(?:$|[:(…])/i.test(plain)) return "";
   if (/password|passwd|passphrase|secret|credential|token|authorization|bearer|cookie|api[ _-]?key|private[ _-]?key|access[ _-]?key|\botp\b|pin code|mnemonic|recovery code/i.test(plain)
     || /[=@\\/<>$]|```|\d{6}|[\w+.-]{24}|\b(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-|eyJ)/i.test(plain)) return "";
   const short = sanitizeSnippet(plain) ?? "";
@@ -20,7 +35,20 @@ function prose(value: unknown) {
 
 // Never forward input, summary, output or even a free-form program name.
 function action(name: string, input: string) {
-  if (!/^(?:bash|shell|shell_command|exec_command)$/i.test(name) || typeof input !== "string" || input.length > 8192) return "";
+  if (typeof name !== "string" || typeof input !== "string" || input.length > 8192) return "";
+  switch (name.toLowerCase().replace(/^functions\./, "")) {
+    case "apply_patch": case "edit": case "write": return "Edit file";
+    case "web_search": case "websearch": return "Web search";
+    case "grep": case "glob": return "Search files";
+    case "read": case "read_file": {
+      try {
+        const args = JSON.parse(input);
+        return typeof (args.file_path ?? args.path) === "string" ? "Read file" : "";
+      } catch { return ""; }
+    }
+    case "bash": case "shell": case "shell_command": case "exec": case "exec_command": break;
+    default: return "";
+  }
   let command = input.trim();
   if (command.startsWith("{")) {
     try {
@@ -28,22 +56,101 @@ function action(name: string, input: string) {
       command = args.cmd ?? args.command;
     } catch { return ""; }
   }
+  return commandPrefix(command);
+}
+
+function commandPrefix(command: unknown) {
   return typeof command === "string" ? /^(?:git (?:diff|status|log|show|add|commit|fetch|pull|push|branch|switch|checkout|merge|rebase)|(?:bun|npm|pnpm|yarn) (?:test|install|build)|cargo (?:build|test|check|fmt)|go (?:build|test)|pytest|rg|ls|make|godot)(?=[ \t]|$)/.exec(command)?.[0] ?? "" : "";
 }
 
 function latest(page: ConversationResponse, agent: AgentRecord) {
-  if (page.unavailable || !page.source.endsWith("-transcript")) return;
-  const turn = page.turns.at(-1);
-  if (turn?.role !== "assistant" || page.turns.at(-2)?.role !== "user") return;
-  // During a transition the reader can still be serving the last finished prompt.
-  const at = Date.parse(turn.end_ts ?? turn.ts ?? "");
-  if (agent.attention === "working" && agent.changedAt && !(at >= agent.changedAt)) return;
-  let text = "", command = "";
-  for (const part of turn.parts.slice(-64)) {
-    if (part.kind === "text" && !part.failed && (!part.phase || ["commentary", "final_answer"].includes(part.phase))) text = prose(part.text);
-    if (part.kind === "tool") command = action(part.name, part.input);
+  if (page.unavailable || page.source !== `${agent.agentKind}-transcript`) return;
+  const turns = page.turns.slice(-65);
+  const prompt = turns.findLastIndex(turn => turn.role === "user");
+  if (prompt < 0) return;
+  // Several assistant records can answer one prompt. Search backwards for
+  // each field independently; a filtered part is not a new update.
+  let text = "", command = "", remaining = 64;
+  for (let i = turns.length - 1; i > prompt && remaining && !(text && command); i--) {
+    const turn = turns[i]!;
+    if (turn.role !== "assistant") return;
+    const at = Date.parse(turn.end_ts ?? turn.ts ?? "");
+    if (agent.attention === "working" && agent.changedAt && !(at >= agent.changedAt)) break;
+    for (const part of turn.parts.slice(-remaining).reverse()) {
+      remaining--;
+      if (part.kind === "text" && !part.failed && (!part.phase || ["commentary", "final_answer"].includes(part.phase))) text ||= prose(part.text);
+      if (part.kind === "tool" && !part.error && part.state !== "error") command ||= action(part.name, part.input);
+    }
   }
   return { text, command };
+}
+
+// Parse only the last complete Codex exchange above the composer. No
+// reverse search for plausible prose in a clipped or unfamiliar layout.
+function visibleCodex(value: string, working: boolean) {
+  if (typeof value !== "string" || value.length > 65536 || /[^\P{Cc}\n\r]|\p{Cf}/u.test(value)) return;
+  const lines = value.replace(/\r\n/g, "\n").replace(/\n$/, "").split("\n").map(line => line.trimEnd());
+  if (lines.length > 120 || lines.some(line => line.includes("\r"))) return;
+  const composer = lines.findLastIndex(line => /^›(?: |$)/.test(line));
+  // A status line, or a model line and a shortcuts line. Never read.
+  const footer = lines.slice(composer + 1).filter(Boolean);
+  if (composer < 3 || lines[composer - 1] || footer.length < 1 || footer.length > 2 ||
+      footer.some(line => !/^  [^\s•›▸└│├]/.test(line))) return;
+  const body = lines.slice(0, composer);
+  const prompt = body.findLastIndex(line => /^›(?: |$)/.test(line));
+  if (prompt < 0 || !/^› \S/.test(body[prompt]!)) return;
+  let i = prompt + 1;
+  while (/^  \S/.test(body[i] ?? "")) i++;
+  if (body[i] !== "") return;
+  let text = "", command = "", progress = false;
+  while (i < body.length) {
+    const line = body[i++]!;
+    if (!line) continue;
+    if (progress) return;
+    // Trailing status segments after the parenthesis are never read.
+    if (/^• Working \([^)]+\)(?: |$)/.test(line)) {
+      progress = true;
+      if (body[i]?.startsWith("  └ ")) i++;
+      continue;
+    }
+    // The idle divider between a turn's work and its final answer.
+    if (/^▸ Worked for (?:\d+h )?(?:\d+m )?\d+s(?: • .+)?$/.test(line)) continue;
+    const activity = groupLabel(line);
+    if (activity === undefined) return;
+    if (activity) {
+      command = activity;
+      continue;
+    }
+    if (!/^• \S/.test(line) || /^• (?:Ran|Running|Explored|Exploring|Edited|Editing|Searched|Searching|Called|Calling|Waited|Waiting|Thinking|Thought|Worked|Working|Error|Failed)\b/i.test(line)) return;
+    const message = [line.slice(2)];
+    while (/^  \S/.test(body[i] ?? "")) {
+      if (/^  [└│├▸•›]/.test(body[i]!)) return;
+      message.push(body[i++]!.slice(2));
+    }
+    // Later paragraphs of the same answer are skipped, never shown.
+    for (let next = i; body[next] === "" || /^  \S/.test(body[next] ?? ""); next++) {
+      if (body[next] && !/^  [└│├▸•›]/.test(body[next]!)) i = next + 1;
+      else if (body[next]) return;
+    }
+    text = prose(message.join("\n")) || text;
+  }
+  if (working === progress) return { text, command };
+}
+
+// "" for a line that isn't a tool group, undefined for a malformed one.
+function groupLabel(line: string) {
+  if (!line.startsWith("    ▸ ")) return "";
+  const plural = (count: number, noun: string) => `${count} ${noun}${count === 1 ? "" : "s"}`;
+  const group = /^    ▸ (\d+) tool calls? · (?:Ran|Running) (.+)$/.exec(line);
+  if (group) return valid(group[1]) ? commandPrefix(group[2]) || plural(Number(group[1]), "tool call") : undefined;
+  const commands = /^    ▸ Ran (\d+) commands?$/.exec(line);
+  if (commands) return valid(commands[1]) ? plural(Number(commands[1]), "command") : undefined;
+  const one = /^    ▸ (?:Ran|Running) (\S.*)$/.exec(line);
+  if (one && !/^\d/.test(one[1]!)) return commandPrefix(one[1]) || "1 tool call";
+}
+
+function valid(count: string | undefined) {
+  return /^[1-9]\d{0,3}$/.test(count ?? "");
 }
 
 export function deskPreviews(config: HttpTransportOptions, send: Send, owner: AbortSignal, world: () => WorldModel) {
@@ -54,8 +161,8 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
   return async ({ id, agent_key }: PreviewRequest) => {
     if (owner.aborted || typeof id !== "string" || !/^[A-Za-z0-9_.:-]{1,128}$/.test(id) || typeof agent_key !== "string") return;
     const agent = world().agents[agent_key];
-    if (world().needsSnapshot || !agent?.target || agent.freshness !== "live" || agent.helper || agent.parentKey ||
-        !agent.capabilities.reply_final || pending.has(agent_key) || pending.size >= 2) return;
+    if (world().needsSnapshot || !agent?.previewStamp || agent.refusal || agent.freshness !== "live" || agent.helper || agent.parentKey ||
+        (!agent.target && agent.agentKind !== "codex") || !agent.capabilities.reply_final || pending.has(agent_key) || pending.size >= 2) return;
     const now = performance.now();
     while (starts.length && starts[0]! <= now - 2000) starts.shift();
     if (starts.length >= 2) return;
@@ -64,29 +171,49 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
     const signal = AbortSignal.any([owner, AbortSignal.timeout(1800)]);
     const { machineId, paneId, terminalId, workspaceId, agentKind, target } = agent;
     const pc = client.machine(machineId);
-    // session.read follows a pane, not a binding. Bracket it with independent
-    // passive checks, including for confirmed sessions without a public ID.
+    // The SDK roster verifies bindings/refusals; only the passive snapshot
+    // also names the foreground process, host lifetime and terminal turn.
     async function occupant() {
-      const row = (await pc.sessions.list({ signal })).find(r => r.paneId === paneId);
-      return row && row.target?.binding === target.binding && row.terminalId === terminalId &&
-        row.workspaceId === workspaceId && row.agent === agentKind ? row : undefined;
+      const [sessions, snapshot] = await Promise.all([
+        pc.sessions.list({ signal }), readSnapshot(client.transport, machineId, { passive: true, signal }),
+      ]);
+      const rows = sessions.filter(r => r.paneId === paneId);
+      const panes = snapshot.panes.filter(p => p.pane_id === paneId);
+      const row = rows[0], pane = panes[0];
+      if (rows.length !== 1 || panes.length !== 1 || !row || !pane || row.targetRefusal || pane.parent_pane_id ||
+          !terminalId?.trim() || !workspaceId?.trim() || !row.tabId?.trim() || row.tabId !== pane.tab_id ||
+          row.terminalId !== terminalId || pane.terminal_id !== terminalId || row.workspaceId !== workspaceId || pane.workspace_id !== workspaceId ||
+          row.agent !== agentKind || pane.agent !== agentKind || row.target?.binding !== target?.binding ||
+          !sameAgentSession(row.session, pane.agent_session) || previewStamp(snapshot, pane) !== agent!.previewStamp ||
+          row.status !== pane.agent_status || (row.status !== agent!.attention && !(agent!.finishSeen && row.status === "done")) ||
+          statusTime(row.status, pane) !== agent!.changedAt || (agent!.finish && agent!.finish.id !== pane.finish_id) ||
+          (agent!.previewRevision !== undefined && agent!.previewRevision !== pane.revision)) return;
+      return pane;
     }
     try {
       const before = await occupant();
       if (!before) return;
-      const page = await pc.sessions.get(agent.paneId).read({ prompts: 1, signal }).catch(() => undefined);
-      const preview = page && latest(page, agent);
-      let text = preview?.text ?? "";
-      if (!text && agent.attention === "blocked") {
-        const snapshot = await readSnapshot(client.transport, agent.machineId, { passive: true, signal });
-        const pane = snapshot.panes.find(p => p.pane_id === agent.paneId);
-        if (pane?.terminal_id === agent.terminalId && pane.agent_status === "blocked" && pane.agent === before.agent &&
-            pane.workspace_id === before.workspaceId && sameAgentSession(pane.agent_session, before.session)) text = prose(pane.agent_message);
+      const session = pc.sessions.get(paneId);
+      const page = target ? await session.read({ prompts: 1, signal }) : undefined;
+      let preview = page && latest(page, agent);
+      if (agentKind === "codex" && (!page || (page.source === "scrollback" && !page.recovery && !page.turns.length &&
+          (page.unavailable === "not_found" || page.unavailable === "no_reader")))) {
+        if (!["working", "idle", "done"].includes(agent.attention) || !Number.isSafeInteger(before.revision) || before.revision <= 0 ||
+            before.scroll?.offset_from_bottom || before.turn_failed || before.restore_error || before.state_labels?.["ovis.view"] === "work" ||
+            (!target && before.agent_session) || (agent.previewRevision === undefined && !agent.changedAt && !agent.finish)) return;
+        const read = await session.terminal.read({ source: "visible", format: "text", lines: 120, signal });
+        if (read.pane_id !== paneId || read.workspace_id !== workspaceId || read.tab_id !== before.tab_id || read.revision !== before.revision ||
+            read.source !== "visible" || read.format !== "text" || read.truncated !== false) return;
+        preview = visibleCodex(read.text, agent.attention === "working");
       }
+      let text = preview?.text ?? "";
+      if (!text && agent.attention === "blocked") text = prose(before.agent_message);
       if (!text && ["working", "blocked"].includes(agent.attention)) text = prose(agent.plan?.current);
       const after = await occupant();
-      if (signal.aborted || !after || after.status !== before.status || !sameAgentSession(before.session, after.session) ||
-          world().needsSnapshot || world().agents[agent_key] !== agent) return;
+      if (signal.aborted || !after || after.agent_status !== before.agent_status || after.revision !== before.revision ||
+          after.finish_id !== before.finish_id || !Bun.deepEquals(after.core_status_time, before.core_status_time) ||
+          !Bun.deepEquals(after.scroll?.offset_from_bottom, before.scroll?.offset_from_bottom) || after.turn_failed !== before.turn_failed ||
+          world().needsSnapshot || !Bun.deepEquals(world().agents[agent_key], agent)) return;
       send({ type: "desk.preview", id, agent_key, text, command: preview?.command ?? "" });
     } catch { /* Leave the screen blank on timeout, missing reader or ambiguous identity. */ }
     finally { pending.delete(agent_key); }
