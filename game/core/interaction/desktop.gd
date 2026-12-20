@@ -753,15 +753,21 @@ func _roaming() -> bool:
 func _update_focus(delta: float, target: Target) -> void:
 	if _session.graphics.preset != "ultra" or _session.reduced_motion or _fade.visible or not _live_view():
 		_desk_focus.clear()
-	elif delta > 0:
-		if walk.seated:
-			_desk_focus.advance(delta, _binder.desk_for_agent(_session.desk_agent_key), true)
-		else:
-			# Tab and the return from a seat bypass the cursor ray. Keep
-			# tracking the actual view while the controls are still locked.
-			if not walk.standing or (target and _tab_selected()):
-				target = _hit(Pointer.GamepadPointer.ray(walk.eye))
-			_desk_focus.advance(delta, target.desk if target else null, false)
+		return
+	if delta <= 0:
+		return
+	if walk.seated:
+		_desk_focus.advance(delta, _binder.desk_for_agent(_session.desk_agent_key), true)
+		return
+	var ray := Pointer.GamepadPointer.ray(walk.eye)
+	# A desk crossing the reticle while strafing or retreating isn't a look.
+	# Use eased travel, not key state, so coasting doesn't start a fresh dwell.
+	if walk.standing and not walk.velocity.is_zero_approx() and walk.velocity.normalized().dot(ray) < 0.5:
+		target = null
+	elif not walk.standing or (target and _tab_selected()):
+		# Tab and the return from a seat bypass the cursor ray.
+		target = _hit(ray)
+	_desk_focus.advance(delta, target.desk if target else null, false)
 
 
 func _voice_key(target: Target) -> String:
