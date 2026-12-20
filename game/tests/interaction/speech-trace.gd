@@ -89,5 +89,6 @@ func _preview_peak(session: SessionState, volume: int) -> float:
 	while not preview.voice.is_empty():
 		await process_frame
 		for sample in capture.get_buffer(capture.get_frames_available()):
+			assert(is_equal_approx(sample.x, sample.y), "Settings previews stay centered")
 			peak = maxf(peak, absf(sample.x))
 	return peak

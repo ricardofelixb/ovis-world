@@ -266,7 +266,8 @@ func _roaming_mix(session: SessionState) -> void:
 	var lead: Dictionary = agents.a
 	lead.previewStamp = "test"
 	lead.capabilities.dictate = true
-	agents.h = lead.merged({"key":"h", "parentKey":"a", "helper":true, "terminalId":"helper", "paneId":"h"}, true)
+	agents.h = lead.merged({"key":"h", "parentKey":"a", "helper":true, "terminalId":"helper",
+		"paneId":"h", "target":null}, true)
 	session.mirror.changed.emit()
 	controls.gaze_voice.mic.stream = null
 	_take("a")
@@ -284,6 +285,15 @@ func _roaming_mix(session: SessionState) -> void:
 	_key(KEY_ESCAPE)
 	assert(peer.frames[-1].type == "voice.cancel")
 	eye.transform = head
+	await _helper_mix(session)
+	agents.erase("h")
+	session.mirror.changed.emit()
+	loader.user.transform = start
+	eye.transform = head
+
+
+func _helper_mix(session: SessionState) -> void:
+	var agents := session.mirror.agents
 	var reply := _take("h")
 	var mini := loader.binder.stations[1].team.targets()["h"]
 	var helper := await _levels("helper")
@@ -299,10 +309,14 @@ func _roaming_mix(session: SessionState) -> void:
 	peer.pcm.emit(_tone(11, 1))
 	var stopped := await _levels("replaced")
 	assert(stopped.length() < 0.0001 and controls.gaze_voice.speaker.queue.is_empty())
-	agents.erase("h")
+	# A model swap frees the original miniature without changing its identity.
+	_take("h")
+	agents.h.species = "penguin"
 	session.mirror.changed.emit()
-	loader.user.transform = start
-	eye.transform = head
+	assert(not is_instance_valid(mini))
+	var lost := await _levels("source freed before playback")
+	assert(lost.length() < 0.0001 and peer.frames[-1].type == "voice.cancel")
+	assert(not controls.gaze_voice.speaker.playing and controls.gaze_voice.speaker.queue.is_empty())
 
 
 func _between_sentences(session: SessionState, receipt: String) -> void:
