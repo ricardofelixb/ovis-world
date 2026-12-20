@@ -19,6 +19,8 @@ var holder: Node3D
 var peer: Peer
 var session: SessionState
 var desk: Desk
+var clipboard := ""
+var copied: Array[String] = []
 var row := {"machineId":"m", "terminalId":"t", "paneId":"p", "agentKind":"pi", "freshness":"live",
 	"target":{"binding":"one"}, "capabilities":{"send":true, "dictate":true, "speak":true}}
 
@@ -227,6 +229,10 @@ func _seat() -> void:
 	peer = Peer.new()
 	session = SessionState.new()
 	desk = Desk.new()
+	desk.clipboard_get = func() -> String: return clipboard
+	desk.clipboard_set = func(text: String) -> void: copied.append(text)
+	desk.clipboard_has_image = func() -> bool: return false
+	desk.clipboard_get_image = func() -> Image: return null
 	var tree := Engine.get_main_loop() as SceneTree
 	tree.root.add_child(session)
 	session.link = peer
@@ -268,8 +274,6 @@ func _keys() -> Array:
 func test_copy_writes_selection_and_never_sends_ctrl_c() -> void:
 	_seat()
 	_grant()
-	var copied: Array[String] = []
-	desk.clipboard_set = func(text: String) -> void: copied.append(text)
 	var panel := desk.seated_panel
 	_drag(desk.handle, _point(panel, Vector2i(6, 0)), _point(panel, Vector2i(2, 1)))
 	check(panel.selected_text() == "world\nsec", "desk routes a seated drag: %s" % panel.selected_text().c_escape())
@@ -303,8 +307,6 @@ func test_copy_writes_selection_and_never_sends_ctrl_c() -> void:
 func test_image_paste_shortcuts_and_results() -> void:
 	_seat()
 	var image := Image.create_empty(2, 1, false, Image.FORMAT_RGB8)
-	var clipboard := [""]
-	desk.clipboard_get = func() -> String: return clipboard[0]
 	desk.clipboard_has_image = func() -> bool: return true
 	desk.clipboard_get_image = func() -> Image: return image
 	_chord(KEY_V)
@@ -328,19 +330,18 @@ func test_image_paste_shortcuts_and_results() -> void:
 	peer.received.emit({"type":"image.end", "clip_id":id, "error":""})
 	check(desk.notice.text == "Image pasted", "matched insertion confirmed")
 	desk.screen.toggle()
-	clipboard[0] = "text"
-	_chord(KEY_V)
-	check(_keys().size() == 1 and str(_keys()[0].text) == "text", "Ctrl+Shift+V prefers text")
 	peer.frames.clear()
 	_chord(KEY_V, false, false)
 	var next: int = peer.frames[0].clip_id
-	check(next > id and peer.frames.size() == 2 and _keys().is_empty(), "fullscreen Ctrl+V prefers an image with a fresh ID")
+	check(next > id and peer.frames.size() == 2 and _keys().is_empty(), "fullscreen Ctrl+V falls back to an image with a fresh ID")
 	peer.received.emit({"type":"image.end", "clip_id":next, "error":"Upload failed"})
 	check(desk.notice.text == "Upload failed", "upload errors reach the desk")
-	desk.clipboard_has_image = func() -> bool: return false
-	_chord(KEY_V, false, false)
-	var ctrl: bool = _keys().size() == 1 and _keys()[0].ctrl
-	check(ctrl and str(_keys()[0].key) == "v", "Ctrl+V still reaches the PTY without an image")
+	clipboard = "text"
+	for shift: bool in [true, false]:
+		peer.frames.clear()
+		_chord(KEY_V, false, shift)
+		check(peer.frames.size() == 1 and _keys().size() == 1 and str(_keys()[0].text) == "text",
+			"both paste shortcuts prefer text over an image, shift=%s" % shift)
 	session.free()
 
 
@@ -348,7 +349,6 @@ func test_image_paste_rejects_empty_and_large_images_and_cancels_on_blur() -> vo
 	_seat()
 	_grant()
 	desk.clipboard_has_image = func() -> bool: return true
-	desk.clipboard_get_image = func() -> Image: return null
 	_chord(KEY_V, false, false)
 	check(peer.frames.is_empty() and desk.notice.text == "Clipboard empty", "clipboard can change before the read")
 	desk.clipboard_get_image = func() -> Image:
@@ -371,10 +371,8 @@ func test_image_paste_rejects_empty_and_large_images_and_cancels_on_blur() -> vo
 
 func test_paste_sends_text_and_shift_enter_between_lines() -> void:
 	_seat()
-	desk.clipboard_has_image = func() -> bool: return false
-	var clipboard := ["echo hi"]
-	desk.clipboard_get = func() -> String: return clipboard[0]
-	_chord(KEY_V)
+	clipboard = "echo hi"
+	_chord(KEY_V, false, false)
 	check(_keys().is_empty() and desk.notice.text == "Paste not sent", "paste needs a live grant")
 	_grant()
 	var started: Array[int] = [0]
@@ -382,7 +380,8 @@ func test_paste_sends_text_and_shift_enter_between_lines() -> void:
 	var panel := desk.seated_panel
 	_drag(desk.handle, _point(panel, Vector2i(0, 0)), _point(panel, Vector2i(4, 0)))
 	check(panel.has_selection(), "selection before paste")
-	_chord(KEY_V)
+	_chord(KEY_V, false, false)
+	_chord(KEY_V, true, false)
 	var keys := _keys()
 	var expected := {"v":1, "type":"terminal.key", "agent_key":"a", "input_id":"token", "key":"", "text":"echo hi",
 		"shift":false, "ctrl":false, "alt":false}
@@ -390,8 +389,8 @@ func test_paste_sends_text_and_shift_enter_between_lines() -> void:
 	check(not panel.has_selection() and started[0] > 0, "paste clears the selection and interrupts speech")
 
 	peer.frames.clear()
-	clipboard[0] = "one\r\ntwo\n\n\tthree\rfour"
-	_chord(KEY_V)
+	clipboard = "one\r\ntwo\n\n\tthree\rfour"
+	_chord(KEY_V, false, false)
 	var sent := _keys().map(func(frame: Dictionary) -> String:
 		return "<S-Enter>" if frame.key == "Enter" and frame.shift and frame.text == "" else str(frame.key) + str(frame.text))
 	check(sent == ["one", "<S-Enter>", "two", "<S-Enter>", "<S-Enter>", "    three", "<S-Enter>", "four"],
@@ -403,7 +402,7 @@ func test_paste_sends_text_and_shift_enter_between_lines() -> void:
 			["a\u0001b", "Cannot paste control characters"], ["a\u0085b", "Cannot paste control characters"],
 			["a\u2028b", "Cannot paste control characters"], ["x".repeat(32769), "Clipboard too long"]]:
 		peer.frames.clear()
-		clipboard[0] = case[0]
-		_chord(KEY_V)
-		check(_keys().is_empty() and desk.notice.text == str(case[1]), "refuse %s cleanly" % case[1])
+		clipboard = case[0]
+		_chord(KEY_V, false, false)
+		check(peer.frames.is_empty() and desk.notice.text == str(case[1]), "refuse %s without sending Ctrl+V" % case[1])
 	session.free()
