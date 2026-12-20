@@ -63,7 +63,8 @@ func _batch_joinery(suffix: String) -> void:
 					surfaces[finish] = SurfaceTool.new()
 				surfaces[finish].append_from(part.mesh, i, part.transform)
 		if part != target:
-			part.free()
+			$Folio.remove_child(part)
+			part.queue_free()
 	if build:
 		var merged := ArrayMesh.new()
 		for finish in surfaces:
@@ -74,8 +75,13 @@ func _batch_joinery(suffix: String) -> void:
 	# already includes each active finish, including that override.
 	for i in target.get_surface_override_material_count():
 		target.set_surface_override_material(i, null)
+	# Expand symmetrically so the display and stools don't shift the point
+	# used for LOD distances and dynamic lightmap sampling.
+	var center := target.transform * target.get_aabb().get_center()
 	target.transform = Transform3D.IDENTITY
 	target.mesh = _joinery[suffix]
+	var bounds := target.get_aabb().grow(0.00001) # Allow for rounding at the mirrored edge.
+	target.custom_aabb = bounds.merge(AABB(2 * center - bounds.end, bounds.size))
 
 
 func _ready() -> void:
