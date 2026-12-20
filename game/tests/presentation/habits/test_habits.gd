@@ -283,7 +283,10 @@ func test_species_change_cancels_active_sip_and_restores_mug() -> void:
 	actor._process(0.1)
 	check(actor.find_child("Cigar", true, false) != null, "cigar mounted before in-place species change")
 	actor.set_species(&"pi")
-	check(actor.find_child("Cigar", true, false) == null, "in-place set_species clears cigar")
+	cues.advance(0.1, 23.0)
+	actor._process(0.1)
+	check(cues._habits.active == &"", "in-place set_species cancels scheduled habit")
+	check(actor.find_child("Cigar", true, false) == null, "in-place set_species keeps cigar cleared on next tick")
 	desk.free()
 
 
@@ -291,8 +294,8 @@ func test_interrupted_cigar_enforces_cooldown() -> void:
 	var habits := Habits.new()
 	habits.configure("smoker-1", 11)
 	habits.force_habit(&"cigar")
-	habits.advance(1.2, &"idle", 23.0, false, false)
-	# Interrupt mid-puff with speech after cigar visibly started.
+	habits.advance(0.25, &"idle", 23.0, false, false)
+	# Interrupt early once the cigar has visibly started appearing.
 	habits.advance(0.1, &"idle", 23.0, true, false)
 	check(habits.active == &"", "speech interrupts cigar")
 	var early_cigar := false

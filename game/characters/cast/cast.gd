@@ -1,5 +1,7 @@
 extends Node3D
 
+signal species_changed(species: StringName)
+
 const Sculpt = preload("sculpt.gd")
 const EYE_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .173, &"penguin": .192, &"arch": .177, &"herald": .164, &"pi": .195}
 const JAW_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .181, &"penguin": .19, &"arch": .177, &"herald": .174, &"pi": .188}
@@ -36,6 +38,7 @@ func set_species(value: StringName) -> void:
 		_species = value
 		if is_node_ready():
 			_build()
+		species_changed.emit(_species)
 
 func set_mood(value: StringName) -> void:
 	if value not in [&"stab", &"angry", &"happy", &"content"]:

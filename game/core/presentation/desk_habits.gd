@@ -84,8 +84,8 @@ func note_finish(worked_seconds: float) -> void:
 func cancel() -> void:
 	if active != &"":
 		# Record a habit once it has visibly started so interrupting a cigar
-		# mid-puff still enforces its cooldown.
-		if elapsed >= 0.35:
+		# even early in its raise still enforces its cooldown.
+		if elapsed >= 0.05:
 			_last_habit = active
 			_last_at[active] = _clock
 		active = &""

@@ -206,7 +206,9 @@ func _mascot(agent: Dictionary, inactive: bool, reduced: bool) -> void:
 			return
 		actor = (load(path) as PackedScene).instantiate() as Node3D
 		if actor is Cast:
-			(actor as Cast).set_species(species)
+			var cast_actor := actor as Cast
+			cast_actor.set_species(species)
+			cast_actor.species_changed.connect(_on_species_changed)
 		else:
 			_input = actor.get("input")
 		_desk.get_node("seat_mascot").add_child(actor)
@@ -250,6 +252,12 @@ func trigger_habit(habit: StringName, look_side := 1) -> void:
 		return
 	_habits.force_habit(habit, look_side)
 	(actor as Cast).set_habit(_habits.active, _habits.elapsed, _habits.duration, _habits.side)
+
+
+func _on_species_changed(species: StringName) -> void:
+	_species = species
+	_habits.cancel()
+	_restore_mug()
 
 
 func _restore_mug() -> void:
