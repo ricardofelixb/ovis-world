@@ -3,6 +3,7 @@ extends "res://tests/case.gd"
 const Room := preload("res://worlds/meridian/meridian.tscn")
 const Desk := preload("res://worlds/meridian/desk/hero_desk.tscn")
 const SessionState := preload("res://core/session.gd")
+const Atmosphere := preload("res://worlds/meridian/atmosphere.gd")
 
 
 func _session() -> SessionState:
@@ -111,6 +112,80 @@ func test_low_preset_trims_meridian_shadows_probes_and_distant_detail() -> void:
 	check((desk.get_node("lamp/Bulb") as SpotLight3D).shadow_enabled, "Switching back to High restores Bulb shadow")
 	check((room.get_node("Lighting/Lounge") as OmniLight3D).shadow_enabled, "Switching back to High restores Lounge shadow")
 	check((room.get_node("Lighting/EastBay") as ReflectionProbe).visible, "High keeps EastBay lounge reflections")
+	session.graphics.select(prev_preset)
+	view.free()
+
+
+func _folio_ranges(desk: Node3D) -> Dictionary[String, Vector2]:
+	var ranges: Dictionary[String, Vector2] = {}
+	for part: MeshInstance3D in desk.find_children("SM_*", "MeshInstance3D", true, false):
+		ranges[String(part.name)] = Vector2(part.visibility_range_begin, part.visibility_range_end)
+	return ranges
+
+
+func test_ultra_preset_raises_monitor_resolution_and_distance_fidelity() -> void:
+	var view := SubViewport.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	var session := _session()
+	var prev_preset := session.graphics.preset
+	session.graphics.select("high")
+	session.graphics.apply(view, null)
+	var camera := Camera3D.new()
+	view.add_child(camera)
+	var room := Room.instantiate()
+	var desks: Array[Node3D] = []
+	for slot in room.find_children("desk_slot_*", "Marker3D", true, false):
+		var desk := Desk.instantiate() as Node3D
+		slot.add_child(desk)
+		desks.append(desk)
+	room.add_child(Atmosphere.new())
+	view.add_child(room)
+	camera.make_current()
+	var hero := desks[0]
+	var far := desks[desks.size() - 1]
+	camera.global_transform = (hero.get_node("focus_camera") as Camera3D).global_transform
+	for desk in desks:
+		desk.call("_process", 0.0)
+	var far_card := far.get_node("Terminal") as SubViewport
+	check(far_card.size == Vector2i(480, 270), "High keeps far idle monitors at quarter size")
+	var authored := _folio_ranges(far)
+	check(authored["SM_Joinery"] == Vector2(0.0, 3.5) and authored["SM_Joinery_LOD2"] == Vector2(8.0, 0.0),
+		"High keeps authored Folio LOD ranges")
+	var bulb := far.get_node("lamp/Bulb") as SpotLight3D
+	var fill := room.get_node("Lighting/North") as Light3D
+	var pendant: SpotLight3D = room.get_node("desk_slot_%02d" % 2).get_meta(&"pendant")
+	var sun := room.get_node("Atmosphere").find_children("*", "DirectionalLight3D", false, false)[0] as DirectionalLight3D
+
+	session.graphics.select("ultra")
+	session.graphics.apply(view, null)
+	for desk in desks:
+		desk.call("_process", 0.0)
+		var card := desk.get_node("Terminal") as SubViewport
+		check(card.size == Vector2i(1920, 1080), "Ultra idle monitor at full size: %s" % desk.get_parent().name)
+		var glass := (desk.get_node("monitor_surface") as MeshInstance3D).material_override as StandardMaterial3D
+		check(glass.texture_filter == BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC, "Anisotropic idle monitor")
+	var ultra := _folio_ranges(far)
+	for key: String in authored:
+		check(ultra[key].is_equal_approx(authored[key] * 2.5), "Ultra scales %s LOD range" % key)
+		if key.ends_with("_LOD1"):
+			var piece := key.trim_suffix("_LOD1")
+			check(is_equal_approx(ultra[piece].y, ultra[key].x) and is_equal_approx(ultra[key].y, ultra[piece + "_LOD2"].x)
+				and is_zero_approx(ultra[piece + "_LOD2"].y), "Seamless Ultra LODs for %s" % piece)
+	check(is_equal_approx(bulb.distance_fade_begin, 22.0), "Ultra desk bulb fades at 22 m")
+	check(is_equal_approx(fill.distance_fade_begin, 30.0), "Ultra fill lights fade at 30 m")
+	check(is_equal_approx(pendant.distance_fade_begin, 26.0), "Ultra secondary pendants fade at 26 m")
+	check(sun.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
+		and is_equal_approx(sun.directional_shadow_max_distance, 42.0), "Ultra sun uses 4 splits to 42 m")
+
+	session.graphics.select("high")
+	session.graphics.apply(view, null)
+	check(far_card.size == Vector2i(480, 270), "Back to High shrinks far idle monitors")
+	check(_folio_ranges(far) == authored, "Back to High restores authored LOD ranges")
+	check(is_equal_approx(bulb.distance_fade_begin, 12.0), "High desk bulb fade")
+	check(is_equal_approx(fill.distance_fade_begin, 18.0), "High fill light fade")
+	check(is_equal_approx(pendant.distance_fade_begin, 13.0), "High secondary pendant fade")
+	check(sun.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		and is_equal_approx(sun.directional_shadow_max_distance, 26.0), "High sun uses 2 splits to 26 m")
 	session.graphics.select(prev_preset)
 	view.free()
 

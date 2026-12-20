@@ -15,7 +15,16 @@ func test_live_presets_and_saved_overrides() -> void:
 		check(view.msaa_3d == samples[preset], preset + " MSAA")
 		check(is_equal_approx(view.scaling_3d_scale, 0.77 if preset == "low" else 1.0), "scale")
 		check((view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR) == (preset == "low"), "spatial FSR on Low")
-		check(is_equal_approx(view.mesh_lod_threshold, 3.0 if preset == "low" else 1.0), "LOD threshold")
+		var lods: Dictionary[String, float] = {"low": 3.0, "medium": 1.0, "high": 1.0, "ultra": 0.35}
+		var lod := lods[preset]
+		check(is_equal_approx(view.mesh_lod_threshold, lod), preset + " LOD threshold")
+		var ultra := preset == "ultra"
+		check(is_equal_approx(room.volumetric_fog_length, 32.0 if ultra else 14.0), preset + " fog length")
+		var row: Dictionary = Presets.ROWS[preset]
+		var fade_from: float = row.ss_fade_from
+		var fade_to: float = row.ss_fade_to
+		check(is_equal_approx(fade_from, 24.0 if ultra else 14.0)
+			and is_equal_approx(fade_to, 38.0 if ultra else 22.0), preset + " SSAO/SSIL fade")
 		var expected_aniso := Viewport.ANISOTROPY_2X if preset == "low" else (Viewport.ANISOTROPY_16X if preset == "ultra" else Viewport.ANISOTROPY_4X)
 		check(view.anisotropic_filtering_level == expected_aniso, "anisotropy")
 		var effects := preset in ["high", "ultra"]
