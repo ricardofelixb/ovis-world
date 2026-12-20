@@ -10,6 +10,7 @@ const Seating = preload("seating.gd")
 const Board = preload("operations_board.gd")
 const Team = preload("desk_team.gd")
 const Idle = preload("res://worlds/meridian/desk/idle_screen.gd")
+const PaneFoley = preload("res://core/audio/pane_foley.gd")
 const Neon = preload("res://worlds/meridian/workspace_neon.gd")
 const Pendant = preload("res://worlds/meridian/pendant.gd")
 const HERO = preload("res://worlds/meridian/desk/hero_desk.tscn")
@@ -103,9 +104,19 @@ var _previews: Dictionary[String, Preview] = {}
 var _queued: Dictionary[String, bool] = {}
 var _priority_preview := ""
 var _asks := 0
+const LIVE_SPILL_COLOR := Color("b8e0ea")
+const LIVE_SPILL_HOLD := 0.85
+const LIVE_SPILL_WINDOW := 0.6
+const LIVE_SPILL_MIN_GLYPHS := 6
+
 var _next_preview := 0
 var _next_preview_batch := 0
 var _clock: Object
+var _spill_foley := PaneFoley.new()
+var _live_spill_key := ""
+var _live_spill_ttl := 0.0
+var _live_spill_batches: Array[Vector2] = []
+var _spill_clock := 0.0
 var _preview_clock := 0
 
 
@@ -293,6 +304,8 @@ func travel(number: int) -> void:
 func _focus_changed(key: String) -> void:
 	if not is_inside_tree():
 		return
+	_spill_foley.clear()
+	_clear_live_spill()
 	_watch = identity(key)
 	_render()
 	if _watch.is_empty() or not _session.has_input_focus or _session.link.state != SessionState.Link.State.READY:
@@ -433,6 +446,8 @@ func _paint_labels(entry: Floor) -> void:
 func _render() -> void:
 	var agents := _session.mirror.agents
 	var selected := _session.focused_agent_key
+	if not _live_spill_key.is_empty() and selected != _live_spill_key:
+		_clear_live_spill()
 	board.set_process_unhandled_input(selected.is_empty())
 	for i in stations.size():
 		var station := stations[i]
@@ -440,6 +455,7 @@ func _render() -> void:
 		station.slot.set_meta(&"agent_key", station.key)
 		var lead: Dictionary = agents.get(station.key, {})
 		station.cues.apply(lead, stale, _session.reduced_motion)
+		station.cues.set_focused(selected == station.key)
 		if selected != station.key:
 			station.cues.output(0, Color.BLACK)
 		if station.team:
@@ -589,6 +605,47 @@ func _received(frame: Dictionary) -> void:
 		_refresh()
 	elif frame.type in ["desk.preview", "desk.preview.changed"]:
 		_preview(frame)
+	elif str(frame.type).begins_with("desk.terminal."):
+		_terminal_spill(frame)
+
+
+func _clear_live_spill() -> void:
+	_live_spill_key = ""
+	_live_spill_ttl = 0.0
+	_live_spill_batches.clear()
+
+
+func _prune_live_spill() -> void:
+	while not _live_spill_batches.is_empty() and _spill_clock - _live_spill_batches[0].x > LIVE_SPILL_WINDOW:
+		_live_spill_batches.pop_front()
+
+
+func _terminal_spill(frame: Dictionary) -> void:
+	var key := _session.focused_agent_key
+	if key.is_empty() or key != _session.desk_agent_key or frame.get("next_agent_key", frame.get("agent_key")) != key:
+		return
+	var kind := str(frame.type)
+	if kind == "desk.terminal.status":
+		_spill_foley.clear()
+		var had_live := _live_spill_key == key
+		_clear_live_spill()
+		if had_live:
+			_apply_output(key, 0.0, Color.BLACK)
+		return
+	var added := _spill_foley.appended_glyphs(frame)
+	if added <= 0:
+		return
+	_prune_live_spill()
+	_live_spill_batches.append(Vector2(_spill_clock, float(added)))
+	var total := 0
+	for batch: Vector2 in _live_spill_batches:
+		total += int(batch.y)
+	if total < LIVE_SPILL_MIN_GLYPHS:
+		return
+	var bps := clampf(float(mini(64, total)) * 16.0, 96.0, 512.0)
+	_live_spill_key = key
+	_live_spill_ttl = LIVE_SPILL_HOLD
+	_apply_output(key, bps, LIVE_SPILL_COLOR)
 
 
 func _process(delta: float) -> void:
@@ -611,9 +668,20 @@ func _process(delta: float) -> void:
 	if tick >= _next_preview:
 		_next_preview = tick + 250
 		_poll_previews(tick)
+	_spill_clock += delta
 	var key := _session.focused_agent_key
 	if not key.is_empty() and not _in_range(key):
 		_session.depart()
+	else:
+		_prune_live_spill()
+		if _live_spill_ttl > 0.0:
+			_live_spill_ttl -= delta
+			if _live_spill_ttl <= 0.0:
+				var prev := _live_spill_key
+				_live_spill_key = ""
+				_live_spill_ttl = 0.0
+				if not prev.is_empty():
+					_apply_output(prev, 0.0, Color.BLACK)
 
 
 func _in_range(key: String) -> bool:
@@ -623,6 +691,11 @@ func _in_range(key: String) -> bool:
 
 
 func output(agent_key: String, bytes_per_second: float, spill_color: Color) -> void:
+	_clear_live_spill()
+	_apply_output(agent_key, bytes_per_second, spill_color)
+
+
+func _apply_output(agent_key: String, bytes_per_second: float, spill_color: Color) -> void:
 	if agent_key.is_empty() or agent_key != _session.focused_agent_key or agent_key != _session.desk_agent_key:
 		return
 	if not _in_range(agent_key):

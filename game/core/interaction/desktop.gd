@@ -117,6 +117,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 		audio.mount(room, weather, clock)
 		audio.desk_for_agent = binder.desk_for_agent
 		audio.bind_events(_session, _board, feedback.caption, updates, notice.finish_announced)
+		audio.bind_room_typing(binder)
 		lift.opened.connect(audio.lift_opened)
 	add_child(notice)
 	notice.setup(_session, updates, _binder)

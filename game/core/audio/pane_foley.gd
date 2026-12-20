@@ -138,7 +138,7 @@ func _replace(start: int, cells: Array, now: int) -> int:
 	return _replace_hashes(start, _hash_cells(cells), now)
 
 
-func stroke(frame: Dictionary, now := Time.get_ticks_msec()) -> bool:
+func appended_glyphs(frame: Dictionary, now := Time.get_ticks_msec()) -> int:
 	if frame.type == "desk.terminal.status":
 		clear()
 	elif frame.type == "desk.terminal.grid" and frame.seq > _seq:
@@ -188,8 +188,15 @@ func stroke(frame: Dictionary, now := Time.get_ticks_msec()) -> bool:
 				if count < 0:
 					redraw = true
 				added += count
-		# Never accumulate small refreshes or schedule sounds after output stops.
-		if not redraw and added >= MIN_GLYPHS and now >= _next_stroke:
-			_next_stroke = now + randi_range(1200, 3000)
-			return true
+		if not redraw and added > 0:
+			return added
+	return 0
+
+
+func stroke(frame: Dictionary, now := Time.get_ticks_msec()) -> bool:
+	var added := appended_glyphs(frame, now)
+	# Never accumulate small refreshes or schedule sounds after output stops.
+	if added >= MIN_GLYPHS and now >= _next_stroke:
+		_next_stroke = now + randi_range(1200, 3000)
+		return true
 	return false

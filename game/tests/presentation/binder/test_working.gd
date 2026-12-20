@@ -43,7 +43,9 @@ func test_working_around_the_room_without_terminal_activity() -> void:
 	for station in binder.stations:
 		var species: String = agents[station.key].species
 		check((station.cues.actor is Sheep) == (species == "sheep"), "%s routes to the right rig" % species)
-		check(station.cues.intensity == 0 and not station.cues._spill.visible, "no invented output or light")
+		check(station.cues.intensity == 0, "no invented measured output")
+		check(station.cues._spill.visible and station.cues._spill.light_energy > 0.0 and station.cues._spill.light_energy < 0.45,
+			"unfocused working desk shows subtle ambient screen glow")
 	eye.global_position = binder.stations[0].desk.global_position
 	_check_focus(binder, session, peer)
 	for edge: String in ["pendingPrompt", "needsYou", "idle", "stale", "reduced"]:
@@ -93,7 +95,43 @@ func _check_focus(binder: Binder, session: SessionState, peer: Peer) -> void:
 	var first := binder.stations[0]
 	var glass := first.desk.get_node("monitor_surface") as MeshInstance3D
 	var idle := glass.material_override
+	check(first.cues._spill.visible and first.cues.intensity == 0, "ambient spill active before focus")
 	session.focus(first.key)
+	check(not first.cues._spill.visible and first.cues.intensity == 0, "focus drops ambient spill before live terminal output")
+	# Mount an initial grid first; spinner repaints and scroll overwrites stay dark,
+	# while genuinely appended output lights the focused desk then decays.
+	peer.receive({"v": 1, "type": "desk.terminal.grid", "agent_key": first.key, "seq": 1,
+		"rows": 3, "cols": 32, "runs": [[[0, "| Working on release build..."]], [], []]})
+	check(not first.cues._spill.visible and first.cues.intensity == 0, "initial grid stays quiet")
+	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 2,
+		"cols": 32, "rows": [{"index": 0, "runs": [[0, "/ Working on release build..."]]}]})
+	check(not first.cues._spill.visible and first.cues.intensity == 0, "spinner repaint does not trigger focused spill")
+	# Slow trickle expires older batches so 2+2+2 over 0.8s stays dark.
+	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 3,
+		"cols": 32, "rows": [{"index": 1, "runs": [[0, "It"]]}]})
+	binder._process(0.4)
+	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 4,
+		"cols": 32, "rows": [{"index": 1, "runs": [[0, "It is"]]}]})
+	binder._process(0.4)
+	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 5,
+		"cols": 32, "rows": [{"index": 1, "runs": [[0, "It is ok"]]}]})
+	check(not first.cues._spill.visible and first.cues.intensity == 0, "slow trickle expires old batches before threshold")
+	binder._process(0.7)
+	# Fast split tokens accumulate across frames (4 + 2 = 6) even across an unrelated mirror refresh.
+	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 6,
+		"cols": 32, "rows": [{"index": 2, "runs": [[0, "Here"]]}]})
+	check(not first.cues._spill.visible and first.cues.intensity == 0, "first 4-glyph token stays below threshold")
+	session.mirror.apply({"type": "world.snapshot", "rev": 2, "agents": session.mirror.agents.duplicate(true), "machines": {}})
+	binder._process(0.1)
+	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 7,
+		"cols": 32, "rows": [{"index": 2, "runs": [[0, "Here is"]]}]})
+	check(first.cues._spill.visible and first.cues.intensity > 0, "second small token accumulates past threshold")
+	for _t in 10:
+		binder._process(0.1)
+	check(not first.cues._spill.visible and first.cues.intensity == 0, "live terminal spill decays when output stops")
+	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 8,
+		"cols": 32, "rows": [{"index": 0, "runs": [[0, "Here is"]]}, {"index": 1, "runs": [[0, "Done."]]}]})
+	check(not first.cues._spill.visible and first.cues.intensity == 0, "scrolling overwrite does not trigger focused spill")
 	session.terminal_view.receive({"type":"desk.terminal.status", "message":"Synthetic"})
 	binder.output(first.key, 32, Color.RED)
 	for tick in 30:
@@ -105,6 +143,7 @@ func _check_focus(binder: Binder, session: SessionState, peer: Peer) -> void:
 	check(peer.frames == [{"v":1, "type":"focus.set", "agent_key":first.key}], "blur sends no focus frame")
 	session.depart()
 	check(glass.material_override == idle and first.cues.intensity == 0, "explicit departure restores idle monitor")
+	check(first.cues._spill.visible and first.cues._spill.light_color == first.cues.AMBIENT_SPILL, "departure restores ambient spill on working desk")
 	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
 
 
@@ -120,3 +159,8 @@ func _transition(binder: Binder, session: SessionState, snapshot: Dictionary, ed
 	binder._process(.1)
 	for station in binder.stations:
 		check((_drive(station.cues.actor) > 0) == (edge == "working"), "hand motion: " + edge)
+		if edge in ["pendingPrompt", "needsYou", "idle", "stale"]:
+			check(not station.cues._spill.visible, "ambient screen glow turns off on " + edge)
+		elif edge == "reduced":
+			check(station.cues._spill.visible and is_equal_approx(station.cues._spill.light_energy, 0.20),
+				"reduced motion holds ambient screen glow steady")
