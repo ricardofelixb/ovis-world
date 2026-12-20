@@ -80,6 +80,21 @@ test.each(["working", "finished", "stopped", "new grant", "blocked"])("return to
   expect(f.frames.filter(m => m.final).map(m => m.confirm_id)).toEqual(state === "working" ? ["back"] : []);
 });
 
+test("previewing a voice in Settings keeps the paused working turn", async () => {
+  await using f = await fixture("orbit");
+  f.listen();
+  await f.status("working");
+  f.channel.stop("reply", true);
+  f.channel.listen({ type: "speech.preview", confirm_id: "sample", voice: "alba" });
+  for (let i = 0; i < 100 && !f.frames.at(-1)?.final; i++) await Bun.sleep(3);
+  expect(f.frames.at(-1)).toMatchObject({ type: "speech.preview.audio", final: true, error: "" });
+  f.listen("back");
+  f.page.turns.push(turn("assistant", "Fresh.", "3"));
+  await f.status("done");
+  expect(f.requests.map(r => r.text)).toEqual(["Here is how I sound.", "Fresh."]);
+  expect(f.frames.at(-1)).toMatchObject({ type: "voice.reply.text", confirm_id: "back", final: true });
+});
+
 test.each(["old", "commentary", "failed", "tool", "blocked", "changed", "interrupt"])("reject %s instead of searching back for prose", async why => {
   await using f = await fixture();
   f.listen();
