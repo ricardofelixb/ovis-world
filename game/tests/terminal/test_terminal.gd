@@ -337,8 +337,9 @@ func test_image_cache_follows_placement_snapshots_and_status() -> void:
 	view.receive(_text_grid(5, 5, "test"))
 	check(view._placements.is_empty() and view._image_textures.is_empty(), "grid without images resets placements")
 	view.receive_image(43, image)
-	view.receive({"type":"desk.terminal.status", "message":""})
-	check(view._image_textures.is_empty(), "status clears pending uploads")
+	view.receive({"type":"desk.terminal.rows", "seq":6, "rows":[], "images":[[43, 1, -1, 0, 0, 1, 1, 0, 0, 10, 20]]})
+	view.receive({"type":"desk.terminal.status", "message":"Disconnected"})
+	check(view._placements.is_empty() and view._image_textures.is_empty(), "notice replaces image layers")
 	session.free()
 
 

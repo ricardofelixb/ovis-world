@@ -35,9 +35,9 @@ func test_image_layers_and_proportional_clipping_across_a_detached_footer() -> v
 		and view._lines[0].z_index < layers[2].z_index and view._pen.split, "paper, under, backgrounds + mid, ink, over")
 	crop.window = Rect2i(2, 1, 2, 10)
 	var images := Fullscreen.crop_images(view, crop)
-	check(images.size() == 3 and images[0].rect == Rect2(0, 0, 2, 2) and images[0].src == Rect2(30, 50, 40, 40),
+	check(images.size() == 3 and is_same(images[0].rect, Rect2(0, 0, 2, 2)) and is_same(images[0].src, Rect2(30, 50, 40, 40)),
 		"scroll and horizontal crop advance source pixels proportionally")
-	check(images[1].rect == Rect2(0, 4, 1, 1), "footer image moves with detached rows")
+	check(is_same(images[1].rect, Rect2(0, 4, 1, 1)), "footer image moves with detached rows")
 	placements.append([9, 2, 2, 0, 54, 2, 4, 0, 0, 100, 120])
 	view.receive({"type":"desk.terminal.rows", "seq":3, "rows":[], "images":placements})
 	view.layout(crop, Vector2i(80, 24), true)

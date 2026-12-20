@@ -853,7 +853,7 @@ func test_fold_draws_rows_patched_while_obscured_without_readback() -> void:
 	check(view.render_target_update_mode == SubViewport.UPDATE_ONCE, "uncovered monitor catches up at once")
 	view.clear()
 	check(surface.material_override == idle and panel.has_snapshot(), "depart restores the idle monitor during the fold")
-	check(fold.images.size() == 1 and fold.images[0].texture == texture, "fold retains visible pixels after clear")
+	check(fold.images.size() == 1 and is_same(fold.images[0].texture, texture), "fold retains visible pixels after clear")
 	panel.advance(0.2)
 	check(not panel.visible and not panel.has_snapshot(), "fold end releases the snapshot")
 

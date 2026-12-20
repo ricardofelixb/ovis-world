@@ -31,6 +31,7 @@ func _init() -> void:
 	add_child(terminal_view)
 	_setup_contrast()
 	link.received.connect(_terminal_frame)
+	link.terminal_image.connect(terminal_view.receive_image)
 	link.state_changed.connect(_link_changed)
 
 

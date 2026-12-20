@@ -416,6 +416,13 @@ static func _can_map(view: View, crop: View.Crop, cw: float, area: Rect2) -> boo
 		and crop.window.size.x > 0 and crop.window.size.y > 0
 
 
+static func crop_images(view: View, crop: View.Crop) -> Array[Dictionary]:
+	var body := Rect2(crop.window)
+	body.size.y -= crop.footer_rows
+	var footer := Rect2(body.position.x, view.grid_size.y - crop.footer_rows, body.size.x, crop.footer_rows)
+	return view.image_regions(body, footer)
+
+
 static func draw_crop(canvas: CanvasItem, view: View, crop: View.Crop, cw: float, area: Rect2, tint := Color.WHITE,
 		scale := 1.0) -> void:
 	if not _can_map(view, crop, cw, area):
@@ -426,22 +433,40 @@ static func draw_crop(canvas: CanvasItem, view: View, crop: View.Crop, cw: float
 	for row in crop_rows(view, crop):
 		rows.append(view.row_data(row))
 		carets.append(view.row_caret(row))
-	draw_rows(canvas, view.native_pen(roundi(cells.size.x / scale)), cells, crop.window, rows, carets, tint)
+	draw_rows(canvas, view.native_pen(roundi(cells.size.x / scale)), cells, crop.window, rows, carets, tint, crop_images(view, crop))
 
 
 # Draw compiled rows top to bottom with the shared row drawer. `cells` is in
 # screen space and may be scaled from the pen's own cell size.
 static func draw_rows(canvas: CanvasItem, pen: View.Pen, cells: Rect2, win: Rect2i, rows: Array, carets: Array,
-		tint := Color.WHITE) -> void:
+		tint := Color.WHITE, images: Array[Dictionary] = []) -> void:
 	var scale := cells.size.x / pen.cell.x
 	var cols := Vector2i(win.position.x, win.end.x)
+	var split := false
+	if not images.is_empty():
+		View.draw_images(canvas, cells, images, 0, tint)
+		for image in images:
+			if image.layer == 1:
+				split = true
+				break
+	if split:
+		for local in rows.size():
+			var data: View.CompiledRow = rows[local]
+			if not data:
+				continue
+			var origin := cells.position + Vector2(-win.position.x * cells.size.x, local * cells.size.y)
+			pen.draw_background(canvas, Transform2D(0.0, Vector2(scale, scale), 0.0, origin), data, cols, tint)
+		canvas.draw_set_transform_matrix(Transform2D.IDENTITY)
+		View.draw_images(canvas, cells, images, 1, tint)
 	for local in rows.size():
 		var data: View.CompiledRow = rows[local]
 		if not data:
 			continue
 		var origin := cells.position + Vector2(-win.position.x * cells.size.x, local * cells.size.y)
 		var caret: Dictionary = carets[local]
-		pen.draw_row(canvas, Transform2D(0.0, Vector2(scale, scale), 0.0, origin), data, caret, cols, tint)
+		pen.draw_row(canvas, Transform2D(0.0, Vector2(scale, scale), 0.0, origin), data, caret, cols, tint, split)
+	if not images.is_empty():
+		View.draw_images(canvas, cells, images, 2, tint)
 
 
 # Status notices have no grid; draw them centered like the monitor does.
