@@ -43,11 +43,11 @@ func test_update_is_the_large_borderless_main_text_without_desk_metadata() -> vo
 	for line in screen.lines:
 		check(font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, IdleScreen.MAIN_SIZE).x <= IdleScreen.TEXT_WIDTH,
 			"every line fits the borderless width at full size")
-	for label: String in ["Read file", "Edit file", "Search files", "Web search", "1 tool call", "9999 tool calls"]:
+	for label: String in ["Read file", "Edit file", "Search files", "Web search", "1 tool call", "9999 tool calls", "1 command", "6 commands"]:
 		screen.show_preview("", label)
 		check(screen.command == label, "fixed action labels survive without prose")
 	for command: Variant in ["rm -rf /", "git diff --output=/tmp/x", "curl https://x", 42, "bun test\nrm",
-			"Read file private", "0 tool calls", "1 tool calls", "10000 tool calls", "3 tool calls · Ran private"]:
+			"Read file private", "0 tool calls", "1 tool calls", "10000 tool calls", "3 tool calls · Ran private", "0 commands", "1 commands", "Ran 6 commands"]:
 		screen.show_preview("Safe", command)
 		check(screen.command == "", "reject unsafe commands on glass: %s" % command)
 	screen.show_preview("", "")

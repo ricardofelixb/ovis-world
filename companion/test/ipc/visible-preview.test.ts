@@ -10,6 +10,7 @@ const working = "• Working (12s • esc to interrupt)\n  └ Private progress\
 const screen = (body: string, busy = true) => `› Private request\n\n${body}\n\n${busy ? working : ""}› Private draft\n\n  gpt-5 · 70% left\n`;
 const update = "• I’m checking the\n  monitor refresh.\n\n    ▸ 5 tool calls · Ran git diff -- private";
 const missing = { source: "scrollback", unavailable: "not_found", turns: [] };
+const status = "  GPT-5 high · private · private · private\n  private · ? for shortcuts          private · tab to queue";
 
 async function remote(status: "working" | "done" | "idle" = "working", bound = false) {
   const current = snapshot([{ pane: "a", conversation: "chat", status, changed_at: 100 }], 7);
@@ -87,6 +88,34 @@ test.each(["idle", "done"] as const)("%s shows the last safe answer and real too
   } finally { await f.close(); }
 });
 
+test.each([
+  ["4 tool calls · Running cd private", "4 tool calls"],
+  ["Ran git status -- private", "git status"],
+  ["Ran 6 commands", "6 commands"],
+  ["Ran cd private", "1 tool call"],
+])("two-line Codex status footer keeps the update and safe activity for %s", async (summary, command) => {
+  const f = await remote();
+  try {
+    f.data.read.text = screen(`• Checking the monitors.\n\n    ▸ ${summary}`)
+      .replace("interrupt)", "interrupt) · 1 background terminal · private · private      Private")
+      .replace("  gpt-5 · 70% left", status);
+    await f.ask();
+    expect(f.frames).toMatchObject([{ text: "Checking the monitors.", command }]);
+  } finally { await f.close(); }
+});
+
+test.each([
+  ["▸ Worked for 2m 13s • 7:45 PM\n\n• The fix is ready.\n  It passed.\n\n\n  Private /path paragraph\n  password private\n\n  https://example.org/private", ""],
+  ["• First update\n\n    ▸ Ran 6 commands\n\n▸ Worked for 2m 13s • 7:45 PM\n\n• The fix is ready.\n  It passed.", "6 commands"],
+])("idle Codex after a Worked-for divider shows the first answer paragraph %#", async (body, command) => {
+  const f = await remote("idle");
+  try {
+    f.data.read.text = screen(body, false).replace("  gpt-5 · 70% left", status);
+    await f.ask();
+    expect(f.frames).toMatchObject([{ text: "The fix is ready. It passed.", command }]);
+  } finally { await f.close(); }
+});
+
 test("a tool group can stand alone without reviving the previous prompt", async () => {
   const f = await remote();
   try {
@@ -102,6 +131,10 @@ test.each([
   screen("• Private").replace("› Private request", ""), screen("• Private").replace("› Private draft", ""),
   screen("• Private\n  └ output\n    ▸ 5 tool calls · Ran git diff"), screen("• Private\n\n" + "\n".repeat(120)),
   screen("• Private\n\n› Another request\n  • Private continuation"), screen("• Private\u001b[31m"),
+  screen("• Ran git diff -- private"), screen("• Thinking about private details"), screen("• Error loading private"),
+  screen("• Private\n\n    ▸ Ran 123456 commands"), screen("• Private").replace("  gpt-5", "  • draft\n  gpt-5"),
+  screen("• Private").replace("  gpt-5", "  one\n  two\n  gpt-5"), screen("• Private\n\n  └ private output"),
+  screen("▸ Worked for private\n\n• Private", false), screen("• Private").replace("• Working (", "• Working on ("),
 ])("ambiguous screens, earlier replies and unsafe content never reach the desk %#", async value => {
   const f = await remote();
   try {
