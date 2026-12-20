@@ -16,6 +16,7 @@ type Socket = ServerWebSocket<Connection>;
 export async function startFakeOvis(input: string | Scenario, options: {
   visible?: () => string;
   conversation?: () => unknown; speak?: (request: Request) => Response | Promise<Response>;
+  beforeSubmitReceipt?: () => Promise<void>;
   speech?: boolean; terminalInsert?: boolean;
   paneImage?: (machine: string, request: Request) => Response | Promise<Response>;
   detachedWatch?: boolean; requireToken?: boolean; finishes?: unknown[]; manualRole?: boolean; manualReady?: boolean; manualReceipt?: boolean;
@@ -265,7 +266,9 @@ export async function startFakeOvis(input: string | Scenario, options: {
             const pane = roster.panes.find(p => p.pane_id === pane_id);
             const ok = expected_target ? expected_target === binding(pane_id) : frame.agent_only && pane?.agent && !pane.agent_session;
             const code = ok ? sendError : "pending_target_changed";
-            send(ws, { type: "submit-result", id, pane_id, ok: !code, code });
+            const receipt = () => send(ws, { type: "submit-result", id, pane_id, ok: !code, code });
+            if (options.beforeSubmitReceipt) void options.beforeSubmitReceipt().then(receipt);
+            else receipt();
             break;
           }
           default: ws.data.terminal?.receive(frame);

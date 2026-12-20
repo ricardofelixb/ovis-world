@@ -7,7 +7,7 @@ import { startFakeOvis } from "../fake-ovis";
 import { speech } from "../fake-ovis/voice";
 
 const turn = (role: string, text: string, ts: string) => ({ role, ts, parts: [{ kind: "text", text }] });
-async function fixture(reason = "", conversation = "") {
+async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () => Promise<void>) {
   const page = { source: "codex-transcript", history_id: "orbit", turns: [turn("user", "Sky?", "1"), turn("assistant", "Old.", "2")] };
   const requests: { text: string; voice: string }[] = [];
   const owner = new AbortController(), initial = new AbortController();
@@ -19,7 +19,10 @@ async function fixture(reason = "", conversation = "") {
     { at_ms: 1, prompt: { pane: "helper", question: reason === "approval" ? "Proceed?" : null } },
     { at_ms: 2, roster: [roster[0], { ...roster[1], conversation: "changed" }] },
   ] }, { role: () => drive ? "drive" : "watch", speech: reason !== "vanilla",
-    conversation: () => page, async speak(request) {
+    beforeSubmitReceipt, conversation: () => {
+      if (reason === "baseline") fake.advance(2);
+      return page;
+    }, async speak(request) {
       requests.push(await request.json() as { text: string; voice: string });
       return speech();
     } });
@@ -83,8 +86,38 @@ test.each(["fast", "working"])("arms before submit and speaks exactly one new %s
   await f.status("idle");
   await f.status("done", 2);
   await Bun.sleep(300);
-  expect(f.requests.map(r => r.text.trim())).toEqual(["Orion rises.", "- on", "- off"]);
+  expect(f.requests.map(r => r.text.trim())).toEqual(["Orion rises.", "- on\n- off"]);
   expect(f.frames.filter(x => x.type === "voice.reply.text").every(x => x.confirm_id === "talk-1" && x.agent_key === f.agent.key)).toBeTrue();
+});
+
+test.each(["accepted", "draft"])("a final seen before the %s receipt can't speak yet", async receipt => {
+  const gate = Promise.withResolvers<void>();
+  await using f = await fixture(receipt, "", () => gate.promise);
+  const sent = f.talk("anna");
+  for (let i = 0; i < 100 && !f.fake.log.frames.some(x => x.type === "submit"); i++) await Bun.sleep(5);
+  expect(f.fake.log.frames.some(x => x.type === "submit")).toBeTrue();
+  f.page.turns.push(turn("user", "Chart the southern sky", "3"), turn("assistant", "Orion rises.", "4"));
+  await f.status("done", 1);
+  await Bun.sleep(120);
+  try { expect(f.requests).toBeEmpty(); } finally { gate.resolve(); }
+  expect(await sent).toMatchObject({ error: receipt === "accepted" ? "" : expect.stringMatching(/draft/i) });
+  await Bun.sleep(120);
+  expect(f.requests.map(r => r.text)).toEqual(receipt === "accepted" ? ["Orion rises."] : []);
+});
+
+test("rechecks the occupant after a slow baseline", async () => {
+  await using f = await fixture("baseline");
+  expect(await f.talk("anna")).toMatchObject({ error: expect.stringMatching(/changed/i) });
+  expect(f.fake.log.frames.filter(x => x.type === "submit")).toBeEmpty();
+});
+
+test("does not speak a final for a different prompt", async () => {
+  await using f = await fixture();
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  f.page.turns.push(turn("user", "Chart the northern sky", "3"), turn("assistant", "Ursa Major.", "4"));
+  await f.status("done", 1);
+  await Bun.sleep(300);
+  expect(f.requests).toBeEmpty();
 });
 
 test.each(["esc", "failed", "replaced", "muted"])("a standing take that is %s never speaks an old or other reply", async why => {
