@@ -43,7 +43,12 @@ export function deskActivity(config: HttpTransportOptions, send: Send, owner: Ab
     }
     function open() {
       retry = undefined;
-      const socket = channel = new OvisChannel(transport, wsEventsPath(id));
+      let socket: OvisChannel;
+      try { socket = channel = new OvisChannel(transport, wsEventsPath(id)); }
+      catch {
+        retry = setTimeout(open, 1000);
+        return;
+      }
       let ready = false;
       socket.subscribe({
         opened() { socket.setRole("observe"); },
