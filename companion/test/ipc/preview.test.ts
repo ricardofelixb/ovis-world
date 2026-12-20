@@ -60,6 +60,7 @@ test("two nearby leads get only their own latest commentary and allowlisted acti
 test.each([
   { ...page(), turns: [assistant(text("unattributed"), tool("git diff"))] },
   page(text("Tool output: private"), tool("private", "Tool output"), { ...text("private"), phase: "reasoning" }),
+  page(text("Checking now.\nTool output: private")),
   page(text(`Helpful words ${"for you ".repeat(22)}password: private\n\nPublic.`)),
   page({ kind: "thinking", text: "private" }, { kind: "shell", command: "git diff" }, tool("git diff", "Read")),
   page(text("Use the password: hunter2")),
@@ -97,6 +98,7 @@ test.each([
   [[prompt], "Old", ""],
   [[prompt, assistant(text("secret"))], "Old", ""],
   [[prompt, { ...assistant(tool("git diff -- private")), ts: null }], "Old", "git diff"],
+  [[prompt, assistant(...Array(64).fill(tool("git status")))], "Old", "git status"],
   [[prompt, { ...assistant(text("Here is the fix.\nIt works.\n\nDetails at /private/path")), ts: null }], "Here is the fix. It works.", ""],
   [[prompt, assistant(tool("git diff-private"), tool("bun test; echo private"), tool("git private"), tool("echo private"))], "Old", "4 tool calls"],
   [[], "Old", ""],
