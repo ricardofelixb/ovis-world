@@ -218,6 +218,47 @@ func test_focus_builds_at_high_refresh_and_holds_through_standing_up() -> void:
 	_unmount()
 
 
+func test_fixed_view_walk_by_stays_clear_but_approaching_focuses() -> void:
+	_mount({"a": {"key": "a", "label": "Atlas", "machineId": "m1", "attention": "working"}})
+	var preset := session.graphics.preset
+	session.graphics.preset = "ultra"
+	session.reduced_motion = false
+	var walk := controls.walk
+	var desk := loader.binder.desk_for_agent("a")
+	# As in test_layout, flush only an isolated map for the synchronous runner.
+	var map := NavigationServer3D.map_create()
+	NavigationServer3D.map_set_use_async_iterations(map, false)
+	NavigationServer3D.region_set_use_async_iterations(walk.get_rid(), false)
+	walk.set_navigation_map(map)
+	NavigationServer3D.map_force_update(map)
+	for action: String in ["right", "back", "forward"]:
+		walk.stop()
+		walk.eye.global_rotation = Vector3(0, PI, 0)
+		controls.advance(1.0)
+		var start := Vector3(-1.7 if action == "right" else 0.0, 0, 3.95 if action == "forward" else 1.55)
+		walk.body.global_position = desk.to_global(start)
+		walk.eye.global_rotation_degrees = Vector3(-20, 0, 0)
+		Input.action_press(action)
+		var peak := 0.0
+		for frame in 130:
+			controls.advance(1.0 / 60)
+			var lens := walk.eye.attributes as CameraAttributesPractical
+			if lens:
+				peak = maxf(peak, lens.dof_blur_amount)
+		Input.action_release(action)
+		check(walk.body.global_position.distance_to(desk.to_global(start)) > 2, "walked " + action)
+		check(peak > 0.05 if action == "forward" else peak == 0.0, "%s peak blur %.5f" % [action, peak])
+	walk.stop()
+	Input.action_press("back")
+	controls.advance(1.0 / 60)
+	Input.action_release("back")
+	var fading := walk.eye.attributes as CameraAttributesPractical
+	check(fading and fading.dof_blur_amount > 0 and fading.dof_blur_amount < 0.06, "retreat eases existing focus out")
+	_unmount()
+	NavigationServer3D.free_rid(map)
+	session.graphics.preset = preset
+
+
 func test_tab_skips_orphan_helper_seated_at_desk() -> void:
 	var roster := {
 		"orphan": {"key": "orphan", "label": "Subagent", "machineId": "m1", "workspaceId": "w1",
