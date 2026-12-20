@@ -1,8 +1,10 @@
 import csv
 import json
 import math
+import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -82,6 +84,13 @@ class Performance(unittest.TestCase):
             )
             self.assertEqual(run.returncode, 2)
 
+    def assert_desktop_driver(self, summary):
+        driver = summary['display_driver']
+        self.assertTrue(driver)
+        if sys.platform == 'linux':
+            default = 'wayland' if os.environ.get('WAYLAND_DISPLAY') else 'x11'
+            self.assertEqual(driver.lower(), os.environ.get('OVIS_DISPLAY_DRIVER') or default)
+
     def test_full_slice_paths(self):
         run = subprocess.run(['tools/perf.sh', '--world', 'meridian', '--preset', 'high',
                               '--res', '2560x1440', '--path', 'all'], check=True,
@@ -92,6 +101,7 @@ class Performance(unittest.TestCase):
                 continue
             path = Path(line)
             summary = json.loads(path.read_text())
+            self.assert_desktop_driver(summary)
             self.assertEqual(summary['world'], 'meridian')
             self.assertEqual(summary['resolution'], '2560x1440')
             self.assertEqual(summary['preset'], 'high')
@@ -109,6 +119,7 @@ class Performance(unittest.TestCase):
                              stdout=subprocess.PIPE, text=True)
         path = Path(run.stdout.splitlines()[-1])
         summary = json.loads(path.read_text())
+        self.assert_desktop_driver(summary)
         for key in ['machine', 'cpu', 'gpu', 'driver', 'kernel', 'commit']:
             self.assertTrue(summary[key])
         self.assertEqual(summary['resolution'], '1920x1080')
