@@ -10,7 +10,7 @@ const Updates = preload("lead_updates.gd")
 const PRIORITY := [Updates.FINISHED, Updates.NEEDS, Updates.APPROVAL]
 const ACCENTS := [Color("89e6c4"), Color("ffda92"), Color("ffb480")]
 const LIMIT := 4
-const HOLD := 4.5
+const HOLD := 6.5
 
 var _session: SessionState
 var _updates: Updates
