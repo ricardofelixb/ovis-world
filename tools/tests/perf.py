@@ -57,6 +57,7 @@ class Performance(unittest.TestCase):
             )
             self.assertIn('Reading Room rain p99 exceeded 16.7 ms', run.stderr)
             summary = json.loads((Path(tmp) / 'summary.json').read_text())
+            self.assertEqual(summary['display_driver'], 'headless')
             self.assertEqual(summary['frames'], 2000)
             self.assertAlmostEqual(summary['p50_ms'], 10.0)
             self.assertAlmostEqual(summary['p95_ms'], 10.0)
