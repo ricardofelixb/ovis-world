@@ -118,7 +118,7 @@ function transcriptAnswer(page: ConversationResponse) {
   const from = last.parts.findLastIndex(p => p.kind !== "text" || p.failed ||
     (p.phase !== undefined && p.phase !== "final_answer")) + 1;
   const text = last.parts.slice(from).map(p => p.kind === "text" ? p.text : "").join("\n\n");
-  if (text) return { text, id: fingerprint([last.ts, last.end_ts, text]) };
+  if (text) return { text, id: fingerprint([last.ts, text]) };
 }
 
 const worked = /^▸ Worked for (?:\d+h )?(?:\d+m )?\d+s(?: • .+)?$/;
