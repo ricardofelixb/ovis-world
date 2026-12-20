@@ -11,14 +11,22 @@ const BUTTONS := {"next_target": JOY_BUTTON_RIGHT_SHOULDER, "previous_target": J
 const AXES := [["left", "right"], ["forward", "back"], ["look_left", "look_right"], ["look_up", "look_down"]]
 # These Ctrl+Shift chords must never be replaced by a saved single-key binding.
 const CHORDS := {"push_to_talk": KEY_SPACE, "next_alert": KEY_E, "floors_menu": KEY_F,
-	"agents_menu": KEY_A, "overview_menu": KEY_Q, "terminal_copy": KEY_C, "terminal_paste": KEY_V}
+	"agents_menu": KEY_A, "overview_menu": KEY_Q, "terminal_copy": KEY_C, "terminal_paste": KEY_V,
+	"toggle_speech": KEY_S}
 const MOUSE := {"point": MOUSE_BUTTON_LEFT, "drag": MOUSE_BUTTON_RIGHT, "settings": MOUSE_BUTTON_MIDDLE}
 const RANGES := {"fov": [70, 100, 1], "sensitivity": [10, 300, 10], "caption_size": [14, 40, 2],
 	"card_scale": [100, 200, 10], "terminal_font_size": [12, 28, 1],
 	"master": [0, 100, 5], "ambience": [0, 100, 5], "voice": [0, 100, 5]}
+const VOICES := ["alba", "anna", "azelma", "bill_boerst", "caro_davy", "charles", "cosette", "eponine", "eve",
+	"fantine", "george", "jane", "jean", "javert", "marius", "mary", "michael", "paul", "peter_yearsley", "stuart_bell", "vera"]
+const DEFAULT_FAVORITES := ["george", "alba", "anna", "charles", "eve", "michael"]
+var favorites: Array = DEFAULT_FAVORITES.duplicate()
+var _voice_assignments := {}
+var _temporary_voices := {}
+var _voice_bag: Array = []
 var values := {"fov": 80, "sensitivity": 100, "invert_y": false, "gamepad": true,
 	"captions": true, "caption_size": 20, "card_scale": 100, "terminal_font_size": 16,
-	"reduce_motion": false, "speak_replies": true, "conversation_view": true,
+	"reduce_motion": false, "speak_replies": true,
 	"terminal_high_contrast": false, "toggle_push_to_talk": false,
 	"master": 100, "ambience": 100, "voice": 100}
 var keys := KEYS.duplicate()
@@ -29,6 +37,15 @@ func _init(path := "user://settings.cfg") -> void:
 	_path = path
 	var cfg := ConfigFile.new()
 	if cfg.load(path) == OK:
+		var saved := _voice_list(cfg.get_value("speech", "favorites", []), VOICES)
+		if not saved.is_empty():
+			favorites = saved
+		_voice_bag = _voice_list(cfg.get_value("speech", "remaining", []), favorites)
+		var assignments: Variant = cfg.get_value("speech", "assignments", {})
+		if assignments is Dictionary:
+			for id: Variant in assignments:
+				if id is String and str(id).length() == 64 and assignments[id] in favorites:
+					_voice_assignments[id] = assignments[id]
 		for name: String in values:
 			_assign(name, cfg.get_value("comfort", name, values[name]))
 		for action: String in keys:
@@ -67,6 +84,52 @@ func change(name: String, value: Variant) -> void:
 		_save()
 
 
+func _voice_list(entries: Variant, allowed: Array) -> Array:
+	var list := []
+	if entries is Array:
+		for voice: Variant in entries:
+			if voice in allowed and not voice in list:
+				list.append(voice)
+	return list
+
+
+func favorite(voice: String, on: bool) -> void:
+	if not voice in VOICES or on == (voice in favorites) or (not on and favorites.size() == 1):
+		return
+	if on:
+		favorites.append(voice)
+		if not _voice_bag.is_empty():
+			_voice_bag.insert(randi_range(0, _voice_bag.size()), voice)
+	else:
+		favorites.erase(voice)
+		_voice_bag.erase(voice)
+		for assignments: Dictionary in [_voice_assignments, _temporary_voices]:
+			for id: String in assignments.keys():
+				if assignments[id] == voice:
+					assignments.erase(id)
+	_save()
+
+
+func agent_voice(key: String, row: Dictionary) -> String:
+	var id := ""
+	if row.get("keyKind") == "conv" and key.begins_with("conv:"):
+		id = key.sha256_text()
+	elif row.get("machineId") and row.get("terminalId") and row.get("paneId"):
+		id = JSON.stringify([row.machineId, row.terminalId, row.paneId, row.get("agentKind")]).sha256_text()
+	var assignments := _temporary_voices if id.is_empty() else _voice_assignments
+	if id.is_empty():
+		id = key
+	if assignments.has(id):
+		return assignments[id]
+	if _voice_bag.is_empty():
+		_voice_bag = favorites.duplicate()
+		_voice_bag.shuffle()
+	var voice: String = _voice_bag.pop_back()
+	assignments[id] = voice
+	_save(false)
+	return voice
+
+
 func remap(action: String, code: Key) -> bool:
 	if action not in keys or code in [KEY_NONE, KEY_ESCAPE, KEY_F7, KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META]:
 		return false
@@ -83,16 +146,20 @@ func _swap(action: String, code: int) -> void:
 	keys[action] = code
 
 
-func _save() -> void:
+func _save(notify := true) -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(_path) in [OK, ERR_FILE_NOT_FOUND]:
+		cfg.set_value("speech", "favorites", favorites)
+		cfg.set_value("speech", "assignments", _voice_assignments)
+		cfg.set_value("speech", "remaining", _voice_bag)
 		for name: String in values:
 			cfg.set_value("comfort", name, values[name])
 		for action: String in keys:
 			cfg.set_value("bindings", action, keys[action])
 		if cfg.save(_path) != OK:
 			push_warning("Could not save controls")
-	changed.emit()
+	if notify:
+		changed.emit()
 
 
 func _bind() -> void:

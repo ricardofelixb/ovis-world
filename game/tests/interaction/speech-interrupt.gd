@@ -51,9 +51,9 @@ func _run() -> void:
 	root.add_child(card)
 	loader.switch_to(&"meridian")
 	var room := loader.world
-	session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":{"m":{"name":"Sky", "drive":true}}, "agents":{
+	session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":{"m":{"name":"Sky", "drive":true, "speech":true, "freshness":"live"}}, "agents":{
 		"0":{"key":"0", "machineId":"m", "label":"Other"},
-		"a":{"key":"a", "label":"Alba", "attention":"working", "machineId":"m", "terminalId":"t", "paneId":"p",
+		"a":{"key":"a", "label":"Alba", "attention":"idle", "machineId":"m", "terminalId":"t", "paneId":"p",
 		"agentKind":"pi", "freshness":"live", "target":{"binding":"one"}, "capabilities":{"send":true, "speak":true}}}})
 	room.add_child(controls)
 	controls.setup(room, loader.user, card, loader.binder)
@@ -77,8 +77,9 @@ func _run() -> void:
 		for ch in line.rpad(64):
 			cells.append({"text":ch, "width":1, "flags":0, "fg":null, "bg":null})
 	session.terminal_view.receive({"type":"desk.terminal.grid", "agent_key":"a", "seq":1,"cols":64,"rows":18,"cells":cells})
-	assert(peer.frames[-1].type == "terminal.begin")
+	assert(peer.frames.any(func(f: Dictionary) -> bool: return f.type == "terminal.begin"))
 	peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":true, "input_id":"grant", "message":""})
+	var receipt: String = peer.frames.filter(func(f: Dictionary) -> bool: return f.type == "speech.listen")[-1].confirm_id
 	capture.buffer_length = 4
 	var bus := AudioServer.get_bus_index("Voice")
 	AudioServer.add_bus_effect(bus, capture)
@@ -97,10 +98,11 @@ func _run() -> void:
 		if key == KEY_ESCAPE:
 			_key(KEY_F11)
 			assert(controls.terminal.screen.visible)
-		_key(KEY_ENTER)
-		var receipt := peer.frames[-1]
-		assert(receipt.type == "terminal.key" and receipt.key == "Enter" and receipt.speak)
-		var frame := {"type":"voice.reply.text", "agent_key":"a", "confirm_id":receipt.input_id,
+		session.mirror.agents.a.attention = "working"
+		session.mirror.changed.emit()
+		session.mirror.agents.a.attention = "done"
+		session.mirror.changed.emit()
+		var frame := {"type":"voice.reply.text", "agent_key":"a", "confirm_id":receipt,
 			"sentence_id":12, "text":"Orion is rising just above the eastern horizon.", "final":false}
 		peer.received.emit(frame)
 		var packet := PackedByteArray()
@@ -152,7 +154,10 @@ func _run() -> void:
 		if key == KEY_V:
 			var typed: Dictionary = peer.frames.pop_back()
 			assert(typed.type == "terminal.key" and typed.text == "v" and not controls.terminal.mic.recording)
-		assert(peer.frames[-1].type == "speech.stop" and session.focused_agent_key == "a")
+		assert(peer.frames[-1].type == ("speech.stop" if mute else "speech.listen") and session.focused_agent_key == "a")
+		if not mute:
+			receipt = peer.frames[-1].confirm_id
+		frame.final = false
 		peer.received.emit(frame)
 		peer.pcm.emit(packet)
 		for tick in 45:
@@ -162,6 +167,7 @@ func _run() -> void:
 			assert((actor.get_node("Head/Jaw") as Node3D).rotation.x == 0)
 			session.comfort.values.speak_replies = true
 			session.comfort.changed.emit()
+			receipt = peer.frames[-1].confirm_id
 		else:
 			assert(sheep.input.speaking_envelope == 0)
 		assert(eye.transform.is_equal_approx(monitor))
@@ -182,24 +188,121 @@ func _run() -> void:
 		var tail := (last - cutoff) * 1000 / AudioServer.get_mix_rate()
 		print("Voice frames=", mix.size(), " tail_ms=", tail)
 		assert(last > 0 and tail <= 100 and tail > -50)
+	await _between_sentences(session, receipt)
 	session.mirror.agents.a.pendingPrompt = true
 	session.mirror.changed.emit()
 	_key(KEY_UP)
 	assert(peer.frames[-1].key == "Up")
 	_key(KEY_ENTER)
-	assert(peer.frames[-1].key == "Enter" and not peer.frames[-1].speak, "approval stays in the TUI")
+	assert(peer.frames[-1].key == "Enter" and not peer.frames[-1].has("speak"), "approval stays in the TUI")
 	AudioServer.remove_bus_effect(bus, AudioServer.get_bus_effect_count(bus) - 1)
 	await _shot("restored")
-	card.show()
-	await create_timer(0.12).timeout
-	for node in card.find_children("*", "CheckBox", true, false):
-		var toggle := node as CheckBox
-		if toggle.text == "Speak replies to my questions":
-			toggle.grab_focus()
-			(card.find_child("*ScrollContainer*", true, false) as ScrollContainer).ensure_control_visible(toggle)
-	await _shot("settings")
+	await _preview_settings(session)
 	loader.queue_free()
 	await create_timer(0.25).timeout
 	for label in images:
 		assert(images[label].save_png(shots.path_join(label + ".png")) == OK)
 	quit()
+
+
+func _between_sentences(session: SessionState, receipt: String) -> void:
+	_key(KEY_F11)
+	assert(controls.terminal.screen.visible)
+	session.mirror.agents.a.attention = "working"
+	session.mirror.changed.emit()
+	session.mirror.agents.a.attention = "done"
+	session.mirror.changed.emit()
+	var frame := {"type":"voice.reply.text", "agent_key":"a", "confirm_id":receipt,
+		"sentence_id":14, "text":"First sentence.", "final":false, "more":true}
+	peer.received.emit(frame)
+	var packet := PackedByteArray()
+	packet.resize(16 + 9600)
+	packet.encode_u32(0, 1)
+	packet.encode_u32(4, 14)
+	packet.encode_u32(12, 2)
+	peer.pcm.emit(packet)
+	frame.final = true
+	peer.received.emit(frame)
+	await create_timer(0.08).timeout
+	assert(controls.caption.visible and not controls.terminal.screen.visible)
+	await create_timer(0.45).timeout
+	assert(controls.caption.speaker.queue.is_empty() and controls.caption.visible)
+	peer.frames.clear()
+	session.mirror.agents.a.attention = "working"
+	session.mirror.changed.emit()
+	assert(not controls.caption.visible and controls.terminal.screen.visible, "new work restores fullscreen between sentences")
+	assert(not peer.frames.any(func(f: Dictionary) -> bool: return str(f.type).begins_with("speech.")))
+	session.mirror.agents.a.attention = "done"
+	session.mirror.changed.emit()
+	frame.sentence_id += 1
+	frame.final = false
+	frame.more = false
+	peer.received.emit(frame)
+	assert(controls.caption.visible, "the existing receipt still accepts the new turn")
+	_key(KEY_ESCAPE)
+	_key(KEY_ESCAPE)
+
+
+func _preview_settings(session: SessionState) -> void:
+	_key(KEY_ESCAPE)
+	assert(not controls.walk.seated)
+	var shortcut := InputEventKey.new()
+	shortcut.keycode = KEY_S
+	shortcut.ctrl_pressed = true
+	shortcut.shift_pressed = true
+	shortcut.pressed = true
+	root.push_input(shortcut)
+	assert(not session.comfort.enabled("speak_replies"))
+	assert(not controls.feedback.speech_icon.visible)
+	card.show()
+	await process_frame
+	assert(card._voice_controls.is_visible_in_tree() and card._previews.size() == 21)
+	assert(not card._previews.vera.is_visible_in_tree(), "settings start with Voices collapsed")
+	var disclosure := card.find_child("VoicesDisclosure", true, false) as Button
+	card._list.ensure_control_visible(disclosure)
+	await _shot("settings")
+	disclosure.button_pressed = true
+	await process_frame
+	assert(card._previews.george.is_visible_in_tree() and not card._previews.vera.is_visible_in_tree())
+	assert(card._hearts.george.button_pressed and not card._hearts.vera.button_pressed)
+	var more := card.find_child("OtherVoicesDisclosure", true, false) as Button
+	card._list.ensure_control_visible(more)
+	await _shot("voices")
+	more.button_pressed = true
+	await process_frame
+	assert(card._previews.vera.is_visible_in_tree())
+	assert(card._previews.george.get_parent().get_parent().get_index() < more.get_index())
+	assert(card._previews.vera.get_parent().get_parent().get_index() > more.get_index())
+	card._list.ensure_control_visible(card._previews.vera)
+	peer.frames.clear()
+	card._previews.vera.pressed.emit()
+	var sample: Dictionary = peer.frames[-1]
+	assert(sample.type == "speech.preview" and sample.voice == "vera" and not sample.has("agent_key"))
+	assert(card._previews.vera.text == "Stop" and not controls.caption.visible)
+	card._previews.george.pressed.emit()
+	assert(peer.frames.size() == 3 and peer.frames[1].type == "speech.stop" and peer.frames[2].voice == "george")
+	peer.received.emit({"type":"speech.preview.audio", "confirm_id":sample.confirm_id, "sentence_id":18, "final":true})
+	assert(card._previews.george.text == "Stop", "late audio cannot stop or replace a different preview")
+	var current: Dictionary = peer.frames[-1]
+	peer.received.emit({"type":"speech.preview.audio", "confirm_id":current.confirm_id,
+		"sentence_id":19, "final":true, "error":"Voice unavailable"})
+	assert(card._previews.george.text == "Unavailable")
+	card._previews.vera.pressed.emit()
+	more.button_pressed = false
+	assert(card._preview.voice.is_empty() and peer.frames[-1].type == "speech.stop", "collapse stops the preview")
+	session.comfort.favorite("vera", true)
+	assert(card._previews.vera.is_visible_in_tree() and card._previews.vera.get_parent().get_parent().get_index() < more.get_index())
+	card._previews.vera.pressed.emit()
+	card.hide()
+	assert(not disclosure.button_pressed and card._preview.voice.is_empty() and peer.frames[-1].type == "speech.stop")
+	peer.receive({"v":1, "type":"link.state", "state":"reconnecting"})
+	card.show()
+	assert(not card._voice_controls.is_visible_in_tree() and not session.speech_shortcut(shortcut))
+	peer.receive({"v":1, "type":"link.state", "state":"connected"})
+	assert(card._voice_controls.is_visible_in_tree())
+	var machine: Dictionary = session.mirror.machines.m
+	machine.erase("speech")
+	session.mirror.changed.emit()
+	assert(not card._voice_controls.is_visible_in_tree() and not controls.feedback.speech_icon.visible)
+	assert(not session.speech_shortcut(shortcut) and not session.comfort.enabled("speak_replies"))
+	await _shot("vanilla-settings")

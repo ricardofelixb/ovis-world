@@ -1,10 +1,9 @@
-import { createHash } from "node:crypto";
 import { createHttpTransport, createNativeClient, type HttpTransportOptions, type OvisChannel } from "@ovis/sdk/core";
 import { paneSessionKey, sameAgentSession } from "@ovis/protocol/live-session";
 import type { AgentRecord } from "../model";
-import type { TerminalInput, TerminalKey, TerminalWheel } from "../terminal/input";
+import type { TerminalKey, TerminalWheel } from "../terminal/input";
 import type { TerminalScreen } from "../terminal/screen";
-import { insertTextProblem, type ClientMessage, type ConversationResponse, type ServerFeature, type ServerMessage } from "./protocol";
+import { insertTextProblem, type ClientMessage, type ServerFeature, type ServerMessage } from "./protocol";
 import { canDrive } from "./send";
 
 // Receipts carry no attachment id. Number them per process, so a late receipt
@@ -16,7 +15,7 @@ type Write = Extract<ClientMessage, { type: "input" | "keys" }> | Omit<Extract<C
 // Shares the observer's attachment. Neither a reconnect nor an unsolicited role or
 // input-ready frame can start an interaction. Only receipts survive a write, never keys.
 export function interaction(config: HttpTransportOptions, agent: AgentRecord, screen: TerminalScreen,
-  hooks: TerminalInput, state: (id: string, message: string) => void, mirror = false) {
+  state: (id: string, message: string) => void, mirror = false) {
   const { paneId: pane_id } = agent;
   const transport = createHttpTransport(config);
   const pc = createNativeClient({ transport }, agent.machineId);
@@ -38,7 +37,6 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
   let verified: Awaited<ReturnType<typeof verify>>;
   let checking = false, dirty = false;
   const pending = new Map<number, { insert: boolean; finish(ok: boolean): void }>();
-  let draft: ReturnType<typeof draftEvidence> | null | undefined;
 
   function send(frame: ClientMessage) {
     try { return socket?.send(frame) === true; } catch { return false; }
@@ -52,7 +50,7 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
   function lose(message = "Terminal input unavailable") {
     if (!owner) return;
     const old = owner;
-    owner = id = occupant = draft = verified = undefined;
+    owner = id = occupant = verified = undefined;
     pendingResize = sentResize = undefined;
     checking = dirty = false;
     clearTimeout(timer);
@@ -236,46 +234,11 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     screen.scroll(0);
   }
 
-  // Only a literal, append-only sequence can be matched. Edits, history and
-  // control chords make it ambiguous. Retain a digest, never a second composer.
-  function draftEvidence(signal: AbortSignal) {
-    const hash = createHash("sha256");
-    let before: ConversationResponse | undefined;
-    void session.read({ prompts: 2, signal: AbortSignal.any([signal, AbortSignal.timeout(1800)]) })
-      .then(value => { before = value; }, () => {});
-    return { hash, evidence() {
-      if (!before?.history_id || before.unavailable || before.source === "scrollback") return;
-      const digest = hash.digest("hex");
-      return { before, matches: (text: string) => createHash("sha256").update(text).digest("hex") === digest };
-    } };
-  }
-  function append(text: string) {
-    if (!hooks.onEnter || !owner || !agent.target || draft === null) return;
-    draft ??= draftEvidence(owner.signal);
-    draft.hash.update(text);
-  }
-  function key(msg: TerminalKey, safe: boolean) {
+  function key(msg: TerminalKey) {
     if (!owner || !id || msg.input_id !== id) return;
-    const { key, ctrl, shift, alt, speak } = msg;
+    const { key, ctrl, shift, alt } = msg;
     const text = screen.encode(msg);
     if (!text) return;
-    if (!safe) draft = null;
-    if (key === "Enter" && !shift && !alt && !ctrl) {
-      // Insert can be refused without closing this keyboard session. Don't
-      // capture its digest for Enter while its delivery is still uncertain.
-      const evidence = speak && !Array.from(pending.values()).some(r => r.insert) ? draft?.evidence() : undefined;
-      const event = { agent, input_id: id, signal: owner.signal, speak, evidence };
-      draft = undefined;
-      const through = next;
-      return write({ type: "input", pane_id, text }, ok => {
-        if (!ok) return;
-        if (Array.from(pending.keys()).some(n => n <= through)) event.evidence = undefined;
-        hooks.onEnter?.(event);
-      });
-    }
-    if (key === "") append(text);
-    else if (key === "Enter" && shift && !ctrl && !alt) append("\n");
-    else draft = null;
     if (!features.has("terminal-modes") && features.has("keys-receipt") && !shift && !alt && !ctrl && /^(Left|Right|Up|Down)$/.test(key)) {
       return write({ type: "keys", pane_id, keys: [key.toLowerCase()] });
     }
@@ -304,9 +267,7 @@ export function interaction(config: HttpTransportOptions, agent: AgentRecord, sc
     const signal = AbortSignal.any([owner.signal, take, AbortSignal.timeout(5000)]);
     const identity = await verify(signal, true).catch(() => undefined);
     if (!identity || signal.aborted || !features.has("terminal-insert") || !safe()) return false;
-    append(text);
     return new Promise<boolean>(resolve => write({ type: "insert", pane_id, text }, ok => {
-      if (!ok) draft = null;
       resolve(ok && !signal.aborted && safe());
     }));
   }

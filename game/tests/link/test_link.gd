@@ -22,7 +22,7 @@ func test_contract() -> void:
 		check(frame.has_all(required), "required fields for %s" % frame.type)
 
 
-func test_binary_images_share_json_fifo_but_not_the_pcm_path() -> void:
+func test_terminal_images_and_speech_pcm_keep_wire_order() -> void:
 	var server := TCPServer.new()
 	check(server.listen(0, "127.0.0.1") == OK, "listen on loopback")
 	var peer := WebSocketPeer.new()
@@ -40,7 +40,9 @@ func test_binary_images_share_json_fifo_but_not_the_pcm_path() -> void:
 	check(peer.get_ready_state() == WebSocketPeer.STATE_OPEN, "connected")
 	var events := []
 	var audio := []
-	link.pcm.connect(func(packet: PackedByteArray) -> void: audio.append(packet))
+	link.pcm.connect(func(packet: PackedByteArray) -> void:
+		events.append("pcm")
+		audio.append(packet))
 	link.received.connect(func(frame: Dictionary) -> void: events.append(frame.type))
 	link.terminal_image.connect(func(key: int, image: Image) -> void:
 		events.append(key)
@@ -61,14 +63,17 @@ func test_binary_images_share_json_fifo_but_not_the_pcm_path() -> void:
 	# node:zlib.deflateSync(Buffer.alloc(800, 255))
 	peer.send("010000002b00000000000000030000000a0000001400000001000000789cfbff7f148c8251800b0000f8921d0e".hex_decode())
 	peer.send_text(JSON.stringify({"v": 1, "type": "desk.terminal.rows", "rows": [], "images": [[43,2,0,0,0,1,1,0,0,10,20]]}))
+	peer.send_text(JSON.stringify({"v":1, "type":"speech.preview.audio", "confirm_id":"preview", "sentence_id":7, "final":false}))
 	peer.send(pcm)
+	peer.send_text(JSON.stringify({"v":1, "type":"speech.preview.audio", "confirm_id":"preview", "sentence_id":7, "final":true}))
 	for i in 500:
 		peer.poll()
 		link.poll()
-		if events.has("desk.terminal.rows") and not audio.is_empty():
+		if events.count("speech.preview.audio") == 2:
 			break
 		OS.delay_msec(1)
-	check(events == ["welcome", 42, 43, "desk.terminal.rows"], "uploads before the referencing patch")
+	check(events == ["welcome", 42, 43, "desk.terminal.rows", "speech.preview.audio", "pcm", "speech.preview.audio"],
+		"images precede their patch and PCM follows its header even when queued behind that patch")
 	check(audio == [pcm], "only unchanged speech reaches the speaker")
 	var png := Image.create_empty(1, 1, false, Image.FORMAT_RGBA8).save_png_to_buffer()
 	link.image_paste(0x12345678, png)

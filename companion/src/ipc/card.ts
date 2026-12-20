@@ -5,7 +5,7 @@ import { uploadPaneImage } from "../ovis/send";
 import type { DeskAction, Send } from "./server";
 import type { AgentRecord, OvisEvent, WorldModel } from "../model";
 import type { focusedTerminal } from "../terminal/focus";
-import { followReply } from "../voice/reply";
+import { speechChannel } from "../voice/reply";
 import { dictation, type VoiceConfig } from "../voice/dictation";
 
 type Take = Extract<DeskAction, { type: "voice.begin" }> & { processing: boolean };
@@ -20,8 +20,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
   let take: Take | undefined;
   let paste: Paste | undefined;
   const clips = new Set<number>();
-  let speech: AbortController | undefined;
-  let pendingEnters = 0;
+  const speech = speechChannel(config, world, signal, send, binary);
   let focused = "";
   let scope: AbortController | undefined;
   const current = () => terminal.focusedAgent(focused);
@@ -65,10 +64,6 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
     take = undefined;
     voice?.cancel();
   }
-  function stop() {
-    speech?.abort();
-    speech = undefined;
-  }
   function sync() {
     if (!current()) scope?.abort();
     if (paste && !valid(paste)) cancelPaste();
@@ -76,12 +71,9 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
       if (take.processing) send({ type: "voice.end", clip_id: take.clip_id, error: "Terminal changed. Check the prompt." });
       cancel();
     }
-    if (!terminal.inputId(focused)) {
-      pendingEnters = 0;
-      stop();
-    } else if (current()?.pendingPrompt || current()?.attention === "blocked") stop();
+    speech.sync(current(), terminal.inputId(focused));
   }
-  signal.addEventListener("abort", () => { cancelPaste(); cancel(); stop(); }, { once: true });
+  signal.addEventListener("abort", () => { cancelPaste(); cancel(); speech.stop(); }, { once: true });
 
   // Publish only whether an approval is pending. Prompt and held input text
   // stay on the host; insertion does its own fresh check, not this polling one.
@@ -101,8 +93,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
 
   function focus(key: string | null) {
     if ((key ?? "") === focused) return;
-    stop();
-    pendingEnters = 0;
+    speech.stop("reply");
     scope?.abort();
     cancelPaste();
     cancel();
@@ -112,20 +103,13 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
     void watch(AbortSignal.any([signal, scope.signal]));
   }
 
-  terminal.onEnter = event => {
-    if (event.signal.aborted || event.agent.key !== focused || terminal.inputId(focused) !== event.input_id || !pendingEnters) return;
-    pendingEnters--;
-    if (!speech || !event.evidence || !event.speak || !event.agent.capabilities.speak) return;
-    const owner = AbortSignal.any([signal, speech.signal, event.signal]);
-    void followReply(session(event.agent), transport, { ...event, signal: owner }, send, binary);
-  };
   function action(msg: DeskAction) {
     switch (msg.type) {
       case "image.begin": {
         if (clips.has(msg.clip_id)) return;
         clips.add(msg.clip_id);
         if (!paste && !take && valid(msg)) {
-          stop();
+          speech.interrupt();
           paste = { type: msg.type, agent_key: msg.agent_key, input_id: msg.input_id, clip_id: msg.clip_id };
         }
         return;
@@ -151,7 +135,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         cancel();
         const next: Take = { type: msg.type, clip_id, agent_key, input_id, processing: false };
         if (!paste && valid(next)) {
-          stop();
+          speech.interrupt();
           take = next;
         }
         return;
@@ -170,17 +154,13 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
           terminal.insert(bound.agent_key, bound.input_id, text, owner)).finally(() => { if (take === bound) take = undefined; });
         return;
       }
-      case "speech.stop": return stop();
+      case "speech.stop": return speech.stop(msg.agent_key ? "reply" : "preview");
+      case "terminal.end": speech.stop("reply"); break;
+      case "speech.preview": case "speech.listen": return speech.listen(msg, current(), terminal.inputId(focused));
       case "terminal.key":
         // A racing Enter must neither submit the insertion nor queue behind it.
         if (take || paste) return;
-        // Arm *before* dispatch, never wait for a transcript on the keyboard
-        // path. A stop before the receipt, or overlapping Enters, stays silent.
-        if (msg.key === "Enter" && !msg.text && !msg.shift && !msg.ctrl && !msg.alt && terminal.inputId(msg.agent_key) === msg.input_id) {
-          stop();
-          pendingEnters++;
-          if (pendingEnters === 1 && msg.speak && current()?.capabilities.speak) speech = new AbortController();
-        }
+        if (terminal.inputId(msg.agent_key) === msg.input_id) speech.interrupt();
         break;
     }
     terminal.action(msg);

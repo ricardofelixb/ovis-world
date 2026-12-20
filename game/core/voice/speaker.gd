@@ -15,6 +15,14 @@ class Sentence:
 	var final := false
 	var hold := 0.0
 
+	func chunk(packet: PackedByteArray) -> void:
+		if final or packet.size() <= 16 or packet.size() % 2 != 0 \
+			or packet.decode_u32(0) != 1 or packet.decode_u32(12) != 2 \
+			or packet.decode_u32(4) != id or packet.decode_u32(8) != seq:
+			return
+		seq += 1
+		data.append_array(packet.slice(16))
+
 # The mixer can outlive the entire world. Keep only weak references, and
 # bound the backlog even if the audio device stops mixing altogether.
 const MAX_RETIRING := 32
@@ -62,14 +70,8 @@ func sentence(frame: Dictionary) -> void:
 
 
 func chunk(packet: PackedByteArray) -> void:
-	if queue.is_empty() or packet.size() <= 16 or packet.size() % 2 != 0:
-		return
-	var item := queue[-1]
-	if item.final or packet.decode_u32(0) != 1 or packet.decode_u32(12) != 2 \
-		or packet.decode_u32(4) != item.id or packet.decode_u32(8) != item.seq:
-		return
-	item.seq += 1
-	item.data.append_array(packet.slice(16))
+	if not queue.is_empty():
+		queue[-1].chunk(packet)
 
 
 func interrupt() -> void:

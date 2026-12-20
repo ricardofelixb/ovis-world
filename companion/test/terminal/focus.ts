@@ -77,7 +77,7 @@ try {
     send({ type: "terminal.begin", agent_key });
     await wait("ready");
     assert(input_id);
-    const key = { type: "terminal.key", agent_key, input_id, key: "Enter", text: "", shift: false, ctrl: false, alt: false, speak: false };
+    const key = { type: "terminal.key", agent_key, input_id, key: "Enter", text: "", shift: false, ctrl: false, alt: false };
     send({ ...key, shift: 1 });
     send({ ...key, text: "\r" });
     send({ ...key, agent_key: "conv:local:lunar" });

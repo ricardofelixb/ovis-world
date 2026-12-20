@@ -5,6 +5,7 @@
   "definitions": {
     "uint": {"type":"integer","minimum":0,"maximum":4294967295},
     "key": {"type":"string","minLength":1},
+    "speechVoice": {"enum":["alba","anna","azelma","bill_boerst","caro_davy","charles","cosette","eponine","eve","fantine","george","jane","jean","javert","marius","mary","michael","paul","peter_yearsley","stuart_bell","vera"]},
     "rgb": {"type":"integer","minimum":0,"maximum":16777215},
     "color": {"oneOf":[{"$ref":"#/definitions/rgb"},{"type":"null"}]},
     "defaults": {"type":"object","required":["fg","bg","cursor"],"properties":{
@@ -97,7 +98,7 @@
     {"properties":{"type":{"const":"terminal.begin"},"agent_key":{"$ref":"#/definitions/key"}},"required":["agent_key"]},
     {"properties":{"type":{"const":"terminal.state"},"agent_key":{"$ref":"#/definitions/key"},"input_id":{"type":"string"},"ready":{"type":"boolean"},"message":{"type":"string"}},"required":["agent_key","input_id","ready","message"],
       "if":{"properties":{"ready":{"const":true}}},"then":{"properties":{"input_id":{"type":"string","minLength":1}}},"else":{"properties":{"input_id":{"const":""}}}},
-    {"properties":{"type":{"const":"terminal.key"},"agent_key":{"$ref":"#/definitions/key"},"input_id":{"$ref":"#/definitions/key"},"key":{"type":"string"},"text":{"type":"string"},"shift":{"type":"boolean"},"ctrl":{"type":"boolean"},"alt":{"type":"boolean"},"speak":{"type":"boolean"}},"required":["agent_key","input_id","key","text","shift","ctrl","alt","speak"],
+    {"properties":{"type":{"const":"terminal.key"},"agent_key":{"$ref":"#/definitions/key"},"input_id":{"$ref":"#/definitions/key"},"key":{"type":"string"},"text":{"type":"string"},"shift":{"type":"boolean"},"ctrl":{"type":"boolean"},"alt":{"type":"boolean"}},"required":["agent_key","input_id","key","text","shift","ctrl","alt"],
       "oneOf":[
         {"properties":{"key":{"enum":["Enter","Tab","Backspace","Delete","Insert","Home","End","Left","Right","Up","Down","PageUp","PageDown","Escape"]},"text":{"const":""}}},
         {"properties":{"key":{"type":"string","pattern":"^[ -~]$"},"text":{"const":""}},"anyOf":[{"properties":{"ctrl":{"const":true}}},{"properties":{"alt":{"const":true}}}]},
@@ -117,12 +118,15 @@
     {"properties":{"type":{"const":"voice.begin"},"agent_key":{"$ref":"#/definitions/key"},"input_id":{"$ref":"#/definitions/key"},"clip_id":{"$ref":"#/definitions/uint"}},"required":["agent_key","input_id","clip_id"]},
     {"properties":{"type":{"const":"voice.cancel"}},"required":[]},
     {"properties":{"type":{"const":"voice.end"},"clip_id":{"$ref":"#/definitions/uint"},"error":{"type":"string"}},"required":["clip_id","error"]},
-    {"properties":{"type":{"const":"voice.reply.text"},"agent_key":{"$ref":"#/definitions/key"},"sentence_id":{"$ref":"#/definitions/uint"},"confirm_id":{"$ref":"#/definitions/key"},"error":{"type":"string"},"text":{"type":"string"},"final":{"type":"boolean"}},"required":["agent_key","confirm_id","sentence_id","text","final"]},
+    {"properties":{"type":{"const":"voice.reply.text"},"agent_key":{"$ref":"#/definitions/key"},"sentence_id":{"$ref":"#/definitions/uint"},"confirm_id":{"$ref":"#/definitions/key"},"error":{"type":"string"},"text":{"type":"string"},"final":{"type":"boolean"},"more":{"type":"boolean"}},"required":["agent_key","confirm_id","sentence_id","text","final"]},
+    {"properties":{"type":{"const":"speech.listen"},"agent_key":{"$ref":"#/definitions/key"},"input_id":{"$ref":"#/definitions/key"},"confirm_id":{"$ref":"#/definitions/key"},"voice":{"$ref":"#/definitions/speechVoice"}},"required":["agent_key","input_id","confirm_id","voice"]},
+    {"properties":{"type":{"const":"speech.preview"},"confirm_id":{"$ref":"#/definitions/key"},"voice":{"$ref":"#/definitions/speechVoice"}},"required":["confirm_id","voice"]},
+    {"properties":{"type":{"const":"speech.preview.audio"},"confirm_id":{"$ref":"#/definitions/key"},"sentence_id":{"$ref":"#/definitions/uint"},"final":{"type":"boolean"},"error":{"type":"string"}},"required":["confirm_id","sentence_id","final"]},
     {"properties":{"type":{"const":"speech.chunk"},"stream_id":{"$ref":"#/definitions/uint"},"seq":{"$ref":"#/definitions/uint"},"format":{"const":2}},"required":["stream_id","seq","format"]},
     {"properties":{"type":{"const":"link.state"},"state":{"type":"string"}},"required":["state"]},
     {"properties":{"type":{"const":"focus.set"},"agent_key":{"type":["string","null"]}},"required":["agent_key"]},
     {"properties":{"type":{"const":"voice.clip"},"stream_id":{"$ref":"#/definitions/uint"},"seq":{"$ref":"#/definitions/uint"},"format":{"const":1}},"required":["stream_id","seq","format"]},
-    {"properties":{"type":{"const":"speech.stop"},"agent_key":{"$ref":"#/definitions/key"}},"required":["agent_key"]},
+    {"properties":{"type":{"const":"speech.stop"},"agent_key":{"$ref":"#/definitions/key"}},"required":[]},
     {"properties":{"type":{"const":"seen.share"},"agent_key":{"$ref":"#/definitions/key"},"finish":{"type":"object","required":["pc","pane","epoch","id"]}},"required":["agent_key","finish"]},
     {"properties":{"type":{"const":"heartbeat"}},"required":[]},
     {"properties":{"type":{"const":"bye"}},"required":[]}

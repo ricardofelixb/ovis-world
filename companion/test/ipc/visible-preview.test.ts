@@ -192,6 +192,7 @@ test.each(["idle", "done"] as const)("%s shows the last safe answer and real too
 
 test.each([
   ["4 tool calls · Running cd private", "4 tool calls"],
+  ["9 tool calls · Viewed image", "9 tool calls"],
   ["Ran git status -- private", "git status"],
   ["Ran 6 commands", "6 commands"],
   ["Ran cd private", "1 tool call"],
@@ -234,7 +235,9 @@ test.each([
   screen("• Private\n  └ output\n    ▸ 5 tool calls · Ran git diff"), screen("• Private\n\n" + "\n".repeat(120)),
   screen("• Private\n\n› Another request\n  • Private continuation"), screen("• Private\u001b[31m"),
   screen("• Ran git diff -- private"), screen("• Thinking about private details"), screen("• Error loading private"),
-  screen("• Private\n\n    ▸ Ran 123456 commands"), screen("• Private").replace("  gpt-5", "  • draft\n  gpt-5"),
+  screen("• Private\n\n    ▸ Ran 123456 commands"), screen("    ▸ 0 tool calls · Viewed image"),
+  screen("    ▸ 9 tool calls · Viewed"), screen("    ▸ 9 tool calls · Unknown image"),
+  screen("• Private").replace("  gpt-5", "  • draft\n  gpt-5"),
   screen("• Private").replace("  gpt-5", "  one\n  two\n  gpt-5"), screen("• Private\n\n  └ private output"),
   screen("▸ Worked for private\n\n• Private", false), screen("• Private").replace("• Working (", "• Working on ("),
 ])("ambiguous screens, earlier replies and unsafe content never reach the desk %#", async value => {

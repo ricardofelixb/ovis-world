@@ -14,6 +14,7 @@ interface Connection {
 type Socket = ServerWebSocket<Connection>;
 
 export async function startFakeOvis(input: string | Scenario, options: {
+  visible?: () => string;
   conversation?: () => unknown; speak?: (request: Request) => Response | Promise<Response>;
   speech?: boolean; terminalInsert?: boolean;
   paneImage?: (machine: string, request: Request) => Response | Promise<Response>;
@@ -195,13 +196,15 @@ export async function startFakeOvis(input: string | Scenario, options: {
         case "GET /api/session":
         case "GET /api/session/passive": {
           if (url.searchParams.get("targets") !== "1") return Response.json({ snapshot: roster });
-          const refusals = Object.fromEntries(roster.panes.filter(p => !binding(p.pane_id)).map(p =>
+          const refusals = Object.fromEntries(roster.panes.filter(p => p.agent_session && !binding(p.pane_id)).map(p =>
             [p.pane_id, { code: "unconfirmed", message: "Conversation not confirmed" }]));
           return Response.json({ snapshot: roster, targets: {}, refusals });
         }
         // Ovis host voice routes and optional speech synthesis endpoint
         case "GET /api/voice": return Response.json({ configured: true });
         case "POST /api/voice/transcribe": return transcription(options.transcript);
+        case "GET /api/pane/read": return Response.json({ read: { ...roster.panes[0], source: "visible", format: "text",
+          truncated: false, text: options.visible?.() } });
         case "GET /api/pane/conversation": return Response.json(options.conversation?.() ?? { source: "scrollback", turns: [], unavailable: "no_reader" });
         case "GET /api/speech":
         case "HEAD /api/speech":

@@ -7,7 +7,14 @@ var speaker := preload("res://core/voice/speaker.gd").new()
 var _session: SessionState
 var _key := ""
 var _receipt := ""
-var _target: Dictionary = {}
+var _grant := ""
+var _voice := ""
+var _stamp := ""
+var _more := false
+var _can_interrupt := false
+var _attention := ""
+var _paused := false
+static var _serial := 0
 var _framed := false
 var _shown := -1
 var _elapsed := 0.0
@@ -24,45 +31,62 @@ func setup(session: SessionState, seat: Node3D) -> void:
 	session.link.pcm.connect(speaker.chunk)
 	session.link.received.connect(_receive)
 	session.link.state_changed.connect(_validate)
-	session.input_focus_changed.connect(func(active: bool) -> void:
-		if not active:
-			interrupt())
+	session.input_focus_changed.connect(func(_active: bool) -> void: _validate())
 	session.focus_changed.connect(func(_key_now: String) -> void: _validate())
 	session.mirror.changed.connect(_validate)
 	session.comfort.changed.connect(_validate)
 
 
-# Only a local plain Enter arms playback for the active input grant.
-func accept(key: String, receipt: String) -> void:
-	_clear()
+func pause(active: bool) -> void:
+	_paused = active
+	_validate()
+
+
+func seat_grant(key: String, grant: String) -> void:
+	_disarm()
 	_key = key
-	_receipt = receipt
+	_grant = grant
+	_voice = ""
 	var row: Dictionary = _session.mirror.agents.get(key, {})
-	if row.get("target") is Dictionary:
-		_target = row.target
+	_stamp = str(row.get("previewStamp", ""))
 	_validate()
 
 
 func _validate() -> void:
-	if _receipt.is_empty():
-		return
 	var row: Dictionary = _session.mirror.agents.get(_key, {})
 	var caps: Dictionary = row.get("capabilities", {})
-	if _session.link.state != SessionState.Link.State.READY or _session.focused_agent_key != _key \
-		or row.get("freshness") != "live" or _session.mirror.needs_snapshot \
-		or _target.is_empty() or row.get("target") != _target:
-		_clear()
-	elif row.get("pendingPrompt", false) or row.get("attention") == "blocked" \
-		or not caps.get("speak", false) or not _session.comfort.enabled("speak_replies"):
-		interrupt()
+	var attention := str(row.get("attention", ""))
+	if attention == "working" and _attention != "working":
+		if visible:
+			_clear_audio()
+		_can_interrupt = true
+	_attention = attention
+	if _paused or _grant.is_empty() or not _session.speech_supported() or not _session.has_input_focus \
+		or _session.focused_agent_key != _key or row.get("freshness") != "live" or str(row.get("previewStamp", "")) != _stamp \
+		or row.get("pendingPrompt", false) or attention == "blocked" \
+		or not caps.get("speak", false) or not _session.comfort.enabled("speak_replies") \
+		or _session.comfort.number("voice") == 0 or _session.comfort.number("master") == 0:
+		_disarm()
+	elif _receipt.is_empty() or not _voice in _session.comfort.favorites:
+		if not _voice in _session.comfort.favorites:
+			_voice = _session.comfort.agent_voice(_key, row)
+		_listen()
+
+
+func _listen() -> void:
+	_clear_audio()
+	_serial += 1
+	_receipt = "seat-%d" % _serial
+	_session.link.send({"v":1, "type":"speech.listen", "agent_key":_key, "input_id":_grant,
+		"voice":_voice, "confirm_id":_receipt})
 
 
 func _receive(frame: Dictionary) -> void:
-	if _receipt.is_empty():
-		return
-	if frame.type == "desk.terminal.status" and frame.has("next_agent_key"):
-		_clear()
-	elif frame.type == "voice.reply.text" and frame.agent_key == _key and frame.get("confirm_id") == _receipt:
+	if frame.type == "link.state":
+		_validate()
+	elif frame.type == "voice.reply.text" and not _receipt.is_empty() and frame.agent_key == _key and frame.get("confirm_id") == _receipt:
+		_more = frame.get("more", false) and str(frame.get("error", "")).is_empty()
+		_can_interrupt = true
 		speaker.sentence(frame)
 		show()
 
@@ -73,13 +97,20 @@ func _frame(active: bool) -> void:
 		conversation.emit(active)
 
 
-func _clear() -> void:
-	if not _receipt.is_empty():
-		speaker.interrupt()
-	_receipt = ""
-	_target = {}
-	_key = ""
+func _clear_audio() -> void:
+	speaker.interrupt()
+	_can_interrupt = false
+	_more = false
 	_hide_sentence()
+
+
+func _disarm() -> void:
+	if _receipt.is_empty():
+		return
+	_receipt = ""
+	_clear_audio()
+	if _session.link.state == SessionState.Link.State.READY:
+		_session.link.send({"v":1, "type":"speech.stop", "agent_key":_key})
 
 
 func _hide_sentence() -> void:
@@ -91,9 +122,10 @@ func _hide_sentence() -> void:
 
 
 func interrupt() -> void:
-	if not _receipt.is_empty() and _session.link.state == SessionState.Link.State.READY:
-		_session.link.send({"v":1, "type":"speech.stop", "agent_key":_key})
-	_clear()
+	# Rotate the receipt once per interrupted turn so queued packets cannot
+	# restart speech. Ordinary input still goes straight to the terminal.
+	if not _receipt.is_empty() and _can_interrupt:
+		_listen()
 
 
 func handle(event: InputEvent) -> bool:
@@ -112,7 +144,8 @@ func _process(delta: float) -> void:
 	if not visible:
 		return
 	if speaker.queue.is_empty():
-		_hide_sentence()
+		if not _more:
+			_hide_sentence()
 		return
 	var item := speaker.queue[0]
 	var dirty := false
@@ -148,5 +181,6 @@ func _process(delta: float) -> void:
 		dirty = true
 	if dirty:
 		_request_paint()
-	_frame(_session.comfort.enabled("conversation_view") and not item.data.is_empty())
+	if not item.data.is_empty():
+		_frame(true)
 	super(delta)

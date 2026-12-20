@@ -22,6 +22,39 @@ func test_roaming_interact_preserves_saved_e_and_can_be_rebound() -> void:
 	DirAccess.remove_absolute(path)
 
 
+func test_voice_favorites_shuffle_without_reassigning_known_agents() -> void:
+	var path := "user://voices-%d.cfg" % Time.get_ticks_usec()
+	var prefs := Comfort.new(path)
+	check(prefs.favorites == Comfort.DEFAULT_FAVORITES, "six default favorites")
+	var assigned := {}
+	var used := {}
+	for i in prefs.favorites.size():
+		var key := "conv:%d" % i
+		var voice := prefs.agent_voice(key, {"keyKind":"conv"})
+		assigned[key] = voice
+		used[voice] = true
+	check(used.size() == prefs.favorites.size(), "shuffle exhausts all favorites before repeating")
+	var pane := {"machineId":"m", "terminalId":"t", "paneId":"p", "agentKind":"codex"}
+	var pane_voice := prefs.agent_voice("pane:first-key", pane)
+	prefs.change("speak_replies", false)
+	prefs.change("voice", 30)
+	prefs = Comfort.new(path)
+	var reversed := assigned.keys()
+	reversed.reverse()
+	for key: String in reversed:
+		check(prefs.agent_voice(key, {"keyKind":"conv"}) == str(assigned[key]), "restart and reorder keep assigned voice")
+	check(prefs.agent_voice("pane:new-key", pane) == pane_voice, "unbound pane identity survives key changes")
+	for voice: String in prefs.favorites.duplicate():
+		if voice != "george":
+			prefs.favorite(voice, false)
+	prefs.favorite("george", false)
+	prefs = Comfort.new(path)
+	check(prefs.favorites == ["george"], "last favorite cannot be removed")
+	check(prefs.agent_voice("conv:new", {"keyKind":"conv"}) == "george", "single favorite speaks for everyone")
+	check(not prefs.enabled("speak_replies") and prefs.number("voice") == 30, "favorite changes preserve mute and volume")
+	DirAccess.remove_absolute(path)
+
+
 func test_saved_v_cannot_arm_the_mic() -> void:
 	var path := "user://mic-%d.cfg" % Time.get_ticks_usec()
 	var cfg := ConfigFile.new()

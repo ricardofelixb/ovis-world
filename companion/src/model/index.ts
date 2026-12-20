@@ -95,6 +95,7 @@ export interface MachineRecord {
   name: string;
   state: MachineState;
   drive: boolean;
+  speech?: boolean;
   terminalMirror?: boolean;
   freshness: "live" | "stale";
   attention: KnownStatus;
@@ -347,7 +348,7 @@ function replaceRoster(model: WorldModel, machine: MachineRoster, at: number) {
   const { id, name, state } = machine;
   const online = state === "connected";
   model.machines[id] = {
-    id, name, state, drive: online && !!machine.drive, freshness: online ? "live" : "stale",
+    id, name, state, ...(online && machine.speechReachable && { speech: true }), drive: online && !!machine.drive, freshness: online ? "live" : "stale",
     ...(machine.terminalMirror && { terminalMirror: true }),
     attention: "unknown", workspaces: {},
   };

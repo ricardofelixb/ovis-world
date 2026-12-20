@@ -132,56 +132,46 @@ func test_silent_seat_and_explicit_resume_only_on_the_monitor() -> void:
 	session.free()
 
 
-func test_only_plain_submit_arms_replies_and_new_input_interrupts() -> void:
+func test_vanilla_passes_speech_chord_and_keeps_dictation() -> void:
 	_seat()
-	session.comfort.values.speak_replies = true
-	var turns: Array[String] = []
-	desk.connect("submitted", func(key: String, id: String) -> void: turns.append(key + ":" + id))
-	desk.connect("input_started", func() -> void: turns.append("stop"))
 	desk.begin()
 	_ready_input()
-	_key(KEY_ENTER, "", true)
-	check(str(peer.frames[-1].speak) == "false", "no speech request for newline")
-	turns.clear()
-	_key(KEY_KP_ENTER)
-	check(str(peer.frames[-1].speak) == "true" and turns == ["stop", "a:token"], "native Enter receipt")
-	_key(KEY_V, "v")
-	check(turns[-1] == "stop" and str(peer.frames[-1].text) == "v", "ordinary V interrupts without being lost")
-	session.comfort.values.speak_replies = false
-	_key(KEY_ENTER)
-	check(str(peer.frames[-1].speak) == "false" and turns[-1] == "stop", "respect mute")
-	session.comfort.values.speak_replies = true
-	row.capabilities.speak = false
-	turns.clear()
-	_key(KEY_ENTER)
-	check(str(peer.frames[-1].speak) == "false" and turns == ["stop"], "hosts without speech never request spoken replies")
+	var chord := _key(KEY_S, "", true, true)
+	check(not session.speech_shortcut(chord), "vanilla Ovis does not reserve Ctrl+Shift+S")
+	var forwarded: Dictionary = peer.frames[-1]
+	var ctrl: bool = forwarded.get("ctrl", false)
+	check(str(forwarded.get("key")).to_lower() == "s" and ctrl, "deliver chord to terminal")
+	check(desk._can_dictate(), "speech capability does not gate dictation")
 	session.free()
 
 
 func test_blur_interrupts_spoken_reply_without_revoking_input() -> void:
 	_seat()
+	session.mirror.machines.m.speech = true
+	session.mirror.machines.m.freshness = "live"
 	session.comfort.values.speak_replies = true
 	var seat := Node3D.new()
 	session.add_child(seat)
 	var reply := preload("res://core/cards/reply_card.gd").new()
 	seat.add_child(reply)
 	reply.setup(session, seat)
-	desk.submitted.connect(reply.accept)
+	desk.grant_changed.connect(reply.seat_grant)
 	desk.begin()
 	_ready_input()
-	_key(KEY_ENTER)
-	var sentence := {"type":"voice.reply.text", "agent_key":"a", "confirm_id":"token", "sentence_id":12,
+	var listen: Dictionary = peer.frames.filter(func(f: Dictionary) -> bool: return f.type == "speech.listen")[-1]
+	var sentence := {"type":"voice.reply.text", "agent_key":"a", "confirm_id":listen.confirm_id, "sentence_id":12,
 		"text":"Spoken reply", "final":false}
 	peer.received.emit(sentence)
-	check(reply.visible and not reply.speaker.queue.is_empty(), "local Enter arms a reply")
+	check(reply.visible and not reply.speaker.queue.is_empty(), "seat grant arms a reply without Enter or a binding check")
 	peer.frames.clear()
 	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	peer.received.emit(sentence)
 	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
 	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
-	check(peer.frames == [{"v":1, "type":"speech.stop", "agent_key":"a"}], "stop speech once without revoking the grant")
-	check(not reply.visible and reply.speaker.queue.is_empty() and desk._id == "token", "late speech cannot resume playback")
+	check(peer.frames.size() == 2 and str(peer.frames[0].type) == "speech.stop" and str(peer.frames[1].type) == "speech.listen" \
+		and str(peer.frames[1].confirm_id) != str(listen.confirm_id), "stop and rearm once without revoking the grant")
+	check(not reply.visible and reply.speaker.queue.is_empty() and str(desk._id) == "token", "late speech cannot resume playback")
 	session.free()
 
 

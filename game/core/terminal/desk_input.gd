@@ -1,6 +1,6 @@
 extends CanvasLayer
 
-signal submitted(agent_key: String, input_id: String)
+signal grant_changed(agent_key: String, input_id: String)
 signal input_started
 signal stand_requested
 signal dismiss_requested
@@ -207,9 +207,9 @@ func _release_session() -> void:
 	_cancel_image()
 	_cancel_take()
 	if not key.is_empty():
-		input_started.emit()
-	if not key.is_empty() and _session.link.state == SessionState.Link.State.READY:
-		_session.link.send({"v":1, "type":"terminal.end", "agent_key":key})
+		grant_changed.emit("", "")
+		if _session.link.state == SessionState.Link.State.READY:
+			_session.link.send({"v":1, "type":"terminal.end", "agent_key":key})
 
 
 func _active_target_grid() -> Vector2i:
@@ -280,12 +280,6 @@ func _can_dictate() -> bool:
 	return caps.get("dictate", false) and not _approval()
 
 
-func _can_speak() -> bool:
-	var row: Dictionary = _session.mirror.agents[_owner]
-	var caps: Dictionary = row.get("capabilities", {})
-	return caps.get("speak", false) and not _approval()
-
-
 func _validate() -> void:
 	_sync_dismiss()
 	var stale_panel := seated_panel.is_active() and (_session.focused_agent_key.is_empty() \
@@ -333,6 +327,7 @@ func _receive(frame: Dictionary) -> void:
 		elif _id.is_empty():
 			_held.clear()
 			_id = frame.input_id
+			grant_changed.emit(_owner, _id)
 			notice.hide()
 			seated_panel.set_resize_pending_grant(false)
 			_request_resize(true)
@@ -678,15 +673,12 @@ func _send(name: String, text: String, key: InputEventKey) -> void:
 	var submit := name == "Enter" and not key.get_modifiers_mask()
 	if submit:
 		notice.hide()
-	var speak := submit and _can_speak() and _session.comfort.enabled("speak_replies")
-	if speak:
-		submitted.emit(_owner, _id)
-	_key_frame(name, text, key.shift_pressed, key.ctrl_pressed, key.alt_pressed, speak)
+	_key_frame(name, text, key.shift_pressed, key.ctrl_pressed, key.alt_pressed)
 
 
-func _key_frame(name: String, text: String, shift: bool, ctrl := false, alt := false, speak := false) -> void:
+func _key_frame(name: String, text: String, shift: bool, ctrl := false, alt := false) -> void:
 	_session.link.send({"v":1, "type":"terminal.key", "agent_key":_owner, "input_id":_id,
-		"key":name, "text":text, "shift":shift, "ctrl":ctrl, "alt":alt, "speak":speak})
+		"key":name, "text":text, "shift":shift, "ctrl":ctrl, "alt":alt})
 
 
 func _exit_tree() -> void:

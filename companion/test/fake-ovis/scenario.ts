@@ -40,7 +40,7 @@ export function snapshot(rows: Row[], revision: number, previous?: SessionSnapsh
   const panes = rows.map(({ pane, conversation, status, confirmed, finish_id, changed_at, parent_pane_id }, i) => ({
     workspace_id: "w", tab_id: "t", pane_id: pane, terminal_id: `term-${pane}`, focused: i === 0, revision,
     agent: "codex", agent_status: status, finish_id, changed_at, parent_pane_id,
-    agent_session: { agent: "codex", kind: "id", value: conversation, source: "ovis:codex",
+    agent_session: !conversation ? undefined : { agent: "codex", kind: "id", value: conversation, source: "ovis:codex",
       selection: confirmed === false ? undefined : selection(pane, conversation) },
   }));
   return {

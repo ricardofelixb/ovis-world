@@ -13,6 +13,7 @@ var _streams: Dictionary[String, AudioStreamWAV] = {}
 var _hover := AudioStreamPlayer.new()
 var _click := AudioStreamPlayer.new()
 var _caption := Label.new()
+var speech_icon := Label.new()
 var _reticle := preload("gaze_prompt.gd").new()
 var _hide := Timer.new()
 var _prefs: Comfort
@@ -39,6 +40,13 @@ func setup(prefs: Comfort) -> void:
 	add_child(layer)
 	layer.add_child(_reticle)
 	layer.add_child(_caption)
+	layer.add_child(speech_icon)
+	speech_icon.hide()
+	speech_icon.text = "🔊"
+	speech_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	speech_icon.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	speech_icon.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	speech_icon.position += Vector2(-18, 12)
 	_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_caption.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)

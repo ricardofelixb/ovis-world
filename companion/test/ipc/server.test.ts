@@ -43,13 +43,13 @@ test("only focused, complete native commands reach the input path; binary clips 
   const { ws, messages, closed } = dial(server.port, server.token);
   while (!messages.length) await Bun.sleep(2);
   const send = (type: string, data = {}) => ws.send(JSON.stringify({ v: 1, agent_key: "a", type, ...data }));
-  const fields = { key: "Enter", input_id: "id", text: "", shift: true, ctrl: false, alt: false, speak: false };
+  const fields = { key: "Enter", input_id: "id", text: "", shift: true, ctrl: false, alt: false };
   send("terminal.begin");
   send("focus.set");
   send("terminal.begin", { agent_key: "b" });
   send("terminal.begin");
   send("terminal.key", { ...fields, shift: 1 });
-  send("terminal.key", { ...fields, speak: null });
+  send("terminal.key", { ...fields, text: null });
   send("terminal.key", fields);
   const wheel = { input_id: "id", delta: 1, col: 10, row: 5, shift: false, ctrl: false, alt: false };
   send("terminal.wheel", { ...wheel, delta: 0 });
