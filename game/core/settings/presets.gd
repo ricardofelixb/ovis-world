@@ -9,28 +9,28 @@ const ROWS := {
 		"shadow_q": RenderingServer.SHADOW_QUALITY_HARD, "ssr_steps": 16,
 		"ssao_q": RenderingServer.ENV_SSAO_QUALITY_VERY_LOW, "ssil_q": RenderingServer.ENV_SSIL_QUALITY_VERY_LOW,
 		"ss_blur": 1, "fog_size": 32, "fog_depth": 32, "fog_filter": false,
-		"fog_anisotropy": 0.2, "fog_length": 14.0},
+		"fog_anisotropy": 0.2, "fog_length": 14.0, "ss_fade_from": 14.0, "ss_fade_to": 22.0},
 	"medium": {"msaa": Viewport.MSAA_4X, "atlas": 2048, "effects": false, "fog": 0.005,
 		"glow": true, "glow_bicubic": false, "scale": 1.0, "mode": Viewport.SCALING_3D_MODE_BILINEAR,
 		"lod_threshold": 1.0, "aniso": Viewport.ANISOTROPY_4X,
 		"shadow_q": RenderingServer.SHADOW_QUALITY_SOFT_LOW, "ssr_steps": 16,
 		"ssao_q": RenderingServer.ENV_SSAO_QUALITY_LOW, "ssil_q": RenderingServer.ENV_SSIL_QUALITY_VERY_LOW,
 		"ss_blur": 1, "fog_size": 32, "fog_depth": 32, "fog_filter": false,
-		"fog_anisotropy": 0.2, "fog_length": 14.0},
+		"fog_anisotropy": 0.2, "fog_length": 14.0, "ss_fade_from": 14.0, "ss_fade_to": 22.0},
 	"high": {"msaa": Viewport.MSAA_4X, "atlas": 2048, "effects": true, "fog": 0.01,
 		"glow": true, "glow_bicubic": false, "scale": 1.0, "mode": Viewport.SCALING_3D_MODE_BILINEAR,
 		"lod_threshold": 1.0, "aniso": Viewport.ANISOTROPY_4X,
 		"shadow_q": RenderingServer.SHADOW_QUALITY_SOFT_LOW, "ssr_steps": 18,
 		"ssao_q": RenderingServer.ENV_SSAO_QUALITY_LOW, "ssil_q": RenderingServer.ENV_SSIL_QUALITY_VERY_LOW,
 		"ss_blur": 1, "fog_size": 32, "fog_depth": 32, "fog_filter": false,
-		"fog_anisotropy": 0.2, "fog_length": 14.0},
+		"fog_anisotropy": 0.2, "fog_length": 14.0, "ss_fade_from": 14.0, "ss_fade_to": 22.0},
 	"ultra": {"msaa": Viewport.MSAA_8X, "atlas": 4096, "effects": true, "fog": 0.02,
 		"glow": true, "glow_bicubic": true, "scale": 1.0, "mode": Viewport.SCALING_3D_MODE_BILINEAR,
-		"lod_threshold": 1.0, "aniso": Viewport.ANISOTROPY_16X,
+		"lod_threshold": 0.35, "aniso": Viewport.ANISOTROPY_16X,
 		"shadow_q": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, "ssr_steps": 64,
 		"ssao_q": RenderingServer.ENV_SSAO_QUALITY_MEDIUM, "ssil_q": RenderingServer.ENV_SSIL_QUALITY_LOW,
 		"ss_blur": 2, "fog_size": 96, "fog_depth": 96, "fog_filter": true,
-		"fog_anisotropy": 0.55, "fog_length": 20.0},
+		"fog_anisotropy": 0.55, "fog_length": 32.0, "ss_fade_from": 24.0, "ss_fade_to": 38.0},
 }
 const TOGGLES := {"ssao": "Ambient occlusion", "ssil": "Indirect lighting", "ssr": "Reflections", "glow": "Glow"}
 
@@ -125,8 +125,10 @@ func apply(view: Viewport, room: Environment) -> void:
 	var ssao_q: RenderingServer.EnvironmentSSAOQuality = row.ssao_q
 	var ssil_q: RenderingServer.EnvironmentSSILQuality = row.ssil_q
 	var ss_blur: int = row.ss_blur
-	RenderingServer.environment_set_ssao_quality(ssao_q, true, 0.5, ss_blur, 14.0, 22.0)
-	RenderingServer.environment_set_ssil_quality(ssil_q, true, 0.5, ss_blur, 14.0, 22.0)
+	var ss_fade_from: float = row.ss_fade_from
+	var ss_fade_to: float = row.ss_fade_to
+	RenderingServer.environment_set_ssao_quality(ssao_q, true, 0.5, ss_blur, ss_fade_from, ss_fade_to)
+	RenderingServer.environment_set_ssil_quality(ssil_q, true, 0.5, ss_blur, ss_fade_from, ss_fade_to)
 	var glow_bicubic: bool = row.glow_bicubic
 	RenderingServer.environment_glow_set_use_bicubic_upscale(glow_bicubic)
 	var fog_size: int = row.fog_size
