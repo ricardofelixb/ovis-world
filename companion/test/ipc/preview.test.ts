@@ -74,6 +74,39 @@ test.each([
   } finally { await f.close(); }
 });
 
+test.each([
+  ["exec", '{"command":"git diff -- private"}', "git diff"],
+  ["functions.exec", '{"cmd":"bun test private"}', "bun test"],
+  ["functions.apply_patch", "private patch", "Edit file"],
+  ["Read", '{"file_path":"private"}', "Read file"],
+  ["web_search", "private query", "Web search"],
+] as const)("keep safe activity across a grouped reply: %s", async (name, input, command) => {
+  const f = await fixture(() => ({ source: "codex-transcript", turns: [
+    prompt, assistant(text("Previous reply"), tool("git log")), prompt,
+    assistant(tool(input, name), text("Earlier update")),
+    assistant({ ...text("The checks passed.\n[Results](https://example.org/private)"), phase: "final_answer" },
+      text("password: private"), tool("private", "unknown"), { ...tool("git push"), state: "error" }),
+  ] }));
+  try {
+    await f.ask("a");
+    expect(f.frames).toEqual([{ type: "desk.preview", id: "a", agent_key: "conv:local:a", text: "The checks passed.", command }]);
+  } finally { await f.close(); }
+});
+
+test.each([
+  { source: "codex-transcript", turns: [prompt, assistant(text("Old"), tool("git log")), prompt, assistant(text("secret"))] },
+  { source: "codex-transcript", turns: [prompt, { ...assistant(text("Old")), ts: null }, assistant(text("secret"))] },
+  { ...page(text("Other program")), source: "claude-transcript" },
+  page(text("Error: private failure"), { ...tool("git diff"), error: true }),
+  page(text("password:\nprivate\nhttps://example.org")),
+])("filtered native activity cannot reveal earlier prompts or failed parts %#", async response => {
+  const f = await fixture(() => response);
+  try {
+    await f.ask("a");
+    expect(f.frames).toEqual([{ type: "desk.preview", id: "a", agent_key: "conv:local:a", text: "", command: "" }]);
+  } finally { await f.close(); }
+});
+
 test.each(["passive", "disconnect", "terminal", "turn", "away"])("drop outstanding reads on %s change", async reason => {
   const f = await fixture(() => {
     const a = f.world.agents["conv:local:a"]!;
