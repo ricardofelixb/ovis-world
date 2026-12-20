@@ -262,7 +262,9 @@ export async function startFakeOvis(input: string | Scenario, options: {
             if (ws.data.terminal?.observe) return ws.data.terminal.receive(frame);
             if (dropSubmit) return ws.terminate();
             const { id, pane_id, expected_target } = frame;
-            const code = !expected_target || expected_target !== binding(pane_id) ? "pending_target_changed" : sendError;
+            const pane = roster.panes.find(p => p.pane_id === pane_id);
+            const ok = expected_target ? expected_target === binding(pane_id) : frame.agent_only && pane?.agent && !pane.agent_session;
+            const code = ok ? sendError : "pending_target_changed";
             send(ws, { type: "submit-result", id, pane_id, ok: !code, code });
             break;
           }
