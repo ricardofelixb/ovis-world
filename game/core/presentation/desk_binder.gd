@@ -1,6 +1,7 @@
 extends Node
 
 signal needs_you_changed(count: int)
+signal preview_changed(key: String)
 signal changed
 
 const SessionState = preload("res://core/session.gd")
@@ -71,6 +72,8 @@ class Station:
 class Preview:
 	var occupant: Array
 	var turn := []
+	var finish := []
+	var final := false
 	var conversation := ""
 	var reply := ""
 	var action := ""
@@ -98,6 +101,7 @@ var neon_signs: Array[Neon] = []
 var _previews: Dictionary[String, Preview] = {}
 # Dictionary insertion order gives one FIFO slot per lead, including during a read.
 var _queued: Dictionary[String, bool] = {}
+var _priority_preview := ""
 var _asks := 0
 var _next_preview := 0
 var _next_preview_batch := 0
@@ -461,14 +465,34 @@ func _check_preview(key: String, lead: Dictionary, seated: bool) -> void:
 		_previews[key] = preview
 	var finish: Dictionary = lead.finish if lead.get("finish") is Dictionary else {}
 	var plan: Dictionary = lead.plan if lead.get("plan") is Dictionary else {}
-	var turn := [lead.get("previewRevision"), finish.get("epoch"), finish.get("id"),
+	var turn := [lead.get("previewRevision"), finish.get("epoch"), finish.get("pane"), finish.get("id"),
 		lead.get("attention"), lead.get("changedAt"), lead.get("pendingPrompt"), lead.get("snippet"),
 		plan.get("current"), plan.get("done"), plan.get("total"), lead.get("contextPercent"), lead.get("backgroundTasks")]
 	if preview.turn != turn:
 		preview.turn = turn
+		preview.final = false
+		preview.finish = []
+		if lead.get("attention") == "done":
+			# A replacement or re-admitted occupant must not inherit a queued toast.
+			preview.finish = [preview.get_instance_id(), finish.get("epoch"), finish.get("pane"),
+				finish.get("id"), lead.get("changedAt") if finish.is_empty() else null]
 		preview.ask = ""
 		preview.action = ""
 		_queued[key] = true
+
+
+func finish_token(key: String) -> Array:
+	return _previews[key].finish if _previews.has(key) else []
+
+
+# Only promote an existing queue entry. The other slot always serves FIFO.
+func track_finish(key := "", token: Array = []) -> String:
+	_priority_preview = ""
+	if token.is_empty() or token != finish_token(key):
+		return ""
+	_priority_preview = key
+	var preview := _previews[key]
+	return preview.reply if preview.final else ""
 
 
 func _paint_preview(station: Station) -> void:
@@ -499,7 +523,11 @@ func _poll_previews(now: int) -> void:
 	if now < _next_preview_batch or _queued.is_empty():
 		return
 	var sent := 0
-	for key: String in _queued.keys():
+	var keys := _queued.keys()
+	if _queued.has(_priority_preview):
+		keys.erase(_priority_preview)
+		keys.push_front(_priority_preview)
+	for key: String in keys:
 		var preview := _previews[key]
 		if preview.ask or key == _session.focused_agent_key:
 			continue
@@ -531,7 +559,9 @@ func _preview(frame: Dictionary) -> void:
 	if reply or conversation != preview.conversation:
 		preview.reply = reply
 	preview.conversation = conversation
+	preview.final = frame.get("final") == true and not reply.is_empty() and not preview.finish.is_empty()
 	preview.action = Idle.clean_action(frame.get("command"))
+	preview_changed.emit(key)
 	for station in stations:
 		if station.key == key and station.screen:
 			_paint_preview(station)

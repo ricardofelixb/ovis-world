@@ -55,6 +55,43 @@ func test_update_is_the_large_borderless_main_text_without_desk_metadata() -> vo
 	view.free()
 
 
+func test_four_message_lines_fit_between_alert_and_command() -> void:
+	var view := _make_viewport()
+	var screen := IdleScreen.new()
+	view.add_child(screen)
+	screen.show_agent(_working().merged({"attention":"done", "finish":{"id":1}}, true), false)
+	var answer := "Checking the monitor layout and the jump shortcut on both large and small screens. ".repeat(2)
+	screen.show_preview(answer, "git diff")
+	var font := IdleScreen.text_font()
+	var old := IdleScreen._wrap_lines(font, screen.text, IdleScreen.TEXT_WIDTH, 144, 3)
+	check(screen.alert == "Finished" and screen.command == "git diff", "both bands present")
+	check(screen.lines.size() == 4 and " ".join(screen.lines).length() > " ".join(old).length(), "more of the same reply fits")
+	check(IdleScreen.MAIN_SIZE == 136 and IdleScreen.ALERT_SIZE == 92 and IdleScreen.COMMAND_SIZE == 104, "only message type changes")
+	check(2 * IdleScreen.BAND + screen.lines.size() * IdleScreen.LINE_STEP <= view.size.y - 128, "keep vertical margins")
+	# Drawn glyph extents around each baseline, as offsets from IdleScreen._draw.
+	var message := _ink(font, IdleScreen.MAIN_SIZE, "Hdklbfgjpqy")
+	var alert := _ink(font, IdleScreen.ALERT_SIZE, "Finished")
+	var shell := _ink(IdleScreen._mono_font(), IdleScreen.COMMAND_SIZE, "$ git diff")
+	check(message.y - message.x < IdleScreen.LINE_STEP, "adjacent message lines do not overlap")
+	check(104 + alert.y < IdleScreen.BAND + 140 + message.x, "first line clears the alert")
+	check(140 + message.y < IdleScreen.LINE_STEP + 118 + shell.x, "last line clears the command")
+	view.free()
+
+
+func _ink(font: Font, size: int, text: String) -> Vector2:
+	var ts := TextServerManager.get_primary_interface()
+	var shaped := ts.create_shaped_text()
+	ts.shaped_text_add_string(shaped, text, font.get_rids(), size, font.get_opentype_features())
+	var extent := Vector2.ZERO
+	for glyph: Dictionary in ts.shaped_text_get_glyphs(shaped):
+		var rid: RID = glyph["font_rid"]
+		var index: int = glyph["index"]
+		var top := ts.font_get_glyph_offset(rid, Vector2i(size, 0), index).y
+		extent = Vector2(minf(extent.x, top), maxf(extent.y, top + ts.font_get_glyph_size(rid, Vector2i(size, 0), index).y))
+	ts.free_rid(shaped)
+	return extent
+
+
 func test_alerts_and_graceful_fallbacks_never_invent_work() -> void:
 	var view := _make_viewport()
 	var screen := IdleScreen.new()
