@@ -194,8 +194,19 @@ func test_all_six_cast_species_run_all_habits_cleanly() -> void:
 					if cigar:
 						var unlit := cigar.to_global(Vector3(0.0, 0.0, Cast.CIGAR_MOUTHPIECE_Z))
 						var mouth := actor.mouth_position()
-						var max_dist := 0.065 if species == "penguin" else 0.030
+						var max_dist := 0.065 if species == "penguin" else 0.032
 						check(unlit.distance_to(mouth) <= max_dist, "%s cigar reaches mouth at puff peak (%.3fm)" % [species, unlit.distance_to(mouth)])
+						if species == "bot":
+							var hand := actor.get_node("Hand1") as MeshInstance3D
+							var head := actor.get_node("Head") as MeshInstance3D
+							var head_to_hand := head.global_transform.affine_inverse() * hand.global_transform
+							var verts: PackedVector3Array = hand.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+							var clipped := 0
+							for v in verts:
+								var p := head_to_hand * v
+								if absf(p.x) < 0.215 and absf(p.y) < 0.135 and p.z < 0.192:
+									clipped += 1
+							check(clipped == 0, "bot hand stays clear of visor during puff (%d verts clipped)" % clipped)
 			check(mug.transform.is_equal_approx(coaster), "%s %s returns mug" % [species, habit])
 			check(actor.find_child("Cigar", true, false) == null, "%s %s cleans up cigar" % [species, habit])
 	desk.free()

@@ -8,9 +8,9 @@ const JAW_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .181, &
 const SEAT_EYES = Vector3(0, .50, 0)
 const FOCUS_EYES := .62
 const FOCUS_SMILE := .60
-const CIGAR_ORIGIN := Vector3(-0.024, 0.022, 0.056)
-const CIGAR_ROT := Vector3(-0.14, 0.92, 0.0)
-const CIGAR_MOUTHPIECE_Z := -0.041
+const CIGAR_ORIGIN := Vector3(-0.045, 0.018, 0.008)
+const CIGAR_ROT := Vector3(-0.14, 0.55, 0.0)
+const CIGAR_MOUTHPIECE_Z := -0.057
 var _species := &"bot"
 var _mood := &"content"
 var _reduced := false
@@ -187,7 +187,7 @@ func _ensure_cigar() -> void:
 	var wrap_mat := StandardMaterial3D.new()
 	wrap_mat.albedo_color = Color("522d16")
 	wrap_mat.roughness = 0.72
-	_cigar_part(prop, "Wrapper", body_mesh, wrap_mat, Vector3(0.0, 0.0, 0.018))
+	_cigar_part(prop, "Wrapper", body_mesh, wrap_mat, Vector3(0.0, 0.0, 0.002))
 	var band_mesh := CylinderMesh.new()
 	band_mesh.top_radius = 0.0146
 	band_mesh.bottom_radius = 0.0146
@@ -197,7 +197,7 @@ func _ensure_cigar() -> void:
 	band_mat.albedo_color = Color("e8b248")
 	band_mat.metallic = 0.75
 	band_mat.roughness = 0.24
-	_cigar_part(prop, "Band", band_mesh, band_mat, Vector3(0.0, 0.0, -0.002))
+	_cigar_part(prop, "Band", band_mesh, band_mat, Vector3(0.0, 0.0, -0.018))
 	var ash_mesh := CylinderMesh.new()
 	ash_mesh.top_radius = 0.0122
 	ash_mesh.bottom_radius = 0.0128
@@ -206,7 +206,7 @@ func _ensure_cigar() -> void:
 	var ash_mat := StandardMaterial3D.new()
 	ash_mat.albedo_color = Color("969188")
 	ash_mat.roughness = 0.94
-	_cigar_part(prop, "Ash", ash_mesh, ash_mat, Vector3(0.0, 0.0, 0.079))
+	_cigar_part(prop, "Ash", ash_mesh, ash_mat, Vector3(0.0, 0.0, 0.063))
 	var tip_mesh := SphereMesh.new()
 	tip_mesh.radius = 0.0124
 	tip_mesh.height = 0.016
@@ -217,7 +217,7 @@ func _ensure_cigar() -> void:
 	_ember.emission_enabled = true
 	_ember.emission = Color("ff4a0e")
 	_ember.emission_energy_multiplier = 2.2
-	_cigar_part(prop, "Ember", tip_mesh, _ember, Vector3(0.0, 0.0, 0.088), 0.0)
+	_cigar_part(prop, "Ember", tip_mesh, _ember, Vector3(0.0, 0.0, 0.072), 0.0)
 	_smoke = CPUParticles3D.new()
 	_smoke.name = "CigarSmoke"
 	var puff_mat := StandardMaterial3D.new()
@@ -250,7 +250,7 @@ func _ensure_cigar() -> void:
 	_smoke.local_coords = false
 	_smoke.amount = 22
 	_smoke.lifetime = 2.4
-	_smoke.position = Vector3(0.0, 0.008, 0.090)
+	_smoke.position = Vector3(0.0, 0.008, 0.074)
 	_smoke.direction = Vector3(0.15, 1.0, 0.05)
 	_smoke.spread = 20.0
 	_smoke.initial_velocity_min = 0.03
@@ -444,9 +444,9 @@ func _arm(side: int, working: bool, asking: bool, joy: float, t: float, delta: f
 	elif cigar_show > 0.0 and side == 1:
 		habit_arm = true
 		var casual := Vector3(0.245, 0.285, 0.23)
-		var inhale_angle := Vector3(-0.28, -0.22, -0.14)
+		var inhale_angle := Vector3(-0.22, -0.18, -0.10)
 		var tip_in_hand := CIGAR_ORIGIN + Basis.from_euler(CIGAR_ROT) * Vector3(0.0, 0.0, CIGAR_MOUTHPIECE_Z)
-		var mouth_pad := Vector3(0.0, 0.016, 0.055) if _species == &"penguin" else Vector3(0.012, 0.0, 0.014)
+		var mouth_pad := Vector3(0.0, 0.016, 0.055) if _species == &"penguin" else Vector3(0.012, 0.0, 0.016)
 		var mouth_local := _head.position + _head.basis * (jaw_offset(_species) + mouth_pad)
 		var inhale := mouth_local - Basis.from_euler(inhale_angle) * tip_in_hand
 		point = point.lerp(casual.lerp(inhale, cigar_puff), cigar_show)
