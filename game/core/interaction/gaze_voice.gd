@@ -2,12 +2,15 @@ extends CanvasLayer
 
 const SessionState = preload("res://core/session.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
+const Binder = preload("res://core/presentation/desk_binder.gd")
 const UNAVAILABLE := "Agent changed or unavailable. Check the desk."
 var mic := preload("res://core/voice/mic.gd").new()
 var speaker := preload("res://core/voice/speaker.gd").new()
 var _status := Label.new()
 var _timeout := Timer.new()
 var _session: SessionState
+var _binder: Binder
+var _identity: Array = []
 var _key := ""
 var _stamp := ""
 var _label := ""
@@ -17,8 +20,9 @@ var _sent := false
 var _final := false
 
 
-func setup(session: SessionState) -> void:
+func setup(session: SessionState, binder: Binder) -> void:
 	_session = session
+	_binder = binder
 	_status.name = "VoiceStatus"
 	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -35,13 +39,14 @@ func setup(session: SessionState) -> void:
 	speaker.name = "Speaker"
 	add_child(speaker)
 	speaker.mount(null)
+	speaker.source_lost.connect(stop)
 	add_child(_timeout)
 	_timeout.one_shot = true
 	_timeout.timeout.connect(_status.hide)
 	_session.link.received.connect(_receive)
 	_session.link.pcm.connect(speaker.chunk)
 	_session.link.state_changed.connect(_validate)
-	_session.mirror.changed.connect(_validate)
+	_binder.changed.connect(_validate)
 	_session.comfort.changed.connect(_output_changed)
 
 
@@ -101,11 +106,17 @@ func _begin(key: String, row: Dictionary) -> void:
 		return
 	_key = key
 	_stamp = row.previewStamp
+	_identity = _binder.identity(key)
 	_clip = SessionState.Link.next_clip()
 	var frame := {"v":1, "type":"talk.begin", "agent_key":key, "stamp":_stamp, "clip_id":_clip}
-	if _can_speak():
-		_voice = _session.comfort.agent_voice(key, row)
-		frame.voice = _voice
+	if _can_speak() and not _identity.is_empty():
+		# Pin the actual actor, not a reusable desk or the current reticle.
+		var station := _binder.stations[_binder.seating.location(key).y - 1]
+		var source: Node3D = station.cues.actor if station.key == key else station.team.targets().get(key)
+		if is_instance_valid(source):
+			speaker.roaming_source = weakref(source)
+			_voice = _session.comfort.agent_voice(key, row)
+			frame.voice = _voice
 	_session.link.send(frame)
 
 
@@ -139,7 +150,7 @@ func _validate() -> void:
 		return
 	var row := _row(_key)
 	var refusal := _refusal(row)
-	if row.get("previewStamp") != _stamp or not refusal.is_empty():
+	if row.get("previewStamp") != _stamp or not refusal.is_empty() or _binder.identity(_key) != _identity:
 		stop(refusal if not refusal.is_empty() else UNAVAILABLE)
 
 
@@ -193,6 +204,8 @@ func stop(message := "") -> void:
 	_voice = ""
 	mic.finish(true)
 	speaker.interrupt()
+	speaker.roaming_source = null
+	_identity = []
 	_timeout.stop()
 	_status.hide()
 	if cancel and _session.link.state == SessionState.Link.State.READY:
