@@ -21,10 +21,10 @@ const inlineLink = /!?\[([^\]\n]{0,200})\]\(([^()\s]{1,2000})(?:\s+"[^"\n]{0,200
 const linkTarget = /[/.#:]/u;
 const standaloneLink = /^(?:[-*] )?(?:(?:https?|file):\/\/\S+|\[[^\]]+\]\((?:(?:https?|file):\/\/|\/)[^)]*\))$/;
 const rawUrl = /[a-z][a-z0-9+.-]*:\/\/\S+/i;
-const rawPath = /(?:^|[\s([{'"`=:,*<])(?:~[\\/]|\\\\[^\s\\]|[A-Za-z]:[\\/]|\/[^\s/])/u;
-const userAtHost = /[^\s@([{'"`<]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|[^\s@([{'"`<]+:[^\s@]+@[A-Za-z0-9.-]+/u;
+const rawPath = /\\|(?:^|[\s([{'"`=:,*<])(?:~\/|\/+[^\s/]|[A-Za-z]:\/)/u;
+const userAtHost = /[^\s@([{'"`<]@[^\s]/u;
 const secretKeyword = /password|passwd|passphrase|passcode|secret|credential|token|authorization|bearer|cookie|api[ _-]?key|private[ _-]?key|access[ _-]?key|\bt?otp\b|mnemonic|\bone[ -]?time(?:[ _-]+\w+){0,2}[ _-]+code\b|\b(?:verification|login|sign[ -]?in|security|auth(?:entication)?|confirmation|2fa|mfa|pin|backup|recovery|reset|access|device|pairing)[ _-]+code\b|\bpin\s*(?:[:=]|is\b)\s*\S|\b[a-z0-9_]*_key\s*[:=]\s*\S/i;
-const secretLiteral = /\b(?:sk-|sk_(?:live|test)_|rk_(?:live|test)_|gh[pousr]_|github_pat_|glpat-|npm_|pypi-|AKIA|ASIA|AIza|ya29\.|SG\.|xox[baprs]-|eyJ)|-----BEGIN\b|\b[0-9a-f]{32,}\b/i;
+const secretLiteral = /\$|```|\d{6}|\b(?:sk-|sk_(?:live|test)_|rk_(?:live|test)_|gh[pousr]_|github_pat_|glpat-|npm_|pypi-|AKIA|ASIA|AIza|ya29\.|SG\.|xox[baprs]-|eyJ)|-----BEGIN\b|\b[0-9a-f]{32,}\b|\b(?=[A-Za-z0-9_+/=]*\d)(?=[A-Za-z0-9_+/=]*[A-Za-z])[A-Za-z0-9_+/=]{24,}\b/i;
 
 // Check the entire opening paragraph before clipping so a credential
 // crossing the cut can't leave a prefix.
