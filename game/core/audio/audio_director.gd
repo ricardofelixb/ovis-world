@@ -9,6 +9,7 @@ const Contract = preload("res://core/world_contract.gd")
 const SOUND_LAYER := 1 << 16
 const Weather = preload("res://worlds/meridian/weather.gd")
 const TimeOfDay = preload("res://worlds/meridian/time_of_day.gd")
+const RoomTyping = preload("res://core/audio/room_typing.gd")
 const STEMS := "res://core/audio/stems/"
 
 # Agent key -> current-floor desk, or null for caption-only events.
@@ -29,6 +30,7 @@ var _bell_after := {}
 var _flips := 0
 var _voices := {}
 var _keys := preload("pane_foley.gd").new()
+var _room_typing: RoomTyping
 
 
 # Godot releases stopped voices on a later mix, which may never run at shutdown.
@@ -138,6 +140,15 @@ func bind_events(session: SessionState, board: Node3D, caption: Callable, update
 	board.connect("flipped", func() -> void: _flips += 1)
 	session.link.received.connect(_received)
 	session.focus_changed.connect(_keys.clear.unbind(1))
+
+
+func bind_room_typing(binder: Node) -> void:
+	if not _session or not is_instance_valid(binder):
+		return
+	if not is_instance_valid(_room_typing):
+		_room_typing = RoomTyping.new()
+		add_child(_room_typing)
+	_room_typing.bind(_session, binder)
 
 
 # Each player has one voice. Separate players let simultaneous row changes
