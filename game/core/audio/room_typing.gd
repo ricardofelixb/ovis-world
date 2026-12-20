@@ -14,9 +14,9 @@ const ALPHA_VARIANTS := 8
 const SPACE_VARIANTS := 2
 const ENTER_VARIANTS := 2
 const MAX_AUDIBLE_DESKS := 2
-const MAX_DISTANCE := 11.5
+const MAX_DISTANCE := 13.5
 const MIN_ROOM_GAP := 0.055
-const BASE_DB := -28.5
+const BASE_DB := -12.0
 
 class Typist extends RefCounted:
 	var key := ""
@@ -88,12 +88,12 @@ func _init() -> void:
 		player.name = "KeyVoice%d" % i
 		player.bus = &"Ambience"
 		player.area_mask = AudioDirector.SOUND_LAYER
-		player.unit_size = 2.6
+		player.unit_size = 3.2
 		player.max_distance = MAX_DISTANCE
-		player.max_db = -18.0
+		player.max_db = -5.0
 		player.volume_db = BASE_DB
-		player.attenuation_filter_cutoff_hz = 1650.0
-		player.attenuation_filter_db = -18.0
+		player.attenuation_filter_cutoff_hz = 2000.0
+		player.attenuation_filter_db = -12.0
 		add_child(player)
 		_voices.append(player)
 
@@ -220,8 +220,8 @@ func advance(delta: float) -> void:
 		return
 	active_desks.sort_custom(func(a: ActiveDesk, b: ActiveDesk) -> bool: return a.dist < b.dist)
 	var audible := mini(MAX_AUDIBLE_DESKS, active_desks.size())
-	var crowd_trim := -2.5 if audible > 1 else 0.0
-	var focus_trim := -4.0 if not focused.is_empty() else 0.0
+	var crowd_trim := -2.0 if audible > 1 else 0.0
+	var focus_trim := -3.0 if not focused.is_empty() else 0.0
 	for i in audible:
 		var entry: ActiveDesk = active_desks[i]
 		var typist: Typist = entry.typist
@@ -372,8 +372,8 @@ static func _synthesize_key(body_hz: float, duration: float, release_s: float, w
 	var up_mul := exp(-dt / 0.0105)
 	var up_touch_mul := exp(-dt / 0.0032)
 
-	# 2-pole warm low-pass (~1450 Hz) removes all harsh clicky treble.
-	var lp_alpha := clampf(TAU * 1450.0 * dt / (1.0 + TAU * 1450.0 * dt), 0.05, 0.5)
+	# 2-pole warm low-pass (~2250 Hz) keeps creamy PBT tactile body without harsh clicky treble.
+	var lp_alpha := clampf(TAU * 2250.0 * dt / (1.0 + TAU * 2250.0 * dt), 0.05, 0.5)
 	var touch_lp := 0.0
 	var warm_1 := 0.0
 	var warm_2 := 0.0
@@ -409,9 +409,9 @@ static func _synthesize_key(body_hz: float, duration: float, release_s: float, w
 		y2_1 = m2
 
 		down_phase += (f1 + (f0 - f1) * e_sweep) * tau_dt
-		var sample := 0.62 * e_body * sin(down_phase) * smoothstep(0.0, 0.0014, t)
-		sample += 0.42 * m1 + 0.16 * m2
-		sample += 0.18 * e_touch * touch_lp * smoothstep(0.0, 0.0008, t)
+		var sample := 0.58 * e_body * sin(down_phase) * smoothstep(0.0, 0.0012, t)
+		sample += 0.48 * m1 + 0.24 * m2
+		sample += 0.22 * e_touch * touch_lp * smoothstep(0.0, 0.0007, t)
 
 		if i_up >= 0:
 			var t_up := float(i_up) * dt
