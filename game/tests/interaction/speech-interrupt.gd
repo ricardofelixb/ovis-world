@@ -100,6 +100,24 @@ func _run() -> void:
 			assert(controls.terminal.screen.visible)
 		session.mirror.agents.a.attention = "working"
 		session.mirror.changed.emit()
+		if key == KEY_NONE:
+			for menu: bool in [false, true]:
+				peer.frames.clear()
+				if menu:
+					card.show()
+				else:
+					root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+				assert(peer.frames[0].type == "speech.stop" and peer.frames[0].get("pause", false))
+				peer.received.emit({"type":"voice.reply.text", "agent_key":"a", "confirm_id":receipt,
+					"sentence_id":11, "text":"While away.", "final":true})
+				assert(not controls.caption.visible and controls.caption.speaker.queue.is_empty())
+				if menu:
+					card.hide()
+				else:
+					root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+				assert(peer.frames.size() == 2 and peer.frames[-1].type == "speech.listen")
+				assert(peer.frames[-1].input_id == "grant" and peer.frames[-1].confirm_id != receipt)
+				receipt = peer.frames[-1].confirm_id
 		if key == KEY_V:
 			_key(KEY_V)
 			_key(KEY_ENTER)
