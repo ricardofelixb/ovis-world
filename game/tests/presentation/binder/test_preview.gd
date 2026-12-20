@@ -224,8 +224,9 @@ func test_watch_only_codex_keeps_the_reply_across_turns_but_not_sessions() -> vo
 	room.free()
 
 
-func test_native_reply_survives_valid_refreshes_not_new_history_or_timeout() -> void:
+func test_native_reply_survives_walking_away_but_not_a_history_change() -> void:
 	var parts := _setup()
+	var session: SessionState = parts[0]
 	var peer: Peer = parts[1]
 	var binder: Binder = parts[2]
 	var camera: Camera3D = parts[4]
@@ -244,7 +245,7 @@ func test_native_reply_survives_valid_refreshes_not_new_history_or_timeout() -> 
 		["a", "", "Web search", "First answer"],
 		["a", "New answer", "", "New answer"],
 		["b", "", "Edit file", "Plan step 0"],
-		["b", "Other answer", "", "Other answer"],
+		["b", "Other answer", "Read file", "Other answer"],
 	]:
 		peer.frames.clear()
 		binder._poll_previews(tick)
@@ -252,8 +253,32 @@ func test_native_reply_survives_valid_refreshes_not_new_history_or_timeout() -> 
 			"conversation":str(step[0]).repeat(64), "text":step[1], "command":step[2]})
 		check(screen.text == str(step[3]) and screen.command == str(step[2]), "reply and action after %s" % [step])
 		tick += 3500
-	binder._poll_previews(tick + 12000)
-	check(screen.text == "Plan step 0" and screen.command == "", "no refresh expires the display")
+	peer.frames.clear()
+	binder._poll_previews(tick)
+	var pending := _reads(peer)[0]
+	camera.global_position += Vector3.UP * 30
+	peer.frames.clear()
+	tick += 3_600_000
+	binder._poll_previews(tick)
+	check(_reads(peer).is_empty(), "no reads while away")
+	check(screen.text == "Other answer" and screen.command == "", "only the tool expires while away")
+	peer.deliver({"v":1, "type":"desk.preview", "id":pending.id, "agent_key":key,
+		"conversation":"b".repeat(64), "text":"Late answer", "command":"git diff"})
+	check(screen.text == "Other answer" and screen.command == "", "expired read cannot replace the reply")
+
+	_stand_at(camera, binder.desk_for_agent(key))
+	for text: String in ["", "Fresh answer"]:
+		peer.frames.clear()
+		tick += 3000
+		binder._poll_previews(tick)
+		check(screen.text == "Other answer", "the last reply is visible before refresh completes")
+		peer.deliver({"v":1, "type":"desk.preview", "id":_reads(peer)[0].id, "agent_key":key,
+			"conversation":"b".repeat(64), "text":text, "command":""})
+	check(screen.text == "Fresh answer", "new text replaces the retained reply")
+	peer.frames.clear()
+	binder._poll_previews(tick + 3000)
+	_reply(session, _reads(peer)[0], "")
+	check(screen.text == "Plan step 0", "losing the conversation tag clears the reply")
 	var room: Node = parts[3]
 	room.free()
 
