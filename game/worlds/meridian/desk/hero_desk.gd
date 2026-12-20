@@ -115,6 +115,8 @@ func _apply_graphics(preset: String) -> void:
 	_low = preset == "low"
 	_ultra = preset == "ultra"
 	_reduced = preset in ["low", "medium"]
+	# Keep the highlight stable as the close shadow switches on and off.
+	_bulb.light_size = 0.035 if _ultra and get_parent().has_meta(&"parquet_mask") else 0.0
 	_bulb.distance_fade_begin = 8.0 if _low else 22.0 if _ultra else 12.0
 	_probe.visible = _close and not _low
 	_bulb.shadow_enabled = _close and not _low
