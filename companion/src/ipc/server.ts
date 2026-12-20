@@ -8,7 +8,7 @@ import type { ServerWebSocket } from "bun";
 export type Send = (message: { type: string; [field: string]: unknown }) => void;
 type Exit = "bye" | "lost" | "incompatible";
 
-export type DeskAction = TerminalAction | { type: "speech.stop"; agent_key?: string }
+export type DeskAction = TerminalAction | { type: "speech.stop"; agent_key?: string; pause?: boolean }
   | { type: "speech.listen"; agent_key: string; input_id: string; confirm_id: string; voice: SpeechVoice }
   | { type: "speech.preview"; confirm_id: string; voice: SpeechVoice }
   | { type: "talk.begin"; agent_key: string; stamp: string; clip_id: number; voice?: SpeechVoice }

@@ -83,7 +83,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
   let sample: AbortController | undefined;
   type Read = Awaited<ReturnType<typeof verifiedPreview>>;
   // A standing listener follows one take, not the focused terminal.
-  let seat: { request: Extract<Request, { type: "speech.listen" }>; agent: AgentRecord; spoken?: string;
+  let seat: { request: Extract<Request, { type: "speech.listen" }>; agent: AgentRecord; spoken?: string; paused?: boolean;
     standing?: { prompt: string; base?: Read; startedAt: number; lastCheck?: AgentRecord } } | undefined;
   let checkpoint: Read;
   let workingSince = 0;
@@ -96,7 +96,11 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     // While seated and working, active owns the baseline read, not playback.
     if (seat?.standing || seat?.agent.attention !== "working") interrupt();
   }
-  function stop(channel: "reply" | "preview" | "all" = "all") {
+  function stop(channel: "reply" | "preview" | "all" = "all", pause = false) {
+    if (pause && channel === "reply" && active && !seat?.standing && seat?.agent.attention === "working") {
+      seat.paused = true;
+      return;
+    }
     if (channel !== "reply") {
       sample?.abort();
       sample = undefined;
@@ -193,6 +197,8 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
         agent.machineId !== prior.machineId || agent.agentKind !== prior.agentKind ||
         agent.target?.binding !== prior.target?.binding || agent.refusal || !agent.capabilities.speak || agent.freshness !== "live") return stop("reply");
     seat.agent = agent;
+    // A turn that ends while away is never eligible on return.
+    if (seat.paused && (agent.pendingPrompt || agent.attention !== "working")) return stop("reply");
     if (agent.pendingPrompt || !["working", "idle", "done"].includes(agent.attention)) return interrupt();
     if (sample) return;
     if (standing) {
@@ -227,6 +233,14 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     }
     if (agent?.key !== request.agent_key || !grant || grant !== request.input_id || !agent.previewStamp || agent.refusal || agent.freshness !== "live" ||
         !agent.agentKind || !agent.capabilities.speak) return;
+    if (seat?.paused) {
+      sync(agent, grant); // Recheck the original seat, grant and occupant.
+      if (seat?.paused) {
+        seat.request = request;
+        seat.paused = false;
+        return;
+      }
+    }
     stop("reply");
     seat = { request, agent };
   }

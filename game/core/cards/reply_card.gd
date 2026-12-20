@@ -14,6 +14,7 @@ var _more := false
 var _can_interrupt := false
 var _attention := ""
 var _paused := false
+var turn_paused := false
 static var _serial := 0
 var _framed := false
 var _shown := -1
@@ -61,12 +62,14 @@ func _validate() -> void:
 			_clear_audio()
 		_can_interrupt = true
 	_attention = attention
-	if _paused or _grant.is_empty() or not _session.speech_supported() or not _session.has_input_focus \
+	if _grant.is_empty() or not _session.speech_supported() \
 		or _session.focused_agent_key != _key or row.get("freshness") != "live" or str(row.get("previewStamp", "")) != _stamp \
 		or row.get("pendingPrompt", false) or attention == "blocked" \
 		or not caps.get("speak", false) or not _session.comfort.enabled("speak_replies") \
 		or _session.comfort.number("voice") == 0 or _session.comfort.number("master") == 0:
 		_disarm()
+	elif _paused or not _session.has_input_focus:
+		_disarm(attention == "working" and (_can_interrupt or turn_paused))
 	elif _receipt.is_empty() or not _voice in _session.comfort.favorites:
 		if not _voice in _session.comfort.favorites:
 			_voice = _session.comfort.agent_voice(_key, row)
@@ -75,6 +78,8 @@ func _validate() -> void:
 
 func _listen() -> void:
 	_clear_audio()
+	_can_interrupt = turn_paused
+	turn_paused = false
 	_serial += 1
 	_receipt = "seat-%d" % _serial
 	_session.link.send({"v":1, "type":"speech.listen", "agent_key":_key, "input_id":_grant,
@@ -104,13 +109,14 @@ func _clear_audio() -> void:
 	_hide_sentence()
 
 
-func _disarm() -> void:
-	if _receipt.is_empty():
+func _disarm(pause_turn := false) -> void:
+	if _receipt.is_empty() and (not turn_paused or pause_turn):
 		return
+	turn_paused = pause_turn
 	_receipt = ""
 	_clear_audio()
 	if _session.link.state == SessionState.Link.State.READY:
-		_session.link.send({"v":1, "type":"speech.stop", "agent_key":_key})
+		_session.link.send({"v":1, "type":"speech.stop", "agent_key":_key, "pause":turn_paused})
 
 
 func _hide_sentence() -> void:

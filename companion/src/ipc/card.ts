@@ -225,7 +225,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
           .finally(() => { if (take === bound) take = undefined; });
         return;
       }
-      case "speech.stop": return speech.stop(msg.agent_key ? "reply" : "preview");
+      case "speech.stop": return speech.stop(msg.agent_key ? "reply" : "preview", msg.pause === true);
       case "terminal.end": speech.stop("reply"); break;
       case "speech.preview": case "speech.listen": return speech.listen(msg, current(), terminal.inputId(focused));
       case "terminal.key":
