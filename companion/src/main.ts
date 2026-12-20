@@ -46,7 +46,7 @@ const ipc = startIpc((send, signal, blocked, binary) => {
   }, 1000);
   signal.addEventListener("abort", () => {
     clearInterval(clock);
-    terminal?.(world, null);
+    terminal?.dispose();
   }, { once: true });
   return snapshot;
 }, key => {

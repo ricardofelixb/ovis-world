@@ -395,8 +395,9 @@ test("loss, stale readiness and reconnect cannot arm or replay; a new sit gets a
   h.emit({ type: "input-ready", pane_id });
   await until(() => !h.id());
   h.key("Enter", "", false, id);
+  const grids = h.grids.length;
   h.drop(1012);
-  await until(() => h.log.frames.filter(f => f.type === "pty-ack").length === 2);
+  await until(() => h.grids.length > grids);
   expect(h.roles().filter(r => r === "interact")).toHaveLength(1);
   expect(h.id()).toBeUndefined();
   h.end(); h.begin();
