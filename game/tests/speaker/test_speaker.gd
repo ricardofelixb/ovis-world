@@ -58,6 +58,39 @@ func test_first_sentence_keeps_quiet_onset_and_pauses_across_packets() -> void:
 	speaker.free()
 
 
+func test_silent_lead_in_releases_on_final_or_either_limit() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var silence := PackedByteArray()
+	silence.resize(600 * MS)
+	for reason: String in ["final", "trim cap", "slow stream", "quiet onset"]:
+		var speaker := Speaker.new()
+		tree.root.add_child(speaker)
+		speaker.mount(null)
+		var frame := {"sentence_id":1, "text":"Test.", "final":false, "more":true}
+		speaker.sentence(frame)
+		speaker.chunk(_packet(1, 0, silence.slice(0, 320 * MS)))
+		speaker.interrupt()
+		frame.sentence_id = 2
+		speaker.sentence(frame)
+		speaker.chunk(_packet(2, 0, silence.slice(0, 160 * MS)))
+		speaker._process(0.01)
+		var item := speaker.queue[0]
+		check(item.cursor == 0 and item.data.size() == 60 * MS, "interrupt resets pending preroll")
+		match reason:
+			"final":
+				frame.final = true
+				speaker.sentence(frame)
+				check(item.hold == 0, "silent PCM is not a missing-audio caption")
+			"trim cap":
+				speaker.chunk(_packet(2, 1, silence.slice(160 * MS)))
+				check(item.data.size() == 200 * MS, "remove at most 400 ms even across packets")
+			"quiet onset":
+				speaker.chunk(_packet(2, 1, PackedByteArray([11, 0])))
+		speaker._process(0.2 if reason == "slow stream" else 0.01)
+		check(item.cursor > 0, "%s releases retained samples for playback" % reason)
+		speaker.free()
+
+
 func test_mouth_uses_only_the_samples_in_this_window() -> void:
 	var window := PackedVector2Array()
 	window.resize(480)
