@@ -407,6 +407,19 @@ func test_seated_overview_keeps_terminal_and_never_leaks_input() -> void:
 	_teardown()
 
 
+func test_overview_releases_movement_before_roaming_resumes() -> void:
+	_office()
+	root.push_input(_chord())
+	# push_input bypasses Input's global action state. Simulate held WASD.
+	for action: String in ["forward", "back", "left", "right"]:
+		Input.action_press(action)
+	root.push_input(_key(KEY_ESCAPE))
+	for action: String in ["forward", "back", "left", "right"]:
+		check(not Input.is_action_pressed(action), "closing releases " + action)
+		Input.action_release(action)
+	_teardown()
+
+
 func test_flight_reverses_to_the_eye_and_keeps_input_until_landing() -> void:
 	_office()
 	_sit("a")
