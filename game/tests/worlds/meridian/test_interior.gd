@@ -42,6 +42,29 @@ func test_sofa_shades_and_pools_follow_clouds_without_claiming_desk_cues() -> vo
 	room.free()
 
 
+func test_ceiling_pools_leave_the_light_clusters_at_night() -> void:
+	var room := Room.instantiate()
+	var interior := preload("res://worlds/meridian/interior.gd").new()
+	room.add_child(interior)
+	interior.furnish(room)
+	var ceiling: Array[OmniLight3D] = []
+	for light: OmniLight3D in interior.find_children("*", "OmniLight3D", true, false):
+		if light.position.y > 3:
+			ceiling.append(light)
+	check(ceiling.size() == 16, "Both rows of ceiling coffers")
+	# Cross the cutoff in steps smaller than the daylight change tolerance.
+	for house: float in [0.999, 0.9992, 0.9998, 1.0, 0.5, 0.0002, 0.0]:
+		interior.illuminate(0, 0, 0, house, 0)
+		var energy := 0.55 * (1.0 - house)
+		for light in ceiling:
+			check(is_equal_approx(light.light_energy, energy) and light.visible == (energy > 0.0005),
+				"Coffer energy and visibility follow the house at %s" % house)
+	interior.illuminate(0, 0, 0, 0, 1)
+	for light in ceiling:
+		check(not light.visible and light.light_energy == 0, "Cutaway turns the coffer off")
+	room.free()
+
+
 func test_night_fades_the_interior_below_a_breathing_desk_signal() -> void:
 	var loader := preload("res://core/world_loader.gd").new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(loader)
