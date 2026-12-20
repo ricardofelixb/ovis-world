@@ -547,7 +547,9 @@ func _look(amount: Vector2) -> void:
 
 func _cancel() -> void:
 	_ride.hide()
-	if _fade.visible:
+	# Before cover the camera still shows the outgoing desk. Only discard
+	# a destination lens when cancelling the reveal.
+	if _fade.visible and not _visit_pending():
 		_desk_focus.clear()
 	_fade.hide()
 	_jump_key = ""
@@ -592,8 +594,12 @@ func _activate() -> void:
 	_go(pointer.current.approach, pointer.current)
 
 
+func _visit_pending() -> bool:
+	return _fade.visible and (_goal or not _jump_key.is_empty())
+
+
 func _interrupt_visit() -> void:
-	if _fade.visible and (_goal or not _jump_key.is_empty()):
+	if _visit_pending():
 		_cancel()
 
 
