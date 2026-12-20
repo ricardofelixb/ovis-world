@@ -10,6 +10,7 @@ const Seating = preload("seating.gd")
 const Board = preload("operations_board.gd")
 const Team = preload("desk_team.gd")
 const Idle = preload("res://worlds/meridian/desk/idle_screen.gd")
+const PaneFoley = preload("res://core/audio/pane_foley.gd")
 const Neon = preload("res://worlds/meridian/workspace_neon.gd")
 const Pendant = preload("res://worlds/meridian/pendant.gd")
 const HERO = preload("res://worlds/meridian/desk/hero_desk.tscn")
@@ -109,6 +110,7 @@ const LIVE_SPILL_HOLD := 0.85
 var _next_preview := 0
 var _next_preview_batch := 0
 var _clock: Object
+var _spill_foley := PaneFoley.new()
 var _live_spill_key := ""
 var _live_spill_ttl := 0.0
 var _preview_clock := 0
@@ -298,6 +300,9 @@ func travel(number: int) -> void:
 func _focus_changed(key: String) -> void:
 	if not is_inside_tree():
 		return
+	_spill_foley.clear()
+	_live_spill_key = ""
+	_live_spill_ttl = 0.0
 	_watch = identity(key)
 	_render()
 	if _watch.is_empty() or not _session.has_input_focus or _session.link.state != SessionState.Link.State.READY:
@@ -608,48 +613,19 @@ func _terminal_spill(frame: Dictionary) -> void:
 		return
 	var kind := str(frame.type)
 	if kind == "desk.terminal.status":
+		_spill_foley.clear()
 		if _live_spill_key == key:
 			_live_spill_key = ""
 			_live_spill_ttl = 0.0
 			_apply_output(key, 0.0, Color.BLACK)
 		return
-	if kind != "desk.terminal.rows":
+	var added := _spill_foley.appended_glyphs(frame)
+	if added < PaneFoley.MIN_GLYPHS:
 		return
-	var glyphs := _frame_glyphs(frame)
-	if glyphs <= 0:
-		return
-	var bps := clampf(float(glyphs) * 24.0, 96.0, 512.0)
+	var bps := clampf(float(added) * 16.0, 96.0, 512.0)
 	_live_spill_key = key
 	_live_spill_ttl = LIVE_SPILL_HOLD
 	_apply_output(key, bps, LIVE_SPILL_COLOR)
-
-
-static func _frame_glyphs(frame: Dictionary) -> int:
-	var rows_var: Variant = frame.get("rows")
-	if not rows_var is Array:
-		return 0
-	var rows: Array = rows_var
-	var count := 0
-	for raw_row: Variant in rows:
-		if not raw_row is Dictionary:
-			continue
-		var row: Dictionary = raw_row
-		if row.has("runs") and row.runs is Array:
-			var runs: Array = row.runs
-			for raw_run: Variant in runs:
-				if raw_run is Array:
-					var run: Array = raw_run
-					if run.size() >= 2:
-						count += str(run[1]).strip_edges().length()
-		elif row.has("cells") and row.cells is Array:
-			var cells: Array = row.cells
-			for raw_cell: Variant in cells:
-				if raw_cell is Dictionary:
-					var cell: Dictionary = raw_cell
-					var text := str(cell.get("text", "")).strip_edges()
-					if not text.is_empty():
-						count += text.length()
-	return count
 
 
 func _process(delta: float) -> void:

@@ -98,13 +98,23 @@ func _check_focus(binder: Binder, session: SessionState, peer: Peer) -> void:
 	check(first.cues._spill.visible and first.cues.intensity == 0, "ambient spill active before focus")
 	session.focus(first.key)
 	check(not first.cues._spill.visible and first.cues.intensity == 0, "focus drops ambient spill before live terminal output")
-	# Real terminal output frame drives measured spill, then clears when output goes quiet.
+	# Mount an initial grid first; spinner repaints and scroll overwrites stay dark,
+	# while genuinely appended output lights the focused desk then decays.
+	peer.receive({"v": 1, "type": "desk.terminal.grid", "agent_key": first.key, "seq": 1,
+		"rows": 2, "cols": 32, "runs": [[[0, "| Working on release build..."]], []]})
+	check(not first.cues._spill.visible and first.cues.intensity == 0, "initial grid stays quiet")
 	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 2,
-		"rows": [{"index": 0, "runs": [[0, "Compiling release build..."]]}]})
-	check(first.cues._spill.visible and first.cues.intensity > 0, "live terminal rows frame drives measured spill")
+		"cols": 32, "rows": [{"index": 0, "runs": [[0, "/ Working on release build..."]]}]})
+	check(not first.cues._spill.visible and first.cues.intensity == 0, "spinner repaint does not trigger focused spill")
+	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 3,
+		"cols": 32, "rows": [{"index": 1, "runs": [[0, "Compiling release build..."]]}]})
+	check(first.cues._spill.visible and first.cues.intensity > 0, "appended terminal output drives measured spill")
 	for _t in 10:
 		binder._process(0.1)
 	check(not first.cues._spill.visible and first.cues.intensity == 0, "live terminal spill decays when output stops")
+	peer.receive({"v": 1, "type": "desk.terminal.rows", "agent_key": first.key, "seq": 4,
+		"cols": 32, "rows": [{"index": 0, "runs": [[0, "Compiling release build..."]]}, {"index": 1, "runs": [[0, "Done."]]}]})
+	check(not first.cues._spill.visible and first.cues.intensity == 0, "scrolling overwrite does not trigger focused spill")
 	session.terminal_view.receive({"type":"desk.terminal.status", "message":"Synthetic"})
 	binder.output(first.key, 32, Color.RED)
 	for tick in 30:
