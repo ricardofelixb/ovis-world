@@ -204,7 +204,6 @@ func test_a_new_desk_earns_focus_but_a_glance_back_needs_no_dwell() -> void:
 
 func test_ultra_desk_focus_follows_sight_not_tab_selection() -> void:
 	_mount({"a": {"key": "a", "label": "Atlas", "machineId": "m1", "attention": "working"}})
-	var preset := session.graphics.preset
 	session.graphics.preset = "ultra"
 	session.reduced_motion = false
 	var eye := controls.walk.eye
@@ -272,13 +271,11 @@ func test_ultra_desk_focus_follows_sight_not_tab_selection() -> void:
 		session.reduced_motion = true
 		loader.switch_to(&"testbench")
 		check(not eye.attributes, "the persistent camera carries no lens into another world")
-	session.graphics.preset = preset
 	_unmount()
 
 
 func test_focus_builds_at_high_refresh_and_holds_through_standing_up() -> void:
 	_mount({"a": {"key": "a", "label": "Atlas", "machineId": "m1", "attention": "working"}})
-	var preset := session.graphics.preset
 	session.graphics.preset = "ultra"
 	session.reduced_motion = false
 	var eye := controls.walk.eye
@@ -307,7 +304,6 @@ func test_focus_builds_at_high_refresh_and_holds_through_standing_up() -> void:
 		var lens := eye.attributes as CameraAttributesPractical
 		minimum = minf(minimum, lens.dof_blur_amount if lens else 0.0)
 	check(minimum > 0.025, "standing up facing the same desk never loses focus")
-	session.graphics.preset = preset
 	_unmount()
 
 
@@ -455,7 +451,6 @@ func test_focus_matches_the_seat_ease_unless_already_retreating() -> void:
 
 func test_fixed_view_walk_by_stays_clear_but_approaching_focuses() -> void:
 	_mount({"a": {"key": "a", "label": "Atlas", "machineId": "m1", "attention": "working"}})
-	var preset := session.graphics.preset
 	session.graphics.preset = "ultra"
 	session.reduced_motion = false
 	var walk := controls.walk
@@ -495,7 +490,6 @@ func test_fixed_view_walk_by_stays_clear_but_approaching_focuses() -> void:
 	check(fading and fading.dof_blur_amount > 0 and fading.dof_blur_amount < close, "retreat eases existing focus out")
 	_unmount()
 	NavigationServer3D.free_rid(map)
-	session.graphics.preset = preset
 
 
 func test_tab_skips_orphan_helper_seated_at_desk() -> void:

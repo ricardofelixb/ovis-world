@@ -12,6 +12,7 @@ const READING_AMOUNT := 0.032
 const MIN_AMOUNT := 0.001
 const DWELL := 0.15
 const EASE_SECONDS := 0.45
+const RACK_SECONDS := 0.24
 
 var _eye: Camera3D
 var _room: CameraAttributesPractical
@@ -42,10 +43,8 @@ func setup(eye: Camera3D, room: WorldEnvironment) -> void:
 func clear() -> void:
 	if _eye and _eye.attributes == _lens:
 		_eye.attributes = null
-	if _lens:
+	if _focused:
 		_lens.dof_blur_amount = 0.0
-	_from = 0.0
-	_elapsed = 0.0
 	_fading = false
 	_paused = false
 	_focused = null
@@ -86,7 +85,7 @@ func sync_camera() -> bool:
 
 func pause(delta: float) -> void:
 	_candidate = null
-	if not _focused:
+	if not _focused or (_paused and _eye.attributes != _lens):
 		return
 	var opening := not _paused
 	if opening:
@@ -135,25 +134,27 @@ func advance(delta: float, target: Target, seated: bool) -> void:
 			return
 		delta = _dwell - DWELL
 	_candidate = null
-	# Rack between desks without clearing the lens. Once acquired, follow
-	# the back edge immediately on retreat and ease only inward.
 	if not same:
-		_rack_from = _lens.dof_blur_far_distance if _focused else 0.0
-		_rack_time = 0.0
+		_rack_from = _lens.dof_blur_far_distance
+		_rack_time = 0.0 if _focused else RACK_SECONDS
 	_focused = target
-	var depth := _back_edge(desk)
-	if _rack_from > 0.0:
-		_rack_time += delta
-		depth = lerpf(_rack_from, depth, smoothstep(0, 0.24, _rack_time))
-		if _rack_time >= 0.24:
-			_rack_from = 0.0
-	elif _lens.dof_blur_amount > 0:
-		depth = maxf(depth, lerpf(_lens.dof_blur_far_distance, depth, 1.0 - exp(-8 * delta)))
-	_lens.dof_blur_far_distance = depth
+	_follow_depth(delta)
 	var changing_seat := seated != _seated
 	_seated = seated
 	var duration := Walk.SIT_SECONDS if changing_seat else EASE_SECONDS
 	_blend(delta, goal, not same or changing_seat, 0.18 if resuming else duration)
+
+
+# Rack between desks without clearing the lens. Once acquired, follow
+# the back edge immediately on retreat and ease only inward.
+func _follow_depth(delta: float) -> void:
+	var depth := _back_edge(_focused.desk)
+	if _rack_time < RACK_SECONDS:
+		_rack_time += delta
+		depth = lerpf(_rack_from, depth, smoothstep(0, RACK_SECONDS, _rack_time))
+	elif _lens.dof_blur_amount > 0:
+		depth = maxf(depth, lerpf(_lens.dof_blur_far_distance, depth, 1.0 - exp(-8 * delta)))
+	_lens.dof_blur_far_distance = depth
 
 
 func _blend(delta: float, goal: float, restart := false, duration := EASE_SECONDS) -> void:
