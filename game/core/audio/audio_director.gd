@@ -9,6 +9,7 @@ const Contract = preload("res://core/world_contract.gd")
 const SOUND_LAYER := 1 << 16
 const Weather = preload("res://worlds/meridian/weather.gd")
 const TimeOfDay = preload("res://worlds/meridian/time_of_day.gd")
+const PANORAMA := preload("res://worlds/meridian/window_reflection.gd").ROOM
 const RoomTyping = preload("res://core/audio/room_typing.gd")
 const STEMS := "res://core/audio/stems/"
 
@@ -22,6 +23,8 @@ var _city: Array[AudioStreamPlayer3D]
 var _train: AudioStreamPlayer3D
 var _thunder: AudioStreamPlayer3D
 var _train_in := randf_range(540, 840)
+var _train_direction := 1.0
+var _train_passing := false
 var _desk: Vector3
 var _session: SessionState
 var _caption: Callable
@@ -71,7 +74,7 @@ func _window_bed(spread: Node3D, stem: String, point: Vector3) -> Array[AudioStr
 	# Keep the original spot and fill the rest of the north wall, x = -30 to 18.
 	for pane: int in [-2, -1, 1]:
 		var voice := primary.duplicate() as AudioStreamPlayer3D
-		voice.position.x = pane * 12.0
+		voice.position.x = pane * PANORAMA.size.x / 4.0
 		voice.pitch_scale = 1.0 + pane * 0.002
 		spread.add_child(voice, true)
 		if has_output():
@@ -117,11 +120,12 @@ func mount(room: Node3D, weather: Weather, clock: TimeOfDay) -> void:
 	var spread := Node3D.new()
 	spread.name = "WindowSpread"
 	add_child(spread)
-	_city = _window_bed(spread, "distant_city", Vector3(-2, 1, -7))
-	_rain = _window_bed(spread, "rain_glass", Vector3(5, 2, -7))
+	_city = _window_bed(spread, "distant_city", Vector3(-2, 1, PANORAMA.position.z))
+	_rain = _window_bed(spread, "rain_glass", Vector3(5, 2, PANORAMA.position.z))
 	var beacon := _source("room_hvac", &"Glass", Vector3(-6, 6, -8), -17, true)
 	beacon.pitch_scale = 1.7
-	_train = _source("passing_train", &"Glass", Vector3(-4, 0, -8), -10)
+	var track := Vector3(PANORAMA.get_center().x, 0, PANORAMA.position.z - 1)
+	_train = _source("passing_train", &"Glass", track, -10)
 	# Use only the low rumble of the pass, stretched and well below the rain.
 	_thunder = _source("passing_train", &"Glass", Vector3(4, 6, -9), -21)
 	_thunder.pitch_scale = 0.45
@@ -144,6 +148,27 @@ func _process(delta: float) -> void:
 		if has_output():
 			_train.play()
 		_train_in = randf_range(540, 840)
+	if _train.playing:
+		_move_train()
+	elif _train_passing:
+		_train_passing = false
+		_train_direction *= -1
+		_train.position.x = PANORAMA.get_center().x
+		_train.pitch_scale = 1.0
+
+
+func _move_train() -> void:
+	_train_passing = true
+	# Follow the clip, not the scheduling delta or a timer that can drift with pitch.
+	var duration := _train.stream.get_length()
+	var progress := clampf(_train.get_playback_position() / duration, 0, 1)
+	var travel := _train_direction * PANORAMA.size.x
+	_train.position.x = PANORAMA.get_center().x + travel * (progress - 0.5)
+	# Only the component of the train's velocity toward the listener shifts pitch.
+	var eye := get_viewport().get_camera_3d()
+	var listener := to_local(eye.get_camera_transform().origin) if eye else PANORAMA.get_center()
+	var closing_speed := travel / duration * _train.position.direction_to(listener).x
+	_train.pitch_scale = 1.0 + closing_speed / 343.0
 
 
 func bind_events(session: SessionState, board: Node3D, caption: Callable, updates: Updates, finish_announced := Signal()) -> void:
