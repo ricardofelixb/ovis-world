@@ -20,8 +20,8 @@ const blockMark = /^\s*(?:#{1,6} |[-*+] |\d+[.)] |> )/u;
 const inlineLink = /!?\[([^\]\n]{0,200})\]\(([^()\s]{1,2000})(?:\s+"[^"\n]{0,200}")?\)/gu;
 const linkTarget = /[/.#:]/u;
 const standaloneLink = /^(?:[-*] )?(?:(?:https?|file):\/\/\S+|\[[^\]]+\]\((?:(?:https?|file):\/\/|\/)[^)]*\))$/;
-const rawPath = /(?:^|[\s([{'"`=:])(?:~\/|\/[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+|[A-Za-z]:[\\/])/;
-const secretKeyword = /\b(?:password|passwd|passphrase|secret|credential|authorization|bearer|api[ _-]?key|private[ _-]?key|access[ _-]?key|auth[ _-]?token|access[ _-]?token|refresh[ _-]?token|device[ _-]?token|session[ _-]?cookie|otp|pin code|mnemonic|recovery code)\b|\b(?:token|cookie)\s*[:=]\s*\S/i;
+const rawPath = /(?:^|[\s([{'"`=:,*])(?:~[\\/]|\\\\[A-Za-z0-9._-]+|[A-Za-z]:[\\/]|\/[A-Za-z0-9._-])/;
+const secretKeyword = /\b(?:password|passwd|passphrase|passcode|secret|credential|authorization|bearer|api[ _-]?key|private[ _-]?key|access[ _-]?key|auth[ _-]?token|access[ _-]?token|refresh[ _-]?token|device[ _-]?token|session[ _-]?cookie|t?otp|mnemonic|one[ -]?time(?:[ _-]+\w+){0,2}[ _-]+code|(?:verification|login|sign[ -]?in|security|auth(?:entication)?|confirmation|2fa|mfa|pin|backup|recovery|reset|access|device|pairing)[ _-]+code)\b|\b(?:token|cookie|pin)\s*[:=]\s*\S/i;
 const secretLiteral = /\b(?:sk-|gh[pousr]_|github_pat_|glpat-|npm_|pypi-|AKIA|xox[baprs]-|eyJ)|-----BEGIN\b|\b[0-9a-f]{32,}\b/i;
 
 // Check the entire opening paragraph before clipping so a credential
@@ -423,11 +423,11 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
             if (owner.aborted || controller.signal.aborted || !samePreviewAgent(world().agents[agent_key], agent)) return;
             break;
           }
-          result = next;
-          if (result.preview?.final || !result.flushing) break;
+          if (!next.unverified) result = next;
+          if (!next.unverified && (next.preview?.final || !next.flushing)) break;
         }
       }
-      if (!result || owner.aborted || controller.signal.aborted || !samePreviewAgent(world().agents[agent_key], agent)) return;
+      if (!result || result.unverified || owner.aborted || controller.signal.aborted || !samePreviewAgent(world().agents[agent_key], agent)) return;
       const { conversation, preview } = result;
       send({ type: "desk.preview", id, agent_key, ...(conversation && { conversation }),
         ...(agent.attention === "done" && preview?.final && { final: true }),
@@ -543,7 +543,8 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
       if (page.recovery || !Array.isArray(page.turns)) return;
       const notFound = page.source === "scrollback" && page.unavailable === "not_found" &&
         page.history_id === undefined && !page.turns.length;
-      let preview, conversation, transcript, answer, awaitingHistory = false, visible = false, flushing = false;
+      const canRetryNotFound = !speech && notFound && agent.attention === "done";
+      let preview, conversation, transcript, answer, awaitingHistory = false, visible = false, flushing = false, unverified = false;
       if (page.source === `${reader}-transcript` && !page.unavailable) {
         // A terminal can outlive its transcript, even with no session in the roster.
         if (page.history_id !== undefined) {
@@ -561,29 +562,48 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
         }
       } else if (agentKind === "codex" && page.source === "scrollback" && page.history_id === undefined && !page.turns.length &&
           (page.unavailable === "not_found" || page.unavailable === "no_reader")) {
-        if (!canReadVisible || !current()) return;
-        const read = await (pending ?? readVisible());
-        if (!read || read.pane_id !== paneId || read.workspace_id !== workspaceId || read.tab_id !== before.tab_id || read.revision !== before.revision ||
-            read.source !== "visible" || read.format !== "text" || read.truncated !== false) return;
-        visible = true;
-        if (speech) answer = visibleAnswer(read.text);
-        else {
-          preview = visibleCodex(read.text, agent.attention === "working");
-          flushing = page.unavailable === "not_found" && agent.attention === "done" && !preview?.final;
+        if (!current()) return;
+        if (!canReadVisible) {
+          if (!canRetryNotFound) return;
+          flushing = true;
+          unverified = true;
+        } else {
+          const read = await (pending ?? readVisible().catch(() => undefined));
+          if (!read || read.pane_id !== paneId || read.workspace_id !== workspaceId || read.tab_id !== before.tab_id || read.revision !== before.revision ||
+              read.source !== "visible" || read.format !== "text" || read.truncated !== false) {
+            if (!canRetryNotFound) return;
+            flushing = true;
+            unverified = true;
+          } else {
+            visible = true;
+            if (speech) answer = visibleAnswer(read.text);
+            else {
+              preview = visibleCodex(read.text, agent.attention === "working");
+              flushing = canRetryNotFound && !preview?.final;
+            }
+          }
         }
       } else if (speech && notFound) awaitingHistory = true;
-      else if (!speech && notFound && agent.attention === "done") flushing = true;
-      else return;
+      else if (canRetryNotFound) {
+        flushing = true;
+        unverified = true;
+      } else return;
       if (!notModified) {
         const after = await occupant();
         if (!current() || !after || after.agent_status !== before.agent_status ||
             after.finish_id !== before.finish_id || after.turn_failed !== before.turn_failed) return;
         if (visible && (after.revision !== before.revision || !Bun.deepEquals(after.core_status_time, before.core_status_time) ||
-            !Bun.deepEquals(after.scroll?.offset_from_bottom, before.scroll?.offset_from_bottom))) return;
+            !Bun.deepEquals(after.scroll?.offset_from_bottom, before.scroll?.offset_from_bottom))) {
+          if (!canRetryNotFound) return;
+          visible = false;
+          preview = undefined;
+          flushing = true;
+          unverified = true;
+        }
       } else if (!current()) return;
       if (!speech && etag && agent.previewStamp && !visible && page.source !== "scrollback" && !page.unavailable) {
         remember?.(agent_key, { stamp: agent.previewStamp, etag, page, serverTime: page.server_time });
       }
-      return { conversation, transcript, preview, answer, visible, awaitingHistory, flushing, receivedAt, serverTime: page.server_time };
+      return { conversation, transcript, preview, answer, visible, awaitingHistory, flushing, unverified, receivedAt, serverTime: page.server_time };
     } catch { /* Never refresh the desk on a failed read. */ }
 }

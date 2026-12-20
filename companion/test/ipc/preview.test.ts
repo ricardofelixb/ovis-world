@@ -200,8 +200,14 @@ test("prose keeps coding replies, inline markdown links, Done openings, and >8 K
 test.each([
   "Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig",
   "token: supersecretvalue12345",
+  "The verification code in the email is 915207.",
+  "Your one-time login code is 482910.",
+  "Your passcode is 4321.",
   "Saved to /home/ricardo/private/file.txt",
   "Saved to `/home/alex/private/config.json`.",
+  "Opened `/work`.",
+  "Read `/shared drive/payroll.csv`.",
+  "Copy `\\\\fileserver\\share\\payroll.csv`.",
   "Opened ~/private/notes.md",
   "Opened `~/private/notes.md`.",
   "Check C:\\Users\\private\\secret.txt",
@@ -216,13 +222,13 @@ test.each([
   } finally { await f.close(); }
 });
 
-test("prose allows relative paths in inline code", async () => {
-  const f = await fixture(() => page(text("Updated `src/main.ts` and `companion/src/ovis/preview.ts`.")));
+test("prose allows relative paths and ordinary coding codes in replies", async () => {
+  const f = await fixture(() => page(text("Updated `src/main.ts` for status code 304 and exit code 1 after login redirect.")));
   try {
     await f.ask("a");
     expect(f.frames).toEqual([{
       type: "desk.preview", id: "a", agent_key: "conv:local:a",
-      text: "Updated `src/main.ts` and `companion/src/ovis/preview.ts`.",
+      text: "Updated `src/main.ts` for status code 304 and exit code 1 after login redirect.",
       command: "",
     }]);
   } finally { await f.close(); }
