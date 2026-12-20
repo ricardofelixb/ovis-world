@@ -5,6 +5,7 @@ signal source_lost
 const Sheep = preload("res://characters/sheep/sheep_brain.gd")
 const Cast = preload("res://characters/cast/cast.gd")
 const WINDOW := 480 # 20 ms, mono s16 at 24 kHz
+const PREROLL := 3 * WINDOW # 60 ms
 const SHAPES: Array[StringName] = [&"viseme_U", &"viseme_O", &"viseme_A", &"viseme_E"]
 
 class Sentence:
@@ -32,6 +33,9 @@ static var _retiring: Array[WeakRef] = []
 
 var queue: Array[Sentence] = []
 var roaming_source: WeakRef
+var _continuation := false
+var _lead_in: Sentence
+var _trimmed := 0
 var _seat: Node3D
 var _playback: AudioStreamGeneratorPlayback
 var _capacity := 0
@@ -69,19 +73,51 @@ func sentence(frame: Dictionary) -> void:
 		item.id = id
 		item.text = str(frame.text)
 		queue.append(item)
+		_lead_in = null if _continuation else item
+		_trimmed = 0
 	var current := queue[-1]
 	current.final = frame.final
 	current.error = str(frame.get("error", ""))
-	if current.final and current.data.is_empty():
-		current.hold = maxf(3.0, current.text.length() / 15.0)
+	if current.final:
+		_lead_in = null
+		# The queue can drain between sentences of the same reply.
+		_continuation = frame.get("more", false) and current.error.is_empty()
+		if current.data.is_empty():
+			current.hold = maxf(3.0, current.text.length() / 15.0)
 
 
 func chunk(packet: PackedByteArray) -> void:
-	if not queue.is_empty():
-		queue[-1].chunk(packet)
+	if queue.is_empty():
+		return
+	var item := queue[-1]
+	var start := item.data.size()
+	item.chunk(packet)
+	if item == _lead_in and item.data.size() > start:
+		_trim_lead_in(item, start >> 1)
+
+
+func _trim_lead_in(item: Sentence, start: int) -> void:
+	var quiet := item.data.size() >> 1
+	for i in range(start, quiet):
+		# Sampled s16 lead-ins peak at 31 in the first 10 ms, then fall
+		# below 10. Stop permanently on even a single louder sample.
+		var limit := 32 if _trimmed + i < WINDOW / 2 else 10
+		if absi(item.data.decode_s16(i * 2)) > limit:
+			quiet = i
+			_lead_in = null
+			break
+	# Remove whole windows before playback so captions and mouth poses
+	# use the same timeline, retaining 60 to 80 ms across packet splits.
+	var cut := maxi(0, quiet - PREROLL)
+	cut -= cut % WINDOW
+	if cut:
+		item.data = item.data.slice(cut * 2)
+		_trimmed += cut
 
 
 func interrupt() -> void:
+	_lead_in = null
+	_continuation = false
 	queue.clear()
 	_poses.clear()
 	_mouth(Vector2.ZERO)
@@ -171,6 +207,8 @@ func _process(delta: float) -> void:
 		var distance := global_position.distance_to(eye.global_position)
 		volume_db = -6.0 * smoothstep(unit_size, 12.0, distance)
 	var item := queue[0]
+	if item == _lead_in:
+		return
 	if not playing and item.data.size() > 0:
 		_mouth(Vector2.ZERO)
 		_gain(1.0)
