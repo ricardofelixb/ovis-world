@@ -38,23 +38,27 @@ function prose(value: unknown) {
   const lines: string[] = [];
   let fenceChar = "", fenceLen = 0;
   for (const line of opening.split(/\r?\n/)) {
+    if (indentedCode.test(line)) continue;
+    const body = line.replace(/^(?: {0,3}> ?)+/u, "");
     if (fenceLen) {
-      const close = fenceClose.exec(line);
+      const close = fenceClose.exec(body);
       if (close && close[1]![0] === fenceChar && close[1]!.length >= fenceLen) {
         fenceChar = "";
         fenceLen = 0;
       }
       continue;
     }
-    const open = fenceOpen.exec(line);
+    const open = fenceOpen.exec(body);
     if (open) {
       const marker = (open[1] ?? open[2])!;
       fenceChar = marker[0]!;
       fenceLen = marker.length;
       continue;
     }
-    if (indentedCode.test(line) || standaloneLink.test(line.trim())) continue;
-    lines.push(line.replace(blockMark, "").replace(inlineLink, (link, label: string, target: string) => linkTarget.test(target) ? label : link));
+    if (indentedCode.test(body) || standaloneLink.test(body.trim())) continue;
+    const stripped = body.replace(blockMark, "");
+    if (indentedCode.test(stripped)) continue;
+    lines.push(stripped.replace(inlineLink, (link, label: string, target: string) => linkTarget.test(target) ? label : link));
   }
   const plain = lines.join(" ").replace(/[\p{Cc}\p{Cf}]/gu, " ");
   if (/\btool\s+output\b/i.test(plain)) return "";
