@@ -786,7 +786,6 @@ func _sync_cursor(dwell := 0.0) -> void:
 	_gaze_target = gaze
 	var shown := target and ((target == _aim and _tab_prompt) or (not target.tabbable and _gaze_dwell >= GAZE_DWELL_SECONDS))
 	feedback.aim(roam, target.action if shown else "")
-	feedback.corner_hint(roam and not _fade.visible and not walk.moving and target != null and target.tabbable and not shown)
 	indicator.refresh(roam and not _fade.visible and not picker.visible)
 
 

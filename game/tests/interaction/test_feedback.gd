@@ -143,28 +143,3 @@ func test_caption_space_only_reserved_when_captions_enabled() -> void:
 	prefs.values.captions = previous
 	prefs.changed.emit()
 	feedback.free()
-
-
-func test_corner_hint_uses_interact_binding_and_bottom_right_anchor() -> void:
-	var tree := Engine.get_main_loop() as SceneTree
-	var prefs := (tree.root.get_node("Session") as SessionState).comfort
-	var original: Key = prefs.keys.interact
-	var view := SubViewport.new()
-	view.size = Vector2i(1536, 864)
-	tree.root.add_child(view)
-	var feedback := Feedback.new()
-	view.add_child(feedback)
-	feedback.setup(prefs)
-	var hint := feedback.find_child("CornerHint", true, false) as Label
-	check(hint != null and not hint.visible, "corner hint starts hidden")
-	check(hint.mouse_filter == Control.MOUSE_FILTER_IGNORE, "corner hint ignores mouse input")
-	prefs.keys.interact = KEY_E
-	feedback.corner_hint(true)
-	check(hint.visible and hint.text == "[E] to enter", "shows developer-style interact hint")
-	prefs.keys.interact = KEY_F
-	feedback.corner_hint(true)
-	check(hint.visible and hint.text == "[F] to enter", "picks up remapped interact key")
-	feedback.corner_hint(false)
-	check(not hint.visible, "hides cleanly when gaze leaves")
-	view.free()
-	prefs.keys.interact = original

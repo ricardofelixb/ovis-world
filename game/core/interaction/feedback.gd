@@ -3,19 +3,16 @@ extends Node
 const AudioDirector = preload("res://core/audio/audio_director.gd")
 const Footsteps = preload("res://core/audio/footsteps.gd")
 const Comfort = preload("res://core/settings/comfort.gd")
-const TerminalView = preload("res://core/terminal/terminal_view.gd")
 const CAPTION_MARGIN := 32
 const CAPTION_LINES := 4
 const RATE := 22050
 # Carrier, duration and noise fraction for short, quiet UI cues.
 const CUES := {"click": [635, 0.06, 0.18], "hover": [440, 0.045, 0.04]}
-static var _mono: Font
 var footsteps := Footsteps.new()
 var _streams: Dictionary[String, AudioStreamWAV] = {}
 var _hover := AudioStreamPlayer.new()
 var _click := AudioStreamPlayer.new()
 var _caption := Label.new()
-var _corner := Label.new()
 var _reticle := preload("gaze_prompt.gd").new()
 var _hide := Timer.new()
 var _prefs: Comfort
@@ -42,22 +39,6 @@ func setup(prefs: Comfort) -> void:
 	add_child(layer)
 	layer.add_child(_reticle)
 	layer.add_child(_caption)
-	layer.add_child(_corner)
-	_corner.name = "CornerHint"
-	_corner.hide()
-	_corner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_corner.auto_translate_mode = Node.AUTO_TRANSLATE_MODE_DISABLED
-	_corner.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_corner.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
-	_corner.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT)
-	_corner.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	_corner.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	_corner.add_theme_font_override("font", _mono_font())
-	_corner.add_theme_color_override("font_color", Color("d8e1e8c8"))
-	_corner.add_theme_color_override("font_outline_color", Color("0b1218cc"))
-	_corner.add_theme_constant_override("outline_size", 3)
-	get_viewport().size_changed.connect(_layout_corner)
-	_layout_corner()
 	_caption.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_caption.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_caption.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
@@ -86,42 +67,6 @@ func caption_space() -> float:
 func aim(roaming: bool, action: String) -> void:
 	var code: Key = _prefs.keys.interact
 	_reticle.aim(roaming, action, code, _prefs.enabled("reduce_motion"))
-
-
-func corner_hint(visible_hint: bool) -> void:
-	if not visible_hint:
-		_corner.hide()
-		return
-	var code: Key = _prefs.keys.interact
-	var next := "[%s] to enter" % OS.get_keycode_string(code)
-	if _corner.text != next:
-		_corner.text = next
-	if not _corner.visible:
-		_corner.show()
-
-
-func _layout_corner() -> void:
-	if not is_inside_tree():
-		return
-	var view := get_viewport().get_visible_rect().size
-	var unit := clampf(minf(view.x / 1536.0, view.y / 864.0), 0.9, 2.5)
-	_corner.add_theme_font_size_override("font_size", roundi(12 * unit))
-	_corner.offset_right = -roundf(20 * unit)
-	_corner.offset_bottom = -roundf(16 * unit)
-
-
-static func _mono_font() -> Font:
-	if _mono:
-		return _mono
-	var loaded: FontFile = null
-	if not OS.has_feature("editor"):
-		loaded = load(TerminalView.FONT_PATH) as FontFile
-	else:
-		loaded = FontFile.new()
-		if loaded.load_dynamic_font(TerminalView.FONT_PATH) != OK:
-			loaded = null
-	_mono = loaded if loaded else ThemeDB.fallback_font
-	return _mono
 
 
 func play(cue: String) -> void:

@@ -59,13 +59,13 @@ test("up to four leads get only their own latest commentary and allowlisted acti
 });
 
 test.each([
-  ["x".repeat(320), "x".repeat(320)],
-  ["x".repeat(321), "x".repeat(317) + "…"],
-  ["x".repeat(319) + "\ud800", "x".repeat(319)],
-  ["x".repeat(319) + "😀", "x".repeat(317) + "…"],
-  ["x".repeat(318) + " 😀", "x".repeat(317) + "…"],
-  ["x".repeat(316) + "😀end", "x".repeat(316) + "…"],
-])("desk previews keep 320 UTF-16 units and clip without lone surrogates %#", async (input, expected) => {
+  ["x".repeat(420), "x".repeat(420)],
+  ["x".repeat(421), "x".repeat(417) + "…"],
+  ["x".repeat(419) + "\ud800", "x".repeat(419)],
+  ["x".repeat(419) + "😀", "x".repeat(417) + "…"],
+  ["x".repeat(418) + " 😀", "x".repeat(417) + "…"],
+  ["x".repeat(416) + "😀end", "x".repeat(416) + "…"],
+])("desk previews keep 420 UTF-16 units and clip without lone surrogates %#", async (input, expected) => {
   const f = await fixture(() => page(text(input)));
   try {
     await f.ask("a");
@@ -188,7 +188,7 @@ test("prose keeps inline link labels and clips long coding replies after joining
   }));
   try {
     await f.ask("a");
-    const expected = (`Done. Fixed preview.ts for @ovis/sdk (3/4 checks, timeout=5000) and reduced latency. ${"Detail line. ".repeat(30)}`).slice(0, 317).trimEnd() + "…";
+    const expected = (`Done. Fixed preview.ts for @ovis/sdk (3/4 checks, timeout=5000) and reduced latency. ${"Detail line. ".repeat(40)}`).slice(0, 417).trimEnd() + "…";
     expect(f.frames).toEqual([{
       type: "desk.preview", id: "a", agent_key: "conv:local:a",
       text: expected,
@@ -228,7 +228,7 @@ test.each([
     `Short opening.\n\n${"a".repeat(70000)}\n\nThird paragraph.`,
     "Short opening.",
   ],
-])("prose joins consecutive safe paragraphs up to 320 chars and stops before unsafe blocks %#", async (input, expected) => {
+])("prose joins consecutive safe paragraphs up to 420 chars and stops before unsafe blocks %#", async (input, expected) => {
   const f = await fixture(() => page(text(input)));
   try {
     await f.ask("a");
