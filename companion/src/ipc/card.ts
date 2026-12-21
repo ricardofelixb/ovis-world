@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { createHttpTransport, createNativeClient, isOvisError, type HttpTransportOptions } from "../ovis/sdk";
 import { imageMention } from "../ovis/protocol";
-import { verifiedOccupant } from "../ovis/preview";
+import { verifiedOccupant, type VerifiedPane } from "../ovis/preview";
 import { canDrive, uploadPaneImage } from "../ovis/send";
 import type { DeskAction, Send } from "./server";
 import type { AgentRecord, OvisEvent, WorldModel } from "../model";
@@ -68,23 +68,26 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
       !!a && !a.pendingPrompt && a.attention !== "blocked";
   }
   const deliveryDeadline = (owner: AbortSignal) => AbortSignal.any([owner, AbortSignal.timeout(15000)]);
-  async function verify(bound: Take & Talk, deadline: AbortSignal, preflight?: Promise<boolean>) {
+  async function check(bound: Take & Talk, deadline: AbortSignal, occupant: Promise<VerifiedPane | undefined>) {
+    const stale = () => take !== bound || !valid(bound) || deadline.aborted;
+    const { agent } = bound;
+    const [drive, pane, prompt] = await Promise.all([canDrive(transport, deadline), occupant, session(agent).prompt({ signal: deadline })]);
+    if (!drive) return { error: "Drive permission required." };
+    if (!pane) return { error: changed };
+    if (prompt.prompt !== null || prompt.restored || pane.agent_status === "blocked") return { error: "Resolve the prompt at the desk first." };
+    return stale() ? { error: changed } : { error: "", pane };
+  }
+  async function verify(bound: Take & Talk, deadline: AbortSignal, preflight?: Promise<VerifiedPane | undefined>) {
     const stale = () => take !== bound || !valid(bound) || deadline.aborted;
     if (preflight) {
       // A refusal or outage during STT may have cleared. Reuse only a success.
-      const ready = await preflight;
-      if (stale()) return changed;
-      if (ready) return "";
+      const pane = await preflight;
+      if (stale()) return { error: changed };
+      if (pane) return { error: "", pane };
     }
-    const { agent } = bound;
-    const [drive, pane, prompt] = await Promise.all([canDrive(transport, deadline),
-      verifiedOccupant(transport, agent, deadline, "submit"), session(agent).prompt({ signal: deadline })]);
-    if (!drive) return "Drive permission required.";
-    if (!pane) return changed;
-    if (prompt.prompt !== null || prompt.restored || pane.agent_status === "blocked") return "Resolve the prompt at the desk first.";
-    return stale() ? changed : "";
+    return check(bound, deadline, verifiedOccupant(transport, bound.agent, deadline, "submit"));
   }
-  async function submit(bound: Take & Talk, text: string, owner: AbortSignal, preflight?: Promise<boolean>): Promise<string | (() => void)> {
+  async function submit(bound: Take & Talk, text: string, owner: AbortSignal, preflight?: Promise<VerifiedPane | undefined>): Promise<string | (() => void)> {
     const { agent } = bound;
     const pc = session(agent);
     const confirm_id = `talk-${bound.clip_id}`;
@@ -93,11 +96,22 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
     let submitted = false;
     try {
       try {
-        const refused = await verify(bound, deadline, preflight);
-        if (refused) return refused;
+        const pre = await verify(bound, deadline, preflight);
+        if (pre.error) return pre.error;
         if (bound.voice) {
-          arm = await speech.talk({ agent_key: agent.key, confirm_id, voice: bound.voice }, world().agents[agent.key]!, text, deadline);
-          const changedDuringRead = await verify(bound, deadline);
+          let postVerify: Promise<{ error: string; timedOut?: boolean }> | undefined;
+          arm = await speech.talk({ agent_key: agent.key, confirm_id, voice: bound.voice }, world().agents[agent.key]!, text, deadline, {
+            before: pre.pane,
+            after: (panePromise, readSignal) => {
+              postVerify = check(bound, deadline, panePromise)
+                .then(result => !result.pane && readSignal.aborted && !deadline.aborted ? { error: "", timedOut: true } : { error: result.error })
+                .catch(() => ({ error: "Couldn't verify this desk. Not sent." }));
+            },
+          });
+          const post = postVerify ? await postVerify : undefined;
+          const changedDuringRead = !post || post.timedOut
+            ? (await verify(bound, deadline)).error
+            : post.error || (take !== bound || !valid(bound) || deadline.aborted ? changed : "");
           if (changedDuringRead) return changedDuringRead;
         }
       } catch { return "Couldn't verify this desk. Not sent."; }
@@ -246,7 +260,11 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         bound.processing = true;
         // Without a spoken reply the first check is also the final one: never move it earlier.
         const prepare = bound.type === "talk.begin" && bound.voice
-          ? async (owner: AbortSignal) => (await verify(bound, deliveryDeadline(owner))) === "" : undefined;
+          ? async (owner: AbortSignal) => {
+            const result = await verify(bound, deliveryDeadline(owner));
+            return result.error ? undefined : result.pane;
+          }
+          : undefined;
         void voice.take(msg.id, msg.wav, async (text, owner, prepared) => bound.type === "talk.begin" ? submit(bound, text, owner, prepared)
           : take === bound && valid(bound) && terminal.insert(bound.agent_key, bound.input_id, text, owner), prepare)
           .finally(() => { if (take === bound) take = undefined; });
