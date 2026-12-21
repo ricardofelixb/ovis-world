@@ -67,6 +67,8 @@ func test_rebound_prompt_fits_the_view_without_losing_the_action() -> void:
 	check(action.text == key + " · " + target, "same target picks up the new binding verbatim")
 	var cap := action.get_node_or_null("Key") as Label
 	check(cap != null and cap.text == key, "cap matches the binding")
+	if feedback._reticle.is_processing():
+		feedback._reticle._process(1.0)
 	for size: Vector2i in [Vector2i(320, 200), Vector2i(1536, 864), Vector2i(2560, 1440)]:
 		view.size = size
 		var rect := action.get_global_rect()
@@ -75,9 +77,11 @@ func test_rebound_prompt_fits_the_view_without_losing_the_action() -> void:
 		check(absf(rect.get_center().x - size.x * 0.5) <= 1, "centered on resize")
 		if cap:
 			check(rect.encloses(cap.get_global_rect()), "key fits inside prompt")
-		if size == Vector2i(1536, 864):
-			check(rect.size.y >= 24.0 and rect.size.y <= 30.0, "slim banner height at 1x scale: " + str(rect.size))
-			check(rect.size.x <= 360.0, "narrow banner width at 1x scale: " + str(rect.size))
+		var unit := maxf(0.9, size.y / 864.0)
+		var gap := size.y * 0.5 - rect.end.y if size.y == 200 else rect.position.y - size.y * 0.5
+		check(gap == roundf(42 * unit), "above on short views, below otherwise: " + str(size))
+		check(rect.size.y == roundf(24 * unit), "slim prompt height: " + str(rect.size))
+		check(rect.size.x <= 320 * unit, "narrow prompt width: " + str(rect.size))
 	for node in feedback.find_children("*", "Control", true, false):
 		check((node as Control).mouse_filter == Control.MOUSE_FILTER_IGNORE, "pass through input")
 	view.free()

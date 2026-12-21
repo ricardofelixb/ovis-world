@@ -22,9 +22,9 @@ func _cursor(roaming: bool, prompt := "") -> void:
 		assert(label.text == prompt, label.text)
 
 
-# Wait long enough for a roaming prompt to appear on eligible targets.
+# Utility prompts appear before occupied lead prompts.
 func _dwell() -> void:
-	controls.advance(Desktop.GAZE_DWELL_SECONDS)
+	controls.advance(0.15)
 
 
 func _run() -> void:
@@ -163,7 +163,7 @@ func _run() -> void:
 	controls.advance(0.016)
 	assert(controls._action_target() == null, "left blotter misses")
 	_cursor(true)
-	# Both mascot and monitor stay actionable without a roaming prompt.
+	# Mascot and monitor share one lead dwell.
 	eye.look_at(beryl_desk.to_global(Vector3(0.56, 1.15, -0.63)))
 	controls.advance(0.016)
 	_cursor(true)
@@ -171,9 +171,11 @@ func _run() -> void:
 	assert(controls._action_target().key == "b")
 	_cursor(true)
 	eye.look_at(beryl_desk.to_global(Vector3.UP))
-	controls.advance(0.016)
+	controls.advance(0.24)
 	assert(controls._action_target().key == "b")
 	_cursor(true)
+	controls.advance(0.01)
+	_cursor(true, "F · Beryl")
 	eye.look_at(beryl_desk.to_global(Vector3(0, 0.45, 0.65)))
 	controls.advance(0.016)
 	eye.look_at(beryl_desk.to_global(Vector3.UP))
@@ -203,8 +205,8 @@ func _run() -> void:
 		controls.advance(0.016)
 		eye.look_at(beryl_desk.to_global(Vector3.UP))
 		controls.advance(0.016)
-		controls.advance(0.1)
-		_cursor(true) # E and Enter act without waiting for dwell.
+		controls.advance(0.2)
+		_cursor(true) # E and Enter act without waiting for lead dwell.
 		var key := InputEventKey.new()
 		key.keycode = code
 		key.unicode = 101 if code == KEY_E else 13
@@ -216,7 +218,8 @@ func _run() -> void:
 		else:
 			assert(controls.walk.moving and not controls._fade.visible, "gazed Enter walks")
 		_cursor(true) # Roaming activation never flashes the lead prompt during fade or walk.
-		controls.advance(0.1)
+		# Check mid-fade for E, and past the dwell threshold on the longer Enter walk.
+		controls.advance(0.1 if code == KEY_E else 0.25)
 		_cursor(true)
 		_finish()
 		assert(controls._gaze_target == null and controls._gaze_dwell == 0.0, "sitting restarts the dwell")
@@ -246,10 +249,10 @@ func _run() -> void:
 		_press(KEY_E, JOY_BUTTON_A)
 		assert(peer.frames[-1].type == "terminal.end" and controls.walk.seated)
 		_stand()
-		for tick in 60:
+		for tick in 66: # Allow the stand animation and a fresh lead dwell to finish.
 			controls.advance(1.0 / 60)
 		assert(controls._action_target().key == "b")
-		_cursor(true)
+		_cursor(true, "E · Beryl")
 	# Gamepad A while gazing still walks over rather than fading.
 	loader.user.position = team_point
 	eye.look_at(beryl_desk.to_global(Vector3.UP))
