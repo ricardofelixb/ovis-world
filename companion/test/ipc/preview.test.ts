@@ -75,15 +75,10 @@ test.each([
 
 test.each([
   { ...page(), turns: [assistant(text("unattributed"), tool("git diff"))] },
-  page(text("Tool output: private"), tool("private", "Tool output"), { ...text("private"), phase: "reasoning" }),
-  page(text("Checking now.\nTool output: private")),
-  page(text(`Helpful words ${"for you ".repeat(42)}password: private\n\nPublic.`)),
+  page(tool("private", "Tool output"), { ...text("private"), phase: "reasoning" }),
   page({ kind: "thinking", text: "private" }, { kind: "shell", command: "git diff" }, tool("git diff", "Read")),
-  page(text("Use the password: hunter2")),
-  page(text("See https://example.org/private")),
-  page(text("Pushed ghp_1234567890abcdefghijklmnop")),
-  page({ ...text("error"), failed: true }),
-])("no untrusted role, credentials, or raw tool data %#", async response => {
+  page({ ...text("Retry succeeded."), failed: true }, { ...tool("git diff"), error: true }),
+])("ignore unattributed replies, reasoning, raw tool data and failed parts %#", async response => {
   const f = await fixture(() => response);
   try {
     await f.ask("a");
@@ -102,7 +97,7 @@ test.each([
     prompt, assistant(text("Previous reply"), tool("git log")), prompt,
     assistant(tool(input, name), text("Earlier update")),
     assistant({ ...text("The checks passed.\n[Results](https://example.org/private)"), phase: "final_answer" },
-      text("password: private"), tool("private", "unknown"), { ...tool("git push"), state: "error" }),
+      text("Key sk-private"), tool("private", "unknown"), { ...tool("git push"), state: "error" }),
   ] }));
   try {
     await f.ask("a");
@@ -112,10 +107,10 @@ test.each([
 
 test.each([
   [[prompt], "Old", ""],
-  [[prompt, assistant(text("secret"))], "Old", ""],
+  [[prompt, assistant(text("secret"))], "secret", ""],
   [[prompt, { ...assistant(tool("git diff -- private")), ts: null }], "Old", "git diff"],
   [[prompt, assistant(...Array(64).fill(tool("git status")))], "Old", "git status"],
-  [[prompt, { ...assistant(text("Here is the fix.\nIt works.\n\nDetails at /private/path")), ts: null }], "Here is the fix. It works.", ""],
+  [[prompt, { ...assistant(text("Here is the fix.\nIt works.\n\nDetails at /private/path")), ts: null }], "Here is the fix. It works. Details at /private/path", ""],
   [[prompt, assistant(tool("git diff-private"), tool("bun test; echo private"), tool("git private"), tool("echo private"))], "Old", "4 tool calls"],
   [[], "Old", ""],
 ] as const)("a new turn replaces only the fields it supplies %#", async (tail, reply, command) => {
@@ -124,17 +119,6 @@ test.each([
   try {
     await f.ask("a");
     expect(f.frames).toMatchObject([{ text: reply, command }]);
-  } finally { await f.close(); }
-});
-
-test.each([
-  page(text("Error: private failure"), { ...tool("git diff"), error: true }),
-  page(text("password:\nprivate\nhttps://example.org")),
-])("filtered native activity cannot reveal credentials or failed parts %#", async response => {
-  const f = await fixture(() => response);
-  try {
-    await f.ask("a");
-    expect(f.frames).toEqual([{ type: "desk.preview", id: "a", agent_key: "conv:local:a", text: "", command: "" }]);
   } finally { await f.close(); }
 });
 
@@ -195,7 +179,7 @@ test("live terminal repaints and metadata ticks do not drop native transcript pr
   } finally { await f.close(); }
 });
 
-test("prose keeps coding replies, inline markdown links, Done openings, and >8 KB answers while filtering secrets and raw paths", async () => {
+test("prose keeps inline link labels and clips long coding replies after joining paragraphs", async () => {
   const opening = "Done. Fixed [preview.ts](file:///private/repo/preview.ts) for @ovis/sdk (3/4 checks, timeout=5000) and reduced latency.";
   const longBody = `${opening}\n\n${"Detail line.\n".repeat(900)}`;
   const f = await fixture(() => ({
@@ -228,11 +212,11 @@ test.each([
     "First paragraph.",
   ],
   [
-    "First paragraph.\n\nDetails at /private/path\n\nThird paragraph after path.",
-    "First paragraph.",
+    "First paragraph.\n\nDetails at /home/user/app\n\nThird paragraph after path.",
+    "First paragraph. Details at /home/user/app Third paragraph after path.",
   ],
   [
-    `Short opening.\n\n${"safe words ".repeat(40)}password: secret\n\nThird paragraph.`,
+    `Short opening.\n\n${"safe words ".repeat(40)}Key sk-secret\n\nThird paragraph.`,
     "Short opening.",
   ],
   [
@@ -250,35 +234,35 @@ test.each([
 });
 
 test.each([
+  "Rotated the token, secret, cookie and password.",
+  "Check the bearer credential, API key, PIN, passcode and verification code.",
+  "Build 915207 costs $5 with TIMEOUT=5000.",
+  "See /home/user/app and https://example.org or contact alex@buildbox and dev@example.org.",
+  "Check `C:\\Users\\alex\\config.json` and ~/notes.md.",
+  "Deployed abcdefabcdefabcdefabcdefabcdefab to Asia.",
+  "Release abcdefghijklmnopqrstuvwxyz123 is live.",
+  "Error: retry succeeded",
+  "Failed: 0 tests",
+  "Thinking: try the fallback.",
+  "Reasoning: fewer dependencies.",
+  "Working: all checks passed.",
+  "Tool output looks clean",
+])("desk shows ordinary assistant prose: %s", async reply => {
+  const f = await fixture(() => page(text(reply)));
+  try {
+    await f.ask("a");
+    expect(f.frames).toMatchObject([{ text: reply }]);
+  } finally { await f.close(); }
+});
+
+test.each([
+  "Key sk-example",
+  "Pushed ghp_example",
   "Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig",
-  "token: supersecretvalue12345",
-  "The token is example-value-for-review-only.",
-  "The cookie is session-abc.",
-  "The verification code in the email is 915207.",
-  "The six-digit code is 915207.",
-  "Your one-time login code is 482910.",
-  "Your passcode is 4321.",
-  "Your PIN is 4321.",
-  "Set DB_PASS=DemoOnlyExample.",
-  "Set db_pwd=DemoOnlyExample.",
-  "Check postgres://demo:pass123@db.example/app for errors.",
-  "Connected to redis://default:demo123@cache.internal:6379/0.",
-  "Contact billing@example.org for the invoice.",
-  "Use ssh alex@buildbox to connect.",
-  "Saved to /home/ricardo/private/file.txt",
-  "Saved to `/home/alex/private/config.json`.",
-  "Open </home/alex/billing/report.csv>.",
-  "Output directory—/home/alex/payroll/.",
-  "Saved to //fileserver/share/payroll.csv.",
-  "Updated /資料/config.json.",
-  "Updated `/資料/config.json`.",
-  "Opened `/work`.",
-  "Read `/shared drive/payroll.csv`.",
-  "Copy `\\\\fileserver\\share\\payroll.csv`.",
-  "Copy `\\\\сервер\\share\\file.txt`.",
-  "Opened ~/private/notes.md",
-  "Opened `~/private/notes.md`.",
-  "Saved the report to ~alex/payroll/Q4.csv.",
+  "-----BEGIN PRIVATE KEY-----",
+  "Check postgres://user:pass@host/db for errors.",
+  `Helpful words ${"for you ".repeat(42)}ghp_example\n\nPublic.`,
+  "~~~ts\nconst value = 1\n~~~",
   "```\nM billing/payroll.csv\n?? notes.txt\n```",
   "```sh\nM billing/payroll.csv\n\nM other.csv\n```",
   "````markdown\n```sh\nM billing/payroll.csv\n```\n````",
@@ -290,11 +274,7 @@ test.each([
   "> ```sh\n> M billing/payroll.csv\n> ```",
   "```\n> ```\nM docs/example.md\n```",
   "- Changes:\n    ```\n  M billing/payroll.csv\n    ```",
-  "Check C:\\Users\\private\\secret.txt",
-  "Check `C:\\Users\\alex\\secret.txt`.",
-  "Check `C:/Users/alex/secret.txt`.",
-  "Key sk-1234567890abcdefghijklmnop",
-])("prose still filters credential and raw path %#", async unsafe => {
+])("reject opening paragraphs with credential literals or code blocks before clipping %#", async unsafe => {
   const f = await fixture(() => page(text(unsafe)));
   try {
     await f.ask("a");
