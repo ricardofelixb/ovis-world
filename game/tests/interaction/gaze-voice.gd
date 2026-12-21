@@ -42,8 +42,12 @@ func _run() -> void:
 	var eye := controls.walk.eye
 	loader.user.position = target.approach
 	eye.look_at(target.bounds.get_center())
+	controls.advance(0.016) # Acquire the target before counting dwell.
+	var action := controls.feedback.find_child("Action", true, false) as Label
 	controls.advance(0.2)
+	assert(action.is_visible_in_tree() == (mode == "muted-helper"))
 	controls.advance(0.2)
+	assert(action.is_visible_in_tree(), "lead and helper prompts are visible after 0.40s")
 	var hint := controls.feedback.find_child("Secondary", true, false) as Label
 	var vanilla := mode == "vanilla"
 	assert(session.mirror.agents[key].agentKind == OS.get_environment("GAZE_AGENT"))
@@ -54,8 +58,6 @@ func _run() -> void:
 		assert(not notice or not notice.visible)
 		quit()
 		return
-	var action := controls.feedback.find_child("Action", true, false) as Label
-	assert(action.is_visible_in_tree() == (mode == "muted-helper"))
 	assert(session.mirror.agents[key].target == null and not session.mirror.agents[key].capabilities.send)
 	await _shot("gaze")
 	var talk := controls.gaze_voice
