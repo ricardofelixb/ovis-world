@@ -9,19 +9,19 @@ const DURATIONS: Dictionary[StringName, float] = {
 	&"glance": 2.6,
 	&"stretch": 3.4,
 	&"coffee": 4.2,
-	&"cigar": 9.4,
+	&"cigar": 54.0,
 }
 const BASE_WEIGHTS: Dictionary[StringName, float] = {
 	&"glance": 4.0,
 	&"stretch": 3.0,
 	&"coffee": 2.2,
-	&"cigar": 0.35,
+	&"cigar": 0.55,
 }
 const COOLDOWNS: Dictionary[StringName, float] = {
 	&"glance": 18.0,
 	&"stretch": 35.0,
 	&"coffee": 75.0,
-	&"cigar": 420.0,
+	&"cigar": 240.0,
 }
 const FINISH_WORK_MIN := 30.0
 const FINISH_WINDOW := 90.0
@@ -180,6 +180,8 @@ func advance(delta: float, state: StringName, hour: float, speaking: bool, busy_
 	var next := _pick(state, hour)
 	if next != &"":
 		force_habit(next)
+		if next == &"cigar":
+			duration = _rng.randf_range(48.0, 66.0)
 	else:
 		wait_remaining = _rng.randf_range(6.0, 14.0)
 
