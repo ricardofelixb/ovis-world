@@ -63,6 +63,7 @@ test.each([
   ["x".repeat(321), "x".repeat(317) + "…"],
   ["x".repeat(319) + "\ud800", "x".repeat(319)],
   ["x".repeat(319) + "😀", "x".repeat(317) + "…"],
+  ["x".repeat(318) + " 😀", "x".repeat(317) + "…"],
   ["x".repeat(316) + "😀end", "x".repeat(316) + "…"],
 ])("desk previews keep 320 UTF-16 units and clip without lone surrogates %#", async (input, expected) => {
   const f = await fixture(() => page(text(input)));
