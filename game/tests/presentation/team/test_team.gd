@@ -247,3 +247,53 @@ func test_ultra_extends_helper_draw_distance_and_high_restores_it() -> void:
 	_check_draw_distance(team, Team.Miniature.DRAW_DISTANCE, "Back to High")
 	graphics.select(prev_preset)
 	view.free()
+
+
+func test_helpers_and_cast_track_gaze_pause_to_listen_and_nod_on_send() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var helper := Team.Miniature.new(&"bot", "h")
+	root.add_child(helper)
+	var head := helper.get_node("Head") as Node3D
+	var eyes := head.get_node("Eyes") as Node3D
+	helper.pose({"attention":"idle"}, false, false, false)
+	helper.set_attention(Vector3(1.5, 0.4, 2.0), 1.8)
+	helper._process(0.3)
+	check(head.rotation.y > 0.25, "idle nearby helper turns toward player")
+	helper.pose({"attention":"working"}, false, false, false)
+	helper._process(0.5)
+	check(head.rotation.x > 0.35, "working helper returns to laptop")
+	helper.set_listening(true)
+	helper._process(0.4)
+	check(head.rotation.y > 0.25 and head.rotation.x < 0.2 and eyes.scale.y > 0.85,
+		"listening pauses laptop gaze and looks up at player")
+	helper.set_listening(false)
+	helper.acknowledge_send()
+	var before_nod := head.rotation.x
+	helper._process(0.18)
+	check(head.rotation.x > before_nod + 0.08, "helper nods on send")
+	for i in 10:
+		helper._process(0.08)
+	helper.set_speaking(0.6, 0.2)
+	helper._process(0.4)
+	check(head.rotation.y > 0.25, "speaking helper turns toward player")
+	helper.free()
+
+	var cast := preload("res://characters/cast/cast.tscn").instantiate() as Node3D
+	root.add_child(cast)
+	cast.call("set_species", &"bot")
+	cast.call("set_mood", &"stab")
+	cast.call("set_typing", 1.0)
+	cast.call("set_attention", Vector3(1.2, 0.7, 2.0))
+	cast._process(0.4)
+	var cast_head := cast.get_node("Head") as Node3D
+	var work_pitch := cast_head.rotation.x
+	cast.call("set_listening", true)
+	cast._process(0.4)
+	check(cast_head.rotation.y > 0.25 and cast_head.rotation.x < work_pitch - 0.15,
+		"working cast lifts head and turns toward speaker while listening")
+	cast.call("set_listening", false)
+	cast.call("acknowledge_send")
+	var cast_before_nod := cast_head.rotation.x
+	cast._process(0.18)
+	check(cast_head.rotation.x > cast_before_nod + 0.08, "cast nods on send")
+	cast.free()

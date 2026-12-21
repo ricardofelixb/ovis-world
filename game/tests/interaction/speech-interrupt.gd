@@ -170,11 +170,14 @@ func _take(key: String, audible := true, seconds := 4) -> Dictionary:
 	_key(KEY_V)
 	var begin := peer.frames[-1]
 	assert(begin.type == "talk.begin" and begin.agent_key == key and begin.has("voice") == audible)
+	var actor: Node3D = controls.gaze_voice._source_for(key)
+	assert(is_instance_valid(actor) and actor.call(&"is_listening"))
 	var input := PackedVector2Array()
 	input.resize(4000)
 	controls.gaze_voice.mic.feed(input, 16000)
 	controls.walk.eye.rotation = Vector3.ZERO
 	_key(KEY_V)
+	assert(not actor.call(&"is_listening"))
 	var frame := {"type":"voice.reply.text", "agent_key":key, "confirm_id":"talk-%d" % begin.clip_id,
 		"sentence_id":11, "text":"Testing the stereo mix.", "final":false}
 	peer.received.emit(frame)

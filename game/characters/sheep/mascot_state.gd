@@ -8,3 +8,5 @@ extends Resource
 @export var user_position := Vector3.ZERO
 @export var speaking_envelope := 0.0
 @export var cursor_row := 0
+@export var listening := false
+@export var nodding := false

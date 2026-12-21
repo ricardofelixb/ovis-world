@@ -689,6 +689,10 @@ func _process(delta: float) -> void:
 			station.cues.advance(delta, hour)
 			if camera:
 				station.cues.gaze(camera.global_position, camera.global_position.distance_to(station.slot.global_position))
+		if camera and station.team:
+			for helper: Node3D in station.team.targets().values():
+				if helper.has_method(&"set_attention"):
+					helper.call(&"set_attention", helper.to_local(camera.global_position), camera.global_position.distance_to(helper.global_position))
 	var tick := Time.get_ticks_msec()
 	if tick >= _next_preview:
 		_next_preview = tick + 250

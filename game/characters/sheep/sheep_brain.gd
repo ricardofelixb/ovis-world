@@ -17,6 +17,7 @@ var gaze: Gaze
 var previous: StringName
 var elapsed := 0.0
 var pose_time := 0.0
+var _nod_remaining := 0.0
 var near := false
 var rearm := 0.0
 var wave_at := -INF
@@ -81,7 +82,31 @@ func _process(delta: float) -> void:
 	advance(delta)
 
 
+func set_listening(on: bool) -> void:
+	if input.listening == on:
+		return
+	input.listening = on
+	if on:
+		_nod_remaining = 0.0
+		input.nodding = false
+
+
+func is_listening() -> bool:
+	return input.listening
+
+
+func acknowledge_send() -> void:
+	if session and session.reduced_motion:
+		return
+	if actions and actions.has_animation(&"nod"):
+		_nod_remaining = actions.get_animation(&"nod").length
+		input.nodding = _nod_remaining > 0.0
+
+
 func advance(delta: float) -> void:
+	if _nod_remaining > 0.0:
+		_nod_remaining = maxf(0.0, _nod_remaining - delta)
+		input.nodding = _nod_remaining > 0.0
 	if input.state != previous:
 		elapsed = 0
 		wave_at = -INF
@@ -124,6 +149,11 @@ func _play(pose: StringName, delta: float) -> void:
 
 
 func _pose() -> StringName:
+	if input.state not in [&"offline", &"invalid"]:
+		if input.listening:
+			return &"listen"
+		if _nod_remaining > 0.0:
+			return &"nod"
 	match input.state:
 		&"working": return &"typing" if input.intensity > 0 else &"thinking"
 		&"blocked":

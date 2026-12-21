@@ -22,6 +22,7 @@ var _clip := 0
 var _submitting := false
 var _sent := false
 var _final := false
+var _actor: WeakRef
 
 
 func setup(session: SessionState, binder: Binder) -> void:
@@ -116,13 +117,27 @@ func _begin(key: String, row: Dictionary) -> void:
 	_identity = _binder.identity(key)
 	_clip = SessionState.Link.next_clip()
 	var frame := {"v":1, "type":"talk.begin", "agent_key":key, "stamp":_stamp, "clip_id":_clip}
-	if _can_speak() and not _identity.is_empty():
-		var source := _source_for(key)
-		if is_instance_valid(source):
-			speaker.roaming_source = weakref(source)
-			_voice = _session.comfort.agent_voice(key, row)
-			frame.voice = _voice
+	var source := _source_for(key) if not _identity.is_empty() else null
+	if is_instance_valid(source):
+		_actor = weakref(source)
+		_set_actor_listening(true)
+	if _can_speak() and is_instance_valid(source):
+		speaker.roaming_source = weakref(source)
+		_voice = _session.comfort.agent_voice(key, row)
+		frame.voice = _voice
 	_session.link.send(frame)
+
+
+func _set_actor_listening(on: bool) -> void:
+	var actor: Node3D = _actor.get_ref() if _actor else null
+	if is_instance_valid(actor) and actor.has_method(&"set_listening"):
+		actor.call(&"set_listening", on)
+
+
+func _acknowledge_actor() -> void:
+	var actor: Node3D = _actor.get_ref() if _actor else null
+	if is_instance_valid(actor) and actor.has_method(&"acknowledge_send"):
+		actor.call(&"acknowledge_send")
 
 
 func _source_for(key: String) -> Node3D:
@@ -146,6 +161,8 @@ func _send() -> void:
 		stop("Recording too short. Not sent.")
 	else:
 		_submitting = true
+		_set_actor_listening(false)
+		_acknowledge_actor()
 		_show("Transcribing for %s…   ·   Esc cancel" % _label)
 		_session.link.clip(_clip, wav)
 
@@ -195,11 +212,13 @@ func _validate() -> void:
 		if row.previewStamp != _stamp or promoted:
 			_stamp = row.previewStamp
 			_unbound = row.get("target") == null
-			if promoted and not _voice.is_empty():
+			if promoted:
 				var source := _source_for(_live_key)
 				if is_instance_valid(source):
-					speaker.roaming_source = weakref(source)
-				else:
+					_actor = weakref(source)
+					if not _voice.is_empty():
+						speaker.roaming_source = weakref(source)
+				elif not _voice.is_empty():
 					stop(UNAVAILABLE)
 					return
 	if row.get("previewStamp") != _stamp or not refusal.is_empty() or _binder.identity(_live_key) != _identity:
@@ -255,6 +274,8 @@ func stop(message := "") -> void:
 	_sent = false
 	_final = false
 	_voice = ""
+	_set_actor_listening(false)
+	_actor = null
 	mic.finish(true)
 	speaker.interrupt()
 	speaker.roaming_source = null
@@ -271,6 +292,8 @@ func stop(message := "") -> void:
 
 
 func _exit_tree() -> void:
+	_set_actor_listening(false)
+	_actor = null
 	if _clip and _session.link.state == SessionState.Link.State.READY:
 		_session.link.send({"v":1, "type":"voice.cancel"})
 	_clip = 0

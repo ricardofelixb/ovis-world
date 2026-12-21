@@ -46,3 +46,54 @@ func test_only_the_input_can_request_work_or_attention() -> void:
 				waves += 1
 	check(waves == 3, "Wave only on entry after 6 m or 60 s, got %d" % waves)
 	sheep.free()
+
+
+func test_v_listening_pauses_typing_and_acknowledge_nods_before_resuming() -> void:
+	const SessionState = preload("res://core/session.gd")
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var session := root.get_node("Session") as SessionState
+	var previous := session.reduced_motion
+	session.reduced_motion = false
+	var sheep := (load(SHEEP) as PackedScene).instantiate() as Node3D
+	root.add_child(sheep)
+	var state: Resource = sheep.get("input")
+	var player: AnimationNodeStateMachinePlayback = sheep.get_node("Tree").get("parameters/playback")
+	var face: MeshInstance3D = sheep.get_node("Rig/SheepRig/Skeleton3D/SK_Face")
+	var gaze: Marker3D = sheep.get_node("Gaze")
+	state.set("state", &"working")
+	state.set("intensity", 1.0)
+	state.set("user_distance", 4.0)
+	state.set("user_position", sheep.to_global(Vector3(1.2, 1.0, 2.0)))
+	sheep.call("advance", 0.2)
+	check(player.get_current_node() == &"typing", "starts typing")
+	sheep.call("set_listening", true)
+	sheep.call("advance", 0.2)
+	check(player.get_current_node() == &"listen", "pauses typing to listen while recording V")
+	check(gaze.position.x > 0.6, "turns gaze onto distant speaker while listening")
+	check(face.get_blend_shape_value(face.find_blend_shape_by_name("eyeWideLeft")) > 0.5, "wide attentive eyes")
+	sheep.call("set_listening", false)
+	sheep.call("acknowledge_send")
+	sheep.call("advance", 0.1)
+	check(player.get_current_node() == &"nod", "nods immediately on V send")
+	for i in 30:
+		sheep.call("advance", 0.1)
+	check(player.get_current_node() == &"typing", "resumes typing after nod finishes")
+	for fallback: StringName in [&"waiting", &"failed", &"unknown"]:
+		state.set("state", fallback)
+		sheep.call("set_listening", true)
+		sheep.call("advance", 0.1)
+		check(player.get_current_node() == &"listen", "listens while " + str(fallback))
+		sheep.call("set_listening", false)
+		sheep.call("acknowledge_send")
+		sheep.call("advance", 0.1)
+		check(player.get_current_node() == &"nod", "nods while " + str(fallback))
+		for i in 30:
+			sheep.call("advance", 0.1)
+		check(player.get_current_node() == &"still", "returns to fallback after nod while " + str(fallback))
+	state.set("state", &"working")
+	session.reduced_motion = true
+	sheep.call("acknowledge_send")
+	sheep.call("advance", 0.1)
+	check(player.get_current_node() == &"typing", "reduced motion skips nod")
+	session.reduced_motion = previous
+	sheep.free()

@@ -269,6 +269,8 @@ func output(value: float, color: Color) -> void:
 
 
 func is_typing_burst() -> bool:
+	if actor and actor.has_method(&"is_listening") and actor.call(&"is_listening"):
+		return false
 	return _animate and _burst > 0.0 and intensity <= 0.0 and _habits.active == &""
 
 
