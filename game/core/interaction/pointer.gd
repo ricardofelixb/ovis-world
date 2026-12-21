@@ -92,7 +92,7 @@ func _tab_visible(eye: Camera3D, target: Interactable, point: Vector3) -> bool:
 func _cycle_start(eye: Camera3D, choices: Array[Interactable]) -> Interactable:
 	var origin := eye.global_position
 	var direct := _tab_hit(origin, GamepadPointer.ray(eye))
-	if direct:
+	if choices.has(direct):
 		return direct
 	var center := eye.get_viewport().get_visible_rect().get_center()
 	var best := choices[0]

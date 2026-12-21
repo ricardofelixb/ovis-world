@@ -46,7 +46,7 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | Go to what you aim at | E to quick-travel, Enter or click to walk |
 | Select a lead agent | Tab / Shift+Tab |
 | Jump to the next agent waiting on you | Ctrl+Shift+E or click a notification |
-| Jump to the next or previous agent while roaming | Ctrl+Tab / Ctrl+Shift+Tab |
+| Jump between live leads on the current floor while roaming | Ctrl+Tab / Ctrl+Shift+Tab |
 | Change floors | Ctrl+Shift+F anywhere, or E at the FLOORS panel by the lift |
 | Search agents on every floor and go to one | Ctrl+Shift+A |
 | Office overview | Ctrl+Shift+O opens or closes the overview, even while seated. Arrows, WASD or HJKL move between desks. Tab / Shift+Tab cycles through agents on this floor. Enter, Space or click visits a desk. PageUp / PageDown, `[` / `]`, 1–9, the wheel or a row click switches floors. Left past the first desk focuses the floor list, then Up / Down switches floors and Right or Enter returns to desks. Esc closes. |
@@ -65,6 +65,8 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | Cancel dictation, close a menu or back out while roaming | Esc |
 
 Pressing E on a Tab-selected lead leaves you standing in front of the agent, facing them. Jumps from search, alerts, Ctrl+Tab and the office overview do the same. Press V to talk or R to replay. Aim at the agent and press E or Enter to sit at the terminal.
+
+While roaming, Ctrl+Tab and Ctrl+Shift+Tab wrap through live leads on your floor in desk order. If you're not looking at a live lead and haven't hopped to one on this floor, Ctrl+Tab starts at the visible lead at or nearest the reticle, or at the first live lead if none is visible. Ctrl+Shift+Tab starts at the last live lead. While seated, both shortcuts go to the terminal.
 
 Open **Settings → Controls** to see shortcuts for Roaming, Office and Desk. Select a button under Roaming to change a shortcut.
 

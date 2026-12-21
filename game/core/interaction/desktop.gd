@@ -628,7 +628,7 @@ func _hop_lead(step: int) -> void:
 	if anchor != -1:
 		next = leads[posmod(anchor + step, leads.size())]
 	else:
-		next = leads[0] if step > 0 else leads[-1]
+		next = pointer._cycle_start(walk.eye, leads) if step > 0 else leads[-1]
 	if leads.size() == 1 and walk.body.global_position.distance_to(next.approach) < 0.25:
 		return
 	_jump_to(next.key)
