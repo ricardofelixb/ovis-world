@@ -309,7 +309,9 @@ func test_timeout_keeps_other_unread_items_and_late_results_cannot_fill_or_resta
 	notice.advance(1.0)
 	check(not card.visible and badge.visible and notice.next_target() == b and notice.waiting_count() == 1,
 		"waiting for a finish does not hide another unread badge")
-	notice.advance(4.5)
+	notice.advance(1.7)
+	check(not card.visible, "remote finish still waits past 2.7 seconds before falling back")
+	notice.advance(2.8)
 	check(card.visible and card.size.y == 102 and not badge.visible, "silent read falls back before desk retry")
 	notice.advance(6.0)
 	_reply(peer, late, "Too late", "", "a", true)

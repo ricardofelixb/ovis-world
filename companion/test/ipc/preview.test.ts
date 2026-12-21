@@ -585,3 +585,139 @@ test("retries Finished on 503 conversation_read_pending without emitting unverif
     expect(frames).toMatchObject([{ type: "desk.preview", id: "agy-503", text: "Ready after 503 pending.", final: true }]);
   } finally { owner.abort(); await host.close(); }
 });
+
+test("remote 2-second preview reads succeed and coalesce concurrent session-list checks without reusing pre-read snapshots", async () => {
+  const roster = ["a", "b", "c", "d"].map(pane => ({ pane, conversation: pane, status: "working" as const, changed_at: Date.parse(ts) - 1000 }));
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] });
+  let passiveCalls = 0;
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.pathname.includes("session/passive")) {
+      passiveCalls++;
+      await Bun.sleep(550);
+      return fetch(input, init);
+    }
+    if (url.pathname === "/api/pane/conversation") {
+      await Bun.sleep(850);
+      return Response.json(page(text(`Remote ${url.searchParams.get("pane_id")}`)));
+    }
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  const config = { url: host.url, fetchImpl };
+  const initial = new AbortController();
+  let world = emptyWorld();
+  await discover(AbortSignal.any([initial.signal, AbortSignal.timeout(3000)]), event => {
+    world = reduce(world, event).model;
+    initial.abort();
+  }, () => {}, undefined, config);
+  passiveCalls = 0;
+  const owner = new AbortController();
+  const frames: unknown[] = [];
+  const request = deskPreviews(config, frame => frames.push(frame), owner.signal, () => world);
+  try {
+    await Promise.all(["a", "b", "c", "d"].map(id => request({ id, agent_key: `conv:local:${id}` })));
+    expect(frames).toHaveLength(4);
+    for (const id of ["a", "b", "c", "d"]) {
+      expect(frames).toContainEqual({ type: "desk.preview", id, agent_key: `conv:local:${id}`, text: `Remote ${id}`, command: "" });
+    }
+    // 4 concurrent before-checks coalesce to 1; each post-read check hits the host after its conversation read.
+    expect(passiveCalls).toBeGreaterThanOrEqual(2);
+    expect(passiveCalls).toBeLessThanOrEqual(5);
+  } finally { owner.abort(); await host.close(); }
+});
+
+test("post-read checks never reuse a snapshot started before their read finishes, and aborting one shared waiter leaves the other running", async () => {
+  const roster = ["a", "b"].map(pane => ({ pane, conversation: pane, status: "working" as const, changed_at: Date.parse(ts) - 1000 }));
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] });
+  let passiveSeq = 0;
+  let bConvResolvedAt = 0;
+  const passiveStartedAt: number[] = [];
+  const holdPassive2 = Promise.withResolvers<void>();
+  const holdConvB = Promise.withResolvers<void>();
+  let phase: "setup" | "stagger" | "cancel" = "setup";
+  let passive1Aborted = false;
+  const cancelPassiveGate = Promise.withResolvers<void>();
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (phase !== "setup" && url.pathname.includes("session/passive")) {
+      const n = ++passiveSeq;
+      passiveStartedAt.push(performance.now());
+      if (phase === "stagger") {
+        if (n === 2) await holdPassive2.promise;
+      } else if (phase === "cancel" && n === 1) {
+        init?.signal?.addEventListener("abort", () => { passive1Aborted = true; }, { once: true });
+        await cancelPassiveGate.promise;
+      }
+      return fetch(input, init);
+    }
+    if (phase === "stagger" && url.pathname === "/api/pane/conversation") {
+      const pane = url.searchParams.get("pane_id")!;
+      if (pane === "b") {
+        await holdConvB.promise;
+        bConvResolvedAt = performance.now();
+      }
+      return Response.json(page(text(`Reply ${pane}`)));
+    }
+    if (phase === "cancel" && url.pathname === "/api/pane/conversation") {
+      const pane = url.searchParams.get("pane_id")!;
+      return Response.json(page(text(`Cancel test ${pane}`)));
+    }
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  const config = { url: host.url, fetchImpl };
+  const initial = new AbortController();
+  let world = emptyWorld();
+  await discover(AbortSignal.any([initial.signal, AbortSignal.timeout(1500)]), event => {
+    world = reduce(world, event).model;
+    initial.abort();
+  }, () => {}, undefined, config);
+  const owner = new AbortController();
+  const frames: unknown[] = [];
+  const request = deskPreviews(config, frame => frames.push(frame), owner.signal, () => world);
+  try {
+    // 1. Staggered post-read check: snapshot #2 starts for A while B's conversation read is still pending.
+    // When B finishes its conversation read while #2 is still in flight, B must start snapshot #3 after bConvResolvedAt.
+    phase = "stagger";
+    const reqA = request({ id: "a-1", agent_key: "conv:local:a" });
+    const reqB = request({ id: "b-1", agent_key: "conv:local:b" });
+    for (let i = 0; i < 100 && passiveSeq < 2; i++) await Bun.sleep(5);
+    expect(passiveSeq).toBe(2); // #1 shared before-check, #2 A's post-read check
+    holdConvB.resolve();
+    for (let i = 0; i < 100 && passiveSeq < 3; i++) await Bun.sleep(5);
+    expect(passiveSeq).toBe(3); // B started a fresh post-read check #3 rather than reusing #2
+    expect(passiveStartedAt[2]!).toBeGreaterThanOrEqual(bConvResolvedAt);
+    holdPassive2.resolve();
+    await Promise.all([reqA, reqB]);
+    expect(frames).toHaveLength(2);
+
+    // 2. Cancelling one waiter while two callers share an in-flight before-snapshot must settle waiter A immediately and leave the shared fetch alive for B.
+    await Bun.sleep(520); // clear burst window
+    phase = "cancel";
+    passiveSeq = 0;
+    frames.length = 0;
+    let aSettled = false;
+    let bSettled = false;
+    const wA = request({ id: "a-2", agent_key: "conv:local:a" }).finally(() => { aSettled = true; });
+    const wB = request({ id: "b-2", agent_key: "conv:local:b" }).finally(() => { bSettled = true; });
+    for (let i = 0; i < 100 && passiveSeq < 1; i++) await Bun.sleep(5);
+    expect(passiveSeq).toBe(1);
+    // Abort waiter A by superseding it with an urgent Finished request while snapshot #1 is still in flight.
+    const prevA = world.agents["conv:local:a"]!;
+    world = { ...world, agents: { ...world.agents, "conv:local:a": { ...prevA, attention: "done", finish: { pc: "local", pane: "a", epoch: "shift", id: 1 } } } };
+    const urgentA = request({ id: "a-done", agent_key: "conv:local:a" });
+    for (let i = 0; i < 50 && !aSettled; i++) await Bun.sleep(5);
+    expect(aSettled).toBeTrue();
+    expect(bSettled).toBeFalse();
+    expect(passive1Aborted).toBeFalse();
+    cancelPassiveGate.resolve();
+    await Promise.all([wA, wB, urgentA]);
+    expect(bSettled).toBeTrue();
+    expect(frames).toContainEqual({ type: "desk.preview", id: "b-2", agent_key: "conv:local:b", text: "Cancel test b", command: "" });
+  } finally {
+    holdPassive2.resolve();
+    holdConvB.resolve();
+    cancelPassiveGate.resolve();
+    owner.abort();
+    await host.close();
+  }
+});

@@ -525,8 +525,8 @@ func finish_reply(key: String, token: Array) -> String:
 	return preview.reply if preview.final else ""
 
 
-# The finish edge already queued a fresh read. Allow one poll tick plus the
-# companion's 1.8 s timeout and scheduling slack, never the desk's retry timer.
+# The finish edge already queued a fresh read. Allow one poll tick plus remote
+# finish latency and scheduling slack, never the desk's 12 s retry timer.
 func prioritize_finish(key := "", token: Array = []) -> float:
 	_priority_preview = ""
 	if token.is_empty() or token != finish_token(key) or key == _session.focused_agent_key:
@@ -534,11 +534,11 @@ func prioritize_finish(key := "", token: Array = []) -> float:
 	if _previews[key].final:
 		return 0.0
 	if _previews[key].ask:
-		return 2.25
+		return 3.25
 	if not _queued.has(key):
 		return 0.0
 	_priority_preview = key
-	return 2.5
+	return 3.5
 
 
 func _paint_preview(station: Station) -> void:
