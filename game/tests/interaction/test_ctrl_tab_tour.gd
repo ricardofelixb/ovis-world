@@ -11,7 +11,7 @@ func _chord(code: Key, shift := false, ctrl := true, echo := false) -> InputEven
 	return key
 
 
-func test_ctrl_tab_hops_live_leads_across_floors_and_leaves_seated_terminal_alone() -> void:
+func test_ctrl_tab_wraps_on_the_current_floor_and_leaves_seated_terminal_alone() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var root := tree.root
 	var session := root.get_node("Session") as SessionState
@@ -43,6 +43,8 @@ func test_ctrl_tab_hops_live_leads_across_floors_and_leaves_seated_terminal_alon
 			"paneId":"p1", "terminalId":"t1", "agentKind":"pi", "freshness":"live"},
 		"c":{"key":"c", "label":"Cobalt", "machineId":"m1", "workspaceId":"w1", "workspaceLabel":"Garden",
 			"paneId":"p3", "terminalId":"t3", "agentKind":"pi", "freshness":"live"},
+		"e":{"key":"e", "label":"Elm", "machineId":"m1", "workspaceId":"w1", "workspaceLabel":"Garden",
+			"paneId":"p5", "terminalId":"t5", "agentKind":"pi", "freshness":"live"},
 		"h":{"key":"h", "label":"Scout", "machineId":"m1", "workspaceId":"w1", "workspaceLabel":"Garden",
 			"paneId":"ph", "terminalId":"th", "agentKind":"pi", "freshness":"live", "helper":true, "parentKey":"a"},
 		"away":{"key":"away", "label":"Drift", "machineId":"m1", "workspaceId":"w1", "workspaceLabel":"Garden",
@@ -57,30 +59,40 @@ func test_ctrl_tab_hops_live_leads_across_floors_and_leaves_seated_terminal_alon
 	for _i in 240:
 		controls.advance(1.0 / 60.0)
 	check(controls.lift.done and loader.binder.floors.size() == 2, "two floors ready")
-	var leads := controls._live_leads()
-	check(leads == ["a", "c", "b"], "live leads in floor-desk order exclude helpers and away agents")
+	# With no gaze or hop anchor, reverse starts at the last live desk on this floor.
+	var eye := controls.walk.eye
+	eye.look_at(eye.global_position + Vector3.UP + Vector3.FORWARD)
+	root.push_input(_chord(KEY_TAB, true))
+	check(loader.binder.current_floor == 1, "fresh Ctrl+Shift+Tab stays on floor 1")
+	if loader.binder.current_floor == 1:
+		_check_jump("e")
 
-	# Roaming Ctrl+Tab walks floor 1 then crosses to floor 2 and wraps back.
 	root.push_input(_chord(KEY_TAB))
-	_check_jump("a")
+	check(loader.binder.current_floor == 1, "Ctrl+Tab wraps forward on floor 1")
+	if loader.binder.current_floor == 1:
+		_check_jump("a")
 	root.push_input(_chord(KEY_TAB))
 	_check_jump("c")
 	# Looking away still advances from the last hopped lead instead of restarting.
-	controls.walk.eye.look_at(controls.walk.eye.global_position + Vector3.UP + Vector3.FORWARD)
+	eye.look_at(eye.global_position + Vector3.UP + Vector3.FORWARD)
 	root.push_input(_chord(KEY_TAB))
-	check(loader.binder.current_floor == 2, "Ctrl+Tab crosses to floor 2")
-	_check_jump("b")
-	# Held echo does not jump again.
+	_check_jump("e")
 	root.push_input(_chord(KEY_TAB, false, true, true))
-	check(loader.binder.current_floor == 2 and controls._action_target() == controls._people["b"], "echo does not advance")
-	root.push_input(_chord(KEY_TAB))
-	check(loader.binder.current_floor == 1, "Ctrl+Tab wraps back to floor 1")
+	check(controls._action_target() == controls._people["e"], "held Ctrl+Tab does not advance")
+
+	# Direct gaze takes precedence over hop memory. Reverse walks in station order.
+	var cobalt := controls._people["c"]
+	controls.walk.body.global_position = cobalt.approach
+	eye.look_at(cobalt.bounds.get_center())
+	root.push_input(_chord(KEY_TAB, true))
 	_check_jump("a")
 	root.push_input(_chord(KEY_TAB, true))
-	check(loader.binder.current_floor == 2, "Ctrl+Shift+Tab hops backward across floors")
-	_check_jump("b")
+	check(loader.binder.current_floor == 1, "Ctrl+Shift+Tab wraps backward on floor 1")
+	if loader.binder.current_floor == 1:
+		_check_jump("e")
 
 	# Seated at a live terminal: Ctrl+Tab and Ctrl+Shift+Tab reach the terminal instead of hopping.
+	loader.binder.travel(2)
 	controls._goal = controls._people["b"]
 	controls.pointer.select(controls._goal)
 	controls._arrived()
@@ -97,8 +109,7 @@ func test_ctrl_tab_hops_live_leads_across_floors_and_leaves_seated_terminal_alon
 			"key":"Tab", "text":"", "shift":true, "ctrl":true, "alt":false},
 	], "seated Ctrl+Tab and Ctrl+Shift+Tab forward to the terminal")
 
-	# Hopping from an empty middle floor advances forward to floor 3 and backward to floor 1,
-	# even after arriving on floor 2 via the office overview without manually clearing hop memory.
+	# An empty floor never hops to a live agent on either neighboring floor.
 	var three_floors := {
 		"a":roster["a"],
 		"away2":{"key":"away2", "label":"IdleTwo", "machineId":"m2", "workspaceId":"w2", "workspaceLabel":"Orchard",
@@ -122,28 +133,16 @@ func test_ctrl_tab_hops_live_leads_across_floors_and_leaves_seated_terminal_alon
 	controls._overview_desk(vacant_num)
 	controls.hire.close()
 	check(loader.binder.current_floor == 2, "overview landed on empty floor 2")
-	root.push_input(_chord(KEY_TAB))
-	check(loader.binder.current_floor == 3, "Ctrl+Tab from empty floor 2 goes forward to floor 3")
-	_check_jump("d")
-	loader.binder.travel(2)
-	root.push_input(_chord(KEY_TAB, true))
-	check(loader.binder.current_floor == 1, "Ctrl+Shift+Tab from empty floor 2 goes backward to floor 1")
-	_check_jump("a")
-	# Visiting a vacant desk on floor 2 then returning to a vacant desk on floor 1 clears the old floor-1 anchor.
-	root.push_input(_chord(KEY_O, true))
-	root.push_input(_chord(KEY_2, false, false))
-	var v2: int = controls._vacancies.keys()[0]
-	controls._overview_desk(v2)
-	controls.hire.close()
-	root.push_input(_chord(KEY_O, true))
-	root.push_input(_chord(KEY_1, false, false))
-	var v1: int = controls._vacancies.keys()[0]
-	controls._overview_desk(v1)
-	controls.hire.close()
-	controls.walk.eye.look_at(controls.walk.eye.global_position + Vector3.UP + Vector3.FORWARD)
-	root.push_input(_chord(KEY_TAB))
-	check(loader.binder.current_floor == 1, "returning via overview clears prior floor-1 anchor")
-	_check_jump("a")
+	var caption := controls.feedback._caption
+	var position := controls.walk.body.global_position
+	for reverse: bool in [false, true]:
+		caption.text = ""
+		caption.hide()
+		root.push_input(_chord(KEY_TAB, reverse))
+		check(loader.binder.current_floor == 2 and controls.walk.body.global_position == position,
+			"the shortcut leaves you in place on the empty floor")
+		check(caption.visible and "No live agents" in caption.text, "the empty floor shows No live agents")
+		loader.binder.travel(2)
 
 	# Verify single-lead in-place Ctrl+Tab is a no-op.
 	session.mirror.apply({"type":"world.snapshot", "rev":3,
@@ -153,7 +152,7 @@ func test_ctrl_tab_hops_live_leads_across_floors_and_leaves_seated_terminal_alon
 	controls._last_hop_key = ""
 	root.push_input(_chord(KEY_TAB))
 	_check_jump("b")
-	peer.frames.clear()
+	session.reduced_motion = false
 	root.push_input(_chord(KEY_TAB))
 	check(not controls._fade.visible and controls._action_target() == controls._people["b"],
 		"already standing at the only live lead does not re-fade")
@@ -162,6 +161,7 @@ func test_ctrl_tab_hops_live_leads_across_floors_and_leaves_seated_terminal_alon
 	NavigationServer3D.free_rid(map)
 	card.free()
 	loader.free()
+	root.size = saved_size
 	session.reduced_motion = saved_reduced
 	session.link = saved_link
 	session.mirror = saved_mirror
