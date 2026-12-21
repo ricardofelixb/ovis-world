@@ -160,16 +160,17 @@ func _relevant(item: Dictionary) -> bool:
 			return agent.get("attention") == "done" and not agent.get("finishSeen", false) and not _seen_receiptless.has(item.key)
 
 
-func mark_visited(key: String) -> void:
+func mark_visited(key: String, finished_only := false) -> void:
 	if key.is_empty() or not _session.has_input_focus:
 		return
 	var agent: Dictionary = _session.mirror.agents.get(key, {})
 	if Updates.lead(agent) and agent.get("attention") == "done" \
 		and not agent.get("finish") and not agent.get("finishSeen", false):
 		_seen_receiptless[key] = true
-	var removed_active := not _queue.is_empty() and str(_queue[0].key) == key
+	var removed_active: bool = not _queue.is_empty() and str(_queue[0].key) == key \
+		and (not finished_only or str(_queue[0].kind) == Updates.FINISHED)
 	for i in range(_queue.size() - 1, -1, -1):
-		if str(_queue[i].key) == key:
+		if str(_queue[i].key) == key and (not finished_only or str(_queue[i].kind) == Updates.FINISHED):
 			_queue.remove_at(i)
 	if removed_active:
 		_present()

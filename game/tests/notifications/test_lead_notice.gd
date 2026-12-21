@@ -223,9 +223,15 @@ func test_standing_visit_clears_receiptless_finish_only_in_foreground() -> void:
 	hud.mark_visited("b")
 	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
 	check(badge.visible and hud.waiting_count() == 1, "blurred visit never clears receiptless finish")
-	hud.mark_visited("b")
+	hud.mark_visited("b", true)
 	check(not badge.visible and hud.waiting_count() == 0 and session.focused_agent_key.is_empty(),
 		"standing jump or voice engagement clears receiptless finish without sitting")
+	_patch([_put("a", {"needsYou":true, "pendingPrompt":true, "paneName":"Amber"})])
+	var card := hud.get_node("Card") as Control
+	check(card.visible, "approval toast opens for Amber")
+	hud.mark_visited("a", true)
+	check(card.visible and hud.waiting_count() == 1, "standing acknowledgment keeps pending approval toast visible")
+	_patch([_put("a", {"needsYou":false, "pendingPrompt":false})])
 	_patch([_put("b", {"attention":"working"})])
 	_patch([_put("b", {"attention":"done"})])
 	hud.advance(hud.HOLD)

@@ -661,7 +661,7 @@ func _visit() -> void:
 
 func _acknowledge_lead(key: String) -> void:
 	_binder.share_seen(key)
-	notice.mark_visited(key)
+	notice.mark_visited(key, true)
 
 
 func _arrived() -> void:
