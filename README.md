@@ -44,6 +44,7 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | --- | --- |
 | Walk and look | WASD and mouse, hold Shift to sprint |
 | Go to what you aim at | E to quick-travel, Enter or click to walk |
+| Select a lead agent | Tab / Shift+Tab |
 | Jump to the next agent waiting on you | Ctrl+Shift+E or click a notification |
 | Jump to the next or previous agent while roaming | Ctrl+Tab / Ctrl+Shift+Tab |
 | Change floors | Ctrl+Shift+F anywhere, or E at the FLOORS panel by the lift |
@@ -63,7 +64,7 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | Dictate | Hold Ctrl+Shift+Space, release, then press Enter yourself |
 | Cancel dictation, close a menu or back out while roaming | Esc |
 
-Jumps from search, alerts, Ctrl+Tab and the office overview leave you standing in front of the agent. Press V to talk, R to replay, or E or Enter to sit at the terminal.
+Pressing E on a Tab-selected lead leaves you standing in front of the agent, facing them. Jumps from search, alerts, Ctrl+Tab and the office overview do the same. Press V to talk or R to replay. Aim at the agent and press E or Enter to sit at the terminal.
 
 Open **Settings → Controls** to see shortcuts for Roaming, Office and Desk. Select a button under Roaming to change a shortcut.
 

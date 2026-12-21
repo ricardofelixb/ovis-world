@@ -274,14 +274,12 @@ func _overview_desk(number: int) -> void:
 
 
 func _fade_to(target: Target) -> void:
-	var keep_prompt := _tab_prompt and _aim == target
 	lift.cancel_restore()
 	_cancel()
 	walk.stop()
 	pointer.select(target)
 	_goal = target
 	_aim = target
-	_tab_prompt = keep_prompt
 	_fade.start(_session.reduced_motion)
 
 
@@ -653,7 +651,7 @@ func _hop_lead(step: int) -> void:
 	_jump_to(next_key)
 
 
-func _jump_to(key: String) -> void:
+func _jump_to(key: String, tab_target: Target = null) -> void:
 	if key.is_empty() or not lift.done or _ride.visible or _fade.visible or _card.visible or hire.visible or dismiss.visible or picker.visible:
 		return
 	if not _link_ready():
@@ -669,6 +667,9 @@ func _jump_to(key: String) -> void:
 	_cancel()
 	walk.stop()
 	pointer.select(null)
+	# Keep the selected agent's prompt until the fade covers the jump.
+	_aim = tab_target
+	_tab_prompt = tab_target != null
 	_jump_key = key
 	_jump_stamp = stamp
 	_fade.start(_session.reduced_motion)
@@ -693,6 +694,8 @@ func _visit() -> void:
 		var stamp := _jump_stamp
 		_jump_key = ""
 		_jump_stamp = []
+		_aim = null
+		_tab_prompt = false
 		var link := _session.link
 		if link.state != SessionState.Link.State.READY or link.host_state not in ["", "connected"] \
 			or _session.mirror.needs_snapshot or _binder.stale or _jump_agent_stamp(key) != stamp:
@@ -1017,7 +1020,9 @@ func _handle(event: InputEvent) -> bool:
 				pointer.activate()
 		elif walk.standing or _aim:
 			var target := _action_target()
-			if interact and target and not target.cycle_team.is_valid() \
+			if interact and _tab_selected() and target.desk and not target.key.is_empty():
+				_jump_to(target.key, target)
+			elif interact and target and not target.cycle_team.is_valid() \
 				and (not target.identity.is_empty() or target in [_rows, _panel, _lift_panel]):
 				_fade_to(target)
 			else:

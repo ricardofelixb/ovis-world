@@ -431,7 +431,6 @@ func _visit_carrel(desk: Node3D) -> void:
 	_press(KEY_E, JOY_BUTTON_A)
 	controls.advance(.1)
 	assert(controls._fade.visible and not walk.moving and walk.body.global_position == start and peer.frames.is_empty())
-	_cursor(true, "E · Studio lead08")
 	controls.advance(.12)
 	_assert_jump("lead08")
 	controls.advance(.28)
@@ -538,16 +537,17 @@ func _run() -> void:
 	_patch_agents({"lead01":{"finishSeen":true}})
 	peer.frames.clear()
 	# Once walking, E cancels the walk and fade-travels to the gazed target.
-	# Start in the aisle so lead02 doesn't block the lift panel.
-	controls.walk.body.global_position = Vector3(7.7, 0, 3.0)
+	# Start in front of the lift to keep its panel in view during the walk.
+	controls.walk.body.global_position = Vector3(0.0, 0.0, 2.0)
 	session.comfort.change("reduce_motion", false)
-	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+	_select("lead01")
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	assert(controls.walk.moving and not controls._fade.visible)
 	controls.advance(0.1)
 	_motion(Vector2.ONE)
-	_aim_at(panel)
-	_dwell()
+	# Track the panel as the player moves until the prompt appears.
+	for _frame in 12:
+		_aim_at(panel)
 	_cursor(true, "E · Choose floor")
 	roster.erase("scout")
 	_press(KEY_E, JOY_BUTTON_A)
