@@ -259,6 +259,38 @@ func test_unresolved_finish_refreshes_on_later_revision_without_altering_toast()
 	room.free()
 
 
+func test_activity_hint_during_in_flight_finish_read_is_not_dropped_by_final_reply() -> void:
+	var parts := _setup()
+	var session: SessionState = parts[0]
+	var peer: Peer = parts[1]
+	var binder: Binder = parts[2]
+	var room: Node = parts[3]
+	var notice := _notice(session, binder)
+	var a := "conv:pc:0"
+	_snapshot(peer, {a:_lead(0).merged({"previewRevision":1}, true)})
+	binder._poll_previews(10000)
+	_reply(peer, _reads(peer)[0], "Working...", "", "a")
+	_patch(peer, a, {"attention":"done", "finish":{"epoch":"first", "id":1}, "previewRevision":2})
+	binder._poll_previews(10250)
+	var first := _reads(peer)
+	check(first.size() == 1, "finish dispatches initial read")
+	# Both a revision tick and a detached-watch hint arrive while the older read is still in flight.
+	_patch(peer, a, {"previewRevision":3})
+	_activity(peer, a)
+	_patch(peer, a, {"previewRevision":4})
+	_reply(peer, first[0], "Older final reply", "", "a", true)
+	var card := notice.get_node("Card") as Control
+	var reply := card.get_node_or_null("Reply") as Label
+	check(card.visible and reply and reply.text == "Older final reply", "older final reply still presents on toast immediately")
+	check(binder.stations[0].screen.text == "Older final reply", "older final reply paints immediately")
+	binder._poll_previews(11250)
+	var follow_up := _reads(peer)
+	check(follow_up.size() == 1 and str(follow_up[0].agent_key) == a, "final reply preserves follow-up queued by desk.preview.changed")
+	_reply(peer, follow_up[0], "Newer appended reply", "", "a", true)
+	check(binder.stations[0].screen.text == "Newer appended reply", "follow-up updates desk with appended reply")
+	room.free()
+
+
 func test_timeout_keeps_other_unread_items_and_late_results_cannot_fill_or_restart() -> void:
 	var parts := _setup()
 	var peer: Peer = parts[1]

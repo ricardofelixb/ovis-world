@@ -82,6 +82,7 @@ class Preview:
 	var ask := ""
 	var asked := -1
 	var retry := false
+	var revision_queued := false
 
 var stations: Array[Station] = []
 var seating := Seating.new()
@@ -500,11 +501,16 @@ func _check_preview(key: String, lead: Dictionary, seated: bool) -> void:
 			preview.finish = [preview.get_instance_id(), finish.duplicate(), lead.get("changedAt") if finish.is_empty() else null]
 		preview.ask = ""
 		preview.action = ""
+		preview.revision_queued = false
 		_queued[key] = true
 	elif preview.meta != meta:
 		var revision_changed: bool = preview.meta.is_empty() or preview.meta[0] != meta[0]
 		preview.meta = meta
-		if lead.get("attention") != "done" or (not preview.final and revision_changed):
+		if lead.get("attention") != "done":
+			preview.revision_queued = false
+			_queued[key] = true
+		elif not preview.final and revision_changed and not _queued.has(key):
+			preview.revision_queued = true
 			_queued[key] = true
 
 
@@ -577,6 +583,7 @@ func _poll_previews(now: int) -> void:
 		if preview.ask or key == _session.focused_agent_key:
 			continue
 		preview.retry = not _queued[key]
+		preview.revision_queued = false
 		_queued.erase(key)
 		_asks += 1
 		preview.ask = "desk-%d" % _asks
@@ -595,6 +602,7 @@ func _preview(frame: Dictionary) -> void:
 	if not preview or not _live_link() or stale:
 		return
 	if frame.type == "desk.preview.changed":
+		preview.revision_queued = false
 		_queued[key] = true
 		return
 	if not preview.ask or preview.ask != frame.get("id"):
@@ -606,7 +614,8 @@ func _preview(frame: Dictionary) -> void:
 		preview.reply = reply
 	preview.conversation = conversation
 	preview.final = frame.get("final") == true and not reply.is_empty() and not preview.finish.is_empty()
-	if preview.final:
+	if preview.final and preview.revision_queued:
+		preview.revision_queued = false
 		_queued.erase(key)
 	preview.action = Idle.clean_action(frame.get("command"))
 	preview_changed.emit(key)
