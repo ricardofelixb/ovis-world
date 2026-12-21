@@ -46,6 +46,7 @@ func test_seated_deform_rig() -> void:
 	check(height > 0.78 and height <= 0.86, "seat to crown")
 	check(triangles[0] <= 60000 and triangles[0] > triangles[1] and triangles[1] > triangles[2] and triangles[2] > 0, str(triangles))
 	check(shapes.size() == 56, "52 ARKit and four speech shapes")
+	var face := skeleton.get_node("SK_Face") as MeshInstance3D
 	for shape in SHAPES.split(" "):
-		check(shapes.has(shape), shape)
+		check(shapes.has(shape) and face.find_blend_shape_by_name(shape) >= 0, shape + " on the speaking face")
 	sheep.free()

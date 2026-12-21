@@ -5,11 +5,49 @@ signal source_lost
 const Occlusion = preload("res://core/audio/occlusion.gd")
 const Sheep = preload("res://characters/sheep/sheep_brain.gd")
 const Cast = preload("res://characters/cast/cast.gd")
+const DeskMiniature = preload("res://core/presentation/desk_miniature.gd")
 const WINDOW := 480 # 20 ms, mono s16 at 24 kHz
+const WINDOW_SECONDS := WINDOW / 24000.0
 const PREROLL := 3 * WINDOW # 60 ms
 const MIX_BURST := 5 * WINDOW # 100 ms covers the mixer's 4096 output frames
 const MAX_TRIM := 20 * WINDOW # 400 ms
-const SHAPES: Array[StringName] = [&"viseme_U", &"viseme_O", &"viseme_A", &"viseme_E"]
+
+class SpeechPose:
+	var energy := 0.0
+	# RMS-scaled amplitudes: rounded, open, spread, fricative.
+	var bands := Vector4.ZERO
+	var press := 0.0
+
+	func advance(target: SpeechPose, delta: float) -> void:
+		var attack := 1.0 - exp(-delta / .030)
+		var release := 1.0 - exp(-delta / .070)
+		energy = lerpf(energy, target.energy, attack if target.energy > energy else release)
+		for i in 4:
+			var weight := attack if target.bands[i] > bands[i] else release
+			bands[i] = lerpf(bands[i], target.bands[i], weight)
+		# A sudden trough outruns the releasing jaw. Press only until it catches up.
+		var dip := smoothstep(.16, .55, energy - target.energy)
+		press = lerpf(press, dip, attack if dip > press else release)
+		if energy < .002:
+			energy = 0.0
+			bands = Vector4.ZERO
+			press = 0.0
+
+	# The mixer can advance several windows at once. Ease the resulting pose
+	# once per render tick, carrying its closure instead of detecting a new dip.
+	func follow(pose: SpeechPose, delta: float) -> void:
+		var weight := 1.0 - exp(-delta / .025) if pose.energy > 0 else 1.0
+		energy = lerpf(energy, pose.energy, weight)
+		bands = bands.lerp(pose.bands, weight)
+		press = lerpf(press, pose.press, weight)
+
+	func width() -> float:
+		return clampf(bands.z + bands.w - bands.x - .3 * bands.y, -1, 1) * (1.0 - press)
+
+	func opening() -> float:
+		# Teeth nearly meet on fricatives, even when the hiss is loud.
+		return clampf(.8 * energy + .2 * bands.y - .55 * bands.w, 0, 1) * (1.0 - press)
+
 
 class Sentence:
 	var id: int
@@ -35,7 +73,12 @@ const MAX_RETIRING := 32
 static var _retiring: Array[WeakRef] = []
 
 var queue: Array[Sentence] = []
-var roaming_source: WeakRef
+var roaming_source: WeakRef:
+	set(value):
+		# A confirmed session can move desks without ending the reply.
+		if roaming_source and _voice.energy > 0:
+			_reset_mouth()
+		roaming_source = value
 var zone_send: Callable
 var _continuation := false
 var _lead_in: Sentence
@@ -43,14 +86,17 @@ var _trimmed := 0
 var _lead_wait := 0.0
 var _playback: AudioStreamGeneratorPlayback
 var _capacity := 0
-var _poses: Array[Vector2] = []
+var _poses: Array[SpeechPose] = []
+var _pose_elapsed := 0.0
+var _voice := SpeechPose.new()
+var _display := SpeechPose.new()
+var _silence := SpeechPose.new()
 var _fade: Tween
 var _filter: AudioEffectLowPassFilter
 var _room: AudioEffectReverb
 var _acoustics_active := false
 var _cached_actor_id := 0
 var _cached_jaw_bone := -1
-var _cached_shapes := PackedInt32Array()
 var _sample_buf := PackedVector2Array()
 static var _hann := PackedFloat32Array()
 static var _bitrev := PackedInt32Array()
@@ -135,9 +181,8 @@ func interrupt() -> void:
 	_continuation = false
 	queue.clear()
 	_poses.clear()
-	var actor: Node3D = roaming_source.get_ref() if roaming_source else null
-	if actor and actor.is_inside_tree() and not actor.is_queued_for_deletion():
-		_mouth(actor, Vector2.ZERO)
+	_pose_elapsed = 0.0
+	_reset_mouth()
 	if not playing:
 		_release()
 	elif not (_fade and _fade.is_running()):
@@ -180,7 +225,16 @@ func _release() -> void:
 
 
 func _exit_tree() -> void:
+	_reset_mouth()
 	_release()
+
+
+func _reset_mouth() -> void:
+	_voice = SpeechPose.new()
+	_display = SpeechPose.new()
+	var actor: Node3D = roaming_source.get_ref() if roaming_source else null
+	if actor and actor.is_node_ready():
+		_mouth(actor, _display)
 
 
 func _position_voice(actor: Node3D) -> void:
@@ -194,9 +248,6 @@ func _position_voice(actor: Node3D) -> void:
 		if actor.get_instance_id() != _cached_actor_id:
 			_cached_actor_id = actor.get_instance_id()
 			_cached_jaw_bone = rig.find_bone("DEF-jaw")
-			_cached_shapes.resize(SHAPES.size())
-			for i in SHAPES.size():
-				_cached_shapes[i] = face.find_blend_shape_by_name(SHAPES[i])
 		if _cached_jaw_bone >= 0:
 			mouth = rig.to_global(rig.get_bone_global_pose(_cached_jaw_bone).origin)
 	else:
@@ -209,16 +260,15 @@ func _position_voice(actor: Node3D) -> void:
 	global_transform = Transform3D(facing.orthonormalized() * Basis(Vector3.UP, PI), mouth)
 
 
-func _mouth(actor: Node3D, pose: Vector2) -> void:
+func _mouth(actor: Node3D, pose: SpeechPose) -> void:
 	if actor is Sheep:
 		var sheep := actor as Sheep
-		var face := sheep.gaze.face
-		sheep.input.speaking_envelope = pose.x
-		for i in _cached_shapes.size():
-			if _cached_shapes[i] >= 0:
-				face.set_blend_shape_value(_cached_shapes[i], 0.65 * pose.x if i == int(pose.y) else 0.0)
+		sheep.input.speaking_envelope = pose.opening()
+		sheep.gaze.set_speaking(sheep.input.speaking_envelope, pose.bands, pose.press, sheep.session.reduced_motion)
 	elif actor is Cast:
-		(actor as Cast).set_speaking(pose.x)
+		(actor as Cast).set_speaking(pose.opening(), pose.width())
+	elif actor is DeskMiniature:
+		(actor as DeskMiniature).set_speaking(pose.opening(), pose.width())
 
 
 func _acoustics(eye: Camera3D, delta: float) -> void:
@@ -248,6 +298,7 @@ func _process(delta: float) -> void:
 	var actor: Node3D = roaming_source.get_ref() if roaming_source else null
 	var eye := get_viewport().get_camera_3d()
 	if not actor or not actor.is_inside_tree() or actor.is_queued_for_deletion() or not eye:
+		interrupt()
 		source_lost.emit()
 		return
 	_position_voice(actor)
@@ -265,8 +316,15 @@ func _process(delta: float) -> void:
 		_playback = get_stream_playback() as AudioStreamGeneratorPlayback
 		_capacity = _playback.get_frames_available()
 	var buffered := _capacity - _playback.get_frames_available() if playing else 0
+	# A mixer burst can cross several consonants. Finish each window in order,
+	# excluding time already rendered on the old front or spent catching up.
+	var remaining := delta
 	while _poses.size() > ceili(buffered / float(WINDOW)):
+		var step := maxf(0, WINDOW_SECONDS - _pose_elapsed)
+		_voice.advance(_poses[0], step)
 		_poses.pop_front()
+		remaining = maxf(0, remaining - step)
+		_pose_elapsed = 0.0
 	while playing and _playback.can_push_buffer(WINDOW) and item.cursor < item.data.size():
 		var count := mini(WINDOW, (item.data.size() - item.cursor) >> 1)
 		if count < WINDOW and not item.final:
@@ -280,11 +338,16 @@ func _process(delta: float) -> void:
 			_sample_buf[i] = Vector2.ZERO
 		_poses.append(envelope(_sample_buf))
 		_playback.push_buffer(_sample_buf)
-	_mouth(actor, Vector2.ZERO if _poses.is_empty() else _poses[0])
+	if not _poses.is_empty():
+		_pose_elapsed += remaining
+	_voice.advance(_silence if _poses.is_empty() else _poses[0], remaining)
+	_display.follow(_voice, delta)
+	_mouth(actor, _display)
 	item.hold -= delta
 	if item.final and item.cursor == item.data.size() and _poses.is_empty() and item.hold <= 0:
 		queue.pop_front()
 		if queue.is_empty():
+			_reset_mouth()
 			_release()
 
 
@@ -304,9 +367,8 @@ static func _ensure_fft_tables() -> void:
 		j |= bit
 
 
-# Real, Hann-windowed 20 ms input, zero-padded to a radix-two FFT. Use
-# power-weighted centroid so a quiet hiss doesn't override the vowel.
-static func envelope(samples: PackedVector2Array) -> Vector2:
+# Real, Hann-windowed 20 ms input, zero-padded to a radix-two FFT.
+static func envelope(samples: PackedVector2Array) -> SpeechPose:
 	_ensure_fft_tables()
 	var power := 0.0
 	var bins := PackedVector2Array()
@@ -316,8 +378,10 @@ static func envelope(samples: PackedVector2Array) -> Vector2:
 		power += sample * sample
 		bins[_bitrev[i]] = Vector2(sample * _hann[i], 0)
 	var rms := sqrt(power / WINDOW)
+	var pose := SpeechPose.new()
 	if rms < 0.004:
-		return Vector2.ZERO
+		return pose
+	pose.energy = minf(1, rms * 7)
 	var span := 1
 	while span < 512:
 		for k in span:
@@ -328,11 +392,14 @@ static func envelope(samples: PackedVector2Array) -> Vector2:
 				bins[i + span] = bins[i] - t
 				bins[i] += t
 		span *= 2
-	var total := 0.0
-	var moment := 0.0
-	for i in range(1, 257):
-		var weight := bins[i].length_squared()
-		total += weight
-		moment += i * weight
-	var hz := 24000.0 / 512 * moment / maxf(total, 0.000001)
-	return Vector2(minf(1, rms * 7), 0 if hz < 400 else 1 if hz < 950 else 2 if hz < 2200 else 3)
+	var power_by_band := Vector4.ZERO
+	for i in range(3, 161): # 141 through 7500 Hz at 46.875 Hz per bin.
+		var hz := i * 24000.0 / 512
+		var band := 0 if hz < 550 else 1 if hz < 1150 else 2 if hz < 2600 else 3
+		power_by_band[band] += bins[i].length_squared()
+	# Partly compensate for the falloff of upper harmonics in voiced speech.
+	var amplitudes := Vector4(1, 1.25, 1.6, 1.8)
+	for i in 4:
+		amplitudes[i] *= sqrt(power_by_band[i])
+	pose.bands = amplitudes.normalized() * pose.energy
+	return pose

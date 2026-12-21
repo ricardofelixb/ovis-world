@@ -169,6 +169,28 @@ func test_cast_cigar_spawns_layer2_smoke_without_lights_and_cleans_up() -> void:
 	desk.free()
 
 
+func test_syllable_emphasis_leaves_no_nod_or_jaw_offset_at_rest() -> void:
+	var actor := Cast.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(actor)
+	for species: StringName in [&"bot", &"pi", &"crab", &"penguin", &"arch", &"herald"]:
+		actor.set_species(species)
+		var head := actor.get_node("Head") as Node3D
+		var jaw := head.get_node("Jaw") as Node3D
+		var rest := head.rotation.x
+		actor.set_speaking(.25)
+		actor._process(0)
+		check(is_equal_approx(head.rotation.x, rest) and jaw.visible, "unstressed speech stays level")
+		actor.set_speaking(.95, -.6)
+		actor._process(0)
+		var nod := head.rotation.x - rest
+		check(nod > .005 and nod < .04, "%s nods slightly on stress" % species)
+		actor.set_speaking(0)
+		check(is_equal_approx(head.rotation.x, rest) and not actor.is_speaking(), "stop removes the nod")
+		check(is_zero_approx(jaw.rotation.x) if species == &"penguin" else not jaw.visible,
+			"%s stops immediately, without waiting for the next process tick" % species)
+	actor.free()
+
+
 func test_all_six_cast_species_run_all_habits_cleanly() -> void:
 	var desk := HeroDesk.instantiate() as Node3D
 	(Engine.get_main_loop() as SceneTree).root.add_child(desk)

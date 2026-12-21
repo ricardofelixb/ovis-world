@@ -163,7 +163,7 @@ func _levels(label: String) -> Vector2:
 	return _rms(label, capture.get_buffer(capture.get_frames_available()))
 
 
-func _take(key: String, audible := true) -> Dictionary:
+func _take(key: String, audible := true, seconds := 4) -> Dictionary:
 	var target := controls._people[key]
 	loader.user.position = target.approach
 	controls.walk.eye.look_at(target.bounds.get_center())
@@ -178,7 +178,7 @@ func _take(key: String, audible := true) -> Dictionary:
 	var frame := {"type":"voice.reply.text", "agent_key":key, "confirm_id":"talk-%d" % begin.clip_id,
 		"sentence_id":11, "text":"Testing the stereo mix.", "final":false}
 	peer.received.emit(frame)
-	peer.pcm.emit(_tone(11, 4))
+	peer.pcm.emit(_tone(11, seconds))
 	frame.final = true
 	peer.received.emit(frame)
 	return frame
@@ -274,7 +274,11 @@ func _helper_mix(session: SessionState) -> void:
 	var agents := session.mirror.agents
 	var reply := _take("h")
 	var mini := loader.binder.stations[1].team.targets()["h"]
+	var mouth := mini.get_node("Head/Mouth") as MeshInstance3D
+	var rest := mouth.transform
+	var resting_mesh := mouth.mesh
 	var helper := await _levels("helper")
+	assert(not mouth.transform.is_equal_approx(rest), "V animates the selected helper")
 	mini.position.x += 2
 	var shifted := await _levels("helper moved")
 	assert(helper.x > 1.25 * helper.y and shifted.y > 1.25 * shifted.x)
@@ -287,14 +291,17 @@ func _helper_mix(session: SessionState) -> void:
 	assert(not is_instance_valid(mini))
 	var next_mini: Node3D = loader.binder.stations[1].team.targets()["conv:m:h"]
 	assert(is_instance_valid(next_mini) and peer.frames[-1].type != "voice.cancel")
+	mouth = next_mini.get_node("Head/Mouth") as MeshInstance3D
 	var after_promote := await _levels("helper promoted")
+	assert(not mouth.transform.is_equal_approx(rest), "the new helper takes over speech")
 	assert(after_promote.length() > 0.05 and after_promote.x > 1.25 * after_promote.y)
 	next_mini.position.x += 2
 	var moved_promoted := await _levels("helper promoted moved")
 	assert(moved_promoted.y > 1.25 * moved_promoted.x)
-	# Restore unbound key and verify pre-receipt promotion preserves the take while still waiting for voice.end.
 	_key(KEY_ESCAPE)
 	assert(peer.frames[-1].type == "voice.cancel")
+	assert(mouth.mesh == resting_mesh and mouth.transform.is_equal_approx(rest), "Esc restores the mouth")
+	# Restore unbound key and verify pre-receipt promotion preserves the take while still waiting for voice.end.
 	agents.erase("conv:m:h")
 	agents.h = promoted.merged({"key":"h", "previewStamp":"test", "target":null}, true)
 	session.mirror.changed.emit()
@@ -352,6 +359,13 @@ func _helper_mix(session: SessionState) -> void:
 	peer.pcm.emit(_tone(11, 1))
 	var stopped := await _levels("replaced")
 	assert(stopped.length() < 0.0001 and controls.gaze_voice.speaker.queue.is_empty())
+	_take("h", true, 1)
+	mouth = mini.get_node("Head/Mouth") as MeshInstance3D
+	await _levels("helper short reply")
+	assert(not mouth.transform.is_equal_approx(rest))
+	while not controls.gaze_voice.speaker.queue.is_empty():
+		await process_frame
+	assert(mouth.mesh == resting_mesh and mouth.transform.is_equal_approx(rest), "queue drain restores the mouth")
 	# A model swap frees the original miniature without changing its identity.
 	_take("h")
 	agents.h.species = "penguin"

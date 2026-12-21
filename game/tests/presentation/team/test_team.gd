@@ -90,10 +90,63 @@ func test_working_helpers_read_their_laptops_in_reduced_motion() -> void:
 		check(head.rotation.x > .4 and eyes.position.y < 0, "%s looks down at the laptop" % species)
 		check(eyes.scale.y > .45 and eyes.scale.y < .8, "%s attentive eyes" % species)
 		if species != &"penguin":
-			check(mouth.scale.y < .8, "%s restrained smile" % species)
+			var smile := head.get_node_or_null("Smile") as Node3D
+			check(smile and smile.visible and smile.scale.y < .8, "%s restrained smile" % species)
 		helper.pose({"attention":"working", "needsYou":true}, false, false, true)
-		check(head.rotation.x < 0 and eyes.scale.y == 1 and mouth.scale.y == 1, "Look up for input")
+		check(head.rotation.x < 0 and eyes.scale.y == 1 and mouth.visible and mouth.scale.y == 1, "Look up for input")
 	team.free()
+
+
+func test_quiet_syllables_taper_into_the_helper_smile() -> void:
+	for species: StringName in [&"sheep", &"bot", &"pi", &"crab", &"arch", &"herald"]:
+		var helper := Team.Miniature.new(species, "one")
+		var mouth := helper.get_node("Head/Mouth") as MeshInstance3D
+		for attention: String in ["working", "idle"]:
+			helper.pose({"attention":attention}, false, false, true)
+			helper.set_speaking(.125)
+			var jaw := mouth.mesh
+			var mid_height := mouth.scale.y
+			var smile := helper.get_node_or_null("Head/Smile") as MeshInstance3D
+			check(smile and smile.visible and mouth.visible and smile.scale.x > .2 and smile.scale.x < .8,
+				"%s overlaps smile and jaw during the transition" % species)
+			helper.set_speaking(.001)
+			check(smile and smile.visible and smile.scale.x > .99 and mouth.scale.y < mid_height,
+				"%s restores the smile before silence" % species)
+			var quiet_height := mouth.scale.y
+			helper.set_speaking(0)
+			check(mouth.mesh == jaw and not mouth.visible and absf(mouth.scale.y - quiet_height) < .01,
+				"%s %s has no mesh swap or height jump at zero" % [species, attention])
+		helper.free()
+
+
+func test_speaking_helpers_retain_vowels_across_refresh_and_restore_the_latest_pose() -> void:
+	for species: StringName in [&"sheep", &"bot", &"pi", &"crab", &"penguin", &"arch", &"herald"]:
+		var helper := Team.Miniature.new(species, "one")
+		var mouth := helper.get_node("Head/Mouth") as MeshInstance3D
+		helper.pose({"attention":"working"}, false, false, true)
+		var work := mouth.transform
+		var mesh := mouth.mesh
+		helper.set_speaking(.7, -.7)
+		var rounded := mouth.scale
+		var angle := mouth.rotation.x
+		helper.set_speaking(.7, .7)
+		check(mouth.scale.x > rounded.x, "%s spreads" % species)
+		if species == &"penguin":
+			check(angle > mouth.rotation.x and mouth.rotation.x > 0, "articulated beak")
+		else:
+			check(mouth.visible and mouth.scale.y < rounded.y and mouth.mesh == mesh, "%s opens" % species)
+		var speaking := mouth.transform
+		helper.pose({"attention":"working"}, true, false, false)
+		check(mouth.transform.is_equal_approx(speaking), "a desk refresh does not close the mouth")
+		helper.set_speaking(0)
+		check(mouth.mesh == mesh and mouth.transform.is_equal_approx(work), "%s returns to work" % species)
+		helper.set_speaking(.5)
+		helper.pose({"attention":"idle"}, false, false, false)
+		helper.set_speaking(0)
+		var smile := helper.get_node_or_null("Head/Smile") as Node3D
+		var idle := mouth if species == &"penguin" else smile
+		check(idle and idle.visible and idle.scale.is_equal_approx(Vector3.ONE) and is_zero_approx(idle.rotation.x), "now idle")
+		helper.free()
 
 
 func test_preconfigured_desk_stays_still_on_arrival() -> void:

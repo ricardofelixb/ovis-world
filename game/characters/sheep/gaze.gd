@@ -14,23 +14,21 @@ var blink_in := randf_range(1.5, 4)
 var speaking := false
 var face: MeshInstance3D
 var look := LookAtModifier3D.new()
-var _jaw_idx := -1
-var _blink_idx := PackedInt32Array()
-var _wide_idx := PackedInt32Array()
-var _squint_idx := PackedInt32Array()
-var _press_idx := PackedInt32Array()
-var _smile_idx := PackedInt32Array()
+var _shapes: Dictionary[StringName, PackedInt32Array] = {}
+var _still := false
+var _focus := 0.0
+var _press := 0.0
 
 
 func _init(body: Node3D, rig: Skeleton3D) -> void:
 	face = rig.get_node("SK_Face")
-	_jaw_idx = face.find_blend_shape_by_name("jawOpen")
-	for side: String in ["Left", "Right"]:
-		_blink_idx.append(face.find_blend_shape_by_name("eyeBlink" + side))
-		_wide_idx.append(face.find_blend_shape_by_name("eyeWide" + side))
-		_smile_idx.append(face.find_blend_shape_by_name("mouthSmile" + side))
-		_squint_idx.append(face.find_blend_shape_by_name("eyeSquint" + side))
-		_press_idx.append(face.find_blend_shape_by_name("mouthPress" + side))
+	for key: String in ["jawOpen", "mouthClose", "mouthFunnel", "mouthPucker", "browInnerUp",
+			"viseme_A", "viseme_E", "viseme_O", "viseme_U"]:
+		_shapes[key] = PackedInt32Array([face.find_blend_shape_by_name(key)])
+	for key: String in ["eyeBlink", "eyeWide", "eyeSquint", "mouthSmile", "mouthPress",
+			"mouthStretch", "mouthLowerDown", "mouthUpperUp", "cheekSquint"]:
+		_shapes[key] = PackedInt32Array([face.find_blend_shape_by_name(key + "Left"),
+			face.find_blend_shape_by_name(key + "Right")])
 	eyes = body.get_node("Gaze")
 	screen = body.get_node_or_null("../../monitor_surface")
 	body.add_child(head)
@@ -94,8 +92,47 @@ func advance(input: State, pose: StringName, delta: float) -> void:
 		look.influence = lerpf(look.influence, .93 if reading else .72, follow)
 
 
+func _shape(key: StringName, amount: float) -> void:
+	for index in _shapes[key]:
+		if index >= 0:
+			face.set_blend_shape_value(index, amount)
+
+
+func _jaw(voice: float) -> void:
+	_shape(&"jawOpen", voice)
+	_shape(&"mouthPress", maxf(_focus * (1 - voice), .32 * _press))
+
+
+func set_speaking(voice: float, bands: Vector4, press: float, reduced: bool) -> void:
+	if _still:
+		return
+	_press = press
+	_jaw(voice)
+	# Let the lips seal over the releasing vowel. A more open back vowel
+	# shifts from pursed U toward O; fricatives expose the upper teeth.
+	bands *= 1.0 - press
+	var rounded := bands.x
+	var spread := minf(1, bands.z + .7 * bands.w)
+	var stress := 0.0 if reduced else smoothstep(.42, .95, voice)
+	_shape(&"viseme_U", rounded * (.5 - .35 * voice))
+	_shape(&"viseme_O", rounded * (.2 + .35 * voice))
+	_shape(&"viseme_A", .55 * bands.y)
+	_shape(&"viseme_E", .48 * spread)
+	_shape(&"mouthFunnel", .38 * rounded)
+	_shape(&"mouthPucker", .3 * rounded)
+	_shape(&"mouthStretch", .35 * spread)
+	_shape(&"mouthLowerDown", .22 * spread)
+	_shape(&"mouthUpperUp", .15 * bands.y + .32 * bands.w)
+	_shape(&"mouthClose", .85 * press)
+	_shape(&"cheekSquint", .13 * stress)
+	_shape(&"browInnerUp", .16 * stress)
+
+
 func _expression(pose: StringName, voice: float, delta: float, reading: bool) -> void:
 	var still := pose == &"still"
+	if still and not _still:
+		set_speaking(0, Vector4.ZERO, 0, false)
+	_still = still
 	voice = 0 if still else clampf(voice, 0, 1)
 	if speaking and voice == 0:
 		blink_in = 0.24
@@ -104,19 +141,9 @@ func _expression(pose: StringName, voice: float, delta: float, reading: bool) ->
 	if blink_in < -0.11:
 		blink_in = exp(randfn(1.36, 0.35))
 	var closed := 0.0 if still else 1 - smoothstep(0, 0.1, absf(blink_in))
-	var focus := .30 if pose == &"typing" else .23 if reading else 0.0
-	var wide := 0.6 if pose == &"listen" else 0.0
-	var smile := 0.94 if pose == &"celebrate" else 0.0
-	if _jaw_idx >= 0:
-		face.set_blend_shape_value(_jaw_idx, voice)
-	for i in 2:
-		if _blink_idx[i] >= 0:
-			face.set_blend_shape_value(_blink_idx[i], closed)
-		if _wide_idx[i] >= 0:
-			face.set_blend_shape_value(_wide_idx[i], wide)
-		if _squint_idx[i] >= 0:
-			face.set_blend_shape_value(_squint_idx[i], focus * (1 - closed))
-		if _press_idx[i] >= 0:
-			face.set_blend_shape_value(_press_idx[i], focus * (1 - voice))
-		if _smile_idx[i] >= 0:
-			face.set_blend_shape_value(_smile_idx[i], smile)
+	_focus = .30 if pose == &"typing" else .23 if reading else 0.0
+	_jaw(voice)
+	_shape(&"eyeBlink", closed)
+	_shape(&"eyeWide", .6 if pose == &"listen" else 0.0)
+	_shape(&"eyeSquint", _focus * (1 - closed))
+	_shape(&"mouthSmile", .94 if pose == &"celebrate" else 0.0)
