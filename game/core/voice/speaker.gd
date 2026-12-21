@@ -35,6 +35,7 @@ static var _retiring: Array[WeakRef] = []
 
 var queue: Array[Sentence] = []
 var roaming_source: WeakRef
+var zone_send: Callable
 var _continuation := false
 var _lead_in: Sentence
 var _trimmed := 0
@@ -223,7 +224,11 @@ func _acoustics(eye: Camera3D, delta: float) -> void:
 	var cutoff := lerpf(lerpf(20500.0, 5500.0, far), 4100.0, rear)
 	var blend := 1.0 - exp(-delta / 0.055)
 	_filter.cutoff_hz = lerpf(_filter.cutoff_hz, cutoff, blend)
-	_room.wet = lerpf(_room.wet, lerpf(0.04, 0.20, far), blend)
+	var wet := lerpf(0.04, 0.20, far)
+	if zone_send.is_valid():
+		var send: float = zone_send.call(global_position)
+		wet *= 1.0 + 0.5 * send
+	_room.wet = lerpf(_room.wet, wet, blend)
 
 
 func _process(delta: float) -> void:

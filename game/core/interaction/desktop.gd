@@ -113,6 +113,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 		var weather: AudioDirector.Weather = sky.get("weather")
 		var clock: AudioDirector.TimeOfDay = sky.get("clock")
 		audio.mount(room, weather, clock)
+		gaze_voice.speaker.zone_send = audio.zone_send_at
 		audio.desk_for_agent = binder.desk_for_agent
 		audio.bind_events(_session, _board, feedback.caption, updates, notice.finish_announced)
 		audio.bind_room_typing(binder)
