@@ -101,6 +101,42 @@ func test_interruption_clears_active_habit_immediately() -> void:
 	check(habits.active == &"", "blocked state cancels stretch")
 
 
+func test_coffee_steams_without_work_and_leaves_wisps_behind_on_a_sip() -> void:
+	var desk := HeroDesk.instantiate() as Node3D
+	(Engine.get_main_loop() as SceneTree).root.add_child(desk)
+	var mug := desk.get_node("mug") as Node3D
+	var cues := Cues.new()
+	cues.mount(desk)
+	var agent := {"key": "coffee", "species": "bot", "attention": "idle"}
+	var mist: GeometryInstance3D = cues._vapour
+	for status: String in ["waiting", "idle"]:
+		cues.apply(agent.merged({"attention": status}, true), false, false)
+		check(mist.is_visible_in_tree() and mist.is_processing(), "%s mug still steams" % status)
+		check(not cues.steam and not cues.is_typing_burst() and not cues._spill.visible,
+			"hot coffee does not signal work at a %s desk" % status)
+	check(mist.layers == 2 and mist.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+		"steam stays shadowless on the movable layer")
+	var trail := mist.material_override as ShaderMaterial
+	check(trail != null, "steam draws a soft trail instead of opaque particle outlines")
+	if trail:
+		var rim := mug.to_global(Vector3.UP * 0.1)
+		mist.call(&"_process", 0.5)
+		cues.trigger_habit(&"coffee")
+		cues.advance(1.6, 10.0)
+		(cues.actor as Cast)._process(0.1)
+		mist.call(&"_process", 0.1)
+		var origins: PackedVector4Array = trail.get_shader_parameter(&"origins")
+		var fresh := origins[0]
+		var old := origins[-1]
+		check(fresh.w > 0.0 and Vector3(fresh.x, fresh.y, fresh.z).distance_to(mug.to_global(Vector3.UP * 0.1)) < 0.01,
+			"new steam follows the lifted, tilted rim")
+		check(old.w > 0.0 and Vector3(old.x, old.y, old.z).distance_to(rim) < 0.01,
+			"existing steam stays over the coaster")
+	cues.apply(agent, false, true)
+	check(not mist.visible and not mist.is_processing(), "reduced motion stops coffee steam")
+	desk.free()
+
+
 func test_cast_coffee_lifts_mug_and_restores_on_interrupt_or_free() -> void:
 	var desk := HeroDesk.instantiate() as Node3D
 	(Engine.get_main_loop() as SceneTree).root.add_child(desk)
