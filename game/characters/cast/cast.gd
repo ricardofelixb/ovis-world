@@ -4,8 +4,8 @@ signal species_changed(species: StringName)
 
 const Sculpt = preload("sculpt.gd")
 const Vapour = preload("res://core/presentation/vapour.gd")
-const EYE_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .173, &"penguin": .192, &"arch": .177, &"herald": .164, &"pi": .195}
-const JAW_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .181, &"penguin": .19, &"arch": .177, &"herald": .174, &"pi": .188}
+const EYE_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .160, &"penguin": .192, &"arch": .177, &"herald": .164, &"pi": .195}
+const JAW_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .160, &"penguin": .19, &"arch": .177, &"herald": .174, &"pi": .188}
 const SEAT_EYES = Vector3(0, .50, 0)
 const FOCUS_EYES := .62
 const FOCUS_SMILE := .60
@@ -443,6 +443,9 @@ func _pose(delta: float) -> void:
 	_head.position = SEAT_EYES + Vector3(0.0, bob, _lean)
 	_pitch = _look.x - joy*.08 + nod_pitch
 	_head.rotation = Vector3(_pitch, _look.y, roll)
+	if _species == &"crab":
+		# Swivel the base too, so the two halves still read as one block.
+		_parts.Body.rotation.y = _look.y * .75
 	_expression(_eye_look, pleased, asking, cigar_show, delta)
 	for side: int in [-1,1]:
 		if _species == &"herald":
@@ -493,7 +496,8 @@ func _arm(side: int, engaged: bool, working: bool, asking: bool, joy: float, t: 
 		stretch := 0.0, coffee_grip := 0.0, cigar_show := 0.0, cigar_puff := 0.0) -> void:
 	var suffix := str(side)
 	var hand: MeshInstance3D = _parts["Hand" + suffix]
-	var point := Vector3(.185*side,.166,.163)
+	# Claude rests its stubs at its sides, where they break the square outline.
+	var point := Vector3(.234*side,.265,.03) if _species == &"crab" else Vector3(.185*side,.166,.163)
 	var lift := joy
 	var angle := Vector3.ZERO
 	var habit_arm := false
@@ -540,7 +544,9 @@ func _arm(side: int, engaged: bool, working: bool, asking: bool, joy: float, t: 
 	hand.position = hand.position.lerp(point, weight)
 	hand.rotation = hand.rotation.lerp(angle,weight)
 	var shoulder := Vector3(.149*side,.25,.02)
-	var elbow := shoulder.lerp(hand.position,.5) + Vector3(.043*side,-.057,-.013)
+	var elbow := shoulder.lerp(hand.position,.5)
+	if _species != &"crab":
+		elbow += Vector3(.043*side,-.057,-.013)
 	_link(_parts["Sleeve"+suffix], shoulder, elbow)
 	_link(_parts["Cuff"+suffix], elbow, hand.position)
 
