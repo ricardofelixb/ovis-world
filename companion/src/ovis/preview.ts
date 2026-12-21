@@ -182,7 +182,8 @@ const turnFooter = new RegExp(`^  Worked for <?\\d+(?:ms|s|m|h)(?: \\d+(?:ms|s|m
 const promptRow = /^[›»](?: |$)/;
 const emptyComposer = /^[›»](?:\s+Ask Codex to do anything)?$/;
 const codexInProgressTool = /^• (?:You ran|Running|Calling|Exploring|Searching|Waiting)(?:\s|$)/;
-const codexWorking = /^[•◦]\s*(?:Working|Reconnecting(?:\.{3}|…)?(?: waiting for network)?)\s*\([^)]*•\s*esc to interrupt\)/;
+const codexWorking = /^[•◦]\s*(?:Working|Waiting for background terminals?(?:\.{3}|…)?|Reconnecting(?:\.{3}|…)?(?: waiting for network)?)\s*\([^)]*•\s*esc to interrupt\)/;
+const codexProgress = /^• (?:Working|Waiting for background terminals?(?:\.{3}|…)?|Reconnecting(?:\.{3}|…)?(?: waiting for network)?) \([^)]+\)(?: |$)/;
 const codexPanel = /^• (?:Updated Plan$|(?:Edited|Added|Deleted) .+ \(\+\d+ -\d+\)$|Messages to be submitted after next tool call\b|WAITING$)/;
 const codexActivity = /^• (?:(?:Thinking|Reasoning|Working|Editing)(?:$|…|\.\.\.| \([^)]+\)$)|Thought for \d|(?:Error|Failed|Tool output|Tip):)/i;
 const codexFolded = /^ {4,}[▸▾⌕] \S/;
@@ -310,9 +311,9 @@ function visibleCodex(value: string, working: boolean) {
     }
     final = false;
     // Trailing status segments after the parenthesis are never read.
-    if (/^• Working \([^)]+\)(?: |$)/.test(line)) {
+    if (codexProgress.test(line)) {
       progress = true;
-      if (body[i]?.startsWith("  └ ")) i++;
+      while (body[i]?.startsWith("  └ ")) i++;
       continue;
     }
     // The idle divider between a turn's work and its final answer.
