@@ -13,7 +13,8 @@ const output = resolve("review/out/terminal");
 if (!trace) await mkdir(output, { recursive: true });
 const root = await mkdtemp(join(tmpdir(), "terminal-"));
 const project = join(root, "game");
-const host = await startFakeOvis("night-shift", { requireToken: true, geometry: { cols: 120, rows: 36 } });
+// Keep the frame audit limited to the terminal observer, without activity watches.
+const host = await startFakeOvis("night-shift", { detachedWatch: false, requireToken: true, geometry: { cols: 120, rows: 36 } });
 const samples: number[] = [];
 let count = 0;
 let stream: Promise<void> | undefined;
@@ -43,12 +44,14 @@ try {
   await Bun.write(join(project, "override.cfg"), "[display]\nwindow/size/no_focus=true\n");
   await Bun.write(join(project, "synthetic-only"), "");
   await Bun.write(join(root, "ovis-world/config.json"), JSON.stringify({ url: host.url, token_env: "OVIS_TOKEN" }));
-  const game = Bun.spawn(["tools/godot.sh", "--path", project, "--display-driver", "x11", "--position", "5000,5000",
+  const game = Bun.spawn(["tools/render-godot.sh", "--path", project,
     "--resolution", "1920x1080", "--audio-driver", "Dummy", "--disable-vsync", "--script",
     "res://tests/terminal/present.gd", "--", trace ? "trace" : String(files.length), output], {
     env: { ...process.env, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, OVIS_TOKEN: host.token }, stdout: "pipe",
+    timeout: 45000, killSignal: "SIGTERM",
   });
-  const watchdog = setTimeout(() => game.kill("SIGKILL"), 45000);
+  // Give headless-wayland.sh time to stop Godot and its private compositor.
+  const watchdog = setTimeout(() => game.kill("SIGKILL"), 50000);
   try {
     let buffer = "";
     for await (const chunk of game.stdout) {

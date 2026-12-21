@@ -49,7 +49,7 @@ class HeadlessWayland(unittest.TestCase):
         sway.chmod(0o755)
         self.assertIn('sway', self.assert_desktop_unchanged())
 
-    def test_private_display_and_cleanup_on_child_failure(self):
+    def fake_sway(self):
         sway = self.root / 'sway'
         sway.write_text(f'#!{sys.executable}\n' + '''
 import os, signal, socket
@@ -66,6 +66,50 @@ sock.bind('wayland-7')
 signal.pause()
 ''')
         sway.chmod(0o755)
+
+    def test_review_display_selection(self):
+        self.fake_sway()
+        tools = self.root / 'tools'
+        tools.mkdir()
+        for name in ('godot.sh', 'render-godot.sh', 'headless-wayland.sh'):
+            shutil.copy(Path('tools') / name, tools)
+        godot = tools / 'godot.sh'
+        godot.write_text('#!/bin/sh\nprintf "%s\\n" "$WAYLAND_DISPLAY" "$@"\n')
+        uname = self.root / 'uname'
+        uname.write_text('#!/bin/sh\necho "$OS_NAME"\n')
+        uname.chmod(0o755)
+        for system, display, override, expected in [
+            ('Linux', 'host', '', 'wayland'), ('Linux', '', 'wayland', 'wayland'),
+            ('Linux', '', '', 'x11'), ('Linux', 'host', 'x11', 'x11'),
+            ('Darwin', 'host', 'wayland', None), ('MINGW64_NT', '', 'x11', None),
+        ]:
+            with self.subTest(system=system, display=display, override=override):
+                env = dict(self.env, OS_NAME=system, WAYLAND_DISPLAY=display, OVIS_DISPLAY_DRIVER=override)
+                run = subprocess.run(['bash', Path('tools/review/render.sh').resolve(), '--', 'two words'],
+                                     cwd=self.root, env=env, text=True, capture_output=True, timeout=10)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                socket, *args = run.stdout.splitlines()
+                self.assertEqual(socket, 'wayland-7' if expected == 'wayland' else display)
+                self.assertEqual(args[-2:], ['--', 'two words'])
+                self.assertEqual('--display-driver' in args, bool(expected))
+                if expected:
+                    self.assertEqual(args[args.index('--display-driver') + 1], expected)
+                self.assertEqual('--position' in args, expected == 'x11')
+                if expected == 'x11':
+                    self.assertEqual(args[args.index('--position') + 1], '5000,5000')
+
+        # A failed compositor must not send an automated render to the desktop.
+        (self.root / 'sway').write_text('#!/bin/sh\nexit 1\n')
+        env = dict(self.env, OS_NAME='Linux', OVIS_DISPLAY_DRIVER='wayland')
+        run = subprocess.run(['bash', Path('tools/review/render.sh').resolve()], cwd=self.root,
+                             env=env, text=True, capture_output=True, timeout=10)
+        self.assertNotEqual(run.returncode, 0)
+        self.assertEqual(run.stdout, '')
+        self.assertIn('sway', run.stderr)
+
+    def test_private_display_and_cleanup_on_child_failure(self):
+        self.fake_sway()
+        self.env['WAYLAND_SOCKET'] = '42'
         run = self.run_helper('''
 import os, sys
 from pathlib import Path
@@ -73,6 +117,8 @@ runtime = Path(os.environ['XDG_RUNTIME_DIR'])
 assert runtime.parent == Path(os.environ['TMPDIR'])
 assert runtime.stat().st_mode & 0o777 == 0o700
 assert os.environ['WAYLAND_DISPLAY'] == 'wayland-7'
+assert 'WAYLAND_SOCKET' not in os.environ
+assert 'DISPLAY' not in os.environ
 assert (runtime / 'wayland-7').is_socket()
 print(runtime, (runtime / 'pid').read_text(), sep='\\n')
 sys.exit(23)
