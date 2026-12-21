@@ -873,7 +873,7 @@ func _handle(event: InputEvent) -> bool:
 		if not event.is_echo():
 			_open_overview()
 		return true
-	if walk.seated and terminal.handle(event):
+	if walk.seated and not _fade.visible and terminal.handle(event):
 		return true
 	if event is InputEventKey and _roaming() and not _fade.visible:
 		var key := event as InputEventKey
