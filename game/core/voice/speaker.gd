@@ -58,6 +58,9 @@ func mount() -> void:
 	# Keep Godot's stereo panning, but bound distance loss in _process.
 	attenuation_model = ATTENUATION_DISABLED
 	attenuation_filter_db = 0.0
+	emission_angle_enabled = true
+	emission_angle_degrees = 75.0
+	emission_angle_filter_attenuation_db = -3.5
 	var generator := AudioStreamGenerator.new()
 	generator.mix_rate = 24000
 	# The mixer can consume 4096 output frames (~93 ms) in one burst.
@@ -164,6 +167,8 @@ func _exit_tree() -> void:
 
 
 func _position_voice(actor: Node3D) -> void:
+	# Mascots face local +Z, but Godot emits along -Z.
+	global_basis = actor.global_basis.orthonormalized() * Basis(Vector3.UP, PI)
 	if actor is Sheep:
 		var sheep := actor as Sheep
 		var face := sheep.gaze.face
