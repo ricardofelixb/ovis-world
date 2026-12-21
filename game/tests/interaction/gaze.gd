@@ -203,6 +203,9 @@ func _run() -> void:
 			assert(controls._fade.visible and not controls.walk.moving, "gazed E quick-travels with fade")
 		else:
 			assert(controls.walk.moving and not controls._fade.visible, "gazed Enter walks")
+		_cursor(true) # Roaming activation never flashes the lead prompt during fade or walk.
+		controls.advance(0.1)
+		_cursor(true)
 		_finish()
 		assert(controls._gaze_target == null and controls._gaze_dwell == 0.0, "sitting restarts the dwell")
 		assert(controls.walk.seated and peer.frames.slice(start).any(func(f: Dictionary) -> bool:
