@@ -84,6 +84,11 @@ func _tab_hit(origin: Vector3, ray: Vector3) -> Interactable:
 	return target if target and target.tabbable else null
 
 
+func _tab_visible(eye: Camera3D, target: Interactable, point: Vector3) -> bool:
+	var origin := eye.global_position
+	return eye.is_position_in_frustum(point) and _tab_hit(origin, origin.direction_to(point)) == target
+
+
 func _cycle_start(eye: Camera3D, choices: Array[Interactable]) -> Interactable:
 	var origin := eye.global_position
 	var direct := _tab_hit(origin, GamepadPointer.ray(eye))
@@ -94,16 +99,16 @@ func _cycle_start(eye: Camera3D, choices: Array[Interactable]) -> Interactable:
 	var distance := INF
 	for target in choices:
 		var point := target.bounds.get_center()
-		if not eye.is_position_in_frustum(point):
-			# The mascot can still be in view past the edge of the monitor.
+		if not _tab_visible(eye, target, point):
+			# A screen edge or partition can hide the desk center but not the agent.
 			var seat := target.desk.get_node_or_null(^"seat_mascot") as Node3D if target.desk else null
 			if not seat:
 				continue
 			point = seat.to_global(Vector3.UP * 0.5)
-			if not eye.is_position_in_frustum(point):
+			if not _tab_visible(eye, target, point):
 				continue
 		var offset := center.distance_squared_to(eye.unproject_position(point))
-		if offset < distance and _tab_hit(origin, origin.direction_to(point)) == target:
+		if offset < distance:
 			best = target
 			distance = offset
 	return best
