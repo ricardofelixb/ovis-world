@@ -7,6 +7,7 @@ const Sheep = preload("res://characters/sheep/sheep_brain.gd")
 const Cast = preload("res://characters/cast/cast.gd")
 const DeskMiniature = preload("res://core/presentation/desk_miniature.gd")
 const WINDOW := 480 # 20 ms, mono s16 at 24 kHz
+const WINDOW_SECONDS := WINDOW / 24000.0
 const PREROLL := 3 * WINDOW # 60 ms
 const MIX_BURST := 5 * WINDOW # 100 ms covers the mixer's 4096 output frames
 const MAX_TRIM := 20 * WINDOW # 400 ms
@@ -78,6 +79,7 @@ var _lead_wait := 0.0
 var _playback: AudioStreamGeneratorPlayback
 var _capacity := 0
 var _poses: Array[SpeechPose] = []
+var _pose_elapsed := 0.0
 var _voice := SpeechPose.new()
 var _silence := SpeechPose.new()
 var _fade: Tween
@@ -170,6 +172,7 @@ func interrupt() -> void:
 	_continuation = false
 	queue.clear()
 	_poses.clear()
+	_pose_elapsed = 0.0
 	_reset_mouth()
 	if not playing:
 		_release()
@@ -303,8 +306,15 @@ func _process(delta: float) -> void:
 		_playback = get_stream_playback() as AudioStreamGeneratorPlayback
 		_capacity = _playback.get_frames_available()
 	var buffered := _capacity - _playback.get_frames_available() if playing else 0
+	# A mixer burst can cross several consonants. Finish each window in order,
+	# excluding time already rendered on the old front or spent catching up.
+	var remaining := delta
 	while _poses.size() > ceili(buffered / float(WINDOW)):
+		var step := maxf(0, WINDOW_SECONDS - _pose_elapsed)
+		_voice.advance(_poses[0], step)
 		_poses.pop_front()
+		remaining = maxf(0, remaining - step)
+		_pose_elapsed = 0.0
 	while playing and _playback.can_push_buffer(WINDOW) and item.cursor < item.data.size():
 		var count := mini(WINDOW, (item.data.size() - item.cursor) >> 1)
 		if count < WINDOW and not item.final:
@@ -318,7 +328,9 @@ func _process(delta: float) -> void:
 			_sample_buf[i] = Vector2.ZERO
 		_poses.append(envelope(_sample_buf))
 		_playback.push_buffer(_sample_buf)
-	_voice.advance(_silence if _poses.is_empty() else _poses[0], delta)
+	if not _poses.is_empty():
+		_pose_elapsed += remaining
+	_voice.advance(_silence if _poses.is_empty() else _poses[0], remaining)
 	_mouth(actor, _voice)
 	item.hold -= delta
 	if item.final and item.cursor == item.data.size() and _poses.is_empty() and item.hold <= 0:
