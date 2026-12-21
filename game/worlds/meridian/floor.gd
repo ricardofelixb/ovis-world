@@ -25,7 +25,9 @@ const OPAQUE_PARTITIONS := [
 ]
 const GLASS_PARTITIONS := [
 	Rect2(-12.25, -6.5, 1, 10.5), Rect2(-3.75, -6.5, 1, 10.5), # glass returns
-	Rect2(-11.25, 3, 2.75, 1), Rect2(-6.5, 3, 2.75, 1), # studio entrance
+	# Overlap the returns so removing shoulder clearance leaves no corner gaps.
+	# The overlap is already blocked, so the walkable footprint is unchanged.
+	Rect2(-12.25, 3, 3.75, 1), Rect2(-6.5, 3, 3.75, 1), # studio entrance
 ]
 const PARTITIONS := OPAQUE_PARTITIONS + GLASS_PARTITIONS
 
@@ -63,6 +65,14 @@ func _init() -> void:
 			if not blocks.any(func(block: Rect2) -> bool: return block.has_point(corner)):
 				var a := j * stride + i
 				add_polygon(PackedInt32Array([a, a + 1, a + stride + 1, a + stride]))
+
+
+static func partition_bounds(partitions: Array) -> Array[AABB]:
+	var bounds: Array[AABB] = []
+	for wall: Rect2 in partitions:
+		var face := wall.grow(-0.38) # Exclude the navmesh shoulder margin.
+		bounds.append(AABB(Vector3(face.position.x, 0, face.position.y), Vector3(face.size.x, 3, face.size.y)))
+	return bounds
 
 
 static func surface(point: Vector3) -> String:

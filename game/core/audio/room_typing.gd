@@ -6,6 +6,7 @@ extends Node3D
 ## so speech sidechain and seated ducking apply automatically.
 
 const AudioDirector = preload("res://core/audio/audio_director.gd")
+const Occlusion = preload("occlusion.gd")
 const SessionState = preload("res://core/session.gd")
 
 const STEMS := "res://core/audio/stems/"
@@ -18,6 +19,8 @@ const MAX_AUDIBLE_DESKS := 2
 const MAX_DISTANCE := 13.5
 const MIN_ROOM_GAP := 0.055
 const BASE_DB := -10.5
+# Keys already roll off below the glass cutoff used for speech.
+const KEY_CUTOFF_HZ: Array[float] = [2800.0, 1600.0, 1100.0]
 
 class Typist extends RefCounted:
 	var key := ""
@@ -93,7 +96,7 @@ func _init() -> void:
 		player.max_distance = MAX_DISTANCE
 		player.max_db = -4.0
 		player.volume_db = BASE_DB
-		player.attenuation_filter_cutoff_hz = 2800.0
+		player.attenuation_filter_cutoff_hz = KEY_CUTOFF_HZ[Occlusion.Barrier.CLEAR]
 		player.attenuation_filter_db = -10.0
 		add_child(player)
 		_voices.append(player)
@@ -229,7 +232,7 @@ func advance(delta: float) -> void:
 		var pos: Vector3 = entry.pos
 		if entry.burst_end:
 			if _room_cooldown <= 0.0:
-				_play(typist, &"enter", pos, crowd_trim + focus_trim - 0.8)
+				_play(typist, &"enter", pos, listener, crowd_trim + focus_trim - 0.8)
 				_room_cooldown = MIN_ROOM_GAP
 			continue
 		typist.next_in -= delta
@@ -252,7 +255,7 @@ func advance(delta: float) -> void:
 			var fast_pair := typist.rng.randf() < 0.32
 			accent_db = -1.1 if fast_pair else typist.rng.randf_range(-1.4, 0.5)
 			typist.next_in = (typist.rng.randf_range(0.078, 0.122) if fast_pair else typist.rng.randf_range(0.115, 0.185)) * typist.speed_bias
-		_play(typist, kind, pos, crowd_trim + focus_trim + accent_db)
+		_play(typist, kind, pos, listener, crowd_trim + focus_trim + accent_db)
 		_room_cooldown = MIN_ROOM_GAP
 
 
@@ -275,7 +278,7 @@ static func _keyboard_position(desk: Node3D) -> Vector3:
 	return kb.global_position if kb else desk.global_position + Vector3.UP * 0.78
 
 
-func _play(typist: Typist, kind: StringName, pos: Vector3, trim_db: float) -> void:
+func _play(typist: Typist, kind: StringName, pos: Vector3, listener: Vector3, trim_db: float) -> void:
 	var bank_list: Array = _bank[kind]
 	var idx := 0
 	if kind == &"alpha" and bank_list.size() > 1:
@@ -291,7 +294,10 @@ func _play(typist: Typist, kind: StringName, pos: Vector3, trim_db: float) -> vo
 	var clip: AudioStreamWAV = bank_list[idx]
 	var pitch := typist.pitch_bias * typist.rng.randf_range(0.968, 1.032)
 	var vol_db := BASE_DB + typist.db_bias + trim_db + typist.rng.randf_range(-0.9, 0.9)
+	var barrier := Occlusion.between(listener, pos)
+	vol_db += Occlusion.GAIN_DB[barrier]
 	var voice := _next_voice()
+	voice.attenuation_filter_cutoff_hz = KEY_CUTOFF_HZ[barrier]
 	voice.global_position = pos
 	voice.stream = clip
 	voice.pitch_scale = pitch

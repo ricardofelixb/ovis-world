@@ -34,6 +34,7 @@ var _flips := 0
 var _voices := {}
 var _keys := preload("pane_foley.gd").new()
 var _room_typing: RoomTyping
+var _zones: Array[CollisionShape3D] = []
 
 
 # Godot releases stopped voices on a later mix, which may never run at shutdown.
@@ -105,6 +106,18 @@ func _zone(anchor: Node3D, size: Vector3, send: float) -> void:
 	box.size = size
 	volume.shape = box
 	area.add_child(volume)
+	_zones.append(volume)
+
+
+# Sample the same boxes without sending speech to the Ambience return.
+func zone_send_at(point: Vector3) -> float:
+	var send := 0.0
+	for volume in _zones:
+		var area := volume.get_parent() as Area3D
+		var size := (volume.shape as BoxShape3D).size
+		if area.reverb_bus_enabled and AABB(-size * 0.5, size).has_point(volume.to_local(point)):
+			send = maxf(send, area.reverb_bus_amount)
+	return send
 
 
 func mount(room: Node3D, weather: Weather, clock: TimeOfDay) -> void:

@@ -100,6 +100,78 @@ func test_silent_lead_in_releases_on_final_or_either_limit() -> void:
 	eye.free()
 
 
+func test_mouth_projects_along_actor_front_without_inheriting_scale() -> void:
+	var eye := Camera3D.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(eye)
+	var actor := Node3D.new()
+	eye.add_child(actor)
+	actor.scale = Vector3.ONE * 0.2
+	var speaker := Speaker.new()
+	eye.add_child(speaker)
+	speaker.mount()
+	speaker.roaming_source = weakref(actor)
+	speaker.sentence({"sentence_id":1, "text":"Test.", "final":false})
+	check(speaker.emission_angle_enabled and speaker.emission_angle_degrees == 75.0
+		and speaker.emission_angle_filter_attenuation_db == -3.5, "wide, gentle mouth cone")
+	for yaw: float in [0.0, PI / 2]:
+		actor.rotation.y = yaw
+		speaker._process(0.016)
+		check((-speaker.global_basis.z).is_equal_approx(actor.global_basis.z.normalized()),
+			"the emitter's -Z follows the model's +Z")
+	eye.free()
+
+
+func test_cast_turn_brings_a_side_listener_inside_the_cone() -> void:
+	var actor := Speaker.Cast.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(actor)
+	actor.set_reduced_motion(true)
+	var speaker := Speaker.new()
+	actor.add_child(speaker)
+	speaker.mount()
+	var listener := Vector3.BACK.rotated(Vector3.UP, deg_to_rad(85))
+	speaker._position_voice(actor)
+	check(rad_to_deg((-speaker.global_basis.z).angle_to(listener)) > speaker.emission_angle_degrees,
+		"the side listener starts outside the cone")
+	actor.set_attention(Speaker.Cast.SEAT_EYES + listener)
+	speaker._position_voice(actor)
+	check(actor.basis == Basis.IDENTITY and rad_to_deg((-speaker.global_basis.z).angle_to(listener)) < 62,
+		"a 24 degree head turn brings the listener inside without rotating the seat")
+	actor.free()
+
+
+func test_miniature_cone_follows_head_nods_at_desk_scale() -> void:
+	var helper := preload("res://core/presentation/desk_miniature.gd").new(&"bot", "helper")
+	(Engine.get_main_loop() as SceneTree).root.add_child(helper)
+	var speaker := Speaker.new()
+	helper.add_child(speaker)
+	var head := helper.get_node("Head") as Node3D
+	for attention: String in ["working", "done"]:
+		helper.pose({"attention":attention}, false, false, true)
+		speaker._position_voice(helper)
+		check((-speaker.global_basis.z).is_equal_approx(head.global_basis.z.normalized()),
+			"the cone follows the scaled helper's %s pose" % attention)
+	helper.free()
+
+
+func test_sheep_cone_follows_the_solved_head_not_the_seat() -> void:
+	var sheep := preload("res://characters/sheep/animated_sheep.tscn").instantiate() as Speaker.Sheep
+	(Engine.get_main_loop() as SceneTree).root.add_child(sheep)
+	var rig := sheep.gaze.face.get_parent() as Skeleton3D
+	var speaker := Speaker.new()
+	sheep.add_child(speaker)
+	sheep.input.state = &"idle"
+	sheep.input.user_distance = 2.0
+	for side: int in [-1, 1]:
+		sheep.input.user_position = Vector3(side, 0.55, 2)
+		for i in 40:
+			sheep.advance(0.01)
+			rig.advance(0.01)
+			rig.notification(Skeleton3D.NOTIFICATION_UPDATE_SKELETON)
+		speaker._position_voice(sheep)
+		check(-speaker.global_basis.z.x * side > 0.15, "the cone follows the sheep's sideways gaze")
+	sheep.free()
+
+
 func test_mouth_uses_only_the_samples_in_this_window() -> void:
 	var window := PackedVector2Array()
 	window.resize(480)

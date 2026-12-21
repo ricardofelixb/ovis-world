@@ -136,6 +136,41 @@ func test_spatial_routing_proximity_cap_focus_skip_and_silence_edges() -> void:
 	room.free()
 
 
+func test_typing_behind_the_library_wall_and_reuse_in_the_open() -> void:
+	var session := SessionState.new()
+	var room := preload("res://worlds/meridian/meridian.tscn").instantiate() as Node3D
+	(Engine.get_main_loop() as SceneTree).root.add_child(room)
+	room.add_child(session)
+	var binder := Binder.new()
+	room.add_child(binder)
+	binder.mount(session, room, "")
+	var typing := RoomTyping.new()
+	room.add_child(typing)
+	typing.bind(session, binder)
+	var eye := Camera3D.new()
+	room.add_child(eye)
+	eye.make_current()
+	session.link.state = SessionState.Link.State.READY
+	session.link.receive({"v":1, "type":"link.state", "state":"connected"})
+	session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":{}, "agents":{
+		"a":{"key":"a", "attention":"working", "species":"bot", "freshness":"live"}}})
+	var station := binder.stations[0]
+	station.cues._burst = 0.65
+	station.desk.global_position = Vector3(-21, 0, 0)
+	eye.global_position = Vector3(-16, 1.5, 0)
+	var quietest_clear := RoomTyping.BASE_DB - 3.5 # Typist bias, accent and stroke variation.
+	for voice in typing.voices():
+		typing.advance(1.0)
+		check(voice.attenuation_filter_cutoff_hz <= 1100 and voice.volume_db < quietest_clear,
+			"the wall softens and attenuates each stroke")
+	eye.global_position.x = -24
+	for voice in typing.voices():
+		typing.advance(1.0)
+		check(voice.attenuation_filter_cutoff_hz == 2800 and voice.volume_db >= quietest_clear,
+			"reused players lose the wall filter and trim")
+	room.free()
+
+
 func test_floor_change_stops_playing_voices_and_resets_typists() -> void:
 	var session := SessionState.new()
 	var room := preload("res://worlds/meridian/meridian.tscn").instantiate() as Node3D

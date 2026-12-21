@@ -27,6 +27,18 @@ room_size = 0.36
 dry = 0.0
 wet = 0.6
 
+[sub_resource type="AudioEffectLowPassFilter" id="VoiceAir"]
+cutoff_hz = 20500.0
+
+[sub_resource type="AudioEffectReverb" id="VoiceRoom"]
+predelay_msec = 20.0
+predelay_feedback = 0.1
+room_size = 0.31
+damping = 0.65
+spread = 0.85
+dry = 1.0
+wet = 0.04
+
 [resource]
 bus/0/effect/0/effect = SubResource("Peak")
 bus/0/effect/0/enabled = true
@@ -55,3 +67,7 @@ bus/6/send = &"Master"
 ; Independent fade before the Voice fader, ducking sidechain and capture.
 bus/7/name = &"Reply"
 bus/7/send = &"Voice"
+bus/7/effect/0/effect = SubResource("VoiceAir")
+bus/7/effect/0/enabled = true
+bus/7/effect/1/effect = SubResource("VoiceRoom")
+bus/7/effect/1/enabled = true

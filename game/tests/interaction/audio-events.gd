@@ -22,6 +22,7 @@ func _run() -> void:
 	assert(events == ["lift_chime"])
 	assert("[Lift chime]" in controls.feedback._caption.text)
 	_check_playback()
+	_check_reply_zones()
 	events.clear()
 	update("a", {"changedAt":1})
 	assert(events.is_empty(), "idle, snapshots and ages must be silent")
@@ -164,11 +165,14 @@ func _finish_reply(id: int) -> AudioStreamPlayback:
 	await physics_frame
 	await physics_frame
 	var playback := speaker.get_stream_playback()
+	var reply := AudioServer.get_bus_index(&"Reply")
+	assert(AudioServer.get_bus_volume_linear(reply) == 1.0, "each sentence reopens Reply")
 	frame.final = true
 	speaker.sentence(frame)
 	while not speaker.queue.is_empty():
 		await process_frame
 	assert(not speaker.has_stream_playback(), "reply must finish naturally")
+	assert(is_zero_approx(AudioServer.get_bus_volume_linear(reply)), "no room tail after a reply")
 	return playback
 
 
@@ -202,6 +206,26 @@ func _check_world_switch() -> void:
 	session.focused_agent_key = ""
 	loader.switch_to(&"meridian")
 	room = loader.world
+
+
+func _check_reply_zones() -> void:
+	var speaker := controls.gaze_voice.speaker
+	var reverb := AudioServer.get_bus_effect(AudioServer.get_bus_index(&"Reply"), 1) as AudioEffectReverb
+	var eye := controls.walk.eye
+	var start_pose := eye.global_transform
+	speaker.sentence({"sentence_id":1, "text":"Test.", "final":false})
+	var wet: Array[float] = []
+	for zone: String in ["sound_zone_board", "sound_zone_lobby"]:
+		var anchor := room.get_node(zone) as Node3D
+		speaker.roaming_source = weakref(anchor)
+		eye.global_position = anchor.global_position + Vector3.BACK * 5.0
+		speaker._process(1.0)
+		wet.append(reverb.wet)
+	speaker.interrupt()
+	speaker.roaming_source = null
+	eye.global_transform = start_pose
+	assert(wet[1] > wet[0], "equal-distance speech reflects more in the lobby than at the board")
+	assert((speaker.area_mask & controls.audio.SOUND_LAYER) == 0, "never send replies through Ambience")
 
 
 func _check_playback() -> void:

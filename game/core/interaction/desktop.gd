@@ -113,6 +113,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 		var weather: AudioDirector.Weather = sky.get("weather")
 		var clock: AudioDirector.TimeOfDay = sky.get("clock")
 		audio.mount(room, weather, clock)
+		gaze_voice.speaker.zone_send = audio.zone_send_at
 		audio.desk_for_agent = binder.desk_for_agent
 		audio.bind_events(_session, _board, feedback.caption, updates, notice.finish_announced)
 		audio.bind_room_typing(binder)
@@ -173,9 +174,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	_lift_panel = _target("Choose floor", panel.global_position, Vector3(.44, .77, .16), panel.to_global(Vector3.BACK * 1.2) * Vector3(1, 0, 1))
 	_lift_panel.tabbable = false
 	_lift_panel.highlight(panel)
-	for wall: Rect2 in walk.Floor.OPAQUE_PARTITIONS:
-		var face := wall.grow(-.38) # exclude the navmesh shoulder margin
-		pointer.walls.append(AABB(Vector3(face.position.x, 0, face.position.y), Vector3(face.size.x, 3, face.size.y)))
+	pointer.walls.append_array(walk.Floor.partition_bounds(walk.Floor.OPAQUE_PARTITIONS))
 	_rows = _target("Browse agents", _board.global_position, Vector3(2.3, 1.3, 0.1), Vector3(0, 0, -1.55))
 	_rows.tabbable = false
 	_board.accepts_input = _board_input

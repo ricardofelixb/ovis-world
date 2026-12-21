@@ -2,6 +2,7 @@ extends AudioStreamPlayer3D
 
 signal source_lost
 
+const Occlusion = preload("res://core/audio/occlusion.gd")
 const Sheep = preload("res://characters/sheep/sheep_brain.gd")
 const Cast = preload("res://characters/cast/cast.gd")
 const WINDOW := 480 # 20 ms, mono s16 at 24 kHz
@@ -35,6 +36,7 @@ static var _retiring: Array[WeakRef] = []
 
 var queue: Array[Sentence] = []
 var roaming_source: WeakRef
+var zone_send: Callable
 var _continuation := false
 var _lead_in: Sentence
 var _trimmed := 0
@@ -43,6 +45,9 @@ var _playback: AudioStreamGeneratorPlayback
 var _capacity := 0
 var _poses: Array[Vector2] = []
 var _fade: Tween
+var _filter: AudioEffectLowPassFilter
+var _room: AudioEffectReverb
+var _acoustics_active := false
 var _cached_actor_id := 0
 var _cached_jaw_bone := -1
 var _cached_shapes := PackedInt32Array()
@@ -53,11 +58,17 @@ static var _bitrev := PackedInt32Array()
 
 func mount() -> void:
 	bus = &"Reply"
+	var reply := AudioServer.get_bus_index(bus)
+	_filter = AudioServer.get_bus_effect(reply, 0) as AudioEffectLowPassFilter
+	_room = AudioServer.get_bus_effect(reply, 1) as AudioEffectReverb
 	unit_size = 1.5
 	max_db = 0
 	# Keep Godot's stereo panning, but bound distance loss in _process.
 	attenuation_model = ATTENUATION_DISABLED
 	attenuation_filter_db = 0.0
+	emission_angle_enabled = true
+	emission_angle_degrees = 75.0
+	emission_angle_filter_attenuation_db = -3.5
 	var generator := AudioStreamGenerator.new()
 	generator.mix_rate = 24000
 	# The mixer can consume 4096 output frames (~93 ms) in one burst.
@@ -127,7 +138,9 @@ func interrupt() -> void:
 	var actor: Node3D = roaming_source.get_ref() if roaming_source else null
 	if actor and actor.is_inside_tree() and not actor.is_queued_for_deletion():
 		_mouth(actor, Vector2.ZERO)
-	if playing and not (_fade and _fade.is_running()):
+	if not playing:
+		_release()
+	elif not (_fade and _fade.is_running()):
 		_fade = create_tween()
 		# Fade at the bus. Player.stop() alone mixes another 512-frame ramp
 		# after the deadline, even when called between output bursts.
@@ -150,22 +163,32 @@ static func retiring_playbacks() -> Array[WeakRef]:
 
 func _release() -> void:
 	if _playback:
+		# The stereo reverb keeps mixing after stop(). Keep its tail out of
+		# Voice until the next sentence starts, including during previews.
+		_gain(0.0)
 		_prune_retiring()
 		if _retiring.size() == MAX_RETIRING:
 			_retiring.pop_front()
 		_retiring.append(weakref(_playback))
 	stop()
 	_playback = null
+	if _acoustics_active:
+		_acoustics_active = false
+		volume_db = 0.0
+		_filter.cutoff_hz = 20500.0
+		_room.wet = 0.04
 
 
 func _exit_tree() -> void:
-	if _playback:
-		_release()
+	_release()
 
 
 func _position_voice(actor: Node3D) -> void:
+	var head: Node3D
+	var mouth := actor.global_position
 	if actor is Sheep:
 		var sheep := actor as Sheep
+		head = sheep.gaze.posed_head
 		var face := sheep.gaze.face
 		var rig := face.get_parent() as Skeleton3D
 		if actor.get_instance_id() != _cached_actor_id:
@@ -175,13 +198,15 @@ func _position_voice(actor: Node3D) -> void:
 			for i in SHAPES.size():
 				_cached_shapes[i] = face.find_blend_shape_by_name(SHAPES[i])
 		if _cached_jaw_bone >= 0:
-			global_position = rig.to_global(rig.get_bone_global_pose(_cached_jaw_bone).origin)
-			return
-	if actor is Cast:
-		global_position = (actor as Cast).mouth_position()
+			mouth = rig.to_global(rig.get_bone_global_pose(_cached_jaw_bone).origin)
 	else:
-		# The miniature's origin is its head, not the lead's seat.
-		global_position = actor.global_position
+		# Both Cast and miniatures pose Head independently of the seat.
+		head = actor.get_node_or_null(^"Head") as Node3D
+		if actor is Cast:
+			mouth = (actor as Cast).mouth_position()
+	# Mascots face local +Z, but Godot emits along -Z.
+	var facing := head.global_basis if head else actor.global_basis
+	global_transform = Transform3D(facing.orthonormalized() * Basis(Vector3.UP, PI), mouth)
 
 
 func _mouth(actor: Node3D, pose: Vector2) -> void:
@@ -196,6 +221,27 @@ func _mouth(actor: Node3D, pose: Vector2) -> void:
 		(actor as Cast).set_speaking(pose.x)
 
 
+func _acoustics(eye: Camera3D, delta: float) -> void:
+	var offset := global_position - eye.global_position
+	var far := smoothstep(unit_size, 12.0, offset.length())
+	var barrier := Occlusion.between(eye.global_position, global_position)
+	# Start in the right room, then ease changes as either endpoint moves.
+	var blend := 1.0 - exp(-delta / 0.055) if _acoustics_active else 1.0
+	_acoustics_active = true
+	volume_db = lerpf(volume_db, -6.0 * far + Occlusion.GAIN_DB[barrier], blend)
+	# Horizontal azimuth only: looking down shouldn't put a voice behind us.
+	var forward := -eye.global_basis.z
+	var azimuth := Vector2(forward.x, forward.z).normalized().dot(Vector2(offset.x, offset.z).normalized())
+	var rear := smoothstep(0.0, 1.0, -azimuth)
+	var cutoff := lerpf(lerpf(20500.0, 5500.0, far), 4100.0, rear)
+	_filter.cutoff_hz = lerpf(_filter.cutoff_hz, minf(cutoff, Occlusion.CUTOFF_HZ[barrier]), blend)
+	var wet := lerpf(0.04, 0.20, far)
+	if zone_send.is_valid():
+		var send: float = zone_send.call(global_position)
+		wet *= 1.0 + 0.5 * send
+	_room.wet = lerpf(_room.wet, wet, blend)
+
+
 func _process(delta: float) -> void:
 	if queue.is_empty() or (_fade and _fade.is_running()):
 		return
@@ -205,8 +251,7 @@ func _process(delta: float) -> void:
 		source_lost.emit()
 		return
 	_position_voice(actor)
-	var distance := global_position.distance_to(eye.global_position)
-	volume_db = -6.0 * smoothstep(unit_size, 12.0, distance)
+	_acoustics(eye, delta)
 	var item := queue[0]
 	if item == _lead_in and not item.data.is_empty():
 		# A slow stream should not have to deliver the entire trim budget.
