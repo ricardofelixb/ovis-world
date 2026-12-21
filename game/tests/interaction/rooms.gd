@@ -91,7 +91,7 @@ func _interrupt_gaze_visits(card: Card, binder: Desktop.Binder) -> void:
 		controls.advance(.1)
 		match reason:
 			"escape":
-				_cursor(true, "E · Studio lead00")
+				_cursor(true)
 				_press(KEY_ESCAPE, JOY_BUTTON_B)
 			"settings":
 				_click(Vector2.ZERO, MOUSE_BUTTON_MIDDLE)

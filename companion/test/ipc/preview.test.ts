@@ -196,19 +196,56 @@ test("live terminal repaints and metadata ticks do not drop native transcript pr
 });
 
 test("prose keeps coding replies, inline markdown links, Done openings, and >8 KB answers while filtering secrets and raw paths", async () => {
-  const longBody = `Done. Fixed [preview.ts](file:///private/repo/preview.ts) for @ovis/sdk (3/4 checks, timeout=5000) and reduced latency.\n\n${"Detail line.\n".repeat(900)}`;
+  const opening = "Done. Fixed [preview.ts](file:///private/repo/preview.ts) for @ovis/sdk (3/4 checks, timeout=5000) and reduced latency.";
+  const longBody = `${opening}\n\n${"Detail line.\n".repeat(900)}`;
   const f = await fixture(() => ({
     source: "codex-transcript",
     turns: [prompt, assistant({ kind: "text", phase: "final_answer", text: longBody })],
   }));
   try {
     await f.ask("a");
+    const expected = (`Done. Fixed preview.ts for @ovis/sdk (3/4 checks, timeout=5000) and reduced latency. ${"Detail line. ".repeat(30)}`).slice(0, 317).trimEnd() + "…";
     expect(f.frames).toEqual([{
       type: "desk.preview", id: "a", agent_key: "conv:local:a",
-      text: "Done. Fixed preview.ts for @ovis/sdk (3/4 checks, timeout=5000) and reduced latency.",
+      text: expected,
       command: "",
     }]);
     expect(JSON.stringify(f.frames)).not.toContain("private");
+  } finally { await f.close(); }
+});
+
+test.each([
+  [
+    "First short paragraph.\n\nSecond paragraph explains why.\n\nThird paragraph asks a question?",
+    "First short paragraph. Second paragraph explains why. Third paragraph asks a question?",
+  ],
+  [
+    "Merged the screen update.\n\nhttps://example.org/private/pull/220\n\nNext update is running.",
+    "Merged the screen update. Next update is running.",
+  ],
+  [
+    "First paragraph.\n\n```ts\nconst secret = 1\n```\n\nThird paragraph after code.",
+    "First paragraph.",
+  ],
+  [
+    "First paragraph.\n\nDetails at /private/path\n\nThird paragraph after path.",
+    "First paragraph.",
+  ],
+  [
+    `Short opening.\n\n${"safe words ".repeat(40)}password: secret\n\nThird paragraph.`,
+    "Short opening.",
+  ],
+  [
+    `Short opening.\n\n${"a".repeat(70000)}\n\nThird paragraph.`,
+    "Short opening.",
+  ],
+])("prose joins consecutive safe paragraphs up to 320 chars and stops before unsafe blocks %#", async (input, expected) => {
+  const f = await fixture(() => page(text(input)));
+  try {
+    await f.ask("a");
+    expect(f.frames).toMatchObject([{ text: expected }]);
+    expect(JSON.stringify(f.frames)).not.toContain("private");
+    expect(JSON.stringify(f.frames)).not.toContain("secret");
   } finally { await f.close(); }
 });
 

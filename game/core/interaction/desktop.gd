@@ -44,6 +44,7 @@ var _seat: Camera3D
 var _arrival: Node3D
 var _goal: Target
 var _aim: Target
+var _tab_prompt := false
 var _gaze_target: Target
 var _gaze_dwell := 0.0
 var _jump_key := ""
@@ -210,6 +211,7 @@ func _pause_for_menu() -> void:
 	else:
 		_goal = null
 		_aim = null
+		_tab_prompt = false
 		walk.stop()
 
 
@@ -268,12 +270,14 @@ func _overview_desk(number: int) -> void:
 
 
 func _fade_to(target: Target) -> void:
+	var keep_prompt := _tab_prompt and _aim == target
 	lift.cancel_restore()
 	_cancel()
 	walk.stop()
 	pointer.select(target)
 	_goal = target
 	_aim = target
+	_tab_prompt = keep_prompt
 	_fade.start(_session.reduced_motion)
 
 
@@ -352,6 +356,7 @@ func _refresh() -> void:
 	if pointer.current and not pointer.targets.has(pointer.current):
 		pointer.select(null)
 		_aim = null
+		_tab_prompt = false
 	notice.refresh_floor()
 
 
@@ -507,6 +512,7 @@ func advance(delta: float) -> void:
 func _look(amount: Vector2) -> void:
 	_playing = true
 	_aim = null
+	_tab_prompt = false
 	if not pointer.active:
 		pointer.select(null)
 	walk.look(amount)
@@ -523,6 +529,7 @@ func _cancel() -> void:
 	_jump_stamp = []
 	_playing = true
 	_aim = null
+	_tab_prompt = false
 	_goal = null
 	pointer.focus(null)
 	if walk.seated:
@@ -664,6 +671,7 @@ func _arrived() -> void:
 	_goal = null
 	if target.desk and target.key.is_empty():
 		_aim = null
+		_tab_prompt = false
 		pointer.select(null)
 		hire.open(target.identity)
 		return
@@ -673,6 +681,7 @@ func _arrived() -> void:
 		return
 	pointer.select(target)
 	_aim = _rows if target == _rows else null
+	_tab_prompt = false
 	if target == _panel:
 		_card.show()
 		return
@@ -783,7 +792,7 @@ func _sync_cursor(dwell := 0.0) -> void:
 	else:
 		_gaze_dwell = 0.0
 	_gaze_target = gaze
-	var shown := target and (target == _aim or (not target.tabbable and _gaze_dwell >= GAZE_DWELL_SECONDS))
+	var shown := target and ((target == _aim and _tab_prompt) or (not target.tabbable and _gaze_dwell >= GAZE_DWELL_SECONDS))
 	feedback.aim(roam, target.action if shown else "")
 	indicator.refresh(roam and not _fade.visible and not picker.visible)
 
@@ -926,6 +935,7 @@ func _handle(event: InputEvent) -> bool:
 		var reverse := event.is_action_pressed("previous_target") or (event is InputEventKey and (event as InputEventKey).shift_pressed)
 		pointer.cycle(-1 if reverse else 1, walk.eye)
 		_aim = pointer.current
+		_tab_prompt = _aim != null
 		return true
 	var activate := event.is_action_pressed("activate")
 	var interact := event.is_action_pressed("interact")
