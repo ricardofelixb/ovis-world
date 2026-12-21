@@ -783,7 +783,7 @@ func _sync_cursor(dwell := 0.0) -> void:
 	else:
 		_gaze_dwell = 0.0
 	_gaze_target = gaze
-	var shown := target and (target == _aim or _gaze_dwell >= GAZE_DWELL_SECONDS)
+	var shown := target and (target == _aim or (not target.tabbable and _gaze_dwell >= GAZE_DWELL_SECONDS))
 	feedback.aim(roam, target.action if shown else "")
 	indicator.refresh(roam and not _fade.visible and not picker.visible)
 
