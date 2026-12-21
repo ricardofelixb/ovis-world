@@ -143,17 +143,29 @@ static func pose_jaw(jaw: Node3D, species: StringName, opening: float, width: fl
 		jaw.rotation.x = opening * (.62 - .12 * width)
 		jaw.scale.x = 1 + .09 * width
 	else:
-		var height := .08 + opening * (1.02 - .28 * width)
+		# The meter closes to dots. Lips close to the thickness of the smile.
+		var closed := .08 if species == &"bot" else .18
+		var height := closed + opening * (1.1 - closed - .28 * width)
 		jaw.scale = Vector3(1.1 - .12 * opening + .4 * width, height, 1)
 
-# Taper the smile into the opening. Some expressions already hold the jaw open.
-static func blend_smile(jaw: Node3D, smile: Node3D, opening: float, rest_jaw := Vector3.ZERO) -> void:
+# The smile is the resting mouth. Speech swaps it for a jaw curled to match, which
+# uncurls as it opens. Some expressions already hold the jaw open.
+static func blend_smile(jaw: MeshInstance3D, smile: Node3D, opening: float, rest_jaw := Vector3.ZERO) -> void:
 	var blend := smoothstep(0, .25, opening)
-	smile.scale.x = 1 - .95 * blend
-	smile.visible = blend < 1 and rest_jaw == Vector3.ZERO
-	jaw.visible = opening > 0 or rest_jaw != Vector3.ZERO
-	if rest_jaw != Vector3.ZERO:
+	var asking := rest_jaw != Vector3.ZERO
+	var lips := jaw.get_blend_shape_count() > 0
+	jaw.visible = opening > 0 or asking
+	if lips:
+		smile.visible = not jaw.visible
+	else:
+		smile.scale.x = 1 - .95 * blend
+		smile.visible = blend < 1 and not asking
+	if asking:
 		jaw.scale = rest_jaw.lerp(jaw.scale, blend)
+	if lips:
+		var curl := 0.0 if asking else 1.0 - smoothstep(0, .4, opening)
+		jaw.scale.x *= 1 + .25 * curl
+		jaw.set_blend_shape_value(0, curl / jaw.scale.y)
 
 func _articulate() -> void:
 	# Leave enough pitch for the reading scan to stay on the monitor.
