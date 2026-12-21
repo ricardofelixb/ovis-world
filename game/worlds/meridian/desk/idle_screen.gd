@@ -13,19 +13,21 @@ const MUTED := Color("7d91a0")
 const AMBER := Color("ffad51")
 const GOLD := Color("ffcb75")
 const MINT := Color("98e5ce")
-const MAX_TEXT_CHARS := 160
-## Scaled for walking-distance legibility on the 1920x1080 desk canvas.
-const MAIN_SIZE := 108
-const ALERT_SIZE := 80
-const COMMAND_SIZE := 86
-const MARGIN := 96.0
+const MAX_TEXT_CHARS := 320
+const MAX_SNIPPET_CHARS := 160
+## Seven lines and both bands leave 74 units above and below on the 1920x1080 canvas.
+const MAIN_SIZE := 84
+const ALERT_SIZE := 64
+const COMMAND_SIZE := 68
+const MARGIN := 72.0
 const TEXT_WIDTH := 1920.0 - 2 * MARGIN
-const LINE_STEP := 130.0
-const BAND := 124.0
-const ALERT_BASELINE := 86.0
-const MAIN_BASELINE := 112.0
-const COMMAND_BASELINE := 96.0
-const MAX_LINES := 5
+const LINE_STEP := 104.0
+const BAND := 102.0
+const ALERT_BASELINE := 68.0
+const MAIN_BASELINE := 76.0
+const COMMAND_BASELINE := 78.0
+const MAX_LINES := 7
+const BODY_HEIGHT := MAX_LINES * LINE_STEP
 
 static var _ansi := RegEx.create_from_string(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 static var _ws := RegEx.create_from_string(r"[\s\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+")
@@ -44,7 +46,7 @@ var _fallback := "Vacant"
 var _offline := true
 var _update := ""
 var _action := ""
-var _muted := true
+var _ink := MUTED
 
 
 func show_agent(agent: Dictionary, stale: bool) -> void:
@@ -101,25 +103,25 @@ static func text_font() -> Font:
 
 func _apply(notice: String) -> void:
 	var next := _update if not _update.is_empty() else _fallback
-	var muted := _offline or _update.is_empty()
-	if notice == alert and next == text and _action == command and muted == _muted:
+	var ink := MUTED if _offline else INK_SOFT if _update.is_empty() else INK
+	if notice == alert and next == text and _action == command and ink == _ink:
 		return
 	alert = notice
-	text = next
 	command = _action
-	_muted = muted
-	var room := 1080.0 - 2 * 64.0 - (BAND if alert else 0.0) - (BAND if command else 0.0)
-	lines = _wrap_lines(text_font(), text, TEXT_WIDTH, MAIN_SIZE, clampi(floori(room / LINE_STEP), 1, MAX_LINES))
+	_ink = ink
+	if next != text:
+		text = next
+		lines = _wrap_lines(text_font(), text, TEXT_WIDTH, MAIN_SIZE, MAX_LINES)
 	_repaint()
 
 
-static func _clean_text(value: Variant) -> String:
+static func _clean_text(value: Variant, max_chars := MAX_TEXT_CHARS) -> String:
 	if not value is String:
 		return ""
 	var result := _ansi.sub(str(value), "", true)
 	result = _ws.sub(result, " ", true).strip_edges()
-	if result.length() > MAX_TEXT_CHARS:
-		result = result.left(MAX_TEXT_CHARS).strip_edges()
+	if result.length() > max_chars:
+		result = result.left(max_chars).strip_edges()
 	return result
 
 
@@ -127,7 +129,7 @@ static func _current_step(value: Variant) -> String:
 	if not value is Dictionary:
 		return ""
 	var plan: Dictionary = value
-	return _clean_text(plan.get("current", ""))
+	return _clean_text(plan.get("current", ""), MAX_SNIPPET_CHARS)
 
 
 static func _mono_font() -> Font:
@@ -211,20 +213,24 @@ static func _wrap_lines(font: Font, value: String, width: float, size: int, max_
 	return result
 
 
+func body_top() -> float:
+	# Reserve the entire reply area even when either live band is empty.
+	var height := lines.size() * LINE_STEP if _offline else BODY_HEIGHT
+	return (1080.0 - height) / 2.0
+
+
 func _draw() -> void:
 	draw_rect(Rect2(0, 0, 1920, 1080), PAPER)
 	var sans := text_font()
-	var height := (BAND if alert else 0.0) + lines.size() * LINE_STEP + (BAND if command else 0.0)
-	var y := (1080.0 - height) / 2.0
+	var top := body_top()
 	if alert:
-		draw_string(sans, Vector2(MARGIN, y + ALERT_BASELINE), alert, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, ALERT_SIZE,
+		draw_string(sans, Vector2(MARGIN, top - BAND + ALERT_BASELINE), alert, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, ALERT_SIZE,
 			GOLD if alert == "Finished" else AMBER)
-		y += BAND
-	var ink := MUTED if _offline else INK_SOFT if _muted else INK
+	var y := top + MAIN_BASELINE
 	for line in lines:
-		draw_string(sans, Vector2(MARGIN, y + MAIN_BASELINE), line, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, MAIN_SIZE, ink)
+		draw_string(sans, Vector2(MARGIN, y), line, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, MAIN_SIZE, _ink)
 		y += LINE_STEP
 	if command:
 		var label := command if _tool.search(command) else "$ " + command
-		draw_string(_mono_font(), Vector2(MARGIN, y + COMMAND_BASELINE), label, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH,
-			COMMAND_SIZE, MINT)
+		draw_string(_mono_font(), Vector2(MARGIN, top + BODY_HEIGHT + COMMAND_BASELINE), label,
+			HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, COMMAND_SIZE, MINT)

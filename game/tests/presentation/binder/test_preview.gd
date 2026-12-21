@@ -122,7 +122,8 @@ func test_delayed_off_floor_finish_dispatches_immediately_and_gets_a_full_hold()
 	check(urgent.size() == 1 and str(urgent[0].agent_key) == key, "active finish dispatches immediately without waiting for batch window")
 	# Post-finish metadata and repaint revision ticks must not cancel the in-flight finish read or wipe the visible reply.
 	_patch(peer, key, {"previewRevision":9, "contextPercent":47, "backgroundTasks":0, "plan":{"done":3, "total":3, "current":"Done"}})
-	var answer := "The layout now fits on smaller screens. The tests cover the expanded card, the compact badge and the jump shortcut, including when a reply arrives late."
+	var answer := "The layout now fits on smaller screens. The tests cover the expanded card, the compact badge and the jump shortcut, including when a reply arrives late. ".repeat(2) + "Checks passed."
+	check(answer.length() == 320, "exercise the full preview limit")
 	_reply(peer, urgent[0], "\u001b[32m" + answer, "git diff", "a", true)
 	var reply := card.get_node_or_null("Reply") as Label
 	check(card.visible and reply and reply.visible and reply.text == answer, "first presentation includes the cleaned answer after metadata ticks")
@@ -158,6 +159,9 @@ func test_delayed_off_floor_finish_dispatches_immediately_and_gets_a_full_hold()
 		check(str(request.agent_key) != key, "the toast and metadata ticks did not queue another read for the finished lead")
 		_reply(peer, request, "Late", "", "", true)
 	check(not card.visible and badge.visible and peer.frames.is_empty(), "late previews never replay or mark seen")
+	binder.travel(binder.seating.location(key).x)
+	var screen := binder.stations[binder.seating.location(key).y - 1].screen
+	check(screen.text == answer, "the three-line toast leaves the full reply on the desk")
 	room.free()
 
 
