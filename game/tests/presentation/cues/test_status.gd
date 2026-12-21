@@ -99,6 +99,84 @@ func test_finished_desk_keeps_steady_mint_glow_and_raised_flag_until_seen() -> v
 	desk.free()
 
 
+func _step_fade(pendant: Pendant, seconds := 0.56) -> Tween:
+	var fade: Tween = pendant.get("_fade")
+	if fade:
+		fade.custom_step(seconds)
+	return fade
+
+
+func test_pendant_crossfades_from_the_displayed_tone_and_power() -> void:
+	var desk := preload("res://worlds/meridian/desk/hero_desk.tscn").instantiate() as Node3D
+	(Engine.get_main_loop() as SceneTree).root.add_child(desk)
+	var pendant := Pendant.new()
+	pendant.shadow_enabled = true
+	pendant.light_cull_mask = 1
+	pendant.light_bake_mode = Light3D.BAKE_STATIC
+	desk.add_child(pendant)
+	var halo := pendant.get_child(0, true) as MeshInstance3D
+	var glow := halo.get_active_material(0) as StandardMaterial3D
+	var fill := pendant.get_child(1, true) as SpotLight3D
+	var idle := pendant.light_color
+	var base := pendant.light_energy
+	var cues := preload("res://core/presentation/desk_cues.gd").new()
+	cues.mount(desk, pendant)
+	var working := {"key":"a", "attention":"working"}
+	var done := {"key":"a", "attention":"done"}
+	cues.apply(working, false, false)
+	var warm := Color("ffdeb9")
+	var mint := Color("89e6c4")
+	check(pendant.light_color == warm, "Initial mount lights the current occupant immediately")
+	var steady := pendant.light_energy
+	var emission := glow.emission_energy_multiplier
+	cues.apply(done, false, false)
+	check(pendant.light_color == mint and glow.emission == mint and is_equal_approx(pendant.light_energy, base * 1.4),
+		"Finish pops straight to bright mint")
+	cues._pendant_pulse.custom_step(0.3)
+	var accent := pendant.light_energy
+	check(accent > steady and accent < base * 1.4, "Mint settles independently of the tone fade")
+	cues.apply(working, false, false)
+	check(pendant.tone == warm and pendant.light_color == mint and pendant.light_energy == accent,
+		"Leaving mint targets warm without snapping out of the accent")
+	var fade := _step_fade(pendant, 0.275)
+	cues.apply(working.duplicate(), false, false)
+	var mid := mint.lerp(warm, 0.5)
+	check(fade and fade.is_valid() and pendant.light_color.is_equal_approx(mid) and glow.emission.is_equal_approx(mid),
+		"A repeated mirror update leaves both colors halfway to warm")
+	var power := pendant.light_energy
+	check(is_equal_approx(power, (accent + steady) / 2) and glow.emission_energy_multiplier > emission,
+		"The pool and diffuser dim with the color")
+	cues.apply({"key":"a", "attention":"idle"}, false, false)
+	check(fade and not fade.is_valid() and pendant.light_color.is_equal_approx(mid) and is_equal_approx(pendant.light_energy, power),
+		"Interrupting the fade releases from the displayed state")
+	_step_fade(pendant, 0.275)
+	check(halo.visible and pendant.light_bake_mode == Light3D.BAKE_DYNAMIC
+		and pendant.light_color.is_equal_approx(mid.lerp(idle, 0.5)) and glow.emission.is_equal_approx(mid.lerp(Color.BLACK, 0.5))
+		and is_equal_approx(pendant.light_energy, (power + base) / 2), "Release dims the halo while the pool returns to house light")
+	pendant.house = 0.0
+	check(is_equal_approx(pendant.light_energy, power * Pendant.DAY / 2) and fill.visible and pendant.visible
+		and fill.light_color == pendant.light_color and fill.light_energy == pendant.light_energy,
+		"Daylight rescales the remaining cue and its mascot fill mid-fade")
+	_step_fade(pendant, 0.28)
+	check(not halo.visible and pendant.light_bake_mode == Light3D.BAKE_STATIC and pendant.light_color == idle
+		and not pendant.visible and not fill.visible and fill.light_energy == 0 and glow.emission_energy_multiplier == 0,
+		"Release restores the bake and hides both lights in daylight")
+	cues.apply(working, false, false)
+	_step_fade(pendant, 0.275)
+	check(pendant.visible and halo.visible and is_equal_approx(pendant.light_energy, steady * Pendant.DAY / 2),
+		"Claiming an idle desk fades up from daylight")
+	cues.apply(working, false, true)
+	check(pendant.light_color == warm and is_equal_approx(pendant.light_energy, steady * Pendant.DAY),
+		"Enabling reduced motion finishes an in-flight fade immediately")
+	cues.apply({"key":"a", "attention":"waiting"}, false, false)
+	_step_fade(pendant, 0.275)
+	var amber := Color("ff9c37")
+	check(pendant.light_color.is_equal_approx(warm.lerp(amber, 0.5)), "Waiting fades toward amber")
+	cues.apply({"key":"b", "attention":"waiting"}, false, false)
+	check(pendant.light_color == amber and glow.emission == amber, "A new floor occupant snaps even with the same target")
+	desk.free()
+
+
 func test_overhead_pendant_reads_desk_status_day_and_night() -> void:
 	var root := (Engine.get_main_loop() as SceneTree).root
 	var room := preload("res://worlds/meridian/meridian.tscn").instantiate() as Node3D
@@ -125,6 +203,7 @@ func test_overhead_pendant_reads_desk_status_day_and_night() -> void:
 	check(pendant.visible and pendant.light_color == Color("ffdeb9") and pendant.light_energy > night, "atmosphere keeps a working pendant at night")
 	var working := pendant.light_energy
 	cues.apply(agent.merged({"attention":"idle"}, true), false, false)
+	_step_fade(pendant)
 	check(pendant.light_color == idle and is_equal_approx(pendant.light_energy, night), "idle desk matches the empty house pool")
 	agent = {"key":"a", "attention":"done", "freshness":"live"}
 	cues.apply(agent, false, false)
@@ -135,11 +214,13 @@ func test_overhead_pendant_reads_desk_status_day_and_night() -> void:
 	sky.capture(13.0, &"clear", true)
 	check(pendant.visible and pendant.light_color == Color("89e6c4"), "unseen finish stays mint in daylight")
 	cues.apply(agent.merged({"finishSeen":true}, true), false, false)
+	_step_fade(pendant)
 	check(not pendant.visible and pendant.light_color == idle, "seeing the finish releases the pendant")
 	cues.apply(agent.merged({"helper":true}, true), false, false)
 	check(not pendant.visible and pendant.light_color == idle, "helpers never claim the finish cue")
 	var waiting := {"key":"a", "attention":"waiting", "freshness":"live", "needsYou":false, "pendingPrompt":false}
 	cues.apply(waiting, false, false)
+	_step_fade(pendant)
 	var waiting_pulse := cues._pendant_pulse
 	var waiting_peak := pendant.light_energy
 	check(pendant.visible and pendant.light_color == Color("ff9c37") and waiting_peak > 0.0, "live waiting desk stays amber in daylight without a prompt")
@@ -152,6 +233,7 @@ func test_overhead_pendant_reads_desk_status_day_and_night() -> void:
 	check(not pendant.visible and pendant.light_color == idle, "a stale waiting desk releases the pendant")
 	agent = {"key":"a", "attention":"blocked", "freshness":"live", "needsYou":true}
 	cues.apply(agent, false, false)
+	_step_fade(pendant)
 	var pulse := cues._pendant_pulse
 	var peak := pendant.light_energy
 	check(pendant.visible and pendant.light_color == Color("ff9c37") and pulse.custom_step(1.7) and pendant.light_energy < peak, "needs you breathes amber in daylight")
@@ -161,7 +243,9 @@ func test_overhead_pendant_reads_desk_status_day_and_night() -> void:
 	check(pendant.visible and pendant.light_color == Color("ff9c37") and pulse.is_running(), "night keeps the active amber pulse")
 	var approval := {"key":"a", "attention":"approval", "freshness":"live"}
 	cues.apply(approval, false, false)
-	check(not pulse.is_valid() and pendant.light_color == Color("ff8a5c"), "approval replaces the amber pulse with coral")
+	check(not pulse.is_valid() and pendant.light_color == Color("ff9c37"), "approval stops the old pulse without snapping")
+	_step_fade(pendant)
+	check(pendant.light_color == Color("ff8a5c"), "approval fades from amber to coral")
 	pulse = cues._pendant_pulse
 	cues.apply(approval.merged({"attention":"working", "pendingPrompt":true}, true), false, false)
 	check(cues._pendant_pulse == pulse and pendant.light_color == Color("ff8a5c"), "a pending prompt claims the same coral pulse even when reported as working")
