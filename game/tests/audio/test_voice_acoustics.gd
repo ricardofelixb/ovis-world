@@ -51,6 +51,25 @@ func test_reply_uses_the_strongest_partition_on_the_segment() -> void:
 	eye.free()
 
 
+func test_studio_entrance_panes_meet_the_returns_but_leave_the_door_open() -> void:
+	_start()
+	eye.position = Vector3(-12, 1.6, 4.5)
+	actor.position = Vector3(-10.16, 0.743, 1.58)
+	speaker._process(1.0)
+	check(filter.cutoff_hz == 3200,
+		"the west entrance corner filters desk 08 from the gallery")
+	eye.position.x = -3
+	actor.position.x = -4.84
+	speaker._process(1.0)
+	check(is_equal_approx(filter.cutoff_hz, 3200), "the east corner also meets its return")
+	eye.position.x = -7.5
+	actor.position.x = -7.5
+	speaker._process(1.0)
+	check(filter.cutoff_hz > 18000, "sound travels through the open studio doorway")
+	actor.free()
+	eye.free()
+
+
 func test_head_turn_darkens_close_speech() -> void:
 	_start()
 	actor.position.z = -1
