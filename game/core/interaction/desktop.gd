@@ -413,7 +413,8 @@ func _person(station: Binder.Station, id: String, node: Node3D, badge := false) 
 		target.identity = stamp
 		target.desk = desk
 		target.miniature = mini
-		target.max_distance = DESK_MAX_DISTANCE
+		if mini:
+			target.max_distance = DESK_MAX_DISTANCE
 		target.highlight(node, null if mini else desk.get_node("nameplate") as Node3D)
 	else:
 		target.bounds.position = center - target.bounds.size / 2
