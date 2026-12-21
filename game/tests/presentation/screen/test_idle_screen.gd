@@ -60,9 +60,9 @@ func test_seven_message_lines_fit_between_alert_and_command() -> void:
 	var screen := IdleScreen.new()
 	view.add_child(screen)
 	screen.show_agent(_working().merged({"attention":"done", "finish":{"id":1}}, true), false)
-	var answer := "I fixed the layout so the reply fits on small screens. The tests cover the full card, the compact badge and the jump shortcut. " + \
-		"I also checked that a late reply stays on the desk after the notification closes. The name and location stay visible at every scale, " + \
-		"and the shortcut still opens the right desk. All tests pass."
+	var answer := "I fixed the list filter so it still fits in the small title bar. It is easier to tell which list is active, " + \
+		"even if the title is long. I tried it in the little window first, then in the full view. I also added a test for the filter shortcut. " + \
+		"It still works after the list is empty. All tests pass, including the new one."
 	screen.show_preview(answer, "git diff")
 	var font := IdleScreen.text_font()
 	check(screen.alert == "Finished" and screen.command == "git diff", "both bands present")
