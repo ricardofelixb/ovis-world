@@ -230,6 +230,36 @@ func test_mouth_uses_only_the_samples_in_this_window() -> void:
 	check(quiet.energy == 0 and quiet.bands == Vector4.ZERO, "no movement during pauses")
 
 
+func test_mixer_burst_keeps_the_closure_between_vowels() -> void:
+	var eye := Camera3D.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(eye)
+	var speaker := Speaker.new()
+	eye.add_child(speaker)
+	speaker.mount()
+	var actor := Speaker.Cast.new()
+	eye.add_child(actor)
+	speaker.roaming_source = weakref(actor)
+	speaker.sentence({"sentence_id":1, "text":"Papa.", "final":false})
+	var vowel := Speaker.envelope(_window([800], .2))
+	var closure := Speaker.envelope(_window([]))
+	# Simulate the mixer draining three windows before the next render tick.
+	# The refill starts with the same vowel, so sampling only its head misses the dip.
+	speaker._poses.assign([vowel, closure, vowel])
+	var pcm := PackedByteArray()
+	pcm.resize(100 * MS)
+	for i in 2400:
+		pcm.encode_s16(2 * i, roundi(6500 * sin(TAU * 800 * i / 24000)))
+	speaker.chunk(_packet(1, 0, pcm))
+	speaker._process(.06)
+	var stepped := Speaker.SpeechPose.new()
+	stepped.advance(vowel, .02)
+	stepped.advance(closure, .02)
+	stepped.advance(vowel, .02)
+	check(speaker._voice.press > .1, "the middle 20 ms leaves a visible lip press")
+	check(is_equal_approx(speaker._voice.opening(), stepped.opening()), "60 ms read matches three 20 ms steps")
+	eye.free()
+
+
 func test_articulation_blends_across_vowels_and_presses_briefly_on_a_drop() -> void:
 	var voice := Speaker.envelope(_window([]))
 	var back := Speaker.envelope(_window([300], .2))
