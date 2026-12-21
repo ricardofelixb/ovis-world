@@ -190,3 +190,78 @@ func test_repaints_only_on_visible_change() -> void:
 	screen.show_agent(agent, false)
 	check(view.render_target_update_mode == SubViewport.UPDATE_ONCE, "recenter an offline label even when the plan text matched")
 	view.free()
+
+
+func test_prompt_header_wraps_to_two_lines_and_keeps_glyph_clearance() -> void:
+	var view := _make_viewport()
+	var screen := IdleScreen.new()
+	view.add_child(screen)
+	var now := 1_700_000_180_000
+	var agent := _working().merged({"attention":"done", "finish":{"id":1}, "changedAt":1_700_000_000_000}, true)
+	screen.show_agent(agent, false, now)
+	check(screen.age == "3m ago", "three minutes elapsed formats as 3m ago")
+	var answer := "W".repeat(520)
+	var one_line_prompt := "Check the layout"
+	screen.show_preview(answer, "git diff", false, one_line_prompt)
+	check(screen.prompt == one_line_prompt, "store cleaned prompt")
+	check(screen.prompt_lines.size() == 1 and screen.prompt_lines[0] == "› Check the layout", "one-line prompt gets chevron prefix")
+	check(screen.lines.size() == 8 and screen.lines[-1].ends_with("…"), "one-line prompt leaves eight reply lines")
+	var long_prompt := "Can you check why the login redirect loop happens after refreshing the session token on both desktop and mobile browsers, and add a regression test covering the expired refresh cookie path?"
+	screen.show_preview(answer, "git diff", false, long_prompt)
+	check(screen.prompt.length() == long_prompt.length(), "prompt within 200 chars stays whole")
+	check(screen.prompt_lines.size() == 2 and screen.prompt_lines[0].begins_with("› ") and screen.prompt_lines[-1].ends_with("…"),
+		"long prompt wraps to at most two lines with ellipsis")
+	check(screen.lines.size() == 7 and screen.lines[-1].ends_with("…"), "two-line prompt leaves seven reply lines")
+	var clipped := "p".repeat(205)
+	screen.show_preview("Short reply", "", false, clipped)
+	check(screen.prompt == "p".repeat(200), "clip prompt past 200 characters")
+	# Action expiry keeps both reply and prompt.
+	screen.show_preview("", "", true)
+	check(screen.text == "Short reply" and screen.prompt == "p".repeat(200) and screen.command == "", "keep_reply preserves prompt on action expiry")
+	var font := IdleScreen.text_font()
+	for pline in screen.prompt_lines:
+		check(font.get_string_size(pline, HORIZONTAL_ALIGNMENT_LEFT, -1, IdleScreen.PROMPT_SIZE).x <= IdleScreen.TEXT_WIDTH,
+			"every prompt line fits the borderless width")
+	var prompt_ink := _ink(font, IdleScreen.PROMPT_SIZE, "› Hdklbfgjpqy")
+	var message_ink := _ink(font, IdleScreen.MAIN_SIZE, "Hdklbfgjpqy")
+	var alert_ink := _ink(font, IdleScreen.ALERT_SIZE, "Finished")
+	var shell_ink := _ink(IdleScreen._mono_font(), IdleScreen.COMMAND_SIZE, "$ git diff")
+	check(prompt_ink.y - prompt_ink.x + 6 <= IdleScreen.PROMPT_STEP, "adjacent prompt lines do not overlap")
+	check(IdleScreen.ALERT_BASELINE + alert_ink.y + 8 <= IdleScreen.BAND + IdleScreen.PROMPT_BASELINE + prompt_ink.x,
+		"first prompt line clears the alert band")
+	var prompt_bottom := 2 * IdleScreen.PROMPT_STEP - IdleScreen.PROMPT_STEP + IdleScreen.PROMPT_BASELINE + prompt_ink.y
+	var reply_first_top := screen.prompt_block_height(2) + IdleScreen.MAIN_BASELINE + message_ink.x
+	check(prompt_bottom + 8 <= reply_first_top, "reply clears the two-line prompt block")
+	var reply_last_bottom := screen.prompt_block_height(2) + 6 * IdleScreen.LINE_STEP + IdleScreen.MAIN_BASELINE + message_ink.y
+	check(reply_last_bottom + 8 <= IdleScreen.BODY_HEIGHT + IdleScreen.COMMAND_BASELINE + shell_ink.x,
+		"seventh reply line clears the command band")
+	view.free()
+
+
+func test_age_formatting_and_repaint_boundaries() -> void:
+	var view := _make_viewport()
+	var screen := IdleScreen.new()
+	view.add_child(screen)
+	check(IdleScreen.format_age(-5000) == "just now", "negative clock skew clamps to just now")
+	check(IdleScreen.format_age(0) == "just now", "zero ms is just now")
+	check(IdleScreen.format_age(59_999) == "just now", "under one minute is just now")
+	check(IdleScreen.format_age(60_000) == "1m ago", "one minute")
+	check(IdleScreen.format_age(59 * 60_000) == "59m ago", "fifty-nine minutes")
+	check(IdleScreen.format_age(60 * 60_000) == "1h ago", "one hour")
+	check(IdleScreen.format_age(23 * 3600_000) == "23h ago", "twenty-three hours")
+	check(IdleScreen.format_age(24 * 3600_000) == "1d ago", "one day")
+	var base := 1_700_000_000_000
+	var agent := _working().merged({"changedAt":base}, true)
+	screen.show_agent(agent, false, base + 20_000)
+	check(screen.age == "just now", "live agent starts with just now")
+	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	screen.refresh_age(base + 45_000)
+	check(view.render_target_update_mode == SubViewport.UPDATE_DISABLED, "same minute triggers no repaint")
+	screen.refresh_age(base + 65_000)
+	check(screen.age == "1m ago" and view.render_target_update_mode == SubViewport.UPDATE_ONCE, "minute rollover updates age and repaints")
+	screen.show_agent(agent, true, base + 120_000)
+	check(screen.age == "" and screen.prompt == "", "stale clears age and prompt")
+	agent.erase("changedAt")
+	screen.show_agent(agent, false, base + 120_000)
+	check(screen.age == "", "missing changedAt leaves age empty")
+	view.free()

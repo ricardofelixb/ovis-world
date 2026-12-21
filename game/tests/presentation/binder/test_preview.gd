@@ -31,9 +31,11 @@ func _reads(peer: Peer) -> Array[Dictionary]:
 	return reads
 
 
-func _reply(peer: Peer, request: Dictionary, text: String, command := "", conversation := "", final := false) -> void:
+func _reply(peer: Peer, request: Dictionary, text: String, command := "", conversation := "", final := false, prompt := "") -> void:
 	var frame := {"v":1, "type":"desk.preview", "id":request.id, "agent_key":request.agent_key,
 		"text":text, "command":command}
+	if prompt:
+		frame.prompt = prompt
 	if final:
 		frame.final = true
 	if conversation:
@@ -564,4 +566,56 @@ func test_seated_desk_is_not_previewed() -> void:
 	peer.frames.clear()
 	binder._poll_previews(10_000)
 	check(peer.frames.is_empty(), "the live terminal needs no preview, attachment or seen receipt")
+	room.free()
+
+
+func test_prompt_and_age_lifecycle_across_refreshes_and_floors() -> void:
+	var parts := _setup()
+	var peer: Peer = parts[1]
+	var binder: Binder = parts[2]
+	var room: Node = parts[3]
+	var base := 1_700_000_000_000
+	var lead := _lead(0).merged({"changedAt":base}, true)
+	var west := _lead(9).merged({"key":"conv:west:9", "machineId":"west", "changedAt":base}, true)
+	_snapshot(peer, {lead.key:lead, west.key:west}, {"pc":MACHINE, "west":MACHINE})
+	var screen := binder.stations[0].screen
+	binder._poll_previews(10_000)
+	for request in _reads(peer):
+		if request.agent_key == lead.key:
+			_reply(peer, request, "Auth redirects pass now.", "git diff", "a", false, "Fix auth redirects")
+		else:
+			_reply(peer, request, "West reply", "", "w", false, "West prompt")
+	check(screen.prompt == "Fix auth redirects" and screen.text == "Auth redirects pass now." and screen.command == "git diff",
+		"initial preview paints prompt, reply and command")
+	# Action expiry keeps both reply and prompt.
+	binder._poll_previews(25_000)
+	check(screen.prompt == "Fix auth redirects" and screen.text == "Auth redirects pass now." and screen.command == "",
+		"action expiry retains prompt and reply")
+	# Empty refresh in the same conversation retains prompt and reply.
+	_activity(peer, str(lead.key))
+	binder._poll_previews(26_000)
+	_reply(peer, _reads(peer)[0], "", "", "a", false, "")
+	check(screen.prompt == "Fix auth redirects" and screen.text == "Auth redirects pass now.",
+		"empty refresh keeps prompt and reply")
+	# Traveling away and back restores prompt from memory without re-reading.
+	binder.travel(2)
+	check(screen.prompt == "West prompt", "floor two shows its own prompt")
+	binder.travel(1)
+	check(screen.prompt == "Fix auth redirects", "returning restores cached prompt")
+	# A new reply without a prompt (e.g. filtered secret prompt) clears the old prompt.
+	_activity(peer, str(lead.key))
+	binder._poll_previews(28_000)
+	_reply(peer, _reads(peer)[0], "Rotated.", "", "a", false, "")
+	check(screen.prompt == "" and screen.text == "Rotated.", "new reply with empty prompt clears stale prompt")
+	# A new conversation with a prompt before any reply shows the prompt above the plan step.
+	_activity(peer, str(lead.key))
+	binder._poll_previews(30_000)
+	_reply(peer, _reads(peer)[0], "", "Read file", "b", false, "Start build")
+	check(screen.prompt == "Start build" and screen.text == "Plan step 0" and screen.command == "Read file",
+		"new conversation shows prompt above fallback plan")
+	# Periodic age refresh updates live station ages deterministically.
+	binder._update_screen_ages(base + 180_000)
+	check(screen.age == "3m ago", "age refresh updates station screen")
+	binder._update_screen_ages(base + 7_200_000)
+	check(screen.age == "2h ago", "age refresh advances across hours")
 	room.free()

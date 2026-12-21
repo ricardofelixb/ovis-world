@@ -77,6 +77,7 @@ class Preview:
 	var finish := []
 	var final := false
 	var conversation := ""
+	var prompt := ""
 	var reply := ""
 	var action := ""
 	var ask := ""
@@ -95,6 +96,7 @@ var stale := false
 # Desk range follows this eye, not an overview camera peeking from above.
 var range_eye: Camera3D
 var _next_age := 0
+var _next_screen_age := 0
 var _helpers := 0
 var _session: SessionState
 var _hire: Hire
@@ -457,6 +459,7 @@ func _paint_labels(entry: Floor) -> void:
 func _render() -> void:
 	var agents := _session.mirror.agents
 	var selected := _session.focused_agent_key
+	var now := roundi(Time.get_unix_time_from_system() * 1000.0)
 	if not _live_spill_key.is_empty() and selected != _live_spill_key:
 		_clear_live_spill()
 	board.set_process_unhandled_input(selected.is_empty())
@@ -473,9 +476,10 @@ func _render() -> void:
 			var members: Array[Dictionary] = []
 			for helper in seating.helpers(station.key):
 				members.append(agents[helper])
-			station.screen.show_agent(lead, stale)
+			station.screen.show_agent(lead, stale, now)
 			_paint_preview(station)
 			station.team.apply(current_floor, i + 1, lead, members, selected, stale, _session.reduced_motion)
+	_next_screen_age = Time.get_ticks_msec() + 5000
 	changed.emit()
 
 
@@ -553,9 +557,17 @@ func prioritize_finish(key := "", token: Array = []) -> float:
 func _paint_preview(station: Station) -> void:
 	var preview: Preview = _previews.get(station.key)
 	if preview:
-		station.screen.show_preview(preview.reply, preview.action)
+		station.screen.show_preview(preview.reply, preview.action, false, preview.prompt)
 	else:
-		station.screen.show_preview("", "")
+		station.screen.show_preview("", "", false, "")
+
+
+func _update_screen_ages(now := -1) -> void:
+	var stamp := now if now >= 0 else roundi(Time.get_unix_time_from_system() * 1000.0)
+	for station in stations:
+		if station.screen:
+			station.screen.refresh_age(stamp)
+	_next_screen_age = Time.get_ticks_msec() + 5000
 
 
 # Expire only pending reads and actions. An unanswered read gets one retry at the tail.
@@ -619,8 +631,12 @@ func _preview(frame: Dictionary) -> void:
 	preview.ask = ""
 	var conversation := str(frame.get("conversation", ""))
 	var reply := Idle._clean_text(frame.get("text"))
+	var user_prompt := Idle._clean_text(frame.get("prompt"), Idle.MAX_PROMPT_CHARS)
 	if reply or conversation != preview.conversation:
 		preview.reply = reply
+		preview.prompt = user_prompt
+	elif user_prompt:
+		preview.prompt = user_prompt
 	preview.conversation = conversation
 	preview.final = frame.get("final") == true and not reply.is_empty() and not preview.finish.is_empty()
 	if preview.final and preview.revision_queued:
@@ -683,10 +699,13 @@ func _terminal_spill(frame: Dictionary) -> void:
 
 
 func _process(delta: float) -> void:
-	if _hire and Time.get_ticks_msec() >= _hire.expires:
+	var tick := Time.get_ticks_msec()
+	if _hire and tick >= _hire.expires:
 		_hire = null
-	if Time.get_ticks_msec() >= _next_age and board.visible:
+	if tick >= _next_age and board.visible:
 		_update_board()
+	if tick >= _next_screen_age:
+		_update_screen_ages()
 	var camera := get_viewport().get_camera_3d()
 	var hour := -1.0
 	if is_instance_valid(_clock):
@@ -702,7 +721,6 @@ func _process(delta: float) -> void:
 			for helper: Node3D in station.team.targets().values():
 				if helper.has_method(&"set_attention"):
 					helper.call(&"set_attention", helper.to_local(camera.global_position), camera.global_position.distance_to(helper.global_position))
-	var tick := Time.get_ticks_msec()
 	if tick >= _next_preview:
 		_next_preview = tick + 250
 		_poll_previews(tick)
