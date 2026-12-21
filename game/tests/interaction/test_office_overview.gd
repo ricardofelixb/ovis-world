@@ -155,6 +155,39 @@ func test_overview_selects_seat_then_waiting_then_first_occupied_in_reading_orde
 	_teardown()
 
 
+func test_labels_follow_occupied_desks_and_only_selected_vacancies_show_a_plus() -> void:
+	_office()
+	var agents := session.mirror.agents.duplicate(true)
+	var lead: Dictionary = agents.c
+	for i in 2:
+		var id := "extra%d" % i
+		agents[id] = lead.merged({"key":id, "paneId":id}, true)
+	session.mirror.apply({"type":"world.snapshot", "rev":2, "agents":agents, "machines":session.mirror.machines})
+	root.push_input(_chord())
+	var view := controls.overview
+	var desks := view.desks
+	check(view.strip_row(1).size.x < 160, "leave room for desks at 720p")
+	for mark in desks._marks:
+		var anchor := _desk_point(mark.number)
+		check(view.desk_at(anchor) == mark.number, "desk remains clickable")
+		if mark.key.is_empty():
+			check(not mark.rect.has_area(), "no floating hire targets on idle vacancies")
+		else:
+			check(mark.rect.end.y < anchor.y and anchor.y - mark.rect.end.y < 48, "label just above desk")
+			check(view.desk_at(mark.rect.get_center()) == mark.number, "label selects its desk")
+	var selected := desks._marks[0]
+	var compact := desks._marks[1]
+	check(selected.rect.size.y > compact.rect.size.y, "only selection shows status text")
+	root.push_input(_key(KEY_LEFT))
+	var vacant := desks._marks[desks.hover - 1]
+	check(vacant.hire and vacant.rect.has_area() and view.desk_at(vacant.rect.get_center()) == vacant.number,
+		"focused vacancy offers a clickable plus")
+	check(selected.rect.size.y == compact.rect.size.y, "old selection collapses")
+	root.push_input(_key(KEY_TAB))
+	check(not vacant.rect.has_area(), "plus hides when selection leaves")
+	_teardown()
+
+
 func test_pane_names_fit_six_columns_at_both_window_sizes() -> void:
 	_office()
 	var agents := session.mirror.agents.duplicate(true)
@@ -171,6 +204,8 @@ func test_pane_names_fit_six_columns_at_both_window_sizes() -> void:
 		check(desks._marks[1].label.length() >= 25 and desks._marks[1].label.ends_with("ests"),
 			"longer names keep their distinguishing suffix at %s" % size)
 		for mark in desks._marks:
+			if not mark.rect.has_area():
+				continue
 			check(Rect2(Vector2.ZERO, desks.size).encloses(mark.rect), "desk %d stays on screen" % mark.number)
 			for other in desks._marks:
 				if other.number > mark.number:
