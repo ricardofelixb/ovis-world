@@ -129,6 +129,21 @@ func test_ctrl_tab_hops_live_leads_across_floors_and_leaves_seated_terminal_alon
 	root.push_input(_chord(KEY_TAB, true))
 	check(loader.binder.current_floor == 1, "Ctrl+Shift+Tab from empty floor 2 goes backward to floor 1")
 	_check_jump("a")
+	# Visiting a vacant desk on floor 2 then returning to a vacant desk on floor 1 clears the old floor-1 anchor.
+	root.push_input(_chord(KEY_O, true))
+	root.push_input(_chord(KEY_2, false, false))
+	var v2: int = controls._vacancies.keys()[0]
+	controls._overview_desk(v2)
+	controls.hire.close()
+	root.push_input(_chord(KEY_O, true))
+	root.push_input(_chord(KEY_1, false, false))
+	var v1: int = controls._vacancies.keys()[0]
+	controls._overview_desk(v1)
+	controls.hire.close()
+	controls.walk.eye.look_at(controls.walk.eye.global_position + Vector3.UP + Vector3.FORWARD)
+	root.push_input(_chord(KEY_TAB))
+	check(loader.binder.current_floor == 1, "returning via overview clears prior floor-1 anchor")
+	_check_jump("a")
 
 	# Verify single-lead in-place Ctrl+Tab is a no-op.
 	session.mirror.apply({"type":"world.snapshot", "rev":3,

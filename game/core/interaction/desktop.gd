@@ -50,6 +50,7 @@ var _gaze_dwell := 0.0
 var _jump_key := ""
 var _jump_stamp: Array = []
 var _last_hop_key := ""
+var _hop_floor := 0
 var _playing := false
 var _captured := false
 var _drag := false
@@ -331,6 +332,9 @@ func _refresh() -> void:
 			_announce_floor()
 		return
 	lift.floor_number = _binder.current_floor
+	if _binder.current_floor != _hop_floor:
+		_last_hop_key = ""
+		_hop_floor = _binder.current_floor
 	if picker.visible:
 		picker.update_floors(_binder.current_floor, _binder.floors)
 	if palette.visible:
@@ -708,6 +712,7 @@ func _visit() -> void:
 			_cancel()
 			return
 		_last_hop_key = key
+		_hop_floor = _binder.current_floor
 		_acknowledge_lead(key)
 		return
 	# Recheck both the occupant (including a helper's parent) and the path
@@ -730,6 +735,7 @@ func _arrived() -> void:
 	if target.desk and target.key.is_empty():
 		_aim = null
 		_tab_prompt = false
+		_last_hop_key = ""
 		pointer.select(null)
 		hire.open(target.identity)
 		return
