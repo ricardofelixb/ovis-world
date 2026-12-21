@@ -172,17 +172,47 @@ func test_sheep_cone_follows_the_solved_head_not_the_seat() -> void:
 	sheep.free()
 
 
-func test_mouth_uses_only_the_samples_in_this_window() -> void:
+func _window(tones: Array[int], amplitude := 0.1) -> PackedVector2Array:
 	var window := PackedVector2Array()
-	window.resize(480)
-	check(Speaker.envelope(window) == Vector2.ZERO, "silence closes the jaw")
-	var bands := {}
-	for hz: int in [200, 650, 1400, 3400]:
+	window.resize(Speaker.WINDOW)
+	for hz in tones:
 		for i in window.size():
-			window[i] = Vector2.ONE * 0.1 * sin(TAU * hz * i / 24000.0)
-		var pose := Speaker.envelope(window)
-		check(pose.x > 0.2 and pose.x <= 1, "audible energy opens the jaw")
-		bands[pose.y] = true
-	check(bands.size() == 4, "equal-energy tones select distinct visemes")
-	window.fill(Vector2.ZERO)
-	check(Speaker.envelope(window) == Vector2.ZERO, "no text-driven movement during pauses")
+			window[i] += Vector2.ONE * amplitude * sin(TAU * hz * i / 24000.0)
+	return window
+
+
+func test_mouth_uses_only_the_samples_in_this_window() -> void:
+	var silence := Speaker.envelope(_window([]))
+	check(silence.energy == 0 and silence.bands == Vector4.ZERO, "silence closes the jaw")
+	for band in 4:
+		var hz: int = [200, 650, 1400, 3400][band]
+		var pose := Speaker.envelope(_window([hz]))
+		check(pose.energy > 0.2 and pose.energy <= 1, "audible energy opens the jaw")
+		check(pose.bands[band] > .9 * pose.energy, "%d Hz drives its own band" % hz)
+		for other in 4:
+			if other != band:
+				check(pose.bands[other] < .15 * pose.energy, "reject unrelated bands")
+	var mixed := Speaker.envelope(_window([350, 850, 2050, 6700]))
+	for weight in 4:
+		check(mixed.bands[weight] > .15, "simultaneous formants survive analysis")
+	var quiet := Speaker.envelope(_window([800], .003))
+	check(quiet.energy == 0 and quiet.bands == Vector4.ZERO, "no movement during pauses")
+
+
+func test_articulation_blends_across_vowels_and_presses_briefly_on_a_drop() -> void:
+	var voice := Speaker.envelope(_window([]))
+	var back := Speaker.envelope(_window([300], .2))
+	var front := Speaker.envelope(_window([2100], .2))
+	var pause := Speaker.envelope(_window([]))
+	voice.advance(back, .03)
+	check(voice.energy > .55 and voice.energy < .7, "30 ms attack, not an instant snap")
+	voice.advance(front, .03)
+	check(voice.bands.x > .35 and voice.bands.z > .5 and voice.press == 0,
+		"the previous vowel releases more slowly than the next attacks")
+	voice.advance(pause, .02)
+	check(voice.press > .25 and voice.opening() < voice.energy * .7, "fast dip closes the lips")
+	voice.advance(pause, .05)
+	check(voice.energy > .25 and voice.energy < .4, "70 ms release")
+	for i in 30:
+		voice.advance(pause, .02)
+	check(voice.energy == 0 and voice.bands == Vector4.ZERO and voice.press == 0, "settle fully at rest")
