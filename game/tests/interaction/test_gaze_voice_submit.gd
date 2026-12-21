@@ -88,3 +88,67 @@ func test_recording_focus_and_escape_still_cancel() -> void:
 	talk.update(false, 0)
 	check(_cancelled() and not status.visible, "terminal focus cancels even a hidden submission")
 	session.free()
+
+
+func _check_silent_delivery() -> void:
+	check(not _cancelled() and not talk.speaker.roaming_source, "lose the actor without cancelling the submission")
+	_end()
+	check(not _cancelled() and status.text == "Sent to Alba", "receipt completes without requesting a reply or cancelling")
+	var escape := InputEventKey.new()
+	escape.keycode = KEY_ESCAPE
+	escape.pressed = true
+	check(not talk.handle(escape, ""), "the completed clip no longer captures Esc")
+
+
+func test_travel_detaches_speech_but_keeps_the_original_recipient() -> void:
+	_mount()
+	_submit()
+	check(talk.speaker.roaming_source != null, "the original desk has a spatial speaker")
+	binder.travel(2)
+	check(binder.current_floor == 2 and binder.identity("a").is_empty(), "the original desk is off-floor")
+	_check_silent_delivery()
+	session.free()
+
+
+func test_losing_the_speaker_during_submission_does_not_cancel() -> void:
+	_mount()
+	_submit()
+	talk.speaker.source_lost.emit()
+	_check_silent_delivery()
+	session.free()
+
+
+func test_unbound_promotion_survives_while_away() -> void:
+	_mount()
+	var agents := session.mirror.agents
+	var row: Dictionary = agents.a
+	row.target = null
+	session.mirror.changed.emit()
+	_submit()
+	binder.travel(2)
+	agents["conv:m1:alba"] = row.merged({"key":"conv:m1:alba", "previewStamp":"confirmed", "target":{"binding":"new"}}, true)
+	agents.erase("a")
+	session.mirror.changed.emit()
+	binder.travel(1)
+	check(not _cancelled(), "returning to the promoted desk keeps the original take")
+	_end()
+	check(not _cancelled() and status.text == "Sent to Alba", "the promoted recipient accepts the original receipt")
+	session.free()
+
+
+func test_off_floor_changes_still_cancel() -> void:
+	_mount()
+	var row: Dictionary = session.mirror.agents.a
+	for change: Dictionary in [{"terminalId":"other"}, {"previewStamp":"other"}, {"target":{"binding":"other"}},
+			{"refusal":"blocked"}, {"freshness":"away"}]:
+		_submit()
+		binder.travel(2)
+		peer.frames.clear()
+		var field: String = change.keys()[0]
+		var original: Variant = row.get(field)
+		row[field] = change[field]
+		session.mirror.changed.emit()
+		check(_cancelled(), "off-floor change cancels: " + field)
+		row[field] = original
+		binder.travel(1)
+	session.free()
