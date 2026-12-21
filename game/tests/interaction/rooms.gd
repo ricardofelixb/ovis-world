@@ -557,7 +557,7 @@ func _run() -> void:
 	controls.walk.body.global_position = Vector3(-1.5, 0, -1.0)
 	_aim_at(binder.desk_for_agent("lead04").get_node("monitor_surface") as Node3D)
 	_dwell()
-	_cursor(true, "E · Studio lead04")
+	_cursor(true) # The reticle alone is enough to visit a gazed lead.
 	_press(KEY_E, JOY_BUTTON_A)
 	assert(controls._fade.visible and not controls.walk.moving, "gazed E through glass fades")
 	_finish()
