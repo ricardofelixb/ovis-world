@@ -9,7 +9,6 @@ const WINDOW := 480 # 20 ms, mono s16 at 24 kHz
 const PREROLL := 3 * WINDOW # 60 ms
 const MIX_BURST := 5 * WINDOW # 100 ms covers the mixer's 4096 output frames
 const MAX_TRIM := 20 * WINDOW # 400 ms
-const SHAPES: Array[StringName] = [&"viseme_U", &"viseme_O", &"viseme_A", &"viseme_E"]
 
 class SpeechPose:
 	var energy := 0.0
@@ -78,7 +77,6 @@ var _room: AudioEffectReverb
 var _acoustics_active := false
 var _cached_actor_id := 0
 var _cached_jaw_bone := -1
-var _cached_shapes := PackedInt32Array()
 var _sample_buf := PackedVector2Array()
 static var _hann := PackedFloat32Array()
 static var _bitrev := PackedInt32Array()
@@ -228,9 +226,6 @@ func _position_voice(actor: Node3D) -> void:
 		if actor.get_instance_id() != _cached_actor_id:
 			_cached_actor_id = actor.get_instance_id()
 			_cached_jaw_bone = rig.find_bone("DEF-jaw")
-			_cached_shapes.resize(SHAPES.size())
-			for i in SHAPES.size():
-				_cached_shapes[i] = face.find_blend_shape_by_name(SHAPES[i])
 		if _cached_jaw_bone >= 0:
 			mouth = rig.to_global(rig.get_bone_global_pose(_cached_jaw_bone).origin)
 	else:
@@ -246,12 +241,8 @@ func _position_voice(actor: Node3D) -> void:
 func _mouth(actor: Node3D, pose: SpeechPose) -> void:
 	if actor is Sheep:
 		var sheep := actor as Sheep
-		var face := sheep.gaze.face
 		sheep.input.speaking_envelope = pose.opening()
-		var vowels := Vector4(.45 * pose.bands.x, .3 * pose.bands.x, .55 * pose.bands.y, .5 * pose.bands.z)
-		for i in _cached_shapes.size():
-			if _cached_shapes[i] >= 0:
-				face.set_blend_shape_value(_cached_shapes[i], vowels[i] * (1.0 - pose.press))
+		sheep.gaze.set_speaking(sheep.input.speaking_envelope, pose.bands, pose.press, sheep.session.reduced_motion)
 	elif actor is Cast:
 		(actor as Cast).set_speaking(pose.opening())
 
