@@ -395,10 +395,13 @@ func _pose(delta: float) -> void:
 			coffee_grip = smoothstep(0.0, 0.65, ht) * (1.0 - smoothstep(hdur - 0.7, hdur, ht))
 			coffee_lift = smoothstep(0.65, 1.45, ht) * (1.0 - smoothstep(2.75, 3.5, ht))
 		&"cigar":
-			cigar_show = smoothstep(0.0, 0.75, ht) * (1.0 - smoothstep(hdur - 0.85, hdur, ht))
-			var puff1 := smoothstep(0.85, 1.45, ht) * (1.0 - smoothstep(1.95, 2.55, ht))
-			var puff2 := smoothstep(4.75, 5.35, ht) * (1.0 - smoothstep(5.85, 6.45, ht))
-			cigar_puff = maxf(puff1, puff2)
+			cigar_show = smoothstep(0.0, 1.4, ht) * (1.0 - smoothstep(hdur - 1.6, hdur, ht))
+			# Fit whole draws to the break, leaving the last few seconds for resting and stowing.
+			var draws := maxf(1.0, roundf(hdur / 13.5))
+			var period := clampf(hdur / draws, 12.5, 14.5)
+			var phase := fposmod(ht, period)
+			if ht - phase + 5.8 <= hdur - 3.5:
+				cigar_puff = smoothstep(1.4, 2.4, phase) * (1.0 - smoothstep(4.6, 5.8, phase))
 	_update_props(coffee_lift, cigar_show, cigar_puff)
 	var joy := 0.0
 	if _mood == &"happy":
@@ -507,7 +510,7 @@ func _arm(side: int, working: bool, asking: bool, joy: float, t: float, delta: f
 		angle = Vector3(-0.35 * coffee_grip, 0.0, 0.22 * coffee_grip)
 	elif cigar_show > 0.0 and side == 1:
 		habit_arm = true
-		var casual := Vector3(0.255, 0.285, 0.275)
+		var casual := Vector3(0.255 + 0.006 * sin(t * 0.72), 0.285 + 0.008 * sin(t * 1.1), 0.275)
 		var inhale_angle := Vector3(-0.22, -0.18, -0.10)
 		var tip_in_hand := CIGAR_ORIGIN + Basis.from_euler(CIGAR_ROT) * Vector3(0.0, 0.0, CIGAR_MOUTHPIECE_Z)
 		var mouth_pad := Vector3(0.0, 0.016, 0.055) if _species == &"penguin" else Vector3(0.012, 0.0, 0.016)
