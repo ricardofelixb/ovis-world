@@ -170,6 +170,54 @@ func test_cast_coffee_lifts_mug_and_restores_on_interrupt_or_free() -> void:
 	desk.free()
 
 
+func test_cigar_trail_thickens_on_draws_and_outlasts_the_prop() -> void:
+	var desk := HeroDesk.instantiate() as Node3D
+	(Engine.get_main_loop() as SceneTree).root.add_child(desk)
+	var cues := Cues.new()
+	cues.mount(desk)
+	var agent := {"key": "smoker", "species": "bot", "attention": "idle"}
+	cues.apply(agent, false, false)
+	var actor := cues.actor as Cast
+	cues.trigger_habit(&"cigar")
+	var smoke := actor.find_child("CigarSmoke", true, false) as GeometryInstance3D
+	var trail := smoke.material_override as ShaderMaterial
+	check(trail != null, "cigar smoke has a continuous trail")
+	var resting := 0.0
+	for tick in range(1, 541):
+		cues.advance(0.1, 23.0)
+		actor._process(0.1)
+		if not trail or tick not in [13, 35, 61, 90, 170, 539]:
+			continue
+		var origins: PackedVector4Array = trail.get_shader_parameter(&"origins")
+		var fresh := origins[0]
+		if tick == 13:
+			resting = fresh.w
+			check(resting > 0.0, "warm ember leaves a fine trail before drawing")
+		elif tick in [35, 170]:
+			check(fresh.w > resting * 1.5, "each draw feeds fuller smoke")
+			var ember := actor.find_child("Ember", true, false) as Node3D
+			check(ember.global_position.distance_to(Vector3(fresh.x, fresh.y, fresh.z)) < 0.015,
+				"the new trail starts at the posed ember")
+		elif tick == 61:
+			var lingering := false
+			for old in origins:
+				if old.w > resting * 1.5 and Vector3(old.x, old.y, old.z).distance_to(Vector3(fresh.x, fresh.y, fresh.z)) > 0.1:
+					lingering = true
+			check(lingering, "the draw hangs in the air as the hand moves away")
+		elif tick == 90:
+			check(is_equal_approx(fresh.w, resting), "only the fine trail remains between draws")
+		else:
+			check(is_zero_approx(fresh.w) and smoke.is_visible_in_tree(), "tucking stops emission without hiding old smoke")
+	cues.advance(0.1, 23.0)
+	actor._process(0.1)
+	cues.apply(agent, false, false)
+	check(not actor.find_child("Cigar", true, false) and is_instance_valid(smoke) and smoke.is_visible_in_tree(),
+		"a normal finish and idle refresh leave the smoke to disperse")
+	actor._process(4.0)
+	check(not is_instance_valid(smoke), "the spent trail frees itself")
+	desk.free()
+
+
 func test_cast_cigar_spawns_layer2_smoke_without_lights_and_cleans_up() -> void:
 	var desk := HeroDesk.instantiate() as Node3D
 	(Engine.get_main_loop() as SceneTree).root.add_child(desk)
@@ -184,15 +232,15 @@ func test_cast_cigar_spawns_layer2_smoke_without_lights_and_cleans_up() -> void:
 	actor._process(0.1)
 	var cigar := actor.find_child("Cigar", true, false) as Node3D
 	check(cigar != null and cigar.visible, "cigar prop exists during cigar habit")
-	var smoke := actor.find_child("CigarSmoke", true, false) as CPUParticles3D
-	check(smoke != null and smoke.emitting and smoke.layers == 2, "cigar smoke emits on layer 2")
+	var smoke := actor.find_child("CigarSmoke", true, false) as GeometryInstance3D
+	check(smoke != null and smoke.is_visible_in_tree() and smoke.layers == 2, "cigar smoke emits on layer 2")
 	check(smoke.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "cigar smoke is shadowless")
 	check(desk.find_children("*", "Light3D", true, false).size() == lights_before, "cigar adds no Light3D")
 	for mesh: MeshInstance3D in cigar.find_children("*", "MeshInstance3D", true, false):
 		check(mesh.layers == 2 and mesh.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "cigar mesh is layer 2 shadowless")
 	# Speaking must immediately clear cigar.
 	actor.set_speaking(0.5)
-	check(actor.find_child("Cigar", true, false) == null, "speaking immediately clears cigar")
+	check(actor.find_child("Cigar", true, false) == null and not is_instance_valid(smoke), "speaking immediately clears cigar and smoke")
 	# Reduced motion must also clear cigar.
 	actor.set_speaking(0.0)
 	cues.trigger_habit(&"cigar")
@@ -200,7 +248,7 @@ func test_cast_cigar_spawns_layer2_smoke_without_lights_and_cleans_up() -> void:
 	actor._process(0.1)
 	check(actor.find_child("Cigar", true, false) != null, "cigar reappears before reduced motion")
 	cues.apply(agent, false, true)
-	check(actor.find_child("Cigar", true, false) == null, "reduced motion removes cigar")
+	check(actor.find_child("Cigar", true, false) == null and not actor.find_child("CigarSmoke", true, false), "reduced motion removes cigar and smoke")
 	# Interrupt a later draw without waiting for another advance(). A new key
 	# with the same species reuses the actor, but must not inherit the prop.
 	for interrupt: String in ["working", "blocked", "output", "replacement"]:
@@ -208,8 +256,8 @@ func test_cast_cigar_spawns_layer2_smoke_without_lights_and_cleans_up() -> void:
 		cues.trigger_habit(&"cigar")
 		cues.advance(30.5, 23.0)
 		actor._process(0.1)
-		var active_smoke := actor.find_child("CigarSmoke", true, false) as CPUParticles3D
-		check(active_smoke != null and active_smoke.emitting, "smoking before %s" % interrupt)
+		var active_smoke := actor.find_child("CigarSmoke", true, false) as GeometryInstance3D
+		check(active_smoke != null and active_smoke.is_visible_in_tree(), "smoking before %s" % interrupt)
 		match interrupt:
 			"output": cues.output(0.8, Color.WHITE)
 			"replacement": cues.apply(agent.merged({"key": "crab-2"}, true), false, false)
