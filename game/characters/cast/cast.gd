@@ -8,6 +8,7 @@ const JAW_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .181, &
 const SEAT_EYES = Vector3(0, .50, 0)
 const FOCUS_EYES := .62
 const FOCUS_SMILE := .60
+const NOD_DURATION := 0.42
 const CIGAR_ORIGIN := Vector3(-0.045, 0.018, 0.008)
 const CIGAR_ROT := Vector3(-0.14, 0.55, 0.0)
 const CIGAR_MOUTHPIECE_Z := -0.057
@@ -16,6 +17,8 @@ var _mood := &"content"
 var _reduced := false
 var _voice := 0.0
 var _width := 0.0
+var _listening := false
+var _nod := 0.0
 var _pitch := 0.0
 var _time := 0.0
 var _elapsed := 0.0
@@ -63,8 +66,30 @@ func set_attention(target_local: Vector3) -> void:
 	var direction := target_local - SEAT_EYES
 	_aim.x = clampf(atan2(-direction.y, direction.length()), -.20, .19)
 	_aim.y = clampf(atan2(direction.x, maxf(direction.z, .01)), -.42, .42)
-	if _mood != &"stab":
+	if _mood != &"stab" or _listening or _nod > 0.0:
 		_refresh()
+
+
+func set_listening(on: bool) -> void:
+	if _listening == on:
+		return
+	_listening = on
+	if on:
+		_nod = 0.0
+		_clear_habit()
+	_refresh()
+
+
+func is_listening() -> bool:
+	return _listening
+
+
+func acknowledge_send() -> void:
+	if _reduced:
+		return
+	_nod = NOD_DURATION
+	_clear_habit()
+	_refresh()
 
 static func jaw_offset(species: StringName) -> Vector3:
 	# Keep Pi's mouth above the steep lower curve of the visor at both scales.
@@ -337,6 +362,8 @@ func _refresh() -> void:
 
 func _process(delta: float) -> void:
 	_elapsed += delta
+	if _nod > 0.0:
+		_nod = maxf(0.0, _nod - delta)
 	if not is_visible_in_tree():
 		return
 	_time += delta
@@ -347,9 +374,10 @@ func _process(delta: float) -> void:
 
 func _pose(delta: float) -> void:
 	var t := 0.0 if _reduced else _time
-	var working := _mood == &"stab"
+	var working := _mood == &"stab" and not _listening
 	var asking := _mood == &"angry"
-	var habit := &"" if _reduced or asking or is_celebrating() or _voice > 0.035 else _habit
+	var nodding := _nod > 0.0 and not _reduced
+	var habit := &"" if _reduced or asking or is_celebrating() or _voice > 0.035 or _listening or nodding else _habit
 	var ht := _habit_time
 	var hdur := _habit_duration
 	var stretch := 0.0
@@ -378,7 +406,11 @@ func _pose(delta: float) -> void:
 	var pleased := maxf(joy, maxf(stretch * 0.85, coffee_lift * 0.75))
 	var bob := sin(t*2.3) * .004 + joy * (.018 + .012*sin(12*_elapsed)) + stretch * 0.024
 	var glance := _aim
-	if working and habit == &"":
+	if _listening:
+		glance = Vector2(clampf(_aim.x - 0.04, -.24, .19), _aim.y)
+	elif nodding:
+		glance = _aim
+	elif working and habit == &"":
 		glance = _reading
 		if not _reduced:
 			glance.y += .048 * sin(2.7*t)
@@ -396,9 +428,11 @@ func _pose(delta: float) -> void:
 		glance.y += .13 * smoothstep(.8,.99,sin(t*1.2))
 	# The eyes pick up the next line before the head follows.
 	_look = glance if delta == 0 else _look.lerp(glance, 1 - exp(-delta*8))
+	var nod_pitch := 0.22 * sin(PI * (1.0 - _nod / NOD_DURATION)) if nodding else 0.0
+	var lean_z := 0.015 if _listening and not _reduced else 0.0
 	var roll := -.11 if asking else .09 * _habit_side * glance_amt + .046 * sin(t*1.5)
-	_head.position = SEAT_EYES + Vector3.UP * bob
-	_pitch = _look.x - joy*.08
+	_head.position = SEAT_EYES + Vector3(0.0, bob, lean_z)
+	_pitch = _look.x - joy*.08 + nod_pitch
 	_head.rotation = Vector3(_pitch, _look.y, roll)
 	_expression(glance, pleased, asking, working and habit == &"", cigar_show)
 	for side: int in [-1,1]:
@@ -435,7 +469,7 @@ func _expression(glance: Vector2, joy: float, asking: bool, working: bool, cigar
 	eyes.position = Vector3(glance.y*.026,-glance.x*.035,EYE_DEPTH[_species])
 	_parts.Joy.position = eyes.position
 	var calm := lerpf(1.0, 0.62, cigar_show)
-	eyes.scale.y = (1 - .94*blink) * (FOCUS_EYES if working else 1.0 if asking else .85) * calm
+	eyes.scale.y = (1 - .94*blink) * (1.0 if asking or _listening else FOCUS_EYES if working else .85) * calm
 	var jaw: MeshInstance3D = _parts.Jaw
 	jaw.position = jaw_offset(_species)
 	if _species != &"penguin":
