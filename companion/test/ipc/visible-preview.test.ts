@@ -307,6 +307,44 @@ test.each([
 });
 
 test.each([
+  "• Waiting for background terminal (21m 44s • esc to interrupt) · 1 background terminal running",
+  "• Waiting for background terminals... (5s • esc to interrupt)",
+  "• Reconnecting... (5s • esc to interrupt)",
+])("working Codex keeps its latest update while %s with multiple sub-lines", async progressLine => {
+  const f = await remote("working");
+  try {
+    f.data.read.text = screen(
+      `• Checking the review run.\n\n    ▸ Ran 3 commands\n\n${progressLine}\n  └ j=/home/private/secret.sh\n  └ Tip: Press ^r to search`,
+      false,
+    );
+    await f.ask();
+    expect(f.frames).toMatchObject([{ text: "Checking the review run.", command: "3 commands" }]);
+    expect(JSON.stringify(f.frames)).not.toMatch(/private|secret|Tip:/i);
+  } finally { await f.close(); }
+});
+
+test("waiting progress row is rejected when Codex is idle or the label is unrecognized", async () => {
+  const fIdle = await remote("idle");
+  try {
+    fIdle.data.read.text = screen(
+      "• Checking the review run.\n\n• Waiting for background terminal (12s • esc to interrupt)\n  └ private",
+      false,
+    );
+    await fIdle.ask();
+    for (const frame of fIdle.frames) expect(frame).toMatchObject({ text: "", command: "" });
+  } finally { await fIdle.close(); }
+  const fUnknown = await remote("working");
+  try {
+    fUnknown.data.read.text = screen(
+      "• Private update.\n\n• Waiting for private approval (12s • esc to interrupt)\n  └ private",
+      false,
+    );
+    await fUnknown.ask();
+    for (const frame of fUnknown.frames) expect(frame).toMatchObject({ text: "", command: "" });
+  } finally { await fUnknown.close(); }
+});
+
+test.each([
   ["▸ Worked for 2m 13s • 7:45 PM\n\n• The fix is ready.\n  It passed.\n\n\n  Private /path paragraph\n  password private\n\n  https://example.org/private", ""],
   ["• First update\n\n    ▸ Ran 6 commands\n\n▸ Worked for 2m 13s • 7:45 PM\n\n• The fix is ready.\n  It passed.", "6 commands"],
 ])("idle Codex after a Worked-for divider shows the first answer paragraph %#", async (body, command) => {
