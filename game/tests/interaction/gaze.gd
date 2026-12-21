@@ -248,7 +248,7 @@ func _run() -> void:
 		_press(KEY_E, JOY_BUTTON_A)
 		assert(peer.frames[-1].type == "terminal.end" and controls.walk.seated)
 		_stand()
-		for tick in 60:
+		for tick in 66: # Allow the stand animation and a fresh lead dwell to finish.
 			controls.advance(1.0 / 60)
 		assert(controls._action_target().key == "b")
 		_cursor(true, "E · Beryl")
