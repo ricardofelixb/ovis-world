@@ -263,7 +263,9 @@ for (const scenario of [
         const replacement = { agent_key: row!.key };
         expect(replacement.agent_key).not.toBe(agent_key);
         expect(await waitFor("desk.terminal.grid")).toMatchObject(replacement);
-        send("focus.set", replacement);
+        // Unfocused seen.share works for a live lead once focus is released, and ignores wrong finish IDs.
+        send("focus.set", { agent_key: null });
+        send("seen.share", { ...replacement, finish: { ...row!.finish, id: 8 } });
         send("seen.share", { ...replacement, finish: row!.finish });
         await until(() => fake.log.seen.length > 0);
         expect(fake.log.seen).toEqual([{ ...row!.finish, presented: "new" }]);

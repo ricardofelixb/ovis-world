@@ -130,6 +130,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	gaze_voice.name = "GazeVoice"
 	add_child(gaze_voice)
 	gaze_voice.setup(_session, binder)
+	gaze_voice.engaged.connect(_acknowledge_lead)
 	gaze_voice.mic.tick.connect(feedback.play.bind("click"))
 	_session.input_focus_changed.connect(_sync_cursor.unbind(1))
 	_card.visibility_changed.connect(terminal.close)
@@ -648,12 +649,19 @@ func _visit() -> void:
 		var target: Target = _people.get(key)
 		if not _can_visit(target) or not walk.approach(target.approach, target.bounds.get_center()):
 			_cancel()
+			return
+		_acknowledge_lead(key)
 		return
 	# Recheck both the occupant (including a helper's parent) and the path
 	# before moving the body. Arrival can request terminal control.
 	if _goal != pointer.current or not _can_visit(_goal) or not walk.visit(_goal.approach, _goal.bounds.get_center()):
 		_cancel()
 		pointer.select(null)
+
+
+func _acknowledge_lead(key: String) -> void:
+	_binder.share_seen(key)
+	notice.mark_visited(key)
 
 
 func _arrived() -> void:

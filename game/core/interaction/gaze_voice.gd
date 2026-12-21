@@ -1,5 +1,7 @@
 extends CanvasLayer
 
+signal engaged(agent_key: String)
+
 const SessionState = preload("res://core/session.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
@@ -163,6 +165,7 @@ func _begin(key: String, row: Dictionary) -> void:
 		_voice = _session.comfort.agent_voice(key, row)
 		frame.voice = _voice
 	_session.link.send(frame)
+	engaged.emit(key)
 
 
 func _begin_replay(key: String, row: Dictionary) -> void:
@@ -194,6 +197,7 @@ func _begin_replay(key: String, row: Dictionary) -> void:
 		"confirm_id": _confirm_id(),
 		"voice": _voice,
 	})
+	engaged.emit(key)
 
 
 func _set_actor_listening(on: bool) -> void:

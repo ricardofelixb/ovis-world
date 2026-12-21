@@ -213,6 +213,26 @@ func test_live_watch_does_not_mark_a_finish_seen_while_away() -> void:
 	_cleanup()
 
 
+func test_standing_visit_clears_receiptless_finish_only_in_foreground() -> void:
+	_mount()
+	_patch([_put("a", {"finishSeen":true}), _put("b", {"attention":"done", "paneName":"Beryl"})])
+	hud.advance(hud.HOLD)
+	var badge := hud.get_node("Badge") as Control
+	check(badge.visible and hud.waiting_count() == 1, "unvisited receiptless finish stays in badge")
+	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	hud.mark_visited("b")
+	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	check(badge.visible and hud.waiting_count() == 1, "blurred visit never clears receiptless finish")
+	hud.mark_visited("b")
+	check(not badge.visible and hud.waiting_count() == 0 and session.focused_agent_key.is_empty(),
+		"standing jump or voice engagement clears receiptless finish without sitting")
+	_patch([_put("b", {"attention":"working"})])
+	_patch([_put("b", {"attention":"done"})])
+	hud.advance(hud.HOLD)
+	check(badge.visible and hud.waiting_count() == 1, "a later receiptless finish re-arms the badge")
+	_cleanup()
+
+
 func test_focused_receiptless_finish_stays_cleared_and_rearms() -> void:
 	_mount()
 	var card := hud.get_node("Card") as Control

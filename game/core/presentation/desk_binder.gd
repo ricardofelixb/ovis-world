@@ -303,6 +303,17 @@ func travel(number: int) -> void:
 	_refresh()
 
 
+func share_seen(key: String) -> void:
+	if key.is_empty() or not is_inside_tree() or not _session.has_input_focus \
+		or _session.link.state != SessionState.Link.State.READY or _session.mirror.needs_snapshot:
+		return
+	var agent: Dictionary = _session.mirror.agents.get(key, {})
+	if agent.is_empty() or Board._helper(agent) or agent.get("freshness", "live") != "live":
+		return
+	if agent.get("attention") == "done" and agent.get("finish") and not agent.get("finishSeen", false):
+		_session.link.send({"v":1, "type":"seen.share", "agent_key":key, "finish":agent.finish})
+
+
 func _focus_changed(key: String) -> void:
 	if not is_inside_tree():
 		return
@@ -310,11 +321,9 @@ func _focus_changed(key: String) -> void:
 	_clear_live_spill()
 	_watch = identity(key)
 	_render()
-	if _watch.is_empty() or not _session.has_input_focus or _session.link.state != SessionState.Link.State.READY:
+	if _watch.is_empty():
 		return
-	var agent: Dictionary = _session.mirror.agents[key]
-	if not Board._helper(agent) and agent.get("attention") == "done" and agent.get("finish") and not agent.get("finishSeen", false):
-		_session.link.send({"v":1, "type":"seen.share", "agent_key":key, "finish":agent.finish})
+	share_seen(key)
 
 
 func _refresh() -> void:
