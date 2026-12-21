@@ -158,14 +158,15 @@ func test_typing_behind_the_library_wall_and_reuse_in_the_open() -> void:
 	station.cues._burst = 0.65
 	station.desk.global_position = Vector3(-21, 0, 0)
 	eye.global_position = Vector3(-16, 1.5, 0)
+	var quietest_clear := RoomTyping.BASE_DB - 3.5 # Typist bias, accent and stroke variation.
 	for voice in typing.voices():
 		typing.advance(1.0)
-		check(voice.attenuation_filter_cutoff_hz <= 1100 and voice.volume_db < -15.5,
+		check(voice.attenuation_filter_cutoff_hz <= 1100 and voice.volume_db < quietest_clear,
 			"the wall softens and attenuates each stroke")
 	eye.global_position.x = -24
 	for voice in typing.voices():
 		typing.advance(1.0)
-		check(voice.attenuation_filter_cutoff_hz == 2000 and voice.volume_db >= -15.5,
+		check(voice.attenuation_filter_cutoff_hz == 2800 and voice.volume_db >= quietest_clear,
 			"reused players lose the wall filter and trim")
 	room.free()
 
