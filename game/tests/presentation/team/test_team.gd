@@ -107,11 +107,19 @@ func test_quiet_syllables_taper_into_the_helper_smile() -> void:
 			var jaw := mouth.mesh
 			var mid_height := mouth.scale.y
 			var smile := helper.get_node_or_null("Head/Smile") as MeshInstance3D
-			check(smile and smile.visible and mouth.visible and smile.scale.x > .2 and smile.scale.x < .8,
-				"%s overlaps smile and jaw during the transition" % species)
+			# Only Codex fades its smile into a meter. Lips curl into the smile.
+			var meter := species == &"bot"
+			if meter:
+				check(smile and smile.visible and mouth.visible and smile.scale.x > .2 and smile.scale.x < .8,
+					"%s overlaps smile and jaw during the transition" % species)
+			var mid_curl := 0.0 if meter else mouth.get_blend_shape_value(0) * mid_height
 			helper.set_speaking(.001)
-			check(smile and smile.visible and smile.scale.x > .99 and mouth.scale.y < mid_height,
-				"%s restores the smile before silence" % species)
+			check(smile and mouth.scale.y < mid_height, "%s closes before silence" % species)
+			if meter:
+				check(smile.visible and smile.scale.x > .99, "%s restores the smile before silence" % species)
+			else:
+				var curl := mouth.get_blend_shape_value(0) * mouth.scale.y
+				check(mid_curl > .5 and mid_curl < curl and curl > .99, "%s curls into a full smile" % species)
 			var quiet_height := mouth.scale.y
 			helper.set_speaking(0)
 			check(mouth.mesh == jaw and not mouth.visible and absf(mouth.scale.y - quiet_height) < .01,
@@ -146,6 +154,19 @@ func test_speaking_helpers_retain_vowels_across_refresh_and_restore_the_latest_p
 		var smile := helper.get_node_or_null("Head/Smile") as Node3D
 		var idle := mouth if species == &"penguin" else smile
 		check(idle and idle.visible and idle.scale.is_equal_approx(Vector3.ONE) and is_zero_approx(idle.rotation.x), "now idle")
+		helper.free()
+
+
+func test_speech_never_draws_two_mouths_at_once() -> void:
+	# Codex keeps its level meter. The penguin has a beak and no smile.
+	for species: StringName in [&"sheep", &"pi", &"crab", &"arch", &"herald"]:
+		var helper := Team.Miniature.new(species, "one")
+		helper.pose({"attention":"idle"}, false, false, false)
+		var smile := helper.get_node("Head/Smile") as Node3D
+		var mouth := helper.get_node("Head/Mouth") as Node3D
+		for step in 21:
+			helper.set_speaking(step / 20.0)
+			check(smile.visible != mouth.visible, "%s shows one mouth at %d%%" % [species, step * 5])
 		helper.free()
 
 

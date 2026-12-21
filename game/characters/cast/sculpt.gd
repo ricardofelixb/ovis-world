@@ -33,6 +33,8 @@ var normals := PackedVector3Array()
 var colors := PackedColorArray()
 var finishes := PackedVector2Array()
 var indices := PackedInt32Array()
+# Closed-mouth position of each jaw vertex. Empty for every other joint.
+var closed := PackedVector3Array()
 
 func build(id: StringName) -> Dictionary[String, Mesh]:
 	if library.has(id):
@@ -59,7 +61,16 @@ func _join(joint: String) -> void:
 	arrays[Mesh.ARRAY_TEX_UV] = finishes
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	var shapes: Array[Array] = []
+	if closed.size():
+		var shape := []
+		shape.resize(Mesh.ARRAY_MAX)
+		shape[Mesh.ARRAY_VERTEX] = closed
+		shape[Mesh.ARRAY_NORMAL] = normals
+		shapes.append(shape)
+		mesh.blend_shape_mode = Mesh.BLEND_SHAPE_MODE_NORMALIZED
+		mesh.add_blend_shape(&"Closed")
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, shapes)
 	mesh.surface_set_material(0, paint)
 	parts[joint] = mesh
 	vertices.clear()
@@ -67,6 +78,15 @@ func _join(joint: String) -> void:
 	colors.clear()
 	finishes.clear()
 	indices.clear()
+	closed.clear()
+
+# Curl the lips into a smile and draw the tongue back behind them. The jaw is
+# nearly flat when closed, so cast.gd divides this weight by its height.
+func _curl(lips: int) -> void:
+	closed = vertices.duplicate()
+	for i in closed.size():
+		var bend := vertices[i].x / .021
+		closed[i] += Vector3(0, .012 * bend * bend - .004 + normals[i].y * .0025, 0) if i < lips else Vector3(0, 0, -.016)
 
 # A sphere swept over a box core gives a true constant-radius fillet. A zero
 # fillet selects an ellipsoid instead, with inverse-transpose normals.
@@ -294,6 +314,7 @@ func _face() -> void:
 		_p(ICE, 0,-2,0, 15,5,5, 5,LIGHT,0,24)
 		_join("Smile")
 		_p(ICE, 0,0,0, 18,17,7, 0,LIGHT,0,24)
+		_curl(vertices.size())
 	else:
 		for s: int in [-1,1]:
 			_p(eye, s*12,2,0, 16,6,6, 6,glass,s*18)
@@ -304,8 +325,10 @@ func _face() -> void:
 				_p(eye, i*14,0,0, 4,23-absi(i)*8,4, 4,LIGHT)
 		else:
 			_p(eye, 0,0,0, 20,21,7, 0,glass)
+			var lips := vertices.size()
 			if not luminous:
 				_p("ec8b81", 0,-10,5, 12,7,3)
+			_curl(lips)
 	_join("Jaw")
 
 # Tall square pupils, a "> <" squint and a three-pixel smile.
@@ -323,7 +346,18 @@ func _block_face() -> void:
 	_p(eye, 0,-5,0, 20,7,5, 3,GLASS)
 	_join("Smile")
 	_p(eye, 0,0,0, 21,20,6, 6,GLASS)
+	var bar := vertices.size()
+	# Corner pixels hide inside the open mouth and stand up as it closes.
+	for s: int in [-1,1]:
+		_p(eye, s*15,0,0, 6,6,5, 3,GLASS)
+	var lips := vertices.size()
 	_p("ec8b81", 0,-10,4, 13,7,3, 3)
+	_curl(lips)
+	for i in lips:
+		var lift := .001 if i < bar else .009
+		closed[i].y = vertices[i].y * (1.15 if i < bar else 2.0) + lift - .004
+		if i < bar:
+			closed[i].x *= .95
 	_join("Jaw")
 
 func _arms() -> void:
