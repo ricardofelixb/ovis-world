@@ -23,6 +23,7 @@ var _has_attention := false
 var _near := false
 var _listening := false
 var _nod := 0.0
+var _tilt := 0.0
 var _reduced := false
 var _hands: Array[MeshInstance3D] = []
 var _sleeves: Array[MeshInstance3D] = []
@@ -172,15 +173,17 @@ func _animate(t: float, delta := 0.0) -> void:
 	var nod := reading if active_work else -.22 if _asking or _done else -.09
 	var glance := .05 if active_work else .19
 	var track := _has_attention and not _rest and (_listening or _nod > 0.0 or _voice > 0.01 or (_near and not _working and not _asking and not _done))
-	var target := Vector2(clampf(_aim.x - (0.04 if _listening else 0.0), -.32, .24), _aim.y) if track \
+	var target := _aim if track \
 		else Vector2(nod + .032*sin(t*4), glance*sin(t*1.7))
 	_look = target if delta <= 0.0 else _look.lerp(target, 1.0 - exp(-delta * 10.0))
 	var nod_pitch := 0.26 * sin(PI * (1.0 - _nod / NOD_DURATION)) if _nod > 0.0 and not _reduced and not _rest else 0.0
 	var lean_z := 0.025 if _listening and not _reduced and not _rest else 0.0
+	var tilt_target := 0.09 if _listening and not _reduced and not _rest else 0.0
+	_tilt = tilt_target if delta <= 0.0 else lerpf(_tilt, tilt_target, 1.0 - exp(-delta * 10.0))
 	_head.position = SEAT + Vector3(0.0, .5 + .009*sin(t*3) + .034*bounce, lean_z)
-	_head.rotation = Vector3(_look.x + nod_pitch, _look.y, -.13 if _asking else .055*sin(t*2))
+	_head.rotation = Vector3(_look.x + nod_pitch, _look.y, -.13 if _asking else _tilt + .055*sin(t*2))
 	_eyes.position.y = -.012 if active_work else 0.0
-	var openness := 1.0 if _listening and not _rest else Cast.FOCUS_EYES if active_work else 1.0
+	var openness := Cast.FOCUS_EYES if active_work else 0.85 if _listening and not _rest else 1.0
 	_eyes.scale.y = .16 if _rest else openness * (1.0 - .92*smoothstep(.996, 1, sin(t*1.45)))
 	_arm(0, -1, t, bounce, wave, active_work)
 	_arm(1, 1, t, bounce, wave, active_work)

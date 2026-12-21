@@ -264,8 +264,8 @@ func test_helpers_and_cast_track_gaze_pause_to_listen_and_nod_on_send() -> void:
 	check(head.rotation.x > 0.35, "working helper returns to laptop")
 	helper.set_listening(true)
 	helper._process(0.4)
-	check(head.rotation.y > 0.25 and head.rotation.x < 0.2 and eyes.scale.y > 0.85,
-		"listening pauses laptop gaze and looks up at player")
+	check(head.rotation.y > 0.25 and head.rotation.x < 0.2 and eyes.scale.y <= 0.86 and eyes.scale.y > 0.7 and head.rotation.z > 0.03,
+		"listening pauses laptop gaze with calm eyes and subtle tilt")
 	helper.set_listening(false)
 	helper.acknowledge_send()
 	var before_nod := head.rotation.x
@@ -286,11 +286,12 @@ func test_helpers_and_cast_track_gaze_pause_to_listen_and_nod_on_send() -> void:
 	cast.call("set_attention", Vector3(1.2, 0.7, 2.0))
 	cast._process(0.4)
 	var cast_head := cast.get_node("Head") as Node3D
+	var cast_eyes := cast_head.get_node("Eyes") as Node3D
 	var work_pitch := cast_head.rotation.x
 	cast.call("set_listening", true)
 	cast._process(0.4)
-	check(cast_head.rotation.y > 0.25 and cast_head.rotation.x < work_pitch - 0.15,
-		"working cast lifts head and turns toward speaker while listening")
+	check(cast_head.rotation.y > 0.25 and cast_head.rotation.x < work_pitch - 0.15 and cast_eyes.scale.y <= 0.86 and cast_head.rotation.z > 0.03,
+		"working cast lifts head with calm eyes and subtle tilt while listening")
 	cast.call("set_listening", false)
 	cast.call("acknowledge_send")
 	var cast_before_nod := cast_head.rotation.x

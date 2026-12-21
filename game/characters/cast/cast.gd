@@ -19,6 +19,7 @@ var _voice := 0.0
 var _width := 0.0
 var _listening := false
 var _nod := 0.0
+var _tilt := 0.0
 var _pitch := 0.0
 var _time := 0.0
 var _elapsed := 0.0
@@ -406,9 +407,7 @@ func _pose(delta: float) -> void:
 	var pleased := maxf(joy, maxf(stretch * 0.85, coffee_lift * 0.75))
 	var bob := sin(t*2.3) * .004 + joy * (.018 + .012*sin(12*_elapsed)) + stretch * 0.024
 	var glance := _aim
-	if _listening:
-		glance = Vector2(clampf(_aim.x - 0.04, -.24, .19), _aim.y)
-	elif nodding:
+	if _listening or nodding:
 		glance = _aim
 	elif working and habit == &"":
 		glance = _reading
@@ -430,7 +429,9 @@ func _pose(delta: float) -> void:
 	_look = glance if delta == 0 else _look.lerp(glance, 1 - exp(-delta*8))
 	var nod_pitch := 0.22 * sin(PI * (1.0 - _nod / NOD_DURATION)) if nodding else 0.0
 	var lean_z := 0.015 if _listening and not _reduced else 0.0
-	var roll := -.11 if asking else .09 * _habit_side * glance_amt + .046 * sin(t*1.5)
+	var tilt_target := 0.08 if _listening and not _reduced else 0.0
+	_tilt = tilt_target if delta == 0 else lerpf(_tilt, tilt_target, 1.0 - exp(-delta * 10.0))
+	var roll := -.11 if asking else _tilt + .09 * _habit_side * glance_amt + .046 * sin(t*1.5)
 	_head.position = SEAT_EYES + Vector3(0.0, bob, lean_z)
 	_pitch = _look.x - joy*.08 + nod_pitch
 	_head.rotation = Vector3(_pitch, _look.y, roll)
@@ -469,7 +470,7 @@ func _expression(glance: Vector2, joy: float, asking: bool, working: bool, cigar
 	eyes.position = Vector3(glance.y*.026,-glance.x*.035,EYE_DEPTH[_species])
 	_parts.Joy.position = eyes.position
 	var calm := lerpf(1.0, 0.62, cigar_show)
-	eyes.scale.y = (1 - .94*blink) * (1.0 if asking or _listening else FOCUS_EYES if working else .85) * calm
+	eyes.scale.y = (1 - .94*blink) * (1.0 if asking else FOCUS_EYES if working else .85) * calm
 	var jaw: MeshInstance3D = _parts.Jaw
 	jaw.position = jaw_offset(_species)
 	if _species != &"penguin":
