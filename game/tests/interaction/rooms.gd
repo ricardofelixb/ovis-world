@@ -35,6 +35,7 @@ func _interrupt_visits(card: Card) -> void:
 		var target := controls.pointer.current
 		var approach := target.approach
 		_press(KEY_E, JOY_BUTTON_A)
+		assert(controls._fade.visible and not controls.walk.moving, "Tab+E starts fade: " + reason)
 		controls.advance(.1)
 		match reason:
 			"escape":
@@ -61,9 +62,9 @@ func _interrupt_visits(card: Card) -> void:
 			"disconnect": peer.state = Peer.State.STOPPED
 			"reconnect": peer.receive({"v":1, "type":"link.state", "state":"reconnecting"})
 		controls.advance(.6)
-		assert(not card.visible and controls.walk.standing and not controls.walk.moving, reason)
+		assert(not card.visible and controls.walk.standing and not controls.walk.moving and not controls._fade.visible, reason)
 		assert(controls.walk.body.global_position == start and peer.frames.is_empty(), reason)
-		assert(not controls.pointer.active and session.focused_agent_key.is_empty(), reason)
+		assert(not controls._tab_selected() and not controls.pointer.active and session.focused_agent_key.is_empty(), reason)
 		target.approach = approach
 		peer.state = Peer.State.READY
 		peer.host_state = "connected"
@@ -418,14 +419,25 @@ func _visit_carrel(desk: Node3D) -> void:
 	var eye := walk.eye
 	var seat := desk.get_node("focus_camera") as Camera3D
 	_select("lead00")
-	_press(KEY_E, JOY_BUTTON_A)
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	_finish()
 	assert(walk.seated)
 	session.comfort.change("reduce_motion", false)
 	_stand()
 	peer.frames.clear()
 	var start := walk.body.global_position
-	_select("lead08") # Activate before the first turn, while leaving another desk.
+	_select("lead08") # Jump before the first turn, while leaving another desk.
 	var target := controls.pointer.current
+	_press(KEY_E, JOY_BUTTON_A)
+	controls.advance(.1)
+	assert(controls._fade.visible and not walk.moving and walk.body.global_position == start and peer.frames.is_empty())
+	controls.advance(.12)
+	_assert_jump("lead08")
+	controls.advance(.28)
+	_cursor(true)
+
+	# With the selection cleared, E at the same carrel sits and opens the terminal.
+	start = walk.body.global_position
 	var held := InputEventKey.new()
 	held.keycode = KEY_E
 	held.unicode = 101
@@ -508,31 +520,34 @@ func _run() -> void:
 	_interrupt_gaze_visits(card, binder)
 	_ride_lift(binder, card)
 	_jump_alerts(binder)
-	for key: Key in [KEY_ENTER, KEY_E]:
-		_select("lead01")
-		controls.advance(.016)
-		assert(controls.pointer.current.key == "lead01" and eye.global_position.distance_to(controls.pointer.current.bounds.get_center()) > 8)
-		_cursor(true, "E · Studio lead01")
-		_press(key, JOY_BUTTON_A)
-		if key == KEY_ENTER:
-			assert(controls.walk.moving and controls._goal.key == "lead01")
-			_press(KEY_ESCAPE, JOY_BUTTON_B)
-			continue
-		assert(controls.walk.seated and not controls.walk.moving, "reduced motion skips travel and seating animation")
-		assert(session.focused_agent_key == "lead01" and peer.frames.size() >= 1 and peer.frames[0].type == "focus.set")
-		_stand()
-		peer.frames.clear()
+	_select("lead01")
+	controls.advance(.016)
+	assert(eye.global_position.distance_to(controls.pointer.current.bounds.get_center()) > 8)
+	_cursor(true, "E · Studio lead01")
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	assert(controls.walk.moving and controls._goal.key == "lead01")
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	_patch_agents({"lead01":{"attention":"done", "finish":{"epoch":"e", "id":1}, "finishSeen":false}})
+	_select("lead01")
+	_press(KEY_E, JOY_BUTTON_A)
+	assert(not controls._fade.visible, "reduced motion skips the jump animation")
+	_assert_jump("lead01", true)
+	assert(peer.frames.size() == 1 and peer.frames[0].finish == roster.lead01.finish,
+		"Tab+E shares the finish receipt without requesting terminal control")
+	_patch_agents({"lead01":{"finishSeen":true}})
+	peer.frames.clear()
 	# Once walking, E cancels the walk and fade-travels to the gazed target.
-	# Start in the aisle so lead02 doesn't block the lift panel.
-	controls.walk.body.global_position = Vector3(7.7, 0, 3.0)
+	# Start in front of the lift to keep its panel in view during the walk.
+	controls.walk.body.global_position = Vector3(0.0, 0.0, 2.0)
 	session.comfort.change("reduce_motion", false)
-	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+	_select("lead01")
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	assert(controls.walk.moving and not controls._fade.visible)
 	controls.advance(0.1)
 	_motion(Vector2.ONE)
-	_aim_at(panel)
-	_dwell()
+	# Track the panel as the player moves until the prompt appears.
+	for _frame in 12:
+		_aim_at(panel)
 	_cursor(true, "E · Choose floor")
 	roster.erase("scout")
 	_press(KEY_E, JOY_BUTTON_A)
