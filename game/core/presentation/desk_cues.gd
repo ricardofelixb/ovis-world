@@ -263,6 +263,9 @@ func set_focused(focused: bool) -> void:
 func output(value: float, color: Color) -> void:
 	intensity = value
 	_measured_color = color
+	if value > 0.0 and _habits.active != &"" and actor is Cast:
+		_habits.cancel()
+		(actor as Cast).set_habit(&"", 0.0, 0.0)
 	if _desk:
 		_update_spill()
 		_pose_hands()
