@@ -78,6 +78,19 @@ func test_v_listening_pauses_typing_and_acknowledge_nods_before_resuming() -> vo
 	for i in 30:
 		sheep.call("advance", 0.1)
 	check(player.get_current_node() == &"typing", "resumes typing after nod finishes")
+	for fallback: StringName in [&"waiting", &"failed", &"unknown"]:
+		state.set("state", fallback)
+		sheep.call("set_listening", true)
+		sheep.call("advance", 0.1)
+		check(player.get_current_node() == &"listen", "listens while " + str(fallback))
+		sheep.call("set_listening", false)
+		sheep.call("acknowledge_send")
+		sheep.call("advance", 0.1)
+		check(player.get_current_node() == &"nod", "nods while " + str(fallback))
+		for i in 30:
+			sheep.call("advance", 0.1)
+		check(player.get_current_node() == &"still", "returns to fallback after nod while " + str(fallback))
+	state.set("state", &"working")
 	session.reduced_motion = true
 	sheep.call("acknowledge_send")
 	sheep.call("advance", 0.1)

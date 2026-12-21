@@ -149,7 +149,7 @@ func _play(pose: StringName, delta: float) -> void:
 
 
 func _pose() -> StringName:
-	if input.state in [&"working", &"idle", &"done-unseen", &"blocked"]:
+	if input.state not in [&"offline", &"invalid"]:
 		if input.listening:
 			return &"listen"
 		if _nod_remaining > 0.0:
