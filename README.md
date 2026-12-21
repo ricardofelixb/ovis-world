@@ -47,17 +47,19 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | Jump to the next agent waiting on you | Ctrl+Shift+E |
 | Change floors | Ctrl+Shift+F anywhere, or E at the FLOORS panel by the lift |
 | Search agents on every floor and go to one | Ctrl+Shift+A |
-| Office overview | Ctrl+Shift+Q opens. Arrows, WASD or HJKL move between desks. Tab / Shift+Tab cycles. Enter, Space or click visits a desk. PageUp / PageDown, `[` / `]`, 1–9, the wheel or a row click switches floors. Left past the first desk focuses the floor list, then Up / Down switches floors and Right or Enter returns to desks. Esc closes. |
+| Office overview | Ctrl+Shift+O opens or closes the overview, even while seated. Arrows, WASD or HJKL move between desks. Tab / Shift+Tab cycles. Enter, Space or click visits a desk. PageUp / PageDown, `[` / `]`, 1–9, the wheel or a row click switches floors. Left past the first desk focuses the floor list, then Up / Down switches floors and Right or Enter returns to desks. Esc closes. |
 | Star your starting floor | F in the floor directory |
 | Hire an agent | E at a vacant desk |
 | Talk to an agent or helper | Aim and tap V to record, tap again to send, Esc to cancel |
 | Dismiss a lead agent | X, or the close button while seated |
 | Watch helpers | E on **+N** to cycle them, read-only |
 | Sit and type | Enter at a desk, Shift+Enter for a new line |
-| Scroll, zoom, fullscreen | Wheel, Ctrl+wheel, F11 |
+| Send Esc to the focused terminal | Esc keeps you seated, even in fullscreen |
+| Stand up | Ctrl+Shift+Q, even in fullscreen, or click outside the seated panel |
+| Scroll, zoom, toggle fullscreen | Wheel, Ctrl+wheel, F11 |
 | Copy and paste in the terminal | Drag to copy on release, Ctrl+Shift+C to copy again. Paste with Ctrl+V (Cmd+V on macOS) or Ctrl+Shift+V. Ctrl+C interrupts. |
 | Dictate | Hold Ctrl+Shift+Space, release, then press Enter yourself |
-| Back out | Escape |
+| Cancel dictation, close a menu or back out while roaming | Esc |
 
 Open **Settings → Controls** to see shortcuts for Roaming, Office and Desk. Select a button under Roaming to change a shortcut.
 
