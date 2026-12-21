@@ -236,6 +236,8 @@ test.each([
   " \tM config/report.csv",
   ">     M billing/payroll.csv",
   "> ```sh\n> M billing/payroll.csv\n> ```",
+  "```\n> ```\nM docs/example.md\n```",
+  "- Changes:\n    ```\n  M billing/payroll.csv\n    ```",
   "Check C:\\Users\\private\\secret.txt",
   "Check `C:\\Users\\alex\\secret.txt`.",
   "Check `C:/Users/alex/secret.txt`.",

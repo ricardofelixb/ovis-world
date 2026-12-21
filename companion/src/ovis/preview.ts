@@ -15,8 +15,6 @@ export function previewStamp(snapshot: SessionSnapshot, pane: SessionSnapshot["p
     pane.workspace_id, pane.tab_id, pane.pane_id, pane.terminal_id, pane.agent, pane.parent_pane_id, agentSessionKey(pane.agent_session)])).digest("hex");
 }
 
-const fenceOpen = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/u;
-const fenceClose = /^ {0,3}(`{3,}|~{3,})[ \t]*$/u;
 const indentedCode = /^(?: {4}| {0,3}\t)/u;
 const blockMark = /^\s*(?:#{1,6} |[-*+] |\d+[.)] |> )/u;
 const inlineLink = /!?\[([^\]\n]{0,200})\]\(([^()\s]{1,2000})(?:\s+"[^"\n]{0,200}")?\)/gu;
@@ -34,27 +32,11 @@ const secretLiteral = /\$|```|~~~|\d{6}|\b(?:sk-|sk_(?:live|test)_|rk_(?:live|te
 function prose(value: unknown) {
   if (typeof value !== "string") return "";
   const opening = Bun.stripANSI(value).replace(/^(?:[ \t]*\r?\n)+/, "").split(/\r?\n[ \t]*\r?\n/, 1)[0]!.trimEnd();
-  if (opening.length > 65536 || indentedCode.test(opening)) return "";
+  if (opening.length > 65536 || /```|~~~/.test(opening) || indentedCode.test(opening)) return "";
   const lines: string[] = [];
-  let fenceChar = "", fenceLen = 0;
   for (const line of opening.split(/\r?\n/)) {
     if (indentedCode.test(line)) continue;
     const body = line.replace(/^(?: {0,3}> ?)+/u, "");
-    if (fenceLen) {
-      const close = fenceClose.exec(body);
-      if (close && close[1]![0] === fenceChar && close[1]!.length >= fenceLen) {
-        fenceChar = "";
-        fenceLen = 0;
-      }
-      continue;
-    }
-    const open = fenceOpen.exec(body);
-    if (open) {
-      const marker = (open[1] ?? open[2])!;
-      fenceChar = marker[0]!;
-      fenceLen = marker.length;
-      continue;
-    }
     if (indentedCode.test(body) || standaloneLink.test(body.trim())) continue;
     const stripped = body.replace(blockMark, "");
     if (indentedCode.test(stripped)) continue;
