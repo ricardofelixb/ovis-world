@@ -61,11 +61,11 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 
 Open **Settings → Controls** to see shortcuts for Roaming, Office and Desk. Select a button under Roaming to change a shortcut.
 
-When your Ovis host offers speech, the agent at your desk can read a new final reply aloud. Press **Ctrl+Shift+S** or use **Settings → Voices** to toggle spoken replies. The shortcut briefly confirms the change at the bottom of the screen. Turning off spoken replies leaves the microphone available. Typing, pressing Esc, or leaving the desk stops the reply; your camera stays on the desk while it speaks. If Codex has no transcript and no completion footer yet, the game waits a couple of seconds to confirm the visible reply.
+Only **Talk (V)** while roaming gets a spoken reply. When the host supports speech and both **Master** and **Voice** are above zero, the agent or helper reads its verified reply aloud. Press **Esc** to stop playback. To keep using the microphone without hearing replies, set **Voice** to zero. Seated typing and dictation always get silent replies.
 
-**Privacy:** Enabling spoken replies sends the full, unfiltered final answer to the connected Ovis host for speech. It can read private text aloud, even when the desk preview hides it.
+**Privacy:** For spoken V replies, World sends the final answer to the connected Ovis host’s speech service without the desk preview’s privacy filters. It can read private text aloud.
 
-Open **Voices** to see your favorites, or expand **Other voices** to find the rest. Use **Play** to hear any voice at your saved volume, even with spoken replies off. Heart the voices you want agents to use. Each agent gets a voice from your favorites and keeps it when its identity is known. Hosts without speech don't show these controls; dictation is separate.
+Open **Settings → Voices** to adjust Voice volume and see your favorites. Expand **Other voices** to find the rest. Use **Play** to preview a voice and heart the ones you want agents to use. Each agent gets a voice from your favorites and keeps it when its identity is known. Hosts without speech don’t show these controls.
 
 Your keys reach whatever runs in the agent's terminal, so check it before you press Enter. Read the [desk limits](docs/live-desk.md#native-input) and how to set up [offline dictation](companion/local-stt/README.md).
 

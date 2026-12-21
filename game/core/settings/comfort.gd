@@ -12,8 +12,7 @@ const BUTTONS := {"next_target": JOY_BUTTON_RIGHT_SHOULDER, "previous_target": J
 const AXES := [["left", "right"], ["forward", "back"], ["look_left", "look_right"], ["look_up", "look_down"]]
 # These Ctrl+Shift chords must never be replaced by a saved single-key binding.
 const CHORDS := {"push_to_talk": KEY_SPACE, "next_alert": KEY_E, "floors_menu": KEY_F,
-	"agents_menu": KEY_A, "overview_menu": KEY_Q, "terminal_copy": KEY_C, "terminal_paste": KEY_V,
-	"toggle_speech": KEY_S}
+	"agents_menu": KEY_A, "overview_menu": KEY_Q, "terminal_copy": KEY_C, "terminal_paste": KEY_V}
 const MOUSE := {"point": MOUSE_BUTTON_LEFT, "drag": MOUSE_BUTTON_RIGHT, "settings": MOUSE_BUTTON_MIDDLE}
 const RANGES := {"fov": [70, 100, 1], "sensitivity": [10, 300, 10], "caption_size": [14, 40, 2],
 	"card_scale": [100, 200, 10], "terminal_font_size": [12, 28, 1],
@@ -27,7 +26,7 @@ var _temporary_voices := {}
 var _voice_bag: Array = []
 var values := {"fov": 80, "sensitivity": 100, "invert_y": false, "gamepad": true,
 	"captions": true, "caption_size": 20, "card_scale": 100, "terminal_font_size": 16,
-	"reduce_motion": false, "speak_replies": true,
+	"reduce_motion": false,
 	"terminal_high_contrast": false, "toggle_push_to_talk": false,
 	"master": 100, "ambience": 100, "voice": 100}
 var keys := KEYS.duplicate()

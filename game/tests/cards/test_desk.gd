@@ -132,12 +132,11 @@ func test_silent_seat_and_explicit_resume_only_on_the_monitor() -> void:
 	session.free()
 
 
-func test_vanilla_passes_speech_chord_and_keeps_dictation() -> void:
+func test_vanilla_forwards_ctrl_shift_s_and_keeps_dictation() -> void:
 	_seat()
 	desk.begin()
 	_ready_input()
-	var chord := _key(KEY_S, "", true, true)
-	check(not session.speech_shortcut(chord), "vanilla Ovis does not reserve Ctrl+Shift+S")
+	_key(KEY_S, "", true, true)
 	var forwarded: Dictionary = peer.frames[-1]
 	var ctrl: bool = forwarded.get("ctrl", false)
 	check(str(forwarded.get("key")).to_lower() == "s" and ctrl, "deliver chord to terminal")
@@ -145,33 +144,18 @@ func test_vanilla_passes_speech_chord_and_keeps_dictation() -> void:
 	session.free()
 
 
-func test_blur_interrupts_spoken_reply_without_revoking_input() -> void:
+func test_blur_preserves_input_without_arming_speech() -> void:
 	_seat()
 	session.mirror.machines.m.speech = true
 	session.mirror.machines.m.freshness = "live"
-	session.comfort.values.speak_replies = true
-	var seat := Node3D.new()
-	session.add_child(seat)
-	var reply := preload("res://core/cards/reply_card.gd").new()
-	seat.add_child(reply)
-	reply.setup(session, seat)
-	desk.grant_changed.connect(reply.seat_grant)
 	desk.begin()
 	_ready_input()
-	var listen: Dictionary = peer.frames.filter(func(f: Dictionary) -> bool: return f.type == "speech.listen")[-1]
-	var sentence := {"type":"voice.reply.text", "agent_key":"a", "confirm_id":listen.confirm_id, "sentence_id":12,
-		"text":"Spoken reply", "final":false}
-	peer.received.emit(sentence)
-	check(reply.visible and not reply.speaker.queue.is_empty(), "seat grant arms a reply without Enter or a binding check")
-	peer.frames.clear()
 	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
-	peer.received.emit(sentence)
 	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
 	session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
-	check(peer.frames.size() == 2 and str(peer.frames[0].type) == "speech.stop" and str(peer.frames[1].type) == "speech.listen" \
-		and str(peer.frames[1].confirm_id) != str(listen.confirm_id), "stop and rearm once without revoking the grant")
-	check(not reply.visible and reply.speaker.queue.is_empty() and str(desk._id) == "token", "late speech cannot resume playback")
+	check(not peer.frames.any(func(f: Dictionary) -> bool: return str(f.type).begins_with("speech.")), "no seat listener")
+	check(str(desk._id) == "token", "keep the existing grant")
 	session.free()
 
 
@@ -855,23 +839,22 @@ func test_seated_panel_routes_navigation_yields_to_f11_and_stands_on_single_esca
 	_key(KEY_END, "", true)
 	check(panel.window.end == view.grid_size, "Shift+End jumps seated_panel to live")
 
-	# Caption suspend/restore while in floating panel.
 	desk.suspend(true)
-	check(not panel.visible and panel.is_active(), "suspend hides seated_panel for spoken reply")
+	check(not panel.visible and panel.is_active(), "suspend hides seated_panel without closing it")
 	check(surface.material_override == live_glass, "suspending seated panel restores live 3D monitor")
 	desk.suspend(false)
-	check(panel.visible, "unsuspend restores seated_panel after speech")
+	check(panel.visible, "unsuspend restores seated_panel")
 	check((surface.material_override as StandardMaterial3D).albedo_texture == null, "unsuspending seated panel blanks 3D monitor again")
 
-	# F11 toggles full-bleed on top, hides seated_panel; speech suspend restores F11 cleanly; Escape exits F11 back to seated_panel.
+	# F11 toggles full-bleed on top, hides seated_panel; unsuspend restores F11 cleanly; Escape exits F11 back to seated_panel.
 	_key(KEY_F11)
 	check(desk.screen.visible and not panel.visible, "F11 hides seated_panel while screen is active")
 	check((surface.material_override as StandardMaterial3D).albedo_texture == null, "F11 keeps 3D monitor blanked")
 	desk.suspend(true)
-	check(not desk.screen.visible and not panel.visible, "speech suspends both screen and seated_panel")
+	check(not desk.screen.visible and not panel.visible, "suspend hides both screen and seated_panel")
 	check(surface.material_override == live_glass, "suspending F11 restores live 3D monitor")
 	desk.suspend(false)
-	check(desk.screen.visible and not panel.visible, "speech end restores F11 without exposing seated_panel behind it")
+	check(desk.screen.visible and not panel.visible, "unsuspend restores F11 without exposing seated_panel behind it")
 	check((surface.material_override as StandardMaterial3D).albedo_texture == null, "restoring F11 blanks 3D monitor again")
 	var esc := InputEventKey.new()
 	esc.pressed = true

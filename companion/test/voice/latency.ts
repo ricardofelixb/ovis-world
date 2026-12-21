@@ -15,6 +15,7 @@ const fake = await startFakeOvis({ runtime: "hc", steps: [
     { at_ms: 2 * n + 2, roster: [{ ...roster, status: "done" as const, finish_id: n + 1 }] },
   ]).flat(),
 ] }, {
+  transcript: "Sky?",
   conversation: () => ({ source: "codex-transcript", history_id: "orbit", turns }),
   async speak(request) {
     const body = await request.json();
@@ -24,14 +25,13 @@ const fake = await startFakeOvis({ runtime: "hc", steps: [
     return new Response(wav, { headers: { "content-type": "audio/wav" } });
   },
 });
-// Native Enter drives only the simulated agent, not the speech channel.
+// Simulate one response per roaming take.
 let working = false;
 let finish: ReturnType<typeof setTimeout> | undefined;
 const inject = setInterval(() => {
   if (working) return;
   const n = starts.length;
-  const enter = fake.log.frames.filter(f => f.type === "input" && f.text === "\r")[n];
-  if (enter?.type !== "input" || !fake.log.sent.some(f => f.type === "input-result" && f.id === enter.id && f.ok)) return;
+  if (!fake.log.frames.filter(f => f.type === "submit" && f.text === "Sky?")[n]) return;
   working = true;
   turns.push({ role: "user", ts: String(2 * n), parts: [{ kind: "text", text: "Sky?" }] });
   fake.advance(1);
@@ -43,9 +43,9 @@ const inject = setInterval(() => {
   }, 220);
 }, 5);
 try {
-  await Bun.write(`${root}/ovis-world/config.json`, JSON.stringify({ url: fake.url, transcribe_via: "off" }));
+  await Bun.write(`${root}/ovis-world/config.json`, JSON.stringify({ url: fake.url, transcribe_via: "vps" }));
   const child = Bun.spawn(["tools/godot.sh", "--headless", "--audio-driver", "Dummy", "--path", "game", "--script",
-    "res://tests/interaction/speech-trace.gd"], { env: { ...process.env, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root }, stdout: "pipe" });
+    "res://tests/interaction/speech-trace.gd"], { env: { ...process.env, QA_WAV: `${import.meta.dir}/ready.wav`, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root }, stdout: "pipe" });
   const timeout = setTimeout(() => child.kill(), 20000);
   try {
     for await (const line of child.stdout.pipeThrough(new TextDecoderStream())) {
@@ -55,7 +55,7 @@ try {
     assert.equal(await child.exited, 0);
     assert.equal(starts.length, 20);
     assert.deepEqual(previews, Array.from({ length: 2 }, () => ({ voice: "vera", text: "Here is how I sound." })));
-    assert(!fake.log.frames.some(f => f.type === "submit"));
+    assert(!fake.log.frames.some(f => f.type === "input"));
   } finally {
     clearTimeout(timeout);
     if (child.exitCode === null) child.kill();

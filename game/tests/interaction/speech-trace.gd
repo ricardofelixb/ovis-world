@@ -3,8 +3,7 @@ extends SceneTree
 const SessionState = preload("res://core/session.gd")
 var speaker := preload("res://core/voice/speaker.gd").new()
 var capture := AudioEffectCapture.new()
-var desk := preload("res://core/terminal/desk_input.gd").new()
-var grant := ""
+var receipt := ""
 var preview := preload("res://core/settings/voice_preview.gd").new()
 
 
@@ -17,41 +16,36 @@ func _run() -> void:
 	var session := root.get_node("Session") as SessionState
 	var bus := AudioServer.get_bus_index("Voice")
 	AudioServer.add_bus_effect(bus, capture)
-	var seat := Node3D.new()
-	root.add_child(seat)
+	var actor := Node3D.new()
+	root.add_child(actor)
 	var eye := Camera3D.new()
 	root.add_child(eye)
 	eye.position.z = 1
 	root.add_child(speaker)
-	speaker.mount(seat)
+	speaker.mount()
+	speaker.roaming_source = weakref(actor)
 	session.link.pcm.connect(speaker.chunk)
 	session.link.received.connect(func(frame: Dictionary) -> void:
-		if frame.type == "terminal.state" and frame.ready:
-			grant = frame.input_id
-			session.link.send({"v":1, "type":"speech.listen", "agent_key":frame.agent_key,
-				"input_id":grant, "confirm_id":grant, "voice":"george"})
-		if frame.type == "voice.reply.text" and frame.confirm_id == grant:
+		if frame.type == "voice.end":
+			assert(frame.error == "", str(frame.error))
+			receipt = "talk-%d" % frame.clip_id
+		if frame.type == "voice.reply.text" and frame.confirm_id == receipt:
 			speaker.sentence(frame))
-	root.add_child(desk)
-	desk.setup(session)
-	desk.mic.stream = null
 	session.start_desktop()
 	while session.mirror.agents.is_empty():
 		await process_frame
-	var agent: Dictionary = session.mirror.agents.values()[0]
-	session.focus(str(agent.key))
-	desk.begin()
-	while grant.is_empty():
+	var wav := FileAccess.get_file_as_bytes(OS.get_environment("QA_WAV"))
+	var caps: Dictionary = session.mirror.agents.values()[0].capabilities
+	while not caps.get("dictate"):
 		await process_frame
+		caps = session.mirror.agents.values()[0].capabilities
 	for i in 20:
 		capture.clear_buffer()
-		for ch in "Sky?\n":
-			var key := InputEventKey.new()
-			key.pressed = true
-			key.keycode = KEY_ENTER if ch == "\n" else KEY_NONE
-			key.unicode = ch.unicode_at(0)
-			desk.handle(key)
-			await process_frame
+		var agent: Dictionary = session.mirror.agents.values()[0]
+		var clip := SessionState.Link.next_clip()
+		session.link.send({"v":1, "type":"talk.begin", "agent_key":agent.key,
+			"stamp":agent.previewStamp, "clip_id":clip, "voice":"george"})
+		session.link.clip(clip, wav)
 		var audible := false
 		while not audible:
 			await process_frame
@@ -64,9 +58,7 @@ func _run() -> void:
 			await process_frame
 	AudioServer.remove_bus_effect(bus, AudioServer.get_bus_effect_count(bus) - 1)
 	speaker.queue_free()
-	session.focus("")
 	assert(session.focused_agent_key.is_empty())
-	session.comfort.change("speak_replies", false)
 	root.add_child(preview)
 	preview.setup(session.link)
 	var master := AudioServer.get_bus_index("Master")

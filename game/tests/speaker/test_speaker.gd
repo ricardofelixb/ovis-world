@@ -62,14 +62,17 @@ func test_first_sentence_keeps_quiet_onset_and_pauses_across_packets() -> void:
 
 func test_silent_lead_in_releases_on_final_or_either_limit() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
-	var seat := Node3D.new()
-	tree.root.add_child(seat)
+	var eye := Camera3D.new()
+	tree.root.add_child(eye)
+	var actor := Node3D.new()
+	tree.root.add_child(actor)
 	var silence := PackedByteArray()
 	silence.resize(600 * MS)
 	for reason: String in ["final", "trim cap", "slow stream", "quiet onset"]:
 		var speaker := Speaker.new()
 		tree.root.add_child(speaker)
-		speaker.mount(seat)
+		speaker.mount()
+		speaker.roaming_source = weakref(actor)
 		var frame := {"sentence_id":1, "text":"Test.", "final":false, "more":true}
 		speaker.sentence(frame)
 		speaker.chunk(_packet(1, 0, silence.slice(0, 320 * MS)))
@@ -93,7 +96,8 @@ func test_silent_lead_in_releases_on_final_or_either_limit() -> void:
 		speaker._process(0.2 if reason == "slow stream" else 0.01)
 		check(item.cursor > 0, "%s releases retained samples for playback" % reason)
 		speaker.free()
-	seat.free()
+	actor.free()
+	eye.free()
 
 
 func test_mouth_uses_only_the_samples_in_this_window() -> void:

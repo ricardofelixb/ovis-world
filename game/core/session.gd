@@ -83,14 +83,6 @@ func speech_supported() -> bool:
 	return false
 
 
-func speech_shortcut(event: InputEvent) -> bool:
-	if not event.is_action("toggle_speech", true) or not speech_supported():
-		return false
-	if event.is_pressed() and not event.is_echo():
-		comfort.change("speak_replies", not comfort.enabled("speak_replies"))
-	return true
-
-
 func _setup_contrast() -> void:
 	terminal_view.add_child(_contrast)
 	var filter := ColorRect.new()

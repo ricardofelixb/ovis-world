@@ -22,4 +22,4 @@ Create `%APPDATA%\ovis-world\config.json` with the trusted Ovis host:
 
 If the host needs a token, add `"token_env": "OVIS_TOKEN"` (or `"OVIS_DEVICE_TOKEN"`) and set that user environment variable, for example with `setx OVIS_TOKEN …`, before you start the game. Don't put the token in the file. Without `config.json`, no Ovis host is contacted.
 
-Dictation, spoken replies and the other `config.json` settings work as on Linux. See [Connect the Reading Room](../linux/README.md#connect-the-reading-room) in the source repository.
+Only roaming **Talk (V)** gets spoken replies when the host supports speech and both Master and Voice are above zero. Seated dictation stays silent. Preview voices or set Voice to zero in **Settings → Voices**. Dictation and `config.json` work as on Linux. See [Connect the Reading Room](../linux/README.md#connect-the-reading-room) in the source repository.

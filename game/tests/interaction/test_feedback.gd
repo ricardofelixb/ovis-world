@@ -127,19 +127,19 @@ func test_walk_step_intensity_maps_ease_walk_and_sprint() -> void:
 	walk.free()
 
 
-func test_spoken_replies_only_appear_on_toggle() -> void:
+func test_caption_space_only_reserved_when_captions_enabled() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var prefs := (tree.root.get_node("Session") as SessionState).comfort
 	var feedback := Feedback.new()
 	tree.root.add_child(feedback)
 	feedback.setup(prefs)
-	var notice := feedback.find_child("SpeechNotice", true, false) as Label
-	check(notice != null, "speech notice exists")
-	if notice:
-		feedback.sync_speech(true)
-		check(not notice.visible, "no persistent speaker")
-		feedback.sync_speech(true, true)
-		check(notice.visible and notice.text in ["Spoken replies on", "Spoken replies off"], "text-only confirmation")
-		feedback.sync_speech(false)
-		check(not notice.visible, "hide immediately on disconnect")
+	var previous := prefs.enabled("captions")
+	prefs.values.captions = false
+	prefs.changed.emit()
+	check(feedback.caption_space() == 0, "no space reserved without captions")
+	prefs.values.captions = true
+	prefs.changed.emit()
+	check(feedback.caption_space() > 0, "keep room for audio captions")
+	prefs.values.captions = previous
+	prefs.changed.emit()
 	feedback.free()

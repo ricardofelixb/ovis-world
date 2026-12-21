@@ -9,8 +9,10 @@ var shots := OS.get_environment("GAZE_SHOTS")
 func _run() -> void:
 	var mode := OS.get_environment("GAZE_MODE")
 	var session := root.get_node("Session") as SessionState
+	if OS.get_environment("GAZE_AGENT") == "codex":
+		assert(session.comfort.number("voice") == 95, "loaded legacy settings")
+	assert(not session.comfort.values.has("speak_replies"))
 	session.comfort.values.reduce_motion = true
-	session.comfort.values.speak_replies = true
 	if mode == "muted-helper":
 		session.comfort.change("voice", 0)
 	session.comfort.favorites.assign(["george"])

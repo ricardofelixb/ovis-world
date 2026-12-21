@@ -172,7 +172,7 @@ function transcriptAnswer(page: ConversationResponse) {
   const text = tail.slice(from).map(p => p.kind === "text" ? p.text : "").join("\n\n").trimEnd();
   const user = page.turns.findLast(turn => turn.role === "user");
   const prompt = user?.parts.map(part => part.kind === "text" ? part.text : "").join("\n");
-  if (text) return { text, id: fingerprint([last.ts, text]), prompt, promptTime: user?.ts, answerTime: last.end_ts ?? last.ts, completedFooter: false };
+  if (text) return { text, id: fingerprint([last.ts, text]), prompt, promptTime: user?.ts, completedFooter: false };
 }
 
 const worked = /^▸ Worked for (?:\d+h )?(?:\d+m )?\d+s(?: • .+)?$/;
@@ -262,7 +262,7 @@ function visibleAnswer(value: string) {
     for (let j = user + 1; j < first && body[j]?.startsWith("  "); j++) promptLines.push(body[j]!.slice(2));
     prompt = promptLines.join("\n");
   }
-  if (text) return { text, id: fingerprint([prompt ?? "", text]), prompt, promptTime: undefined, answerTime: undefined, completedFooter };
+  if (text) return { text, id: fingerprint([prompt ?? "", text]), prompt, promptTime: undefined, completedFooter };
 }
 
 // Parse only the last complete Codex exchange above the composer. No
@@ -580,7 +580,7 @@ async function readConversationCached(
 }
 
 export async function verifiedPreview(client: ReturnType<typeof createOvisClient>, world: () => WorldModel,
-  agent: AgentRecord, signal: AbortSignal, purpose: "desk" | "speech" | "talk" = "desk", confirmingVisible = false,
+  agent: AgentRecord, signal: AbortSignal, purpose: "desk" | "talk" = "desk", confirmingVisible = false,
   etagCache?: Map<string, CachedConversation>, remember?: (key: string, entry: CachedConversation) => void) {
     const { key: agent_key, machineId, paneId, workspaceId, agentKind, target } = agent;
     const pc = client.machine(machineId);

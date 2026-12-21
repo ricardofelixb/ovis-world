@@ -8,8 +8,7 @@ import type { ServerWebSocket } from "bun";
 export type Send = (message: { type: string; [field: string]: unknown }) => void;
 type Exit = "bye" | "lost" | "incompatible";
 
-export type DeskAction = TerminalAction | { type: "speech.stop"; agent_key?: string; pause?: boolean }
-  | { type: "speech.listen"; agent_key: string; input_id: string; confirm_id: string; voice: SpeechVoice }
+export type DeskAction = TerminalAction | { type: "speech.stop" }
   | { type: "speech.preview"; confirm_id: string; voice: SpeechVoice }
   | { type: "talk.begin"; agent_key: string; stamp: string; clip_id: number; voice?: SpeechVoice }
   | { type: "voice.begin"; agent_key: string; input_id: string; clip_id: number }
@@ -119,10 +118,9 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
           case "voice.cancel": action?.(msg); break;
           case "image.cancel": if (clipId(msg.clip_id)) action?.(msg); break;
           case "speech.stop":
-            if (msg.agent_key === undefined || (focused && msg.agent_key === focused)) action?.(msg);
+            if (Object.keys(msg).length === 2) action?.(msg);
             break;
-          case "speech.listen": case "speech.preview":
-            if (msg.type === "speech.listen" && (!focused || focused !== msg.agent_key || typeof msg.input_id !== "string")) break;
+          case "speech.preview":
             if (SPEECH_VOICES.includes(msg.voice) && typeof msg.confirm_id === "string" && /^[\w.:-]{1,128}$/.test(msg.confirm_id)) action?.(msg);
             break;
           case "terminal.begin": case "terminal.end": case "terminal.scroll":

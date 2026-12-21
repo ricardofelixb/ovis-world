@@ -474,6 +474,16 @@ test("standing V survives benign metadata updates, trailing thinking parts, and 
   expect(f.requests.map(r => r.text)).toEqual(["Check the sky now.", "All clear."]);
 });
 
+test.each(["speech.stop", "voice.cancel"] as const)("%s only cancels its own playback channel", async type => {
+  await using f = await fixture();
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  await f.status("working");
+  f.card.action({ type });
+  f.page.turns.push(turn("user", "Chart the southern sky", "3"), turn("assistant", "Clear.", "4"));
+  await f.status("done", 1);
+  expect(f.requests.map(r => r.text)).toEqual(type === "speech.stop" ? ["Clear."] : []);
+});
+
 test("unbound Codex at revision 0 speaks its first V reply", async () => {
   const owner = new AbortController(), initial = new AbortController();
   let visible = "› Ask Codex to do anything\n\n  GPT-5.4 high · 100% left\n";

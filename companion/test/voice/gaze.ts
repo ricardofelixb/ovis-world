@@ -67,6 +67,9 @@ async function run(mode: "audible" | "vanilla" | "muted-helper", harness: "agy" 
   }, 5);
   try {
     await Bun.write(`${root}/ovis-world/config.json`, JSON.stringify({ url: fake.url, transcribe_via: "vps" }));
+    if (harness === "codex") {
+      await Bun.write(`${root}/godot/app_userdata/Ovis World/settings.cfg`, "[comfort]\nspeak_replies=false\nvoice=95\n");
+    }
     const rendered = shots && mode === "audible" && `${shots}/${harness}`;
     if (rendered) await mkdir(rendered, { recursive: true });
     const display = rendered ? ["--resolution", "1280x720"] : ["--headless"];

@@ -42,7 +42,7 @@ func setup(session: SessionState, binder: Binder) -> void:
 	mic.limit_reached.connect(stop.bind("Recording timed out. Not sent."))
 	speaker.name = "Speaker"
 	add_child(speaker)
-	speaker.mount(null)
+	speaker.mount()
 	speaker.source_lost.connect(stop)
 	add_child(_timeout)
 	_timeout.one_shot = true
@@ -152,7 +152,7 @@ func _send() -> void:
 
 func _can_speak() -> bool:
 	var prefs := _session.comfort
-	return prefs.enabled("speak_replies") and prefs.number("voice") > 0 and prefs.number("master") > 0
+	return prefs.number("voice") > 0 and prefs.number("master") > 0
 
 
 func _output_changed() -> void:

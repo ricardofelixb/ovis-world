@@ -11,7 +11,6 @@ var _bindings: Dictionary[String, Button] = {}
 var _groups: Array[Button] = []
 var _previous := Label.new()
 var _dictate := Label.new()
-var _spoken := Label.new()
 var _dictation_toggle := CheckBox.new()
 var _list := ScrollContainer.new()
 var _waiting := ""
@@ -30,7 +29,6 @@ var _favorite_rows := VBoxContainer.new()
 var _other_rows := VBoxContainer.new()
 var _voices_fold := Button.new()
 var _other_fold := Button.new()
-var _speech_toggle := CheckBox.new()
 var _hearts: Dictionary[String, Button] = {}
 var _previews: Dictionary[String, Button] = {}
 var _preview := preload("voice_preview.gd").new()
@@ -157,7 +155,7 @@ func _options(column: VBoxContainer) -> void:
 		notice.text = "No audio device. Sound is off."
 		column.add_child(notice)
 	for key: String in _comfort.values:
-		if key in ["voice", "speak_replies", "toggle_push_to_talk"]:
+		if key in ["voice", "toggle_push_to_talk"]:
 			continue
 		if key in _comfort.RANGES:
 			_slider(column, key)
@@ -191,7 +189,6 @@ func _controls(column: VBoxContainer) -> void:
 	_fixed(office, "Overview", _chord("overview_menu"))
 	_fixed(office, "Next alert", _chord("next_alert"))
 	var desk := _group(column, "Desk")
-	_fixed(desk, "Spoken replies", _chord("toggle_speech"), _spoken)
 	_fixed(desk, "Dictate", _chord("push_to_talk"), _dictate)
 	_dictation_toggle.text = "Tap instead of hold to dictate"
 	_dictation_toggle.button_pressed = _comfort.enabled("toggle_push_to_talk")
@@ -275,9 +272,6 @@ func _voices(column: VBoxContainer) -> void:
 	_voices_fold.name = "VoicesDisclosure"
 	_other_fold.name = "OtherVoicesDisclosure"
 	_disclosure(_voice_controls, _voices_fold, _voice_details, "Voices")
-	_speech_toggle.text = "Spoken replies   /   Ctrl+Shift+S"
-	_speech_toggle.toggled.connect(func(on: bool) -> void: _comfort.change("speak_replies", on))
-	_voice_details.add_child(_speech_toggle)
 	_slider(_voice_details, "voice")
 	_voice_details.add_child(_favorite_rows)
 	_disclosure(_voice_details, _other_fold, _other_rows, "Other voices")
@@ -351,7 +345,6 @@ func _refresh_voice_support() -> void:
 	if not visible:
 		return
 	_voice_controls.visible = _session.speech_supported()
-	_spoken.get_parent_control().visible = _voice_controls.visible
 	var dictate := false
 	var talk := false
 	if _session.has_live_snapshot():
@@ -382,7 +375,6 @@ func _refresh_voices() -> void:
 	if _preview.voice and (not _voices_fold.button_pressed or \
 		not _other_fold.button_pressed and _preview.voice not in _comfort.favorites):
 		_preview.cancel()
-	_speech_toggle.set_pressed_no_signal(_comfort.enabled("speak_replies"))
 	for voice: String in _hearts:
 		var favored := voice in _comfort.favorites
 		var row := _hearts[voice].get_parent() as Control

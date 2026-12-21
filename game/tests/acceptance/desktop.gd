@@ -9,7 +9,6 @@ var loader: Loader
 var controls: Desktop
 var args := OS.get_cmdline_user_args()
 var view: Viewport
-var _dropped_reply: WeakRef
 
 
 func _initialize() -> void:
@@ -47,19 +46,9 @@ func _run() -> void:
 	elif args[0] == "soak":
 		await _soak()
 	else:
-		if args[0] == "speech-drop":
-			# Losing focus hides the caption before the speaker finishes fading.
-			controls.caption.visibility_changed.connect(func() -> void:
-				if not controls.caption.visible:
-					_dropped_reply = weakref(controls.caption.speaker.get_stream_playback()))
 		await _exercise()
 	print("CLOSING")
 	root.close_requested.emit()
-
-
-func _finalize() -> void:
-	if args and args[0] == "speech-drop":
-		assert(_dropped_reply and not _dropped_reply.get_ref(), "mixer must release the dropped reply before exit")
 
 
 func _exercise() -> void:

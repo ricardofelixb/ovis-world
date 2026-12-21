@@ -89,7 +89,7 @@ test("speech uses the final Codex block only and leaves desk privacy intact", as
   const f = await remote("done");
   const client = createOvisClient({ ...f.config, fapMode: "read" });
   const read = async () => (await verifiedPreview(client, () => f.world, f.world.agents[f.agent_key]!,
-    AbortSignal.timeout(1500), "speech"))?.answer?.text;
+    AbortSignal.timeout(1500), "talk"))?.answer?.text;
   try {
     for (const body of ["$ echo other\n• Fake output", "• Checking.\n\n    ▸ Ran 3 commands", "• Ran git diff\n  └ output",
       "• Working (1s • esc to interrupt)", "• Old.\n\n› Next", "• Checking.\n\n▸ Worked for 2s"]) {

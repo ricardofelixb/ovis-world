@@ -39,7 +39,14 @@ func test_roaming_talk_and_dismiss_respect_saved_bindings() -> void:
 
 func test_voice_favorites_shuffle_without_reassigning_known_agents() -> void:
 	var path := "user://voices-%d.cfg" % Time.get_ticks_usec()
+	var cfg := ConfigFile.new()
+	cfg.set_value("comfort", "speak_replies", false)
+	cfg.set_value("bindings", "toggle_speech", KEY_V)
+	check(cfg.save(path) == OK, "legacy voice settings")
 	var prefs := Comfort.new(path)
+	check(not prefs.values.has("speak_replies") and not InputMap.has_action("toggle_speech"), "ignore retired voice settings")
+	var talk: Key = prefs.keys.talk
+	check(talk == KEY_V, "legacy binding does not steal talk")
 	check(prefs.favorites == Comfort.DEFAULT_FAVORITES, "six default favorites")
 	var assigned := {}
 	var used := {}
@@ -51,7 +58,6 @@ func test_voice_favorites_shuffle_without_reassigning_known_agents() -> void:
 	check(used.size() == prefs.favorites.size(), "shuffle exhausts all favorites before repeating")
 	var pane := {"machineId":"m", "terminalId":"t", "paneId":"p", "agentKind":"codex"}
 	var pane_voice := prefs.agent_voice("pane:first-key", pane)
-	prefs.change("speak_replies", false)
 	prefs.change("voice", 30)
 	prefs = Comfort.new(path)
 	var reversed := assigned.keys()
@@ -66,7 +72,7 @@ func test_voice_favorites_shuffle_without_reassigning_known_agents() -> void:
 	prefs = Comfort.new(path)
 	check(prefs.favorites == ["george"], "last favorite cannot be removed")
 	check(prefs.agent_voice("conv:new", {"keyKind":"conv"}) == "george", "single favorite speaks for everyone")
-	check(not prefs.enabled("speak_replies") and prefs.number("voice") == 30, "favorite changes preserve mute and volume")
+	check(prefs.number("voice") == 30, "favorite changes preserve volume")
 	DirAccess.remove_absolute(path)
 
 

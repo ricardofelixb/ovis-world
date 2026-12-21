@@ -39,7 +39,6 @@ var _continuation := false
 var _lead_in: Sentence
 var _trimmed := 0
 var _lead_wait := 0.0
-var _seat: Node3D
 var _playback: AudioStreamGeneratorPlayback
 var _capacity := 0
 var _poses: Array[Vector2] = []
@@ -52,15 +51,13 @@ static var _hann := PackedFloat32Array()
 static var _bitrev := PackedInt32Array()
 
 
-func mount(seat: Node3D) -> void:
-	_seat = seat
+func mount() -> void:
 	bus = &"Reply"
 	unit_size = 1.5
 	max_db = 0
-	if not seat:
-		# Keep Godot's stereo panning, but bound distance loss in _process.
-		attenuation_model = ATTENUATION_DISABLED
-		attenuation_filter_db = 0.0
+	# Keep Godot's stereo panning, but bound distance loss in _process.
+	attenuation_model = ATTENUATION_DISABLED
+	attenuation_filter_db = 0.0
 	var generator := AudioStreamGenerator.new()
 	generator.mix_rate = 24000
 	# The mixer can consume 4096 output frames (~93 ms) in one burst.
@@ -127,7 +124,9 @@ func interrupt() -> void:
 	_continuation = false
 	queue.clear()
 	_poses.clear()
-	_mouth(Vector2.ZERO)
+	var actor: Node3D = roaming_source.get_ref() if roaming_source else null
+	if actor and actor.is_inside_tree() and not actor.is_queued_for_deletion():
+		_mouth(actor, Vector2.ZERO)
 	if playing and not (_fade and _fade.is_running()):
 		_fade = create_tween()
 		# Fade at the bus. Player.stop() alone mixes another 512-frame ramp
@@ -185,11 +184,7 @@ func _position_voice(actor: Node3D) -> void:
 		global_position = actor.global_position
 
 
-func _mouth(pose: Vector2) -> void:
-	if not is_inside_tree() or not is_instance_valid(_seat) or not _seat.is_inside_tree() or not _seat.get_child_count():
-		return
-	var actor := _seat.get_child(0) as Node3D
-	_position_voice(actor)
+func _mouth(actor: Node3D, pose: Vector2) -> void:
 	if actor is Sheep:
 		var sheep := actor as Sheep
 		var face := sheep.gaze.face
@@ -204,15 +199,14 @@ func _mouth(pose: Vector2) -> void:
 func _process(delta: float) -> void:
 	if queue.is_empty() or (_fade and _fade.is_running()):
 		return
-	if not _seat:
-		var actor: Node3D = roaming_source.get_ref() if roaming_source else null
-		var eye := get_viewport().get_camera_3d()
-		if not actor or not actor.is_inside_tree() or actor.is_queued_for_deletion() or not eye:
-			source_lost.emit()
-			return
-		_position_voice(actor)
-		var distance := global_position.distance_to(eye.global_position)
-		volume_db = -6.0 * smoothstep(unit_size, 12.0, distance)
+	var actor: Node3D = roaming_source.get_ref() if roaming_source else null
+	var eye := get_viewport().get_camera_3d()
+	if not actor or not actor.is_inside_tree() or actor.is_queued_for_deletion() or not eye:
+		source_lost.emit()
+		return
+	_position_voice(actor)
+	var distance := global_position.distance_to(eye.global_position)
+	volume_db = -6.0 * smoothstep(unit_size, 12.0, distance)
 	var item := queue[0]
 	if item == _lead_in and not item.data.is_empty():
 		# A slow stream should not have to deliver the entire trim budget.
@@ -221,7 +215,6 @@ func _process(delta: float) -> void:
 			return
 		_lead_in = null
 	if not playing and item.data.size() > 0:
-		_mouth(Vector2.ZERO)
 		_gain(1.0)
 		play()
 		_playback = get_stream_playback() as AudioStreamGeneratorPlayback
@@ -240,10 +233,9 @@ func _process(delta: float) -> void:
 			item.cursor += 2
 		for i in range(count, WINDOW):
 			_sample_buf[i] = Vector2.ZERO
-		var pose := envelope(_sample_buf) if _seat else Vector2.ZERO
-		_poses.append(pose)
+		_poses.append(envelope(_sample_buf))
 		_playback.push_buffer(_sample_buf)
-	_mouth(Vector2.ZERO if _poses.is_empty() else _poses[0])
+	_mouth(actor, Vector2.ZERO if _poses.is_empty() else _poses[0])
 	item.hold -= delta
 	if item.final and item.cursor == item.data.size() and _poses.is_empty() and item.hold <= 0:
 		queue.pop_front()
