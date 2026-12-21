@@ -182,6 +182,24 @@ func test_tab_can_start_on_a_visible_agent_whose_desk_center_is_offscreen() -> v
 	_unmount()
 
 
+func test_tab_sees_the_carrel_agent_through_the_library_entrance() -> void:
+	var eye := _focus_office(12)
+	loader.user.global_position = Vector3(-12.8, 0, 2.65)
+	eye.rotation_degrees = Vector3(1.84, 86.76, 0)
+	var desk := loader.binder.stations[10].desk
+	var center := desk.to_global(Desktop.AGENT_BOUNDS_CENTER)
+	var face := desk.to_global(Vector3(0.56, 1.15, -0.63))
+	var origin := eye.global_position
+	var pointer := controls.pointer
+	check(eye.is_position_in_frustum(center) and not pointer.hit(origin, origin.direction_to(center), true),
+		"the partition hides the desk center")
+	var visible := pointer.hit(origin, origin.direction_to(face), true)
+	check(visible and visible.desk == desk, "the agent is visible through the entrance")
+	root.push_input(_tab())
+	check(pointer.current == visible, "Tab selects the visible agent in carrel 11")
+	_unmount()
+
+
 func test_tabletop_retains_only_visible_focus_without_expanding_the_pointer() -> void:
 	var eye := _focus_office(12)
 	var pointer := controls.pointer
