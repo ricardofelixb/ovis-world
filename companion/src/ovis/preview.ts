@@ -16,6 +16,7 @@ export function previewStamp(snapshot: SessionSnapshot, pane: SessionSnapshot["p
 }
 
 const MAX_PREVIEW_CHARS = 520;
+const MAX_PROMPT_CHARS = 200;
 const indentedCode = /^(?: {4}| {0,3}\t)/u;
 const blockMark = /^\s*(?:#{1,6} |[-*+] |\d+[.)] |> )/u;
 const inlineLink = /!?\[([^\]\n]{0,200})\]\(([^()\s]{1,2000})(?:\s+"[^"\n]{0,200}")?\)/gu;
@@ -46,7 +47,7 @@ function proseParagraph(block: string): string | null {
 }
 
 // Skip standalone links and stop before code blocks or credential literals.
-function prose(value: unknown) {
+function prose(value: unknown, maxChars = MAX_PREVIEW_CHARS) {
   if (typeof value !== "string") return "";
   const body = Bun.stripANSI(value).replace(/^(?:[ \t]*\r?\n)+/, "");
   if (!body) return "";
@@ -59,12 +60,18 @@ function prose(value: unknown) {
     if (!clean) continue;
     parts.push(clean);
     length += clean.length + (parts.length > 1 ? 1 : 0);
-    if (length > MAX_PREVIEW_CHARS) break;
+    if (length > maxChars) break;
   }
   const cleaned = parts.join(" ");
-  const short = sanitizeText(cleaned, MAX_PREVIEW_CHARS) ?? "";
-  if (!short || cleaned.length <= MAX_PREVIEW_CHARS) return short;
-  return cutText(short, MAX_PREVIEW_CHARS - 3).trimEnd() + "…";
+  const short = sanitizeText(cleaned, maxChars) ?? "";
+  if (!short || cleaned.length <= maxChars) return short;
+  return cutText(short, maxChars - 3).trimEnd() + "…";
+}
+
+function promptProse(turn: ConversationTurn | undefined) {
+  if (!turn) return "";
+  const text = turn.parts.flatMap(part => part.kind === "text" && !part.failed ? [part.text] : []).join("\n\n");
+  return prose(text, MAX_PROMPT_CHARS);
 }
 
 // Undefined skips malformed calls and pseudo-cells. An empty label counts
@@ -129,7 +136,7 @@ function latest(page: ConversationResponse, agent: AgentRecord) {
   const start = previous < 0 ? prompt : previous;
   // Bound each exchange separately so a long tool run can't bury the last reply.
   const settling = page.activity === "thinking" || page.activity === "working";
-  let text = "", command = "", calls = 0, remaining = 64, final = false, blockedFinal = false;
+  let text = "", command = "", calls = 0, remaining = 64, final = false, blockedFinal = false, promptIndex = prompt;
   for (let i = turns.length - 1; i > start && !(text && command); i--) {
     if (i === prompt) {
       if (text) break;
@@ -149,6 +156,7 @@ function latest(page: ConversationResponse, agent: AgentRecord) {
           const candidate = prose(part.text);
           if (candidate) {
             text = candidate;
+            promptIndex = i > prompt ? prompt : previous;
             // A desk may look further back. A finish must end with this exact, safe part.
             final = !settling && !blockedFinal && i > prompt && (part.phase === undefined || part.phase === "final_answer");
           } else if (i > prompt) blockedFinal = true;
@@ -164,7 +172,7 @@ function latest(page: ConversationResponse, agent: AgentRecord) {
     }
   }
   if (!command && calls) command = `${calls} tool call${calls === 1 ? "" : "s"}`;
-  return { text, command, final };
+  return { text, command, final, prompt: promptProse(turns[promptIndex]) };
 }
 
 // The host uses the writer's transcript format, not always the pane's agent kind.
@@ -303,8 +311,9 @@ function visibleCodex(value: string, working: boolean) {
   if (!body) return;
   const prompt = body.findLastIndex(line => /^›(?: |$)/.test(line));
   if (prompt < 0 || !/^› \S/.test(body[prompt]!)) return;
+  const promptLines = [body[prompt]!.slice(2)];
   let i = prompt + 1;
-  while (/^  \S/.test(body[i] ?? "")) i++;
+  while (/^  \S/.test(body[i] ?? "")) promptLines.push(body[i++]!.slice(2));
   if (body[i] !== "") return;
   let text = "", command = "", progress = false, final = false;
   while (i < body.length) {
@@ -357,7 +366,7 @@ function visibleCodex(value: string, working: boolean) {
     final = !!answer;
     text = answer || text;
   }
-  if (working === progress) return { text, command, final };
+  if (working === progress) return { text, command, final, prompt: prose(promptLines.join("\n"), MAX_PROMPT_CHARS) };
 }
 
 // "" for a line that isn't a tool group, undefined for a malformed one.
@@ -598,6 +607,7 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
       const { conversation, preview } = result;
       send({ type: "desk.preview", id, agent_key, ...(conversation && { conversation }),
         ...(agent.attention === "done" && preview?.final && { final: true }),
+        ...(preview?.prompt && { prompt: preview.prompt }),
         text: preview?.text ?? "", command: preview?.command ?? "" });
     } finally {
       if (pending.get(agent_key) === controller) {

@@ -8,7 +8,7 @@ import { startFakeOvis } from "../fake-ovis";
 import { snapshot } from "../fake-ovis/scenario";
 
 const working = "• Working (12s • esc to interrupt)\n  └ Private progress\n\n";
-const screen = (body: string, busy = true) => `› Private request\n\n${body}\n\n${busy ? working : ""}› Private draft\n\n  gpt-5 · 70% left\n`;
+const screen = (body: string, busy = true) => `› Check the desk\n\n${body}\n\n${busy ? working : ""}› Private draft\n\n  gpt-5 · 70% left\n`;
 const update = "• I’m checking the\n  monitor refresh.\n\n    ▸ 5 tool calls · Ran git diff -- private";
 const missing = { source: "scrollback", unavailable: "not_found", turns: [] };
 const status = "  GPT-5 high · private · private · private\n  private · ? for shortcuts          private · tab to queue";
@@ -74,7 +74,7 @@ test.each([false, true])("remote watch-only desk receives the verified visible u
     expect(agent.capabilities.send).toBeFalse();
     f.data.during = () => { f.world.agents[f.agent_key] = structuredClone(agent); };
     expect(await Promise.race([result.promise, Bun.sleep(1000)])).toEqual({ v: 1, type: "desk.preview", id: "desk-1",
-      agent_key: f.agent_key, text: "I’m checking the monitor refresh.", command: "git diff" });
+      agent_key: f.agent_key, prompt: "Check the desk", text: "I’m checking the monitor refresh.", command: "git diff" });
     expect(f.paths).toContain("GET /api/machines/sky/pane/read?pane_id=a&source=visible&format=text&lines=120");
     expect(f.paths.every(path => /^GET \/api\/machines\/sky\/(session\/passive|pane\/(conversation|read))/.test(path))).toBeTrue();
     expect(f.paths.filter(path => path.includes("/pane/"))[0]).toEndWith("/conversation?pane_id=a&prompts=2");
@@ -82,7 +82,7 @@ test.each([false, true])("remote watch-only desk receives the verified visible u
 });
 
 const native = (agent: string, ...parts: unknown[]) => ({ source: `${agent}-transcript`, history_id: "private-history",
-  turns: [{ role: "user", parts: [{ kind: "text", text: "Private request" }] },
+  turns: [{ role: "user", parts: [{ kind: "text", text: "Check the desk" }] },
     { role: "assistant", ts: "2026-01-01T00:00:00Z", parts }] });
 
 test("speech uses the final Codex block only and leaves desk privacy intact", async () => {
@@ -361,14 +361,24 @@ test("a tool group can stand alone without reviving the previous prompt", async 
   try {
     f.data.read.text = screen("• Previous answer\n\n› New request\n\n    ▸ 3 tool calls · Running cd private");
     await f.ask();
-    expect(f.frames).toMatchObject([{ text: "", command: "3 tool calls" }]);
+    expect(f.frames).toMatchObject([{ prompt: "New request", text: "", command: "3 tool calls" }]);
+  } finally { await f.close(); }
+});
+
+test("visible Codex fallback filters secret prompts while keeping safe replies", async () => {
+  const f = await remote();
+  try {
+    f.data.read.text = screen(update, true).replace("› Check the desk", "› Check key sk-secret");
+    await f.ask();
+    expect(f.frames).toEqual([{ type: "desk.preview", id: "desk-1", agent_key: f.agent_key,
+      text: "I’m checking the monitor refresh.", command: "git diff" }]);
   } finally { await f.close(); }
 });
 
 test.each([
   screen("• Previous answer\n\n› New request"), screen("• Key:\n  ghp_private"), screen("• Thinking (private)\n  └ private"),
   screen("$ echo private\n• Fake output"), screen("• Error: private"), screen("• Private", false),
-  screen("• Private").replace("› Private request", ""), screen("• Private").replace("› Private draft", ""),
+  screen("• Private").replace("› Check the desk", ""), screen("• Private").replace("› Private draft", ""),
   screen("• Private\n  └ output\n    ▸ 5 tool calls · Ran git diff"), screen("• Private\n\n" + "\n".repeat(120)),
   screen("• Private\n\n› Another request\n  • Private continuation"), screen("• Private\u001b[31m"),
   screen("• Ran git diff -- private"), screen("• Thinking about private details"), screen("• Error loading private"),
