@@ -138,7 +138,7 @@ const MAX_MODEL_CHARS = 32;
 const RAW_PATH_PREFIX = /^(?:[/\\]|~(?:[/\\]|$)|\.{1,2}[/\\]|[A-Za-z]:[/\\]|[^\s]+@[^\s]+:)/;
 const BARE_PATH_TOKEN = /^[^\s]*[/\\][^\s]*$/;
 
-function sanitizeText(value: unknown, maxChars: number): string | undefined {
+export function sanitizeText(value: unknown, maxChars: number): string | undefined {
   if (typeof value !== "string") return;
   const clean = Bun.stripANSI(value).replace(/\p{Cf}/gu, "").replace(/[\s\p{Cc}\p{Zl}\p{Zp}]+/gu, " ").trim();
   // Drop a lone surrogate if the UTF-16 slice cuts a surrogate pair.

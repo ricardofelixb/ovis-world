@@ -2,7 +2,7 @@ import { createHmac, randomBytes } from "node:crypto";
 import { agentSessionKey } from "@ovis/protocol/live-session";
 import { conversationUrl, createNativeClient, createOvisClient, readConversation, type HttpTransportOptions, type OvisTransport } from "./sdk";
 import type { Send } from "../ipc/server";
-import { sanitizeSnippet, statusTime, type AgentRecord, type WorldModel } from "../model";
+import { sanitizeText, statusTime, type AgentRecord, type WorldModel } from "../model";
 import { cutText, sameAgentSession, type ConversationResponse, type ConversationTurn, type SessionSnapshot } from "./protocol";
 
 export interface PreviewRequest { id: string; agent_key: string }
@@ -15,6 +15,7 @@ export function previewStamp(snapshot: SessionSnapshot, pane: SessionSnapshot["p
     pane.workspace_id, pane.tab_id, pane.pane_id, pane.terminal_id, pane.agent, pane.parent_pane_id, agentSessionKey(pane.agent_session)])).digest("hex");
 }
 
+const MAX_PREVIEW_CHARS = 320;
 const indentedCode = /^(?: {4}| {0,3}\t)/u;
 const blockMark = /^\s*(?:#{1,6} |[-*+] |\d+[.)] |> )/u;
 const inlineLink = /!?\[([^\]\n]{0,200})\]\(([^()\s]{1,2000})(?:\s+"[^"\n]{0,200}")?\)/gu;
@@ -47,8 +48,9 @@ function prose(value: unknown) {
   if (/^\s*(?:error\b|failed\b|thinking\b|reasoning\b|working\b)\s*(?:$|[:(…])/i.test(plain)) return "";
   if (rawUrl.test(plain) || rawPath.test(plain) || userAtHost.test(plain) || envAssign.test(plain) || secretKeyword.test(plain) || secretLiteral.test(plain)) return "";
   const cleaned = plain.replace(/\s+/gu, " ").trim();
-  const short = sanitizeSnippet(cleaned) ?? "";
-  return cleaned.length > 160 && short.length >= 159 ? cutText(short, 157).trimEnd() + "…" : short;
+  const short = sanitizeText(cleaned, MAX_PREVIEW_CHARS) ?? "";
+  return cleaned.length > MAX_PREVIEW_CHARS && short.length >= MAX_PREVIEW_CHARS - 1
+    ? cutText(short, MAX_PREVIEW_CHARS - 3).trimEnd() + "…" : short;
 }
 
 // Undefined skips malformed calls and pseudo-cells. An empty label counts
