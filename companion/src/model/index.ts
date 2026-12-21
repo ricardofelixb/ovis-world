@@ -298,7 +298,7 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
     capabilities: {
       send: !!target && !!machine.drive && !pending, view: !!machine.observeAck, seen: true,
       reply_stream: !!reader && ["codex", "claude", "opencode", "acp"].includes(reader),
-      reply_final: !!reader && ["codex", "claude", "opencode", "pi", "hermes", "gemini", "agy", "copilot", "grok", "omp", "omo", "gjc", "letta", "kimi", "devin", "cmd", "kiro", "dsh", "muse"].includes(reader),
+      reply_final: !!reader,
       speak: !!machine.speechReachable, dictate: !!machine.voiceConfigured,
     },
   };
