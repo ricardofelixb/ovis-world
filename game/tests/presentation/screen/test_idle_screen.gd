@@ -55,6 +55,27 @@ func test_update_is_the_large_borderless_main_text_without_desk_metadata() -> vo
 	view.free()
 
 
+func test_live_reply_stays_in_place_when_alert_and_command_toggle() -> void:
+	var view := _make_viewport()
+	var screen := IdleScreen.new()
+	view.add_child(screen)
+	var agent := _working()
+	screen.show_agent(agent, false)
+	var top := (view.size.y - 7 * IdleScreen.LINE_STEP) / 2.0
+	for answer: String in ["Checking the layout and the jump shortcut on both large and small screens.", "W".repeat(320)]:
+		screen.show_preview(answer, "")
+		var wrapped := screen.lines.duplicate()
+		check(screen.body_top() == top, "reserve the top band even without an alert")
+		for pending: bool in [true, false]:
+			agent.pendingPrompt = pending
+			screen.show_agent(agent, false)
+			for action: String in ["", "git diff", "Read file", ""]:
+				screen.show_preview("", action, true)
+				check(screen.alert.is_empty() != pending and screen.command == action, "toggle both bands")
+				check(screen.body_top() == top and screen.lines == wrapped, "bands never move or rewrap the reply")
+	view.free()
+
+
 func test_seven_message_lines_fit_between_alert_and_command() -> void:
 	var view := _make_viewport()
 	var screen := IdleScreen.new()
@@ -69,7 +90,9 @@ func test_seven_message_lines_fit_between_alert_and_command() -> void:
 	check(screen.text.length() == 320 and screen.text == answer, "keep all 320 characters")
 	check(screen.lines.size() == 7 and " ".join(screen.lines) == answer, "seven lines fit the full reply between both bands")
 	check(IdleScreen.MAIN_SIZE == 84 and IdleScreen.ALERT_SIZE == 64 and IdleScreen.COMMAND_SIZE == 68, "scaled preview typography")
-	check(2 * IdleScreen.BAND + screen.lines.size() * IdleScreen.LINE_STEP <= view.size.y - 144, "keep vertical margins")
+	check(screen.body_top() - IdleScreen.BAND >= 72, "keep the top margin above the alert")
+	check(screen.body_top() + screen.lines.size() * IdleScreen.LINE_STEP + IdleScreen.BAND <= view.size.y - 72,
+		"keep the bottom margin below the command")
 	# Drawn glyph extents around each baseline, as offsets from IdleScreen._draw.
 	var message := _ink(font, IdleScreen.MAIN_SIZE, "Hdklbfgjpqy")
 	var alert := _ink(font, IdleScreen.ALERT_SIZE, "Finished")
@@ -126,13 +149,17 @@ func test_alerts_and_graceful_fallbacks_never_invent_work() -> void:
 	screen.show_agent(agent, false)
 	check(screen.text == "" and screen.command == "", "an idle agent's old plan is not current work")
 	screen.show_preview("Previous turn", "git diff")
+	var centered := (view.size.y - IdleScreen.LINE_STEP) / 2.0
 	screen.show_agent(agent, true)
 	check([screen.text, screen.alert, screen.command] == ["Reconnecting", "", ""], "stale hides updates")
+	check(screen.body_top() == centered, "center Reconnecting")
 	agent.freshness = "away"
 	screen.show_agent(agent, false)
 	check([screen.text, screen.alert, screen.command] == ["Away", "", ""], "away hides updates")
+	check(screen.body_top() == centered, "center Away")
 	screen.show_agent({}, false)
 	check([screen.text, screen.alert, screen.command] == ["Vacant", "", ""], "vacant desk")
+	check(screen.body_top() == centered, "center Vacant")
 	view.free()
 
 
@@ -154,4 +181,11 @@ func test_repaints_only_on_visible_change() -> void:
 	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
 	screen.show_preview("Update", "bun test")
 	check(view.render_target_update_mode == SubViewport.UPDATE_DISABLED, "same update needs no paint")
+	agent.plan.current = "Away"
+	screen.show_agent(agent, false)
+	screen.show_preview("", "")
+	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	agent.freshness = "away"
+	screen.show_agent(agent, false)
+	check(view.render_target_update_mode == SubViewport.UPDATE_ONCE, "recenter an offline label even when the plan text matched")
 	view.free()
