@@ -10,8 +10,8 @@ const DESK_MAX_DISTANCE := 12.0
 # Only non-lead targets show a prompt after roaming dwell. Tab and activation stay instant.
 const GAZE_DWELL_SECONDS := 0.15
 # Leave the left blotter clear even from the 1.5 m approach point.
-const AGENT_BOUNDS_CENTER := Vector3(0.21, 1.06, -0.26)
-const AGENT_BOUNDS_SIZE := Vector3(1.50, 1.02, 1.32)
+const AGENT_BOUNDS_CENTER := Vector3(0.27, 1.11, -0.31)
+const AGENT_BOUNDS_SIZE := Vector3(1.62, 1.14, 1.42)
 const VACANT_BOUNDS_CENTER := Vector3(0.08, 1.04, 0.06)
 const VACANT_BOUNDS_SIZE := Vector3(1.06, 0.72, 0.64)
 var pointer := Pointer.new()
