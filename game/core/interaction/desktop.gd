@@ -77,9 +77,9 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	_fade.covered.connect(func() -> void:
 		_desk_focus.clear()
 		_visit()
-		# Only a seat needs its reading lens before reveal. Standing gaze waits for dwell.
-		if walk.seated:
-			_update_focus(walk.SIT_SECONDS, null, true))
+		# Settle the destination's lens before reveal. Only a glance while roaming waits for dwell.
+		var gaze: Target = null if walk.seated else _hit(Pointer.GamepadPointer.ray(walk.eye))
+		_update_focus(_desk_focus.DWELL + _desk_focus.EASE_SECONDS, gaze, true))
 	add_child(_ride)
 	_card.visibility_changed.connect(_ride.hide)
 	_arrival = WorldContract.find_anchor(room, "arrival")
