@@ -122,9 +122,9 @@ func test_delayed_off_floor_finish_dispatches_immediately_and_gets_a_full_hold()
 	check(urgent.size() == 1 and str(urgent[0].agent_key) == key, "active finish dispatches immediately without waiting for batch window")
 	# Post-finish metadata and repaint revision ticks must not cancel the in-flight finish read or wipe the visible reply.
 	_patch(peer, key, {"previewRevision":9, "contextPercent":47, "backgroundTasks":0, "plan":{"done":3, "total":3, "current":"Done"}})
-	var answer := "The layout now fits on smaller screens. The tests cover the expanded card, the compact badge and the jump shortcut, including when a reply arrives late. ".repeat(2) + \
-		"The desk glass wraps longer replies cleanly into eight lines while keeping the finish toast bounded. All tests ok."
-	check(answer.length() == 420, "exercise the full preview limit")
+	var answer := "The layout now fits on smaller screens. The tests cover the expanded card, the compact badge and the jump shortcut, including when a reply arrives late. ".repeat(3) + \
+		"The desk glass wraps long replies nicely into nine lines now."
+	check(answer.length() == 520, "exercise the full preview limit")
 	_reply(peer, urgent[0], "\u001b[32m" + answer, "git diff", "a", true)
 	var reply := card.get_node_or_null("Reply") as Label
 	check(card.visible and reply and reply.visible and reply.text == answer, "first presentation includes the cleaned answer after metadata ticks")
