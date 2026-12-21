@@ -218,7 +218,8 @@ func _run() -> void:
 		else:
 			assert(controls.walk.moving and not controls._fade.visible, "gazed Enter walks")
 		_cursor(true) # Roaming activation never flashes the lead prompt during fade or walk.
-		controls.advance(0.1)
+		# Check mid-fade for E, and past the dwell threshold on the longer Enter walk.
+		controls.advance(0.1 if code == KEY_E else 0.25)
 		_cursor(true)
 		_finish()
 		assert(controls._gaze_target == null and controls._gaze_dwell == 0.0, "sitting restarts the dwell")
