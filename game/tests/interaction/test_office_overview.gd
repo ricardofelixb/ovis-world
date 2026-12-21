@@ -73,6 +73,8 @@ func _world(name: StringName) -> void:
 
 func _office() -> void:
 	_world(&"meridian")
+	# The fixture puts Atlas on floor 1 regardless of saved machine order.
+	loader.binder.seating.configure("")
 	controls = Desktop.new()
 	loader.world.add_child(controls)
 	controls.setup(loader.world, loader.user, card, loader.binder)

@@ -577,7 +577,7 @@ func test_follow_keeps_output_and_detached_composer_together_on_helpers_and_lead
 	session.free()
 
 
-func test_fullscreen_uses_the_same_grid_and_esc_restores_control() -> void:
+func test_f11_toggles_fullscreen_without_replacing_the_grid_or_grant() -> void:
 	_seat()
 	desk.begin()
 	_ready_input()
@@ -783,7 +783,10 @@ func test_mouse_motion_skips_validation_while_preserving_seated_behavior() -> vo
 	row.agentKind = "pi"
 	_key(KEY_SPACE, "", true, true)
 	check(desk.mic.recording and desk.handle(motion), "mouse motion is consumed while dictating")
+	peer.frames.clear()
 	_key(KEY_ESCAPE)
+	check(not desk.mic.recording and peer.frames == [{"v":1, "type":"voice.cancel"}],
+		"Escape cancels dictation without sending a terminal key")
 	desk.visible = false
 	check(desk.handle(motion), "mouse motion is consumed when desk input is hidden")
 	desk.visible = true
@@ -991,7 +994,8 @@ func test_read_only_fullscreen_survives_blur_but_not_departure() -> void:
 	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
 	check(desk.screen.visible and desk.screen.window == crop and desk.screen.cell_width == pitch,
 		"read-only fullscreen keeps scroll and zoom on return")
-	check(peer.frames.is_empty(), "helper blur and return send nothing")
+	_key(KEY_ESCAPE)
+	check(desk.screen.visible and peer.frames.is_empty(), "read-only Escape stays fullscreen and sends nothing")
 	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	session.depart()
 	peer.frames.clear()
