@@ -1,14 +1,15 @@
 extends Node3D
 
 ## Spatialized, quiet ASMR-style mechanical keyboard ambience for working desks.
-## Synthesizes warm damped thocky keystrokes and plays them in natural human
-## word bursts synced to each desk's live typing animation, routed through
-## Ambience so speech sidechain and seated ducking apply automatically.
+## Plays real CC0 creamy mechanical keystroke recordings in natural human word
+## bursts synced to each desk's live typing animation, routed through Ambience
+## so speech sidechain and seated ducking apply automatically.
 
 const AudioDirector = preload("res://core/audio/audio_director.gd")
 const SessionState = preload("res://core/session.gd")
 
-const RATE := 32000
+const STEMS := "res://core/audio/stems/"
+const RATE := 48000
 const POOL_SIZE := 6
 const ALPHA_VARIANTS := 8
 const SPACE_VARIANTS := 2
@@ -16,7 +17,7 @@ const ENTER_VARIANTS := 2
 const MAX_AUDIBLE_DESKS := 2
 const MAX_DISTANCE := 13.5
 const MIN_ROOM_GAP := 0.055
-const BASE_DB := -12.0
+const BASE_DB := -10.5
 
 class Typist extends RefCounted:
 	var key := ""
@@ -90,10 +91,10 @@ func _init() -> void:
 		player.area_mask = AudioDirector.SOUND_LAYER
 		player.unit_size = 3.2
 		player.max_distance = MAX_DISTANCE
-		player.max_db = -5.0
+		player.max_db = -4.0
 		player.volume_db = BASE_DB
-		player.attenuation_filter_cutoff_hz = 2000.0
-		player.attenuation_filter_db = -12.0
+		player.attenuation_filter_cutoff_hz = 2800.0
+		player.attenuation_filter_db = -10.0
 		add_child(player)
 		_voices.append(player)
 
@@ -320,129 +321,19 @@ func _next_voice() -> AudioStreamPlayer3D:
 static func _build_bank() -> Dictionary[StringName, Array]:
 	var alphas: Array[AudioStreamWAV] = []
 	for i in ALPHA_VARIANTS:
-		var base_hz := 225.0 + float(i) * 12.5
-		alphas.append(_synthesize_key(base_hz, 0.145, 0.068 + float(i % 4) * 0.007, 1.0, 7101 + i * 37))
+		alphas.append(_load_stem("asmr_alpha_%d.wav" % (i + 1)))
 	var spaces: Array[AudioStreamWAV] = []
 	for i in SPACE_VARIANTS:
-		spaces.append(_synthesize_key(148.0 + float(i) * 14.0, 0.175, 0.088 + float(i) * 0.011, 1.18, 7401 + i * 53))
+		spaces.append(_load_stem("asmr_space_%d.wav" % (i + 1)))
 	var enters: Array[AudioStreamWAV] = []
 	for i in ENTER_VARIANTS:
-		enters.append(_synthesize_key(178.0 + float(i) * 16.0, 0.170, 0.084 + float(i) * 0.010, 1.12, 7601 + i * 47))
+		enters.append(_load_stem("asmr_enter_%d.wav" % (i + 1)))
 	var out: Dictionary[StringName, Array] = {&"alpha": alphas, &"space": spaces, &"enter": enters}
 	return out
 
 
-# Creamy, damped PBT keycap thock on a gasket deskmat: warm low-mid body, soft
-# muted finger touch, whisper-quiet cushioned upstroke, and smooth low-pass rolloff.
-static func _synthesize_key(body_hz: float, duration: float, release_s: float, weight: float, seed_val: int) -> AudioStreamWAV:
-	var rng := RandomNumberGenerator.new()
-	rng.seed = seed_val
-	var frames := roundi(duration * RATE)
-	var dt := 1.0 / float(RATE)
-	var tau_dt := TAU * dt
-	var release_frame := roundi(release_s * RATE)
-
-	var f0 := body_hz * rng.randf_range(0.95, 1.05)
-	var f1 := f0 * 0.66
-	var m1_hz := f0 * rng.randf_range(1.82, 2.04)
-	var m2_hz := f0 * rng.randf_range(3.15, 3.55)
-	var r1 := exp(-PI * 190.0 * dt)
-	var r2 := exp(-PI * 310.0 * dt)
-	var a1_1 := 2.0 * r1 * cos(TAU * m1_hz * dt)
-	var a2_1 := -r1 * r1
-	var b0_1 := (1.0 - r1) * 1.35
-	var a1_2 := 2.0 * r2 * cos(TAU * m2_hz * dt)
-	var a2_2 := -r2 * r2
-	var b0_2 := (1.0 - r2) * 1.15
-
-	var y1_1 := 0.0
-	var y1_2 := 0.0
-	var y2_1 := 0.0
-	var y2_2 := 0.0
-	var down_phase := 0.0
-	var up_phase := 0.0
-	var e_sweep := 1.0
-	var e_body := 1.0
-	var e_touch := 1.0
-	var e_up := 1.0
-	var e_up_touch := 1.0
-	var sweep_mul := exp(-dt / 0.0075)
-	var body_mul := exp(-dt / (0.0145 * weight))
-	var touch_mul := exp(-dt / 0.0038)
-	var up_mul := exp(-dt / 0.0105)
-	var up_touch_mul := exp(-dt / 0.0032)
-
-	# 2-pole warm low-pass (~2250 Hz) keeps creamy PBT tactile body without harsh clicky treble.
-	var lp_alpha := clampf(TAU * 2250.0 * dt / (1.0 + TAU * 2250.0 * dt), 0.05, 0.5)
-	var touch_lp := 0.0
-	var warm_1 := 0.0
-	var warm_2 := 0.0
-	var down_imp := maxi(1, roundi(0.0032 * RATE))
-	var up_imp := maxi(1, roundi(0.0026 * RATE))
-	var down_inv := PI / float(down_imp)
-	var up_inv := PI / float(up_imp)
-
-	var buf := PackedFloat32Array()
-	buf.resize(frames)
-	var max_abs := 0.0001
-	var fade_in := roundi(0.0018 * RATE)
-	var fade_out := roundi(0.012 * RATE)
-
-	for i in frames:
-		var t := float(i) * dt
-		var n := rng.randf_range(-1.0, 1.0)
-		touch_lp += 0.22 * (n - touch_lp)
-
-		var force := 0.0
-		if i < down_imp:
-			force += sin(float(i) * down_inv)
-		var i_up := i - release_frame
-		if i_up >= 0 and i_up < up_imp:
-			force += 0.36 * sin(float(i_up) * up_inv)
-
-		var excite := force * (1.0 + 0.18 * touch_lp)
-		var m1 := b0_1 * excite + a1_1 * y1_1 + a2_1 * y1_2
-		y1_2 = y1_1
-		y1_1 = m1
-		var m2 := b0_2 * excite + a1_2 * y2_1 + a2_2 * y2_2
-		y2_2 = y2_1
-		y2_1 = m2
-
-		down_phase += (f1 + (f0 - f1) * e_sweep) * tau_dt
-		var sample := 0.58 * e_body * sin(down_phase) * smoothstep(0.0, 0.0012, t)
-		sample += 0.48 * m1 + 0.24 * m2
-		sample += 0.22 * e_touch * touch_lp * smoothstep(0.0, 0.0007, t)
-
-		if i_up >= 0:
-			var t_up := float(i_up) * dt
-			up_phase += (f0 * 1.48) * tau_dt
-			sample += 0.24 * e_up * sin(up_phase) * smoothstep(0.0, 0.0012, t_up)
-			sample += 0.10 * e_up_touch * touch_lp
-			e_up *= up_mul
-			e_up_touch *= up_touch_mul
-
-		e_sweep *= sweep_mul
-		e_body *= body_mul
-		e_touch *= touch_mul
-
-		warm_1 += lp_alpha * (sample - warm_1)
-		warm_2 += lp_alpha * (warm_1 - warm_2)
-		var shaped := tanh(1.15 * warm_2)
-		if i < fade_in:
-			shaped *= float(i) / float(maxi(1, fade_in))
-		elif i >= frames - fade_out:
-			shaped *= float(frames - 1 - i) / float(maxi(1, fade_out))
-		buf[i] = shaped
-		max_abs = maxf(max_abs, absf(shaped))
-
-	var norm := 0.82 / max_abs
-	var pcm := PackedByteArray()
-	pcm.resize(frames * 2)
-	for i in frames:
-		pcm.encode_s16(i * 2, roundi(clampf(buf[i] * norm, -0.95, 0.95) * 32767.0))
-	var clip := AudioStreamWAV.new()
-	clip.format = AudioStreamWAV.FORMAT_16_BITS
-	clip.stereo = false
-	clip.mix_rate = RATE
-	clip.data = pcm
-	return clip
+static func _load_stem(filename: String) -> AudioStreamWAV:
+	var path := STEMS + filename
+	if not OS.has_feature("editor"):
+		return load(path) as AudioStreamWAV
+	return AudioStreamWAV.load_from_file(path)

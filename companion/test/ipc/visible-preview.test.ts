@@ -150,6 +150,54 @@ test.each(["• Password: private", "    ▸ Ran 3 commands", "▸ Worked for 15
   } finally { await f.close(); }
 });
 
+test("done Codex retries not_found when visible screen has no final answer yet and native transcript flushes", async () => {
+  const f = await remote("done");
+  try {
+    f.data.read.text = screen("• Checking.\n\n▸ Worked for 15s", false);
+    const pending = f.ask();
+    setTimeout(() => {
+      f.data.page = native("codex", { kind: "text", phase: "final_answer", text: "Flushed Codex reply." });
+    }, 40);
+    await pending;
+    expect(f.frames).toMatchObject([{ text: "Flushed Codex reply.", final: true }]);
+  } finally { await f.close(); }
+});
+
+test.each(["scrolled", "repainted"] as const)("done Codex retries native transcript after not_found even when visible screen is %s", async reason => {
+  const f = await remote("done");
+  try {
+    if (reason === "scrolled") {
+      f.pane.scroll = { offset_from_bottom: 2, max_offset_from_bottom: 5, viewport_rows: 120 };
+    } else {
+      f.data.read.text = screen("• Unverified visible text", false);
+      let bumped = false;
+      f.data.during = () => {
+        if (!bumped) {
+          bumped = true;
+          f.pane.revision++;
+        }
+      };
+    }
+    const pending = f.ask();
+    setTimeout(() => {
+      f.data.page = native("codex", { kind: "text", phase: "final_answer", text: `Native after ${reason}.` });
+    }, 40);
+    await pending;
+    expect(f.frames).toMatchObject([{ text: `Native after ${reason}.`, final: true }]);
+    if (reason === "scrolled") expect(f.paths.some(path => path.includes("/pane/read"))).toBeFalse();
+  } finally { await f.close(); }
+});
+
+test("done Codex drops unverified screen content if not_found never flushes", async () => {
+  const f = await remote("done");
+  try {
+    f.data.read.text = screen("• Unverified visible text", false);
+    f.data.during = () => { f.pane.revision++; };
+    await f.ask();
+    expect(f.frames).toEqual([]);
+  } finally { await f.close(); }
+});
+
 test.each(["agy", "pi", "claude", "codex"])("unbound %s reads identified SDK history without terminal or drive", async agent => {
   const f = await remote("working", false, agent);
   try {

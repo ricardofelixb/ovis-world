@@ -27,7 +27,7 @@ const ipc = startIpc((send, signal, blocked, binary) => {
     send(frame);
   }, blocked, binary);
   if (config) preview = deskPreviews(config, send, signal, () => world);
-  const activity = config && deskActivity(config, send, signal, () => world);
+  const activity = config && deskActivity(config, send, signal, () => world, key => preview?.notify(key));
   hire = hireDesk(config, send, signal, () => world);
   const snapshot = () => send({ type: "world.snapshot", ...world });
   function publish(event: OvisEvent) {

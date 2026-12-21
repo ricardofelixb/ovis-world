@@ -16,8 +16,8 @@ const Pendant = preload("res://worlds/meridian/pendant.gd")
 const HERO = preload("res://worlds/meridian/desk/hero_desk.tscn")
 const ROOM_COUNT := Seating.DESKS / Seating.ROOM
 ## One shared read budget for all floors.
-const PREVIEW_DESKS := 2
-const PREVIEW_EVERY := 3000
+const PREVIEW_DESKS := 4
+const PREVIEW_EVERY := 1000
 ## Only pending reads and tool activity expire. The reply belongs to the conversation.
 const PREVIEW_TTL := 12000
 
@@ -73,6 +73,7 @@ class Station:
 class Preview:
 	var occupant: Array
 	var turn := []
+	var meta := []
 	var finish := []
 	var final := false
 	var conversation := ""
@@ -81,6 +82,7 @@ class Preview:
 	var ask := ""
 	var asked := -1
 	var retry := false
+	var revision_queued := false
 
 var stations: Array[Station] = []
 var seating := Seating.new()
@@ -486,11 +488,12 @@ func _check_preview(key: String, lead: Dictionary, seated: bool) -> void:
 		_previews[key] = preview
 	var finish: Dictionary = lead.finish if lead.get("finish") is Dictionary else {}
 	var plan: Dictionary = lead.plan if lead.get("plan") is Dictionary else {}
-	var turn := [lead.get("previewRevision"), finish.duplicate(),
-		lead.get("attention"), lead.get("changedAt"), lead.get("pendingPrompt"), lead.get("snippet"),
-		plan.get("current"), plan.get("done"), plan.get("total"), lead.get("contextPercent"), lead.get("backgroundTasks")]
+	var turn := [finish.duplicate(), lead.get("attention"), lead.get("changedAt"), lead.get("pendingPrompt")]
+	var meta := [lead.get("previewRevision"), lead.get("snippet"), plan.get("current"), plan.get("done"), plan.get("total"),
+		lead.get("contextPercent"), lead.get("backgroundTasks")]
 	if preview.turn != turn:
 		preview.turn = turn
+		preview.meta = meta
 		preview.final = false
 		preview.finish = []
 		if lead.get("attention") == "done":
@@ -498,7 +501,17 @@ func _check_preview(key: String, lead: Dictionary, seated: bool) -> void:
 			preview.finish = [preview.get_instance_id(), finish.duplicate(), lead.get("changedAt") if finish.is_empty() else null]
 		preview.ask = ""
 		preview.action = ""
+		preview.revision_queued = false
 		_queued[key] = true
+	elif preview.meta != meta:
+		var revision_changed: bool = preview.meta.is_empty() or preview.meta[0] != meta[0]
+		preview.meta = meta
+		if lead.get("attention") != "done":
+			preview.revision_queued = false
+			_queued[key] = true
+		elif not preview.final and revision_changed and not _queued.has(key):
+			preview.revision_queued = true
+			_queued[key] = true
 
 
 func finish_token(key: String) -> Array:
@@ -512,18 +525,20 @@ func finish_reply(key: String, token: Array) -> String:
 	return preview.reply if preview.final else ""
 
 
-# The finish edge already queued a fresh read. Allow one batch delay plus the
+# The finish edge already queued a fresh read. Allow one poll tick plus the
 # companion's 1.8 s timeout and scheduling slack, never the desk's retry timer.
 func prioritize_finish(key := "", token: Array = []) -> float:
 	_priority_preview = ""
 	if token.is_empty() or token != finish_token(key) or key == _session.focused_agent_key:
+		return 0.0
+	if _previews[key].final:
 		return 0.0
 	if _previews[key].ask:
 		return 2.25
 	if not _queued.has(key):
 		return 0.0
 	_priority_preview = key
-	return 2.25 + clampi(_next_preview_batch - _preview_clock, 0, PREVIEW_EVERY) / 1000.0
+	return 2.5
 
 
 func _paint_preview(station: Station) -> void:
@@ -552,23 +567,29 @@ func _poll_previews(now: int) -> void:
 			for station in stations:
 				if station.key == key and station.screen:
 					station.screen.show_preview("", "", true)
-	if now < _next_preview_batch or _queued.is_empty():
+	var urgent := not _priority_preview.is_empty() and _queued.has(_priority_preview)
+	var batch := now >= _next_preview_batch
+	if (not batch and not urgent) or _queued.is_empty():
 		return
 	var sent := 0
 	var keys := _queued.keys()
-	if _queued.has(_priority_preview):
+	if urgent:
 		keys.erase(_priority_preview)
 		keys.push_front(_priority_preview)
 	for key: String in keys:
+		if not batch and key != _priority_preview:
+			break
 		var preview := _previews[key]
 		if preview.ask or key == _session.focused_agent_key:
 			continue
 		preview.retry = not _queued[key]
+		preview.revision_queued = false
 		_queued.erase(key)
 		_asks += 1
 		preview.ask = "desk-%d" % _asks
 		preview.asked = now
-		_next_preview_batch = now + PREVIEW_EVERY
+		if batch:
+			_next_preview_batch = now + PREVIEW_EVERY
 		_session.link.send({"v":1, "type":"desk.preview.read", "id":preview.ask, "agent_key":key})
 		sent += 1
 		if sent == PREVIEW_DESKS or not _live_link():
@@ -581,6 +602,7 @@ func _preview(frame: Dictionary) -> void:
 	if not preview or not _live_link() or stale:
 		return
 	if frame.type == "desk.preview.changed":
+		preview.revision_queued = false
 		_queued[key] = true
 		return
 	if not preview.ask or preview.ask != frame.get("id"):
@@ -592,6 +614,9 @@ func _preview(frame: Dictionary) -> void:
 		preview.reply = reply
 	preview.conversation = conversation
 	preview.final = frame.get("final") == true and not reply.is_empty() and not preview.finish.is_empty()
+	if preview.final and preview.revision_queued:
+		preview.revision_queued = false
+		_queued.erase(key)
 	preview.action = Idle.clean_action(frame.get("command"))
 	preview_changed.emit(key)
 	for station in stations:

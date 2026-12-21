@@ -10,7 +10,8 @@ const COALESCE_MS = 250;
 // Detached conversation interest so same-status progress reaches idle desks.
 // Event contents are never read or forwarded: only which lead changed.
 // Hosts without "conversation-watch-detached" rely on roster status changes.
-export function deskActivity(config: HttpTransportOptions, send: Send, owner: AbortSignal, world: () => WorldModel) {
+export function deskActivity(config: HttpTransportOptions, send: Send, owner: AbortSignal, world: () => WorldModel,
+  onChanged?: (agentKey: string) => void) {
   const transport = createHttpTransport(config);
   const machines = new Map<string, ReturnType<typeof machineWatch>>();
   const changed = new Set<string>();
@@ -18,6 +19,7 @@ export function deskActivity(config: HttpTransportOptions, send: Send, owner: Ab
 
   function hint(key: string) {
     if (owner.aborted) return;
+    onChanged?.(key);
     changed.add(key);
     timer ??= setTimeout(() => {
       timer = undefined;
