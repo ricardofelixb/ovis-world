@@ -217,6 +217,40 @@ func _roaming_mix(session: SessionState) -> void:
 	assert(lead_actor.is_preparing(), "second V enters preparing before error receipt")
 	peer.received.emit({"type":"voice.end", "clip_id":err_clip, "error":"Couldn't transcribe that"})
 	assert(not lead_actor.is_preparing(), "voice.end error clears preparing")
+	# Esc after a successful voiced send (before reply starts) clears preparing.
+	_key(KEY_V)
+	var esc_clip: int = peer.frames[-1].clip_id
+	controls.gaze_voice.mic.feed(sample_in, 16000)
+	_key(KEY_V)
+	peer.received.emit({"type":"voice.end", "clip_id":esc_clip, "error":""})
+	assert(lead_actor.is_preparing(), "successful voiced send keeps preparing while waiting for reply")
+	_key(KEY_ESCAPE)
+	assert(not lead_actor.is_preparing(), "Esc after send clears preparing")
+	# A voice.reply.text error after send clears preparing.
+	_key(KEY_V)
+	var reply_err_clip: int = peer.frames[-1].clip_id
+	controls.gaze_voice.mic.feed(sample_in, 16000)
+	_key(KEY_V)
+	peer.received.emit({"type":"voice.end", "clip_id":reply_err_clip, "error":""})
+	assert(lead_actor.is_preparing(), "voiced send keeps preparing before reply error")
+	peer.received.emit({"type":"voice.reply.text", "agent_key":"a", "confirm_id":"talk-%d" % reply_err_clip,
+		"sentence_id":99, "text":"", "final":true, "error":"Voice unavailable"})
+	assert(not lead_actor.is_preparing(), "voice reply error clears preparing")
+	# A fast done transition arriving before voice.end must not re-arm preparing on receipt.
+	_key(KEY_V)
+	var fast_done_clip: int = peer.frames[-1].clip_id
+	controls.gaze_voice.mic.feed(sample_in, 16000)
+	_key(KEY_V)
+	assert(lead_actor.is_preparing(), "fast-done test enters preparing on second V")
+	lead.attention = "done"
+	lead.finish = {"pc":"m", "pane":"p", "epoch":"e", "id":88}
+	session.mirror.changed.emit()
+	peer.received.emit({"type":"voice.end", "clip_id":fast_done_clip, "error":""})
+	assert(not lead_actor.is_preparing(), "done transition before voice.end is not overridden by post-send grace")
+	_key(KEY_ESCAPE)
+	lead.attention = "idle"
+	lead.erase("finish")
+	session.mirror.changed.emit()
 	peer.hold_receipt = false
 	session.comfort.change("master", 0)
 	_take("a", false)
