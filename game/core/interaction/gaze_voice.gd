@@ -51,7 +51,7 @@ func setup(session: SessionState, binder: Binder) -> void:
 	speaker.name = "Speaker"
 	add_child(speaker)
 	speaker.mount()
-	speaker.source_lost.connect(stop)
+	speaker.source_lost.connect(_source_lost)
 	add_child(_timeout)
 	_timeout.one_shot = true
 	_timeout.timeout.connect(_status.hide)
@@ -276,9 +276,41 @@ func _output_changed() -> void:
 		stop("" if _replaying else "Sent to %s" % _label)
 
 
+func _source_lost() -> void:
+	if not _submitting:
+		stop()
+		return
+	_set_actor_preparing(0.0)
+	_actor = null
+	_voice = ""
+	speaker.roaming_source = null
+
+
+func _target_identity(key: String, off_floor: bool) -> Array:
+	if not off_floor:
+		return _binder.identity(key)
+	# The binder only exposes rendered desks. Check the original floor and
+	# the entire helper/parent chain against the live roster instead.
+	var place := _binder.seating.location(key)
+	if _binder.stale or place.x != _identity[0].x:
+		return []
+	var result := [place]
+	var lead := _binder.seating.lead_for(key)
+	while true:
+		var row := _row(key)
+		result.append(_binder._agent_identity(key, row))
+		if key == lead:
+			break
+		key = row.parentKey
+	return result
+
+
 func _validate() -> void:
 	if not _clip or not is_inside_tree():
 		return
+	var off_floor: bool = _submitting and not _identity.is_empty() and _binder.current_floor != _identity[0].x
+	if off_floor:
+		_source_lost()
 	var row := _row(_live_key)
 	var promoted := false
 	var can_promote := (_submitting or _sent) and _unbound
@@ -289,7 +321,7 @@ func _validate() -> void:
 			if [candidate.get("machineId"), candidate.get("workspaceId"), candidate.get("paneId"),
 				candidate.get("terminalId"), candidate.get("agentKind")] == _pane_identity:
 				var next_key := str(candidate.get("key", ""))
-				var next_identity := _binder.identity(next_key)
+				var next_identity := _target_identity(next_key, off_floor)
 				if next_identity.size() < 2 or _identity.size() < 2 or next_identity.slice(2) != _identity.slice(2):
 					continue
 				var next_place: Vector2i = next_identity[0]
@@ -310,11 +342,12 @@ func _validate() -> void:
 		_preparing = false
 		_set_actor_preparing(0.0)
 	var same_pane := [row.get("machineId"), row.get("workspaceId"), row.get("paneId"), row.get("terminalId"), row.get("agentKind")] == _pane_identity
-	if can_promote and same_pane and row.get("previewStamp") and refusal.is_empty() and _binder.identity(_live_key) == _identity:
+	var matches := _target_identity(_live_key, off_floor) == _identity
+	if can_promote and same_pane and row.get("previewStamp") and refusal.is_empty() and matches:
 		if row.previewStamp != _stamp or promoted:
 			_stamp = row.previewStamp
 			_unbound = row.get("target") == null
-			if promoted:
+			if promoted and not off_floor:
 				var source := _source_for(_live_key)
 				if is_instance_valid(source):
 					var previous: Node3D = _actor.get_ref() if _actor else null
@@ -330,7 +363,7 @@ func _validate() -> void:
 				elif not _voice.is_empty():
 					stop(UNAVAILABLE)
 					return
-	if row.get("previewStamp") != _stamp or not refusal.is_empty() or _binder.identity(_live_key) != _identity:
+	if row.get("previewStamp") != _stamp or not refusal.is_empty() or not matches:
 		stop(refusal if not refusal.is_empty() else UNAVAILABLE)
 
 
@@ -349,6 +382,7 @@ func _receive(frame: Dictionary) -> void:
 			_preparing = keep_grace
 			_set_actor_preparing(PREPARE_AFTER_SEND_SECONDS if keep_grace else 0.0)
 			if _voice.is_empty() or not _can_speak():
+				_clip = 0 # Delivery is complete. Local cleanup must not cancel it.
 				stop("Sent to %s" % _label, keep_grace)
 			else:
 				_show("Sent to %s   ·   Esc stop reply" % _label, 4)
