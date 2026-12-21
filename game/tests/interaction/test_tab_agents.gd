@@ -159,6 +159,28 @@ func test_tab_samples_live_gaze_only_at_the_start_of_a_forward_cycle() -> void:
 	_unmount()
 
 
+func test_tab_can_start_on_a_visible_agent_whose_desk_center_is_offscreen() -> void:
+	_mount({"a": {"key": "a", "label": "Atlas", "machineId": "m1"},
+		"b": {"key": "b", "label": "Beryl", "machineId": "m1"}})
+	var eye := controls.walk.eye
+	var original_size := root.size
+	root.size = Vector2i(1920, 1080)
+	loader.user.global_position = Vector3(10.75, 0, -2.4)
+	eye.rotation_degrees = Vector3(-9, -13, 0)
+	var desk := loader.binder.desk_for_agent("b")
+	var face := desk.to_global(Vector3(0.56, 1.15, -0.63))
+	var center := desk.to_global(Desktop.AGENT_BOUNDS_CENTER)
+	check(not eye.is_position_in_frustum(center) and eye.is_position_in_frustum(face), "only the agent is in view")
+	root.push_input(_tab())
+	check(controls.pointer.current.key == "b", "Tab prefers visible Beryl over offscreen Atlas")
+	controls.pointer.select(null)
+	controls.pointer.walls.append(AABB(Vector3(9, 0, -3), Vector3(2, 3, 0.1)))
+	root.push_input(_tab())
+	check(controls.pointer.current.key == "a", "a wall in front of Beryl restores list fallback")
+	root.size = original_size
+	_unmount()
+
+
 func test_tabletop_retains_only_visible_focus_without_expanding_the_pointer() -> void:
 	var eye := _focus_office(12)
 	var pointer := controls.pointer
