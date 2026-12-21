@@ -35,7 +35,7 @@ static func can_dismiss_agent(session: SessionState, agent_key: String) -> bool:
 	if not row is Dictionary:
 		return false
 	var agent: Dictionary = row
-	if agent.get("freshness") != "live" or Board._helper(agent):
+	if agent.get("freshness") != "live" or Board._helper(agent) or session.is_agent_hidden(agent):
 		return false
 	for field: String in ["machineId", "paneId", "terminalId", "agentKind"]:
 		var value: Variant = agent.get(field)
@@ -58,6 +58,7 @@ func setup(session: SessionState, binder: Binder) -> void:
 	_session.link.received.connect(_receive)
 	_session.link.state_changed.connect(revalidate)
 	_session.mirror.changed.connect(revalidate)
+	_session.comfort.changed.connect(revalidate)
 	add_child(_timeout)
 	_timeout.one_shot = true
 	_timeout.timeout.connect(func() -> void:

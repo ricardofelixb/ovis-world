@@ -22,6 +22,7 @@ const VOICES := ["alba", "anna", "azelma", "bill_boerst", "caro_davy", "charles"
 	"fantine", "george", "jane", "jean", "javert", "marius", "mary", "michael", "paul", "peter_yearsley", "stuart_bell", "vera"]
 const DEFAULT_FAVORITES := ["george", "alba", "anna", "charles", "eve", "michael"]
 var favorites: Array = DEFAULT_FAVORITES.duplicate()
+var hidden_machines: Array[String] = []
 var _voice_assignments := {}
 var _temporary_voices := {}
 var _voice_bag: Array = []
@@ -42,6 +43,13 @@ func _init(path := "user://settings.cfg") -> void:
 		if not saved.is_empty():
 			favorites = saved
 		_voice_bag = _voice_list(cfg.get_value("speech", "remaining", []), favorites)
+		var hidden_saved: Variant = cfg.get_value("machines", "hidden", [])
+		if hidden_saved is Array:
+			for entry: Variant in hidden_saved:
+				if _valid_digest(entry):
+					var digest := str(entry).to_lower()
+					if digest not in hidden_machines:
+						hidden_machines.append(digest)
 		var assignments: Variant = cfg.get_value("speech", "assignments", {})
 		if assignments is Dictionary:
 			for id: Variant in assignments:
@@ -92,6 +100,38 @@ func _voice_list(entries: Variant, allowed: Array) -> Array:
 			if voice in allowed and not voice in list:
 				list.append(voice)
 	return list
+
+
+static func _valid_digest(text: Variant) -> bool:
+	if not text is String:
+		return false
+	var digest: String = text
+	return digest.length() == 64 and ("0x" + digest).is_valid_hex_number(true)
+
+
+func is_machine_hidden(machine_id: String) -> bool:
+	if machine_id.strip_edges().is_empty():
+		return false
+	return machine_id.sha256_text() in hidden_machines
+
+
+func is_agent_hidden(agent: Dictionary) -> bool:
+	var machine: Variant = agent.get("machineId")
+	return machine is String and is_machine_hidden(str(machine))
+
+
+func set_machine_hidden(machine_id: String, hidden: bool) -> void:
+	if machine_id.strip_edges().is_empty():
+		return
+	var digest := machine_id.sha256_text()
+	var exists := digest in hidden_machines
+	if hidden == exists:
+		return
+	if hidden:
+		hidden_machines.append(digest)
+	else:
+		hidden_machines.erase(digest)
+	_save()
 
 
 func favorite(voice: String, on: bool) -> void:
@@ -158,6 +198,7 @@ func _save(notify := true) -> void:
 		cfg.set_value("speech", "favorites", favorites)
 		cfg.set_value("speech", "assignments", _voice_assignments)
 		cfg.set_value("speech", "remaining", _voice_bag)
+		cfg.set_value("machines", "hidden", hidden_machines)
 		for name: String in values:
 			cfg.set_value("comfort", name, values[name])
 		for action: String in keys:

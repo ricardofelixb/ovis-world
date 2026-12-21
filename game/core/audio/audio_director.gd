@@ -309,7 +309,9 @@ func _terminal(frame: Dictionary) -> void:
 
 
 func _announce(key: String, kind: String) -> void:
-	var agent: Dictionary = _session.mirror.agents[key]
+	var agent: Dictionary = _session.mirror.agents.get(key, {})
+	if agent.is_empty() or _session.is_agent_hidden(agent):
+		return
 	var who := Board.agent_label(agent)
 	if kind == Updates.FINISHED:
 		_play("completion_chirp", "[chirp] %s finished" % who, key)

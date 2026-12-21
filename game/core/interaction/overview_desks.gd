@@ -67,7 +67,7 @@ func populate(binder: Binder, camera: Camera3D, rooms: PackedStringArray, middle
 	if not rooms.is_empty():
 		_projects = binder.floors[binder.current_floor - 1].rooms
 	_marks.clear()
-	var agents := _session.mirror.agents
+	var agents := _session.visible_agents()
 	for station in binder.stations:
 		var mark := Mark.new()
 		mark.desk = station.desk if station.desk else station.slot

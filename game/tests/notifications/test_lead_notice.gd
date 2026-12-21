@@ -371,3 +371,26 @@ func test_indicator_arrow_positions_colors_and_clamps_in_bounds() -> void:
 	indicator.refresh(false)
 	check(not indicator.visible and indicator.target_key.is_empty(), "indicator hides when not roaming")
 	_cleanup()
+
+
+func test_hiding_machine_clears_active_toast_badge_and_next_target() -> void:
+	_mount()
+	var card := hud.get_node("Card") as Control
+	var badge := hud.get_node("Badge") as Control
+	_patch([
+		_put("a", {"machineId":"m1", "finishSeen":true}),
+		_put("b", {"machineId":"m2", "needsYou":true, "paneName":"Beryl"}),
+		{"op":"put", "collection":"machines", "key":"m1", "value":{"name":"Sky"}},
+		{"op":"put", "collection":"machines", "key":"m2", "value":{"name":"West"}},
+	])
+	check(card.visible and hud.next_target() == "b" and hud.waiting_count() == 1, "active toast and waiting entry for m2")
+	session.comfort.set_machine_hidden("m2", true)
+	check(not card.visible and not badge.visible and not hud.visible, "hiding m2 immediately clears active toast and badge")
+	check(hud.next_target().is_empty() and hud.waiting_count() == 0 and not hud.has_pending_alert(),
+		"hidden machine excluded from next_target and waiting counts")
+	_patch([_put("b", {"pendingPrompt":true})])
+	check(not card.visible and not badge.visible and hud.waiting_count() == 0, "new alerts on hidden m2 stay muted")
+	session.comfort.set_machine_hidden("m2", false)
+	check(not card.visible and badge.visible and hud.next_target() == "b" and hud.waiting_count() == 1,
+		"unhiding restores still-waiting badge without replaying a toast")
+	_cleanup()

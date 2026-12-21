@@ -63,7 +63,8 @@ func setup(session: SessionState, binder: Binder) -> void:
 
 
 func _row(key: String) -> Dictionary:
-	return _session.mirror.agents.get(key, {})
+	var row: Dictionary = _session.mirror.agents.get(key, {})
+	return {} if _session.is_agent_hidden(row) else row
 
 
 func _refusal(row: Dictionary) -> String:
@@ -315,7 +316,7 @@ func _validate() -> void:
 	var promoted := false
 	var can_promote := (_submitting or _sent) and _unbound
 	if row.is_empty() and can_promote:
-		for candidate: Dictionary in _session.mirror.agents.values():
+		for candidate: Dictionary in _session.visible_agents().values():
 			if candidate.get("freshness") != "live":
 				continue
 			if [candidate.get("machineId"), candidate.get("workspaceId"), candidate.get("paneId"),

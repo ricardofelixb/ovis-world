@@ -114,6 +114,14 @@ func _hotkey_text() -> String:
 
 
 func _comfort_changed() -> void:
+	var removed_active := false
+	for i in range(_queue.size() - 1, -1, -1):
+		if not _relevant(_queue[i]):
+			if i == 0:
+				removed_active = true
+			_queue.remove_at(i)
+	if removed_active:
+		_present()
 	_sync_waiting()
 	_layout()
 
@@ -149,7 +157,7 @@ func _kind_for(agent: Dictionary) -> String:
 
 func _relevant(item: Dictionary) -> bool:
 	var agent: Dictionary = _session.mirror.agents.get(item.key, {})
-	if not Updates.lead(agent):
+	if not Updates.lead(agent) or _session.is_agent_hidden(agent):
 		return false
 	match item.kind:
 		Updates.APPROVAL: return agent.get("pendingPrompt", false)
@@ -239,6 +247,8 @@ func _sync_waiting() -> void:
 	var list: Array[Dictionary] = []
 	for key: String in agents:
 		var row: Dictionary = agents[key]
+		if _session.is_agent_hidden(row):
+			continue
 		var kind := _kind_for(row)
 		if kind.is_empty():
 			continue

@@ -1,6 +1,7 @@
 extends CanvasLayer
 
 const SessionState = preload("res://core/session.gd")
+const Board = preload("res://core/presentation/operations_board.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
 const Updates = preload("res://core/settings/updates.gd")
 var open_url: Callable = func(url: String) -> Error: return OS.shell_open(url)
@@ -32,6 +33,11 @@ var _other_fold := Button.new()
 var _hearts: Dictionary[String, Button] = {}
 var _previews: Dictionary[String, Button] = {}
 var _preview := preload("voice_preview.gd").new()
+var _machine_controls := VBoxContainer.new()
+var _machine_details := VBoxContainer.new()
+var _machine_rows := VBoxContainer.new()
+var _machines_fold := Button.new()
+var _machine_toggles: Dictionary[String, CheckBox] = {}
 var _buttons: Dictionary[String, CheckBox] = {}
 @onready var _graphics := (get_node("/root/Session") as SessionState).graphics
 
@@ -106,6 +112,7 @@ func _ready() -> void:
 		_refresh_keys()
 		if visible:
 			_refresh_voice_support()
+			_refresh_machines()
 			_picker.grab_focus()
 			_list.scroll_vertical = 0
 		else:
@@ -113,6 +120,7 @@ func _ready() -> void:
 				group.button_pressed = false
 			_voices_fold.button_pressed = false
 			_other_fold.button_pressed = false
+			_machines_fold.button_pressed = false
 			_preview.cancel())
 	get_tree().node_added.connect(func(node: Node) -> void:
 		if node is WorldEnvironment and node.get_viewport() == get_viewport():
@@ -166,8 +174,10 @@ func _options(column: VBoxContainer) -> void:
 			toggle.toggled.connect(func(on: bool) -> void: _comfort.change(key, on))
 			column.add_child(toggle)
 	_voices(column)
+	_machines(column)
 	_controls(column)
 	_refresh_voice_support()
+	_refresh_machines()
 
 
 func _controls(column: VBoxContainer) -> void:
@@ -304,15 +314,111 @@ func _voices(column: VBoxContainer) -> void:
 	_preview.setup(_session.link)
 	_preview.changed.connect(_refresh_voices)
 	_comfort.changed.connect(_refresh_voices)
+	_comfort.changed.connect(_refresh_voice_support)
 	_session.mirror.changed.connect(_refresh_voice_support)
 	_session.link.state_changed.connect(_refresh_voice_support)
 	_session.link.received.connect(func(frame: Dictionary) -> void:
 		if frame.type == "link.state":
-			_refresh_voice_support())
+			_refresh_voice_support()
+			_refresh_machines())
 	_session.input_focus_changed.connect(func(active: bool) -> void:
 		if not active:
 			_preview.cancel())
 	_refresh_voices()
+
+
+func _machines(column: VBoxContainer) -> void:
+	column.add_child(_machine_controls)
+	_machine_controls.add_child(HSeparator.new())
+	_machines_fold.name = "MachinesDisclosure"
+	_disclosure(_machine_controls, _machines_fold, _machine_details, "Machines")
+	var hint := Label.new()
+	hint.text = "Uncheck a machine to hide its floors, search and alerts."
+	hint.modulate = UiTheme.TEXT_SOFT
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_machine_details.add_child(hint)
+	_machine_details.add_child(_machine_rows)
+	_comfort.changed.connect(_refresh_machines)
+	_session.mirror.changed.connect(_refresh_machines)
+	_session.link.state_changed.connect(_refresh_machines)
+	_refresh_machines()
+
+
+func _machines_label() -> String:
+	var hidden := 0
+	for id: String in _machine_toggles:
+		if _comfort.is_machine_hidden(id):
+			hidden += 1
+	return "Machines · %d hidden" % hidden if hidden > 0 else "Machines"
+
+
+func _update_machines_fold() -> void:
+	_machines_fold.text = ("▾  " if _machines_fold.button_pressed else "▸  ") + _machines_label()
+
+
+func _refresh_machines() -> void:
+	if not visible:
+		return
+	var known := {}
+	for id: Variant in _session.mirror.machines:
+		if not id is String or str(id).strip_edges().is_empty():
+			continue
+		var machine_id: String = id
+		var raw: Variant = _session.mirror.machines[machine_id]
+		if not raw is Dictionary:
+			continue
+		var source: Dictionary = raw
+		if source.get("state", "connected") == "connected" or _comfort.is_machine_hidden(machine_id):
+			known[machine_id] = true
+	for agent: Dictionary in _session.mirror.agents.values():
+		var owner: Variant = agent.get("machineId")
+		if owner is String and not str(owner).strip_edges().is_empty() and agent.get("freshness", "live") == "live":
+			known[owner] = true
+	var names: Dictionary[String, String] = {}
+	for id: String in known:
+		var source: Dictionary = _session.mirror.machines.get(id, {})
+		names[id] = Board.display_name(source.get("name"), {"machineId": id})
+	for agent: Dictionary in _session.mirror.agents.values():
+		var owner: Variant = agent.get("machineId")
+		if owner is String and names.has(owner):
+			names[owner] = Board.display_name(names[owner], agent)
+	var ids: Array[String] = []
+	for id: String in known:
+		ids.append(id)
+	ids.sort_custom(func(a: String, b: String) -> bool:
+		var la := (names[a] if not names[a].is_empty() else "Machine").to_lower()
+		var lb := (names[b] if not names[b].is_empty() else "Machine").to_lower()
+		return la < lb if la != lb else a < b)
+	var focus := get_viewport().gui_get_focus_owner() if get_viewport() else null
+	for id: String in _machine_toggles.keys():
+		if not known.has(id):
+			var stale_toggle := _machine_toggles[id]
+			if focus and stale_toggle == focus:
+				_machines_fold.grab_focus()
+			_machine_toggles.erase(id)
+			_machine_rows.remove_child(stale_toggle)
+			stale_toggle.queue_free()
+	for index in ids.size():
+		var id := ids[index]
+		var label := names[id] if not names[id].is_empty() else "Machine"
+		var toggle: CheckBox = _machine_toggles.get(id)
+		if toggle == null:
+			toggle = CheckBox.new()
+			toggle.clip_text = true
+			toggle.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+			toggle.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+			_machine_rows.add_child(toggle)
+			_machine_toggles[id] = toggle
+			toggle.toggled.connect(func(show_machine: bool) -> void:
+				_comfort.set_machine_hidden(id, not show_machine))
+		toggle.text = label
+		toggle.set_pressed_no_signal(not _comfort.is_machine_hidden(id))
+		if toggle.get_index() != index:
+			_machine_rows.move_child(toggle, index)
+	_machine_controls.visible = not ids.is_empty()
+	if ids.is_empty():
+		_machines_fold.button_pressed = false
+	_update_machines_fold()
 
 
 func _disclosure(parent: VBoxContainer, button: Button, details: VBoxContainer, label: String) -> void:
@@ -330,6 +436,8 @@ func _disclosure(parent: VBoxContainer, button: Button, details: VBoxContainer, 
 		if button in _groups:
 			_waiting = ""
 			_refresh_keys()
+		elif button == _machines_fold:
+			_update_machines_fold()
 		else:
 			_refresh_voices())
 
@@ -353,11 +461,12 @@ func _refresh_voice_support() -> void:
 	var talk := false
 	var replay := false
 	if _session.has_live_snapshot():
-		for agent: Dictionary in _session.mirror.agents.values():
+		var machines := _session.visible_machines()
+		for agent: Dictionary in _session.visible_agents().values():
 			var caps: Dictionary = agent.get("capabilities", {})
 			if agent.get("freshness") != "live":
 				continue
-			var machine: Dictionary = _session.mirror.machines.get(agent.get("machineId"), {})
+			var machine: Dictionary = machines.get(agent.get("machineId"), {})
 			if machine.get("freshness") != "live":
 				continue
 			if machine.get("speech") and caps.get("speak"):

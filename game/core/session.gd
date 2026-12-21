@@ -74,10 +74,39 @@ func has_live_snapshot() -> bool:
 	return link.state == Link.State.READY and link.host_state != "reconnecting" and not mirror.needs_snapshot
 
 
+func is_machine_hidden(machine_id: String) -> bool:
+	return comfort.is_machine_hidden(machine_id)
+
+
+func is_agent_hidden(agent: Dictionary) -> bool:
+	return comfort.is_agent_hidden(agent)
+
+
+func visible_machines() -> Dictionary:
+	if comfort.hidden_machines.is_empty():
+		return mirror.machines
+	var result := {}
+	for id: String in mirror.machines:
+		if not comfort.is_machine_hidden(id):
+			result[id] = mirror.machines[id]
+	return result
+
+
+func visible_agents() -> Dictionary:
+	if comfort.hidden_machines.is_empty():
+		return mirror.agents
+	var result := {}
+	for key: String in mirror.agents:
+		var agent: Dictionary = mirror.agents[key]
+		if not comfort.is_agent_hidden(agent):
+			result[key] = agent
+	return result
+
+
 func speech_supported() -> bool:
 	if not has_live_snapshot():
 		return false
-	for machine: Dictionary in mirror.machines.values():
+	for machine: Dictionary in visible_machines().values():
 		if machine.get("freshness") == "live" and machine.get("speech", false):
 			return true
 	return false

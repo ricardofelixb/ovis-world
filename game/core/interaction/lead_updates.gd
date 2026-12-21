@@ -9,12 +9,14 @@ const Board = preload("res://core/presentation/operations_board.gd")
 const FINISHED := "Finished"
 const NEEDS := "Needs you"
 const APPROVAL := "Approval"
+var _session: SessionState
 var _link: SessionState.Link
 var _previous := {}
 var _receipts := {}
 
 
 func setup(session: SessionState) -> void:
+	_session = session
 	_link = session.link
 	_link.received.connect(_received)
 	_link.state_changed.connect(_invalidate)
@@ -78,6 +80,8 @@ func _received(frame: Dictionary) -> void:
 					continue
 				_previous[key] = agent
 				var fresh := _remember(key, agent)
+				if _session and (_session.is_agent_hidden(agent) or _session.is_agent_hidden(before)):
+					continue
 				if lead(before) and lead(agent):
 					previous_leads[key] = before
 					var kind := _edge(before, agent, fresh)
