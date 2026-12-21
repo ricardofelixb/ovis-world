@@ -42,8 +42,8 @@ func _run() -> void:
 	var board := loader.binder.board
 	var binder := loader.binder
 	var agents := {
-		"a":{"key":"a", "label":"Atlas", "machineId":"m", "attention":"working"},
-		"b":{"key":"b", "label":"Beryl", "attention":"working", "machineId":"m", "terminalId":"t",
+		"a":{"key":"a", "label":"Atlas", "machineId":"m", "workspaceId":"w", "attention":"working"},
+		"b":{"key":"b", "label":"Beryl", "attention":"working", "machineId":"m", "workspaceId":"w", "terminalId":"t",
 		"paneId":"p", "agentKind":"pi", "freshness":"live"}}
 	for i in 4:
 		var helper := "mini%d" % i
