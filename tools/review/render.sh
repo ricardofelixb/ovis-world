@@ -7,5 +7,5 @@ for file in "$PWD"/game/{*,.godot}; do
     if [[ -e $file && ${file##*/} != override.cfg ]]; then ln -s "$file" "$project/"; fi
 done
 printf '[display]\nwindow/size/no_focus=true\n' > "$project/override.cfg"
-tools/godot.sh --path "$project" --display-driver x11 --position 5000,5000 --resolution 2x2 \
+tools/render-godot.sh --path "$project" --resolution 2x2 \
     --audio-driver Dummy --disable-vsync --script res://core/shots/shot_runner.gd "$@"

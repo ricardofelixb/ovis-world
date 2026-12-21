@@ -50,18 +50,9 @@ if [[ $path == all ]]; then
     fi
     exit 0
 fi
-# Avoid XWayland present stalls. A fixed SubViewport renders the workload regardless of tiling.
-godot=(tools/godot.sh)
-display=()
-if [[ $(uname -s) == Linux ]]; then
-    driver=${OVIS_DISPLAY_DRIVER:-${WAYLAND_DISPLAY:+wayland}}
-    driver=${driver:-x11}
-    display=(--display-driver "$driver")
-    if [[ $driver == x11 ]]; then display+=(--position 5000,5000); fi
-    if [[ $driver == wayland ]]; then godot=(tools/headless-wayland.sh "${godot[@]}"); fi
-fi
+# A fixed SubViewport renders the workload regardless of tiling.
 timeout_s=$(( frames > 600 ? (frames * 90 + 599) / 600 : 90 ))
-timeout "$timeout_s" "${godot[@]}" --path game "${display[@]}" --resolution 2x2 --disable-vsync \
+timeout "$timeout_s" tools/render-godot.sh --path game --resolution 2x2 --disable-vsync \
     --audio-driver Dummy --script res://core/perf/bench.gd -- \
     "$preset" "$res" "$path" "$PWD/$out" "$(git rev-parse HEAD)" "desktop" "$(uname -sr)" "$world" "$frames" "$gate"
 test -s "$out/summary.json" && test -s "$out/frames.csv" || exit 1

@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 out=$(mktemp -d)
 echo "Night rain: $out"
 export XDG_DATA_HOME="$out/profile"
-timeout 120 tools/godot.sh --path game --display-driver x11 --position 5000,5000 --audio-driver Dummy \
+timeout 120 tools/render-godot.sh --path game --audio-driver Dummy \
   --fixed-fps 10 --write-movie "$out/stereo.png" \
   --script res://tests/interaction/night_rain.gd --quit-after 400 2>&1 | tee "$out/render.log"
 if grep -q 'ERROR:' "$out/render.log"; then exit 1; fi

@@ -72,8 +72,8 @@ async function run(mode: "audible" | "vanilla" | "muted-helper", harness: "agy" 
     }
     const rendered = shots && mode === "audible" && `${shots}/${harness}`;
     if (rendered) await mkdir(rendered, { recursive: true });
-    const display = rendered ? ["--resolution", "1280x720"] : ["--headless"];
-    const child = Bun.spawn(["tools/godot.sh", ...display,
+    const godot = rendered ? ["tools/render-godot.sh", "--resolution", "1280x720"] : ["tools/godot.sh", "--headless"];
+    const child = Bun.spawn([...godot,
       "--audio-driver", "Dummy", "--path", "game", "--script", "res://tests/interaction/gaze-voice.gd"], {
       env: { ...process.env, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, GAZE_MIC_WAV: wav,
         GAZE_MODE: mode, GAZE_AGENT: harness, GAZE_SHOTS: rendered || "", GAZE_SLOW_REPLY: delayReply ? "1" : "" }, stdout: "pipe", stderr: "pipe",
