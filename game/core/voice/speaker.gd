@@ -43,6 +43,8 @@ var _playback: AudioStreamGeneratorPlayback
 var _capacity := 0
 var _poses: Array[Vector2] = []
 var _fade: Tween
+var _filter: AudioEffectLowPassFilter
+var _room: AudioEffectReverb
 var _cached_actor_id := 0
 var _cached_jaw_bone := -1
 var _cached_shapes := PackedInt32Array()
@@ -53,6 +55,9 @@ static var _bitrev := PackedInt32Array()
 
 func mount() -> void:
 	bus = &"Reply"
+	var reply := AudioServer.get_bus_index(bus)
+	_filter = AudioServer.get_bus_effect(reply, 0) as AudioEffectLowPassFilter
+	_room = AudioServer.get_bus_effect(reply, 1) as AudioEffectReverb
 	unit_size = 1.5
 	max_db = 0
 	# Keep Godot's stereo panning, but bound distance loss in _process.
@@ -130,7 +135,9 @@ func interrupt() -> void:
 	var actor: Node3D = roaming_source.get_ref() if roaming_source else null
 	if actor and actor.is_inside_tree() and not actor.is_queued_for_deletion():
 		_mouth(actor, Vector2.ZERO)
-	if playing and not (_fade and _fade.is_running()):
+	if not playing:
+		_release()
+	elif not (_fade and _fade.is_running()):
 		_fade = create_tween()
 		# Fade at the bus. Player.stop() alone mixes another 512-frame ramp
 		# after the deadline, even when called between output bursts.
@@ -159,11 +166,15 @@ func _release() -> void:
 		_retiring.append(weakref(_playback))
 	stop()
 	_playback = null
+	if _room:
+		_filter.cutoff_hz = 20500.0
+		_room.wet = 0.04
 
 
 func _exit_tree() -> void:
 	if _playback:
-		_release()
+		_gain(0.0)
+	_release()
 
 
 func _position_voice(actor: Node3D) -> void:
@@ -201,6 +212,20 @@ func _mouth(actor: Node3D, pose: Vector2) -> void:
 		(actor as Cast).set_speaking(pose.x)
 
 
+func _acoustics(eye: Camera3D, delta: float) -> void:
+	var offset := global_position - eye.global_position
+	var far := smoothstep(unit_size, 12.0, offset.length())
+	volume_db = -6.0 * far
+	# Horizontal azimuth only: looking down shouldn't put a voice behind us.
+	var forward := -eye.global_basis.z
+	var azimuth := Vector2(forward.x, forward.z).normalized().dot(Vector2(offset.x, offset.z).normalized())
+	var rear := smoothstep(0.0, 1.0, -azimuth)
+	var cutoff := lerpf(lerpf(20500.0, 5500.0, far), 4100.0, rear)
+	var blend := 1.0 - exp(-delta / 0.055)
+	_filter.cutoff_hz = lerpf(_filter.cutoff_hz, cutoff, blend)
+	_room.wet = lerpf(_room.wet, lerpf(0.04, 0.20, far), blend)
+
+
 func _process(delta: float) -> void:
 	if queue.is_empty() or (_fade and _fade.is_running()):
 		return
@@ -210,8 +235,7 @@ func _process(delta: float) -> void:
 		source_lost.emit()
 		return
 	_position_voice(actor)
-	var distance := global_position.distance_to(eye.global_position)
-	volume_db = -6.0 * smoothstep(unit_size, 12.0, distance)
+	_acoustics(eye, delta)
 	var item := queue[0]
 	if item == _lead_in and not item.data.is_empty():
 		# A slow stream should not have to deliver the entire trim budget.
