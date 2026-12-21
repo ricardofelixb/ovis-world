@@ -45,6 +45,17 @@ func _check() -> void:
 				assert(eyes.scale.y > .45 and eyes.scale.y < open, str(id))
 				var jaw := head.get_node("Jaw") as Node3D
 				assert(jaw.visible and (jaw.rotation.x > 0 if id == &"penguin" else jaw.scale.y > .7))
+				actor.set_speaking(.7, -.7)
+				var rounded := jaw.scale
+				var angle := jaw.rotation.x
+				actor.set_speaking(.7, .7)
+				assert(jaw.scale.x > rounded.x, str(id, " widens for front vowels"))
+				if id == &"penguin":
+					assert(jaw.rotation.x < angle and jaw.rotation.x > 0)
+				else:
+					assert(jaw.scale.y < rounded.y)
+				actor.set_speaking(.06)
+				assert(jaw.rotation.x < .06 if id == &"penguin" else jaw.scale.y < .25)
 				actor.set_attention(Vector3(-1, 1, -.5))
 				assert(head.transform.is_equal_approx(focus), str(id))
 			else:
