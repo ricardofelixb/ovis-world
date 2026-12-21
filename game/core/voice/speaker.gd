@@ -184,10 +184,11 @@ func _exit_tree() -> void:
 
 
 func _position_voice(actor: Node3D) -> void:
-	# Mascots face local +Z, but Godot emits along -Z.
-	global_basis = actor.global_basis.orthonormalized() * Basis(Vector3.UP, PI)
+	var head: Node3D
+	var mouth := actor.global_position
 	if actor is Sheep:
 		var sheep := actor as Sheep
+		head = sheep.gaze.posed_head
 		var face := sheep.gaze.face
 		var rig := face.get_parent() as Skeleton3D
 		if actor.get_instance_id() != _cached_actor_id:
@@ -197,13 +198,15 @@ func _position_voice(actor: Node3D) -> void:
 			for i in SHAPES.size():
 				_cached_shapes[i] = face.find_blend_shape_by_name(SHAPES[i])
 		if _cached_jaw_bone >= 0:
-			global_position = rig.to_global(rig.get_bone_global_pose(_cached_jaw_bone).origin)
-			return
-	if actor is Cast:
-		global_position = (actor as Cast).mouth_position()
+			mouth = rig.to_global(rig.get_bone_global_pose(_cached_jaw_bone).origin)
 	else:
-		# The miniature's origin is its head, not the lead's seat.
-		global_position = actor.global_position
+		# Both Cast and miniatures pose Head independently of the seat.
+		head = actor.get_node_or_null(^"Head") as Node3D
+		if actor is Cast:
+			mouth = (actor as Cast).mouth_position()
+	# Mascots face local +Z, but Godot emits along -Z.
+	var facing := head.global_basis if head else actor.global_basis
+	global_transform = Transform3D(facing.orthonormalized() * Basis(Vector3.UP, PI), mouth)
 
 
 func _mouth(actor: Node3D, pose: Vector2) -> void:

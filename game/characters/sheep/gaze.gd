@@ -4,6 +4,7 @@ const State = preload("mascot_state.gd")
 const FORWARD := Vector3(0, 0.507, 2)
 var eyes: Marker3D
 var head := Marker3D.new()
+var posed_head := BoneAttachment3D.new()
 var screen: Node3D
 var trail: Array[Vector4] = []
 var clock := 0.0
@@ -37,6 +38,9 @@ func _init(body: Node3D, rig: Skeleton3D) -> void:
 	rig.add_child(look)
 	rig.move_child(look, 0)
 	look.bone_name = "DEF-head"
+	# Keep the final gaze pose after the skeleton restores its animation bones.
+	posed_head.bone_name = look.bone_name
+	rig.add_child(posed_head)
 	look.forward_axis = SkeletonModifier3D.BONE_AXIS_PLUS_Z
 	look.target_node = look.get_path_to(head)
 	for modifier: LookAtModifier3D in [look, rig.get_node("LookL"), rig.get_node("LookR")]:
