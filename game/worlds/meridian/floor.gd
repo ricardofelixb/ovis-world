@@ -65,6 +65,14 @@ func _init() -> void:
 				add_polygon(PackedInt32Array([a, a + 1, a + stride + 1, a + stride]))
 
 
+static func partition_bounds(partitions: Array) -> Array[AABB]:
+	var bounds: Array[AABB] = []
+	for wall: Rect2 in partitions:
+		var face := wall.grow(-0.38) # Exclude the navmesh shoulder margin.
+		bounds.append(AABB(Vector3(face.position.x, 0, face.position.y), Vector3(face.size.x, 3, face.size.y)))
+	return bounds
+
+
 static func surface(point: Vector3) -> String:
 	var p := Vector2(point.x, point.z)
 	if Rect2(-17.33, -2.175, 4.86, 4.39).has_point(p) or Rect2(13.67, -4.895, 2.56, 4.55).has_point(p):
