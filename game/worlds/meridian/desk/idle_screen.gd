@@ -13,20 +13,20 @@ const MUTED := Color("7d91a0")
 const AMBER := Color("ffad51")
 const GOLD := Color("ffcb75")
 const MINT := Color("98e5ce")
-const MAX_TEXT_CHARS := 320
+const MAX_TEXT_CHARS := 420
 const MAX_SNIPPET_CHARS := 160
-## Seven lines and both bands leave 74 units above and below on the 1920x1080 canvas.
-const MAIN_SIZE := 80
-const ALERT_SIZE := 64
-const COMMAND_SIZE := 68
+## Eight lines and both bands leave 88 units above and below on the 1920x1080 canvas.
+const MAIN_SIZE := 70
+const ALERT_SIZE := 56
+const COMMAND_SIZE := 60
 const MARGIN := 72.0
 const TEXT_WIDTH := 1920.0 - 2 * MARGIN
-const LINE_STEP := 104.0
-const BAND := 102.0
-const ALERT_BASELINE := 68.0
-const MAIN_BASELINE := 76.0
-const COMMAND_BASELINE := 78.0
-const MAX_LINES := 7
+const LINE_STEP := 90.0
+const BAND := 92.0
+const ALERT_BASELINE := 60.0
+const MAIN_BASELINE := 66.0
+const COMMAND_BASELINE := 68.0
+const MAX_LINES := 8
 const BODY_HEIGHT := MAX_LINES * LINE_STEP
 
 static var _ansi := RegEx.create_from_string(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")

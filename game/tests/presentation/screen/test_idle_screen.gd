@@ -34,10 +34,10 @@ func test_update_is_the_large_borderless_main_text_without_desk_metadata() -> vo
 	screen.show_preview("  Checking\tthe \u001b[1mlayout\u001b[0m\nnow  ", "git diff")
 	check(screen.text == "Checking the layout now" and screen.command == "git diff", "sanitized update and command")
 	check(screen.lines == PackedStringArray(["Checking the layout now"]) or screen.lines.size() == 2, "short updates stay whole")
-	var wide := "W".repeat(320)
+	var wide := "W".repeat(420)
 	screen.show_preview(wide + "!", "bun test")
-	check(screen.text == wide, "clip the 321st character")
-	check(screen.lines.size() == 7, "wide replies stop at seven lines even without an alert")
+	check(screen.text == wide, "clip the 421st character")
+	check(screen.lines.size() == 8, "wide replies stop at eight lines even without an alert")
 	check(screen.lines[-1].ends_with("…"), "ellipsis instead of shrinking")
 	var font := IdleScreen.text_font()
 	for line in screen.lines:
@@ -61,8 +61,8 @@ func test_live_reply_stays_in_place_when_alert_and_command_toggle() -> void:
 	view.add_child(screen)
 	var agent := _working()
 	screen.show_agent(agent, false)
-	var top := (view.size.y - 7 * IdleScreen.LINE_STEP) / 2.0
-	for answer: String in ["Checking the layout and the jump shortcut on both large and small screens.", "W".repeat(320)]:
+	var top := (view.size.y - 8 * IdleScreen.LINE_STEP) / 2.0
+	for answer: String in ["Checking the layout and the jump shortcut on both large and small screens.", "W".repeat(420)]:
 		screen.show_preview(answer, "")
 		var wrapped := screen.lines.duplicate()
 		check(screen.body_top() == top, "reserve the top band even without an alert")
@@ -76,20 +76,21 @@ func test_live_reply_stays_in_place_when_alert_and_command_toggle() -> void:
 	view.free()
 
 
-func test_seven_message_lines_fit_between_alert_and_command() -> void:
+func test_eight_message_lines_fit_between_alert_and_command() -> void:
 	var view := _make_viewport()
 	var screen := IdleScreen.new()
 	view.add_child(screen)
 	screen.show_agent(_working().merged({"attention":"done", "finish":{"id":1}}, true), false)
 	var answer := "I fixed the list filter so it still fits in the small title bar. It is easier to tell which list is active, " + \
 		"even if the title is long. I tried it in the little window first, then in the full view. I also added a test for the filter shortcut. " + \
-		"It still works after the list is empty. All tests pass, including the new one."
+		"It still works after the list is empty. The desk screen now wraps longer replies cleanly across eight lines with balanced breathing room. " + \
+		"All checks and tests passed on main now."
 	screen.show_preview(answer, "git diff")
 	var font := IdleScreen.text_font()
 	check(screen.alert == "Finished" and screen.command == "git diff", "both bands present")
-	check(screen.text.length() == 320 and screen.text == answer, "keep all 320 characters")
-	check(screen.lines.size() == 7 and " ".join(screen.lines) == answer, "seven lines fit the full reply between both bands")
-	check(IdleScreen.MAIN_SIZE == 80 and IdleScreen.ALERT_SIZE == 64 and IdleScreen.COMMAND_SIZE == 68, "scaled preview typography")
+	check(screen.text.length() == 420 and screen.text == answer, "keep all 420 characters")
+	check(screen.lines.size() == 8 and " ".join(screen.lines) == answer, "eight lines fit the full reply between both bands")
+	check(IdleScreen.MAIN_SIZE == 70 and IdleScreen.ALERT_SIZE == 56 and IdleScreen.COMMAND_SIZE == 60, "scaled preview typography")
 	check(screen.body_top() - IdleScreen.BAND >= 72, "keep the top margin above the alert")
 	check(screen.body_top() + screen.lines.size() * IdleScreen.LINE_STEP + IdleScreen.BAND <= view.size.y - 72,
 		"keep the bottom margin below the command")

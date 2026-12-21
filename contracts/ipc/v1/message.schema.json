@@ -61,7 +61,7 @@
       "agent_key":{"$ref":"#/definitions/key"}},"required":["id","agent_key"]},
     {"additionalProperties":false,"properties":{"v":{},"type":{"const":"desk.preview"},"id":{"$ref":"#/definitions/hireId"},
       "agent_key":{"$ref":"#/definitions/key"},"conversation":{"type":"string","pattern":"^[0-9a-f]{64}$"},
-      "text":{"type":"string","maxLength":320},"command":{"type":"string","maxLength":32},"final":{"const":true}},
+      "text":{"type":"string","maxLength":420},"command":{"type":"string","maxLength":32},"final":{"const":true}},
       "required":["id","agent_key","text","command"]},
     {"additionalProperties":false,"properties":{"v":{},"type":{"const":"desk.preview.changed"},"agent_key":{"$ref":"#/definitions/key"}},
       "required":["agent_key"]},
