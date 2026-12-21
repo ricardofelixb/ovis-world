@@ -165,16 +165,17 @@ func test_tab_can_start_on_a_visible_agent_whose_desk_center_is_offscreen() -> v
 	var eye := controls.walk.eye
 	var original_size := root.size
 	root.size = Vector2i(1920, 1080)
-	loader.user.global_position = Vector3(10.75, 0, -2.4)
-	eye.rotation_degrees = Vector3(-9, -13, 0)
 	var desk := loader.binder.desk_for_agent("b")
+	loader.user.global_position = desk.to_global(Vector3(1.35, 0, 1.25))
+	eye.fov = 63
+	eye.global_basis = desk.global_basis * Basis.from_euler(Vector3(-9, -13, 0) * PI / 180)
 	var face := desk.to_global(Vector3(0.56, 1.15, -0.63))
 	var center := desk.to_global(Desktop.AGENT_BOUNDS_CENTER)
 	check(not eye.is_position_in_frustum(center) and eye.is_position_in_frustum(face), "only the agent is in view")
 	root.push_input(_tab())
 	check(controls.pointer.current.key == "b", "Tab prefers visible Beryl over offscreen Atlas")
 	controls.pointer.select(null)
-	controls.pointer.walls.append(AABB(Vector3(9, 0, -3), Vector3(2, 3, 0.1)))
+	controls.pointer.walls.append(desk.global_transform * AABB(Vector3(-0.4, 0, 0.65), Vector3(2, 3, 0.1)))
 	root.push_input(_tab())
 	check(controls.pointer.current.key == "a", "a wall in front of Beryl restores list fallback")
 	root.size = original_size
