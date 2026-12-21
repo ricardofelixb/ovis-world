@@ -31,6 +31,7 @@ func _run() -> void:
 	var session := root.get_node("Session") as SessionState
 	peer.mirror = session.mirror
 	peer.state = Peer.State.READY
+	peer.host_state = "connected"
 	session.link = peer
 	var loader := Loader.new()
 	root.add_child(loader)
@@ -40,10 +41,15 @@ func _run() -> void:
 	loader.switch_to(&"meridian")
 	var board := loader.binder.board
 	var binder := loader.binder
-	session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":{"m":{"drive":true}}, "agents":{
+	var agents := {
 		"a":{"key":"a", "label":"Atlas", "machineId":"m", "attention":"working"},
 		"b":{"key":"b", "label":"Beryl", "attention":"working", "machineId":"m", "terminalId":"t",
-		"paneId":"p", "agentKind":"pi", "freshness":"live"}}})
+		"paneId":"p", "agentKind":"pi", "freshness":"live"}}
+	for i in 4:
+		var helper := "mini%d" % i
+		agents[helper] = {"key":helper, "machineId":"m", "parentKey":"b", "helper":true}
+	session.mirror.apply({"type":"world.snapshot", "rev":1, "agents":agents,
+		"machines":{"m":{"drive":true, "state":"connected", "freshness":"live"}}})
 	controls = Desktop.new()
 	loader.world.add_child(controls)
 	controls.setup(loader.world, loader.user, card, binder)
@@ -151,7 +157,11 @@ func _run() -> void:
 	loader.user.position = Vector3(-4, 0, 0.35)
 	eye.look_at(monitor)
 	controls.advance(0.016)
-	assert(controls._action_target() == null, "desk beyond 13 m misses")
+	assert(controls._action_target() == controls._people.b, "gaze reaches Beryl beyond 13 m")
+	for target: Desktop.Target in [controls._people.mini0, controls._people["+N:b"], controls._vacancies[4]]:
+		assert(target.max_distance == 12.0, "helpers, badges and vacancies keep their 12 m cap")
+		var direction := eye.global_position.direction_to(target.bounds.get_center())
+		assert(controls._hit(direction) != target, "distant gaze cannot select " + target.action)
 	var team_point := Vector3(9.4, 0, -1.2)
 	loader.user.position = team_point
 	# Empty guest stool and left blotter fall outside the agent hitbox.
