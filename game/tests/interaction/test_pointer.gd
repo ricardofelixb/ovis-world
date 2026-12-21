@@ -155,6 +155,12 @@ func test_max_distance_caps_gaze_hits() -> void:
 	check(pointer.hit(Vector3.ZERO, Vector3.FORWARD) == unlimited, "unlimited target stays hittable")
 	pointer.targets.assign([negative])
 	check(pointer.hit(Vector3.ZERO, Vector3.FORWARD) == null, "negative max_distance never hits")
+	# Use an exact center distance here, independent of station transform rounding.
+	var mini := Interactable.new(Vector3(0, 0, -8), Vector3(0.18, 0.19, 0.16))
+	mini.miniature = true
+	mini.max_distance = Desktop.DESK_MAX_DISTANCE
+	pointer.targets.assign([mini])
+	check(pointer.hit(Vector3.ZERO, Vector3.FORWARD) == null, "helper center at exactly 8 m misses")
 
 
 func test_miniatures_hit_outside_shrunken_desk_and_respect_occlusion() -> void:
@@ -281,7 +287,7 @@ func test_meridian_desk_bounds_wrap_agent_monitor_and_helpers_across_rotations()
 			var mini: Interactable = helper_targets[key]
 			var center := mini.bounds.get_center()
 			var behind := occupied if occupied.bounds.has_point(center) else null
-			for reach: float in [7.5, 8.0, 8.5]:
+			for reach: float in [7.5, 8.5]:
 				var eye := center + front * reach
 				var expected := mini if reach < 8.0 else behind
 				check(pointer.hit(eye, eye.direction_to(center)) == expected,
