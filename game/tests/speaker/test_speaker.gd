@@ -100,6 +100,27 @@ func test_silent_lead_in_releases_on_final_or_either_limit() -> void:
 	eye.free()
 
 
+func test_mouth_projects_along_actor_front_without_inheriting_scale() -> void:
+	var eye := Camera3D.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(eye)
+	var actor := Node3D.new()
+	eye.add_child(actor)
+	actor.scale = Vector3.ONE * 0.2
+	var speaker := Speaker.new()
+	eye.add_child(speaker)
+	speaker.mount()
+	speaker.roaming_source = weakref(actor)
+	speaker.sentence({"sentence_id":1, "text":"Test.", "final":false})
+	check(speaker.emission_angle_enabled and speaker.emission_angle_degrees == 75.0
+		and speaker.emission_angle_filter_attenuation_db == -3.5, "wide, gentle mouth cone")
+	for yaw: float in [0.0, PI / 2]:
+		actor.rotation.y = yaw
+		speaker._process(0.016)
+		check((-speaker.global_basis.z).is_equal_approx(actor.global_basis.z.normalized()),
+			"the emitter's -Z follows the model's +Z")
+	eye.free()
+
+
 func test_mouth_uses_only_the_samples_in_this_window() -> void:
 	var window := PackedVector2Array()
 	window.resize(480)
