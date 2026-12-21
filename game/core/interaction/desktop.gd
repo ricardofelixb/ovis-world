@@ -853,7 +853,9 @@ func _sync_cursor(dwell := 0.0) -> void:
 	# Gaze is not a Tab selection. Only explicit selection plays hover cues.
 	var target := _action_target() if roam else null
 	_update_focus(dwell, target)
-	var gaze := target if not _fade.visible else null
+	# Don't finish dwelling on a lead we've already started walking to.
+	var approaching_lead := walk.moving and target and target.tabbable and target == _goal
+	var gaze := target if not _fade.visible and not approaching_lead else null
 	if gaze and gaze == _gaze_target:
 		_gaze_dwell += dwell
 	else:
