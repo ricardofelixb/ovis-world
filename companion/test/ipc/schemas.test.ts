@@ -22,6 +22,11 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   for (const type of ["send.confirmed", "action.result", "card.state", "voice.transcript", "speech.listen"]) expect(frame(type)).toBeUndefined();
   expect(validate({ ...frame("desk.preview"), text: "x".repeat(520) })).toBeTrue();
   expect(validate({ ...frame("desk.preview"), text: "x".repeat(521) })).toBeFalse();
+  expect(validate({ ...frame("desk.preview"), prompt: "x".repeat(200) })).toBeTrue();
+  expect(validate({ ...frame("desk.preview"), prompt: "x".repeat(201) })).toBeFalse();
+  const withoutPrompt = { ...frame("desk.preview") };
+  delete withoutPrompt.prompt;
+  expect(validate(withoutPrompt)).toBeTrue();
   expect(validate({ v: 1, type: "speech.stop" })).toBeTrue();
   for (const legacy of [{ agent_key: "desk" }, { pause: true }]) expect(validate({ ...frame("speech.stop"), ...legacy })).toBeFalse();
   expect(frame("voice.reply.text").confirm_id).toBe(`talk-${frame("talk.begin").clip_id}`);

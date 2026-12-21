@@ -5,7 +5,9 @@ import { deskPreviews } from "../../src/ovis/preview";
 import { startFakeOvis } from "../fake-ovis";
 
 const ts = "2026-01-01T00:00:05Z";
-const prompt = { role: "user", ts, parts: [{ kind: "text", text: "Private request" }] };
+const promptText = "Check the layout";
+const prompt = { role: "user", ts, parts: [{ kind: "text", text: promptText }] };
+const userTurn = (value: string) => ({ role: "user", ts, parts: [{ kind: "text", text: value }] });
 const assistant = (...parts: unknown[]) => ({ role: "assistant", ts, parts });
 const text = (text: string) => ({ kind: "text", phase: "commentary", text });
 const tool = (input: string, name = "Bash") => ({ kind: "tool", name, input, summary: "private", output: "private" });
@@ -50,7 +52,7 @@ test("up to four leads get only their own latest commentary and allowlisted acti
     await f.ask("e");
     expect(f.frames).toHaveLength(4);
     for (const id of ["a", "b", "c", "d"]) expect(f.frames).toContainEqual({ type: "desk.preview", id, agent_key: `conv:local:${id}`,
-      text: `Checking ${id}`, command: id === "a" ? "git diff" : "bun test" });
+      prompt: promptText, text: `Checking ${id}`, command: id === "a" ? "git diff" : "bun test" });
     expect(f.paths.filter(p => p.includes("conversation")).sort()).toEqual([
       "/api/pane/conversation?pane_id=a&prompts=2", "/api/pane/conversation?pane_id=b&prompts=2",
       "/api/pane/conversation?pane_id=c&prompts=2", "/api/pane/conversation?pane_id=d&prompts=2"]);
@@ -74,15 +76,15 @@ test.each([
 });
 
 test.each([
-  { ...page(), turns: [assistant(text("unattributed"), tool("git diff"))] },
-  page(tool("private", "Tool output"), { ...text("private"), phase: "reasoning" }),
-  page({ kind: "thinking", text: "private" }, { kind: "shell", command: "git diff" }, tool("git diff", "Read")),
-  page({ ...text("Retry succeeded."), failed: true }, { ...tool("git diff"), error: true }),
-])("ignore unattributed replies, reasoning, raw tool data and failed parts %#", async response => {
+  [{ ...page(), turns: [assistant(text("unattributed"), tool("git diff"))] }, { text: "", command: "" }],
+  [page(tool("private", "Tool output"), { ...text("private"), phase: "reasoning" }), { prompt: promptText, text: "", command: "" }],
+  [page({ kind: "thinking", text: "private" }, { kind: "shell", command: "git diff" }, tool("git diff", "Read")), { prompt: promptText, text: "", command: "" }],
+  [page({ ...text("Retry succeeded."), failed: true }, { ...tool("git diff"), error: true }), { prompt: promptText, text: "", command: "" }],
+])("ignore unattributed replies, reasoning, raw tool data and failed parts %#", async (response, expected) => {
   const f = await fixture(() => response);
   try {
     await f.ask("a");
-    expect(f.frames).toEqual([{ type: "desk.preview", id: "a", agent_key: "conv:local:a", text: "", command: "" }]);
+    expect(f.frames).toEqual([{ type: "desk.preview", id: "a", agent_key: "conv:local:a", ...expected }]);
   } finally { await f.close(); }
 });
 
@@ -101,7 +103,7 @@ test.each([
   ] }));
   try {
     await f.ask("a");
-    expect(f.frames).toEqual([{ type: "desk.preview", id: "a", agent_key: "conv:local:a", text: "The checks passed.", command }]);
+    expect(f.frames).toEqual([{ type: "desk.preview", id: "a", agent_key: "conv:local:a", prompt: promptText, text: "The checks passed.", command }]);
   } finally { await f.close(); }
 });
 
@@ -173,6 +175,7 @@ test("live terminal repaints and metadata ticks do not drop native transcript pr
     await f.ask("a");
     expect(f.frames).toEqual([{
       type: "desk.preview", id: "a", agent_key: "conv:local:a",
+      prompt: promptText,
       text: "Updated src/preview.ts -> fixed on/off handling for conversation-watch-detached.",
       command: "",
     }]);
@@ -191,6 +194,7 @@ test("prose keeps inline link labels and clips long coding replies after joining
     const expected = (`Done. Fixed preview.ts for @ovis/sdk (3/4 checks, timeout=5000) and reduced latency. ${"Detail line. ".repeat(50)}`).slice(0, 517).trimEnd() + "…";
     expect(f.frames).toEqual([{
       type: "desk.preview", id: "a", agent_key: "conv:local:a",
+      prompt: promptText,
       text: expected,
       command: "",
     }]);
@@ -283,7 +287,7 @@ test.each([
   const f = await fixture(() => page(text(unsafe)));
   try {
     await f.ask("a");
-    expect(f.frames).toEqual([{ type: "desk.preview", id: "a", agent_key: "conv:local:a", text: "", command: "" }]);
+    expect(f.frames).toEqual([{ type: "desk.preview", id: "a", agent_key: "conv:local:a", prompt: promptText, text: "", command: "" }]);
   } finally { await f.close(); }
 });
 
@@ -293,6 +297,7 @@ test("prose allows relative paths and ordinary coding codes in replies", async (
     await f.ask("a");
     expect(f.frames).toEqual([{
       type: "desk.preview", id: "a", agent_key: "conv:local:a",
+      prompt: promptText,
       text: "Updated `src/main.ts` for status code 304 and exit code 1 after login redirect.",
       command: "",
     }]);
@@ -458,7 +463,7 @@ test("queues the next preload batch instead of dropping it when slow remote read
     const batch2 = f.ask("e");
     await Promise.all([batch1, batch2]);
     expect(f.frames).toHaveLength(5);
-    expect(f.frames).toContainEqual({ type: "desk.preview", id: "e", agent_key: "conv:local:e", text: "Slow reply e", command: "" });
+    expect(f.frames).toContainEqual({ type: "desk.preview", id: "e", agent_key: "conv:local:e", prompt: promptText, text: "Slow reply e", command: "" });
   } finally { await f.close(); }
 });
 
@@ -655,7 +660,7 @@ test("remote 2-second preview reads succeed and coalesce concurrent session-list
     await Promise.all(["a", "b", "c", "d"].map(id => request({ id, agent_key: `conv:local:${id}` })));
     expect(frames).toHaveLength(4);
     for (const id of ["a", "b", "c", "d"]) {
-      expect(frames).toContainEqual({ type: "desk.preview", id, agent_key: `conv:local:${id}`, text: `Remote ${id}`, command: "" });
+      expect(frames).toContainEqual({ type: "desk.preview", id, agent_key: `conv:local:${id}`, prompt: promptText, text: `Remote ${id}`, command: "" });
     }
     // 4 concurrent before-checks coalesce to 1; each post-read check hits the host after its conversation read.
     expect(passiveCalls).toBeGreaterThanOrEqual(2);
@@ -749,7 +754,7 @@ test("post-read checks never reuse a snapshot started before their read finishes
     cancelPassiveGate.resolve();
     await Promise.all([wA, wB, urgentA]);
     expect(bSettled).toBeTrue();
-    expect(frames).toContainEqual({ type: "desk.preview", id: "b-2", agent_key: "conv:local:b", text: "Cancel test b", command: "" });
+    expect(frames).toContainEqual({ type: "desk.preview", id: "b-2", agent_key: "conv:local:b", prompt: promptText, text: "Cancel test b", command: "" });
   } finally {
     holdPassive2.resolve();
     holdConvB.resolve();
@@ -757,4 +762,44 @@ test("post-read checks never reuse a snapshot started before their read finishes
     owner.abort();
     await host.close();
   }
+});
+
+test("desk preview pairs the prompt with the displayed reply, clips to 200 chars, and filters unsafe prompts", async () => {
+  const longPrompt = "q".repeat(201);
+  const f = await fixture(pane => {
+    if (pane === "a") {
+      return { source: "codex-transcript", turns: [
+        userTurn("Fix auth redirects"),
+        { ...assistant(text("Auth redirects are fixed.")), ts: "2025-12-31T23:00:00Z" },
+        userTurn("Now inspect CSS"),
+        assistant(tool("git diff")),
+      ] };
+    }
+    if (pane === "b") {
+      return { source: "codex-transcript", turns: [userTurn("Start the build"), assistant(tool("bun test"))] };
+    }
+    if (pane === "c") {
+      return { source: "codex-transcript", turns: [userTurn("Key sk-secret-token"), assistant(text("Rotated."))] };
+    }
+    return { source: "codex-transcript", turns: [userTurn(longPrompt), assistant(text("Done."))] };
+  });
+  try {
+    await Promise.all([f.ask("a"), f.ask("b"), f.ask("c"), f.ask("d")]);
+    expect(f.frames).toContainEqual({
+      type: "desk.preview", id: "a", agent_key: "conv:local:a",
+      prompt: "Fix auth redirects", text: "Auth redirects are fixed.", command: "git diff",
+    });
+    expect(f.frames).toContainEqual({
+      type: "desk.preview", id: "b", agent_key: "conv:local:b",
+      prompt: "Start the build", text: "", command: "bun test",
+    });
+    expect(f.frames).toContainEqual({
+      type: "desk.preview", id: "c", agent_key: "conv:local:c",
+      text: "Rotated.", command: "",
+    });
+    expect(f.frames).toContainEqual({
+      type: "desk.preview", id: "d", agent_key: "conv:local:d",
+      prompt: "q".repeat(197) + "…", text: "Done.", command: "",
+    });
+  } finally { await f.close(); }
 });
