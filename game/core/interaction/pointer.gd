@@ -74,7 +74,7 @@ func hit(origin: Vector3, ray: Vector3) -> Interactable:
 	return mini_best if mini_best else closest
 
 
-func cycle(direction: int) -> void:
+func cycle(direction: int, eye: Camera3D = null) -> void:
 	var choices: Array[Interactable] = []
 	for target in targets:
 		if target.tabbable:
@@ -83,6 +83,11 @@ func cycle(direction: int) -> void:
 		select(null)
 		return
 	var index := choices.find(current)
+	if index == -1 and direction > 0 and eye:
+		var gazed := hit(eye.global_position, GamepadPointer.ray(eye))
+		if gazed and gazed.tabbable:
+			select(gazed)
+			return
 	if index == -1 and direction < 0:
 		index = 0
 	select(choices[posmod(index + direction, choices.size())])

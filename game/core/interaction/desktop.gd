@@ -923,7 +923,7 @@ func _handle(event: InputEvent) -> bool:
 		_cancel()
 		walk.stop()
 		var reverse := event.is_action_pressed("previous_target") or (event is InputEventKey and (event as InputEventKey).shift_pressed)
-		pointer.cycle(-1 if reverse else 1)
+		pointer.cycle(-1 if reverse else 1, walk.eye)
 		_aim = pointer.current
 		return true
 	var activate := event.is_action_pressed("activate")
