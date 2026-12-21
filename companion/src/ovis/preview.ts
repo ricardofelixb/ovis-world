@@ -21,9 +21,10 @@ const inlineLink = /!?\[([^\]\n]{0,200})\]\(([^()\s]{1,2000})(?:\s+"[^"\n]{0,200
 const linkTarget = /[/.#:]/u;
 const standaloneLink = /^(?:[-*] )?(?:(?:https?|file):\/\/\S+|\[[^\]]+\]\((?:(?:https?|file):\/\/|\/)[^)]*\))$/;
 const rawUrl = /[a-z][a-z0-9+.-]*:\/\/\S+/i;
-const rawPath = /\\|(?:^|[\s([{'"`=:,*<])(?:~\/|\/+[^\s/]|[A-Za-z]:\/)/u;
-const userAtHost = /[^\s@([{'"`<]@[^\s]/u;
-const secretKeyword = /password|passwd|passphrase|passcode|secret|credential|token|authorization|bearer|cookie|api[ _-]?key|private[ _-]?key|access[ _-]?key|\bt?otp\b|mnemonic|\bone[ -]?time(?:[ _-]+\w+){0,2}[ _-]+code\b|\b(?:verification|login|sign[ -]?in|security|auth(?:entication)?|confirmation|2fa|mfa|pin|backup|recovery|reset|access|device|pairing)[ _-]+code\b|\bpin\s*(?:[:=]|is\b)\s*\S|\b[a-z0-9_]*_key\s*[:=]\s*\S/i;
+const rawPath = /\\|(?:^|[^A-Za-z0-9._-])(?:~\/|\/+[^\s/]|[A-Za-z]:\/)/u;
+const userAtHost = /[^\s@([{'"`<—–]@[^\s]/u;
+const envAssign = /\b[A-Z][A-Z0-9_]{1,}\s*=\s*\S/;
+const secretKeyword = /password|passwd|passphrase|passcode|secret|credential|token|authorization|bearer|cookie|api[ _-]?key|private[ _-]?key|access[ _-]?key|\bt?otp\b|mnemonic|\bone[ -]?time(?:[ _-]+\w+){0,2}[ _-]+code\b|\b(?:verification|login|sign[ -]?in|security|auth(?:entication)?|confirmation|2fa|mfa|pin|backup|recovery|reset|access|device|pairing)[ _-]+code\b|\b(?:[a-z0-9_]*[_-])?(?:pass|pwd|pw|pin)\s*(?:[:=]|is\b)\s*\S|\b(?:[a-z0-9_]*[_-])?(?:key|sec|cred|auth|dsn|cert|salt|hmac|jwt|oauth)\s*[:=]\s*\S/i;
 const secretLiteral = /\$|```|\d{6}|\b(?:sk-|sk_(?:live|test)_|rk_(?:live|test)_|gh[pousr]_|github_pat_|glpat-|npm_|pypi-|AKIA|ASIA|AIza|ya29\.|SG\.|xox[baprs]-|eyJ)|-----BEGIN\b|\b[0-9a-f]{32,}\b|\b(?=[A-Za-z0-9_+/=]*\d)(?=[A-Za-z0-9_+/=]*[A-Za-z])[A-Za-z0-9_+/=]{24,}\b/i;
 
 // Check the entire opening paragraph before clipping so a credential
@@ -38,7 +39,7 @@ function prose(value: unknown) {
     .join(" ").replace(/[\p{Cc}\p{Cf}]/gu, " ");
   if (/\btool\s+output\b/i.test(plain)) return "";
   if (/^\s*(?:error\b|failed\b|thinking\b|reasoning\b|working\b)\s*(?:$|[:(…])/i.test(plain)) return "";
-  if (rawUrl.test(plain) || rawPath.test(plain) || userAtHost.test(plain) || secretKeyword.test(plain) || secretLiteral.test(plain)) return "";
+  if (rawUrl.test(plain) || rawPath.test(plain) || userAtHost.test(plain) || envAssign.test(plain) || secretKeyword.test(plain) || secretLiteral.test(plain)) return "";
   const cleaned = plain.replace(/\s+/gu, " ").trim();
   const short = sanitizeSnippet(cleaned) ?? "";
   return cleaned.length > 160 && short.length >= 159 ? cutText(short, 157).trimEnd() + "…" : short;
@@ -105,6 +106,7 @@ function latest(page: ConversationResponse, agent: AgentRecord) {
   const previous = turns.slice(0, prompt).findLastIndex(userWrote);
   const start = previous < 0 ? prompt : previous;
   // Bound each exchange separately so a long tool run can't bury the last reply.
+  const settling = page.activity === "thinking" || page.activity === "working";
   let text = "", command = "", calls = 0, remaining = 64, final = false, blockedFinal = false;
   for (let i = turns.length - 1; i > start && !(text && command); i--) {
     if (i === prompt) {
@@ -126,7 +128,7 @@ function latest(page: ConversationResponse, agent: AgentRecord) {
           if (candidate) {
             text = candidate;
             // A desk may look further back. A finish must end with this exact, safe part.
-            final = !blockedFinal && i > prompt && (part.phase === undefined || part.phase === "final_answer");
+            final = !settling && !blockedFinal && i > prompt && (part.phase === undefined || part.phase === "final_answer");
           } else if (i > prompt) blockedFinal = true;
         } else if (i > prompt && part.kind !== "thinking" && part.kind !== "skill") {
           blockedFinal = true;

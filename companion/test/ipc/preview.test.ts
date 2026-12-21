@@ -207,6 +207,8 @@ test.each([
   "Your one-time login code is 482910.",
   "Your passcode is 4321.",
   "Your PIN is 4321.",
+  "Set DB_PASS=DemoOnlyExample.",
+  "Set db_pwd=DemoOnlyExample.",
   "Check postgres://demo:pass123@db.example/app for errors.",
   "Connected to redis://default:demo123@cache.internal:6379/0.",
   "Contact billing@example.org for the invoice.",
@@ -214,6 +216,7 @@ test.each([
   "Saved to /home/ricardo/private/file.txt",
   "Saved to `/home/alex/private/config.json`.",
   "Open </home/alex/billing/report.csv>.",
+  "Output directory—/home/alex/payroll/.",
   "Saved to //fileserver/share/payroll.csv.",
   "Updated /資料/config.json.",
   "Updated `/資料/config.json`.",
@@ -408,4 +411,45 @@ test("queues the next preload batch instead of dropping it when slow remote read
     expect(f.frames).toHaveLength(5);
     expect(f.frames).toContainEqual({ type: "desk.preview", id: "e", agent_key: "conv:local:e", text: "Slow reply e", command: "" });
   } finally { await f.close(); }
+});
+
+test("withholds final and retries when a done transcript still reports working or thinking activity", async () => {
+  const roster = [{ pane: "p1", conversation: "c1", agent: "agy", status: "done" as const, changed_at: Date.parse(ts) - 1000 }];
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] });
+  let reads = 0;
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/pane/conversation") {
+      reads++;
+      if (reads === 1) {
+        return Response.json({
+          source: "agy-transcript", history_id: "h-agy", activity: "working",
+          turns: [prompt, assistant({ kind: "text", text: "Partial update." }, { kind: "thinking", text: "still thinking" })],
+        });
+      }
+      return Response.json({
+        source: "agy-transcript", history_id: "h-agy", activity: "idle",
+        turns: [prompt, assistant({ kind: "text", text: "Final agy answer." })],
+      });
+    }
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  const config = { url: host.url, fetchImpl };
+  const initial = new AbortController();
+  let world = emptyWorld();
+  await discover(AbortSignal.any([initial.signal, AbortSignal.timeout(1500)]), event => {
+    world = reduce(world, event).model;
+    initial.abort();
+  }, () => {}, undefined, config);
+  const owner = new AbortController();
+  const frames: unknown[] = [];
+  const request = deskPreviews(config, frame => frames.push(frame), owner.signal, () => world);
+  const key = Object.keys(world.agents)[0]!;
+  try {
+    const done = request({ id: "agy-done", agent_key: key });
+    setTimeout(() => request.notify(key), 30);
+    await done;
+    expect(reads).toBe(2);
+    expect(frames).toMatchObject([{ type: "desk.preview", id: "agy-done", text: "Final agy answer.", final: true }]);
+  } finally { owner.abort(); await host.close(); }
 });
