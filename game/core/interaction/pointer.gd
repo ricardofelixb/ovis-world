@@ -43,7 +43,7 @@ func unobstructed(origin: Vector3, ray: Vector3, point: Vector3, target: Interac
 	return depth < _wall_limit(origin, ray) and (not target or depth < _depth(target.bounds, origin, ray))
 
 
-func hit(origin: Vector3, ray: Vector3) -> Interactable:
+func hit(origin: Vector3, ray: Vector3, long_range := false) -> Interactable:
 	var closest: Interactable
 	var wall_limit := _wall_limit(origin, ray)
 	var distance := wall_limit
@@ -51,7 +51,7 @@ func hit(origin: Vector3, ray: Vector3) -> Interactable:
 		if target.miniature:
 			continue
 		var depth := _depth(target.bounds, origin, ray)
-		if depth < distance and _within_range(target, depth):
+		if depth < distance and (long_range or _within_range(target, depth)):
 			closest = target
 			distance = depth
 	# Miniatures sit beside or inside their desk's volume, so they beat their own
@@ -65,13 +65,42 @@ func hit(origin: Vector3, ray: Vector3) -> Interactable:
 		if origin.distance_to(target.bounds.get_center()) >= draw_distance:
 			continue
 		var depth := _depth(target.bounds, origin, ray)
-		if depth >= mini_distance or not _within_range(target, depth):
+		if depth >= mini_distance or (not long_range and not _within_range(target, depth)):
 			continue
 		if closest and (closest.desk == null or closest.desk != target.desk) and depth >= distance:
 			continue
 		mini_best = target
 		mini_distance = depth
 	return mini_best if mini_best else closest
+
+
+# Tab ignores interaction range, but still stops at walls and nearer desks.
+func _tab_hit(origin: Vector3, ray: Vector3) -> Interactable:
+	var target := hit(origin, ray, true)
+	if target and target.miniature and target.desk:
+		for lead in targets:
+			if lead.tabbable and lead.desk == target.desk:
+				return lead
+	return target if target and target.tabbable else null
+
+
+func _cycle_start(eye: Camera3D, choices: Array[Interactable]) -> Interactable:
+	var origin := eye.global_position
+	var direct := _tab_hit(origin, GamepadPointer.ray(eye))
+	if direct:
+		return direct
+	var center := eye.get_viewport().get_visible_rect().get_center()
+	var best := choices[0]
+	var distance := INF
+	for target in choices:
+		var point := target.bounds.get_center()
+		if not eye.is_position_in_frustum(point):
+			continue
+		var offset := center.distance_squared_to(eye.unproject_position(point))
+		if offset < distance and _tab_hit(origin, origin.direction_to(point)) == target:
+			best = target
+			distance = offset
+	return best
 
 
 func cycle(direction: int, eye: Camera3D = null) -> void:
@@ -84,10 +113,8 @@ func cycle(direction: int, eye: Camera3D = null) -> void:
 		return
 	var index := choices.find(current)
 	if index == -1 and direction > 0 and eye:
-		var gazed := hit(eye.global_position, GamepadPointer.ray(eye))
-		if gazed and gazed.tabbable:
-			select(gazed)
-			return
+		select(_cycle_start(eye, choices))
+		return
 	if index == -1 and direction < 0:
 		index = 0
 	select(choices[posmod(index + direction, choices.size())])
