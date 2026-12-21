@@ -33,6 +33,14 @@ class SpeechPose:
 			bands = Vector4.ZERO
 			press = 0.0
 
+	# The mixer can advance several windows at once. Ease the resulting pose
+	# once per render tick, carrying its closure instead of detecting a new dip.
+	func follow(pose: SpeechPose, delta: float) -> void:
+		var weight := 1.0 - exp(-delta / .025) if pose.energy > 0 else 1.0
+		energy = lerpf(energy, pose.energy, weight)
+		bands = bands.lerp(pose.bands, weight)
+		press = lerpf(press, pose.press, weight)
+
 	func width() -> float:
 		return clampf(bands.z + bands.w - bands.x - .3 * bands.y, -1, 1) * (1.0 - press)
 
@@ -81,6 +89,7 @@ var _capacity := 0
 var _poses: Array[SpeechPose] = []
 var _pose_elapsed := 0.0
 var _voice := SpeechPose.new()
+var _display := SpeechPose.new()
 var _silence := SpeechPose.new()
 var _fade: Tween
 var _filter: AudioEffectLowPassFilter
@@ -222,9 +231,10 @@ func _exit_tree() -> void:
 
 func _reset_mouth() -> void:
 	_voice = SpeechPose.new()
+	_display = SpeechPose.new()
 	var actor: Node3D = roaming_source.get_ref() if roaming_source else null
 	if actor and actor.is_node_ready():
-		_mouth(actor, _voice)
+		_mouth(actor, _display)
 
 
 func _position_voice(actor: Node3D) -> void:
@@ -331,7 +341,8 @@ func _process(delta: float) -> void:
 	if not _poses.is_empty():
 		_pose_elapsed += remaining
 	_voice.advance(_silence if _poses.is_empty() else _poses[0], remaining)
-	_mouth(actor, _voice)
+	_display.follow(_voice, delta)
+	_mouth(actor, _display)
 	item.hold -= delta
 	if item.final and item.cursor == item.data.size() and _poses.is_empty() and item.hold <= 0:
 		queue.pop_front()
