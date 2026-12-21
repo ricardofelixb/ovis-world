@@ -165,14 +165,22 @@ func test_cast_cigar_spawns_layer2_smoke_without_lights_and_cleans_up() -> void:
 	check(actor.find_child("Cigar", true, false) != null, "cigar reappears before reduced motion")
 	cues.apply(agent, false, true)
 	check(actor.find_child("Cigar", true, false) == null, "reduced motion removes cigar")
-	# Switching into working cancels cigar immediately on apply() without waiting for advance().
-	cues.apply(agent, false, false)
-	cues.trigger_habit(&"cigar")
-	cues.advance(1.5, 23.0)
-	actor._process(0.1)
-	check(actor.find_child("Cigar", true, false) != null, "cigar active before work resumes")
-	cues.apply(agent.merged({"attention": "working"}, true), false, false)
-	check(actor.find_child("Cigar", true, false) == null, "entering working cancels cigar immediately on apply")
+	# Interrupt a later draw without waiting for another advance(). A new key
+	# with the same species reuses the actor, but must not inherit the prop.
+	for interrupt: String in ["working", "blocked", "output", "replacement"]:
+		cues.apply(agent, false, false)
+		cues.trigger_habit(&"cigar")
+		cues.advance(30.5, 23.0)
+		actor._process(0.1)
+		var active_smoke := actor.find_child("CigarSmoke", true, false) as CPUParticles3D
+		check(active_smoke != null and active_smoke.emitting, "smoking before %s" % interrupt)
+		match interrupt:
+			"output": cues.output(0.8, Color.WHITE)
+			"replacement": cues.apply(agent.merged({"key": "crab-2"}, true), false, false)
+			_: cues.apply(agent.merged({"attention": interrupt}, true), false, false)
+		check(cues._habits.active == &"", "%s immediately cancels the habit" % interrupt)
+		check(not is_instance_valid(active_smoke) and cues.actor.find_child("Cigar", true, false) == null,
+			"%s immediately removes cigar and smoke" % interrupt)
 	desk.free()
 
 
