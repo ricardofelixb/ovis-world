@@ -373,7 +373,9 @@ func _receive(frame: Dictionary) -> void:
 
 func update(roaming: bool, caption_space: float) -> void:
 	_status.offset_bottom = -maxf(52.0, caption_space + 8.0)
-	if not roaming and (_clip or _status.visible):
+	if _submitting and _session.focused_agent_key.is_empty():
+		_status.visible = roaming
+	elif not roaming and (_clip or _status.visible):
 		stop()
 	elif _final and speaker.queue.is_empty():
 		stop()
