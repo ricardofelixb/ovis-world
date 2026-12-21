@@ -435,7 +435,7 @@ func _bind_flag(desk: Node3D) -> void:
 func _update_flag(was_up: bool, up: bool, approval: bool, reduced: bool, replaced: bool, first: bool, was_inactive: bool) -> void:
 	var flag := _desk.get_node("flag") as Node3D
 	var target_z := FLAG_UP if up else FLAG_DOWN
-	var instant := reduced or replaced or first or was_inactive or not flag.has_meta(&"raised")
+	var instant := reduced or replaced or first or was_inactive or _inactive or not flag.has_meta(&"raised")
 	flag.set_meta(&"raised", up)
 	if instant:
 		_flag_duration = 0.0

@@ -331,8 +331,11 @@ func test_flag_spring_flips_glows_by_status_and_clicks_only_on_live_edges() -> v
 	check(is_zero_approx(flag.rotation_degrees.z) and cues._flag_flips == 2, "occupant swap snaps silently")
 	cues.apply({"key":"b", "attention":"idle", "freshness":"live"}, false, true)
 	check(is_equal_approx(flag.rotation_degrees.z, -96.0) and cues._flag_flips == 2, "reduced motion snaps silently")
-	# Reconnect from stale snaps silently without clicking.
-	cues.apply({"key":"b", "attention":"idle", "freshness":"stale"}, true, false)
+	# Going stale while raised and reconnecting from stale both snap silently without clicking.
+	cues.apply({"key":"b", "attention":"blocked", "freshness":"live", "needsYou":true}, false, true)
+	cues.apply({"key":"b", "attention":"blocked", "freshness":"stale"}, true, false)
+	animating = flag.get_meta(&"flag_animating", false)
+	check(is_equal_approx(flag.rotation_degrees.z, -96.0) and not animating and cues._flag_flips == 2, "live-to-stale snaps lowered silently")
 	cues.apply({"key":"b", "attention":"blocked", "freshness":"live", "needsYou":true}, false, false)
 	check(is_zero_approx(flag.rotation_degrees.z) and cues._flag_flips == 2, "reconnect from stale snaps silently")
 	desk.free()
