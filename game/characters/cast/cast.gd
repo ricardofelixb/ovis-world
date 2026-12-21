@@ -15,6 +15,8 @@ var _species := &"bot"
 var _mood := &"content"
 var _reduced := false
 var _voice := 0.0
+var _width := 0.0
+var _pitch := 0.0
 var _time := 0.0
 var _elapsed := 0.0
 var _typing := 0.0
@@ -74,11 +76,39 @@ func mouth_position() -> Vector3:
 	return jaw.global_position
 
 
-func set_speaking(amount: float) -> void:
+# Signed width: negative for rounded vowels, positive for spread lips.
+func set_speaking(amount: float, width := 0.0) -> void:
 	_voice = clampf(amount, 0, 1)
-	if _voice > 0.035:
+	_width = clampf(width, -1, 1) if _voice > 0 else 0.0
+	if is_speaking():
 		_clear_habit()
-	_refresh()
+	if _head:
+		_articulate()
+
+static func pose_jaw(jaw: Node3D, species: StringName, opening: float, width: float) -> void:
+	if species == &"penguin":
+		jaw.rotation.x = opening * (.62 - .12 * width)
+		jaw.scale.x = 1 + .09 * width
+	else:
+		var height := .08 + opening * (1.02 - .28 * width)
+		jaw.scale = Vector3(1.1 - .12 * opening + .4 * width, height, 1)
+
+func _articulate() -> void:
+	# Leave enough pitch for the reading scan to stay on the monitor.
+	var limit := .012 if _mood == &"stab" else .028
+	var nod := 0.0 if _reduced else limit * smoothstep(.42, .92, _voice)
+	_head.rotation.x = _pitch + nod
+	var jaw: MeshInstance3D = _parts.Jaw
+	pose_jaw(jaw, _species, _voice, _width)
+	if _species != &"penguin":
+		var smile: MeshInstance3D = _parts.Smile
+		# Taper the smile into the opening instead of swapping two full meshes.
+		var blend := smoothstep(0, .25, _voice)
+		smile.scale.x = 1 - .95 * blend
+		smile.visible = blend < 1 and _mood != &"angry"
+		jaw.visible = _voice > 0 or _mood == &"angry"
+		if _mood == &"angry":
+			jaw.scale = Vector3(.7, .4, 1).lerp(jaw.scale, blend)
 
 func is_speaking() -> bool:
 	return _voice > 0.035
@@ -365,7 +395,8 @@ func _pose(delta: float) -> void:
 	_look = glance if delta == 0 else _look.lerp(glance, 1 - exp(-delta*8))
 	var roll := -.11 if asking else .09 * _habit_side * glance_amt + .046 * sin(t*1.5)
 	_head.position = SEAT_EYES + Vector3.UP * bob
-	_head.rotation = Vector3(_look.x - joy*.08, _look.y, roll)
+	_pitch = _look.x - joy*.08
+	_head.rotation = Vector3(_pitch, _look.y, roll)
 	_expression(glance, pleased, asking, working and habit == &"", cigar_show)
 	for side: int in [-1,1]:
 		if _species == &"herald":
@@ -404,15 +435,11 @@ func _expression(glance: Vector2, joy: float, asking: bool, working: bool, cigar
 	eyes.scale.y = (1 - .94*blink) * (FOCUS_EYES if working else 1.0 if asking else .85) * calm
 	var jaw: MeshInstance3D = _parts.Jaw
 	jaw.position = jaw_offset(_species)
-	if _species == &"penguin":
-		jaw.rotation.x = .62*_voice
-	else:
+	if _species != &"penguin":
 		var smile: MeshInstance3D = _parts.Smile
 		smile.position = jaw.position
 		smile.scale.y = FOCUS_SMILE if working else .9 + joy*.65
-		jaw.visible = _voice > .035 or asking
-		smile.visible = not jaw.visible
-		jaw.scale = Vector3(.7 + .3*_voice, .4 + .6*_voice, 1)
+	_articulate()
 
 func _arm(side: int, working: bool, asking: bool, joy: float, t: float, delta: float,
 		stretch := 0.0, coffee_grip := 0.0, cigar_show := 0.0, cigar_puff := 0.0) -> void:

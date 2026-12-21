@@ -31,6 +31,9 @@ class SpeechPose:
 			bands = Vector4.ZERO
 			press = 0.0
 
+	func width() -> float:
+		return clampf(bands.z + bands.w - bands.x - .3 * bands.y, -1, 1) * (1.0 - press)
+
 	func opening() -> float:
 		# Teeth nearly meet on fricatives, even when the hiss is loud.
 		return clampf(.8 * energy + .2 * bands.y - .55 * bands.w, 0, 1) * (1.0 - press)
@@ -244,7 +247,7 @@ func _mouth(actor: Node3D, pose: SpeechPose) -> void:
 		sheep.input.speaking_envelope = pose.opening()
 		sheep.gaze.set_speaking(sheep.input.speaking_envelope, pose.bands, pose.press, sheep.session.reduced_motion)
 	elif actor is Cast:
-		(actor as Cast).set_speaking(pose.opening())
+		(actor as Cast).set_speaking(pose.opening(), pose.width())
 
 
 func _acoustics(eye: Camera3D, delta: float) -> void:
