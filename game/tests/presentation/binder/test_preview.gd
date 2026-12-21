@@ -597,6 +597,12 @@ func test_prompt_and_age_lifecycle_across_refreshes_and_floors() -> void:
 	_reply(peer, _reads(peer)[0], "", "", "a", false, "")
 	check(screen.prompt == "Fix auth redirects" and screen.text == "Auth redirects pass now.",
 		"empty refresh keeps prompt and reply")
+	# A later frame with a new prompt but no replacement reply keeps the retained reply's prompt.
+	_activity(peer, str(lead.key))
+	binder._poll_previews(27_000)
+	_reply(peer, _reads(peer)[0], "", "3 tool calls", "a", false, "Now inspect CSS")
+	check(screen.prompt == "Fix auth redirects" and screen.text == "Auth redirects pass now." and screen.command == "3 tool calls",
+		"retained reply never takes on a newer turn's prompt")
 	# Traveling away and back restores prompt from memory without re-reading.
 	binder.travel(2)
 	check(screen.prompt == "West prompt", "floor two shows its own prompt")
@@ -607,12 +613,18 @@ func test_prompt_and_age_lifecycle_across_refreshes_and_floors() -> void:
 	binder._poll_previews(28_000)
 	_reply(peer, _reads(peer)[0], "Rotated.", "", "a", false, "")
 	check(screen.prompt == "" and screen.text == "Rotated.", "new reply with empty prompt clears stale prompt")
-	# A new conversation with a prompt before any reply shows the prompt above the plan step.
+	# A new conversation with a prompt before any reply shows the prompt above the plan step,
+	# and can update its prompt while still without a reply.
 	_activity(peer, str(lead.key))
 	binder._poll_previews(30_000)
 	_reply(peer, _reads(peer)[0], "", "Read file", "b", false, "Start build")
 	check(screen.prompt == "Start build" and screen.text == "Plan step 0" and screen.command == "Read file",
 		"new conversation shows prompt above fallback plan")
+	_activity(peer, str(lead.key))
+	binder._poll_previews(31_000)
+	_reply(peer, _reads(peer)[0], "", "Edit file", "b", false, "Refine build")
+	check(screen.prompt == "Refine build" and screen.text == "Plan step 0" and screen.command == "Edit file",
+		"prompt updates when no reply is retained yet")
 	# Periodic age refresh updates live station ages deterministically.
 	binder._update_screen_ages(base + 180_000)
 	check(screen.age == "3m ago", "age refresh updates station screen")

@@ -635,7 +635,7 @@ func _preview(frame: Dictionary) -> void:
 	if reply or conversation != preview.conversation:
 		preview.reply = reply
 		preview.prompt = user_prompt
-	elif user_prompt:
+	elif preview.reply.is_empty() and user_prompt:
 		preview.prompt = user_prompt
 	preview.conversation = conversation
 	preview.final = frame.get("final") == true and not reply.is_empty() and not preview.finish.is_empty()
