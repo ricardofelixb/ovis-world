@@ -11,6 +11,8 @@ func test_rarity_tiers_cooldowns_and_no_immediate_repeats() -> void:
 	var last := &""
 	var repeats := 0
 	var last_cigar := -INF
+	var shortest_cigar := INF
+	var longest_cigar := 0.0
 	var cigar_cooldown_ok := true
 	var habits := Habits.new()
 	habits.configure("agent-alpha", 1337)
@@ -28,9 +30,14 @@ func test_rarity_tiers_cooldowns_and_no_immediate_repeats() -> void:
 				if clock - last_cigar < Habits.COOLDOWNS[&"cigar"] - 0.5:
 					cigar_cooldown_ok = false
 				last_cigar = clock
+				shortest_cigar = minf(shortest_cigar, habits.duration)
+				longest_cigar = maxf(longest_cigar, habits.duration)
 	check(counts[&"glance"] > counts[&"coffee"], "glance is more common than coffee (%s)" % [counts])
 	check(counts[&"coffee"] > counts[&"cigar"], "coffee is more common than cigar (%s)" % [counts])
-	check(counts[&"cigar"] > 0, "cigar still happens over a long idle run (%s)" % [counts])
+	check(45.0 <= shortest_cigar and shortest_cigar < longest_cigar and longest_cigar <= 70.0,
+		"scheduled cigars vary within 45 to 70 seconds, got %.1f to %.1f" % [shortest_cigar, longest_cigar])
+	habits.force_habit(&"cigar")
+	check(habits.duration == 54.0, "forced cigars use a predictable 54-second break")
 	check(repeats == 0, "never repeats the same habit back to back, got %d" % repeats)
 	check(cigar_cooldown_ok, "cigar respects its minimum cooldown")
 
@@ -358,9 +365,11 @@ func test_interrupted_cigar_enforces_cooldown() -> void:
 	habits.advance(0.1, &"idle", 23.0, true, false)
 	check(habits.active == &"", "speech interrupts cigar")
 	var early_cigar := false
-	for _sec in 380:
+	var cooldown := Habits.COOLDOWNS[&"cigar"]
+	check(cooldown == 240.0, "the cigar cooldown is four minutes")
+	for _sec in range(1, int(cooldown)):
 		habits.advance(1.0, &"idle", 23.0, false, false)
 		if habits.active == &"cigar":
 			early_cigar = true
 			break
-	check(not early_cigar, "interrupted cigar still enforces 420-second cooldown")
+	check(not early_cigar, "interrupted cigar still enforces the full cooldown")
