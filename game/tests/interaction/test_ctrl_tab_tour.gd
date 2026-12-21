@@ -39,7 +39,7 @@ func test_ctrl_tab_wraps_on_the_current_floor_and_leaves_seated_terminal_alone()
 	controls.set_physics_process(false)
 	var map := _navigation_map()
 	var roster := {
-		"a":{"key":"a", "label":"Atlas", "machineId":"m1", "workspaceId":"w1", "workspaceLabel":"Garden",
+		"a":{"key":"a", "label":"Zenith", "machineId":"m1", "workspaceId":"w1", "workspaceLabel":"Garden",
 			"paneId":"p1", "terminalId":"t1", "agentKind":"pi", "freshness":"live"},
 		"c":{"key":"c", "label":"Cobalt", "machineId":"m1", "workspaceId":"w1", "workspaceLabel":"Garden",
 			"paneId":"p3", "terminalId":"t3", "agentKind":"pi", "freshness":"live"},
@@ -113,6 +113,15 @@ func test_ctrl_tab_wraps_on_the_current_floor_and_leaves_seated_terminal_alone()
 	check(loader.binder.current_floor == 1, "Ctrl+Shift+Tab wraps backward on floor 1")
 	if loader.binder.current_floor == 1:
 		_check_jump("e")
+
+	# If the binder switches floors during a hop's fade, the hop must not travel back.
+	session.reduced_motion = false
+	root.push_input(_chord(KEY_TAB))
+	check(controls._fade.visible, "the local hop is pending")
+	loader.binder.travel(2)
+	controls.advance(0.5)
+	check(loader.binder.current_floor == 2, "a pending local hop does not return to the previous floor")
+	session.reduced_motion = true
 
 	# Seated at a live terminal: Ctrl+Tab and Ctrl+Shift+Tab reach the terminal instead of hopping.
 	loader.binder.travel(2)
