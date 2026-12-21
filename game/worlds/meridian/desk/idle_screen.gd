@@ -14,14 +14,17 @@ const AMBER := Color("ffad51")
 const GOLD := Color("ffcb75")
 const MINT := Color("98e5ce")
 const MAX_TEXT_CHARS := 160
-## About 186 px across the whole monitor at 2 m with an 80 degree walking FOV.
-const MAIN_SIZE := 136
-const ALERT_SIZE := 92
-const COMMAND_SIZE := 104
+## Scaled for walking-distance legibility on the 1920x1080 desk canvas.
+const MAIN_SIZE := 108
+const ALERT_SIZE := 80
+const COMMAND_SIZE := 86
 const MARGIN := 96.0
 const TEXT_WIDTH := 1920.0 - 2 * MARGIN
-const LINE_STEP := 160.0
-const BAND := 150.0
+const LINE_STEP := 130.0
+const BAND := 124.0
+const ALERT_BASELINE := 86.0
+const MAIN_BASELINE := 112.0
+const COMMAND_BASELINE := 96.0
 const MAX_LINES := 5
 
 static var _ansi := RegEx.create_from_string(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
@@ -214,14 +217,14 @@ func _draw() -> void:
 	var height := (BAND if alert else 0.0) + lines.size() * LINE_STEP + (BAND if command else 0.0)
 	var y := (1080.0 - height) / 2.0
 	if alert:
-		draw_string(sans, Vector2(MARGIN, y + 104), alert, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, ALERT_SIZE,
+		draw_string(sans, Vector2(MARGIN, y + ALERT_BASELINE), alert, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, ALERT_SIZE,
 			GOLD if alert == "Finished" else AMBER)
 		y += BAND
 	var ink := MUTED if _offline else INK_SOFT if _muted else INK
 	for line in lines:
-		draw_string(sans, Vector2(MARGIN, y + 140), line, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, MAIN_SIZE, ink)
+		draw_string(sans, Vector2(MARGIN, y + MAIN_BASELINE), line, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, MAIN_SIZE, ink)
 		y += LINE_STEP
 	if command:
 		var label := command if _tool.search(command) else "$ " + command
-		draw_string(_mono_font(), Vector2(MARGIN, y + 118), label, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH,
+		draw_string(_mono_font(), Vector2(MARGIN, y + COMMAND_BASELINE), label, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH,
 			COMMAND_SIZE, MINT)
