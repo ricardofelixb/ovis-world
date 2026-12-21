@@ -12,8 +12,8 @@ func _key(code: Key, unicode := 0, shift := false, ctrl := false, pressed := tru
 	view.push_input(event, true)
 
 
-func _tap(code: Key, unicode := 0, shift := false) -> void:
-	_key(code, unicode, shift)
+func _tap(code: Key, unicode := 0, shift := false, ctrl := false) -> void:
+	_key(code, unicode, shift, ctrl)
 	_key(code, 0, false, false, false)
 
 
@@ -174,7 +174,7 @@ func _exercise() -> void:
 			print("STEP returned")
 			_tap(KEY_W, 119)
 			await _wait("typed", func() -> bool: return "Output while awayw" in _text())
-			_tap(KEY_ESCAPE)
+			_tap(KEY_Q, 0, true, true)
 			assert(not controls.walk.seated and terminal._id.is_empty())
 		"night-shift", "privacy", "interrupt", "desk-drop":
 			await _wait("outside", func() -> bool: return "Survey complete" in _text() and _row().attention == "idle" and not loader.binder.needs_you)
@@ -200,7 +200,7 @@ func _exercise() -> void:
 			assert(not terminal.notice.visible, "Do not prompt a second Enter after submission")
 			await _photo("reply")
 			if scenario == "interrupt":
-				_tap(KEY_ESCAPE)
+				_tap(KEY_Q, 0, true, true)
 				assert(not controls.walk.seated and terminal._id.is_empty())
 			elif scenario == "desk-drop":
 				await _wait("revoked", func() -> bool: return terminal._id.is_empty())

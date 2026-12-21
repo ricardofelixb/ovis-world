@@ -154,21 +154,24 @@ func test_terminal_font_size_defaults_clamps_and_persists() -> void:
 	DirAccess.remove_absolute(path)
 
 
-func test_menus_use_fixed_ctrl_shift_chords() -> void:
+func test_office_and_stand_shortcuts_use_fixed_ctrl_shift_chords() -> void:
 	var path := "user://menus-%d.cfg" % Time.get_ticks_usec()
 	var cfg := ConfigFile.new()
-	cfg.set_value("bindings", "floors_menu", KEY_M)
-	cfg.set_value("bindings", "agents_menu", KEY_M)
-	check(cfg.save(path) == OK, "legacy single-key menu bindings")
+	var shortcuts := {"floors_menu": KEY_F, "agents_menu": KEY_A, "overview_menu": KEY_O, "stand_up": KEY_Q}
+	for action: String in shortcuts:
+		cfg.set_value("bindings", action, KEY_M)
+	check(cfg.save(path) == OK, "legacy single-key bindings")
 	var prefs := Comfort.new(path)
-	for pair: Array in [["floors_menu", KEY_F], ["agents_menu", KEY_A]]:
-		var action: String = pair[0]
+	for action: String in shortcuts:
 		var key := InputEventKey.new()
 		key.pressed = true
 		key.keycode = KEY_M
 		check(not key.is_action(action, true), "legacy M does not trigger " + action)
-		key.keycode = pair[1]
+		key.keycode = shortcuts[action]
 		check(not key.is_action(action, true), "ordinary letter does not trigger " + action)
+		key.ctrl_pressed = true
+		check(not key.is_action(action, true), "Ctrl alone does not trigger " + action)
+		key.ctrl_pressed = false
 		key.shift_pressed = true
 		check(not key.is_action(action, true), "Shift alone does not trigger " + action)
 		key.ctrl_pressed = true
@@ -204,29 +207,4 @@ func test_terminal_copy_and_paste_use_fixed_ctrl_shift_chords() -> void:
 		key.alt_pressed = true
 		check(not key.is_action(action, true), "extra Alt does not trigger %s" % action)
 		check(not prefs.remap(action, KEY_J), "%s is not a single-key binding" % action)
-	DirAccess.remove_absolute(path)
-
-
-func test_overview_menu_uses_fixed_ctrl_shift_q_chord() -> void:
-	var path := "user://overview-%d.cfg" % Time.get_ticks_usec()
-	var cfg := ConfigFile.new()
-	cfg.set_value("bindings", "overview_menu", KEY_M)
-	check(cfg.save(path) == OK, "legacy single-key overview binding")
-	var prefs := Comfort.new(path)
-	var key := InputEventKey.new()
-	key.pressed = true
-	key.keycode = KEY_M
-	check(not key.is_action("overview_menu", true), "saved M does not trigger overview_menu")
-	key.keycode = KEY_Q
-	check(not key.is_action("overview_menu", true), "ordinary Q does not trigger overview_menu")
-	key.shift_pressed = true
-	check(not key.is_action("overview_menu", true), "Shift+Q does not trigger overview_menu")
-	key.ctrl_pressed = true
-	check(key.is_action("overview_menu", true), "Ctrl+Shift+Q triggers overview_menu")
-	key.keycode = KEY_O
-	check(not key.is_action("overview_menu", true), "old chord is released")
-	key.keycode = KEY_Q
-	key.alt_pressed = true
-	check(not key.is_action("overview_menu", true), "extra Alt modifier does not trigger overview_menu")
-	check(not prefs.remap("overview_menu", KEY_M), "fixed overview chord is not a single-key binding")
 	DirAccess.remove_absolute(path)

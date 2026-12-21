@@ -20,7 +20,7 @@ var _saved: Array = []
 
 func _chord(echo := false) -> InputEventKey:
 	var key := InputEventKey.new()
-	key.keycode = KEY_Q
+	key.keycode = KEY_O
 	key.ctrl_pressed = true
 	key.shift_pressed = true
 	key.pressed = true
@@ -73,6 +73,8 @@ func _world(name: StringName) -> void:
 
 func _office() -> void:
 	_world(&"meridian")
+	# The fixture puts Atlas on floor 1 regardless of saved machine order.
+	loader.binder.seating.configure("")
 	controls = Desktop.new()
 	loader.world.add_child(controls)
 	controls.setup(loader.world, loader.user, card, loader.binder)
@@ -416,9 +418,13 @@ func test_roaming_overview_hides_ceiling_counts_waiting_and_flips_floors() -> vo
 	var reticle := controls.feedback.find_child("Reticle", true, false) as Control
 	check(binder.floors[0].waiting == 1 and binder.floors[1].waiting == 0, "floors count leads waiting on you")
 
-	root.push_input(_chord())
+	var stand := _chord()
+	stand.keycode = KEY_Q
+	root.push_input(stand)
 	var overview := controls.overview
-	check(overview.visible and overview.camera.current, "Ctrl+Shift+Q opens the overview camera")
+	check(not overview.visible, "Ctrl+Shift+Q does not open overview while roaming")
+	root.push_input(_chord())
+	check(overview.visible and overview.camera.current, "Ctrl+Shift+O opens the overview camera")
 	check(not coffers.visible and not _ceiling("Oculus").visible, "ceiling occluders hidden from above")
 	check(not reticle.is_visible_in_tree(), "roaming reticle hidden in overview")
 	check(overview.camera.global_position.y > 20, "camera high above the floor")
@@ -461,6 +467,65 @@ func test_roaming_overview_hides_ceiling_counts_waiting_and_flips_floors() -> vo
 	controls.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	check(not overview.visible and controls.walk.eye.current and coffers.visible, "focus loss closes overview")
 	controls.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	_teardown()
+
+
+func test_desk_shortcuts_require_exact_modifiers_and_yield_to_travel() -> void:
+	_office()
+	_sit("a")
+	peer.frames.clear()
+	for code: Key in [KEY_Q, KEY_O]:
+		var extra := _chord()
+		extra.keycode = code
+		extra.alt_pressed = true
+		root.push_input(extra)
+	check(controls.walk.seated and not controls.overview.visible and peer.frames.size() == 2,
+		"Ctrl+Shift+Alt combinations still go to the terminal")
+	peer.frames.clear()
+	controls._fade.start(false)
+	root.push_input(_key(KEY_ESCAPE))
+	check(not controls._fade.visible and not _leaked(), "Escape cancels travel instead of typing under cover")
+	_teardown()
+
+
+func test_escape_reaches_the_focused_desk_and_stand_never_types() -> void:
+	_office()
+	var stand := _chord()
+	stand.keycode = KEY_Q
+	for fullscreen: bool in [false, true]:
+		_sit("a")
+		if fullscreen:
+			root.push_input(_key(KEY_F11))
+		peer.frames.clear()
+		session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+		root.push_input(_key(KEY_ESCAPE))
+		root.push_input(stand)
+		session.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
+		check(controls.walk.seated and not _leaked(), "blur blocks Escape and stand")
+		var esc := _key(KEY_ESCAPE)
+		root.push_input(esc)
+		esc.echo = true
+		root.push_input(esc)
+		esc.pressed = false
+		root.push_input(esc)
+		check(peer.frames == [{"v":1, "type":"terminal.key", "agent_key":"a", "input_id":"grant",
+			"key":"Escape", "text":"", "shift":false, "ctrl":false, "alt":false}],
+			"one named Escape goes to the current grant")
+		check(controls.walk.seated and controls.terminal.screen.visible == fullscreen, "Escape keeps the view")
+		peer.frames.clear()
+		root.push_input(_chord())
+		root.push_input(stand)
+		check(controls.overview.visible and controls.walk.seated, "overview owns Q while open")
+		root.push_input(_key(KEY_ESCAPE))
+		check(controls.walk.seated and controls.terminal.screen.visible == fullscreen, "overview restores the view")
+		stand.echo = true
+		root.push_input(stand)
+		stand.echo = false
+		check(controls.walk.seated and not _leaked(), "overlay and repeated shortcuts never type or stand")
+		root.push_input(stand)
+		check(not controls.walk.seated and not controls.terminal.screen.visible and not controls.overview.visible
+			and session.focused_agent_key.is_empty() and controls.terminal._id.is_empty() and not _leaked(),
+			"Ctrl+Shift+Q leaves the desk directly without typing")
 	_teardown()
 
 
@@ -642,6 +707,6 @@ func test_overview_and_agents_palette_exclude_each_other() -> void:
 	root.push_input(palette_chord)
 	check(controls.palette.visible, "palette opens after the overview closes")
 	root.push_input(_chord())
-	check(controls.palette.visible and not controls.overview.visible, "Ctrl+Shift+Q stays inside the palette")
+	check(controls.palette.visible and not controls.overview.visible, "Ctrl+Shift+O stays inside the palette")
 	controls.palette.close()
 	_teardown()

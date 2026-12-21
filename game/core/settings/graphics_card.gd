@@ -201,7 +201,8 @@ func _controls(column: VBoxContainer) -> void:
 	_fixed(desk, "Copy", _chord("terminal_copy"))
 	_fixed(desk, "Paste", _chord("terminal_paste"))
 	_fixed(desk, "New line", "Shift+Enter")
-	_fixed(desk, "Back", "Esc")
+	_fixed(desk, "Send Escape to terminal", "Esc")
+	_fixed(desk, "Stand up", _chord("stand_up"))
 	_refresh_keys()
 
 

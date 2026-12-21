@@ -53,6 +53,7 @@ func test_only_explicit_sit_authorizes_direct_prompt_keys() -> void:
 	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "focus.set", "passive focus only observes")
 	desk.begin()
 	_key(KEY_ENTER)
+	_key(KEY_ESCAPE)
 	_key(KEY_V, "v")
 	check(peer.frames.size() == 2 and str(peer.frames[1].type) == "terminal.begin", "never queue keys during authorization")
 	_ready_input()
@@ -96,7 +97,7 @@ func test_silent_seat_and_explicit_resume_only_on_the_monitor() -> void:
 	check(not desk.notice.visible, "no instructions on grant")
 	_key(KEY_F11)
 	check(not desk.notice.visible, "fullscreen without a help strip")
-	_key(KEY_ESCAPE)
+	_key(KEY_F11)
 	desk.close()
 	peer.frames.clear()
 	var camera := Camera3D.new()
@@ -120,6 +121,7 @@ func test_silent_seat_and_explicit_resume_only_on_the_monitor() -> void:
 	check(desk.notice.visible and desk.notice.text == "Terminal is read-only", "only the refusal reason")
 	peer.frames.clear()
 	_ready_input("late")
+	_key(KEY_ESCAPE)
 	_key(KEY_W, "w")
 	check(peer.frames.is_empty(), "late grant after refusal cannot enable typing")
 	_key(KEY_ENTER)
@@ -414,7 +416,7 @@ func test_helper_monitor_zooms_from_the_reference_pitch_and_keeps_it_on_refresh(
 	check(glass.uv1_scale == previous and view.monitor.window.size.x < 94, "refresh retains zoom into columns")
 	check(is_equal_approx(screen.cell_width, reference * 1.2) and screen.window.has_point(Vector2i(0, 10)),
 		"F11 retains its own zoom and follows the helper body on refresh")
-	_key(KEY_ESCAPE)
+	_key(KEY_F11)
 	for step in 5:
 		_ctrl_wheel(false)
 	check(glass.uv1_scale == initial and peer.frames.is_empty(), "return to baseline without host input")
@@ -444,7 +446,7 @@ func test_narrow_detached_footer_keeps_the_body_and_real_caret_on_both_displays(
 		screen.size = Vector2(1920, 300)
 		check(screen.footer_rows == 8 and screen.window.position.y <= 25 and screen.window.end.y - 8 > 25,
 			"resizing F11 to a shallow window must not hide the footer or the body")
-		_key(KEY_ESCAPE)
+		_key(KEY_F11)
 	session.free()
 
 
@@ -523,7 +525,7 @@ func test_follow_keeps_output_and_detached_composer_together_on_helpers_and_lead
 	view.compile_frame(patch)
 	peer.receive(patch)
 	check(view.monitor.window.has_point(Vector2i(0, 60)) and screen.window.has_point(Vector2i(0, 60)), "follow new body rows")
-	_key(KEY_ESCAPE)
+	_key(KEY_F11)
 	_key(KEY_PAGEDOWN, "", true)
 	var panned_monitor := view.monitor.window
 	_key(KEY_F11)
@@ -552,7 +554,7 @@ func test_follow_keeps_output_and_detached_composer_together_on_helpers_and_lead
 	check(view.monitor.window == initial and screen.window == full, "show the same output on a lead without losing the composer")
 	check(surface.material_override != split and view.monitor.footer_rows == 6 and screen.footer_rows == 6,
 		"F11 blanks 3D monitor while both views keep the lead footer crop")
-	_key(KEY_ESCAPE)
+	_key(KEY_F11)
 	check(surface.material_override == split, "exiting F11 restores live split shader on 3D monitor")
 	_ctrl_wheel(true)
 	var zoomed := view.monitor.window
@@ -575,7 +577,7 @@ func test_follow_keeps_output_and_detached_composer_together_on_helpers_and_lead
 	session.free()
 
 
-func test_fullscreen_uses_the_same_grid_and_esc_restores_control() -> void:
+func test_f11_toggles_fullscreen_without_replacing_the_grid_or_grant() -> void:
 	_seat()
 	desk.begin()
 	_ready_input()
@@ -605,8 +607,8 @@ func test_fullscreen_uses_the_same_grid_and_esc_restores_control() -> void:
 	wheel.ctrl_pressed = true
 	desk.handle(wheel)
 	check(screen.window.size.x < 200, "zoom")
-	_key(KEY_ESCAPE)
-	check(not screen.visible and view.size == original, "Esc restores without resize")
+	_key(KEY_F11)
+	check(not screen.visible and view.size == original, "F11 restores without resize")
 	_key(KEY_V, "v")
 	check(str(peer.frames[-1].text) == "v", "retain same input grant")
 	session.free()
@@ -781,7 +783,10 @@ func test_mouse_motion_skips_validation_while_preserving_seated_behavior() -> vo
 	row.agentKind = "pi"
 	_key(KEY_SPACE, "", true, true)
 	check(desk.mic.recording and desk.handle(motion), "mouse motion is consumed while dictating")
+	peer.frames.clear()
 	_key(KEY_ESCAPE)
+	check(not desk.mic.recording and peer.frames == [{"v":1, "type":"voice.cancel"}],
+		"Escape cancels dictation without sending a terminal key")
 	desk.visible = false
 	check(desk.handle(motion), "mouse motion is consumed when desk input is hidden")
 	desk.visible = true
@@ -794,7 +799,7 @@ func test_mouse_motion_skips_validation_while_preserving_seated_behavior() -> vo
 	session.free()
 
 
-func test_seated_panel_routes_navigation_yields_to_f11_and_stands_on_single_escape() -> void:
+func test_seated_panel_routes_navigation_and_yields_to_f11() -> void:
 	_seat()
 	desk.begin()
 	_ready_input()
@@ -846,7 +851,7 @@ func test_seated_panel_routes_navigation_yields_to_f11_and_stands_on_single_esca
 	check(panel.visible, "unsuspend restores seated_panel")
 	check((surface.material_override as StandardMaterial3D).albedo_texture == null, "unsuspending seated panel blanks 3D monitor again")
 
-	# F11 toggles full-bleed on top, hides seated_panel; unsuspend restores F11 cleanly; Escape exits F11 back to seated_panel.
+	# F11 hides the seated panel and survives suspension.
 	_key(KEY_F11)
 	check(desk.screen.visible and not panel.visible, "F11 hides seated_panel while screen is active")
 	check((surface.material_override as StandardMaterial3D).albedo_texture == null, "F11 keeps 3D monitor blanked")
@@ -856,13 +861,13 @@ func test_seated_panel_routes_navigation_yields_to_f11_and_stands_on_single_esca
 	desk.suspend(false)
 	check(desk.screen.visible and not panel.visible, "unsuspend restores F11 without exposing seated_panel behind it")
 	check((surface.material_override as StandardMaterial3D).albedo_texture == null, "restoring F11 blanks 3D monitor again")
-	var esc := InputEventKey.new()
-	esc.pressed = true
-	esc.keycode = KEY_ESCAPE
-	check(desk.handle(esc), "Escape in F11 is consumed to exit F11")
+	var back := InputEventJoypadButton.new()
+	back.button_index = JOY_BUTTON_B
+	back.pressed = true
+	check(desk.handle(back), "gamepad Back exits F11")
 	check(not desk.screen.visible and panel.visible, "exiting F11 restores seated_panel")
 	check((surface.material_override as StandardMaterial3D).albedo_texture == null, "returning to seated panel keeps 3D monitor blanked")
-	check(not desk.handle(esc), "Escape in seated_panel falls through so a single Escape stands up")
+	check(not desk.handle(back), "Back at the seated panel falls through to stand up")
 	desk.close()
 	check(surface.material_override == live_glass, "closing without departing restores live 3D monitor")
 	session.depart()
@@ -989,7 +994,8 @@ func test_read_only_fullscreen_survives_blur_but_not_departure() -> void:
 	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
 	check(desk.screen.visible and desk.screen.window == crop and desk.screen.cell_width == pitch,
 		"read-only fullscreen keeps scroll and zoom on return")
-	check(peer.frames.is_empty(), "helper blur and return send nothing")
+	_key(KEY_ESCAPE)
+	check(desk.screen.visible and peer.frames.is_empty(), "read-only Escape stays fullscreen and sends nothing")
 	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
 	session.depart()
 	peer.frames.clear()
@@ -1069,7 +1075,7 @@ func test_wheel_routes_to_terminal_wheel_when_tui_tracks_mouse_or_alternate_and_
 	_ctrl_wheel(true)
 	check(desk.screen.cell_width > cw_before and peer.frames.size() == 2, "Ctrl+wheel stays local zoom")
 	_ctrl_wheel(false)
-	_key(KEY_ESCAPE)
+	_key(KEY_F11)
 
 	# Row patch switches to alternate_screen without mouse_tracking -> delta = ±3.
 	view.receive({"type":"desk.terminal.rows", "seq":2, "rows":[], "mouse":false, "alternate":true,

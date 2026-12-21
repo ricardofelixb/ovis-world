@@ -7,7 +7,7 @@ signal dismiss_requested
 const SessionState = preload("res://core/session.gd")
 const DismissCard = preload("res://core/interaction/dismiss_card.gd")
 const NAMED := {KEY_ENTER:"Enter", KEY_KP_ENTER:"Enter", KEY_TAB:"Tab", KEY_BACKSPACE:"Backspace",
-	KEY_DELETE:"Delete", KEY_INSERT:"Insert", KEY_HOME:"Home", KEY_END:"End", KEY_LEFT:"Left",
+	KEY_ESCAPE:"Escape", KEY_DELETE:"Delete", KEY_INSERT:"Insert", KEY_HOME:"Home", KEY_END:"End", KEY_LEFT:"Left",
 	KEY_RIGHT:"Right", KEY_UP:"Up", KEY_DOWN:"Down", KEY_PAGEUP:"PageUp", KEY_PAGEDOWN:"PageDown"}
 const READ_ONLY := "Terminal is read-only"
 const RESIZE_DEBOUNCE := 0.1
@@ -544,6 +544,10 @@ func handle(event: InputEvent) -> bool:
 			return true
 		if not key.pressed:
 			_held.erase(key.keycode)
+		if key.is_action_pressed("stand_up", true, true):
+			if not key.echo:
+				stand_requested.emit()
+			return true
 	if _image:
 		if event.is_pressed() and not event.is_echo():
 			_hint("Uploading image...")
@@ -566,7 +570,7 @@ func handle(event: InputEvent) -> bool:
 			else:
 				_paste()
 		return true
-	if screen.visible and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out")):
+	if screen.visible and not key and (event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out")):
 		seated_panel.set_yielded(false)
 		screen.toggle()
 		notice.hide()
@@ -615,7 +619,7 @@ func handle(event: InputEvent) -> bool:
 	if not key:
 		return false
 	var code := key.keycode
-	if code in [KEY_ESCAPE, KEY_F7]:
+	if code == KEY_F7:
 		return false
 	if not key.pressed:
 		return true
@@ -635,7 +639,7 @@ func handle(event: InputEvent) -> bool:
 		elif not key.echo and not notice.visible:
 			_hint("Key not sent")
 		return true
-	if key.echo and (_held.get(code) != true or code in [KEY_ENTER, KEY_KP_ENTER]):
+	if key.echo and (_held.get(code) != true or code in [KEY_ENTER, KEY_KP_ENTER, KEY_ESCAPE]):
 		return true
 	var name: String = NAMED.get(code, "")
 	var text := ""
