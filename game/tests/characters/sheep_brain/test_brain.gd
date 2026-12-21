@@ -97,3 +97,56 @@ func test_v_listening_pauses_typing_and_acknowledge_nods_before_resuming() -> vo
 	check(player.get_current_node() == &"typing", "reduced motion skips nod")
 	session.reduced_motion = previous
 	sheep.free()
+
+
+func test_preparing_bridges_nod_to_working_and_clears_on_cancel_or_expiry() -> void:
+	const SessionState = preload("res://core/session.gd")
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var session := root.get_node("Session") as SessionState
+	var previous := session.reduced_motion
+	session.reduced_motion = false
+	var sheep := (load(SHEEP) as PackedScene).instantiate() as Node3D
+	root.add_child(sheep)
+	var state: Resource = sheep.get("input")
+	var player: AnimationNodeStateMachinePlayback = sheep.get_node("Tree").get("parameters/playback")
+	var gaze: Marker3D = sheep.get_node("Gaze")
+	state.set("state", &"idle")
+	state.set("user_distance", 2.0)
+	state.set("user_position", sheep.to_global(Vector3(1.2, 1.0, 2.0)))
+	sheep.call("advance", 0.2)
+	check(player.get_current_node() == &"sit" and gaze.position.x > 0.6, "idle sheep looks at nearby user")
+	sheep.call("set_listening", true)
+	sheep.call("advance", 0.1)
+	sheep.call("set_listening", false)
+	sheep.call("acknowledge_send")
+	sheep.call("set_preparing", 4.0)
+	sheep.call("advance", 0.1)
+	check(player.get_current_node() == &"nod", "nods before preparing")
+	for i in 12:
+		sheep.call("advance", 0.1)
+	check(player.get_current_node() == &"thinking", "bridges nod to thinking while waiting for working")
+	check(absf(gaze.position.x) < 0.25, "turns gaze back to monitor while preparing")
+	state.set("state", &"working")
+	state.set("intensity", 0.8)
+	sheep.call("advance", 0.1)
+	var sheep_preparing: bool = state.get("preparing")
+	check(player.get_current_node() == &"typing" and not sheep_preparing, "working clears preparing and starts typing")
+	state.set("state", &"idle")
+	state.set("intensity", 0.0)
+	sheep.call("set_preparing", 4.0)
+	sheep.call("advance", 0.1)
+	check(player.get_current_node() == &"thinking", "enters thinking when preparing while idle")
+	sheep.call("set_preparing", 0.0)
+	sheep.call("advance", 0.1)
+	check(player.get_current_node() == &"sit", "cancel returns sheep to sit")
+	sheep.call("set_preparing", 0.3)
+	for i in 5:
+		sheep.call("advance", 0.1)
+	check(player.get_current_node() == &"sit", "preparing expires back to sit")
+	session.reduced_motion = true
+	sheep.call("set_preparing", 4.0)
+	sheep.call("advance", 0.1)
+	var reduced_preparing: bool = state.get("preparing")
+	check(not reduced_preparing, "reduced motion skips preparing")
+	session.reduced_motion = previous
+	sheep.free()

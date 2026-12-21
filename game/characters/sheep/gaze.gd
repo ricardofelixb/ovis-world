@@ -48,7 +48,8 @@ func _init(body: Node3D, rig: Skeleton3D) -> void:
 
 
 func advance(input: State, pose: StringName, delta: float) -> void:
-	var reading := input.state == &"working" and not input.listening and not input.nodding
+	var reading := (input.state == &"working" or (input.preparing and input.state in [&"idle", &"done-unseen"])) \
+		and not input.listening and not input.nodding
 	_expression(pose, input.speaking_envelope, delta, reading)
 	if pose == &"still":
 		trail.clear()

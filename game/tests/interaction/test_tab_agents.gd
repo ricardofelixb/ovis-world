@@ -161,7 +161,7 @@ func test_tab_can_start_on_a_visible_agent_whose_desk_center_is_offscreen() -> v
 	var desk := loader.binder.desk_for_agent("b")
 	loader.user.global_position = desk.to_global(Vector3(1.35, 0, 1.25))
 	eye.fov = 63
-	eye.global_basis = desk.global_basis * Basis.from_euler(Vector3(-9, -13, 0) * PI / 180)
+	eye.global_basis = desk.global_basis * Basis.from_euler(Vector3(-9, -17, 0) * PI / 180)
 	var face := desk.to_global(Vector3(0.56, 1.15, -0.63))
 	var center := desk.to_global(Desktop.AGENT_BOUNDS_CENTER)
 	check(not eye.is_position_in_frustum(center) and eye.is_position_in_frustum(face), "only the agent is in view")
@@ -182,7 +182,7 @@ func test_tab_sees_the_carrel_agent_through_the_library_entrance() -> void:
 		agents[key] = {"key": key, "label": key, "machineId": "m1", "workspaceId": "library"}
 	_mount(agents)
 	var eye := controls.walk.eye
-	loader.user.global_position = Vector3(-12.8, 0, 2.65)
+	loader.user.global_position = Vector3(-12.8, 0, 2.5)
 	eye.rotation_degrees = Vector3(1.84, 86.76, 0)
 	var desk := loader.binder.stations[10].desk
 	var center := desk.to_global(Desktop.AGENT_BOUNDS_CENTER)

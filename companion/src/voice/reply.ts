@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { speechChunks, speechText, wavFormat, type SpeechVoice } from "../ovis/extensions/speech";
-import { verifiedPreview } from "../ovis/preview";
+import { verifiedPreview, type TalkVerify } from "../ovis/preview";
 import { createOvisClient, type HttpTransportOptions, type OvisTransport } from "../ovis/sdk";
 import type { AgentRecord, WorldModel } from "../model";
 import type { DeskAction, Send } from "../ipc/server";
@@ -105,8 +105,8 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     }
     return true;
   }
-  const read = (agent: AgentRecord, signal: AbortSignal, confirmingVisible = false) => verifiedPreview(client, world, agent,
-    AbortSignal.any([signal, AbortSignal.timeout(5000)]), "talk", confirmingVisible);
+  const read = (agent: AgentRecord, signal: AbortSignal, confirmingVisible = false, talkVerify?: TalkVerify) => verifiedPreview(client, world, agent,
+    AbortSignal.any([signal, AbortSignal.timeout(5000)]), "talk", confirmingVisible, undefined, undefined, undefined, undefined, talkVerify);
   function replyError(agent_key: string, confirm_id: string, error: string) {
     send({ type: "voice.reply.text", agent_key, confirm_id, sentence_id: ++nextId, text: "", final: true, error });
   }
@@ -216,14 +216,14 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       .finally(() => { if (sample === current) sample = undefined; });
   }
   // Read the baseline before the submit so a fast reply can't become it.
-  async function talk(request: Reply, agent: AgentRecord, text: string, deadline: AbortSignal) {
+  async function talk(request: Reply, agent: AgentRecord, text: string, deadline: AbortSignal, talkVerify?: TalkVerify) {
     if (!supported()) return;
     stop();
     const armed: Turn = { request, agent, prompt: normalizedPrompt(text), startedAt: 0,
       sending: false, unbound: !agent.target, promoted: false, spoken: false };
     turn = armed;
     const signal = AbortSignal.any([start(), deadline]);
-    const base = await read(agent, signal);
+    const base = await read(agent, signal, false, talkVerify);
     if (turn !== armed) return;
     if (!base || signal.aborted) return stop("reply");
     armed.base = base;

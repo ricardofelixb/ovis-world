@@ -4,14 +4,15 @@ const SessionState = preload("res://core/session.gd")
 const AudioDirector = preload("res://core/audio/audio_director.gd")
 const Target = preload("interactable.gd")
 const Pointer = preload("pointer.gd")
+const LeadUpdates = preload("lead_updates.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 const WorldContract = preload("res://core/world_contract.gd")
-const DESK_MAX_DISTANCE := 7.0
+const DESK_MAX_DISTANCE := 12.0
 # Only non-lead targets show a prompt after roaming dwell. Tab and activation stay instant.
 const GAZE_DWELL_SECONDS := 0.15
 # Leave the left blotter clear even from the 1.5 m approach point.
-const AGENT_BOUNDS_CENTER := Vector3(0.21, 1.06, -0.26)
-const AGENT_BOUNDS_SIZE := Vector3(1.50, 1.02, 1.32)
+const AGENT_BOUNDS_CENTER := Vector3(0.27, 1.11, -0.31)
+const AGENT_BOUNDS_SIZE := Vector3(1.62, 1.14, 1.42)
 const VACANT_BOUNDS_CENTER := Vector3(0.08, 1.04, 0.06)
 const VACANT_BOUNDS_SIZE := Vector3(1.06, 0.72, 0.64)
 var pointer := Pointer.new()
@@ -49,6 +50,8 @@ var _gaze_target: Target
 var _gaze_dwell := 0.0
 var _jump_key := ""
 var _jump_stamp: Array = []
+var _last_hop_key := ""
+var _hop_floor := 0
 var _playing := false
 var _captured := false
 var _drag := false
@@ -103,7 +106,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 			palette.close()
 		_sync_cursor())
 	add_child(lift)
-	var updates := preload("lead_updates.gd").new()
+	var updates := LeadUpdates.new()
 	add_child(updates)
 	updates.setup(_session)
 	var sky := room.get_node_or_null("Atmosphere")
@@ -299,6 +302,7 @@ func _travel(number: int) -> void:
 	pointer.select(null)
 	walk.stop()
 	_drag = false
+	_last_hop_key = ""
 	_ride.start(_binder, number, _session.reduced_motion)
 	if _ride.visible:
 		_desk_focus.clear()
@@ -329,6 +333,9 @@ func _refresh() -> void:
 			_announce_floor()
 		return
 	lift.floor_number = _binder.current_floor
+	if _binder.current_floor != _hop_floor:
+		_last_hop_key = ""
+		_hop_floor = _binder.current_floor
 	if picker.visible:
 		picker.update_floors(_binder.current_floor, _binder.floors)
 	if palette.visible:
@@ -588,12 +595,68 @@ func _jump_agent_stamp(key: String) -> Array:
 		row.get("terminalId"), row.get("agentKind"), target.get("binding"), row.get("parentKey"), row.get("helper", false)]
 
 
+func _link_ready() -> bool:
+	var link := _session.link
+	return link.state == SessionState.Link.State.READY and link.host_state in ["", "connected"] \
+		and not _session.mirror.needs_snapshot and not _binder.stale
+
+
+func _live_leads() -> Array[String]:
+	var leads: Array[String] = []
+	for floor_number in range(1, _binder.seating.floor_count + 1):
+		for desk_number in range(1, _binder.seating.DESKS + 1):
+			var key := _binder.seating.occupant(floor_number, desk_number)
+			if key.is_empty():
+				continue
+			var row: Dictionary = _session.mirror.agents.get(key, {})
+			if LeadUpdates.lead(row):
+				leads.append(key)
+	return leads
+
+
+func _hop_lead(step: int) -> void:
+	if not _link_ready():
+		return
+	var leads := _live_leads()
+	if leads.is_empty():
+		if _session.link.host_state == "connected":
+			feedback.caption("No live agents")
+		return
+	var anchor := ""
+	var gazed := _hit(Pointer.GamepadPointer.ray(walk.eye))
+	if gazed and not gazed.key.is_empty():
+		anchor = _binder.seating.lead_for(gazed.key)
+	if anchor.is_empty() or not leads.has(anchor):
+		anchor = _last_hop_key if leads.has(_last_hop_key) \
+			and _binder.seating.location(_last_hop_key).x == _binder.current_floor else ""
+	var next_key := ""
+	if not anchor.is_empty():
+		var idx := leads.find(anchor)
+		next_key = leads[posmod(idx + step, leads.size())]
+		if next_key == anchor:
+			var target: Target = _people.get(next_key)
+			if target and walk.body.global_position.distance_to(target.approach) < 0.25:
+				return
+	else:
+		if step > 0:
+			next_key = leads[0]
+			for key: String in leads:
+				if _binder.seating.location(key).x >= _binder.current_floor:
+					next_key = key
+					break
+		else:
+			next_key = leads[-1]
+			for i in range(leads.size() - 1, -1, -1):
+				if _binder.seating.location(leads[i]).x <= _binder.current_floor:
+					next_key = leads[i]
+					break
+	_jump_to(next_key)
+
+
 func _jump_to(key: String) -> void:
 	if key.is_empty() or not lift.done or _ride.visible or _fade.visible or _card.visible or hire.visible or dismiss.visible or picker.visible:
 		return
-	var link := _session.link
-	if link.state != SessionState.Link.State.READY or link.host_state not in ["", "connected"] \
-		or _session.mirror.needs_snapshot or _binder.stale:
+	if not _link_ready():
 		return
 	if walk.seated and _session.focused_agent_key == key:
 		return
@@ -650,6 +713,8 @@ func _visit() -> void:
 		if not _can_visit(target) or not walk.approach(target.approach, target.bounds.get_center()):
 			_cancel()
 			return
+		_last_hop_key = key
+		_hop_floor = _binder.current_floor
 		_acknowledge_lead(key)
 		return
 	# Recheck both the occupant (including a helper's parent) and the path
@@ -672,6 +737,7 @@ func _arrived() -> void:
 	if target.desk and target.key.is_empty():
 		_aim = null
 		_tab_prompt = false
+		_last_hop_key = ""
 		pointer.select(null)
 		hire.open(target.identity)
 		return
@@ -869,6 +935,8 @@ func _handle(event: InputEvent) -> bool:
 			var key := notice.next_target(_session.focused_agent_key)
 			if not key.is_empty():
 				_jump_to(key)
+			elif _link_ready() and _session.link.host_state == "connected" and not notice.has_pending_alert(_session.focused_agent_key):
+				feedback.caption("No other alerts" if notice.waiting_count() > 0 else "All caught up")
 		return true
 	if lift.done and event.is_action_pressed("floors_menu", true, true):
 		if not event.is_echo():
@@ -913,6 +981,10 @@ func _handle(event: InputEvent) -> bool:
 		return true
 	if event is InputEventKey:
 		var k := event as InputEventKey
+		if k.pressed and k.keycode == KEY_TAB and k.ctrl_pressed and not k.alt_pressed and not k.meta_pressed:
+			if not k.is_echo() and walk.standing and not pointer.active:
+				_hop_lead(-1 if k.shift_pressed else 1)
+			return true
 		if k.is_action_pressed("dismiss", false, true) \
 			and walk.standing and not pointer.active:
 			var target := _action_target()

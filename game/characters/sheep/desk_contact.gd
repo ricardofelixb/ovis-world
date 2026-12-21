@@ -63,11 +63,12 @@ func _level_wrist(i: int) -> void:
 
 
 func advance(pose: StringName, time: float, intensity: float, delta: float) -> void:
-	var flagged: bool = flag.get_meta(&"raised", false)
-	var up := pose in [&"flag", &"wave", &"patient"] or flagged
-	var target_flag := 0.0 if up else lowered
-	if not is_equal_approx(flag.rotation.z, target_flag):
-		flag.rotation.z = move_toward(flag.rotation.z, target_flag, absf(lowered) * delta / 0.24)
+	if not flag.get_meta(&"flag_animating", false):
+		var flagged: bool = flag.get_meta(&"raised", false)
+		var up := pose in [&"flag", &"wave", &"patient"] or flagged
+		var target_flag := 0.0 if up else lowered
+		if not is_equal_approx(flag.rotation.z, target_flag):
+			flag.rotation.z = move_toward(flag.rotation.z, target_flag, absf(lowered) * delta / 0.24)
 	var sip := pose == &"coffee"
 	var typing := pose == &"typing"
 	_typing_blend = move_toward(_typing_blend, 1.0 if typing else 0.0, delta * 8.0) if delta > 0.0 else (1.0 if typing else 0.0)

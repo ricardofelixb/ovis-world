@@ -290,6 +290,13 @@ func waiting_count(exclude_key := "") -> int:
 	return waiting_entries(exclude_key).size()
 
 
+func has_pending_alert(exclude_key := "") -> bool:
+	for item: Dictionary in _waiting:
+		if str(item.key) != exclude_key:
+			return true
+	return false
+
+
 func next_target(exclude_key := "") -> String:
 	if _card.visible and not _queue.is_empty():
 		var shown := str(_queue[0].key)

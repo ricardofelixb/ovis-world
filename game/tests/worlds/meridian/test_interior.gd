@@ -6,6 +6,31 @@ const Pendant = preload("res://worlds/meridian/pendant.gd")
 const Desk = preload("res://worlds/meridian/desk/hero_desk.gd")
 
 
+func test_bound_volumes_reach_each_aisle_and_tables_without_losing_gallery_finishes() -> void:
+	var room := Room.instantiate()
+	var books := room.get_node("Studio/Books") as MeshInstance3D
+	var gallery := ["ink", "wine", "sage", "paper"]
+	var missing: Array[float] = [-28.735, -19.065, -17.935, 16.425]
+	var table := false
+	for surface in books.mesh.get_surface_count():
+		var finish := books.get_active_material(surface) as StandardMaterial3D
+		gallery.erase(finish.resource_name)
+		if not finish.albedo_texture or not finish.albedo_texture.get_image().has_mipmaps():
+			continue
+		var vertices: PackedVector3Array = books.mesh.surface_get_arrays(surface)[Mesh.ARRAY_VERTEX]
+		for point in vertices:
+			if point.y < 0.7:
+				table = true
+			for i in range(missing.size() - 1, -1, -1):
+				if absf(point.x - missing[i]) < 0.4 and point.y > 0.8:
+					missing.remove_at(i)
+			if missing.is_empty() and table:
+				break
+	check(missing.is_empty() and table, "Mipmapped bindings on all four library faces and lounge tables")
+	check(gallery.is_empty(), "Gallery sideboards still find all three bindings and page stock")
+	room.free()
+
+
 func test_sofa_shades_and_pools_follow_clouds_without_claiming_desk_cues() -> void:
 	var room := Room.instantiate() as Node3D
 	var desk := Desk.mount(room)

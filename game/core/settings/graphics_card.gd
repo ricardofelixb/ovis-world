@@ -180,6 +180,8 @@ func _controls(column: VBoxContainer) -> void:
 	_binding(roam, "dismiss", "Dismiss agent")
 	_binding(roam, "next_target", "Next agent")
 	_fixed(roam, "Previous agent", "", _previous)
+	_fixed(roam, "Jump to next agent", "Ctrl+Tab")
+	_fixed(roam, "Jump to previous agent", "Ctrl+Shift+Tab")
 	_fixed(roam, "Sprint", "Shift")
 	_fixed(roam, "Settings / Cancel", "Esc")
 	for action: String in ["forward", "back", "left", "right", "look_left", "look_right", "look_up", "look_down"]:
