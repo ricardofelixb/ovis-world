@@ -10,15 +10,15 @@ const UiTheme = preload("res://core/ui/theme.gd")
 const Cutaway = preload("res://worlds/meridian/cutaway.gd")
 const PITCH := 1.08
 const LENS := 32.0
-const FLIGHT := 0.42
+const FLIGHT := 0.50
 const SETTLE := 0.22
 const DIVE := preload("travel_fade.gd").OUT
 const MARGIN := 2.5
-const STRIP := 248
+const STRIP := 192
 const EDGE := 16
-const HEAD := 88
-const ROW := 56
-const FOOT := 62
+const HEAD := 42
+const ROW := 42
+const FOOT := 8
 
 var camera := Camera3D.new()
 var origin := 0
@@ -39,8 +39,8 @@ var _first := 1
 var _rows := 0
 var _zoom := 1.0
 var _bounds := AABB()
-var _frame := UiTheme.box(UiTheme.INK, UiTheme.RIM, 0, 2, 18, Color(0, 0, 0, 0.55), UiTheme.CORNER_RADIUS, Vector2(0, 6))
-var _urgent := UiTheme.box(UiTheme.BRASS, UiTheme.IVORY)
+var _frame := UiTheme.box(UiTheme.SURFACE, UiTheme.BORDER_SUBTLE, 0, 1, 0, Color.TRANSPARENT, 8)
+var _urgent := UiTheme.box(UiTheme.BRASS, Color.TRANSPARENT, 0, 0, 0, Color.TRANSPARENT, 10)
 @onready var _session := get_node("/root/Session") as SessionState
 
 
@@ -166,8 +166,8 @@ func _navigate(event: InputEvent) -> void:
 	elif code >= KEY_1 and code <= KEY_9:
 		flip(code - KEY_1 + 1)
 	elif code == KEY_TAB and desks.hover:
-		desks.cycle(-1 if key.shift_pressed else 1)
-		_focus_strip(false)
+		if desks.cycle(-1 if key.shift_pressed else 1):
+			_focus_strip(false)
 	elif event.is_action_pressed("ui_accept"):
 		if desks.on_strip:
 			_focus_strip(false)
@@ -238,8 +238,6 @@ func _row_at(point: Vector2) -> int:
 func advance(delta: float) -> void:
 	var target := 0.0 if _returning else FLIGHT
 	if _flight == target and _settle == 0.0 and _dive == 0.0:
-		if not _session.reduced_motion:
-			desks.queue_redraw()
 		return
 	_flight = move_toward(_flight, target, FLIGHT if _session.reduced_motion else delta)
 	if _returning and _flight == 0.0:
@@ -255,12 +253,13 @@ func _place(screen: Vector2) -> void:
 	var side := (STRIP + EDGE * 2) * _zoom
 	var tall := tan(deg_to_rad(LENS) / 2)
 	var wide := tall * (screen.x - side) / screen.y
-	# Fit the near edge and reserve vertical space for the annotation rails.
+	# Leave space for the room headings on short displays.
 	var near := _bounds.size.z / 2 * cos(PITCH)
 	var reach := maxf(_bounds.size.x / 2 / wide, _bounds.size.z * sin(PITCH) / (1.32 * tall)) + near
 	var center := _bounds.get_center() * Vector3(1, 0, 1)
 	var t := _flight / FLIGHT
-	var lift := smoothstep(0, 1, t)
+	# Quintic easing brings both speed and acceleration to zero at each end.
+	var lift := t * t * t * (10.0 + t * (6.0 * t - 15.0))
 	var beat := sin(PI * _settle / SETTLE)
 	var plunge := 1.0 - smoothstep(0, DIVE, _dive) if _dive > 0 else 0.0
 	var basis := Basis(Vector3.RIGHT, -PITCH)
@@ -270,19 +269,20 @@ func _place(screen: Vector2) -> void:
 	center.y += _direction * beat * 0.85
 	var above := center + basis.z * reach
 	above = above.lerp(_destination + basis.z * 6, plunge)
-	var at := _eye.global_position.lerp(above, lift * lift)
+	# Pull back as we rise so the window seats stay in view during the pan.
+	var at := _eye.global_position.lerp(above, pow(lift, 1.25))
 	at.y = lerpf(_eye.global_position.y, above.y, pow(lift, 1.55))
+	at.x = lerpf(_eye.global_position.x, above.x, lift * lift)
 	# Look down before clearing the window line, even from a seat facing
 	# the skyline. Level the horizon independently of the yaw turn.
 	var angles := _eye.global_rotation
-	var pitch := lerpf(1.40, PITCH, smoothstep(0.28, 0.70, t))
-	angles.x = lerpf(angles.x, -pitch, smoothstep(0.04, 0.36, t))
-	angles.y = lerp_angle(angles.y, 0, smoothstep(0.08, 0.76, t))
+	angles.x = lerpf(angles.x, -PITCH, smoothstep(0.0, 0.58, t))
+	angles.y = lerp_angle(angles.y, 0, smoothstep(0.06, 0.88, t))
 	camera.global_transform = Transform3D(Basis.from_euler(angles), at)
 	camera.fov = lerpf(_eye.fov, LENS, lift)
 	if _cutaway:
 		_cutaway.reveal(camera, smoothstep(0.02, 0.30, t))
-	var alpha := smoothstep(0.78, 1.0, t) * (1.0 - smoothstep(0, 0.28, plunge))
+	var alpha := smoothstep(0.69, 1.0, t) * (1.0 - smoothstep(0, 0.28, plunge))
 	desks.modulate.a = alpha * (1.0 - beat * 0.45)
 	_strip.modulate.a = alpha
 
@@ -297,44 +297,35 @@ func _layout() -> void:
 	_strip.scale = Vector2.ONE * _zoom
 	_strip.size = Vector2(STRIP, HEAD + _rows * ROW + FOOT)
 	_strip.position = Vector2((EDGE - (1 - _strip.modulate.a) * 30) * _zoom, (screen.y - _strip.size.y * _zoom) / 2).round()
-	if desks.modulate.a > 0:
+	# Invisible projections can straddle the near plane at the seated eye.
+	desks.visible = desks.modulate.a > 0
+	if desks.visible:
 		desks.place(_bounds, _zoom)
 		_strip.queue_redraw()
 
 
 func _draw_strip() -> void:
-	var w := float(STRIP)
 	_strip.draw_style_box(_frame, Rect2(Vector2.ZERO, _strip.size))
-	_strip.draw_line(Vector2(12, 2), Vector2(w - 12, 2), UiTheme.BRASS)
-	for i in range(-2, 3):
-		var inset := absi(i) * 6
-		_strip.draw_rect(Rect2(39 + i * 6, 23 + inset, 3, 42 - inset), UiTheme.BRASS)
-	_text(Vector2(74, 34), "O V E R V I E W", 13, UiTheme.BRASS)
-	_text(Vector2(73, 65), "Floor %02d" % _binder.current_floor, 25, UiTheme.IVORY)
+	_text(Vector2(16, 27), "FLOORS", 13, UiTheme.TEXT_SOFT)
 	for number in range(_first, _first + _rows):
 		var entry := _binder.floors[number - 1]
-		var row := Rect2(0, HEAD + (number - _first) * ROW, w, ROW).grow_individual(-8, -2, -8, -2)
+		var row := Rect2(7, HEAD + (number - _first) * ROW + 1, STRIP - 14, ROW - 2)
 		var active := number == _binder.current_floor
-		var shade := Color("294044") if active else UiTheme.CONTROL_HOVER if number == _hover_row else Color("17282c")
-		_strip.draw_rect(row, shade)
+		if active or number == _hover_row:
+			_strip.draw_rect(row, UiTheme.CONTROL_HOVER if active else UiTheme.CONTROL)
 		if active:
-			_strip.draw_rect(Rect2(row.position, Vector2(3, row.size.y)), UiTheme.BRASS)
+			_strip.draw_rect(Rect2(row.position, Vector2(3, row.size.y)), UiTheme.IVORY)
 			if desks.on_strip:
-				_strip.draw_rect(row, UiTheme.BRASS, false, 2)
-		var badge := Vector2(row.position.x + 26, row.get_center().y)
-		_strip.draw_circle(badge, 16, UiTheme.BRASS if active else UiTheme.RIM, true, -1, true)
-		_strip.draw_circle(badge, 14, UiTheme.BRASS if active else UiTheme.INK, true, -1, true)
-		_text(badge + Vector2(-14, 5), "%02d" % number, 14, UiTheme.INK if active else UiTheme.IVORY, 28)
+				_strip.draw_rect(row, UiTheme.IVORY, false, 1)
+		var y := row.get_center().y
+		_text(Vector2(18, y + 5), "%02d" % number, 13, UiTheme.TEXT_SOFT)
 		var name := entry.machine + (" · " + entry.part if entry.part else "")
-		var room := row.size.x - 62 - (40 if entry.waiting else 0)
-		_text(badge + Vector2(26, 6), Picker.fit_name(name, room, 16), 16, UiTheme.BRASS if active else UiTheme.IVORY)
+		var room := row.end.x - 52 - (32 if entry.waiting else 0)
+		_text(Vector2(46, y + 5), Picker.fit_name(name, room, 15), 15, UiTheme.IVORY if active else UiTheme.TEXT_SOFT)
 		if entry.waiting:
-			var count := Rect2(row.end.x - 38, badge.y - 11, 30, 22)
+			var count := Rect2(row.end.x - 33, y - 10, 26, 20)
 			_strip.draw_style_box(_urgent, count)
-			_text(count.position + Vector2(0, 16), str(entry.waiting), 14, UiTheme.INK, 30)
-	var hint := "↑ ↓  floors    ·    →  desks" if desks.on_strip else "Arrows / Tab  desks    ·    Enter  go"
-	_text(Vector2(0, _strip.size.y - 36), hint, 13, UiTheme.BRASS, STRIP)
-	_text(Vector2(0, _strip.size.y - 15), "PgUp / PgDn  floors    ·    Esc  close", 13, UiTheme.TEXT_SOFT, STRIP)
+			_text(count.position + Vector2(0, 15), str(entry.waiting), 13, UiTheme.INK, 26)
 
 
 func _text(at: Vector2, text: String, px: int, color: Color, width := -1) -> void:

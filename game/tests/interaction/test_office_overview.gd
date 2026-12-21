@@ -150,6 +150,41 @@ func test_overview_selects_seat_then_waiting_then_first_occupied_in_reading_orde
 	agents.erase("c")
 	session.mirror.apply({"type":"world.snapshot", "rev":4, "agents":agents, "machines":session.mirror.machines})
 	check(desks.hover == 10, "first hireable desk is the back left gallery desk")
+	root.push_input(_key(KEY_TAB))
+	check(desks.hover == 10, "Tab stays put when there are no agents")
+	_teardown()
+
+
+func test_labels_follow_occupied_desks_and_only_selected_vacancies_show_a_plus() -> void:
+	_office()
+	var agents := session.mirror.agents.duplicate(true)
+	var lead: Dictionary = agents.c
+	for i in 2:
+		var id := "extra%d" % i
+		agents[id] = lead.merged({"key":id, "paneId":id}, true)
+	session.mirror.apply({"type":"world.snapshot", "rev":2, "agents":agents, "machines":session.mirror.machines})
+	root.push_input(_chord())
+	var view := controls.overview
+	var desks := view.desks
+	check(view.strip_row(1).size.x < 160, "leave room for desks at 720p")
+	for mark in desks._marks:
+		var anchor := _desk_point(mark.number)
+		check(view.desk_at(anchor) == mark.number, "desk remains clickable")
+		if mark.key.is_empty():
+			check(not mark.rect.has_area(), "no floating hire targets on idle vacancies")
+		else:
+			check(mark.rect.end.y < anchor.y and anchor.y - mark.rect.end.y < 48, "label just above desk")
+			check(view.desk_at(mark.rect.get_center()) == mark.number, "label selects its desk")
+	var selected := desks._marks[0]
+	var compact := desks._marks[1]
+	check(selected.rect.size.y > compact.rect.size.y, "only selection shows status text")
+	root.push_input(_key(KEY_LEFT))
+	var vacant := desks._marks[desks.hover - 1]
+	check(vacant.hire and vacant.rect.has_area() and view.desk_at(vacant.rect.get_center()) == vacant.number,
+		"focused vacancy offers a clickable plus")
+	check(selected.rect.size.y == compact.rect.size.y, "old selection collapses")
+	root.push_input(_key(KEY_TAB))
+	check(not vacant.rect.has_area(), "plus hides when selection leaves")
 	_teardown()
 
 
@@ -169,6 +204,8 @@ func test_pane_names_fit_six_columns_at_both_window_sizes() -> void:
 		check(desks._marks[1].label.length() >= 25 and desks._marks[1].label.ends_with("ests"),
 			"longer names keep their distinguishing suffix at %s" % size)
 		for mark in desks._marks:
+			if not mark.rect.has_area():
+				continue
 			check(Rect2(Vector2.ZERO, desks.size).encloses(mark.rect), "desk %d stays on screen" % mark.number)
 			for other in desks._marks:
 				if other.number > mark.number:
@@ -184,7 +221,8 @@ func test_keyboard_follows_visual_columns_rails_and_strip_during_takeoff() -> vo
 	root.push_input(_chord())
 	for step: Array in [[KEY_LEFT, 5], [KEY_A, 6], [KEY_H, 9], [KEY_DOWN, 11], [KEY_J, 11],
 		[KEY_D, 8], [KEY_L, 7], [KEY_UP, 5], [KEY_S, 7], [KEY_W, 5], [KEY_J, 7],
-		[KEY_K, 5], [KEY_RIGHT, 1], [KEY_RIGHT, 2], [KEY_TAB, 12]]:
+		[KEY_K, 5], [KEY_RIGHT, 1], [KEY_RIGHT, 2], [KEY_TAB, 1],
+		[KEY_LEFT, 5], [KEY_LEFT, 6], [KEY_LEFT, 9], [KEY_LEFT, 10]]:
 		var code: Key = step[0]
 		var number: int = step[1]
 		root.push_input(_key(code))
@@ -242,16 +280,21 @@ func test_tab_wraps_and_mouse_motion_resumes_keyboard_selection() -> void:
 	root.push_input(_key(KEY_TAB, true))
 	motion.relative = Vector2.ZERO
 	root.push_input(motion)
-	check(view.desks.hover == 4, "Shift+Tab wraps to the last front desk despite a stationary cursor")
+	check(view.desks.hover == 2, "Shift+Tab from a vacancy wraps to the last agent")
 	root.push_input(_key(KEY_TAB))
-	check(view.desks.hover == 10, "Tab wraps to the first back desk")
+	check(view.desks.hover == 1, "Tab wraps to the first agent")
+	root.push_input(_key(KEY_TAB))
+	check(view.desks.hover == 2, "Tab skips empty desks")
+	motion.relative = Vector2.ONE
+	root.push_input(motion)
 	root.push_input(_key(KEY_H))
 	root.push_input(_key(KEY_ENTER))
 	check(view.visible and not controls._fade.visible, "Enter leaves the strip without diving")
 	root.push_input(_key(KEY_A))
 	root.push_input(_key(KEY_TAB))
 	root.push_input(_key(KEY_DOWN))
-	check(loader.binder.current_floor == 1 and view.desks.hover == 12, "Tab enters the first desk from the strip")
+	check(loader.binder.current_floor == 1 and view.desks.hover == 3,
+		"Tab from the strip selects the first agent, then Down can reach a vacancy")
 	root.push_input(_key(KEY_LEFT))
 	motion.relative = Vector2.ONE
 	motion.position = view.strip_row(2).get_center()
@@ -567,6 +610,53 @@ func test_overview_releases_movement_before_roaming_resumes() -> void:
 	_teardown()
 
 
+func test_camera_eases_into_overview_without_pitching_past_the_floor() -> void:
+	_office()
+	session.reduced_motion = false
+	var view := controls.overview
+	root.push_input(_chord())
+	var step := Overview.FLIGHT / 20
+	var start := view.camera.global_position
+	var previous := view.camera.global_rotation.x
+	var poses: Array[Transform3D] = [view.camera.global_transform]
+	for i in 20:
+		controls.advance(step)
+		var pitch := view.camera.global_rotation.x
+		check(pitch <= previous + 0.0001, "tilt continuously toward the final angle")
+		previous = pitch
+		poses.append(view.camera.global_transform)
+		if i == 14:
+			check(view.desks.modulate.a > 0 and view.desks.modulate.a < 1, "labels fade in before settling")
+	var end := view.camera.global_position
+	check(poses[1].origin.distance_to(start) < start.distance_to(end) * 0.01, "gentle lift")
+	check(poses[19].origin.distance_to(end) < start.distance_to(end) * 0.01, "gentle stop")
+	root.push_input(_key(KEY_ESCAPE))
+	for i in range(19, 0, -1):
+		controls.advance(step)
+		check(view.camera.global_position.distance_to(poses[i].origin) < 0.001, "return retraces the flight")
+	controls.advance(step * 2)
+	check(not view.visible and controls.walk.eye.current, "restore eye without a final jump")
+	_teardown()
+
+
+func test_seated_flight_keeps_the_desk_in_view_as_the_shell_opens() -> void:
+	_office()
+	_sit("a")
+	session.reduced_motion = false
+	root.push_input(_chord())
+	var view := controls.overview
+	check(not view.desks.visible, "no desk overlays at eye height")
+	controls.advance(Overview.FLIGHT * 0.375)
+	var point := _desk_point(loader.binder.seating.location("a").y)
+	check(root.get_visible_rect().has_point(point), "camera clears the desk before looking over the back wall")
+	controls.advance(Overview.FLIGHT)
+	check(view.desks.visible, "overview labels are visible once overhead")
+	root.push_input(_key(KEY_ESCAPE))
+	controls.advance(Overview.FLIGHT * 0.8)
+	check(not view.desks.visible, "stop drawing projected outlines before descending to the seat")
+	_teardown()
+
+
 func test_flight_reverses_to_the_eye_and_keeps_input_until_landing() -> void:
 	_office()
 	_sit("a")
@@ -580,7 +670,7 @@ func test_flight_reverses_to_the_eye_and_keeps_input_until_landing() -> void:
 		"take off at the live pose and lens")
 	controls.advance(0.19)
 	var halfway := overview.camera.global_position.y
-	controls.advance(0.25)
+	controls.advance(Overview.FLIGHT - 0.18)
 	var top := overview.camera.global_position.y
 	check(halfway > eye.global_position.y and halfway < top, "camera climbs over time")
 	root.push_input(_key(KEY_ESCAPE))
@@ -590,7 +680,7 @@ func test_flight_reverses_to_the_eye_and_keeps_input_until_landing() -> void:
 		"camera glides down before handing back the eye")
 	root.push_input(_key(KEY_A))
 	root.push_input(_click(Vector2.ZERO, MOUSE_BUTTON_WHEEL_UP))
-	controls.advance(0.25)
+	controls.advance(Overview.FLIGHT - 0.18)
 	check(not overview.visible and eye.current and pose.is_equal_approx(eye.global_transform), "land exactly at seat")
 	check(not _leaked() and controls.walk.seated, "return flight consumes input without leaving seat")
 	root.push_input(_chord())
