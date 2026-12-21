@@ -261,3 +261,78 @@ func test_overhead_pendant_reads_desk_status_day_and_night() -> void:
 	sky.capture(13.0, &"clear", true)
 	check(not pulse.is_valid() and pendant.light_color == idle and not pendant.visible, "vacated desk releases its pendant")
 	room.free()
+
+
+func test_flag_spring_flips_glows_by_status_and_clicks_only_on_live_edges() -> void:
+	var desk := preload("res://worlds/meridian/desk/hero_desk.tscn").instantiate() as Node3D
+	(Engine.get_main_loop() as SceneTree).root.add_child(desk)
+	var cues := preload("res://core/presentation/desk_cues.gd").new()
+	cues.mount(desk)
+	var flag := desk.get_node("flag") as Node3D
+	var click := flag.get_node_or_null("FlagClick") as AudioStreamPlayer3D
+	check(click != null and click.bus == &"Foley", "spatial flag click audio player mounted on Foley")
+	var signal_mats: Array[StandardMaterial3D] = []
+	for node in desk.find_children("SM_Pennant*", "MeshInstance3D", true, false):
+		var mesh := node as MeshInstance3D
+		for i in mesh.mesh.get_surface_count():
+			var base := mesh.mesh.surface_get_material(i) as StandardMaterial3D
+			if base and base.resource_name == "Signal":
+				signal_mats.append(mesh.get_active_material(i) as StandardMaterial3D)
+	check(signal_mats.size() == 3, "all three pennant LODs bind the signal surface")
+	check(signal_mats[0] == signal_mats[1] and signal_mats[1] == signal_mats[2], "one desk-local signal material across LODs")
+	var signal_mat := signal_mats[0]
+	check(signal_mat.emission_enabled and is_zero_approx(signal_mat.emission_energy_multiplier), "signal starts unlit")
+	# Initial placement snaps without clicking even with motion enabled.
+	var working := {"key":"a", "attention":"working", "freshness":"live"}
+	cues.apply(working, false, false)
+	check(is_equal_approx(flag.rotation_degrees.z, -96.0) and cues._flag_flips == 0, "initial working desk stays lowered and silent")
+	# Live transition to needs-you starts spring raise, clicks once, glows amber, and overshoots vertical before settling.
+	var blocked := {"key":"a", "attention":"blocked", "freshness":"live", "needsYou":true}
+	cues.apply(blocked, false, false)
+	check(cues._flag_flips == 1 and click.stream != null, "live raise plays metallic click")
+	var raise_stream := click.stream
+	var animating: bool = flag.get_meta(&"flag_animating", false)
+	check(animating and is_equal_approx(flag.rotation_degrees.z, -96.0), "live raise animates instead of snapping")
+	check(signal_mat.emission == Color("ff9c37") and signal_mat.emission_energy_multiplier > 1.0, "blocked glows amber on pennant")
+	var max_angle := -96.0
+	for i in 12:
+		cues.advance(0.03)
+		max_angle = maxf(max_angle, flag.rotation_degrees.z)
+		# Repeated refreshes during the swing must not snap or re-trigger audio.
+		if i == 3:
+			cues.apply(blocked.duplicate(true), false, false)
+	check(max_angle > 5.0, "spring raise overshoots vertical: %s" % max_angle)
+	check(cues._flag_flips == 1, "refresh during raise does not re-click")
+	cues.advance(0.2)
+	animating = flag.get_meta(&"flag_animating", false)
+	check(is_zero_approx(flag.rotation_degrees.z) and not animating, "raise settles cleanly at 0 deg")
+	# Approval shifts pennant glow to coral without re-flipping.
+	var approval := {"key":"a", "attention":"approval", "freshness":"live", "pendingPrompt":true}
+	cues.apply(approval, false, false)
+	check(signal_mat.emission == Color("ff8a5c") and cues._flag_flips == 1, "approval shifts signal to coral without re-clicking")
+	# Live unseen finish shifts pennant glow to mint.
+	var done := {"key":"a", "attention":"done", "freshness":"live", "finish":{"pc":"m", "pane":"p", "epoch":"e", "id":1}}
+	cues.apply(done, false, false)
+	check(signal_mat.emission == Color("89e6c4") and signal_mat.emission_energy_multiplier > 1.0, "unseen finish glows mint")
+	# Live lowering drops with a stop bounce, plays lower click, and dims the signal.
+	cues.apply(done.merged({"finishSeen":true}, true), false, false)
+	check(cues._flag_flips == 2 and click.stream != raise_stream, "live lower plays distinct lower clink")
+	check(is_zero_approx(signal_mat.emission_energy_multiplier), "lowered flag turns off signal emission")
+	cues.advance(0.18)
+	var hit_stop := flag.rotation_degrees.z
+	cues.advance(0.06)
+	var bounce := flag.rotation_degrees.z
+	check(is_equal_approx(hit_stop, -96.0) and bounce > -94.0, "lowering bounces lightly off the stop: %s -> %s" % [hit_stop, bounce])
+	cues.advance(0.2)
+	animating = flag.get_meta(&"flag_animating", false)
+	check(is_equal_approx(flag.rotation_degrees.z, -96.0) and not animating, "lower settles flush at -96 deg")
+	# Replacement and reduced motion snap immediately without clicking.
+	cues.apply({"key":"b", "attention":"blocked", "freshness":"live", "needsYou":true}, false, false)
+	check(is_zero_approx(flag.rotation_degrees.z) and cues._flag_flips == 2, "occupant swap snaps silently")
+	cues.apply({"key":"b", "attention":"idle", "freshness":"live"}, false, true)
+	check(is_equal_approx(flag.rotation_degrees.z, -96.0) and cues._flag_flips == 2, "reduced motion snaps silently")
+	# Reconnect from stale snaps silently without clicking.
+	cues.apply({"key":"b", "attention":"idle", "freshness":"stale"}, true, false)
+	cues.apply({"key":"b", "attention":"blocked", "freshness":"live", "needsYou":true}, false, false)
+	check(is_zero_approx(flag.rotation_degrees.z) and cues._flag_flips == 2, "reconnect from stale snaps silently")
+	desk.free()

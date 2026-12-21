@@ -1,5 +1,6 @@
 extends RefCounted
 
+const AudioDirector = preload("res://core/audio/audio_director.gd")
 const Cast = preload("res://characters/cast/cast.gd")
 const Board = preload("operations_board.gd")
 const Habits = preload("desk_habits.gd")
@@ -12,6 +13,15 @@ const CORAL := Color("ff8a5c")
 const AMBIENT_SPILL := Color("a6d8e3")
 const PENDANT_STEADY := 1.12
 const PENDANT_FADE := 0.55
+const FLAG_UP := 0.0
+const FLAG_DOWN := -96.0
+const FLAG_RAISE_DURATION := 0.36
+const FLAG_LOWER_DURATION := 0.30
+const FLAG_OFF_ALBEDO := Color("344549")
+const FLAG_AUDIO_RATE := 22050
+
+static var _flag_raise_wav: AudioStreamWAV
+static var _flag_lower_wav: AudioStreamWAV
 
 var pose: StringName
 var raised := false
@@ -41,6 +51,16 @@ var _reduced := false
 var _focused := false
 var _spill_phase := 0.0
 var _measured_color := Color.BLACK
+var _flag_from := FLAG_DOWN
+var _flag_target := FLAG_DOWN
+var _flag_elapsed := 0.0
+var _flag_duration := 0.0
+var _flag_pulse_phase := 0.0
+var _flag_signal: StandardMaterial3D
+var _flag_signal_energy := 0.0
+var _flag_signal_pulse := false
+var _flag_sound: AudioStreamPlayer3D
+var _flag_flips := 0
 
 
 func mount(desk: Node3D, pendant: Pendant = null) -> void:
@@ -79,6 +99,7 @@ func mount(desk: Node3D, pendant: Pendant = null) -> void:
 	_spill.distance_fade_length = 4.0
 	_spill.visible = false
 	desk.get_node("monitor_surface").add_child(_spill)
+	_bind_flag(desk)
 
 
 func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
@@ -86,6 +107,7 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	var inactive: bool = stale or agent.get("freshness", "live") != "live"
 	var was_raised := raised
 	var was_finished := finished
+	var was_inactive := _inactive
 	var approval: bool = agent.get("pendingPrompt", false) == true or status == "approval"
 	raised = not inactive and (agent.get("needsYou", false) or approval)
 	finished = not inactive and not raised and not Board._helper(agent) \
@@ -129,12 +151,7 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	_vapour.visible = steam
 	_vapour.emitting = steam and not reduced
 	# The brass arm rests horizontally about the authored pivot.
-	var flag := _desk.get_node("flag") as Node3D
-	var up := raised or finished
-	var target_z := 0.0 if up else -96.0
-	if not flag.has_meta(&"raised") or flag.get_meta(&"raised") != up or not is_equal_approx(flag.rotation_degrees.z, target_z):
-		flag.set_meta(&"raised", up)
-		flag.rotation_degrees.z = target_z
+	_update_flag(was_raised or was_finished, raised or finished, approval, reduced, replaced, first, was_inactive)
 	var bulb := _desk.get_node("lamp/Bulb") as SpotLight3D
 	var next_color := AMBER if raised else MINT if finished else WARM
 	if bulb.light_color != next_color:
@@ -344,6 +361,7 @@ func _habit_state() -> StringName:
 
 # Local acting only. Neither a watch nor output is needed to read and type.
 func advance(delta: float, hour := -1.0) -> void:
+	_advance_flag(delta)
 	if _animate:
 		_worked_s += delta
 		_spill_phase += delta
@@ -383,3 +401,148 @@ func _pose_hands() -> void:
 		(actor as Cast).set_typing(drive)
 	elif _input:
 		_input.set("intensity", drive)
+
+
+func _bind_flag(desk: Node3D) -> void:
+	for node in desk.find_children("SM_Pennant*", "MeshInstance3D", true, false):
+		var piece := node as MeshInstance3D
+		if not piece.mesh:
+			continue
+		for i in piece.mesh.get_surface_count():
+			var base := piece.mesh.surface_get_material(i) as StandardMaterial3D
+			if base and base.resource_name == "Signal":
+				if not _flag_signal:
+					_flag_signal = base.duplicate() as StandardMaterial3D
+					_flag_signal.resource_local_to_scene = true
+					_flag_signal.emission_enabled = true
+					_flag_signal.albedo_color = FLAG_OFF_ALBEDO
+					_flag_signal.emission = Color.BLACK
+					_flag_signal.emission_energy_multiplier = 0.0
+				piece.set_surface_override_material(i, _flag_signal)
+	var flag := desk.get_node_or_null("flag") as Node3D
+	if not flag:
+		return
+	_flag_sound = AudioStreamPlayer3D.new()
+	_flag_sound.name = "FlagClick"
+	_flag_sound.bus = &"Foley"
+	_flag_sound.volume_db = -12.0
+	_flag_sound.unit_size = 2.5
+	_flag_sound.max_distance = 14.0
+	_flag_sound.area_mask = AudioDirector.SOUND_LAYER
+	flag.add_child(_flag_sound)
+
+
+func _update_flag(was_up: bool, up: bool, approval: bool, reduced: bool, replaced: bool, first: bool, was_inactive: bool) -> void:
+	var flag := _desk.get_node("flag") as Node3D
+	var target_z := FLAG_UP if up else FLAG_DOWN
+	var instant := reduced or replaced or first or was_inactive or not flag.has_meta(&"raised")
+	flag.set_meta(&"raised", up)
+	if instant:
+		_flag_duration = 0.0
+		_flag_elapsed = 0.0
+		_flag_from = target_z
+		_flag_target = target_z
+		flag.set_meta(&"flag_animating", false)
+		if not is_equal_approx(flag.rotation_degrees.z, target_z):
+			flag.rotation_degrees.z = target_z
+	elif up != was_up:
+		_flag_from = flag.rotation_degrees.z
+		_flag_target = target_z
+		_flag_elapsed = 0.0
+		_flag_duration = FLAG_RAISE_DURATION if up else FLAG_LOWER_DURATION
+		flag.set_meta(&"flag_animating", true)
+		_play_flag_click(up)
+	if not _flag_signal:
+		return
+	if raised:
+		var tint := CORAL if approval else AMBER
+		_flag_signal.albedo_color = tint
+		_flag_signal.emission = tint
+		_flag_signal_energy = 2.0 if approval else 1.8
+		_flag_signal_pulse = not reduced
+		if not _flag_signal_pulse:
+			_flag_signal.emission_energy_multiplier = _flag_signal_energy
+		elif not was_up:
+			_flag_pulse_phase = 0.0
+			_flag_signal.emission_energy_multiplier = _flag_signal_energy
+	elif finished:
+		_flag_signal.albedo_color = MINT
+		_flag_signal.emission = MINT
+		_flag_signal_energy = 1.5
+		_flag_signal_pulse = false
+		_flag_signal.emission_energy_multiplier = _flag_signal_energy
+	else:
+		_flag_signal.albedo_color = FLAG_OFF_ALBEDO
+		_flag_signal.emission = Color.BLACK
+		_flag_signal_energy = 0.0
+		_flag_signal_pulse = false
+		_flag_signal.emission_energy_multiplier = 0.0
+
+
+func _advance_flag(delta: float) -> void:
+	if delta <= 0.0 or not is_instance_valid(_desk):
+		return
+	if _flag_duration > 0.0:
+		var flag := _desk.get_node_or_null("flag") as Node3D
+		if flag:
+			_flag_elapsed += delta
+			if _flag_elapsed >= _flag_duration:
+				flag.rotation_degrees.z = _flag_target
+				_flag_duration = 0.0
+				flag.set_meta(&"flag_animating", false)
+			else:
+				var u := clampf(_flag_elapsed / _flag_duration, 0.0, 1.0)
+				if _flag_target > _flag_from:
+					# Underdamped spring overshoot past vertical, landing at exact 1.0 when u == 1.0.
+					var spring := 1.0 - exp(-5.5 * u) * cos(u * 2.5 * PI)
+					flag.rotation_degrees.z = lerpf(_flag_from, _flag_target, spring)
+				elif u <= 0.6:
+					var t := u / 0.6
+					flag.rotation_degrees.z = lerpf(_flag_from, _flag_target, t * t)
+				else:
+					var b := (u - 0.6) / 0.4
+					flag.rotation_degrees.z = _flag_target + 6.5 * sin(b * PI) * (1.0 - 0.35 * b)
+	if _flag_signal and _flag_signal_pulse:
+		_flag_pulse_phase += delta
+		_flag_signal.emission_energy_multiplier = _flag_signal_energy * (0.82 + 0.18 * sin(_flag_pulse_phase * 2.6))
+
+
+func _play_flag_click(up: bool) -> void:
+	if not is_instance_valid(_flag_sound):
+		return
+	_flag_flips += 1
+	_flag_sound.stream = _flag_click_stream(up)
+	if AudioDirector.has_output() and _flag_sound.is_inside_tree():
+		_flag_sound.play()
+
+
+static func _flag_click_stream(up: bool) -> AudioStreamWAV:
+	if up and _flag_raise_wav:
+		return _flag_raise_wav
+	if not up and _flag_lower_wav:
+		return _flag_lower_wav
+	var duration := 0.085 if up else 0.070
+	var primary := 1560.0 if up else 1040.0
+	var overtone := 3140.0 if up else 2090.0
+	var decay := 34.0 if up else 44.0
+	var stream := AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = FLAG_AUDIO_RATE
+	var samples := roundi(FLAG_AUDIO_RATE * duration)
+	var bytes := PackedByteArray()
+	bytes.resize(samples * 2)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 97 if up else 131
+	for i in samples:
+		var t := float(i) / FLAG_AUDIO_RATE
+		var attack := smoothstep(0.0, 0.002, t)
+		var ring := (0.62 * sin(TAU * primary * t) + 0.28 * sin(TAU * overtone * t)) * exp(-decay * t)
+		var latch := rng.randf_range(-1.0, 1.0) * 0.45 * exp(-260.0 * t)
+		var sample := clampf(attack * (ring + latch), -1.0, 1.0)
+		bytes.encode_s16(i * 2, roundi(26000.0 * sample))
+	stream.data = bytes
+	if up:
+		_flag_raise_wav = stream
+	else:
+		_flag_lower_wav = stream
+	return stream
