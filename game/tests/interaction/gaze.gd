@@ -152,18 +152,23 @@ func _run() -> void:
 	controls.advance(0.016)
 	_cursor(true)
 	# Both mascot and monitor stay actionable without a roaming prompt.
+	var corner := controls.feedback.find_child("CornerHint", true, false) as Label
+	assert(corner != null and not corner.visible, "corner hint hidden off-desk")
 	eye.look_at(beryl_desk.to_global(Vector3(0.56, 1.15, -0.63)))
 	controls.advance(0.016)
 	_cursor(true)
+	assert(corner.visible and corner.text == "[F] to enter", "corner hint shows remapped interact key on lead gaze")
 	_dwell()
 	assert(controls._action_target().key == "b")
 	_cursor(true)
+	assert(corner.visible, "corner hint stays up during lead dwell")
 	eye.look_at(beryl_desk.to_global(Vector3.UP))
 	controls.advance(0.016)
 	assert(controls._action_target().key == "b")
 	_cursor(true)
 	eye.look_at(beryl_desk.to_global(Vector3(0, 0.45, 0.65)))
 	controls.advance(0.016)
+	assert(not corner.visible, "corner hint hides off-desk")
 	eye.look_at(beryl_desk.to_global(Vector3.UP))
 	controls.advance(0.016)
 	_cursor(true)
@@ -204,8 +209,10 @@ func _run() -> void:
 		else:
 			assert(controls.walk.moving and not controls._fade.visible, "gazed Enter walks")
 		_cursor(true) # Roaming activation never flashes the lead prompt during fade or walk.
+		assert(not corner.visible, "corner hint hides immediately on activation")
 		controls.advance(0.1)
 		_cursor(true)
+		assert(not corner.visible, "corner hint stays hidden during fade or walk")
 		_finish()
 		assert(controls._gaze_target == null and controls._gaze_dwell == 0.0, "sitting restarts the dwell")
 		assert(controls.walk.seated and peer.frames.slice(start).any(func(f: Dictionary) -> bool:

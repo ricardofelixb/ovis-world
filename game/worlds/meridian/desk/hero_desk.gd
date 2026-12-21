@@ -15,6 +15,7 @@ const SEAT_GUEST := ^"seat_guest"
 const FOCUS_CAMERA := ^"focus_camera"
 ## Ultra draws each Folio LOD this much farther; 0.0 (unbounded) stays 0.0.
 const ULTRA_LOD_SCALE := 2.5
+const NAMEPLATE_SCALE := 1.30
 const FIXED_PIECES := ["SM_Display", "SM_Guest", "SM_Joinery", "SM_Keys", "SM_Mascot", "SM_Pivot", "SM_Stationery", "SM_Stem"]
 static var _joinery: Dictionary[String, ArrayMesh] = {}
 
@@ -99,6 +100,7 @@ func _ready() -> void:
 	var address := String(get_parent().name).trim_prefix("desk_slot_")
 	if address.is_valid_int():
 		($nameplate/Inscription as Label3D).text = "F O L I O    /    " + address
+	($nameplate as Node3D).scale = Vector3.ONE * NAMEPLATE_SCALE
 	# The shader filters the unmipmapped card at distance and oblique angles.
 	(monitor_surface.material_override as ShaderMaterial).set_shader_parameter("card", _card.get_texture())
 	monitor_surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -131,6 +133,8 @@ func _ready() -> void:
 		if piece == "SM_Pennant" or piece == "SM_Plate":
 			for item: MeshInstance3D in group:
 				item.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				if piece == "SM_Plate":
+					item.scale = Vector3.ONE * NAMEPLATE_SCALE
 			continue
 		if group.size() <= 1:
 			continue

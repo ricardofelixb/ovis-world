@@ -16,7 +16,7 @@ const MINT := Color("98e5ce")
 const MAX_TEXT_CHARS := 320
 const MAX_SNIPPET_CHARS := 160
 ## Seven lines and both bands leave 74 units above and below on the 1920x1080 canvas.
-const MAIN_SIZE := 84
+const MAIN_SIZE := 80
 const ALERT_SIZE := 64
 const COMMAND_SIZE := 68
 const MARGIN := 72.0

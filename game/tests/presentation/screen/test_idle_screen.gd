@@ -89,7 +89,7 @@ func test_seven_message_lines_fit_between_alert_and_command() -> void:
 	check(screen.alert == "Finished" and screen.command == "git diff", "both bands present")
 	check(screen.text.length() == 320 and screen.text == answer, "keep all 320 characters")
 	check(screen.lines.size() == 7 and " ".join(screen.lines) == answer, "seven lines fit the full reply between both bands")
-	check(IdleScreen.MAIN_SIZE == 84 and IdleScreen.ALERT_SIZE == 64 and IdleScreen.COMMAND_SIZE == 68, "scaled preview typography")
+	check(IdleScreen.MAIN_SIZE == 80 and IdleScreen.ALERT_SIZE == 64 and IdleScreen.COMMAND_SIZE == 68, "scaled preview typography")
 	check(screen.body_top() - IdleScreen.BAND >= 72, "keep the top margin above the alert")
 	check(screen.body_top() + screen.lines.size() * IdleScreen.LINE_STEP + IdleScreen.BAND <= view.size.y - 72,
 		"keep the bottom margin below the command")

@@ -1,5 +1,7 @@
 extends "res://tests/case.gd"
 
+const DeskScript = preload("res://worlds/meridian/desk/hero_desk.gd")
+
 
 func test_meridian_bakes_belong_to_their_own_meshes() -> void:
 	var room := preload("res://worlds/meridian/meridian.tscn").instantiate() as Node3D
@@ -44,6 +46,16 @@ func test_guest_sightline_and_seated_contacts() -> void:
 	var seat := desk.get_node("seat_mascot") as Node3D
 	var keys := desk.get_node("keyboard/home") as Node3D
 	check(seat.to_local(keys.global_position).is_equal_approx(Vector3(0, 0.12, 0.30)), "Cast hoof reach")
+	var expected_scale := Vector3.ONE * DeskScript.NAMEPLATE_SCALE
+	var nameplate := desk.get_node("nameplate") as Node3D
+	check(nameplate.scale.is_equal_approx(expected_scale), "Nameplate labels match scaled plate")
+	for suffix: String in ["", "_LOD1", "_LOD2"]:
+		var plate := desk.get_node("Folio/SM_Plate" + suffix) as MeshInstance3D
+		check(plate.scale.is_equal_approx(expected_scale), "SM_Plate%s scaled uniformly" % suffix)
+		var world_aabb := plate.transform * plate.get_aabb()
+		check(is_equal_approx(world_aabb.position.y, 0.74), "SM_Plate%s flush on tabletop" % suffix)
+		check(world_aabb.end.z <= 0.42, "SM_Plate%s stays inside front tabletop edge" % suffix)
+		check(world_aabb.position.z > 0.0, "SM_Plate%s stays clear of monitor plane" % suffix)
 	desk.free()
 
 
