@@ -4,19 +4,28 @@ const SessionState = preload("res://core/session.gd")
 const Speaker = preload("res://core/voice/speaker.gd")
 const Preview = preload("res://core/settings/voice_preview.gd")
 
+var tree := Engine.get_main_loop() as SceneTree
+var eye := Camera3D.new()
+var actor := Node3D.new()
+var speaker := Speaker.new()
+var reply := AudioServer.get_bus_index(&"Reply")
+var filter: AudioEffectLowPassFilter
+var room: AudioEffectReverb
 
-func test_reply_uses_the_strongest_partition_on_the_segment() -> void:
-	var tree := Engine.get_main_loop() as SceneTree
-	var eye := Camera3D.new()
+
+func _start() -> void:
 	tree.root.add_child(eye)
-	var actor := Node3D.new()
 	tree.root.add_child(actor)
-	var speaker := Speaker.new()
 	actor.add_child(speaker)
 	speaker.mount()
 	speaker.roaming_source = weakref(actor)
 	speaker.sentence({"sentence_id":1, "text":"Test.", "final":false})
-	var filter := AudioServer.get_bus_effect(AudioServer.get_bus_index(&"Reply"), 0) as AudioEffectLowPassFilter
+	filter = AudioServer.get_bus_effect(reply, 0) as AudioEffectLowPassFilter
+	room = AudioServer.get_bus_effect(reply, 1) as AudioEffectReverb
+
+
+func test_reply_uses_the_strongest_partition_on_the_segment() -> void:
+	_start()
 	eye.position = Vector3(-2.5, 1, 0)
 	actor.position = Vector3(-4, 1, 0)
 	speaker._process(0.016)
@@ -42,26 +51,8 @@ func test_reply_uses_the_strongest_partition_on_the_segment() -> void:
 	eye.free()
 
 
-func test_only_roaming_speech_tracks_listener_direction_and_distance() -> void:
-	var reply := AudioServer.get_bus_index(&"Reply")
-	var voice := AudioServer.get_bus_index(&"Voice")
-	check(AudioServer.get_bus_send(reply) == &"Voice" and AudioServer.get_bus_send(voice) == &"Master",
-		"room effects precede the speech fader")
-	check(AudioServer.get_bus_effect_count(reply) == 2, "Reply needs a filter and short reverb")
-	if failures:
-		return
-	var filter := AudioServer.get_bus_effect(reply, 0) as AudioEffectLowPassFilter
-	var room := AudioServer.get_bus_effect(reply, 1) as AudioEffectReverb
-	var tree := Engine.get_main_loop() as SceneTree
-	var eye := Camera3D.new()
-	tree.root.add_child(eye)
-	var actor := Node3D.new()
-	tree.root.add_child(actor)
-	var speaker := Speaker.new()
-	actor.add_child(speaker)
-	speaker.mount()
-	speaker.roaming_source = weakref(actor)
-	speaker.sentence({"sentence_id":1, "text":"Test.", "final":false})
+func test_head_turn_darkens_close_speech() -> void:
+	_start()
 	actor.position.z = -1
 	speaker._process(1.0)
 	check(speaker.bus == &"Reply" and filter.cutoff_hz == 20500 and room.dry == 1.0
@@ -71,7 +62,18 @@ func test_only_roaming_speech_tracks_listener_direction_and_distance() -> void:
 	check(filter.cutoff_hz > 4500 and filter.cutoff_hz < 20500, "head turn eases in")
 	speaker._process(1.0)
 	check(filter.cutoff_hz >= 3800 and filter.cutoff_hz <= 4500, "rear speech loses highs")
-	eye.rotate_y(PI)
+	actor.free()
+	eye.free()
+
+
+func test_distance_softens_only_roaming_speech() -> void:
+	_start()
+	var voice := AudioServer.get_bus_index(&"Voice")
+	check(AudioServer.get_bus_send(reply) == &"Voice" and AudioServer.get_bus_send(voice) == &"Master",
+		"room effects precede the speech fader")
+	check(AudioServer.get_bus_effect_count(reply) == 2, "Reply needs a filter and short reverb")
+	actor.position.z = -1
+	speaker._process(1.0)
 	actor.position.z = -12
 	speaker._process(0.016)
 	check(room.wet > 0.04 and room.wet < 0.19, "reflections ease in")
@@ -84,6 +86,14 @@ func test_only_roaming_speech_tracks_listener_direction_and_distance() -> void:
 	preview.setup(session.link)
 	check(preview.bus == &"Voice" and AudioServer.get_bus_effect_count(voice) == 0,
 		"centered preview bypasses all room processing")
+	actor.free()
+	eye.free()
+
+
+func test_preroll_interrupt_and_natural_release_reset_the_room() -> void:
+	_start()
+	actor.position.z = -12
+	speaker._process(1.0)
 	speaker.interrupt()
 	check(filter.cutoff_hz == 20500 and is_equal_approx(room.wet, 0.04), "interrupt during preroll resets Reply")
 	speaker.sentence({"sentence_id":2, "text":"Test.", "final":true})
