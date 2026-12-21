@@ -97,7 +97,8 @@ func test_ctrl_tab_hops_live_leads_across_floors_and_leaves_seated_terminal_alon
 			"key":"Tab", "text":"", "shift":true, "ctrl":true, "alt":false},
 	], "seated Ctrl+Tab and Ctrl+Shift+Tab forward to the terminal")
 
-	# Hopping from an empty middle floor advances forward to floor 3 and backward to floor 1.
+	# Hopping from an empty middle floor advances forward to floor 3 and backward to floor 1,
+	# even after arriving on floor 2 via the office overview without manually clearing hop memory.
 	var three_floors := {
 		"a":roster["a"],
 		"away2":{"key":"away2", "label":"IdleTwo", "machineId":"m2", "workspaceId":"w2", "workspaceLabel":"Orchard",
@@ -111,13 +112,20 @@ func test_ctrl_tab_hops_live_leads_across_floors_and_leaves_seated_terminal_alon
 			"m3":{"name":"North", "state":"connected", "freshness":"live", "drive":true}},
 		"agents":three_floors})
 	controls._cancel()
-	loader.binder.travel(2)
-	controls._last_hop_key = ""
+	# First hop to floor 3 so _last_hop_key points to floor 3 ("d").
+	controls._jump_to("d")
+	check(loader.binder.current_floor == 3 and controls._last_hop_key == "d", "landed on floor 3")
+	# Open overview, switch to empty floor 2, pick a vacant desk to move there, then close hire.
+	root.push_input(_chord(KEY_O, true))
+	root.push_input(_chord(KEY_2, false, false))
+	var vacant_num: int = controls._vacancies.keys()[0]
+	controls._overview_desk(vacant_num)
+	controls.hire.close()
+	check(loader.binder.current_floor == 2, "overview landed on empty floor 2")
 	root.push_input(_chord(KEY_TAB))
 	check(loader.binder.current_floor == 3, "Ctrl+Tab from empty floor 2 goes forward to floor 3")
 	_check_jump("d")
 	loader.binder.travel(2)
-	controls._last_hop_key = ""
 	root.push_input(_chord(KEY_TAB, true))
 	check(loader.binder.current_floor == 1, "Ctrl+Shift+Tab from empty floor 2 goes backward to floor 1")
 	_check_jump("a")

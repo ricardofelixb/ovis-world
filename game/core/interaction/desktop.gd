@@ -621,7 +621,8 @@ func _hop_lead(step: int) -> void:
 	if gazed and not gazed.key.is_empty():
 		anchor = _binder.seating.lead_for(gazed.key)
 	if anchor.is_empty() or not leads.has(anchor):
-		anchor = _last_hop_key if leads.has(_last_hop_key) else ""
+		anchor = _last_hop_key if leads.has(_last_hop_key) \
+			and _binder.seating.location(_last_hop_key).x == _binder.current_floor else ""
 	var next_key := ""
 	if not anchor.is_empty():
 		var idx := leads.find(anchor)
