@@ -11,6 +11,7 @@ const DESK_MAX_DISTANCE := 12.0
 # Delay only the roaming prompt. Tab and activation stay instant.
 const GAZE_DWELL_SECONDS := 0.15
 const LEAD_GAZE_DWELL_SECONDS := 0.55
+const LEAD_GAZE_MIN_DISTANCE := 2.5
 # Leave the left blotter clear even from the 1.5 m approach point.
 const AGENT_BOUNDS_CENTER := Vector3(0.27, 1.11, -0.31)
 const AGENT_BOUNDS_SIZE := Vector3(1.62, 1.14, 1.42)
@@ -845,9 +846,11 @@ func _sync_cursor(dwell := 0.0) -> void:
 	# Gaze is not a Tab selection. Only explicit selection plays hover cues.
 	var target := _action_target() if roam else null
 	_update_focus(dwell, target)
-	# Don't finish dwelling on a lead we've already started walking to.
+	# Reset dwell at the desk so stepping back starts a fresh wait.
 	var approaching_lead := walk.moving and target and target.tabbable and target == _goal
-	var gaze := target if not _fade.visible and not approaching_lead else null
+	var close_lead := target and target.tabbable and target.desk \
+		and walk.body.global_position.distance_to(target.desk.global_position) <= LEAD_GAZE_MIN_DISTANCE
+	var gaze := target if not _fade.visible and not approaching_lead and not close_lead else null
 	if gaze and gaze == _gaze_target:
 		_gaze_dwell += dwell
 	else:

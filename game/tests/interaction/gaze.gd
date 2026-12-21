@@ -44,12 +44,13 @@ func _run() -> void:
 	var agents := {
 		"a":{"key":"a", "label":"Atlas", "machineId":"m", "workspaceId":"w", "attention":"working"},
 		"b":{"key":"b", "label":"Beryl", "attention":"working", "machineId":"m", "workspaceId":"w", "terminalId":"t",
-		"paneId":"p", "agentKind":"pi", "freshness":"live"}}
+		"paneId":"p", "agentKind":"pi", "freshness":"live", "previewStamp":"test",
+		"capabilities":{"dictate":true, "speak":true}}}
 	for i in 4:
 		var helper := "mini%d" % i
 		agents[helper] = {"key":helper, "machineId":"m", "parentKey":"b", "helper":true}
 	session.mirror.apply({"type":"world.snapshot", "rev":1, "agents":agents,
-		"machines":{"m":{"drive":true, "state":"connected", "freshness":"live"}}})
+		"machines":{"m":{"drive":true, "speech":true, "state":"connected", "freshness":"live"}}})
 	controls = Desktop.new()
 	loader.world.add_child(controls)
 	controls.setup(loader.world, loader.user, card, binder)
@@ -173,7 +174,14 @@ func _run() -> void:
 	controls.advance(0.016)
 	assert(controls._action_target() == null, "left blotter misses")
 	_cursor(true)
-	# Mascot and monitor share one lead dwell.
+	loader.user.global_position = beryl_desk.to_global(Vector3.BACK * 2.5)
+	eye.look_at(monitor)
+	controls.advance(0.016)
+	controls.advance(0.6)
+	assert(controls._action_target() == controls._people.b, "Beryl remains targeted at 2.5 m")
+	_cursor(true)
+	# Stepping back starts a fresh dwell shared by the mascot and monitor.
+	loader.user.global_position = beryl_desk.to_global(Vector3.BACK * 2.6)
 	eye.look_at(beryl_desk.to_global(Vector3(0.56, 1.15, -0.63)))
 	controls.advance(0.016)
 	_cursor(true)
@@ -186,6 +194,11 @@ func _run() -> void:
 	_cursor(true)
 	controls.advance(0.01)
 	_cursor(true, "F · Beryl")
+	loader.user.position = team_point
+	eye.look_at(monitor)
+	controls.advance(0.016)
+	assert(controls._action_target() == controls._people.b)
+	_cursor(true) # Walking up hides an already visible prompt.
 	eye.look_at(beryl_desk.to_global(Vector3(0, 0.45, 0.65)))
 	controls.advance(0.016)
 	eye.look_at(beryl_desk.to_global(Vector3.UP))
@@ -261,8 +274,22 @@ func _run() -> void:
 		_stand()
 		for tick in 75: # Allow the stand animation and a fresh lead dwell to finish.
 			controls.advance(1.0 / 60)
-		assert(controls._action_target().key == "b")
-		_cursor(true, "E · Beryl")
+		assert(controls._action_target() == controls._people.b)
+		_cursor(true)
+	# The hidden prompt doesn't gate activation after standing up.
+	controls.gaze_voice.mic.stream = null
+	_press(KEY_V, JOY_BUTTON_INVALID)
+	assert(peer.frames[-1].type == "talk.begin" and peer.frames[-1].agent_key == "b")
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	_press(KEY_R, JOY_BUTTON_INVALID)
+	assert(peer.frames[-1].type == "speech.replay" and peer.frames[-1].agent_key == "b")
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	_press(KEY_E, JOY_BUTTON_A)
+	assert(controls._fade.visible and controls.pointer.current == controls._people.b)
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	_click(eye.unproject_position(monitor), MOUSE_BUTTON_LEFT)
+	assert(controls.walk.moving and controls.pointer.current == controls._people.b)
+	_press(KEY_ESCAPE, JOY_BUTTON_B)
 	# Gamepad A while gazing still walks over rather than fading.
 	loader.user.position = team_point
 	eye.look_at(beryl_desk.to_global(Vector3.UP))

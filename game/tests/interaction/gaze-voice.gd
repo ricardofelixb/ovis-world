@@ -46,10 +46,9 @@ func _run() -> void:
 	var action := controls.feedback.find_child("Action", true, false) as Label
 	controls.advance(0.15)
 	assert(action.is_visible_in_tree() == (mode == "muted-helper"), "only helpers prompt at 0.15 s")
-	controls.advance(0.39)
-	assert(action.is_visible_in_tree() == (mode == "muted-helper"), "leads still wait at 0.54 s")
-	controls.advance(0.01)
-	assert(action.is_visible_in_tree(), "lead and helper prompts are visible at 0.55 s")
+	controls.advance(0.45)
+	assert(controls._action_target() == target)
+	assert(action.is_visible_in_tree() == (mode == "muted-helper"), "only helpers prompt at the desk approach")
 	var hint := controls.feedback.find_child("Secondary", true, false) as Label
 	var vanilla := mode == "vanilla"
 	assert(session.mirror.agents[key].agentKind == OS.get_environment("GAZE_AGENT"))
@@ -83,9 +82,11 @@ func _run() -> void:
 		quit()
 		return
 
-	# Tab may leave a selected agent even when the reticle is pointing away.
-	eye.look_at(eye.global_position + Vector3.UP + Vector3.FORWARD)
 	_press(KEY_TAB, JOY_BUTTON_INVALID)
+	assert(controls.pointer.current == target and action.is_visible_in_tree(), "Tab prompts immediately up close")
+	await _shot("tab")
+	# Voice follows the reticle even when Tab leaves an agent selected.
+	eye.look_at(eye.global_position + Vector3.UP + Vector3.FORWARD)
 	_press(KEY_V, JOY_BUTTON_INVALID)
 	assert(not mic.recording)
 	eye.look_at(target.bounds.get_center())
