@@ -260,6 +260,42 @@ func test_mixer_burst_keeps_the_closure_between_vowels() -> void:
 	eye.free()
 
 
+func test_mixer_catch_up_does_not_snap_the_displayed_jaw() -> void:
+	var eye := Camera3D.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(eye)
+	var sheep := preload("res://characters/sheep/animated_sheep.tscn").instantiate() as Speaker.Sheep
+	eye.add_child(sheep)
+	var speaker := Speaker.new()
+	eye.add_child(speaker)
+	speaker.mount()
+	speaker.roaming_source = weakref(sheep)
+	speaker.sentence({"sentence_id":1, "text":"Sa.", "final":false})
+	var pcm := PackedByteArray()
+	pcm.resize(80 * MS)
+	for i in 4 * Speaker.WINDOW:
+		var hz := 4000 if i < Speaker.WINDOW else 800
+		pcm.encode_s16(2 * i, roundi(6500 * sin(TAU * hz * i / 24000)))
+	speaker.chunk(_packet(1, 0, pcm))
+	var tick := 1.0 / 60
+	# Synchronous render ticks without an audio mix hold the first fricative.
+	for i in 5:
+		speaker._process(tick)
+	var held := sheep.input.speaking_envelope
+	check(held > .15 and held < .26, "the fricative holds the jaw nearly closed")
+	# Restart with an empty ring to simulate all four windows consumed at once.
+	speaker.stop()
+	speaker.chunk(_packet(1, 1, pcm.slice(20 * MS)))
+	speaker._process(tick)
+	var first := sheep.input.speaking_envelope
+	check(first > held and first - held < .3, "one render tick eases the burst: %.3f to %.3f" % [held, first])
+	for i in 5:
+		speaker._process(tick)
+	check(sheep.input.speaking_envelope > .75, "the displayed jaw catches up to the vowel")
+	speaker.interrupt()
+	check(sheep.input.speaking_envelope == 0, "interrupt clears the displayed pose immediately")
+	eye.free()
+
+
 func test_articulation_blends_across_vowels_and_presses_briefly_on_a_drop() -> void:
 	var voice := Speaker.envelope(_window([]))
 	var back := Speaker.envelope(_window([300], .2))
