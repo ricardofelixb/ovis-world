@@ -198,6 +198,34 @@ test("done Codex drops unverified screen content if not_found never flushes", as
   } finally { await f.close(); }
 });
 
+test("Codex visible fallback skips trailing Recap block and its wrapped lines without leaking recap text", async () => {
+  const f = await remote("done");
+  try {
+    f.data.read.text = screen(
+      "▸ Worked for 5s\n\n• Installed and built the release.\n\n  Restart the app to load it.\n\n  ↳ Recap: Built the private release binary.\n           Verified private checks passed.\n           No errors found.",
+      false,
+    );
+    await f.ask();
+    expect(f.frames).toMatchObject([{ text: "Installed and built the release.", command: "", final: true }]);
+    expect(JSON.stringify(f.frames)).not.toMatch(/Recap|private/i);
+  } finally { await f.close(); }
+});
+
+test("Codex visible fallback still rejects non-Recap ↳ lines and unsafe answers before a Recap", async () => {
+  for (const body of [
+    "• Answer text.\n\n  ↳ private tool output",
+    "• Password: private\n\n  ↳ Recap: Safe recap text.",
+  ]) {
+    const f = await remote("idle");
+    try {
+      f.data.read.text = screen(body, false);
+      await f.ask();
+      for (const frame of f.frames) expect(frame).toMatchObject({ text: "", command: "" });
+      expect(JSON.stringify(f.frames)).not.toMatch(/Recap|private/i);
+    } finally { await f.close(); }
+  }
+});
+
 test.each(["agy", "pi", "claude", "codex"])("unbound %s reads identified SDK history without terminal or drive", async agent => {
   const f = await remote("working", false, agent);
   try {

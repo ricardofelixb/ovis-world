@@ -585,3 +585,43 @@ test("retries Finished on 503 conversation_read_pending without emitting unverif
     expect(frames).toMatchObject([{ type: "desk.preview", id: "agy-503", text: "Ready after 503 pending.", final: true }]);
   } finally { owner.abort(); await host.close(); }
 });
+
+test("remote 2-second preview reads succeed and coalesce concurrent session-list checks without reusing pre-read snapshots", async () => {
+  const roster = ["a", "b", "c", "d"].map(pane => ({ pane, conversation: pane, status: "working" as const, changed_at: Date.parse(ts) - 1000 }));
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] });
+  let passiveCalls = 0;
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.pathname.includes("session/passive")) {
+      passiveCalls++;
+      await Bun.sleep(550);
+      return fetch(input, init);
+    }
+    if (url.pathname === "/api/pane/conversation") {
+      await Bun.sleep(850);
+      return Response.json(page(text(`Remote ${url.searchParams.get("pane_id")}`)));
+    }
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  const config = { url: host.url, fetchImpl };
+  const initial = new AbortController();
+  let world = emptyWorld();
+  await discover(AbortSignal.any([initial.signal, AbortSignal.timeout(3000)]), event => {
+    world = reduce(world, event).model;
+    initial.abort();
+  }, () => {}, undefined, config);
+  passiveCalls = 0;
+  const owner = new AbortController();
+  const frames: unknown[] = [];
+  const request = deskPreviews(config, frame => frames.push(frame), owner.signal, () => world);
+  try {
+    await Promise.all(["a", "b", "c", "d"].map(id => request({ id, agent_key: `conv:local:${id}` })));
+    expect(frames).toHaveLength(4);
+    for (const id of ["a", "b", "c", "d"]) {
+      expect(frames).toContainEqual({ type: "desk.preview", id, agent_key: `conv:local:${id}`, text: `Remote ${id}`, command: "" });
+    }
+    // 4 concurrent before-checks coalesce to 1; each post-read check hits the host after its conversation read.
+    expect(passiveCalls).toBeGreaterThanOrEqual(2);
+    expect(passiveCalls).toBeLessThanOrEqual(5);
+  } finally { owner.abort(); await host.close(); }
+});

@@ -186,6 +186,8 @@ const codexWorking = /^[•◦]\s*(?:Working|Reconnecting(?:\.{3}|…)?(?: waiti
 const codexPanel = /^• (?:Updated Plan$|(?:Edited|Added|Deleted) .+ \(\+\d+ -\d+\)$|Messages to be submitted after next tool call\b|WAITING$)/;
 const codexActivity = /^• (?:(?:Thinking|Reasoning|Working|Editing)(?:$|…|\.\.\.| \([^)]+\)$)|Thought for \d|(?:Error|Failed|Tool output|Tip):)/i;
 const codexFolded = /^ {4,}[▸▾⌕] \S/;
+const codexRecap = /^  ↳ Recap:(?: |$)/;
+const codexRecapContinuation = /^ {4,}(?![▸▾⌕└│├↳•›])\S/;
 const backgroundNotice = /^\s*[1-9]\d* background terminals? running · \/ps to view · \/stop to close$/;
 const modelRow = /^\S+(?:[ \t]+\S+){0,3}[ \t]+(?:default|minimal|none|low|medium|high|xhigh|max|ultra)(?:[ \t]+[Ff]ast)?[ \t]*·/;
 const statusFooter = new RegExp(`${modelRow.source}|^(?:\\d+% context left\\b|⚠\\s*\\d+\\s*warnings?\\b|(?:←[^·]*·\\s*)?\\?\\s*for shortcuts\\b|[/\\\\]|[A-Za-z]:\\\\)`);
@@ -209,12 +211,21 @@ function stripCodexNotices(body: string[]): number {
   const rows = body.map((line, at) => ({ line, at })).filter(row => row.line);
   let end = rows.length - 1;
   const seen = new Set<string>();
-  while (end >= 0 && seen.size < 3) {
+  while (end >= 0 && seen.size < 4) {
     const trimmed = rows[end]!.line.trim();
     if (backgroundNotice.test(trimmed) && !seen.has("background")) {
       seen.add("background");
       end--;
       continue;
+    }
+    if (!seen.has("recap")) {
+      let recapStart = end;
+      while (recapStart > 0 && codexRecapContinuation.test(rows[recapStart]!.line)) recapStart--;
+      if (codexRecap.test(rows[recapStart]!.line)) {
+        seen.add("recap");
+        end = recapStart - 1;
+        continue;
+      }
     }
     let start = end, compact = trimmed.replace(/\s/gu, "");
     while (start > 0 && !compact.startsWith("⚠") && compact.length < 82) {
@@ -283,6 +294,11 @@ function visibleCodex(value: string, working: boolean) {
     const line = body[i++]!;
     if (!line) continue;
     if (progress) return;
+    if (codexRecap.test(line)) {
+      if (!text) return;
+      while (codexRecapContinuation.test(body[i] ?? "")) i++;
+      continue;
+    }
     final = false;
     // Trailing status segments after the parenthesis are never read.
     if (/^• Working \([^)]+\)(?: |$)/.test(line)) {
@@ -301,12 +317,14 @@ function visibleCodex(value: string, working: boolean) {
     if (!/^• \S/.test(line) || /^• (?:Ran|Running|Explored|Exploring|Edited|Editing|Searched|Searching|Called|Calling|Waited|Waiting|Thinking|Thought|Worked|Working|Error|Failed)\b/i.test(line)) return;
     const message = [line.slice(2)];
     while (/^  \S/.test(body[i] ?? "")) {
-      if (/^  [└│├▸•›]/.test(body[i]!)) return;
+      if (codexRecap.test(body[i]!)) break;
+      if (/^  [└│├↳▸•›]/.test(body[i]!)) return;
       message.push(body[i++]!.slice(2));
     }
     const opening = message.join("\n");
     while (body[i] === "" || /^  \S/.test(body[i] ?? "")) {
-      if (/^  [└│├▸•›]/.test(body[i]!)) return;
+      if (codexRecap.test(body[i]!)) break;
+      if (/^  [└│├↳▸•›]/.test(body[i]!)) return;
       i++;
     }
     const answer = prose(opening);
@@ -339,9 +357,16 @@ const MAX_PREVIEW_CONCURRENCY = 4;
 const MAX_URGENT_CONCURRENCY = 6;
 const MAX_PREVIEW_QUEUE = 12;
 const BURST_WINDOW_MS = 500;
+const PREVIEW_TIMEOUT_MS = 5000;
 const FINISH_RETRY_DELAYS = [120, 280, 500] as const;
-const FINISH_SETTLE_BUDGET_MS = 1400;
+const FINISH_SETTLE_BUDGET_MS = 3200;
 const ETAG_CACHE_MAX = 128;
+
+type PassiveSnapshot = {
+  sessions: Awaited<ReturnType<ReturnType<typeof createNativeClient>["sessions"]["list"]>>;
+  snapshot: SessionSnapshot;
+};
+type PassiveLoader = (machineId: string, signal: AbortSignal, freshAfter?: number) => Promise<PassiveSnapshot | undefined>;
 
 interface CachedConversation {
   stamp: string;
@@ -373,12 +398,60 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
     controller: AbortController;
     resolve: (granted: boolean) => void;
   }
+  interface InflightSnapshot {
+    seq: number;
+    controller: AbortController;
+    waiters: number;
+    promise: Promise<PassiveSnapshot | undefined>;
+  }
   const pending = new Map<string, AbortController>();
   const queued = new Map<string, QueuedSlot>();
   const waitQueue: QueuedSlot[] = [];
   const starts: number[] = [];
   const cache = new Map<string, CachedConversation>();
   const waiters = new Map<string, () => void>();
+  const inflightSnapshots = new Map<string, InflightSnapshot>();
+  let snapshotSeq = 0;
+
+  const loadPassive: PassiveLoader = (machineId, signal, freshAfter = 0) => {
+    if (owner.aborted || signal.aborted) return Promise.resolve(undefined);
+    let entry = inflightSnapshots.get(machineId);
+    if (!entry || entry.seq < freshAfter || entry.controller.signal.aborted) {
+      const controller = new AbortController();
+      const fetchSignal = AbortSignal.any([owner, controller.signal]);
+      const seq = ++snapshotSeq;
+      const created: InflightSnapshot = {
+        seq,
+        controller,
+        waiters: 0,
+        promise: fetchPassiveSnapshot(client.transport, machineId, fetchSignal).finally(() => {
+          if (inflightSnapshots.get(machineId) === created) inflightSnapshots.delete(machineId);
+        }),
+      };
+      inflightSnapshots.set(machineId, created);
+      entry = created;
+    }
+    entry.waiters++;
+    const active = entry;
+    return new Promise<PassiveSnapshot | undefined>(resolve => {
+      let settled = false;
+      const finish = (value: PassiveSnapshot | undefined) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener("abort", onAbort);
+        active.waiters--;
+        if (active.waiters <= 0 && !active.controller.signal.aborted) {
+          if (inflightSnapshots.get(machineId) === active) inflightSnapshots.delete(machineId);
+          active.controller.abort();
+        }
+        resolve(value);
+      };
+      const onAbort = () => finish(undefined);
+      signal.addEventListener("abort", onAbort, { once: true });
+      active.promise.then(finish, () => finish(undefined));
+    });
+  };
+  const nextSnapshotSeq = () => ++snapshotSeq;
 
   function releaseQueue(slot: QueuedSlot, granted: boolean) {
     const idx = waitQueue.indexOf(slot);
@@ -406,6 +479,8 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
   owner.addEventListener("abort", () => {
     cache.clear();
     waiters.clear();
+    for (const entry of inflightSnapshots.values()) entry.controller.abort();
+    inflightSnapshots.clear();
     while (waitQueue.length) {
       const slot = waitQueue.shift()!;
       slot.controller.abort();
@@ -473,10 +548,10 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
       pending.set(agent_key, controller);
     }
     const startedAt = performance.now();
-    const signal = AbortSignal.any([owner, controller.signal, AbortSignal.timeout(1800)]);
+    const signal = AbortSignal.any([owner, controller.signal, AbortSignal.timeout(PREVIEW_TIMEOUT_MS)]);
     try {
       if (owner.aborted || controller.signal.aborted || !samePreviewAgent(world().agents[agent_key], agent)) return;
-      let result = await verifiedPreview(client, world, agent, signal, "desk", false, cache, remember);
+      let result = await verifiedPreview(client, world, agent, signal, "desk", false, cache, remember, loadPassive, nextSnapshotSeq);
       if (result && urgent && !result.preview?.final && result.flushing) {
         const settleDeadline = startedAt + FINISH_SETTLE_BUDGET_MS;
         for (const delayMs of FINISH_RETRY_DELAYS) {
@@ -484,7 +559,7 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
           if (left <= 0 || signal.aborted || !samePreviewAgent(world().agents[agent_key], agent)) break;
           await waitForActivity(agent_key, Math.min(delayMs, left), signal);
           if (signal.aborted || !samePreviewAgent(world().agents[agent_key], agent)) return;
-          const next = await verifiedPreview(client, world, agent, signal, "desk", false, cache, remember);
+          const next = await verifiedPreview(client, world, agent, signal, "desk", false, cache, remember, loadPassive, nextSnapshotSeq);
           if (!next) {
             if (owner.aborted || controller.signal.aborted || !samePreviewAgent(world().agents[agent_key], agent)) return;
             break;
@@ -511,11 +586,7 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
   });
 }
 
-// The roster verifies bindings/refusals; only the passive snapshot also
-// names the foreground process, host lifetime and terminal turn.
-export async function verifiedOccupant(transport: OvisTransport, agent: AgentRecord, signal: AbortSignal,
-  check: "mirror" | "fresh-revision" | "submit" = "mirror") {
-  const { machineId, paneId, terminalId, workspaceId, agentKind, target } = agent;
+async function fetchPassiveSnapshot(transport: OvisTransport, machineId: string, signal: AbortSignal): Promise<PassiveSnapshot | undefined> {
   // sessions.list reads the passive snapshot with targets. Keep its response
   // local to this one check: the post-read check must always hit the host again.
   let passive: ReturnType<Response["clone"]> | undefined;
@@ -527,9 +598,26 @@ export async function verifiedOccupant(transport: OvisTransport, agent: AgentRec
       return response;
     },
   } }, machineId);
-  const sessions = await pc.sessions.list({ signal });
-  if (!passive) return;
-  const { snapshot } = await passive.json() as { snapshot: SessionSnapshot };
+  try {
+    const sessions = await pc.sessions.list({ signal });
+    if (!passive) return;
+    const { snapshot } = await passive.json() as { snapshot: SessionSnapshot };
+    return { sessions, snapshot };
+  } catch {
+    return;
+  }
+}
+
+// The roster verifies bindings/refusals; only the passive snapshot also
+// names the foreground process, host lifetime and terminal turn.
+export async function verifiedOccupant(transport: OvisTransport, agent: AgentRecord, signal: AbortSignal,
+  check: "mirror" | "fresh-revision" | "submit" = "mirror", loadPassive?: PassiveLoader, freshAfter = 0) {
+  const { machineId, paneId, terminalId, workspaceId, agentKind, target } = agent;
+  const loaded = loadPassive
+    ? await loadPassive(machineId, signal, freshAfter)
+    : await fetchPassiveSnapshot(transport, machineId, signal);
+  if (!loaded) return;
+  const { sessions, snapshot } = loaded;
   const rows = sessions.filter(r => r.paneId === paneId);
   const panes = snapshot.panes.filter(p => p.pane_id === paneId);
   const row = rows[0], pane = panes[0];
@@ -581,13 +669,14 @@ async function readConversationCached(
 
 export async function verifiedPreview(client: ReturnType<typeof createOvisClient>, world: () => WorldModel,
   agent: AgentRecord, signal: AbortSignal, purpose: "desk" | "talk" = "desk", confirmingVisible = false,
-  etagCache?: Map<string, CachedConversation>, remember?: (key: string, entry: CachedConversation) => void) {
+  etagCache?: Map<string, CachedConversation>, remember?: (key: string, entry: CachedConversation) => void,
+  loadPassive?: PassiveLoader, nextSnapshotSeq?: () => number) {
     const { key: agent_key, machineId, paneId, workspaceId, agentKind, target } = agent;
     const pc = client.machine(machineId);
     // A repaint need not reach the mirror before a speech read ends. Match
     // visible reads to the fresh revision and check again after reading.
     const speech = purpose !== "desk";
-    const occupant = () => verifiedOccupant(client.transport, agent, signal, speech ? "fresh-revision" : "mirror");
+    const occupant = (freshAfter = 0) => verifiedOccupant(client.transport, agent, signal, speech ? "fresh-revision" : "mirror", loadPassive, freshAfter);
     const sameOccupant = (live?: AgentRecord) => !!live && live.freshness === "live" && !live.refusal &&
       live.machineId === machineId && live.workspaceId === workspaceId && live.paneId === paneId &&
       live.terminalId === agent.terminalId && live.agentKind === agentKind &&
@@ -617,7 +706,7 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
       const receivedAt = performance.now();
       if (pendingRead) {
         if (speech || agent.attention !== "done") return;
-        const after = await occupant();
+        const after = await occupant(nextSnapshotSeq?.() ?? 0);
         if (!current() || !after || after.agent_status !== before.agent_status ||
             after.finish_id !== before.finish_id || after.turn_failed !== before.turn_failed) return;
         return { conversation: undefined, transcript: undefined, preview: undefined, answer: undefined,
@@ -672,7 +761,7 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
         unverified = true;
       } else return;
       if (!notModified) {
-        const after = await occupant();
+        const after = await occupant(nextSnapshotSeq?.() ?? 0);
         if (!current() || !after || after.agent_status !== before.agent_status ||
             after.finish_id !== before.finish_id || after.turn_failed !== before.turn_failed) return;
         if (visible && (after.revision !== before.revision || !Bun.deepEquals(after.core_status_time, before.core_status_time) ||
