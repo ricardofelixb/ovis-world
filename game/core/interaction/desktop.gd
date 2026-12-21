@@ -631,12 +631,18 @@ func _hop_lead(step: int) -> void:
 			if target and walk.body.global_position.distance_to(target.approach) < 0.25:
 				return
 	else:
-		var floor_leads: Array[String] = []
-		for key: String in leads:
-			if _binder.seating.location(key).x == _binder.current_floor:
-				floor_leads.append(key)
-		var pool := floor_leads if not floor_leads.is_empty() else leads
-		next_key = pool[0] if step > 0 else pool[-1]
+		if step > 0:
+			next_key = leads[0]
+			for key: String in leads:
+				if _binder.seating.location(key).x >= _binder.current_floor:
+					next_key = key
+					break
+		else:
+			next_key = leads[-1]
+			for i in range(leads.size() - 1, -1, -1):
+				if _binder.seating.location(leads[i]).x <= _binder.current_floor:
+					next_key = leads[i]
+					break
 	_jump_to(next_key)
 
 
@@ -920,7 +926,7 @@ func _handle(event: InputEvent) -> bool:
 			var key := notice.next_target(_session.focused_agent_key)
 			if not key.is_empty():
 				_jump_to(key)
-			elif _link_ready():
+			elif _link_ready() and not notice.has_pending_alert(_session.focused_agent_key):
 				feedback.caption("No other alerts" if notice.waiting_count() > 0 else "All caught up")
 		return true
 	if lift.done and event.is_action_pressed("floors_menu", true, true):

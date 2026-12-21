@@ -18,6 +18,8 @@ func test_ctrl_tab_hops_live_leads_across_floors_and_leaves_seated_terminal_alon
 	var saved_link := session.link
 	var saved_mirror := session.mirror
 	var saved_reduced := session.reduced_motion
+	var saved_size := root.size
+	root.size = Vector2i(1280, 720)
 	var peer := Peer.new()
 	peer.mirror = session.mirror
 	peer.state = Peer.State.READY
@@ -95,11 +97,39 @@ func test_ctrl_tab_hops_live_leads_across_floors_and_leaves_seated_terminal_alon
 			"key":"Tab", "text":"", "shift":true, "ctrl":true, "alt":false},
 	], "seated Ctrl+Tab and Ctrl+Shift+Tab forward to the terminal")
 
-	# Leave seat and verify single-lead in-place Ctrl+Tab is a no-op.
-	controls._cancel()
+	# Hopping from an empty middle floor advances forward to floor 3 and backward to floor 1.
+	var three_floors := {
+		"a":roster["a"],
+		"away2":{"key":"away2", "label":"IdleTwo", "machineId":"m2", "workspaceId":"w2", "workspaceLabel":"Orchard",
+			"paneId":"p2", "terminalId":"t2", "agentKind":"pi", "freshness":"away"},
+		"d":{"key":"d", "label":"Delta", "machineId":"m3", "workspaceId":"w3", "workspaceLabel":"Summit",
+			"paneId":"p4", "terminalId":"t4", "agentKind":"pi", "freshness":"live"},
+	}
 	session.mirror.apply({"type":"world.snapshot", "rev":2,
+		"machines":{"m1":{"name":"Sky", "state":"connected", "freshness":"live", "drive":true},
+			"m2":{"name":"West", "state":"connected", "freshness":"live", "drive":true},
+			"m3":{"name":"North", "state":"connected", "freshness":"live", "drive":true}},
+		"agents":three_floors})
+	controls._cancel()
+	loader.binder.travel(2)
+	controls._last_hop_key = ""
+	root.push_input(_chord(KEY_TAB))
+	check(loader.binder.current_floor == 3, "Ctrl+Tab from empty floor 2 goes forward to floor 3")
+	_check_jump("d")
+	loader.binder.travel(2)
+	controls._last_hop_key = ""
+	root.push_input(_chord(KEY_TAB, true))
+	check(loader.binder.current_floor == 1, "Ctrl+Shift+Tab from empty floor 2 goes backward to floor 1")
+	_check_jump("a")
+
+	# Verify single-lead in-place Ctrl+Tab is a no-op.
+	session.mirror.apply({"type":"world.snapshot", "rev":3,
 		"machines":{"m2":{"name":"West", "state":"connected", "freshness":"live", "drive":true}},
 		"agents":{"b":roster["b"]}})
+	loader.binder.travel(1)
+	controls._last_hop_key = ""
+	root.push_input(_chord(KEY_TAB))
+	_check_jump("b")
 	peer.frames.clear()
 	root.push_input(_chord(KEY_TAB))
 	check(not controls._fade.visible and controls._action_target() == controls._people["b"],
@@ -122,6 +152,8 @@ func test_ctrl_shift_e_shows_all_caught_up_and_no_other_alerts_captions() -> voi
 	var saved_link := session.link
 	var saved_mirror := session.mirror
 	var saved_reduced := session.reduced_motion
+	var saved_size := root.size
+	root.size = Vector2i(1280, 720)
 	var peer := Peer.new()
 	peer.mirror = session.mirror
 	peer.state = Peer.State.READY
@@ -141,7 +173,8 @@ func test_ctrl_shift_e_shows_all_caught_up_and_no_other_alerts_captions() -> voi
 	controls.set_physics_process(false)
 	var roster := {
 		"a":{"key":"a", "label":"Atlas", "machineId":"m1", "workspaceId":"w1", "workspaceLabel":"Garden",
-			"paneId":"p1", "terminalId":"t1", "agentKind":"pi", "freshness":"live", "attention":"idle"},
+			"paneId":"p1", "terminalId":"t1", "agentKind":"pi", "freshness":"live", "attention":"idle",
+			"previewStamp":"stamp-a", "capabilities":{"reply_final":true}},
 	}
 	peer.receive({"v":1, "type":"world.snapshot", "rev":1,
 		"machines":{"m1":{"name":"Sky", "state":"connected", "freshness":"live", "drive":true}},
@@ -169,8 +202,22 @@ func test_ctrl_shift_e_shows_all_caught_up_and_no_other_alerts_captions() -> voi
 	root.push_input(_chord(KEY_E, true))
 	check(caption.visible and "No other alerts" in caption.text, "seated on the only alert shows No other alerts")
 
-	# Disconnected link suppresses the empty-alert caption.
+	# A finish waiting on its reply preview suppresses All caught up.
 	controls._cancel()
+	peer.receive({"v":1, "type":"world.patch", "baseRev":2, "rev":3,
+		"ops":[{"op":"put", "collection":"agents", "key":"a",
+			"value":row_a.merged({"attention":"done", "needsYou":false,
+				"finish":{"pc":"m1", "pane":"p1", "epoch":"e", "id":1}, "finishSeen":false,
+				"capabilities":{"reply_final":true}}, true)}]})
+	check(controls.notice.next_target().is_empty() and controls.notice.has_pending_alert(),
+		"unpresented finish preview is held from next_target but tracked as pending")
+	caption.text = ""
+	caption.hide()
+	root.push_input(_chord(KEY_E, true))
+	check(not caption.visible and caption.text.is_empty(),
+		"pending finish preview suppresses All caught up")
+
+	# Disconnected link suppresses the empty-alert caption.
 	peer.receive({"v":1, "type":"link.state", "state":"reconnecting"})
 	caption.text = ""
 	caption.hide()
@@ -180,6 +227,7 @@ func test_ctrl_shift_e_shows_all_caught_up_and_no_other_alerts_captions() -> voi
 	controls.free()
 	card.free()
 	loader.free()
+	root.size = saved_size
 	session.reduced_motion = saved_reduced
 	session.link = saved_link
 	session.mirror = saved_mirror
