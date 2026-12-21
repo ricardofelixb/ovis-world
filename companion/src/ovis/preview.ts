@@ -49,8 +49,8 @@ function prose(value: unknown) {
   if (rawUrl.test(plain) || rawPath.test(plain) || userAtHost.test(plain) || envAssign.test(plain) || secretKeyword.test(plain) || secretLiteral.test(plain)) return "";
   const cleaned = plain.replace(/\s+/gu, " ").trim();
   const short = sanitizeText(cleaned, MAX_PREVIEW_CHARS) ?? "";
-  return cleaned.length > MAX_PREVIEW_CHARS && short.length >= MAX_PREVIEW_CHARS - 1
-    ? cutText(short, MAX_PREVIEW_CHARS - 3).trimEnd() + "…" : short;
+  if (!short || cleaned.length <= MAX_PREVIEW_CHARS) return short;
+  return cutText(short, MAX_PREVIEW_CHARS - 3).trimEnd() + "…";
 }
 
 // Undefined skips malformed calls and pseudo-cells. An empty label counts
