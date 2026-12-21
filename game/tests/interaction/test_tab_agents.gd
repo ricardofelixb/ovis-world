@@ -603,3 +603,79 @@ func test_tab_skips_orphan_helper_seated_at_desk() -> void:
 	root.push_input(_tab())
 	check(controls.pointer.current == null, "Tab skips orphan helper agents too")
 	_unmount()
+
+
+func test_roaming_gaze_subtly_highlights_desk_nameplate_without_tab_side_effects() -> void:
+	_mount({
+		"a": {"key": "a", "label": "Atlas", "machineId": "m1", "workspaceId": "w1",
+			"workspaceLabel": "Garden", "paneId": "p1", "terminalId": "t1", "agentKind": "codex",
+			"freshness": "live", "attention": "idle"},
+	})
+	session.comfort.values.reduce_motion = false
+	session.comfort.changed.emit()
+	var desk := loader.binder.desk_for_agent("a")
+	var plate := desk.get_node("nameplate") as Node3D
+	var title := plate.get_node("Inscription") as Label3D
+	var status := plate.get_node("Status") as Label3D
+	var base_title := Color(title.modulate.r, title.modulate.g, title.modulate.b, 1.0)
+	var base_status := Color(status.modulate.r, status.modulate.g, status.modulate.b, 1.0)
+	var rest_y := plate.position.y
+	var plate_meshes: Array[MeshInstance3D] = []
+	for node in desk.find_children("SM_Plate*", "MeshInstance3D", true, false):
+		plate_meshes.append(node as MeshInstance3D)
+	check(plate_meshes.size() == 3, "three SM_Plate LODs on desk")
+	var monitor := desk.get_node("monitor_surface") as MeshInstance3D
+	var eye := controls.walk.eye
+	loader.user.global_position = desk.to_global(Vector3(0, 0, 2.2))
+	eye.look_at(desk.to_global(Vector3(0, 1.1, 0)))
+	controls.advance(0.07)
+	check(controls.pointer.current == null, "gaze never selects pointer target")
+	check(is_equal_approx(plate.position.y, rest_y), "gaze never lifts the nameplate")
+	check(monitor.material_overlay == null, "gaze never applies rim overlay to non-plate meshes")
+	var mid_g := title.modulate.g
+	check(mid_g > base_title.g and mid_g < Desktop.PLATE_GAZE_NAME_TINT.g, "gaze eases title tint smoothly")
+	for mesh in plate_meshes:
+		check(mesh.material_overlay == controls._plate_sheen, "plate LOD gets subtle gaze sheen")
+	controls.advance(0.1)
+	check(is_equal_approx(title.modulate.g, Desktop.PLATE_GAZE_NAME_TINT.g) and is_equal_approx(title.modulate.a, 1.0),
+		"gaze settles at warm ivory tint with full alpha")
+	check(is_equal_approx(status.modulate.g, Desktop.PLATE_GAZE_STATUS_TINT.g) and is_equal_approx(status.modulate.a, 1.0),
+		"status label gently brightens too")
+	# Handoff to Tab swaps cleanly to Tab's highlight without leaving gaze state behind.
+	root.push_input(_tab())
+	check(controls.pointer.current != null and plate.position.y > rest_y, "Tab applies full selection highlight")
+	check(is_equal_approx(title.modulate.g, base_title.g), "Tab clears gaze tint cleanly")
+	for mesh in plate_meshes:
+		check(mesh.material_overlay != null and mesh.material_overlay != controls._plate_sheen, "Tab owns plate overlay")
+	# Looking away and canceling Tab restores clean resting state.
+	controls._look(Vector2(0.01, 0.0))
+	eye.look_at(desk.to_global(Vector3(0, 0.25, 0)))
+	controls.advance(0.05)
+	check(is_equal_approx(title.modulate.g, base_title.g) and is_equal_approx(status.modulate.g, base_status.g),
+		"looking away restores exact base RGB")
+	for mesh in plate_meshes:
+		check(mesh.material_overlay == null, "looking away clears plate overlay")
+	# Re-gazing in reduced motion applies immediately; menu open and focus loss clear immediately.
+	session.comfort.values.reduce_motion = true
+	session.comfort.changed.emit()
+	eye.look_at(desk.to_global(Vector3(0, 1.1, 0)))
+	controls.advance(0.016)
+	check(is_equal_approx(title.modulate.g, Desktop.PLATE_GAZE_NAME_TINT.g), "reduced motion highlights immediately")
+	controls._open_agents()
+	check(is_equal_approx(title.modulate.g, base_title.g) and plate_meshes[0].material_overlay == null,
+		"opening menu clears plate gaze highlight")
+	controls.palette.close()
+	controls.advance(0.016)
+	check(is_equal_approx(title.modulate.g, Desktop.PLATE_GAZE_NAME_TINT.g), "closing menu resumes plate gaze")
+	controls.notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(is_equal_approx(title.modulate.g, base_title.g) and plate_meshes[0].material_overlay == null,
+		"window blur clears plate gaze highlight")
+	# Dimmed vacant/away desk preserves 0.5 alpha while tinting RGB.
+	var vacant := loader.binder.stations[1].desk
+	var vacant_title := vacant.get_node("nameplate/Inscription") as Label3D
+	check(is_equal_approx(vacant_title.modulate.a, 0.5), "vacant desk starts dimmed")
+	loader.user.global_position = vacant.to_global(Vector3(0, 0, 2.2))
+	eye.look_at(vacant.to_global(Vector3(0, 1.1, 0)))
+	controls.advance(0.016)
+	check(is_equal_approx(vacant_title.modulate.a, 0.5), "vacant gaze preserves dimmed alpha")
+	_unmount()
