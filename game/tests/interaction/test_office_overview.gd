@@ -221,7 +221,8 @@ func test_keyboard_follows_visual_columns_rails_and_strip_during_takeoff() -> vo
 	root.push_input(_chord())
 	for step: Array in [[KEY_LEFT, 5], [KEY_A, 6], [KEY_H, 9], [KEY_DOWN, 11], [KEY_J, 11],
 		[KEY_D, 8], [KEY_L, 7], [KEY_UP, 5], [KEY_S, 7], [KEY_W, 5], [KEY_J, 7],
-		[KEY_K, 5], [KEY_RIGHT, 1], [KEY_RIGHT, 2], [KEY_TAB, 1], [KEY_LEFT, 5], [KEY_LEFT, 6], [KEY_LEFT, 9], [KEY_LEFT, 10]]:
+		[KEY_K, 5], [KEY_RIGHT, 1], [KEY_RIGHT, 2], [KEY_TAB, 1],
+		[KEY_LEFT, 5], [KEY_LEFT, 6], [KEY_LEFT, 9], [KEY_LEFT, 10]]:
 		var code: Key = step[0]
 		var number: int = step[1]
 		root.push_input(_key(code))
@@ -292,7 +293,8 @@ func test_tab_wraps_and_mouse_motion_resumes_keyboard_selection() -> void:
 	root.push_input(_key(KEY_A))
 	root.push_input(_key(KEY_TAB))
 	root.push_input(_key(KEY_DOWN))
-	check(loader.binder.current_floor == 1 and view.desks.hover == 3, "Tab from the strip selects the first agent, then Down can reach a vacancy")
+	check(loader.binder.current_floor == 1 and view.desks.hover == 3,
+		"Tab from the strip selects the first agent, then Down can reach a vacancy")
 	root.push_input(_key(KEY_LEFT))
 	motion.relative = Vector2.ONE
 	motion.position = view.strip_row(2).get_center()

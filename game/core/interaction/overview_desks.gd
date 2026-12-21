@@ -20,6 +20,7 @@ class Mark:
 	var rect: Rect2
 	var anchor: Vector2
 	var width: float
+	var expanded_width: float
 	var middle: float
 	var front: bool
 	var column: int
@@ -50,9 +51,9 @@ var _rooms: PackedStringArray
 var _projects: PackedStringArray
 var _zoom := 1.0
 var _hint_at: Vector2
-var _tag := UiTheme.box(UiTheme.GLASS)
-var _focus := UiTheme.box(UiTheme.INK, UiTheme.IVORY, 0, 1, 6, UiTheme.SHADOW)
-var _urgent := UiTheme.box(UiTheme.BRASS)
+var _tag := UiTheme.box(UiTheme.GLASS, Color.TRANSPARENT, 0, 0, 0, Color.TRANSPARENT, 5)
+var _focus := UiTheme.box(UiTheme.INK, UiTheme.IVORY, 0, 1, 6, UiTheme.SHADOW, 5)
+var _urgent := UiTheme.box(UiTheme.BRASS, Color.TRANSPARENT, 0, 0, 0, Color.TRANSPARENT, 5)
 @onready var _session := get_node("/root/Session") as SessionState
 
 
@@ -179,6 +180,7 @@ func place(bounds: AABB, zoom: float) -> void:
 			var limit := (LABEL_WIDTH - TEXT_X - 9) * zoom
 			mark.label = Picker.fit_name(mark.pane_name, limit, px)
 			mark.width = _text_width(mark.label, px)
+			mark.expanded_width = maxf(mark.width, _text_width(mark.status, roundi(STATUS_PX * zoom)))
 	_update_labels()
 
 
@@ -194,9 +196,7 @@ func _update_labels() -> void:
 			if active and mark.hire:
 				mark.rect = Rect2((mark.anchor - Vector2.ONE * 14 * _zoom).round(), (Vector2.ONE * 28 * _zoom).round())
 			continue
-		var width := mark.width
-		if active:
-			width = maxf(width, _text_width(mark.status, roundi(STATUS_PX * _zoom)))
+		var width := mark.expanded_width if active else mark.width
 		var span := Vector2(width + (TEXT_X + 9) * _zoom, (44 if active else 26) * _zoom).ceil()
 		var left := mark.anchor.x - span.x / 2
 		# Short names sit over the desk. Only long ones move out from the room's center.
@@ -244,12 +244,16 @@ func _draw() -> void:
 		if active:
 			_draw_selection(mark.desk)
 		if mark.hire:
-			var center := mark.rect.get_center()
-			draw_circle(center, mark.rect.size.x / 2, UiTheme.IVORY, true, -1, true)
-			for axis: Vector2 in [Vector2.RIGHT, Vector2.DOWN]:
-				draw_line(center - axis * 6 * _zoom, center + axis * 6 * _zoom, UiTheme.INK, 2 * _zoom, true)
+			_draw_plus(mark.rect)
 		else:
 			_draw_label(mark, active)
+
+
+func _draw_plus(rect: Rect2) -> void:
+	var center := rect.get_center()
+	draw_circle(center, rect.size.x / 2, UiTheme.IVORY, true, -1, true)
+	for axis: Vector2 in [Vector2.RIGHT, Vector2.DOWN]:
+		draw_line(center - axis * 6 * _zoom, center + axis * 6 * _zoom, UiTheme.INK, 2 * _zoom, true)
 
 
 func _draw_hint() -> void:
