@@ -162,7 +162,7 @@ func place(bounds: AABB, zoom: float) -> void:
 	_zoom = zoom
 	_headers.clear()
 	var top := _camera.unproject_position(Vector3(0, 0, bounds.position.z)).y
-	_hint_at = _camera.unproject_position(Vector3(0, 0, bounds.end.z)) + Vector2.DOWN * 42 * zoom
+	_hint_at = _camera.unproject_position(Vector3(bounds.get_center().x, 0, bounds.end.z)) + Vector2.DOWN * 42 * zoom
 	var px := roundi(LABEL_PX * zoom)
 	for i in _marks.size():
 		var mark := _marks[i]

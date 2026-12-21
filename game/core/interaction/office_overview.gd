@@ -10,7 +10,7 @@ const UiTheme = preload("res://core/ui/theme.gd")
 const Cutaway = preload("res://worlds/meridian/cutaway.gd")
 const PITCH := 1.08
 const LENS := 32.0
-const FLIGHT := 0.42
+const FLIGHT := 0.50
 const SETTLE := 0.22
 const DIVE := preload("travel_fade.gd").OUT
 const MARGIN := 2.5
@@ -258,7 +258,8 @@ func _place(screen: Vector2) -> void:
 	var reach := maxf(_bounds.size.x / 2 / wide, _bounds.size.z * sin(PITCH) / (1.32 * tall)) + near
 	var center := _bounds.get_center() * Vector3(1, 0, 1)
 	var t := _flight / FLIGHT
-	var lift := smoothstep(0, 1, t)
+	# Quintic easing brings both speed and acceleration to zero at each end.
+	var lift := t * t * t * (10.0 + t * (6.0 * t - 15.0))
 	var beat := sin(PI * _settle / SETTLE)
 	var plunge := 1.0 - smoothstep(0, DIVE, _dive) if _dive > 0 else 0.0
 	var basis := Basis(Vector3.RIGHT, -PITCH)
@@ -273,14 +274,13 @@ func _place(screen: Vector2) -> void:
 	# Look down before clearing the window line, even from a seat facing
 	# the skyline. Level the horizon independently of the yaw turn.
 	var angles := _eye.global_rotation
-	var pitch := lerpf(1.40, PITCH, smoothstep(0.28, 0.70, t))
-	angles.x = lerpf(angles.x, -pitch, smoothstep(0.04, 0.36, t))
-	angles.y = lerp_angle(angles.y, 0, smoothstep(0.08, 0.76, t))
+	angles.x = lerpf(angles.x, -PITCH, smoothstep(0.0, 0.58, t))
+	angles.y = lerp_angle(angles.y, 0, smoothstep(0.06, 0.88, t))
 	camera.global_transform = Transform3D(Basis.from_euler(angles), at)
 	camera.fov = lerpf(_eye.fov, LENS, lift)
 	if _cutaway:
 		_cutaway.reveal(camera, smoothstep(0.02, 0.30, t))
-	var alpha := smoothstep(0.78, 1.0, t) * (1.0 - smoothstep(0, 0.28, plunge))
+	var alpha := smoothstep(0.69, 1.0, t) * (1.0 - smoothstep(0, 0.28, plunge))
 	desks.modulate.a = alpha * (1.0 - beat * 0.45)
 	_strip.modulate.a = alpha
 
