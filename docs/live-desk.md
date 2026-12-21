@@ -10,6 +10,8 @@ The top line shows the lead's own status. **IDLE** above **HELPERS 1/3** means t
 
 Aim and press E to quick-travel with a brief fade, or press Enter or click to walk over. Tab and Shift+Tab cycle lead agents by name; E quick-travels and Enter walks until you look around or start walking. Gamepad shoulders cycle targets, A walks to the target and B backs out. Use **+N** to page through helpers. A miniature opens a read-only watch on its team's monitor. Helpers without a parent remain read-only, with no dictation or seen receipts.
 
+Agent search (**Ctrl+Shift+A**), the next alert (**Ctrl+Shift+E**), a notification click and an occupied desk in the office overview (**Ctrl+Shift+O**) jump to the agent without opening the terminal. You land standing and facing the agent, ready to talk, replay or sit. Choosing the desk you're already seated at keeps your seat. A vacant desk in the overview opens the hire card.
+
 ## Talk while roaming
 
 On an Ovis fork with voice input and speech, look directly at an agent or helper and tap **V**. Tap **V** again to transcribe and send to that same agent, even after you look away or move. **Esc** cancels the take or stops the reply. Nothing is sent on key release, loss of window focus or recording timeout. Change the Talk shortcut in **Settings → Controls → Roaming**.

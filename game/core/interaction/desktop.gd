@@ -71,7 +71,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	_fade.covered.connect(func() -> void:
 		_desk_focus.clear()
 		_visit()
-		# visit() finishes the seat camera under cover. Match it before reveal.
+		# Only a seat needs its reading lens before reveal. Standing gaze waits for dwell.
 		if walk.seated:
 			_update_focus(walk.SIT_SECONDS, null, true))
 	add_child(_ride)
@@ -611,7 +611,7 @@ func _jump_to(key: String) -> void:
 
 
 func _can_visit(target: Target) -> bool:
-	if target != pointer.current or not pointer.targets.has(target):
+	if not target or not pointer.targets.has(target):
 		return false
 	if target.key.is_empty():
 		return target != _rows or _board.visible
@@ -622,7 +622,7 @@ func _can_visit(target: Target) -> bool:
 
 
 func _visit() -> void:
-	# Hand off to the validated walk/seat pose only under opaque travel ink.
+	# Hand the camera back to the player under cover.
 	overview.close()
 	if not _jump_key.is_empty():
 		var key := _jump_key
@@ -646,20 +646,12 @@ func _visit() -> void:
 			if audio:
 				audio.lift_opened()
 		var target: Target = _people.get(key)
-		if not target:
+		if not _can_visit(target) or not walk.approach(target.approach, target.bounds.get_center()):
 			_cancel()
-			pointer.select(null)
-			return
-		pointer.select(target)
-		_goal = target
-		_aim = target
-		if not _can_visit(target) or not walk.visit(target.approach, target.bounds.get_center()):
-			_cancel()
-			pointer.select(null)
 		return
 	# Recheck both the occupant (including a helper's parent) and the path
 	# before moving the body. Arrival can request terminal control.
-	if not _can_visit(_goal) or not walk.visit(_goal.approach, _goal.bounds.get_center()):
+	if _goal != pointer.current or not _can_visit(_goal) or not walk.visit(_goal.approach, _goal.bounds.get_center()):
 		_cancel()
 		pointer.select(null)
 
