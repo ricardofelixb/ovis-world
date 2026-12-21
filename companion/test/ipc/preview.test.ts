@@ -59,10 +59,24 @@ test("up to four leads get only their own latest commentary and allowlisted acti
 });
 
 test.each([
+  ["x".repeat(320), "x".repeat(320)],
+  ["x".repeat(321), "x".repeat(317) + "…"],
+  ["x".repeat(319) + "\ud800", "x".repeat(319)],
+  ["x".repeat(319) + "😀", "x".repeat(317) + "…"],
+  ["x".repeat(316) + "😀end", "x".repeat(316) + "…"],
+])("desk previews keep 320 UTF-16 units and clip without lone surrogates %#", async (input, expected) => {
+  const f = await fixture(() => page(text(input)));
+  try {
+    await f.ask("a");
+    expect(f.frames).toMatchObject([{ text: expected }]);
+  } finally { await f.close(); }
+});
+
+test.each([
   { ...page(), turns: [assistant(text("unattributed"), tool("git diff"))] },
   page(text("Tool output: private"), tool("private", "Tool output"), { ...text("private"), phase: "reasoning" }),
   page(text("Checking now.\nTool output: private")),
-  page(text(`Helpful words ${"for you ".repeat(22)}password: private\n\nPublic.`)),
+  page(text(`Helpful words ${"for you ".repeat(42)}password: private\n\nPublic.`)),
   page({ kind: "thinking", text: "private" }, { kind: "shell", command: "git diff" }, tool("git diff", "Read")),
   page(text("Use the password: hunter2")),
   page(text("See https://example.org/private")),
