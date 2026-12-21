@@ -51,6 +51,7 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | Star your starting floor | F in the floor directory |
 | Hire an agent | E at a vacant desk |
 | Talk to an agent or helper | Aim and tap V to record, tap again to send, Esc to cancel |
+| Replay an agent's latest reply | Aim and tap R to play, tap R again or Esc to stop |
 | Dismiss a lead agent | X, or the close button while seated |
 | Watch helpers | E on **+N** to cycle them, read-only |
 | Sit and type | Enter at a desk, Shift+Enter for a new line |
@@ -61,7 +62,7 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 
 Open **Settings → Controls** to see shortcuts for Roaming, Office and Desk. Select a button under Roaming to change a shortcut.
 
-Only **Talk (V)** while roaming gets a spoken reply. When the host supports speech and both **Master** and **Voice** are above zero, the agent or helper reads its verified reply aloud. Press **Esc** to stop playback. To keep using the microphone without hearing replies, set **Voice** to zero. Seated typing and dictation always get silent replies.
+Only **Talk (V)** and **Replay (R)** while roaming play spoken replies. When the host supports speech and both **Master** and **Voice** are above zero, the agent or helper reads its verified reply aloud. Press **R** or **Esc** to stop playback. To keep using the microphone without hearing replies, set **Voice** to zero. Seated typing and dictation always get silent replies.
 
 **Privacy:** For spoken V replies, World sends the final answer to the connected Ovis host’s speech service without the desk preview’s privacy filters. It can read private text aloud.
 

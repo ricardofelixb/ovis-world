@@ -710,3 +710,39 @@ test("unbound agent with readable transcript and an away prior session still spe
     expect(requests).toEqual([{ text: "Confirmed same transcript.", voice: "anna" }]);
   } finally { releaseReceipt?.(); owner.abort(); await fake.close(); }
 });
+
+test("speech.replay speaks the latest verified reply even without drive permission or when blocked", async () => {
+  await using f = await fixture("watch", "bound");
+  f.card.action({ type: "speech.replay", agent_key: f.agent.key, stamp: f.agent.previewStamp!, confirm_id: "replay-1", voice: "eve" });
+  for (let i = 0; i < 100 && !f.frames.some(x => x.type === "voice.reply.text" && x.final); i++) await Bun.sleep(5);
+  expect(f.requests).toEqual([{ text: "Old.", voice: "eve" }]);
+  expect(f.frames.at(-1)).toMatchObject({ type: "voice.reply.text", agent_key: f.agent.key, confirm_id: "replay-1", text: "Old.", final: true, error: "" });
+  expect(f.fake.log.frames.some(x => x.type === "submit")).toBeFalse();
+});
+
+test("speech.replay rejects stale stamps, focused desks, and empty replies, and stops on voice.cancel", async () => {
+  await using f = await fixture("", "bound");
+  f.card.action({ type: "speech.replay", agent_key: f.agent.key, stamp: "0".repeat(64), confirm_id: "replay-stale", voice: "anna" });
+  expect(f.frames.at(-1)).toMatchObject({ type: "voice.reply.text", confirm_id: "replay-stale", final: true, error: "Voice unavailable" });
+  f.frames.length = 0;
+  f.page.turns = [turn("user", "Sky?", "1")];
+  f.card.action({ type: "speech.replay", agent_key: f.agent.key, stamp: f.agent.previewStamp!, confirm_id: "replay-empty", voice: "anna" });
+  for (let i = 0; i < 100 && !f.frames.length; i++) await Bun.sleep(5);
+  expect(f.frames.at(-1)).toMatchObject({ type: "voice.reply.text", confirm_id: "replay-empty", final: true, error: "No reply to play." });
+  f.frames.length = 0;
+  f.page.turns = [turn("user", "Sky?", "1"), turn("assistant", "Latest answer.", "2")];
+  f.card.focus(f.agent.key);
+  f.card.action({ type: "speech.replay", agent_key: f.agent.key, stamp: f.agent.previewStamp!, confirm_id: "replay-focused", voice: "anna" });
+  await Bun.sleep(30);
+  expect(f.frames).toBeEmpty();
+  f.card.focus(null);
+  const speakGate = f.hold("/api/speech");
+  f.card.action({ type: "speech.replay", agent_key: f.agent.key, stamp: f.agent.previewStamp!, confirm_id: "replay-cancel", voice: "anna" });
+  for (let i = 0; i < 100 && !speakGate.signal; i++) await Bun.sleep(5);
+  expect(speakGate.signal?.aborted).toBeFalse();
+  f.card.action({ type: "voice.cancel" });
+  expect(speakGate.signal?.aborted).toBeTrue();
+  speakGate.reject(Error("cancelled"));
+  await Bun.sleep(20);
+  expect(f.frames).toBeEmpty();
+});

@@ -254,6 +254,19 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
       }
       case "speech.stop": return speech.stop("preview");
       case "speech.preview": return speech.preview(msg);
+      case "speech.replay": {
+        if (focused) return;
+        cancel();
+        const agent = world().agents[msg.agent_key];
+        const machine = agent && world().machines[agent.machineId];
+        if (world().needsSnapshot || !agent || agent.freshness !== "live" || agent.previewStamp !== msg.stamp ||
+            !agent.agentKind?.trim() || agent.refusal || !agent.capabilities.speak ||
+            !machine || machine.freshness !== "live" || !machine.speech) {
+          return speech.unavailable(msg.agent_key, msg.confirm_id);
+        }
+        speech.replay({ agent_key: msg.agent_key, confirm_id: msg.confirm_id, voice: msg.voice }, agent);
+        return;
+      }
       case "terminal.key":
         // A racing Enter must neither submit the insertion nor queue behind it.
         if (take || paste) return;

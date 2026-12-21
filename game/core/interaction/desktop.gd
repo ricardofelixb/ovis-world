@@ -878,8 +878,9 @@ func _handle(event: InputEvent) -> bool:
 	if event is InputEventKey and _roaming() and not _fade.visible:
 		var key := event as InputEventKey
 		var talking := key.is_action_pressed("talk", true, true)
-		if talking or (key.keycode == KEY_ESCAPE and key.pressed):
-			var gazed := _hit(Pointer.GamepadPointer.ray(walk.eye)) if talking else null
+		var replaying := key.is_action_pressed("replay", true, true)
+		if talking or replaying or (key.keycode == KEY_ESCAPE and key.pressed):
+			var gazed := _hit(Pointer.GamepadPointer.ray(walk.eye)) if (talking or replaying) else null
 			if gaze_voice.handle(key, _voice_key(gazed)):
 				return true
 	if back or settings:

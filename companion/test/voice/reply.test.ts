@@ -37,7 +37,9 @@ async function fixture(conversation = "", unavailable = false) {
     expect(arm?.finish({ agent, startedAt: performance.now() })).toBeTrue();
     await status("working");
   }
-  return { page, frames, packets, requests, channel, talk, status, async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
+  return { page, frames, packets, requests, channel, talk, status, agent: () => Object.values(world.agents)[0]!,
+    drop: () => { world = emptyWorld(); channel.sync(); },
+    async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
 }
 
 test.each(["", "orbit"])("only a fresh V final, once, without any terminal event (binding: %s)", async conversation => {
@@ -113,4 +115,29 @@ test("each preview is fixed, bounded to a named voice and independent of termina
   off.channel.preview({ type: "speech.preview", confirm_id: "failed", voice: "alba" });
   await Bun.sleep(35);
   expect(off.frames.at(-1)).toMatchObject({ final: true, error: "Voice unavailable" });
+});
+
+test("replay speaks the latest verified reply and reports when none is available", async () => {
+  await using f = await fixture("orbit");
+  const agent = f.agent();
+  f.channel.replay({ agent_key: agent.key, confirm_id: "replay-1", voice: "anna" }, agent);
+  for (let i = 0; i < 100 && !f.frames.some(c => c.final); i++) await Bun.sleep(5);
+  expect(f.requests).toEqual([{ text: "Old.", voice: "anna" }]);
+  expect(f.frames.at(-1)).toMatchObject({ type: "voice.reply.text", agent_key: agent.key, confirm_id: "replay-1", text: "Old.", final: true, error: "" });
+  expect(f.packets).toHaveLength(1);
+
+  f.frames.length = 0;
+  f.requests.length = 0;
+  f.page.turns = [turn("user", "Sky?", "1"), turn("assistant", "```ts\nconst x = 1;\n```", "2")];
+  f.channel.replay({ agent_key: agent.key, confirm_id: "replay-code-only", voice: "anna" }, agent);
+  for (let i = 0; i < 100 && !f.frames.length; i++) await Bun.sleep(5);
+  expect(f.requests).toBeEmpty();
+  expect(f.frames.at(-1)).toMatchObject({ type: "voice.reply.text", confirm_id: "replay-code-only", final: true, error: "No reply to play." });
+
+  f.frames.length = 0;
+  f.page.turns = [turn("user", "Sky?", "1"), turn("assistant", "Still here.", "2")];
+  f.channel.replay({ agent_key: agent.key, confirm_id: "replay-dropped", voice: "anna" }, agent);
+  f.drop();
+  await Bun.sleep(40);
+  expect(f.frames).toBeEmpty();
 });

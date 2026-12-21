@@ -27,13 +27,15 @@ func test_roaming_talk_and_dismiss_respect_saved_bindings() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("bindings", "forward", KEY_V)
 	cfg.set_value("bindings", "left", KEY_X)
+	cfg.set_value("bindings", "back", KEY_R)
 	check(cfg.save(path) == OK, "saved movement keys")
 	var prefs := Comfort.new(path)
-	check([prefs.keys.forward, prefs.keys.left] == [KEY_V, KEY_X], "keep existing movement")
-	check([prefs.keys.get("talk"), prefs.keys.get("dismiss")] == [KEY_W, KEY_A], "use vacated shortcuts")
+	check([prefs.keys.forward, prefs.keys.left, prefs.keys.back] == [KEY_V, KEY_X, KEY_R], "keep existing movement")
+	check([prefs.keys.get("talk"), prefs.keys.get("dismiss"), prefs.keys.get("replay")] == [KEY_W, KEY_A, KEY_S], "use vacated shortcuts")
 	check(prefs.remap("talk", KEY_A), "swap talk and dismiss")
+	check(prefs.remap("replay", KEY_G), "rebind replay")
 	prefs = Comfort.new(path)
-	check([prefs.keys.get("talk"), prefs.keys.get("dismiss")] == [KEY_A, KEY_W], "swap survives reload")
+	check([prefs.keys.get("talk"), prefs.keys.get("dismiss"), prefs.keys.get("replay")] == [KEY_A, KEY_W, KEY_G], "swap and remap survive reload")
 	DirAccess.remove_absolute(path)
 
 
