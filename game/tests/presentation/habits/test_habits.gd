@@ -182,6 +182,7 @@ func test_cigar_trail_thickens_on_draws_and_outlasts_the_prop() -> void:
 	var smoke := actor.find_child("CigarSmoke", true, false) as GeometryInstance3D
 	var trail := smoke.material_override as ShaderMaterial
 	check(trail != null, "cigar smoke has a continuous trail")
+	check(not smoke.is_processing(), "only the hand pose advances smoke, never the coffee loop")
 	var resting := 0.0
 	for tick in range(1, 541):
 		cues.advance(0.1, 23.0)
