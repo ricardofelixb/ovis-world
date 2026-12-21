@@ -19,6 +19,11 @@ var _voice := 0.0
 var _width := 0.0
 var _listening := false
 var _nod := 0.0
+var _tilt := 0.0
+var _lean := 0.0
+var _work_blend := 0.0
+var _eye_scale := 0.85
+var _eye_look := Vector2.ZERO
 var _pitch := 0.0
 var _time := 0.0
 var _elapsed := 0.0
@@ -406,9 +411,7 @@ func _pose(delta: float) -> void:
 	var pleased := maxf(joy, maxf(stretch * 0.85, coffee_lift * 0.75))
 	var bob := sin(t*2.3) * .004 + joy * (.018 + .012*sin(12*_elapsed)) + stretch * 0.024
 	var glance := _aim
-	if _listening:
-		glance = Vector2(clampf(_aim.x - 0.04, -.24, .19), _aim.y)
-	elif nodding:
+	if _listening or nodding:
 		glance = _aim
 	elif working and habit == &"":
 		glance = _reading
@@ -427,14 +430,21 @@ func _pose(delta: float) -> void:
 	elif not asking and not _reduced:
 		glance.y += .13 * smoothstep(.8,.99,sin(t*1.2))
 	# The eyes pick up the next line before the head follows.
-	_look = glance if delta == 0 else _look.lerp(glance, 1 - exp(-delta*8))
+	var work_target := 1.0 if working and habit == &"" else 0.0
+	var smooth := delta > 0.0 and not _reduced
+	_work_blend = lerpf(_work_blend, work_target, 1.0 - exp(-delta * 10.0)) if smooth else work_target
+	_look = _look.lerp(glance, 1.0 - exp(-delta * 8.0)) if smooth else glance
+	_eye_look = _eye_look.lerp(glance, 1.0 - exp(-delta * 20.0)) if smooth else glance
 	var nod_pitch := 0.22 * sin(PI * (1.0 - _nod / NOD_DURATION)) if nodding else 0.0
-	var lean_z := 0.015 if _listening and not _reduced else 0.0
-	var roll := -.11 if asking else .09 * _habit_side * glance_amt + .046 * sin(t*1.5)
-	_head.position = SEAT_EYES + Vector3(0.0, bob, lean_z)
+	var lean_target := 0.015 if _listening and not _reduced else 0.0
+	_lean = lerpf(_lean, lean_target, 1.0 - exp(-delta * 10.0)) if smooth else lean_target
+	var tilt_target := 0.08 if _listening and not _reduced else 0.0
+	_tilt = lerpf(_tilt, tilt_target, 1.0 - exp(-delta * 10.0)) if smooth else tilt_target
+	var roll := -.11 if asking else _tilt + .09 * _habit_side * glance_amt + .046 * sin(t*1.5)
+	_head.position = SEAT_EYES + Vector3(0.0, bob, _lean)
 	_pitch = _look.x - joy*.08 + nod_pitch
 	_head.rotation = Vector3(_pitch, _look.y, roll)
-	_expression(glance, pleased, asking, working and habit == &"", cigar_show)
+	_expression(_eye_look, pleased, asking, cigar_show, delta)
 	for side: int in [-1,1]:
 		if _species == &"herald":
 			var wing: MeshInstance3D = _parts["Wing"+str(side)]
@@ -461,21 +471,23 @@ func _update_props(coffee_lift: float, cigar_show: float, cigar_puff: float) -> 
 			_smoke.emitting = puffing
 			_smoke.visible = puffing
 
-func _expression(glance: Vector2, joy: float, asking: bool, working: bool, cigar_show := 0.0) -> void:
+func _expression(glance: Vector2, joy: float, asking: bool, cigar_show := 0.0, delta := 0.0) -> void:
 	var blink := 0.0 if _reduced else 1.0 - smoothstep(0,.09,absf(_blink+.09))
 	var eyes: MeshInstance3D = _parts.Eyes
-	eyes.visible = joy < .55
+	eyes.visible = _listening or joy < .55
 	_parts.Joy.visible = not eyes.visible
 	eyes.position = Vector3(glance.y*.026,-glance.x*.035,EYE_DEPTH[_species])
 	_parts.Joy.position = eyes.position
 	var calm := lerpf(1.0, 0.62, cigar_show)
-	eyes.scale.y = (1 - .94*blink) * (1.0 if asking or _listening else FOCUS_EYES if working else .85) * calm
+	var eye_target := 1.0 if asking else lerpf(.85, FOCUS_EYES, _work_blend)
+	_eye_scale = lerpf(_eye_scale, eye_target, 1.0 - exp(-delta * 12.0)) if delta > 0.0 and not _reduced else eye_target
+	eyes.scale.y = (1 - .94*blink) * _eye_scale * calm
 	var jaw: MeshInstance3D = _parts.Jaw
 	jaw.position = jaw_offset(_species)
 	if _species != &"penguin":
 		var smile: MeshInstance3D = _parts.Smile
 		smile.position = jaw.position
-		smile.scale.y = FOCUS_SMILE if working else .9 + joy*.65
+		smile.scale.y = lerpf(.9 + joy*.65, FOCUS_SMILE, _work_blend)
 	_articulate()
 
 func _arm(side: int, working: bool, asking: bool, joy: float, t: float, delta: float,
@@ -487,7 +499,7 @@ func _arm(side: int, working: bool, asking: bool, joy: float, t: float, delta: f
 	var angle := Vector3.ZERO
 	var habit_arm := false
 	if working and coffee_grip <= 0.0:
-		var tap := 0.0 if _reduced else .031*smoothstep(0,.2,_typing)*maxf(0,sin(19*t)*side)
+		var tap := 0.0 if _reduced else .031*_work_blend*smoothstep(0,.2,_typing)*maxf(0,sin(19*t)*side)
 		point = Vector3(.112*side,.165+tap,.30)
 	elif asking and side == 1:
 		lift = 1.0
@@ -521,7 +533,8 @@ func _arm(side: int, working: bool, asking: bool, joy: float, t: float, delta: f
 		point = point.lerp(Vector3((.266+.027*wave)*side,.436+.03*wave,.219),lift)
 		var pitch := .22 if _species == &"crab" else -.81
 		angle = Vector3(pitch*lift,0,side*lift*(.27+wave*.45))
-	var weight := 1.0 if delta == 0 else 1 - exp(-delta*(36 if working and not habit_arm else 14))
+	var rate := lerpf(12.0, 30.0, _work_blend) if working and not habit_arm else 12.0
+	var weight := 1.0 if delta == 0 else 1 - exp(-delta*rate)
 	# Leave settled joints alone at idle and between keyboard bursts.
 	if hand.position.is_equal_approx(point) and hand.rotation.is_equal_approx(angle):
 		return

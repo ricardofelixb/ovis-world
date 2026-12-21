@@ -260,12 +260,20 @@ func test_helpers_and_cast_track_gaze_pause_to_listen_and_nod_on_send() -> void:
 	helper._process(0.3)
 	check(head.rotation.y > 0.25, "idle nearby helper turns toward player")
 	helper.pose({"attention":"working"}, false, false, false)
+	var hand := helper.get_node("Hand1") as Node3D
+	var before_work_z := hand.position.z
+	helper._process(0.016)
+	var first_frame_z := hand.position.z
 	helper._process(0.5)
+	check(first_frame_z > before_work_z and first_frame_z < hand.position.z - 0.02,
+		"helper hands ease into typing instead of teleporting in one frame")
 	check(head.rotation.x > 0.35, "working helper returns to laptop")
+	var before_tilt := head.rotation.z
 	helper.set_listening(true)
+	check(absf(head.rotation.z - before_tilt) < 0.001, "helper tilt eases in instead of snapping on V press")
 	helper._process(0.4)
-	check(head.rotation.y > 0.25 and head.rotation.x < 0.2 and eyes.scale.y > 0.85,
-		"listening pauses laptop gaze and looks up at player")
+	check(head.rotation.y > 0.25 and head.rotation.x < 0.2 and eyes.scale.y <= 0.86 and eyes.scale.y > 0.7 and head.rotation.z > 0.03,
+		"listening pauses laptop gaze with calm eyes and subtle tilt")
 	helper.set_listening(false)
 	helper.acknowledge_send()
 	var before_nod := head.rotation.x
@@ -276,21 +284,44 @@ func test_helpers_and_cast_track_gaze_pause_to_listen_and_nod_on_send() -> void:
 	helper.set_speaking(0.6, 0.2)
 	helper._process(0.4)
 	check(head.rotation.y > 0.25, "speaking helper turns toward player")
+	helper.set_speaking(0.0)
+	helper.pose({"attention":"done"}, false, false, false)
+	var joy_mesh := (eyes as MeshInstance3D).mesh
+	helper.set_listening(true)
+	var calm_mesh := (eyes as MeshInstance3D).mesh
+	check(calm_mesh != joy_mesh, "listening swaps done helper from Joy to calm eyes")
+	helper.pose({"attention":"done"}, true, false, false)
+	check((eyes as MeshInstance3D).mesh == calm_mesh, "calm eyes survive refresh while listening")
+	helper.set_listening(false)
+	check((eyes as MeshInstance3D).mesh == joy_mesh, "Joy eyes return after listening ends")
 	helper.free()
 
 	var cast := preload("res://characters/cast/cast.tscn").instantiate() as Node3D
 	root.add_child(cast)
 	cast.call("set_species", &"bot")
+	cast.call("set_mood", &"happy")
+	cast.call("set_reduced_motion", true)
+	cast.call("set_listening", true)
+	var cast_head := cast.get_node("Head") as Node3D
+	var cast_eyes := cast_head.get_node("Eyes") as Node3D
+	var cast_joy := cast_head.get_node("Joy") as Node3D
+	check(cast_eyes.visible and not cast_joy.visible, "listening shows calm eyes even while celebrating")
+	cast.call("set_listening", false)
+	cast.call("set_reduced_motion", false)
 	cast.call("set_mood", &"stab")
 	cast.call("set_typing", 1.0)
 	cast.call("set_attention", Vector3(1.2, 0.7, 2.0))
 	cast._process(0.4)
-	var cast_head := cast.get_node("Head") as Node3D
 	var work_pitch := cast_head.rotation.x
+	var before_cast_lean := cast_head.position.z
 	cast.call("set_listening", true)
+	cast._process(0.016)
+	var mid_cast_lean := cast_head.position.z
 	cast._process(0.4)
-	check(cast_head.rotation.y > 0.25 and cast_head.rotation.x < work_pitch - 0.15,
-		"working cast lifts head and turns toward speaker while listening")
+	check(mid_cast_lean > before_cast_lean and mid_cast_lean < cast_head.position.z - 0.005,
+		"cast forward lean eases instead of snapping in one frame")
+	check(cast_head.rotation.y > 0.25 and cast_head.rotation.x < work_pitch - 0.15 and cast_eyes.scale.y <= 0.86 and cast_head.rotation.z > 0.03,
+		"working cast lifts head with calm eyes and subtle tilt while listening")
 	cast.call("set_listening", false)
 	cast.call("acknowledge_send")
 	var cast_before_nod := cast_head.rotation.x

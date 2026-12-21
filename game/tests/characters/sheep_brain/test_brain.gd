@@ -70,7 +70,7 @@ func test_v_listening_pauses_typing_and_acknowledge_nods_before_resuming() -> vo
 	sheep.call("advance", 0.2)
 	check(player.get_current_node() == &"listen", "pauses typing to listen while recording V")
 	check(gaze.position.x > 0.6, "turns gaze onto distant speaker while listening")
-	check(face.get_blend_shape_value(face.find_blend_shape_by_name("eyeWideLeft")) > 0.5, "wide attentive eyes")
+	check(face.get_blend_shape_value(face.find_blend_shape_by_name("eyeWideLeft")) == 0.0, "calm relaxed eyes while listening")
 	sheep.call("set_listening", false)
 	sheep.call("acknowledge_send")
 	sheep.call("advance", 0.1)

@@ -144,6 +144,6 @@ func _expression(pose: StringName, voice: float, delta: float, reading: bool) ->
 	_focus = .30 if pose == &"typing" else .23 if reading else 0.0
 	_jaw(voice)
 	_shape(&"eyeBlink", closed)
-	_shape(&"eyeWide", .6 if pose == &"listen" else 0.0)
+	_shape(&"eyeWide", 0.0)
 	_shape(&"eyeSquint", _focus * (1 - closed))
 	_shape(&"mouthSmile", .94 if pose == &"celebrate" else 0.0)
