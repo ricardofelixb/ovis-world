@@ -95,8 +95,7 @@ func pose(member: Dictionary, selected: bool, stale: bool, reduced: bool) -> voi
 	_working = not _rest and not _asking and member.get("attention") == "working"
 	_done = not _rest and not _asking and member.get("attention") == "done"
 	_selection.visible = selected
-	_eyes.mesh = _parts.Joy if _done else _parts.Eyes
-	_eyes.position.y = -.012 if _working else 0.0
+	_sync_eyes()
 	set_speaking(_voice, _width)
 	var color := Color("ff9744") if _asking else Color("61e9ce") if _working else Color("ffe3ae")
 	_signal.albedo_color = Color("507476") if _rest else color
@@ -127,12 +126,17 @@ func set_attention(target_local: Vector3, distance: float) -> void:
 		_animate(0.0)
 
 
+func _sync_eyes() -> void:
+	_eyes.mesh = _parts.Joy if _done and not _listening else _parts.Eyes
+
+
 func set_listening(on: bool) -> void:
 	if _listening == on:
 		return
 	_listening = on
 	if on:
 		_nod = 0.0
+	_sync_eyes()
 	if not _moving:
 		_animate(0.0)
 

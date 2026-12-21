@@ -284,6 +284,16 @@ func test_helpers_and_cast_track_gaze_pause_to_listen_and_nod_on_send() -> void:
 	helper.set_speaking(0.6, 0.2)
 	helper._process(0.4)
 	check(head.rotation.y > 0.25, "speaking helper turns toward player")
+	helper.set_speaking(0.0)
+	helper.pose({"attention":"done"}, false, false, false)
+	var joy_mesh := (eyes as MeshInstance3D).mesh
+	helper.set_listening(true)
+	var calm_mesh := (eyes as MeshInstance3D).mesh
+	check(calm_mesh != joy_mesh, "listening swaps done helper from Joy to calm eyes")
+	helper.pose({"attention":"done"}, true, false, false)
+	check((eyes as MeshInstance3D).mesh == calm_mesh, "calm eyes survive refresh while listening")
+	helper.set_listening(false)
+	check((eyes as MeshInstance3D).mesh == joy_mesh, "Joy eyes return after listening ends")
 	helper.free()
 
 	var cast := preload("res://characters/cast/cast.tscn").instantiate() as Node3D
