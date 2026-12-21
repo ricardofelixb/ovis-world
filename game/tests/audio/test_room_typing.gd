@@ -168,6 +168,21 @@ func test_typing_behind_the_library_wall_and_reuse_in_the_open() -> void:
 		typing.advance(1.0)
 		check(voice.attenuation_filter_cutoff_hz == 2800 and voice.volume_db >= quietest_clear,
 			"reused players lose the wall filter and trim")
+	# Force the same return-key roll on two burst endings. Only the one
+	# that leaves the agent working should make a sound.
+	var typist := typing._typist_for(station.key)
+	for status: String in ["working", "idle"]:
+		station.cues._burst = 0.65
+		typing.advance(1.0)
+		var before := typing.stroke_count
+		station.cues.apply({"key": station.key, "attention": status, "species": "bot"}, false, false)
+		station.cues._burst = 0.0
+		typist.rng.seed = 0
+		typing.advance(1.0)
+		if status == "working":
+			check(typing.stroke_count == before + 1 and typing.last_kind == &"enter", "working pause plays return")
+		else:
+			check(typing.stroke_count == before, "idle mug steam never triggers a return key")
 	room.free()
 
 

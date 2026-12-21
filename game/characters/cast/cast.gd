@@ -3,6 +3,7 @@ extends Node3D
 signal species_changed(species: StringName)
 
 const Sculpt = preload("sculpt.gd")
+const Vapour = preload("res://core/presentation/vapour.gd")
 const EYE_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .173, &"penguin": .192, &"arch": .177, &"herald": .164, &"pi": .195}
 const JAW_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .181, &"penguin": .19, &"arch": .177, &"herald": .174, &"pi": .188}
 const SEAT_EYES = Vector3(0, .50, 0)
@@ -44,7 +45,8 @@ var _handle: Node3D
 var _coaster := Transform3D.IDENTITY
 var _cigar: Node3D
 var _ember: StandardMaterial3D
-var _smoke: CPUParticles3D
+var _tip: MeshInstance3D
+var _smoke: Vapour
 
 func set_species(value: StringName) -> void:
 	if value in Sculpt.COLORS and value != _species:
@@ -177,7 +179,7 @@ func set_habit(habit: StringName, elapsed: float, duration: float, look_side := 
 	if _habit != habit:
 		if _habit == &"coffee":
 			_restore_mug()
-		if _habit == &"cigar":
+		if _smoke:
 			_clear_cigar()
 	_habit = habit
 	_habit_time = maxf(0.0, elapsed)
@@ -227,23 +229,27 @@ func _restore_mug() -> void:
 		if not _mug.transform.is_equal_approx(home):
 			_mug.transform = home
 
-func _clear_habit() -> void:
+func finish_habit() -> void:
+	_clear_habit(true)
+
+func _clear_habit(completed := false) -> void:
 	if _habit == &"coffee":
 		_restore_mug()
-	elif _habit == &"cigar":
-		_clear_cigar()
+	if _smoke:
+		_clear_cigar(completed)
 	_habit = &""
 	_habit_time = 0.0
 	_habit_duration = 0.0
 
-func _clear_cigar() -> void:
-	if is_instance_valid(_smoke):
-		_smoke.emitting = false
-	if is_instance_valid(_cigar):
+func _clear_cigar(linger := false) -> void:
+	if _cigar:
 		_cigar.free()
-	_cigar = null
-	_ember = null
-	_smoke = null
+		_cigar = null
+		_ember = null
+		_tip = null
+	if _smoke and not linger:
+		_smoke.free()
+		_smoke = null
 
 func _cigar_part(parent: Node3D, label: String, mesh: PrimitiveMesh, mat: StandardMaterial3D, pos: Vector3, rot_x := PI * 0.5) -> MeshInstance3D:
 	mesh.material = mat
@@ -302,49 +308,11 @@ func _ensure_cigar() -> void:
 	_ember.emission_enabled = true
 	_ember.emission = Color("ff4a0e")
 	_ember.emission_energy_multiplier = 2.2
-	_cigar_part(prop, "Ember", tip_mesh, _ember, Vector3(0.0, 0.0, 0.072), 0.0)
-	_smoke = CPUParticles3D.new()
+	_tip = _cigar_part(prop, "Ember", tip_mesh, _ember, Vector3(0.0, 0.0, 0.072), 0.0)
+	# The actor owns the trail so stowing the prop doesn't shrink or hide it.
+	_smoke = Vapour.new(true)
 	_smoke.name = "CigarSmoke"
-	var puff_mat := StandardMaterial3D.new()
-	puff_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	puff_mat.vertex_color_use_as_albedo = true
-	puff_mat.albedo_color = Color(0.86, 0.90, 0.94, 1.0)
-	puff_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	puff_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-	var puff := SphereMesh.new()
-	puff.radius = 0.016
-	puff.height = 0.026
-	puff.radial_segments = 10
-	puff.rings = 5
-	puff.material = puff_mat
-	var ramp := Gradient.new()
-	ramp.offsets = PackedFloat32Array([0.0, 0.18, 0.65, 1.0])
-	ramp.colors = PackedColorArray([
-		Color(0.88, 0.91, 0.95, 0.0),
-		Color(0.88, 0.91, 0.95, 0.24),
-		Color(0.84, 0.88, 0.92, 0.13),
-		Color(0.82, 0.86, 0.90, 0.0),
-	])
-	var grow := Curve.new()
-	grow.add_point(Vector2(0.0, 0.35))
-	grow.add_point(Vector2(0.45, 1.05))
-	grow.add_point(Vector2(1.0, 1.9))
-	_smoke.mesh = puff
-	_smoke.layers = 2
-	_smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_smoke.local_coords = false
-	_smoke.amount = 22
-	_smoke.lifetime = 2.4
-	_smoke.position = Vector3(0.0, 0.008, 0.074)
-	_smoke.direction = Vector3(0.15, 1.0, 0.05)
-	_smoke.spread = 20.0
-	_smoke.initial_velocity_min = 0.03
-	_smoke.initial_velocity_max = 0.07
-	_smoke.gravity = Vector3(0.025, 0.18, 0.01)
-	_smoke.scale_amount_curve = grow
-	_smoke.color_ramp = ramp
-	_smoke.emitting = false
-	prop.add_child(_smoke)
+	add_child(_smoke)
 	_parts["Hand1"].add_child(prop)
 	_cigar = prop
 
@@ -393,6 +361,8 @@ func _process(delta: float) -> void:
 		_nod = maxf(0.0, _nod - delta)
 	if _prepare > 0.0:
 		_prepare = maxf(0.0, _prepare - delta)
+	if _smoke and not _cigar and not _smoke.advance(delta, 0.0):
+		_clear_cigar()
 	if not is_visible_in_tree():
 		return
 	_time += delta
@@ -480,6 +450,10 @@ func _pose(delta: float) -> void:
 			wing.position = Vector3(side*.209,.086,0)
 			wing.rotation.z = side * (.018*sin(3*t) - (joy + stretch * 0.5)*.23*sin(16*t))
 		_arm(side, engaged, working, asking, joy, t, delta, stretch, coffee_grip, cigar_show, cigar_puff)
+	if _cigar:
+		_smoke.global_position = _tip.global_position
+		var strength := smoothstep(0.25, 0.85, cigar_show) * lerpf(0.8, 2.0, cigar_puff)
+		_smoke.advance(delta, strength)
 
 func _update_props(coffee_lift: float, cigar_show: float, cigar_puff: float) -> void:
 	if is_instance_valid(_mug) and _mug.has_meta(&"coaster"):
@@ -495,10 +469,6 @@ func _update_props(coffee_lift: float, cigar_show: float, cigar_puff: float) -> 
 		_cigar.scale = Vector3.ONE * clampf(cigar_show * 1.4, 0.01, 1.0)
 		if _ember:
 			_ember.emission_energy_multiplier = lerpf(2.2, 6.8, cigar_puff)
-		if is_instance_valid(_smoke):
-			var puffing := cigar_show > 0.25 and not _reduced
-			_smoke.emitting = puffing
-			_smoke.visible = puffing
 
 func _expression(glance: Vector2, joy: float, asking: bool, cigar_show := 0.0, delta := 0.0) -> void:
 	var blink := 0.0 if _reduced else 1.0 - smoothstep(0,.09,absf(_blink+.09))

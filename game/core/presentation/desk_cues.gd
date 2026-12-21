@@ -4,6 +4,7 @@ const AudioDirector = preload("res://core/audio/audio_director.gd")
 const Cast = preload("res://characters/cast/cast.gd")
 const Board = preload("operations_board.gd")
 const Habits = preload("desk_habits.gd")
+const Vapour = preload("vapour.gd")
 const Pendant = preload("res://worlds/meridian/pendant.gd")
 const SHEEP := "res://characters/sheep/animated_sheep.tscn"
 const WARM := Color("ffdeb9")
@@ -26,7 +27,7 @@ static var _flag_lower_wav: AudioStreamWAV
 var pose: StringName
 var raised := false
 var finished := false
-var steam := false
+var steam := false # Working status for desk and audio cues, independent of the mug.
 var intensity := 0.0
 var actor: Node3D
 var _input: Resource
@@ -35,7 +36,7 @@ var _pulse: Tween
 var _pendant: Pendant
 var _pendant_pulse: Tween
 var _pendant_still := false
-var _vapour: CPUParticles3D
+var _vapour: Vapour
 var _spill: OmniLight3D
 var _species: StringName
 var _last := {}
@@ -66,21 +67,9 @@ var _flag_flips := 0
 func mount(desk: Node3D, pendant: Pendant = null) -> void:
 	_desk = desk
 	_pendant = pendant
-	_vapour = CPUParticles3D.new()
 	_spill = OmniLight3D.new()
-	var mat := StandardMaterial3D.new()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(1, 0.95, 0.9, 0.13)
-	var mist := SphereMesh.new()
-	mist.radius = 0.012
-	mist.height = 0.035
-	mist.material = mat
-	_vapour.mesh = mist
-	_vapour.layers = 2
-	_vapour.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_vapour.position.y = 0.11
-	_vapour.gravity = Vector3(0.04, 0.3, 0)
-	_vapour.emitting = false
+	_vapour = Vapour.new()
+	_vapour.position.y = 0.1
 	var mug := desk.get_node("mug") as Node3D
 	if not mug.has_meta(&"coaster"):
 		mug.set_meta(&"coaster", mug.transform)
@@ -148,8 +137,7 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	_last = agent
 	if not _desk:
 		return
-	_vapour.visible = steam
-	_vapour.emitting = steam and not reduced
+	_vapour.visible = not reduced
 	# The brass arm rests horizontally about the authored pivot.
 	_update_flag(was_raised or was_finished, raised or finished, approval, reduced, replaced, first, was_inactive)
 	var bulb := _desk.get_node("lamp/Bulb") as SpotLight3D
@@ -168,7 +156,7 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 			_pulse.tween_property(bulb, "light_energy", 4.5 if raised else 3.8, 0.45)
 	var waiting := not inactive and status == "waiting"
 	_update_pendant(approval, raised or waiting, reduced, replaced or first)
-	_mascot(agent, inactive, reduced)
+	_mascot(agent, inactive, reduced, replaced)
 	_pose_hands()
 	_update_spill()
 
@@ -218,7 +206,7 @@ func _finish_pose(agent: Dictionary) -> StringName:
 	return &"done-unseen"
 
 
-func _mascot(agent: Dictionary, inactive: bool, reduced: bool) -> void:
+func _mascot(agent: Dictionary, inactive: bool, reduced: bool, replaced: bool) -> void:
 	if agent.is_empty():
 		if actor:
 			actor.free()
@@ -256,7 +244,7 @@ func _mascot(agent: Dictionary, inactive: bool, reduced: bool) -> void:
 		elif steam:
 			mood = &"stab"
 		cast.set_mood(mood)
-		if _habits.active == &"":
+		if _habits.active == &"" and (replaced or _habit_state() != &"idle"):
 			cast.set_habit(&"", 0.0, 0.0)
 	elif _input:
 		_input.set("state", pose)
@@ -284,7 +272,7 @@ func set_focused(focused: bool) -> void:
 func output(value: float, color: Color) -> void:
 	intensity = value
 	_measured_color = color
-	if value > 0.0 and _habits.active != &"" and actor is Cast:
+	if value > 0.0 and actor is Cast:
 		_habits.cancel()
 		(actor as Cast).set_habit(&"", 0.0, 0.0)
 	if _desk:
@@ -371,8 +359,12 @@ func advance(delta: float, hour := -1.0) -> void:
 		# Start working sips only between local typing bursts; measured output
 		# still interrupts any active habit immediately.
 		var defer_start := steam and _burst > 0.0
-		_habits.advance(delta, _habit_state(), clock_hour, cast.is_speaking(), intensity > 0.0, defer_start)
-		cast.set_habit(_habits.active, _habits.elapsed, _habits.duration, _habits.side)
+		var was_active := _habits.active != &""
+		var completed := _habits.advance(delta, _habit_state(), clock_hour, cast.is_speaking(), intensity > 0.0, defer_start)
+		if completed:
+			cast.finish_habit()
+		elif was_active or _habits.active != &"":
+			cast.set_habit(_habits.active, _habits.elapsed, _habits.duration, _habits.side)
 	if not _animate:
 		_update_spill()
 		return

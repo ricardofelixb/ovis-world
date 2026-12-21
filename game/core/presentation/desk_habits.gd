@@ -139,13 +139,14 @@ func weight_for(habit: StringName, state: StringName, hour: float, after_finish:
 	return weight
 
 
-func advance(delta: float, state: StringName, hour: float, speaking: bool, busy_output: bool, defer_start := false) -> void:
+# Only a natural finish lets the cast leave a dissipating trail behind.
+func advance(delta: float, state: StringName, hour: float, speaking: bool, busy_output: bool, defer_start := false) -> bool:
 	if delta <= 0.0:
-		return
+		return false
 	_clock += delta
 	if speaking or busy_output or state not in [&"idle", &"working"]:
 		cancel()
-		return
+		return false
 	# Only spend the post-finish breather window once the pet is actually idle
 	# and able to roll a break.
 	if _after_finish and state == &"idle":
@@ -159,7 +160,7 @@ func advance(delta: float, state: StringName, hour: float, speaking: bool, busy_
 	if active != &"":
 		if weight_for(active, state, hour, _after_finish) <= 0.0:
 			cancel()
-			return
+			return false
 		elapsed += delta
 		if elapsed >= duration:
 			_last_habit = active
@@ -171,12 +172,13 @@ func advance(delta: float, state: StringName, hour: float, speaking: bool, busy_
 			elapsed = 0.0
 			duration = 0.0
 			wait_remaining = _next_wait(state, false)
-		return
+			return true
+		return false
 	if defer_start:
-		return
+		return false
 	wait_remaining -= delta
 	if wait_remaining > 0.0:
-		return
+		return false
 	var next := _pick(state, hour)
 	if next != &"":
 		force_habit(next)
@@ -184,6 +186,7 @@ func advance(delta: float, state: StringName, hour: float, speaking: bool, busy_
 			duration = _rng.randf_range(48.0, 66.0)
 	else:
 		wait_remaining = _rng.randf_range(6.0, 14.0)
+	return false
 
 
 func _pick(state: StringName, hour: float) -> StringName:
