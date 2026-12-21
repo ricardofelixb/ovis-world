@@ -3,6 +3,7 @@ extends RefCounted
 const Cast = preload("res://characters/cast/cast.gd")
 const Board = preload("operations_board.gd")
 const Habits = preload("desk_habits.gd")
+const Vapour = preload("vapour.gd")
 const Pendant = preload("res://worlds/meridian/pendant.gd")
 const SHEEP := "res://characters/sheep/animated_sheep.tscn"
 const WARM := Color("ffdeb9")
@@ -16,7 +17,7 @@ const PENDANT_FADE := 0.55
 var pose: StringName
 var raised := false
 var finished := false
-var steam := false
+var steam := false # Working status for desk and audio cues, independent of the mug.
 var intensity := 0.0
 var actor: Node3D
 var _input: Resource
@@ -25,7 +26,7 @@ var _pulse: Tween
 var _pendant: Pendant
 var _pendant_pulse: Tween
 var _pendant_still := false
-var _vapour: CPUParticles3D
+var _vapour: Vapour
 var _spill: OmniLight3D
 var _species: StringName
 var _last := {}
@@ -46,21 +47,9 @@ var _measured_color := Color.BLACK
 func mount(desk: Node3D, pendant: Pendant = null) -> void:
 	_desk = desk
 	_pendant = pendant
-	_vapour = CPUParticles3D.new()
 	_spill = OmniLight3D.new()
-	var mat := StandardMaterial3D.new()
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(1, 0.95, 0.9, 0.13)
-	var mist := SphereMesh.new()
-	mist.radius = 0.012
-	mist.height = 0.035
-	mist.material = mat
-	_vapour.mesh = mist
-	_vapour.layers = 2
-	_vapour.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	_vapour.position.y = 0.11
-	_vapour.gravity = Vector3(0.04, 0.3, 0)
-	_vapour.emitting = false
+	_vapour = Vapour.new()
+	_vapour.position.y = 0.1
 	var mug := desk.get_node("mug") as Node3D
 	if not mug.has_meta(&"coaster"):
 		mug.set_meta(&"coaster", mug.transform)
@@ -126,8 +115,7 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	_last = agent
 	if not _desk:
 		return
-	_vapour.visible = steam
-	_vapour.emitting = steam and not reduced
+	_vapour.visible = not reduced
 	# The brass arm rests horizontally about the authored pivot.
 	var flag := _desk.get_node("flag") as Node3D
 	var up := raised or finished
