@@ -44,10 +44,12 @@ func _run() -> void:
 	eye.look_at(target.bounds.get_center())
 	controls.advance(0.016) # Acquire the target before counting dwell.
 	var action := controls.feedback.find_child("Action", true, false) as Label
-	controls.advance(0.2)
-	assert(action.is_visible_in_tree() == (mode == "muted-helper"))
-	controls.advance(0.2)
-	assert(action.is_visible_in_tree(), "lead and helper prompts are visible after 0.40s")
+	controls.advance(0.15)
+	assert(action.is_visible_in_tree() == (mode == "muted-helper"), "only helpers prompt at 0.15 s")
+	controls.advance(0.39)
+	assert(action.is_visible_in_tree() == (mode == "muted-helper"), "leads still wait at 0.54 s")
+	controls.advance(0.01)
+	assert(action.is_visible_in_tree(), "lead and helper prompts are visible at 0.55 s")
 	var hint := controls.feedback.find_child("Secondary", true, false) as Label
 	var vanilla := mode == "vanilla"
 	assert(session.mirror.agents[key].agentKind == OS.get_environment("GAZE_AGENT"))

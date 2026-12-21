@@ -181,7 +181,7 @@ func _run() -> void:
 	assert(controls._action_target().key == "b")
 	_cursor(true)
 	eye.look_at(beryl_desk.to_global(Vector3.UP))
-	controls.advance(0.24)
+	controls.advance(0.39) # 0.54 s across the mascot and monitor.
 	assert(controls._action_target().key == "b")
 	_cursor(true)
 	controls.advance(0.01)
@@ -229,7 +229,7 @@ func _run() -> void:
 			assert(controls.walk.moving and not controls._fade.visible, "gazed Enter walks")
 		_cursor(true) # Roaming activation never flashes the lead prompt during fade or walk.
 		# Check mid-fade for E, and past the dwell threshold on the longer Enter walk.
-		controls.advance(0.1 if code == KEY_E else 0.25)
+		controls.advance(0.1 if code == KEY_E else 0.40)
 		_cursor(true)
 		_finish()
 		assert(controls._gaze_target == null and controls._gaze_dwell == 0.0, "sitting restarts the dwell")
@@ -259,7 +259,7 @@ func _run() -> void:
 		_press(KEY_E, JOY_BUTTON_A)
 		assert(peer.frames[-1].type == "terminal.end" and controls.walk.seated)
 		_stand()
-		for tick in 66: # Allow the stand animation and a fresh lead dwell to finish.
+		for tick in 75: # Allow the stand animation and a fresh lead dwell to finish.
 			controls.advance(1.0 / 60)
 		assert(controls._action_target().key == "b")
 		_cursor(true, "E · Beryl")
