@@ -96,6 +96,34 @@ func test_working_helpers_read_their_laptops_in_reduced_motion() -> void:
 	team.free()
 
 
+func test_speaking_helpers_retain_vowels_across_refresh_and_restore_the_latest_pose() -> void:
+	for species: StringName in [&"sheep", &"bot", &"pi", &"crab", &"penguin", &"arch", &"herald"]:
+		var helper := Team.Miniature.new(species, "one")
+		var mouth := helper.get_node("Head/Mouth") as MeshInstance3D
+		helper.pose({"attention":"working"}, false, false, true)
+		var work := mouth.transform
+		var mesh := mouth.mesh
+		helper.set_speaking(.7, -.7)
+		var rounded := mouth.scale
+		var angle := mouth.rotation.x
+		helper.set_speaking(.7, .7)
+		check(mouth.scale.x > rounded.x, "%s spreads" % species)
+		if species == &"penguin":
+			check(angle > mouth.rotation.x and mouth.rotation.x > 0, "articulated beak")
+		else:
+			check(mouth.scale.y < rounded.y and mouth.mesh != mesh, "%s opens" % species)
+		var speaking := mouth.transform
+		helper.pose({"attention":"working"}, true, false, false)
+		check(mouth.transform.is_equal_approx(speaking), "a desk refresh does not close the mouth")
+		helper.set_speaking(0)
+		check(mouth.mesh == mesh and mouth.transform.is_equal_approx(work), "%s returns to work" % species)
+		helper.set_speaking(.5)
+		helper.pose({"attention":"idle"}, false, false, false)
+		helper.set_speaking(0)
+		check(mouth.scale.is_equal_approx(Vector3.ONE) and is_zero_approx(mouth.rotation.x), "now idle")
+		helper.free()
+
+
 func test_preconfigured_desk_stays_still_on_arrival() -> void:
 	var desk := DESK.instantiate() as Node3D
 	var team := Team.new()

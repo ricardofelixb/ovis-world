@@ -121,6 +121,37 @@ func test_mouth_projects_along_actor_front_without_inheriting_scale() -> void:
 	eye.free()
 
 
+func test_roaming_source_handoff_and_loss_release_the_previous_face() -> void:
+	var eye := Camera3D.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(eye)
+	var speaker := Speaker.new()
+	eye.add_child(speaker)
+	speaker.mount()
+	var actor := Speaker.Cast.new()
+	eye.add_child(actor)
+	var helper := preload("res://core/presentation/desk_miniature.gd").new(&"penguin", "h")
+	eye.add_child(helper)
+	helper.pose({}, false, false, false)
+	var beak := helper.get_node("Head/Mouth") as Node3D
+	speaker.roaming_source = weakref(actor)
+	speaker.sentence({"sentence_id":1, "text":"Test.", "final":false})
+	var pcm := PackedByteArray()
+	pcm.resize(200 * MS)
+	for i in 4800:
+		pcm.encode_s16(2 * i, roundi(6000 * sin(TAU * 300 * i / 24000)))
+	speaker.chunk(_packet(1, 0, pcm))
+	speaker._process(.03)
+	check(actor.is_speaking(), "first source opens")
+	speaker.roaming_source = weakref(helper)
+	speaker._process(.03)
+	check(not actor.is_speaking() and beak.rotation.x > 0, "only the new source speaks")
+	eye.remove_child(helper)
+	speaker._process(.03)
+	check(is_zero_approx(beak.rotation.x) and speaker.queue.is_empty(), "detached source rests on loss")
+	helper.free()
+	eye.free()
+
+
 func test_cast_turn_brings_a_side_listener_inside_the_cone() -> void:
 	var actor := Speaker.Cast.new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(actor)
