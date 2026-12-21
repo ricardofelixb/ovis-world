@@ -51,6 +51,7 @@ var _gaze_target: Target
 var _gaze_dwell := 0.0
 var _jump_key := ""
 var _jump_stamp: Array = []
+var _jump_same_floor_only := false
 var _last_hop_key := ""
 var _hop_floor := 0
 var _playing := false
@@ -534,6 +535,7 @@ func _cancel() -> void:
 	_fade.hide()
 	_jump_key = ""
 	_jump_stamp = []
+	_jump_same_floor_only = false
 	_playing = true
 	_aim = null
 	_tab_prompt = false
@@ -600,16 +602,15 @@ func _link_ready() -> bool:
 		and not _session.mirror.needs_snapshot and not _binder.stale
 
 
-func _live_leads() -> Array[String]:
-	var leads: Array[String] = []
-	for floor_number in range(1, _binder.seating.floor_count + 1):
-		for desk_number in range(1, _binder.seating.DESKS + 1):
-			var key := _binder.seating.occupant(floor_number, desk_number)
-			if key.is_empty():
-				continue
-			var row: Dictionary = _session.mirror.agents.get(key, {})
-			if LeadUpdates.lead(row):
-				leads.append(key)
+func _live_leads() -> Array[Target]:
+	var leads: Array[Target] = []
+	# _refresh builds these targets from the current floor's stations in Tab order.
+	for target in pointer.targets:
+		if not target.tabbable:
+			continue
+		var row: Dictionary = _session.mirror.agents.get(target.key, {})
+		if LeadUpdates.lead(row):
+			leads.append(target)
 	return leads
 
 
@@ -621,38 +622,21 @@ func _hop_lead(step: int) -> void:
 		if _session.link.host_state == "connected":
 			feedback.caption("No live agents")
 		return
-	var anchor := ""
 	var gazed := _hit(Pointer.GamepadPointer.ray(walk.eye))
-	if gazed and not gazed.key.is_empty():
-		anchor = _binder.seating.lead_for(gazed.key)
-	if anchor.is_empty() or not leads.has(anchor):
-		anchor = _last_hop_key if leads.has(_last_hop_key) \
-			and _binder.seating.location(_last_hop_key).x == _binder.current_floor else ""
-	var next_key := ""
-	if not anchor.is_empty():
-		var idx := leads.find(anchor)
-		next_key = leads[posmod(idx + step, leads.size())]
-		if next_key == anchor:
-			var target: Target = _people.get(next_key)
-			if target and walk.body.global_position.distance_to(target.approach) < 0.25:
-				return
+	var anchor := leads.find(gazed)
+	if anchor == -1:
+		anchor = leads.find(_people.get(_last_hop_key))
+	var next: Target
+	if anchor != -1:
+		next = leads[posmod(anchor + step, leads.size())]
 	else:
-		if step > 0:
-			next_key = leads[0]
-			for key: String in leads:
-				if _binder.seating.location(key).x >= _binder.current_floor:
-					next_key = key
-					break
-		else:
-			next_key = leads[-1]
-			for i in range(leads.size() - 1, -1, -1):
-				if _binder.seating.location(leads[i]).x <= _binder.current_floor:
-					next_key = leads[i]
-					break
-	_jump_to(next_key)
+		next = pointer._cycle_start(walk.eye, leads) if step > 0 else leads[-1]
+	if leads.size() == 1 and walk.body.global_position.distance_to(next.approach) < 0.25:
+		return
+	_jump_to(next.key, null, true)
 
 
-func _jump_to(key: String, tab_target: Target = null) -> void:
+func _jump_to(key: String, tab_target: Target = null, same_floor_only := false) -> void:
 	if key.is_empty() or not lift.done or _ride.visible or _fade.visible or _card.visible or hire.visible or dismiss.visible or picker.visible:
 		return
 	if not _link_ready():
@@ -673,6 +657,7 @@ func _jump_to(key: String, tab_target: Target = null) -> void:
 	_tab_prompt = tab_target != null
 	_jump_key = key
 	_jump_stamp = stamp
+	_jump_same_floor_only = same_floor_only
 	_fade.start(_session.reduced_motion)
 
 
@@ -693,17 +678,20 @@ func _visit() -> void:
 	if not _jump_key.is_empty():
 		var key := _jump_key
 		var stamp := _jump_stamp
+		var same_floor_only := _jump_same_floor_only
 		_jump_key = ""
 		_jump_stamp = []
 		_aim = null
 		_tab_prompt = false
+		_jump_same_floor_only = false
 		var link := _session.link
+		var place := _binder.seating.location(key)
 		if link.state != SessionState.Link.State.READY or link.host_state not in ["", "connected"] \
-			or _session.mirror.needs_snapshot or _binder.stale or _jump_agent_stamp(key) != stamp:
+			or _session.mirror.needs_snapshot or _binder.stale or _jump_agent_stamp(key) != stamp \
+			or (same_floor_only and place.x != _binder.current_floor):
 			_cancel()
 			pointer.select(null)
 			return
-		var place := _binder.seating.location(key)
 		if place.x != _binder.current_floor:
 			_binder.travel(place.x)
 			if _binder.current_floor != place.x:
