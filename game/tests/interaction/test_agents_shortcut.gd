@@ -1,10 +1,4 @@
-extends "res://tests/case.gd"
-
-const Desktop = preload("res://core/interaction/desktop.gd")
-const Loader = preload("res://core/world_loader.gd")
-const Card = preload("res://core/settings/graphics_card.gd")
-const SessionState = preload("res://core/session.gd")
-const Peer = preload("res://tests/interaction/speech-interrupt.gd").Peer
+extends "res://tests/interaction/desktop_case.gd"
 
 
 func _chord(echo := false) -> InputEventKey:
@@ -57,7 +51,7 @@ func test_ctrl_shift_a_opens_searches_and_jumps_across_floors() -> void:
 	card.hide()
 	root.add_child(card)
 	loader.switch_to(&"meridian")
-	var controls := Desktop.new()
+	controls = Desktop.new()
 	loader.world.add_child(controls)
 	controls.setup(loader.world, loader.user, card, loader.binder)
 	controls.set_physics_process(false)
@@ -139,15 +133,24 @@ func test_ctrl_shift_a_opens_searches_and_jumps_across_floors() -> void:
 	check(_has_terminal_key(peer.frames), "the terminal takes keys again once the palette closes")
 	peer.frames.clear()
 
+	var map := _navigation_map()
+	root.push_input(_chord())
+	_type(root, "atlas")
+	root.push_input(_key(KEY_ENTER))
+	check(not palette.visible and controls.walk.seated and session.focused_agent_key == "a" and peer.frames.is_empty(),
+		"choosing the current agent keeps the seat and grant")
+
 	# Enter jumps to an agent on another machine's floor.
 	root.push_input(_chord())
 	_type(root, "beryl")
 	root.push_input(_key(KEY_ENTER))
-	check(not palette.visible and loader.binder.current_floor == 2 and not controls.walk.seated,
-		"Enter closes the palette and jumps to the West floor")
+	check(not palette.visible and loader.binder.current_floor == 2 and session.focused_agent_key.is_empty(),
+		"Enter closes the palette and jumps to the West floor without focusing a terminal")
+	_check_jump("b")
 	check(not _has_terminal_key(peer.frames), "choosing never leaks Enter to the terminal")
 
 	controls.free()
+	NavigationServer3D.free_rid(map)
 	card.free()
 	loader.free()
 	session.reduced_motion = saved_reduced

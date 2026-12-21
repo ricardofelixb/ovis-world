@@ -65,18 +65,23 @@ func go(point: Vector3) -> bool:
 	return true
 
 
-# Use the same reachable endpoint as a walk, without advancing the stride.
-func visit(point: Vector3, facing: Vector3) -> bool:
+# Stop at the reachable endpoint without activating the target.
+func approach(point: Vector3, facing: Vector3) -> bool:
 	if not go(point):
 		return false
 	body.global_position = _route[-1]
 	stop()
-	# Tab can interrupt the return from a previous seat. Save a standing
-	# view of this target, not that intermediate camera, for the next exit.
+	# Discard any return animation from the previous seat.
 	_time = SIT_SECONDS
 	eye.position = STAND
 	eye.look_at(facing)
 	eye.fov = fov
+	return true
+
+
+func visit(point: Vector3, facing: Vector3) -> bool:
+	if not approach(point, facing):
+		return false
 	arrived.emit()
 	if seated:
 		_frame(SIT_SECONDS)

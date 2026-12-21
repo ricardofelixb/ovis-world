@@ -1,16 +1,9 @@
-extends "res://tests/case.gd"
-
-const Desktop = preload("res://core/interaction/desktop.gd")
-const Loader = preload("res://core/world_loader.gd")
-const Card = preload("res://core/settings/graphics_card.gd")
-const SessionState = preload("res://core/session.gd")
-const Peer = preload("res://tests/interaction/speech-interrupt.gd").Peer
+extends "res://tests/interaction/desktop_case.gd"
 
 var root: Window
 var session: SessionState
 var loader: Loader
 var card: Card
-var controls: Desktop
 var saved_link: Variant
 var saved_mirror: Variant
 var saved_reduced := false
@@ -387,17 +380,6 @@ func test_focus_builds_at_high_refresh_and_holds_through_standing_up() -> void:
 	_unmount()
 
 
-func _navigation_map() -> RID:
-	var walk := controls.walk
-	# As in test_layout, flush only an isolated map for the synchronous runner.
-	var map := NavigationServer3D.map_create()
-	NavigationServer3D.map_set_use_async_iterations(map, false)
-	NavigationServer3D.region_set_use_async_iterations(walk.get_rid(), false)
-	walk.set_navigation_map(map)
-	NavigationServer3D.map_force_update(map)
-	return map
-
-
 func test_translucent_menus_ease_out_and_resume_only_an_unchanged_view() -> void:
 	var eye := _focus_office(13)
 	var desk := loader.binder.stations[0].desk
@@ -481,10 +463,14 @@ func test_quick_travel_changes_lenses_only_under_cover() -> void:
 	controls.advance(0.1)
 	check(eye.attributes and binder.current_floor == 1, "jump holds the outgoing seat")
 	controls.advance(0.1)
-	lens = eye.attributes as CameraAttributesPractical
-	check(binder.current_floor == 2 and session.desk_agent_key == other and lens and
-		is_equal_approx(lens.dof_blur_amount, 0.032), "jump prepares the validated seat on the new floor")
+	check(binder.current_floor == 2 and controls.walk.standing and session.desk_agent_key.is_empty()
+		and not eye.attributes and controls._fade.visible, "jump clears the reading lens under cover")
 	controls.advance(0.30)
+	_check_jump(other)
+	check(not eye.attributes, "reveal waits for roaming dwell")
+	controls.advance(1.0)
+	lens = eye.attributes as CameraAttributesPractical
+	check(lens and lens.dof_blur_amount > 0.064, "standing gaze acquires close focus after reveal")
 	controls._fade_to(controls._rows)
 	controls.advance(0.20)
 	check(not eye.attributes and not controls.walk.seated, "no desk lens on arrival at the board")

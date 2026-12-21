@@ -1,11 +1,6 @@
-extends "res://tests/case.gd"
+extends "res://tests/interaction/desktop_case.gd"
 
-const Desktop = preload("res://core/interaction/desktop.gd")
-const Loader = preload("res://core/world_loader.gd")
-const Card = preload("res://core/settings/graphics_card.gd")
-const SessionState = preload("res://core/session.gd")
 const Overview = preload("res://core/interaction/office_overview.gd")
-const Peer = preload("res://tests/interaction/speech-interrupt.gd").Peer
 const Atmosphere = preload("res://worlds/meridian/atmosphere.gd")
 const LEAKS := ["terminal.key", "terminal.wheel", "terminal.scroll"]
 
@@ -14,7 +9,6 @@ var session: SessionState
 var peer: Peer
 var loader: Loader
 var card: Card
-var controls: Desktop
 var _saved: Array = []
 
 
@@ -634,7 +628,8 @@ func test_clicking_a_desk_closes_overview_and_jumps_there() -> void:
 	root.push_input(_chord())
 	root.push_input(_key(KEY_2))
 	var number := binder.seating.location("b").y
-	session.reduced_motion = false # Keep the jump in flight; nav maps never sync in unit tests.
+	var map := _navigation_map()
+	session.reduced_motion = false
 	root.push_input(_click(_desk_point(number)))
 	var top := controls.overview.camera.global_position.y
 	controls.advance(0.09)
@@ -644,7 +639,11 @@ func test_clicking_a_desk_closes_overview_and_jumps_there() -> void:
 	controls.advance(0.1)
 	check(not controls.overview.visible and controls.walk.eye.current, "handoff under travel fade")
 	check(_ceiling("Coffers").visible, "ceiling back after jumping")
+	controls.advance(0.3)
+	_check_jump("b")
+	check(peer.frames.is_empty(), "overview jump never requests terminal control")
 	_teardown()
+	NavigationServer3D.free_rid(map)
 
 
 func test_vacant_desk_dive_and_picker_exclusion() -> void:
@@ -668,7 +667,13 @@ func test_vacant_desk_dive_and_picker_exclusion() -> void:
 	controls.advance(0.5)
 	check(not controls.overview.visible and controls.walk.eye.current and not controls._goal and not controls.hire.visible,
 		"shortcut cancels a dive before travel commits")
+	var map := _navigation_map()
+	session.reduced_motion = true
+	root.push_input(_chord())
+	root.push_input(_click(_desk_point(number)))
+	check(controls.hire.visible and not controls.overview.visible, "a completed vacancy dive opens the hire card")
 	_teardown()
+	NavigationServer3D.free_rid(map)
 
 
 func test_overview_on_testbench_frames_and_restores() -> void:
