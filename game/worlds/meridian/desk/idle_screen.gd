@@ -13,19 +13,20 @@ const MUTED := Color("7d91a0")
 const AMBER := Color("ffad51")
 const GOLD := Color("ffcb75")
 const MINT := Color("98e5ce")
-const MAX_TEXT_CHARS := 160
-## Scaled for walking-distance legibility on the 1920x1080 desk canvas.
-const MAIN_SIZE := 108
-const ALERT_SIZE := 80
-const COMMAND_SIZE := 86
-const MARGIN := 96.0
+const MAX_TEXT_CHARS := 320
+const MAX_SNIPPET_CHARS := 160
+## Seven lines and both bands leave 74 units above and below on the 1920x1080 canvas.
+const MAIN_SIZE := 84
+const ALERT_SIZE := 64
+const COMMAND_SIZE := 68
+const MARGIN := 72.0
 const TEXT_WIDTH := 1920.0 - 2 * MARGIN
-const LINE_STEP := 130.0
-const BAND := 124.0
-const ALERT_BASELINE := 86.0
-const MAIN_BASELINE := 112.0
-const COMMAND_BASELINE := 96.0
-const MAX_LINES := 5
+const LINE_STEP := 104.0
+const BAND := 102.0
+const ALERT_BASELINE := 68.0
+const MAIN_BASELINE := 76.0
+const COMMAND_BASELINE := 78.0
+const MAX_LINES := 7
 
 static var _ansi := RegEx.create_from_string(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 static var _ws := RegEx.create_from_string(r"[\s\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+")
@@ -108,18 +109,17 @@ func _apply(notice: String) -> void:
 	text = next
 	command = _action
 	_muted = muted
-	var room := 1080.0 - 2 * 64.0 - (BAND if alert else 0.0) - (BAND if command else 0.0)
-	lines = _wrap_lines(text_font(), text, TEXT_WIDTH, MAIN_SIZE, clampi(floori(room / LINE_STEP), 1, MAX_LINES))
+	lines = _wrap_lines(text_font(), text, TEXT_WIDTH, MAIN_SIZE, MAX_LINES)
 	_repaint()
 
 
-static func _clean_text(value: Variant) -> String:
+static func _clean_text(value: Variant, max_chars := MAX_TEXT_CHARS) -> String:
 	if not value is String:
 		return ""
 	var result := _ansi.sub(str(value), "", true)
 	result = _ws.sub(result, " ", true).strip_edges()
-	if result.length() > MAX_TEXT_CHARS:
-		result = result.left(MAX_TEXT_CHARS).strip_edges()
+	if result.length() > max_chars:
+		result = result.left(max_chars).strip_edges()
 	return result
 
 
@@ -127,7 +127,7 @@ static func _current_step(value: Variant) -> String:
 	if not value is Dictionary:
 		return ""
 	var plan: Dictionary = value
-	return _clean_text(plan.get("current", ""))
+	return _clean_text(plan.get("current", ""), MAX_SNIPPET_CHARS)
 
 
 static func _mono_font() -> Font:
