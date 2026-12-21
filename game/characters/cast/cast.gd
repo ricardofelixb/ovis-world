@@ -93,6 +93,15 @@ static func pose_jaw(jaw: Node3D, species: StringName, opening: float, width: fl
 		var height := .08 + opening * (1.02 - .28 * width)
 		jaw.scale = Vector3(1.1 - .12 * opening + .4 * width, height, 1)
 
+# Taper the smile into the opening. Some expressions already hold the jaw open.
+static func blend_smile(jaw: Node3D, smile: Node3D, opening: float, rest_jaw := Vector3.ZERO) -> void:
+	var blend := smoothstep(0, .25, opening)
+	smile.scale.x = 1 - .95 * blend
+	smile.visible = blend < 1 and rest_jaw == Vector3.ZERO
+	jaw.visible = opening > 0 or rest_jaw != Vector3.ZERO
+	if rest_jaw != Vector3.ZERO:
+		jaw.scale = rest_jaw.lerp(jaw.scale, blend)
+
 func _articulate() -> void:
 	# Leave enough pitch for the reading scan to stay on the monitor.
 	var limit := .012 if _mood == &"stab" else .028
@@ -101,14 +110,8 @@ func _articulate() -> void:
 	var jaw: MeshInstance3D = _parts.Jaw
 	pose_jaw(jaw, _species, _voice, _width)
 	if _species != &"penguin":
-		var smile: MeshInstance3D = _parts.Smile
-		# Taper the smile into the opening instead of swapping two full meshes.
-		var blend := smoothstep(0, .25, _voice)
-		smile.scale.x = 1 - .95 * blend
-		smile.visible = blend < 1 and _mood != &"angry"
-		jaw.visible = _voice > 0 or _mood == &"angry"
-		if _mood == &"angry":
-			jaw.scale = Vector3(.7, .4, 1).lerp(jaw.scale, blend)
+		var rest := Vector3(.7, .4, 1) if _mood == &"angry" else Vector3.ZERO
+		blend_smile(jaw, _parts.Smile, _voice, rest)
 
 func is_speaking() -> bool:
 	return _voice > 0.035
