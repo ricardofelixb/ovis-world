@@ -625,6 +625,11 @@ func test_prompt_and_age_lifecycle_across_refreshes_and_floors() -> void:
 	_reply(peer, _reads(peer)[0], "", "Edit file", "b", false, "Refine build")
 	check(screen.prompt == "Refine build" and screen.text == "Plan step 0" and screen.command == "Edit file",
 		"prompt updates when no reply is retained yet")
+	_activity(peer, str(lead.key))
+	binder._poll_previews(32_000)
+	_reply(peer, _reads(peer)[0], "", "Read file", "b", false, "")
+	check(screen.prompt == "" and screen.text == "Plan step 0" and screen.command == "Read file",
+		"filtered or empty prompt clears previous prompt when no reply is retained")
 	# Periodic age refresh updates live station ages deterministically.
 	binder._update_screen_ages(base + 180_000)
 	check(screen.age == "3m ago", "age refresh updates station screen")
