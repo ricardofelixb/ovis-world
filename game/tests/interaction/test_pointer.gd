@@ -263,7 +263,8 @@ func test_meridian_desk_bounds_wrap_agent_monitor_and_helpers_across_rotations()
 			"yaw %s monitor hits occupied desk" % yaw)
 		check(pointer.hit(near_eye, near_eye.direction_to(desk.to_global(Vector3(0.56, 1.15, -0.63)))) == occupied,
 			"yaw %s mascot hits occupied desk" % yaw)
-		for edge: Vector3 in [Vector3(-0.52, 1.54, 0), Vector3(0.86, 0.76, 0.25), Vector3(0.94, 1.2, -0.10)]:
+		for edge: Vector3 in [Vector3(-0.52, 1.54, 0), Vector3(0.86, 0.76, 0.25), Vector3(0.94, 1.2, -0.10),
+				Vector3(1.06, 1.2, 0.35), Vector3(0, 1.66, 0)]:
 			check(pointer.hit(near_eye, near_eye.direction_to(desk.to_global(edge))) == occupied,
 				"yaw %s gaze near monitor, tabletop or mascot edge %s hits" % [yaw, edge])
 		check(pointer.hit(near_eye, near_eye.direction_to(desk.to_global(Vector3(0.0, 0.45, 0.65)))) == null,
@@ -272,7 +273,12 @@ func test_meridian_desk_bounds_wrap_agent_monitor_and_helpers_across_rotations()
 			"yaw %s under-desk space misses occupied desk" % yaw)
 		check(pointer.hit(near_eye, near_eye.direction_to(desk.to_global(Vector3(-0.75, 1.15, 0.0)))) == null,
 			"yaw %s empty left air misses occupied desk" % yaw)
+		var approach := desk.to_global(Vector3(0, 1.65, 1.5))
+		check(pointer.hit(approach, approach.direction_to(desk.to_global(Vector3(-0.75, 1.0, 0)))) == null,
+			"yaw %s left blotter stays clear at the approach point" % yaw)
 		var side_eye := desk.to_global(Vector3(2.2, 1.65, -0.63))
+		check(pointer.hit(side_eye, side_eye.direction_to(desk.to_global(Vector3(1.05, 1.15, -1.0)))) == occupied,
+			"yaw %s rear corner hits from the side" % yaw)
 		check(pointer.hit(side_eye, side_eye.direction_to(desk.to_global(Vector3(0.56, 1.15, -0.89)))) == occupied,
 			"yaw %s back of mascot hits from the side" % yaw)
 		check(pointer.hit(side_eye, side_eye.direction_to(desk.to_global(Vector3(0.56, 1.15, -0.63)))) == occupied,
