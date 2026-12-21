@@ -1,6 +1,6 @@
 shader_type spatial;
 render_mode unshaded, blend_add, depth_draw_never;
-uniform vec3 tint : source_color = vec3(1.0, 0.42, 0.12);
+uniform vec3 tint = vec3(1.0, 0.42, 0.12);
 uniform float strength = 0.15;
 
 void fragment() {
