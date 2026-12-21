@@ -32,9 +32,12 @@ function proseParagraph(block: string): string | null {
   for (const line of block.split(/\r?\n/)) {
     if (indentedCode.test(line)) continue;
     const body = line.replace(/^(?: {0,3}> ?)+/u, "");
-    if (indentedCode.test(body) || standaloneLink.test(body.trim())) continue;
     const stripped = body.replace(blockMark, "");
-    if (indentedCode.test(stripped)) continue;
+    if (indentedCode.test(body) || indentedCode.test(stripped)) {
+      if (!lines.length) return null;
+      continue;
+    }
+    if (standaloneLink.test(body.trim())) continue;
     lines.push(stripped.replace(inlineLink, (link, label: string, target: string) => linkTarget.test(target) ? label : link));
   }
   const plain = lines.join(" ").replace(/[\p{Cc}\p{Cf}]/gu, " ");
@@ -50,16 +53,10 @@ function prose(value: unknown) {
   const paragraphs = body.split(/\r?\n[ \t]*\r?\n/);
   const parts: string[] = [];
   let length = 0;
-  for (let i = 0; i < paragraphs.length; i++) {
-    const clean = proseParagraph(paragraphs[i]!.trimEnd());
-    if (clean === null) {
-      if (i === 0) return "";
-      break;
-    }
-    if (!clean) {
-      if (i === 0) return "";
-      continue;
-    }
+  for (const paragraph of paragraphs) {
+    const clean = proseParagraph(paragraph.trimEnd());
+    if (clean === null) break;
+    if (!clean) continue;
     parts.push(clean);
     length += clean.length + (parts.length > 1 ? 1 : 0);
     if (length > MAX_PREVIEW_CHARS) break;
