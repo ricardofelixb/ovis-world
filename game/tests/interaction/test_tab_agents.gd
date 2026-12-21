@@ -123,6 +123,42 @@ func _focus_office(count := 1) -> Camera3D:
 	return controls.walk.eye
 
 
+func test_tab_samples_live_gaze_only_at_the_start_of_a_forward_cycle() -> void:
+	_mount({"a": {"key": "a", "label": "Atlas", "machineId": "m1"},
+		"b": {"key": "b", "label": "Beryl", "machineId": "m1"},
+		"c": {"key": "c", "label": "Cleo", "machineId": "m1"}})
+	session.reduced_motion = false
+	var eye := controls.walk.eye
+	var desk := loader.binder.desk_for_agent("b")
+	loader.user.global_position = desk.to_global(Vector3(0, 0, 2.5))
+	eye.look_at(desk.to_global(Vector3.UP))
+	var pointer := controls.pointer
+	root.push_input(_tab())
+	check(pointer.current.key == "b", "Tab uses the live camera before a frame or dwell")
+	root.push_input(_tab())
+	check(pointer.current.key == "c", "a second Tab advances before the camera turns")
+	controls.advance(0.005)
+	root.push_input(_tab())
+	check(pointer.current.key == "a", "Tab wraps during the automatic turn")
+	root.push_input(_tab(true))
+	check(pointer.current.key == "c", "Shift+Tab wraps backward")
+
+	var motion := InputEventMouseMotion.new()
+	motion.screen_relative = Vector2.ONE
+	root.push_input(motion)
+	root.push_input(_tab())
+	check(pointer.current.key == "b", "mouse look restarts from gaze")
+	Input.action_press("look_right")
+	controls.advance(0.016)
+	Input.action_release("look_right")
+	root.push_input(_tab())
+	check(pointer.current.key == "b", "stick look restarts from gaze")
+	root.push_input(motion)
+	root.push_input(_tab(true))
+	check(pointer.current.key == "c", "fresh Shift+Tab starts at the last lead")
+	_unmount()
+
+
 func test_tabletop_retains_only_visible_focus_without_expanding_the_pointer() -> void:
 	var eye := _focus_office(12)
 	var pointer := controls.pointer

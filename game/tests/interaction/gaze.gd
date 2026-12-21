@@ -81,7 +81,7 @@ func _run() -> void:
 	_cursor(true, "E · Browse agents")
 	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 	controls.advance(0.016)
-	assert(controls.pointer.current.key == "a", "gaze cannot take first Tab or interrupt its turn")
+	assert(controls.pointer.current.key == "a", "Tab skips the board and keeps Atlas selected during the turn")
 	_cursor(true, "E · Atlas") # Tab selection needs no dwell.
 	_motion(Vector2(-20, 0))
 	eye.rotation = Vector3.ZERO
