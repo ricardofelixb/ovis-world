@@ -150,6 +150,8 @@ func test_ctrl_tab_wraps_on_the_current_floor_and_leaves_seated_terminal_alone()
 		"agents":{"b":roster["b"]}})
 	loader.binder.travel(1)
 	controls._last_hop_key = ""
+	# The vacant desk just visited can now belong to b; start off its approach.
+	controls.walk.body.global_position = controls._people["b"].approach + Vector3.BACK * 0.5
 	root.push_input(_chord(KEY_TAB))
 	_check_jump("b")
 	session.reduced_motion = false

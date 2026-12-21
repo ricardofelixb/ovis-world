@@ -600,16 +600,15 @@ func _link_ready() -> bool:
 		and not _session.mirror.needs_snapshot and not _binder.stale
 
 
-func _live_leads() -> Array[String]:
-	var leads: Array[String] = []
-	for floor_number in range(1, _binder.seating.floor_count + 1):
-		for desk_number in range(1, _binder.seating.DESKS + 1):
-			var key := _binder.seating.occupant(floor_number, desk_number)
-			if key.is_empty():
-				continue
-			var row: Dictionary = _session.mirror.agents.get(key, {})
-			if LeadUpdates.lead(row):
-				leads.append(key)
+func _live_leads() -> Array[Target]:
+	var leads: Array[Target] = []
+	# _refresh builds these targets from the current floor's stations in Tab order.
+	for target in pointer.targets:
+		if not target.tabbable:
+			continue
+		var row: Dictionary = _session.mirror.agents.get(target.key, {})
+		if LeadUpdates.lead(row):
+			leads.append(target)
 	return leads
 
 
@@ -621,35 +620,18 @@ func _hop_lead(step: int) -> void:
 		if _session.link.host_state == "connected":
 			feedback.caption("No live agents")
 		return
-	var anchor := ""
 	var gazed := _hit(Pointer.GamepadPointer.ray(walk.eye))
-	if gazed and not gazed.key.is_empty():
-		anchor = _binder.seating.lead_for(gazed.key)
-	if anchor.is_empty() or not leads.has(anchor):
-		anchor = _last_hop_key if leads.has(_last_hop_key) \
-			and _binder.seating.location(_last_hop_key).x == _binder.current_floor else ""
-	var next_key := ""
-	if not anchor.is_empty():
-		var idx := leads.find(anchor)
-		next_key = leads[posmod(idx + step, leads.size())]
-		if next_key == anchor:
-			var target: Target = _people.get(next_key)
-			if target and walk.body.global_position.distance_to(target.approach) < 0.25:
-				return
+	var anchor := leads.find(gazed)
+	if anchor == -1:
+		anchor = leads.find(_people.get(_last_hop_key))
+	var next: Target
+	if anchor != -1:
+		next = leads[posmod(anchor + step, leads.size())]
 	else:
-		if step > 0:
-			next_key = leads[0]
-			for key: String in leads:
-				if _binder.seating.location(key).x >= _binder.current_floor:
-					next_key = key
-					break
-		else:
-			next_key = leads[-1]
-			for i in range(leads.size() - 1, -1, -1):
-				if _binder.seating.location(leads[i]).x <= _binder.current_floor:
-					next_key = leads[i]
-					break
-	_jump_to(next_key)
+		next = leads[0] if step > 0 else leads[-1]
+	if leads.size() == 1 and walk.body.global_position.distance_to(next.approach) < 0.25:
+		return
+	_jump_to(next.key)
 
 
 func _jump_to(key: String, tab_target: Target = null) -> void:
