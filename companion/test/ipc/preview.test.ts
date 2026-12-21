@@ -203,6 +203,11 @@ test.each([
     "First short paragraph.\n\nSecond paragraph explains why.\n\nThird paragraph asks a question?",
     "First short paragraph. Second paragraph explains why. Third paragraph asks a question?",
   ],
+  ["https://example.org\n\nThe fix is ready.", "The fix is ready."],
+  ["```ts\nconst value = 1\n```\n\nThe fix is ready.", ""],
+  ["    const value = 1\n\nThe fix is ready.", ""],
+  [">     const value = 1\n\nThe fix is ready.", ""],
+  ["Key sk-example\n\nThe fix is ready.", ""],
   [
     "Merged the screen update.\n\nhttps://example.org/private/pull/220\n\nNext update is running.",
     "Merged the screen update. Next update is running.",
