@@ -15,7 +15,7 @@ export function previewStamp(snapshot: SessionSnapshot, pane: SessionSnapshot["p
     pane.workspace_id, pane.tab_id, pane.pane_id, pane.terminal_id, pane.agent, pane.parent_pane_id, agentSessionKey(pane.agent_session)])).digest("hex");
 }
 
-const fenceLine = /^\s*(?:`{3,}[^`]*|~{3,}.*)$/u;
+const fenceLine = /^\s*(?:(`{3,})[^`]*|(~{3,}).*)$/u;
 const blockMark = /^\s*(?:#{1,6} |[-*+] |\d+[.)] |> )/u;
 const inlineLink = /!?\[([^\]\n]{0,200})\]\(([^()\s]{1,2000})(?:\s+"[^"\n]{0,200}")?\)/gu;
 const linkTarget = /[/.#:]/u;
@@ -34,13 +34,24 @@ function prose(value: unknown) {
   const opening = Bun.stripANSI(value).trim().split(/\r?\n[ \t]*\r?\n/, 1)[0]!;
   if (opening.length > 65536) return "";
   const lines: string[] = [];
-  let fenced = false;
+  let fenceChar = "", fenceLen = 0;
   for (const line of opening.split(/\r?\n/)) {
-    if (fenceLine.test(line)) {
-      fenced = !fenced;
+    if (fenceLen) {
+      const trimmed = line.trim();
+      if (trimmed.length >= fenceLen && trimmed === fenceChar.repeat(trimmed.length)) {
+        fenceChar = "";
+        fenceLen = 0;
+      }
       continue;
     }
-    if (fenced || standaloneLink.test(line.trim())) continue;
+    const open = fenceLine.exec(line);
+    if (open) {
+      const marker = (open[1] ?? open[2])!;
+      fenceChar = marker[0]!;
+      fenceLen = marker.length;
+      continue;
+    }
+    if (standaloneLink.test(line.trim())) continue;
     lines.push(line.replace(blockMark, "").replace(inlineLink, (link, label: string, target: string) => linkTarget.test(target) ? label : link));
   }
   const plain = lines.join(" ").replace(/[\p{Cc}\p{Cf}]/gu, " ");

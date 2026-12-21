@@ -229,6 +229,7 @@ test.each([
   "Saved the report to ~alex/payroll/Q4.csv.",
   "```\nM billing/payroll.csv\n?? notes.txt\n```",
   "```sh\nM billing/payroll.csv\n\nM other.csv\n```",
+  "````markdown\n```sh\nM billing/payroll.csv\n```\n````",
   "Check C:\\Users\\private\\secret.txt",
   "Check `C:\\Users\\alex\\secret.txt`.",
   "Check `C:/Users/alex/secret.txt`.",
