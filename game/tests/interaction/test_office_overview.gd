@@ -639,6 +639,24 @@ func test_camera_eases_into_overview_without_pitching_past_the_floor() -> void:
 	_teardown()
 
 
+func test_seated_flight_keeps_the_desk_in_view_as_the_shell_opens() -> void:
+	_office()
+	_sit("a")
+	session.reduced_motion = false
+	root.push_input(_chord())
+	var view := controls.overview
+	check(not view.desks.visible, "no desk overlays at eye height")
+	controls.advance(Overview.FLIGHT * 0.375)
+	var point := _desk_point(loader.binder.seating.location("a").y)
+	check(root.get_visible_rect().has_point(point), "camera clears the desk before looking over the back wall")
+	controls.advance(Overview.FLIGHT)
+	check(view.desks.visible, "overview labels are visible once overhead")
+	root.push_input(_key(KEY_ESCAPE))
+	controls.advance(Overview.FLIGHT * 0.8)
+	check(not view.desks.visible, "stop drawing projected outlines before descending to the seat")
+	_teardown()
+
+
 func test_flight_reverses_to_the_eye_and_keeps_input_until_landing() -> void:
 	_office()
 	_sit("a")
