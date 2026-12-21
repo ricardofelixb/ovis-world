@@ -197,9 +197,32 @@ func _roaming_mix(session: SessionState) -> void:
 		"paneId":"h", "target":null}, true)
 	session.mirror.changed.emit()
 	controls.gaze_voice.mic.stream = null
+	var lead_actor := controls.gaze_voice._source_for("a") as Sheep
+	var target_a := controls._people["a"]
+	loader.user.position = target_a.approach
+	eye.look_at(target_a.bounds.get_center())
+	peer.hold_receipt = true
+	_key(KEY_V)
+	var sample_in := PackedVector2Array()
+	sample_in.resize(4000)
+	controls.gaze_voice.mic.feed(sample_in, 16000)
+	_key(KEY_V)
+	assert(lead_actor.is_preparing(), "second V enters preparing while transcribing")
+	_key(KEY_ESCAPE)
+	assert(not lead_actor.is_preparing(), "Esc during transcription clears preparing")
+	_key(KEY_V)
+	var err_clip: int = peer.frames[-1].clip_id
+	controls.gaze_voice.mic.feed(sample_in, 16000)
+	_key(KEY_V)
+	assert(lead_actor.is_preparing(), "second V enters preparing before error receipt")
+	peer.received.emit({"type":"voice.end", "clip_id":err_clip, "error":"Couldn't transcribe that"})
+	assert(not lead_actor.is_preparing(), "voice.end error clears preparing")
+	peer.hold_receipt = false
 	session.comfort.change("master", 0)
 	_take("a", false)
 	assert(controls.gaze_voice.speaker.queue.is_empty())
+	assert(lead_actor.is_preparing(), "muted send keeps post-send preparing grace until working")
+	lead_actor.set_preparing(0.0)
 	session.comfort.change("master", 100)
 	_take("a")
 	var seat := controls._people.a.desk.get_node("seat_mascot") as Node3D
@@ -421,6 +444,7 @@ func _helper_mix(session: SessionState) -> void:
 	assert(not is_instance_valid(mini))
 	next_mini = loader.binder.stations[1].team.targets()["conv:m:h"]
 	assert(is_instance_valid(next_mini) and peer.frames[-1].type != "voice.cancel")
+	assert(next_mini.call(&"is_preparing"), "pre-receipt helper promotion keeps preparing active")
 	var pre_reply := {"type":"voice.reply.text", "agent_key":"h", "confirm_id":"talk-%d" % clip_id, "sentence_id":900, "text":"Too early.", "final":true}
 	peer.received.emit(pre_reply)
 	assert(controls.gaze_voice.speaker.queue.is_empty())

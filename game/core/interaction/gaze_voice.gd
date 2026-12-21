@@ -6,6 +6,8 @@ const SessionState = preload("res://core/session.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const UNAVAILABLE := "Agent changed or unavailable. Check the desk."
+const PREPARE_SUBMIT_SECONDS := 15.0
+const PREPARE_AFTER_SEND_SECONDS := 3.0
 var mic := preload("res://core/voice/mic.gd").new()
 var speaker := preload("res://core/voice/speaker.gd").new()
 var _status := Label.new()
@@ -212,6 +214,12 @@ func _acknowledge_actor() -> void:
 		actor.call(&"acknowledge_send")
 
 
+func _set_actor_preparing(seconds: float) -> void:
+	var actor: Node3D = _actor.get_ref() if _actor else null
+	if is_instance_valid(actor) and actor.has_method(&"set_preparing"):
+		actor.call(&"set_preparing", seconds)
+
+
 func _source_for(key: String) -> Node3D:
 	# Pin the actual actor, not a reusable desk or the current reticle.
 	var place := _binder.seating.location(key)
@@ -235,6 +243,7 @@ func _send() -> void:
 		_submitting = true
 		_set_actor_listening(false)
 		_acknowledge_actor()
+		_set_actor_preparing(PREPARE_SUBMIT_SECONDS)
 		_show("Transcribing for %s…   ·   Esc cancel" % _label)
 		_session.link.clip(_clip, wav)
 
@@ -287,14 +296,21 @@ func _validate() -> void:
 			if promoted:
 				var source := _source_for(_live_key)
 				if is_instance_valid(source):
+					var previous: Node3D = _actor.get_ref() if _actor else null
+					if previous != source:
+						_set_actor_preparing(0.0)
 					_actor = weakref(source)
+					if _submitting:
+						_set_actor_preparing(PREPARE_SUBMIT_SECONDS)
+					elif _sent and not _final and speaker.queue.is_empty() and not speaker.playing:
+						_set_actor_preparing(PREPARE_AFTER_SEND_SECONDS)
 					if not _voice.is_empty():
 						speaker.roaming_source = weakref(source)
 				elif not _voice.is_empty():
-					stop(UNAVAILABLE)
+					stop(UNAVAILABLE, true)
 					return
 	if row.get("previewStamp") != _stamp or not refusal.is_empty() or _binder.identity(_live_key) != _identity:
-		stop(refusal if not refusal.is_empty() else UNAVAILABLE)
+		stop(refusal if not refusal.is_empty() else UNAVAILABLE, true)
 
 
 func _receive(frame: Dictionary) -> void:
@@ -304,9 +320,11 @@ func _receive(frame: Dictionary) -> void:
 		_validate()
 	elif frame.type == "voice.end" and frame.clip_id == _clip:
 		if frame.error:
-			stop(str(frame.error))
+			stop(str(frame.error), true)
 		else:
+			_submitting = false
 			_sent = true
+			_set_actor_preparing(PREPARE_AFTER_SEND_SECONDS)
 			if _voice.is_empty() or not _can_speak():
 				stop("Sent to %s" % _label)
 			else:
@@ -334,7 +352,7 @@ func update(roaming: bool, caption_space: float) -> void:
 	if not roaming and (_clip or _status.visible):
 		stop()
 	elif _final and speaker.queue.is_empty():
-		stop()
+		stop("", true)
 
 
 func _show(text: String, seconds := 0.0) -> void:
@@ -346,8 +364,9 @@ func _show(text: String, seconds := 0.0) -> void:
 		_timeout.start(seconds)
 
 
-func stop(message := "") -> void:
+func stop(message := "", force_clear_preparing := false) -> void:
 	var cancel := _clip != 0
+	var clear_preparing := force_clear_preparing or not _sent
 	_clip = 0
 	_submitting = false
 	_sent = false
@@ -355,6 +374,8 @@ func stop(message := "") -> void:
 	_final = false
 	_voice = ""
 	_set_actor_listening(false)
+	if clear_preparing:
+		_set_actor_preparing(0.0)
 	_actor = null
 	mic.finish(true)
 	speaker.interrupt()
@@ -373,6 +394,8 @@ func stop(message := "") -> void:
 
 func _exit_tree() -> void:
 	_set_actor_listening(false)
+	if not _sent:
+		_set_actor_preparing(0.0)
 	_actor = null
 	if _clip and _session.link.state == SessionState.Link.State.READY:
 		_session.link.send({"v":1, "type":"voice.cancel"})

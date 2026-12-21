@@ -18,6 +18,7 @@ var previous: StringName
 var elapsed := 0.0
 var pose_time := 0.0
 var _nod_remaining := 0.0
+var _prepare_remaining := 0.0
 var near := false
 var rearm := 0.0
 var wave_at := -INF
@@ -89,10 +90,25 @@ func set_listening(on: bool) -> void:
 	if on:
 		_nod_remaining = 0.0
 		input.nodding = false
+		_prepare_remaining = 0.0
+		input.preparing = false
 
 
 func is_listening() -> bool:
 	return input.listening
+
+
+func set_preparing(seconds: float) -> void:
+	if session and session.reduced_motion:
+		_prepare_remaining = 0.0
+		input.preparing = false
+		return
+	_prepare_remaining = maxf(0.0, seconds)
+	input.preparing = _prepare_remaining > 0.0
+
+
+func is_preparing() -> bool:
+	return input.preparing
 
 
 func acknowledge_send() -> void:
@@ -107,6 +123,13 @@ func advance(delta: float) -> void:
 	if _nod_remaining > 0.0:
 		_nod_remaining = maxf(0.0, _nod_remaining - delta)
 		input.nodding = _nod_remaining > 0.0
+	if (session and session.reduced_motion) or input.listening or input.speaking_envelope > 0.0 \
+		or input.state in [&"working", &"blocked", &"offline", &"invalid"]:
+		_prepare_remaining = 0.0
+		input.preparing = false
+	elif _prepare_remaining > 0.0:
+		_prepare_remaining = maxf(0.0, _prepare_remaining - delta)
+		input.preparing = _prepare_remaining > 0.0
 	if input.state != previous:
 		elapsed = 0
 		wave_at = -INF
@@ -154,6 +177,8 @@ func _pose() -> StringName:
 			return &"listen"
 		if _nod_remaining > 0.0:
 			return &"nod"
+		if input.preparing and input.state in [&"idle", &"done-unseen"]:
+			return &"thinking"
 	match input.state:
 		&"working": return &"typing" if input.intensity > 0 else &"thinking"
 		&"blocked":

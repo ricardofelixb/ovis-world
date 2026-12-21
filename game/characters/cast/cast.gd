@@ -19,6 +19,7 @@ var _voice := 0.0
 var _width := 0.0
 var _listening := false
 var _nod := 0.0
+var _prepare := 0.0
 var _tilt := 0.0
 var _lean := 0.0
 var _work_blend := 0.0
@@ -60,6 +61,8 @@ func set_mood(value: StringName) -> void:
 		_elapsed = 0
 		_mood = value
 		_typing = 0
+	if _mood == &"stab" or _mood == &"angry":
+		_prepare = 0.0
 	if _mood == &"angry" or is_celebrating():
 		_clear_habit()
 	_refresh()
@@ -81,12 +84,27 @@ func set_listening(on: bool) -> void:
 	_listening = on
 	if on:
 		_nod = 0.0
+		_prepare = 0.0
 		_clear_habit()
 	_refresh()
 
 
 func is_listening() -> bool:
 	return _listening
+
+
+func set_preparing(seconds: float) -> void:
+	var next := 0.0 if (_reduced or _mood in [&"stab", &"angry"] or _listening or is_speaking()) else maxf(0.0, seconds)
+	if is_equal_approx(_prepare, next):
+		return
+	_prepare = next
+	if _prepare > 0.0:
+		_clear_habit()
+	_refresh()
+
+
+func is_preparing() -> bool:
+	return _prepare > 0.0
 
 
 func acknowledge_send() -> void:
@@ -111,6 +129,7 @@ func set_speaking(amount: float, width := 0.0) -> void:
 	_voice = clampf(amount, 0, 1)
 	_width = clampf(width, -1, 1) if _voice > 0 else 0.0
 	if is_speaking():
+		_prepare = 0.0
 		_clear_habit()
 	if _head:
 		_articulate()
@@ -150,7 +169,7 @@ func is_celebrating() -> bool:
 	return _mood == &"happy" and (_reduced or _elapsed < 1.35)
 
 func set_habit(habit: StringName, elapsed: float, duration: float, look_side := 1) -> void:
-	if _reduced or _voice > 0.035 or _mood == &"angry" or is_celebrating() or habit == &"":
+	if _reduced or _voice > 0.035 or _mood == &"angry" or is_celebrating() or _listening or _nod > 0.0 or _prepare > 0.0 or habit == &"":
 		_clear_habit()
 		return
 	if _habit != habit:
@@ -169,6 +188,7 @@ func set_reduced_motion(enabled: bool) -> void:
 	_reduced = enabled
 	if enabled:
 		_typing = 0
+		_prepare = 0.0
 		_clear_habit()
 	set_process(not enabled)
 	_refresh()
@@ -369,6 +389,8 @@ func _process(delta: float) -> void:
 	_elapsed += delta
 	if _nod > 0.0:
 		_nod = maxf(0.0, _nod - delta)
+	if _prepare > 0.0:
+		_prepare = maxf(0.0, _prepare - delta)
 	if not is_visible_in_tree():
 		return
 	_time += delta
@@ -382,7 +404,9 @@ func _pose(delta: float) -> void:
 	var working := _mood == &"stab" and not _listening
 	var asking := _mood == &"angry"
 	var nodding := _nod > 0.0 and not _reduced
-	var habit := &"" if _reduced or asking or is_celebrating() or _voice > 0.035 or _listening or nodding else _habit
+	var preparing := _prepare > 0.0 and not _reduced and not _listening and not asking and not working and _voice <= 0.035
+	var engaged := working or (preparing and not nodding)
+	var habit := &"" if _reduced or asking or is_celebrating() or _voice > 0.035 or _listening or nodding or preparing else _habit
 	var ht := _habit_time
 	var hdur := _habit_duration
 	var stretch := 0.0
@@ -409,14 +433,14 @@ func _pose(delta: float) -> void:
 				cigar_puff = smoothstep(1.4, 2.4, phase) * (1.0 - smoothstep(4.6, 5.8, phase))
 	_update_props(coffee_lift, cigar_show, cigar_puff)
 	var joy := 0.0
-	if _mood == &"happy":
+	if _mood == &"happy" and not _listening and not nodding and not preparing:
 		joy = 1.0 if _reduced else smoothstep(0,.19,_elapsed) * (1 - smoothstep(.8,1.34,_elapsed))
 	var pleased := maxf(joy, maxf(stretch * 0.85, coffee_lift * 0.75))
 	var bob := sin(t*2.3) * .004 + joy * (.018 + .012*sin(12*_elapsed)) + stretch * 0.024
 	var glance := _aim
 	if _listening or nodding:
 		glance = _aim
-	elif working and habit == &"":
+	elif engaged and habit == &"":
 		glance = _reading
 		if not _reduced:
 			glance.y += .048 * sin(2.7*t)
@@ -433,7 +457,7 @@ func _pose(delta: float) -> void:
 	elif not asking and not _reduced:
 		glance.y += .13 * smoothstep(.8,.99,sin(t*1.2))
 	# The eyes pick up the next line before the head follows.
-	var work_target := 1.0 if working and habit == &"" else 0.0
+	var work_target := 1.0 if engaged and habit == &"" else 0.0
 	var smooth := delta > 0.0 and not _reduced
 	_work_blend = lerpf(_work_blend, work_target, 1.0 - exp(-delta * 10.0)) if smooth else work_target
 	_look = _look.lerp(glance, 1.0 - exp(-delta * 8.0)) if smooth else glance
@@ -453,7 +477,7 @@ func _pose(delta: float) -> void:
 			var wing: MeshInstance3D = _parts["Wing"+str(side)]
 			wing.position = Vector3(side*.209,.086,0)
 			wing.rotation.z = side * (.018*sin(3*t) - (joy + stretch * 0.5)*.23*sin(16*t))
-		_arm(side, working, asking, joy, t, delta, stretch, coffee_grip, cigar_show, cigar_puff)
+		_arm(side, engaged, working, asking, joy, t, delta, stretch, coffee_grip, cigar_show, cigar_puff)
 
 func _update_props(coffee_lift: float, cigar_show: float, cigar_puff: float) -> void:
 	if is_instance_valid(_mug) and _mug.has_meta(&"coaster"):
@@ -477,7 +501,7 @@ func _update_props(coffee_lift: float, cigar_show: float, cigar_puff: float) -> 
 func _expression(glance: Vector2, joy: float, asking: bool, cigar_show := 0.0, delta := 0.0) -> void:
 	var blink := 0.0 if _reduced else 1.0 - smoothstep(0,.09,absf(_blink+.09))
 	var eyes: MeshInstance3D = _parts.Eyes
-	eyes.visible = _listening or joy < .55
+	eyes.visible = _listening or (_nod > 0.0 and not _reduced) or (_prepare > 0.0 and not _reduced) or joy < .55
 	_parts.Joy.visible = not eyes.visible
 	eyes.position = Vector3(glance.y*.026,-glance.x*.035,EYE_DEPTH[_species])
 	_parts.Joy.position = eyes.position
@@ -493,7 +517,7 @@ func _expression(glance: Vector2, joy: float, asking: bool, cigar_show := 0.0, d
 		smile.scale.y = lerpf(.9 + joy*.65, FOCUS_SMILE, _work_blend)
 	_articulate()
 
-func _arm(side: int, working: bool, asking: bool, joy: float, t: float, delta: float,
+func _arm(side: int, engaged: bool, working: bool, asking: bool, joy: float, t: float, delta: float,
 		stretch := 0.0, coffee_grip := 0.0, cigar_show := 0.0, cigar_puff := 0.0) -> void:
 	var suffix := str(side)
 	var hand: MeshInstance3D = _parts["Hand" + suffix]
@@ -501,8 +525,8 @@ func _arm(side: int, working: bool, asking: bool, joy: float, t: float, delta: f
 	var lift := joy
 	var angle := Vector3.ZERO
 	var habit_arm := false
-	if working and coffee_grip <= 0.0:
-		var tap := 0.0 if _reduced else .031*_work_blend*smoothstep(0,.2,_typing)*maxf(0,sin(19*t)*side)
+	if engaged and coffee_grip <= 0.0:
+		var tap := 0.0 if _reduced or not working else .031*_work_blend*smoothstep(0,.2,_typing)*maxf(0,sin(19*t)*side)
 		point = Vector3(.112*side,.165+tap,.30)
 	elif asking and side == 1:
 		lift = 1.0
@@ -536,7 +560,7 @@ func _arm(side: int, working: bool, asking: bool, joy: float, t: float, delta: f
 		point = point.lerp(Vector3((.266+.027*wave)*side,.436+.03*wave,.219),lift)
 		var pitch := .22 if _species == &"crab" else -.81
 		angle = Vector3(pitch*lift,0,side*lift*(.27+wave*.45))
-	var rate := lerpf(12.0, 30.0, _work_blend) if working and not habit_arm else 12.0
+	var rate := lerpf(12.0, 30.0, _work_blend) if engaged and not habit_arm else 12.0
 	var weight := 1.0 if delta == 0 else 1 - exp(-delta*rate)
 	# Leave settled joints alone at idle and between keyboard bursts.
 	if hand.position.is_equal_approx(point) and hand.rotation.is_equal_approx(angle):
