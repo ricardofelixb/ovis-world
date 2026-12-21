@@ -33,7 +33,7 @@ const secretLiteral = /\$|```|~~~|\d{6}|\b(?:sk-|sk_(?:live|test)_|rk_(?:live|te
 function prose(value: unknown) {
   if (typeof value !== "string") return "";
   const opening = Bun.stripANSI(value).replace(/^(?:[ \t]*\r?\n)+/, "").split(/\r?\n[ \t]*\r?\n/, 1)[0]!.trimEnd();
-  if (opening.length > 65536) return "";
+  if (opening.length > 65536 || /^(?: {4}|\t)/u.test(opening)) return "";
   const lines: string[] = [];
   let fenceChar = "", fenceLen = 0;
   for (const line of opening.split(/\r?\n/)) {
@@ -52,7 +52,7 @@ function prose(value: unknown) {
       fenceLen = marker.length;
       continue;
     }
-    if (standaloneLink.test(line.trim())) continue;
+    if (/^(?: {4}|\t)/u.test(line) || standaloneLink.test(line.trim())) continue;
     lines.push(line.replace(blockMark, "").replace(inlineLink, (link, label: string, target: string) => linkTarget.test(target) ? label : link));
   }
   const plain = lines.join(" ").replace(/[\p{Cc}\p{Cf}]/gu, " ");
@@ -108,7 +108,7 @@ const startsExchange = (turn: ConversationTurn) => turn.role === "user" && !turn
 
 function needsFlush(page: ConversationResponse) {
   if (page.activity === "thinking" || page.activity === "working") return true;
-  const last = page.turns.at(-1);
+  const last = page.turns.findLast(turn => turn.role !== "user" || startsExchange(turn));
   if (!last) return page.history_id === undefined || page.history_id.startsWith("unwritten:");
   if (startsExchange(last)) return true;
   if (last.role !== "assistant") return false;
@@ -567,21 +567,29 @@ async function readConversationCached(
   prompts: number,
   signal: AbortSignal,
   cached?: CachedConversation,
-): Promise<{ page: ConversationResponse; etag?: string; notModified: boolean }> {
+): Promise<{ page?: ConversationResponse; etag?: string; notModified: boolean; pendingRead: boolean }> {
   const url = conversationUrl(paneId, machineId, { prompts });
   let etag: string | undefined;
   let notModified = false;
-  const page = await readConversation<ConversationResponse>(async (path, init) => {
+  let pendingRead = false;
+  const page = await readConversation<ConversationResponse | undefined>(async (path, init) => {
     const response = await transport.fetch(path, init);
     etag = response.headers.get("etag") ?? undefined;
     if (response.status === 304 && cached) {
       notModified = true;
       return cached.page;
     }
+    if (response.status === 503) {
+      const body = await response.json().catch(() => undefined) as { code?: unknown; error?: { code?: unknown } } | undefined;
+      if ((body?.error?.code ?? body?.code) === "conversation_read_pending") {
+        pendingRead = true;
+        return undefined;
+      }
+    }
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return await response.json() as ConversationResponse;
   }, url, { signal, etag: cached?.etag });
-  return { page, etag: etag ?? cached?.etag, notModified };
+  return { page, etag: etag ?? cached?.etag, notModified, pendingRead };
 }
 
 export async function verifiedPreview(client: ReturnType<typeof createOvisClient>, world: () => WorldModel,
@@ -613,14 +621,22 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
       const cached = !speech && agent.previewStamp ? etagCache?.get(agent_key) : undefined;
       const validCache = cached && cached.stamp === agent.previewStamp ? cached : undefined;
       const history = speech
-        ? session.read({ prompts: 1, signal }).then(page => ({ page, etag: undefined, notModified: false }))
+        ? session.read({ prompts: 1, signal }).then(page => ({ page: page as ConversationResponse | undefined, etag: undefined, notModified: false, pendingRead: false }))
         : readConversationCached(client.transport, machineId, paneId, 2, signal, validCache);
       // Only overlap a repeat of an unbound speech fallback. The current
       // history response still decides whether we can use the screen at all.
       const pending = speech && confirmingVisible && !target && canReadVisible ? readVisible().catch(() => undefined) : undefined;
-      const { page, etag, notModified } = await history;
+      const { page, etag, notModified, pendingRead } = await history;
       const receivedAt = performance.now();
-      if (page.recovery || !Array.isArray(page.turns)) return;
+      if (pendingRead) {
+        if (speech || agent.attention !== "done") return;
+        const after = await occupant();
+        if (!current() || !after || after.agent_status !== before.agent_status ||
+            after.finish_id !== before.finish_id || after.turn_failed !== before.turn_failed) return;
+        return { conversation: undefined, transcript: undefined, preview: undefined, answer: undefined,
+          visible: false, awaitingHistory: false, flushing: true, unverified: true, receivedAt, serverTime: undefined };
+      }
+      if (!page || page.recovery || !Array.isArray(page.turns)) return;
       const notFound = page.source === "scrollback" && page.unavailable === "not_found" &&
         page.history_id === undefined && !page.turns.length;
       const canRetryNotFound = !speech && notFound && agent.attention === "done";

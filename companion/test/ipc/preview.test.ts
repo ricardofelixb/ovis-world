@@ -231,6 +231,8 @@ test.each([
   "```sh\nM billing/payroll.csv\n\nM other.csv\n```",
   "````markdown\n```sh\nM billing/payroll.csv\n```\n````",
   "```\n    ```\nM billing/payroll.csv\n```",
+  "    M billing/payroll.csv\n    ?? notes.txt",
+  "\tM billing/payroll.csv\n\t?? notes.txt",
   "Check C:\\Users\\private\\secret.txt",
   "Check `C:\\Users\\alex\\secret.txt`.",
   "Check `C:/Users/alex/secret.txt`.",
@@ -496,5 +498,85 @@ test.each([
     await done;
     expect(reads).toBe(2);
     expect(frames).toMatchObject([{ type: "desk.preview", id: "pi-done", text: "Handled the background result.", final: true }]);
+  } finally { owner.abort(); await host.close(); }
+});
+
+test("retries Finished when a trailing compact follows an unanswered notice", async () => {
+  const roster = [{ pane: "p1", conversation: "c1", agent: "pi", status: "done" as const, changed_at: Date.parse(ts) - 1000 }];
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] });
+  let reads = 0;
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/pane/conversation") {
+      reads++;
+      const base = [
+        prompt,
+        assistant({ kind: "text", text: "The earlier build passed." }),
+        { role: "user", ts, parts: [{ kind: "notice", text: "bg job exited 0", source: "async-result" }] },
+        { role: "user", ts, parts: [{ kind: "compact", text: "compacted" }] },
+      ];
+      if (reads === 1) return Response.json({ source: "pi-transcript", history_id: "h-pi", turns: base });
+      return Response.json({
+        source: "pi-transcript", history_id: "h-pi",
+        turns: [...base, assistant({ kind: "text", text: "Answered after compaction." })],
+      });
+    }
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  const config = { url: host.url, fetchImpl };
+  const initial = new AbortController();
+  let world = emptyWorld();
+  await discover(AbortSignal.any([initial.signal, AbortSignal.timeout(1500)]), event => {
+    world = reduce(world, event).model;
+    initial.abort();
+  }, () => {}, undefined, config);
+  const owner = new AbortController();
+  const frames: unknown[] = [];
+  const request = deskPreviews(config, frame => frames.push(frame), owner.signal, () => world);
+  const key = Object.keys(world.agents)[0]!;
+  try {
+    const done = request({ id: "pi-compact", agent_key: key });
+    setTimeout(() => request.notify(key), 30);
+    await done;
+    expect(reads).toBe(2);
+    expect(frames).toMatchObject([{ type: "desk.preview", id: "pi-compact", text: "Answered after compaction.", final: true }]);
+  } finally { owner.abort(); await host.close(); }
+});
+
+test("retries Finished on 503 conversation_read_pending without emitting unverified frames", async () => {
+  const roster = [{ pane: "p1", conversation: "c1", agent: "agy", status: "done" as const, changed_at: Date.parse(ts) - 1000 }];
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] });
+  let reads = 0;
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/pane/conversation") {
+      reads++;
+      if (reads === 1) {
+        return Response.json({ error: { code: "conversation_read_pending" } }, { status: 503 });
+      }
+      return Response.json({
+        source: "agy-transcript", history_id: "h-agy",
+        turns: [prompt, assistant({ kind: "text", text: "Ready after 503 pending." })],
+      });
+    }
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  const config = { url: host.url, fetchImpl };
+  const initial = new AbortController();
+  let world = emptyWorld();
+  await discover(AbortSignal.any([initial.signal, AbortSignal.timeout(1500)]), event => {
+    world = reduce(world, event).model;
+    initial.abort();
+  }, () => {}, undefined, config);
+  const owner = new AbortController();
+  const frames: unknown[] = [];
+  const request = deskPreviews(config, frame => frames.push(frame), owner.signal, () => world);
+  const key = Object.keys(world.agents)[0]!;
+  try {
+    const done = request({ id: "agy-503", agent_key: key });
+    setTimeout(() => request.notify(key), 30);
+    await done;
+    expect(reads).toBe(2);
+    expect(frames).toMatchObject([{ type: "desk.preview", id: "agy-503", text: "Ready after 503 pending.", final: true }]);
   } finally { owner.abort(); await host.close(); }
 });
