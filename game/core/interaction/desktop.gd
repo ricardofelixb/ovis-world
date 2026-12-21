@@ -51,6 +51,7 @@ var _gaze_target: Target
 var _gaze_dwell := 0.0
 var _jump_key := ""
 var _jump_stamp: Array = []
+var _jump_same_floor_only := false
 var _last_hop_key := ""
 var _hop_floor := 0
 var _playing := false
@@ -534,6 +535,7 @@ func _cancel() -> void:
 	_fade.hide()
 	_jump_key = ""
 	_jump_stamp = []
+	_jump_same_floor_only = false
 	_playing = true
 	_aim = null
 	_tab_prompt = false
@@ -631,10 +633,10 @@ func _hop_lead(step: int) -> void:
 		next = pointer._cycle_start(walk.eye, leads) if step > 0 else leads[-1]
 	if leads.size() == 1 and walk.body.global_position.distance_to(next.approach) < 0.25:
 		return
-	_jump_to(next.key)
+	_jump_to(next.key, null, true)
 
 
-func _jump_to(key: String, tab_target: Target = null) -> void:
+func _jump_to(key: String, tab_target: Target = null, same_floor_only := false) -> void:
 	if key.is_empty() or not lift.done or _ride.visible or _fade.visible or _card.visible or hire.visible or dismiss.visible or picker.visible:
 		return
 	if not _link_ready():
@@ -655,6 +657,7 @@ func _jump_to(key: String, tab_target: Target = null) -> void:
 	_tab_prompt = tab_target != null
 	_jump_key = key
 	_jump_stamp = stamp
+	_jump_same_floor_only = same_floor_only
 	_fade.start(_session.reduced_motion)
 
 
@@ -675,17 +678,20 @@ func _visit() -> void:
 	if not _jump_key.is_empty():
 		var key := _jump_key
 		var stamp := _jump_stamp
+		var same_floor_only := _jump_same_floor_only
 		_jump_key = ""
 		_jump_stamp = []
 		_aim = null
 		_tab_prompt = false
+		_jump_same_floor_only = false
 		var link := _session.link
+		var place := _binder.seating.location(key)
 		if link.state != SessionState.Link.State.READY or link.host_state not in ["", "connected"] \
-			or _session.mirror.needs_snapshot or _binder.stale or _jump_agent_stamp(key) != stamp:
+			or _session.mirror.needs_snapshot or _binder.stale or _jump_agent_stamp(key) != stamp \
+			or (same_floor_only and place.x != _binder.current_floor):
 			_cancel()
 			pointer.select(null)
 			return
-		var place := _binder.seating.location(key)
 		if place.x != _binder.current_floor:
 			_binder.travel(place.x)
 			if _binder.current_floor != place.x:
