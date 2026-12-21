@@ -17,6 +17,7 @@ export function previewStamp(snapshot: SessionSnapshot, pane: SessionSnapshot["p
 
 const fenceOpen = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/u;
 const fenceClose = /^ {0,3}(`{3,}|~{3,})[ \t]*$/u;
+const indentedCode = /^(?: {4}| {0,3}\t)/u;
 const blockMark = /^\s*(?:#{1,6} |[-*+] |\d+[.)] |> )/u;
 const inlineLink = /!?\[([^\]\n]{0,200})\]\(([^()\s]{1,2000})(?:\s+"[^"\n]{0,200}")?\)/gu;
 const linkTarget = /[/.#:]/u;
@@ -33,7 +34,7 @@ const secretLiteral = /\$|```|~~~|\d{6}|\b(?:sk-|sk_(?:live|test)_|rk_(?:live|te
 function prose(value: unknown) {
   if (typeof value !== "string") return "";
   const opening = Bun.stripANSI(value).replace(/^(?:[ \t]*\r?\n)+/, "").split(/\r?\n[ \t]*\r?\n/, 1)[0]!.trimEnd();
-  if (opening.length > 65536 || /^(?: {4}|\t)/u.test(opening)) return "";
+  if (opening.length > 65536 || indentedCode.test(opening)) return "";
   const lines: string[] = [];
   let fenceChar = "", fenceLen = 0;
   for (const line of opening.split(/\r?\n/)) {
@@ -52,7 +53,7 @@ function prose(value: unknown) {
       fenceLen = marker.length;
       continue;
     }
-    if (/^(?: {4}|\t)/u.test(line) || standaloneLink.test(line.trim())) continue;
+    if (indentedCode.test(line) || standaloneLink.test(line.trim())) continue;
     lines.push(line.replace(blockMark, "").replace(inlineLink, (link, label: string, target: string) => linkTarget.test(target) ? label : link));
   }
   const plain = lines.join(" ").replace(/[\p{Cc}\p{Cf}]/gu, " ");

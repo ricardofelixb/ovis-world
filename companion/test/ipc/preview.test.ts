@@ -233,6 +233,7 @@ test.each([
   "```\n    ```\nM billing/payroll.csv\n```",
   "    M billing/payroll.csv\n    ?? notes.txt",
   "\tM billing/payroll.csv\n\t?? notes.txt",
+  " \tM config/report.csv",
   "Check C:\\Users\\private\\secret.txt",
   "Check `C:\\Users\\alex\\secret.txt`.",
   "Check `C:/Users/alex/secret.txt`.",
@@ -246,7 +247,7 @@ test.each([
 });
 
 test("prose allows relative paths and ordinary coding codes in replies", async () => {
-  const f = await fixture(() => page(text("Updated `src/main.ts` for status code 304 and exit code 1 after login redirect.")));
+  const f = await fixture(() => page(text("Updated `src/main.ts` for status code 304 and exit code 1 after login redirect.\n \tM config/report.csv")));
   try {
     await f.ask("a");
     expect(f.frames).toEqual([{
