@@ -123,6 +123,88 @@ func _focus_office(count := 1) -> Camera3D:
 	return controls.walk.eye
 
 
+func test_tab_samples_live_gaze_only_at_the_start_of_a_forward_cycle() -> void:
+	_mount({"a": {"key": "a", "label": "Atlas", "machineId": "m1"},
+		"b": {"key": "b", "label": "Beryl", "machineId": "m1"},
+		"c": {"key": "c", "label": "Cleo", "machineId": "m1"}})
+	session.reduced_motion = false
+	var eye := controls.walk.eye
+	var desk := loader.binder.desk_for_agent("b")
+	loader.user.global_position = desk.to_global(Vector3(0, 0, 2.5))
+	eye.look_at(desk.to_global(Vector3.UP))
+	var pointer := controls.pointer
+	root.push_input(_tab())
+	check(pointer.current.key == "b", "Tab uses the live camera before a frame or dwell")
+	root.push_input(_tab())
+	check(pointer.current.key == "c", "a second Tab advances before the camera turns")
+	controls.advance(0.005)
+	root.push_input(_tab())
+	check(pointer.current.key == "a", "Tab wraps during the automatic turn")
+	root.push_input(_tab(true))
+	check(pointer.current.key == "c", "Shift+Tab wraps backward")
+
+	var motion := InputEventMouseMotion.new()
+	motion.screen_relative = Vector2.ONE
+	root.push_input(motion)
+	root.push_input(_tab())
+	check(pointer.current.key == "b", "mouse look restarts from gaze")
+	Input.action_press("look_right")
+	controls.advance(0.016)
+	Input.action_release("look_right")
+	root.push_input(_tab())
+	check(pointer.current.key == "b", "stick look restarts from gaze")
+	root.push_input(motion)
+	root.push_input(_tab(true))
+	check(pointer.current.key == "c", "fresh Shift+Tab starts at the last lead")
+	_unmount()
+
+
+func test_tab_can_start_on_a_visible_agent_whose_desk_center_is_offscreen() -> void:
+	_mount({"a": {"key": "a", "label": "Atlas", "machineId": "m1"},
+		"b": {"key": "b", "label": "Beryl", "machineId": "m1"}})
+	var eye := controls.walk.eye
+	var original_size := root.size
+	root.size = Vector2i(1920, 1080)
+	var desk := loader.binder.desk_for_agent("b")
+	loader.user.global_position = desk.to_global(Vector3(1.35, 0, 1.25))
+	eye.fov = 63
+	eye.global_basis = desk.global_basis * Basis.from_euler(Vector3(-9, -13, 0) * PI / 180)
+	var face := desk.to_global(Vector3(0.56, 1.15, -0.63))
+	var center := desk.to_global(Desktop.AGENT_BOUNDS_CENTER)
+	check(not eye.is_position_in_frustum(center) and eye.is_position_in_frustum(face), "only the agent is in view")
+	root.push_input(_tab())
+	check(controls.pointer.current.key == "b", "Tab prefers visible Beryl over offscreen Atlas")
+	controls.pointer.select(null)
+	controls.pointer.walls.append(desk.global_transform * AABB(Vector3(-0.4, 0, 0.65), Vector3(2, 3, 0.1)))
+	root.push_input(_tab())
+	check(controls.pointer.current.key == "a", "a wall in front of Beryl restores list fallback")
+	root.size = original_size
+	_unmount()
+
+
+func test_tab_sees_the_carrel_agent_through_the_library_entrance() -> void:
+	var agents := {}
+	for i in 12:
+		var key := "lead_%02d" % i
+		agents[key] = {"key": key, "label": key, "machineId": "m1", "workspaceId": "library"}
+	_mount(agents)
+	var eye := controls.walk.eye
+	loader.user.global_position = Vector3(-12.8, 0, 2.65)
+	eye.rotation_degrees = Vector3(1.84, 86.76, 0)
+	var desk := loader.binder.stations[10].desk
+	var center := desk.to_global(Desktop.AGENT_BOUNDS_CENTER)
+	var face := desk.to_global(Vector3(0.56, 1.15, -0.63))
+	var origin := eye.global_position
+	var pointer := controls.pointer
+	check(eye.is_position_in_frustum(center) and not pointer.hit(origin, origin.direction_to(center), true),
+		"the partition hides the desk center")
+	var visible := pointer.hit(origin, origin.direction_to(face), true)
+	check(visible and visible.tabbable and visible.desk == desk, "the agent is visible through the entrance")
+	root.push_input(_tab())
+	check(pointer.current == visible, "Tab selects the visible agent in carrel 11")
+	_unmount()
+
+
 func test_tabletop_retains_only_visible_focus_without_expanding_the_pointer() -> void:
 	var eye := _focus_office(12)
 	var pointer := controls.pointer

@@ -494,9 +494,7 @@ func _run() -> void:
 	_ride_lift(binder, card)
 	_jump_alerts(binder)
 	for key: Key in [KEY_ENTER, KEY_E]:
-		controls.pointer.select(null)
-		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
-		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+		_select("lead01")
 		controls.advance(.016)
 		assert(controls.pointer.current.key == "lead01" and eye.global_position.distance_to(controls.pointer.current.bounds.get_center()) > 8)
 		_cursor(true, "E · Studio lead01")
@@ -584,9 +582,7 @@ func _run() -> void:
 	session.comfort.change("reduce_motion", true)
 	peer.frames.clear()
 	controls.walk.body.global_position = before_walls
-	controls.pointer.select(null)
-	for i in 9:
-		_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
+	_select("lead08")
 	_press(KEY_ENTER, JOY_BUTTON_A)
 	_finish()
 	assert(session.focused_agent_key == "lead08" and eye.global_transform.is_equal_approx((desk.get_node("focus_camera") as Camera3D).global_transform))

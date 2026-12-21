@@ -53,6 +53,50 @@ func test_cycle_skips_non_tabbable_targets_while_gaze_still_hits_them() -> void:
 	check(pointer.current == null, "Tab clears selection when no tabbable agents exist")
 
 
+func test_first_tab_prefers_a_direct_distant_hit_over_a_more_centered_desk() -> void:
+	var eye := Camera3D.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(eye)
+	var pointer := Pointer.new()
+	var centered := Interactable.new(Vector3(-0.65, 0, -18), Vector3.ONE)
+	var direct := Interactable.new(Vector3(0.45, 0, -9), Vector3.ONE)
+	for target: Interactable in [centered, direct]:
+		target.max_distance = Desktop.DESK_MAX_DISTANCE
+	pointer.targets.assign([centered, direct])
+	pointer.cycle(1, eye)
+	check(pointer.current == direct, "the reticle clips the edge of the nearer desk beyond 7 m")
+	check(not pointer.hit(Vector3.ZERO, Vector3.FORWARD), "ordinary gaze stays range limited")
+	eye.free()
+
+
+func test_first_tab_ranks_only_visible_leads_by_screen_distance() -> void:
+	var eye := Camera3D.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(eye)
+	var pointer := Pointer.new()
+	var behind := Interactable.new(Vector3(0, 0, 3), Vector3.ONE)
+	var side := Interactable.new(Vector3(1, 0, -3), Vector3.ONE)
+	var far_desk := Interactable.new(Vector3(-1.5, 0, -10), Vector3.ONE)
+	far_desk.max_distance = Desktop.DESK_MAX_DISTANCE
+	pointer.targets.assign([behind, side, far_desk])
+	pointer.cycle(1, eye)
+	check(pointer.current == far_desk, "the farther desk is closer to the reticle on screen")
+	pointer.select(null)
+	pointer.walls.append(AABB(Vector3(-2, -1, -5), Vector3(2.1, 2, 0.1)))
+	pointer.cycle(1, eye)
+	check(pointer.current == side, "a partition hides the preferred desk")
+	pointer.select(null)
+	pointer.walls.clear()
+	var nearer := Interactable.new(Vector3(-1, 0, -4), Vector3.ONE)
+	pointer.targets.append(nearer)
+	pointer.cycle(1, eye)
+	check(pointer.current == nearer, "the nearer desk obscures the farther desk's center")
+	pointer.select(null)
+	var offscreen := Interactable.new(Vector3(0, 10, -3), Vector3.ONE)
+	pointer.targets.assign([behind, offscreen])
+	pointer.cycle(1, eye)
+	check(pointer.current == behind, "an empty view falls back to list order")
+	eye.free()
+
+
 func test_opaque_partitions_block_gaze_while_glass_studio_panels_stay_clear() -> void:
 	check(Floor.OPAQUE_PARTITIONS.size() == 2, "library partition and jamb stay opaque")
 	check(Floor.GLASS_PARTITIONS.size() == 4, "studio returns and entrance sidelights are glass")
@@ -140,6 +184,16 @@ func test_miniatures_hit_outside_shrunken_desk_and_respect_occlusion() -> void:
 	pointer.targets.assign([lead_a, side_mini, lead_b])
 	check(pointer.hit(eye, eye.direction_to(side_mini.bounds.get_center())) == lead_b,
 		"closer other desk occludes miniature behind it")
+	var camera := Camera3D.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(camera)
+	camera.position = eye
+	camera.look_at(side_mini.bounds.get_center())
+	lead_b.bounds.position += Vector3(-1, 0, -2)
+	side_mini.tabbable = false
+	pointer.targets.assign([lead_b, side_mini, lead_a])
+	pointer.cycle(1, camera)
+	check(pointer.current == lead_a, "Tab over a helper selects its lead rather than the closer center")
+	camera.free()
 	pointer.targets.assign([lead_a, side_mini])
 	pointer.walls.append(AABB(Vector3(-2.0, 0.0, -2.0), Vector3(4.0, 3.0, 0.2)))
 	check(pointer.hit(eye, eye.direction_to(side_mini.bounds.get_center())) == null,
