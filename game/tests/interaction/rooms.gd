@@ -599,7 +599,7 @@ func _run() -> void:
 	_aim_at(binder.desk_for_agent("lead04").get_node("monitor_surface") as Node3D)
 	_dwell()
 	_cursor(true)
-	controls.advance(0.25)
+	controls.advance(0.40)
 	_cursor(true, "E · Studio lead04")
 	_press(KEY_E, JOY_BUTTON_A)
 	assert(controls._fade.visible and not controls.walk.moving, "gazed E through glass fades")

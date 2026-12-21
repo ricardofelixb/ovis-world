@@ -10,7 +10,7 @@ const WorldContract = preload("res://core/world_contract.gd")
 const DESK_MAX_DISTANCE := 12.0
 # Delay only the roaming prompt. Tab and activation stay instant.
 const GAZE_DWELL_SECONDS := 0.15
-const LEAD_GAZE_DWELL_SECONDS := 0.40
+const LEAD_GAZE_DWELL_SECONDS := 0.55
 # Leave the left blotter clear even from the 1.5 m approach point.
 const AGENT_BOUNDS_CENTER := Vector3(0.27, 1.11, -0.31)
 const AGENT_BOUNDS_SIZE := Vector3(1.62, 1.14, 1.42)
@@ -413,7 +413,8 @@ func _person(station: Binder.Station, id: String, node: Node3D, badge := false) 
 		target.identity = stamp
 		target.desk = desk
 		target.miniature = mini
-		target.max_distance = DESK_MAX_DISTANCE
+		if mini:
+			target.max_distance = DESK_MAX_DISTANCE
 		target.highlight(node, null if mini else desk.get_node("nameplate") as Node3D)
 	else:
 		target.bounds.position = center - target.bounds.size / 2

@@ -64,7 +64,7 @@ func test_first_tab_prefers_a_direct_distant_hit_over_a_more_centered_desk() -> 
 	pointer.targets.assign([centered, direct])
 	pointer.cycle(1, eye)
 	check(pointer.current == direct, "the reticle clips the edge of the nearer desk beyond 12 m")
-	check(not pointer.hit(Vector3.ZERO, Vector3.FORWARD), "ordinary gaze stays range limited")
+	check(not pointer.hit(Vector3.ZERO, Vector3.FORWARD), "gaze respects an explicit target range")
 	eye.free()
 
 
@@ -238,7 +238,6 @@ func test_meridian_desk_bounds_wrap_agent_monitor_and_helpers_across_rotations()
 			desk.to_global(Desktop.AGENT_BOUNDS_CENTER),
 			(desk.global_basis * Desktop.AGENT_BOUNDS_SIZE).abs())
 		occupied.desk = desk
-		occupied.max_distance = Desktop.DESK_MAX_DISTANCE
 		for other in leads:
 			check(not occupied.bounds.intersects(other.bounds),
 				"desk bounds must not overlap: %s and %s" % [station, other.desk.global_position])
@@ -285,8 +284,12 @@ func test_meridian_desk_bounds_wrap_agent_monitor_and_helpers_across_rotations()
 			"yaw %s mascot hits occupied desk from the side" % yaw)
 		check(pointer.hit(mid_eye, mid_eye.direction_to(desk.to_global(Vector3(0.0, 1.15, 0.0)))) == occupied,
 			"yaw %s occupied desk hits at ~11.5 m contact distance" % yaw)
-		check(pointer.hit(far_eye, far_eye.direction_to(desk.to_global(Vector3(0.0, 1.15, 0.0)))) == null,
-			"yaw %s occupied desk misses at ~13.5 m contact distance" % yaw)
+		var far_ray := far_eye.direction_to(desk.to_global(Vector3(0.0, 1.15, 0.0)))
+		check(pointer.hit(far_eye, far_ray) == occupied,
+			"yaw %s occupied desk hits at ~13.5 m contact distance" % yaw)
+		pointer.walls.append(AABB(far_eye + far_ray * 6.0 - Vector3.ONE, Vector3.ONE * 2.0))
+		check(pointer.hit(far_eye, far_ray) == null, "yaw %s wall blocks the distant lead" % yaw)
+		pointer.walls.clear()
 		# At 8 m only the underlying desk can still hit, not the helper or +N.
 		var front := desk.global_basis.z.normalized()
 		for key: String in helper_targets:

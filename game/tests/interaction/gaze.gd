@@ -31,6 +31,7 @@ func _run() -> void:
 	var session := root.get_node("Session") as SessionState
 	peer.mirror = session.mirror
 	peer.state = Peer.State.READY
+	peer.host_state = "connected"
 	session.link = peer
 	var loader := Loader.new()
 	root.add_child(loader)
@@ -40,10 +41,15 @@ func _run() -> void:
 	loader.switch_to(&"meridian")
 	var board := loader.binder.board
 	var binder := loader.binder
-	session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":{"m":{"drive":true}}, "agents":{
-		"a":{"key":"a", "label":"Atlas", "machineId":"m", "attention":"working"},
-		"b":{"key":"b", "label":"Beryl", "attention":"working", "machineId":"m", "terminalId":"t",
-		"paneId":"p", "agentKind":"pi", "freshness":"live"}}})
+	var agents := {
+		"a":{"key":"a", "label":"Atlas", "machineId":"m", "workspaceId":"w", "attention":"working"},
+		"b":{"key":"b", "label":"Beryl", "attention":"working", "machineId":"m", "workspaceId":"w", "terminalId":"t",
+		"paneId":"p", "agentKind":"pi", "freshness":"live"}}
+	for i in 4:
+		var helper := "mini%d" % i
+		agents[helper] = {"key":helper, "machineId":"m", "parentKey":"b", "helper":true}
+	session.mirror.apply({"type":"world.snapshot", "rev":1, "agents":agents,
+		"machines":{"m":{"drive":true, "state":"connected", "freshness":"live"}}})
 	controls = Desktop.new()
 	loader.world.add_child(controls)
 	controls.setup(loader.world, loader.user, card, binder)
@@ -151,7 +157,11 @@ func _run() -> void:
 	loader.user.position = Vector3(-4, 0, 0.35)
 	eye.look_at(monitor)
 	controls.advance(0.016)
-	assert(controls._action_target() == null, "desk beyond 13 m misses")
+	assert(controls._action_target() == controls._people.b, "gaze reaches Beryl beyond 13 m")
+	for target: Desktop.Target in [controls._people.mini0, controls._people["+N:b"], controls._vacancies[4]]:
+		assert(target.max_distance == 12.0, "helpers, badges and vacancies keep their 12 m cap")
+		var direction := eye.global_position.direction_to(target.bounds.get_center())
+		assert(controls._hit(direction) != target, "distant gaze cannot select " + target.action)
 	var team_point := Vector3(9.4, 0, -1.2)
 	loader.user.position = team_point
 	# Empty guest stool and left blotter fall outside the agent hitbox.
@@ -171,7 +181,7 @@ func _run() -> void:
 	assert(controls._action_target().key == "b")
 	_cursor(true)
 	eye.look_at(beryl_desk.to_global(Vector3.UP))
-	controls.advance(0.24)
+	controls.advance(0.39) # 0.54 s across the mascot and monitor.
 	assert(controls._action_target().key == "b")
 	_cursor(true)
 	controls.advance(0.01)
@@ -219,7 +229,7 @@ func _run() -> void:
 			assert(controls.walk.moving and not controls._fade.visible, "gazed Enter walks")
 		_cursor(true) # Roaming activation never flashes the lead prompt during fade or walk.
 		# Check mid-fade for E, and past the dwell threshold on the longer Enter walk.
-		controls.advance(0.1 if code == KEY_E else 0.25)
+		controls.advance(0.1 if code == KEY_E else 0.40)
 		_cursor(true)
 		_finish()
 		assert(controls._gaze_target == null and controls._gaze_dwell == 0.0, "sitting restarts the dwell")
@@ -249,7 +259,7 @@ func _run() -> void:
 		_press(KEY_E, JOY_BUTTON_A)
 		assert(peer.frames[-1].type == "terminal.end" and controls.walk.seated)
 		_stand()
-		for tick in 66: # Allow the stand animation and a fresh lead dwell to finish.
+		for tick in 75: # Allow the stand animation and a fresh lead dwell to finish.
 			controls.advance(1.0 / 60)
 		assert(controls._action_target().key == "b")
 		_cursor(true, "E · Beryl")
