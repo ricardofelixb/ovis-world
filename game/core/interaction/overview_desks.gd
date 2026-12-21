@@ -127,11 +127,17 @@ func _preferred() -> int:
 	return _choices[0]
 
 
-func cycle(step: int) -> void:
+func cycle(step: int) -> bool:
 	var index := _choices.find(hover)
 	if on_strip:
 		index = -1 if step > 0 else 0
-	hover = _choices[posmod(index + step, _choices.size())]
+	for i in _choices.size():
+		index = posmod(index + step, _choices.size())
+		var number := _choices[index]
+		if not _marks[number - 1].key.is_empty():
+			hover = number
+			return true
+	return false
 
 
 func neighbor(direction: Vector2i) -> int:

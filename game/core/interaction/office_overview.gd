@@ -166,8 +166,8 @@ func _navigate(event: InputEvent) -> void:
 	elif code >= KEY_1 and code <= KEY_9:
 		flip(code - KEY_1 + 1)
 	elif code == KEY_TAB and desks.hover:
-		desks.cycle(-1 if key.shift_pressed else 1)
-		_focus_strip(false)
+		if desks.cycle(-1 if key.shift_pressed else 1):
+			_focus_strip(false)
 	elif event.is_action_pressed("ui_accept"):
 		if desks.on_strip:
 			_focus_strip(false)
