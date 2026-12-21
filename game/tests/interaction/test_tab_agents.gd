@@ -463,14 +463,16 @@ func test_quick_travel_changes_lenses_only_under_cover() -> void:
 	controls.advance(0.1)
 	check(eye.attributes and binder.current_floor == 1, "jump holds the outgoing seat")
 	controls.advance(0.1)
+	lens = eye.attributes as CameraAttributesPractical
+	var close := lens.dof_blur_amount if lens else 0.0
 	check(binder.current_floor == 2 and controls.walk.standing and session.desk_agent_key.is_empty()
-		and not eye.attributes and controls._fade.visible, "jump clears the reading lens under cover")
+		and close > 0.064 and controls._fade.visible, "a standing jump has close focus before reveal")
+	var plane := lens.dof_blur_far_distance if lens else 0.0
 	controls.advance(0.30)
 	_check_jump(other)
-	check(not eye.attributes, "reveal waits for roaming dwell")
 	controls.advance(1.0)
-	lens = eye.attributes as CameraAttributesPractical
-	check(lens and lens.dof_blur_amount > 0.064, "standing gaze acquires close focus after reveal")
+	check(eye.attributes == lens and lens and is_equal_approx(lens.dof_blur_amount, close)
+		and is_equal_approx(lens.dof_blur_far_distance, plane), "nothing refocuses after reveal")
 	controls._fade_to(controls._rows)
 	controls.advance(0.20)
 	check(not eye.attributes and not controls.walk.seated, "no desk lens on arrival at the board")
