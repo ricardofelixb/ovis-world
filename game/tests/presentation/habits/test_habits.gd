@@ -11,6 +11,8 @@ func test_rarity_tiers_cooldowns_and_no_immediate_repeats() -> void:
 	var last := &""
 	var repeats := 0
 	var last_cigar := -INF
+	var shortest_cigar := INF
+	var longest_cigar := 0.0
 	var cigar_cooldown_ok := true
 	var habits := Habits.new()
 	habits.configure("agent-alpha", 1337)
@@ -28,9 +30,14 @@ func test_rarity_tiers_cooldowns_and_no_immediate_repeats() -> void:
 				if clock - last_cigar < Habits.COOLDOWNS[&"cigar"] - 0.5:
 					cigar_cooldown_ok = false
 				last_cigar = clock
+				shortest_cigar = minf(shortest_cigar, habits.duration)
+				longest_cigar = maxf(longest_cigar, habits.duration)
 	check(counts[&"glance"] > counts[&"coffee"], "glance is more common than coffee (%s)" % [counts])
 	check(counts[&"coffee"] > counts[&"cigar"], "coffee is more common than cigar (%s)" % [counts])
-	check(counts[&"cigar"] > 0, "cigar still happens over a long idle run (%s)" % [counts])
+	check(45.0 <= shortest_cigar and shortest_cigar < longest_cigar and longest_cigar <= 70.0,
+		"scheduled cigars vary within 45 to 70 seconds, got %.1f to %.1f" % [shortest_cigar, longest_cigar])
+	habits.force_habit(&"cigar")
+	check(habits.duration == 54.0, "forced cigars use a predictable 54-second break")
 	check(repeats == 0, "never repeats the same habit back to back, got %d" % repeats)
 	check(cigar_cooldown_ok, "cigar respects its minimum cooldown")
 
@@ -158,14 +165,22 @@ func test_cast_cigar_spawns_layer2_smoke_without_lights_and_cleans_up() -> void:
 	check(actor.find_child("Cigar", true, false) != null, "cigar reappears before reduced motion")
 	cues.apply(agent, false, true)
 	check(actor.find_child("Cigar", true, false) == null, "reduced motion removes cigar")
-	# Switching into working cancels cigar immediately on apply() without waiting for advance().
-	cues.apply(agent, false, false)
-	cues.trigger_habit(&"cigar")
-	cues.advance(1.5, 23.0)
-	actor._process(0.1)
-	check(actor.find_child("Cigar", true, false) != null, "cigar active before work resumes")
-	cues.apply(agent.merged({"attention": "working"}, true), false, false)
-	check(actor.find_child("Cigar", true, false) == null, "entering working cancels cigar immediately on apply")
+	# Interrupt a later draw without waiting for another advance(). A new key
+	# with the same species reuses the actor, but must not inherit the prop.
+	for interrupt: String in ["working", "blocked", "output", "replacement"]:
+		cues.apply(agent, false, false)
+		cues.trigger_habit(&"cigar")
+		cues.advance(30.5, 23.0)
+		actor._process(0.1)
+		var active_smoke := actor.find_child("CigarSmoke", true, false) as CPUParticles3D
+		check(active_smoke != null and active_smoke.emitting, "smoking before %s" % interrupt)
+		match interrupt:
+			"output": cues.output(0.8, Color.WHITE)
+			"replacement": cues.apply(agent.merged({"key": "crab-2"}, true), false, false)
+			_: cues.apply(agent.merged({"attention": interrupt}, true), false, false)
+		check(cues._habits.active == &"", "%s immediately cancels the habit" % interrupt)
+		check(not is_instance_valid(active_smoke) and cues.actor.find_child("Cigar", true, false) == null,
+			"%s immediately removes cigar and smoke" % interrupt)
 	desk.free()
 
 
@@ -191,6 +206,44 @@ func test_syllable_emphasis_leaves_no_nod_or_jaw_offset_at_rest() -> void:
 	actor.free()
 
 
+func _check_cigar_puffs(cues: Cues, actor: Cast, species: String) -> void:
+	var cigar := actor.find_child("Cigar", true, false) as Node3D
+	check(cigar != null, "%s has a cigar" % species)
+	if not cigar:
+		return
+	var ember := (cigar.get_node("Ember") as MeshInstance3D).mesh.surface_get_material(0) as StandardMaterial3D
+	var max_dist := 0.065 if species == "penguin" else 0.032
+	var puffs := 0
+	var last_draw := -INF
+	var drawing := false
+	var duration := cues._habits.duration
+	for _tick in range(1, ceili(duration / 0.25)):
+		cues.advance(0.25, 23.0)
+		actor._process(0.25)
+		var t := cues._habits.elapsed
+		var tip := cigar.to_global(Vector3(0.0, 0.0, Cast.CIGAR_MOUTHPIECE_Z))
+		var distance := tip.distance_to(actor.mouth_position())
+		var heat := ember.emission_energy_multiplier
+		if distance <= max_dist and not drawing:
+			if puffs == 0:
+				check(t >= 2.0 and t <= 3.0, "%s raises the cigar before drawing" % species)
+			else:
+				check(t - last_draw >= 12.0 and t - last_draw <= 15.0, "%s spaces out puffs at %.2fs" % [species, t])
+			last_draw = t
+			puffs += 1
+			drawing = true
+		elif distance > max_dist and drawing:
+			check(t - last_draw >= 2.0 and t - last_draw <= 3.0, "%s draws slowly at %.2fs" % [species, last_draw])
+			check(t <= duration - 3.5, "%s finishes drawing before tucking away" % species)
+			drawing = false
+		if t - last_draw == 1.0:
+			check(drawing and heat > 5.0, "%s brightens the ember at the mouth" % species)
+		elif t - last_draw == 6.0:
+			check(distance > 0.12 and heat > 0.0 and heat < 3.0, "%s rests with a warm ember between puffs" % species)
+	check(puffs == 4 and not drawing, "%s takes four complete puffs in 54 seconds, got %d" % [species, puffs])
+	cues.advance(0.25, 23.0)
+
+
 func test_all_six_cast_species_run_all_habits_cleanly() -> void:
 	var desk := HeroDesk.instantiate() as Node3D
 	(Engine.get_main_loop() as SceneTree).root.add_child(desk)
@@ -204,24 +257,16 @@ func test_all_six_cast_species_run_all_habits_cleanly() -> void:
 		var actor := cues.actor as Cast
 		for habit: StringName in [&"glance", &"stretch", &"coffee", &"cigar"]:
 			cues.trigger_habit(habit)
-			var peak_checked := false
-			var steps := ceili(Habits.DURATIONS[habit] / 0.1) + 1
-			for _tick in steps:
-				cues.advance(0.1, 23.0)
-				actor._process(0.1)
-				if habit == &"cigar" and not peak_checked and cues._habits.elapsed >= 1.7:
-					peak_checked = true
-					var cigar := actor.find_child("Cigar", true, false) as Node3D
-					check(cigar != null, "%s cigar exists at puff peak" % species)
-					if cigar:
-						var unlit := cigar.to_global(Vector3(0.0, 0.0, Cast.CIGAR_MOUTHPIECE_Z))
-						var mouth := actor.mouth_position()
-						var max_dist := 0.065 if species == "penguin" else 0.032
-						check(unlit.distance_to(mouth) <= max_dist, "%s cigar reaches mouth at puff peak (%.3fm)" % [species, unlit.distance_to(mouth)])
+			if habit == &"cigar":
+				_check_cigar_puffs(cues, actor, species)
+			else:
+				for _tick in ceili(Habits.DURATIONS[habit] / 0.1) + 1:
+					cues.advance(0.1, 23.0)
+					actor._process(0.1)
 			check(mug.transform.is_equal_approx(coaster), "%s %s returns mug" % [species, habit])
 			check(actor.find_child("Cigar", true, false) == null, "%s %s cleans up cigar" % [species, habit])
-	# Sweep bot cigar at 60 FPS across both look sides and full duration so neither
-	# puff nor its raise/lower arc clips the visor.
+	# Sweep the raise, first puff and tuck at 60 FPS. Sample the repeated arcs
+	# and long rests more sparsely on both look sides.
 	cues.apply({"key": "bot-sweep", "species": "bot", "attention": "idle", "freshness": "live"}, false, false)
 	var bot := cues.actor as Cast
 	var hand := bot.get_node("Hand1") as MeshInstance3D
@@ -232,9 +277,9 @@ func test_all_six_cast_species_run_all_habits_cleanly() -> void:
 		cues.trigger_habit(&"cigar", look_side)
 		var max_clipped := 0
 		var worst_t := 0.0
-		var dt := 1.0 / 60.0
-		var frames := ceili(Habits.DURATIONS[&"cigar"] / dt) + 2
-		for _f in frames:
+		while cues._habits.active == &"cigar":
+			var t := cues._habits.elapsed
+			var dt := 1.0 / 60.0 if t < 6.5 or t > cues._habits.duration - 2.0 else 0.15
 			cues.advance(dt, 23.0)
 			bot._process(dt)
 			var head_to_hand := head.global_transform.affine_inverse() * hand.global_transform
@@ -358,9 +403,11 @@ func test_interrupted_cigar_enforces_cooldown() -> void:
 	habits.advance(0.1, &"idle", 23.0, true, false)
 	check(habits.active == &"", "speech interrupts cigar")
 	var early_cigar := false
-	for _sec in 380:
+	var cooldown := Habits.COOLDOWNS[&"cigar"]
+	check(cooldown == 240.0, "the cigar cooldown is four minutes")
+	for _sec in range(1, int(cooldown)):
 		habits.advance(1.0, &"idle", 23.0, false, false)
 		if habits.active == &"cigar":
 			early_cigar = true
 			break
-	check(not early_cigar, "interrupted cigar still enforces 420-second cooldown")
+	check(not early_cigar, "interrupted cigar still enforces the full cooldown")
