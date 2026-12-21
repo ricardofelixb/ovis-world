@@ -22,7 +22,7 @@ func _cursor(roaming: bool, prompt := "") -> void:
 		assert(label.text == prompt, label.text)
 
 
-# Roaming gaze shows its banner only after the dwell delay.
+# Wait long enough for a roaming prompt to appear on eligible targets.
 func _dwell() -> void:
 	controls.advance(Desktop.GAZE_DWELL_SECONDS)
 
@@ -126,6 +126,10 @@ func _run() -> void:
 	_cursor(false)
 	assert(session.comfort.remap("interact", KEY_F))
 	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	eye.look_at(controls._panel.bounds.get_center())
+	controls.advance(0.016)
+	_dwell()
+	_cursor(true, "F · Settings")
 	var floor_point := Vector3(0, 0, 0.35)
 	eye.look_at(floor_point)
 	controls.advance(0.016)
@@ -140,22 +144,24 @@ func _run() -> void:
 	_cursor(true)
 	var team_point := Vector3(9.4, 0, -1.2)
 	loader.user.position = team_point
-	# Empty guest stool and left blotter fall outside the tightened agent hitbox.
+	# Empty guest stool and left blotter fall outside the agent hitbox.
 	eye.look_at(beryl_desk.to_global(Vector3(0, 0.45, 0.65)))
 	controls.advance(0.016)
 	_cursor(true)
 	eye.look_at(beryl_desk.to_global(Vector3(-0.75, 1.0, 0)))
 	controls.advance(0.016)
 	_cursor(true)
-	# Both the agent mascot and the monitor sit inside the tightened hitbox.
+	# Both mascot and monitor stay actionable without a roaming prompt.
 	eye.look_at(beryl_desk.to_global(Vector3(0.56, 1.15, -0.63)))
 	controls.advance(0.016)
 	_cursor(true)
 	_dwell()
-	_cursor(true, "F · Beryl")
+	assert(controls._action_target().key == "b")
+	_cursor(true)
 	eye.look_at(beryl_desk.to_global(Vector3.UP))
 	controls.advance(0.016)
-	_cursor(true, "F · Beryl") # Same target keeps its dwell.
+	assert(controls._action_target().key == "b")
+	_cursor(true)
 	eye.look_at(beryl_desk.to_global(Vector3(0, 0.45, 0.65)))
 	controls.advance(0.016)
 	eye.look_at(beryl_desk.to_global(Vector3.UP))
@@ -164,7 +170,7 @@ func _run() -> void:
 	var hint := controls.feedback.find_child("Secondary", true, false) as Label
 	assert(not hint or not hint.is_visible_in_tree(), "gazed lead shows no dismiss hint")
 	_press(KEY_X, JOY_BUTTON_INVALID)
-	assert(controls.dismiss.visible, "X opens dismiss before the banner appears")
+	assert(controls.dismiss.visible, "X opens dismiss without a prompt")
 	_cursor(false)
 	controls.dismiss.close()
 	assert(session.comfort.remap("dismiss", KEY_Z))
@@ -174,9 +180,10 @@ func _run() -> void:
 	assert(controls.dismiss.visible)
 	controls.dismiss.close()
 	controls.advance(0.016)
-	_cursor(true) # A modal restarts the dwell.
+	_cursor(true)
 	_dwell()
-	_cursor(true, "F · Beryl")
+	assert(controls._action_target().key == "b")
+	_cursor(true)
 	assert(session.comfort.remap("interact", KEY_E))
 	for code: Key in [KEY_E, KEY_ENTER]:
 		loader.user.position = team_point
@@ -185,7 +192,7 @@ func _run() -> void:
 		eye.look_at(beryl_desk.to_global(Vector3.UP))
 		controls.advance(0.016)
 		controls.advance(0.1)
-		_cursor(true) # E and Enter act before the banner appears.
+		_cursor(true) # E and Enter act without waiting for dwell.
 		var key := InputEventKey.new()
 		key.keycode = code
 		key.unicode = 101 if code == KEY_E else 13
@@ -226,7 +233,8 @@ func _run() -> void:
 		_stand()
 		for tick in 60:
 			controls.advance(1.0 / 60)
-		_cursor(true, "E · Beryl")
+		assert(controls._action_target().key == "b")
+		_cursor(true)
 	# Gamepad A while gazing still walks over rather than fading.
 	loader.user.position = team_point
 	eye.look_at(beryl_desk.to_global(Vector3.UP))

@@ -478,7 +478,8 @@ func _new_workspace_from_floor_directory() -> void:
 	assert(create_ws.type == "hire.create_workspace" and create_ws.machine_id == "sky"
 		and create_ws.cwd == "/srv/overflow" and create_ws.kind == "pi" and not create_ws.has("label"))
 	assert(not controls.hire.visible and not card.visible, "directory new-workspace hire closes modal immediately")
-	_reroam("E · Atlas")
+	_reroam("")
+	assert(controls._action_target().action == "Atlas")
 	assert(_shows("Starting the workspace and agent in Ovis…"))
 	peer.receive({"v":1, "type":"hire.result", "id":create_ws.id, "status":"started",
 		"machine_id":"sky", "workspace_id":"ws-overflow", "pane_id":"pane-ov", "kind":"pi"})
