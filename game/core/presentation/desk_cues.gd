@@ -139,7 +139,7 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 			_pulse.tween_property(bulb, "light_energy", 4.5 if raised else 3.8, 0.45)
 	var waiting := not inactive and status == "waiting"
 	_update_pendant(approval, raised or waiting, reduced, replaced or first)
-	_mascot(agent, inactive, reduced)
+	_mascot(agent, inactive, reduced, replaced)
 	_pose_hands()
 	_update_spill()
 
@@ -189,7 +189,7 @@ func _finish_pose(agent: Dictionary) -> StringName:
 	return &"done-unseen"
 
 
-func _mascot(agent: Dictionary, inactive: bool, reduced: bool) -> void:
+func _mascot(agent: Dictionary, inactive: bool, reduced: bool, replaced: bool) -> void:
 	if agent.is_empty():
 		if actor:
 			actor.free()
@@ -227,7 +227,7 @@ func _mascot(agent: Dictionary, inactive: bool, reduced: bool) -> void:
 		elif steam:
 			mood = &"stab"
 		cast.set_mood(mood)
-		if _habits.active == &"":
+		if _habits.active == &"" and (replaced or _habit_state() != &"idle"):
 			cast.set_habit(&"", 0.0, 0.0)
 	elif _input:
 		_input.set("state", pose)
@@ -255,7 +255,7 @@ func set_focused(focused: bool) -> void:
 func output(value: float, color: Color) -> void:
 	intensity = value
 	_measured_color = color
-	if value > 0.0 and _habits.active != &"" and actor is Cast:
+	if value > 0.0 and actor is Cast:
 		_habits.cancel()
 		(actor as Cast).set_habit(&"", 0.0, 0.0)
 	if _desk:
@@ -341,8 +341,12 @@ func advance(delta: float, hour := -1.0) -> void:
 		# Start working sips only between local typing bursts; measured output
 		# still interrupts any active habit immediately.
 		var defer_start := steam and _burst > 0.0
-		_habits.advance(delta, _habit_state(), clock_hour, cast.is_speaking(), intensity > 0.0, defer_start)
-		cast.set_habit(_habits.active, _habits.elapsed, _habits.duration, _habits.side)
+		var was_active := _habits.active != &""
+		var completed := _habits.advance(delta, _habit_state(), clock_hour, cast.is_speaking(), intensity > 0.0, defer_start)
+		if completed:
+			cast.finish_habit()
+		elif was_active or _habits.active != &"":
+			cast.set_habit(_habits.active, _habits.elapsed, _habits.duration, _habits.side)
 	if not _animate:
 		_update_spill()
 		return
