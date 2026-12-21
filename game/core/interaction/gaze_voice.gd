@@ -6,6 +6,8 @@ const SessionState = preload("res://core/session.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const UNAVAILABLE := "Agent changed or unavailable. Check the desk."
+const PREPARE_SUBMIT_SECONDS := 15.0
+const PREPARE_AFTER_SEND_SECONDS := 3.0
 var mic := preload("res://core/voice/mic.gd").new()
 var speaker := preload("res://core/voice/speaker.gd").new()
 var _status := Label.new()
@@ -18,10 +20,12 @@ var _live_key := ""
 var _stamp := ""
 var _unbound := false
 var _pane_identity: Array = []
+var _send_state: Array = []
 var _label := ""
 var _voice := ""
 var _clip := 0
 var _submitting := false
+var _preparing := false
 var _sent := false
 var _replaying := false
 var _final := false
@@ -212,6 +216,26 @@ func _acknowledge_actor() -> void:
 		actor.call(&"acknowledge_send")
 
 
+func _set_actor_preparing(seconds: float) -> void:
+	var actor: Node3D = _actor.get_ref() if _actor else null
+	if is_instance_valid(actor) and actor.has_method(&"set_preparing"):
+		actor.call(&"set_preparing", seconds)
+
+
+func _take_state(row: Dictionary) -> Array:
+	var finish: Dictionary = row.finish if row.get("finish") is Dictionary else {}
+	return [row.get("attention"), finish.duplicate(true), row.get("changedAt")]
+
+
+func _take_progressed(row: Dictionary) -> bool:
+	var attention := str(row.get("attention", ""))
+	if attention in ["working", "blocked", "offline", "invalid"]:
+		return true
+	if attention == "done" and _take_state(row) != _send_state:
+		return true
+	return false
+
+
 func _source_for(key: String) -> Node3D:
 	# Pin the actual actor, not a reusable desk or the current reticle.
 	var place := _binder.seating.location(key)
@@ -233,8 +257,11 @@ func _send() -> void:
 		stop("Recording too short. Not sent.")
 	else:
 		_submitting = true
+		_preparing = true
+		_send_state = _take_state(_row(_live_key))
 		_set_actor_listening(false)
 		_acknowledge_actor()
+		_set_actor_preparing(PREPARE_SUBMIT_SECONDS)
 		_show("Transcribing for %s…   ·   Esc cancel" % _label)
 		_session.link.clip(_clip, wav)
 
@@ -279,6 +306,9 @@ func _validate() -> void:
 				promoted = true
 				break
 	var refusal := _replay_refusal(row) if _replaying else _refusal(row)
+	if _preparing and _take_progressed(row):
+		_preparing = false
+		_set_actor_preparing(0.0)
 	var same_pane := [row.get("machineId"), row.get("workspaceId"), row.get("paneId"), row.get("terminalId"), row.get("agentKind")] == _pane_identity
 	if can_promote and same_pane and row.get("previewStamp") and refusal.is_empty() and _binder.identity(_live_key) == _identity:
 		if row.previewStamp != _stamp or promoted:
@@ -287,7 +317,14 @@ func _validate() -> void:
 			if promoted:
 				var source := _source_for(_live_key)
 				if is_instance_valid(source):
+					var previous: Node3D = _actor.get_ref() if _actor else null
+					if previous != source:
+						_set_actor_preparing(0.0)
 					_actor = weakref(source)
+					if _preparing and _submitting:
+						_set_actor_preparing(PREPARE_SUBMIT_SECONDS)
+					elif _preparing and _sent and not _final and speaker.queue.is_empty() and not speaker.playing:
+						_set_actor_preparing(PREPARE_AFTER_SEND_SECONDS)
 					if not _voice.is_empty():
 						speaker.roaming_source = weakref(source)
 				elif not _voice.is_empty():
@@ -306,9 +343,13 @@ func _receive(frame: Dictionary) -> void:
 		if frame.error:
 			stop(str(frame.error))
 		else:
+			_submitting = false
 			_sent = true
+			var keep_grace := _preparing and not _take_progressed(_row(_live_key))
+			_preparing = keep_grace
+			_set_actor_preparing(PREPARE_AFTER_SEND_SECONDS if keep_grace else 0.0)
 			if _voice.is_empty() or not _can_speak():
-				stop("Sent to %s" % _label)
+				stop("Sent to %s" % _label, keep_grace)
 			else:
 				_show("Sent to %s   ·   Esc stop reply" % _label, 4)
 	elif frame.type == "voice.reply.text" and _sent and frame.agent_key == _key and frame.confirm_id == _confirm_id():
@@ -321,6 +362,7 @@ func _receive(frame: Dictionary) -> void:
 			else:
 				stop("Sent to %s. Voice unavailable." % _label)
 		else:
+			_preparing = false
 			speaker.sentence(frame)
 			if _replaying:
 				_show("%s replying   ·   %s or Esc stop" % [_label, _session.comfort.key_label("replay")])
@@ -346,15 +388,19 @@ func _show(text: String, seconds := 0.0) -> void:
 		_timeout.start(seconds)
 
 
-func stop(message := "") -> void:
+func stop(message := "", keep_preparing := false) -> void:
 	var cancel := _clip != 0
 	_clip = 0
 	_submitting = false
+	_preparing = false
 	_sent = false
 	_replaying = false
 	_final = false
 	_voice = ""
+	_send_state = []
 	_set_actor_listening(false)
+	if not keep_preparing:
+		_set_actor_preparing(0.0)
 	_actor = null
 	mic.finish(true)
 	speaker.interrupt()
@@ -373,6 +419,7 @@ func stop(message := "") -> void:
 
 func _exit_tree() -> void:
 	_set_actor_listening(false)
+	_set_actor_preparing(0.0)
 	_actor = null
 	if _clip and _session.link.state == SessionState.Link.State.READY:
 		_session.link.send({"v":1, "type":"voice.cancel"})

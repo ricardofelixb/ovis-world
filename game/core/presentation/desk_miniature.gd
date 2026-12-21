@@ -23,6 +23,7 @@ var _has_attention := false
 var _near := false
 var _listening := false
 var _nod := 0.0
+var _prepare := 0.0
 var _tilt := 0.0
 var _lean := 0.0
 var _work_blend := 0.0
@@ -90,11 +91,14 @@ func set_draw_distance(distance: float) -> void:
 
 
 func pose(member: Dictionary, selected: bool, stale: bool, reduced: bool) -> void:
+	var was_done := _done
 	_rest = stale or member.get("freshness", "live") != "live"
 	_asking = not _rest and (member.get("needsYou", false) or member.get("attention") == "blocked")
 	_working = not _rest and not _asking and member.get("attention") == "working"
 	_done = not _rest and not _asking and member.get("attention") == "done"
 	_selection.visible = selected
+	if reduced or _rest or _working or _asking or (_done and not was_done):
+		_prepare = 0.0
 	_sync_eyes()
 	set_speaking(_voice, _width)
 	var color := Color("ff9744") if _asking else Color("61e9ce") if _working else Color("ffe3ae")
@@ -127,7 +131,7 @@ func set_attention(target_local: Vector3, distance: float) -> void:
 
 
 func _sync_eyes() -> void:
-	_eyes.mesh = _parts.Joy if _done and not _listening else _parts.Eyes
+	_eyes.mesh = _parts.Joy if _done and not _listening and _prepare <= 0.0 else _parts.Eyes
 
 
 func set_listening(on: bool) -> void:
@@ -136,6 +140,7 @@ func set_listening(on: bool) -> void:
 	_listening = on
 	if on:
 		_nod = 0.0
+		_prepare = 0.0
 	_sync_eyes()
 	if not _moving:
 		_animate(0.0)
@@ -143,6 +148,20 @@ func set_listening(on: bool) -> void:
 
 func is_listening() -> bool:
 	return _listening
+
+
+func set_preparing(seconds: float) -> void:
+	var next := 0.0 if (_reduced or _rest or _working or _asking or _listening or _voice > 0.035) else maxf(0.0, seconds)
+	if is_equal_approx(_prepare, next):
+		return
+	_prepare = next
+	_sync_eyes()
+	if not _moving:
+		_animate(0.0)
+
+
+func is_preparing() -> bool:
+	return _prepare > 0.0
 
 
 func acknowledge_send() -> void:
@@ -156,6 +175,9 @@ func acknowledge_send() -> void:
 func set_speaking(amount: float, width := 0.0) -> void:
 	_voice = clampf(amount, 0, 1)
 	_width = clampf(width, -1, 1) if _voice > 0 else 0.0
+	if _voice > 0.035 and _prepare > 0.0:
+		_prepare = 0.0
+		_sync_eyes()
 	var opening := 0.0 if _rest else _voice
 	Cast.pose_jaw(_mouth, species, opening, 0.0 if _rest else _width)
 	if _smile:
@@ -173,6 +195,10 @@ func _ready() -> void:
 func _process(delta: float) -> void:
 	if _nod > 0.0:
 		_nod = maxf(0.0, _nod - delta)
+	if _prepare > 0.0:
+		_prepare = maxf(0.0, _prepare - delta)
+		if _prepare <= 0.0:
+			_sync_eyes()
 	if not is_visible_in_tree():
 		return
 	_time += delta
@@ -181,15 +207,17 @@ func _process(delta: float) -> void:
 
 func _animate(t: float, delta := 0.0) -> void:
 	var active_work := _working and not _listening
+	var preparing := _prepare > 0.0 and not _listening and not _asking and not _rest and not _reduced and not _working and _voice <= 0.035
+	var engaged_work := active_work or (preparing and _nod <= 0.0)
 	var snap := not _arms_ready or _reduced or _rest
 	var rate := 1.0 if snap else (1.0 - exp(-delta * 10.0) if delta > 0.0 else 0.0)
-	_work_blend = lerpf(_work_blend, 1.0 if active_work else 0.0, rate)
-	var bounce := maxf(0, sin(4*t)) if _done and not _listening else 0.0
+	_work_blend = lerpf(_work_blend, 1.0 if engaged_work else 0.0, rate)
+	var bounce := maxf(0, sin(4*t)) if _done and not _listening and not preparing and _nod <= 0.0 else 0.0
 	var wave := sin(10*t) * smoothstep(.3, .9, sin(2*t)) if _asking and not _listening else 0.0
 	var reading := .42 if species == &"pi" else .54
-	var nod := reading if active_work else -.22 if _asking or _done else -.09
-	var glance := .05 if active_work else .19
-	var track := _has_attention and not _rest and (_listening or _nod > 0.0 or _voice > 0.01 or (_near and not _working and not _asking and not _done))
+	var nod := reading if engaged_work else -.22 if _asking or _done else -.09
+	var glance := .05 if engaged_work else .19
+	var track := _has_attention and not _rest and (_listening or _nod > 0.0 or _voice > 0.01 or (_near and not _working and not preparing and not _asking and not _done))
 	var target := _aim if track \
 		else Vector2(nod + .032*sin(t*4), glance*sin(t*1.7))
 	_look = target if snap else (_look.lerp(target, rate) if delta > 0.0 else _look)
@@ -200,30 +228,31 @@ func _animate(t: float, delta := 0.0) -> void:
 	_tilt = 0.0 if _reduced or _rest else (lerpf(_tilt, tilt_target, rate) if delta > 0.0 else _tilt)
 	_head.position = SEAT + Vector3(0.0, .5 + .009*sin(t*3) + .034*bounce, _lean)
 	_head.rotation = Vector3(_look.x + nod_pitch, _look.y, -.13 if _asking else _tilt + .055*sin(t*2))
-	_eye_y = lerpf(_eye_y, -.012 if active_work else 0.0, rate)
+	_eye_y = lerpf(_eye_y, -.012 if engaged_work else 0.0, rate)
 	_eyes.position.y = _eye_y
-	var open_target := Cast.FOCUS_EYES if active_work else 0.85 if _listening and not _rest else 1.0
+	var open_target := Cast.FOCUS_EYES if engaged_work else 0.85 if _listening and not _rest else 1.0
 	_eye_open = lerpf(_eye_open, open_target, rate)
 	_eyes.scale.y = .16 if _rest else _eye_open * (1.0 - .92*smoothstep(.996, 1, sin(t*1.45)))
-	_arm(0, -1, t, bounce, wave, active_work, delta, snap)
-	_arm(1, 1, t, bounce, wave, active_work, delta, snap)
+	_arm(0, -1, t, bounce, wave, engaged_work, active_work, delta, snap)
+	_arm(1, 1, t, bounce, wave, engaged_work, active_work, delta, snap)
 	_arms_ready = true
 
 
-func _arm(index: int, side: int, t: float, bounce: float, wave: float, active_work: bool, delta := 0.0, snap := false) -> void:
+func _arm(index: int, side: int, t: float, bounce: float, wave: float, engaged_work: bool, active_work: bool, delta := 0.0, snap := false) -> void:
 	var hand := _hands[index]
 	var point := Vector3(.22*side, .115, .237)
-	var raised := not _listening and (_done or (_asking and side == 1))
+	var raised := not _listening and _prepare <= 0.0 and (_done or (_asking and side == 1))
 	if raised:
 		point = Vector3((.289 + .021*wave)*side, .472 + .032*wave + .067*bounce, .223)
-	elif active_work:
-		point = Vector3(.111*side, .094 + .045*_work_blend*maxf(0, side*sin(19*t)), .333)
+	elif engaged_work:
+		var tap := .045*_work_blend*maxf(0, side*sin(19*t)) if active_work else 0.0
+		point = Vector3(.111*side, .094 + tap, .333)
 	var pitch := .2 if species == &"crab" else -.79
 	var angle := Vector3(pitch, 0, side*(.29 + wave*.51)) if raised else Vector3.ZERO
 	var target_pos := SEAT + point
 	if hand.position.is_equal_approx(target_pos) and hand.rotation.is_equal_approx(angle):
 		return
-	var arm_rate := lerpf(12.0, 26.0, _work_blend) if active_work and not raised else 12.0
+	var arm_rate := lerpf(12.0, 26.0, _work_blend) if engaged_work and not raised else 12.0
 	var weight := 1.0 if snap else (1.0 - exp(-delta * arm_rate) if delta > 0.0 else 0.0)
 	if weight <= 0.0:
 		return

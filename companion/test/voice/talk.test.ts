@@ -104,6 +104,7 @@ test.each(["host", "transcript"])("voiced preflight overlaps STT even when %s fi
   else host.resolve(permission());
   expect(await end).toMatchObject({ error: "" });
   expect(f.paths.filter(p => [health, prompt, history].includes(p))).toEqual([health, prompt, history, health, prompt]);
+  expect(f.paths.filter(p => p === "/api/session/passive")).toHaveLength(2);
   expect(f.fake.log.frames.filter(x => x.type === "submit")).toMatchObject([{ expected_target: f.agent.target!.binding }]);
 });
 
@@ -520,6 +521,87 @@ test("unbound Codex at revision 0 speaks its first V reply", async () => {
     card.sync();
     for (let i = 0; i < 150 && !requests.length; i++) await Bun.sleep(10);
     expect(requests).toEqual([{ text: "Ready on revision zero.", voice: "anna" }]);
+  } finally { owner.abort(); await fake.close(); }
+});
+
+test("unbound Codex visible fallback refreshes before after an STT repaint", async () => {
+  const owner = new AbortController(), initial = new AbortController();
+  let visible = "› Ask Codex to do anything\n\n  GPT-5.4 high · 100% left\n";
+  const requests: { text: string; voice: string }[] = [];
+  const fake = await startFakeOvis({ runtime: "hc", steps: [
+    { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "", agent: "codex", revision: 0 }] },
+  ] }, {
+    speech: true,
+    visible: () => visible,
+    conversation: () => ({ source: "scrollback", turns: [], unavailable: "not_found" }),
+    async speak(request) {
+      requests.push(await request.json() as { text: string; voice: string });
+      return speech();
+    },
+  });
+  try {
+    const config = { url: fake.url };
+    let world = emptyWorld();
+    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    const frames: Record<string, unknown>[] = [];
+    const card = deskCard(config, { via: "vps", host: (path, init) => {
+      if (path.endsWith("transcribe")) fake.repaint("p1");
+      return fetch(fake.url + path, init);
+    } }, focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
+      e => { world = reduce(world, e).model; }, () => {});
+    for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
+    const agent = Object.values(world.agents)[0]!;
+    card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id: 1, voice: "anna" });
+    card.action({ type: "voice.clip", id: 1, wav: new Uint8Array(6400) });
+    for (let i = 0; !frames.some(f => f.type === "voice.end") && i < 200; i++) await Bun.sleep(5);
+    expect(frames.find(f => f.type === "voice.end")).toMatchObject({ error: "" });
+    visible = "› Chart the southern sky\n\n• Repainted during STT.\n\n  Worked for 2s • 1:30 PM\n\n› Ask Codex to do anything\n\n  GPT-5.4 high · 99% left\n";
+    const frame = { type: "pane-status", pane_id: "p1", agent_status: "done", finish_id: 1 } as const;
+    fake.emit(frame);
+    world = reduce(world, { kind: "frame", at: 1, machineId: "local", frame }).model;
+    card.sync();
+    for (let i = 0; i < 150 && !requests.length; i++) await Bun.sleep(10);
+    expect(requests).toEqual([{ text: "Repainted during STT.", voice: "anna" }]);
+  } finally { owner.abort(); await fake.close(); }
+});
+
+test("status drift during baseline read still delivers unvoiced via the shared after check", async () => {
+  const owner = new AbortController(), initial = new AbortController();
+  const page = { source: "agy-transcript", history_id: "orbit", turns: [turn("user", "Sky?", "1"), turn("assistant", "Old.", "2")] };
+  const fake = await startFakeOvis({ runtime: "hc", steps: [
+    { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "", agent: "agy" }] },
+    { at_ms: 1, roster: [{ pane: "p1", status: "working", conversation: "", agent: "agy" }] },
+  ] }, {
+    speech: true,
+    conversation: () => {
+      fake.advance(1);
+      return page;
+    },
+  });
+  try {
+    const config = { url: fake.url };
+    let world = emptyWorld();
+    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    const frames: Record<string, unknown>[] = [], paths: string[] = [];
+    const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+      paths.push(new URL(String(input)).pathname);
+      return fetch(input, init);
+    }, { preconnect: fetch.preconnect });
+    const card = deskCard({ ...config, fetchImpl }, { via: "vps", host: (path, init) => fetchImpl(fake.url + path, init) },
+      focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
+      e => { world = reduce(world, e).model; }, () => {});
+    for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
+    const agent = Object.values(world.agents)[0]!;
+    paths.length = 0;
+    card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id: 1, voice: "anna" });
+    card.action({ type: "voice.clip", id: 1, wav: new Uint8Array(6400) });
+    for (let i = 0; !frames.some(f => f.type === "voice.end") && i < 200; i++) await Bun.sleep(5);
+    expect(frames.find(f => f.type === "voice.end")).toMatchObject({ error: "" });
+    expect(frames.filter(f => f.type === "voice.reply.text")).toEqual([expect.objectContaining({
+      confirm_id: "talk-1", agent_key: agent.key, final: true, error: "Voice unavailable",
+    })]);
+    expect(fake.log.frames.filter(x => x.type === "submit")).toHaveLength(1);
+    expect(paths.filter(p => p === "/api/session/passive")).toHaveLength(2);
   } finally { owner.abort(); await fake.close(); }
 });
 

@@ -328,3 +328,67 @@ func test_helpers_and_cast_track_gaze_pause_to_listen_and_nod_on_send() -> void:
 	cast._process(0.18)
 	check(cast_head.rotation.x > cast_before_nod + 0.08, "cast nods on send")
 	cast.free()
+
+
+func test_preparing_bridges_nod_to_typing_on_cast_and_helpers() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var cast := preload("res://characters/cast/cast.tscn").instantiate() as Node3D
+	root.add_child(cast)
+	cast.call("set_species", &"bot")
+	cast.call("set_mood", &"content")
+	cast.call("set_attention", Vector3(1.2, 0.7, 2.0))
+	cast._process(0.4)
+	var cast_head := cast.get_node("Head") as Node3D
+	var cast_hand := cast.get_node("Hand1") as Node3D
+	var idle_hand_z := cast_hand.position.z
+	cast.call("set_listening", true)
+	cast._process(0.2)
+	cast.call("set_listening", false)
+	cast.call("acknowledge_send")
+	cast.call("set_preparing", 4.0)
+	cast._process(0.18)
+	check(cast_head.rotation.y > 0.2, "cast keeps facing speaker during nod")
+	for i in 12:
+		cast._process(0.08)
+	check(cast_hand.position.z > idle_hand_z + 0.08 and cast_head.rotation.x > 0.25 and cast_head.rotation.y < 0.15,
+		"cast turns to monitor and brings hands onto keyboard after nod while preparing")
+	var poised_z := cast_hand.position.z
+	cast.call("set_mood", &"stab")
+	cast.call("set_typing", 0.8)
+	cast._process(0.05)
+	var cast_preparing: bool = cast.call("is_preparing")
+	check(cast_hand.position.z > poised_z - 0.02 and not cast_preparing,
+		"cast hands stay on keyboard when working takes over from preparing")
+	cast.call("set_mood", &"content")
+	cast.call("set_typing", 0.0)
+	cast.call("set_preparing", 4.0)
+	cast._process(0.4)
+	cast.call("set_preparing", 0.0)
+	for i in 10:
+		cast._process(0.08)
+	check(cast_hand.position.z < idle_hand_z + 0.02, "cast hands relax back to idle when preparing is cancelled")
+	cast.free()
+
+	var helper := Team.Miniature.new(&"bot", "h-prep")
+	root.add_child(helper)
+	var h_head := helper.get_node("Head") as Node3D
+	var h_hand := helper.get_node("Hand1") as Node3D
+	helper.pose({"attention":"idle"}, false, false, false)
+	helper.set_attention(Vector3(1.5, 0.4, 2.0), 1.8)
+	helper._process(0.4)
+	var h_idle_z := h_hand.position.z
+	helper.set_listening(true)
+	helper._process(0.2)
+	helper.set_listening(false)
+	helper.acknowledge_send()
+	helper.set_preparing(4.0)
+	for i in 12:
+		helper._process(0.08)
+	check(h_hand.position.z > h_idle_z + 0.05 and h_head.rotation.x > 0.35 and absf(h_head.rotation.y) < 0.2,
+		"helper turns to laptop and moves hands onto keys after nod while preparing")
+	helper.set_preparing(0.0)
+	for i in 10:
+		helper._process(0.08)
+	check(h_hand.position.z < h_idle_z + 0.02 and h_head.rotation.y > 0.25,
+		"helper relaxes back to idle when preparing is cancelled")
+	helper.free()

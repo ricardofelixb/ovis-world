@@ -59,13 +59,13 @@ export async function dictation({ via, host }: VoiceConfig, send: Send, local = 
   if (canOffline || remote) reason = "";
   let active: AbortController | undefined;
   const cancel = () => { active?.abort(); active = undefined; };
-  async function take(clip_id: number, wav: Uint8Array,
-    deliver: (text: string, signal: AbortSignal, prepared?: Promise<boolean>) => Promise<boolean | string | (() => void)>,
-    prepare?: (signal: AbortSignal) => Promise<boolean>) {
+  async function take<T = boolean>(clip_id: number, wav: Uint8Array,
+    deliver: (text: string, signal: AbortSignal, prepared?: Promise<T | undefined>) => Promise<boolean | string | (() => void)>,
+    prepare?: (signal: AbortSignal) => Promise<T>) {
     cancel();
     const controller = active = new AbortController();
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(90000)]);
-    const prepared = prepare?.(signal).catch(() => false);
+    const prepared = prepare?.(signal).catch(() => undefined);
     let { error, text } = remote && host ? await hosted(host, wav, signal).catch(() => ({ error: failed, text: "" }))
       : { error: reason, text: "" };
     if (canOffline && (!remote || error) && !signal.aborted) {

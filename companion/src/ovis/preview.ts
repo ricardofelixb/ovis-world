@@ -634,6 +634,18 @@ async function fetchPassiveSnapshot(transport: OvisTransport, machineId: string,
   }
 }
 
+export type VerifiedPane = SessionSnapshot["panes"][number];
+
+export interface TalkVerify {
+  before?: VerifiedPane;
+  after?: (pane: Promise<VerifiedPane | undefined>, readSignal: AbortSignal) => void;
+}
+
+export function freshRevisionMatch(agent: AgentRecord, pane: VerifiedPane): boolean {
+  return (pane.agent_status === agent.attention || (agent.finishSeen === true && pane.agent_status === "done")) &&
+    statusTime(pane.agent_status, pane) === agent.changedAt && (!agent.finish || agent.finish.id === pane.finish_id);
+}
+
 // The roster verifies bindings/refusals; only the passive snapshot also
 // names the foreground process, host lifetime and terminal turn.
 export async function verifiedOccupant(transport: OvisTransport, agent: AgentRecord, signal: AbortSignal,
@@ -655,8 +667,7 @@ export async function verifiedOccupant(transport: OvisTransport, agent: AgentRec
       !sameAgentSession(row.session, pane.agent_session) || previewStamp(snapshot, pane) !== agent.previewStamp ||
       row.status !== pane.agent_status) return;
   if (check === "submit") return pane;
-  if ((row.status !== agent.attention && !(agent.finishSeen && row.status === "done")) ||
-      statusTime(row.status, pane) !== agent.changedAt || (agent.finish && agent.finish.id !== pane.finish_id) ||
+  if (!freshRevisionMatch(agent, pane) ||
       (check === "mirror" && agent.previewRevision !== undefined && pane.revision < agent.previewRevision)) return;
   return pane;
 }
@@ -696,7 +707,7 @@ async function readConversationCached(
 export async function verifiedPreview(client: ReturnType<typeof createOvisClient>, world: () => WorldModel,
   agent: AgentRecord, signal: AbortSignal, purpose: "desk" | "talk" = "desk", confirmingVisible = false,
   etagCache?: Map<string, CachedConversation>, remember?: (key: string, entry: CachedConversation) => void,
-  loadPassive?: PassiveLoader, nextSnapshotSeq?: () => number) {
+  loadPassive?: PassiveLoader, nextSnapshotSeq?: () => number, talkVerify?: TalkVerify) {
     const { key: agent_key, machineId, paneId, workspaceId, agentKind, target } = agent;
     const pc = client.machine(machineId);
     // A repaint need not reach the mirror before a speech read ends. Match
@@ -710,15 +721,17 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
     const current = () => !signal.aborted && !world().needsSnapshot && (speech
       ? sameOccupant(world().agents[agent_key]) && world().agents[agent_key]!.capabilities.speak
       : samePreviewAgent(world().agents[agent_key], agent));
+    const visibleEligible = (pane: VerifiedPane) => agentKind === "codex" && ["working", "idle", "done"].includes(agent.attention) &&
+      Number.isSafeInteger(pane.revision) && pane.revision >= 0 && !pane.scroll?.offset_from_bottom &&
+      pane.state_labels?.["ovis.view"] !== "work" && (target || !pane.agent_session) &&
+      (speech || agent.previewRevision !== undefined || agent.changedAt || agent.finish);
     try {
-      const before = await occupant();
+      const reusedBefore = Boolean(speech && !confirmingVisible && talkVerify?.before && freshRevisionMatch(agent, talkVerify.before));
+      let before = reusedBefore ? talkVerify!.before! : await occupant();
       if (!before || !current()) return;
       const session = pc.sessions.get(paneId);
       const reader = agentKind ? readerAliases.get(agentKind) ?? agentKind : agentKind;
-      const canReadVisible = agentKind === "codex" && ["working", "idle", "done"].includes(agent.attention) &&
-        Number.isSafeInteger(before.revision) && before.revision >= 0 && !before.scroll?.offset_from_bottom &&
-        before.state_labels?.["ovis.view"] !== "work" && (target || !before.agent_session) &&
-        (speech || agent.previewRevision !== undefined || agent.changedAt || agent.finish);
+      const canReadVisible = visibleEligible(before);
       const readVisible = () => session.terminal.read({ source: "visible", format: "text", lines: speech ? undefined : 120, signal });
       const cached = !speech && agent.previewStamp ? etagCache?.get(agent_key) : undefined;
       const validCache = cached && cached.stamp === agent.previewStamp ? cached : undefined;
@@ -761,7 +774,12 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
       } else if (agentKind === "codex" && page.source === "scrollback" && page.history_id === undefined && !page.turns.length &&
           (page.unavailable === "not_found" || page.unavailable === "no_reader")) {
         if (!current()) return;
-        if (!canReadVisible) {
+        if (reusedBefore) {
+          const fresh = await occupant();
+          if (!fresh || !current()) return;
+          before = fresh;
+        }
+        if (!visibleEligible(before)) {
           if (!canRetryNotFound) return;
           flushing = true;
           unverified = true;
@@ -787,7 +805,15 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
         unverified = true;
       } else return;
       if (!notModified) {
-        const after = await occupant(nextSnapshotSeq?.() ?? 0);
+        let after: VerifiedPane | undefined;
+        if (speech && talkVerify?.after) {
+          const submitAfter = verifiedOccupant(client.transport, agent, signal, "submit", loadPassive, nextSnapshotSeq?.() ?? 0);
+          talkVerify.after(submitAfter, signal);
+          const checked = await submitAfter;
+          after = checked && freshRevisionMatch(agent, checked) ? checked : undefined;
+        } else {
+          after = await occupant(nextSnapshotSeq?.() ?? 0);
+        }
         if (!current() || !after || after.agent_status !== before.agent_status ||
             after.finish_id !== before.finish_id || after.turn_failed !== before.turn_failed) return;
         if (visible && (after.revision !== before.revision || !Bun.deepEquals(after.core_status_time, before.core_status_time) ||

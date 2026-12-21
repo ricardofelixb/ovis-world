@@ -10,3 +10,4 @@ extends Resource
 @export var cursor_row := 0
 @export var listening := false
 @export var nodding := false
+@export var preparing := false

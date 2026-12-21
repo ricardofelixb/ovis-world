@@ -197,9 +197,66 @@ func _roaming_mix(session: SessionState) -> void:
 		"paneId":"h", "target":null}, true)
 	session.mirror.changed.emit()
 	controls.gaze_voice.mic.stream = null
+	var lead_actor := controls.gaze_voice._source_for("a") as Sheep
+	var target_a := controls._people["a"]
+	loader.user.position = target_a.approach
+	eye.look_at(target_a.bounds.get_center())
+	peer.hold_receipt = true
+	_key(KEY_V)
+	var sample_in := PackedVector2Array()
+	sample_in.resize(4000)
+	controls.gaze_voice.mic.feed(sample_in, 16000)
+	_key(KEY_V)
+	assert(lead_actor.is_preparing(), "second V enters preparing while transcribing")
+	_key(KEY_ESCAPE)
+	assert(not lead_actor.is_preparing(), "Esc during transcription clears preparing")
+	_key(KEY_V)
+	var err_clip: int = peer.frames[-1].clip_id
+	controls.gaze_voice.mic.feed(sample_in, 16000)
+	_key(KEY_V)
+	assert(lead_actor.is_preparing(), "second V enters preparing before error receipt")
+	peer.received.emit({"type":"voice.end", "clip_id":err_clip, "error":"Couldn't transcribe that"})
+	assert(not lead_actor.is_preparing(), "voice.end error clears preparing")
+	# Esc after a successful voiced send (before reply starts) clears preparing.
+	_key(KEY_V)
+	var esc_clip: int = peer.frames[-1].clip_id
+	controls.gaze_voice.mic.feed(sample_in, 16000)
+	_key(KEY_V)
+	peer.received.emit({"type":"voice.end", "clip_id":esc_clip, "error":""})
+	assert(lead_actor.is_preparing(), "successful voiced send keeps preparing while waiting for reply")
+	_key(KEY_ESCAPE)
+	assert(not lead_actor.is_preparing(), "Esc after send clears preparing")
+	# A voice.reply.text error after send clears preparing.
+	_key(KEY_V)
+	var reply_err_clip: int = peer.frames[-1].clip_id
+	controls.gaze_voice.mic.feed(sample_in, 16000)
+	_key(KEY_V)
+	peer.received.emit({"type":"voice.end", "clip_id":reply_err_clip, "error":""})
+	assert(lead_actor.is_preparing(), "voiced send keeps preparing before reply error")
+	peer.received.emit({"type":"voice.reply.text", "agent_key":"a", "confirm_id":"talk-%d" % reply_err_clip,
+		"sentence_id":99, "text":"", "final":true, "error":"Voice unavailable"})
+	assert(not lead_actor.is_preparing(), "voice reply error clears preparing")
+	# A fast done transition arriving before voice.end must not re-arm preparing on receipt.
+	_key(KEY_V)
+	var fast_done_clip: int = peer.frames[-1].clip_id
+	controls.gaze_voice.mic.feed(sample_in, 16000)
+	_key(KEY_V)
+	assert(lead_actor.is_preparing(), "fast-done test enters preparing on second V")
+	lead.attention = "done"
+	lead.finish = {"pc":"m", "pane":"p", "epoch":"e", "id":88}
+	session.mirror.changed.emit()
+	peer.received.emit({"type":"voice.end", "clip_id":fast_done_clip, "error":""})
+	assert(not lead_actor.is_preparing(), "done transition before voice.end is not overridden by post-send grace")
+	_key(KEY_ESCAPE)
+	lead.attention = "idle"
+	lead.erase("finish")
+	session.mirror.changed.emit()
+	peer.hold_receipt = false
 	session.comfort.change("master", 0)
 	_take("a", false)
 	assert(controls.gaze_voice.speaker.queue.is_empty())
+	assert(lead_actor.is_preparing(), "muted send keeps post-send preparing grace until working")
+	lead_actor.set_preparing(0.0)
 	session.comfort.change("master", 100)
 	_take("a")
 	var seat := controls._people.a.desk.get_node("seat_mascot") as Node3D
@@ -421,6 +478,7 @@ func _helper_mix(session: SessionState) -> void:
 	assert(not is_instance_valid(mini))
 	next_mini = loader.binder.stations[1].team.targets()["conv:m:h"]
 	assert(is_instance_valid(next_mini) and peer.frames[-1].type != "voice.cancel")
+	assert(next_mini.call(&"is_preparing"), "pre-receipt helper promotion keeps preparing active")
 	var pre_reply := {"type":"voice.reply.text", "agent_key":"h", "confirm_id":"talk-%d" % clip_id, "sentence_id":900, "text":"Too early.", "final":true}
 	peer.received.emit(pre_reply)
 	assert(controls.gaze_voice.speaker.queue.is_empty())
