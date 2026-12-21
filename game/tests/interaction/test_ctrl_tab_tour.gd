@@ -59,8 +59,31 @@ func test_ctrl_tab_wraps_on_the_current_floor_and_leaves_seated_terminal_alone()
 	for _i in 240:
 		controls.advance(1.0 / 60.0)
 	check(controls.lift.done and loader.binder.floors.size() == 2, "two floors ready")
-	# With no gaze or hop anchor, reverse starts at the last live desk on this floor.
 	var eye := controls.walk.eye
+	var away_desk := controls._people["e"]
+	controls.walk.body.global_position = Vector3(4.2, 0, 7.5)
+	eye.look_at(away_desk.bounds.get_center() + Vector3.RIGHT * 0.52)
+	# Simulate a still-rendered desk that went away. Only Tab's long-range ray reaches it.
+	var old_range: float = away_desk.max_distance
+	away_desk.max_distance = 1.0
+	session.mirror.agents["e"]["freshness"] = "away"
+	var origin := eye.global_position
+	var ray := -eye.global_basis.z
+	check(not controls.pointer.hit(origin, ray) and controls.pointer.hit(origin, ray, true) == away_desk,
+		"only the long-range reticle hits the away desk")
+	for key: String in ["a", "c"]:
+		var target := controls._people[key]
+		var center := target.bounds.get_center()
+		check(eye.is_position_in_frustum(center) and controls.pointer.hit(origin, origin.direction_to(center), true) == target,
+			"desk %s is visible off the reticle" % key)
+	root.push_input(_chord(KEY_TAB))
+	_check_jump("c")
+	session.mirror.agents["e"]["freshness"] = "live"
+	away_desk.max_distance = old_range
+	# Changing floors clears the last-hop anchor before trying a fresh reverse tour.
+	loader.binder.travel(2)
+	loader.binder.travel(1)
+	# With no gaze or hop anchor, reverse starts at the last live desk on this floor.
 	eye.look_at(eye.global_position + Vector3.UP + Vector3.FORWARD)
 	root.push_input(_chord(KEY_TAB, true))
 	check(loader.binder.current_floor == 1, "fresh Ctrl+Shift+Tab stays on floor 1")
