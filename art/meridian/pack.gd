@@ -46,13 +46,29 @@ func _initialize() -> void:
 			var key := original.resource_name
 			if key not in materials:
 				materials[key] = _finish(key, original)
-			mesh.surface_set_material(surface, materials[key])
+			var finish := materials[key]
+			if label == "Library" and key == "walnut":
+				var wood := finish as StandardMaterial3D
+				var boards := ShaderMaterial.new()
+				boards.shader = preload("res://worlds/meridian/joinery.gdshader")
+				boards.set_shader_parameter("walnut", wood.albedo_texture)
+				boards.set_shader_parameter("pores", wood.normal_texture)
+				finish = boards
+			elif label == "Library" and key == "halo":
+				var diffuser := finish.duplicate() as StandardMaterial3D
+				diffuser.albedo_color = Color("9c6536")
+				diffuser.emission = Color("ce8542")
+				finish = diffuser
+			mesh.surface_set_material(surface, finish)
 		part.owner = studio
 		if label in ["Parquet", "Panorama", "Rear", "Cab", "Pause", "Board", "Niche",
 				"Drives", "Library", "Sofa", "Salon"]:
 			part.create_trimesh_collision()
 			for child in part.find_children("*", "Node", true, false):
 				child.owner = studio
+	# Dress the render meshes only after capturing the original collision shells.
+	preload("bindery.gd").new().build(studio, materials)
+	preload("upholstery.gd").new().build(studio)
 	preload("partitions.gd").new().build(studio)
 	var scene := PackedScene.new()
 	error = scene.pack(studio)
