@@ -25,7 +25,9 @@ const OPAQUE_PARTITIONS := [
 ]
 const GLASS_PARTITIONS := [
 	Rect2(-12.25, -6.5, 1, 10.5), Rect2(-3.75, -6.5, 1, 10.5), # glass returns
-	Rect2(-11.25, 3, 2.75, 1), Rect2(-6.5, 3, 2.75, 1), # studio entrance
+	# Overlap the returns so removing shoulder clearance leaves no corner gaps.
+	# The overlap is already blocked, so the walkable footprint is unchanged.
+	Rect2(-12.25, 3, 3.75, 1), Rect2(-6.5, 3, 3.75, 1), # studio entrance
 ]
 const PARTITIONS := OPAQUE_PARTITIONS + GLASS_PARTITIONS
 
