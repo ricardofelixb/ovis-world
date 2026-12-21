@@ -75,7 +75,8 @@ func test_head_turn_darkens_close_speech() -> void:
 	actor.position.z = -1
 	speaker._process(1.0)
 	check(speaker.bus == &"Reply" and filter.cutoff_hz == 20500 and room.dry == 1.0
-		and is_equal_approx(room.wet, 0.04), "close frontal voice stays clear")
+		and is_equal_approx(room.wet, 0.03) and is_equal_approx(room.predelay_feedback, 0.0)
+		and room.room_size <= 0.25, "close frontal voice stays clear")
 	eye.rotate_y(PI)
 	speaker._process(0.016)
 	check(filter.cutoff_hz > 4500 and filter.cutoff_hz < 20500, "head turn eases in")
@@ -95,9 +96,9 @@ func test_distance_softens_only_roaming_speech() -> void:
 	speaker._process(1.0)
 	actor.position.z = -12
 	speaker._process(0.016)
-	check(room.wet > 0.04 and room.wet < 0.19, "reflections ease in")
+	check(room.wet > 0.03 and room.wet < 0.095, "reflections ease in")
 	speaker._process(1.0)
-	check(absf(filter.cutoff_hz - 5500) < 1 and absf(room.wet - 0.20) < 0.001,
+	check(absf(filter.cutoff_hz - 5500) < 1 and absf(room.wet - 0.10) < 0.001,
 		"distant frontal speech loses highs and gains reflections")
 	var preview := Preview.new()
 	eye.add_child(preview)
@@ -114,11 +115,11 @@ func test_preroll_interrupt_and_natural_release_reset_the_room() -> void:
 	actor.position.z = -12
 	speaker._process(1.0)
 	speaker.interrupt()
-	check(filter.cutoff_hz == 20500 and is_equal_approx(room.wet, 0.04), "interrupt during preroll resets Reply")
+	check(filter.cutoff_hz == 20500 and is_equal_approx(room.wet, 0.03), "interrupt during preroll resets Reply")
 	speaker.sentence({"sentence_id":2, "text":"Test.", "final":true})
 	speaker._process(1.0)
-	check(room.wet > 0.19, "next reply picks up the room")
+	check(room.wet > 0.095, "next reply picks up the room")
 	speaker._process(3.0)
-	check(filter.cutoff_hz == 20500 and is_equal_approx(room.wet, 0.04), "natural release resets Reply")
+	check(filter.cutoff_hz == 20500 and is_equal_approx(room.wet, 0.03), "natural release resets Reply")
 	actor.free()
 	eye.free()

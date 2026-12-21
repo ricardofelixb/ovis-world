@@ -221,7 +221,7 @@ func _release() -> void:
 		_acoustics_active = false
 		volume_db = 0.0
 		_filter.cutoff_hz = 20500.0
-		_room.wet = 0.04
+		_room.wet = 0.03
 
 
 func _exit_tree() -> void:
@@ -285,10 +285,10 @@ func _acoustics(eye: Camera3D, delta: float) -> void:
 	var rear := smoothstep(0.0, 1.0, -azimuth)
 	var cutoff := lerpf(lerpf(20500.0, 5500.0, far), 4100.0, rear)
 	_filter.cutoff_hz = lerpf(_filter.cutoff_hz, minf(cutoff, Occlusion.CUTOFF_HZ[barrier]), blend)
-	var wet := lerpf(0.04, 0.20, far)
+	var wet := lerpf(0.03, 0.10, far)
 	if zone_send.is_valid():
 		var send: float = zone_send.call(global_position)
-		wet *= 1.0 + 0.5 * send
+		wet *= 1.0 + 0.35 * send
 	_room.wet = lerpf(_room.wet, wet, blend)
 
 
