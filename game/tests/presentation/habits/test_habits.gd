@@ -198,6 +198,44 @@ func test_syllable_emphasis_leaves_no_nod_or_jaw_offset_at_rest() -> void:
 	actor.free()
 
 
+func _check_cigar_puffs(cues: Cues, actor: Cast, species: String) -> void:
+	var cigar := actor.find_child("Cigar", true, false) as Node3D
+	check(cigar != null, "%s has a cigar" % species)
+	if not cigar:
+		return
+	var ember := (cigar.get_node("Ember") as MeshInstance3D).mesh.surface_get_material(0) as StandardMaterial3D
+	var max_dist := 0.065 if species == "penguin" else 0.032
+	var puffs := 0
+	var last_draw := -INF
+	var drawing := false
+	var duration := cues._habits.duration
+	for _tick in range(1, ceili(duration / 0.25)):
+		cues.advance(0.25, 23.0)
+		actor._process(0.25)
+		var t := cues._habits.elapsed
+		var tip := cigar.to_global(Vector3(0.0, 0.0, Cast.CIGAR_MOUTHPIECE_Z))
+		var distance := tip.distance_to(actor.mouth_position())
+		var heat := ember.emission_energy_multiplier
+		if distance <= max_dist and not drawing:
+			if puffs == 0:
+				check(t >= 2.0 and t <= 3.0, "%s raises the cigar before drawing" % species)
+			else:
+				check(t - last_draw >= 12.0 and t - last_draw <= 15.0, "%s spaces out puffs at %.2fs" % [species, t])
+			last_draw = t
+			puffs += 1
+			drawing = true
+		elif distance > max_dist and drawing:
+			check(t - last_draw >= 2.0 and t - last_draw <= 3.0, "%s draws slowly at %.2fs" % [species, last_draw])
+			check(t <= duration - 3.5, "%s finishes drawing before tucking away" % species)
+			drawing = false
+		if t - last_draw == 1.0:
+			check(drawing and heat > 5.0, "%s brightens the ember at the mouth" % species)
+		elif t - last_draw == 6.0:
+			check(distance > 0.12 and heat > 0.0 and heat < 3.0, "%s rests with a warm ember between puffs" % species)
+	check(puffs == 4 and not drawing, "%s takes four complete puffs in 54 seconds, got %d" % [species, puffs])
+	cues.advance(0.25, 23.0)
+
+
 func test_all_six_cast_species_run_all_habits_cleanly() -> void:
 	var desk := HeroDesk.instantiate() as Node3D
 	(Engine.get_main_loop() as SceneTree).root.add_child(desk)
@@ -211,24 +249,16 @@ func test_all_six_cast_species_run_all_habits_cleanly() -> void:
 		var actor := cues.actor as Cast
 		for habit: StringName in [&"glance", &"stretch", &"coffee", &"cigar"]:
 			cues.trigger_habit(habit)
-			var peak_checked := false
-			var steps := ceili(Habits.DURATIONS[habit] / 0.1) + 1
-			for _tick in steps:
-				cues.advance(0.1, 23.0)
-				actor._process(0.1)
-				if habit == &"cigar" and not peak_checked and cues._habits.elapsed >= 1.7:
-					peak_checked = true
-					var cigar := actor.find_child("Cigar", true, false) as Node3D
-					check(cigar != null, "%s cigar exists at puff peak" % species)
-					if cigar:
-						var unlit := cigar.to_global(Vector3(0.0, 0.0, Cast.CIGAR_MOUTHPIECE_Z))
-						var mouth := actor.mouth_position()
-						var max_dist := 0.065 if species == "penguin" else 0.032
-						check(unlit.distance_to(mouth) <= max_dist, "%s cigar reaches mouth at puff peak (%.3fm)" % [species, unlit.distance_to(mouth)])
+			if habit == &"cigar":
+				_check_cigar_puffs(cues, actor, species)
+			else:
+				for _tick in ceili(Habits.DURATIONS[habit] / 0.1) + 1:
+					cues.advance(0.1, 23.0)
+					actor._process(0.1)
 			check(mug.transform.is_equal_approx(coaster), "%s %s returns mug" % [species, habit])
 			check(actor.find_child("Cigar", true, false) == null, "%s %s cleans up cigar" % [species, habit])
-	# Sweep bot cigar at 60 FPS across both look sides and full duration so neither
-	# puff nor its raise/lower arc clips the visor.
+	# Sweep the raise, first puff and tuck at 60 FPS. Sample the repeated arcs
+	# and long rests more sparsely on both look sides.
 	cues.apply({"key": "bot-sweep", "species": "bot", "attention": "idle", "freshness": "live"}, false, false)
 	var bot := cues.actor as Cast
 	var hand := bot.get_node("Hand1") as MeshInstance3D
@@ -239,9 +269,9 @@ func test_all_six_cast_species_run_all_habits_cleanly() -> void:
 		cues.trigger_habit(&"cigar", look_side)
 		var max_clipped := 0
 		var worst_t := 0.0
-		var dt := 1.0 / 60.0
-		var frames := ceili(Habits.DURATIONS[&"cigar"] / dt) + 2
-		for _f in frames:
+		while cues._habits.active == &"cigar":
+			var t := cues._habits.elapsed
+			var dt := 1.0 / 60.0 if t < 6.5 or t > cues._habits.duration - 2.0 else 0.15
 			cues.advance(dt, 23.0)
 			bot._process(dt)
 			var head_to_hand := head.global_transform.affine_inverse() * hand.global_transform
