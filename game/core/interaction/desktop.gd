@@ -6,7 +6,7 @@ const Target = preload("interactable.gd")
 const Pointer = preload("pointer.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 const WorldContract = preload("res://core/world_contract.gd")
-const DESK_MAX_DISTANCE := 7.0
+const DESK_MAX_DISTANCE := 12.0
 # Only non-lead targets show a prompt after roaming dwell. Tab and activation stay instant.
 const GAZE_DWELL_SECONDS := 0.15
 # Leave the left blotter clear even from the 1.5 m approach point.
