@@ -24,6 +24,11 @@ var _near := false
 var _listening := false
 var _nod := 0.0
 var _tilt := 0.0
+var _lean := 0.0
+var _work_blend := 0.0
+var _eye_y := 0.0
+var _eye_open := 1.0
+var _arms_ready := false
 var _reduced := false
 var _hands: Array[MeshInstance3D] = []
 var _sleeves: Array[MeshInstance3D] = []
@@ -100,8 +105,11 @@ func pose(member: Dictionary, selected: bool, stale: bool, reduced: bool) -> voi
 	_reduced = reduced
 	if reduced or _rest:
 		_nod = 0.0
+		_tilt = 0.0
+		_lean = 0.0
 	set_process(_moving)
-	_animate(_time if _moving else 0.0)
+	if not _arms_ready or not _moving:
+		_animate(_time if _moving else 0.0)
 
 
 func set_attention(target_local: Vector3, distance: float) -> void:
@@ -125,7 +133,8 @@ func set_listening(on: bool) -> void:
 	_listening = on
 	if on:
 		_nod = 0.0
-	_animate(_time if _moving else 0.0)
+	if not _moving:
+		_animate(0.0)
 
 
 func is_listening() -> bool:
@@ -136,7 +145,8 @@ func acknowledge_send() -> void:
 	if _reduced or _rest:
 		return
 	_nod = NOD_DURATION
-	_animate(_time if _moving else 0.0)
+	if not _moving:
+		_animate(0.0)
 
 
 func set_speaking(amount: float, width := 0.0) -> void:
@@ -167,6 +177,9 @@ func _process(delta: float) -> void:
 
 func _animate(t: float, delta := 0.0) -> void:
 	var active_work := _working and not _listening
+	var snap := not _arms_ready or _reduced or _rest
+	var rate := 1.0 if snap else (1.0 - exp(-delta * 10.0) if delta > 0.0 else 0.0)
+	_work_blend = lerpf(_work_blend, 1.0 if active_work else 0.0, rate)
 	var bounce := maxf(0, sin(4*t)) if _done and not _listening else 0.0
 	var wave := sin(10*t) * smoothstep(.3, .9, sin(2*t)) if _asking and not _listening else 0.0
 	var reading := .42 if species == &"pi" else .54
@@ -175,36 +188,46 @@ func _animate(t: float, delta := 0.0) -> void:
 	var track := _has_attention and not _rest and (_listening or _nod > 0.0 or _voice > 0.01 or (_near and not _working and not _asking and not _done))
 	var target := _aim if track \
 		else Vector2(nod + .032*sin(t*4), glance*sin(t*1.7))
-	_look = target if delta <= 0.0 else _look.lerp(target, 1.0 - exp(-delta * 10.0))
+	_look = target if snap else (_look.lerp(target, rate) if delta > 0.0 else _look)
 	var nod_pitch := 0.26 * sin(PI * (1.0 - _nod / NOD_DURATION)) if _nod > 0.0 and not _reduced and not _rest else 0.0
-	var lean_z := 0.025 if _listening and not _reduced and not _rest else 0.0
+	var lean_target := 0.025 if _listening and not _reduced and not _rest else 0.0
+	_lean = 0.0 if _reduced or _rest else (lerpf(_lean, lean_target, rate) if delta > 0.0 else _lean)
 	var tilt_target := 0.09 if _listening and not _reduced and not _rest else 0.0
-	_tilt = tilt_target if delta <= 0.0 else lerpf(_tilt, tilt_target, 1.0 - exp(-delta * 10.0))
-	_head.position = SEAT + Vector3(0.0, .5 + .009*sin(t*3) + .034*bounce, lean_z)
+	_tilt = 0.0 if _reduced or _rest else (lerpf(_tilt, tilt_target, rate) if delta > 0.0 else _tilt)
+	_head.position = SEAT + Vector3(0.0, .5 + .009*sin(t*3) + .034*bounce, _lean)
 	_head.rotation = Vector3(_look.x + nod_pitch, _look.y, -.13 if _asking else _tilt + .055*sin(t*2))
-	_eyes.position.y = -.012 if active_work else 0.0
-	var openness := Cast.FOCUS_EYES if active_work else 0.85 if _listening and not _rest else 1.0
-	_eyes.scale.y = .16 if _rest else openness * (1.0 - .92*smoothstep(.996, 1, sin(t*1.45)))
-	_arm(0, -1, t, bounce, wave, active_work)
-	_arm(1, 1, t, bounce, wave, active_work)
+	_eye_y = lerpf(_eye_y, -.012 if active_work else 0.0, rate)
+	_eyes.position.y = _eye_y
+	var open_target := Cast.FOCUS_EYES if active_work else 0.85 if _listening and not _rest else 1.0
+	_eye_open = lerpf(_eye_open, open_target, rate)
+	_eyes.scale.y = .16 if _rest else _eye_open * (1.0 - .92*smoothstep(.996, 1, sin(t*1.45)))
+	_arm(0, -1, t, bounce, wave, active_work, delta, snap)
+	_arm(1, 1, t, bounce, wave, active_work, delta, snap)
+	_arms_ready = true
 
 
-func _arm(index: int, side: int, t: float, bounce: float, wave: float, active_work: bool) -> void:
+func _arm(index: int, side: int, t: float, bounce: float, wave: float, active_work: bool, delta := 0.0, snap := false) -> void:
 	var hand := _hands[index]
 	var point := Vector3(.22*side, .115, .237)
 	var raised := not _listening and (_done or (_asking and side == 1))
 	if raised:
 		point = Vector3((.289 + .021*wave)*side, .472 + .032*wave + .067*bounce, .223)
 	elif active_work:
-		point = Vector3(.111*side, .094 + .045*maxf(0, side*sin(19*t)), .333)
+		point = Vector3(.111*side, .094 + .045*_work_blend*maxf(0, side*sin(19*t)), .333)
 	var pitch := .2 if species == &"crab" else -.79
 	var angle := Vector3(pitch, 0, side*(.29 + wave*.51)) if raised else Vector3.ZERO
-	if hand.position.is_equal_approx(SEAT + point) and hand.rotation.is_equal_approx(angle):
+	var target_pos := SEAT + point
+	if hand.position.is_equal_approx(target_pos) and hand.rotation.is_equal_approx(angle):
 		return
-	hand.position = SEAT + point
-	hand.rotation = angle
+	var arm_rate := lerpf(12.0, 26.0, _work_blend) if active_work and not raised else 12.0
+	var weight := 1.0 if snap else (1.0 - exp(-delta * arm_rate) if delta > 0.0 else 0.0)
+	if weight <= 0.0:
+		return
+	hand.position = hand.position.lerp(target_pos, weight)
+	hand.rotation = hand.rotation.lerp(angle, weight)
+	var cur := hand.position - SEAT
 	var shoulder := Vector3(.141*side, .213, .053)
-	var axis := point - shoulder
+	var axis := cur - shoulder
 	var basis := Basis(Quaternion(Vector3.BACK, axis.normalized()))
 	basis.z *= (axis.length() + .026) / .15
-	_sleeves[index].transform = Transform3D(basis, SEAT + (shoulder + point)*.5)
+	_sleeves[index].transform = Transform3D(basis, SEAT + (shoulder + cur)*.5)

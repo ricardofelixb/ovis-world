@@ -14,6 +14,7 @@ var arms: Array[TwoBoneIK3D] = []
 var _targets: Array[Marker3D] = []
 var rig: Skeleton3D
 var phase := 0.0
+var _typing_blend := 0.0
 var pitches := [0.0, 0.0] as Array[float]
 var cushion: MeshInstance3D
 var _last_cushion := -1.0
@@ -69,6 +70,7 @@ func advance(pose: StringName, time: float, intensity: float, delta: float) -> v
 		flag.rotation.z = move_toward(flag.rotation.z, target_flag, absf(lowered) * delta / 0.24)
 	var sip := pose == &"coffee"
 	var typing := pose == &"typing"
+	_typing_blend = move_toward(_typing_blend, 1.0 if typing else 0.0, delta * 8.0) if delta > 0.0 else (1.0 if typing else 0.0)
 	if typing:
 		phase += delta * lerpf(0.83, 2.5, clampf(intensity, 0, 1))
 	var lift := smoothstep(0.5, 1.25, time) * (1 - smoothstep(1.8, 2.6, time)) if sip else 0.0
@@ -82,7 +84,7 @@ func advance(pose: StringName, time: float, intensity: float, delta: float) -> v
 	for i in 2:
 		var ik := arms[i]
 		var side := 1 - 2 * i
-		var stroke := 0.5 * (1 + side * cos(TAU * phase)) if typing else 0.0
+		var stroke := 0.5 * (1 + side * cos(TAU * phase)) * _typing_blend
 		var sole := Vector3(-side * 0.0395, -0.0526, 0.0594)
 		# Rock the wrist about the toe rather than sliding the contact across the key.
 		pitches[i] = deg_to_rad(18) * stroke

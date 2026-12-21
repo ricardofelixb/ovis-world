@@ -134,7 +134,7 @@ func _play(pose: StringName, delta: float) -> void:
 	if current != pose:
 		pose_time = 0
 		# travel queues behind an unfinished fade. Never queue stale input.
-		if pose == &"still" or current == &"typing" or not playback.get_fading_from_node().is_empty():
+		if pose == &"still" or not playback.get_fading_from_node().is_empty():
 			playback.start(pose)
 		else:
 			playback.travel(pose)
