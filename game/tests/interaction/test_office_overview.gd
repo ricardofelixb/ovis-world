@@ -608,6 +608,35 @@ func test_overview_releases_movement_before_roaming_resumes() -> void:
 	_teardown()
 
 
+func test_camera_eases_into_overview_without_pitching_past_the_floor() -> void:
+	_office()
+	session.reduced_motion = false
+	var view := controls.overview
+	root.push_input(_chord())
+	var step := Overview.FLIGHT / 20
+	var start := view.camera.global_position
+	var previous := view.camera.global_rotation.x
+	var poses: Array[Transform3D] = [view.camera.global_transform]
+	for i in 20:
+		controls.advance(step)
+		var pitch := view.camera.global_rotation.x
+		check(pitch <= previous + 0.0001, "tilt continuously toward the final angle")
+		previous = pitch
+		poses.append(view.camera.global_transform)
+		if i == 14:
+			check(view.desks.modulate.a > 0 and view.desks.modulate.a < 1, "labels fade in before settling")
+	var end := view.camera.global_position
+	check(poses[1].origin.distance_to(start) < start.distance_to(end) * 0.01, "gentle lift")
+	check(poses[19].origin.distance_to(end) < start.distance_to(end) * 0.01, "gentle stop")
+	root.push_input(_key(KEY_ESCAPE))
+	for i in range(19, 0, -1):
+		controls.advance(step)
+		check(view.camera.global_position.distance_to(poses[i].origin) < 0.001, "return retraces the flight")
+	controls.advance(step * 2)
+	check(not view.visible and controls.walk.eye.current, "restore eye without a final jump")
+	_teardown()
+
+
 func test_flight_reverses_to_the_eye_and_keeps_input_until_landing() -> void:
 	_office()
 	_sit("a")
@@ -621,7 +650,7 @@ func test_flight_reverses_to_the_eye_and_keeps_input_until_landing() -> void:
 		"take off at the live pose and lens")
 	controls.advance(0.19)
 	var halfway := overview.camera.global_position.y
-	controls.advance(0.25)
+	controls.advance(Overview.FLIGHT - 0.18)
 	var top := overview.camera.global_position.y
 	check(halfway > eye.global_position.y and halfway < top, "camera climbs over time")
 	root.push_input(_key(KEY_ESCAPE))
@@ -631,7 +660,7 @@ func test_flight_reverses_to_the_eye_and_keeps_input_until_landing() -> void:
 		"camera glides down before handing back the eye")
 	root.push_input(_key(KEY_A))
 	root.push_input(_click(Vector2.ZERO, MOUSE_BUTTON_WHEEL_UP))
-	controls.advance(0.25)
+	controls.advance(Overview.FLIGHT - 0.18)
 	check(not overview.visible and eye.current and pose.is_equal_approx(eye.global_transform), "land exactly at seat")
 	check(not _leaked() and controls.walk.seated, "return flight consumes input without leaving seat")
 	root.push_input(_chord())
