@@ -296,7 +296,16 @@ function visibleCodex(value: string, working: boolean) {
     if (progress) return;
     if (codexRecap.test(line)) {
       if (!text) return;
-      while (codexRecapContinuation.test(body[i] ?? "")) i++;
+      while (i < body.length) {
+        if (codexRecapContinuation.test(body[i]!)) { i++; continue; }
+        let next = i;
+        while (next < body.length && body[next] === "") next++;
+        if (next > i && next < body.length && codexRecapContinuation.test(body[next]!)) {
+          i = next + 1;
+          continue;
+        }
+        break;
+      }
       continue;
     }
     final = false;

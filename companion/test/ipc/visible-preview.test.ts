@@ -202,7 +202,7 @@ test("Codex visible fallback skips trailing Recap block and its wrapped lines wi
   const f = await remote("done");
   try {
     f.data.read.text = screen(
-      "▸ Worked for 5s\n\n• Installed and built the release.\n\n  Restart the app to load it.\n\n  ↳ Recap: Built the private release binary.\n           Verified private checks passed.\n           No errors found.",
+      "▸ Worked for 5s\n\n• Installed and built the release.\n\n  Restart the app to load it.\n\n  ↳ Recap: Built the private release binary.\n           Verified private checks passed.\n\n           Next: restart the private app.",
       false,
     );
     await f.ask();
