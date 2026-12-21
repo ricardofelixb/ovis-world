@@ -57,13 +57,13 @@ func test_first_tab_prefers_a_direct_distant_hit_over_a_more_centered_desk() -> 
 	var eye := Camera3D.new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(eye)
 	var pointer := Pointer.new()
-	var centered := Interactable.new(Vector3(-0.65, 0, -18), Vector3.ONE)
-	var direct := Interactable.new(Vector3(0.45, 0, -9), Vector3.ONE)
+	var centered := Interactable.new(Vector3(-0.65, 0, -24), Vector3.ONE)
+	var direct := Interactable.new(Vector3(0.45, 0, -14), Vector3.ONE)
 	for target: Interactable in [centered, direct]:
 		target.max_distance = Desktop.DESK_MAX_DISTANCE
 	pointer.targets.assign([centered, direct])
 	pointer.cycle(1, eye)
-	check(pointer.current == direct, "the reticle clips the edge of the nearer desk beyond 7 m")
+	check(pointer.current == direct, "the reticle clips the edge of the nearer desk beyond 12 m")
 	check(not pointer.hit(Vector3.ZERO, Vector3.FORWARD), "ordinary gaze stays range limited")
 	eye.free()
 
@@ -155,6 +155,12 @@ func test_max_distance_caps_gaze_hits() -> void:
 	check(pointer.hit(Vector3.ZERO, Vector3.FORWARD) == unlimited, "unlimited target stays hittable")
 	pointer.targets.assign([negative])
 	check(pointer.hit(Vector3.ZERO, Vector3.FORWARD) == null, "negative max_distance never hits")
+	# Use an exact center distance here, independent of station transform rounding.
+	var mini := Interactable.new(Vector3(0, 0, -8), Vector3(0.18, 0.19, 0.16))
+	mini.miniature = true
+	mini.max_distance = Desktop.DESK_MAX_DISTANCE
+	pointer.targets.assign([mini])
+	check(pointer.hit(Vector3.ZERO, Vector3.FORWARD) == null, "helper center at exactly 8 m misses")
 
 
 func test_miniatures_hit_outside_shrunken_desk_and_respect_occlusion() -> void:
@@ -251,13 +257,14 @@ func test_meridian_desk_bounds_wrap_agent_monitor_and_helpers_across_rotations()
 			helper_targets[key] = mini
 		floor_pointer.targets.append_array(pointer.targets)
 		var near_eye := desk.to_global(Vector3(0.0, 1.65, 2.5))
-		var mid_eye := desk.to_global(Vector3(0.0, 1.65, 6.7))
-		var far_eye := desk.to_global(Vector3(0.0, 1.65, 8.0))
+		var mid_eye := desk.to_global(Vector3(0.0, 1.65, 11.9))
+		var far_eye := desk.to_global(Vector3(0.0, 1.65, 13.9))
 		check(pointer.hit(near_eye, near_eye.direction_to(desk.to_global(Vector3(0.0, 1.15, 0.0)))) == occupied,
 			"yaw %s monitor hits occupied desk" % yaw)
 		check(pointer.hit(near_eye, near_eye.direction_to(desk.to_global(Vector3(0.56, 1.15, -0.63)))) == occupied,
 			"yaw %s mascot hits occupied desk" % yaw)
-		for edge: Vector3 in [Vector3(-0.52, 1.54, 0), Vector3(0.86, 0.76, 0.25), Vector3(0.94, 1.2, -0.10)]:
+		for edge: Vector3 in [Vector3(-0.52, 1.54, 0), Vector3(0.86, 0.76, 0.25), Vector3(0.94, 1.2, -0.10),
+				Vector3(1.06, 1.2, 0.35), Vector3(0, 1.66, 0)]:
 			check(pointer.hit(near_eye, near_eye.direction_to(desk.to_global(edge))) == occupied,
 				"yaw %s gaze near monitor, tabletop or mascot edge %s hits" % [yaw, edge])
 		check(pointer.hit(near_eye, near_eye.direction_to(desk.to_global(Vector3(0.0, 0.45, 0.65)))) == null,
@@ -266,27 +273,31 @@ func test_meridian_desk_bounds_wrap_agent_monitor_and_helpers_across_rotations()
 			"yaw %s under-desk space misses occupied desk" % yaw)
 		check(pointer.hit(near_eye, near_eye.direction_to(desk.to_global(Vector3(-0.75, 1.15, 0.0)))) == null,
 			"yaw %s empty left air misses occupied desk" % yaw)
+		var approach := desk.to_global(Vector3(0, 1.65, 1.5))
+		check(pointer.hit(approach, approach.direction_to(desk.to_global(Vector3(-0.75, 1.0, 0)))) == null,
+			"yaw %s left blotter stays clear at the approach point" % yaw)
 		var side_eye := desk.to_global(Vector3(2.2, 1.65, -0.63))
+		check(pointer.hit(side_eye, side_eye.direction_to(desk.to_global(Vector3(1.05, 1.15, -1.0)))) == occupied,
+			"yaw %s rear corner hits from the side" % yaw)
 		check(pointer.hit(side_eye, side_eye.direction_to(desk.to_global(Vector3(0.56, 1.15, -0.89)))) == occupied,
 			"yaw %s back of mascot hits from the side" % yaw)
 		check(pointer.hit(side_eye, side_eye.direction_to(desk.to_global(Vector3(0.56, 1.15, -0.63)))) == occupied,
 			"yaw %s mascot hits occupied desk from the side" % yaw)
 		check(pointer.hit(mid_eye, mid_eye.direction_to(desk.to_global(Vector3(0.0, 1.15, 0.0)))) == occupied,
-			"yaw %s occupied desk ~6.5 m away still hits" % yaw)
+			"yaw %s occupied desk hits at ~11.5 m contact distance" % yaw)
 		check(pointer.hit(far_eye, far_eye.direction_to(desk.to_global(Vector3(0.0, 1.15, 0.0)))) == null,
-			"yaw %s occupied desk beyond max distance misses" % yaw)
-		# Helpers stop at the desk cap even inside their 8 m draw distance.
+			"yaw %s occupied desk misses at ~13.5 m contact distance" % yaw)
+		# At 8 m only the underlying desk can still hit, not the helper or +N.
 		var front := desk.global_basis.z.normalized()
 		for key: String in helper_targets:
 			var mini: Interactable = helper_targets[key]
 			var center := mini.bounds.get_center()
-			for reach: float in [6.5, 7.5]:
+			var behind := occupied if occupied.bounds.has_point(center) else null
+			for reach: float in [7.5, 8.5]:
 				var eye := center + front * reach
-				var expected: Interactable = mini if reach < Desktop.DESK_MAX_DISTANCE else null
+				var expected := mini if reach < 8.0 else behind
 				check(pointer.hit(eye, eye.direction_to(center)) == expected,
 					"yaw %s helper %s at %s m" % [yaw, key, reach])
-		check(pointer.hit(far_eye, far_eye.direction_to(helper_targets["h0"].bounds.get_center())) == null,
-			"yaw %s helper beyond max distance misses" % yaw)
 		# Vacant desk wraps monitor and nameplate without the empty guest or mascot stools.
 		var vacant := Interactable.new(
 			desk.to_global(Desktop.VACANT_BOUNDS_CENTER),
@@ -305,9 +316,9 @@ func test_meridian_desk_bounds_wrap_agent_monitor_and_helpers_across_rotations()
 		check(pointer.hit(side_eye, side_eye.direction_to(desk.to_global(Vector3(0.56, 1.15, -0.63)))) == null,
 			"yaw %s vacant empty mascot seat misses from the side" % yaw)
 		check(pointer.hit(mid_eye, mid_eye.direction_to(desk.to_global(Vector3(0.0, 1.15, 0.0)))) == vacant,
-			"yaw %s vacant desk ~6.5 m away still hits" % yaw)
+			"yaw %s vacant desk hits at ~11.5 m contact distance" % yaw)
 		check(pointer.hit(far_eye, far_eye.direction_to(desk.to_global(Vector3(0.0, 1.15, 0.0)))) == null,
-			"yaw %s vacant desk beyond max distance misses" % yaw)
+			"yaw %s vacant desk misses at ~13.5 m contact distance" % yaw)
 	# Test helper and badge priority with every neighboring desk present.
 	for mini in floor_pointer.targets:
 		if not mini.miniature:

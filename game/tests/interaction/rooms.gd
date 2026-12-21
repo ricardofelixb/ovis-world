@@ -523,6 +523,8 @@ func _run() -> void:
 		_stand()
 		peer.frames.clear()
 	# Once walking, E cancels the walk and fade-travels to the gazed target.
+	# Start in the aisle so lead02 doesn't block the lift panel.
+	controls.walk.body.global_position = Vector3(7.7, 0, 3.0)
 	session.comfort.change("reduce_motion", false)
 	_press(KEY_TAB, JOY_BUTTON_RIGHT_SHOULDER)
 	_press(KEY_ENTER, JOY_BUTTON_A)
