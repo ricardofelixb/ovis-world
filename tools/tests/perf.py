@@ -71,8 +71,8 @@ signal.pause()
         self.fake_sway()
         tools = self.root / 'tools'
         tools.mkdir()
-        for script in Path('tools').glob('*.sh'):
-            shutil.copy(script, tools)
+        for name in ('godot.sh', 'render-godot.sh', 'headless-wayland.sh'):
+            shutil.copy(Path('tools') / name, tools)
         godot = tools / 'godot.sh'
         godot.write_text('#!/bin/sh\nprintf "%s\\n" "$WAYLAND_DISPLAY" "$@"\n')
         uname = self.root / 'uname'
@@ -109,6 +109,7 @@ signal.pause()
 
     def test_private_display_and_cleanup_on_child_failure(self):
         self.fake_sway()
+        self.env['WAYLAND_SOCKET'] = '42'
         run = self.run_helper('''
 import os, sys
 from pathlib import Path
@@ -116,6 +117,8 @@ runtime = Path(os.environ['XDG_RUNTIME_DIR'])
 assert runtime.parent == Path(os.environ['TMPDIR'])
 assert runtime.stat().st_mode & 0o777 == 0o700
 assert os.environ['WAYLAND_DISPLAY'] == 'wayland-7'
+assert 'WAYLAND_SOCKET' not in os.environ
+assert 'DISPLAY' not in os.environ
 assert (runtime / 'wayland-7').is_socket()
 print(runtime, (runtime / 'pid').read_text(), sep='\\n')
 sys.exit(23)
