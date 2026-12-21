@@ -163,6 +163,9 @@ static func retiring_playbacks() -> Array[WeakRef]:
 
 func _release() -> void:
 	if _playback:
+		# The stereo reverb keeps mixing after stop(). Keep its tail out of
+		# Voice until the next sentence starts, including during previews.
+		_gain(0.0)
 		_prune_retiring()
 		if _retiring.size() == MAX_RETIRING:
 			_retiring.pop_front()
@@ -177,8 +180,6 @@ func _release() -> void:
 
 
 func _exit_tree() -> void:
-	if _playback:
-		_gain(0.0)
 	_release()
 
 
