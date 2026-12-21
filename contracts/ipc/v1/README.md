@@ -73,6 +73,8 @@ On a fork with voice input and speech, send `talk.begin` while roaming with no f
 
 On a fork with speech, send `speech.replay` while roaming with no focused desk to read an agent’s latest verified reply aloud. Include the gazed `agent_key`, its `previewStamp` as `stamp`, a fresh `confirm_id` (`replay-<clip_id>`) and the assigned `voice`. It needs no terminal grant, drive access or microphone, and streams via `voice.reply.text` with the same `confirm_id` and PCM format 2 chunks (or a final error frame when no reply is available). `voice.cancel` stops playback.
 
+`seen.share` is accepted for the focused lead, or while unfocused for a live non-helper lead acknowledged by a standing jump or roaming Talk/Replay. The companion verifies the exact finish identity and never marks seen optimistically.
+
 ## Link state
 
 Use `link.state_changed` for transport transitions, `link.status()` for display and `link.received(frame)` for `link.state` updates. `READY` means authenticated IPC, not a populated roster. Read `link.mirror.agents` and `.machines` on `link.mirror.changed` and on initial world bind. Treat them as read-only. Ignore revision comparisons across restarts: a snapshot replaces both dictionaries and may lower `.rev`. A gap sets `.needs_snapshot` until a replacement arrives. On shutdown `launcher.stop()` or removing the launcher from the tree sends `bye`; never do this on world switch.

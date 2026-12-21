@@ -155,7 +155,8 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
             }
             break;
           case "seen.share":
-            if (focused && msg.agent_key === focused) seen?.(focused, msg.finish);
+            if (typeof msg.agent_key === "string" && msg.agent_key && (!focused || msg.agent_key === focused))
+              seen?.(msg.agent_key, msg.finish);
             break;
           case "bye": finish("bye"); break;
         }

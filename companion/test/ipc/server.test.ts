@@ -126,3 +126,21 @@ test("major mismatch reports incompatible without opening Ovis", async () => {
   expect(game.messages).toEqual(["incompatible"]);
   expect(opened).toBe(false);
 });
+
+test("seen.share accepts unfocused keys and enforces focus match while seated", async () => {
+  const shared: [string, unknown][] = [];
+  const server = startIpc(() => () => {}, undefined, (key, finish) => shared.push([key, finish]));
+  const { ws, messages, closed } = dial(server.port, server.token);
+  while (!messages.length) await Bun.sleep(2);
+  const finish = { pc: "sky", pane: "p", epoch: "e", id: 1 };
+  ws.send(JSON.stringify({ v: 1, type: "seen.share", agent_key: "", finish }));
+  ws.send(JSON.stringify({ v: 1, type: "seen.share", agent_key: "a", finish }));
+  ws.send(JSON.stringify({ v: 1, type: "focus.set", agent_key: "b" }));
+  ws.send(JSON.stringify({ v: 1, type: "seen.share", agent_key: "a", finish }));
+  ws.send(JSON.stringify({ v: 1, type: "seen.share", agent_key: "b", finish }));
+  ws.send(JSON.stringify({ v: 1, type: "focus.set", agent_key: null }));
+  ws.send(JSON.stringify({ v: 1, type: "seen.share", agent_key: "c", finish }));
+  ws.send(JSON.stringify({ v: 1, type: "bye" }));
+  await closed;
+  expect(shared).toEqual([["a", finish], ["b", finish], ["c", finish]]);
+});

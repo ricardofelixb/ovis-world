@@ -254,17 +254,22 @@ func _replay_mix(session: SessionState) -> void:
 	machine.drive = false
 	lead.capabilities.dictate = false
 	lead.pendingPrompt = true
+	lead.attention = "done"
+	lead.finish = {"pc":"m", "pane":"p", "epoch":"e", "id":7}
+	lead.finishSeen = false
 	session.mirror.changed.emit()
 	session.comfort.change("voice", 0)
 	peer.frames.clear()
 	_key(KEY_R)
-	assert(peer.frames.is_empty(), "muted replay does not request speech")
+	assert(peer.frames.is_empty(), "muted replay does not request speech or share seen")
 	var status := controls.gaze_voice.get_node("VoiceStatus") as Label
 	assert(status.visible and "muted" in status.text.to_lower())
 	session.comfort.change("voice", 100)
 	_key(KEY_R)
-	var req: Dictionary = peer.frames[-1]
+	var req: Dictionary = peer.frames[0]
 	assert(req.type == "speech.replay" and req.agent_key == "a" and req.stamp == "test" and str(req.confirm_id).begins_with("replay-"))
+	assert(peer.frames.any(func(f: Dictionary) -> bool: return f.get("type") == "seen.share" and f.get("agent_key") == "a"),
+		"starting replay marks a finished lead seen")
 	assert(status.visible and "Reading" in status.text)
 	var reply := {"type":"voice.reply.text", "agent_key":"a", "confirm_id":req.confirm_id,
 		"sentence_id":41, "text":"Replaying the latest answer.", "final":false}
@@ -278,19 +283,22 @@ func _replay_mix(session: SessionState) -> void:
 	_key(KEY_R)
 	assert(peer.frames[-1].type == "voice.cancel" and sheep.input.speaking_envelope == 0, "second R stops replay")
 	# Error frame surfaces clearly.
+	peer.frames.clear()
 	_key(KEY_R)
-	var empty_req: Dictionary = peer.frames[-1]
+	var empty_req: Dictionary = peer.frames[0]
 	assert(empty_req.type == "speech.replay")
 	peer.received.emit({"type":"voice.reply.text", "agent_key":"a", "confirm_id":empty_req.confirm_id,
 		"sentence_id":42, "text":"", "final":true, "error":"No reply to play."})
 	assert(status.visible and status.text == "No reply to play.")
-	# Helper miniature replay animates its mouth and stops on Esc.
+	# Helper miniature replay animates its mouth, stops on Esc, and never shares seen.
 	var helper_target: Desktop.Target = controls._people["h"]
 	loader.user.position = helper_target.approach
 	eye.look_at(helper_target.bounds.get_center())
+	peer.frames.clear()
 	_key(KEY_R)
 	var helper_req: Dictionary = peer.frames[-1]
 	assert(helper_req.type == "speech.replay" and helper_req.agent_key == "h")
+	assert(not peer.frames.any(func(f: Dictionary) -> bool: return f.get("type") == "seen.share"), "helper replay never shares seen")
 	var mini := loader.binder.stations[1].team.targets()["h"]
 	var mouth := mini.get_node("Head/Mouth") as MeshInstance3D
 	var rest := mouth.transform
@@ -307,6 +315,19 @@ func _replay_mix(session: SessionState) -> void:
 	machine.drive = true
 	lead.capabilities.dictate = true
 	lead.pendingPrompt = false
+	session.mirror.changed.emit()
+	# Roaming V on an unseen finished lead also shares a seen receipt.
+	loader.user.position = target.approach
+	eye.look_at(target.bounds.get_center())
+	peer.frames.clear()
+	_key(KEY_V)
+	assert(peer.frames[0].type == "talk.begin" and peer.frames[0].agent_key == "a")
+	assert(peer.frames.any(func(f: Dictionary) -> bool: return f.get("type") == "seen.share" and f.get("agent_key") == "a"),
+		"starting roaming talk marks a finished lead seen")
+	_key(KEY_ESCAPE)
+	lead.attention = "idle"
+	lead.erase("finish")
+	lead.erase("finishSeen")
 	peer.frames.clear()
 	session.mirror.changed.emit()
 

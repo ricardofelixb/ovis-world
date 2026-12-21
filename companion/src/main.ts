@@ -19,6 +19,7 @@ let hire: ReturnType<typeof hireDesk> | undefined;
 let dismiss: ReturnType<typeof dismissAgent> | undefined;
 const seen = config && focusReceipts(config);
 let world = emptyWorld();
+let focusedKey: string | null = null;
 let preview: ReturnType<typeof deskPreviews> | undefined;
 let terminal: ReturnType<typeof focusedTerminal> | undefined;
 const ipc = startIpc((send, signal, blocked, binary) => {
@@ -56,9 +57,10 @@ const ipc = startIpc((send, signal, blocked, binary) => {
   }, { once: true });
   return snapshot;
 }, key => {
+  focusedKey = key;
   terminal?.(world, key);
   card?.focus(key);
-}, (key, finish) => seen?.(terminal?.focusedAgent(key), finish), msg => card?.action(msg), msg => hire?.(msg), msg => dismiss?.(msg),
+}, (key, finish) => seen?.(focusedKey ? terminal?.focusedAgent(key) : (world.needsSnapshot ? undefined : world.agents[key]), finish), msg => card?.action(msg), msg => hire?.(msg), msg => dismiss?.(msg),
 msg => void preview?.(msg));
 process.stdout.write(`OVIS_WORLD_IPC 1 ${ipc.port} ${ipc.token}\n`);
 await ipc.closed;

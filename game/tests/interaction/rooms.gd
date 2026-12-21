@@ -267,7 +267,7 @@ func _patch_agents(changes: Dictionary) -> void:
 	peer.receive({"v":1, "type":"world.patch", "baseRev":session.mirror.rev, "rev":session.mirror.rev + 1, "ops":ops})
 
 
-func _assert_jump(key: String) -> void:
+func _assert_jump(key: String, expect_seen := false) -> void:
 	var walk := controls.walk
 	var target := controls._people[key]
 	assert(walk.standing and not walk.seated and not walk.moving and session.focused_agent_key.is_empty(), key)
@@ -276,7 +276,10 @@ func _assert_jump(key: String) -> void:
 	var ray := Desktop.Pointer.GamepadPointer.ray(walk.eye)
 	assert(ray.is_equal_approx(walk.eye.global_position.direction_to(target.bounds.get_center())), key)
 	assert(controls._voice_key(controls._hit(ray)) == key, "talk and replay target " + key)
-	assert(not peer.frames.any(func(f: Dictionary) -> bool: return f.get("type") == "seen.share"), key)
+	var saw := peer.frames.any(func(f: Dictionary) -> bool: return f.get("type") == "seen.share" and f.get("agent_key") == key)
+	assert(saw == expect_seen, key)
+	assert(not peer.frames.any(func(f: Dictionary) -> bool:
+		return f.get("type") == "terminal.begin" or (f.get("type") == "focus.set" and f.get("agent_key") != null)), key)
 
 
 func _jump_alerts(binder: Desktop.Binder) -> void:
@@ -309,13 +312,12 @@ func _jump_alerts(binder: Desktop.Binder) -> void:
 	assert(not controls.walk.seated, "plain G no longer jumps")
 	_jump_alert()
 	controls.advance(0.016)
-	_assert_jump("lead08")
+	_assert_jump("lead08", true)
 	_cursor(true)
-	assert(not controls.indicator.visible and peer.frames.is_empty(), "jump faces the unread desk without taking control")
+	assert(not controls.indicator.visible and peer.frames.size() == 1 and peer.frames[0].get("type") == "seen.share",
+		"jump faces the finished desk and shares a seen receipt without taking control")
 	_press(KEY_E, JOY_BUTTON_A)
 	assert(controls.walk.seated and session.focused_agent_key == "lead08", "E immediately seats at the gazed agent")
-	assert(peer.frames.any(func(f: Dictionary) -> bool: return f.get("type") == "seen.share" and f.get("agent_key") == "lead08"),
-		"only sitting at the finished desk shares a seen receipt")
 	# While seated with terminal control, typing 'g' or 'e' must go to the terminal, never jump away.
 	peer.received.emit({"type":"terminal.state", "agent_key":"lead08", "ready":true, "input_id":"g-grant"})
 	# An alert for the agent whose TUI is already focused must not pop a toast.
