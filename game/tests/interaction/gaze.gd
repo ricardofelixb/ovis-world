@@ -223,7 +223,7 @@ func _run() -> void:
 		controls.terminal.close()
 		_press(KEY_E, JOY_BUTTON_A)
 		assert(peer.frames[-1].type == "terminal.end" and controls.walk.seated)
-		_press(KEY_ESCAPE, JOY_BUTTON_B)
+		_stand()
 		for tick in 60:
 			controls.advance(1.0 / 60)
 		_cursor(true, "E · Beryl")
@@ -237,7 +237,7 @@ func _run() -> void:
 	assert(controls.walk.moving and not controls._fade.visible, "gazed gamepad A walks")
 	_finish()
 	assert(controls.walk.seated)
-	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	_stand()
 	for tick in 60:
 		controls.advance(1.0 / 60)
 	controls.free()

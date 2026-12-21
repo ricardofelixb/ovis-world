@@ -13,8 +13,14 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
-func _press(key: Key, button: JoyButton) -> void:
+func _stand() -> void:
+	_press(KEY_Q, JOY_BUTTON_B, true)
+
+
+func _press(key: Key, button: JoyButton, ctrl_shift := false) -> void:
 	var k := InputEventKey.new()
+	k.ctrl_pressed = ctrl_shift
+	k.shift_pressed = ctrl_shift
 	var b := InputEventJoypadButton.new()
 	k.keycode = key
 	b.button_index = button
@@ -222,7 +228,7 @@ func _run() -> void:
 		assert(controls.walk.seated and controls.pointer.active != null)
 		_terminal(session, surface)
 		assert(other.material_override == idle)
-		_press(KEY_ESCAPE, JOY_BUTTON_B)
+		_stand()
 		assert(not controls.walk.seated and not card.visible)
 		assert(session.focused_agent_key.is_empty() and session.terminal_view.grid_size == Vector2i.ZERO)
 		for tick in 60:
@@ -278,6 +284,7 @@ func _run() -> void:
 		pad = use_pad
 		eye.rotation = Vector3.ZERO
 		_walk_and_look()
+	pad = false
 	_click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
 	assert(not card.visible, "right click does not open settings")
 	_click(Vector2.ZERO, MOUSE_BUTTON_MIDDLE)
@@ -319,7 +326,9 @@ func _run() -> void:
 	_click(Vector2.ZERO, MOUSE_BUTTON_RIGHT)
 	assert(controls.walk.seated and not card.visible, "right click does not stand up from seated desk")
 	_press(KEY_ESCAPE, JOY_BUTTON_B)
-	assert(not controls.walk.seated and not card.visible, "escape stands up from seated desk")
+	assert(controls.walk.seated and not card.visible, "Escape stays at the desk without a grant")
+	_stand()
+	assert(not controls.walk.seated and not card.visible, "Ctrl+Shift+Q stands up from seated desk")
 	print("mouse settings → leave → click desk → stand")
 	# Stop the continuous beds, then let Dummy drain the accelerated walk.
 	controls.queue_free()

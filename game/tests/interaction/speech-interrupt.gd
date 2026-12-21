@@ -30,8 +30,10 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
-func _key(key: Key) -> void:
+func _key(key: Key, ctrl_shift := false) -> void:
 	var k := InputEventKey.new()
+	k.ctrl_pressed = ctrl_shift
+	k.shift_pressed = ctrl_shift
 	k.keycode = key
 	if key == KEY_V:
 		k.unicode = 118
@@ -94,15 +96,8 @@ func _run() -> void:
 	assert(controls.terminal.screen.visible)
 	root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	root.propagate_notification(MainLoop.NOTIFICATION_APPLICATION_FOCUS_IN)
-	var shortcut := InputEventKey.new()
-	shortcut.keycode = KEY_S
-	shortcut.ctrl_pressed = true
-	shortcut.shift_pressed = true
-	shortcut.pressed = true
-	root.push_input(shortcut)
+	_key(KEY_S, true)
 	assert(peer.frames[-1].type == "terminal.key" and peer.frames[-1].key == "s")
-	shortcut.pressed = false
-	root.push_input(shortcut)
 	_key(KEY_V)
 	_key(KEY_ENTER)
 	assert(peer.frames[-1].key == "Enter" and peer.frames[-2].text == "v" and not controls.terminal.mic.recording)
@@ -115,7 +110,7 @@ func _run() -> void:
 	peer.pcm.emit(_tone(12, 1))
 	assert(controls.gaze_voice.speaker.queue.is_empty() and controls.terminal.screen.visible)
 	assert(eye.transform.is_equal_approx(monitor) and controls.terminal._id == "grant")
-	_key(KEY_ESCAPE)
+	_key(KEY_F11)
 	assert(controls.walk.seated and not controls.terminal.screen.visible)
 	session.mirror.agents.a.pendingPrompt = true
 	session.mirror.changed.emit()
@@ -380,7 +375,7 @@ func _helper_mix(session: SessionState) -> void:
 
 
 func _preview_settings(session: SessionState) -> void:
-	_key(KEY_ESCAPE)
+	_key(KEY_Q, true)
 	assert(not controls.walk.seated)
 	var machine: Dictionary = session.mirror.machines.m
 	if DisplayServer.get_name() == "headless":

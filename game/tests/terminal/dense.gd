@@ -143,9 +143,12 @@ func _run() -> void:
 			edges_ok = _check_fullscreen(view.grid_size, desk.screen.cell_width, "F11.png") and edges_ok
 		elif not output.is_empty():
 			root.get_texture().get_image().save_png(output.path_join(OS.get_keycode_string(code) + ".png"))
-		if desk.screen.visible != (code != KEY_ESCAPE):
+		if not desk.screen.visible:
 			quit(1)
 			return
+	key.keycode = KEY_F11
+	desk.handle(key)
+	assert(not desk.screen.visible)
 	for sample: Dictionary in [_grid(268, 76, "Gemini", 2), _grid(80, 24, "Claude", 3),
 		_grid(80, 60, "Pi", 4), _grid(100, 36, "Gemini", 5), _grid(220, 24, "Claude", 6),
 		_grid(160, 45, "Gemini", 7), _grid(94, 76, "Gemini", 8)]:

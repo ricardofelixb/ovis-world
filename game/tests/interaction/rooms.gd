@@ -15,16 +15,7 @@ func _aim_at(node: Node3D) -> void:
 
 
 func _jump_alert() -> void:
-	if pad:
-		_press(KEY_NONE, JOY_BUTTON_Y)
-		return
-	var chord := InputEventKey.new()
-	chord.keycode = KEY_E
-	chord.ctrl_pressed = true
-	chord.shift_pressed = true
-	for down: bool in [true, false]:
-		chord.pressed = down
-		root.push_input(chord)
+	_press(KEY_E, JOY_BUTTON_Y, true)
 
 
 func _select(key: String) -> void:
@@ -333,7 +324,7 @@ func _jump_alerts(binder: Desktop.Binder) -> void:
 	assert(binder.current_floor == 2 and controls.walk.seated and session.focused_agent_key == "lead12",
 		"Ctrl+Shift+E while seated jumps across floors to floor 2 lead")
 	# Stand up, let a floor-1 approval toast fade into the persistent corner badge, then click badge to jump back.
-	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	_stand()
 	_patch_agents({"lead08":{"finishSeen":true}, "lead00":{"pendingPrompt":true, "needsYou":true, "attention":"approval"}})
 	controls.notice.advance(controls.notice.HOLD)
 	assert(not card_node.visible and badge_node.visible, "badge persists after toast expires")
@@ -341,7 +332,7 @@ func _jump_alerts(binder: Desktop.Binder) -> void:
 	assert(binder.current_floor == 1 and controls.walk.seated and session.focused_agent_key == "lead00",
 		"clicking badge jumps across floors to highest-priority approval")
 	# Interrupting an animated cross-floor jump during fade-out keeps floor 1 and sends no focus frames.
-	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	_stand()
 	_patch_agents({"lead00":{"pendingPrompt":false, "needsYou":false, "attention":"working"}})
 	session.comfort.change("reduce_motion", false)
 	peer.frames.clear()
@@ -358,7 +349,7 @@ func _jump_alerts(binder: Desktop.Binder) -> void:
 	assert(binder.current_floor == 2 and controls.walk.seated and session.focused_agent_key == "lead12",
 		"completed fade jump arrives seated on floor 2")
 	controls.advance(0.4)
-	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	_stand()
 	controls.advance(0.65)
 	# Restore clean floor-1 state for subsequent room tests.
 	session.comfort.change("reduce_motion", true)
@@ -406,7 +397,7 @@ func _visit_carrel(desk: Node3D) -> void:
 	_press(KEY_E, JOY_BUTTON_A)
 	assert(walk.seated)
 	session.comfort.change("reduce_motion", false)
-	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	_stand()
 	peer.frames.clear()
 	var start := walk.body.global_position
 	_select("lead08") # Activate before the first turn, while leaving another desk.
@@ -441,7 +432,7 @@ func _visit_carrel(desk: Node3D) -> void:
 	held.pressed = false
 	root.push_input(held)
 	assert(peer.frames.size() == 4 and peer.frames[-1].text == "e", "fresh input after reveal")
-	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	_stand()
 	controls.advance(.65)
 	assert(walk.standing and eye.position.is_equal_approx(walk.STAND) and eye.fov == walk.fov)
 	assert((-eye.global_basis.z).is_equal_approx(eye.global_position.direction_to(target.bounds.get_center())))
@@ -505,7 +496,7 @@ func _run() -> void:
 			continue
 		assert(controls.walk.seated and not controls.walk.moving, "reduced motion skips travel and seating animation")
 		assert(session.focused_agent_key == "lead01" and peer.frames.size() >= 1 and peer.frames[0].type == "focus.set")
-		_press(KEY_ESCAPE, JOY_BUTTON_B)
+		_stand()
 		peer.frames.clear()
 	# Once walking, E cancels the walk and fade-travels to the gazed target.
 	session.comfort.change("reduce_motion", false)
@@ -571,7 +562,7 @@ func _run() -> void:
 	assert(controls._fade.visible and not controls.walk.moving, "gazed E through glass fades")
 	_finish()
 	assert(controls.walk.seated and session.focused_agent_key == "lead04", "gazed E through glass seats at lead04")
-	_press(KEY_ESCAPE, JOY_BUTTON_B)
+	_stand()
 	for tick in 60:
 		controls.advance(1.0 / 60)
 	controls.walk.body.global_position = Vector3(-5.4, 0, 4.8)
