@@ -1,0 +1,267 @@
+extends "res://tests/interaction/desktop_case.gd"
+
+
+func _chord(code: Key, shift := false, ctrl := true, echo := false) -> InputEventKey:
+	var key := InputEventKey.new()
+	key.keycode = code
+	key.ctrl_pressed = ctrl
+	key.shift_pressed = shift
+	key.pressed = true
+	key.echo = echo
+	return key
+
+
+func test_ctrl_tab_hops_live_leads_across_floors_and_leaves_seated_terminal_alone() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var root := tree.root
+	var session := root.get_node("Session") as SessionState
+	var saved_link := session.link
+	var saved_mirror := session.mirror
+	var saved_reduced := session.reduced_motion
+	var saved_size := root.size
+	root.size = Vector2i(1280, 720)
+	var peer := Peer.new()
+	peer.mirror = session.mirror
+	peer.state = Peer.State.READY
+	peer.host_state = "connected"
+	session.link = peer
+	session.reduced_motion = true
+	var loader := Loader.new()
+	root.add_child(loader)
+	var card := Card.new()
+	card.hide()
+	root.add_child(card)
+	loader.switch_to(&"meridian")
+	loader.binder.seating.configure("")
+	controls = Desktop.new()
+	loader.world.add_child(controls)
+	controls.setup(loader.world, loader.user, card, loader.binder)
+	controls.set_physics_process(false)
+	var map := _navigation_map()
+	var roster := {
+		"a":{"key":"a", "label":"Atlas", "machineId":"m1", "workspaceId":"w1", "workspaceLabel":"Garden",
+			"paneId":"p1", "terminalId":"t1", "agentKind":"pi", "freshness":"live"},
+		"c":{"key":"c", "label":"Cobalt", "machineId":"m1", "workspaceId":"w1", "workspaceLabel":"Garden",
+			"paneId":"p3", "terminalId":"t3", "agentKind":"pi", "freshness":"live"},
+		"h":{"key":"h", "label":"Scout", "machineId":"m1", "workspaceId":"w1", "workspaceLabel":"Garden",
+			"paneId":"ph", "terminalId":"th", "agentKind":"pi", "freshness":"live", "helper":true, "parentKey":"a"},
+		"away":{"key":"away", "label":"Drift", "machineId":"m1", "workspaceId":"w1", "workspaceLabel":"Garden",
+			"paneId":"pa", "terminalId":"ta", "agentKind":"pi", "freshness":"away"},
+		"b":{"key":"b", "label":"Beryl", "machineId":"m2", "workspaceId":"w2", "workspaceLabel":"Orchard",
+			"paneId":"p2", "terminalId":"t2", "agentKind":"pi", "freshness":"live"},
+	}
+	session.mirror.apply({"type":"world.snapshot", "rev":1,
+		"machines":{"m1":{"name":"Sky", "state":"connected", "freshness":"live", "drive":true},
+			"m2":{"name":"West", "state":"connected", "freshness":"live", "drive":true}},
+		"agents":roster})
+	for _i in 240:
+		controls.advance(1.0 / 60.0)
+	check(controls.lift.done and loader.binder.floors.size() == 2, "two floors ready")
+	var leads := controls._live_leads()
+	check(leads == ["a", "c", "b"], "live leads in floor-desk order exclude helpers and away agents")
+
+	# Roaming Ctrl+Tab walks floor 1 then crosses to floor 2 and wraps back.
+	root.push_input(_chord(KEY_TAB))
+	_check_jump("a")
+	root.push_input(_chord(KEY_TAB))
+	_check_jump("c")
+	# Looking away still advances from the last hopped lead instead of restarting.
+	controls.walk.eye.look_at(controls.walk.eye.global_position + Vector3.UP + Vector3.FORWARD)
+	root.push_input(_chord(KEY_TAB))
+	check(loader.binder.current_floor == 2, "Ctrl+Tab crosses to floor 2")
+	_check_jump("b")
+	# Held echo does not jump again.
+	root.push_input(_chord(KEY_TAB, false, true, true))
+	check(loader.binder.current_floor == 2 and controls._action_target() == controls._people["b"], "echo does not advance")
+	root.push_input(_chord(KEY_TAB))
+	check(loader.binder.current_floor == 1, "Ctrl+Tab wraps back to floor 1")
+	_check_jump("a")
+	root.push_input(_chord(KEY_TAB, true))
+	check(loader.binder.current_floor == 2, "Ctrl+Shift+Tab hops backward across floors")
+	_check_jump("b")
+
+	# Seated at a live terminal: Ctrl+Tab and Ctrl+Shift+Tab reach the terminal instead of hopping.
+	controls._goal = controls._people["b"]
+	controls.pointer.select(controls._goal)
+	controls._arrived()
+	peer.received.emit({"type":"terminal.state", "agent_key":"b", "ready":true, "input_id":"grant"})
+	peer.frames.clear()
+	root.push_input(_chord(KEY_TAB))
+	root.push_input(_chord(KEY_TAB, true))
+	check(controls.walk.seated and session.focused_agent_key == "b" and loader.binder.current_floor == 2,
+		"seated Ctrl+Tab never hops away")
+	check(peer.frames == [
+		{"v":1, "type":"terminal.key", "agent_key":"b", "input_id":"grant",
+			"key":"Tab", "text":"", "shift":false, "ctrl":true, "alt":false},
+		{"v":1, "type":"terminal.key", "agent_key":"b", "input_id":"grant",
+			"key":"Tab", "text":"", "shift":true, "ctrl":true, "alt":false},
+	], "seated Ctrl+Tab and Ctrl+Shift+Tab forward to the terminal")
+
+	# Hopping from an empty middle floor advances forward to floor 3 and backward to floor 1,
+	# even after arriving on floor 2 via the office overview without manually clearing hop memory.
+	var three_floors := {
+		"a":roster["a"],
+		"away2":{"key":"away2", "label":"IdleTwo", "machineId":"m2", "workspaceId":"w2", "workspaceLabel":"Orchard",
+			"paneId":"p2", "terminalId":"t2", "agentKind":"pi", "freshness":"away"},
+		"d":{"key":"d", "label":"Delta", "machineId":"m3", "workspaceId":"w3", "workspaceLabel":"Summit",
+			"paneId":"p4", "terminalId":"t4", "agentKind":"pi", "freshness":"live"},
+	}
+	session.mirror.apply({"type":"world.snapshot", "rev":2,
+		"machines":{"m1":{"name":"Sky", "state":"connected", "freshness":"live", "drive":true},
+			"m2":{"name":"West", "state":"connected", "freshness":"live", "drive":true},
+			"m3":{"name":"North", "state":"connected", "freshness":"live", "drive":true}},
+		"agents":three_floors})
+	controls._cancel()
+	# First hop to floor 3 so _last_hop_key points to floor 3 ("d").
+	controls._jump_to("d")
+	check(loader.binder.current_floor == 3 and controls._last_hop_key == "d", "landed on floor 3")
+	# Open overview, switch to empty floor 2, pick a vacant desk to move there, then close hire.
+	root.push_input(_chord(KEY_O, true))
+	root.push_input(_chord(KEY_2, false, false))
+	var vacant_num: int = controls._vacancies.keys()[0]
+	controls._overview_desk(vacant_num)
+	controls.hire.close()
+	check(loader.binder.current_floor == 2, "overview landed on empty floor 2")
+	root.push_input(_chord(KEY_TAB))
+	check(loader.binder.current_floor == 3, "Ctrl+Tab from empty floor 2 goes forward to floor 3")
+	_check_jump("d")
+	loader.binder.travel(2)
+	root.push_input(_chord(KEY_TAB, true))
+	check(loader.binder.current_floor == 1, "Ctrl+Shift+Tab from empty floor 2 goes backward to floor 1")
+	_check_jump("a")
+	# Visiting a vacant desk on floor 2 then returning to a vacant desk on floor 1 clears the old floor-1 anchor.
+	root.push_input(_chord(KEY_O, true))
+	root.push_input(_chord(KEY_2, false, false))
+	var v2: int = controls._vacancies.keys()[0]
+	controls._overview_desk(v2)
+	controls.hire.close()
+	root.push_input(_chord(KEY_O, true))
+	root.push_input(_chord(KEY_1, false, false))
+	var v1: int = controls._vacancies.keys()[0]
+	controls._overview_desk(v1)
+	controls.hire.close()
+	controls.walk.eye.look_at(controls.walk.eye.global_position + Vector3.UP + Vector3.FORWARD)
+	root.push_input(_chord(KEY_TAB))
+	check(loader.binder.current_floor == 1, "returning via overview clears prior floor-1 anchor")
+	_check_jump("a")
+
+	# Verify single-lead in-place Ctrl+Tab is a no-op.
+	session.mirror.apply({"type":"world.snapshot", "rev":3,
+		"machines":{"m2":{"name":"West", "state":"connected", "freshness":"live", "drive":true}},
+		"agents":{"b":roster["b"]}})
+	loader.binder.travel(1)
+	controls._last_hop_key = ""
+	root.push_input(_chord(KEY_TAB))
+	_check_jump("b")
+	peer.frames.clear()
+	root.push_input(_chord(KEY_TAB))
+	check(not controls._fade.visible and controls._action_target() == controls._people["b"],
+		"already standing at the only live lead does not re-fade")
+
+	controls.free()
+	NavigationServer3D.free_rid(map)
+	card.free()
+	loader.free()
+	session.reduced_motion = saved_reduced
+	session.link = saved_link
+	session.mirror = saved_mirror
+	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1, "machines":{}, "agents":{}})
+
+
+func test_ctrl_shift_e_shows_all_caught_up_and_no_other_alerts_captions() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var root := tree.root
+	var session := root.get_node("Session") as SessionState
+	var saved_link := session.link
+	var saved_mirror := session.mirror
+	var saved_reduced := session.reduced_motion
+	var saved_size := root.size
+	root.size = Vector2i(1280, 720)
+	var peer := Peer.new()
+	peer.mirror = session.mirror
+	peer.state = Peer.State.READY
+	peer.host_state = "connected"
+	session.link = peer
+	session.reduced_motion = true
+	var loader := Loader.new()
+	root.add_child(loader)
+	var card := Card.new()
+	card.hide()
+	root.add_child(card)
+	loader.switch_to(&"meridian")
+	loader.binder.seating.configure("")
+	controls = Desktop.new()
+	loader.world.add_child(controls)
+	controls.setup(loader.world, loader.user, card, loader.binder)
+	controls.set_physics_process(false)
+	var roster := {
+		"a":{"key":"a", "label":"Atlas", "machineId":"m1", "workspaceId":"w1", "workspaceLabel":"Garden",
+			"paneId":"p1", "terminalId":"t1", "agentKind":"pi", "freshness":"live", "attention":"idle",
+			"previewStamp":"stamp-a", "capabilities":{"reply_final":true}},
+	}
+	peer.receive({"v":1, "type":"world.snapshot", "rev":1,
+		"machines":{"m1":{"name":"Sky", "state":"connected", "freshness":"live", "drive":true}},
+		"agents":roster})
+	peer.receive({"v":1, "type":"link.state", "state":"connected"})
+	for _i in 240:
+		controls.advance(1.0 / 60.0)
+	var caption := controls.feedback._caption
+	caption.text = ""
+	caption.hide()
+
+	root.push_input(_chord(KEY_E, true))
+	check(caption.visible and "All caught up" in caption.text, "empty alert queue shows All caught up")
+
+	# When seated at the only agent with a live alert, Ctrl+Shift+E reports No other alerts.
+	controls._goal = controls._people["a"]
+	controls.pointer.select(controls._goal)
+	controls._arrived()
+	var row_a: Dictionary = roster["a"]
+	peer.receive({"v":1, "type":"world.patch", "baseRev":1, "rev":2,
+		"ops":[{"op":"put", "collection":"agents", "key":"a",
+			"value":row_a.merged({"attention":"blocked", "needsYou":true}, true)}]})
+	caption.text = ""
+	caption.hide()
+	root.push_input(_chord(KEY_E, true))
+	check(caption.visible and "No other alerts" in caption.text, "seated on the only alert shows No other alerts")
+
+	# A finish waiting on its reply preview suppresses All caught up.
+	controls._cancel()
+	peer.receive({"v":1, "type":"world.patch", "baseRev":2, "rev":3,
+		"ops":[{"op":"put", "collection":"agents", "key":"a",
+			"value":row_a.merged({"attention":"done", "needsYou":false,
+				"finish":{"pc":"m1", "pane":"p1", "epoch":"e", "id":1}, "finishSeen":false,
+				"capabilities":{"reply_final":true}}, true)}]})
+	check(controls.notice.next_target().is_empty() and controls.notice.has_pending_alert(),
+		"unpresented finish preview is held from next_target but tracked as pending")
+	caption.text = ""
+	caption.hide()
+	root.push_input(_chord(KEY_E, true))
+	check(not caption.visible and caption.text.is_empty(),
+		"pending finish preview suppresses All caught up")
+
+	# Before the host reports connected (slow startup), suppress empty-roster and empty-alert captions.
+	peer.receive({"v":1, "type":"world.snapshot", "rev":4, "machines":{}, "agents":{}})
+	peer.host_state = ""
+	caption.text = ""
+	caption.hide()
+	root.push_input(_chord(KEY_E, true))
+	root.push_input(_chord(KEY_TAB))
+	check(not caption.visible and caption.text.is_empty(),
+		"startup before host connected suppresses All caught up and No live agents")
+
+	# Disconnected link suppresses the empty-alert caption.
+	peer.receive({"v":1, "type":"link.state", "state":"reconnecting"})
+	caption.text = ""
+	caption.hide()
+	root.push_input(_chord(KEY_E, true))
+	check(not caption.visible and caption.text.is_empty(), "disconnected link shows no All caught up caption")
+
+	controls.free()
+	card.free()
+	loader.free()
+	root.size = saved_size
+	session.reduced_motion = saved_reduced
+	session.link = saved_link
+	session.mirror = saved_mirror
+	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1, "machines":{}, "agents":{}})

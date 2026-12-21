@@ -45,6 +45,7 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | Walk and look | WASD and mouse, hold Shift to sprint |
 | Go to what you aim at | E to quick-travel, Enter or click to walk |
 | Jump to the next agent waiting on you | Ctrl+Shift+E or click a notification |
+| Jump to the next or previous agent while roaming | Ctrl+Tab / Ctrl+Shift+Tab |
 | Change floors | Ctrl+Shift+F anywhere, or E at the FLOORS panel by the lift |
 | Search agents on every floor and go to one | Ctrl+Shift+A |
 | Office overview | Ctrl+Shift+O opens or closes the overview, even while seated. Arrows, WASD or HJKL move between desks. Tab / Shift+Tab cycles through agents on this floor. Enter, Space or click visits a desk. PageUp / PageDown, `[` / `]`, 1–9, the wheel or a row click switches floors. Left past the first desk focuses the floor list, then Up / Down switches floors and Right or Enter returns to desks. Esc closes. |
@@ -62,7 +63,7 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | Dictate | Hold Ctrl+Shift+Space, release, then press Enter yourself |
 | Cancel dictation, close a menu or back out while roaming | Esc |
 
-Jumps from search, alerts and the office overview leave you standing in front of the agent. Press V to talk, R to replay, or E or Enter to sit at the terminal.
+Jumps from search, alerts, Ctrl+Tab and the office overview leave you standing in front of the agent. Press V to talk, R to replay, or E or Enter to sit at the terminal.
 
 Open **Settings → Controls** to see shortcuts for Roaming, Office and Desk. Select a button under Roaming to change a shortcut.
 
