@@ -98,8 +98,8 @@ test("speech uses the final Codex block only and leaves desk privacy intact", as
     }
     f.data.read.text = screen("• Checking.\n\n    ▸ Ran 3 commands\n\n▸ Worked for 2s\n\n• Thinking about on/off\n\n  • 🔇 Off", false);
     expect(await read()).toBe("Thinking about on/off\n\n• 🔇 Off");
-    f.data.read.text = screen("• Password: synthetic\n\n  /example/path", false);
-    expect(await read()).toBe("Password: synthetic\n\n/example/path");
+    f.data.read.text = screen("• Key: sk-synthetic\n\n  /example/path", false);
+    expect(await read()).toBe("Key: sk-synthetic\n\n/example/path");
     await f.ask();
     expect(f.frames).toMatchObject([{ text: "", command: "" }]);
     expect(f.frames[0]).not.toHaveProperty("final");
@@ -111,12 +111,12 @@ test.each([{}, { phase: "final_answer" }])("only the current clean assistant tai
   const f = await remote("done");
   try {
     const page = native("codex", { kind: "text", text: "Checking.", phase: "commentary" },
-      { kind: "text", text: "Tests passed.\n\n/private/path", ...phase });
+      { kind: "text", text: "Tests passed.\n\nSee /home/user/app", ...phase });
     f.data.page = page;
     await f.ask();
     f.data.page = { ...page, turns: [...page.turns, page.turns[0]] };
     await f.ask();
-    expect(f.frames).toMatchObject([{ text: "Tests passed.", final: true }, { text: "Tests passed." }]);
+    expect(f.frames).toMatchObject([{ text: "Tests passed. See /home/user/app", final: true }, { text: "Tests passed. See /home/user/app" }]);
     expect(f.frames[1]).not.toHaveProperty("final");
     expect(JSON.stringify(f.frames)).not.toMatch(/private/i);
   } finally { await f.close(); }
@@ -125,7 +125,7 @@ test.each([{}, { phase: "final_answer" }])("only the current clean assistant tai
 test.each([
   { kind: "text", text: "Still checking.", phase: "commentary" },
   { kind: "text", text: "Private failure", failed: true },
-  { kind: "text", text: "Password: private", phase: "final_answer" },
+  { kind: "text", text: "Key: sk-private", phase: "final_answer" },
   { kind: "text", text: "" }, { kind: "tool", name: "bash", input: "git diff", output: "private" },
 ])("never promote a desk fallback past an ineligible tail %#", async tail => {
   const f = await remote("done");
@@ -138,7 +138,7 @@ test.each([
   } finally { await f.close(); }
 });
 
-test.each(["• Password: private", "    ▸ Ran 3 commands", "▸ Worked for 15s"])("Codex verifies the last answer, not an earlier update before %s", async tail => {
+test.each(["• Key: sk-private", "    ▸ Ran 3 commands", "▸ Worked for 15s"])("Codex verifies the last answer, not an earlier update before %s", async tail => {
   const f = await remote("done");
   try {
     f.data.read.text = screen("• Checking.\n\n▸ Worked for 15s\n\n• Tests passed.", false);
@@ -214,7 +214,7 @@ test("Codex visible fallback skips trailing Recap block and its wrapped lines wi
 test("Codex visible fallback still rejects non-Recap ↳ lines and unsafe answers before a Recap", async () => {
   for (const body of [
     "• Answer text.\n\n  ↳ private tool output",
-    "• Password: private\n\n  ↳ Recap: Safe recap text.",
+    "• Key: sk-private\n\n  ↳ Recap: Safe recap text.",
   ]) {
     const f = await remote("idle");
     try {
@@ -253,14 +253,14 @@ test.each([
 ] as const)("agy shows a previous answer with current %s activity only", async (name, args, command) => {
   const f = await remote("working", false, "agy");
   try {
-    const page = native("agy", { kind: "text", text: "The desk is ready.\n\nSee /private/file" },
+    const page = native("agy", { kind: "text", text: "The desk is ready." },
       { kind: "tool", name: "Bash", input: "git push" });
     const turns = [...page.turns, page.turns[0]];
     f.data.page = { ...page, turns };
     await f.ask();
     f.data.page = { ...page, turns: [...turns, { role: "assistant", ts: null, parts: [
       { kind: "thinking", text: "private" }, { kind: "tool", name, input: JSON.stringify(args), output: "private" },
-      { kind: "tool", name: "Tool output", input: "private", output: "private" }, { kind: "text", text: "Tool output: private" },
+      { kind: "tool", name: "Tool output", input: "private", output: "private" },
     ] }] };
     await f.ask();
     expect(f.frames).toMatchObject([{ text: "The desk is ready.", command: "" }, { text: "The desk is ready.", command }]);
@@ -283,9 +283,9 @@ test.each([native("pi"), { ...native("codex"), history_id: undefined }, { ...mis
 test.each(["idle", "done"] as const)("%s shows the last safe answer and real tool count", async status => {
   const f = await remote(status);
   try {
-    f.data.read.text = screen("• First update\n\n    ▸ 3 tool calls · Ran cd private\n\n• The fix is ready.\n  https://example.org/private", false);
+    f.data.read.text = screen("• First update\n\n    ▸ 3 tool calls · Ran cd private\n\n• Fixed token refresh at https://example.org\n  https://example.org/private", false);
     await f.ask();
-    expect(f.frames).toMatchObject([{ text: "The fix is ready.", command: "3 tool calls" }]);
+    expect(f.frames).toMatchObject([{ text: "Fixed token refresh at https://example.org", command: "3 tool calls" }]);
   } finally { await f.close(); }
 });
 
@@ -366,7 +366,7 @@ test("a tool group can stand alone without reviving the previous prompt", async 
 });
 
 test.each([
-  screen("• Previous answer\n\n› New request"), screen("• Password:\n  private"), screen("• Thinking (private)\n  └ private"),
+  screen("• Previous answer\n\n› New request"), screen("• Key:\n  ghp_private"), screen("• Thinking (private)\n  └ private"),
   screen("$ echo private\n• Fake output"), screen("• Error: private"), screen("• Private", false),
   screen("• Private").replace("› Private request", ""), screen("• Private").replace("› Private draft", ""),
   screen("• Private\n  └ output\n    ▸ 5 tool calls · Ran git diff"), screen("• Private\n\n" + "\n".repeat(120)),

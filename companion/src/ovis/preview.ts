@@ -21,12 +21,8 @@ const blockMark = /^\s*(?:#{1,6} |[-*+] |\d+[.)] |> )/u;
 const inlineLink = /!?\[([^\]\n]{0,200})\]\(([^()\s]{1,2000})(?:\s+"[^"\n]{0,200}")?\)/gu;
 const linkTarget = /[/.#:]/u;
 const standaloneLink = /^(?:[-*] )?(?:(?:https?|file):\/\/\S+|\[[^\]]+\]\((?:(?:https?|file):\/\/|\/)[^)]*\))$/;
-const rawUrl = /[a-z][a-z0-9+.-]*:\/\/\S+/i;
-const rawPath = /\\|(?:^|[^A-Za-z0-9._-])(?:~[^\s/]*\/|\/+[^\s/]|[A-Za-z]:\/)/u;
-const userAtHost = /[^\s@([{'"`<—–]@[^\s]/u;
-const envAssign = /\b[A-Z][A-Z0-9_]{1,}\s*=\s*\S/;
-const secretKeyword = /password|passwd|passphrase|passcode|secret|credential|token|authorization|bearer|cookie|api[ _-]?key|private[ _-]?key|access[ _-]?key|\bt?otp\b|mnemonic|\bone[ -]?time(?:[ _-]+\w+){0,2}[ _-]+code\b|\b(?:verification|login|sign[ -]?in|security|auth(?:entication)?|confirmation|2fa|mfa|pin|backup|recovery|reset|access|device|pairing)[ _-]+code\b|\b(?:[a-z0-9_]*[_-])?(?:pass|pwd|pw|pin)\s*(?:[:=]|is\b)\s*\S|\b(?:[a-z0-9_]*[_-])?(?:key|sec|cred|auth|dsn|cert|salt|hmac|jwt|oauth)\s*[:=]\s*\S/i;
-const secretLiteral = /\$|```|~~~|\d{6}|\b(?:sk-|sk_(?:live|test)_|rk_(?:live|test)_|gh[pousr]_|github_pat_|glpat-|npm_|pypi-|AKIA|ASIA|AIza|ya29\.|SG\.|xox[baprs]-|eyJ)|-----BEGIN\b|\b[0-9a-f]{32,}\b|\b(?=[A-Za-z0-9_+/=]*\d)(?=[A-Za-z0-9_+/=]*[A-Za-z])[A-Za-z0-9_+/=]{24,}\b/i;
+const secretLiteral = /-----BEGIN\b|\b(?:sk-|sk_(?:live|test)_|rk_(?:live|test)_|gh[pousr]_|github_pat_|glpat-|npm_|pypi-|AKIA|ASIA|AIza|ya29\.|SG\.|xox[baprs]-|eyJ)/;
+const credentialUrl = /[a-z][a-z0-9+.-]*:\/\/[^/\s:@]+:[^/\s@]+@/i;
 
 // Check an entire paragraph before clipping so a credential crossing the cut
 // can't leave a safe prefix. Returns null when the paragraph is unsafe.
@@ -36,20 +32,20 @@ function proseParagraph(block: string): string | null {
   for (const line of block.split(/\r?\n/)) {
     if (indentedCode.test(line)) continue;
     const body = line.replace(/^(?: {0,3}> ?)+/u, "");
-    if (indentedCode.test(body) || standaloneLink.test(body.trim())) continue;
     const stripped = body.replace(blockMark, "");
-    if (indentedCode.test(stripped)) continue;
+    if (indentedCode.test(body) || indentedCode.test(stripped)) {
+      if (!lines.length) return null;
+      continue;
+    }
+    if (standaloneLink.test(body.trim())) continue;
     lines.push(stripped.replace(inlineLink, (link, label: string, target: string) => linkTarget.test(target) ? label : link));
   }
   const plain = lines.join(" ").replace(/[\p{Cc}\p{Cf}]/gu, " ");
-  if (/\btool\s+output\b/i.test(plain)) return null;
-  if (/^\s*(?:error\b|failed\b|thinking\b|reasoning\b|working\b)\s*(?:$|[:(…])/i.test(plain)) return null;
-  if (rawUrl.test(plain) || rawPath.test(plain) || userAtHost.test(plain) || envAssign.test(plain) || secretKeyword.test(plain) || secretLiteral.test(plain)) return null;
+  if (secretLiteral.test(plain) || (plain.includes("://") && credentialUrl.test(plain))) return null;
   return plain.replace(/\s+/gu, " ").trim();
 }
 
-// Collect consecutive safe prose paragraphs up to MAX_PREVIEW_CHARS, stopping
-// before any code block, raw path, link, or secret-bearing paragraph.
+// Skip standalone links and stop before code blocks or credential literals.
 function prose(value: unknown) {
   if (typeof value !== "string") return "";
   const body = Bun.stripANSI(value).replace(/^(?:[ \t]*\r?\n)+/, "");
@@ -57,16 +53,10 @@ function prose(value: unknown) {
   const paragraphs = body.split(/\r?\n[ \t]*\r?\n/);
   const parts: string[] = [];
   let length = 0;
-  for (let i = 0; i < paragraphs.length; i++) {
-    const clean = proseParagraph(paragraphs[i]!.trimEnd());
-    if (clean === null) {
-      if (i === 0) return "";
-      break;
-    }
-    if (!clean) {
-      if (i === 0) return "";
-      continue;
-    }
+  for (const paragraph of paragraphs) {
+    const clean = proseParagraph(paragraph.trimEnd());
+    if (clean === null) break;
+    if (!clean) continue;
     parts.push(clean);
     length += clean.length + (parts.length > 1 ? 1 : 0);
     if (length > MAX_PREVIEW_CHARS) break;
