@@ -1,7 +1,5 @@
 extends Control
 
-# Two annotation rails leave the model itself free of labels. Each room owns
-# two columns, so long names can't push the next card off its desk.
 const SessionState = preload("res://core/session.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
@@ -9,12 +7,10 @@ const Picker = preload("res://core/arrival/floor_picker.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
 const Priority = Board.Team.Priority
 const DESK_BOX := AABB(Vector3(-1.1, 0, -0.85), Vector3(2.2, 1.55, 1.7))
-# The closest room centers are about 410 layout pixels apart.
-const CARD := Vector2(194, 50)
-const SPACE := 10
-const TEXT_X := 18
+const LABEL_WIDTH := 202
 const LABEL_PX := 13
 const STATUS_PX := 11
+const TEXT_X := 21
 const ROOM := Binder.Seating.ROOM
 
 class Mark:
@@ -22,7 +18,9 @@ class Mark:
 	var number: int
 	var key: String
 	var rect: Rect2
-	var pin: Vector2
+	var anchor: Vector2
+	var width: float
+	var middle: float
 	var front: bool
 	var column: int
 	var hire: bool
@@ -37,12 +35,12 @@ class Mark:
 var on_strip := false:
 	set(value):
 		on_strip = value
-		queue_redraw()
+		_update_labels()
 var hover := 0:
 	set(value):
 		if hover != value:
 			hover = value
-			queue_redraw()
+			_update_labels()
 var _camera: Camera3D
 var _marks: Array[Mark] = []
 var _choices: Array[int] = []
@@ -51,9 +49,10 @@ var _headers: Array[Vector2] = []
 var _rooms: PackedStringArray
 var _projects: PackedStringArray
 var _zoom := 1.0
-var _card := UiTheme.box(UiTheme.GLASS, UiTheme.BORDER_MUTED)
-var _focus := UiTheme.box(UiTheme.CONTROL_HOVER, UiTheme.BRASS, 0, 2)
-var _urgent := UiTheme.box(UiTheme.BRASS, UiTheme.IVORY)
+var _hint_at: Vector2
+var _tag := UiTheme.box(UiTheme.GLASS)
+var _focus := UiTheme.box(UiTheme.INK, UiTheme.IVORY, 0, 1, 6, UiTheme.SHADOW)
+var _urgent := UiTheme.box(UiTheme.BRASS)
 @onready var _session := get_node("/root/Session") as SessionState
 
 
@@ -89,7 +88,7 @@ func populate(binder: Binder, camera: Camera3D, rooms: PackedStringArray, middle
 			if team.working:
 				mark.status = "WORKING"
 			mark.status += "  +%d" % team.total
-		mark.status = Picker.fit_name(mark.status, CARD.x - TEXT_X - 6, STATUS_PX)
+		mark.status = Picker.fit_name(mark.status, LABEL_WIDTH - TEXT_X - 9, STATUS_PX)
 
 	_order_desks()
 	if hover not in _choices or _marks[hover - 1].key != previous:
@@ -162,29 +161,51 @@ func place(bounds: AABB, zoom: float) -> void:
 	var resized := _zoom != zoom
 	_zoom = zoom
 	_headers.clear()
-	var back := _camera.unproject_position(Vector3(0, 0, bounds.position.z)).y - 10 * zoom
-	var front := _camera.unproject_position(Vector3(0, 0, bounds.end.z)).y + 10 * zoom
+	var top := _camera.unproject_position(Vector3(0, 0, bounds.position.z)).y
+	_hint_at = _camera.unproject_position(Vector3(0, 0, bounds.end.z)) + Vector2.DOWN * 42 * zoom
+	var px := roundi(LABEL_PX * zoom)
 	for i in _marks.size():
 		var mark := _marks[i]
 		var point := mark.desk.global_position
-		var at := _camera.unproject_position(point + Vector3.UP * 0.8)
-		var x := at.x
+		mark.anchor = _camera.unproject_position(point + Vector3.UP * 0.8)
 		if not _rooms.is_empty():
-			# Meridian numbers each four-desk room in address order, which
-			# isn't always left-to-right. Take the side from the actual slot.
 			if i % ROOM == 0:
 				var center := Vector3.ZERO
 				for j in ROOM:
 					center += _marks[i + j].desk.global_position / ROOM
-				_headers.append(Vector2(_camera.unproject_position(center).x, back - (CARD.y + 28) * zoom))
-			var middle := _headers[-1].x
-			x = middle + signf(at.x - middle) * (CARD.x + SPACE) * zoom / 2
-		var y := front if mark.front else back - CARD.y * zoom
-		mark.rect = Rect2(Vector2(x - CARD.x * zoom / 2, y).round(), (CARD * zoom).round())
-		mark.pin = at + Vector2.DOWN * (1 if mark.front else -1) * 45 * zoom
-		# Match the rounded font size used by draw_string, especially at 720p.
+				_headers.append(Vector2(_camera.unproject_position(center).x, top - 26 * zoom))
+			mark.middle = _headers[-1].x
 		if not mark.pane_name.is_empty() and (resized or mark.label.is_empty()):
-			mark.label = Picker.fit_name(mark.pane_name, mark.rect.size.x - roundi((TEXT_X + 6) * zoom), roundi(LABEL_PX * zoom))
+			var limit := (LABEL_WIDTH - TEXT_X - 9) * zoom
+			mark.label = Picker.fit_name(mark.pane_name, limit, px)
+			mark.width = _text_width(mark.label, px)
+	_update_labels()
+
+
+func _text_width(text: String, px: int) -> float:
+	return ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x
+
+
+func _update_labels() -> void:
+	for mark in _marks:
+		var active := not on_strip and mark.number == hover
+		if mark.pane_name.is_empty():
+			mark.rect = Rect2()
+			if active and mark.hire:
+				mark.rect = Rect2((mark.anchor - Vector2.ONE * 14 * _zoom).round(), (Vector2.ONE * 28 * _zoom).round())
+			continue
+		var width := mark.width
+		if active:
+			width = maxf(width, _text_width(mark.status, roundi(STATUS_PX * _zoom)))
+		var span := Vector2(width + (TEXT_X + 9) * _zoom, (44 if active else 26) * _zoom).ceil()
+		var left := mark.anchor.x - span.x / 2
+		# Short names sit over the desk. Only long ones move out from the room's center.
+		if not _rooms.is_empty():
+			if mark.anchor.x < mark.middle:
+				left = minf(left, mark.middle - 4 * _zoom - span.x)
+			else:
+				left = maxf(left, mark.middle + 4 * _zoom)
+		mark.rect = Rect2(Vector2(left, mark.anchor.y - 38 * _zoom - span.y).round(), span)
 	queue_redraw()
 
 
@@ -208,53 +229,61 @@ func desk_at(point: Vector2) -> int:
 
 
 func _draw() -> void:
+	if not _rooms.is_empty():
+		_draw_hint()
 	for i in _headers.size():
+		var project := _projects[i]
 		var at := _headers[i]
-		var title := _rooms[i].to_upper()
-		_center(at - Vector2(0, 26 * _zoom), title, 14, UiTheme.BRASS)
-		_center(at, Picker.fit_name(_projects[i], 310, 21) if _projects[i] else "Vacant", 21, UiTheme.IVORY)
-		for side: int in [-1, 1]:
-			draw_line(at + Vector2(side * 84, -31) * _zoom, at + Vector2(side * 164, -31) * _zoom, UiTheme.RIM)
-	var pulse := 0.0 if _session.reduced_motion else 0.5 + 0.5 * sin(Time.get_ticks_msec() / 260.0)
+		_center(at - Vector2(0, 24 * _zoom), _rooms[i].to_upper(), 12, UiTheme.MUTED)
+		if project:
+			_center(at, Picker.fit_name(project, 310, 21), 21, UiTheme.IVORY)
 	for mark in _marks:
-		_draw_mark(mark, pulse)
+		if not mark.rect.has_area():
+			continue
+		var active := not on_strip and mark.number == hover
+		if active:
+			_draw_selection(mark.desk)
+		if mark.hire:
+			var center := mark.rect.get_center()
+			draw_circle(center, mark.rect.size.x / 2, UiTheme.IVORY, true, -1, true)
+			for axis: Vector2 in [Vector2.RIGHT, Vector2.DOWN]:
+				draw_line(center - axis * 6 * _zoom, center + axis * 6 * _zoom, UiTheme.INK, 2 * _zoom, true)
+		else:
+			_draw_label(mark, active)
 
 
-func _draw_mark(mark: Mark, pulse: float) -> void:
-	var active := not on_strip and mark.number == hover
+func _draw_hint() -> void:
+	var hint := "↑ ↓  Floors     ·     →  Desks     ·     Esc  Close"
+	if not on_strip and hover:
+		var action := "Hire" if _marks[hover - 1].hire else "Visit"
+		hint = "Tab  Agents     ·     Arrows  Desks     ·     Enter  %s     ·     PgUp / PgDn  Floors     ·     Esc  Close" % action
+	_center(_hint_at, hint, 14, UiTheme.MUTED, 720)
+
+
+func _draw_selection(desk: Node3D) -> void:
+	var foot := PackedVector2Array()
+	for corner: Vector3 in [Vector3(-1.35, .85, -1.35), Vector3(1.35, .85, -1.35), Vector3(1.35, .85, 1.15), Vector3(-1.35, .85, 1.15)]:
+		foot.append(_camera.unproject_position(desk.to_global(corner)))
+	draw_colored_polygon(foot, Color(UiTheme.IVORY, 0.12))
+	foot.append(foot[0])
+	draw_polyline(foot, UiTheme.IVORY, 2 * _zoom, true)
+
+
+func _draw_label(mark: Mark, active: bool) -> void:
 	var urgent := mark.priority == Priority.INPUT
-	var rect := mark.rect
-	var start := Vector2(rect.get_center().x, rect.position.y if mark.front else rect.end.y)
-	var ink := UiTheme.BRASS if active or urgent else UiTheme.TEXT_SOFT
-	var width := 2.5 if active else 1.5
-	var path := PackedVector2Array([start, Vector2(mark.pin.x, start.y + (mark.pin.y - start.y) * 0.4), mark.pin])
-	draw_polyline(path, Color(UiTheme.INK, 0.7), (width + 2) * _zoom, true)
-	draw_polyline(path, ink, width * _zoom, true)
-	draw_circle(mark.pin, 5 * _zoom, UiTheme.INK, true, -1, true)
-	draw_circle(mark.pin, 3 * _zoom, ink, true, -1, true)
-	if active:
-		var foot := PackedVector2Array()
-		for corner: Vector3 in [Vector3(-1.35, .85, -1.35), Vector3(1.35, .85, -1.35), Vector3(1.35, .85, 1.15), Vector3(-1.35, .85, 1.15)]:
-			foot.append(_camera.unproject_position(mark.desk.to_global(corner)))
-		draw_colored_polygon(foot, Color(UiTheme.BRASS, 0.16))
-		foot.append(foot[0])
-		draw_polyline(foot, UiTheme.BRASS, 3 * _zoom, true)
-	if urgent:
-		draw_rect(rect.grow((3 + 3 * pulse) * _zoom), Color(UiTheme.BRASS, 0.75 - 0.55 * pulse), false, 2 * _zoom)
-	draw_style_box(_focus if active else _urgent if urgent else _card, rect)
-	if mark.label.is_empty():
-		_center(rect.get_center() + Vector2.DOWN * 6 * _zoom, "+  Hire" if mark.hire else "Vacant", 15, ink)
-		return
+	var ink := UiTheme.INK if urgent else UiTheme.IVORY
 	var cue: Color = {Priority.ACTIVE: Board.MINT, Priority.REST: UiTheme.IVORY,
-		Priority.AWAY: UiTheme.MUTED}.get(mark.priority, UiTheme.BRASS if active else UiTheme.INK)
-	var dot := rect.position + Vector2(9, 16) * _zoom
-	draw_circle(dot, 3.5 * _zoom, cue, true, -1, true)
-	_text(rect.position + Vector2(TEXT_X, 21) * _zoom, mark.label, LABEL_PX, UiTheme.INK if urgent and not active else UiTheme.IVORY)
-	_text(rect.position + Vector2(TEXT_X, 38) * _zoom, mark.status, STATUS_PX, cue)
+		Priority.AWAY: UiTheme.MUTED}.get(mark.priority, UiTheme.INK)
+	draw_style_box(_urgent if urgent else _focus if active else _tag, mark.rect)
+	var at := mark.rect.position
+	draw_circle(at + Vector2(11, 13) * _zoom, 3.5 * _zoom, cue, true, -1, true)
+	_text(at + Vector2(TEXT_X, 18) * _zoom, mark.label, LABEL_PX, ink)
+	if active:
+		_text(at + Vector2(TEXT_X, 35) * _zoom, mark.status, STATUS_PX, cue)
 
 
-func _center(at: Vector2, text: String, px: int, color: Color) -> void:
-	var span := roundi(330 * _zoom)
+func _center(at: Vector2, text: String, px: int, color: Color, width := 330) -> void:
+	var span := roundi(width * _zoom)
 	draw_string(ThemeDB.fallback_font, (at - Vector2.RIGHT * span * .5).round(), text, HORIZONTAL_ALIGNMENT_CENTER, span, roundi(px * _zoom), color)
 
 
