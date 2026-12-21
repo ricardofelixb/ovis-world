@@ -27,6 +27,7 @@ const ALERT_BASELINE := 68.0
 const MAIN_BASELINE := 76.0
 const COMMAND_BASELINE := 78.0
 const MAX_LINES := 7
+const BODY_HEIGHT := MAX_LINES * LINE_STEP
 
 static var _ansi := RegEx.create_from_string(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
 static var _ws := RegEx.create_from_string(r"[\s\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+")
@@ -45,7 +46,7 @@ var _fallback := "Vacant"
 var _offline := true
 var _update := ""
 var _action := ""
-var _muted := true
+var _ink := MUTED
 
 
 func show_agent(agent: Dictionary, stale: bool) -> void:
@@ -102,14 +103,15 @@ static func text_font() -> Font:
 
 func _apply(notice: String) -> void:
 	var next := _update if not _update.is_empty() else _fallback
-	var muted := _offline or _update.is_empty()
-	if notice == alert and next == text and _action == command and muted == _muted:
+	var ink := MUTED if _offline else INK_SOFT if _update.is_empty() else INK
+	if notice == alert and next == text and _action == command and ink == _ink:
 		return
 	alert = notice
-	text = next
 	command = _action
-	_muted = muted
-	lines = _wrap_lines(text_font(), text, TEXT_WIDTH, MAIN_SIZE, MAX_LINES)
+	_ink = ink
+	if next != text:
+		text = next
+		lines = _wrap_lines(text_font(), text, TEXT_WIDTH, MAIN_SIZE, MAX_LINES)
 	_repaint()
 
 
@@ -212,22 +214,23 @@ static func _wrap_lines(font: Font, value: String, width: float, size: int, max_
 
 
 func body_top() -> float:
-	var height := (BAND if alert else 0.0) + lines.size() * LINE_STEP + (BAND if command else 0.0)
-	return (1080.0 - height) / 2.0 + (BAND if alert else 0.0)
+	# Reserve the entire reply area even when either live band is empty.
+	var height := lines.size() * LINE_STEP if _offline else BODY_HEIGHT
+	return (1080.0 - height) / 2.0
 
 
 func _draw() -> void:
 	draw_rect(Rect2(0, 0, 1920, 1080), PAPER)
 	var sans := text_font()
-	var y := body_top()
+	var top := body_top()
 	if alert:
-		draw_string(sans, Vector2(MARGIN, y - BAND + ALERT_BASELINE), alert, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, ALERT_SIZE,
+		draw_string(sans, Vector2(MARGIN, top - BAND + ALERT_BASELINE), alert, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, ALERT_SIZE,
 			GOLD if alert == "Finished" else AMBER)
-	var ink := MUTED if _offline else INK_SOFT if _muted else INK
+	var y := top + MAIN_BASELINE
 	for line in lines:
-		draw_string(sans, Vector2(MARGIN, y + MAIN_BASELINE), line, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, MAIN_SIZE, ink)
+		draw_string(sans, Vector2(MARGIN, y), line, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, MAIN_SIZE, _ink)
 		y += LINE_STEP
 	if command:
 		var label := command if _tool.search(command) else "$ " + command
-		draw_string(_mono_font(), Vector2(MARGIN, y + COMMAND_BASELINE), label, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH,
-			COMMAND_SIZE, MINT)
+		draw_string(_mono_font(), Vector2(MARGIN, top + BODY_HEIGHT + COMMAND_BASELINE), label,
+			HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, COMMAND_SIZE, MINT)
