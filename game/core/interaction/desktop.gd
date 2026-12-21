@@ -7,11 +7,11 @@ const Pointer = preload("pointer.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 const WorldContract = preload("res://core/world_contract.gd")
 const DESK_MAX_DISTANCE := 7.0
-# Roaming gaze waits this long before naming its target, so quick glances
-# across the room show only the dot. Tab selection and activation stay instant.
+# Only non-lead targets show a prompt after roaming dwell. Tab and activation stay instant.
 const GAZE_DWELL_SECONDS := 0.15
-const AGENT_BOUNDS_CENTER := Vector3(0.22, 1.08, -0.30)
-const AGENT_BOUNDS_SIZE := Vector3(1.16, 0.84, 1.06)
+# Leave the left blotter clear even from the 1.5 m approach point.
+const AGENT_BOUNDS_CENTER := Vector3(0.21, 1.06, -0.26)
+const AGENT_BOUNDS_SIZE := Vector3(1.50, 1.02, 1.32)
 const VACANT_BOUNDS_CENTER := Vector3(0.08, 1.04, 0.06)
 const VACANT_BOUNDS_SIZE := Vector3(1.06, 0.72, 0.64)
 var pointer := Pointer.new()
