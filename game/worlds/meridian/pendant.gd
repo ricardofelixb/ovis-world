@@ -19,8 +19,12 @@ var level := 1.0:
 	set(value):
 		level = value
 		_update_energy()
-		_glow.emission_energy_multiplier = GLOW * level
+# The requested tone changes immediately; the displayed light can lag behind it.
 var tone := Color.TRANSPARENT
+var _fade: Tween
+var _claim := 0.0
+var _from_power := 0.0
+var _weight := 1.0
 var _base: float
 var _color: Color
 var _bake: BakeMode
@@ -64,31 +68,66 @@ func _ready() -> void:
 	show_status(tone, level)
 
 
-func show_status(color: Color, strength: float) -> void:
+func show_status(color: Color, strength: float, fade := 0.0) -> void:
+	if _fade:
+		_fade.kill()
+		_fade = null
+	# Capture the displayed contribution before changing the pulse target.
+	_from_power = _cue_power()
+	_weight = 0.0
 	tone = color
 	level = strength
 	if not _halo:
 		return
+	if fade <= 0.0 or (tone.a == 0.0 and _claim == 0.0):
+		_finish_fade()
+		return
+	# Lightmapped floors need the dynamic pool through the last frame of release.
+	light_bake_mode = BAKE_DYNAMIC
+	_halo.visible = true
+	_fade = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_fade.tween_method(_blend.bind(light_color, _glow.emission, _claim), 0.0, 1.0, fade)
+	_fade.tween_callback(_finish_fade)
+
+
+func release(fade := 0.0) -> void:
+	show_status(Color.TRANSPARENT, 1.0, fade)
+
+
+func _blend(weight: float, pool: Color, glow: Color, claim: float) -> void:
 	var claimed := tone.a > 0.0
+	_weight = weight
+	_claim = lerpf(claim, 1.0 if claimed else 0.0, weight)
+	light_color = pool.lerp(tone if claimed else _color, weight)
+	_glow.emission = glow.lerp(tone if claimed else Color.BLACK, weight)
+	_update_energy()
+
+
+func _finish_fade() -> void:
+	_fade = null
+	var claimed := tone.a > 0.0
+	_weight = 1.0
+	_claim = 1.0 if claimed else 0.0
 	light_color = tone if claimed else _color
-	# Lightmapped floors skip static lights; a claimed pool must draw in real time.
+	_glow.emission = tone if claimed else Color.BLACK
 	light_bake_mode = BAKE_DYNAMIC if claimed else _bake
 	_halo.visible = claimed
-	_glow.emission = tone
-	if _mascot_fill:
-		_mascot_fill.light_color = light_color
+	_update_energy()
 
 
-func release() -> void:
-	show_status(Color.TRANSPARENT, 1.0)
+func _cue_power() -> float:
+	return lerpf(_from_power, level if tone.a > 0.0 else 0.0, _weight)
 
 
 func _update_energy() -> void:
 	if not _halo:
 		return
-	var claimed := tone.a > 0.0
-	light_energy = _base * (level * lerpf(DAY, 1.0, house) if claimed else house)
-	visible = claimed or house > 0.001
+	# Both the house circuit and the independent breathing pulse can move mid-fade.
+	var power := _cue_power()
+	light_energy = _base * (house * (1.0 - _claim) + power * lerpf(DAY, 1.0, house))
+	_glow.emission_energy_multiplier = GLOW * power
+	visible = _claim > 0.0 or tone.a > 0.0 or house > 0.001
 	if _mascot_fill:
+		_mascot_fill.light_color = light_color
 		_mascot_fill.light_energy = light_energy
 		_mascot_fill.visible = visible
