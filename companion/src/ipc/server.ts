@@ -10,6 +10,7 @@ type Exit = "bye" | "lost" | "incompatible";
 
 export type DeskAction = TerminalAction | { type: "speech.stop" }
   | { type: "speech.preview"; confirm_id: string; voice: SpeechVoice }
+  | { type: "speech.replay"; agent_key: string; stamp: string; confirm_id: string; voice: SpeechVoice }
   | { type: "talk.begin"; agent_key: string; stamp: string; clip_id: number; voice?: SpeechVoice }
   | { type: "voice.begin"; agent_key: string; input_id: string; clip_id: number }
   | { type: "image.begin"; agent_key: string; input_id: string; clip_id: number }
@@ -122,6 +123,12 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
             break;
           case "speech.preview":
             if (SPEECH_VOICES.includes(msg.voice) && typeof msg.confirm_id === "string" && /^[\w.:-]{1,128}$/.test(msg.confirm_id)) action?.(msg);
+            break;
+          case "speech.replay":
+            if (!focused && typeof msg.agent_key === "string" && msg.agent_key &&
+              typeof msg.stamp === "string" && /^[a-f0-9]{64}$/.test(msg.stamp) &&
+              typeof msg.confirm_id === "string" && /^[\w.:-]{1,128}$/.test(msg.confirm_id) &&
+              SPEECH_VOICES.includes(msg.voice)) action?.(msg);
             break;
           case "terminal.begin": case "terminal.end": case "terminal.scroll":
           case "terminal.resize": case "terminal.key": case "terminal.wheel": case "voice.begin": case "image.begin":

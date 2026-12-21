@@ -62,10 +62,12 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
   let completing = false;
   let sample: AbortController | undefined;
   let turn: Turn | undefined;
+  let replaying: AgentRecord | undefined;
   function interrupt() {
     active?.abort();
     active = undefined;
     completing = false;
+    replaying = undefined;
   }
   function stop(channel: "reply" | "preview" | "all" = "all") {
     if (channel !== "reply") {
@@ -82,9 +84,10 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     active = new AbortController();
     return AbortSignal.any([owner, active.signal]);
   }
-  async function play(request: Preview | Reply, markdown: string, signal: AbortSignal) {
+  async function play(request: Preview | Reply, markdown: string, signal: AbortSignal): Promise<boolean> {
     const preview = "type" in request;
     const chunks = preview ? [markdown] : speechChunks(speechText(markdown)).map(chunk => chunk.toWellFormed());
+    if (!chunks.length) return false;
     for (let i = 0; i < chunks.length && !signal.aborted; i++) {
       const text = chunks[i]!;
       const more = i + 1 < chunks.length;
@@ -96,15 +99,19 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
         await speak(client.transport, AbortSignal.any([signal, deadline]), request.voice, text, frame.sentence_id,
           binary, () => send({ ...frame, final: false }), 48000 * (preview ? 8 : 120));
       } catch { error = "Voice unavailable"; }
-      if (signal.aborted) return;
+      if (signal.aborted) return true;
       send({ ...frame, final: true, error });
-      if (error) return;
+      if (error) return true;
     }
+    return true;
   }
   const read = (agent: AgentRecord, signal: AbortSignal, confirmingVisible = false) => verifiedPreview(client, world, agent,
     AbortSignal.any([signal, AbortSignal.timeout(5000)]), "talk", confirmingVisible);
+  function replyError(agent_key: string, confirm_id: string, error: string) {
+    send({ type: "voice.reply.text", agent_key, confirm_id, sentence_id: ++nextId, text: "", final: true, error });
+  }
   function unavailable(agent_key: string, confirm_id: string) {
-    send({ type: "voice.reply.text", agent_key, confirm_id, sentence_id: ++nextId, text: "", final: true, error: "Voice unavailable" });
+    replyError(agent_key, confirm_id, "Voice unavailable");
   }
   async function complete(base: Baseline, signal: AbortSignal) {
     completing = true;
@@ -160,6 +167,17 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
   }
   function sync() {
     if (!supported()) return stop();
+    if (replaying) {
+      const live = world().agents[replaying.key];
+      if (!live || live.freshness !== "live" || live.refusal || !live.capabilities.speak ||
+          live.previewStamp !== replaying.previewStamp || live.machineId !== replaying.machineId ||
+          live.workspaceId !== replaying.workspaceId || live.paneId !== replaying.paneId ||
+          live.terminalId !== replaying.terminalId || live.agentKind !== replaying.agentKind ||
+          live.target?.binding !== replaying.target?.binding) {
+        return stop("reply");
+      }
+      replaying = live;
+    }
     if (!turn) return;
     const { agent: prior, lastCheck: last } = turn;
     const canPromote = turn.sending && turn.unbound && !prior.target;
@@ -227,5 +245,32 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       },
     };
   }
-  return { stop, preview, sync, talk, unavailable };
+  function replay(request: Reply, agent: AgentRecord) {
+    if (!supported()) {
+      unavailable(request.agent_key, request.confirm_id);
+      return;
+    }
+    stop();
+    const signal = start();
+    replaying = agent;
+    void (async () => {
+      const result = await read(agent, signal, false);
+      if (signal.aborted) return;
+      if (!result) {
+        stop("reply");
+        unavailable(request.agent_key, request.confirm_id);
+        return;
+      }
+      const text = result.answer?.text ?? "";
+      if (!text || !(await play(request, text, signal))) {
+        if (!signal.aborted) {
+          stop("reply");
+          replyError(request.agent_key, request.confirm_id, "No reply to play.");
+        }
+        return;
+      }
+      if (!signal.aborted) replaying = undefined;
+    })();
+  }
+  return { stop, preview, replay, sync, talk, unavailable };
 }

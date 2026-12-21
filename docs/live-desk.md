@@ -16,7 +16,7 @@ On an Ovis fork with voice input and speech, look directly at an agent or helper
 
 This does not open the terminal or take control of it. An unsent draft or approval stays at the desk. If World can't confirm a send, check the desk before trying again.
 
-Only roaming Talk requests a spoken reply. With **Master** and **Voice** above zero, you’ll hear the next verified reply from the agent or helper you addressed. The voice shifts left or right as you turn and gets a little quieter as you walk away. If the speaker disappears or is replaced, playback stops. **Settings → Voices** previews play a fixed sample in the center. Set Voice to zero to mute replies without disabling the microphone.
+Only roaming Talk and Replay request spoken replies. Aim at an agent or helper and press **R** to read its latest verified reply aloud without opening the terminal or sending a prompt; press **R** again or **Esc** to stop. With **Master** and **Voice** above zero, you’ll hear the verified reply from the agent or helper you addressed. The voice shifts left or right as you turn and gets a little quieter as you walk away. If the speaker disappears or is replaced, playback stops. **Settings → Voices** previews play a fixed sample in the center. Set Voice to zero to mute replies without disabling the microphone.
 
 If Codex has no transcript, World checks the visible answer. Without a completion footer, it checks again after the screen settles. World sends the answer to the host’s speech service in chunks of up to 1,000 characters, keeping prose and link text but stripping code blocks, tables and URLs. The desk preview’s privacy filters don’t apply. Private text can be read aloud.
 

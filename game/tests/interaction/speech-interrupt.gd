@@ -35,6 +35,8 @@ func _key(key: Key) -> void:
 	k.keycode = key
 	if key == KEY_V:
 		k.unicode = 118
+	elif key == KEY_R:
+		k.unicode = 114
 	for down: bool in [true, false]:
 		k.pressed = down
 		root.push_input(k)
@@ -104,8 +106,9 @@ func _run() -> void:
 	shortcut.pressed = false
 	root.push_input(shortcut)
 	_key(KEY_V)
+	_key(KEY_R)
 	_key(KEY_ENTER)
-	assert(peer.frames[-1].key == "Enter" and peer.frames[-2].text == "v" and not controls.terminal.mic.recording)
+	assert(peer.frames[-1].key == "Enter" and peer.frames[-2].text == "r" and peer.frames[-3].text == "v" and not controls.terminal.mic.recording)
 	for status: String in ["working", "done"]:
 		session.mirror.agents.a.attention = status
 		session.mirror.changed.emit()
@@ -235,12 +238,82 @@ func _roaming_mix(session: SessionState) -> void:
 	var tail := (last - cutoff) * 1000 / AudioServer.get_mix_rate()
 	assert(last > 0 and tail <= 100 and tail > -50)
 	eye.transform = head
+	await _replay_mix(session)
 	await _helper_mix(session)
 	agents.erase("h")
 	session.mirror.changed.emit()
 	await _same_floor_promotion_mix(session)
 	loader.user.transform = start
 	eye.transform = head
+
+
+func _replay_mix(session: SessionState) -> void:
+	var eye := controls.walk.eye
+	var agents := session.mirror.agents
+	var machine: Dictionary = session.mirror.machines.m
+	var lead: Dictionary = agents.a
+	var target: Desktop.Target = controls._people["a"]
+	loader.user.position = target.approach
+	eye.look_at(target.bounds.get_center())
+	# Replay works even on a watch-only machine without dictate or while blocked.
+	machine.drive = false
+	lead.capabilities.dictate = false
+	lead.pendingPrompt = true
+	session.mirror.changed.emit()
+	session.comfort.change("voice", 0)
+	peer.frames.clear()
+	_key(KEY_R)
+	assert(peer.frames.is_empty(), "muted replay does not request speech")
+	var status := controls.gaze_voice.get_node("VoiceStatus") as Label
+	assert(status.visible and "muted" in status.text.to_lower())
+	session.comfort.change("voice", 100)
+	_key(KEY_R)
+	var req: Dictionary = peer.frames[-1]
+	assert(req.type == "speech.replay" and req.agent_key == "a" and req.stamp == "test" and str(req.confirm_id).begins_with("replay-"))
+	assert(status.visible and "Reading" in status.text)
+	var reply := {"type":"voice.reply.text", "agent_key":"a", "confirm_id":req.confirm_id,
+		"sentence_id":41, "text":"Replaying the latest answer.", "final":false}
+	peer.received.emit(reply)
+	peer.pcm.emit(_tone(41, 3))
+	reply.final = true
+	peer.received.emit(reply)
+	var levels := await _levels("replay lead")
+	var sheep := loader.binder.stations[1].cues.actor as Sheep
+	assert(levels.length() > 0.05 and sheep.input.speaking_envelope > 0.1, "R replays spatially with mouth motion")
+	_key(KEY_R)
+	assert(peer.frames[-1].type == "voice.cancel" and sheep.input.speaking_envelope == 0, "second R stops replay")
+	# Error frame surfaces clearly.
+	_key(KEY_R)
+	var empty_req: Dictionary = peer.frames[-1]
+	assert(empty_req.type == "speech.replay")
+	peer.received.emit({"type":"voice.reply.text", "agent_key":"a", "confirm_id":empty_req.confirm_id,
+		"sentence_id":42, "text":"", "final":true, "error":"No reply to play."})
+	assert(status.visible and status.text == "No reply to play.")
+	# Helper miniature replay animates its mouth and stops on Esc.
+	var helper_target: Desktop.Target = controls._people["h"]
+	loader.user.position = helper_target.approach
+	eye.look_at(helper_target.bounds.get_center())
+	_key(KEY_R)
+	var helper_req: Dictionary = peer.frames[-1]
+	assert(helper_req.type == "speech.replay" and helper_req.agent_key == "h")
+	var mini := loader.binder.stations[1].team.targets()["h"]
+	var mouth := mini.get_node("Head/Mouth") as MeshInstance3D
+	var rest := mouth.transform
+	var helper_reply := {"type":"voice.reply.text", "agent_key":"h", "confirm_id":helper_req.confirm_id,
+		"sentence_id":43, "text":"Helper replay.", "final":false}
+	peer.received.emit(helper_reply)
+	peer.pcm.emit(_tone(43, 3))
+	helper_reply.final = true
+	peer.received.emit(helper_reply)
+	var helper_levels := await _levels("replay helper")
+	assert(helper_levels.length() > 0.05 and not mouth.transform.is_equal_approx(rest), "R animates helper mouth")
+	_key(KEY_ESCAPE)
+	assert(peer.frames[-1].type == "voice.cancel" and mouth.transform.is_equal_approx(rest), "Esc stops helper replay")
+	machine.drive = true
+	lead.capabilities.dictate = true
+	lead.pendingPrompt = false
+	peer.frames.clear()
+	session.mirror.changed.emit()
 
 
 func _same_floor_promotion_mix(session: SessionState) -> void:
@@ -393,13 +466,15 @@ func _preview_settings(session: SessionState) -> void:
 	var office := card.find_child("OfficeDisclosure", true, false) as Button
 	var desk := card.find_child("DeskDisclosure", true, false) as Button
 	assert(not card._bindings.talk.is_visible_in_tree())
+	assert(not card._bindings.replay.is_visible_in_tree())
 	roam.button_pressed = true
 	await process_frame
 	assert(card._bindings.talk.is_visible_in_tree() and card._bindings.talk.text == "V")
+	assert(card._bindings.replay.is_visible_in_tree() and card._bindings.replay.text == "R")
 	assert(card._bindings.dismiss.text == "X")
 	await _shot("controls-roaming")
 	if not shots.is_empty():
-		for action: String in ["talk", "dismiss"]:
+		for action: String in ["talk", "replay", "dismiss"]:
 			assert(card._list.get_global_rect().encloses(card._bindings[action].get_global_rect()))
 	card._bindings.next_target.pressed.emit()
 	_key(KEY_N)
@@ -475,6 +550,7 @@ func _preview_settings(session: SessionState) -> void:
 	roam.button_pressed = true
 	desk.button_pressed = true
 	assert(not card._bindings.talk.is_visible_in_tree())
+	assert(not card._bindings.replay.is_visible_in_tree())
 	assert(dictate.is_visible_in_tree(), "seated dictation can work without spoken replies")
 	var caps: Dictionary = session.mirror.agents.a.capabilities
 	caps.erase("dictate")

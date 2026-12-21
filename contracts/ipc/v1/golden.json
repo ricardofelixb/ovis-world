@@ -38,6 +38,7 @@
   {"v":1,"type":"voice.reply.text","agent_key":"term:sky:p","confirm_id":"talk-4","sentence_id":3,"text":"Example","final":true},
   {"v":1,"type":"speech.preview","confirm_id":"preview-1","voice":"eve"},
   {"v":1,"type":"speech.preview.audio","confirm_id":"preview-1","sentence_id":4,"final":true,"error":""},
+  {"v":1,"type":"speech.replay","agent_key":"term:sky:p","stamp":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","confirm_id":"replay-1","voice":"eve"},
   {"v":1,"type":"speech.chunk","stream_id":3,"seq":1,"format":2},
   {"v":1,"type":"link.state","state":"connected"},
   {"v":1,"type":"focus.set","agent_key":null},

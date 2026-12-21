@@ -176,6 +176,7 @@ func _controls(column: VBoxContainer) -> void:
 	_binding(roam, "interact", "Quick travel")
 	_binding(roam, "activate", "Walk to target")
 	_binding(roam, "talk", "Talk · tap again to send")
+	_binding(roam, "replay", "Replay last reply")
 	_binding(roam, "dismiss", "Dismiss agent")
 	_binding(roam, "next_target", "Next agent")
 	_fixed(roam, "Previous agent", "", _previous)
@@ -347,22 +348,28 @@ func _refresh_voice_support() -> void:
 	_voice_controls.visible = _session.speech_supported()
 	var dictate := false
 	var talk := false
+	var replay := false
 	if _session.has_live_snapshot():
 		for agent: Dictionary in _session.mirror.agents.values():
 			var caps: Dictionary = agent.get("capabilities", {})
-			if agent.get("freshness") != "live" or not caps.get("dictate"):
+			if agent.get("freshness") != "live":
 				continue
 			var machine: Dictionary = _session.mirror.machines.get(agent.get("machineId"), {})
 			if machine.get("freshness") != "live":
 				continue
-			dictate = true
 			if machine.get("speech") and caps.get("speak"):
-				talk = true
+				replay = true
+			if caps.get("dictate"):
+				dictate = true
+				if machine.get("speech") and caps.get("speak"):
+					talk = true
+			if dictate and talk and replay:
 				break
 	_dictate.get_parent_control().visible = dictate
 	_dictation_toggle.visible = dictate
 	_bindings.talk.get_parent_control().visible = talk
-	if not talk and _waiting == "talk":
+	_bindings.replay.get_parent_control().visible = replay
+	if (not talk and _waiting == "talk") or (not replay and _waiting == "replay"):
 		_waiting = ""
 		_refresh_keys()
 	if not _voice_controls.visible:

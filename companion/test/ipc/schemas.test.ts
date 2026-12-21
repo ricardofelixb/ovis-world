@@ -23,6 +23,11 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   expect(validate({ v: 1, type: "speech.stop" })).toBeTrue();
   for (const legacy of [{ agent_key: "desk" }, { pause: true }]) expect(validate({ ...frame("speech.stop"), ...legacy })).toBeFalse();
   expect(frame("voice.reply.text").confirm_id).toBe(`talk-${frame("talk.begin").clip_id}`);
+  const replay = frame("speech.replay");
+  expect(replay).toBeDefined();
+  for (const invalid of [{ extra: 1 }, { agent_key: "" }, { stamp: "short" }, { confirm_id: "" }, { confirm_id: "bad/id" }, { voice: "unknown" }]) {
+    expect(validate({ ...replay, ...invalid })).toBeFalse();
+  }
   for (const type of ["hire.options", "hire.catalog", "hire.directories", "hire.directory_list", "hire.create", "hire.create_workspace", "hire.result"]) {
     expect(frame(type)).toBeDefined();
     for (const id of ["", 1, "x".repeat(129)]) expect(validate({ ...frame(type), id })).toBeFalse();

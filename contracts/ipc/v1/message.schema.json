@@ -122,6 +122,7 @@
     {"properties":{"type":{"const":"voice.reply.text"},"agent_key":{"$ref":"#/definitions/key"},"sentence_id":{"$ref":"#/definitions/uint"},"confirm_id":{"$ref":"#/definitions/key"},"error":{"type":"string"},"text":{"type":"string"},"final":{"type":"boolean"},"more":{"type":"boolean"}},"required":["agent_key","confirm_id","sentence_id","text","final"]},
     {"properties":{"type":{"const":"speech.preview"},"confirm_id":{"$ref":"#/definitions/key"},"voice":{"$ref":"#/definitions/speechVoice"}},"required":["confirm_id","voice"]},
     {"properties":{"type":{"const":"speech.preview.audio"},"confirm_id":{"$ref":"#/definitions/key"},"sentence_id":{"$ref":"#/definitions/uint"},"final":{"type":"boolean"},"error":{"type":"string"}},"required":["confirm_id","sentence_id","final"]},
+    {"additionalProperties":false,"properties":{"v":{},"type":{"const":"speech.replay"},"agent_key":{"$ref":"#/definitions/key"},"stamp":{"type":"string","pattern":"^[0-9a-f]{64}$"},"confirm_id":{"$ref":"#/definitions/hireId"},"voice":{"$ref":"#/definitions/speechVoice"}},"required":["agent_key","stamp","confirm_id","voice"]},
     {"properties":{"type":{"const":"speech.chunk"},"stream_id":{"$ref":"#/definitions/uint"},"seq":{"$ref":"#/definitions/uint"},"format":{"const":2}},"required":["stream_id","seq","format"]},
     {"properties":{"type":{"const":"link.state"},"state":{"type":"string"}},"required":["state"]},
     {"properties":{"type":{"const":"focus.set"},"agent_key":{"type":["string","null"]}},"required":["agent_key"]},

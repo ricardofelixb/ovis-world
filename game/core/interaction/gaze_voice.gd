@@ -21,6 +21,7 @@ var _voice := ""
 var _clip := 0
 var _submitting := false
 var _sent := false
+var _replaying := false
 var _final := false
 var _actor: WeakRef
 
@@ -73,6 +74,24 @@ func _refusal(row: Dictionary) -> String:
 	return "" if caps.get("dictate") and caps.get("speak") else "Voice input unavailable."
 
 
+func _replay_refusal(row: Dictionary) -> String:
+	var caps: Dictionary = row.get("capabilities", {})
+	var machine: Dictionary = _session.mirror.machines.get(row.get("machineId"), {})
+	if not _session.speech_supported() or not machine.get("speech", false) \
+		or row.get("freshness") != "live" or not row.get("previewStamp") or not row.get("terminalId") \
+		or row.get("refusal") or not row.get("agentKind"):
+		return UNAVAILABLE
+	if not caps.get("speak"):
+		return "Voice unavailable."
+	if not _can_speak():
+		return "Voice is muted."
+	return ""
+
+
+func _confirm_id() -> String:
+	return ("replay-%d" if _replaying else "talk-%d") % _clip
+
+
 func handle(event: InputEvent, gaze_key: String) -> bool:
 	var key := event as InputEventKey
 	if not key or not key.pressed or key.get_modifiers_mask():
@@ -80,6 +99,24 @@ func handle(event: InputEvent, gaze_key: String) -> bool:
 	if key.keycode == KEY_ESCAPE and _clip:
 		if not event.is_echo():
 			stop()
+		return true
+	if key.is_action_pressed("replay", true, true):
+		if _replaying or (_clip and _sent):
+			if not event.is_echo():
+				stop()
+			return true
+		if _clip:
+			return true
+		var row := _row(gaze_key)
+		var machine: Dictionary = _session.mirror.machines.get(row.get("machineId"), {})
+		if not _session.speech_supported() or not machine.get("speech", false):
+			return false
+		if not event.is_echo():
+			var refused := _replay_refusal(row)
+			if refused.is_empty():
+				_begin_replay(gaze_key, row)
+			else:
+				_show(refused, 4)
 		return true
 	if not key.is_action_pressed("talk", true, true):
 		return false
@@ -128,6 +165,37 @@ func _begin(key: String, row: Dictionary) -> void:
 	_session.link.send(frame)
 
 
+func _begin_replay(key: String, row: Dictionary) -> void:
+	stop()
+	var identity := _binder.identity(key)
+	var source := _source_for(key) if not identity.is_empty() else null
+	if not is_instance_valid(source):
+		_show(UNAVAILABLE, 4)
+		return
+	_label = Board.agent_label(row).replace("\n", " ").replace("\r", " ")
+	_key = key
+	_live_key = key
+	_stamp = row.previewStamp
+	_unbound = false
+	_pane_identity = [row.get("machineId"), row.get("workspaceId"), row.get("paneId"), row.get("terminalId"), row.get("agentKind")]
+	_identity = identity
+	_clip = SessionState.Link.next_clip()
+	_replaying = true
+	_sent = true
+	_voice = _session.comfort.agent_voice(key, row)
+	speaker.roaming_source = weakref(source)
+	var shortcut := _session.comfort.key_label("replay")
+	_show("Reading %s…   ·   %s or Esc stop" % [_label, shortcut])
+	_session.link.send({
+		"v": 1,
+		"type": "speech.replay",
+		"agent_key": key,
+		"stamp": _stamp,
+		"confirm_id": _confirm_id(),
+		"voice": _voice,
+	})
+
+
 func _set_actor_listening(on: bool) -> void:
 	var actor: Node3D = _actor.get_ref() if _actor else null
 	if is_instance_valid(actor) and actor.has_method(&"set_listening"):
@@ -174,7 +242,7 @@ func _can_speak() -> bool:
 
 func _output_changed() -> void:
 	if _sent and not _can_speak():
-		stop("Sent to %s" % _label)
+		stop("" if _replaying else "Sent to %s" % _label)
 
 
 func _validate() -> void:
@@ -206,7 +274,7 @@ func _validate() -> void:
 				_identity = next_identity
 				promoted = true
 				break
-	var refusal := _refusal(row)
+	var refusal := _replay_refusal(row) if _replaying else _refusal(row)
 	var same_pane := [row.get("machineId"), row.get("workspaceId"), row.get("paneId"), row.get("terminalId"), row.get("agentKind")] == _pane_identity
 	if can_promote and same_pane and row.get("previewStamp") and refusal.is_empty() and _binder.identity(_live_key) == _identity:
 		if row.previewStamp != _stamp or promoted:
@@ -239,14 +307,21 @@ func _receive(frame: Dictionary) -> void:
 				stop("Sent to %s" % _label)
 			else:
 				_show("Sent to %s   ·   Esc stop reply" % _label, 4)
-	elif frame.type == "voice.reply.text" and _sent and frame.agent_key == _key and frame.confirm_id == "talk-%d" % _clip:
+	elif frame.type == "voice.reply.text" and _sent and frame.agent_key == _key and frame.confirm_id == _confirm_id():
 		if not _can_speak():
 			stop()
 		elif frame.get("error"):
-			stop("Sent to %s. Voice unavailable." % _label)
+			var err := str(frame.error)
+			if _replaying:
+				stop(err if err.ends_with(".") else err + ".")
+			else:
+				stop("Sent to %s. Voice unavailable." % _label)
 		else:
 			speaker.sentence(frame)
-			_show("%s replying   ·   Esc stop" % _label)
+			if _replaying:
+				_show("%s replying   ·   %s or Esc stop" % [_label, _session.comfort.key_label("replay")])
+			else:
+				_show("%s replying   ·   Esc stop" % _label)
 			_final = frame.final and not frame.get("more", false)
 
 
@@ -272,6 +347,7 @@ func stop(message := "") -> void:
 	_clip = 0
 	_submitting = false
 	_sent = false
+	_replaying = false
 	_final = false
 	_voice = ""
 	_set_actor_listening(false)
