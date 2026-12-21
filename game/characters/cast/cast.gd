@@ -61,6 +61,8 @@ func set_mood(value: StringName) -> void:
 		_elapsed = 0
 		_mood = value
 		_typing = 0
+		if _mood == &"happy":
+			_prepare = 0.0
 	if _mood == &"stab" or _mood == &"angry":
 		_prepare = 0.0
 	if _mood == &"angry" or is_celebrating():

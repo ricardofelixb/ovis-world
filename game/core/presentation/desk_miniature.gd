@@ -91,11 +91,14 @@ func set_draw_distance(distance: float) -> void:
 
 
 func pose(member: Dictionary, selected: bool, stale: bool, reduced: bool) -> void:
+	var was_done := _done
 	_rest = stale or member.get("freshness", "live") != "live"
 	_asking = not _rest and (member.get("needsYou", false) or member.get("attention") == "blocked")
 	_working = not _rest and not _asking and member.get("attention") == "working"
 	_done = not _rest and not _asking and member.get("attention") == "done"
 	_selection.visible = selected
+	if reduced or _rest or _working or _asking or (_done and not was_done):
+		_prepare = 0.0
 	_sync_eyes()
 	set_speaking(_voice, _width)
 	var color := Color("ff9744") if _asking else Color("61e9ce") if _working else Color("ffe3ae")
@@ -103,13 +106,10 @@ func pose(member: Dictionary, selected: bool, stale: bool, reduced: bool) -> voi
 	_signal.emission = Color.BLACK if _rest else color
 	_moving = not reduced and not _rest
 	_reduced = reduced
-	if reduced or _rest or _working or _asking:
-		_prepare = 0.0
 	if reduced or _rest:
 		_nod = 0.0
 		_tilt = 0.0
 		_lean = 0.0
-	_sync_eyes()
 	set_process(_moving)
 	if not _arms_ready or not _moving:
 		_animate(_time if _moving else 0.0)

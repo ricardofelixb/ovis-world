@@ -123,8 +123,9 @@ func advance(delta: float) -> void:
 	if _nod_remaining > 0.0:
 		_nod_remaining = maxf(0.0, _nod_remaining - delta)
 		input.nodding = _nod_remaining > 0.0
+	var new_finish := input.state != previous and input.state == &"done-unseen"
 	if (session and session.reduced_motion) or input.listening or input.speaking_envelope > 0.0 \
-		or input.state in [&"working", &"blocked", &"offline", &"invalid"]:
+		or new_finish or input.state in [&"working", &"blocked", &"offline", &"invalid"]:
 		_prepare_remaining = 0.0
 		input.preparing = false
 	elif _prepare_remaining > 0.0:

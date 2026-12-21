@@ -104,7 +104,8 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
             before: pre.pane,
             after: (panePromise, readSignal) => {
               postVerify = check(bound, deadline, panePromise)
-                .then(result => !result.pane && readSignal.aborted && !deadline.aborted ? { error: "", timedOut: true } : { error: result.error })
+                .then(result => result.error === changed && !result.pane && readSignal.aborted && !deadline.aborted
+                  ? { error: "", timedOut: true } : { error: result.error })
                 .catch(() => ({ error: "Couldn't verify this desk. Not sent." }));
             },
           });
