@@ -26,16 +26,15 @@ func _init(smoke := false) -> void:
 	_mist.shader = preload("vapour.gdshader")
 	_mist.set_shader_parameter(&"smoke", smoke)
 	material_override = _mist
-	if smoke:
-		set_process(false) # Sampled directly after the hand pose.
-	else:
-		process_priority = 1 # Sample after the cast poses the mug.
-		visibility_changed.connect(_restart)
 
 
 func _ready() -> void:
 	_clock = fposmod(global_position.dot(Vector3(7.1, 2.3, 4.7)), TAU)
-	if not _smoke:
+	if _smoke:
+		set_process(false) # Sampled directly after the hand pose.
+	else:
+		process_priority = 1 # Sample after the cast poses the mug.
+		visibility_changed.connect(_restart)
 		_restart()
 
 
