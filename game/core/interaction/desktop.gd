@@ -8,8 +8,9 @@ const LeadUpdates = preload("lead_updates.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 const WorldContract = preload("res://core/world_contract.gd")
 const DESK_MAX_DISTANCE := 12.0
-# Only non-lead targets show a prompt after roaming dwell. Tab and activation stay instant.
+# Delay only the roaming prompt. Tab and activation stay instant.
 const GAZE_DWELL_SECONDS := 0.15
+const LEAD_GAZE_DWELL_SECONDS := 0.40
 # Leave the left blotter clear even from the 1.5 m approach point.
 const AGENT_BOUNDS_CENTER := Vector3(0.27, 1.11, -0.31)
 const AGENT_BOUNDS_SIZE := Vector3(1.62, 1.14, 1.42)
@@ -858,7 +859,8 @@ func _sync_cursor(dwell := 0.0) -> void:
 	else:
 		_gaze_dwell = 0.0
 	_gaze_target = gaze
-	var shown := target and ((target == _aim and _tab_prompt) or (not target.tabbable and _gaze_dwell >= GAZE_DWELL_SECONDS))
+	var required := LEAD_GAZE_DWELL_SECONDS if target and target.tabbable else GAZE_DWELL_SECONDS
+	var shown := target and ((target == _aim and _tab_prompt) or _gaze_dwell >= required)
 	feedback.aim(roam, target.action if shown else "")
 	indicator.refresh(roam and not _fade.visible and not picker.visible)
 
