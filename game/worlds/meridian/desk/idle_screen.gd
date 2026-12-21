@@ -211,15 +211,18 @@ static func _wrap_lines(font: Font, value: String, width: float, size: int, max_
 	return result
 
 
+func body_top() -> float:
+	var height := (BAND if alert else 0.0) + lines.size() * LINE_STEP + (BAND if command else 0.0)
+	return (1080.0 - height) / 2.0 + (BAND if alert else 0.0)
+
+
 func _draw() -> void:
 	draw_rect(Rect2(0, 0, 1920, 1080), PAPER)
 	var sans := text_font()
-	var height := (BAND if alert else 0.0) + lines.size() * LINE_STEP + (BAND if command else 0.0)
-	var y := (1080.0 - height) / 2.0
+	var y := body_top()
 	if alert:
-		draw_string(sans, Vector2(MARGIN, y + ALERT_BASELINE), alert, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, ALERT_SIZE,
+		draw_string(sans, Vector2(MARGIN, y - BAND + ALERT_BASELINE), alert, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, ALERT_SIZE,
 			GOLD if alert == "Finished" else AMBER)
-		y += BAND
 	var ink := MUTED if _offline else INK_SOFT if _muted else INK
 	for line in lines:
 		draw_string(sans, Vector2(MARGIN, y + MAIN_BASELINE), line, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, MAIN_SIZE, ink)
