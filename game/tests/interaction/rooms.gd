@@ -267,6 +267,18 @@ func _patch_agents(changes: Dictionary) -> void:
 	peer.receive({"v":1, "type":"world.patch", "baseRev":session.mirror.rev, "rev":session.mirror.rev + 1, "ops":ops})
 
 
+func _assert_jump(key: String) -> void:
+	var walk := controls.walk
+	var target := controls._people[key]
+	assert(walk.standing and not walk.seated and not walk.moving and session.focused_agent_key.is_empty(), key)
+	assert(walk.body.global_position.is_equal_approx(target.approach) and walk.eye.fov == walk.fov, key)
+	assert(not controls._goal and not controls._aim and not controls.pointer.current and not controls.pointer.active, key)
+	var ray := Desktop.Pointer.GamepadPointer.ray(walk.eye)
+	assert(ray.is_equal_approx(walk.eye.global_position.direction_to(target.bounds.get_center())), key)
+	assert(controls._voice_key(controls._hit(ray)) == key, "talk and replay target " + key)
+	assert(not peer.frames.any(func(f: Dictionary) -> bool: return f.get("type") == "seen.share"), key)
+
+
 func _jump_alerts(binder: Desktop.Binder) -> void:
 	var eye := controls.walk.eye
 	var origin_body := controls.walk.body.global_position
@@ -275,7 +287,7 @@ func _jump_alerts(binder: Desktop.Binder) -> void:
 	peer.receive({"v":1, "type":"world.snapshot", "rev":session.mirror.rev + 1,
 		"machines":{"m":{"name":"Sky", "drive":true}}, "agents":roster.duplicate(true)})
 	peer.receive({"v":1, "type":"link.state", "state":"connected"})
-	# Patch a floor-1 lead to unseen done and verify off-screen arrow + steady desk cue + G jump.
+	# Patch a floor-1 lead to unseen done and verify the arrow, desk cue and alert jump.
 	_patch_agents({"lead08":{"attention":"done", "finish":{"epoch":"e", "id":1}, "finishSeen":false}})
 	var card_node := controls.notice.get_node("Card") as Control
 	var badge_node := controls.notice.get_node("Badge") as Control
@@ -297,10 +309,13 @@ func _jump_alerts(binder: Desktop.Binder) -> void:
 	assert(not controls.walk.seated, "plain G no longer jumps")
 	_jump_alert()
 	controls.advance(0.016)
-	assert(controls.walk.seated and session.focused_agent_key == "lead08", "Ctrl+Shift+E jumps straight to finished desk")
-	assert(not controls.indicator.visible, "arrow hides while seated")
+	_assert_jump("lead08")
+	_cursor(true)
+	assert(not controls.indicator.visible and peer.frames.is_empty(), "jump faces the unread desk without taking control")
+	_press(KEY_E, JOY_BUTTON_A)
+	assert(controls.walk.seated and session.focused_agent_key == "lead08", "E immediately seats at the gazed agent")
 	assert(peer.frames.any(func(f: Dictionary) -> bool: return f.get("type") == "seen.share" and f.get("agent_key") == "lead08"),
-		"jumping to finished desk shares seen receipt")
+		"only sitting at the finished desk shares a seen receipt")
 	# While seated with terminal control, typing 'g' or 'e' must go to the terminal, never jump away.
 	peer.received.emit({"type":"terminal.state", "agent_key":"lead08", "ready":true, "input_id":"g-grant"})
 	# An alert for the agent whose TUI is already focused must not pop a toast.
@@ -320,19 +335,22 @@ func _jump_alerts(binder: Desktop.Binder) -> void:
 		assert(binder.current_floor == 1 and session.focused_agent_key == "lead08" and peer.frames[-1].get("text") == pair[2],
 			"typing %s in terminal stays at desk" % pair[2])
 	# Ctrl+Shift+E while seated in a live TUI leaves the desk and jumps across floors to lead12.
+	peer.frames.clear()
 	_jump_alert()
-	assert(binder.current_floor == 2 and controls.walk.seated and session.focused_agent_key == "lead12",
-		"Ctrl+Shift+E while seated jumps across floors to floor 2 lead")
-	# Stand up, let a floor-1 approval toast fade into the persistent corner badge, then click badge to jump back.
-	_stand()
+	assert(binder.current_floor == 2, "Ctrl+Shift+E while seated jumps across floors")
+	_assert_jump("lead12")
+	_press(KEY_ENTER, JOY_BUTTON_A)
+	_finish()
+	assert(controls.walk.seated and session.focused_agent_key == "lead12", "Enter immediately visits the gazed agent")
+	# Let a floor-1 approval toast fade into the persistent corner badge, then click it to jump back.
 	_patch_agents({"lead08":{"finishSeen":true}, "lead00":{"pendingPrompt":true, "needsYou":true, "attention":"approval"}})
 	controls.notice.advance(controls.notice.HOLD)
 	assert(not card_node.visible and badge_node.visible, "badge persists after toast expires")
+	peer.frames.clear()
 	_click(badge_node.get_rect().get_center(), MOUSE_BUTTON_LEFT)
-	assert(binder.current_floor == 1 and controls.walk.seated and session.focused_agent_key == "lead00",
-		"clicking badge jumps across floors to highest-priority approval")
+	assert(binder.current_floor == 1, "clicking badge jumps across floors to highest-priority approval")
+	_assert_jump("lead00")
 	# Interrupting an animated cross-floor jump during fade-out keeps floor 1 and sends no focus frames.
-	_stand()
 	_patch_agents({"lead00":{"pendingPrompt":false, "needsYou":false, "attention":"working"}})
 	session.comfort.change("reduce_motion", false)
 	peer.frames.clear()
@@ -344,13 +362,17 @@ func _jump_alerts(binder: Desktop.Binder) -> void:
 	controls.advance(0.6)
 	assert(binder.current_floor == 1 and controls.walk.standing and peer.frames.is_empty(),
 		"cancelled cross-floor jump stays on floor 1")
-	_jump_alert()
+	_patch_agents({"lead12":{"pendingPrompt":true, "attention":"approval"}})
+	assert(card_node.visible)
+	_click(card_node.get_rect().get_center(), MOUSE_BUTTON_LEFT)
 	controls.advance(0.22)
-	assert(binder.current_floor == 2 and controls.walk.seated and session.focused_agent_key == "lead12",
-		"completed fade jump arrives seated on floor 2")
+	assert(binder.current_floor == 2 and controls._fade.visible and peer.frames.is_empty(), "toast jumps under cover")
+	_assert_jump("lead12")
 	controls.advance(0.4)
-	_stand()
-	controls.advance(0.65)
+	_cursor(true)
+	var facing := eye.rotation
+	_motion(Vector2(50, 30))
+	assert(eye.rotation != facing, "mouse look resumes after reveal")
 	# Restore clean floor-1 state for subsequent room tests.
 	session.comfort.change("reduce_motion", true)
 	binder.travel(1)
