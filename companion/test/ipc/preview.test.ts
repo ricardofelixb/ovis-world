@@ -690,23 +690,28 @@ test("post-read checks never reuse a snapshot started before their read finishes
     await Promise.all([reqA, reqB]);
     expect(frames).toHaveLength(2);
 
-    // 2. Cancelling one waiter while two callers share an in-flight before-snapshot must leave the shared fetch alive.
+    // 2. Cancelling one waiter while two callers share an in-flight before-snapshot must settle waiter A immediately and leave the shared fetch alive for B.
     await Bun.sleep(520); // clear burst window
     phase = "cancel";
     passiveSeq = 0;
     frames.length = 0;
-    const wA = request({ id: "a-2", agent_key: "conv:local:a" });
-    const wB = request({ id: "b-2", agent_key: "conv:local:b" });
+    let aSettled = false;
+    let bSettled = false;
+    const wA = request({ id: "a-2", agent_key: "conv:local:a" }).finally(() => { aSettled = true; });
+    const wB = request({ id: "b-2", agent_key: "conv:local:b" }).finally(() => { bSettled = true; });
     for (let i = 0; i < 100 && passiveSeq < 1; i++) await Bun.sleep(5);
     expect(passiveSeq).toBe(1);
     // Abort waiter A by superseding it with an urgent Finished request while snapshot #1 is still in flight.
     const prevA = world.agents["conv:local:a"]!;
     world = { ...world, agents: { ...world.agents, "conv:local:a": { ...prevA, attention: "done", finish: { pc: "local", pane: "a", epoch: "shift", id: 1 } } } };
     const urgentA = request({ id: "a-done", agent_key: "conv:local:a" });
-    await Bun.sleep(20);
+    for (let i = 0; i < 50 && !aSettled; i++) await Bun.sleep(5);
+    expect(aSettled).toBeTrue();
+    expect(bSettled).toBeFalse();
     expect(passive1Aborted).toBeFalse();
     cancelPassiveGate.resolve();
     await Promise.all([wA, wB, urgentA]);
+    expect(bSettled).toBeTrue();
     expect(frames).toContainEqual({ type: "desk.preview", id: "b-2", agent_key: "conv:local:b", text: "Cancel test b", command: "" });
   } finally {
     holdPassive2.resolve();
