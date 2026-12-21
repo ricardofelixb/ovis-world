@@ -15,11 +15,6 @@ const AGENT_BOUNDS_CENTER := Vector3(0.27, 1.11, -0.31)
 const AGENT_BOUNDS_SIZE := Vector3(1.62, 1.14, 1.42)
 const VACANT_BOUNDS_CENTER := Vector3(0.08, 1.04, 0.06)
 const VACANT_BOUNDS_SIZE := Vector3(1.06, 0.72, 0.64)
-const PLATE_GAZE_FADE := 0.14
-const PLATE_GAZE_SHEEN_TINT := Vector3(1.0, 0.71, 0.32)
-const PLATE_GAZE_SHEEN_STRENGTH := 0.08
-const PLATE_GAZE_NAME_TINT := Color(1.0, 0.945, 0.82)
-const PLATE_GAZE_STATUS_TINT := Color(1.0, 0.96, 0.87)
 var pointer := Pointer.new()
 var walk := preload("walk.gd").new()
 var _desk_focus := preload("res://worlds/meridian/desk_focus.gd").new()
@@ -53,9 +48,6 @@ var _aim: Target
 var _tab_prompt := false
 var _gaze_target: Target
 var _gaze_dwell := 0.0
-var _gaze_plate_desk: Node3D
-var _gaze_plate_level := 0.0
-var _plate_sheen: ShaderMaterial
 var _jump_key := ""
 var _jump_stamp: Array = []
 var _last_hop_key := ""
@@ -204,10 +196,6 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	_panel.hovered.connect(func() -> void: sign.modulate = Color.WHITE)
 	_panel.unhovered.connect(func() -> void: sign.modulate = Color("ffda92"))
 	binder.changed.connect(_refresh)
-	_plate_sheen = ShaderMaterial.new()
-	_plate_sheen.shader = preload("rim.gdshader")
-	_plate_sheen.set_shader_parameter("tint", PLATE_GAZE_SHEEN_TINT)
-	_plate_sheen.set_shader_parameter("strength", 0.0)
 	_refresh()
 
 
@@ -221,7 +209,6 @@ func _menu_visibility_changed() -> void:
 # Menus pause roaming, but stay seated until a destination is chosen.
 func _pause_for_menu() -> void:
 	lift.cancel_restore()
-	_clear_plate_gaze()
 	_drag = false
 	if walk.seated:
 		terminal.clear_input()
@@ -459,7 +446,6 @@ func _apply() -> void:
 
 func _exit_tree() -> void:
 	_desk_focus.clear()
-	_clear_plate_gaze()
 	overview.close()
 	pointer.select(null)
 	if _captured:
@@ -500,13 +486,11 @@ func advance(delta: float) -> void:
 		return
 	if not _live_view():
 		_update_focus(delta, null)
-		_clear_plate_gaze()
 		indicator.refresh(false)
 		return
 	if walk.seated:
 		walk.step(delta, Vector2.ZERO)
 		_update_focus(delta, null)
-		_clear_plate_gaze()
 		indicator.refresh(false)
 		return
 	var stick := Input.get_vector("left", "right", "forward", "back")
@@ -544,7 +528,6 @@ func _look(amount: Vector2) -> void:
 
 func _cancel() -> void:
 	_ride.hide()
-	_clear_plate_gaze()
 	# Before cover the camera still shows the outgoing desk. Only discard
 	# a destination lens when cancelling the reveal.
 	if _fade.visible and not _visit_pending():
@@ -877,68 +860,13 @@ func _sync_cursor(dwell := 0.0) -> void:
 	_gaze_target = gaze
 	var shown := target and ((target == _aim and _tab_prompt) or (not target.tabbable and _gaze_dwell >= GAZE_DWELL_SECONDS))
 	feedback.aim(roam, target.action if shown else "")
-	_update_plate_gaze(dwell, target if roam and not _fade.visible and not walk.moving and not _tab_selected() else null)
 	indicator.refresh(roam and not _fade.visible and not picker.visible)
-
-
-func _clear_plate_gaze() -> void:
-	if is_instance_valid(_gaze_plate_desk):
-		_apply_plate_gaze(_gaze_plate_desk, 0.0)
-	_gaze_plate_desk = null
-	_gaze_plate_level = 0.0
-
-
-func _update_plate_gaze(dwell: float, target: Target) -> void:
-	var next_desk: Node3D = target.desk if target and target.desk and not target.miniature else null
-	if next_desk != _gaze_plate_desk:
-		_clear_plate_gaze()
-		_gaze_plate_desk = next_desk
-	if not is_instance_valid(_gaze_plate_desk):
-		_gaze_plate_desk = null
-		_gaze_plate_level = 0.0
-		return
-	if _session.reduced_motion:
-		_gaze_plate_level = 1.0
-	else:
-		_gaze_plate_level = move_toward(_gaze_plate_level, 1.0, maxf(dwell, 0.0) / PLATE_GAZE_FADE)
-	_apply_plate_gaze(_gaze_plate_desk, _gaze_plate_level)
-
-
-func _apply_plate_gaze(desk: Node3D, level: float) -> void:
-	var amount := clampf(level, 0.0, 1.0)
-	var plate := desk.get_node_or_null("nameplate") as Node3D
-	if plate:
-		_tint_plate_label(plate.get_node_or_null("Inscription") as Label3D, PLATE_GAZE_NAME_TINT, amount)
-		_tint_plate_label(plate.get_node_or_null("Status") as Label3D, PLATE_GAZE_STATUS_TINT, amount)
-	if not _plate_sheen:
-		return
-	var active := amount > 0.001
-	_plate_sheen.set_shader_parameter("strength", PLATE_GAZE_SHEEN_STRENGTH * amount if active else 0.0)
-	for node in desk.find_children("SM_Plate*", "MeshInstance3D", true, false):
-		var mesh := node as MeshInstance3D
-		if active:
-			if mesh.material_overlay == null or mesh.material_overlay == _plate_sheen:
-				mesh.material_overlay = _plate_sheen
-		elif mesh.material_overlay == _plate_sheen:
-			mesh.material_overlay = null
-
-
-static func _tint_plate_label(label: Label3D, highlight_rgb: Color, amount: float) -> void:
-	if not label:
-		return
-	if not label.has_meta(&"_base_rgb"):
-		label.set_meta(&"_base_rgb", Color(label.modulate.r, label.modulate.g, label.modulate.b, 1.0))
-	var base: Color = label.get_meta(&"_base_rgb")
-	var lit := base.lerp(highlight_rgb, amount)
-	var alpha := label.modulate.a
-	label.modulate = Color(lit.r, lit.g, lit.b, alpha)
 
 
 func _notification(what: int) -> void:
 	if what not in [NOTIFICATION_APPLICATION_FOCUS_OUT, NOTIFICATION_WM_WINDOW_FOCUS_OUT]:
 		return
 	_desk_focus.clear()
-	_clear_plate_gaze()
 	_drag = false
 	_close_overview()
 	if palette.visible:
