@@ -13,6 +13,8 @@ var species: StringName
 var _head: MeshInstance3D
 var _eyes: MeshInstance3D
 var _mouth: MeshInstance3D
+var _voice := 0.0
+var _width := 0.0
 var _hands: Array[MeshInstance3D] = []
 var _sleeves: Array[MeshInstance3D] = []
 var _selection: MeshInstance3D
@@ -77,14 +79,26 @@ func pose(member: Dictionary, selected: bool, stale: bool, reduced: bool) -> voi
 	_selection.visible = selected
 	_eyes.mesh = _parts.Joy if _done else _parts.Eyes
 	_eyes.position.y = -.012 if _working else 0.0
-	_mouth.mesh = _parts.Jaw if _asking or species == &"penguin" else _parts.Smile
-	_mouth.scale.y = Cast.FOCUS_SMILE if _working and species != &"penguin" else 1.0
+	set_speaking(_voice, _width)
 	var color := Color("ff9744") if _asking else Color("61e9ce") if _working else Color("ffe3ae")
 	_signal.albedo_color = Color("507476") if _rest else color
 	_signal.emission = Color.BLACK if _rest else color
 	_moving = not reduced and not _rest
 	set_process(_moving)
 	_animate(_time if _moving else 0.0)
+
+
+func set_speaking(amount: float, width := 0.0) -> void:
+	_voice = clampf(amount, 0, 1)
+	_width = clampf(width, -1, 1)
+	if _voice > 0 and not _rest:
+		_mouth.mesh = _parts.Jaw
+		Cast.pose_jaw(_mouth, species, _voice, _width)
+	else:
+		_mouth.mesh = _parts.Jaw if _asking or species == &"penguin" else _parts.Smile
+		_mouth.rotation.x = 0
+		var smile := Cast.FOCUS_SMILE if _working and species != &"penguin" else 1.0
+		_mouth.scale = Vector3(1, smile, 1)
 
 
 func _ready() -> void:

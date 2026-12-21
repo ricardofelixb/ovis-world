@@ -5,6 +5,7 @@ signal source_lost
 const Occlusion = preload("res://core/audio/occlusion.gd")
 const Sheep = preload("res://characters/sheep/sheep_brain.gd")
 const Cast = preload("res://characters/cast/cast.gd")
+const DeskMiniature = preload("res://core/presentation/desk_miniature.gd")
 const WINDOW := 480 # 20 ms, mono s16 at 24 kHz
 const PREROLL := 3 * WINDOW # 60 ms
 const MIX_BURST := 5 * WINDOW # 100 ms covers the mixer's 4096 output frames
@@ -63,7 +64,12 @@ const MAX_RETIRING := 32
 static var _retiring: Array[WeakRef] = []
 
 var queue: Array[Sentence] = []
-var roaming_source: WeakRef
+var roaming_source: WeakRef:
+	set(value):
+		# A confirmed session can move desks without ending the reply.
+		if roaming_source and _voice.energy > 0:
+			_reset_mouth()
+		roaming_source = value
 var zone_send: Callable
 var _continuation := false
 var _lead_in: Sentence
@@ -248,6 +254,8 @@ func _mouth(actor: Node3D, pose: SpeechPose) -> void:
 		sheep.gaze.set_speaking(sheep.input.speaking_envelope, pose.bands, pose.press, sheep.session.reduced_motion)
 	elif actor is Cast:
 		(actor as Cast).set_speaking(pose.opening(), pose.width())
+	elif actor is DeskMiniature:
+		(actor as DeskMiniature).set_speaking(pose.opening(), pose.width())
 
 
 func _acoustics(eye: Camera3D, delta: float) -> void:
