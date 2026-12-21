@@ -1,7 +1,7 @@
 extends Control
 
 const UiTheme = preload("res://core/ui/theme.gd")
-const RETICLE_GAP := 24.0
+const RETICLE_GAP := 42.0
 const RISE := 7.0
 const KEY_DEPTH := 2.0
 var caption_space := 0.0:
@@ -15,7 +15,7 @@ var caption_space := 0.0:
 var _action := Label.new()
 var _key := Label.new()
 var _title := Label.new()
-var _glass := UiTheme.box(Color("101922dc"), Color("ffe2ab66"), 0, 1, 0, Color("03090f55"))
+var _glass := UiTheme.box(Color("101922b8"), Color("ffe2ab42"), 0, 1, 0, Color("03090f33"))
 var _rim := UiTheme.box(Color("ad834c"), Color.TRANSPARENT, 0, 0, 0, Color("03090f9e"))
 var _face := UiTheme.box(Color("ffe7b6"), Color("fff6da"), 0, 0)
 var _unit := 1.0
@@ -32,7 +32,7 @@ func _init() -> void:
 	hide()
 	mouse_filter = MOUSE_FILTER_IGNORE
 	auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED
-	UiTheme.apply(self)
+	UiTheme.apply(self, 12) # Keep the accessible label's minimum height below the scaled pill.
 	# Keep the full accessible label, but typeset the key and title separately.
 	add_child(_action)
 	_action.name = "Action"
@@ -124,8 +124,8 @@ func _resize() -> void:
 	_glass.shadow_offset.y = roundf(2 * _unit)
 	_rim.shadow_size = roundi(1 * _unit)
 	_rim.shadow_offset.y = roundf(1 * _unit)
-	_key.maximum_font_size = roundi(12 * _unit)
-	_title.add_theme_font_size_override("font_size", roundi(13 * _unit))
+	_key.maximum_font_size = roundi(11 * _unit)
+	_title.add_theme_font_size_override("font_size", roundi(12 * _unit))
 	if _action.visible:
 		_layout()
 		_set_progress(_progress)
@@ -133,14 +133,14 @@ func _resize() -> void:
 
 func _layout() -> void:
 	var view := get_viewport_rect().size
-	var limit := floorf(minf(360 * _unit, view.x - 24 * _unit))
-	var pad := roundf(5 * _unit)
-	var gap := roundf(7 * _unit)
+	var limit := floorf(minf(320 * _unit, view.x - 24 * _unit))
+	var pad := roundf(4 * _unit)
+	var gap := roundf(6 * _unit)
 	var key_width := ceilf(maxf(20 * _unit, _text_width(_key, _key.maximum_font_size) + 10 * _unit))
 	key_width = minf(key_width, floorf(limit * 0.5))
 	var inset := pad + key_width + gap
 	var width := minf(limit, inset + ceilf(_text_width(_title, _title.get_theme_font_size("font_size"))) + 2 * pad)
-	_action.size = Vector2(width, roundf(28 * _unit))
+	_action.size = Vector2(width, roundf(24 * _unit))
 	_action.position.x = -roundf(width * 0.5)
 	_key.position = Vector2(pad, pad)
 	_key.size = Vector2(key_width, _action.size.y - 2 * pad - roundf(KEY_DEPTH * _unit))
