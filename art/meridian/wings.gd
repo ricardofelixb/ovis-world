@@ -32,6 +32,8 @@ static func expand(source: ArrayMesh, part: String) -> ArrayMesh:
 					uv[i].x += shift
 		arrays[Mesh.ARRAY_VERTEX] = vertices
 		arrays[Mesh.ARRAY_TEX_UV] = uv
+		if part == "Library" and source.surface_get_material(surface).resource_name == "walnut":
+			_joinery(arrays)
 		if part == "Parquet":
 			_parquet(arrays)
 		elif part in BAYS or part in ["Lamps", "Books", "Library"]:
@@ -39,6 +41,29 @@ static func expand(source: ArrayMesh, part: String) -> ArrayMesh:
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 		mesh.surface_set_material(surface, source.surface_get_material(surface))
 	return mesh
+
+
+# Each board in the interchange has four separate corners per face. Project
+# the grain down stiles and doors, along shelves and across their nosings.
+static func _joinery(arrays: Array) -> void:
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var tangents: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT]
+	for start in range(0, vertices.size(), 24):
+		var board := AABB(vertices[start], Vector3.ZERO)
+		for i in range(start, start+24):
+			board = board.expand(vertices[i])
+		var grain := Vector3.UP if board.size.y > 0.1 else Vector3.BACK
+		for i in range(start, start+24):
+			var along := Vector3.RIGHT if absf(normals[i].dot(grain)) > 0.9 else grain
+			var point := vertices[i] - board.get_center()
+			uv[i] = Vector2(point.dot(along), point.dot(normals[i].cross(along)))
+			for axis in 3:
+				tangents[i*4+axis] = along[axis]
+			tangents[i*4+3] = 1
+	arrays[Mesh.ARRAY_TANGENT] = tangents
+	arrays[Mesh.ARRAY_TEX_UV] = uv
 
 
 static func _repeat(arrays: Array, part: String) -> void:
