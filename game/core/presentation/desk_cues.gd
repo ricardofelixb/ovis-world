@@ -11,6 +11,7 @@ const AMBER := Color("ff9c37")
 const CORAL := Color("ff8a5c")
 const AMBIENT_SPILL := Color("a6d8e3")
 const PENDANT_STEADY := 1.12
+const PENDANT_FADE := 0.55
 
 var pose: StringName
 var raised := false
@@ -121,6 +122,7 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 		_remaining = 0.0
 	if not steam or replaced:
 		output(0, Color.BLACK)
+	var first := _last.is_empty() and not agent.is_empty()
 	_last = agent
 	if not _desk:
 		return
@@ -148,7 +150,7 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 			_pulse.tween_property(bulb, "light_energy", 7.0 if raised else 5.4, 0.18)
 			_pulse.tween_property(bulb, "light_energy", 4.5 if raised else 3.8, 0.45)
 	var waiting := not inactive and status == "waiting"
-	_update_pendant(approval, raised or waiting, reduced, replaced)
+	_update_pendant(approval, raised or waiting, reduced, replaced or first)
 	_mascot(agent, inactive, reduced)
 	_pose_hands()
 	_update_spill()
@@ -171,11 +173,13 @@ func _update_pendant(approval: bool, breathe: bool, reduced: bool, replaced: boo
 	if _pendant_pulse:
 		_pendant_pulse.kill()
 		_pendant_pulse = null
+	# A finish pops straight to mint, then settles with its own accent.
+	var fade := PENDANT_FADE if changed and not (finished or reduced or replaced or _inactive) else 0.0
 	if tone == Color.TRANSPARENT:
-		_pendant.release()
+		_pendant.release(fade)
 		return
 	var accent := finished and changed and not reduced
-	_pendant.show_status(tone, 1.40 if accent else PENDANT_STEADY)
+	_pendant.show_status(tone, 1.40 if accent else PENDANT_STEADY, fade)
 	if not reduced and breathe:
 		_pendant_pulse = _pendant.create_tween().set_loops().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 		_pendant_pulse.tween_property(_pendant, "level", 0.92, 1.7)
