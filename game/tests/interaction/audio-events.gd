@@ -165,11 +165,14 @@ func _finish_reply(id: int) -> AudioStreamPlayback:
 	await physics_frame
 	await physics_frame
 	var playback := speaker.get_stream_playback()
+	var reply := AudioServer.get_bus_index(&"Reply")
+	assert(AudioServer.get_bus_volume_linear(reply) == 1.0, "each sentence reopens Reply")
 	frame.final = true
 	speaker.sentence(frame)
 	while not speaker.queue.is_empty():
 		await process_frame
 	assert(not speaker.has_stream_playback(), "reply must finish naturally")
+	assert(is_zero_approx(AudioServer.get_bus_volume_linear(reply)), "no room tail after a reply")
 	return playback
 
 
