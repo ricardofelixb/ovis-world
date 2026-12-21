@@ -269,8 +269,10 @@ func _place(screen: Vector2) -> void:
 	center.y += _direction * beat * 0.85
 	var above := center + basis.z * reach
 	above = above.lerp(_destination + basis.z * 6, plunge)
-	var at := _eye.global_position.lerp(above, lift * lift)
+	# Pull back as we rise so the window seats stay in view during the pan.
+	var at := _eye.global_position.lerp(above, pow(lift, 1.25))
 	at.y = lerpf(_eye.global_position.y, above.y, pow(lift, 1.55))
+	at.x = lerpf(_eye.global_position.x, above.x, lift * lift)
 	# Look down before clearing the window line, even from a seat facing
 	# the skyline. Level the horizon independently of the yaw turn.
 	var angles := _eye.global_rotation
@@ -295,7 +297,9 @@ func _layout() -> void:
 	_strip.scale = Vector2.ONE * _zoom
 	_strip.size = Vector2(STRIP, HEAD + _rows * ROW + FOOT)
 	_strip.position = Vector2((EDGE - (1 - _strip.modulate.a) * 30) * _zoom, (screen.y - _strip.size.y * _zoom) / 2).round()
-	if desks.modulate.a > 0:
+	# Invisible projections can straddle the near plane at the seated eye.
+	desks.visible = desks.modulate.a > 0
+	if desks.visible:
 		desks.place(_bounds, _zoom)
 		_strip.queue_redraw()
 
