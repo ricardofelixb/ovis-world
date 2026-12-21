@@ -240,6 +240,16 @@ func test_ctrl_shift_e_shows_all_caught_up_and_no_other_alerts_captions() -> voi
 	check(not caption.visible and caption.text.is_empty(),
 		"pending finish preview suppresses All caught up")
 
+	# Before the host reports connected (slow startup), suppress empty-roster and empty-alert captions.
+	peer.receive({"v":1, "type":"world.snapshot", "rev":4, "machines":{}, "agents":{}})
+	peer.host_state = ""
+	caption.text = ""
+	caption.hide()
+	root.push_input(_chord(KEY_E, true))
+	root.push_input(_chord(KEY_TAB))
+	check(not caption.visible and caption.text.is_empty(),
+		"startup before host connected suppresses All caught up and No live agents")
+
 	# Disconnected link suppresses the empty-alert caption.
 	peer.receive({"v":1, "type":"link.state", "state":"reconnecting"})
 	caption.text = ""

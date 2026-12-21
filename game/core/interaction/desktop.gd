@@ -4,6 +4,7 @@ const SessionState = preload("res://core/session.gd")
 const AudioDirector = preload("res://core/audio/audio_director.gd")
 const Target = preload("interactable.gd")
 const Pointer = preload("pointer.gd")
+const LeadUpdates = preload("lead_updates.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 const WorldContract = preload("res://core/world_contract.gd")
 const DESK_MAX_DISTANCE := 7.0
@@ -105,7 +106,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 			palette.close()
 		_sync_cursor())
 	add_child(lift)
-	var updates := preload("lead_updates.gd").new()
+	var updates := LeadUpdates.new()
 	add_child(updates)
 	updates.setup(_session)
 	var sky := room.get_node_or_null("Atmosphere")
@@ -608,7 +609,7 @@ func _live_leads() -> Array[String]:
 			if key.is_empty():
 				continue
 			var row: Dictionary = _session.mirror.agents.get(key, {})
-			if not row.is_empty() and not Board._helper(row) and row.get("freshness", "live") == "live":
+			if LeadUpdates.lead(row):
 				leads.append(key)
 	return leads
 
@@ -618,7 +619,8 @@ func _hop_lead(step: int) -> void:
 		return
 	var leads := _live_leads()
 	if leads.is_empty():
-		feedback.caption("No live agents")
+		if _session.link.host_state == "connected":
+			feedback.caption("No live agents")
 		return
 	var anchor := ""
 	var gazed := _hit(Pointer.GamepadPointer.ray(walk.eye))
@@ -933,7 +935,7 @@ func _handle(event: InputEvent) -> bool:
 			var key := notice.next_target(_session.focused_agent_key)
 			if not key.is_empty():
 				_jump_to(key)
-			elif _link_ready() and not notice.has_pending_alert(_session.focused_agent_key):
+			elif _link_ready() and _session.link.host_state == "connected" and not notice.has_pending_alert(_session.focused_agent_key):
 				feedback.caption("No other alerts" if notice.waiting_count() > 0 else "All caught up")
 		return true
 	if lift.done and event.is_action_pressed("floors_menu", true, true):
