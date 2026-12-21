@@ -230,6 +230,7 @@ test.each([
   "```\nM billing/payroll.csv\n?? notes.txt\n```",
   "```sh\nM billing/payroll.csv\n\nM other.csv\n```",
   "````markdown\n```sh\nM billing/payroll.csv\n```\n````",
+  "```\n    ```\nM billing/payroll.csv\n```",
   "Check C:\\Users\\private\\secret.txt",
   "Check `C:\\Users\\alex\\secret.txt`.",
   "Check `C:/Users/alex/secret.txt`.",
@@ -276,7 +277,7 @@ test("runtime turns and trailing thinking or skill parts preserve final answers 
               { kind: "thinking", text: "private reflection" },
               { kind: "skill", skill: { name: "audit", evidence: "invocation", status: "loaded" } },
             ),
-            { role: "user", ts, parts: [{ kind: "notice", text: "compacted", source: "async-result" }] },
+            { role: "user", ts, parts: [{ kind: "compact", text: "compacted" }] },
           ],
         });
       }
@@ -455,5 +456,45 @@ test("withholds final and retries when a done transcript still reports working o
     await done;
     expect(reads).toBe(2);
     expect(frames).toMatchObject([{ type: "desk.preview", id: "agy-done", text: "Final agy answer.", final: true }]);
+  } finally { owner.abort(); await host.close(); }
+});
+
+test.each([
+  { kind: "notice", text: "bg job exited 0", source: "async-result" },
+  { kind: "task_result", tasks: [] },
+])("runtime %p starts a new exchange, withholding final on older replies and retrying until answered", async trigger => {
+  const roster = [{ pane: "p1", conversation: "c1", agent: "pi", status: "done" as const, changed_at: Date.parse(ts) - 1000 }];
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] });
+  let reads = 0;
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (url.pathname === "/api/pane/conversation") {
+      reads++;
+      const base = [prompt, assistant({ kind: "text", text: "The earlier build passed." }), { role: "user", ts, parts: [trigger] }];
+      if (reads === 1) return Response.json({ source: "pi-transcript", history_id: "h-pi", turns: base });
+      return Response.json({
+        source: "pi-transcript", history_id: "h-pi",
+        turns: [...base, assistant({ kind: "text", text: "Handled the background result." })],
+      });
+    }
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  const config = { url: host.url, fetchImpl };
+  const initial = new AbortController();
+  let world = emptyWorld();
+  await discover(AbortSignal.any([initial.signal, AbortSignal.timeout(1500)]), event => {
+    world = reduce(world, event).model;
+    initial.abort();
+  }, () => {}, undefined, config);
+  const owner = new AbortController();
+  const frames: unknown[] = [];
+  const request = deskPreviews(config, frame => frames.push(frame), owner.signal, () => world);
+  const key = Object.keys(world.agents)[0]!;
+  try {
+    const done = request({ id: "pi-done", agent_key: key });
+    setTimeout(() => request.notify(key), 30);
+    await done;
+    expect(reads).toBe(2);
+    expect(frames).toMatchObject([{ type: "desk.preview", id: "pi-done", text: "Handled the background result.", final: true }]);
   } finally { owner.abort(); await host.close(); }
 });

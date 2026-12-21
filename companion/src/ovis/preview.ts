@@ -15,7 +15,8 @@ export function previewStamp(snapshot: SessionSnapshot, pane: SessionSnapshot["p
     pane.workspace_id, pane.tab_id, pane.pane_id, pane.terminal_id, pane.agent, pane.parent_pane_id, agentSessionKey(pane.agent_session)])).digest("hex");
 }
 
-const fenceLine = /^\s*(?:(`{3,})[^`]*|(~{3,}).*)$/u;
+const fenceOpen = /^ {0,3}(?:(`{3,})[^`]*|(~{3,}).*)$/u;
+const fenceClose = /^ {0,3}(`{3,}|~{3,})[ \t]*$/u;
 const blockMark = /^\s*(?:#{1,6} |[-*+] |\d+[.)] |> )/u;
 const inlineLink = /!?\[([^\]\n]{0,200})\]\(([^()\s]{1,2000})(?:\s+"[^"\n]{0,200}")?\)/gu;
 const linkTarget = /[/.#:]/u;
@@ -31,20 +32,20 @@ const secretLiteral = /\$|```|~~~|\d{6}|\b(?:sk-|sk_(?:live|test)_|rk_(?:live|te
 // crossing the cut can't leave a prefix.
 function prose(value: unknown) {
   if (typeof value !== "string") return "";
-  const opening = Bun.stripANSI(value).trim().split(/\r?\n[ \t]*\r?\n/, 1)[0]!;
+  const opening = Bun.stripANSI(value).replace(/^(?:[ \t]*\r?\n)+/, "").split(/\r?\n[ \t]*\r?\n/, 1)[0]!.trimEnd();
   if (opening.length > 65536) return "";
   const lines: string[] = [];
   let fenceChar = "", fenceLen = 0;
   for (const line of opening.split(/\r?\n/)) {
     if (fenceLen) {
-      const trimmed = line.trim();
-      if (trimmed.length >= fenceLen && trimmed === fenceChar.repeat(trimmed.length)) {
+      const close = fenceClose.exec(line);
+      if (close && close[1]![0] === fenceChar && close[1]!.length >= fenceLen) {
         fenceChar = "";
         fenceLen = 0;
       }
       continue;
     }
-    const open = fenceLine.exec(line);
+    const open = fenceOpen.exec(line);
     if (open) {
       const marker = (open[1] ?? open[2])!;
       fenceChar = marker[0]!;
@@ -102,14 +103,14 @@ function fingerprint(value: unknown) {
   return createHmac("sha256", salt).update(JSON.stringify(value)).digest("hex");
 }
 
-const runtimeParts = new Set(["compact", "notice", "task_result", "goal_wait"]);
-const userWrote = (turn: ConversationTurn) => turn.role === "user" && !turn.parts.some(part => runtimeParts.has(part.kind));
+const passiveRuntimeParts = new Set(["compact", "goal_wait"]);
+const startsExchange = (turn: ConversationTurn) => turn.role === "user" && !turn.parts.some(part => passiveRuntimeParts.has(part.kind));
 
 function needsFlush(page: ConversationResponse) {
   if (page.activity === "thinking" || page.activity === "working") return true;
   const last = page.turns.at(-1);
   if (!last) return page.history_id === undefined || page.history_id.startsWith("unwritten:");
-  if (userWrote(last)) return true;
+  if (startsExchange(last)) return true;
   if (last.role !== "assistant") return false;
   const tail = last.parts.findLast(part => part.kind !== "thinking" && part.kind !== "skill");
   return !tail || tail.kind === "tool" || (tail.kind === "text" && tail.phase === "commentary");
@@ -117,11 +118,11 @@ function needsFlush(page: ConversationResponse) {
 
 function latest(page: ConversationResponse, agent: AgentRecord) {
   const turns = page.turns.slice(-65);
-  const prompt = turns.findLastIndex(userWrote);
+  const prompt = turns.findLastIndex(startsExchange);
   if (prompt < 0) return;
   // Answers can cross one prompt boundary. Actions can't. Some readers have
   // no timestamps, so use transcript order unless the clock proves a stale call.
-  const previous = turns.slice(0, prompt).findLastIndex(userWrote);
+  const previous = turns.slice(0, prompt).findLastIndex(startsExchange);
   const start = previous < 0 ? prompt : previous;
   // Bound each exchange separately so a long tool run can't bury the last reply.
   const settling = page.activity === "thinking" || page.activity === "working";
@@ -134,7 +135,7 @@ function latest(page: ConversationResponse, agent: AgentRecord) {
     }
     if (!remaining) continue;
     const turn = turns[i]!;
-    if (turn.role === "user" && !userWrote(turn)) continue;
+    if (turn.role === "user" && !startsExchange(turn)) continue;
     if (turn.role !== "assistant") return;
     const at = Date.parse(turn.end_ts ?? turn.ts ?? "");
     const stale = agent.attention === "working" && agent.changedAt && at < agent.changedAt;
