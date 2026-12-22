@@ -133,7 +133,11 @@ def format_tail_viewport(metrics: dict[str, Any]) -> str:
 
 def table_heading(report: dict[str, Any]) -> str:
     runs = report.get("runs")
-    label = "1 run" if runs == 1 else f"median of {runs} runs"
+
+    def describe(count: Any) -> str:
+        return "1 run" if count == 1 else f"median of {count} runs"
+
+    label = ", ".join(f"{preset} {describe(count)}" for preset, count in runs.items()) if isinstance(runs, dict) else describe(runs)
     return f"Meridian {report.get('resolution')}, {report.get('frames')} frames/path, {label}:"
 
 
@@ -230,22 +234,26 @@ def cmd_run(args: argparse.Namespace) -> int:
     presets = [item.strip() for item in args.presets.split(",") if item.strip()]
     if not presets or any(p not in VALID_PRESETS for p in presets):
         raise SystemExit(f"Invalid presets: {args.presets}. Choose from {', '.join(VALID_PRESETS)}")
-    if args.frames <= 0 or args.runs <= 0:
+    counts = [int(item) if item.strip().isdecimal() else 0 for item in args.runs.split(",")]
+    if args.frames <= 0 or min(counts) <= 0:
         raise SystemExit("--frames and --runs must be positive integers")
+    if len(counts) not in (1, len(presets)):
+        raise SystemExit("--runs takes one count, or one for each preset")
+    runs = dict(zip(presets, counts if len(counts) > 1 else counts * len(presets)))
 
     report: dict[str, Any] = {
         "world": "meridian",
         "resolution": args.res,
         "frames": args.frames,
-        "runs": args.runs,
+        "runs": counts[0] if len(set(counts)) == 1 else runs,
         "presets": {},
     }
 
     meta_captured = False
     for preset in presets:
         run_results: list[dict[str, dict[str, Any]]] = []
-        for index in range(1, args.runs + 1):
-            print(f"[{preset}] run {index}/{args.runs} ({args.frames} frames @ {args.res})...", file=sys.stderr)
+        for index in range(1, runs[preset] + 1):
+            print(f"[{preset}] run {index}/{runs[preset]} ({args.frames} frames @ {args.res})...", file=sys.stderr)
             result = run_once(args.perf_bin, preset, args.res, args.frames, args.paths)
             if not meta_captured:
                 sample = next(iter(result.values()))
@@ -276,11 +284,11 @@ def main() -> int:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     run_parser = subparsers.add_parser("run", help="Benchmark Meridian and save an FPS snapshot.")
-    run_parser.add_argument("--presets", default="high,ultra", help="Comma-separated presets (default: high,ultra)")
+    run_parser.add_argument("--presets", default="ultra,high", help="Comma-separated presets (default: ultra,high)")
     run_parser.add_argument("--paths", default="all", help="Comma-separated paths, including pan-mouse and pan-no-blur (default: all)")
     run_parser.add_argument("--res", default="2560x1440", help="Resolution (default: 2560x1440)")
     run_parser.add_argument("--frames", type=int, default=2000, help="Frames per path (default: 2000)")
-    run_parser.add_argument("--runs", type=int, default=1, help="Runs per preset, taking the median if repeated (default: 1)")
+    run_parser.add_argument("--runs", default="1", help="Runs per preset, or one count for each preset like 3,1. Takes the median if repeated (default: 1)")
     run_parser.add_argument("--out", required=True, help="Output JSON snapshot path")
     run_parser.add_argument("--perf-bin", default="tools/perf.sh", help="Benchmark runner path (default: tools/perf.sh)")
     run_parser.set_defaults(func=cmd_run)

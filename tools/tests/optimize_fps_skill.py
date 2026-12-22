@@ -59,7 +59,7 @@ class OptimizeFpsSkill(unittest.TestCase):
             )
             calls = (Path(tmp) / 'calls').read_text().splitlines()
             self.assertEqual(len(calls), 2)
-            for preset, call in zip(('high', 'ultra'), calls):
+            for preset, call in zip(('ultra', 'high'), calls):
                 self.assertIn(f'--preset {preset}', call)
                 self.assertIn('--frames 2000', call)
             report = json.loads(out.read_text())
@@ -72,6 +72,32 @@ class OptimizeFpsSkill(unittest.TestCase):
             )
             self.assertIn('2000 frames/path, 1 run:', compare.stdout)
             self.assertNotIn('WARNING', compare.stdout)
+
+    def test_measure_run_takes_a_run_count_per_preset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / 'summary.json'
+            summary.write_text(json.dumps({'path': 'arrival'}))
+            runner = Path(tmp) / 'perf.sh'
+            runner.write_text(f'#!/bin/sh\necho "$@" >> "{tmp}/calls"\necho "{summary}"\n')
+            runner.chmod(0o755)
+
+            def measure(runs: str, out: Path) -> subprocess.CompletedProcess[str]:
+                return subprocess.run([sys.executable, MEASURE_PY, 'run', '--perf-bin', runner,
+                                       '--runs', runs, '--out', out], capture_output=True, text=True)
+
+            mixed, single = Path(tmp) / 'mixed.json', Path(tmp) / 'single.json'
+            proc = measure('3,1', mixed)
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            calls = (Path(tmp) / 'calls').read_text().splitlines()
+            self.assertEqual([call.split('--preset ')[1].split()[0] for call in calls],
+                             ['ultra', 'ultra', 'ultra', 'high'])
+            self.assertIn('ultra median of 3 runs, high 1 run:', proc.stdout)
+            self.assertEqual(measure('1', single).returncode, 0)
+            compare = subprocess.run([sys.executable, MEASURE_PY, 'compare', mixed, single],
+                                     capture_output=True, text=True, check=True)
+            self.assertRegex(compare.stdout, r'WARNING: .*runs:')
+            for runs in ('3,1,1', '3,0', 'x'):
+                self.assertNotEqual(measure(runs, single).returncode, 0, runs)
 
     def test_measure_run_limits_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
