@@ -1,6 +1,7 @@
 extends "res://tests/case.gd"
 
 const Presets = preload("res://core/settings/presets.gd")
+const SessionState = preload("res://core/session.gd")
 const SCALES: Dictionary[String, float] = {"low": 0.77, "medium": 1.0, "high": 1.0, "ultra": 1.5}
 
 
@@ -122,3 +123,46 @@ func test_spatial_scaling_across_focus_changes() -> void:
 	desk.free()
 	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR, "world teardown keeps spatial scaling")
 	view.free()
+
+
+func test_motion_blur_defaults_clamps_persists_and_survives_preset_switch() -> void:
+	var file := "user://test-motion-blur-%s.cfg" % Time.get_ticks_usec()
+	var settings := Presets.new(file)
+	check(settings.motion_blur == 35, "default motion blur is subtle 35%")
+	settings.set_motion_blur(-20)
+	check(settings.motion_blur == 0, "motion blur clamps to 0")
+	settings.set_motion_blur(150)
+	check(settings.motion_blur == 100, "motion blur clamps to 100")
+	settings.set_motion_blur(55)
+	check(settings.save() == OK, "save motion blur")
+	var restored := Presets.new(file)
+	check(restored.motion_blur == 55, "motion blur persists across reload")
+	restored.select("low")
+	check(restored.motion_blur == 55, "switching preset keeps motion blur")
+	DirAccess.remove_absolute(file)
+
+
+func test_settings_card_adjusts_motion_blur_slider() -> void:
+	var session := (Engine.get_main_loop() as SceneTree).root.get_node("Session") as SessionState
+	var previous_path: String = session.graphics._path
+	var previous_blur: int = session.graphics.motion_blur
+	var file := "user://test-card-blur-%s.cfg" % Time.get_ticks_usec()
+	session.graphics._path = file
+	session.graphics.set_motion_blur(35)
+	var card := preload("res://core/settings/graphics_card.gd").new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(card)
+	var slider := card.find_child("MotionBlurSlider", true, false) as HSlider
+	var label := card.find_child("MotionBlurLabel", true, false) as Label
+	check(slider != null and label != null, "motion blur slider and label exist in Graphics settings")
+	if slider and label:
+		check(int(slider.value) == 35 and label.text == "Motion blur    35%", "initial motion blur label")
+		slider.value = 0
+		check(session.graphics.motion_blur == 0 and label.text == "Motion blur    Off", "setting 0 disables motion blur")
+		slider.value = 60
+		check(session.graphics.motion_blur == 60 and label.text == "Motion blur    60%", "slider updates motion blur")
+		var reloaded := Presets.new(file)
+		check(reloaded.motion_blur == 60, "slider change persists to settings file")
+	card.free()
+	session.graphics._path = previous_path
+	session.graphics.set_motion_blur(previous_blur)
+	DirAccess.remove_absolute(file)

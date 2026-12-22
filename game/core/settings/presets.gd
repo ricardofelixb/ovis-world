@@ -37,8 +37,10 @@ const ROWS := {
 const TOGGLES := {"ssao": "Ambient occlusion", "ssil": "Indirect lighting", "ssr": "Reflections", "glow": "Glow"}
 
 const WEATHER := [&"live", &"clear", &"overcast", &"drizzle", &"rain"]
+const MOTION_BLUR_RANGE := [0, 100, 5]
 var weather := &"live"
 var reduce_flashes := false
+var motion_blur := 35
 var preset := "high"
 var overrides: Dictionary[String, bool] = {}
 var _path: String
@@ -55,6 +57,10 @@ func _init(path := "user://settings.cfg") -> void:
 	if sky in WEATHER:
 		weather = sky
 	reduce_flashes = config.get_value("graphics", "reduce_flashes", false) == true
+	var blur: Variant = config.get_value("graphics", "motion_blur", motion_blur)
+	if blur is int:
+		var blur_value: int = blur
+		set_motion_blur(blur_value)
 	for key: String in TOGGLES:
 		var value: Variant = config.get_value("graphics", key, "")
 		if value is bool:
@@ -67,6 +73,10 @@ func select(value: String) -> void:
 		overrides.clear()
 
 
+func set_motion_blur(value: int) -> void:
+	motion_blur = clampi(value, MOTION_BLUR_RANGE[0], MOTION_BLUR_RANGE[1])
+
+
 func save() -> Error:
 	var config := ConfigFile.new()
 	var error := config.load(_path)
@@ -75,6 +85,7 @@ func save() -> Error:
 	config.set_value("graphics", "preset", preset)
 	config.set_value("graphics", "weather", weather)
 	config.set_value("graphics", "reduce_flashes", reduce_flashes)
+	config.set_value("graphics", "motion_blur", motion_blur)
 	for key: String in TOGGLES:
 		config.set_value("graphics", key, overrides.get(key))
 	return config.save(_path)
