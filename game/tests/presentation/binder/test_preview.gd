@@ -636,3 +636,48 @@ func test_prompt_and_age_lifecycle_across_refreshes_and_floors() -> void:
 	binder._update_screen_ages(base + 7_200_000)
 	check(screen.age == "2h ago", "age refresh advances across hours")
 	room.free()
+
+
+func test_working_turn_replaces_the_last_exchange_and_rests_on_the_reply() -> void:
+	var parts := _setup()
+	var peer: Peer = parts[1]
+	var binder: Binder = parts[2]
+	var room: Node = parts[3]
+	var key := "conv:pc:0"
+	_snapshot(peer, {key:_lead(0).merged({"attention":"idle", "plan":null}, true)})
+	var screen := binder.stations[0].screen
+	var tick: Array[int] = [10_000]
+	var read := func(text: String, prompt: String, work: Variant, conversation := "a") -> void:
+		_activity(peer, key)
+		binder._poll_previews(tick[0])
+		tick[0] += 1000
+		var frame := {"v":1, "type":"desk.preview", "id":_reads(peer)[0].id, "agent_key":key, "text":text, "command":"git diff",
+			"prompt":prompt, "conversation":conversation.repeat(64)}
+		if work != null:
+			frame.work = work
+		peer.deliver(frame)
+	read.call("Auth is fixed.", "Fix auth", null)
+	_patch(peer, key, {"attention":"working", "changedAt":1_700_000_100_000})
+	check(screen.working and screen.prompt == "" and screen.text == "" and screen.steps.is_empty(), "a new turn clears the last exchange before its first read")
+	read.call("", "Now the menu", {"steps":["Reading ui/menu.gd"]})
+	check(screen.working and screen.prompt == "Now the menu" and screen.text == "", "the new request replaces the old exchange at once")
+	read.call("Found it.", "Now the menu", {"steps":["Reading ui/menu.gd", "Running tests"]})
+	check(screen.text == "Found it." and Array(screen.steps) == ["Reading ui/menu.gd", "Running tests"], "note and steps advance")
+	binder._poll_previews(tick[0] + 20_000)
+	tick[0] += 40_000
+	check(screen.working and screen.steps.size() == 2, "a long quiet step stays on the glass")
+	_reads(peer)
+	binder.travel(1)
+	check(screen.working and screen.prompt == "Now the menu", "a repaint keeps the turn")
+	read.call("", "", null)
+	check(screen.working and screen.text == "Found it.", "an unreadable refresh keeps the turn")
+	_patch(peer, key, {"pendingPrompt":true})
+	check(screen.working and screen.alert == "Approval pending" and screen.steps.size() == 2, "an approval keeps the step it asks about")
+	_patch(peer, key, {"pendingPrompt":false, "attention":"done", "finish":{"epoch":"first", "id":1}})
+	check(not screen.working and screen.steps.is_empty() and screen.text == "Found it.", "a finish leaves the working layout")
+	_patch(peer, key, {"attention":"working", "changedAt":1_700_000_200_000})
+	check(screen.working and screen.steps.is_empty() and screen.text == "", "a new turn never revives the previous steps")
+	read.call("", "Third", {"steps":["Building"]})
+	read.call("", "", null, "b")
+	check(not screen.working and screen.prompt == "", "another conversation clears the turn")
+	room.free()

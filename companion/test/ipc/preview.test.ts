@@ -13,8 +13,8 @@ const text = (text: string) => ({ kind: "text", phase: "commentary", text });
 const tool = (input: string, name = "Bash") => ({ kind: "tool", name, input, summary: "private", output: "private" });
 const page = (...parts: unknown[]) => ({ source: "codex-transcript", turns: [prompt, assistant(...parts)] });
 
-async function fixture(read: (pane: string) => unknown) {
-  const roster = ["a", "b", "c", "d", "e", "helper"].map(pane => ({ pane, conversation: pane, status: "working" as const,
+async function fixture(read: (pane: string) => unknown, status: "idle" | "working" | "blocked" = "idle") {
+  const roster = ["a", "b", "c", "d", "e", "helper"].map(pane => ({ pane, conversation: pane, status,
     changed_at: Date.parse(ts) - 1000, ...(pane === "helper" && { parent_pane_id: "a" }) }));
   const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster },
     { at_ms: 1, roster: [{ ...roster[0]!, conversation: "replacement" }] }] });
@@ -117,7 +117,8 @@ test.each([
   [[], "Old", ""],
 ] as const)("a new turn replaces only the fields it supplies %#", async (tail, reply, command) => {
   const f = await fixture(() => ({ source: "codex-transcript", turns: [prompt,
-    { ...assistant(text("Old"), tool("git log")), ts: "2025-12-31T23:00:00Z" }, ...tail] }));
+    { ...assistant(text("Old"), tool("git log")), ts: "2025-12-31T23:00:00Z" }, ...tail] }),
+    tail.length ? "idle" : "working");
   try {
     await f.ask("a");
     expect(f.frames).toMatchObject([{ text: reply, command }]);
@@ -660,7 +661,7 @@ test("remote 2-second preview reads succeed and coalesce concurrent session-list
     await Promise.all(["a", "b", "c", "d"].map(id => request({ id, agent_key: `conv:local:${id}` })));
     expect(frames).toHaveLength(4);
     for (const id of ["a", "b", "c", "d"]) {
-      expect(frames).toContainEqual({ type: "desk.preview", id, agent_key: `conv:local:${id}`, prompt: promptText, text: `Remote ${id}`, command: "" });
+      expect(frames).toContainEqual({ type: "desk.preview", id, agent_key: `conv:local:${id}`, prompt: promptText, text: `Remote ${id}`, command: "", work: { since: Date.parse(ts), steps: [] } });
     }
     // 4 concurrent before-checks coalesce to 1; each post-read check hits the host after its conversation read.
     expect(passiveCalls).toBeGreaterThanOrEqual(2);
@@ -754,7 +755,7 @@ test("post-read checks never reuse a snapshot started before their read finishes
     cancelPassiveGate.resolve();
     await Promise.all([wA, wB, urgentA]);
     expect(bSettled).toBeTrue();
-    expect(frames).toContainEqual({ type: "desk.preview", id: "b-2", agent_key: "conv:local:b", prompt: promptText, text: "Cancel test b", command: "" });
+    expect(frames).toContainEqual({ type: "desk.preview", id: "b-2", agent_key: "conv:local:b", prompt: promptText, text: "Cancel test b", command: "", work: { since: Date.parse(ts), steps: [] } });
   } finally {
     holdPassive2.resolve();
     holdConvB.resolve();
@@ -801,5 +802,69 @@ test("desk preview pairs the prompt with the displayed reply, clips to 200 chars
       type: "desk.preview", id: "d", agent_key: "conv:local:d",
       prompt: "q".repeat(197) + "…", text: "Done.", command: "",
     });
+  } finally { await f.close(); }
+});
+
+const work = async (turns: unknown[], status: "working" | "blocked" = "working", extra = {}) => {
+  const f = await fixture(() => ({ source: "codex-transcript", turns, ...extra }), status);
+  try {
+    await f.ask("a");
+    return f.frames[0] as { prompt?: string; text: string; work?: { since?: number; steps: string[] } };
+  } finally { await f.close(); }
+};
+const old = [userTurn("Fix auth redirects"), { ...assistant(text("Auth redirects are fixed.")), ts: "2025-12-31T23:00:00Z" }];
+
+test.each(["working", "blocked"] as const)("a %s lead shows only its current request, note and steps", async status => {
+  expect(await work([...old, userTurn("Now inspect CSS"), assistant(tool("git diff"))], status))
+    .toMatchObject({ prompt: "Now inspect CSS", text: "", work: { since: Date.parse(ts), steps: ["Reviewing changes"] } });
+  expect(await work([...old, userTurn("Now inspect CSS"), assistant(text("Reading the styles."), tool("git diff"))], status))
+    .toMatchObject({ prompt: "Now inspect CSS", text: "Reading the styles." });
+});
+
+test("a long tool run keeps its note and the last three different steps", async () => {
+  const frame = await work([prompt, assistant(text("Starting the audit."), ...Array(200).fill(tool("ls src")),
+    tool('{"path":"/home/me/app/src/ui/menu.ts"}', "read"), tool('{"path":"/home/me/app/src/ui/menu.ts","edits":[]}', "mcp__custom-tools__edit"),
+    tool("bun test", "bash"), tool("bun test ui", "bash"), tool("", "wait"))]);
+  expect(frame.text).toBe("Starting the audit.");
+  expect(frame.work!.steps).toEqual(["Reading ui/menu.ts", "Editing ui/menu.ts", "Running tests"]);
+});
+
+test("a turn split into many messages, or asked with only a picture, still shows itself", async () => {
+  const frame = await work([prompt, assistant(text("Starting the audit.")), ...Array(80).fill(assistant(tool("bun test")))]);
+  expect(frame).toMatchObject({ prompt: promptText, text: "Starting the audit.", work: { steps: ["Running tests"] } });
+  const picture = { role: "user", ts, parts: [{ kind: "image", media_type: "image/png", ref: "r" }] };
+  const asked = await work([...old, picture, assistant(tool("bun test"))]);
+  expect(asked.prompt).toBeUndefined();
+  expect(asked.work!.steps).toEqual(["Running tests"]);
+});
+
+test("a runtime notice keeps the typed request, and a secret request never falls back to an older one", async () => {
+  const notice = { role: "user", ts: "2026-01-01T00:00:09Z", parts: [{ kind: "notice", text: "bg job exited 0" }] };
+  expect(await work([prompt, assistant(text("Waiting.")), notice, assistant(tool("bun test"))]))
+    .toMatchObject({ prompt: promptText, text: "", work: { since: Date.parse(notice.ts) } });
+  expect((await work([...old, userTurn("Key sk-secret"), assistant(tool("bun test"))])).prompt).toBeUndefined();
+});
+
+test("a transcript behind the new turn never shows the last exchange as current, but a blocked lead keeps its question and steps", async () => {
+  const behind = [old[0], { ...assistant(tool("git diff"), { kind: "text", text: "Which redirect do you want?" }), ts: "2025-12-31T23:00:00Z" }];
+  const frame = await work(behind);
+  expect(frame).toMatchObject({ text: "", work: { steps: [] } });
+  expect(frame.prompt).toBeUndefined();
+  const blocked = await work(behind, "blocked");
+  expect(blocked).toMatchObject({ prompt: "Fix auth redirects", text: "Which redirect do you want?", work: { steps: ["Reviewing changes"] } });
+});
+
+test("the turn start is corrected for the host's clock", async () => {
+  const skewed = await work([prompt, assistant(tool("bun test"))], "working", { server_time: "2026-01-01T00:01:05Z" });
+  expect(Math.abs(Date.now() - skewed.work!.since! - 60_000)).toBeLessThan(5000);
+  const undated = await work([{ ...prompt, ts: null }, assistant(tool("bun test"))]);
+  expect(undated.work).toEqual({ steps: ["Running tests"] });
+});
+
+test("resting leads carry no work", async () => {
+  const f = await fixture(() => page(tool("bun test")));
+  try {
+    await f.ask("a");
+    expect(f.frames[0]).not.toHaveProperty("work");
   } finally { await f.close(); }
 });

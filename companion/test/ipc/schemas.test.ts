@@ -24,6 +24,12 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   expect(validate({ ...frame("desk.preview"), text: "x".repeat(521) })).toBeFalse();
   expect(validate({ ...frame("desk.preview"), prompt: "x".repeat(200) })).toBeTrue();
   expect(validate({ ...frame("desk.preview"), prompt: "x".repeat(201) })).toBeFalse();
+  const working = (work: unknown) => validate({ ...frame("desk.preview"), work });
+  expect(working({ since: 1_700_000_000_000, steps: ["Reading a/b.ts", "x".repeat(80), "Running tests"] })).toBeTrue();
+  expect(working({ steps: [] })).toBeTrue();
+  for (const work of [{}, { steps: ["x".repeat(81)] }, { steps: ["a", "b", "c", "d"] }, { steps: [""] }, { steps: [], extra: 1 }]) {
+    expect(working(work)).toBeFalse();
+  }
   const withoutPrompt = { ...frame("desk.preview") };
   delete withoutPrompt.prompt;
   expect(validate(withoutPrompt)).toBeTrue();

@@ -5,6 +5,7 @@ export {
   awaitingCodexReply, awaitingClaudeReply, PREVIEW_REPLAY_MS, type ConversationResponse, type ConversationTurn,
 } from "@ovis/protocol/conversation";
 export { cutText } from "@ovis/protocol/cut-text";
+export { patchFiles, patchText } from "@ovis/protocol/patch";
 export { insertTextProblem } from "@ovis/protocol/terminal-insert";
 export { TERMINAL_ZSTD_MIN_BYTES } from "@ovis/protocol/terminal-zstd";
 export type { VoiceEvent } from "@ovis/protocol/voice";

@@ -74,7 +74,8 @@ test.each([false, true])("remote watch-only desk receives the verified visible u
     expect(agent.capabilities.send).toBeFalse();
     f.data.during = () => { f.world.agents[f.agent_key] = structuredClone(agent); };
     expect(await Promise.race([result.promise, Bun.sleep(1000)])).toEqual({ v: 1, type: "desk.preview", id: "desk-1",
-      agent_key: f.agent_key, prompt: "Check the desk", text: "I’m checking the monitor refresh.", command: "git diff" });
+      agent_key: f.agent_key, prompt: "Check the desk", text: "I’m checking the monitor refresh.", command: "git diff",
+      work: { steps: ["Reviewing changes"] } });
     expect(f.paths).toContain("GET /api/machines/sky/pane/read?pane_id=a&source=visible&format=text&lines=120");
     expect(f.paths.every(path => /^GET \/api\/machines\/sky\/(session\/passive|pane\/(conversation|read))/.test(path))).toBeTrue();
     expect(f.paths.filter(path => path.includes("/pane/"))[0]).toEndWith("/conversation?pane_id=a&prompts=2");
@@ -244,13 +245,13 @@ test.each(["agy", "pi", "claude", "codex"])("unbound %s reads identified SDK his
 });
 
 test.each([
-  ["run_command", { CommandLine: "git diff -- private" }, "git diff"],
-  ["read_file", { Path: "private" }, "Read file"],
-  ["read_file", { AbsolutePath: "private" }, "Read file"],
-  ["search_web", { Query: "private" }, "Web search"],
-  ["replace_file_content", { TargetFile: "private" }, "Edit file"],
-  ["private_extension", { Query: "private" }, "1 tool call"],
-] as const)("agy shows a previous answer with current %s activity only", async (name, args, command) => {
+  ["run_command", { CommandLine: "git diff -- private" }, "git diff", "Reviewing changes"],
+  ["read_file", { Path: "/home/me/app/menu.ts" }, "Read file", "Reading app/menu.ts"],
+  ["read_file", { AbsolutePath: "/home/me/app/menu.ts" }, "Read file", "Reading app/menu.ts"],
+  ["search_web", { Query: "private" }, "Web search", "Searching the web"],
+  ["replace_file_content", { TargetFile: "/home/me/app/menu.ts" }, "Edit file", "Editing app/menu.ts"],
+  ["review_layout", { Query: "private" }, "1 tool call", "Using review layout"],
+] as const)("working agy shows only the new request and its %s step", async (name, args, command, step) => {
   const f = await remote("working", false, "agy");
   try {
     const page = native("agy", { kind: "text", text: "The desk is ready." },
@@ -263,8 +264,9 @@ test.each([
       { kind: "tool", name: "Tool output", input: "private", output: "private" },
     ] }] };
     await f.ask();
-    expect(f.frames).toMatchObject([{ text: "The desk is ready.", command: "" }, { text: "The desk is ready.", command }]);
-    expect(JSON.stringify(f.frames)).not.toMatch(/private|history/i);
+    expect(f.frames).toMatchObject([{ prompt: "Check the desk", text: "", command: "", work: { steps: [] } },
+      { prompt: "Check the desk", text: "", command, work: { steps: [step] } }]);
+    expect(JSON.stringify(f.frames)).not.toMatch(/private|history|home/i);
   } finally { await f.close(); }
 });
 
@@ -371,7 +373,7 @@ test("visible Codex fallback filters secret prompts while keeping safe replies",
     f.data.read.text = screen(update, true).replace("› Check the desk", "› Check key sk-secret");
     await f.ask();
     expect(f.frames).toEqual([{ type: "desk.preview", id: "desk-1", agent_key: f.agent_key,
-      text: "I’m checking the monitor refresh.", command: "git diff" }]);
+      text: "I’m checking the monitor refresh.", command: "git diff", work: { steps: ["Reviewing changes"] } }]);
   } finally { await f.close(); }
 });
 

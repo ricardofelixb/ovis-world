@@ -265,3 +265,84 @@ func test_age_formatting_and_repaint_boundaries() -> void:
 	screen.show_agent(agent, false, base + 120_000)
 	check(screen.age == "", "missing changedAt leaves age empty")
 	view.free()
+
+
+func test_working_layout_shows_request_note_steps_and_elapsed_time() -> void:
+	var view := _make_viewport()
+	var screen := IdleScreen.new()
+	view.add_child(screen)
+	var now := 1_700_000_720_000
+	var agent := _working().merged({"plan":null}, true)
+	var steps := ["Reading ui/menu.gd", "Editing ui/menu.gd", "Running tests"]
+	screen.show_agent(agent, false, now)
+	screen.show_preview("Old answer", "git diff", false, "Old request")
+	check(not screen.working and screen.alert == "", "keep the resting layout until the turn's first read")
+	screen.show_preview("", "git diff", false, "Fix the menu", {"since":now - 60_000.0, "steps":steps})
+	check(screen.working and screen.alert == "Working" and screen.age == "1m", "status and time on this request")
+	check(screen.prompt_lines == PackedStringArray(["Fix the menu"]) and screen.text == "" and screen.lines.is_empty(),
+		"the request leads without a chevron or an older answer")
+	check(Array(screen.steps) == steps and screen.command == "", "plain steps replace the command")
+	screen.show_preview("", "", true)
+	check(screen.working and Array(screen.steps) == steps, "action expiry keeps the current step")
+	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	screen.refresh_age(now + 50_000)
+	check(view.render_target_update_mode == SubViewport.UPDATE_DISABLED, "same minute triggers no repaint")
+	screen.refresh_age(now + 65 * 60_000)
+	check(screen.age == "1h 6m" and view.render_target_update_mode == SubViewport.UPDATE_ONCE, "elapsed time advances")
+	agent.pendingPrompt = true
+	screen.show_agent(agent, false, now)
+	check(screen.working and screen.alert == "Approval pending" and screen.age == "12m ago", "an alert says how long it has waited")
+	agent.pendingPrompt = false
+	agent.attention = "done"
+	agent.finish = {"id":1}
+	screen.show_agent(agent, false, now)
+	check(not screen.working and screen.alert == "Finished" and screen.steps.is_empty() and screen.prompt_lines[0] == "› Fix the menu",
+		"rest returns to the reply layout")
+	agent.attention = "working"
+	screen.show_preview("", "", false, "Fix the menu", {"steps":["Running tests\u001b[1m", 7, ""]})
+	screen.show_agent(agent, false, now)
+	check(Array(screen.steps) == ["Running tests"] and screen.age == "12m", "clean steps, and the status time when the turn has none")
+	agent.plan = {"done":1, "total":2, "current":"Audit tokens"}
+	screen.show_agent(agent, false, now)
+	check(screen.text == "Audit tokens", "the plan step stands in for a missing note")
+	screen.show_agent(agent, true, now)
+	check(not screen.working and screen.text == "Reconnecting" and screen.steps.is_empty(), "stale hides the work")
+	view.free()
+
+
+func test_working_layout_never_overlaps_or_leaves_the_glass() -> void:
+	var view := _make_viewport()
+	var screen := IdleScreen.new()
+	view.add_child(screen)
+	screen.show_agent(_working(), false)
+	var font := IdleScreen.text_font()
+	var request := _ink(font, IdleScreen.MAIN_SIZE, "Hdklbfgjpqy")
+	var note := _ink(font, IdleScreen.NOTE_SIZE, "Hdklbfgjpqy")
+	var step := _ink(font, IdleScreen.STEP_SIZE, "Hdklbfgjpqy")
+	for wanted: String in ["", "Fix it", "request words ".repeat(14)]:
+		for said: String in ["Short note", "note words ".repeat(47)]:
+			for count in 4:
+				var steps := ["Editing presentation/" + "w".repeat(59), "Running tests", "Reviewing changes"].slice(0, count)
+				screen.show_preview(said, "", false, wanted, {"steps":steps})
+				var request_bottom := screen.body_top() + (screen.prompt_lines.size() - 1) * IdleScreen.LINE_STEP + IdleScreen.MAIN_BASELINE + request.y
+				var note_bottom := screen.note_top() + (screen.lines.size() - 1) * IdleScreen.NOTE_STEP + IdleScreen.NOTE_BASELINE + note.y
+				check(screen.prompt_lines.size() <= 3 and screen.lines.size() >= 1, "both the request and the note get room")
+				if wanted:
+					check(request_bottom + 8 <= screen.note_top() + IdleScreen.NOTE_BASELINE + note.x, "note clears the request")
+				if count:
+					check(note_bottom + 8 <= screen.step_baseline(0) + step.x, "steps clear the note")
+				check(maxf(note_bottom, screen.step_baseline(count - 1) + step.y if count else 0.0) <= view.size.y - 72, "keep the bottom margin")
+	for line in screen.lines:
+		check(font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, IdleScreen.NOTE_SIZE).x <= IdleScreen.TEXT_WIDTH, "note lines fit")
+	# Alone, the longest request grows to fill the glass above the steps.
+	screen.show_agent(_working().merged({"plan":null}, true), false)
+	var solo := _ink(font, IdleScreen.SOLO_SIZE, "Hdklbfgjpqy")
+	var heading := _ink(font, IdleScreen.ALERT_SIZE, "Working")
+	check(IdleScreen.ALERT_BASELINE + heading.y + 8 <= IdleScreen.BAND + IdleScreen.SOLO_BASELINE + solo.x, "the large request clears the status")
+	check(solo.y - solo.x + 8 <= IdleScreen.SOLO_STEP, "large lines do not overlap")
+	for count in 4:
+		screen.show_preview("", "", false, "request words ".repeat(14), {"steps":["Editing", "Running tests", "Reviewing changes"].slice(0, count)})
+		var solo_bottom := screen.body_top() + (screen.prompt_lines.size() - 1) * IdleScreen.SOLO_STEP + IdleScreen.SOLO_BASELINE + solo.y
+		check(screen.prompt_lines.size() >= 5 and solo_bottom + 8 <= (screen.step_baseline(0) + step.x if count else view.size.y - 72.0),
+			"the large request stays above the steps")
+	view.free()
