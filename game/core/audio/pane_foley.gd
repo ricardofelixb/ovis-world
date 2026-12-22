@@ -120,6 +120,9 @@ func _replace_hashes(start: int, hashes: PackedInt64Array, now: int) -> int:
 	for i in hashes.size():
 		var previous := _cells[start]
 		var glyph := hashes[i]
+		if previous == glyph:
+			start += 1
+			continue
 		if previous < 0 and now >= -previous:
 			previous = 0
 		if glyph == 0:
