@@ -19,6 +19,7 @@ const VACANT_BOUNDS_CENTER := Vector3(0.08, 1.04, 0.06)
 const VACANT_BOUNDS_SIZE := Vector3(1.06, 0.72, 0.64)
 var pointer := Pointer.new()
 var walk := preload("walk.gd").new()
+var _motion_blur := preload("motion_blur.gd").new()
 var _desk_focus := preload("res://worlds/meridian/desk_focus.gd").new()
 var _fade := preload("travel_fade.gd").new()
 var _ride := preload("res://core/arrival/floor_transition.gd").new()
@@ -70,11 +71,14 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	add_child(walk)
 	walk.setup(user, user.get_child(0) as Camera3D)
 	walk.eye.make_current()
+	add_child(_motion_blur)
+	_motion_blur.setup(walk.eye)
 	if room.scene_file_path == "res://worlds/meridian/meridian.tscn":
 		_desk_focus.setup(walk.eye, room.get_node("WorldEnvironment") as WorldEnvironment)
 	walk.arrived.connect(_arrived)
 	add_child(_fade)
 	_fade.covered.connect(func() -> void:
+		_motion_blur.reset()
 		_desk_focus.clear()
 		_visit()
 		# Settle the destination's lens before reveal. Only a glance while roaming waits for dwell.
@@ -447,6 +451,7 @@ func _apply() -> void:
 
 
 func _exit_tree() -> void:
+	_motion_blur.reset()
 	_desk_focus.clear()
 	overview.close()
 	pointer.select(null)
@@ -471,26 +476,33 @@ func _process(delta: float) -> void:
 
 func advance(delta: float) -> void:
 	if not lift.done:
+		_motion_blur.reset()
 		lift.advance(delta)
 		if lift.done:
 			_announce_floor()
 			_sync_cursor()
 		return
 	if _ride.visible:
+		_motion_blur.reset()
 		_ride.advance(delta)
 		_sync_cursor()
 		return
 	if overview.visible:
 		overview.advance(delta)
 	if _fade.visible:
+		_motion_blur.reset()
 		_fade.advance(delta)
 		_sync_cursor()
 		return
 	if not _live_view():
+		walk.stop_look()
+		_motion_blur.reset()
 		_update_focus(delta, null)
 		indicator.refresh(false)
 		return
 	if walk.seated:
+		walk.stop_look()
+		_motion_blur.reset()
 		walk.step(delta, Vector2.ZERO)
 		_update_focus(delta, null)
 		indicator.refresh(false)
@@ -504,7 +516,8 @@ func advance(delta: float) -> void:
 		_cancel()
 		pointer.select(null)
 	if look != Vector2.ZERO:
-		_look(look * delta * 1.75)
+		_begin_manual_look()
+	walk.step_look(delta, look, _session.reduced_motion)
 	if _aim and not walk.seated:
 		var offset := _aim.bounds.get_center() - walk.eye.global_position
 		var yaw := atan2(-offset.x, -offset.z)
@@ -516,15 +529,21 @@ func advance(delta: float) -> void:
 	if _playing and walk.standing:
 		walk.eye.fov = move_toward(walk.eye.fov, walk.fov, 100.0 if _session.reduced_motion else 30 * delta)
 	walk.step(delta, stick, Input.is_key_pressed(KEY_SHIFT))
+	_motion_blur.advance(delta, _session.graphics.motion_blur,
+		not _session.reduced_motion and walk.standing and not pointer.active)
 	_sync_cursor(delta)
 
 
-func _look(amount: Vector2) -> void:
+func _begin_manual_look() -> void:
 	_playing = true
 	_aim = null
 	_tab_prompt = false
 	if not pointer.active:
 		pointer.select(null)
+
+
+func _look(amount: Vector2) -> void:
+	_begin_manual_look()
 	walk.look(amount)
 
 

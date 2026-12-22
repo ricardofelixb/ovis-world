@@ -99,6 +99,21 @@ func _ready() -> void:
 	flashes.toggled.connect(func(on: bool) -> void:
 		_graphics.reduce_flashes = on
 		_changed())
+	var blur_label := Label.new()
+	blur_label.name = "MotionBlurLabel"
+	column.add_child(blur_label)
+	var blur_slider := HSlider.new()
+	blur_slider.name = "MotionBlurSlider"
+	blur_slider.min_value = _graphics.MOTION_BLUR_RANGE[0]
+	blur_slider.max_value = _graphics.MOTION_BLUR_RANGE[1]
+	blur_slider.step = _graphics.MOTION_BLUR_RANGE[2]
+	blur_slider.value = _graphics.motion_blur
+	column.add_child(blur_slider)
+	blur_label.text = _motion_blur_label(_graphics.motion_blur)
+	blur_slider.value_changed.connect(func(value: float) -> void:
+		_graphics.set_motion_blur(int(value))
+		blur_label.text = _motion_blur_label(_graphics.motion_blur)
+		_changed())
 	var close := Button.new()
 	close.text = "Close (Esc)"
 	close.pressed.connect(hide)
@@ -126,6 +141,10 @@ func _ready() -> void:
 		if node is WorldEnvironment and node.get_viewport() == get_viewport():
 			_apply.call_deferred())
 	_apply()
+
+
+static func _motion_blur_label(value: int) -> String:
+	return "Motion blur    Off" if value == 0 else "Motion blur    %d%%" % value
 
 
 func _apply() -> void:
