@@ -20,6 +20,7 @@ const PREVIEW_DESKS := 4
 const PREVIEW_EVERY := 1000
 ## Only pending reads and tool activity expire. The reply belongs to the conversation.
 const PREVIEW_TTL := 12000
+const MID_TURN := ["working", "blocked"]
 
 class Hire:
 	var place: Vector2i
@@ -512,12 +513,18 @@ func _check_preview(key: String, lead: Dictionary, seated: bool) -> void:
 	var meta := [lead.get("previewRevision"), lead.get("snippet"), plan.get("current"), plan.get("done"), plan.get("total"),
 		lead.get("contextPercent"), lead.get("backgroundTasks")]
 	if preview.turn != turn:
+		var rested: bool = not preview.turn.is_empty() and preview.turn[1] not in MID_TURN
 		preview.turn = turn
 		preview.meta = meta
 		preview.final = false
 		preview.finish = []
-		if lead.get("attention") not in ["working", "blocked"]:
+		if lead.get("attention") not in MID_TURN:
 			preview.work = {}
+		elif rested:
+			# The last exchange is not what the agent works on now.
+			preview.work = {"steps":[]}
+			preview.reply = ""
+			preview.prompt = ""
 		if lead.get("attention") == "done":
 			# A replacement or re-admitted occupant must not inherit a queued toast.
 			preview.finish = [preview.get_instance_id(), finish.duplicate(), lead.get("changedAt") if finish.is_empty() else null]
