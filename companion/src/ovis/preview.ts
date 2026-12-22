@@ -138,8 +138,11 @@ function currentTurn(page: ConversationResponse, agent: AgentRecord, clock: numb
   const start = page.turns.findLastIndex(startsExchange);
   if (start < 0) return;
   const last = page.turns.slice(start + 1).findLast(turn => turn.role === "assistant");
-  // A finished exchange older than this status means the new request isn't written yet.
-  if (agent.changedAt && !needsFlush(page) && Date.parse(last?.end_ts ?? last?.ts ?? "") < agent.changedAt) return;
+  // A finished exchange older than this status: a blocked lead's own question, or
+  // a new request that isn't written yet. Never pass the old one off as current.
+  if (agent.changedAt && !needsFlush(page) && Date.parse(last?.end_ts ?? last?.ts ?? "") < agent.changedAt) {
+    return agent.attention === "blocked" ? undefined : { text: "", prompt: "", work: { steps: [] } };
+  }
   const steps: string[] = [];
   let text = "";
   for (let i = page.turns.length - 1; i > start && !(text && steps.length === MAX_STEPS); i--) {

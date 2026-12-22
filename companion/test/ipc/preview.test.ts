@@ -845,10 +845,14 @@ test("a runtime notice keeps the typed request, and a secret request never falls
   expect((await work([...old, userTurn("Key sk-secret"), assistant(tool("bun test"))])).prompt).toBeUndefined();
 });
 
-test("a transcript that has not caught up with the new turn keeps the last exchange", async () => {
-  const frame = await work([old[0], { ...assistant({ kind: "text", phase: "final_answer", text: "Auth redirects are fixed." }), ts: "2025-12-31T23:00:00Z" }]);
-  expect(frame).toMatchObject({ prompt: "Fix auth redirects", text: "Auth redirects are fixed." });
-  expect(frame.work).toBeUndefined();
+test("a transcript behind the new turn never shows the last exchange as current, but a blocked lead keeps its question", async () => {
+  const behind = [old[0], { ...assistant({ kind: "text", text: "Which redirect do you want?" }), ts: "2025-12-31T23:00:00Z" }];
+  const frame = await work(behind);
+  expect(frame).toMatchObject({ text: "", work: { steps: [] } });
+  expect(frame.prompt).toBeUndefined();
+  const blocked = await work(behind, "blocked");
+  expect(blocked).toMatchObject({ prompt: "Fix auth redirects", text: "Which redirect do you want?" });
+  expect(blocked.work).toBeUndefined();
 });
 
 test("the turn start is corrected for the host's clock", async () => {
