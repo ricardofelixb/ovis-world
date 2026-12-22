@@ -1,4 +1,4 @@
-extends "res://tests/case.gd"
+extends "res://tests/interaction/desktop_case.gd"
 
 const Walk = preload("res://core/interaction/walk.gd")
 const MotionBlur = preload("res://core/interaction/motion_blur.gd")
@@ -54,6 +54,38 @@ func test_arrow_look_eases_in_and_out_and_respects_reduced_motion() -> void:
 	host.free()
 
 
+func test_pitch_is_slower_and_eases_more_gently_than_yaw() -> void:
+	var rig := _make_walk()
+	var host: Node3D = rig[0]
+	var walk: Walk = rig[1]
+	var eye: Camera3D = rig[2]
+	var dt := 1.0 / 60.0
+	var stick := Vector2(0.5, 0.5)
+	var yaw_step := 1.75 * stick.x * dt
+	var pitch_step := 1.1 * stick.y * dt
+
+	walk.step_look(dt, stick)
+	var yaw_gain := -eye.rotation.y / yaw_step
+	var pitch_gain := -eye.rotation.x / pitch_step
+	check(is_equal_approx(yaw_gain, 1.0 - exp(-14.0 * dt)), "yaw keeps its acceleration")
+	check(pitch_gain > 0 and pitch_gain < yaw_gain, "pitch builds speed more gradually")
+
+	var before := eye.rotation
+	walk.step_look(dt, stick, true)
+	check(is_equal_approx(before.y - eye.rotation.y, yaw_step)
+		and is_equal_approx(before.x - eye.rotation.x, pitch_step), "instant look uses each axis speed")
+	before = eye.rotation
+	walk.step_look(dt, Vector2.ZERO)
+	var yaw_coast := (before.y - eye.rotation.y) / yaw_step
+	var pitch_coast := (before.x - eye.rotation.x) / pitch_step
+	check(is_equal_approx(yaw_coast, exp(-18.0 * dt)), "yaw keeps its deceleration")
+	check(pitch_coast > yaw_coast and pitch_coast < 1.0, "pitch eases out more gradually")
+	before = eye.rotation
+	walk.step_look(dt, Vector2.ZERO, true)
+	check(eye.rotation == before, "reduced motion cancels both axes without coasting")
+	host.free()
+
+
 func test_direct_look_and_stop_clear_arrow_momentum_and_clamp_pitch() -> void:
 	var rig := _make_walk()
 	var host: Node3D = rig[0]
@@ -68,6 +100,8 @@ func test_direct_look_and_stop_clear_arrow_momentum_and_clamp_pitch() -> void:
 	walk.step_look(dt, Vector2.ZERO, false)
 	check(eye.rotation.y == after_mouse, "direct mouse look clears prior arrow coast")
 
+	walk.look(Vector2(0.0, -0.5))
+	check(is_equal_approx(eye.rotation.x, 0.5), "mouse pitch remains one to one")
 	for _i in 60:
 		walk.step_look(dt, Vector2(0.0, -1.0), false)
 	check(is_equal_approx(eye.rotation.x, 1.4), "pitch clamps cleanly at upper limit")
@@ -108,6 +142,86 @@ func test_walking_with_wasd_does_not_reset_arrow_turn_acceleration() -> void:
 	walk.step(dt, Vector2(0.0, -1.0))
 	check(before_release - eye.rotation.y > 0.0, "arrow release still coasts smoothly while walking")
 	host.free()
+
+
+func _mount_roaming() -> Loader:
+	var loader := Loader.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(loader)
+	loader.switch_to(&"meridian")
+	var card := Card.new()
+	card.hide()
+	loader.add_child(card)
+	controls = Desktop.new()
+	loader.world.add_child(controls)
+	controls.setup(loader.world, loader.user, card, loader.binder)
+	controls.advance(2.25)
+	controls.advance(1.5)
+	return loader
+
+
+func test_shift_eases_speed_in_both_directions_over_a_quarter_second() -> void:
+	var loader := _mount_roaming()
+	var map := _navigation_map()
+	var walk := controls.walk
+	walk.step(0.25, Vector2.UP)
+	check(is_equal_approx(walk.velocity.length(), Walk.SPEED), "starts at walking speed")
+	for sprint: bool in [true, false]:
+		for fraction: float in [0.15625, 0.5, 0.84375, 1.0]:
+			walk.step(0.0625, Vector2.UP, sprint)
+			var speed := lerpf(Walk.SPEED, Walk.SPRINT_SPEED, fraction if sprint else 1.0 - fraction)
+			check(is_equal_approx(walk.velocity.length(), speed), "sprint follows the S-curve at %s" % speed)
+	controls.free()
+	loader.free()
+	NavigationServer3D.free_rid(map)
+
+
+func _shift(pressed: bool) -> void:
+	var key := InputEventKey.new()
+	key.keycode = KEY_SHIFT
+	key.location = KEY_LOCATION_LEFT
+	key.pressed = pressed
+	Input.parse_input_event(key)
+	Input.flush_buffered_events()
+
+
+func test_sprint_fov_follows_speed_and_resets_on_release_menu_and_reduced_motion() -> void:
+	var loader := _mount_roaming()
+	var map := _navigation_map()
+	var walk := controls.walk
+	var saved_reduced := walk.session.reduced_motion
+	walk.session.reduced_motion = false
+	walk.fov = 73.0
+	Input.action_press("forward")
+	controls.advance(0.5)
+	_shift(true)
+	controls.advance(0.125)
+	check(is_equal_approx(walk.eye.fov, walk.fov + 2.0), "lens follows sprint on the same frame")
+	controls.advance(0.125)
+	check(is_equal_approx(walk.eye.fov, walk.fov + 4.0), "full sprint widens the configured lens")
+	_shift(false)
+	controls.advance(0.125)
+	check(is_equal_approx(walk.eye.fov, walk.fov + 2.0), "lens eases back on Shift release")
+	controls.advance(0.125)
+	check(walk.eye.fov == walk.fov, "walking restores the configured lens exactly")
+
+	_shift(true)
+	controls.advance(0.25)
+	controls.picker.show()
+	controls.advance(0.01)
+	check(walk.eye.fov == walk.fov and walk.velocity == Vector3.ZERO, "menu clears sprint and its lens")
+	controls.picker.hide()
+	controls.advance(0.0625)
+	check(walk.eye.fov > walk.fov and walk.eye.fov < walk.fov + 1.0, "sprint starts fresh after a menu")
+	walk.session.reduced_motion = true
+	controls.advance(0.25)
+	check(walk.eye.fov == walk.fov and is_equal_approx(walk.velocity.length(), Walk.SPRINT_SPEED),
+		"reduced motion suppresses the lens change without slowing sprint")
+	_shift(false)
+	Input.action_release("forward")
+	walk.session.reduced_motion = saved_reduced
+	controls.free()
+	loader.free()
+	NavigationServer3D.free_rid(map)
 
 
 func test_motion_blur_tracks_camera_rotation_and_hides_when_idle_or_disabled() -> void:

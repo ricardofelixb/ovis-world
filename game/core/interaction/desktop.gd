@@ -8,6 +8,7 @@ const LeadUpdates = preload("lead_updates.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 const WorldContract = preload("res://core/world_contract.gd")
 const DESK_MAX_DISTANCE := 12.0
+const SPRINT_FOV := 4.0
 # Delay only the roaming prompt. Tab and activation stay instant.
 const GAZE_DWELL_SECONDS := 0.15
 const LEAD_GAZE_DWELL_SECONDS := 0.55
@@ -495,7 +496,10 @@ func advance(delta: float) -> void:
 		_sync_cursor()
 		return
 	if not _live_view():
-		walk.stop_look()
+		if walk.moving:
+			walk.stop_look()
+		else:
+			walk.stop()
 		_motion_blur.reset()
 		_update_focus(delta, null)
 		indicator.refresh(false)
@@ -526,9 +530,13 @@ func advance(delta: float) -> void:
 		var eye := walk.eye
 		eye.rotation.y = lerp_angle(eye.rotation.y, yaw, amount)
 		eye.rotation.x = lerpf(eye.rotation.x, pitch, amount)
-	if _playing and walk.standing:
-		walk.eye.fov = move_toward(walk.eye.fov, walk.fov, 100.0 if _session.reduced_motion else 30 * delta)
 	walk.step(delta, stick, Input.is_key_pressed(KEY_SHIFT))
+	if _playing and walk.standing:
+		if _session.reduced_motion:
+			walk.eye.fov = walk.fov
+		else:
+			var target_fov := walk.fov + SPRINT_FOV * walk.sprint_blend
+			walk.eye.fov = move_toward(walk.eye.fov, target_fov, 30 * delta)
 	_motion_blur.advance(delta, _session.graphics.motion_blur,
 		not _session.reduced_motion and walk.standing and not pointer.active)
 	_sync_cursor(delta)

@@ -17,6 +17,9 @@ const SIT_SECONDS := 0.6
 const LOOK_SPEED := 1.75
 const LOOK_ACCEL := 14.0
 const LOOK_DECEL := 18.0
+const PITCH_LOOK_SPEED := 1.1
+const PITCH_LOOK_ACCEL := 8.0
+const PITCH_LOOK_DECEL := 11.0
 const PITCH_LIMIT := 1.4
 
 var body: Node3D
@@ -29,10 +32,13 @@ var standing: bool:
 	get: return not seated and _time >= SIT_SECONDS
 var moving: bool:
 	get: return not _route.is_empty()
+var sprint_blend: float:
+	get: return smoothstep(0.0, 1.0, _sprint_progress)
 var velocity: Vector3:
-	get: return _velocity
+	get: return _velocity * lerpf(1.0, SPRINT_SPEED / SPEED, sprint_blend)
 var _route := PackedVector3Array()
 var _velocity := Vector3.ZERO
+var _sprint_progress := 0.0
 var _look_velocity := Vector2.ZERO
 var _stride := 0.0
 var _standing_angles := Vector3.ZERO
@@ -96,6 +102,9 @@ func visit(point: Vector3, facing: Vector3) -> bool:
 func stop() -> void:
 	_route.clear()
 	_velocity = Vector3.ZERO
+	if standing and _sprint_progress > 0.0:
+		eye.fov = fov
+	_sprint_progress = 0.0
 	stop_look()
 
 
@@ -124,12 +133,14 @@ func step_look(delta: float, stick: Vector2, instant := false) -> void:
 	if seated or _time < SIT_SECONDS or delta <= 0.0:
 		stop_look()
 		return
-	var target := stick * LOOK_SPEED
+	var target := Vector2(stick.x * LOOK_SPEED, stick.y * PITCH_LOOK_SPEED)
 	if instant:
 		_look_velocity = target
 	else:
-		var rate := LOOK_ACCEL if stick != Vector2.ZERO else LOOK_DECEL
-		_look_velocity = _look_velocity.lerp(target, 1.0 - exp(-rate * delta))
+		var yaw_rate := LOOK_ACCEL if stick != Vector2.ZERO else LOOK_DECEL
+		var pitch_rate := PITCH_LOOK_ACCEL if stick.y != 0.0 else PITCH_LOOK_DECEL
+		_look_velocity.x = lerpf(_look_velocity.x, target.x, 1.0 - exp(-yaw_rate * delta))
+		_look_velocity.y = lerpf(_look_velocity.y, target.y, 1.0 - exp(-pitch_rate * delta))
 		if stick == Vector2.ZERO and _look_velocity.length_squared() < 1e-6:
 			_look_velocity = Vector2.ZERO
 	if _look_velocity != Vector2.ZERO:
@@ -165,14 +176,17 @@ func step(delta: float, stick: Vector2, sprint := false) -> void:
 		heading = here.direction_to(_route[0])
 		if _route.size() == 1:
 			heading *= minf(1, sqrt(2 * here.distance_to(_route[0]) / (SPEED * EASE)))
-	var speed := SPRINT_SPEED if sprint and stick != Vector2.ZERO else SPEED
-	_velocity = _velocity.move_toward(heading * speed, speed * delta / EASE)
-	if _velocity.is_zero_approx():
+	# Ease walking and Shift independently so both can finish in the same quarter second.
+	var sprinting := sprint and stick != Vector2.ZERO
+	_sprint_progress = move_toward(_sprint_progress, 1.0 if sprinting else 0.0, delta / EASE)
+	_velocity = _velocity.move_toward(heading * SPEED, SPEED * delta / EASE)
+	var pace := velocity
+	if pace.is_zero_approx():
 		return
 	if moving:
-		body.global_position = here.move_toward(_route[0], _velocity.length() * delta)
+		body.global_position = here.move_toward(_route[0], pace.length() * delta)
 	else:
-		var motion := _velocity * minf(delta, 0.1)
+		var motion := pace * minf(delta, 0.1)
 		var steps := maxi(1, ceili(motion.length() / MAX_STEP))
 		var point := here
 		for i in steps:
@@ -183,8 +197,9 @@ func step(delta: float, stick: Vector2, sprint := false) -> void:
 	if _stride >= 0.72:
 		_stride -= 0.72
 		var step_dt := delta if moving else minf(delta, 0.1)
-		var actual_speed := _velocity.length() if moving else (
-			minf(_velocity.length(), moved / step_dt) if step_dt > 0.0 else _velocity.length())
+		var actual_speed := pace.length()
+		if not moving and step_dt > 0.0:
+			actual_speed = minf(actual_speed, moved / step_dt)
 		step_intensity = intensity_for_speed(actual_speed)
 		footstep.emit(Floor.surface(body.global_position))
 
