@@ -667,6 +667,10 @@ func test_prompt_and_age_lifecycle_across_refreshes_and_floors() -> void:
 	# Periodic age refresh updates live station ages deterministically.
 	binder._update_screen_ages(base + 180_000)
 	check(screen.age == "3m ago", "age refresh updates station screen")
+	binder._next_screen_age = 0 # Due on the next frame, even with traffic in between.
+	for i in 3:
+		peer.mirror.changed.emit()
+	check(binder._next_screen_age == 0, "frequent refreshes do not postpone the age tick")
 	binder._update_screen_ages(base + 7_200_000)
 	check(screen.age == "2h ago", "age refresh advances across hours")
 	room.free()
