@@ -52,11 +52,10 @@ func test_shadow_quality_follows_the_last_apply_across_instances() -> void:
 	high.select("high")
 	ultra.select("ultra")
 	var view := SubViewport.new()
-	var shared: Script = Presets
 	for settings: Presets in [high, ultra, high]:
 		settings.apply(view, null)
 		var expected: int = Presets.ROWS[settings.preset].shadow_q
-		check(is_same(shared.get(&"_shadow_quality"), expected), settings.preset + " sets the global filter")
+		check(Presets._shadow_quality == expected, settings.preset + " sets the global filter")
 	view.free()
 
 
