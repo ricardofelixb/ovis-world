@@ -1,4 +1,5 @@
-import { mkdirSync, rmSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import config from "../../review/shots.yaml";
@@ -51,14 +52,55 @@ export function markGraybox(...paths: string[]) {
 export type Shot = ReturnType<typeof suite>[number];
 export const fps = 30;
 
-export function capture(shot: Shot, output: string, clip?: string, frames = 0) {
-  run("bash", "tools/review/render.sh", "--fixed-fps", String(fps), "--quit-after", String(90 + frames), "--",
-    JSON.stringify({ ...shot, clip, frames }), resolve(output));
+async function stopRender(pid: number) {
+  // Bash waits for its foreground child. Signal the group and let both EXIT traps run.
+  try {
+    process.kill(-pid, "SIGTERM");
+    for (let i = 0; i < 40; i++) {
+      await Bun.sleep(50);
+      process.kill(-pid, 0);
+    }
+    process.kill(-pid, "SIGKILL");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error;
+  }
 }
 
-function render(shot: Shot, output: string) {
+export async function capture(shot: Shot, output: string, clip?: string, frames = 0, limitMs = 120_000 + frames * 500) {
+  const cmd = ["bash", "tools/review/render.sh", "--fixed-fps", String(fps), "--quit-after", String(90 + frames), "--",
+    JSON.stringify({ ...shot, clip, frames }), resolve(output)];
+  if (process.platform === "win32") { run(...cmd); return; }
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    // Own both mktemp directories even if a forced kill prevents shell cleanup.
+    const temp = mkdtempSync(`${tmpdir()}/render-`);
+    let timer: Timer | undefined;
+    try {
+      const child = Bun.spawn(cmd, { detached: true, stdout: "ignore", stderr: "pipe", env: { ...process.env, TMPDIR: temp } });
+      const done = Promise.all([child.exited, child.stderr.text()]);
+      const timeout = new Promise<null>(resolve => { timer = setTimeout(resolve, limitMs, null); });
+      const result = await Promise.race([done, timeout]);
+      if (result) {
+        const [code, stderr] = result;
+        if (code !== 0 || /^(SCRIPT )?ERROR:/m.test(stderr)) throw Error(`bash failed: ${stderr}`);
+        return;
+      }
+      await stopRender(child.pid);
+      await done;
+      if (clip) {
+        for (const file of readdirSync(output)) if (/^\d{4}\.png$/.test(file)) rmSync(`${output}/${file}`);
+      } else rmSync(output, { force: true });
+    } finally {
+      clearTimeout(timer);
+      rmSync(temp, { recursive: true, force: true });
+    }
+  }
+  throw Error(`Shot ${shot.id} timed out twice after ${limitMs}ms per attempt`);
+}
+
+async function render(shot: Shot, output: string) {
   rmSync(output, { force: true });
-  capture(shot, output);
+  await capture(shot, output);
   if (shot.graybox) markGraybox(output);
   if (run("magick", "identify", "-format", "%wx%h", output) !== shot.resolution) {
     throw Error(`Unexpected render dimensions: ${output}`);
@@ -73,10 +115,10 @@ if (import.meta.main) {
   rmSync(`${dir}/capture.json`, { force: true });
   const commit = run("git", "rev-parse", "--short", "HEAD");
   const driver = run("nvidia-smi", "--query-gpu=driver_version", "--format=csv,noheader").split("\n")[0];
-  for (const shot of shots) render(shot, `${dir}/${shot.id}.png`);
+  for (const shot of shots) await render(shot, `${dir}/${shot.id}.png`);
   if (name === "harness") {
     mkdirSync(`${dir}/repeat`, { recursive: true });
-    for (const shot of shots) render(shot, `${dir}/repeat/${shot.id}.png`);
+    for (const shot of shots) await render(shot, `${dir}/repeat/${shot.id}.png`);
   }
   await Bun.write(`${dir}/capture.json`, JSON.stringify({ commit, driver, world, preset, shots }, null, 2));
 }
