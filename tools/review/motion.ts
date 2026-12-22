@@ -11,7 +11,7 @@ for (const clip of name === "sheep-all" ? sheep : [name]) {
   if (sheep.includes(clip)) {
     const guest = suite("desk-closeups", "studio", preset).find(s => s.id === "day-guest");
     if (!guest) throw Error("Missing desk studio camera");
-    render(clip, { ...guest, resolution: "1280x720", sheep: true }, 4.5 * fps);
+    await render(clip, { ...guest, resolution: "1280x720", sheep: true }, 4.5 * fps);
   } else {
     const source = paths.get(clip);
     if (!source) throw Error(`Unknown clip: ${clip}`);
@@ -20,17 +20,20 @@ for (const clip of name === "sheep-all" ? sheep : [name]) {
     if (dusk) shot.time = 18.75 - 10 / 3600;
     if (dusk || source === "wayfinding") shot.resolution = "1280x720";
     const seconds = dusk ? 20 : clip === "approach" ? 11 : clip === "arrival" ? 3 : 2;
-    render(clip, shot, seconds * fps);
+    await render(clip, shot, seconds * fps);
   }
 }
 
-function render(name: string, shot: Shot & { sheep?: boolean }, frames: number) {
+async function render(name: string, shot: Shot & { sheep?: boolean }, frames: number) {
   const dir = "review/out/motion";
   mkdirSync(dir, { recursive: true });
   const temp = mkdtempSync(`${dir}/frames-`);
   const output = `${dir}/${name}`;
+  // An interrupted capture exits after stopping the render, bypassing finally.
+  const cleanup = () => rmSync(temp, { recursive: true, force: true });
+  process.once("exit", cleanup);
   try {
-    capture(shot, temp, name, frames);
+    await capture(shot, temp, name, frames);
     const samples = Array.from({ length: 5 }, (_, i) => Math.round(i * (frames - 1) / 4));
     run("magick", "montage", ...samples.map(i => `${temp}/${String(i).padStart(4, "0")}.png`),
       "-tile", "5x1", "-geometry", "320x180+1+1", `${output}.png`);
@@ -40,6 +43,7 @@ function render(name: string, shot: Shot & { sheep?: boolean }, frames: number) 
       "-metadata", `comment=${shot.graybox ? "ovis:graybox" : name}`, `${output}.mp4`);
     console.log(`${output}.mp4 ${output}.png`);
   } finally {
-    rmSync(temp, { recursive: true });
+    process.off("exit", cleanup);
+    cleanup();
   }
 }

@@ -8,7 +8,7 @@ if [[ $# -gt 1 || ( $# == 1 && $1 != --verify ) ]]; then
     exit 2
 fi
 mode=${1:-}
-vendor=../companion/vendor
+vendor=${OVIS_VENDOR_STAGE:-../companion/vendor}
 stages=()
 cleanup() { (( ${#stages[@]} )) && rm -rf "${stages[@]}" || true; }
 trap cleanup EXIT

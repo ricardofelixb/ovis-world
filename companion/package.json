@@ -4,6 +4,7 @@
   "type": "module",
   "packageManager": "bun@1.4.5",
   "scripts": {
+    "postinstall": "bash ../tools/install-ovis.sh 2>/dev/null || echo 'Run tools/fetch-ovis.sh to install the pinned Ovis sources.' >&2",
     "test": "bun test",
     "probe": "../tools/fetch-ovis.sh --verify && bun src/ovis/probe.ts",
     "typecheck": "../tools/fetch-ovis.sh --verify && tsc --noEmit"
