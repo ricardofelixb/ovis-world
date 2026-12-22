@@ -130,6 +130,12 @@ sys.exit(23)
             os.kill(int(pid), 0)
 
 
+def run_with_profile(command, *, env=os.environ, **kwargs):
+    with tempfile.TemporaryDirectory() as tmp:
+        env = dict(env, XDG_DATA_HOME=tmp, XDG_CONFIG_HOME=tmp, HOME=tmp, APPDATA=tmp)
+        return subprocess.run(command, env=env, **kwargs)
+
+
 class Performance(unittest.TestCase):
     def test_budget_gate(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -158,13 +164,13 @@ class Performance(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             command = ['tools/godot.sh', '--headless', '--path', 'game', '--script',
                        'res://tests/acceptance/bench_samples.gd', '--', tmp]
-            rain = subprocess.run(command + ['reading-rain', '16.7'], capture_output=True, text=True, check=True)
+            rain = run_with_profile(command + ['reading-rain', '16.7'], capture_output=True, text=True, check=True)
             self.assertNotIn('If the GPU was shared', rain.stderr)
-            dusk = subprocess.run(command + ['dusk-transition', '34'], capture_output=True, text=True)
+            dusk = run_with_profile(command + ['dusk-transition', '34'], capture_output=True, text=True)
             self.assertEqual(dusk.returncode, 1)
             self.assertIn('Dusk frame exceeded 33 ms', dusk.stderr)
             self.assertNotIn('If the GPU was shared', dusk.stderr)
-            rain = subprocess.run(command + ['reading-rain', '16.701'], capture_output=True, text=True)
+            rain = run_with_profile(command + ['reading-rain', '16.701'], capture_output=True, text=True)
             self.assertEqual(rain.returncode, 1)
             self.assertIn('Reading Room rain p99 exceeded 16.7 ms', rain.stderr)
             self.assert_p99_hint(rain)
@@ -174,7 +180,7 @@ class Performance(unittest.TestCase):
             command = ['tools/godot.sh', '--headless', '--path', 'game', '--script',
                        'res://tests/acceptance/bench_samples.gd', '--', tmp]
             # 2000 frames: 1979 frames at 10 ms, 19 frames at 20 ms, 2 frames at 50 ms.
-            run = subprocess.run(
+            run = run_with_profile(
                 command + ['reading-rain', '10:1979,20:19,50:2', '2000', 'no-gate'],
                 capture_output=True, text=True, check=True,
             )
@@ -198,7 +204,7 @@ class Performance(unittest.TestCase):
 
     def test_perf_cli_rejects_invalid_frames(self):
         for bad in ('0', '-5', 'abc'):
-            run = subprocess.run(
+            run = run_with_profile(
                 ['tools/perf.sh', '--world', 'testbench', '--preset', 'high',
                  '--res', '1920x1080', '--path', 'orbit', '--frames', bad],
                 capture_output=True, text=True,
@@ -213,9 +219,12 @@ class Performance(unittest.TestCase):
             self.assertEqual(driver.lower(), os.environ.get('OVIS_DISPLAY_DRIVER') or default)
 
     def test_full_slice_paths(self):
-        run = subprocess.run(['tools/perf.sh', '--world', 'meridian', '--preset', 'high',
-                              '--res', '2560x1440', '--path', 'all'], check=True,
-                             text=True, stdout=subprocess.PIPE)
+        # Resolve Bun before changing HOME, since version manager shims need their config.
+        bun = Path(subprocess.check_output(['bun', '-p', 'process.execPath'], text=True).strip())
+        env = dict(os.environ, PATH=str(bun.parent) + os.pathsep + os.environ['PATH'])
+        run = run_with_profile(['tools/perf.sh', '--world', 'meridian', '--preset', 'high',
+                                '--res', '2560x1440', '--path', 'all'], check=True,
+                               env=env, text=True, stdout=subprocess.PIPE)
         paths = set()
         for line in run.stdout.splitlines():
             if not line.endswith('/summary.json'):
@@ -235,9 +244,9 @@ class Performance(unittest.TestCase):
         self.assertEqual(paths, {'arrival', 'walk-to-desk', 'orbit', 'reading-rain', 'dusk-transition', 'desk-focus'})
 
     def test_summary_matches_measured_frames(self):
-        run = subprocess.run(['tools/perf.sh', '--world', 'testbench', '--preset', 'high',
-                              '--res', '1920x1080', '--path', 'orbit'], check=True,
-                             stdout=subprocess.PIPE, text=True)
+        run = run_with_profile(['tools/perf.sh', '--world', 'testbench', '--preset', 'high',
+                                '--res', '1920x1080', '--path', 'orbit'], check=True,
+                               stdout=subprocess.PIPE, text=True)
         path = Path(run.stdout.splitlines()[-1])
         summary = json.loads(path.read_text())
         self.assert_desktop_driver(summary)
@@ -259,7 +268,7 @@ class Performance(unittest.TestCase):
         self.assertGreater(summary['low_0_1_fps'], 0)
 
     def test_custom_frames_and_no_gate(self):
-        run = subprocess.run(
+        run = run_with_profile(
             ['tools/perf.sh', '--world', 'testbench', '--preset', 'high',
              '--res', '1920x1080', '--path', 'orbit', '--frames', '120', '--no-gate'],
             check=True, stdout=subprocess.PIPE, text=True,
