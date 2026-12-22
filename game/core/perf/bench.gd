@@ -70,16 +70,8 @@ func _measure(view: SubViewport, camera: Camera3D, path: String, world: String, 
 	var desk := subject.global_position + Vector3.UP
 	var sky := view.find_child("Atmosphere", true, false) as Shots.Atmosphere
 	var last := 0
-	var denom := maxf(_frames - 1, 1)
 	for frame in range(-WARMUP, _frames):
-		var t := maxf(frame, 0) / denom
-		match path:
-			"orbit": camera.global_position = desk + Vector3(0, 0.65, 3).rotated(Vector3.UP, t * TAU)
-			"walk-to-desk", "reading-rain": camera.global_position = start.lerp(desk + Vector3(0, 0.65, 1), t)
-			"arrival": camera.global_position = start + Vector3.FORWARD * t
-			"dusk-transition": sky.dusk(t)
-		if path not in ["arrival", "dusk-transition", "desk-focus"] or world == "testbench":
-			camera.look_at(desk)
+		_pose(frame, camera, path, world, start, desk, sky)
 		await RenderingServer.frame_post_draw
 		var now := Time.get_ticks_usec()
 		if frame >= 0:
@@ -90,6 +82,17 @@ func _measure(view: SubViewport, camera: Camera3D, path: String, world: String, 
 			_totals.append((now - last) / 1000.0)
 			_samples.append(Vector2(cpu, gpu))
 		last = now
+
+
+func _pose(frame: int, camera: Camera3D, path: String, world: String, start: Vector3, desk: Vector3, sky: Shots.Atmosphere) -> void:
+	var t := maxf(frame, 0) / maxf(_frames - 1, 1)
+	match path:
+		"orbit": camera.global_position = desk + Vector3(0, 0.65, 3).rotated(Vector3.UP, t * TAU)
+		"walk-to-desk", "reading-rain": camera.global_position = start.lerp(desk + Vector3(0, 0.65, 1), t)
+		"arrival": camera.global_position = start + Vector3.FORWARD * t
+		"dusk-transition": sky.dusk(t)
+	if path not in ["arrival", "dusk-transition", "desk-focus"] or world == "testbench":
+		camera.look_at(desk)
 
 
 static func _low_fps(sorted_totals: Array[float], tail_count: int) -> float:

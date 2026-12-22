@@ -2,14 +2,20 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 usage() {
-    echo 'Usage: tools/perf.sh [--world meridian|testbench] --preset low|medium|high|ultra --res 1920x1080|2560x1440|3840x2160 --path arrival|walk-to-desk|orbit|dusk-transition|reading-rain|all [--frames N] [--no-gate]' >&2
+    echo 'Usage: tools/perf.sh [--world meridian|testbench] --preset low|medium|high|ultra --res 1920x1080|2560x1440|3840x2160 --path arrival|walk-to-desk|orbit|dusk-transition|reading-rain|all [--frames N] [--no-gate]
+       --live --path NAME[,NAME] runs the paths of all, pan-mouse or pan-no-blur in the full game' >&2
     exit 2
 }
-world=meridian preset=high res=2560x1440 path=arrival frames=600 gate=gate
+world=meridian preset=high res=2560x1440 path=arrival frames=600 gate=gate live=0
 while (($#)); do
     case $1 in
         --no-gate)
             gate=no-gate
+            shift
+            continue
+            ;;
+        --live)
+            live=1
             shift
             continue
             ;;
@@ -27,18 +33,22 @@ while (($#)); do
     esac
     shift 2
 done
-case $path in
-    all|dusk-transition|reading-rain) [[ $world == meridian ]] || usage ;;
+name='(arrival|walk-to-desk|orbit|desk-focus|reading-rain|dusk-transition|pan|pan-mouse|pan-no-blur)'
+[[ $path != all ]] || live=1
+if ((live)); then
+    [[ $world == meridian && $path =~ ^(all|$name(,$name)*)$ ]] || usage
+else case $path in
+    dusk-transition|reading-rain) [[ $world == meridian ]] || usage ;;
     arrival|walk-to-desk|orbit) [[ $world =~ ^(meridian|testbench)$ ]] || usage ;;
     *) usage ;;
-esac
+esac; fi
 [[ $preset =~ ^(low|medium|high|ultra)$ ]] || usage
 [[ $res =~ ^(1920x1080|2560x1440|3840x2160)$ ]] || usage
 [[ $frames =~ ^[1-9][0-9]*$ ]] || usage
 mkdir -p review/perf/out
 out=$(mktemp -d "review/perf/out/$(date -u +%Y%m%dT%H%M%S)-XXXXXX")
-if [[ $path == all ]]; then
-    bun companion/test/acceptance/bench.ts "$preset" "$res" "$PWD/$out" "$(git rev-parse HEAD)" "$(uname -sr)" "$frames" "$gate"
+if ((live)); then
+    bun companion/test/acceptance/bench.ts "$preset" "$res" "$PWD/$out" "$(git rev-parse HEAD)" "$(uname -sr)" "$frames" "$gate" "$path"
     summaries=("$out"/*/summary.json)
     printf '%s\n' "${summaries[@]}"
     if [[ $res == 2560x1440 ]]; then

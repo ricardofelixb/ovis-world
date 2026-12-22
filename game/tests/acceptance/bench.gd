@@ -5,7 +5,17 @@ const Loader = preload("res://core/world_loader.gd")
 const PATHS: Dictionary[String, String] = {
 	"arrival": "shot_arrival", "walk-to-desk": "shot_arrival", "orbit": "shot_arrival",
 	"desk-focus": "focus_camera", "reading-rain": "shot_reading_room", "dusk-transition": "shot_meridian",
+	"pan": "",
 }
+# Variants that isolate the cause of a slow pan. "all" skips them.
+const PAN_VARIANTS := ["pan-mouse", "pan-no-blur"]
+# A fixed step turns every run the same distance, whatever its frame rate, and is
+# large enough to keep motion blur on.
+const PAN_STEP := 1.0 / 120
+
+var _desktop: Desktop
+var _turned := 0.0
+var _blur := 0
 
 
 func _initialize() -> void:
@@ -26,7 +36,8 @@ func _initialize() -> void:
 	assert(room.scene_file_path == "res://worlds/meridian/meridian.tscn")
 	for child in room.get_children():
 		if child is Desktop:
-			while not (child as Desktop).lift.done:
+			_desktop = child
+			while not _desktop.lift.done:
 				await process_frame
 	while session.link.host_state != "connected" or session.mirror.agents.size() != 3:
 		await process_frame
@@ -39,14 +50,19 @@ func _initialize() -> void:
 	var key := "conv:local:orbit"
 	var desk := loader.binder.desk_for_agent(key)
 	assert(desk and loader.binder.stations.size() == 12)
-	for path: String in PATHS:
+	var paths: Array = PATHS.keys() if args[2] == "all" else Array(args[2].split(","))
+	for path: String in paths:
+		assert(path in PATHS or path in PAN_VARIANTS)
+		var panning := path.begins_with("pan")
 		var source := desk if path == "desk-focus" else room
-		var camera := source.find_child(PATHS[path], true, false) as Camera3D
+		var camera := _desktop.walk.eye if panning else source.find_child(PATHS[path], true, false) as Camera3D
 		var start := camera.global_transform
 		camera.make_current()
 		sky.capture(12.0 if path == "dusk-transition" else 23.0, &"rain" if path == "reading-rain" else &"clear", false)
-		if path in ["orbit", "desk-focus"]:
-			if path == "orbit":
+		if panning or path in ["orbit", "desk-focus"]:
+			if panning:
+				_start_pan(path, desk.global_position + Vector3(0, 0, 3))
+			elif path == "orbit":
 				camera.global_position = desk.global_position + Vector3(0, 1.65, 3)
 			session.focus(key)
 			while session.terminal_view.grid_size == Vector2i.ZERO:
@@ -56,7 +72,9 @@ func _initialize() -> void:
 		_warnings.clear()
 		await _measure(view, camera, path, "meridian", desk)
 		assert(view.get_camera_3d() == camera and session.link.host_state == "connected")
-		if path in ["orbit", "desk-focus"]:
+		if panning:
+			_finish_pan(path, session)
+		if panning or path in ["orbit", "desk-focus"]:
 			assert(session.focused_agent_key == key and session.terminal_view.grid_size != Vector2i.ZERO)
 		camera.global_transform = start
 		args[2] = path
@@ -68,3 +86,43 @@ func _initialize() -> void:
 		print("MEASURED ", path)
 	print("CLOSING")
 	root.close_requested.emit()
+
+
+# Stand still and turn through the player's own controls, so look easing, gaze
+# and motion blur cost what they cost in play. The benchmark drives each step.
+func _start_pan(path: String, at: Vector3) -> void:
+	var session := root.get_node("Session") as SessionState
+	_turned = 0.0
+	_desktop.set_physics_process(false)
+	_desktop.walk.arrive(Transform3D(Basis.IDENTITY, at))
+	_blur = session.graphics.motion_blur
+	if path == "pan-no-blur":
+		session.graphics.set_motion_blur(0)
+	if path != "pan-mouse":
+		Input.action_press("look_right")
+
+
+func _finish_pan(path: String, session: SessionState) -> void:
+	# Fail rather than report a still camera as a fast pan.
+	assert(absf(_turned - PAN_STEP * _desktop.walk.LOOK_SPEED * _frames) < 0.01)
+	assert(_desktop._motion_blur.is_active() == (path != "pan-no-blur"))
+	Input.action_release("look_right")
+	session.graphics.set_motion_blur(_blur)
+	_desktop.walk.stop()
+	_desktop.set_physics_process(true)
+
+
+func _pose(frame: int, camera: Camera3D, path: String, world: String, start: Vector3, desk: Vector3, sky: Shots.Atmosphere) -> void:
+	if not path.begins_with("pan"):
+		super(frame, camera, path, world, start, desk, sky)
+		return
+	# Warm up with one full turn so the first view of the room isn't measured.
+	var step := PAN_STEP if frame >= 0 else TAU / (_desktop.walk.LOOK_SPEED * WARMUP)
+	var yaw := camera.rotation.y
+	if path == "pan-mouse":
+		var mouse := InputEventMouseMotion.new()
+		mouse.screen_relative.x = _desktop.walk.LOOK_SPEED * step / (_desktop._prefs.number("sensitivity") * 0.000025)
+		camera.get_viewport().push_input(mouse, true)
+	_desktop.advance(step)
+	if frame >= 0:
+		_turned += absf(angle_difference(yaw, camera.rotation.y))

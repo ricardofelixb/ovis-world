@@ -73,6 +73,18 @@ class OptimizeFpsSkill(unittest.TestCase):
             self.assertIn('2000 frames/path, 1 run:', compare.stdout)
             self.assertNotIn('WARNING', compare.stdout)
 
+    def test_measure_run_limits_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            summary = Path(tmp) / 'summary.json'
+            summary.write_text(json.dumps({'path': 'pan'}))
+            runner = Path(tmp) / 'perf.sh'
+            runner.write_text(f'#!/bin/sh\necho "$@" >> "{tmp}/calls"\necho "{summary}"\n')
+            runner.chmod(0o755)
+            subprocess.run([sys.executable, MEASURE_PY, 'run', '--perf-bin', runner, '--presets', 'high',
+                            '--paths', 'pan,pan-mouse', '--out', Path(tmp) / 'snapshot.json'],
+                           capture_output=True, text=True, check=True)
+            self.assertIn('--live --path pan,pan-mouse', (Path(tmp) / 'calls').read_text())
+
     def test_measure_run_aggregates_median_across_runs(self):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
