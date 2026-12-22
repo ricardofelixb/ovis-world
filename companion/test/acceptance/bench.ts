@@ -3,8 +3,8 @@ import { startFakeOvis } from "../fake-ovis";
 import { checkFrames, type Trace } from "./frames";
 import { desktop } from "./desktop";
 
-const [preset, res, output, commit, kernel, framesArg = "600", gateArg = "gate"] = Bun.argv.slice(2) as [
-  string, string, string, string, string, string?, string?,
+const [preset, res, output, commit, kernel, framesArg = "600", gateArg = "gate", paths = "all"] = Bun.argv.slice(2) as [
+  string, string, string, string, string, string?, string?, string?,
 ];
 assert(preset && res && output && commit && kernel, "Missing benchmark arguments");
 const frameCount = Number(framesArg);
@@ -22,12 +22,16 @@ try {
   let measured = 0;
   await desktop("bench", fake.url, timeoutMs, line => {
     if (line.startsWith("MEASURED ")) measured++;
-  }, [preset, res, "all", output, commit, "desktop", kernel, "meridian", String(frameCount), gateArg]);
-  assert.equal(measured, 6);
-  assert.equal(checkFrames(events, false).length, 0);
-  const attaches = fake.log.frames.filter(frame => frame.type === "attach");
-  assert.deepEqual(attaches.map(frame => frame.pane_id), ["p1"]);
-  assert(events.some(({ frame }) => frame.type === "pty-data" && frame.data.includes("Survey")));
+  }, [preset, res, paths, output, commit, "desktop", kernel, "meridian", String(frameCount), gateArg]);
+  assert.equal(measured, paths === "all" ? 7 : paths.split(",").length);
+  // The other paths never open a terminal, so there is no stream to check.
+  if (/all|orbit|desk-focus|pan/.test(paths)) {
+    assert.equal(checkFrames(events, false).length, 0);
+    const attaches = fake.log.frames.filter(frame => frame.type === "attach");
+    // Leaving the desk's range drops its terminal, so "pan" after "dusk-transition" attaches again.
+    assert(attaches.every(frame => frame.pane_id === "p1"));
+    assert(events.some(({ frame }) => frame.type === "pty-data" && frame.data.includes("Survey")));
+  }
 } finally {
   clearInterval(churn);
   await fake.close();

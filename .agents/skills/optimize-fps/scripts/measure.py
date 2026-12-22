@@ -47,7 +47,7 @@ def parse_tail_breakdown(csv_path: Path) -> tuple[float, float | None]:
     return cpu_avg, gpu_avg
 
 
-def run_once(perf_bin: str, preset: str, res: str, frames: int) -> dict[str, dict[str, Any]]:
+def run_once(perf_bin: str, preset: str, res: str, frames: int, paths: str = "all") -> dict[str, dict[str, Any]]:
     runner = Path(perf_bin)
     cwd = REPO_ROOT if not runner.is_absolute() else None
     cmd = [
@@ -55,7 +55,8 @@ def run_once(perf_bin: str, preset: str, res: str, frames: int) -> dict[str, dic
         "--world", "meridian",
         "--preset", preset,
         "--res", res,
-        "--path", "all",
+        "--live",
+        "--path", paths,
         "--frames", str(frames),
         "--no-gate",
     ]
@@ -245,7 +246,7 @@ def cmd_run(args: argparse.Namespace) -> int:
         run_results: list[dict[str, dict[str, Any]]] = []
         for index in range(1, args.runs + 1):
             print(f"[{preset}] run {index}/{args.runs} ({args.frames} frames @ {args.res})...", file=sys.stderr)
-            result = run_once(args.perf_bin, preset, args.res, args.frames)
+            result = run_once(args.perf_bin, preset, args.res, args.frames, args.paths)
             if not meta_captured:
                 sample = next(iter(result.values()))
                 for key in ("commit", "cpu", "gpu", "driver", "kernel", "backend", "display_driver"):
@@ -276,6 +277,7 @@ def main() -> int:
 
     run_parser = subparsers.add_parser("run", help="Benchmark Meridian and save an FPS snapshot.")
     run_parser.add_argument("--presets", default="high,ultra", help="Comma-separated presets (default: high,ultra)")
+    run_parser.add_argument("--paths", default="all", help="Comma-separated paths, including pan-mouse and pan-no-blur (default: all)")
     run_parser.add_argument("--res", default="2560x1440", help="Resolution (default: 2560x1440)")
     run_parser.add_argument("--frames", type=int, default=2000, help="Frames per path (default: 2000)")
     run_parser.add_argument("--runs", type=int, default=1, help="Runs per preset, taking the median if repeated (default: 1)")
