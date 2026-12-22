@@ -497,7 +497,6 @@ func _render() -> void:
 			station.screen.show_agent(lead, stale, now)
 			_paint_preview(station, preview)
 			station.team.apply(current_floor, i + 1, lead, members, selected, stale, _session.reduced_motion)
-	_next_screen_age = Time.get_ticks_msec() + 5000
 	changed.emit()
 
 
