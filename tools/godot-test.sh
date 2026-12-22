@@ -6,10 +6,15 @@ if [[ $# != 1 || ! -d $1 ]]; then
     exit 2
 fi
 
+# Keep user:// in a disposable profile on Linux, macOS and Windows.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+profile=$(realpath "$tmp")
+
 # Native assertions and runtime errors can stop a method without failing Godot.
-log=$(mktemp)
-trap 'rm -f "$log"' EXIT
+log="$tmp/log"
 status=0
+XDG_DATA_HOME="$profile/data" XDG_CONFIG_HOME="$profile/config" HOME="$profile" APPDATA="$profile" \
 tools/godot.sh --headless --path game --quit --script res://tests/runner.gd \
     -- "$(realpath "$1")" 2>&1 | tee "$log" || status=$?
 if grep -Eq '^SCRIPT ERROR: (Parse|Compile) Error:' "$log"; then exit 2; fi
