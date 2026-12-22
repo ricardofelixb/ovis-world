@@ -183,6 +183,33 @@ func test_pendant_crossfades_from_the_displayed_tone_and_power() -> void:
 	desk.free()
 
 
+func test_night_pendant_fade_keeps_house_and_mascot_fills_visible_at_endpoints() -> void:
+	var desk := preload("res://worlds/meridian/desk/hero_desk.tscn").instantiate() as Node3D
+	(Engine.get_main_loop() as SceneTree).root.add_child(desk)
+	var pendant := Pendant.new()
+	pendant.shadow_enabled = true
+	pendant.light_cull_mask = 1
+	pendant.light_bake_mode = Light3D.BAKE_STATIC
+	desk.add_child(pendant)
+	var fill := pendant.get_child(1, true) as SpotLight3D
+	var house_fill := pendant.get_child(2, true) as SpotLight3D
+	var cues := preload("res://core/presentation/desk_cues.gd").new()
+	cues.mount(desk, pendant)
+	var done := {"key":"a", "attention":"done", "freshness":"live", "finish":{"id":1}}
+	cues.apply(done, false, false)
+	cues.apply(done.merged({"finishSeen":true}, true), false, false)
+	# Near the very end of the release fade, cue_energy drops under 0.0005 while house_fill carries the desk light.
+	_step_fade(pendant, 0.548)
+	check(pendant.visible and house_fill.is_visible_in_tree() and fill.is_visible_in_tree(),
+		"night release keeps house and mascot fills visible right up to the final frame")
+	_step_fade(pendant, 0.01)
+	# Starting a claim fade from idle at night begins with cue_energy == 0 while house_fill is full.
+	cues.apply({"key":"a", "attention":"working", "freshness":"live"}, false, false)
+	check(pendant.visible and house_fill.is_visible_in_tree() and fill.is_visible_in_tree(),
+		"night claim keeps house and mascot fills visible on frame zero")
+	desk.free()
+
+
 func test_overhead_pendant_reads_desk_status_day_and_night() -> void:
 	var root := (Engine.get_main_loop() as SceneTree).root
 	var room := preload("res://worlds/meridian/meridian.tscn").instantiate() as Node3D
