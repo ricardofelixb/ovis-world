@@ -495,7 +495,10 @@ func advance(delta: float) -> void:
 		_sync_cursor()
 		return
 	if not _live_view():
-		walk.stop_look()
+		if walk.moving:
+			walk.stop_look()
+		else:
+			walk.stop()
 		_motion_blur.reset()
 		_update_focus(delta, null)
 		indicator.refresh(false)
