@@ -66,34 +66,43 @@ async function stopRender(pid: number) {
   }
 }
 
+async function renderAttempt(cmd: string[], limitMs: number) {
+  // Own both mktemp directories even if a forced kill prevents shell cleanup.
+  const temp = mkdtempSync(`${tmpdir()}/render-`);
+  let timer: Timer | undefined;
+  try {
+    const child = Bun.spawn(cmd, {
+      detached: true, stdout: "ignore", stderr: "pipe", env: { ...process.env, TMPDIR: temp },
+    });
+    const done = Promise.all([child.exited, child.stderr.text()]);
+    const timeout = new Promise<null>(resolve => { timer = setTimeout(resolve, limitMs, null); });
+    const result = await Promise.race([done, timeout]);
+    if (result === null) {
+      await stopRender(child.pid);
+      await done;
+    }
+    return result;
+  } finally {
+    clearTimeout(timer);
+    rmSync(temp, { recursive: true, force: true });
+  }
+}
+
 export async function capture(shot: Shot, output: string, clip?: string, frames = 0, limitMs = 120_000 + frames * 500) {
   const cmd = ["bash", "tools/review/render.sh", "--fixed-fps", String(fps), "--quit-after", String(90 + frames), "--",
     JSON.stringify({ ...shot, clip, frames }), resolve(output)];
   if (process.platform === "win32") { run(...cmd); return; }
 
   for (let attempt = 0; attempt < 2; attempt++) {
-    // Own both mktemp directories even if a forced kill prevents shell cleanup.
-    const temp = mkdtempSync(`${tmpdir()}/render-`);
-    let timer: Timer | undefined;
-    try {
-      const child = Bun.spawn(cmd, { detached: true, stdout: "ignore", stderr: "pipe", env: { ...process.env, TMPDIR: temp } });
-      const done = Promise.all([child.exited, child.stderr.text()]);
-      const timeout = new Promise<null>(resolve => { timer = setTimeout(resolve, limitMs, null); });
-      const result = await Promise.race([done, timeout]);
-      if (result) {
-        const [code, stderr] = result;
-        if (code !== 0 || /^(SCRIPT )?ERROR:/m.test(stderr)) throw Error(`bash failed: ${stderr}`);
-        return;
-      }
-      await stopRender(child.pid);
-      await done;
-      if (clip) {
-        for (const file of readdirSync(output)) if (/^\d{4}\.png$/.test(file)) rmSync(`${output}/${file}`);
-      } else rmSync(output, { force: true });
-    } finally {
-      clearTimeout(timer);
-      rmSync(temp, { recursive: true, force: true });
+    const result = await renderAttempt(cmd, limitMs);
+    if (result) {
+      const [code, stderr] = result;
+      if (code !== 0 || /^(SCRIPT )?ERROR:/m.test(stderr)) throw Error(`bash failed: ${stderr}`);
+      return;
     }
+    if (clip) {
+      for (const file of readdirSync(output)) if (/^\d{4}\.png$/.test(file)) rmSync(`${output}/${file}`);
+    } else rmSync(output, { force: true });
   }
   throw Error(`Shot ${shot.id} timed out twice after ${limitMs}ms per attempt`);
 }

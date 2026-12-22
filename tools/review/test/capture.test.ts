@@ -3,6 +3,7 @@ import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync,
 import { tmpdir } from "node:os";
 import { capture, suite } from "../shots";
 
+const posixTest = test.skipIf(process.platform === "win32");
 const cwd = process.cwd();
 const shot = suite("night")[0];
 const limit = 300;
@@ -51,7 +52,7 @@ function expectStopped(count: number) {
   for (const folder of lines("folders")) expect(existsSync(folder)).toBeFalse();
 }
 
-test("retry a frozen clip only after stopping the tree and discarding its frames", async () => {
+posixTest("retry a frozen clip only after stopping the tree and discarding its frames", async () => {
   mkdirSync("clip");
   writeFileSync("retry", "");
   await capture(shot, "clip", "arrival", 1, limit);
@@ -59,13 +60,13 @@ test("retry a frozen clip only after stopping the tree and discarding its frames
   expect(lines("clip/0000.png")).toEqual(["done"]);
 });
 
-test("two timeouts name the shot and limit and leave no partial still", async () => {
+posixTest("two timeouts name the shot and limit and leave no partial still", async () => {
   await expect(capture(shot, "out.png", undefined, 0, limit)).rejects.toThrow(new RegExp(`${shot.id}.*${limit}ms`));
   expectStopped(2);
   expect(existsSync("out.png")).toBeFalse();
 });
 
-test("ordinary errors fail immediately without retry", async () => {
+posixTest("ordinary errors fail immediately without retry", async () => {
   writeFileSync("fail", "");
   await expect(capture(shot, "out.png", undefined, 0, limit)).rejects.toThrow(/broken/);
   expect(lines("attempts")).toHaveLength(1);
