@@ -98,6 +98,7 @@ func show_status(color: Color, strength: float, fade := 0.0) -> void:
 	light_bake_mode = BAKE_DYNAMIC
 	_halo.visible = true
 	var start_pool := tone if (_house_fill and tone.a > 0.0 and _claim <= 0.0) else light_color
+	_update_energy()
 	_fade = create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_fade.tween_method(_blend.bind(start_pool, _glow.emission, _claim), 0.0, 1.0, fade)
 	_fade.tween_callback(_finish_fade)
@@ -146,7 +147,7 @@ func _update_energy() -> void:
 	_glow.emission_energy_multiplier = GLOW * power
 	if _house_fill and light_bake_mode == BAKE_DYNAMIC:
 		light_energy = cue_energy
-		visible = cue_energy > 0.0005
+		visible = cue_energy > 0.0005 or house_energy > 0.0005
 		_house_fill.light_color = _color
 		_house_fill.light_energy = house_energy
 		_house_fill.visible = house_energy > 0.0005
