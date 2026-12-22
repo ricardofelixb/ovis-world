@@ -102,6 +102,8 @@ func visit(point: Vector3, facing: Vector3) -> bool:
 func stop() -> void:
 	_route.clear()
 	_velocity = Vector3.ZERO
+	if standing and _sprint_progress > 0.0:
+		eye.fov = fov
 	_sprint_progress = 0.0
 	stop_look()
 
