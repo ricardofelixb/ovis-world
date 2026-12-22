@@ -88,6 +88,7 @@ func test_working_helpers_read_their_laptops_in_reduced_motion() -> void:
 		var eyes := head.get_node("Eyes") as Node3D
 		var mouth := head.get_node("Mouth") as Node3D
 		check(head.rotation.x > .4 and eyes.position.y < 0, "%s looks down at the laptop" % species)
+		check(head.position.z > Team.Miniature.SEAT.z + .05, "%s tips its head from the neck" % species)
 		check(eyes.scale.y > .45 and eyes.scale.y < .8, "%s attentive eyes" % species)
 		if species != &"penguin":
 			var smile := head.get_node_or_null("Smile") as Node3D
@@ -334,12 +335,16 @@ func test_helpers_and_cast_track_gaze_pause_to_listen_and_nod_on_send() -> void:
 	cast.call("set_attention", Vector3(1.2, 0.7, 2.0))
 	cast._process(0.4)
 	var work_pitch := cast_head.rotation.x
-	var before_cast_lean := cast_head.position.z
+	# Leave out the reading tilt, which eases back as the head comes up.
+	var lean := func() -> float:
+		return cast_head.position.z - Team.Miniature.Cast.neck_shift(cast_head.rotation.x, cast_head.rotation.y).z
+	var before_cast_lean: float = lean.call()
 	cast.call("set_listening", true)
 	cast._process(0.016)
-	var mid_cast_lean := cast_head.position.z
+	var mid_cast_lean: float = lean.call()
 	cast._process(0.4)
-	check(mid_cast_lean > before_cast_lean and mid_cast_lean < cast_head.position.z - 0.005,
+	var full_cast_lean: float = lean.call()
+	check(mid_cast_lean > before_cast_lean and mid_cast_lean < full_cast_lean - 0.005,
 		"cast forward lean eases instead of snapping in one frame")
 	check(cast_head.rotation.y > 0.25 and cast_head.rotation.x < work_pitch - 0.15 and cast_eyes.scale.y <= 0.86 and cast_head.rotation.z > 0.03,
 		"working cast lifts head with calm eyes and subtle tilt while listening")
