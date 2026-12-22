@@ -829,6 +829,15 @@ test("a long tool run keeps its note and the last three different steps", async 
   expect(frame.work!.steps).toEqual(["Reading ui/menu.ts", "Editing ui/menu.ts", "Running tests"]);
 });
 
+test("a turn split into many messages, or asked with only a picture, still shows itself", async () => {
+  const frame = await work([prompt, assistant(text("Starting the audit.")), ...Array(80).fill(assistant(tool("bun test")))]);
+  expect(frame).toMatchObject({ prompt: promptText, text: "Starting the audit.", work: { steps: ["Running tests"] } });
+  const picture = { role: "user", ts, parts: [{ kind: "image", media_type: "image/png", ref: "r" }] };
+  const asked = await work([...old, picture, assistant(tool("bun test"))]);
+  expect(asked.prompt).toBeUndefined();
+  expect(asked.work!.steps).toEqual(["Running tests"]);
+});
+
 test("a runtime notice keeps the typed request, and a secret request never falls back to an older one", async () => {
   const notice = { role: "user", ts: "2026-01-01T00:00:09Z", parts: [{ kind: "notice", text: "bg job exited 0" }] };
   expect(await work([prompt, assistant(text("Waiting.")), notice, assistant(tool("bun test"))]))

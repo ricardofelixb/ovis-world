@@ -155,7 +155,7 @@ function currentTurn(page: ConversationResponse, agent: AgentRecord, clock: numb
     }
   }
   // A background result can start a turn. The request is still what the person typed.
-  const typed = page.turns.findLast(turn => turn.role === "user" && turn.parts.some(part => part.kind === "text"));
+  const typed = page.turns.findLast(turn => turn.role === "user" && turn.parts.some(part => part.kind === "text" || part.kind === "image"));
   const since = Date.parse(page.turns[start]!.ts ?? "") + clock;
   return { text, prompt: promptProse(typed), work: { ...(since > 0 && { since }), steps } };
 }
@@ -817,8 +817,8 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
           awaitingHistory = !page.turns.length && (page.history_id === undefined || page.history_id.startsWith("unwritten:"));
           if (agent.attention === "working" || (page.activity !== "thinking" && page.activity !== "working")) answer = transcriptAnswer(page);
         } else {
-          const rest = latest(page, agent);
-          preview = rest && { ...rest, work: undefined, ...currentTurn(page, agent, clock) };
+          const rest = latest(page, agent), turn = currentTurn(page, agent, clock);
+          preview = turn ? { command: rest?.command ?? "", final: false, ...turn } : rest && { ...rest, work: undefined };
           flushing = !preview?.final && needsFlush(page);
         }
       } else if (agentKind === "codex" && page.source === "scrollback" && page.history_id === undefined && !page.turns.length &&
