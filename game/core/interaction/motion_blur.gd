@@ -6,8 +6,6 @@ const MAX_BLUR_ANGLE := 0.06
 const CUT_ANGLE := 0.75
 const MIN_BLUR_ANGLE := 0.0012
 const VELOCITY_SMOOTH := 26.0
-const MIN_DELTA := 1.0 / 240.0
-const MAX_DELTA := 1.0 / 20.0
 
 var active_angle := 0.0
 var _eye: Camera3D
@@ -63,20 +61,20 @@ func advance(delta: float, strength: int, allow: bool) -> void:
 	var q := delta_basis.get_rotation_quaternion().normalized()
 	if q.w < 0.0:
 		q = -q
-	var angle := q.get_angle()
+	# The vector part retains tiny turns even when w rounds to 1.
+	var axis_sin := Vector3(q.x, q.y, q.z)
+	var sin_half := axis_sin.length()
+	var angle := 2.0 * atan2(sin_half, q.w)
 	if angle > CUT_ANGLE:
 		_angular_velocity = Vector3.ZERO
 		active_angle = 0.0
 		_rect.visible = false
 		return
-	var dt := clampf(delta, MIN_DELTA, MAX_DELTA)
 	var sample := Vector3.ZERO
 	if angle >= 0.00001:
-		var axis := q.get_axis()
-		if axis.is_finite() and axis.length_squared() >= 0.5:
-			sample = axis.normalized() * (angle / dt)
+		sample = axis_sin * (angle / (sin_half * delta))
 	# Lightly smooth angular velocity so uneven mouse polling frames don't flicker blur.
-	_angular_velocity = _angular_velocity.lerp(sample, 1.0 - exp(-VELOCITY_SMOOTH * dt))
+	_angular_velocity = _angular_velocity.lerp(sample, 1.0 - exp(-VELOCITY_SMOOTH * delta))
 	var speed := _angular_velocity.length()
 	var shutter := MAX_SHUTTER_SECONDS * (float(strength) / 100.0)
 	var blur_angle := minf(speed * shutter, MAX_BLUR_ANGLE)
