@@ -37,7 +37,8 @@ test.each([
   ["sed -n '1,80p' game/core/menu.gd", "Reading core/menu.gd"],
   ["python3 - <<'PY'\nbun test\nPY", "Running a script"],
   ["curl -H 'Authorization: private' https://private", "Making a web request"],
-  ["private --token private", "Running a command"],
+  ["set -e; /opt/bin/orchestrate --token private", "Running orchestrate"],
+  ["cd /private && echo private", "Running a command"],
 ])("commands become plain words without arguments: %s", (command, step) => {
   expect(describeStep("Bash", JSON.stringify({ command }))).toBe(step);
   expect(describeStep("bash", command)).toBe(step);
@@ -49,5 +50,7 @@ test("commands use the agent's own description, argv arrays and Codex scripts", 
   expect(describeStep("exec", "text(await tools.exec_command({cmd:`git diff ${load('wt')}`}))")).toBe("Reviewing changes");
   expect(describeStep("exec", "await eval(load('cmd'))(`rg private`)")).toBe("Searching the code");
   expect(describeStep("exec", 'text(await tools.exec_command({cmd:"bun test"}))')).toBe("Running tests");
+  expect(describeStep("exec", "text(await tools.web__run({q:private}))")).toBe("Searching the web");
+  expect(describeStep("exec", "await eval(load('poll'))(1140)")).toBeUndefined();
   expect(describeStep("exec", 'text(await tools.write_stdin({session_id:1,chars:""}))')).toBeUndefined();
 });

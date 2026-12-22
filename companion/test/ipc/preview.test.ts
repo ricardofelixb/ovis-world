@@ -117,7 +117,8 @@ test.each([
   [[], "Old", ""],
 ] as const)("a new turn replaces only the fields it supplies %#", async (tail, reply, command) => {
   const f = await fixture(() => ({ source: "codex-transcript", turns: [prompt,
-    { ...assistant(text("Old"), tool("git log")), ts: "2025-12-31T23:00:00Z" }, ...tail] }));
+    { ...assistant(text("Old"), tool("git log")), ts: "2025-12-31T23:00:00Z" }, ...tail] }),
+    tail.length ? "idle" : "working");
   try {
     await f.ask("a");
     expect(f.frames).toMatchObject([{ text: reply, command }]);
@@ -660,7 +661,7 @@ test("remote 2-second preview reads succeed and coalesce concurrent session-list
     await Promise.all(["a", "b", "c", "d"].map(id => request({ id, agent_key: `conv:local:${id}` })));
     expect(frames).toHaveLength(4);
     for (const id of ["a", "b", "c", "d"]) {
-      expect(frames).toContainEqual({ type: "desk.preview", id, agent_key: `conv:local:${id}`, prompt: promptText, text: `Remote ${id}`, command: "" });
+      expect(frames).toContainEqual({ type: "desk.preview", id, agent_key: `conv:local:${id}`, prompt: promptText, text: `Remote ${id}`, command: "", work: { since: Date.parse(ts), steps: [] } });
     }
     // 4 concurrent before-checks coalesce to 1; each post-read check hits the host after its conversation read.
     expect(passiveCalls).toBeGreaterThanOrEqual(2);
@@ -754,7 +755,7 @@ test("post-read checks never reuse a snapshot started before their read finishes
     cancelPassiveGate.resolve();
     await Promise.all([wA, wB, urgentA]);
     expect(bSettled).toBeTrue();
-    expect(frames).toContainEqual({ type: "desk.preview", id: "b-2", agent_key: "conv:local:b", prompt: promptText, text: "Cancel test b", command: "" });
+    expect(frames).toContainEqual({ type: "desk.preview", id: "b-2", agent_key: "conv:local:b", prompt: promptText, text: "Cancel test b", command: "", work: { since: Date.parse(ts), steps: [] } });
   } finally {
     holdPassive2.resolve();
     holdConvB.resolve();

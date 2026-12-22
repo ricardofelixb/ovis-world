@@ -4,6 +4,7 @@ import { conversationUrl, createNativeClient, createOvisClient, readConversation
 import type { Send } from "../ipc/server";
 import { sanitizeText, statusTime, type AgentRecord, type WorldModel } from "../model";
 import { cutText, sameAgentSession, type ConversationResponse, type ConversationTurn, type SessionSnapshot } from "./protocol";
+import { describeCommand, describeStep } from "./steps";
 
 export interface PreviewRequest { id: string; agent_key: string }
 
@@ -17,6 +18,8 @@ export function previewStamp(snapshot: SessionSnapshot, pane: SessionSnapshot["p
 
 const MAX_PREVIEW_CHARS = 520;
 const MAX_PROMPT_CHARS = 200;
+const MAX_STEP_CHARS = 80;
+const MAX_STEPS = 3;
 const indentedCode = /^(?: {4}| {0,3}\t)/u;
 const blockMark = /^\s*(?:#{1,6} |[-*+] |\d+[.)] |> )/u;
 const inlineLink = /!?\[([^\]\n]{0,200})\]\(([^()\s]{1,2000})(?:\s+"[^"\n]{0,200}")?\)/gu;
@@ -124,6 +127,37 @@ function needsFlush(page: ConversationResponse) {
   if (last.role !== "assistant") return false;
   const tail = last.parts.findLast(part => part.kind !== "thinking" && part.kind !== "skill");
   return !tail || tail.kind === "tool" || (tail.kind === "text" && tail.phase === "commentary");
+}
+
+const midTurn = (agent: AgentRecord) => agent.attention === "working" || agent.attention === "blocked";
+
+// The turn a lead is in: its request, latest note and last few different steps,
+// never the exchange before it. `clock` maps the host's time to this PC's.
+function currentTurn(page: ConversationResponse, agent: AgentRecord, clock: number) {
+  if (!midTurn(agent)) return;
+  const start = page.turns.findLastIndex(startsExchange);
+  if (start < 0) return;
+  const last = page.turns.slice(start + 1).findLast(turn => turn.role === "assistant");
+  // A finished exchange older than this status means the new request isn't written yet.
+  if (agent.changedAt && !needsFlush(page) && Date.parse(last?.end_ts ?? last?.ts ?? "") < agent.changedAt) return;
+  const steps: string[] = [];
+  let text = "";
+  for (let i = page.turns.length - 1; i > start && !(text && steps.length === MAX_STEPS); i--) {
+    const turn = page.turns[i]!;
+    if (turn.role !== "assistant") continue;
+    for (const part of turn.parts.toReversed()) {
+      if (part.kind === "text" && !text && !part.failed && (!part.phase || ["commentary", "final_answer"].includes(part.phase))) {
+        text = prose(part.text);
+      } else if (part.kind === "tool" && steps.length < MAX_STEPS) {
+        const step = prose(describeStep(part.name, part.input), MAX_STEP_CHARS);
+        if (step && step !== steps[0]) steps.unshift(step);
+      }
+    }
+  }
+  // A background result can start a turn. The request is still what the person typed.
+  const typed = page.turns.findLast(turn => turn.role === "user" && turn.parts.some(part => part.kind === "text"));
+  const since = Date.parse(page.turns[start]!.ts ?? "") + clock;
+  return { text, prompt: promptProse(typed), work: { ...(since > 0 && { since }), steps } };
 }
 
 function latest(page: ConversationResponse, agent: AgentRecord) {
@@ -366,7 +400,10 @@ function visibleCodex(value: string, working: boolean) {
     final = !!answer;
     text = answer || text;
   }
-  if (working === progress) return { text, command, final, prompt: prose(promptLines.join("\n"), MAX_PROMPT_CHARS) };
+  if (working !== progress) return;
+  const step = /^\d/.test(command) ? command : command && describeCommand(command);
+  return { text, command, final, prompt: prose(promptLines.join("\n"), MAX_PROMPT_CHARS),
+    ...(working && { work: { steps: step ? [step] : [] } }) };
 }
 
 // "" for a line that isn't a tool group, undefined for a malformed one.
@@ -408,6 +445,7 @@ interface CachedConversation {
   etag: string;
   page: ConversationResponse;
   serverTime?: string;
+  clock: number;
 }
 
 export interface DeskPreviewHandle {
@@ -608,7 +646,7 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
       send({ type: "desk.preview", id, agent_key, ...(conversation && { conversation }),
         ...(agent.attention === "done" && preview?.final && { final: true }),
         ...(preview?.prompt && { prompt: preview.prompt }),
-        text: preview?.text ?? "", command: preview?.command ?? "" });
+        text: preview?.text ?? "", command: preview?.command ?? "", ...(preview?.work && { work: preview.work }) });
     } finally {
       if (pending.get(agent_key) === controller) {
         pending.delete(agent_key);
@@ -753,6 +791,7 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
       const pending = speech && confirmingVisible && !target && canReadVisible ? readVisible().catch(() => undefined) : undefined;
       const { page, etag, notModified, pendingRead } = await history;
       const receivedAt = performance.now();
+      const clock = notModified ? validCache?.clock ?? 0 : Date.now() - Date.parse(page?.server_time ?? "") || 0;
       if (pendingRead) {
         if (speech || agent.attention !== "done") return;
         const after = await occupant(nextSnapshotSeq?.() ?? 0);
@@ -778,7 +817,8 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
           awaitingHistory = !page.turns.length && (page.history_id === undefined || page.history_id.startsWith("unwritten:"));
           if (agent.attention === "working" || (page.activity !== "thinking" && page.activity !== "working")) answer = transcriptAnswer(page);
         } else {
-          preview = latest(page, agent);
+          const rest = latest(page, agent);
+          preview = rest && { ...rest, work: undefined, ...currentTurn(page, agent, clock) };
           flushing = !preview?.final && needsFlush(page);
         }
       } else if (agentKind === "codex" && page.source === "scrollback" && page.history_id === undefined && !page.turns.length &&
@@ -836,7 +876,7 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
         }
       } else if (!current()) return;
       if (!speech && etag && agent.previewStamp && !visible && page.source !== "scrollback" && !page.unavailable) {
-        remember?.(agent_key, { stamp: agent.previewStamp, etag, page, serverTime: page.server_time });
+        remember?.(agent_key, { stamp: agent.previewStamp, etag, page, serverTime: page.server_time, clock });
       }
       return { conversation, transcript, preview, answer, visible, awaitingHistory, flushing, unverified, receivedAt, serverTime: page.server_time };
     } catch { /* Never refresh the desk on a failed read. */ }
