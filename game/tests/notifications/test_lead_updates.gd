@@ -49,3 +49,34 @@ func test_recovery_is_silent() -> void:
 	_patch([_put("b", {"needsYou":true})])
 	check(alerts == ["Needs you"], "first live edge after snapshot")
 	session.free()
+
+
+func test_hidden_machine_updates_are_muted_without_late_replay_on_unhide() -> void:
+	const Comfort = preload("res://core/settings/comfort.gd")
+	var path := "user://updates-hidden-%d.cfg" % Time.get_ticks_usec()
+	session.comfort = Comfort.new(path)
+	var seen_previous: Array[Dictionary] = []
+	updates.updated.connect(func(prev: Dictionary, _batch: Dictionary) -> void:
+		if not prev.is_empty():
+			seen_previous.append(prev.duplicate()))
+	_start()
+	_patch([_put("a", {"machineId":"m1", "attention":"working"}), _put("b", {"machineId":"m2", "attention":"working"})])
+	alerts.clear()
+	seen_previous.clear()
+	session.comfort.set_machine_hidden("m2", true)
+	_patch([_put("b", {"needsYou":true})])
+	_patch([_put("b", {"needsYou":false, "attention":"done", "finish":{"epoch":"hidden", "id":1}})])
+	check(alerts.is_empty() and seen_previous.is_empty(), "hidden machine produces no alerts or board updates")
+	_patch([_put("a", {"needsYou":true})])
+	check(alerts == ["Needs you"], "visible machine still alerts")
+	alerts.clear()
+	session.comfort.set_machine_hidden("m2", false)
+	check(alerts.is_empty(), "unhiding does not replay muted alerts")
+	_patch([_put("b", {"attention":"working"})])
+	_patch([_put("b", {"attention":"done", "finish":{"epoch":"hidden", "id":1}})])
+	check(alerts.is_empty(), "finish receipt seen while hidden stays suppressed")
+	_patch([_put("b", {"attention":"done", "finish":{"epoch":"hidden", "id":2}})])
+	check(alerts == ["Finished"], "new finish after unhide alerts normally")
+	session.free()
+	if FileAccess.file_exists(path):
+		DirAccess.remove_absolute(path)

@@ -118,7 +118,7 @@ func _target() -> Array:
 	var machine: Dictionary = _session.mirror.machines.get(row.get("machineId"), {})
 	var target: Dictionary = row.target if row.get("target") is Dictionary else {}
 	# A verified foreground agent can run a TUI without an SDK submit target.
-	if row.get("freshness") != "live" \
+	if row.get("freshness") != "live" or _session.is_agent_hidden(row) \
 		or not machine.get("drive", false) or not row.get("terminalId") or not row.get("agentKind"):
 		return []
 	return [row.machineId, row.paneId, row.terminalId, row.agentKind, target.get("binding")]

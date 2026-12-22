@@ -169,6 +169,8 @@ func mount(session: SessionState, room: Node3D, path := "user://seating.json") -
 
 
 func _can_drive(machine_id: String) -> bool:
+	if _session.is_machine_hidden(machine_id):
+		return false
 	var machine: Dictionary = _session.mirror.machines.get(machine_id, {})
 	return not machine_id.strip_edges().is_empty() and machine.get("id", machine_id) == machine_id \
 		and machine.get("state") == "connected" and machine.get("freshness") == "live" \
@@ -283,7 +285,9 @@ func identity(key: String) -> Array:
 	var result := [seating.location(key)]
 	var lead := seating.lead_for(key)
 	while true:
-		var row: Dictionary = _session.mirror.agents[key]
+		var row: Dictionary = _session.mirror.agents.get(key, {})
+		if row.is_empty() or _session.is_agent_hidden(row):
+			return []
 		result.append(_agent_identity(key, row))
 		if key == lead:
 			break
@@ -310,7 +314,7 @@ func share_seen(key: String) -> void:
 		or _session.link.state != SessionState.Link.State.READY or _session.mirror.needs_snapshot:
 		return
 	var agent: Dictionary = _session.mirror.agents.get(key, {})
-	if agent.is_empty() or Board._helper(agent) or agent.get("freshness", "live") != "live":
+	if agent.is_empty() or _session.is_agent_hidden(agent) or Board._helper(agent) or agent.get("freshness", "live") != "live":
 		return
 	if agent.get("attention") == "done" and agent.get("finish") and not agent.get("finishSeen", false):
 		_session.link.send({"v":1, "type":"seen.share", "agent_key":key, "finish":agent.finish})
@@ -331,12 +335,13 @@ func _focus_changed(key: String) -> void:
 func _refresh() -> void:
 	if not is_inside_tree():
 		return
-	var agents := _session.mirror.agents
+	var agents := _session.visible_agents()
+	var machines := _session.visible_machines()
 	var prior_owner := seating.floor_machine(current_floor)
 	var prior_ordinal := seating.floor_ordinal(current_floor)
 	var hire_ordinal := seating.floor_ordinal(_hire.place.x) if _hire and seating.floor_machine(_hire.place.x) == _hire.machine else 0
 	var place_requested := _hire.place if _hire else Vector2i.ZERO
-	seating.reconcile(agents, _hire_key(agents) if _hire else "", place_requested, _session.mirror.machines)
+	seating.reconcile(agents, _hire_key(agents) if _hire else "", place_requested, machines)
 	if _hire:
 		var hire_floor := seating.machine_floor(_hire.machine, hire_ordinal)
 		if hire_floor:
@@ -384,18 +389,18 @@ func _refresh() -> void:
 
 func _update_board() -> void:
 	var now := roundi(Time.get_unix_time_from_system() * 1000)
-	board.update(_session.mirror.agents, _session.mirror.machines, seating, stale, now)
+	board.update(_session.visible_agents(), _session.visible_machines(), seating, stale, now)
 	_next_age = Time.get_ticks_msec() + 5000
 
 
 # Validate once per owner so an identity from one floor can't label another.
 func _machine_names() -> Dictionary[String, String]:
 	var names: Dictionary[String, String] = {}
-	var machines := _session.mirror.machines
+	var machines := _session.visible_machines()
 	for owner: String in machines:
 		var source: Dictionary = machines[owner]
 		names[owner] = Board.display_name(source.get("name"), {"machineId":owner})
-	for agent: Dictionary in _session.mirror.agents.values():
+	for agent: Dictionary in _session.visible_agents().values():
 		var owner: Variant = agent.get("machineId")
 		if owner is String and names.has(owner):
 			names[owner] = Board.display_name(names[owner], agent)
@@ -423,6 +428,7 @@ func _labels() -> void:
 	floors.clear()
 	var names := _machine_names()
 	var by_owner: Dictionary[String, Array] = {}
+	var visible := _session.visible_agents()
 	for number in range(1, seating.floor_count + 1):
 		var owner := seating.floor_machine(number)
 		var machine: String = names.get(owner, "")
@@ -433,8 +439,8 @@ func _labels() -> void:
 		entry.machine_id = owner
 		for n in range(1, Seating.DESKS + 1):
 			var key := seating.occupant(number, n)
-			var lead: Dictionary = _session.mirror.agents.get(key, {})
-			if lead and Board.Team.new(lead, seating.helpers(key), _session.mirror.agents).priority == Board.Team.Priority.INPUT:
+			var lead: Dictionary = visible.get(key, {})
+			if lead and Board.Team.new(lead, seating.helpers(key), visible).priority == Board.Team.Priority.INPUT:
 				entry.waiting += 1
 		floors.append(entry)
 		var group: Array = by_owner.get_or_add(owner, [])
@@ -457,7 +463,7 @@ func _paint_labels(entry: Floor) -> void:
 
 
 func _render() -> void:
-	var agents := _session.mirror.agents
+	var agents := _session.visible_agents()
 	var selected := _session.focused_agent_key
 	var now := roundi(Time.get_unix_time_from_system() * 1000.0)
 	if not _live_spill_key.is_empty() and selected != _live_spill_key:
@@ -486,7 +492,7 @@ func _render() -> void:
 # Copy scalar fields: the mirror can edit rows in place.
 func _check_preview(key: String, lead: Dictionary, seated: bool) -> void:
 	var abilities: Dictionary = lead.capabilities if lead.get("capabilities") is Dictionary else {}
-	var machine: Dictionary = _session.mirror.machines.get(lead.get("machineId", ""), {})
+	var machine: Dictionary = _session.visible_machines().get(lead.get("machineId", ""), {})
 	if not seated or not _live_link() or machine.get("state") != "connected" or machine.get("freshness") != "live" \
 			or lead.get("freshness") != "live" or not lead.get("previewStamp") or lead.get("refusal") \
 			or Board._helper(lead) or abilities.get("reply_final") != true:

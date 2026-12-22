@@ -231,7 +231,7 @@ func _open_floors() -> void:
 
 func _open_agents() -> void:
 	_pause_for_menu()
-	palette.open(_session.mirror.agents, _binder.seating, _binder.floors, _binder.stale, _session.reduced_motion)
+	palette.open(_session.visible_agents(), _binder.seating, _binder.floors, _binder.stale, _session.reduced_motion)
 
 
 func _open_overview() -> void:
@@ -340,7 +340,7 @@ func _refresh() -> void:
 	if picker.visible:
 		picker.update_floors(_binder.current_floor, _binder.floors)
 	if palette.visible:
-		palette.update(_session.mirror.agents, _binder.seating, _binder.floors, _binder.stale)
+		palette.update(_session.visible_agents(), _binder.seating, _binder.floors, _binder.stale)
 	var next: Dictionary[String, Target] = {}
 	pointer.targets.clear()
 	if not _binder.stale:
@@ -593,6 +593,8 @@ func _jump_agent_stamp(key: String) -> Array:
 	if _binder.stale or place.x < 1 or not _session.mirror.agents.has(key):
 		return []
 	var row: Dictionary = _session.mirror.agents[key]
+	if _session.is_agent_hidden(row):
+		return []
 	var target: Dictionary = row.target if row.get("target") is Dictionary else {}
 	return [place, row.get("machineId"), row.get("workspaceId"), row.get("paneId"),
 		row.get("terminalId"), row.get("agentKind"), target.get("binding"), row.get("parentKey"), row.get("helper", false)]
