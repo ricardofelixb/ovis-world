@@ -29,6 +29,9 @@ func _initialize() -> void:
 	view.size = Vector2i(dimensions[0].to_int(), dimensions[1].to_int())
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(view)
+	# Start on the preset, as a saved setting does. Switching later drops the
+	# pipelines the lift warmed up, and adds hitches a player never sees.
+	session.graphics.select(args[0])
 	var app := preload("res://main.tscn").instantiate()
 	view.add_child(app)
 	var loader := app.get_node("WorldLoader") as Loader
@@ -42,8 +45,8 @@ func _initialize() -> void:
 	while session.link.host_state != "connected" or session.mirror.agents.size() != 3:
 		await process_frame
 	print("CHILD ", session._launcher.pid)
-	session.graphics.select(args[0])
-	session.graphics.apply(view, view.find_world_3d().environment)
+	var lod_threshold: float = session.graphics.ROWS[args[0]].lod_threshold
+	assert(is_equal_approx(view.mesh_lod_threshold, lod_threshold), "Preset not applied")
 	var sky := room.get_node("Atmosphere") as Shots.Atmosphere
 	var out := args[3]
 	# The synthetic Survey stream goes to p1, not the first alphabetical seat.

@@ -1,21 +1,22 @@
 ---
 name: optimize-fps
 description: >-
-  Run a manual Meridian FPS optimization pass: measure 2,000-frame High and
-  Ultra 1440p baselines across all seven paths, optimize 0.1% lows, 1% lows, and
-  median frame time without losing visual fidelity, verify before and after
-  with screenshot diffs, and open a PR.
+  Run a manual Meridian FPS optimization pass on Ultra at 1440p, with High as a
+  check: measure 2,000-frame baselines across all seven paths, optimize 0.1%
+  lows, 1% lows, and median frame time without losing visual fidelity, verify
+  before and after with screenshot diffs, and open a PR.
 disable-model-invocation: true
 ---
 
 # Optimize FPS
 
-Optimize Meridian's **0.1% low FPS**, **1% low FPS**, and **median FPS** on **High** and **Ultra** at **2560x1440** without sacrificing visual fidelity. Track p99.9 ms and p99 ms separately. Each low FPS value uses the mean frame time of the slowest frames, not the percentile cutoff.
+Optimize Meridian's **0.1% low FPS**, **1% low FPS**, and **median FPS** on **Ultra** at **2560x1440** without sacrificing visual fidelity. Ultra is the target. High is a check: its short frames expose CPU hitches that Ultra hides behind the GPU, and it shows whether an Ultra change slows High. Track p99.9 ms and p99 ms separately. Each low FPS value uses the mean frame time of the slowest frames, not the percentile cutoff.
 
 ## Rules
 
 - **No quality cheats.** Never lower preset parameters in `game/core/settings/presets.gd`, drop Ultra supersampling, disable lighting/fog/reflection/shadow features, or relax `review/perf/budgets.yaml` just to raise FPS.
 - **Fair measurements.** Run on an idle PC: no game, no other agents, no GPU job. Check `nvidia-smi` and `uptime` first. If it isn't idle, wait or note the load clearly, and keep it the same before and after.
+- **Ultra first.** Pick work that improves Ultra. Fix a problem seen only on High if it is a real hitch in play, such as main-thread work or a shader compile, or if your change caused it.
 - **One or two stutters per pass.** Fix the worst ones and ship them. Stop optimizing when every 0.1% low is above 120 FPS and two idle passes in a row show no slow path that repeats. Report that instead of opening a PR.
 - **Work on a branch.** Branch from `main` in a dedicated worktree or feature branch. Never commit directly to `main`.
 - **Keep it portable.** Do not add OS-specific calls outside `game/platform/` or `companion/src/platform/`.
@@ -23,7 +24,9 @@ Optimize Meridian's **0.1% low FPS**, **1% low FPS**, and **median FPS** on **Hi
 
 ## 1. Measure baseline and save reference visuals
 
-Run each preset three times across all seven paths, about 6 minutes on the idle reference desktop. Keep 2,000 frames per path. The 0.1% low is only the slowest two frames, so the median of three runs keeps one random hiccup from looking like a stutter.
+Run Ultra three times and High once across all seven paths, about 5 minutes on the idle reference desktop. Keep 2,000 frames per path. The 0.1% low is only the slowest two frames, so the median of three runs keeps one random hiccup from looking like a stutter. High's single run has no such protection: repeat a bad High path with `--runs 3` before believing it.
+
+Each run starts the game on the preset it measures, like a player with that preset saved.
 
 `pan` stands still and turns the player's camera with the look keys, through the real controls, gaze and motion blur. `orbit` moves a bare camera around a desk and skips all of those.
 
@@ -31,10 +34,10 @@ On Linux, benchmarks and review screenshots use a private headless `sway` displa
 
 ```sh
 python3 .agents/skills/optimize-fps/scripts/measure.py run \
-  --presets high,ultra \
+  --presets ultra,high \
   --res 2560x1440 \
   --frames 2000 \
-  --runs 3 \
+  --runs 3,1 \
   --out review/perf/out/baseline.json
 ```
 
@@ -46,11 +49,11 @@ Capture reference visuals before editing. `tools/review/shots.ts` uses the same 
   mkdir -p review/out
   stage=$(mktemp -d review/out/baseline-stage-XXXXXX)
   trap 'rm -rf "$stage"' EXIT
-  for preset in high ultra; do
+  for preset in ultra high; do
     bun tools/review/shots.ts night --preset "$preset"
     cp -r review/out/night "$stage/baseline-${preset}-night"
   done
-  for preset in high ultra; do
+  for preset in ultra high; do
     rm -rf "review/out/baseline-${preset}-night"
     mv "$stage/baseline-${preset}-night" "review/out/baseline-${preset}-night"
   done
@@ -60,7 +63,7 @@ Capture reference visuals before editing. `tools/review/shots.ts` uses the same 
 Also capture `rain` or `dusk` (`bun tools/review/shots.ts rain --preset ultra`, etc.) if you plan to touch atmosphere, weather, or lighting.
 
 Inspect the baseline table:
-- Find the worst paths for **0.1% low FPS** and **1% low FPS** on both High and Ultra. Pick one or two.
+- Find the worst paths for **0.1% low FPS** and **1% low FPS** on Ultra. Pick one or two. Then look at High for hitches that Ultra hides.
 - If `pan` is slow, run `--paths pan,pan-mouse,pan-no-blur` once to tell keys, mouse and motion blur apart. `all` leaves the last two out.
 - Compare the viewport CPU / GPU timings on the slowest 1% frames against end-to-end `p99.9 ms` / `p99 ms`, and inspect the worst frames in `frames.csv` (listed under `summaries` in `review/perf/out/baseline.json`). If end-to-end frame time is much higher than viewport CPU + GPU, investigate stalls outside the SubViewport render pass (main-thread script work, scene/resource hitches, terminal redraws, or compositor/driver contention).
 
@@ -69,14 +72,14 @@ Inspect the baseline table:
 Inspect the relevant code in `game/worlds/meridian/` and `game/core/` before changing anything. Target real root causes of tail spikes and frame cost:
 
 - **CPU / 0.1% low spikes:** per-frame allocations, repeated `find_child` or tree walks, redundant node/material/environment updates when state did not change, shader compilation hitches, unnecessary physics/signal work, or terminal redraw churn.
-- **GPU / Ultra and High cost:** redundant shadow casters or overly wide shadow distances, expensive shader branches/samples that can be simplified with identical output, unnecessary transparent overdraw, unbatched static meshes (`MultiMeshInstance3D` or merged surfaces), or reflection/subviewport updates running when nothing moved.
+- **GPU / mostly Ultra:** usually Ultra's limit, so start here when its viewport GPU time is close to the frame time. Look for redundant shadow casters or overly wide shadow distances, expensive shader branches/samples that can be simplified with identical output, unnecessary transparent overdraw, unbatched static meshes (`MultiMeshInstance3D` or merged surfaces), or reflection/subviewport updates running when nothing moved.
 
 Between edits, measure only the path and preset you're fixing, which takes under 30 seconds on an idle PC:
 
 ```sh
 quick() {
   python3 .agents/skills/optimize-fps/scripts/measure.py run \
-    --presets high --paths pan --out "review/perf/out/quick-$1.json"
+    --presets ultra --paths pan --out "review/perf/out/quick-$1.json"
 }
 quick before
 # edit
@@ -95,10 +98,10 @@ Re-run the exact same benchmark suite after your edits:
 
 ```sh
 python3 .agents/skills/optimize-fps/scripts/measure.py run \
-  --presets high,ultra \
+  --presets ultra,high \
   --res 2560x1440 \
   --frames 2000 \
-  --runs 3 \
+  --runs 3,1 \
   --out review/perf/out/after.json
 
 python3 .agents/skills/optimize-fps/scripts/measure.py compare \
@@ -108,12 +111,13 @@ python3 .agents/skills/optimize-fps/scripts/measure.py compare \
 
 Confirm:
 - 0.1% lows, 1% lows, and median improved on the target paths without regressing other paths or presets.
+- A regression is real only if it repeats. For each one listed, measure that preset and path alone, old and new code in turn, six runs each, and compare the medians. Say in the PR what you found.
 - Visual fidelity held by re-rendering the reference suites and comparing RMSE against your saved baselines:
 
 ```sh
 (
   set -euo pipefail
-  for preset in high ultra; do
+  for preset in ultra high; do
     bun tools/review/shots.ts night --preset "$preset"
     for f in "review/out/baseline-${preset}-night"/*.png; do
       name=$(basename "$f")
@@ -143,6 +147,6 @@ Commit cleanly with Conventional Commits (`perf(<scope>): ...`) explaining why e
 
 Push the branch and open a PR that includes:
 - Summary of the bottlenecks found and what each optimization changed.
-- The full markdown table from `measure.py compare` for High and Ultra at 1440p, plus the run count, hardware and drivers from `after.json`.
+- The full markdown table from `measure.py compare` for Ultra and High at 1440p, plus the run counts, hardware and drivers from `after.json`.
 - Visual fidelity verification (before/after RMSE or screenshots).
 - Exact checks run and their results.
