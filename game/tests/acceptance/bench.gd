@@ -45,7 +45,8 @@ func _initialize() -> void:
 	while session.link.host_state != "connected" or session.mirror.agents.size() != 3:
 		await process_frame
 	print("CHILD ", session._launcher.pid)
-	assert(is_equal_approx(view.mesh_lod_threshold, session.graphics.ROWS[args[0]].lod_threshold), "Preset not applied")
+	var lod_threshold: float = session.graphics.ROWS[args[0]].lod_threshold
+	assert(is_equal_approx(view.mesh_lod_threshold, lod_threshold), "Preset not applied")
 	var sky := room.get_node("Atmosphere") as Shots.Atmosphere
 	var out := args[3]
 	# The synthetic Survey stream goes to p1, not the first alphabetical seat.
