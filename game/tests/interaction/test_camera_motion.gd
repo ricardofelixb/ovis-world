@@ -1,4 +1,4 @@
-extends "res://tests/case.gd"
+extends "res://tests/interaction/desktop_case.gd"
 
 const Walk = preload("res://core/interaction/walk.gd")
 const MotionBlur = preload("res://core/interaction/motion_blur.gd")
@@ -142,6 +142,37 @@ func test_walking_with_wasd_does_not_reset_arrow_turn_acceleration() -> void:
 	walk.step(dt, Vector2(0.0, -1.0))
 	check(before_release - eye.rotation.y > 0.0, "arrow release still coasts smoothly while walking")
 	host.free()
+
+
+func _mount_roaming() -> Loader:
+	var loader := Loader.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(loader)
+	loader.switch_to(&"meridian")
+	var card := Card.new()
+	card.hide()
+	loader.add_child(card)
+	controls = Desktop.new()
+	loader.world.add_child(controls)
+	controls.setup(loader.world, loader.user, card, loader.binder)
+	controls.advance(2.25)
+	controls.advance(1.5)
+	return loader
+
+
+func test_shift_eases_speed_in_both_directions_over_a_quarter_second() -> void:
+	var loader := _mount_roaming()
+	var map := _navigation_map()
+	var walk := controls.walk
+	walk.step(0.25, Vector2.UP)
+	check(is_equal_approx(walk.velocity.length(), Walk.SPEED), "starts at walking speed")
+	for sprint: bool in [true, false]:
+		for fraction: float in [0.15625, 0.5, 0.84375, 1.0]:
+			walk.step(0.0625, Vector2.UP, sprint)
+			var speed := lerpf(Walk.SPEED, Walk.SPRINT_SPEED, fraction if sprint else 1.0 - fraction)
+			check(is_equal_approx(walk.velocity.length(), speed), "sprint follows the S-curve at %s" % speed)
+	controls.free()
+	loader.free()
+	NavigationServer3D.free_rid(map)
 
 
 func test_motion_blur_tracks_camera_rotation_and_hides_when_idle_or_disabled() -> void:
