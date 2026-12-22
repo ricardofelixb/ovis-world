@@ -29,7 +29,15 @@ status=0
 [[ $status == 3 ]]
 grep -Fq '4.8.stable' "$sandbox/log"
 
+export XDG_DATA_HOME="$sandbox/data" XDG_CONFIG_HOME="$sandbox/config"
 status=0
 tools/godot-test.sh game/test_fixtures/failure > "$sandbox/log" 2>&1 || status=$?
 [[ $status == 1 ]]
 grep -q 'Deliberate self-test failure' "$sandbox/log"
+
+save="$XDG_DATA_HOME/godot/app_userdata/Ovis World"
+mkdir -p "$save"
+printf '[comfort]\ncaptions=false\n' > "$sandbox/settings.cfg"
+cp "$sandbox/settings.cfg" "$save/"
+tools/godot-test.sh game/tests/interaction > "$sandbox/log" 2>&1 || { cat "$sandbox/log"; exit 1; }
+cmp "$sandbox/settings.cfg" "$save/settings.cfg"
