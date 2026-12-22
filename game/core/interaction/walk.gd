@@ -206,9 +206,9 @@ func sit(camera: Camera3D, key: String) -> void:
 
 
 func leave() -> void:
-	stop_look()
 	if not seated:
 		return
+	stop_look()
 	seated = false
 	_frame_to(Transform3D(Basis.from_euler(_standing_angles), STAND), fov)
 	session.depart()
