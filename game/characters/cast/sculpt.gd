@@ -133,9 +133,6 @@ func _body() -> void:
 	if bird:
 		_p(CREAM, 0,160,48, 151,145,122, 0,FELT)
 		_p(shade, 0,75,-135, 70,45,66, 0,FELT,0,16)
-	elif species in [&"bot", &"arch"]:
-		_p(shade, 0,311,0, 152,36,124, 32,cloth)
-		_p(coat, 0,312,1, 155,11,126, 11)
 	_feet(bird, soft, cloth)
 	_badge(bird)
 	_join("Body")
