@@ -83,6 +83,33 @@ func test_direct_look_and_stop_clear_arrow_momentum_and_clamp_pitch() -> void:
 	host.free()
 
 
+func test_walking_with_wasd_does_not_reset_arrow_turn_acceleration() -> void:
+	var rig := _make_walk()
+	var host: Node3D = rig[0]
+	var walk: Walk = rig[1]
+	var eye: Camera3D = rig[2]
+	(Engine.get_main_loop() as SceneTree).root.add_child(host)
+	var dt := 1.0 / 60.0
+	var raw_step := Walk.LOOK_SPEED * dt
+
+	var prev := eye.rotation.y
+	for _i in 20:
+		# Desktop calls leave() via _cancel() and walk.step() calls leave() whenever WASD is held.
+		walk.leave()
+		prev = eye.rotation.y
+		walk.step_look(dt, Vector2(1.0, 0.0), false)
+		walk.step(dt, Vector2(0.0, -1.0))
+	var steady := prev - eye.rotation.y
+	check(steady > raw_step * 0.85, "arrow turning reaches full speed while walking with WASD")
+
+	var before_release := eye.rotation.y
+	walk.leave()
+	walk.step_look(dt, Vector2.ZERO, false)
+	walk.step(dt, Vector2(0.0, -1.0))
+	check(before_release - eye.rotation.y > 0.0, "arrow release still coasts smoothly while walking")
+	host.free()
+
+
 func test_motion_blur_tracks_camera_rotation_and_hides_when_idle_or_disabled() -> void:
 	var view := SubViewport.new()
 	view.size = Vector2i(1280, 720)
