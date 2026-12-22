@@ -122,7 +122,8 @@ def check_credit(path: Path, entry: dict) -> None:
         raise ValueError('audio must be original or CC0')
     if licence not in ('CC0', 'OFL-1.1', 'MIT', 'CC-BY-4.0'):
         raise ValueError(f'licence {licence} not allowed')
-    if path.suffix.lower() not in MEDIA:
+    # A .res that declares its pixel size is a packed texture.
+    if path.suffix.lower() not in MEDIA and not (path.suffix == '.res' and 'size' in entry):
         raise ValueError('only textures, HDRIs, sounds and fonts may be third-party')
     for key in ('source', 'author'):
         if not isinstance(entry.get(key), str) or not entry[key].strip():
