@@ -81,6 +81,33 @@ func test_only_the_close_folio_uses_reading_resolution_and_reflections() -> void
 	view.free()
 
 
+func test_only_live_presets_warm_one_probe_until_room_teardown() -> void:
+	var view := SubViewport.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	var graphics := _session().graphics
+	var previous := graphics.preset
+	graphics.select("high")
+	var room := Room.instantiate()
+	view.add_child(room)
+	check(room.find_children("*", "ReflectionProbe", false, false).is_empty(), "No warm-up at load")
+	for preset: String in ["low", "high", "ultra", "ultra"]:
+		graphics.select(preset)
+		graphics.apply(view, null)
+		var probes := room.find_children("*", "ReflectionProbe", false, false)
+		check(probes.size() == int(preset != "low"), "One warm-up outside Low: " + preset)
+		for probe: ReflectionProbe in probes:
+			check(probe.reflection_mask == 0 and probe.cull_mask != 0, "Capture without lighting the room")
+	for frame in 12:
+		RenderingServer.frame_post_draw.emit()
+	check(room.find_children("*", "ReflectionProbe", false, false).is_empty(), "Warm-up ends after 12 draws")
+	graphics.apply(view, null)
+	var pending := room.find_children("*", "ReflectionProbe", false, false)
+	graphics.select(previous)
+	view.free()
+	RenderingServer.frame_post_draw.emit()
+	check(pending.size() == 1 and not is_instance_valid(pending[0]), "Room owns the pending probe")
+
+
 func test_low_preset_trims_meridian_shadows_probes_and_distant_detail() -> void:
 	var view := SubViewport.new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(view)
