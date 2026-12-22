@@ -227,7 +227,7 @@ func test_sprint_fov_follows_speed_and_resets_on_release_menu_and_reduced_motion
 	NavigationServer3D.free_rid(map)
 
 
-func test_motion_blur_tracks_camera_rotation_and_hides_when_idle_or_disabled() -> void:
+func _make_motion_blur() -> Array:
 	var view := SubViewport.new()
 	view.size = Vector2i(1280, 720)
 	(Engine.get_main_loop() as SceneTree).root.add_child(view)
@@ -238,7 +238,40 @@ func test_motion_blur_tracks_camera_rotation_and_hides_when_idle_or_disabled() -
 	var blur := MotionBlur.new()
 	view.add_child(blur)
 	blur.setup(eye)
+	return [view, eye, blur]
 
+
+func test_motion_blur_stays_steady_across_frame_rates() -> void:
+	var rig := _make_motion_blur()
+	var view: SubViewport = rig[0]
+	var eye: Camera3D = rig[1]
+	var blur: MotionBlur = rig[2]
+	var expected := 0.008575  # 1.75 rad/s at strength 35.
+	for deltas: Array in [
+		[1.0 / 15.0], [1.0 / 60.0], [1.0 / 144.0], [1.0 / 200.0],
+		[1.0 / 240.0], [1.0 / 400.0], [1.0 / 1000.0], [0.0045, 0.0057, 0.0050],
+	]:
+		blur.reset()
+		eye.rotation.y = 0.0
+		blur.advance(1.0 / 60.0, 35, true)  # Seed the initial camera pose.
+		var elapsed := 0.0
+		var worst_error := 0.0
+		while elapsed < 0.5:
+			for dt: float in deltas:
+				elapsed += dt
+				eye.rotation.y = 1.75 * elapsed
+				blur.advance(dt, 35, true)
+				if elapsed >= 0.25:  # Let velocity smoothing settle.
+					worst_error = maxf(worst_error, absf(blur.active_angle - expected))
+		check(worst_error <= expected * 0.03, "blur at deltas %s deviated by %s" % [deltas, worst_error])
+	view.free()
+
+
+func test_motion_blur_tracks_camera_rotation_and_hides_when_idle_or_disabled() -> void:
+	var rig := _make_motion_blur()
+	var view: SubViewport = rig[0]
+	var eye: Camera3D = rig[1]
+	var blur: MotionBlur = rig[2]
 	check(blur.layer == -1, "motion blur sits below HUD and menus")
 	var dt := 1.0 / 60.0
 	blur.advance(dt, 35, true)
