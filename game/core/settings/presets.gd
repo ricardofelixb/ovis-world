@@ -38,6 +38,10 @@ const TOGGLES := {"ssao": "Ambient occlusion", "ssil": "Indirect lighting", "ssr
 
 const WEATHER := [&"live", &"clear", &"overcast", &"drizzle", &"rain"]
 const MOTION_BLUR_RANGE := [0, 100, 5]
+
+# Both setters discard compiled scene pipelines even when the global filter is unchanged.
+static var _shadow_quality := RenderingServer.SHADOW_QUALITY_MAX
+
 var weather := &"live"
 var reduce_flashes := false
 var motion_blur := 35
@@ -157,8 +161,10 @@ func apply(view: Viewport, room: Environment) -> void:
 	view.positional_shadow_atlas_quad_3 = Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_16
 	RenderingServer.directional_shadow_atlas_set_size(view.positional_shadow_atlas_size, true)
 	var shadow_q: RenderingServer.ShadowQuality = row.shadow_q
-	RenderingServer.positional_soft_shadow_filter_set_quality(shadow_q)
-	RenderingServer.directional_soft_shadow_filter_set_quality(shadow_q)
+	if shadow_q != _shadow_quality:
+		RenderingServer.positional_soft_shadow_filter_set_quality(shadow_q)
+		RenderingServer.directional_soft_shadow_filter_set_quality(shadow_q)
+		_shadow_quality = shadow_q
 	var ssao_q: RenderingServer.EnvironmentSSAOQuality = row.ssao_q
 	var ssil_q: RenderingServer.EnvironmentSSILQuality = row.ssil_q
 	var ss_blur: int = row.ss_blur

@@ -69,6 +69,8 @@ class Station:
 	var team: Team
 	var screen: Idle
 	var key := ""
+	var shown := []
+	var shown_preview := [] # Replies and expiry also paint the screen between renders.
 
 # Stations are reused across floors. Only the verified lead owns this content.
 class Preview:
@@ -86,6 +88,9 @@ class Preview:
 	var asked := -1
 	var retry := false
 	var revision_queued := false
+
+	func contents() -> Array:
+		return [reply, action, prompt, work]
 
 var stations: Array[Station] = []
 var seating := Seating.new()
@@ -474,20 +479,24 @@ func _render() -> void:
 	for i in stations.size():
 		var station := stations[i]
 		station.key = seating.occupant(current_floor, i + 1)
-		station.slot.set_meta(&"agent_key", station.key)
 		var lead: Dictionary = agents.get(station.key, {})
+		var members: Array[Dictionary] = []
+		for helper in seating.helpers(station.key):
+			members.append(agents[helper])
+		var preview: Preview = _previews.get(station.key) if station.screen else null
+		var inputs := [current_floor, station.key, lead, members, selected, stale, _session.reduced_motion]
+		if inputs == station.shown and (preview.contents() if preview else []) == station.shown_preview:
+			continue
+		station.shown = inputs.duplicate(true) # The mirror can edit nested rows in place.
+		station.slot.set_meta(&"agent_key", station.key)
 		station.cues.apply(lead, stale, _session.reduced_motion)
 		station.cues.set_focused(selected == station.key)
 		if selected != station.key:
 			station.cues.output(0, Color.BLACK)
 		if station.team:
-			var members: Array[Dictionary] = []
-			for helper in seating.helpers(station.key):
-				members.append(agents[helper])
 			station.screen.show_agent(lead, stale, now)
-			_paint_preview(station)
+			_paint_preview(station, preview)
 			station.team.apply(current_floor, i + 1, lead, members, selected, stale, _session.reduced_motion)
-	_next_screen_age = Time.get_ticks_msec() + 5000
 	changed.emit()
 
 
@@ -570,8 +579,8 @@ func prioritize_finish(key := "", token: Array = []) -> float:
 	return 3.5
 
 
-func _paint_preview(station: Station) -> void:
-	var preview: Preview = _previews.get(station.key)
+func _paint_preview(station: Station, preview: Preview) -> void:
+	station.shown_preview = preview.contents().duplicate(true) if preview else []
 	if preview:
 		station.screen.show_preview(preview.reply, preview.action, false, preview.prompt, preview.work)
 	else:
@@ -603,7 +612,7 @@ func _poll_previews(now: int) -> void:
 			preview.action = ""
 			for station in stations:
 				if station.key == key and station.screen:
-					station.screen.show_preview("", "", true)
+					_paint_preview(station, preview)
 	var urgent := not _priority_preview.is_empty() and _queued.has(_priority_preview)
 	var batch := now >= _next_preview_batch
 	if (not batch and not urgent) or _queued.is_empty():
@@ -665,7 +674,7 @@ func _preview(frame: Dictionary) -> void:
 	preview_changed.emit(key)
 	for station in stations:
 		if station.key == key and station.screen:
-			_paint_preview(station)
+			_paint_preview(station, preview)
 			break
 
 

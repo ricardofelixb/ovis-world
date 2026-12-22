@@ -46,6 +46,19 @@ func test_live_presets_and_saved_overrides() -> void:
 	DirAccess.remove_absolute(file)
 
 
+func test_shadow_quality_follows_the_last_apply_across_instances() -> void:
+	var high := Presets.new()
+	var ultra := Presets.new()
+	high.select("high")
+	ultra.select("ultra")
+	var view := SubViewport.new()
+	for settings: Presets in [high, ultra, high]:
+		settings.apply(view, null)
+		var expected: int = Presets.ROWS[settings.preset].shadow_q
+		check(Presets._shadow_quality == expected, settings.preset + " sets the global filter")
+	view.free()
+
+
 func test_ultra_limits_supersampling_on_live_resize() -> void:
 	var graphics := Presets.new()
 	var view := SubViewport.new()
