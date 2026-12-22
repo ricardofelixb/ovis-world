@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname } from "node:path";
 import { capture, suite } from "../shots";
@@ -55,10 +55,11 @@ function expectStopped(count: number, attempts = 2) {
 
 for (const [signal, status] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]] as const) {
   posixTest(`${signal} stops the detached render before capture exits without retry`, async () => {
-    const child = Bun.spawn([process.execPath, "-e", `
+    const args = signal === "SIGHUP" ? [`${import.meta.dir}/../motion.ts`, "arrival"] : ["-e", `
       import { capture, suite } from ${JSON.stringify(`${import.meta.dir}/../shots.ts`)};
       await capture(suite("night")[0], "out.png");
-    `], { env: { ...process.env, TMPDIR: dir }, timeout: 4000 });
+    `];
+    const child = Bun.spawn([process.execPath, ...args], { env: { ...process.env, TMPDIR: dir }, timeout: 4000 });
     for (let i = 0; i < 100 && !existsSync("folders"); i++) await Bun.sleep(10);
     expect(existsSync("folders")).toBeTrue();
     child.kill(signal);
@@ -66,6 +67,7 @@ for (const [signal, status] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 12
       expect(await child.exited).toBe(status);
       expectStopped(1, 1);
       expect(existsSync(dirname(lines("folders")[0]))).toBeFalse();
+      if (signal === "SIGHUP") expect(readdirSync("review/out/motion")).toEqual([]);
     } finally {
       // A failing regression test must not orphan its own render.
       const group = Number(lines("pids")[0].split(" ")[0]);
