@@ -17,6 +17,9 @@ const SIT_SECONDS := 0.6
 const LOOK_SPEED := 1.75
 const LOOK_ACCEL := 14.0
 const LOOK_DECEL := 18.0
+const PITCH_LOOK_SPEED := 1.1
+const PITCH_LOOK_ACCEL := 8.0
+const PITCH_LOOK_DECEL := 11.0
 const PITCH_LIMIT := 1.4
 
 var body: Node3D
@@ -124,12 +127,14 @@ func step_look(delta: float, stick: Vector2, instant := false) -> void:
 	if seated or _time < SIT_SECONDS or delta <= 0.0:
 		stop_look()
 		return
-	var target := stick * LOOK_SPEED
+	var target := Vector2(stick.x * LOOK_SPEED, stick.y * PITCH_LOOK_SPEED)
 	if instant:
 		_look_velocity = target
 	else:
-		var rate := LOOK_ACCEL if stick != Vector2.ZERO else LOOK_DECEL
-		_look_velocity = _look_velocity.lerp(target, 1.0 - exp(-rate * delta))
+		var yaw_rate := LOOK_ACCEL if stick != Vector2.ZERO else LOOK_DECEL
+		var pitch_rate := PITCH_LOOK_ACCEL if stick.y != 0.0 else PITCH_LOOK_DECEL
+		_look_velocity.x = lerpf(_look_velocity.x, target.x, 1.0 - exp(-yaw_rate * delta))
+		_look_velocity.y = lerpf(_look_velocity.y, target.y, 1.0 - exp(-pitch_rate * delta))
 		if stick == Vector2.ZERO and _look_velocity.length_squared() < 1e-6:
 			_look_velocity = Vector2.ZERO
 	if _look_velocity != Vector2.ZERO:
