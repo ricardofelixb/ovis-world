@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { mkdtempDisposable } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { startIpc } from "../../src/ipc/server";
 import type { ServerMessage } from "../../src/ovis/protocol";
 import { startFakeOvis } from "../fake-ovis";
@@ -35,7 +38,10 @@ const ipc = startIpc((send, signal) => {
   observer.send(JSON.stringify({ type: "attach", pane_id, cols: 120, rows: 36, flow_control: "ack" }));
 });
 
+await using profile = await mkdtempDisposable(join(tmpdir(), "world-switch-"));
+const dir = profile.path;
 const game = Bun.spawn(["tools/godot.sh", "--headless", "--path", "game", "--script", "res://tests/worlds/run.gd"], {
+  env: { ...process.env, XDG_DATA_HOME: dir, XDG_CONFIG_HOME: dir, HOME: dir, APPDATA: dir },
   stdin: Buffer.from(`${ipc.port} ${ipc.token}\n`), stdout: "pipe", stderr: "inherit", timeout: 8000,
 });
 try {
