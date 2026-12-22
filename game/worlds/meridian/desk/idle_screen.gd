@@ -3,7 +3,8 @@ extends Node2D
 ## Borderless walking-distance preview on terminal paper. The desk already
 ## names the pane and shows state, so the glass carries an actionable alert
 ## and relative age tag, a dimmed latest user prompt, the agent's latest
-## short update and one recognizable command.
+## short update and one recognizable command. Mid-turn, it carries the current
+## request, the agent's note on it, its last steps and the time spent instead.
 
 const TerminalView = preload("res://core/terminal/terminal_view.gd")
 
@@ -36,6 +37,23 @@ const MAIN_BASELINE := 60.0
 const COMMAND_BASELINE := 62.0
 const MAX_LINES := 9
 const PROMPT_MAX_LINES := 2
+## Working layout: the request in the main size, then the note, with the steps
+## anchored to the bottom so the current one never moves.
+const REQUEST_MAX_LINES := 3
+## Until the agent says something, the request fills the glass.
+const SOLO_SIZE := 88
+const SOLO_STEP := 112.0
+const SOLO_BASELINE := 82.0
+const NOTE_SIZE := 52
+const NOTE_STEP := 68.0
+const NOTE_BASELINE := 50.0
+const NOTE_GAP := 36.0
+const STEP_SIZE := 52
+const STEP_STEP := 70.0
+const STEP_BOTTOM := 984.0
+const STEP_INDENT := 48.0
+const MAX_STEPS := 3
+const MAX_STEP_CHARS := 80
 const BODY_HEIGHT := MAX_LINES * LINE_STEP
 
 static var _ansi := RegEx.create_from_string(r"\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))")
@@ -53,15 +71,21 @@ var prompt_lines := PackedStringArray()
 var text := "Vacant"
 var command := ""
 var lines := PackedStringArray(["Vacant"])
+var working := false
+var steps := PackedStringArray()
 
 var _fallback := "Vacant"
 var _offline := true
 var _update := ""
 var _prompt := ""
 var _action := ""
+var _notice := ""
+var _mid_turn := false
+var _work := {}
+var _now := 0
 var _changed_at := -1
-var _reply_max_lines := MAX_LINES
 var _ink := MUTED
+var _shown := []
 
 
 static func format_age(ms: int) -> String:
@@ -75,14 +99,35 @@ static func format_age(ms: int) -> String:
 	return "%dd ago" % floori(minutes / 1440.0)
 
 
+static func format_elapsed(ms: int) -> String:
+	var minutes := floori(maxi(ms, 0) / 60000.0)
+	if minutes < 1:
+		return "just started"
+	if minutes < 60:
+		return "%dm" % minutes
+	return "%dh %dm" % [floori(minutes / 60.0), minutes % 60]
+
+
+static func _millis(value: Variant) -> int:
+	if value is int:
+		var whole: int = value
+		return whole if whole > 0 else -1
+	if value is float:
+		var number: float = value
+		if is_finite(number) and number > 0.0 and number < 1e16:
+			return roundi(number)
+	return -1
+
+
 static func prompt_block_height(line_count: int) -> float:
 	return 0.0 if line_count <= 0 else line_count * PROMPT_STEP + PROMPT_GAP
 
 
 func show_agent(agent: Dictionary, stale: bool, now_ms := -1) -> void:
-	var notice := ""
-	var next_age := ""
+	_notice = ""
 	_offline = true
+	_mid_turn = false
+	_changed_at = -1
 	if agent.is_empty():
 		_fallback = "Vacant"
 	elif stale:
@@ -93,48 +138,32 @@ func show_agent(agent: Dictionary, stale: bool, now_ms := -1) -> void:
 		_offline = false
 		var state := str(agent.get("attention", ""))
 		if agent.get("pendingPrompt", false):
-			notice = "Approval pending"
+			_notice = "Approval pending"
 		elif agent.get("needsYou", false) or state == "blocked":
-			notice = "Needs input"
+			_notice = "Needs input"
 		elif state == "failed":
-			notice = "Failed"
+			_notice = "Failed"
 		elif state == "done" and agent.get("finish") and not agent.get("finishSeen", false):
-			notice = "Finished"
+			_notice = "Finished"
+		_mid_turn = state in ["working", "blocked"]
 		# A plan step is current work only while the agent is on it.
-		_fallback = _current_step(agent.get("plan")) if state in ["working", "blocked"] else ""
-		var raw_changed: Variant = agent.get("changedAt")
-		var changed_ms := -1
-		if raw_changed is int:
-			var raw_int: int = raw_changed
-			if raw_int > 0:
-				changed_ms = raw_int
-		elif raw_changed is float:
-			var raw_float: float = raw_changed
-			if is_finite(raw_float) and raw_float > 0.0 and raw_float < 1e16:
-				changed_ms = roundi(raw_float)
-		if changed_ms > 0:
-			_changed_at = changed_ms
-			var now := now_ms if now_ms >= 0 else roundi(Time.get_unix_time_from_system() * 1000.0)
-			next_age = format_age(now - _changed_at)
-		else:
-			_changed_at = -1
+		_fallback = _current_step(agent.get("plan")) if _mid_turn else ""
+		_changed_at = _millis(agent.get("changedAt"))
 	if _offline:
 		_update = ""
 		_prompt = ""
 		_action = ""
-		_changed_at = -1
-	_apply(notice, next_age)
+		_work = {}
+	_apply(now_ms)
 
 
 func refresh_age(now_ms := -1) -> void:
-	if _offline or _changed_at <= 0:
-		return
-	var now := now_ms if now_ms >= 0 else roundi(Time.get_unix_time_from_system() * 1000.0)
-	_apply(alert, format_age(now - _changed_at))
+	if not _offline:
+		_apply(now_ms)
 
 
-## An empty refresh can clear the action without replacing the last reply or prompt.
-func show_preview(update: Variant, action: Variant, keep_reply := false, user_prompt: Variant = null) -> void:
+## An empty refresh can clear the action without replacing the last reply, prompt or work.
+func show_preview(update: Variant, action: Variant, keep_reply := false, user_prompt: Variant = null, work := {}) -> void:
 	if _offline:
 		return
 	var reply := _clean_text(update)
@@ -144,8 +173,10 @@ func show_preview(update: Variant, action: Variant, keep_reply := false, user_pr
 		_prompt = _clean_text(user_prompt, MAX_PROMPT_CHARS)
 	elif not keep_reply:
 		_prompt = ""
+	if not keep_reply:
+		_work = work
 	_action = clean_action(action)
-	_apply(alert, age)
+	_apply(_now)
 
 
 static func clean_action(action: Variant) -> String:
@@ -161,27 +192,56 @@ static func text_font() -> Font:
 	return _sans
 
 
-func _apply(notice: String, next_age: String) -> void:
+func _apply(now_ms: int) -> void:
+	_now = now_ms if now_ms >= 0 else roundi(Time.get_unix_time_from_system() * 1000.0)
+	var on_turn := _mid_turn and not _work.is_empty()
+	var next_steps := _clean_steps(_work.get("steps")) if on_turn else PackedStringArray()
+	var next_alert := "Working" if on_turn and _notice.is_empty() else _notice
+	var next_age := ""
+	if on_turn and _notice.is_empty():
+		var since := _millis(_work.get("since"))
+		since = since if since > 0 else _changed_at
+		next_age = format_elapsed(_now - since) if since > 0 else ""
+	elif _changed_at > 0:
+		next_age = format_age(_now - _changed_at)
 	var next := _update if not _update.is_empty() else _fallback
-	var ink := MUTED if _offline else INK_SOFT if _update.is_empty() else INK
-	var prompt_changed := _prompt != prompt
-	var next_prompt_lines := prompt_lines
-	if prompt_changed:
-		next_prompt_lines = PackedStringArray() if _prompt.is_empty() else _wrap_lines(text_font(), "› " + _prompt, TEXT_WIDTH, PROMPT_SIZE, PROMPT_MAX_LINES)
-	var next_reply_max := MAX_LINES if next_prompt_lines.is_empty() else floori((BODY_HEIGHT - prompt_block_height(next_prompt_lines.size())) / LINE_STEP)
-	if notice == alert and next_age == age and not prompt_changed and next == text and _action == command and ink == _ink and next_reply_max == _reply_max_lines:
+	var ink := MUTED if _offline else INK_SOFT if on_turn or _update.is_empty() else INK
+	var next_command := "" if on_turn else _action
+	var shown := [on_turn, next_alert, next_age, _prompt, next, next_command, next_steps, ink]
+	if shown == _shown:
 		return
-	alert = notice
+	_shown = shown
+	working = on_turn
+	alert = next_alert
 	age = next_age
 	prompt = _prompt
-	prompt_lines = next_prompt_lines
-	command = _action
+	text = next
+	command = next_command
+	steps = next_steps
 	_ink = ink
-	if next != text or next_reply_max != _reply_max_lines:
-		text = next
-		_reply_max_lines = next_reply_max
-		lines = _wrap_lines(text_font(), text, TEXT_WIDTH, MAIN_SIZE, _reply_max_lines)
+	if working:
+		var bottom := step_baseline(0) - STEP_STEP if steps else STEP_BOTTOM
+		if text.is_empty():
+			prompt_lines = _wrap_lines(text_font(), prompt, TEXT_WIDTH, SOLO_SIZE, floori((bottom - body_top()) / SOLO_STEP))
+		else:
+			prompt_lines = _wrap_lines(text_font(), prompt, TEXT_WIDTH, MAIN_SIZE, REQUEST_MAX_LINES)
+		lines = _wrap_lines(text_font(), text, TEXT_WIDTH, NOTE_SIZE, floori((bottom - note_top()) / NOTE_STEP))
+	else:
+		prompt_lines = PackedStringArray() if prompt.is_empty() else _wrap_lines(text_font(), "› " + prompt, TEXT_WIDTH, PROMPT_SIZE, PROMPT_MAX_LINES)
+		var room := MAX_LINES if prompt_lines.is_empty() else floori((BODY_HEIGHT - prompt_block_height(prompt_lines.size())) / LINE_STEP)
+		lines = _wrap_lines(text_font(), text, TEXT_WIDTH, MAIN_SIZE, room)
 	_repaint()
+
+
+static func _clean_steps(value: Variant) -> PackedStringArray:
+	var result := PackedStringArray()
+	if value is Array:
+		var entries: Array = value
+		for entry: Variant in entries:
+			var step := _clean_text(entry, MAX_STEP_CHARS)
+			if step and result.size() < MAX_STEPS:
+				result.append(step)
+	return result
 
 
 static func _clean_text(value: Variant, max_chars := MAX_TEXT_CHARS) -> String:
@@ -292,15 +352,48 @@ func reply_top() -> float:
 	return body_top() + prompt_block_height(prompt_lines.size())
 
 
+func note_top() -> float:
+	return body_top() + (prompt_lines.size() * LINE_STEP + NOTE_GAP if prompt_lines else 0.0)
+
+
+func step_baseline(index: int) -> float:
+	return STEP_BOTTOM - (steps.size() - 1 - index) * STEP_STEP
+
+
+func _draw_work(sans: Font) -> void:
+	var solo := lines.is_empty()
+	var y := body_top() + (SOLO_BASELINE if solo else MAIN_BASELINE)
+	for line in prompt_lines:
+		draw_string(sans, Vector2(MARGIN, y), line, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, SOLO_SIZE if solo else MAIN_SIZE, INK)
+		y += SOLO_STEP if solo else LINE_STEP
+	if prompt_lines and not solo:
+		var rule := note_top() - NOTE_GAP / 2.0 + 4.0
+		draw_line(Vector2(MARGIN, rule), Vector2(MARGIN + TEXT_WIDTH, rule), DIVIDER, 2.0)
+	y = note_top() + NOTE_BASELINE
+	for line in lines:
+		draw_string(sans, Vector2(MARGIN, y), line, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, NOTE_SIZE, _ink)
+		y += NOTE_STEP
+	for i in steps.size():
+		var current := i == steps.size() - 1
+		var tone := MINT if current else MUTED
+		y = step_baseline(i)
+		draw_circle(Vector2(MARGIN + 12.0, y - 18.0), 12.0 if current else 7.0, tone)
+		draw_string(sans, Vector2(MARGIN + STEP_INDENT, y), _fit_text(sans, steps[i], TEXT_WIDTH - STEP_INDENT, STEP_SIZE),
+			HORIZONTAL_ALIGNMENT_LEFT, -1, STEP_SIZE, tone)
+
+
 func _draw() -> void:
 	draw_rect(Rect2(0, 0, 1920, 1080), PAPER)
 	var sans := text_font()
 	var top := body_top()
 	if alert:
 		draw_string(sans, Vector2(MARGIN, top - BAND + ALERT_BASELINE), alert, HORIZONTAL_ALIGNMENT_LEFT, TEXT_WIDTH, ALERT_SIZE,
-			GOLD if alert == "Finished" else AMBER)
+			MINT if alert == "Working" else GOLD if alert == "Finished" else AMBER)
 	if age:
 		draw_string(sans, Vector2(MARGIN, top - BAND + ALERT_BASELINE), age, HORIZONTAL_ALIGNMENT_RIGHT, TEXT_WIDTH, AGE_SIZE, MUTED)
+	if working:
+		_draw_work(sans)
+		return
 	if not prompt_lines.is_empty():
 		var py := top + PROMPT_BASELINE
 		for pline in prompt_lines:

@@ -78,6 +78,7 @@ class Preview:
 	var final := false
 	var conversation := ""
 	var prompt := ""
+	var work := {} # The turn in progress. Empty at rest.
 	var reply := ""
 	var action := ""
 	var ask := ""
@@ -515,6 +516,8 @@ func _check_preview(key: String, lead: Dictionary, seated: bool) -> void:
 		preview.meta = meta
 		preview.final = false
 		preview.finish = []
+		if lead.get("attention") not in ["working", "blocked"]:
+			preview.work = {}
 		if lead.get("attention") == "done":
 			# A replacement or re-admitted occupant must not inherit a queued toast.
 			preview.finish = [preview.get_instance_id(), finish.duplicate(), lead.get("changedAt") if finish.is_empty() else null]
@@ -563,7 +566,7 @@ func prioritize_finish(key := "", token: Array = []) -> float:
 func _paint_preview(station: Station) -> void:
 	var preview: Preview = _previews.get(station.key)
 	if preview:
-		station.screen.show_preview(preview.reply, preview.action, false, preview.prompt)
+		station.screen.show_preview(preview.reply, preview.action, false, preview.prompt, preview.work)
 	else:
 		station.screen.show_preview("", "", false, "")
 
@@ -638,9 +641,12 @@ func _preview(frame: Dictionary) -> void:
 	var conversation := str(frame.get("conversation", ""))
 	var reply := Idle._clean_text(frame.get("text"))
 	var user_prompt := Idle._clean_text(frame.get("prompt"), Idle.MAX_PROMPT_CHARS)
-	if reply or conversation != preview.conversation:
+	var work: Dictionary = frame.work if frame.get("work") is Dictionary else {}
+	# A turn in progress owns the glass, even before the agent says anything.
+	if reply or work or conversation != preview.conversation:
 		preview.reply = reply
 		preview.prompt = user_prompt
+		preview.work = work
 	elif preview.reply.is_empty():
 		preview.prompt = user_prompt
 	preview.conversation = conversation
