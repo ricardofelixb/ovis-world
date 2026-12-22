@@ -142,18 +142,25 @@ func apply(agent: Dictionary, stale: bool, reduced: bool) -> void:
 	_update_flag(was_raised or was_finished, raised or finished, approval, reduced, replaced, first, was_inactive)
 	var bulb := _desk.get_node("lamp/Bulb") as SpotLight3D
 	var next_color := AMBER if raised else MINT if finished else WARM
-	if bulb.light_color != next_color:
-		bulb.light_color = next_color
 	var hold_raised := raised and was_raised
 	var hold_finished := finished and was_finished
 	if (not hold_raised and not hold_finished) or reduced:
 		if _pulse:
 			_pulse.kill()
-		bulb.light_energy = 0.3 if inactive else 4.5 if raised else 3.8 if finished else 1.4
+		var next_energy := 0.3 if inactive else 4.5 if raised else 3.8 if finished else 1.4
 		if (raised or finished) and not reduced:
+			bulb.light_color = next_color
+			bulb.light_energy = next_energy
 			_pulse = bulb.create_tween()
 			_pulse.tween_property(bulb, "light_energy", 7.0 if raised else 5.4, 0.18)
-			_pulse.tween_property(bulb, "light_energy", 4.5 if raised else 3.8, 0.45)
+			_pulse.tween_property(bulb, "light_energy", next_energy, 0.45)
+		elif (was_raised or was_finished) and not (reduced or replaced or first or inactive):
+			_pulse = bulb.create_tween().set_parallel(true).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+			_pulse.tween_property(bulb, "light_color", next_color, 0.35)
+			_pulse.tween_property(bulb, "light_energy", next_energy, 0.35)
+		else:
+			bulb.light_color = next_color
+			bulb.light_energy = next_energy
 	var waiting := not inactive and status == "waiting"
 	_update_pendant(approval, raised or waiting, reduced, replaced or first)
 	_mascot(agent, inactive, reduced, replaced)

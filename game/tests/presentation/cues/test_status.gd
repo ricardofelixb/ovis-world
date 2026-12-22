@@ -149,17 +149,23 @@ func test_pendant_crossfades_from_the_displayed_tone_and_power() -> void:
 	cues.apply({"key":"a", "attention":"idle"}, false, false)
 	check(fade and not fade.is_valid() and pendant.light_color.is_equal_approx(mid) and is_equal_approx(pendant.light_energy, power),
 		"Interrupting the fade releases from the displayed state")
+	var house_fill := pendant.get_child(2, true) as SpotLight3D
 	_step_fade(pendant, 0.275)
 	check(halo.visible and pendant.light_bake_mode == Light3D.BAKE_DYNAMIC
-		and pendant.light_color.is_equal_approx(mid.lerp(idle, 0.5)) and glow.emission.is_equal_approx(mid.lerp(Color.BLACK, 0.5))
-		and is_equal_approx(pendant.light_energy, (power + base) / 2), "Release dims the halo while the pool returns to house light")
+		and pendant.light_color.is_equal_approx(mid) and glow.emission.is_equal_approx(mid.lerp(Color.BLACK, 0.5))
+		and is_equal_approx(pendant.light_energy, power / 2)
+		and house_fill != null and house_fill.light_bake_mode == Light3D.BAKE_STATIC
+		and is_equal_approx(house_fill.light_energy, base / 2),
+		"Release dims the dynamic floor cue toward zero while static house fill returns on the desk")
 	pendant.house = 0.0
 	check(is_equal_approx(pendant.light_energy, power * Pendant.DAY / 2) and fill.visible and pendant.visible
-		and fill.light_color == pendant.light_color and fill.light_energy == pendant.light_energy,
+		and fill.light_color.is_equal_approx(pendant.light_color) and is_equal_approx(fill.light_energy, pendant.light_energy)
+		and not house_fill.visible,
 		"Daylight rescales the remaining cue and its mascot fill mid-fade")
 	_step_fade(pendant, 0.28)
 	check(not halo.visible and pendant.light_bake_mode == Light3D.BAKE_STATIC and pendant.light_color == idle
-		and not pendant.visible and not fill.visible and fill.light_energy == 0 and glow.emission_energy_multiplier == 0,
+		and not pendant.visible and not fill.visible and not house_fill.visible
+		and fill.light_energy == 0 and glow.emission_energy_multiplier == 0,
 		"Release restores the bake and hides both lights in daylight")
 	cues.apply(working, false, false)
 	_step_fade(pendant, 0.275)
