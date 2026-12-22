@@ -16,6 +16,7 @@ var _slots: Array[Marker3D] = []
 var _secondary_pendants: Array[SpotLight3D] = []
 var _session: SessionState
 var _reflection: Node
+var _warmup_probe: ReflectionProbe
 
 
 # The loader validates and mounts before the world enters the tree.
@@ -57,11 +58,11 @@ func _ready() -> void:
 	_session = get_node_or_null("/root/Session") as SessionState
 	if _session:
 		_session.graphics.applied.connect(_apply_graphics)
-		_apply_graphics(_session.graphics.preset)
+		_apply_graphics(_session.graphics.preset, false)
 	set_time_weather(23.0, &"clear")
 
 
-func _apply_graphics(preset: String) -> void:
+func _apply_graphics(preset: String, live := true) -> void:
 	var low := preset == "low"
 	var ultra := preset == "ultra"
 	var reflect_windows := ultra and _session.graphics.enabled("ssr")
@@ -97,6 +98,20 @@ func _apply_graphics(preset: String) -> void:
 			probe.visible = not low
 	for pendant: SpotLight3D in _secondary_pendants:
 		pendant.distance_fade_begin = 9.0 if low else 26.0 if ultra else 13.0
+
+	# Compile the desk reflection pipelines after a live change, before the walk to a desk.
+	if live and not low and not _warmup_probe:
+		_warmup_probe = ReflectionProbe.new()
+		_warmup_probe.size = Vector3(60, 12, 30)
+		_warmup_probe.position = Vector3(5.6, 1.15, 1.33)
+		_warmup_probe.max_distance = 22
+		_warmup_probe.ambient_mode = ReflectionProbe.AMBIENT_DISABLED
+		_warmup_probe.reflection_mask = 0
+		add_child(_warmup_probe)
+		for frame in 12:
+			await RenderingServer.frame_post_draw
+		_warmup_probe.free()
+		_warmup_probe = null
 
 
 func _exit_tree() -> void:
