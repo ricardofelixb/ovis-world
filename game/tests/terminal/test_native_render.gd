@@ -47,6 +47,29 @@ func test_image_layers_and_proportional_clipping_across_a_detached_footer() -> v
 	view.free()
 
 
+func test_monitor_warms_ascii_before_output_and_can_close_during_warmup() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var early := View.new()
+	tree.root.add_child(early)
+	early.free()
+	var view := View.new()
+	tree.root.add_child(view)
+	check(not view._fonts.is_empty(), "Monitor font loads before the first terminal frame")
+	if not view._fonts.is_empty():
+		var font := view._fonts[0]
+		var rid := font.get_rids()[0]
+		var size := Vector2i((font.base_font as FontFile).msdf_size, 0)
+		var server := TextServerManager.get_primary_interface()
+		var deadline := Time.get_ticks_msec() + 5000
+		var glyphs := server.font_get_glyph_list(rid, size)
+		while glyphs.size() < 95 and Time.get_ticks_msec() < deadline:
+			OS.delay_msec(5)
+			glyphs = server.font_get_glyph_list(rid, size)
+		for code in range(32, 127):
+			check(server.font_get_glyph_index(rid, size.x, code, 0) in glyphs, "Cached ASCII %d" % code)
+	view.free()
+
+
 func test_screen_fonts_are_hinted_rasters_while_the_monitor_keeps_msdf() -> void:
 	var view := View.new()
 	_grid(view)
