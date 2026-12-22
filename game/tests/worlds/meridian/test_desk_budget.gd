@@ -1,5 +1,6 @@
 extends "res://tests/case.gd"
 
+const District = preload("res://decor/district/district.gd")
 const Room := preload("res://worlds/meridian/meridian.tscn")
 const Desk := preload("res://worlds/meridian/desk/hero_desk.tscn")
 const SessionState := preload("res://core/session.gd")
@@ -74,7 +75,9 @@ func test_only_the_close_folio_uses_reading_resolution_and_reflections() -> void
 			shadows += int((desk.get_node("lamp/Bulb") as SpotLight3D).shadow_enabled)
 			if desk == focused:
 				check(card.size == Vector2i(1920, 1080), "Full size at the seat")
-				check((desk.get_node("GlassProbe") as ReflectionProbe).visible, "Close glass")
+				var probe := desk.get_node("GlassProbe") as ReflectionProbe
+				check(probe.visible, "Close glass")
+				check(probe.max_distance < 100.0 and not probe.cull_mask & District.DISTRICT_LAYER, "Glass skips the city it can't reach")
 				check((desk.get_node("lamp/Bulb") as SpotLight3D).shadow_enabled, "Close shadows")
 		check(pixels <= 2 * 1920 * 1080 and probes == 1 and shadows == 1, "One hero at %s" % focused.get_parent().name)
 	session.graphics.select(prev_preset)
