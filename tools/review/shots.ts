@@ -1,5 +1,5 @@
 import { mkdirSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { constants, tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { parseArgs } from "node:util";
 import config from "../../review/shots.yaml";
@@ -69,14 +69,22 @@ async function stopRender(pid: number) {
 async function renderAttempt(cmd: string[], limitMs: number) {
   // Own both mktemp directories even if a forced kill prevents shell cleanup.
   const temp = mkdtempSync(`${tmpdir()}/render-`);
-  let timer: Timer | undefined;
+  // Detached renders don't receive signals sent to the CLI's foreground group.
+  const signals = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+  const cancel = Promise.withResolvers<null>();
+  let exitCode: number | undefined;
+  function interrupt(signal: NodeJS.Signals) {
+    exitCode ??= 128 + constants.signals[signal];
+    cancel.resolve(null);
+  }
+  for (const signal of signals) process.on(signal, interrupt);
+  const timer = setTimeout(cancel.resolve, limitMs, null);
   try {
     const child = Bun.spawn(cmd, {
       detached: true, stdout: "ignore", stderr: "pipe", env: { ...process.env, TMPDIR: temp },
     });
     const done = Promise.all([child.exited, child.stderr.text()]);
-    const timeout = new Promise<null>(resolve => { timer = setTimeout(resolve, limitMs, null); });
-    const result = await Promise.race([done, timeout]);
+    const result = await Promise.race([done, cancel.promise]);
     if (result === null) {
       await stopRender(child.pid);
       await done;
@@ -84,7 +92,9 @@ async function renderAttempt(cmd: string[], limitMs: number) {
     return result;
   } finally {
     clearTimeout(timer);
+    for (const signal of signals) process.off(signal, interrupt);
     rmSync(temp, { recursive: true, force: true });
+    if (exitCode !== undefined) process.exit(exitCode);
   }
 }
 
