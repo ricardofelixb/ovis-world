@@ -54,6 +54,38 @@ func test_arrow_look_eases_in_and_out_and_respects_reduced_motion() -> void:
 	host.free()
 
 
+func test_pitch_is_slower_and_eases_more_gently_than_yaw() -> void:
+	var rig := _make_walk()
+	var host: Node3D = rig[0]
+	var walk: Walk = rig[1]
+	var eye: Camera3D = rig[2]
+	var dt := 1.0 / 60.0
+	var stick := Vector2(0.5, 0.5)
+	var yaw_step := 1.75 * stick.x * dt
+	var pitch_step := 1.1 * stick.y * dt
+
+	walk.step_look(dt, stick)
+	var yaw_gain := -eye.rotation.y / yaw_step
+	var pitch_gain := -eye.rotation.x / pitch_step
+	check(is_equal_approx(yaw_gain, 1.0 - exp(-14.0 * dt)), "yaw keeps its acceleration")
+	check(pitch_gain > 0 and pitch_gain < yaw_gain, "pitch builds speed more gradually")
+
+	var before := eye.rotation
+	walk.step_look(dt, stick, true)
+	check(is_equal_approx(before.y - eye.rotation.y, yaw_step)
+		and is_equal_approx(before.x - eye.rotation.x, pitch_step), "instant look uses each axis speed")
+	before = eye.rotation
+	walk.step_look(dt, Vector2.ZERO)
+	var yaw_coast := (before.y - eye.rotation.y) / yaw_step
+	var pitch_coast := (before.x - eye.rotation.x) / pitch_step
+	check(is_equal_approx(yaw_coast, exp(-18.0 * dt)), "yaw keeps its deceleration")
+	check(pitch_coast > yaw_coast and pitch_coast < 1.0, "pitch eases out more gradually")
+	before = eye.rotation
+	walk.step_look(dt, Vector2.ZERO, true)
+	check(eye.rotation == before, "reduced motion cancels both axes without coasting")
+	host.free()
+
+
 func test_direct_look_and_stop_clear_arrow_momentum_and_clamp_pitch() -> void:
 	var rig := _make_walk()
 	var host: Node3D = rig[0]
@@ -68,6 +100,8 @@ func test_direct_look_and_stop_clear_arrow_momentum_and_clamp_pitch() -> void:
 	walk.step_look(dt, Vector2.ZERO, false)
 	check(eye.rotation.y == after_mouse, "direct mouse look clears prior arrow coast")
 
+	walk.look(Vector2(0.0, -0.5))
+	check(is_equal_approx(eye.rotation.x, 0.5), "mouse pitch remains one to one")
 	for _i in 60:
 		walk.step_look(dt, Vector2(0.0, -1.0), false)
 	check(is_equal_approx(eye.rotation.x, 1.4), "pitch clamps cleanly at upper limit")
