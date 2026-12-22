@@ -3,9 +3,9 @@ extends Node3D
 # A fixed product stage for the desk-closeups baselines, independent of floor 41's clock.
 func set_time_weather(hour: float, _weather: StringName) -> void:
 	var day := hour >= 6 and hour < 18
-	var oak := preload("res://decor/finishes/oak.tres").duplicate() as StandardMaterial3D
-	oak.uv1_scale *= 160.0
-	oak.albedo_color = Color("acbfcc") if day else Color("7f929f")
+	var oak := preload("res://decor/finishes/oak.tres").duplicate() as ShaderMaterial
+	oak.set_shader_parameter(&"metres", 160.0)
+	oak.set_shader_parameter(&"tint", Color("acbfcc") if day else Color("7f929f"))
 	($Floor as MeshInstance3D).material_override = oak
 	var env := ($WorldEnvironment as WorldEnvironment).environment
 	env.ambient_light_color = Color("dfeaff") if day else Color("a4bada")

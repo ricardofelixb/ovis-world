@@ -137,7 +137,7 @@ game/core/audio/stems/asmr_enter_2.wav:
   retrieved: 2026-12-20
   sha256: 0e4d00c506251b1bc759529c6116696382d6f8de139ec485be35a1bf9c70d3c1
 
-# Optional procedural Godot outputs. Measurements from art/botany/README.md
+# Optional Godot outputs, procedural except for the scanned oak. Measurements from art/botany/README.md
 # and art/finishes/MANIFEST.md apply only to these exact bytes.
 game/decor/botany/olive.res: {original: true, tris: 65820, sha256: f6941e6b8e87b951789af43db6d42a990b31649b4c6804d4dc554e1b07bab4e3}
 game/decor/botany/monstera.res: {original: true, tris: 57170, sha256: 398fda1eac0881c086b855257b910e25b62af6f125fef46ce30f7a3113a5161a}
@@ -146,8 +146,20 @@ game/decor/finishes/concrete_color.res: {original: true, size: [1792, 896], sha2
 game/decor/finishes/concrete_normal.res: {original: true, size: [1792, 896], sha256: a7137bbecaca1cf8c6edb07f0bfc67bf86a1ad5bb8bd813a08b910301e537e34}
 game/decor/finishes/felt_color.res: {original: true, size: [1024, 1024], sha256: 924eb13b7222dbff08fc2445bf5949d8ec587f060d50d73a6e404980ea3f3360}
 game/decor/finishes/felt_normal.res: {original: true, size: [1024, 1024], sha256: 7ba124ea428e456d704b0aaf7c3f7e6204718ad82aaae938f5f4605a8b99bdc6}
-game/decor/finishes/oak_color.res: {original: true, size: [2048, 1024], sha256: b48e02f1fa5d5edab0f07d3c016d58379a8f5109bdf917e7b18c4065a93e63cd}
-game/decor/finishes/oak_normal.res: {original: true, size: [2048, 1024], sha256: 2e6792f3912e683a20fa897e497ff97433f6764dcf737579f36356f4d89fb4d7}
+game/decor/finishes/oak_color.res:
+  source: https://polyhaven.com/a/wood_floor
+  author: Dimitrios Savva
+  licence: CC0
+  retrieved: 2026-12-21
+  size: [2048, 2048]
+  sha256: c2fce813c98264cc3c53d3fad7b7519ba5d0272c8dcdd517d750c27f1adb17d9
+game/decor/finishes/oak_normal.res:
+  source: https://polyhaven.com/a/wood_floor
+  author: Dimitrios Savva
+  licence: CC0
+  retrieved: 2026-12-21
+  size: [2048, 2048]
+  sha256: 7635fb74edd2c23dff9fda32b4c542f782a31a81503c81f204daf6f665a8c2ae
 game/decor/finishes/travertine_ao.res: {original: true, size: [1536, 768], sha256: 526383ddbb15c26dc0997e1af0f82bb5b25d7c41017c7355c46a96aa33b8d761}
 game/decor/finishes/travertine_color.res: {original: true, size: [1536, 768], sha256: 4aba55c204cc0ba1f551b149d8ca9adfdb0afb17453f5d7a11252fc3d8d5e4a4}
 game/decor/finishes/travertine_normal.res: {original: true, size: [1536, 768], sha256: 00b580f4e9474008fcf44f7d84a6c4d20aefa5b708ec5b23d15476c58dcfdef6}

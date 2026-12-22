@@ -66,6 +66,20 @@ class AssetGate(unittest.TestCase):
         path.write_bytes(b'changed')
         self.check('--provenance', 'wind.wav', 'sha256')
 
+    def test_third_party_packed_texture(self):
+        path = self.root / 'assets/boards.res'
+        path.write_bytes(b'example')
+        (self.root / '.gitattributes').write_text('*.res filter=lfs\n*.glb filter=lfs\n*.blend filter=lfs\n')
+        manifest = self.root / 'assets/PROVENANCE.yaml'
+        entries = yaml.safe_load(manifest.read_text())
+        entry = entries['assets/boards.res'] = dict(source='https://example.org/boards', author='Studio',
+            retrieved='2026-12-01', sha256=hashlib.sha256(path.read_bytes()).hexdigest(), licence='CC0')
+        manifest.write_text(yaml.safe_dump(entries))
+        self.check('--provenance', 'boards.res', 'only textures')
+        entry['size'] = [2048, 2048]
+        manifest.write_text(yaml.safe_dump(entries))
+        self.check('--provenance')
+
     def test_unlisted_art(self):
         (self.root / 'art/unknown.dat').touch()
         self.check('--provenance', 'unknown.dat', 'unlisted')
