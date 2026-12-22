@@ -14,6 +14,10 @@ const EASE := 0.25
 const MAX_STEP := 0.125 # Half a floor cell so the nearest edge stays on this side.
 const STAND := Vector3.UP * 1.65
 const SIT_SECONDS := 0.6
+const LOOK_SPEED := 1.75
+const LOOK_ACCEL := 14.0
+const LOOK_DECEL := 18.0
+const PITCH_LIMIT := 1.4
 
 var body: Node3D
 var eye: Camera3D
@@ -29,6 +33,7 @@ var velocity: Vector3:
 	get: return _velocity
 var _route := PackedVector3Array()
 var _velocity := Vector3.ZERO
+var _look_velocity := Vector2.ZERO
 var _stride := 0.0
 var _standing_angles := Vector3.ZERO
 var _from: Transform3D
@@ -91,6 +96,11 @@ func visit(point: Vector3, facing: Vector3) -> bool:
 func stop() -> void:
 	_route.clear()
 	_velocity = Vector3.ZERO
+	stop_look()
+
+
+func stop_look() -> void:
+	_look_velocity = Vector2.ZERO
 
 
 # Stand level at a place, facing its forward. Drops any walk or seat return
@@ -105,9 +115,34 @@ func arrive(place: Transform3D) -> void:
 
 
 func look(delta: Vector2) -> void:
+	stop_look()
 	if not seated and _time >= SIT_SECONDS:
-		eye.rotation.y -= delta.x
-		eye.rotation.x = clampf(eye.rotation.x - delta.y, -1.4, 1.4)
+		_apply_look(delta)
+
+
+func step_look(delta: float, stick: Vector2, instant := false) -> void:
+	if seated or _time < SIT_SECONDS or delta <= 0.0:
+		stop_look()
+		return
+	var target := stick * LOOK_SPEED
+	if instant:
+		_look_velocity = target
+	else:
+		var rate := LOOK_ACCEL if stick != Vector2.ZERO else LOOK_DECEL
+		_look_velocity = _look_velocity.lerp(target, 1.0 - exp(-rate * delta))
+		if stick == Vector2.ZERO and _look_velocity.length_squared() < 1e-6:
+			_look_velocity = Vector2.ZERO
+	if _look_velocity != Vector2.ZERO:
+		if _apply_look(_look_velocity * delta):
+			_look_velocity.y = 0.0
+
+
+func _apply_look(delta: Vector2) -> bool:
+	eye.rotation.y -= delta.x
+	var raw_pitch := eye.rotation.x - delta.y
+	var clamped := clampf(raw_pitch, -PITCH_LIMIT, PITCH_LIMIT)
+	eye.rotation.x = clamped
+	return not is_equal_approx(raw_pitch, clamped)
 
 
 func step(delta: float, stick: Vector2, sprint := false) -> void:
@@ -171,6 +206,7 @@ func sit(camera: Camera3D, key: String) -> void:
 
 
 func leave() -> void:
+	stop_look()
 	if not seated:
 		return
 	seated = false

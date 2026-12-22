@@ -1,0 +1,131 @@
+extends "res://tests/case.gd"
+
+const Walk = preload("res://core/interaction/walk.gd")
+const MotionBlur = preload("res://core/interaction/motion_blur.gd")
+
+
+func _make_walk() -> Array:
+	var host := Node3D.new()
+	var body := Node3D.new()
+	var eye := Camera3D.new()
+	body.add_child(eye)
+	host.add_child(body)
+	var walk := Walk.new()
+	host.add_child(walk)
+	walk.setup(body, eye)
+	return [host, walk, eye]
+
+
+func test_arrow_look_eases_in_and_out_and_respects_reduced_motion() -> void:
+	var rig := _make_walk()
+	var host: Node3D = rig[0]
+	var walk: Walk = rig[1]
+	var eye: Camera3D = rig[2]
+	var dt := 1.0 / 60.0
+	var raw_step := Walk.LOOK_SPEED * dt
+
+	walk.step_look(dt, Vector2(1.0, 0.0), false)
+	var first := -eye.rotation.y
+	check(first > 0.0 and first < raw_step * 0.5, "arrow turn eases in on first frame")
+
+	var prev := eye.rotation.y
+	for _i in 20:
+		prev = eye.rotation.y
+		walk.step_look(dt, Vector2(1.0, 0.0), false)
+	var steady := prev - eye.rotation.y
+	check(steady > first and steady <= raw_step * 1.01, "arrow turn ramps up toward steady speed")
+
+	var before_release := eye.rotation.y
+	walk.step_look(dt, Vector2.ZERO, false)
+	var coast := before_release - eye.rotation.y
+	check(coast > 0.0 and coast < steady, "arrow release coasts down smoothly")
+	for _i in 45:
+		walk.step_look(dt, Vector2.ZERO, false)
+	var settled := eye.rotation.y
+	walk.step_look(dt, Vector2.ZERO, false)
+	check(eye.rotation.y == settled, "arrow coast settles completely to rest")
+
+	eye.rotation = Vector3.ZERO
+	walk.step_look(dt, Vector2(1.0, 0.0), true)
+	check(is_equal_approx(-eye.rotation.y, raw_step), "reduced motion applies arrow turn immediately")
+	var snapped := eye.rotation.y
+	walk.step_look(dt, Vector2.ZERO, true)
+	check(eye.rotation.y == snapped, "reduced motion stops with zero coasting")
+	host.free()
+
+
+func test_direct_look_and_stop_clear_arrow_momentum_and_clamp_pitch() -> void:
+	var rig := _make_walk()
+	var host: Node3D = rig[0]
+	var walk: Walk = rig[1]
+	var eye: Camera3D = rig[2]
+	var dt := 1.0 / 60.0
+
+	for _i in 15:
+		walk.step_look(dt, Vector2(1.0, 0.0), false)
+	walk.look(Vector2(0.1, 0.0))
+	var after_mouse := eye.rotation.y
+	walk.step_look(dt, Vector2.ZERO, false)
+	check(eye.rotation.y == after_mouse, "direct mouse look clears prior arrow coast")
+
+	for _i in 60:
+		walk.step_look(dt, Vector2(0.0, -1.0), false)
+	check(is_equal_approx(eye.rotation.x, 1.4), "pitch clamps cleanly at upper limit")
+	walk.step_look(dt, Vector2(0.0, 1.0), false)
+	check(eye.rotation.x < 1.4, "turning back from pitch limit responds right away")
+
+	for _i in 10:
+		walk.step_look(dt, Vector2(1.0, 0.0), false)
+	walk.stop()
+	var after_stop := eye.rotation.y
+	walk.step_look(dt, Vector2.ZERO, false)
+	check(eye.rotation.y == after_stop, "stop clears look momentum")
+	host.free()
+
+
+func test_motion_blur_tracks_camera_rotation_and_hides_when_idle_or_disabled() -> void:
+	var view := SubViewport.new()
+	view.size = Vector2i(1280, 720)
+	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	var eye := Camera3D.new()
+	eye.fov = 80.0
+	view.add_child(eye)
+	eye.make_current()
+	var blur := MotionBlur.new()
+	view.add_child(blur)
+	blur.setup(eye)
+
+	check(blur.layer == -1, "motion blur sits below HUD and menus")
+	var dt := 1.0 / 60.0
+	blur.advance(dt, 35, true)
+	check(not blur.is_active(), "first frame seeds basis without blurring")
+	blur.advance(dt, 35, true)
+	check(not blur.is_active() and blur.active_angle == 0.0, "stationary camera hides blur pass")
+
+	for _i in 6:
+		eye.rotation.y += 1.75 * dt
+		blur.advance(dt, 35, true)
+	check(blur.is_active() and blur.active_angle > 0.0, "head turn enables blur pass")
+	var angle_35 := blur.active_angle
+
+	eye.rotation.y += 1.75 * dt
+	blur.advance(dt, 70, true)
+	check(blur.active_angle > angle_35, "higher strength increases shutter blur")
+
+	for _i in 15:
+		blur.advance(dt, 70, true)
+	check(not blur.is_active() and blur.active_angle == 0.0, "stopping turn settles and hides blur pass")
+
+	eye.rotation.y += 1.75 * dt
+	blur.advance(dt, 0, true)
+	check(not blur.is_active(), "strength 0 disables blur")
+
+	eye.rotation.y += 1.75 * dt
+	blur.advance(dt, 50, false)
+	check(not blur.is_active(), "disallowed state disables blur")
+
+	blur.advance(dt, 50, true)
+	eye.rotation.y += PI * 0.5
+	blur.advance(dt, 50, true)
+	check(not blur.is_active(), "large camera cut never triggers a blur flash")
+	view.free()
