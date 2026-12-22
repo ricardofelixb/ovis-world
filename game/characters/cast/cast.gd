@@ -7,6 +7,8 @@ const Vapour = preload("res://core/presentation/vapour.gd")
 const EYE_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .160, &"penguin": .192, &"arch": .177, &"herald": .164, &"pi": .195}
 const JAW_DEPTH: Dictionary[StringName, float] = {&"bot": .194, &"crab": .160, &"penguin": .19, &"arch": .177, &"herald": .174, &"pi": .188}
 const SEAT_EYES = Vector3(0, .50, 0)
+# From the back of the neck up to the middle of the head.
+const NECK := Vector3(0, .19, .08)
 const FOCUS_EYES := .62
 const FOCUS_SMILE := .60
 const NOD_DURATION := 0.42
@@ -117,6 +119,12 @@ func acknowledge_send() -> void:
 	_nod = NOD_DURATION
 	_clear_habit()
 	_refresh()
+
+# Heads are modelled around their middle. Tip them down from the neck instead, or a
+# square chin swings back into the chest.
+static func neck_shift(pitch: float, yaw: float) -> Vector3:
+	var tipped := Basis(Vector3.RIGHT, maxf(pitch, 0)) * NECK
+	return Basis(Vector3.UP, yaw) * (tipped - NECK)
 
 static func jaw_offset(species: StringName) -> Vector3:
 	# Keep Pi's mouth above the steep lower curve of the visor at both scales.
@@ -452,12 +460,12 @@ func _pose(delta: float) -> void:
 	var tilt_target := 0.08 if _listening and not _reduced else 0.0
 	_tilt = lerpf(_tilt, tilt_target, 1.0 - exp(-delta * 10.0)) if smooth else tilt_target
 	var roll := -.11 if asking else _tilt + .09 * _habit_side * glance_amt + .046 * sin(t*1.5)
-	_head.position = SEAT_EYES + Vector3(0.0, bob, _lean)
 	_pitch = _look.x - joy*.08 + nod_pitch
+	_head.position = SEAT_EYES + Vector3(0.0, bob, _lean) + neck_shift(_pitch, _look.y)
 	_head.rotation = Vector3(_pitch, _look.y, roll)
 	if _species == &"crab":
 		# Swivel the base too, so the two halves still read as one block.
-		_parts.Body.rotation.y = _look.y * .75
+		_parts.Body.rotation.y = _look.y
 	_expression(_eye_look, pleased, asking, cigar_show, delta)
 	for side: int in [-1,1]:
 		if _species == &"herald":

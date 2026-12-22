@@ -291,6 +291,30 @@ func test_syllable_emphasis_leaves_no_nod_or_jaw_offset_at_rest() -> void:
 	actor.free()
 
 
+func test_working_heads_tilt_from_the_neck() -> void:
+	var actor := Cast.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(actor)
+	actor.set_reduced_motion(true)
+	actor.set_mood(&"stab")
+	for species: StringName in [&"crab", &"arch", &"bot"]:
+		actor.set_species(species)
+		var head := actor.get_node("Head") as MeshInstance3D
+		var box := head.mesh.get_aabb()
+		var chin := Vector3(0, box.position.y, box.end.z)
+		var heading := Basis(Vector3.UP, head.rotation.y)
+		var tucked := (heading.inverse() * (head.transform * chin)).z
+		check(head.rotation.x > .3, "%s looks down" % species)
+		check(tucked > chin.z - .02, "%s keeps its chin in front of its chest" % species)
+	actor.set_species(&"crab")
+	# The largest turn a desk asks for.
+	actor.set("_reading", Vector2(.15, -.54))
+	actor._pose(0)
+	var block := actor.get_node("Body") as Node3D
+	check(is_equal_approx(block.rotation.y, (actor.get_node("Head") as Node3D).rotation.y),
+		"Claude turns as one block")
+	actor.free()
+
+
 func _check_cigar_puffs(cues: Cues, actor: Cast, species: String) -> void:
 	var cigar := actor.find_child("Cigar", true, false) as Node3D
 	check(cigar != null, "%s has a cigar" % species)
