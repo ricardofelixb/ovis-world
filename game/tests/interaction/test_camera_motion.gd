@@ -175,6 +175,55 @@ func test_shift_eases_speed_in_both_directions_over_a_quarter_second() -> void:
 	NavigationServer3D.free_rid(map)
 
 
+func _shift(pressed: bool) -> void:
+	var key := InputEventKey.new()
+	key.keycode = KEY_SHIFT
+	key.location = KEY_LOCATION_LEFT
+	key.pressed = pressed
+	Input.parse_input_event(key)
+	Input.flush_buffered_events()
+
+
+func test_sprint_fov_follows_speed_and_resets_on_release_menu_and_reduced_motion() -> void:
+	var loader := _mount_roaming()
+	var map := _navigation_map()
+	var walk := controls.walk
+	var saved_reduced := walk.session.reduced_motion
+	walk.session.reduced_motion = false
+	walk.fov = 73.0
+	Input.action_press("forward")
+	controls.advance(0.5)
+	_shift(true)
+	controls.advance(0.125)
+	check(is_equal_approx(walk.eye.fov, walk.fov + 2.0), "lens follows sprint on the same frame")
+	controls.advance(0.125)
+	check(is_equal_approx(walk.eye.fov, walk.fov + 4.0), "full sprint widens the configured lens")
+	_shift(false)
+	controls.advance(0.125)
+	check(is_equal_approx(walk.eye.fov, walk.fov + 2.0), "lens eases back on Shift release")
+	controls.advance(0.125)
+	check(walk.eye.fov == walk.fov, "walking restores the configured lens exactly")
+
+	_shift(true)
+	controls.advance(0.25)
+	controls.picker.show()
+	controls.advance(0.01)
+	check(walk.eye.fov == walk.fov and walk.velocity == Vector3.ZERO, "menu clears sprint and its lens")
+	controls.picker.hide()
+	controls.advance(0.0625)
+	check(walk.eye.fov > walk.fov and walk.eye.fov < walk.fov + 1.0, "sprint starts fresh after a menu")
+	walk.session.reduced_motion = true
+	controls.advance(0.25)
+	check(walk.eye.fov == walk.fov and is_equal_approx(walk.velocity.length(), Walk.SPRINT_SPEED),
+		"reduced motion suppresses the lens change without slowing sprint")
+	_shift(false)
+	Input.action_release("forward")
+	walk.session.reduced_motion = saved_reduced
+	controls.free()
+	loader.free()
+	NavigationServer3D.free_rid(map)
+
+
 func test_motion_blur_tracks_camera_rotation_and_hides_when_idle_or_disabled() -> void:
 	var view := SubViewport.new()
 	view.size = Vector2i(1280, 720)
