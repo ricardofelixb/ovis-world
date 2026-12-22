@@ -117,6 +117,10 @@ func focus_monitor(monitor: MeshInstance3D = null) -> void:
 			_apply_scaling_mode(current)
 
 
+func focused_monitor() -> MeshInstance3D:
+	return _monitor
+
+
 func _apply_scaling_mode(view: Viewport) -> void:
 	var mode: Viewport.Scaling3DMode = ROWS[preset].mode
 	# Screen-space glyph changes have no motion vectors. Keep Low's scale but

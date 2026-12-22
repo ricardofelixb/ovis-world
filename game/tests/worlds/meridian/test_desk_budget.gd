@@ -569,3 +569,73 @@ func test_ultra_corner_windows_track_and_cull_each_wall_independently() -> void:
 	graphics.select(previous)
 	graphics.overrides.assign(overrides)
 	view.free()
+
+
+func test_window_reflections_skip_what_the_focused_monitor_hides() -> void:
+	var view := SubViewport.new()
+	view.size = Vector2i(2560, 1440)
+	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	var graphics := _session().graphics
+	var previous := graphics.preset
+	var overrides := graphics.overrides.duplicate()
+	graphics.select("ultra")
+	var room := Room.instantiate()
+	view.add_child(room)
+	var desk := Desk.instantiate() as Node3D
+	room.get_node("desk_slot_reading_room").add_child(desk)
+	var monitor := desk.get_node("monitor_surface") as MeshInstance3D
+	var panes := room.get_node("Studio/Panorama") as MeshInstance3D
+	var north := _reflection_for(panes, &"office")
+	var masks := north.find_children("*", "MeshInstance3D", true, false)
+	check(masks.size() == 1, "One mask for the north reflection")
+	if masks.size() == 1:
+		var mask := masks[0] as MeshInstance3D
+		var eye := desk.get_node("focus_camera") as Camera3D
+		eye.make_current()
+		RenderingServer.frame_pre_draw.emit()
+		check(not mask.visible, "No mask before a desk takes focus")
+		graphics.focus_monitor(monitor)
+		RenderingServer.frame_pre_draw.emit()
+		var twin := north.get_camera_3d()
+		check(mask.visible and mask.layers & twin.cull_mask, "Only the reflection draws the mask")
+		for other: SubViewport in panes.find_children("*", "SubViewport", true, false):
+			check(other == north or not mask.layers & other.get_camera_3d().cull_mask, "Hidden from the other walls")
+		for camera: Node in [eye, desk.get_node("GlassProbe"), room.get_node("Lighting/Reading")]:
+			var drawn: int = camera.get("cull_mask")
+			check(not mask.layers & drawn, "Hidden from %s" % camera.name)
+		check(mask.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			and mask.gi_mode == GeometryInstance3D.GI_MODE_DISABLED, "The mask never lights or shades the room")
+		# Screen X is reversed in the mirror. The glass samples up to 1.3 texels away.
+		var texel := Vector2(view.size) / Vector2(north.size)
+		for from: Vector3 in [Vector3(0, 1.2, 0.65), Vector3(0.7, 1.5, 0.9), Vector3(-0.9, 1.6, 1.1)]:
+			eye.position = from
+			eye.look_at(monitor.global_position + Vector3(0.1, 0, 0))
+			eye.fov = 80.0
+			RenderingServer.frame_pre_draw.emit()
+			var screen := (monitor.mesh as QuadMesh).size * 0.5
+			var cover := (mask.mesh as QuadMesh).size * 0.5
+			check(mask.visible, "Mask the monitor from %s" % from)
+			for corner: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]:
+				var glass := monitor.global_transform * Vector3(screen.x * corner.x, screen.y * corner.y, 0)
+				var near := monitor.global_transform * Vector3(cover.x * corner.x, cover.y * corner.y, 0)
+				var twin_corner := mask.global_transform * Vector3(-cover.x * corner.x, cover.y * corner.y, 0)
+				check(twin_corner.is_equal_approx(Vector3(near.x, near.y, -14 - near.z)), "Mirror the monitor about z = -7")
+				check((eye.unproject_position(glass) - eye.unproject_position(near)).length() > 1.3 * texel.x,
+					"Stay inside the bezel at %s" % from)
+		for from: Vector3 in [Vector3(0, 1.2, -0.8), Vector3(1.2, 1.2, 0.1), Vector3(0, 1.4, 2.6)]:
+			eye.position = from
+			RenderingServer.frame_pre_draw.emit()
+			check(not mask.visible, "No mask from behind, edge on or far away: %s" % from)
+		eye.position = Vector3(0, 1.2, 0.65)
+		monitor.hide()
+		RenderingServer.frame_pre_draw.emit()
+		check(not mask.visible, "A hidden monitor hides nothing")
+		monitor.show()
+		RenderingServer.frame_pre_draw.emit()
+		check(mask.visible, "The mask returns with the monitor")
+		graphics.focus_monitor()
+		RenderingServer.frame_pre_draw.emit()
+		check(not mask.visible, "Leaving the desk removes the mask")
+	graphics.select(previous)
+	graphics.overrides.assign(overrides)
+	view.free()
