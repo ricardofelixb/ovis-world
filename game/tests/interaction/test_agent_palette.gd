@@ -193,3 +193,35 @@ func test_reduced_motion_entry_and_theme() -> void:
 	check(focus and focus.border_color == UiTheme.BRASS and focus.corner_radius_top_left == 0, "search uses UiTheme")
 	check(palette.layer == 4 and palette._shade.theme != null, "drawn over the world with the shared theme")
 	palette.free()
+
+
+func test_open_prefers_current_agent_and_typing_resets_to_top_match() -> void:
+	var agents := _roster()
+	var seats := Seating.new()
+	seats.reconcile(agents, "", Vector2i.ZERO, machines)
+	var palette := Palette.new()
+	tree.root.add_child(palette)
+	var floors := _floors(seats)
+	palette.open(agents, seats, floors, false, true, "west")
+	check(palette.selected == "west", "opening with a current agent highlights that agent")
+	palette.search.text = "orch"
+	palette.search.text_changed.emit(palette.search.text)
+	check(palette.selected == _agent_keys(palette)[0], "typing selects the top search match")
+	palette.close()
+	palette.open(agents, seats, floors, false, true, "missing")
+	check(palette.selected == _agent_keys(palette)[0], "unknown preferred agent falls back to the top row")
+	palette.free()
+
+
+func test_floor_rows_sort_by_workspace_then_priority() -> void:
+	var agents := {
+		"z_idle":_agent("m1", "ZIdle", "Zebra", {"attention":"idle"}),
+		"z_busy":_agent("m1", "ZBusy", "Zebra", {"attention":"working"}),
+		"a_idle":_agent("m1", "AIdle", "Alpha", {"attention":"idle"}),
+		"a_busy":_agent("m1", "ABusy", "Alpha", {"attention":"working"}),
+		"no_ws":_agent("m1", "Blank", "", {"attention":"working", "workspaceId":"", "workspaceLabel":""}),
+	}
+	var palette := _mount(agents)
+	check(_agent_keys(palette) == ["a_busy", "a_idle", "z_busy", "z_idle", "no_ws"],
+		"agents on a floor sort by workspace name, then priority inside each workspace, with blank workspaces last")
+	palette.free()

@@ -11,6 +11,8 @@ const SPRINT_SPEED := 3.3
 const WALK_INTENSITY := 0.55
 const MIN_STEP_INTENSITY := 0.15
 const EASE := 0.25
+const SPRINT_FOV_IN_SECONDS := 0.55
+const SPRINT_FOV_OUT_SECONDS := 0.45
 const MAX_STEP := 0.125 # Half a floor cell so the nearest edge stays on this side.
 const STAND := Vector3.UP * 1.65
 const SIT_SECONDS := 0.6
@@ -34,11 +36,16 @@ var moving: bool:
 	get: return not _route.is_empty()
 var sprint_blend: float:
 	get: return smoothstep(0.0, 1.0, _sprint_progress)
+var sprint_fov_blend: float:
+	get:
+		var t := _sprint_fov_progress
+		return t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
 var velocity: Vector3:
 	get: return _velocity * lerpf(1.0, SPRINT_SPEED / SPEED, sprint_blend)
 var _route := PackedVector3Array()
 var _velocity := Vector3.ZERO
 var _sprint_progress := 0.0
+var _sprint_fov_progress := 0.0
 var _look_velocity := Vector2.ZERO
 var _stride := 0.0
 var _standing_angles := Vector3.ZERO
@@ -102,9 +109,10 @@ func visit(point: Vector3, facing: Vector3) -> bool:
 func stop() -> void:
 	_route.clear()
 	_velocity = Vector3.ZERO
-	if standing and _sprint_progress > 0.0:
+	if standing and (_sprint_progress > 0.0 or _sprint_fov_progress > 0.0):
 		eye.fov = fov
 	_sprint_progress = 0.0
+	_sprint_fov_progress = 0.0
 	stop_look()
 
 
@@ -179,6 +187,8 @@ func step(delta: float, stick: Vector2, sprint := false) -> void:
 	# Ease walking and Shift independently so both can finish in the same quarter second.
 	var sprinting := sprint and stick != Vector2.ZERO
 	_sprint_progress = move_toward(_sprint_progress, 1.0 if sprinting else 0.0, delta / EASE)
+	_sprint_fov_progress = move_toward(_sprint_fov_progress, 1.0 if sprinting else 0.0,
+		delta / (SPRINT_FOV_IN_SECONDS if sprinting else SPRINT_FOV_OUT_SECONDS))
 	_velocity = _velocity.move_toward(heading * SPEED, SPEED * delta / EASE)
 	var pace := velocity
 	if pace.is_zero_approx():
