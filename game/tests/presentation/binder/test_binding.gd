@@ -27,6 +27,11 @@ func test_directory_names_idle_machines_and_numbers_their_overflow_separately() 
 	east.name = "Observatory"
 	session.mirror.apply(snapshot)
 	check(binder.floors[0].machine == "Observatory", "follow a rename without any leads")
+	var address := binder.stations[0].desk.get_node("nameplate/Status") as Label3D
+	binder.travel(2)
+	check(address.text.begins_with("F2"), "vacant desks also change address on arrival")
+	binder.travel(1)
+	check(address.text.begins_with("F1"), "return restores the vacant desk address")
 	binder.travel(2)
 	check(binder.current_floor == 2 and binder.floors[1].machine == "Orchard", "stand on Orchard before Observatory overflows")
 	for pc: String in ["east", "west"]:
@@ -144,6 +149,17 @@ func test_glass_leaves_names_to_the_desk_and_keeps_actionable_alerts() -> void:
 		check(plate.text == title and title not in " ".join(glass.lines), "pane name on brass only: " + title)
 		check(binder.identity("lead") == fingerprint, "a rename is not a focus change")
 	check(glass.text == "Audit tokens" and glass.alert == "", "current plan, no status heading or helper count")
+	var station := binder.stations[0]
+	session.mirror.agents.lead.plan.current = "Review permissions"
+	session.mirror.changed.emit()
+	check(glass.text == "Review permissions", "an in-place plan edit updates the glass")
+	session.mirror.agents.child.species = "penguin"
+	session.mirror.changed.emit()
+	var helper := station.team.targets()["child"] as Binder.Team.Miniature
+	check(helper.species == &"penguin", "a helper edit updates its miniature without changing the lead")
+	session.comfort.values.reduce_motion = true
+	session.comfort.changed.emit()
+	check(not helper.is_processing() and not station.cues._vapour.visible, "reduced motion reaches both seats")
 	a.pendingPrompt = true
 	session.mirror.apply(snapshot)
 	check(glass.alert == "Approval pending", "approval stays visible")
@@ -155,6 +171,8 @@ func test_glass_leaves_names_to_the_desk_and_keeps_actionable_alerts() -> void:
 	session.mirror.apply(snapshot)
 	check([glass.text, glass.alert] == ["Reconnecting", ""], "no stale claims")
 	snapshot.needsSnapshot = false
+	session.mirror.apply(snapshot)
+	check(glass.alert == "Needs input", "reconnect restores the same lead")
 	rows.clear()
 	session.mirror.apply(snapshot)
 	check(glass.text == "Vacant", "clear occupant")

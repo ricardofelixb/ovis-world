@@ -569,6 +569,40 @@ func test_seated_desk_is_not_previewed() -> void:
 	room.free()
 
 
+func test_other_desks_can_change_during_a_lamp_fade_and_preview_updates() -> void:
+	var parts := _setup()
+	var peer: Peer = parts[1]
+	var binder: Binder = parts[2]
+	var room: Node = parts[3]
+	var lead := _lead(0)
+	var other := _lead(1)
+	lead.needsYou = true
+	other.capabilities = {}
+	_snapshot(peer, {lead.key:lead, other.key:other})
+	var desk := binder.stations[0]
+	var row: Dictionary = peer.mirror.agents[lead.key]
+	row.needsYou = false
+	peer.mirror.changed.emit()
+	var fade := desk.cues._pulse
+	check(not desk.cues.raised and fade.is_running(), "an in-place edit starts the fade back to warm")
+	_patch(peer, str(other.key), {"attention":"idle"})
+	check(fade.is_running(), "a neighbour changing status leaves the fade running")
+	binder._poll_previews(10_000)
+	_reply(peer, _reads(peer)[0], "Reviewing", "git diff")
+	var changes := []
+	binder.changed.connect(func() -> void: changes.append(desk.screen.command))
+	peer.mirror.changed.emit()
+	check(changes == ["git diff"] and fade.is_running(), "an unchanged refresh still signals without repainting")
+	binder._poll_previews(25_000)
+	peer.mirror.changed.emit()
+	check(changes == ["git diff", ""] and fade.is_running(), "the action expires without restarting the lamp")
+	_activity(peer, str(lead.key))
+	binder._poll_previews(26_000)
+	_reply(peer, _reads(peer)[0], "Reviewing", "git diff")
+	check(desk.screen.command == "git diff", "the same action can return after expiry")
+	room.free()
+
+
 func test_prompt_and_age_lifecycle_across_refreshes_and_floors() -> void:
 	var parts := _setup()
 	var peer: Peer = parts[1]
