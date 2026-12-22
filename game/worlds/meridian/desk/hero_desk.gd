@@ -4,6 +4,7 @@ extends Node3D
 ## Parent at a desk_slot_* marker. The guest looks down local -Z.
 ## The mascot faces +Z, home row 30 cm ahead.
 const SessionState = preload("res://core/session.gd")
+const District = preload("res://decor/district/district.gd")
 const MONITOR_SURFACE := ^"monitor_surface"
 const LAMP := ^"lamp"
 const FLAG := ^"flag"
@@ -104,6 +105,9 @@ func _ready() -> void:
 	# The shader filters the unmipmapped card at distance and oblique angles.
 	(monitor_surface.material_override as ShaderMaterial).set_shader_parameter("card", _card.get_texture())
 	monitor_surface.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Every approach captures the room again. The city starts over 130 m away, past
+	# the probe's 22 m reach, so drawing it six times only stalls that frame.
+	_probe.cull_mask &= ~District.DISTRICT_LAYER
 	_bulb.shadow_caster_mask = 3
 	_bulb.distance_fade_enabled = true
 	_bulb.distance_fade_length = 4.0
