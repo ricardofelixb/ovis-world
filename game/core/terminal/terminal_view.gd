@@ -40,6 +40,8 @@ var _blank := StandardMaterial3D.new()
 var _glass := StandardMaterial3D.new()
 var _split := ShaderMaterial.new()
 var _fonts: Array[FontVariation] = []
+var _glyph_task := -1
+var _stop_glyphs: Semaphore
 # Hinted raster fonts for the 2D displays, which draw at 1:1 screen pixels.
 var _native_fonts: Array[FontVariation] = []
 var _pen: Pen
@@ -104,6 +106,27 @@ func _ready() -> void:
 	_notice.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_notice.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	_notice.add_theme_font_size_override("font_size", 40)
+	_load_fonts()
+	var font := _fonts[0]
+	var size := Vector2i((font.base_font as FontFile).msdf_size, 0)
+	_stop_glyphs = Semaphore.new()
+	_glyph_task = WorkerThreadPool.add_task(_warm_ascii.bind(
+		TextServerManager.get_primary_interface(), font.get_rids()[0], size, _stop_glyphs))
+
+
+static func _warm_ascii(server: TextServer, font: RID, size: Vector2i, stop: Semaphore) -> void:
+	# TextServer locks the font for the whole range. Release it between glyphs for live draws.
+	for code in range(32, 127):
+		if stop.try_wait():
+			return
+		server.font_render_range(font, size, code, code)
+
+
+func _exit_tree() -> void:
+	if _glyph_task != -1:
+		_stop_glyphs.post()
+		WorkerThreadPool.wait_for_task_completion(_glyph_task)
+		_glyph_task = -1
 
 
 func _load_fonts() -> void:
