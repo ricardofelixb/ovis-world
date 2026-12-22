@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { dirname } from "node:path";
 import { capture, suite } from "../shots";
 
 const posixTest = test.skipIf(process.platform === "win32");
@@ -43,13 +44,34 @@ function lines(path: string) {
   return readFileSync(path, "utf8").trim().split("\n");
 }
 
-function expectStopped(count: number) {
-  expect(lines("attempts")).toHaveLength(2);
-  expect(lines("stopped")).toHaveLength(count);
+function expectStopped(count: number, attempts = 2) {
+  expect(lines("attempts")).toHaveLength(attempts);
   for (const pid of lines("pids").join(" ").split(" ")) {
     expect(() => process.kill(Number(pid), 0)).toThrow(/ESRCH/);
   }
+  expect(lines("stopped")).toHaveLength(count);
   for (const folder of lines("folders")) expect(existsSync(folder)).toBeFalse();
+}
+
+for (const [signal, status] of [["SIGINT", 130], ["SIGTERM", 143], ["SIGHUP", 129]] as const) {
+  posixTest(`${signal} stops the detached render before capture exits without retry`, async () => {
+    const child = Bun.spawn([process.execPath, "-e", `
+      import { capture, suite } from ${JSON.stringify(`${import.meta.dir}/../shots.ts`)};
+      await capture(suite("night")[0], "out.png");
+    `], { env: { ...process.env, TMPDIR: dir }, timeout: 4000 });
+    for (let i = 0; i < 100 && !existsSync("folders"); i++) await Bun.sleep(10);
+    expect(existsSync("folders")).toBeTrue();
+    child.kill(signal);
+    try {
+      expect(await child.exited).toBe(status);
+      expectStopped(1, 1);
+      expect(existsSync(dirname(lines("folders")[0]))).toBeFalse();
+    } finally {
+      // A failing regression test must not orphan its own render.
+      const group = Number(lines("pids")[0].split(" ")[0]);
+      try { process.kill(-group, "SIGTERM"); } catch { /* already gone */ }
+    }
+  });
 }
 
 posixTest("retry a frozen clip only after stopping the tree and discarding its frames", async () => {
