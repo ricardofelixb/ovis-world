@@ -157,7 +157,8 @@ func test_terminal_font_size_defaults_clamps_and_persists() -> void:
 func test_office_and_stand_shortcuts_use_fixed_ctrl_shift_chords() -> void:
 	var path := "user://menus-%d.cfg" % Time.get_ticks_usec()
 	var cfg := ConfigFile.new()
-	var shortcuts := {"floors_menu": KEY_F, "agents_menu": KEY_A, "overview_menu": KEY_O, "stand_up": KEY_Q}
+	var shortcuts := {"floors_menu": KEY_F, "agents_menu": KEY_A, "overview_menu": KEY_O,
+		"stand_up": KEY_Q, "jump_back": KEY_LEFT, "jump_forward": KEY_RIGHT}
 	for action: String in shortcuts:
 		cfg.set_value("bindings", action, KEY_M)
 	check(cfg.save(path) == OK, "legacy single-key bindings")

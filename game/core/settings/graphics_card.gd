@@ -220,6 +220,8 @@ func _controls(column: VBoxContainer) -> void:
 	_fixed(office, "Floors", _chord("floors_menu"))
 	_fixed(office, "Overview", _chord("overview_menu"))
 	_fixed(office, "Next alert", _chord("next_alert"))
+	_fixed(office, "Previous visited agent", _chord("jump_back"))
+	_fixed(office, "Next visited agent", _chord("jump_forward"))
 	var desk := _group(column, "Desk")
 	_fixed(desk, "Dictate", _chord("push_to_talk"), _dictate)
 	_dictation_toggle.text = "Tap instead of hold to dictate"

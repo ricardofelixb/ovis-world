@@ -46,6 +46,7 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | Go to what you aim at | E to quick-travel, Enter or click to walk |
 | Select a lead agent | Tab / Shift+Tab |
 | Jump to the next agent waiting on you | Ctrl+Shift+E or click a notification |
+| Step back or forward through visited agents | Ctrl+Shift+Left / Ctrl+Shift+Right |
 | Jump between live leads on the current floor while roaming | Ctrl+Tab / Ctrl+Shift+Tab |
 | Change floors | Ctrl+Shift+F anywhere, or E at the FLOORS panel by the lift |
 | Search agents on every floor and go to one | Ctrl+Shift+A |
