@@ -29,6 +29,9 @@ async function render(name: string, shot: Shot & { sheep?: boolean }, frames: nu
   mkdirSync(dir, { recursive: true });
   const temp = mkdtempSync(`${dir}/frames-`);
   const output = `${dir}/${name}`;
+  // An interrupted capture exits after stopping the render, bypassing finally.
+  const cleanup = () => rmSync(temp, { recursive: true, force: true });
+  process.once("exit", cleanup);
   try {
     await capture(shot, temp, name, frames);
     const samples = Array.from({ length: 5 }, (_, i) => Math.round(i * (frames - 1) / 4));
@@ -40,6 +43,7 @@ async function render(name: string, shot: Shot & { sheep?: boolean }, frames: nu
       "-metadata", `comment=${shot.graybox ? "ovis:graybox" : name}`, `${output}.mp4`);
     console.log(`${output}.mp4 ${output}.png`);
   } finally {
-    rmSync(temp, { recursive: true });
+    process.off("exit", cleanup);
+    cleanup();
   }
 }
