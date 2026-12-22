@@ -223,6 +223,9 @@ func _ready() -> void:
 	if screen:
 		var line := to_local(screen.to_global(Vector3(.18, -.115, 0))) - SEAT_EYES
 		_reading = Vector2(atan2(-line.y, line.length()), atan2(line.x, line.z))
+		# Tipping lowers the head, so aim again from where it ends up.
+		line -= neck_shift(_reading.x, _reading.y)
+		_reading = Vector2(atan2(-line.y, line.length()), atan2(line.x, line.z))
 	_bind_mug()
 	_time = randf_range(0, 10)
 	_blink = randf_range(1, 5)
