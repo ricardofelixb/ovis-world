@@ -13,6 +13,7 @@ const AXES := [["left", "right"], ["forward", "back"], ["look_left", "look_right
 # These Ctrl+Shift chords must never be replaced by a saved single-key binding.
 const CHORDS := {"push_to_talk": KEY_SPACE, "next_alert": KEY_E, "floors_menu": KEY_F,
 	"agents_menu": KEY_A, "overview_menu": KEY_O, "stand_up": KEY_Q,
+	"jump_back": KEY_LEFT, "jump_forward": KEY_RIGHT,
 	"terminal_copy": KEY_C, "terminal_paste": KEY_V}
 const MOUSE := {"point": MOUSE_BUTTON_LEFT, "drag": MOUSE_BUTTON_RIGHT, "settings": MOUSE_BUTTON_MIDDLE}
 const RANGES := {"fov": [70, 100, 1], "sensitivity": [10, 300, 10], "caption_size": [14, 40, 2],

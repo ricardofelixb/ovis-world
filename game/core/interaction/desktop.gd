@@ -9,6 +9,7 @@ const Board = preload("res://core/presentation/operations_board.gd")
 const WorldContract = preload("res://core/world_contract.gd")
 const DESK_MAX_DISTANCE := 12.0
 const SPRINT_FOV := 4.0
+const MAX_JUMP_HISTORY := 32
 # Delay only the roaming prompt. Tab and activation stay instant.
 const GAZE_DWELL_SECONDS := 0.15
 const LEAD_GAZE_DWELL_SECONDS := 0.55
@@ -57,6 +58,8 @@ var _jump_stamp: Array = []
 var _jump_same_floor_only := false
 var _last_hop_key := ""
 var _hop_floor := 0
+var _back_history: Array[String] = []
+var _forward_history: Array[String] = []
 var _playing := false
 var _captured := false
 var _drag := false
@@ -536,6 +539,9 @@ func advance(delta: float) -> void:
 		return
 	var stick := Input.get_vector("left", "right", "forward", "back")
 	var look := Input.get_vector("look_left", "look_right", "look_up", "look_down")
+	# Modifier chords such as Ctrl+Shift+Left/Right must never pan the camera.
+	if Input.is_key_pressed(KEY_CTRL) and Input.is_key_pressed(KEY_SHIFT):
+		look = Vector2.ZERO
 	if pointer.active == _rows:
 		look.y = 0
 	if stick != Vector2.ZERO:
@@ -690,7 +696,37 @@ func _hop_lead(step: int) -> void:
 	_jump_to(next.key, null, true)
 
 
-func _jump_to(key: String, tab_target: Target = null, same_floor_only := false) -> void:
+func _push_history(stack: Array[String], key: String) -> void:
+	if key.is_empty():
+		return
+	if stack.is_empty() or stack[-1] != key:
+		stack.append(key)
+		if stack.size() > MAX_JUMP_HISTORY:
+			stack.pop_front()
+
+
+func _jump_history(forward: bool) -> void:
+	if not _link_ready():
+		return
+	var source := _forward_history if forward else _back_history
+	var opposite := _back_history if forward else _forward_history
+	var current := _current_agent_key()
+	while not source.is_empty():
+		var candidate: String = source.pop_back()
+		if candidate.is_empty() or candidate == current:
+			continue
+		if walk.seated and _session.focused_agent_key == candidate:
+			continue
+		if _jump_agent_stamp(candidate).is_empty():
+			continue
+		_push_history(opposite, current)
+		_jump_to(candidate, null, false, false)
+		return
+	if _session.link.host_state == "connected":
+		feedback.caption("No next agent" if forward else "No previous agent")
+
+
+func _jump_to(key: String, tab_target: Target = null, same_floor_only := false, record_history := true) -> void:
 	if key.is_empty() or not lift.done or _ride.visible or _fade.visible or _card.visible or hire.visible or dismiss.visible or picker.visible:
 		return
 	if not _link_ready():
@@ -700,6 +736,11 @@ func _jump_to(key: String, tab_target: Target = null, same_floor_only := false) 
 	var stamp := _jump_agent_stamp(key)
 	if stamp.is_empty():
 		return
+	if record_history:
+		var origin := _current_agent_key()
+		if not origin.is_empty() and origin != key:
+			_push_history(_back_history, origin)
+			_forward_history.clear()
 	notice.mark_jumped(key)
 	lift.cancel_restore()
 	feedback.play("click")
@@ -988,6 +1029,12 @@ func _handle(event: InputEvent) -> bool:
 				_jump_to(key)
 			elif _link_ready() and _session.link.host_state == "connected" and not notice.has_pending_alert(_session.focused_agent_key):
 				feedback.caption("No other alerts" if notice.waiting_count() > 0 else "All caught up")
+		return true
+	if lift.done and (event.is_action_pressed("jump_back", true, true) or event.is_action_pressed("jump_forward", true, true)):
+		var forward := event.is_action_pressed("jump_forward", true, true)
+		Input.action_release("look_right" if forward else "look_left")
+		if not event.is_echo():
+			_jump_history(forward)
 		return true
 	if lift.done and event.is_action_pressed("floors_menu", true, true):
 		if not event.is_echo():
