@@ -235,8 +235,31 @@ func _open_floors() -> void:
 
 
 func _open_agents() -> void:
+	var current := _current_agent_key()
 	_pause_for_menu()
-	palette.open(_session.visible_agents(), _binder.seating, _binder.floors, _binder.stale, _session.reduced_motion)
+	palette.open(_session.visible_agents(), _binder.seating, _binder.floors, _binder.stale, _session.reduced_motion, current)
+
+
+func _current_agent_key() -> String:
+	if walk.seated and not _session.desk_agent_key.is_empty():
+		return _session.desk_agent_key
+	var gazed := _hit(Pointer.GamepadPointer.ray(walk.eye))
+	if gazed and gazed.desk and not gazed.key.is_empty():
+		for station in _binder.stations:
+			if station.desk == gazed.desk and not station.key.is_empty():
+				if walk.body.global_position.distance_squared_to(station.desk.to_global(Vector3(0, 0, 1.0))) <= 2.25 * 2.25:
+					return station.key
+				break
+	var closest_key := ""
+	var closest_dist := 1.65 * 1.65
+	for station in _binder.stations:
+		if station.key.is_empty() or not station.desk:
+			continue
+		var d := walk.body.global_position.distance_squared_to(station.desk.to_global(Vector3(0, 0, 1.0)))
+		if d < closest_dist:
+			closest_dist = d
+			closest_key = station.key
+	return closest_key
 
 
 func _open_overview() -> void:
@@ -535,7 +558,7 @@ func advance(delta: float) -> void:
 		if _session.reduced_motion:
 			walk.eye.fov = walk.fov
 		else:
-			var target_fov := walk.fov + SPRINT_FOV * walk.sprint_blend
+			var target_fov := walk.fov + SPRINT_FOV * walk.sprint_fov_blend
 			walk.eye.fov = move_toward(walk.eye.fov, target_fov, 30 * delta)
 	_motion_blur.advance(delta, _session.graphics.motion_blur,
 		not _session.reduced_motion and walk.standing and not pointer.active)
