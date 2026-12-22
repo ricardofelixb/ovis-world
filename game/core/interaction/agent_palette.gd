@@ -51,7 +51,10 @@ func _init() -> void:
 	_plate.add_child(search)
 	search.placeholder_text = "Search agents, workspaces or machines"
 	search.context_menu_enabled = false
-	search.text_changed.connect(func(_text: String) -> void: _rebuild())
+	search.text_changed.connect(func(_text: String) -> void:
+		if not search.text.strip_edges().is_empty():
+			selected = ""
+		_rebuild())
 	_plate.add_child(_list)
 	_list.clip_contents = true
 	_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -59,9 +62,9 @@ func _init() -> void:
 	_shade.resized.connect(_layout)
 
 
-func open(agents: Dictionary, seating: Seating, floors: Array[Floor], stale: bool, reduced: bool) -> void:
+func open(agents: Dictionary, seating: Seating, floors: Array[Floor], stale: bool, reduced: bool, preferred := "") -> void:
 	search.text = ""
-	selected = ""
+	selected = preferred
 	_scroll = 0
 	update(agents, seating, floors, stale)
 	show()
@@ -128,7 +131,7 @@ func _rebuild() -> void:
 	for i in groups.size():
 		if groups[i].is_empty():
 			continue
-		groups[i].sort_custom(_by_priority)
+		groups[i].sort_custom(_by_workspace)
 		var entry := _floors[i]
 		var machine := entry.machine + ("  ·  " + entry.part if entry.part else "")
 		rows.append({"title":"FLOOR %02d" % (i + 1), "machine":machine})
@@ -143,7 +146,13 @@ static func _by_place(a: Dictionary, b: Dictionary) -> bool:
 	return a.place < b.place if a.place != b.place else a.key < b.key
 
 
-static func _by_priority(a: Dictionary, b: Dictionary) -> bool:
+static func _by_workspace(a: Dictionary, b: Dictionary) -> bool:
+	var wa := str(a.workspace).to_lower()
+	var wb := str(b.workspace).to_lower()
+	if wa != wb:
+		if wa.is_empty() or wb.is_empty():
+			return not wa.is_empty()
+		return wa < wb
 	return a.priority < b.priority if a.priority != b.priority else _by_place(a, b)
 
 

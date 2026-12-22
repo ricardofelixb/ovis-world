@@ -142,12 +142,23 @@ func test_ctrl_shift_a_opens_searches_and_jumps_across_floors() -> void:
 
 	# Enter jumps to an agent on another machine's floor.
 	root.push_input(_chord())
+	check(palette.selected == "a", "opening while seated pre-selects the current seated agent")
 	_type(root, "beryl")
 	root.push_input(_key(KEY_ENTER))
 	check(not palette.visible and loader.binder.current_floor == 2 and session.focused_agent_key.is_empty(),
 		"Enter closes the palette and jumps to the West floor without focusing a terminal")
 	_check_jump("b")
 	check(not _has_terminal_key(peer.frames), "choosing never leaks Enter to the terminal")
+
+	# Re-opening while standing with Beryl pre-selects Beryl; walking away falls back to top row.
+	root.push_input(_chord())
+	check(palette.visible and palette.selected == "b", "opening right after jumping pre-selects the agent you are with")
+	root.push_input(_key(KEY_ESCAPE))
+	loader.user.global_position = Vector3(0, 0, 5.1)
+	controls.walk.eye.rotation = Vector3.ZERO
+	root.push_input(_chord())
+	check(palette.visible and palette.selected == "a", "opening away from any desk falls back to the default top row")
+	root.push_input(_key(KEY_ESCAPE))
 
 	controls.free()
 	NavigationServer3D.free_rid(map)
