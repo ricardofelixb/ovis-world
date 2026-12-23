@@ -37,6 +37,7 @@ var _board: Board
 const Binder = preload("res://core/presentation/desk_binder.gd")
 var picker := preload("res://core/arrival/floor_picker.gd").new()
 var palette := preload("agent_palette.gd").new()
+var usage := preload("usage.gd").new()
 var overview := preload("office_overview.gd").new()
 var _binder: Binder
 var _people: Dictionary[String, Target] = {}
@@ -176,6 +177,9 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	picker.cancelled.connect(_on_picker_cancelled)
 	picker.chosen.connect(_travel)
 	picker.new_workspace.connect(_open_new_workspace)
+	add_child(usage)
+	usage.setup(_session.link)
+	palette.strip.usage = usage
 	add_child(palette)
 	palette.chosen.connect(_jump_to)
 	palette.visibility_changed.connect(_menu_visibility_changed)
@@ -240,6 +244,7 @@ func _open_floors() -> void:
 func _open_agents() -> void:
 	var current := _current_agent_key()
 	_pause_for_menu()
+	usage.refresh()
 	palette.open(_session.visible_agents(), _binder.seating, _binder.floors, _binder.stale, _session.reduced_motion, current)
 
 

@@ -10,11 +10,13 @@ const HOUR := 3600000
 
 var tree := Engine.get_main_loop() as SceneTree
 var peer := Peer.new()
-var usage := Usage.new()
-var palette := Palette.new()
+var usage: Usage
+var palette: Palette
 
 
 func _connect() -> void:
+	usage = Usage.new()
+	palette = Palette.new()
 	tree.root.add_child(usage)
 	tree.root.add_child(palette)
 	palette.strip.usage = usage
@@ -51,6 +53,10 @@ func _six() -> Array:
 	return ["kimi", "claude", "codex", "grok", "cursor", "copilot"].map(func(id: String) -> Dictionary: return _plan(id, 10))
 
 
+func _first() -> UsageStrip.Cell:
+	return palette.strip.cells()[0]
+
+
 func _open(height := 1080.0, agents := 0) -> void:
 	var roster := {}
 	var machines := {"m":{"state":"connected", "name":"Sky"}}
@@ -69,16 +75,16 @@ func _open(height := 1080.0, agents := 0) -> void:
 
 
 func _names() -> Array:
-	return palette.strip.cells().map(func(cell: Dictionary) -> String: return cell.name)
+	return palette.strip.cells().map(func(cell: UsageStrip.Cell) -> String: return cell.name)
 
 
-func _caption(cell: Dictionary, width := 190.0) -> String:
+func _caption(cell: UsageStrip.Cell, width := 190.0) -> String:
 	return UsageStrip.caption(cell, width)
 
 
 func test_reads_on_connect_then_only_when_opened_after_a_minute() -> void:
 	_connect()
-	check(peer.frames.size() == 1 and peer.frames[0].type == "usage.read" and peer.frames[0].v == 1, "reads once when connected")
+	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "usage.read" and str(peer.frames[0].v) == "1", "reads once when connected")
 	usage.refresh()
 	check(peer.frames.size() == 1, "one read in flight")
 	_reply([_plan("claude", 10)])
@@ -86,7 +92,7 @@ func test_reads_on_connect_then_only_when_opened_after_a_minute() -> void:
 	check(usage.current and peer.frames.size() == 1, "a fresh report is reused")
 	usage._received_at -= 61
 	usage.refresh()
-	check(peer.frames.size() == 2 and peer.frames[0].id != peer.frames[1].id, "an old report is read again under a new id")
+	check(peer.frames.size() == 2 and str(peer.frames[0].id) != str(peer.frames[1].id), "an old report is read again under a new id")
 	check(usage.plans.size() == 1 and usage.current, "the last report stays up meanwhile")
 	peer.receive({"v":1, "type":"usage.report", "id":"other", "plans":[]})
 	check(usage.plans.size() == 1, "another request's reply is ignored")
@@ -110,31 +116,35 @@ func test_link_loss_dims_numbers_until_the_next_report() -> void:
 	_connect()
 	_reply([_plan("claude", 92)])
 	_open()
-	check(not palette.strip.cells()[0].old, "a live report is not dimmed")
+	check(not _first().old, "a live report is not dimmed")
 	peer.state = Peer.State.RECONNECTING
-	check(palette.strip.cells()[0].old and palette.strip.cells()[0].used == 92.0, "the last numbers stay, dimmed")
+	check(_first().old and _first().used == 92.0, "the last numbers stay, dimmed")
 	usage.refresh()
 	check(peer.frames.size() == 1, "nothing is sent without a link")
 	peer.state = Peer.State.READY
-	check(peer.frames.size() == 2 and palette.strip.cells()[0].old, "a restarted link reads again at once")
+	check(peer.frames.size() == 2 and _first().old, "a restarted link reads again at once")
 	_reply([], "unavailable")
-	check(palette.strip.cells()[0].old, "numbers from before a failed read stay dimmed")
+	check(_first().old, "numbers from before a failed read stay dimmed")
 	_host("reconnecting")
 	_host("connected")
 	_reply([_plan("claude", 5)])
-	check(not palette.strip.cells()[0].old and palette.strip.cells()[0].used == 5.0, "a new report brightens them")
+	check(not _first().old and _first().used == 5.0, "a new report brightens them")
 	_done()
+
+
+func _used(windows: Array, elapsed: int) -> float:
+	return UsageStrip.tightest(windows, elapsed).used
 
 
 func test_tightest_limit_and_restarted_windows() -> void:
 	var windows := [_limit(40, {"kind":"session"}), _limit(72, {"scope":"Sonnet"}), _limit(72), _limit(99, {"resets_in_ms":HOUR})]
-	check(UsageStrip.tightest(windows, 0).used == 99.0, "highest percent wins")
+	check(is_equal_approx(_used(windows, 0), 99), "highest percent wins")
 	var tied := UsageStrip.tightest(windows, HOUR)
-	check(tied.used == 72.0 and not tied.has("scope"), "a restarted limit gives way, and plan-wide wins a tie")
+	check(is_equal_approx(_used(windows, HOUR), 72) and not tied.has("scope"), "a restarted limit gives way, and plan-wide wins a tie")
 	_connect()
 	_reply([_plan("claude", 0, {"windows":[_limit(88, {"kind":"session", "resets_in_ms":1000})]}),
 		_plan("codex", 0, {"windows":[_limit(81.4, {"scope":"Spark"})]})])
-	palette.strip.rows = 1
+	palette.strip.shown = 1
 	usage._received_at -= 2
 	var cells := palette.strip.cells()
 	check(cells[0].percent == "—" and _caption(cells[0]) == "Session · restarted" and cells[0].used < 0, "the old percent is gone after a restart")
@@ -146,21 +156,22 @@ func test_thresholds_follow_the_shown_percent() -> void:
 	for pair: Array in [[0, UiTheme.MUTED], [64, UiTheme.MUTED], [65, UiTheme.BRASS], [79, UiTheme.BRASS],
 		[80, UiTheme.DANGER_BORDER], [100, UiTheme.DANGER_BORDER]]:
 		var used: float = pair[0]
-		check(UsageStrip.fill(used) == pair[1], "fill at %d percent" % used)
+		var color: Color = pair[1]
+		check(UsageStrip.fill(used) == color, "fill at %d percent" % used)
 
 
 func test_countdown_uses_one_short_unit() -> void:
 	for pair: Array in [[1, "1m"], [59 * 60000, "59m"], [HOUR, "1h"], [30 * HOUR, "30h"], [72 * HOUR, "3d"]]:
 		var ms: int = pair[0]
-		check(UsageStrip.span(ms) == pair[1], "%d ms reads %s" % [ms, pair[1]])
+		check(UsageStrip.span(ms) == str(pair[1]), "%d ms reads %s" % [ms, pair[1]])
 
 
 func test_accounts_are_told_apart_and_order_ignores_percent() -> void:
 	_connect()
 	_reply([_plan("kimi", 90), _plan("codex", 1), _plan("claude", 20, {"plan":"max"}), _plan("claude", 30, {"plan":"pro"}),
 		_plan("claude", 40, {"plan":"max"}), _plan("grok", 0, {"windows":[]})])
-	palette.strip.rows = 2
-	check(_names() == ["Claude · Max 1", "Claude · Max 2", "Claude · Pro", "Codex", "Kimi"],
+	palette.strip.shown = 2
+	check(_names() == ["Claude · Max 1", "Claude · Pro", "Claude · Max 2", "Codex", "Kimi"],
 		"provider order, plan names, then numbers; a plan without limits is left out: %s" % [_names()])
 	_reply_again([_plan("copilot", 1, {"plan":"pro"}), _plan("antigravity", 2), _plan("antigravity", 3)])
 	check(_names() == ["Antigravity 1", "Antigravity 2", "Copilot"], "one account needs no plan name")
@@ -177,9 +188,9 @@ func test_more_than_six_keeps_the_ones_nearest_their_limit() -> void:
 	_connect()
 	var plans := _six() + [_plan("devin", 95), _plan("opencode", 0, {"windows":[], "problem":"expired"})]
 	_reply(plans)
-	palette.strip.rows = 2
+	palette.strip.shown = 2
 	check(_names() == ["Claude", "Codex", "Copilot", "Cursor", "Grok", "Devin"], "a tie keeps the first in order: %s" % [_names()])
-	palette.strip.rows = 1
+	palette.strip.shown = 1
 	check(_names() == ["Claude", "Codex", "Devin"], "one row keeps three")
 	check(UsageStrip.columns(4, 2) == [2, 2] and UsageStrip.columns(5, 2) == [3, 2] and UsageStrip.columns(3, 2) == [3]
 		and UsageStrip.columns(1, 1) == [1] and UsageStrip.columns(6, 2) == [3, 3], "short rows spread across the strip")
@@ -189,8 +200,8 @@ func test_more_than_six_keeps_the_ones_nearest_their_limit() -> void:
 func test_problems_replace_or_dim_the_numbers() -> void:
 	_connect()
 	_reply([_plan("claude", 91, {"problem":"expired"}), _plan("codex", 50, {"problem":"failed", "age_ms":3 * HOUR}),
-		_plan("grok", 0, {"windows":[], "problem":"locked", "age_ms":null})])
-	palette.strip.rows = 1
+		_plan("grok", 0, {"windows":[], "problem":"locked", "age_ms":0})])
+	palette.strip.shown = 1
 	var cells := palette.strip.cells()
 	check(cells[0].old and _caption(cells[0]) == "Sign in again", "an expired sign-in asks for a new one")
 	check(cells[1].old and cells[1].percent == "50%" and _caption(cells[1]) == "Week · read 3h ago", "an old reading says its age")
@@ -219,6 +230,10 @@ func test_row_count_is_fixed_while_open() -> void:
 	palette.close()
 	_open()
 	check(not palette.strip.visible and palette._list.position.y == Palette.HEAD, "no subscriptions, no strip")
+	palette.close()
+	usage._received_at -= 61
+	_open()
+	check(usage.waiting and not palette.strip.visible, "checking again for subscriptions holds no row")
 	_done()
 
 
@@ -270,7 +285,8 @@ func test_short_screens_keep_three_agent_rows() -> void:
 		_open(height, 8)
 		var shown := int(palette.strip.size.y / UsageStrip.ROW) if palette.strip.visible else 0
 		seen[shown] = true
-		check(shown == 0 or palette._list.size.y >= Palette.ROW * 3, "three agent rows remain at %d" % height)
+		check(shown == 0 or palette._list.size.y >= Palette.GROUP + Palette.ROW * 3, "three agent rows remain at %d" % height)
+		check(palette.strip.cells().size() == shown * UsageStrip.COLUMNS, "only meters with room are drawn at %d" % height)
 		check(palette._list.position.y + palette._list.size.y + Palette.FOOT == palette._plate.size.y, "list ends at the footer at %d" % height)
 		palette.close()
 	check(seen.has_all([0, 1, 2]), "two rows give way to one, then none")
@@ -278,8 +294,11 @@ func test_short_screens_keep_three_agent_rows() -> void:
 
 
 func test_text_fits_narrow_cells() -> void:
-	var cell := {"name":"Antigravity · Enterprise 2", "percent":"100%", "used":100.0, "old":false,
-		"window":_limit(100, {"scope":"GPT-5.3-Codex-Spark-Preview", "left":72 * HOUR})}
+	var cell := UsageStrip.Cell.new()
+	cell.name = "Antigravity · Enterprise 2"
+	cell.percent = "100%"
+	cell.used = 100
+	cell.window = _limit(100, {"scope":"GPT-5.3-Codex-Spark-Preview", "left":72 * HOUR})
 	var font := ThemeDB.fallback_font
 	for width: float in [60, 104, 150, 188, 290, 588]:
 		var title := UsageStrip.title(cell, width)
