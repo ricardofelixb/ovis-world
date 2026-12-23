@@ -10,7 +10,9 @@ class Peer extends "res://core/link/link.gd":
 	var frames: Array[Dictionary] = []
 	var hold_receipt := false
 	func send(frame: Dictionary) -> void:
-		frames.append(frame)
+		# The office reads usage on every connect, whatever the player does.
+		if frame.type != "usage.read":
+			frames.append(frame)
 
 	func clip(id: int, wav: PackedByteArray) -> void:
 		assert(wav.size() > 44)
