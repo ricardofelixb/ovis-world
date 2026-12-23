@@ -421,6 +421,8 @@ func _ask_remove(ask: bool) -> void:
 
 
 func _refresh_voice_setup() -> void:
+	if not is_inside_tree():
+		return
 	var status := _session.link.voices
 	var state: String = status.get("state", "")
 	var error: String = status.get("error", "")

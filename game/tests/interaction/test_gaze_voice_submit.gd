@@ -164,6 +164,7 @@ func test_v_and_r_say_why_they_cannot_work_yet() -> void:
 	var caps: Dictionary = session.mirror.agents.a.capabilities
 	machine.erase("speech")
 	caps.speak = false
+	peer.frames.clear()
 	for step: Array in [["absent", "Settings → Voices"], ["installing", "still downloading"], ["unsupported", "can't run"]]:
 		_voices({"state":step[0]})
 		for key: Key in [KEY_V, KEY_R]:
@@ -180,6 +181,7 @@ func test_v_says_which_speech_to_text_is_missing() -> void:
 	_mount()
 	var caps: Dictionary = session.mirror.agents.a.capabilities
 	caps.dictate = false
+	peer.frames.clear()
 	for step: Array in [["local", "isn't installed on this PC"], ["host", "isn't set up in Ovis"], ["off", "turned off"]]:
 		_voices({"dictation_missing":step[0]})
 		_press(KEY_V)

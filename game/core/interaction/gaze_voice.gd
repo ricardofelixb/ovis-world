@@ -6,6 +6,16 @@ const SessionState = preload("res://core/session.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const UNAVAILABLE := "Agent changed or unavailable. Check the desk."
+const SETUP_HINTS := {
+	"absent": "Voices are off. Turn them on in Settings → Voices.",
+	"installing": "Voices are still downloading. See Settings → Voices.",
+	"unsupported": "This PC can't run the voices.",
+}
+const DICTATION_HINTS := {
+	"local": "Speech to text isn't installed on this PC. See the README.",
+	"host": "Speech to text isn't set up in Ovis. See the README.",
+	"off": "Speech to text is turned off in config.json. See the README.",
+}
 const PREPARE_SUBMIT_SECONDS := 15.0
 const PREPARE_AFTER_SEND_SECONDS := 3.0
 const REPLY_LABEL_SECONDS := 1.5
@@ -82,7 +92,9 @@ func _refusal(row: Dictionary) -> String:
 		return "Drive permission required."
 	if row.get("pendingPrompt") or row.get("attention") == "blocked":
 		return "Resolve the prompt at the desk first."
-	return "" if caps.get("dictate") and caps.get("speak") else "Voice input unavailable."
+	if caps.get("speak") and not caps.get("dictate"):
+		return DICTATION_HINTS.get(_session.link.voices.get("dictation_missing"), "Voice input unavailable.")
+	return "" if caps.get("speak") else "Voice input unavailable."
 
 
 func _replay_refusal(row: Dictionary) -> String:
@@ -97,6 +109,14 @@ func _replay_refusal(row: Dictionary) -> String:
 	if not _can_speak():
 		return "Voice is muted."
 	return ""
+
+
+# Without voices on this PC, V and R only say how to get them.
+func _needs_setup(event: InputEvent) -> bool:
+	var hint: String = SETUP_HINTS.get(_session.link.voices.get("state"), "")
+	if hint and not event.is_echo():
+		_show(hint, 4)
+	return not hint.is_empty()
 
 
 func _confirm_id() -> String:
@@ -116,7 +136,7 @@ func handle(event: InputEvent, gaze_key: String) -> bool:
 			if not event.is_echo():
 				stop()
 			return true
-		if _clip:
+		if _clip or _needs_setup(event):
 			return true
 		var row := _row(gaze_key)
 		var machine: Dictionary = _session.mirror.machines.get(row.get("machineId"), {})
@@ -134,6 +154,8 @@ func handle(event: InputEvent, gaze_key: String) -> bool:
 	if _clip and not _sent:
 		if mic.recording and not event.is_echo():
 			_send()
+		return true
+	if _needs_setup(event):
 		return true
 	var row := _row(gaze_key)
 	var machine: Dictionary = _session.mirror.machines.get(row.get("machineId"), {})
