@@ -5,13 +5,23 @@ const Loader = preload("res://core/world_loader.gd")
 const PATHS: Dictionary[String, String] = {
 	"arrival": "shot_arrival", "walk-to-desk": "shot_arrival", "orbit": "shot_arrival",
 	"desk-focus": "focus_camera", "reading-rain": "shot_reading_room", "dusk-transition": "shot_meridian",
-	"pan": "",
+	"pan": "", "floor-tour": "shot_arrival",
 }
 # Variants that isolate the cause of a slow pan. "all" skips them.
 const PAN_VARIANTS := ["pan-mouse", "pan-no-blur"]
 # A fixed step turns every run the same distance, whatever its frame rate, and is
 # large enough to keep motion blur on.
 const PAN_STEP := 1.0 / 120
+# X/Z stops around the whole floor.
+const TOUR: Array[Vector2] = [
+	Vector2(-23.6, -5.6), Vector2(-23.6, 3.7), Vector2(-17, 3.7), Vector2(-12.8, 4.5), # library to salon
+	Vector2(-7.95, 4.5), Vector2(-7.95, -1.2), Vector2(-7.05, -1.2), Vector2(-7.05, 4.5), # in and out of the studio
+	Vector2(-0.6, 4.4), Vector2(0, -1.2), Vector2(13.2, -1.2), # lobby and team room
+	Vector2(13.2, 4.4), Vector2(2, 4.4), # past the east bay, then back along the gallery
+]
+const TOUR_EYE := 1.65
+# Look this far down the route, so corners turn the view instead of snapping it.
+const TOUR_AHEAD := 2.0
 
 var _desktop: Desktop
 var _turned := 0.0
@@ -115,7 +125,31 @@ func _finish_pan(path: String, session: SessionState) -> void:
 	_desktop.set_physics_process(true)
 
 
+static func _tour_point(distance: float) -> Vector3:
+	var left := distance
+	for i in range(1, TOUR.size()):
+		var leg := TOUR[i - 1].distance_to(TOUR[i])
+		if left <= leg or i == TOUR.size() - 1:
+			var spot := TOUR[i - 1].move_toward(TOUR[i], left)
+			return Vector3(spot.x, TOUR_EYE, spot.y)
+		left -= leg
+	return Vector3.ZERO
+
+
+# Constant speed, stopping short of the last stop so there is always a point ahead.
+static func tour_pose(t: float) -> Transform3D:
+	var length := 0.0
+	for i in range(1, TOUR.size()):
+		length += TOUR[i - 1].distance_to(TOUR[i])
+	var walked := t * (length - TOUR_AHEAD)
+	var eye := _tour_point(walked)
+	return Transform3D(Basis.looking_at(_tour_point(walked + TOUR_AHEAD) - eye), eye)
+
+
 func _pose(frame: int, camera: Camera3D, path: String, world: String, start: Vector3, desk: Vector3, sky: Shots.Atmosphere) -> void:
+	if path == "floor-tour":
+		camera.global_transform = tour_pose(maxf(frame, 0) / maxf(_frames - 1, 1))
+		return
 	if not path.begins_with("pan"):
 		super(frame, camera, path, world, start, desk, sky)
 		return

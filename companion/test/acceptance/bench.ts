@@ -23,7 +23,7 @@ try {
   await desktop("bench", fake.url, timeoutMs, line => {
     if (line.startsWith("MEASURED ")) measured++;
   }, [preset, res, paths, output, commit, "desktop", kernel, "meridian", String(frameCount), gateArg]);
-  assert.equal(measured, paths === "all" ? 7 : paths.split(",").length);
+  assert.equal(measured, paths === "all" ? 8 : paths.split(",").length);
   // The other paths never open a terminal, so there is no stream to check.
   if (/all|orbit|desk-focus|pan/.test(paths)) {
     assert.equal(checkFrames(events, false).length, 0);

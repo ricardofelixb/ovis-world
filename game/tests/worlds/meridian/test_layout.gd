@@ -3,6 +3,7 @@ extends "res://tests/case.gd"
 const Room := preload("res://worlds/meridian/meridian.tscn")
 const Desk := preload("res://worlds/meridian/desk/hero_desk.tscn")
 const Floor := preload("res://worlds/meridian/floor.gd")
+const Bench := preload("res://tests/acceptance/bench.gd")
 const Contract := preload("res://core/world_contract.gd")
 
 
@@ -84,6 +85,22 @@ func test_twelve_full_size_stations_from_the_landing() -> void:
 		for stop in stops:
 			if source != stop:
 				_route(map, source, stop, space, walker)
+	# The benchmark walks the floor without collision. Keep its route on open floor.
+	for i in range(1, Bench.TOUR.size()):
+		var from := Vector3(Bench.TOUR[i - 1].x, 0, Bench.TOUR[i - 1].y)
+		var to := Vector3(Bench.TOUR[i].x, 0, Bench.TOUR[i].y)
+		_route(map, from, to, space, walker)
+		var walked := 0.0
+		var route := NavigationServer3D.map_get_path(map, from, to, true)
+		for j in range(1, route.size()):
+			walked += route[j - 1].distance_to(route[j])
+		check(is_equal_approx(walked, from.distance_to(to)), "Nothing in the way from %s" % from)
+	var last := Bench.tour_pose(0)
+	for frame in range(1, 2000):
+		var pose := Bench.tour_pose(frame / 1999.0)
+		check(pose.origin.distance_to(last.origin) < 0.05 and pose.basis.z.angle_to(last.basis.z) < 0.1,
+			"Walk and turn smoothly at frame %d" % frame)
+		last = pose
 	NavigationServer3D.free_rid(region)
 	NavigationServer3D.free_rid(map)
 	view.free()

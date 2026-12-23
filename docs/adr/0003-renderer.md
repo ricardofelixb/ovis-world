@@ -22,4 +22,4 @@ Flag real regressions, but don't block a change or reduce quality solely because
 
 `tools/perf-compare.sh review/perf/budgets.yaml` discovers only `review/perf/out/*/summary.json`. Append explicit summary paths to check just those files. `tools/perf.sh --path all` writes nested summaries and passes them explicitly to the comparator at 2560x1440. The 4K acceptance run records timings without gating on them.
 
-`all` runs seven paths in the full game against a fake Ovis host. `tools/perf.sh --live --path pan` runs one of them, or a comma-separated list. `pan` stands still and turns with the look keys. `pan-mouse` turns with the mouse and `pan-no-blur` turns without motion blur; `all` leaves both out.
+`all` runs eight paths in the full game against a fake Ovis host. `tools/perf.sh --live --path pan` runs one of them, or a comma-separated list. `floor-tour` walks a bare camera around the whole floor. `pan` stands still and turns with the look keys. `pan-mouse` turns with the mouse and `pan-no-blur` turns without motion blur; `all` leaves both out.

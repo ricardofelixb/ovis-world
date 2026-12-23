@@ -2,7 +2,7 @@
 name: optimize-fps
 description: >-
   Run a manual Meridian FPS optimization pass on Ultra at 1440p, with High as a
-  check: measure 2,000-frame baselines across all seven paths, optimize 0.1%
+  check: measure 2,000-frame baselines across all eight paths, optimize 0.1%
   lows, 1% lows, and median frame time without losing visual fidelity, verify
   before and after with screenshot diffs, and open a PR.
 disable-model-invocation: true
@@ -24,11 +24,13 @@ Optimize Meridian's **0.1% low FPS**, **1% low FPS**, and **median FPS** on **Ul
 
 ## 1. Measure baseline and save reference visuals
 
-Run Ultra three times and High once across all seven paths, about 5 minutes on the idle reference desktop. Keep 2,000 frames per path. The 0.1% low is only the slowest two frames, so the median of three runs keeps one random hiccup from looking like a stutter. High's single run has no such protection: repeat a bad High path with `--runs 3` before believing it.
+Run Ultra three times and High once across all eight paths, about 6 minutes on the idle reference desktop. Keep 2,000 frames per path. The 0.1% low is only the slowest two frames, so the median of three runs keeps one random hiccup from looking like a stutter. High's single run has no such protection: repeat a bad High path with `--runs 3` before believing it.
 
 Each run starts the game on the preset it measures, like a player with that preset saved.
 
 `pan` stands still and turns the player's camera with the look keys, through the real controls, gaze and motion blur. `orbit` moves a bare camera around a desk and skips all of those.
+
+`floor-tour` walks a bare camera through the library, salon, studio, lobby and team room, past the east bay and back along the gallery. The other paths stay near a desk or in the lobby, so this is the one that finds a slow room. The frame number of a slow frame in `frames.csv` tells you where on the route it was. No path covers the lift ride or the office overview.
 
 On Linux, benchmarks and review screenshots use a private headless `sway` display when `WAYLAND_DISPLAY` is set. If your shell lacks it or overrides the driver, export `OVIS_DISPLAY_DRIVER=wayland` before running either tool. If isolation fails, stop rather than switching to the desktop. Use the same driver for both snapshots.
 

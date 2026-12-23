@@ -241,7 +241,7 @@ class Performance(unittest.TestCase):
             for p in (95, 99):
                 self.assertEqual(summary[f'p{p}_ms'], totals[6 * p - 1])
             paths.add(summary['path'])
-        self.assertEqual(paths, {'arrival', 'walk-to-desk', 'orbit', 'reading-rain', 'dusk-transition', 'desk-focus', 'pan'})
+        self.assertEqual(paths, {'arrival', 'walk-to-desk', 'orbit', 'reading-rain', 'dusk-transition', 'desk-focus', 'pan', 'floor-tour'})
 
     def test_summary_matches_measured_frames(self):
         run = run_with_profile(['tools/perf.sh', '--world', 'testbench', '--preset', 'high',

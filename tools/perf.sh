@@ -33,7 +33,7 @@ while (($#)); do
     esac
     shift 2
 done
-name='(arrival|walk-to-desk|orbit|desk-focus|reading-rain|dusk-transition|pan|pan-mouse|pan-no-blur)'
+name='(arrival|walk-to-desk|orbit|desk-focus|reading-rain|dusk-transition|floor-tour|pan|pan-mouse|pan-no-blur)'
 [[ $path != all ]] || live=1
 if ((live)); then
     [[ $world == meridian && $path =~ ^(all|$name(,$name)*)$ ]] || usage
