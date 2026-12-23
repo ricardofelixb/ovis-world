@@ -15,9 +15,6 @@ const ROOMS: Array[Rect2] = [
 	Rect2(2.5, -7, 15.5, 10.5), Rect2(-11.75, -7, 8.5, 10.5), Rect2(-29, -7, 10.5, 12.5),
 ]
 
-# X, yaw in degrees, Z of each room's pull request board, clear of the aisles.
-const PR_BOARDS := [Vector3(12.3, -60, -3.6), Vector3(-11.35, 90, -1.15), Vector3(-27.6, 90, -1.0)]
-
 # X/Z clearances including shoulders, on the navigation server's 25 cm grid.
 const BLOCKS := [
 	Rect2(-3.25, -4.75, 1.75, 2), Rect2(-1.75, -4.25, 3.5, 1.5), # olive and board
@@ -28,6 +25,8 @@ const BLOCKS := [
 	Rect2(-18, -3.25, 5, 6), Rect2(-13, -1.75, 1, 3), # salon
 	Rect2(-4.75, 2.5, 1.75, 1.75), Rect2(-20.5, 1.25, 1.75, 1.75), # planters
 ]
+# X, yaw in degrees, Z of each room's pull request board, clear of the aisles.
+const PR_BOARDS := [Vector3(12.3, -60, -3.6), Vector3(-11.35, 90, -1.15), Vector3(-27.6, 90, -1.0)]
 const OPAQUE_PARTITIONS := [
 	Rect2(-19, -6.5, 1, 9), Rect2(-19, 4.5, 1, 1), # library partition and jamb
 ]

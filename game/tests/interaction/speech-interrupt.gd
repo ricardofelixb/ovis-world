@@ -11,9 +11,9 @@ class Peer extends "res://core/link/link.gd":
 	var watches: Array[Dictionary] = []
 	var hold_receipt := false
 	func send(frame: Dictionary) -> void:
+		# The office reads usage and watches its boards on every connect, whatever the player does.
 		if frame.type == "prs.watch":
-			watches.append(frame) # The room's own board, not a player action.
-		# The office reads usage on every connect, whatever the player does.
+			watches.append(frame)
 		elif frame.type != "usage.read":
 			frames.append(frame)
 
