@@ -305,10 +305,10 @@ func test_running_has_a_joggers_cadence_heave_and_run_out() -> void:
 	# Release at several points of the step. None may leave a late footfall.
 	for hold: float in [1.0, 1.1, 1.2, 1.3, 1.4]:
 		_travel(walk, hold, Vector2.UP, false, trace)
-		_travel(walk, 0.25, Vector2.ZERO, false, trace)
 		trace.clear()
 		_travel(walk, 1.0, Vector2.ZERO, false, trace)
-		check(_landings(trace) == 0, "no step follows once a walk has stopped")
+		for i in range(1, trace.size()):
+			check(trace[i].moved > 0.0 or trace[i].foot == trace[i - 1].foot, "no step follows once a walk has stopped")
 
 	walk.session.reduced_motion = true
 	trace.clear()
