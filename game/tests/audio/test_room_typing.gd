@@ -4,6 +4,7 @@ const RoomTyping = preload("res://core/audio/room_typing.gd")
 const AudioDirector = preload("res://core/audio/audio_director.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const SessionState = preload("res://core/session.gd")
+const Peer = preload("res://tests/interaction/speech-interrupt.gd").Peer
 
 
 func test_asmr_bank_is_warm_thocky_varied_and_non_clipping() -> void:
@@ -188,6 +189,10 @@ func test_typing_behind_the_library_wall_and_reuse_in_the_open() -> void:
 
 func test_floor_change_stops_playing_voices_and_resets_typists() -> void:
 	var session := SessionState.new()
+	# The occupied room's pull request board sends a watch.
+	var peer := Peer.new()
+	peer.mirror = session.mirror
+	session.link = peer
 	var room := preload("res://worlds/meridian/meridian.tscn").instantiate() as Node3D
 	(Engine.get_main_loop() as SceneTree).root.add_child(room)
 	room.add_child(session)
