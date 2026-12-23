@@ -116,6 +116,25 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
     { scope: "" }, { scope: "x".repeat(41) }, { resets_at: "2026-01-01T00:00:00Z" }]) {
     expect(validate({ ...usage, plans: [{ ...plan, windows: [{ ...limit, ...invalid }] }] }), JSON.stringify(invalid)).toBeFalse();
   }
+  const watch = frame("prs.watch");
+  expect(watch).toBeDefined();
+  expect(validate({ ...watch, rooms: [], paused: true })).toBeTrue();
+  for (const invalid of [{ extra: 1 }, { paused: 1 }, { rooms: Array(4).fill(watch.rooms[0]) }, { rooms: [{ machine_id: "a/b", workspace_id: "w" }] },
+    { rooms: [{ machine_id: "sky", workspace_id: "" }] }, { rooms: [{ machine_id: "sky" }] }]) {
+    expect(validate({ ...watch, ...invalid }), JSON.stringify(invalid)).toBeFalse();
+  }
+  const board = frame("prs.board");
+  const [card] = board.cards;
+  for (const state of ["ready", "blocked", "waiting", "draft", "merged"]) {
+    expect(validate({ ...board, cards: [{ ...card, state, stale: true }] })).toBeTrue();
+  }
+  expect(validate({ v: 1, type: "prs.board", machine_id: "sky", workspace_id: "w", cards: [], more: 0, stale: true, notice: "gh_missing" })).toBeTrue();
+  for (const invalid of [{ extra: 1 }, { cards: Array(9).fill(card) }, { more: -1 }, { stale: false }, { notice: "gh said no" }]) {
+    expect(validate({ ...board, ...invalid }), JSON.stringify(invalid)).toBeFalse();
+  }
+  for (const invalid of [{ repo: "owner/name" }, { id: "owner/name#1" }, { number: 0 }, { state: "open" }, { title: "" }, { title: "x".repeat(121) }, { title: "a\nb" }]) {
+    expect(validate({ ...board, cards: [{ ...card, ...invalid }] }), JSON.stringify(invalid)).toBeFalse();
+  }
   for (const type of ["desk.terminal.grid", "desk.terminal.rows"]) {
     const image = [42, 1, -1, 0.5, -0.25, 2, 1, 0, 0, 20, 20];
     expect(validate({ ...frame(type), images: [image] })).toBeTrue();

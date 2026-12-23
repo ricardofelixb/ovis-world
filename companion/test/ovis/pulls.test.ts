@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import { emptyWorld, type AgentRecord } from "../../src/model";
 import { pullBoards } from "../../src/ovis/pulls";
 import { startFakeOvis } from "../fake-ovis";
@@ -363,4 +365,37 @@ test("host text and ids are sanitized and bounded, and frames never name a repos
     await watch([["local", ""]]);
     expect(reads().length + overviews().length).toBe(asked);
   });
+});
+
+test("the companion serves the boards a game asks for over the link", async () => {
+  const fake = await startFakeOvis({ runtime: "hc", steps: [] }, { requireToken: true,
+    pullRequests: () => Response.json({ items: [item(7, { checks_state: "fail" })], repos_checked: 1, cli_warning: null }) });
+  const dir = await mkdtemp(`${tmpdir()}/world-pulls-`);
+  await Bun.write(`${dir}/ovis-world/config.json`, JSON.stringify({ url: fake.url, token_env: "OVIS_TOKEN", transcribe_via: "off" }));
+  const child = Bun.spawn([process.execPath, `${import.meta.dir}/../../src/main.ts`], {
+    env: { XDG_CONFIG_HOME: dir, OVIS_TOKEN: fake.token }, stdout: "pipe", stderr: "pipe",
+  });
+  try {
+    const { value } = await child.stdout.getReader().read();
+    const [, , port, token] = new TextDecoder().decode(value).trim().split(" ");
+    const ws = new WebSocket(`ws://127.0.0.1:${port}`);
+    const send = (type: string, data = {}) => ws.send(JSON.stringify({ v: 1, type, ...data }));
+    const reply = Promise.withResolvers<Record<string, unknown>>();
+    ws.onopen = () => send("hello", { token, protocol: "ovis-world-ipc", major: 1, minor: 0, game_version: "test" });
+    ws.onmessage = ({ data }) => {
+      const frame = JSON.parse(data);
+      if (frame.type === "welcome") send("prs.watch", { rooms: [{ machine_id: "local", workspace_id: "w" }], paused: false });
+      if (frame.type === "prs.board") reply.resolve(frame);
+    };
+    expect(await reply.promise).toMatchObject({ v: 1, machine_id: "local", workspace_id: "w", more: 0,
+      cards: [{ number: 7, title: "Change 7", state: "blocked" }] });
+    send("bye");
+    expect(await child.exited).toBe(0);
+    expect(await new Response(child.stderr).text()).toBe("");
+  } finally {
+    child.kill();
+    await child.exited;
+    await fake.close();
+    await rm(dir, { recursive: true });
+  }
 });
