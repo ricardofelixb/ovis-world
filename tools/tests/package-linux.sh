@@ -6,7 +6,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 # Never let a fixture inherit the desktop's config, tokens or install paths.
 install_release() {
-    env -i PATH=/usr/bin HOME="$home" XDG_DATA_HOME="$data" "$bundle/install.sh"
+    env -i PATH=/usr/bin HOME="$home" XDG_DATA_HOME="$data" "${1:-$bundle}/install.sh"
 }
 
 home="$tmp/player home"
@@ -16,13 +16,15 @@ command=$home/.local/bin/ovis-world
 desktop=$data/applications/ovis-world.desktop
 icon=$data/icons/hicolor/scalable/apps/ovis-world.svg
 bundle=$tmp/bundle
-mkdir -p "$bundle" "$root/local-stt" "$home/.config/ovis-world" "${command%/*}"
+mkdir -p "$bundle" "$root/"{local-stt,voice} "$home/.config/ovis-world" "${command%/*}"
 printf 'model' > "$root/local-stt/model"
+printf 'voice' > "$root/voice/engine"
 printf '{}' > "$home/.config/ovis-world/config.json"
 cp packaging/linux/{install.sh,ovis-world,ovis-world.svg} "$bundle/"
 printf '#!/bin/sh\nprintf "%%s\\n" "$@"\n' > "$bundle/ovis-world.x86_64"
 chmod +x "$bundle/ovis-world.x86_64"
-cp "$bundle/ovis-world.x86_64" "$bundle/ovis-world-companion"
+# A real binary, so a running copy shows its release in /proc/<pid>/exe.
+cp "$(command -v bash)" "$bundle/ovis-world-companion"
 touch "$bundle/ovis-world.pck"
 
 fixture() {
@@ -52,9 +54,51 @@ fixture "$second"
 install_release
 [[ $root/releases/$second -ef $root/current && -d $root/releases/$first ]]
 [[ $("$command" --version) == "$(<"$bundle/VERSION")" ]]
+
+sha() { printf '%040d' "$1"; }
+releases() { LC_ALL=C ls -A "$root/releases" | xargs; }
+fixture "$(sha 2)"
+install_release
+[[ $(releases) == "$(sha 1) $(sha 2)" ]]
+install_release
+[[ $(releases) == "$(sha 1) $(sha 2)" ]] || { echo 'Reinstalling dropped the rollback' >&2; exit 1; }
+install_release "$root/releases/$(sha 1)"
+[[ $root/releases/$(sha 1) -ef $root/current && $(releases) == "$(sha 1) $(sha 2)" ]]
+
+# A running release and anything that isn't a release folder stay.
+upper=$(printf 'A%.0s' {1..40})
+mkdir "$root/releases/"{.install.other,notes,"$upper"}
+ln -s "$root/voice" "$root/releases/$(sha 9)"
+kept="$(sha 9) $upper notes"
+coproc "$root/releases/$(sha 2)/ovis-world-companion" -c 'echo up; read -r _'
+running=$COPROC_PID
+read -r _ <&"${COPROC[0]}"
+for n in 3 4; do fixture "$(sha "$n")"; install_release; done
+[[ $(releases) == ".install.other $(sha 2) $(sha 3) $(sha 4) $kept" ]]
+echo >&"${COPROC[1]}"
+wait "$running"
+
+# The switch already happened, so a folder that can't be deleted is only a warning.
+chmod 500 "$root/releases/$(sha 3)"
+fixture "$(sha 5)"
+warning=$(install_release 2>&1 >/dev/null)
+[[ $warning == *"ovis-world: Couldn't delete $root/releases/$(sha 3)"* ]]
+[[ $(releases) == ".install.other $(sha 3) $(sha 4) $(sha 5) $kept" ]]
+chmod 700 "$root/releases/$(sha 3)"
+
+# Parallel installs take turns: each succeeds and the last two stay.
+pids=()
+for n in 6 7 8; do
+    cp -r "$bundle" "$tmp/bundle$n"
+    bundle=$tmp/bundle$n fixture "$(sha "$n")"
+    install_release "$tmp/bundle$n" & pids+=($!)
+done
+for pid in "${pids[@]}"; do wait "$pid"; done
+[[ $(releases | tr ' ' '\n' | grep -c '^0*[678]$') == 2 && -x $root/current/install.sh ]]
+[[ $(releases) != *"$(sha 5)"* && $(<"$root/voice/engine") == voice ]]
 [[ $(<"$root/local-stt/model") == model && $(<"$home/.config/ovis-world/config.json") == '{}' ]]
 [[ ! -e $home/.config/autostart ]]
-echo 'Install, upgrade, collision and launcher checks passed'
+echo 'Install, upgrade, pruning, collision and launcher checks passed'
 
 # Build from committed sources, then run from an empty directory without Bun.
 home=$tmp/player
