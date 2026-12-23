@@ -114,6 +114,9 @@ func test_click_does_not_interrupt_footstep_voices_and_surface_play_delegates() 
 	feedback.play_step("rug", 1.0)
 	check(feedback.footsteps.last_surface == "rug", "play_step plays rug")
 	check(feedback.footsteps.last_gait == Footsteps.GAIT_SPRINT, "sprint intensity uses sprint gait")
+	for foot: int in [1, 1, 0]:
+		feedback.play_step("oak", 1.0, foot)
+		check(feedback.footsteps.last_foot == foot, "sounds the foot that landed")
 	feedback.free()
 
 

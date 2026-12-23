@@ -137,6 +137,296 @@ game/core/audio/stems/asmr_enter_2.wav:
   retrieved: 2026-12-20
   sha256: 0e4d00c506251b1bc759529c6116696382d6f8de139ec485be35a1bf9c70d3c1
 
+# Single steps cut from CC0 recordings by art/audio/footsteps/cut.py.
+game/core/audio/stems/step_oak_run_l1.wav:
+  source: https://freesound.org/people/sturmankin/sounds/273407/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: e95eb896fe5c15178fa8152672affc10aa5c7510aa72f1cdfd5b5e4e1ee1c66c
+game/core/audio/stems/step_oak_run_l2.wav:
+  source: https://freesound.org/people/sturmankin/sounds/273407/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 83a7f7dc74385615ae6185eee25420fd350c5c9d1249ed9c71c0db2920cb4f28
+game/core/audio/stems/step_oak_run_l3.wav:
+  source: https://freesound.org/people/sturmankin/sounds/273407/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: d871346d92b8838cf0a43632888dbb50e0b6d6a80a378a6b2c551197693aa1d3
+game/core/audio/stems/step_oak_run_l4.wav:
+  source: https://freesound.org/people/sturmankin/sounds/273407/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 15b0703718c0b691306d3c559ab680c4a01748b2fc41032095e4375f4cb156c5
+game/core/audio/stems/step_oak_run_r1.wav:
+  source: https://freesound.org/people/sturmankin/sounds/273407/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: ea4194102d7c5b71d670fc69e9a18e83df78b7991dc763269860199565a4528a
+game/core/audio/stems/step_oak_run_r2.wav:
+  source: https://freesound.org/people/sturmankin/sounds/273407/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: eef0aaa735e93c023e7af48a05002b40b75b25660f6d5fecc22942190f3f6e72
+game/core/audio/stems/step_oak_run_r3.wav:
+  source: https://freesound.org/people/sturmankin/sounds/273407/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: cc0094ae0df893cedb4c0629bbb55339dc0d9a5b1c8fa1014a27bef091c72a18
+game/core/audio/stems/step_oak_run_r4.wav:
+  source: https://freesound.org/people/sturmankin/sounds/273407/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 7c986627a6e4cce0d196615b616111d39060add6f21c13255396448f570e719b
+game/core/audio/stems/step_oak_walk_l1.wav:
+  source: https://freesound.org/people/sturmankin/sounds/273374/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 73b07938661158463873157944b217da10fe0492fc255a6daf6c39a8776f21a6
+game/core/audio/stems/step_oak_walk_l2.wav:
+  source: https://freesound.org/people/sturmankin/sounds/273374/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 6a971f1d4dac1ace0711fd0fdf1043a71dc2b667dac8cb7946fc09eeaeefe04b
+game/core/audio/stems/step_oak_walk_l3.wav:
+  source: https://freesound.org/people/sturmankin/sounds/273374/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: bf0e319ba676951436fa4c72252a824284706ce865629b23c78ed5817822adb0
+game/core/audio/stems/step_oak_walk_l4.wav:
+  source: https://freesound.org/people/sturmankin/sounds/273374/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: ff3e74fd852940d5af1f6af898678a6de2bb985a07a47a2e8cd040cd48e9aae6
+game/core/audio/stems/step_oak_walk_r1.wav:
+  source: https://freesound.org/people/sturmankin/sounds/273374/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 52aa86430b80e3267ac03b9afe0a0c85302cc07a6456a4b8db1d3fbd216d283e
+game/core/audio/stems/step_oak_walk_r2.wav:
+  source: https://freesound.org/people/sturmankin/sounds/273374/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 147f5971d3207f709375343a88884ff0abc423daac6ad64b4c9a789602db733b
+game/core/audio/stems/step_oak_walk_r3.wav:
+  source: https://freesound.org/people/sturmankin/sounds/273374/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 350e4ada351ed5b88d7bb2381fd8aa99e74e5ad58d70acd22861358146ebae34
+game/core/audio/stems/step_oak_walk_r4.wav:
+  source: https://freesound.org/people/sturmankin/sounds/273374/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 514be65c49385e1d0a9f592c30540c45b1b5328972722d36260a7d451b2390dc
+game/core/audio/stems/step_travertine_run_l1.wav:
+  source: https://freesound.org/people/sturmankin/sounds/272159/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: e614cc194033d07a13b275a860522c24a49f7e14dfc6d1c76f138c0a26705e9b
+game/core/audio/stems/step_travertine_run_l2.wav:
+  source: https://freesound.org/people/sturmankin/sounds/272159/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 1dbf1de96c665365226803cbbf3ee70c0bb204b89c58d400177d4089c9d1e69d
+game/core/audio/stems/step_travertine_run_l3.wav:
+  source: https://freesound.org/people/sturmankin/sounds/272159/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 9c8d09bc1243e3625e4cf3259e3c1a808b86719db72badf390b7839605759395
+game/core/audio/stems/step_travertine_run_l4.wav:
+  source: https://freesound.org/people/sturmankin/sounds/272159/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 00f83caebf8ddc224c4955e11cb0799b9bf0e00cf1065711cb875e8de4e49a66
+game/core/audio/stems/step_travertine_run_r1.wav:
+  source: https://freesound.org/people/sturmankin/sounds/272159/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 73957de794d49b054a0eb4880f82e97da50babd0b6ae01494071e58d4cf58a1a
+game/core/audio/stems/step_travertine_run_r2.wav:
+  source: https://freesound.org/people/sturmankin/sounds/272159/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 1a18e8c14c52c4eabe6833e8ba34a723b60c8659866bfb798ff4e9261f42ce4e
+game/core/audio/stems/step_travertine_run_r3.wav:
+  source: https://freesound.org/people/sturmankin/sounds/272159/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 0748a77c9adca9f81a2c56b987d049a791c599673791a52c0540f0d0daf88a53
+game/core/audio/stems/step_travertine_run_r4.wav:
+  source: https://freesound.org/people/sturmankin/sounds/272159/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 9f883520e355d45fe3acbf35d5bec9e427e401c34e830170e7cd69e463369de1
+game/core/audio/stems/step_travertine_walk_l1.wav:
+  source: https://freesound.org/people/sturmankin/sounds/272157/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 0f5f58469e8be013c2a97e5caa70c0e5eb93dcdf6f82b470300530ff6a8f3360
+game/core/audio/stems/step_travertine_walk_l2.wav:
+  source: https://freesound.org/people/sturmankin/sounds/272157/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: f36fb9a220fb540e14130cde8efa9236b7b3b95204b068738a17db45d625ed3d
+game/core/audio/stems/step_travertine_walk_l3.wav:
+  source: https://freesound.org/people/sturmankin/sounds/272157/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: ba9400ff0d06b971ea6066239f6fba14a5001b8a4f80219d2f337cfd5b7c53b3
+game/core/audio/stems/step_travertine_walk_l4.wav:
+  source: https://freesound.org/people/sturmankin/sounds/272157/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 8f50d27d724528c3489cad6707354784fed37520ff6901a813c755216a6a3651
+game/core/audio/stems/step_travertine_walk_r1.wav:
+  source: https://freesound.org/people/sturmankin/sounds/272157/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 4233f8116ba789c4a324c5509c682d3c5ed08c6cf5e8e1294440aef06f208d40
+game/core/audio/stems/step_travertine_walk_r2.wav:
+  source: https://freesound.org/people/sturmankin/sounds/272157/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 8fbb3430045966812d35f054cf2f3d03635ff4ce132a8ab7ccd0d286c3dbe341
+game/core/audio/stems/step_travertine_walk_r3.wav:
+  source: https://freesound.org/people/sturmankin/sounds/272157/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 559e4cbfc4e78e20086e97d139c58fb99493c8a72f3a86d461332d092fd21e7a
+game/core/audio/stems/step_travertine_walk_r4.wav:
+  source: https://freesound.org/people/sturmankin/sounds/272157/
+  author: sturmankin
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 8914b0a18e292bffa4b034070b56e61d6acbde03ed5bee3bc5c3653a3db52f93
+game/core/audio/stems/step_rug_run_l1.wav:
+  source: https://freesound.org/people/Alpaca_Audio/sounds/804975/
+  author: Alpaca_Audio
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 3a3a3b86339a799b0365e8b9b8c59a511d71662e94e681e4f0b68b2c842b7fca
+game/core/audio/stems/step_rug_run_l2.wav:
+  source: https://freesound.org/people/Alpaca_Audio/sounds/804975/
+  author: Alpaca_Audio
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: dec17f85949d6590720b9563adb35d790066ec4fae3d78d6ca31e338bcc79cb3
+game/core/audio/stems/step_rug_run_l3.wav:
+  source: https://freesound.org/people/Alpaca_Audio/sounds/804975/
+  author: Alpaca_Audio
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 652f151d51fead0dc138284b101caa24b2118c603ade11794e017564019dd58e
+game/core/audio/stems/step_rug_run_l4.wav:
+  source: https://freesound.org/people/Alpaca_Audio/sounds/804975/
+  author: Alpaca_Audio
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 27768f5df819624f82771d747ba3fc5e0e9e1341eef4162dca287d77d1fc9a3f
+game/core/audio/stems/step_rug_run_r1.wav:
+  source: https://freesound.org/people/Alpaca_Audio/sounds/804975/
+  author: Alpaca_Audio
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: a912b6b8935dcdeebf849aa271b1a82062b773bf6988b3a837b9653d6b0b8df8
+game/core/audio/stems/step_rug_run_r2.wav:
+  source: https://freesound.org/people/Alpaca_Audio/sounds/804975/
+  author: Alpaca_Audio
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 4483859348c4809d3d7245d8ade509aae95e4015e237ac5968c7c70362bc5a77
+game/core/audio/stems/step_rug_run_r3.wav:
+  source: https://freesound.org/people/Alpaca_Audio/sounds/804975/
+  author: Alpaca_Audio
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 869efb3745498bc03fab41491096a1d250e6fb2ae445640c78b0e84c3fd5017c
+game/core/audio/stems/step_rug_run_r4.wav:
+  source: https://freesound.org/people/Alpaca_Audio/sounds/804975/
+  author: Alpaca_Audio
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: d9558abf590bcdf2b1c370bf831d635c13514db0406b81c7a0b26f317ed34748
+game/core/audio/stems/step_rug_walk_l1.wav:
+  source: https://freesound.org/people/Alpaca_Audio/sounds/804979/
+  author: Alpaca_Audio
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: cb4830b1e62522ed3371838571b805bb151479958753768b8cfe32dcaeb4c02d
+game/core/audio/stems/step_rug_walk_l2.wav:
+  source: https://freesound.org/people/Alpaca_Audio/sounds/804979/
+  author: Alpaca_Audio
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 14a2434cf660c62b03f0a188ec2bf5d6dba3df7adcea52776223c76b977ebd65
+game/core/audio/stems/step_rug_walk_l3.wav:
+  source: https://freesound.org/people/Alpaca_Audio/sounds/804979/
+  author: Alpaca_Audio
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: b0b4bd676f156227bfb10d0e3904514826864c3e5aa219e57a4bc8446177edf4
+game/core/audio/stems/step_rug_walk_l4.wav:
+  source: https://freesound.org/people/Alpaca_Audio/sounds/804979/
+  author: Alpaca_Audio
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: d8101185cc2954a6dfb039d5c646f5133ae0e42412c5131fc21d12a7dc0fd9de
+game/core/audio/stems/step_rug_walk_r1.wav:
+  source: https://freesound.org/people/Alpaca_Audio/sounds/804979/
+  author: Alpaca_Audio
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: c8b028aa92c3367050755f7995f2078c4fe35c447af46645c1913ff30d5c50bd
+game/core/audio/stems/step_rug_walk_r2.wav:
+  source: https://freesound.org/people/Alpaca_Audio/sounds/804979/
+  author: Alpaca_Audio
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 37481b05039a936d59a73bc38a3f5985f999f6f4c4ada5db85d50d795c084e8e
+game/core/audio/stems/step_rug_walk_r3.wav:
+  source: https://freesound.org/people/Alpaca_Audio/sounds/804979/
+  author: Alpaca_Audio
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: 091278acfc4e717d5db7c23de59b6ec7eaae29e9a0e5e53052406cec33cbfd1c
+game/core/audio/stems/step_rug_walk_r4.wav:
+  source: https://freesound.org/people/Alpaca_Audio/sounds/804979/
+  author: Alpaca_Audio
+  licence: CC0
+  retrieved: 2026-12-22
+  sha256: fd59fd4c9f8dd92b2102da50db067921dc011407ea5193246f84c8cf573960f5
+
 # Optional Godot outputs, procedural except for the scanned finishes. Measurements from art/botany/README.md
 # and art/finishes/MANIFEST.md apply only to these exact bytes.
 game/decor/botany/olive.res: {original: true, tris: 65820, sha256: f6941e6b8e87b951789af43db6d42a990b31649b4c6804d4dc554e1b07bab4e3}

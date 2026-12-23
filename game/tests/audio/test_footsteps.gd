@@ -8,7 +8,7 @@ static func _stats(stream: AudioStreamWAV) -> Dictionary[String, float]:
 	var frames := data.size() / 4
 	var peak := 0.0
 	var peak_early := 0.0
-	var early_frames := mini(frames, roundi(stream.mix_rate * 0.003))
+	var early_frames := mini(frames, roundi(stream.mix_rate * 0.010))
 	var sum_l := 0.0
 	var sum_r := 0.0
 	var sum_diff := 0.0

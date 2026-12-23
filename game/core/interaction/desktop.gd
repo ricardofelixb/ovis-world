@@ -101,7 +101,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	_session.link.state_changed.connect(_interrupt_visit)
 	_prefs.changed.connect(_interrupt_visit)
 	walk.duck_changed.connect(_prefs.mix)
-	walk.footstep.connect(func(surface: String) -> void: feedback.play_step(surface, walk.step_intensity))
+	walk.footstep.connect(func(surface: String) -> void: feedback.play_step(surface, walk.step_intensity, walk.foot))
 	_prefs.changed.connect(_apply)
 	_apply()
 	add_child(feedback)

@@ -79,8 +79,8 @@ func play(cue: String) -> void:
 			_click.play()
 
 
-func play_step(surface: String, intensity := Footsteps.WALK_INTENSITY) -> void:
-	footsteps.play(surface, intensity)
+func play_step(surface: String, intensity := Footsteps.WALK_INTENSITY, foot := -1) -> void:
+	footsteps.play(surface, intensity, foot)
 
 
 func hover() -> void:

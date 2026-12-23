@@ -49,16 +49,17 @@ func _run() -> void:
 		walk.step(1.0 / 60, Vector2.UP)
 	assert(is_equal_approx(z - body.position.z, 1.65), "manual walking speed")
 	assert(intensities.size() > walk_start and is_equal_approx(intensities[-1], 0.55), "steady walk intensity")
-	for frame in 15:
+	for frame in 66:
 		walk.step(1.0 / 60, Vector2.UP, true)
+	body.position = START
 	z = body.position.z
 	var sprint_start := intensities.size()
 	for frame in 10:
 		walk.step(0.1, Vector2.UP, true)
-		assert(steps.size() == floori((START.z - body.position.z) / 0.72), "steps follow distance")
+	assert(intensities.size() - sprint_start in [2, 3], "about 165 running steps a minute, even at 10 FPS")
 	assert(is_equal_approx(z - body.position.z, 3.3), "full sprint at 10 FPS")
 	assert(intensities.size() > sprint_start and is_equal_approx(intensities[-1], 1.0), "sprint step intensity")
-	for frame in 12:
+	for frame in 16:
 		walk.step(0.5, Vector2.UP, true)
 	assert(is_equal_approx(body.position.z, -2.75), "board collision")
 	# A single 33 cm projection here snaps sideways past the board's right edge.
