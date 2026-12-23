@@ -2,7 +2,8 @@ extends RefCounted
 
 signal applied(preset: String)
 
-# 1.5x per axis at 1440p. Never supersample beyond a 4K frame's worth of pixels.
+# Ultra renders at native resolution with 8x MSAA. Raising its scale above 1.0 supersamples
+# with 4x MSAA instead, never beyond a 4K frame's worth of pixels.
 const ULTRA_PIXEL_BUDGET := 3840.0 * 2160
 const ROWS := {
 	"low": {"msaa": Viewport.MSAA_2X, "atlas": 1024, "effects": false, "fog": 0.0,
@@ -27,7 +28,7 @@ const ROWS := {
 		"ss_blur": 1, "fog_size": 32, "fog_depth": 32, "fog_filter": false,
 		"fog_anisotropy": 0.2, "fog_length": 14.0, "ss_fade_from": 14.0, "ss_fade_to": 22.0},
 	"ultra": {"msaa": Viewport.MSAA_4X, "atlas": 4096, "effects": true, "fog": 0.02,
-		"glow": true, "glow_bicubic": true, "scale": 1.5, "mode": Viewport.SCALING_3D_MODE_BILINEAR,
+		"glow": true, "glow_bicubic": true, "scale": 1.0, "mode": Viewport.SCALING_3D_MODE_BILINEAR,
 		"lod_threshold": 0.35, "aniso": Viewport.ANISOTROPY_16X,
 		"shadow_q": RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, "ssr_steps": 64,
 		"ssao_q": RenderingServer.ENV_SSAO_QUALITY_MEDIUM, "ssil_q": RenderingServer.ENV_SSIL_QUALITY_LOW,
@@ -134,7 +135,7 @@ func _apply_scaling_mode(view: Viewport) -> void:
 static func _resize_ultra(view: Viewport) -> void:
 	var pixels := maxf(view.get_visible_rect().get_area(), 1.0)
 	var scale := clampf(sqrt(ULTRA_PIXEL_BUDGET / pixels), 1.0, ROWS.ultra.scale)
-	# At 4K and above, keep the old native Ultra edge coverage.
+	# Native rendering needs the extra edge coverage.
 	view.msaa_3d = Viewport.MSAA_8X if scale == 1.0 else ROWS.ultra.msaa
 	view.scaling_3d_scale = scale
 

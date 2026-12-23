@@ -2,7 +2,9 @@ extends "res://tests/case.gd"
 
 const Presets = preload("res://core/settings/presets.gd")
 const SessionState = preload("res://core/session.gd")
-const SCALES: Dictionary[String, float] = {"low": 0.77, "medium": 1.0, "high": 1.0, "ultra": 1.5}
+const SCALES: Dictionary[String, float] = {"low": 0.77, "medium": 1.0, "high": 1.0, "ultra": 1.0}
+const MSAA: Dictionary[String, Viewport.MSAA] = {"low": Viewport.MSAA_2X, "medium": Viewport.MSAA_4X,
+	"high": Viewport.MSAA_4X, "ultra": Viewport.MSAA_8X}
 
 
 func test_live_presets_and_saved_overrides() -> void:
@@ -13,7 +15,7 @@ func test_live_presets_and_saved_overrides() -> void:
 	for preset: String in SCALES:
 		settings.select(preset)
 		settings.apply(view, room)
-		check(view.msaa_3d == (Viewport.MSAA_2X if preset == "low" else Viewport.MSAA_4X), preset + " MSAA")
+		check(view.msaa_3d == MSAA[preset], preset + " MSAA")
 		check(is_equal_approx(view.scaling_3d_scale, SCALES[preset]), preset + " scale")
 		check((view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR) == (preset == "low"), "spatial FSR on Low")
 		var lods: Dictionary[String, float] = {"low": 3.0, "medium": 1.0, "high": 1.0, "ultra": 0.35}
@@ -59,7 +61,7 @@ func test_shadow_quality_follows_the_last_apply_across_instances() -> void:
 	view.free()
 
 
-func test_ultra_limits_supersampling_on_live_resize() -> void:
+func test_ultra_stays_native_on_live_resize() -> void:
 	var graphics := Presets.new()
 	var view := SubViewport.new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(view)
@@ -68,17 +70,10 @@ func test_ultra_limits_supersampling_on_live_resize() -> void:
 	graphics.select("ultra")
 	graphics.apply(view, null)
 	check(not view.use_taa and view.scaling_3d_mode == Viewport.SCALING_3D_MODE_BILINEAR, "spatial resolve only")
-	check(view.scaling_3d_scale == 1.5 and view.msaa_3d == Viewport.MSAA_4X, "1440p renders at 4K")
-	graphics.apply(view, null)
-	view.size = Vector2i(3440, 1440)
-	var pixels := view.size.x * view.size.y * pow(view.scaling_3d_scale, 2)
-	check(is_equal_approx(pixels, 3840.0 * 2160), "ultrawide stays within the 4K pixel budget")
-	view.size = Vector2i(3840, 2160)
-	check(view.scaling_3d_scale == 1.0 and view.msaa_3d == Viewport.MSAA_8X, "4K retains native Ultra")
-	view.size = Vector2i(5120, 2880)
-	check(view.scaling_3d_scale == 1.0, "never undersample larger displays")
-	view.size = Vector2i(1920, 1080)
-	check(view.scaling_3d_scale == 1.5 and view.msaa_3d == Viewport.MSAA_4X, "restore supersampling")
+	for size: Vector2i in [Vector2i(2560, 1440), Vector2i(3440, 1440), Vector2i(3840, 2160),
+			Vector2i(5120, 2880), Vector2i(1920, 1080)]:
+		view.size = size
+		check(view.scaling_3d_scale == 1.0 and view.msaa_3d == Viewport.MSAA_8X, "native Ultra at %s" % size)
 	graphics.select("low")
 	graphics.apply(view, null)
 	view.size = Vector2i(3840, 2160)
@@ -112,11 +107,11 @@ func test_spatial_scaling_across_focus_changes() -> void:
 		check(is_equal_approx(view.scaling_3d_scale, SCALES[preset]) and not view.use_taa, "focused scale: " + preset)
 	check(session.terminal_view.disable_3d and session.terminal_view.scaling_3d_scale == 1.0, "native terminal")
 	session.depart()
-	check(view.scaling_3d_scale == 1.5, "leaving a desk keeps Ultra buffers")
+	check(view.scaling_3d_scale == 1.0 and view.msaa_3d == Viewport.MSAA_8X, "leaving a desk keeps Ultra buffers")
 	session.focus("lead")
-	check(view.scaling_3d_scale == 1.5, "entering a desk keeps Ultra buffers")
+	check(view.scaling_3d_scale == 1.0 and view.msaa_3d == Viewport.MSAA_8X, "entering a desk keeps Ultra buffers")
 	session.link.state = session.Link.State.RECONNECTING
-	check(view.scaling_3d_scale == 1.5, "disconnect keeps Ultra buffers")
+	check(view.scaling_3d_scale == 1.0 and view.msaa_3d == Viewport.MSAA_8X, "disconnect keeps Ultra buffers")
 	session.focus("lead")
 	graphics.select("low")
 	graphics.apply(view, null)

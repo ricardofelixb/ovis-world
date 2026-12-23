@@ -14,7 +14,7 @@ func test_ultra_shot_replaces_low_upscaling_in_testbench() -> void:
 		"weather": "clear", "preset": "ultra", "fixture": "desk", "seed": 41}
 	check(Runner.prepare(view, session, shot) != null, "prepare Ultra shot")
 	check(view.scaling_3d_mode == Viewport.SCALING_3D_MODE_BILINEAR, "Ultra never downsamples with FSR")
-	check(view.msaa_3d == Viewport.MSAA_4X and view.scaling_3d_scale == 1.5 and not view.use_taa,
+	check(view.msaa_3d == Viewport.MSAA_8X and view.scaling_3d_scale == 1.0 and not view.use_taa,
 		"testbench matches live Ultra sampling")
 	view.free()
 	session.free()
