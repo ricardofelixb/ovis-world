@@ -22,16 +22,21 @@ static var _shared := {}
 
 ## The card as the companion last sent it.
 var data := {}
+var dimmed := false
 var slot := -1
+var _plate: MeshInstance3D
 var _lens := MeshInstance3D.new()
 var _number: Label3D
 var _title: Label3D
 var _stamp: Node3D
+var _stamp_at := Vector2(0.3, 0.05)
+var _stamp_scale := 1.0
+var _edge: MeshInstance3D
 var _tween: Tween
 
 
 func _init() -> void:
-	_add(MeshInstance3D.new(), _mesh("plate"))
+	_plate = _add(MeshInstance3D.new(), _mesh("plate"))
 	_mount(_add(MeshInstance3D.new(), _mesh("bezel")), 0.007)
 	_mount(_add(_lens, null), 0.011)
 	_number = _text(0.044, Vector3(-0.345, 0.062, 0.0075), Board.GOLD)
@@ -79,6 +84,12 @@ static func _mesh(part: String) -> Mesh:
 			finish.albedo_color = Color("2f474c")
 			finish.roughness = 0.62
 			finish.metallic_specular = 0.2
+		"edge":
+			mesh = _box(SIZE + Vector3(0.01, 0.01, -0.004))
+			finish.albedo_color = Board.GOLD
+			finish.emission_enabled = true
+			finish.emission = Board.GOLD
+			finish.emission_energy_multiplier = 0.5
 		"bezel":
 			mesh = _disc(0.031, 0.006)
 			finish.albedo_color = Color("0b1112")
@@ -127,6 +138,7 @@ func show_card(next: Dictionary, dim: bool, still: bool) -> void:
 		var title: String = next.title
 		_title.text = "\n".join(Idle._wrap_lines(ThemeDB.fallback_font, title, TITLE_WIDTH / _title.pixel_size, _title.font_size, 2))
 	data = next
+	dimmed = dim
 	_lens.mesh = _mesh("%s|%s" % [next.state, "dim" if dim else "lit"])
 	_number.modulate = Board.GOLD.darkened(0.45) if dim else Board.GOLD
 	_title.modulate = Board.PAPER.darkened(0.45) if dim else Board.PAPER
@@ -140,8 +152,9 @@ func show_card(next: Dictionary, dim: bool, still: bool) -> void:
 func _press(animate: bool) -> void:
 	_stamp = Node3D.new()
 	add_child(_stamp)
-	_stamp.position = Vector3(0.3, 0.05, 0.011)
+	_stamp.position = Vector3(_stamp_at.x, _stamp_at.y, 0.011)
 	_stamp.rotation.z = deg_to_rad(7)
+	_stamp.scale = Vector3.ONE * _stamp_scale
 	var plate := _add(MeshInstance3D.new(), _mesh("stamp"))
 	plate.reparent(_stamp, false)
 	var word := _text(0.052, Vector3(0, 0, 0.0036), Color("2b1c0c"))
@@ -151,9 +164,24 @@ func _press(animate: bool) -> void:
 	if animate:
 		var tween := _stamp.create_tween().set_parallel().set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 		tween.tween_property(_stamp, "position:z", _stamp.position.z, STAMP_SECONDS)
-		tween.tween_property(_stamp, "scale", Vector3.ONE, STAMP_SECONDS)
+		tween.tween_property(_stamp, "scale", _stamp.scale, STAMP_SECONDS)
 		_stamp.position.z = 0.14
-		_stamp.scale = Vector3.ONE * 1.5
+		_stamp.scale *= 1.5
+
+
+## A brass edge while the player's gaze rests on it.
+func aim(on: bool) -> void:
+	if not _edge:
+		_edge = _add(MeshInstance3D.new(), _mesh("edge"))
+	_edge.visible = on
+
+
+## Leaves only the lamp and the stamp, for the back of a picked-up card.
+func strip(stamp_at: Vector2, stamp_scale: float) -> void:
+	_stamp_at = stamp_at
+	_stamp_scale = stamp_scale
+	for part: Node3D in [_plate, _number, _title]:
+		part.hide()
 
 
 ## Lifts clear of the other cards on the way, so two can swap without touching.

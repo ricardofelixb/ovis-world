@@ -19,6 +19,7 @@ const AGENT_BOUNDS_CENTER := Vector3(0.27, 1.11, -0.31)
 const AGENT_BOUNDS_SIZE := Vector3(1.62, 1.14, 1.42)
 const VACANT_BOUNDS_CENTER := Vector3(0.08, 1.04, 0.06)
 const VACANT_BOUNDS_SIZE := Vector3(1.06, 0.72, 0.64)
+const CARD_MAX_DISTANCE := 3.2
 var pointer := Pointer.new()
 var walk := preload("walk.gd").new()
 var _motion_blur := preload("motion_blur.gd").new()
@@ -35,6 +36,8 @@ var indicator := preload("alert_indicator.gd").new()
 var _card: CanvasLayer
 var _board: Board
 const Binder = preload("res://core/presentation/desk_binder.gd")
+const PrBoard = preload("res://core/presentation/pr_board.gd")
+const PrCard = preload("res://core/presentation/pr_card.gd")
 var picker := preload("res://core/arrival/floor_picker.gd").new()
 var palette := preload("agent_palette.gd").new()
 var usage := preload("usage.gd").new()
@@ -44,6 +47,9 @@ var _people: Dictionary[String, Target] = {}
 var _vacancies: Dictionary[int, Target] = {}
 var hire := preload("hire_card.gd").new()
 var dismiss := preload("dismiss_card.gd").new()
+var held := preload("held_card.gd").new()
+var _cards: Dictionary[PrCard, Target] = {}
+var _aimed: PrCard
 var _lift_panel: Target
 var _rows: Target
 var _panel: Target
@@ -116,6 +122,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 			walk.stop()
 		if _card.visible:
 			palette.close()
+			held.close()
 		_sync_cursor())
 	add_child(lift)
 	var updates := LeadUpdates.new()
@@ -161,6 +168,10 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	dismiss.setup(_session, binder)
 	dismiss.visibility_changed.connect(_sync_cursor)
 	dismiss.dismissed.connect(_on_dismissed)
+	add_child(held)
+	held.setup(_session, binder.pr_boards, walk.eye)
+	held.holding_changed.connect(_menu_visibility_changed)
+	binder.pr_boards.changed.connect(_refresh_cards)
 	add_child(picker)
 	# Shots and offline fixtures have no mounted launcher. They can inject a
 	# preference without ever reading or writing the player's directory.
@@ -271,7 +282,7 @@ func _current_agent_key() -> String:
 
 
 func _open_overview() -> void:
-	if _binder.stations.is_empty() or picker.visible or palette.visible:
+	if _binder.stations.is_empty() or picker.visible or palette.visible or held.holding:
 		return
 	_pause_for_menu()
 	if walk.seated:
@@ -390,6 +401,7 @@ func _refresh() -> void:
 				next[id] = _person(station, id, team[key], key == "+N")
 	_people = next
 	_refresh_vacancies()
+	_refresh_cards()
 	if _board.visible:
 		pointer.targets.append(_rows)
 	pointer.targets.append_array([_lift_panel, _panel])
@@ -428,6 +440,50 @@ func _refresh_vacancies() -> void:
 	_vacancies = next
 	hire.revalidate()
 	dismiss.revalidate()
+
+
+# Each target covers its share of the board, so there are no gaps to aim into.
+func _refresh_cards() -> void:
+	for target: Target in _cards.values():
+		pointer.targets.erase(target)
+	var next: Dictionary[PrCard, Target] = {}
+	for board in _binder.pr_boards.boards if _link_ready() else []:
+		for card: PrCard in board.cards.values():
+			var target: Target = _cards.get(card)
+			var stamp := [card.slot, card.data.number]
+			if target and target.identity == stamp:
+				pointer.targets.append(target)
+			else:
+				var share := Vector3(PrBoard.PITCH.x, PrBoard.PITCH.y, 0.04)
+				target = _target("Pick up #%d" % card.data.number, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
+				target.turn(board.face(), AABB(PrBoard.slot(card.slot) - share / 2, share))
+				target.identity = stamp
+				target.card = card
+				target.board = board
+				target.tabbable = false
+				target.max_distance = CARD_MAX_DISTANCE
+			next[card] = target
+	_cards = next
+	held.revalidate()
+
+
+func _pick_up(target: Target) -> void:
+	lift.cancel_restore()
+	feedback.play("click")
+	_cancel()
+	walk.stop()
+	_drag = false
+	pointer.select(null)
+	var id: String = (target.card as PrCard).data.id
+	held.open(target.board as PrBoard, id)
+
+
+func _aim_card(card: PrCard) -> void:
+	if is_instance_valid(_aimed) and _aimed != card:
+		_aimed.aim(false)
+	if card and _aimed != card:
+		card.aim(true)
+	_aimed = card
 
 
 func _desk_size(desk: Node3D, local_size: Vector3) -> Vector3:
@@ -734,7 +790,7 @@ func _jump_history(forward: bool) -> void:
 
 
 func _jump_to(key: String, tab_target: Target = null, same_floor_only := false, record_history := true) -> void:
-	if key.is_empty() or not lift.done or _ride.visible or _fade.visible or _card.visible or hire.visible or dismiss.visible or picker.visible:
+	if key.is_empty() or not lift.done or _ride.visible or _fade.visible or _card.visible or hire.visible or dismiss.visible or held.holding or picker.visible:
 		return
 	if not _link_ready():
 		return
@@ -860,7 +916,20 @@ func _arrived() -> void:
 
 func _hit(ray: Vector3) -> Target:
 	var target := pointer.hit(walk.eye.global_position, ray)
+	if target and target.card and _behind_desk(target, ray):
+		return null
 	return null if target == _rows and not _board.visible else target
+
+
+# Only occupied and vacant desks are targets. Any other desk hides a card too.
+func _behind_desk(target: Target, ray: Vector3) -> bool:
+	var origin := walk.eye.global_position
+	var card: Vector3 = target.contact(origin, ray)
+	for station in _binder.stations:
+		var local := station.desk.global_transform.affine_inverse()
+		if _desk_focus.WORK_AREA.intersects_segment(local * origin, local * card) != null:
+			return true
+	return false
 
 
 # Tab can select a lead agent beyond its draw distance or behind a partition.
@@ -894,7 +963,8 @@ func _world_view() -> bool:
 
 
 func _live_view() -> bool:
-	return _world_view() and not hire.visible and not dismiss.visible and not picker.visible and not palette.visible
+	return _world_view() and not hire.visible and not dismiss.visible and not held.holding \
+		and not picker.visible and not palette.visible
 
 
 func _roaming() -> bool:
@@ -959,6 +1029,7 @@ func _sync_cursor(dwell := 0.0) -> void:
 	var required := LEAD_GAZE_DWELL_SECONDS if target and target.tabbable else GAZE_DWELL_SECONDS
 	var shown := target and ((target == _aim and _tab_prompt) or _gaze_dwell >= required)
 	feedback.aim(roam, target.action if shown else "")
+	_aim_card(target.card as PrCard if shown else null)
 	indicator.refresh(roam and not _fade.visible and not picker.visible)
 
 
@@ -989,7 +1060,7 @@ func _input(event: InputEvent) -> void:
 	if not _session.has_input_focus:
 		get_viewport().set_input_as_handled()
 		return
-	if _card.visible or hire.visible or dismiss.visible:
+	if _card.visible or hire.visible or dismiss.visible or held.holding:
 		_drag = false
 		return
 	if _handle(event):
@@ -1123,7 +1194,9 @@ func _handle(event: InputEvent) -> bool:
 				pointer.activate()
 		elif walk.standing or _aim:
 			var target := _action_target()
-			if interact and _tab_selected() and target.desk and not target.key.is_empty():
+			if target and target.card:
+				_pick_up(target)
+			elif interact and _tab_selected() and target.desk and not target.key.is_empty():
 				_jump_to(target.key, target)
 			elif interact and target and not target.cycle_team.is_valid() \
 				and (not target.identity.is_empty() or target in [_rows, _panel, _lift_panel]):
@@ -1141,7 +1214,11 @@ func _handle(event: InputEvent) -> bool:
 		var ray := Pointer.GamepadPointer.ray(eye)
 		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
 			ray = Pointer.MousePointer.ray(eye, (event as InputEventMouseButton).position)
-		pointer.select(_hit(ray))
+		var hit := _hit(ray)
+		if hit and hit.card:
+			_pick_up(hit)
+			return true
+		pointer.select(hit)
 		if pointer.current:
 			pointer.activate()
 		elif ray.y < -0.001:

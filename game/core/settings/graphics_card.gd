@@ -202,7 +202,7 @@ func _options(column: VBoxContainer) -> void:
 func _controls(column: VBoxContainer) -> void:
 	_section(column, "Controls")
 	var roam := _group(column, "Roaming")
-	_binding(roam, "interact", "Quick travel")
+	_binding(roam, "interact", "Quick travel · pick up a card")
 	_binding(roam, "activate", "Walk to target")
 	_binding(roam, "talk", "Talk · tap again to send")
 	_binding(roam, "replay", "Replay last reply")

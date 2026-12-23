@@ -1,5 +1,8 @@
 extends Node
 
+## A board has new cards.
+signal changed
+
 ## Hangs one pull request board per office room and keeps the companion told
 ## which workspaces are on this floor. Asks nothing while nobody can look.
 
@@ -41,6 +44,11 @@ func show_rooms(rooms: Array[Array], pc: String, live: bool) -> void:
 	_watch()
 
 
+## The board's [machine, workspace], or [] when its room is vacant.
+func room_of(board: PrBoard) -> Array:
+	return _rooms[boards.find(board)]
+
+
 func _watch() -> void:
 	if _session.link.state != SessionState.Link.State.READY:
 		_sent = {} # A new peer knows nothing.
@@ -64,6 +72,7 @@ func _received(frame: Dictionary) -> void:
 	for i in boards.size():
 		if _rooms[i] == [frame.machine_id, frame.workspace_id]:
 			boards[i].show_board(frame, _pc, _session.reduced_motion)
+	changed.emit()
 
 
 func _exit_tree() -> void:

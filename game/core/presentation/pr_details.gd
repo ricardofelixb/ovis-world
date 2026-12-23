@@ -1,0 +1,258 @@
+extends MarginContainer
+
+## The print on the back of a picked-up pull request card. It keeps one layout
+## while reads arrive, and leaves out what this Ovis can't tell.
+
+const UiTheme = preload("res://core/ui/theme.gd")
+const WIDTH := 880
+const FULL_HEIGHT := 560
+const FACTS_HEIGHT := 112
+const TITLE_SIZE := 24
+const TITLE_LINES := 2
+const TITLE_WIDTH := 750.0
+## Room for the stamp beside the title.
+const STAMPED_WIDTH := 556.0
+const LINE_SCROLL := 66
+const NAME_LINES := 3
+const STATES := {"ready":"Ready to merge", "blocked":"Blocked", "waiting":"Not ready yet", "draft":"Draft", "merged":"Merged",
+	"checks_failed":"Checks failed", "changes_requested":"Changes requested", "conflicts":"Has conflicts",
+	"checks":"Waiting on checks", "review":"Waiting on review"}
+const REVIEWS := {"approved":"Approved", "changes_requested":"Changes requested", "required":"Review required"}
+const AGES := [[31536000, "year"], [2592000, "month"], [86400, "day"], [3600, "hour"], [60, "minute"]]
+
+var number := _label(20, UiTheme.BRASS)
+var state := _label(18, UiTheme.IVORY)
+var title := _label(TITLE_SIZE, UiTheme.IVORY)
+var body := _label(16, UiTheme.IVORY)
+var status := _label(14, UiTheme.TEXT_SOFT)
+var facts := {}
+var _scroll := ScrollContainer.new()
+var _split := BoxContainer.new()
+var _side := BoxContainer.new()
+var _grid := GridContainer.new()
+var _checks := VBoxContainer.new()
+var _failing := _label(14, UiTheme.TEXT_SOFT)
+var _open := HBoxContainer.new()
+var _keys: Array[Label] = []
+
+
+func _init() -> void:
+	theme = UiTheme.make_theme(16)
+	mouse_filter = MOUSE_FILTER_IGNORE
+	for side: String in ["left", "right"]:
+		add_theme_constant_override("margin_" + side, 30)
+	add_theme_constant_override("margin_top", 24)
+	add_theme_constant_override("margin_bottom", 20)
+	var column := _box(VBoxContainer.new(), 12)
+	add_child(column)
+	column.add_child(_header())
+	column.add_child(_rule())
+	column.add_child(_split)
+	_split.size_flags_vertical = SIZE_EXPAND_FILL
+	_box(_split, 28)
+	_split.add_child(_scroll)
+	_scroll.size_flags_horizontal = SIZE_EXPAND_FILL
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.add_child(body)
+	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	body.size_flags_horizontal = SIZE_EXPAND_FILL
+	body.add_theme_constant_override("line_spacing", 4)
+	_split.add_child(_side)
+	_box(_side, 14)
+	for id: String in ["review", "threads", "changes", "opened", "author", "branch"]:
+		_grid.add_child(_fact(id))
+	_grid.add_theme_constant_override("v_separation", 14)
+	_grid.add_theme_constant_override("h_separation", 28)
+	_side.add_child(_grid)
+	_fact("checks", _checks)
+	_side.add_child(_checks)
+	_checks.add_child(_failing)
+	_failing.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	column.add_child(_footer())
+
+
+static func _label(size: int, ink: Color) -> Label:
+	var label := Label.new()
+	label.auto_translate_mode = AUTO_TRANSLATE_MODE_DISABLED
+	label.add_theme_font_size_override("font_size", size)
+	label.add_theme_color_override("font_color", ink)
+	return label
+
+
+static func _box(box: BoxContainer, gap: int) -> BoxContainer:
+	box.add_theme_constant_override("separation", gap)
+	return box
+
+
+func _rule() -> ColorRect:
+	var rule := ColorRect.new()
+	rule.color = Color(UiTheme.RIM, 0.8)
+	rule.custom_minimum_size.y = 1
+	return rule
+
+
+# The lamp is part of the card, to the left of these lines.
+func _header() -> Control:
+	var lines := _box(VBoxContainer.new(), 2)
+	var top := _box(HBoxContainer.new(), 14)
+	top.add_child(number)
+	top.add_child(state)
+	state.size_flags_vertical = SIZE_SHRINK_END
+	lines.add_child(top)
+	lines.add_child(title)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title.max_lines_visible = TITLE_LINES
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title.size_flags_horizontal = SIZE_SHRINK_BEGIN
+	var inset := MarginContainer.new()
+	inset.add_theme_constant_override("margin_left", 66)
+	inset.add_child(lines)
+	return inset
+
+
+func _fact(id: String, block := VBoxContainer.new()) -> VBoxContainer:
+	_box(block, 0)
+	block.custom_minimum_size.x = 236
+	var heading := _label(13, UiTheme.RIM.lightened(0.25))
+	heading.text = id.capitalize()
+	block.add_child(heading)
+	var value := _label(16, UiTheme.IVORY)
+	value.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	block.add_child(value)
+	facts[id] = value
+	return block
+
+
+func _footer() -> HBoxContainer:
+	var row := _box(HBoxContainer.new(), 20)
+	status.size_flags_horizontal = SIZE_EXPAND_FILL
+	row.add_child(status)
+	for hint: Array in [["Open on GitHub", _open], ["Put back", HBoxContainer.new()]]:
+		var pair: HBoxContainer = hint[1]
+		_box(pair, 8)
+		var key := _label(13, UiTheme.INK)
+		key.add_theme_stylebox_override("normal", UiTheme._padded_box(UiTheme.BRASS, UiTheme.RIM, 7, 2))
+		_keys.append(key)
+		pair.add_child(key)
+		var words := _label(14, UiTheme.IVORY)
+		words.text = hint[0]
+		pair.add_child(words)
+		row.add_child(pair)
+	return row
+
+
+static func state_words(card: Dictionary) -> String:
+	return STATES.get(card.get("reason", ""), STATES.get(card.get("state"), ""))
+
+
+static func ago(opened_at: float, now: float) -> String:
+	var seconds := maxf(0, now - opened_at / 1000)
+	for step: Array in AGES:
+		var span: int = step[0]
+		var count := floori(seconds / span)
+		if count > 0:
+			return "%d %s%s ago" % [count, step[1], "" if count == 1 else "s"]
+	return "Just now"
+
+
+static func _count_checks(checks: Dictionary) -> String:
+	var parts := PackedStringArray()
+	for outcome: String in ["failed", "running", "passed"]:
+		var count: int = checks.get(outcome, 0)
+		if count:
+			parts.append("%d %s" % [count, outcome])
+	return " · ".join(parts) if parts else "None"
+
+
+## Prints the card and what is known about it. Returns the height it needs.
+func show_card(card: Dictionary, detail: Dictionary, keys: Array[String]) -> int:
+	number.text = "#%d" % card.number
+	state.text = state_words(card)
+	title.text = card.title
+	var width := STAMPED_WIDTH if card.state == "merged" else TITLE_WIDTH
+	var font := title.get_theme_font("font")
+	var line := font.get_height(TITLE_SIZE)
+	var text_height := font.get_multiline_string_size(title.text, HORIZONTAL_ALIGNMENT_LEFT, width, TITLE_SIZE, TITLE_LINES,
+		TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE).y
+	title.custom_minimum_size = Vector2(width, line * (2 if text_height > line * 1.5 else 1))
+	var reading: bool = detail.get("reading", false)
+	status.text = "Reading from GitHub…" if reading else "Couldn't read everything from GitHub" if detail.get("failed", false) else ""
+	var full: bool = detail.get("full", false)
+	_arrange(full)
+	_print_body(detail, reading)
+	_print_facts(detail, full, reading)
+	_open.modulate.a = 1.0 if detail.get("url") else 0.4
+	for i in _keys.size():
+		_keys[i].text = keys[i]
+	return FULL_HEIGHT if full else roundi(FACTS_HEIGHT + 158 + title.custom_minimum_size.y)
+
+
+# With a description the facts stand beside it. Without one they fill the card.
+func _arrange(full: bool) -> void:
+	_scroll.visible = full
+	_side.vertical = full
+	_side.size_flags_horizontal = SIZE_SHRINK_END if full else SIZE_EXPAND_FILL
+	_grid.columns = 1 if full else 2
+	_side.move_child(_checks, 1 if full else 0)
+	_side.add_theme_constant_override("separation", 14 if full else 28)
+
+
+func _print_body(detail: Dictionary, reading: bool) -> void:
+	var text: String = detail.get("body", "")
+	var quiet := text.is_empty()
+	if quiet and detail.has("body"):
+		text = "No description"
+	elif quiet and reading:
+		text = "…"
+	if body.text != text:
+		body.text = text
+		_scroll.scroll_vertical = 0
+	body.modulate.a = 0.6 if quiet else 1.0
+
+
+func _print_facts(detail: Dictionary, full: bool, reading: bool) -> void:
+	var values := {}
+	if detail.get("review") in REVIEWS:
+		values.review = REVIEWS[detail.review]
+	if detail.has("threads"):
+		values.threads = "%d unresolved" % detail.threads if detail.threads else "None unresolved"
+	if detail.has("additions") and detail.has("deletions"):
+		values.changes = "+%d −%d" % [detail.additions, detail.deletions]
+		if detail.has("files"):
+			values.changes += " in %d file%s" % [detail.files, "" if detail.files == 1 else "s"]
+	if detail.has("opened_at"):
+		var opened_at: float = detail.opened_at
+		values.opened = ago(opened_at, Time.get_unix_time_from_system())
+		if detail.has("author"):
+			values.opened += " by %s" % detail.author
+	elif detail.has("author") and not (full and reading):
+		values.author = detail.author
+	# Beside a description there is no room for it.
+	if not full and detail.has("head") and detail.has("base"):
+		values.branch = "%s into %s" % [detail.head, detail.base]
+	var checks: Dictionary = detail.get("checks", {})
+	if checks:
+		values.checks = _count_checks(checks)
+	var names: Array = checks.get("names", [])
+	var failed: int = checks.get("failed", 0)
+	if failed > NAME_LINES:
+		names = names.slice(0, NAME_LINES - 1)
+	var more := failed - names.size()
+	_failing.text = "\n".join(names)
+	if more > 0:
+		_failing.text += "\nand %d more" % more
+	_failing.visible = not names.is_empty()
+	# A running read holds the place of what it always brings.
+	var due := ["threads", "checks"] + (["changes", "opened"] if full else ["branch"])
+	for id: String in facts:
+		var value: Label = facts[id]
+		value.text = values.get(id, "…")
+		value.get_parent_control().visible = values.has(id) or (reading and id in due)
+
+
+func scroll(lines: float) -> void:
+	_scroll.scroll_vertical += roundi(lines * LINE_SCROLL)
+
+
+func scroll_page(pages: float) -> void:
+	_scroll.scroll_vertical += roundi(pages * (_scroll.size.y - LINE_SCROLL / 2.0))
