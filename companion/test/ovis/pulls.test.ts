@@ -654,6 +654,7 @@ A second line<br>and a third
 - two
   - nested
 - [x] done
+- [ ] later
 
 3. third
 4. fourth
@@ -686,7 +687,8 @@ and a third
 • one
 • two
   • nested
-✓ done
+[x] done
+[ ] later
 
 3. third
 4. fourth
