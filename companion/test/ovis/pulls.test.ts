@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { emptyWorld, type AgentRecord } from "../../src/model";
+import { plainBody } from "../../src/ovis/pull-details";
 import { pullBoards } from "../../src/ovis/pulls";
 import { startFakeOvis } from "../fake-ovis";
 
@@ -9,7 +10,10 @@ const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const OPEN = { merge_state: "blocked", mergeable: false };
 const CLEAN = { merge_state: "clean", mergeable: true };
-type Card = { id: string; number: number; title: string; state: string; stale?: true };
+type Card = { id: string; number: number; title: string; state: string; reason?: string; stale?: true };
+type Detail = { id: string; reading?: true; failed?: true; full?: true; url?: string; author?: string; head?: string; base?: string; review?: string;
+  checks?: { passed: number; failed: number; running: number; names: string[] }; threads?: number;
+  body?: string; additions?: number; deletions?: number; files?: number; opened_at?: number };
 type Board = { machine_id: string; workspace_id: string; cards: Card[]; more: number; stale?: true; notice?: string };
 
 class Clock {
@@ -41,10 +45,13 @@ const agent = (paneId: string, workspaceId: string, machineId = "local") =>
 
 /** GitHub as the fake host tells it. `items` and `views` can change between reads. */
 async function office(run: (office: {
-  host: { items: object[]; views: Record<number, object>; warning: object | null; broken: boolean; viewsBroken: boolean; hold?: Promise<void> };
+  host: { items: object[]; views: Record<number, object>; warning: object | null; broken: boolean; viewsBroken: boolean; hold?: Promise<void>;
+    holdViews?: Promise<void>; github?: (route: string, query: URLSearchParams) => Response | Promise<Response> };
   watch(rooms: [string, string][], paused?: boolean): Promise<void>;
   after(ms: number): Promise<void>;
   boards: Board[]; board(workspace?: string): Board | undefined; states(workspace?: string): Record<number, string>;
+  open(number: number, id?: string, workspace?: string, machine?: string): Promise<Detail | undefined>; shut(id: string): Promise<void>;
+  details: Detail[]; detail(): Detail | undefined; forked(): string[];
   overviews(): string[]; reads(): string[]; most(): number; clock: Clock; owner: AbortController;
 }) => Promise<void>, timeout?: number) {
   const host: Parameters<typeof run>[0]["host"] = { items: [], views: {}, warning: null, broken: false, viewsBroken: false };
@@ -54,6 +61,7 @@ async function office(run: (office: {
     if (single) most = Math.max(most, ++views);
     await Bun.sleep(2);
     await host.hold;
+    if (single) await host.holdViews;
     open--;
     if (single) views--;
     return make();
@@ -67,18 +75,22 @@ async function office(run: (office: {
       return host.viewsBroken ? failed() : Response.json({ number, title: `Change ${number}`, state: "open", draft: false,
         checks: [], ...OPEN, ...host.views[number] });
     }, true),
+    github: (route, request) => host.github?.(route, new URL(request.url).searchParams) ?? new Response(null, { status: 404 }),
   });
   const clock = new Clock();
   const owner = new AbortController();
   const boards: Board[] = [];
   const world = { ...emptyWorld(), agents: { a: agent("p", "w"), b: agent("p2", "w2"), c: agent("far", "w", "sky") } };
-  const watch = pullBoards({ url: fake.url }, frame => {
-    expect(frame.type).toBe("prs.board");
-    boards.push(frame as unknown as Board);
+  const details: Detail[] = [];
+  const request = pullBoards({ url: fake.url }, frame => {
+    expect(["prs.board", "prs.detail"]).toContain(frame.type);
+    if (frame.type === "prs.detail") details.push(frame as unknown as Detail);
+    else boards.push(frame as unknown as Board);
   }, owner.signal, () => world, clock, timeout);
   async function settle() {
-    for (let before = -1; before !== fake.log.requests.length + boards.length || (open && !host.hold);) {
-      before = fake.log.requests.length + boards.length;
+    const seen = () => fake.log.requests.length + boards.length + details.length;
+    for (let before = -1; before !== seen() || (open && !host.hold && !host.holdViews);) {
+      before = seen();
       await Bun.sleep(12);
     }
   }
@@ -86,11 +98,22 @@ async function office(run: (office: {
   const matching = (route: RegExp) => fake.log.requests.filter(request => route.test(request));
   try {
     await run({
-      host, boards, board, clock, owner, most: () => most,
+      host, boards, board, clock, owner, details, detail: () => details.at(-1), forked: () => matching(/fork\/github/),
+      async open(number, id = `open-${number}`, workspace = "w", machine_id = "local") {
+        const card_id = board(workspace)?.cards.find(c => c.number === number)?.id ?? "0".repeat(16);
+        request({ type: "prs.open", id, machine_id, workspace_id: workspace, card_id });
+        await settle();
+        return details.findLast(d => d.id === id);
+      },
+      async shut(id) {
+        request({ type: "prs.close", id });
+        await settle();
+      },
+      most: () => most,
       states: workspace => Object.fromEntries((board(workspace)?.cards ?? []).map(c => [c.number, c.state])),
       overviews: () => matching(/workspace\/prs/), reads: () => matching(/workspace\/pr\?/),
       async watch(rooms, paused = false) {
-        watch({ rooms: rooms.map(([machine_id, workspace_id]) => ({ machine_id, workspace_id })), paused });
+        request({ type: "prs.watch", rooms: rooms.map(([machine_id, workspace_id]) => ({ machine_id, workspace_id })), paused });
         await settle();
       },
       async after(ms) {
@@ -419,6 +442,273 @@ test("host text and ids are sanitized and bounded, and frames never name a repos
   });
 });
 
+// ---- one card picked up ----
+
+const checks = (...states: string[]) => states.map((state, i) => ({ name: `${state} ${i}`, workflow: null, state, url: null, job_id: null }));
+const VIEW = { head_ref: "vents", base_ref: "main", checks: checks("fail", "pending", "pass", "pass", "skipped"), threads: [{}, {}] };
+const PAGE = { body: "## Why\n\nIt was **dry**.", additions: 120, deletions: 34, changed_files: 7, created_at: "2023-11-10T00:00:00Z" };
+const URL_1 = "https://github.com/owner/garden/pull/1";
+/** A fork host: the bare route answers 400 and `pulls` names the account for each repository. */
+const fork = (page: object | (() => Response | Promise<Response>) = PAGE) => (route: string, query: URLSearchParams) =>
+  route === "pulls" ? Response.json({ accounts: ["gardener"], review: [], yours: [{ repository: "Owner/Garden", number: 9, account: "gardener" }], team: [] })
+    : !query.has("repo") ? Response.json({ error: { code: "bad_request" } }, { status: 400 })
+      : typeof page === "function" ? page() : Response.json(page);
+
+test("a card says why it is red or amber", async () => {
+  await office(async ({ host, watch, board }) => {
+    host.items = [
+      item(1), item(2, { checks_state: "fail", review_decision: "CHANGES_REQUESTED" }), item(3, { review_decision: "CHANGES_REQUESTED" }), item(4),
+      item(5, { checks_state: "pending", review_decision: "REVIEW_REQUIRED" }), item(6, { review_decision: "REVIEW_REQUIRED" }), item(7), item(8, { draft: true }),
+    ];
+    host.views = { 1: CLEAN, 4: { merge_state: "dirty" } };
+    await watch([["local", "w"]]);
+    expect(Object.fromEntries(board()!.cards.map(c => [c.number, c.reason]))).toEqual({
+      1: undefined, 2: "checks_failed", 3: "changes_requested", 4: "conflicts", 5: "checks", 6: "review", 7: undefined, 8: undefined });
+  });
+});
+
+test("on official Ovis a picked-up card gets checks, threads, review, author and branches", async () => {
+  await office(async ({ host, watch, open, details, reads, forked }) => {
+    host.items = [item(1, { url: URL_1, author: "fern", checks_state: "fail", review_decision: "REVIEW_REQUIRED" })];
+    host.views = { 1: VIEW };
+    await watch([["local", "w"]]);
+    expect(reads()).toEqual([]);
+    expect(await open(1)).toEqual({ type: "prs.detail", id: "open-1", url: URL_1, author: "fern", head: "vents", base: "main", review: "required",
+      checks: { passed: 2, failed: 1, running: 1, names: ["fail 0"] }, threads: 2 } as unknown as Detail);
+    // What the board already knew came first, with the read still running.
+    expect(details[0]).toMatchObject({ id: "open-1", url: URL_1, author: "fern", reading: true });
+    expect(reads()).toHaveLength(1);
+    await open(1, "again");
+    expect(forked()).toEqual(["GET /api/fork/github/pull"]);
+  });
+});
+
+test("a fresh read is reused, and an old or outdated one is not", async () => {
+  await office(async ({ host, watch, open, shut, after, reads, details }) => {
+    host.items = [item(1)];
+    await watch([["local", "w"]]);
+    expect(reads()).toHaveLength(1);
+    await open(1);
+    expect(details).toHaveLength(1);
+    expect(details[0]!.reading).toBeUndefined();
+    expect(reads()).toHaveLength(1);
+    await shut("open-1");
+    host.items = [item(1, { checks_state: "fail" })];
+    await after(2 * MINUTE);
+    expect(reads()).toHaveLength(1);
+    await open(1);
+    expect(reads()).toHaveLength(2);
+  });
+});
+
+test("a fork host adds the description, size and age, only for this PC", async () => {
+  await office(async ({ host, watch, open, forked }) => {
+    host.items = [item(1)];
+    host.github = fork();
+    await watch([["local", "w"], ["sky", "w"]]);
+    expect(await open(1)).toMatchObject({ full: true, body: "Why\n\nIt was dry.", additions: 120, deletions: 34, files: 7, opened_at: Date.parse(PAGE.created_at) });
+    expect(forked()).toEqual(["GET /api/fork/github/pull", "GET /api/fork/github/pulls",
+      "GET /api/fork/github/pull?repo=owner%2Fgarden&number=1&account=gardener"]);
+    const remote = await open(1, "far", "w", "sky");
+    expect(remote!.full).toBeUndefined();
+    expect(remote!.body).toBeUndefined();
+    expect(remote).toMatchObject({ threads: 0 });
+    expect(forked()).toHaveLength(3);
+  });
+});
+
+test("a repository no account lists reads like official Ovis", async () => {
+  await office(async ({ host, watch, open }) => {
+    host.items = [item(1, { repo: "other/shed" })];
+    host.github = fork();
+    await watch([["local", "w"]]);
+    const card = await open(1);
+    expect(card).toMatchObject({ threads: 0 });
+    expect([card!.full, card!.failed, card!.reading, card!.body]).toEqual([undefined, undefined, undefined, undefined]);
+  });
+});
+
+test("a failed read says so, keeps what is known and is tried again on the next pick-up", async () => {
+  await office(async ({ host, watch, open, shut, reads }) => {
+    host.items = [item(1, { url: URL_1, checks_state: "fail" })];
+    host.viewsBroken = true;
+    host.github = fork(() => new Response(null, { status: 502 }));
+    await watch([["local", "w"]]);
+    expect(await open(1)).toMatchObject({ failed: true, full: true, url: URL_1 });
+    expect(JSON.stringify(await open(1, "b"))).not.toContain("private");
+    await shut("b");
+    host.viewsBroken = false;
+    host.github = fork();
+    const card = await open(1, "c");
+    expect(card).toMatchObject({ threads: 0, additions: 120 });
+    expect(card!.failed).toBeUndefined();
+    expect(reads()).toHaveLength(3);
+  });
+});
+
+test("a slow read is given up on", async () => {
+  await office(async ({ host, watch, open, detail }) => {
+    const gate = Promise.withResolvers<void>();
+    host.items = [item(1, { url: URL_1, checks_state: "fail" })];
+    await watch([["local", "w"]]);
+    host.holdViews = gate.promise;
+    expect(await open(1)).toMatchObject({ reading: true, url: URL_1 });
+    await Bun.sleep(80);
+    expect(detail()).toMatchObject({ failed: true, url: URL_1 });
+    expect(detail()!.reading).toBeUndefined();
+    gate.resolve();
+  }, 60);
+});
+
+test("putting the card back ends its reads, and only the newest card is answered", async () => {
+  await office(async ({ host, watch, open, shut, details, reads, states }) => {
+    const gate = Promise.withResolvers<void>();
+    host.items = [item(1, { checks_state: "fail" }), item(2, { checks_state: "fail" })];
+    host.github = (route, query) => query.has("repo") ? new Promise(() => {}) : fork()(route, query);
+    await watch([["local", "w"]]);
+    host.holdViews = gate.promise;
+    await open(1, "a");
+    await shut("other"); // An old request can't close a newer card.
+    expect(details.at(-1)).toMatchObject({ id: "a", reading: true });
+    await open(2, "b");
+    const sent = details.length;
+    await shut("b");
+    gate.resolve();
+    host.holdViews = undefined;
+    await Bun.sleep(40);
+    expect(details).toHaveLength(sent);
+    expect(reads()).toHaveLength(2);
+    expect(states()).toEqual({ 1: "blocked", 2: "blocked" });
+    // The abandoned read counts neither as done nor as failed.
+    host.github = undefined;
+    expect(await open(1, "c")).toMatchObject({ id: "c", threads: 0 });
+  });
+});
+
+test("a card that is not on that room's board is never read", async () => {
+  await office(async ({ host, watch, open, reads, forked, board }) => {
+    host.items = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => item(n, { checks_state: "fail" })).concat(item(20, { repo_workspace_id: "w2", checks_state: "fail" }));
+    await watch([["local", "w"], ["local", "w2"]]);
+    expect(board()!.cards.some(c => c.number === 1)).toBeFalse();
+    const nothing = { type: "prs.detail", failed: true } as object;
+    expect(await open(1, "overflow")).toEqual({ ...nothing, id: "overflow" } as Detail);
+    expect(await open(20, "elsewhere")).toEqual({ ...nothing, id: "elsewhere" } as Detail);
+    expect(await open(9, "vacant", "w3")).toEqual({ ...nothing, id: "vacant" } as Detail);
+    expect(await open(9, "bad id")).toBeUndefined();
+    expect(reads()).toEqual([]);
+    expect(forked()).toHaveLength(1);
+  });
+});
+
+test("a held card follows its pull request, and stops when its room leaves", async () => {
+  await office(async ({ host, watch, open, after, detail, details, reads, states }) => {
+    host.items = [item(1, { checks_state: "pending" })];
+    await watch([["local", "w"]]);
+    await open(1);
+    host.items = [item(1)];
+    host.views = { 1: { ...CLEAN, checks: checks("pass") } };
+    await after(2 * MINUTE);
+    expect(detail()).toMatchObject({ checks: { passed: 1, failed: 0, running: 0, names: [] } });
+    host.items = [];
+    host.views = { 1: { state: "merged", threads: [{}] } };
+    await after(2 * MINUTE);
+    expect(states()).toEqual({ 1: "merged" });
+    expect(detail()).toMatchObject({ threads: 1 });
+    const [sent, asked] = [details.length, reads().length];
+    await watch([["local", "w2"]]);
+    await after(20 * MINUTE);
+    expect([details.length, reads().length]).toEqual([sent, asked]);
+  });
+});
+
+test("card text is cleaned and bounded, and only a github.com page can be opened", async () => {
+  await office(async ({ host, watch, open }) => {
+    const urls = ["http://github.com/o/r/pull/1", "https://github.com.evil.test/o/r/pull/1", "https://evil@github.com/o/r/pull/1", "https://github.com:8443/o/r/pull/1",
+      "javascript:alert(1)", 5, `https://github.com/${"x".repeat(2100)}`];
+    host.items = urls.map((url, i) => item(i + 1, { url, author: "fe\u202ern\n", checks_state: "fail" }));
+    host.views = Object.fromEntries(urls.map((url, i) => [i + 1, { url, head_ref: "x".repeat(500), checks: Array(30).fill({ name: "x\n".repeat(200), state: "fail" }) }]));
+    host.github = fork({ body: 7, additions: -1, deletions: "2", changed_files: 1.5, created_at: "soon" });
+    await watch([["local", "w"]]);
+    for (const i of urls.keys()) {
+      const card = await open(i + 1);
+      expect(card!.url, String(urls[i])).toBeUndefined();
+      expect(card!.author).toBe("fern");
+      expect(card!.head).toHaveLength(120);
+      expect(card!.checks!.names).toHaveLength(4);
+      expect(card!.checks!.names[0]!.length).toBeLessThanOrEqual(60);
+      expect(card).toMatchObject({ full: true, body: "" });
+      for (const key of ["additions", "deletions", "files", "opened_at"]) expect(card).not.toHaveProperty(key);
+    }
+  });
+});
+
+test("a description becomes plain text with its paragraphs and lists", () => {
+  expect(plainBody(`<!-- template
+hidden -->
+## Why\r
+\r
+Some **bold** and _em_ with \`Map<string, number>\` and [a link](https://x.y/z).
+A second line<br>and a third
+
+- one
+- two
+  - nested
+- [x] done
+
+3. third
+4. fourth
+
+![shot](https://img.test/a.png) <img src="x">
+[![badge](https://img.test/b.svg)](https://ci.test)
+
+<details><summary>More</summary>
+
+inside
+
+</details>
+
+> quoted
+
+| a | b |
+|---|---|
+| 1 | 2 |
+
+\`\`\`ts
+const a = 1;
+\`\`\`
+---
+R&amp;D \u202e\x1b[31mred <!-- never closed`)).toBe(`Why
+
+Some bold and em with Map<string, number> and a link.
+A second line
+and a third
+
+• one
+• two
+  • nested
+✓ done
+
+3. third
+4. fourth
+
+More
+
+inside
+
+quoted
+
+a b
+1 2
+
+const a = 1;
+
+R&D red`);
+  const long = plainBody("word ".repeat(5000));
+  expect(long.length).toBeLessThanOrEqual(6000);
+  expect(long.endsWith("…")).toBeTrue();
+  expect(plainBody(null)).toBe("");
+});
+
 test("the companion serves the boards a game asks for over the link", async () => {
   const fake = await startFakeOvis({ runtime: "hc", steps: [] }, { requireToken: true,
     pullRequests: () => Response.json({ items: [item(7, { checks_state: "fail" })], repos_checked: 1, cli_warning: null }) });
@@ -433,14 +723,21 @@ test("the companion serves the boards a game asks for over the link", async () =
     const ws = new WebSocket(`ws://127.0.0.1:${port}`);
     const send = (type: string, data = {}) => ws.send(JSON.stringify({ v: 1, type, ...data }));
     const reply = Promise.withResolvers<Record<string, unknown>>();
+    const picked = Promise.withResolvers<Record<string, unknown>>();
     ws.onopen = () => send("hello", { token, protocol: "ovis-world-ipc", major: 1, minor: 0, game_version: "test" });
     ws.onmessage = ({ data }) => {
       const frame = JSON.parse(data);
       if (frame.type === "welcome") send("prs.watch", { rooms: [{ machine_id: "local", workspace_id: "w" }], paused: false });
-      if (frame.type === "prs.board") reply.resolve(frame);
+      if (frame.type === "prs.board") {
+        reply.resolve(frame);
+        send("prs.open", { id: "o", machine_id: "local", workspace_id: "w", card_id: frame.cards[0].id });
+      }
+      if (frame.type === "prs.detail") picked.resolve(frame);
     };
     expect(await reply.promise).toMatchObject({ v: 1, machine_id: "local", workspace_id: "w", more: 0,
-      cards: [{ number: 7, title: "Change 7", state: "blocked" }] });
+      cards: [{ number: 7, title: "Change 7", state: "blocked", reason: "checks_failed" }] });
+    expect(await picked.promise).toMatchObject({ v: 1, id: "o" });
+    send("prs.close", { id: "o" });
     send("bye");
     expect(await child.exited).toBe(0);
     expect(await new Response(child.stderr).text()).toBe("");

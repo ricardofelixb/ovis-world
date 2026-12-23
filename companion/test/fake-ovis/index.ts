@@ -34,6 +34,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
   usage?: (request: Request) => Response | Promise<Response>;
   pullRequests?: (machine: string, request: Request) => Response | Promise<Response>;
   pullRequest?: (machine: string, request: Request) => Response | Promise<Response>;
+  github?: (route: string, request: Request) => Response | Promise<Response>;
 } = {}) {
   const scenario = typeof input === "string" ? await loadScenario(input) : input;
   const token = options.requireToken ? crypto.randomUUID() : undefined;
@@ -199,6 +200,9 @@ export async function startFakeOvis(input: string | Scenario, options: {
           return snapshot ? Response.json({ snapshot }) : new Response(null, { status: 404 });
         }
       }
+      // Fork hosts only. Official Ovis answers 404.
+      const github = /^\/api\/fork\/github\/(pulls?)$/.exec(url.pathname)?.[1];
+      if (github && req.method === "GET" && options.github) return options.github(github, req);
       switch (route) {
         // Ovis host health route
         case "GET /api/health": return Response.json({ ok: true, version: "1.0.0", auth: { authenticated: true, role: options.role?.() ?? "drive" } });
