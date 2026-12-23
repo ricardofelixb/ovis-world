@@ -71,9 +71,9 @@ While roaming, Tab and Ctrl+Tab go through the live leads in your room first, th
 
 Open **Settings → Controls** to see shortcuts for Roaming, Office and Desk. Select a button under Roaming to change a shortcut.
 
-Only **Talk (V)** and **Replay (R)** while roaming play spoken replies. When the host supports speech and both **Master** and **Voice** are above zero, the agent or helper reads its verified reply aloud. Press **R** or **Esc** to stop playback. To keep using the microphone without hearing replies, set **Voice** to zero. Seated typing and dictation always get silent replies.
+Only **Talk (V)** and **Replay (R)** while roaming play spoken replies. When the host supports speech and both **Master** and **Voice** are above zero, the agent or helper reads its verified reply aloud. If it is still working after a V message, you hear its first answer as soon as World finds it, then the final message when the work ends. No other progress is read. Press **R** or **Esc** to stop playback. To keep using the microphone without hearing replies, set **Voice** to zero. Seated typing and dictation always get silent replies.
 
-**Privacy:** For spoken V replies, World sends the final answer to the connected Ovis host’s speech service without the desk preview’s privacy filters. It can read private text aloud.
+**Privacy:** For spoken V replies, World sends the first answer and the final message to the connected Ovis host’s speech service without the desk preview’s privacy filters. It can read private text aloud.
 
 Open **Settings → Voices** to adjust Voice volume and see your favorites. Expand **Other voices** to find the rest. Use **Play** to preview a voice and heart the ones you want agents to use. Each agent gets a voice from your favorites and keeps it when its identity is known. Hosts without speech don’t show these controls.
 

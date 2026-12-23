@@ -7,7 +7,8 @@ import { speechChunks, speechText } from "../../src/ovis/extensions/speech";
 import { startFakeOvis } from "../fake-ovis";
 import { speech, transcription } from "../fake-ovis/voice";
 
-const turn = (role: string, text: string, ts: string) => ({ role, ts, parts: [{ kind: "text", text }] });
+type Part = { kind: string; text: string; phase?: string; failed?: boolean };
+const turn = (role: string, text: string, ts: string): { role: string; ts: string; parts: Part[] } => ({ role, ts, parts: [{ kind: "text", text }] });
 const hostClock = (offset = 0) => new Date(Date.now() + 120_000 + offset).toISOString();
 async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () => Promise<void>,
   harness = "codex", source = `${harness}-transcript`) {
@@ -16,14 +17,14 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
   const owner = new AbortController(), initial = new AbortController();
   const roster = [{ pane: "parent", status: "idle", conversation: "lead" },
     { pane: "helper", status: "idle", conversation, agent: harness, parent_pane_id: "parent" }] as const;
-  let drive = true;
+  let drive = true, screen = "";
   const fake = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster: [...roster] },
     ...reason === "draft" ? [{ at_ms: 0, send_error: "input_draft" as const }] : [],
     { at_ms: 1, prompt: { pane: "helper", question: reason.includes("approval") ? "Proceed?" : null } },
     { at_ms: 2, roster: [roster[0], { ...roster[1], conversation: "changed" }] },
   ] }, { role: () => drive ? "drive" : "watch", speech: reason !== "vanilla",
     targets: pane => pane === "helper" && conversation === "bound" ? `${harness}:confirmed` : undefined,
-    beforeSubmitReceipt, conversation: () => {
+    visible: () => screen, beforeSubmitReceipt, conversation: () => {
       if (reason === "baseline") fake.advance(2);
       if (reason === "baseline approval") fake.advance(1);
       if (reason === "baseline watch") drive = false;
@@ -49,7 +50,15 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
     const path = new URL(String(input)).pathname;
     paths.push(path);
     const gate = pending.get(path);
-    if (!gate) return fetch(input, init);
+    if (!gate) {
+      const response = await fetch(input, init);
+      if (path !== history || !response.ok) return response;
+      // Like the host, answer an unchanged transcript with 304.
+      const body = await response.text(), etag = `"${Bun.hash(body)}"`;
+      if (new Headers(init?.headers).get("if-none-match") !== etag) return new Response(body, { headers: { etag } });
+      paths.push("unchanged");
+      return new Response(null, { status: 304, headers: { etag } });
+    }
     pending.delete(path);
     gate.signal = init?.signal ?? undefined;
     return gate.promise;
@@ -84,7 +93,17 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
     card.sync();
     await Bun.sleep(60);
   }
-  return { agent, start, talk, hold, paths, fake, page, requests, frames, card, status,
+  // The first V press here always asks this.
+  function answer(...parts: Part[]) {
+    const reply = { role: "assistant", ts: "4", parts };
+    page.turns.push(turn("user", "Chart the southern sky", "3"), reply);
+    return reply;
+  }
+  const said = () => frames.filter(f => f.type === "voice.reply.text" && f.final && (f.text || !f.more)).map(f => f.text);
+  const closed = () => frames.some(f => f.type === "voice.reply.text" && f.final && !f.more);
+  // Codex's screen with these rows above an empty composer.
+  const show = (...rows: string[]) => { screen = [...rows, "", "› Ask Codex to do anything", "", "  GPT-5.4 high · 98% left", ""].join("\n"); };
+  return { agent, start, talk, show, hold, paths, fake, page, requests, frames, card, status, answer, said, closed,
     async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
 }
 
@@ -828,3 +847,244 @@ test("speech.replay rejects stale stamps, focused desks, and empty replies, and 
   await Bun.sleep(20);
   expect(f.frames).toBeEmpty();
 });
+
+const text = (value: string, phase?: string): Part => ({ kind: "text", text: value, ...phase && { phase } });
+const tool: Part = { kind: "tool", text: "" };
+async function until(check: () => boolean, ms = 6000) {
+  for (const end = performance.now() + ms; !check() && performance.now() < end;) await Bun.sleep(10);
+  expect(check()).toBeTrue();
+}
+
+test.each(["idle", "working"] as const)("V to an %s agent speaks its answer mid-task, then only the final message", async before => {
+  await using f = await fixture("", "", undefined, "claude");
+  if (before === "working") await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  await f.status("working");
+  const reply = f.answer(text("Halfway there."), tool);
+  await until(() => f.said().length === 1);
+  // The empty frame marks the end of the early answer, not of the take.
+  expect(f.frames.filter(x => x.type === "voice.reply.text" && x.final)).toMatchObject([
+    { text: "Halfway there.", more: true, error: "" }, { text: "", more: true, error: "" }]);
+  // Later progress and world updates neither speak again nor keep the transcript reads going.
+  reply.parts.push(text("Now the tests."), tool);
+  const reads = f.paths.filter(p => p === history).length;
+  for (let i = 0; i < 5; i++) await f.status("working");
+  await Bun.sleep(1500);
+  expect(f.paths.filter(p => p === history)).toHaveLength(reads);
+  expect(f.said()).toEqual(["Halfway there."]);
+  reply.parts.push(text("Chart finished.", "final_answer"));
+  await f.status("done", 1);
+  await until(f.closed);
+  await f.status("idle");
+  expect(f.requests.map(r => r.text)).toEqual(["Halfway there.", "Chart finished."]);
+}, 10000);
+
+test("world updates while the early answer is synthesized neither cut nor repeat it, and the final follows", async () => {
+  await using f = await fixture("", "", undefined, "claude");
+  await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  const gate = f.hold("/api/speech");
+  const reply = f.answer(text("Halfway there."), tool);
+  await until(() => !!gate.signal);
+  for (let i = 0; i < 3; i++) await f.status("working");
+  reply.parts.push(text("Chart finished.", "final_answer"));
+  await f.status("done", 1);
+  await Bun.sleep(200);
+  expect(gate.signal?.aborted).toBeFalse();
+  expect(f.requests).toBeEmpty();
+  gate.resolve(speech());
+  await until(f.closed);
+  expect(f.said()).toEqual(["Halfway there.", "Chart finished."]);
+}, 10000);
+
+test.each([
+  ["Orion rises.", []], ["Orion rises.\n\nVega sets.", ["Vega sets."]], ["Orion rises. Vega sets.", ["Vega sets."]],
+  ["Orion rises, and Vega sets.", ["and Vega sets."]], ["Orion rises—Vega sets.", ["Vega sets."]], ["Orion rises. ✅", []],
+  ["Orion rises ✅ and Vega sets.", ["✅ and Vega sets."]],
+  ["Orion rises.5 degrees.", ["Orion rises.5 degrees."]], ["Orion rises% more.", ["Orion rises% more."]],
+])("a final of %j never repeats the early answer, and the take closes", async (final, rest) => {
+  await using f = await fixture("", "", undefined, "claude");
+  await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  const reply = f.answer(text("Orion rises."), tool);
+  await until(() => f.said().length === 1);
+  reply.parts.push(text(final, "final_answer"));
+  await f.status("done", 1);
+  await until(f.closed, 9000);
+  expect(f.requests.map(r => r.text)).toEqual(["Orion rises.", ...rest]);
+  if (!rest.length) expect(f.frames.at(-1)).toMatchObject({ confirm_id: "talk-1", text: "", final: true, error: "" });
+}, 12000);
+
+test("a symbol in the early answer doesn't make the final repeat it", async () => {
+  await using f = await fixture("", "", undefined, "claude");
+  await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  const reply = f.answer(text("Orion rises ✅"), tool);
+  await until(() => f.said().length === 1);
+  reply.parts.push(text("Orion rises, and Vega sets.", "final_answer"));
+  await f.status("done", 1);
+  await until(f.closed, 9000);
+  expect(f.requests.at(-1)?.text).toBe("and Vega sets.");
+}, 12000);
+
+test("the take closes when work ends without a final message", async () => {
+  await using f = await fixture("", "", undefined, "claude");
+  await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  f.answer(text("Halfway there."), tool);
+  await until(() => f.said().length === 1);
+  await f.status("done", 1);
+  await until(f.closed, 9000);
+  expect(f.said()).toEqual(["Halfway there.", ""]);
+}, 12000);
+
+test.each([
+  ["a code-only final", [text("```ts\nlet a = 1;\n```", "final_answer")]],
+  ["code-only replies", [text("```ts\nlet a = 1;\n```"), tool, text("```ts\nlet b = 2;\n```", "final_answer")]],
+  ["no final text", [tool]],
+])("the take closes after %s with no early answer", async (_, parts) => {
+  await using f = await fixture("", "", undefined, "claude");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  await f.status("working");
+  f.answer(...parts);
+  await f.status("done", 1);
+  await until(f.closed, 9000);
+  expect(f.requests).toBeEmpty();
+  expect(f.frames.at(-1)).toMatchObject({ confirm_id: "talk-1", text: "", final: true, error: "" });
+}, 12000);
+
+const asked = "› Chart the southern sky", ran = ["", "• Ran sleep 10", "  └ (no output)"], footer = (time: string) => ["", `  Worked for ${time}`];
+test.each([
+  ["another prompt was answered before", ["› Sky?", "", "• Old.", ...footer("2s • 1:20 PM")]],
+  ["the same prompt was answered before", [asked, ...ran, ...footer("9s • 1:20 PM")]],
+])("a Codex screen with only tool output closes the take when %s", async (_, before) => {
+  await using f = await fixture("unreadable");
+  f.show(...before);
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  await f.status("working");
+  f.show(...before, "", asked, ...ran, ...footer("13s • 1:26 PM"));
+  await f.status("done", 1);
+  await until(f.closed, 9000);
+  expect(f.requests).toBeEmpty();
+  expect(f.frames.at(-1)).toMatchObject({ confirm_id: "talk-1", text: "", final: true, error: "" });
+}, 12000);
+
+test.each([
+  ["another prompt's work ended", ["› Sky?"], ["› Sky?", ...ran, ...footer("13s • 1:26 PM")]],
+  ["an older copy of the prompt is all it shows", [asked, ...ran, ...footer("9s • 1:20 PM")], [asked, ...ran, ...footer("9s • 1:20 PM")]],
+  ["an older copy of the prompt was still being worked on", [asked, ...ran], [asked, ...ran, ...footer("13s • 1:26 PM")]],
+  ["the work has no completion footer", ["› Sky?"], ["› Sky?", "", asked, ...ran]],
+])("a Codex screen keeps the take open when %s", async (_, before, after) => {
+  await using f = await fixture("unreadable");
+  f.show(...before);
+  await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  f.show(...after);
+  await f.status("done", 1);
+  await Bun.sleep(5000);
+  expect(f.closed()).toBeFalse();
+  await f.status("working");
+  f.show(...after, "", asked, "", "• All charted.", ...footer("4s • 1:30 PM"));
+  await f.status("done", 2);
+  await until(f.closed, 9000);
+  expect(f.said()).toEqual(["All charted."]);
+}, 18000);
+
+test("a recorded message keeps the take open until the agent has worked on it", async () => {
+  await using f = await fixture("", "", undefined, "claude");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  const reply = f.answer(tool);
+  await f.status("done");
+  await Bun.sleep(6000);
+  expect(f.closed()).toBeFalse();
+  await f.status("working");
+  reply.parts.push(text("All done.", "final_answer"));
+  await f.status("done", 1);
+  await until(f.closed, 9000);
+  expect(f.said()).toEqual(["All done."]);
+}, 18000);
+
+test("waits for a message the agent takes in only after a long tool call, and never matches an older copy", async () => {
+  await using f = await fixture("", "", undefined, "claude");
+  f.page.turns = [turn("user", "Chart the southern sky", "1"), { role: "assistant", ts: "2", parts: [text("Old answer."), tool] }];
+  await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  await Bun.sleep(2800);
+  expect(f.requests).toBeEmpty();
+  expect(f.paths).toContain("unchanged");
+  f.answer(text("Fresh answer."), tool, text("More progress."), tool);
+  await until(() => f.said().length === 1);
+  expect(f.said()).toEqual(["Fresh answer."]);
+}, 10000);
+
+test.each([["codex", ["Halfway there."]], ["claude", ["Visible words."]]])("%s commentary", async (harness, spoken) => {
+  await using f = await fixture("", "", undefined, harness);
+  await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  f.answer({ kind: "thinking", text: "Private." }, { ...text("Error: overloaded"), failed: true }, { kind: "skill", text: "" },
+    text("Halfway there.", "commentary"), tool, text("Visible words."), tool);
+  await until(() => f.said().length === 1);
+  expect(f.said()).toEqual(spoken);
+});
+
+test("a reader that streams text is spoken only once the part is complete", async () => {
+  await using f = await fixture("", "", undefined, "opencode");
+  await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  const reply = f.answer(text("Halfw"));
+  await Bun.sleep(2800);
+  expect(f.requests).toBeEmpty();
+  reply.parts = [text("Halfway there."), tool];
+  await until(() => f.said().length === 1);
+  expect(f.said()).toEqual(["Halfway there."]);
+}, 10000);
+
+test("a failed early synthesis still lets the whole final message play", async () => {
+  await using f = await fixture("", "", undefined, "claude");
+  await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  const gate = f.hold("/api/speech");
+  const reply = f.answer(text("Orion rises."), tool);
+  await until(() => !!gate.signal);
+  gate.resolve(new Response(null, { status: 503 }));
+  await Bun.sleep(50);
+  expect(f.frames.filter(x => x.type === "voice.reply.text" && x.text)).toBeEmpty();
+  reply.parts.push(text("Orion rises. Vega sets.", "final_answer"));
+  await f.status("done", 1);
+  await until(f.closed);
+  expect(f.said()).toEqual(["Orion rises.", "Vega sets."]);
+  expect(f.frames.every(x => !x.error)).toBeTrue();
+});
+
+test.each(["esc", "replaced"])("%s stops an early answer and its transcript reads", async why => {
+  await using f = await fixture("", "", undefined, "claude");
+  await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  const gate = f.hold("/api/speech");
+  f.answer(text("Halfway there."), tool);
+  await until(() => !!gate.signal);
+  if (why === "esc") f.card.action({ type: "voice.cancel" });
+  else f.card.action({ type: "talk.begin", agent_key: f.agent.key, stamp: f.agent.previewStamp!, clip_id: 2 });
+  expect(gate.signal?.aborted).toBeTrue();
+  gate.reject(Error("cancelled"));
+  const reads = f.paths.filter(p => p === history).length;
+  await Bun.sleep(1200);
+  await f.status("done", 1);
+  expect(f.paths.filter(p => p === history)).toHaveLength(reads);
+  expect(f.said()).toBeEmpty();
+});
+
+test("an early answer recorded before the send receipt waits for it", async () => {
+  const gate = Promise.withResolvers<void>();
+  await using f = await fixture("", "", () => gate.promise, "claude");
+  await f.status("working");
+  f.start("anna");
+  await until(() => f.fake.log.frames.some(x => x.type === "submit"));
+  f.answer(text("Halfway there."), tool);
+  await f.status("working");
+  await Bun.sleep(1300);
+  try { expect(f.requests).toBeEmpty(); } finally { gate.resolve(); }
+  await until(() => f.said().length === 1);
+  expect(f.frames.findIndex(x => x.type === "voice.end" && x.error === "")).toBe(0);
+  expect(f.said()).toEqual(["Halfway there."]);
+}, 10000);

@@ -292,6 +292,7 @@ func _roaming_mix(session: SessionState) -> void:
 	var tail := (last - cutoff) * 1000 / AudioServer.get_mix_rate()
 	assert(last > 0 and tail <= 100 and tail > -50)
 	eye.transform = head
+	await _early_mix(session)
 	await _replay_mix(session)
 	await _helper_mix(session)
 	agents.erase("h")
@@ -299,6 +300,94 @@ func _roaming_mix(session: SessionState) -> void:
 	await _same_floor_promotion_mix(session)
 	loader.user.transform = start
 	eye.transform = head
+
+
+func _early_mix(session: SessionState) -> void:
+	var voice := controls.gaze_voice
+	var speaker := voice.speaker
+	var status := voice.get_node("VoiceStatus") as Label
+	var sheep := loader.binder.stations[1].cues.actor as Sheep
+	var lead: Dictionary = session.mirror.agents.a
+	lead.attention = "working"
+	session.mirror.changed.emit()
+	for ending: String in ["error", "silent error", "final", "nothing", "escape", "talk"]:
+		# _take ends the reply. Before the next update, say that more is on its way.
+		var reply := _take("a", true, 1)
+		reply.more = true
+		peer.frames.clear()
+		peer.received.emit(reply)
+		await _levels("early answer")
+		assert(sheep.input.speaking_envelope > 0.1 and "replying" in status.text)
+		if ending.ends_with("error"):
+			# The final message fails partway while the early answer still plays.
+			var failed := reply.merged({"sentence_id":12, "text":"All done.", "final":false, "more":false}, true)
+			peer.received.emit(failed)
+			if ending == "error":
+				peer.pcm.emit(_tone(12, 1).slice(0, 16 + 9600))
+			failed.merge({"final":true, "error":"Voice unavailable"}, true)
+			peer.received.emit(failed)
+			assert(speaker.queue.size() == (2 if ending == "error" else 1) and peer.frames.is_empty(), "a failed final doesn't cut off queued audio")
+			var began := Time.get_ticks_msec()
+			while speaker.queue and Time.get_ticks_msec() - began < 3000:
+				await process_frame
+			voice.update(true, 0)
+			assert(peer.frames[-1].type == "voice.cancel" and "Voice unavailable" in status.text)
+			continue
+		while speaker.queue:
+			voice.update(true, 0)
+			assert(status.visible, "the label stays while the early answer plays")
+			await process_frame
+		voice.update(true, 0)
+		assert(status.visible and sheep.input.speaking_envelope == 0, "a gap between sentences doesn't flicker")
+		match ending:
+			"final":
+				# A slow next sentence of the same reply keeps the label.
+				var gap := Time.get_ticks_msec()
+				while Time.get_ticks_msec() - gap < 1800:
+					await process_frame
+					voice.update(true, 0)
+				assert(status.visible, "the label stays between sentences")
+				var pause := reply.merged({"sentence_id":13, "text":""}, true)
+				peer.received.emit(pause)
+				gap = Time.get_ticks_msec()
+				while status.visible and Time.get_ticks_msec() - gap < 3000:
+					await process_frame
+					voice.update(true, 0)
+				assert(not status.visible and Time.get_ticks_msec() - gap > 1000, "the label clears while the agent works")
+				assert(peer.frames.is_empty(), "the take stays open during the gap")
+				reply.merge({"sentence_id":12, "text":"All done.", "final":false, "more":false}, true)
+				peer.received.emit(reply)
+				peer.pcm.emit(_tone(12, 1))
+				reply.final = true
+				peer.received.emit(reply)
+				assert(status.visible and "replying" in status.text)
+				var levels := await _levels("final after early answer")
+				assert(levels.length() > 0.05, "the final message plays in the same take")
+				while speaker.queue:
+					await process_frame
+			"nothing":
+				peer.received.emit({"type":"voice.reply.text", "agent_key":"a", "confirm_id":reply.confirm_id,
+					"sentence_id":12, "text":"", "final":true, "error":""})
+				assert(speaker.queue.is_empty(), "an empty end has nothing to play")
+			"escape":
+				_key(KEY_ESCAPE)
+			"talk":
+				loader.user.position = controls._people.a.approach
+				controls.walk.eye.look_at(controls._people.a.bounds.get_center())
+				_key(KEY_V)
+				assert(peer.frames[0].type == "voice.cancel" and peer.frames[1].type == "talk.begin")
+				assert(voice.mic.recording)
+				peer.frames.clear()
+				peer.received.emit(reply)
+				assert(speaker.queue.is_empty(), "a new V drops the rest of the old take")
+				_key(KEY_ESCAPE)
+		voice.update(true, 0)
+		assert(peer.frames[-1].type == "voice.cancel" and not status.visible, "the take closes after " + ending)
+		peer.frames.clear()
+		peer.received.emit(reply)
+		assert(speaker.queue.is_empty(), "a closed take takes no more")
+	lead.attention = "idle"
+	session.mirror.changed.emit()
 
 
 func _replay_mix(session: SessionState) -> void:
