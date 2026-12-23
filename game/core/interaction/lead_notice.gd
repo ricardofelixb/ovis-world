@@ -448,8 +448,9 @@ func _update_badge() -> void:
 		return
 	var top := list[0]
 	var top_priority: int = top.priority
-	_badge_accent = ACCENTS[top_priority]
-	_badge_key.text = _hotkey_text()
+	var next_accent: Color = ACCENTS[top_priority]
+	var next_key := _hotkey_text()
+	var next_label := ""
 	if list.size() == 1:
 		var row: Dictionary = _session.mirror.agents.get(top.key, {})
 		var label := Board._short(Board.agent_label(row), Board.AGENT_LABEL_LIMIT)
@@ -458,14 +459,20 @@ func _update_badge() -> void:
 			var place := _binder.seating.location(str(top.key))
 			if place.x > 0 and place.x != _binder.current_floor:
 				prefix = "F%02d · " % place.x
-		_badge_label.text = prefix + label
+		next_label = prefix + label
 	else:
 		var all_done := true
 		for entry: Dictionary in list:
 			if str(entry.kind) != Updates.FINISHED:
 				all_done = false
 				break
-		_badge_label.text = "%d %s" % [list.size(), "finished" if all_done else "waiting"]
+		next_label = "%d %s" % [list.size(), "finished" if all_done else "waiting"]
+	if _badge.visible and visible and _badge_accent == next_accent \
+		and _badge_key.text == next_key and _badge_label.text == next_label:
+		return
+	_badge_accent = next_accent
+	_badge_key.text = next_key
+	_badge_label.text = next_label
 	_badge.show()
 	show()
 	_layout()

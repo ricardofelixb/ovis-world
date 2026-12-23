@@ -210,10 +210,14 @@ func update(agents: Dictionary, machines: Dictionary, seating: Seating, stale: b
 	_cursor -= _cursor % PAGE
 	_now = now
 	_stale = stale
-	visible = stale or not _keys.is_empty()
+	var show_board := stale or not _keys.is_empty()
+	if visible != show_board:
+		visible = show_board
 	header = "RECONNECTING" if stale else "NEED YOU %d" % count
 	_fit(_heading, header, 0.63)
-	_heading.modulate = GOLD.darkened(0.3) if stale else GOLD
+	var heading_ink := GOLD.darkened(0.3) if stale else GOLD
+	if _heading.modulate != heading_ink:
+		_heading.modulate = heading_ink
 	_update_news(helpers, now)
 	_render(true)
 
@@ -243,7 +247,9 @@ func _update_news(helpers: int, now: int) -> void:
 		story = "LAST KNOWN STATUS"
 	_fit(_activity, "" if _stale else activity, 0.8)
 	_fit(_ticker, story, 1.24)
-	_ticker.modulate = GOLD.darkened(0.2) if _stale else GOLD
+	var ticker_ink := GOLD.darkened(0.2) if _stale else GOLD
+	if _ticker.modulate != ticker_ink:
+		_ticker.modulate = ticker_ink
 
 
 func _render(animate: bool) -> void:
@@ -313,6 +319,10 @@ func _write_cells(leaf: Node3D, values: Array[String], colors: Array[Color], awa
 
 
 func _fit(label: Label3D, text: String, cell: float) -> void:
+	var prev_cell: float = label.get_meta(&"_cell", -1.0)
+	if label.text == text and is_equal_approx(prev_cell, cell):
+		return
+	label.set_meta(&"_cell", cell)
 	label.text = text
 	var width := ThemeDB.fallback_font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.font_size).x
 	label.scale.x = minf(1.0, cell / maxf(0.01, width * label.pixel_size))

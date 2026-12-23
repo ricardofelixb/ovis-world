@@ -494,7 +494,7 @@ func _render() -> void:
 		if selected != station.key:
 			station.cues.output(0, Color.BLACK)
 		if station.team:
-			station.screen.show_agent(lead, stale, now)
+			station.screen.show_agent(lead, stale, now, true)
 			_paint_preview(station, preview)
 			station.team.apply(current_floor, i + 1, lead, members, selected, stale, _session.reduced_motion)
 	changed.emit()

@@ -346,3 +346,21 @@ func test_working_layout_never_overlaps_or_leaves_the_glass() -> void:
 		check(screen.prompt_lines.size() >= 5 and solo_bottom + 8 <= (screen.step_baseline(0) + step.x if count else view.size.y - 72.0),
 			"the large request stays above the steps")
 	view.free()
+
+
+func test_deferred_agent_update_waits_for_preview_only_when_online() -> void:
+	var view := _make_viewport()
+	var screen := IdleScreen.new()
+	view.add_child(screen)
+	var now := 1_700_000_060_000
+	screen.show_agent(_working(), false, now, true)
+	check(view.render_target_update_mode == SubViewport.UPDATE_DISABLED,
+		"deferred online show_agent skips the intermediate repaint before show_preview")
+	screen.show_preview("Ready for review", "git diff")
+	check(view.render_target_update_mode == SubViewport.UPDATE_ONCE and screen.text == "Ready for review",
+		"subsequent show_preview applies and repaints once")
+	view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	screen.show_agent({}, false, now, true)
+	check(view.render_target_update_mode == SubViewport.UPDATE_ONCE and screen.text == "Vacant",
+		"offline show_agent still applies immediately even with defer_apply")
+	view.free()

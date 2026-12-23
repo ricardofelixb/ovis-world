@@ -123,7 +123,7 @@ static func prompt_block_height(line_count: int) -> float:
 	return 0.0 if line_count <= 0 else line_count * PROMPT_STEP + PROMPT_GAP
 
 
-func show_agent(agent: Dictionary, stale: bool, now_ms := -1) -> void:
+func show_agent(agent: Dictionary, stale: bool, now_ms := -1, defer_apply := false) -> void:
 	_notice = ""
 	_offline = true
 	_mid_turn = false
@@ -154,6 +154,9 @@ func show_agent(agent: Dictionary, stale: bool, now_ms := -1) -> void:
 		_prompt = ""
 		_action = ""
 		_work = {}
+	if defer_apply and not _offline:
+		_now = now_ms if now_ms >= 0 else roundi(Time.get_unix_time_from_system() * 1000.0)
+		return
 	_apply(now_ms)
 
 
