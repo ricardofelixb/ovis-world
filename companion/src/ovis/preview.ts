@@ -442,7 +442,7 @@ type PassiveSnapshot = {
 };
 type PassiveLoader = (machineId: string, signal: AbortSignal, freshAfter?: number) => Promise<PassiveSnapshot | undefined>;
 
-interface CachedConversation {
+export interface CachedConversation {
   stamp: string;
   etag: string;
   page: ConversationResponse;
@@ -783,11 +783,11 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
       const reader = agentKind ? readerAliases.get(agentKind) ?? agentKind : agentKind;
       const canReadVisible = visibleEligible(before);
       const readVisible = () => session.terminal.read({ source: "visible", format: "text", lines: speech ? undefined : 120, signal });
-      const cached = !speech && agent.previewStamp ? etagCache?.get(agent_key) : undefined;
+      const cached = agent.previewStamp ? etagCache?.get(agent_key) : undefined;
       const validCache = cached && cached.stamp === agent.previewStamp ? cached : undefined;
-      const history = speech
+      const history = speech && !etagCache
         ? session.read({ prompts: 1, signal }).then(page => ({ page: page as ConversationResponse | undefined, etag: undefined, notModified: false, pendingRead: false }))
-        : readConversationCached(client.transport, machineId, paneId, 2, signal, validCache);
+        : readConversationCached(client.transport, machineId, paneId, speech ? 1 : 2, signal, validCache);
       // Only overlap a repeat of an unbound speech fallback. The current
       // history response still decides whether we can use the screen at all.
       const pending = speech && confirmingVisible && !target && canReadVisible ? readVisible().catch(() => undefined) : undefined;
@@ -877,9 +877,10 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
           unverified = true;
         }
       } else if (!current()) return;
-      if (!speech && etag && agent.previewStamp && !visible && page.source !== "scrollback" && !page.unavailable) {
+      if (etag && agent.previewStamp && !visible && page.source !== "scrollback" && !page.unavailable) {
         remember?.(agent_key, { stamp: agent.previewStamp, etag, page, serverTime: page.server_time, clock });
       }
-      return { conversation, transcript, preview, answer, visible, awaitingHistory, flushing, unverified, receivedAt, serverTime: page.server_time };
+      return { conversation, transcript, preview, answer, visible, awaitingHistory, flushing, unverified, receivedAt, serverTime: page.server_time,
+        ...(speech && !visible && !notModified && { page }) };
     } catch { /* Never refresh the desk on a failed read. */ }
 }
