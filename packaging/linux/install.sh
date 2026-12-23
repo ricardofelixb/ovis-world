@@ -19,6 +19,10 @@ for path in "$root" "$root/releases"; do
     [[ ! -L $path ]] || fail "Unexpected link: $path"
 done
 mkdir -p "$root/releases" "${bin%/*}" "${desktop%/*}" "${icon%/*}"
+# One installer at a time, so none prunes a release another has just added.
+exec {lock}<"$root/releases"
+flock "$lock"
+old=
 if [[ -e $root/current || -L $root/current ]]; then
     old=$(readlink "$root/current" || true)
     [[ $old =~ ^releases/[0-9a-f]{40}$ && ! -L $root/$old && -f $root/current/VERSION ]] &&
@@ -33,7 +37,7 @@ done
 stage=$(mktemp -d "$root/releases/.install.XXXXXXXX")
 trap 'rm -rf "$stage"' EXIT
 mkdir "$stage/app"
-install -m755 ovis-world ovis-world.x86_64 ovis-world-companion "$stage/app/"
+install -m755 install.sh ovis-world ovis-world.x86_64 ovis-world-companion "$stage/app/"
 install -m644 VERSION ovis-world.pck ovis-world.svg "$stage/app/"
 # Desktop Exec is not a shell command. Escape quoted arguments, then key-file backslashes.
 exe=${bin//\\/\\\\}
@@ -64,3 +68,15 @@ done
 ln -s "releases/$version" "$stage/current"
 mv -Tf "$stage/current" "$root/current"
 echo "Installed Ovis World $version"
+
+# Keep the release current pointed to before, and any still running: the game reopens its files.
+[[ $old != "releases/$version" ]] || exit 0
+releases=$(realpath "$root/releases")
+running=$(readlink /proc/[0-9]*/exe || true)
+for path in "$releases"/*; do
+    name=${path##*/}
+    # Spelled out because a-f also matches other letters in some locales.
+    [[ -d $path && ! -L $path && $name =~ ^[0123456789abcdef]{40}$ ]] || continue
+    [[ $name != "$version" && $name != "${old#releases/}" && $'\n'$running != *$'\n'"$path/"* ]] || continue
+    rm -rf "$path" || echo "ovis-world: Couldn't delete $root/releases/$name" >&2
+done
