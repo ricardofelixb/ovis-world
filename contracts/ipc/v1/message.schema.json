@@ -21,6 +21,13 @@
         "id":{"$ref":"#/definitions/hireId"},"name":{"$ref":"#/definitions/hireName"}}}},
       "agents":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["kind","label"],"properties":{
         "kind":{"$ref":"#/definitions/hireId"},"label":{"$ref":"#/definitions/hireName"}}}}}},
+    "usageName": {"type":"string","minLength":1,"maxLength":40,"not":{"pattern":"[@\\u0000-\\u001f\\u007f-\\u009f]"}},
+    "usagePlan": {"type":"object","additionalProperties":false,"required":["provider","windows"],"properties":{
+      "provider":{"$ref":"#/definitions/hireId"},"plan":{"$ref":"#/definitions/usageName"},
+      "problem":{"enum":["expired","rate_limited","failed","locked","stale"]},"age_ms":{"type":"integer","minimum":0},
+      "windows":{"type":"array","maxItems":16,"items":{"type":"object","additionalProperties":false,"required":["kind","used_percent"],"properties":{
+        "kind":{"enum":["session","day","week","month"]},"scope":{"$ref":"#/definitions/usageName"},
+        "used_percent":{"type":"number","minimum":0,"maximum":100},"resets_in_ms":{"type":"integer","minimum":0}}}}}},
     "records": {"type":"object","additionalProperties":{"type":"object"}},
     "op": {"type":"object","required":["collection","key","op"],"properties":{
       "collection":{"enum":["agents","machines"]},"key":{"$ref":"#/definitions/key"},"value":{"type":"object"}},
@@ -98,6 +105,9 @@
       "required":["id","agent_key","machine_id","pane_id","terminal_id"]},
     {"additionalProperties":false,"properties":{"v":{},"type":{"const":"agent.dismiss.result"},"id":{"$ref":"#/definitions/hireId"},
       "status":{"enum":["closed","denied","unavailable","failed","unknown"]}},"required":["id","status"]},
+    {"additionalProperties":false,"properties":{"v":{},"type":{"const":"usage.read"},"id":{"$ref":"#/definitions/hireId"}},"required":["id"]},
+    {"additionalProperties":false,"properties":{"v":{},"type":{"const":"usage.report"},"id":{"$ref":"#/definitions/hireId"},
+      "plans":{"type":"array","maxItems":32,"items":{"$ref":"#/definitions/usagePlan"}},"error":{"enum":["denied","unavailable"]}},"required":["id","plans"]},
     {"properties":{"type":{"const":"terminal.begin"},"agent_key":{"$ref":"#/definitions/key"}},"required":["agent_key"]},
     {"properties":{"type":{"const":"terminal.state"},"agent_key":{"$ref":"#/definitions/key"},"input_id":{"type":"string"},"ready":{"type":"boolean"},"message":{"type":"string"}},"required":["agent_key","input_id","ready","message"],
       "if":{"properties":{"ready":{"const":true}}},"then":{"properties":{"input_id":{"type":"string","minLength":1}}},"else":{"properties":{"input_id":{"const":""}}}},

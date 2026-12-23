@@ -34,6 +34,20 @@ After explicit operator confirmation, send `agent.dismiss` naming a fresh `id`, 
 
 Match `agent.dismiss.result` by `id`. `closed` confirms the pane closed and immediately removes the matching `(agent_key, machine_id, pane_id, terminal_id)` from the world model without an away ghost. `denied` means permission or request rejection, `unavailable` means the occupant changed, is no longer live, is a helper or the companion is busy, `failed` means the host rejected the close, and `unknown` or link loss means the close could not be confirmed. Check Ovis before acting again. Never retry or replay.
 
+## Subscription usage
+
+Send `usage.read` with a fresh `id` (same ID rules as dismiss) to read the plan limits of the subscriptions signed in on the companion's PC. Read on demand, never on a timer. Match `usage.report` by `id`. Overlapping reads share one host request. The companion gives up after 20 s, so treat a reply missing after 25 s as lost and read again when needed. Repeated IDs and malformed IDs are ignored.
+
+An empty `plans` may include `error` of `denied` or `unavailable`, which also covers Ovis hosts without the route. Otherwise it means no subscription is signed in. Each plan has:
+
+- `provider`: the Ovis provider ID, such as `claude`. The same provider appears once per account.
+- `plan`: optional plan name as the provider states it.
+- `problem`: present when the reading is missing or old. `expired` needs a new sign-in, `rate_limited`, `failed` and `locked` are failed reads, and `stale` is another tool's record that it stopped updating. `windows` then holds the last numbers, if any.
+- `age_ms`: optional age of the reading when the report was sent.
+- `windows`: the plan's limits, tightest first. `kind` is `session`, `day`, `week` or `month`. `scope` names the models a limit covers and is absent for a plan-wide limit. `used_percent` is 0 to 100. `resets_in_ms` counts from when the report arrives, and 0 means the limit has already restarted. It is absent when the provider doesn't say.
+
+Times are relative, so the host and game clocks don't need to agree. Reports never carry the account, its key or the PC a reading came from. Accounts signed in only on another PC are not included.
+
 ## Desk preview
 
 When the world opens, queue one `desk.preview.read` for every eligible lead on every floor, independent of camera, distance or floor. Send at most four reads in total every 1 s, each with a fresh `id` (same ID rules as dismiss) and a lead's `agent_key`, first in, first out, with one queue slot per lead. A pending Finished toast dispatches its queued lead immediately on the next poll tick without waiting for the regular batch window. The toast and its completion cue wait for that read at most 3.5 s, then show without a reply. Skip the seated desk. Walking, travel and an unchanged roster send nothing, and there is no idle polling. A read unanswered after 12 s is retried once.

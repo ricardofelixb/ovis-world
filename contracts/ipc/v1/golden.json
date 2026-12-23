@@ -17,6 +17,8 @@
   {"v":1,"type":"hire.result","id":"hire-2","status":"started","machine_id":"sky","workspace_id":"w","pane_id":"p","kind":"codex","message_state":"held"},
   {"v":1,"type":"agent.dismiss","id":"dismiss-1","agent_key":"conv:sky:c","machine_id":"sky","pane_id":"p","terminal_id":"term-p"},
   {"v":1,"type":"agent.dismiss.result","id":"dismiss-1","status":"closed"},
+  {"v":1,"type":"usage.read","id":"usage-1"},
+  {"v":1,"type":"usage.report","id":"usage-1","plans":[{"provider":"claude","plan":"max","age_ms":60000,"windows":[{"kind":"week","scope":"Sonnet","used_percent":72,"resets_in_ms":259200000},{"kind":"session","used_percent":18}]},{"provider":"codex","problem":"expired","windows":[]}]},
   {"v":1,"type":"terminal.begin","agent_key":"term:sky:p"},
   {"v":1,"type":"terminal.state","agent_key":"term:sky:p","input_id":"lease","ready":true,"message":""},
   {"v":1,"type":"terminal.key","agent_key":"term:sky:p","input_id":"lease","key":"Enter","text":"","shift":false,"ctrl":false,"alt":false},
