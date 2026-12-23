@@ -1,6 +1,6 @@
 # Meridian interior finishes
 
-Walnut, concrete, travertine and felt are original procedural materials for Ovis World. Their maps come entirely from local numerical fields. Oak is a scan, covered in [its own section](#scanned-oak). The procedural materials are licensed under the repository MIT license (see LICENSE). The palette follows the Meridian vision brief.
+Concrete, travertine and felt are original procedural materials for Ovis World. Their maps come entirely from local numerical fields. Oak and walnut are scans, covered in [their](#scanned-oak) [own sections](#scanned-walnut). The procedural materials are licensed under the repository MIT license (see LICENSE). The palette follows the Meridian vision brief.
 
 ## Use in Godot 4.8
 
@@ -9,7 +9,7 @@ Load `res://decor/finishes/<name>.tres` as a `StandardMaterial3D`, or as a `Shad
 | Name | One repeat U × V in metres | Pixels | Mean roughness | Detail |
 |---|---:|---:|---:|---|
 | oak | 1.70 × 1.70 | 2048 × 2048 | 0.26 | Scanned satin smoked oak, nine 189 mm courses |
-| walnut | 1.60 × 0.80 | 2048 × 1024 | 0.424 | Continuous satin veneer or desktop |
+| walnut | 1.80 × 0.93 | 2048 × 2048 | 0.425 | Scanned satin veneer, five book-matched 186 mm strips |
 | concrete | 2.40 × 1.20 | 1792 × 896 | 0.728 | Eight 150 mm form boards, raised joints, air voids |
 | travertine | 1.20 × 0.60 | 1536 × 768 | 0.429 | Honed pale stone, vein cut, recessed pores |
 | felt | 0.24 × 0.24 | 1024 × 1024 | 0.909 | Charcoal nonwoven wool, low specular, tinted grazing rim |
@@ -42,6 +42,27 @@ python art/finishes/scan.py SCANS "$maps"
 tools/godot.sh --headless --path game --script ../art/finishes/pack.gd -- "$maps" oak
 ```
 
+## Scanned walnut
+
+The walnut maps come from [Walnut Veneer](https://polyhaven.com/a/walnut_veneer) by Jenelle van Heerden at Poly Haven, licensed CC0. `scan.py` turns the grain along U and keeps five whole veneer strips, cut where the first and last rows meet like any other strip joint. The raw sheet is pale and even, so the script deepens its contrast to match oiled walnut and halves its relief to match a satin finish. The average color and roughness stay those of the procedural walnut, which keeps the bakes valid. The normal map is 2048 × 1024.
+
+`walnut.tres` stays a `StandardMaterial3D`. The bookcase shader, `game/worlds/meridian/joinery.gdshader`, samples the same maps at the same metric scale and gives every board its own part of the sheet. `gallery.gd` lays the grain along the gallery's box-built framing at load.
+
+Download the three 4K PNGs from `https://dl.polyhaven.org/file/ph-assets/Textures/png/4k/walnut_veneer/` and check their SHA-256:
+
+```
+90692ed343dd86f42baaef170673a7426e8160531d71a1b549d9f5e3105067e1  walnut_veneer_diff_4k.png
+7e927f038526b64ec73edf9ff0c6b03911e6d2f3b89574fc23c8033cc369c278  walnut_veneer_nor_gl_4k.png
+45fe215d351f948ae6c9916c560e9af25d81410240b76755cad0640e154b8f92  walnut_veneer_rough_4k.png
+```
+
+Rebuild as for oak, adding `walnut` to both commands:
+
+```sh
+python art/finishes/scan.py SCANS "$maps" walnut
+tools/godot.sh --headless --path game --script ../art/finishes/pack.gd -- "$maps" walnut
+```
+
 ## Sources and processing
 
 The exact local sources are [bake.py](bake.py) and [pack.gd](pack.gd). [SHA256SUMS](SHA256SUMS) covers the sources, validation script and all runtime files, relative to the repository root. Check with `sha256sum -c art/finishes/SHA256SUMS`.
@@ -60,7 +81,7 @@ cp game/decor/finishes/*.tres "$out/proof/decor/finishes/"
 python art/finishes/bake.py "$out/maps"
 godot --headless --path "$out/proof" --script "$PWD/art/finishes/pack.gd" -- "$out/maps"
 godot --headless --path "$out/proof" --script "$PWD/art/finishes/validate.gd"
-diff -qr -x 'oak*' game/decor/finishes "$out/proof/decor/finishes"
+diff -qr -x 'oak*' -x 'walnut*' game/decor/finishes "$out/proof/decor/finishes"
 ```
 
-`bake.py` still draws the old procedural oak first, because the other finishes continue its random sequence. `pack.gd` ignores those two maps.
+`bake.py` still draws the old procedural oak and walnut first, because the other finishes continue their random sequence. `pack.gd` ignores those four maps.

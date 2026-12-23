@@ -1,6 +1,7 @@
-"""Turn the Poly Haven oak scan into the oak PNGs that pack.gd compresses.
+"""Turn a Poly Haven wood scan into the PNGs that pack.gd compresses.
 
-python art/finishes/scan.py SCANS OUT, where SCANS holds the 4K wood_floor PNGs named in MANIFEST.md.
+python art/finishes/scan.py SCANS OUT [walnut], where SCANS holds the 4K PNGs named in MANIFEST.md.
+Without walnut it builds the oak.
 """
 from pathlib import Path
 import subprocess
@@ -16,9 +17,9 @@ SIZE = 2048
 MEAN = np.array([.2579, .1470, .0706])
 
 
-def load(name: str) -> Field:
+def load(name: str, scan: str = 'wood_floor') -> Field:
     """Read a 16-bit map with ImageMagick, since Pillow truncates 16-bit RGB. Grain runs along U."""
-    path = Path(sys.argv[1]) / f'wood_floor_{name}_4k.png'
+    path = Path(sys.argv[1]) / f'{scan}_{name}_4k.png'
     raw = subprocess.check_output(['magick', path, '-depth', '16', '-endian', 'LSB', 'rgb:-'])
     pixels = np.frombuffer(raw, '<u2').reshape(4096, 4096, 3).astype('f') / 65535
     return np.rot90(pixels)
@@ -36,12 +37,38 @@ def srgb(a: Field) -> Field:
     return np.where(a <= .0031308, a*12.92, 1.055*np.clip(a, 0, None)**(1/2.4) - .055)
 
 
-def save(name: str, pixels: Field) -> None:
+def save(name: str, pixels: Field, finish: str = 'oak') -> None:
     out = np.clip((pixels*255).round(), 0, 255).astype('uint8')
-    Image.fromarray(out).save(Path(sys.argv[2]) / f'oak_{name}.png')
+    Image.fromarray(out).save(Path(sys.argv[2]) / f'{finish}_{name}.png')
+
+
+def walnut() -> None:
+    """Keep five whole veneer strips, 1.8 x 0.9316 m, whose first and last rows meet at a strip joint."""
+    def strips(name: str) -> Field:
+        # Keep full detail across the grain and half along it, where the scan is smoothest.
+        rows = load(name, 'walnut_veneer')[430:2550].reshape(-1, SIZE, 2, 3).mean(2)
+        return np.dstack([Image.fromarray(np.ascontiguousarray(c)).resize((SIZE, SIZE), Image.Resampling.LANCZOS)
+                          for c in np.moveaxis(rows, 2, 0)])
+
+    color = linear(strips('diff'))
+    # Dark, oiled walnut shows its figure more than this pale raw sheet, so deepen the contrast.
+    luma = color @ np.array([.2126, .7152, .0722], 'f')
+    color *= luma[:, :, None]**1.2
+    # Averages of the procedural walnut this replaced, for the same reason as MEAN.
+    color *= np.array([.1441, .0602, .0298]) / color.mean((0, 1), dtype='d')
+    rough = strips('rough')[:, :, :1]
+    save('color', np.dstack([srgb(color), rough * .425 / rough.mean(dtype='d')]), 'walnut')
+    # The finish fills half the relief, which leaves too little detail to need the full size.
+    x, y, z = np.moveaxis((strips('nor_gl')*2 - 1).reshape(1024, 2, SIZE, 3).mean(1), 2, 0)
+    normal = np.stack([-y, x, z*2], axis=2)
+    normal /= np.linalg.norm(normal, axis=2, keepdims=True)
+    save('normal', normal*.5 + .5, 'walnut')
 
 
 if __name__ == '__main__':
+    if sys.argv[3:] == ['walnut']:
+        walnut()
+        sys.exit()
     color = halve(linear(load('diff')))
     color *= MEAN / color.mean((0, 1))
     rough = halve(load('rough'))[:, :, :1]

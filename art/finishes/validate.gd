@@ -2,7 +2,6 @@ extends SceneTree
 
 # Metres covered by a single repeat on UVs measured in metres.
 const TILES := {
-	"walnut": Vector2(1.6, 0.8),
 	"concrete": Vector2(2.4, 1.2),
 	"travertine": Vector2(1.2, 0.6),
 	"felt": Vector2(0.24, 0.24),

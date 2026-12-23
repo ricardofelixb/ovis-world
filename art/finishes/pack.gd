@@ -19,14 +19,14 @@ func pack_map(source: String, finish: String, suffix: String, directory: String)
 func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	var directory := "res://decor/finishes"
-	var finishes := ["walnut", "concrete", "travertine", "felt"]
+	var finishes := ["concrete", "travertine", "felt"]
 	if args.size() == 2 and args[1] == "meridian":
 		directory = "res://worlds/meridian"
 		finishes = ["bindings", "twill"]
-	elif args.size() == 2 and args[1] == "oak":
-		finishes = ["oak"]
+	elif args.size() == 2 and args[1] in ["oak", "walnut"]:
+		finishes = [args[1]]
 	elif args.size() != 1:
-		push_error("Pass the directory of baked PNGs after --, optionally followed by meridian or oak")
+		push_error("Pass the directory of baked PNGs after --, optionally followed by meridian, oak or walnut")
 		quit(1)
 		return
 	for finish: String in finishes:

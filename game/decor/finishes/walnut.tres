@@ -4,11 +4,11 @@
 [ext_resource type="Texture2D" path="res://decor/finishes/walnut_normal.res" id="2_normal"]
 
 [resource]
-resource_name = "Walnut · satin"
+resource_name = "Walnut · satin, scanned"
 albedo_texture = ExtResource("1_color")
 roughness_texture = ExtResource("1_color")
 roughness_texture_channel = 3
 normal_enabled = true
 normal_texture = ExtResource("2_normal")
-uv1_scale = Vector3(0.625, 1.25, 1)
+uv1_scale = Vector3(0.5555556, 1.0733753, 1)
 texture_filter = 5
