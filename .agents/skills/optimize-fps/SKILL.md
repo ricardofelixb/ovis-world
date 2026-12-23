@@ -75,7 +75,7 @@ Inspect the baseline table:
 Inspect the relevant code in `game/worlds/meridian/` and `game/core/` before changing anything. Target real root causes of tail spikes and frame cost:
 
 - **CPU / 0.1% low spikes:** per-frame allocations, repeated `find_child` or tree walks, redundant node/material/environment updates when state did not change, shader compilation hitches, unnecessary physics/signal work, or terminal redraw churn.
-- **GPU / mostly Ultra:** usually Ultra's limit, so start here when its viewport GPU time is close to the frame time. Look for redundant shadow casters or overly wide shadow distances, expensive shader branches/samples that can be simplified with identical output, unnecessary transparent overdraw, unbatched static meshes (`MultiMeshInstance3D` or merged surfaces), or reflection/subviewport updates running when nothing moved.
+- **GPU / mostly Ultra:** usually Ultra's limit, so start here when no stutter repeats and its viewport GPU time is close to the frame time. Look for redundant shadow casters or overly wide shadow distances, expensive shader branches/samples that can be simplified with identical output, unnecessary transparent overdraw, unbatched static meshes (`MultiMeshInstance3D` or merged surfaces), or reflection/subviewport updates running when nothing moved.
 
 Between edits, measure only the path and preset you're fixing, which takes under 30 seconds on an idle PC:
 
@@ -113,7 +113,7 @@ python3 .agents/skills/optimize-fps/scripts/measure.py compare \
 ```
 
 Confirm:
-- 0.1% lows, 1% lows, and median improved on the target paths without regressing other paths or presets.
+- The 0.1% low, 1% low or median improved on the target paths, with no regression in the other two or on other paths or presets.
 - A regression is real only if it repeats. For each one listed, measure that preset and path alone, old and new code in turn, six runs each, and compare the medians. Say in the PR what you found.
 - Visual fidelity held by re-rendering the reference suites and comparing RMSE against your saved baselines:
 
