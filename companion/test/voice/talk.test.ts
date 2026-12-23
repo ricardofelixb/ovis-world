@@ -99,7 +99,7 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
     page.turns.push(turn("user", "Chart the southern sky", "3"), reply);
     return reply;
   }
-  const said = () => frames.filter(f => f.type === "voice.reply.text" && f.final).map(f => f.text);
+  const said = () => frames.filter(f => f.type === "voice.reply.text" && f.final && (f.text || !f.more)).map(f => f.text);
   const closed = () => frames.some(f => f.type === "voice.reply.text" && f.final && !f.more);
   return { agent, start, talk, hold, paths, fake, page, requests, frames, card, status, answer, said, closed,
     async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
@@ -860,7 +860,9 @@ test.each(["idle", "working"] as const)("V to an %s agent speaks its answer mid-
   await f.status("working");
   const reply = f.answer(text("Halfway there."), tool);
   await until(() => f.said().length === 1);
-  expect(f.frames.at(-1)).toMatchObject({ text: "Halfway there.", final: true, more: true, error: "" });
+  // The empty frame marks the end of the early answer, not of the take.
+  expect(f.frames.filter(x => x.type === "voice.reply.text" && x.final)).toMatchObject([
+    { text: "Halfway there.", more: true, error: "" }, { text: "", more: true, error: "" }]);
   // Later progress and world updates neither speak again nor keep the transcript reads going.
   reply.parts.push(text("Now the tests."), tool);
   const reads = f.paths.filter(p => p === history).length;
@@ -895,7 +897,8 @@ test("world updates while the early answer is synthesized neither cut nor repeat
 
 test.each([
   ["Orion rises.", []], ["Orion rises.\n\nVega sets.", ["Vega sets."]], ["Orion rises. Vega sets.", ["Vega sets."]],
-  ["Orion rises.5 degrees.", ["Orion rises.5 degrees."]],
+  ["Orion rises, and Vega sets.", ["and Vega sets."]], ["Orion rises—Vega sets.", ["Vega sets."]], ["Orion rises. ✅", []],
+  ["Orion rises.5 degrees.", ["Orion rises.5 degrees."]], ["Orion rises% more.", ["Orion rises% more."]],
 ])("a final of %j never repeats the early answer, and the take closes", async (final, rest) => {
   await using f = await fixture("", "", undefined, "claude");
   await f.status("working");
@@ -918,6 +921,21 @@ test("the take closes when work ends without a final message", async () => {
   await f.status("done", 1);
   await until(f.closed, 9000);
   expect(f.said()).toEqual(["Halfway there.", ""]);
+}, 12000);
+
+test.each([
+  ["a code-only final", [text("```ts\nlet a = 1;\n```", "final_answer")]],
+  ["code-only replies", [text("```ts\nlet a = 1;\n```"), tool, text("```ts\nlet b = 2;\n```", "final_answer")]],
+  ["no final text", [tool]],
+])("the take closes after %s with no early answer", async (_, parts) => {
+  await using f = await fixture("", "", undefined, "claude");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  await f.status("working");
+  f.answer(...parts);
+  await f.status("done", 1);
+  await until(f.closed, 9000);
+  expect(f.requests).toBeEmpty();
+  expect(f.frames.at(-1)).toMatchObject({ confirm_id: "talk-1", text: "", final: true, error: "" });
 }, 12000);
 
 test("waits for a message the agent takes in only after a long tool call, and never matches an older copy", async () => {
@@ -964,7 +982,7 @@ test("a failed early synthesis still lets the whole final message play", async (
   await until(() => !!gate.signal);
   gate.resolve(new Response(null, { status: 503 }));
   await Bun.sleep(50);
-  expect(f.frames.filter(x => x.type === "voice.reply.text")).toBeEmpty();
+  expect(f.frames.filter(x => x.type === "voice.reply.text" && x.text)).toBeEmpty();
   reply.parts.push(text("Orion rises. Vega sets.", "final_answer"));
   await f.status("done", 1);
   await until(f.closed);

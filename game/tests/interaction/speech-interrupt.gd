@@ -308,7 +308,7 @@ func _early_mix(session: SessionState) -> void:
 	var lead: Dictionary = session.mirror.agents.a
 	lead.attention = "working"
 	session.mirror.changed.emit()
-	for ending: String in ["final", "nothing", "escape", "talk"]:
+	for ending: String in ["error", "final", "nothing", "escape", "talk"]:
 		# _take ends the reply. Before the next update, say that more is on its way.
 		var reply := _take("a", true, 1)
 		reply.more = true
@@ -316,6 +316,20 @@ func _early_mix(session: SessionState) -> void:
 		peer.received.emit(reply)
 		await _levels("early answer")
 		assert(sheep.input.speaking_envelope > 0.1 and "replying" in status.text)
+		if ending == "error":
+			# The final message fails partway while the early answer still plays.
+			var failed := reply.merged({"sentence_id":12, "text":"All done.", "final":false, "more":false}, true)
+			peer.received.emit(failed)
+			peer.pcm.emit(_tone(12, 1).slice(0, 16 + 9600))
+			failed.merge({"final":true, "error":"Voice unavailable"}, true)
+			peer.received.emit(failed)
+			assert(speaker.queue.size() == 2 and peer.frames.is_empty(), "a failed final doesn't cut off queued audio")
+			var began := Time.get_ticks_msec()
+			while speaker.queue and Time.get_ticks_msec() - began < 3000:
+				await process_frame
+			voice.update(true, 0)
+			assert(peer.frames[-1].type == "voice.cancel" and "Voice unavailable" in status.text)
+			continue
 		while speaker.queue:
 			voice.update(true, 0)
 			assert(status.visible, "the label stays while the early answer plays")
@@ -324,7 +338,15 @@ func _early_mix(session: SessionState) -> void:
 		assert(status.visible and sheep.input.speaking_envelope == 0, "a gap between sentences doesn't flicker")
 		match ending:
 			"final":
+				# A slow next sentence of the same reply keeps the label.
 				var gap := Time.get_ticks_msec()
+				while Time.get_ticks_msec() - gap < 1800:
+					await process_frame
+					voice.update(true, 0)
+				assert(status.visible, "the label stays between sentences")
+				var pause := reply.merged({"sentence_id":13, "text":""}, true)
+				peer.received.emit(pause)
+				gap = Time.get_ticks_msec()
 				while status.visible and Time.get_ticks_msec() - gap < 3000:
 					await process_frame
 					voice.update(true, 0)
