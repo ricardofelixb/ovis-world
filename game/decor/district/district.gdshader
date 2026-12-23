@@ -65,7 +65,49 @@ float pane(float x, float width, float blur) {
 	return 1. - smoothstep(width - blur, width + blur, abs(fract(x) - .5));
 }
 
-vec3 windows(vec2 uv, float key, float sun, float distance_m) {
+// Linear radiance along a reflected ray. The gradient and the two broad cloud
+// octaves follow worlds/meridian/sky.gdshader, so towers mirror the visible sky.
+vec3 mirrored(vec3 ray, float soft) {
+	float h = max(0.,ray.y);
+	float day = 1. - smoothstep(4.6,7.4,abs(hour-12.5));
+	float twilight = (1.-smoothstep(.075,.36,abs(light_dir_u.y))) * (1.-cloud);
+	float toward = max(0.,dot(ray,light_dir_u));
+	vec3 rim = mix(vec3(.026,.064,.137),vec3(.7,.91,1.13),day);
+	rim = mix(rim,vec3(.16,.22,.33)*(.34+day*3.),cloud);
+	rim = mix(rim,vec3(2.1,.56,.148)*(.47+toward),twilight);
+	vec3 sky = mix(mix(vec3(.002,.006,.022),vec3(.075,.31,.73),day),rim,exp(-5.6*h));
+	float field = .5;
+	if (!low_detail && h > 0.) {
+		vec2 p = ray.xz * vec2(.9,1.8) / (h+.065);
+		field = .51*noise(p) + .27*noise(2.3*p) + .11;
+	}
+	float cover = smoothstep(.48-.4*cloud,.78-.32*cloud,field) * smoothstep(0.,.07,h);
+	cover = max(cover,cloud*.9*smoothstep(0.,.42,h));
+	vec3 bank = mix(vec3(.034,.057,.114),vec3(.97,1.07,1.24),day);
+	bank = mix(bank,vec3(.29,.086,.19)+vec3(1.,.36,.085)*toward,twilight);
+	sky = mix(sky,bank*(1.5-field-cloud*.4),cover);
+	sky += (1.-cloud)*(1.-cover)*pow(toward,12.)*mix(vec3(1.,.44,.17),vec3(1.,.93,.81),day);
+	// Neighbours come from the same roof grid that casts their shade.
+	vec3 reach = ray / max(.2,length(ray.xz));
+	float city = smoothstep(.02,-.05,ray.y);
+	float far = 420.;
+	float tone = .5;
+	int taps = low_detail ? 1 : 3;
+	for (int i=taps; i>=1; i--) {
+		float s = low_detail ? 120. : float(i*i)*40. + 20.;
+		vec3 q = world + reach*s;
+		float hit = smoothstep(-soft,soft,texture(heights,q.xz/4096.+.5).r*450.-160.-q.y);
+		far = mix(far,s,hit);
+		tone = mix(tone,hash(floor(q.xz/128.+.5)),hit);
+		city = max(city,hit);
+	}
+	float lit = max(0.,-dot(ray.xz,light_dir_u.xz)) * (1.-cloud*.85);
+	vec3 block = mix(vec3(.012,.02,.028),vec3(.13,.115,.095),lit) * (.3+1.4*tone);
+	block = mix(block,rim*.35,1.-exp(-far*.0007));
+	return mix(sky,block,city);
+}
+
+vec3 windows(vec2 uv, float key, float sun, float distance_m, vec3 n, vec3 view, out float mirror) {
 	float id = key * 237. + floor(abs(unit_normal.x)+.5)*.23;
 	float hotel = step(.42,key) * step(key,.67);
 	float rib = step(.69,key);
@@ -87,7 +129,7 @@ vec3 windows(vec2 uv, float key, float sun, float distance_m) {
 	vec3 clad = mix(vec3(.17,.24,.31),vec3(.65,.59,.49),rib) * wall;
 	if (hotel > .5) { clad = mix(vec3(.42,.28,.2),vec3(.77,.73,.64),smoothstep(.43,.63,key)); }
 	vec3 air = mix(vec3(.21,.31,.39),vec3(.63,.77,.85),shine);
-	float skyline = low_detail ? 0.5 : noise(vec2(uv.x*.038 + id, 1.));
+	float skyline = low_detail || daylight_u >= 1. ? 0.5 : noise(vec2(uv.x*.038 + id, 1.));
 	float reflection = smoothstep(skyline*153.,skyline*153.+9.,h) * .31 + stack*.07;
 	air *= (.28 + reflection + .12 * room + .13 * row) * (1. + sun * .88);
 	air += vec3(1.,.77,.52) * pow(sun,5.) * (.21 + reflection);
@@ -99,7 +141,29 @@ vec3 windows(vec2 uv, float key, float sun, float distance_m) {
 	surface *= (.44 + .56 * plant) * (.57 + .43 * smoothstep(0.,115.,h));
 	vec3 night = surface * vec3(.15,.23,.33) + vec3(.019,.033,.055);
 	night += vec3(.16,.072,.028)*exp(-h*.024) + vec3(.037,.09,.132)*shine*stack*glass;
-	surface *= vec3(1.1,1.04,1.) * (.87+.26*shine);
+	mirror = 0.;
+	if (daylight_u > 0.) {
+		// Panes hang a fraction of a degree out of true and bow slightly. Level
+		// them, and average the blinds, before a bay shrinks to a few pixels.
+		float fine = 1. - smoothstep(.12,.4,max(blur.x,blur.y));
+		vec2 lean = (vec2(room,fract(room*57.)) - .5 + (fract(bay)-.5)*.5) * .018 * fine;
+		vec3 ray = reflect(view,normalize(n + vec3(n.z,0.,-n.x)*lean.x + vec3(0.,lean.y,0.)));
+		// Curtain walls carry coated glass over the slabs too. Punched windows stay dark.
+		float curtain = step(key,.42);
+		float coat = mix(.06,.13,curtain) + (.06+.16*curtain)*fract(id*3.3);
+		float bounce = coat + (1.-coat)*pow(1.-clamp(-dot(view,n),0.,1.),5.);
+		vec3 film = mix(vec3(.42,.95,.8),vec3(1.05,.86,.66),fract(id));
+		film = mix(film,vec3(.42,.76,1.05),1.-step(.3,key));
+		float hem = 1. - .8*fract(room*31.)*step(.7,suite);
+		float blind = mix(.12,smoothstep(hem-blur.y,hem+blur.y,fract(bay.y)),fine);
+		vec3 room_light = vec3(.003,.005,.007)*(.5+room) + vec3(.1,.093,.08)*blind*(.35+sun);
+		float open = glass * (.8+.2*bars);
+		mirror = mix(open*mix(.4,1.,plant),mix(.42,1.,open)*mix(.6,1.,plant),curtain);
+		vec3 wall_light = pow(frame*mix(1.55,1.,curtain)*(.8+.2*plant)*(.57+.43*smoothstep(0.,115.,h)),vec3(2.2));
+		vec3 skin = mix(wall_light,room_light,open*plant)*(1.-bounce*mirror);
+		skin += mirrored(ray,mix(16.,5.,fine))*film*bounce*mirror;
+		surface = pow(skin,vec3(1./2.2));
+	}
 	vec3 color = mix(night,surface,daylight_u) + dusk_u*air*vec3(.52,.18,.055);
 	float late = smoothstep(18.,21.,hour) * (1. - smoothstep(22.,26.,hour)) + .5*(1.-smoothstep(0.,2.,hour));
 	float life = .14 + .12*busy_u + .14*late + .21 * (fract(id*2.) - .5);
@@ -113,7 +177,7 @@ vec3 windows(vec2 uv, float key, float sun, float distance_m) {
 	inside *= .51 + .49 * smoothstep(.08,.19,abs(fract(bay.x)-blinds));
 	float lit = on * glass * inside * (.24 + blinds*1.33) * plant;
 	lit = mix(lit,life*.21*(.55+row),smoothstep(1240.,2400.,distance_m));
-	color += lamp * lit * (1.38 - daylight_u*1.18);
+	color += lamp * lit * (1.38 - daylight_u*1.29);
 	// Stone piers, vertical fins or a projecting slab with a thin brass reveal.
 	float edge = 1.-pane(bay.x*.5,.464,blur.x*.5);
 	float reveal = smoothstep(.89,.99,fract(bay.y));
@@ -177,6 +241,7 @@ void fragment() {
 	int kind = int(traits.x);
 	float key = traits.y;
 	float d = length(world.xz);
+	float mirror = 0.;
 	vec3 n = normalize(facing);
 	vec3 light = light_dir_u;
 	float sun = max(0.,dot(n,light)) * (1.-max(cloud,rain)*.85);
@@ -186,7 +251,7 @@ void fragment() {
 	if (kind <= 1 && abs(n.y) < .5 && key <= 1.) {
 		float across = abs(unit_normal.z) > .5 ? local.x : local.z;
 		if (kind == 1) { across = atan(unit_normal.x,unit_normal.z)*span.x*.5; }
-		col = windows(vec2(across,local.y + span.y*.5),key,sun,d);
+		col = windows(vec2(across,local.y + span.y*.5),key,sun,d,n,normalize(world-CAMERA_POSITION_WORLD),mirror);
 	} else if (kind == 3 || (kind == 1 && key > 1.)) {
 		col = mix(vec3(.49,.79,1.),vec3(1.,.66,.29),smoothstep(.34,.83,key)) * (1.5-.79*daylight_u);
 		if (n.y > .5 && min(span.x,span.z) > 8.) { col = steel; }
@@ -242,7 +307,7 @@ void fragment() {
 			float roof = texture(heights,q.xz/4096.+.5).r*450.;
 			shade = max(shade, smoothstep(0.,14.,roof-q.y-160.));
 		}
-		col *= 1.-vec3(.53,.43,.32)*shade*daylight_u*(1.-rain*.72);
+		col *= 1.-vec3(.53,.43,.32)*(1.-.6*mirror)*shade*daylight_u*(1.-rain*.72);
 	}
 	vec3 haze = mix(vec3(.13,.231,.355),vec3(.75,.816,.865),daylight_u) + dusk_u*vec3(.45,.088,-.096);
 	float depth = d*(.00048+.00015*cloud+.00035*rain);

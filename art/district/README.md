@@ -16,7 +16,7 @@ func install_district() -> void:
 
 The seeded geometry appears at runtime. Hour wraps at 24, rain clamps to 0–1. Defaults are 23:00, dry, motion on. Reduced motion selects a fixed pose and hides the aircraft. For repeatable shots, enable it before rendering. Motion uses shader `TIME`, not a simulation or a wall clock.
 
-Four opaque MultiMesh batches share one unlit material per district. Near blocks have roof equipment and denser lots. Distant blocks use simpler masses and filtered window light. Water reflections and sun occlusion approximate the skyline with a 4 m height grid. This is scenery for floor 41, not street-level geometry. The host supplies sky, exposure, lighting and weather. Previewed with AgX, gentle glow and 4× MSAA.
+Four opaque MultiMesh batches share one unlit material per district. Near blocks have roof equipment and denser lots. Distant blocks use simpler masses and filtered window light. Water reflections, daytime glass and sun occlusion approximate the skyline with a 4 m height grid. By day the towers mirror the same sky gradient as `worlds/meridian/sky.gdshader`, so change both together. This is scenery for floor 41, not street-level geometry. The host supplies sky, exposure, lighting and weather. Previewed with AgX, gentle glow and 4× MSAA.
 
 From the repository root in a Godot 4.8 checkout with a GPU:
 
