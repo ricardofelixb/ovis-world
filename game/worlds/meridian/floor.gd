@@ -25,6 +25,8 @@ const BLOCKS := [
 	Rect2(-18, -3.25, 5, 6), Rect2(-13, -1.75, 1, 3), # salon
 	Rect2(-4.75, 2.5, 1.75, 1.75), Rect2(-20.5, 1.25, 1.75, 1.75), # planters
 ]
+# X, yaw in degrees, Z of each room's pull request board, clear of the aisles.
+const PR_BOARDS := [Vector3(12.3, -60, -3.6), Vector3(-11.35, 90, -1.15), Vector3(-27.6, 90, -1.0)]
 const OPAQUE_PARTITIONS := [
 	Rect2(-19, -6.5, 1, 9), Rect2(-19, 4.5, 1, 1), # library partition and jamb
 ]
@@ -52,9 +54,10 @@ func _init() -> void:
 		var frame := Transform2D(deg_to_rad(-station.y), Vector2(station.x, station.z))
 		# Keep the two stool pockets separate so the aisle runs up to the desk.
 		for local: Rect2 in [Rect2(-1.4, -0.75, 2.8, 1.5), Rect2(-0.55, 0.5, 1.1, 0.7), Rect2(0, -1.15, 1.1, 0.65)]:
-			var bounds := frame * local
-			var corner := (bounds.position * 4).floor() / 4
-			blocks.append(Rect2(corner, (bounds.end * 4).ceil() / 4 - corner))
+			blocks.append(_snapped(frame * local))
+	for board: Vector3 in PR_BOARDS:
+		var frame := Transform2D(deg_to_rad(-board.y), Vector2(board.x, board.z))
+		blocks.append(_snapped(frame * Rect2(-1.35, -0.45, 2.7, 0.9)))
 	# Cut matching edges on adjacent faces so the funnel can cross open bays.
 	var xs: Array[float] = [-29.0, 16.0]
 	var zs: Array[float] = [-6.5, 6.5]
@@ -78,6 +81,12 @@ func _init() -> void:
 			if not blocks.any(func(block: Rect2) -> bool: return block.has_point(corner)):
 				var a := j * stride + i
 				add_polygon(PackedInt32Array([a, a + 1, a + stride + 1, a + stride]))
+
+
+# Whole 25 cm cells that cover the bounds.
+static func _snapped(bounds: Rect2) -> Rect2:
+	var corner := (bounds.position * 4).floor() / 4
+	return Rect2(corner, (bounds.end * 4).ceil() / 4 - corner)
 
 
 static func partition_bounds(partitions: Array) -> Array[AABB]:

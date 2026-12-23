@@ -13,6 +13,8 @@ const LEAD := {"key":"conv:pc:new", "machineId":"pc", "workspaceId":"garden", "p
 class Peer extends "res://core/link/link.gd":
 	var frames: Array[Dictionary] = []
 	func send(frame: Dictionary) -> void:
+		if frame.type == "prs.watch":
+			return # The room's own board, not a player action.
 		frames.append(frame)
 
 
@@ -20,6 +22,9 @@ func _mount(session: SessionState, scene := Meridian) -> Binder:
 	var room := scene.instantiate() as Node3D
 	(Engine.get_main_loop() as SceneTree).root.add_child(room)
 	room.add_child(session)
+	if session.link is not Peer:
+		session.link = Peer.new()
+		session.link.mirror = session.mirror
 	session.link.state = SessionState.Link.State.READY
 	session.link.host_state = "connected"
 	var binder := Binder.new()

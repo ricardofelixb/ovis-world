@@ -14,6 +14,19 @@ While roaming, **Ctrl+Tab** and **Ctrl+Shift+Tab** jump between live leads on th
 
 Agent search (**Ctrl+Shift+A**), the next alert (**Ctrl+Shift+E**), a notification click, these roaming shortcuts and an occupied desk in the office overview (**Ctrl+Shift+O**) jump to the agent without opening the terminal. You land standing and facing the agent, ready to talk, replay or sit. Landing from a jump, or starting roaming Talk or Replay on a finished lead, marks that finish seen so its notification clears and, once the host confirms a receipted finish, its desk lamp turns off. Choosing the desk you're already seated at keeps your seat. When no alerts are waiting, **Ctrl+Shift+E** flashes an **All caught up** caption. In the overview, gold marks agents who need you. Tab and Shift+Tab cycle through agents on the current floor. Use the arrow keys or mouse to select an empty desk. A **+** appears if you can hire there. Press Enter or click to open the hire card.
 
+## Pull requests in the room
+
+Each room has a board with the open pull requests of its workspace, read through the GitHub CLI (`gh`) on that workspace's PC. If the CLI is missing or signed out there, the board says so.
+
+| Lamp | Meaning |
+| --- | --- |
+| Green disc | GitHub would merge it now, with no check running or failed |
+| Red bar | Checks failed, changes were requested or it has conflicts |
+| Small amber dot | Anything else that is open, such as running checks or a pending review |
+| Unlit | Draft |
+
+The board holds eight cards, ready ones first, and counts the rest as **+N more**. A pull request that merges while you're in the room gets a **MERGED** stamp for about three minutes. Dimmed cards are the last known state, kept because a read failed or the host is away. World reads the list about every two minutes and each pull request at most every five while nothing about it changes, and only while its window is focused.
+
 ## Talk while roaming
 
 On an Ovis fork with voice input and speech, look directly at an agent or helper and tap **V**. Tap **V** again to transcribe and send to that same agent, even after you look away or move. **Esc** cancels the take or stops the reply. Nothing is sent on key release, loss of window focus or recording timeout. Change the Talk shortcut in **Settings → Controls → Roaming**.
