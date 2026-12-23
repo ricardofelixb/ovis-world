@@ -86,8 +86,8 @@ func _sprint(session: SessionState) -> void:
 	assert(is_equal_approx(body.position.x, body.position.z - 4))
 	_key(KEY_SHIFT, false, KEY_LOCATION_LEFT)
 	easing = _distance(42)
-	assert(easing > 1.155 and easing < 2.31, "ease back to walking")
-	assert(is_equal_approx(_distance(15), 0.4125))
+	assert(easing > 0.945 and easing < 2.31, "ease back to walking")
+	assert(is_equal_approx(_distance(15), 0.3375))
 	_key(KEY_I, false)
 	_key(KEY_A, false)
 	_distance(15)
@@ -124,7 +124,7 @@ func _walk_and_look() -> void:
 	var start := controls.walk.body.position
 	# A stick at 0.59 gives half strength past the 0.18 deadzone.
 	_hold(KEY_W, JOY_AXIS_LEFT_Y, 30, 0.59)
-	assert(absf(start.distance_to(controls.walk.body.position) - (0.4125 if pad else 0.825)) < 0.001)
+	assert(absf(start.distance_to(controls.walk.body.position) - (0.3375 if pad else 0.675)) < 0.001)
 	assert(controls.walk.eye.fov == 80)
 	var yaw := controls.walk.eye.rotation.y
 	_hold(KEY_LEFT, JOY_AXIS_RIGHT_X, 1)
@@ -224,7 +224,7 @@ func _run() -> void:
 		if not pad:
 			_key(KEY_SHIFT, true)
 			_distance(15)
-			assert(is_equal_approx(_distance(30), 0.825), "Shift leaves routes at walking speed")
+			assert(is_equal_approx(_distance(30), 0.675), "Shift leaves routes at walking speed")
 			_key(KEY_SHIFT, false)
 		_finish()
 		assert(controls.walk.seated and controls.pointer.active != null)

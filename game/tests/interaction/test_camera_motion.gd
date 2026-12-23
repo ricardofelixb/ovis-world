@@ -295,6 +295,21 @@ func test_running_has_a_joggers_cadence_heave_and_run_out() -> void:
 	check(_landings(stop) in [1, 2, 3], "pulls up in a few steps and plants the last foot")
 	check(walk.eye.position == Walk.STAND and walk.eye.rotation.z == 0.0, "stands level again")
 
+	walk.body.global_position = Vector3(-28, 0, 4.3)
+	trace.clear()
+	_travel(walk, 0.5, Vector2.UP, false, trace)
+	trace.clear()
+	_travel(walk, 6.0, Vector2.UP, false, trace)
+	landings = _landings(trace)
+	check(landings in [10, 11, 12], "a relaxed walk lands about 110 times a minute, got %d in 6 s" % landings)
+	# Release at several points of the step. None may leave a late footfall.
+	for hold: float in [1.0, 1.1, 1.2, 1.3, 1.4]:
+		_travel(walk, hold, Vector2.UP, false, trace)
+		_travel(walk, 0.25, Vector2.ZERO, false, trace)
+		trace.clear()
+		_travel(walk, 1.0, Vector2.ZERO, false, trace)
+		check(_landings(trace) == 0, "no step follows once a walk has stopped")
+
 	walk.session.reduced_motion = true
 	trace.clear()
 	_travel(walk, 1.5, Vector2.UP, true, trace)

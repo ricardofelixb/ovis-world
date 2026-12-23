@@ -42,12 +42,12 @@ func _run() -> void:
 	walk.footstep.connect(func(_surface: String) -> void: intensities.append(walk.step_intensity))
 	for frame in 15:
 		walk.step(1.0 / 60, Vector2.UP)
-	assert(absf(body.position.z - 4.88) < 0.02, "quarter second ease")
+	assert(absf(body.position.z - 4.92) < 0.02, "quarter second ease")
 	var z := body.position.z
 	var walk_start := intensities.size()
 	for frame in 60:
 		walk.step(1.0 / 60, Vector2.UP)
-	assert(is_equal_approx(z - body.position.z, 1.65), "manual walking speed")
+	assert(is_equal_approx(z - body.position.z, 1.35), "manual walking speed")
 	assert(intensities.size() > walk_start and is_equal_approx(intensities[-1], 0.55), "steady walk intensity")
 	for frame in 66:
 		walk.step(1.0 / 60, Vector2.UP, true)

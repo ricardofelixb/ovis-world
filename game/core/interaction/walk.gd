@@ -6,7 +6,7 @@ signal duck_changed(db: float)
 
 const Floor = preload("res://worlds/meridian/floor.gd")
 const SessionState = preload("res://core/session.gd")
-const SPEED := 1.65
+const SPEED := 1.35
 const SPRINT_SPEED := 3.3
 const WALK_INTENSITY := 0.55
 const MIN_STEP_INTENSITY := 0.15
@@ -15,9 +15,9 @@ const EASE := 0.25
 const RUN_UP_SECONDS := 1.1
 const RUN_DOWN_SECONDS := 0.7
 const RUN_EASE := 0.8
-# Metres per step. Full pace lands 165 steps a minute, a brisk walk 137.
+# Metres per step. Full pace lands 165 steps a minute, a relaxed walk 110.
 const SHUFFLE_STEP := 0.5
-const WALK_STEP := 0.72
+const WALK_STEP := 0.74
 const RUN_STEP := 1.2
 const WALK_TO_RUN := Vector2(1.9, 2.5) # Speeds between which a walk turns into a run.
 # Share of each running step with a foot on the floor. The rest is flight.
@@ -72,6 +72,7 @@ var _look_velocity := Vector2.ZERO
 var _pace := 0.0
 var _phase := 0.5 # Progress from one landing to the next. Standing is mid-step.
 var _planted := true
+var _ran := false # Whether the last landing was at a run.
 var _side := 1.0 # Follows foot, but only where the sway crosses zero.
 var _sway := 0.0
 var _step_scale := 1.0
@@ -268,13 +269,15 @@ func _stride(delta: float, moved: float, speed: float) -> void:
 		_step_scale = 1.0 + _rng.randf_range(-STEP_JITTER, STEP_JITTER)
 		_heave_scale = 1.0 + _rng.randf_range(-HEAVE_JITTER, HEAVE_JITTER)
 		_land(intensity_for_speed(speed))
+		_ran = speed > WALK_TO_RUN.x
 		_side = _foot_side()
 	if speed > 0.0:
 		_planted = false
 	elif not _planted and _pace < 0.5 * SPEED:
-		# The trailing foot comes down beside the other one.
+		# A runner's trailing foot comes down beside the other one. After a walk
+		# that late step sounds like somebody following.
 		_planted = true
-		if _phase > 0.25:
+		if _ran and _phase > 0.25:
 			_land(MIN_STEP_INTENSITY)
 	if _pace < 0.01 and speed == 0.0:
 		_pace = 0.0
