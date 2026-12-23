@@ -8,10 +8,13 @@ const Sheep = preload("res://characters/sheep/sheep_brain.gd")
 
 class Peer extends "res://core/link/link.gd":
 	var frames: Array[Dictionary] = []
+	var watches: Array[Dictionary] = []
 	var hold_receipt := false
 	func send(frame: Dictionary) -> void:
+		if frame.type == "prs.watch":
+			watches.append(frame) # The room's own board, not a player action.
 		# The office reads usage on every connect, whatever the player does.
-		if frame.type != "usage.read":
+		elif frame.type != "usage.read":
 			frames.append(frame)
 
 	func clip(id: int, wav: PackedByteArray) -> void:

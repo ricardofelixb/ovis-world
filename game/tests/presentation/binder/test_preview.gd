@@ -12,6 +12,8 @@ const MACHINE := {"state":"connected", "freshness":"live", "drive":true}
 class Peer extends "res://core/link/link.gd":
 	var frames: Array[Dictionary] = []
 	func send(frame: Dictionary) -> void:
+		if frame.type == "prs.watch":
+			return # The room's own board, not a player action.
 		frames.append(frame)
 	func deliver(frame: Dictionary) -> void:
 		var parsed: Dictionary = JSON.parse_string(JSON.stringify(frame))
