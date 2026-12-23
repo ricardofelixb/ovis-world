@@ -137,13 +137,24 @@ game/core/audio/stems/asmr_enter_2.wav:
   retrieved: 2026-12-20
   sha256: 0e4d00c506251b1bc759529c6116696382d6f8de139ec485be35a1bf9c70d3c1
 
-# Optional Godot outputs, procedural except for the scanned oak and walnut. Measurements from art/botany/README.md
+# Optional Godot outputs, procedural except for the scanned finishes. Measurements from art/botany/README.md
 # and art/finishes/MANIFEST.md apply only to these exact bytes.
 game/decor/botany/olive.res: {original: true, tris: 65820, sha256: f6941e6b8e87b951789af43db6d42a990b31649b4c6804d4dc554e1b07bab4e3}
 game/decor/botany/monstera.res: {original: true, tris: 57170, sha256: 398fda1eac0881c086b855257b910e25b62af6f125fef46ce30f7a3113a5161a}
-game/decor/finishes/concrete_ao.res: {original: true, size: [1792, 896], sha256: 537464ec3029d5384ec1fd4826bb8d9459e3b035f54fc0a0e17214b49c16b939}
-game/decor/finishes/concrete_color.res: {original: true, size: [1792, 896], sha256: bb07a959e4e3baaafc8a4c2c54b88dea97fa40719edf2a4f1214f374e9fc5039}
-game/decor/finishes/concrete_normal.res: {original: true, size: [1792, 896], sha256: a7137bbecaca1cf8c6edb07f0bfc67bf86a1ad5bb8bd813a08b910301e537e34}
+game/decor/finishes/concrete_color.res:
+  source: https://polyhaven.com/a/wood_textured_concrete
+  author: Dimitrios Savva
+  licence: CC0
+  retrieved: 2026-12-22
+  size: [1024, 1024]
+  sha256: cb957c0fb00da3b3e22e384bac27d216215387413bfcb7ce775911bac51ba686
+game/decor/finishes/concrete_normal.res:
+  source: https://polyhaven.com/a/wood_textured_concrete
+  author: Dimitrios Savva
+  licence: CC0
+  retrieved: 2026-12-22
+  size: [1024, 1024]
+  sha256: 4d4d72eb2f37df0705e8f2d0fdd5ce47b9f9f481c0a79fd3245b18b9aed1605e
 game/decor/finishes/felt_color.res: {original: true, size: [1024, 1024], sha256: 924eb13b7222dbff08fc2445bf5949d8ec587f060d50d73a6e404980ea3f3360}
 game/decor/finishes/felt_normal.res: {original: true, size: [1024, 1024], sha256: 7ba124ea428e456d704b0aaf7c3f7e6204718ad82aaae938f5f4605a8b99bdc6}
 game/decor/finishes/oak_color.res:
