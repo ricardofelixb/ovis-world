@@ -10,6 +10,11 @@ const STATIONS := [
 	Vector3(-21.2, -90, -3.65), Vector3(-26, 90, -3.65), Vector3(-21.2, -90, 1.65), Vector3(-26, 90, 1.65),
 ]
 
+# X/Z extent of each room, four stations apiece. The lobby and gallery belong to none.
+const ROOMS: Array[Rect2] = [
+	Rect2(2.5, -7, 15.5, 10.5), Rect2(-11.75, -7, 8.5, 10.5), Rect2(-29, -7, 10.5, 12.5),
+]
+
 # X/Z clearances including shoulders, on the navigation server's 25 cm grid.
 const BLOCKS := [
 	Rect2(-3.25, -4.75, 1.75, 2), Rect2(-1.75, -4.25, 3.5, 1.5), # olive and board
@@ -30,6 +35,14 @@ const GLASS_PARTITIONS := [
 	Rect2(-12.25, 3, 3.75, 1), Rect2(-6.5, 3, 3.75, 1), # studio entrance
 ]
 const PARTITIONS := OPAQUE_PARTITIONS + GLASS_PARTITIONS
+
+
+## The room at a floor position, or -1 between rooms.
+static func room_at(point: Vector3) -> int:
+	for i in ROOMS.size():
+		if ROOMS[i].has_point(Vector2(point.x, point.z)):
+			return i
+	return -1
 
 
 func _init() -> void:

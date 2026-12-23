@@ -458,6 +458,9 @@ func _person(station: Binder.Station, id: String, node: Node3D, badge := false) 
 		pointer.targets.append(target)
 	var row: Dictionary = _session.mirror.agents[key]
 	target.tabbable = not mini and not Board._helper(row)
+	var number := _binder.stations.find(station)
+	target.room = floori(number / float(Binder.Seating.ROOM))
+	target.workspace = _binder.seating.room_project(_binder.current_floor, number + 1)
 	target.action = Board.agent_label(row)
 	if badge:
 		target.action = "Cycle helpers"
@@ -687,15 +690,14 @@ func _hop_lead(step: int) -> void:
 		if _session.link.host_state == "connected":
 			feedback.caption("No live agents")
 		return
-	var gazed := _hit(Pointer.GamepadPointer.ray(walk.eye))
-	var anchor := leads.find(gazed)
-	if anchor == -1:
-		anchor = leads.find(_people.get(_last_hop_key))
-	var next: Target
-	if anchor != -1:
-		next = leads[posmod(anchor + step, leads.size())]
-	else:
-		next = pointer._cycle_start(walk.eye, leads) if step > 0 else leads[-1]
+	pointer.room = walk.Floor.room_at(walk.body.global_position)
+	# The studio walls are glass. Neither a lead seen in another room nor the one
+	# last visited there counts once you stand in this one.
+	var anchor: Target
+	for lead: Target in [_people.get(_last_hop_key), _hit(Pointer.GamepadPointer.ray(walk.eye))]:
+		if leads.has(lead) and (pointer.room == -1 or lead.room == pointer.room):
+			anchor = lead
+	var next := pointer.step(step, leads, anchor, walk.eye)
 	if leads.size() == 1 and walk.body.global_position.distance_to(next.approach) < 0.25:
 		return
 	_jump_to(next.key, null, true)
@@ -1108,6 +1110,7 @@ func _handle(event: InputEvent) -> bool:
 		_cancel()
 		walk.stop()
 		var reverse := event.is_action_pressed("previous_target") or (event is InputEventKey and (event as InputEventKey).shift_pressed)
+		pointer.room = walk.Floor.room_at(walk.body.global_position)
 		pointer.cycle(-1 if reverse else 1, walk.eye)
 		_aim = pointer.current
 		_tab_prompt = _aim != null

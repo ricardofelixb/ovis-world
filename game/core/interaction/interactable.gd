@@ -12,6 +12,8 @@ var action: String
 var key := ""
 var identity: Array = []
 var desk: Node3D
+var room := -1
+var workspace: Array[String] = []
 var miniature := false
 var tabbable := true
 var max_distance := INF

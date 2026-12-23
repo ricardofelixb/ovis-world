@@ -202,6 +202,84 @@ func test_ctrl_tab_wraps_on_the_current_floor_and_leaves_seated_terminal_alone()
 	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1, "machines":{}, "agents":{}})
 
 
+func test_tab_and_ctrl_tab_start_in_the_room_you_stand_in() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var session := root.get_node("Session") as SessionState
+	var saved_link := session.link
+	var saved_mirror := session.mirror
+	var saved_reduced := session.reduced_motion
+	var peer := Peer.new()
+	peer.mirror = session.mirror
+	peer.state = Peer.State.READY
+	peer.host_state = "connected"
+	session.link = peer
+	session.reduced_motion = true
+	var loader := Loader.new()
+	root.add_child(loader)
+	var card := Card.new()
+	card.hide()
+	root.add_child(card)
+	loader.switch_to(&"meridian")
+	loader.binder.seating.configure("")
+	controls = Desktop.new()
+	loader.world.add_child(controls)
+	controls.setup(loader.world, loader.user, card, loader.binder)
+	controls.set_physics_process(false)
+	var map := _navigation_map()
+	var agents := {}
+	for i in 12:
+		var key := "k%02d" % i
+		agents[key] = {"key":key, "label":key, "machineId":"m1", "workspaceId":"w%d" % floori(i / 4.0), "workspaceLabel":"W",
+			"paneId":key, "terminalId":key, "agentKind":"pi", "freshness":"live"}
+	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1,
+		"machines":{"m1":{"name":"Sky", "state":"connected", "freshness":"live", "drive":true}}, "agents":agents})
+	for _i in 240:
+		controls.advance(1.0 / 60.0)
+	var stations := loader.binder.stations
+	for i in stations.size():
+		var spot := stations[i].desk.to_global(Vector3.BACK * 1.5)
+		check(_room_at(spot) == floori(i / 4.0), "desk %d is reached from its own room" % (i + 1))
+	check(_room_at(Vector3.ZERO) == -1 and _room_at(Vector3(-7.5, 0, 5)) == -1, "lobby and gallery are no room")
+
+	# Stand in the glass studio, looking through its wall at a team room lead.
+	var eye := controls.walk.eye
+	var other := controls._people[stations[0].key]
+	controls.walk.body.global_position = Vector3(-4.2, 0, -1.2)
+	eye.look_at(other.bounds.get_center())
+	check(controls._hit(-eye.global_basis.z) == other or controls.pointer.hit(eye.global_position, -eye.global_basis.z, true) == other,
+		"the other room's lead is under the reticle")
+	var tab := _chord(KEY_TAB, false, false)
+	var seen: Array[String] = []
+	for _i in 4:
+		root.push_input(tab)
+		seen.append(controls.pointer.current.key)
+		check(controls.pointer.current.room == 1 and seen.count(seen[-1]) == 1, "Tab covers this room first")
+	root.push_input(tab)
+	check(controls.pointer.current.room != 1, "then it leaves the room")
+	controls._cancel()
+	controls.pointer.select(null)
+
+	# A hop made in another room is forgotten after walking away from it.
+	controls._last_hop_key = other.key
+	eye.look_at(other.bounds.get_center())
+	for i in 5:
+		root.push_input(_chord(KEY_TAB))
+		check((controls._people[controls._last_hop_key].room == 1) == (i < 4), "Ctrl+Tab hop %d" % (i + 1))
+
+	controls.free()
+	NavigationServer3D.free_rid(map)
+	card.free()
+	loader.free()
+	session.reduced_motion = saved_reduced
+	session.link = saved_link
+	session.mirror = saved_mirror
+	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1, "machines":{}, "agents":{}})
+
+
+func _room_at(point: Vector3) -> int:
+	return controls.walk.Floor.room_at(point)
+
+
 func test_ctrl_shift_e_shows_all_caught_up_and_no_other_alerts_captions() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var root := tree.root
