@@ -5,42 +5,16 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { dataDirectory } from "../../src/platform/config";
 import { engineBuild } from "../../src/platform/voice";
-import { engineBinary, voiceInstaller, voiceRelease, type VoiceRelease } from "../../src/voice/install";
+import { engineBinary, voiceInstaller, voiceRelease } from "../../src/voice/install";
 import { SPEECH_VOICES } from "../../src/voice/speech";
+import { fakeDownload } from "./fake-download";
 
-const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 let root: string, dir: string;
 beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "voice install $-")); dir = join(root, "voice"); });
 afterEach(async () => { await chmod(root, 0o700); await rm(root, { recursive: true, force: true }); });
 
-// Serves a small release the way GitHub and Hugging Face do. `respond` can replace one file's answer.
-async function mirror(respond: (path: string, bytes: Uint8Array) => Response | undefined | Promise<Response> = () => undefined, version = "exit 0") {
-  const build = join(root, "build");
-  await mkdir(join(build, "pocket-tts-test"), { recursive: true });
-  await Bun.write(join(build, "pocket-tts-test/pocket-tts"), `#!/bin/sh\n${version}\n`);
-  await chmod(join(build, "pocket-tts-test/pocket-tts"), 0o755);
-  await Bun.$`tar -czf ${build}/engine.tar.gz -C ${build} pocket-tts-test`.quiet();
-  const served: Record<string, Uint8Array> = {
-    "engine.tar.gz": await Bun.file(join(build, "engine.tar.gz")).bytes(),
-    "hub/model.safetensors": Buffer.alloc(300_000, "model"), "hub/embeddings/vera.safetensors": Buffer.from("vera"),
-  };
-  const requests: string[] = [];
-  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: async request => {
-    const path = new URL(request.url).pathname.slice(1);
-    requests.push(path);
-    return await respond(path, served[path]!) ?? new Response(served[path]);
-  } });
-  const [archive, ...files] = Object.entries(served).map(([path, bytes]) => ({ path, size: bytes.length, sha256: sha256(bytes), url: server.url + path }));
-  const release: VoiceRelease = { folder: "pocket-tts-test", archive: archive!, files };
-  const stops: number[] = [];
-  const installer = voiceInstaller({ dir, release, stallMs: 300, stop: async () => { stops.push(1); } });
-  return { ...installer, release, requests, stops, total: Object.values(served).reduce((sum, bytes) => sum + bytes.length, 0),
-    install: (signal = AbortSignal.timeout(5000), progress: (received: number, total: number) => void = () => {}) => installer.install(signal, progress),
-    [Symbol.dispose]() { void server.stop(true); } };
-}
-
 test("installs the engine and model files only when asked, and reports every byte", async () => {
-  using f = await mirror();
+  using f = await fakeDownload(root);
   expect(f.status()).toBe("absent");
   expect(f.requests).toBeEmpty();
   const progress: [number, number][] = [];
@@ -60,7 +34,7 @@ test("installs the engine and model files only when asked, and reports every byt
 
 test("a file that doesn't match its sha256 never installs, and a retry fetches only what is missing", async () => {
   let damaged = true;
-  using f = await mirror((path, bytes) => damaged && path === "hub/model.safetensors" ? new Response(Buffer.alloc(bytes.length, "other")) : undefined);
+  using f = await fakeDownload(root, (path, bytes) => damaged && path === "hub/model.safetensors" ? new Response(Buffer.alloc(bytes.length, "other")) : undefined);
   await expect(f.install()).rejects.toMatchObject({ reason: "checksum" });
   expect(f.status()).toBe("absent");
   damaged = false;
@@ -72,14 +46,14 @@ test("a file that doesn't match its sha256 never installs, and a retry fetches o
 });
 
 test.each(["short", "long"])("a %s file fails its check", async kind => {
-  using f = await mirror((path, bytes) => path.startsWith("hub") ? new Response(kind === "short" ? bytes.slice(1) : Buffer.concat([bytes, bytes])) : undefined);
+  using f = await fakeDownload(root, (path, bytes) => path.startsWith("hub") ? new Response(kind === "short" ? bytes.slice(1) : Buffer.concat([bytes, bytes])) : undefined);
   await expect(f.install()).rejects.toMatchObject({ reason: "checksum" });
   expect(f.status()).toBe("absent");
 });
 
 test.each(["refused", "stalled", "cut", "unavailable"])("a %s connection is a network failure and a retry works", async kind => {
   let broken = true;
-  using f = await mirror((path, bytes) => {
+  using f = await fakeDownload(root, (path, bytes) => {
     if (!broken || path !== "hub/model.safetensors") return;
     if (kind === "unavailable") return new Response(null, { status: 503 });
     return new Response(new ReadableStream({ start(controller) {
@@ -99,7 +73,7 @@ test.each(["refused", "stalled", "cut", "unavailable"])("a %s connection is a ne
 
 test("cancelling stops the download, keeps nothing and allows a retry", async () => {
   let slow = true;
-  using f = await mirror((path, bytes) => slow && path === "hub/model.safetensors"
+  using f = await fakeDownload(root, (path, bytes) => slow && path === "hub/model.safetensors"
     ? new Response(new ReadableStream({ start(controller) { controller.enqueue(bytes.slice(0, 1000)); } })) : undefined);
   const cancel = new AbortController();
   const installing = f.install(cancel.signal, received => { if (received > f.release.archive.size) cancel.abort(); });
@@ -112,7 +86,7 @@ test("cancelling stops the download, keeps nothing and allows a retry", async ()
 });
 
 test("a killed download never looks installed, and the next install finishes it", async () => {
-  using f = await mirror((path) => path === "hub/model.safetensors" && f.requests.length < 3
+  using f = await fakeDownload(root, (path) => path === "hub/model.safetensors" && f.requests.length < 3
     ? new Response(new ReadableStream({ start(controller) { controller.enqueue(Buffer.from("model")); } })) : undefined);
   const child = Bun.spawn([process.execPath, "-e", `
     const { voiceInstaller } = await import(${JSON.stringify(join(import.meta.dir, "../../src/voice/install.ts"))});
@@ -131,7 +105,7 @@ test("a killed download never looks installed, and the next install finishes it"
 });
 
 test("a full disk is reported as such and frees what was written", async () => {
-  using f = await mirror();
+  using f = await fakeDownload(root);
   const target = join(dir, "partial/hub/model.safetensors.part");
   await mkdir(dirname(target), { recursive: true });
   await symlink("/dev/full", target);
@@ -143,14 +117,14 @@ test("a full disk is reported as such and frees what was written", async () => {
 });
 
 test("a folder that can't be written is neither a full disk nor the network", async () => {
-  using f = await mirror();
+  using f = await fakeDownload(root);
   await Bun.write(dir, "a file is in the way");
   await expect(f.install()).rejects.toMatchObject({ reason: "failed" });
   expect(f.status()).toBe("absent");
 });
 
 test("a PC that can't run the engine is unsupported before the large files are fetched", async () => {
-  using f = await mirror(undefined, "echo 'GLIBC_2.34 not found' >&2; exit 1");
+  using f = await fakeDownload(root, undefined, "echo 'GLIBC_2.34 not found' >&2; exit 1");
   await expect(f.install()).rejects.toMatchObject({ reason: "unsupported" });
   expect(f.requests).toEqual(["engine.tar.gz"]);
   const none = voiceInstaller({ dir, release: null, stop: async () => {} });
@@ -159,7 +133,7 @@ test("a PC that can't run the engine is unsupported before the large files are f
 });
 
 test("remove stops the engine first and deletes only the voice folder", async () => {
-  using f = await mirror();
+  using f = await fakeDownload(root);
   await f.install();
   await Bun.write(join(root, "local-stt/model"), "keep");
   let running = "";
@@ -174,7 +148,7 @@ test("remove stops the engine first and deletes only the voice folder", async ()
 });
 
 test("remove cancels a running install", async () => {
-  using f = await mirror((path, bytes) => path === "hub/model.safetensors"
+  using f = await fakeDownload(root, (path, bytes) => path === "hub/model.safetensors"
     ? new Response(new ReadableStream({ start(controller) { controller.enqueue(bytes.slice(0, 1000)); } })) : undefined);
   const outcome = f.install().then(() => undefined, (error: unknown) => error);
   while (f.requests.length < 2) await Bun.sleep(5);
