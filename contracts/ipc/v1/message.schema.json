@@ -28,6 +28,12 @@
       "windows":{"type":"array","maxItems":16,"items":{"type":"object","additionalProperties":false,"required":["kind","used_percent"],"properties":{
         "kind":{"enum":["session","day","week","month"]},"scope":{"$ref":"#/definitions/usageName"},
         "used_percent":{"type":"number","minimum":0,"maximum":100},"resets_in_ms":{"type":"integer","minimum":0}}}}}},
+    "prMachine": {"type":"string","pattern":"^[A-Za-z0-9_.-]{1,128}$"},
+    "prWorkspace": {"type":"string","minLength":1,"maxLength":256},
+    "prCard": {"type":"object","additionalProperties":false,"required":["id","number","title","state"],"properties":{
+      "id":{"type":"string","pattern":"^[0-9a-f]{16}$"},"number":{"type":"integer","minimum":1},
+      "title":{"type":"string","minLength":1,"maxLength":120,"not":{"pattern":"[\\u0000-\\u001f\\u007f-\\u009f]"}},
+      "state":{"enum":["ready","blocked","waiting","draft","merged"]},"stale":{"const":true}}},
     "records": {"type":"object","additionalProperties":{"type":"object"}},
     "op": {"type":"object","required":["collection","key","op"],"properties":{
       "collection":{"enum":["agents","machines"]},"key":{"$ref":"#/definitions/key"},"value":{"type":"object"}},
@@ -108,6 +114,13 @@
     {"additionalProperties":false,"properties":{"v":{},"type":{"const":"usage.read"},"id":{"$ref":"#/definitions/hireId"}},"required":["id"]},
     {"additionalProperties":false,"properties":{"v":{},"type":{"const":"usage.report"},"id":{"$ref":"#/definitions/hireId"},
       "plans":{"type":"array","maxItems":32,"items":{"$ref":"#/definitions/usagePlan"}},"error":{"enum":["denied","unavailable"]}},"required":["id","plans"]},
+    {"additionalProperties":false,"properties":{"v":{},"type":{"const":"prs.watch"},"paused":{"type":"boolean"},
+      "rooms":{"type":"array","maxItems":3,"items":{"type":"object","additionalProperties":false,"required":["machine_id","workspace_id"],"properties":{
+        "machine_id":{"$ref":"#/definitions/prMachine"},"workspace_id":{"$ref":"#/definitions/prWorkspace"}}}}},"required":["rooms","paused"]},
+    {"additionalProperties":false,"properties":{"v":{},"type":{"const":"prs.board"},
+      "machine_id":{"$ref":"#/definitions/prMachine"},"workspace_id":{"$ref":"#/definitions/prWorkspace"},
+      "cards":{"type":"array","maxItems":8,"items":{"$ref":"#/definitions/prCard"}},"more":{"type":"integer","minimum":0},
+      "stale":{"const":true},"notice":{"enum":["gh_missing","gh_signed_out"]}},"required":["machine_id","workspace_id","cards","more"]},
     {"properties":{"type":{"const":"terminal.begin"},"agent_key":{"$ref":"#/definitions/key"}},"required":["agent_key"]},
     {"properties":{"type":{"const":"terminal.state"},"agent_key":{"$ref":"#/definitions/key"},"input_id":{"type":"string"},"ready":{"type":"boolean"},"message":{"type":"string"}},"required":["agent_key","input_id","ready","message"],
       "if":{"properties":{"ready":{"const":true}}},"then":{"properties":{"input_id":{"type":"string","minLength":1}}},"else":{"properties":{"input_id":{"const":""}}}},

@@ -8,6 +8,7 @@ import { emptyWorld, reduce, type OvisEvent } from "./model";
 import { discover } from "./ovis/discovery";
 import { deskActivity } from "./ovis/activity";
 import { deskPreviews } from "./ovis/preview";
+import { pullBoards } from "./ovis/pulls";
 import { focusReceipts } from "./ovis/seen";
 import { focusedTerminal } from "./terminal/focus";
 
@@ -19,6 +20,7 @@ let card: ReturnType<typeof deskCard> | undefined;
 let hire: ReturnType<typeof hireDesk> | undefined;
 let dismiss: ReturnType<typeof dismissAgent> | undefined;
 let usage: ReturnType<typeof usageReader> | undefined;
+let pulls: ReturnType<typeof pullBoards> | undefined;
 const seen = config && focusReceipts(config);
 let world = emptyWorld();
 let focusedKey: string | null = null;
@@ -33,6 +35,7 @@ const ipc = startIpc((send, signal, blocked, binary) => {
   const activity = config && deskActivity(config, send, signal, () => world, key => preview?.notify(key));
   hire = hireDesk(config, send, signal, () => world);
   usage = usageReader(config, send, signal);
+  if (config) pulls = pullBoards(config, send, signal, () => world);
   const snapshot = () => send({ type: "world.snapshot", ...world });
   function publish(event: OvisEvent) {
     if (signal.aborted) return;
@@ -64,7 +67,7 @@ const ipc = startIpc((send, signal, blocked, binary) => {
   terminal?.(world, key);
   card?.focus(key);
 }, (key, finish) => seen?.(focusedKey ? terminal?.focusedAgent(key) : (world.needsSnapshot ? undefined : world.agents[key]), finish), msg => card?.action(msg), msg => hire?.(msg), msg => dismiss?.(msg),
-msg => void preview?.(msg), msg => void usage?.(msg));
+msg => void preview?.(msg), msg => void usage?.(msg), msg => pulls?.(msg));
 process.stdout.write(`OVIS_WORLD_IPC 1 ${ipc.port} ${ipc.token}\n`);
 await ipc.closed;
 process.exit(0);

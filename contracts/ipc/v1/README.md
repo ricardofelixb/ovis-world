@@ -48,6 +48,20 @@ An empty `plans` may include `error` of `denied` or `unavailable`, which also co
 
 Times are relative, so the host and game clocks don't need to agree. Reports never carry the account, its key or the PC a reading came from. Accounts signed in only on another PC are not included.
 
+## Pull request boards
+
+Send `prs.watch` with the rooms on the current floor (up to three `machine_id` and `workspace_id` pairs) whenever they change and after each `welcome`. Send `paused: true` while the window is unfocused or the host is disconnected, and an empty `rooms` when no office is shown. The companion reads GitHub through the Ovis host's own `gh`, and only for unpaused rooms: the overview every 2 minutes, and each card that could be ready every 5 minutes or when its checks, review or draft state change, two at a time. Errors back off. Arriving at a room and ending a pause read at once if the data is older than that.
+
+`prs.board` replaces one room's whole board. It arrives after every accepted `prs.watch` once the room's PC has been read, and then only when something changes. Ignore one for a room no longer in view.
+
+- `cards`: up to 8, in display order. The order holds while a round of reads runs, so lamps change in place first. `id` is opaque and stable for this pull request. `title` is plain text up to 120 characters.
+- `state`: `ready` (GitHub would merge it now), `blocked` (checks failed, changes requested or conflicts), `waiting` (anything else open, including conflicts not read yet), `draft`, or `merged` for 3 minutes after a merge seen in this room. A card leaves the list when it is closed, when its stamp runs out or when others take its place.
+- `more`: open pull requests that didn't fit.
+- `stale`: on a card, its last read failed. On the board, the last overview failed and the cards are the last known ones. An empty stale board means the pull requests couldn't be read, not that there are none.
+- `notice`: `gh_missing` or `gh_signed_out` on the room's PC.
+
+A pull request missing from the overview is read on its own before it is stamped or removed. Frames never carry the repository, branch, author or URL.
+
 ## Desk preview
 
 When the world opens, queue one `desk.preview.read` for every eligible lead on every floor, independent of camera, distance or floor. Send at most four reads in total every 1 s, each with a fresh `id` (same ID rules as dismiss) and a lead's `agent_key`, first in, first out, with one queue slot per lead. A pending Finished toast dispatches its queued lead immediately on the next poll tick without waiting for the regular batch window. The toast and its completion cue wait for that read at most 3.5 s, then show without a reply. Skip the seated desk. Walking, travel and an unchanged roster send nothing, and there is no idle polling. A read unanswered after 12 s is retried once.

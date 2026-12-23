@@ -1,6 +1,7 @@
 import type { DismissRequest } from "./dismiss";
 import type { HireRequest } from "./hire";
 import type { PreviewRequest } from "../ovis/preview";
+import type { PullsRequest } from "../ovis/pulls";
 import type { UsageRequest } from "./usage";
 import { SPEECH_VOICES, type SpeechVoice } from "../ovis/extensions/speech";
 import type { TerminalAction } from "../terminal/input";
@@ -24,7 +25,7 @@ const clipId = (id: number) => Number.isInteger(id) && id >= 0 && id <= 0xffffff
 export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => boolean, binary: (packet: Buffer) => void) => () => void,
   focus?: (agentKey: string | null) => void, seen?: (agentKey: string, finish: unknown) => void,
   action?: (msg: DeskAction) => void, hire?: (msg: HireRequest) => void, dismiss?: (msg: DismissRequest) => void,
-  preview?: (msg: PreviewRequest) => void, usage?: (msg: UsageRequest) => void) {
+  preview?: (msg: PreviewRequest) => void, usage?: (msg: UsageRequest) => void, pulls?: (msg: PullsRequest) => void) {
   let focused: string | null = null;
   const token = crypto.getRandomValues(new Uint8Array(32)).toHex();
   const host = new AbortController();
@@ -114,6 +115,7 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
           case "desk.preview.read": preview?.(msg); break;
           case "agent.dismiss": dismiss?.(msg); break;
           case "usage.read": usage?.(msg); break;
+          case "prs.watch": pulls?.(msg); break;
           case "talk.begin":
             if (!focused && clipId(msg.clip_id) && typeof msg.agent_key === "string" && typeof msg.stamp === "string" &&
               /^[a-f0-9]{64}$/.test(msg.stamp) && (msg.voice === undefined || SPEECH_VOICES.includes(msg.voice))) action?.(msg);
