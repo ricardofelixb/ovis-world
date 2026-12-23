@@ -10,8 +10,8 @@ const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const OPEN = { merge_state: "blocked", mergeable: false };
 const CLEAN = { merge_state: "clean", mergeable: true };
-type Card = { id: string; number: number; title: string; state: string; reason?: string; stale?: true };
-type Detail = { id: string; reading?: true; failed?: true; full?: true; url?: string; author?: string; head?: string; base?: string; review?: string;
+type Card = { id: string; number: number; title: string; state: string; reason?: string; full?: true; stale?: true };
+type Detail = { id: string; reading?: true; failed?: true; url?: string; author?: string; head?: string; base?: string; review?: string;
   checks?: { passed: number; failed: number; running: number; names: string[] }; threads?: number;
   body?: string; additions?: number; deletions?: number; files?: number; opened_at?: number };
 type Board = { machine_id: string; workspace_id: string; cards: Card[]; more: number; stale?: true; notice?: string };
@@ -100,8 +100,8 @@ async function office(run: (office: {
     await run({
       host, boards, board, clock, owner, details, detail: () => details.at(-1), forked: () => matching(/fork\/github/),
       async open(number, id = `open-${number}`, workspace = "w", machine_id = "local") {
-        const card_id = board(workspace)?.cards.find(c => c.number === number)?.id ?? "0".repeat(16);
-        request({ type: "prs.open", id, machine_id, workspace_id: workspace, card_id });
+        const card = boards.findLast(b => b.machine_id === machine_id && b.workspace_id === workspace)?.cards.find(c => c.number === number);
+        request({ type: "prs.open", id, machine_id, workspace_id: workspace, card_id: card?.id ?? "0".repeat(16), ...(card?.full && { full: true }) });
         await settle();
         return details.findLast(d => d.id === id);
       },
@@ -502,29 +502,58 @@ test("a fresh read is reused, and an old or outdated one is not", async () => {
 });
 
 test("a fork host adds the description, size and age, only for this PC", async () => {
-  await office(async ({ host, watch, open, forked }) => {
+  await office(async ({ host, watch, open, forked, boards }) => {
     host.items = [item(1)];
     host.github = fork();
     await watch([["local", "w"], ["sky", "w"]]);
-    expect(await open(1)).toMatchObject({ full: true, body: "Why\n\nIt was dry.", additions: 120, deletions: 34, files: 7, opened_at: Date.parse(PAGE.created_at) });
+    // The board says so before the card is picked up, so the card needs no other shape later.
+    const full = (machine: string) => boards.findLast(b => b.machine_id === machine)!.cards[0]!.full;
+    expect([full("local"), full("sky")]).toEqual([true, undefined]);
+    expect(forked()).toEqual(["GET /api/fork/github/pull", "GET /api/fork/github/pulls"]);
+    expect(await open(1)).toMatchObject({ body: "Why\n\nIt was dry.", additions: 120, deletions: 34, files: 7, opened_at: Date.parse(PAGE.created_at) });
     expect(forked()).toEqual(["GET /api/fork/github/pull", "GET /api/fork/github/pulls",
       "GET /api/fork/github/pull?repo=owner%2Fgarden&number=1&account=gardener"]);
     const remote = await open(1, "far", "w", "sky");
-    expect(remote!.full).toBeUndefined();
     expect(remote!.body).toBeUndefined();
     expect(remote).toMatchObject({ threads: 0 });
     expect(forked()).toHaveLength(3);
   });
 });
 
+test("a card picked up before its description was on offer keeps to the official facts", async () => {
+  await office(async ({ host, watch, open, after, board, detail, forked }) => {
+    const gate = Promise.withResolvers<void>();
+    host.items = [item(1)];
+    host.github = async (route, query) => {
+      await gate.promise;
+      return fork()(route, query);
+    };
+    await watch([["local", "w"]]);
+    expect(board()!.cards[0]!.full).toBeUndefined();
+    expect(await open(1)).toMatchObject({ threads: 0 });
+    gate.resolve();
+    await after(SECOND);
+    expect(board()!.cards[0]!.full).toBeTrue();
+    expect(detail()).not.toHaveProperty("body");
+    expect(forked()).toHaveLength(2);
+    expect(await open(1, "again")).toMatchObject({ body: "Why\n\nIt was dry." });
+  });
+});
+
 test("a repository no account lists reads like official Ovis", async () => {
-  await office(async ({ host, watch, open }) => {
+  await office(async ({ host, watch, open, board }) => {
     host.items = [item(1, { repo: "other/shed" })];
     host.github = fork();
     await watch([["local", "w"]]);
+    expect(board()!.cards[0]!.full).toBeUndefined();
     const card = await open(1);
     expect(card).toMatchObject({ threads: 0 });
-    expect([card!.full, card!.failed, card!.reading, card!.body]).toEqual([undefined, undefined, undefined, undefined]);
+    expect([card!.failed, card!.reading, card!.body]).toEqual([undefined, undefined, undefined]);
+    // Listed since: the pick-up asked again, so the next one has it.
+    host.github = (route, query) => route === "pulls" ? Response.json({ yours: [{ repository: "other/shed", account: "gardener" }] }) : fork()(route, query);
+    await open(1, "asks");
+    expect(board()!.cards[0]!.full).toBeTrue();
+    expect(await open(1, "has it")).toMatchObject({ additions: 120 });
   });
 });
 
@@ -534,7 +563,7 @@ test("a failed read says so, keeps what is known and is tried again on the next 
     host.viewsBroken = true;
     host.github = fork(() => new Response(null, { status: 502 }));
     await watch([["local", "w"]]);
-    expect(await open(1)).toMatchObject({ failed: true, full: true, url: URL_1 });
+    expect(await open(1)).toMatchObject({ failed: true, url: URL_1 });
     expect(JSON.stringify(await open(1, "b"))).not.toContain("private");
     await shut("b");
     host.viewsBroken = false;
@@ -636,7 +665,7 @@ test("card text is cleaned and bounded, and only a github.com page can be opened
       expect(card!.head).toHaveLength(120);
       expect(card!.checks!.names).toHaveLength(4);
       expect(card!.checks!.names[0]!.length).toBeLessThanOrEqual(60);
-      expect(card).toMatchObject({ full: true, body: "" });
+      expect(card).toMatchObject({ body: "" });
       for (const key of ["additions", "deletions", "files", "opened_at"]) expect(card).not.toHaveProperty(key);
     }
   });

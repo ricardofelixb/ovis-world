@@ -5,7 +5,7 @@ const Details = preload("res://core/presentation/pr_details.gd")
 const PrBoard = preload("res://core/presentation/pr_board.gd")
 const PrCard = preload("res://core/presentation/pr_card.gd")
 const URL := "https://github.com/garden/tools/pull/4"
-const FULL := {"full":true, "url":URL, "author":"fern", "head":"vents", "base":"main", "review":"approved", "threads":2,
+const FULL := {"url":URL, "author":"fern", "head":"vents", "base":"main", "review":"approved", "threads":2,
 	"checks":{"passed":3, "failed":5, "running":1, "names":["Lint", "Frost", "Wind", "Rain"]},
 	"additions":120, "deletions":34, "files":7, "opened_at":1000.0, "body":"Why\n\nIt was dry."}
 
@@ -75,6 +75,11 @@ func _row(number: int, state := "ready", extra := {}) -> Dictionary:
 	return {"id":"%016x" % number, "number":number, "title":"Change %d" % number, "state":state}.merged(extra, true)
 
 
+## A card whose host also serves the description.
+func _full(number: int, state := "ready", extra := {}) -> Dictionary:
+	return _row(number, state, extra.merged({"full":true}))
+
+
 func _show(rows: Array) -> void:
 	peer.receive({"v":1, "type":"prs.board", "machine_id":"local", "workspace_id":"w1", "cards":rows, "more":0})
 
@@ -123,7 +128,7 @@ func _tell(detail: Dictionary, id := "") -> void:
 ## What a host without the fork's page can tell.
 func _official(detail: Dictionary) -> Dictionary:
 	var known := detail.duplicate()
-	for key: String in ["full", "additions", "deletions", "files", "opened_at", "body"]:
+	for key: String in ["additions", "deletions", "files", "opened_at", "body"]:
 		known.erase(key)
 	return known
 
@@ -265,19 +270,25 @@ func test_nothing_else_answers_while_a_card_is_held() -> void:
 
 func test_the_card_follows_its_pull_request_and_ignores_other_answers() -> void:
 	_office()
+	_show([_row(4), _full(3, "blocked", {"reason":"checks_failed"}), _row(2, "waiting"), _row(1, "draft")])
 	_stand(3)
 	_press(KEY_E)
 	check(held.details.number.text == "#3" and held.details.title.text == "Change 3" and held.details.state.text == "Checks failed",
 		"Shows what the board knows at once")
 	_tell(FULL, "pr-0")
-	check(held.details.body.text.is_empty() or held.details.body.text == "…", "Ignores a late answer for another card")
+	check(held.details.body.text != "Why\n\nIt was dry.", "Ignores a late answer for another card")
 	_tell(FULL)
 	check(held.details.body.text == "Why\n\nIt was dry.", "Prints the description")
-	_show([_row(4), _row(3, "merged", {"title":"Renamed"}), _row(2, "waiting"), _row(1, "draft")])
+	_show([_row(4), _full(3, "merged", {"title":"Renamed"}), _row(2, "waiting"), _row(1, "draft")])
 	check(held.holding and held.details.state.text == "Merged" and held.details.title.text == "Renamed" and held._lamp._stamp != null,
 		"Merges in the player's hand")
 	_show([_row(4)])
 	_free("Its card left the board")
+	_stand(4)
+	_press(KEY_E)
+	loader.binder.pr_boards.show_rooms(loader.binder.pr_boards._rooms, 2, "this PC", true)
+	held.revalidate()
+	_free("Another floor with the same room on the same board")
 	_done()
 
 
@@ -344,19 +355,25 @@ func test_reduced_motion_opens_and_closes_at_once() -> void:
 
 func test_missing_fields_leave_no_row_and_no_gap() -> void:
 	_office()
-	_stand(3)
+	_show([_full(4), _row(3, "blocked", {"reason":"checks_failed"})])
+	_stand(4)
 	_press(KEY_E)
+	var tall := held._print.size
+	check(_same(_asked()[-1].get("full"), true), "Asks for the description where the board offers one")
 	_tell(FULL)
-	var tall := held._height
 	check(_value("review") == "Approved" and _value("threads") == "2 unresolved" and _value("changes") == "+120 −34 in 7 files", "Facts in words")
 	check(_value("opened").ends_with(" ago by fern") and not _shown("author") and not _shown("branch"), "One line for age and author")
 	check(_value("checks") == "5 failed · 1 running · 3 passed" and held.details._failing.text == "Lint\nFrost\nand 3 more", "A few failing checks")
+	_press(KEY_E)
+	_stand(3)
+	_press(KEY_E)
+	check(not _asked()[-1].has("full"), "Asks for no more than its host has")
 	_tell(_official(FULL))
-	check(held._height < tall and not held.details._scroll.visible, "No empty space for a description")
+	check(held._print.size.y < tall.y and not held.details._scroll.visible, "No empty space for a description")
 	check(_value("author") == "fern" and _value("branch") == "vents into main" and _shown("author") and _shown("branch"), "Author and branch instead")
 	check(not _shown("changes") and not _shown("opened"), "No rows for what is unknown")
 	_tell({"url":URL, "reading":true})
-	check(held._height < tall and _shown("checks") and _value("checks") == "…" and not _shown("author"), "Keeps a place only for what is coming")
+	check(_shown("checks") and _value("checks") == "…" and not _shown("author"), "Keeps a place only for what is coming")
 	_tell({"url":URL, "failed":true})
 	for id: String in held.details.facts:
 		check(not _shown(id), "No row for " + id)
@@ -368,17 +385,73 @@ func test_missing_fields_leave_no_row_and_no_gap() -> void:
 	_done()
 
 
+func _frame() -> Array:
+	var details := held.details
+	details.propagate_notification(Container.NOTIFICATION_SORT_CHILDREN)
+	return [held._print.size, held._reach, held._lamp.position, details.title.get_global_rect(), details.status.get_parent_control().get_global_rect()]
+
+
+func test_details_fill_in_without_moving_the_card_or_its_lines() -> void:
+	_office()
+	for full: bool in [true, false]:
+		var row: Callable = _full if full else _row
+		_show([row.call(4, "ready", {"title":"Hedge ".repeat(20).strip_edges()}), row.call(3)])
+		for number: int in [4, 3]:
+			_stand(number)
+			_press(KEY_E)
+			var frame := _frame()
+			check(held.details._scroll.visible == full and _value("checks") == "…" and _shown("threads"), "Holds a place for what is coming")
+			for step: Dictionary in [{"reading":true, "author":"fern"}, {"url":URL, "failed":true}, FULL if full else _official(FULL)]:
+				_tell(step)
+				check(_same(_frame(), frame), "#%d keeps its frame, title and hints: %s, %s" % [number, frame, _frame()])
+			var size := held._print.size
+			_show([row.call(4, "merged"), row.call(3, "merged", {"title":"W".repeat(120)})])
+			check(held._print.size == size, "And its size when its title changes")
+			_show([_row(4), _row(3)])
+			check(held._print.size == size and held.details._scroll.visible == full, "And its shape when the board's offer changes")
+			_press(KEY_E)
+			_show([row.call(4, "ready", {"title":"Hedge ".repeat(20).strip_edges()}), row.call(3)])
+	_done()
+
+
+func test_the_way_back_ends_the_request_and_turning_round_makes_a_new_one() -> void:
+	_office(false)
+	_show([_full(4)])
+	_stand(4)
+	_press(KEY_E)
+	held._process(1)
+	var first: String = _asked()[-1].id
+	_press(KEY_E)
+	check(_returned().size() == 1 and _same(_returned()[0].id, first), "Ends its reads as soon as it leaves the hand")
+	_tell(FULL, first)
+	check(held.visible and held.details.body.text != "Why\n\nIt was dry.", "A late answer changes nothing")
+	held._process(0.1)
+	_press(KEY_ESCAPE)
+	check(_asked().size() == 2 and _asked()[-1].id != first and _same(_asked()[-1].get("full"), true), "Asks again under a new id")
+	_tell(FULL, first)
+	check(held.details.body.text != "Why\n\nIt was dry.", "Still ignores the old one")
+	_tell(FULL)
+	check(held.details.body.text == "Why\n\nIt was dry.", "Takes the new one")
+	_press(KEY_E)
+	held._process(1)
+	_free("Landed")
+	check(_returned().size() == 2, "Closes each request once")
+	_done()
+
+
 func test_long_words_stay_on_the_card() -> void:
 	_office()
-	_show([_row(4, "ready", {"title":"Hedge ".repeat(20).strip_edges()}), _row(3, "merged", {"title":"W".repeat(120)})])
 	var long := FULL.merged({"body":"A long line about the greenhouse.\n\n".repeat(170), "author":"f".repeat(60), "head":"h".repeat(120)}, true)
 	long.checks = {"passed":999, "failed":999, "running":999, "names":["n".repeat(60), "m".repeat(60), "o".repeat(60)]}
-	for number: int in [4, 3]:
-		_stand(number)
-		_press(KEY_E)
-		for full: bool in [true, false]:
+	for full: bool in [true, false]:
+		var row: Callable = _full if full else _row
+		_show([row.call(4, "ready", {"title":"Hedge ".repeat(20).strip_edges()}), row.call(3, "merged", {"title":"W".repeat(120)})])
+		for number: int in [4, 3]:
+			_stand(number)
+			_press(KEY_E)
 			_tell(long if full else _official(long))
-			check(held.details.get_combined_minimum_size().x <= Details.WIDTH and held.details.get_combined_minimum_size().y <= held._height,
-				"#%d fits its card: %s in %d" % [number, held.details.get_combined_minimum_size(), held._height])
-		_press(KEY_E)
+			var needs := held.details.get_combined_minimum_size()
+			check(needs.x <= held.details.size.x and needs.y <= held._print.size_2d_override.y,
+				"#%d fits its card: %s in %s" % [number, needs, held._print.size_2d_override])
+			_press(KEY_E)
 	_done()
