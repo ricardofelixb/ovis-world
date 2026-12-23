@@ -442,7 +442,7 @@ func _refresh_voice_setup() -> void:
 	match state:
 		"absent":
 			_voice_note.text = VOICE_ERRORS.get(error, "Voices run on this PC. What they read never leaves it.")
-			_voice_action.text = "Try again" if error in VOICE_ERRORS else "Turn on voices · " + size
+			_voice_action.text = "Try again" if error in VOICE_ERRORS else "Turn on voices · %s download" % size
 		"installing":
 			_voice_note.text = "Downloading %d of %s. You can close Settings." % [roundi(received / 1e6), size]
 			_voice_action.text = "Cancel"

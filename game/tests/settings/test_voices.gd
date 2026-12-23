@@ -74,7 +74,7 @@ func test_section_needs_no_machine_and_asks_before_downloading() -> void:
 	check(session.mirror.machines.is_empty() and card._voices_fold.is_visible_in_tree(), "Voices shows without any machine")
 	check(not card._voice_action.visible and not card._voice_library.visible, "nothing to press before the companion answers")
 	_status({})
-	check(card._voice_action.text == "Turn on voices · 361 MB" and "this PC" in card._voice_note.text, "offers the download with its size")
+	check(card._voice_action.text == "Turn on voices · 361 MB download" and "this PC" in card._voice_note.text, "offers the download with its size")
 	check(not card._voice_library.is_visible_in_tree() and not card._voice_progress.visible, "volume and favorites wait for the voices")
 	check(card._voice_action in _reachable(), "the keyboard and gamepad reach Turn on voices")
 	card.hide()

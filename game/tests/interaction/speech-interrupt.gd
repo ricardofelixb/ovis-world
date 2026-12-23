@@ -206,6 +206,7 @@ func _roaming_mix(session: SessionState) -> void:
 	var target_a := controls._people["a"]
 	loader.user.position = target_a.approach
 	eye.look_at(target_a.bounds.get_center())
+	await _setup_hints()
 	peer.hold_receipt = true
 	_key(KEY_V)
 	var sample_in := PackedVector2Array()
@@ -735,6 +736,20 @@ func _preview_settings(session: SessionState) -> void:
 	await process_frame
 	card._list.ensure_control_visible(card._bindings.dismiss)
 	await _shot("vanilla-settings")
+
+
+func _setup_hints() -> void:
+	var status := controls.gaze_voice.get_node("VoiceStatus") as Label
+	for step: Dictionary in [{"state":"absent"}, {"state":"installing"}, {"state":"unsupported"}, {"state":"installed", "dictation_missing":"off"}]:
+		var caps: Dictionary = peer.mirror.agents.a.capabilities
+		caps.dictate = false
+		peer.receive({"v":1, "type":"voices.status", "received":0, "total":1}.merged(step))
+		_key(KEY_V)
+		assert(status.visible and not controls.gaze_voice.mic.recording)
+		await process_frame
+		assert(shots.is_empty() or root.get_visible_rect().encloses(status.get_global_rect()), "the hint fits the screen")
+		await _shot("hint-" + str(step.state))
+		caps.dictate = true
 
 
 # Shows every step of turning voices on, laid out for real, and ends with them installed.
