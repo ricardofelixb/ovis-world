@@ -79,10 +79,12 @@ function spokenTexts(source: string, turns: ConversationResponse["turns"], settl
 // The first words recorded after the prompt.
 const earlyAnswer = (page: ConversationResponse, asked: number) => spokenTexts(page.source, page.turns.slice(asked + 1))[0];
 
-// The newest words of the current turn. While it has none, a working agent's
-// last words are from the turn before, if this read holds it.
+// The newest words of the current turn. A Stopped divider ends that turn, it
+// doesn't start one. While a working agent has written nothing in it, its last
+// words are from the turn before, if this read holds it.
 function newestText({ source, turns }: ConversationResponse, settled: boolean) {
-  const start = Math.max(0, turns.findLastIndex(startsExchange));
+  const start = Math.max(0, turns.findLastIndex(turn => startsExchange(turn) &&
+    !turn.parts.some(part => part.kind === "notice" && part.source === "stopped")));
   return spokenTexts(source, turns.slice(start), settled).at(-1) ??
     (settled ? undefined : spokenTexts(source, turns.slice(0, start), true).at(-1));
 }
