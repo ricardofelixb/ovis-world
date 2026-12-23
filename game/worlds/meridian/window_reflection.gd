@@ -1,8 +1,11 @@
 extends Node
 
+const SessionState = preload("res://core/session.gd")
 const ROOM := AABB(Vector3(-30, 0, -7), Vector3(48, 4.2, 14))
 const GLASS_LAYER := 1 << 3
 const WEST_FRAME_LAYER := 1 << 4
+# Past the 20 layers every other camera and probe draws. Each wall has its own.
+const MASK_LAYER := 1 << 20
 const WEST_X := -29.475
 const SMOKE := 1
 const PIXEL_BUDGET := 1920.0 * 1080
@@ -11,6 +14,7 @@ var _walls: Array[Wall] = []
 @onready var _pause := _glass.get_node("../Pause") as MeshInstance3D
 @onready var _frame := _glass.get_node("../Curtainwall") as MeshInstance3D
 @onready var _packed_frame := _frame.mesh
+@onready var _session := get_node_or_null("/root/Session") as SessionState
 @onready var _gi := _glass.get_node("../../NightGI") as LightmapGI
 var _west_frame := MeshInstance3D.new()
 
@@ -80,7 +84,7 @@ func _set_frame_mesh(mesh: Mesh) -> void:
 
 
 func _capture(mesh: MeshInstance3D, normal: Vector3, bounds: AABB) -> ViewportTexture:
-	var wall := Wall.new(mesh, normal, bounds)
+	var wall := Wall.new(mesh, normal, bounds, MASK_LAYER << _walls.size())
 	_walls.append(wall)
 	add_child(wall)
 	return wall.get_texture()
@@ -99,9 +103,11 @@ func _align() -> void:
 	var target := Vector2i(dimensions * scale).maxi(2)
 	var frustum := eye.get_frustum()
 	var pose := eye.get_camera_transform()
+	var monitor := _session.graphics.focused_monitor() if _session else null
 	for wall in _walls:
 		if wall.windows_visible(frustum, pose):
 			wall.mirror(eye, pose, target)
+			wall.mask(monitor, pose.origin)
 		else:
 			wall.disable()
 
@@ -119,12 +125,18 @@ func _exit_tree() -> void:
 
 
 class Wall extends SubViewport:
+	# The glass blurs 0.8 texels around each pixel. The bezel and this inset keep
+	# that blur off the mask, down to a 720p window, within this reach and angle.
+	const MASK_INSET := 0.012
+	const MASK_REACH := 1.6
+	const MASK_FACING := 0.6
 	var _camera := Camera3D.new()
+	var _mask := MeshInstance3D.new()
 	var _mesh: MeshInstance3D
 	var _plane: Plane
 	var _bounds: AABB
 
-	func _init(mesh: MeshInstance3D, normal: Vector3, bounds: AABB) -> void:
+	func _init(mesh: MeshInstance3D, normal: Vector3, bounds: AABB, mask_layer: int) -> void:
 		_mesh = mesh
 		_plane = Plane(normal, bounds.get_center())
 		_bounds = bounds.grow(0.01)
@@ -142,7 +154,18 @@ class Wall extends SubViewport:
 		_camera.environment.ambient_light_energy = 0.34
 		_camera.attributes = CameraAttributesPractical.new()
 		_camera.cull_mask = 3 if normal == Vector3.RIGHT else 3 | WEST_FRAME_LAYER
+		_camera.cull_mask |= mask_layer
 		add_child(_camera)
+		var black := StandardMaterial3D.new()
+		black.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		black.albedo_color = Color.BLACK
+		_mask.mesh = QuadMesh.new()
+		_mask.material_override = black
+		_mask.layers = mask_layer
+		_mask.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_mask.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+		_mask.visible = false
+		add_child(_mask)
 
 	func disable() -> void:
 		if render_target_update_mode != UPDATE_DISABLED:
@@ -157,13 +180,17 @@ class Wall extends SubViewport:
 				return false
 		return true
 
+	func _reflect(pose: Transform3D) -> Transform3D:
+		var normal := _plane.normal
+		pose.origin -= 2.0 * _plane.distance_to(pose.origin) * normal
+		# Restore a right-handed pose. The shader reverses screen X.
+		pose.basis = Basis(-pose.basis.x.bounce(normal), pose.basis.y.bounce(normal), pose.basis.z.bounce(normal))
+		return pose
+
 	func mirror(eye: Camera3D, pose: Transform3D, target: Vector2i) -> void:
 		if size != target:
 			size = target
-		var normal := _plane.normal
-		pose.origin -= 2.0 * _plane.distance_to(pose.origin) * normal
-		# Restore a right-handed camera. The shader reverses screen X.
-		pose.basis = Basis(-pose.basis.x.bounce(normal), pose.basis.y.bounce(normal), pose.basis.z.bounce(normal))
+		pose = _reflect(pose)
 		if _camera.global_transform != pose:
 			_camera.global_transform = pose
 			# Pre-draw runs after the normal transform flush. Submit this frame's pose now.
@@ -179,3 +206,24 @@ class Wall extends SubViewport:
 			_camera.far = limit
 		if render_target_update_mode != UPDATE_ALWAYS:
 			render_target_update_mode = UPDATE_ALWAYS
+
+	# A focused monitor hides most of the glass. Its mirrored twin stands in front
+	# of the reflected room, so the pixels it covers are never shaded.
+	func mask(monitor: MeshInstance3D, from: Vector3) -> void:
+		var covers := false
+		if monitor and monitor.is_visible_in_tree() and monitor.mesh is QuadMesh:
+			var to_eye := from - monitor.global_position
+			var distance := to_eye.length()
+			covers = distance < MASK_REACH and to_eye.dot(monitor.global_basis.z.normalized()) > MASK_FACING * distance
+		if _mask.visible != covers:
+			_mask.visible = covers
+		if not covers:
+			return
+		var quad := _mask.mesh as QuadMesh
+		var cover := (monitor.mesh as QuadMesh).size - Vector2.ONE * 2.0 * MASK_INSET
+		if quad.size != cover:
+			quad.size = cover
+		var twin := _reflect(monitor.global_transform)
+		if _mask.global_transform != twin:
+			_mask.global_transform = twin
+			_mask.force_update_transform()
