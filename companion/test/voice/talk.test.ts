@@ -7,7 +7,8 @@ import { speechChunks, speechText } from "../../src/ovis/extensions/speech";
 import { startFakeOvis } from "../fake-ovis";
 import { speech, transcription } from "../fake-ovis/voice";
 
-const turn = (role: string, text: string, ts: string) => ({ role, ts, parts: [{ kind: "text", text }] });
+type Part = { kind: string; text: string; phase?: string; failed?: boolean };
+const turn = (role: string, text: string, ts: string): { role: string; ts: string; parts: Part[] } => ({ role, ts, parts: [{ kind: "text", text }] });
 const hostClock = (offset = 0) => new Date(Date.now() + 120_000 + offset).toISOString();
 async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () => Promise<void>,
   harness = "codex", source = `${harness}-transcript`) {
@@ -84,7 +85,15 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
     card.sync();
     await Bun.sleep(60);
   }
-  return { agent, start, talk, hold, paths, fake, page, requests, frames, card, status,
+  // The first V press here always asks this.
+  function answer(...parts: Part[]) {
+    const reply = { role: "assistant", ts: "4", parts };
+    page.turns.push(turn("user", "Chart the southern sky", "3"), reply);
+    return reply;
+  }
+  const said = () => frames.filter(f => f.type === "voice.reply.text" && f.final).map(f => f.text);
+  const closed = () => frames.some(f => f.type === "voice.reply.text" && f.final && !f.more);
+  return { agent, start, talk, hold, paths, fake, page, requests, frames, card, status, answer, said, closed,
     async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
 }
 
@@ -827,4 +836,147 @@ test("speech.replay rejects stale stamps, focused desks, and empty replies, and 
   speakGate.reject(Error("cancelled"));
   await Bun.sleep(20);
   expect(f.frames).toBeEmpty();
+});
+
+const text = (value: string, phase?: string): Part => ({ kind: "text", text: value, ...phase && { phase } });
+const tool: Part = { kind: "tool", text: "" };
+async function until(check: () => boolean, ms = 6000) {
+  for (const end = performance.now() + ms; !check() && performance.now() < end;) await Bun.sleep(10);
+  expect(check()).toBeTrue();
+}
+
+test.each(["idle", "working"] as const)("V to an %s agent speaks its answer mid-task, then only the final message", async before => {
+  await using f = await fixture("", "", undefined, "claude");
+  if (before === "working") await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  await f.status("working");
+  const reply = f.answer(text("Halfway there."), tool);
+  await until(() => f.said().length === 1);
+  expect(f.frames.at(-1)).toMatchObject({ text: "Halfway there.", final: true, more: true, error: "" });
+  // Later progress and world updates neither speak again nor keep the transcript reads going.
+  reply.parts.push(text("Now the tests."), tool);
+  const reads = f.paths.filter(p => p === history).length;
+  for (let i = 0; i < 5; i++) await f.status("working");
+  await Bun.sleep(1500);
+  expect(f.paths.filter(p => p === history)).toHaveLength(reads);
+  expect(f.said()).toEqual(["Halfway there."]);
+  reply.parts.push(text("Chart finished.", "final_answer"));
+  await f.status("done", 1);
+  await until(f.closed);
+  await f.status("idle");
+  expect(f.requests.map(r => r.text)).toEqual(["Halfway there.", "Chart finished."]);
+}, 10000);
+
+test("world updates while the early answer is synthesized neither cut nor repeat it, and the final follows", async () => {
+  await using f = await fixture("", "", undefined, "claude");
+  await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  const gate = f.hold("/api/speech");
+  const reply = f.answer(text("Halfway there."), tool);
+  await until(() => !!gate.signal);
+  for (let i = 0; i < 3; i++) await f.status("working");
+  reply.parts.push(text("Chart finished.", "final_answer"));
+  await f.status("done", 1);
+  await Bun.sleep(200);
+  expect(gate.signal?.aborted).toBeFalse();
+  expect(f.requests).toBeEmpty();
+  gate.resolve(speech());
+  await until(f.closed);
+  expect(f.said()).toEqual(["Halfway there.", "Chart finished."]);
+}, 10000);
+
+test.each([
+  ["Orion rises.", []], ["Orion rises.\n\nVega sets.", ["Vega sets."]], ["Orion rises. Vega sets.", ["Vega sets."]],
+  ["Orion rises.5 degrees.", ["Orion rises.5 degrees."]],
+])("a final of %j never repeats the early answer, and the take closes", async (final, rest) => {
+  await using f = await fixture("", "", undefined, "claude");
+  await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  const reply = f.answer(text("Orion rises."), tool);
+  await until(() => f.said().length === 1);
+  reply.parts.push(text(final, "final_answer"));
+  await f.status("done", 1);
+  await until(f.closed, 9000);
+  expect(f.requests.map(r => r.text)).toEqual(["Orion rises.", ...rest]);
+  if (!rest.length) expect(f.frames.at(-1)).toMatchObject({ confirm_id: "talk-1", text: "", final: true, more: false, error: "" });
+}, 12000);
+
+test("the take closes when work ends without a final message", async () => {
+  await using f = await fixture("", "", undefined, "claude");
+  await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  f.answer(text("Halfway there."), tool);
+  await until(() => f.said().length === 1);
+  await f.status("done", 1);
+  await until(f.closed, 9000);
+  expect(f.said()).toEqual(["Halfway there.", ""]);
+}, 12000);
+
+test("waits for a message the agent takes in only after a long tool call, and never matches an older copy", async () => {
+  await using f = await fixture("", "", undefined, "claude");
+  f.page.turns = [turn("user", "Chart the southern sky", "1"), { role: "assistant", ts: "2", parts: [text("Old answer."), tool] }];
+  await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  await Bun.sleep(2800);
+  expect(f.requests).toBeEmpty();
+  f.answer(text("Fresh answer."), tool, text("More progress."), tool);
+  await until(() => f.said().length === 1);
+  expect(f.said()).toEqual(["Fresh answer."]);
+}, 10000);
+
+test.each([["codex", ["Halfway there."]], ["claude", ["Visible words."]]])("%s commentary", async (harness, spoken) => {
+  await using f = await fixture("", "", undefined, harness);
+  await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  f.answer({ kind: "thinking", text: "Private." }, { ...text("Error: overloaded"), failed: true }, { kind: "skill", text: "" },
+    text("Halfway there.", "commentary"), tool, text("Visible words."), tool);
+  await until(() => f.said().length === 1);
+  expect(f.said()).toEqual(spoken);
+});
+
+test("a reader that streams text is spoken only once the part is complete", async () => {
+  await using f = await fixture("", "", undefined, "opencode");
+  await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  const reply = f.answer(text("Halfw"));
+  await Bun.sleep(2800);
+  expect(f.requests).toBeEmpty();
+  reply.parts = [text("Halfway there."), tool];
+  await until(() => f.said().length === 1);
+  expect(f.said()).toEqual(["Halfway there."]);
+}, 10000);
+
+test("a failed early synthesis still lets the whole final message play", async () => {
+  await using f = await fixture("", "", undefined, "claude");
+  await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  const gate = f.hold("/api/speech");
+  const reply = f.answer(text("Orion rises."), tool);
+  await until(() => !!gate.signal);
+  gate.resolve(new Response(null, { status: 503 }));
+  await Bun.sleep(50);
+  expect(f.frames.filter(x => x.type === "voice.reply.text")).toBeEmpty();
+  reply.parts.push(text("Orion rises. Vega sets.", "final_answer"));
+  await f.status("done", 1);
+  await until(f.closed);
+  expect(f.said()).toEqual(["Orion rises.", "Vega sets."]);
+  expect(f.frames.every(x => !x.error)).toBeTrue();
+});
+
+test.each(["esc", "replaced"])("%s stops an early answer and its transcript reads", async why => {
+  await using f = await fixture("", "", undefined, "claude");
+  await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  const gate = f.hold("/api/speech");
+  f.answer(text("Halfway there."), tool);
+  await until(() => !!gate.signal);
+  if (why === "esc") f.card.action({ type: "voice.cancel" });
+  else f.card.action({ type: "talk.begin", agent_key: f.agent.key, stamp: f.agent.previewStamp!, clip_id: 2 });
+  expect(gate.signal?.aborted).toBeTrue();
+  gate.reject(Error("cancelled"));
+  const reads = f.paths.filter(p => p === history).length;
+  await Bun.sleep(1200);
+  await f.status("done", 1);
+  expect(f.paths.filter(p => p === history)).toHaveLength(reads);
+  expect(f.said()).toBeEmpty();
 });
