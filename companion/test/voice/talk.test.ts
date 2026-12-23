@@ -1088,3 +1088,71 @@ test("an early answer recorded before the send receipt waits for it", async () =
   expect(f.frames.findIndex(x => x.type === "voice.end" && x.error === "")).toBe(0);
   expect(f.said()).toEqual(["Halfway there."]);
 }, 10000);
+
+const replay = (f: Awaited<ReturnType<typeof fixture>>) => f.card.action({ type: "speech.replay", agent_key: f.agent.key,
+  stamp: f.agent.previewStamp!, confirm_id: "replay-1", voice: "anna" });
+const none = "No reply to play.";
+const code = text("```ts\nconst x = 1;\n```");
+test.each<[string, "working" | "done", string, Part[], string]>([
+  ["text before a tool call", "working", "claude", [text("Halfway there."), tool], "Halfway there."],
+  ["only the newest update", "working", "claude", [text("Reading maps."), tool, text("Halfway there."), tool, tool], "Halfway there."],
+  ["Codex commentary", "working", "codex", [text("Halfway there.", "commentary"), tool], "Halfway there."],
+  ["no Claude thinking", "working", "claude", [text("Halfway there."), tool, text("Private.", "commentary"), tool], "Halfway there."],
+  ["no thinking, skill or failed part", "working", "codex", [text("Halfway there."), { kind: "thinking", text: "Private." },
+    { kind: "skill", text: "Private." }, { ...text("Error: overloaded"), failed: true }], "Halfway there."],
+  ["no half-written text", "working", "opencode", [text("Halfway there."), tool, text("Now the te")], "Halfway there."],
+  ["the turn before when nothing is written yet", "working", "opencode", [], "Old."],
+  ["the final reply", "done", "codex", [text("Halfway there.", "commentary"), tool, text("Chart"), text("finished.")], "Chart finished."],
+  ["no update in place of an unspeakable final", "done", "claude", [text("Halfway there."), tool, code], none],
+  ["the newest text of an interrupted turn", "done", "claude", [text("Reading maps."), tool, text("Halfway there."), tool], "Halfway there."],
+  ["no earlier turn after one without text", "done", "claude", [text("Private.", "commentary"), tool], none],
+])("R speaks %s (%s %s helper)", async (_, state, harness, parts, spoken) => {
+  await using f = await fixture("watch", "", undefined, harness);
+  await f.status(state, state === "done" ? 1 : undefined);
+  f.page.turns.push(turn("user", "Chart the southern sky", "3"));
+  if (parts.length) f.page.turns.push({ role: "assistant", ts: "4", parts });
+  replay(f);
+  await until(f.closed);
+  expect(f.requests.map(r => r.text).join(" ")).toBe(spoken === none ? "" : spoken);
+  expect(f.frames.at(-1)).toMatchObject({ confirm_id: "replay-1", final: true, error: spoken === none ? none : "" });
+  expect(f.fake.log.frames.some(x => x.type === "submit")).toBeFalse();
+});
+
+test.each(["claude", "codex"])("R speaks the newest text before a %s Stopped divider", async harness => {
+  await using f = await fixture("", "", undefined, harness);
+  f.answer(text("Halfway there."), tool);
+  const stopped = { kind: "notice", text: "Stopped", source: "stopped" };
+  f.page.turns.push({ role: "user", ts: "5", parts: [stopped] });
+  replay(f);
+  await until(f.closed);
+  expect(f.said()).toEqual(["Halfway there."]);
+});
+
+test("R has nothing to play when a working agent has written nothing", async () => {
+  await using f = await fixture();
+  await f.status("working");
+  f.page.turns = [turn("user", "Sky?", "1")];
+  replay(f);
+  await until(f.closed);
+  expect(f.requests).toBeEmpty();
+  expect(f.frames.at(-1)).toMatchObject({ final: true, error: none });
+});
+
+test("R plays once to the end while the agent writes more and finishes", async () => {
+  await using f = await fixture("", "", undefined, "claude");
+  await f.status("working");
+  const reply = f.answer(text("Halfway there."), tool);
+  const gate = f.hold("/api/speech");
+  replay(f);
+  await until(() => !!gate.signal);
+  reply.parts.push(text("Now the tests."), tool);
+  await f.status("working");
+  reply.parts.push(text("Chart finished.", "final_answer"));
+  await f.status("done", 1);
+  expect(gate.signal?.aborted).toBeFalse();
+  gate.resolve(speech());
+  await until(f.closed);
+  await f.status("idle");
+  expect(f.said()).toEqual(["Halfway there."]);
+  expect(f.paths.filter(p => p === "/api/speech")).toHaveLength(1);
+});

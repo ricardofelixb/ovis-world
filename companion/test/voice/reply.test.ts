@@ -141,3 +141,15 @@ test("replay speaks the latest verified reply and reports when none is available
   await Bun.sleep(40);
   expect(f.frames).toBeEmpty();
 });
+
+test("replay speaks the newest update of a working lead", async () => {
+  await using f = await fixture("orbit");
+  await f.status("working");
+  f.page.turns.push(turn("user", "New?", "3"), { role: "assistant", ts: "4", parts: [
+    { kind: "text", phase: "commentary", text: "Reading maps." }, { kind: "tool" },
+    { kind: "text", phase: "commentary", text: "Halfway there." }, { kind: "tool" }] });
+  const agent = f.agent();
+  f.channel.replay({ agent_key: agent.key, confirm_id: "replay-1", voice: "anna" }, agent);
+  for (let i = 0; i < 100 && !f.frames.some(c => c.final); i++) await Bun.sleep(5);
+  expect(f.requests).toEqual([{ text: "Halfway there.", voice: "anna" }]);
+});

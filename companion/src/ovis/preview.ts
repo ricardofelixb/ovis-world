@@ -117,7 +117,7 @@ function fingerprint(value: unknown) {
 }
 
 const passiveRuntimeParts = new Set(["compact", "goal_wait"]);
-const startsExchange = (turn: ConversationTurn) => turn.role === "user" && !turn.parts.some(part => passiveRuntimeParts.has(part.kind));
+export const startsExchange = (turn: ConversationTurn) => turn.role === "user" && !turn.parts.some(part => passiveRuntimeParts.has(part.kind));
 
 function needsFlush(page: ConversationResponse) {
   if (page.activity === "thinking" || page.activity === "working") return true;
