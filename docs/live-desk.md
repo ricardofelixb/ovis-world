@@ -20,12 +20,18 @@ Each room has a board with the open pull requests of its workspace, read through
 
 | Lamp | Meaning |
 | --- | --- |
-| Green disc | GitHub would merge it now, with no check running or failed |
-| Red bar | Checks failed, changes were requested or it has conflicts |
-| Small amber dot | Anything else that is open, such as running checks or a pending review |
+| Green | GitHub would merge it now, with no check running or failed |
+| Red | Checks failed, changes were requested or it has conflicts |
+| Amber | Anything else that is open, such as running checks or a pending review |
 | Unlit | Draft |
 
 The board holds eight cards, ready ones first, and counts the rest as **+N more**. A pull request that merges while you're in the room gets a **MERGED** stamp for about three minutes. Dimmed cards are the last known state, kept because a read failed or the host is away. World reads the list about every two minutes and each pull request at most every five while nothing about it changes, and only while its window is focused.
+
+Look at a card from up to about three metres away and press **E** to pick it up. A click or **Enter** does the same. It turns over on its way to you and has the details on its back: the state in words, checks with the names of a few that failed, review, unresolved threads, author and branches. **Enter** opens the pull request in your browser. **E** or **Esc** puts the card back in its slot, even while it is still moving. Scroll a long description with the wheel, the up and down arrows or **Page Up** and **Page Down**. With reduced motion the card appears at once.
+
+A card you hold keeps up with its pull request, and goes away if the pull request leaves the board, the room changes hands, you change floors or the connection drops. World reuses a read from the last five minutes. If GitHub can't be read, the card says so in one line and keeps what it knows.
+
+Some Ovis forks also serve a pull request's description, size and age. World asks a host once per connection whether it does, and then shows them for pull requests on the PC World is connected to, in repositories its GitHub accounts list. Other cards leave those rows out.
 
 ## Talk while roaming
 

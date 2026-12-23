@@ -1,5 +1,8 @@
 extends Node
 
+## A board has new cards.
+signal changed
+
 ## Hangs one pull request board per office room and keeps the companion told
 ## which workspaces are on this floor. Asks nothing while nobody can look.
 
@@ -8,6 +11,7 @@ const PrBoard = preload("pr_board.gd")
 const Floor = preload("res://worlds/meridian/floor.gd")
 
 var boards: Array[PrBoard] = []
+var floor_number := 0
 var _session: SessionState
 var _rooms: Array[Array] = []
 var _pc := ""
@@ -30,7 +34,8 @@ func mount(session: SessionState, room: Node3D) -> void:
 
 
 ## `rooms` holds each room's [machine, workspace], or [] when it is vacant.
-func show_rooms(rooms: Array[Array], pc: String, live: bool) -> void:
+func show_rooms(rooms: Array[Array], number: int, pc: String, live: bool) -> void:
+	floor_number = number
 	_pc = pc
 	_live = live
 	for i in boards.size():
@@ -39,6 +44,11 @@ func show_rooms(rooms: Array[Array], pc: String, live: bool) -> void:
 		boards[i].set_lost(not live, _session.reduced_motion)
 	_rooms = rooms
 	_watch()
+
+
+## The board's [machine, workspace], or [] when its room is vacant.
+func room_of(board: PrBoard) -> Array:
+	return _rooms[boards.find(board)]
 
 
 func _watch() -> void:
@@ -64,6 +74,7 @@ func _received(frame: Dictionary) -> void:
 	for i in boards.size():
 		if _rooms[i] == [frame.machine_id, frame.workspace_id]:
 			boards[i].show_board(frame, _pc, _session.reduced_motion)
+	changed.emit()
 
 
 func _exit_tree() -> void:

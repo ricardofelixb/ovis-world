@@ -102,6 +102,11 @@ static func slot(index: int) -> Vector3:
 	return Vector3((index % COLUMNS - 0.5) * PITCH.x, TOP - floorf(index / float(COLUMNS)) * PITCH.y, Card.SIZE.z / 2)
 
 
+## Where the cards hang, facing the reader.
+func face() -> Transform3D:
+	return _face.global_transform
+
+
 ## Takes the previous workspace down at once, cards on their way off included.
 func clear() -> void:
 	for card in _face.get_children():

@@ -18,6 +18,11 @@ var miniature := false
 var tabbable := true
 var max_distance := INF
 var cycle_team: Callable
+## A pull request card and the board it hangs on.
+var card: Node3D
+var board: Node3D
+var _face := Transform3D.IDENTITY
+var _turned := AABB()
 var _surfaces: Array[MeshInstance3D] = []
 var _plate: Node3D
 var _rest: float
@@ -26,6 +31,25 @@ var _rim := ShaderMaterial.new()
 
 func _init(center: Vector3, size: Vector3) -> void:
 	bounds = AABB(center - size / 2, size)
+
+
+## Bounds that follow a face turned at an angle, and count only from its front (+Z).
+func turn(face: Transform3D, local: AABB) -> void:
+	bounds = face * local
+	_face = face.affine_inverse()
+	_turned = local
+
+
+func contact(origin: Vector3, ray: Vector3) -> Variant:
+	var point: Variant = bounds.intersects_ray(origin, ray)
+	if point == null or not _turned.has_volume():
+		return point
+	var direction := _face.basis * ray
+	point = _turned.intersects_ray(_face * origin, direction) if direction.z < 0 else null
+	if point == null:
+		return null
+	var at: Vector3 = point
+	return _face.affine_inverse() * at
 
 
 func highlight(object: Node3D, plate: Node3D = null) -> void:

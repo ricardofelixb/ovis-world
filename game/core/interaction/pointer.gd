@@ -22,8 +22,7 @@ class GamepadPointer:
 		return -eye.global_basis.z
 
 
-func _depth(bounds: AABB, origin: Vector3, ray: Vector3) -> float:
-	var point: Variant = bounds.intersects_ray(origin, ray)
+func _depth(point: Variant, origin: Vector3) -> float:
 	if point == null:
 		return INF
 	var contact: Vector3 = point
@@ -39,13 +38,13 @@ func _within_range(target: Interactable, depth: float) -> bool:
 func _wall_limit(origin: Vector3, ray: Vector3) -> float:
 	var limit := INF
 	for wall in walls:
-		limit = minf(limit, _depth(wall, origin, ray))
+		limit = minf(limit, _depth(wall.intersects_ray(origin, ray), origin))
 	return limit
 
 
 func unobstructed(origin: Vector3, ray: Vector3, point: Vector3, target: Interactable) -> bool:
 	var depth := origin.distance_squared_to(point)
-	return depth < _wall_limit(origin, ray) and (not target or depth < _depth(target.bounds, origin, ray))
+	return depth < _wall_limit(origin, ray) and (not target or depth < _depth(target.contact(origin, ray), origin))
 
 
 func hit(origin: Vector3, ray: Vector3, long_range := false) -> Interactable:
@@ -55,7 +54,7 @@ func hit(origin: Vector3, ray: Vector3, long_range := false) -> Interactable:
 	for target in targets:
 		if target.miniature:
 			continue
-		var depth := _depth(target.bounds, origin, ray)
+		var depth := _depth(target.contact(origin, ray), origin)
 		if depth < distance and (long_range or _within_range(target, depth)):
 			closest = target
 			distance = depth
@@ -69,7 +68,7 @@ func hit(origin: Vector3, ray: Vector3, long_range := false) -> Interactable:
 			continue
 		if origin.distance_to(target.bounds.get_center()) >= draw_distance:
 			continue
-		var depth := _depth(target.bounds, origin, ray)
+		var depth := _depth(target.contact(origin, ray), origin)
 		if depth >= mini_distance or (not long_range and not _within_range(target, depth)):
 			continue
 		if closest and (closest.desk == null or closest.desk != target.desk) and depth >= distance:

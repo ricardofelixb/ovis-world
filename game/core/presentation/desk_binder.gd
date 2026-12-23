@@ -474,7 +474,7 @@ func _show_pull_requests() -> void:
 		projects.append(seating.room_project(current_floor, i * Seating.ROOM + 1))
 	var owner := seating.floor_machine(current_floor)
 	var pc := "this PC" if owner == "local" else floors[current_floor - 1].machine
-	pr_boards.show_rooms(projects, pc, _live_link() and not stale)
+	pr_boards.show_rooms(projects, current_floor, pc, _live_link() and not stale)
 
 
 func _paint_labels(entry: Floor) -> void:

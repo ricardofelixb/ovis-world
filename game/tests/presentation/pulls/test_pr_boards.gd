@@ -158,14 +158,25 @@ func test_a_changed_lamp_stays_put_and_a_new_order_moves_once() -> void:
 	_done()
 
 
-func test_lamps_differ_in_shape_as_well_as_hue() -> void:
+func _lens(number: int) -> StandardMaterial3D:
+	return (_card(number)._lens.mesh as PrimitiveMesh).material
+
+
+func _glow(number: int) -> float:
+	return _lens(number).emission.srgb_to_linear().get_luminance() * _lens(number).emission_energy_multiplier
+
+
+func test_every_lamp_is_the_same_round_lens_and_green_is_the_brightest() -> void:
 	_office()
 	_show([_row(4, "ready"), _row(3, "blocked"), _row(2, "waiting"), _row(1, "draft")])
-	check(_card(4)._lens.mesh is CylinderMesh and _card(3)._lens.mesh is BoxMesh, "Round green, red bar")
+	var round_lens := _card(4)._lens.mesh as CylinderMesh
 	for number: int in [4, 3, 2, 1]:
-		var lens := (_card(number)._lens.mesh as PrimitiveMesh).material as StandardMaterial3D
-		check(lens.emission_enabled == (number != 1), "Only a draft is off")
-		check(lens.emission_energy_multiplier <= 1.0, "No hard glow")
+		var lens := _card(number)._lens.mesh as CylinderMesh
+		check(lens and lens.bottom_radius == round_lens.bottom_radius and lens.top_radius == round_lens.top_radius
+			and lens.height == round_lens.height, "One lens fills every bezel the same way")
+		check(_lens(number).emission_enabled == (number != 1), "Only a draft is off")
+		check(_lens(number).emission_energy_multiplier <= 1.0, "No hard glow")
+	check(_glow(4) > 2 * _glow(3), "Green and red still differ in greyscale")
 	_done()
 
 

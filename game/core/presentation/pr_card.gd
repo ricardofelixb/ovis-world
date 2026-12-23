@@ -1,8 +1,7 @@
 extends Node3D
 
-## One pull request on a room's board. The lamp says how it stands: a round
-## green lens is ready and an upright red bar is blocked, so shape tells them
-## apart as well as hue.
+## One pull request on a room's board. The lamp says how it stands. Green is
+## clearly the brightest and red the darkest, so they differ without hue too.
 
 const Idle = preload("res://worlds/meridian/desk/idle_screen.gd")
 const Board = preload("operations_board.gd")
@@ -16,22 +15,28 @@ const TITLE_SPACING := 0.86
 # The words are for close up. Lamps carry the room.
 const READING_DISTANCE := 11.0
 const LAMPS := {"ready":Color("2fd47c"), "blocked":Color("ff3d2e"), "waiting":Color("f29a1f")}
+const GLOWS := {"ready":1.0, "blocked":0.7, "waiting":0.8}
 const UNLIT := Color("26302f")
 
 static var _shared := {}
 
 ## The card as the companion last sent it.
 var data := {}
+var dimmed := false
 var slot := -1
+var _plate: MeshInstance3D
 var _lens := MeshInstance3D.new()
 var _number: Label3D
 var _title: Label3D
 var _stamp: Node3D
+var _stamp_at := Vector2(0.3, 0.05)
+var _stamp_scale := 1.0
+var _edge: MeshInstance3D
 var _tween: Tween
 
 
 func _init() -> void:
-	_add(MeshInstance3D.new(), _mesh("plate"))
+	_plate = _add(MeshInstance3D.new(), _mesh("plate"))
 	_mount(_add(MeshInstance3D.new(), _mesh("bezel")), 0.007)
 	_mount(_add(_lens, null), 0.011)
 	_number = _text(0.044, Vector3(-0.345, 0.062, 0.0075), Board.GOLD)
@@ -79,6 +84,12 @@ static func _mesh(part: String) -> Mesh:
 			finish.albedo_color = Color("2f474c")
 			finish.roughness = 0.62
 			finish.metallic_specular = 0.2
+		"edge":
+			mesh = _box(SIZE + Vector3(0.01, 0.01, -0.004))
+			finish.albedo_color = Board.GOLD
+			finish.emission_enabled = true
+			finish.emission = Board.GOLD
+			finish.emission_energy_multiplier = 0.5
 		"bezel":
 			mesh = _disc(0.031, 0.006)
 			finish.albedo_color = Color("0b1112")
@@ -90,13 +101,13 @@ static func _mesh(part: String) -> Mesh:
 			finish.metallic = 0.35
 		_:
 			var state := part.get_slice("|", 0)
-			mesh = _box(Vector3(0.018, 0.008, 0.05)) if state == "blocked" else _disc(0.014 if state == "waiting" else 0.023, 0.008)
+			mesh = _disc(0.023, 0.008)
 			var tint: Color = LAMPS.get(state, UNLIT)
 			finish.albedo_color = tint.darkened(0.6) if LAMPS.has(state) else UNLIT
 			finish.roughness = 0.35
 			finish.emission_enabled = LAMPS.has(state)
 			finish.emission = tint
-			finish.emission_energy_multiplier = 0.3 if part.ends_with("|dim") else 0.85
+			finish.emission_energy_multiplier = GLOWS.get(state, 0.0) * (0.35 if part.ends_with("|dim") else 1.0)
 	mesh.material = finish
 	_shared[part] = mesh
 	return mesh
@@ -127,6 +138,7 @@ func show_card(next: Dictionary, dim: bool, still: bool) -> void:
 		var title: String = next.title
 		_title.text = "\n".join(Idle._wrap_lines(ThemeDB.fallback_font, title, TITLE_WIDTH / _title.pixel_size, _title.font_size, 2))
 	data = next
+	dimmed = dim
 	_lens.mesh = _mesh("%s|%s" % [next.state, "dim" if dim else "lit"])
 	_number.modulate = Board.GOLD.darkened(0.45) if dim else Board.GOLD
 	_title.modulate = Board.PAPER.darkened(0.45) if dim else Board.PAPER
@@ -140,8 +152,9 @@ func show_card(next: Dictionary, dim: bool, still: bool) -> void:
 func _press(animate: bool) -> void:
 	_stamp = Node3D.new()
 	add_child(_stamp)
-	_stamp.position = Vector3(0.3, 0.05, 0.011)
+	_stamp.position = Vector3(_stamp_at.x, _stamp_at.y, 0.011)
 	_stamp.rotation.z = deg_to_rad(7)
+	_stamp.scale = Vector3.ONE * _stamp_scale
 	var plate := _add(MeshInstance3D.new(), _mesh("stamp"))
 	plate.reparent(_stamp, false)
 	var word := _text(0.052, Vector3(0, 0, 0.0036), Color("2b1c0c"))
@@ -151,9 +164,24 @@ func _press(animate: bool) -> void:
 	if animate:
 		var tween := _stamp.create_tween().set_parallel().set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
 		tween.tween_property(_stamp, "position:z", _stamp.position.z, STAMP_SECONDS)
-		tween.tween_property(_stamp, "scale", Vector3.ONE, STAMP_SECONDS)
+		tween.tween_property(_stamp, "scale", _stamp.scale, STAMP_SECONDS)
 		_stamp.position.z = 0.14
-		_stamp.scale = Vector3.ONE * 1.5
+		_stamp.scale *= 1.5
+
+
+## A brass edge while the player's gaze rests on it.
+func aim(on: bool) -> void:
+	if not _edge:
+		_edge = _add(MeshInstance3D.new(), _mesh("edge"))
+	_edge.visible = on
+
+
+## Leaves only the lamp and the stamp, for the back of a picked-up card.
+func strip(stamp_at: Vector2, stamp_scale: float) -> void:
+	_stamp_at = stamp_at
+	_stamp_scale = stamp_scale
+	for part: Node3D in [_plate, _number, _title]:
+		part.hide()
 
 
 ## Lifts clear of the other cards on the way, so two can swap without touching.
