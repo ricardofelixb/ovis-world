@@ -746,7 +746,7 @@ test("the companion serves the boards a game asks for over the link", async () =
   const dir = await mkdtemp(`${tmpdir()}/world-pulls-`);
   await Bun.write(`${dir}/ovis-world/config.json`, JSON.stringify({ url: fake.url, token_env: "OVIS_TOKEN", transcribe_via: "off" }));
   const child = Bun.spawn([process.execPath, `${import.meta.dir}/../../src/main.ts`], {
-    env: { XDG_CONFIG_HOME: dir, OVIS_TOKEN: fake.token }, stdout: "pipe", stderr: "pipe",
+    env: { XDG_CONFIG_HOME: dir, XDG_DATA_HOME: dir, OVIS_TOKEN: fake.token }, stdout: "pipe", stderr: "pipe",
   });
   try {
     const { value } = await child.stdout.getReader().read();

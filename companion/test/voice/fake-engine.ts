@@ -1,5 +1,7 @@
 import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import type { OvisEvent } from "../../src/model";
+import type { SpeechEngine } from "../../src/voice/engine";
 import { engineBinary, voiceRelease } from "../../src/voice/install";
 import type { SpeechVoice } from "../../src/voice/speech";
 import { speech } from "../fake-ovis/voice";
@@ -39,6 +41,24 @@ export async function fakeEngine(dataHome: string, speak: Speak = () => speech()
     for (const { pid } of starts) try { process.kill(pid, "SIGKILL"); } catch { /* already gone */ }
     await server.stop(true);
   } };
+}
+
+// The engine without its process, for tests of what is spoken and when.
+export function stubEngine(speak: Speak = () => speech(), installed = () => true) {
+  const engine = { installed, wakes: 0, wake() { engine.wakes++; }, async *speak(text: string, voice: SpeechVoice, signal: AbortSignal) {
+    const response = await speak({ text, voice }, signal);
+    if (!response.ok || !response.body) throw Error("engine failed");
+    yield* response.body;
+  } } satisfies SpeechEngine & { wakes: number };
+  return engine;
+}
+
+// Discovery doesn't know about the engine. The companion marks each roster it publishes.
+export function withSpeech(event: OvisEvent, speechInstalled = true): OvisEvent {
+  for (const machine of event.kind === "roster" ? [event.machine] : event.kind === "snapshot" ? event.machines : []) {
+    machine.speechInstalled = speechInstalled;
+  }
+  return event;
 }
 
 export async function running(pid: number) {

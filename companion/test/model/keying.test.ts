@@ -33,9 +33,27 @@ test("only a matching confirmed selection can send, independently of observer at
   expect(project({ targetRefusal: { code: "busy", message: "Busy" } }).capabilities.send).toBe(false);
   expect(project({ session: null, conversationId: "verified" }).key).toBe("conv:local:verified");
   const model = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [{
-    ...machine([row()]), drive: false, observeAck: false, speechReachable: true, voiceConfigured: true,
+    ...machine([row()]), drive: false, observeAck: false, speechInstalled: true, voiceConfigured: true,
   }] }).model;
   expect(model.agents["conv:local:orbit"]!.capabilities).toMatchObject({
     send: false, view: false, speak: true, dictate: true,
   });
+});
+
+test("installing or removing the engine updates every live machine and agent, and no other", () => {
+  const remote = (paneId: string) => row({ paneId, terminalId: `term-${paneId}`, conversationId: paneId, target: { machineId: "sky", paneId, binding: "b" } });
+  const sky = { ...machine([remote("p2")]), id: "sky" };
+  let model = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [machine([row()]), { ...machine([remote("p1"), remote("p2")]), id: "sky" },
+    { ...machine([]), id: "off", state: "disconnected" }] }).model;
+  model = reduce(model, { kind: "roster", at: 1, machine: sky }).model; // p1 is away now
+  const speaks = () => [Object.values(model.machines).map(m => !!m.speech), Object.values(model.agents).map(a => a.capabilities.speak)];
+  expect(speaks()).toEqual([[false, false, false], [false, false, false]]);
+  const installed = reduce(model, { kind: "speech", at: 2, enabled: true });
+  model = installed.model;
+  expect(speaks()).toEqual([[true, true, false], [true, false, true]]);
+  expect(installed.patch.ops).toHaveLength(4);
+  expect(reduce(model, { kind: "speech", at: 3, enabled: true }).patch.ops).toBeEmpty();
+  model = reduce(model, { kind: "speech", at: 4, enabled: false }).model;
+  expect(speaks()).toEqual([[false, false, false], [false, false, false]]);
+  expect(model.machines.local).not.toHaveProperty("speech");
 });

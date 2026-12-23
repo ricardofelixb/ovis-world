@@ -3,9 +3,10 @@ import { deskCard } from "../../src/ipc/card";
 import { emptyWorld, reduce } from "../../src/model";
 import { discover } from "../../src/ovis/discovery";
 import { focusedTerminal } from "../../src/terminal/focus";
-import { speechChunks, speechText } from "../../src/ovis/extensions/speech";
+import { speechChunks, speechText } from "../../src/voice/speech";
 import { startFakeOvis } from "../fake-ovis";
 import { speech, transcription } from "../fake-ovis/voice";
+import { stubEngine, withSpeech, type SpeechRequest } from "./fake-engine";
 
 type Part = { kind: string; text: string; phase?: string; failed?: boolean };
 const turn = (role: string, text: string, ts: string): { role: string; ts: string; parts: Part[] } => ({ role, ts, parts: [{ kind: "text", text }] });
@@ -13,7 +14,7 @@ const hostClock = (offset = 0) => new Date(Date.now() + 120_000 + offset).toISOS
 async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () => Promise<void>,
   harness = "codex", source = `${harness}-transcript`) {
   const page = { source, history_id: "orbit", turns: [turn("user", "Sky?", "1"), turn("assistant", "Old.", "2")] };
-  const requests: { text: string; voice: string }[] = [];
+  const requests: SpeechRequest[] = [];
   const owner = new AbortController(), initial = new AbortController();
   const roster = [{ pane: "parent", status: "idle", conversation: "lead" },
     { pane: "helper", status: "idle", conversation, agent: harness, parent_pane_id: "parent" }] as const;
@@ -22,7 +23,7 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
     ...reason === "draft" ? [{ at_ms: 0, send_error: "input_draft" as const }] : [],
     { at_ms: 1, prompt: { pane: "helper", question: reason.includes("approval") ? "Proceed?" : null } },
     { at_ms: 2, roster: [roster[0], { ...roster[1], conversation: "changed" }] },
-  ] }, { role: () => drive ? "drive" : "watch", speech: reason !== "vanilla",
+  ] }, { role: () => drive ? "drive" : "watch",
     targets: pane => pane === "helper" && conversation === "bound" ? `${harness}:confirmed` : undefined,
     visible: () => screen, beforeSubmitReceipt, conversation: () => {
       if (reason === "baseline") fake.advance(2);
@@ -31,13 +32,10 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
       if (reason === "unreadable") return { source: "scrollback", turns: [], unavailable: "no_reader" };
       if (reason === "not_found" && !page.history_id) return { source: "scrollback", turns: [], unavailable: "not_found" };
       return reason === "not_found" || reason === "unwritten" ? { ...page, server_time: hostClock() } : page;
-    }, async speak(request) {
-      requests.push(await request.json() as { text: string; voice: string });
-      return speech();
     } });
   const config = { url: fake.url };
   let world = emptyWorld();
-  await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+  await discover(initial.signal, event => { world = reduce(world, withSpeech(event, reason !== "vanilla")).model; initial.abort(); }, () => {}, undefined, config);
   const frames: Record<string, unknown>[] = [], paths: string[] = [];
   type Gate = ReturnType<typeof Promise.withResolvers<Response>> & { signal?: AbortSignal };
   const pending = new Map<string, Gate>();
@@ -63,6 +61,17 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
     gate.signal = init?.signal ?? undefined;
     return gate.promise;
   }, { preconnect: fetch.preconnect });
+  const engine = stubEngine((request, signal) => {
+    paths.push(synthesis);
+    const gate = pending.get(synthesis);
+    if (gate) {
+      pending.delete(synthesis);
+      gate.signal = signal;
+      return gate.promise;
+    }
+    requests.push(request);
+    return speech();
+  }, () => reason !== "vanilla");
   const card = deskCard({ ...config, fetchImpl }, { via: "vps", host: async (path, init) => {
     if (path.endsWith("transcribe")) {
       if (reason === "approval") fake.advance(1);
@@ -72,7 +81,7 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
     }
     return fetchImpl(fake.url + path, init);
   } }, focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
-  e => { world = reduce(world, e).model; }, () => {});
+  e => { world = reduce(world, e).model; }, () => {}, engine);
   for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
   const agent = Object.values(world.agents).find(a => a.paneId === "helper")!;
   paths.length = 0;
@@ -103,12 +112,24 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
   const closed = () => frames.some(f => f.type === "voice.reply.text" && f.final && !f.more);
   // Codex's screen with these rows above an empty composer.
   const show = (...rows: string[]) => { screen = [...rows, "", "› Ask Codex to do anything", "", "  GPT-5.4 high · 98% left", ""].join("\n"); };
-  return { agent, start, talk, show, hold, paths, fake, page, requests, frames, card, status, answer, said, closed,
+  return { agent, start, talk, show, hold, paths, fake, page, requests, frames, engine, card, status, answer, said, closed,
     async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
 }
 
-const stt = "/api/voice/transcribe", health = "/api/health", prompt = "/api/pane/prompt", history = "/api/pane/conversation";
+const synthesis = "engine", stt = "/api/voice/transcribe", health = "/api/health", prompt = "/api/pane/prompt", history = "/api/pane/conversation";
 const permission = (role = "drive") => Response.json({ auth: { authenticated: true, role } });
+
+test("V wakes the engine as recording starts, only for a spoken reply", async () => {
+  await using f = await fixture();
+  const begin = (clip_id: number, extra = {}) =>
+    f.card.action({ type: "talk.begin", agent_key: f.agent.key, stamp: f.agent.previewStamp!, clip_id, ...extra });
+  begin(1);
+  begin(2, { stamp: "0".repeat(64), voice: "anna" });
+  expect(f.engine.wakes).toBe(0);
+  begin(3, { voice: "anna" });
+  expect(f.engine.wakes).toBe(1);
+  expect(f.requests).toBeEmpty();
+});
 
 test.each(["host", "transcript"])("voiced preflight overlaps STT even when %s finishes first", async first => {
   await using f = await fixture("", "bound");
@@ -322,26 +343,22 @@ test.each(["esc", "failed", "replaced", "muted"])("a standing take that is %s ne
 test("unbound Codex V reply speaks after tool calls without a top divider and skips extra settle on completed footer", async () => {
   const owner = new AbortController(), initial = new AbortController();
   let visible = "› Old prompt\n\n• Old reply.\n\n› Ask Codex to do anything\n\n  GPT-5.4 high · 98% left\n";
-  const requests: { text: string; voice: string }[] = [];
+  const requests: SpeechRequest[] = [];
+  const engine = stubEngine(request => { requests.push(request); return speech(); });
   const fake = await startFakeOvis({ runtime: "hc", steps: [
     { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "", agent: "codex" }] },
   ] }, {
-    speech: true,
     visible: () => visible,
     conversation: () => ({ source: "scrollback", turns: [], unavailable: "not_found" }),
-    async speak(request) {
-      requests.push(await request.json() as { text: string; voice: string });
-      return speech();
-    },
   });
   try {
     const config = { url: fake.url };
     let world = emptyWorld();
-    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    await discover(initial.signal, event => { world = reduce(world, withSpeech(event)).model; initial.abort(); }, () => {}, undefined, config);
     const frames: Record<string, unknown>[] = [];
     const card = deskCard(config, { via: "vps", host: (path, init) => fetch(fake.url + path, init) },
       focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
-      e => { world = reduce(world, e).model; }, () => {});
+      e => { world = reduce(world, e).model; }, () => {}, engine);
     for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
     const agent = Object.values(world.agents)[0]!;
     card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id: 1, voice: "anna" });
@@ -373,26 +390,22 @@ test("unbound Codex V reply speaks after tool calls without a top divider and sk
 test("unbound Codex V reply speaks prose starting with a tool verb while still rejecting tool blocks", async () => {
   const owner = new AbortController(), initial = new AbortController();
   let visible = "› Old prompt\n\n• Old reply.\n\n› Ask Codex to do anything\n\n  GPT-5.4 high · 98% left\n";
-  const requests: { text: string; voice: string }[] = [];
+  const requests: SpeechRequest[] = [];
+  const engine = stubEngine(request => { requests.push(request); return speech(); });
   const fake = await startFakeOvis({ runtime: "hc", steps: [
     { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "", agent: "codex" }] },
   ] }, {
-    speech: true,
     visible: () => visible,
     conversation: () => ({ source: "scrollback", turns: [], unavailable: "not_found" }),
-    async speak(request) {
-      requests.push(await request.json() as { text: string; voice: string });
-      return speech();
-    },
   });
   try {
     const config = { url: fake.url };
     let world = emptyWorld();
-    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    await discover(initial.signal, event => { world = reduce(world, withSpeech(event)).model; initial.abort(); }, () => {}, undefined, config);
     const frames: Record<string, unknown>[] = [];
     const card = deskCard(config, { via: "vps", host: (path, init) => fetch(fake.url + path, init) },
       focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
-      e => { world = reduce(world, e).model; }, () => {});
+      e => { world = reduce(world, e).model; }, () => {}, engine);
     for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
     const agent = Object.values(world.agents)[0]!;
     card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id: 1, voice: "anna" });
@@ -431,26 +444,22 @@ test("unbound Codex V reply speaks prose starting with a tool verb while still r
 test("unbound Codex V reply speaks when prompt scrolled off screen with background notice and Ultra composer", async () => {
   const owner = new AbortController(), initial = new AbortController();
   let visible = "› Old prompt\n\n• Old reply.\n\n» Ask Codex to do anything\n\n  GPT-5.4 ultra · 98% left\n";
-  const requests: { text: string; voice: string }[] = [];
+  const requests: SpeechRequest[] = [];
+  const engine = stubEngine(request => { requests.push(request); return speech(); });
   const fake = await startFakeOvis({ runtime: "hc", steps: [
     { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "", agent: "codex" }] },
   ] }, {
-    speech: true,
     visible: () => visible,
     conversation: () => ({ source: "scrollback", turns: [], unavailable: "not_found" }),
-    async speak(request) {
-      requests.push(await request.json() as { text: string; voice: string });
-      return speech();
-    },
   });
   try {
     const config = { url: fake.url };
     let world = emptyWorld();
-    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    await discover(initial.signal, event => { world = reduce(world, withSpeech(event)).model; initial.abort(); }, () => {}, undefined, config);
     const frames: Record<string, unknown>[] = [];
     const card = deskCard(config, { via: "vps", host: (path, init) => fetch(fake.url + path, init) },
       focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
-      e => { world = reduce(world, e).model; }, () => {});
+      e => { world = reduce(world, e).model; }, () => {}, engine);
     for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
     const agent = Object.values(world.agents)[0]!;
     card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id: 1, voice: "anna" });
@@ -507,26 +516,22 @@ test.each(["speech.stop", "voice.cancel"] as const)("%s only cancels its own pla
 test("unbound Codex at revision 0 speaks its first V reply", async () => {
   const owner = new AbortController(), initial = new AbortController();
   let visible = "› Ask Codex to do anything\n\n  GPT-5.4 high · 100% left\n";
-  const requests: { text: string; voice: string }[] = [];
+  const requests: SpeechRequest[] = [];
+  const engine = stubEngine(request => { requests.push(request); return speech(); });
   const fake = await startFakeOvis({ runtime: "hc", steps: [
     { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "", agent: "codex", revision: 0 }] },
   ] }, {
-    speech: true,
     visible: () => visible,
     conversation: () => ({ source: "scrollback", turns: [], unavailable: "not_found" }),
-    async speak(request) {
-      requests.push(await request.json() as { text: string; voice: string });
-      return speech();
-    },
   });
   try {
     const config = { url: fake.url };
     let world = emptyWorld();
-    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    await discover(initial.signal, event => { world = reduce(world, withSpeech(event)).model; initial.abort(); }, () => {}, undefined, config);
     const frames: Record<string, unknown>[] = [];
     const card = deskCard(config, { via: "vps", host: (path, init) => fetch(fake.url + path, init) },
       focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
-      e => { world = reduce(world, e).model; }, () => {});
+      e => { world = reduce(world, e).model; }, () => {}, engine);
     for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
     const agent = Object.values(world.agents)[0]!;
     card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id: 1, voice: "anna" });
@@ -546,28 +551,24 @@ test("unbound Codex at revision 0 speaks its first V reply", async () => {
 test("unbound Codex visible fallback refreshes before after an STT repaint", async () => {
   const owner = new AbortController(), initial = new AbortController();
   let visible = "› Ask Codex to do anything\n\n  GPT-5.4 high · 100% left\n";
-  const requests: { text: string; voice: string }[] = [];
+  const requests: SpeechRequest[] = [];
+  const engine = stubEngine(request => { requests.push(request); return speech(); });
   const fake = await startFakeOvis({ runtime: "hc", steps: [
     { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "", agent: "codex", revision: 0 }] },
   ] }, {
-    speech: true,
     visible: () => visible,
     conversation: () => ({ source: "scrollback", turns: [], unavailable: "not_found" }),
-    async speak(request) {
-      requests.push(await request.json() as { text: string; voice: string });
-      return speech();
-    },
   });
   try {
     const config = { url: fake.url };
     let world = emptyWorld();
-    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    await discover(initial.signal, event => { world = reduce(world, withSpeech(event)).model; initial.abort(); }, () => {}, undefined, config);
     const frames: Record<string, unknown>[] = [];
     const card = deskCard(config, { via: "vps", host: (path, init) => {
       if (path.endsWith("transcribe")) fake.repaint("p1");
       return fetch(fake.url + path, init);
     } }, focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
-      e => { world = reduce(world, e).model; }, () => {});
+      e => { world = reduce(world, e).model; }, () => {}, engine);
     for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
     const agent = Object.values(world.agents)[0]!;
     card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id: 1, voice: "anna" });
@@ -587,11 +588,11 @@ test("unbound Codex visible fallback refreshes before after an STT repaint", asy
 test("status drift during baseline read still delivers unvoiced via the shared after check", async () => {
   const owner = new AbortController(), initial = new AbortController();
   const page = { source: "agy-transcript", history_id: "orbit", turns: [turn("user", "Sky?", "1"), turn("assistant", "Old.", "2")] };
+  const engine = stubEngine();
   const fake = await startFakeOvis({ runtime: "hc", steps: [
     { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "", agent: "agy" }] },
     { at_ms: 1, roster: [{ pane: "p1", status: "working", conversation: "", agent: "agy" }] },
   ] }, {
-    speech: true,
     conversation: () => {
       fake.advance(1);
       return page;
@@ -600,7 +601,7 @@ test("status drift during baseline read still delivers unvoiced via the shared a
   try {
     const config = { url: fake.url };
     let world = emptyWorld();
-    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    await discover(initial.signal, event => { world = reduce(world, withSpeech(event)).model; initial.abort(); }, () => {}, undefined, config);
     const frames: Record<string, unknown>[] = [], paths: string[] = [];
     const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       paths.push(new URL(String(input)).pathname);
@@ -608,7 +609,7 @@ test("status drift during baseline read still delivers unvoiced via the shared a
     }, { preconnect: fetch.preconnect });
     const card = deskCard({ ...config, fetchImpl }, { via: "vps", host: (path, init) => fetchImpl(fake.url + path, init) },
       focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
-      e => { world = reduce(world, e).model; }, () => {});
+      e => { world = reduce(world, e).model; }, () => {}, engine);
     for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
     const agent = Object.values(world.agents)[0]!;
     paths.length = 0;
@@ -628,28 +629,24 @@ test("unbound agent acquiring its first session after V submit still speaks its 
   const owner = new AbortController(), initial = new AbortController();
   const turns: unknown[] = [];
   let historyId = "";
-  const requests: { text: string; voice: string }[] = [];
+  const requests: SpeechRequest[] = [];
+  const engine = stubEngine(request => { requests.push(request); return speech(); });
   const fake = await startFakeOvis({ runtime: "hc", steps: [
     { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "", confirmed: false, agent: "agy" }] },
     { at_ms: 1, roster: [{ pane: "p1", status: "done", conversation: "first-session", confirmed: false, agent: "agy", finish_id: 1 }] },
   ] }, {
-    speech: true,
     conversation: () => historyId
       ? { source: "agy-transcript", history_id: historyId, server_time: hostClock(), turns }
       : { source: "scrollback", turns: [], unavailable: "not_found" },
-    async speak(request) {
-      requests.push(await request.json() as { text: string; voice: string });
-      return speech();
-    },
   });
   try {
     const config = { url: fake.url };
     let world = emptyWorld();
-    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    await discover(initial.signal, event => { world = reduce(world, withSpeech(event)).model; initial.abort(); }, () => {}, undefined, config);
     const frames: Record<string, unknown>[] = [];
     const card = deskCard(config, { via: "vps", host: (path, init) => fetch(fake.url + path, init) },
       focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
-      e => { world = reduce(world, e).model; }, () => {});
+      e => { world = reduce(world, e).model; }, () => {}, engine);
     for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
     const agent = Object.values(world.agents)[0]!;
     card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id: 1, voice: "anna" });
@@ -663,7 +660,7 @@ test("unbound agent acquiring its first session after V submit still speaks its 
     await discover(refresh.signal, event => {
       if (event.kind === "roster") event.machine.voiceConfigured = card.enabled;
       if (event.kind === "snapshot") for (const machine of event.machines) machine.voiceConfigured = card.enabled;
-      world = reduce(world, event).model;
+      world = reduce(world, withSpeech(event)).model;
       refresh.abort();
     }, () => {}, undefined, config);
     card.sync();
@@ -678,7 +675,8 @@ test("unbound agent acquiring its first session before the send receipt arrives 
   const owner = new AbortController(), initial = new AbortController();
   const turns: unknown[] = [];
   let historyId = "";
-  const requests: { text: string; voice: string }[] = [];
+  const requests: SpeechRequest[] = [];
+  const engine = stubEngine(request => { requests.push(request); return speech(); });
   let releaseReceipt!: () => void;
   let reachedSend!: () => void;
   const atSend = new Promise<void>(resolve => { reachedSend = resolve; });
@@ -687,7 +685,6 @@ test("unbound agent acquiring its first session before the send receipt arrives 
     { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "", confirmed: false, agent: "agy" }] },
     { at_ms: 1, roster: [{ pane: "p1", status: "done", conversation: "first-session", confirmed: false, agent: "agy", finish_id: 1 }] },
   ] }, {
-    speech: true,
     beforeSubmitReceipt: async () => {
       reachedSend();
       await holdReceipt;
@@ -695,19 +692,15 @@ test("unbound agent acquiring its first session before the send receipt arrives 
     conversation: () => historyId
       ? { source: "agy-transcript", history_id: historyId, server_time: hostClock(), turns }
       : { source: "scrollback", turns: [], unavailable: "not_found" },
-    async speak(request) {
-      requests.push(await request.json() as { text: string; voice: string });
-      return speech();
-    },
   });
   try {
     const config = { url: fake.url };
     let world = emptyWorld();
-    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    await discover(initial.signal, event => { world = reduce(world, withSpeech(event)).model; initial.abort(); }, () => {}, undefined, config);
     const frames: Record<string, unknown>[] = [];
     const card = deskCard(config, { via: "vps", host: (path, init) => fetch(fake.url + path, init) },
       focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
-      e => { world = reduce(world, e).model; }, () => {});
+      e => { world = reduce(world, e).model; }, () => {}, engine);
     for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
     const agent = Object.values(world.agents)[0]!;
     card.action({ type: "talk.begin", agent_key: agent.key, stamp: agent.previewStamp!, clip_id: 1, voice: "anna" });
@@ -721,7 +714,7 @@ test("unbound agent acquiring its first session before the send receipt arrives 
     await discover(refresh.signal, event => {
       if (event.kind === "roster") event.machine.voiceConfigured = card.enabled;
       if (event.kind === "snapshot") for (const machine of event.machines) machine.voiceConfigured = card.enabled;
-      world = reduce(world, event).model;
+      world = reduce(world, withSpeech(event)).model;
       refresh.abort();
     }, () => {}, undefined, config);
     card.sync();
@@ -744,7 +737,8 @@ test("unbound agent with readable transcript and an away prior session still spe
     turn("user", "Earlier prompt", hostClock(-5000)),
     turn("assistant", "Earlier answer.", hostClock(-4000)),
   ];
-  const requests: { text: string; voice: string }[] = [];
+  const requests: SpeechRequest[] = [];
+  const engine = stubEngine(request => { requests.push(request); return speech(); });
   let releaseReceipt!: () => void;
   let reachedSend!: () => void;
   const atSend = new Promise<void>(resolve => { reachedSend = resolve; });
@@ -754,31 +748,27 @@ test("unbound agent with readable transcript and an away prior session still spe
     { at_ms: 1, roster: [{ pane: "p1", status: "idle", conversation: "", confirmed: false, agent: "agy" }] },
     { at_ms: 2, roster: [{ pane: "p1", status: "done", conversation: "current-session", confirmed: false, agent: "agy", finish_id: 1 }] },
   ] }, {
-    speech: true,
     beforeSubmitReceipt: async () => {
       reachedSend();
       await holdReceipt;
     },
     conversation: () => ({ source: "agy-transcript", history_id: "current-session", server_time: hostClock(), turns }),
-    async speak(request) {
-      requests.push(await request.json() as { text: string; voice: string });
-      return speech();
-    },
   });
   try {
     const config = { url: fake.url };
     let world = emptyWorld();
-    await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
+    await discover(initial.signal, event => { world = reduce(world, withSpeech(event)).model; initial.abort(); }, () => {}, undefined, config);
     const frames: Record<string, unknown>[] = [];
     const card = deskCard(config, { via: "vps", host: (path, init) => fetch(fake.url + path, init) },
       focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
-      e => { world = reduce(world, e).model; }, () => {});
+      e => { world = reduce(world, e).model; }, () => {}, engine);
     for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
     const syncRoster = async (at: number) => {
       fake.advance(at);
       const refresh = new AbortController();
       await discover(refresh.signal, event => {
         if (event.kind === "snapshot") {
+          withSpeech(event);
           const machine = event.machines[0]!;
           machine.voiceConfigured = card.enabled;
           world = reduce(world, { kind: "roster", at: event.at, machine }).model;
@@ -837,7 +827,7 @@ test("speech.replay rejects stale stamps, focused desks, and empty replies, and 
   await Bun.sleep(30);
   expect(f.frames).toBeEmpty();
   f.card.focus(null);
-  const speakGate = f.hold("/api/speech");
+  const speakGate = f.hold(synthesis);
   f.card.action({ type: "speech.replay", agent_key: f.agent.key, stamp: f.agent.previewStamp!, confirm_id: "replay-cancel", voice: "anna" });
   for (let i = 0; i < 100 && !speakGate.signal; i++) await Bun.sleep(5);
   expect(speakGate.signal?.aborted).toBeFalse();
@@ -883,7 +873,7 @@ test("world updates while the early answer is synthesized neither cut nor repeat
   await using f = await fixture("", "", undefined, "claude");
   await f.status("working");
   expect(await f.talk("anna")).toMatchObject({ error: "" });
-  const gate = f.hold("/api/speech");
+  const gate = f.hold(synthesis);
   const reply = f.answer(text("Halfway there."), tool);
   await until(() => !!gate.signal);
   for (let i = 0; i < 3; i++) await f.status("working");
@@ -1043,7 +1033,7 @@ test("a failed early synthesis still lets the whole final message play", async (
   await using f = await fixture("", "", undefined, "claude");
   await f.status("working");
   expect(await f.talk("anna")).toMatchObject({ error: "" });
-  const gate = f.hold("/api/speech");
+  const gate = f.hold(synthesis);
   const reply = f.answer(text("Orion rises."), tool);
   await until(() => !!gate.signal);
   gate.resolve(new Response(null, { status: 503 }));
@@ -1060,7 +1050,7 @@ test.each(["esc", "replaced"])("%s stops an early answer and its transcript read
   await using f = await fixture("", "", undefined, "claude");
   await f.status("working");
   expect(await f.talk("anna")).toMatchObject({ error: "" });
-  const gate = f.hold("/api/speech");
+  const gate = f.hold(synthesis);
   f.answer(text("Halfway there."), tool);
   await until(() => !!gate.signal);
   if (why === "esc") f.card.action({ type: "voice.cancel" });
@@ -1142,7 +1132,7 @@ test("R plays once to the end while the agent writes more and finishes", async (
   await using f = await fixture("", "", undefined, "claude");
   await f.status("working");
   const reply = f.answer(text("Halfway there."), tool);
-  const gate = f.hold("/api/speech");
+  const gate = f.hold(synthesis);
   replay(f);
   await until(() => !!gate.signal);
   reply.parts.push(text("Now the tests."), tool);
@@ -1154,5 +1144,5 @@ test("R plays once to the end while the agent writes more and finishes", async (
   await until(f.closed);
   await f.status("idle");
   expect(f.said()).toEqual(["Halfway there."]);
-  expect(f.paths.filter(p => p === "/api/speech")).toHaveLength(1);
+  expect(f.paths.filter(p => p === synthesis)).toHaveLength(1);
 });

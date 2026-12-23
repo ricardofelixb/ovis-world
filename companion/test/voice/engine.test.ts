@@ -132,6 +132,9 @@ test("an engine that exits or hangs while it loads fails the request, and the ne
   await expect(f.say("One.")).rejects.toThrow("voice engine");
   expect(await running(f.starts[0]!.pid)).toBeFalse();
   await Bun.write(f.binary, "#!/bin/sh\nexit 1\n");
+  // A failed wake stays quiet.
+  f.engine.wake();
+  await Bun.sleep(50);
   await expect(f.say("Two.")).rejects.toThrow("voice engine");
   expect(readdirSync(f.dir).filter(name => name.startsWith("engine-"))).toBeEmpty();
 });

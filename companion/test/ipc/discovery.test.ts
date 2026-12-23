@@ -4,8 +4,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { emptyWorld, reduce, type AgentRecord } from "../../src/model";
 import { discover } from "../../src/ovis/discovery";
-import { probeSpeech } from "../../src/ovis/extensions/speech";
-import { createHttpTransport } from "../../src/ovis/sdk";
 import { startFakeOvis } from "../fake-ovis";
 import { snapshot } from "../fake-ovis/scenario";
 
@@ -413,42 +411,6 @@ test("an already presented finish never flashes as new on startup", async () => 
     expect(host.log.seen).toEqual([]);
   } finally {
     await host.close();
-  }
-});
-
-test("discovery probes speech support once per connection without calling POST /api/speech", async () => {
-  for (const speech of [true, false]) {
-    const host = await startFakeOvis("night-shift", { speech });
-    const owner = new AbortController();
-    try {
-      let world = emptyWorld();
-      await discover(AbortSignal.any([owner.signal, AbortSignal.timeout(2000)]), event => {
-        world = reduce(world, event).model;
-        if (world.agents["conv:local:solar"]) owner.abort();
-      }, () => {}, undefined, { url: host.url });
-      expect(world.agents["conv:local:solar"]?.capabilities.speak).toBe(speech);
-      expect(host.log.requests.filter(r => r === "GET /api/speech")).toHaveLength(1);
-      expect(host.log.requests.some(r => r.startsWith("POST /api/speech"))).toBeFalse();
-    } finally {
-      await host.close();
-    }
-  }
-});
-
-test("probeSpeech accepts 200, 204 and 405 allowing POST and rejects 404, 501, non-POST 405 and errors", async () => {
-  const cases: [() => Promise<Response>, boolean][] = [
-    [async () => new Response(null, { status: 200 }), true],
-    [async () => new Response(null, { status: 204 }), true],
-    [async () => new Response(null, { status: 405, headers: { allow: "OPTIONS, POST" } }), true],
-    [async () => new Response(null, { status: 405, headers: { allow: "GET, HEAD" } }), false],
-    [async () => new Response(null, { status: 404 }), false],
-    [async () => new Response(null, { status: 501 }), false],
-    [async () => { throw new Error("offline"); }, false],
-  ];
-  for (const [respond, expected] of cases) {
-    const fetchImpl = Object.assign(() => respond(), { preconnect: fetch.preconnect });
-    const transport = createHttpTransport({ url: "http://127.0.0.1:1", fetchImpl });
-    expect(await probeSpeech(transport, AbortSignal.timeout(1000))).toBe(expected);
   }
 });
 

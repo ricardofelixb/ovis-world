@@ -1,28 +1,31 @@
 import { expect, test } from "bun:test";
 import { emptyWorld, reduce } from "../../src/model";
 import { discover } from "../../src/ovis/discovery";
-import { SPEECH_VOICES, speechChunks, speechText } from "../../src/ovis/extensions/speech";
-import { speechChannel } from "../../src/voice/reply";
+import { speechChannel, voicePreview } from "../../src/voice/reply";
+import { SPEECH_VOICES, speechChunks, speechText } from "../../src/voice/speech";
 import { startFakeOvis } from "../fake-ovis";
 import { speech } from "../fake-ovis/voice";
+import { stubEngine, withSpeech, type SpeechRequest } from "./fake-engine";
 
 const turn = (role: string, text: string, ts: string) => ({ role, ts, parts: [{ kind: "text", text }] });
 async function fixture(conversation = "", unavailable = false) {
   const owner = new AbortController();
   const page = { source: "codex-transcript", history_id: "orbit", turns: [turn("user", "Sky?", "1"), turn("assistant", "Old.", "2")] as unknown[] };
-  const frames: Record<string, unknown>[] = [], packets: Buffer[] = [], requests: { text: string; voice: string }[] = [];
+  const frames: Record<string, unknown>[] = [], packets: Buffer[] = [], requests: SpeechRequest[] = [];
+  const engine = stubEngine(request => {
+    requests.push(request);
+    return unavailable ? new Response(null, { status: 500 }) : speech();
+  });
   const fake = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster: [{ pane: "p1", conversation, status: "idle" }] }] }, {
-    speech: true, conversation: () => page,
-    async speak(request) {
-      requests.push(await request.json() as { text: string; voice: string });
-      return unavailable ? new Response(null, { status: 503 }) : speech();
-    },
+    conversation: () => page,
   });
   const config = { url: fake.url };
   const initial = new AbortController();
   let world = emptyWorld();
-  await discover(initial.signal, event => { world = reduce(world, event).model; initial.abort(); }, () => {}, undefined, config);
-  const channel = speechChannel(config, () => world, owner.signal, f => frames.push(f), p => packets.push(p));
+  await discover(initial.signal, event => { world = reduce(world, withSpeech(event)).model; initial.abort(); }, () => {}, undefined, config);
+  const send = (frame: Record<string, unknown>) => void frames.push(frame), binary = (packet: Buffer) => void packets.push(packet);
+  const sample = voicePreview(engine, owner.signal, send, binary);
+  const channel = speechChannel(config, () => world, owner.signal, send, binary, engine, sample);
   async function status(agent_status: "working" | "done" | "idle" | "blocked") {
     const frame = { type: "pane-status", pane_id: "p1", agent_status } as const;
     fake.emit(frame);
@@ -37,7 +40,7 @@ async function fixture(conversation = "", unavailable = false) {
     expect(arm?.finish({ agent, startedAt: performance.now() })).toBeTrue();
     await status("working");
   }
-  return { page, frames, packets, requests, channel, talk, status, agent: () => Object.values(world.agents)[0]!,
+  return { page, frames, packets, requests, channel, sample, talk, status, agent: () => Object.values(world.agents)[0]!,
     drop: () => { world = emptyWorld(); channel.sync(); },
     async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
 }
@@ -63,7 +66,7 @@ test.each(["old", "commentary", "failed", "tool", "changed", "interrupt", "diffe
   await using f = await fixture();
   await f.talk();
   if (why === "changed") f.page.history_id = "other";
-  if (why === "interrupt") f.channel.stop("reply");
+  if (why === "interrupt") f.channel.stop();
   if (why !== "old") f.page.turns.push(turn("user", why === "different prompt" ? "Other?" : "New?", "3"),
     { role: "assistant", parts: [{ kind: why === "tool" ? "tool" : "text", text: "Do not read.", failed: why === "failed",
       phase: why === "commentary" ? why : "final_answer" }] });
@@ -78,7 +81,7 @@ test.each([
   "Blue.\n\nBearer example", "✅", "Y", "Done", "Working: approval required…",
   "Password: synthetic\n\n```ts\n\tlet a = '<>'\n```\n[link](https://example.org/a)\n  • on/off",
   "a".repeat(999) + "🔊" + "b".repeat(9000),
-])("sends Ovis fork speechText and speechChunks without a desk snippet %#", async text => {
+])("sends speechText and speechChunks without a desk snippet %#", async text => {
   await using f = await fixture("orbit");
   await f.talk();
   f.page.turns = [turn("user", "New?", "3"), { role: "assistant", ts: "4", parts: [
@@ -102,19 +105,45 @@ test.each([["Blue.\n", ["Blue."]], ["Blue. \n\n", ["Blue."]], [" \n\t", []]])("n
   expect(f.frames.filter(c => c.final).map(c => c.more)).toEqual(sent.map(() => false));
 });
 
-test("each preview is fixed, bounded to a named voice and independent of terminal focus", async () => {
+const preview = (voice: (typeof SPEECH_VOICES)[number], confirm_id: string = voice) => ({ type: "speech.preview", confirm_id, voice }) as const;
+
+test("each preview is fixed, bounded to a named voice and needs no live machine", async () => {
   await using f = await fixture();
+  f.drop();
   for (const voice of SPEECH_VOICES) {
-    f.channel.preview({ type: "speech.preview", confirm_id: voice, voice });
+    f.sample.action(preview(voice));
+    // World updates without a live machine must not cut the sample.
+    f.channel.sync();
     for (let i = 0; i < 100 && f.frames.at(-1)?.confirm_id !== voice; i++) await Bun.sleep(3);
     expect(f.frames.at(-1)).toMatchObject({ type: "speech.preview.audio", confirm_id: voice, final: true, error: "" });
   }
   expect(f.packets.length).toBe(21);
   expect(f.requests).toEqual(SPEECH_VOICES.map(voice => ({ text: "Here is how I sound.", voice })));
   await using off = await fixture("", true);
-  off.channel.preview({ type: "speech.preview", confirm_id: "failed", voice: "alba" });
+  off.sample.action(preview("alba", "failed"));
   await Bun.sleep(35);
   expect(off.frames.at(-1)).toMatchObject({ final: true, error: "Voice unavailable" });
+});
+
+test("a preview without an engine does nothing, and a stopped or replaced one sends no more", async () => {
+  const frames: Record<string, unknown>[] = [], cancelled: string[] = [];
+  let installed = false;
+  const sample = voicePreview(stubEngine(({ voice }, signal) => new Response(new ReadableStream({ async start(controller) {
+    controller.enqueue(await speech().bytes());
+    signal.addEventListener("abort", () => { cancelled.push(voice); controller.error(signal.reason); });
+  } })), () => installed), new AbortController().signal, frame => frames.push(frame), () => {});
+  sample.action(preview("alba"));
+  await Bun.sleep(20);
+  expect(frames).toBeEmpty();
+  installed = true;
+  sample.action(preview("alba"));
+  await Bun.sleep(20);
+  sample.action(preview("eve"));
+  await Bun.sleep(20);
+  sample.action({ type: "speech.stop" });
+  await Bun.sleep(20);
+  expect(cancelled).toEqual(["alba", "eve"]);
+  expect(frames.map(f => [f.confirm_id, f.final])).toEqual([["alba", false], ["eve", false]]);
 });
 
 test("replay speaks the latest verified reply and reports when none is available", async () => {
