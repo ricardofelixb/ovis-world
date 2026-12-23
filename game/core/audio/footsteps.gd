@@ -97,11 +97,11 @@ func play(surface: String, intensity := WALK_INTENSITY, landing := -1) -> AudioS
 	var base_pitch: float
 	if clamped <= WALK_INTENSITY:
 		var t := clamped / WALK_INTENSITY
-		base_db = lerpf(-22.0, -15.5, t)
+		base_db = lerpf(-25.0, -19.0, t)
 		base_pitch = lerpf(0.96, 1.0, t)
 	else:
 		var t := (clamped - WALK_INTENSITY) / (1.0 - WALK_INTENSITY)
-		base_db = lerpf(-15.5, -11.7, t)
+		base_db = lerpf(-19.0, -11.7, t)
 		base_pitch = lerpf(1.0, 1.02, t)
 
 	var volume_db := base_db + _rng.randf_range(-0.65, 0.65)

@@ -163,7 +163,7 @@ func test_intensity_scales_gait_volume_and_pitch_dynamically() -> void:
 	sprint_pitch /= float(SAMPLES)
 	check(soft_db < walk_db - 1.5, "soft steps quieter than steady walk")
 	var sprint_boost := sprint_db - walk_db
-	check(sprint_boost >= 3.0 and sprint_boost <= 4.5, "sprint louder by 3..4.5 dB over walk")
+	check(sprint_boost >= 6.0 and sprint_boost <= 8.5, "sprint louder by 6..8.5 dB over a quiet walk")
 	check(soft_pitch < walk_pitch and walk_pitch < sprint_pitch, "pitch brightens with speed")
 	check(walk_pitches.size() > 1 and walk_dbs.size() > 1, "organic per-step jitter")
 	# Boundary intensities clamp safely and unknown surfaces fall back gracefully.
