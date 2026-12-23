@@ -71,11 +71,11 @@ While roaming, Tab and Ctrl+Tab go through the live leads in your room first, th
 
 Open **Settings → Controls** to see shortcuts for Roaming, Office and Desk. Select a button under Roaming to change a shortcut.
 
-Only **Talk (V)** and **Replay (R)** while roaming play spoken replies. When the host supports speech and both **Master** and **Voice** are above zero, the agent or helper reads its verified reply aloud. If it is still working after a V message, you hear its first answer as soon as World finds it, then the final message when the work ends. V reads no other progress. **R** reads the last thing the agent wrote, even while it is still working, without asking it anything. Press **R** or **Esc** to stop playback. To keep using the microphone without hearing replies, set **Voice** to zero. Seated typing and dictation always get silent replies.
+Only **Talk (V)** and **Replay (R)** while roaming play spoken replies. When the voice engine is installed on this PC and both **Master** and **Voice** are above zero, the agent or helper reads its verified reply aloud. If it is still working after a V message, you hear its first answer as soon as World finds it, then the final message when the work ends. V reads no other progress. **R** reads the last thing the agent wrote, even while it is still working, without asking it anything. Press **R** or **Esc** to stop playback. To keep using the microphone without hearing replies, set **Voice** to zero. Seated typing and dictation always get silent replies.
 
-**Privacy:** World sends the text it reads aloud for V and R to the connected Ovis host’s speech service without the desk preview’s privacy filters. It can read private text aloud.
+**Privacy:** World makes its voices on your PC with [Pocket TTS](https://github.com/kyutai-labs/pocket-tts). The text it reads aloud for V and R never leaves it, but the desk preview’s privacy filters don’t apply. It can read private text aloud.
 
-Open **Settings → Voices** to adjust Voice volume and see your favorites. Expand **Other voices** to find the rest. Use **Play** to preview a voice and heart the ones you want agents to use. Each agent gets a voice from your favorites and keeps it when its identity is known. Hosts without speech don’t show these controls.
+Open **Settings → Voices** to adjust Voice volume and see your favorites. Expand **Other voices** to find the rest. Use **Play** to preview a voice and heart the ones you want agents to use. Each agent gets a voice from your favorites and keeps it when its identity is known. Without the voice engine these controls stay hidden. World never downloads it by itself.
 
 Your keys reach whatever runs in the agent's terminal, so check it before you press Enter. Read the [desk limits](docs/live-desk.md#native-input) and how to set up [offline dictation](companion/local-stt/README.md).
 
