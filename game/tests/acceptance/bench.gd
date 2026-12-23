@@ -23,6 +23,8 @@ const TOUR_EYE := 1.65
 # Look this far down the route, so corners turn the view instead of snapping it.
 const TOUR_AHEAD := 2.0
 
+const HOUR := 23.0
+
 var _desktop: Desktop
 var _turned := 0.0
 var _blur := 0
@@ -42,6 +44,11 @@ func _initialize() -> void:
 	# Start on the preset, as a saved setting does. Switching later drops the
 	# pipelines the lift warmed up, and adds hitches a player never sees.
 	session.graphics.select(args[0])
+	# Load at the hour the paths measure. Jumping from day to night later compiles
+	# night shaders on the first walk to a desk, a hitch a player rarely sees.
+	node_added.connect(func(node: Node) -> void:
+		if node is Shots.Atmosphere:
+			(node as Shots.Atmosphere).clock.set_override(HOUR))
 	var app := preload("res://main.tscn").instantiate()
 	view.add_child(app)
 	var loader := app.get_node("WorldLoader") as Loader
@@ -71,7 +78,7 @@ func _initialize() -> void:
 		var camera := _desktop.walk.eye if panning else source.find_child(PATHS[path], true, false) as Camera3D
 		var start := camera.global_transform
 		camera.make_current()
-		sky.capture(12.0 if path == "dusk-transition" else 23.0, &"rain" if path == "reading-rain" else &"clear", false)
+		sky.capture(12.0 if path == "dusk-transition" else HOUR, &"rain" if path == "reading-rain" else &"clear", false)
 		if panning or path in ["orbit", "desk-focus"]:
 			if panning:
 				_start_pan(path, desk.global_position + Vector3(0, 0, 3))
