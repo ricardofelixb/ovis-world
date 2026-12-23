@@ -115,7 +115,7 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
           case "desk.preview.read": preview?.(msg); break;
           case "agent.dismiss": dismiss?.(msg); break;
           case "usage.read": usage?.(msg); break;
-          case "prs.watch": pulls?.(msg); break;
+          case "prs.watch": case "prs.open": case "prs.close": pulls?.(msg); break;
           case "talk.begin":
             if (!focused && clipId(msg.clip_id) && typeof msg.agent_key === "string" && typeof msg.stamp === "string" &&
               /^[a-f0-9]{64}$/.test(msg.stamp) && (msg.voice === undefined || SPEECH_VOICES.includes(msg.voice))) action?.(msg);
