@@ -177,6 +177,9 @@ static func make_theme(font_size := 16) -> Theme:
 	theme.set_stylebox("grabber_area", "HSlider", _padded_box(RIM, Color.TRANSPARENT, 4, 4))
 	theme.set_stylebox("grabber_area_highlight", "HSlider", _padded_box(BRASS, Color.TRANSPARENT, 4, 4))
 
+	theme.set_stylebox("background", "ProgressBar", _padded_box(SURFACE_DEEP, BORDER_MUTED, 4, 4))
+	theme.set_stylebox("fill", "ProgressBar", _padded_box(BRASS, Color.TRANSPARENT, 4, 4))
+
 	var grabber := box(BORDER_MUTED, Color.TRANSPARENT, 4)
 	var grabber_hi := box(RIM, Color.TRANSPARENT, 4)
 	var grabber_pressed := box(BRASS, Color.TRANSPARENT, 4)

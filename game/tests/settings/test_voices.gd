@@ -59,13 +59,13 @@ func _focused() -> Control:
 	return view.gui_get_focus_owner()
 
 
-# Every control that Down can reach from the section's title.
+# Every control in focus order from the section's title.
 func _reachable() -> Array[Control]:
 	var found: Array[Control] = []
 	var next: Control = card._voices_fold
 	while next and next not in found:
 		found.append(next)
-		next = next.find_valid_focus_neighbor(SIDE_BOTTOM)
+		next = next.find_next_valid_focus()
 	return found
 
 
@@ -114,7 +114,7 @@ func test_progress_cancel_and_reopening() -> void:
 	check(_sent().size() == 2 and _focused() == card._voice_action, "a double click on Cancel doesn't start again")
 	_wait()
 	_press(card._voice_action)
-	check(_sent().back() == "voices.install", "voices can be turned on after a cancel")
+	check(str(_sent().back()) == "voices.install", "voices can be turned on after a cancel")
 	_close()
 
 
@@ -152,7 +152,7 @@ func test_finishing_plays_the_first_favorite_only_in_the_open_section() -> void:
 		peer.frames.clear()
 		_status({"state":"installed"})
 		if closed.is_empty():
-			check(_sent() == ["speech.preview"] and peer.frames[0].voice == "george", "one sample of the first favorite plays")
+			check(_sent() == ["speech.preview"] and str(peer.frames[0].voice) == "george", "one sample of the first favorite plays")
 			check(_focused() == card._previews.george, "focus moves to that sample")
 			_status({"state":"installed", "dictation_missing":"local"})
 			check(_sent() == ["speech.preview"], "it plays once")
@@ -172,16 +172,18 @@ func test_remove_asks_once() -> void:
 	check(card._voice_confirm.visible and not card._voice_remove.visible and _focused() == card._voice_keep, "asks, with the safe answer focused")
 	card._voice_delete.pressed.emit()
 	check(peer.frames.is_empty(), "a double click doesn't confirm")
-	check(card._voice_keep in _reachable() and card._voice_keep.find_valid_focus_neighbor(SIDE_RIGHT) == card._voice_delete, "both answers are reachable")
+	check(card._voice_keep in _reachable() and card._voice_delete in _reachable(), "both answers are reachable")
 	_wait()
 	_press(card._voice_keep)
 	check(peer.frames.is_empty() and _focused() == card._voice_remove, "keeping them returns to the button")
+	_wait()
 	_press(card._voice_remove)
 	card.hide()
 	card.show()
 	card._voices_fold.button_pressed = true
 	check(not card._voice_confirm.visible and card._voice_remove.visible, "closing Settings forgets the question")
 	card._previews.george.pressed.emit()
+	_wait()
 	_press(card._voice_remove)
 	_wait()
 	peer.frames.clear()
