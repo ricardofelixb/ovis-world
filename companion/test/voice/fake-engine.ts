@@ -48,6 +48,7 @@ export async function fakeEngine(root: string, speak: Speak = () => speech(), { 
 // The engine without its process, for tests of what is spoken and when.
 export function stubEngine(speak: Speak = () => speech(), installed = () => true) {
   const engine = { installed, wakes: 0, wake() { engine.wakes++; }, async *speak(text: string, voice: SpeechVoice, signal: AbortSignal) {
+    if (!installed()) throw Error("No voice engine installed");
     const response = await speak({ text, voice }, signal);
     if (!response.ok || !response.body) throw Error("engine failed");
     yield* response.body;

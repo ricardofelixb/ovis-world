@@ -75,7 +75,7 @@ Only **Talk (V)** and **Replay (R)** while roaming play spoken replies. When the
 
 **Privacy:** World makes its voices on your PC with [Pocket TTS](https://github.com/kyutai-labs/pocket-tts). The text it reads aloud for V and R never leaves it, but the desk preview’s privacy filters don’t apply. It can read private text aloud.
 
-Open **Settings → Voices** to adjust Voice volume and see your favorites. Expand **Other voices** to find the rest. Use **Play** to preview a voice and heart the ones you want agents to use. Each agent gets a voice from your favorites and keeps it when its identity is known. Without the voice engine these controls stay hidden. World never downloads it by itself.
+Open **Settings → Voices** to adjust Voice volume and see your favorites. Expand **Other voices** to find the rest. Use **Play** to preview a voice and heart the ones you want agents to use. Each agent gets a voice from your favorites and keeps it when its identity is known. Previews need the voice engine but no connected machine. Without the engine they show **Unavailable**. World never downloads it by itself.
 
 Your keys reach whatever runs in the agent's terminal, so check it before you press Enter. Read the [desk limits](docs/live-desk.md#native-input) and how to set up [offline dictation](companion/local-stt/README.md).
 

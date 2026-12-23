@@ -477,7 +477,8 @@ func _reveal_details(button: Button, details: VBoxContainer) -> void:
 func _refresh_voice_support() -> void:
 	if not visible:
 		return
-	_voice_controls.visible = _session.speech_supported()
+	# Previews play on this PC, so they need the companion but no Ovis host.
+	_voice_controls.visible = _session.link.state == SessionState.Link.State.READY
 	var dictate := false
 	var talk := false
 	var replay := false

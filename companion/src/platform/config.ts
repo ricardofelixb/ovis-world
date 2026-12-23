@@ -9,8 +9,8 @@ export function configDirectory(env: Record<string, string | undefined>): string
 /** World's own data folder. */
 export function dataDirectory(env: Record<string, string | undefined>, platform: string = process.platform): string {
   const root = platform === "win32" ? env.LOCALAPPDATA || join(homedir(), "AppData/Local")
-    : platform === "darwin" ? join(homedir(), "Library/Application Support")
-    : env.XDG_DATA_HOME && isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : join(homedir(), ".local/share");
+    : platform === "darwin" ? join(env.HOME || homedir(), "Library/Application Support")
+    : env.XDG_DATA_HOME && isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : join(env.HOME || homedir(), ".local/share");
   return join(root, "ovis-world");
 }
 

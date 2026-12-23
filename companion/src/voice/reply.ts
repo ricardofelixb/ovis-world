@@ -134,7 +134,7 @@ export function voicePreview(engine: SpeechEngine, owner: AbortSignal, send: Sen
   }
   function action(msg: DeskAction) {
     if (msg.type === "speech.stop") stop();
-    if (msg.type !== "speech.preview" || !engine.installed()) return;
+    if (msg.type !== "speech.preview") return;
     stop();
     sample = new AbortController();
     void play(msg, "Here is how I sound.", AbortSignal.any([owner, sample.signal]));
