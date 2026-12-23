@@ -4,8 +4,9 @@ import { chmod, mkdir, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { dataDirectory } from "../../src/platform/config";
-import { SPEECH_VOICES } from "../../src/voice/speech";
+import { engineBuild } from "../../src/platform/voice";
 import { engineBinary, voiceInstaller, voiceRelease, type VoiceRelease } from "../../src/voice/install";
+import { SPEECH_VOICES } from "../../src/voice/speech";
 
 const sha256 = (bytes: Uint8Array) => new Bun.CryptoHasher("sha256").update(bytes).digest("hex");
 let root: string, dir: string;
@@ -185,7 +186,7 @@ test("remove cancels a running install", async () => {
 
 test("the pinned release has a build for each PC that can run it, and every voice from the open repository", () => {
   for (const [platform, arch] of [["linux", "x64"], ["linux", "arm64"], ["darwin", "x64"], ["darwin", "arm64"], ["win32", "x64"]] as const) {
-    const release = voiceRelease(platform, arch, () => true)!;
+    const release = voiceRelease(engineBuild(platform, arch, () => true))!;
     expect(release.archive.url).toStartWith("https://github.com/kyutai-labs/pocket-tts/releases/download/v4.0.1/pocket-tts-3.3.0-");
     expect(release.archive.path).toEndWith(platform === "win32" ? ".zip" : ".tar.gz");
     expect(release.files).toHaveLength(2 + SPEECH_VOICES.length);
@@ -200,9 +201,9 @@ test("the pinned release has a build for each PC that can run it, and every voic
     expect(bytes).toBeGreaterThan(355e6);
     expect(bytes).toBeLessThan(365e6);
   }
-  expect(voiceRelease("win32", "arm64", () => true)).toBeNull();
-  expect(voiceRelease("linux", "x64", () => false)).toBeNull();
-  expect(voiceRelease("linux", "arm64", () => false)).not.toBeNull();
+  expect(voiceRelease(engineBuild("win32", "arm64", () => true))).toBeNull();
+  expect(voiceRelease(engineBuild("linux", "x64", () => false))).toBeNull();
+  expect(voiceRelease(engineBuild("linux", "arm64", () => false))).not.toBeNull();
 });
 
 test("World's data folder is its own on every system", () => {

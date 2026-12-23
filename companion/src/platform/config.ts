@@ -1,9 +1,17 @@
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 
 export function configDirectory(env: Record<string, string | undefined>): string {
   return env.XDG_CONFIG_HOME || (process.platform === "win32" && env.APPDATA)
     || join(homedir(), process.platform === "darwin" ? "Library/Application Support" : ".config");
+}
+
+/** World's own data folder. */
+export function dataDirectory(env: Record<string, string | undefined>, platform: string = process.platform): string {
+  const root = platform === "win32" ? env.LOCALAPPDATA || join(homedir(), "AppData/Local")
+    : platform === "darwin" ? join(homedir(), "Library/Application Support")
+    : env.XDG_DATA_HOME && isAbsolute(env.XDG_DATA_HOME) ? env.XDG_DATA_HOME : join(homedir(), ".local/share");
+  return join(root, "ovis-world");
 }
 
 /** Omarchy's current theme files, or null where Omarchy cannot run. */
