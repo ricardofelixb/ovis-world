@@ -1118,6 +1118,16 @@ test.each<[string, "working" | "done", string, Part[], string]>([
   expect(f.fake.log.frames.some(x => x.type === "submit")).toBeFalse();
 });
 
+test.each(["claude", "codex"])("R speaks the newest text before a %s Stopped divider", async harness => {
+  await using f = await fixture("", "", undefined, harness);
+  f.answer(text("Halfway there."), tool);
+  const stopped = { kind: "notice", text: "Stopped", source: "stopped" };
+  f.page.turns.push({ role: "user", ts: "5", parts: [stopped] });
+  replay(f);
+  await until(f.closed);
+  expect(f.said()).toEqual(["Halfway there."]);
+});
+
 test("R has nothing to play when a working agent has written nothing", async () => {
   await using f = await fixture();
   await f.status("working");
