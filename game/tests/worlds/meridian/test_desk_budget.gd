@@ -89,6 +89,10 @@ func test_only_the_close_folio_uses_reading_resolution_and_reflections() -> void
 func test_every_light_fits_the_cluster_limit() -> void:
 	const LIVE := 24
 	var limit: int = ProjectSettings.get_setting("rendering/limits/cluster_builder/max_clustered_elements")
+	var session := _session()
+	var prev_preset := session.graphics.preset
+	# Only Ultra draws the floor shadow decals.
+	session.graphics.select("ultra")
 	var view := SubViewport.new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(view)
 	var room := Room.instantiate()
@@ -100,6 +104,7 @@ func test_every_light_fits_the_cluster_limit() -> void:
 		var count := room.find_children("*", kind, true, false).size()
 		check(count + LIVE <= limit, "%d %s and %d live ones must fit in %d" % [count, kind, LIVE, limit])
 	view.free()
+	session.graphics.select(prev_preset)
 
 
 func test_only_live_presets_warm_one_probe_until_room_teardown() -> void:
