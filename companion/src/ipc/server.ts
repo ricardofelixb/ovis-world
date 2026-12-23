@@ -3,6 +3,7 @@ import type { HireRequest } from "./hire";
 import type { PreviewRequest } from "../ovis/preview";
 import type { PullsRequest } from "../ovis/pulls";
 import type { UsageRequest } from "./usage";
+import type { VoicesRequest } from "./voices";
 import type { TerminalAction } from "../terminal/input";
 import { SPEECH_VOICES, type SpeechVoice } from "../voice/speech";
 import type { ServerWebSocket } from "bun";
@@ -25,7 +26,8 @@ const clipId = (id: number) => Number.isInteger(id) && id >= 0 && id <= 0xffffff
 export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => boolean, binary: (packet: Buffer) => void) => () => void,
   focus?: (agentKey: string | null) => void, seen?: (agentKey: string, finish: unknown) => void,
   action?: (msg: DeskAction) => void, hire?: (msg: HireRequest) => void, dismiss?: (msg: DismissRequest) => void,
-  preview?: (msg: PreviewRequest) => void, usage?: (msg: UsageRequest) => void, pulls?: (msg: PullsRequest) => void) {
+  preview?: (msg: PreviewRequest) => void, usage?: (msg: UsageRequest) => void, pulls?: (msg: PullsRequest) => void,
+  voices?: (msg: VoicesRequest) => void) {
   let focused: string | null = null;
   const token = crypto.getRandomValues(new Uint8Array(32)).toHex();
   const host = new AbortController();
@@ -123,6 +125,9 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
             break;
           case "voice.cancel": action?.(msg); break;
           case "image.cancel": if (clipId(msg.clip_id)) action?.(msg); break;
+          case "voices.install": case "voices.cancel": case "voices.remove":
+            if (Object.keys(msg).length === 2) voices?.(msg);
+            break;
           case "speech.stop":
             if (Object.keys(msg).length === 2) action?.(msg);
             break;

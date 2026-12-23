@@ -39,7 +39,7 @@ func test_hidden_machines_persist_as_digests_and_reject_invalid_entries() -> voi
 	DirAccess.remove_absolute(path)
 
 
-func test_settings_card_lists_toggles_and_updates_voice_support() -> void:
+func test_settings_card_lists_toggles_and_keeps_voices() -> void:
 	var root := (Engine.get_main_loop() as SceneTree).root
 	var session := root.get_node("Session") as SessionState
 	var saved_comfort := session.comfort
@@ -72,7 +72,7 @@ func test_settings_card_lists_toggles_and_updates_voice_support() -> void:
 		},
 	})
 	check(card._machine_controls.visible, "machines section appears when machines are connected")
-	check(card._voice_controls.visible and session.speech_supported(), "voices section and speech are available")
+	check(card._voices_fold.is_visible_in_tree() and session.speech_supported(), "voices section and speech are available")
 	check(card._machine_toggles.size() == 2, "one toggle per connected machine")
 	check(card._machine_toggles["m1"].text == "Studio" and card._machine_toggles["m1"].button_pressed, "visible machine checked with safe name")
 	check(card._machine_toggles["m2"].text == "Machine" and card._machine_toggles["m2"].button_pressed, "path-like machine name sanitized")
@@ -82,7 +82,7 @@ func test_settings_card_lists_toggles_and_updates_voice_support() -> void:
 	card._machine_toggles["m1"].button_pressed = false
 	check(session.comfort.is_machine_hidden("m1"), "unchecking machine hides it")
 	check(card._machines_fold.text == "▾  Machines · 1 hidden", "disclosure shows hidden count")
-	check(not session.speech_supported() and card._voice_controls.visible, "hiding the only speech machine keeps the voices section")
+	check(not session.speech_supported() and card._voices_fold.is_visible_in_tree(), "hiding the only speech machine keeps the voices section")
 
 	card._machine_toggles["m1"].button_pressed = true
 	check(not session.comfort.is_machine_hidden("m1"), "rechecking machine unhides it")

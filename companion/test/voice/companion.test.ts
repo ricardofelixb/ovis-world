@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { existsSync, readdirSync } from "node:fs";
 import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -65,6 +66,44 @@ test("agents can speak as soon as the engine is installed, and no longer once it
     await rm(engine.dir, { recursive: true });
     await until(() => state().every(value => value === false));
     expect(engine.starts).toBeEmpty();
+    send("bye");
+    await child.exited;
+  } finally {
+    child.kill();
+    await ovis.close();
+  }
+}, 10_000);
+
+test("the game hears whether voices are installed, and removing them deletes only the voice folder", async () => {
+  const none = await companion();
+  await until(() => none.frames.some(f => f.type === "voices.status"));
+  const absent = none.frames.find(f => f.type === "voices.status")!;
+  expect(absent).toMatchObject({ state: "absent", received: 0 });
+  expect(absent.total).toBeGreaterThan(355e6);
+  none.send("bye");
+  await none.child.exited;
+  expect(existsSync(join(root, "ovis-world"))).toBeFalse();
+
+  await using engine = await fakeEngine(root);
+  await Bun.write(join(root, "ovis-world/local-stt/model"), "keep");
+  const { child, frames, send, preview } = await companion();
+  const last = () => frames.findLast(f => f.type === "voices.status");
+  await until(() => last()?.state === "installed");
+  await preview();
+  send("voices.remove");
+  await until(() => last()?.state === "absent");
+  expect(readdirSync(join(root, "ovis-world")).sort()).toEqual(["local-stt", "voice.lock"]);
+  await until(async () => !await running(engine.starts[0]!.pid));
+  send("bye");
+  await child.exited;
+});
+
+test("the game hears which speech to text is missing", async () => {
+  const ovis = await startFakeOvis("night-shift");
+  await Bun.write(join(root, "ovis-world/config.json"), JSON.stringify({ url: ovis.url }));
+  const { child, frames, send } = await companion();
+  try {
+    await until(() => frames.some(f => f.type === "voices.status" && f.dictation_missing === "local"));
     send("bye");
     await child.exited;
   } finally {

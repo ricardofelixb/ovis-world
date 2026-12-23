@@ -55,8 +55,9 @@ func _run() -> void:
 	assert(not hint or not hint.is_visible_in_tree(), "gaze shows no secondary hint")
 	if silent:
 		_press(KEY_V, JOY_BUTTON_INVALID)
-		var notice := controls.get_node_or_null("GazeVoice/VoiceStatus") as Label
-		assert(not notice or not notice.visible)
+		var notice := controls.get_node("GazeVoice/VoiceStatus") as Label
+		assert(notice.visible and "Settings → Voices" in notice.text, "V says how to turn voices on")
+		assert(not (controls.gaze_voice.get_node("Mic") as Mic).recording)
 		quit()
 		return
 	assert(session.mirror.agents[key].target == null and not session.mirror.agents[key].capabilities.send)

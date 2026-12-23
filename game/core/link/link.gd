@@ -26,6 +26,9 @@ var state := State.STOPPED:
 			state_changed.emit()
 var mirror := preload("res://core/mirror/mirror.gd").new()
 var host_state := ""
+## This companion's last voices.status, empty until it sends one.
+var voices := {}:
+	get: return voices if state == State.READY else {}
 var _peer: WebSocketPeer
 var _token := ""
 var _beat := 0
@@ -61,6 +64,7 @@ func connect_local(port: int, token: String) -> void:
 	_polled = _last_seen
 	mirror.needs_snapshot = true
 	host_state = ""
+	voices = {}
 	state = State.CONNECTING
 	if _peer.connect_to_url("ws://127.0.0.1:%d" % port) != OK:
 		state = State.RECONNECTING
@@ -102,6 +106,7 @@ func receive(frame: Dictionary) -> Dictionary:
 			if not mirror.apply(frame):
 				return {"v": 1, "type": "world.resync"}
 		"link.state": host_state = str(frame.state)
+		"voices.status": voices = frame
 	received.emit(frame)
 	return {}
 

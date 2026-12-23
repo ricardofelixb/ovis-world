@@ -152,3 +152,42 @@ func test_off_floor_changes_still_cancel() -> void:
 		row[field] = original
 		binder.travel(1)
 	session.free()
+
+
+func _voices(fields: Dictionary) -> void:
+	peer.receive({"v":1, "type":"voices.status", "state":"installed", "received":0, "total":361099135}.merged(fields, true))
+
+
+func test_v_and_r_say_why_they_cannot_work_yet() -> void:
+	_mount()
+	var machine: Dictionary = session.mirror.machines.m1
+	var caps: Dictionary = session.mirror.agents.a.capabilities
+	machine.erase("speech")
+	caps.speak = false
+	peer.frames.clear()
+	for step: Array in [["absent", "Settings → Voices"], ["installing", "still downloading"], ["unsupported", "can't run"]]:
+		_voices({"state":step[0]})
+		for key: Key in [KEY_V, KEY_R]:
+			var expected: String = step[1]
+			_press(key)
+			check(status.visible and expected in status.text, "%s while %s: %s" % [OS.get_keycode_string(key), step[0], status.text])
+			check(not talk._timeout.is_stopped(), "the hint is short")
+			status.hide()
+	check(peer.frames.is_empty() and not talk.mic.recording, "V and R never download, record or send")
+	session.free()
+
+
+func test_v_says_which_speech_to_text_is_missing() -> void:
+	_mount()
+	var caps: Dictionary = session.mirror.agents.a.capabilities
+	caps.dictate = false
+	peer.frames.clear()
+	for step: Array in [["local", "isn't installed on this PC"], ["host", "isn't set up in Ovis"], ["off", "turned off"]]:
+		_voices({"dictation_missing":step[0]})
+		_press(KEY_V)
+		var expected: String = step[1]
+		check(status.visible and expected in status.text and "README" in status.text, "V names it: " + status.text)
+	check(peer.frames.is_empty() and not talk.mic.recording, "nothing is recorded")
+	_press(KEY_R)
+	check(str(peer.frames[-1].type) == "speech.replay", "R needs no speech to text")
+	session.free()

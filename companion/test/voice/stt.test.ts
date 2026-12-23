@@ -123,3 +123,13 @@ test("local errors drop the take without exposing engine detail", async () => {
   await voice.take(5, wav, capture([]));
   expect(frames).toEqual([{ type: "voice.end", clip_id: 5, error: "Couldn't transcribe that" }]);
 });
+
+test("without speech to text it says where that is missing", async () => {
+  const host = async () => Response.json({ configured: false });
+  const missing = async (via: "auto" | "vps" | "local-owner" | "offline" | "off", local: boolean) =>
+    (await dictation({ via, host }, () => {}, { availableLocal: () => local, transcribeLocal: async () => "" })).missing;
+  expect(await missing("offline", false)).toBe("local");
+  for (const via of ["vps", "local-owner", "auto"] as const) expect(await missing(via, false)).toBe("host");
+  expect(await missing("off", true)).toBe("off");
+  for (const via of ["offline", "auto"] as const) expect(await missing(via, true)).toBeUndefined();
+});

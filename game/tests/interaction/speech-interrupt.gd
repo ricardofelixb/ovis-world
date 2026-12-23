@@ -206,6 +206,7 @@ func _roaming_mix(session: SessionState) -> void:
 	var target_a := controls._people["a"]
 	loader.user.position = target_a.approach
 	eye.look_at(target_a.bounds.get_center())
+	await _setup_hints()
 	peer.hold_receipt = true
 	_key(KEY_V)
 	var sample_in := PackedVector2Array()
@@ -662,12 +663,13 @@ func _preview_settings(session: SessionState) -> void:
 	assert(not card.find_child("SpokenReplies", true, false))
 	await _shot("controls-desk")
 	desk.button_pressed = false
-	assert(card._voice_controls.is_visible_in_tree() and card._previews.size() == 21)
+	assert(card._voices_fold.is_visible_in_tree() and card._previews.size() == 21)
 	assert(not card._previews.vera.is_visible_in_tree(), "settings start with Voices collapsed")
 	var disclosure := card.find_child("VoicesDisclosure", true, false) as Button
 	card._list.ensure_control_visible(disclosure)
 	await _shot("settings")
 	disclosure.button_pressed = true
+	await _voice_setup()
 	await process_frame
 	assert(card._previews.george.is_visible_in_tree() and not card._previews.vera.is_visible_in_tree())
 	assert(card._hearts.george.button_pressed and not card._hearts.vera.button_pressed)
@@ -715,17 +717,17 @@ func _preview_settings(session: SessionState) -> void:
 	session.mirror.changed.emit()
 	assert(card._previews.george.is_visible_in_tree() and card._preview.voice == "george", "a preview outlives the Ovis host")
 	peer.state = Peer.State.RECONNECTING
-	assert(not card._voice_controls.is_visible_in_tree() and card._preview.voice.is_empty(), "a preview needs the companion")
+	assert(card._voices_fold.is_visible_in_tree() and not card._voice_library.is_visible_in_tree() and card._preview.voice.is_empty(), "a preview needs the companion")
 	peer.state = Peer.State.READY
-	assert(card._voice_controls.is_visible_in_tree())
+	assert(card._previews.george.is_visible_in_tree())
 	peer.receive({"v":1, "type":"link.state", "state":"connected"})
 	machine.freshness = "live"
 	machine.erase("speech")
 	session.mirror.changed.emit()
+	assert(card._voices_fold.is_visible_in_tree(), "Voices needs no live machine")
 	roam.button_pressed = true
 	desk.button_pressed = true
-	assert(not card._bindings.talk.is_visible_in_tree())
-	assert(not card._bindings.replay.is_visible_in_tree())
+	assert(card._bindings.talk.is_visible_in_tree() and card._bindings.replay.is_visible_in_tree(), "V and R show without voices")
 	assert(dictate.is_visible_in_tree(), "seated dictation can work without spoken replies")
 	var caps: Dictionary = session.mirror.agents.a.capabilities
 	caps.erase("dictate")
@@ -734,3 +736,52 @@ func _preview_settings(session: SessionState) -> void:
 	await process_frame
 	card._list.ensure_control_visible(card._bindings.dismiss)
 	await _shot("vanilla-settings")
+
+
+func _setup_hints() -> void:
+	var status := controls.gaze_voice.get_node("VoiceStatus") as Label
+	for step: Dictionary in [{"state":"absent"}, {"state":"installing"}, {"state":"unsupported"}, {"state":"installed", "dictation_missing":"off"}]:
+		var caps: Dictionary = peer.mirror.agents.a.capabilities
+		caps.dictate = false
+		peer.receive({"v":1, "type":"voices.status", "received":0, "total":1}.merged(step))
+		_key(KEY_V)
+		assert(status.visible and not controls.gaze_voice.mic.recording)
+		await process_frame
+		assert(shots.is_empty() or root.get_visible_rect().encloses(status.get_global_rect()), "the hint fits the screen")
+		await _shot("hint-" + str(step.state))
+		caps.dictate = true
+
+
+# Shows every step of turning voices on, laid out for real, and ends with them installed.
+func _voice_setup() -> void:
+	var total := 361099135
+	for step: Dictionary in [{}, {"state":"installing"}, {"state":"installing", "received":124000000}, {"error":"network"}, {"error":"checksum"},
+			{"error":"disk-full"}, {"error":"failed"}, {"state":"unsupported"}, {"state":"installed", "error":"remove-failed"}, {"state":"installed"}]:
+		peer.receive({"v":1, "type":"voices.status", "state":"absent", "received":0, "total":total}.merged(step, true))
+		await process_frame
+		await process_frame
+		var last: Control = card._voice_note
+		if card._voice_action.visible:
+			last = card._voice_action
+			assert(card._voices_fold.find_valid_focus_neighbor(SIDE_BOTTOM) == last, "the D-pad reaches the button")
+		elif step.get("state") == "installed":
+			last = card._voice_remove
+			var next: Control = card._voices_fold
+			while next and next != last:
+				next = next.find_valid_focus_neighbor(SIDE_BOTTOM)
+			assert(next == last, "the D-pad reaches Remove voices")
+		card._list.ensure_control_visible(last)
+		await process_frame
+		assert(card._list.get_global_rect().encloses(last.get_global_rect()), "the step fits the card")
+		await _shot("voices-" + "-".join(step.values().map(func(value: Variant) -> String: return str(value))))
+	card._voice_remove.grab_focus()
+	card._voice_remove.pressed.emit()
+	await process_frame
+	await process_frame
+	assert(card._voice_keep.find_valid_focus_neighbor(SIDE_RIGHT) == card._voice_delete, "the D-pad reaches both answers")
+	card._list.ensure_control_visible(card._voice_confirm)
+	await _shot("voices-remove")
+	card._voice_keep.pressed.emit()
+	card._list.scroll_vertical = 0
+	card._voices_fold.button_pressed = false
+	card._voices_fold.button_pressed = true

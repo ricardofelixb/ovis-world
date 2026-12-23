@@ -4,6 +4,13 @@ const SessionState = preload("res://core/session.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
 const Updates = preload("res://core/settings/updates.gd")
+const VOICE_ERRORS := {
+	"network": "Couldn't download the voices. Check your internet connection.",
+	"checksum": "The download was damaged.",
+	"disk-full": "This PC doesn't have enough free disk space.",
+	"failed": "Something went wrong while installing the voices.",
+}
+const DOUBLE_CLICK_MS := 500
 var open_url: Callable = func(url: String) -> Error: return OS.shell_open(url)
 var request_latest: Callable
 var _picker := OptionButton.new()
@@ -24,8 +31,18 @@ var _update_url := Updates.RELEASES_URL
 var _checking_updates := false
 @onready var _session := get_node("/root/Session") as SessionState
 @onready var _comfort := _session.comfort
-var _voice_controls := VBoxContainer.new()
 var _voice_details := VBoxContainer.new()
+var _voice_note := Label.new()
+var _voice_progress := ProgressBar.new()
+var _voice_action := Button.new()
+var _voice_library := VBoxContainer.new()
+var _voice_remove := Button.new()
+var _voice_remove_note := Label.new()
+var _voice_confirm := HBoxContainer.new()
+var _voice_keep := Button.new()
+var _voice_delete := Button.new()
+var _voice_state := ""
+var _voice_pressed := -DOUBLE_CLICK_MS
 var _favorite_rows := VBoxContainer.new()
 var _other_rows := VBoxContainer.new()
 var _voices_fold := Button.new()
@@ -126,7 +143,7 @@ func _ready() -> void:
 		_waiting = ""
 		_refresh_keys()
 		if visible:
-			_refresh_voice_support()
+			_refresh_dictation()
 			_refresh_machines()
 			_picker.grab_focus()
 			_list.scroll_vertical = 0
@@ -136,6 +153,7 @@ func _ready() -> void:
 			_voices_fold.button_pressed = false
 			_other_fold.button_pressed = false
 			_machines_fold.button_pressed = false
+			_ask_remove(false)
 			_preview.cancel())
 	get_tree().node_added.connect(func(node: Node) -> void:
 		if node is WorldEnvironment and node.get_viewport() == get_viewport():
@@ -195,7 +213,7 @@ func _options(column: VBoxContainer) -> void:
 	_voices(column)
 	_machines(column)
 	_controls(column)
-	_refresh_voice_support()
+	_refresh_dictation()
 	_refresh_machines()
 
 
@@ -302,14 +320,43 @@ func _slider(column: VBoxContainer, key: String) -> void:
 
 
 func _voices(column: VBoxContainer) -> void:
-	column.add_child(_voice_controls)
-	_voice_controls.add_child(HSeparator.new())
+	column.add_child(HSeparator.new())
 	_voices_fold.name = "VoicesDisclosure"
 	_other_fold.name = "OtherVoicesDisclosure"
-	_disclosure(_voice_controls, _voices_fold, _voice_details, "Voices")
-	_slider(_voice_details, "voice")
-	_voice_details.add_child(_favorite_rows)
-	_disclosure(_voice_details, _other_fold, _other_rows, "Other voices")
+	_disclosure(column, _voices_fold, _voice_details, "Voices")
+	_voice_progress.show_percentage = false
+	_voice_progress.custom_minimum_size.y = 10
+	for control: Control in [_voice_note, _voice_progress, _voice_action, _voice_library]:
+		_voice_details.add_child(control)
+	_slider(_voice_library, "voice")
+	_voice_library.add_child(_favorite_rows)
+	_disclosure(_voice_library, _other_fold, _other_rows, "Other voices")
+	for control: Control in [_voice_remove_note, _voice_remove, _voice_confirm]:
+		_voice_library.add_child(control)
+	for label: Label in [_voice_note, _voice_remove_note]:
+		label.modulate = UiTheme.TEXT_SOFT
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_voice_remove.text = "Remove voices"
+	_voice_keep.text = "Keep voices"
+	_voice_delete.text = "Delete"
+	for button: Button in [_voice_keep, _voice_delete]:
+		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_voice_confirm.add_child(button)
+	_voice_action.pressed.connect(func() -> void:
+		if _voice_click():
+			var request := "cancel" if _voice_state == "installing" else "install"
+			_session.link.send({"v":1, "type":"voices." + request}))
+	_voice_remove.pressed.connect(func() -> void:
+		if _voice_click():
+			_ask_remove(true))
+	_voice_keep.pressed.connect(_ask_remove.bind(false))
+	_voice_delete.pressed.connect(func() -> void:
+		if _voice_click():
+			_preview.cancel()
+			_voice_remove_note.text = "Removing…"
+			_voice_keep.disabled = true
+			_voice_delete.disabled = true
+			_session.link.send({"v":1, "type":"voices.remove"}))
 	for voice: String in _comfort.VOICES:
 		var row := HBoxContainer.new()
 		var group := _favorite_rows if voice in _comfort.favorites else _other_rows
@@ -335,17 +382,84 @@ func _voices(column: VBoxContainer) -> void:
 	_preview.setup(_session.link)
 	_preview.changed.connect(_refresh_voices)
 	_comfort.changed.connect(_refresh_voices)
-	_comfort.changed.connect(_refresh_voice_support)
-	_session.mirror.changed.connect(_refresh_voice_support)
-	_session.link.state_changed.connect(_refresh_voice_support)
+	_comfort.changed.connect(_refresh_dictation)
+	_session.mirror.changed.connect(_refresh_dictation)
+	_session.link.state_changed.connect(_refresh_dictation)
+	_session.link.state_changed.connect(_refresh_voice_setup)
 	_session.link.received.connect(func(frame: Dictionary) -> void:
 		if frame.type == "link.state":
-			_refresh_voice_support()
-			_refresh_machines())
+			_refresh_dictation()
+			_refresh_machines()
+		elif frame.type == "voices.status":
+			_refresh_voice_setup())
 	_session.input_focus_changed.connect(func(active: bool) -> void:
 		if not active:
 			_preview.cancel())
 	_refresh_voices()
+	_refresh_voice_setup()
+
+
+# The second click of a double click lands on whatever replaced the first button.
+func _voice_click() -> bool:
+	var now := Time.get_ticks_msec()
+	if now - _voice_pressed < DOUBLE_CLICK_MS:
+		return false
+	_voice_pressed = now
+	return true
+
+
+func _ask_remove(ask: bool) -> void:
+	var focus := get_viewport().gui_get_focus_owner()
+	_voice_confirm.visible = ask
+	_voice_remove.visible = not ask
+	_voice_remove_note.visible = ask
+	_voice_remove_note.text = "Delete the voices from this PC? You can download them again."
+	_voice_keep.disabled = false
+	_voice_delete.disabled = false
+	if focus and not focus.is_visible_in_tree() and _voice_library.is_visible_in_tree():
+		(_voice_keep if ask else _voice_remove).grab_focus()
+
+
+func _refresh_voice_setup() -> void:
+	if not is_inside_tree():
+		return
+	var status := _session.link.voices
+	var state: String = status.get("state", "")
+	var error: String = status.get("error", "")
+	var received: int = status.get("received", 0)
+	var total: int = status.get("total", 0)
+	var size := "%d MB" % roundi(total / 1e6)
+	var finished := _voice_state == "installing" and state == "installed"
+	var focus := get_viewport().gui_get_focus_owner()
+	_voice_state = state
+	_ask_remove(false)
+	_voice_library.visible = state == "installed"
+	_voice_note.visible = state != "installed"
+	_voice_progress.visible = state == "installing"
+	_voice_progress.max_value = maxi(total, 1)
+	_voice_progress.value = received
+	_voice_action.visible = state in ["absent", "installing"]
+	match state:
+		"absent":
+			_voice_note.text = VOICE_ERRORS.get(error, "Voices run on this PC. What they read never leaves it.")
+			_voice_action.text = "Try again" if error in VOICE_ERRORS else "Turn on voices · %s download" % size
+		"installing":
+			_voice_note.text = "Downloading %d of %s. You can close Settings." % [roundi(received / 1e6), size]
+			_voice_action.text = "Cancel"
+		"installed":
+			if error == "remove-failed":
+				_voice_remove_note.text = "Couldn't delete the voices. Try again."
+				_voice_remove_note.show()
+		"unsupported": _voice_note.text = "This PC can't run the voices."
+		_: _voice_note.text = "Connecting" if _session.link.state == SessionState.Link.State.READY else _session.link.status()
+	if state != "installed":
+		_preview.cancel(false)
+		_other_fold.button_pressed = false
+	var favorite: String = _comfort.favorites[0]
+	if focus and _voice_details.is_ancestor_of(focus) and not get_viewport().gui_get_focus_owner() and _voice_details.is_visible_in_tree():
+		(_voice_action if _voice_action.visible else _previews[favorite] if state == "installed" else _voices_fold).grab_focus()
+	if finished and _voice_details.is_visible_in_tree():
+		_preview.toggle(favorite)
 
 
 func _machines(column: VBoxContainer) -> void:
@@ -474,14 +588,10 @@ func _reveal_details(button: Button, details: VBoxContainer) -> void:
 		_list.scroll_vertical += roundi(top - viewport.position.y)
 
 
-func _refresh_voice_support() -> void:
+func _refresh_dictation() -> void:
 	if not visible:
 		return
-	# Previews play on this PC, so they need the companion but no Ovis host.
-	_voice_controls.visible = _session.link.state == SessionState.Link.State.READY
 	var dictate := false
-	var talk := false
-	var replay := false
 	if _session.has_live_snapshot():
 		var machines := _session.visible_machines()
 		for agent: Dictionary in _session.visible_agents().values():
@@ -491,25 +601,11 @@ func _refresh_voice_support() -> void:
 			var machine: Dictionary = machines.get(agent.get("machineId"), {})
 			if machine.get("freshness") != "live":
 				continue
-			if machine.get("speech") and caps.get("speak"):
-				replay = true
 			if caps.get("dictate"):
 				dictate = true
-				if machine.get("speech") and caps.get("speak"):
-					talk = true
-			if dictate and talk and replay:
 				break
 	_dictate.get_parent_control().visible = dictate
 	_dictation_toggle.visible = dictate
-	_bindings.talk.get_parent_control().visible = talk
-	_bindings.replay.get_parent_control().visible = replay
-	if (not talk and _waiting == "talk") or (not replay and _waiting == "replay"):
-		_waiting = ""
-		_refresh_keys()
-	if not _voice_controls.visible:
-		_preview.cancel(false)
-		_voices_fold.button_pressed = false
-		_other_fold.button_pressed = false
 
 
 func _refresh_voices() -> void:

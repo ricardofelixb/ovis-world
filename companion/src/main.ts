@@ -4,6 +4,7 @@ import { dismissAgent } from "./ipc/dismiss";
 import { hireDesk } from "./ipc/hire";
 import { startIpc } from "./ipc/server";
 import { usageReader } from "./ipc/usage";
+import { voiceControl } from "./ipc/voices";
 import { emptyWorld, reduce, type OvisEvent } from "./model";
 import { discover } from "./ovis/discovery";
 import { deskActivity } from "./ovis/activity";
@@ -12,6 +13,7 @@ import { pullBoards } from "./ovis/pulls";
 import { focusReceipts } from "./ovis/seen";
 import { focusedTerminal } from "./terminal/focus";
 import { speechEngine } from "./voice/engine";
+import { voiceInstaller } from "./voice/install";
 import { voicePreview } from "./voice/reply";
 
 // The bootstrap line belongs to the launcher's private pipe, not a terminal.
@@ -19,6 +21,7 @@ if (process.stdout.isTTY) process.exit(1);
 const config = await configuredHost().catch(() => null);
 const voice = await configuredVoice(config).catch(() => ({ via: "off" as const }));
 const engine = speechEngine();
+const installer = voiceInstaller({ stop: engine.stop });
 void engine.stopLeftovers();
 // Only an exit event stops the engine, and a signal alone doesn't cause one.
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => process.exit(1));
@@ -28,6 +31,7 @@ let hire: ReturnType<typeof hireDesk> | undefined;
 let dismiss: ReturnType<typeof dismissAgent> | undefined;
 let usage: ReturnType<typeof usageReader> | undefined;
 let pulls: ReturnType<typeof pullBoards> | undefined;
+let voices: ReturnType<typeof voiceControl> | undefined;
 const seen = config && focusReceipts(config);
 let world = emptyWorld();
 let focusedKey: string | null = null;
@@ -63,12 +67,18 @@ const ipc = startIpc((send, signal, blocked, binary) => {
   sample = voicePreview(engine, signal, send, binary);
   if (config && terminal) card = deskCard(config, voice, terminal, send, signal, () => world, publish, binary, engine, sample);
   snapshot();
+  // The engine can be installed or removed at any time, also by another World.
+  function syncSpeech() {
+    if (engine.installed() !== speaks) publish({ kind: "speech", at: Math.floor(performance.now()), enabled: speaks = !speaks });
+  }
+  const control = voices = voiceControl(installer, () => card?.missing, frame => { syncSpeech(); send(frame); }, signal);
+  control.sync();
   void discover(signal, publish, state => send({ type: "link.state", state }), undefined, config, terminal?.lost);
   const clock = setInterval(() => {
     const at = Math.floor(performance.now());
     if (Object.values(world.agents).some(a => a.awayUntil !== undefined && a.awayUntil <= at)) publish({ kind: "tick", at });
-    // The engine can be installed or removed at any time, also by another World.
-    if (engine.installed() !== speaks) publish({ kind: "speech", at, enabled: speaks = !speaks });
+    syncSpeech();
+    control.sync();
   }, 1000);
   signal.addEventListener("abort", () => {
     clearInterval(clock);
@@ -80,7 +90,9 @@ const ipc = startIpc((send, signal, blocked, binary) => {
   terminal?.(world, key);
   card?.focus(key);
 }, (key, finish) => seen?.(focusedKey ? terminal?.focusedAgent(key) : (world.needsSnapshot ? undefined : world.agents[key]), finish), msg => (card ?? sample)?.action(msg), msg => hire?.(msg), msg => dismiss?.(msg),
-msg => void preview?.(msg), msg => void usage?.(msg), msg => pulls?.(msg));
+msg => void preview?.(msg), msg => void usage?.(msg), msg => pulls?.(msg), msg => voices?.action(msg));
 process.stdout.write(`OVIS_WORLD_IPC 1 ${ipc.port} ${ipc.token}\n`);
 await ipc.closed;
+// A cancelled download deletes its files.
+await voices?.idle();
 process.exit(0);

@@ -111,7 +111,11 @@ func test_rebuild_after_gap() -> void:
 	check(link.mirror.rev == 5 and link.mirror.machines.keys() == ["sky"], "apply remove and put")
 	link.receive(frames[3])
 	check(link.mirror.rev == 4 and not link.mirror.machines.has("sky"), "restart replaces mirror")
+	var voices: Dictionary = frames.filter(func(frame: Dictionary) -> bool: return frame.type == "voices.status")[0]
+	link.receive(voices)
+	check(str(link.voices.state) == "installing", "keep the last voices status")
 	link.receive(frames[2])
+	check(link.voices.is_empty(), "no status without a companion")
 	check(link.state == Link.State.INCOMPATIBLE and link.status() == "Update Ovis World", "version refusal")
 
 

@@ -71,13 +71,38 @@ While roaming, Tab and Ctrl+Tab go through the live leads in your room first, th
 
 Open **Settings → Controls** to see shortcuts for Roaming, Office and Desk. Select a button under Roaming to change a shortcut.
 
-Only **Talk (V)** and **Replay (R)** while roaming play spoken replies. When the voice engine is installed on this PC and both **Master** and **Voice** are above zero, the agent or helper reads its verified reply aloud. If it is still working after a V message, you hear its first answer as soon as World finds it, then the final message when the work ends. V reads no other progress. **R** reads the last thing the agent wrote, even while it is still working, without asking it anything. Press **R** or **Esc** to stop playback. To keep using the microphone without hearing replies, set **Voice** to zero. Seated typing and dictation always get silent replies.
+Only **Talk (V)** and **Replay (R)** while roaming play spoken replies. When voices are turned on and both **Master** and **Voice** are above zero, the agent or helper reads its verified reply aloud. If it is still working after a V message, you hear its first answer as soon as World finds it, then the final message when the work ends. V reads no other progress. **R** reads the last thing the agent wrote, even while it is still working, without asking it anything. Press **R** or **Esc** to stop playback. To keep using the microphone without hearing replies, set **Voice** to zero. Seated typing and dictation always get silent replies.
 
-**Privacy:** World makes its voices on your PC with [Pocket TTS](https://github.com/kyutai-labs/pocket-tts). The text it reads aloud for V and R never leaves it, but the desk preview’s privacy filters don’t apply. It can read private text aloud.
+**Privacy:** World makes its voices on your PC with [Pocket TTS](https://github.com/kyutai-labs/pocket-tts). The text it reads aloud for V and R never leaves your PC, but the desk preview’s privacy filters don’t apply. It can read private text aloud.
 
-Open **Settings → Voices** to adjust Voice volume and see your favorites. Expand **Other voices** to find the rest. Use **Play** to preview a voice and heart the ones you want agents to use. Each agent gets a voice from your favorites and keeps it when its identity is known. Previews need the voice engine but no connected machine. Without the engine they show **Unavailable**. World never downloads it by itself.
+Your keys reach whatever runs in the agent's terminal, so check it before you press Enter. Read the [desk limits](docs/live-desk.md#native-input).
 
-Your keys reach whatever runs in the agent's terminal, so check it before you press Enter. Read the [desk limits](docs/live-desk.md#native-input) and how to set up [offline dictation](companion/local-stt/README.md).
+### Turn on voices
+
+Voices are off until you open **Settings → Voices** and click **Turn on voices**. World never downloads them by itself. The click downloads about 360 MB: the Pocket TTS engine from its GitHub release, then the English model and 21 voices from Kyutai's Hugging Face repository. World checks every file before using it. You can close Settings while it downloads. Quitting the game cancels it.
+
+Once they're installed, use **Play** to preview a voice, even without a connected machine, and heart the ones you want agents to use. Expand **Other voices** to find the rest. Each agent gets a voice from your favorites and keeps it when its identity is known.
+
+The files go in the `voice` folder of World's data folder:
+
+| System | Folder |
+| --- | --- |
+| Linux | `~/.local/share/ovis-world/voice`, or `$XDG_DATA_HOME/ovis-world/voice` |
+| macOS | `~/Library/Application Support/ovis-world/voice` |
+| Windows | `%LOCALAPPDATA%\ovis-world\voice` |
+
+To delete them, click **Remove voices** in the same section. Your favorites are kept, and so is an empty `voice.lock` file beside the folder. If you uninstall World without doing that, delete both yourself.
+
+### Set up speech to text
+
+Talk (V) and dictation also need speech to text, which **Turn on voices** doesn't include. Replay (R) works without it. `transcribe_via` in `ovis-world/config.json` decides where your recording is transcribed:
+
+- **On this PC**, `"offline"`, the default. If World says speech to text isn't installed on this PC, install the [local transcriber](companion/local-stt/README.md). It has an installer for Linux only, run from a copy of this repository. On macOS and Windows, use Ovis instead.
+- **In Ovis**, `"vps"`. Your recording goes to your Ovis host, which sends it to the speech provider set there. If World says speech to text isn't set up in Ovis, open Ovis and add an OpenAI API key in **Settings → Voice input**.
+- **Either**, `"auto"`. Ovis first, then this PC if the local transcriber is installed.
+- **Off**, `"off"`.
+
+Restart World after changing any of this.
 
 ## Build from source
 
@@ -109,3 +134,6 @@ Ovis World is MIT licensed, see [LICENSE](LICENSE). It uses:
 - [Godot Engine](https://godotengine.org) 4.8-stable, MIT
 - [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) v2.304, [OFL-1.1](game/core/terminal/OFL.txt)
 - Ghostty terminal emulation through `@ovis/ghostty-wasm`, MIT
+- [Pocket TTS](https://github.com/kyutai-labs/pocket-tts) by Kyutai, MIT. Its [model](https://huggingface.co/kyutai/pocket-tts-without-voice-cloning) is CC BY 4.0. Most voices are CC BY 4.0 or CC0, but the recordings behind **Cosette** and **Jean** are CC BY-NC 4.0, for non-commercial use only. See [each voice's source and license](assets/ATTRIBUTION.md#voices).
+
+World doesn't include Pocket TTS, its model or its voices. Players who turn on voices download the files straight from Kyutai.

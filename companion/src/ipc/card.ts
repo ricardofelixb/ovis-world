@@ -299,5 +299,5 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
     }
     terminal.action(msg);
   }
-  return { focus, action, sync, get enabled() { return !!voice && !voice.reason; } };
+  return { focus, action, sync, get enabled() { return !!voice && !voice.reason; }, get missing() { return voice?.missing; } };
 }

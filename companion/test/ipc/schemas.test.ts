@@ -116,6 +116,16 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
     { scope: "" }, { scope: "x".repeat(41) }, { resets_at: "2026-01-01T00:00:00Z" }]) {
     expect(validate({ ...usage, plans: [{ ...plan, windows: [{ ...limit, ...invalid }] }] }), JSON.stringify(invalid)).toBeFalse();
   }
+  for (const type of ["voices.install", "voices.cancel", "voices.remove"]) {
+    expect(validate({ ...frame(type), extra: 1 })).toBeFalse();
+  }
+  const voices = frame("voices.status");
+  for (const state of ["unsupported", "absent", "installing", "installed"]) expect(validate({ ...voices, state })).toBeTrue();
+  for (const error of ["network", "checksum", "disk-full", "failed", "remove-failed"]) expect(validate({ ...voices, error })).toBeTrue();
+  for (const dictation_missing of ["local", "host", "off"]) expect(validate({ ...voices, dictation_missing })).toBeTrue();
+  for (const invalid of [{ extra: 1 }, { state: "ready" }, { received: -1 }, { total: 1.5 }, { error: "" }, { dictation_missing: "whisper" }]) {
+    expect(validate({ ...voices, ...invalid }), JSON.stringify(invalid)).toBeFalse();
+  }
   const watch = frame("prs.watch");
   expect(watch).toBeDefined();
   expect(validate({ ...watch, rooms: [], paused: true })).toBeTrue();

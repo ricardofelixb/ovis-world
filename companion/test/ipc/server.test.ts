@@ -144,3 +144,16 @@ test("seen.share accepts unfocused keys and enforces focus match while seated", 
   await closed;
   expect(shared).toEqual([["a", finish], ["b", finish], ["c", finish]]);
 });
+
+test("only bare voices requests get through", async () => {
+  const asked: unknown[] = [];
+  const server = startIpc(() => () => {}, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, msg => asked.push(msg.type));
+  const { ws, messages, closed } = dial(server.port, server.token);
+  while (!messages.length) await Bun.sleep(2);
+  const send = (type: string, data = {}) => ws.send(JSON.stringify({ v: 1, type, ...data }));
+  send("voices.install", { url: "https://example.com/engine" });
+  send("voices.status");
+  for (const type of ["voices.install", "voices.cancel", "voices.remove", "bye"]) send(type);
+  await closed;
+  expect(asked).toEqual(["voices.install", "voices.cancel", "voices.remove"]);
+});

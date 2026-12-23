@@ -1,6 +1,8 @@
+import { Database } from "bun:sqlite";
 import { existsSync } from "node:fs";
 import { mkdir, open, rename, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { dataDirectory } from "../platform/config";
 import { ENGINE_FILE, engineBuild, tar, type EngineBuild } from "../platform/voice";
 import type { SpeechVoice } from "./speech";
@@ -102,11 +104,30 @@ async function download({ url, size, sha256 }: VoiceFile, target: string, signal
   await rename(`${target}.part`, target);
 }
 
+// Every World on this PC shares the folder, so only one may change it at a time. The system frees
+// SQLite's lock if its World dies. The file sits beside the folder because removing deletes the folder.
+async function lock(dir: string, signal: AbortSignal) {
+  await mkdir(dirname(dir), { recursive: true });
+  for (;;) {
+    signal.throwIfAborted();
+    const db = new Database(`${dir}.lock`);
+    try {
+      db.run("BEGIN EXCLUSIVE");
+      return db;
+    } catch (error) {
+      db.close();
+      if ((error as { code?: string }).code !== "SQLITE_BUSY") throw error;
+    }
+    await sleep(100, undefined, { signal });
+  }
+}
+
 // Nothing here runs by itself. Without an install there is no speech, never a silent download.
 export function voiceInstaller({ dir = voiceDirectory(), release = voiceRelease(), stop, stallMs = 30_000 }: {
   dir?: string; release?: VoiceRelease | null; stop: () => Promise<void>; stallMs?: number;
 }) {
   const partial = join(dir, "partial");
+  const total = release ? release.files.reduce((sum, file) => sum + file.size, release.archive.size) : 0;
   let running: { done: Promise<void>; cancel: AbortController } | undefined;
 
   function status(): "unsupported" | "absent" | "installing" | "installed" {
@@ -116,7 +137,6 @@ export function voiceInstaller({ dir = voiceDirectory(), release = voiceRelease(
   }
 
   async function fetchAll({ folder, archive, files }: VoiceRelease, signal: AbortSignal, onProgress: (received: number, total: number) => void) {
-    const total = files.reduce((sum, file) => sum + file.size, archive.size);
     let before = 0;
     for (const file of [archive, ...files]) {
       signal.throwIfAborted();
@@ -141,16 +161,20 @@ export function voiceInstaller({ dir = voiceDirectory(), release = voiceRelease(
 
   async function run(signal: AbortSignal, onProgress: (received: number, total: number) => void) {
     if (!release) throw new VoiceInstallError("unsupported");
-    if (existsSync(engineBinary(dir, release))) return;
+    let held: Database | undefined;
     try {
-      await fetchAll(release, signal, onProgress);
+      held = await lock(dir, signal);
+      // Another World can have installed it during the wait.
+      if (!existsSync(engineBinary(dir, release))) await fetchAll(release, signal, onProgress);
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code ?? "";
       const failure = error instanceof VoiceInstallError ? error
         : new VoiceInstallError(["ENOSPC", "EDQUOT"].includes(code) ? "disk-full" : "failed", { cause: error });
-      if (signal.aborted || failure.reason === "disk-full") await rm(partial, { recursive: true, force: true }).catch(() => {});
+      if (held && (signal.aborted || failure.reason === "disk-full")) await rm(partial, { recursive: true, force: true }).catch(() => {});
       signal.throwIfAborted();
       throw failure;
+    } finally {
+      held?.close();
     }
   }
 
@@ -165,9 +189,11 @@ export function voiceInstaller({ dir = voiceDirectory(), release = voiceRelease(
   async function remove() {
     running?.cancel.abort();
     await running?.done.catch(() => {});
+    // Fails if another World is still installing.
+    using _held = await lock(dir, AbortSignal.timeout(1000));
     await stop();
     await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 
-  return { status, install, remove };
+  return { status, install, remove, total };
 }
