@@ -23,7 +23,8 @@ if ! $archived; then
     head=$(git rev-parse HEAD)
     installed=$root/releases/$head
     # Anything but HEAD's own release goes on to the build, which install.sh then refuses.
-    if [[ ! -L $root && ! -L $root/releases && ! -L $installed && -x $installed/install.sh ]] &&
+    if [[ ! -L $root && ! -L $root/releases && ! -L $installed && ! -L $installed/install.sh &&
+        -f $installed/install.sh && -x $installed/install.sh ]] &&
         grep -Fxq "game $head" "$installed/VERSION"; then
         exec "$installed/install.sh"
     fi
