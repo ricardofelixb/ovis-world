@@ -300,14 +300,30 @@ function stripCodexNotices(body: string[]): number {
   return end >= 0 ? rows[end]!.at + 1 : 0;
 }
 
-function visibleAnswer(value: string) {
+function codexScreen(value: string) {
   const parsed = codexBody(value.split(/\r?\n/).map(line => line.trimEnd()));
   if (!parsed) return;
-  const { body, composer, footer } = parsed;
-  let end = stripCodexNotices(body);
+  const { body } = parsed, end = stripCodexNotices(body);
   if (end < 1) return;
-  const tail = body[end - 1]!;
-  const footed = end >= 3 && body[end - 2] === "" && turnFooter.test(tail);
+  return { ...parsed, end, footed: end >= 3 && body[end - 2] === "" && turnFooter.test(body[end - 1]!) };
+}
+
+// The last prompt above a row, with its wrapped lines.
+function visiblePrompt(body: string[], before: number) {
+  const at = body.findLastIndex((line, index) => index < before && promptRow.test(line));
+  if (at < 0) return;
+  const lines = [body[at]!.slice(2)];
+  for (let i = at + 1; i < before && body[i]?.startsWith("  "); i++) lines.push(body[i]!.slice(2));
+  return { at, text: lines.join("\n") };
+}
+
+// The last prompt on screen and whether its work ended, even with no answer to read.
+function visibleExchange({ body, end, footed }: NonNullable<ReturnType<typeof codexScreen>>) {
+  const prompt = visiblePrompt(body, end);
+  return prompt && { id: fingerprint(body.slice(prompt.at, end)), prompt: prompt.text, ended: footed };
+}
+
+function visibleAnswer({ body, composer, footer, footed, end }: NonNullable<ReturnType<typeof codexScreen>>) {
   const completedFooter = footed && !!body[end - 3] && emptyComposer.test(composer) && footer.every(row => statusFooter.test(row.trim()));
   if (footed) end--;
   // Walk backwards from the end of the turn to the last bulleted answer block.
@@ -327,13 +343,7 @@ function visibleAnswer(value: string) {
   }
   while (lines.at(-1) === "") lines.pop();
   const text = lines.join("\n");
-  const user = body.findLastIndex((line, index) => index < first && promptRow.test(line));
-  let prompt: string | undefined;
-  if (user >= 0) {
-    const promptLines = [body[user]!.slice(2)];
-    for (let j = user + 1; j < first && body[j]?.startsWith("  "); j++) promptLines.push(body[j]!.slice(2));
-    prompt = promptLines.join("\n");
-  }
+  const prompt = visiblePrompt(body, first)?.text;
   if (text) return { text, id: fingerprint([prompt ?? "", text]), prompt, promptTime: undefined, completedFooter };
 }
 
@@ -799,14 +809,14 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
         const after = await occupant(nextSnapshotSeq?.() ?? 0);
         if (!current() || !after || after.agent_status !== before.agent_status ||
             after.finish_id !== before.finish_id || after.turn_failed !== before.turn_failed) return;
-        return { conversation: undefined, transcript: undefined, preview: undefined, answer: undefined,
+        return { conversation: undefined, transcript: undefined, preview: undefined, answer: undefined, exchange: undefined,
           visible: false, awaitingHistory: false, flushing: true, unverified: true, receivedAt, serverTime: undefined };
       }
       if (!page || page.recovery || !Array.isArray(page.turns)) return;
       const notFound = page.source === "scrollback" && page.unavailable === "not_found" &&
         page.history_id === undefined && !page.turns.length;
       const canRetryNotFound = !speech && notFound && agent.attention === "done";
-      let preview, conversation, transcript, answer, awaitingHistory = false, visible = false, flushing = false, unverified = false;
+      let preview, conversation, transcript, answer, exchange, awaitingHistory = false, visible = false, flushing = false, unverified = false;
       if (page.source === `${reader}-transcript` && !page.unavailable) {
         // A terminal can outlive its transcript, even with no session in the roster.
         if (page.history_id !== undefined) {
@@ -844,8 +854,11 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
             unverified = true;
           } else {
             visible = true;
-            if (speech) answer = visibleAnswer(read.text);
-            else {
+            if (speech) {
+              const screen = codexScreen(read.text);
+              answer = screen && visibleAnswer(screen);
+              exchange = screen && visibleExchange(screen);
+            } else {
               preview = visibleCodex(read.text, agent.attention === "working");
               flushing = canRetryNotFound && !preview?.final;
             }
@@ -880,7 +893,7 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
       if (etag && agent.previewStamp && !visible && page.source !== "scrollback" && !page.unavailable) {
         remember?.(agent_key, { stamp: agent.previewStamp, etag, page, serverTime: page.server_time, clock });
       }
-      return { conversation, transcript, preview, answer, visible, awaitingHistory, flushing, unverified, receivedAt, serverTime: page.server_time,
+      return { conversation, transcript, preview, answer, exchange, visible, awaitingHistory, flushing, unverified, receivedAt, serverTime: page.server_time,
         ...(speech && !visible && !notModified && { page }) };
     } catch { /* Never refresh the desk on a failed read. */ }
 }

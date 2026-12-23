@@ -170,6 +170,12 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     const before = base.page?.turns[promptTurn(base.page, armed.prompt)];
     return asked && before?.ts !== asked.ts && sentSince(armed, base, result, asked.ts) ? at : -1;
   }
+  // Without a transcript, Codex's completion footer below the spoken message shows that its work ended.
+  // An older copy of the message that was still being worked on could end the same way.
+  function endedOnScreen({ prompt }: Turn, { exchange: before }: Baseline, { exchange: now }: Baseline) {
+    if (!now?.ended || normalizedPrompt(now.prompt) !== prompt) return false;
+    return !before || normalizedPrompt(before.prompt) !== prompt || (before.ended && before.id !== now.id);
+  }
   // World events can miss a transcript change, so read on a timer until the answer or the end of the work.
   async function answerEarly(armed: Turn, base: Baseline) {
     const signal = AbortSignal.any([owner, (armed.poll = new AbortController()).signal]);
@@ -209,7 +215,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
         if (!result) continue;
         sawHistory ||= !result.awaitingHistory;
         if (!sameConversation(turn, base, result) || (result.visible && !base.visible)) break;
-        taken ||= ended && sentPrompt(turn, base, result) >= 0;
+        taken ||= ended && (sentPrompt(turn, base, result) >= 0 || endedOnScreen(turn, base, result));
         visible = result.visible;
         const answer = result.answer;
         const previous = candidate;
