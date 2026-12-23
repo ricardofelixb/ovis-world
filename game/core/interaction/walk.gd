@@ -11,8 +11,29 @@ const SPRINT_SPEED := 3.3
 const WALK_INTENSITY := 0.55
 const MIN_STEP_INTENSITY := 0.15
 const EASE := 0.25
-const SPRINT_FOV_IN_SECONDS := 0.55
-const SPRINT_FOV_OUT_SECONDS := 0.45
+# A jogger needs three or four steps to reach pace and a couple to pull up.
+const RUN_UP_SECONDS := 1.1
+const RUN_DOWN_SECONDS := 0.7
+const RUN_EASE := 0.8
+# Metres per step. Full pace lands 165 steps a minute, a brisk walk 137.
+const SHUFFLE_STEP := 0.5
+const WALK_STEP := 0.72
+const RUN_STEP := 1.2
+const WALK_TO_RUN := Vector2(1.9, 2.5) # Speeds between which a walk turns into a run.
+# Share of each running step with a foot on the floor. The rest is flight.
+const CONTACT := 0.66
+const RUN_HEAVE := 0.65 # Half of gravity times the squared 0.364 s step time.
+const WALK_HEAVE := 0.016
+const WALK_SWAY := 0.02
+const RUN_SWAY := 0.012
+const RUN_SURGE := 0.008
+const WALK_ROLL := 0.004
+const RUN_ROLL := 0.007
+# A fixed screen exaggerates head motion that eyes and balance cancel in life.
+const HEAD_MOTION := 0.65
+const PACE_SMOOTH := 11.0
+const STEP_JITTER := 0.03
+const HEAVE_JITTER := 0.08
 const MAX_STEP := 0.125 # Half a floor cell so the nearest edge stays on this side.
 const STAND := Vector3.UP * 1.65
 const SIT_SECONDS := 0.6
@@ -30,6 +51,7 @@ var fov := 80.0
 var seated := false
 var duck_db := 0.0
 var step_intensity := WALK_INTENSITY
+var foot := 1 # The foot that landed last, 0 left or 1 right.
 var standing: bool:
 	get: return not seated and _time >= SIT_SECONDS
 var moving: bool:
@@ -47,7 +69,14 @@ var _velocity := Vector3.ZERO
 var _sprint_progress := 0.0
 var _sprint_fov_progress := 0.0
 var _look_velocity := Vector2.ZERO
-var _stride := 0.0
+var _pace := 0.0
+var _phase := 0.5 # Progress from one landing to the next. Standing is mid-step.
+var _planted := true
+var _side := 1.0 # Follows foot, but only where the sway crosses zero.
+var _sway := 0.0
+var _step_scale := 1.0
+var _heave_scale := 1.0
+var _rng := RandomNumberGenerator.new()
 var _standing_angles := Vector3.ZERO
 var _from: Transform3D
 var _to: Transform3D
@@ -111,6 +140,12 @@ func stop() -> void:
 	_velocity = Vector3.ZERO
 	if standing and (_sprint_progress > 0.0 or _sprint_fov_progress > 0.0):
 		eye.fov = fov
+	if standing and _pace > 0.0:
+		_level()
+	_pace = 0.0
+	_phase = 0.5
+	_planted = true
+	_side = _foot_side()
 	_sprint_progress = 0.0
 	_sprint_fov_progress = 0.0
 	stop_look()
@@ -184,14 +219,15 @@ func step(delta: float, stick: Vector2, sprint := false) -> void:
 		heading = here.direction_to(_route[0])
 		if _route.size() == 1:
 			heading *= minf(1, sqrt(2 * here.distance_to(_route[0]) / (SPEED * EASE)))
-	# Ease walking and Shift independently so both can finish in the same quarter second.
 	var sprinting := sprint and stick != Vector2.ZERO
-	_sprint_progress = move_toward(_sprint_progress, 1.0 if sprinting else 0.0, delta / EASE)
-	_sprint_fov_progress = move_toward(_sprint_fov_progress, 1.0 if sprinting else 0.0,
-		delta / (SPRINT_FOV_IN_SECONDS if sprinting else SPRINT_FOV_OUT_SECONDS))
-	_velocity = _velocity.move_toward(heading * SPEED, SPEED * delta / EASE)
+	var run_seconds := RUN_UP_SECONDS if sprinting else RUN_DOWN_SECONDS
+	_sprint_progress = move_toward(_sprint_progress, 1.0 if sprinting else 0.0, delta / run_seconds)
+	_sprint_fov_progress = move_toward(_sprint_fov_progress, 1.0 if sprinting else 0.0, delta / run_seconds)
+	# Momentum makes a run slower to stop or turn than a walk.
+	_velocity = _velocity.move_toward(heading * SPEED, SPEED * delta / lerpf(EASE, RUN_EASE, sprint_blend))
 	var pace := velocity
 	if pace.is_zero_approx():
+		_stride(delta, 0.0, 0.0)
 		return
 	if moving:
 		body.global_position = here.move_toward(_route[0], pace.length() * delta)
@@ -203,15 +239,82 @@ func step(delta: float, stick: Vector2, sprint := false) -> void:
 			point = NavigationServer3D.map_get_closest_point(get_navigation_map(), point + motion / steps)
 		body.global_position = point
 	var moved := here.distance_to(body.global_position)
-	_stride += moved
-	if _stride >= 0.72:
-		_stride -= 0.72
-		var step_dt := delta if moving else minf(delta, 0.1)
-		var actual_speed := pace.length()
-		if not moving and step_dt > 0.0:
-			actual_speed = minf(actual_speed, moved / step_dt)
-		step_intensity = intensity_for_speed(actual_speed)
-		footstep.emit(Floor.surface(body.global_position))
+	var step_dt := delta if moving else minf(delta, 0.1)
+	_stride(delta, moved, minf(pace.length(), moved / step_dt) if step_dt > 0.0 else 0.0)
+
+
+static func step_length(speed: float) -> float:
+	if speed <= SPEED:
+		return lerpf(SHUFFLE_STEP, WALK_STEP, clampf(speed / SPEED, 0.0, 1.0))
+	return lerpf(WALK_STEP, RUN_STEP, clampf((speed - SPEED) / (SPRINT_SPEED - SPEED), 0.0, 1.0))
+
+
+# Height through one running step, landing at 0. The leg pushes back as a half
+# sine while the foot is down, then the body flies a parabola to the next landing.
+static func run_height(phase: float) -> float:
+	if phase < CONTACT:
+		return RUN_HEAVE * (phase * (CONTACT - phase) - CONTACT / PI * sin(PI * phase / CONTACT))
+	return RUN_HEAVE * (phase - CONTACT) * (1.0 - phase)
+
+
+# Move the feet by the ground really covered, so sound and camera share each landing.
+func _stride(delta: float, moved: float, speed: float) -> void:
+	if _pace == 0.0 and speed == 0.0:
+		return
+	_pace = lerpf(_pace, speed, 1.0 - exp(-PACE_SMOOTH * delta))
+	_phase += moved / (step_length(_pace) * _step_scale)
+	if _phase >= 1.0:
+		_phase = fposmod(_phase, 1.0)
+		_step_scale = 1.0 + _rng.randf_range(-STEP_JITTER, STEP_JITTER)
+		_heave_scale = 1.0 + _rng.randf_range(-HEAVE_JITTER, HEAVE_JITTER)
+		_land(intensity_for_speed(speed))
+		_side = _foot_side()
+	if speed > 0.0:
+		_planted = false
+	elif not _planted and _pace < 0.5 * SPEED:
+		# The trailing foot comes down beside the other one.
+		_planted = true
+		if _phase > 0.25:
+			_land(MIN_STEP_INTENSITY)
+	if _pace < 0.01 and speed == 0.0:
+		_pace = 0.0
+		_phase = 0.5
+		_side = _foot_side()
+	if _time < SIT_SECONDS:
+		_sway = 0.0
+		return
+	_sway = move_toward(_sway, 1.0, delta / EASE)
+	if _pace == 0.0 or session.reduced_motion:
+		_level()
+	else:
+		_pose()
+
+
+func _land(intensity: float) -> void:
+	foot = 1 - foot
+	step_intensity = intensity
+	footstep.emit(Floor.surface(body.global_position))
+
+
+func _foot_side() -> float:
+	return 1.0 if foot == 1 else -1.0
+
+
+func _pose() -> void:
+	var run := smoothstep(WALK_TO_RUN.x, WALK_TO_RUN.y, _pace)
+	var stroll := (1.0 - run) * minf(_pace / SPEED, 1.0)
+	var side := _side * sin(PI * _phase)
+	# Walking vaults over a straight leg, lowest just after the heel lands.
+	var height := run * _heave_scale * run_height(_phase) - stroll * WALK_HEAVE * cos(TAU * (_phase - 0.06))
+	var offset := Vector3(side * (run * RUN_SWAY + stroll * WALK_SWAY), height, run * RUN_SURGE * sin(TAU * _phase))
+	var amount := HEAD_MOTION * _sway
+	eye.position = STAND + offset.rotated(Vector3.UP, eye.rotation.y) * amount
+	eye.rotation.z = -side * (run * RUN_ROLL + stroll * WALK_ROLL) * amount
+
+
+func _level() -> void:
+	eye.position = STAND
+	eye.rotation.z = 0.0
 
 
 static func intensity_for_speed(speed: float) -> float:

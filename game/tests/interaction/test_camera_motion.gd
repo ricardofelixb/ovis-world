@@ -4,6 +4,15 @@ const Walk = preload("res://core/interaction/walk.gd")
 const MotionBlur = preload("res://core/interaction/motion_blur.gd")
 
 
+class Moment extends RefCounted:
+	var height: float
+	var side: float
+	var roll: float
+	var phase: float
+	var foot: int
+	var moved: float
+
+
 func _make_walk() -> Array:
 	var host := Node3D.new()
 	var body := Node3D.new()
@@ -159,7 +168,7 @@ func _mount_roaming() -> Loader:
 	return loader
 
 
-func test_shift_eases_speed_in_both_directions_over_a_quarter_second() -> void:
+func test_shift_builds_up_to_a_run_and_eases_back_to_a_walk() -> void:
 	var loader := _mount_roaming()
 	var map := _navigation_map()
 	var walk := controls.walk
@@ -167,7 +176,7 @@ func test_shift_eases_speed_in_both_directions_over_a_quarter_second() -> void:
 	check(is_equal_approx(walk.velocity.length(), Walk.SPEED), "starts at walking speed")
 	for sprint: bool in [true, false]:
 		for fraction: float in [0.15625, 0.5, 0.84375, 1.0]:
-			walk.step(0.0625, Vector2.UP, sprint)
+			walk.step((Walk.RUN_UP_SECONDS if sprint else Walk.RUN_DOWN_SECONDS) / 4.0, Vector2.UP, sprint)
 			var speed := lerpf(Walk.SPEED, Walk.SPRINT_SPEED, fraction if sprint else 1.0 - fraction)
 			check(is_equal_approx(walk.velocity.length(), speed), "sprint follows the S-curve at %s" % speed)
 	controls.free()
@@ -197,18 +206,18 @@ func test_sprint_fov_follows_speed_and_resets_on_release_menu_and_reduced_motion
 	controls.advance(0.125)
 	var onset := walk.eye.fov - walk.fov
 	check(onset > 0.0 and onset < 0.6, "sprint lens eases in gently at onset")
-	controls.advance(0.15)
+	controls.advance(Walk.RUN_UP_SECONDS / 2.0 - 0.125)
 	check(is_equal_approx(walk.eye.fov, walk.fov + 2.0), "sprint lens reaches halfway smoothly at mid-curve")
-	controls.advance(0.275)
+	controls.advance(Walk.RUN_UP_SECONDS / 2.0)
 	check(is_equal_approx(walk.eye.fov, walk.fov + 4.0), "full sprint widens the configured lens")
 	_shift(false)
-	controls.advance(0.225)
+	controls.advance(Walk.RUN_DOWN_SECONDS / 2.0)
 	check(is_equal_approx(walk.eye.fov, walk.fov + 2.0), "lens eases back smoothly on Shift release")
-	controls.advance(0.225)
+	controls.advance(Walk.RUN_DOWN_SECONDS / 2.0)
 	check(walk.eye.fov == walk.fov, "walking restores the configured lens exactly")
 
 	_shift(true)
-	controls.advance(0.55)
+	controls.advance(Walk.RUN_UP_SECONDS)
 	controls.picker.show()
 	controls.advance(0.01)
 	check(walk.eye.fov == walk.fov and walk.velocity == Vector3.ZERO, "menu clears sprint and its lens")
@@ -216,7 +225,7 @@ func test_sprint_fov_follows_speed_and_resets_on_release_menu_and_reduced_motion
 	controls.advance(0.125)
 	check(walk.eye.fov > walk.fov and walk.eye.fov < walk.fov + 0.6, "sprint lens starts fresh after a menu")
 	walk.session.reduced_motion = true
-	controls.advance(0.55)
+	controls.advance(Walk.RUN_UP_SECONDS)
 	check(walk.eye.fov == walk.fov and is_equal_approx(walk.velocity.length(), Walk.SPRINT_SPEED),
 		"reduced motion suppresses the lens change without slowing sprint")
 	_shift(false)
@@ -225,6 +234,88 @@ func test_sprint_fov_follows_speed_and_resets_on_release_menu_and_reduced_motion
 	controls.free()
 	loader.free()
 	NavigationServer3D.free_rid(map)
+
+
+# Step at 60 FPS and record the eye, the pace and every landing.
+func _travel(walk: Walk, seconds: float, stick: Vector2, sprint: bool, trace: Array[Moment]) -> void:
+	for i in roundi(seconds * 60.0):
+		var before := walk.body.global_position
+		walk.step(1.0 / 60.0, stick, sprint)
+		var now := Moment.new()
+		now.height = walk.eye.position.y - Walk.STAND.y
+		now.side = walk.eye.position.z
+		now.roll = walk.eye.rotation.z
+		now.phase = walk._phase
+		now.foot = walk.foot
+		now.moved = before.distance_to(walk.body.global_position)
+		trace.append(now)
+
+
+func _landings(trace: Array[Moment]) -> int:
+	var count := 0
+	for i in range(1, trace.size()):
+		if trace[i].foot != trace[i - 1].foot:
+			count += 1
+	return count
+
+
+func test_running_has_a_joggers_cadence_heave_and_run_out() -> void:
+	var loader := _mount_roaming()
+	var map := _navigation_map()
+	var walk := controls.walk
+	var saved_reduced := walk.session.reduced_motion
+	walk.session.reduced_motion = false
+	# The long aisle past the glass studios, facing east.
+	walk.arrive(Transform3D(Basis(Vector3.UP, -PI / 2.0), Vector3(-28, 0, 4.3)))
+	var trace: Array[Moment] = []
+	_travel(walk, Walk.RUN_UP_SECONDS + 0.5, Vector2.UP, true, trace)
+	trace.clear()
+	_travel(walk, 4.0, Vector2.UP, true, trace)
+	var landings := _landings(trace)
+	check(landings >= 10 and landings <= 12, "a jog lands 150 to 180 times a minute, got %d in 4 s" % landings)
+	var highest := -1.0
+	var lowest := 1.0
+	for now in trace:
+		highest = maxf(highest, now.height)
+		lowest = minf(lowest, now.height)
+	var heave := highest - lowest
+	check(heave > 0.045 and heave < 0.07, "the body rises and falls about 5.5 cm, got %.3f" % heave)
+	for i in range(1, trace.size()):
+		check(absf(trace[i].height - trace[i - 1].height) < 0.012, "the eye never jumps")
+		check(absf(trace[i].side - trace[i - 1].side) < 0.004, "the sway never jumps")
+		if trace[i].foot != trace[i - 1].foot:
+			check(trace[i].phase < 0.2 and absf(trace[i].height) < 0.012, "each landing sounds as the foot meets the floor")
+
+	var stop: Array[Moment] = []
+	_travel(walk, 1.6, Vector2.ZERO, false, stop)
+	var distance := 0.0
+	for now in stop:
+		distance += now.moved
+	check(distance > 0.5 and distance < 1.3, "a runner needs a couple of steps to stop, got %.2f m" % distance)
+	check(_landings(stop) in [1, 2, 3], "pulls up in a few steps and plants the last foot")
+	check(walk.eye.position == Walk.STAND and walk.eye.rotation.z == 0.0, "stands level again")
+
+	walk.session.reduced_motion = true
+	trace.clear()
+	_travel(walk, 1.5, Vector2.UP, true, trace)
+	for now in trace:
+		check(now.height == 0.0 and now.side == 0.0 and now.roll == 0.0, "reduced motion keeps the head still")
+	check(_landings(trace) > 2, "reduced motion still sounds each step")
+	walk.session.reduced_motion = saved_reduced
+	controls.free()
+	loader.free()
+	NavigationServer3D.free_rid(map)
+
+
+func test_run_height_follows_a_body_in_stance_and_flight() -> void:
+	check(is_zero_approx(Walk.run_height(0.0)) and is_zero_approx(Walk.run_height(Walk.CONTACT)), "level at landing and take-off")
+	check(Walk.run_height(Walk.CONTACT / 2.0) < -0.05, "the leg compresses under the body")
+	check(Walk.run_height((1.0 + Walk.CONTACT) / 2.0) > 0.015, "both feet leave the floor")
+	var e := 0.0005
+	for seam: float in [0.0, Walk.CONTACT]:
+		var before := (Walk.run_height(1.0 if seam == 0.0 else seam) - Walk.run_height((1.0 if seam == 0.0 else seam) - e)) / e
+		var after := (Walk.run_height(seam + e) - Walk.run_height(seam)) / e
+		check(absf(before - after) < 0.01, "speed carries through landing and take-off")
 
 
 func _make_motion_blur() -> Array:
