@@ -216,3 +216,22 @@ func test_cabinets_are_solid_and_clear_of_the_promenade_on_mount() -> void:
 		query.transform.origin.z = 5.5 if west else 4.75
 		check(space.intersect_shape(query).is_empty(), "Clear shoulder at the navigation edge")
 	view.free()
+
+
+func test_gallery_grain_runs_along_every_post_and_rail_in_metres() -> void:
+	var post := BoxMesh.new()
+	post.size = Vector3(0.08, 4, 0.14)
+	var rail := BoxMesh.new()
+	rail.size = Vector3(3, 0.2, 0.12)
+	var tool := SurfaceTool.new()
+	tool.append_from(post, 0, Transform3D.IDENTITY)
+	tool.append_from(rail, 0, Transform3D.IDENTITY)
+	var arrays := preload("res://worlds/meridian/gallery.gd").veneer(tool.commit()).surface_get_arrays(0)
+	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	for box in 2:
+		var bounds := Rect2(uv[box * 24], Vector2.ZERO)
+		# BoxMesh lists the four corners of its front face at the even indices.
+		for corner: int in [2, 4, 6]:
+			bounds = bounds.expand(uv[box * 24 + corner])
+		var expected := Vector2(4, 0.08) if box == 0 else Vector2(3, 0.2)
+		check(bounds.size.distance_to(expected) < 0.001, "Grain along the longest edge: %s" % bounds.size)

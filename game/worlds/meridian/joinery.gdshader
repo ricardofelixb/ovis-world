@@ -8,9 +8,12 @@ varying vec3 bay;
 varying vec3 face;
 
 void vertex() {
-	// Face-centred metres. Leave the baked islands and collision hulls intact.
+	// Face-centred metres, scaled by the veneer repeat. Leave the baked islands and collision hulls intact.
 	extent = abs(UV);
-	grain = (UV + vec2(dot(VERTEX, NORMAL), dot(VERTEX, NORMAL) * 0.47)) * vec2(0.47, 0.94);
+	// Shift by the face's centre, so no two boards or doors share a figure.
+	vec3 seat = VERTEX - TANGENT * UV.x - cross(NORMAL, TANGENT) * UV.y;
+	float shift = dot(seat, vec3(1.0, 0.83, 0.71));
+	grain = (UV + vec2(shift, shift * 0.7)) * vec2(0.5555556, 1.0733753);
 	float depth = min(min(abs(VERTEX.x + 28.735), abs(VERTEX.x + 19.065)),
 	                  min(abs(VERTEX.x + 17.935), abs(VERTEX.x - 16.425)));
 	float center = VERTEX.x > 0.0 ? -1.32 : (VERTEX.x < -24.0 ? -1.16 : -0.56);
