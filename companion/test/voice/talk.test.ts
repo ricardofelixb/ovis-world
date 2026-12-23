@@ -898,6 +898,7 @@ test("world updates while the early answer is synthesized neither cut nor repeat
 test.each([
   ["Orion rises.", []], ["Orion rises.\n\nVega sets.", ["Vega sets."]], ["Orion rises. Vega sets.", ["Vega sets."]],
   ["Orion rises, and Vega sets.", ["and Vega sets."]], ["Orion rises—Vega sets.", ["Vega sets."]], ["Orion rises. ✅", []],
+  ["Orion rises ✅ and Vega sets.", ["✅ and Vega sets."]],
   ["Orion rises.5 degrees.", ["Orion rises.5 degrees."]], ["Orion rises% more.", ["Orion rises% more."]],
 ])("a final of %j never repeats the early answer, and the take closes", async (final, rest) => {
   await using f = await fixture("", "", undefined, "claude");
@@ -910,6 +911,18 @@ test.each([
   await until(f.closed, 9000);
   expect(f.requests.map(r => r.text)).toEqual(["Orion rises.", ...rest]);
   if (!rest.length) expect(f.frames.at(-1)).toMatchObject({ confirm_id: "talk-1", text: "", final: true, error: "" });
+}, 12000);
+
+test("a symbol in the early answer doesn't make the final repeat it", async () => {
+  await using f = await fixture("", "", undefined, "claude");
+  await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  const reply = f.answer(text("Orion rises ✅"), tool);
+  await until(() => f.said().length === 1);
+  reply.parts.push(text("Orion rises, and Vega sets.", "final_answer"));
+  await f.status("done", 1);
+  await until(f.closed, 9000);
+  expect(f.requests.at(-1)?.text).toBe("and Vega sets.");
 }, 12000);
 
 test("the take closes when work ends without a final message", async () => {
@@ -937,6 +950,20 @@ test.each([
   expect(f.requests).toBeEmpty();
   expect(f.frames.at(-1)).toMatchObject({ confirm_id: "talk-1", text: "", final: true, error: "" });
 }, 12000);
+
+test("a recorded message keeps the take open until the agent has worked on it", async () => {
+  await using f = await fixture("", "", undefined, "claude");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  const reply = f.answer(tool);
+  await f.status("done");
+  await Bun.sleep(6000);
+  expect(f.closed()).toBeFalse();
+  await f.status("working");
+  reply.parts.push(text("All done.", "final_answer"));
+  await f.status("done", 1);
+  await until(f.closed, 9000);
+  expect(f.said()).toEqual(["All done."]);
+}, 18000);
 
 test("waits for a message the agent takes in only after a long tool call, and never matches an older copy", async () => {
   await using f = await fixture("", "", undefined, "claude");

@@ -308,7 +308,7 @@ func _early_mix(session: SessionState) -> void:
 	var lead: Dictionary = session.mirror.agents.a
 	lead.attention = "working"
 	session.mirror.changed.emit()
-	for ending: String in ["error", "final", "nothing", "escape", "talk"]:
+	for ending: String in ["error", "silent error", "final", "nothing", "escape", "talk"]:
 		# _take ends the reply. Before the next update, say that more is on its way.
 		var reply := _take("a", true, 1)
 		reply.more = true
@@ -316,14 +316,15 @@ func _early_mix(session: SessionState) -> void:
 		peer.received.emit(reply)
 		await _levels("early answer")
 		assert(sheep.input.speaking_envelope > 0.1 and "replying" in status.text)
-		if ending == "error":
+		if ending.ends_with("error"):
 			# The final message fails partway while the early answer still plays.
 			var failed := reply.merged({"sentence_id":12, "text":"All done.", "final":false, "more":false}, true)
 			peer.received.emit(failed)
-			peer.pcm.emit(_tone(12, 1).slice(0, 16 + 9600))
+			if ending == "error":
+				peer.pcm.emit(_tone(12, 1).slice(0, 16 + 9600))
 			failed.merge({"final":true, "error":"Voice unavailable"}, true)
 			peer.received.emit(failed)
-			assert(speaker.queue.size() == 2 and peer.frames.is_empty(), "a failed final doesn't cut off queued audio")
+			assert(speaker.queue.size() == (2 if ending == "error" else 1) and peer.frames.is_empty(), "a failed final doesn't cut off queued audio")
 			var began := Time.get_ticks_msec()
 			while speaker.queue and Time.get_ticks_msec() - began < 3000:
 				await process_frame
