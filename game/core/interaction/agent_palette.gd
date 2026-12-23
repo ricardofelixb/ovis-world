@@ -10,6 +10,7 @@ const Seating = preload("res://core/presentation/seating.gd")
 const Floor = preload("res://core/presentation/desk_binder.gd").Floor
 const FloorPicker = preload("res://core/arrival/floor_picker.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
+const UsageStrip = preload("usage_strip.gd")
 const Priority = Board.Team.Priority
 const WIDTH := 620
 const HEAD := 128
@@ -18,11 +19,14 @@ const FOOT := 40
 const ROW := 58
 const GROUP := 34
 const MAX_LIST_HEIGHT := 540
+# The usage strip never squeezes the list below this.
+const MIN_LIST_HEIGHT := GROUP + ROW * 3
 
 ## Section headers are {"title"}; agent rows carry "key".
 var rows: Array[Dictionary] = []
 var selected := ""
 var search := LineEdit.new()
+var strip := UsageStrip.new()
 var _agents := {}
 var _seating: Seating
 var _floors: Array[Floor] = []
@@ -55,6 +59,7 @@ func _init() -> void:
 		if not search.text.strip_edges().is_empty():
 			selected = ""
 		_rebuild())
+	_plate.add_child(strip)
 	_plate.add_child(_list)
 	_list.clip_contents = true
 	_list.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -66,6 +71,7 @@ func open(agents: Dictionary, seating: Seating, floors: Array[Floor], stale: boo
 	search.text = ""
 	selected = preferred
 	_scroll = 0
+	strip.reserve()
 	update(agents, seating, floors, stale)
 	show()
 	if is_inside_tree():
@@ -196,7 +202,15 @@ func _layout() -> void:
 	_plate.position = ((screen - _plate.size * zoom) / 2).round()
 	search.position = Vector2(EDGE, 74)
 	search.size = Vector2(_plate.size.x - EDGE * 2, 40)
-	_list.position = Vector2(EDGE, HEAD)
+	# The strip borrows from the list, so nothing above it moves.
+	var lines := clampi(floori((_list_height - MIN_LIST_HEIGHT) / float(UsageStrip.ROW)), 0, strip.rows)
+	strip.shown = lines
+	strip.visible = lines > 0
+	strip.position = Vector2(EDGE, HEAD)
+	strip.size = Vector2(_plate.size.x - EDGE * 2, lines * UsageStrip.ROW)
+	strip.queue_redraw()
+	_list_height -= lines * UsageStrip.ROW
+	_list.position = Vector2(EDGE, HEAD + lines * UsageStrip.ROW)
 	_list.size = Vector2(_plate.size.x - EDGE * 2, _list_height)
 	_reveal()
 

@@ -15,7 +15,7 @@ export function hireId(value: unknown): value is string {
   return typeof value === "string" && /^[A-Za-z0-9_.:-]{1,128}$/.test(value);
 }
 
-function displayName(value: string, fallback: string, workspaceId?: string) {
+export function displayName(value: string, fallback: string, workspaceId?: string) {
   const name = typeof value === "string" ? Bun.stripANSI(value).replace(/\p{Cf}/gu, "").replace(/[\s\p{Cc}]+/gu, " ").trim() : "";
   const bounded = name.slice(0, MAX_LABEL_CHARS).replace(/\p{Cs}/gu, "").trimEnd();
   return bounded && bounded !== workspaceId && name !== workspaceId && !/[/\\]/.test(name) ? bounded : fallback;

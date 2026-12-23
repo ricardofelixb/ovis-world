@@ -49,7 +49,7 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | Step back or forward through visited agents | Ctrl+Shift+Left / Ctrl+Shift+Right |
 | Jump between live leads on the current floor while roaming | Ctrl+Tab / Ctrl+Shift+Tab |
 | Change floors | Ctrl+Shift+F anywhere, or E at the FLOORS panel by the lift |
-| Search agents on every floor and go to one | Ctrl+Shift+A |
+| Search agents on every floor and go to one, with your subscription usage on top | Ctrl+Shift+A |
 | Office overview | Ctrl+Shift+O opens or closes the overview, even while seated. Arrows, WASD or HJKL move between desks. Tab / Shift+Tab cycles through agents on this floor. Enter, Space or click visits a desk. PageUp / PageDown, `[` / `]`, 1–9, the wheel or a row click switches floors. Left past the first desk focuses the floor list, then Up / Down switches floors and Right or Enter returns to desks. Esc closes. |
 | Star your starting floor | F in the floor directory |
 | Hire an agent | E at a vacant desk |

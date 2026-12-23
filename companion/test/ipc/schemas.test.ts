@@ -95,6 +95,27 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   for (const invalid of [{ extra: 1 }, { message: "raw" }, { status: "started" }, { status: "" }, { id: "" }, { id: "x".repeat(129) }]) {
     expect(validate({ ...dismissResult, ...invalid })).toBeFalse();
   }
+  for (const type of ["usage.read", "usage.report"]) {
+    expect(frame(type)).toBeDefined();
+    for (const id of ["", 1, "x".repeat(129), "bad/id"]) expect(validate({ ...frame(type), id })).toBeFalse();
+    expect(validate({ ...frame(type), extra: 1 })).toBeFalse();
+  }
+  const usage = frame("usage.report");
+  const [plan] = usage.plans;
+  const [limit] = plan.windows;
+  expect(validate({ v: 1, type: "usage.report", id: "u", plans: [], error: "unavailable" })).toBeTrue();
+  expect(validate({ ...usage, error: "other" })).toBeFalse();
+  expect(validate({ ...usage, plans: Array(33).fill(plan) })).toBeFalse();
+  expect(validate({ ...usage, plans: [{ provider: "kimi", windows: [] }] })).toBeTrue();
+  for (const invalid of [{ account: "me@example.com" }, { key: "claude:a" }, { read_on: "Sky" }, { provider: "" },
+    { plan: "" }, { plan: "x".repeat(41) }, { plan: "a\nb" }, { plan: "me@example.com" }, { problem: "other" }, { age_ms: -1 },
+    { windows: Array(17).fill(limit) }]) {
+    expect(validate({ ...usage, plans: [{ ...plan, ...invalid }] }), JSON.stringify(invalid)).toBeFalse();
+  }
+  for (const invalid of [{ kind: "year" }, { used_percent: 101 }, { used_percent: -1 }, { resets_in_ms: -1 },
+    { scope: "" }, { scope: "x".repeat(41) }, { resets_at: "2026-01-01T00:00:00Z" }]) {
+    expect(validate({ ...usage, plans: [{ ...plan, windows: [{ ...limit, ...invalid }] }] }), JSON.stringify(invalid)).toBeFalse();
+  }
   for (const type of ["desk.terminal.grid", "desk.terminal.rows"]) {
     const image = [42, 1, -1, 0.5, -0.25, 2, 1, 0, 0, 20, 20];
     expect(validate({ ...frame(type), images: [image] })).toBeTrue();
