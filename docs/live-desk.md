@@ -25,7 +25,7 @@ Each room has a board with the open pull requests of its workspace, read through
 | Amber | Anything else that is open, such as running checks or a pending review |
 | Unlit | Draft |
 
-The board holds eight cards, ready ones first, and counts the rest as **+N more**. A pull request that merges while you're in the room gets a **MERGED** stamp for about three minutes. Dimmed cards are the last known state, kept because a read failed or the host is away. World reads the list about every two minutes and each pull request at most every five while nothing about it changes, and only while its window is focused.
+The board holds eight cards, ready ones first, and counts the rest as **+N more**. A pull request that merges while you're in the room gets a **MERGED** stamp for about three minutes. Dimmed cards are the last known state, kept because a read failed or the host is away. World reads the list about every two minutes and each pull request at most every five while nothing about it changes, and only while its window is focused. The list of every other floor's PC is read once, after the floor you're on, so those boards are already full when you get there.
 
 Look at a card from up to about three metres away and press **E** to pick it up. A click or **Enter** does the same. It turns over on its way to you and has the details on its back: the state in words, checks with the names of a few that failed, review, unresolved threads, author and branches. **Enter** opens the pull request in your browser. **E** or **Esc** puts the card back in its slot, even while it is still moving. Scroll a long description with the wheel, the up and down arrows or **Page Up** and **Page Down**. With reduced motion the card appears at once.
 

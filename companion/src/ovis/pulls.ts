@@ -8,7 +8,7 @@ import { pullPages } from "./extensions/github";
 import { hireId } from "./hire";
 import { githubUrl, pageDetails, viewDetails } from "./pull-details";
 
-interface WatchRequest { type: "prs.watch"; rooms: { machine_id: string; workspace_id: string }[]; paused: boolean }
+interface WatchRequest { type: "prs.watch"; rooms: { machine_id: string; workspace_id: string }[]; paused: boolean; ahead?: string[] }
 interface OpenRequest { type: "prs.open"; id: string; machine_id: string; workspace_id: string; card_id: string; full?: true }
 export type PullsRequest = WatchRequest | OpenRequest | { type: "prs.close"; id: string };
 
@@ -20,8 +20,9 @@ const MAX_PULL_BACKOFF_MS = 1_200_000;
 const STAMP_MS = 180_000;
 // Someone is looking at a picked-up card. Each `gh` run is given up on after 20 s.
 const CARD_READ_MS = 25_000;
-const MAX_READS = 2;
+const MAX_READS = 4;
 const MAX_ROOMS = 3;
+const MAX_AHEAD = 16;
 const MAX_ITEMS = 500;
 const CARDS = 8;
 // Reads go a little past the shown cards, or a ready one could hide behind the overflow.
@@ -102,10 +103,19 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
   let held: Held | undefined;
   const machines = new Map<string, Machine>();
   let rooms: Room[] = [];
+  /** PCs of the other floors that haven't been read yet. Each gets one overview, so its boards are there on arrival. */
+  let ahead: string[] = [];
+  const tried = new Set<string>();
   let paused = true;
   let reads = 0;
   let cancel: (() => void) | undefined;
   owner.addEventListener("abort", () => cancel?.(), { once: true });
+
+  function machineFor(id: string) {
+    const pc: Machine = machines.get(id) ?? { id, pulls: new Map(), asked: -Infinity, next: 0, failures: 0, reading: false, loaded: false, stale: false };
+    machines.set(id, pc);
+    return pc;
+  }
 
   const roomsOf = (pc: Machine, p: Pull) => rooms.filter(r => r.machine === pc.id && p.workspaces.includes(r.workspace));
 
@@ -280,6 +290,7 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
 
   async function readOverview(pc: Machine) {
     pc.reading = true;
+    tried.add(pc.id);
     pc.asked = clock.now();
     let report: PullRequestsOverviewResponse | undefined;
     try {
@@ -294,6 +305,8 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
     pc.notice = NOTICES[report?.cli_warning?.code ?? ""];
     pc.failures = pc.stale ? pc.failures + 1 : 0;
     pc.next = pc.asked + backoff(OVERVIEW_MS, pc.failures, MAX_OVERVIEW_BACKOFF_MS);
+    // A read ahead that failed leaves nothing behind, so the visit starts afresh.
+    if (pc.stale && !pc.pulls.size && !rooms.some(r => r.machine === pc.id)) machines.delete(pc.id);
     update();
   }
 
@@ -362,11 +375,18 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
       }
       wake = Math.min(wake, pc.next);
       if (pc.stale) continue;
-      for (const p of rooms.filter(r => r.machine === pc.id).flatMap(r => candidates(pc, r))) {
+      // The top of every board comes before the end of any.
+      const queue = rooms.filter(r => r.machine === pc.id).flatMap(r => candidates(pc, r).map((p, place) => ({ p, place })));
+      for (const { p } of queue.sort((a, b) => a.place - b.place)) {
         if (p.reading) continue;
         if (now < p.next) wake = Math.min(wake, p.next);
         else if (reads < MAX_READS) void readPull(pc, p);
       }
+    }
+    // Only once this floor has everything it asked for.
+    if (!reads && ![...machines.values()].some(pc => pc.reading)) {
+      const id = ahead.find(id => !machines.has(id) && !tried.has(id));
+      if (id) void readOverview(machineFor(id));
     }
     if (wake < Infinity) cancel = clock.wait(wake - now, update);
   }
@@ -382,13 +402,13 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
       const { machine_id: machine, workspace_id: workspace } = room ?? {};
       if (!machineId(machine) || typeof workspace !== "string" || !workspace || workspace.length > 256) continue;
       const known = rooms.find(r => r.machine === machine && r.workspace === workspace);
-      const pc = machines.get(machine) ?? { id: machine, pulls: new Map(), asked: -Infinity, next: 0, failures: 0, reading: false, loaded: false, stale: false };
-      machines.set(machine, pc);
+      const pc = machineFor(machine);
       // Arriving or coming back doesn't wait out a backoff, only the normal interval.
       if (!known || paused) pc.next = Math.min(pc.next, pc.asked + OVERVIEW_MS);
       next.set(`${machine}/${workspace}`, { ...(known ?? { machine, workspace, since: now, order: [] }), sent: "" });
     }
     rooms = [...next.values()];
+    ahead = Array.isArray(msg.ahead) ? msg.ahead.slice(0, MAX_AHEAD).filter(machineId) : [];
     paused = msg.paused !== false;
     if (!paused && !learned && rooms.some(r => r.machine === "local")) {
       learned = true;

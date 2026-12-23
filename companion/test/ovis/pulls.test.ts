@@ -47,7 +47,7 @@ const agent = (paneId: string, workspaceId: string, machineId = "local") =>
 async function office(run: (office: {
   host: { items: object[]; views: Record<number, object>; warning: object | null; broken: boolean; viewsBroken: boolean; hold?: Promise<void>;
     holdViews?: Promise<void>; github?: (route: string, query: URLSearchParams) => Response | Promise<Response> };
-  watch(rooms: [string, string][], paused?: boolean): Promise<void>;
+  watch(rooms: [string, string][], paused?: boolean, ahead?: string[]): Promise<void>;
   after(ms: number): Promise<void>;
   boards: Board[]; board(workspace?: string): Board | undefined; states(workspace?: string): Record<number, string>;
   open(number: number, id?: string, workspace?: string, machine?: string): Promise<Detail | undefined>; shut(id: string): Promise<void>;
@@ -112,8 +112,8 @@ async function office(run: (office: {
       most: () => most,
       states: workspace => Object.fromEntries((board(workspace)?.cards ?? []).map(c => [c.number, c.state])),
       overviews: () => matching(/workspace\/prs/), reads: () => matching(/workspace\/pr\?/),
-      async watch(rooms, paused = false) {
-        request({ type: "prs.watch", rooms: rooms.map(([machine_id, workspace_id]) => ({ machine_id, workspace_id })), paused });
+      async watch(rooms, paused = false, ahead) {
+        request({ type: "prs.watch", rooms: rooms.map(([machine_id, workspace_id]) => ({ machine_id, workspace_id })), paused, ...(ahead && { ahead }) });
         await settle();
       },
       async after(ms) {
@@ -322,21 +322,71 @@ test("a remote PC is read through its own route and panes", async () => {
   });
 });
 
-test("an unchanged office reads the overview every two minutes and each card every five, two at a time", async () => {
+test("an unchanged office reads the overview every two minutes and each card every five, four at a time", async () => {
   await office(async ({ host, watch, after, overviews, reads, most, boards }) => {
     host.items = [1, 2, 3, 4, 5].map(n => item(n));
     await watch([["local", "w"]]);
     const shown = boards.length;
-    expect([overviews().length, reads().length, most()]).toEqual([1, 5, 2]);
+    expect([overviews().length, reads().length, most()]).toEqual([1, 5, 4]);
     await after(2 * MINUTE - SECOND);
     expect(overviews()).toHaveLength(1);
     await after(3 * MINUTE - SECOND);
     expect([overviews().length, reads().length]).toEqual([3, 5]);
     await after(2 * SECOND);
-    expect([overviews().length, reads().length, most()]).toEqual([3, 10, 2]);
+    expect([overviews().length, reads().length, most()]).toEqual([3, 10, 4]);
     expect(overviews().join()).not.toContain("refresh");
     // Nothing changed, so the game hears nothing.
     expect(boards).toHaveLength(shown);
+  });
+});
+
+test("the top of every room's board is read before the end of any", async () => {
+  await office(async ({ host, watch, reads }) => {
+    host.items = [1, 2, 3, 4, 5, 6].flatMap(n => [item(n), item(n + 10, { repo_workspace_id: "w2" })]);
+    await watch([["local", "w"], ["local", "w2"]]);
+    const order = reads().map(read => Number(/pr_number=(\d+)/.exec(read)![1]));
+    expect(order.slice(0, 4).sort((a, b) => a - b)).toEqual([5, 6, 15, 16]);
+    expect(order).toHaveLength(12);
+  });
+});
+
+test("the PCs of other floors are read once ahead of a visit, after this floor", async () => {
+  await office(async ({ host, watch, after, boards, states, overviews, reads }) => {
+    host.items = [item(1)];
+    await watch([["local", "w"]], true, ["sky"]);
+    expect(overviews()).toEqual([]);
+    await watch([["local", "w"]], false, ["sky", "../x"]);
+    expect(overviews()).toEqual(["GET /api/workspace/prs", "GET /api/machines/sky/workspace/prs"]);
+    expect(reads()).toHaveLength(1);
+    expect(boards.every(b => b.machine_id === "local")).toBeTrue();
+    await after(MINUTE);
+    expect(overviews()).toHaveLength(2);
+    boards.length = 0;
+    const visit = watch([["sky", "w"]], false, ["local"]);
+    // From memory, before anything is read again.
+    expect(boards).toMatchObject([{ machine_id: "sky", cards: [{ number: 1, state: "waiting" }] }]);
+    await visit;
+    expect(states()).toEqual({ 1: "waiting" });
+    expect(overviews()).toHaveLength(2);
+    await after(MINUTE);
+    expect(overviews()).toHaveLength(3);
+  });
+});
+
+test("a failed read ahead is not repeated, and the visit starts afresh", async () => {
+  await office(async ({ host, watch, after, boards, overviews }) => {
+    host.items = [item(1)];
+    await watch([["local", "w"]]);
+    host.broken = true;
+    await watch([["local", "w"]], false, ["sky"]);
+    await after(MINUTE);
+    expect(overviews().filter(read => read.includes("sky"))).toHaveLength(1);
+    host.broken = false;
+    boards.length = 0;
+    await watch([["sky", "w"]]);
+    expect(overviews().filter(read => read.includes("sky"))).toHaveLength(2);
+    expect(boards.some(b => b.stale)).toBeFalse();
+    expect(boards.at(-1)!.cards).toHaveLength(1);
   });
 });
 

@@ -8,6 +8,7 @@ signal received(frame: Dictionary)
 const TerminalView = preload("res://core/terminal/terminal_view.gd")
 const PaneFoley = preload("res://core/audio/pane_foley.gd")
 const ASYNC_PARSE_BYTES := 4096
+const STALL_MS := 1000
 
 enum State { STARTING, CONNECTING, READY, RECONNECTING, INCOMPATIBLE, STOPPED }
 
@@ -29,6 +30,7 @@ var _peer: WebSocketPeer
 var _token := ""
 var _beat := 0
 var _last_seen := 0
+var _polled := 0
 var _parse_queue: Array[_ParseJob] = []
 var _dispose_tasks := PackedInt64Array()
 static var _clip_serial := 0
@@ -56,6 +58,7 @@ func connect_local(port: int, token: String) -> void:
 	_peer.outbound_buffer_size = 16 * 1024 * 1024 + 65536
 	_token = token
 	_last_seen = Time.get_ticks_msec()
+	_polled = _last_seen
 	mirror.needs_snapshot = true
 	host_state = ""
 	state = State.CONNECTING
@@ -165,6 +168,9 @@ func poll() -> void:
 	_reap_disposals()
 	_peer.poll()
 	var now := Time.get_ticks_msec()
+	# While our own frame stalls, as when shaders first compile, the peer isn't silent.
+	_last_seen += maxi(0, now - _polled - STALL_MS)
+	_polled = now
 	if _peer.get_ready_state() == WebSocketPeer.STATE_OPEN and not _token.is_empty():
 		send({"v": 1, "type": "hello", "major": 1, "minor": 0, "protocol": "ovis-world-ipc",
 			"game_version": ProjectSettings.get_setting("application/config/version", "dev"), "token": _token})

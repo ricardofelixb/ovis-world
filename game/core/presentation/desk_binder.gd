@@ -474,7 +474,13 @@ func _show_pull_requests() -> void:
 		projects.append(seating.room_project(current_floor, i * Seating.ROOM + 1))
 	var owner := seating.floor_machine(current_floor)
 	var pc := "this PC" if owner == "local" else floors[current_floor - 1].machine
-	pr_boards.show_rooms(projects, current_floor, pc, _live_link() and not stale)
+	var ahead := []
+	for number in range(1, seating.floor_count + 1):
+		var other := seating.floor_machine(number)
+		var source: Dictionary = _session.mirror.machines.get(other, {})
+		if other != owner and other not in ahead and source.get("state") == "connected":
+			ahead.append(other)
+	pr_boards.show_rooms(projects, current_floor, pc, _live_link() and not stale, ahead)
 
 
 func _paint_labels(entry: Floor) -> void:

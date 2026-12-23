@@ -70,6 +70,10 @@ func _watched() -> Array:
 	return peer.watches[-1].rooms
 
 
+func _ahead() -> Array:
+	return peer.watches[-1].get("ahead", [])
+
+
 func _card(number: int, room := 0) -> Card:
 	return boards[room].cards.get("%016x" % number)
 
@@ -90,7 +94,7 @@ func test_each_room_shows_its_own_workspace_and_a_vacant_room_stays_empty() -> v
 	_office()
 	check(boards.size() == 3, "One board per room")
 	check(peer.watches == [{"v":1, "type":"prs.watch", "rooms":[{"machine_id":"local", "workspace_id":"w1"},
-		{"machine_id":"local", "workspace_id":"w2"}], "paused":false}], "Ask once for the occupied rooms on this floor")
+		{"machine_id":"local", "workspace_id":"w2"}], "paused":false, "ahead":["west"]}], "Ask once for the occupied rooms on this floor")
 	_show([_row(3), _row(1, "blocked")], {"more":5})
 	_show([_row(7, "draft")], {}, "w2")
 	_show([_row(9)], {}, "w1", "west")
@@ -118,6 +122,32 @@ func test_another_floor_replaces_the_cards_at_once() -> void:
 	_show([_row(4)], {}, "w1", "west")
 	check(_numbers(boards[0]) == [4] and _card(4).position == PrBoard.slot(0) and _moving().is_empty(),
 		"The first cards are simply there")
+	_done()
+
+
+func test_the_other_floors_are_asked_for_ahead_while_their_pc_is_connected() -> void:
+	_office()
+	check(_ahead() == ["west"], "the other floor's PC")
+	loader.binder.travel(2)
+	check(_watched() == [{"machine_id":"west", "workspace_id":"w1"}] and _ahead() == ["local"], "seen from there")
+	loader.binder.travel(1)
+	var west: Dictionary = session.mirror.machines.west
+	west.state = "unreachable"
+	session.mirror.changed.emit()
+	check(_ahead().is_empty(), "a PC that is away is left alone")
+	_done()
+
+
+func test_every_look_is_drawn_before_the_boards_fill() -> void:
+	_office()
+	var looks := Card.looks()
+	var shown := {}
+	for part: MeshInstance3D in looks.find_children("*", "MeshInstance3D", true, false):
+		if part.is_visible():
+			shown[part.mesh] = true
+	for part: String in ["plate", "edge", "bezel", "stamp", "ready|lit", "draft|lit"]:
+		check(shown.has(Card._mesh(part)), part)
+	looks.free()
 	_done()
 
 
