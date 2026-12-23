@@ -75,6 +75,10 @@ func test_terminal_images_and_speech_pcm_keep_wire_order() -> void:
 	check(events == ["welcome", 42, 43, "desk.terminal.rows", "speech.preview.audio", "pcm", "speech.preview.audio"],
 		"images precede their patch and PCM follows its header even when queued behind that patch")
 	check(audio == [pcm], "only unchanged speech reaches the speaker")
+	check(Link._is_terminal_frame('{"v":1,"type":"desk.terminal.rows","rows":[]}')
+		and Link._is_terminal_frame('{"v":1,"type":"desk.terminal.grid","cols":1,"rows":1}')
+		and not Link._is_terminal_frame('{"v":1,"type":"world.patch","ops":[]}'),
+		"small terminal grid and row packets offload to the worker queue while control patches stay inline")
 	var png := Image.create_empty(1, 1, false, Image.FORMAT_RGBA8).save_png_to_buffer()
 	link.image_paste(0x12345678, png)
 	var binary := PackedByteArray()

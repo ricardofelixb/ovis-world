@@ -157,6 +157,10 @@ func _deliver(message: Dictionary, now: int, async_dispose: bool) -> void:
 			_dispose_tasks.append(WorkerThreadPool.add_task(_dispose_worker.bind(message)))
 
 
+static func _is_terminal_frame(text: String) -> bool:
+	return text.contains('"desk.terminal.rows"') or text.contains('"desk.terminal.grid"')
+
+
 func poll() -> void:
 	_reap_disposals()
 	_peer.poll()
@@ -217,14 +221,16 @@ func poll() -> void:
 				continue
 			image_key = packet.decode_u32(4)
 		elif _parse_queue.is_empty() and packet.size() < ASYNC_PARSE_BYTES:
-			var frame: Variant = JSON.parse_string(packet.get_string_from_utf8())
-			if frame is Dictionary:
-				var frame_dict: Dictionary = frame
-				_prepare_frame(frame_dict)
-				_deliver(frame_dict, now, false)
-				if not _peer:
-					return
-			continue
+			var text := packet.get_string_from_utf8()
+			if not _is_terminal_frame(text):
+				var frame: Variant = JSON.parse_string(text)
+				if frame is Dictionary:
+					var frame_dict: Dictionary = frame
+					_prepare_frame(frame_dict)
+					_deliver(frame_dict, now, false)
+					if not _peer:
+						return
+				continue
 		_last_seen = now
 		var job := _ParseJob.new()
 		job.raw = packet

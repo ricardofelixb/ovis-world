@@ -5,6 +5,7 @@ extends RefCounted
 const REPAINT_MS := 300
 const MIN_GLYPHS := 12
 var _cells := PackedInt64Array()
+var _row_used := PackedInt32Array()
 var _cols := 0
 var _seq := 0
 var _next_stroke := 0
@@ -12,6 +13,7 @@ var _next_stroke := 0
 
 func clear() -> void:
 	_cells.clear()
+	_row_used.clear()
 	_seq = 0
 	_next_stroke = 0
 
@@ -41,8 +43,10 @@ static func hash_frame(frame: Dictionary) -> void:
 		var frame_cols: int = frame.get("cols", 0)
 		var hashes: Array[PackedInt64Array] = []
 		var indices := PackedInt32Array()
+		var used := PackedInt32Array()
 		hashes.resize(rows_arr.size())
 		indices.resize(rows_arr.size())
+		used.resize(rows_arr.size())
 		for i in rows_arr.size():
 			var row: Dictionary = rows_arr[i]
 			indices[i] = row.index
@@ -50,12 +54,17 @@ static func hash_frame(frame: Dictionary) -> void:
 				if frame_cols <= 0:
 					return
 				var row_runs: Array = row.runs
-				hashes[i] = _hash_row_runs(row_runs, frame_cols)
+				var row_hashes := _hash_row_runs(row_runs, frame_cols)
+				hashes[i] = row_hashes
+				used[i] = _used_len(row_hashes)
 			else:
 				var row_cells: Array = row.cells
-				hashes[i] = _hash_cells(row_cells)
+				var row_hashes := _hash_cells(row_cells)
+				hashes[i] = row_hashes
+				used[i] = _used_len(row_hashes)
 		frame["_foley_indices"] = indices
 		frame["_foley_rows"] = hashes
+		frame["_foley_used"] = used
 
 
 static func _fill_row_runs(out: PackedInt64Array, offset: int, runs: Array, cols: int) -> void:
@@ -114,14 +123,29 @@ static func _hash_cells(cells: Array) -> PackedInt64Array:
 	return out
 
 
-func _replace_hashes(start: int, hashes: PackedInt64Array, now: int) -> int:
+static func _used_len(hashes: PackedInt64Array) -> int:
+	for i in range(hashes.size() - 1, -1, -1):
+		if hashes[i] != 0:
+			return i + 1
+	return 0
+
+
+func _replace_hashes(start: int, hashes: PackedInt64Array, now: int, row_index := -1, incoming_used := -1) -> int:
 	var added := 0
 	var redraw := false
-	for i in hashes.size():
-		var previous := _cells[start]
+	var count := hashes.size()
+	var prev_used := count
+	if row_index >= 0 and row_index < _row_used.size():
+		prev_used = _row_used[row_index]
+		if incoming_used >= 0:
+			count = mini(count, maxi(prev_used, incoming_used))
+	var next_used := 0
+	for i in count:
+		var previous := _cells[start + i]
 		var glyph := hashes[i]
 		if previous == glyph:
-			start += 1
+			if previous != 0:
+				next_used = i + 1
 			continue
 		if previous < 0 and now >= -previous:
 			previous = 0
@@ -131,14 +155,12 @@ func _replace_hashes(start: int, hashes: PackedInt64Array, now: int) -> int:
 			redraw = true
 		if previous == 0 and glyph != 0:
 			added += 1
-		_cells[start] = glyph
-		start += 1
+		_cells[start + i] = glyph
+		if glyph != 0:
+			next_used = i + 1
+	if row_index >= 0 and row_index < _row_used.size():
+		_row_used[row_index] = next_used
 	return -1 if redraw else added
-
-
-# A negative result marks an edit or scroll. Still apply the entire frame.
-func _replace(start: int, cells: Array, now: int) -> int:
-	return _replace_hashes(start, _hash_cells(cells), now)
 
 
 func appended_glyphs(frame: Dictionary, now := Time.get_ticks_msec()) -> int:
@@ -149,32 +171,45 @@ func appended_glyphs(frame: Dictionary, now := Time.get_ticks_msec()) -> int:
 		_seq = frame.seq
 		_cols = frame.cols
 		var pre: Variant = frame.get("_foley_grid")
+		var grid_hashes: PackedInt64Array
 		if pre is PackedInt64Array:
-			var hashes: PackedInt64Array = pre
-			_cells.resize(hashes.size())
-			_replace_hashes(0, hashes, now)
+			grid_hashes = pre
 		elif frame.has("runs"):
 			var rows_count: int = frame.rows
 			var grid_runs: Array = frame.runs
-			var hashes := _hash_grid_runs(grid_runs, _cols, rows_count)
-			_cells.resize(hashes.size())
-			_replace_hashes(0, hashes, now)
+			grid_hashes = _hash_grid_runs(grid_runs, _cols, rows_count)
 		else:
 			var grid: Array = frame.cells
-			_cells.resize(grid.size())
-			_replace(0, grid, now)
+			grid_hashes = _hash_cells(grid)
+		_cells.resize(grid_hashes.size())
+		_replace_hashes(0, grid_hashes, now)
+		if _cols > 0:
+			var row_count := grid_hashes.size() / _cols
+			_row_used.resize(row_count)
+			for y in row_count:
+				var base := y * _cols
+				var used := 0
+				for x in range(_cols - 1, -1, -1):
+					if _cells[base + x] != 0:
+						used = x + 1
+						break
+				_row_used[y] = used
 	elif frame.type == "desk.terminal.rows" and _seq > 0 and frame.seq == _seq + 1:
 		_seq = frame.seq
 		var added := 0
 		var redraw := false
 		var pre_rows: Variant = frame.get("_foley_rows")
 		var pre_idx: Variant = frame.get("_foley_indices")
+		var pre_used: Variant = frame.get("_foley_used")
 		if pre_rows is Array and pre_idx is PackedInt32Array:
 			var rows_arr: Array = pre_rows
 			var indices: PackedInt32Array = pre_idx
+			var used_arr: PackedInt32Array = pre_used if pre_used is PackedInt32Array else PackedInt32Array()
 			for i in indices.size():
+				var row_idx := indices[i]
 				var hashes: PackedInt64Array = rows_arr[i]
-				var count := _replace_hashes(indices[i] * _cols, hashes, now)
+				var inc_used := used_arr[i] if i < used_arr.size() else -1
+				var count := _replace_hashes(row_idx * _cols, hashes, now, row_idx, inc_used)
 				if count < 0:
 					redraw = true
 				added += count
@@ -184,10 +219,12 @@ func appended_glyphs(frame: Dictionary, now := Time.get_ticks_msec()) -> int:
 				var count: int
 				if row.has("runs"):
 					var row_runs: Array = row.runs
-					count = _replace_hashes(index * _cols, _hash_row_runs(row_runs, _cols), now)
+					var row_hashes := _hash_row_runs(row_runs, _cols)
+					count = _replace_hashes(index * _cols, row_hashes, now, index, _used_len(row_hashes))
 				else:
 					var cells: Array = row.cells
-					count = _replace(index * _cols, cells, now)
+					var row_hashes := _hash_cells(cells)
+					count = _replace_hashes(index * _cols, row_hashes, now, index, _used_len(row_hashes))
 				if count < 0:
 					redraw = true
 				added += count
