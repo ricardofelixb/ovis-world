@@ -135,6 +135,22 @@ test("lamps: only a readable, mergeable pull request is ready, and conflicts are
   });
 });
 
+test("a mergeable pull request is still red or amber when either read has failed or pending checks", async () => {
+  await office(async ({ host, watch, after, states }) => {
+    const unstable = (...checks: string[]) => ({ merge_state: "unstable", mergeable: true, checks: checks.map(state => ({ state })) });
+    host.items = [item(1, { checks_state: "pending" }), item(2), item(3), item(4), item(5)];
+    host.views = { 1: unstable("pass"), 2: unstable("pending", "pass"), 3: unstable("fail", "pending"), 4: unstable("neutral", "skipped", "pass"), 5: unstable("pass") };
+    await watch([["local", "w"]]);
+    expect(states()).toEqual({ 1: "waiting", 2: "waiting", 3: "blocked", 4: "ready", 5: "ready" });
+    // One that is no longer listed has only its own read. A rerun turns a red lamp amber.
+    host.items = [item(1), item(2), item(3, { checks_state: "pending" }), item(4)];
+    host.views[5] = unstable("pending");
+    host.views[3] = unstable("pending");
+    await after(2 * MINUTE);
+    expect(states()).toEqual({ 1: "ready", 2: "waiting", 3: "waiting", 4: "ready", 5: "waiting" });
+  });
+});
+
 test("a lamp is never green before its own read, or after the checks change", async () => {
   await office(async ({ host, watch, after, states, boards, reads }) => {
     host.items = [item(1)];
@@ -184,6 +200,42 @@ test("a merge is confirmed before its stamp, which leaves after three minutes", 
     expect(states()).toMatchObject({ 1: "merged" });
     await after(2 * SECOND);
     expect(states()).toEqual({ 3: "waiting" });
+  });
+});
+
+test("on a full board a merged card keeps its slot for its stamp, then the next one takes it", async () => {
+  await office(async ({ host, watch, after, boards, board }) => {
+    const numbers = () => board()!.cards.map(c => c.number);
+    host.items = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => item(n));
+    host.views = Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => [n, CLEAN]));
+    await watch([["local", "w"]]);
+    expect(numbers()).toEqual([9, 8, 7, 6, 5, 4, 3, 2]);
+    boards.length = 0;
+    host.items = host.items.filter((_, i) => i !== 7);
+    host.views[8] = { state: "merged" };
+    await after(2 * MINUTE);
+    expect(boards.every(b => b.cards[1]!.number === 8)).toBeTrue();
+    expect(board()).toMatchObject({ cards: { 1: { number: 8, state: "merged" } }, more: 1 });
+    await after(3 * MINUTE - SECOND);
+    expect(numbers()).toEqual([9, 8, 7, 6, 5, 4, 3, 2]);
+    await after(2 * SECOND);
+    expect(numbers()).toEqual([9, 7, 6, 5, 4, 3, 2, 1]);
+    expect(board()!.more).toBe(0);
+  });
+});
+
+test("a new card can't push one off the board before its merge is confirmed, and an unseen merge gets no card", async () => {
+  await office(async ({ host, watch, after, board }) => {
+    host.items = [1, 2, 3, 4, 5, 6, 7, 8, 9].map(n => item(n));
+    await watch([["local", "w"]]);
+    host.items = [3, 4, 5, 6, 7, 8, 9].map(n => item(n)).concat(item(10, { checks_state: "fail" }), item(11, { checks_state: "fail" }));
+    host.views = { 1: { state: "merged" }, 2: { state: "merged" } };
+    await after(2 * MINUTE);
+    expect(board()!.cards.map(c => c.number)).toEqual([11, 10, 9, 8, 7, 6, 5, 2]);
+    expect(board()!.cards[7]!.state).toBe("merged");
+    await after(3 * MINUTE + SECOND);
+    expect(board()!.cards.map(c => c.number)).toEqual([11, 10, 9, 8, 7, 6, 5, 4]);
+    expect(board()!.more).toBe(1);
   });
 });
 
