@@ -113,3 +113,21 @@ func test_rebuild_after_gap() -> void:
 	check(link.mirror.rev == 4 and not link.mirror.machines.has("sky"), "restart replaces mirror")
 	link.receive(frames[2])
 	check(link.state == Link.State.INCOMPATIBLE and link.status() == "Update Ovis World", "version refusal")
+
+
+func test_a_stalled_frame_is_not_a_silent_peer() -> void:
+	var server := TCPServer.new()
+	check(server.listen(0, "127.0.0.1") == OK, "listen on loopback")
+	var link := Link.new()
+	link.connect_local(server.get_local_port(), "test")
+	# One long frame, as while shaders first compile.
+	link._last_seen -= 9000
+	link._polled -= 9000
+	link.poll()
+	check(link.state == Link.State.CONNECTING, "still connecting")
+	# Quiet across ordinary frames.
+	link._last_seen -= 9000
+	link.poll()
+	check(link.state == Link.State.RECONNECTING, "gone")
+	link.stop()
+	server.stop()

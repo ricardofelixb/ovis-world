@@ -35,7 +35,8 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
   let resync: () => void;
   let lastBeat = 0;
   let claimed = false;
-  let deadline = setTimeout(() => finish("lost"), 5000);
+  // The first start on a PC compiles shaders for several seconds before the game says hello.
+  let deadline = setTimeout(() => finish("lost"), 15_000);
   const clock = setInterval(() => {
     if (!game) return;
     if (performance.now() - lastBeat > 4000) game.terminate();

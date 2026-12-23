@@ -113,6 +113,19 @@ static func _mesh(part: String) -> Mesh:
 	return mesh
 
 
+## Every look a card can take, to draw once before the player can see a board.
+## Drawing a look for the first time can stall the game while its shader compiles.
+static func looks() -> Node3D:
+	var all := Node3D.new()
+	for state: String in ["ready", "draft", "merged"]:
+		var card := new()
+		all.add_child(card)
+		card.position.y = all.get_child_count() * SIZE.y
+		card.show_card({"number":0, "title":state, "state":state}, false, true)
+		card.aim(true)
+	return all
+
+
 static func _box(size: Vector3) -> BoxMesh:
 	var box := BoxMesh.new()
 	box.size = size

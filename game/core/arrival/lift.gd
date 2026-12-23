@@ -5,6 +5,7 @@ signal opened
 const Link = preload("res://core/link/link.gd")
 const SessionState = preload("res://core/session.gd")
 const StartingFloor = preload("starting_floor.gd")
+const PrCard = preload("res://core/presentation/pr_card.gd")
 const CAB := Vector3(0, 0, 1.42)
 const RETRY := "Ovis unreachable, retrying"
 
@@ -69,6 +70,10 @@ func start(room: Node3D, user: Node3D, eye: Camera3D, link: Link) -> void:
 		add_child(_warmup_cam)
 		_warmup_cam.global_position = Vector3(0.0, 1.65, 0.0)
 		_warmup_cam.make_current()
+		# The boards are still empty now, and fill once the player is walking.
+		var cards := PrCard.looks()
+		_warmup_cam.add_child(cards)
+		cards.position = Vector3(0, -0.4, -1)
 		_warmup_step = 0
 	advance(0)
 
