@@ -35,3 +35,24 @@ export function engineBuild(platform: string = process.platform, arch: string = 
 
 /** Windows ships a tar that reads zip. Another tar on PATH might not. */
 export const tar = () => windows ? join(process.env.SystemRoot ?? "C:/Windows", "System32/tar.exe") : "tar";
+
+/** Bun can't tie a child's life to its own. On Linux, setpriv makes the kernel kill the engine with the companion. */
+export function tiedToParent(command: string[]): string[] {
+  const setpriv = process.platform === "linux" && Bun.which("setpriv");
+  return setpriv ? [setpriv, "--pdeathsig", "KILL", "--", ...command] : command;
+}
+
+/** The only variable the engine needs from the system: Windows sockets fail without it. */
+export const systemEnvironment = (): Record<string, string> => windows ? { SystemRoot: process.env.SystemRoot ?? "C:\\Windows" } : {};
+
+/** The command line of a running process, or "" when there is none. */
+export async function commandLine(pid: number): Promise<string> {
+  const query = windows
+    ? ["powershell.exe", "-NoProfile", "-Command", `(Get-CimInstance Win32_Process -Filter 'ProcessId=${pid}').CommandLine`]
+    : ["ps", "-ww", "-o", "command=", "-p", String(pid)];
+  try {
+    return await Bun.spawn(query, { stdin: "ignore", stdout: "pipe", stderr: "ignore", windowsHide: true }).stdout.text();
+  } catch {
+    return "";
+  }
+}

@@ -218,3 +218,19 @@ test("the engine is gone when its owner exits", async () => {
   await until(async () => !await running(f.starts[0]!.pid), 1000);
   expect(existsSync(join(f.dir, `engine-${f.starts[0]!.pid}`))).toBeFalse();
 });
+
+test("an engine that stops answering is replaced after the deadline", async () => {
+  let stuck = true;
+  await using f = await fixture(() => stuck ? new Promise(() => {}) : new Response("audio"));
+  await expect(f.say("One.", AbortSignal.timeout(400))).rejects.toThrow();
+  stuck = false;
+  expect(await f.say("Two.")).toBe(5);
+  expect(f.starts).toHaveLength(2);
+});
+
+test("a proxy for the internet isn't used to reach the engine", async () => {
+  await using f = await fixture();
+  const child = await owner(f, speakOnce, { ...process.env, http_proxy: "http://127.0.0.1:1", HTTP_PROXY: "http://127.0.0.1:1" });
+  expect(new TextDecoder().decode((await child.stdout.getReader().read()).value)).toBe("ready\n");
+  child.kill();
+});
