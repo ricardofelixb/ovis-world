@@ -5,6 +5,11 @@ var targets: Array[Interactable] = []
 var walls: Array[AABB] = []
 var current: Interactable
 var active: Interactable
+## The room the player stands in. A new Tab tour starts there.
+var room := -1
+var _origin: Interactable
+var _last: Interactable
+var _heading := 1
 
 
 class MousePointer:
@@ -122,13 +127,53 @@ func cycle(direction: int, eye: Camera3D = null) -> void:
 	if choices.is_empty():
 		select(null)
 		return
-	var index := choices.find(current)
-	if index == -1 and direction > 0 and eye:
-		select(_cycle_start(eye, choices))
-		return
-	if index == -1 and direction < 0:
-		index = 0
-	select(choices[posmod(index + direction, choices.size())])
+	select(step(direction, choices, current, eye))
+
+
+## The next choice after `from`, or the first of a new tour without one. A tour
+## finishes its room, then the workspace's other rooms, then the rest of the floor.
+func step(direction: int, choices: Array[Interactable], from: Interactable, eye: Camera3D = null) -> Interactable:
+	var next: Interactable
+	if choices.has(from):
+		# Turning back where the tour began stays in that room too.
+		if from != _last or not choices.has(_origin) or (from == _origin and direction != _heading):
+			_origin = from
+			_heading = direction
+		var order := _tour(choices)
+		next = order[posmod(order.find(from) + direction, order.size())]
+	else:
+		var near := choices.filter(func(target: Interactable) -> bool: return target.room == room)
+		if room == -1 or near.is_empty():
+			near = choices
+		next = near[-1] if direction < 0 else _cycle_start(eye, near) if eye else near[0]
+		_origin = next
+		_heading = direction
+	_last = next
+	return next
+
+
+# Runs forward from the origin, or up to it when the tour runs backward.
+func _tour(choices: Array[Interactable]) -> Array[Interactable]:
+	var home: Array[Interactable] = []
+	var kin: Array[Interactable] = []
+	var others: Array[Interactable] = []
+	var start := choices.find(_origin)
+	for i in choices.size():
+		var target := choices[(start + i) % choices.size()]
+		if target.room == _origin.room:
+			home.append(target)
+		elif target.workspace == _origin.workspace:
+			kin.append(target)
+		else:
+			others.append(target)
+	if _heading > 0:
+		home.append_array(kin)
+		home.append_array(others)
+		return home
+	home.append(home.pop_front())
+	home.append_array(others)
+	home.append_array(kin)
+	return home
 
 
 func select(target: Interactable) -> void:

@@ -53,6 +53,48 @@ func test_cycle_skips_non_tabbable_targets_while_gaze_still_hits_them() -> void:
 	check(pointer.current == null, "Tab clears selection when no tabbable agents exist")
 
 
+## Rooms 0 and 2 share a workspace; room 1 between them belongs to another.
+func _rooms() -> Pointer:
+	var pointer := Pointer.new()
+	for spec: String in ["a0", "b0", "c0", "d1", "e1", "f2", "g2"]:
+		var target := Interactable.new(Vector3.ZERO, Vector3.ONE)
+		target.key = spec[0]
+		target.room = int(spec[1])
+		target.workspace = ["m", "other" if target.room == 1 else "garden"]
+		pointer.targets.append(target)
+	return pointer
+
+
+func _walk(pointer: Pointer, direction: int, count: int) -> String:
+	var seen := ""
+	for _i in count:
+		pointer.cycle(direction)
+		seen += pointer.current.key
+	return seen
+
+
+func test_tab_finishes_its_room_then_the_workspace_then_the_floor() -> void:
+	var pointer := _rooms()
+	pointer.room = 1
+	check(_walk(pointer, 1, 8) == "defgabcd", "a tour starts in the player's room and wraps")
+	pointer.select(null)
+	pointer.room = 0
+	check(_walk(pointer, 1, 8) == "abcfgdea", "rooms of the same workspace come before a nearer one")
+	pointer.select(null)
+	check(_walk(pointer, -1, 8) == "cbagfedc", "Shift+Tab mirrors the tour")
+	pointer.select(pointer.targets[1])
+	check(_walk(pointer, 1, 3) == "caf", "starting mid-room still covers the whole room")
+	pointer.select(pointer.targets[1])
+	check(_walk(pointer, -1, 3) == "acg", "backward from mid-room does too")
+	pointer.select(null)
+	pointer.cycle(1)
+	check(_walk(pointer, -1, 1) == "c", "turning back at the start stays in the room")
+	for empty: int in [-1, 5]:
+		pointer.select(null)
+		pointer.room = empty
+		check(_walk(pointer, 1, 1) == "a", "without leads in the room, any lead can start")
+
+
 func test_first_tab_prefers_a_direct_distant_hit_over_a_more_centered_desk() -> void:
 	var eye := Camera3D.new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(eye)
