@@ -98,6 +98,13 @@ for pid in "${pids[@]}"; do wait "$pid"; done
 [[ $(releases) != *"$(sha 5)"* && $(<"$root/voice/engine") == voice ]]
 [[ $(<"$root/local-stt/model") == model && $(<"$home/.config/ovis-world/config.json") == '{}' ]]
 [[ ! -e $home/.config/autostart ]]
+
+# Only HEAD's own release may stand in for a build, not a link to an older one.
+for n in 4 5; do fixture "$(sha "$n")"; install_release; done
+ln -s "$(sha 4)" "$root/releases/$first"
+if env -i PATH=/usr/bin HOME="$home" XDG_DATA_HOME="$data" GODOT_BIN=/usr/bin/false \
+    tools/package-linux.sh --install; then echo 'Ran a linked release' >&2; exit 1; fi
+[[ $root/releases/$(sha 5) -ef $root/current ]]
 echo 'Install, upgrade, pruning, collision and launcher checks passed'
 
 # Build from committed sources, then run from an empty directory without Bun.
