@@ -50,12 +50,15 @@ func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	match link.state:
 		Link.State.STARTING:
-			if pid < 0 or now > _deadline or not OS.is_process_running(pid):
+			if pid < 0:
 				_retry(now)
 				return
+			# Read first. The line may have waited out a long frame of ours.
 			var pipe: FileAccess = _pipes.stdio
 			_line += pipe.get_buffer(128).get_string_from_ascii()
 			if not _line.contains("\n"):
+				if now > _deadline or not OS.is_process_running(pid):
+					_retry(now)
 				return
 			var fields := _line.get_slice("\n", 0).strip_edges().split(" ")
 			_line = ""

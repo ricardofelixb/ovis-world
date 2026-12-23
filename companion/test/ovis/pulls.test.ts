@@ -390,6 +390,28 @@ test("a failed read ahead is not repeated, and the visit starts afresh", async (
   });
 });
 
+test("arriving during a read ahead that then fails reads again at once", async () => {
+  await office(async ({ host, watch, boards, overviews }) => {
+    host.items = [item(1)];
+    await watch([["local", "w"]]);
+    const hold = Promise.withResolvers<void>();
+    host.hold = hold.promise;
+    await watch([["local", "w"]], false, ["sky"]);
+    boards.length = 0;
+    await watch([["sky", "w"]]);
+    expect(boards).toEqual([]);
+    host.broken = true;
+    host.hold = undefined;
+    hold.resolve();
+    while (overviews().length < 3) await Bun.sleep(1);
+    host.broken = false;
+    await watch([["sky", "w"]]);
+    expect(overviews().filter(read => read.includes("sky"))).toHaveLength(2);
+    expect(boards.some(b => b.stale)).toBeFalse();
+    expect(boards.at(-1)!.cards).toHaveLength(1);
+  });
+});
+
 test("errors back off, for the overview and for each card", async () => {
   await office(async ({ host, watch, after, overviews }) => {
     host.broken = true;

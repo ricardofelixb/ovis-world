@@ -289,6 +289,8 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
   }
 
   async function readOverview(pc: Machine) {
+    const visited = () => rooms.some(r => r.machine === pc.id);
+    const early = !visited();
     pc.reading = true;
     tried.add(pc.id);
     pc.asked = clock.now();
@@ -305,8 +307,11 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
     pc.notice = NOTICES[report?.cli_warning?.code ?? ""];
     pc.failures = pc.stale ? pc.failures + 1 : 0;
     pc.next = pc.asked + backoff(OVERVIEW_MS, pc.failures, MAX_OVERVIEW_BACKOFF_MS);
-    // A read ahead that failed leaves nothing behind, so the visit starts afresh.
-    if (pc.stale && !pc.pulls.size && !rooms.some(r => r.machine === pc.id)) machines.delete(pc.id);
+    if (early && pc.stale) {
+      // A read ahead that failed leaves nothing behind. The visit starts afresh, even one that began meanwhile.
+      machines.delete(pc.id);
+      if (visited()) machineFor(pc.id);
+    }
     update();
   }
 
