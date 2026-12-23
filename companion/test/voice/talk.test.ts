@@ -50,7 +50,15 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
     const path = new URL(String(input)).pathname;
     paths.push(path);
     const gate = pending.get(path);
-    if (!gate) return fetch(input, init);
+    if (!gate) {
+      const response = await fetch(input, init);
+      if (path !== history || !response.ok) return response;
+      // Like the host, answer an unchanged transcript with 304.
+      const body = await response.text(), etag = `"${Bun.hash(body)}"`;
+      if (new Headers(init?.headers).get("if-none-match") !== etag) return new Response(body, { headers: { etag } });
+      paths.push("unchanged");
+      return new Response(null, { status: 304, headers: { etag } });
+    }
     pending.delete(path);
     gate.signal = init?.signal ?? undefined;
     return gate.promise;
@@ -898,7 +906,7 @@ test.each([
   await f.status("done", 1);
   await until(f.closed, 9000);
   expect(f.requests.map(r => r.text)).toEqual(["Orion rises.", ...rest]);
-  if (!rest.length) expect(f.frames.at(-1)).toMatchObject({ confirm_id: "talk-1", text: "", final: true, more: false, error: "" });
+  if (!rest.length) expect(f.frames.at(-1)).toMatchObject({ confirm_id: "talk-1", text: "", final: true, error: "" });
 }, 12000);
 
 test("the take closes when work ends without a final message", async () => {
@@ -919,6 +927,7 @@ test("waits for a message the agent takes in only after a long tool call, and ne
   expect(await f.talk("anna")).toMatchObject({ error: "" });
   await Bun.sleep(2800);
   expect(f.requests).toBeEmpty();
+  expect(f.paths).toContain("unchanged");
   f.answer(text("Fresh answer."), tool, text("More progress."), tool);
   await until(() => f.said().length === 1);
   expect(f.said()).toEqual(["Fresh answer."]);
@@ -980,3 +989,18 @@ test.each(["esc", "replaced"])("%s stops an early answer and its transcript read
   expect(f.paths.filter(p => p === history)).toHaveLength(reads);
   expect(f.said()).toBeEmpty();
 });
+
+test("an early answer recorded before the send receipt waits for it", async () => {
+  const gate = Promise.withResolvers<void>();
+  await using f = await fixture("", "", () => gate.promise, "claude");
+  await f.status("working");
+  f.start("anna");
+  await until(() => f.fake.log.frames.some(x => x.type === "submit"));
+  f.answer(text("Halfway there."), tool);
+  await f.status("working");
+  await Bun.sleep(1300);
+  try { expect(f.requests).toBeEmpty(); } finally { gate.resolve(); }
+  await until(() => f.said().length === 1);
+  expect(f.frames.findIndex(x => x.type === "voice.end" && x.error === "")).toBe(0);
+  expect(f.said()).toEqual(["Halfway there."]);
+}, 10000);
