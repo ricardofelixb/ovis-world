@@ -19,8 +19,14 @@ if ! $archived; then
     # Builds aren't byte reproducible, and install.sh refuses different content for an installed commit.
     data=${XDG_DATA_HOME:-}
     [[ $data == /* ]] || data=$HOME/.local/share
-    installed=$data/ovis-world/releases/$(git rev-parse HEAD)/install.sh
-    if [[ -x $installed ]]; then exec "$installed"; fi
+    root=$data/ovis-world
+    head=$(git rev-parse HEAD)
+    installed=$root/releases/$head
+    # Anything but HEAD's own release goes on to the build, which install.sh then refuses.
+    if [[ ! -L $root && ! -L $root/releases && ! -L $installed && -x $installed/install.sh ]] &&
+        grep -Fxq "game $head" "$installed/VERSION"; then
+        exec "$installed/install.sh"
+    fi
 fi
 source tools/package-common.sh
 package_start "$out" linux-x86_64.tar.gz packaging/linux
