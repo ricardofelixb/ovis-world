@@ -17,14 +17,14 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
   const owner = new AbortController(), initial = new AbortController();
   const roster = [{ pane: "parent", status: "idle", conversation: "lead" },
     { pane: "helper", status: "idle", conversation, agent: harness, parent_pane_id: "parent" }] as const;
-  let drive = true;
+  let drive = true, screen = "";
   const fake = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster: [...roster] },
     ...reason === "draft" ? [{ at_ms: 0, send_error: "input_draft" as const }] : [],
     { at_ms: 1, prompt: { pane: "helper", question: reason.includes("approval") ? "Proceed?" : null } },
     { at_ms: 2, roster: [roster[0], { ...roster[1], conversation: "changed" }] },
   ] }, { role: () => drive ? "drive" : "watch", speech: reason !== "vanilla",
     targets: pane => pane === "helper" && conversation === "bound" ? `${harness}:confirmed` : undefined,
-    beforeSubmitReceipt, conversation: () => {
+    visible: () => screen, beforeSubmitReceipt, conversation: () => {
       if (reason === "baseline") fake.advance(2);
       if (reason === "baseline approval") fake.advance(1);
       if (reason === "baseline watch") drive = false;
@@ -101,7 +101,9 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
   }
   const said = () => frames.filter(f => f.type === "voice.reply.text" && f.final && (f.text || !f.more)).map(f => f.text);
   const closed = () => frames.some(f => f.type === "voice.reply.text" && f.final && !f.more);
-  return { agent, start, talk, hold, paths, fake, page, requests, frames, card, status, answer, said, closed,
+  // Codex's screen with these rows above an empty composer.
+  const show = (...rows: string[]) => { screen = [...rows, "", "› Ask Codex to do anything", "", "  GPT-5.4 high · 98% left", ""].join("\n"); };
+  return { agent, start, talk, show, hold, paths, fake, page, requests, frames, card, status, answer, said, closed,
     async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
 }
 
@@ -950,6 +952,43 @@ test.each([
   expect(f.requests).toBeEmpty();
   expect(f.frames.at(-1)).toMatchObject({ confirm_id: "talk-1", text: "", final: true, error: "" });
 }, 12000);
+
+const asked = "› Chart the southern sky", ran = ["", "• Ran sleep 10", "  └ (no output)"], footer = (time: string) => ["", `  Worked for ${time}`];
+test.each([
+  ["another prompt was answered before", ["› Sky?", "", "• Old.", ...footer("2s • 1:20 PM")]],
+  ["the same prompt was answered before", [asked, ...ran, ...footer("9s • 1:20 PM")]],
+])("a Codex screen with only tool output closes the take when %s", async (_, before) => {
+  await using f = await fixture("unreadable");
+  f.show(...before);
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  await f.status("working");
+  f.show(...before, "", asked, ...ran, ...footer("13s • 1:26 PM"));
+  await f.status("done", 1);
+  await until(f.closed, 9000);
+  expect(f.requests).toBeEmpty();
+  expect(f.frames.at(-1)).toMatchObject({ confirm_id: "talk-1", text: "", final: true, error: "" });
+}, 12000);
+
+test.each([
+  ["another prompt's work ended", ["› Sky?"], ["› Sky?", ...ran, ...footer("13s • 1:26 PM")]],
+  ["an older copy of the prompt is all it shows", [asked, ...ran, ...footer("9s • 1:20 PM")], [asked, ...ran, ...footer("9s • 1:20 PM")]],
+  ["an older copy of the prompt was still being worked on", [asked, ...ran], [asked, ...ran, ...footer("13s • 1:26 PM")]],
+  ["the work has no completion footer", ["› Sky?"], ["› Sky?", "", asked, ...ran]],
+])("a Codex screen keeps the take open when %s", async (_, before, after) => {
+  await using f = await fixture("unreadable");
+  f.show(...before);
+  await f.status("working");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  f.show(...after);
+  await f.status("done", 1);
+  await Bun.sleep(5000);
+  expect(f.closed()).toBeFalse();
+  await f.status("working");
+  f.show(...after, "", asked, "", "• All charted.", ...footer("4s • 1:30 PM"));
+  await f.status("done", 2);
+  await until(f.closed, 9000);
+  expect(f.said()).toEqual(["All charted."]);
+}, 18000);
 
 test("a recorded message keeps the take open until the agent has worked on it", async () => {
   await using f = await fixture("", "", undefined, "claude");
