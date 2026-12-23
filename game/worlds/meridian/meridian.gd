@@ -1,6 +1,7 @@
 extends Node3D
 
 const Floor := preload("floor.gd")
+const Gallery := preload("gallery.gd")
 const District = preload("res://decor/district/district.gd")
 const SessionState = preload("res://core/session.gd")
 const BOTANY_MATERIAL := preload("res://decor/botany/botany.tres")
@@ -37,6 +38,8 @@ func _ready() -> void:
 	# so looking outward from the east or west wings would frustum-cull NightGI
 	# and drop the room lightmap to raw ambient light.
 	RenderingServer.instance_set_ignore_culling(($NightGI as LightmapGI).get_instance(), true)
+	var framing := $Studio/GalleryWalnut as MeshInstance3D
+	framing.mesh = Gallery.veneer(framing.mesh)
 	# The reading bay has the original key light. Other pendants use a short,
 	# shadowless pool; the desk lamps supply contact shadows up close.
 	var key := $Lighting/Pendant as SpotLight3D
