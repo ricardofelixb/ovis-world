@@ -107,11 +107,29 @@ mkdir -p "$home" "$tmp/path"
 for tool in readlink cat; do ln -s "$(command -v "$tool")" "$tmp/path/"; done
 bun=$(bun -e 'console.log(process.execPath)')
 templates=${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates
-mkdir -p "$data/godot"
-ln -s "$templates" "$data/godot/export_templates"
-env -i HOME="$home" PATH="${bun%/*}:/usr/bin" OVIS_SRC="${OVIS_SRC:?Set OVIS_SRC to the local Ovis clone}" \
-    GODOT_BIN="${GODOT_BIN:-$PWD/tools/bin/godot-4.8-stable}" BUN_INSTALL_CACHE_DIR="$(bun pm --cwd companion cache)" \
-    OVIS_TOKEN=synthetic-packaging-canary tools/package-linux.sh --install "$tmp/dist"
+bun_cache=$(bun pm --cwd companion cache)
+: "${OVIS_SRC:?Set OVIS_SRC to the local Ovis clone}"
+package() {
+    mkdir -p "$1/.local/share/godot"
+    ln -sfn "$templates" "$1/.local/share/godot/export_templates"
+    env -i HOME="$1" PATH="${bun%/*}:/usr/bin" OVIS_SRC="$OVIS_SRC" \
+        GODOT_BIN="${GODOT_BIN:-$PWD/tools/bin/godot-4.8-stable}" BUN_INSTALL_CACHE_DIR="$bun_cache" \
+        OVIS_TOKEN=synthetic-packaging-canary tools/package-linux.sh --install "${@:2}"
+}
+package "$home" "$tmp/dist" & building=$!
+trap 'wait "$building" || true; rm -rf "$tmp"' EXIT
+
+# Without an output directory, ignore a cached archive, leave none and reuse an installed commit.
+packages=$tmp/cached/.cache/ovis-world/packages
+installed=$tmp/cached/.local/share/ovis-world/releases/$first
+mkdir -p "$packages"
+printf 'old' > "$packages/ovis-world-$first-linux-x86_64.tar.gz"
+package "$tmp/cached"
+built=$(stat -c %i "$installed")
+package "$tmp/cached"
+[[ $(stat -c %i "$installed") == "$built" && $installed -ef $tmp/cached/.local/share/ovis-world/current ]]
+[[ $(find "$tmp/cached/.cache/ovis-world" -type f -printf '%f:%s ') == "ovis-world-$first-linux-x86_64.tar.gz:3 " ]]
+wait "$building"
 archive=$tmp/dist/ovis-world-$first-linux-x86_64.tar.gz
 pin=$(git show "$first:tools/pins/ovis.lock" | awk -F= '/^commit=/{print $2}')
 cd "$tmp"
