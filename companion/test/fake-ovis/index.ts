@@ -31,6 +31,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
   createWorkspace?: (machine: string, request: Request) => Response | Promise<Response>;
   directories?: (machine: string, path: string, request: Request) => Response | Promise<Response>;
   closePane?: (machine: string, request: Request) => Response | Promise<Response>;
+  usage?: (request: Request) => Response | Promise<Response>;
 } = {}) {
   const scenario = typeof input === "string" ? await loadScenario(input) : input;
   const token = options.requireToken ? crypto.randomUUID() : undefined;
@@ -204,6 +205,8 @@ export async function startFakeOvis(input: string | Scenario, options: {
           const targets = Object.fromEntries(roster.panes.map(p => [p.pane_id, options.targets?.(p.pane_id)]));
           return Response.json({ snapshot: roster, targets, refusals });
         }
+        // Ovis host subscription limits route. Older hosts answer 404.
+        case "GET /api/usage": return options.usage?.(req) ?? new Response(null, { status: 404 });
         // Ovis host voice routes and optional speech synthesis endpoint
         case "GET /api/voice": return Response.json({ configured: true });
         case "POST /api/voice/transcribe": return options.transcribe?.(req) ?? transcription(options.transcript);
