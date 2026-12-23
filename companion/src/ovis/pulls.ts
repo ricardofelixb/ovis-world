@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import type { PullRequestOverviewItem, PullRequestsOverviewResponse } from "@ovis/protocol/pull-request";
+import type { PullRequestOverviewItem, PullRequestsOverviewResponse, PullRequestView } from "@ovis/protocol/pull-request";
 import { createHttpTransport, type HttpTransportOptions } from "@ovis/sdk/core";
 import { createHostClient } from "@ovis/sdk/host";
 import type { Send } from "../ipc/server";
@@ -35,7 +35,7 @@ interface Pull {
   seen: number;
   missing: boolean;
   /** What its own read said, and the overview facts it was read for. */
-  view?: { facts: string; at: number; mergeable: boolean; conflicts: boolean };
+  view?: { facts: string; at: number; checks: string; mergeable: boolean; conflicts: boolean };
   next: number; failures: number; reading: boolean;
   ended?: { state: "merged" | "closed"; at: number };
 }
@@ -46,14 +46,17 @@ interface Machine {
 
 const facts = (p: Pull) => `${p.draft}|${p.checks}|${p.review}`;
 const failing = (p: Pull) => p.checks === "fail" || p.review === "CHANGES_REQUESTED";
+const checksOf = (view: PullRequestView) => ["fail", "pending"].find(state => view.checks.some(c => c.state === state)) ?? "pass";
 const machineId = (id: unknown): id is string => typeof id === "string" && /^[\w.-]{1,128}$/.test(id) && !/^\.+$/.test(id);
 const backoff = (every: number, failures: number, most: number) => Math.min(most, every * 2 ** Math.max(0, failures - 1));
 
 function lamp(p: Pull, now: number): typeof ORDER[number] {
   if (p.draft) return "draft";
-  if (failing(p) || p.view?.conflicts) return "blocked";
-  // Never ready on the overview's word, on other checks or on an old read.
-  return p.view?.mergeable && p.view.facts === facts(p) && now - p.view.at < 2 * PULL_MS ? "ready" : "waiting";
+  // Its own read counts until the overview tells something new.
+  const view = p.view?.facts === facts(p) ? p.view : undefined;
+  if (failing(p) || p.view?.conflicts || view?.checks === "fail") return "blocked";
+  // GitHub also calls it mergeable while optional checks run. Never ready on the overview's word or on an old read.
+  return view?.mergeable && view.checks === "pass" && p.checks !== "pending" && now - view.at < 2 * PULL_MS ? "ready" : "waiting";
 }
 
 function listed(item: PullRequestOverviewItem | null): item is PullRequestOverviewItem {
@@ -103,13 +106,27 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
   const candidates = (pc: Machine, room: Room) => sorted(pc, room).slice(0, CANDIDATES)
     .filter(p => !p.ended && (p.missing || !p.draft && !failing(p)));
 
+  /** The room's cards in order. One that merged, or left the list and isn't confirmed yet, keeps its slot. */
+  function arranged(pc: Machine, room: Room) {
+    const now = clock.now();
+    const slots = room.order.slice(0, CARDS);
+    const keeps = (p: Pull) => slots.includes(p.id) && (p.ended || p.missing && (p.reading || p.failures > 0 || p.next <= now));
+    const pulls = sorted(pc, room).filter(p => !p.ended || slots.includes(p.id));
+    const order = pulls.filter(p => !keeps(p));
+    for (const [slot, id] of slots.entries()) {
+      const kept = pulls.find(p => p.id === id && keeps(p));
+      if (kept) order.splice(slot, 0, kept);
+    }
+    return order;
+  }
+
   function publish() {
     if (paused || owner.aborted) return;
     const now = clock.now();
     for (const room of rooms) {
       const pc = machines.get(room.machine)!;
       if (!pc.loaded) continue;
-      const pulls = sorted(pc, room);
+      const pulls = arranged(pc, room);
       const reading = candidates(pc, room).some(p => p.reading || p.next <= now);
       // Lamps change in place while a round of reads runs. Cards move once, after it.
       if (!reading || pulls.length !== room.order.length || pulls.some(p => !room.order.includes(p.id))) {
@@ -212,9 +229,9 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
       if (p.missing) {
         // Still open, only no longer listed: this read is all there is.
         p.draft = view.draft === true;
-        p.checks = view.checks.some(c => c.state === "fail") ? "fail" : "pass";
+        p.checks = checksOf(view);
       }
-      p.view = { facts: p.missing ? facts(p) : asked, at, mergeable: view.mergeable === true, conflicts: view.merge_state === "dirty" };
+      p.view = { facts: p.missing ? facts(p) : asked, at, checks: checksOf(view), mergeable: view.mergeable === true, conflicts: view.merge_state === "dirty" };
       p.failures = 0;
       p.next = p.view.facts === facts(p) ? at + PULL_MS : 0;
     } catch {

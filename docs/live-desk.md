@@ -20,7 +20,7 @@ Each room has a board with the open pull requests of its workspace, read through
 
 | Lamp | Meaning |
 | --- | --- |
-| Green disc | GitHub would merge it now |
+| Green disc | GitHub would merge it now, with no check running or failed |
 | Red bar | Checks failed, changes were requested or it has conflicts |
 | Small amber dot | Anything else that is open, such as running checks or a pending review |
 | Unlit | Draft |

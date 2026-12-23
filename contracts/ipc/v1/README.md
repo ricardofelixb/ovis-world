@@ -55,7 +55,7 @@ Send `prs.watch` with the rooms on the current floor (up to three `machine_id` a
 `prs.board` replaces one room's whole board. It arrives after every accepted `prs.watch` once the room's PC has been read, and then only when something changes. Ignore one for a room no longer in view.
 
 - `cards`: up to 8, in display order. The order holds while a round of reads runs, so lamps change in place first. `id` is opaque and stable for this pull request. `title` is plain text up to 120 characters.
-- `state`: `ready` (GitHub would merge it now), `blocked` (checks failed, changes requested or conflicts), `waiting` (anything else open, including conflicts not read yet), `draft`, or `merged` for 3 minutes after a merge seen in this room. A card leaves the list when it is closed, when its stamp runs out or when others take its place.
+- `state`: `ready` (GitHub would merge it now and no check is running or failed), `blocked` (checks failed, changes requested or conflicts), `waiting` (anything else open, including conflicts not read yet), `draft`, or `merged` for 3 minutes after a merge seen in this room. A card leaves the list when it is closed, when its stamp runs out or when others take its place. A merged card keeps its slot until its stamp runs out.
 - `more`: open pull requests that didn't fit.
 - `stale`: on a card, its last read failed. On the board, the last overview failed and the cards are the last known ones. An empty stale board means the pull requests couldn't be read, not that there are none.
 - `notice`: `gh_missing` or `gh_signed_out` on the room's PC.
