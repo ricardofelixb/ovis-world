@@ -6,8 +6,9 @@ import { canDrive, uploadPaneImage } from "../ovis/send";
 import type { DeskAction, Send } from "./server";
 import type { AgentRecord, OvisEvent, WorldModel } from "../model";
 import type { focusedTerminal } from "../terminal/focus";
-import { speechChannel } from "../voice/reply";
 import { dictation, type VoiceConfig } from "../voice/dictation";
+import type { SpeechEngine } from "../voice/engine";
+import { speechChannel, voicePreview } from "../voice/reply";
 
 type Talk = Extract<DeskAction, { type: "talk.begin" }> & { agent: AgentRecord; sending?: boolean; liveKey?: string; unbound?: boolean };
 type Take = (Extract<DeskAction, { type: "voice.begin" }> | Talk) & { processing: boolean };
@@ -16,14 +17,15 @@ const changed = "Agent changed or unavailable. Check the desk.";
 type Paste = Extract<DeskAction, { type: "image.begin" }> & { controller?: AbortController };
 
 export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig, terminal: ReturnType<typeof focusedTerminal>,
-  send: Send, signal: AbortSignal, world: () => WorldModel, publish: (event: OvisEvent) => void, binary: (packet: Buffer) => void) {
+  send: Send, signal: AbortSignal, world: () => WorldModel, publish: (event: OvisEvent) => void, binary: (packet: Buffer) => void,
+  engine: SpeechEngine, sample = voicePreview(engine, signal, send, binary)) {
   const transport = createHttpTransport(config);
   const session = (agent: AgentRecord) => createNativeClient({ transport }, agent.machineId).sessions.get(agent.paneId);
   let voice: Awaited<ReturnType<typeof dictation>> | undefined;
   let take: Take | undefined;
   let paste: Paste | undefined;
   const clips = new Set<number>();
-  const speech = speechChannel(config, world, signal, send, binary);
+  const speech = speechChannel(config, world, signal, send, binary, engine, sample);
   let focused = "";
   let scope: AbortController | undefined;
   const current = () => terminal.focusedAgent(focused);
@@ -157,7 +159,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
     }
   }
   function cancel() {
-    if (take?.type === "talk.begin") speech.stop("reply");
+    if (take?.type === "talk.begin") speech.stop();
     take = undefined;
     voice?.cancel();
   }
@@ -191,7 +193,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
 
   function focus(key: string | null) {
     if ((key ?? "") === focused) return;
-    speech.stop("reply");
+    speech.stop();
     scope?.abort();
     cancelPaste();
     cancel();
@@ -225,7 +227,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         return;
       }
       case "voice.cancel":
-        if (!focused) speech.stop("reply");
+        if (!focused) speech.stop();
         return cancel();
       case "talk.begin": {
         if (focused || clips.has(msg.clip_id)) return;
@@ -236,8 +238,10 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         if (!next || !valid(next) || !voice || voice.reason) {
           return send({ type: "voice.end", clip_id: msg.clip_id, error: voice?.reason || changed });
         }
-        speech.stop("reply");
+        speech.stop();
         take = next;
+        // Load the model while the player talks, so the reply doesn't wait for it.
+        if (next.voice) engine.wake();
         return;
       }
       case "voice.begin": {
@@ -271,8 +275,10 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
           .finally(() => { if (take === bound) take = undefined; });
         return;
       }
-      case "speech.stop": return speech.stop("preview");
-      case "speech.preview": return speech.preview(msg);
+      case "speech.preview":
+        speech.stop();
+        return sample.action(msg);
+      case "speech.stop": return sample.action(msg);
       case "speech.replay": {
         if (focused) return;
         cancel();

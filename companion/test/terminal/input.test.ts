@@ -8,6 +8,7 @@ import { startFakeOvis } from "../fake-ovis";
 import { replayBlocks } from "../fake-ovis/terminal";
 import { snapshot } from "../fake-ovis/scenario";
 import { machine, row } from "../model/roster";
+import { stubEngine } from "../voice/fake-engine";
 import { dark, device, light } from "./theme-fixture";
 
 async function until(done: () => boolean) {
@@ -298,7 +299,7 @@ test("losing focus or machine drive cancels a delayed approval check", async () 
   const fetchImpl = Object.assign(() => { polls++; return reply.promise; }, { preconnect: fetch.preconnect });
   let world = h.world;
   const card = deskCard({ url: h.url, fetchImpl }, { via: "off" }, h.terminal, () => {}, owner.signal,
-    () => world, event => { if (event.kind === "prompt") prompts.push(event); }, () => {});
+    () => world, event => { if (event.kind === "prompt") prompts.push(event); }, () => {}, stubEngine());
   try {
     card.focus(h.agent_key);
     await until(() => polls === 1);

@@ -3,8 +3,8 @@ import type { HireRequest } from "./hire";
 import type { PreviewRequest } from "../ovis/preview";
 import type { PullsRequest } from "../ovis/pulls";
 import type { UsageRequest } from "./usage";
-import { SPEECH_VOICES, type SpeechVoice } from "../ovis/extensions/speech";
 import type { TerminalAction } from "../terminal/input";
+import { SPEECH_VOICES, type SpeechVoice } from "../voice/speech";
 import type { ServerWebSocket } from "bun";
 
 export type Send = (message: { type: string; [field: string]: unknown }) => void;

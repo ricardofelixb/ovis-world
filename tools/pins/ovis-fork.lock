@@ -1,4 +1,0 @@
-repo=https://github.com/ricardofelixb/ovis.git
-commit=7495f2af9a0648a5becb5dbf9c056a114841f517
-paths=(packages/protocol/speech.ts apps/web/src/fork/voice/speech.ts)
-tree_sha256=ba6e6ed24762740ae7d006c8e712eb35b45fe38d085c5b716f091195225f3776

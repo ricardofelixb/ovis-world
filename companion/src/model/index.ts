@@ -47,7 +47,7 @@ export interface MachineRoster {
   drive?: boolean;
   terminalMirror?: boolean;
   observeAck?: boolean;
-  speechReachable?: boolean;
+  speechInstalled?: boolean;
   voiceConfigured?: boolean;
 }
 
@@ -118,6 +118,7 @@ export type OvisEvent = { at: number; baseRev?: number } & (
   | { kind: "snapshot"; machines: readonly MachineRoster[]; finishes?: readonly SeenFinish[] }
   | { kind: "roster"; machine: MachineRoster; finishes?: readonly SeenFinish[] }
   | { kind: "voice"; enabled: boolean }
+  | { kind: "speech"; enabled: boolean }
   | { kind: "prompt"; machineId: string; paneId: string; pending: boolean }
   | { kind: "seen"; finishes: readonly SeenFinish[] }
   | { kind: "frame"; machineId: string; frame: Extract<ServerMessage, { type: "pane-status" }> }
@@ -299,7 +300,7 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
       send: !!target && !!machine.drive && !pending, view: !!machine.observeAck, seen: true,
       reply_stream: !!reader && ["codex", "claude", "opencode", "acp"].includes(reader),
       reply_final: !!reader,
-      speak: !!machine.speechReachable, dictate: !!machine.voiceConfigured,
+      speak: !!machine.speechInstalled, dictate: !!machine.voiceConfigured,
     },
   };
   if (seenTurnOf(row.labels) === null) return same ? retainSeen(agent, previous) : agent;
@@ -348,7 +349,7 @@ function replaceRoster(model: WorldModel, machine: MachineRoster, at: number) {
   const { id, name, state } = machine;
   const online = state === "connected";
   model.machines[id] = {
-    id, name, state, ...(online && machine.speechReachable && { speech: true }), drive: online && !!machine.drive, freshness: online ? "live" : "stale",
+    id, name, state, ...(online && machine.speechInstalled && { speech: true }), drive: online && !!machine.drive, freshness: online ? "live" : "stale",
     ...(machine.terminalMirror && { terminalMirror: true }),
     attention: "unknown", workspaces: {},
   };
@@ -478,6 +479,15 @@ export function reduce(before: WorldModel, ev: OvisEvent): { model: WorldModel; 
         if (a.freshness === "live" && a.capabilities.dictate !== ev.enabled) {
           model.agents[a.key] = { ...a, capabilities: { ...a.capabilities, dictate: ev.enabled } };
         }
+      }
+    } else if (ev.kind === "speech") {
+      for (const a of Object.values(model.agents)) {
+        if (a.freshness === "live" && a.capabilities.speak !== ev.enabled) {
+          model.agents[a.key] = { ...a, capabilities: { ...a.capabilities, speak: ev.enabled } };
+        }
+      }
+      for (const { speech, ...pc } of Object.values(model.machines)) {
+        if (pc.freshness === "live" && !!speech !== ev.enabled) model.machines[pc.id] = { ...pc, ...(ev.enabled && { speech: true }) };
       }
     } else if (ev.kind === "dismiss") {
       const target = model.agents[ev.key];
