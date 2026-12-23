@@ -137,6 +137,11 @@ func _asked() -> Array:
 	return peer.frames.filter(func(frame: Dictionary) -> bool: return frame.type == "prs.open")
 
 
+func _asked_full() -> bool:
+	var frame: Dictionary = _asked()[-1]
+	return frame.has("full")
+
+
 func _returned() -> Array:
 	return peer.frames.filter(func(frame: Dictionary) -> bool: return frame.type == "prs.close")
 
@@ -359,7 +364,7 @@ func test_missing_fields_leave_no_row_and_no_gap() -> void:
 	_stand(4)
 	_press(KEY_E)
 	var tall := held._print.size
-	check(_same(_asked()[-1].get("full"), true), "Asks for the description where the board offers one")
+	check(_asked_full(), "Asks for the description where the board offers one")
 	_tell(FULL)
 	check(_value("review") == "Approved" and _value("threads") == "2 unresolved" and _value("changes") == "+120 −34 in 7 files", "Facts in words")
 	check(_value("opened").ends_with(" ago by fern") and not _shown("author") and not _shown("branch"), "One line for age and author")
@@ -367,7 +372,7 @@ func test_missing_fields_leave_no_row_and_no_gap() -> void:
 	_press(KEY_E)
 	_stand(3)
 	_press(KEY_E)
-	check(not _asked()[-1].has("full"), "Asks for no more than its host has")
+	check(not _asked_full(), "Asks for no more than its host has")
 	_tell(_official(FULL))
 	check(held._print.size.y < tall.y and not held.details._scroll.visible, "No empty space for a description")
 	check(_value("author") == "fern" and _value("branch") == "vents into main" and _shown("author") and _shown("branch"), "Author and branch instead")
@@ -400,7 +405,11 @@ func test_details_fill_in_without_moving_the_card_or_its_lines() -> void:
 			_stand(number)
 			_press(KEY_E)
 			var frame := _frame()
-			check(held.details._scroll.visible == full and _value("checks") == "…" and _shown("threads"), "Holds a place for what is coming")
+			check(held._print.size_2d_override == Vector2i(Details.WIDTH, Details.FULL_HEIGHT if full else Details.FACTS_HEIGHT)
+				and held.details.size == Vector2(held._print.size_2d_override), "One size for each kind of card, whatever was held before")
+			check(held.details._scroll.visible == full and held.details.status.text == "Reading from GitHub…", "Says that more is coming")
+			_tell({"reading":true, "author":"fern"})
+			check(_value("checks") == "…" and _shown("checks") and _shown("threads"), "Holds a place for it")
 			for step: Dictionary in [{"reading":true, "author":"fern"}, {"url":URL, "failed":true}, FULL if full else _official(FULL)]:
 				_tell(step)
 				check(_same(_frame(), frame), "#%d keeps its frame, title and hints: %s, %s" % [number, frame, _frame()])
@@ -427,7 +436,7 @@ func test_the_way_back_ends_the_request_and_turning_round_makes_a_new_one() -> v
 	check(held.visible and held.details.body.text != "Why\n\nIt was dry.", "A late answer changes nothing")
 	held._process(0.1)
 	_press(KEY_ESCAPE)
-	check(_asked().size() == 2 and _asked()[-1].id != first and _same(_asked()[-1].get("full"), true), "Asks again under a new id")
+	check(_asked().size() == 2 and not _same(_asked()[-1].id, first) and _asked_full(), "Asks again under a new id")
 	_tell(FULL, first)
 	check(held.details.body.text != "Why\n\nIt was dry.", "Still ignores the old one")
 	_tell(FULL)

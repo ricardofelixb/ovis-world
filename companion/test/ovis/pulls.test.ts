@@ -553,7 +553,7 @@ test("a repository no account lists reads like official Ovis", async () => {
     host.github = (route, query) => route === "pulls" ? Response.json({ yours: [{ repository: "other/shed", account: "gardener" }] }) : fork()(route, query);
     await open(1, "asks");
     expect(board()!.cards[0]!.full).toBeTrue();
-    expect(await open(1, "has it")).toMatchObject({ additions: 120 });
+    expect(await open(1, "has-it")).toMatchObject({ additions: 120 });
   });
 });
 

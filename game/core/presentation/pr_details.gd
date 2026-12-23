@@ -5,8 +5,9 @@ extends MarginContainer
 
 const UiTheme = preload("res://core/ui/theme.gd")
 const WIDTH := 880
+## With a description, and without one.
 const FULL_HEIGHT := 560
-const FACTS_HEIGHT := 112
+const FACTS_HEIGHT := 336
 const TITLE_SIZE := 24
 const TITLE_LINES := 2
 const TITLE_WIDTH := 750.0
@@ -26,6 +27,7 @@ var title := _label(TITLE_SIZE, UiTheme.IVORY)
 var body := _label(16, UiTheme.IVORY)
 var status := _label(14, UiTheme.TEXT_SOFT)
 var facts := {}
+var full := false
 var _scroll := ScrollContainer.new()
 var _split := BoxContainer.new()
 var _side := BoxContainer.new()
@@ -164,8 +166,12 @@ static func _count_checks(checks: Dictionary) -> String:
 	return " · ".join(parts) if parts else "None"
 
 
-## Prints the card and what is known about it. Returns the height it needs.
-func show_card(card: Dictionary, detail: Dictionary, keys: Array[String]) -> int:
+func card_size() -> Vector2i:
+	return Vector2i(WIDTH, FULL_HEIGHT if full else FACTS_HEIGHT)
+
+
+## Prints the card and what is known about it. No detail means that the first answer is on its way.
+func show_card(card: Dictionary, detail: Dictionary, keys: Array[String]) -> void:
 	number.text = "#%d" % card.number
 	state.text = state_words(card)
 	title.text = card.title
@@ -175,20 +181,19 @@ func show_card(card: Dictionary, detail: Dictionary, keys: Array[String]) -> int
 	var text_height := font.get_multiline_string_size(title.text, HORIZONTAL_ALIGNMENT_LEFT, width, TITLE_SIZE, TITLE_LINES,
 		TextServer.BREAK_MANDATORY | TextServer.BREAK_WORD_BOUND | TextServer.BREAK_ADAPTIVE).y
 	title.custom_minimum_size = Vector2(width, line * (2 if text_height > line * 1.5 else 1))
-	var reading: bool = detail.get("reading", false)
+	var reading: bool = detail.get("reading", detail.is_empty())
 	status.text = "Reading from GitHub…" if reading else "Couldn't read everything from GitHub" if detail.get("failed", false) else ""
-	var full: bool = detail.get("full", false)
-	_arrange(full)
 	_print_body(detail, reading)
-	_print_facts(detail, full, reading)
+	_print_facts(detail, reading)
 	_open.modulate.a = 1.0 if detail.get("url") else 0.4
 	for i in _keys.size():
 		_keys[i].text = keys[i]
-	return FULL_HEIGHT if full else roundi(FACTS_HEIGHT + 158 + title.custom_minimum_size.y)
 
 
-# With a description the facts stand beside it. Without one they fill the card.
-func _arrange(full: bool) -> void:
+## Settles the card's shape before anything is read, so that nothing moves later.
+## With a description the facts stand beside it. Without one they fill the card.
+func arrange(with_body: bool) -> void:
+	full = with_body
 	_scroll.visible = full
 	_side.vertical = full
 	_side.size_flags_horizontal = SIZE_SHRINK_END if full else SIZE_EXPAND_FILL
@@ -210,7 +215,7 @@ func _print_body(detail: Dictionary, reading: bool) -> void:
 	body.modulate.a = 0.6 if quiet else 1.0
 
 
-func _print_facts(detail: Dictionary, full: bool, reading: bool) -> void:
+func _print_facts(detail: Dictionary, reading: bool) -> void:
 	var values := {}
 	if detail.get("review") in REVIEWS:
 		values.review = REVIEWS[detail.review]
@@ -242,8 +247,8 @@ func _print_facts(detail: Dictionary, full: bool, reading: bool) -> void:
 	if more > 0:
 		_failing.text += "\nand %d more" % more
 	_failing.visible = not names.is_empty()
-	# A running read holds the place of what it always brings.
-	var due := ["threads", "checks"] + (["changes", "opened"] if full else ["branch"])
+	# A running read holds the place of what it always brings. The first answer tells which other rows there are.
+	var due := ["threads", "checks"] + (["changes", "opened"] if full else ["branch"]) if detail else []
 	for id: String in facts:
 		var value: Label = facts[id]
 		value.text = values.get(id, "…")

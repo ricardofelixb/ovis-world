@@ -57,20 +57,21 @@ Send `prs.watch` with the rooms on the current floor (up to three `machine_id` a
 - `cards`: up to 8, in display order. The order holds while a round of reads runs, so lamps change in place first. `id` is opaque and stable for this pull request. `title` is plain text up to 120 characters.
 - `state`: `ready` (GitHub would merge it now and no check is running or failed), `blocked` (checks failed, changes requested or conflicts), `waiting` (anything else open, including conflicts not read yet), `draft`, or `merged` for 3 minutes after a merge seen in this room. A card leaves the list when it is closed, when its stamp runs out or when others take its place. A merged card keeps its slot until its stamp runs out.
 - `reason`: why a card is `blocked` (`checks_failed`, `conflicts` or `changes_requested`) or `waiting` (`checks` or `review`). Absent when GitHub gives none, or the card's own read hasn't told yet.
+- `full`: on a card, this host also serves its description, size and age. Only some forks do, only for their own PC and the repositories its accounts list. The companion asks for the route once per connection.
 - `more`: open pull requests that didn't fit.
 - `stale`: on a card, its last read failed. On the board, the last overview failed and the cards are the last known ones. An empty stale board means the pull requests couldn't be read, not that there are none.
 - `notice`: `gh_missing` or `gh_signed_out` on the room's PC.
 
 A pull request missing from the overview is read on its own before it is stamped or removed. Boards never carry the repository, branch, author or URL.
 
-When the player picks up a card, send `prs.open` with a fresh `id` (same ID rules as dismiss), the room and the card's `id` as `card_id`. When it goes back, send `prs.close` with that `id`, which ends its reads. A new `prs.open` replaces the last one. The companion answers only for a card it put on that room's board, and tells the game nothing about any other.
+When the player picks up a card, send `prs.open` with a fresh `id` (same ID rules as dismiss), the room, the card's `id` as `card_id`, and `full: true` if the card had it, so that the open card can take its final shape at once. When it starts back, send `prs.close` with that `id`, which ends its reads. A new `prs.open` replaces the last one. The companion answers only for a card it put on that room's board, and tells the game nothing about any other.
 
 Each `prs.detail` replaces the last one for its `id`. The first comes at once with what is known, the next as reads arrive and whenever the pull request changes while the card is held. A read younger than five minutes is reused. Reads are given up on after 25 s. Ignore frames for another `id`.
 
 - `reading`: a read is still running. `failed`: one failed, and the frame holds what is known.
 - `url`: always `https://github.com/`. Check it again before opening it.
 - `author`, `head`, `base`, `review`, `checks`, `threads`: from the official Ovis read. `review` is absent when the repository asks for none. `checks` counts what passed, failed or is running, with up to four failing `names`. `threads` counts unresolved ones.
-- `full`: this host also serves the description (`body`), `additions`, `deletions`, changed `files` and `opened_at` (epoch milliseconds), so leave room for them. Only some forks do, only for their own PC. The companion asks for the route once per connection. `body` is plain text up to 6,000 characters with line breaks, and empty when there is no description.
+- `body`, `additions`, `deletions`, changed `files` and `opened_at` (epoch milliseconds): only after an open with `full`. `body` is plain text up to 6,000 characters with line breaks, and empty when there is no description.
 
 Any field but `id` can be absent. Leave its row out.
 

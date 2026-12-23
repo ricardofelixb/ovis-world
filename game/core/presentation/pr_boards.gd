@@ -11,6 +11,7 @@ const PrBoard = preload("pr_board.gd")
 const Floor = preload("res://worlds/meridian/floor.gd")
 
 var boards: Array[PrBoard] = []
+var floor_number := 0
 var _session: SessionState
 var _rooms: Array[Array] = []
 var _pc := ""
@@ -33,7 +34,8 @@ func mount(session: SessionState, room: Node3D) -> void:
 
 
 ## `rooms` holds each room's [machine, workspace], or [] when it is vacant.
-func show_rooms(rooms: Array[Array], pc: String, live: bool) -> void:
+func show_rooms(rooms: Array[Array], number: int, pc: String, live: bool) -> void:
+	floor_number = number
 	_pc = pc
 	_live = live
 	for i in boards.size():

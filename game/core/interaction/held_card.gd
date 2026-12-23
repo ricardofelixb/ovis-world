@@ -35,7 +35,7 @@ var _request := ""
 var _detail := {}
 var _flight := 0.0
 var _reach := 0.5
-var _height := 0
+var _floor := 0
 var _office := ColorRect.new()
 var _picture := TextureRect.new()
 var _world := SubViewport.new()
@@ -121,18 +121,16 @@ func _build() -> void:
 
 
 func open(board: PrBoard, id: String) -> void:
-	var room := _boards.room_of(board)
 	var card: Card = board.cards.get(id)
-	if holding or not card or room.is_empty():
+	if holding or not card or _boards.room_of(board).is_empty():
 		return
 	_drop()
 	_board = board
 	_card = card
 	_card_id = id
+	_floor = _boards.floor_number
 	_detail = {}
-	_serial += 1
-	_request = "pr-%d" % _serial
-	_session.link.send({"v":1, "type":"prs.open", "id":_request, "machine_id":room[0], "workspace_id":room[1], "card_id":id})
+	details.arrange(card.data.has("full"))
 	_card.hide()
 	_show(true)
 	show()
@@ -148,10 +146,30 @@ func close() -> void:
 
 func _hold(on: bool) -> void:
 	holding = on
+	if on:
+		_ask()
+	else:
+		_end_request()
 	set_process(true)
 	if _session.reduced_motion:
 		_process(1)
 	holding_changed.emit()
+
+
+func _ask() -> void:
+	var room := _boards.room_of(_board)
+	_serial += 1
+	_request = "pr-%d" % _serial
+	var frame := {"v":1, "type":"prs.open", "id":_request, "machine_id":room[0], "workspace_id":room[1], "card_id":_card_id}
+	if details.full:
+		frame.full = true
+	_session.link.send(frame)
+
+
+func _end_request() -> void:
+	if _request and _session.link.state == SessionState.Link.State.READY:
+		_session.link.send({"v":1, "type":"prs.close", "id":_request})
+	_request = ""
 
 
 # Nothing to fly back to, or already there.
@@ -164,10 +182,8 @@ func _drop() -> void:
 	_world.size = Vector2i(2, 2) # Keeps no screen-sized buffers while nothing is held.
 	if is_instance_valid(_card):
 		_card.show()
-	if _session.link.state == SessionState.Link.State.READY:
-		_session.link.send({"v":1, "type":"prs.close", "id":_request})
+	_end_request()
 	_card = null
-	_request = ""
 	_flight = 0.0
 	if holding:
 		holding = false
@@ -180,7 +196,7 @@ func revalidate() -> void:
 		return
 	var link := _session.link
 	if link.state != SessionState.Link.State.READY or link.host_state not in ["", "connected"] \
-		or not is_instance_valid(_card) or _board.cards.get(_card_id) != _card:
+		or _boards.floor_number != _floor or not is_instance_valid(_card) or _board.cards.get(_card_id) != _card:
 		_drop()
 	else:
 		_show(false)
@@ -199,7 +215,7 @@ func _show(fresh: bool) -> void:
 	for face: Card in [_front, _lamp]:
 		face.show_card(_card.data, _card.dimmed, still)
 	var keys: Array[String] = [_session.comfort.key_label("activate"), _session.comfort.key_label("interact")]
-	_height = details.show_card(_card.data, _detail, keys)
+	details.show_card(_card.data, _detail, keys)
 	_fit()
 
 
@@ -209,11 +225,11 @@ func _fit() -> void:
 		return
 	var screen := get_viewport().get_visible_rect().size
 	var unit := minf(screen.x / DESIGN.x, screen.y / DESIGN.y) * clampf(_session.comfort.number("card_scale") / 100.0, 1.0, 1.2)
-	var pixels := 2 * Vector2i((Vector2(Details.WIDTH, _height) * unit / 2).round())
+	var pixels := 2 * Vector2i((Vector2(details.card_size()) * unit / 2).round())
 	_world.size = Vector2i(screen)
 	_print.size = pixels
-	_print.size_2d_override = Vector2i(Details.WIDTH, _height)
-	details.size = Vector2(Details.WIDTH, _height)
+	_print.size_2d_override = details.card_size()
+	details.size = details.card_size()
 	var pixel := Card.SIZE.x / pixels.x
 	var size := Vector2(pixels) * pixel
 	_reach = pixel * screen.y / 2 / tan(deg_to_rad(_eye.fov) / 2)

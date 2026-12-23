@@ -29,9 +29,9 @@ The board holds eight cards, ready ones first, and counts the rest as **+N more*
 
 Look at a card from up to about three metres away and press **E** to pick it up. A click or **Enter** does the same. It turns over on its way to you and has the details on its back: the state in words, checks with the names of a few that failed, review, unresolved threads, author and branches. **Enter** opens the pull request in your browser. **E** or **Esc** puts the card back in its slot, even while it is still moving. Scroll a long description with the wheel, the up and down arrows or **Page Up** and **Page Down**. With reduced motion the card appears at once.
 
-A card you hold keeps up with its pull request, and goes away if the pull request leaves the board, the room changes hands or the connection drops. World reuses a read from the last five minutes. If GitHub can't be read, the card says so in one line and keeps what it knows.
+A card you hold keeps up with its pull request, and goes away if the pull request leaves the board, the room changes hands, you change floors or the connection drops. World reuses a read from the last five minutes. If GitHub can't be read, the card says so in one line and keeps what it knows.
 
-Some Ovis forks also serve a pull request's description, size and age. World asks a host once per connection whether it does, and then shows them for pull requests on the PC World is connected to. Other cards leave those rows out.
+Some Ovis forks also serve a pull request's description, size and age. World asks a host once per connection whether it does, and then shows them for pull requests on the PC World is connected to, in repositories its GitHub accounts list. Other cards leave those rows out.
 
 ## Talk while roaming
 

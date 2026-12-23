@@ -9,7 +9,7 @@ import { hireId } from "./hire";
 import { githubUrl, pageDetails, viewDetails } from "./pull-details";
 
 interface WatchRequest { type: "prs.watch"; rooms: { machine_id: string; workspace_id: string }[]; paused: boolean }
-interface OpenRequest { type: "prs.open"; id: string; machine_id: string; workspace_id: string; card_id: string }
+interface OpenRequest { type: "prs.open"; id: string; machine_id: string; workspace_id: string; card_id: string; full?: true }
 export type PullsRequest = WatchRequest | OpenRequest | { type: "prs.close"; id: string };
 
 // Every read runs `gh` on the room's PC.
@@ -20,7 +20,6 @@ const MAX_PULL_BACKOFF_MS = 1_200_000;
 const STAMP_MS = 180_000;
 // Someone is looking at a picked-up card. Each `gh` run is given up on after 20 s.
 const CARD_READ_MS = 25_000;
-const PROBE_MS = 5000;
 const MAX_READS = 2;
 const MAX_ROOMS = 3;
 const MAX_ITEMS = 500;
@@ -45,7 +44,7 @@ interface Pull {
   missing: boolean;
   /** What its own read said, and the overview facts it was read for. */
   view?: { facts: string; at: number; checks: string; mergeable: boolean; conflicts: boolean; details: ReturnType<typeof viewDetails> };
-  /** The fork's page, read only for a picked-up card. No details means that no account lists it. */
+  /** The fork's page, read only for a picked-up card. */
   page?: { facts: string; at: number; failed?: boolean; details?: ReturnType<typeof pageDetails> };
   next: number; failures: number; reading: boolean;
   ended?: { state: "merged" | "closed"; at: number };
@@ -56,7 +55,7 @@ interface Machine {
 }
 
 /** The card in the player's hand. */
-interface Held { id: string; machine: string; workspace: string; pull: Pull; abort: AbortController; paging: boolean; sent: string }
+interface Held { id: string; machine: string; workspace: string; pull: Pull; full: boolean; abort: AbortController; paging: boolean; sent: string }
 
 const facts = (p: Pull) => `${p.draft}|${p.checks}|${p.review}`;
 const failing = (p: Pull) => p.checks === "fail" || p.review === "CHANGES_REQUESTED";
@@ -99,7 +98,7 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
   }).files;
   const files = reader(owner, timeout);
   const pages = pullPages(transport);
-  let paged: boolean | undefined;
+  let learned = false;
   let held: Held | undefined;
   const machines = new Map<string, Machine>();
   let rooms: Room[] = [];
@@ -142,6 +141,12 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
     return order;
   }
 
+  const offers = (machine: string, p: Pull) => machine === "local" && pages.has(p.repo);
+
+  /** Finds out which cards have more to tell, so their boards can say so before one is picked up. */
+  const learn = (...signals: AbortSignal[]) =>
+    void pages.learn(AbortSignal.any([owner, ...signals, AbortSignal.timeout(Math.min(timeout, CARD_READ_MS))])).then(update);
+
   function publish() {
     if (paused || owner.aborted) return;
     const now = clock.now();
@@ -159,6 +164,7 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
         type: "prs.board", machine_id: room.machine, workspace_id: room.workspace,
         cards: shown.map(p => ({
           id: p.id, number: p.number, title: p.title, ...(p.ended ? { state: "merged" } : status(p, now)),
+          ...(offers(room.machine, p) && { full: true }),
           ...(p.failures > 0 && (p.missing || p.view) && { stale: true }),
         })),
         more: pulls.filter(p => !p.ended && !shown.includes(p)).length,
@@ -187,20 +193,18 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
   function describe() {
     if (!held || owner.aborted) return;
     const card = held;
-    const { id, machine, workspace, pull: p } = card;
+    const { id, machine, workspace, pull: p, full } = card;
     if (onBoard(machine, workspace, p.id) !== p) return putBack();
     if (!paused) {
       const now = clock.now();
       if (now >= p.next && !p.reading) void readPull(machines.get(machine)!, p, card);
       const outdated = !p.page || p.page.facts !== facts(p) || now >= p.page.at + PULL_MS;
-      if (machine === "local" && paged && outdated && !card.paging) void readPage(card);
+      if (full && outdated && !card.paging) void readPage(card);
     }
-    // Without an account for it, this PC has no more than official Ovis.
-    const full = machine === "local" && paged && !(p.page && !p.page.details && !p.page.failed);
-    const reading = p.reading || card.paging || machine === "local" && paged === undefined;
+    const reading = p.reading || card.paging;
     const frame = {
       type: "prs.detail", id, ...(reading && { reading }), ...(!reading && (p.failures > 0 || full && p.page?.failed) && { failed: true }),
-      ...(full && { full }), author: p.author, review: REVIEWS[p.review ?? ""],
+      author: p.author, review: REVIEWS[p.review ?? ""],
       ...p.view?.details, url: p.url ?? p.view?.details.url, ...(full && p.page?.details),
     };
     const sent = JSON.stringify(frame);
@@ -215,7 +219,7 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
     card.paging = true;
     try {
       const page = await pages.page(p.repo, p.number, AbortSignal.any([owner, abort.signal, AbortSignal.timeout(Math.min(timeout, CARD_READ_MS))]));
-      p.page = { ...read, details: page && pageDetails(page) };
+      p.page = { ...read, details: pageDetails(page) };
     } catch {
       if (abort.signal.aborted) return;
       p.page = { ...p.page, ...read, failed: true };
@@ -232,7 +236,10 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
     // Try a failed read again, but not one that is still fresh.
     if (pull.failures && !pull.reading) pull.next = pull.failures = 0;
     if (pull.page?.failed) pull.page.at = 0;
-    held = { id: msg.id, machine: msg.machine_id, workspace: msg.workspace_id, pull, abort: new AbortController(), paging: false, sent: "" };
+    held = { id: msg.id, machine: msg.machine_id, workspace: msg.workspace_id, pull,
+      full: msg.full === true && offers(msg.machine_id, pull), abort: new AbortController(), paging: false, sent: "" };
+    // Listed since, or the last try failed. This card keeps its shape and the next pick-up has more.
+    if (msg.machine_id === "local" && !offers("local", pull)) learn(held.abort.signal);
     update();
   }
 
@@ -383,11 +390,9 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
     }
     rooms = [...next.values()];
     paused = msg.paused !== false;
-    if (!paused && paged === undefined && rooms.some(r => r.machine === "local")) {
-      void pages.served(AbortSignal.any([owner, AbortSignal.timeout(PROBE_MS)])).then(served => {
-        paged = served;
-        update();
-      });
+    if (!paused && !learned && rooms.some(r => r.machine === "local")) {
+      learned = true;
+      learn();
     }
     update();
   };
