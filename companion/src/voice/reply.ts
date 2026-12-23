@@ -75,17 +75,15 @@ function earlyAnswer(page: ConversationResponse, asked: number) {
   }
 }
 
-// What is left of the final message after the words already spoken. Chunks join
-// paragraphs with a space, so compare without whitespace and end on a whole word.
+// What is left of the final message after the words already spoken. A sentence
+// can go on in the final, so ignore symbols and the punctuation that ends a word.
 function unsaid(text: string, said: string) {
-  let at = 0;
-  for (const char of said.replace(/\s/gu, "")) {
-    while (/\s/u.test(text.charAt(at))) at++;
-    if (!text.startsWith(char, at)) return text;
-    at += char.length;
+  const word = /[^\s—]*[\p{L}\p{N}][^\s—]*/gu, bare = (value: string) => value.replace(/[.,;:!?…"'”’)\]]+$/u, "");
+  for (const spoken of said.match(word) ?? []) {
+    if (bare(word.exec(text)?.[0] ?? "") !== bare(spoken)) return text;
   }
-  const end = said && /^[^\p{L}\p{N}\s]*(?=\s|$)/u.exec(text.slice(at));
-  return end ? text.slice(at + end[0].length).trim() : text;
+  const rest = text.slice(word.lastIndex).replace(/^[\s—]+/u, "");
+  return /[\p{L}\p{N}]/u.test(rest) ? rest : "";
 }
 
 export function speechChannel(config: HttpTransportOptions, world: () => WorldModel, owner: AbortSignal,
@@ -121,6 +119,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     return AbortSignal.any([owner, active.signal]);
   }
   // An early answer promises more: the final message, or an empty frame that ends the take.
+  // Until then an empty frame with more says that its last sentence was sent.
   async function play(request: Preview | Reply, speech: string, signal: AbortSignal, early?: Turn): Promise<boolean> {
     const preview = "type" in request;
     const chunks = preview ? [speech] : speechChunks(speech).map(chunk => chunk.toWellFormed());
@@ -149,8 +148,8 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     pages?: Map<string, CachedConversation>) => verifiedPreview(client, world, agent,
     AbortSignal.any([signal, AbortSignal.timeout(5000)]), "talk", confirmingVisible, pages,
     pages && ((key, page) => pages.set(key, page)), undefined, undefined, talkVerify);
-  function endReply(agent_key: string, confirm_id: string, error: string) {
-    send({ type: "voice.reply.text", agent_key, confirm_id, sentence_id: ++nextId, text: "", final: true, error });
+  function endReply(agent_key: string, confirm_id: string, error: string, more = false) {
+    send({ type: "voice.reply.text", agent_key, confirm_id, sentence_id: ++nextId, text: "", final: true, more, error });
   }
   function unavailable(agent_key: string, confirm_id: string) {
     endReply(agent_key, confirm_id, "Voice unavailable");
@@ -165,11 +164,16 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     if ((base.awaitingHistory || base.visible) && (!result.conversation || !(time + 1500 >= start))) return false;
     return !(time + 1500 < start);
   }
+  // The spoken message in this page, never an older copy of it.
+  function sentPrompt(armed: Turn, base: Baseline, result: Baseline) {
+    const at = promptTurn(result.page, armed.prompt), asked = result.page?.turns[at];
+    const before = base.page?.turns[promptTurn(base.page, armed.prompt)];
+    return asked && before?.ts !== asked.ts && sentSince(armed, base, result, asked.ts) ? at : -1;
+  }
   // World events can miss a transcript change, so read on a timer until the answer or the end of the work.
   async function answerEarly(armed: Turn, base: Baseline) {
     const signal = AbortSignal.any([owner, (armed.poll = new AbortController()).signal]);
     const pages = new Map<string, CachedConversation>();
-    const before = base.page?.turns[promptTurn(base.page, armed.prompt)];
     for (let wait = 1000; !armed.early; wait = Math.min(wait + 500, 3000)) {
       await delay(wait, undefined, { signal }).catch(() => {});
       if (signal.aborted) return;
@@ -177,13 +181,13 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       if (signal.aborted) return;
       if (!result?.page) continue;
       if (!sameConversation(armed, base, result)) return;
-      const at = promptTurn(result.page, armed.prompt), asked = result.page.turns[at];
-      if (!asked || (before && before.ts === asked.ts) || !sentSince(armed, base, result, asked.ts)) continue;
-      const answer = earlyAnswer(result.page, at);
-      if (answer) armed.early = play(armed.request, answer, signal, armed);
+      const at = sentPrompt(armed, base, result), answer = at < 0 ? undefined : earlyAnswer(result.page, at);
+      if (answer) armed.early = play(armed.request, answer, signal, armed).then(() => {
+        if (!signal.aborted) endReply(armed.request.agent_key, armed.request.confirm_id, "", true);
+      });
     }
   }
-  async function complete(base: Baseline, signal: AbortSignal) {
+  async function complete(base: Baseline, signal: AbortSignal, ended: boolean) {
     completing = true;
     try {
       // Without a completed footer, confirm the visible answer after Codex settles.
@@ -192,6 +196,8 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       let visible = base.visible;
       let candidate: string | undefined;
       let sawHistory = false;
+      // Once the agent took this message, the end of its work ends the take.
+      let taken = false;
       for (const backoff of [0, 100, 250, 500, 1000, 1500, 1500]) {
         const wait = visible ? Math.max(0, nextVisible - performance.now()) : backoff;
         if (wait) await delay(wait, undefined, { signal }).catch(() => {});
@@ -203,6 +209,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
         if (!result) continue;
         sawHistory ||= !result.awaitingHistory;
         if (!sameConversation(turn, base, result) || (result.visible && !base.visible)) break;
+        taken ||= ended && sentPrompt(turn, base, result) >= 0;
         visible = result.visible;
         const answer = result.answer;
         const previous = candidate;
@@ -216,16 +223,17 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
         turn.spoken = true;
         await turn.early;
         if (signal.aborted || !turn) return;
-        const text = speechText(answer.text), rest = unsaid(text, turn.said);
-        if (rest || !turn.early) return void await play(turn.request, rest, signal);
-        // Only the early answer is recorded so far. A later final can still be on its way.
+        const rest = unsaid(speechText(answer.text), turn.said);
+        if (rest) return void await play(turn.request, rest, signal);
+        // Nothing new to say so far. A later final can still be on its way.
         turn.spoken = false;
+        taken = true;
       }
       await turn?.early;
-      if (!signal.aborted && turn?.early) {
-        const { request: { agent_key, confirm_id }, said } = turn;
+      if (!signal.aborted && turn && (turn.early || taken)) {
+        const { request: { agent_key, confirm_id }, early, said } = turn;
         stop("reply");
-        return endReply(agent_key, confirm_id, said ? "" : "Voice unavailable");
+        return endReply(agent_key, confirm_id, early && !said ? "Voice unavailable" : "");
       }
       if (!signal.aborted && turn && base.awaitingHistory && !sawHistory) {
         const { agent_key, confirm_id } = turn.request;
@@ -289,7 +297,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       last.previewRevision !== agent.previewRevision || last.key !== agent.key || last.previewStamp !== agent.previewStamp;
     if (changed && (!completing || newFinish)) {
       turn.lastCheck = agent;
-      void complete(turn.base, start());
+      void complete(turn.base, start(), newFinish);
     }
   }
   function preview(request: Preview) {

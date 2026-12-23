@@ -8,7 +8,6 @@ const Binder = preload("res://core/presentation/desk_binder.gd")
 const UNAVAILABLE := "Agent changed or unavailable. Check the desk."
 const PREPARE_SUBMIT_SECONDS := 15.0
 const PREPARE_AFTER_SEND_SECONDS := 3.0
-# Longer than a gap between sentences, much shorter than the work after an early answer.
 const REPLY_LABEL_SECONDS := 1.5
 var mic := preload("res://core/voice/mic.gd").new()
 var speaker := preload("res://core/voice/speaker.gd").new()
@@ -31,6 +30,9 @@ var _preparing := false
 var _sent := false
 var _replaying := false
 var _final := false
+# The early answer was sent whole and the agent works on.
+var _waiting := false
+var _ending := ""
 var _actor: WeakRef
 
 
@@ -395,12 +397,22 @@ func _receive(frame: Dictionary) -> void:
 		elif frame.get("error"):
 			var err := str(frame.error)
 			if _replaying:
-				stop(err if err.ends_with(".") else err + ".")
+				_ending = err if err.ends_with(".") else err + "."
 			else:
-				stop("Sent to %s. Voice unavailable." % _label)
+				_ending = "Sent to %s. Voice unavailable." % _label
+			# Let the audio that did arrive play out, then say why the rest is missing.
+			if speaker.queue and speaker.queue[-1].id == frame.sentence_id:
+				speaker.sentence(frame)
+				if speaker.queue[-1].data.is_empty():
+					speaker.queue.pop_back()
+			if speaker.queue.is_empty():
+				stop(_ending)
+			else:
+				_final = true
 		else:
 			_preparing = false
-			# An empty frame only ends a take that has nothing left to say.
+			# An empty frame ends the take, or with more only the early answer.
+			_waiting = not frame.text and frame.get("more", false)
 			if frame.text:
 				speaker.sentence(frame)
 				if _replaying:
@@ -417,9 +429,9 @@ func update(roaming: bool, caption_space: float) -> void:
 	elif not roaming and (_clip or _status.visible):
 		stop()
 	elif _final and speaker.queue.is_empty():
-		stop()
-	elif _sent and not _replaying and _status.visible and _timeout.is_stopped() and speaker.queue.is_empty():
-		# The agent works on after an early answer. The next sentence shows the label again.
+		stop(_ending)
+	elif _waiting and _status.visible and _timeout.is_stopped() and speaker.queue.is_empty():
+		# The final message shows the label again.
 		_timeout.start(REPLY_LABEL_SECONDS)
 
 
@@ -440,6 +452,8 @@ func stop(message := "", keep_preparing := false) -> void:
 	_sent = false
 	_replaying = false
 	_final = false
+	_waiting = false
+	_ending = ""
 	_voice = ""
 	_send_state = []
 	_set_actor_listening(false)
