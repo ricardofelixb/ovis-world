@@ -176,11 +176,10 @@ test("remove stops the engine first and deletes only the voice folder", async ()
 test("remove cancels a running install", async () => {
   using f = await mirror((path, bytes) => path === "hub/model.safetensors"
     ? new Response(new ReadableStream({ start(controller) { controller.enqueue(bytes.slice(0, 1000)); } })) : undefined);
-  const installing = f.install();
-  const outcome = expect(installing).rejects.toMatchObject({ name: "AbortError" });
+  const outcome = f.install().then(() => undefined, (error: unknown) => error);
   while (f.requests.length < 2) await Bun.sleep(5);
   await f.remove();
-  await outcome;
+  expect(await outcome).toMatchObject({ name: "AbortError" });
   expect(existsSync(dir)).toBeFalse();
 });
 

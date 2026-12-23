@@ -13,7 +13,7 @@ export async function fakeEngine(dataHome: string, speak: Speak = () => speech()
   const starts: { pid: number; args: string[]; env: Record<string, string> }[] = [];
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 0, async fetch(request) {
     if (new URL(request.url).pathname === "/start") {
-      starts.push(await request.json());
+      starts.push(await request.json() as typeof starts[number]);
       return new Response();
     }
     const form = new URLSearchParams(await request.text());

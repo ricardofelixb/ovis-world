@@ -8,6 +8,8 @@ import type { SpeechVoice } from "../../src/voice/speech";
 import { fakeEngine, running, until, type Speak, type SpeechRequest } from "./fake-engine";
 
 const never = new AbortController().signal;
+// Bun 1.4 blocks on `rejects` until the promise settles, so take the outcome first.
+const failure = (work: Promise<unknown>) => work.then(() => undefined, (error: unknown) => error);
 async function fixture(speak?: Speak, options: { idleMs?: number; startMs?: number; loadMs?: number; ready?: boolean } = {}) {
   const root = await mkdtemp(join(tmpdir(), "voice engine $-"));
   const fake = await fakeEngine(root, speak, { startMs: options.loadMs, ready: options.ready });
@@ -94,12 +96,12 @@ test.each(["while it loads", "in its queue", "before its audio", "mid-audio"])("
   const cancel = new AbortController(), blocker = new AbortController();
   const ahead = when === "in its queue" ? f.say("Blocker.", blocker.signal).catch(() => {}) : undefined;
   const cut = f.say("One.", cancel.signal);
-  const outcome = expect(cut).rejects.toThrow();
+  const outcome = failure(cut);
   await until(() => when === "while it loads" ? f.starts.length : signals.length);
   await Bun.sleep(30);
   const next = f.say("Next.");
   cancel.abort();
-  await outcome;
+  expect(await outcome).toBeDefined();
   if (ahead) {
     await Bun.sleep(50);
     expect(signals).toHaveLength(1);
@@ -115,11 +117,11 @@ test("a crash during a reply fails that request, and the next one starts a new e
   let crash = true;
   await using f = await fixture(() => crash ? endless() : new Response("audio"));
   const cut = f.say("One.");
-  const outcome = expect(cut).rejects.toThrow();
+  const outcome = failure(cut);
   await until(() => f.starts.length);
   await Bun.sleep(50);
   process.kill(f.starts[0]!.pid, "SIGKILL");
-  await outcome;
+  expect(await outcome).toBeDefined();
   crash = false;
   expect(await f.say("Two.")).toBe(5);
   expect(f.starts).toHaveLength(2);
@@ -156,10 +158,10 @@ test("a long request isn't a quiet spell", async () => {
 
 test("stop ends a running or loading engine and waits until it is gone", async () => {
   await using f = await fixture(undefined, { loadMs: 200 });
-  const loading = expect(f.say("One.")).rejects.toThrow();
+  const loading = failure(f.say("One."));
   await until(() => f.starts.length);
   await f.engine.stop();
-  await loading;
+  expect(await loading).toBeDefined();
   expect(await running(f.starts[0]!.pid)).toBeFalse();
   await f.say("Two.");
   await f.engine.stop();
