@@ -9,6 +9,7 @@ import { speechChunks, speechText } from "../../src/voice/speech";
 import { focusedTerminal } from "../../src/terminal/focus";
 import { snapshot } from "../fake-ovis/scenario";
 import { machine, row } from "../model/roster";
+import { testProfile } from "../profile";
 import { fakeEngine, stubEngine, type SpeechRequest } from "../voice/fake-engine";
 
 async function until(done: () => boolean, timeoutMs = 1500) {
@@ -159,7 +160,7 @@ for (const scenario of [
     });
     await Bun.write(`${dir}/ovis-world/config.json`, JSON.stringify({ url: fake.url, transcribe_via: "vps" }));
     const child = Bun.spawn([process.execPath, `${import.meta.dir}/../../src/main.ts`], {
-      env: { ...process.env, XDG_CONFIG_HOME: dir, XDG_DATA_HOME: dir }, stdout: "pipe", stderr: "inherit",
+      env: { ...process.env, ...testProfile(dir) }, stdout: "pipe", stderr: "inherit",
     });
     try {
       const { value } = await child.stdout.getReader().read();
@@ -361,6 +362,7 @@ for (const scenario of [
       } else if (scenario === "no-engine") {
         expect(row!.capabilities.speak).toBeFalse();
         send("speech.preview", { voice: "alba", confirm_id: "preview" });
+        expect(await waitFor("speech.preview.audio")).toMatchObject({ confirm_id: "preview", final: true, error: "Voice unavailable" });
         key("", "Sky?");
         await until(() => writes().length === 1);
         await Bun.sleep(25);
@@ -371,7 +373,6 @@ for (const scenario of [
         await Bun.sleep(300);
         expect(requests).toBeEmpty();
         expect(messages.filter(f => f.type === "voice.reply.text" || f.type === "speech.chunk")).toBeEmpty();
-        expect(JSON.stringify(messages)).not.toContain("Voice unavailable");
         expect(writes()).toHaveLength(2);
       } else {
         send("speech.preview", { confirm_id: "preview", voice: "george" });

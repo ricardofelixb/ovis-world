@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startFakeOvis } from "../fake-ovis";
 import { loadScenario } from "../fake-ovis/scenario";
+import { testProfile } from "../profile";
 
 const finish = { pc: "local", pane: "p3", epoch: "shift", id: 1 };
 for (const name of ["night-shift", "reconnect", "helpers"]) {
@@ -19,7 +20,7 @@ for (const name of ["night-shift", "reconnect", "helpers"]) {
   }
   const host = await startFakeOvis(scenario);
   const dir = await mkdtemp(join(tmpdir(), "world-desk-"));
-  const env = { ...process.env, XDG_CONFIG_HOME: dir, XDG_DATA_HOME: dir, APPDATA: dir };
+  const env = { ...process.env, ...testProfile(dir) };
   await Bun.write(join(dir, "ovis-world/config.json"), JSON.stringify({ url: host.url }));
   const side = Bun.spawn(["bun", "companion/src/main.ts"], { env, stdout: "pipe", stderr: "inherit", timeout: 12000 });
   const { value } = await side.stdout.getReader().read();

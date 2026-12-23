@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readdir, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { startFakeOvis } from "../fake-ovis";
+import { testProfile } from "../profile";
 
 const source = process.argv[2]!;
 const trace = source === "trace";
@@ -47,7 +48,7 @@ try {
   const game = Bun.spawn(["tools/render-godot.sh", "--path", project,
     "--resolution", "1920x1080", "--audio-driver", "Dummy", "--disable-vsync", "--script",
     "res://tests/terminal/present.gd", "--", trace ? "trace" : String(files.length), output], {
-    env: { ...process.env, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, OVIS_TOKEN: host.token }, stdout: "pipe",
+    env: { ...process.env, ...testProfile(root), OVIS_TOKEN: host.token }, stdout: "pipe",
     timeout: 45000, killSignal: "SIGTERM",
   });
   // Give headless-wayland.sh time to stop Godot and its private compositor.

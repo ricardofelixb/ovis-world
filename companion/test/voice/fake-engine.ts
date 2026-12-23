@@ -2,16 +2,18 @@ import { mkdir } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { OvisEvent } from "../../src/model";
 import type { SpeechEngine } from "../../src/voice/engine";
+import { dataDirectory } from "../../src/platform/config";
 import { engineBinary, voiceRelease } from "../../src/voice/install";
 import type { SpeechVoice } from "../../src/voice/speech";
 import { speech } from "../fake-ovis/voice";
+import { testProfile } from "../profile";
 
 export type SpeechRequest = { text: string; voice: SpeechVoice };
 export type Speak = (request: SpeechRequest, signal: AbortSignal) => Response | Promise<Response>;
 
-// Installs a stand-in for `pocket-tts serve` in a test's data folder. It passes each request to `speak` in this process.
+// Installs a stand-in for `pocket-tts serve` in a test's profile. It passes each request to `speak` in this process.
 // `starts` holds the engine PIDs with what each was started with.
-export async function fakeEngine(dataHome: string, speak: Speak = () => speech(), { startMs = 0, ready = true } = {}) {
+export async function fakeEngine(root: string, speak: Speak = () => speech(), { startMs = 0, ready = true } = {}) {
   const starts: { pid: number; args: string[]; env: Record<string, string> }[] = [];
   const server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 0, async fetch(request) {
     if (new URL(request.url).pathname === "/start") {
@@ -21,7 +23,7 @@ export async function fakeEngine(dataHome: string, speak: Speak = () => speech()
     const form = new URLSearchParams(await request.text());
     return speak({ text: form.get("text")!, voice: form.get("voice_url") as SpeechVoice }, request.signal);
   } });
-  const dir = join(dataHome, "ovis-world/voice");
+  const dir = join(dataDirectory(testProfile(root)), "voice");
   const binary = engineBinary(dir, voiceRelease()!);
   async function install() {
     await mkdir(dirname(binary), { recursive: true });

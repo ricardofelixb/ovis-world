@@ -125,7 +125,7 @@ test("each preview is fixed, bounded to a named voice and needs no live machine"
   expect(off.frames.at(-1)).toMatchObject({ final: true, error: "Voice unavailable" });
 });
 
-test("a preview without an engine does nothing, and a stopped or replaced one sends no more", async () => {
+test("a preview without an engine reports it, and a stopped or replaced one sends no more", async () => {
   const frames: Record<string, unknown>[] = [], cancelled: string[] = [];
   let installed = false;
   const sample = voicePreview(stubEngine(({ voice }, signal) => new Response(new ReadableStream({ async start(controller) {
@@ -134,7 +134,8 @@ test("a preview without an engine does nothing, and a stopped or replaced one se
   } })), () => installed), new AbortController().signal, frame => frames.push(frame), () => {});
   sample.action(preview("alba"));
   await Bun.sleep(20);
-  expect(frames).toBeEmpty();
+  expect(frames).toEqual([{ type: "speech.preview.audio", confirm_id: "alba", sentence_id: expect.any(Number), final: true, error: "Voice unavailable" }]);
+  frames.length = 0;
   installed = true;
   sample.action(preview("alba"));
   await Bun.sleep(20);

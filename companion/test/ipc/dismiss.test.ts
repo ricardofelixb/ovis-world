@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import type { MachineRoster } from "../../src/ovis/protocol";
 import { startFakeOvis } from "../fake-ovis";
 import { snapshot, type Scenario } from "../fake-ovis/scenario";
+import { testProfile } from "../profile";
 
 async function withGame(
   scenario: Scenario,
@@ -20,7 +21,7 @@ async function withGame(
   const dir = await mkdtemp(`${tmpdir()}/world-dismiss-`);
   await Bun.write(`${dir}/ovis-world/config.json`, JSON.stringify({ url: fake.url, token_env: "OVIS_TOKEN", transcribe_via: "off" }));
   const child = Bun.spawn([process.execPath, `${import.meta.dir}/../../src/main.ts`], {
-    env: { XDG_CONFIG_HOME: dir, XDG_DATA_HOME: dir, OVIS_TOKEN: fake.token }, stdout: "pipe", stderr: "pipe",
+    env: { ...testProfile(dir), OVIS_TOKEN: fake.token }, stdout: "pipe", stderr: "pipe",
   });
   try {
     const { value } = await child.stdout.getReader().read();

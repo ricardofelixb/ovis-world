@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { startFakeOvis } from "../fake-ovis";
 import { speech } from "../fake-ovis/voice";
+import { testProfile } from "../profile";
 import { fakeEngine, type SpeechRequest } from "./fake-engine";
 
 const root = await mkdtemp(`${tmpdir()}/speech-`);
@@ -45,7 +46,7 @@ const inject = setInterval(() => {
 try {
   await Bun.write(`${root}/ovis-world/config.json`, JSON.stringify({ url: fake.url, transcribe_via: "vps" }));
   const child = Bun.spawn(["tools/godot.sh", "--headless", "--audio-driver", "Dummy", "--path", "game", "--script",
-    "res://tests/interaction/speech-trace.gd"], { env: { ...process.env, QA_WAV: `${import.meta.dir}/ready.wav`, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root }, stdout: "pipe" });
+    "res://tests/interaction/speech-trace.gd"], { env: { ...process.env, QA_WAV: `${import.meta.dir}/ready.wav`, ...testProfile(root) }, stdout: "pipe" });
   const timeout = setTimeout(() => child.kill(), 20000);
   try {
     for await (const line of child.stdout.pipeThrough(new TextDecoderStream())) {

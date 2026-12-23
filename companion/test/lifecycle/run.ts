@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startFakeOvis } from "../fake-ovis";
+import { testProfile } from "../profile";
 
 async function running(pid: number) {
   // A killed game's children can remain zombies until the system reaps them.
@@ -15,7 +16,7 @@ async function exercise(mode: "bye" | "kill") {
   const host = await startFakeOvis("night-shift", { requireToken: true });
   await Bun.write(join(root, "ovis-world/config.json"), JSON.stringify({ url: host.url, token_env: "OVIS_TOKEN" }));
   const game = Bun.spawn(["tools/godot.sh", "--headless", "--path", "game", "--script", "res://tests/lifecycle/run.gd", "--", mode], {
-    env: { PATH: process.env.PATH, HOME: root, XDG_CONFIG_HOME: root, OVIS_TOKEN: host.token }, stdout: "pipe",
+    env: { PATH: process.env.PATH, ...testProfile(root), OVIS_TOKEN: host.token }, stdout: "pipe",
   });
   const watchdog = setTimeout(() => game.kill("SIGKILL"), 14000);
   let first = 0, pid = 0, boundary = -1, start = 0;

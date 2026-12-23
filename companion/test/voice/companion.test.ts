@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startFakeOvis } from "../fake-ovis";
+import { testProfile } from "../profile";
 import { fakeEngine, running, until } from "./fake-engine";
 
 let root: string;
@@ -12,7 +13,7 @@ afterEach(async () => { await rm(root, { recursive: true, force: true }); });
 // The whole companion, with a game that only collects its frames.
 async function companion(PATH = process.env.PATH) {
   const child = Bun.spawn([process.execPath, join(import.meta.dir, "../../src/main.ts")], {
-    env: { PATH, HOME: root, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root }, stdout: "pipe", stderr: "inherit",
+    env: { PATH, ...testProfile(root) }, stdout: "pipe", stderr: "inherit",
   });
   const { value } = await child.stdout.getReader().read();
   const [, , port, token] = new TextDecoder().decode(value).trim().split(" ");

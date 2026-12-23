@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 import { speechChunks, speechText } from "../../src/voice/speech";
 import { startFakeOvis } from "../fake-ovis";
 import { speech, transcription } from "../fake-ovis/voice";
+import { testProfile } from "../profile";
 import { fakeEngine, type SpeechRequest } from "./fake-engine";
 
 const prompt = "Chart the southern sky";
@@ -76,7 +77,7 @@ async function run(mode: "audible" | "no-engine" | "muted-helper", harness: "agy
     const godot = rendered ? ["tools/render-godot.sh", "--resolution", "1280x720"] : ["tools/godot.sh", "--headless"];
     const child = Bun.spawn([...godot,
       "--audio-driver", "Dummy", "--path", "game", "--script", "res://tests/interaction/gaze-voice.gd"], {
-      env: { ...process.env, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root, GAZE_MIC_WAV: wav,
+      env: { ...process.env, ...testProfile(root), GAZE_MIC_WAV: wav,
         GAZE_MODE: mode, GAZE_AGENT: harness, GAZE_SHOTS: rendered || "", GAZE_SLOW_REPLY: delayReply ? "1" : "" }, stdout: "pipe", stderr: "pipe",
     });
     const timeout = setTimeout(() => child.kill(), replyDelay + (rendered ? 60000 : 18000));

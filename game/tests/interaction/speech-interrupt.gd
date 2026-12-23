@@ -707,14 +707,21 @@ func _preview_settings(session: SessionState) -> void:
 	card._previews.vera.pressed.emit()
 	card.hide()
 	assert(not disclosure.button_pressed and card._preview.voice.is_empty() and peer.frames[-1].type == "speech.stop")
-	peer.receive({"v":1, "type":"link.state", "state":"reconnecting"})
 	card.show()
-	assert(not card._voice_controls.is_visible_in_tree())
-	peer.receive({"v":1, "type":"link.state", "state":"connected"})
+	disclosure.button_pressed = true
+	card._previews.george.pressed.emit()
+	peer.receive({"v":1, "type":"link.state", "state":"reconnecting"})
+	machine.freshness = "stale"
+	session.mirror.changed.emit()
+	assert(card._previews.george.is_visible_in_tree() and card._preview.voice == "george", "a preview outlives the Ovis host")
+	peer.state = Peer.State.RECONNECTING
+	assert(not card._voice_controls.is_visible_in_tree() and card._preview.voice.is_empty(), "a preview needs the companion")
+	peer.state = Peer.State.READY
 	assert(card._voice_controls.is_visible_in_tree())
+	peer.receive({"v":1, "type":"link.state", "state":"connected"})
+	machine.freshness = "live"
 	machine.erase("speech")
 	session.mirror.changed.emit()
-	assert(not card._voice_controls.is_visible_in_tree())
 	roam.button_pressed = true
 	desk.button_pressed = true
 	assert(not card._bindings.talk.is_visible_in_tree())
