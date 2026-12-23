@@ -107,6 +107,7 @@ export function voiceInstaller({ dir = voiceDirectory(), release = voiceRelease(
   dir?: string; release?: VoiceRelease | null; stop: () => Promise<void>; stallMs?: number;
 }) {
   const partial = join(dir, "partial");
+  const total = release ? release.files.reduce((sum, file) => sum + file.size, release.archive.size) : 0;
   let running: { done: Promise<void>; cancel: AbortController } | undefined;
 
   function status(): "unsupported" | "absent" | "installing" | "installed" {
@@ -116,7 +117,6 @@ export function voiceInstaller({ dir = voiceDirectory(), release = voiceRelease(
   }
 
   async function fetchAll({ folder, archive, files }: VoiceRelease, signal: AbortSignal, onProgress: (received: number, total: number) => void) {
-    const total = files.reduce((sum, file) => sum + file.size, archive.size);
     let before = 0;
     for (const file of [archive, ...files]) {
       signal.throwIfAborted();
@@ -169,5 +169,5 @@ export function voiceInstaller({ dir = voiceDirectory(), release = voiceRelease(
     await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
   }
 
-  return { status, install, remove };
+  return { status, install, remove, total };
 }

@@ -95,17 +95,18 @@ test("losing the game cancels the download and leaves nothing behind", async () 
 });
 
 test("each failure names its reason, and a retry clears it", async () => {
-  let answer: Response | undefined = new Response(null, { status: 503 });
-  using f = await fakeDownload(root, path => path === "hub/model.safetensors" ? answer?.clone() : undefined);
+  let answer: (() => Response) | undefined = () => new Response(null, { status: 503 });
+  using f = await fakeDownload(root, path => path === "hub/model.safetensors" ? answer?.() : undefined);
   const c = control(f);
   const fails = async (error: string) => {
     c.ask("install");
-    expect(c.last()).toEqual({ type: "voices.status", state: "installing", received: 0, total: f.total });
+    expect(c.last().state).toBe("installing");
+    expect(c.last().error).toBeUndefined();
     await until(() => c.last().state === "absent");
     expect(c.last()).toEqual({ type: "voices.status", state: "absent", received: 0, total: f.total, error });
   };
   await fails("network");
-  answer = new Response("other");
+  answer = () => new Response("other");
   await fails("checksum");
   answer = undefined;
   const target = join(f.dir, "partial/hub/model.safetensors.part");

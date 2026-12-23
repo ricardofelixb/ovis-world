@@ -6,6 +6,8 @@ export interface VoiceConfig {
   via: "auto" | "vps" | "local-owner" | "offline" | "off";
   host?: (path: string, init?: RequestInit) => Promise<Response>;
 }
+/** Where speech to text isn't set up: on this PC, in Ovis, or turned off in the config. */
+export type MissingDictation = "local" | "host" | "off";
 const unset = "Voice input isn't set up";
 const failed = "Couldn't transcribe that";
 
@@ -57,6 +59,7 @@ export async function dictation({ via, host }: VoiceConfig, send: Send, local = 
   }
   const canOffline = (via === "offline" || via === "auto") && local.availableLocal();
   if (canOffline || remote) reason = "";
+  const missing: MissingDictation | undefined = !reason ? undefined : via === "off" ? "off" : via === "offline" ? "local" : "host";
   let active: AbortController | undefined;
   const cancel = () => { active?.abort(); active = undefined; };
   async function take<T = boolean>(clip_id: number, wav: Uint8Array,
@@ -90,5 +93,5 @@ export async function dictation({ via, host }: VoiceConfig, send: Send, local = 
       if (!receiptError) afterReceipt?.();
     }
   }
-  return { take, cancel, reason };
+  return { take, cancel, reason, missing };
 }
