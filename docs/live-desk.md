@@ -35,7 +35,7 @@ Some Ovis forks also serve a pull request's description, size and age. World ask
 
 ## Talk while roaming
 
-With voice input and the voice engine installed, look directly at an agent or helper and tap **V**. Tap **V** again to transcribe and send to that same agent, even after you look away or move. **Esc** cancels the take or stops the reply. Nothing is sent on key release, loss of window focus or recording timeout. Change the Talk shortcut in **Settings → Controls → Roaming**.
+With [voices turned on](../README.md#turn-on-voices) and [speech to text set up](../README.md#set-up-speech-to-text), look directly at an agent or helper and tap **V**. Tap **V** again to transcribe and send to that same agent, even after you look away or move. **Esc** cancels the take or stops the reply. Nothing is sent on key release, loss of window focus or recording timeout. Change the Talk shortcut in **Settings → Controls → Roaming**. If something is missing, V and R show a short hint that says what. They never start a download.
 
 This does not open the terminal or take control of it. An unsent draft or approval stays at the desk. If World can't confirm a send, check the desk before trying again.
 
@@ -45,7 +45,7 @@ Each V message gets at most two spoken replies. While the agent works, World che
 
 While the agent works, **R** reads the newest complete text in its transcript, even a progress update followed by tool calls. During a long command that text can be minutes old. If the agent hasn’t written anything since your last message, R reads its previous text when the same transcript read includes it, otherwise you see **No reply to play.** When the agent is done, R reads its final reply, or its newest text if the turn stopped without one. R never reads private thinking, tool output or errors. It speaks once per press and doesn’t follow later updates.
 
-If Codex has no transcript, World waits for a V message’s work to end and checks the visible answer. Without a completion footer, it checks again after the screen settles. R can’t read progress updates there. World sends the answer to the host’s speech service in chunks of up to 1,000 characters, keeping prose and link text but stripping code blocks, tables and URLs. The desk preview’s privacy filters don’t apply. Private text can be read aloud.
+If Codex has no transcript, World waits for a V message’s work to end and checks the visible answer. Without a completion footer, it checks again after the screen settles. R can’t read progress updates there. World gives the answer to the voice engine on your PC in chunks of up to 1,000 characters, keeping prose and link text but stripping code blocks, tables and URLs. The text never leaves your PC to be spoken. The desk preview’s privacy filters don’t apply. Private text can be read aloud.
 
 ## Integration
 

@@ -100,7 +100,13 @@ The companion verifies the passive roster and pane before and after reading (ski
 
 Each `terminal.key` names the agent and current grant. Send a named key or a Ctrl/Alt physical ASCII key with empty `text`, otherwise printable Unicode with empty `key`. Never buffer or replay keys. Terminal keys don't request speech.
 
-Every live machine has `speech: true`, and its live agents `capabilities.speak: true`, while the voice engine is installed on this PC. Both change when it is installed or removed. The Ovis host plays no part in speech. Seated input and dictation never request reply audio. `speech.preview` names a voice and a `confirm_id` but needs no seat, grant or live machine. Without the engine it gets a final frame with an `error`. It plays a fixed sample without captions using `speech.preview.audio` metadata. Send `speech.stop` with only `v` and `type` to cancel the preview. Both previews and roaming replies use PCM format 2, in order after their sentence header and before the matching final frame.
+Every live machine has `speech: true`, and its live agents `capabilities.speak: true`, while the voice engine is installed on this PC. Both change when it is installed or removed. The Ovis host plays no part in speech. Seated input and dictation never request reply audio.
+
+The companion sends `voices.status` after the first snapshot and whenever it changes, at most four times a second while installing. `state` is `unsupported`, `absent`, `installing` or `installed`. `received` and `total` are bytes, and `total` is the full download size in every state (0 when unsupported). `error` says why the last install failed (`network`, `checksum`, `disk-full` or `failed`) or that removing did (`remove-failed`). `dictation_missing` is absent when speech to text works, otherwise `local` (not installed on this PC), `host` (not set up in Ovis) or `off` (`transcribe_via` is `off`).
+
+Send `voices.install`, `voices.cancel` or `voices.remove` with only `v` and `type`. Send `voices.install` only from a player's click, since it downloads about 360 MB. Losing the game connection cancels it. `voices.remove` deletes the `voice` folder without asking, so confirm first.
+
+`speech.preview` names a voice and a `confirm_id` but needs no seat, grant or live machine. Without the engine it gets a final frame with an `error`. It plays a fixed sample without captions using `speech.preview.audio` metadata. Send `speech.stop` with only `v` and `type` to cancel the preview. Both previews and roaming replies use PCM format 2, in order after their sentence header and before the matching final frame.
 
 Each `terminal.wheel` names the agent and current grant with a non-zero `delta` in `[-20, 20]`, 0-based `col`/`row`, and modifier booleans. When the focused TUI advertises `mouse` or `alternate` on `desk.terminal.grid`/`desk.terminal.rows`, the companion encodes native mouse wheel or alternate-scroll input; otherwise it falls back to local scrollback.
 
