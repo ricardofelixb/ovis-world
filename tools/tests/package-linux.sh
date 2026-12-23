@@ -6,7 +6,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 # Never let a fixture inherit the desktop's config, tokens or install paths.
 install_release() {
-    env -i PATH=/usr/bin HOME="$home" XDG_DATA_HOME="$data" "$bundle/install.sh"
+    env -i PATH=/usr/bin HOME="$home" XDG_DATA_HOME="$data" "${1:-$bundle}/install.sh"
 }
 
 home="$tmp/player home"
@@ -16,13 +16,15 @@ command=$home/.local/bin/ovis-world
 desktop=$data/applications/ovis-world.desktop
 icon=$data/icons/hicolor/scalable/apps/ovis-world.svg
 bundle=$tmp/bundle
-mkdir -p "$bundle" "$root/local-stt" "$home/.config/ovis-world" "${command%/*}"
+mkdir -p "$bundle" "$root/"{local-stt,voice} "$home/.config/ovis-world" "${command%/*}"
 printf 'model' > "$root/local-stt/model"
+printf 'voice' > "$root/voice/engine"
 printf '{}' > "$home/.config/ovis-world/config.json"
 cp packaging/linux/{install.sh,ovis-world,ovis-world.svg} "$bundle/"
 printf '#!/bin/sh\nprintf "%%s\\n" "$@"\n' > "$bundle/ovis-world.x86_64"
 chmod +x "$bundle/ovis-world.x86_64"
-cp "$bundle/ovis-world.x86_64" "$bundle/ovis-world-companion"
+# A real binary, so a running copy shows its release in /proc/<pid>/exe.
+cp "$(command -v bash)" "$bundle/ovis-world-companion"
 touch "$bundle/ovis-world.pck"
 
 fixture() {
@@ -52,9 +54,66 @@ fixture "$second"
 install_release
 [[ $root/releases/$second -ef $root/current && -d $root/releases/$first ]]
 [[ $("$command" --version) == "$(<"$bundle/VERSION")" ]]
+
+sha() { printf '%040d' "$1"; }
+releases() { LC_ALL=C ls -A "$root/releases" | xargs; }
+fixture "$(sha 2)"
+install_release
+[[ $(releases) == "$(sha 1) $(sha 2)" ]]
+install_release
+[[ $(releases) == "$(sha 1) $(sha 2)" ]] || { echo 'Reinstalling dropped the rollback' >&2; exit 1; }
+install_release "$root/releases/$(sha 1)"
+[[ $root/releases/$(sha 1) -ef $root/current && $(releases) == "$(sha 1) $(sha 2)" ]]
+
+# A running release and anything that isn't a release folder stay.
+upper=$(printf 'A%.0s' {1..40})
+mkdir "$root/releases/"{.install.other,notes,"$upper"}
+ln -s "$root/voice" "$root/releases/$(sha 9)"
+kept="$(sha 9) $upper notes"
+coproc "$root/releases/$(sha 2)/ovis-world-companion" -c 'echo up; read -r _'
+running=$COPROC_PID
+read -r _ <&"${COPROC[0]}"
+for n in 3 4; do fixture "$(sha "$n")"; install_release; done
+[[ $(releases) == ".install.other $(sha 2) $(sha 3) $(sha 4) $kept" ]]
+echo >&"${COPROC[1]}"
+wait "$running"
+
+# The switch already happened, so a folder that can't be deleted is only a warning.
+chmod 500 "$root/releases/$(sha 3)"
+fixture "$(sha 5)"
+warning=$(install_release 2>&1 >/dev/null)
+[[ $warning == *"ovis-world: Couldn't delete $root/releases/$(sha 3)"* ]]
+[[ $(releases) == ".install.other $(sha 3) $(sha 4) $(sha 5) $kept" ]]
+chmod 700 "$root/releases/$(sha 3)"
+
+# Parallel installs take turns: each succeeds and the last two stay.
+pids=()
+for n in 6 7 8; do
+    cp -r "$bundle" "$tmp/bundle$n"
+    bundle=$tmp/bundle$n fixture "$(sha "$n")"
+    install_release "$tmp/bundle$n" & pids+=($!)
+done
+for pid in "${pids[@]}"; do wait "$pid"; done
+[[ $(releases | tr ' ' '\n' | grep -c '^0*[678]$') == 2 && -x $root/current/install.sh ]]
+[[ $(releases) != *"$(sha 5)"* && $(<"$root/voice/engine") == voice ]]
 [[ $(<"$root/local-stt/model") == model && $(<"$home/.config/ovis-world/config.json") == '{}' ]]
 [[ ! -e $home/.config/autostart ]]
-echo 'Install, upgrade, collision and launcher checks passed'
+
+# Only HEAD's own release may stand in for a build, not a link to an older one or a linked installer.
+for n in 4 5; do fixture "$(sha "$n")"; install_release; done
+refuse_reuse() {
+    if env -i PATH=/usr/bin HOME="$home" XDG_DATA_HOME="$data" GODOT_BIN=/usr/bin/false \
+        tools/package-linux.sh --install; then echo "Reused $1" >&2; exit 1; fi
+    [[ $root/releases/$(sha 5) -ef $root/current ]]
+}
+ln -s "$(sha 4)" "$root/releases/$first"
+refuse_reuse 'a linked release'
+rm "$root/releases/$first"
+mkdir "$root/releases/$first"
+printf 'game %s\n' "$first" > "$root/releases/$first/VERSION"
+ln -s /usr/bin/true "$root/releases/$first/install.sh"
+refuse_reuse 'a linked installer'
+echo 'Install, upgrade, pruning, collision and launcher checks passed'
 
 # Build from committed sources, then run from an empty directory without Bun.
 home=$tmp/player
@@ -63,11 +122,29 @@ mkdir -p "$home" "$tmp/path"
 for tool in readlink cat; do ln -s "$(command -v "$tool")" "$tmp/path/"; done
 bun=$(bun -e 'console.log(process.execPath)')
 templates=${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates
-mkdir -p "$data/godot"
-ln -s "$templates" "$data/godot/export_templates"
-env -i HOME="$home" PATH="${bun%/*}:/usr/bin" OVIS_SRC="${OVIS_SRC:?Set OVIS_SRC to the local Ovis clone}" \
-    GODOT_BIN="${GODOT_BIN:-$PWD/tools/bin/godot-4.8-stable}" BUN_INSTALL_CACHE_DIR="$(bun pm --cwd companion cache)" \
-    OVIS_TOKEN=synthetic-packaging-canary tools/package-linux.sh --install "$tmp/dist"
+bun_cache=$(bun pm --cwd companion cache)
+: "${OVIS_SRC:?Set OVIS_SRC to the local Ovis clone}"
+package() {
+    mkdir -p "$1/.local/share/godot"
+    ln -sfn "$templates" "$1/.local/share/godot/export_templates"
+    env -i HOME="$1" PATH="${bun%/*}:/usr/bin" OVIS_SRC="$OVIS_SRC" \
+        GODOT_BIN="${GODOT_BIN:-$PWD/tools/bin/godot-4.8-stable}" BUN_INSTALL_CACHE_DIR="$bun_cache" \
+        OVIS_TOKEN=synthetic-packaging-canary tools/package-linux.sh --install "${@:2}"
+}
+package "$home" "$tmp/dist" & building=$!
+trap 'wait "$building" || true; rm -rf "$tmp"' EXIT
+
+# Without an output directory, ignore a cached archive, leave none and reuse an installed commit.
+packages=$tmp/cached/.cache/ovis-world/packages
+installed=$tmp/cached/.local/share/ovis-world/releases/$first
+mkdir -p "$packages"
+printf 'old' > "$packages/ovis-world-$first-linux-x86_64.tar.gz"
+package "$tmp/cached"
+built=$(stat -c %i "$installed")
+package "$tmp/cached"
+[[ $(stat -c %i "$installed") == "$built" && $installed -ef $tmp/cached/.local/share/ovis-world/current ]]
+[[ $(find "$tmp/cached/.cache/ovis-world" -type f -printf '%f:%s ') == "ovis-world-$first-linux-x86_64.tar.gz:3 " ]]
+wait "$building"
 archive=$tmp/dist/ovis-world-$first-linux-x86_64.tar.gz
 pin=$(git show "$first:tools/pins/ovis.lock" | awk -F= '/^commit=/{print $2}')
 cd "$tmp"
