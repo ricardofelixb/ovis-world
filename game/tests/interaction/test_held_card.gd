@@ -1,0 +1,384 @@
+extends "res://tests/interaction/desktop_case.gd"
+
+const HeldCard = preload("res://core/interaction/held_card.gd")
+const Details = preload("res://core/presentation/pr_details.gd")
+const PrBoard = preload("res://core/presentation/pr_board.gd")
+const PrCard = preload("res://core/presentation/pr_card.gd")
+const URL := "https://github.com/garden/tools/pull/4"
+const FULL := {"full":true, "url":URL, "author":"fern", "head":"vents", "base":"main", "review":"approved", "threads":2,
+	"checks":{"passed":3, "failed":5, "running":1, "names":["Lint", "Frost", "Wind", "Rain"]},
+	"additions":120, "deletions":34, "files":7, "opened_at":1000.0, "body":"Why\n\nIt was dry."}
+
+var tree := Engine.get_main_loop() as SceneTree
+var root := tree.root
+var session := root.get_node("Session") as SessionState
+var peer := Peer.new()
+var loader := Loader.new()
+var settings := Card.new()
+var held: HeldCard
+var opened: Array[String] = []
+var _saved := [session.link, session.mirror, session.reduced_motion, root.size]
+var _map: RID
+
+
+func _agent(key: String, machine: String, workspace: String) -> Dictionary:
+	return {"key":key, "label":key, "machineId":machine, "workspaceId":workspace, "workspaceLabel":workspace,
+		"paneId":key, "terminalId":key, "agentKind":"pi", "freshness":"live", "attention":"idle"}
+
+
+func _office(still := true) -> void:
+	root.size = Vector2i(1280, 720)
+	peer.mirror = session.mirror
+	peer.state = Peer.State.READY
+	peer.host_state = "connected"
+	session.link = peer
+	session.reduced_motion = still
+	root.add_child(loader)
+	settings.hide()
+	root.add_child(settings)
+	loader.switch_to(&"meridian")
+	loader.binder.seating.configure("")
+	var machines := {}
+	for id: String in ["local", "west"]:
+		machines[id] = {"name":id.capitalize(), "state":"connected", "freshness":"live", "drive":true}
+	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1, "machines":machines, "agents":{
+		"a":_agent("a", "local", "w1"), "b":_agent("b", "local", "w2"), "c":_agent("c", "west", "w1")}})
+	_show([_row(4), _row(3, "blocked", {"reason":"checks_failed"}), _row(2, "waiting"), _row(1, "draft")])
+	controls = Desktop.new()
+	loader.world.add_child(controls)
+	controls.setup(loader.world, loader.user, settings, loader.binder)
+	controls.set_physics_process(false)
+	held = controls.held
+	held.open_url = func(url: String) -> Error:
+		opened.append(url)
+		return OK
+	for tick in 240:
+		controls.advance(1.0 / 60)
+	_map = _navigation_map()
+	peer.frames.clear()
+
+
+func _done() -> void:
+	for tween in tree.get_processed_tweens():
+		tween.kill()
+	loader.free()
+	settings.free()
+	NavigationServer3D.free_rid(_map)
+	session.link = _saved[0]
+	session.mirror = _saved[1]
+	session.reduced_motion = _saved[2]
+	root.size = _saved[3]
+	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1, "machines":{}, "agents":{}})
+
+
+func _row(number: int, state := "ready", extra := {}) -> Dictionary:
+	return {"id":"%016x" % number, "number":number, "title":"Change %d" % number, "state":state}.merged(extra, true)
+
+
+func _show(rows: Array) -> void:
+	peer.receive({"v":1, "type":"prs.board", "machine_id":"local", "workspace_id":"w1", "cards":rows, "more":0})
+
+
+func _board() -> PrBoard:
+	return loader.binder.pr_boards.boards[0]
+
+
+func _card(number: int) -> PrCard:
+	return _board().cards.get("%016x" % number)
+
+
+func _stand(number: int, distance := 1.6, across := 0.0) -> void:
+	var board := _board()
+	controls.walk.body.global_position = board.global_position + board.global_basis.z * distance + board.global_basis.x * across
+	controls.walk.eye.look_at(_card(number).global_position)
+	for tick in 20:
+		controls.advance(0.05)
+
+
+func _press(code: Key) -> void:
+	for down: bool in [true, false]:
+		var key := InputEventKey.new()
+		key.keycode = code
+		key.pressed = down
+		root.push_input(key)
+
+
+func _click() -> void:
+	for down: bool in [true, false]:
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.position = Vector2(root.size) / 2
+		click.pressed = down
+		root.push_input(click)
+
+
+func _same(a: Variant, b: Variant) -> bool:
+	return a == b
+
+
+func _tell(detail: Dictionary, id := "") -> void:
+	peer.receive({"v":1, "type":"prs.detail", "id":id if id else str(_asked()[-1].id)}.merged(detail))
+
+
+## What a host without the fork's page can tell.
+func _official(detail: Dictionary) -> Dictionary:
+	var known := detail.duplicate()
+	for key: String in ["full", "additions", "deletions", "files", "opened_at", "body"]:
+		known.erase(key)
+	return known
+
+
+func _asked() -> Array:
+	return peer.frames.filter(func(frame: Dictionary) -> bool: return frame.type == "prs.open")
+
+
+func _returned() -> Array:
+	return peer.frames.filter(func(frame: Dictionary) -> bool: return frame.type == "prs.close")
+
+
+func _shown(id: String) -> bool:
+	var value: Label = held.details.facts[id]
+	return value.get_parent_control().visible
+
+
+func _value(id: String) -> String:
+	var value: Label = held.details.facts[id]
+	return value.text
+
+
+func _on_card() -> bool:
+	var target := controls._action_target()
+	return target != null and target.card != null
+
+
+func _free(message: String) -> void:
+	check(not held.holding and not held.visible and controls._roaming(), message)
+	for number: int in [4, 3, 2, 1]:
+		check(not _card(number) or _card(number).visible, "%s: #%d hangs in its slot" % [message, number])
+
+
+func test_a_card_in_reach_shows_a_prompt_and_e_a_click_or_enter_lifts_it() -> void:
+	_office()
+	for number: int in [4, 3, 2, 1]:
+		_stand(number)
+		var target := controls._action_target()
+		check(target != null and target.action == "Pick up #%d" % number and target.card == _card(number), "Aim at #%d" % number)
+		check(controls._aimed == _card(number) and _card(number)._edge.visible, "The aimed card has a brass edge")
+	var ways: Array[Callable] = [_press.bind(KEY_E), _press.bind(KEY_ENTER), _click]
+	for way in ways:
+		_stand(3)
+		var at := controls.walk.body.global_position
+		way.call()
+		check(held.holding and held.visible and not _card(3).visible, "Lifted, with its slot left empty")
+		check(_same(_asked()[-1], {"v":1, "type":"prs.open", "id":held._request, "machine_id":"local", "workspace_id":"w1", "card_id":"%016x" % 3}),
+			"Asks by the card's id and its room")
+		for tick in 30:
+			controls.advance(0.05)
+		check(controls.walk.body.global_position.is_equal_approx(at) and not controls.walk.moving and not controls._fade.visible,
+			"Neither walks nor travels")
+		_press(KEY_E)
+		_free("Put back")
+	check(opened.is_empty(), "Picking up never opens the browser")
+	_done()
+
+
+func test_only_the_front_of_a_near_card_in_plain_view_can_be_aimed_at() -> void:
+	_office()
+	_stand(4, 4.2)
+	check(not _on_card(), "Too far away")
+	_stand(4, -1.0)
+	check(not _on_card(), "Not through the back")
+	_stand(4)
+	var eye := controls.walk.eye.global_position
+	var middle := eye.lerp(_card(4).global_position, 0.5)
+	controls.pointer.walls.append(AABB(middle - Vector3.ONE * 0.05, Vector3.ONE * 0.1))
+	check(controls._action_target() == null, "Not through a wall")
+	controls.pointer.walls.pop_back()
+	var station := loader.binder.stations[-1].desk as Node3D
+	var home := station.global_transform
+	station.global_position = Vector3(middle.x, 0, middle.z)
+	check(not _on_card(), "Not through a desk")
+	station.global_transform = home
+	check(controls._action_target().card == _card(4), "In plain view again")
+	for target in controls.pointer.targets:
+		check(not target.card or not target.tabbable, "Cards stay out of the Tab tour")
+	_done()
+
+
+func test_enter_opens_the_page_and_e_or_escape_put_the_card_back() -> void:
+	_office()
+	_stand(4)
+	_press(KEY_E)
+	_press(KEY_ENTER)
+	check(opened.is_empty() and held.holding, "No page before its address is known")
+	for bad: String in ["http://github.com/a/b/pull/1", "https://github.com.evil.test/a", "https://example.com/", "file:///etc/passwd"]:
+		_tell({"url":bad})
+		_press(KEY_ENTER)
+	check(opened.is_empty(), "Only github.com over https")
+	_tell({"url":URL, "reading":true})
+	_press(KEY_ENTER)
+	check(opened == [URL] and held.holding, "Opens while the rest is still being read")
+	root.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	_press(KEY_E)
+	check(held.holding, "Ignores keys while the browser has focus")
+	root.propagate_notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	_press(KEY_ESCAPE)
+	_free("Escape after coming back from the browser")
+	check(not settings.visible, "Escape puts the card back and nothing else")
+	check(_returned().size() == 1 and _same(_returned()[0].id, _asked()[0].id), "Tells the companion to stop reading")
+	check(opened.size() == 1, "E and Escape never open the browser")
+	_done()
+
+
+func test_nothing_else_answers_while_a_card_is_held() -> void:
+	_office()
+	_stand(4)
+	_press(KEY_E)
+	var pose := controls.walk.eye.global_transform
+	var frames := peer.frames.size()
+	for code: Key in [KEY_TAB, KEY_V, KEY_R, KEY_X, KEY_W, KEY_F7]:
+		_press(code)
+	for code: Key in [KEY_F, KEY_A, KEY_O]:
+		var chord := InputEventKey.new()
+		chord.keycode = code
+		chord.ctrl_pressed = true
+		chord.shift_pressed = true
+		chord.pressed = true
+		root.push_input(chord)
+	var motion := InputEventMouseMotion.new()
+	motion.screen_relative = Vector2(80, 40)
+	root.push_input(motion)
+	Input.action_press("forward")
+	Input.action_press("look_left")
+	for tick in 20:
+		controls.advance(0.05)
+	Input.action_release("forward")
+	Input.action_release("look_left")
+	check(controls.walk.eye.global_transform.is_equal_approx(pose), "No walking or looking")
+	check(held.holding and not settings.visible and not controls.palette.visible and not controls.picker.visible
+		and not controls.overview.visible and not controls.dismiss.visible and not controls.pointer.current, "No other view opens")
+	check(peer.frames.size() == frames, "Nothing is said or sent")
+	_press(KEY_E)
+	_free("Free again")
+	_done()
+
+
+func test_the_card_follows_its_pull_request_and_ignores_other_answers() -> void:
+	_office()
+	_stand(3)
+	_press(KEY_E)
+	check(held.details.number.text == "#3" and held.details.title.text == "Change 3" and held.details.state.text == "Checks failed",
+		"Shows what the board knows at once")
+	_tell(FULL, "pr-0")
+	check(held.details.body.text.is_empty() or held.details.body.text == "…", "Ignores a late answer for another card")
+	_tell(FULL)
+	check(held.details.body.text == "Why\n\nIt was dry.", "Prints the description")
+	_show([_row(4), _row(3, "merged", {"title":"Renamed"}), _row(2, "waiting"), _row(1, "draft")])
+	check(held.holding and held.details.state.text == "Merged" and held.details.title.text == "Renamed" and held._lamp._stamp != null,
+		"Merges in the player's hand")
+	_show([_row(4)])
+	_free("Its card left the board")
+	_done()
+
+
+func test_a_lost_link_or_another_floor_takes_the_card_away() -> void:
+	_office()
+	_stand(4)
+	_press(KEY_E)
+	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1, "machines":session.mirror.machines, "agents":{
+		"a":_agent("a", "local", "w3"), "b":_agent("b", "local", "w2")}})
+	controls._refresh()
+	check(not held.holding and not held.visible, "Another workspace took the room")
+	_done()
+	peer = Peer.new()
+	loader = Loader.new()
+	settings = Card.new()
+	_office()
+	_stand(4)
+	_press(KEY_E)
+	peer.state = Peer.State.RECONNECTING
+	check(not held.holding and not held.visible and (not _card(4) or _card(4).visible), "The link dropped")
+	check(_returned().is_empty(), "Nothing is sent over a dropped link")
+	_done()
+
+
+func test_the_flight_turns_the_card_once_and_can_be_reversed() -> void:
+	_office(false)
+	_stand(4)
+	_press(KEY_E)
+	check(held._front.visible and not held._back.visible, "Leaves the board face up")
+	var last := 0.0
+	for tick in 8:
+		held._process(0.05)
+		check(held._front.visible != held._back.visible, "One side at a time")
+		var side: Node3D = held._back if held._back.visible else held._front
+		var eye := held._lens.global_position
+		check(side.global_basis.z.dot(eye - side.global_position) > 0, "Never seen from behind, so never mirrored")
+		check(held._flight > last, "Keeps moving")
+		last = held._flight
+	check(held._back.visible and held._flight >= 1 and not held.is_processing(), "Arrives in 0.4 s and rests")
+	var up := held._back.global_basis.y.normalized()
+	check(up.dot(controls.walk.eye.global_basis.y) > 0.999, "Upright in front of the player")
+	_press(KEY_E)
+	check(not held.holding and held.visible and controls._roaming(), "The way back holds nobody")
+	held._process(0.1)
+	var midway := held._flight
+	_press(KEY_ESCAPE)
+	check(held.holding and is_equal_approx(held._flight, midway), "Turns round from where it is")
+	_press(KEY_E)
+	held._process(1)
+	_free("Landed")
+	check(not held.is_processing(), "Idle again")
+	_done()
+
+
+func test_reduced_motion_opens_and_closes_at_once() -> void:
+	_office()
+	_stand(4)
+	_press(KEY_E)
+	check(held._back.visible and held._flight >= 1 and not held.is_processing(), "Open without a flight")
+	_press(KEY_E)
+	_free("Closed without a flight")
+	_done()
+
+
+func test_missing_fields_leave_no_row_and_no_gap() -> void:
+	_office()
+	_stand(3)
+	_press(KEY_E)
+	_tell(FULL)
+	var tall := held._height
+	check(_value("review") == "Approved" and _value("threads") == "2 unresolved" and _value("changes") == "+120 −34 in 7 files", "Facts in words")
+	check(_value("opened").ends_with(" ago by fern") and not _shown("author") and not _shown("branch"), "One line for age and author")
+	check(_value("checks") == "5 failed · 1 running · 3 passed" and held.details._failing.text == "Lint\nFrost\nand 3 more", "A few failing checks")
+	_tell(_official(FULL))
+	check(held._height < tall and not held.details._scroll.visible, "No empty space for a description")
+	check(_value("author") == "fern" and _value("branch") == "vents into main" and _shown("author") and _shown("branch"), "Author and branch instead")
+	check(not _shown("changes") and not _shown("opened"), "No rows for what is unknown")
+	_tell({"url":URL, "reading":true})
+	check(held._height < tall and _shown("checks") and _value("checks") == "…" and not _shown("author"), "Keeps a place only for what is coming")
+	_tell({"url":URL, "failed":true})
+	for id: String in held.details.facts:
+		check(not _shown(id), "No row for " + id)
+	check(held.details.status.text == "Couldn't read everything from GitHub", "One quiet line")
+	for pair: Array in [[0, "Just now"], [60, "1 minute ago"], [7300, "2 hours ago"], [3 * 86400, "3 days ago"], [70 * 86400, "2 months ago"], [800 * 86400, "2 years ago"], [-50, "Just now"]]:
+		var seconds: float = pair[0]
+		var words: String = pair[1]
+		check(Details.ago(0, seconds) == words, words)
+	_done()
+
+
+func test_long_words_stay_on_the_card() -> void:
+	_office()
+	_show([_row(4, "ready", {"title":"Hedge ".repeat(20).strip_edges()}), _row(3, "merged", {"title":"W".repeat(120)})])
+	var long := FULL.merged({"body":"A long line about the greenhouse.\n\n".repeat(170), "author":"f".repeat(60), "head":"h".repeat(120)}, true)
+	long.checks = {"passed":999, "failed":999, "running":999, "names":["n".repeat(60), "m".repeat(60), "o".repeat(60)]}
+	for number: int in [4, 3]:
+		_stand(number)
+		_press(KEY_E)
+		for full: bool in [true, false]:
+			_tell(long if full else _official(long))
+			check(held.details.get_combined_minimum_size().x <= Details.WIDTH and held.details.get_combined_minimum_size().y <= held._height,
+				"#%d fits its card: %s in %d" % [number, held.details.get_combined_minimum_size(), held._height])
+		_press(KEY_E)
+	_done()
