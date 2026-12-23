@@ -2,7 +2,6 @@ extends SceneTree
 
 # Metres covered by a single repeat on UVs measured in metres.
 const TILES := {
-	"concrete": Vector2(2.4, 1.2),
 	"travertine": Vector2(1.2, 0.6),
 	"felt": Vector2(0.24, 0.24),
 }
@@ -26,7 +25,7 @@ func _initialize() -> void:
 	for finish in TILES:
 		var path := "res://decor/finishes/%s.tres" % finish
 		var mat := load(path) as StandardMaterial3D
-		if not has_maps(mat, finish in ["concrete", "travertine"]):
+		if not has_maps(mat, finish == "travertine"):
 			push_error("Missing or incomplete material: " + path)
 			quit(1)
 			return

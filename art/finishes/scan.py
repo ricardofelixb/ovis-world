@@ -1,7 +1,7 @@
-"""Turn a Poly Haven wood scan into the PNGs that pack.gd compresses.
+"""Turn a Poly Haven scan into the PNGs that pack.gd compresses.
 
-python art/finishes/scan.py SCANS OUT [walnut], where SCANS holds the 4K PNGs named in MANIFEST.md.
-Without walnut it builds the oak.
+python art/finishes/scan.py SCANS OUT [walnut|concrete], where SCANS holds the 4K PNGs named in MANIFEST.md.
+Without a name it builds the oak.
 """
 from pathlib import Path
 import subprocess
@@ -27,6 +27,27 @@ def load(name: str, scan: str = 'wood_floor') -> Field:
 
 def halve(a: Field) -> Field:
     return a.reshape(SIZE, 2, SIZE, 2, -1).mean((1, 3))
+
+
+def concrete() -> None:
+    """Build 1024 px maps. The ceiling is never close enough to show more."""
+    def quarter(name: str) -> Field:
+        pixels = load(name, 'wood_textured_concrete')
+        pixels = linear(pixels) if name == 'diff' else pixels
+        return halve(pixels).reshape(1024, 2, 1024, 2, -1).mean((1, 3))
+
+    color = quarter('diff')
+    color /= color.mean((0, 1))
+    tone = color.mean(2, keepdims=True)
+    # Clip the paint flakes, fade the rust and moss, and darken seams and air holes.
+    color = np.minimum(tone, 1.1) * (.7 + .3*color/tone) * quarter('ao')**1.5
+    # Average of the procedural concrete this replaced, for the same reason as MEAN.
+    color *= np.array([.3351, .3255, .2982]) / color.mean((0, 1))
+    save('color', np.dstack([srgb(color), quarter('rough')[:, :, :1]]), 'concrete')
+    x, y, z = np.moveaxis(quarter('nor_gl')*2 - 1, 2, 0)
+    normal = np.stack([-y, x, z], axis=2)
+    normal /= np.linalg.norm(normal, axis=2, keepdims=True)
+    save('normal', normal*.5 + .5, 'concrete')
 
 
 def linear(a: Field) -> Field:
@@ -68,6 +89,9 @@ def walnut() -> None:
 if __name__ == '__main__':
     if sys.argv[3:] == ['walnut']:
         walnut()
+        sys.exit()
+    if sys.argv[3:] == ['concrete']:
+        concrete()
         sys.exit()
     color = halve(linear(load('diff')))
     color *= MEAN / color.mean((0, 1))
