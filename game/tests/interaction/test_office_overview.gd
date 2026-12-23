@@ -714,7 +714,6 @@ func test_floor_settle_and_interrupted_flight() -> void:
 
 func test_clicking_a_desk_closes_overview_and_jumps_there() -> void:
 	_office()
-	peer.frames.clear()
 	var binder := loader.binder
 	root.push_input(_chord())
 	root.push_input(_key(KEY_2))

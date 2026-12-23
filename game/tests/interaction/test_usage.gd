@@ -5,8 +5,13 @@ const UsageStrip = preload("res://core/interaction/usage_strip.gd")
 const Palette = preload("res://core/interaction/agent_palette.gd")
 const Seating = preload("res://core/presentation/seating.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
-const Peer = preload("res://tests/interaction/speech-interrupt.gd").Peer
 const HOUR := 3600000
+
+class Peer extends "res://tests/interaction/speech-interrupt.gd".Peer:
+	# The shared one leaves usage reads out.
+	func send(frame: Dictionary) -> void:
+		frames.append(frame)
+
 
 var tree := Engine.get_main_loop() as SceneTree
 var peer := Peer.new()
