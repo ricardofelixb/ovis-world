@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { speechChunks, speechText, wavFormat, type SpeechVoice } from "../ovis/extensions/speech";
-import { verifiedPreview, type CachedConversation, type TalkVerify } from "../ovis/preview";
+import { startsExchange, verifiedPreview, type CachedConversation, type TalkVerify } from "../ovis/preview";
 import { createOvisClient, type HttpTransportOptions, type OvisTransport } from "../ovis/sdk";
 import type { ConversationResponse } from "../ovis/protocol";
 import type { AgentRecord, WorldModel } from "../model";
@@ -65,14 +65,26 @@ function promptTurn(page: ConversationResponse | undefined, prompt: string) {
 // it, so there it is complete only with a phase or something recorded after it.
 const wholeTexts = new Set(["claude", "codex", "pi", "omp", "omo", "gjc", "cmd", "copilot", "muse"].map(reader => `${reader}-transcript`));
 
-// The first words recorded after the prompt. Claude's commentary is its thinking, not an answer.
-function earlyAnswer(page: ConversationResponse, asked: number) {
-  const parts = page.turns.slice(asked + 1).flatMap(turn => turn.role === "assistant" ? turn.parts : []);
-  for (const [i, part] of parts.entries()) {
-    if (part.kind !== "text" || part.failed || (part.phase === "commentary" && page.source === "claude-transcript")) continue;
+// The agent's complete, speakable texts in these turns, oldest first. Claude's
+// commentary is its thinking. A settled turn has no text still being written.
+function spokenTexts(source: string, turns: ConversationResponse["turns"], settled = false) {
+  const parts = turns.flatMap(turn => turn.role === "assistant" ? turn.parts : []);
+  return parts.flatMap((part, i) => {
+    if (part.kind !== "text" || part.failed || (part.phase === "commentary" && source === "claude-transcript")) return [];
     const text = speechText(part.text);
-    if (text) return part.phase || i + 1 < parts.length || wholeTexts.has(page.source) ? text : undefined;
-  }
+    return text && (settled || part.phase || i + 1 < parts.length || wholeTexts.has(source)) ? [text] : [];
+  });
+}
+
+// The first words recorded after the prompt.
+const earlyAnswer = (page: ConversationResponse, asked: number) => spokenTexts(page.source, page.turns.slice(asked + 1))[0];
+
+// The newest words of the current turn. While it has none, a working agent's
+// last words are from the turn before, if this read holds it.
+function newestText({ source, turns }: ConversationResponse, settled: boolean) {
+  const start = Math.max(0, turns.findLastIndex(startsExchange));
+  return spokenTexts(source, turns.slice(start), settled).at(-1) ??
+    (settled ? undefined : spokenTexts(source, turns.slice(0, start), true).at(-1));
 }
 
 // What is left of the final message after the words already spoken. A sentence
@@ -359,7 +371,10 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
         unavailable(request.agent_key, request.confirm_id);
         return;
       }
-      const text = speechText(result.answer?.text ?? "");
+      const { answer, page } = result;
+      const settled = ["idle", "done"].includes(agent.attention) && page?.activity !== "thinking" && page?.activity !== "working";
+      // Without a transcript, only a verified visible answer can play.
+      const text = !page || (settled && answer) ? speechText(answer?.text ?? "") : newestText(page, settled) ?? "";
       if (!text || !(await play(request, text, signal))) {
         if (!signal.aborted) {
           stop("reply");
