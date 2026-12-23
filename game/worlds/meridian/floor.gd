@@ -15,6 +15,9 @@ const ROOMS: Array[Rect2] = [
 	Rect2(2.5, -7, 15.5, 10.5), Rect2(-11.75, -7, 8.5, 10.5), Rect2(-29, -7, 10.5, 12.5),
 ]
 
+# X, yaw in degrees, Z of each room's pull request board, clear of the aisles.
+const PR_BOARDS := [Vector3(12.3, -60, -3.6), Vector3(-11.35, 90, -1.15), Vector3(-27.6, 90, -1.0)]
+
 # X/Z clearances including shoulders, on the navigation server's 25 cm grid.
 const BLOCKS := [
 	Rect2(-3.25, -4.75, 1.75, 2), Rect2(-1.75, -4.25, 3.5, 1.5), # olive and board
@@ -52,9 +55,10 @@ func _init() -> void:
 		var frame := Transform2D(deg_to_rad(-station.y), Vector2(station.x, station.z))
 		# Keep the two stool pockets separate so the aisle runs up to the desk.
 		for local: Rect2 in [Rect2(-1.4, -0.75, 2.8, 1.5), Rect2(-0.55, 0.5, 1.1, 0.7), Rect2(0, -1.15, 1.1, 0.65)]:
-			var bounds := frame * local
-			var corner := (bounds.position * 4).floor() / 4
-			blocks.append(Rect2(corner, (bounds.end * 4).ceil() / 4 - corner))
+			blocks.append(_snapped(frame * local))
+	for board: Vector3 in PR_BOARDS:
+		var frame := Transform2D(deg_to_rad(-board.y), Vector2(board.x, board.z))
+		blocks.append(_snapped(frame * Rect2(-1.35, -0.45, 2.7, 0.9)))
 	# Cut matching edges on adjacent faces so the funnel can cross open bays.
 	var xs: Array[float] = [-29.0, 16.0]
 	var zs: Array[float] = [-6.5, 6.5]
@@ -78,6 +82,12 @@ func _init() -> void:
 			if not blocks.any(func(block: Rect2) -> bool: return block.has_point(corner)):
 				var a := j * stride + i
 				add_polygon(PackedInt32Array([a, a + 1, a + stride + 1, a + stride]))
+
+
+# Whole 25 cm cells that cover the bounds.
+static func _snapped(bounds: Rect2) -> Rect2:
+	var corner := (bounds.position * 4).floor() / 4
+	return Rect2(corner, (bounds.end * 4).ceil() / 4 - corner)
 
 
 static func partition_bounds(partitions: Array) -> Array[AABB]:

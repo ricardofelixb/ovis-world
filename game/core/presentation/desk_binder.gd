@@ -110,6 +110,7 @@ var _hire: Hire
 var _watch: Array = []
 var _signs: Array[Label3D] = []
 var neon_signs: Array[Neon] = []
+var pr_boards := preload("pr_boards.gd").new()
 var _previews: Dictionary[String, Preview] = {}
 # Dictionary insertion order gives one FIFO slot per lead, including during a read.
 var _queued: Dictionary[String, bool] = {}
@@ -144,6 +145,8 @@ func mount(session: SessionState, room: Node3D, path := "user://seating.json") -
 			var neon := Neon.new(i)
 			room.add_child(neon)
 			neon_signs.append(neon)
+		pr_boards.mount(session, room)
+	add_child(pr_boards)
 	for slot: Node3D in room.find_children("desk_slot_*", "Node3D", true, false):
 		var station := Station.new()
 		stations.append(station)
@@ -384,6 +387,7 @@ func _refresh() -> void:
 	board.set_directory(places)
 	_update_board()
 	_labels()
+	_show_pull_requests()
 	var focus := _session.focused_agent_key
 	if not focus.is_empty():
 		var now := identity(focus)
@@ -460,6 +464,17 @@ func _labels() -> void:
 				entry.part = "%d of %d" % [i + 1, group.size()]
 	if not _signs.is_empty():
 		_paint_labels(floors[current_floor - 1])
+
+
+func _show_pull_requests() -> void:
+	if pr_boards.boards.is_empty():
+		return
+	var projects: Array[Array] = []
+	for i in ROOM_COUNT:
+		projects.append(seating.room_project(current_floor, i * Seating.ROOM + 1))
+	var owner := seating.floor_machine(current_floor)
+	var pc := "this PC" if owner == "local" else floors[current_floor - 1].machine
+	pr_boards.show_rooms(projects, pc, _live_link() and not stale)
 
 
 func _paint_labels(entry: Floor) -> void:

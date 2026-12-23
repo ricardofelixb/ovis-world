@@ -77,6 +77,9 @@ func reveal(camera: Camera3D, amount: float) -> void:
 	for wash in _washes:
 		if is_instance_valid(wash):
 			wash.light_energy = _washes[wash] * (1.0 - amount)
+	for board in _binder.pr_boards.boards:
+		if is_instance_valid(board):
+			board.fade(amount)
 	for halo in _halos:
 		if is_instance_valid(halo):
 			halo.transparency = amount

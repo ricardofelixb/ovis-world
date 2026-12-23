@@ -1,0 +1,172 @@
+extends Node3D
+
+## A small sibling of the lobby directory that stands in one office room and
+## shows its workspace's open pull requests. Origin on the floor, facing +Z.
+
+const Card = preload("pr_card.gd")
+const Board = preload("operations_board.gd")
+const Joinery = preload("res://worlds/meridian/gallery.gd")
+const FELT = preload("res://decor/finishes/felt.tres")
+const SIZE := Vector2(2.06, 1.08)
+const CENTER := 1.21
+const DEPTH := 0.05
+const COLUMNS := 2
+const PITCH := Vector2(0.962, 0.222)
+const TOP := 0.357
+const FOOT := -0.468
+const NOTICES := {"gh_missing":"Install GitHub CLI on %s", "gh_signed_out":"Sign in to GitHub on %s"}
+const GLOW := 0.42
+const UNREADABLE := "Can't read pull requests right now"
+
+var cards: Dictionary[String, Card] = {}
+var _face := Node3D.new()
+var _more: Label3D
+var _note: Label3D
+var _frame := {}
+var _lost := false
+var _fade := 0.0
+var _light := OmniLight3D.new()
+
+
+func _init() -> void:
+	_build()
+	add_child(_face)
+	_face.position = Vector3(0, CENTER, DEPTH / 2 + 0.004)
+	_more = _text(0.045)
+	_more.position = Vector3(0.945, FOOT, 0)
+	_more.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_note = _text(0.052)
+	# The ceiling lights graze the face. A short shadowless pool, like the
+	# room's own, keeps the felt and cards readable at night.
+	_light.position = Vector3(0, 1.5, 0.95)
+	_light.light_color = Color("ffdaab")
+	_light.light_energy = GLOW
+	_light.light_specular = 0.036
+	_light.light_volumetric_fog_energy = 0
+	_light.light_bake_mode = Light3D.BAKE_DISABLED
+	_light.omni_range = 2.1
+	_light.omni_attenuation = 0.72
+	_light.distance_fade_enabled = true
+	_light.distance_fade_begin = 14.0
+	_light.distance_fade_length = 5.0
+	add_child(_light)
+
+
+func _text(height: float) -> Label3D:
+	var label := Label3D.new()
+	label.font_size = 64
+	label.pixel_size = height / label.font_size
+	label.outline_size = 0
+	label.modulate = Board.GOLD.darkened(0.25)
+	label.visibility_range_end = Card.READING_DISTANCE
+	_face.add_child(label)
+	return label
+
+
+func _build() -> void:
+	var body := StaticBody3D.new()
+	add_child(body)
+	var shape := BoxShape3D.new()
+	shape.size = Vector3(SIZE.x, CENTER + SIZE.y / 2, 0.36)
+	var collision := CollisionShape3D.new()
+	collision.shape = shape
+	collision.position.y = shape.size.y / 2
+	body.add_child(collision)
+	var joinery := Joinery.new()
+	joinery._wall = body
+	var wood := Joinery.WOOD
+	var brass := Joinery.BRASS
+	var half := SIZE / 2
+	var rail := 0.034
+	joinery._box(wood, Vector3(0, CENTER, -0.008), Vector3(SIZE.x - 0.01, SIZE.y - 0.01, DEPTH - 0.016))
+	joinery._box(FELT, Vector3(0, CENTER, DEPTH / 2 - 0.004), Vector3(SIZE.x - rail * 2, SIZE.y - rail * 2, 0.008))
+	for side: int in [-1, 1]:
+		joinery._box(wood, Vector3(side * (half.x - rail / 2), CENTER, 0), Vector3(rail, SIZE.y, DEPTH + 0.016))
+		joinery._box(wood, Vector3(0, CENTER + side * (half.y - rail / 2), 0), Vector3(SIZE.x - rail * 2, rail, DEPTH + 0.016))
+		# A brass bead inside the frame, as on the directory.
+		joinery._box(brass, Vector3(side * (half.x - rail - 0.003), CENTER, DEPTH / 2 + 0.004), Vector3(0.006, SIZE.y - rail * 2, 0.012))
+		joinery._box(brass, Vector3(0, CENTER + side * (half.y - rail - 0.003), DEPTH / 2 + 0.004), Vector3(SIZE.x - rail * 2, 0.006, 0.012))
+		var x := side * 0.82
+		var foot := CENTER - half.y
+		joinery._box(wood, Vector3(x, foot / 2 + 0.012, 0), Vector3(0.042, foot - 0.024, 0.036))
+		joinery._box(brass, Vector3(x, foot - 0.012, 0), Vector3(0.046, 0.024, 0.04))
+		joinery._box(wood, Vector3(x, 0.017, 0), Vector3(0.05, 0.026, 0.36))
+		joinery._box(brass, Vector3(x, 0.002, 0), Vector3(0.054, 0.004, 0.364))
+	joinery._commit()
+	for part: MeshInstance3D in body.find_children("*", "MeshInstance3D", false, false):
+		if part.material_override == wood:
+			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+
+
+static func slot(index: int) -> Vector3:
+	return Vector3((index % COLUMNS - 0.5) * PITCH.x, TOP - floorf(index / float(COLUMNS)) * PITCH.y, Card.SIZE.z / 2)
+
+
+## Takes the previous workspace down at once, cards on their way off included.
+func clear() -> void:
+	for card in _face.get_children():
+		if card is Card:
+			card.free()
+	cards.clear()
+	_frame = {}
+	_more.text = ""
+	_note.text = ""
+
+
+## `pc` names the room's PC in a notice.
+func show_board(frame: Dictionary, pc: String, still: bool) -> void:
+	var arriving := _frame.is_empty()
+	_frame = frame
+	var rows: Array = frame.cards
+	var shown: Dictionary[String, Card] = {}
+	for i in rows.size():
+		var row: Dictionary = rows[i]
+		var id: String = row.id
+		var card: Card = cards.get(id)
+		if not card:
+			card = Card.new()
+			_face.add_child(card)
+			card.position = slot(i)
+			if not arriving and not still:
+				card.position.z += 0.05
+				card.move_to(slot(i), false)
+		elif card.slot != i:
+			card.move_to(slot(i), still)
+		card.slot = i
+		shown[id] = card
+		cards.erase(id)
+	for id in cards:
+		cards[id].leave(still)
+	cards = shown
+	var count: int = frame.get("more", 0)
+	_more.text = "+%d more" % count if count else ""
+	var stale: bool = frame.get("stale", false)
+	var notice: String = NOTICES.get(frame.get("notice", ""), UNREADABLE if stale and rows.is_empty() else "")
+	_note.text = notice % pc if notice.contains("%s") else notice
+	_note.position = Vector3(-0.945, FOOT, 0) if rows else Vector3.ZERO
+	_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT if rows else HORIZONTAL_ALIGNMENT_CENTER
+	_ink(still)
+	if _fade > 0:
+		fade(_fade)
+
+
+## Without a live link the last cards stay, dimmed.
+func set_lost(lost: bool, still: bool) -> void:
+	if lost != _lost:
+		_lost = lost
+		_ink(still)
+
+
+func _ink(still: bool) -> void:
+	var stale: bool = _frame.get("stale", false)
+	for row: Dictionary in _frame.get("cards", []):
+		cards[row.id].show_card(row, _lost or stale, still)
+
+
+## Leaves with the shell in the office overview, including cards that arrive meanwhile.
+func fade(amount: float) -> void:
+	_fade = amount
+	visible = amount < 1.0
+	_light.light_energy = GLOW * (1.0 - amount)
+	for part: GeometryInstance3D in find_children("*", "GeometryInstance3D", true, false):
+		part.transparency = amount
