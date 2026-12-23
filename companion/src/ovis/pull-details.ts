@@ -29,7 +29,7 @@ export function plainBody(markdown: unknown): string {
     hr: () => "", image: () => "", tr: row => `${row}\n`, th: cell, td: cell,
     list: (items, { depth }) => depth ? `\n${items}` : block(items),
     listItem: (item, { depth, index, ordered, start = 1, checked }) =>
-      `${"  ".repeat(Math.min(depth, 3))}${checked ? "✓" : ordered ? `${start + index}.` : "•"} ${item.trim()}\n`,
+      `${"  ".repeat(Math.min(depth, 3))}${checked !== undefined ? `[${checked ? "x" : " "}]` : ordered ? `${start + index}.` : "•"} ${item.trim()}\n`,
   });
   const lines = text.split("\n").map(line => `${/^ {0,6}/.exec(line)![0]}${sanitizeText(line, MAX_MARKDOWN_CHARS) ?? ""}`.trimEnd());
   const plain = lines.join("\n").replace(/\n{3,}/g, "\n\n").replace(/^\n+/, "").trimEnd();

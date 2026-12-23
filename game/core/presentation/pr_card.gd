@@ -1,8 +1,7 @@
 extends Node3D
 
-## One pull request on a room's board. The lamp says how it stands: a round
-## green lens is ready and an upright red bar is blocked, so shape tells them
-## apart as well as hue.
+## One pull request on a room's board. The lamp says how it stands. Green is
+## clearly the brightest and red the darkest, so they differ without hue too.
 
 const Idle = preload("res://worlds/meridian/desk/idle_screen.gd")
 const Board = preload("operations_board.gd")
@@ -16,6 +15,7 @@ const TITLE_SPACING := 0.86
 # The words are for close up. Lamps carry the room.
 const READING_DISTANCE := 11.0
 const LAMPS := {"ready":Color("2fd47c"), "blocked":Color("ff3d2e"), "waiting":Color("f29a1f")}
+const GLOWS := {"ready":1.0, "blocked":0.7, "waiting":0.8}
 const UNLIT := Color("26302f")
 
 static var _shared := {}
@@ -90,13 +90,13 @@ static func _mesh(part: String) -> Mesh:
 			finish.metallic = 0.35
 		_:
 			var state := part.get_slice("|", 0)
-			mesh = _box(Vector3(0.018, 0.008, 0.05)) if state == "blocked" else _disc(0.014 if state == "waiting" else 0.023, 0.008)
+			mesh = _disc(0.023, 0.008)
 			var tint: Color = LAMPS.get(state, UNLIT)
 			finish.albedo_color = tint.darkened(0.6) if LAMPS.has(state) else UNLIT
 			finish.roughness = 0.35
 			finish.emission_enabled = LAMPS.has(state)
 			finish.emission = tint
-			finish.emission_energy_multiplier = 0.3 if part.ends_with("|dim") else 0.85
+			finish.emission_energy_multiplier = GLOWS.get(state, 0.0) * (0.35 if part.ends_with("|dim") else 1.0)
 	mesh.material = finish
 	_shared[part] = mesh
 	return mesh

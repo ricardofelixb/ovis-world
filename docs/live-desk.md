@@ -20,9 +20,9 @@ Each room has a board with the open pull requests of its workspace, read through
 
 | Lamp | Meaning |
 | --- | --- |
-| Green disc | GitHub would merge it now, with no check running or failed |
-| Red bar | Checks failed, changes were requested or it has conflicts |
-| Small amber dot | Anything else that is open, such as running checks or a pending review |
+| Green | GitHub would merge it now, with no check running or failed |
+| Red | Checks failed, changes were requested or it has conflicts |
+| Amber | Anything else that is open, such as running checks or a pending review |
 | Unlit | Draft |
 
 The board holds eight cards, ready ones first, and counts the rest as **+N more**. A pull request that merges while you're in the room gets a **MERGED** stamp for about three minutes. Dimmed cards are the last known state, kept because a read failed or the host is away. World reads the list about every two minutes and each pull request at most every five while nothing about it changes, and only while its window is focused.
