@@ -92,7 +92,7 @@ test("the game hears whether voices are installed, and removing them deletes onl
   await preview();
   send("voices.remove");
   await until(() => last()?.state === "absent");
-  expect(readdirSync(join(root, "ovis-world"))).toEqual(["local-stt"]);
+  expect(readdirSync(join(root, "ovis-world")).sort()).toEqual(["local-stt", "voice.lock"]);
   await until(async () => !await running(engine.starts[0]!.pid));
   send("bye");
   await child.exited;

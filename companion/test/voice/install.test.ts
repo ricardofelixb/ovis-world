@@ -141,7 +141,7 @@ test("remove stops the engine first and deletes only the voice folder", async ()
   await installer.remove();
   expect(running).toBe("installed");
   expect(installer.status()).toBe("absent");
-  expect(readdirSync(root).sort()).toEqual(["build", "local-stt"]);
+  expect(readdirSync(root).sort()).toEqual(["build", "local-stt", "voice.lock"]);
   await installer.remove();
   await f.install();
   expect(f.status()).toBe("installed");
@@ -210,7 +210,7 @@ test("a second World can't damage or delete the voices the first is installing",
   const installing = first.install(new AbortController().signal, received => { if (received > f.release.archive.size) half.resolve(); });
   await half.promise;
   const second = otherWorld(f.release);
-  await Promise.race([second.exited, Bun.sleep(1000)]);
+  await Promise.race([second.exited, Bun.sleep(300)]);
   await expect(f.remove()).rejects.toThrow();
   finish.resolve();
   await installing;

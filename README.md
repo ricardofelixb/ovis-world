@@ -91,7 +91,7 @@ The files go in the `voice` folder of World's data folder:
 | macOS | `~/Library/Application Support/ovis-world/voice` |
 | Windows | `%LOCALAPPDATA%\ovis-world\voice` |
 
-To delete them, click **Remove voices** in the same section. Your favorites are kept. If you uninstall World without doing that, delete the folder yourself.
+To delete them, click **Remove voices** in the same section. Your favorites are kept, and so is an empty `voice.lock` file beside the folder. If you uninstall World without doing that, delete both yourself.
 
 ### Set up speech to text
 
