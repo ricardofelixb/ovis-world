@@ -77,7 +77,7 @@ vec3 mirrored(vec3 ray, float soft) {
 	rim = mix(rim,vec3(2.1,.56,.148)*(.47+toward),twilight);
 	vec3 sky = mix(mix(vec3(.002,.006,.022),vec3(.075,.31,.73),day),rim,exp(-5.6*h));
 	float field = .5;
-	if (!low_detail) {
+	if (!low_detail && h > 0.) {
 		vec2 p = ray.xz * vec2(.9,1.8) / (h+.065);
 		field = .51*noise(p) + .27*noise(2.3*p) + .11;
 	}
@@ -129,7 +129,7 @@ vec3 windows(vec2 uv, float key, float sun, float distance_m, vec3 n, vec3 view,
 	vec3 clad = mix(vec3(.17,.24,.31),vec3(.65,.59,.49),rib) * wall;
 	if (hotel > .5) { clad = mix(vec3(.42,.28,.2),vec3(.77,.73,.64),smoothstep(.43,.63,key)); }
 	vec3 air = mix(vec3(.21,.31,.39),vec3(.63,.77,.85),shine);
-	float skyline = low_detail ? 0.5 : noise(vec2(uv.x*.038 + id, 1.));
+	float skyline = low_detail || daylight_u >= 1. ? 0.5 : noise(vec2(uv.x*.038 + id, 1.));
 	float reflection = smoothstep(skyline*153.,skyline*153.+9.,h) * .31 + stack*.07;
 	air *= (.28 + reflection + .12 * room + .13 * row) * (1. + sun * .88);
 	air += vec3(1.,.77,.52) * pow(sun,5.) * (.21 + reflection);
