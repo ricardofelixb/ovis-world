@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { dataDirectory } from "../../src/platform/config";
 import { engineBuild } from "../../src/platform/voice";
-import { engineBinary, voiceInstaller, voiceRelease } from "../../src/voice/install";
+import { engineBinary, voiceInstaller, voiceRelease, type VoiceRelease } from "../../src/voice/install";
 import { SPEECH_VOICES } from "../../src/voice/speech";
 import { fakeDownload } from "./fake-download";
 
@@ -184,4 +184,55 @@ test("World's data folder is its own on every system", () => {
   expect(dataDirectory({ XDG_DATA_HOME: "relative" }, "linux")).toEndWith("/.local/share/ovis-world");
   expect(dataDirectory({ XDG_DATA_HOME: "/data" }, "darwin")).toEndWith("/Library/Application Support/ovis-world");
   expect(dataDirectory({ LOCALAPPDATA: "/local", XDG_DATA_HOME: "/data" }, "win32")).toBe("/local/ovis-world");
+});
+
+// Another World on this PC, with the same data folder.
+const otherWorld = (release: VoiceRelease) => Bun.spawn([process.execPath, "-e", `
+  const { voiceInstaller } = await import(${JSON.stringify(join(import.meta.dir, "../../src/voice/install.ts"))});
+  const [dir, release] = JSON.parse(process.env.WORLD);
+  await voiceInstaller({ dir, release, stop: async () => {} }).install(new AbortController().signal, () => {});
+`], { env: { ...process.env, WORLD: JSON.stringify([dir, release]) }, stdout: "ignore", stderr: "ignore" });
+
+test("a second World can't damage or delete the voices the first is installing", async () => {
+  const half = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
+  let models = 0;
+  using f = await fakeDownload(root, (path, bytes) => {
+    if (path !== "hub/model.safetensors") return;
+    if (models++) return new Response(null, { status: 503 });
+    return new Response(new ReadableStream({ async start(controller) {
+      controller.enqueue(bytes.slice(0, 100_000));
+      await finish.promise;
+      controller.enqueue(bytes.slice(100_000));
+      controller.close();
+    } }));
+  });
+  const first = voiceInstaller({ dir, release: f.release, stop: async () => {} });
+  const installing = first.install(new AbortController().signal, received => { if (received > f.release.archive.size) half.resolve(); });
+  await half.promise;
+  const second = otherWorld(f.release);
+  await Promise.race([second.exited, Bun.sleep(1000)]);
+  await expect(f.remove()).rejects.toThrow();
+  finish.resolve();
+  await installing;
+  expect(first.status()).toBe("installed");
+  const model = join(dirname(dirname(engineBinary(dir, f.release))), "hub/model.safetensors");
+  expect((await readFile(model)).equals(Buffer.alloc(300_000, "model"))).toBeTrue();
+  expect(await second.exited).toBe(0);
+  expect(f.requests).toHaveLength(3);
+});
+
+test("a World killed while installing doesn't block the next install", async () => {
+  const started = Promise.withResolvers<void>();
+  let models = 0;
+  using f = await fakeDownload(root, (path, bytes) => {
+    if (path !== "hub/model.safetensors" || models++) return;
+    started.resolve();
+    return new Response(new ReadableStream({ start(controller) { controller.enqueue(bytes.slice(0, 1000)); } }));
+  });
+  const other = otherWorld(f.release);
+  await started.promise;
+  other.kill("SIGKILL");
+  await other.exited;
+  await f.install();
+  expect(f.status()).toBe("installed");
 });
