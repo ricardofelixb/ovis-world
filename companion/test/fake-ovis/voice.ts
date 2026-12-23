@@ -8,7 +8,7 @@ export function transcription(text = "Chart the southern sky") {
   });
 }
 
-// Optional host speech synthesis WAV response: 10 ms mono PCM silence at 24 kHz.
+// A Pocket TTS WAV response: 10 ms mono PCM silence at 24 kHz.
 export function speech(pcm: Buffer = Buffer.alloc(480)) {
   const wav = Buffer.alloc(44 + pcm.length);
   pcm.copy(wav, 44);

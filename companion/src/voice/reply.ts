@@ -1,10 +1,11 @@
 import { setTimeout as delay } from "node:timers/promises";
-import { speechChunks, speechText, wavFormat, type SpeechVoice } from "../ovis/extensions/speech";
 import { startsExchange, verifiedPreview, type CachedConversation, type TalkVerify } from "../ovis/preview";
-import { createOvisClient, type HttpTransportOptions, type OvisTransport } from "../ovis/sdk";
+import { createOvisClient, type HttpTransportOptions } from "../ovis/sdk";
 import type { ConversationResponse } from "../ovis/protocol";
 import type { AgentRecord, WorldModel } from "../model";
 import type { DeskAction, Send } from "../ipc/server";
+import type { SpeechEngine } from "./engine";
+import { speechChunks, speechText, wavFormat, type SpeechVoice } from "./speech";
 
 type Preview = Extract<DeskAction, { type: "speech.preview" }>;
 type Reply = { agent_key: string; confirm_id: string; voice: SpeechVoice };
@@ -17,16 +18,10 @@ type Turn = {
 };
 let nextId = 0;
 
-async function speak(host: OvisTransport, signal: AbortSignal, voice: SpeechVoice, text: string, id: number,
+async function speak(engine: SpeechEngine, signal: AbortSignal, voice: SpeechVoice, text: string, id: number,
   binary: (p: Buffer) => void, onStart: () => void, maxBytes: number) {
-  const response = await host.fetch("/api/speech", { method: "POST", signal,
-    headers: { "content-type": "application/json" }, body: JSON.stringify({ text, voice }) });
-  if (!response.ok || !response.body) {
-    void response.body?.cancel();
-    throw Error();
-  }
   let held = Buffer.alloc(0), started = false, seq = 0, total = 0;
-  for await (const bytes of response.body) {
+  for await (const bytes of engine.speak(text, voice, signal)) {
     signal.throwIfAborted();
     held = Buffer.concat([held, bytes]);
     if (!started) {
@@ -100,41 +95,10 @@ function unsaid(text: string, said: string) {
   return /[\p{L}\p{N}]/u.test(rest) ? rest : "";
 }
 
-export function speechChannel(config: HttpTransportOptions, world: () => WorldModel, owner: AbortSignal,
-  send: Send, binary: (p: Buffer) => void) {
-  const client = createOvisClient({ ...config, fapMode: "read" });
-  owner.addEventListener("abort", () => void client.close(), { once: true });
-  const supported = () => !world().needsSnapshot && Object.values(world().machines).some(m => m.speech && m.freshness === "live");
-  let active: AbortController | undefined;
-  let completing = false;
-  let sample: AbortController | undefined;
-  let turn: Turn | undefined;
-  let replaying: AgentRecord | undefined;
-  function interrupt() {
-    active?.abort();
-    active = undefined;
-    completing = false;
-    replaying = undefined;
-  }
-  function stop(channel: "reply" | "preview" | "all" = "all") {
-    if (channel !== "reply") {
-      sample?.abort();
-      sample = undefined;
-    }
-    if (channel !== "preview") {
-      interrupt();
-      turn?.poll?.abort();
-      turn = undefined;
-    }
-  }
-  function start() {
-    interrupt();
-    active = new AbortController();
-    return AbortSignal.any([owner, active.signal]);
-  }
-  // An early answer promises more: the final message, or an empty frame that ends the take.
-  // Until then an empty frame with more says that its last sentence was sent.
-  async function play(request: Preview | Reply, speech: string, signal: AbortSignal, early?: Turn): Promise<boolean> {
+// An early answer promises more: the final message, or an empty frame that ends the take.
+// Until then an empty frame with more says that its last sentence was sent.
+function player(engine: SpeechEngine, send: Send, binary: (p: Buffer) => void) {
+  return async function play(request: Preview | Reply, speech: string, signal: AbortSignal, early?: Turn): Promise<boolean> {
     const preview = "type" in request;
     const chunks = preview ? [speech] : speechChunks(speech).map(chunk => chunk.toWellFormed());
     if (!chunks.length) return false;
@@ -146,7 +110,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       let error = "", started = false;
       try {
         const deadline = AbortSignal.timeout(preview ? 8000 : 30000);
-        await speak(client.transport, AbortSignal.any([signal, deadline]), request.voice, text, frame.sentence_id,
+        await speak(engine, AbortSignal.any([signal, deadline]), request.voice, text, frame.sentence_id,
           binary, () => { started = true; send({ ...frame, final: false }); }, 48000 * (preview ? 8 : 120));
       } catch { error = "Voice unavailable"; }
       if (signal.aborted) return true;
@@ -157,6 +121,52 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       if (early) early.said += ` ${text}`;
     }
     return true;
+  };
+}
+
+// Plays one sample at a time. It needs only the engine, not an Ovis host.
+export function voicePreview(engine: SpeechEngine, owner: AbortSignal, send: Send, binary: (p: Buffer) => void) {
+  const play = player(engine, send, binary);
+  let sample: AbortController | undefined;
+  function stop() {
+    sample?.abort();
+    sample = undefined;
+  }
+  function action(msg: DeskAction) {
+    if (msg.type === "speech.stop") stop();
+    if (msg.type !== "speech.preview") return;
+    stop();
+    sample = new AbortController();
+    void play(msg, "Here is how I sound.", AbortSignal.any([owner, sample.signal]));
+  }
+  return { action, stop };
+}
+
+export function speechChannel(config: HttpTransportOptions, world: () => WorldModel, owner: AbortSignal,
+  send: Send, binary: (p: Buffer) => void, engine: SpeechEngine, sample: ReturnType<typeof voicePreview>) {
+  const client = createOvisClient({ ...config, fapMode: "read" });
+  owner.addEventListener("abort", () => void client.close(), { once: true });
+  const play = player(engine, send, binary);
+  const supported = () => !world().needsSnapshot && engine.installed();
+  let active: AbortController | undefined;
+  let completing = false;
+  let turn: Turn | undefined;
+  let replaying: AgentRecord | undefined;
+  function interrupt() {
+    active?.abort();
+    active = undefined;
+    completing = false;
+    replaying = undefined;
+  }
+  function stop() {
+    interrupt();
+    turn?.poll?.abort();
+    turn = undefined;
+  }
+  function start() {
+    interrupt();
+    active = new AbortController();
+    return AbortSignal.any([owner, active.signal]);
   }
   const read = (agent: AgentRecord, signal: AbortSignal, confirmingVisible = false, talkVerify?: TalkVerify,
     pages?: Map<string, CachedConversation>) => verifiedPreview(client, world, agent,
@@ -252,12 +262,12 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       await turn?.early;
       if (!signal.aborted && turn && (turn.early || taken)) {
         const { request: { agent_key, confirm_id }, early, said } = turn;
-        stop("reply");
+        stop();
         return endReply(agent_key, confirm_id, early && !said ? "Voice unavailable" : "");
       }
       if (!signal.aborted && turn && base.awaitingHistory && !sawHistory) {
         const { agent_key, confirm_id } = turn.request;
-        stop("reply");
+        stop();
         unavailable(agent_key, confirm_id);
       }
     } finally {
@@ -273,7 +283,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
           live.workspaceId !== replaying.workspaceId || live.paneId !== replaying.paneId ||
           live.terminalId !== replaying.terminalId || live.agentKind !== replaying.agentKind ||
           live.target?.binding !== replaying.target?.binding) {
-        return stop("reply");
+        return stop();
       }
       replaying = live;
     }
@@ -287,12 +297,12 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       : undefined);
     if (!agent || agent.terminalId !== prior.terminalId || agent.paneId !== prior.paneId || agent.workspaceId !== prior.workspaceId ||
         agent.machineId !== prior.machineId || agent.agentKind !== prior.agentKind || agent.refusal || !agent.capabilities.speak ||
-        agent.freshness !== "live") return stop("reply");
+        agent.freshness !== "live") return stop();
     if (agent.previewStamp !== prior.previewStamp || agent.key !== prior.key) {
-      if (!canPromote) return stop("reply");
+      if (!canPromote) return stop();
       turn.unbound = !agent.target;
       turn.promoted = true;
-    } else if (agent.target?.binding !== prior.target?.binding) return stop("reply");
+    } else if (agent.target?.binding !== prior.target?.binding) return stop();
     turn.agent = agent;
     if (agent.pendingPrompt || !["working", "idle", "done"].includes(agent.attention)) {
       turn.poll?.abort();
@@ -320,24 +330,18 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       void complete(turn.base, start(), newFinish);
     }
   }
-  function preview(request: Preview) {
-    if (!supported()) return;
-    stop();
-    const current = sample = new AbortController();
-    void play(request, "Here is how I sound.", AbortSignal.any([owner, current.signal]))
-      .finally(() => { if (sample === current) sample = undefined; });
-  }
   // Read the baseline before the submit so a fast reply can't become it.
   async function talk(request: Reply, agent: AgentRecord, text: string, deadline: AbortSignal, talkVerify?: TalkVerify) {
     if (!supported()) return;
     stop();
+    sample.stop();
     const armed: Turn = { request, agent, prompt: normalizedPrompt(text), startedAt: 0,
       sending: false, unbound: !agent.target, promoted: false, spoken: false, said: "" };
     turn = armed;
     const signal = AbortSignal.any([start(), deadline]);
     const base = await read(agent, signal, false, talkVerify);
     if (turn !== armed) return;
-    if (!base || signal.aborted) return stop("reply");
+    if (!base || signal.aborted) return stop();
     armed.base = base;
     return {
       dispatching() {
@@ -346,7 +350,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       finish(submitted?: { agent: AgentRecord; startedAt: number }) {
         if (turn !== armed) return false;
         if (!submitted || deadline.aborted) {
-          stop("reply");
+          stop();
           return false;
         }
         armed.sending = true;
@@ -363,13 +367,14 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       return;
     }
     stop();
+    sample.stop();
     const signal = start();
     replaying = agent;
     void (async () => {
       const result = await read(agent, signal, false);
       if (signal.aborted) return;
       if (!result) {
-        stop("reply");
+        stop();
         unavailable(request.agent_key, request.confirm_id);
         return;
       }
@@ -379,7 +384,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       const text = !page || (settled && answer) ? speechText(answer?.text ?? "") : newestText(page, settled) ?? "";
       if (!text || !(await play(request, text, signal))) {
         if (!signal.aborted) {
-          stop("reply");
+          stop();
           endReply(request.agent_key, request.confirm_id, "No reply to play.");
         }
         return;
@@ -387,5 +392,5 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       if (!signal.aborted) replaying = undefined;
     })();
   }
-  return { stop, preview, replay, sync, talk, unavailable };
+  return { stop, replay, sync, talk, unavailable };
 }

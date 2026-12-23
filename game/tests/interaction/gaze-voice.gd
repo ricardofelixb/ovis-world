@@ -50,10 +50,10 @@ func _run() -> void:
 	assert(controls._action_target() == target)
 	assert(action.is_visible_in_tree() == (mode == "muted-helper"), "only helpers prompt at the desk approach")
 	var hint := controls.feedback.find_child("Secondary", true, false) as Label
-	var vanilla := mode == "vanilla"
+	var silent := mode == "no-engine"
 	assert(session.mirror.agents[key].agentKind == OS.get_environment("GAZE_AGENT"))
 	assert(not hint or not hint.is_visible_in_tree(), "gaze shows no secondary hint")
-	if vanilla:
+	if silent:
 		_press(KEY_V, JOY_BUTTON_INVALID)
 		var notice := controls.get_node_or_null("GazeVoice/VoiceStatus") as Label
 		assert(not notice or not notice.visible)

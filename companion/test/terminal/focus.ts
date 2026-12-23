@@ -3,6 +3,7 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startFakeOvis } from "../fake-ovis";
+import { testProfile } from "../profile";
 
 const root = await mkdtemp(join(tmpdir(), "world-focus-"));
 const binary = join(root, "companion");
@@ -18,7 +19,7 @@ try {
     "--no-compile-autoload-bunfig", "--outfile", binary], { cwd: "companion" });
   assert.equal(await build.exited, 0);
   await Bun.write(join(root, "ovis-world/config.json"), JSON.stringify({ url: host.url, token_env: "OVIS_TOKEN" }));
-  const child = Bun.spawn([binary], { cwd: root, env: { HOME: root, XDG_CONFIG_HOME: root, OVIS_TOKEN: host.token }, stdout: "pipe" });
+  const child = Bun.spawn([binary], { cwd: root, env: { ...testProfile(root), OVIS_TOKEN: host.token }, stdout: "pipe" });
   try {
     const { value } = await child.stdout.getReader().read();
     const [, , port, token] = new TextDecoder().decode(value).trim().split(" ");

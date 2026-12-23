@@ -66,7 +66,6 @@ templates=${XDG_DATA_HOME:-$HOME/.local/share}/godot/export_templates
 mkdir -p "$data/godot"
 ln -s "$templates" "$data/godot/export_templates"
 env -i HOME="$home" PATH="${bun%/*}:/usr/bin" OVIS_SRC="${OVIS_SRC:?Set OVIS_SRC to the local Ovis clone}" \
-    ${OVIS_FORK_SRC:+OVIS_FORK_SRC="$OVIS_FORK_SRC"} \
     GODOT_BIN="${GODOT_BIN:-$PWD/tools/bin/godot-4.8-stable}" BUN_INSTALL_CACHE_DIR="$(bun pm --cwd companion cache)" \
     OVIS_TOKEN=synthetic-packaging-canary tools/package-linux.sh --install "$tmp/dist"
 archive=$tmp/dist/ovis-world-$first-linux-x86_64.tar.gz

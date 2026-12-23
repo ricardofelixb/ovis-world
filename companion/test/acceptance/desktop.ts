@@ -2,6 +2,8 @@ import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import assert from "node:assert/strict";
+import { configDirectory } from "../../src/platform/config";
+import { testProfile } from "../profile";
 
 export const root = resolve(import.meta.dir, "../../..");
 
@@ -25,8 +27,9 @@ export async function desktop(mode: string, url: string | null, timeout: number,
     const script = ["observe", "soak"].includes(mode) ? "desktop" : ["bench", "scratch"].includes(mode) ? mode : "scenario";
     const proc = Bun.spawn([godot, "--path", `${root}/game`, ...display, "--audio-driver", "Dummy",
       "--script", `res://tests/acceptance/${script}.gd`, "--", mode, ...args], {
-      env: { ...childEnv, TMPDIR: dir, XDG_DATA_HOME: dir, XDG_CACHE_HOME: dir,
-        ...(url && { XDG_CONFIG_HOME: dir }), STOP_FILE: `${dir}/stop` }, stdout: "pipe", stderr: "pipe",
+      env: { ...childEnv, TMPDIR: dir, XDG_CACHE_HOME: dir, ...testProfile(dir),
+        // Observing a real Ovis needs the player's own config.
+        ...(!url && { XDG_CONFIG_HOME: configDirectory(process.env) }), STOP_FILE: `${dir}/stop` }, stdout: "pipe", stderr: "pipe",
     });
     const timer = setTimeout(() => proc.kill(), timeout);
     const errors = Bun.write(`${dir}/stderr`, new Response(proc.stderr));

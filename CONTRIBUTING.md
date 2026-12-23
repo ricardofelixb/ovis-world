@@ -15,7 +15,7 @@ tools/godot.sh --headless --path game --import
 tools/doctor.sh
 ```
 
-`tools/fetch-godot.sh` downloads and verifies Godot 4.8-stable into `tools/bin/`. `tools/fetch-ovis.sh` fetches the upstream Ovis SDK pinned in `tools/pins/ovis.lock` and the Ovis fork speech module pinned in `tools/pins/ovis-fork.lock`. Set `OVIS_SRC=/path/to/ovis` or `OVIS_FORK_SRC=/path/to/ovis-fork` to use local checkouts instead.
+`tools/fetch-godot.sh` downloads and verifies Godot 4.8-stable into `tools/bin/`. `tools/fetch-ovis.sh` fetches the upstream Ovis SDK pinned in `tools/pins/ovis.lock`. Set `OVIS_SRC=/path/to/ovis` to use a local checkout instead.
 
 Play from source with `tools/godot.sh --path game`, or open the editor with `tools/godot.sh --editor --path game`.
 

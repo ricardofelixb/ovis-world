@@ -6,6 +6,7 @@ import { deskPreviews, verifiedPreview } from "../../src/ovis/preview";
 import { createOvisClient } from "../../src/ovis/sdk";
 import { startFakeOvis } from "../fake-ovis";
 import { snapshot } from "../fake-ovis/scenario";
+import { withSpeech } from "../voice/fake-engine";
 
 const working = "• Working (12s • esc to interrupt)\n  └ Private progress\n\n";
 const screen = (body: string, busy = true) => `› Check the desk\n\n${body}\n\n${busy ? working : ""}› Private draft\n\n  gpt-5 · 70% left\n`;
@@ -41,7 +42,7 @@ async function remote(status: "working" | "done" | "idle" = "working", bound = f
   const initial = new AbortController();
   let world = emptyWorld();
   await discover(AbortSignal.any([initial.signal, AbortSignal.timeout(1500)]), event => {
-    world = reduce(world, event).model;
+    world = reduce(world, withSpeech(event)).model;
     initial.abort();
   }, () => {}, undefined, config);
   paths.length = 0;

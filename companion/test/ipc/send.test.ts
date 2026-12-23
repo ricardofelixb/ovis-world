@@ -5,10 +5,12 @@ import { startFakeOvis } from "../fake-ovis";
 import { speech } from "../fake-ovis/voice";
 import { emptyWorld, reduce, type AgentRecord } from "../../src/model";
 import { deskCard } from "../../src/ipc/card";
-import { speechChunks, speechText } from "../../src/ovis/extensions/speech";
+import { speechChunks, speechText } from "../../src/voice/speech";
 import { focusedTerminal } from "../../src/terminal/focus";
 import { snapshot } from "../fake-ovis/scenario";
 import { machine, row } from "../model/roster";
+import { testProfile } from "../profile";
+import { fakeEngine, stubEngine, type SpeechRequest } from "../voice/fake-engine";
 
 async function until(done: () => boolean, timeoutMs = 1500) {
   for (let i = 0; i < timeoutMs / 5 && !done(); i++) await Bun.sleep(5);
@@ -30,7 +32,7 @@ async function imageDesk(options: Parameters<typeof startFakeOvis>[1] = {}, id =
   const terminal = focusedTerminal(config, frame => { if (frame.type === "terminal.state") card.sync(); }, () => false);
   const ends: Record<string, unknown>[] = [];
   const card = deskCard(config, { via: "off" }, terminal, frame => { if (frame.type === "image.end") ends.push(frame); },
-    controller.signal, () => world, () => {}, () => {});
+    controller.signal, () => world, () => {}, () => {}, stubEngine());
   terminal(world, agent_key);
   card.focus(agent_key);
   card.action({ type: "terminal.begin", agent_key });
@@ -113,7 +115,7 @@ const footers: Record<string, string> = {
 for (const scenario of [
   "unbound-visible", "unbound-visible-400", "unbound-visible-1200", ...Object.keys(visibleAnswers),
   "speech-interrupt-preview", "speech-interrupt-follow-typed", "speech-interrupt-follow-dictated",
-  "upstream-no-speech", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch", "helper",
+  "no-engine", "send-errors", "unconfirmed-identity", "prompt-card", "session-switch", "helper",
 ]) {
   test(`${scenario}: authenticated native input and terminal-bound voice`, async () => {
     const turns: unknown[] = [];
@@ -126,7 +128,7 @@ for (const scenario of [
     const visibleOnly = scenario.startsWith("unbound-visible");
     const follow = scenario.includes("-follow-");
     const desk = { pane: "p1", conversation: visibleOnly ? "" : "orbit" };
-    const requests: { voice: string; text: string }[] = [];
+    const requests: SpeechRequest[] = [];
     const fake = await startFakeOvis(visibleOnly || follow ? { runtime: "hc", steps: [
       { at_ms: 0, roster: [{ ...desk, status: "idle" }] },
       { at_ms: 1, roster: [{ ...desk, status: "working" }] },
@@ -135,8 +137,7 @@ for (const scenario of [
       { at_ms: 0, roster: [{ ...finished, parent_pane_id: "missing" }] },
       { at_ms: 1, roster: [{ ...finished, finish_id: 8 }] },
       { at_ms: 2, roster: [{ ...finished, conversation: "replacement", finish_id: 9 }] },
-    ] } : scenario.startsWith("speech-interrupt") || scenario === "upstream-no-speech" ? "session-switch" : scenario, {
-      speech: scenario !== "upstream-no-speech",
+    ] } : scenario.startsWith("speech-interrupt") || scenario === "no-engine" ? "session-switch" : scenario, {
       manualReceipt: scenario === "send-errors",
       transcript: visibleOnly ? "Sky?" : undefined,
       visible: () => visible,
@@ -146,20 +147,20 @@ for (const scenario of [
         recovery = false;
         return { source: "scrollback", unavailable: "not_found", turns: [], recovery: waiting ? "waiting" : undefined };
       },
-      async speak(request) {
-        requests.push(await request.json() as { voice: string; text: string });
-        if (visibleOnly || follow) return speech();
-        const bytes = await speech().bytes();
-        return new Response(new ReadableStream({
-          start(controller) { controller.enqueue(bytes.slice(0, 23)); controller.enqueue(bytes.slice(23)); },
-          cancel() { cancelled = true; },
-        }));
-      },
     });
     const dir = await mkdtemp(`${tmpdir()}/world-input-`);
+    await using _engine = scenario === "no-engine" ? undefined : await fakeEngine(dir, async request => {
+      requests.push(request);
+      if (visibleOnly || follow) return speech();
+      const bytes = await speech().bytes();
+      return new Response(new ReadableStream({
+        start(controller) { controller.enqueue(bytes.slice(0, 23)); controller.enqueue(bytes.slice(23)); },
+        cancel() { cancelled = true; },
+      }));
+    });
     await Bun.write(`${dir}/ovis-world/config.json`, JSON.stringify({ url: fake.url, transcribe_via: "vps" }));
     const child = Bun.spawn([process.execPath, `${import.meta.dir}/../../src/main.ts`], {
-      env: { ...process.env, XDG_CONFIG_HOME: dir }, stdout: "pipe", stderr: "inherit",
+      env: { ...process.env, ...testProfile(dir) }, stdout: "pipe", stderr: "inherit",
     });
     try {
       const { value } = await child.stdout.getReader().read();
@@ -357,10 +358,11 @@ for (const scenario of [
         fake.emit({ type: "input-result", pane_id: "p1", id: enter.id!, ok: false });
         expect(await waitFor("terminal.state")).toMatchObject({ ready: false });
         expect(writes()).toHaveLength(2);
-        expect(fake.log.requests.some(r => r.startsWith("POST /api/speech"))).toBeFalse();
-      } else if (scenario === "upstream-no-speech") {
+        expect(requests).toBeEmpty();
+      } else if (scenario === "no-engine") {
         expect(row!.capabilities.speak).toBeFalse();
         send("speech.preview", { voice: "alba", confirm_id: "preview" });
+        expect(await waitFor("speech.preview.audio")).toMatchObject({ confirm_id: "preview", final: true, error: "Voice unavailable" });
         key("", "Sky?");
         await until(() => writes().length === 1);
         await Bun.sleep(25);
@@ -369,9 +371,8 @@ for (const scenario of [
         turns.push({ role: "user", ts: "1", parts: [{ kind: "text", text: "Sky?" }] },
           { role: "assistant", ts: "2", parts: [{ kind: "text", text: "First. Second." }] });
         await Bun.sleep(300);
-        expect(fake.log.requests.some(r => r.startsWith("POST /api/speech"))).toBeFalse();
+        expect(requests).toBeEmpty();
         expect(messages.filter(f => f.type === "voice.reply.text" || f.type === "speech.chunk")).toBeEmpty();
-        expect(JSON.stringify(messages)).not.toContain("Voice unavailable");
         expect(writes()).toHaveLength(2);
       } else {
         send("speech.preview", { confirm_id: "preview", voice: "george" });

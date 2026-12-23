@@ -13,7 +13,6 @@ import {
 } from "../model";
 import { configuredHost } from "./connect";
 import { paneAgentRole } from "./extensions/fork";
-import { probeSpeech } from "./extensions/speech";
 import type { SessionSnapshot } from "./protocol";
 import type { LiveSession } from "./world";
 import type { TerminalLoss } from "./pool";
@@ -55,7 +54,7 @@ function matchLocation(id: string, row: LiveSession, snapshot: SessionSnapshot) 
 }
 
 async function observe(pc: MachineClient, name: string, transport: OvisTransport, signal: AbortSignal,
-  publish: Publish, speechReachable: boolean, lost?: TerminalLoss) {
+  publish: Publish, lost?: TerminalLoss) {
   const id = pc.id;
   async function refresh(snapshot?: SessionSnapshot) {
     const [sessions, current, drive] = await Promise.all([
@@ -107,7 +106,7 @@ async function observe(pc: MachineClient, name: string, transport: OvisTransport
         changed_at: statusTime(row.status, pane),
         finish_id: pane?.finish_id, finish_epoch: current.finish_epoch };
     });
-    if (!signal.aborted) publish({ kind: "roster", at: now(), machine: { id, name, state: "connected", rows, drive, speechReachable } });
+    if (!signal.aborted) publish({ kind: "roster", at: now(), machine: { id, name, state: "connected", rows, drive } });
   }
   // Subscribe before listing so changes during the passive read stay queued.
   for await (const event of pc.events({ signal, role: "observe" })) {
@@ -143,10 +142,7 @@ export async function discover(owner: AbortSignal, publish: Publish, state: (val
       if (signal.aborted) return;
       // Observe sockets need not carry machine events. Reconcile other clients'
       // receipts at the same passive cadence as membership, including on join.
-      let [seen, speechReachable] = await Promise.all([
-        readSeen(client.transport, signal),
-        probeSpeech(client.transport, signal),
-      ]);
+      let seen = await readSeen(client.transport, signal);
       // Keep the dim last-known board until the first populated roster. Don't
       // block healthy machines on a slow peer, or wait forever on an empty hub.
       const connected = machines.filter(m => m.state === "connected");
@@ -154,7 +150,7 @@ export async function discover(owner: AbortSignal, publish: Publish, state: (val
       const received = new Map<string, MachineRoster>();
       let joined = false;
       function join() {
-        const initial = machines.map(({ id, name, state }) => received.get(id) ?? { id, name, state, rows: [], speechReachable });
+        const initial = machines.map(({ id, name, state }) => received.get(id) ?? { id, name, state, rows: [] });
         received.clear();
         publish({ kind: "snapshot", at: now(), machines: initial, finishes: seen });
         joined = true;
@@ -169,7 +165,7 @@ export async function discover(owner: AbortSignal, publish: Publish, state: (val
           return;
         }
         publish(event.kind === "roster" ? { ...event, finishes: seen } : event);
-      }, speechReachable, lost));
+      }, lost));
       // Machine membership can change even when no pane stream is active.
       const membership = (async () => {
         const key = (list: typeof machines) => JSON.stringify(list.map(m => [m.id, m.name, m.state]));

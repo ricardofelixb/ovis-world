@@ -51,9 +51,6 @@ test("prompt notifications match the card, voice streams and seen stays forbidde
     const transcript = await post("/api/voice/transcribe");
     expect(transcript.headers.get("content-type")).toContain("ndjson");
     expect((await transcript.text()).trim().split("\n").map(line => JSON.parse(line).type)).toEqual(["delta", "done"]);
-    const audio = await post("/api/speech");
-    expect(audio.headers.get("content-type")).toBe("audio/wav");
-    expect(Buffer.from(await audio.arrayBuffer()).toString("ascii", 0, 4)).toBe("RIFF");
     expect((await post("/api/seen")).status).toBe(403);
     expect(host.log.requests).toContain("POST /api/seen");
   } finally {
@@ -149,4 +146,10 @@ test("interact connections resize non-fixed panes, restore on release-size, and 
   } finally {
     await fixedHost.close();
   }
+});
+
+test("the host has no speech route, and a test in which World asks for one fails", async () => {
+  const host = await startFakeOvis("night-shift");
+  for (const method of ["GET", "POST"]) expect((await fetch(host.url + "/api/speech", { method })).status).toBe(404);
+  await expect(host.close()).rejects.toThrow("speech");
 });

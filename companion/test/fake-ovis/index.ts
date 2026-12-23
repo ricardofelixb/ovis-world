@@ -2,7 +2,7 @@ import type { ServerWebSocket } from "bun";
 import { sessionBinding, type ClientMessage, type MachineRoster, type PanePromptResponse, type ServerFeature, type ServerMessage } from "../../src/ovis/protocol";
 import { loadScenario, type Scenario, snapshot } from "./scenario";
 import { Terminal } from "./terminal";
-import { speech, transcription } from "./voice";
+import { transcription } from "./voice";
 
 interface Connection {
   id: string;
@@ -15,10 +15,10 @@ type Socket = ServerWebSocket<Connection>;
 
 export async function startFakeOvis(input: string | Scenario, options: {
   visible?: () => string;
-  conversation?: () => unknown; speak?: (request: Request) => Response | Promise<Response>;
+  conversation?: () => unknown;
   targets?: (paneId: string) => string | undefined;
   beforeSubmitReceipt?: () => Promise<void>;
-  speech?: boolean; terminalInsert?: boolean;
+  terminalInsert?: boolean;
   paneImage?: (machine: string, request: Request) => Response | Promise<Response>;
   detachedWatch?: boolean; requireToken?: boolean; finishes?: unknown[]; manualRole?: boolean; manualReady?: boolean; manualReceipt?: boolean;
   replay?: ConstructorParameters<typeof Terminal>[4];
@@ -219,18 +219,12 @@ export async function startFakeOvis(input: string | Scenario, options: {
         }
         // Ovis host subscription limits route. Older hosts answer 404.
         case "GET /api/usage": return options.usage?.(req) ?? new Response(null, { status: 404 });
-        // Ovis host voice routes and optional speech synthesis endpoint
+        // Ovis host voice input routes
         case "GET /api/voice": return Response.json({ configured: true });
         case "POST /api/voice/transcribe": return options.transcribe?.(req) ?? transcription(options.transcript);
         case "GET /api/pane/read": return Response.json({ read: { ...roster.panes.find(p => p.pane_id === url.searchParams.get("pane_id")),
           source: "visible", format: "text", truncated: false, text: options.visible?.() } });
         case "GET /api/pane/conversation": return Response.json(options.conversation?.() ?? { source: "scrollback", turns: [], unavailable: "no_reader" });
-        case "GET /api/speech":
-        case "HEAD /api/speech":
-          return options.speech === false ? new Response(null, { status: 404 })
-            : new Response(null, { status: 405, headers: { allow: "POST" } });
-        case "POST /api/speech":
-          return options.speech === false ? new Response(null, { status: 404 }) : (options.speak?.(req) ?? speech());
         // Ovis host seen receipts routes
         case "GET /api/seen": return Response.json({ finishes: options.finishes ?? [] });
         case "POST /api/seen": return req.json().catch(() => null).then(body => {
@@ -301,5 +295,9 @@ export async function startFakeOvis(input: string | Scenario, options: {
   }
   return { url: server.url.origin, token, log, advance, emit, repaint, dropSubmit() { dropSubmit = true; }, drop(code: number) {
     for (const ws of sockets) ws.close(code);
-  }, connections: () => sockets.size, close: () => server.stop(true) };
+  }, connections: () => sockets.size, async close() {
+    await server.stop(true);
+    // World speaks with its own engine, never through a host.
+    if (log.requests.some(request => request.includes(" /api/speech"))) throw new Error("World asked the host for speech");
+  } };
 }

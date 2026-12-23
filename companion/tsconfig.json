@@ -6,9 +6,7 @@
     "moduleResolution": "bundler",
     "types": ["bun"],
     "paths": {
-      "@ovis/*": ["./vendor/ovis/packages/*"],
-      "@ovis-fork/*": ["./vendor/ovis-fork/*"],
-      "react": ["./src/ovis/extensions/react-stub.ts"]
+      "@ovis/*": ["./vendor/ovis/packages/*"]
     },
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,

@@ -15,7 +15,8 @@ Report it privately through [GitHub Security Advisories](../../security/advisori
 - Dismissing an agent closes its pane on the host.
 - Helpers are read-only. You can watch them but not type into them.
 - Dictation sends audio to your Ovis host only when you choose a host transcription mode. The default transcribes on your machine.
-- Only roaming Talk (V) and Replay (R) send verified agent text to the connected Ovis host’s speech service. V sends the agent’s first text after your message while it works, then its final message. R sends the last text the agent wrote, including progress updates. When the host supports speech and both Master and Voice are above zero, they can read private text aloud, including credentials omitted from desk previews. Set Voice to zero before recording to avoid sending replies for speech. Seated typing and dictation never request speech. Voice previews send a fixed sample sentence.
+- Only roaming Talk (V) and Replay (R) read verified agent text aloud, with a voice engine that runs on your PC. No text or audio leaves it for speech. V reads the agent’s first text after your message while it works, then its final message. R reads the last text the agent wrote, including progress updates. When the engine is installed and both Master and Voice are above zero, they can read private text aloud, including credentials omitted from desk previews. Set Voice to zero before recording to keep replies silent. Seated typing and dictation never request speech. Voice previews read a fixed sample sentence.
+- While it speaks, and for ten minutes after, the voice engine listens on a random port of `127.0.0.1` without a password. Other programs on your PC could ask it to make speech.
 - Checking for updates in settings queries GitHub Releases only when you click Check for updates.
 - Ovis World collects no telemetry.
 

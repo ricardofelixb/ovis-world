@@ -3,10 +3,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { startFakeOvis } from "../fake-ovis";
 import { speech } from "../fake-ovis/voice";
+import { testProfile } from "../profile";
+import { fakeEngine, type SpeechRequest } from "./fake-engine";
 
 const root = await mkdtemp(`${tmpdir()}/speech-`);
 const samples: number[] = [], starts: number[] = [];
-const turns: unknown[] = [], previews: unknown[] = [];
+const turns: unknown[] = [], previews: SpeechRequest[] = [];
 const roster = { pane: "p1", conversation: "orbit" };
 const fake = await startFakeOvis({ runtime: "hc", steps: [
   { at_ms: 0, roster: [{ ...roster, status: "idle" }] },
@@ -17,13 +19,12 @@ const fake = await startFakeOvis({ runtime: "hc", steps: [
 ] }, {
   transcript: "Sky?",
   conversation: () => ({ source: "codex-transcript", history_id: "orbit", turns }),
-  async speak(request) {
-    const body = await request.json();
-    if (body && typeof body === "object" && "voice" in body && body.voice !== "george") previews.push(body);
-    const wav = Buffer.from(await speech().arrayBuffer());
-    for (let i = 44; i < wav.length; i += 2) wav.writeInt16LE(Math.round(5600 * Math.sin(i * Math.PI * 660 / 24000)), i);
-    return new Response(wav, { headers: { "content-type": "audio/wav" } });
-  },
+});
+const engine = await fakeEngine(root, request => {
+  if (request.voice !== "george") previews.push(request);
+  const pcm = Buffer.alloc(480);
+  for (let i = 0; i < pcm.length; i += 2) pcm.writeInt16LE(Math.round(5600 * Math.sin((i + 44) * Math.PI * 660 / 24000)), i);
+  return speech(pcm);
 });
 // Simulate one response per roaming take.
 let working = false;
@@ -45,7 +46,7 @@ const inject = setInterval(() => {
 try {
   await Bun.write(`${root}/ovis-world/config.json`, JSON.stringify({ url: fake.url, transcribe_via: "vps" }));
   const child = Bun.spawn(["tools/godot.sh", "--headless", "--audio-driver", "Dummy", "--path", "game", "--script",
-    "res://tests/interaction/speech-trace.gd"], { env: { ...process.env, QA_WAV: `${import.meta.dir}/ready.wav`, XDG_CONFIG_HOME: root, XDG_DATA_HOME: root }, stdout: "pipe" });
+    "res://tests/interaction/speech-trace.gd"], { env: { ...process.env, QA_WAV: `${import.meta.dir}/ready.wav`, ...testProfile(root) }, stdout: "pipe" });
   const timeout = setTimeout(() => child.kill(), 20000);
   try {
     for await (const line of child.stdout.pipeThrough(new TextDecoderStream())) {
@@ -54,7 +55,7 @@ try {
     }
     assert.equal(await child.exited, 0);
     assert.equal(starts.length, 20);
-    assert.deepEqual(previews, Array.from({ length: 2 }, () => ({ voice: "vera", text: "Here is how I sound." })));
+    assert.deepEqual(previews, Array.from({ length: 2 }, () => ({ text: "Here is how I sound.", voice: "vera" as const })));
     assert(!fake.log.frames.some(f => f.type === "input"));
   } finally {
     clearTimeout(timeout);
@@ -64,6 +65,7 @@ try {
 } finally {
   clearInterval(inject);
   clearTimeout(finish);
+  await engine[Symbol.asyncDispose]();
   await fake.close();
   await rm(root, { recursive: true });
 }

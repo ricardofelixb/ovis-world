@@ -72,7 +72,7 @@ func test_settings_card_lists_toggles_and_updates_voice_support() -> void:
 		},
 	})
 	check(card._machine_controls.visible, "machines section appears when machines are connected")
-	check(card._voice_controls.visible, "voices section visible while speech machine is shown")
+	check(card._voice_controls.visible and session.speech_supported(), "voices section and speech are available")
 	check(card._machine_toggles.size() == 2, "one toggle per connected machine")
 	check(card._machine_toggles["m1"].text == "Studio" and card._machine_toggles["m1"].button_pressed, "visible machine checked with safe name")
 	check(card._machine_toggles["m2"].text == "Machine" and card._machine_toggles["m2"].button_pressed, "path-like machine name sanitized")
@@ -82,12 +82,12 @@ func test_settings_card_lists_toggles_and_updates_voice_support() -> void:
 	card._machine_toggles["m1"].button_pressed = false
 	check(session.comfort.is_machine_hidden("m1"), "unchecking machine hides it")
 	check(card._machines_fold.text == "▾  Machines · 1 hidden", "disclosure shows hidden count")
-	check(not session.speech_supported() and not card._voice_controls.visible, "hiding the only speech machine disables speech controls")
+	check(not session.speech_supported() and card._voice_controls.visible, "hiding the only speech machine keeps the voices section")
 
 	card._machine_toggles["m1"].button_pressed = true
 	check(not session.comfort.is_machine_hidden("m1"), "rechecking machine unhides it")
 	check(card._machines_fold.text == "▾  Machines", "hidden count clears when all machines are visible")
-	check(session.speech_supported() and card._voice_controls.visible, "unhiding restores speech controls")
+	check(session.speech_supported(), "unhiding restores speech")
 
 	card.hide()
 	check(not card._machines_fold.button_pressed, "closing settings collapses machines section")

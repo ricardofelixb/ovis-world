@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { startIpc } from "../../src/ipc/server";
 import type { ServerMessage } from "../../src/ovis/protocol";
 import { startFakeOvis } from "../fake-ovis";
+import { testProfile } from "../profile";
 
 const host = await startFakeOvis("night-shift");
 const key = "conv:local:lunar";
@@ -41,7 +42,7 @@ const ipc = startIpc((send, signal) => {
 await using profile = await mkdtempDisposable(join(tmpdir(), "world-switch-"));
 const dir = profile.path;
 const game = Bun.spawn(["tools/godot.sh", "--headless", "--path", "game", "--script", "res://tests/worlds/run.gd"], {
-  env: { ...process.env, XDG_DATA_HOME: dir, XDG_CONFIG_HOME: dir, HOME: dir, APPDATA: dir },
+  env: { ...process.env, ...testProfile(dir) },
   stdin: Buffer.from(`${ipc.port} ${ipc.token}\n`), stdout: "pipe", stderr: "inherit", timeout: 8000,
 });
 try {
