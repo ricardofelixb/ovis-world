@@ -17,7 +17,8 @@ Optimize Meridian's **0.1% low FPS**, **1% low FPS**, and **median FPS** on **Ul
 - **No quality cheats.** Never lower preset parameters in `game/core/settings/presets.gd`, drop Ultra supersampling, disable lighting/fog/reflection/shadow features, or relax `review/perf/budgets.yaml` just to raise FPS.
 - **Fair measurements.** Run on an idle PC: no game, no other agents, no GPU job. Check `nvidia-smi` and `uptime` first. If it isn't idle, wait or note the load clearly, and keep it the same before and after.
 - **Ultra first.** Pick work that improves Ultra. Fix a problem seen only on High if it is a real hitch in play, such as main-thread work or a shader compile, or if your change caused it.
-- **One or two stutters per pass.** Fix the worst ones and ship them. Stop optimizing when every 0.1% low is above 120 FPS and two idle passes in a row show no slow path that repeats. Report that instead of opening a PR.
+- **No target FPS.** Fast enough is never a reason to stop. Any gain that repeats counts, in the lows or the median.
+- **One or two fixes per pass.** Fix the worst stutters first and ship them. When no stutter repeats, cut Ultra's GPU time with identical output. Skip the PR only when nothing you tried gave a gain that repeats, and report each idea with its numbers.
 - **Work on a branch.** Branch from `main` in a dedicated worktree or feature branch. Never commit directly to `main`.
 - **Keep it portable.** Do not add OS-specific calls outside `game/platform/` or `companion/src/platform/`.
 - **Do not auto-merge.** Open the PR for review and leave merging to the user unless explicitly told to merge.
@@ -74,7 +75,7 @@ Inspect the baseline table:
 Inspect the relevant code in `game/worlds/meridian/` and `game/core/` before changing anything. Target real root causes of tail spikes and frame cost:
 
 - **CPU / 0.1% low spikes:** per-frame allocations, repeated `find_child` or tree walks, redundant node/material/environment updates when state did not change, shader compilation hitches, unnecessary physics/signal work, or terminal redraw churn.
-- **GPU / mostly Ultra:** usually Ultra's limit, so start here when its viewport GPU time is close to the frame time. Look for redundant shadow casters or overly wide shadow distances, expensive shader branches/samples that can be simplified with identical output, unnecessary transparent overdraw, unbatched static meshes (`MultiMeshInstance3D` or merged surfaces), or reflection/subviewport updates running when nothing moved.
+- **GPU / mostly Ultra:** usually Ultra's limit, so start here when no stutter repeats and its viewport GPU time is close to the frame time. Look for redundant shadow casters or overly wide shadow distances, expensive shader branches/samples that can be simplified with identical output, unnecessary transparent overdraw, unbatched static meshes (`MultiMeshInstance3D` or merged surfaces), or reflection/subviewport updates running when nothing moved.
 
 Between edits, measure only the path and preset you're fixing, which takes under 30 seconds on an idle PC:
 
@@ -112,7 +113,7 @@ python3 .agents/skills/optimize-fps/scripts/measure.py compare \
 ```
 
 Confirm:
-- 0.1% lows, 1% lows, and median improved on the target paths without regressing other paths or presets.
+- The 0.1% low, 1% low or median improved on the target paths, with no regression in the other two or on other paths or presets.
 - A regression is real only if it repeats. For each one listed, measure that preset and path alone, old and new code in turn, six runs each, and compare the medians. Say in the PR what you found.
 - Visual fidelity held by re-rendering the reference suites and comparing RMSE against your saved baselines:
 
