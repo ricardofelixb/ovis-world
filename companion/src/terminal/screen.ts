@@ -73,6 +73,11 @@ const DOMAIN_RE = /^(?:(?:[a-z0-9-]+\.)+(?:ai|app|co|com|dev|edu|gov|io|net|org|
 const WORD_RE = /(?:(?<![^\s/"'\x60])\([^\s()/]+\)(?=\/)|[^\s<>"'\x60|,;=()\u0000-\u001f\u007f-\u009f\u2500-\u257f])+/g;
 const QUOTED_RE = /(?<![\p{L}\p{N}_}])(["'\x60])((?:(?!\1).)+)\1(?![\p{L}\p{N}_])/gu;
 const OPEN_QUOTE_RE = /(?<![\p{L}\p{N}_}])(["'\x60])(?=\S)(?:(?!\1).)*$/u;
+// A name goes on across these: `Bob's`, `(..)photo` and `My\\ Docs` before a word, `a.v2(old)/x` after one.
+const GLUED_BEFORE_RE = /(?:\)|[\p{L}\p{N}]'|\\ )$/u;
+const GLUED_AFTER_RE = /^\([^()\s]*\)(?:[/\\]|\.[a-z0-9])/i;
+// Two names deep: a top folder such as `/home/` is shared by unrelated paths.
+const DEEP_FOLDER_RE = /[^/\\:][/\\][^/\\]+[/\\]$/;
 // An agent's own wrap leaves a few columns free at most.
 const WRAP_SLACK = 8;
 // The indent and gutter before a row's text, and the border after it.
@@ -204,10 +209,22 @@ function cellText(row: EngineRowText, col: number): string {
   return row.graphemes.get(col) ?? (code ? String.fromCodePoint(code) : " ");
 }
 
+/** Whether the path on a row plainly ends with it. Its spelling can't tell: `conf.d` is a folder. */
+function endsPath(word: string, next: string): boolean {
+  if (splitLine(word)[1] || /[,;:!?>"'\x60]$/.test(word)) return true;
+  // A full stop or a bracket is part of a name such as `app.` + `config.ts` or `[id]`.
+  if (/\w\.$/.test(word) && /^(?:[~/\\]|[a-z]:)/i.test(next)) return true;
+  const close = word.at(-1)!, open = "([{"[")]}".indexOf(close)];
+  if (open && word.split(close).length > word.split(open).length) return true;
+  // The next row lists a neighbour, not the rest of this path.
+  const folder = /^.*[/\\]/.exec(word.replace(/^[("'\x60[{<]+/, ""))?.[0];
+  return !!folder && DEEP_FOLDER_RE.test(folder) && next.startsWith(folder);
+}
+
 /**
  * Whether an agent's own line break cut a path between these rows: the upper one runs to the right
- * edge and stops mid-path or inside a quote, and the lower one goes on, indented, like a path. Rows
- * alone can't prove the join. Returns the open quote, "" without one, or null when nothing is cut.
+ * edge without ending its path or inside a quote, and the lower one goes on, indented, like a path.
+ * Rows alone can't prove the join. Returns the open quote, "" without one, or null when nothing is cut.
  */
 function cutsPath(above: EngineRowText | null, below: EngineRowText | null, cols: number): string | null {
   const { end, text } = rowEnd(above, cols);
@@ -222,11 +239,10 @@ function cutsPath(above: EngineRowText | null, below: EngineRowText | null, cols
   if (close >= 0 && /[/\\]|\.[\p{L}\p{N}]/u.test(next.slice(0, close))) return quote!;
   if (!/^\S*(?:[/\\]|\.[\p{L}\p{N}])/u.test(next)) return null;
   const word = /\S*$/.exec(text)![0];
-  // A file name with a type is all there, and a path from the same root is one of its own.
-  if (FILE_NAME_RE.test(splitLine(word)[0])) return null;
-  const root = /^(?:~|[a-z]:)?[/\\][^/\\\s]+[/\\]/i.exec(next)?.[0];
-  if (root && word.replace(/^[^\w~/\\]+/, "").startsWith(root)) return null;
-  return /[/\\]/.test(word) && !/[,;:!?)\]}>"'\x60]$|\w\.$/.test(word) ? "" : null;
+  // One unbroken piece that fills an indented row goes on from the row before.
+  const lead = GUTTER_RE.exec(text)![0].length;
+  const filled = lead > 0 && lead + word.length === text.length;
+  return word && (filled || /[/\\]/.test(word)) && !endsPath(word, next) ? "" : null;
 }
 
 function trimLinkMatch(raw: string): string {
@@ -421,7 +437,7 @@ function extractLogicalLineLinks(
     const after = rest.slice(match.index + match[0].length);
     const text = trimLinkMatch(match[0] + /^(?::\d+(?::\d+|-\d+)?)?/.exec(after)![0]);
     const target = namedFile(text);
-    if (target) addLink(match.index, text, target);
+    if (target && !GLUED_AFTER_RE.test(rest.slice(match.index + text.length))) addLink(match.index, text, target);
   }
   for (const [start, length] of spaced) blank(start, length);
   // Absolute paths fail here by their first character, so none is linked twice.
@@ -429,7 +445,9 @@ function extractLogicalLineLinks(
     const [skipped, text] = unwrap(match[0]);
     const at = match.index + skipped;
     const target = shortFile(text, rest[at + text.length]);
-    if (target) addLink(at, text, target);
+    if (target && !GLUED_BEFORE_RE.test(rest.slice(0, at)) && !GLUED_AFTER_RE.test(rest.slice(at + text.length))) {
+      addLink(at, text, target);
+    }
   }
 
   for (const y of rowIndices) {
