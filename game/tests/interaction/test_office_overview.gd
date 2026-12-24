@@ -805,3 +805,64 @@ func test_overview_and_agents_palette_exclude_each_other() -> void:
 	check(controls.palette.visible and not controls.overview.visible, "Ctrl+Shift+O stays inside the palette")
 	controls.palette.close()
 	_teardown()
+
+
+# Sit at x upstairs while a room opens up on m1's first floor.
+func _hold_overflow() -> void:
+	_office()
+	var agents := {}
+	for id: String in ["a", "b", "c", "e", "x"]:
+		var machine := "m2" if id == "b" else "m1"
+		agents[id] = {"key":id, "label":id, "machineId":machine, "workspaceId":"w-" + id, "paneId":id,
+			"terminalId":id, "agentKind":"pi", "freshness":"live", "attention":"working"}
+	var lead: Dictionary = agents.x
+	agents["x2"] = lead.merged({"key":"x2", "label":"x2", "paneId":"x2", "terminalId":"x2"}, true)
+	_roster(agents)
+	var binder := loader.binder
+	binder.travel(binder.seating.location("x").x)
+	_sit("x")
+	agents.erase("a")
+	_roster(agents)
+	check(binder.floors.size() == 3 and session.focused_agent_key == "x" and controls.walk.seated,
+		"the freed room waits while the user is seated")
+
+
+func _roster(agents: Dictionary) -> void:
+	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1,
+		"machines":session.mirror.machines.duplicate(true), "agents":agents.duplicate(true)})
+
+
+func test_leaving_a_held_desk_still_reaches_the_chosen_agent() -> void:
+	for key: String in ["b", "x2"]:
+		_hold_overflow()
+		var map := _navigation_map()
+		var binder := loader.binder
+		controls._jump_to(key, null, key == "x2")
+		for _i in 60:
+			controls.advance(1.0 / 60.0)
+		check(binder.floors.size() == 2, "leaving packs the floor away")
+		check(binder.current_floor == binder.seating.location(key).x, "land on the agent's new floor: " + key)
+		_check_jump(key)
+		_teardown()
+		NavigationServer3D.free_rid(map)
+
+
+func test_leaving_a_held_desk_still_reaches_the_chosen_floor() -> void:
+	_hold_overflow()
+	var binder := loader.binder
+	controls._travel(3)
+	check(binder.floors.size() == 2 and binder.seating.floor_machine(binder.current_floor) == "m2",
+		"the lift follows the chosen machine to its new number")
+	_teardown()
+
+
+func test_flipping_from_a_held_desk_returns_to_its_machine() -> void:
+	_hold_overflow()
+	var binder := loader.binder
+	root.push_input(_chord())
+	root.push_input(_key(KEY_BRACKETRIGHT))
+	check(binder.floors.size() == 2 and binder.seating.floor_machine(binder.current_floor) == "m2", "peek at the next machine")
+	root.push_input(_key(KEY_ESCAPE))
+	check(binder.seating.floor_machine(binder.current_floor) == "m1" and not controls.walk.seated,
+		"Escape returns to the machine left behind, standing")
+	_teardown()
