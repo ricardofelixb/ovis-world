@@ -1013,6 +1013,7 @@ func _hop_lead(step: int) -> void:
 		var order := _hop_tour(leads, origin_index, heading)
 		var anchor_index := _hop_index(order, anchor_key)
 		next_key = order[posmod(anchor_index + step, order.size())].key
+		at_start = next_key == origin and step != heading
 	else:
 		next_key = _hop_start(leads, step, room)
 		origin = next_key
