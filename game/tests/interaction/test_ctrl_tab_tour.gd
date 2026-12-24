@@ -152,6 +152,35 @@ func test_ctrl_tab_cycles_across_all_floors_and_leaves_seated_terminal_alone() -
 	if loader.binder.current_floor == 1:
 		_check_jump("c")
 
+	# Backtracking to the tour origin mid-room stays in the room on the next reverse press.
+	loader.binder.travel(2)
+	loader.binder.travel(1)
+	cobalt = controls._people["c"]
+	controls.walk.body.global_position = cobalt.approach
+	eye.look_at(cobalt.bounds.get_center())
+	root.push_input(_chord(KEY_TAB))
+	_check_jump("e")
+	root.push_input(_chord(KEY_TAB, true))
+	_check_jump("c")
+	root.push_input(_chord(KEY_TAB, true))
+	check(loader.binder.current_floor == 1, "backtracking past origin stays on floor 1")
+	if loader.binder.current_floor == 1:
+		_check_jump("a")
+	# Symmetric reverse: backtracking forward past origin also finishes the room before crossing floors.
+	loader.binder.travel(2)
+	loader.binder.travel(1)
+	cobalt = controls._people["c"]
+	controls.walk.body.global_position = cobalt.approach
+	eye.look_at(cobalt.bounds.get_center())
+	root.push_input(_chord(KEY_TAB, true))
+	_check_jump("a")
+	root.push_input(_chord(KEY_TAB))
+	_check_jump("c")
+	root.push_input(_chord(KEY_TAB))
+	check(loader.binder.current_floor == 1, "backtracking forward past origin stays on floor 1")
+	if loader.binder.current_floor == 1:
+		_check_jump("e")
+
 	# If the destination agent changes during a cross-floor hop's fade, the hop cancels cleanly.
 	controls._jump_to("e")
 	session.reduced_motion = false
