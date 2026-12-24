@@ -405,7 +405,7 @@ func test_file_links_carry_their_type_and_malformed_links_are_dropped() -> void:
 	for row in 4:
 		var link := view.link_at(Vector2i(1, row))
 		var spans: Array = link.get("spans", [])
-		check(link.get("path") == path and not link.has("url") and spans.size() == 4, "row %d finds the whole wrapped path" % row)
+		check(str(link.get("path")) == path and not link.has("url") and spans.size() == 4, "row %d finds the whole wrapped path" % row)
 	var spans: Array = view.link_at(Vector2i(0, 4)).get("spans", [])
 	check(spans.size() == 1, "a full row above with another target is not part of the link")
 	view.free()
