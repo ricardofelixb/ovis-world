@@ -610,11 +610,12 @@ func test_a_markdown_file_switches_between_formatted_and_text() -> void:
 	var source := "# Title\n\n**bold** words\n" + "\nmore\n".repeat(20000)
 	_open_text("notes.md", source)
 	check(_formatted().begins_with("Title\n") and _formatted().contains("bold words") and not _text_view(), "formatted first")
-	check(_switch_word() == "Text" and _says("Showing the first 20,000 lines"), "offers the text, with the same limit: %s" % [_texts()])
+	check(_switch_word() == "Text" and _says("Showing the first 10,000 lines"), "offers the text, and says how much shows: %s" % [_texts()])
 	var facts: String = controls.viewer._facts.text
 	_press_switch()
 	var text := _text_view()
 	check(text and _formatted().is_empty() and _switch_word() == "Formatted", "the button shows the text")
+	check(_says("Showing the first 20,000 lines"), "which has the longer limit: %s" % [_texts()])
 	if text:
 		var edit: CodeEdit = text.find_children("*", "CodeEdit", true, false)[0]
 		check(edit.text.begins_with("# Title\n\n**bold**"), "as written")

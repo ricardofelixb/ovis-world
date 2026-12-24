@@ -88,6 +88,11 @@ func test_no_text_is_lost_and_hostile_input_is_quick() -> void:
 	check(Time.get_ticks_msec() - started < 5000, "in %d ms" % (Time.get_ticks_msec() - started))
 
 
+func test_the_formatted_view_shows_less_of_a_large_file_than_the_text_view() -> void:
+	var result: Dictionary = _renderer().call("decode", ("a".repeat(99) + "\n").repeat(6000).to_utf8_buffer())
+	check(str(result.get("note")) == "Showing the first 512 KiB", "says it was cut: %s" % result.get("note"))
+
+
 func _shown(source: String) -> Control:
 	var view: Control = _renderer().new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(view)
