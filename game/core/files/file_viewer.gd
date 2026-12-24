@@ -1,0 +1,307 @@
+extends CanvasLayer
+
+## A file from an agent's PC, large over its terminal. The frame knows no file types.
+## Each script in RENDERERS is a Control that shows one kind of file:
+##   static takes(info: Dictionary) -> bool: whether it shows a file of this `kind` and `mime`.
+##   static decode(bytes: PackedByteArray) -> Dictionary: runs on a worker thread and returns
+##     `content`, or an `error`: "unsupported" or a key of REASONS.
+##   present(content) -> void: shows what decode returned, in the space it is given.
+
+const SessionState = preload("res://core/session.gd")
+const Binder = preload("res://core/presentation/desk_binder.gd")
+const UiTheme = preload("res://core/ui/theme.gd")
+const RENDERERS: Array[GDScript] = [preload("image_renderer.gd")]
+const COVER := Vector2(0.9, 0.88)
+const HEADER := 16 # Bytes before the contents in each packet.
+const TIMEOUT := 25.0 # The companion gives up on each step first.
+const NO_PREVIEW := "No preview for this type yet"
+const REASONS := {
+	"not_found":"File not found",
+	"denied":"Access refused",
+	"too_large":"This file is too large to show",
+	"offline":"%s is offline",
+	"timeout":"This took too long",
+	"failed":"Could not open this file",
+}
+
+
+class Job extends RefCounted:
+	var stream := 0
+	var renderer: GDScript
+	var bytes: PackedByteArray
+	var result := {}
+	var task := -1
+
+
+var _session: SessionState
+var _binder: Binder
+var _agent_key := ""
+var _stamp: Array = []
+var _stream := 0
+var _asking := false # The companion still has something to send.
+var _seq := 0
+var _bytes := PackedByteArray()
+var _renderer: GDScript
+var _jobs: Array[Job] = []
+var _timeout := Timer.new()
+var _panel := PanelContainer.new()
+var _name := Label.new()
+var _folder := Label.new()
+var _facts := Label.new()
+var _close := Button.new()
+var _content := Control.new()
+var _status := VBoxContainer.new()
+var _message := Label.new()
+var _type := Label.new()
+
+
+func setup(session: SessionState, binder: Binder) -> void:
+	_session = session
+	_binder = binder
+	layer = 4
+	hide()
+	set_process(false)
+	_build()
+	_session.link.received.connect(_received)
+	_session.link.file_chunk.connect(_append)
+	_session.link.state_changed.connect(revalidate)
+	_session.mirror.changed.connect(revalidate)
+	_session.focus_changed.connect(revalidate.unbind(1))
+	_binder.changed.connect(revalidate)
+	_session.comfort.changed.connect(_resize)
+	get_viewport().size_changed.connect(_resize)
+
+
+## Asks for a file named in the focused agent's terminal. Only a click may call this.
+func open(agent_key: String, path: String) -> void:
+	close()
+	_agent_key = agent_key
+	_stamp = _identity()
+	if _stamp.is_empty():
+		return
+	_stream = SessionState.Link.next_clip()
+	_seq = 0
+	_describe(path, path.get_file())
+	_say("Loading…")
+	_resize()
+	show()
+	_asking = true
+	_timeout.start(TIMEOUT)
+	_session.link.send({"v":1, "type":"file.open", "stream_id":_stream, "agent_key":agent_key, "path":path})
+
+
+func close() -> void:
+	if not visible:
+		return
+	_stop_asking()
+	_stream = 0
+	_renderer = null
+	_clear()
+	hide()
+
+
+## Closes when the terminal it was opened from is no longer the one in front of the player.
+func revalidate() -> void:
+	if visible and _identity() != _stamp:
+		close()
+
+
+func _identity() -> Array:
+	var link := _session.link
+	var row: Dictionary = _session.mirror.agents.get(_agent_key, {})
+	if row.is_empty() or _session.focused_agent_key != _agent_key or _session.mirror.needs_snapshot \
+		or link.state != SessionState.Link.State.READY or link.host_state not in ["", "connected"]:
+		return []
+	return [_binder.current_floor, row.get("machineId"), row.get("paneId"), row.get("terminalId"), row.get("agentKind")]
+
+
+func _pc() -> String:
+	var machine: Dictionary = _session.mirror.machines.get(_stamp[1], {})
+	return str(machine.get("name", _stamp[1]))
+
+
+func _stop_asking() -> void:
+	_timeout.stop()
+	_bytes = PackedByteArray()
+	if _asking and _session.link.state == SessionState.Link.State.READY:
+		_session.link.send({"v":1, "type":"file.close", "stream_id":_stream})
+	_asking = false
+
+
+func _received(frame: Dictionary) -> void:
+	if frame.get("type") == "link.state":
+		revalidate()
+	elif _asking and frame.get("stream_id") == _stream:
+		match frame.type:
+			"file.info": _show_info(frame)
+			"file.end": _finish(str(frame.get("error", "")))
+
+
+func _show_info(info: Dictionary) -> void:
+	var path: String = info.path
+	var file_name: String = info.name
+	var size: int = info.size
+	_describe(path, file_name, size)
+	for renderer in RENDERERS:
+		if renderer.call("takes", info):
+			_renderer = renderer
+			_timeout.start(TIMEOUT)
+			_session.link.send({"v":1, "type":"file.read", "stream_id":_stream})
+			return
+	_stop_asking()
+	_say(NO_PREVIEW, str(info.mime))
+
+
+func _append(packet: PackedByteArray) -> void:
+	if not _asking or not _renderer or packet.decode_u32(4) != _stream:
+		return
+	if packet.decode_u32(8) != _seq:
+		_fail("failed")
+		return
+	_seq += 1
+	_bytes.append_array(packet.slice(HEADER))
+	_timeout.start(TIMEOUT)
+
+
+func _finish(error: String) -> void:
+	_asking = false
+	if error or not _renderer:
+		_fail(error)
+		return
+	var job := Job.new()
+	job.stream = _stream
+	job.renderer = _renderer
+	job.bytes = _bytes
+	_stop_asking()
+	job.task = WorkerThreadPool.add_task(_decode.bind(job))
+	_jobs.append(job)
+	set_process(true)
+
+
+static func _decode(job: Job) -> void:
+	job.result = job.renderer.call("decode", job.bytes)
+
+
+func _process(_delta: float) -> void:
+	for job: Job in _jobs.duplicate():
+		if not WorkerThreadPool.is_task_completed(job.task):
+			continue
+		WorkerThreadPool.wait_for_task_completion(job.task)
+		_jobs.erase(job)
+		if job.stream == _stream:
+			_present(job)
+	set_process(not _jobs.is_empty())
+
+
+func _present(job: Job) -> void:
+	if job.result.has("error"):
+		_fail(str(job.result.error))
+		return
+	_clear()
+	var view: Control = job.renderer.new()
+	_content.add_child(view)
+	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	view.call("present", job.result.content)
+
+
+func _fail(error: String) -> void:
+	_stop_asking()
+	if error == "unsupported":
+		_say(NO_PREVIEW)
+		return
+	var reason: String = REASONS.get(error, REASONS.failed)
+	_say(reason % _pc() if "%s" in reason else reason)
+
+
+func _describe(path: String, file_name: String, size := -1) -> void:
+	_name.text = file_name
+	_folder.text = path.get_base_dir()
+	_facts.text = _pc() if size < 0 else "%s   ·   %s" % [String.humanize_size(size), _pc()]
+
+
+func _say(message: String, type := "") -> void:
+	_clear()
+	_message.text = message
+	_type.text = type
+	_content.hide()
+	_status.show()
+
+
+func _clear() -> void:
+	_status.hide()
+	_content.show()
+	for view in _content.get_children():
+		view.queue_free()
+
+
+# Mouse events go on to the panel and shade, which take every one. Nothing else gets past the viewer.
+func _input(event: InputEvent) -> void:
+	if not visible or not _session.has_input_focus or event is InputEventMouse:
+		return
+	get_viewport().set_input_as_handled()
+	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out"):
+		close()
+
+
+func _build() -> void:
+	add_child(_timeout)
+	_timeout.one_shot = true
+	_timeout.timeout.connect(_fail.bind("timeout"))
+	var shade := ColorRect.new()
+	add_child(shade)
+	shade.color = UiTheme.SCRIM
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.gui_input.connect(func(event: InputEvent) -> void:
+		var click := event as InputEventMouseButton
+		if click and click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
+			close())
+	shade.add_child(_panel)
+	UiTheme.apply(_panel, 16)
+	_panel.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.INK, UiTheme.RIM, 22))
+	var column := VBoxContainer.new()
+	_panel.add_child(column)
+	column.add_theme_constant_override("separation", 10)
+	for pair: Array in [[_name, _close], [_folder, _facts]]:
+		var row := HBoxContainer.new()
+		column.add_child(row)
+		row.add_theme_constant_override("separation", 24)
+		var label: Label = pair[0]
+		var side: Control = pair[1]
+		row.add_child(label)
+		row.add_child(side)
+		label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_close.text = "Close (Esc)"
+	_close.focus_mode = Control.FOCUS_NONE
+	_close.pressed.connect(close)
+	column.add_child(_content)
+	_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_content.clip_contents = true
+	_content.mouse_filter = Control.MOUSE_FILTER_PASS
+	column.add_child(_status)
+	_status.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_status.alignment = BoxContainer.ALIGNMENT_CENTER
+	for label: Label in [_message, _type]:
+		_status.add_child(label)
+		label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	for label: Label in [_name, _message]:
+		label.modulate = UiTheme.IVORY
+	for label: Label in [_folder, _facts, _type]:
+		label.modulate = UiTheme.MUTED
+
+
+func _resize() -> void:
+	var screen := get_viewport().get_visible_rect().size
+	var zoom := minf(_session.comfort.number("card_scale") / 100.0, maxf(1.0, minf(screen.x / 440.0, screen.y / 480.0)))
+	_panel.theme.default_font_size = roundi(16 * zoom)
+	for label: Label in [_name, _message]:
+		label.add_theme_font_size_override("font_size", roundi(22 * zoom))
+	_panel.size = (screen * COVER).round()
+	_panel.position = ((screen - _panel.size) / 2.0).round()
+
+
+func _exit_tree() -> void:
+	for job in _jobs:
+		WorkerThreadPool.wait_for_task_completion(job.task)
+	_jobs.clear()

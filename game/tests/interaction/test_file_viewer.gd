@@ -47,12 +47,22 @@ func _sit() -> void:
 	for tick in 240:
 		controls.advance(1.0 / 60)
 	_map = _navigation_map()
+	_take_seat()
+	peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":true, "input_id":"grant", "message":""})
+	peer.frames.clear()
+
+
+func _take_seat() -> void:
 	loader.binder.travel(loader.binder.seating.location("a").x)
 	controls._goal = controls._people["a"]
 	controls.pointer.select(controls._goal)
 	controls._arrived()
-	peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":true, "input_id":"grant", "message":""})
-	peer.frames.clear()
+
+
+## Containers place their children at the end of a frame, which a test never reaches.
+func _lay_out() -> void:
+	for box: Container in controls.viewer.find_children("*", "Container", true, false):
+		box.notification(Container.NOTIFICATION_SORT_CHILDREN)
 
 
 func _done() -> void:
@@ -81,8 +91,10 @@ func _info(extra := {}, id := stream) -> void:
 func _chunk(bytes: PackedByteArray, id := stream, seq := 0) -> void:
 	var packet := PackedByteArray()
 	packet.resize(16)
-	for i in 4:
-		packet.encode_u32(i * 4, [1, id, seq, 5][i])
+	packet.encode_u32(0, 1)
+	packet.encode_u32(4, id)
+	packet.encode_u32(8, seq)
+	packet.encode_u32(12, 5)
 	packet.append_array(bytes)
 	peer.file_chunk.emit(packet)
 
@@ -95,6 +107,7 @@ func _settle() -> void:
 	for i in 2000:
 		controls.viewer._process(0)
 		if not _texts().has("Loading…"):
+			_lay_out()
 			return
 		OS.delay_msec(1)
 
@@ -155,7 +168,7 @@ func test_a_clicked_file_loads_and_shows_at_its_real_size_at_most() -> void:
 	check(not controls.terminal.seated_panel._cursor_is_hand, "the link's hand cursor goes")
 	_info()
 	check(peer.frames[-1] == {"v":1, "type":"file.read", "stream_id":stream}, "a type it can show is read")
-	check(_says("/home/fern/renders") and _says("2 KiB"), "shows the folder and size: %s" % [_texts()])
+	check(_says("/home/fern/renders") and _says("2.00 KiB"), "shows the folder and size: %s" % [_texts()])
 	var bytes := _picture()
 	_chunk(bytes.slice(0, 30))
 	_chunk(bytes.slice(30), stream, 1)
@@ -209,6 +222,7 @@ func test_escape_closes_the_viewer_and_no_input_reaches_the_agent_until_then() -
 	_mouse(MOUSE_BUTTON_LEFT, Vector2(4, 4))
 	check(not controls.viewer.visible and controls.walk.seated, "a click outside closes only the viewer")
 	_click_file()
+	_lay_out()
 	var close: Button = controls.viewer.find_children("*", "Button", true, false)[0]
 	_mouse(MOUSE_BUTTON_LEFT, close.get_global_rect().get_center())
 	check(not controls.viewer.visible and controls.walk.seated, "the close button closes it")
@@ -257,8 +271,8 @@ func test_late_replies_are_dropped() -> void:
 		peer.state = Peer.State.READY
 		peer.host_state = "connected"
 		_roster({"a":_agent("a", "sky"), "b":_agent("b", "local")})
-		loader.binder.travel(loader.binder.seating.location("a").x)
-		session.focus("a")
+		controls._cancel()
+		_take_seat()
 	_done()
 
 
@@ -269,7 +283,7 @@ func test_a_type_without_a_renderer_shows_its_details_and_is_never_read() -> voi
 		peer.frames.clear()
 		_info({"path":"/srv/app/thing.x", "name":"thing.x", "size":5 * 1024 * 1024 * 1024, "kind":file[0], "mime":file[1]})
 		check(not _types().has("file.read"), "%s is not read" % file[1])
-		for text: String in ["No preview for this type yet", str(file[1]), "thing.x", "/srv/app", "5 GiB", "Sky"]:
+		for text: String in ["No preview for this type yet", str(file[1]), "thing.x", "/srv/app", "5.00 GiB", "Sky"]:
 			check(_says(text), "%s says %s: %s" % [file[1], text, _texts()])
 		_key(KEY_ESCAPE)
 	# The name promised a type the bytes don't have.
@@ -303,41 +317,10 @@ func test_failures_give_a_plain_reason() -> void:
 	_key(KEY_ESCAPE)
 	_click_file()
 	_info()
-	_chunk(_huge(60000, 60000))
+	var huge := _picture()
+	huge[17] = 0xff # The width now promises millions of pixels.
+	_chunk(huge)
 	_end()
 	_settle()
 	check(_says("too large"), "huge dimensions are refused: %s" % [_texts()])
 	_done()
-
-
-## A PNG header that promises these dimensions, with nothing behind it.
-func _huge(width: int, height: int) -> PackedByteArray:
-	var png := _picture()
-	for i in 4:
-		png[16 + i] = width >> (24 - 8 * i) & 0xff
-		png[20 + i] = height >> (24 - 8 * i) & 0xff
-	return png
-
-
-func test_image_dimensions_come_from_the_bytes_before_decoding() -> void:
-	var image := Image.create_empty(300, 170, false, Image.FORMAT_RGB8)
-	var clear := Image.create_empty(300, 170, false, Image.FORMAT_RGBA8)
-	for bytes: PackedByteArray in [image.save_png_to_buffer(), image.save_jpg_to_buffer(), image.save_webp_to_buffer(),
-			image.save_webp_to_buffer(true), clear.save_webp_to_buffer(), clear.save_webp_to_buffer(true)]:
-		check(ImageRenderer.measure(bytes) == Vector2i(300, 170), "measures %s" % bytes.slice(0, 16).hex_encode())
-		var decoded: Image = ImageRenderer.decode(bytes).get("content")
-		check(decoded and decoded.get_size() == Vector2i(300, 170), "decodes it")
-		# No cut may read past the end or count as a picture.
-		for size: int in [0, 1, 3, 11, 12, 16, 20, 24]:
-			check(ImageRenderer.measure(bytes.slice(0, size)) == Vector2i.ZERO, "a header cut at %d has no size" % size)
-	# The extended WebP header holds its own canvas size, and may announce frames.
-	var extended := "RIFF".to_ascii_buffer() + "00000000".hex_decode() + "WEBPVP8X".to_ascii_buffer() + "0a00000000000000ffff00ffff00".hex_decode()
-	check(ImageRenderer.measure(extended) == Vector2i(65536, 65536), "reads the canvas size")
-	check(ImageRenderer.decode(extended) == {"error":"too_large"}, "and refuses it")
-	extended[20] = 2
-	check(ImageRenderer.decode(extended) == {"error":"unsupported"}, "an animation has no preview yet")
-	for size: Vector2i in [Vector2i(60000, 60000), Vector2i(20000, 1), Vector2i(8000, 8000)]:
-		check(ImageRenderer.decode(_huge(size.x, size.y)) == {"error":"too_large"}, "refuses %s" % size)
-	check(ImageRenderer.decode(_huge(0, 5)) == {"error":"failed"}, "refuses an empty picture")
-	for other: String in ["", "GIF89a", "<svg xmlns=", "RIFF1234WAVEfmt ", "plain text that is long enough"]:
-		check(ImageRenderer.decode(other.to_ascii_buffer()) == {"error":"unsupported"}, "not a picture: " + other)

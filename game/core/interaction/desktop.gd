@@ -48,6 +48,7 @@ var _vacancies: Dictionary[int, Target] = {}
 var hire := preload("hire_card.gd").new()
 var dismiss := preload("dismiss_card.gd").new()
 var held := preload("held_card.gd").new()
+var viewer := preload("res://core/files/file_viewer.gd").new()
 var _cards: Dictionary[PrCard, Target] = {}
 var _aimed: PrCard
 var _focused_board: PrBoard
@@ -127,6 +128,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 		if _card.visible:
 			palette.close()
 			held.close()
+			viewer.close()
 		_sync_cursor())
 	add_child(lift)
 	var updates := LeadUpdates.new()
@@ -164,6 +166,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 		_cancel()
 		walk.stop())
 	terminal.dismiss_requested.connect(_open_dismiss_seated)
+	terminal.file_requested.connect(_open_file)
 	terminal.mic.tick.connect(feedback.play.bind("click"))
 	add_child(hire)
 	hire.setup(_session, binder)
@@ -172,6 +175,9 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	dismiss.setup(_session, binder)
 	dismiss.visibility_changed.connect(_sync_cursor)
 	dismiss.dismissed.connect(_on_dismissed)
+	add_child(viewer)
+	viewer.setup(_session, binder)
+	viewer.visibility_changed.connect(_sync_cursor)
 	add_child(held)
 	held.setup(_session, binder.pr_boards, walk.eye)
 	held.holding_changed.connect(_menu_visibility_changed)
@@ -932,7 +938,7 @@ func _jump_history(forward: bool) -> void:
 
 
 func _jump_to(key: String, tab_target: Target = null, same_floor_only := false, record_history := true) -> void:
-	if key.is_empty() or not lift.done or _ride.visible or _fade.visible or _card.visible or hire.visible or dismiss.visible or held.holding or picker.visible:
+	if key.is_empty() or not lift.done or _ride.visible or _fade.visible or _card.visible or hire.visible or dismiss.visible or viewer.visible or held.holding or picker.visible:
 		return
 	if not _link_ready():
 		return
@@ -1103,6 +1109,12 @@ func _open_dismiss_seated() -> void:
 		dismiss.open(_session.desk_agent_key)
 
 
+func _open_file(path: String) -> void:
+	# Held keys and the link's hand cursor stay behind with the terminal.
+	terminal.clear_input()
+	viewer.open(_session.focused_agent_key, path)
+
+
 func _on_dismissed(agent_key: String) -> void:
 	if walk.seated and (_session.desk_agent_key == agent_key or _session.focused_agent_key == agent_key):
 		_cancel()
@@ -1114,7 +1126,7 @@ func _world_view() -> bool:
 
 
 func _live_view() -> bool:
-	return _world_view() and not hire.visible and not dismiss.visible and not held.holding \
+	return _world_view() and not hire.visible and not dismiss.visible and not viewer.visible and not held.holding \
 		and not picker.visible and not palette.visible
 
 
@@ -1222,7 +1234,7 @@ func _input(event: InputEvent) -> void:
 	if not _session.has_input_focus:
 		get_viewport().set_input_as_handled()
 		return
-	if _card.visible or hire.visible or dismiss.visible or held.holding:
+	if _card.visible or hire.visible or dismiss.visible or viewer.visible or held.holding:
 		_drag = false
 		return
 	if _handle(event):
