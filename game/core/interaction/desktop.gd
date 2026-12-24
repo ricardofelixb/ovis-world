@@ -1236,10 +1236,10 @@ func _open_dismiss_seated() -> void:
 		dismiss.open(_session.desk_agent_key)
 
 
-func _open_file(path: String) -> void:
+func _open_file(path: String, line: int) -> void:
 	# Held keys and the link's hand cursor stay behind with the terminal.
 	terminal.clear_input()
-	viewer.open(_session.focused_agent_key, path)
+	viewer.open(_session.focused_agent_key, path, line)
 
 
 func _on_dismissed(agent_key: String) -> void:

@@ -8,6 +8,7 @@ extends CanvasLayer
 ##   present(content) -> void: shows what decode returned, in the space it is given.
 
 const SessionState = preload("res://core/session.gd")
+const View = preload("res://core/terminal/terminal_view.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
 const RENDERERS: Array[GDScript] = [preload("image_renderer.gd")]
@@ -37,6 +38,8 @@ var _session: SessionState
 var _binder: Binder
 var _agent_key := ""
 var _stamp: Array = []
+var _line := 0 # The line named after the path, for a renderer that can show it.
+var _choices: Array[Button] = [] # The files that share the name asked for.
 var _stream := 0
 var _asking := false # The companion still has something to send.
 var _seq := 0
@@ -73,9 +76,10 @@ func setup(session: SessionState, binder: Binder) -> void:
 
 
 ## Asks for a file named in the focused agent's terminal. Only a click may call this.
-func open(agent_key: String, path: String) -> void:
+func open(agent_key: String, path: String, line := 0) -> void:
 	close()
 	_agent_key = agent_key
+	_line = line
 	_stamp = _identity()
 	if _stamp.is_empty():
 		return
@@ -134,7 +138,12 @@ func _received(frame: Dictionary) -> void:
 	elif _asking and frame.get("stream_id") == _stream:
 		match frame.type:
 			"file.info": _show_info(frame)
-			"file.end": _finish(str(frame.get("error", "")))
+			"file.end":
+				if frame.get("error") == "ambiguous" and frame.get("candidates") is Array:
+					var candidates: Array = frame.candidates
+					_offer(candidates)
+				else:
+					_finish(str(frame.get("error", "")))
 
 
 func _show_info(info: Dictionary) -> void:
@@ -213,6 +222,39 @@ func _fail(error: String) -> void:
 	_say(reason % _pc() if "%s" in reason else reason)
 
 
+## Lists the files that share a name. Each is shown whole, so that similar paths can be told apart.
+func _offer(paths: Array) -> void:
+	_asking = false
+	_stop_asking()
+	_clear()
+	var scroll := ScrollContainer.new()
+	_content.add_child(scroll)
+	scroll.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	scroll.follow_focus = true
+	var list := VBoxContainer.new()
+	scroll.add_child(list)
+	list.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var heading := Label.new()
+	list.add_child(heading)
+	heading.text = "Several files have this name"
+	heading.modulate = UiTheme.IVORY
+	for path: Variant in paths:
+		if not (path is String and View.safe_path(str(path))):
+			continue
+		var choice := Button.new()
+		list.add_child(choice)
+		choice.text = path
+		choice.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		choice.autowrap_mode = TextServer.AUTOWRAP_ARBITRARY
+		choice.pressed.connect(open.bind(_agent_key, path, _line))
+		_choices.append(choice)
+	if _choices.is_empty():
+		_fail("failed")
+		return
+	_choices[0].grab_focus()
+
+
 func _describe(path: String, file_name: String, size := -1) -> void:
 	_name.text = file_name
 	_folder.text = path.get_base_dir()
@@ -230,6 +272,7 @@ func _say(message: String, type := "") -> void:
 func _clear() -> void:
 	_status.hide()
 	_content.show()
+	_choices.clear()
 	for view in _content.get_children():
 		view.queue_free()
 
@@ -241,6 +284,13 @@ func _input(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out"):
 		close()
+	elif not _choices.is_empty():
+		var at := _choices.find(get_viewport().gui_get_focus_owner())
+		var step := int(event.is_action_pressed("ui_down", true)) - int(event.is_action_pressed("ui_up", true))
+		if step:
+			_choices[wrapi(at + step, 0, _choices.size())].grab_focus()
+		elif at >= 0 and event.is_action_pressed("ui_accept"):
+			_choices[at].pressed.emit()
 
 
 func _build() -> void:

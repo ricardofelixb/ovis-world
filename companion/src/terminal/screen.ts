@@ -1,7 +1,7 @@
 import { deflateSync } from "node:zlib";
 import { CELL_H, CELL_W, newEngine, type EngineCell, type EngineCursor, type EngineRowText,
   type GhosttyImage, type GhosttyPixels, type GhosttyRun, type WrittenColor } from "../ovis/ghostty";
-import { isFilePath } from "../ovis/files";
+import { isAbsolutePath, isFilePath } from "../ovis/files";
 import { fileUriPath, insertTextProblem } from "../ovis/protocol";
 import type { TerminalKey, TerminalWheel } from "./input";
 import { applyTheme, localTheme } from "./theme";
@@ -46,7 +46,7 @@ function rowPaintedVisibleCell(before: EngineCell[] | null, after: EngineCell[] 
 const MAX_URL_LENGTH = 2048;
 const URL_RE = /https?:\/\/[^\s<>\u0000-\u001f\u007f-\u009f]+/gi;
 const UNSAFE_URL_CHARS_RE = /[\s\u0000-\u001f\u007f-\u009f]/;
-// A file URI, or a path from a Windows drive, the root or home. A `:12` after it is not part of it.
+// A file URI, or a path from a Windows drive, the root or home.
 const FILE_START = String.raw`(?:file:\/\/\/(?:[a-z]:\/)?|(?<![\p{L}\p{N}_])[a-z]:(?:\\|\/(?!\/))|~?\/)`;
 const FILE_RE = new RegExp(String.raw`${FILE_START}[^\s<>"'\x60|:,;\u0000-\u001f\u007f-\u009f\u2500-\u257f]*`, "giu");
 // Quotes hold a whole path, spaces included. A second path inside makes it a command or a list.
@@ -55,6 +55,36 @@ const QUOTED_FILE_RE = new RegExp(String.raw`(?<![\p{L}\p{N}_}])(["'\x60])(${FIL
 const MID_PATH_RE = /[\p{L}\p{N}_.~/\\%+$*?&#@…)\]}>-]/u;
 // Without an extension, a slash command or a route looks the same. A number is a version, not a type.
 const FILE_NAME_RE = /[^/\\]\.(?=\d*[a-z])[a-z0-9]{1,16}$/i;
+// The host refuses any `..` segment.
+const DOTDOT_RE = /(?:^|[\\/])\.{2,}(?:[\\/]|$)/;
+// `:12`, `:12:4` or `#L12` after a path. The link covers it and carries the line.
+const LINE_SUFFIX_RE = /(?::(\d{1,9})(?::\d+|-\d+)?|#L(\d{1,9})(?:C\d+)?(?:-L?\d+)?)$/;
+// A bare name is a file only with one of these types: code, text, config and images.
+const BARE_EXTENSIONS = new Set(("bash c cc cfg cjs conf cpp cs css csv gd gdshader gif go godot h hpp htm html ini java jpeg jpg js " +
+  "json jsonl jsx kt lock log lua md mdx mjs nix php png py rb rs scss sh sql svelte svg swift toml tres ts tscn tsx txt " +
+  "vue webp xml yaml yml zig zsh").split(" "));
+// Products and code that look like a bare file name.
+const NOT_FILES = new Set(("alpine.js babylon.js backbone.js chart.js d3.js ember.js express.js moment.js nest.js next.js node.js " +
+  "nuxt.js p5.js phaser.js pixi.js react.js reveal.js solid.js three.js vue.js console.log logger.log math.log this.log " +
+  "window.log bun.sh crates.rs docs.rs").split(" "));
+// A web address without its scheme. Two letters name a country, save those that end folder names.
+const DOMAIN_RE = /^(?:(?:[a-z0-9-]+\.)+(?:ai|app|co|com|dev|edu|gov|io|net|org|sh|(?!(?:gd|js|md|py|rs|ts)\/)[a-z]{2})|\d+(?:\.\d+){3})\//i;
+// Parentheses belong to a word only around a whole folder, as in `app/(auth)/page.tsx`.
+const WORD_RE = /(?:(?<![^\s/"'\x60])\([^\s()/]+\)(?=\/)|[^\s<>"'\x60|,;=()\u0000-\u001f\u007f-\u009f\u2500-\u257f])+/g;
+const QUOTED_RE = /(?<![\p{L}\p{N}_}])(["'\x60])((?:(?!\1).)+)\1(?![\p{L}\p{N}_])/gu;
+const OPEN_QUOTE_RE = /(?<![\p{L}\p{N}_}])(["'\x60])(?=\S)(?:(?!\1).)*$/u;
+// A name goes on across these: `Bob's`, `(..)photo` and `My\\ Docs` before a word, `a.v2(old)/x` after one.
+const GLUED_BEFORE_RE = /(?:\)|[\p{L}\p{N}]'|\\ )$/u;
+const GLUED_AFTER_RE = /^\([^()\s]*\)(?:[/\\]|\.[a-z0-9])/i;
+// Two names deep: a top folder such as `/home/` is shared by unrelated paths.
+const DEEP_FOLDER_RE = /[^/\\:][/\\][^/\\]+[/\\]$/;
+// Where a path starts from: the home folder, or its first two folders.
+const PATH_START_RE = /^(?:~[/\\]|(?:[a-z]:)?[/\\](?:[^/\\]+[/\\]){2}|(?:[^/\\:~]+[/\\]){2})/i;
+// An agent's own wrap leaves a few columns free at most.
+const WRAP_SLACK = 8;
+// The indent and gutter before a row's text, and the border after it.
+const GUTTER_RE = /^[\s\u2500-\u259f\u23bf]*/;
+const MARGIN_RE = /[\s\u2500-\u259f]*$/;
 
 export type CompactRun =
   | [x: number, text: string]
@@ -62,7 +92,7 @@ export type CompactRun =
   | [x: number, text: string, fg: number | null, bg: number | null]
   | [x: number, text: string, fg: number | null, bg: number | null, flags: number]
   | [x: number, text: string, fg: number | null, bg: number | null, flags: number, width: 1 | 2];
-type LinkTarget = [url: string] | [path: string, type: "file"];
+type LinkTarget = [url: string] | [path: string, type: "file", line?: number];
 /** Half-open column range [startCol, endCol) for a validated http/https URL or a file path on one visible row. */
 export type LinkSpan = [startCol: number, endCol: number, ...target: LinkTarget];
 type Row = { index: number; runs: CompactRun[]; links?: LinkSpan[] };
@@ -106,7 +136,7 @@ function sanitizeUrl(raw: string): string | null {
 
 function fileTarget(raw: string): LinkTarget | null {
   const path = /^file:/i.test(raw) ? fileUriPath(raw) : raw;
-  return isFilePath(path) ? [path, "file"] : null;
+  return isAbsolutePath(path) && !DOTDOT_RE.test(path) ? [path, "file"] : null;
 }
 
 function linkTarget(uri: string): LinkTarget | null {
@@ -114,8 +144,117 @@ function linkTarget(uri: string): LinkTarget | null {
   return url ? [url] : fileTarget(uri);
 }
 
+function splitLine(text: string): [path: string, line: number] {
+  const suffix = LINE_SUFFIX_RE.exec(text);
+  return suffix ? [text.slice(0, suffix.index), Number(suffix[1] ?? suffix[2])] : [text, 0];
+}
+
+function atLine(target: LinkTarget | null, line: number): LinkTarget | null {
+  return target && line ? [target[0], "file", line] : target;
+}
+
 function namedFile(text: string): LinkTarget | null {
-  return FILE_NAME_RE.test(text) && !/[*?{}]/.test(text) ? fileTarget(text) : null;
+  const [path, line] = splitLine(text);
+  return FILE_NAME_RE.test(path) && !/[*?{}]/.test(path) ? atLine(fileTarget(path), line) : null;
+}
+
+/** A path relative to the pane's folder, or a bare name of a known type. `next` is the character after the word. */
+function shortFile(text: string, next: string | undefined): LinkTarget | null {
+  const [path, line] = splitLine(text);
+  if (/^[-+#@~/!&^]|[:*?{}$\\…%]/.test(path) || DOTDOT_RE.test(path) || !FILE_NAME_RE.test(path) || !isFilePath(path)) return null;
+  const known = path.includes("/") ? !DOMAIN_RE.test(path)
+    : BARE_EXTENSIONS.has(path.slice(path.lastIndexOf(".") + 1).toLowerCase()) && !NOT_FILES.has(path.toLowerCase()) &&
+      !(next === "(" && path === text);
+  return known ? atLine([path, "file"], line) : null;
+}
+
+/**
+ * Whether quoted text with spaces is one short name, not a command that names files: it has no flag or
+ * whole path, and starts with a capital or with a folder.
+ */
+function isSpacedName(body: string): boolean {
+  if (/(?:^|\s)(?:-|~?\/|[a-z]:[\\/]|file:)/i.test(body) || !FILE_NAME_RE.test(splitLine(body)[0])) return false;
+  const first = body.split(/\s/)[0]!;
+  return /^\p{Lu}/u.test(first) || /[/\\]/.test(first) && !FILE_NAME_RE.test(splitLine(first)[0]);
+}
+
+/** Drops a bracket that wraps the word, as in `[a.ts]`, but not one that names a route, as in `[id]/a.ts`. */
+function unwrap(word: string): [skipped: number, text: string] {
+  let skipped = 0, text = trimLinkMatch(word);
+  while (/^[[{]/.test(text)) {
+    const close = text[0] === "[" ? "]" : "}";
+    const open = text.split(text[0]!).length - text.split(close).length;
+    if (text.endsWith(close) && text.indexOf(close) === text.length - 1) text = trimLinkMatch(text.slice(1, -1));
+    else if (open > 0) text = text.slice(1);
+    else break;
+    skipped++;
+  }
+  return [skipped, text];
+}
+
+/** The text of a row without its border, and the column where it ends. */
+function rowEnd(row: EngineRowText | null, cols: number): { end: number; text: string } {
+  let text = "";
+  const ends: number[] = [];
+  for (let col = 0; row && col < cols; col++) {
+    const cell = cellText(row, col);
+    text += cell;
+    for (let k = 0; k < cell.length; k++) ends.push(col + row.widths[col]!);
+  }
+  text = text.replace(MARGIN_RE, "");
+  return { end: ends[text.length - 1] ?? 0, text };
+}
+
+function cellText(row: EngineRowText, col: number): string {
+  if (row.widths[col] === 0) return "";
+  const code = row.codes[col]!;
+  return row.graphemes.get(col) ?? (code ? String.fromCodePoint(code) : " ");
+}
+
+function namesFile(word: string): boolean {
+  return FILE_NAME_RE.test(splitLine(trimLinkMatch(word))[0]);
+}
+
+/** Whether the path on a row plainly ends with it. Its spelling can't tell: `conf.d` is a folder. */
+function endsPath(word: string, next: string): boolean {
+  if (splitLine(word)[1] || /[,;:!?>"'\x60]$/.test(word)) return true;
+  // A full stop or a bracket is part of a name such as `app.` + `config.ts` or `[id]`.
+  if (/\w\.$/.test(word) && /^(?:[~/\\]|[a-z]:)/i.test(next)) return true;
+  const close = word.at(-1)!, open = "([{"[")]}".indexOf(close)];
+  // A bracket that closes one around the whole word, or one opened before it.
+  if (open && (word.split(close).length > word.split(open).length ||
+      word[0] === open && !word.slice(1, -1).includes(close))) return true;
+  // The next row starts over from the same place, which the rest of a path never does.
+  const path = word.replace(/^[("'\x60[{<]+/, "");
+  const folder = /^.*[/\\]/.exec(path)?.[0];
+  if (folder && DEEP_FOLDER_RE.test(folder) && next.startsWith(folder)) return true;
+  // Across folders, both must name a file: a backup's folder wraps before a copy of its own start.
+  const start = PATH_START_RE.exec(path)?.[0];
+  return !!start && next.startsWith(start) && namesFile(path) && namesFile(/^\S*/.exec(next)![0]);
+}
+
+/**
+ * Whether an agent's own line break cut a path between these rows: the upper one runs to the right
+ * edge without ending its path or inside a quote, and the lower one goes on, indented, like a path.
+ * Rows alone can't prove the join. Returns the open quote, "" without one, or null when nothing is cut.
+ */
+function cutsPath(above: EngineRowText | null, below: EngineRowText | null, cols: number): string | null {
+  const { end, text } = rowEnd(above, cols);
+  if (end < cols - WRAP_SLACK) return null;
+  let next = "";
+  for (let col = 0; below && col < cols; col++) next += cellText(below, col);
+  const indent = GUTTER_RE.exec(next)![0].length;
+  if (!indent) return null;
+  next = next.slice(indent);
+  const quote = OPEN_QUOTE_RE.exec(text)?.[1];
+  const close = quote ? next.indexOf(quote) : -1;
+  if (close >= 0 && /[/\\]|\.[\p{L}\p{N}]/u.test(next.slice(0, close))) return quote!;
+  if (!/^\S*(?:[/\\]|\.[\p{L}\p{N}])/u.test(next)) return null;
+  const word = /\S*$/.exec(text)![0];
+  // One unbroken piece that fills an indented row goes on from the row before.
+  const lead = GUTTER_RE.exec(text)![0].length;
+  const filled = lead > 0 && lead + word.length === text.length;
+  return word && (filled || /[/\\]/.test(word)) && !endsPath(word, next) ? "" : null;
 }
 
 function trimLinkMatch(raw: string): string {
@@ -149,7 +288,7 @@ function linksEqual(a: LinkSpan[] | undefined, b: LinkSpan[]): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) {
     const la = a[i]!, lb = b[i]!;
-    if (la[0] !== lb[0] || la[1] !== lb[1] || la[2] !== lb[2]) return false;
+    if (la.length !== lb.length || la.some((value, j) => value !== lb[j])) return false;
   }
   return true;
 }
@@ -222,10 +361,7 @@ function extractLogicalLineLinks(
     // Build logical line text and cell mapping across soft-wrapped rows.
     for (let col = 0; col < cols; col++) {
       const w = rt.widths[col]!;
-      if (w === 0) continue;
-      const grapheme = rt.graphemes.get(col);
-      const code = rt.codes[col]!;
-      const text = grapheme ?? (code ? String.fromCodePoint(code) : " ");
+      const text = cellText(rt, col);
       for (let k = 0; k < text.length; k++) {
         charRow.push(y);
         charCol.push(col);
@@ -274,18 +410,56 @@ function extractLogicalLineLinks(
 
   // 3. Plain-text files. Blank the URLs first, so that their paths never count.
   let rest = lineText.replace(URL_RE, url => " ".repeat(url.length));
+  const blank = (start: number, length: number) =>
+    rest = rest.slice(0, start) + " ".repeat(length) + rest.slice(start + length);
+  // Neither piece of a path that an agent wrapped itself names a file.
+  const first = rowIndices[0]!, last = rowIndices.at(-1)!;
+  const cutAbove = cutsPath(getRow(first - 1), getRow(first), cols);
+  if (cutAbove !== null) {
+    const top = lineText.slice(0, charRow.lastIndexOf(first) + 1);
+    const indent = GUTTER_RE.exec(top)![0].length;
+    blank(indent, cutAbove ? top.indexOf(cutAbove, indent) + 1 - indent : /^\S*/.exec(top.slice(indent))![0].length);
+  }
+  const cutBelow = cutsPath(getRow(last), getRow(last + 1), cols);
+  if (cutBelow !== null) {
+    const text = lineText.replace(MARGIN_RE, "");
+    const start = cutBelow ? text.lastIndexOf(cutBelow) : text.length - /\S*$/.exec(text)![0].length;
+    blank(start, text.length - start);
+  }
   rest = rest.replace(QUOTED_FILE_RE, (quoted: string, _quote, body: string, at: number) => {
-    const text = body.replace(/(?::\d+){1,2}$/, "");
-    const target = namedFile(text);
-    if (target) addLink(at + 1, text, target);
+    const target = namedFile(body);
+    if (target) addLink(at + 1, body, target);
     // With a space in it, a part would name another file.
     return target || /\s/.test(body) ? " ".repeat(quoted.length) : quoted;
   });
+  // Quoted text with spaces may be one name: link it whole, or none of its short paths.
+  const spaced: [start: number, length: number][] = [];
+  rest = rest.replace(QUOTED_RE, (quoted: string, _quote, body: string, at: number) => {
+    if (!/\s/.test(body)) return quoted;
+    const target = isSpacedName(body) ? shortFile(body, undefined) : null;
+    if (!target) {
+      spaced.push([at + 1, body.length]);
+      return quoted;
+    }
+    addLink(at + 1, body, target);
+    return " ".repeat(quoted.length);
+  });
   for (const match of rest.matchAll(FILE_RE)) {
     if (match.index > 0 && MID_PATH_RE.test(rest[match.index - 1]!)) continue;
-    const text = trimLinkMatch(match[0]);
+    const after = rest.slice(match.index + match[0].length);
+    const text = trimLinkMatch(match[0] + /^(?::\d+(?::\d+|-\d+)?)?/.exec(after)![0]);
     const target = namedFile(text);
-    if (target) addLink(match.index, text, target);
+    if (target && !GLUED_AFTER_RE.test(rest.slice(match.index + text.length))) addLink(match.index, text, target);
+  }
+  for (const [start, length] of spaced) blank(start, length);
+  // Absolute paths fail here by their first character, so none is linked twice.
+  for (const match of rest.matchAll(WORD_RE)) {
+    const [skipped, text] = unwrap(match[0]);
+    const at = match.index + skipped;
+    const target = shortFile(text, rest[at + text.length]);
+    if (target && !GLUED_BEFORE_RE.test(rest.slice(0, at)) && !GLUED_AFTER_RE.test(rest.slice(at + text.length))) {
+      addLink(at, text, target);
+    }
   }
 
   for (const y of rowIndices) {
@@ -970,9 +1144,11 @@ export class TerminalScreen {
       if (viewportTop !== this.lastViewportTop) {
         for (let y = 0; y < rows; y++) need.add(y);
       } else {
+        // A neighbour's link depends on whether this row cuts its path in two.
         for (const y of visited.keys()) {
           need.add(y);
-          if (y > 0 && this.previousContinues[y]) need.add(y - 1);
+          if (y > 0) need.add(y - 1);
+          if (y + 1 < rows) need.add(y + 1);
         }
       }
       if (need.size > 0) {

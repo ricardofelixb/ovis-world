@@ -1377,7 +1377,7 @@ func test_a_file_link_asks_for_its_file_and_never_reaches_the_system() -> void:
 	var asked: Array[String] = []
 	for surface: Fullscreen in [panel, desk.screen]:
 		surface.open_url = func(url: String) -> void: opened.append(url)
-	desk.file_requested.connect(func(path: String) -> void: asked.append(path))
+	desk.file_requested.connect(func(path: String, _line: int) -> void: asked.append(path))
 	for full: bool in [false, true]:
 		if full:
 			_open_fullscreen()

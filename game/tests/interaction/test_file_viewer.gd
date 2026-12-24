@@ -76,9 +76,9 @@ func _done() -> void:
 	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1, "machines":{}, "agents":{}})
 
 
-func _click_file(path := PATH) -> void:
+func _click_file(path := PATH, line := 0) -> void:
 	peer.frames.clear()
-	controls.terminal.file_requested.emit(path)
+	controls.terminal.file_requested.emit(path, line)
 	if peer.frames:
 		stream = peer.frames[-1].stream_id
 
@@ -306,6 +306,71 @@ func test_a_type_without_a_renderer_shows_its_details_and_is_never_read() -> voi
 	_end()
 	_settle()
 	check(_says("No preview for this type yet"), "bytes decide the type: %s" % [_texts()])
+	_done()
+
+
+func _offer(paths: Array) -> void:
+	peer.receive({"v":1, "type":"file.end", "stream_id":stream, "error":"ambiguous", "candidates":paths})
+	_lay_out()
+
+
+func _choices() -> Array:
+	return controls.viewer._choices
+
+
+func _choice_texts() -> Array:
+	return _choices().map(func(button: Button) -> String: return button.text)
+
+
+## The paths asked for since the frames were last cleared.
+func _opened() -> Array:
+	return peer.frames.map(func(frame: Dictionary) -> String: return str(frame.get("path", frame.type)))
+
+
+func _kept_line() -> int:
+	return controls.viewer._line
+
+
+func test_a_name_several_files_have_lists_them_to_pick_from() -> void:
+	_sit()
+	var paths := ["/srv/app/src/main.ts", "/srv/web/src/main.ts", "/srv/cli/main.ts"]
+	_click_file("main.ts", 12)
+	check(peer.frames == [{"v":1, "type":"file.open", "stream_id":stream, "agent_key":"a", "path":"main.ts"}], "the line stays in the game")
+	check(_kept_line() == 12, "and the viewer keeps it")
+	peer.frames.clear()
+	_offer(paths)
+	check(_says("Several files have this name") and _choice_texts() == paths,
+		"lists every whole path: %s" % [_texts()])
+	check(peer.frames.is_empty() and controls.viewer._timeout.is_stopped(), "nothing more is coming")
+	for code: Key in [KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_DOWN, KEY_UP, KEY_DOWN, KEY_A]:
+		_key(code)
+		_key(code, false)
+	var second: Button = _choices()[1]
+	check(peer.frames.is_empty() and root.gui_get_focus_owner() == second, "arrows move the choice and nothing reaches the agent")
+	_key(KEY_ENTER)
+	_key(KEY_ENTER, false)
+	check(_opened() == [paths[1]], "Enter opens the chosen one: %s" % [peer.frames])
+	check(_kept_line() == 12 and _says("Loading…"), "with its line")
+	stream = peer.frames[0].stream_id
+	_offer(paths)
+	peer.frames.clear()
+	_lay_out()
+	var last: Button = _choices()[2]
+	_mouse(MOUSE_BUTTON_LEFT, last.get_global_rect().get_center())
+	check(_opened() == [paths[2]] and _kept_line() == 12, "a click opens one too: %s" % [peer.frames])
+	stream = peer.frames[0].stream_id
+	_offer(paths)
+	peer.frames.clear()
+	_key(KEY_ESCAPE)
+	_key(KEY_ESCAPE, false)
+	check(not controls.viewer.visible and peer.frames.is_empty() and controls.walk.seated, "Escape still closes")
+	_click_file("main.ts")
+	_key(KEY_ESCAPE)
+	_offer(paths)
+	check(not controls.viewer.visible, "a late list opens nothing")
+	_click_file("main.ts")
+	_offer([])
+	check(_says("Could not open") and _choices().is_empty(), "an empty list is a failure")
 	_done()
 
 

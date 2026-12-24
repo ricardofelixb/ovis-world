@@ -653,7 +653,6 @@ test("absolute, home and file URI paths of any type are links, up to their punct
     ["/a/b.png", 0, 8, "/a/b.png"],
     ["saved (/tmp/out/shot.webp).", 7, 25, "/tmp/out/shot.webp"],
     ["see '~/work/notes.md', then", 5, 20, "~/work/notes.md"],
-    ["out=/srv/app/main.ts:12:5", 4, 20, "/srv/app/main.ts"],
     ["file:///home/fern/a%20b.png", 0, 27, "/home/fern/a b.png"],
     ["file:///C:/Users/fern/a.png", 0, 27, "C:/Users/fern/a.png"],
     ["/tmp/사진.png ok", 0, 13, "/tmp/사진.png"],
@@ -661,6 +660,7 @@ test("absolute, home and file URI paths of any type are links, up to their punct
   ] as const) {
     expect((await linksOf(text))[0], text).toEqual([[start, end, path, "file"]]);
   }
+  expect((await linksOf("out=/srv/app/main.ts:12:5"))[0]).toEqual([[4, 25, "/srv/app/main.ts", "file", 12]]);
   expect((await linksOf("/a/b.png,/c/d.log:/e/f.jar"))[0]).toEqual([
     [0, 8, "/a/b.png", "file"], [9, 17, "/c/d.log", "file"], [18, 26, "/e/f.jar", "file"],
   ]);
@@ -671,12 +671,12 @@ test("a quoted path is taken whole, spaces included, or not at all", async () =>
     ["`/tmp/Screenshot 2026-12-24.png`", 1, 31, "/tmp/Screenshot 2026-12-24.png"],
     ["`/tmp/build.v1 final.png`", 1, 24, "/tmp/build.v1 final.png"],
     ["saved '~/My Shots/a.v1, b.png'.", 7, 29, "~/My Shots/a.v1, b.png"],
-    ['open "/srv/my app/main.ts:12:5" now', 6, 25, "/srv/my app/main.ts"],
     ['"C:\\Program Files\\a.v1 b.png"', 1, 28, "C:\\Program Files\\a.v1 b.png"],
     ["'/tmp/a.png', it's done", 1, 11, "/tmp/a.png"],
   ] as const) {
     expect((await linksOf(text))[0], text).toEqual([[start, end, path, "file"]]);
   }
+  expect((await linksOf('open "/srv/my app/main.ts:12:5" now'))[0]).toEqual([[6, 30, "/srv/my app/main.ts", "file", 12]]);
   // Linking the part before the space would open another file.
   expect(await linksOf("`/tmp/build.v1 final`\r\n'/tmp/*.v1 b.png'")).toEqual([]);
   // A quoted command or list names several files.
@@ -689,11 +689,11 @@ test("Windows paths keep their drive with either separator", async () => {
   for (const [text, start, end, path] of [
     ["D:\\Work\\shots\\mockup.png", 0, 24, "D:\\Work\\shots\\mockup.png"],
     ["D:/Work/shots/mockup.png", 0, 24, "D:/Work/shots/mockup.png"],
-    ["saved (c:\\a\\b.ts:12).", 7, 16, "c:\\a\\b.ts"],
     ["error:/a/b.png", 6, 14, "/a/b.png"],
   ] as const) {
     expect((await linksOf(text))[0], text).toEqual([[start, end, path, "file"]]);
   }
+  expect((await linksOf("saved (c:\\a\\b.ts:12)."))[0]).toEqual([[7, 19, "c:\\a\\b.ts", "file", 12]]);
   expect(await linksOf("D:\\\r\nD:mockup.png\r\nD:\\Work\\.config\r\ns://bucket/a.png")).toEqual([]);
 });
 
@@ -728,9 +728,8 @@ test("a line cut by the top or bottom of the screen keeps its links", async () =
   expect(rewritten.rows.map(row => [row.index, row.links])).toEqual([[2, [[0, 13, "/srv/build.v1/y/dawn.png", "file"]]]]);
 });
 
-test("slash commands, dates, fractions, relative paths and web addresses are not file links", async () => {
-  const texts = ["/", "~/", "/model", "/usr/bin/env", "12/24/2026", "1/2.5", "9/10", "and/or.txt", "src/ui/menu.gd", "./a/b.png",
-    "../a/b.png", "…/a/b.png", "@/ui/menu.ts", "[id]/page.tsx", "$(pwd)/a.png", "/tmp/*.png", "/usr/lib/python3.12", "/home/fern/.config",
+test("slash commands, dates, fractions, parent paths and web addresses are not file links", async () => {
+  const texts = ["/", "~/", "/model", "/usr/bin/env", "12/24/2026", "1/2.5", "9/10", "../a/b.png", "…/a/b.png", "@/ui/menu.ts", "$(pwd)/a.png", "/tmp/*.png", "/usr/lib/python3.12", "/home/fern/.config",
     "//cdn.example/a.png", "ftp://a.example/b.png", "localhost:3000/a.png", "file://nas/a.png", "file:///", "/a/b.png?x=1"];
   expect(await linksOf(texts.join("\r\n"), 100, texts.length)).toEqual([]);
   for (const url of ["https://a.example/b/c.png", "http://a.example:80/x,/b/c.png", `https://a.example/${"x".repeat(2040)}/c.png`]) {
@@ -739,6 +738,191 @@ test("slash commands, dates, fractions, relative paths and web addresses are not
   expect((await linksOf("https://a.example/b/c.png /d/e.png"))[0]).toEqual([
     [0, 25, "https://a.example/b/c.png"], [26, 34, "/d/e.png", "file"],
   ]);
+});
+
+// Each text, then its links: the underlined words, and the path and line when they differ.
+const SHORT_PATHS: [text: string, ...links: [shown: string, path?: string, line?: number][]][] = [
+  ["docs/photo.png", ["docs/photo.png"]],
+  ["./a.ts", ["./a.ts"]],
+  ["game/core/x.gd", ["game/core/x.gd"]],
+  ["see (src/ui/menu.gd).", ["src/ui/menu.gd"]],
+  ["[id]/page.tsx and [docs/a.md]", ["[id]/page.tsx"], ["docs/a.md"]],
+  ["[the menu](src/menu.ts)", ["src/menu.ts"]],
+  ["and/or.txt .github/ci.yml", ["and/or.txt"], [".github/ci.yml"]],
+  ["main.ts, photo.PNG and README.md.", ["main.ts"], ["photo.PNG"], ["README.md"]],
+  ["• Read(screen.ts)", ["screen.ts"]],
+  ["a.gd b.sh c.rs d.jpg e.py f.json g.yml h.yaml", ["a.gd"], ["b.sh"], ["c.rs"], ["d.jpg"], ["e.py"], ["f.json"], ["g.yml"], ["h.yaml"]],
+  ["--config=vite.config.ts", ["vite.config.ts"]],
+  ["a.ts:12", ["a.ts:12", "a.ts", 12]],
+  ["at a.ts:12:4: oops", ["a.ts:12:4", "a.ts", 12]],
+  ["src/a.ts#L12 b.rs#L3-L9 c.md:4-8", ["src/a.ts#L12", "src/a.ts", 12], ["b.rs#L3-L9", "b.rs", 3], ["c.md:4-8", "c.md", 4]],
+  ["a.ts:0", ["a.ts:0", "a.ts"]],
+  ["/srv/a.ts#L7", ["/srv/a.ts#L7", "/srv/a.ts", 7]],
+  ["Node.js Next.js Vue.js Three.js"],
+  ["console.log(1) process.env example.com e.g. foo.bar user.name"],
+  ["v1.2.3 2.0.0-rc.1 1.5"],
+  ["call data.json() and res.json()"],
+  ["github.com/a/b.html www.site.org/a.png 127.0.0.1/a.png"],
+  ["../a.ts src/../b.ts /srv/../c.ts a/.../d.ts"],
+  ["$(pwd)/a.png ${dir}/b.png /tmp/*.png @/ui/menu.ts"],
+  ["host:srv/a.png localhost:3000/a.png src\\a.ts"],
+  ["src/ui .env Makefile feature/login"],
+  ["see `docs/Summer campaign.png` now", ["docs/Summer campaign.png"]],
+  ['open "Summer campaign.png" or \'My Docs/a.png\'', ["Summer campaign.png"], ["My Docs/a.png"]],
+  ["`src/My App/main.ts:12`", ["src/My App/main.ts:12", "src/My App/main.ts", 12]],
+  ["`../shots/Summer campaign.png`"],
+  // Quoted text with spaces may be one name, so no part of it is guessed. A whole path starts itself.
+  ["`my photos/shot.png` `../screenshots.v2 final.png`"],
+  ["`old.d my/shot.png` `my photos/shot.png:3`"],
+  ["`cat src/a.ts` 'tools/run.sh b.png'"],
+  ["`Run.sh --in a.png` `diff /tmp/a.ts b.ts`", ["/tmp/a.ts"]],
+  ["`a.ts` then `b c/d.ts` and e.ts", ["a.ts"], ["e.ts"]],
+  ["it's in docs/a.md, isn't it's b.md", ["docs/a.md"], ["b.md"]],
+  ["GitHub.com/a/b.html gov.uk/a/b.html BBC.co.uk/a.html"],
+  ["next.js/packages/a.ts", ["next.js/packages/a.ts"]],
+  // A piece glued to more of a name is no path of its own.
+  ["Bob's/x.png O'Brien.png app/feed/(..)photo/page.tsx"],
+  ["My\\ Docs/a.png docs/my.v2(old)/x.png"],
+  ["/srv/my.v2(old)/x.png", ["/srv/my.v2(old)/x.png"]],
+  ["Read(docs/a.md) src/b.ts(12,5) x='c.ts'", ["docs/a.md"], ["src/b.ts"], ["c.ts"]],
+  ["app/(auth)/page.tsx (app)/layout.tsx", ["app/(auth)/page.tsx"], ["(app)/layout.tsx"]],
+  ["see (docs/a.md) and f(x)/y", ["docs/a.md"]],
+];
+
+test("short paths that name a file are links, and things that only look like one are not", async () => {
+  const links = await linksOf(SHORT_PATHS.map(([text]) => text).join("\r\n"), 100, SHORT_PATHS.length);
+  for (const [row, [text, ...expected]] of SHORT_PATHS.entries()) {
+    expect(links[row], text).toEqual(expected.map(([shown, path = shown, line]) => {
+      const start = text.indexOf(shown);
+      return [start, start + shown.length, path, "file", ...(line ? [line] : [])] as never;
+    }));
+  }
+});
+
+test("a line that changes under the same path is sent again", async () => {
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("desk", m => frames.push(m));
+  screen.geometry(30, 3);
+  screen.parse("a.ts:1");
+  await Bun.sleep(60);
+  screen.parse("\x1b[1;6H2");
+  await Bun.sleep(60);
+  const patched = frames.at(-1);
+  screen.clear();
+  assert(patched?.type === "desk.terminal.rows");
+  expect(patched.rows.find(row => row.index === 0)?.links).toEqual([[0, 6, "a.ts", "file", 2]]);
+});
+
+test("a path an agent wrapped itself links neither piece as a file", async () => {
+  // Claude Code and Codex break long lines with real line breaks and a hanging indent.
+  for (const [above, below] of [
+    ["• Saved it to /home/fern/garden", "  /shots/a.png"],
+    ["  see /home/fern/garden/renders/", "  dusk/a.png now"],
+    ["  see /srv/garden/renders/2026-1", "  2-24/a.png"],
+    ["  │ cat /home/fern/work/game/cor", "  │ e/x.gd"],
+    ["• https://a.example/garden/shots", "  /shots/a.png"],
+  ] as const) {
+    const links = await linksOf(`${above}\r\n${below}`, 34);
+    expect(links.flat().filter(link => link[3] === "file"), `${above}|${below}`).toEqual([]);
+  }
+  // A row that stops short, ends its sentence or is followed by plain words wraps no path.
+  for (const [above, below, count] of [
+    ["see /home/fern", "  /shots/a.png", 1],
+    ["  Saved under /home/fern/shots:", "  /tmp/a.png", 1],
+    ["  and it is at /home/fern/a.png", "  as you asked.", 1],
+    ["  the files are in this folder:", "  /tmp/a.png", 1],
+  ] as const) {
+    const links = await linksOf(`${above}\r\n${below}`, 34);
+    expect(links.flat(), `${above}|${below}`).toHaveLength(count);
+  }
+});
+
+test("a wrap links neither piece, however whole the upper one looks", async () => {
+  const root = "/home/ricardo/projects/acme-platform";
+  // The upper piece reaches the right edge.
+  const edge = (upper: string) => "see ".padStart(80 - upper.length) + upper;
+  for (const rows of [
+    [edge(`${root}/deploy/nginx/etc/nginx/conf.d`), "  /default.conf"],
+    [edge("/home/ricardo/projects/acme/test/fixtures/linux/rootfs"), "  /home/deploy/.config/app/settings.conf"],
+    [edge(`${root}/web/app/[id]`), "  /page.tsx"],
+    [edge(`${root}/web/app/(auth)`), "  /page.tsx"],
+    [edge(`${root}/web/(app)/x/(auth)`), "  /page.tsx"],
+    // A backup holds a copy of the folders above it, so the rest of its path starts like the whole.
+    [edge("/home/ricardo/backups/2026-12-24/laptop-before-reinstall"), "  /home/ricardo/notes.md"],
+    [edge(`${root}/web/src/app.`), "  config.ts"],
+    // A middle row is one unbroken piece of the same path.
+    [edge(`${root}/web/aaaaaaaaaaaa`), `  ${"b".repeat(78)}`, "  /page.tsx"],
+  ]) {
+    expect((await linksOf(rows.join("\r\n"), 80, 4)).flat(), rows.join("|")).toEqual([]);
+  }
+});
+
+test("separate lines that each hold a whole path stay links", async () => {
+  const root = "/home/ricardo/projects/ovis-world/game/core/terminal";
+  const view = `${root}/terminal_view.gd`, full = `${root}/fullscreen.gd`;
+  for (const [above, below, count] of [
+    [`${view}:702`, `${full}:217`, 2],
+    [`  ${view}:702`, `  ${full}:217`, 2],
+    [`  ${view}`, `  ${full}`, 2],
+    [`${view}`, `${full}`, 2],
+    // Any type is a whole path, and so is one that starts from the same root.
+    [`  ${root}/public-release.pdf`, `  ${root}/previous-release.pdf`, 2],
+    [`⏺ ${root}/public-release.pdf`, `  ${root}/previous-release.pdf`, 2],
+    [`  ${root}/public-release-archive`, `  ${root}/previous-release.pdf`, 1],
+    // Without an indent the second line is no continuation.
+    [`see /home/ricardo/projects/ovis-world/game/core/terminal/and/more/of/them`, "/tmp/a.png", 1],
+  ] as const) {
+    const links = await linksOf(`${above}\r\n${below}`, 80);
+    expect(links.flat(), `${above}|${below}`).toHaveLength(count);
+  }
+});
+
+test("a row that starts over from the same place is a path of its own", async () => {
+  const root = "/home/ricardo/projects/ovis-world/game";
+  // Each upper path reaches the right edge.
+  for (const [above, below, cols] of [
+    [`${root}/core/terminal/terminal_view.gd`, `${root}/core/files/file_viewer.gd`, 76],
+    ["game/core/terminal/renderers/terminal_view.gd", "game/core/files/file_viewer.gd:12", 52],
+    ["~/projects/ovis-world/docs/screens/terminal.png", "~/Downloads/shot.png", 54],
+    ["C:\\Users\\ricardo\\projects\\ovis\\screen.png", "C:\\Users\\ricardo\\shot.png", 48],
+    ["(/home/ricardo/projects/ovis-world/a.png)", "/tmp/shot.png", 46],
+  ] as const) {
+    const links = await linksOf(`  ${above}\r\n  ${below}`, cols);
+    expect(links.flat(), `${above}|${below}`).toHaveLength(2);
+  }
+});
+
+test("a quoted path an agent wrapped is left unlinked, whatever its upper piece", async () => {
+  for (const [above, below] of [
+    ['  open the folder named "garden', '  /core/x.gd" now'],
+    ["  see '/home/fern/the old garden", "  /core/x.gd'"],
+    ['  see "/home/fern/the garden', '  core dir/x.gd" now'],
+  ] as const) {
+    const links = await linksOf(`${above}\r\n${below}`, 35);
+    expect(links.flat(), `${above}|${below}`).toEqual([]);
+  }
+  // An apostrophe opens no quote.
+  expect((await linksOf("  these are all of the dogs' toys\r\n  /core/x.gd isn't one", 35)).flat()).toHaveLength(1);
+});
+
+test("a wrapped path stays unlinked when only one of its rows is repainted", async () => {
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("desk", m => frames.push(m));
+  screen.geometry(30, 3);
+  screen.parse("short\r\n  /shots/a.png");
+  await Bun.sleep(60);
+  screen.parse("\x1b[1;1Hsaved to /home/fern/garden/x");
+  await Bun.sleep(60);
+  const covered = frames.at(-1);
+  screen.parse("\x1b[1;1H\x1b[2Kshort");
+  await Bun.sleep(60);
+  const uncovered = frames.at(-1);
+  screen.clear();
+  assert(covered?.type === "desk.terminal.rows");
+  expect(covered.rows.find(row => row.index === 1)).toMatchObject({ index: 1 });
+  expect(covered.rows.find(row => row.index === 1)?.links).toBeUndefined();
+  assert(uncovered?.type === "desk.terminal.rows");
+  expect(uncovered.rows.find(row => row.index === 1)?.links).toEqual([[2, 14, "/shots/a.png", "file"]]);
 });
 
 test("OSC 8 names a file by URI or path and wins over the text it covers", async () => {

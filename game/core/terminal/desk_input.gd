@@ -3,7 +3,7 @@ extends CanvasLayer
 signal input_started
 signal stand_requested
 signal dismiss_requested
-signal file_requested(path: String)
+signal file_requested(path: String, line: int)
 
 const SessionState = preload("res://core/session.gd")
 const DismissCard = preload("res://core/interaction/dismiss_card.gd")
