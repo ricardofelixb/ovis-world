@@ -351,18 +351,17 @@ func _refresh() -> void:
 		return
 	var agents := _session.visible_agents()
 	var machines := _session.visible_machines()
-	var prior_owner := seating.floor_machine(current_floor)
-	var prior_ordinal := seating.floor_ordinal(current_floor)
-	var hire_ordinal := seating.floor_ordinal(_hire.place.x) if _hire and seating.floor_machine(_hire.place.x) == _hire.machine else 0
+	var prior := seating.bookmark(current_floor)
+	var hire_mark := seating.bookmark(_hire.place.x) if _hire else []
 	var place_requested := _hire.place if _hire else Vector2i.ZERO
 	seating.reconcile(agents, _hire_key(agents) if _hire else "", place_requested, machines, _session.focused_agent_key)
 	if _hire:
-		var hire_floor := seating.machine_floor(_hire.machine, hire_ordinal)
-		if hire_floor:
+		var hire_floor := seating.find_floor(hire_mark)
+		if hire_floor and seating.floor_machine(hire_floor) == _hire.machine:
 			_hire.place.x = hire_floor
 		else:
 			_hire = null
-	var next_floor := seating.machine_floor(prior_owner, prior_ordinal, true) if not prior_owner.is_empty() else 0
+	var next_floor := seating.find_floor(prior, true)
 	current_floor = next_floor if next_floor else mini(current_floor, seating.floor_count)
 	var link := _session.link
 	stale = link.state == SessionState.Link.State.RECONNECTING or link.host_state == "reconnecting" or _session.mirror.needs_snapshot

@@ -9,6 +9,8 @@ var floor_count := 1
 var packing_held := false # A move waits for the pinned lead to be released.
 var _pinned := ""
 var _owners: Dictionary[int, String] = {}
+var _floor_ids: Dictionary[int, int] = {}  # A floor keeps its id when others drop.
+var _last_floor_id := 0
 var _connected: Dictionary[String, bool] = {}
 var _homes: Dictionary = {}  # Machine digest -> stable order rank.
 var _ranks: Dictionary[String, int] = {}
@@ -189,6 +191,21 @@ func machine_floor(machine: String, ordinal: int, fallback := false) -> int:
 	return last if fallback else 0
 
 
+# Remember a floor across refreshes that may drop others and renumber it.
+func bookmark(number: int) -> Array:
+	return [_floor_ids.get(number, 0), floor_machine(number), floor_ordinal(number)]
+
+
+# The bookmarked floor's number now. Once it is gone, zero or its machine's nearest floor.
+func find_floor(mark: Array, fallback := false) -> int:
+	for number in _floor_ids:
+		if _floor_ids[number] == mark[0]:
+			return number
+	var machine: String = mark[1]
+	var ordinal: int = mark[2]
+	return machine_floor(machine, ordinal, true) if fallback else 0
+
+
 # Packing never changes the address of the pinned lead, or of the lead it helps.
 func reconcile(agents: Dictionary, hire := "", place := Vector2i.ZERO, machines := {}, pinned := "") -> void:
 	var connected: Dictionary[String, bool] = {}
@@ -241,6 +258,9 @@ func reconcile(agents: Dictionary, hire := "", place := Vector2i.ZERO, machines 
 		or (packing_held and pinned != _pinned):
 		_pinned = pinned
 		_allocate(projects, agents, hire, hire_local, connected)
+		# Seats nobody came back for held their desks until now. Fill those too.
+		if _demote_waiting():
+			_allocate(projects, agents, "", -1, connected)
 		_save()
 
 
@@ -268,7 +288,12 @@ func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: St
 	_local_slots = {}
 	_occupants.clear()
 	_rooms.clear()
+	var old_ids: Dictionary[String, Array] = {}
+	for number in _owners:
+		var ids: Array = old_ids.get_or_add(_owners[number], [])
+		ids.append(_floor_ids[number])
 	_owners.clear()
+	_floor_ids.clear()
 	floor_count = 1
 	packing_held = false
 	_connected = connected
@@ -288,8 +313,16 @@ func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: St
 		var m_leads: Array = by_machine[machine]
 		var layout := _seat_machine(machine, m_leads, old_projects, old_local_slots, hire, hire_local, below_pinned)
 		var count: int = layout.floors
+		var origins: Dictionary = layout.origins
 		for local_f in count:
 			_owners[building_floor + local_f] = machine
+			var ids: Array = old_ids.get(machine, [])
+			var origin: int = origins.get(local_f, -1)
+			if origin < 0 or origin >= ids.size():
+				_last_floor_id += 1
+				_floor_ids[building_floor + local_f] = _last_floor_id
+			else:
+				_floor_ids[building_floor + local_f] = ids[origin]
 		for key: String in layout.slots:
 			var local_s: int = layout.slots[key]
 			var local_f := floori(local_s / float(DESKS))
@@ -305,7 +338,6 @@ func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: St
 		floor_count = building_floor - 1
 	_remember_homes()
 	_remember_workspace_rooms()
-	_demote_waiting()
 	_trim_stale()
 
 
@@ -356,7 +388,7 @@ func _order_machines(machine_list: Array) -> Array[String]:
 func _seat_machine(machine: String, m_leads: Array, old_projects: Dictionary,
 		old_local_slots: Dictionary, hire: String, hire_local: int, below_pinned: bool) -> Dictionary:
 	if m_leads.is_empty():
-		return {"floors": 1, "slots": {}}
+		return {"floors": 1, "slots": {}, "origins": {0: 0}}
 	var ws_counts := {}
 	var room_count := 0
 	for key: String in m_leads:
@@ -387,6 +419,16 @@ func _seat_machine(machine: String, m_leads: Array, old_projects: Dictionary,
 	# 2. Restore startup waiting seats, then recently vacated seats.
 	_restore_local(m_leads, _waiting, capacity, true, local_slots, local_occupants, local_rooms, restored_waiting)
 	_restore_local(m_leads, _recent, capacity, false, local_slots, local_occupants, local_rooms, restored_waiting)
+	# A startup seat can put a floor's leads back above the number it was shown at.
+	var shown_at := {}
+	for key: String in local_slots:
+		if key == hire or old_projects.get(key) != _projects[key]:
+			continue
+		var seat: int = local_slots[key]
+		var shown: int = old_local_slots[key]
+		var shown_floor := floori(shown / float(DESKS))
+		if not shown_at.values().has(shown_floor):
+			shown_at.get_or_add(floori(seat / float(DESKS)), shown_floor)
 	# 3. Collect remaining waiting reservations for this machine.
 	var m_digest := "" if machine.strip_edges().is_empty() else machine.sha256_text()
 	var reserved := {}
@@ -442,8 +484,12 @@ func _seat_machine(machine: String, m_leads: Array, old_projects: Dictionary,
 	var floor_list := occupied_floors.keys()
 	floor_list.sort()
 	var floor_map := {}
+	var origins := {}
 	for i in floor_list.size():
-		floor_map[floor_list[i]] = i
+		var f: int = floor_list[i]
+		floor_map[f] = i
+		if shown_at.has(f) or not shown_at.values().has(f):
+			origins[i] = shown_at.get(f, f)
 	for key: String in local_slots.keys():
 		var s: int = local_slots[key]
 		var old_f := floori(s / float(DESKS))
@@ -456,7 +502,7 @@ func _seat_machine(machine: String, m_leads: Array, old_projects: Dictionary,
 			_waiting[id] = restored_waiting[key]
 			if not m_digest.is_empty() and id is String:
 				_waiting_owners[id] = m_digest
-	return {"floors": floor_list.size(), "slots": local_slots}
+	return {"floors": floor_list.size(), "slots": local_slots, "origins": origins}
 
 
 # The next lead or whole room to bring down a floor, as lead -> new local slot.
@@ -683,9 +729,11 @@ func _remember_workspace_rooms() -> void:
 	_workspace_rooms = active
 
 
-func _demote_waiting() -> void:
+# Release startup seats whose machine has reported without them.
+func _demote_waiting() -> bool:
+	var released := false
 	if _connected.is_empty():
-		return
+		return released
 	var live := {}
 	for id: Variant in _ids.values():
 		live[id] = true
@@ -707,6 +755,8 @@ func _demote_waiting() -> void:
 				_recent_owners[id] = owner_digest
 			_waiting.erase(id)
 			_waiting_owners.erase(id)
+			released = true
+	return released
 
 
 func _trim_stale() -> void:

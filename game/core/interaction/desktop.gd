@@ -354,11 +354,9 @@ func _travel(number: int) -> void:
 			_cancel()
 		return
 	# Leaving a desk can pack its floor away and renumber the ones above.
-	var machine := _binder.seating.floor_machine(number)
-	var ordinal := _binder.seating.floor_ordinal(number)
+	var destination := _binder.seating.bookmark(number)
 	_cancel()
-	if not machine.is_empty():
-		number = _binder.seating.machine_floor(machine, ordinal, true)
+	number = _binder.seating.find_floor(destination, true)
 	pointer.select(null)
 	walk.stop()
 	_drag = false
@@ -373,11 +371,12 @@ func _travel(number: int) -> void:
 
 
 func _open_new_workspace(number: int) -> void:
+	# Leaving a desk can renumber floors. The card checks drive access again by machine.
+	var machine_id := _binder.drive_machine(number)
 	_cancel()
 	pointer.select(null)
 	walk.stop()
 	_drag = false
-	var machine_id := _binder.drive_machine(number)
 	if machine_id.is_empty():
 		return
 	hire.open_new_workspace(machine_id)
