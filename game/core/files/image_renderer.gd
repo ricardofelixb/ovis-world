@@ -84,7 +84,7 @@ static func _big_endian(bytes: PackedByteArray, at: int) -> int:
 	return bytes[at] << 8 | bytes[at + 1]
 
 
-func present(image: Image) -> void:
+func present(image: Image, _file_name: String, _line: int) -> void:
 	_texture = ImageTexture.create_from_image(image)
 	texture_filter = TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	queue_redraw()
