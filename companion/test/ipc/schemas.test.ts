@@ -130,19 +130,20 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   expect(watch).toBeDefined();
   expect(validate({ ...watch, rooms: [], paused: true })).toBeTrue();
   for (const invalid of [{ extra: 1 }, { paused: 1 }, { rooms: Array(4).fill(watch.rooms[0]) }, { rooms: [{ machine_id: "a/b", workspace_id: "w" }] },
-    { rooms: [{ machine_id: "sky", workspace_id: "" }] }, { rooms: [{ machine_id: "sky" }] }]) {
+    { rooms: [{ machine_id: "sky", workspace_id: "" }] }, { rooms: [{ machine_id: "sky" }] },
+    { rooms: [{ machine_id: "sky", workspace_id: "w", page: -1 }] }, { rooms: [{ machine_id: "sky", workspace_id: "w", page: 65 }] }]) {
     expect(validate({ ...watch, ...invalid }), JSON.stringify(invalid)).toBeFalse();
   }
   const board = frame("prs.board");
   const [card] = board.cards;
   for (const state of ["ready", "blocked", "waiting", "draft", "merged"]) {
-    expect(validate({ ...board, cards: [{ id: card.id, number: 1, title: "A", state, stale: true, full: true }] })).toBeTrue();
+    expect(validate({ ...board, cards: [{ id: card.id, number: 1, title: "A", state, stale: true, full: true, review_requested: true }] })).toBeTrue();
   }
   expect(validate({ v: 1, type: "prs.board", machine_id: "sky", workspace_id: "w", cards: [], more: 0, stale: true, notice: "gh_missing" })).toBeTrue();
-  for (const invalid of [{ extra: 1 }, { cards: Array(9).fill(card) }, { more: -1 }, { stale: false }, { notice: "gh said no" }]) {
+  for (const invalid of [{ extra: 1 }, { cards: Array(9).fill(card) }, { more: -1 }, { page: -1 }, { pages: 0 }, { stale: false }, { notice: "gh said no" }]) {
     expect(validate({ ...board, ...invalid }), JSON.stringify(invalid)).toBeFalse();
   }
-  for (const invalid of [{ repo: "owner/name" }, { id: "owner/name#1" }, { number: 0 }, { state: "open" }, { reason: "broken" }, { full: false }, { title: "" }, { title: "x".repeat(121) }, { title: "a\nb" }]) {
+  for (const invalid of [{ repo: "owner/name" }, { id: "owner/name#1" }, { number: 0 }, { state: "open" }, { reason: "broken" }, { full: false }, { review_requested: false }, { title: "" }, { title: "x".repeat(121) }, { title: "a\nb" }]) {
     expect(validate({ ...board, cards: [{ ...card, ...invalid }] }), JSON.stringify(invalid)).toBeFalse();
   }
   const pick = frame("prs.open");
@@ -156,6 +157,8 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   expect(validate({ v: 1, type: "prs.detail", id: "a", failed: true, body: "" })).toBeTrue();
   for (const invalid of [{ repo: "owner/name" }, { full: true }, { reading: false }, { url: "http://github.com/a/b/pull/1" }, { url: "https://example.com/pull/1" },
     { author: "" }, { head: "x".repeat(121) }, { review: "maybe" }, { threads: -1 }, { files: 1.5 }, { body: "x".repeat(6001) }, { body: "a\tb" },
+    { review_threads: Array(7).fill(detail.review_threads[0]) }, { review_threads: [{ path: "", body: "x" }] },
+    { review_threads: [{ path: "a.ts", body: "x", line: 0 }] }, { review_threads: [{ path: "a.ts", body: "x", comments: 1 }] },
     { checks: { passed: 1 } }, { checks: { ...detail.checks, names: Array(5).fill("lint") } }]) {
     expect(validate({ ...detail, ...invalid }), JSON.stringify(invalid)).toBeFalse();
   }

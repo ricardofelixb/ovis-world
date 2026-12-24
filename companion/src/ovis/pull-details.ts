@@ -7,6 +7,8 @@ const MAX_URL_CHARS = 2048;
 const MAX_BODY_CHARS = 6000;
 const MAX_MARKDOWN_CHARS = 65_536;
 const FAILING_NAMES = 4;
+const MAX_REVIEW_THREADS = 6;
+const MAX_THREAD_BODY_CHARS = 300;
 const comment = /<!--[\s\S]*?(?:-->|$)/g;
 const lineBreak = /<br\s*\/?>/gi;
 // Only real tags, so generics such as Map<string, number> stay.
@@ -39,6 +41,20 @@ export function plainBody(markdown: unknown): string {
 export function viewDetails(view: PullRequestView) {
   const counted = (state: string) => view.checks.filter(check => check.state === state);
   const failing = counted("fail");
+  const review_threads = (view.threads ?? []).flatMap(thread => {
+    const path = sanitizeText(thread.path, 120);
+    if (!path) return [];
+    const raw = plainBody(thread.body);
+    const body = raw.length > MAX_THREAD_BODY_CHARS ? `${cutText(raw, MAX_THREAD_BODY_CHARS - 1).trimEnd()}…` : raw;
+    const author = sanitizeText(thread.author, 60);
+    return [{
+      path,
+      ...(Number.isSafeInteger(thread.line) && thread.line! > 0 && { line: thread.line! }),
+      ...(author && { author }),
+      body,
+      ...(Number.isSafeInteger(thread.comments) && thread.comments > 1 && { comments: thread.comments }),
+    }];
+  }).slice(0, MAX_REVIEW_THREADS);
   return {
     url: githubUrl(view.url),
     head: sanitizeText(view.head_ref, 120),
@@ -48,6 +64,7 @@ export function viewDetails(view: PullRequestView) {
       names: failing.slice(0, FAILING_NAMES).map(check => sanitizeText(check.name, 60) ?? "Unnamed"),
     },
     threads: view.threads?.length ?? 0,
+    ...(review_threads.length > 0 && { review_threads }),
   };
 }
 

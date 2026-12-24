@@ -11,6 +11,8 @@ export function pullPages(transport: OvisTransport) {
   let served: Promise<boolean> | undefined;
   let learning: Promise<void> | undefined;
   const accounts = new Map<string, string>();
+  const reviews = new Set<string>();
+  const pullKey = (repo: string, number: number) => `${repo.toLowerCase()}#${number}`;
 
   async function read<T>(path: string, signal: AbortSignal) {
     const response = await transport.fetch(path, { signal });
@@ -27,6 +29,16 @@ export function pullPages(transport: OvisTransport) {
   async function list(signal: AbortSignal) {
     if (!await probe(signal)) return;
     const lists = await read<Record<string, unknown>>(`${PULL}s`, signal);
+    const nextReviews = new Set<string>();
+    if (Array.isArray(lists.review)) {
+      for (const row of lists.review) {
+        if (typeof row?.repository === "string" && Number.isSafeInteger(row.number) && row.number > 0) {
+          nextReviews.add(pullKey(row.repository, row.number));
+        }
+      }
+    }
+    reviews.clear();
+    for (const key of nextReviews) reviews.add(key);
     for (const row of [lists.review, lists.yours, lists.team].flatMap(rows => Array.isArray(rows) ? rows : [])) {
       if (typeof row?.repository === "string" && typeof row.account === "string") accounts.set(row.repository.toLowerCase(), row.account);
     }
@@ -38,6 +50,9 @@ export function pullPages(transport: OvisTransport) {
 
     /** Whether `page` can be read for this repository. */
     has: (repo: string) => accounts.has(repo.toLowerCase()),
+
+    /** Whether this pull request is waiting on the signed-in user's review. */
+    reviewRequested: (repo: string, number: number) => reviews.has(pullKey(repo, number)),
 
     page: (repo: string, number: number, signal: AbortSignal) =>
       read<PullPage>(`${PULL}?${new URLSearchParams({ repo, number: String(number), account: accounts.get(repo.toLowerCase()) ?? "" })}`, signal),

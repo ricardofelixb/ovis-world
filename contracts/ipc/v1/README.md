@@ -57,8 +57,10 @@ Send `prs.watch` with the rooms on the current floor (up to three `machine_id` a
 - `cards`: up to 8, in display order. The order holds while a round of reads runs, so lamps change in place first. `id` is opaque and stable for this pull request. `title` is plain text up to 120 characters.
 - `state`: `ready` (GitHub would merge it now and no check is running or failed), `blocked` (checks failed, changes requested or conflicts), `waiting` (anything else open, including conflicts not read yet), `draft`, or `merged` for 3 minutes after a merge seen in this room. A card leaves the list when it is closed, when its stamp runs out or when others take its place. A merged card keeps its slot until its stamp runs out.
 - `reason`: why a card is `blocked` (`checks_failed`, `conflicts` or `changes_requested`) or `waiting` (`checks` or `review`). Absent when GitHub gives none, or the card's own read hasn't told yet.
+- `review_requested`: on a non-draft open card on this PC, the fork host's pull list places it under reviews requested from the signed-in user. These sort right after `ready`.
 - `full`: on a card, this host also serves its description, size and age. Only some forks do, only for their own PC and the repositories its accounts list. The companion asks for the route once per connection.
-- `more`: open pull requests that didn't fit.
+- `more`: open pull requests remaining after the current page.
+- `page` and `pages`: 0-based page index and total pages when the room has more than one page of 8 cards. Each room in `prs.watch` may include `page` (0-based, up to 64) to view later pages.
 - `stale`: on a card, its last read failed. On the board, the last overview failed and the cards are the last known ones. An empty stale board means the pull requests couldn't be read, not that there are none.
 - `notice`: `gh_missing` or `gh_signed_out` on the room's PC.
 
@@ -70,7 +72,7 @@ Each `prs.detail` replaces the last one for its `id`. The first comes at once wi
 
 - `reading`: a read is still running. `failed`: one failed, and the frame holds what is known.
 - `url`: always `https://github.com/`. Check it again before opening it.
-- `author`, `head`, `base`, `review`, `checks`, `threads`: from the official Ovis read. `review` is absent when the repository asks for none. `checks` counts what passed, failed or is running, with up to four failing `names`. `threads` counts unresolved ones.
+- `author`, `head`, `base`, `review`, `checks`, `threads`, `review_threads`: from the official Ovis read. `review` is absent when the repository asks for none. `checks` counts what passed, failed or is running, with up to four failing `names`. `threads` counts unresolved ones, and `review_threads` holds up to six sanitized entries (`path`, optional `line`, optional `author`, plain-text `body` up to 300 characters, optional `comments` count when greater than 1).
 - `body`, `additions`, `deletions`, changed `files` and `opened_at` (epoch milliseconds): only after an open with `full`. `body` is plain text up to 6,000 characters with line breaks, and empty when there is no description.
 
 Any field but `id` can be absent. Leave its row out.
