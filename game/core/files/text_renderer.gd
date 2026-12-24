@@ -34,6 +34,14 @@ static func takes(info: Dictionary) -> bool:
 	return info.kind == "text"
 
 
+static func label() -> String:
+	return "Text"
+
+
+static func shows_lines() -> bool:
+	return true
+
+
 ## Runs on a worker thread. `content` is the text to show, with `\n` line ends.
 static func decode(bytes: PackedByteArray) -> Dictionary:
 	if bytes.has(0):
@@ -155,13 +163,19 @@ func key_input(event: InputEvent) -> void:
 		if _edit.has_selection():
 			clipboard_set.call(_edit.get_selected_text())
 		return
-	var rows := int(event.is_action_pressed("ui_down", true)) - int(event.is_action_pressed("ui_up", true))
-	var pages := int(event.is_action_pressed("ui_page_down", true)) - int(event.is_action_pressed("ui_page_up", true))
 	var sideways := int(event.is_action_pressed("ui_right", true)) - int(event.is_action_pressed("ui_left", true))
-	_edit.scroll_vertical += rows + pages * _edit.get_visible_line_count()
 	_edit.scroll_horizontal += sideways * 3 * _edit.get_theme_font_size("font_size")
 	if event.is_action_pressed("ui_home"):
-		_edit.scroll_vertical = 0
 		_edit.scroll_horizontal = 0
+	scroll_keys(event, _edit.get_v_scroll_bar(), 1, _edit.get_visible_line_count())
+
+
+## The viewer's up and down keys, with a row and a page in the scroll bar's units.
+static func scroll_keys(event: InputEvent, bar: ScrollBar, row: float, page: float) -> void:
+	var rows := int(event.is_action_pressed("ui_down", true)) - int(event.is_action_pressed("ui_up", true))
+	var pages := int(event.is_action_pressed("ui_page_down", true)) - int(event.is_action_pressed("ui_page_up", true))
+	bar.value += rows * row + pages * page
+	if event.is_action_pressed("ui_home"):
+		bar.value = 0
 	elif event.is_action_pressed("ui_end"):
-		_edit.scroll_vertical = _edit.get_v_scroll_bar().max_value
+		bar.value = bar.max_value

@@ -70,7 +70,8 @@ func test_small_inputs_give_these_blocks() -> void:
 			["Image: badge (b.svg)", IMAGE, "https://ci"]]}]],
 	]:
 		var blocks := _parse(str(case[0]))
-		check(blocks == case[1], "%s gives %s" % [str(case[0]).c_escape(), blocks])
+		var same: bool = blocks == case[1]
+		check(same, "%s gives %s" % [str(case[0]).c_escape(), blocks])
 
 
 func test_no_text_is_lost_and_hostile_input_is_quick() -> void:
@@ -82,7 +83,8 @@ func test_no_text_is_lost_and_hostile_input_is_quick() -> void:
 	for source: String in ["*a ".repeat(3000), "_a ".repeat(3000), "[".repeat(9000), "[a](".repeat(2000), "`a ``b ".repeat(1200),
 			"**".repeat(4000), "- ".repeat(4000), "> ".repeat(4000), "  - x\n".repeat(3000), "\n".repeat(19000) + "x"]:
 		var blocks := _parse(source)
-		check(source.strip_edges() == "" or not blocks.is_empty(), "parses " + source.left(12))
+		var parsed: bool = source.strip_edges() == "" or not blocks.is_empty()
+		check(parsed, "parses " + source.left(12))
 	check(Time.get_ticks_msec() - started < 5000, "in %d ms" % (Time.get_ticks_msec() - started))
 
 
