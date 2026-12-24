@@ -31,6 +31,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
   createWorkspace?: (machine: string, request: Request) => Response | Promise<Response>;
   directories?: (machine: string, path: string, request: Request) => Response | Promise<Response>;
   closePane?: (machine: string, request: Request) => Response | Promise<Response>;
+  file?: (machine: string, route: "stat" | "file", request: Request) => Response | Promise<Response>;
   usage?: (request: Request) => Response | Promise<Response>;
   pullRequests?: (machine: string, request: Request) => Response | Promise<Response>;
   pullRequest?: (machine: string, request: Request) => Response | Promise<Response>;
@@ -144,7 +145,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
         return Response.json({ error: { code: "token_required" } }, { status: 401 });
       }
       // Machine-scoped requests proxy the same routes as local.
-      const resource = /^\/api\/(?:machines\/([^/]+)\/)?(agents|session\/passive|tab\/create|workspace\/create|workspace\/directories|workspace\/prs?|pane\/(?:close|image|prompt))$/.exec(url.pathname);
+      const resource = /^\/api\/(?:machines\/([^/]+)\/)?(agents|session\/passive|tab\/create|workspace\/create|workspace\/directories|workspace\/prs?|pane\/(?:close|image|prompt)|fs\/(?:stat|file))$/.exec(url.pathname);
       if (resource?.[2] === "pane/image" && req.method === "POST") {
         return options.paneImage?.(resource[1] ?? "local", req) ?? Response.json({ path: "/tmp/paste.png" });
       }
@@ -165,6 +166,9 @@ export async function startFakeOvis(input: string | Scenario, options: {
       }
       if (resource?.[2] === "workspace/pr" && req.method === "GET" && options.pullRequest) {
         return options.pullRequest(resource[1] ?? "local", req);
+      }
+      if ((resource?.[2] === "fs/stat" || resource?.[2] === "fs/file") && req.method === "GET" && options.file) {
+        return options.file(resource[1] ?? "local", resource[2] === "fs/stat" ? "stat" : "file", req);
       }
       if (resource?.[2] === "pane/close" && req.method === "POST") {
         const id = resource[1] ?? "local";

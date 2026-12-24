@@ -157,3 +157,25 @@ test("only bare voices requests get through", async () => {
   await closed;
   expect(asked).toEqual(["voices.install", "voices.cancel", "voices.remove"]);
 });
+
+test("only the focused terminal's agent can open a file", async () => {
+  const requests: unknown[] = [];
+  const none = undefined;
+  const server = startIpc(() => () => {}, none, none, none, none, none, none, none, none, none, msg => requests.push(msg));
+  const { ws, messages, closed } = dial(server.port, server.token);
+  while (!messages.length) await Bun.sleep(2);
+  const send = (type: string, data = {}) => ws.send(JSON.stringify({ v: 1, type, ...data }));
+  const file = { stream_id: 1, agent_key: "a", path: "/a.png" };
+  send("file.open", file);
+  send("focus.set", { agent_key: "a" });
+  send("file.open", { ...file, agent_key: "b" });
+  send("file.open", { ...file, stream_id: -1 });
+  send("file.read", { stream_id: "1" });
+  send("file.open", file);
+  send("file.read", { stream_id: 1 });
+  send("focus.set", { agent_key: null });
+  send("file.close", { stream_id: 1 });
+  send("bye");
+  await closed;
+  expect(requests).toEqual([{ v: 1, type: "file.open", ...file }, { v: 1, type: "file.read", stream_id: 1 }, { v: 1, type: "file.close", stream_id: 1 }]);
+});
