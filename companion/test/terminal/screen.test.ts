@@ -741,6 +741,50 @@ test("slash commands, dates, fractions, relative paths and web addresses are not
   ]);
 });
 
+test("a path an agent wrapped itself links neither piece as a file", async () => {
+  // Claude Code and Codex break long lines with real line breaks and a hanging indent.
+  for (const [above, below] of [
+    ["• Saved it to /home/fern/garden", "  /shots/a.png"],
+    ["  see /home/fern/garden/renders/", "  dusk/a.png now"],
+    ["  see /srv/garden/renders/2026-1", "  2-24/a.png"],
+    ["  │ cat /home/fern/work/game/cor", "  │ e/x.gd"],
+    ["• https://a.example/garden/shots", "  /shots/a.png"],
+  ] as const) {
+    const links = await linksOf(`${above}\r\n${below}`, 34);
+    expect(links.flat().filter(link => link[3] === "file"), `${above}|${below}`).toEqual([]);
+  }
+  // A row that stops short, ends its sentence or is followed by plain words wraps no path.
+  for (const [above, below, count] of [
+    ["see /home/fern", "  /shots/a.png", 1],
+    ["  Saved under /home/fern/shots:", "  /tmp/a.png", 1],
+    ["  and it is at /home/fern/a.png", "  as you asked.", 1],
+    ["  the files are in this folder:", "  /tmp/a.png", 1],
+  ] as const) {
+    const links = await linksOf(`${above}\r\n${below}`, 34);
+    expect(links.flat(), `${above}|${below}`).toHaveLength(count);
+  }
+});
+
+test("a wrapped path stays unlinked when only one of its rows is repainted", async () => {
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("desk", m => frames.push(m));
+  screen.geometry(30, 3);
+  screen.parse("short\r\n  /shots/a.png");
+  await Bun.sleep(60);
+  screen.parse("\x1b[1;1Hsaved to /home/fern/garden/x");
+  await Bun.sleep(60);
+  const covered = frames.at(-1);
+  screen.parse("\x1b[1;1H\x1b[2Kshort");
+  await Bun.sleep(60);
+  const uncovered = frames.at(-1);
+  screen.clear();
+  assert(covered?.type === "desk.terminal.rows");
+  expect(covered.rows.find(row => row.index === 1)).toMatchObject({ index: 1 });
+  expect(covered.rows.find(row => row.index === 1)?.links).toBeUndefined();
+  assert(uncovered?.type === "desk.terminal.rows");
+  expect(uncovered.rows.find(row => row.index === 1)?.links).toEqual([[2, 14, "/shots/a.png", "file"]]);
+});
+
 test("OSC 8 names a file by URI or path and wins over the text it covers", async () => {
   const osc = (uri: string, text: string) => `\x1b]8;;${uri}\x1b\\${text}\x1b]8;;\x1b\\`;
   expect(await linksOf([
