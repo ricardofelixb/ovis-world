@@ -396,9 +396,30 @@ func _seat_machine(machine: String, m_leads: Array, old_projects: Dictionary,
 			if s < capacity:
 				reserved[s] = true
 				reserved_rooms[s - s % ROOM] = true
+	# Once everyone has reported, a saved seat beyond the building is only stale.
+	if waiting_floors.is_empty():
+		for key: String in m_leads:
+			_waiting.erase(_ids[key])
+			_waiting_owners.erase(_ids[key])
 	# 4. Fill remaining unseated leads into open rooms, remembered rooms, or vacant rooms.
 	_fill_machine_rooms(m_leads, local_slots, local_occupants, local_rooms, reserved, reserved_rooms)
-	# 5. Compact empty local floors so no empty gap floor ever remains.
+	# 5. Pack overflow down onto earlier floors. A move can open a desk or room for the next.
+	var move := _next_move(local_occupants, local_rooms, reserved, reserved_rooms)
+	while not move.is_empty():
+		for key in move:
+			local_occupants.erase(local_slots[key])
+			_seat_local(key, move[key], local_slots, local_occupants, local_rooms)
+			# The packed desk replaces any saved one still waiting for its floor.
+			var id: Variant = _ids[key]
+			if restored_waiting.has(key) or _waiting.has(id):
+				restored_waiting[key] = move[key]
+				_waiting.erase(id)
+				_waiting_owners.erase(id)
+		local_rooms.clear()
+		for slot: int in local_occupants:
+			local_rooms[slot - slot % ROOM] = _projects[local_occupants[slot]]
+		move = _next_move(local_occupants, local_rooms, reserved, reserved_rooms)
+	# 6. Compact empty local floors so no empty gap floor ever remains.
 	var occupied_floors := {}
 	for s: int in local_slots.values():
 		occupied_floors[floori(s / float(DESKS))] = true
@@ -420,6 +441,56 @@ func _seat_machine(machine: String, m_leads: Array, old_projects: Dictionary,
 			if not m_digest.is_empty() and id is String:
 				_waiting_owners[id] = m_digest
 	return {"floors": floor_list.size(), "slots": local_slots}
+
+
+# The next lead or whole room to bring down a floor, as lead -> new local slot.
+# Colleagues join their workspace's open desks before rooms fill vacant ones.
+func _next_move(local_occupants: Dictionary, local_rooms: Dictionary,
+		reserved: Dictionary, reserved_rooms: Dictionary) -> Dictionary[String, int]:
+	var members: Dictionary[int, Array] = {}
+	var slots := local_occupants.keys()
+	slots.sort()
+	for slot: int in slots:
+		var room: Array = members.get_or_add(slot - slot % ROOM, [])
+		room.append(slot)
+	# Highest floor first, then the smallest room: it is the soonest to empty.
+	var starts := members.keys()
+	starts.sort_custom(func(a: int, b: int) -> bool:
+		var fa := floori(a / float(DESKS))
+		var fb := floori(b / float(DESKS))
+		var na := members[a].size()
+		var nb := members[b].size()
+		return fa > fb if fa != fb else na < nb if na != nb else a < b
+	)
+	for start: int in starts:
+		var ground := start - start % DESKS
+		for slot in ground:
+			if local_rooms.get(slot - slot % ROOM) == local_rooms[start] \
+				and not local_occupants.has(slot) and not reserved.has(slot):
+				var lead: String = local_occupants[members[start][0]]
+				return {lead: slot}
+	for start: int in starts:
+		var ground := start - start % DESKS
+		for vacant in range(0, ground, ROOM):
+			if local_rooms.has(vacant) or reserved_rooms.has(vacant):
+				continue
+			var target := vacant - vacant % DESKS
+			var neighbours := []
+			for room in range(target, target + DESKS, ROOM):
+				if local_rooms.has(room):
+					neighbours.append(local_rooms[room])
+			if neighbours.is_empty():
+				continue # Dropping a wholly empty floor brings the rest down in place.
+			var chosen := start
+			for other: int in starts:
+				if other - other % DESKS == ground and neighbours.has(local_rooms[other]):
+					chosen = other
+					break
+			var move: Dictionary[String, int] = {}
+			for slot: int in members[chosen]:
+				move[local_occupants[slot]] = vacant + slot % ROOM
+			return move
+	return {}
 
 
 func _has_waiting_below(waiting_floors: Dictionary, floor_index: int) -> bool:
