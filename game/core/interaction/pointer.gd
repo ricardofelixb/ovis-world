@@ -93,7 +93,7 @@ func _tab_visible(eye: Camera3D, target: Interactable, point: Vector3) -> bool:
 	return eye.is_position_in_frustum(point) and _tab_hit(origin, origin.direction_to(point)) == target
 
 
-func _cycle_start(eye: Camera3D, choices: Array[Interactable]) -> Interactable:
+func cycle_start(eye: Camera3D, choices: Array[Interactable]) -> Interactable:
 	var origin := eye.global_position
 	var direct := _tab_hit(origin, GamepadPointer.ray(eye))
 	if choices.has(direct):
@@ -144,7 +144,7 @@ func step(direction: int, choices: Array[Interactable], from: Interactable, eye:
 		var near := choices.filter(func(target: Interactable) -> bool: return target.room == room)
 		if room == -1 or near.is_empty():
 			near = choices
-		next = near[-1] if direction < 0 else _cycle_start(eye, near) if eye else near[0]
+		next = near[-1] if direction < 0 else cycle_start(eye, near) if eye else near[0]
 		_origin = next
 		_heading = direction
 	_last = next

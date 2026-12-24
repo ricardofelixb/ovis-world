@@ -67,9 +67,26 @@ var _gaze_target: Target
 var _gaze_dwell := 0.0
 var _jump_key := ""
 var _jump_stamp: Array = []
-var _jump_same_floor_only := false
 var _last_hop_key := ""
 var _hop_floor := 0
+var _hop_origin := ""
+var _hop_last := ""
+var _hop_heading := 1
+var _hop_at_start := false
+var _pending_hop: Array = []
+
+
+class _HopLead:
+	var key := ""
+	var floor_number := 0
+	var room := -1
+	var workspace: Array[String] = []
+
+	func _init(agent_key: String, floor_num: int, room_num: int, project: Array[String]) -> void:
+		key = agent_key
+		floor_number = floor_num
+		room = room_num
+		workspace = project
 var _back_history: Array[String] = []
 var _forward_history: Array[String] = []
 var _playing := false
@@ -366,7 +383,7 @@ func _travel(number: int) -> void:
 	pointer.select(null)
 	walk.stop()
 	_drag = false
-	_last_hop_key = ""
+	_clear_hop_tour()
 	if number == _binder.current_floor:
 		_announce_floor()
 		return
@@ -402,7 +419,7 @@ func _refresh() -> void:
 		return
 	lift.floor_number = _binder.current_floor
 	if _binder.current_floor != _hop_floor:
-		_last_hop_key = ""
+		_clear_hop_tour()
 		_hop_floor = _binder.current_floor
 	if picker.visible:
 		picker.update_floors(_binder.current_floor, _binder.floors)
@@ -803,7 +820,7 @@ func _cancel() -> void:
 	_fade.hide()
 	_jump_key = ""
 	_jump_stamp = []
-	_jump_same_floor_only = false
+	_pending_hop = []
 	_playing = true
 	_aim = null
 	_tab_prompt = false
@@ -874,16 +891,98 @@ func _link_ready() -> bool:
 		and not _session.mirror.needs_snapshot and not _binder.stale
 
 
-func _live_leads() -> Array[Target]:
-	var leads: Array[Target] = []
-	# _refresh builds these targets from the current floor's stations in Tab order.
-	for target in pointer.targets:
-		if not target.tabbable:
-			continue
-		var row: Dictionary = _session.mirror.agents.get(target.key, {})
-		if LeadUpdates.lead(row):
-			leads.append(target)
+func _clear_hop_tour() -> void:
+	_last_hop_key = ""
+	_hop_origin = ""
+	_hop_last = ""
+	_hop_at_start = false
+
+
+func _live_leads() -> Array[_HopLead]:
+	var leads: Array[_HopLead] = []
+	for floor_number in range(1, _binder.seating.floor_count + 1):
+		for desk_number in range(1, _binder.seating.DESKS + 1):
+			var key := _binder.seating.occupant(floor_number, desk_number)
+			if key.is_empty():
+				continue
+			var row: Dictionary = _session.mirror.agents.get(key, {})
+			if _session.is_agent_hidden(row) or not LeadUpdates.lead(row):
+				continue
+			leads.append(_HopLead.new(key, floor_number,
+				floori((desk_number - 1) / float(Binder.Seating.ROOM)),
+				_binder.seating.room_project(floor_number, desk_number)))
 	return leads
+
+
+func _hop_index(leads: Array[_HopLead], key: String) -> int:
+	if key.is_empty():
+		return -1
+	for i in leads.size():
+		if leads[i].key == key:
+			return i
+	return -1
+
+
+# Finishes the origin's room, its workspace's other rooms on that floor,
+# the rest of that floor, then the remaining floors in floor and desk order.
+func _hop_tour(leads: Array[_HopLead], origin_index: int, heading: int) -> Array[_HopLead]:
+	var origin := leads[origin_index]
+	var home: Array[_HopLead] = []
+	var kin: Array[_HopLead] = []
+	var floor_rest: Array[_HopLead] = []
+	var other_floors: Array[_HopLead] = []
+	for i in leads.size():
+		var lead := leads[(origin_index + i) % leads.size()]
+		if lead.floor_number != origin.floor_number:
+			other_floors.append(lead)
+		elif lead.room == origin.room:
+			home.append(lead)
+		elif not origin.workspace.is_empty() and lead.workspace == origin.workspace:
+			kin.append(lead)
+		else:
+			floor_rest.append(lead)
+	if heading > 0:
+		home.append_array(kin)
+		home.append_array(floor_rest)
+		home.append_array(other_floors)
+		return home
+	home.append(home.pop_front())
+	home.append_array(other_floors)
+	home.append_array(floor_rest)
+	home.append_array(kin)
+	return home
+
+
+func _hop_start(leads: Array[_HopLead], step: int, room: int) -> String:
+	var floor_leads: Array[_HopLead] = []
+	for lead in leads:
+		if lead.floor_number == _binder.current_floor:
+			floor_leads.append(lead)
+	if not floor_leads.is_empty():
+		var near: Array[_HopLead] = []
+		if room != -1:
+			for lead in floor_leads:
+				if lead.room == room:
+					near.append(lead)
+		if near.is_empty():
+			near = floor_leads
+		if step < 0:
+			return near[-1].key
+		var targets: Array[Target] = []
+		for lead in near:
+			var target: Target = _people.get(lead.key)
+			if target and target.tabbable:
+				targets.append(target)
+		return pointer.cycle_start(walk.eye, targets).key if not targets.is_empty() else near[0].key
+	if step > 0:
+		for lead in leads:
+			if lead.floor_number > _binder.current_floor:
+				return lead.key
+		return leads[0].key
+	for i in range(leads.size() - 1, -1, -1):
+		if leads[i].floor_number < _binder.current_floor:
+			return leads[i].key
+	return leads[-1].key
 
 
 func _hop_lead(step: int) -> void:
@@ -894,17 +993,35 @@ func _hop_lead(step: int) -> void:
 		if _session.link.host_state == "connected":
 			feedback.caption("No live agents")
 		return
-	pointer.room = walk.Floor.room_at(walk.body.global_position)
+	var room := walk.Floor.room_at(walk.body.global_position)
 	# The studio walls are glass. Neither a lead seen in another room nor the one
 	# last visited there counts once you stand in this one.
-	var anchor: Target
+	var anchor_key := ""
 	for lead: Target in [_people.get(_last_hop_key), _hit(Pointer.GamepadPointer.ray(walk.eye))]:
-		if leads.has(lead) and (pointer.room == -1 or lead.room == pointer.room):
-			anchor = lead
-	var next := pointer.step(step, leads, anchor, walk.eye)
-	if leads.size() == 1 and walk.body.global_position.distance_to(next.approach) < 0.25:
+		if lead and lead.tabbable and _hop_index(leads, lead.key) != -1 and (room == -1 or lead.room == room):
+			anchor_key = lead.key
+	var origin := _hop_origin
+	var heading := _hop_heading
+	var at_start := false
+	var next_key := ""
+	if not anchor_key.is_empty():
+		var origin_index := _hop_index(leads, origin)
+		if anchor_key != _hop_last or origin_index == -1 or (_hop_at_start and anchor_key == origin and step != heading):
+			origin = anchor_key
+			heading = step
+			origin_index = _hop_index(leads, origin)
+		var order := _hop_tour(leads, origin_index, heading)
+		var anchor_index := _hop_index(order, anchor_key)
+		next_key = order[posmod(anchor_index + step, order.size())].key
+	else:
+		next_key = _hop_start(leads, step, room)
+		origin = next_key
+		heading = step
+		at_start = true
+	var local_target: Target = _people.get(next_key)
+	if leads.size() == 1 and local_target and walk.body.global_position.distance_to(local_target.approach) < 0.25:
 		return
-	_jump_to(next.key, null, true)
+	_jump_to(next_key, null, true, [origin, next_key, heading, at_start])
 
 
 func _push_history(stack: Array[String], key: String) -> void:
@@ -931,13 +1048,13 @@ func _jump_history(forward: bool) -> void:
 		if _jump_agent_stamp(candidate).is_empty():
 			continue
 		_push_history(opposite, current)
-		_jump_to(candidate, null, false, false)
+		_jump_to(candidate, null, false)
 		return
 	if _session.link.host_state == "connected":
 		feedback.caption("No next agent" if forward else "No previous agent")
 
 
-func _jump_to(key: String, tab_target: Target = null, same_floor_only := false, record_history := true) -> void:
+func _jump_to(key: String, tab_target: Target = null, record_history := true, hop: Array = []) -> void:
 	if key.is_empty() or not lift.done or _ride.visible or _fade.visible or _card.visible or hire.visible or dismiss.visible or viewer.visible or held.holding or picker.visible:
 		return
 	if not _link_ready():
@@ -963,7 +1080,7 @@ func _jump_to(key: String, tab_target: Target = null, same_floor_only := false, 
 	_jump_key = key
 	# Leaving the last desk may just have packed this one onto another floor.
 	_jump_stamp = _jump_agent_stamp(key)
-	_jump_same_floor_only = same_floor_only and _binder.seating.location(key).x == _binder.current_floor
+	_pending_hop = hop
 	_fade.start(_session.reduced_motion)
 
 
@@ -993,17 +1110,16 @@ func _visit() -> void:
 	if not _jump_key.is_empty():
 		var key := _jump_key
 		var stamp := _jump_stamp
-		var same_floor_only := _jump_same_floor_only
+		var hop := _pending_hop
 		_jump_key = ""
 		_jump_stamp = []
+		_pending_hop = []
 		_aim = null
 		_tab_prompt = false
-		_jump_same_floor_only = false
 		var link := _session.link
 		var place := _binder.seating.location(key)
 		if link.state != SessionState.Link.State.READY or link.host_state not in ["", "connected"] \
-			or _session.mirror.needs_snapshot or _binder.stale or _jump_agent_stamp(key) != stamp \
-			or (same_floor_only and place.x != _binder.current_floor):
+			or _session.mirror.needs_snapshot or _binder.stale or _jump_agent_stamp(key) != stamp:
 			_cancel()
 			pointer.select(null)
 			return
@@ -1022,6 +1138,15 @@ func _visit() -> void:
 			return
 		_last_hop_key = key
 		_hop_floor = _binder.current_floor
+		if hop.size() == 4:
+			_hop_origin = hop[0]
+			_hop_last = hop[1]
+			_hop_heading = hop[2]
+			_hop_at_start = hop[3]
+		else:
+			_hop_origin = ""
+			_hop_last = ""
+			_hop_at_start = false
 		_acknowledge_lead(key)
 		return
 	# Recheck both the occupant (including a helper's parent) and the path
@@ -1044,7 +1169,7 @@ func _arrived() -> void:
 	if target.desk and target.key.is_empty():
 		_aim = null
 		_tab_prompt = false
-		_last_hop_key = ""
+		_clear_hop_tour()
 		pointer.select(null)
 		hire.open(target.identity)
 		return
