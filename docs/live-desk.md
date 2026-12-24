@@ -77,11 +77,11 @@ After checking the approach and identity, `Session.focus(key)` watches the selec
 
 ## Open a file from the terminal
 
-Click a path in the seated panel or in fullscreen to open the file large over the terminal. World links absolute paths, `~/` paths and `file:///` URIs. In plain text the file name needs an extension, so slash commands and dates stay text. An OSC 8 link can point at any file. Web links still open in your browser. A file path never leaves World.
+Click a path in the seated panel or in fullscreen to open the file large over the terminal. World links absolute paths, Windows drive paths, `~/` paths and `file:///` URIs. In plain text the file name needs an extension, so slash commands and dates stay text, and a path with spaces needs quotes or backticks around it. An OSC 8 link can point at any file. Web links still open in your browser. A file path never leaves World.
 
 The file is read from the agent's own PC, through that PC's Ovis host, and only after the click. The host decides what you may read: it refuses watch-only devices and protected folders. World shows PNG, JPEG and WebP up to 4 MiB, 40 megapixels and 16,384 pixels a side. For any other type it shows the name, folder, size and PC without reading the file. Contents stay in memory until you close the file.
 
-While a file is open, no key, paste, click, wheel or dictation reaches the terminal. **Esc**, **Close** or a click outside closes the file and cancels an unfinished read. You keep your seat and input control. The file also closes if the agent, desk or floor changes or the link drops.
+While a file is open, no key, paste, click, wheel or dictation reaches the terminal. **Esc**, **Close** or a click outside closes the file and cancels an unfinished read. You keep your seat and input control. The file also closes if you switch to another app, the agent, desk or floor changes, or the link drops.
 
 ## Native input
 

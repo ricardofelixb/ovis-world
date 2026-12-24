@@ -46,12 +46,15 @@ function rowPaintedVisibleCell(before: EngineCell[] | null, after: EngineCell[] 
 const MAX_URL_LENGTH = 2048;
 const URL_RE = /https?:\/\/[^\s<>\u0000-\u001f\u007f-\u009f]+/gi;
 const UNSAFE_URL_CHARS_RE = /[\s\u0000-\u001f\u007f-\u009f]/;
-// A file URI, or a path from the root or home. A `:12` after it is not part of it.
-const FILE_RE = /(?:file:\/\/\/(?:[a-z]:\/)?|~?\/)[^\s<>"'`|:,;\u0000-\u001f\u007f-\u009f\u2500-\u257f]*/gi;
+// A file URI, or a path from a Windows drive, the root or home. A `:12` after it is not part of it.
+const FILE_START = String.raw`(?:file:\/\/\/(?:[a-z]:\/)?|(?<![\p{L}\p{N}_])[a-z]:(?:\\|\/(?!\/))|~?\/)`;
+const FILE_RE = new RegExp(String.raw`${FILE_START}[^\s<>"'\x60|:,;\u0000-\u001f\u007f-\u009f\u2500-\u257f]*`, "giu");
+// Quotes hold a whole path, spaces included. A second path inside makes it a command or a list.
+const QUOTED_FILE_RE = new RegExp(String.raw`(?<![\p{L}\p{N}_}])(["'\x60])(${FILE_START}(?:(?!\1|[\s=,:;|]${FILE_START}).)*)\1(?![\p{L}\p{N}])`, "giu");
 // Text before a slash that makes it the middle of a word, relative path, variable or pattern.
 const MID_PATH_RE = /[\p{L}\p{N}_.~/\\%+$*?&#@…)\]}>-]/u;
 // Without an extension, a slash command or a route looks the same. A number is a version, not a type.
-const FILE_NAME_RE = /[^/]\.(?=\d*[a-z])[a-z0-9]{1,16}$/i;
+const FILE_NAME_RE = /[^/\\]\.(?=\d*[a-z])[a-z0-9]{1,16}$/i;
 
 export type CompactRun =
   | [x: number, text: string]
@@ -111,6 +114,10 @@ function linkTarget(uri: string): LinkTarget | null {
   return url ? [url] : fileTarget(uri);
 }
 
+function namedFile(text: string): LinkTarget | null {
+  return FILE_NAME_RE.test(text) && !/[*?{}]/.test(text) ? fileTarget(text) : null;
+}
+
 function trimLinkMatch(raw: string): string {
   let url = raw;
   while (url.length > 0) {
@@ -148,11 +155,16 @@ function linksEqual(a: LinkSpan[] | undefined, b: LinkSpan[]): boolean {
 }
 
 function extractLogicalLineLinks(
-  rowIndices: number[],
+  visibleRows: number[],
   getRow: (y: number) => EngineRowText | null,
   cols: number,
   out: Map<number, LinkSpan[]>,
 ): void {
+  // Read on past the screen's edges, as far as a link can reach. Cut there, one names something else.
+  const rowIndices = visibleRows.slice();
+  const reach = Math.ceil(MAX_URL_LENGTH / cols);
+  for (let n = 0; n < reach && getRow(rowIndices[0]!)?.continues; n++) rowIndices.unshift(rowIndices[0]! - 1);
+  for (let n = 0; n < reach && getRow(rowIndices.at(-1)! + 1)?.continues; n++) rowIndices.push(rowIndices.at(-1)! + 1);
   const oscOwned = new Map<number, Uint8Array>();
   let lineText = "";
   const charRow: number[] = [];
@@ -261,11 +273,18 @@ function extractLogicalLineLinks(
   }
 
   // 3. Plain-text files. Blank the URLs first, so that their paths never count.
-  const rest = lineText.replace(URL_RE, url => " ".repeat(url.length));
+  let rest = lineText.replace(URL_RE, url => " ".repeat(url.length));
+  rest = rest.replace(QUOTED_FILE_RE, (quoted: string, _quote, body: string, at: number) => {
+    const text = body.replace(/(?::\d+){1,2}$/, "");
+    const target = namedFile(text);
+    if (target) addLink(at + 1, text, target);
+    // With a space in it, a part would name another file.
+    return target || /\s/.test(body) ? " ".repeat(quoted.length) : quoted;
+  });
   for (const match of rest.matchAll(FILE_RE)) {
     if (match.index > 0 && MID_PATH_RE.test(rest[match.index - 1]!)) continue;
     const text = trimLinkMatch(match[0]);
-    const target = FILE_NAME_RE.test(text) && !/[*?{}]/.test(text) ? fileTarget(text) : null;
+    const target = namedFile(text);
     if (target) addLink(match.index, text, target);
   }
 
@@ -946,7 +965,8 @@ export class TerminalScreen {
         visited.set(index, runs);
       });
       const { viewportTop } = engine.history();
-      const need = new Set<number>();
+      // The last row's link can change below the screen, with no visible row changed.
+      const need = new Set([rows - 1]);
       if (viewportTop !== this.lastViewportTop) {
         for (let y = 0; y < rows; y++) need.add(y);
       } else {
