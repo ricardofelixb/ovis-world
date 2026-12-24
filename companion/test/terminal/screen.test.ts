@@ -846,6 +846,9 @@ test("a wrap links neither piece, however whole the upper one looks", async () =
     [edge("/home/ricardo/projects/acme/test/fixtures/linux/rootfs"), "  /home/deploy/.config/app/settings.conf"],
     [edge(`${root}/web/app/[id]`), "  /page.tsx"],
     [edge(`${root}/web/app/(auth)`), "  /page.tsx"],
+    [edge(`${root}/web/(app)/x/(auth)`), "  /page.tsx"],
+    // A backup holds a copy of the folders above it, so the rest of its path starts like the whole.
+    [edge("/home/ricardo/backups/2026-12-24/laptop-before-reinstall"), "  /home/ricardo/notes.md"],
     [edge(`${root}/web/src/app.`), "  config.ts"],
     // A middle row is one unbroken piece of the same path.
     [edge(`${root}/web/aaaaaaaaaaaa`), `  ${"b".repeat(78)}`, "  /page.tsx"],
@@ -871,6 +874,21 @@ test("separate lines that each hold a whole path stay links", async () => {
   ] as const) {
     const links = await linksOf(`${above}\r\n${below}`, 80);
     expect(links.flat(), `${above}|${below}`).toHaveLength(count);
+  }
+});
+
+test("a row that starts over from the same place is a path of its own", async () => {
+  const root = "/home/ricardo/projects/ovis-world/game";
+  // Each upper path reaches the right edge.
+  for (const [above, below, cols] of [
+    [`${root}/core/terminal/terminal_view.gd`, `${root}/core/files/file_viewer.gd`, 76],
+    ["game/core/terminal/renderers/terminal_view.gd", "game/core/files/file_viewer.gd:12", 52],
+    ["~/projects/ovis-world/docs/screens/terminal.png", "~/Downloads/shot.png", 54],
+    ["C:\\Users\\ricardo\\projects\\ovis\\screen.png", "C:\\Users\\ricardo\\shot.png", 48],
+    ["(/home/ricardo/projects/ovis-world/a.png)", "/tmp/shot.png", 46],
+  ] as const) {
+    const links = await linksOf(`  ${above}\r\n  ${below}`, cols);
+    expect(links.flat(), `${above}|${below}`).toHaveLength(2);
   }
 });
 
