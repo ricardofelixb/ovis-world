@@ -78,6 +78,8 @@ const GLUED_BEFORE_RE = /(?:\)|[\p{L}\p{N}]'|\\ )$/u;
 const GLUED_AFTER_RE = /^\([^()\s]*\)(?:[/\\]|\.[a-z0-9])/i;
 // Two names deep: a top folder such as `/home/` is shared by unrelated paths.
 const DEEP_FOLDER_RE = /[^/\\:][/\\][^/\\]+[/\\]$/;
+// Where a path starts from: the home folder, or its first two folders.
+const PATH_START_RE = /^(?:~[/\\]|(?:[a-z]:)?[/\\](?:[^/\\]+[/\\]){2}|(?:[^/\\:~]+[/\\]){2})/i;
 // An agent's own wrap leaves a few columns free at most.
 const WRAP_SLACK = 8;
 // The indent and gutter before a row's text, and the border after it.
@@ -209,16 +211,26 @@ function cellText(row: EngineRowText, col: number): string {
   return row.graphemes.get(col) ?? (code ? String.fromCodePoint(code) : " ");
 }
 
+function namesFile(word: string): boolean {
+  return FILE_NAME_RE.test(splitLine(trimLinkMatch(word))[0]);
+}
+
 /** Whether the path on a row plainly ends with it. Its spelling can't tell: `conf.d` is a folder. */
 function endsPath(word: string, next: string): boolean {
   if (splitLine(word)[1] || /[,;:!?>"'\x60]$/.test(word)) return true;
   // A full stop or a bracket is part of a name such as `app.` + `config.ts` or `[id]`.
   if (/\w\.$/.test(word) && /^(?:[~/\\]|[a-z]:)/i.test(next)) return true;
   const close = word.at(-1)!, open = "([{"[")]}".indexOf(close)];
-  if (open && word.split(close).length > word.split(open).length) return true;
-  // The next row lists a neighbour, not the rest of this path.
-  const folder = /^.*[/\\]/.exec(word.replace(/^[("'\x60[{<]+/, ""))?.[0];
-  return !!folder && DEEP_FOLDER_RE.test(folder) && next.startsWith(folder);
+  // A bracket that closes one around the whole word, or one opened before it.
+  if (open && (word.split(close).length > word.split(open).length ||
+      word[0] === open && !word.slice(1, -1).includes(close))) return true;
+  // The next row starts over from the same place, which the rest of a path never does.
+  const path = word.replace(/^[("'\x60[{<]+/, "");
+  const folder = /^.*[/\\]/.exec(path)?.[0];
+  if (folder && DEEP_FOLDER_RE.test(folder) && next.startsWith(folder)) return true;
+  // Across folders, both must name a file: a backup's folder wraps before a copy of its own start.
+  const start = PATH_START_RE.exec(path)?.[0];
+  return !!start && next.startsWith(start) && namesFile(path) && namesFile(/^\S*/.exec(next)![0]);
 }
 
 /**
