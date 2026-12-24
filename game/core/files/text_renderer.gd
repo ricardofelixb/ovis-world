@@ -18,7 +18,8 @@ const LANGUAGES := {
 	"rs": [["//", "/*"], ['"'], "as async await break const continue crate dyn else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while"],
 	"py": [["#"], ['"""', "'''", '"', "'"], "False None True and as assert async await break case class continue def del elif else except finally for from global if import in is lambda match nonlocal not or pass raise return try while with yield"],
 	"json": [[], ['"'], "false null true"],
-	"yaml": [["#"], ['"', "'"], "false no null off on true yes"],
+	# No single quote: an apostrophe in plain text would color every line after it.
+	"yaml": [["#"], ['"'], "false no null off on true yes"],
 	"toml": [["#"], ['"""', "'''", '"', "'"], "false true"],
 }
 const ALIASES := {"tsx":"ts", "js":"ts", "jsx":"ts", "yml":"yaml"}
@@ -142,7 +143,7 @@ static func _colors(extension: String) -> CodeHighlighter:
 	for opener: String in language[0]:
 		colors.add_color_region(opener, "*/" if opener == "/*" else "", UiTheme.MUTED, opener != "/*")
 	for quote: String in language[1]:
-		colors.add_color_region(quote, quote, UiTheme.DANGER_BORDER, quote.length() == 1 and quote != "`")
+		colors.add_color_region(quote, quote, UiTheme.DANGER_BORDER) # With line_only, Godot ignores the closing quote.
 	for word in str(language[2]).split(" "):
 		colors.add_keyword_color(word, UiTheme.BRASS)
 	return colors
