@@ -2,6 +2,7 @@ extends "res://tests/interaction/desktop_case.gd"
 
 const ImageRenderer = preload("res://core/files/image_renderer.gd")
 const TextRenderer = preload("res://core/files/text_renderer.gd")
+const UiTheme = preload("res://core/ui/theme.gd")
 const PATH := "~/renders/dusk.png"
 
 var tree := Engine.get_main_loop() as SceneTree
@@ -335,6 +336,31 @@ func _source(count: int) -> String:
 
 func _highlighted(edit: CodeEdit) -> Array:
 	return range(edit.get_line_count()).filter(func(i: int) -> bool: return edit.get_line_background_color(i).a > 0)
+
+
+# The color of the character where `part` starts.
+func _color(edit: CodeEdit, line: int, part: String) -> Color:
+	var color := edit.get_theme_color("font_readonly_color")
+	var regions := edit.syntax_highlighter.get_line_syntax_highlighting(line)
+	for column: int in regions:
+		if column <= edit.get_line(line).find(part):
+			color = regions[column].color
+	return color
+
+
+func test_a_closed_string_ends_its_color() -> void:
+	_sit()
+	var edit := _open_text("a.gd", "print(\"name\", 42, 'x', 7) # note\nvar total := 1")
+	if edit:
+		check(_color(edit, 0, "name") == UiTheme.DANGER_BORDER and _color(edit, 0, "x") == UiTheme.DANGER_BORDER, "strings are colored")
+		check(_color(edit, 0, "42") == UiTheme.RIM and _color(edit, 0, "7)") == UiTheme.RIM, "a number after a string has its own color")
+		check(_color(edit, 0, "# note") == UiTheme.MUTED, "and so has a comment")
+		check(_color(edit, 1, "var") == UiTheme.BRASS, "and the next line")
+	_key(KEY_ESCAPE)
+	edit = _open_text("a.yaml", "owner: Fern's PC\nport: 80")
+	if edit:
+		check(_color(edit, 1, "80") == UiTheme.RIM, "an apostrophe in plain YAML colors no later line")
+	_done()
 
 
 func test_a_text_file_opens_at_the_line_its_link_names() -> void:
