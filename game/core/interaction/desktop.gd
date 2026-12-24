@@ -1228,6 +1228,7 @@ func _notification(what: int) -> void:
 			hire.close()
 		if dismiss.visible:
 			dismiss.close()
+		viewer.close()
 
 
 func _input(event: InputEvent) -> void:
