@@ -243,3 +243,74 @@ func test_pending_placement_is_not_a_reservation_and_cannot_survive_lost_authori
 		_snapshot(session, {LEAD.key:LEAD})
 		check(binder.stations[desk - 1].key != LEAD.key, "cancel on %s" % event)
 		binder.get_parent().free()
+
+
+func _overflow(session: SessionState) -> Dictionary:
+	var rows := {}
+	for id: String in ["a", "b", "c", "d"]:
+		rows[id] = LEAD.merged({"key":id, "workspaceId":id, "paneId":id, "terminalId":id}, true)
+	_snapshot(session, rows)
+	return rows
+
+
+func test_focused_overflow_desk_waits_to_pack_until_the_user_leaves() -> void:
+	var session := SessionState.new()
+	var binder := _mount(session)
+	var rows := _overflow(session)
+	binder.travel(2)
+	var camera := Camera3D.new()
+	binder.add_child(camera)
+	camera.make_current()
+	camera.global_position = binder.stations[0].desk.global_position
+	session.focus("d")
+	check(session.focused_agent_key == "d", "watching the overflow desk")
+	rows.erase("b")
+	_snapshot(session, rows)
+	check(session.focused_agent_key == "d" and session.desk_agent_key == "d", "packing never ends a visit")
+	check(binder.seating.location("d") == Vector2i(2, 1) and binder.current_floor == 2, "the desk stays under the user")
+	session.depart()
+	check(binder.seating.location("d") == Vector2i(1, 5) and binder.floors.size() == 1, "leaving packs it down")
+	check(binder.current_floor == 1 and binder.stations[4].key == "d", "follow the machine off its dropped floor")
+	binder.get_parent().free()
+
+
+func test_travel_from_a_held_floor_reaches_the_chosen_floor_after_it_drops() -> void:
+	var session := SessionState.new()
+	var binder := _mount(session)
+	var rows := _overflow(session)
+	rows["z"] = LEAD.merged({"key":"z", "machineId":"z", "paneId":"z"}, true)
+	var machines := {"pc":MACHINE, "z":MACHINE}
+	_snapshot(session, rows, machines)
+	binder.travel(2)
+	var camera := Camera3D.new()
+	binder.add_child(camera)
+	camera.make_current()
+	camera.global_position = binder.stations[0].desk.global_position
+	session.focus("d")
+	rows.erase("b")
+	_snapshot(session, rows, machines)
+	check(binder.floors.size() == 3 and session.focused_agent_key == "d", "the pack is held")
+	binder.travel(3)
+	check(binder.floors.size() == 2 and binder.current_floor == 2 and binder.seating.floor_machine(2) == "z",
+		"arrive at the chosen machine under its new number")
+	binder.get_parent().free()
+
+
+func test_pending_hire_survives_packing_and_ends_with_its_floor() -> void:
+	for drops: bool in [false, true]:
+		var session := SessionState.new()
+		var binder := _mount(session)
+		var rows := _overflow(session)
+		if not drops:
+			rows["e"] = LEAD.merged({"key":"e", "workspaceId":"e", "paneId":"e"}, true)
+			_snapshot(session, rows)
+		binder.place_hire(2, 12, STARTED)
+		check(binder._hire != null, "waiting for the new lead")
+		rows.erase("b")
+		_snapshot(session, rows)
+		check((binder._hire == null) == drops, "the placement lives as long as its floor")
+		check(binder.floors.size() == (1 if drops else 2), "overflow packed")
+		rows[LEAD.key] = LEAD
+		_snapshot(session, rows)
+		check(binder.seating.location(LEAD.key) == (Vector2i(2, 1) if drops else Vector2i(2, 12)), "seat the hire")
+		binder.get_parent().free()

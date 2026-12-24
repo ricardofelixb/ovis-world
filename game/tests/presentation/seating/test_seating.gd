@@ -1080,3 +1080,39 @@ func test_packing_below_an_unreported_floor_keeps_the_packed_preference() -> voi
 	check(seats.location("conv:pc:a/0") == Vector2i(1, 1) and seats.location("conv:pc:b/0") == Vector2i(1, 5), "floor 1 gets its rooms back")
 	check(seats.location("conv:pc:d/0") == Vector2i(2, 5) and seats.floor_count == 2, "d stays on the packed floor")
 	DirAccess.remove_absolute(path)
+
+
+func test_pinned_lead_keeps_its_exact_address_until_released() -> void:
+	var path := "user://seating-pinned-%s.json" % OS.get_process_id()
+	# a/1 could join its team, and d could take a vacant room on floor 2.
+	var agents := _sparse(path, "pc", {"a/0": 0, "b/0": 4, "c/0": 8, "x/0": 12, "a/1": 24, "d/0": 28})
+	agents["helper"] = {"machineId": "pc", "parentKey": "conv:pc:a/1"}
+	var seats := Seating.new()
+	seats.configure(path)
+	seats.reconcile(agents, "", Vector2i.ZERO, {}, "helper")
+	check(seats.location("conv:pc:a/1") == Vector2i(3, 1), "watching a helper pins its lead")
+	check(seats.location("conv:pc:d/0") == Vector2i(2, 5), "its neighbour still packs")
+	check(seats.packing_held, "remember the deferred move")
+	seats.reconcile(agents, "", Vector2i.ZERO, {}, "helper")
+	check(seats.location("conv:pc:a/1") == Vector2i(3, 1), "an ordinary refresh does not release it")
+	seats.reconcile(agents)
+	check(seats.location("conv:pc:a/1") == Vector2i(1, 2) and seats.floor_count == 2, "release packs it down")
+	check(not seats.packing_held, "nothing left to do")
+	DirAccess.remove_absolute(path)
+
+
+func test_packing_never_drops_a_floor_below_the_pinned_lead() -> void:
+	var live := {"state": "connected"}
+	var agents := {"z": _lead("z", "z"), "y": _lead("y", "y")}
+	for i in 4:
+		agents["a%d" % i] = _lead("a", str(i))
+	var machines := {"a": live, "y": live, "z": live}
+	var seats := Seating.new()
+	seats.reconcile(agents, "", Vector2i.ZERO, machines)
+	check(seats.location("a3") == Vector2i(2, 1) and seats.location("y") == Vector2i(3, 1), "a overflows below y")
+	agents.erase("a0")
+	seats.reconcile(agents, "", Vector2i.ZERO, machines, "y")
+	check(seats.location("y") == Vector2i(3, 1) and seats.packing_held, "packing another machine would renumber the pinned floor")
+	seats.reconcile(agents, "", Vector2i.ZERO, machines)
+	check(seats.location("a3") == Vector2i(1, 1) and seats.location("y") == Vector2i(2, 1)
+		and seats.location("z") == Vector2i(3, 1), "pack and renumber once released")
