@@ -2,7 +2,7 @@
 
 Meridian needs screen-space lighting and volumetric fog. Keep Forward+ on desktop, with Vulkan or D3D12 where available and Metal on macOS. Compatibility is unsupported for Meridian in e01. Import S3TC/BPTC for desktop x64 and ETC2/ASTC for Apple silicon. Export presets and cross-compilation do not prove runtime support.
 
-Press Esc to change the graphics preset. Low uses spatial FSR at 77% render scale, coarser mesh LODs, 2x anisotropy, and lighter scene detail for weak GPUs. Low and Medium drop screen-space effects. Selecting a preset resets the individual effect switches.
+Press Esc to change the graphics preset or adjust **Render resolution** from 50% to 150%. Below 100% the game uses spatial FSR. At 100% and above it uses bilinear scaling. Low starts at 77% and uses coarser mesh LODs, 2x anisotropy, and lighter scene detail for weak GPUs. The other presets start at 100%. Low and Medium drop screen-space effects. Selecting a preset resets render resolution and the individual effect switches to that preset's defaults.
 
 ## Interpreting frame times
 

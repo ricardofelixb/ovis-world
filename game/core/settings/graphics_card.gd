@@ -14,6 +14,9 @@ const DOUBLE_CLICK_MS := 500
 var open_url: Callable = func(url: String) -> Error: return OS.shell_open(url)
 var request_latest: Callable
 var _picker := OptionButton.new()
+var _scale_label := Label.new()
+var _scale_slider := HSlider.new()
+var _scale_dragging := false
 var _card := PanelContainer.new()
 var _bindings: Dictionary[String, Button] = {}
 var _groups: Array[Button] = []
@@ -93,6 +96,20 @@ func _ready() -> void:
 	_picker.item_selected.connect(func(index: int) -> void:
 		_graphics.select(_picker.get_item_text(index).to_lower())
 		_changed())
+	_scale_label.name = "RenderScaleLabel"
+	column.add_child(_scale_label)
+	_scale_slider.name = "RenderScaleSlider"
+	_scale_slider.min_value = _graphics.RENDER_SCALE_RANGE[0]
+	_scale_slider.max_value = _graphics.RENDER_SCALE_RANGE[1]
+	_scale_slider.step = _graphics.RENDER_SCALE_RANGE[2]
+	column.add_child(_scale_slider)
+	# Resizing the 3D buffers on every drag step drops frames, so a drag applies on release.
+	_scale_slider.drag_started.connect(func() -> void: _scale_dragging = true)
+	_scale_slider.drag_ended.connect(func(_moved: bool) -> void: _apply_scale())
+	_scale_slider.value_changed.connect(func(value: float) -> void:
+		_scale_label.text = _scale_text(int(value))
+		if not _scale_dragging:
+			_apply_scale())
 	for key: String in _graphics.TOGGLES:
 		var button := CheckBox.new()
 		button.text = _graphics.TOGGLES[key]
@@ -148,6 +165,9 @@ func _ready() -> void:
 			_picker.grab_focus()
 			_list.scroll_vertical = 0
 		else:
+			# Godot skips drag_ended if the last input event was already handled.
+			if _scale_dragging:
+				_apply_scale()
 			for group in _groups:
 				group.button_pressed = false
 			_voices_fold.button_pressed = false
@@ -165,14 +185,38 @@ static func _motion_blur_label(value: int) -> String:
 	return "Motion blur    Off" if value == 0 else "Motion blur    %d%%" % value
 
 
+static func _scale_text(value: int) -> String:
+	return "Render resolution    %d%%" % value
+
+
+func _show_scale() -> void:
+	_scale_slider.set_value_no_signal(_graphics.render_scale)
+	_scale_label.text = _scale_text(_graphics.render_scale)
+
+
+# Skips the full apply, which would restart Meridian's reflection warm-up.
+func _apply_scale() -> void:
+	_scale_dragging = false
+	if int(_scale_slider.value) == _graphics.render_scale:
+		return
+	_graphics.set_render_scale(int(_scale_slider.value))
+	_graphics.scale_view(get_viewport(), _graphics.render_scale)
+	_save()
+
+
 func _apply() -> void:
 	_graphics.apply(get_viewport(), get_viewport().find_world_3d().environment)
 	for key: String in _buttons:
 		_buttons[key].set_pressed_no_signal(_graphics.enabled(key))
+	_show_scale()
 
 
 func _changed() -> void:
 	_apply()
+	_save()
+
+
+func _save() -> void:
 	if _graphics.save() != OK:
 		push_error("Could not save graphics settings")
 

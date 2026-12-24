@@ -14,7 +14,7 @@ Optimize Meridian's **0.1% low FPS**, **1% low FPS**, and **median FPS** on **Ul
 
 ## Rules
 
-- **No quality cheats.** Never lower preset parameters in `game/core/settings/presets.gd`, drop Ultra supersampling, disable lighting/fog/reflection/shadow features, or relax `review/perf/budgets.yaml` just to raise FPS.
+- **No quality cheats.** Never lower a preset's starting resolution or other quality settings in `game/core/settings/presets.gd`, disable lighting/fog/reflection/shadow features, or relax `review/perf/budgets.yaml` just to raise FPS.
 - **Fair measurements.** Run on an idle PC: no game, no other agents, no GPU job. Check `nvidia-smi` and `uptime` first. If it isn't idle, wait or note the load clearly, and keep it the same before and after.
 - **Ultra first.** Pick work that improves Ultra. Fix a problem seen only on High if it is a real hitch in play, such as main-thread work or a shader compile, or if your change caused it.
 - **No target FPS.** Fast enough is never a reason to stop. Any gain that repeats counts, in the lows or the median.
