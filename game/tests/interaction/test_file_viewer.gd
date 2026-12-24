@@ -1,6 +1,7 @@
 extends "res://tests/interaction/desktop_case.gd"
 
 const ImageRenderer = preload("res://core/files/image_renderer.gd")
+const TextRenderer = preload("res://core/files/text_renderer.gd")
 const PATH := "~/renders/dusk.png"
 
 var tree := Engine.get_main_loop() as SceneTree
@@ -291,7 +292,7 @@ func test_late_replies_are_dropped() -> void:
 
 func test_a_type_without_a_renderer_shows_its_details_and_is_never_read() -> void:
 	_sit()
-	for file: Array in [["text", "text/x-python"], ["binary", "application/zip"], ["image", "image/svg+xml"], ["image", "image/gif"]]:
+	for file: Array in [["video", "video/mp4"], ["binary", "application/zip"], ["image", "image/svg+xml"], ["image", "image/gif"]]:
 		_click_file("/srv/app/thing.x")
 		peer.frames.clear()
 		_info({"path":"/srv/app/thing.x", "name":"thing.x", "size":5 * 1024 * 1024 * 1024, "kind":file[0], "mime":file[1]})
@@ -306,6 +307,156 @@ func test_a_type_without_a_renderer_shows_its_details_and_is_never_read() -> voi
 	_end()
 	_settle()
 	check(_says("No preview for this type yet"), "bytes decide the type: %s" % [_texts()])
+	_done()
+
+
+func _text_view() -> TextRenderer:
+	for node in controls.viewer.find_children("*", "Control", true, false):
+		if node is TextRenderer and not node.is_queued_for_deletion():
+			return node
+	return null
+
+
+func _open_text(file_name: String, text: String, line := 0) -> CodeEdit:
+	var path := "/srv/app/" + file_name
+	_click_file(path, line)
+	_info({"path":path, "name":file_name, "kind":"text", "mime":"text/plain", "size":text.length()})
+	_chunk(text.to_utf8_buffer())
+	_end()
+	_settle()
+	peer.frames.clear()
+	var view := _text_view()
+	return view.find_children("*", "CodeEdit", true, false)[0] if view else null
+
+
+func _source(count: int) -> String:
+	return "\n".join(range(1, count + 1).map(func(n: int) -> String: return "var value_%d := %d" % [n, n]))
+
+
+func _highlighted(edit: CodeEdit) -> Array:
+	return range(edit.get_line_count()).filter(func(i: int) -> bool: return edit.get_line_background_color(i).a > 0)
+
+
+func test_a_text_file_opens_at_the_line_its_link_names() -> void:
+	_sit()
+	var source := _source(300)
+	var edit := _open_text("sheep.gd", source, 120)
+	check(edit and edit.text == source and not edit.editable and edit.gutters_draw_line_numbers, "shows it read only, with numbers")
+	if not edit:
+		_done()
+		return
+	var above := 119 - edit.get_first_visible_line()
+	var below := edit.get_last_full_visible_line() - 119
+	check(above > 5 and absi(above - below) <= 1 and _highlighted(edit) == [119], "line 120 is in the middle and marked: %d %d" % [above, below])
+	check(edit.syntax_highlighter is CodeHighlighter and edit.get_theme_font_size("font_size") == controls.viewer._panel.theme.default_font_size,
+		"code has colors, at the frame's text size")
+	_key(KEY_ESCAPE)
+	edit = _open_text("sheep.gd", source, 9999)
+	check(edit.get_last_full_visible_line() == 299 and _highlighted(edit) == [299], "a line past the end goes to the last one")
+	_key(KEY_ESCAPE)
+	edit = _open_text("build.log", "x\n".repeat(30000))
+	check(edit.get_first_visible_line() == 0 and _highlighted(edit).is_empty() and not edit.syntax_highlighter, "no line, no colors")
+	check(_says("Showing the first 20,000 lines"), "the frame says it is cut: %s" % [_texts()])
+	_key(KEY_ESCAPE)
+	_open_text("notes.md", "# Title")
+	check(not _says("Showing"), "a whole file has no note: %s" % [_texts()])
+	_key(KEY_ESCAPE)
+	_click_file("/srv/app/core")
+	_info({"path":"/srv/app/core", "name":"core", "kind":"text", "mime":"text/plain"})
+	_chunk(PackedByteArray([0x7f, 0x45, 0x4c, 0x46, 0]))
+	_end()
+	_settle()
+	check(_says("No preview for this type yet") and not _text_view(), "a NUL byte means it is not text: %s" % [_texts()])
+	_done()
+
+
+func test_keys_scroll_and_copy_a_text_file_and_none_reach_the_agent() -> void:
+	_sit()
+	var edit := _open_text("sheep.gd", "a".repeat(500) + "\n" + _source(300))
+	if not edit:
+		check(false, "no text shown")
+		_done()
+		return
+	var page := edit.get_visible_line_count()
+	for step: Array in [[KEY_DOWN, 1], [KEY_DOWN, 2], [KEY_UP, 1], [KEY_PAGEDOWN, 1 + page], [KEY_PAGEUP, 1]]:
+		var code: Key = step[0]
+		var row: int = step[1]
+		_key(code)
+		_key(code, false)
+		check(int(edit.scroll_vertical) == row, "%s scrolls to %d: %d" % [OS.get_keycode_string(code), row, edit.scroll_vertical])
+	_key(KEY_END)
+	check(edit.get_last_full_visible_line() == 300, "End goes to the last line")
+	_key(KEY_HOME)
+	check(edit.get_first_visible_line() == 0, "Home goes to the first")
+	_key(KEY_RIGHT)
+	check(edit.scroll_horizontal > 0, "Right goes along a long line")
+	_key(KEY_LEFT)
+	check(edit.scroll_horizontal == 0, "and Left back")
+	var copied: Array[String] = []
+	_text_view().clipboard_set = func(text: String) -> void: copied.append(text)
+	_key(KEY_C, true, true)
+	check(copied.is_empty(), "nothing selected copies nothing")
+	edit.select(1, 4, 2, 5)
+	_key(KEY_C, true, true)
+	check(copied == ["value_1 := 1\nvar v"], "Ctrl+C copies the selection: %s" % [copied])
+	var before := edit.text
+	for code: Key in [KEY_A, KEY_X, KEY_V, KEY_Z]:
+		_key(code, true, true)
+		_key(code)
+	for code: Key in [KEY_ENTER, KEY_BACKSPACE, KEY_DELETE, KEY_TAB, KEY_MENU]:
+		_key(code)
+	check(edit.text == before and not edit.is_menu_visible(), "nothing changes the text")
+	check(peer.frames.is_empty() and controls.walk.seated, "nothing reaches the agent: %s" % [_types()])
+	_key(KEY_ESCAPE)
+	check(not controls.viewer.visible and peer.frames.is_empty() and controls.walk.seated, "Escape closes it")
+	_done()
+
+
+func _at(edit: CodeEdit, line: int, column: int) -> Vector2:
+	var rect := Rect2(edit.get_rect_at_line_column(line, column))
+	return edit.get_global_rect().position + rect.position + Vector2(rect.size.x, rect.size.y / 2)
+
+
+func test_the_mouse_scrolls_and_selects_a_text_file() -> void:
+	_sit()
+	var edit := _open_text("sheep.gd", _source(300))
+	if not edit:
+		check(false, "no text shown")
+		_done()
+		return
+	var center := edit.get_global_rect().get_center()
+	_mouse(MOUSE_BUTTON_WHEEL_DOWN, center)
+	var wheeled := edit.scroll_vertical
+	check(wheeled > 0, "the wheel scrolls")
+	var pan := InputEventPanGesture.new()
+	pan.position = center
+	pan.delta = Vector2(0, 3)
+	root.push_input(pan)
+	check(edit.scroll_vertical > wheeled, "and so does a touchpad")
+	edit.scroll_vertical = 0
+	var drag := InputEventMouseButton.new()
+	drag.button_index = MOUSE_BUTTON_LEFT
+	drag.pressed = true
+	drag.position = _at(edit, 0, 4)
+	root.push_input(drag)
+	var move := InputEventMouseMotion.new()
+	move.button_mask = MOUSE_BUTTON_MASK_LEFT
+	move.position = _at(edit, 2, 5)
+	root.push_input(move)
+	drag = drag.duplicate()
+	drag.pressed = false
+	drag.position = move.position
+	root.push_input(drag)
+	var copied: Array[String] = []
+	_text_view().clipboard_set = func(text: String) -> void: copied.append(text)
+	_key(KEY_C, true, true)
+	check(copied.size() == 1 and copied[0].begins_with("value_1") and copied[0].count("\n") == 2, "a drag selects: %s" % [copied])
+	_mouse(MOUSE_BUTTON_RIGHT, center)
+	_mouse(MOUSE_BUTTON_MIDDLE, center)
+	check(not edit.is_menu_visible() and edit.text == _source(300), "no menu and no paste")
+	check(controls.viewer.visible and peer.frames.is_empty(), "nothing reaches the agent: %s" % [_types()])
+	_key(KEY_ESCAPE)
+	check(not controls.viewer.visible and controls.walk.seated, "Escape still closes after clicking in the text")
 	_done()
 
 
