@@ -1,7 +1,8 @@
 import { deflateSync } from "node:zlib";
 import { CELL_H, CELL_W, newEngine, type EngineCell, type EngineCursor, type EngineRowText,
   type GhosttyImage, type GhosttyPixels, type GhosttyRun, type WrittenColor } from "../ovis/ghostty";
-import { insertTextProblem } from "../ovis/protocol";
+import { isFilePath } from "../ovis/files";
+import { fileUriPath, insertTextProblem } from "../ovis/protocol";
 import type { TerminalKey, TerminalWheel } from "./input";
 import { applyTheme, localTheme } from "./theme";
 
@@ -45,6 +46,12 @@ function rowPaintedVisibleCell(before: EngineCell[] | null, after: EngineCell[] 
 const MAX_URL_LENGTH = 2048;
 const URL_RE = /https?:\/\/[^\s<>\u0000-\u001f\u007f-\u009f]+/gi;
 const UNSAFE_URL_CHARS_RE = /[\s\u0000-\u001f\u007f-\u009f]/;
+// A file URI, or a path from the root or home. A `:12` after it is not part of it.
+const FILE_RE = /(?:file:\/\/\/(?:[a-z]:\/)?|~?\/)[^\s<>"'`|:,;\u0000-\u001f\u007f-\u009f\u2500-\u257f]*/gi;
+// Text before a slash that makes it the middle of a word, relative path, variable or pattern.
+const MID_PATH_RE = /[\p{L}\p{N}_.~/\\%+$*?&#@…)\]}>-]/u;
+// Without an extension, a slash command or a route looks the same. A number is a version, not a type.
+const FILE_NAME_RE = /[^/]\.(?=\d*[a-z])[a-z0-9]{1,16}$/i;
 
 export type CompactRun =
   | [x: number, text: string]
@@ -52,8 +59,9 @@ export type CompactRun =
   | [x: number, text: string, fg: number | null, bg: number | null]
   | [x: number, text: string, fg: number | null, bg: number | null, flags: number]
   | [x: number, text: string, fg: number | null, bg: number | null, flags: number, width: 1 | 2];
-/** Half-open column range [startCol, endCol) for a validated http/https URL on one visible row. */
-export type LinkSpan = [startCol: number, endCol: number, url: string];
+type LinkTarget = [url: string] | [path: string, type: "file"];
+/** Half-open column range [startCol, endCol) for a validated http/https URL or a file path on one visible row. */
+export type LinkSpan = [startCol: number, endCol: number, ...target: LinkTarget];
 type Row = { index: number; runs: CompactRun[]; links?: LinkSpan[] };
 type Placement = [key: number, layer: number, z: number, x: number, y: number, w: number, h: number,
   srcX: number, srcY: number, srcW: number, srcH: number];
@@ -93,7 +101,17 @@ function sanitizeUrl(raw: string): string | null {
   return raw.replace(/^[a-z]+:/i, parsed.protocol);
 }
 
-function trimUrlMatch(raw: string): string {
+function fileTarget(raw: string): LinkTarget | null {
+  const path = /^file:/i.test(raw) ? fileUriPath(raw) : raw;
+  return isFilePath(path) ? [path, "file"] : null;
+}
+
+function linkTarget(uri: string): LinkTarget | null {
+  const url = sanitizeUrl(uri);
+  return url ? [url] : fileTarget(uri);
+}
+
+function trimLinkMatch(raw: string): string {
   let url = raw;
   while (url.length > 0) {
     const last = url[url.length - 1]!;
@@ -152,13 +170,13 @@ function extractLogicalLineLinks(
     oscOwned.set(y, owned);
     let curStart = -1;
     let curEnd = -1;
-    let curUrl = "";
+    let curTarget: LinkTarget | null = null;
     const flushOsc = () => {
-      if (curStart >= 0) {
-        spans.push([curStart, curEnd, curUrl]);
+      if (curTarget) {
+        spans.push([curStart, curEnd, ...curTarget]);
         curStart = -1;
         curEnd = -1;
-        curUrl = "";
+        curTarget = null;
       }
     };
     if (rt.hyperlinks.size > 0) {
@@ -171,19 +189,19 @@ function extractLogicalLineLinks(
         owned[col] = 1;
         const w = rt.widths[col] === 2 ? Math.min(2, cols - col) : 1;
         if (w === 2) owned[col + 1] = 1;
-        const safe = sanitizeUrl(rawUri);
-        if (!safe) {
+        const target = linkTarget(rawUri);
+        if (!target) {
           flushOsc();
           continue;
         }
         const nextEnd = col + w;
-        if (curStart >= 0 && curUrl === safe && col <= curEnd) {
+        if (curTarget?.[0] === target[0] && col <= curEnd) {
           if (nextEnd > curEnd) curEnd = nextEnd;
         } else {
           flushOsc();
           curStart = col;
           curEnd = nextEnd;
-          curUrl = safe;
+          curTarget = target;
         }
       }
       flushOsc();
@@ -205,44 +223,23 @@ function extractLogicalLineLinks(
     }
   }
 
-  // 2. Plain-text http:// and https:// URLs across the joined logical line.
-  URL_RE.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = URL_RE.exec(lineText)) !== null) {
-    const startIdx = match.index;
-    if (startIdx > 0 && /[A-Za-z0-9]/.test(lineText[startIdx - 1]!)) continue;
-    const trimmed = trimUrlMatch(match[0]);
-    const url = sanitizeUrl(trimmed);
-    if (!url) continue;
-    const endIdx = startIdx + trimmed.length;
-    let overlapsOsc = false;
+  function addLink(startIdx: number, text: string, target: LinkTarget) {
+    const endIdx = startIdx + text.length;
     for (let i = startIdx; i < endIdx; i++) {
-      const r = charRow[i]!;
       const c = charCol[i]!;
-      const w = charWidth[i]!;
-      const owned = oscOwned.get(r);
-      if (owned && (owned[c] || (w === 2 && c + 1 < cols && owned[c + 1]))) {
-        overlapsOsc = true;
-        break;
-      }
+      const owned = oscOwned.get(charRow[i]!);
+      if (owned && (owned[c] || (charWidth[i] === 2 && c + 1 < cols && owned[c + 1]))) return;
     }
-    if (overlapsOsc) continue;
     let segRow = -1;
     let segStart = -1;
     let segEnd = -1;
     const flushSeg = () => {
-      if (segRow >= 0 && segEnd > segStart) {
-        out.get(segRow)!.push([segStart, segEnd, url]);
-      }
-      segRow = -1;
-      segStart = -1;
-      segEnd = -1;
+      if (segRow >= 0 && segEnd > segStart) out.get(segRow)!.push([segStart, segEnd, ...target]);
     };
     for (let i = startIdx; i < endIdx; i++) {
       const r = charRow[i]!;
       const c = charCol[i]!;
-      const w = charWidth[i]!;
-      const nextEnd = Math.min(cols, c + w);
+      const nextEnd = Math.min(cols, c + charWidth[i]!);
       if (segRow === r && c <= segEnd) {
         if (nextEnd > segEnd) segEnd = nextEnd;
       } else {
@@ -253,6 +250,23 @@ function extractLogicalLineLinks(
       }
     }
     flushSeg();
+  }
+
+  // 2. Plain-text http:// and https:// URLs across the joined logical line.
+  for (const match of lineText.matchAll(URL_RE)) {
+    if (match.index > 0 && /[A-Za-z0-9]/.test(lineText[match.index - 1]!)) continue;
+    const text = trimLinkMatch(match[0]);
+    const url = sanitizeUrl(text);
+    if (url) addLink(match.index, text, [url]);
+  }
+
+  // 3. Plain-text files. Blank the URLs first, so that their paths never count.
+  const rest = lineText.replace(URL_RE, url => " ".repeat(url.length));
+  for (const match of rest.matchAll(FILE_RE)) {
+    if (match.index > 0 && MID_PATH_RE.test(rest[match.index - 1]!)) continue;
+    const text = trimLinkMatch(match[0]);
+    const target = FILE_NAME_RE.test(text) && !/[*?{}]/.test(text) ? fileTarget(text) : null;
+    if (target) addLink(match.index, text, target);
   }
 
   for (const y of rowIndices) {
