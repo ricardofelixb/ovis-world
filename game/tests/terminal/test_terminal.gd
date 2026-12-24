@@ -382,17 +382,18 @@ func test_grid_frames_reuse_line_nodes_and_free_only_excess_rows() -> void:
 
 func test_file_links_carry_their_type_and_malformed_links_are_dropped() -> void:
 	const View = preload("res://core/terminal/terminal_view.gd")
-	for path: String in ["/a/b.png", "~/a b.png", "C:/a.png", "C:\\a.png"]:
+	for path: String in ["/a/b.png", "~/a b.png", "C:/a.png", "C:\\a.png", "a.png", "./a.png", "docs/a b.png", "[id]/a.ts"]:
 		check(View.safe_path(path), "allows path: %s" % path)
-	for bad: String in ["", "/", "~/", "~", "a.png", "./a.png", "//nas/a.png", "https://a.example/b.png", "file:///a.png", "/a\n.png",
-			"/a\u0085.png", "/" + "a".repeat(2048)]:
+	for bad: String in ["", "/", "~/", "~", "../a.png", "docs/../a.png", "docs/..", "~a.png", "a\\b.png", "//nas/a.png", "https://a.example/b.png",
+			"file:///a.png", "/a\n.png", "a\n.png", "/a\u0085.png", "/" + "a".repeat(2048), "a".repeat(2049)]:
 		check(not View.safe_path(bad), "rejects path: %s" % bad)
 	var ok := "https://a.example"
 	check(View._parse_row_links([[0, 2, ok], [2, 9, "/a.png", "file"]], 5)
 		== [{"start":0, "end":2, "url":ok}, {"start":2, "end":5, "path":"/a.png"}], "a file target is never a URL")
 	for bad: Variant in [null, "x", {}, 3, [null], [[]], [[0, 2]], [["0", 2, ok]], [[0, null, ok]], [[0, 2, 7]], [[-1, 2, ok]], [[2, 2, ok]],
 			[[5, 6, ok]], [[0, 2, "/a.png"]], [[0, 2, ok, "file"]], [[0, 2, ok, "folder"]], [[0, 2, "/a.png", "folder"]],
-			[[0, 2, "/a.png", 1]], [[0, 2, "/a.png", "file", 1]]]:
+			[[0, 2, "/a.png", 1]], [[0, 2, "/a.png", "file", 0]], [[0, 2, "/a.png", "file", "1"]], [[0, 2, "/a.png", "file", 1, 2]],
+			[[0, 2, ok, "folder", 1]]]:
 		check(View._parse_row_links(bad, 5).is_empty(), "drops malformed links: %s" % [bad])
 
 	var tree := Engine.get_main_loop() as SceneTree
@@ -408,6 +409,15 @@ func test_file_links_carry_their_type_and_malformed_links_are_dropped() -> void:
 		check(str(link.get("path")) == path and not link.has("url") and spans.size() == 4, "row %d finds the whole wrapped path" % row)
 	var spans: Array = view.link_at(Vector2i(0, 4)).get("spans", [])
 	check(spans.size() == 1, "a full row above with another target is not part of the link")
+	check(View._parse_row_links([[0, 2, "a.ts", "file", 12.0]], 5) == [{"start":0, "end":2, "path":"a.ts", "line":12}], "a file keeps its line")
+	view.receive({"v":1, "type":"desk.terminal.grid", "seq":2, "cols":8, "rows":3, "runs":[[], [], []], "links":[
+		[[0, 8, path, "file", 3]], [[0, 8, path, "file", 3]], [[0, 8, path, "file", 4]]], "cursor":{"visible":false}})
+	var first := view.link_at(Vector2i(0, 0))
+	var joined: Array = first.get("spans", [])
+	var line: int = first.get("line", 0)
+	check(line == 3 and joined.size() == 2, "only the same path and line are one link: %s" % [first])
+	line = view.link_at(Vector2i(0, 2)).get("line", 0)
+	check(line == 4, "the other line is its own link")
 	view.free()
 
 
