@@ -88,6 +88,38 @@ func test_no_text_is_lost_and_hostile_input_is_quick() -> void:
 	check(Time.get_ticks_msec() - started < 5000, "in %d ms" % (Time.get_ticks_msec() - started))
 
 
+func test_a_table_too_wide_or_too_big_shows_as_its_raw_text() -> void:
+	var wide := "|%s\n|%s" % ["h|".repeat(40), "---|".repeat(40)]
+	var ragged := "|a|b|\n|---|---|\n|%s\n%s" % ["x|".repeat(1000), "|a|b|\n".repeat(200)]
+	for source: String in [wide, ragged.strip_edges()]:
+		var blocks := _parse(source)
+		var same: bool = blocks == [{"type":"raw", "text":source}]
+		check(same, "raw: " + source.left(20).c_escape())
+	# The limit is for the whole file: each of these tables is small enough alone.
+	var table := "|a|b|c|d|\n|---|---|---|---|\n" + "|1|2|3|4|\n".repeat(500)
+	var cells := 0
+	var types: Array[String] = []
+	for block: Dictionary in _parse((table + "\n").repeat(10)):
+		types.append(str(block.type))
+		if block.type == "table":
+			var rows: Array = block.rows
+			var header: Array = rows[0]
+			cells += rows.size() * header.size()
+	check(types.size() == 10 and types[0] == "table" and types[9] == "raw" and cells <= 10_000, "%d cells: %s" % [cells, types])
+
+
+func test_an_inline_html_tag_stays_as_written() -> void:
+	const BOLD := 1
+	for source: String in ["Use <img alt=\"**optional**\" src=\"https://example.org/logo.png\"> here.",
+			"a <!-- **x** https://c.d --> b <span data-x='[y](https://e.f)'/> `z"]:
+		var blocks := _parse(source)
+		var same: bool = blocks == [_p(source)]
+		check(same, "%s gives %s" % [source, blocks])
+	var bold := _parse("**a <b title=\"**\">c</b>**")
+	var whole: bool = bold == [{"type":"paragraph", "spans":[["a <b title=\"**\">c</b>", BOLD]]}]
+	check(whole, "emphasis doesn't close inside a tag: %s" % [bold])
+
+
 func test_the_formatted_view_shows_less_of_a_large_file_than_the_text_view() -> void:
 	var result: Dictionary = _renderer().call("decode", ("a".repeat(99) + "\n").repeat(6000).to_utf8_buffer())
 	check(str(result.get("note")) == "Showing the first 512 KiB", "says it was cut: %s" % result.get("note"))
