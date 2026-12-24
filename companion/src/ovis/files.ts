@@ -90,7 +90,8 @@ export function fileReader(config: HttpTransportOptions, send: Send, owner: Abor
         return send({ type: "file.end", stream_id, error: "ambiguous", candidates });
       }
       if (!Number.isSafeInteger(info.size) || info.size < 0 || !isAbsolutePath(info.path)) throw new Error("Malformed file details");
-      const place = sanitizeText(info.path, MAX_PATH_LENGTH);
+      // Hidden characters go, but spaces stay: they are part of the name.
+      const place = info.path.replace(/[\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/gu, "");
       // Read what the host found: the pane's folder may have changed since.
       file.path = info.path;
       file.size = info.size;
