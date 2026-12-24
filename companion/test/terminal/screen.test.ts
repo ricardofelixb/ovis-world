@@ -782,7 +782,8 @@ const SHORT_PATHS: [text: string, ...links: [shown: string, path?: string, line?
   ["next.js/packages/a.ts", ["next.js/packages/a.ts"]],
   // A piece glued to more of a name is no path of its own.
   ["Bob's/x.png O'Brien.png app/feed/(..)photo/page.tsx"],
-  ["My\\ Docs/a.png docs/my.v2(old)/x.png /srv/my.v2(old)/x.png"],
+  ["My\\ Docs/a.png docs/my.v2(old)/x.png"],
+  ["/srv/my.v2(old)/x.png", ["/srv/my.v2(old)/x.png"]],
   ["Read(docs/a.md) src/b.ts(12,5) x='c.ts'", ["docs/a.md"], ["src/b.ts"], ["c.ts"]],
   ["app/(auth)/page.tsx (app)/layout.tsx", ["app/(auth)/page.tsx"], ["(app)/layout.tsx"]],
   ["see (docs/a.md) and f(x)/y", ["docs/a.md"]],
