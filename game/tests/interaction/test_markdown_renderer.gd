@@ -51,7 +51,7 @@ func test_small_inputs_give_these_blocks() -> void:
 		["~~~~\n```\n~~~~\n\n    indented\n\n\tmore\n\nafter", [_code("```"), _code("indented\n\nmore"), _p("after")]],
 		["```\nnever closed\n\ntail", [_code("never closed\n\ntail")]],
 		["- a\n- b\n  - c\n\n    more\n* [ ] d\n+ [x] e", [_item("•", [_p("a")]),
-			_item("•", [_p("b"), _item("•", [_p("c"), _p("more")])]), _item("☐", [_p("d")]), _item("☑", [_p("e")])]],
+			_item("•", [_p("b"), _item("•", [_p("c"), _p("more")])]), _item("☐", [_p("d")]), _item("☒", [_p("e")])]],
 		["3. c\n3. d\n   - e\n1) f", [_item("3.", [_p("c")]), _item("4.", [_p("d"), _item("•", [_p("e")])]), _item("1)", [_p("f")])]],
 		["1. run\n\n   ```\n   ls\n   ```\nlazy", [_item("1.", [_p("run"), _code("ls")]), _p("lazy")]],
 		["- wraps\nonto here", [_item("•", [_p("wraps onto here")])]],
@@ -105,6 +105,20 @@ func test_markup_in_a_file_shows_as_it_is_written() -> void:
 	var view := _shown("%s\n\n```\n%s\n```\n\n# %s\n\n| %s |\n|---|" % [source, source, source, source])
 	var page := _page(view)
 	check(not page.bbcode_enabled and page.get_parsed_text().count(source) == 4, "literal everywhere: %s" % page.get_parsed_text())
+	view.free()
+
+
+func test_a_copied_table_keeps_its_cells_and_rows_apart() -> void:
+	var view := _shown("| name | value |\n|---|---|\n| a | 1 |")
+	var copied: Array[String] = []
+	view.set("clipboard_set", func(text: String) -> void: copied.append(text))
+	_page(view).select_all()
+	var copy := InputEventKey.new()
+	copy.keycode = KEY_C
+	copy.ctrl_pressed = true
+	copy.pressed = true
+	view.call("key_input", copy)
+	check(copied.size() == 1 and copied[0].strip_edges() == "name\tvalue\na\t1", "copies %s" % [copied])
 	view.free()
 
 

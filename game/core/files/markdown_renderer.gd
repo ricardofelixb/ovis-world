@@ -16,6 +16,7 @@ const STRIKE := 4
 const CODE := 8
 const IMAGE := 16
 const COLUMN := 42 # The widest a line gets, in text sizes.
+const ROW_END := "\u2063" # Invisible in a table's last cell; a new line in copied text.
 const HEADINGS: Array[float] = [1.6, 1.4, 1.2, 1.1, 1.0, 1.0]
 
 static var _fence := RegEx.create_from_string("^(`{3,}(?=[^`]*$)|~{3,})")
@@ -213,7 +214,7 @@ static func _list_item(lines: PackedStringArray, at: int, depth: int, found: Reg
 	var shown := marker if found.get_string(2) else "•"
 	var task := _task.search(first)
 	if task:
-		shown = "☐" if task.get_string(1) == " " else "☑"
+		shown = "☐" if task.get_string(1) == " " else "☒"
 		first = first.substr(task.get_end())
 	var inner := PackedStringArray([first])
 	var end := at + 1
@@ -492,7 +493,6 @@ func _render(blocks: Array, in_item: bool) -> void:
 				_page.newline()
 			"code":
 				_page.push_table(1)
-				_page.set_table_column_expand(0, true)
 				_page.push_cell()
 				_page.set_cell_row_background_color(UiTheme.INK, UiTheme.INK)
 				_page.set_cell_padding(Rect2(10, 6, 10, 6))
@@ -529,11 +529,14 @@ func _render(blocks: Array, in_item: bool) -> void:
 				_page.push_table(header.size())
 				for r in rows.size():
 					var row: Array = rows[r]
-					for cell: Array in row:
+					for c in row.size():
+						var cell: Array = row[c]
 						_page.push_cell()
 						_page.set_cell_border_color(UiTheme.BORDER_SUBTLE)
 						_page.set_cell_padding(Rect2(8, 3, 8, 3))
 						_write(cell, BOLD if r == 0 else 0)
+						# Copied cells would run together without these.
+						_page.add_text("\t" if c + 1 < row.size() else ROW_END if r + 1 < rows.size() else "")
 						_page.pop()
 				_page.pop()
 				_page.newline()
@@ -590,6 +593,6 @@ func key_input(event: InputEvent) -> void:
 	if event.is_action_pressed("ui_copy"):
 		var selected := _page.get_selected_text()
 		if selected:
-			clipboard_set.call(selected)
+			clipboard_set.call(selected.replace(ROW_END, "\n"))
 		return
 	Text.scroll_keys(event, _page.get_v_scroll_bar(), 2.0 * _size, _page.size.y - 2 * _size)
