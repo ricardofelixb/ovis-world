@@ -96,6 +96,16 @@ The companion verifies the passive roster and pane before and after reading (ski
   - `since`: optional start of the turn in epoch milliseconds, corrected to the companion's clock when the host reports its own. Without it, use the lead's status time.
 - `conversation`: optional, process-local comparison tag (64 hex characters) for identified native history. Never expose the history ID. A tag change, including appearance or disappearance, invalidates the previous reply. Clear previews on occupant, session (`previewStamp`), terminal or link changes, refusal or offline status.
 
+## Files
+
+Only a player's click on a file link sends `file.open`, with a fresh uint32 `stream_id` shared with the voice counter, the focused `agent_key` and the link's `path`. The companion accepts it only for the focused terminal, looks the file up on that agent's own PC and in its pane, and answers `file.info` with the resolved `path`, `name`, `size`, `kind` and `mime`. `kind` is what Ovis calls the file: `image`, `video`, `audio`, `pdf`, `text` or `binary`. Nothing has been read yet.
+
+If the game can show that type, send `file.read` once. The contents arrive as binary `file.chunk` packets: four little-endian uint32 words `[1, stream_id, seq, 5]`, then the bytes. `seq` counts from 0. Join them in order until `file.end`, which has no `error` when the file is complete. The companion currently sends one packet of up to 4 MiB and refuses larger files, before the read or during it.
+
+`file.end` with an `error` can come at any point and is final: `not_found`, `denied` (a watch-only device or a protected folder), `too_large`, `offline`, `timeout` or `failed`. Each step gets 20 s.
+
+Send `file.close` when the player leaves before the end, which cancels the read. A new `file.open` replaces the last one. Ignore frames for another `stream_id`. The companion never logs or stores contents.
+
 ## Focused terminal
 
 `focus.set` starts observation. A deliberate sit sends one `terminal.begin` for the focused `agent_key`. Only a ready `terminal.state` grants a fresh `input_id`. Never persist that ID or reuse it after loss, a switch or reconnect. `terminal.end` releases input without blurring. `focus.set` with null detaches. In either mode `terminal.scroll.lines` is positive for older history, negative for newer and zero for bottom.
@@ -117,6 +127,8 @@ Each `terminal.wheel` names the agent and current grant with a non-zero `delta` 
 `desk.terminal.grid` and `desk.terminal.rows` optionally carry `images`, the complete list of Kitty placements sorted by `(layer, z)`. Each tuple is `[image_key, layer, z, col_x, row_y, cell_w, cell_h, src_x, src_y, src_w, src_h]`. Layers 0, 1 and 2 draw below cell backgrounds, below text and above text respectively. Destination coordinates use fractional cells (10 × 20 reference pixels) and can be negative after scrolling. Source rectangles use pixels. An omitted list means empty on a grid and unchanged on a patch. `images: []` clears placements. An image-only patch has `rows: []`.
 
 Before a placement first references a key, the companion sends a binary `terminal.image` packet (at most 6 MiB). Its seven little-endian uint32 words are `[1, image_key, 0, 3, width, height, codec]`, followed by `width × height × 4` RGBA8 bytes, raw (0) or zlib-compressed (1). Each dimension is 1–4096. Discard textures no longer referenced after replacing placements or clearing the terminal.
+
+`links` on a grid or a row holds `[start, end, url]` for a web address and `[start, end, path, "file"]` for a file on the agent's PC. The fourth element is the target's type. Without one the target is always `http` or `https`. Never pass a file target to the system. An unknown type is not a link.
 
 For a clipboard image send `image.begin` with `agent_key`, `input_id` and a fresh uint32 `clip_id` shared with the voice counter. Follow with one binary `image.paste`: four little-endian uint32 words `[1, clip_id, 0, 4]` then up to 16 MiB of PNG starting with `89 50 4E 47 0D 0A 1A 0A`. On window blur send `image.cancel` with that ID since the grant survives blur. An empty `image.end.error` confirms insertion of `@path ` on the pane's machine, never submission. Check the prompt on failure. Do not retry automatically.
 

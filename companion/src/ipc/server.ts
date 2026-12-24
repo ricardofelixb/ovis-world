@@ -1,5 +1,6 @@
 import type { DismissRequest } from "./dismiss";
 import type { HireRequest } from "./hire";
+import type { FileRequest } from "../ovis/files";
 import type { PreviewRequest } from "../ovis/preview";
 import type { PullsRequest } from "../ovis/pulls";
 import type { UsageRequest } from "./usage";
@@ -27,7 +28,7 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
   focus?: (agentKey: string | null) => void, seen?: (agentKey: string, finish: unknown) => void,
   action?: (msg: DeskAction) => void, hire?: (msg: HireRequest) => void, dismiss?: (msg: DismissRequest) => void,
   preview?: (msg: PreviewRequest) => void, usage?: (msg: UsageRequest) => void, pulls?: (msg: PullsRequest) => void,
-  voices?: (msg: VoicesRequest) => void) {
+  voices?: (msg: VoicesRequest) => void, files?: (msg: FileRequest) => void) {
   let focused: string | null = null;
   const token = crypto.getRandomValues(new Uint8Array(32)).toHex();
   const host = new AbortController();
@@ -119,6 +120,9 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
           case "agent.dismiss": dismiss?.(msg); break;
           case "usage.read": usage?.(msg); break;
           case "prs.watch": case "prs.open": case "prs.close": pulls?.(msg); break;
+          case "file.open": case "file.read": case "file.close":
+            if (clipId(msg.stream_id) && (msg.type !== "file.open" || (focused && focused === msg.agent_key))) files?.(msg);
+            break;
           case "talk.begin":
             if (!focused && clipId(msg.clip_id) && typeof msg.agent_key === "string" && typeof msg.stamp === "string" &&
               /^[a-f0-9]{64}$/.test(msg.stamp) && (msg.voice === undefined || SPEECH_VOICES.includes(msg.voice))) action?.(msg);
