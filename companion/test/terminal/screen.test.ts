@@ -771,9 +771,12 @@ const SHORT_PATHS: [text: string, ...links: [shown: string, path?: string, line?
   ['open "Summer campaign.png" or \'My Docs/a.png\'', ["Summer campaign.png"], ["My Docs/a.png"]],
   ["`src/My App/main.ts:12`", ["src/My App/main.ts:12", "src/My App/main.ts", 12]],
   ["`../shots/Summer campaign.png`"],
-  // A quoted command still links the files it names.
-  ["`cat src/a.ts` and `vim b.ts`", ["src/a.ts"], ["b.ts"]],
-  ["`Run.sh --in a.png` 'tools/run.sh b.png'", ["Run.sh"], ["a.png"], ["tools/run.sh"], ["b.png"]],
+  // Quoted text with spaces may be one name, so no part of it is guessed. A whole path starts itself.
+  ["`my photos/shot.png` `../screenshots.v2 final.png`"],
+  ["`old.d my/shot.png` `my photos/shot.png:3`"],
+  ["`cat src/a.ts` 'tools/run.sh b.png'"],
+  ["`Run.sh --in a.png` `diff /tmp/a.ts b.ts`", ["/tmp/a.ts"]],
+  ["`a.ts` then `b c/d.ts` and e.ts", ["a.ts"], ["e.ts"]],
   ["it's in docs/a.md, isn't it's b.md", ["docs/a.md"], ["b.md"]],
   ["GitHub.com/a/b.html gov.uk/a/b.html BBC.co.uk/a.html"],
   ["next.js/packages/a.ts", ["next.js/packages/a.ts"]],
@@ -837,6 +840,10 @@ test("separate lines that each hold a whole path stay links", async () => {
     [`  ${view}:702`, `  ${full}:217`, 2],
     [`  ${view}`, `  ${full}`, 2],
     [`${view}`, `${full}`, 2],
+    // Any type is a whole path, and so is one that starts from the same root.
+    [`  ${root}/public-release.pdf`, `  ${root}/previous-release.pdf`, 2],
+    [`⏺ ${root}/public-release.pdf`, `  ${root}/previous-release.pdf`, 2],
+    [`  ${root}/public-release-archive`, `  ${root}/previous-release.pdf`, 1],
     // Without an indent the second line is no continuation.
     [`see /home/ricardo/projects/ovis-world/game/core/terminal/and/more/of/them`, "/tmp/a.png", 1],
   ] as const) {
