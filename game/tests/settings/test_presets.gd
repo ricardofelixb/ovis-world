@@ -173,3 +173,50 @@ func test_settings_card_adjusts_motion_blur_slider() -> void:
 	session.graphics._path = previous_path
 	session.graphics.set_motion_blur(previous_blur)
 	DirAccess.remove_absolute(file)
+
+
+func test_settings_card_scales_live_and_resets_with_the_preset() -> void:
+	var session := (Engine.get_main_loop() as SceneTree).root.get_node("Session") as SessionState
+	var graphics := session.graphics
+	var previous := [graphics._path, graphics.preset, graphics.render_scale, graphics.overrides.duplicate()]
+	var file := "user://test-card-scale-%s.cfg" % Time.get_ticks_usec()
+	graphics._path = file
+	graphics.select("ultra")
+	graphics.set_render_scale(130)
+	var view := SubViewport.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(view)
+	var card := preload("res://core/settings/graphics_card.gd").new()
+	view.add_child(card)
+	var slider := card.find_child("RenderScaleSlider", true, false) as HSlider
+	var label := card.find_child("RenderScaleLabel", true, false) as Label
+	check(slider != null and label != null, "render resolution slider and label exist in Graphics settings")
+	if slider and label:
+		check(int(slider.value) == 130 and label.text == "Render resolution    130%", "show the saved value")
+		check(slider.min_value == 50 and slider.max_value == 150 and slider.step == 1, "50% to 150% in steps of 1")
+		var applies: Array[String] = []
+		var count := func(preset: String) -> void: applies.append(preset)
+		graphics.applied.connect(count)
+		for percent: int in [99, 100, 50, 150, 64]:
+			slider.value = percent
+			check(is_equal_approx(view.scaling_3d_scale, percent / 100.0), "drag scales the picture to %d%%" % percent)
+			check(view.scaling_3d_mode == (Viewport.SCALING_3D_MODE_FSR if percent < 100
+				else Viewport.SCALING_3D_MODE_BILINEAR), "drag picks the filter at %d%%" % percent)
+			check(label.text == "Render resolution    %d%%" % percent, "drag updates the label")
+			check(Presets.new(file).render_scale == percent, "drag saves %d%%" % percent)
+		check(applies.is_empty(), "a drag step never runs the full apply")
+		var picker := card.find_children("*", "OptionButton", true, false)[0] as OptionButton
+		for preset: String in ["ultra", "low", "low"]:
+			slider.value = 64
+			picker.item_selected.emit(Presets.ROWS.keys().find(preset))
+			var start := roundi(SCALES[preset] * 100)
+			check(int(slider.value) == start and label.text == "Render resolution    %d%%" % start,
+				"picking %s shows its start" % preset)
+			check(is_equal_approx(view.scaling_3d_scale, SCALES[preset]), "picking %s applies its start" % preset)
+			check(Presets.new(file).render_scale == start, "picking %s saves its start" % preset)
+		graphics.applied.disconnect(count)
+	view.free()
+	graphics._path = previous[0]
+	graphics.preset = previous[1]
+	graphics.render_scale = previous[2]
+	graphics.overrides = previous[3]
+	DirAccess.remove_absolute(file)
