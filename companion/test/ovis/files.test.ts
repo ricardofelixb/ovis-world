@@ -72,6 +72,18 @@ test("a request that names no live agent or no whole path never reaches a host",
   });
 });
 
+test("the file is named with the folder the host found, spaces and all", async () => {
+  const stat = () => Response.json({ ...info, path: "/srv/web  site/\u202Ea.png" });
+  await desk({ stat }, async ({ ask, frames, asked, until }) => {
+    ask(open(1));
+    await until(() => frames.length === 1);
+    expect(frames[0]).toMatchObject({ type: "file.info", path: "/srv/web  site/a.png" });
+    ask({ v: 1, type: "file.read", stream_id: 1 });
+    await until(() => frames.length === 3);
+    expect(new URL(asked()[1]!.split(" ")[1]!, "http://host").searchParams.get("path")).toBe("/srv/web  site/\u202Ea.png");
+  });
+});
+
 test("a name several files have lists them, and none is read", async () => {
   const candidates = ["/srv/app/main.ts", "/srv/web  site/main.ts", "relative/main.ts", ...Array.from({ length: 10 }, (_, i) => `/srv/${i}/main.ts`)];
   const stat = () => Response.json({ error: { code: "ambiguous_path", message: "/private/place", candidates } }, { status: 409 });

@@ -767,6 +767,18 @@ const SHORT_PATHS: [text: string, ...links: [shown: string, path?: string, line?
   ["$(pwd)/a.png ${dir}/b.png /tmp/*.png @/ui/menu.ts"],
   ["host:srv/a.png localhost:3000/a.png src\\a.ts"],
   ["src/ui .env Makefile feature/login"],
+  ["see `docs/Summer campaign.png` now", ["docs/Summer campaign.png"]],
+  ['open "Summer campaign.png" or \'My Docs/a.png\'', ["Summer campaign.png"], ["My Docs/a.png"]],
+  ["`src/My App/main.ts:12`", ["src/My App/main.ts:12", "src/My App/main.ts", 12]],
+  ["`../shots/Summer campaign.png`"],
+  // A quoted command still links the files it names.
+  ["`cat src/a.ts` and `vim b.ts`", ["src/a.ts"], ["b.ts"]],
+  ["`Run.sh --in a.png` 'tools/run.sh b.png'", ["Run.sh"], ["a.png"], ["tools/run.sh"], ["b.png"]],
+  ["it's in docs/a.md, isn't it's b.md", ["docs/a.md"], ["b.md"]],
+  ["GitHub.com/a/b.html gov.uk/a/b.html BBC.co.uk/a.html"],
+  ["next.js/packages/a.ts", ["next.js/packages/a.ts"]],
+  ["app/(auth)/page.tsx (app)/layout.tsx", ["app/(auth)/page.tsx"], ["(app)/layout.tsx"]],
+  ["see (docs/a.md) and f(x)/y", ["docs/a.md"]],
 ];
 
 test("short paths that name a file are links, and things that only look like one are not", async () => {
@@ -815,6 +827,35 @@ test("a path an agent wrapped itself links neither piece as a file", async () =>
     const links = await linksOf(`${above}\r\n${below}`, 34);
     expect(links.flat(), `${above}|${below}`).toHaveLength(count);
   }
+});
+
+test("separate lines that each hold a whole path stay links", async () => {
+  const root = "/home/ricardo/projects/ovis-world/game/core/terminal";
+  const view = `${root}/terminal_view.gd`, full = `${root}/fullscreen.gd`;
+  for (const [above, below, count] of [
+    [`${view}:702`, `${full}:217`, 2],
+    [`  ${view}:702`, `  ${full}:217`, 2],
+    [`  ${view}`, `  ${full}`, 2],
+    [`${view}`, `${full}`, 2],
+    // Without an indent the second line is no continuation.
+    [`see /home/ricardo/projects/ovis-world/game/core/terminal/and/more/of/them`, "/tmp/a.png", 1],
+  ] as const) {
+    const links = await linksOf(`${above}\r\n${below}`, 80);
+    expect(links.flat(), `${above}|${below}`).toHaveLength(count);
+  }
+});
+
+test("a quoted path an agent wrapped is left unlinked, whatever its upper piece", async () => {
+  for (const [above, below] of [
+    ['  open the folder named "garden', '  /core/x.gd" now'],
+    ["  see '/home/fern/the old garden", "  /core/x.gd'"],
+    ['  see "/home/fern/the garden', '  core dir/x.gd" now'],
+  ] as const) {
+    const links = await linksOf(`${above}\r\n${below}`, 35);
+    expect(links.flat(), `${above}|${below}`).toEqual([]);
+  }
+  // An apostrophe opens no quote.
+  expect((await linksOf("  these are all of the dogs' toys\r\n  /core/x.gd isn't one", 35)).flat()).toHaveLength(1);
 });
 
 test("a wrapped path stays unlinked when only one of its rows is repainted", async () => {
