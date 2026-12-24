@@ -21,7 +21,9 @@ const ROW := 42
 const FOOT := 8
 
 var camera := Camera3D.new()
-var origin := 0
+var _origin := 0
+var _origin_machine := ""
+var _origin_ordinal := 0
 var flipped := false
 var desks := preload("overview_desks.gd").new()
 var _binder: Binder
@@ -67,7 +69,9 @@ func open(binder: Binder, eye: Camera3D) -> void:
 	_dive = 0.0
 	camera.far = maxf(eye.far, 600)
 	camera.near = eye.near
-	origin = binder.current_floor
+	_origin = binder.current_floor
+	_origin_machine = binder.seating.floor_machine(binder.current_floor)
+	_origin_ordinal = binder.seating.floor_ordinal(binder.current_floor)
 	flipped = false
 	desks.hover = 0
 	desks.on_strip = false
@@ -114,13 +118,20 @@ func _exit_tree() -> void:
 	close()
 
 
+# Leaving a seat can renumber floors, so return by machine. Zero once it is gone.
+func origin() -> int:
+	if _origin_machine.is_empty():
+		return _origin if _origin <= _binder.floors.size() else 0
+	return _binder.seating.machine_floor(_origin_machine, _origin_ordinal, true)
+
+
 func flip(number: int) -> void:
 	if number < 1 or number > _binder.floors.size() or number == _binder.current_floor:
 		return
 	_direction = signi(number - _binder.current_floor)
 	_settle = 0.0 if _session.reduced_motion else SETTLE
 	_binder.travel(number)
-	flipped = flipped or _binder.current_floor == number
+	flipped = true
 
 
 func return_to_eye() -> void:

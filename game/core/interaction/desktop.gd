@@ -306,8 +306,9 @@ func _close_overview(immediate := true) -> void:
 	if overview.flipped:
 		_cancel()
 		walk.step(walk.SIT_SECONDS, Vector2.ZERO)
-		if overview.origin <= _binder.floors.size() and overview.origin != _binder.current_floor:
-			_binder.travel(overview.origin)
+		var origin := overview.origin()
+		if origin and origin != _binder.current_floor:
+			_binder.travel(origin)
 			_announce_floor()
 	if immediate:
 		overview.close()
@@ -352,11 +353,19 @@ func _travel(number: int) -> void:
 		if pointer.active == _lift_panel:
 			_cancel()
 		return
+	# Leaving a desk can pack its floor away and renumber the ones above.
+	var machine := _binder.seating.floor_machine(number)
+	var ordinal := _binder.seating.floor_ordinal(number)
 	_cancel()
+	if not machine.is_empty():
+		number = _binder.seating.machine_floor(machine, ordinal, true)
 	pointer.select(null)
 	walk.stop()
 	_drag = false
 	_last_hop_key = ""
+	if number == _binder.current_floor:
+		_announce_floor()
+		return
 	_ride.start(_binder, number, _session.reduced_motion)
 	if _ride.visible:
 		_desk_focus.clear()
@@ -930,8 +939,7 @@ func _jump_to(key: String, tab_target: Target = null, same_floor_only := false, 
 		return
 	if walk.seated and _session.focused_agent_key == key:
 		return
-	var stamp := _jump_agent_stamp(key)
-	if stamp.is_empty():
+	if _jump_agent_stamp(key).is_empty():
 		return
 	if record_history:
 		var origin := _current_agent_key()
@@ -948,8 +956,9 @@ func _jump_to(key: String, tab_target: Target = null, same_floor_only := false, 
 	_aim = tab_target
 	_tab_prompt = tab_target != null
 	_jump_key = key
-	_jump_stamp = stamp
-	_jump_same_floor_only = same_floor_only
+	# Leaving the last desk may just have packed this one onto another floor.
+	_jump_stamp = _jump_agent_stamp(key)
+	_jump_same_floor_only = same_floor_only and _binder.seating.location(key).x == _binder.current_floor
 	_fade.start(_session.reduced_motion)
 
 
