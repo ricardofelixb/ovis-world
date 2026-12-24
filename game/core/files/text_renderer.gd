@@ -116,12 +116,14 @@ func _init() -> void:
 func present(text: String, file_name: String, line: int) -> void:
 	_edit.syntax_highlighter = _colors(file_name.get_extension().to_lower())
 	_edit.text = text
-	if line < 1:
-		return
-	_line = mini(line, _edit.get_line_count()) - 1
-	_edit.set_line_background_color(_line, Color(UiTheme.BRASS, 0.18))
+	_line = clampi(line, 1, _edit.get_line_count()) - 1
+	if line > 0:
+		_edit.set_line_background_color(_line, Color(UiTheme.BRASS, 0.18))
+	# The editor scrolls to its caret a frame after new text, before it knows its size, so we center after.
+	_edit.set_caret_line(_line, false)
 	_center()
-	_edit.resized.connect(_center, CONNECT_ONE_SHOT) # The first layout comes at the end of the frame.
+	# The first layout comes at the end of the frame. Ours is reported after the editor has updated its scroll bar.
+	resized.connect(_center, CONNECT_ONE_SHOT)
 
 
 func _center() -> void:

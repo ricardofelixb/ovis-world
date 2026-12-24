@@ -4,14 +4,17 @@ extends CanvasLayer
 ## Each script in RENDERERS is a Control that shows one kind of file:
 ##   static takes(info: Dictionary) -> bool: whether it shows a file of this `kind` and `mime`.
 ##   static decode(bytes: PackedByteArray) -> Dictionary: runs on a worker thread and returns
-##     `content`, or an `error`: "unsupported" or a key of REASONS.
-##   present(content) -> void: shows what decode returned, in the space it is given.
+##     `content`, with a `note` for the frame if only part of it is shown,
+##     or an `error`: "unsupported" or a key of REASONS.
+##   present(content, file_name: String, line: int) -> void: shows what decode returned, in the space
+##     it is given. `line` is the one named after the path, or 0.
+##   key_input(event: InputEvent) -> void: optional. Gets the keys while the file shows.
 
 const SessionState = preload("res://core/session.gd")
 const View = preload("res://core/terminal/terminal_view.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
-const RENDERERS: Array[GDScript] = [preload("image_renderer.gd")]
+const RENDERERS: Array[GDScript] = [preload("image_renderer.gd"), preload("text_renderer.gd")]
 const COVER := Vector2(0.9, 0.88)
 const HEADER := 16 # Bytes before the contents in each packet.
 const TIMEOUT := 25.0 # The companion gives up on each step first.
@@ -45,6 +48,7 @@ var _asking := false # The companion still has something to send.
 var _seq := 0
 var _bytes := PackedByteArray()
 var _renderer: GDScript
+var _view: Control # The renderer showing the file.
 var _jobs: Array[Job] = []
 var _timeout := Timer.new()
 var _panel := PanelContainer.new()
@@ -207,10 +211,12 @@ func _present(job: Job) -> void:
 		_fail(str(job.result.error))
 		return
 	_clear()
-	var view: Control = job.renderer.new()
-	_content.add_child(view)
-	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	view.call("present", job.result.content)
+	if job.result.has("note"):
+		_facts.text = "%s   ·   %s" % [job.result.note, _facts.text]
+	_view = job.renderer.new()
+	_content.add_child(_view)
+	_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_view.call("present", job.result.content, _name.text, _line)
 
 
 func _fail(error: String) -> void:
@@ -273,13 +279,14 @@ func _clear() -> void:
 	_status.hide()
 	_content.show()
 	_choices.clear()
+	_view = null
 	for view in _content.get_children():
 		view.queue_free()
 
 
-# Mouse events go on to the panel and shade, which take every one. Nothing else gets past the viewer.
+# Mouse and touchpad scroll events go on to the panel and shade, which take every one. Nothing else gets past the viewer.
 func _input(event: InputEvent) -> void:
-	if not visible or not _session.has_input_focus or event is InputEventMouse:
+	if not visible or not _session.has_input_focus or event is InputEventMouse or event is InputEventPanGesture:
 		return
 	get_viewport().set_input_as_handled()
 	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out"):
@@ -291,6 +298,8 @@ func _input(event: InputEvent) -> void:
 			_choices[wrapi(at + step, 0, _choices.size())].grab_focus()
 		elif at >= 0 and event.is_action_pressed("ui_accept"):
 			_choices[at].pressed.emit()
+	elif _view and _view.has_method("key_input"):
+		_view.call("key_input", event)
 
 
 func _build() -> void:
