@@ -380,6 +380,37 @@ func test_grid_frames_reuse_line_nodes_and_free_only_excess_rows() -> void:
 	view.free()
 
 
+func test_file_links_carry_their_type_and_malformed_links_are_dropped() -> void:
+	const View = preload("res://core/terminal/terminal_view.gd")
+	for path: String in ["/a/b.png", "~/a b.png", "C:/a.png", "C:\\a.png"]:
+		check(View.safe_path(path), "allows path: %s" % path)
+	for bad: String in ["", "/", "~/", "~", "a.png", "./a.png", "//nas/a.png", "https://a.example/b.png", "file:///a.png", "/a\n.png",
+			"/a\u0085.png", "/" + "a".repeat(2048)]:
+		check(not View.safe_path(bad), "rejects path: %s" % bad)
+	var ok := "https://a.example"
+	check(View._parse_row_links([[0, 2, ok], [2, 9, "/a.png", "file"]], 5)
+		== [{"start":0, "end":2, "url":ok}, {"start":2, "end":5, "path":"/a.png"}], "a file target is never a URL")
+	for bad: Variant in [null, "x", {}, 3, [null], [[]], [[0, 2]], [["0", 2, ok]], [[0, null, ok]], [[0, 2, 7]], [[-1, 2, ok]], [[2, 2, ok]],
+			[[5, 6, ok]], [[0, 2, "/a.png"]], [[0, 2, ok, "file"]], [[0, 2, ok, "folder"]], [[0, 2, "/a.png", "folder"]],
+			[[0, 2, "/a.png", 1]], [[0, 2, "/a.png", "file", 1]]]:
+		check(View._parse_row_links(bad, 5).is_empty(), "drops malformed links: %s" % [bad])
+
+	var tree := Engine.get_main_loop() as SceneTree
+	var view := View.new()
+	tree.root.add_child(view)
+	var path := "/srv/garden/renders/dusk.png"
+	view.receive({"v":1, "type":"desk.terminal.grid", "seq":1, "cols":8, "rows":5, "runs":[[], [], [], [], []], "links":[
+		[[0, 8, path, "file"]], [[0, 8, path, "file"]], [[0, 8, path, "file"]], [[0, 4, path, "file"]], [[0, 8, ok]]],
+		"cursor":{"visible":false}})
+	for row in 4:
+		var link := view.link_at(Vector2i(1, row))
+		var spans: Array = link.get("spans", [])
+		check(link.get("path") == path and not link.has("url") and spans.size() == 4, "row %d finds the whole wrapped path" % row)
+	var spans: Array = view.link_at(Vector2i(0, 4)).get("spans", [])
+	check(spans.size() == 1, "a full row above with another target is not part of the link")
+	view.free()
+
+
 func test_terminal_view_links_safe_url_wrapping_patches_and_clear() -> void:
 	const View = preload("res://core/terminal/terminal_view.gd")
 	const Link = preload("res://core/link/link.gd")
