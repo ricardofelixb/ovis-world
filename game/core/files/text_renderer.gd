@@ -34,23 +34,33 @@ static func takes(info: Dictionary) -> bool:
 	return info.kind == "text"
 
 
+static func label() -> String:
+	return "Text"
+
+
+static func shows_lines() -> bool:
+	return true
+
+
 ## Runs on a worker thread. `content` is the text to show, with `\n` line ends.
-static func decode(bytes: PackedByteArray) -> Dictionary:
+## A view that is slower to draw passes lower limits: whole KiB, and whole thousands of lines.
+static func decode(bytes: PackedByteArray, max_bytes := MAX_BYTES, max_lines := MAX_LINES) -> Dictionary:
 	if bytes.has(0):
 		return {"error":"unsupported"}
-	var cut := bytes.size() > MAX_BYTES
+	var cut := bytes.size() > max_bytes
 	if cut:
-		var end := MAX_BYTES
-		while end > MAX_BYTES - 3 and bytes[end] & 0xc0 == 0x80: # Not in the middle of a character.
+		var end := max_bytes
+		while end > max_bytes - 3 and bytes[end] & 0xc0 == 0x80: # Not in the middle of a character.
 			end -= 1
 		bytes = bytes.slice(0, end)
-	var lines := _utf8(bytes).replace("\r\n", "\n").trim_suffix("\n").split("\n", true, MAX_LINES)
+	var lines := _utf8(bytes).replace("\r\n", "\n").trim_suffix("\n").split("\n", true, max_lines)
 	var notes: Array[String] = []
-	if lines.size() > MAX_LINES:
-		lines.resize(MAX_LINES)
-		notes.append("Showing the first 20,000 lines")
+	if lines.size() > max_lines:
+		lines.resize(max_lines)
+		notes.append("Showing the first %d,000 lines" % (max_lines / 1000))
 	elif cut:
-		notes.append("Showing the first 1 MiB")
+		var kib := max_bytes / 1024
+		notes.append("Showing the first " + ("%d MiB" % (kib / 1024) if kib % 1024 == 0 else "%d KiB" % kib))
 	var long := false
 	for i in lines.size():
 		if lines[i].length() > MAX_LINE:
@@ -155,13 +165,19 @@ func key_input(event: InputEvent) -> void:
 		if _edit.has_selection():
 			clipboard_set.call(_edit.get_selected_text())
 		return
-	var rows := int(event.is_action_pressed("ui_down", true)) - int(event.is_action_pressed("ui_up", true))
-	var pages := int(event.is_action_pressed("ui_page_down", true)) - int(event.is_action_pressed("ui_page_up", true))
 	var sideways := int(event.is_action_pressed("ui_right", true)) - int(event.is_action_pressed("ui_left", true))
-	_edit.scroll_vertical += rows + pages * _edit.get_visible_line_count()
 	_edit.scroll_horizontal += sideways * 3 * _edit.get_theme_font_size("font_size")
 	if event.is_action_pressed("ui_home"):
-		_edit.scroll_vertical = 0
 		_edit.scroll_horizontal = 0
+	scroll_keys(event, _edit.get_v_scroll_bar(), 1, _edit.get_visible_line_count())
+
+
+## The viewer's up and down keys, with a row and a page in the scroll bar's units.
+static func scroll_keys(event: InputEvent, bar: ScrollBar, row: float, page: float) -> void:
+	var rows := int(event.is_action_pressed("ui_down", true)) - int(event.is_action_pressed("ui_up", true))
+	var pages := int(event.is_action_pressed("ui_page_down", true)) - int(event.is_action_pressed("ui_page_up", true))
+	bar.value += rows * row + pages * page
+	if event.is_action_pressed("ui_home"):
+		bar.value = 0
 	elif event.is_action_pressed("ui_end"):
-		_edit.scroll_vertical = _edit.get_v_scroll_bar().max_value
+		bar.value = bar.max_value

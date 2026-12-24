@@ -9,12 +9,16 @@ extends CanvasLayer
 ##   present(content, file_name: String, line: int) -> void: shows what decode returned, in the space
 ##     it is given. `line` is the one named after the path, or 0.
 ##   key_input(event: InputEvent) -> void: optional. Gets the keys while the file shows.
+## When several take one file, the first shows it and a button goes round them. Those also need:
+##   static label() -> String: the button's word for this view.
+##   static shows_lines() -> bool: whether it can go to `line`. A file asked for at a line opens in one that can.
 
 const SessionState = preload("res://core/session.gd")
 const View = preload("res://core/terminal/terminal_view.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
-const RENDERERS: Array[GDScript] = [preload("image_renderer.gd"), preload("text_renderer.gd")]
+const RENDERERS: Array[GDScript] = [preload("image_renderer.gd"), preload("markdown_renderer.gd"),
+	preload("text_renderer.gd")]
 const COVER := Vector2(0.9, 0.88)
 const HEADER := 16 # Bytes before the contents in each packet.
 const TIMEOUT := 25.0 # The companion gives up on each step first.
@@ -30,7 +34,6 @@ const REASONS := {
 
 
 class Job extends RefCounted:
-	var stream := 0
 	var renderer: GDScript
 	var bytes: PackedByteArray
 	var result := {}
@@ -47,15 +50,20 @@ var _stream := 0
 var _asking := false # The companion still has something to send.
 var _seq := 0
 var _bytes := PackedByteArray()
-var _renderer: GDScript
+var _file := PackedByteArray() # The whole file once read, for another renderer to show.
+var _renderers: Array[GDScript] = [] # Those that take the file.
+var _renderer: GDScript # The one chosen.
 var _view: Control # The renderer showing the file.
+var _job: Job # The decode to show. Older ones are dropped.
 var _jobs: Array[Job] = []
+var _about := "" # The file's size and PC.
 var _timeout := Timer.new()
 var _panel := PanelContainer.new()
 var _name := Label.new()
 var _folder := Label.new()
 var _facts := Label.new()
 var _close := Button.new()
+var _switch := Button.new()
 var _content := Control.new()
 var _status := VBoxContainer.new()
 var _message := Label.new()
@@ -104,6 +112,8 @@ func close() -> void:
 	_stop_asking()
 	_stream = 0
 	_renderer = null
+	_job = null
+	_file = PackedByteArray()
 	_clear()
 	hide()
 
@@ -155,14 +165,18 @@ func _show_info(info: Dictionary) -> void:
 	var file_name: String = info.name
 	var size: int = info.size
 	_describe(path, file_name, size)
-	for renderer in RENDERERS:
-		if renderer.call("takes", info):
-			_renderer = renderer
-			_timeout.start(TIMEOUT)
-			_session.link.send({"v":1, "type":"file.read", "stream_id":_stream})
-			return
-	_stop_asking()
-	_say(NO_PREVIEW, str(info.mime))
+	_renderers = RENDERERS.filter(func(renderer: GDScript) -> bool: return renderer.call("takes", info))
+	if _renderers.is_empty():
+		_stop_asking()
+		_say(NO_PREVIEW, str(info.mime))
+		return
+	_renderer = _renderers[0]
+	if _line and _renderers.size() > 1:
+		var at_line := _renderers.filter(func(renderer: GDScript) -> bool: return renderer.call("shows_lines"))
+		if at_line:
+			_renderer = at_line[0]
+	_timeout.start(TIMEOUT)
+	_session.link.send({"v":1, "type":"file.read", "stream_id":_stream})
 
 
 func _append(packet: PackedByteArray) -> void:
@@ -181,11 +195,16 @@ func _finish(error: String) -> void:
 	if error or not _renderer:
 		_fail(error)
 		return
-	var job := Job.new()
-	job.stream = _stream
-	job.renderer = _renderer
-	job.bytes = _bytes
+	_file = _bytes
 	_stop_asking()
+	_start_decode()
+
+
+func _start_decode() -> void:
+	var job := Job.new()
+	job.renderer = _renderer
+	job.bytes = _file
+	_job = job
 	job.task = WorkerThreadPool.add_task(_decode.bind(job))
 	_jobs.append(job)
 	set_process(true)
@@ -201,7 +220,7 @@ func _process(_delta: float) -> void:
 			continue
 		WorkerThreadPool.wait_for_task_completion(job.task)
 		_jobs.erase(job)
-		if job.stream == _stream:
+		if job == _job:
 			_present(job)
 	set_process(not _jobs.is_empty())
 
@@ -211,12 +230,23 @@ func _present(job: Job) -> void:
 		_fail(str(job.result.error))
 		return
 	_clear()
-	if job.result.has("note"):
-		_facts.text = "%s   ·   %s" % [job.result.note, _facts.text]
+	_facts.text = "%s   ·   %s" % [job.result.note, _about] if job.result.has("note") else _about
+	if _renderers.size() > 1:
+		_switch.text = _next_renderer().call("label")
+		_switch.show()
 	_view = job.renderer.new()
 	_content.add_child(_view)
 	_view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_view.call("present", job.result.content, _name.text, _line)
+
+
+func _next_renderer() -> GDScript:
+	return _renderers[(_renderers.find(_renderer) + 1) % _renderers.size()]
+
+
+func _switch_view() -> void:
+	_renderer = _next_renderer()
+	_start_decode()
 
 
 func _fail(error: String) -> void:
@@ -264,7 +294,8 @@ func _offer(paths: Array) -> void:
 func _describe(path: String, file_name: String, size := -1) -> void:
 	_name.text = file_name
 	_folder.text = path.get_base_dir()
-	_facts.text = _pc() if size < 0 else "%s   ·   %s" % [String.humanize_size(size), _pc()]
+	_about = _pc() if size < 0 else "%s   ·   %s" % [String.humanize_size(size), _pc()]
+	_facts.text = _about
 
 
 func _say(message: String, type := "") -> void:
@@ -280,6 +311,7 @@ func _clear() -> void:
 	_content.show()
 	_choices.clear()
 	_view = null
+	_switch.hide()
 	for view in _content.get_children():
 		view.queue_free()
 
@@ -333,6 +365,11 @@ func _build() -> void:
 	_close.text = "Close (Esc)"
 	_close.focus_mode = Control.FOCUS_NONE
 	_close.pressed.connect(close)
+	var header := _close.get_parent()
+	header.add_child(_switch)
+	header.move_child(_switch, _close.get_index())
+	_switch.focus_mode = Control.FOCUS_NONE
+	_switch.pressed.connect(_switch_view)
 	column.add_child(_content)
 	_content.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	_content.clip_contents = true
