@@ -15,6 +15,7 @@ var boards: Array[PrBoard] = []
 var floor_number := 0
 var _session: SessionState
 var _rooms: Array[Array] = []
+var _pages: Array[int] = []
 var _pc := ""
 var _live := false
 var _ahead := []
@@ -31,6 +32,7 @@ func mount(session: SessionState, room: Node3D) -> void:
 		room.add_child(board)
 		boards.append(board)
 		_rooms.append([])
+		_pages.append(0)
 	session.link.received.connect(_received)
 	session.input_focus_changed.connect(_watch.unbind(1))
 
@@ -45,6 +47,7 @@ func show_rooms(rooms: Array[Array], number: int, pc: String, live: bool, ahead:
 	for i in boards.size():
 		if rooms[i] != _rooms[i]:
 			boards[i].clear()
+			_pages[i] = 0
 		boards[i].set_lost(not live, _session.reduced_motion)
 	_rooms = rooms
 	_watch()
@@ -55,14 +58,36 @@ func room_of(board: PrBoard) -> Array:
 	return _rooms[boards.find(board)]
 
 
+func set_page(board: PrBoard, next_page: int) -> bool:
+	var index := boards.find(board)
+	if index < 0 or _rooms[index].is_empty() or board.pages <= 1:
+		return false
+	var target := clampi(next_page, 0, board.pages - 1)
+	if target == _pages[index]:
+		return false
+	_pages[index] = target
+	_watch()
+	return true
+
+
+func page_board(board: PrBoard, delta: int) -> bool:
+	var index := boards.find(board)
+	if index < 0:
+		return false
+	return set_page(board, _pages[index] + delta)
+
+
 func _watch() -> void:
 	if _session.link.state != SessionState.Link.State.READY:
 		_sent = {} # A new peer knows nothing.
 		return
 	var rooms := []
-	for room in _rooms:
+	for i in _rooms.size():
+		var room: Array = _rooms[i]
 		if room and not str(room[0]).strip_edges().is_empty() and not str(room[1]).strip_edges().is_empty():
 			var entry := {"machine_id":room[0], "workspace_id":room[1]}
+			if i < _pages.size() and _pages[i] > 0:
+				entry["page"] = _pages[i]
 			if entry not in rooms:
 				rooms.append(entry)
 	var frame := {"v":1, "type":"prs.watch", "rooms":rooms, "paused":not _live or not _session.has_input_focus}
@@ -79,6 +104,8 @@ func _received(frame: Dictionary) -> void:
 		return
 	for i in boards.size():
 		if _rooms[i] == [frame.machine_id, frame.workspace_id]:
+			var page_num: int = frame.get("page", 0)
+			_pages[i] = maxi(0, page_num)
 			boards[i].show_board(frame, _pc, _session.reduced_motion)
 	changed.emit()
 

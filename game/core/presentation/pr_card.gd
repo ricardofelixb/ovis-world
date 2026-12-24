@@ -17,6 +17,17 @@ const READING_DISTANCE := 11.0
 const LAMPS := {"ready":Color("2fd47c"), "blocked":Color("ff3d2e"), "waiting":Color("f29a1f")}
 const GLOWS := {"ready":1.0, "blocked":0.7, "waiting":0.8}
 const UNLIT := Color("26302f")
+const BADGES := {
+	"review_requested": ["YOUR REVIEW", Board.GOLD],
+	"ready": ["READY", Board.MINT],
+	"checks_failed": ["CHECKS FAILED", Color("ff8f85")],
+	"changes_requested": ["CHANGES", Color("ff8f85")],
+	"conflicts": ["CONFLICTS", Color("ff8f85")],
+	"checks": ["CHECKS", Color("f6c270")],
+	"review": ["NEEDS REVIEW", Color("f6c270")],
+	"draft": ["DRAFT", Color("c8c0ad")],
+	"blocked": ["BLOCKED", Color("ff8f85")],
+}
 
 static var _shared := {}
 
@@ -27,6 +38,7 @@ var slot := -1
 var _plate: MeshInstance3D
 var _lens := MeshInstance3D.new()
 var _number: Label3D
+var _badge: Label3D
 var _title: Label3D
 var _stamp: Node3D
 var _stamp_at := Vector2(0.3, 0.05)
@@ -40,6 +52,8 @@ func _init() -> void:
 	_mount(_add(MeshInstance3D.new(), _mesh("bezel")), 0.007)
 	_mount(_add(_lens, null), 0.011)
 	_number = _text(0.044, Vector3(-0.345, 0.062, 0.0075), Board.GOLD)
+	_badge = _text(0.032, Vector3(0.440, 0.062, 0.0075), Board.GOLD)
+	_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	_title = _text(TITLE_HEIGHT, Vector3(-0.345, 0.036, 0.0075), Board.PAPER)
 	_title.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	_title.line_spacing = -_title.font_size * (1.0 - TITLE_SPACING)
@@ -155,11 +169,28 @@ func show_card(next: Dictionary, dim: bool, still: bool) -> void:
 	_lens.mesh = _mesh("%s|%s" % [next.state, "dim" if dim else "lit"])
 	_number.modulate = Board.GOLD.darkened(0.45) if dim else Board.GOLD
 	_title.modulate = Board.PAPER.darkened(0.45) if dim else Board.PAPER
+	_show_badge(next, merged, dim)
 	if merged and not _stamp:
 		_press(stamped and not still)
 	elif not merged and _stamp:
 		_stamp.free()
 		_stamp = null
+
+
+func _show_badge(next: Dictionary, merged: bool, dim: bool) -> void:
+	if merged:
+		_badge.text = ""
+		return
+	var badge_key: String = "review_requested" if next.get("review_requested", false) else str(next.get("reason", next.state))
+	if not BADGES.has(badge_key):
+		badge_key = str(next.state)
+	var spec: Array = BADGES.get(badge_key, [])
+	if spec.is_empty():
+		_badge.text = ""
+		return
+	_badge.text = spec[0]
+	var ink: Color = spec[1]
+	_badge.modulate = ink.darkened(0.45) if dim else ink
 
 
 func _press(animate: bool) -> void:
@@ -193,7 +224,7 @@ func aim(on: bool) -> void:
 func strip(stamp_at: Vector2, stamp_scale: float) -> void:
 	_stamp_at = stamp_at
 	_stamp_scale = stamp_scale
-	for part: Node3D in [_plate, _number, _title]:
+	for part: Node3D in [_plate, _number, _badge, _title]:
 		part.hide()
 
 

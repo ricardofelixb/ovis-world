@@ -464,3 +464,91 @@ func test_long_words_stay_on_the_card() -> void:
 				"#%d fits its card: %s in %s" % [number, needs, held._print.size_2d_override])
 			_press(KEY_E)
 	_done()
+
+
+func _chord_p() -> void:
+	var key := InputEventKey.new()
+	key.keycode = KEY_P
+	key.ctrl_pressed = true
+	key.shift_pressed = true
+	key.pressed = true
+	root.push_input(key)
+
+
+func test_ctrl_shift_p_focuses_the_board_navigates_pages_and_steps_held_cards() -> void:
+	_office()
+	# Every room's PR board approach point is reachable on the navmesh.
+	for i in loader.binder.pr_boards.boards.size():
+		var b := loader.binder.pr_boards.boards[i]
+		check(controls.walk.approach(controls._pr_board_approach(b), b.face().origin), "Reachable approach for board %d" % i)
+	# Stand in the lobby and jump straight to the first room's PR board with Ctrl+Shift+P.
+	controls.walk.body.global_position = Vector3(0, 0, 1.5)
+	_show([_row(4), _row(3, "blocked", {"reason":"checks_failed"}), _row(2, "waiting"), _row(1, "draft")])
+	_chord_p()
+	for tick in 30:
+		controls.advance(0.05)
+	check(controls._focused_board == _board() and controls._focused_slot == 0 and controls._aimed == _card(4),
+		"Ctrl+Shift+P jumps in front of the board and selects slot 0")
+	_press(KEY_RIGHT)
+	check(controls._focused_slot == 1 and controls._aimed == _card(3), "Right moves to column 2")
+	_press(KEY_DOWN)
+	check(controls._focused_slot == 3 and controls._aimed == _card(1), "Down moves down a row")
+	_press(KEY_LEFT)
+	check(controls._focused_slot == 2 and controls._aimed == _card(2), "Left moves back to column 1")
+	_press(KEY_UP)
+	check(controls._focused_slot == 0 and controls._aimed == _card(4), "Up moves back to row 1")
+	_press(KEY_ENTER)
+	check(held.holding and held._card == _card(4), "Enter picks up the focused card")
+	var first_id: String = _asked()[-1].id
+	_press(KEY_RIGHT)
+	check(held.holding and held._card == _card(3) and controls._focused_slot == 1, "Right steps to the next card in hand")
+	check(_returned().size() == 1 and _same(_returned()[0].id, first_id) and _asked().size() == 2, "Closes previous card and opens next")
+	_press(KEY_E)
+	check(not held.holding and controls._focused_board == _board() and controls._focused_slot == 1,
+		"Putting back returns to board focus on the stepped card")
+	peer.receive({"v":1, "type":"prs.board", "machine_id":"local", "workspace_id":"w1",
+		"cards":[_row(4), _row(3)], "more":2, "page":0, "pages":2})
+	_press(KEY_PAGEDOWN)
+	var watch_room: Dictionary = peer.watches[-1].rooms[0]
+	check(_same(watch_room.get("page"), 1), "PageDown turns the focused board to page 2")
+	_press(KEY_ESCAPE)
+	check(controls._focused_board == null and not settings.visible, "Escape leaves board focus without opening Settings")
+	_done()
+
+
+func test_review_requested_and_unresolved_threads_render_and_toggle_without_resizing() -> void:
+	_office()
+	var threads := [
+		{"path":"src/pump.ts", "line":42, "author":"sage", "body":"Close the valve on timeout.", "comments":3},
+		{"path":"README.md", "body":"Document the shortcut."},
+	]
+	_show([
+		_full(4, "waiting", {"reason":"review", "review_requested":true}),
+		_row(3, "blocked", {"reason":"checks_failed", "review_requested":true}),
+	])
+	_stand(4)
+	_press(KEY_E)
+	check(held.details.state.text == "Review requested", "Review requested wording on waiting card")
+	var frame := _frame()
+	_tell(FULL.merged({"review_threads":threads}, true))
+	check(held.details._threads_box.visible and held.details._threads_heading.text == "UNRESOLVED THREADS (2)",
+		"Full card shows unresolved review threads")
+	check(_same(_frame(), frame), "Threads keep the full card's frame steady")
+	var needs := held.details.get_combined_minimum_size()
+	check(needs.x <= held.details.size.x and needs.y <= held._print.size_2d_override.y, "Full card with threads stays within bounds")
+	_press(KEY_E)
+	_stand(3)
+	_press(KEY_E)
+	check(held.details.state.text == "Checks failed · Your review", "Blocked review-requested wording")
+	var official_frame := _frame()
+	_tell(_official(FULL).merged({"review_threads":threads}, true))
+	check(not held.details._scroll.visible and held.details._side.visible and held.details._threads_hint.visible,
+		"Official card keeps facts visible and offers T toggle")
+	_press(KEY_T)
+	check(held.details._scroll.visible and not held.details._side.visible and held.details._threads_box.visible,
+		"T switches official card to unresolved threads")
+	check(_same(_frame(), official_frame), "Toggling threads keeps the card's exact frame")
+	_press(KEY_T)
+	check(not held.details._scroll.visible and held.details._side.visible, "T returns to facts")
+	_press(KEY_E)
+	_done()

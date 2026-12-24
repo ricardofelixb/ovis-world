@@ -7,6 +7,8 @@ extends CanvasLayer
 
 ## The player picked a card up or let it go. The flight back doesn't hold them.
 signal holding_changed
+## The player stepped to another card on the same board while holding one.
+signal stepped(card_id: String)
 
 const SessionState = preload("res://core/session.gd")
 const Boards = preload("res://core/presentation/pr_boards.gd")
@@ -36,6 +38,7 @@ var _detail := {}
 var _flight := 0.0
 var _reach := 0.5
 var _floor := 0
+var _pending_step := -999
 var _office := ColorRect.new()
 var _picture := TextureRect.new()
 var _world := SubViewport.new()
@@ -130,6 +133,7 @@ func open(board: PrBoard, id: String) -> void:
 	_card_id = id
 	_floor = _boards.floor_number
 	_detail = {}
+	_pending_step = -999
 	details.arrange(card.data.has("full"))
 	_card.hide()
 	_show(true)
@@ -185,6 +189,7 @@ func _drop() -> void:
 	_end_request()
 	_card = null
 	_flight = 0.0
+	_pending_step = -999
 	if holding:
 		holding = false
 		holding_changed.emit()
@@ -196,7 +201,15 @@ func revalidate() -> void:
 		return
 	var link := _session.link
 	if link.state != SessionState.Link.State.READY or link.host_state not in ["", "connected"] \
-		or _boards.floor_number != _floor or not is_instance_valid(_card) or _board.cards.get(_card_id) != _card:
+		or _boards.floor_number != _floor or not is_instance_valid(_board):
+		_drop()
+		return
+	if _pending_step != -999 and holding and _board.cards.get(_card_id) != _card and not _board.ordered.is_empty():
+		var edge := _pending_step
+		_pending_step = -999
+		_switch_to(_board.ordered[0] if edge == 0 else _board.ordered[-1])
+		return
+	if not is_instance_valid(_card) or _board.cards.get(_card_id) != _card:
 		_drop()
 	else:
 		_show(false)
@@ -215,8 +228,45 @@ func _show(fresh: bool) -> void:
 	for face: Card in [_front, _lamp]:
 		face.show_card(_card.data, _card.dimmed, still)
 	var keys: Array[String] = [_session.comfort.key_label("activate"), _session.comfort.key_label("interact")]
-	details.show_card(_card.data, _detail, keys)
+	var multi := is_instance_valid(_board) and (_board.ordered.size() > 1 or _board.pages > 1)
+	details.show_card(_card.data, _detail, keys, multi)
 	_fit()
+
+
+func step(delta: int) -> bool:
+	if not holding or not is_instance_valid(_board) or _board.ordered.is_empty():
+		return false
+	var index := _board.ordered.find(_card)
+	if index < 0:
+		return false
+	var target := index + delta
+	if target >= 0 and target < _board.ordered.size():
+		_switch_to(_board.ordered[target])
+		return true
+	if _board.pages > 1 and _boards.page_board(_board, 1 if delta > 0 else -1):
+		_pending_step = 0 if delta > 0 else -1
+		return true
+	if _board.pages <= 1 and _board.ordered.size() > 1:
+		_switch_to(_board.ordered[posmod(target, _board.ordered.size())])
+		return true
+	return false
+
+
+func _switch_to(next_card: Card) -> void:
+	if not is_instance_valid(next_card) or next_card == _card:
+		return
+	if is_instance_valid(_card):
+		_card.show()
+	_end_request()
+	_card = next_card
+	_card_id = next_card.data.id
+	_detail = {}
+	_pending_step = -999
+	details.arrange(_card.data.has("full"))
+	_card.hide()
+	_show(true)
+	_ask()
+	stepped.emit(_card_id)
 
 
 # One pixel of print is one pixel on screen, so the text stays as sharp as any label.
@@ -286,8 +336,18 @@ func _input(event: InputEvent) -> void:
 		_turn_back()
 	elif event.is_action_pressed("activate", false, true):
 		_browse()
+	elif event.is_action_pressed("ui_left", true) or event.is_action_pressed("ui_right", true):
+		step(-1 if event.is_action_pressed("ui_left", true) else 1)
+	elif _threads_toggle_pressed(event):
+		details.toggle_threads()
 	else:
 		_scroll(event)
+
+
+func _threads_toggle_pressed(event: InputEvent) -> bool:
+	var key := event as InputEventKey
+	return key != null and key.pressed and not key.is_echo() and key.keycode == KEY_T \
+		and not key.ctrl_pressed and not key.alt_pressed and not key.meta_pressed
 
 
 func _browse() -> void:

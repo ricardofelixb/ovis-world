@@ -8,7 +8,7 @@ import { pullPages } from "./extensions/github";
 import { hireId } from "./hire";
 import { githubUrl, pageDetails, viewDetails } from "./pull-details";
 
-interface WatchRequest { type: "prs.watch"; rooms: { machine_id: string; workspace_id: string }[]; paused: boolean; ahead?: string[] }
+interface WatchRequest { type: "prs.watch"; rooms: { machine_id: string; workspace_id: string; page?: number }[]; paused: boolean; ahead?: string[] }
 interface OpenRequest { type: "prs.open"; id: string; machine_id: string; workspace_id: string; card_id: string; full?: true }
 export type PullsRequest = WatchRequest | OpenRequest | { type: "prs.close"; id: string };
 
@@ -25,6 +25,7 @@ const MAX_ROOMS = 3;
 const MAX_AHEAD = 16;
 const MAX_ITEMS = 500;
 const CARDS = 8;
+const MAX_PAGE = 64;
 // Reads go a little past the shown cards, or a ready one could hide behind the overflow.
 const CANDIDATES = 20;
 const MAX_TITLE_CHARS = 120;
@@ -33,7 +34,7 @@ const NOTICES: Record<string, string> = { gh_missing: "gh_missing", gh_signed_ou
 const REVIEWS: Record<string, string> = { APPROVED: "approved", CHANGES_REQUESTED: "changes_requested", REVIEW_REQUIRED: "required" };
 const ORDER = ["ready", "blocked", "waiting", "draft"] as const;
 
-interface Room { machine: string; workspace: string; since: number; order: string[]; sent: string }
+interface Room { machine: string; workspace: string; page: number; since: number; order: string[]; sent: string }
 interface Pull {
   id: string; repo: string; number: number; title: string; url?: string; author?: string;
   draft: boolean; checks: string; review: string | null;
@@ -126,27 +127,46 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
       p.ended.at >= room.since && p.seen >= room.since - OVERVIEW_MS;
   }
 
+  const reviewRequested = (machine: string, p: Pull) =>
+    machine === "local" && !p.draft && !p.ended && pages.reviewRequested(p.repo, p.number);
+
+  function pageOf(room: Room, count: number) {
+    const pagesCount = Math.max(1, Math.ceil(count / CARDS));
+    const page = Math.min(room.page, pagesCount - 1);
+    return { page, pages: pagesCount, start: page * CARDS };
+  }
+
   function sorted(pc: Machine, room: Room) {
     const now = clock.now();
-    const rank = (p: Pull) => ORDER.indexOf(status(p, now).state);
+    const rank = (p: Pull) => {
+      const state = status(p, now).state;
+      if (state === "ready") return 0;
+      if (reviewRequested(room.machine, p)) return 1;
+      return ORDER.indexOf(state) + 1;
+    };
     return [...pc.pulls.values()].filter(p => visible(room, p, now))
       .sort((a, b) => rank(a) - rank(b) || b.number - a.number || (a.id < b.id ? -1 : 1));
   }
 
   // The overview can't show conflicts, and leaving it doesn't prove a merge.
-  const candidates = (pc: Machine, room: Room) => sorted(pc, room).slice(0, CANDIDATES)
-    .filter(p => !p.ended && (p.missing || !p.draft && !failing(p)));
+  function candidates(pc: Machine, room: Room) {
+    const all = sorted(pc, room);
+    const { start } = pageOf(room, all.length);
+    const picked = new Set<Pull>([...all.slice(0, CANDIDATES), ...all.slice(start, start + CANDIDATES)]);
+    return [...picked].filter(p => !p.ended && (p.missing || !p.draft && !failing(p)));
+  }
 
   /** The room's cards in order. One that merged, or left the list and isn't confirmed yet, keeps its slot. */
   function arranged(pc: Machine, room: Room) {
     const now = clock.now();
-    const slots = room.order.slice(0, CARDS);
+    const { start } = pageOf(room, room.order.length);
+    const slots = room.order.slice(start, start + CARDS);
     const keeps = (p: Pull) => slots.includes(p.id) && (p.ended || p.missing && (p.reading || p.failures > 0 || p.next <= now));
     const pulls = sorted(pc, room).filter(p => !p.ended || slots.includes(p.id));
     const order = pulls.filter(p => !keeps(p));
-    for (const [slot, id] of slots.entries()) {
+    for (const [offset, id] of slots.entries()) {
       const kept = pulls.find(p => p.id === id && keeps(p));
-      if (kept) order.splice(slot, 0, kept);
+      if (kept) order.splice(Math.min(start + offset, order.length), 0, kept);
     }
     return order;
   }
@@ -169,15 +189,19 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
       if (!reading || pulls.length !== room.order.length || pulls.some(p => !room.order.includes(p.id))) {
         room.order = pulls.map(p => p.id);
       }
-      const shown = room.order.slice(0, CARDS).map(id => pc.pulls.get(id)!);
+      const { page, pages: pagesCount, start } = pageOf(room, room.order.length);
+      const shown = room.order.slice(start, start + CARDS).map(id => pc.pulls.get(id)!);
+      const after = room.order.slice(start + CARDS).map(id => pc.pulls.get(id)!).filter(p => !p.ended).length;
       const board = {
         type: "prs.board", machine_id: room.machine, workspace_id: room.workspace,
         cards: shown.map(p => ({
           id: p.id, number: p.number, title: p.title, ...(p.ended ? { state: "merged" } : status(p, now)),
+          ...(reviewRequested(room.machine, p) && { review_requested: true }),
           ...(offers(room.machine, p) && { full: true }),
           ...(p.failures > 0 && (p.missing || p.view) && { stale: true }),
         })),
-        more: pulls.filter(p => !p.ended && !shown.includes(p)).length,
+        more: after,
+        ...(pagesCount > 1 && { page, pages: pagesCount }),
         ...(pc.stale && { stale: true }),
         ...(pc.notice && { notice: pc.notice }),
       };
@@ -196,7 +220,9 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
   /** The pull request behind a card, only while that card is on the room's board. */
   function onBoard(machine: string, workspace: string, id: string) {
     const room = rooms.find(r => r.machine === machine && r.workspace === workspace);
-    return room?.order.slice(0, CARDS).includes(id) ? machines.get(machine)?.pulls.get(id) : undefined;
+    if (!room) return undefined;
+    const { start } = pageOf(room, room.order.length);
+    return room.order.slice(start, start + CARDS).includes(id) ? machines.get(machine)?.pulls.get(id) : undefined;
   }
 
   /** Reads what the picked-up card still needs and sends what is known. */
@@ -291,9 +317,11 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
   async function readOverview(pc: Machine) {
     const visited = () => rooms.some(r => r.machine === pc.id);
     const early = !visited();
+    const refreshing = pc.asked > -Infinity;
     pc.reading = true;
     tried.add(pc.id);
     pc.asked = clock.now();
+    if (pc.id === "local" && refreshing && learned) learn();
     let report: PullRequestsOverviewResponse | undefined;
     try {
       report = await files.fetchPullRequestsOverview(false, pc.id);
@@ -406,11 +434,12 @@ export function pullBoards(config: HttpTransportOptions, send: Send, owner: Abor
     for (const room of msg.rooms.slice(0, MAX_ROOMS)) {
       const { machine_id: machine, workspace_id: workspace } = room ?? {};
       if (!machineId(machine) || typeof workspace !== "string" || !workspace || workspace.length > 256) continue;
+      const page = Number.isSafeInteger(room.page) && room.page! >= 0 && room.page! <= MAX_PAGE ? room.page! : 0;
       const known = rooms.find(r => r.machine === machine && r.workspace === workspace);
       const pc = machineFor(machine);
       // Arriving or coming back doesn't wait out a backoff, only the normal interval.
       if (!known || paused) pc.next = Math.min(pc.next, pc.asked + OVERVIEW_MS);
-      next.set(`${machine}/${workspace}`, { ...(known ?? { machine, workspace, since: now, order: [] }), sent: "" });
+      next.set(`${machine}/${workspace}`, { ...(known ?? { machine, workspace, since: now, order: [] }), page, sent: "" });
     }
     rooms = [...next.values()];
     ahead = Array.isArray(msg.ahead) ? msg.ahead.slice(0, MAX_AHEAD).filter(machineId) : [];

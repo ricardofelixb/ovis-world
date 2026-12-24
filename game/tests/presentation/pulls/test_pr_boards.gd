@@ -267,7 +267,7 @@ func test_text_fits_its_card() -> void:
 	_show(rows, {"more":999})
 	for card: Card in boards[0].cards.values():
 		var limit := Card.SIZE / 2
-		for label: Label3D in [card._title, card._number]:
+		for label: Label3D in [card._title, card._number, card._badge]:
 			var box := label.get_aabb()
 			check(label.position.x + box.end.x <= limit.x and label.position.y + box.position.y >= -limit.y
 				and label.position.y + box.end.y <= limit.y, "Inside the card: " + label.text)
@@ -332,4 +332,38 @@ func test_boards_stand_clear_of_walkways_desks_signs_and_neon() -> void:
 				cell = cell.expand(Vector2(walkable.vertices[corner].x, walkable.vertices[corner].z))
 			check(not cell.intersects(footprint), "Nobody walks into %s" % board.name)
 		check(board.find_children("*", "CollisionShape3D", true, false).size() == 1, "Solid")
+	_done()
+
+
+func test_cards_show_status_and_review_requested_badges() -> void:
+	_office()
+	_show([
+		_row(6, "waiting", {"reason":"review", "review_requested":true}),
+		_row(5, "ready"),
+		_row(4, "blocked", {"reason":"checks_failed"}),
+		_row(3, "blocked", {"reason":"conflicts"}),
+		_row(2, "draft"),
+		_row(1, "merged"),
+	])
+	check(_card(6)._badge.text == "YOUR REVIEW", "Review requested badge")
+	check(_card(5)._badge.text == "READY", "Ready badge")
+	check(_card(4)._badge.text == "CHECKS FAILED", "Checks failed badge")
+	check(_card(3)._badge.text == "CONFLICTS", "Conflicts badge")
+	check(_card(2)._badge.text == "DRAFT", "Draft badge")
+	check(_card(1)._badge.text == "", "Merged card leaves room for the brass stamp")
+	_done()
+
+
+func test_paging_watches_the_selected_page_and_updates_the_footer() -> void:
+	_office()
+	_show([_row(3), _row(2)], {"more":3, "page":0, "pages":2})
+	check(boards[0]._more.text == "‹ 1 / 2 ›  +3 more", "First page footer")
+	check(loader.binder.pr_boards.page_board(boards[0], 1), "Turn to page 2")
+	check(_watched() == [{"machine_id":"local", "workspace_id":"w1", "page":1}, {"machine_id":"local", "workspace_id":"w2"}],
+		"Only the paged room carries page > 0")
+	_show([_row(1)], {"more":0, "page":1, "pages":2})
+	check(boards[0]._more.text == "‹ 2 / 2 ›", "Last page footer")
+	check(not loader.binder.pr_boards.page_board(boards[0], 1), "No page past the last")
+	loader.binder.travel(2)
+	check(boards[0].page == 0 and boards[0].pages == 1, "Floor change resets page state")
 	_done()

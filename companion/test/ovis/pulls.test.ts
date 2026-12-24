@@ -11,11 +11,12 @@ const SECOND = 1000;
 const MINUTE = 60 * SECOND;
 const OPEN = { merge_state: "blocked", mergeable: false };
 const CLEAN = { merge_state: "clean", mergeable: true };
-type Card = { id: string; number: number; title: string; state: string; reason?: string; full?: true; stale?: true };
+type Card = { id: string; number: number; title: string; state: string; reason?: string; review_requested?: true; full?: true; stale?: true };
+type Thread = { path: string; line?: number; author?: string; body: string; comments?: number };
 type Detail = { id: string; reading?: true; failed?: true; url?: string; author?: string; head?: string; base?: string; review?: string;
-  checks?: { passed: number; failed: number; running: number; names: string[] }; threads?: number;
+  checks?: { passed: number; failed: number; running: number; names: string[] }; threads?: number; review_threads?: Thread[];
   body?: string; additions?: number; deletions?: number; files?: number; opened_at?: number };
-type Board = { machine_id: string; workspace_id: string; cards: Card[]; more: number; stale?: true; notice?: string };
+type Board = { machine_id: string; workspace_id: string; cards: Card[]; more: number; page?: number; pages?: number; stale?: true; notice?: string };
 
 class Clock {
   time = 1_700_000_000_000;
@@ -48,7 +49,7 @@ const agent = (paneId: string, workspaceId: string, machineId = "local") =>
 async function office(run: (office: {
   host: { items: object[]; views: Record<number, object>; warning: object | null; broken: boolean; viewsBroken: boolean; hold?: Promise<void>;
     holdViews?: Promise<void>; github?: (route: string, query: URLSearchParams) => Response | Promise<Response> };
-  watch(rooms: [string, string][], paused?: boolean, ahead?: string[]): Promise<void>;
+  watch(rooms: ([string, string] | [string, string, number])[], paused?: boolean, ahead?: string[]): Promise<void>;
   after(ms: number): Promise<void>;
   boards: Board[]; board(workspace?: string): Board | undefined; states(workspace?: string): Record<number, string>;
   open(number: number, id?: string, workspace?: string, machine?: string): Promise<Detail | undefined>; shut(id: string): Promise<void>;
@@ -114,7 +115,7 @@ async function office(run: (office: {
       states: workspace => Object.fromEntries((board(workspace)?.cards ?? []).map(c => [c.number, c.state])),
       overviews: () => matching(/workspace\/prs/), reads: () => matching(/workspace\/pr\?/),
       async watch(rooms, paused = false, ahead) {
-        request({ type: "prs.watch", rooms: rooms.map(([machine_id, workspace_id]) => ({ machine_id, workspace_id })), paused, ...(ahead && { ahead }) });
+        request({ type: "prs.watch", rooms: rooms.map(([machine_id, workspace_id, page]) => ({ machine_id, workspace_id, ...(page !== undefined && { page }) })), paused, ...(ahead && { ahead }) });
         await settle();
       },
       async after(ms) {
@@ -811,6 +812,73 @@ R&D red`);
   expect(long.length).toBeLessThanOrEqual(6000);
   expect(long.endsWith("…")).toBeTrue();
   expect(plainBody(null)).toBe("");
+});
+
+test("reviews requested from the fork host sort right after ready cards and carry a flag", async () => {
+  await office(async ({ host, watch, board }) => {
+    host.items = [
+      item(1, { review_decision: "REVIEW_REQUIRED" }),
+      item(2, { checks_state: "fail" }),
+      item(3),
+      item(4, { draft: true }),
+      item(5, { review_decision: "REVIEW_REQUIRED" }),
+    ];
+    host.views = { 3: CLEAN };
+    host.github = (route, query) => route === "pulls"
+      ? Response.json({
+        accounts: ["gardener"],
+        review: [{ repository: "Owner/Garden", number: 1, account: "gardener" }, { repository: "Owner/Garden", number: 4, account: "gardener" }],
+        yours: [], team: [],
+      })
+      : fork()(route, query);
+    await watch([["local", "w"]]);
+    expect(board()!.cards.map(c => c.number)).toEqual([3, 1, 2, 5, 4]);
+    expect(board()!.cards.find(c => c.number === 1)!.review_requested).toBeTrue();
+    expect(board()!.cards.find(c => c.number === 4)!.review_requested).toBeUndefined();
+    expect(board()!.cards.find(c => c.number === 5)!.review_requested).toBeUndefined();
+  });
+});
+
+test("paging shows pull requests past the first eight and allows picking them up", async () => {
+  await office(async ({ host, watch, board, open }) => {
+    host.items = Array.from({ length: 11 }, (_, i) => item(i + 1, { checks_state: "fail" }));
+    host.views = { 1: VIEW, 2: VIEW, 3: VIEW };
+    await watch([["local", "w"]]);
+    expect(board()).toMatchObject({ page: 0, pages: 2, more: 3 });
+    expect(board()!.cards.map(c => c.number)).toEqual([11, 10, 9, 8, 7, 6, 5, 4]);
+    await watch([["local", "w", 1]]);
+    expect(board()).toMatchObject({ page: 1, pages: 2, more: 0 });
+    expect(board()!.cards.map(c => c.number)).toEqual([3, 2, 1]);
+    expect(await open(2)).toMatchObject({ head: "vents", base: "main", threads: 2 });
+    // Out-of-range pages clamp to the last page.
+    await watch([["local", "w", 9]]);
+    expect(board()).toMatchObject({ page: 1, pages: 2, more: 0 });
+  });
+});
+
+test("unresolved review threads include sanitized file, line, author and comment excerpt", async () => {
+  await office(async ({ host, watch, open }) => {
+    host.items = [item(1, { checks_state: "fail" })];
+    host.views = {
+      1: {
+        ...VIEW,
+        threads: [
+          { path: "src/pump.ts", line: 42, outdated: false, author: "sage\n", body: "**Close** the valve\n\nOn timeout.", comments: 3, url: null },
+          { path: "README.md", line: null, outdated: true, author: null, body: "x".repeat(400), comments: 1, url: null },
+        ],
+      },
+    };
+    await watch([["local", "w"]]);
+    const card = await open(1);
+    expect(card!.threads).toBe(2);
+    expect(card!.review_threads).toHaveLength(2);
+    expect(card!.review_threads![0]).toEqual({ path: "src/pump.ts", line: 42, author: "sage", body: "Close the valve\n\nOn timeout.", comments: 3 });
+    expect(card!.review_threads![1]!.path).toBe("README.md");
+    expect(card!.review_threads![1]!.line).toBeUndefined();
+    expect(card!.review_threads![1]!.comments).toBeUndefined();
+    expect(card!.review_threads![1]!.body.length).toBeLessThanOrEqual(300);
+    expect(card!.review_threads![1]!.body.endsWith("…")).toBeTrue();
+  });
 });
 
 test("the companion serves the boards a game asks for over the link", async () => {
