@@ -98,11 +98,11 @@ The companion verifies the passive roster and pane before and after reading (ski
 
 ## Files
 
-Only a player's click on a file link sends `file.open`, with a fresh uint32 `stream_id` shared with the voice counter, the focused `agent_key` and the link's `path`. The companion accepts it only for the focused terminal, looks the file up on that agent's own PC and in its pane, and answers `file.info` with the resolved `path`, `name`, `size`, `kind` and `mime`. `kind` is what Ovis calls the file: `image`, `video`, `audio`, `pdf`, `text` or `binary`. Nothing has been read yet.
+Only a player's click on a file link sends `file.open`, with a fresh uint32 `stream_id` shared with the voice counter, the focused `agent_key` and the link's `path`, which is absolute or relative to the pane's folder and may be a bare name. It has no `..` segment, and a link's line stays in the game. The companion accepts it only for the focused terminal, looks the file up on that agent's own PC and in its pane, and answers `file.info` with the resolved absolute `path`, which `file.read` then reads, `name`, `size`, `kind` and `mime`. `kind` is what Ovis calls the file: `image`, `video`, `audio`, `pdf`, `text` or `binary`. Nothing has been read yet.
 
 If the game can show that type, send `file.read` once. The contents arrive as binary `file.chunk` packets: four little-endian uint32 words `[1, stream_id, seq, 5]`, then the bytes. `seq` counts from 0. Join them in order until `file.end`, which has no `error` when the file is complete. The companion currently sends one packet of up to 4 MiB and refuses larger files, before the read or during it.
 
-`file.end` with an `error` can come at any point and is final: `not_found`, `denied` (a watch-only device or a protected folder), `too_large`, `offline`, `timeout` or `failed`. Each step gets 20 s.
+`file.end` with an `error` can come at any point and is final: `not_found`, `denied` (a watch-only device or a protected folder), `too_large`, `offline`, `timeout`, `ambiguous` or `failed`. Only `ambiguous` carries `candidates`: the 1 to 10 absolute paths that share the name. The game sends a new `file.open` with the one the player picks. Each step gets 20 s.
 
 Send `file.close` when the player leaves before the end, which cancels the read. A new `file.open` replaces the last one. Ignore frames for another `stream_id`. The companion never logs or stores contents.
 
@@ -128,7 +128,7 @@ Each `terminal.wheel` names the agent and current grant with a non-zero `delta` 
 
 Before a placement first references a key, the companion sends a binary `terminal.image` packet (at most 6 MiB). Its seven little-endian uint32 words are `[1, image_key, 0, 3, width, height, codec]`, followed by `width × height × 4` RGBA8 bytes, raw (0) or zlib-compressed (1). Each dimension is 1–4096. Discard textures no longer referenced after replacing placements or clearing the terminal.
 
-`links` on a grid or a row holds `[start, end, url]` for a web address and `[start, end, path, "file"]` for a file on the agent's PC. The fourth element is the target's type. Without one the target is always `http` or `https`. Never pass a file target to the system. An unknown type is not a link.
+`links` on a grid or a row holds `[start, end, url]` for a web address and `[start, end, path, "file"]` for a file on the agent's PC, with a fifth element for the line named after it (`a.ts:12`, `a.ts:12:4` or `a.ts#L12`). Its span covers that suffix. The fourth element is the target's type. Without one the target is always `http` or `https`. Never pass a file target to the system. An unknown type is not a link.
 
 For a clipboard image send `image.begin` with `agent_key`, `input_id` and a fresh uint32 `clip_id` shared with the voice counter. Follow with one binary `image.paste`: four little-endian uint32 words `[1, clip_id, 0, 4]` then up to 16 MiB of PNG starting with `89 50 4E 47 0D 0A 1A 0A`. On window blur send `image.cancel` with that ID since the grant survives blur. An empty `image.end.error` confirms insertion of `@path ` on the pane's machine, never submission. Check the prompt on failure. Do not retry automatically.
 
