@@ -1136,3 +1136,22 @@ func test_desk_closed_while_the_game_was_off_is_packed_on_the_first_roster() -> 
 	var digest := JSON.stringify([["pc", "a"], "conv:pc:a/4"]).sha256_text()
 	check(_saved(path, "active")[digest] == 1, "save the packed desk")
 	DirAccess.remove_absolute(path)
+
+
+func test_bookmarked_floor_moves_back_up_when_an_earlier_floor_reports() -> void:
+	var path := "user://seating-bookmark-%s.json" % OS.get_process_id()
+	var agents := _sparse(path, "pc", {"a/0": 0, "b/0": 4, "c/0": 8, "d/0": 12, "e/0": 16, "f/0": 20, "g/0": 24})
+	var seats := Seating.new()
+	seats.configure(path)
+	var partial := agents.duplicate()
+	for id: String in ["a", "b", "c"]:
+		partial.erase("conv:pc:%s/0" % id)
+	seats.reconcile(partial)
+	check(seats.location("conv:pc:d/0") == Vector2i(1, 1) and seats.location("conv:pc:g/0") == Vector2i(2, 1), "compact startup floors")
+	var first := seats.bookmark(1)
+	var second := seats.bookmark(2)
+	seats.reconcile(agents)
+	check(seats.find_floor(first) == 2 and seats.find_floor(second) == 3, "follow the same floors to their saved numbers")
+	seats.reconcile({"conv:pc:a/0": agents["conv:pc:a/0"]})
+	check(seats.find_floor(second) == 0 and seats.find_floor(second, true) == 1, "a dropped floor falls back only on request")
+	DirAccess.remove_absolute(path)
