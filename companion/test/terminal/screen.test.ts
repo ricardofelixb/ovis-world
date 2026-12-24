@@ -666,6 +666,55 @@ test("absolute, home and file URI paths of any type are links, up to their punct
   ]);
 });
 
+test("a quoted path is taken whole, spaces included, or not at all", async () => {
+  for (const [text, start, end, path] of [
+    ["`/tmp/Screenshot 2026-12-24.png`", 1, 31, "/tmp/Screenshot 2026-12-24.png"],
+    ["`/tmp/build.v1 final.png`", 1, 24, "/tmp/build.v1 final.png"],
+    ["saved '~/My Shots/a.v1, b.png'.", 7, 29, "~/My Shots/a.v1, b.png"],
+    ['open "/srv/my app/main.ts:12:5" now', 6, 25, "/srv/my app/main.ts"],
+    ['"C:\\Program Files\\a.v1 b.png"', 1, 29, "C:\\Program Files\\a.v1 b.png"],
+    ["'/tmp/a.png', it's done", 1, 11, "/tmp/a.png"],
+  ] as const) {
+    expect((await linksOf(text))[0], text).toEqual([[start, end, path, "file"]]);
+  }
+  // Linking the part before the space would open another file.
+  expect(await linksOf("`/tmp/build.v1 final`\r\n'/tmp/*.v1 b.png'")).toEqual([]);
+  // A quoted command or list names several files.
+  expect((await linksOf("`/bin/cp /tmp/a.png ~/b.png` \"/c.png,/d.png\""))[0]).toEqual([
+    [9, 19, "/tmp/a.png", "file"], [20, 27, "~/b.png", "file"], [30, 36, "/c.png", "file"], [37, 43, "/d.png", "file"],
+  ]);
+});
+
+test("Windows paths keep their drive with either separator", async () => {
+  for (const [text, start, end, path] of [
+    ["D:\\Work\\shots\\mockup.png", 0, 24, "D:\\Work\\shots\\mockup.png"],
+    ["D:/Work/shots/mockup.png", 0, 24, "D:/Work/shots/mockup.png"],
+    ["saved (c:\\a\\b.ts:12).", 7, 16, "c:\\a\\b.ts"],
+    ["error:/a/b.png", 6, 14, "/a/b.png"],
+  ] as const) {
+    expect((await linksOf(text))[0], text).toEqual([[start, end, path, "file"]]);
+  }
+  expect(await linksOf("D:\\\r\nD:mockup.png\r\nD:\\Work\\.config\r\ns://bucket/a.png")).toEqual([]);
+});
+
+test("a line cut by the top or bottom of the screen keeps its links", async () => {
+  const url = "https://a.example/assets/dusk.png", path = "/srv/build.v1/x/dusk.png";
+  // 17 columns. The first row of each is above the screen, so only its rest shows.
+  expect(await linksOf(`${url}\r\nx\r\ny\r\nz`, 17)).toEqual([[[0, 16, url]], [], [], []]);
+  expect(await linksOf(`${path}\r\nx\r\ny\r\nz`, 17)).toEqual([[[0, 7, path, "file"]], [], [], []]);
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("desk", m => frames.push(m));
+  screen.geometry(13, 3);
+  screen.parse(`a\r\nb\r\n${path}\r\nx\r\ny\r\nz`);
+  await Bun.sleep(60);
+  screen.scroll(99);
+  await Bun.sleep(60);
+  screen.clear();
+  const last = frames.at(-1);
+  assert(last?.type === "desk.terminal.rows");
+  expect(last.rows.find(row => row.index === 2)?.links).toEqual([[0, 13, path, "file"]]);
+});
+
 test("slash commands, dates, fractions, relative paths and web addresses are not file links", async () => {
   const texts = ["/", "~/", "/model", "/usr/bin/env", "12/24/2026", "1/2.5", "9/10", "and/or.txt", "src/ui/menu.gd", "./a/b.png",
     "../a/b.png", "…/a/b.png", "@/ui/menu.ts", "[id]/page.tsx", "$(pwd)/a.png", "/tmp/*.png", "/usr/lib/python3.12", "/home/fern/.config",

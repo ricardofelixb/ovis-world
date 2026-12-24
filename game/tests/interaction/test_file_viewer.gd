@@ -229,6 +229,19 @@ func test_escape_closes_the_viewer_and_no_input_reaches_the_agent_until_then() -
 	_done()
 
 
+func test_leaving_the_app_closes_the_file_and_cancels_its_read() -> void:
+	_sit()
+	_click_file()
+	_info()
+	peer.frames.clear()
+	controls.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	check(controls.viewer.visible, "an embedded menu taking window focus changes nothing")
+	controls.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(not controls.viewer.visible and peer.frames == [{"v":1, "type":"file.close", "stream_id":stream}], "closes and cancels: %s" % [_types()])
+	check(controls.walk.seated and controls.terminal._id == "grant", "the seat and grant stay")
+	_done()
+
+
 func test_late_replies_are_dropped() -> void:
 	_sit()
 	_click_file()
