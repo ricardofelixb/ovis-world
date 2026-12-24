@@ -3,6 +3,7 @@ extends "res://tests/interaction/desktop_case.gd"
 const ImageRenderer = preload("res://core/files/image_renderer.gd")
 const TextRenderer = preload("res://core/files/text_renderer.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
+const MARKDOWN := "res://core/files/markdown_renderer.gd"
 const PATH := "~/renders/dusk.png"
 
 var tree := Engine.get_main_loop() as SceneTree
@@ -225,7 +226,7 @@ func test_escape_closes_the_viewer_and_no_input_reaches_the_agent_until_then() -
 	check(not controls.viewer.visible and controls.walk.seated, "a click outside closes only the viewer")
 	_click_file()
 	_lay_out()
-	var close: Button = controls.viewer.find_children("*", "Button", true, false)[0]
+	var close: Button = controls.viewer._close
 	_mouse(MOUSE_BUTTON_LEFT, close.get_global_rect().get_center())
 	check(not controls.viewer.visible and controls.walk.seated, "the close button closes it")
 	_done()
@@ -576,4 +577,96 @@ func test_failures_give_a_plain_reason() -> void:
 	_end()
 	_settle()
 	check(_says("too large"), "huge dimensions are refused: %s" % [_texts()])
+	_done()
+
+
+## The formatted view's text, or nothing when another view shows.
+func _formatted() -> String:
+	for node: Node in controls.viewer.find_children("*", "Control", true, false):
+		var script: GDScript = node.get_script()
+		if script and script.resource_path == MARKDOWN and not node.is_queued_for_deletion():
+			return (node.find_children("*", "RichTextLabel", true, false)[0] as RichTextLabel).get_parsed_text()
+	return ""
+
+
+func _press_switch() -> void:
+	_lay_out()
+	_mouse(MOUSE_BUTTON_LEFT, controls.viewer._switch.get_global_rect().get_center())
+	for i in 2000:
+		controls.viewer._process(0)
+		if controls.viewer._jobs.is_empty():
+			break
+		OS.delay_msec(1)
+	_lay_out()
+
+
+func _switch_word() -> String:
+	var button: Button = controls.viewer._switch
+	return button.text if button.is_visible_in_tree() else ""
+
+
+func test_a_markdown_file_switches_between_formatted_and_text() -> void:
+	_sit()
+	var source := "# Title\n\n**bold** words\n" + "\nmore\n".repeat(20000)
+	_open_text("notes.md", source)
+	check(_formatted().begins_with("Title\n") and _formatted().contains("bold words") and not _text_view(), "formatted first")
+	check(_switch_word() == "Text" and _says("Showing the first 20,000 lines"), "offers the text, with the same limit: %s" % [_texts()])
+	var facts: String = controls.viewer._facts.text
+	_press_switch()
+	var text := _text_view()
+	check(text and _formatted().is_empty() and _switch_word() == "Formatted", "the button shows the text")
+	if text:
+		var edit: CodeEdit = text.find_children("*", "CodeEdit", true, false)[0]
+		check(edit.text.begins_with("# Title\n\n**bold**"), "as written")
+	_press_switch()
+	check(_formatted().contains("bold words") and not _text_view() and _switch_word() == "Text", "and back")
+	check(controls.viewer._facts.text == facts, "the note shows once: %s" % controls.viewer._facts.text)
+	check(peer.frames.is_empty(), "nothing is asked for again: %s" % [_types()])
+	_key(KEY_ESCAPE)
+	_click_file()
+	check(_switch_word().is_empty(), "no button while loading")
+	_key(KEY_ESCAPE)
+	_open_text("sheep.gd", "pass")
+	check(_text_view() and _switch_word().is_empty(), "one renderer, no button")
+	_done()
+
+
+func test_a_markdown_link_with_a_line_opens_the_text_at_that_line() -> void:
+	_sit()
+	var edit := _open_text("notes.md", "line\n\n".repeat(100), 40)
+	check(edit and _highlighted(edit) == [39] and _switch_word() == "Formatted", "opens the text at line 40")
+	_press_switch()
+	check(_formatted().begins_with("line"), "the button still formats it")
+	_press_switch()
+	var view := _text_view()
+	var again: CodeEdit = view.find_children("*", "CodeEdit", true, false)[0] if view else null
+	check(again and _highlighted(again) == [39], "and back to the line")
+	_done()
+
+
+func test_keys_scroll_and_copy_the_formatted_view_and_none_reach_the_agent() -> void:
+	_sit()
+	_open_text("notes.md", "first\n\n```\ncode\n```\n" + "\nmore\n".repeat(200))
+	var view: Control = controls.viewer._view
+	var page: RichTextLabel = view.find_children("*", "RichTextLabel", true, false)[0]
+	var bar := page.get_v_scroll_bar()
+	var copied: Array[String] = []
+	view.set("clipboard_set", func(text: String) -> void: copied.append(text))
+	_key(KEY_C, true, true)
+	check(copied.is_empty(), "nothing selected copies nothing")
+	page.select_all()
+	_key(KEY_C, true, true)
+	check(copied.size() == 1 and copied[0].contains("first") and copied[0].contains("code"), "Ctrl+C copies the selection: %s" % str(copied).left(80))
+	_key(KEY_END)
+	var end := bar.value
+	check(end > 1000 and is_equal_approx(end, bar.max_value - bar.page), "End goes to the end: %s" % end)
+	_key(KEY_HOME)
+	check(bar.value == 0, "Home to the start")
+	_key(KEY_DOWN)
+	var row := bar.value
+	_key(KEY_PAGEDOWN)
+	check(row > 0 and bar.value > row * 5, "arrows and pages scroll: %s %s" % [row, bar.value])
+	for code: Key in [KEY_A, KEY_ENTER, KEY_TAB]:
+		_key(code)
+	check(peer.frames.is_empty() and controls.walk.seated, "nothing reaches the agent: %s" % [_types()])
 	_done()
