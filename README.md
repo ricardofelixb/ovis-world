@@ -62,6 +62,7 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | Stand up | Ctrl+Shift+Q, even in fullscreen, or click outside the seated panel |
 | Scroll, zoom, toggle fullscreen | Wheel, Ctrl+wheel, F11 |
 | Copy and paste in the terminal | Drag to copy on release, Ctrl+Shift+C to copy again. Paste with Ctrl+V (Cmd+V on macOS) or Ctrl+Shift+V. Ctrl+C interrupts. |
+| Open a link or a file an agent names | Click it in the terminal. A file opens inside World. Esc, **Close** or a click outside closes it. |
 | Dictate | Hold Ctrl+Shift+Space, release, then press Enter yourself |
 | Cancel dictation, close a menu or back out while roaming | Esc |
 
