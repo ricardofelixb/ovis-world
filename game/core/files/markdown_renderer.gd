@@ -19,6 +19,9 @@ const STRIKE := 4
 const CODE := 8
 const IMAGE := 16
 const COLUMN := 42 # The widest a line gets, in text sizes.
+# A table over either limit shows as written: the label cuts off columns that don't fit, and each cell is slow.
+const MAX_COLUMNS := 12
+const MAX_CELLS := 10_000 # In all the tables of a file together.
 const ROW_END := "\u2063" # Invisible in a table's last cell; a new line in copied text.
 const HEADINGS: Array[float] = [1.6, 1.4, 1.2, 1.1, 1.0, 1.0]
 
@@ -30,6 +33,7 @@ static var _item := RegEx.create_from_string("^([-*+]|(\\d{1,9})[.)])(?:[ \\t]+|
 static var _task := RegEx.create_from_string("^\\[([ xX])\\](?:[ \\t]+|$)")
 static var _delimiter := RegEx.create_from_string("^(?=.*\\|)\\|?[ \\t]*:?-+:?[ \\t]*(?:\\|[ \\t]*:?-+:?[ \\t]*)*\\|?$")
 static var _html := RegEx.create_from_string("^<(?:!--|[!?/]?[A-Za-z][A-Za-z0-9-]*(?:[ \\t/>]|$))")
+static var _tag := RegEx.create_from_string("\\G<[!?/]?[A-Za-z][A-Za-z0-9-]*+(?:\\s++[^\\s\"'=<>`/]++(?:\\s*+=\\s*+(?:\"[^\"]*+\"|'[^']*+'|[^\\s\"'=<>`]++))?)*+\\s*+/?>")
 static var _special := RegEx.create_from_string("[\\\\`!\\[<*_~]|(?i:https?://)")
 # \G holds a match to where the search starts.
 static var _link := RegEx.create_from_string("\\G!?\\[((?:[^\\[\\]]++|\\[[^\\[\\]]*+\\])*+)\\]\\([ \\t]*(<[^<>\\n]*>|(?:[^\\s()]++|\\([^\\s()]*+\\))*+)(?:[ \\t]+(?:\"[^\"\\n]*\"|'[^'\\n]*'))?[ \\t]*\\)")
@@ -80,18 +84,19 @@ static func decode(bytes: PackedByteArray) -> Dictionary:
 					blocks.append({"type":"code", "text":"\n".join(lines.slice(1, i))})
 					start = i + 1
 					break
-		blocks.append_array(_parse(lines.slice(start), 0))
+		blocks.append_array(_parse(lines.slice(start), 0, {"cells":MAX_CELLS}))
 		result.content = blocks
 	return result
 
 
-static func _parse(lines: PackedStringArray, depth: int) -> Array:
+## `room` holds the table cells the file still has.
+static func _parse(lines: PackedStringArray, depth: int, room: Dictionary) -> Array:
 	var out: Array = []
 	var paragraph: Array = []
 	var at := 0
 	while at < lines.size():
 		var line: String = lines[at]
-		var found: Array = [] if line.strip_edges().is_empty() else _block(lines, at, depth, not paragraph.is_empty())
+		var found: Array = [] if line.strip_edges().is_empty() else _block(lines, at, depth, not paragraph.is_empty(), room)
 		if found.is_empty() and not line.strip_edges().is_empty():
 			paragraph.append(line)
 			at += 1
@@ -132,7 +137,7 @@ static func _end_paragraph(lines: Array, out: Array) -> void:
 
 
 ## The block that starts at a line that is not blank, and the line after it. Empty for plain text.
-static func _block(lines: PackedStringArray, at: int, depth: int, in_paragraph: bool) -> Array:
+static func _block(lines: PackedStringArray, at: int, depth: int, in_paragraph: bool, room: Dictionary) -> Array:
 	var line: String = lines[at]
 	var indent := _indent(line)
 	var body := line.strip_edges(true, false)
@@ -171,12 +176,12 @@ static func _block(lines: PackedStringArray, at: int, depth: int, in_paragraph: 
 		while end < lines.size() and _indent(lines[end]) < 4 and lines[end].strip_edges().begins_with(">"):
 			inner.append(lines[end].strip_edges(true, false).substr(1).trim_prefix(" "))
 			end += 1
-		return [{"type":"quote", "blocks":_parse(inner, depth + 1)}, end]
+		return [{"type":"quote", "blocks":_parse(inner, depth + 1, room)}, end]
 	if depth < MAX_DEPTH:
 		found = _item.search(body)
 		# Text that wraps onto a number or a lone dash is not a list.
 		if found and not (in_paragraph and (found.get_string(2) not in ["", "1"] or found.get_end() == body.length())):
-			return _list_item(lines, at, depth, found)
+			return _list_item(lines, at, depth, found, room)
 	if body.contains("|") and end < lines.size() and _delimiter.search(lines[end].strip_edges()):
 		var rows: Array = [_cells(line)]
 		var header: Array = rows[0]
@@ -188,6 +193,11 @@ static func _block(lines: PackedStringArray, at: int, depth: int, in_paragraph: 
 			var columns := 0
 			for row: Array in rows:
 				columns = maxi(columns, row.size())
+			var cells := columns * rows.size()
+			var left: int = room.cells
+			if columns > MAX_COLUMNS or cells > left:
+				return [{"type":"raw", "text":"\n".join(lines.slice(at, end))}, end]
+			room.cells = left - cells
 			# A row with more cells than the header widens the table, so none of its text goes.
 			for row: Array in rows:
 				while row.size() < columns:
@@ -204,7 +214,7 @@ static func _block(lines: PackedStringArray, at: int, depth: int, in_paragraph: 
 	return []
 
 
-static func _list_item(lines: PackedStringArray, at: int, depth: int, found: RegExMatch) -> Array:
+static func _list_item(lines: PackedStringArray, at: int, depth: int, found: RegExMatch, room: Dictionary) -> Array:
 	var line: String = lines[at]
 	var indent := _indent(line)
 	var body := line.strip_edges(true, false)
@@ -240,12 +250,12 @@ static func _list_item(lines: PackedStringArray, at: int, depth: int, found: Reg
 			inner.append(_dedent(next, width))
 		elif deep >= indent + 2 and _item.search(text):
 			inner.append(_dedent(next, deep)) # A list under a number is often indented too little.
-		elif inner[-1] and not _fence.search(inner[-1].strip_edges()) and not _item.search(text) and not text.begins_with(">") and _block(lines, end, MAX_DEPTH, true).is_empty():
+		elif inner[-1] and not _fence.search(inner[-1].strip_edges()) and not _item.search(text) and not text.begins_with(">") and _block(lines, end, MAX_DEPTH, true, {"cells":0}).is_empty():
 			inner.append(text)
 		else:
 			break
 		end += 1
-	return [{"type":"item", "marker":shown, "blocks":_parse(inner, depth + 1)}, end]
+	return [{"type":"item", "marker":shown, "blocks":_parse(inner, depth + 1, room)}, end]
 
 
 static func _indent(line: String) -> int:
@@ -341,7 +351,9 @@ static func _inline(text: String, style: int, url: String, out: Array, depth: in
 			"<":
 				var angle := _angle.search(text, at)
 				if not angle or url:
-					at += 1
+					# A tag is plain text as a whole: nothing inside it is formatting or a link.
+					var tag_end := _tag_end(text, at, unclosed)
+					at = at + 1 if tag_end < 0 else tag_end
 					continue
 				_add(out, text.substr(from, at - from), style, url)
 				_add(out, angle.get_string(1), style, angle.get_string(1))
@@ -409,6 +421,18 @@ static func _code_end(text: String, from: int, run: int, unclosed: Dictionary) -
 	return -1
 
 
+## Where the HTML tag or comment at `at` ends, or -1.
+static func _tag_end(text: String, at: int, unclosed: Dictionary) -> int:
+	if text.substr(at, 4) == "<!--":
+		var close := -1 if unclosed.has("<!--") else text.find("-->", at + 4)
+		if close < 0:
+			unclosed["<!--"] = true
+			return -1
+		return close + 3
+	var tag := _tag.search(text, at)
+	return tag.get_end() if tag else -1
+
+
 ## Where the delimiter that closes a run of emphasis starts, or -1.
 static func _closer(text: String, from: int, character: String, run: int, unclosed: Dictionary) -> int:
 	var key := character + str(run)
@@ -420,6 +444,9 @@ static func _closer(text: String, from: int, character: String, run: int, unclos
 			var ticks := _run(text, at)
 			var close := _code_end(text, at + ticks, ticks, unclosed)
 			at = at + ticks if close < 0 else close + ticks
+		elif text[at] == "<":
+			var tag_end := _tag_end(text, at, unclosed)
+			at = at + 1 if tag_end < 0 else tag_end
 		elif text[at] == character:
 			var length := _run(text, at)
 			# A run of three also closes a shorter one, with another closing inside it.

@@ -83,7 +83,7 @@ The file is read from the agent's own PC, through that PC's Ovis host, and only 
 
 The text view is read-only, with line numbers and code colors. It shows the first 1 MiB or 20,000 lines of a file, cuts lines at 10,000 characters and says so when it does.
 
-A `.md`, `.markdown` or `.mdx` file opens formatted: headings, emphasis, code, lists, task lists, quotes, simple tables, rules and links, with front matter as a plain block. **Text** shows the file as written and **Formatted** goes back, without reading it again. A link with a line opens in the text view, because the formatted one has no line numbers. The formatted view shows the first 512 KiB or 10,000 lines. It is not a full Markdown parser, so what it does not understand, HTML included, shows as written. Web links open in your browser and no other link does anything. Nothing is loaded because of a file: an image shows as its alt text and path.
+A `.md`, `.markdown` or `.mdx` file opens formatted: headings, emphasis, code, lists, task lists, quotes, simple tables, rules and links, with front matter as a plain block. **Text** shows the file as written and **Formatted** goes back, without reading it again. A link with a line opens in the text view, because the formatted one has no line numbers. The formatted view shows the first 512 KiB or 10,000 lines. A table with more than 12 columns, or past 10,000 table cells in one file, shows as written. It is not a full Markdown parser, so what it does not understand, HTML included, shows as written. Web links open in your browser and no other link does anything. Nothing is loaded because of a file: an image shows as its alt text and path.
 
 In both views the arrows, Page Up, Page Down, Home and End scroll, the mouse selects and **Ctrl+C** copies.
 

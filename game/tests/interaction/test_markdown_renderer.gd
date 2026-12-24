@@ -81,7 +81,8 @@ func test_no_text_is_lost_and_hostile_input_is_quick() -> void:
 		check(shown.contains(word), "keeps " + word)
 	var started := Time.get_ticks_msec()
 	for source: String in ["*a ".repeat(3000), "_a ".repeat(3000), "[".repeat(9000), "[a](".repeat(2000), "`a ``b ".repeat(1200),
-			"**".repeat(4000), "- ".repeat(4000), "> ".repeat(4000), "  - x\n".repeat(3000), "\n".repeat(9000) + "x"]:
+			"**".repeat(4000), "- ".repeat(4000), "> ".repeat(4000), "  - x\n".repeat(3000), "\n".repeat(9000) + "x",
+			"a <!--".repeat(3000), "a <a b=\"".repeat(3000)]:
 		var blocks := _parse(source)
 		var parsed: bool = source.strip_edges() == "" or not blocks.is_empty()
 		check(parsed, "parses " + source.left(12))
