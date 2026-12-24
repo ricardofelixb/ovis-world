@@ -102,7 +102,6 @@ func _ready() -> void:
 	_scale_slider.max_value = _graphics.RENDER_SCALE_RANGE[1]
 	_scale_slider.step = _graphics.RENDER_SCALE_RANGE[2]
 	column.add_child(_scale_slider)
-	_show_scale()
 	# A drag step skips the full apply, which would restart Meridian's reflection warm-up.
 	_scale_slider.value_changed.connect(func(value: float) -> void:
 		_graphics.set_render_scale(int(value))

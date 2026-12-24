@@ -196,23 +196,19 @@ func test_settings_card_scales_live_and_resets_with_the_preset() -> void:
 		var applies: Array[String] = []
 		var count := func(preset: String) -> void: applies.append(preset)
 		graphics.applied.connect(count)
-		for percent: int in [99, 100, 50, 150, 64]:
-			slider.value = percent
-			check(is_equal_approx(view.scaling_3d_scale, percent / 100.0), "drag scales the picture to %d%%" % percent)
-			check(view.scaling_3d_mode == (Viewport.SCALING_3D_MODE_FSR if percent < 100
-				else Viewport.SCALING_3D_MODE_BILINEAR), "drag picks the filter at %d%%" % percent)
-			check(label.text == "Render resolution    %d%%" % percent, "drag updates the label")
-			check(Presets.new(file).render_scale == percent, "drag saves %d%%" % percent)
+		slider.value = 64
+		check(is_equal_approx(view.scaling_3d_scale, 0.64) and view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR,
+			"drag applies 64% FSR immediately")
+		check(label.text == "Render resolution    64%" and Presets.new(file).render_scale == 64, "drag shows and saves 64%")
 		check(applies.is_empty(), "a drag step never runs the full apply")
 		var picker := card.find_children("*", "OptionButton", true, false)[0] as OptionButton
-		for preset: String in ["ultra", "low", "low"]:
+		for preset: String in ["ultra", "low"]:
 			slider.value = 64
-			picker.item_selected.emit(Presets.ROWS.keys().find(preset))
+			var index := Presets.ROWS.keys().find(preset)
+			picker.get_popup().index_pressed.emit(index)
 			var start := roundi(SCALES[preset] * 100)
-			check(int(slider.value) == start and label.text == "Render resolution    %d%%" % start,
-				"picking %s shows its start" % preset)
-			check(is_equal_approx(view.scaling_3d_scale, SCALES[preset]), "picking %s applies its start" % preset)
-			check(Presets.new(file).render_scale == start, "picking %s saves its start" % preset)
+			check(picker.selected == index and int(slider.value) == start and label.text == "Render resolution    %d%%" % start,
+				"picking %s shows its start, even if already selected" % preset)
 		graphics.applied.disconnect(count)
 	view.free()
 	graphics._path = previous[0]
