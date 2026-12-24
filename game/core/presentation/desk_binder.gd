@@ -314,8 +314,9 @@ func _agent_identity(key: String, row: Dictionary) -> Array:
 func travel(number: int) -> void:
 	if number < 1 or number > seating.floor_count or number == current_floor:
 		return
-	_session.depart()
+	# Leaving a desk can pack its floor away. Refresh follows the new number.
 	current_floor = number
+	_session.depart()
 	_refresh()
 
 
@@ -336,7 +337,10 @@ func _focus_changed(key: String) -> void:
 	_spill_foley.clear()
 	_clear_live_spill()
 	_watch = identity(key)
-	_render()
+	if seating.packing_held:
+		_refresh()
+	else:
+		_render()
 	if _watch.is_empty():
 		return
 	share_seen(key)
@@ -351,7 +355,7 @@ func _refresh() -> void:
 	var prior_ordinal := seating.floor_ordinal(current_floor)
 	var hire_ordinal := seating.floor_ordinal(_hire.place.x) if _hire and seating.floor_machine(_hire.place.x) == _hire.machine else 0
 	var place_requested := _hire.place if _hire else Vector2i.ZERO
-	seating.reconcile(agents, _hire_key(agents) if _hire else "", place_requested, machines)
+	seating.reconcile(agents, _hire_key(agents) if _hire else "", place_requested, machines, _session.focused_agent_key)
 	if _hire:
 		var hire_floor := seating.machine_floor(_hire.machine, hire_ordinal)
 		if hire_floor:

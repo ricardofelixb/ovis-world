@@ -6,6 +6,8 @@ const SPARE_FLOORS := 2
 const RECENT_LIMIT := 256
 
 var floor_count := 1
+var packing_held := false # A move waits for the pinned lead to be released.
+var _pinned := ""
 var _owners: Dictionary[int, String] = {}
 var _connected: Dictionary[String, bool] = {}
 var _homes: Dictionary = {}  # Machine digest -> stable order rank.
@@ -187,7 +189,8 @@ func machine_floor(machine: String, ordinal: int, fallback := false) -> int:
 	return last if fallback else 0
 
 
-func reconcile(agents: Dictionary, hire := "", place := Vector2i.ZERO, machines := {}) -> void:
+# Packing never changes the address of the pinned lead, or of the lead it helps.
+func reconcile(agents: Dictionary, hire := "", place := Vector2i.ZERO, machines := {}, pinned := "") -> void:
 	var connected: Dictionary[String, bool] = {}
 	for machine: String in machines:
 		var pc: Dictionary = machines[machine]
@@ -233,7 +236,10 @@ func reconcile(agents: Dictionary, hire := "", place := Vector2i.ZERO, machines 
 	else:
 		var ordinal := floor_ordinal(place.x)
 		hire_local = (ordinal - 1) * DESKS + (place.y - 1)
-	if projects != _projects or connected != _connected or not hire.is_empty():
+	pinned = lead_for(pinned)
+	if projects != _projects or connected != _connected or not hire.is_empty() \
+		or (packing_held and pinned != _pinned):
+		_pinned = pinned
 		_allocate(projects, agents, hire, hire_local, connected)
 		_save()
 
@@ -264,6 +270,7 @@ func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: St
 	_rooms.clear()
 	_owners.clear()
 	floor_count = 1
+	packing_held = false
 	_connected = connected
 	var by_machine: Dictionary[String, Array] = {}
 	for machine in connected:
@@ -276,9 +283,10 @@ func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: St
 		list.append(key)
 	var ordered := _order_machines(by_machine.keys())
 	var building_floor := 1
+	var below_pinned := not _pinned.is_empty()
 	for machine: String in ordered:
 		var m_leads: Array = by_machine[machine]
-		var layout := _seat_machine(machine, m_leads, old_projects, old_local_slots, hire, hire_local)
+		var layout := _seat_machine(machine, m_leads, old_projects, old_local_slots, hire, hire_local, below_pinned)
 		var count: int = layout.floors
 		for local_f in count:
 			_owners[building_floor + local_f] = machine
@@ -290,6 +298,8 @@ func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: St
 			_slots[key] = global_s
 			_occupants[global_s] = key
 			_rooms[global_s - global_s % ROOM] = _projects[key]
+			if key == _pinned:
+				below_pinned = false
 		building_floor += count
 	if not _owners.is_empty():
 		floor_count = building_floor - 1
@@ -344,7 +354,7 @@ func _order_machines(machine_list: Array) -> Array[String]:
 
 
 func _seat_machine(machine: String, m_leads: Array, old_projects: Dictionary,
-		old_local_slots: Dictionary, hire: String, hire_local: int) -> Dictionary:
+		old_local_slots: Dictionary, hire: String, hire_local: int, below_pinned: bool) -> Dictionary:
 	if m_leads.is_empty():
 		return {"floors": 1, "slots": {}}
 	var ws_counts := {}
@@ -404,7 +414,13 @@ func _seat_machine(machine: String, m_leads: Array, old_projects: Dictionary,
 	# 4. Fill remaining unseated leads into open rooms, remembered rooms, or vacant rooms.
 	_fill_machine_rooms(m_leads, local_slots, local_occupants, local_rooms, reserved, reserved_rooms)
 	# 5. Pack overflow down onto earlier floors. A move can open a desk or room for the next.
-	var move := _next_move(local_occupants, local_rooms, reserved, reserved_rooms)
+	# Emptying a floor below the pinned lead would renumber the one it is on.
+	var held_below := 0
+	if local_slots.has(_pinned):
+		held_below = local_slots[_pinned] - local_slots[_pinned] % DESKS
+	elif below_pinned:
+		held_below = local_occupants.keys().max() + 1
+	var move := _next_move(local_occupants, local_rooms, reserved, reserved_rooms, held_below)
 	while not move.is_empty():
 		for key in move:
 			local_occupants.erase(local_slots[key])
@@ -418,7 +434,7 @@ func _seat_machine(machine: String, m_leads: Array, old_projects: Dictionary,
 		local_rooms.clear()
 		for slot: int in local_occupants:
 			local_rooms[slot - slot % ROOM] = _projects[local_occupants[slot]]
-		move = _next_move(local_occupants, local_rooms, reserved, reserved_rooms)
+		move = _next_move(local_occupants, local_rooms, reserved, reserved_rooms, held_below)
 	# 6. Compact empty local floors so no empty gap floor ever remains.
 	var occupied_floors := {}
 	for s: int in local_slots.values():
@@ -445,14 +461,14 @@ func _seat_machine(machine: String, m_leads: Array, old_projects: Dictionary,
 
 # The next lead or whole room to bring down a floor, as lead -> new local slot.
 # Colleagues join their workspace's open desks before rooms fill vacant ones.
-func _next_move(local_occupants: Dictionary, local_rooms: Dictionary,
-		reserved: Dictionary, reserved_rooms: Dictionary) -> Dictionary[String, int]:
+func _next_move(local_occupants: Dictionary, local_rooms: Dictionary, reserved: Dictionary,
+		reserved_rooms: Dictionary, held_below: int) -> Dictionary[String, int]:
 	var members: Dictionary[int, Array] = {}
 	var slots := local_occupants.keys()
 	slots.sort()
 	for slot: int in slots:
 		var room: Array = members.get_or_add(slot - slot % ROOM, [])
-		room.append(slot)
+		room.append(local_occupants[slot])
 	# Highest floor first, then the smallest room: it is the soonest to empty.
 	var starts := members.keys()
 	starts.sort_custom(func(a: int, b: int) -> bool:
@@ -463,12 +479,15 @@ func _next_move(local_occupants: Dictionary, local_rooms: Dictionary,
 		return fa > fb if fa != fb else na < nb if na != nb else a < b
 	)
 	for start: int in starts:
-		var ground := start - start % DESKS
-		for slot in ground:
-			if local_rooms.get(slot - slot % ROOM) == local_rooms[start] \
-				and not local_occupants.has(slot) and not reserved.has(slot):
-				var lead: String = local_occupants[members[start][0]]
-				return {lead: slot}
+		for slot in start - start % DESKS:
+			if local_rooms.get(slot - slot % ROOM) != local_rooms[start] \
+				or local_occupants.has(slot) or reserved.has(slot):
+				continue
+			for key: String in members[start]:
+				if start >= held_below and key != _pinned:
+					return {key: slot}
+				packing_held = true
+			break
 	for start: int in starts:
 		var ground := start - start % DESKS
 		for vacant in range(0, ground, ROOM):
@@ -481,14 +500,19 @@ func _next_move(local_occupants: Dictionary, local_rooms: Dictionary,
 					neighbours.append(local_rooms[room])
 			if neighbours.is_empty():
 				continue # Dropping a wholly empty floor brings the rest down in place.
+			if start < held_below or members[start].has(_pinned):
+				packing_held = true
+				break
 			var chosen := start
 			for other: int in starts:
-				if other - other % DESKS == ground and neighbours.has(local_rooms[other]):
+				if other - other % DESKS == ground and neighbours.has(local_rooms[other]) \
+					and not members[other].has(_pinned):
 					chosen = other
 					break
 			var move: Dictionary[String, int] = {}
-			for slot: int in members[chosen]:
-				move[local_occupants[slot]] = vacant + slot % ROOM
+			for slot in range(chosen, chosen + ROOM):
+				if local_occupants.has(slot):
+					move[local_occupants[slot]] = vacant + slot % ROOM
 			return move
 	return {}
 
