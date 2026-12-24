@@ -166,7 +166,7 @@ function shortFile(text: string, next: string | undefined): LinkTarget | null {
  * whole path, and starts with a capital or with a folder.
  */
 function isSpacedName(body: string): boolean {
-  if (!/\s/.test(body) || /(?:^|\s)(?:-|~?\/|[a-z]:[\\/]|file:)/i.test(body) || !FILE_NAME_RE.test(splitLine(body)[0])) return false;
+  if (/(?:^|\s)(?:-|~?\/|[a-z]:[\\/]|file:)/i.test(body) || !FILE_NAME_RE.test(splitLine(body)[0])) return false;
   const first = body.split(/\s/)[0]!;
   return /^\p{Lu}/u.test(first) || /[/\\]/.test(first) && !FILE_NAME_RE.test(splitLine(first)[0]);
 }
@@ -204,12 +204,6 @@ function cellText(row: EngineRowText, col: number): string {
   return row.graphemes.get(col) ?? (code ? String.fromCodePoint(code) : " ");
 }
 
-/** A file name with a line after it or a known type: the path is all there. */
-function isComplete(word: string): boolean {
-  const [path, line] = splitLine(word);
-  return FILE_NAME_RE.test(path) && (line > 0 || BARE_EXTENSIONS.has(path.slice(path.lastIndexOf(".") + 1).toLowerCase()));
-}
-
 /**
  * Whether an agent's own line break cut a path between these rows: the upper one runs to the right
  * edge and stops mid-path or inside a quote, and the lower one goes on, indented, like a path. Rows
@@ -228,7 +222,11 @@ function cutsPath(above: EngineRowText | null, below: EngineRowText | null, cols
   if (close >= 0 && /[/\\]|\.[\p{L}\p{N}]/u.test(next.slice(0, close))) return quote!;
   if (!/^\S*(?:[/\\]|\.[\p{L}\p{N}])/u.test(next)) return null;
   const word = /\S*$/.exec(text)![0];
-  return /[/\\]/.test(word) && !/[,;:!?)\]}>"'\x60]$|\w\.$/.test(word) && !isComplete(word) ? "" : null;
+  // A file name with a type is all there, and a path from the same root is one of its own.
+  if (FILE_NAME_RE.test(splitLine(word)[0])) return null;
+  const root = /^(?:~|[a-z]:)?[/\\][^/\\\s]+[/\\]/i.exec(next)?.[0];
+  if (root && word.replace(/^[^\w~/\\]+/, "").startsWith(root)) return null;
+  return /[/\\]/.test(word) && !/[,;:!?)\]}>"'\x60]$|\w\.$/.test(word) ? "" : null;
 }
 
 function trimLinkMatch(raw: string): string {
@@ -406,10 +404,16 @@ function extractLogicalLineLinks(
     // With a space in it, a part would name another file.
     return target || /\s/.test(body) ? " ".repeat(quoted.length) : quoted;
   });
+  // Quoted text with spaces may be one name: link it whole, or none of its short paths.
+  const spaced: [start: number, length: number][] = [];
   rest = rest.replace(QUOTED_RE, (quoted: string, _quote, body: string, at: number) => {
-    if (!isSpacedName(body)) return quoted;
-    const target = shortFile(body, undefined);
-    if (target) addLink(at + 1, body, target);
+    if (!/\s/.test(body)) return quoted;
+    const target = isSpacedName(body) ? shortFile(body, undefined) : null;
+    if (!target) {
+      spaced.push([at + 1, body.length]);
+      return quoted;
+    }
+    addLink(at + 1, body, target);
     return " ".repeat(quoted.length);
   });
   for (const match of rest.matchAll(FILE_RE)) {
@@ -419,6 +423,7 @@ function extractLogicalLineLinks(
     const target = namedFile(text);
     if (target) addLink(match.index, text, target);
   }
+  for (const [start, length] of spaced) blank(start, length);
   // Absolute paths fail here by their first character, so none is linked twice.
   for (const match of rest.matchAll(WORD_RE)) {
     const [skipped, text] = unwrap(match[0]);
