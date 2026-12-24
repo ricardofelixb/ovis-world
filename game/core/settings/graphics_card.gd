@@ -14,6 +14,8 @@ const DOUBLE_CLICK_MS := 500
 var open_url: Callable = func(url: String) -> Error: return OS.shell_open(url)
 var request_latest: Callable
 var _picker := OptionButton.new()
+var _scale_label := Label.new()
+var _scale_slider := HSlider.new()
 var _card := PanelContainer.new()
 var _bindings: Dictionary[String, Button] = {}
 var _groups: Array[Button] = []
@@ -93,6 +95,20 @@ func _ready() -> void:
 	_picker.item_selected.connect(func(index: int) -> void:
 		_graphics.select(_picker.get_item_text(index).to_lower())
 		_changed())
+	_scale_label.name = "RenderScaleLabel"
+	column.add_child(_scale_label)
+	_scale_slider.name = "RenderScaleSlider"
+	_scale_slider.min_value = _graphics.RENDER_SCALE_RANGE[0]
+	_scale_slider.max_value = _graphics.RENDER_SCALE_RANGE[1]
+	_scale_slider.step = _graphics.RENDER_SCALE_RANGE[2]
+	column.add_child(_scale_slider)
+	_show_scale()
+	# A drag step skips the full apply, which would restart Meridian's reflection warm-up.
+	_scale_slider.value_changed.connect(func(value: float) -> void:
+		_graphics.set_render_scale(int(value))
+		_show_scale()
+		_graphics.scale_view(get_viewport(), _graphics.render_scale)
+		_save())
 	for key: String in _graphics.TOGGLES:
 		var button := CheckBox.new()
 		button.text = _graphics.TOGGLES[key]
@@ -165,14 +181,24 @@ static func _motion_blur_label(value: int) -> String:
 	return "Motion blur    Off" if value == 0 else "Motion blur    %d%%" % value
 
 
+func _show_scale() -> void:
+	_scale_slider.set_value_no_signal(_graphics.render_scale)
+	_scale_label.text = "Render resolution    %d%%" % _graphics.render_scale
+
+
 func _apply() -> void:
 	_graphics.apply(get_viewport(), get_viewport().find_world_3d().environment)
 	for key: String in _buttons:
 		_buttons[key].set_pressed_no_signal(_graphics.enabled(key))
+	_show_scale()
 
 
 func _changed() -> void:
 	_apply()
+	_save()
+
+
+func _save() -> void:
 	if _graphics.save() != OK:
 		push_error("Could not save graphics settings")
 
