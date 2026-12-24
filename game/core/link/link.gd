@@ -2,6 +2,8 @@ extends RefCounted
 
 signal state_changed
 signal pcm(packet: PackedByteArray)
+## Part of an open file, with its 16-byte header.
+signal file_chunk(packet: PackedByteArray)
 signal terminal_image(image_key: int, image: Image)
 signal received(frame: Dictionary)
 
@@ -17,7 +19,7 @@ class _ParseJob extends RefCounted:
 	var parsed: Variant
 	var task_id := -1
 	var image_key := -1
-	var audio := false
+	var as_is := false
 
 var state := State.STOPPED:
 	set(value):
@@ -39,7 +41,7 @@ var _dispose_tasks := PackedInt64Array()
 static var _clip_serial := 0
 
 
-# One binary stream ID space for seated dictation, image paste and gaze talk.
+# One binary stream ID space for seated dictation, image paste, gaze talk and files.
 static func next_clip() -> int:
 	_clip_serial += 1
 	return _clip_serial
@@ -169,6 +171,11 @@ static func _is_terminal_frame(text: String) -> bool:
 	return text.contains('"desk.terminal.rows"') or text.contains('"desk.terminal.grid"')
 
 
+func _pass_on(packet: PackedByteArray) -> void:
+	if state == State.READY:
+		(pcm if packet.decode_u32(12) == 2 else file_chunk).emit(packet)
+
+
 func poll() -> void:
 	_reap_disposals()
 	_peer.poll()
@@ -183,12 +190,11 @@ func poll() -> void:
 	# Deliver completed off-thread parses first to preserve strict FIFO order.
 	while not _parse_queue.is_empty():
 		var done_job := _parse_queue[0]
-		if not done_job.audio and not WorkerThreadPool.is_task_completed(done_job.task_id):
+		if not done_job.as_is and not WorkerThreadPool.is_task_completed(done_job.task_id):
 			break
 		_parse_queue.pop_front()
-		if done_job.audio:
-			if state == State.READY:
-				pcm.emit(done_job.raw)
+		if done_job.as_is:
+			_pass_on(done_job.raw)
 			if not _peer:
 				return
 			continue
@@ -209,17 +215,16 @@ func poll() -> void:
 			if state != State.READY or packet.size() < 16 or packet.decode_u32(0) != 1:
 				continue
 			var format := packet.decode_u32(12)
-			if format == 2:
+			if format == 2 or format == 5:
 				_last_seen = now
-				# Audio must follow its sentence header, even behind a terminal parse.
+				# Audio must follow its sentence header and file bytes their frames, even behind a terminal parse.
 				if _parse_queue.is_empty():
-					if state == State.READY:
-						pcm.emit(packet)
+					_pass_on(packet)
 				else:
-					var audio_job := _ParseJob.new()
-					audio_job.raw = packet
-					audio_job.audio = true
-					_parse_queue.append(audio_job)
+					var waiting := _ParseJob.new()
+					waiting.raw = packet
+					waiting.as_is = true
+					_parse_queue.append(waiting)
 				if not _peer:
 					return
 				continue

@@ -12,3 +12,5 @@ export type { VoiceEvent } from "@ovis/protocol/voice";
 export { drivenHere, machinePath } from "@ovis/protocol/machines";
 export { imageMention } from "@ovis/protocol/attachments";
 export { sameAgentSession, sessionBinding } from "@ovis/protocol/live-session";
+export { fileUriPath } from "@ovis/protocol/fileUri";
+export type { FileInfo, FileKind } from "@ovis/protocol/files";

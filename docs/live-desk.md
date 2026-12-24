@@ -75,6 +75,14 @@ Every graphics preset uses this design. High and Ultra render every idle card at
 
 After checking the approach and identity, `Session.focus(key)` watches the selected terminal through the companion. The companion keeps one socket open per connected machine, so switching desks detaches and reattaches on it instead of reconnecting. Output arrives zstd-compressed from Ovis servers that support it. Only that desk's `monitor_surface` displays the live viewport. `Session.focus("")` restores idle glass when the watch ends. `Session.depart()` also clears the seat on exit, loss of range (8 m), reassignment or floor change. A reconnect requires a fresh selection. Never infer activity from grid redraws or send `seen.share` on retries or on returning to the window.
 
+## Open a file from the terminal
+
+Click a path in the seated panel or in fullscreen to open the file large over the terminal. World links absolute paths, Windows drive paths, `~/` paths and `file:///` URIs. In plain text the file name needs an extension, so slash commands and dates stay text, and a path with spaces needs quotes or backticks around it. An OSC 8 link can point at any file. Web links still open in your browser. A file path never leaves World.
+
+The file is read from the agent's own PC, through that PC's Ovis host, and only after the click. The host decides what you may read: it refuses watch-only devices and protected folders. World shows PNG, JPEG and WebP up to 4 MiB, 40 megapixels and 16,384 pixels a side. For any other type it shows the name, folder, size and PC without reading the file. Contents stay in memory until you close the file.
+
+While a file is open, no key, paste, click, wheel or dictation reaches the terminal. **Esc**, **Close** or a click outside closes the file and cancels an unfinished read. You keep your seat and input control. The file also closes if you switch to another app, the agent, desk or floor changes, or the link drops.
+
 ## Native input
 
 A deliberate sit with a lead checks drive access and the agent's identity while it asks for interaction on the machine's open Ovis socket. Only when both pass does it attach once at the desk's size (or the pane's own size on a fixed pane). Until then it never sizes the pane, and a failed check leaves the desk read-only. Focus without a sit stays a read-only watch that never resizes. World waits for input readiness, never requests takeover and never replays keys. Enter submits directly. Shift+Enter sends the agent newline. Releasing control keeps the watch. Alt-Tab or opening a link keeps the feed, panel or fullscreen view, and any valid grant live. While away, World drops input, clears held keys and cancels dictation. It never marks new work seen just because the watch stays live. If the grant is lost, returning does not request another one. See the [v1 handoff](../contracts/ipc/v1/README.md#focused-terminal).

@@ -9,6 +9,7 @@ const MAX_FOOTER_ROWS := 8
 const MIN_GAP_ROWS := 8
 const SIDE_PADDING := 1.03
 const MAX_URL_LENGTH := 2048
+static var _file_path := RegEx.create_from_string("^(?:/(?!/)|~/|[A-Za-z]:[\\\\/])[^\\x{00}-\\x{1f}\\x{7f}-\\x{9f}]+\\z")
 
 var paper: Color:
 	get: return _background.color
@@ -695,6 +696,12 @@ static func safe_url(url: String) -> bool:
 	return true
 
 
+## A path from the root, the home folder or a Windows drive on the agent's PC. Never something to open here.
+static func safe_path(path: String) -> bool:
+	return path.length() <= MAX_URL_LENGTH and _file_path.search(path) != null
+
+
+## Links on a row, each with the `url` or the `path` it opens. Which one is the companion's word, never a guess.
 static func _parse_row_links(raw_links: Variant, cols: int) -> Array:
 	if not (raw_links is Array) or cols <= 0:
 		return []
@@ -706,17 +713,18 @@ static func _parse_row_links(raw_links: Variant, cols: int) -> Array:
 		if not (item is Array):
 			continue
 		var tuple: Array = item
-		if tuple.size() < 3:
+		if tuple.size() != 3 and not (tuple.size() == 4 and tuple[3] is String and tuple[3] == "file"):
 			continue
 		if not (tuple[0] is int or tuple[0] is float) or not (tuple[1] is int or tuple[1] is float) or not (tuple[2] is String):
 			continue
 		var start_col: int = tuple[0]
 		var end_col: int = tuple[1]
 		end_col = mini(end_col, cols)
-		var url: String = tuple[2]
-		if start_col < 0 or end_col <= start_col or start_col >= cols or not safe_url(url):
+		var target: String = tuple[2]
+		var kind := "url" if tuple.size() == 3 else "path"
+		if start_col < 0 or end_col <= start_col or start_col >= cols or not (safe_url(target) if kind == "url" else safe_path(target)):
 			continue
-		out.append({"start": start_col, "end": end_col, "url": url})
+		out.append({"start": start_col, "end": end_col, kind: target})
 	return out
 
 
@@ -733,8 +741,9 @@ func link_at(cell: Vector2i) -> Dictionary:
 			break
 	if matched.is_empty():
 		return {}
-	var url: String = matched.url
-	if not safe_url(url):
+	var kind := "path" if matched.has("path") else "url"
+	var target: String = matched[kind]
+	if not (safe_url(target) if kind == "url" else safe_path(target)):
 		return {}
 	var m_start: int = matched.start
 	var m_end: int = matched.end
@@ -747,7 +756,7 @@ func link_at(cell: Vector2i) -> Dictionary:
 		for raw_span: Variant in _row_links[prev_row]:
 			var span: Dictionary = raw_span
 			var s_end: int = span.end
-			if s_end == grid_size.x and str(span.url) == url:
+			if s_end == grid_size.x and span.get(kind) == target:
 				found = span
 				break
 		if found.is_empty():
@@ -765,7 +774,7 @@ func link_at(cell: Vector2i) -> Dictionary:
 		for raw_span: Variant in _row_links[next_row]:
 			var span: Dictionary = raw_span
 			var s_start: int = span.start
-			if s_start == 0 and str(span.url) == url:
+			if s_start == 0 and span.get(kind) == target:
 				found = span
 				break
 		if found.is_empty():
@@ -775,7 +784,7 @@ func link_at(cell: Vector2i) -> Dictionary:
 		spans.append({"row": next_row, "start": f_start, "end": f_end})
 		cur_row = next_row
 		cur_end = f_end
-	return {"url": url, "spans": spans}
+	return {kind: target, "spans": spans}
 
 
 static func _parse_images(raw: Variant) -> Array[Dictionary]:

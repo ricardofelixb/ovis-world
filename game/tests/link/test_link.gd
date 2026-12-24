@@ -22,11 +22,10 @@ func test_contract() -> void:
 		check(frame.has_all(required), "required fields for %s" % frame.type)
 
 
-func test_terminal_images_and_speech_pcm_keep_wire_order() -> void:
+func _dial(link: Link) -> WebSocketPeer:
 	var server := TCPServer.new()
 	check(server.listen(0, "127.0.0.1") == OK, "listen on loopback")
 	var peer := WebSocketPeer.new()
-	var link := Link.new()
 	link.connect_local(server.get_local_port(), "test")
 	for i in 500:
 		link.poll()
@@ -38,6 +37,39 @@ func test_terminal_images_and_speech_pcm_keep_wire_order() -> void:
 		OS.delay_msec(1)
 	server.stop()
 	check(peer.get_ready_state() == WebSocketPeer.STATE_OPEN, "connected")
+	return peer
+
+
+func test_file_chunks_keep_their_place_between_frames() -> void:
+	var link := Link.new()
+	var peer := _dial(link)
+	var events := []
+	link.received.connect(func(frame: Dictionary) -> void: events.append(frame.type))
+	link.file_chunk.connect(func(packet: PackedByteArray) -> void: events.append(packet))
+	link.pcm.connect(func(_packet: PackedByteArray) -> void: events.append("pcm"))
+	link.terminal_image.connect(func(_key: int, _image: Image) -> void: events.append("terminal image"))
+	var chunk := "01000000050000000000000005000000".hex_decode() + "hello".to_utf8_buffer()
+	peer.send(chunk)
+	peer.send_text(JSON.stringify(frames[1]))
+	peer.send_text(JSON.stringify({"v":1, "type":"desk.terminal.rows", "rows":[]}))
+	peer.send(chunk)
+	peer.send(chunk.slice(0, 16))
+	peer.send_text(JSON.stringify({"v":1, "type":"file.end", "stream_id":5}))
+	for i in 500:
+		peer.poll()
+		link.poll()
+		if events.has("file.end"):
+			break
+		OS.delay_msec(1)
+	check(events == ["welcome", "desk.terminal.rows", chunk, chunk.slice(0, 16), "file.end"],
+		"chunks arrive whole, after the welcome and in order with the frames around them")
+	link.stop()
+	peer.close()
+
+
+func test_terminal_images_and_speech_pcm_keep_wire_order() -> void:
+	var link := Link.new()
+	var peer := _dial(link)
 	var events := []
 	var audio := []
 	link.pcm.connect(func(packet: PackedByteArray) -> void:

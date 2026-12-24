@@ -100,6 +100,20 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
     for (const id of ["", 1, "x".repeat(129), "bad/id"]) expect(validate({ ...frame(type), id })).toBeFalse();
     expect(validate({ ...frame(type), extra: 1 })).toBeFalse();
   }
+  for (const type of ["file.open", "file.info", "file.read", "file.end", "file.close"]) {
+    expect(frame(type)).toBeDefined();
+    for (const stream_id of [-1, "1", 2 ** 32]) expect(validate({ ...frame(type), stream_id })).toBeFalse();
+    expect(validate({ ...frame(type), extra: 1 })).toBeFalse();
+  }
+  for (const path of ["a.png", "/", "//nas/a.png", "/a\n.png"]) expect(validate({ ...frame("file.open"), path })).toBeFalse();
+  for (const invalid of [{ kind: "folder" }, { size: -1 }, { name: "" }, { mime: "png" }]) {
+    expect(validate({ ...frame("file.info"), ...invalid })).toBeFalse();
+  }
+  expect(validate({ v: 1, type: "file.end", stream_id: 1 })).toBeTrue();
+  for (const error of ["not_found", "denied", "too_large", "offline", "timeout", "failed"]) expect(validate({ ...frame("file.end"), error })).toBeTrue();
+  expect(validate({ ...frame("file.end"), error: "/private/place" })).toBeFalse();
+  expect(validate({ ...frame("file.chunk"), seq: 3 })).toBeTrue();
+  expect(validate({ ...frame("file.chunk"), format: 3 })).toBeFalse();
   const usage = frame("usage.report");
   const [plan] = usage.plans;
   const [limit] = plan.windows;
@@ -192,6 +206,7 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
     cursor: { x: 0, y: 0 }, seq: 1 })).toBeFalse();
   expect(validate({ ...grid, runs: [[[0, "A", 0, 0, 0, 3]]] })).toBeFalse();
   expect(validate({ ...grid, links: [[], [[0, 5, "http://localhost:3000/a?b=1"]]] })).toBeTrue();
+  for (const path of ["/tmp/a b.png", "~/a.png", "C:/a.png"]) expect(validate({ ...grid, links: [[[0, 5, path, "file"]]] })).toBeTrue();
   for (const badLink of [
     [[[-1, 1, "https://example.com"]]],
     [[[0, 1, "javascript:alert(1)"]]],
@@ -202,6 +217,13 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
     [[[0, 1, "https://example.com/" + "a".repeat(2040)]]],
     [[[0, 1]]],
     [[[0, 1, "https://example.com", "extra"]]],
+    [[[0, 1, "https://example.com", "file"]]],
+    [[[0, 1, "/tmp/a.png"]]],
+    [[[0, 1, "/", "file"]]],
+    [[[0, 1, "//nas/a.png", "file"]]],
+    [[[0, 1, "a.png", "file"]]],
+    [[[0, 1, "/tmp/a\n.png", "file"]]],
+    [[[0, 1, "/" + "a".repeat(2048), "file"]]],
   ]) {
     expect(validate({ ...grid, links: badLink })).toBeFalse();
   }

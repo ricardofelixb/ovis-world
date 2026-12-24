@@ -3,6 +3,7 @@ extends CanvasLayer
 signal input_started
 signal stand_requested
 signal dismiss_requested
+signal file_requested(path: String)
 
 const SessionState = preload("res://core/session.gd")
 const DismissCard = preload("res://core/interaction/dismiss_card.gd")
@@ -46,12 +47,14 @@ func setup(session: SessionState) -> void:
 	seated_panel.scroll.connect(_scroll)
 	seated_panel.selection_finished.connect(_copy.bind(true))
 	seated_panel.dismiss_requested.connect(dismiss_requested.emit)
+	seated_panel.file_requested.connect(file_requested.emit)
 	seated_panel.visibility_changed.connect(_sync_monitor_obscured)
 	seated_panel.resized.connect(_on_surface_resized)
 	seated_panel.setup(_session.terminal_view, _session.comfort.number("caption_size"))
 	add_child(screen)
 	screen.scroll.connect(_scroll)
 	screen.selection_finished.connect(_copy.bind(true))
+	screen.file_requested.connect(file_requested.emit)
 	screen.visibility_changed.connect(_sync_monitor_obscured)
 	screen.resized.connect(_on_surface_resized)
 	screen.setup(_session.terminal_view, _session.comfort.number("caption_size"))

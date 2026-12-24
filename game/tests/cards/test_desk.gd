@@ -2,6 +2,7 @@ extends "res://tests/case.gd"
 
 const Desk = preload("res://core/terminal/desk_input.gd")
 const Fullscreen = preload("res://core/terminal/fullscreen.gd")
+const SeatedPanel = preload("res://core/terminal/seated_panel.gd")
 const SessionState = preload("res://core/session.gd")
 
 class Peer extends "res://core/link/link.gd":
@@ -1352,4 +1353,45 @@ func test_desk_links_open_on_plain_click_in_seated_and_fullscreen_and_margin_sti
 		"focus loss clears fullscreen hover and cursor")
 	check(panel._hovered_link.is_empty() and not panel._cursor_is_hand,
 		"focus loss clears seated hover and cursor")
+	session.free()
+
+
+func test_a_file_link_asks_for_its_file_and_never_reaches_the_system() -> void:
+	_seat()
+	desk.begin()
+	var runs := []
+	var links := []
+	runs.resize(40)
+	links.resize(40)
+	runs.fill([])
+	links.fill([])
+	links[10] = [[10, 30, "/tmp/dusk.png", "file"]]
+	session.terminal_view.receive({"v":1, "type":"desk.terminal.grid", "seq":1, "cols":100, "rows":40, "runs":runs, "links":links,
+		"cursor":{"visible":false}})
+	var panel := desk.seated_panel
+	panel.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	panel.size = Vector2(1920, 1080)
+	desk.open_seated(true)
+	panel.advance(SeatedPanel.RESIZE_HANDSHAKE_HOLD_SECONDS)
+	var opened: Array[String] = []
+	var asked: Array[String] = []
+	for surface: Fullscreen in [panel, desk.screen]:
+		surface.open_url = func(url: String) -> void: opened.append(url)
+	desk.file_requested.connect(func(path: String) -> void: asked.append(path))
+	for full: bool in [false, true]:
+		if full:
+			_open_fullscreen()
+		var surface: Fullscreen = desk.screen if full else panel
+		var area := Rect2(Vector2.ZERO, surface.size - Vector2(0, surface._footer)) if full else panel._inner_rect(panel.target_rect())
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.position = _link_cell_point(surface, area, Vector2i(15, 10))
+		var motion := InputEventMouseMotion.new()
+		motion.position = click.position
+		desk.handle(motion)
+		click.pressed = true
+		check(surface._cursor_is_hand and desk.handle(click) and asked.size() == int(full), "hover and press only point at the file")
+		click.pressed = false
+		check(desk.handle(click) and asked.size() == 1 + int(full) and asked[-1] == "/tmp/dusk.png", "a click asks for the file")
+	check(opened.is_empty(), "no path reaches the system: %s" % [opened])
 	session.free()

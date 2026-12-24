@@ -599,7 +599,7 @@ test("extracts OSC 8 and plain-text URLs with punctuation trimming, precedence, 
   screen.parse("See (https://en.wikipedia.org/wiki/Rust_(lang)), http://localhost:3000/a.\r\n");
   // Row 1: OSC 8 hyperlink with custom label + OSC 8 taking precedence over plain-text URL
   screen.parse("\x1b]8;;https://docs.example/guide\x1b\\Guide\x1b]8;;\x1b\\ \x1b]8;;https://real.example\x1b\\https://shown.example\x1b]8;;\x1b\\\r\n");
-  // Row 2: unsafe OSC 8 schemes and overly long URL rejected (even if visible text looks like a URL)
+  // Row 2: a file link between unsafe OSC 8 schemes and an overly long URL, all rejected (even if visible text looks like a URL)
   const tooLong = `https://example.com/${"x".repeat(2040)}`;
   screen.parse(
     "\x1b]8;;javascript:alert(1)\x1b\\https://fake\x1b]8;;\x1b\\.example " +
@@ -622,7 +622,8 @@ test("extracts OSC 8 and plain-text URLs with punctuation trimming, precedence, 
     [0, 5, "https://docs.example/guide"],
     [6, 27, "https://real.example"],
   ]);
-  expect(grid.links![2]).toEqual([]);
+  // A file link carries its type. Nothing else than http, https and files is a link.
+  expect(grid.links![2]).toEqual([[21, 25, "/etc/passwd", "file"]]);
   expect(grid.links![3]).toEqual([]);
 
   // Clear links on a grid without any links -> grid.links omitted for compactness.
@@ -633,6 +634,128 @@ test("extracts OSC 8 and plain-text URLs with punctuation trimming, precedence, 
   assert(compact?.type === "desk.terminal.grid");
   expect(compact.links).toBeUndefined();
   screen.clear();
+});
+
+async function linksOf(text: string, cols = 100, rows = 4) {
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("desk", m => frames.push(m));
+  screen.geometry(cols, rows);
+  screen.parse(text);
+  await Bun.sleep(60);
+  screen.clear();
+  const grid = frames[0];
+  assert(grid?.type === "desk.terminal.grid");
+  return grid.links ?? [];
+}
+
+test("absolute, home and file URI paths of any type are links, up to their punctuation", async () => {
+  for (const [text, start, end, path] of [
+    ["/a/b.png", 0, 8, "/a/b.png"],
+    ["saved (/tmp/out/shot.webp).", 7, 25, "/tmp/out/shot.webp"],
+    ["see '~/work/notes.md', then", 5, 20, "~/work/notes.md"],
+    ["out=/srv/app/main.ts:12:5", 4, 20, "/srv/app/main.ts"],
+    ["file:///home/fern/a%20b.png", 0, 27, "/home/fern/a b.png"],
+    ["file:///C:/Users/fern/a.png", 0, 27, "C:/Users/fern/a.png"],
+    ["/tmp/사진.png ok", 0, 13, "/tmp/사진.png"],
+    ["/opt/x/archive.tar.gz", 0, 21, "/opt/x/archive.tar.gz"],
+  ] as const) {
+    expect((await linksOf(text))[0], text).toEqual([[start, end, path, "file"]]);
+  }
+  expect((await linksOf("/a/b.png,/c/d.log:/e/f.jar"))[0]).toEqual([
+    [0, 8, "/a/b.png", "file"], [9, 17, "/c/d.log", "file"], [18, 26, "/e/f.jar", "file"],
+  ]);
+});
+
+test("a quoted path is taken whole, spaces included, or not at all", async () => {
+  for (const [text, start, end, path] of [
+    ["`/tmp/Screenshot 2026-12-24.png`", 1, 31, "/tmp/Screenshot 2026-12-24.png"],
+    ["`/tmp/build.v1 final.png`", 1, 24, "/tmp/build.v1 final.png"],
+    ["saved '~/My Shots/a.v1, b.png'.", 7, 29, "~/My Shots/a.v1, b.png"],
+    ['open "/srv/my app/main.ts:12:5" now', 6, 25, "/srv/my app/main.ts"],
+    ['"C:\\Program Files\\a.v1 b.png"', 1, 28, "C:\\Program Files\\a.v1 b.png"],
+    ["'/tmp/a.png', it's done", 1, 11, "/tmp/a.png"],
+  ] as const) {
+    expect((await linksOf(text))[0], text).toEqual([[start, end, path, "file"]]);
+  }
+  // Linking the part before the space would open another file.
+  expect(await linksOf("`/tmp/build.v1 final`\r\n'/tmp/*.v1 b.png'")).toEqual([]);
+  // A quoted command or list names several files.
+  expect((await linksOf("`/bin/cp /tmp/a.png ~/b.png` \"/c.png,/d.png\""))[0]).toEqual([
+    [9, 19, "/tmp/a.png", "file"], [20, 27, "~/b.png", "file"], [30, 36, "/c.png", "file"], [37, 43, "/d.png", "file"],
+  ]);
+});
+
+test("Windows paths keep their drive with either separator", async () => {
+  for (const [text, start, end, path] of [
+    ["D:\\Work\\shots\\mockup.png", 0, 24, "D:\\Work\\shots\\mockup.png"],
+    ["D:/Work/shots/mockup.png", 0, 24, "D:/Work/shots/mockup.png"],
+    ["saved (c:\\a\\b.ts:12).", 7, 16, "c:\\a\\b.ts"],
+    ["error:/a/b.png", 6, 14, "/a/b.png"],
+  ] as const) {
+    expect((await linksOf(text))[0], text).toEqual([[start, end, path, "file"]]);
+  }
+  expect(await linksOf("D:\\\r\nD:mockup.png\r\nD:\\Work\\.config\r\ns://bucket/a.png")).toEqual([]);
+});
+
+test("a line cut by the top or bottom of the screen keeps its links", async () => {
+  const url = "https://a.example/assets/dusk.png", path = "/srv/build.v1/x/dusk.png";
+  // 17 columns. The first row of each is above the screen, so only its rest shows.
+  expect(await linksOf(`${url}\r\nx\r\ny\r\nz`, 17)).toEqual([[[0, 16, url]], [], [], []]);
+  expect(await linksOf(`${path}\r\nx\r\ny\r\nz`, 17)).toEqual([[[0, 7, path, "file"]], [], [], []]);
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("desk", m => frames.push(m));
+  screen.geometry(13, 3);
+  screen.parse(`a\r\nb\r\n${path}\r\nx\r\ny\r\nz`);
+  await Bun.sleep(60);
+  screen.scroll(99);
+  await Bun.sleep(60);
+  const scrolled = frames.at(-1);
+  assert(scrolled?.type === "desk.terminal.rows");
+  expect(scrolled.rows.find(row => row.index === 2)?.links).toEqual([[0, 13, path, "file"]]);
+  screen.clear();
+
+  // The rest changes below the edge, while no visible row does.
+  screen.geometry(13, 3);
+  screen.parse(`a\r\nb\r\n${path}`);
+  await Bun.sleep(60);
+  screen.scroll(1);
+  await Bun.sleep(60);
+  screen.parse("\x1b[3;1H/y/dawn.png");
+  await Bun.sleep(60);
+  const rewritten = frames.at(-1);
+  screen.clear();
+  assert(rewritten?.type === "desk.terminal.rows");
+  expect(rewritten.rows.map(row => [row.index, row.links])).toEqual([[2, [[0, 13, "/srv/build.v1/y/dawn.png", "file"]]]]);
+});
+
+test("slash commands, dates, fractions, relative paths and web addresses are not file links", async () => {
+  const texts = ["/", "~/", "/model", "/usr/bin/env", "12/24/2026", "1/2.5", "9/10", "and/or.txt", "src/ui/menu.gd", "./a/b.png",
+    "../a/b.png", "…/a/b.png", "@/ui/menu.ts", "[id]/page.tsx", "$(pwd)/a.png", "/tmp/*.png", "/usr/lib/python3.12", "/home/fern/.config",
+    "//cdn.example/a.png", "ftp://a.example/b.png", "localhost:3000/a.png", "file://nas/a.png", "file:///", "/a/b.png?x=1"];
+  expect(await linksOf(texts.join("\r\n"), 100, texts.length)).toEqual([]);
+  for (const url of ["https://a.example/b/c.png", "http://a.example:80/x,/b/c.png", `https://a.example/${"x".repeat(2040)}/c.png`]) {
+    expect((await linksOf(url, 100, 30)).flat().filter(link => link[3] === "file"), url).toEqual([]);
+  }
+  expect((await linksOf("https://a.example/b/c.png /d/e.png"))[0]).toEqual([
+    [0, 25, "https://a.example/b/c.png"], [26, 34, "/d/e.png", "file"],
+  ]);
+});
+
+test("OSC 8 names a file by URI or path and wins over the text it covers", async () => {
+  const osc = (uri: string, text: string) => `\x1b]8;;${uri}\x1b\\${text}\x1b]8;;\x1b\\`;
+  expect(await linksOf([
+    osc("file:///tmp/a%20b", "shot"), osc("/etc/hosts", "hosts"), osc("https://a.example", "/tmp/c.png"),
+    `${osc("//nas/a.png", "/tmp/d.png")} ${osc("/", "/tmp/e.png")} ${osc("file:///tmp/%0a.png", "/tmp/f.png")}`,
+  ].join("\r\n"))).toEqual([
+    [[0, 4, "/tmp/a b", "file"]], [[0, 5, "/etc/hosts", "file"]], [[0, 10, "https://a.example"]], [],
+  ]);
+});
+
+test("links that wrap over three or more rows keep one target", async () => {
+  const path = "/srv/garden/renders/2026-12-24/dusk.png";
+  const url = "https://a.example/garden/renders/dusk.png";
+  expect(await linksOf(path, 12, 5)).toEqual([[[0, 12, path, "file"]], [[0, 12, path, "file"]], [[0, 12, path, "file"]], [[0, 3, path, "file"]], []]);
+  expect(await linksOf(url, 12, 5)).toEqual([[[0, 12, url]], [[0, 12, url]], [[0, 12, url]], [[0, 5, url]], []]);
 });
 
 test("extracts soft-wrapped URLs across rows, respects scrolled viewportTop, and patches link-only changes", async () => {
