@@ -51,12 +51,16 @@
       {"minItems":6,"maxItems":6,"items":[{"$ref":"#/definitions/uint"},{"type":"string"},{"$ref":"#/definitions/color"},{"$ref":"#/definitions/color"},{"$ref":"#/definitions/uint"},{"type":"integer","enum":[1,2]}]}
     ]},
     "runs": {"type":"array","items":{"$ref":"#/definitions/run"}},
-    "filePath": {"type":"string","maxLength":2048,"pattern":"^(?:/(?!/)|~/|[A-Za-z]:[\\\\/])[^\\u0000-\\u001f\\u007f-\\u009f]+$"},
+    "absolutePath": {"type":"string","maxLength":2048,"pattern":"^(?:/(?!/)|~/|[A-Za-z]:[\\\\/])[^\\u0000-\\u001f\\u007f-\\u009f]+$"},
+    "filePath": {"anyOf":[{"$ref":"#/definitions/absolutePath"},
+      {"type":"string","maxLength":2048,"pattern":"^(?![~/])(?!.*(?:^|/)\\.\\.(?:/|$))[^:\\\\\\u0000-\\u001f\\u007f-\\u009f]+$"}]},
     "linkSpan": {"type":"array","oneOf":[
       {"minItems":3,"maxItems":3,"items":[{"$ref":"#/definitions/uint"},{"$ref":"#/definitions/uint"},
         {"type":"string","minLength":1,"maxLength":2048,"pattern":"^https?://[^\\s\\u0000-\\u001f\\u007f-\\u009f]+$"}]},
       {"minItems":4,"maxItems":4,"items":[{"$ref":"#/definitions/uint"},{"$ref":"#/definitions/uint"},
-        {"$ref":"#/definitions/filePath"},{"const":"file"}]}
+        {"$ref":"#/definitions/filePath"},{"const":"file"}]},
+      {"minItems":5,"maxItems":5,"items":[{"$ref":"#/definitions/uint"},{"$ref":"#/definitions/uint"},
+        {"$ref":"#/definitions/filePath"},{"const":"file"},{"type":"integer","minimum":1,"maximum":999999999}]}
     ]},
     "rowLinks": {"type":"array","items":{"$ref":"#/definitions/linkSpan"}},
     "images": {"type":"array","items":{"type":"array","minItems":11,"maxItems":11,"items":[
@@ -152,13 +156,16 @@
     {"additionalProperties":false,"properties":{"v":{},"type":{"const":"file.open"},"stream_id":{"$ref":"#/definitions/uint"},
       "agent_key":{"$ref":"#/definitions/key"},"path":{"$ref":"#/definitions/filePath"}},"required":["stream_id","agent_key","path"]},
     {"additionalProperties":false,"properties":{"v":{},"type":{"const":"file.info"},"stream_id":{"$ref":"#/definitions/uint"},
-      "path":{"$ref":"#/definitions/filePath"},"name":{"type":"string","minLength":1,"maxLength":255,"not":{"pattern":"[\\u0000-\\u001f\\u007f-\\u009f]"}},
+      "path":{"$ref":"#/definitions/absolutePath"},"name":{"type":"string","minLength":1,"maxLength":255,"not":{"pattern":"[\\u0000-\\u001f\\u007f-\\u009f]"}},
       "size":{"type":"integer","minimum":0},"kind":{"enum":["image","video","audio","pdf","text","binary"]},
       "mime":{"type":"string","maxLength":129,"pattern":"^[A-Za-z0-9_.+-]+/[A-Za-z0-9_.+-]+$"}},"required":["stream_id","path","name","size","kind","mime"]},
     {"additionalProperties":false,"properties":{"v":{},"type":{"const":"file.read"},"stream_id":{"$ref":"#/definitions/uint"}},"required":["stream_id"]},
     {"properties":{"type":{"const":"file.chunk"},"stream_id":{"$ref":"#/definitions/uint"},"seq":{"$ref":"#/definitions/uint"},"format":{"const":5}},"required":["stream_id","seq","format"]},
     {"additionalProperties":false,"properties":{"v":{},"type":{"const":"file.end"},"stream_id":{"$ref":"#/definitions/uint"},
-      "error":{"enum":["not_found","denied","too_large","offline","timeout","failed"]}},"required":["stream_id"]},
+      "error":{"enum":["not_found","denied","too_large","offline","timeout","ambiguous","failed"]},
+      "candidates":{"type":"array","minItems":1,"maxItems":10,"items":{"$ref":"#/definitions/absolutePath"}}},"required":["stream_id"],
+      "if":{"properties":{"error":{"const":"ambiguous"}},"required":["error"]},
+      "then":{"required":["candidates"]},"else":{"not":{"required":["candidates"]}}},
     {"additionalProperties":false,"properties":{"v":{},"type":{"const":"file.close"},"stream_id":{"$ref":"#/definitions/uint"}},"required":["stream_id"]},
     {"properties":{"type":{"const":"terminal.begin"},"agent_key":{"$ref":"#/definitions/key"}},"required":["agent_key"]},
     {"properties":{"type":{"const":"terminal.state"},"agent_key":{"$ref":"#/definitions/key"},"input_id":{"type":"string"},"ready":{"type":"boolean"},"message":{"type":"string"}},"required":["agent_key","input_id","ready","message"],
