@@ -780,6 +780,10 @@ const SHORT_PATHS: [text: string, ...links: [shown: string, path?: string, line?
   ["it's in docs/a.md, isn't it's b.md", ["docs/a.md"], ["b.md"]],
   ["GitHub.com/a/b.html gov.uk/a/b.html BBC.co.uk/a.html"],
   ["next.js/packages/a.ts", ["next.js/packages/a.ts"]],
+  // A piece glued to more of a name is no path of its own.
+  ["Bob's/x.png O'Brien.png app/feed/(..)photo/page.tsx"],
+  ["My\\ Docs/a.png docs/my.v2(old)/x.png /srv/my.v2(old)/x.png"],
+  ["Read(docs/a.md) src/b.ts(12,5) x='c.ts'", ["docs/a.md"], ["src/b.ts"], ["c.ts"]],
   ["app/(auth)/page.tsx (app)/layout.tsx", ["app/(auth)/page.tsx"], ["(app)/layout.tsx"]],
   ["see (docs/a.md) and f(x)/y", ["docs/a.md"]],
 ];
@@ -829,6 +833,23 @@ test("a path an agent wrapped itself links neither piece as a file", async () =>
   ] as const) {
     const links = await linksOf(`${above}\r\n${below}`, 34);
     expect(links.flat(), `${above}|${below}`).toHaveLength(count);
+  }
+});
+
+test("a wrap links neither piece, however whole the upper one looks", async () => {
+  const root = "/home/ricardo/projects/acme-platform";
+  // The upper piece reaches the right edge.
+  const edge = (upper: string) => "see ".padStart(80 - upper.length) + upper;
+  for (const rows of [
+    [edge(`${root}/deploy/nginx/etc/nginx/conf.d`), "  /default.conf"],
+    [edge("/home/ricardo/projects/acme/test/fixtures/linux/rootfs"), "  /home/deploy/.config/app/settings.conf"],
+    [edge(`${root}/web/app/[id]`), "  /page.tsx"],
+    [edge(`${root}/web/app/(auth)`), "  /page.tsx"],
+    [edge(`${root}/web/src/app.`), "  config.ts"],
+    // A middle row is one unbroken piece of the same path.
+    [edge(`${root}/web/aaaaaaaaaaaa`), `  ${"b".repeat(78)}`, "  /page.tsx"],
+  ]) {
+    expect((await linksOf(rows.join("\r\n"), 80, 4)).flat(), rows.join("|")).toEqual([]);
   }
 });
 
