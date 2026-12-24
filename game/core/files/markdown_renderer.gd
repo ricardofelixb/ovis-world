@@ -9,6 +9,9 @@ const View = preload("res://core/terminal/terminal_view.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
 const FONT := preload(View.FONT_PATH)
 const EXTENSIONS: Array[String] = ["md", "markdown", "mdx"]
+# Half the text view's limits: at those, building the page holds the frame for a second.
+const MAX_BYTES := 512 * 1024
+const MAX_LINES := 10_000
 const MAX_DEPTH := 8 # Lists, quotes and emphasis inside each other. Deeper ones show as written.
 const BOLD := 1
 const ITALIC := 2
@@ -64,9 +67,9 @@ static func shows_lines() -> bool:
 	return false
 
 
-## Runs on a worker thread. `content` is a list of blocks, with the text renderer's limits and note.
+## Runs on a worker thread. `content` is a list of blocks, with the text renderer's note.
 static func decode(bytes: PackedByteArray) -> Dictionary:
-	var result := Text.decode(bytes)
+	var result := Text.decode(bytes, MAX_BYTES, MAX_LINES)
 	if result.has("content"):
 		var lines := str(result.content).split("\n")
 		var blocks: Array = []

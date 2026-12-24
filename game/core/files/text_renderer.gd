@@ -43,22 +43,24 @@ static func shows_lines() -> bool:
 
 
 ## Runs on a worker thread. `content` is the text to show, with `\n` line ends.
-static func decode(bytes: PackedByteArray) -> Dictionary:
+## A view that is slower to draw passes lower limits: whole KiB, and whole thousands of lines.
+static func decode(bytes: PackedByteArray, max_bytes := MAX_BYTES, max_lines := MAX_LINES) -> Dictionary:
 	if bytes.has(0):
 		return {"error":"unsupported"}
-	var cut := bytes.size() > MAX_BYTES
+	var cut := bytes.size() > max_bytes
 	if cut:
-		var end := MAX_BYTES
-		while end > MAX_BYTES - 3 and bytes[end] & 0xc0 == 0x80: # Not in the middle of a character.
+		var end := max_bytes
+		while end > max_bytes - 3 and bytes[end] & 0xc0 == 0x80: # Not in the middle of a character.
 			end -= 1
 		bytes = bytes.slice(0, end)
-	var lines := _utf8(bytes).replace("\r\n", "\n").trim_suffix("\n").split("\n", true, MAX_LINES)
+	var lines := _utf8(bytes).replace("\r\n", "\n").trim_suffix("\n").split("\n", true, max_lines)
 	var notes: Array[String] = []
-	if lines.size() > MAX_LINES:
-		lines.resize(MAX_LINES)
-		notes.append("Showing the first 20,000 lines")
+	if lines.size() > max_lines:
+		lines.resize(max_lines)
+		notes.append("Showing the first %d,000 lines" % (max_lines / 1000))
 	elif cut:
-		notes.append("Showing the first 1 MiB")
+		var kib := max_bytes / 1024
+		notes.append("Showing the first " + ("%d MiB" % (kib / 1024) if kib % 1024 == 0 else "%d KiB" % kib))
 	var long := false
 	for i in lines.size():
 		if lines[i].length() > MAX_LINE:
