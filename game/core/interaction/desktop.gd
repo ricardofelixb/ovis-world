@@ -72,7 +72,7 @@ var _hop_floor := 0
 var _hop_origin := ""
 var _hop_last := ""
 var _hop_heading := 1
-var _hop_at_start := false
+var _hop_progress := 0
 var _pending_hop: Array = []
 
 
@@ -895,7 +895,7 @@ func _clear_hop_tour() -> void:
 	_last_hop_key = ""
 	_hop_origin = ""
 	_hop_last = ""
-	_hop_at_start = false
+	_hop_progress = 0
 
 
 func _live_leads() -> Array[_HopLead]:
@@ -1002,27 +1002,28 @@ func _hop_lead(step: int) -> void:
 			anchor_key = lead.key
 	var origin := _hop_origin
 	var heading := _hop_heading
-	var at_start := false
+	var progress := _hop_progress
 	var next_key := ""
 	if not anchor_key.is_empty():
 		var origin_index := _hop_index(leads, origin)
-		if anchor_key != _hop_last or origin_index == -1 or (_hop_at_start and anchor_key == origin and step != heading):
+		if anchor_key != _hop_last or origin_index == -1 or (progress == 0 and anchor_key == origin and step != heading):
 			origin = anchor_key
 			heading = step
+			progress = 0
 			origin_index = _hop_index(leads, origin)
 		var order := _hop_tour(leads, origin_index, heading)
 		var anchor_index := _hop_index(order, anchor_key)
 		next_key = order[posmod(anchor_index + step, order.size())].key
-		at_start = next_key == origin and step != heading
+		progress = progress + 1 if step == heading else maxi(0, progress - 1)
 	else:
 		next_key = _hop_start(leads, step, room)
 		origin = next_key
 		heading = step
-		at_start = true
+		progress = 0
 	var local_target: Target = _people.get(next_key)
 	if leads.size() == 1 and local_target and walk.body.global_position.distance_to(local_target.approach) < 0.25:
 		return
-	_jump_to(next_key, null, true, [origin, next_key, heading, at_start])
+	_jump_to(next_key, null, true, [origin, next_key, heading, progress])
 
 
 func _push_history(stack: Array[String], key: String) -> void:
@@ -1143,11 +1144,11 @@ func _visit() -> void:
 			_hop_origin = hop[0]
 			_hop_last = hop[1]
 			_hop_heading = hop[2]
-			_hop_at_start = hop[3]
+			_hop_progress = hop[3]
 		else:
 			_hop_origin = ""
 			_hop_last = ""
-			_hop_at_start = false
+			_hop_progress = 0
 		_acknowledge_lead(key)
 		return
 	# Recheck both the occupant (including a helper's parent) and the path
