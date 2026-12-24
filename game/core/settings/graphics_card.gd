@@ -16,6 +16,7 @@ var request_latest: Callable
 var _picker := OptionButton.new()
 var _scale_label := Label.new()
 var _scale_slider := HSlider.new()
+var _scale_dragging := false
 var _card := PanelContainer.new()
 var _bindings: Dictionary[String, Button] = {}
 var _groups: Array[Button] = []
@@ -102,12 +103,13 @@ func _ready() -> void:
 	_scale_slider.max_value = _graphics.RENDER_SCALE_RANGE[1]
 	_scale_slider.step = _graphics.RENDER_SCALE_RANGE[2]
 	column.add_child(_scale_slider)
-	# A drag step skips the full apply, which would restart Meridian's reflection warm-up.
+	# Resizing the 3D buffers on every drag step drops frames, so a drag applies on release.
+	_scale_slider.drag_started.connect(func() -> void: _scale_dragging = true)
+	_scale_slider.drag_ended.connect(func(_moved: bool) -> void: _apply_scale())
 	_scale_slider.value_changed.connect(func(value: float) -> void:
-		_graphics.set_render_scale(int(value))
-		_show_scale()
-		_graphics.scale_view(get_viewport(), _graphics.render_scale)
-		_save())
+		_scale_label.text = _scale_text(int(value))
+		if not _scale_dragging:
+			_apply_scale())
 	for key: String in _graphics.TOGGLES:
 		var button := CheckBox.new()
 		button.text = _graphics.TOGGLES[key]
@@ -163,6 +165,9 @@ func _ready() -> void:
 			_picker.grab_focus()
 			_list.scroll_vertical = 0
 		else:
+			# Godot skips drag_ended if the last input event was already handled.
+			if _scale_dragging:
+				_apply_scale()
 			for group in _groups:
 				group.button_pressed = false
 			_voices_fold.button_pressed = false
@@ -180,9 +185,23 @@ static func _motion_blur_label(value: int) -> String:
 	return "Motion blur    Off" if value == 0 else "Motion blur    %d%%" % value
 
 
+static func _scale_text(value: int) -> String:
+	return "Render resolution    %d%%" % value
+
+
 func _show_scale() -> void:
 	_scale_slider.set_value_no_signal(_graphics.render_scale)
-	_scale_label.text = "Render resolution    %d%%" % _graphics.render_scale
+	_scale_label.text = _scale_text(_graphics.render_scale)
+
+
+# Skips the full apply, which would restart Meridian's reflection warm-up.
+func _apply_scale() -> void:
+	_scale_dragging = false
+	if int(_scale_slider.value) == _graphics.render_scale:
+		return
+	_graphics.set_render_scale(int(_scale_slider.value))
+	_graphics.scale_view(get_viewport(), _graphics.render_scale)
+	_save()
 
 
 func _apply() -> void:
