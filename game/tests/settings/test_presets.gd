@@ -175,44 +175,101 @@ func test_settings_card_adjusts_motion_blur_slider() -> void:
 	DirAccess.remove_absolute(file)
 
 
-func test_settings_card_scales_live_and_resets_with_the_preset() -> void:
+func test_settings_card_applies_the_scale_on_release_and_resets_with_the_preset() -> void:
 	var session := (Engine.get_main_loop() as SceneTree).root.get_node("Session") as SessionState
-	var graphics := session.graphics
-	var previous := [graphics._path, graphics.preset, graphics.render_scale, graphics.overrides.duplicate()]
+	var previous := session.graphics
 	var file := "user://test-card-scale-%s.cfg" % Time.get_ticks_usec()
-	graphics._path = file
+	var graphics := CountedSaves.new(file)
+	session.graphics = graphics
 	graphics.select("ultra")
 	graphics.set_render_scale(130)
+	graphics.save()
 	var view := SubViewport.new()
+	view.size = Vector2i(800, 800)
 	(Engine.get_main_loop() as SceneTree).root.add_child(view)
 	var card := preload("res://core/settings/graphics_card.gd").new()
 	view.add_child(card)
+	for box: Node in card.find_children("*", "Container", true, false):
+		box.notification(Container.NOTIFICATION_SORT_CHILDREN)
 	var slider := card.find_child("RenderScaleSlider", true, false) as HSlider
 	var label := card.find_child("RenderScaleLabel", true, false) as Label
-	check(slider != null and label != null, "render resolution slider and label exist in Graphics settings")
-	if slider and label:
-		check(int(slider.value) == 130 and label.text == "Render resolution    130%", "show the saved value")
-		check(slider.min_value == 50 and slider.max_value == 150 and slider.step == 1, "50% to 150% in steps of 1")
-		var applies: Array[String] = []
-		var count := func(preset: String) -> void: applies.append(preset)
-		graphics.applied.connect(count)
+	check(int(slider.value) == 130 and label.text == "Render resolution    130%", "show the saved value")
+	check(slider.min_value == 50 and slider.max_value == 150 and slider.step == 1, "50% to 150% in steps of 1")
+	var applies: Array[String] = []
+	graphics.applied.connect(func(preset: String) -> void: applies.append(preset))
+	var agree := func(percent: int, saves: int, step: String) -> void:
+		check(int(slider.value) == percent and label.text == "Render resolution    %d%%" % percent, step + " shows its value")
+		check(is_equal_approx(view.scaling_3d_scale, percent / 100.0), step + " scales the picture")
+		check(Presets.new(file).render_scale == percent and graphics.saves == saves, step + " saves once")
+
+	graphics.saves = 0
+	_mouse(view, slider, 0.5, MOUSE_BUTTON_LEFT, true)
+	_mouse(view, slider, 0.3)
+	_mouse(view, slider, 0.2)
+	var shown := int(slider.value)
+	check(shown < 80 and label.text == "Render resolution    %d%%" % shown, "a drag moves the label")
+	check(view.scaling_3d_scale == 1.3 and graphics.saves == 0, "a drag leaves the picture and the file alone")
+	_mouse(view, slider, 0.2, MOUSE_BUTTON_LEFT, false)
+	agree.call(shown, 1, "release")
+	_mouse(view, slider, 0.9, MOUSE_BUTTON_LEFT, true)
+	check(graphics.saves == 1, "a click on the track waits for release")
+	_mouse(view, slider, 0.9, MOUSE_BUTTON_LEFT, false)
+	shown = int(slider.value)
+	check(shown > 130, "a click on the track jumps there")
+	agree.call(shown, 2, "click")
+	_mouse(view, slider, 0.9, MOUSE_BUTTON_WHEEL_DOWN, true)
+	agree.call(shown - 1, 3, "wheel")
+	slider.grab_focus()
+	var key := InputEventKey.new()
+	key.keycode = KEY_LEFT
+	key.pressed = true
+	view.push_input(key, true)
+	agree.call(shown - 2, 4, "keyboard")
+
+	# Godot ends a drag when its slider hides, unless the event that hid it is already handled.
+	for handled: bool in [false, true]:
+		graphics.saves = 0
+		_mouse(view, slider, 0.5, MOUSE_BUTTON_LEFT, true)
+		_mouse(view, slider, 0.7 if handled else 0.3)
+		shown = int(slider.value)
+		if handled:
+			view.set_input_as_handled()
+		card.hide()
+		agree.call(shown, 1, "hiding mid-drag")
+		card.show()
+		slider.value = shown + 1
+		agree.call(shown + 1, 2, "a step after hiding mid-drag")
+	check(applies.is_empty(), "the slider never runs the full apply")
+
+	var picker := card.find_children("*", "OptionButton", true, false)[0] as OptionButton
+	for preset: String in ["ultra", "low"]:
 		slider.value = 64
-		check(is_equal_approx(view.scaling_3d_scale, 0.64) and view.scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR,
-			"drag applies 64% FSR immediately")
-		check(label.text == "Render resolution    64%" and Presets.new(file).render_scale == 64, "drag shows and saves 64%")
-		check(applies.is_empty(), "a drag step never runs the full apply")
-		var picker := card.find_children("*", "OptionButton", true, false)[0] as OptionButton
-		for preset: String in ["ultra", "low"]:
-			slider.value = 64
-			var index := Presets.ROWS.keys().find(preset)
-			picker.get_popup().index_pressed.emit(index)
-			var start := roundi(SCALES[preset] * 100)
-			check(picker.selected == index and int(slider.value) == start and label.text == "Render resolution    %d%%" % start,
-				"picking %s shows its start, even if already selected" % preset)
-		graphics.applied.disconnect(count)
+		var index := Presets.ROWS.keys().find(preset)
+		picker.get_popup().index_pressed.emit(index)
+		var start := roundi(SCALES[preset] * 100)
+		check(picker.selected == index and int(slider.value) == start and label.text == "Render resolution    %d%%" % start,
+			"picking %s shows its start, even if already selected" % preset)
 	view.free()
-	graphics._path = previous[0]
-	graphics.preset = previous[1]
-	graphics.render_scale = previous[2]
-	graphics.overrides = previous[3]
+	session.graphics = previous
 	DirAccess.remove_absolute(file)
+
+
+# Without a button this moves the mouse with the left button held.
+func _mouse(view: Viewport, slider: HSlider, ratio: float, button := MOUSE_BUTTON_NONE, pressed := false) -> void:
+	var event: InputEventMouse = InputEventMouseButton.new() if button else InputEventMouseMotion.new()
+	if button:
+		event.set("button_index", button)
+		event.set("pressed", pressed)
+	else:
+		event.button_mask = MOUSE_BUTTON_MASK_LEFT
+	event.position = slider.get_global_rect().position + slider.size * Vector2(ratio, 0.5)
+	event.global_position = event.position
+	view.push_input(event, true)
+
+
+class CountedSaves extends Presets:
+	var saves := 0
+
+	func save() -> Error:
+		saves += 1
+		return super()
