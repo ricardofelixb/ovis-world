@@ -208,7 +208,7 @@ func test_settings_card_applies_the_scale_on_release_and_resets_with_the_preset(
 	_mouse(view, slider, 0.2)
 	var shown := int(slider.value)
 	check(shown < 80 and label.text == "Render resolution    %d%%" % shown, "a drag moves the label")
-	check(view.scaling_3d_scale == 1.3 and graphics.saves == 0, "a drag leaves the picture and the file alone")
+	check(is_equal_approx(view.scaling_3d_scale, 1.3) and graphics.saves == 0, "a drag leaves the picture and the file alone")
 	_mouse(view, slider, 0.2, MOUSE_BUTTON_LEFT, false)
 	agree.call(shown, 1, "release")
 	_mouse(view, slider, 0.9, MOUSE_BUTTON_LEFT, true)
@@ -220,26 +220,26 @@ func test_settings_card_applies_the_scale_on_release_and_resets_with_the_preset(
 	_mouse(view, slider, 0.9, MOUSE_BUTTON_WHEEL_DOWN, true)
 	agree.call(shown - 1, 3, "wheel")
 	slider.grab_focus()
-	var key := InputEventKey.new()
-	key.keycode = KEY_LEFT
-	key.pressed = true
-	view.push_input(key, true)
+	_press(view, KEY_LEFT)
 	agree.call(shown - 2, 4, "keyboard")
 
-	# Godot ends a drag when its slider hides, unless the event that hid it is already handled.
-	for handled: bool in [false, true]:
+	# Godot ends the drag itself on Esc, but not when code hides the card after a handled event.
+	for hide: Callable in [_press.bind(view, KEY_ESCAPE), card.hide]:
 		graphics.saves = 0
 		_mouse(view, slider, 0.5, MOUSE_BUTTON_LEFT, true)
-		_mouse(view, slider, 0.7 if handled else 0.3)
+		_mouse(view, slider, 0.3)
 		shown = int(slider.value)
-		if handled:
-			view.set_input_as_handled()
-		card.hide()
+		hide.call()
+		check(not card.visible, "the card closes mid-drag")
 		agree.call(shown, 1, "hiding mid-drag")
 		card.show()
 		slider.value = shown + 1
 		agree.call(shown + 1, 2, "a step after hiding mid-drag")
 	check(applies.is_empty(), "the slider never runs the full apply")
+	graphics.select("ultra")
+	card.hide()
+	card.show()
+	check(graphics.render_scale == 100, "hiding without a drag never brings back an old slider value")
 
 	var picker := card.find_children("*", "OptionButton", true, false)[0] as OptionButton
 	for preset: String in ["ultra", "low"]:
@@ -252,6 +252,13 @@ func test_settings_card_applies_the_scale_on_release_and_resets_with_the_preset(
 	view.free()
 	session.graphics = previous
 	DirAccess.remove_absolute(file)
+
+
+func _press(view: Viewport, code: Key) -> void:
+	var key := InputEventKey.new()
+	key.keycode = code
+	key.pressed = true
+	view.push_input(key, true)
 
 
 # Without a button this moves the mouse with the left button held.
