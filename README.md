@@ -47,7 +47,7 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | Select a lead agent | Tab / Shift+Tab |
 | Jump to the next agent waiting on you | Ctrl+Shift+E or click a notification |
 | Step back or forward through visited agents | Ctrl+Shift+Left / Ctrl+Shift+Right |
-| Jump between live leads on the current floor while roaming | Ctrl+Tab / Ctrl+Shift+Tab |
+| Jump between live leads across all floors while roaming | Ctrl+Tab / Ctrl+Shift+Tab |
 | Change floors | Ctrl+Shift+F anywhere, or E at the FLOORS panel by the lift |
 | Search agents on every floor and go to one, with your subscription usage on top | Ctrl+Shift+A |
 | Office overview | Ctrl+Shift+O opens or closes the overview, even while seated. Arrows, WASD or HJKL move between desks. Tab / Shift+Tab cycles through agents on this floor. Enter, Space or click visits a desk. PageUp / PageDown, `[` / `]`, 1–9, the wheel or a row click switches floors. Left past the first desk focuses the floor list, then Up / Down switches floors and Right or Enter returns to desks. Esc closes. |
@@ -68,7 +68,7 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 
 Pressing E on a Tab-selected lead leaves you standing in front of the agent, facing them. Jumps from search, alerts, Ctrl+Tab and the office overview do the same. Press V to talk or R to replay. Aim at the agent and press E or Enter to sit at the terminal.
 
-While roaming, Tab and Ctrl+Tab go through the live leads in your room first, then the workspace's other rooms, then the rest of the floor. Add Shift to go backward. They start at the lead nearest the reticle in your room, or on the whole floor if your room has none. While seated, both shortcuts go to the terminal.
+While roaming, Tab and Ctrl+Tab go through the live leads in your room first, then the workspace's other rooms, then the rest of the floor; Ctrl+Tab then continues across the other floors. Add Shift to go backward. They start at the lead nearest the reticle in your room, or on the current floor if your room has none, and Ctrl+Tab crosses to another floor if this one has none. While seated, both shortcuts go to the terminal.
 
 Open **Settings → Controls** to see shortcuts for Roaming, Office and Desk. Select a button under Roaming to change a shortcut.
 

@@ -837,7 +837,7 @@ func test_leaving_a_held_desk_still_reaches_the_chosen_agent() -> void:
 		_hold_overflow()
 		var map := _navigation_map()
 		var binder := loader.binder
-		controls._jump_to(key, null, key == "x2")
+		controls._jump_to(key)
 		for _i in 60:
 			controls.advance(1.0 / 60.0)
 		check(binder.floors.size() == 2, "leaving packs the floor away")
