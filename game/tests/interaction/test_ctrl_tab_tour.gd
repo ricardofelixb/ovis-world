@@ -131,6 +131,20 @@ func test_ctrl_tab_cycles_across_all_floors_and_leaves_seated_terminal_alone() -
 	if loader.binder.current_floor == 2:
 		_check_jump("d")
 
+	# Two forward laps then one backward lap still reverses across floors on the next press.
+	loader.binder.travel(1)
+	controls._jump_to("c")
+	for _i in 10:
+		root.push_input(_chord(KEY_TAB))
+	check(loader.binder.current_floor == 1 and controls._last_hop_key == "c", "two forward laps return to origin")
+	for _i in 5:
+		root.push_input(_chord(KEY_TAB, true))
+	check(loader.binder.current_floor == 1 and controls._last_hop_key == "c", "one backward lap returns to origin")
+	root.push_input(_chord(KEY_TAB, true))
+	check(loader.binder.current_floor == 2, "reversing after unwinding one of two laps still crosses to floor 2")
+	if loader.binder.current_floor == 2:
+		_check_jump("d")
+
 	# Direct gaze takes precedence over hop memory. Reverse finishes the floor, then walks previous floors.
 	loader.binder.travel(1)
 	var cobalt := controls._people["c"]
