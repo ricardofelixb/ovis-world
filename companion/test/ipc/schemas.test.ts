@@ -192,6 +192,7 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
     cursor: { x: 0, y: 0 }, seq: 1 })).toBeFalse();
   expect(validate({ ...grid, runs: [[[0, "A", 0, 0, 0, 3]]] })).toBeFalse();
   expect(validate({ ...grid, links: [[], [[0, 5, "http://localhost:3000/a?b=1"]]] })).toBeTrue();
+  for (const path of ["/tmp/a b.png", "~/a.png", "C:/a.png"]) expect(validate({ ...grid, links: [[[0, 5, path, "file"]]] })).toBeTrue();
   for (const badLink of [
     [[[-1, 1, "https://example.com"]]],
     [[[0, 1, "javascript:alert(1)"]]],
@@ -202,6 +203,13 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
     [[[0, 1, "https://example.com/" + "a".repeat(2040)]]],
     [[[0, 1]]],
     [[[0, 1, "https://example.com", "extra"]]],
+    [[[0, 1, "https://example.com", "file"]]],
+    [[[0, 1, "/tmp/a.png"]]],
+    [[[0, 1, "/", "file"]]],
+    [[[0, 1, "//nas/a.png", "file"]]],
+    [[[0, 1, "a.png", "file"]]],
+    [[[0, 1, "/tmp/a\n.png", "file"]]],
+    [[[0, 1, "/" + "a".repeat(2048), "file"]]],
   ]) {
     expect(validate({ ...grid, links: badLink })).toBeFalse();
   }
