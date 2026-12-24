@@ -28,13 +28,23 @@ var body := _label(16, UiTheme.IVORY)
 var status := _label(14, UiTheme.TEXT_SOFT)
 var facts := {}
 var full := false
+var threads_view := false
+var _has_threads := false
 var _scroll := ScrollContainer.new()
+var _doc := VBoxContainer.new()
+var _threads_box := VBoxContainer.new()
+var _threads_rule: ColorRect
+var _threads_heading := _label(13, UiTheme.BRASS)
+var _threads_list := VBoxContainer.new()
 var _split := BoxContainer.new()
 var _side := BoxContainer.new()
 var _grid := GridContainer.new()
 var _checks := VBoxContainer.new()
 var _failing := _label(14, UiTheme.TEXT_SOFT)
 var _open := HBoxContainer.new()
+var _step_hint := HBoxContainer.new()
+var _threads_hint := HBoxContainer.new()
+var _threads_hint_label: Label
 var _keys: Array[Label] = []
 
 
@@ -55,10 +65,23 @@ func _init() -> void:
 	_split.add_child(_scroll)
 	_scroll.size_flags_horizontal = SIZE_EXPAND_FILL
 	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	_scroll.add_child(body)
+	_scroll.add_child(_doc)
+	_box(_doc, 12)
+	_doc.size_flags_horizontal = SIZE_EXPAND_FILL
+	_doc.add_child(body)
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.size_flags_horizontal = SIZE_EXPAND_FILL
 	body.add_theme_constant_override("line_spacing", 4)
+	_doc.add_child(_threads_box)
+	_box(_threads_box, 8)
+	_threads_box.size_flags_horizontal = SIZE_EXPAND_FILL
+	_threads_rule = _rule()
+	_threads_box.add_child(_threads_rule)
+	_threads_box.add_child(_threads_heading)
+	_box(_threads_list, 10)
+	_threads_list.size_flags_horizontal = SIZE_EXPAND_FILL
+	_threads_box.add_child(_threads_list)
+	_threads_box.hide()
 	_split.add_child(_side)
 	_box(_side, 14)
 	for id: String in ["review", "threads", "changes", "opened", "author", "branch"]:
@@ -126,25 +149,48 @@ func _fact(id: String, block := VBoxContainer.new()) -> VBoxContainer:
 
 
 func _footer() -> HBoxContainer:
-	var row := _box(HBoxContainer.new(), 20)
+	var row := HBoxContainer.new()
+	_box(row, 18)
 	status.size_flags_horizontal = SIZE_EXPAND_FILL
 	row.add_child(status)
+	_threads_hint_label = _add_hint(row, _threads_hint, "T", "Threads")
+	_threads_hint.hide()
+	_add_hint(row, _step_hint, "← →", "Next")
+	_step_hint.hide()
 	for hint: Array in [["Open on GitHub", _open], ["Put back", HBoxContainer.new()]]:
+		var caption: String = hint[0]
 		var pair: HBoxContainer = hint[1]
-		_box(pair, 8)
-		var key := _label(13, UiTheme.INK)
-		key.add_theme_stylebox_override("normal", UiTheme._padded_box(UiTheme.BRASS, UiTheme.RIM, 7, 2))
+		var key := _hint_key(pair, "", caption)
 		_keys.append(key)
-		pair.add_child(key)
-		var words := _label(14, UiTheme.IVORY)
-		words.text = hint[0]
-		pair.add_child(words)
 		row.add_child(pair)
 	return row
 
 
+func _add_hint(row: HBoxContainer, pair: HBoxContainer, key_text: String, caption: String) -> Label:
+	_hint_key(pair, key_text, caption)
+	row.add_child(pair)
+	return pair.get_child(1) as Label
+
+
+func _hint_key(pair: HBoxContainer, key_text: String, caption: String) -> Label:
+	_box(pair, 8)
+	var key := _label(13, UiTheme.INK)
+	key.text = key_text
+	key.add_theme_stylebox_override("normal", UiTheme._padded_box(UiTheme.BRASS, UiTheme.RIM, 7, 2))
+	pair.add_child(key)
+	var words := _label(14, UiTheme.IVORY)
+	words.text = caption
+	pair.add_child(words)
+	return key
+
+
 static func state_words(card: Dictionary) -> String:
-	return STATES.get(card.get("reason", ""), STATES.get(card.get("state"), ""))
+	var base: String = STATES.get(card.get("reason", ""), STATES.get(card.get("state"), ""))
+	if card.get("review_requested", false) and card.get("state") != "merged":
+		if card.get("state") == "blocked" and STATES.has(card.get("reason", "")):
+			return "%s · Your review" % base
+		return "Review requested"
+	return base
 
 
 static func ago(opened_at: float, now: float) -> String:
@@ -171,7 +217,7 @@ func card_size() -> Vector2i:
 
 
 ## Prints the card and what is known about it. No detail means that the first answer is on its way.
-func show_card(card: Dictionary, detail: Dictionary, keys: Array[String]) -> void:
+func show_card(card: Dictionary, detail: Dictionary, keys: Array[String], multi := false) -> void:
 	number.text = "#%d" % card.number
 	state.text = state_words(card)
 	title.text = card.title
@@ -184,7 +230,11 @@ func show_card(card: Dictionary, detail: Dictionary, keys: Array[String]) -> voi
 	var reading: bool = detail.get("reading", detail.is_empty())
 	status.text = "Reading from GitHub…" if reading else "Couldn't read everything from GitHub" if detail.get("failed", false) else ""
 	_print_body(detail, reading)
+	_print_threads(detail)
 	_print_facts(detail, reading)
+	_apply_threads_mode()
+	_step_hint.visible = multi
+	_threads_hint.visible = _has_threads
 	_open.modulate.a = 1.0 if detail.get("url") else 0.4
 	for i in _keys.size():
 		_keys[i].text = keys[i]
@@ -194,12 +244,82 @@ func show_card(card: Dictionary, detail: Dictionary, keys: Array[String]) -> voi
 ## With a description the facts stand beside it. Without one they fill the card.
 func arrange(with_body: bool) -> void:
 	full = with_body
+	threads_view = false
 	_scroll.visible = full
+	_side.visible = true
+	body.visible = true
 	_side.vertical = full
 	_side.size_flags_horizontal = SIZE_SHRINK_END if full else SIZE_EXPAND_FILL
 	_grid.columns = 1 if full else 2
 	_side.move_child(_checks, 1 if full else 0)
 	_side.add_theme_constant_override("separation", 14 if full else 28)
+
+
+func toggle_threads() -> bool:
+	if not _has_threads:
+		return false
+	if full:
+		var target := roundi(_threads_box.position.y)
+		_scroll.scroll_vertical = 0 if _scroll.scroll_vertical >= target - 8 and target > 0 else target
+		return true
+	threads_view = not threads_view
+	_scroll.scroll_vertical = 0
+	_apply_threads_mode()
+	return true
+
+
+func _apply_threads_mode() -> void:
+	if not _has_threads:
+		threads_view = false
+	if full:
+		_scroll.visible = true
+		_side.visible = true
+		body.visible = true
+		_threads_rule.visible = true
+		_threads_box.visible = _has_threads
+		_threads_hint_label.text = "Threads"
+	else:
+		_scroll.visible = threads_view
+		_side.visible = not threads_view
+		body.visible = false
+		_threads_rule.visible = false
+		_threads_box.visible = threads_view
+		_threads_hint_label.text = "Facts" if threads_view else "Threads"
+
+
+func _print_threads(detail: Dictionary) -> void:
+	var items: Array = detail.get("review_threads", [])
+	_has_threads = not items.is_empty()
+	for child in _threads_list.get_children():
+		child.free()
+	if not _has_threads:
+		return
+	var raw_total: int = detail.get("threads", items.size())
+	var total := maxi(raw_total, items.size())
+	_threads_heading.text = "UNRESOLVED THREADS (%d)" % total
+	for item: Dictionary in items:
+		var entry := _box(VBoxContainer.new(), 2)
+		entry.size_flags_horizontal = SIZE_EXPAND_FILL
+		var loc := str(item.get("path", ""))
+		if item.has("line"):
+			var line_no: int = item.line
+			loc += ":%d" % line_no
+		if item.has("author"):
+			loc += " · %s" % str(item.author)
+		if item.has("comments"):
+			var comment_count: int = item.comments
+			loc += " · %d comments" % comment_count
+		var meta := _label(13, UiTheme.BRASS)
+		meta.text = loc
+		meta.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+		meta.size_flags_horizontal = SIZE_EXPAND_FILL
+		entry.add_child(meta)
+		var comment := _label(15, UiTheme.IVORY)
+		comment.text = str(item.get("body", ""))
+		comment.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		comment.size_flags_horizontal = SIZE_EXPAND_FILL
+		entry.add_child(comment)
+		_threads_list.add_child(entry)
 
 
 func _print_body(detail: Dictionary, reading: bool) -> void:

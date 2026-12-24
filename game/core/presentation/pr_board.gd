@@ -19,6 +19,9 @@ const GLOW := 0.42
 const UNREADABLE := "Can't read pull requests right now"
 
 var cards: Dictionary[String, Card] = {}
+var ordered: Array[Card] = []
+var page := 0
+var pages := 1
 var _face := Node3D.new()
 var _more: Label3D
 var _note: Label3D
@@ -107,12 +110,19 @@ func face() -> Transform3D:
 	return _face.global_transform
 
 
+func card_at(index: int) -> Card:
+	return ordered[index] if index >= 0 and index < ordered.size() else null
+
+
 ## Takes the previous workspace down at once, cards on their way off included.
 func clear() -> void:
 	for card in _face.get_children():
 		if card is Card:
 			card.free()
 	cards.clear()
+	ordered.clear()
+	page = 0
+	pages = 1
 	_frame = {}
 	_more.text = ""
 	_note.text = ""
@@ -124,6 +134,7 @@ func show_board(frame: Dictionary, pc: String, still: bool) -> void:
 	_frame = frame
 	var rows: Array = frame.cards
 	var shown: Dictionary[String, Card] = {}
+	var next_ordered: Array[Card] = []
 	for i in rows.size():
 		var row: Dictionary = rows[i]
 		var id: String = row.id
@@ -139,12 +150,22 @@ func show_board(frame: Dictionary, pc: String, still: bool) -> void:
 			card.move_to(slot(i), still)
 		card.slot = i
 		shown[id] = card
+		next_ordered.append(card)
 		cards.erase(id)
 	for id in cards:
 		cards[id].leave(still)
 	cards = shown
+	ordered = next_ordered
+	var frame_page: int = frame.get("page", 0)
+	var frame_pages: int = frame.get("pages", 1)
+	page = maxi(0, frame_page)
+	pages = maxi(1, frame_pages)
 	var count: int = frame.get("more", 0)
-	_more.text = "+%d more" % count if count else ""
+	if pages > 1:
+		var pager := "‹ %d / %d ›" % [page + 1, pages]
+		_more.text = "%s  +%d more" % [pager, count] if count else pager
+	else:
+		_more.text = "+%d more" % count if count else ""
 	var stale: bool = frame.get("stale", false)
 	var notice: String = NOTICES.get(frame.get("notice", ""), UNREADABLE if stale and rows.is_empty() else "")
 	_note.text = notice % pc if notice.contains("%s") else notice

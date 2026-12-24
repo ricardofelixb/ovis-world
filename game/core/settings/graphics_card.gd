@@ -237,6 +237,7 @@ func _controls(column: VBoxContainer) -> void:
 	_fixed(office, "Search agents", _chord("agents_menu"))
 	_fixed(office, "Floors", _chord("floors_menu"))
 	_fixed(office, "Overview", _chord("overview_menu"))
+	_fixed(office, "Pull requests", _chord("prs_board"))
 	_fixed(office, "Next alert", _chord("next_alert"))
 	_fixed(office, "Previous visited agent", _chord("jump_back"))
 	_fixed(office, "Next visited agent", _chord("jump_forward"))

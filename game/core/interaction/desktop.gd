@@ -50,6 +50,10 @@ var dismiss := preload("dismiss_card.gd").new()
 var held := preload("held_card.gd").new()
 var _cards: Dictionary[PrCard, Target] = {}
 var _aimed: PrCard
+var _focused_board: PrBoard
+var _focused_slot := 0
+var _pending_board_focus: PrBoard
+var _board_page_edge := -999
 var _lift_panel: Target
 var _rows: Target
 var _panel: Target
@@ -171,6 +175,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	add_child(held)
 	held.setup(_session, binder.pr_boards, walk.eye)
 	held.holding_changed.connect(_menu_visibility_changed)
+	held.stepped.connect(_on_card_stepped)
 	binder.pr_boards.changed.connect(_refresh_cards)
 	add_child(picker)
 	# Shots and offline fixtures have no mounted launcher. They can inject a
@@ -236,6 +241,7 @@ func _menu_visibility_changed() -> void:
 func _pause_for_menu() -> void:
 	lift.cancel_restore()
 	_drag = false
+	_unfocus_pr_board()
 	if walk.seated:
 		terminal.clear_input()
 	else:
@@ -464,18 +470,136 @@ func _refresh_cards() -> void:
 				target.max_distance = CARD_MAX_DISTANCE
 			next[card] = target
 	_cards = next
+	if _focused_board:
+		if not _link_ready() or _binder.pr_boards.room_of(_focused_board).is_empty():
+			_unfocus_pr_board()
+		elif _focused_board.ordered.is_empty():
+			_focused_slot = 0
+			_board_page_edge = -999
+		elif _board_page_edge != -999:
+			_focused_slot = 0 if _board_page_edge == 0 else _focused_board.ordered.size() - 1
+			_board_page_edge = -999
+		else:
+			_focused_slot = clampi(_focused_slot, 0, _focused_board.ordered.size() - 1)
 	held.revalidate()
 
 
 func _pick_up(target: Target) -> void:
+	var keep_board := _focused_board if target.board == _focused_board else null
+	var keep_slot := _focused_slot
 	lift.cancel_restore()
 	feedback.play("click")
 	_cancel()
 	walk.stop()
 	_drag = false
 	pointer.select(null)
+	if keep_board:
+		_focused_board = keep_board
+		_focused_slot = keep_slot
 	var id: String = (target.card as PrCard).data.id
 	held.open(target.board as PrBoard, id)
+
+
+func _on_card_stepped(card_id: String) -> void:
+	if not _focused_board:
+		return
+	var card: PrCard = _focused_board.cards.get(card_id)
+	if card:
+		var index := _focused_board.ordered.find(card)
+		if index >= 0:
+			_focused_slot = index
+
+
+func _pr_board_approach(board: PrBoard) -> Vector3:
+	var point := board.to_global(Vector3(0, 0, 1.65))
+	return Vector3(point.x, 0, point.z)
+
+
+func _near_pr_board(board: PrBoard) -> bool:
+	var local := board.face().affine_inverse() * walk.eye.global_position
+	return local.z > 0.4 and walk.eye.global_position.distance_to(board.face().origin) <= CARD_MAX_DISTANCE
+
+
+func _pick_pr_board() -> PrBoard:
+	var boards := _binder.pr_boards.boards
+	var room := walk.Floor.room_at(walk.body.global_position)
+	if room >= 0 and room < boards.size() and not _binder.pr_boards.room_of(boards[room]).is_empty():
+		return boards[room]
+	var fallback: PrBoard
+	for board in boards:
+		if _binder.pr_boards.room_of(board).is_empty():
+			continue
+		if not board.ordered.is_empty():
+			return board
+		if not fallback:
+			fallback = board
+	return fallback
+
+
+func _open_pr_board() -> void:
+	if not _link_ready() or picker.visible or palette.visible or overview.visible or held.holding:
+		return
+	if _focused_board:
+		_unfocus_pr_board()
+		return
+	var board := _pick_pr_board()
+	if not board:
+		if _session.link.host_state == "connected":
+			feedback.caption("No pull requests on this floor")
+		return
+	if not walk.seated and _near_pr_board(board):
+		_focus_pr_board(board)
+		return
+	lift.cancel_restore()
+	feedback.play("click")
+	_cancel()
+	walk.stop()
+	pointer.select(null)
+	_pending_board_focus = board
+	_fade.start(_session.reduced_motion)
+
+
+func _focus_pr_board(board: PrBoard) -> void:
+	_focused_board = board
+	_board_page_edge = -999
+	var target := _hit(Pointer.GamepadPointer.ray(walk.eye))
+	if target and target.board == board and target.card:
+		var idx := board.ordered.find(target.card as PrCard)
+		_focused_slot = idx if idx >= 0 else 0
+	else:
+		_focused_slot = 0
+	if not board.ordered.is_empty():
+		_focused_slot = clampi(_focused_slot, 0, board.ordered.size() - 1)
+	_sync_cursor()
+
+
+func _unfocus_pr_board() -> void:
+	if not _focused_board:
+		return
+	_focused_board = null
+	_board_page_edge = -999
+	_aim_card(null)
+
+
+func _step_pr_board(delta: int) -> void:
+	if not _focused_board or _focused_board.ordered.is_empty():
+		return
+	var count := _focused_board.ordered.size()
+	var next := _focused_slot + delta
+	if next >= count:
+		if _binder.pr_boards.page_board(_focused_board, 1):
+			_board_page_edge = 0
+			feedback.play("click")
+			return
+		next = posmod(next, count)
+	elif next < 0:
+		if _binder.pr_boards.page_board(_focused_board, -1):
+			_board_page_edge = -1
+			feedback.play("click")
+			return
+		next = posmod(next, count)
+	_focused_slot = next
+	feedback.hover()
 
 
 func _aim_card(card: PrCard) -> void:
@@ -606,8 +730,8 @@ func advance(delta: float) -> void:
 	# Modifier chords such as Ctrl+Shift+Left/Right must never pan the camera.
 	if Input.is_key_pressed(KEY_CTRL) and Input.is_key_pressed(KEY_SHIFT):
 		look = Vector2.ZERO
-	if pointer.active == _rows:
-		look.y = 0
+	if pointer.active == _rows or _focused_board:
+		look = Vector2.ZERO if _focused_board else Vector2(look.x, 0)
 	if stick != Vector2.ZERO:
 		lift.cancel_restore()
 		_cancel()
@@ -615,8 +739,16 @@ func advance(delta: float) -> void:
 	if look != Vector2.ZERO:
 		_begin_manual_look()
 	walk.step_look(delta, look, _session.reduced_motion)
-	if _aim and not walk.seated:
-		var offset := _aim.bounds.get_center() - walk.eye.global_position
+	var look_point := Vector3.ZERO
+	var has_look_point := false
+	if _focused_board and not walk.seated:
+		look_point = _focused_board.face().origin
+		has_look_point = true
+	elif _aim and not walk.seated:
+		look_point = _aim.bounds.get_center()
+		has_look_point = true
+	if has_look_point:
+		var offset := look_point - walk.eye.global_position
 		var yaw := atan2(-offset.x, -offset.z)
 		var pitch := atan2(offset.y, Vector2(offset.x, offset.z).length())
 		var amount := 1.0 if _session.reduced_motion else 1 - exp(-6 * delta)
@@ -662,6 +794,8 @@ func _cancel() -> void:
 	_aim = null
 	_tab_prompt = false
 	_goal = null
+	_pending_board_focus = null
+	_unfocus_pr_board()
 	pointer.focus(null)
 	if walk.seated:
 		terminal.fold_seated(_session.reduced_motion)
@@ -700,7 +834,7 @@ func _activate() -> void:
 
 
 func _visit_pending() -> bool:
-	return _fade.visible and (_goal or not _jump_key.is_empty())
+	return _fade.visible and (_goal or not _jump_key.is_empty() or _pending_board_focus != null)
 
 
 func _interrupt_visit() -> void:
@@ -833,6 +967,15 @@ func _can_visit(target: Target) -> bool:
 func _visit() -> void:
 	# Hand the camera back to the player under cover.
 	overview.close()
+	if _pending_board_focus:
+		var board := _pending_board_focus
+		_pending_board_focus = null
+		if not _link_ready() or _binder.pr_boards.room_of(board).is_empty() \
+			or not walk.approach(_pr_board_approach(board), board.face().origin):
+			_cancel()
+			return
+		_focus_pr_board(board)
+		return
 	if not _jump_key.is_empty():
 		var key := _jump_key
 		var stamp := _jump_stamp
@@ -1026,10 +1169,21 @@ func _sync_cursor(dwell := 0.0) -> void:
 	else:
 		_gaze_dwell = 0.0
 	_gaze_target = gaze
+	if roam and _focused_board:
+		var focused_card := _focused_board.card_at(_focused_slot)
+		var label := ""
+		if focused_card:
+			label = "Pick up #%d" % focused_card.data.number
+			if _focused_board.pages > 1:
+				label += " · Page %d/%d" % [_focused_board.page + 1, _focused_board.pages]
+		feedback.aim(roam, label)
+		_aim_card(focused_card)
+		indicator.refresh(roam and not _fade.visible and not picker.visible)
+		return
 	var required := LEAD_GAZE_DWELL_SECONDS if target and target.tabbable else GAZE_DWELL_SECONDS
 	var shown := target and ((target == _aim and _tab_prompt) or _gaze_dwell >= required)
 	feedback.aim(roam, target.action if shown else "")
-	_aim_card(target.card as PrCard if shown else null)
+	_aim_card(target.card as PrCard if target and target.card else null)
 	indicator.refresh(roam and not _fade.visible and not picker.visible)
 
 
@@ -1126,6 +1280,10 @@ func _handle(event: InputEvent) -> bool:
 		if not event.is_echo():
 			_open_overview()
 		return true
+	if lift.done and event.is_action_pressed("prs_board", true, true):
+		if not event.is_echo():
+			_open_pr_board()
+		return true
 	if walk.seated and not _fade.visible and terminal.handle(event):
 		return true
 	if event is InputEventKey and _roaming() and not _fade.visible:
@@ -1137,7 +1295,9 @@ func _handle(event: InputEvent) -> bool:
 			if gaze_voice.handle(key, _voice_key(gazed)):
 				return true
 	if back or settings:
-		if settings or (not pointer.active and not walk.moving and not _fade.visible):
+		if _focused_board and not settings:
+			_unfocus_pr_board()
+		elif settings or (not pointer.active and not walk.moving and not _fade.visible):
 			_card.show()
 		else:
 			_cancel()
@@ -1169,6 +1329,43 @@ func _handle(event: InputEvent) -> bool:
 				walk.stop()
 				dismiss.open(target.key)
 				return true
+	if _focused_board and walk.standing and not pointer.active:
+		if event.is_action_pressed("ui_right", true):
+			_step_pr_board(1)
+			return true
+		if event.is_action_pressed("ui_left", true):
+			_step_pr_board(-1)
+			return true
+		if event.is_action_pressed("ui_down", true):
+			_step_pr_board(PrBoard.COLUMNS)
+			return true
+		if event.is_action_pressed("ui_up", true):
+			_step_pr_board(-PrBoard.COLUMNS)
+			return true
+		if event.is_action_pressed("ui_page_down", true) or event.is_action_pressed("ui_page_up", true):
+			if _binder.pr_boards.page_board(_focused_board, 1 if event.is_action_pressed("ui_page_down", true) else -1):
+				_board_page_edge = 0
+				feedback.play("click")
+			return true
+		if event.is_action_pressed("next_target") or event.is_action_pressed("previous_target"):
+			var reverse := event.is_action_pressed("previous_target") or (event is InputEventKey and (event as InputEventKey).shift_pressed)
+			_step_pr_board(-1 if reverse else 1)
+			return true
+		if event.is_action_pressed("activate") or event.is_action_pressed("interact"):
+			var card := _focused_board.card_at(_focused_slot)
+			if card:
+				var target: Target = _cards.get(card)
+				if target:
+					_pick_up(target)
+			return true
+		if event is InputEventMouseMotion:
+			return true
+	if walk.standing and not pointer.active and (event.is_action_pressed("ui_page_down", true) or event.is_action_pressed("ui_page_up", true)):
+		var target := _action_target()
+		if target and target.board:
+			if _binder.pr_boards.page_board(target.board as PrBoard, 1 if event.is_action_pressed("ui_page_down", true) else -1):
+				feedback.play("click")
+			return true
 	if event is InputEventMouseMotion:
 		var relative := (event as InputEventMouseMotion).screen_relative
 		if walk.standing and not pointer.active and relative != Vector2.ZERO:
