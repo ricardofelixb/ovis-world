@@ -672,7 +672,7 @@ test("a quoted path is taken whole, spaces included, or not at all", async () =>
     ["`/tmp/build.v1 final.png`", 1, 24, "/tmp/build.v1 final.png"],
     ["saved '~/My Shots/a.v1, b.png'.", 7, 29, "~/My Shots/a.v1, b.png"],
     ['open "/srv/my app/main.ts:12:5" now', 6, 25, "/srv/my app/main.ts"],
-    ['"C:\\Program Files\\a.v1 b.png"', 1, 29, "C:\\Program Files\\a.v1 b.png"],
+    ['"C:\\Program Files\\a.v1 b.png"', 1, 28, "C:\\Program Files\\a.v1 b.png"],
     ["'/tmp/a.png', it's done", 1, 11, "/tmp/a.png"],
   ] as const) {
     expect((await linksOf(text))[0], text).toEqual([[start, end, path, "file"]]);
@@ -709,10 +709,23 @@ test("a line cut by the top or bottom of the screen keeps its links", async () =
   await Bun.sleep(60);
   screen.scroll(99);
   await Bun.sleep(60);
+  const scrolled = frames.at(-1);
+  assert(scrolled?.type === "desk.terminal.rows");
+  expect(scrolled.rows.find(row => row.index === 2)?.links).toEqual([[0, 13, path, "file"]]);
   screen.clear();
-  const last = frames.at(-1);
-  assert(last?.type === "desk.terminal.rows");
-  expect(last.rows.find(row => row.index === 2)?.links).toEqual([[0, 13, path, "file"]]);
+
+  // The rest changes below the edge, while no visible row does.
+  screen.geometry(13, 3);
+  screen.parse(`a\r\nb\r\n${path}`);
+  await Bun.sleep(60);
+  screen.scroll(1);
+  await Bun.sleep(60);
+  screen.parse("\x1b[3;1H/y/dawn.png");
+  await Bun.sleep(60);
+  const rewritten = frames.at(-1);
+  screen.clear();
+  assert(rewritten?.type === "desk.terminal.rows");
+  expect(rewritten.rows.map(row => [row.index, row.links])).toEqual([[2, [[0, 13, "/srv/build.v1/y/dawn.png", "file"]]]]);
 });
 
 test("slash commands, dates, fractions, relative paths and web addresses are not file links", async () => {
