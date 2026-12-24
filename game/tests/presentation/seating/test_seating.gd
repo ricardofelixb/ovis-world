@@ -1116,3 +1116,23 @@ func test_packing_never_drops_a_floor_below_the_pinned_lead() -> void:
 	seats.reconcile(agents, "", Vector2i.ZERO, machines)
 	check(seats.location("a3") == Vector2i(1, 1) and seats.location("y") == Vector2i(2, 1)
 		and seats.location("z") == Vector2i(3, 1), "pack and renumber once released")
+
+
+func test_desk_closed_while_the_game_was_off_is_packed_on_the_first_roster() -> void:
+	var path := "user://seating-closed-offline-%s.json" % OS.get_process_id()
+	var live := {"state": "connected"}
+	var agents := _sparse(path, "pc", {"a/0": 0, "a/1": 1, "a/2": 2, "a/3": 3, "b/0": 4, "c/0": 8, "a/4": 12})
+	var partial := agents.duplicate()
+	partial.erase("conv:pc:a/1")
+	var seats := Seating.new()
+	seats.configure(path)
+	seats.reconcile(partial)
+	check(seats.location("conv:pc:a/4") == Vector2i(2, 1), "keep the desk until the machine has reported")
+	seats.reconcile(partial, "", Vector2i.ZERO, {"other": live})
+	check(seats.location("conv:pc:a/4") == Vector2i(2, 1), "another machine reporting releases nothing")
+	seats.reconcile(partial, "", Vector2i.ZERO, {"pc": live, "other": live})
+	check(seats.location("conv:pc:a/4") == Vector2i(1, 2), "a complete roster releases the desk and fills it at once")
+	check(seats.location("conv:pc:a/0") == Vector2i(1, 1) and seats.location("conv:pc:a/3") == Vector2i(1, 4), "nobody else moves")
+	var digest := JSON.stringify([["pc", "a"], "conv:pc:a/4"]).sha256_text()
+	check(_saved(path, "active")[digest] == 1, "save the packed desk")
+	DirAccess.remove_absolute(path)

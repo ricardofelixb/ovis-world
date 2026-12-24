@@ -314,3 +314,32 @@ func test_pending_hire_survives_packing_and_ends_with_its_floor() -> void:
 		_snapshot(session, rows)
 		check(binder.seating.location(LEAD.key) == (Vector2i(2, 1) if drops else Vector2i(2, 12)), "seat the hire")
 		binder.get_parent().free()
+
+
+# Floor 2 holds only colleagues of the three teams on floor 1. Floors 3 and 4 are full.
+func _four_floors(session: SessionState) -> Dictionary:
+	var rows := {}
+	for ids: Array in [["a0", "a1", "a2", "a3", "b0", "b1", "b2", "b3", "c0", "c1", "c2", "c3"],
+			["a4", "b4", "c4"], ["d0", "e0", "f0"], ["g0", "h0", "i0"]]:
+		for id: String in ids:
+			rows[id] = LEAD.merged({"key":id, "workspaceId":id[0], "paneId":id, "terminalId":id}, true)
+		_snapshot(session, rows)
+	return rows
+
+
+func test_current_floor_and_pending_hire_follow_their_floor_when_a_middle_one_drops() -> void:
+	var session := SessionState.new()
+	var binder := _mount(session)
+	var rows := _four_floors(session)
+	check(binder.seating.location("a4") == Vector2i(2, 1) and binder.seating.location("g0") == Vector2i(4, 1), "four floors")
+	binder.travel(3)
+	binder.place_hire(3, 4, STARTED.merged({"workspace_id":"d"}, true))
+	for id: String in ["a0", "b0", "c0"]:
+		rows.erase(id)
+	_snapshot(session, rows)
+	check(binder.floors.size() == 3 and binder.seating.location("d0") == Vector2i(2, 1), "floor 2 packs away")
+	check(binder.current_floor == 2 and binder.stations[0].key == "d0", "stay on the same floor under its new number")
+	rows[LEAD.key] = LEAD.merged({"workspaceId":"d"}, true)
+	_snapshot(session, rows)
+	check(binder.seating.location(LEAD.key) == Vector2i(2, 4), "the hire keeps the chosen desk")
+	binder.get_parent().free()
