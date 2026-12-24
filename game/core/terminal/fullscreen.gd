@@ -3,7 +3,7 @@ extends Control
 signal scroll(lines: int)
 signal selection_finished
 ## The player clicked a file on the agent's PC.
-signal file_requested(path: String)
+signal file_requested(path: String, line: int)
 
 # A window onto the desk's existing pixels. Never change the host geometry.
 const View = preload("terminal_view.gd")
@@ -213,7 +213,8 @@ func _try_open_link(pos: Vector2) -> bool:
 		return false
 	if link.has("path"):
 		var path: String = link.path
-		file_requested.emit(path)
+		var line: int = link.get("line", 0)
+		file_requested.emit(path, line)
 		return true
 	var url: String = str(link.get("url", ""))
 	if not View.safe_url(url) or not open_url.is_valid():
