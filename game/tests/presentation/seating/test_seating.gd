@@ -74,23 +74,27 @@ func test_helpers_share_the_top_reachable_desk_even_with_broken_parent_links() -
 	check(seats.helpers("top").is_empty() and seats.helpers("middle") == ["bottom"], "promote orphan")
 
 
-func test_churn_fills_holes_without_moving_survivors() -> void:
+func test_churn_fills_holes_without_moving_survivors_on_the_same_floor() -> void:
 	var seats := Seating.new()
-	var agents := _roster(25)
+	var agents := _roster(12)
 	seats.reconcile(agents)
-	var survivor := seats.occupant(2, 1)
-	var removed := seats.occupant(1, 4)
+	var survivor := seats.occupant(1, 5)
+	var removed := seats.occupant(1, 1)
 	var replacement: Dictionary = agents[removed]
 	agents.erase(removed)
 	var moved: Dictionary = agents[survivor]
 	moved.merge({"paneId": "new", "label": "Renamed", "attention": "done", "finishSeen": true}, true)
+	var before: Dictionary[String, Vector2i] = {}
+	for key: String in agents:
+		before[key] = seats.location(key)
 	seats.reconcile(agents)
-	check(seats.occupant(1, 4) == "" and seats.location(removed) == Vector2i.ZERO, "release desk")
-	check(seats.occupant(2, 1) == survivor, "completion and pane moves do not compact seats")
+	check(seats.occupant(1, 1) == "" and seats.location(removed) == Vector2i.ZERO, "release desk")
+	for key: String in agents:
+		check(seats.location(key) == before[key], "a free desk or pane move does not reshuffle its floor")
 	agents["aaa"] = replacement
 	seats.reconcile(agents)
-	check(seats.occupant(1, 4) == "aaa", "new colleague fills the first vacancy")
-	check(seats.occupant(2, 1) == survivor, "insertion does not reshuffle")
+	check(seats.occupant(1, 1) == "aaa", "new colleague fills the first vacancy")
+	check(seats.occupant(1, 5) == survivor, "insertion does not reshuffle")
 	agents = _roster(240)
 	seats.reconcile(agents)
 	var last := seats.occupant(20, 12)
@@ -903,8 +907,176 @@ func test_legacy_sparse_seating_drops_empty_vps_gap_and_groups_machine_floors() 
 			if not seats.occupant(f, d).is_empty():
 				any_lead = true
 		check(any_lead, "no empty vps floor remains")
-	check(seats.location("conv:vps:ovis").x == vps_floors[0], "ovis stays on first vps floor")
-	check(seats.location("conv:vps:agents").x == vps_floors[1]
-		and seats.location("conv:vps:banx").x == vps_floors[1]
-		and seats.location("conv:vps:hidden").x == vps_floors[1], "second vps floor keeps its three workspaces")
+	var first := vps_floors[0]
+	check(seats.location("conv:vps:ovis") == Vector2i(first, 1), "ovis keeps its desk")
+	check(seats.location("conv:vps:agents") == Vector2i(first, 5)
+		and seats.location("conv:vps:banx") == Vector2i(first, 9), "overflow rooms fill the first vps floor's vacant rooms")
+	check(seats.location("conv:vps:hidden") == Vector2i(first + 1, 9), "the room that does not fit keeps its place upstairs")
+	DirAccess.remove_absolute(path)
+
+
+func _lead(machine: String, workspace: String) -> Dictionary:
+	return {"machineId": machine, "workspaceId": workspace, "keyKind": "conv"}
+
+
+# Saved machine-local slots by "workspace/name", as a previous version left them.
+func _sparse(path: String, machine: String, slots: Dictionary) -> Dictionary:
+	var agents := {}
+	var active := {}
+	var owners := {}
+	for id: String in slots:
+		var workspace := id.get_slice("/", 0)
+		var key := "conv:%s:%s" % [machine, id]
+		agents[key] = _lead(machine, workspace)
+		var digest := JSON.stringify([[machine, workspace], key]).sha256_text()
+		active[digest] = slots[id]
+		owners[digest] = machine.sha256_text()
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	file.store_string(JSON.stringify({"active": active, "owners": owners, "homes": {machine.sha256_text(): 1}}))
+	file.close()
+	return agents
+
+
+func _saved(path: String, section: String) -> Dictionary[String, int]:
+	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(path))
+	var entries: Dictionary = data[section]
+	var slots: Dictionary[String, int] = {}
+	for id: String in entries:
+		var slot: float = entries[id]
+		slots[id] = int(slot)
+	return slots
+
+
+func test_overflow_lead_takes_a_desk_freed_in_its_workspace_room_downstairs() -> void:
+	var seats := Seating.new()
+	var agents := {}
+	for i in 4:
+		agents["a%d" % i] = _lead("pc", "a")
+	agents["b"] = _lead("pc", "b")
+	agents["c"] = _lead("pc", "c")
+	seats.reconcile(agents)
+	agents["a9"] = _lead("pc", "a")
+	seats.reconcile(agents)
+	check(seats.location("a9") == Vector2i(2, 1), "a fifth colleague overflows upstairs")
+	agents.erase("b")
+	agents.erase("a2")
+	seats.reconcile(agents)
+	check(seats.location("a9") == Vector2i(1, 3), "join the team rather than the vacant room")
+	check(seats.floor_count == 1, "drop the emptied floor")
+	check(seats.location("a0") == Vector2i(1, 1) and seats.location("a3") == Vector2i(1, 4)
+		and seats.location("c") == Vector2i(1, 9), "nobody downstairs moves")
+
+
+func test_the_smallest_overflow_room_gives_up_its_lead_first() -> void:
+	var path := "user://seating-smallest-%s.json" % OS.get_process_id()
+	var agents := _sparse(path, "pc", {"a/0": 0, "a/1": 1, "a/2": 2, "b/0": 4, "c/0": 8,
+		"a/3": 12, "a/4": 13, "a/5": 14, "a/6": 15, "a/7": 16})
+	var seats := Seating.new()
+	seats.configure(path)
+	seats.reconcile(agents)
+	check(seats.location("conv:pc:a/7") == Vector2i(1, 4), "the lone colleague comes down")
+	check(seats.location("conv:pc:a/3") == Vector2i(2, 1), "the full room stays together")
+	DirAccess.remove_absolute(path)
+
+
+func test_overflow_room_moves_down_whole_beside_its_own_workspace() -> void:
+	var seats := Seating.new()
+	var path := "user://seating-pack-room-%s.json" % OS.get_process_id()
+	var agents := _sparse(path, "pc", {"a/0": 0, "a/1": 1, "a/2": 2, "a/3": 3, "b/0": 4, "c/0": 8,
+		"d/0": 12, "a/4": 17, "a/5": 19})
+	seats.configure(path)
+	seats.reconcile(agents)
+	check(seats.floor_count == 2 and seats.location("conv:pc:a/4") == Vector2i(2, 6), "nothing fits yet")
+	agents.erase("conv:pc:b/0")
+	seats.reconcile(agents)
+	check(seats.location("conv:pc:a/4") == Vector2i(1, 6) and seats.location("conv:pc:a/5") == Vector2i(1, 8),
+		"the room whose workspace is already there wins and keeps its desk offsets")
+	check(seats.location("conv:pc:d/0") == Vector2i(2, 1), "the other room waits upstairs")
+	agents.erase("conv:pc:c/0")
+	seats.reconcile(agents)
+	check(seats.location("conv:pc:d/0") == Vector2i(1, 9) and seats.floor_count == 1, "the last overflow room drops the floor")
+	DirAccess.remove_absolute(path)
+
+
+func test_saved_three_floor_machine_packs_to_two_and_stays_packed_after_restart() -> void:
+	var path := "user://seating-vps-%s.json" % OS.get_process_id()
+	var machines := {"vps": {"state": "connected"}}
+	var agents := _sparse(path, "vps", {
+		"agents-app/0": 0, "agents-app/1": 1, "agents-app/2": 2,
+		"banx-app/0": 4, "banx-app/1": 5, "banx-app/2": 6, "banx-app/3": 7,
+		"solo/0": 12, "other/0": 16,
+		"banx-app/4": 24,
+	})
+	var seats := Seating.new()
+	seats.configure(path)
+	seats.reconcile(agents, "", Vector2i.ZERO, machines)
+	check(seats.floor_count == 2, "five rooms need two floors")
+	check(seats.location("conv:vps:banx-app/4") == Vector2i(1, 9), "both banx rooms share floor 1")
+	check(seats.location("conv:vps:solo/0") == Vector2i(2, 1) and seats.location("conv:vps:other/0") == Vector2i(2, 5), "floor 2 stays put")
+	var digest := JSON.stringify([["vps", "banx-app"], "conv:vps:banx-app/4"]).sha256_text()
+	check(_saved(path, "active")[digest] == 8, "save the packed desk")
+	var restart := Seating.new()
+	restart.configure(path)
+	restart.reconcile(agents, "", Vector2i.ZERO, machines)
+	for key: String in agents:
+		check(restart.location(key) == seats.location(key), "stay packed after a restart: " + key)
+	DirAccess.remove_absolute(path)
+
+
+func test_packed_workspace_remembers_its_new_room() -> void:
+	var path := "user://seating-pack-memory-%s.json" % OS.get_process_id()
+	var agents := _sparse(path, "pc", {"a/0": 0, "b/0": 4, "c/0": 20})
+	var seats := Seating.new()
+	seats.configure(path)
+	seats.reconcile(agents)
+	check(seats.location("conv:pc:c/0") == Vector2i(1, 9), "pack the lone upstairs room")
+	check(_saved(path, "rooms")[JSON.stringify(["pc", "c"]).sha256_text()] == 8, "remember the packed room")
+	DirAccess.remove_absolute(path)
+
+
+func test_saved_seat_beyond_the_building_cannot_reshuffle_a_floor_later() -> void:
+	var path := "user://seating-far-%s.json" % OS.get_process_id()
+	var agents := _sparse(path, "pc", {"a/0": 100})
+	var seats := Seating.new()
+	seats.configure(path)
+	seats.reconcile(agents)
+	var seat := seats.location("conv:pc:a/0")
+	check(seats.floor_count == 1 and _saved(path, "active").values() == [seat.y - 1], "save the desk it really has")
+	for i in 30:
+		agents["conv:pc:new%d" % i] = _lead("pc", "new%d" % i)
+	seats.reconcile(agents)
+	check(seats.location("conv:pc:a/0") == seat, "a growing building does not revive the old address")
+	DirAccess.remove_absolute(path)
+
+
+func test_packing_respects_seats_that_have_not_reported_yet() -> void:
+	var path := "user://seating-pack-wait-%s.json" % OS.get_process_id()
+	# Upstairs, a/4 and d fit only where a, b and c have yet to report.
+	var agents := _sparse(path, "pc", {"a/0": 0, "a/1": 1, "a/2": 2, "a/3": 3, "b/0": 4, "c/0": 8, "a/4": 12, "d/0": 16})
+	var seats := Seating.new()
+	seats.configure(path)
+	var partial := agents.duplicate()
+	for key: String in ["conv:pc:a/1", "conv:pc:a/2", "conv:pc:a/3", "conv:pc:b/0"]:
+		partial.erase(key)
+	seats.reconcile(partial)
+	check(seats.location("conv:pc:a/4") == Vector2i(2, 1) and seats.location("conv:pc:d/0") == Vector2i(2, 5),
+		"unreported desks and rooms stay reserved")
+	seats.reconcile(agents)
+	for i in 5:
+		check(seats.location("conv:pc:a/%d" % i) == (Vector2i(1, i + 1) if i < 4 else Vector2i(2, 1)), "everyone gets their own desk")
+	check(seats.location("conv:pc:b/0") == Vector2i(1, 5), "the reserved room is still there")
+	DirAccess.remove_absolute(path)
+
+
+func test_packing_below_an_unreported_floor_keeps_the_packed_preference() -> void:
+	var path := "user://seating-pack-pending-%s.json" % OS.get_process_id()
+	# Nobody on floor 1 has reported. d packs from floor 3 to floor 2, which shows as floor 1 for now.
+	var agents := _sparse(path, "pc", {"a/0": 0, "b/0": 4, "c/0": 8, "e/0": 12, "d/0": 24})
+	var seats := Seating.new()
+	seats.configure(path)
+	seats.reconcile({"conv:pc:e/0": agents["conv:pc:e/0"], "conv:pc:d/0": agents["conv:pc:d/0"]})
+	check(seats.floor_count == 1 and seats.location("conv:pc:d/0") == Vector2i(1, 5), "packed beside e")
+	seats.reconcile(agents)
+	check(seats.location("conv:pc:a/0") == Vector2i(1, 1) and seats.location("conv:pc:b/0") == Vector2i(1, 5), "floor 1 gets its rooms back")
+	check(seats.location("conv:pc:d/0") == Vector2i(2, 5) and seats.floor_count == 2, "d stays on the packed floor")
 	DirAccess.remove_absolute(path)
