@@ -805,3 +805,112 @@ func test_overview_and_agents_palette_exclude_each_other() -> void:
 	check(controls.palette.visible and not controls.overview.visible, "Ctrl+Shift+O stays inside the palette")
 	controls.palette.close()
 	_teardown()
+
+
+# Sit at x upstairs while a room opens up on m1's first floor.
+func _hold_overflow() -> void:
+	_office()
+	var agents := {}
+	for id: String in ["a", "b", "c", "e", "x"]:
+		var machine := "m2" if id == "b" else "m1"
+		agents[id] = {"key":id, "label":id, "machineId":machine, "workspaceId":"w-" + id, "paneId":id,
+			"terminalId":id, "agentKind":"pi", "freshness":"live", "attention":"working"}
+	var lead: Dictionary = agents.x
+	agents["x2"] = lead.merged({"key":"x2", "label":"x2", "paneId":"x2", "terminalId":"x2"}, true)
+	_roster(agents)
+	var binder := loader.binder
+	binder.travel(binder.seating.location("x").x)
+	_sit("x")
+	agents.erase("a")
+	_roster(agents)
+	check(binder.floors.size() == 3 and session.focused_agent_key == "x" and controls.walk.seated,
+		"the freed room waits while the user is seated")
+
+
+func _roster(agents: Dictionary) -> void:
+	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1,
+		"machines":session.mirror.machines.duplicate(true), "agents":agents.duplicate(true)})
+
+
+func test_leaving_a_held_desk_still_reaches_the_chosen_agent() -> void:
+	for key: String in ["b", "x2"]:
+		_hold_overflow()
+		var map := _navigation_map()
+		var binder := loader.binder
+		controls._jump_to(key, null, key == "x2")
+		for _i in 60:
+			controls.advance(1.0 / 60.0)
+		check(binder.floors.size() == 2, "leaving packs the floor away")
+		check(binder.current_floor == binder.seating.location(key).x, "land on the agent's new floor: " + key)
+		_check_jump(key)
+		_teardown()
+		NavigationServer3D.free_rid(map)
+
+
+func test_leaving_a_held_desk_still_reaches_the_chosen_floor() -> void:
+	_hold_overflow()
+	var binder := loader.binder
+	controls._travel(3)
+	check(binder.floors.size() == 2 and binder.seating.floor_machine(binder.current_floor) == "m2",
+		"the lift follows the chosen machine to its new number")
+	_teardown()
+
+
+func test_flipping_from_a_held_desk_returns_to_its_machine() -> void:
+	_hold_overflow()
+	var binder := loader.binder
+	root.push_input(_chord())
+	root.push_input(_key(KEY_BRACKETRIGHT))
+	check(binder.floors.size() == 2 and binder.seating.floor_machine(binder.current_floor) == "m2", "peek at the next machine")
+	root.push_input(_key(KEY_ESCAPE))
+	check(binder.seating.floor_machine(binder.current_floor) == "m1" and not controls.walk.seated,
+		"Escape returns to the machine left behind, standing")
+	_teardown()
+
+
+func test_new_workspace_from_a_held_desk_opens_on_the_chosen_machine() -> void:
+	_hold_overflow()
+	var machines: Dictionary = session.mirror.machines.duplicate(true)
+	machines["m3"] = {"name":"Coast", "state":"connected", "freshness":"live", "drive":true}
+	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1,
+		"machines":machines, "agents":session.mirror.agents.duplicate(true)})
+	check(loader.binder.seating.floor_machine(3) == "m2" and loader.binder.seating.floor_machine(4) == "m3", "m2 sits below m3")
+	controls._open_new_workspace(3)
+	check(loader.binder.floors.size() == 3, "leaving packs the floor away")
+	var room: Dictionary = controls.hire._room
+	check(controls.hire.visible and room == {"machine_id":"m2", "workspace_id":""}, "the form opens for the chosen machine")
+	controls.hire.close()
+	_teardown()
+
+
+# Floor 2 holds only colleagues of the teams on floor 1. Desks free up for all of
+# them while the user sits on floor 3, so leaving drops floor 2 from under 3, 4 and 5.
+func _hold_above_a_dropping_floor() -> void:
+	_office()
+	var agents := {}
+	for ids: Array in [["a0", "a1", "a2", "a3", "b0", "b1", "b2", "b3", "c0", "c1", "c2", "c3"],
+			["a4", "b4", "c4"], ["d0", "e0", "f0"], ["g0", "h0", "i0"], ["j0"]]:
+		for id: String in ids:
+			agents[id] = {"key":id, "label":id, "machineId":"m1", "workspaceId":id[0], "paneId":id,
+				"terminalId":id, "agentKind":"pi", "freshness":"live", "attention":"working"}
+		_roster(agents)
+	loader.binder.travel(3)
+	_sit("d0")
+	for id: String in ["a0", "b0", "c0"]:
+		agents.erase(id)
+	_roster(agents)
+	check(session.focused_agent_key == "d0" and loader.binder.seating.location("j0") == Vector2i(5, 1), "floor 2 waits")
+
+
+func test_lift_and_overview_follow_floors_above_a_dropped_one() -> void:
+	_hold_above_a_dropping_floor()
+	controls._travel(4)
+	check(loader.binder.stations[0].key == "g0", "the lift opens on the chosen floor")
+	_teardown()
+	_hold_above_a_dropping_floor()
+	root.push_input(_chord())
+	root.push_input(_key(KEY_BRACKETRIGHT))
+	check(loader.binder.stations[0].key == "g0", "flip to the next floor")
+	root.push_input(_key(KEY_ESCAPE))
+	check(loader.binder.stations[0].key == "d0" and not controls.walk.seated, "Escape returns to the floor left behind")
+	_teardown()
