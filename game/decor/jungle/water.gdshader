@@ -1,8 +1,8 @@
 shader_type spatial;
 render_mode blend_mix, depth_draw_never, cull_back, diffuse_burley, specular_schlick_ggx;
 
-uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap, repeat_disable;
-uniform sampler2D depth_tex : hint_depth_texture, filter_linear_mipmap, repeat_disable;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear, repeat_disable;
+uniform sampler2D depth_tex : hint_depth_texture, filter_nearest, repeat_disable;
 
 uniform float hour = 11.0;
 uniform float rain = 0.0;
@@ -29,6 +29,26 @@ vec2 hash22(vec2 p) {
 	vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
 	q += dot(q, q.yzx + 33.33);
 	return fract((q.xx + q.yz) * q.zy);
+}
+
+// Value noise returning vec3(value, d/dx, d/dy) from a single 4-corner lookup.
+vec3 vnoise_grad(vec2 p) {
+	vec2 i = floor(p);
+	vec2 u = fract(p);
+	vec2 f = u * u * (3.0 - 2.0 * u);
+	vec2 df = 6.0 * u * (1.0 - u);
+	float a = hash21(i);
+	float b = hash21(i + vec2(1.0, 0.0));
+	float c = hash21(i + vec2(0.0, 1.0));
+	float d = hash21(i + vec2(1.0, 1.0));
+	float k0 = b - a;
+	float k1 = c - a;
+	float k2 = a - b - c + d;
+	return vec3(
+		a + k0 * f.x + k1 * f.y + k2 * f.x * f.y,
+		(k0 + k2 * f.y) * df.x,
+		(k1 + k2 * f.x) * df.y
+	);
 }
 
 float vnoise(vec2 p) {
@@ -72,10 +92,18 @@ vec2 rain_ripples(vec2 wp, float t, float amount) {
 				vec2 center = nb + 0.18 + 0.64 * rnd;
 				vec2 diff = f - center;
 				float d2 = dot(diff, diff);
+				// Outside dist > 0.65, dr >= 0.17 so exp(-dr^2 * 320) < 1e-4; skip sqrt/exp/cos.
+				if (d2 > 0.4225) {
+					continue;
+				}
 				float dist = sqrt(max(d2, 1e-6));
 				float radius = cycle * 0.48;
 				float dr = dist - radius;
-				float env = exp(-dr * dr * 320.0) * (1.0 - cycle) * smoothstep(0.0, 0.08, cycle);
+				float dr2 = dr * dr;
+				if (dr2 > 0.032) {
+					continue;
+				}
+				float env = exp(-dr2 * 320.0) * (1.0 - cycle) * smoothstep(0.0, 0.08, cycle);
 				float wave_deriv = cos(dr * 78.0) * env;
 				grad += (diff / dist) * wave_deriv * (0.085 * amount);
 			}
@@ -84,20 +112,21 @@ vec2 rain_ripples(vec2 wp, float t, float amount) {
 	return grad;
 }
 
-float wave_height(vec2 wp, float t) {
-	// Gentle flow downstream (+X, slight +Z bend east of plunge pool).
+// Exact analytical gradient of multi-octave scrolling ripples + plunge pool rings.
+vec2 wave_gradient(vec2 wp, float t, vec2 dp, float pdist) {
 	vec2 flow = vec2(0.45, 0.14) * t;
-	float h = 0.0;
-	h += 0.50 * vnoise(wp * 0.52 - flow * 0.72);
-	h += 0.30 * vnoise(wp * 1.18 + vec2(-flow.x * 1.15, flow.y * 0.85));
-	h += 0.20 * vnoise(wp * 2.65 - vec2(flow.x * 1.75, -flow.y * 1.35));
+	vec2 g = vec2(0.0);
+	g += (0.50 * 0.52) * vnoise_grad(wp * 0.52 - flow * 0.72).yz;
+	g += (0.30 * 1.18) * vnoise_grad(wp * 1.18 + vec2(-flow.x * 1.15, flow.y * 0.85)).yz;
+	g += (0.20 * 2.65) * vnoise_grad(wp * 2.65 - vec2(flow.x * 1.75, -flow.y * 1.35)).yz;
 
-	// Concentric ripples radiating outward from the waterfall plunge pool.
-	vec2 dp = wp - plunge_pos;
-	float pdist = sqrt(max(dot(dp, dp), 1e-4));
-	float p_ring = sin(pdist * 3.8 - t * 4.4) * exp(-pdist * 0.12);
-	h += 0.28 * p_ring;
-	return h;
+	float atten = exp(-pdist * 0.12);
+	if (atten > 0.0005) {
+		float arg = pdist * 3.8 - t * 4.4;
+		float d_ring = 0.28 * atten * (3.8 * cos(arg) - 0.12 * sin(arg));
+		g += (dp / pdist) * d_ring;
+	}
+	return g;
 }
 
 void vertex() {
@@ -116,11 +145,9 @@ void fragment() {
 	vec2 wp = v_world_pos.xz;
 
 	// Analytical normal perturbation from scrolling multi-octave water ripples + rain rings.
-	float eps = low_detail ? 0.18 : 0.09;
-	float h0 = wave_height(wp, t);
-	float hx = wave_height(wp + vec2(eps, 0.0), t);
-	float hz = wave_height(wp + vec2(0.0, eps), t);
-	vec2 wave_grad = vec2(hx - h0, hz - h0) / eps;
+	vec2 dp = wp - plunge_pos;
+	float pdist = sqrt(max(dot(dp, dp), 1e-4));
+	vec2 wave_grad = wave_gradient(wp, t, dp, pdist);
 	vec2 rain_grad = rain_ripples(wp, t, rain);
 	vec2 total_grad = wave_grad * (0.14 + 0.08 * rain) + rain_grad;
 
@@ -194,21 +221,29 @@ void fragment() {
 	vec3 color = mix(under_col, refl_tint, clamp(fresnel * 0.44, 0.0, 0.52));
 
 	// Crisp rock shoreline foam & churning waterfall plunge-pool whitewater!
-	float foam_noise = fbm(wp * 1.45 - vec2(t * 0.38, t * 0.12));
-	float shore_foam = (1.0 - smoothstep(0.02, 0.28, thickness)) * smoothstep(0.44, 0.78, foam_noise);
+	float shore_foam = 0.0;
+	if (thickness < 0.28) {
+		float foam_noise = fbm(wp * 1.45 - vec2(t * 0.38, t * 0.12));
+		shore_foam = (1.0 - smoothstep(0.02, 0.28, thickness)) * smoothstep(0.44, 0.78, foam_noise);
+	}
 
-	vec2 dp = wp - plunge_pos;
-	float pdist = sqrt(max(dot(dp, dp), 1e-4));
-	float p_radial = 1.0 - smoothstep(plunge_radius * 0.16, plunge_radius * 0.95, pdist);
-	float boil_noise = fbm(wp * 1.95 - (dp / pdist) * (t * 1.25));
 	float plunge_falloff = 1.0 - smoothstep(plunge_radius * 0.22, plunge_radius * 1.05, pdist);
-	float plunge_foam = smoothstep(0.28, 0.72, p_radial * 1.18 + (boil_noise - 0.44) * 0.72) * plunge_falloff;
-
-	// Secondary side-stream splash ring (west of main plunge).
 	vec2 dp_side = wp - (plunge_pos + vec2(-4.9, -0.4));
 	float sdist = sqrt(max(dot(dp_side, dp_side), 1e-4));
 	float side_falloff = 1.0 - smoothstep(0.5, 2.8, sdist);
-	float side_foam = smoothstep(0.36, 0.74, (1.0 - smoothstep(0.3, 2.5, sdist)) * 1.08 + (boil_noise - 0.45) * 0.6) * side_falloff;
+
+	float plunge_foam = 0.0;
+	float side_foam = 0.0;
+	if (plunge_falloff > 0.0 || side_falloff > 0.0) {
+		float boil_noise = fbm(wp * 1.95 - (dp / pdist) * (t * 1.25));
+		if (plunge_falloff > 0.0) {
+			float p_radial = 1.0 - smoothstep(plunge_radius * 0.16, plunge_radius * 0.95, pdist);
+			plunge_foam = smoothstep(0.28, 0.72, p_radial * 1.18 + (boil_noise - 0.44) * 0.72) * plunge_falloff;
+		}
+		if (side_falloff > 0.0) {
+			side_foam = smoothstep(0.36, 0.74, (1.0 - smoothstep(0.3, 2.5, sdist)) * 1.08 + (boil_noise - 0.45) * 0.6) * side_falloff;
+		}
+	}
 
 	float total_foam = clamp(max(shore_foam * 0.65, max(plunge_foam * 0.94, side_foam * 0.80)), 0.0, 1.0);
 	vec3 foam_col = mix(vec3(0.18, 0.24, 0.30), mix(vec3(0.76, 0.86, 0.85), vec3(0.88, 0.76, 0.66), dusk * 0.5), daylight);
