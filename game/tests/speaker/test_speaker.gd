@@ -568,3 +568,108 @@ func test_long_reply_keeps_steady_eye_contact_across_gaps_and_returns_to_work() 
 	speaker.free()
 	desk.free()
 	eye.free()
+
+
+func test_end_of_reply_settles_without_gaze_or_roll_twitch() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var eye := Camera3D.new()
+	root.add_child(eye)
+	eye.global_position = Vector3(0.4, 1.55, 1.6)
+	var cast := Speaker.Cast.new()
+	cast.set_species(&"arch")
+	root.add_child(cast)
+	cast.set_mood(&"content")
+	cast._time = 1.5
+	var sheep := preload("res://characters/sheep/animated_sheep.tscn").instantiate() as Speaker.Sheep
+	root.add_child(sheep)
+	sheep.input.state = &"idle"
+	sheep.input.user_distance = 1.8
+	sheep.input.user_position = eye.global_position
+	var mini := Speaker.DeskMiniature.new(&"penguin", "helper")
+	root.add_child(mini)
+	mini.pose({"attention": "idle"}, false, false, false)
+	mini._time = 0.65
+	var cast_head := cast.get_node("Head") as Node3D
+	var mini_head := mini.get_node("Head") as Node3D
+	cast.reply.speaking = true
+	sheep.reply.speaking = true
+	mini.reply.speaking = true
+	for i in 120:
+		cast.set_attention(cast.to_local(eye.global_position))
+		mini.set_attention(mini.to_local(eye.global_position), mini.global_position.distance_to(eye.global_position))
+		cast._process(0.01)
+		sheep.advance(0.01)
+		mini._process(0.01)
+	check(cast.reply.engaged and sheep.reply.engaged and mini.reply.engaged,
+		"all pets engage while speaking to a front listener")
+	cast.reply.speaking = false
+	sheep.reply.speaking = false
+	mini.reply.speaking = false
+	var prev_cast_rot := cast_head.rotation
+	var prev_mini_rot := mini_head.rotation
+	var prev_sheep_eyes := sheep.gaze.eyes.position
+	var prev_sheep_head := sheep.gaze.head.position
+	var max_cast_delta := Vector3.ZERO
+	var max_mini_delta := Vector3.ZERO
+	var max_sheep_eyes_delta := 0.0
+	var max_sheep_head_delta := 0.0
+	var cast_disengaged_at := -1
+	var sheep_disengaged_at := -1
+	var mini_disengaged_at := -1
+	var sheep_eye_local := sheep.to_local(eye.global_position)
+	for i in 120:
+		cast.set_attention(cast.to_local(eye.global_position))
+		mini.set_attention(mini.to_local(eye.global_position), mini.global_position.distance_to(eye.global_position))
+		cast._process(0.01)
+		sheep.advance(0.01)
+		mini._process(0.01)
+		if cast_disengaged_at < 0 and not cast.reply.engaged:
+			cast_disengaged_at = i
+		if sheep_disengaged_at < 0 and not sheep.reply.engaged:
+			sheep_disengaged_at = i
+		if mini_disengaged_at < 0 and not mini.reply.engaged:
+			mini_disengaged_at = i
+		if cast.reply.engaged:
+			check(cast.reply.focus.distance_to(cast.to_local(eye.global_position)) < 0.01,
+				"cast reply focus stays on listener while settling (tick %d)" % i)
+		if sheep.reply.engaged:
+			check(sheep.reply.focus.distance_to(sheep_eye_local) < 0.01,
+				"sheep reply focus stays on listener while settling (tick %d)" % i)
+		if mini.reply.engaged:
+			check(mini.reply.focus.distance_to(mini.to_local(eye.global_position)) < 0.01,
+				"miniature reply focus stays on listener while settling (tick %d)" % i)
+		var cast_delta := (cast_head.rotation - prev_cast_rot).abs()
+		max_cast_delta = max_cast_delta.max(cast_delta)
+		prev_cast_rot = cast_head.rotation
+		var mini_delta := (mini_head.rotation - prev_mini_rot).abs()
+		max_mini_delta = max_mini_delta.max(mini_delta)
+		prev_mini_rot = mini_head.rotation
+		var eyes_delta := sheep.gaze.eyes.position.distance_to(prev_sheep_eyes)
+		var head_delta := sheep.gaze.head.position.distance_to(prev_sheep_head)
+		max_sheep_eyes_delta = maxf(max_sheep_eyes_delta, eyes_delta)
+		max_sheep_head_delta = maxf(max_sheep_head_delta, head_delta)
+		prev_sheep_eyes = sheep.gaze.eyes.position
+		prev_sheep_head = sheep.gaze.head.position
+		check(cast_head.rotation.x < -0.15,
+			"cast head never dips toward forward default during settle (tick %d, pitch=%.4f)" % [i, cast_head.rotation.x])
+		check(mini_head.rotation.x < -0.22 and mini_head.rotation.y > 0.18,
+			"miniature head never dips toward forward default during settle (tick %d)" % i)
+		check(sheep.gaze.eyes.position.distance_to(sheep_eye_local) < 0.05
+			and sheep.gaze.head.position.distance_to(sheep_eye_local) < 0.05,
+			"sheep gaze never jerks toward forward default during settle (tick %d)" % i)
+	check(cast_disengaged_at >= 0 and cast_disengaged_at < 80,
+		"cast reply disengages within 0.8s (tick %d)" % cast_disengaged_at)
+	check(sheep_disengaged_at >= 0 and sheep_disengaged_at < 80,
+		"sheep reply disengages within 0.8s (tick %d)" % sheep_disengaged_at)
+	check(mini_disengaged_at >= 0 and mini_disengaged_at < 80,
+		"miniature reply disengages within 0.8s (tick %d)" % mini_disengaged_at)
+	check(max_cast_delta.x < 0.015 and max_cast_delta.y < 0.015 and max_cast_delta.z < 0.015,
+		"cast head rotation stays smooth across settle (max delta=%s)" % max_cast_delta)
+	check(max_mini_delta.x < 0.015 and max_mini_delta.y < 0.015 and max_mini_delta.z < 0.015,
+		"miniature head rotation stays smooth across settle (max delta=%s)" % max_mini_delta)
+	check(max_sheep_eyes_delta < 0.015 and max_sheep_head_delta < 0.015,
+		"sheep gaze stays smooth across settle (eyes=%.4f head=%.4f)" % [max_sheep_eyes_delta, max_sheep_head_delta])
+	mini.free()
+	sheep.free()
+	cast.free()
+	eye.free()

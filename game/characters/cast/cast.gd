@@ -31,6 +31,7 @@ var _work_blend := 0.0
 var _eye_scale := 0.85
 var _eye_look := Vector2.ZERO
 var _pitch := 0.0
+var _roll := 0.0
 var _time := 0.0
 var _elapsed := 0.0
 var _typing := 0.0
@@ -468,10 +469,11 @@ func _pose(delta: float) -> void:
 	_lean = lerpf(_lean, lean_target, 1.0 - exp(-delta * 10.0)) if smooth else lean_target
 	var tilt_target := 0.08 if _listening and not _reduced else 0.0
 	_tilt = lerpf(_tilt, tilt_target, 1.0 - exp(-delta * 10.0)) if smooth else tilt_target
-	var roll := reply.tilt if reply.engaged else -.11 if asking else _tilt + .09 * _habit_side * glance_amt + .046 * sin(t*1.5)
+	var roll_target := reply.tilt if reply.engaged else -.11 if asking else _tilt + .09 * _habit_side * glance_amt + .046 * sin(t*1.5)
+	_roll = lerpf(_roll, roll_target, 1.0 - exp(-delta * 10.0)) if smooth else roll_target
 	_pitch = _look.x - joy*.08 + nod_pitch
 	_head.position = SEAT_EYES + Vector3(0.0, bob + reply.lift, _lean) + neck_shift(_pitch, _look.y)
-	_head.rotation = Vector3(_pitch, _look.y, roll)
+	_head.rotation = Vector3(_pitch, _look.y, _roll)
 	if _species == &"crab":
 		# Swivel the base too, so the two halves still read as one block.
 		_parts.Body.rotation.y = _look.y

@@ -66,7 +66,9 @@ func advance(actor: Node3D, species: StringName, delta: float) -> void:
 		reset(actor)
 		return
 	actor.basis = _home * Basis(Vector3.UP, yaw)
-	_look(actor.to_local(eye.global_position) if near else Vector3(0, .5, 2), bearing)
+	var local_eye := actor.to_local(eye.global_position) if eye else Vector3(0, .5, 2)
+	var keep_eye := near or (in_range and absf(yaw) < 0.35 and local_eye.z > 0.05)
+	_look(local_eye if keep_eye else Vector3(0, .5, 2), bearing)
 	glance = false
 
 
