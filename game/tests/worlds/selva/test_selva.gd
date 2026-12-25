@@ -71,6 +71,30 @@ func test_selva_contract_profile_and_clearance() -> void:
 	world.free()
 
 
+func test_river_follows_live_reflection_setting() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var graphics := (tree.root.get_node("Session") as SessionState).graphics
+	var previous := graphics.preset
+	var overrides := graphics.overrides.duplicate()
+	var scale_before := graphics.render_scale
+	var view := SubViewport.new()
+	tree.root.add_child(view)
+	graphics.select("ultra")
+	var world := (load("res://worlds/selva/selva.tscn") as PackedScene).instantiate()
+	view.add_child(world)
+	var river := world.get_node("Jungle/RiverWater") as MeshInstance3D
+	var water := river.get_active_material(0) as ShaderMaterial
+	for enabled: bool in [false, true]:
+		graphics.overrides["ssr"] = enabled
+		graphics.apply(view, null)
+		check(is_same(water.get_shader_parameter(&"reflections"), enabled),
+			"River follows the live Reflections setting when set to %s" % enabled)
+	view.free()
+	graphics.select(previous)
+	graphics.set_render_scale(scale_before)
+	graphics.overrides.assign(overrides)
+
+
 func test_selva_real_poly_haven_pbr_bindings() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var world := (load("res://worlds/selva/selva.tscn") as PackedScene).instantiate() as Node3D
