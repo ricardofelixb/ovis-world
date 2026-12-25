@@ -219,18 +219,20 @@ void fragment() {
 	vec3 sky_refl = mix(sky_low, sky_high, smoothstep(0.0, 0.52, max(refl_world.y, 0.0)));
 	sky_refl = mix(sky_refl, sun_color * 0.92, alpenglow * (1.0 - smoothstep(0.0, 0.35, max(refl_world.y, 0.0))) * 0.62);
 
-	// Graceful reflected emerald-teal-violet aurora ribbon aligned with the U-shaped valley saddle!
+	// Soft broken mirror reflection of the emerald-teal-violet aurora aligned with the valley saddle.
 	float night_aurora = (1.0 - smoothstep(0.04, 0.25, daylight)) * (1.0 - snow_amount * 0.45);
 	if (night_aurora > 0.01 && refl_world.z < -0.05) {
-		float au_x = refl_world.x * 2.8 + sin(t * 0.10 + refl_world.z * 2.2) * 0.28;
+		float au_x = refl_world.x * 2.8 + total_grad.x * 6.5 + sin(t * 0.10 + refl_world.z * 2.2) * 0.18;
 		float r1 = (au_x - 0.10) * 1.65;
 		float r2 = (au_x + 0.34) * 2.10;
 		float ribbon1 = exp(-(r1 * r1));
-		float ribbon2 = exp(-(r2 * r2)) * 0.55;
-		float alt = smoothstep(0.05, 0.20, refl_world.y) * (1.0 - smoothstep(0.25, 0.55, refl_world.y));
-		float rays = 0.58 + 0.42 * sin(au_x * 16.0 + t * 0.30);
-		vec3 aurora_col = mix(vec3(0.18, 0.86, 0.56), vec3(0.48, 0.28, 0.76), smoothstep(0.15, 0.42, refl_world.y));
-		sky_refl += aurora_col * (ribbon1 + ribbon2) * alt * rays * night_aurora * 0.56;
+		float ribbon2 = exp(-(r2 * r2)) * 0.50;
+		float alt = smoothstep(0.06, 0.22, refl_world.y) * (1.0 - smoothstep(0.26, 0.52, refl_world.y));
+		float fold_field = fbm(vec2(au_x * 5.8 + total_grad.y * 5.0, refl_world.y * 1.4 - t * 0.04));
+		float shimmer = vnoise_grad(vec2(au_x * 18.0 + total_grad.x * 12.0 + t * 0.16, refl_world.y * 2.8 - t * 0.06)).x;
+		float streaks = smoothstep(0.36, 0.80, fold_field) * (0.28 + 0.72 * smoothstep(0.32, 0.78, shimmer));
+		vec3 aurora_col = mix(vec3(0.16, 0.88, 0.54), vec3(0.50, 0.28, 0.80), smoothstep(0.16, 0.44, refl_world.y));
+		sky_refl += aurora_col * (ribbon1 + ribbon2) * alt * streaks * night_aurora * 0.18;
 	}
 
 	vec3 reflected_col = sky_refl;
@@ -240,7 +242,7 @@ void fragment() {
 
 	// Physically grounded Fresnel reflection: calm glass mirror on black-ice, matte snow on drifts!
 	float grazing = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	float fresnel_ice = 0.12 + 0.84 * pow(max(grazing, 0.0), 3.0);
+	float fresnel_ice = 0.12 + 0.84 * pow(max(grazing, 1e-6), 3.0);
 	float fresnel = fresnel_ice * (1.0 - snow_cover * 0.88) * (0.62 + 0.38 * mirror_basin);
 
 	float far_haze = smoothstep(115.0, 215.0, dist) * (0.34 + 0.22 * snow_amount);

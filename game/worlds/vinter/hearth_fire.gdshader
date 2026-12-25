@@ -51,7 +51,7 @@ void fragment() {
 	float nx = x + sway;
 
 	// Tapered organic flame tongue envelope kept neatly inside the charred split logs.
-	float width = mix(0.72, 0.08, pow(y, 0.78));
+	float width = mix(0.72, 0.08, pow(max(y, 1e-6), 0.78));
 	float side_dist = abs(nx) / max(width, 0.05);
 
 	// Upward-advected FBM turbulence carving distinct licking flame tendrils.
@@ -60,7 +60,7 @@ void fragment() {
 	float turb = fbm(p1) * 0.62 + fbm(p2) * 0.38;
 
 	// Crisp carved tongues rising gracefully above the charred logs without solid triangle cards.
-	float vert = pow(max(1.0 - y, 0.0), 0.55);
+	float vert = pow(max(1.0 - y, 1e-6), 0.55);
 	float radial = 1.0 - smoothstep(0.08, 0.96, side_dist);
 	float field = radial * vert + (turb - 0.44) * (0.58 + 0.44 * y);
 	float flame = smoothstep(0.20 + y * 0.26, 0.62 + y * 0.18, field);
@@ -97,7 +97,7 @@ void fragment() {
 
 	float flicker = 0.93 + 0.07 * sin(t * 9.3 + seed_offset * 5.0) * cos(t * 5.7 + seed_offset * 2.1);
 	// Controlled additive energy (~52% lower than original) so flames glow vividly against soot fireback without white blowout.
-	vec3 final_col = (fire_col * pow(density, 1.08) * 0.78 + vec3(1.65, 0.68, 0.12) * spark * 0.62) * intensity * flicker;
+	vec3 final_col = (fire_col * pow(max(density, 1e-6), 1.08) * 0.78 + vec3(1.65, 0.68, 0.12) * spark * 0.62) * intensity * flicker;
 	if (max(final_col.r, max(final_col.g, final_col.b)) <= 0.004) {
 		discard;
 	}

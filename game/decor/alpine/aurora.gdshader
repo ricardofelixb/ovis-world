@@ -71,7 +71,7 @@ void fragment() {
 	float base_wave = 0.08 + 0.26 * fbm(vec2(u * 2.6 + t * 0.03 + curtain_seed, curtain_seed * 2.1));
 	float v_rel = clamp((v - base_wave) / max(1.0 - base_wave, 0.15), 0.0, 1.0);
 	float lower_edge = smoothstep(0.0, 0.055, v - base_wave);
-	float upper_fade = pow(max(1.0 - v_rel, 0.0), 2.75);
+	float upper_fade = pow(max(1.0 - v_rel, 1e-6), 2.75);
 	float vertical_env = lower_edge * upper_fade;
 
 	// Crisp pleated vertical geomagnetic ray striations (high-contrast silky folds, zero flat sheets!).
@@ -82,7 +82,7 @@ void fragment() {
 	float ray_fine = low_detail ? 0.55 : vnoise(vec2(u * 88.0 + t * 0.20 + curtain_seed * 7.0, v_rel * 0.24));
 	float ray_comb = ray_broad * 0.40 + ray_mid * 0.38 + ray_fine * 0.28;
 	float rays = smoothstep(0.38, 0.86, ray_comb);
-	float ray_sheen = 0.04 + 0.96 * pow(max(rays, 0.0), 1.85);
+	float ray_sheen = 0.04 + 0.96 * pow(max(rays, 1e-6), 1.85);
 
 	// Distinct ribbon fold pockets leaving clear starry dark-navy gaps between curtain arcs!
 	float ribbon_pockets = smoothstep(0.36, 0.80, fbm(vec2(u * 3.1 - t * 0.02 + curtain_seed * 3.1, 1.7 + v_rel * 0.10)));
@@ -100,7 +100,7 @@ void fragment() {
 
 	// Linear additive blending (render_mode blend_add = ALBEDO * ALPHA + DST):
 	// avoid multiplying strength into both ALBEDO and ALPHA so faint vertical ray striations stay crisp.
-	float strength = glow * master * 0.44;
+	float strength = glow * master * 0.58;
 	ALBEDO = max(col * strength, vec3(0.0));
 	ALPHA = 1.0;
 }

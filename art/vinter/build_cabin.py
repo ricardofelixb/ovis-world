@@ -782,7 +782,7 @@ def build_floor(matlib: MatLib) -> bpy.types.Object:
             px1 = px0 + pw
             b.add_box(
                 ((px0 + px1) * 0.5, -0.09, 0.0),
-                (pw - 0.002, 0.18, FLOOR_Z1 - FLOOR_Z0),
+                (pw, 0.18, FLOOR_Z1 - FLOOR_Z0),
                 "nordic_cedar",
                 grain="z",
                 bevel=0.0,
@@ -1424,8 +1424,8 @@ def build_hearth(matlib: MatLib) -> bpy.types.Object:
     # Left & right core cheeks (dark mortar joint backing so individual stones pop with crisp shadow seams!)
     for sx in (-1, 1):
         b.add_box((hx + sx * (fb_w * 0.5 + cheek_w * 0.5), 0.90, hz - 0.04), (cheek_w, 1.04, breast_d - 0.08), "hearth_ash", grain="x")
-    # Solid rear masonry backing set cleanly behind the deepened firebox liner (front face at hz + 0.27)
-    b.add_box((hx, 0.90, hz + 0.36), (fb_w + 0.14, 1.04, 0.18), "alpine_stone", grain="x")
+    # Solid rear masonry backing tucked cleanly inside the south exterior cladding (Z_max = 6.29 < 6.35)
+    b.add_box((hx, 0.90, hz + 0.29), (fb_w + 0.14, 1.04, 0.10), "alpine_stone", grain="x")
     # Upper chimney breast recessed dark mortar core rising smoothly through the roof soffit (Y = 1.36..5.45)
     b.add_box((hx, 3.40, hz - 0.04), (breast_w - 0.06, 4.10, breast_d - 0.08), "hearth_ash", grain="x")
 
@@ -1473,13 +1473,14 @@ def build_hearth(matlib: MatLib) -> bpy.types.Object:
                     uv_origin=stone_uv0,
                 )
                 xc += bw
+        z_side_max = hz + breast_d * 0.5 - 0.12  # 6.26 < 6.35 south exterior cladding
         for sx in (-1, 1):
             x_side = hx + sx * (breast_w * 0.5)
             z_cur = front_z + 0.02
-            while z_cur < hz + breast_d * 0.5 - 0.08:
+            while z_cur < z_side_max - 0.06:
                 sz_w = rng.uniform(0.34, 0.54)
-                if z_cur + sz_w > hz + breast_d * 0.5:
-                    sz_w = hz + breast_d * 0.5 - z_cur
+                if z_cur + sz_w > z_side_max:
+                    sz_w = z_side_max - z_cur
                 d_rel = rng.uniform(0.040, 0.070)
                 b.add_box(
                     (x_side + sx * d_rel * 0.25, ym, z_cur + sz_w * 0.5),
