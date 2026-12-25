@@ -17,6 +17,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
   visible?: () => string;
   conversation?: () => unknown;
   targets?: (paneId: string) => string | undefined;
+  refusals?: Record<string, { code: string; message: string }>;
   beforeSubmitReceipt?: () => Promise<void>;
   terminalInsert?: boolean;
   paneImage?: (machine: string, request: Request) => Response | Promise<Response>;
@@ -219,7 +220,7 @@ export async function startFakeOvis(input: string | Scenario, options: {
           const refusals = Object.fromEntries(roster.panes.filter(p => p.agent === "codex" && p.agent_session && !binding(p.pane_id)).map(p =>
             [p.pane_id, { code: "unconfirmed", message: "Conversation not confirmed" }]));
           const targets = Object.fromEntries(roster.panes.map(p => [p.pane_id, options.targets?.(p.pane_id)]));
-          return Response.json({ snapshot: roster, targets, refusals });
+          return Response.json({ snapshot: roster, targets, refusals: { ...refusals, ...options.refusals } });
         }
         // Ovis host subscription limits route. Older hosts answer 404.
         case "GET /api/usage": return options.usage?.(req) ?? new Response(null, { status: 404 });

@@ -33,6 +33,7 @@ async function run(mode: "audible" | "no-engine" | "muted-helper", harness: "agy
     { at_ms: 1, roster: [{ ...desk, status: "working", changed_at: 2 }, other] },
     { at_ms: 2, roster: [{ ...desk, status: "done", changed_at: 3, finish_id: 1 }, other] },
   ] }, {
+    refusals: harness === "codex" ? { p1: { code: "codex_target_off", message: "No bound Codex target" } } : undefined,
     visible: () => visible,
     conversation: () => harness === "codex" ? { source: "scrollback", turns: [], unavailable: "no_reader" }
       : { source: `${harness}-transcript`, history_id: answerTime ? "orbit" : "unwritten:orbit",

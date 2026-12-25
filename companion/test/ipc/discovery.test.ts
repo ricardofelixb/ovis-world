@@ -7,6 +7,30 @@ import { discover } from "../../src/ovis/discovery";
 import { startFakeOvis } from "../fake-ovis";
 import { snapshot } from "../fake-ovis/scenario";
 
+test("a Codex target warning cannot clear other refusals or an unconfirmed session", async () => {
+  const roster = [
+    { pane: "codex", agent: "codex", conversation: "unconfirmed", confirmed: false },
+    { pane: "other", agent: "pi", conversation: "" },
+    { pane: "unsupported", agent: "codex", conversation: "" },
+  ].map(row => ({ ...row, status: "idle" as const }));
+  const off = { code: "codex_target_off", message: "No bound Codex target" };
+  const refusals = { codex: off, other: off, unsupported: { code: "platform_unsupported", message: "Read only" } };
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] }, { refusals });
+  const owner = new AbortController();
+  let world = emptyWorld();
+  try {
+    await discover(AbortSignal.any([owner.signal, AbortSignal.timeout(2000)]), event => {
+      world = reduce(world, event).model;
+      owner.abort();
+    }, () => {}, undefined, { url: host.url });
+    for (const [pane, refusal] of Object.entries(refusals)) {
+      const agent = world.agents[`term:local:${pane}`];
+      expect(agent).toMatchObject({ refusal, target: null, capabilities: { send: false } });
+      expect(agent).not.toHaveProperty("previewStamp");
+    }
+  } finally { await host.close(); }
+});
+
 test("confirmed Claude desks use fresh passive names when only the socket reports a session", async () => {
   const roster = ["a", "b"].map(pane => ({ pane, conversation: `private-${pane}`, status: "idle" as const }));
   const current = snapshot(roster, 1);
