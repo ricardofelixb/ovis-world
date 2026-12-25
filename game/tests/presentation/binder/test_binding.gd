@@ -91,12 +91,15 @@ func test_room_sign_tracks_only_the_current_workspace() -> void:
 	room.add_child(binder)
 	binder.mount(session, room, "")
 	var sign := room.get_node("room_sign_1") as Label3D
+	var back := sign.get_node_or_null("BackInscription") as Label3D
+	check(back != null, "double-sided back inscription present")
 	var glass := binder.stations[0].screen
 	var lead := {"key":"lead", "machineId":"pc-id", "workspaceId":"private", "workspaceLabel":"North Star"}
 	var snapshot := {"type":"world.snapshot", "rev":1, "agents":{"lead":lead}, "machines":{"pc-id":{"name":"Sky"}}}
 	session.mirror.apply(snapshot)
 	_check_neon(room, 1, "North Star")
 	check(sign.text == "North Star", "only the workspace name on the sign")
+	check(back and back.text == sign.text and is_equal_approx(back.pixel_size, sign.pixel_size), "back matches initial inscription")
 	check(binder.floors[0].machine == "Sky" and binder.floors[0].rooms == PackedStringArray(["North Star", "", ""]), "one machine above the rooms")
 	check(glass.text == "" and glass.lines.is_empty(), "workspace and machine names stay on the signs, not the glass")
 	var size := sign.pixel_size
@@ -105,25 +108,31 @@ func test_room_sign_tracks_only_the_current_workspace() -> void:
 	var width := ThemeDB.fallback_font.get_string_size(sign.text, HORIZONTAL_ALIGNMENT_LEFT, -1, sign.font_size).x
 	_check_neon(room, 1, sign.text)
 	check(sign.text.ends_with("0042") and width * sign.pixel_size <= 2.321 and sign.pixel_size < size, "fit wide names inside the rim")
+	check(back and back.text == sign.text and is_equal_approx(back.pixel_size, sign.pixel_size), "back shrinks identically for long names")
 	lead.workspaceLabel = "Garden"
 	session.mirror.apply(snapshot)
 	_check_neon(room, 1, "Garden")
 	check(sign.text == "Garden" and is_equal_approx(sign.pixel_size, size), "rename restores full size")
+	check(back and back.text == "Garden" and is_equal_approx(back.pixel_size, size), "back restores full size on rename")
 	session.link.receive({"v":1, "type":"link.state", "state":"reconnecting"})
 	_check_neon(room, 1, "Workspace")
 	check(sign.text == "Workspace" and binder.floors[0].rooms[0] == "Workspace" and binder.floors[0].machine == "Sky" and glass.text == "Reconnecting", "hide stale workspace")
+	check(back and back.text == "Workspace" and is_equal_approx(back.pixel_size, sign.pixel_size), "back hides stale workspace on reconnect")
 	session.link.receive({"v":1, "type":"link.state", "state":"connected"})
 	_check_neon(room, 1, "Garden")
 	check(sign.text == "Garden", "recover after reconnect")
+	check(back and back.text == "Garden" and is_equal_approx(back.pixel_size, sign.pixel_size), "back recovers after reconnect")
 	for label: Variant in [null, "private", "/private/path"]:
 		lead.workspaceLabel = label
 		session.mirror.apply(snapshot)
 		_check_neon(room, 1, "Workspace")
 		check(sign.text == "Workspace", "never substitute an ID, path or machine for a missing name")
+		check(back and back.text == "Workspace" and is_equal_approx(back.pixel_size, sign.pixel_size), "back keeps safe fallback")
 	snapshot.agents = {}
 	session.mirror.apply(snapshot)
 	_check_neon(room, 1, "")
 	check(sign.text == "Vacant" and binder.floors[0].rooms[0].is_empty(), "clear the last workspace")
+	check(back and back.text == "Vacant" and is_equal_approx(back.pixel_size, sign.pixel_size), "back clears to Vacant")
 	room.free()
 	session.free()
 
@@ -213,14 +222,23 @@ func test_project_rooms_restore_by_key_without_watching() -> void:
 		check(binder.desk_for_agent("conv:west:12") == null, "hide other floors")
 		for n in 3:
 			var sign := room.get_node("room_sign_%d" % (n + 1)) as Label3D
+			var back := sign.get_node_or_null("BackInscription") as Label3D
 			_check_neon(room, n + 1, "Project %d" % n)
 			check(sign.text == "Project %d" % n, "use the named room-mate even when the first terminal is unnamed")
+			check(back and back.text == sign.text and is_equal_approx(back.pixel_size, sign.pixel_size), "back matches room %d" % (n + 1))
 			check(sign.scale.is_equal_approx(Vector3.ONE), "fitting must not shrink the plaque")
 		binder.travel(2)
 		_check_neon(room, 1, "Project 3")
 		_check_neon(room, 2, "")
 		_check_neon(room, 3, "")
-		check((room.get_node("room_sign_1") as Label3D).text == "Project 3" and (room.get_node("room_sign_2") as Label3D).text == "Vacant", "repaint on arrival")
+		var sign1 := room.get_node("room_sign_1") as Label3D
+		var sign2 := room.get_node("room_sign_2") as Label3D
+		var back1 := sign1.get_node_or_null("BackInscription") as Label3D
+		var back2 := sign2.get_node_or_null("BackInscription") as Label3D
+		check(sign1.text == "Project 3" and sign2.text == "Vacant", "repaint on arrival")
+		check(back1 and back1.text == "Project 3" and is_equal_approx(back1.pixel_size, sign1.pixel_size) and
+			back2 and back2.text == "Vacant" and is_equal_approx(back2.pixel_size, sign2.pixel_size),
+			"repaint back inscriptions on floor travel")
 		check(binder.desk_for_agent("conv:west:12") != null and binder.desk_for_agent(key) == null, "reuse only active floor")
 		check(second.get_node("seat_mascot").get_child_count() == 0, "vacant seats have no sheep")
 		check((second.get_node("nameplate/Inscription") as Label3D).text == "Vacant", "placard follows cues")

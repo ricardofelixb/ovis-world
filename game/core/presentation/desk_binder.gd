@@ -526,7 +526,11 @@ func _paint_labels(entry: Floor) -> void:
 	for i in ROOM_COUNT:
 		var title := Board._short(entry.rooms[i], 36)
 		if i < _signs.size() and is_instance_valid(_signs[i]):
-			Team.fit_inscription(_signs[i], title if title else "Vacant", .00205, 2.32)
+			var inscription := title if title else "Vacant"
+			Team.fit_inscription(_signs[i], inscription, .00205, 2.32)
+			var back := _signs[i].get_node_or_null("BackInscription") as Label3D
+			if back:
+				Team.fit_inscription(back, inscription, .00205, 2.32)
 		if paint_decor:
 			_room.call(&"paint_room_decorations", i, title)
 
