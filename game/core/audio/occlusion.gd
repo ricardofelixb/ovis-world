@@ -21,3 +21,27 @@ static func between(listener: Vector3, source: Vector3) -> Barrier:
 		if pane.intersects_segment(listener, source) != null:
 			return Barrier.GLASS
 	return Barrier.CLEAR
+
+
+# Sample a narrow fan toward the doorway. Only a path that clears every
+# partition restores detail. A second pane can't cancel the first one.
+static func doorway_leak(listener: Vector3, source: Vector3, barrier: Barrier) -> float:
+	if barrier == Barrier.CLEAR:
+		return 0.0
+	var wall := _solid[0] if barrier == Barrier.SOLID else _glass[2]
+	var normal := Vector3.RIGHT if barrier == Barrier.SOLID else Vector3.BACK
+	var middle := wall.get_center().dot(normal)
+	if (listener.dot(normal) - middle) * (source.dot(normal) - middle) >= 0:
+		return 0.0
+	var axis := Vector3.BACK if barrier == Barrier.SOLID else Vector3.RIGHT
+	var jamb := _solid[1] if barrier == Barrier.SOLID else _glass[3]
+	var center := (wall.end + jamb.position).dot(axis) * 0.5
+	var ray := source - listener
+	var crossing := listener + ray * ((middle - listener.dot(normal)) / ray.dot(normal))
+	var reach := minf(0.55, absf(ray.dot(normal)) * 0.075)
+	var spread := axis * clampf(center - crossing.dot(axis), -reach, reach)
+	for i in range(1, 7):
+		var shift := spread * (i / 6.0)
+		if between(listener + shift, source + shift) == Barrier.CLEAR:
+			return (7 - i) / 7.0
+	return 0.0

@@ -158,6 +158,23 @@ func _rms(label: String, mix: PackedVector2Array) -> Vector2:
 	return rms
 
 
+# With the 660 Hz probe, a leading right ear gives a negative cross product.
+# Use the second block panned right to exclude the mixer's gain ramp.
+func _right_ear_leads(mix: PackedVector2Array) -> bool:
+	var blocks := 0
+	for start in range(0, mix.size() - 512, 512):
+		var power := Vector2.ZERO
+		var phase := 0.0
+		for i in range(start, start + 512):
+			power += mix[i] * mix[i]
+			phase += mix[i].cross(mix[i + 1])
+		if power.y > 1.8 * power.x:
+			blocks += 1
+			if blocks == 2:
+				return phase < 0
+	return false
+
+
 func _levels(label: String) -> Vector2:
 	# Allow for the pan ramp and a full 4096-frame Dummy mixer burst.
 	await create_timer(0.22).timeout
@@ -270,7 +287,11 @@ func _roaming_mix(session: SessionState) -> void:
 	var left := await _levels("roaming left")
 	var sheep := loader.binder.stations[1].cues.actor as Sheep
 	assert(sheep.input.speaking_envelope > 0.1)
+	capture.clear_buffer()
 	eye.rotate_y(PI)
+	await create_timer(.22).timeout
+	assert(_right_ear_leads(capture.get_buffer(capture.get_frames_available())),
+		"the right ear must lead as soon as the voice pans right")
 	var right := await _levels("turned")
 	eye.global_position += Vector3.LEFT * 2.4
 	var moved := await _levels("walked past")

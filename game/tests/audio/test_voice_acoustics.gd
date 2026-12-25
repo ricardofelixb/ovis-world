@@ -70,7 +70,7 @@ func test_studio_entrance_panes_meet_the_returns_but_leave_the_door_open() -> vo
 	eye.free()
 
 
-func test_head_turn_darkens_close_speech() -> void:
+func test_turning_away_preserves_consonants() -> void:
 	_start()
 	actor.position.z = -1
 	speaker._process(1.0)
@@ -79,9 +79,9 @@ func test_head_turn_darkens_close_speech() -> void:
 		and room.room_size <= 0.25, "close frontal voice stays clear")
 	eye.rotate_y(PI)
 	speaker._process(0.016)
-	check(filter.cutoff_hz > 4500 and filter.cutoff_hz < 20500, "head turn eases in")
+	check(filter.cutoff_hz > 11000 and filter.cutoff_hz < 20500, "head turn eases in")
 	speaker._process(1.0)
-	check(filter.cutoff_hz >= 3800 and filter.cutoff_hz <= 4500, "rear speech loses highs")
+	check(filter.cutoff_hz >= 10500 and filter.cutoff_hz < 15000, "rear speech keeps detail")
 	actor.free()
 	eye.free()
 
@@ -91,7 +91,7 @@ func test_distance_softens_only_roaming_speech() -> void:
 	var voice := AudioServer.get_bus_index(&"Voice")
 	check(AudioServer.get_bus_send(reply) == &"Voice" and AudioServer.get_bus_send(voice) == &"Master",
 		"room effects precede the speech fader")
-	check(AudioServer.get_bus_effect_count(reply) == 2, "Reply needs a filter and short reverb")
+	check(AudioServer.get_bus_effect_count(reply) == 4, "Reply needs a filter, short reverb, ear delay and head shadow")
 	actor.position.z = -1
 	speaker._process(1.0)
 	actor.position.z = -12
@@ -121,5 +121,40 @@ func test_preroll_interrupt_and_natural_release_reset_the_room() -> void:
 	check(room.wet > 0.095, "next reply picks up the room")
 	speaker._process(3.0)
 	check(filter.cutoff_hz == 20500 and is_equal_approx(room.wet, 0.03), "natural release resets Reply")
+	actor.free()
+	eye.free()
+
+
+func test_moving_through_rooms_changes_voice_depth_and_reflections() -> void:
+	_start()
+	actor.position.z = -4
+	speaker._process(1.0)
+	check(speaker.volume_db < -2.5 and speaker.volume_db > -4.5, "first steps matter")
+	eye.position = Vector3(-7, 1, 1)
+	actor.position = eye.position + Vector3.FORWARD * 4
+	speaker._process(1.0)
+	var studio := Vector2(room.damping, room.room_size)
+	eye.position.x = -23
+	actor.position.x = -23
+	speaker._process(1.0)
+	check(room.damping > studio.x and room.room_size < studio.y, "library absorbs more than glass")
+	eye.position = Vector3(-17, 1, 2.05)
+	actor.position = Vector3(-20, 1, 2.05)
+	speaker._process(1.0)
+	check(filter.cutoff_hz > 1400 and filter.cutoff_hz < 15000, "some detail bends around the library doorway")
+	actor.free()
+	eye.free()
+
+
+func test_speaker_turn_gradually_softens_off_axis_speech() -> void:
+	_start()
+	actor.position.z = -1
+	actor.rotation.y = PI / 2
+	speaker._process(1.0)
+	var side := speaker.emission_angle_filter_attenuation_db
+	actor.rotation.y = PI
+	speaker._process(1.0)
+	check(side < 0.0 and side > -2.0 and speaker.emission_angle_filter_attenuation_db < side,
+		"a sideways glance is clearer than facing away")
 	actor.free()
 	eye.free()

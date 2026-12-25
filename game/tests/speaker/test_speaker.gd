@@ -313,3 +313,147 @@ func test_articulation_blends_across_vowels_and_presses_briefly_on_a_drop() -> v
 	for i in 30:
 		voice.advance(pause, .02)
 	check(voice.energy == 0 and voice.bands == Vector4.ZERO and voice.press == 0, "settle fully at rest")
+
+
+func test_buffered_reply_can_change_ears_without_rewriting_speech() -> void:
+	var eye := Camera3D.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(eye)
+	var actor := Node3D.new()
+	eye.add_child(actor)
+	actor.position = Vector3.RIGHT
+	var speaker := Speaker.new()
+	eye.add_child(speaker)
+	speaker.mount()
+	speaker.roaming_source = weakref(actor)
+	speaker.sentence({"sentence_id":1, "text":"Test.", "final":false})
+	var pcm := PackedByteArray()
+	pcm.resize(4 * Speaker.WINDOW)
+	pcm.encode_s16(0, 16000)
+	pcm.encode_s16(2 * (Speaker.WINDOW + 35), 16000)
+	speaker.chunk(_packet(1, 0, pcm))
+	speaker._process(.2)
+	var frame := speaker._sample_buf[35]
+	check(frame.x == frame.y and frame.x > .4, "queued samples are independent of listener pose")
+	var bus := AudioServer.get_bus_index(&"Reply")
+	if AudioServer.get_bus_effect_count(bus) >= 4:
+		var delay := AudioServer.get_bus_effect(bus, 2) as AudioEffectDelay
+		check(delay.tap1_delay_ms > .5 and delay.tap2_delay_ms == 0, "right source delays left ear")
+		actor.position = Vector3.LEFT
+		speaker._process(.02)
+		check(delay.tap2_delay_ms > .5 and delay.tap1_delay_ms == 0, "turn flips taps without fresh audio")
+		speaker.free()
+		check(delay.tap1_delay_ms == 0 and delay.tap2_delay_ms == 0, "release centers the bus")
+	eye.free()
+
+
+func test_only_the_speaker_swivels_and_returns_to_a_rotated_desk() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var eye := Camera3D.new()
+	root.add_child(eye)
+	var desk := preload("res://worlds/meridian/desk/hero_desk.tscn").instantiate() as Node3D
+	root.add_child(desk)
+	desk.rotate_y(.65)
+	var seat := desk.get_node("seat_mascot") as Node3D
+	var sheep := preload("res://characters/sheep/animated_sheep.tscn").instantiate() as Speaker.Sheep
+	seat.add_child(sheep)
+	sheep.input.state = &"working"
+	sheep.input.intensity = 1
+	var cast := Speaker.Cast.new()
+	seat.add_child(cast)
+	cast.set_mood(&"stab")
+	var helper := Speaker.DeskMiniature.new(&"penguin", "h")
+	seat.add_child(helper)
+	helper.pose({"attention":"working"}, false, false, false)
+	var laptop := helper.get_node("Laptop") as Node3D
+	var fixed := laptop.global_transform
+	var speaker := Speaker.new()
+	root.add_child(speaker)
+	speaker.mount()
+	var pcm := PackedByteArray()
+	pcm.resize(160 * MS)
+	pcm.encode_s16(0, 6000)
+	speaker.sentence({"sentence_id":1, "text":"Test.", "final":false})
+	speaker.chunk(_packet(1, 0, pcm))
+	var actors: Array[Node3D] = [sheep, cast, helper]
+	for actor in actors:
+		eye.global_position = seat.to_global(Vector3(.03, 1, -1.5))
+		speaker.roaming_source = weakref(actor)
+		speaker._process(.02)
+		for i in 110:
+			sheep.advance(.01)
+			cast._process(.01)
+			helper._process(.01)
+			if i == 9:
+				check(actor.basis.z.normalized().z > .99, "hands release before turning")
+			if i == 60:
+				eye.global_position = seat.to_global(Vector3(-.03, 1, -1.5))
+		check(actor.basis.z.normalized().z < -.9, "%s faces behind the seat through a pause" % actor.name)
+		for other in actors:
+			if actor != other:
+				check(other.basis.z.normalized().z > .99, "previous speaker returns to work")
+		if actor == sheep:
+			check(not sheep.contact.arms[0].active and not sheep.contact.arms[1].active, "both hooves off the keyboard")
+		check(fixed.is_equal_approx(laptop.global_transform), "laptop stays on the desk")
+	speaker.interrupt()
+	for i in 120:
+		helper._process(.01)
+	check(helper.basis.is_equal_approx(Basis.IDENTITY.scaled(Vector3.ONE * helper.SIZE)), "interrupt returns helper to its seat")
+	speaker.free()
+	desk.free()
+	eye.free()
+
+
+func test_speaking_cast_keeps_eye_contact_through_a_work_update() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var eye := Camera3D.new()
+	root.add_child(eye)
+	eye.position = Vector3(0, .65, -2)
+	eye.look_at(Vector3.UP * .65)
+	var actor := Speaker.Cast.new()
+	root.add_child(actor)
+	actor.reply.speaking = true
+	var head := actor.get_node("Head") as Node3D
+	for i in 120:
+		actor._process(.01)
+	var tilt := head.rotation.z
+	actor.set_mood(&"stab")
+	check(actor.basis.z.z < -.97, "work status cannot snap an active speaker to the keyboard")
+	eye.rotate_y(PI)
+	actor._process(.01)
+	check(absf(head.rotation.z - tilt) < .02, "curious tilt eases in")
+	for i in 60:
+		actor._process(.01)
+	check(head.rotation.z > tilt + .05, "speaker tilts when the listener turns away")
+	actor.set_reduced_motion(true)
+	check(actor.basis.is_equal_approx(Basis.IDENTITY), "reduced motion restores seated pose")
+	actor.free()
+	eye.free()
+
+
+func test_long_reply_looks_aside_without_resuming_typing_or_turning_back() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var eye := Camera3D.new()
+	root.add_child(eye)
+	eye.position = Vector3(0, .58, -2)
+	var cues := preload("res://core/presentation/desk_cues.gd").new()
+	var actor := Speaker.Cast.new()
+	root.add_child(actor)
+	cues.actor = actor
+	cues._animate = true
+	cues._burst = .7
+	check(cues.is_typing_burst(), "keyboard sounds before the reply")
+	actor.reply.speaking = true
+	var head := actor.get_node("Head") as Node3D
+	var glanced := false
+	for i in 550:
+		actor._process(.01)
+		if i > 180 and absf(head.rotation.y) > .1 and actor.basis.z.z < -.95:
+			glanced = true
+	check(glanced, "a rear conversation includes a reachable glance")
+	check(not cues.is_typing_burst(), "no clicks while the speaker has turned away from the keys")
+	actor.reply.speaking = false
+	for i in 130:
+		actor._process(.01)
+	check(cues.is_typing_burst(), "desk can type after the speaker settles")
+	actor.free()
+	eye.free()

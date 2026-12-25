@@ -6,6 +6,7 @@ const Occlusion = preload("res://core/audio/occlusion.gd")
 const Sheep = preload("res://characters/sheep/sheep_brain.gd")
 const Cast = preload("res://characters/cast/cast.gd")
 const DeskMiniature = preload("res://core/presentation/desk_miniature.gd")
+const OFF_AXIS_DB := -3.5
 const WINDOW := 480 # 20 ms, mono s16 at 24 kHz
 const WINDOW_SECONDS := WINDOW / 24000.0
 const PREROLL := 3 * WINDOW # 60 ms
@@ -76,7 +77,7 @@ var queue: Array[Sentence] = []
 var roaming_source: WeakRef:
 	set(value):
 		# A confirmed session can move desks without ending the reply.
-		if roaming_source and _voice.energy > 0:
+		if roaming_source and (not value or roaming_source.get_ref() != value.get_ref()):
 			_reset_mouth()
 		roaming_source = value
 var zone_send: Callable
@@ -97,6 +98,8 @@ var _room: AudioEffectReverb
 var _acoustics_active := false
 var _cached_actor_id := 0
 var _cached_jaw_bone := -1
+var _ears: AudioEffectDelay
+var _shadow: AudioEffectDelay
 var _sample_buf := PackedVector2Array()
 static var _hann := PackedFloat32Array()
 static var _bitrev := PackedInt32Array()
@@ -107,6 +110,8 @@ func mount() -> void:
 	var reply := AudioServer.get_bus_index(bus)
 	_filter = AudioServer.get_bus_effect(reply, 0) as AudioEffectLowPassFilter
 	_room = AudioServer.get_bus_effect(reply, 1) as AudioEffectReverb
+	_ears = AudioServer.get_bus_effect(reply, 2) as AudioEffectDelay
+	_shadow = AudioServer.get_bus_effect(reply, 3) as AudioEffectDelay
 	unit_size = 1.5
 	max_db = 0
 	# Keep Godot's stereo panning, but bound distance loss in _process.
@@ -114,7 +119,7 @@ func mount() -> void:
 	attenuation_filter_db = 0.0
 	emission_angle_enabled = true
 	emission_angle_degrees = 75.0
-	emission_angle_filter_attenuation_db = -3.5
+	emission_angle_filter_attenuation_db = OFF_AXIS_DB
 	var generator := AudioStreamGenerator.new()
 	generator.mix_rate = 24000
 	# The mixer can consume 4096 output frames (~93 ms) in one burst.
@@ -222,6 +227,9 @@ func _release() -> void:
 		volume_db = 0.0
 		_filter.cutoff_hz = 20500.0
 		_room.wet = 0.03
+		_room.room_size = 0.22
+		_room.damping = 0.72
+		_binaural(0.0)
 
 
 func _exit_tree() -> void:
@@ -255,37 +263,79 @@ func _position_voice(actor: Node3D) -> void:
 		head = actor.get_node_or_null(^"Head") as Node3D
 		if actor is Cast:
 			mouth = (actor as Cast).mouth_position()
+		elif actor is DeskMiniature:
+			mouth = (actor as DeskMiniature).mouth_position()
 	# Mascots face local +Z, but Godot emits along -Z.
 	var facing := head.global_basis if head else actor.global_basis
 	global_transform = Transform3D(facing.orthonormalized() * Basis(Vector3.UP, PI), mouth)
 
 
-func _mouth(actor: Node3D, pose: SpeechPose) -> void:
+func _mouth(actor: Node3D, pose: SpeechPose, addressing := false) -> void:
 	if actor is Sheep:
 		var sheep := actor as Sheep
+		sheep.reply.speaking = addressing
 		sheep.input.speaking_envelope = pose.opening()
 		sheep.gaze.set_speaking(sheep.input.speaking_envelope, pose.bands, pose.press, sheep.session.reduced_motion)
 	elif actor is Cast:
+		(actor as Cast).reply.speaking = addressing
 		(actor as Cast).set_speaking(pose.opening(), pose.width())
 	elif actor is DeskMiniature:
+		(actor as DeskMiniature).reply.speaking = addressing
 		(actor as DeskMiniature).set_speaking(pose.opening(), pose.width())
+
+
+# Leave queued speech mono. A quick turn must switch the leading ear
+# together with the 3D pan, even while the generator buffer is full.
+func _binaural(side: float) -> void:
+	var left := maxf(0, side)
+	var right := maxf(0, -side)
+	_ears.tap1_delay_ms = left * .58
+	_ears.tap2_delay_ms = right * .58
+	_shadow.tap1_delay_ms = left * .05
+	_shadow.tap2_delay_ms = right * .05
 
 
 func _acoustics(eye: Camera3D, delta: float) -> void:
 	var offset := global_position - eye.global_position
+	_binaural(eye.global_basis.x.dot(offset.normalized()))
+	# Ease into the mouth cone so a nod can't toggle the whole high shelf.
+	var facing := global_basis.z.dot(offset.normalized())
+	var edge := cos(deg_to_rad(emission_angle_degrees))
+	emission_angle_filter_attenuation_db = OFF_AXIS_DB * (1.0 - smoothstep(-1.0, edge, facing))
 	var far := smoothstep(unit_size, 12.0, offset.length())
 	var barrier := Occlusion.between(eye.global_position, global_position)
 	# Start in the right room, then ease changes as either endpoint moves.
 	var blend := 1.0 - exp(-delta / 0.055) if _acoustics_active else 1.0
 	_acoustics_active = true
-	volume_db = lerpf(volume_db, -6.0 * far + Occlusion.GAIN_DB[barrier], blend)
+	var leak := Occlusion.doorway_leak(eye.global_position, global_position, barrier)
+	# Keep distant desks intelligible while giving the first steps more depth.
+	var distance_loss := clampf(log(maxf(1.0, offset.length() / unit_size)) / log(8.0), 0.0, 1.0)
+	volume_db = lerpf(volume_db, -6.0 * distance_loss + Occlusion.GAIN_DB[barrier] * (1.0 - leak), blend)
 	# Horizontal azimuth only: looking down shouldn't put a voice behind us.
 	var forward := -eye.global_basis.z
 	var azimuth := Vector2(forward.x, forward.z).normalized().dot(Vector2(offset.x, offset.z).normalized())
 	var rear := smoothstep(0.0, 1.0, -azimuth)
-	var cutoff := lerpf(lerpf(20500.0, 5500.0, far), 4100.0, rear)
-	_filter.cutoff_hz = lerpf(_filter.cutoff_hz, minf(cutoff, Occlusion.CUTOFF_HZ[barrier]), blend)
+	var cutoff := lerpf(20500.0, 5500.0, far)
+	cutoff = lerpf(cutoff, minf(cutoff, 11200.0), rear)
+	var barrier_hz := lerpf(Occlusion.CUTOFF_HZ[barrier], cutoff, leak * 0.75)
+	_filter.cutoff_hz = lerpf(_filter.cutoff_hz, minf(cutoff, barrier_hz), blend)
+	_reflections(far, blend)
+
+
+func _reflections(far: float, blend: float) -> void:
 	var wet := lerpf(0.03, 0.10, far)
+	var size := 0.22
+	var damping := 0.72
+	match Occlusion.Floor.room_at(global_position):
+		1: # Glass studio
+			size = 0.32
+			damping = 0.48
+		2: # Library
+			size = 0.15
+			damping = 0.88
+			wet *= 0.7
+	_room.room_size = lerpf(_room.room_size, size, blend)
+	_room.damping = lerpf(_room.damping, damping, blend)
 	if zone_send.is_valid():
 		var send: float = zone_send.call(global_position)
 		wet *= 1.0 + 0.35 * send
@@ -342,7 +392,7 @@ func _process(delta: float) -> void:
 		_pose_elapsed += remaining
 	_voice.advance(_silence if _poses.is_empty() else _poses[0], remaining)
 	_display.follow(_voice, delta)
-	_mouth(actor, _display)
+	_mouth(actor, _display, playing and not item.data.is_empty())
 	item.hold -= delta
 	if item.final and item.cursor == item.data.size() and _poses.is_empty() and item.hold <= 0:
 		queue.pop_front()

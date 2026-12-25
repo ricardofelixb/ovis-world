@@ -39,6 +39,26 @@ spread = 0.85
 dry = 1.0
 wet = 0.03
 
+; Independent left and right taps follow the listener at mix time.
+[sub_resource type="AudioEffectDelay" id="EarDelay"]
+dry = 0.0
+tap1_delay_ms = 0.0
+tap1_level_db = 0.0
+tap1_pan = -1.0
+tap2_delay_ms = 0.0
+tap2_level_db = 0.0
+tap2_pan = 1.0
+
+; Blend 30% of a slightly older sample into the far ear to soften highs.
+[sub_resource type="AudioEffectDelay" id="HeadShadow"]
+dry = 0.7
+tap1_delay_ms = 0.0
+tap1_level_db = -10.457575
+tap1_pan = -1.0
+tap2_delay_ms = 0.0
+tap2_level_db = -10.457575
+tap2_pan = 1.0
+
 [resource]
 bus/0/effect/0/effect = SubResource("Peak")
 bus/0/effect/0/enabled = true
@@ -71,3 +91,7 @@ bus/7/effect/0/effect = SubResource("VoiceAir")
 bus/7/effect/0/enabled = true
 bus/7/effect/1/effect = SubResource("VoiceRoom")
 bus/7/effect/1/enabled = true
+bus/7/effect/2/effect = SubResource("EarDelay")
+bus/7/effect/2/enabled = true
+bus/7/effect/3/effect = SubResource("HeadShadow")
+bus/7/effect/3/enabled = true

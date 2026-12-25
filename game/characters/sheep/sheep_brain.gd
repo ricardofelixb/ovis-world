@@ -1,5 +1,7 @@
 extends Node3D
 
+var reply := preload("res://characters/reply_turn.gd").new()
+
 const SessionState = preload("res://core/session.gd")
 const State = preload("mascot_state.gd")
 const Contact = preload("desk_contact.gd")
@@ -8,6 +10,7 @@ const VARIATIONS := [&"coffee", &"stretch", &"glance"]
 
 @export var input := State.new()
 @onready var session: SessionState = get_node("/root/Session")
+@onready var body: Node3D = $Rig
 @onready var plane: Node3D = $Plane
 @onready var tree: AnimationTree = $Tree
 @onready var actions: AnimationPlayer = $Actions
@@ -144,9 +147,16 @@ func advance(delta: float) -> void:
 		wave_at = maxf(elapsed, actions.get_animation(&"flag").length)
 		rearm = 60
 	near = inside and input.state == &"blocked"
+	if reply.speaking or reply.engaged:
+		if session.reduced_motion:
+			reply.reset(self)
+		else:
+			reply.advance(self, &"sheep", delta)
+		body.rotation.z = reply.tilt * .45
+		body.position.y = reply.lift
 	var pose := _pose()
 	_play(pose, delta)
-	gaze.advance(input, pose, delta)
+	gaze.advance(input, pose, delta, reply)
 	if contact:
 		contact.advance(pose, pose_time, input.intensity, delta)
 	elapsed += delta
@@ -174,6 +184,8 @@ func _play(pose: StringName, delta: float) -> void:
 
 func _pose() -> StringName:
 	if input.state not in [&"offline", &"invalid"]:
+		if reply.engaged:
+			return &"speak"
 		if input.listening:
 			return &"listen"
 		if _nod_remaining > 0.0:

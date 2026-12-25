@@ -1,6 +1,7 @@
 extends RefCounted
 
 const AudioDirector = preload("res://core/audio/audio_director.gd")
+const ReplyTurn = preload("res://characters/reply_turn.gd")
 const Cast = preload("res://characters/cast/cast.gd")
 const Board = preload("operations_board.gd")
 const Habits = preload("desk_habits.gd")
@@ -287,8 +288,15 @@ func output(value: float, color: Color) -> void:
 		_pose_hands()
 
 
+func hands_off_keys() -> bool:
+	if not actor:
+		return false
+	var reply: ReplyTurn = actor.get(&"reply")
+	return (reply and reply.engaged) or (actor.has_method(&"is_listening") and actor.call(&"is_listening"))
+
+
 func is_typing_burst() -> bool:
-	if actor and actor.has_method(&"is_listening") and actor.call(&"is_listening"):
+	if hands_off_keys():
 		return false
 	return _animate and _burst > 0.0 and intensity <= 0.0 and _habits.active == &""
 
