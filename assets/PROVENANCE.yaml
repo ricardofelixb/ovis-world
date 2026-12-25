@@ -41,6 +41,12 @@ game/worlds/meridian/desk/folio.scn: {original: true, sha256: 3ef62dcdb02dbe9e32
 game/worlds/meridian/desk/floor_shadow.res: {original: true, size: [512, 512], sha256: 13a57664c9fba77ae261b09464365e2c7c38b38017df7c13e0ebeb707e739857}
 game/worlds/meridian/desk/joinery.lmbake: {original: true, sha256: acb00f228f692736e23a83aa3ac26a9c429089c48409c30b9fb4f52b6108d830}
 
+# Selva jungle kit: sculpted basalt cliffs, waterfall ledges, boulders and individual-leaf flora.
+art/selva/jungle_kit.blend: {original: true, sha256: e6914124bcbe0086150a6beea77647bf7fed13e084334a487f845ceb2d869132}
+assets/selva/jungle_kit.glb: {original: true, sha256: 9aa3969f23e0d35f8e70cb702be48f854cef0564406026e66e835b27e599db04}
+assets/selva/jungle_kit.json: {original: true, sha256: 199fcd264ae6b7c37a18394fb3bfc3f9943b93c27426c489d73a26f35f614cf3}
+game/decor/jungle/jungle_kit.scn: {original: true, sha256: 6dc874e4942c2988d190116e1d899825a7a9eed805d7deaedc0ea12b3e59e709}
+
 game/core/terminal/JetBrainsMono-Regular.ttf:
   source: https://github.com/JetBrains/JetBrainsMono/blob/v2.304/fonts/ttf/JetBrainsMono-Regular.ttf
   author: JetBrains Mono Project Authors
