@@ -25,7 +25,7 @@ game/worlds/meridian/studio.scn: {original: true, sha256: e68cf83b49d035bf6275f2
 art/selva/pavilion.blend: {original: true, sha256: fbc0b832b081bd2a9aaa8198d8751424efddef1de1ed118dabb420a2ee3da3df}
 assets/selva/pavilion.glb: {original: true, sha256: 166898a895ec8c087e9561602a6cef8ce2954dc2886692811114dd4f3d124179}
 assets/selva/pavilion.json: {original: true, sha256: 1d493ef5e40fe12d372ddcc4a8a8e900f3836344d19636a13bc064d9b1739080}
-game/worlds/selva/pavilion.scn: {original: true, sha256: 205015cbee2afc176faec92090eaf4a1b84ffe7feab70f89293715d2407ac0a7}
+game/worlds/selva/pavilion.scn: {original: true, sha256: 41dc721ac45d1115570388e5eeb29af7320544ca306241cb6f1232d1b92959d2}
 # Procedural bindings and fabric from art/meridian/finishes.py. Liberation 2 type is rasterized, not bundled.
 game/decor/furniture/bindings_color.res: {original: true, size: [2048, 2048], sha256: fceeb3b4920d8a91f26ca5189c314362567a278d6b6672927150e5b05c7bf748}
 game/decor/furniture/bindings_normal.res: {original: true, size: [2048, 2048], sha256: 7de9046c747941144461d2b91ec1e71179f69bfd8caa25fc55c29d8d78abcb05}

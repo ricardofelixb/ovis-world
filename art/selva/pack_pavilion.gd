@@ -176,8 +176,6 @@ func _mount_furniture(pavilion: Node, materials: Dictionary[String, Material]) -
 		shelves,
 		furniture_mats,
 		meridian_books,
-		null,
-		[],
 		5147,
 		tabletop_vignettes
 	)

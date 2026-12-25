@@ -80,8 +80,6 @@ func build_mounted(
 	shelf_specs: Array[Dictionary],
 	materials: Dictionary[String, Material],
 	meridian_books_mesh: Mesh,
-	salon: MeshInstance3D = null,
-	table_book_poses: Array[Dictionary] = [],
 	seed_value := 4129,
 	tabletop_vignettes: Array[Dictionary] = []
 ) -> MeshInstance3D:
@@ -127,9 +125,6 @@ func build_mounted(
 					var yaw := _rng.randf_range(-PI, PI)
 					var xform := face.translated_local(Vector3(bay_x, base, vase_z)).rotated_local(UP, yaw)
 					vase_tools[glaze_key].append_from(vase_mesh, 0, xform)
-
-	if salon != null and not table_book_poses.is_empty():
-		_wrap_placed_tables(salon, finish, table_book_poses)
 
 	for vig: Dictionary in tabletop_vignettes:
 		var tpos: Vector3 = vig["pos"]
@@ -356,46 +351,6 @@ func _tables(salon: MeshInstance3D, finish: Material) -> void:
 			for k in range(start, start+24):
 				var local := vertices[k] * pose
 				uv[k] = (PAGES.position + Vector2((local.x+local.z+0.26)*1400, (0.021-local.y)*4050))/2048
-			_frame = pose.rotated_local(BACK, PI/2).translated_local(BACK*0.116)
-			_book(0.044, 0.292, 0.231, true)
-		arrays[Mesh.ARRAY_TEX_UV] = uv
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-		mesh.surface_set_material(surface, finish)
-	salon.mesh = mesh
-
-
-func _wrap_placed_tables(salon: MeshInstance3D, finish: Material, table_book_poses: Array[Dictionary]) -> void:
-	# Wrap placed tabletop page blocks on rotated tables using exact poses recorded by salon.gd.
-	var mesh := ArrayMesh.new()
-	mesh.lightmap_size_hint = salon.mesh.lightmap_size_hint
-	var by_layer: Dictionary[int, Array] = {0: [], 1: [], 2: []}
-	for entry: Dictionary in table_book_poses:
-		var layer: int = entry["layer"]
-		if layer in by_layer:
-			by_layer[layer].append(entry["pose"])
-	for surface in salon.mesh.get_surface_count():
-		var original := salon.mesh.surface_get_material(surface)
-		var arrays := salon.mesh.surface_get_arrays(surface)
-		var layer := ["jade", "cream", "rust"].find(original.resource_name)
-		if layer < 0:
-			mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-			mesh.surface_set_material(surface, original)
-			continue
-		var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
-		var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
-		var poses: Array = by_layer[layer]
-		var idx := 0
-		for start in range(0, vertices.size(), 24):
-			var pose: Transform3D
-			if idx < poses.size():
-				pose = poses[idx]
-			else:
-				var center := (vertices[start] + vertices[start + 21]) / 2.0
-				pose = Transform3D(Basis(UP, 0.19 * layer), center)
-			idx += 1
-			for k in range(start, mini(start + 24, vertices.size())):
-				var local := vertices[k] * pose
-				uv[k] = (PAGES.position + Vector2((local.x + local.z + 0.26) * 1400.0, (0.021 - local.y) * 4050.0)) / 2048.0
 			_frame = pose.rotated_local(BACK, PI/2).translated_local(BACK*0.116)
 			_book(0.044, 0.292, 0.231, true)
 		arrays[Mesh.ARRAY_TEX_UV] = uv

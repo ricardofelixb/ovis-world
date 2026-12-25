@@ -166,13 +166,13 @@ func _open_frame_settee(x: float, z: float, yaw: float, seats: int, dye: String,
 		var ox := (i - (seats - 1) * 0.5) * seat_w
 		var seat_pose := Transform3D(seat_basis, Vector3(ox, 0.364, 0.020))
 		_cushion(pose * seat_pose, Vector3(0.648, 0.630, 0.165), fabric, 0.018, false, 0.425)
-		var back_pose := Transform3D(back_basis, Vector3(ox, 0.610, -0.304))
+		var back_pose := Transform3D(back_basis, Vector3(ox, 0.613, -0.291))
 		_cushion(pose * back_pose, Vector3(0.644, 0.465, 0.175), fabric, 0.010, false, 0.425)
 	for i in throws.size():
 		var hand := -1 if i == 0 else 1
 		var lean := Basis.from_euler(Vector3(-0.38, -0.22 * hand, -0.10 * hand))
 		var px := (hand * (half_w - 0.22)) if seats > 1 else (0.10 * hand)
-		var at := Vector3(px, 0.575, -0.075)
+		var at := Vector3(px, 0.575, -0.062)
 		_cushion(pose * Transform3D(lean, at), Vector3(0.39, 0.37, 0.18), Color(throws[i]).srgb_to_linear(), 0.0, true, 0.425)
 
 
