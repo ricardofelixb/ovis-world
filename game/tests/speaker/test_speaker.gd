@@ -428,3 +428,32 @@ func test_speaking_cast_keeps_eye_contact_through_a_work_update() -> void:
 	check(actor.basis.is_equal_approx(Basis.IDENTITY), "reduced motion restores seated pose")
 	actor.free()
 	eye.free()
+
+
+func test_long_reply_looks_aside_without_resuming_typing_or_turning_back() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var eye := Camera3D.new()
+	root.add_child(eye)
+	eye.position = Vector3(0, .58, -2)
+	var cues := preload("res://core/presentation/desk_cues.gd").new()
+	var actor := Speaker.Cast.new()
+	root.add_child(actor)
+	cues.actor = actor
+	cues._animate = true
+	cues._burst = .7
+	check(cues.is_typing_burst(), "keyboard sounds before the reply")
+	actor.reply.speaking = true
+	var head := actor.get_node("Head") as Node3D
+	var glanced := false
+	for i in 550:
+		actor._process(.01)
+		if i > 180 and absf(head.rotation.y) > .1 and actor.basis.z.z < -.95:
+			glanced = true
+	check(glanced, "a rear conversation includes a reachable glance")
+	check(not cues.is_typing_burst(), "no clicks while the speaker has turned away from the keys")
+	actor.reply.speaking = false
+	for i in 130:
+		actor._process(.01)
+	check(cues.is_typing_burst(), "desk can type after the speaker settles")
+	actor.free()
+	eye.free()
