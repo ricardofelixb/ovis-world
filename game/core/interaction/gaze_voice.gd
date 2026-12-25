@@ -21,6 +21,7 @@ const PREPARE_AFTER_SEND_SECONDS := 3.0
 const REPLY_LABEL_SECONDS := 1.5
 var mic := preload("res://core/voice/mic.gd").new()
 var speaker := preload("res://core/voice/speaker.gd").new()
+var room_names := PackedStringArray()
 var _status := Label.new()
 var _timeout := Timer.new()
 var _session: SessionState
@@ -44,6 +45,11 @@ var _final := false
 var _waiting := false
 var _ending := ""
 var _actor: WeakRef
+var _broadcast := false
+var _broadcast_scope := ""
+var _broadcast_floor := 0
+var _broadcast_targets: Array[Dictionary] = []
+var _broadcast_skipped := 0
 
 
 func setup(session: SessionState, binder: Binder) -> void:
@@ -119,13 +125,68 @@ func _needs_setup(event: InputEvent) -> bool:
 	return not hint.is_empty()
 
 
+func _broadcast_refusal(row: Dictionary) -> String:
+	var caps: Dictionary = row.get("capabilities", {})
+	var machine: Dictionary = _session.mirror.machines.get(row.get("machineId"), {})
+	if row.is_empty() or row.get("helper") or row.get("parentKey") \
+		or row.get("freshness") != "live" or not row.get("previewStamp") or not row.get("terminalId") \
+		or row.get("refusal") or not row.get("agentKind"):
+		return UNAVAILABLE
+	if not machine.get("drive"):
+		return "Drive permission required."
+	if row.get("pendingPrompt") or row.get("attention") == "blocked":
+		return "Resolve the prompt at the desk first."
+	if not caps.get("dictate"):
+		return DICTATION_HINTS.get(_session.link.voices.get("dictation_missing"), "Voice input unavailable.")
+	return ""
+
+
+func is_broadcast_key(key: InputEventKey) -> bool:
+	return key.alt_pressed and not key.ctrl_pressed and not key.shift_pressed and not key.meta_pressed \
+		and key.keycode == _session.comfort.keys["talk"]
+
+
+func _broadcast_scope_label(room: int) -> String:
+	if room >= 0 and room < Binder.ROOM_COUNT:
+		var floor_idx := _binder.current_floor - 1
+		if floor_idx >= 0 and floor_idx < _binder.floors.size():
+			var label := str(_binder.floors[floor_idx].rooms[room])
+			if not label.is_empty() and label != "Workspace":
+				return Board._short(label, 24)
+		if room < room_names.size() and not room_names[room].is_empty():
+			return Board._short(room_names[room], 24)
+		return "Room %d" % (room + 1)
+	return "Floor %02d" % _binder.current_floor
+
+
+func _agent_word(count: int) -> String:
+	return "agent" if count == 1 else "agents"
+
+
+func _broadcast_banner() -> String:
+	var count := _broadcast_targets.size()
+	var skipped := " · %d skipped" % _broadcast_skipped if _broadcast_skipped > 0 else ""
+	var shortcut := "Alt+" + _session.comfort.key_label("talk")
+	return "●  %s · %d %s listening%s   ·   %s send   ·   Esc cancel" % [_broadcast_scope, count, _agent_word(count), skipped, shortcut]
+
+
 func _confirm_id() -> String:
 	return ("replay-%d" if _replaying else "talk-%d") % _clip
 
 
-func handle(event: InputEvent, gaze_key: String) -> bool:
+func handle(event: InputEvent, gaze_key: String, room := -1) -> bool:
 	var key := event as InputEventKey
-	if not key or not key.pressed or key.get_modifiers_mask():
+	if not key or not key.pressed:
+		return false
+	if is_broadcast_key(key):
+		if _clip and not _sent:
+			if _broadcast and mic.recording and not event.is_echo():
+				_send()
+			return true
+		if not event.is_echo():
+			_begin_broadcast(room)
+		return true
+	if key.get_modifiers_mask():
 		return false
 	if key.keycode == KEY_ESCAPE and _clip:
 		if not event.is_echo():
@@ -152,7 +213,7 @@ func handle(event: InputEvent, gaze_key: String) -> bool:
 	if not key.is_action_pressed("talk", true, true):
 		return false
 	if _clip and not _sent:
-		if mic.recording and not event.is_echo():
+		if not _broadcast and mic.recording and not event.is_echo():
 			_send()
 		return true
 	if _needs_setup(event):
@@ -199,6 +260,81 @@ func _begin(key: String, row: Dictionary) -> void:
 	engaged.emit(key)
 
 
+func _begin_broadcast(room: int) -> void:
+	if not _session.has_live_snapshot() or _binder.stale:
+		_show(UNAVAILABLE, 4)
+		return
+	var in_room := room >= 0 and room < Binder.ROOM_COUNT
+	var scope := _broadcast_scope_label(room)
+	var start_desk := room * Binder.Seating.ROOM + 1 if in_room else 1
+	var end_desk := start_desk + Binder.Seating.ROOM if in_room else Binder.Seating.DESKS + 1
+	var targets: Array[Dictionary] = []
+	var reasons: Array[String] = []
+	var seen_leads := 0
+	for desk in range(start_desk, end_desk):
+		var key := _binder.seating.occupant(_binder.current_floor, desk)
+		if key.is_empty():
+			continue
+		var row := _row(key)
+		if row.is_empty() or row.get("helper") or row.get("parentKey"):
+			continue
+		seen_leads += 1
+		var refused := _broadcast_refusal(row)
+		if not refused.is_empty():
+			reasons.append(refused)
+			continue
+		targets.append({
+			"key": key,
+			"live_key": key,
+			"stamp": row.previewStamp,
+			"unbound": row.get("target") == null,
+			"pane_identity": [row.get("machineId"), row.get("workspaceId"), row.get("paneId"), row.get("terminalId"), row.get("agentKind")],
+			"identity": _binder.identity(key),
+			"actor": null,
+		})
+	if seen_leads == 0:
+		_show("No agents in %s." % scope if in_room else "No agents on this floor.", 4)
+		return
+	if targets.is_empty():
+		var hint := "No available agents."
+		var dictation_hint := ""
+		for r: String in reasons:
+			if r in DICTATION_HINTS.values() or r == "Voice input unavailable.":
+				dictation_hint = r
+				break
+		if not dictation_hint.is_empty():
+			hint = dictation_hint
+		elif "Drive permission required." in reasons:
+			hint = "Drive permission required."
+		elif reasons.all(func(r: String) -> bool: return r == "Resolve the prompt at the desk first."):
+			hint = "All agents here are waiting on a prompt."
+		_show(hint, 4)
+		return
+	stop()
+	_broadcast = true
+	_broadcast_scope = scope
+	_broadcast_floor = _binder.current_floor
+	_broadcast_targets = targets
+	_broadcast_skipped = reasons.size()
+	_show(_broadcast_banner())
+	mic.start()
+	if not mic.recording:
+		stop()
+		return
+	_clip = SessionState.Link.next_clip()
+	var wire_targets: Array[Dictionary] = []
+	for t: Dictionary in _broadcast_targets:
+		var t_key: String = t.key
+		var t_identity: Array = t.identity
+		wire_targets.append({"agent_key": t_key, "stamp": t.stamp})
+		var source := _source_for(t_key) if not t_identity.is_empty() else null
+		if is_instance_valid(source):
+			t.actor = weakref(source)
+			_call_actor(t.actor, &"set_listening", true)
+		engaged.emit(t_key)
+	_session.link.send({"v": 1, "type": "broadcast.begin", "clip_id": _clip, "targets": wire_targets})
+
+
 func _begin_replay(key: String, row: Dictionary) -> void:
 	stop()
 	var identity := _binder.identity(key)
@@ -231,22 +367,26 @@ func _begin_replay(key: String, row: Dictionary) -> void:
 	engaged.emit(key)
 
 
+func _call_actor(ref: Variant, method: StringName, value: Variant = null) -> void:
+	var weak: WeakRef = ref if ref is WeakRef else null
+	var actor: Node3D = weak.get_ref() if weak else null
+	if is_instance_valid(actor) and actor.has_method(method):
+		if value == null:
+			actor.call(method)
+		else:
+			actor.call(method, value)
+
+
 func _set_actor_listening(on: bool) -> void:
-	var actor: Node3D = _actor.get_ref() if _actor else null
-	if is_instance_valid(actor) and actor.has_method(&"set_listening"):
-		actor.call(&"set_listening", on)
+	_call_actor(_actor, &"set_listening", on)
 
 
 func _acknowledge_actor() -> void:
-	var actor: Node3D = _actor.get_ref() if _actor else null
-	if is_instance_valid(actor) and actor.has_method(&"acknowledge_send"):
-		actor.call(&"acknowledge_send")
+	_call_actor(_actor, &"acknowledge_send")
 
 
 func _set_actor_preparing(seconds: float) -> void:
-	var actor: Node3D = _actor.get_ref() if _actor else null
-	if is_instance_valid(actor) and actor.has_method(&"set_preparing"):
-		actor.call(&"set_preparing", seconds)
+	_call_actor(_actor, &"set_preparing", seconds)
 
 
 func _take_state(row: Dictionary) -> Array:
@@ -285,11 +425,18 @@ func _send() -> void:
 	else:
 		_submitting = true
 		_preparing = true
-		_send_state = _take_state(_row(_live_key))
-		_set_actor_listening(false)
-		_acknowledge_actor()
-		_set_actor_preparing(PREPARE_SUBMIT_SECONDS)
-		_show("Transcribing for %s…   ·   Esc cancel" % _label)
+		if _broadcast:
+			for t: Dictionary in _broadcast_targets:
+				_call_actor(t.actor, &"set_listening", false)
+				_call_actor(t.actor, &"acknowledge_send")
+				_call_actor(t.actor, &"set_preparing", PREPARE_SUBMIT_SECONDS)
+			_show("Transcribing for %s…   ·   Esc cancel" % _broadcast_scope)
+		else:
+			_send_state = _take_state(_row(_live_key))
+			_set_actor_listening(false)
+			_acknowledge_actor()
+			_set_actor_preparing(PREPARE_SUBMIT_SECONDS)
+			_show("Transcribing for %s…   ·   Esc cancel" % _label)
 		_session.link.clip(_clip, wav)
 
 
@@ -313,13 +460,13 @@ func _source_lost() -> void:
 	speaker.roaming_source = null
 
 
-func _target_identity(key: String, off_floor: bool) -> Array:
+func _target_identity(key: String, off_floor: bool, expected := _identity) -> Array:
 	if not off_floor:
 		return _binder.identity(key)
 	# The binder only exposes rendered desks. Check the original floor and
 	# the entire helper/parent chain against the live roster instead.
 	var place := _binder.seating.location(key)
-	if _binder.stale or place.x != _identity[0].x:
+	if _binder.stale or expected.is_empty() or place.x != expected[0].x:
 		return []
 	var result := [place]
 	var lead := _binder.seating.lead_for(key)
@@ -332,8 +479,87 @@ func _target_identity(key: String, off_floor: bool) -> Array:
 	return result
 
 
+func _validate_broadcast() -> void:
+	var off_floor: bool = _submitting and _binder.current_floor != _broadcast_floor
+	if off_floor:
+		for t: Dictionary in _broadcast_targets:
+			_call_actor(t.actor, &"set_preparing", 0.0)
+			t.actor = null
+	var kept: Array[Dictionary] = []
+	var dropped := 0
+	var can_promote := _submitting
+	for t: Dictionary in _broadcast_targets:
+		var live_key: String = t.live_key
+		var expected: Array = t.identity
+		var pane_id: Array = t.pane_identity
+		var stamp: String = t.stamp
+		var unbound: bool = t.unbound
+		var row := _row(live_key)
+		var promoted := false
+		if row.is_empty() and can_promote and unbound:
+			for candidate: Dictionary in _session.visible_agents().values():
+				if candidate.get("freshness") != "live":
+					continue
+				if [candidate.get("machineId"), candidate.get("workspaceId"), candidate.get("paneId"),
+					candidate.get("terminalId"), candidate.get("agentKind")] == pane_id:
+					var next_key := str(candidate.get("key", ""))
+					var next_identity := _target_identity(next_key, off_floor, expected)
+					if next_identity.size() < 2 or expected.size() < 2 or next_identity.slice(2) != expected.slice(2):
+						continue
+					var next_place: Vector2i = next_identity[0]
+					var prev_place: Vector2i = expected[0]
+					if next_place.x != prev_place.x:
+						continue
+					var next_self: Array = next_identity[1]
+					var prev_self: Array = expected[1]
+					if next_self.slice(7) != prev_self.slice(7):
+						continue
+					row = candidate
+					live_key = next_key
+					expected = next_identity
+					promoted = true
+					break
+		var refused := _broadcast_refusal(row)
+		var same_pane := [row.get("machineId"), row.get("workspaceId"), row.get("paneId"), row.get("terminalId"), row.get("agentKind")] == pane_id
+		var matches := _target_identity(live_key, off_floor, expected) == expected
+		if can_promote and unbound and same_pane and row.get("previewStamp") and refused.is_empty() and matches:
+			if row.previewStamp != stamp or promoted:
+				stamp = row.previewStamp
+				unbound = row.get("target") == null
+				if promoted and not off_floor:
+					var source := _source_for(live_key)
+					if is_instance_valid(source):
+						var prev_ref: WeakRef = t.actor if t.actor is WeakRef else null
+						var prev: Node3D = prev_ref.get_ref() if prev_ref else null
+						if prev != source:
+							_call_actor(t.actor, &"set_preparing", 0.0)
+						t.actor = weakref(source)
+						if _preparing:
+							_call_actor(t.actor, &"set_preparing", PREPARE_SUBMIT_SECONDS)
+		if row.get("previewStamp") != stamp or not refused.is_empty() or not matches:
+			_call_actor(t.actor, &"set_listening", false)
+			_call_actor(t.actor, &"set_preparing", 0.0)
+			t.actor = null
+			dropped += 1
+		else:
+			t.live_key = live_key
+			t.identity = expected
+			t.stamp = stamp
+			t.unbound = unbound
+			kept.append(t)
+	_broadcast_targets = kept
+	_broadcast_skipped += dropped
+	if _broadcast_targets.is_empty():
+		stop(UNAVAILABLE)
+	elif dropped > 0 and mic.recording:
+		_show(_broadcast_banner())
+
+
 func _validate() -> void:
 	if not _clip or not is_inside_tree():
+		return
+	if _broadcast:
+		_validate_broadcast()
 		return
 	var off_floor: bool = _submitting and not _identity.is_empty() and _binder.current_floor != _identity[0].x
 	if off_floor:
@@ -400,7 +626,20 @@ func _receive(frame: Dictionary) -> void:
 	if frame.type == "link.state":
 		_validate()
 	elif frame.type == "voice.end" and frame.clip_id == _clip:
-		if frame.error:
+		if _broadcast:
+			for t: Dictionary in _broadcast_targets:
+				_call_actor(t.actor, &"set_preparing", 0.0)
+			_clip = 0 # Delivery is complete. Local cleanup must not cancel it.
+			if frame.error:
+				stop(str(frame.error))
+			else:
+				var sent: int = frame.get("sent", _broadcast_targets.size())
+				var skipped: int = frame.get("skipped", _broadcast_skipped)
+				if skipped > 0:
+					stop("Sent to %d %s · %d skipped" % [sent, _agent_word(sent), skipped])
+				else:
+					stop("Sent to %d %s · %s" % [sent, _agent_word(sent), _broadcast_scope])
+		elif frame.error:
 			stop(str(frame.error))
 		else:
 			_submitting = false
@@ -482,6 +721,14 @@ func stop(message := "", keep_preparing := false) -> void:
 	if not keep_preparing:
 		_set_actor_preparing(0.0)
 	_actor = null
+	for t: Dictionary in _broadcast_targets:
+		_call_actor(t.actor, &"set_listening", false)
+		_call_actor(t.actor, &"set_preparing", 0.0)
+	_broadcast = false
+	_broadcast_scope = ""
+	_broadcast_floor = 0
+	_broadcast_targets = []
+	_broadcast_skipped = 0
 	mic.finish(true)
 	speaker.interrupt()
 	speaker.roaming_source = null
@@ -510,6 +757,10 @@ func _exit_tree() -> void:
 	_set_actor_listening(false)
 	_set_actor_preparing(0.0)
 	_actor = null
+	for t: Dictionary in _broadcast_targets:
+		_call_actor(t.actor, &"set_listening", false)
+		_call_actor(t.actor, &"set_preparing", 0.0)
+	_broadcast_targets = []
 	if _clip and _session.link.state == SessionState.Link.State.READY:
 		_session.link.send({"v":1, "type":"voice.cancel"})
 	_clip = 0

@@ -26,6 +26,7 @@ var _card := PanelContainer.new()
 var _title := Label.new()
 var _bindings: Dictionary[String, Button] = {}
 var _groups: Array[Button] = []
+var _broadcast := Label.new()
 var _previous := Label.new()
 var _dictate := Label.new()
 var _dictation_toggle := CheckBox.new()
@@ -416,6 +417,7 @@ func _controls(column: VBoxContainer) -> void:
 	_binding(roam, "interact", "Quick travel · pick up a card")
 	_binding(roam, "activate", "Walk to target")
 	_binding(roam, "talk", "Talk · tap again to send")
+	_fixed(roam, "Broadcast to room / floor", "", _broadcast)
 	_binding(roam, "replay", "Replay last reply")
 	_binding(roam, "dismiss", "Dismiss agent")
 	_binding(roam, "next_target", "Next agent")
@@ -902,6 +904,7 @@ func _on_update_checked(result: int, response_code: int, body: PackedByteArray) 
 func _refresh_keys() -> void:
 	for action: String in _bindings:
 		_bindings[action].text = "Press a key…" if _waiting == action else _comfort.key_label(action)
+	_broadcast.text = "Alt+" + _comfort.key_label("talk")
 	_previous.text = "Shift+" + _comfort.key_label("next_target")
 
 

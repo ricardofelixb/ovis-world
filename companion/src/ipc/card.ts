@@ -6,12 +6,14 @@ import { canDrive, uploadPaneImage } from "../ovis/send";
 import type { DeskAction, Send } from "./server";
 import type { AgentRecord, OvisEvent, WorldModel } from "../model";
 import type { focusedTerminal } from "../terminal/focus";
-import { dictation, type VoiceConfig } from "../voice/dictation";
+import { dictation, type DeliveryOutcome, type VoiceConfig } from "../voice/dictation";
 import type { SpeechEngine } from "../voice/engine";
 import { speechChannel, voicePreview } from "../voice/reply";
 
-type Talk = Extract<DeskAction, { type: "talk.begin" }> & { agent: AgentRecord; sending?: boolean; liveKey?: string; unbound?: boolean };
-type Take = (Extract<DeskAction, { type: "voice.begin" }> | Talk) & { processing: boolean };
+type RoamTarget = { agent_key: string; stamp: string; agent: AgentRecord; sending?: boolean; liveKey?: string; unbound?: boolean };
+type Talk = Extract<DeskAction, { type: "talk.begin" }> & RoamTarget;
+type Broadcast = { type: "broadcast.begin"; clip_id: number; targets: RoamTarget[]; initialSkipped: number };
+type Take = (Extract<DeskAction, { type: "voice.begin" }> | Talk | Broadcast) & { processing: boolean };
 const changed = "Agent changed or unavailable. Check the desk.";
 
 type Paste = Extract<DeskAction, { type: "image.begin" }> & { controller?: AbortController };
@@ -34,40 +36,57 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
     if (Object.keys(world().agents).length) publish({ kind: "voice", at: Math.floor(performance.now()), enabled: !value.reason });
   });
 
+  function validRoamTarget(bound: RoamTarget, requireSpeak: boolean, requireLead: boolean): boolean {
+    const { agent, stamp } = bound;
+    const liveKey = bound.liveKey ?? agent.key;
+    let a = world().agents[liveKey];
+    let promoted = false;
+    if (!a && bound.sending && bound.unbound && !agent.target) {
+      a = Object.values(world().agents).find(c => c.freshness === "live" &&
+        c.machineId === agent.machineId && c.workspaceId === agent.workspaceId &&
+        c.paneId === agent.paneId && c.terminalId === agent.terminalId && c.agentKind === agent.agentKind);
+      promoted = !!a;
+    }
+    const canPromote = Boolean(bound.sending && bound.unbound && !agent.target && a?.previewStamp);
+    const sameStamp = a?.previewStamp === stamp || canPromote;
+    const sameTarget = a?.target?.binding === agent.target?.binding || canPromote;
+    const ok = !!stamp && !!a?.previewStamp && sameStamp &&
+      a.machineId === agent.machineId && a.paneId === agent.paneId && a.terminalId === agent.terminalId && a.workspaceId === agent.workspaceId &&
+      !!a.agentKind?.trim() && a.agentKind === agent.agentKind && sameTarget && a.freshness === "live" &&
+      world().machines[a.machineId]?.drive === true && (!requireSpeak || a.capabilities.speak) && a.capabilities.dictate && !a.refusal &&
+      (!requireLead || (!a.helper && !a.parentKey)) && !a.pendingPrompt && a.attention !== "blocked";
+    if (ok && a?.previewStamp && canPromote && (promoted || a.previewStamp !== stamp)) {
+      bound.liveKey = a.key;
+      bound.stamp = a.previewStamp;
+      bound.agent = a;
+      bound.unbound = !a.target;
+    }
+    return ok;
+  }
+
   // The binary frame names only a clip. Never infer its destination from the
   // current focus, even when the same desk has been selected again.
   function valid(bound: Take | Paste): boolean {
     if (bound.type === "talk.begin") {
-      const { agent, stamp } = bound;
-      const liveKey = bound.liveKey ?? agent.key;
-      let a = world().agents[liveKey];
-      let promoted = false;
-      if (!a && bound.sending && bound.unbound && !agent.target) {
-        a = Object.values(world().agents).find(c => c.freshness === "live" &&
-          c.machineId === agent.machineId && c.workspaceId === agent.workspaceId &&
-          c.paneId === agent.paneId && c.terminalId === agent.terminalId && c.agentKind === agent.agentKind);
-        promoted = !!a;
-      }
-      const canPromote = Boolean(bound.sending && bound.unbound && !agent.target && a?.previewStamp);
-      const sameStamp = a?.previewStamp === stamp || canPromote;
-      const sameTarget = a?.target?.binding === agent.target?.binding || canPromote;
-      const ok = !signal.aborted && !focused && !world().needsSnapshot && !!stamp && !!a?.previewStamp && sameStamp &&
-        a.machineId === agent.machineId && a.paneId === agent.paneId && a.terminalId === agent.terminalId && a.workspaceId === agent.workspaceId &&
-        !!a.agentKind?.trim() && a.agentKind === agent.agentKind && sameTarget && a.freshness === "live" &&
-        world().machines[a.machineId]?.drive === true && a.capabilities.speak && a.capabilities.dictate && !a.refusal &&
-        !a.pendingPrompt && a.attention !== "blocked";
-      if (ok && a?.previewStamp && canPromote && (promoted || a.previewStamp !== stamp)) {
-        bound.liveKey = a.key;
-        bound.stamp = a.previewStamp;
-        bound.agent = a;
-        bound.unbound = !a.target;
-      }
-      return ok;
+      return !signal.aborted && !focused && !world().needsSnapshot && validRoamTarget(bound, true, false);
+    }
+    if (bound.type === "broadcast.begin") {
+      return !signal.aborted && !focused && !world().needsSnapshot &&
+        bound.targets.some(t => validRoamTarget(t, false, true));
     }
     const { agent_key, input_id } = bound;
     const a = current();
     return !signal.aborted && focused === agent_key && terminal.inputId(agent_key) === input_id &&
       !!a && !a.pendingPrompt && a.attention !== "blocked";
+  }
+
+  function sendErrorMessage(error: unknown): string {
+    if (isOvisError(error)) {
+      if (error.code === "input_draft") return "Unsent draft. Clear it at the desk first.";
+      if (error.code === "read_only") return "Drive permission required.";
+      if (["agent_not_ready", "pending_target_changed", "session_target_unsupported", "agent_only_unsupported"].includes(error.code)) return changed;
+    }
+    return "Couldn't confirm delivery. Check the desk before resending.";
   }
   const deliveryDeadline = (owner: AbortSignal) => AbortSignal.any([owner, AbortSignal.timeout(15000)]);
   async function check(bound: Take & Talk, deadline: AbortSignal, occupant: Promise<VerifiedPane | undefined>) {
@@ -126,13 +145,41 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
       // Godot must see the successful receipt before any reply or playback error.
       return () => { if (bound.voice && !arm?.finish(before)) speech.unavailable(agent.key, confirm_id); };
     } catch (error) {
-      if (isOvisError(error)) {
-        if (error.code === "input_draft") return "Unsent draft. Clear it at the desk first.";
-        if (error.code === "read_only") return "Drive permission required.";
-        if (["agent_not_ready", "pending_target_changed", "session_target_unsupported", "agent_only_unsupported"].includes(error.code)) return changed;
-      }
-      return "Couldn't confirm delivery. Check the desk before resending.";
+      return sendErrorMessage(error);
     } finally { if (!submitted) arm?.finish(); }
+  }
+  async function submitBroadcast(bound: Take & Broadcast, text: string, owner: AbortSignal): Promise<DeliveryOutcome> {
+    const total = bound.targets.length + bound.initialSkipped;
+    if (take !== bound || owner.aborted) return { error: changed, sent: 0, skipped: total };
+    const deadline = deliveryDeadline(owner);
+    const drive = await canDrive(transport, deadline).catch(() => false);
+    if (!drive) return { error: "Drive permission required.", sent: 0, skipped: total };
+    const results = await Promise.all(bound.targets.map(async t => {
+      if (take !== bound || deadline.aborted || !validRoamTarget(t, false, true)) return changed;
+      try {
+        const [pane, prompt] = await Promise.all([
+          verifiedOccupant(transport, t.agent, deadline, "submit"),
+          session(t.agent).prompt({ signal: deadline }),
+        ]);
+        if (!pane) return changed;
+        if (prompt.prompt !== null || prompt.restored || pane.agent_status === "blocked") {
+          return "Resolve the prompt at the desk first.";
+        }
+        if (take !== bound || deadline.aborted || !validRoamTarget(t, false, true)) return changed;
+        t.sending = true;
+        await session(t.agent).send(text, { signal: deadline, ...t.agent.target && { target: t.agent.target } });
+        return "";
+      } catch (error) {
+        return sendErrorMessage(error);
+      }
+    }));
+    const sent = results.filter(r => r === "").length;
+    const failures = results.filter(r => r !== "");
+    const skipped = failures.length + bound.initialSkipped;
+    if (sent > 0) return { error: "", sent, skipped };
+    const unique = new Set(failures);
+    const sharedReason = unique.size === 1 ? [...unique][0] : "";
+    return { error: sharedReason || "Couldn't deliver to any agent. Check the desks.", sent: 0, skipped };
   }
   function cancelPaste() {
     const bound = paste;
@@ -167,8 +214,8 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
     if (!current()) scope?.abort();
     if (paste && !valid(paste)) cancelPaste();
     if (take && !valid(take)) {
-      if (take.type === "talk.begin" || take.processing) send({ type: "voice.end", clip_id: take.clip_id,
-        error: take.type === "talk.begin" ? changed : "Terminal changed. Check the prompt." });
+      if (take.type === "talk.begin" || take.type === "broadcast.begin" || take.processing) send({ type: "voice.end", clip_id: take.clip_id,
+        error: (take.type === "talk.begin" || take.type === "broadcast.begin") ? changed : "Terminal changed. Check the prompt." });
       cancel();
     }
     speech.sync();
@@ -244,6 +291,33 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         if (next.voice) engine.wake();
         return;
       }
+      case "broadcast.begin": {
+        if (focused || clips.has(msg.clip_id)) return;
+        clips.add(msg.clip_id);
+        cancel();
+        speech.stop();
+        if (!voice || voice.reason) {
+          return send({ type: "voice.end", clip_id: msg.clip_id, error: voice?.reason || changed });
+        }
+        const targets: RoamTarget[] = [];
+        let initialSkipped = 0;
+        for (const entry of msg.targets) {
+          const agent = world().agents[entry.agent_key];
+          const candidate: RoamTarget | undefined = agent && {
+            agent_key: entry.agent_key, stamp: entry.stamp, agent, liveKey: agent.key, unbound: !agent.target,
+          };
+          if (candidate && !signal.aborted && !world().needsSnapshot && validRoamTarget(candidate, false, true)) {
+            targets.push(candidate);
+          } else {
+            initialSkipped++;
+          }
+        }
+        if (!targets.length) {
+          return send({ type: "voice.end", clip_id: msg.clip_id, error: "No available agents." });
+        }
+        take = { type: "broadcast.begin", clip_id: msg.clip_id, targets, initialSkipped, processing: false };
+        return;
+      }
       case "voice.begin": {
         const { clip_id, agent_key, input_id } = msg;
         if (clips.has(clip_id)) return;
@@ -263,6 +337,11 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
           return send({ type: "voice.end", clip_id: msg.id, error: voice?.reason || "No active recording for this terminal." });
         }
         bound.processing = true;
+        if (bound.type === "broadcast.begin") {
+          void voice.take(msg.id, msg.wav, (text, owner) => submitBroadcast(bound, text, owner))
+            .finally(() => { if (take === bound) take = undefined; });
+          return;
+        }
         // Without a spoken reply the first check is also the final one: never move it earlier.
         const prepare = bound.type === "talk.begin" && bound.voice
           ? async (owner: AbortSignal) => {
