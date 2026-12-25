@@ -31,7 +31,7 @@ void vertex() {
 		cos(clock * speed * 0.83 + phase * 1.4) * radius
 	);
 
-	float raw_pulse = 0.18 + 0.82 * pow(0.5 + 0.5 * sin(clock * (1.4 + traits.y * 1.8) + phase * 2.3), 2.8);
+	float raw_pulse = 0.18 + 0.82 * pow(clamp(0.5 + 0.5 * sin(clock * (1.4 + traits.y * 1.8) + phase * 2.3), 0.0, 1.0), 2.8);
 	pulse_v = (dim ? 0.58 : raw_pulse) * vis;
 
 	float size = length(MODEL_MATRIX[0].xyz) * (0.75 + 0.45 * pulse_v);

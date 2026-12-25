@@ -51,9 +51,10 @@ vec2 rain_ripples(vec2 p, float t, float amount) {
 		float d = length(delta);
 		float phase = fract(t * (1.25 + 0.45 * fract(h * 9.1)) + h * 6.2831);
 		float radius = phase * 0.46;
-		float ring = exp(-pow((d - radius) * 28.0, 2.0)) * sin((d - radius) * 44.0);
+		float dr = (d - radius) * 28.0;
+		float ring = exp(-dr * dr) * sin((d - radius) * 44.0);
 		float fade = (1.0 - phase) * smoothstep(0.0, 0.08, phase) * step(1.0 - amount * 0.85, fract(h * 5.7));
-		grad += normalize(delta + vec2(1e-4)) * ring * fade * (l == 0 ? 0.14 : 0.09);
+		grad += (delta / max(d, 1e-4)) * ring * fade * (l == 0 ? 0.14 : 0.09);
 	}
 	return grad * amount;
 }
@@ -134,7 +135,8 @@ void fragment() {
 	vec3 col = mix(body, sky_refl, clamp(fresnel * 0.88 + 0.10, 0.0, 0.92));
 
 	// Sun or moonlight water sparkle.
-	vec3 half_v = normalize(key_dir + view_dir);
+	vec3 hv = key_dir + view_dir;
+	vec3 half_v = hv / max(length(hv), 1e-4);
 	float glint = pow(max(0.0, dot(n, half_v)), 140.0) * (dim ? 0.28 : 1.15) * direct_vis;
 	vec3 glint_col = mix(vec3(0.65, 0.80, 1.0), vec3(1.15, 0.95, 0.72), daylight_u);
 	col += glint_col * glint;

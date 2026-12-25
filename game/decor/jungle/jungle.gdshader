@@ -80,7 +80,7 @@ void vertex() {
 
 	vec4 wp = MODEL_MATRIX * vec4(pos, 1.0);
 	world_pos = wp.xyz;
-	world_normal = normalize(mat3(MODEL_MATRIX) * NORMAL);
+	world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	VERTEX = pos;
 }
 
@@ -162,9 +162,9 @@ void fragment() {
 			spec_strength = 0.08 + wetness * 0.24;
 			spec_power = mix(18.0, 56.0, wetness);
 		} else if (kind == 1) {
-			// Tropical tree and palm bark.
+			// Tropical tree and palm bark (UV-mapped along trunk circumference and height).
 			float rings = 0.5 + 0.5 * sin(local_pos.y * 54.0 + seed * 20.0);
-			float grain = low_detail ? 0.5 : noise(vec2(atan(local_pos.x, local_pos.z) * 4.0, local_pos.y * 18.0));
+			float grain = low_detail ? 0.5 : noise(vec2(UV.x * 24.0 + seed * 11.0, UV.y * 18.0));
 			vec3 bark_a = vec3(0.25, 0.195, 0.14);
 			vec3 bark_b = vec3(0.35, 0.28, 0.205);
 			albedo = mix(bark_a, bark_b, seed * 0.65 + grain * 0.35) * (0.84 + 0.18 * rings);
@@ -236,8 +236,9 @@ void fragment() {
 		}
 
 		// Wet Fresnel sky gleam + key specular highlight.
-		vec3 half_v = normalize(key_dir + view_dir);
-		float fresnel = pow(1.0 - max(0.0, dot(n, view_dir)), 4.0);
+		vec3 hv = key_dir + view_dir;
+		vec3 half_v = hv / max(length(hv), 1e-4);
+		float fresnel = pow(1.0 - clamp(dot(n, view_dir), 0.0, 1.0), 4.0);
 		float spec = pow(max(0.0, dot(n, half_v)), spec_power) * spec_strength;
 		col += key_col * spec * (dim ? 0.45 : 1.0);
 		col += sky_top * fresnel * (0.08 + 0.26 * wetness) * (0.35 + 0.65 * daylight_u);

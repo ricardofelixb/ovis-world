@@ -16,6 +16,7 @@ varying flat vec4 traits;
 varying vec3 world_pos;
 varying vec3 world_normal;
 varying flat float clock;
+varying flat float cycle_fade;
 
 float hash(vec2 p) {
 	vec3 a = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
@@ -40,11 +41,15 @@ void vertex() {
 	float drift_spd = 0.25 + traits.y * 0.22;
 	vec3 pos = VERTEX;
 	if (!still) {
+		float life = fract(clock * 0.065 * drift_spd + traits.x);
 		pos.x += sin(clock * drift_spd + phase) * 0.18;
-		pos.y += (fract(clock * 0.065 * drift_spd + traits.x) - 0.5) * 0.28;
+		pos.y += (life - 0.5) * 0.42;
+		cycle_fade = sin(life * 3.14159265);
+	} else {
+		cycle_fade = 1.0;
 	}
 	world_pos = (MODEL_MATRIX * vec4(pos, 1.0)).xyz;
-	world_normal = normalize(mat3(MODEL_MATRIX) * NORMAL);
+	world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	VERTEX = pos;
 }
 
@@ -69,7 +74,7 @@ void fragment() {
 	mist_col = mix(mist_col, vec3(0.52, 0.58, 0.64) * (0.45 + daylight_u * 0.9), cloud * 0.65);
 	mist_col += vec3(0.45, 0.18, 0.07) * dusk_u;
 
-	float density = (0.24 + rain * 0.14) * opacity_weight;
+	float density = (0.24 + rain * 0.14) * opacity_weight * cycle_fade;
 	float alpha = clamp(mask * billow * facing * density, 0.0, 0.48);
 
 	ALBEDO = pow(max(mist_col, vec3(0.0)), vec3(2.2));

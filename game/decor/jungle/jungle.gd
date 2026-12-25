@@ -7,11 +7,20 @@ const RIVER_LEVEL := -2.2
 const WATERFALL_ORIGIN := Vector3(-1.0, RIVER_LEVEL, -30.0)
 const WATERFALL_HEIGHT := 16.0
 
-# Keep the pavilion volume strictly free of terrain, cliffs, rocks, and trunks.
+# Keep the pavilion volume strictly free of terrain, cliffs, rocks, trunks, crowns, and ferns.
 const CLEARANCE_MIN := Vector3(-30.0, -1.0, -8.5)
 const CLEARANCE_MAX := Vector3(18.0, 12.0, 8.5)
 const CLEARANCE_BOX := AABB(CLEARANCE_MIN, CLEARANCE_MAX - CLEARANCE_MIN)
 const CLEARANCE_MARGIN := 0.35
+
+# Conservative local-space AABBs matching each procedural mesh + wind sway envelope.
+const CANOPY_TRUNK_LOCAL_AABB := AABB(Vector3(-1.95, 0.0, -1.95), Vector3(3.90, 1.02, 3.90))
+const CANOPY_CROWN_LOCAL_AABB := AABB(Vector3(-1.22, -0.42, -1.22), Vector3(2.44, 1.14, 2.44))
+const PALM_TRUNK_LOCAL_AABB := AABB(Vector3(-1.45, 0.0, -1.45), Vector3(2.90, 1.02, 10.90))
+const PALM_CROWN_LOCAL_AABB := AABB(Vector3(-1.70, -0.62, -1.70), Vector3(3.40, 1.24, 3.40))
+const FERN_LOCAL_AABB := AABB(Vector3(-1.12, -0.05, -1.12), Vector3(2.24, 0.85, 2.24))
+const ROCK_LOCAL_AABB := AABB(Vector3(-1.22, -0.82, -1.22), Vector3(2.44, 1.64, 2.44))
+const STEP_STONE_LOCAL_AABB := AABB(Vector3(-1.05, -0.36, -1.05), Vector3(2.10, 0.52, 2.10))
 
 # INSTANCE_CUSTOM.x material kinds shared with jungle.gdshader.
 enum { KIND_TERRAIN, KIND_TRUNK, KIND_CANOPY, KIND_PALM_FROND, KIND_FERN, KIND_ROCK }
@@ -71,6 +80,8 @@ var _palm_positions := PackedVector3Array()
 var _rock_positions := PackedVector3Array()
 var _firefly_positions := PackedVector3Array()
 var _obstacle_bounds: Array[AABB] = []
+var _crown_bounds: Array[AABB] = []
+var _fern_bounds: Array[AABB] = []
 var _river_obstacles: Array[Vector4] = [] # (x, z, radius, strength) for water foam
 var _terrain_max_y_in_clearance := -999.0
 var _batch_counts: Dictionary[String, int] = {}
@@ -93,6 +104,8 @@ func _ready() -> void:
 	_rock_positions.clear()
 	_firefly_positions.clear()
 	_obstacle_bounds.clear()
+	_crown_bounds.clear()
+	_fern_bounds.clear()
 	_river_obstacles.clear()
 	_batch_counts.clear()
 	_terrain_max_y_in_clearance = -999.0
@@ -215,6 +228,14 @@ func obstacle_bounds() -> Array[AABB]:
 	return _obstacle_bounds.duplicate()
 
 
+func crown_bounds() -> Array[AABB]:
+	return _crown_bounds.duplicate()
+
+
+func fern_bounds() -> Array[AABB]:
+	return _fern_bounds.duplicate()
+
+
 func firefly_positions() -> PackedVector3Array:
 	return _firefly_positions.duplicate()
 
@@ -254,6 +275,16 @@ static func _box2d_dist(x: float, z: float, min_x: float, max_x: float, min_z: f
 
 static func _overlaps_clearance(bounds: AABB) -> bool:
 	return CLEARANCE_BOX.grow(CLEARANCE_MARGIN).intersects(bounds)
+
+
+static func _transformed_aabb(xf: Transform3D, local_box: AABB) -> AABB:
+	var min_v := xf * local_box.get_endpoint(0)
+	var max_v := min_v
+	for i: int in range(1, 8):
+		var pt := xf * local_box.get_endpoint(i)
+		min_v = min_v.min(pt)
+		max_v = max_v.max(pt)
+	return AABB(min_v, max_v - min_v)
 
 
 static func _river_sample(x: float, z: float) -> Vector3:
@@ -346,44 +377,59 @@ func _build_valley_terrain() -> void:
 		var curved := signf(v) * (absf(v) * 0.44 + pow(absf(v), 2.35) * 0.56)
 		zs[j] = -14.0 + curved * 155.0
 
+	var stride := NX + 1
 	var heights := PackedFloat32Array()
-	heights.resize((NX + 1) * (NZ + 1))
+	heights.resize(stride * (NZ + 1))
 	for j: int in NZ + 1:
 		for i: int in NX + 1:
 			var x := xs[i]
 			var z := zs[j]
 			var y := terrain_height_at(x, z)
-			heights[j * (NX + 1) + i] = y
+			heights[j * stride + i] = y
 			if x >= CLEARANCE_MIN.x - 1.2 and x <= CLEARANCE_MAX.x + 1.2 and z >= CLEARANCE_MIN.z - 1.2 and z <= CLEARANCE_MAX.z + 1.2:
 				_terrain_max_y_in_clearance = maxf(_terrain_max_y_in_clearance, y)
 
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
+	# Emit each grid vertex once with precomputed normals and river/cliff vertex colors.
+	for j: int in NZ + 1:
+		var jl := maxi(0, j - 1)
+		var jr := mini(NZ, j + 1)
+		var dz := maxf(zs[jr] - zs[jl], 0.001)
+		for i: int in NX + 1:
+			var il := maxi(0, i - 1)
+			var ir := mini(NX, i + 1)
+			var dx := maxf(xs[ir] - xs[il], 0.001)
+			var x := xs[i]
+			var z := zs[j]
+			var y := heights[j * stride + i]
+			var dhdx := (heights[j * stride + ir] - heights[j * stride + il]) / dx
+			var dhdz := (heights[jr * stride + i] - heights[jl * stride + i]) / dz
+			var n := Vector3(-dhdx, 1.0, -dhdz).normalized()
+
+			var river := _river_sample(x, z)
+			var wet := 1.0 - smoothstep(river.y - 0.5, river.y + 3.2, river.x)
+			var cliff := clampf((1.0 - n.y) * 2.1 + smoothstep(-27.0, -31.5, z) * 0.45, 0.0, 1.0)
+			var moss := clampf(smoothstep(-2.1, -0.6, y) * (1.0 - cliff * 0.75), 0.0, 1.0)
+
+			st.set_normal(n)
+			st.set_uv(Vector2(x * 0.08, z * 0.08))
+			st.set_color(Color(wet, moss, cliff, 0.0))
+			st.add_vertex(Vector3(x, y, z))
+
 	for j: int in NZ:
 		for i: int in NX:
-			var corners: Array[Vector2i] = [
-				Vector2i(i, j), Vector2i(i + 1, j), Vector2i(i + 1, j + 1),
-				Vector2i(i, j), Vector2i(i + 1, j + 1), Vector2i(i, j + 1),
-			]
-			for c: Vector2i in corners:
-				var x := xs[c.x]
-				var z := zs[c.y]
-				var y := heights[c.y * (NX + 1) + c.x]
-				var eps := 0.75
-				var hx := terrain_height_at(x + eps, z) - terrain_height_at(x - eps, z)
-				var hz := terrain_height_at(x, z + eps) - terrain_height_at(x, z - eps)
-				var n := Vector3(-hx, 2.0 * eps, -hz).normalized()
-
-				var river := _river_sample(x, z)
-				var wet := 1.0 - smoothstep(river.y - 0.5, river.y + 3.2, river.x)
-				var cliff := clampf((1.0 - n.y) * 2.1 + smoothstep(-27.0, -31.5, z) * 0.45, 0.0, 1.0)
-				var moss := clampf(smoothstep(-2.1, -0.6, y) * (1.0 - cliff * 0.75), 0.0, 1.0)
-
-				st.set_normal(n)
-				st.set_uv(Vector2(x * 0.08, z * 0.08))
-				st.set_color(Color(wet, moss, cliff, 0.0))
-				st.add_vertex(Vector3(x, y, z))
+			var i00 := j * stride + i
+			var i10 := i00 + 1
+			var i01 := (j + 1) * stride + i
+			var i11 := i01 + 1
+			st.add_index(i00)
+			st.add_index(i10)
+			st.add_index(i11)
+			st.add_index(i00)
+			st.add_index(i11)
+			st.add_index(i01)
 
 	var mi := MeshInstance3D.new()
 	mi.name = "ValleyTerrain"
@@ -555,11 +601,12 @@ func _build_rocks_and_cliffs() -> void:
 	for p2: Vector2 in step_coords:
 		var sc := Vector3(_rng.randf_range(0.75, 1.05), _rng.randf_range(0.32, 0.46), _rng.randf_range(0.68, 0.96))
 		var pos := Vector3(p2.x, RIVER_LEVEL + 0.08, p2.y)
-		var bounds := AABB(pos - sc, sc * 2.0)
+		var basis := Basis(Vector3.UP, _rng.randf_range(0.0, TAU)).scaled_local(sc)
+		var xf := Transform3D(basis, pos)
+		var bounds := _transformed_aabb(xf, STEP_STONE_LOCAL_AABB)
 		if _overlaps_clearance(bounds):
 			continue
-		var basis := Basis(Vector3.UP, _rng.randf_range(0.0, TAU)).scaled_local(sc)
-		step_frames.append(Transform3D(basis, pos))
+		step_frames.append(xf)
 		step_traits.append(Color(KIND_ROCK, _rng.randf(), 0.0, 0.0))
 		_rock_positions.append(pos)
 		_obstacle_bounds.append(bounds)
@@ -571,12 +618,12 @@ func _build_rocks_and_cliffs() -> void:
 
 
 func _try_add_rock(pos: Vector3, sc: Vector3, yaw: float, tilt: float, frames: Array[Transform3D], traits: PackedColorArray, add_foam: bool) -> bool:
-	var half_ext := Vector3(maxf(sc.x, sc.z), sc.y, maxf(sc.x, sc.z)) * 1.05
-	var bounds := AABB(pos - half_ext, half_ext * 2.0)
+	var basis := (Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, tilt)).scaled_local(sc)
+	var xf := Transform3D(basis, pos)
+	var bounds := _transformed_aabb(xf, ROCK_LOCAL_AABB)
 	if _overlaps_clearance(bounds):
 		return false
-	var basis := (Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, tilt)).scaled_local(sc)
-	frames.append(Transform3D(basis, pos))
+	frames.append(xf)
 	traits.append(Color(KIND_ROCK, _rng.randf(), 0.0, 0.0))
 	_rock_positions.append(pos)
 	_obstacle_bounds.append(bounds)
@@ -874,12 +921,6 @@ func _build_trees_and_palms() -> void:
 		var height := _rng.randf_range(8.0, 16.5)
 		var trunk_r := _rng.randf_range(0.36, 0.68)
 		var crown_r := _rng.randf_range(3.2, 6.2)
-		var trunk_bounds := AABB(
-			Vector3(x - trunk_r, ground_y - 0.7, z - trunk_r),
-			Vector3(trunk_r * 2.0, height + 0.7, trunk_r * 2.0)
-		)
-		if _overlaps_clearance(trunk_bounds):
-			continue
 
 		# Maintain pleasing spacing between nearby trunks.
 		var too_close := false
@@ -895,18 +936,27 @@ func _build_trees_and_palms() -> void:
 		var lean_z := _rng.randf_range(-0.07, 0.07)
 		var trunk_basis := (Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, lean_x) * Basis(Vector3.FORWARD, lean_z)).scaled_local(Vector3(trunk_r, height, trunk_r))
 		var base_pos := Vector3(x, ground_y - 0.65, z)
-		var seed_val := _rng.randf()
-
-		canopy_trunk_frames.append(Transform3D(trunk_basis, base_pos))
-		canopy_trunk_traits.append(Color(KIND_TRUNK, seed_val, 0.0, 0.0))
+		var trunk_xf := Transform3D(trunk_basis, base_pos)
 
 		var crown_pos := base_pos + trunk_basis.y * 0.94
 		var crown_basis := Basis(Vector3.UP, yaw + _rng.randf_range(-0.5, 0.5)).scaled_local(Vector3(crown_r, crown_r * _rng.randf_range(0.55, 0.80), crown_r))
-		canopy_crown_frames.append(Transform3D(crown_basis, crown_pos))
+		var crown_xf := Transform3D(crown_basis, crown_pos)
+
+		var trunk_bounds := _transformed_aabb(trunk_xf, CANOPY_TRUNK_LOCAL_AABB)
+		var crown_bounds := _transformed_aabb(crown_xf, CANOPY_CROWN_LOCAL_AABB)
+		if _overlaps_clearance(trunk_bounds) or _overlaps_clearance(crown_bounds):
+			continue
+
+		var seed_val := _rng.randf()
+		canopy_trunk_frames.append(trunk_xf)
+		canopy_trunk_traits.append(Color(KIND_TRUNK, seed_val, 0.0, 0.0))
+		canopy_crown_frames.append(crown_xf)
 		canopy_crown_traits.append(Color(KIND_CANOPY, seed_val, 0.0, 0.0))
 
 		_canopy_positions.append(base_pos)
 		_obstacle_bounds.append(trunk_bounds)
+		_obstacle_bounds.append(crown_bounds)
+		_crown_bounds.append(crown_bounds)
 
 	# 2) Tall curving tropical palms leaning gracefully over riverbanks and cliff shoulders.
 	var palm_attempts := 0
@@ -956,12 +1006,16 @@ func _build_trees_and_palms() -> void:
 		var yaw := _rng.randf_range(0.0, TAU)
 		var base_pos := Vector3(x, ground_y - 0.60, z)
 		var trunk_basis := Basis(Vector3.UP, yaw).scaled_local(Vector3(trunk_r, height, trunk_r))
+		var trunk_xf := Transform3D(trunk_basis, base_pos)
 		var apex_pos := base_pos + trunk_basis * Vector3(0.0, 1.0, 8.0)
 
-		var min_pt := Vector3(minf(base_pos.x, apex_pos.x) - 0.45, base_pos.y, minf(base_pos.z, apex_pos.z) - 0.45)
-		var max_pt := Vector3(maxf(base_pos.x, apex_pos.x) + 0.45, apex_pos.y + 0.4, maxf(base_pos.z, apex_pos.z) + 0.45)
-		var trunk_bounds := AABB(min_pt, max_pt - min_pt)
-		if _overlaps_clearance(trunk_bounds):
+		var frond_scale := _rng.randf_range(2.6, 3.8)
+		var crown_basis := Basis(Vector3.UP, yaw + _rng.randf_range(-0.4, 0.4)).scaled_local(Vector3(frond_scale, frond_scale * 0.85, frond_scale))
+		var crown_xf := Transform3D(crown_basis, apex_pos)
+
+		var trunk_bounds := _transformed_aabb(trunk_xf, PALM_TRUNK_LOCAL_AABB)
+		var crown_bounds := _transformed_aabb(crown_xf, PALM_CROWN_LOCAL_AABB)
+		if _overlaps_clearance(trunk_bounds) or _overlaps_clearance(crown_bounds):
 			continue
 
 		var too_close := false
@@ -973,16 +1027,15 @@ func _build_trees_and_palms() -> void:
 			continue
 
 		var seed_val := _rng.randf()
-		palm_trunk_frames.append(Transform3D(trunk_basis, base_pos))
+		palm_trunk_frames.append(trunk_xf)
 		palm_trunk_traits.append(Color(KIND_TRUNK, seed_val, 0.0, 0.0))
-
-		var frond_scale := _rng.randf_range(2.6, 3.8)
-		var crown_basis := Basis(Vector3.UP, yaw + _rng.randf_range(-0.4, 0.4)).scaled_local(Vector3(frond_scale, frond_scale * 0.85, frond_scale))
-		palm_crown_frames.append(Transform3D(crown_basis, apex_pos))
+		palm_crown_frames.append(crown_xf)
 		palm_crown_traits.append(Color(KIND_PALM_FROND, seed_val, 0.0, 0.0))
 
 		_palm_positions.append(base_pos)
 		_obstacle_bounds.append(trunk_bounds)
+		_obstacle_bounds.append(crown_bounds)
+		_crown_bounds.append(crown_bounds)
 
 	_create_multimesh("CanopyTrunks", _build_canopy_trunk_mesh(), canopy_trunk_frames, canopy_trunk_traits, _jungle_mat)
 	_create_multimesh("CanopyCrowns", _build_canopy_crown_mesh(), canopy_crown_frames, canopy_crown_traits, _jungle_mat)
@@ -1037,13 +1090,12 @@ func _build_ferns() -> void:
 
 		var sc := _rng.randf_range(0.85, 2.05)
 		var pos := Vector3(x, ground_y - 0.06, z)
-		var bounds := AABB(pos - Vector3(sc * 0.75, 0.1, sc * 0.75), Vector3(sc * 1.5, sc * 0.85, sc * 1.5))
-		if _overlaps_clearance(bounds):
-			continue
-
 		var yaw := _rng.randf_range(0.0, TAU)
 		var tilt := _rng.randf_range(-0.12, 0.12)
 		var frame := Transform3D((Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, tilt)).scaled_local(Vector3(sc, sc * _rng.randf_range(0.75, 1.15), sc)), pos)
+		var bounds := _transformed_aabb(frame, FERN_LOCAL_AABB)
+		if _overlaps_clearance(bounds):
+			continue
 		var custom := Color(KIND_FERN, _rng.randf(), 0.0, 0.0)
 		if total < 136:
 			primary_frames.append(frame)
@@ -1052,6 +1104,7 @@ func _build_ferns() -> void:
 			extra_frames.append(frame)
 			extra_traits.append(custom)
 		_obstacle_bounds.append(bounds)
+		_fern_bounds.append(bounds)
 		total += 1
 
 	var fern_mesh := _build_fern_mesh()
@@ -1082,13 +1135,14 @@ func _build_fireflies() -> void:
 		var xz := c + perp * (side * _rng.randf_range(hw * 0.45, hw + 7.5))
 
 		var pad_d := _box2d_dist(xz.x, xz.y, CLEARANCE_MIN.x, CLEARANCE_MAX.x, CLEARANCE_MIN.z, CLEARANCE_MAX.z)
-		if pad_d < 1.2:
+		if pad_d < 1.65:
 			continue
 
 		var base_y := maxf(terrain_height_at(xz.x, xz.y), RIVER_LEVEL)
 		var y := base_y + _rng.randf_range(0.45, 3.8)
 		var pos := Vector3(xz.x, y, xz.y)
-		if _overlaps_clearance(AABB(pos - Vector3.ONE * 0.25, Vector3.ONE * 0.5)):
+		# Guard full firefly drift radius (1.30m) + billboard radius (0.17m) outside clearance.
+		if _overlaps_clearance(AABB(pos - Vector3.ONE * 1.5, Vector3.ONE * 3.0)):
 			continue
 
 		var size := _rng.randf_range(0.14, 0.28)
@@ -1152,8 +1206,10 @@ func _build_canopy_trunk_mesh() -> ArrayMesh:
 		var ox0 := sin(t0 * PI) * 0.12
 		var ox1 := sin(t1 * PI) * 0.12
 		for s: int in SEGS:
-			var a0 := float(s) / float(SEGS) * TAU
-			var a1 := float(s + 1) / float(SEGS) * TAU
+			var u0 := float(s) / float(SEGS)
+			var u1 := float(s + 1) / float(SEGS)
+			var a0 := u0 * TAU
+			var a1 := u1 * TAU
 			# Buttress rib fluting near base.
 			var f0 := 1.0 + (1.0 - t0) * 0.25 * cos(a0 * 3.0)
 			var f1 := 1.0 + (1.0 - t0) * 0.25 * cos(a1 * 3.0)
@@ -1165,7 +1221,7 @@ func _build_canopy_trunk_mesh() -> ArrayMesh:
 			var p01 := Vector3(ox1 + cos(a0) * rad1 * g0, t1, sin(a0) * rad1 * g0)
 			var n0 := Vector3(cos(a0), 0.15, sin(a0)).normalized()
 			var n1 := Vector3(cos(a1), 0.15, sin(a1)).normalized()
-			_emit_quad(st, p00, p10, p11, p01, n0, n1, n1, n0)
+			_emit_quad_uv(st, p00, p10, p11, p01, n0, n1, n1, n0, Vector2(u0, t0), Vector2(u1, t0), Vector2(u1, t1), Vector2(u0, t1))
 
 	return st.commit()
 
@@ -1234,15 +1290,17 @@ func _build_palm_trunk_mesh() -> ArrayMesh:
 		var curve0 := pow(t0, 1.55) * 8.0
 		var curve1 := pow(t1, 1.55) * 8.0
 		for s: int in SEGS:
-			var a0 := float(s) / float(SEGS) * TAU
-			var a1 := float(s + 1) / float(SEGS) * TAU
+			var u0 := float(s) / float(SEGS)
+			var u1 := float(s + 1) / float(SEGS)
+			var a0 := u0 * TAU
+			var a1 := u1 * TAU
 			var p00 := Vector3(cos(a0) * rad0, t0, curve0 + sin(a0) * rad0)
 			var p10 := Vector3(cos(a1) * rad0, t0, curve0 + sin(a1) * rad0)
 			var p11 := Vector3(cos(a1) * rad1, t1, curve1 + sin(a1) * rad1)
 			var p01 := Vector3(cos(a0) * rad1, t1, curve1 + sin(a0) * rad1)
 			var n0 := Vector3(cos(a0), 0.1, sin(a0)).normalized()
 			var n1 := Vector3(cos(a1), 0.1, sin(a1)).normalized()
-			_emit_quad(st, p00, p10, p11, p01, n0, n1, n1, n0)
+			_emit_quad_uv(st, p00, p10, p11, p01, n0, n1, n1, n0, Vector2(u0, t0), Vector2(u1, t0), Vector2(u1, t1), Vector2(u0, t1))
 
 	return st.commit()
 
@@ -1422,6 +1480,42 @@ static func _emit_quad(
 	st.set_normal(n11)
 	st.add_vertex(p11)
 	st.set_normal(n01)
+	st.add_vertex(p01)
+
+
+static func _emit_quad_uv(
+	st: SurfaceTool,
+	p00: Vector3,
+	p10: Vector3,
+	p11: Vector3,
+	p01: Vector3,
+	n00: Vector3,
+	n10: Vector3,
+	n11: Vector3,
+	n01: Vector3,
+	uv00: Vector2,
+	uv10: Vector2,
+	uv11: Vector2,
+	uv01: Vector2
+) -> void:
+	st.set_normal(n00)
+	st.set_uv(uv00)
+	st.add_vertex(p00)
+	st.set_normal(n10)
+	st.set_uv(uv10)
+	st.add_vertex(p10)
+	st.set_normal(n11)
+	st.set_uv(uv11)
+	st.add_vertex(p11)
+
+	st.set_normal(n00)
+	st.set_uv(uv00)
+	st.add_vertex(p00)
+	st.set_normal(n11)
+	st.set_uv(uv11)
+	st.add_vertex(p11)
+	st.set_normal(n01)
+	st.set_uv(uv01)
 	st.add_vertex(p01)
 
 

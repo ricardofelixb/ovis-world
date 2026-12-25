@@ -78,7 +78,26 @@ func test_pavilion_clearance_has_zero_overlaps() -> void:
 	check(max_sampled_y < -1.0, "Continuous terrain stays strictly below Y = -1.0 inside pavilion clearance (max=%.3f)" % max_sampled_y)
 	check(jungle.terrain_max_y_in_clearance() < -1.0, "Generated terrain vertices stay strictly below Y = -1.0 inside pavilion clearance")
 
-	# Every recorded trunk, cliff, rock, stepping stone, and fern AABB must stay out of clearance.
+	# Every recorded trunk, canopy crown, palm frond crown, cliff, rock, stepping stone, and fern AABB must stay out of clearance.
+	var counts := jungle.batch_counts()
+	var crowns := jungle.crown_bounds()
+	var expected_crowns: int = counts.get("trees", 0) + counts.get("palms", 0)
+	check(crowns.size() == expected_crowns, "Crown bounds recorded for every canopy tree and palm")
+	var crown_overlaps := 0
+	for crown_box: AABB in crowns:
+		if box.intersects(crown_box):
+			crown_overlaps += 1
+	check(crown_overlaps == 0, "Zero canopy or palm frond crowns intersect pavilion clearance (found %d)" % crown_overlaps)
+
+	var ferns := jungle.fern_bounds()
+	var expected_ferns: int = counts.get("ferns", 0) + counts.get("undergrowth", 0)
+	check(ferns.size() == expected_ferns, "Fern bounds recorded for all riverbank ferns and undergrowth")
+	var fern_overlaps := 0
+	for fern_box: AABB in ferns:
+		if box.intersects(fern_box):
+			fern_overlaps += 1
+	check(fern_overlaps == 0, "Zero fern fronds intersect pavilion clearance (found %d)" % fern_overlaps)
+
 	var overlap_count := 0
 	for obstacle: AABB in jungle.obstacle_bounds():
 		if box.intersects(obstacle):
@@ -89,10 +108,22 @@ func test_pavilion_clearance_has_zero_overlaps() -> void:
 	for pt: Vector3 in jungle.obstacle_positions():
 		if box.has_point(pt):
 			point_overlaps += 1
+	var firefly_drift_overlaps := 0
 	for pt: Vector3 in jungle.firefly_positions():
-		if box.has_point(pt):
-			point_overlaps += 1
-	check(point_overlaps == 0, "Zero tree, rock, or firefly anchors fall inside pavilion clearance")
+		if box.intersects(AABB(pt - Vector3.ONE * 1.5, Vector3.ONE * 3.0)):
+			firefly_drift_overlaps += 1
+	check(point_overlaps == 0, "Zero tree or rock anchors fall inside pavilion clearance")
+	check(firefly_drift_overlaps == 0, "Zero fireflies drift into pavilion clearance (found %d)" % firefly_drift_overlaps)
+
+	# Verify terrain mesh uses indexed shared grid vertices rather than duplicated unindexed triangles.
+	var terrain := jungle.get_node_or_null("ValleyTerrain") as MeshInstance3D
+	check(terrain != null and terrain.mesh != null, "ValleyTerrain mesh exists")
+	if terrain and terrain.mesh:
+		var arr := terrain.mesh.surface_get_arrays(0)
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		var idx_var: Variant = arr[Mesh.ARRAY_INDEX]
+		check(verts.size() == 97 * 97, "ValleyTerrain shares 97x97 grid vertices (got %d)" % verts.size())
+		check(idx_var != null, "ValleyTerrain uses indexed triangles")
 
 	jungle.free()
 

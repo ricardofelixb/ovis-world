@@ -43,7 +43,7 @@ void vertex() {
 		pos += NORMAL * billow * (0.35 + 0.65 * UV.y);
 	}
 	world_pos = (MODEL_MATRIX * vec4(pos, 1.0)).xyz;
-	world_normal = normalize(mat3(MODEL_MATRIX) * NORMAL);
+	world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 	VERTEX = pos;
 }
 
@@ -83,11 +83,12 @@ void fragment() {
 	// Soft luminous moonlight / sunlight rim on the aerated cascades.
 	vec3 n = normalize(world_normal);
 	vec3 view_dir = normalize(CAMERA_POSITION_WORLD - world_pos);
-	float rim = pow(1.0 - abs(dot(n, view_dir)), 2.5);
+	float rim = pow(1.0 - clamp(abs(dot(n, view_dir)), 0.0, 1.0), 2.5);
 	col += spray * rim * (dim ? 0.14 : 0.28);
 
 	float dist = length(world_pos - CAMERA_POSITION_WORLD);
 	vec3 haze = mix(vec3(0.055, 0.10, 0.165), vec3(0.60, 0.76, 0.82), daylight_u);
+	haze = mix(haze, vec3(0.32, 0.38, 0.44) * (0.35 + daylight_u * 1.15), max(cloud, rain) * 0.72);
 	haze += vec3(0.48, 0.18, 0.06) * dusk_u;
 	float veil = clamp(1.0 - exp(-max(0.0, dist - 18.0) * (0.0045 + rain * 0.004)), 0.0, 0.72);
 	col = mix(col, haze, veil);
