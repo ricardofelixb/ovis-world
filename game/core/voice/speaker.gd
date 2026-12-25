@@ -7,6 +7,7 @@ const Occlusion = preload("res://core/audio/occlusion.gd")
 const Sheep = preload("res://characters/sheep/sheep_brain.gd")
 const Cast = preload("res://characters/cast/cast.gd")
 const DeskMiniature = preload("res://core/presentation/desk_miniature.gd")
+const OFF_AXIS_DB := -3.5
 const WINDOW := 480 # 20 ms, mono s16 at 24 kHz
 const WINDOW_SECONDS := WINDOW / 24000.0
 const PREROLL := 3 * WINDOW # 60 ms
@@ -116,7 +117,7 @@ func mount() -> void:
 	attenuation_filter_db = 0.0
 	emission_angle_enabled = true
 	emission_angle_degrees = 75.0
-	emission_angle_filter_attenuation_db = -3.5
+	emission_angle_filter_attenuation_db = OFF_AXIS_DB
 	var generator := AudioStreamGenerator.new()
 	generator.mix_rate = 24000
 	# The mixer can consume 4096 output frames (~93 ms) in one burst.
@@ -282,6 +283,10 @@ func _mouth(actor: Node3D, pose: SpeechPose, addressing := false) -> void:
 
 func _acoustics(eye: Camera3D, delta: float) -> void:
 	var offset := global_position - eye.global_position
+	# Ease into the mouth cone so a nod can't toggle the whole high shelf.
+	var facing := global_basis.z.dot(offset.normalized())
+	var edge := cos(deg_to_rad(emission_angle_degrees))
+	emission_angle_filter_attenuation_db = OFF_AXIS_DB * (1.0 - smoothstep(-1.0, edge, facing))
 	var far := smoothstep(unit_size, 12.0, offset.length())
 	var barrier := Occlusion.between(eye.global_position, global_position)
 	# Start in the right room, then ease changes as either endpoint moves.
