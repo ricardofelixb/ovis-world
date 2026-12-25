@@ -111,7 +111,7 @@ func test_clearance_box_and_north_vista_corridor() -> void:
 	check(violations.is_empty(), "Zero cliffs/rocks/trees/shrubs encroach on cabin clearance box (found %d)" % violations.size())
 
 	var vista_hits: Array[Dictionary] = alpine.call(&"get_vista_violations")
-	check(vista_hits.is_empty(), "Central north lake & peak vista corridor X in [-9..9], Z in [-140..-9] is 100%% unobstructed (hits=%d)" % vista_hits.size())
+	check(vista_hits.is_empty(), "Central north lake & peak vista corridor X in [-13..13], Z in [-185..-9] is 100%% unobstructed (hits=%d)" % vista_hits.size())
 
 	# Dense terrain height sweep across cabin clearance footprint [-31..19] x [-9..9] must sit strictly below Y = -1.0m.
 	var max_terrain_y := -1e9
@@ -124,9 +124,11 @@ func test_clearance_box_and_north_vista_corridor() -> void:
 				max_terrain_y = y
 	check(max_terrain_y < -1.0, "Terrain inside cabin clearance box sits strictly below Y=-1.0m (max=%.3f)" % max_terrain_y)
 
-	# Verify frozen glacial lake basin sits below LAKE_LEVEL (-2.2m) across the central north vista.
+	# Verify expanded frozen glacial lake basin sits below LAKE_LEVEL (-2.2m) across the central north vista.
 	var lake_center_y: float = alpine.call(&"terrain_height", 0.0, -65.0)
+	var lake_far_y: float = alpine.call(&"terrain_height", 0.0, -145.0)
 	check(lake_center_y < AlpineScript.LAKE_LEVEL - 1.5, "Glacial lake basin carves cleanly below LAKE_LEVEL (center_y=%.3f)" % lake_center_y)
+	check(lake_far_y < AlpineScript.LAKE_LEVEL - 1.2, "Expanded frozen lake basin extends smoothly to Z=-145m (far_y=%.3f)" % lake_far_y)
 
 	# Verify every non-snowfall MultiMesh instance is accounted for in CPU-tracked AABBs and clears both boxes.
 	var clearance := AlpineScript.CLEARANCE_BOX

@@ -50,11 +50,14 @@ void fragment() {
 	float across = abs(UV.x - 0.5) * 2.0;
 	float along = clamp(UV.y, 0.0, 1.0);
 
-	float chevron = along * needle_density - across * 3.8;
+	float asym = step(0.5, UV.x) * 0.37;
+	float shoot_t = fract(along * 5.2 + asym);
+	float shoot_lobe = sin(PI * pow(max(clamp(shoot_t, 0.0, 1.0), 1e-6), 0.62));
+	float chevron = along * needle_density - across * 4.2 + asym * 1.8;
 	float needle_wave = 0.5 + 0.5 * sin(chevron * TAU);
-	float sub_tuft = 0.5 + 0.5 * sin((along * 6.5 - across * 1.2) * TAU);
 	if (!low_detail) {
-		float fringe_limit = 0.68 + 0.20 * sub_tuft + 0.12 * needle_wave;
+		float taper = 1.0 - smoothstep(0.75, 1.0, along) * 0.48;
+		float fringe_limit = (0.30 + 0.48 * shoot_lobe + 0.22 * needle_wave) * taper;
 		if (across > fringe_limit) {
 			discard;
 		}

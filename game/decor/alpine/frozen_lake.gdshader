@@ -102,9 +102,10 @@ float hairline_cracks(vec2 p) {
 
 // Screen-space reflection raymarch through opaque scene depth buffer (peaks, spruces, shore rocks).
 vec3 lake_reflection(vec3 origin, vec3 ray, mat4 projection, mat4 inverse_proj, vec3 fallback) {
-	float stride = 0.38;
-	float dist_along = 0.25;
-	for (int i = 0; i < 18; i++) {
+	float view_dist = length(origin);
+	float stride = max(0.45, view_dist * 0.016);
+	float dist_along = max(0.55, view_dist * 0.022);
+	for (int i = 0; i < 20; i++) {
 		dist_along += stride;
 		vec3 pos = origin + ray * dist_along;
 		vec4 clip = projection * vec4(pos, 1.0);
@@ -114,8 +115,10 @@ vec3 lake_reflection(vec3 origin, vec3 ray, mat4 projection, mat4 inverse_proj, 
 		vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
 		float depth = textureLod(depth_tex, uv, 0.0).r;
 		vec4 hit = inverse_proj * vec4(uv * 2.0 - 1.0, depth, 1.0);
-		float penetration = hit.z / max(abs(hit.w), 1e-5) - pos.z;
-		if (penetration > 0.0) {
+		float hit_z = hit.z / max(abs(hit.w), 1e-5);
+		float penetration = hit_z - pos.z;
+		// Require meaningful depth separation so grazing rays never self-hit the lake plane.
+		if (penetration > 0.08 && hit_z < origin.z - 0.35) {
 			float near_t = dist_along - stride;
 			for (int j = 0; j < 4; j++) {
 				float mid = (near_t + dist_along) * 0.5;
@@ -129,12 +132,12 @@ vec3 lake_reflection(vec3 origin, vec3 ray, mat4 projection, mat4 inverse_proj, 
 					near_t = mid;
 				}
 			}
-			float conf = 1.0 - smoothstep(stride, stride + 2.4, penetration);
+			float conf = 1.0 - smoothstep(stride * 1.1, stride * 1.1 + 3.2, penetration);
 			vec2 margin = min(uv, 1.0 - uv);
-			conf *= smoothstep(0.0, 0.06, min(margin.x, margin.y));
+			conf *= smoothstep(0.0, 0.07, min(margin.x, margin.y));
 			return mix(fallback, textureLod(screen_tex, uv, 0.0).rgb, conf);
 		}
-		stride *= 1.28;
+		stride *= 1.30;
 	}
 	return fallback;
 }
@@ -150,99 +153,103 @@ void fragment() {
 	vec2 wp = v_world_pos.xz;
 	float dist = length(wp);
 
+	// Distance-fade high-frequency normal & crack detail so far grazing ice stays silky & speckle-free!
+	float detail_fade = 1.0 - smoothstep(22.0, 88.0, dist);
+	float mid_fade = 1.0 - smoothstep(45.0, 145.0, dist);
+
 	// Analytical multi-scale frost & subtle glacial micro-ripple gradient (ZERO finite differences!).
-	vec3 g_macro = vnoise_grad(wp * 0.12 + vec2(4.2, -2.1));
-	vec3 g_mid = vnoise_grad(wp * 0.55 + vec2(t * 0.028, -t * 0.018));
-	vec3 g_fine = low_detail ? vec3(0.5, 0.0, 0.0) : vnoise_grad(wp * 2.2 - vec2(t * 0.045, t * 0.032));
+	vec3 g_macro = vnoise_grad(wp * 0.10 + vec2(4.2, -2.1));
+	vec3 g_mid = vnoise_grad(wp * 0.42 + vec2(t * 0.022, -t * 0.014));
+	vec3 g_fine = (low_detail || detail_fade < 0.02) ? vec3(0.5, 0.0, 0.0) : vnoise_grad(wp * 1.8 - vec2(t * 0.036, t * 0.026));
 
-	// Organic snow-crusted frozen ice shelves along shallow banks + wind-swept snow ribbons across the lake,
-	// parting cleanly around a calm reflective dark glacial black-ice / cold open-water mirror channel!
-	float drift_noise = fbm(wp * vec2(0.042, 0.095) + vec2(g_macro.x * 1.6, -2.3));
-	float shore_shelf = 1.0 - smoothstep(0.10, 0.48, v_shore_depth + (drift_noise - 0.5) * 0.30);
+	// Organic snow-crusted frozen ice shelves along shallow banks + wind-swept snow ribbons across the ice,
+	// parting cleanly around an expansive reflective glacial black-ice / cold open-water mirror corridor!
+	float drift_noise = fbm(wp * vec2(0.036, 0.072) + vec2(g_macro.x * 1.4, -2.3));
+	float shore_shelf = 1.0 - smoothstep(0.08, 0.44, v_shore_depth + (drift_noise - 0.5) * 0.28);
 
-	// Calm mirror glacial black-ice / melt channel spanning the central vista (Z = -22..-105, X = -26..+24).
-	vec2 center_d = vec2((wp.x + 1.0) / 28.0, (wp.y + 62.0) / 46.0);
-	float mirror_basin = 1.0 - smoothstep(0.42, 1.02, length(center_d) + (drift_noise - 0.5) * 0.38);
+	// Expansive calm mirror glacial corridor spanning Z = -16..-174, X = -38..+36!
+	vec2 center_d = vec2((wp.x + 0.5) / 38.0, (wp.y + 94.0) / 80.0);
+	float mirror_basin = 1.0 - smoothstep(0.46, 1.04, length(center_d) + (drift_noise - 0.5) * 0.34);
 
-	// Wind-swept powdery snow drifts blown across the ice!
-	float snow_drift = smoothstep(0.52 - 0.16 * snow_amount, 0.74 - 0.10 * snow_amount, drift_noise)
-		* (1.0 - mirror_basin * 0.80);
-	float snow_cover = clamp(max(shore_shelf * 0.94, snow_drift), 0.0, 1.0);
+	// Wind-swept powdery snow drifts blown organically across parts of the ice!
+	float snow_drift = smoothstep(0.56 - 0.16 * snow_amount, 0.78 - 0.10 * snow_amount, drift_noise)
+		* (1.0 - mirror_basin * 0.86);
+	float snow_cover = clamp(max(shore_shelf * 0.92, snow_drift), 0.0, 1.0);
 
-	// Delicate subsurface crystalline hairline pressure cracks in clear ice!
+	// Delicate subsurface crystalline hairline pressure cracks in near/mid clear ice (distance-faded to prevent aliasing!).
 	float crack_mask = 0.0;
-	if (!low_detail && snow_cover < 0.82) {
-		float c_main = hairline_cracks(wp * 0.11);
-		float c_fine = hairline_cracks(wp * 0.27 + vec2(17.3, 4.9));
-		crack_mask = clamp(c_main * 0.82 + c_fine * 0.38, 0.0, 1.0) * (1.0 - snow_cover);
+	if (!low_detail && snow_cover < 0.80 && detail_fade > 0.02) {
+		float c_main = hairline_cracks(wp * 0.10);
+		float c_fine = hairline_cracks(wp * 0.22 + vec2(17.3, 4.9)) * detail_fade;
+		crack_mask = clamp(c_main * 0.72 * mid_fade + c_fine * 0.34, 0.0, 1.0) * (1.0 - snow_cover);
 	}
 
-	// Analytical surface normal: glassy calm mirror on black-ice, subtle wind-ripple frost on snow drifts!
-	vec2 ripple_grad = g_mid.yz * 0.55 * 0.016 + g_fine.yz * 2.2 * 0.009;
-	vec2 drift_grad = g_macro.yz * 0.12 * 0.34 + g_mid.yz * 0.55 * 0.08;
+	// Analytical surface normal: glassy calm mirror on black-ice, gentle wind-ripple frost on snow drifts!
+	vec2 ripple_grad = g_mid.yz * 0.42 * 0.011 * mid_fade + g_fine.yz * 1.8 * 0.005 * detail_fade;
+	vec2 drift_grad = g_macro.yz * 0.10 * 0.24 * mid_fade + g_mid.yz * 0.42 * 0.05 * detail_fade;
 	vec2 total_grad = mix(ripple_grad, drift_grad, snow_cover);
-	total_grad += vec2(crack_mask * 0.04, -crack_mask * 0.03);
+	total_grad += vec2(crack_mask * 0.022, -crack_mask * 0.018) * detail_fade;
 	vec3 world_n = normalize(vec3(-total_grad.x, 1.0, -total_grad.y));
 	NORMAL = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
 
 	// Deep glacial alpine slate-teal ice & black-ice water palette.
-	vec3 deep_day = vec3(0.052, 0.105, 0.155);
-	vec3 deep_night = vec3(0.010, 0.022, 0.042);
-	vec3 glacial_blue = vec3(0.15, 0.27, 0.36);
+	vec3 deep_day = vec3(0.068, 0.128, 0.188);
+	vec3 deep_night = vec3(0.010, 0.024, 0.046);
+	vec3 glacial_blue = vec3(0.18, 0.30, 0.42);
 	vec3 ice_base = mix(deep_night, deep_day, daylight);
-	ice_base = mix(ice_base, glacial_blue * (0.20 + 0.80 * daylight), (1.0 - mirror_basin) * 0.58);
+	ice_base = mix(ice_base, glacial_blue * (0.22 + 0.78 * daylight), (1.0 - mirror_basin) * 0.52);
 
 	// Crisp subtle frosty white-blue hairline pressure crack glints inside the clear ice.
 	vec3 crack_col = mix(vec3(0.28, 0.44, 0.62), vec3(0.84, 0.92, 0.99), daylight);
-	ice_base = mix(ice_base, crack_col, crack_mask * 0.48);
+	ice_base = mix(ice_base, crack_col, crack_mask * 0.42);
 
 	// Frosted snow-crusted shore shelves & wind-blown snow drifts across the lake.
-	vec3 snow_day = vec3(0.86, 0.91, 0.97);
-	vec3 snow_night = vec3(0.26, 0.36, 0.52);
+	vec3 snow_day = vec3(0.88, 0.92, 0.98);
+	vec3 snow_night = vec3(0.24, 0.34, 0.50);
 	vec3 snow_col = mix(snow_night, snow_day, daylight);
 	snow_col = mix(snow_col, snow_col * sun_color, alpenglow * 0.45);
 	vec3 surface_albedo = mix(ice_base, snow_col, snow_cover);
 
-	// Sky, mountain & subtle night aurora borealis reflection!
+	// Sky, mountain & graceful night aurora borealis reflection!
 	vec3 refl_view = reflect(-VIEW, NORMAL);
 	vec3 refl_world = normalize((INV_VIEW_MATRIX * vec4(refl_view, 0.0)).xyz);
 
-	vec3 sky_low = mix(vec3(0.025, 0.052, 0.102), fog_color, daylight);
-	vec3 sky_high = mix(vec3(0.012, 0.026, 0.064), sky_tint, daylight);
+	vec3 sky_low = mix(vec3(0.024, 0.048, 0.098), fog_color, daylight);
+	vec3 sky_high = mix(vec3(0.010, 0.024, 0.062), sky_tint, daylight);
 	vec3 sky_refl = mix(sky_low, sky_high, smoothstep(0.0, 0.52, max(refl_world.y, 0.0)));
-	sky_refl = mix(sky_refl, sun_color * 0.90, alpenglow * (1.0 - smoothstep(0.0, 0.35, max(refl_world.y, 0.0))) * 0.62);
+	sky_refl = mix(sky_refl, sun_color * 0.92, alpenglow * (1.0 - smoothstep(0.0, 0.35, max(refl_world.y, 0.0))) * 0.62);
 
-	// Graceful reflected emerald-teal-violet aurora ribbons shimmering on the dark night ice!
+	// Graceful reflected emerald-teal-violet aurora ribbon aligned with the U-shaped valley saddle!
 	float night_aurora = (1.0 - smoothstep(0.04, 0.25, daylight)) * (1.0 - snow_amount * 0.45);
 	if (night_aurora > 0.01 && refl_world.z < -0.05) {
-		float au_x = refl_world.x * 2.4 + sin(t * 0.12 + refl_world.z * 2.5) * 0.38;
-		float r1 = (au_x - 0.12) * 1.45;
-		float r2 = (au_x + 0.42) * 1.80;
+		float au_x = refl_world.x * 2.8 + sin(t * 0.10 + refl_world.z * 2.2) * 0.28;
+		float r1 = (au_x - 0.10) * 1.65;
+		float r2 = (au_x + 0.34) * 2.10;
 		float ribbon1 = exp(-(r1 * r1));
-		float ribbon2 = exp(-(r2 * r2)) * 0.65;
-		float alt = smoothstep(0.04, 0.22, refl_world.y) * (1.0 - smoothstep(0.26, 0.60, refl_world.y));
-		float rays = 0.62 + 0.38 * sin(au_x * 18.0 + t * 0.35);
-		vec3 aurora_col = mix(vec3(0.18, 0.84, 0.54), vec3(0.46, 0.28, 0.72), smoothstep(0.16, 0.45, refl_world.y));
-		sky_refl += aurora_col * (ribbon1 + ribbon2) * alt * rays * night_aurora * 0.52;
+		float ribbon2 = exp(-(r2 * r2)) * 0.55;
+		float alt = smoothstep(0.05, 0.20, refl_world.y) * (1.0 - smoothstep(0.25, 0.55, refl_world.y));
+		float rays = 0.58 + 0.42 * sin(au_x * 16.0 + t * 0.30);
+		vec3 aurora_col = mix(vec3(0.18, 0.86, 0.56), vec3(0.48, 0.28, 0.76), smoothstep(0.15, 0.42, refl_world.y));
+		sky_refl += aurora_col * (ribbon1 + ribbon2) * alt * rays * night_aurora * 0.56;
 	}
 
 	vec3 reflected_col = sky_refl;
-	if (reflections && !low_detail && refl_world.y > -0.02 && snow_cover < 0.90) {
+	if (reflections && !low_detail && refl_world.y > 0.005 && snow_cover < 0.88) {
 		reflected_col = lake_reflection(VERTEX, refl_view, PROJECTION_MATRIX, INV_PROJECTION_MATRIX, sky_refl);
 	}
 
 	// Physically grounded Fresnel reflection: calm glass mirror on black-ice, matte snow on drifts!
 	float grazing = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	float fresnel_ice = 0.10 + 0.85 * pow(max(grazing, 0.0), 3.0);
-	float fresnel = fresnel_ice * (1.0 - snow_cover * 0.88) * (0.58 + 0.42 * mirror_basin);
+	float fresnel_ice = 0.12 + 0.84 * pow(max(grazing, 0.0), 3.0);
+	float fresnel = fresnel_ice * (1.0 - snow_cover * 0.88) * (0.62 + 0.38 * mirror_basin);
 
-	float far_haze = smoothstep(88.0, 185.0, dist) * (0.36 + 0.24 * snow_amount);
-	vec3 final_albedo = mix(surface_albedo * (1.0 - fresnel * 0.74), fog_color, far_haze);
+	float far_haze = smoothstep(115.0, 215.0, dist) * (0.34 + 0.22 * snow_amount);
+	vec3 final_albedo = mix(surface_albedo * (1.0 - fresnel * 0.72), fog_color, far_haze);
 
 	RADIANCE = vec4(0.0, 0.0, 0.0, 1.0 - snow_cover * 0.85);
-	EMISSION = max(reflected_col * fresnel * (1.0 - far_haze * 0.55), vec3(0.0));
+	EMISSION = max(reflected_col * fresnel * (1.0 - far_haze * 0.50), vec3(0.0));
 	ALBEDO = max(final_albedo, vec3(0.0));
-	ROUGHNESS = mix(mix(0.06, 0.16, 1.0 - mirror_basin) + crack_mask * 0.12, 0.68, snow_cover);
-	SPECULAR = mix(0.66, 0.32, snow_cover);
+	ROUGHNESS = mix(mix(0.04, 0.14, 1.0 - mirror_basin) + crack_mask * 0.10, 0.70, snow_cover);
+	SPECULAR = mix(0.68, 0.30, snow_cover);
 	METALLIC = 0.0;
 }

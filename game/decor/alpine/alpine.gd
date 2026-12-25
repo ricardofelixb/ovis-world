@@ -12,8 +12,8 @@ const CLEARANCE_BOX := AABB(Vector3(-31.0, -1.0, -9.0), Vector3(50.0, 14.0, 18.0
 const CLEARANCE_MARGIN := 0.35
 
 # Unobstructed central north frozen lake & mountain-peak vista corridor:
-# X in [-9.0, 9.0], Z in [-140.0, -9.0]. Zero trees, boulders, or cliffs may enter.
-const VISTA_CORRIDOR := AABB(Vector3(-9.0, -6.0, -140.0), Vector3(18.0, 60.0, 131.0))
+# X in [-13.0, 13.0], Z in [-185.0, -9.0]. Zero trees, boulders, or cliffs may enter.
+const VISTA_CORRIDOR := AABB(Vector3(-13.0, -6.0, -185.0), Vector3(26.0, 60.0, 176.0))
 
 const KIT_SCENE := preload("res://decor/alpine/alpine_kit.scn")
 const SNOW_TERRAIN_SHADER := preload("res://decor/alpine/snow_terrain.gdshader")
@@ -315,10 +315,10 @@ func _setup_materials() -> void:
 
 	var foliage_specs := {
 		"pine_needles": {
-			"base": Color("081b0e"),
-			"tip": Color("15331c"),
-			"sss": Color("1f4421"),
-			"rough": 0.62,
+			"base": Color("06160a"),
+			"tip": Color("112a16"),
+			"sss": Color("1a3c1d"),
+			"rough": 0.64,
 			"sway": 0.09,
 			"density": 32.0,
 			"is_twig": false,
@@ -404,6 +404,7 @@ func _sync_atmosphere() -> void:
 	_rock_mat.set_shader_parameter(&"daylight", _daylight)
 	_rock_mat.set_shader_parameter(&"alpenglow", _alpenglow)
 	_rock_mat.set_shader_parameter(&"sun_color", sun_v)
+	_rock_mat.set_shader_parameter(&"fog_color", fog_v)
 	_rock_mat.set_shader_parameter(&"low_detail", _low_detail)
 
 	_lake_mat.set_shader_parameter(&"hour", _hour)
@@ -512,47 +513,49 @@ func _material_for_key(key: String) -> Material:
 # ---------------------------------------------------------------------------
 
 func _lake_basin_factor(x: float, z: float) -> float:
-	# Organic glacial lake spanning Z in [-138..-12], X roughly [-52..+48],
-	# widening smoothly across the central north vista and curving around coves.
-	var cx := -2.0 + 7.5 * sin((z + 75.0) * 0.032)
-	var cz := -75.0
-	var rx := 44.0 + 9.0 * cos((z + 65.0) * 0.055) + 5.0 * sin(z * 0.11)
-	var rz := 63.0 + 5.5 * sin(x * 0.06)
+	# Expansive organic glacial lake spanning Z in [-185..-12], X roughly [-60..+56],
+	# widening smoothly across the central north vista and curving around alpine coves.
+	var cx := -1.5 + 8.5 * sin((z + 96.0) * 0.025)
+	var cz := -98.0
+	var rx := 52.0 + 10.5 * cos((z + 82.0) * 0.044) + 5.0 * sin(z * 0.085)
+	var rz := 86.0 + 5.5 * sin(x * 0.05)
 	var dx := (x - cx) / maxf(rx, 8.0)
 	var dz := (z - cz) / maxf(rz, 8.0)
 	var radial := sqrt(dx * dx + dz * dz)
 	# Subtle shoreline coves & headlands along east and west edges.
-	var cove := 0.09 * sin(atan2(dz, dx) * 5.0 + 0.7) + 0.05 * cos(atan2(dz, dx) * 9.0 - 1.1)
-	return 1.0 - smoothstep(0.68, 1.06, radial + cove)
+	var cove := 0.08 * sin(atan2(dz, dx) * 5.0 + 0.7) + 0.045 * cos(atan2(dz, dx) * 9.0 - 1.1)
+	return 1.0 - smoothstep(0.66, 1.05, radial + cove)
 
 
 func terrain_height(x: float, z: float) -> float:
 	# Gentle snow-blanketed alpine valley floor undulations.
-	var n1 := sin(x * 0.030 + 0.5) * cos(z * 0.034 - 0.4)
-	var n2 := sin(x * 0.080 - z * 0.068 + 1.4) * 0.40
-	var n3 := cos(x * 0.17 + z * 0.15 - 0.6) * 0.14
-	var hills := -0.35 + 1.25 * n1 + 0.68 * n2 + 0.25 * n3
+	var n1 := sin(x * 0.028 + 0.5) * cos(z * 0.030 - 0.4)
+	var n2 := sin(x * 0.075 - z * 0.064 + 1.4) * 0.38
+	var n3 := cos(x * 0.16 + z * 0.14 - 0.6) * 0.12
+	var hills := -0.45 + 1.15 * n1 + 0.62 * n2 + 0.22 * n3
 
 	# Smoothly rising alpine valley rim around the outer meadow toward the distant mountain massif.
-	var radial := Vector2(x + 3.0, z + 38.0).length()
-	var valley_rim := smoothstep(78.0, 178.0, radial) * (10.5 + 3.8 * sin(atan2(z + 38.0, x + 3.0) * 3.0 + 0.8))
-	# Gentle forested northern lakeshore meadow rising softly into the foothills (NO harsh vertical wall!).
-	var north_foothill := smoothstep(-134.0, -180.0, z) * (10.5 + 2.8 * sin(x * 0.045 + 0.4))
-	var h := hills + valley_rim + north_foothill
+	var radial := Vector2(x + 2.0, z + 56.0).length()
+	var valley_rim := smoothstep(108.0, 224.0, radial) * (9.5 + 3.4 * sin(atan2(z + 56.0, x + 2.0) * 3.0 + 0.8))
+	# Low gentle forested northern shoreline rising softly into the mountain foothills,
+	# staying low across the central U-shaped glacial valley floor so peaks & sky breathe!
+	var center_valley := exp(-pow(x / 46.0, 2.0))
+	var north_foothill := smoothstep(-184.0, -230.0, z) * (7.5 - 5.2 * center_valley + 2.2 * sin(x * 0.045 + 0.4))
+	var h := hills + valley_rim * (1.0 - 0.58 * center_valley * smoothstep(-120.0, -210.0, z)) + north_foothill
 
 	# Subtle low snowdrifts along the outer left/right lake edges (keeping the foreground panoramic view wide open!).
-	var left_drift := exp(-pow((x + 26.0) / 13.0, 2.0) - pow((z + 20.0) / 10.0, 2.0)) * 0.85
-	var right_drift := exp(-pow((x - 25.0) / 13.0, 2.0) - pow((z + 20.0) / 10.0, 2.0)) * 0.80
+	var left_drift := exp(-pow((x + 30.0) / 14.0, 2.0) - pow((z + 24.0) / 11.0, 2.0)) * 0.78
+	var right_drift := exp(-pow((x - 29.0) / 14.0, 2.0) - pow((z + 24.0) / 11.0, 2.0)) * 0.74
 	h += left_drift + right_drift
 
-	# Carve the serene frozen glacial lake basin smoothly below LAKE_LEVEL (-2.2m).
+	# Carve the expansive frozen glacial lake basin smoothly below LAKE_LEVEL (-2.2m).
 	var lake_t := _lake_basin_factor(x, z)
 	var basin_y := -5.4 + 2.8 * (1.0 - lake_t)
-	h = lerpf(h, basin_y, smoothstep(0.0, 0.78, lake_t))
+	h = lerpf(h, basin_y, smoothstep(0.0, 0.76, lake_t))
 
 	# Keep the entire near-shoreline apron (Z in [-24..-9]) a wide, gentle snow terrace sloping cleanly to the ice!
-	var near_apron := exp(-pow((z + 13.0) / 7.5, 2.0)) * (1.0 - smoothstep(14.0, 34.0, absf(x)))
-	h = lerpf(h, -1.65 - 0.55 * smoothstep(-11.0, -19.0, z), near_apron * 0.72)
+	var near_apron := exp(-pow((z + 13.5) / 7.8, 2.0)) * (1.0 - smoothstep(18.0, 40.0, absf(x)))
+	h = lerpf(h, -1.68 - 0.54 * smoothstep(-11.0, -19.0, z), near_apron * 0.74)
 
 	# Strictly flatten the cabin terrace pad below CLEARANCE_BOX bottom (Y = -1.0m).
 	var dx := maxf(maxf(-31.0 - x, x - 19.0), 0.0)
@@ -570,15 +573,16 @@ func terrain_height(x: float, z: float) -> float:
 
 
 func _build_valley_terrain() -> void:
-	var grid := 152
-	var span := 360.0
+	var grid := 176
+	var span := 460.0
 	var half := span * 0.5
+	var center_z := -42.0
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
 	for iz: int in grid + 1:
 		var vz := float(iz) / float(grid)
-		var z := -half + vz * span
+		var z := center_z - half + vz * span
 		for ix: int in grid + 1:
 			var vx := float(ix) / float(grid)
 			var x := -half + vx * span
@@ -615,13 +619,13 @@ func _build_valley_terrain() -> void:
 
 
 func _build_frozen_lake() -> void:
-	# Serene frozen glacial lake sheet sitting at LAKE_LEVEL (-2.2m) across Z = -9..-145.
+	# Expansive frozen glacial lake sheet sitting at LAKE_LEVEL (-2.2m) across Z = -9..-188.
 	# Vertex color red encodes local water column depth below LAKE_LEVEL for shore-ice shelf blending.
-	var grid_x := 112
-	var grid_z := 112
-	var min_x := -72.0
-	var max_x := 66.0
-	var min_z := -146.0
+	var grid_x := 124
+	var grid_z := 136
+	var min_x := -86.0
+	var max_x := 82.0
+	var min_z := -188.0
 	var max_z := -9.5
 
 	var st := SurfaceTool.new()
@@ -698,54 +702,60 @@ func _ridge_noise(u: float, v: float) -> float:
 
 
 func _mountain_elevation(ang: float, t_rad: float) -> float:
-	# Photorealistic jagged multi-peak alpine range stretching naturally across the entire horizon,
-	# leaving generous starry sky above the summits for the northern lights (matching visual targets!).
-	var ridge_env := sin(PI * pow(clampf(t_rad, 0.0, 1.0), 0.82))
+	# Dramatic U-shaped glacial alpine valley straight north (-PI/2) flanked by rugged pyramidal
+	# Dolomite/Nordic peaks on left and right, leaving 45-55% open sky in the cabin's north window
+	# for bright winter sky, stars, and the sweeping Aurora Borealis ribbon!
+	var ridge_env := sin(PI * pow(clampf(t_rad, 0.0, 1.0), 0.78))
 	ridge_env = maxf(ridge_env, 0.0)
 
-	var ux := cos(ang) * (2.6 + t_rad * 2.4)
-	var uz := sin(ang) * (2.6 + t_rad * 2.4)
+	var ux := cos(ang) * (3.2 + t_rad * 2.8)
+	var uz := sin(ang) * (3.2 + t_rad * 2.8)
 	var multifractal := _ridge_noise(ux, uz)
 
-	# Secondary jagged pyramidal ridge profile along the angular crestline.
-	var r1 := 1.0 - absf(sin(ang * 4.0 + 0.65))
-	var r2 := 1.0 - absf(sin(ang * 9.0 - 0.90 + t_rad * 1.8))
-	var r3 := 1.0 - absf(sin(ang * 17.0 + 1.75 - t_rad * 2.8))
-	var r4 := 1.0 - absf(cos(ang * 31.0 - 0.50 + t_rad * 4.2))
-	var jagged := 0.36 * (r1 * r1) + 0.30 * (r2 * r2) + 0.22 * (r3 * r3) + 0.12 * r4
+	# Crisp jagged pyramidal crestline harmonics.
+	var r1 := 1.0 - absf(sin(ang * 5.0 + 0.55))
+	var r2 := 1.0 - absf(sin(ang * 11.0 - 0.80 + t_rad * 2.1))
+	var r3 := 1.0 - absf(sin(ang * 21.0 + 1.45 - t_rad * 3.2))
+	var r4 := 1.0 - absf(cos(ang * 37.0 - 0.40 + t_rad * 4.8))
+	var jagged := 0.32 * (r1 * r1) + 0.30 * (r2 * r2) + 0.24 * (r3 * r3) + 0.14 * r4
 
-	var base_range := 34.0 + 26.0 * jagged + 22.0 * multifractal
+	# U-shaped glacial valley saddle carved cleanly straight north (ang = -PI/2) so 45-55% of
+	# the panoramic north window stays open sky!
+	var d_north := wrapf(ang - (-PI * 0.5), -PI, PI)
+	var saddle_u := exp(-pow(d_north / 0.25, 2.0))
+	var base_range := (24.0 + 16.0 * jagged + 14.0 * multifractal) * (1.0 - 0.56 * saddle_u)
 
-	# Iconic continuous Banff / Norwegian multi-peak northern massif behind the frozen lake (-Z, ang ~ -PI/2):
-	# Broad sweeping overlapping glacial summits (NO artificial vertical V-slot between two isolated blobs!).
-	var d_hero_r := wrapf(ang - (-1.38), -PI, PI)   # Soaring pyramidal hero right-center alpine peak
-	var d_center := wrapf(ang - (-1.62), -PI, PI)   # Crisp jagged intermediate central glacier summit
-	var d_hero_l := wrapf(ang - (-1.90), -PI, PI)   # Sweeping snow-clad left mountain massif
-	var d_west := wrapf(ang - (-2.28), -PI, PI)     # Flanking west alpine shoulder
-	var d_east := wrapf(ang - (-1.04), -PI, PI)     # Flanking east alpine shoulder
+	# Rugged flanking pyramidal Dolomite/Nordic peaks framing left and right of the U-shaped north valley!
+	var d_hero_l := wrapf(ang - (-PI * 0.5 - 0.34), -PI, PI)   # Left hero Dolomite pyramidal peak
+	var d_hero_r := wrapf(ang - (-PI * 0.5 + 0.31), -PI, PI)   # Right hero pyramidal alpine peak
+	var d_sub_r := wrapf(ang - (-PI * 0.5 + 0.09), -PI, PI)    # Distant lower crisp snow peak inside saddle
+	var d_sub_l := wrapf(ang - (-PI * 0.5 - 0.14), -PI, PI)    # Secondary left glacial ridge spur
+	var d_west := wrapf(ang - (-PI * 0.5 - 0.66), -PI, PI)     # Outer west alpine shoulder massif
+	var d_east := wrapf(ang - (-PI * 0.5 + 0.62), -PI, PI)     # Outer east alpine shoulder massif
 
-	# Pyramidal tent falloff (exp(-abs(d))) creates authentic sharp alpine ridge silhouettes!
-	var peak_r := exp(-absf(d_hero_r) / 0.22) * (36.0 + 16.0 * r3)
-	var peak_c := exp(-absf(d_center) / 0.18) * (22.0 + 14.0 * r2)
-	var peak_l := exp(-absf(d_hero_l) / 0.26) * (30.0 + 14.0 * r3)
-	var peak_w := exp(-absf(d_west) / 0.30) * 20.0
-	var peak_e := exp(-absf(d_east) / 0.28) * 24.0
+	# Sharp pyramidal ridge falloff with faceted arête ribs!
+	var peak_l := exp(-absf(d_hero_l) / 0.17) * (32.0 + 12.0 * r3)
+	var peak_r := exp(-absf(d_hero_r) / 0.18) * (35.0 + 13.0 * r3)
+	var peak_sub := exp(-absf(d_sub_r) / 0.095) * (13.0 + 6.0 * r2) * smoothstep(0.32, 0.72, t_rad)
+	var peak_sub_l := exp(-absf(d_sub_l) / 0.09) * (10.0 + 5.0 * r3) * smoothstep(0.28, 0.70, t_rad)
+	var peak_w := exp(-absf(d_west) / 0.25) * (22.0 + 8.0 * r2)
+	var peak_e := exp(-absf(d_east) / 0.25) * (24.0 + 8.0 * r2)
 
-	# Sharp diagonal couloir & arête ribs down the mountain faces so dark granite cliffs pop sharply!
-	var arete := (1.0 - absf(sin(ang * 25.0 + t_rad * 8.5))) * 10.5 * smoothstep(0.08, 0.72, t_rad)
-	var secondary_arete := (1.0 - absf(cos(ang * 43.0 - t_rad * 11.0))) * 5.2 * smoothstep(0.15, 0.78, t_rad)
+	# Diagonal couloir & arête ridges sculpting steep rocky facets down the mountain faces.
+	var arete := (1.0 - absf(sin(ang * 31.0 + t_rad * 10.5))) * 8.0 * smoothstep(0.08, 0.75, t_rad) * (1.0 - 0.45 * saddle_u)
+	var secondary_arete := (1.0 - absf(cos(ang * 55.0 - t_rad * 13.5))) * 4.5 * smoothstep(0.14, 0.80, t_rad)
 
-	var total_h := (base_range + peak_r + peak_c + peak_l + peak_w + peak_e + arete + secondary_arete) * ridge_env
-	# Smooth inner skirt overlapping valley rim so there is zero horizon seam.
+	var total_h := (base_range + peak_l + peak_r + peak_sub + peak_sub_l + peak_w + peak_e + arete + secondary_arete) * ridge_env
 	var base_y := lerpf(-2.0, -14.0, t_rad)
 	return base_y + total_h
 
 
 func _build_mountain_massif() -> void:
-	var seg_a := 320
-	var seg_r := 34
-	var inner_r := 155.0
-	var outer_r := 410.0
+	# Pushed cleanly back (north face spanning Z = -195..-395) behind the expanded frozen lake!
+	var seg_a := 360
+	var seg_r := 44
+	var inner_r := 162.0
+	var outer_r := 368.0
 	var center := Vector2(-2.0, -34.0)
 
 	var st := SurfaceTool.new()
@@ -793,16 +803,16 @@ func _build_mountain_massif() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Graceful Undulating Aurora Borealis Curtains (Night sky above northern peaks)
+# Graceful Undulating Aurora Borealis Curtains (Seated in U-Shaped Valley Saddle)
 # ---------------------------------------------------------------------------
 
 func _build_aurora_curtains() -> void:
 	_aurora_mats.clear()
 	var specs := [
-		# [name, center_z, base_y, height, span_x, arc_depth, seed, intensity, low_detail_hide]
-		["AuroraPrimary", -240.0, 56.0, 96.0, 290.0, 48.0, 0.4, 1.05, false],
-		["AuroraSecondary", -272.0, 68.0, 108.0, 330.0, 62.0, 2.7, 0.80, true],
-		["AuroraHighArc", -305.0, 82.0, 114.0, 360.0, 74.0, 5.1, 0.58, true],
+		# [name, center_z, base_y, height, span_x, arc_depth, x_bias, y_tilt, seed, intensity, low_detail_hide]
+		["AuroraPrimary", -268.0, 32.0, 74.0, 155.0, 40.0, -4.0, 16.0, 0.4, 0.78, false],
+		["AuroraSecondary", -306.0, 44.0, 82.0, 185.0, 52.0, -18.0, -12.0, 2.7, 0.52, true],
+		["AuroraHighArc", -342.0, 62.0, 84.0, 210.0, 64.0, 10.0, 10.0, 5.1, 0.24, true],
 	]
 
 	for spec: Array in specs:
@@ -812,12 +822,14 @@ func _build_aurora_curtains() -> void:
 		var h: float = spec[3]
 		var span_x: float = spec[4]
 		var arc_z: float = spec[5]
-		var seed_v: float = spec[6]
-		var inten: float = spec[7]
-		var hide_low: bool = spec[8]
+		var x_bias: float = spec[6]
+		var y_tilt: float = spec[7]
+		var seed_v: float = spec[8]
+		var inten: float = spec[9]
+		var hide_low: bool = spec[10]
 
-		var seg_u := 64
-		var seg_v := 10
+		var seg_u := 72
+		var seg_v := 12
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
@@ -826,10 +838,10 @@ func _build_aurora_curtains() -> void:
 			for iu: int in seg_u + 1:
 				var uu := float(iu) / float(seg_u)
 				var s := uu * 2.0 - 1.0
-				# Graceful sweeping curved ribbon arc arching slightly across the central & right peaks!
-				var x := s * (span_x * 0.5) + 18.0 * sin(uu * PI)
-				var z := cz + (s * s) * arc_z + sin(uu * PI * 3.0 + seed_v) * 14.0
-				var y := by + vv * h + sin(uu * PI * 2.0 + seed_v) * 8.0 * (1.0 - vv * 0.4)
+				# Sweeping organic S-curved ribbon arching gracefully through the U-shaped valley sky saddle!
+				var x := x_bias + s * (span_x * 0.5) + 16.0 * sin(uu * PI * 1.5)
+				var z := cz + (s * s) * arc_z + sin(uu * PI * 2.5 + seed_v) * 16.0
+				var y := by + vv * h + s * y_tilt + sin(uu * PI * 2.0 + seed_v) * 6.5 * (1.0 - vv * 0.35)
 				st.set_uv(Vector2(uu, vv))
 				st.add_vertex(Vector3(x, y, z))
 
@@ -1019,14 +1031,14 @@ func _build_cliffs_and_boulders() -> void:
 
 	# Dramatic granite cliff outcrops anchoring the west/east glacial lake headlands & far foothills!
 	var cliff_specs := [
-		[Vector3(-48.0, 0.0, -46.0), 0.55, Vector3(1.45, 1.35, 1.25)],
-		[Vector3(-56.0, 0.0, -82.0), 0.92, Vector3(1.65, 1.55, 1.40)],
-		[Vector3(-52.0, 0.0, -118.0), 0.42, Vector3(1.75, 1.65, 1.50)],
-		[Vector3(44.0, 0.0, -44.0), -0.62, Vector3(1.40, 1.32, 1.22)],
-		[Vector3(52.0, 0.0, -80.0), -0.88, Vector3(1.60, 1.50, 1.38)],
-		[Vector3(48.0, 0.0, -118.0), -0.35, Vector3(1.72, 1.62, 1.45)],
-		[Vector3(-34.0, 0.0, -148.0), 0.18, Vector3(1.90, 1.75, 1.55)],
-		[Vector3(28.0, 0.0, -150.0), -0.22, Vector3(1.95, 1.82, 1.60)],
+		[Vector3(-56.0, 0.0, -56.0), 0.55, Vector3(1.45, 1.35, 1.25)],
+		[Vector3(-64.0, 0.0, -104.0), 0.92, Vector3(1.65, 1.55, 1.40)],
+		[Vector3(-60.0, 0.0, -156.0), 0.42, Vector3(1.80, 1.65, 1.50)],
+		[Vector3(52.0, 0.0, -54.0), -0.62, Vector3(1.40, 1.32, 1.22)],
+		[Vector3(60.0, 0.0, -102.0), -0.88, Vector3(1.60, 1.50, 1.38)],
+		[Vector3(56.0, 0.0, -154.0), -0.35, Vector3(1.78, 1.62, 1.45)],
+		[Vector3(-42.0, 0.0, -196.0), 0.18, Vector3(1.95, 1.75, 1.55)],
+		[Vector3(38.0, 0.0, -198.0), -0.22, Vector3(1.95, 1.80, 1.60)],
 		[Vector3(-68.0, 0.0, 26.0), 2.15, Vector3(1.55, 1.45, 1.35)],
 		[Vector3(58.0, 0.0, 24.0), -2.25, Vector3(1.50, 1.40, 1.32)],
 	]
@@ -1037,16 +1049,16 @@ func _build_cliffs_and_boulders() -> void:
 		pos.y = terrain_height(pos.x, pos.z) - 1.2
 		_try_add("AlpineCliffOutcrop", _make_xform(pos, yaw, sc), cliff_f, cliff_t, Color(0.5, 0.5, 0.0, 1.0), 0.15)
 
-	# Hero snow-capped granite boulders firmly embedded along the gentle foreground lake shores!
+	# Hero snow-capped granite boulders firmly embedded along the gentle foreground lake shores (outside X in [-13..13])!
 	var hero_boulders := [
-		["GraniteBoulderA", Vector3(-13.8, 0.0, -14.8), 0.45, Vector3(1.32, 1.12, 1.24)],
-		["GraniteBoulderB", Vector3(-16.2, 0.0, -16.8), 1.75, Vector3(1.18, 1.05, 1.15)],
-		["GraniteBoulderA", Vector3(-22.5, 0.0, -19.5), -0.62, Vector3(1.55, 1.28, 1.42)],
-		["GraniteBoulderA", Vector3(13.4, 0.0, -14.8), -0.52, Vector3(1.28, 1.10, 1.22)],
-		["GraniteBoulderB", Vector3(15.9, 0.0, -16.8), 2.10, Vector3(1.15, 1.02, 1.10)],
-		["GraniteBoulderA", Vector3(21.8, 0.0, -19.8), 0.88, Vector3(1.48, 1.24, 1.36)],
-		["GraniteBoulderA", Vector3(-34.5, 0.0, -28.0), 0.30, Vector3(1.70, 1.45, 1.55)],
-		["GraniteBoulderA", Vector3(31.5, 0.0, -27.5), -1.10, Vector3(1.65, 1.38, 1.48)],
+		["GraniteBoulderA", Vector3(-16.8, 0.0, -16.8), 0.45, Vector3(1.32, 1.12, 1.24)],
+		["GraniteBoulderB", Vector3(-19.5, 0.0, -19.2), 1.75, Vector3(1.18, 1.05, 1.15)],
+		["GraniteBoulderA", Vector3(-25.5, 0.0, -22.5), -0.62, Vector3(1.55, 1.28, 1.42)],
+		["GraniteBoulderA", Vector3(16.6, 0.0, -16.8), -0.52, Vector3(1.28, 1.10, 1.22)],
+		["GraniteBoulderB", Vector3(19.2, 0.0, -19.0), 2.10, Vector3(1.15, 1.02, 1.10)],
+		["GraniteBoulderA", Vector3(24.8, 0.0, -22.2), 0.88, Vector3(1.48, 1.24, 1.36)],
+		["GraniteBoulderA", Vector3(-37.5, 0.0, -32.0), 0.30, Vector3(1.70, 1.45, 1.55)],
+		["GraniteBoulderA", Vector3(34.5, 0.0, -31.5), -1.10, Vector3(1.65, 1.38, 1.48)],
 	]
 	for spec: Array in hero_boulders:
 		var kind: String = spec[0]
@@ -1113,25 +1125,25 @@ func _build_alpine_forest() -> void:
 	var birch_f: Array[Transform3D] = []
 	var birch_t := PackedColorArray()
 
-	# 1. Hero framing snow-laden Nordic spruces flanking left & right edges of the cabin's north lake vista!
-	# Strictly outside X in [-9..+9] vista corridor and outside cabin clearance box [-31..19] x [-9..9].
+	# 1. Hero framing dark-evergreen Nordic spruces set back cleanly on left & right lake flanks (Z <= -16..-28),
+	# leaving the widened central north sightline corridor (X in [-13..+13]) panoramic and breathing!
 	var hero_spruces := [
 		# Left lake shore framing theater
-		["SnowSpruceTall", Vector3(-13.8, 0.0, -16.8), 0.42, 1.05],
-		["SnowSpruceMid", Vector3(-16.5, 0.0, -13.6), 1.85, 1.02],
-		["SnowSpruceTall", Vector3(-19.2, 0.0, -21.5), 2.75, 1.18],
-		["SnowSpruceMid", Vector3(-24.0, 0.0, -16.5), 0.95, 1.08],
-		["SnowSpruceTall", Vector3(-28.5, 0.0, -24.0), 4.10, 1.24],
-		["SnowSpruceMid", Vector3(-34.0, 0.0, -15.0), 5.20, 1.12],
-		["SnowPineTwisted", Vector3(-25.5, 0.0, -21.5), 1.35, 1.05],
+		["SnowSpruceTall", Vector3(-17.8, 0.0, -19.5), 0.42, 1.02],
+		["SnowSpruceMid", Vector3(-20.5, 0.0, -16.8), 1.85, 0.96],
+		["SnowSpruceTall", Vector3(-23.5, 0.0, -24.5), 2.75, 1.15],
+		["SnowSpruceMid", Vector3(-27.8, 0.0, -18.5), 0.95, 1.04],
+		["SnowSpruceTall", Vector3(-32.5, 0.0, -26.5), 4.10, 1.20],
+		["SnowSpruceMid", Vector3(-36.5, 0.0, -17.5), 5.20, 1.08],
+		["SnowPineTwisted", Vector3(-29.0, 0.0, -23.0), 1.35, 1.02],
 		# Right lake shore framing theater
-		["SnowSpruceTall", Vector3(13.6, 0.0, -16.2), 2.15, 1.08],
-		["SnowSpruceMid", Vector3(16.4, 0.0, -13.4), 4.45, 0.98],
-		["SnowSpruceTall", Vector3(19.0, 0.0, -20.5), 0.72, 1.20],
-		["SnowSpruceMid", Vector3(23.2, 0.0, -15.8), 3.30, 1.06],
-		["SnowSpruceTall", Vector3(28.5, 0.0, -21.5), 5.55, 1.22],
-		["SnowSpruceMid", Vector3(24.5, 0.0, -9.8), 1.15, 1.04],
-		["SnowPineTwisted", Vector3(25.2, 0.0, -20.5), -0.85, 1.04],
+		["SnowSpruceTall", Vector3(17.6, 0.0, -19.0), 2.15, 1.04],
+		["SnowSpruceMid", Vector3(20.2, 0.0, -16.4), 4.45, 0.94],
+		["SnowSpruceTall", Vector3(23.2, 0.0, -23.5), 0.72, 1.16],
+		["SnowSpruceMid", Vector3(27.0, 0.0, -18.2), 3.30, 1.04],
+		["SnowSpruceTall", Vector3(32.0, 0.0, -25.0), 5.55, 1.18],
+		["SnowSpruceMid", Vector3(28.5, 0.0, -15.6), 1.15, 1.00],
+		["SnowPineTwisted", Vector3(28.8, 0.0, -22.5), -0.85, 1.02],
 	]
 	for spec: Array in hero_spruces:
 		var kind: String = spec[0]
@@ -1152,19 +1164,20 @@ func _build_alpine_forest() -> void:
 			"SnowPineTwisted":
 				_try_add(kind, xf, pine_f, pine_t, tr, 0.25)
 
-	# 2. Continuous lush snow-frosted evergreen treeline along the entire far northern shore (Z = -142..-174)
-	# directly at the foot of the towering mountain peaks (strictly north of Z = -140 vista lake corridor!).
-	for i: int in 176:
-		var x := lerpf(-132.0, 128.0, float(i) / 175.0) + _rng.randf_range(-2.0, 2.0)
-		var z := _rng.randf_range(-174.0, -142.5)
+	# 2. Continuous lush dark-evergreen treeline along the far northern shore (Z = -187..-210)
+	# cleanly behind the expanded frozen lake, dipping gently across the central valley saddle!
+	for i: int in 256:
+		var x := lerpf(-164.0, 160.0, float(i) / 255.0) + _rng.randf_range(-1.8, 1.8)
+		var z := _rng.randf_range(-210.0, -187.5)
 		var y := terrain_height(x, z)
 		if y < LAKE_LEVEL + 0.02:
 			continue
-		var s := _rng.randf_range(1.05, 1.65)
+		var center_t := exp(-pow(x / 46.0, 2.0))
+		var s := _rng.randf_range(0.82, 1.22) * lerpf(1.16, 0.80, center_t)
 		var xf := _make_xform(
 			Vector3(x, y - 0.22, z),
 			_rng.randf_range(0.0, TAU),
-			Vector3(s, s * _rng.randf_range(0.90, 1.18), s),
+			Vector3(s, s * _rng.randf_range(0.88, 1.14), s),
 			_rng.randf_range(-0.03, 0.03),
 			_rng.randf_range(-0.03, 0.03),
 		)
@@ -1178,22 +1191,24 @@ func _build_alpine_forest() -> void:
 			_try_add("SnowPineTwisted", xf, pine_f, pine_t, tr, 0.25)
 
 	# 3. Full 360-degree Nordic spruce & pine valley forest wrapping east, west, south, and lake shores!
-	for _i: int in 420:
+	for _i: int in 460:
 		var ang := _rng.randf_range(0.0, TAU)
-		var rad := sqrt(_rng.randf()) * 126.0 + 18.0
-		var x := -6.0 + cos(ang) * rad
-		var z := -24.0 + sin(ang) * rad
+		var rad := sqrt(_rng.randf()) * 148.0 + 20.0
+		var x := -4.0 + cos(ang) * rad
+		var z := -40.0 + sin(ang) * rad
 		var y := terrain_height(x, z)
 		if y < LAKE_LEVEL + 0.15:
 			continue
-		# Avoid placing dense forest right inside the clear north vista lake zone.
-		if absf(x) < 12.2 and z < -8.0 and z > -142.0:
+		# Keep widened north sightline corridor (X in [-13..13]) and near foreground flanks (Z > -15.5) breathing!
+		if absf(x) < 16.5 and z < -8.0 and z > -188.0:
 			continue
-		var s := _rng.randf_range(0.84, 1.48)
+		if z < -8.0 and z > -15.5 and absf(x) < 32.0:
+			continue
+		var s := _rng.randf_range(0.84, 1.42)
 		var xf := _make_xform(
 			Vector3(x, y - 0.16, z),
 			_rng.randf_range(0.0, TAU),
-			Vector3(s, s * _rng.randf_range(0.88, 1.18), s),
+			Vector3(s, s * _rng.randf_range(0.88, 1.16), s),
 			_rng.randf_range(-0.035, 0.035),
 			_rng.randf_range(-0.035, 0.035),
 		)
@@ -1208,12 +1223,12 @@ func _build_alpine_forest() -> void:
 
 	# 4. Slender white-barked Frost Birch clusters along the sunlit lake coves & forest clearings!
 	var birch_groves := [
-		Vector3(-15.5, 0.0, -18.5),
-		Vector3(-26.5, 0.0, -34.0),
-		Vector3(-39.0, 0.0, -64.0),
-		Vector3(15.2, 0.0, -18.0),
-		Vector3(25.8, 0.0, -32.0),
-		Vector3(38.0, 0.0, -62.0),
+		Vector3(-21.5, 0.0, -21.5),
+		Vector3(-32.5, 0.0, -40.0),
+		Vector3(-48.0, 0.0, -78.0),
+		Vector3(21.2, 0.0, -21.0),
+		Vector3(31.8, 0.0, -38.0),
+		Vector3(46.0, 0.0, -76.0),
 		Vector3(-38.0, 0.0, 14.0),
 		Vector3(28.0, 0.0, 16.0),
 		Vector3(-8.0, 0.0, 22.0),
