@@ -1022,8 +1022,9 @@ def build_screens(matlib: MatLib) -> bpy.types.Object:
 # Exported shelf geometry descriptors so SM_Books fills the EXACT same shelves!
 BOOKCASE_SPECS = [
     # (center_x, center_z, yaw_rad, width, depth, n_bays, double_sided)
-    # 1) Far West Bamboo Study Wall (faces East +X, yaw = +pi/2)
-    (-28.88, 0.0, math.pi / 2.0, 8.60, 0.48, 8, False),
+    # 1a & 1b) Twin Far West Bamboo Study Wall bookcases flanking the (-29.0, 0.0) gable column
+    (-28.88, -2.42, math.pi / 2.0, 3.86, 0.48, 4, False),
+    (-28.88, 2.42, math.pi / 2.0, 3.86, 0.48, 4, False),
     # 2) South Salon Feature Bookcase (faces North -Z, yaw = pi)
     (-15.50, 6.02, math.pi, 5.40, 0.48, 5, False),
     # 3) Double-sided Library Divider between Study desks & Salon (X = -18.6)
@@ -1291,13 +1292,13 @@ def build_planter_pots(matlib: MatLib) -> bpy.types.Object:
     # Placed at arrival vista edges (like target image!), lounge corners, veranda & study!
     pot_specs = [
         # (x, z, scale, mat)
-        (-2.55, -5.95, 1.05, "ceramic"),   # Left of north river vista (signature target-image pot!)
-        (2.55, -5.95, 0.95, "ceramic"),    # Right of north river vista
-        (2.60, 1.65, 1.00, "ceramic"),     # East arrival gallery
+        (-2.48, -5.35, 1.00, "ceramic"),   # Left of north river vista (clear of plinth at -2.85, -6.20)
+        (2.48, -5.35, 0.95, "ceramic"),    # Right of north river vista (clear of plinth at 2.85, -6.20)
+        (2.55, 1.85, 1.00, "ceramic"),     # East arrival gallery (clear of plinth at 2.85, 1.00)
         (-2.65, -1.55, 0.90, "mossy_rock"),  # West arrival gallery
         (13.95, -5.55, 1.10, "ceramic"),   # East River Hall north corner
         (15.95, 1.85, 0.95, "ceramic"),    # East River Hall lounge flank
-        (-4.05, 4.75, 1.00, "ceramic"),    # Canopy Veranda south-east
+        (-4.30, 4.75, 1.00, "ceramic"),    # Canopy Veranda south-east (clear of screen at X=-3.75)
         (-11.45, 4.75, 0.95, "mossy_rock"),  # Canopy Veranda south-west
         (-13.25, -5.35, 1.12, "ceramic"),  # Bamboo Study Salon north-east
         (-18.10, -4.75, 0.95, "ceramic"),  # Bamboo Study Salon north-west
@@ -1533,11 +1534,11 @@ def build_roof_trusses(matlib: MatLib) -> bpy.types.Object:
     # Central Nave continuous ridge beam (Z = -8.0..+8.0)
     b.add_box((0.0, RIDGE_Y - 0.12, 0.0), (0.22, 0.28, 16.0), "teak", grain="z", bevel=0.012)
 
-    # 4) Exposed Nave Secondary Rafters every ~0.95m along Z (clipped cleanly inside diagonal valley beams!)
-    z_rafters = [-7.2, -5.25, -4.3, -3.35, -1.45, -0.5, 0.25, 2.0, 3.0, 4.0, 5.1, 7.2]
+    # 4) Exposed Nave Secondary Rafters along Z outside the clerestory crossing (|z| >= CLER_Z)
+    z_rafters = [-7.2, -5.25, -4.3, -3.35, -1.45, 2.0, 3.0, 4.0, 5.1, 7.2]
     for zr in z_rafters:
         az = abs(zr)
-        xr_end = (x_valley(az) - 0.14) if az >= CLER_Z else (xv_c - 0.10)
+        xr_end = x_valley(az) - 0.14
         for sx in (-1, 1):
             b.add_beam(
                 Vector((0.0, RIDGE_Y - 0.08, zr)),
@@ -1605,7 +1606,7 @@ def build_roof_trusses(matlib: MatLib) -> bpy.types.Object:
         b.add_box(((ROOF_X0 - xv_c) * 0.5, ys, sz * CLER_Z), (abs(ROOF_X0 + xv_c), 0.22, 0.20), "teak", grain="x", bevel=0.0)
         b.add_box(((xv_c + ROOF_X1) * 0.5, ys, sz * CLER_Z), (ROOF_X1 - xv_c, 0.22, 0.20), "teak", grain="x", bevel=0.0)
 
-    # Secondary exposed rafters along West & East wings (clipped cleanly against diagonal valleys!)
+    # Secondary exposed rafters along West & East wings (clipped cleanly inside diagonal valleys!)
     wing_rafter_xs = [x for x in [round(-28.4 + i * 1.35, 2) for i in range(35)] if x <= 17.3]
     for rx in wing_rafter_xs:
         if any(abs(rx - cx) < 0.35 for cx in COL_XS):
@@ -1613,17 +1614,17 @@ def build_roof_trusses(matlib: MatLib) -> bpy.types.Object:
         ax = abs(rx)
         if ax < xv_c + 0.15:
             continue
-        # Determine start |z| where rafter meets valley (or CLER_Z if outside valley)
+        # Wing soffit spans |z| from CLER_Z outward until meeting the diagonal valley (or ROOF_Z_EAVE)
         if ax < xv_e:
-            z_start = max(CLER_Z, (NAVE_SLOPE * ax - (RIDGE_Y - WING_RIDGE_VIRTUAL)) / WING_SLOPE)
+            z_end = min(ROOF_Z_EAVE, (NAVE_SLOPE * ax - (RIDGE_Y - WING_RIDGE_VIRTUAL)) / WING_SLOPE - 0.14)
         else:
-            z_start = CLER_Z
-        if ROOF_Z_EAVE - z_start < 0.45:
+            z_end = ROOF_Z_EAVE
+        if z_end - CLER_Z < 0.45:
             continue
         for sz in (-1, 1):
             b.add_beam(
-                Vector((rx, y_wing(z_start) - 0.06, sz * z_start)),
-                Vector((rx, y_wing(ROOF_Z_EAVE) - 0.06, sz * ROOF_Z_EAVE)),
+                Vector((rx, y_wing(CLER_Z) - 0.06, sz * CLER_Z)),
+                Vector((rx, y_wing(z_end) - 0.06, sz * z_end)),
                 0.085,
                 0.145,
                 "teak",

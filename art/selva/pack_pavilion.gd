@@ -15,7 +15,7 @@ const TEXELS := {
 	"Columns": 896,
 	"Balustrade": 896,
 	"Screens": 512,
-	"Library": 1152,
+	"Library": 1024,
 	"BoardFrame": 384,
 	"RackConsole": 384,
 	"LiftTotem": 256,
@@ -124,7 +124,8 @@ func _finish(key: String, original: StandardMaterial3D) -> Material:
 		var walnut := (load(FINISHES + "walnut.tres") as StandardMaterial3D).duplicate() as StandardMaterial3D
 		walnut.resource_name = "teak"
 		walnut.albedo_color = Color(0.92, 0.76, 0.60)
-		walnut.roughness = 0.50
+		walnut.roughness_texture = null
+		walnut.roughness = 0.56
 		return walnut
 
 	if key == "rattan":
@@ -166,6 +167,7 @@ func _finish(key: String, original: StandardMaterial3D) -> Material:
 		var shake := (load(FINISHES + "walnut.tres") as StandardMaterial3D).duplicate() as StandardMaterial3D
 		shake.resource_name = "shingle"
 		shake.albedo_color = Color(0.32, 0.25, 0.20)
+		shake.roughness_texture = null
 		shake.roughness = 0.84
 		shake.uv1_scale = Vector3(0.8, 1.4, 1.0)
 		return shake

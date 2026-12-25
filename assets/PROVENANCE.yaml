@@ -22,10 +22,10 @@ assets/meridian/studio.json: {original: true, sha256: 55173cd832652153c9741fac53
 game/worlds/meridian/studio.scn: {original: true, sha256: 883550bbd2610c7cb68634dccda9cc4d0b465546ca3e6c6d0f347b284dc2caac}
 
 # Selva pavilion. Original geometry from art/selva/build_pavilion.py, packed with art/selva/pack_pavilion.gd.
-art/selva/pavilion.blend: {original: true, sha256: 8be05d52ddf72fbb5281f074bc38b2c89c44bb3942f4b6697fce435d3226057a}
-assets/selva/pavilion.glb: {original: true, sha256: b7091d1aeee741b218ebf8f042d3388756a10895fc9bb7078c0577d2c9cefd44}
-assets/selva/pavilion.json: {original: true, sha256: 0e2361b9cefc7c24b6f7d2cc2c820048bf2b82105f1f815476f47ef0d0c93219}
-game/worlds/selva/pavilion.scn: {original: true, sha256: f9d4137a34c8bd0f4233749d7e065f51721adfbdc5135b846674f9114d5dc5d1}
+art/selva/pavilion.blend: {original: true, sha256: e68e7706377d2750a387fafa9e0954267267cadd994c640391751974992e8565}
+assets/selva/pavilion.glb: {original: true, sha256: fd5d39281c0b8a58240cf86203f0ae47d888d9fd7f6af49f1cc4cf1d609fe3ab}
+assets/selva/pavilion.json: {original: true, sha256: d714d6e9f4357ee0bb0aa033bf822922d5617f141a9d413bf1bccfcdf2548248}
+game/worlds/selva/pavilion.scn: {original: true, sha256: c8e1c12c69bde53e04ecfddf22408dd24fa624869a5e4efcd2993faecb4a42d6}
 # Procedural bindings and fabric from art/meridian/finishes.py. Liberation 2 type is rasterized, not bundled.
 game/worlds/meridian/bindings_color.res: {original: true, size: [2048, 2048], sha256: fceeb3b4920d8a91f26ca5189c314362567a278d6b6672927150e5b05c7bf748}
 game/worlds/meridian/bindings_normal.res: {original: true, size: [2048, 2048], sha256: 7de9046c747941144461d2b91ec1e71179f69bfd8caa25fc55c29d8d78abcb05}
