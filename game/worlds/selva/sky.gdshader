@@ -68,7 +68,7 @@ void sky() {
 		float rnd = hash(cell);
 		if (rnd > 0.992) {
 			float d = length(f);
-			float star = smoothstep(0.24, 0.02, d) * ((rnd - 0.992) / 0.008);
+			float star = (1.0 - smoothstep(0.02, 0.24, d)) * ((rnd - 0.992) / 0.008);
 			vec3 star_tint = mix(vec3(0.75, 0.88, 1.0), vec3(1.0, 0.92, 0.78), hash(cell + 17.3));
 			sky_color += star_tint * star * night_clear * 0.72;
 		}

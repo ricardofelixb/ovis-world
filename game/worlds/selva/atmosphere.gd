@@ -6,6 +6,9 @@ const SessionState = preload("res://core/session.gd")
 const TimeOfDay = preload("res://worlds/shared/time_of_day.gd")
 const Weather = preload("res://worlds/shared/weather.gd")
 const DAY := preload("day.lmbake")
+const ACCENT_LIGHTS: Array[StringName] = [
+	&"Salon", &"SalonBooks", &"StudyBooks", &"Lounge", &"Board", &"ArrivalWest", &"ArrivalEast",
+]
 
 var clock := TimeOfDay.new()
 var weather := Weather.new(randi())
@@ -26,6 +29,8 @@ var _last_flash := -1.0
 var _last_still := false
 var _last_reduce_flashes := false
 var _last_house := -1.0
+var _last_moon := -1.0
+var _last_accent := -1.0
 var _cutaway := 0.0
 var _last_daylight := -1.0
 var _last_sun_dir := Vector3.ZERO
@@ -155,11 +160,7 @@ func _apply(still: bool) -> void:
 		_last_rain = weather.rain
 		_jungle.set_rain(weather.rain)
 		_curtain_mat.set_shader_parameter(&"rain", weather.rain)
-		var show_rain := weather.rain > 0.005
-		if force or show_rain != _last_rain_curtain:
-			_last_rain_curtain = show_rain
-			if _rain_curtain:
-				_rain_curtain.visible = show_rain
+	_update_rain_curtain(force)
 	if flashes_flag_changed:
 		_last_reduce_flashes = weather.reduce_flashes
 		_curtain_mat.set_shader_parameter(&"glint", 0.2 if weather.reduce_flashes else 0.72)
@@ -216,7 +217,18 @@ func _apply(still: bool) -> void:
 
 func cutaway(amount: float) -> void:
 	_cutaway = amount
+	_update_rain_curtain(false)
 	_light_room(false)
+
+
+func _update_rain_curtain(force: bool) -> void:
+	var show_rain := weather.rain > 0.005 and _cutaway < 0.99
+	if force or show_rain != _last_rain_curtain:
+		_last_rain_curtain = show_rain
+		if _rain_curtain:
+			_rain_curtain.visible = show_rain
+	if _rain_curtain and show_rain:
+		_rain_curtain.transparency = _cutaway
 
 
 func _light_room(force: bool) -> void:
@@ -234,25 +246,40 @@ func _light_room(force: bool) -> void:
 	var overcast_lift := (1.0 - house) * (0.18 * weather.cloud + 0.28 * weather.rain)
 	var warm_level := clampf(house + overcast_lift, 0.0, 1.0)
 	var accent_level := clampf(lerpf(0.28 + 0.26 * maxf(weather.cloud, weather.rain), 1.0, house), 0.0, 1.0)
-	if force or absf(warm_level - _last_house) > 0.0005:
+	var moon_level := house * (1.0 - weather.cloud * 0.85) * (1.0 - _cutaway)
+
+	var update_house := force or absf(warm_level - _last_house) > 0.0005
+	var update_moon := force or absf(moon_level - _last_moon) > 0.0005
+	var update_accent := force or absf(accent_level - _last_accent) > 0.0005
+	if update_house:
 		_last_house = warm_level
+	if update_moon:
+		_last_moon = moon_level
+	if update_accent:
+		_last_accent = accent_level
+
+	if update_house or update_moon or update_accent:
 		var lit := warm_level > 0.001
 		for light: Light3D in _lights:
 			if light is Pendant:
-				(light as Pendant).house = warm_level
+				if update_house:
+					(light as Pendant).house = warm_level
 				continue
 			if light.name == &"Moon":
-				var moon_level := house * (1.0 - weather.cloud * 0.85) * (1.0 - _cutaway)
-				light.light_energy = _lights[light] * moon_level
-				light.visible = moon_level > 0.001
+				if update_moon:
+					light.light_energy = _lights[light] * moon_level
+					light.visible = moon_level > 0.001
 				continue
-			if light.name in [&"Salon", &"SalonBooks", &"StudyBooks", &"Lounge", &"Board", &"ArrivalWest", &"ArrivalEast"]:
-				light.light_energy = _lights[light] * accent_level
-				light.visible = accent_level > 0.001
+			if light.name in ACCENT_LIGHTS:
+				if update_accent:
+					light.light_energy = _lights[light] * accent_level
+					light.visible = accent_level > 0.001
 				continue
-			light.light_energy = _lights[light] * warm_level
-			if light.name != &"Bulb":
-				light.visible = lit
+			if update_house:
+				light.light_energy = _lights[light] * warm_level
+				if light.name != &"Bulb":
+					light.visible = lit
+	if update_house:
 		# Keep a subtle warm filament ember inside rattan silk lanterns & bookcase coves even by day.
 		for lamp: StandardMaterial3D in _emitters:
 			var day_floor := 0.34 if lamp.resource_name == "silk" else (0.20 if lamp.resource_name == "halo" else 0.12)

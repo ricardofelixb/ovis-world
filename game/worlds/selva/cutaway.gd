@@ -38,7 +38,7 @@ func _init(binder: Binder) -> void:
 		var node := world.get_node_or_null("Pavilion/" + part)
 		if node:
 			_collect(node)
-	for part: String in ["RainCurtain", "Jungle", "rack", "lift_panel", "room_sign_1", "room_sign_2", "room_sign_3"]:
+	for part: String in ["Jungle", "rack", "lift_panel", "room_sign_1", "room_sign_2", "room_sign_3"]:
 		var node := world.get_node_or_null(part)
 		if node:
 			_collect(node)

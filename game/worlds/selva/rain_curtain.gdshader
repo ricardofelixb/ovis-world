@@ -29,7 +29,7 @@ float streak_layer(vec2 uv, float t, float speed, float cols, float rows, float 
 	vec2 f = fract(p);
 	float x_center = 0.15 + 0.70 * hash21(vec2(col + 3.1, row + 7.7));
 	float dx = abs(f.x - x_center);
-	float thread = smoothstep(width_px, 0.0, dx);
+	float thread = 1.0 - smoothstep(0.0, width_px, dx);
 	float head_len = 0.28 + 0.50 * hash21(vec2(col + 11.3, row + 2.9));
 	float tail = smoothstep(0.0, 0.14, f.y) * (1.0 - smoothstep(head_len * 0.45, head_len, f.y));
 	return thread * tail * ((id - threshold) / (1.0 - threshold));

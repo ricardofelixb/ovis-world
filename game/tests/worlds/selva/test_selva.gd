@@ -45,6 +45,8 @@ func test_selva_contract_profile_and_clearance() -> void:
 		check(plan.room_at(Vector3(-5.4, 0.0, -3.65)) == 1, "Canopy Veranda room_at")
 		check(plan.room_at(Vector3(-21.2, 0.0, -3.65)) == 2, "Bamboo Study room_at")
 		check(not plan.glass_partitions().is_empty(), "Slatted bamboo screens registered")
+		check(plan.doorway_wall(true).is_empty(), "Freestanding solid bookcase does not invent an inward doorway")
+		check(not plan.doorway_wall(false).is_empty(), "Slatted screen doorway wall defined")
 		var acoustics := plan.room_acoustics(Vector3(5.2, 0.0, -3.65))
 		var wet: float = acoustics.get("wet_scale", 1.0)
 		check(wet < 0.75, "Open-air pavilion acoustics stay gentle")
@@ -196,9 +198,17 @@ func test_selva_loader_desktop_overview_audio_and_transitions() -> void:
 	# Exercise day / golden-hour / night / rain / low-detail / reduced-motion transitions.
 	var curtain := world.get_node("RainCurtain") as MeshInstance3D
 	var gi := world.get_node("NightGI") as LightmapGI
+	var moon := world.get_node("Lighting/Moon") as SpotLight3D
+	var salon := world.get_node("Lighting/Salon") as SpotLight3D
+
 	atmo.capture(10.5, &"clear", false)
 	check(not curtain.visible, "Rain curtain hidden on clear morning")
 	check(gi.light_data == Atmosphere.DAY, "Daytime swaps to day.lmbake")
+	var salon_clear := salon.light_energy
+	# Live overcast shift without re-initializing must update daytime accent fills.
+	atmo.weather.set_state(&"overcast", 0.0)
+	atmo._apply(false)
+	check(salon.light_energy > salon_clear, "Daytime accent fill lifts under overcast clouds")
 	audio._process(0.05)
 
 	atmo.capture(17.5, &"clear", false)
@@ -206,7 +216,37 @@ func test_selva_loader_desktop_overview_audio_and_transitions() -> void:
 
 	atmo.capture(22.5, &"clear", false)
 	check(atmo.clock.night and gi.light_data != Atmosphere.DAY, "Nighttime swaps to night.lmbake")
+	var moon_clear := moon.light_energy
+	check(moon.visible and moon_clear > 1.0, "Moon shines on clear night")
+	# Cloud cover at night keeps house == 1.0, yet Moon must still dim cleanly.
+	atmo.weather.set_state(&"rain", 0.0)
+	atmo._apply(false)
+	check(moon.light_energy < moon_clear * 0.3, "Moon dims under heavy cloud at night even while house stays 1.0")
+	atmo.weather.set_state(&"clear", 0.0)
+	atmo._apply(false)
+	check(is_equal_approx(moon.light_energy, moon_clear), "Moon recovers when night clouds clear")
+	# Entering cutaway at night keeps house == 1.0, yet Moon must turn off cleanly.
+	atmo.cutaway(1.0)
+	check(not moon.visible and is_zero_approx(moon.light_energy), "Moon disables in cutaway at night")
+	atmo.cutaway(0.0)
+	check(moon.visible and is_equal_approx(moon.light_energy, moon_clear), "Moon restores on leaving cutaway")
 	audio._process(0.05)
+
+	# RainCurtain visibility stays owned by Atmosphere even when weather changes mid-cutaway.
+	atmo.capture(14.0, &"clear", false)
+	check(not curtain.visible, "Rain curtain hidden before cutaway")
+	atmo.cutaway(1.0)
+	atmo.weather.set_state(&"rain", 0.0)
+	atmo._apply(false)
+	check(not curtain.visible, "Rain curtain stays hidden while cutaway is active even if rain starts")
+	atmo.cutaway(0.0)
+	check(curtain.visible, "Rain curtain appears cleanly when leaving cutaway into rain")
+	atmo.cutaway(1.0)
+	check(not curtain.visible, "Rain curtain hides again when re-entering cutaway")
+	atmo.weather.set_state(&"clear", 0.0)
+	atmo._apply(false)
+	atmo.cutaway(0.0)
+	check(not curtain.visible, "Rain curtain stays hidden when leaving cutaway after rain cleared")
 
 	atmo.capture(14.0, &"rain", true)
 	check(curtain.visible, "Rain curtain visible during tropical rain")

@@ -78,7 +78,6 @@ const RUGS: Array[Rect2] = [
 	Rect2(-25.20, -2.10, 3.20, 2.20),
 ]
 
-var _solid_door: Dictionary = {}
 var _glass_door: Dictionary = {}
 
 
@@ -88,9 +87,7 @@ func _init() -> void:
 	var parts: Array[Rect2] = []
 	parts.assign(PARTITIONS)
 	build_navmesh(Vector2(-28.25, 16.5), Vector2(-6.0, 6.0), static_blocks, parts, STATIONS, PR_BOARDS)
-	var solid := partition_bounds(OPAQUE_PARTITIONS)
 	var glass := partition_bounds(GLASS_PARTITIONS)
-	_solid_door = {"wall": solid[0], "jamb": solid[0], "normal": Vector3.RIGHT, "axis": Vector3.BACK}
 	_glass_door = {"wall": glass[0], "jamb": glass[1], "normal": Vector3.RIGHT, "axis": Vector3.BACK}
 
 
@@ -128,7 +125,7 @@ func pr_boards() -> Array[Vector3]:
 
 
 func doorway_wall(barrier_is_solid: bool) -> Dictionary:
-	return _solid_door if barrier_is_solid else _glass_door
+	return {} if barrier_is_solid else _glass_door
 
 
 func room_acoustics(point: Vector3) -> Dictionary:

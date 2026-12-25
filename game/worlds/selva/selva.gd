@@ -231,7 +231,8 @@ func _apply_graphics(preset: String, live := true) -> void:
 		add_child(_warmup_probe)
 		for _frame in 12:
 			await RenderingServer.frame_post_draw
-		_warmup_probe.free()
+		if is_instance_valid(_warmup_probe):
+			_warmup_probe.free()
 		_warmup_probe = null
 
 
