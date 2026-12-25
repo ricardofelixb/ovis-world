@@ -51,8 +51,12 @@ func advance(actor: Node3D, species: StringName, delta: float) -> void:
 		reset(actor)
 		return
 	actor.basis = _home * Basis(Vector3.UP, yaw)
-	glance = near and absf(bearing) < .55 and fmod(_time * _pace, 4.7) > 4.36
 	_look(actor.to_local(eye.global_position) if near else Vector3(0, .5, 2), bearing)
+	# Glance at the screen only within reach. Otherwise glance to one side.
+	var pause := near and absf(_speed) < .4 and fmod(_time * _pace, 4.7) > 4.36
+	glance = pause and absf(yaw) < .4
+	if pause and not glance:
+		focus = focus.rotated(Vector3.UP, .25)
 
 
 func _swivel(bearing: float, delta: float) -> void:

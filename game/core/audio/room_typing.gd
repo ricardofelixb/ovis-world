@@ -213,7 +213,8 @@ func advance(delta: float) -> void:
 		var steam_flag: Variant = cues.get("steam")
 		if typing_now:
 			active_desks.append(ActiveDesk.new(typist, pos, dist, false))
-		elif typist.was_typing and key != focused and steam_flag == true and typist.rng.randf() < 0.45:
+		elif typist.was_typing and key != focused and steam_flag == true \
+				and not cues.call("hands_off_keys") and typist.rng.randf() < 0.45:
 			# Soft cushioned return key as a natural typing burst finishes.
 			active_desks.append(ActiveDesk.new(typist, pos, dist, true))
 		typist.was_typing = typing_now
