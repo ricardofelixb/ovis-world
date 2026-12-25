@@ -1454,7 +1454,7 @@ def build_hearth(matlib: MatLib) -> bpy.types.Object:
             while xc < x1 - 0.06:
                 bw = first_w if first else rng.uniform(0.32, 0.64)
                 first = False
-                if xc + bw > x1 - 0.05:
+                if xc + bw > x1 - 0.08:
                     bw = x1 - xc
                 depth_relief = rng.uniform(0.050, 0.095)
                 b.add_box(
@@ -2461,8 +2461,8 @@ def main() -> None:
     total_tris = sum(len(o.data.loop_triangles) for o in objs)
     used_mats = {m.name for o in objs for m in o.data.materials if m}
     print(f"Total objects: {len(objs)}, Total tris: {total_tris}, Materials: {len(used_mats)}")
-    if total_tris > 85000:
-        raise RuntimeError(f"Triangle budget exceeded: {total_tris} > 85000")
+    if total_tris > 75000:
+        raise RuntimeError(f"Triangle budget exceeded: {total_tris} > 75000")
     if len(used_mats) > 22:
         raise RuntimeError(f"Material budget exceeded: {len(used_mats)} > 22")
 
