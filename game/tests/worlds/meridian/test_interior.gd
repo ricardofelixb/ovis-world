@@ -2,7 +2,7 @@ extends "res://tests/case.gd"
 
 const Room = preload("res://worlds/meridian/meridian.tscn")
 const Atmosphere = preload("res://worlds/meridian/atmosphere.gd")
-const Pendant = preload("res://worlds/meridian/pendant.gd")
+const Pendant = preload("res://worlds/shared/pendant.gd")
 const Desk = preload("res://worlds/meridian/desk/hero_desk.gd")
 
 

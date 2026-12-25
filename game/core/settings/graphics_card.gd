@@ -4,6 +4,7 @@ const SessionState = preload("res://core/session.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
 const Updates = preload("res://core/settings/updates.gd")
+const WorldContract = preload("res://core/world_contract.gd")
 const VOICE_ERRORS := {
 	"network": "Couldn't download the voices. Check your internet connection.",
 	"checksum": "The download was damaged.",
@@ -18,6 +19,7 @@ var _scale_label := Label.new()
 var _scale_slider := HSlider.new()
 var _scale_dragging := false
 var _card := PanelContainer.new()
+var _title := Label.new()
 var _bindings: Dictionary[String, Button] = {}
 var _groups: Array[Button] = []
 var _previous := Label.new()
@@ -75,11 +77,11 @@ func _ready() -> void:
 	_card.add_child(layout)
 	var heading := HBoxContainer.new()
 	layout.add_child(heading)
-	var title := Label.new()
-	title.text = "Meridian   /   Settings"
-	title.modulate = UiTheme.BRASS
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	heading.add_child(title)
+	_title.text = "Ovis World   /   Settings"
+	_title.modulate = UiTheme.BRASS
+	_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	heading.add_child(_title)
+	_refresh_world_title()
 	_list.follow_focus = true
 	_list.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	layout.add_child(_list)
@@ -160,6 +162,7 @@ func _ready() -> void:
 		_waiting = ""
 		_refresh_keys()
 		if visible:
+			_refresh_world_title()
 			_refresh_dictation()
 			_refresh_machines()
 			_picker.grab_focus()
@@ -179,6 +182,21 @@ func _ready() -> void:
 		if node is WorldEnvironment and node.get_viewport() == get_viewport():
 			_apply.call_deferred())
 	_apply()
+
+
+func set_world_name(world_name: String) -> void:
+	_title.text = "%s   /   Settings" % (world_name if not world_name.is_empty() else "Ovis World")
+
+
+func _refresh_world_title() -> void:
+	var parent := get_parent()
+	var loader := parent.get_node_or_null("WorldLoader") if parent else null
+	if not loader and parent and parent.get("world") is Node3D:
+		loader = parent
+	var current: Variant = loader.get("world") if loader else null
+	if current is Node3D:
+		var world: Node3D = current
+		set_world_name(WorldContract.profile_of(world).display_name)
 
 
 static func _motion_blur_label(value: int) -> String:

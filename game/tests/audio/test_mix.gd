@@ -2,10 +2,10 @@ extends "res://tests/case.gd"
 
 
 func test_rain_follows_the_same_crossfade_as_the_glass() -> void:
-	var room := preload("res://worlds/testbench/testbench.tscn").instantiate() as Node3D
+	var room := preload("res://worlds/meridian/meridian.tscn").instantiate() as Node3D
 	var sound := preload("res://core/audio/audio_director.gd").new()
-	var weather := preload("res://worlds/meridian/weather.gd").new(41)
-	var clock := preload("res://worlds/meridian/time_of_day.gd").new()
+	var weather := preload("res://worlds/shared/weather.gd").new(41)
+	var clock := preload("res://worlds/shared/time_of_day.gd").new()
 	(Engine.get_main_loop() as SceneTree).root.add_child(room)
 	room.add_child(sound)
 	sound.call("mount", room, weather, clock)

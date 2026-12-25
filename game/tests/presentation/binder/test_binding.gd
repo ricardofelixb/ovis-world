@@ -3,6 +3,7 @@ extends "res://tests/case.gd"
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const SessionState = preload("res://core/session.gd")
 const Room = preload("res://worlds/meridian/meridian.tscn")
+const Neon = preload("res://worlds/meridian/workspace_neon.gd")
 
 
 func test_directory_names_idle_machines_and_numbers_their_overflow_separately() -> void:
@@ -204,7 +205,7 @@ func test_project_rooms_restore_by_key_without_watching() -> void:
 		agents[key].paneId = "new" if restart else "old"
 		session.mirror.apply({"type":"world.snapshot", "rev":1, "agents":agents, "machines":{}})
 		check(room.find_children("HeroDesk*", "Node3D", true, false).size() == 12, "one complete desk per station")
-		var mounts := room.find_children("*", "Node3D", true, false).filter(func(node: Node) -> bool: return node is Binder.Neon)
+		var mounts := room.find_children("*", "Node3D", true, false).filter(func(node: Node) -> bool: return node is Neon)
 		check(mounts.size() == 3, "Exactly three neon mounts on the floor, counting even unnamed duplicates")
 		check(not binder.has_method("bind") and not binder.board.has_signal("called"), "no manual assignment")
 		var second := room.get_node("desk_slot_02/HeroDesk")

@@ -170,12 +170,15 @@ func place(bounds: AABB, zoom: float) -> void:
 		var point := mark.desk.global_position
 		mark.anchor = _camera.unproject_position(point + Vector3.UP * 0.8)
 		if not _rooms.is_empty():
-			if i % ROOM == 0:
-				var center := Vector3.ZERO
-				for j in ROOM:
-					center += _marks[i + j].desk.global_position / ROOM
-				_headers.append(Vector2(_camera.unproject_position(center).x, top - 26 * zoom))
-			mark.middle = _headers[-1].x
+			var room_index := i / ROOM
+			if i % ROOM == 0 and room_index < _rooms.size():
+				var count := mini(ROOM, _marks.size() - i)
+				if count > 0:
+					var center := Vector3.ZERO
+					for j in count:
+						center += _marks[i + j].desk.global_position / float(count)
+					_headers.append(Vector2(_camera.unproject_position(center).x, top - 26 * zoom))
+			mark.middle = _headers[room_index].x if room_index < _headers.size() else mark.anchor.x
 		if not mark.pane_name.is_empty() and (resized or mark.label.is_empty()):
 			var limit := (LABEL_WIDTH - TEXT_X - 9) * zoom
 			mark.label = Picker.fit_name(mark.pane_name, limit, px)
@@ -232,7 +235,9 @@ func _draw() -> void:
 	if not _rooms.is_empty():
 		_draw_hint()
 	for i in _headers.size():
-		var project := _projects[i]
+		if i >= _rooms.size():
+			break
+		var project := _projects[i] if i < _projects.size() else ""
 		var at := _headers[i]
 		_center(at - Vector2(0, 24 * _zoom), _rooms[i].to_upper(), 12, UiTheme.MUTED)
 		if project:

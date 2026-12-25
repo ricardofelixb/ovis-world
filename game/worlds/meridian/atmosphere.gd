@@ -1,10 +1,10 @@
 extends Node
 
 const District = preload("res://decor/district/district.gd")
-const Pendant = preload("pendant.gd")
+const Pendant = preload("res://worlds/shared/pendant.gd")
 const SessionState = preload("res://core/session.gd")
-const TimeOfDay = preload("time_of_day.gd")
-const Weather = preload("weather.gd")
+const TimeOfDay = preload("res://worlds/shared/time_of_day.gd")
+const Weather = preload("res://worlds/shared/weather.gd")
 const WindowReflection = preload("window_reflection.gd")
 const DAY := preload("day.lmbake")
 

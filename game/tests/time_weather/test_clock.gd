@@ -1,6 +1,6 @@
 extends "res://tests/case.gd"
 
-const TimeOfDay = preload("res://worlds/meridian/time_of_day.gd")
+const TimeOfDay = preload("res://worlds/shared/time_of_day.gd")
 
 
 func test_local_clock_and_repeatable_overrides() -> void:

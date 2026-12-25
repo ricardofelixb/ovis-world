@@ -8,7 +8,6 @@ signal changed
 
 const SessionState = preload("res://core/session.gd")
 const PrBoard = preload("pr_board.gd")
-const Floor = preload("res://worlds/meridian/floor.gd")
 const MAX_AHEAD := 16
 
 var boards: Array[PrBoard] = []
@@ -22,9 +21,9 @@ var _ahead := []
 var _sent := {}
 
 
-func mount(session: SessionState, room: Node3D) -> void:
+func mount(session: SessionState, room: Node3D, places: Array[Vector3] = []) -> void:
 	_session = session
-	for place: Vector3 in Floor.PR_BOARDS:
+	for place: Vector3 in places:
 		var board := PrBoard.new()
 		board.name = "PrBoard%d" % (boards.size() + 1)
 		board.position = Vector3(place.x, 0, place.z)

@@ -2,6 +2,8 @@ extends Node3D
 
 const SessionState = preload("res://core/session.gd")
 const AudioDirector = preload("res://core/audio/audio_director.gd")
+const Occlusion = preload("res://core/audio/occlusion.gd")
+const FloorPlan = preload("res://worlds/shared/floor_plan.gd")
 const Target = preload("interactable.gd")
 const Pointer = preload("pointer.gd")
 const LeadUpdates = preload("lead_updates.gd")
@@ -23,7 +25,8 @@ const CARD_MAX_DISTANCE := 3.2
 var pointer := Pointer.new()
 var walk := preload("walk.gd").new()
 var _motion_blur := preload("motion_blur.gd").new()
-var _desk_focus := preload("res://worlds/meridian/desk_focus.gd").new()
+var _desk_focus := preload("res://worlds/shared/desk_focus.gd").new()
+var _floor_plan: FloorPlan
 var _fade := preload("travel_fade.gd").new()
 var _ride := preload("res://core/arrival/floor_transition.gd").new()
 var lift := preload("res://core/arrival/lift.gd").new()
@@ -101,13 +104,18 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	_card = settings
 	_binder = binder
 	_board = binder.board
+	var profile := WorldContract.profile_of(room)
+	_floor_plan = profile.floor_plan if profile.floor_plan else FloorPlan.new()
+	Occlusion.configure(_floor_plan)
 	add_child(walk)
-	walk.setup(user, user.get_child(0) as Camera3D)
+	walk.setup(user, user.get_child(0) as Camera3D, _floor_plan)
 	walk.eye.make_current()
 	add_child(_motion_blur)
 	_motion_blur.setup(walk.eye)
-	if room.scene_file_path == "res://worlds/meridian/meridian.tscn":
-		_desk_focus.setup(walk.eye, room.get_node("WorldEnvironment") as WorldEnvironment)
+	if room.has_node("WorldEnvironment"):
+		var env := room.get_node("WorldEnvironment") as WorldEnvironment
+		if env and env.camera_attributes is CameraAttributesPractical:
+			_desk_focus.setup(walk.eye, env)
 	walk.arrived.connect(_arrived)
 	add_child(_fade)
 	_fade.covered.connect(func() -> void:
@@ -229,12 +237,13 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 		_menu_visibility_changed())
 	overview.cancelled.connect(_close_overview.bind(false))
 	overview.desk_chosen.connect(_overview_desk)
-	var panel := room.get_node("lift_panel") as Node3D
-	_lift_panel = _target("Choose floor", panel.global_position, Vector3(.44, .77, .16), panel.to_global(Vector3.BACK * 1.2) * Vector3(1, 0, 1))
-	_lift_panel.tabbable = false
-	_lift_panel.highlight(panel)
-	pointer.walls.append_array(walk.Floor.partition_bounds(walk.Floor.OPAQUE_PARTITIONS))
-	_rows = _target("Browse agents", _board.global_position, Vector3(2.3, 1.3, 0.1), Vector3(0, 0, -1.55))
+	var panel := room.get_node_or_null("lift_panel") as Node3D
+	if panel:
+		_lift_panel = _target("Choose floor", panel.global_position, Vector3(.44, .77, .16), panel.to_global(Vector3.BACK * 1.2) * Vector3(1, 0, 1))
+		_lift_panel.tabbable = false
+		_lift_panel.highlight(panel)
+	pointer.walls.append_array(FloorPlan.partition_bounds(_floor_plan.opaque_partitions()))
+	_rows = _target("Browse agents", _board.global_position, Vector3(2.3, 1.3, 0.1), profile.board_approach)
 	_rows.tabbable = false
 	_board.accepts_input = _board_input
 	_rows.highlight(_board)
@@ -243,9 +252,9 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	sign.text = "S E T T I N G S"
 	sign.modulate = Color("ffda92")
 	sign.pixel_size = 0.0011
-	sign.global_rotation.y = PI
-	sign.global_position = Vector3(-1.7, 1.46, 5.32)
-	_panel = _target("Settings", sign.global_position, Vector3(0.64, 0.52, 0.16), Vector3(-0.86, 0, 4.25))
+	sign.global_rotation.y = profile.settings_sign_rotation_y
+	sign.global_position = profile.settings_sign_position
+	_panel = _target("Settings", sign.global_position, Vector3(0.64, 0.52, 0.16), profile.settings_approach)
 	_panel.tabbable = false
 	_panel.hovered.connect(func() -> void: sign.modulate = Color.WHITE)
 	_panel.unhovered.connect(func() -> void: sign.modulate = Color("ffda92"))
@@ -364,7 +373,7 @@ func _fade_to(target: Target) -> void:
 
 
 func _on_picker_cancelled() -> void:
-	if pointer.active == _lift_panel:
+	if _lift_panel and pointer.active == _lift_panel:
 		_cancel()
 
 
@@ -373,7 +382,7 @@ func _travel(number: int) -> void:
 		return
 	lift.cancel_restore()
 	if number == _binder.current_floor:
-		if pointer.active == _lift_panel:
+		if _lift_panel and pointer.active == _lift_panel:
 			_cancel()
 		return
 	# Leaving a desk can pack its floor away and renumber the ones above.
@@ -441,7 +450,9 @@ func _refresh() -> void:
 	_refresh_cards()
 	if _board.visible:
 		pointer.targets.append(_rows)
-	pointer.targets.append_array([_lift_panel, _panel])
+	if _lift_panel:
+		pointer.targets.append(_lift_panel)
+	pointer.targets.append(_panel)
 	_desk_focus.revalidate(pointer)
 	if (_goal and not pointer.targets.has(_goal)) or (pointer.active and not pointer.targets.has(pointer.active)) \
 		or (walk.seated and pointer.active and _session.desk_agent_key != pointer.active.key):
@@ -553,7 +564,7 @@ func _near_pr_board(board: PrBoard) -> bool:
 
 func _pick_pr_board() -> PrBoard:
 	var boards := _binder.pr_boards.boards
-	var room := walk.Floor.room_at(walk.body.global_position)
+	var room := _floor_plan.room_at(walk.body.global_position)
 	if room >= 0 and room < boards.size() and not _binder.pr_boards.room_of(boards[room]).is_empty():
 		return boards[room]
 	var fallback: PrBoard
@@ -697,6 +708,7 @@ func _apply() -> void:
 
 
 func _exit_tree() -> void:
+	Occlusion.clear(_floor_plan)
 	_motion_blur.reset()
 	_desk_focus.clear()
 	overview.close()
@@ -993,7 +1005,7 @@ func _hop_lead(step: int) -> void:
 		if _session.link.host_state == "connected":
 			feedback.caption("No live agents")
 		return
-	var room := walk.Floor.room_at(walk.body.global_position)
+	var room := _floor_plan.room_at(walk.body.global_position)
 	# The studio walls are glass. Neither a lead seen in another room nor the one
 	# last visited there counts once you stand in this one.
 	var anchor_key := ""
@@ -1186,7 +1198,7 @@ func _arrived() -> void:
 		_card.show()
 		return
 	pointer.focus(target)
-	if target == _lift_panel:
+	if _lift_panel and target == _lift_panel:
 		picker.open(_binder.current_floor, _binder.floors, _session.reduced_motion)
 	elif target.desk:
 		_seat = target.desk.get_node("focus_camera") as Camera3D
@@ -1526,7 +1538,7 @@ func _handle(event: InputEvent) -> bool:
 		_cancel()
 		walk.stop()
 		var reverse := event.is_action_pressed("previous_target") or (event is InputEventKey and (event as InputEventKey).shift_pressed)
-		pointer.room = walk.Floor.room_at(walk.body.global_position)
+		pointer.room = _floor_plan.room_at(walk.body.global_position)
 		pointer.cycle(-1 if reverse else 1, walk.eye)
 		_aim = pointer.current
 		_tab_prompt = _aim != null

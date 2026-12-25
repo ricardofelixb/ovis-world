@@ -9,11 +9,9 @@ const WorldContract = preload("res://core/world_contract.gd")
 const Seating = preload("seating.gd")
 const Board = preload("operations_board.gd")
 const Team = preload("desk_team.gd")
-const Idle = preload("res://worlds/meridian/desk/idle_screen.gd")
+const Idle = preload("res://worlds/shared/idle_screen.gd")
 const PaneFoley = preload("res://core/audio/pane_foley.gd")
-const Neon = preload("res://worlds/meridian/workspace_neon.gd")
-const Pendant = preload("res://worlds/meridian/pendant.gd")
-const HERO = preload("res://worlds/meridian/desk/hero_desk.tscn")
+const Pendant = preload("res://worlds/shared/pendant.gd")
 const ROOM_COUNT := Seating.DESKS / Seating.ROOM
 ## One shared read budget for all floors.
 const PREVIEW_DESKS := 4
@@ -109,7 +107,8 @@ var _session: SessionState
 var _hire: Hire
 var _watch: Array = []
 var _signs: Array[Label3D] = []
-var neon_signs: Array[Neon] = []
+var neon_signs: Array[Node3D] = []
+var _room: Node3D
 var pr_boards := preload("pr_boards.gd").new()
 var _previews: Dictionary[String, Preview] = {}
 # Dictionary insertion order gives one FIFO slot per lead, including during a read.
@@ -134,40 +133,43 @@ var _preview_clock := 0
 
 func mount(session: SessionState, room: Node3D, path := "user://seating.json") -> void:
 	_session = session
+	_room = room
 	var atmosphere := room.get_node_or_null("Atmosphere")
 	var clock: Variant = atmosphere.get("clock") if atmosphere else null
 	_clock = clock if clock is Object else null
-	var meridian := room.scene_file_path == "res://worlds/meridian/meridian.tscn"
-	if meridian:
+	var profile := WorldContract.profile_of(room)
+	if profile.playable:
 		seating.configure(path)
 		for i in ROOM_COUNT:
-			_signs.append(room.get_node("room_sign_%d" % (i + 1)) as Label3D)
-			var neon := Neon.new(i)
-			room.add_child(neon)
-			neon_signs.append(neon)
-		pr_boards.mount(session, room)
+			_signs.append(room.get_node_or_null("room_sign_%d" % (i + 1)) as Label3D)
+		if room.has_method(&"mount_room_decorations"):
+			room.call(&"mount_room_decorations", self)
+		if profile.floor_plan:
+			var board_places := profile.floor_plan.pr_boards()
+			if not board_places.is_empty():
+				pr_boards.mount(session, room, board_places)
 	add_child(pr_boards)
 	for slot: Node3D in room.find_children("desk_slot_*", "Node3D", true, false):
 		var station := Station.new()
 		stations.append(station)
 		station.slot = slot
-		if not meridian:
+		if not profile.playable:
 			break
-		station.desk = slot.get_node_or_null("HeroDesk") as Node3D
-		if not station.desk:
-			station.desk = HERO.instantiate() as Node3D
+		station.desk = _find_mounted_desk(slot)
+		if not station.desk and profile.desk_scene:
+			station.desk = profile.desk_scene.instantiate() as Node3D
 			slot.add_child(station.desk)
-		var pendant: Pendant = slot.get_meta(&"pendant") if slot.has_meta(&"pendant") else null
-		station.cues.mount(station.desk, pendant)
-		station.screen = station.desk.get_node("Terminal/Idle") as Idle
-		station.team = Team.new()
-		station.desk.add_child(station.team)
+		if station.desk:
+			var pendant: Pendant = slot.get_meta(&"pendant") if slot.has_meta(&"pendant") else null
+			station.cues.mount(station.desk, pendant)
+			station.screen = station.desk.get_node_or_null("Terminal/Idle") as Idle
+			station.team = Team.new()
+			station.desk.add_child(station.team)
 	WorldContract.find_anchor(room, "rack").add_child(rack)
-	rack.position.z = 0.33 if meridian else 0.44
-	if not meridian:
-		rack.scale = Vector3(0.38, 0.8, 1)
+	rack.position = profile.rack_position
+	rack.scale = profile.rack_scale
 	WorldContract.find_anchor(room, "board").add_child(board)
-	board.position = Vector3(0, 1.325, 0.28) if meridian else Vector3(0, 0, 0.10)
+	board.position = profile.board_position
 	session.desk_in_range = _in_range
 	session.desk_for_agent = desk_for_agent
 	session.link.state_changed.connect(_refresh)
@@ -176,6 +178,20 @@ func mount(session: SessionState, room: Node3D, path := "user://seating.json") -
 	session.mirror.changed.connect(_refresh)
 	session.comfort.changed.connect(_refresh)
 	_refresh()
+
+
+static func _find_mounted_desk(slot: Node3D) -> Node3D:
+	if slot.has_meta(&"desk_node"):
+		var mounted: Variant = slot.get_meta(&"desk_node")
+		if mounted is Node3D and is_instance_valid(mounted):
+			return mounted
+	var hero := slot.get_node_or_null("HeroDesk") as Node3D
+	if hero:
+		return hero
+	for child in slot.get_children():
+		if child is Node3D and child.has_node("monitor_surface"):
+			return child as Node3D
+	return null
 
 
 func _can_drive(machine_id: String) -> bool:
@@ -465,7 +481,7 @@ func _labels() -> void:
 			for i in group.size():
 				var entry: Floor = group[i]
 				entry.part = "%d of %d" % [i + 1, group.size()]
-	if not _signs.is_empty():
+	if not _signs.is_empty() or (is_instance_valid(_room) and _room.has_method(&"paint_room_decorations")):
 		_paint_labels(floors[current_floor - 1])
 
 
@@ -487,10 +503,13 @@ func _show_pull_requests() -> void:
 
 
 func _paint_labels(entry: Floor) -> void:
+	var paint_decor := is_instance_valid(_room) and _room.has_method(&"paint_room_decorations")
 	for i in ROOM_COUNT:
 		var title := Board._short(entry.rooms[i], 36)
-		Team.fit_inscription(_signs[i], title if title else "Vacant", .00205, 2.32)
-		neon_signs[i].paint(title)
+		if i < _signs.size() and is_instance_valid(_signs[i]):
+			Team.fit_inscription(_signs[i], title if title else "Vacant", .00205, 2.32)
+		if paint_decor:
+			_room.call(&"paint_room_decorations", i, title)
 
 
 func _render() -> void:
@@ -518,8 +537,9 @@ func _render() -> void:
 		if selected != station.key:
 			station.cues.output(0, Color.BLACK)
 		if station.team:
-			station.screen.show_agent(lead, stale, now, true)
-			_paint_preview(station, preview)
+			if station.screen:
+				station.screen.show_agent(lead, stale, now, true)
+				_paint_preview(station, preview)
 			station.team.apply(current_floor, i + 1, lead, members, selected, stale, _session.reduced_motion)
 	changed.emit()
 

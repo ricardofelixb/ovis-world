@@ -5,7 +5,7 @@ extends Node3D
 
 const Card = preload("pr_card.gd")
 const Board = preload("operations_board.gd")
-const Joinery = preload("res://worlds/meridian/gallery.gd")
+const Joinery = preload("res://worlds/shared/joinery.gd")
 const FELT = preload("res://decor/finishes/felt.tres")
 const SIZE := Vector2(2.06, 1.08)
 const CENTER := 1.21

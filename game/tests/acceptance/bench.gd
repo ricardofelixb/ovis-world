@@ -1,5 +1,6 @@
 extends "res://core/perf/bench.gd"
 
+const Atmosphere = preload("res://worlds/meridian/atmosphere.gd")
 const Desktop = preload("res://core/interaction/desktop.gd")
 const Loader = preload("res://core/world_loader.gd")
 const PATHS: Dictionary[String, String] = {
@@ -47,8 +48,8 @@ func _initialize() -> void:
 	# Load at the hour the paths measure. Jumping from day to night later compiles
 	# night shaders on the first walk to a desk, a hitch a player rarely sees.
 	node_added.connect(func(node: Node) -> void:
-		if node is Shots.Atmosphere:
-			(node as Shots.Atmosphere).clock.set_override(HOUR))
+		if node is Atmosphere:
+			(node as Atmosphere).clock.set_override(HOUR))
 	var app := preload("res://main.tscn").instantiate()
 	view.add_child(app)
 	var loader := app.get_node("WorldLoader") as Loader
@@ -64,7 +65,7 @@ func _initialize() -> void:
 	print("CHILD ", session._launcher.pid)
 	var lod_threshold: float = session.graphics.ROWS[args[0]].lod_threshold
 	assert(is_equal_approx(view.mesh_lod_threshold, lod_threshold), "Preset not applied")
-	var sky := room.get_node("Atmosphere") as Shots.Atmosphere
+	var sky := room.get_node("Atmosphere") as Atmosphere
 	var out := args[3]
 	# The synthetic Survey stream goes to p1, not the first alphabetical seat.
 	var key := "conv:local:orbit"
@@ -153,7 +154,7 @@ static func tour_pose(t: float) -> Transform3D:
 	return Transform3D(Basis.looking_at(_tour_point(walked + TOUR_AHEAD) - eye), eye)
 
 
-func _pose(frame: int, camera: Camera3D, path: String, world: String, start: Vector3, desk: Vector3, sky: Shots.Atmosphere) -> void:
+func _pose(frame: int, camera: Camera3D, path: String, world: String, start: Vector3, desk: Vector3, sky: Node) -> void:
 	if path == "floor-tour":
 		camera.global_transform = tour_pose(maxf(frame, 0) / maxf(_frames - 1, 1))
 		return

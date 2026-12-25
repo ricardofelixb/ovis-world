@@ -3,7 +3,7 @@ extends "res://tests/case.gd"
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const SessionState = preload("res://core/session.gd")
 const Meridian = preload("res://worlds/meridian/meridian.tscn")
-const Idle = preload("res://worlds/meridian/desk/idle_screen.gd")
+const Idle = preload("res://worlds/shared/idle_screen.gd")
 const Notice = preload("res://core/interaction/lead_notice.gd")
 const Updates = preload("res://core/interaction/lead_updates.gd")
 const MACHINE := {"state":"connected", "freshness":"live", "drive":true}

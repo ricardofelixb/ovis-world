@@ -324,16 +324,11 @@ func _acoustics(eye: Camera3D, delta: float) -> void:
 
 func _reflections(far: float, blend: float) -> void:
 	var wet := lerpf(0.03, 0.10, far)
-	var size := 0.22
-	var damping := 0.72
-	match Occlusion.Floor.room_at(global_position):
-		1: # Glass studio
-			size = 0.32
-			damping = 0.48
-		2: # Library
-			size = 0.15
-			damping = 0.88
-			wet *= 0.7
+	var acoustics := Occlusion.room_acoustics(global_position)
+	var size: float = acoustics.get("size", 0.22)
+	var damping: float = acoustics.get("damping", 0.72)
+	var wet_scale: float = acoustics.get("wet_scale", 1.0)
+	wet *= wet_scale
 	_room.room_size = lerpf(_room.room_size, size, blend)
 	_room.damping = lerpf(_room.damping, damping, blend)
 	if zone_send.is_valid():

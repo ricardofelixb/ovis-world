@@ -5,31 +5,29 @@ const WorldContract = preload("res://core/world_contract.gd")
 const SessionState = preload("res://core/session.gd")
 const Presets = preload("res://core/settings/presets.gd")
 const WARMUP := 30
-const Atmosphere = preload("res://worlds/meridian/atmosphere.gd")
 
 
 # Load the scene directly: no interactive camera, world switch or live session startup.
 static func prepare(view: Viewport, session: SessionState, shot: Dictionary) -> Camera3D:
-	if shot.world not in ["testbench", "meridian", "studio"] or shot.preset not in Presets.ROWS:
+	var world_name := str(shot.world)
+	var path := "res://worlds/meridian/desk/studio.tscn" if world_name == "studio" else "res://worlds/%s/%s.tscn" % [world_name, world_name]
+	if (world_name != "studio" and (not world_name.is_valid_ascii_identifier() or not ResourceLoader.exists(path))) or shot.preset not in Presets.ROWS:
 		return null
 	if shot.fixture not in ["empty", "desk", "sheep"]:
 		return null
 	var weather_seed: int = shot.seed
 	seed(weather_seed)
 	view.use_taa = false
-	if shot.world == "testbench" or shot.fixture == "sheep":
+	if world_name == "testbench" or shot.fixture == "sheep":
 		Presets.apply_sampling(view, str(shot.preset))
 	if shot.fixture == "sheep":
 		return preload("res://characters/sheep/turntable.gd").prepare(view, shot)
 	session.focus("fixture:desk" if shot.fixture == "desk" else "")
-	var path := "res://worlds/%s/%s.tscn" % [shot.world, shot.world]
-	if shot.world == "studio":
-		path = "res://worlds/meridian/desk/studio.tscn"
 	var scene := load(path) as PackedScene
 	if not scene:
 		return null
 	var world := scene.instantiate() as Node3D
-	if shot.world != "studio" and not WorldContract.validate(world).is_empty():
+	if world_name != "studio" and not WorldContract.validate(world).is_empty():
 		world.free()
 		return null
 	var camera := _shot_camera(world, shot)
@@ -40,23 +38,26 @@ static func prepare(view: Viewport, session: SessionState, shot: Dictionary) -> 
 		var slot := WorldContract.find_anchor(world, "desk_slot_*")
 		slot.set_meta(&"agent_key", session.focused_agent_key)
 	view.add_child(world)
-	if shot.world == "studio":
+	if world_name == "studio":
 		session.graphics.select(str(shot.preset))
 		session.graphics.apply(view, view.find_world_3d().environment)
 	world.call(&"set_time_weather", shot.time, StringName(str(shot.weather)))
-	if shot.world == "meridian":
-		var district := world.get_node("District") as District
-		var still: bool = shot.get("reduced_motion", true)
-		district.set_reduced_motion(still)
+	if WorldContract.is_playable(world):
+		if world.has_node("District"):
+			var district := world.get_node("District") as District
+			var still: bool = shot.get("reduced_motion", true)
+			district.set_reduced_motion(still)
 		session.graphics.select(str(shot.preset))
 		session.graphics.apply(view, view.find_world_3d().environment)
 	camera.make_current()
-	if shot.world == "meridian" and shot.get("atmosphere", false):
-		var sky := Atmosphere.new()
-		world.add_child(sky)
-		var hour: float = shot.time
-		var freeze: bool = shot.get("reduced_motion", true)
-		sky.capture(hour, StringName(str(shot.weather)), freeze)
+	if shot.get("atmosphere", false) and world.has_method(&"create_atmosphere"):
+		var sky: Node = world.call(&"create_atmosphere")
+		if sky:
+			world.add_child(sky)
+			var hour: float = shot.time
+			var freeze: bool = shot.get("reduced_motion", true)
+			if sky.has_method(&"capture"):
+				sky.call(&"capture", hour, StringName(str(shot.weather)), freeze)
 	return camera
 
 
@@ -65,8 +66,8 @@ static func _shot_camera(world: Node3D, shot: Dictionary) -> Camera3D:
 	if not id.begins_with("shot_"):
 		return null
 	if shot.world != "testbench" and shot.fixture == "desk":
-		var desk := preload("res://worlds/meridian/desk/hero_desk.gd").mount(world)
-		var focus := preload("res://worlds/meridian/desk/closeups.gd").camera_for(desk, id)
+		var desk: Node3D = world.call(&"mount_default_desk") if world.has_method(&"mount_default_desk") else preload("res://worlds/meridian/desk/hero_desk.gd").mount(world)
+		var focus := preload("res://worlds/meridian/desk/closeups.gd").camera_for(desk, id) if desk else null
 		if focus:
 			return focus
 	var cameras := world.find_children(id, "Camera3D", true, false)
@@ -103,7 +104,7 @@ func _initialize() -> void:
 				await RenderingServer.frame_post_draw
 		quit(view.get_texture().get_image().save_png(args[1]))
 		return
-	var sky := view.find_child("Atmosphere", true, false) as Atmosphere
+	var sky := view.find_child("Atmosphere", true, false)
 	var start := camera.global_transform
 	var frames: int = shot.frames
 	for frame in frames:
@@ -112,7 +113,8 @@ func _initialize() -> void:
 		var t := float(frame) / (frames - 1)
 		match shot.clip:
 			"dusk-transition":
-				sky.dusk(t)
+				if sky and sky.has_method(&"dusk"):
+					sky.call(&"dusk", t)
 			"harness-orbit":
 				camera.global_transform = start.rotated(Vector3.UP, TAU * t)
 			"arrival", "approach":

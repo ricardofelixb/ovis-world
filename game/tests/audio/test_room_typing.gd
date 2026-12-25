@@ -2,6 +2,8 @@ extends "res://tests/case.gd"
 
 const RoomTyping = preload("res://core/audio/room_typing.gd")
 const AudioDirector = preload("res://core/audio/audio_director.gd")
+const Occlusion = preload("res://core/audio/occlusion.gd")
+const Floor = preload("res://worlds/meridian/floor.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const SessionState = preload("res://core/session.gd")
 const Peer = preload("res://tests/interaction/speech-interrupt.gd").Peer
@@ -138,6 +140,7 @@ func test_spatial_routing_proximity_cap_focus_skip_and_silence_edges() -> void:
 
 
 func test_typing_behind_the_library_wall_and_reuse_in_the_open() -> void:
+	Occlusion.configure(Floor.new())
 	var session := SessionState.new()
 	var room := preload("res://worlds/meridian/meridian.tscn").instantiate() as Node3D
 	(Engine.get_main_loop() as SceneTree).root.add_child(room)
@@ -185,6 +188,7 @@ func test_typing_behind_the_library_wall_and_reuse_in_the_open() -> void:
 		else:
 			check(typing.stroke_count == before, "idle mug steam never triggers a return key")
 	room.free()
+	Occlusion.clear()
 
 
 func test_floor_change_stops_playing_voices_and_resets_typists() -> void:

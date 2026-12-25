@@ -1,6 +1,6 @@
 extends "res://tests/case.gd"
 
-const Weather = preload("res://worlds/meridian/weather.gd")
+const Weather = preload("res://worlds/shared/weather.gd")
 
 var flashes := 0
 

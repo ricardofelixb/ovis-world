@@ -2,6 +2,8 @@ extends "res://tests/case.gd"
 
 const SessionState = preload("res://core/session.gd")
 const Speaker = preload("res://core/voice/speaker.gd")
+const Occlusion = preload("res://core/audio/occlusion.gd")
+const Floor = preload("res://worlds/meridian/floor.gd")
 const Preview = preload("res://core/settings/voice_preview.gd")
 
 var tree := Engine.get_main_loop() as SceneTree
@@ -14,6 +16,7 @@ var room: AudioEffectReverb
 
 
 func _start() -> void:
+	Occlusion.configure(Floor.new())
 	tree.root.add_child(eye)
 	tree.root.add_child(actor)
 	actor.add_child(speaker)
@@ -49,6 +52,7 @@ func test_reply_uses_the_strongest_partition_on_the_segment() -> void:
 	actor.free()
 	check(filter.cutoff_hz == 20500, "removing a speaking world clears occlusion")
 	eye.free()
+	Occlusion.clear()
 
 
 func test_studio_entrance_panes_meet_the_returns_but_leave_the_door_open() -> void:
@@ -68,6 +72,7 @@ func test_studio_entrance_panes_meet_the_returns_but_leave_the_door_open() -> vo
 	check(filter.cutoff_hz > 18000, "sound travels through the open studio doorway")
 	actor.free()
 	eye.free()
+	Occlusion.clear()
 
 
 func test_turning_away_preserves_consonants() -> void:
@@ -84,6 +89,7 @@ func test_turning_away_preserves_consonants() -> void:
 	check(filter.cutoff_hz >= 10500 and filter.cutoff_hz < 15000, "rear speech keeps detail")
 	actor.free()
 	eye.free()
+	Occlusion.clear()
 
 
 func test_distance_softens_only_roaming_speech() -> void:
@@ -108,6 +114,7 @@ func test_distance_softens_only_roaming_speech() -> void:
 		"centered preview bypasses all room processing")
 	actor.free()
 	eye.free()
+	Occlusion.clear()
 
 
 func test_preroll_interrupt_and_natural_release_reset_the_room() -> void:
@@ -123,6 +130,7 @@ func test_preroll_interrupt_and_natural_release_reset_the_room() -> void:
 	check(filter.cutoff_hz == 20500 and is_equal_approx(room.wet, 0.03), "natural release resets Reply")
 	actor.free()
 	eye.free()
+	Occlusion.clear()
 
 
 func test_moving_through_rooms_changes_voice_depth_and_reflections() -> void:
@@ -144,6 +152,7 @@ func test_moving_through_rooms_changes_voice_depth_and_reflections() -> void:
 	check(filter.cutoff_hz > 1400 and filter.cutoff_hz < 15000, "some detail bends around the library doorway")
 	actor.free()
 	eye.free()
+	Occlusion.clear()
 
 
 func test_speaker_turn_gradually_softens_off_axis_speech() -> void:
@@ -158,3 +167,4 @@ func test_speaker_turn_gradually_softens_off_axis_speech() -> void:
 		"a sideways glance is clearer than facing away")
 	actor.free()
 	eye.free()
+	Occlusion.clear()

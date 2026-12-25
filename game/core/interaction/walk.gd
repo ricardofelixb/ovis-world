@@ -4,7 +4,7 @@ signal footstep(surface: String)
 signal arrived
 signal duck_changed(db: float)
 
-const Floor = preload("res://worlds/meridian/floor.gd")
+const FloorPlan = preload("res://worlds/shared/floor_plan.gd")
 const SessionState = preload("res://core/session.gd")
 const SPEED := 1.35
 const SPRINT_SPEED := 3.3
@@ -47,6 +47,7 @@ const PITCH_LIMIT := 1.4
 
 var body: Node3D
 var eye: Camera3D
+var floor_plan: FloorPlan
 var fov := 80.0
 var seated := false
 var duck_db := 0.0
@@ -87,8 +88,9 @@ var _time := SIT_SECONDS
 @onready var session := get_node("/root/Session") as SessionState
 
 
-func setup(user: Node3D, camera: Camera3D) -> void:
-	navigation_mesh = Floor.new()
+func setup(user: Node3D, camera: Camera3D, plan: FloorPlan = null) -> void:
+	floor_plan = plan if plan else FloorPlan.new()
+	navigation_mesh = floor_plan
 	body = user
 	eye = camera
 	eye.transform = Transform3D(Basis.IDENTITY, STAND)
@@ -102,10 +104,10 @@ func go(point: Vector3) -> bool:
 	if NavigationServer3D.map_get_iteration_id(map) == 0:
 		return false
 	var start := body.global_position
-	# Follow the brass line out of the lift before turning for the desk.
-	if absf(start.x) <= 1 and start.z > 3 and point.x > 3 and point.z < -1:
-		start = Vector3(0, 0, 0.5)
-		_route.append(start)
+	var waypoints := floor_plan.exit_waypoint(start, point)
+	if not waypoints.is_empty():
+		_route.append_array(waypoints)
+		start = waypoints[-1]
 	_route.append_array(NavigationServer3D.map_get_path(map, start, point, true))
 	if _route.is_empty() or _route[-1].distance_to(point) > 0.04:
 		stop()
@@ -296,7 +298,7 @@ func _stride(delta: float, moved: float, speed: float) -> void:
 func _land(intensity: float) -> void:
 	foot = 1 - foot
 	step_intensity = intensity
-	footstep.emit(Floor.surface(body.global_position))
+	footstep.emit(floor_plan.surface(body.global_position) if floor_plan else "oak")
 
 
 func _foot_side() -> float:

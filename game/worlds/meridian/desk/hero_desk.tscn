@@ -3,7 +3,7 @@
 [ext_resource type="Script" path="res://worlds/meridian/desk/hero_desk.gd" id="desk"]
 
 [ext_resource type="PackedScene" path="res://worlds/meridian/desk/folio.scn" id="folio"]
-[ext_resource type="Script" path="res://worlds/meridian/desk/idle_screen.gd" id="card"]
+[ext_resource type="Script" path="res://worlds/shared/idle_screen.gd" id="card"]
 [ext_resource type="Shader" path="res://worlds/meridian/desk/idle_glass.gdshader" id="glass_shader"]
 [ext_resource type="LightmapGIData" path="res://worlds/meridian/desk/joinery.lmbake" id="bake"]
 

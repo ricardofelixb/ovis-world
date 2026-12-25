@@ -7,7 +7,7 @@ const SessionState = preload("res://core/session.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const Picker = preload("res://core/arrival/floor_picker.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
-const Cutaway = preload("res://worlds/meridian/cutaway.gd")
+const WorldContract = preload("res://core/world_contract.gd")
 const PITCH := 1.08
 const LENS := 32.0
 const FLIGHT := 0.50
@@ -26,7 +26,8 @@ var flipped := false
 var desks := preload("overview_desks.gd").new()
 var _binder: Binder
 var _eye: Camera3D
-var _cutaway: Cutaway
+var _cutaway: RefCounted
+var _room_names := PackedStringArray()
 var _flight := 0.0
 var _returning := false
 var _settle := 0.0
@@ -81,8 +82,11 @@ func open(binder: Binder, eye: Camera3D) -> void:
 		for point in region.navigation_mesh.get_vertices() if region.navigation_mesh else PackedVector3Array():
 			_bounds = _bounds.expand(region.global_transform * point)
 	_bounds = _bounds.grow(MARGIN)
-	if binder.get_parent().scene_file_path == "res://worlds/meridian/meridian.tscn":
-		_cutaway = Cutaway.new(binder)
+	var world := binder.get_parent() as Node3D
+	var profile := WorldContract.profile_of(world)
+	_room_names = profile.room_names
+	if world and world.has_method(&"create_cutaway"):
+		_cutaway = world.call(&"create_cutaway", binder)
 	binder.changed.connect(_refresh)
 	_refresh()
 	show()
@@ -90,7 +94,10 @@ func open(binder: Binder, eye: Camera3D) -> void:
 
 
 func _refresh() -> void:
-	desks.populate(_binder, camera, Cutaway.ROOMS if _cutaway else [], _bounds.get_center().z)
+	var rooms := _room_names
+	if _cutaway and _cutaway.has_method(&"room_names"):
+		rooms = _cutaway.call(&"room_names")
+	desks.populate(_binder, camera, rooms, _bounds.get_center().z)
 	if not desks.hover:
 		desks.on_strip = true
 	_layout()
@@ -100,7 +107,7 @@ func close() -> void:
 	if not visible:
 		return
 	if _cutaway:
-		_cutaway.restore(camera)
+		_cutaway.call(&"restore", camera)
 		_cutaway = null
 	if is_instance_valid(_binder):
 		_binder.changed.disconnect(_refresh)
@@ -286,7 +293,7 @@ func _place(screen: Vector2) -> void:
 	camera.global_transform = Transform3D(Basis.from_euler(angles), at)
 	camera.fov = lerpf(_eye.fov, LENS, lift)
 	if _cutaway:
-		_cutaway.reveal(camera, smoothstep(0.02, 0.30, t))
+		_cutaway.call(&"reveal", camera, smoothstep(0.02, 0.30, t))
 	var alpha := smoothstep(0.69, 1.0, t) * (1.0 - smoothstep(0, 0.28, plunge))
 	desks.modulate.a = alpha * (1.0 - beat * 0.45)
 	_strip.modulate.a = alpha

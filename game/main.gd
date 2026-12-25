@@ -1,6 +1,7 @@
 extends Node
 
 const Loader = preload("res://core/world_loader.gd")
+const WorldContract = preload("res://core/world_contract.gd")
 const SessionState = preload("res://core/session.gd")
 const Speaker = preload("res://core/voice/speaker.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
@@ -60,7 +61,10 @@ func _exit_tree() -> void:
 
 
 func _play(room: Node3D) -> void:
-	if not room or room.scene_file_path != "res://worlds/meridian/meridian.tscn":
+	var profile := WorldContract.profile_of(room)
+	if ($Graphics as CanvasLayer).has_method(&"set_world_name"):
+		($Graphics as CanvasLayer).call(&"set_world_name", profile.display_name)
+	if not WorldContract.is_playable(room):
 		return
 	var loader := $WorldLoader as Loader
 	var desktop := preload("res://core/interaction/desktop.gd").new()
