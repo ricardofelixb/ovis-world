@@ -14,7 +14,7 @@ import {
 import { configuredHost } from "./connect";
 import { paneAgentRole } from "./extensions/fork";
 import type { SessionSnapshot } from "./protocol";
-import type { LiveSession } from "./world";
+import { deskRefusal, type LiveSession } from "./world";
 import type { TerminalLoss } from "./pool";
 
 type Publish = (event: OvisEvent) => void;
@@ -91,8 +91,9 @@ async function observe(pc: MachineClient, name: string, transport: OvisTransport
       const contextPercent = matchedOccupant && source ? contextPercentFrom(source.context, source.state_labels) : undefined;
       const modelLabel = matchedOccupant && source ? sanitizeModelLabel(source.state_labels?.["agent.model"]) : undefined;
       const backgroundTasks = matchedOccupant && source ? sanitizeBackgroundTasks(source.background_tasks) : undefined;
-      return { ...row, target: pane ? row.target : null, displayLabel, parent_pane_id: pane?.parent_pane_id,
-        ...(matchedOccupant && source && row.agent === source.agent && !row.targetRefusal && {
+      const targetRefusal = deskRefusal(row);
+      return { ...row, targetRefusal, target: pane ? row.target : null, displayLabel, parent_pane_id: pane?.parent_pane_id,
+        ...(matchedOccupant && source && row.agent === source.agent && !targetRefusal && {
           previewStamp: previewStamp(metadata, source), previewRevision: source.revision,
         }),
         ...(paneName && { paneName }),

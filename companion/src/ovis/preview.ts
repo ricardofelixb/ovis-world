@@ -5,6 +5,7 @@ import type { Send } from "../ipc/server";
 import { sanitizeText, statusTime, type AgentRecord, type WorldModel } from "../model";
 import { cutText, sameAgentSession, type ConversationResponse, type ConversationTurn, type SessionSnapshot } from "./protocol";
 import { describeCommand, describeStep } from "./steps";
+import { deskRefusal } from "./world";
 
 export interface PreviewRequest { id: string; agent_key: string }
 
@@ -719,7 +720,7 @@ export async function verifiedOccupant(transport: OvisTransport, agent: AgentRec
   const rows = sessions.filter(r => r.paneId === paneId);
   const panes = snapshot.panes.filter(p => p.pane_id === paneId);
   const row = rows[0], pane = panes[0];
-  if (rows.length !== 1 || panes.length !== 1 || !row || !pane || row.targetRefusal || !!pane.parent_pane_id !== !!agent.helper ||
+  if (rows.length !== 1 || panes.length !== 1 || !row || !pane || deskRefusal(row) || !!pane.parent_pane_id !== !!agent.helper ||
       pane.turn_failed || pane.restore_error || (pane.agent_session && pane.agent_session.agent !== agentKind) ||
       !terminalId?.trim() || !workspaceId?.trim() || !row.tabId?.trim() || row.tabId !== pane.tab_id ||
       row.terminalId !== terminalId || pane.terminal_id !== terminalId || row.workspaceId !== workspaceId || pane.workspace_id !== workspaceId ||
