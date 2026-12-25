@@ -52,8 +52,8 @@ const BLOCKS := [
 # X, yaw in degrees, Z of each room's pull request board, clear of aisles & columns.
 const PR_BOARDS := [
 	Vector3(12.2, -60, -3.65),
-	Vector3(-11.45, 90, -1.15),
-	Vector3(-27.6, 90, -1.0),
+	Vector3(-11.70, 90, -4.15),
+	Vector3(-27.6, 90, -1.65),
 ]
 
 # Solid double-sided timber library divider between Study desks & Salon (X = -18.6).
@@ -85,7 +85,8 @@ func _init() -> void:
 	var static_blocks: Array[Rect2] = []
 	static_blocks.assign(BLOCKS)
 	var parts: Array[Rect2] = []
-	parts.assign(PARTITIONS)
+	for part: Rect2 in PARTITIONS:
+		parts.append(snap_bounds(part))
 	build_navmesh(Vector2(-28.25, 16.5), Vector2(-6.0, 6.0), static_blocks, parts, STATIONS, PR_BOARDS)
 	var glass := partition_bounds(GLASS_PARTITIONS)
 	_glass_door = {"wall": glass[0], "jamb": glass[1], "normal": Vector3.RIGHT, "axis": Vector3.BACK}
