@@ -12,7 +12,7 @@ import { speechChannel, voicePreview } from "../voice/reply";
 
 type RoamTarget = { agent_key: string; stamp: string; agent: AgentRecord; sending?: boolean; liveKey?: string; unbound?: boolean };
 type Talk = Extract<DeskAction, { type: "talk.begin" }> & RoamTarget;
-type Broadcast = { type: "broadcast.begin"; clip_id: number; targets: RoamTarget[]; initialSkipped: number };
+type Broadcast = { type: "broadcast.begin"; clip_id: number; targets: RoamTarget[]; total: number };
 type Take = (Extract<DeskAction, { type: "voice.begin" }> | Talk | Broadcast) & { processing: boolean };
 const changed = "Agent changed or unavailable. Check the desk.";
 
@@ -72,7 +72,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
     }
     if (bound.type === "broadcast.begin") {
       return !signal.aborted && !focused && !world().needsSnapshot &&
-        bound.targets.some(t => validRoamTarget(t, false, true));
+        bound.targets.some(t => t.sending || validRoamTarget(t, false, true));
     }
     const { agent_key, input_id } = bound;
     const a = current();
@@ -149,13 +149,12 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
     } finally { if (!submitted) arm?.finish(); }
   }
   async function submitBroadcast(bound: Take & Broadcast, text: string, owner: AbortSignal): Promise<DeliveryOutcome> {
-    const total = bound.targets.length + bound.initialSkipped;
-    if (take !== bound || owner.aborted) return { error: changed, sent: 0, skipped: total };
+    if (take !== bound || owner.aborted) return { error: changed, sent: 0, skipped: bound.total };
     const deadline = deliveryDeadline(owner);
     const drive = await canDrive(transport, deadline).catch(() => false);
-    if (!drive) return { error: "Drive permission required.", sent: 0, skipped: total };
-    const results = await Promise.all(bound.targets.map(async t => {
-      if (take !== bound || deadline.aborted || !validRoamTarget(t, false, true)) return changed;
+    if (!drive) return { error: "Drive permission required.", sent: 0, skipped: bound.total };
+    const results = await Promise.all([...bound.targets].map(async t => {
+      if (take !== bound || deadline.aborted || !bound.targets.includes(t) || !validRoamTarget(t, false, true)) return changed;
       try {
         const [pane, prompt] = await Promise.all([
           verifiedOccupant(transport, t.agent, deadline, "submit"),
@@ -165,7 +164,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         if (prompt.prompt !== null || prompt.restored || pane.agent_status === "blocked") {
           return "Resolve the prompt at the desk first.";
         }
-        if (take !== bound || deadline.aborted || !validRoamTarget(t, false, true)) return changed;
+        if (take !== bound || deadline.aborted || !bound.targets.includes(t) || !validRoamTarget(t, false, true)) return changed;
         t.sending = true;
         await session(t.agent).send(text, { signal: deadline, ...t.agent.target && { target: t.agent.target } });
         return "";
@@ -175,7 +174,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
     }));
     const sent = results.filter(r => r === "").length;
     const failures = results.filter(r => r !== "");
-    const skipped = failures.length + bound.initialSkipped;
+    const skipped = bound.total - sent;
     if (sent > 0) return { error: "", sent, skipped };
     const unique = new Set(failures);
     const sharedReason = unique.size === 1 ? [...unique][0] : "";
@@ -214,11 +213,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
     if (!current()) scope?.abort();
     if (paste && !valid(paste)) cancelPaste();
     if (take?.type === "broadcast.begin" && !signal.aborted && !focused && !world().needsSnapshot) {
-      const kept = take.targets.filter(t => validRoamTarget(t, false, true));
-      if (kept.length !== take.targets.length) {
-        take.initialSkipped += take.targets.length - kept.length;
-        take.targets = kept;
-      }
+      take.targets = take.targets.filter(t => t.sending || validRoamTarget(t, false, true));
     }
     if (take && !valid(take)) {
       if (take.type === "talk.begin" || take.type === "broadcast.begin" || take.processing) send({ type: "voice.end", clip_id: take.clip_id,
@@ -307,7 +302,6 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
           return send({ type: "voice.end", clip_id: msg.clip_id, error: voice?.reason || changed });
         }
         const targets: RoamTarget[] = [];
-        let initialSkipped = 0;
         for (const entry of msg.targets) {
           const agent = world().agents[entry.agent_key];
           const candidate: RoamTarget | undefined = agent && {
@@ -315,21 +309,18 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
           };
           if (candidate && !signal.aborted && !world().needsSnapshot && validRoamTarget(candidate, false, true)) {
             targets.push(candidate);
-          } else {
-            initialSkipped++;
           }
         }
         if (!targets.length) {
           return send({ type: "voice.end", clip_id: msg.clip_id, error: "No available agents." });
         }
-        take = { type: "broadcast.begin", clip_id: msg.clip_id, targets, initialSkipped, processing: false };
+        take = { type: "broadcast.begin", clip_id: msg.clip_id, targets, total: msg.targets.length, processing: false };
         return;
       }
       case "broadcast.drop": {
         if (take?.type === "broadcast.begin" && !take.processing && take.clip_id === msg.clip_id) {
           const kept = take.targets.filter(t => t.agent_key !== msg.agent_key && t.liveKey !== msg.agent_key);
           if (kept.length !== take.targets.length) {
-            take.initialSkipped += take.targets.length - kept.length;
             take.targets = kept;
             if (!take.targets.length) cancel();
           }

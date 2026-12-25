@@ -14,8 +14,10 @@ async function fixture(options: {
   drive?: boolean;
   driftPane?: string;
   transcribeHook?: () => void;
+  holdPrompt?: (pane: string) => Promise<void>;
+  beforeSubmitReceipt?: () => Promise<void>;
 } = {}) {
-  const { speechInstalled = false, sendError, promptPane, driftPane, transcribeHook } = options;
+  const { speechInstalled = false, sendError, promptPane, driftPane, transcribeHook, holdPrompt, beforeSubmitReceipt } = options;
   let drive = options.drive ?? true;
   let drifted = false;
   const owner = new AbortController();
@@ -38,8 +40,17 @@ async function fixture(options: {
   }, {
     role: () => drive ? "drive" : "watch",
     targets: pane => (drifted && pane === driftPane) ? "codex:drifted" : `codex:${pane}`,
+    beforeSubmitReceipt,
   });
-  const config = { url: fake.url };
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (holdPrompt && url.pathname.endsWith("/pane/prompt")) {
+      const pane = url.searchParams.get("pane_id") ?? "";
+      await holdPrompt(pane);
+    }
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  const config = { url: fake.url, fetchImpl };
   let world = emptyWorld();
   await discover(initial.signal, event => {
     world = reduce(world, withSpeech(event, speechInstalled)).model;
@@ -245,6 +256,67 @@ test("broadcast.drop permanently removes a recipient before send", async () => {
     expect(end).toEqual({ type: "voice.end", clip_id: 10, error: "", sent: 1, skipped: 1 });
     expect(f.submits().map(s => s.pane_id)).toEqual(["lead-a"]);
   } finally {
+    await f.close();
+  }
+});
+
+test("target pruned while host check is open never receives submit even if cleared before release", async () => {
+  const entered = Promise.withResolvers<void>();
+  const release = Promise.withResolvers<void>();
+  const f = await fixture({
+    holdPrompt: async pane => {
+      if (pane === "lead-b") {
+        entered.resolve();
+        await release.promise;
+      }
+    },
+  });
+  try {
+    const a = f.byPane("lead-a"), b = f.byPane("lead-b");
+    f.card.action({
+      type: "broadcast.begin", clip_id: 11,
+      targets: [{ agent_key: a.key, stamp: a.previewStamp! }, { agent_key: b.key, stamp: b.previewStamp! }],
+    });
+    f.card.action({ type: "voice.clip", id: 11, wav: new Uint8Array(6400) });
+    await entered.promise;
+    f.setBlocked("lead-b", true);
+    f.setBlocked("lead-b", false);
+    release.resolve();
+    const end = await f.waitEnd();
+    expect(end).toEqual({ type: "voice.end", clip_id: 11, error: "", sent: 1, skipped: 1 });
+    expect(f.submits().map(s => s.pane_id)).toEqual(["lead-a"]);
+  } finally {
+    release.resolve();
+    await f.close();
+  }
+});
+
+test("target blocked after dispatch before receipt keeps sent + skipped equal to total", async () => {
+  const release = Promise.withResolvers<void>();
+  let hits = 0;
+  const bothDispatched = Promise.withResolvers<void>();
+  const f = await fixture({
+    beforeSubmitReceipt: async () => {
+      hits++;
+      if (hits === 2) bothDispatched.resolve();
+      await release.promise;
+    },
+  });
+  try {
+    const a = f.byPane("lead-a"), b = f.byPane("lead-b");
+    f.card.action({
+      type: "broadcast.begin", clip_id: 12,
+      targets: [{ agent_key: a.key, stamp: a.previewStamp! }, { agent_key: b.key, stamp: b.previewStamp! }],
+    });
+    f.card.action({ type: "voice.clip", id: 12, wav: new Uint8Array(6400) });
+    await bothDispatched.promise;
+    f.setBlocked("lead-b", true);
+    release.resolve();
+    const end = await f.waitEnd();
+    expect(end).toEqual({ type: "voice.end", clip_id: 12, error: "", sent: 2, skipped: 0 });
+    expect(f.submits().map(s => s.pane_id).sort()).toEqual(["lead-a", "lead-b"]);
+  } finally {
+    release.resolve();
     await f.close();
   }
 });
