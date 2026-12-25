@@ -367,6 +367,7 @@ func _sync_atmosphere() -> void:
 		var fmat: ShaderMaterial = _foliage_mats[key]
 		fmat.set_shader_parameter(&"rain", _rain)
 		fmat.set_shader_parameter(&"daylight", daylight)
+		fmat.set_shader_parameter(&"cloud", _cloud)
 		fmat.set_shader_parameter(&"dusk", dusk)
 		fmat.set_shader_parameter(&"still", _reduced_motion)
 		fmat.set_shader_parameter(&"low_detail", _low_detail)

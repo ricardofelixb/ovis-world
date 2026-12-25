@@ -13,6 +13,7 @@ uniform float sway_strength = 0.16;
 uniform float vein_scale = 12.0;
 
 uniform float rain = 0.0;
+uniform float cloud = 0.0;
 uniform float daylight = 1.0;
 uniform float dusk = 0.0;
 uniform bool still = false;
@@ -138,7 +139,9 @@ void fragment() {
 		col *= mix(vec3(0.34, 0.60, 0.74), vec3(1.24, 1.19, 0.90), variation);
 	}
 	float haze = smoothstep(26.0, 73.0, length(VERTEX)) * daylight;
-	EMISSION = vec3(0.099, 0.19, 0.18) * haze + col * opening * daylight * (1.0 - wet) * 0.48;
+	// Match the direct light attenuation in Selva's atmosphere.
+	float sunlit = opening * daylight * (1.0 - 0.84 * cloud) * (1.0 - wet);
+	EMISSION = vec3(0.099, 0.19, 0.18) * haze + col * sunlit * 0.48;
 	ALBEDO = max(col * light * (1.0 - haze * 0.55), vec3(0.0));
 	BACKLIGHT = max(sss * light * 0.54, vec3(0.0));
 	ROUGHNESS = clamp(rough, 0.10, 0.92);
