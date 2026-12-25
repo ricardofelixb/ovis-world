@@ -3,7 +3,7 @@ extends "res://tests/case.gd"
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const SessionState = preload("res://core/session.gd")
 const Room = preload("res://worlds/meridian/meridian.tscn")
-const Neon = preload("res://worlds/meridian/workspace_neon.gd")
+const Neon = preload("res://worlds/shared/workspace_neon.gd")
 
 
 func test_directory_names_idle_machines_and_numbers_their_overflow_separately() -> void:
