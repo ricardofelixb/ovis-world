@@ -430,30 +430,141 @@ func test_speaking_cast_keeps_eye_contact_through_a_work_update() -> void:
 	eye.free()
 
 
-func test_long_reply_looks_aside_without_resuming_typing_or_turning_back() -> void:
+func test_long_reply_keeps_steady_eye_contact_across_gaps_and_returns_to_work() -> void:
 	var root := (Engine.get_main_loop() as SceneTree).root
 	var eye := Camera3D.new()
 	root.add_child(eye)
-	eye.position = Vector3(0, .58, -2)
+	var desk := preload("res://worlds/meridian/desk/hero_desk.tscn").instantiate() as Node3D
+	root.add_child(desk)
+	var seat := desk.get_node("seat_mascot") as Node3D
+	var screen := desk.get_node("monitor_surface") as Node3D
+	var sheep := preload("res://characters/sheep/animated_sheep.tscn").instantiate() as Speaker.Sheep
+	seat.add_child(sheep)
+	sheep.input.state = &"working"
+	sheep.input.intensity = 1.0
+	var cast := Speaker.Cast.new()
+	seat.add_child(cast)
+	cast.set_mood(&"stab")
+	cast.set_typing(1.0)
+	var mini := Speaker.DeskMiniature.new(&"penguin", "h")
+	seat.add_child(mini)
+	mini.pose({"attention":"working"}, false, false, false)
 	var cues := preload("res://core/presentation/desk_cues.gd").new()
-	var actor := Speaker.Cast.new()
-	root.add_child(actor)
-	cues.actor = actor
+	cues.actor = cast
 	cues._animate = true
 	cues._burst = .7
 	check(cues.is_typing_burst(), "keyboard sounds before the reply")
-	actor.reply.speaking = true
-	var head := actor.get_node("Head") as Node3D
-	var glanced := false
-	for i in 550:
-		actor._process(.01)
-		if i > 180 and absf(head.rotation.y) > .1 and actor.basis.z.z < -.95:
-			glanced = true
-	check(glanced, "a rear conversation includes a reachable glance")
-	check(not cues.is_typing_burst(), "no clicks while the speaker has turned away from the keys")
-	actor.reply.speaking = false
-	for i in 130:
-		actor._process(.01)
-	check(cues.is_typing_burst(), "desk can type after the speaker settles")
-	actor.free()
+	var cast_head := cast.get_node("Head") as Node3D
+	var mini_head := mini.get_node("Head") as Node3D
+	for z_side: float in [2.0, -2.0]:
+		var label := "front" if z_side > 0.0 else "rear"
+		eye.global_position = seat.to_global(Vector3(0, 1.0, z_side))
+		sheep.reply.speaking = true
+		cast.reply.speaking = true
+		mini.reply.speaking = true
+		var settle := 50 if z_side > 0.0 else 180
+		for i in 600:
+			sheep.advance(.01)
+			cast._process(.01)
+			mini._process(.01)
+			check(not sheep.reply.glance and not cast.reply.glance and not mini.reply.glance,
+				"%s reply never triggers screen glance" % label)
+			check(not cues.is_typing_burst(), "%s reply suppresses typing clicks" % label)
+			if i >= settle:
+				var sheep_eye_local := sheep.to_local(eye.global_position)
+				var screen_dist := sheep.gaze.eyes.global_position.distance_to(screen.global_position)
+				check(sheep.gaze.eyes.position.distance_to(sheep_eye_local) < .12 and screen_dist > .5,
+					"%s sheep eyes stay on listener, not display (tick %d)" % [label, i])
+				check(sheep.gaze.head.position.y > .8,
+					"%s sheep head stays up on listener (tick %d)" % [label, i])
+				check(not sheep.contact.arms[0].active and not sheep.contact.arms[1].active,
+					"%s sheep keeps hooves off keyboard while speaking" % label)
+				check(cast_head.rotation.x < 0.0 and absf(cast_head.rotation.y) < .06
+					and Vector2(cast_head.rotation.x, cast_head.rotation.y).distance_to(cast._reading) > .2,
+					"%s cast keeps steady eye contact without side or screen snap (tick %d)" % [label, i])
+				check(mini_head.rotation.x < .1,
+					"%s miniature keeps head up on listener without display snap (tick %d)" % [label, i])
+				if z_side < 0.0:
+					check(sheep.basis.z.z < -.95 and cast.basis.z.z < -.95,
+						"%s speakers remain turned toward listener" % label)
+		# Brief 250 ms inter-sentence gap must hold engagement and eye contact steady.
+		sheep.reply.speaking = false
+		cast.reply.speaking = false
+		mini.reply.speaking = false
+		for i in 25:
+			sheep.advance(.01)
+			cast._process(.01)
+			mini._process(.01)
+			check(sheep.reply.engaged and cast.reply.engaged and mini.reply.engaged,
+				"%s 250 ms gap keeps reply engaged" % label)
+			check(sheep.gaze.eyes.position.y > .85 and sheep.gaze.head.position.y > .8,
+				"%s sheep holds gaze through inter-sentence gap" % label)
+			check(cast_head.rotation.x < 0.0 and absf(cast_head.rotation.y) < .06,
+				"%s cast holds gaze through inter-sentence gap" % label)
+			check(mini_head.rotation.x < .1,
+				"%s miniature holds gaze through inter-sentence gap" % label)
+			check(not cues.is_typing_burst(), "%s gap does not resume typing" % label)
+		sheep.reply.speaking = true
+		cast.reply.speaking = true
+		mini.reply.speaking = true
+		for i in 40:
+			sheep.advance(.01)
+			cast._process(.01)
+			mini._process(.01)
+			check(sheep.gaze.eyes.position.y > .85 and cast_head.rotation.x < 0.0 and mini_head.rotation.x < .1,
+				"%s next sentence continues without dip" % label)
+		# Natural finish settles smoothly back to the desk and resumes typing.
+		sheep.reply.speaking = false
+		cast.reply.speaking = false
+		mini.reply.speaking = false
+		for i in 190:
+			sheep.advance(.01)
+			cast._process(.01)
+			mini._process(.01)
+		check(not sheep.reply.engaged and not cast.reply.engaged and not mini.reply.engaged,
+			"%s natural end disengages" % label)
+		check(sheep.basis.is_equal_approx(Basis.IDENTITY) and cast.basis.is_equal_approx(Basis.IDENTITY)
+			and mini.basis.is_equal_approx(Basis.IDENTITY.scaled(Vector3.ONE * mini.SIZE)),
+			"%s natural end restores desk orientation" % label)
+		check(cues.is_typing_burst(), "%s desk resumes typing after speaker settles" % label)
+		var screen_aim := screen.to_local(sheep.gaze.eyes.global_position)
+		check(absf(screen_aim.x) < .3 and absf(screen_aim.y) < .17 and absf(screen_aim.z) < .05,
+			"%s sheep returns gaze to monitor after finishing" % label)
+		check(Vector2(cast_head.rotation.x, cast_head.rotation.y).distance_to(cast._reading) < .1,
+			"%s cast returns gaze to display after finishing" % label)
+	# Queued back-to-back sentences keep addressing active before PCM arrives, and
+	# explicit interrupt releases hold immediately so return starts without delay.
+	var speaker := Speaker.new()
+	root.add_child(speaker)
+	speaker.mount()
+	eye.global_position = seat.to_global(Vector3(0, 1.0, -2.0))
+	speaker.roaming_source = weakref(cast)
+	var pcm := PackedByteArray()
+	pcm.resize(160 * MS)
+	pcm.encode_s16(0, 6000)
+	speaker.sentence({"sentence_id":1, "text":"First.", "final":false})
+	speaker.chunk(_packet(1, 0, pcm))
+	speaker._process(.02)
+	check(cast.reply.speaking, "speaker activates addressing on first sentence")
+	speaker.sentence({"sentence_id":1, "text":"First.", "final":true, "more":true})
+	speaker.sentence({"sentence_id":2, "text":"Second.", "final":false})
+	speaker.queue[0].cursor = speaker.queue[0].data.size()
+	speaker._poses.clear()
+	speaker._process(.01)
+	check(speaker.queue.size() == 1 and speaker.queue[0].id == 2, "first sentence pops into queued second sentence")
+	speaker._process(.01)
+	check(cast.reply.speaking, "queued back-to-back sentence keeps speaking true before PCM arrives")
+	for i in 140:
+		cast._process(.01)
+	check(cast.basis.z.z < -.95, "cast faces rear listener before interrupt")
+	var yaw_before := absf(cast.reply.yaw)
+	speaker.interrupt()
+	cast._process(.1)
+	check(absf(cast.reply.yaw) < yaw_before - .05, "interrupt drops hold and begins returning immediately")
+	for i in 120:
+		cast._process(.01)
+	check(not cast.reply.engaged and cast.basis.is_equal_approx(Basis.IDENTITY) and cues.is_typing_burst(),
+		"interrupt returns cast to desk and resumes typing")
+	speaker.free()
+	desk.free()
 	eye.free()

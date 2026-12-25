@@ -439,9 +439,7 @@ func _pose(delta: float) -> void:
 	var pleased := maxf(joy, maxf(stretch * 0.85, coffee_lift * 0.75))
 	var bob := sin(t*2.3) * .004 + joy * (.018 + .012*sin(12*_elapsed)) + stretch * 0.024
 	var glance := _aim
-	if reply.engaged:
-		glance = _reading if reply.glance else _aim
-	elif _listening or nodding:
+	if reply.engaged or _listening or nodding:
 		glance = _aim
 	elif engaged and habit == &"":
 		glance = _reading

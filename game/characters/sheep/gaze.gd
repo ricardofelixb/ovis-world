@@ -50,7 +50,7 @@ func _init(body: Node3D, rig: Skeleton3D) -> void:
 
 func advance(input: State, pose: StringName, delta: float, reply: ReplyTurn) -> void:
 	var reading := (input.state == &"working" or (input.preparing and input.state in [&"idle", &"done-unseen"])) \
-		and not input.listening and not input.nodding and (not reply.engaged or reply.glance)
+		and not input.listening and not input.nodding and not reply.engaged
 	_expression(pose, input.speaking_envelope, delta, reading)
 	if pose == &"still":
 		trail.clear()
@@ -65,7 +65,7 @@ func advance(input: State, pose: StringName, delta: float, reply: ReplyTurn) -> 
 			var row := 0.16 - clampi(input.cursor_row, 0, 23) * 0.014
 			target = eyes.get_parent_node_3d().to_local(screen.to_global(Vector3(0, row, 0)))
 	elif reply.engaged:
-		target = Vector3(0, .32, .63) if reply.glance else reply.focus
+		target = reply.focus
 	elif input.listening or input.nodding or input.user_distance <= 2.5 or input.speaking_envelope > 0:
 		target = eyes.get_parent_node_3d().to_local(input.user_position)
 	elif pose == &"glance":
