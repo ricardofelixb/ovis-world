@@ -94,6 +94,7 @@ for (const problem of ["upload", "path", "terminal-insert"]) test(`image paste r
 });
 
 const visibleAnswers: Record<string, string> = {
+  "unbound-visible-target-off": "The sky is clear.",
   "unbound-visible-slash": "Use the switch to turn it on/off.",
   "unbound-visible-list": "Here’s what you’ll see:\n\n• 🔊 Sound on\n• 🔇 Sound off",
   "unbound-visible-short": "✅",
@@ -139,6 +140,8 @@ for (const scenario of [
       { at_ms: 2, roster: [{ ...finished, conversation: "replacement", finish_id: 9 }] },
     ] } : scenario.startsWith("speech-interrupt") || scenario === "no-engine" ? "session-switch" : scenario, {
       manualReceipt: scenario === "send-errors",
+      refusals: scenario === "unbound-visible-target-off"
+        ? { p1: { code: "codex_target_off", message: "No bound Codex target" } } : undefined,
       transcript: visibleOnly ? "Sky?" : undefined,
       visible: () => visible,
       conversation: () => {
@@ -194,11 +197,13 @@ for (const scenario of [
         ws.send(packet);
       };
       if (visibleOnly) {
-        expect(row).toMatchObject({ target: null, capabilities: { send: false } });
+        expect(row).toMatchObject({ target: null, refusal: null, capabilities: { send: false } });
+        expect(row!.previewStamp).toBeTruthy();
         send("talk.begin", { agent_key, stamp: row!.previewStamp, voice: "anna", clip_id: 1 });
         clip(1);
         expect(await waitFor("voice.end")).toMatchObject({ clip_id: 1, error: "" });
-        expect(writes()).toMatchObject([{ type: "submit", text: "Sky?" }]);
+        expect(writes()).toMatchObject([{ type: "submit", pane_id: "p1", agent_only: true, text: "Sky?" }]);
+        expect(writes()[0]).not.toHaveProperty("expected_target");
         fake.advance(1);
         await until(() => row?.attention === "working");
         // V needs a verified baseline. Recover on the first read after submission.
@@ -222,6 +227,10 @@ for (const scenario of [
         } else await Bun.sleep(200);
         expect(requests.map(r => r.text)).toEqual(expected);
         expect(requests.every(r => r.voice === "anna" && r.text.length <= 1000)).toBeTrue();
+        if (scenario === "unbound-visible-target-off") {
+          send("desk.preview.read", { id: "desk-1", agent_key });
+          expect(await waitFor("desk.preview")).toMatchObject({ agent_key, prompt: "Sky?", text: answer });
+        }
         send("bye");
         expect(await child.exited).toBe(0);
         return;
