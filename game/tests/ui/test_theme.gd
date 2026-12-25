@@ -120,7 +120,7 @@ func test_option_button_chevron_is_inset_without_crowding_text() -> void:
 		picker.layout_direction = direction
 		panel.add_child(picker)
 		pickers.append(picker)
-	check(pickers.size() == 4, "graphics preset and weather pickers plus both layouts checked")
+	check(pickers.size() == 5, "world, graphics preset and weather pickers plus both layouts checked")
 	for node: Node in pickers:
 		var picker := node as OptionButton
 		var mirrored := picker.is_layout_rtl()

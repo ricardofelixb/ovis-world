@@ -14,7 +14,11 @@ const VOICE_ERRORS := {
 const DOUBLE_CLICK_MS := 500
 var open_url: Callable = func(url: String) -> Error: return OS.shell_open(url)
 var request_latest: Callable
+var discover_worlds: Callable
 var _picker := OptionButton.new()
+var _world_section := VBoxContainer.new()
+var _world_picker := OptionButton.new()
+var _worlds: Array[Dictionary] = []
 var _scale_label := Label.new()
 var _scale_slider := HSlider.new()
 var _scale_dragging := false
@@ -90,6 +94,7 @@ func _ready() -> void:
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation", 8)
 	_section(column, "Graphics")
+	_picker.name = "PresetPicker"
 	column.add_child(_picker)
 	for key: String in _graphics.ROWS:
 		_picker.add_item(key.capitalize())
@@ -154,6 +159,7 @@ func _ready() -> void:
 	close.text = "Close (Esc)"
 	close.pressed.connect(hide)
 	heading.add_child(close)
+	_world(column)
 	_options(column)
 	_updates(column)
 	get_viewport().size_changed.connect(_resize)
@@ -163,6 +169,7 @@ func _ready() -> void:
 		_refresh_keys()
 		if visible:
 			_refresh_world_title()
+			_sync_world_selection()
 			_refresh_dictation()
 			_refresh_machines()
 			_picker.grab_focus()
@@ -178,25 +185,148 @@ func _ready() -> void:
 			_machines_fold.button_pressed = false
 			_ask_remove(false)
 			_preview.cancel())
-	get_tree().node_added.connect(func(node: Node) -> void:
-		if node is WorldEnvironment and node.get_viewport() == get_viewport():
-			_apply.call_deferred())
+	get_tree().node_added.connect(_on_node_added)
 	_apply()
+
+
+func _exit_tree() -> void:
+	var tree := get_tree()
+	if tree and tree.node_added.is_connected(_on_node_added):
+		tree.node_added.disconnect(_on_node_added)
+	var viewport := get_viewport()
+	if viewport and viewport.size_changed.is_connected(_resize):
+		viewport.size_changed.disconnect(_resize)
+	if _comfort:
+		if _comfort.changed.is_connected(_refresh_voices):
+			_comfort.changed.disconnect(_refresh_voices)
+		if _comfort.changed.is_connected(_refresh_dictation):
+			_comfort.changed.disconnect(_refresh_dictation)
+		if _comfort.changed.is_connected(_refresh_machines):
+			_comfort.changed.disconnect(_refresh_machines)
+	if _session:
+		if _session.mirror.changed.is_connected(_refresh_dictation):
+			_session.mirror.changed.disconnect(_refresh_dictation)
+		if _session.mirror.changed.is_connected(_refresh_machines):
+			_session.mirror.changed.disconnect(_refresh_machines)
+		if _session.link.state_changed.is_connected(_refresh_dictation):
+			_session.link.state_changed.disconnect(_refresh_dictation)
+		if _session.link.state_changed.is_connected(_refresh_voice_setup):
+			_session.link.state_changed.disconnect(_refresh_voice_setup)
+		if _session.link.state_changed.is_connected(_refresh_machines):
+			_session.link.state_changed.disconnect(_refresh_machines)
+		if _session.link.received.is_connected(_on_link_received):
+			_session.link.received.disconnect(_on_link_received)
+		if _session.input_focus_changed.is_connected(_on_input_focus_changed):
+			_session.input_focus_changed.disconnect(_on_input_focus_changed)
+
+
+func _on_node_added(node: Node) -> void:
+	if is_inside_tree() and node is WorldEnvironment and node.get_viewport() == get_viewport():
+		_apply.call_deferred()
 
 
 func set_world_name(world_name: String) -> void:
 	_title.text = "%s   /   Settings" % (world_name if not world_name.is_empty() else "Ovis World")
+	_sync_world_selection()
 
 
-func _refresh_world_title() -> void:
+func _world_loader() -> Node:
 	var parent := get_parent()
 	var loader := parent.get_node_or_null("WorldLoader") if parent else null
 	if not loader and parent and parent.get("world") is Node3D:
 		loader = parent
+	return loader
+
+
+func _current_world_id(loader: Node) -> StringName:
+	if loader:
+		var loaded_id: Variant = loader.get("current_world_id")
+		if loaded_id is StringName:
+			var id_name: StringName = loaded_id
+			if not id_name.is_empty():
+				return id_name
+		var current: Variant = loader.get("world")
+		if current is Node3D:
+			var world: Node3D = current
+			var profile_id := WorldContract.profile_of(world).id
+			if not profile_id.is_empty():
+				return profile_id
+	return StringName(_comfort.world) if _comfort else WorldContract.DEFAULT_WORLD
+
+
+func _refresh_world_title() -> void:
+	var loader := _world_loader()
 	var current: Variant = loader.get("world") if loader else null
 	if current is Node3D:
 		var world: Node3D = current
 		set_world_name(WorldContract.profile_of(world).display_name)
+
+
+func _world(column: VBoxContainer) -> void:
+	column.add_child(_world_section)
+	_section(_world_section, "World")
+	_world_picker.name = "WorldPicker"
+	_world_section.add_child(_world_picker)
+	_world_picker.item_selected.connect(_on_world_selected)
+	_refresh_worlds()
+
+
+func _refresh_worlds() -> void:
+	var source := discover_worlds if discover_worlds.is_valid() else WorldContract.discover_worlds
+	var raw: Variant = source.call()
+	_worlds.clear()
+	if raw is Array:
+		var entries: Array = raw
+		for entry: Variant in entries:
+			if entry is Dictionary:
+				var info: Dictionary = entry
+				if info.has("id"):
+					_worlds.append(info)
+	_world_picker.clear()
+	for entry: Dictionary in _worlds:
+		var id := StringName(str(entry["id"]))
+		var label := str(entry.get("name", ""))
+		_world_picker.add_item(label if not label.is_empty() else String(id).capitalize())
+	_world_section.visible = not _worlds.is_empty()
+	_sync_world_selection()
+
+
+func _sync_world_selection() -> void:
+	if _worlds.is_empty():
+		return
+	var active := _current_world_id(_world_loader())
+	var target_index := 0
+	for i in _worlds.size():
+		if StringName(str(_worlds[i]["id"])) == active:
+			target_index = i
+			break
+	if _world_picker.selected != target_index:
+		_world_picker.select(target_index)
+
+
+func _on_world_selected(index: int) -> void:
+	if index < 0 or index >= _worlds.size():
+		return
+	var target_id := StringName(str(_worlds[index]["id"]))
+	var loader := _world_loader()
+	if loader and loader.has_method(&"is_switching") and loader.call(&"is_switching") == true:
+		_sync_world_selection()
+		return
+	var current_id := _current_world_id(loader)
+	if not loader:
+		_comfort.set_world(String(target_id))
+		return
+	if target_id == current_id:
+		_comfort.set_world(String(target_id))
+		return
+	loader.call(&"switch_to", target_id)
+	var accepted: bool = (loader.has_method(&"is_switching") and loader.call(&"is_switching") == true) \
+		or _current_world_id(loader) == target_id
+	if accepted:
+		_comfort.set_world(String(target_id))
+		hide()
+	else:
+		_sync_world_selection()
 
 
 static func _motion_blur_label(value: int) -> String:
@@ -449,17 +579,23 @@ func _voices(column: VBoxContainer) -> void:
 	_session.mirror.changed.connect(_refresh_dictation)
 	_session.link.state_changed.connect(_refresh_dictation)
 	_session.link.state_changed.connect(_refresh_voice_setup)
-	_session.link.received.connect(func(frame: Dictionary) -> void:
-		if frame.type == "link.state":
-			_refresh_dictation()
-			_refresh_machines()
-		elif frame.type == "voices.status":
-			_refresh_voice_setup())
-	_session.input_focus_changed.connect(func(active: bool) -> void:
-		if not active:
-			_preview.cancel())
+	_session.link.received.connect(_on_link_received)
+	_session.input_focus_changed.connect(_on_input_focus_changed)
 	_refresh_voices()
 	_refresh_voice_setup()
+
+
+func _on_link_received(frame: Dictionary) -> void:
+	if frame.type == "link.state":
+		_refresh_dictation()
+		_refresh_machines()
+	elif frame.type == "voices.status":
+		_refresh_voice_setup()
+
+
+func _on_input_focus_changed(active: bool) -> void:
+	if not active:
+		_preview.cancel()
 
 
 # The second click of a double click lands on whatever replaced the first button.

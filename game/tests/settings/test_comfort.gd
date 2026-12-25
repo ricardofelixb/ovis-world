@@ -209,3 +209,27 @@ func test_terminal_copy_and_paste_use_fixed_ctrl_shift_chords() -> void:
 		check(not key.is_action(action, true), "extra Alt does not trigger %s" % action)
 		check(not prefs.remap(action, KEY_J), "%s is not a single-key binding" % action)
 	DirAccess.remove_absolute(path)
+
+
+func test_selected_world_defaults_persists_and_rejects_invalid_ids() -> void:
+	var path := "user://world-%d.cfg" % Time.get_ticks_usec()
+	var prefs := Comfort.new(path)
+	check(prefs.world == "meridian", "default world is meridian")
+	check(not prefs.values.has("world"), "world stays outside boolean/numeric comfort values")
+	check(prefs.set_world("selva"), "valid world identifier is accepted")
+	check(prefs.world == "selva", "world updated in memory")
+	check(Presets.new(path).save() == OK, "graphics save coexists with world setting")
+	var reloaded := Comfort.new(path)
+	check(reloaded.world == "selva", "saved world persists across reload")
+	for bad: String in ["", "../escape", "two words", "123numeric", "selva/sub", "meridian!"]:
+		check(not reloaded.set_world(bad), "reject invalid world id: %s" % bad)
+	check(reloaded.world == "selva", "invalid writes keep previous saved world")
+	var cfg := ConfigFile.new()
+	check(cfg.load(path) == OK, "load raw settings cfg")
+	cfg.set_value("world", "selected", "../bad/path")
+	check(cfg.save(path) == OK, "write corrupted world value")
+	check(Comfort.new(path).world == "meridian", "corrupted saved world falls back to meridian")
+	cfg.set_value("world", "selected", 42)
+	check(cfg.save(path) == OK, "write non-string world value")
+	check(Comfort.new(path).world == "meridian", "non-string saved world falls back to meridian")
+	DirAccess.remove_absolute(path)
