@@ -175,6 +175,14 @@ game/core/audio/stems/selva_wind.ogg:
   retrieved: 2026-12-25
   sha256: 23ce919b3b345be8b38e0b847845843d43fcc39bde615f03783dd8fd58d26668
 
+# Original mono stems from art/audio/vinter/render.py.
+game/core/audio/stems/vinter_blizzard.ogg: {original: true, sha256: c710b8bb76e22199bc59f69baeb2622215527addf69f7de4a160432a41f5828d}
+game/core/audio/stems/vinter_chime.ogg: {original: true, sha256: cad96bcfac367a98256851a7dfbd8fa8de389bc91022d0876036559d446d766c}
+game/core/audio/stems/vinter_hearth.ogg: {original: true, sha256: c80da14bc539e6be68075c775d312ca0e7b1a54134a7af34fb39bf6956f5ca8e}
+game/core/audio/stems/vinter_night.ogg: {original: true, sha256: ac1fd76fa0c0716ea541836740615cd96a00a8b10a50d376536b3496354b903e}
+game/core/audio/stems/vinter_timber.ogg: {original: true, sha256: f45e681db307bd5af9ea49926123dfac1c6a617996c3aa091cd3ee039b864c85}
+game/core/audio/stems/vinter_wind_calm.ogg: {original: true, sha256: dda825eeb9b550057f49affcfb136a7d45e9a61855ba57b275789018eba23e30}
+
 # Sliced isolated strokes from CC0 close-mic creamy mechanical keyboard recording.
 game/core/audio/stems/asmr_alpha_1.wav:
   source: https://freesound.org/people/adamlenhart/sounds/868632/
