@@ -313,3 +313,33 @@ func test_articulation_blends_across_vowels_and_presses_briefly_on_a_drop() -> v
 	for i in 30:
 		voice.advance(pause, .02)
 	check(voice.energy == 0 and voice.bands == Vector4.ZERO and voice.press == 0, "settle fully at rest")
+
+
+func test_lateral_reply_reaches_the_near_ear_first_across_windows() -> void:
+	var eye := Camera3D.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(eye)
+	var actor := Node3D.new()
+	eye.add_child(actor)
+	for side in [-1, 0, 1]:
+		actor.position = Vector3(side, 0, -1 if side == 0 else 0)
+		var speaker := Speaker.new()
+		eye.add_child(speaker)
+		speaker.mount()
+		speaker.roaming_source = weakref(actor)
+		speaker.sentence({"sentence_id":1, "text":"Test.", "final":false})
+		var pcm := PackedByteArray()
+		pcm.resize(4 * Speaker.WINDOW)
+		pcm.encode_s16(2 * (Speaker.WINDOW - 1), 16000)
+		pcm.encode_s16(2 * (Speaker.WINDOW + 35), 16000)
+		speaker.chunk(_packet(1, 0, pcm))
+		speaker._process(.2)
+		var samples := speaker._sample_buf
+		if side == 0:
+			check(samples[35].x == samples[35].y and samples[35].x > .4, "center stays mono")
+		else:
+			var near_ear := 1 if side > 0 else 0
+			var far_ear := 1 - near_ear
+			check(samples[35][near_ear] > .4 and is_zero_approx(samples[35][far_ear]), "near ear leads")
+			check(samples[13][far_ear] > .1 and samples[13][far_ear] < .46, "far ear gets a softer attack from the previous window")
+		speaker.free()
+	eye.free()
