@@ -320,7 +320,7 @@ func test_lateral_reply_reaches_the_near_ear_first_across_windows() -> void:
 	(Engine.get_main_loop() as SceneTree).root.add_child(eye)
 	var actor := Node3D.new()
 	eye.add_child(actor)
-	for side in [-1, 0, 1]:
+	for side: int in [-1, 0, 1]:
 		actor.position = Vector3(side, 0, -1 if side == 0 else 0)
 		var speaker := Speaker.new()
 		eye.add_child(speaker)
