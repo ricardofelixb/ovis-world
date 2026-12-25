@@ -1,0 +1,21 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://decor/finishes/jute_rug_color.res" id="1_color"]
+[ext_resource type="Texture2D" path="res://decor/finishes/jute_rug_normal.res" id="2_normal"]
+[ext_resource type="Texture2D" path="res://decor/finishes/jute_rug_ao.res" id="3_ao"]
+
+[resource]
+resource_name = "Jute rug · woven natural fiber, scanned"
+albedo_texture = ExtResource("1_color")
+metallic_specular = 0.24
+roughness_texture = ExtResource("1_color")
+roughness_texture_channel = 3
+normal_enabled = true
+normal_texture = ExtResource("2_normal")
+rim_enabled = true
+rim = 0.16
+rim_tint = 0.75
+ao_enabled = true
+ao_texture = ExtResource("3_ao")
+uv1_scale = Vector3(3.7208762, 3.742515, 1)
+texture_filter = 5

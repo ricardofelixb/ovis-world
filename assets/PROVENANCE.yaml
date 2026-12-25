@@ -486,3 +486,129 @@ game/decor/finishes/walnut_normal.res:
   retrieved: 2026-12-22
   size: [2048, 1024]
   sha256: f8dc4020329d68f6e8b90c316323158c295c0a227a3e49adc21f5cfa42f5b686
+game/decor/finishes/bark_ao.res:
+  source: https://polyhaven.com/a/bark_brown_02
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [1024, 1024]
+  sha256: e52526ed2609a8c6b156421dba31f501d47942568edc3782f5aea676ce11e599
+game/decor/finishes/bark_color.res:
+  source: https://polyhaven.com/a/bark_brown_02
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [1024, 1024]
+  sha256: 04dfb575350411908945d92b026496f0166b63f2e44faf5cb5c3bb40bc0e101b
+game/decor/finishes/bark_normal.res:
+  source: https://polyhaven.com/a/bark_brown_02
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [1024, 1024]
+  sha256: e160d620aa52fef843e18305c9aaf0335e7709f7d38ee86d5c98db3054a05e86
+game/decor/finishes/jungle_ground_ao.res:
+  source: https://polyhaven.com/a/brown_mud_leaves_01
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [2048, 2048]
+  sha256: c0933bdb63808c39852d32c459bd6e8cdd20482fc9543ee957daf4d9924051a6
+game/decor/finishes/jungle_ground_color.res:
+  source: https://polyhaven.com/a/brown_mud_leaves_01
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [2048, 2048]
+  sha256: 370c30a866d3bd21e789922ec2e66d48bf1cd6dfd5f390a6fedc86bda98bdd04
+game/decor/finishes/jungle_ground_normal.res:
+  source: https://polyhaven.com/a/brown_mud_leaves_01
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [2048, 2048]
+  sha256: 5df58e851f632105abc3d6d9c71d1bb027661cb5afd84e6ef11ee1e993a2d08e
+game/decor/finishes/jute_rug_ao.res:
+  source: https://polyhaven.com/a/hessian_230
+  author: colormass, Rico Cilliers
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [1024, 1024]
+  sha256: ccca9d6a079584a33e0291a59f545f4cbd50f197e73ce71b5025005378d05a58
+game/decor/finishes/jute_rug_color.res:
+  source: https://polyhaven.com/a/hessian_230
+  author: colormass, Rico Cilliers
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [1024, 1024]
+  sha256: 3aef353e5514499e2c9e39fffaa6c12445a7a9091dfa0bb2b55bb97f101382f3
+game/decor/finishes/jute_rug_normal.res:
+  source: https://polyhaven.com/a/hessian_230
+  author: colormass, Rico Cilliers
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [1024, 1024]
+  sha256: 1b0e7102b5438b01015f3fe6ad7b89445abaea6d4a79f17ddb4155cfd9a41c7e
+game/decor/finishes/mossy_rock_ao.res:
+  source: https://polyhaven.com/a/mossy_rock
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [2048, 2048]
+  sha256: 817a1fbb0185854f99663bd9d90a9f95752e7aa54ddcb723de09197f8e9927c2
+game/decor/finishes/mossy_rock_color.res:
+  source: https://polyhaven.com/a/mossy_rock
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [2048, 2048]
+  sha256: 50bd8c8e1e90a7297579b5e6e4f7d45210d5f10144dcb256fa5f12b50b0d6ccd
+game/decor/finishes/mossy_rock_normal.res:
+  source: https://polyhaven.com/a/mossy_rock
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [2048, 2048]
+  sha256: dc3a6343935db5a742a8778b73a3c529fae3bdcc707dbbe2f0227e19d1896a0b
+game/decor/finishes/rattan_ao.res:
+  source: https://polyhaven.com/a/bamboo_wall_03
+  author: Amal Kumar
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [1024, 1024]
+  sha256: 775412a5b83c6d28c717d645f2529286313afeaaffa6086bcd9e9b3bf801e792
+game/decor/finishes/rattan_color.res:
+  source: https://polyhaven.com/a/bamboo_wall_03
+  author: Amal Kumar
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [1024, 1024]
+  sha256: cf68265e80d71ff6d459f356c9342ffe62a7d263e13d80dc270aae15c70182e0
+game/decor/finishes/rattan_normal.res:
+  source: https://polyhaven.com/a/bamboo_wall_03
+  author: Amal Kumar
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [1024, 1024]
+  sha256: 519aa70989a13250aefbe6aa112354a837e39501a2a3561cac997c1f785ce82b
+game/decor/finishes/teak_ao.res:
+  source: https://polyhaven.com/a/plank_flooring_04
+  author: Dimitrios Savva
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [2048, 2048]
+  sha256: dae81f7c01d1fd333970829fec982f12a28b149071b51fc92aa4cb77e76b727d
+game/decor/finishes/teak_color.res:
+  source: https://polyhaven.com/a/plank_flooring_04
+  author: Dimitrios Savva
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [2048, 2048]
+  sha256: 8ebe2b97062e31435d35ab080cdfa6996027abef28f6cae9fafe83b5676990e1
+game/decor/finishes/teak_normal.res:
+  source: https://polyhaven.com/a/plank_flooring_04
+  author: Dimitrios Savva
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [2048, 2048]
+  sha256: 89c6b24178b21a192e79fb1cb210e4a2f372e06822914650439a92ee3112aa16

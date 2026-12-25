@@ -26,6 +26,12 @@ game/characters/sheep/motions.res filter=lfs diff=lfs merge=lfs -text
 game/worlds/meridian/desk/floor_shadow.res filter=lfs diff=lfs merge=lfs -text
 game/worlds/meridian/bindings_*.res filter=lfs diff=lfs merge=lfs -text
 game/worlds/meridian/twill_*.res filter=lfs diff=lfs merge=lfs -text
+game/decor/finishes/bark_*.res filter=lfs diff=lfs merge=lfs -text
+game/decor/finishes/jungle_ground_*.res filter=lfs diff=lfs merge=lfs -text
+game/decor/finishes/jute_rug_*.res filter=lfs diff=lfs merge=lfs -text
+game/decor/finishes/mossy_rock_*.res filter=lfs diff=lfs merge=lfs -text
+game/decor/finishes/rattan_*.res filter=lfs diff=lfs merge=lfs -text
+game/decor/finishes/teak_*.res filter=lfs diff=lfs merge=lfs -text
 review/baselines/sheep-motion/*.mp4 filter=lfs diff=lfs merge=lfs -text
 art/**/*.res filter=lfs diff=lfs merge=lfs -text
 assets/**/*.res filter=lfs diff=lfs merge=lfs -text
