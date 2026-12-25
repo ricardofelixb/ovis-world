@@ -57,7 +57,7 @@ const COLLISION_PARTS := [
 ]
 
 const EMISSION := {
-	"ember": 3.4,
+	"ember": 2.2,
 	"lamp": 3.4,
 	"opal_glass": 1.35,
 	"halo": 1.9,
@@ -251,6 +251,14 @@ func _finish(key: String, original: StandardMaterial3D) -> Material:
 	if key == "brass":
 		return load(MERIDIAN_BRASS) as Material
 
+	if key == "timber_beam":
+		var beam := (load(FINISHES + "nordic_cedar.tres") as StandardMaterial3D).duplicate() as StandardMaterial3D
+		beam.resource_name = "timber_beam"
+		beam.albedo_color = Color(0.84, 0.77, 0.68)
+		beam.normal_scale = 0.95
+		beam.uv1_scale = Vector3(0.52, 0.52, 1.0)
+		return beam
+
 	# Tasteful PBR fallbacks while Track A finishes run in parallel.
 	if key == "nordic_cedar":
 		var cedar := (load(FINISHES + "oak.tres") as ShaderMaterial).duplicate() as ShaderMaterial
@@ -332,8 +340,8 @@ func _finish(key: String, original: StandardMaterial3D) -> Material:
 			original.emission = Color(1.0, 0.84, 0.62)
 			original.roughness = 0.40
 		elif key == "ember":
-			original.albedo_color = Color(1.0, 0.34, 0.05)
-			original.emission = Color(1.0, 0.30, 0.04)
+			original.albedo_color = Color(0.95, 0.24, 0.03)
+			original.emission = Color(0.95, 0.22, 0.025)
 		else:
 			original.emission = original.albedo_color
 		original.emission_energy_multiplier = EMISSION[key]
@@ -343,9 +351,10 @@ func _finish(key: String, original: StandardMaterial3D) -> Material:
 		var bark := (load(FINISHES + "felt.tres") as StandardMaterial3D).duplicate() as StandardMaterial3D
 		bark.resource_name = "birch_bark"
 		bark.albedo_texture = null
-		bark.albedo_color = Color(0.87, 0.83, 0.77)
-		bark.roughness = 0.84
-		bark.normal_scale = 0.42
+		bark.albedo_color = Color(0.76, 0.72, 0.66)
+		bark.metallic_specular = 0.18
+		bark.roughness = 0.90
+		bark.normal_scale = 0.45
 		bark.rim_enabled = false
 		return bark
 
@@ -353,8 +362,9 @@ func _finish(key: String, original: StandardMaterial3D) -> Material:
 		var split := (load(FINISHES + "felt.tres") as StandardMaterial3D).duplicate() as StandardMaterial3D
 		split.resource_name = "split_wood"
 		split.albedo_texture = null
-		split.albedo_color = Color(0.75, 0.61, 0.43)
-		split.roughness = 0.84
+		split.albedo_color = Color(0.64, 0.54, 0.42)
+		split.metallic_specular = 0.18
+		split.roughness = 0.90
 		split.normal_scale = 0.45
 		split.rim_enabled = false
 		return split
@@ -370,22 +380,26 @@ func _finish(key: String, original: StandardMaterial3D) -> Material:
 		return pot
 
 	if key == "plaster":
-		var plaster := (load(FINISHES + "felt.tres") as StandardMaterial3D).duplicate() as StandardMaterial3D
+		var plaster := (load(FINISHES + "travertine.tres") as StandardMaterial3D).duplicate() as StandardMaterial3D
 		plaster.resource_name = "plaster"
 		plaster.albedo_texture = null
-		plaster.albedo_color = Color(0.88, 0.85, 0.80)
-		plaster.roughness = 0.86
-		plaster.normal_scale = 0.25
-		plaster.rim_enabled = false
+		plaster.albedo_color = Color(0.90, 0.87, 0.82)
+		plaster.roughness_texture = null
+		plaster.roughness = 0.88
+		plaster.normal_scale = 0.14
+		plaster.ao_light_affect = 0.10
+		plaster.uv1_scale = Vector3(0.65, 0.65, 1.0)
 		return plaster
 
 	if key == "hearth_ash":
 		var ash := (load(FINISHES + "travertine.tres") as StandardMaterial3D).duplicate() as StandardMaterial3D
 		ash.resource_name = "hearth_ash"
-		ash.albedo_color = Color(0.14, 0.13, 0.12)
+		ash.albedo_texture = null
+		ash.albedo_color = Color(0.038, 0.036, 0.035)
+		ash.metallic_specular = 0.12
 		ash.roughness_texture = null
-		ash.roughness = 0.94
-		ash.normal_scale = 1.2
+		ash.roughness = 0.98
+		ash.normal_scale = 1.15
 		return ash
 
 	return original

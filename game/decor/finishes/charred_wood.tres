@@ -5,13 +5,15 @@
 [ext_resource type="Texture2D" path="res://decor/finishes/charred_wood_ao.res" id="3_ao"]
 
 [resource]
-resource_name = "Charred wood · weathered siding, scanned"
+resource_name = "Charred wood · matte architectural charcoal timber, scanned"
 albedo_texture = ExtResource("1_color")
 roughness_texture = ExtResource("1_color")
 roughness_texture_channel = 3
 normal_enabled = true
+normal_scale = 1.05
 normal_texture = ExtResource("2_normal")
 ao_enabled = true
+ao_light_affect = 0.2
 ao_texture = ExtResource("3_ao")
 uv1_scale = Vector3(0.625, 0.625, 1)
 texture_filter = 5

@@ -5,13 +5,15 @@
 [ext_resource type="Texture2D" path="res://decor/finishes/nordic_cedar_ao.res" id="3_ao"]
 
 [resource]
-resource_name = "Nordic cedar · pale planks, scanned"
+resource_name = "Nordic white oak · bleached planks, scanned"
 albedo_texture = ExtResource("1_color")
 roughness_texture = ExtResource("1_color")
 roughness_texture_channel = 3
 normal_enabled = true
+normal_scale = 0.85
 normal_texture = ExtResource("2_normal")
 ao_enabled = true
+ao_light_affect = 0.15
 ao_texture = ExtResource("3_ao")
-uv1_scale = Vector3(0.52910054, 0.52910054, 1)
+uv1_scale = Vector3(0.5882353, 0.5882353, 1)
 texture_filter = 5

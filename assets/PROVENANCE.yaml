@@ -28,10 +28,10 @@ assets/selva/pavilion.json: {original: true, sha256: 1d493ef5e40fe12d372ddcc4a8a
 game/worlds/selva/pavilion.scn: {original: true, sha256: 41dc721ac45d1115570388e5eeb29af7320544ca306241cb6f1232d1b92959d2}
 
 # Vinter alpine snow cabin. Original geometry from art/vinter/build_cabin.py, packed with art/vinter/pack_cabin.gd.
-art/vinter/cabin.blend: {original: true, sha256: 72c5d4600358a60179fec0fecbdc8b7ef1b43845348b47b1c1cc7a1118bb610f}
-assets/vinter/cabin.glb: {original: true, sha256: 59cc714fcf1fbd7544d96f18f4f74e578a8a3b89fe8c8c68177b6480424fa64a}
-assets/vinter/cabin.json: {original: true, sha256: fa5a3470aa17afe9e241d153df92a4c37c6bfae61c46cc15ec31e1b5b6be2799}
-game/worlds/vinter/cabin.scn: {original: true, sha256: 1f5a624653242a06d85bd2c50d1800430f1037c183ad379a4888e1510dae1f0c}
+art/vinter/cabin.blend: {original: true, sha256: 2ca229ea112325dab8394d4e9f385061d8ba04dfce91297fff04cdac9a240590}
+assets/vinter/cabin.glb: {original: true, sha256: 6f944db93824c2579ebf7260e94588003d3a4616c6031dde3078831b7f5a5ab2}
+assets/vinter/cabin.json: {original: true, sha256: a891e48a0d99033ed8f72699936a7ad298967e4bcab9878e2e8fb77406a62da5}
+game/worlds/vinter/cabin.scn: {original: true, sha256: 2aef563bf99929bb6a5af8e4160b662c00ca3bc13f73e4004cb1106746dd135d}
 game/worlds/vinter/day.lmbake: {original: true, sha256: 6c14d798c4ae1a8a8e9bad70634ce2115404f0d14af724c562542c199e6eda03}
 game/worlds/vinter/night.lmbake: {original: true, sha256: 021ece3bb58c9bac94f03d2e6e399061a1cb65b8294fc3a1178bf3e6480a6f37}
 # Procedural bindings and fabric from art/meridian/finishes.py. Liberation 2 type is rasterized, not bundled.
@@ -744,14 +744,14 @@ game/decor/finishes/alpine_stone_ao.res:
   licence: CC0
   retrieved: 2026-12-25
   size: [2048, 2048]
-  sha256: 7bbd246160bc0a073d00fae43730eafd9265b8c01f77a9d4f18301602fc4e6a0
+  sha256: 233d7ff453c87aeb2f171c6ee4e18a1dba71b32135289bef99ed79c09dc30d49
 game/decor/finishes/alpine_stone_color.res:
   source: https://polyhaven.com/a/castle_wall_slates
   author: Rob Tuytel
   licence: CC0
   retrieved: 2026-12-25
   size: [2048, 2048]
-  sha256: 7e1a3c88a0f3f80c14bd9087fc576c9fd18cf229ff8f47924198a1dcb10b81ef
+  sha256: bc284d3d286d4122d9d8fb1fa3fdf7e5739852e64f5cb74a9477b9e693085584
 game/decor/finishes/alpine_stone_normal.res:
   source: https://polyhaven.com/a/castle_wall_slates
   author: Rob Tuytel
@@ -772,7 +772,7 @@ game/decor/finishes/charred_wood_color.res:
   licence: CC0
   retrieved: 2026-12-25
   size: [1024, 1024]
-  sha256: c5b84ff24c2721d8a558e5337421377d06a22c1a5aed7d1b169bc6a6d5017fba
+  sha256: cda503c23303ef4d334c251086f623da26e986756ac1e355d288103acf30e68e
 game/decor/finishes/charred_wood_normal.res:
   source: https://polyhaven.com/a/black_painted_planks
   author: Dimitrios Savva
@@ -793,7 +793,7 @@ game/decor/finishes/fresh_snow_color.res:
   licence: CC0
   retrieved: 2026-12-25
   size: [2048, 2048]
-  sha256: e7b8d80afa9c4b35e4118c2ae790fc022092b8c6fe236b05916b26f58a5b6d7d
+  sha256: c20899f2dd0f1ba43d6183c1d9a2e2e06ac82bc2e5e05d8462cdd51d8c3ad588
 game/decor/finishes/fresh_snow_normal.res:
   source: https://polyhaven.com/a/snow_02
   author: Rob Tuytel
@@ -802,26 +802,26 @@ game/decor/finishes/fresh_snow_normal.res:
   size: [2048, 2048]
   sha256: f96b193f281d9833576f1ea3f22ac89005352bd1a892c7e17afde14771bc30a0
 game/decor/finishes/nordic_cedar_ao.res:
-  source: https://polyhaven.com/a/hinoki_planks
-  author: Charlotte Baglioni
+  source: https://polyhaven.com/a/laminate_floor_02
+  author: Dario Barresi, Charlotte Baglioni
   licence: CC0
   retrieved: 2026-12-25
   size: [2048, 2048]
-  sha256: 2f0f5ebd7f2f2ebef5eb71927deb48e116fc633a71072f51a45d46932152316b
+  sha256: 707f65411745740fb5b316b178c451fd249414c3cb9bb4d840416417495bb946
 game/decor/finishes/nordic_cedar_color.res:
-  source: https://polyhaven.com/a/hinoki_planks
-  author: Charlotte Baglioni
+  source: https://polyhaven.com/a/laminate_floor_02
+  author: Dario Barresi, Charlotte Baglioni
   licence: CC0
   retrieved: 2026-12-25
   size: [2048, 2048]
-  sha256: da951ebce111395f0457e8e21009b483b022fbb42c53fdccc0dd2071f937021d
+  sha256: ba24cd306585c5cc16e03a3175ef3ad37e8e221297f0bd64a7b94b8d55917ac9
 game/decor/finishes/nordic_cedar_normal.res:
-  source: https://polyhaven.com/a/hinoki_planks
-  author: Charlotte Baglioni
+  source: https://polyhaven.com/a/laminate_floor_02
+  author: Dario Barresi, Charlotte Baglioni
   licence: CC0
   retrieved: 2026-12-25
   size: [2048, 2048]
-  sha256: 6a5fb978697415493454c0cf2657e3127fbdf8bf4960ff4fee016d5866bef8c0
+  sha256: 383db2b2295e54bea935e8cf12246f7877bd6787ef6d1cc1505b54049429daa1
 game/decor/finishes/slate_tile_ao.res:
   source: https://polyhaven.com/a/granite_tile
   author: Charlotte Baglioni
@@ -835,7 +835,7 @@ game/decor/finishes/slate_tile_color.res:
   licence: CC0
   retrieved: 2026-12-25
   size: [2048, 2048]
-  sha256: 677d08545144dadbec7ac1c18ca11fde561bc28b05bd5de6a2f977d11aa1431e
+  sha256: 149f8e93d9d10fecdadb8143e18b1a0848670c72234a86d3635bb15e911b3a21
 game/decor/finishes/slate_tile_normal.res:
   source: https://polyhaven.com/a/granite_tile
   author: Charlotte Baglioni
@@ -844,23 +844,23 @@ game/decor/finishes/slate_tile_normal.res:
   size: [2048, 2048]
   sha256: 3e60d8c18224079bb29b6f68f79ee283456ca614c6e9db6a5c451c01ce67d854
 game/decor/finishes/wool_rug_ao.res:
-  source: https://polyhaven.com/a/curly_teddy_natural
+  source: https://polyhaven.com/a/waffle_pique_cotton
   author: colormass, Rico Cilliers
   licence: CC0
   retrieved: 2026-12-25
   size: [1024, 1024]
-  sha256: 6955793ba5b404bf12eea036248bfdcd196da32b3a253be9b85ab361dd3f80fd
+  sha256: c7026bb310ba1e85939def50e757da7bb5e723e813b6fdcf153db496aac20ccd
 game/decor/finishes/wool_rug_color.res:
-  source: https://polyhaven.com/a/curly_teddy_natural
+  source: https://polyhaven.com/a/waffle_pique_cotton
   author: colormass, Rico Cilliers
   licence: CC0
   retrieved: 2026-12-25
   size: [1024, 1024]
-  sha256: 627dcc02f5827ab3c3c18c66b3253f9a523c525b6e4585c3a26c0a46028c9229
+  sha256: ed9800fafd1eaea0956320eb84917e934ad97881ccd8901f40e803104a636b58
 game/decor/finishes/wool_rug_normal.res:
-  source: https://polyhaven.com/a/curly_teddy_natural
+  source: https://polyhaven.com/a/waffle_pique_cotton
   author: colormass, Rico Cilliers
   licence: CC0
   retrieved: 2026-12-25
   size: [1024, 1024]
-  sha256: 826a87a9645865f62ea4c01d744238f7c301c5e101f2ad47c6183480c02b8f10
+  sha256: c46308a92d3ca63ee3e3e6fd1303cbf8c0896388c76bdb25dcf20c04c9131a9b

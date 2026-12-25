@@ -138,29 +138,30 @@ def roof_soffit_y(x: float, z: float) -> float:
 
 
 # ---------------------------------------------------------------------------
-# Material Definitions (20 materials <= 22 budget, textures=[])
+# Material Definitions (21 materials <= 22 budget, textures=[])
 # ---------------------------------------------------------------------------
 MATERIAL_SPECS = {
-    "nordic_cedar": ((0.64, 0.46, 0.28, 1.0), 0.48, 0.0),
-    "alpine_stone": ((0.36, 0.35, 0.33, 1.0), 0.86, 0.0),
-    "slate_tile": ((0.14, 0.16, 0.19, 1.0), 0.42, 0.04),
-    "fresh_snow": ((0.94, 0.96, 1.00, 1.0), 0.72, 0.0),
-    "charred_wood": ((0.10, 0.09, 0.085, 1.0), 0.78, 0.0),
-    "wool_rug": ((0.80, 0.75, 0.67, 1.0), 0.92, 0.0),
+    "nordic_cedar": ((0.72, 0.68, 0.61, 1.0), 0.58, 0.0),
+    "timber_beam": ((0.56, 0.47, 0.37, 1.0), 0.60, 0.0),
+    "alpine_stone": ((0.44, 0.44, 0.43, 1.0), 0.82, 0.0),
+    "slate_tile": ((0.22, 0.25, 0.29, 1.0), 0.48, 0.04),
+    "fresh_snow": ((0.94, 0.96, 1.00, 1.0), 0.60, 0.0),
+    "charred_wood": ((0.14, 0.135, 0.13, 1.0), 0.70, 0.0),
+    "wool_rug": ((0.76, 0.72, 0.65, 1.0), 0.88, 0.0),
     "walnut": ((0.27, 0.16, 0.09, 1.0), 0.46, 0.0),
     "brass": ((0.82, 0.63, 0.34, 1.0), 0.34, 0.88),
     "black_iron": ((0.065, 0.068, 0.075, 1.0), 0.44, 0.82),
     "glass": ((0.76, 0.86, 0.94, 1.0), 0.06, 0.08),
-    "birch_bark": ((0.84, 0.80, 0.74, 1.0), 0.82, 0.0),
-    "split_wood": ((0.70, 0.50, 0.27, 1.0), 0.76, 0.0),
-    "ember": ((1.00, 0.36, 0.06, 1.0), 0.35, 0.0),
+    "birch_bark": ((0.78, 0.74, 0.68, 1.0), 0.84, 0.0),
+    "split_wood": ((0.62, 0.50, 0.36, 1.0), 0.80, 0.0),
+    "ember": ((0.95, 0.26, 0.04, 1.0), 0.38, 0.0),
     "opal_glass": ((1.00, 0.90, 0.74, 1.0), 0.36, 0.0),
     "lamp": ((1.00, 0.85, 0.56, 1.0), 0.25, 0.0),
     "halo": ((0.96, 0.74, 0.42, 1.0), 0.35, 0.0),
     "ink": ((0.06, 0.068, 0.078, 1.0), 0.58, 0.05),
     "stoneware": ((0.16, 0.17, 0.185, 1.0), 0.74, 0.0),
-    "plaster": ((0.86, 0.83, 0.78, 1.0), 0.84, 0.0),
-    "hearth_ash": ((0.09, 0.08, 0.075, 1.0), 0.90, 0.0),
+    "plaster": ((0.88, 0.86, 0.82, 1.0), 0.86, 0.0),
+    "hearth_ash": ((0.08, 0.075, 0.072, 1.0), 0.92, 0.0),
 }
 
 
@@ -239,6 +240,7 @@ class PartBuilder:
         rot: Euler | Matrix | None = None,
         smooth: bool = False,
         uv_scale: float = 1.0,
+        uv_origin: Vector | None = None,
     ) -> list[bmesh.types.BMFace]:
         c = Vector(center)
         s = Vector(size)
@@ -297,7 +299,7 @@ class PartBuilder:
         for f in faces:
             f.material_index = mi
             f.smooth = smooth
-        self._apply_box_uv(faces, c, basis, grain_local, uv_scale)
+        self._apply_box_uv(faces, uv_origin if uv_origin is not None else c, basis, grain_local, uv_scale)
         return faces
 
     def add_beam(
@@ -503,16 +505,18 @@ class PartBuilder:
         rot: Matrix,
         segments: int = 5,
         half_split: bool = True,
+        bark_mat: str = "birch_bark",
+        wood_mat: str = "split_wood",
     ) -> list[bmesh.types.BMFace]:
-        """Sculpted split birch log: white birch_bark outer arc + warm split_wood flat face & ends."""
+        """Sculpted split log: bark outer arc + split face & ends."""
         if not half_split:
-            # Whole round birch log oriented along local Z (end faces visible at +-Z)
+            # Whole round log oriented along local Z (end faces visible at +-Z)
             axis_rot = rot @ Matrix.Rotation(math.pi / 2.0, 3, "X")
             p0 = center - (rot @ Vector((0, 0, length * 0.5)))
             return self.add_frustum(
                 p0, radius, radius * 0.96, length, max(6, segments),
-                "birch_bark", smooth=True, cap_bottom=True, cap_top=True,
-                axis_rot=axis_rot, cap_mat="split_wood",
+                bark_mat, smooth=True, cap_bottom=True, cap_top=True,
+                axis_rot=axis_rot, cap_mat=wood_mat,
             )
 
         # Half-cylinder (semicircle from angle 0..pi) extruded along local Z in [-L/2, +L/2]
@@ -526,8 +530,8 @@ class PartBuilder:
             ring_a.append(self.bm.verts.new(center + rot @ Vector((lx, ly, -hz))))
             ring_b.append(self.bm.verts.new(center + rot @ Vector((lx, ly, hz))))
 
-        mi_bark = self.mid("birch_bark")
-        mi_wood = self.mid("split_wood")
+        mi_bark = self.mid(bark_mat)
+        mi_wood = self.mid(wood_mat)
         faces: list[bmesh.types.BMFace] = []
         arc = math.pi * radius
         for i in range(segments):
@@ -768,6 +772,7 @@ def build_floor(matlib: MatLib) -> bpy.types.Object:
     b = PartBuilder("SM_Floor", matlib)
     # West flank floor (X in [-29.5, -2.85]) and East flank floor (X in [2.85, 17.2])
     # Top sits at exact Y = 0.0; wide-plank grain runs North-South (along Z) toward the alpine lake!
+    world_uv0 = Vector((0.0, 0.0, 0.0))
     for x0, x1 in ((FLOOR_X0, -NAVE_X), (NAVE_X, FLOOR_X1)):
         span = x1 - x0
         n_panels = max(1, int(round(span / 2.2)))
@@ -777,10 +782,11 @@ def build_floor(matlib: MatLib) -> bpy.types.Object:
             px1 = px0 + pw
             b.add_box(
                 ((px0 + px1) * 0.5, -0.09, 0.0),
-                (pw - 0.003, 0.18, FLOOR_Z1 - FLOOR_Z0),
+                (pw - 0.002, 0.18, FLOOR_Z1 - FLOOR_Z0),
                 "nordic_cedar",
                 grain="z",
-                bevel=0.004,
+                bevel=0.0,
+                uv_origin=world_uv0,
             )
 
     # Continuous cedar sub-floor beneath the honed slate arrival runner (Y = -0.18..-0.024)
@@ -798,46 +804,39 @@ def build_floor(matlib: MatLib) -> bpy.types.Object:
     for x_in in (-18.6, -12.2):
         b.add_box((x_in, -0.005, 0.0), (0.026, 0.014, 12.12), "brass", grain="z")
 
-    # Warm perimeter pale-cedar baseboards (Y = 0..0.11) along solid interior wall runs
-    # South wall baseboards (clear of arrival portal [-2.85, 2.85] & hearth [-18.5, -12.5])
+    # Architectural perimeter baseboards (Y = 0..0.11) along solid interior wall runs
+    # South wall refined charred-wood baseboards tying into wall battens (clear of portal & hearth)
     for x0, x1 in ((-28.9, -18.55), (-12.45, -2.95), (2.95, 16.75)):
-        b.add_box(((x0 + x1) * 0.5, 0.055, COL_Z_S - 0.075), (x1 - x0, 0.11, 0.030), "nordic_cedar", grain="x", bevel=0.004)
+        b.add_box(((x0 + x1) * 0.5, 0.055, COL_Z_S - 0.075), (x1 - x0, 0.11, 0.030), "charred_wood", grain="x", bevel=0.004)
     # West solid wall baseboard behind bookcases
-    b.add_box((-28.92, 0.055, 0.0), (0.030, 0.11, 8.90), "nordic_cedar", grain="z", bevel=0.004)
+    b.add_box((-28.92, 0.055, 0.0), (0.030, 0.11, 8.90), "charred_wood", grain="z", bevel=0.004)
 
     return b.finalize()
 
 
 # ---------------------------------------------------------------------------
-# 2. SM_Runner — Honed dark Nordic slate arrival runner, hearth apron & stove pad
+# 2. SM_Runner — Honed Nordic blue-grey slate arrival runner, hearth apron & stove pad
 # ---------------------------------------------------------------------------
 def build_runner(matlib: MatLib) -> bpy.types.Object:
     b = PartBuilder("SM_Runner", matlib)
+    world_uv0 = Vector((0.0, 0.0, 0.0))
 
-    # 1) Central Arrival Gallery Honed Dark Nordic Slate Runner: X in [-2.84, +2.84], Z in [-6.80, +6.80]
-    # Laid in crisp staggered architectural flagstones with subtle micro-bevels (like target images!)
+    # 1) Central Arrival Gallery Honed Nordic Blue-Grey Slate Runner: X in [-2.84, +2.84], Z in [-6.80, +6.80]
+    # Flush continuous world-UV panels so slate_tile's crisp honed flagstone grid reads cleanly with zero double-seams.
     z_start, z_end = -6.80, 6.80
-    n_rows = 13
-    slab_l = (z_end - z_start) / n_rows
-    for row in range(n_rows):
-        zr0 = z_start + row * slab_l
-        zc = zr0 + slab_l * 0.5
-        if row % 2 == 0:
-            xs = [-2.84, -1.70, -0.56, 0.56, 1.70, 2.84]
-        else:
-            xs = [-2.84, -2.27, -1.14, 0.0, 1.14, 2.27, 2.84]
-        for i in range(len(xs) - 1):
-            w = xs[i + 1] - xs[i] - 0.006
-            xc = (xs[i] + xs[i + 1]) * 0.5
-            b.add_box((xc, -0.009, zc), (w, 0.028, slab_l - 0.006), "slate_tile", grain="x", bevel=0.0)
+    n_seg = 4
+    seg_l = (z_end - z_start) / n_seg
+    for i in range(n_seg):
+        zc = z_start + (i + 0.5) * seg_l
+        b.add_box((0.0, -0.009, zc), (5.68, 0.028, seg_l - 0.002), "slate_tile", grain="x", bevel=0.0, uv_origin=world_uv0)
 
     # 2) Fireside Lounge Flush Slate Hearth Apron Slab (in front of SM_Hearth at (-15.50, 5.95))
     # Spans X in [-18.35, -12.65], Z in [4.72, 5.85], top at Y = 0.018
-    apron_xs = [-18.35, -16.92, -15.50, -14.08, -12.65]
+    apron_xs = [-18.35, -15.50, -12.65]
     for i in range(len(apron_xs) - 1):
         xc = (apron_xs[i] + apron_xs[i + 1]) * 0.5
-        w = apron_xs[i + 1] - apron_xs[i] - 0.006
-        b.add_box((xc, 0.009, 5.28), (w, 0.020, 1.12), "slate_tile", grain="x", bevel=0.004)
+        w = apron_xs[i + 1] - apron_xs[i] - 0.003
+        b.add_box((xc, 0.009, 5.28), (w, 0.020, 1.12), "slate_tile", grain="x", bevel=0.004, uv_origin=world_uv0)
     # Crisp brass threshold strip along the north edge of the hearth apron
     b.add_box((HEARTH_X, 0.010, 4.71), (5.72, 0.018, 0.024), "brass", grain="x")
 
@@ -945,9 +944,9 @@ def _add_column(
         for bz in (-0.07, 0.07):
             b.add_box((x + sx * (post_w * 0.5 + 0.028), 0.56, z + bz), (0.018, 0.026, 0.026), "black_iron", grain="x")
 
-    # Heavy chamfered pale Nordic cedar structural post (Y = 0.48..top_y)
+    # Heavy chamfered structural oak post (Y = 0.48..top_y) contrasting with bleached floor planks
     shaft_h = top_y - 0.48
-    b.add_box((x, 0.48 + shaft_h * 0.5, z), (post_w, shaft_h, post_w), "nordic_cedar", grain="y", bevel=0.016)
+    b.add_box((x, 0.48 + shaft_h * 0.5, z), (post_w, shaft_h, post_w), "timber_beam", grain="y", bevel=0.016)
 
     # Upper blackened-iron saddle collar bracket right below beam head (Y >= top_y - 0.42, >> 3.05m!)
     cap_y = top_y - 0.22
@@ -960,13 +959,13 @@ def _add_column(
         for dy in (-0.09, 0.09):
             b.add_box((x + sx * (post_w * 0.5 + 0.028), cap_y + dy, z), (0.018, 0.026, 0.026), "black_iron", grain="x")
 
-    # Angled pale-cedar knee braces + blackened-iron foot gussets (always Y >= 3.24m -> south face Y <= 3.05m CLEAR!)
+    # Angled structural oak knee braces + blackened-iron foot gussets (always Y >= 3.24m -> south face Y <= 3.05m CLEAR!)
     for dx, dz, by_top in braces:
         brace_y0 = max(3.26, by_top - 0.86)
         brace_y1 = by_top - 0.08
         p0 = Vector((x + dx * (post_w * 0.44), brace_y0, z + dz * (post_w * 0.44)))
         p1 = Vector((x + dx * 0.86, brace_y1, z + dz * 0.86))
-        b.add_beam(p0, p1, 0.13, 0.16, "nordic_cedar", bevel=0.0)
+        b.add_beam(p0, p1, 0.13, 0.16, "timber_beam", bevel=0.0)
         # Blackened-iron angle strap at lower knee-brace pocket
         b.add_box(p0 + Vector((dx * 0.04, 0.04, dz * 0.04)), (0.16, 0.12, 0.16), "black_iron", grain="x")
 
@@ -1258,9 +1257,9 @@ def build_mullions_and_glazing(matlib: MatLib) -> tuple[bpy.types.Object, bpy.ty
 
 
 # ---------------------------------------------------------------------------
-# 7. SM_Walls — Cozy vertical-slat Nordic cedar south acoustic wall & warm plaster backs
+# 7. SM_Walls — Calm matte warm architectural plaster south wall framed by refined charred-wood battens
 # ---------------------------------------------------------------------------
-def _add_slatted_wall_panel(
+def _add_architectural_wall_panel(
     b: PartBuilder,
     x0: float,
     x1: float,
@@ -1268,34 +1267,46 @@ def _add_slatted_wall_panel(
     y1: float,
     z_wall: float,
     face_dir: float = -1.0,
-    slat_pitch: float = 0.16,
+    add_mid_batten: bool = False,
+    add_rails: bool = True,
 ) -> None:
-    """Insulated exterior charred-wood/cedar backing + dark acoustic felt + vertical pale-cedar slats."""
+    """Exterior charred-wood cladding + calm matte warm interior plaster framed by refined charred-wood battens."""
     w = x1 - x0
     h = y1 - y0
     if w < 0.12 or h < 0.12:
         return
     xc = (x0 + x1) * 0.5
     yc = (y0 + y1) * 0.5
-    # Exterior charred-wood wall cladding + warm interior plaster core
+    # Exterior charred-wood wall cladding
     b.add_box((xc, yc, z_wall - face_dir * 0.08), (w, h, 0.12), "charred_wood", grain="x")
-    # Dark recessed acoustic backing felt on interior side
-    b.add_box((xc, yc, z_wall + face_dir * 0.005), (w - 0.02, h - 0.02, 0.024), "ink", grain="x")
-    # Vertical chamfered Nordic cedar acoustic slats
-    n_slats = max(2, int((w - 0.08) / slat_pitch))
-    step = (w - 0.08) / n_slats
-    for i in range(n_slats):
-        sx = x0 + 0.04 + (i + 0.5) * step
-        b.add_box((sx, yc, z_wall + face_dir * 0.036), (0.064, h - 0.04, 0.036), "nordic_cedar", grain="y", bevel=0.0)
+    # Calm matte warm architectural lime-plaster interior surface
+    b.add_box((xc, yc, z_wall + face_dir * 0.010), (w, h, 0.048), "plaster", grain="x", uv_origin=Vector((0.0, 0.0, 0.0)))
+
+    # Refined matte charred-wood architectural edge framing battens (zero busy stripes!)
+    bw = 0.052
+    bd = 0.026
+    z_bat = z_wall + face_dir * (0.034 + bd * 0.5)
+    if w >= 0.36:
+        b.add_box((x0 + bw * 0.5 + 0.01, yc, z_bat), (bw, h - 0.02, bd), "charred_wood", grain="y")
+        b.add_box((x1 - bw * 0.5 - 0.01, yc, z_bat), (bw, h - 0.02, bd), "charred_wood", grain="y")
+    if add_mid_batten and w >= 2.2:
+        # Subdivide wide solid spans cleanly into calm architectural plaster bays
+        n_div = 2 if w >= 3.8 else 1
+        for k in range(1, n_div + 1):
+            bx = x0 + w * k / (n_div + 1)
+            b.add_box((bx, yc, z_bat), (0.044, h - 0.02, bd), "charred_wood", grain="y")
+    if add_rails:
+        # Crisp horizontal head & transom reveal battens aligning with window architecture
+        b.add_box((xc, y1 - 0.028, z_bat), (w - 0.02, 0.046, bd), "charred_wood", grain="x")
+        if y0 < 0.2 and y1 > 3.2:
+            b.add_box((xc, 3.04, z_bat), (w - 0.02, 0.042, bd), "charred_wood", grain="x")
 
 
 def build_walls(matlib: MatLib) -> bpy.types.Object:
     b = PartBuilder("SM_Walls", matlib)
     y_top = Y_WALL_PLATE - 0.10  # 4.14m
 
-    # 1) South Cozy Acoustic Cedar Wall with Built-In Window Ledges (Z = +6.20, interior faces -Z)
-    # Bays with picture windows (X in [wx0, wx1], Y in [0.56, 3.02]):
-    # Solid lower dado (Y = 0..0.56) + built-in cedar bench ledge + upper acoustic slat frieze (Y = 3.02..4.14)
+    # 1) South Calm Architectural Plaster Wall with Built-In Window Ledges (Z = +6.20, interior faces -Z)
     south_picture_bays = [
         (-28.4, -24.2),
         (-23.0, -19.2),
@@ -1307,15 +1318,15 @@ def build_walls(matlib: MatLib) -> bpy.types.Object:
     for wx0, wx1 in south_picture_bays:
         w = wx1 - wx0
         xc = (wx0 + wx1) * 0.5
-        # Lower solid wall under window
+        # Lower solid wall under window: exterior charred cladding + warm interior plaster
         b.add_box((xc, 0.28, COL_Z_S + 0.04), (w + 0.08, 0.56, 0.16), "charred_wood", grain="x")
-        b.add_box((xc, 0.28, COL_Z_S - 0.05), (w + 0.04, 0.56, 0.04), "plaster", grain="x")
-        # Cozy built-in wide pale-cedar south window ledge (projects inward to Z = 5.92)
+        b.add_box((xc, 0.28, COL_Z_S - 0.03), (w + 0.04, 0.56, 0.048), "plaster", grain="x", uv_origin=Vector((0.0, 0.0, 0.0)))
+        # Cozy built-in wide pale-oak south window ledge (projects inward to Z = 5.92)
         b.add_box((xc, 0.545, COL_Z_S - 0.14), (w + 0.16, 0.052, 0.34), "nordic_cedar", grain="x", bevel=0.008)
-        # Upper acoustic slatted header frieze above window (Y = 3.02..4.14)
-        _add_slatted_wall_panel(b, wx0, wx1, 3.02, y_top, COL_Z_S, face_dir=-1.0, slat_pitch=0.18)
+        # Clean matte warm plaster header frieze above window framed by refined charred-wood edge battens
+        _add_architectural_wall_panel(b, wx0, wx1, 3.02, y_top, COL_Z_S, face_dir=-1.0, add_mid_batten=False, add_rails=True)
 
-    # Full-height solid acoustic cedar piers between south picture windows & behind Rack Console (X in [3.05, 7.35])
+    # Full-height solid matte plaster piers between south picture windows & behind Rack Console (X in [3.02, 7.35])
     solid_south_runs = [
         (-28.85, -28.4),
         (-24.2, -23.0),
@@ -1323,32 +1334,29 @@ def build_walls(matlib: MatLib) -> bpy.types.Object:
         (-12.45, -11.6),
         (-8.1, -6.9),
         (-3.5, -3.02),
-        (3.02, 7.35),   # Solid warm slatted acoustic wall behind Server Rack Console at (5.6, 5.85)!
+        (3.02, 7.35),   # Calm architectural plaster wall with charred-wood battens behind Server Rack Console!
         (7.65, 8.1),
         (11.6, 12.8),
         (16.2, 16.65),
     ]
     for x0, x1 in solid_south_runs:
-        _add_slatted_wall_panel(b, x0, x1, 0.0, y_top, COL_Z_S, face_dir=-1.0, slat_pitch=0.17)
+        _add_architectural_wall_panel(b, x0, x1, 0.0, y_top, COL_Z_S, face_dir=-1.0, add_mid_batten=(x1 - x0 > 2.5), add_rails=True)
 
-    # 2) Cozy Wall Backdrop behind Fireside Hearth & Firewood Alcove (X in [-18.55, -13.98], Z = +6.20)
+    # 2) Clean Architectural Plaster Backdrop behind Fireside Hearth, Firewood Alcove & East Flank
     b.add_box((-16.265, y_top * 0.5, COL_Z_S + 0.08), (4.57, y_top + 0.24, 0.14), "charred_wood", grain="x")
-    b.add_box((-16.265, y_top * 0.5, COL_Z_S - 0.01), (4.54, y_top + 0.18, 0.08), "plaster", grain="x")
-    # Warm vertical pale-cedar acoustic paneling on dark felt flanking the East side of the stone chimney breast
-    _add_slatted_wall_panel(b, -13.98, -12.42, 0.0, y_top, COL_Z_S, face_dir=-1.0, slat_pitch=0.16)
-    # Pair of architectural floating honed-slate display ledges on the East hearth flank
-    for ly in (1.58, 2.48):
-        b.add_box((-13.20, ly, COL_Z_S - 0.22), (1.36, 0.055, 0.34), "slate_tile", grain="x", bevel=0.006)
+    b.add_box((-16.265, y_top * 0.5, COL_Z_S - 0.01), (4.54, y_top + 0.18, 0.08), "plaster", grain="x", uv_origin=Vector((0.0, 0.0, 0.0)))
+    # Calm matte warm plaster panel on East flank of stone chimney framed by refined charred-wood battens (no empty shelf bars!)
+    _add_architectural_wall_panel(b, -13.98, -12.42, 0.0, y_top, COL_Z_S, face_dir=-1.0, add_mid_batten=False, add_rails=True)
 
     # 3) Solid Warm Lime-Plaster & Charred-Wood Backing behind Far West Bookcases (X = -29.0, Z in [-4.48, +4.48])
     b.add_box((-29.08, y_top * 0.5, 0.0), (0.14, y_top + 0.20, 8.96), "charred_wood", grain="z")
-    b.add_box((-28.99, y_top * 0.5, 0.0), (0.06, y_top + 0.16, 8.92), "plaster", grain="z")
+    b.add_box((-28.99, y_top * 0.5, 0.0), (0.06, y_top + 0.16, 8.92), "plaster", grain="z", uv_origin=Vector((0.0, 0.0, 0.0)))
 
     return b.finalize()
 
 
 # ---------------------------------------------------------------------------
-# 8. SM_Screens — Slatted pale-cedar & blackened-iron zone dividers
+# 8. SM_Screens — Slatted Scandinavian oak & blackened-iron zone dividers
 # ---------------------------------------------------------------------------
 def _add_nordic_screen(b: PartBuilder, x: float, z0: float, z1: float, height: float = 3.20) -> None:
     length = abs(z1 - z0)
@@ -1362,14 +1370,13 @@ def _add_nordic_screen(b: PartBuilder, x: float, z0: float, z1: float, height: f
     # Subtle brass threshold accent strip along bottom
     b.add_box((x, 0.015, zc), (0.115, 0.025, length + 0.02), "brass", grain="z")
 
-    # Vertical chamfered pale-cedar louvers
+    # Clean uniform natural-oak vertical louvers inside blackened-iron frame
     n_slats = max(2, int((length - 0.22) / 0.15))
     step = (length - 0.22) / n_slats
     for i in range(n_slats):
         sz = z0 + 0.11 + (i + 0.5) * step
-        mat = "nordic_cedar" if i % 2 == 0 else "walnut"
-        b.add_box((x, 1.24, sz), (0.056, 2.20, 0.036), mat, grain="y")
-        b.add_box((x, 2.77, sz), (0.056, 0.72, 0.036), "nordic_cedar", grain="y")
+        b.add_box((x, 1.24, sz), (0.056, 2.20, 0.036), "timber_beam", grain="y")
+        b.add_box((x, 2.77, sz), (0.056, 0.72, 0.036), "timber_beam", grain="y")
 
 
 def build_screens(matlib: MatLib) -> bpy.types.Object:
@@ -1377,10 +1384,9 @@ def build_screens(matlib: MatLib) -> bpy.types.Object:
     # Between West Veranda & Fireside Lounge (X = -12.2): preserves wide-open 5.1m central doorway (Z in [-2.55, +2.55])!
     _add_nordic_screen(b, -12.2, -5.85, -2.55, height=3.20)
     _add_nordic_screen(b, -12.2, 2.55, 5.75, height=3.20)
-    # Arrival threshold framing screens (preserving wide-open arrival portals)
+    # South arrival threshold framing screens (North arrival lake vista stays 100% clean and open!)
     _add_nordic_screen(b, -3.75, 3.65, 5.85, height=3.15)
     _add_nordic_screen(b, 3.55, 3.65, 5.85, height=3.15)
-    _add_nordic_screen(b, 3.55, -5.85, -4.55, height=3.15)
     return b.finalize()
 
 
@@ -1418,8 +1424,8 @@ def build_hearth(matlib: MatLib) -> bpy.types.Object:
     # Left & right core cheeks (dark mortar joint backing so individual stones pop with crisp shadow seams!)
     for sx in (-1, 1):
         b.add_box((hx + sx * (fb_w * 0.5 + cheek_w * 0.5), 0.90, hz - 0.04), (cheek_w, 1.04, breast_d - 0.08), "hearth_ash", grain="x")
-    # Solid rear backing behind firebox
-    b.add_box((hx, 0.90, hz + 0.24), (fb_w + 0.06, 1.04, 0.28), "alpine_stone", grain="x")
+    # Solid rear masonry backing set cleanly behind the deepened firebox liner (front face at hz + 0.27)
+    b.add_box((hx, 0.90, hz + 0.36), (fb_w + 0.14, 1.04, 0.18), "alpine_stone", grain="x")
     # Upper chimney breast recessed dark mortar core rising smoothly through the roof soffit (Y = 1.36..5.45)
     b.add_box((hx, 3.40, hz - 0.04), (breast_w - 0.06, 4.10, breast_d - 0.08), "hearth_ash", grain="x")
 
@@ -1433,7 +1439,8 @@ def build_hearth(matlib: MatLib) -> bpy.types.Object:
     b.add_box((hx, 7.99, hz - 0.04), (1.84, 0.06, 1.00), "black_iron", grain="x", bevel=0.010)
 
     # 4) Sculpted 3D Stacked Alpine Stone Ashlar Relief Courses on the Front & Side Faces!
-    # Gives authentic tactile depth & firelight raking shadow just like both photoreal targets!
+    # Continuous hearth-origin UV keeps dry-stacked fieldstone courses cohesive across relief blocks.
+    stone_uv0 = Vector((hx, 0.0, hz))
     y_cur = 0.39
     course = 0
     front_z = hz - breast_d * 0.5  # ~5.52
@@ -1456,13 +1463,14 @@ def build_hearth(matlib: MatLib) -> bpy.types.Object:
                 first = False
                 if xc + bw > x1 - 0.08:
                     bw = x1 - xc
-                depth_relief = rng.uniform(0.050, 0.095)
+                depth_relief = rng.uniform(0.045, 0.082)
                 b.add_box(
                     (xc + bw * 0.5, ym, front_z - depth_relief * 0.32),
                     (bw - 0.008, ch - 0.008, depth_relief),
                     "alpine_stone",
                     grain="x",
                     bevel=0.007 if y_cur < 2.90 else 0.0,
+                    uv_origin=stone_uv0,
                 )
                 xc += bw
         for sx in (-1, 1):
@@ -1472,13 +1480,14 @@ def build_hearth(matlib: MatLib) -> bpy.types.Object:
                 sz_w = rng.uniform(0.34, 0.54)
                 if z_cur + sz_w > hz + breast_d * 0.5:
                     sz_w = hz + breast_d * 0.5 - z_cur
-                d_rel = rng.uniform(0.042, 0.075)
+                d_rel = rng.uniform(0.040, 0.070)
                 b.add_box(
                     (x_side + sx * d_rel * 0.25, ym, z_cur + sz_w * 0.5),
                     (d_rel, ch - 0.008, sz_w - 0.008),
                     "alpine_stone",
                     grain="z",
                     bevel=0.0,
+                    uv_origin=stone_uv0,
                 )
                 z_cur += sz_w
         y_cur += ch
@@ -1491,47 +1500,50 @@ def build_hearth(matlib: MatLib) -> bpy.types.Object:
         b.add_box((hx + sx, 1.56, front_z - 0.10), (0.06, 0.18, 0.22), "black_iron", grain="y")
         b.add_box((hx + sx, 1.73, front_z - 0.275), (0.055, 0.215, 0.020), "black_iron", grain="y")
 
-    # 6) Recessed Blackened-Steel Firebox Surround, Refractory Liner & Wrought-Iron Log Grate
-    # Blackened-steel surround bezel
+    # 6) Deepened Blackened-Steel Firebox Surround, Soot-Dark Refractory Liner & Wrought-Iron Grate
     b.add_box((hx, fb_y1 + 0.022, front_z - 0.02), (fb_w + 0.10, 0.055, 0.12), "black_iron", grain="x", bevel=0.004)
     for sx in (-1, 1):
         b.add_box((hx + sx * (fb_w * 0.5 + 0.022), (fb_y0 + fb_y1) * 0.5, front_z - 0.02), (0.055, fb_y1 - fb_y0, 0.12), "black_iron", grain="y", bevel=0.004)
-    # Dark charred refractory brick firebox floor, back & angled side walls
-    b.add_box((hx, fb_y0 + 0.025, hz - 0.06), (fb_w, 0.05, 0.62), "hearth_ash", grain="x")
-    b.add_box((hx, (fb_y0 + fb_y1) * 0.5, hz + 0.14), (fb_w - 0.04, fb_y1 - fb_y0, 0.06), "hearth_ash", grain="x")
+    # Deepened dark soot-blackened refractory firebox floor, back, lintel soffit & side walls (cavity depth ~0.68m)
+    b.add_box((hx, fb_y0 + 0.025, hz - 0.04), (fb_w, 0.05, 0.72), "hearth_ash", grain="x")
+    b.add_box((hx, (fb_y0 + fb_y1) * 0.5, hz + 0.24), (fb_w - 0.02, fb_y1 - fb_y0 + 0.02, 0.06), "hearth_ash", grain="x")
+    b.add_box((hx, fb_y1 - 0.022, hz - 0.04), (fb_w - 0.02, 0.045, 0.70), "hearth_ash", grain="x")
     for sx in (-1, 1):
-        b.add_box((hx + sx * (fb_w * 0.5 - 0.03), (fb_y0 + fb_y1) * 0.5, hz - 0.08), (0.05, fb_y1 - fb_y0, 0.56), "hearth_ash", grain="z")
+        b.add_box((hx + sx * (fb_w * 0.5 - 0.025), (fb_y0 + fb_y1) * 0.5, hz - 0.04), (0.05, fb_y1 - fb_y0, 0.68), "hearth_ash", grain="z")
 
     # Wrought-iron andiron fireplace grate (Y = 0.44..0.58)
     for gx in (-0.42, -0.21, 0.0, 0.21, 0.42):
-        b.add_box((hx + gx, 0.52, hz - 0.14), (0.026, 0.026, 0.44), "black_iron", grain="z")
-        b.add_box((hx + gx, 0.58, hz - 0.34), (0.026, 0.14, 0.026), "black_iron", grain="y")
-    for gz in (hz - 0.30, hz + 0.02):
+        b.add_box((hx + gx, 0.52, hz - 0.10), (0.026, 0.026, 0.46), "black_iron", grain="z")
+        b.add_box((hx + gx, 0.58, hz - 0.31), (0.026, 0.14, 0.026), "black_iron", grain="y")
+    for gz in (hz - 0.27, hz + 0.06):
         b.add_box((hx, 0.50, gz), (0.96, 0.028, 0.028), "black_iron", grain="x")
     for sx in (-0.44, 0.44):
-        for sz in (hz - 0.30, hz + 0.02):
+        for sz in (hz - 0.27, hz + 0.06):
             b.add_box((hx + sx, 0.46, sz), (0.032, 0.10, 0.032), "black_iron", grain="y")
 
-    # 7) Glowing Molten Ember Bed + Sculpted Burning Split Birch Logs inside Firebox!
-    # Irregular heaped glowing ember mounds
-    for i in range(11):
-        ex = hx + rng.uniform(-0.44, 0.44)
-        ez = hz - 0.14 + rng.uniform(-0.14, 0.14)
-        er = rng.uniform(0.08, 0.16)
-        eh = rng.uniform(0.045, 0.095)
-        b.add_box((ex, 0.45 + eh * 0.4, ez), (er * 1.4, eh, er * 1.2), "ember", grain="x", bevel=0.018, rot=Euler((0, rng.uniform(0, 3.14), 0), "XYZ"))
-    # 7 criss-crossed sculpted split birch logs resting on the grate over the glowing embers!
+    # 7) Subtle Dark Ash Mound + Low Recessed Glowing Embers + Dark Charred Split Logs!
+    # Low dark ash bed heaped gently under the grate
+    b.add_box((hx, 0.455, hz - 0.10), (0.98, 0.045, 0.46), "hearth_ash", grain="x", bevel=0.014)
+    b.add_box((hx - 0.04, 0.475, hz - 0.08), (0.72, 0.040, 0.34), "hearth_ash", grain="x", bevel=0.014)
+    # Compact deeply-tucked glowing ember coals nestled under the charred logs
+    for i in range(9):
+        ex = hx + rng.uniform(-0.34, 0.34)
+        ez = hz - 0.10 + rng.uniform(-0.11, 0.11)
+        er = rng.uniform(0.055, 0.105)
+        eh = rng.uniform(0.024, 0.046)
+        b.add_box((ex, 0.475 + eh * 0.35, ez), (er * 1.2, eh, er), "ember", grain="x", bevel=0.010, rot=Euler((0, rng.uniform(0, 3.14), 0), "XYZ"))
+    # 7 naturally arranged dark charred birch/oak split logs over the ash & ember bed
     fire_logs = [
-        (Vector((hx - 0.14, 0.58, hz - 0.12)), 0.068, 0.72, Euler((0.08, 1.42, 0.12), "XYZ"), True),
-        (Vector((hx + 0.18, 0.58, hz - 0.16)), 0.064, 0.68, Euler((-0.06, 1.72, -0.08), "XYZ"), True),
-        (Vector((hx, 0.66, hz - 0.15)), 0.062, 0.66, Euler((0.18, 1.20, 0.25), "XYZ"), True),
-        (Vector((hx - 0.08, 0.71, hz - 0.10)), 0.056, 0.58, Euler((-0.24, 1.95, 0.32), "XYZ"), False),
-        (Vector((hx + 0.12, 0.74, hz - 0.14)), 0.058, 0.60, Euler((0.28, 1.05, -0.26), "XYZ"), True),
-        (Vector((hx - 0.24, 0.63, hz - 0.20)), 0.052, 0.52, Euler((0.12, 1.55, 0.40), "XYZ"), True),
-        (Vector((hx + 0.26, 0.64, hz - 0.09)), 0.054, 0.54, Euler((-0.15, 1.38, -0.35), "XYZ"), False),
+        (Vector((hx - 0.16, 0.57, hz - 0.08)), 0.064, 0.68, Euler((0.08, 1.44, 0.14), "XYZ"), True),
+        (Vector((hx + 0.18, 0.57, hz - 0.12)), 0.062, 0.66, Euler((-0.07, 1.70, -0.10), "XYZ"), True),
+        (Vector((hx + 0.01, 0.64, hz - 0.11)), 0.058, 0.64, Euler((0.16, 1.24, 0.24), "XYZ"), True),
+        (Vector((hx - 0.09, 0.69, hz - 0.06)), 0.054, 0.56, Euler((-0.22, 1.92, 0.30), "XYZ"), False),
+        (Vector((hx + 0.11, 0.72, hz - 0.10)), 0.055, 0.58, Euler((0.26, 1.08, -0.24), "XYZ"), True),
+        (Vector((hx - 0.24, 0.61, hz - 0.16)), 0.050, 0.50, Euler((0.12, 1.56, 0.38), "XYZ"), True),
+        (Vector((hx + 0.25, 0.62, hz - 0.05)), 0.052, 0.52, Euler((-0.14, 1.36, -0.32), "XYZ"), False),
     ]
     for lpos, lrad, llen, leul, lsplit in fire_logs:
-        b.add_split_log(lpos, lrad, llen, leul.to_matrix(), segments=5, half_split=lsplit)
+        b.add_split_log(lpos, lrad, llen, leul.to_matrix(), segments=5, half_split=lsplit, bark_mat="charred_wood", wood_mat="hearth_ash")
 
     # 8) Tall Side Firewood Alcove (West flank of chimney: X in [-18.22, -17.02], Y = 0.39..2.52)
     # Blackened-steel alcove surround & floating dark slate top shelf (matching day target image!)
@@ -1611,23 +1623,23 @@ def build_hearth(matlib: MatLib) -> bpy.types.Object:
     b.add_box(sp(0.22, 0.60, 0.255), (0.024, 0.11, 0.032), "brass", grain="y", bevel=0.004, rot=s_rot)
     b.add_frustum(sp(0.0, 0.33, 0.245), 0.022, 0.020, 0.024, 8, "brass", smooth=True, axis_rot=s_rot @ Matrix.Rotation(math.pi / 2.0, 3, "X"))
 
-    # Glowing ember bed & miniature split birch logs inside the stove firebox!
-    for i in range(5):
+    # Glowing ember bed & dark charred split logs inside the stove firebox!
+    for i in range(4):
         b.add_box(
-            sp(rng.uniform(-0.14, 0.14), 0.37, rng.uniform(-0.08, 0.08)),
-            (0.14, 0.065, 0.12),
+            sp(rng.uniform(-0.11, 0.11), 0.36, rng.uniform(-0.07, 0.07)),
+            (0.10, 0.036, 0.09),
             "ember",
             grain="x",
-            bevel=0.015,
+            bevel=0.010,
             rot=s_rot @ Euler((0, rng.uniform(0, 3.14), 0), "XYZ").to_matrix(),
         )
     stove_logs = [
-        (sp(-0.05, 0.44, 0.02), 0.042, 0.30, s_rot @ Euler((0.15, 1.35, 0.2), "XYZ").to_matrix()),
-        (sp(0.06, 0.46, -0.02), 0.040, 0.28, s_rot @ Euler((-0.12, 1.85, -0.18), "XYZ").to_matrix()),
-        (sp(0.00, 0.52, 0.00), 0.038, 0.27, s_rot @ Euler((0.26, 1.05, 0.30), "XYZ").to_matrix()),
+        (sp(-0.05, 0.43, 0.02), 0.040, 0.30, s_rot @ Euler((0.15, 1.35, 0.2), "XYZ").to_matrix()),
+        (sp(0.06, 0.45, -0.02), 0.038, 0.28, s_rot @ Euler((-0.12, 1.85, -0.18), "XYZ").to_matrix()),
+        (sp(0.00, 0.50, 0.00), 0.036, 0.27, s_rot @ Euler((0.26, 1.05, 0.30), "XYZ").to_matrix()),
     ]
     for lp, lr, ll, lrot in stove_logs:
-        b.add_split_log(lp, lr, ll, lrot, segments=4, half_split=True)
+        b.add_split_log(lp, lr, ll, lrot, segments=4, half_split=True, bark_mat="charred_wood", wood_mat="hearth_ash")
 
     # Matte-black vertical stove flue pipe rising cleanly into roof soffit & out through roof snow!
     y_soffit_stove = y_wing(abs(STOVE_Z))  # ~5.32m
@@ -1917,20 +1929,20 @@ def build_roof_trusses(matlib: MatLib) -> bpy.types.Object:
     # 1) Perimeter Wall-Plate Beams along Z = +-6.20 (Y = 4.24m)
     for sz in (-1, 1):
         z = sz * abs(COL_Z_N)
-        b.add_box(((-29.3 - NAVE_X) * 0.5, Y_WALL_PLATE, z), (26.45, 0.26, 0.24), "nordic_cedar", grain="x", bevel=0.012)
-        b.add_box(((NAVE_X + 17.1) * 0.5, Y_WALL_PLATE, z), (14.25, 0.26, 0.24), "nordic_cedar", grain="x", bevel=0.012)
+        b.add_box(((-29.3 - NAVE_X) * 0.5, Y_WALL_PLATE, z), (26.45, 0.26, 0.24), "timber_beam", grain="x", bevel=0.012)
+        b.add_box(((NAVE_X + 17.1) * 0.5, Y_WALL_PLATE, z), (14.25, 0.26, 0.24), "timber_beam", grain="x", bevel=0.012)
 
     # 2) Central Nave Heavy Longitudinal Beams along X = +-2.85 (Y = 5.42m)
     y_nave_beam = y_nave(NAVE_X) - 0.13  # 5.424m
     for sx in (-1, 1):
-        b.add_box((sx * NAVE_X, y_nave_beam, 0.0), (0.28, 0.30, 15.2), "nordic_cedar", grain="z", bevel=0.014)
+        b.add_box((sx * NAVE_X, y_nave_beam, 0.0), (0.28, 0.30, 15.2), "timber_beam", grain="z", bevel=0.014)
         # Subtle recessed warm linear LED channel on nave beam underside
         b.add_box((sx * NAVE_X, y_nave_beam - 0.156, 0.0), (0.056, 0.018, 13.6), "black_iron", grain="z")
         b.add_box((sx * NAVE_X, y_nave_beam - 0.168, 0.0), (0.028, 0.012, 13.4), "lamp", grain="z")
 
     # 3) Continuous E-W & N-S Ridge Beams
-    b.add_box(((ROOF_X0 + ROOF_X1) * 0.5, RIDGE_Y - 0.16, 0.0), (ROOF_X1 - ROOF_X0, 0.28, 0.22), "nordic_cedar", grain="x", bevel=0.012)
-    b.add_box((0.0, RIDGE_Y - 0.16, 0.0), (0.22, 0.28, 2.0 * NAVE_Z_EAVE), "nordic_cedar", grain="z", bevel=0.012)
+    b.add_box(((ROOF_X0 + ROOF_X1) * 0.5, RIDGE_Y - 0.16, 0.0), (ROOF_X1 - ROOF_X0, 0.28, 0.22), "timber_beam", grain="x", bevel=0.012)
+    b.add_box((0.0, RIDGE_Y - 0.16, 0.0), (0.22, 0.28, 2.0 * NAVE_Z_EAVE), "timber_beam", grain="z", bevel=0.012)
 
     # 4) Four Heavy Diagonal Valley Beams radiating from (0, RIDGE_Y, 0) to (+-xv_e, eave, +-ROOF_Z_EAVE)
     for sx in (-1, 1):
@@ -1938,27 +1950,27 @@ def build_roof_trusses(matlib: MatLib) -> bpy.types.Object:
             b.add_beam(
                 Vector((0.0, RIDGE_Y - 0.12, 0.0)),
                 Vector((sx * xv_e, y_wing(ROOF_Z_EAVE) - 0.10, sz * ROOF_Z_EAVE)),
-                0.22, 0.26, "nordic_cedar", bevel=0.012,
+                0.22, 0.26, "timber_beam", bevel=0.012,
             )
 
     # 5) HERO Central Nave Cathedral King-Post Trusses (Z = -6.2, -2.0, 1.0, 6.2)
     y_tie_nave = 4.92
     for zt in (-6.2, -2.0, 1.0, 6.2):
         # Horizontal tie beam spanning between nave beams (X in [-3.0, +3.0])
-        b.add_box((0.0, y_tie_nave, zt), (2.0 * NAVE_X + 0.14, 0.26, 0.24), "nordic_cedar", grain="x", bevel=0.014)
+        b.add_box((0.0, y_tie_nave, zt), (2.0 * NAVE_X + 0.14, 0.26, 0.24), "timber_beam", grain="x", bevel=0.014)
         # Warm indirect halo strip along tie beam underside
         b.add_box((0.0, y_tie_nave - 0.138, zt), (5.10, 0.016, 0.032), "halo", grain="x")
         # Vertical king post
         kp_h = RIDGE_Y - 0.12 - y_tie_nave
-        b.add_box((0.0, y_tie_nave + kp_h * 0.5, zt), (0.22, kp_h, 0.22), "nordic_cedar", grain="y", bevel=0.012)
+        b.add_box((0.0, y_tie_nave + kp_h * 0.5, zt), (0.22, kp_h, 0.22), "timber_beam", grain="y", bevel=0.012)
         # Principal sloped rafters + diagonal struts
         for sx in (-1, 1):
             p_peak = Vector((0.0, RIDGE_Y - 0.10, zt))
             p_eave = Vector((sx * (NAVE_X + 0.15), y_nave(NAVE_X + 0.15) - 0.10, zt))
-            b.add_beam(p_peak, p_eave, 0.20, 0.24, "nordic_cedar", bevel=0.012)
+            b.add_beam(p_peak, p_eave, 0.20, 0.24, "timber_beam", bevel=0.012)
             # Diagonal strut from tie center up to mid-rafter
             p_mid = Vector((sx * 1.55, y_nave(1.55) - 0.14, zt))
-            b.add_beam(Vector((0.0, y_tie_nave + 0.08, zt)), p_mid, 0.15, 0.18, "nordic_cedar", bevel=0.010)
+            b.add_beam(Vector((0.0, y_tie_nave + 0.08, zt)), p_mid, 0.15, 0.18, "timber_beam", bevel=0.010)
             # Blackened-iron V-gusset at tie/column eave end
             _add_eave_gusset(
                 b,
@@ -1979,23 +1991,23 @@ def build_roof_trusses(matlib: MatLib) -> bpy.types.Object:
         if abs(x) < 4.0:
             continue
         # Horizontal tie beam spanning North-South across wing at Y = 4.24m (bottom = 4.11m > 3.95m!)
-        b.add_box((x, Y_WALL_PLATE, 0.0), (0.24, 0.26, 12.6), "nordic_cedar", grain="z", bevel=0.012)
+        b.add_box((x, Y_WALL_PLATE, 0.0), (0.24, 0.26, 12.6), "timber_beam", grain="z", bevel=0.012)
         # Warm linear LED task/cove channel tucked cleanly under tie beam
         b.add_box((x, Y_WALL_PLATE - 0.136, 0.0), (0.050, 0.018, 11.4), "black_iron", grain="z")
         b.add_box((x, Y_WALL_PLATE - 0.148, 0.0), (0.024, 0.012, 11.2), "lamp", grain="z")
         # Vertical king post from tie beam up to ridge (Y = 4.24..7.03m)
         kp_h = RIDGE_Y - 0.12 - Y_WALL_PLATE
-        b.add_box((x, Y_WALL_PLATE + kp_h * 0.5, 0.0), (0.20, kp_h, 0.22), "nordic_cedar", grain="y", bevel=0.0)
+        b.add_box((x, Y_WALL_PLATE + kp_h * 0.5, 0.0), (0.20, kp_h, 0.22), "timber_beam", grain="y", bevel=0.0)
         # Principal sloped rafters + twin diagonal web struts + iron gussets!
         for sz in (-1, 1):
             p_peak = Vector((x, RIDGE_Y - 0.16, 0.0))
             p_eave = Vector((x, y_wing(ROOF_Z_EAVE) - 0.14, sz * ROOF_Z_EAVE))
-            b.add_beam(p_peak, p_eave, 0.20, 0.28, "nordic_cedar", bevel=0.0)
+            b.add_beam(p_peak, p_eave, 0.20, 0.28, "timber_beam", bevel=0.0)
             # Inner web strut (from king post base up to |z| = 2.65)
             p_mid1 = Vector((x, y_wing(2.65) - 0.18, sz * 2.65))
-            b.add_beam(Vector((x, Y_WALL_PLATE + 0.08, 0.0)), p_mid1, 0.14, 0.16, "nordic_cedar", bevel=0.0)
+            b.add_beam(Vector((x, Y_WALL_PLATE + 0.08, 0.0)), p_mid1, 0.14, 0.16, "timber_beam", bevel=0.0)
             # Outer web strut (from |z| = 2.65 on tie beam up to |z| = 4.45 on rafter)
-            b.add_beam(Vector((x, Y_WALL_PLATE + 0.08, sz * 2.65)), Vector((x, y_wing(4.45) - 0.18, sz * 4.45)), 0.12, 0.14, "nordic_cedar", bevel=0.0)
+            b.add_beam(Vector((x, Y_WALL_PLATE + 0.08, sz * 2.65)), Vector((x, y_wing(4.45) - 0.18, sz * 4.45)), 0.12, 0.14, "timber_beam", bevel=0.0)
             # Blackened-iron V-gusset at eave column head
             _add_eave_gusset(
                 b,
@@ -2014,8 +2026,8 @@ def build_roof_trusses(matlib: MatLib) -> bpy.types.Object:
     for sz in (-1, 1):
         yp = y_wing(3.4) - 0.16
         xv_p = x_valley(3.4)
-        b.add_box(((ROOF_X0 - xv_p) * 0.5, yp, sz * 3.4), (abs(ROOF_X0 + xv_p), 0.18, 0.16), "nordic_cedar", grain="x")
-        b.add_box(((xv_p + ROOF_X1) * 0.5, yp, sz * 3.4), (ROOF_X1 - xv_p, 0.18, 0.16), "nordic_cedar", grain="x")
+        b.add_box(((ROOF_X0 - xv_p) * 0.5, yp, sz * 3.4), (abs(ROOF_X0 + xv_p), 0.18, 0.16), "timber_beam", grain="x")
+        b.add_box(((xv_p + ROOF_X1) * 0.5, yp, sz * 3.4), (ROOF_X1 - xv_p, 0.18, 0.16), "timber_beam", grain="x")
 
     # Exposed nave secondary rafters
     for zr in (-7.2, -5.0, -3.6, -0.5, 2.5, 4.2, 7.2):
@@ -2027,7 +2039,7 @@ def build_roof_trusses(matlib: MatLib) -> bpy.types.Object:
             b.add_beam(
                 Vector((0.0, RIDGE_Y - 0.08, zr)),
                 Vector((sx * xr_end, y_nave(xr_end) - 0.08, zr)),
-                0.095, 0.145, "nordic_cedar", bevel=0.0,
+                0.095, 0.145, "timber_beam", bevel=0.0,
             )
 
     # Exposed wing secondary rafters (clipped cleanly outside diagonal valleys!)
@@ -2045,7 +2057,7 @@ def build_roof_trusses(matlib: MatLib) -> bpy.types.Object:
             b.add_beam(
                 Vector((rx, RIDGE_Y - 0.08, 0.0)),
                 Vector((rx, y_wing(z_end) - 0.08, sz * z_end)),
-                0.085, 0.140, "nordic_cedar", bevel=0.0,
+                0.085, 0.140, "timber_beam", bevel=0.0,
             )
 
     return b.finalize()
@@ -2121,15 +2133,15 @@ def build_board_frame(matlib: MatLib) -> bpy.types.Object:
     b.add_box((cx, 0.165, cz), (w_tot - 0.06, 0.09, d_tot - 0.08), "halo", grain="x")
     b.add_box((cx, 0.225, cz), (w_tot + 0.06, 0.032, d_tot + 0.06), "black_iron", grain="x", bevel=0.005)
 
-    # Lower pale-cedar dado plinth + honed slate shelf
-    b.add_box((cx, 0.48, cz), (w_tot + 0.02, 0.48, d_tot), "nordic_cedar", grain="x", bevel=0.014)
+    # Lower charred-wood dado plinth + honed slate shelf
+    b.add_box((cx, 0.48, cz), (w_tot + 0.02, 0.48, d_tot), "charred_wood", grain="x", bevel=0.014)
     b.add_box((cx, 0.735, cz), (w_tot + 0.08, 0.036, d_tot + 0.06), "slate_tile", grain="x", bevel=0.006)
 
-    # Main Nordic pale-cedar monolith surround + blackened-iron corner brackets
+    # Main Nordic structural-oak monolith surround + blackened-iron corner brackets
     for sx in (-1, 1):
-        b.add_box((cx + sx * 1.19, 1.48, cz), (0.14, 1.46, d_tot - 0.04), "nordic_cedar", grain="y", bevel=0.012)
+        b.add_box((cx + sx * 1.19, 1.48, cz), (0.14, 1.46, d_tot - 0.04), "timber_beam", grain="y", bevel=0.012)
         b.add_box((cx + sx * 1.24, 2.20, cz), (0.06, 0.18, d_tot + 0.08), "black_iron", grain="y")
-    b.add_box((cx, 2.20, cz), (w_tot + 0.12, 0.16, d_tot + 0.06), "nordic_cedar", grain="x", bevel=0.014)
+    b.add_box((cx, 2.20, cz), (w_tot + 0.12, 0.16, d_tot + 0.06), "timber_beam", grain="x", bevel=0.014)
 
     # Crisp brushed-brass inner bezel framing the 2.24m x 1.36m board face + top grazing light
     b.add_box((cx, 2.11, cz + 0.155), (2.28, 0.026, 0.045), "brass", grain="x", bevel=0.003)
@@ -2139,10 +2151,10 @@ def build_board_frame(matlib: MatLib) -> bpy.types.Object:
     b.add_box((cx, 2.085, cz + 0.135), (2.18, 0.016, 0.026), "halo", grain="x")
     b.add_box((cx, 1.44, cz + 0.02), (2.24, 1.36, 0.18), "ink", grain="x")
 
-    # Refined vertical slatted cedar back facing the North lake window
+    # Refined vertical slatted natural-oak back facing the North lake window
     for i in range(15):
         sx = cx - 1.05 + i * 0.15
-        b.add_box((sx, 1.44, cz - 0.145), (0.058, 1.34, 0.048), "nordic_cedar", grain="y", bevel=0.005)
+        b.add_box((sx, 1.44, cz - 0.145), (0.058, 1.34, 0.048), "timber_beam", grain="y", bevel=0.005)
 
     return b.finalize()
 
@@ -2158,8 +2170,8 @@ def build_rack_console(matlib: MatLib) -> bpy.types.Object:
     b.add_box((cx, 0.06, cz), (w + 0.10, 0.12, d + 0.08), "alpine_stone", grain="x", bevel=0.010)
     b.add_box((cx, 0.14, cz), (w + 0.02, 0.04, d + 0.02), "black_iron", grain="x", bevel=0.004)
     for sx in (-1, 1):
-        b.add_box((cx + sx * (w * 0.5 - 0.05), h * 0.5 + 0.06, cz), (0.10, h - 0.16, d), "nordic_cedar", grain="y", bevel=0.010)
-    b.add_box((cx, h, cz), (w + 0.12, 0.09, d + 0.08), "nordic_cedar", grain="x", bevel=0.010)
+        b.add_box((cx + sx * (w * 0.5 - 0.05), h * 0.5 + 0.06, cz), (0.10, h - 0.16, d), "charred_wood", grain="y", bevel=0.010)
+    b.add_box((cx, h, cz), (w + 0.12, 0.09, d + 0.08), "charred_wood", grain="x", bevel=0.010)
     b.add_box((cx, h + 0.052, cz), (w - 0.06, 0.024, d - 0.06), "slate_tile", grain="x", bevel=0.005)
     b.add_box((cx, h * 0.5 + 0.06, cz + d * 0.5 - 0.04), (w - 0.16, h - 0.20, 0.06), "walnut", grain="x")
     b.add_box((cx, h * 0.5 + 0.06, cz + 0.04), (w - 0.22, h - 0.26, d - 0.18), "ink", grain="x")
@@ -2173,13 +2185,13 @@ def build_rack_console(matlib: MatLib) -> bpy.types.Object:
             b.add_box((bx, uy, cz - d * 0.5 + 0.07), (0.62, 0.18, 0.06), "black_iron", grain="x", bevel=0.005)
             mat_led = "lamp" if (u + bay) % 3 == 0 else "halo"
             b.add_box((bx - 0.22, uy + 0.04, cz - d * 0.5 + 0.036), (0.09, 0.014, 0.012), mat_led, grain="x")
-            b.add_box((bx + 0.08, uy - 0.03, cz - d * 0.5 + 0.036), (0.34, 0.022, 0.014), "nordic_cedar", grain="x")
+            b.add_box((bx + 0.08, uy - 0.03, cz - d * 0.5 + 0.036), (0.34, 0.022, 0.014), "timber_beam", grain="x")
 
     return b.finalize()
 
 
 # ---------------------------------------------------------------------------
-# 17. SM_LiftTotem — Nordic Stone, Cedar & Brass Lift Directory Totem at (2.35, 0, 5.25)
+# 17. SM_LiftTotem — Nordic Stone, Oak & Brass Lift Directory Totem at (2.35, 0, 5.25)
 # ---------------------------------------------------------------------------
 def build_lift_totem(matlib: MatLib) -> bpy.types.Object:
     b = PartBuilder("SM_LiftTotem", matlib)
@@ -2188,10 +2200,10 @@ def build_lift_totem(matlib: MatLib) -> bpy.types.Object:
     b.add_box((cx, 0.08, cz), (0.76, 0.16, 0.48), "alpine_stone", grain="x", bevel=0.014)
     b.add_box((cx, 0.24, cz), (0.66, 0.18, 0.40), "alpine_stone", grain="x", bevel=0.012)
     b.add_box((cx, 0.35, cz), (0.62, 0.038, 0.36), "black_iron", grain="x", bevel=0.005)
-    b.add_box((cx, 1.24, cz), (0.58, 1.75, 0.30), "nordic_cedar", grain="y", bevel=0.016)
+    b.add_box((cx, 1.24, cz), (0.58, 1.75, 0.30), "timber_beam", grain="y", bevel=0.016)
     for sx in (-1, 1):
         for rz in (-0.07, 0.0, 0.07):
-            b.add_box((cx + sx * 0.30, 1.24, cz + rz), (0.028, 1.62, 0.032), "walnut", grain="y", bevel=0.004)
+            b.add_box((cx + sx * 0.30, 1.24, cz + rz), (0.028, 1.62, 0.032), "charred_wood", grain="y", bevel=0.004)
     b.add_box((cx, 2.135, cz), (0.62, 0.035, 0.34), "black_iron", grain="x", bevel=0.005)
     b.add_box((cx, 2.18, cz), (0.54, 0.06, 0.28), "slate_tile", grain="x", bevel=0.010)
     b.add_box((cx, 1.53, cz - 0.148), (0.38, 0.62, 0.03), "brass", grain="x", bevel=0.004)
@@ -2211,8 +2223,8 @@ def build_settings_totem(matlib: MatLib) -> bpy.types.Object:
     # Stepped alpine stone footing + blackened-iron collar
     b.add_box((cx, 0.08, cz), (0.86, 0.16, 0.38), "alpine_stone", grain="x", bevel=0.014)
     b.add_box((cx, 0.19, cz), (0.80, 0.06, 0.30), "slate_tile", grain="x", bevel=0.008)
-    # Chamfered pale-cedar monolith (Y = 0.22..1.94)
-    b.add_box((cx, 1.08, cz), (0.76, 1.72, 0.20), "nordic_cedar", grain="y", bevel=0.014)
+    # Chamfered natural-oak monolith (Y = 0.22..1.94)
+    b.add_box((cx, 1.08, cz), (0.76, 1.72, 0.20), "timber_beam", grain="y", bevel=0.014)
     # Side blackened-iron accent bars
     for sx in (-1, 1):
         b.add_box((cx + sx * 0.39, 1.08, cz), (0.024, 1.66, 0.12), "black_iron", grain="y")
@@ -2353,7 +2365,7 @@ def _add_nordic_round_table(
     height: float,
     fluted: bool = True,
 ) -> None:
-    """Thick chamfered round Nordic pale-cedar & slate-inlay coffee table with fluted drum or tripod base."""
+    """Thick chamfered pale bleached white-oak tabletop over dark fluted charred-wood drum or tripod base."""
     top_prof = [
         (radius * 0.92, height - 0.048),
         (radius * 0.990, height - 0.032),
@@ -2362,14 +2374,12 @@ def _add_nordic_round_table(
         (radius * 0.972, height),
     ]
     b.add_lathe((x, 0.0, z), top_prof, 28, "nordic_cedar", smooth=True, cap_bottom=True, cap_top=True)
-    if fluted:
-        b.add_frustum((x, height - 0.004, z), radius * 0.52, radius * 0.51, 0.006, 20, "slate_tile", smooth=True)
-        b.add_frustum((x, height - 0.005, z), radius * 0.535, radius * 0.535, 0.005, 20, "brass", smooth=True)
+    # Brushed-brass under-top shadow reveal collar (clean pale oak top with zero dark inlay so books & vases pop!)
     b.add_frustum((x, height - 0.066, z), radius * 0.66, radius * 0.66, 0.020, 24, "brass", smooth=True)
 
     if fluted:
         b.add_frustum((x, 0.0, z), radius * 0.59, radius * 0.58, 0.032, 24, "slate_tile", smooth=True)
-        b.add_frustum((x, 0.030, z), radius * 0.525, radius * 0.525, height - 0.094, 20, "nordic_cedar", smooth=True)
+        b.add_frustum((x, 0.030, z), radius * 0.525, radius * 0.525, height - 0.094, 20, "charred_wood", smooth=True)
         stave_h = height - 0.096
         stave_y = 0.031 + stave_h * 0.5
         stave_r = radius * 0.545
@@ -2382,23 +2392,23 @@ def _add_nordic_round_table(
             b.add_box(
                 (sx, stave_y, sz),
                 (0.028, stave_h, stave_w),
-                "nordic_cedar",
+                "charred_wood",
                 grain="y",
                 bevel=0.0,
                 rot=Euler((0.0, -ang, 0.0), "XYZ"),
             )
     else:
-        b.add_frustum((x, height - 0.088, z), radius * 0.42, radius * 0.42, 0.024, 16, "nordic_cedar", smooth=True)
+        b.add_frustum((x, height - 0.088, z), radius * 0.42, radius * 0.42, 0.024, 16, "charred_wood", smooth=True)
         leg_pts = []
         for i in range(3):
             ang = 2.0 * math.pi * i / 3.0 + 0.35
             p0 = Vector((x + math.cos(ang) * radius * 0.72, 0.0, z + math.sin(ang) * radius * 0.72))
             p1 = Vector((x + math.cos(ang) * radius * 0.35, height - 0.055, z + math.sin(ang) * radius * 0.35))
-            b.add_beam(p0, p1, 0.034, 0.034, "nordic_cedar", bevel=0.0)
+            b.add_beam(p0, p1, 0.034, 0.034, "charred_wood", bevel=0.0)
             b.add_frustum(p0, 0.019, 0.021, 0.048, 8, "brass", smooth=True)
             leg_pts.append(p0.lerp(p1, 0.34))
         for i in range(3):
-            b.add_beam(leg_pts[i], leg_pts[(i + 1) % 3], 0.020, 0.022, "nordic_cedar", bevel=0.0)
+            b.add_beam(leg_pts[i], leg_pts[(i + 1) % 3], 0.020, 0.022, "charred_wood", bevel=0.0)
 
 
 def build_salon(matlib: MatLib) -> bpy.types.Object:
