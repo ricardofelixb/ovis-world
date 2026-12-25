@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Material" path="res://worlds/meridian/brass.tres" id="brass"]
-[ext_resource type="Material" path="res://decor/finishes/nordic_cedar.tres" id="cedar"]
+[ext_resource type="Material" path="res://decor/finishes/felt.tres" id="felt"]
 
 [sub_resource type="BoxMesh" id="frame"]
 material = ExtResource("brass")
@@ -9,18 +9,18 @@ size = Vector3(2.56, 0.5, 0.066)
 
 [sub_resource type="StandardMaterial3D" id="opal"]
 resource_name = "halo"
-albedo_color = Color(0.98, 0.84, 0.62, 1)
+albedo_color = Color(0.98, 0.9, 0.76, 1)
 roughness = 0.55
 emission_enabled = true
-emission = Color(1, 0.72, 0.38, 1)
-emission_energy_multiplier = 3.2
+emission = Color(1, 0.8, 0.54, 1)
+emission_energy_multiplier = 2.4
 
 [sub_resource type="BoxMesh" id="diffuser"]
 material = SubResource("opal")
 size = Vector3(2.512, 0.458, 0.01)
 
 [sub_resource type="BoxMesh" id="plaque"]
-material = ExtResource("cedar")
+material = ExtResource("felt")
 size = Vector3(2.49, 0.43, 0.082)
 
 [sub_resource type="CylinderMesh" id="hanger"]

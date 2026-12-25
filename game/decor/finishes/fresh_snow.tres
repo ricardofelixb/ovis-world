@@ -7,15 +7,15 @@
 [resource]
 resource_name = "Fresh snow · powdery drift, scanned"
 albedo_texture = ExtResource("1_color")
-metallic_specular = 0.42
+metallic_specular = 0.45
 roughness_texture = ExtResource("1_color")
 roughness_texture_channel = 3
 normal_enabled = true
-normal_scale = 0.75
+normal_scale = 0.85
 normal_texture = ExtResource("2_normal")
 rim_enabled = true
-rim = 0.18
-rim_tint = 0.35
+rim = 0.2
+rim_tint = 0.38
 ao_enabled = true
 ao_texture = ExtResource("3_ao")
 uv1_scale = Vector3(0.5, 0.5, 1)

@@ -5,17 +5,19 @@
 [ext_resource type="Texture2D" path="res://decor/finishes/wool_rug_ao.res" id="3_ao"]
 
 [resource]
-resource_name = "Wool rug · tufted Nordic fleece, scanned"
+resource_name = "Wool rug · chunky woven Nordic bouclé, scanned"
 albedo_texture = ExtResource("1_color")
-metallic_specular = 0.22
+metallic_specular = 0.18
 roughness_texture = ExtResource("1_color")
 roughness_texture_channel = 3
 normal_enabled = true
+normal_scale = 1.35
 normal_texture = ExtResource("2_normal")
 rim_enabled = true
-rim = 0.22
-rim_tint = 0.8
+rim = 0.16
+rim_tint = 0.78
 ao_enabled = true
+ao_light_affect = 0.28
 ao_texture = ExtResource("3_ao")
-uv1_scale = Vector3(2.9779236, 3.0220606, 1)
+uv1_scale = Vector3(1.25, 1.25, 1)
 texture_filter = 5

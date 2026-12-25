@@ -14,15 +14,15 @@ from PIL import Image
 Field = np.ndarray
 
 # Poly Haven CC0 scans -> Vinter finishes. Hero architectural/terrain materials
-# pack at 2048 px from 4K scans; exterior charred siding and woven wool rug pack
+# pack at 2048 px from 4K scans; charred timber accents and woven wool rug pack
 # at 1024 px from 2K scans. All maps are 2x supersampled in linear light.
 FINISHES: dict[str, dict[str, object]] = {
-    'nordic_cedar': {'scan': 'hinoki_planks', 'res': '4k', 'size': 2048, 'rotate90': False},
+    'nordic_cedar': {'scan': 'laminate_floor_02', 'res': '4k', 'size': 2048, 'rotate90': False},
     'alpine_stone': {'scan': 'castle_wall_slates', 'res': '4k', 'size': 2048, 'rotate90': False},
     'fresh_snow': {'scan': 'snow_02', 'res': '4k', 'size': 2048, 'rotate90': False},
     'slate_tile': {'scan': 'granite_tile', 'res': '4k', 'size': 2048, 'rotate90': False},
     'charred_wood': {'scan': 'black_painted_planks', 'res': '2k', 'size': 1024, 'rotate90': True},
-    'wool_rug': {'scan': 'curly_teddy_natural', 'res': '2k', 'size': 1024, 'rotate90': False},
+    'wool_rug': {'scan': 'waffle_pique_cotton', 'res': '2k', 'size': 1024, 'rotate90': False},
 }
 
 
@@ -53,6 +53,10 @@ def linear(a: Field) -> Field:
 
 def srgb(a: Field) -> Field:
     return np.where(a <= .0031308, a * 12.92, 1.055 * np.clip(a, 0.0, None) ** (1.0 / 2.4) - .055)
+
+
+def luminance(rgb: Field) -> Field:
+    return rgb[..., 0:1] * 0.2126 + rgb[..., 1:2] * 0.7152 + rgb[..., 2:3] * 0.0722
 
 
 def downsample(a: Field, size: int) -> Field:
@@ -109,19 +113,54 @@ def build(scans: Path, out_dir: Path, finish: str) -> None:
     ao = np.clip(downsample(ao, size), 0.0, 1.0)
 
     if finish == 'nordic_cedar':
-        # Raw hinoki scan sits at unfinished ~0.915; bring into lightly oiled satin-matte
-        # Scandinavian timber range while preserving plank seam and knot contrast.
-        rough = np.clip(0.58 + (rough - 0.90) * 3.0, 0.54, 0.84)
+        # Bleach & gently desaturate laminate_floor_02 into warm pale Scandinavian white-oak:
+        # creamy blonde wood (not saturated orange, not cold silver-grey under winter skylight).
+        lum = luminance(diff)
+        diff = lum + (diff - lum) * 0.56
+        mean_y = float(lum.mean())
+        scale = 0.48 / max(mean_y, 1e-4)
+        diff = np.clip(0.48 + (diff - mean_y) * (scale * 0.70), 0.16, 0.78)
+        tint = np.array([1.10, 1.00, 0.80], dtype='f')
+        diff = np.clip(diff * tint, 0.0, 0.84)
+        rough = np.clip(0.58 + (rough - 0.377) * 0.55, 0.52, 0.84)
     elif finish == 'alpine_stone':
-        # Older Poly Haven AO bake caps exposed faces around 0.69; normalize highlights
-        # to 1.0 while keeping deep mortar crevice occlusion and lift stone roughness to matte.
+        # Desaturate castle_wall_slates into cool alpine grey-taupe dry-stacked fieldstone
+        # (no rusty brown/orange cast) while preserving natural stone-to-stone value variation.
+        lum = luminance(diff)
+        diff = lum + (diff - lum) * 0.26
+        tint = np.array([0.97, 0.99, 1.03], dtype='f')
+        diff = np.clip(diff * tint * 1.08, 0.03, 0.62)
         ao_hi = float(np.percentile(ao, 99))
         if ao_hi > 1e-4:
-            ao = np.clip(ao / ao_hi, 0.0, 1.0)
-        rough = np.clip(0.58 + rough * 0.36, 0.60, 0.96)
+            ao = np.clip(0.16 + 0.84 * (ao / ao_hi), 0.14, 1.0)
+        rough = np.clip(0.64 + rough * 0.32, 0.62, 0.96)
+    elif finish == 'slate_tile':
+        # Lift pitch-black granite_tile (lin ~0.077) to honed Nordic blue-grey slate
+        # flagstones (~0.17..0.22) with crisp darker mortar seams and honed satin sheen.
+        lum = luminance(diff)
+        diff = lum + (diff - lum) * 0.35
+        mean_y = float(lum.mean())
+        lifted = 0.185 + (diff - mean_y) * (0.185 / max(mean_y, 1e-4) * 1.10)
+        # Keep recessed mortar lines crisp and darker than stone faces.
+        seam = np.clip((ao[:, :, None] - 0.68) / 0.28, 0.0, 1.0)
+        lifted = lifted * (0.55 + 0.45 * seam)
+        tint = np.array([0.89, 0.99, 1.16], dtype='f')
+        diff = np.clip(lifted * tint, 0.04, 0.36)
+        rough = np.clip(0.48 + (rough - 0.543) * 0.85, 0.43, 0.86)
+    elif finish == 'charred_wood':
+        # Lift near-void black_painted_planks (lin ~0.013) into rich matte architectural
+        # charcoal-timber via soft power curve so wood grain reads cleanly without chalky scuffs.
+        lum = luminance(diff)
+        diff = lum + (diff - lum) * 0.25
+        # Soft-compress white paint scuffs before lifting dark charcoal timber.
+        soft = np.clip(diff / 0.08, 0.0, 1.0) ** 0.55 * 0.072
+        lifted = 0.020 + soft * 0.85
+        tint = np.array([1.02, 0.99, 0.97], dtype='f')
+        diff = np.clip(lifted * tint, 0.018, 0.095)
+        rough = np.clip(0.70 + (rough - 0.936) * 0.95, 0.58, 0.88)
     elif finish == 'fresh_snow':
         # Lift overcast mid-grey snow scan to crisp alpine snow reflectance, suppress dark
-        # organic debris specks, normalize AO to soft drift shading, and expand micro-roughness.
+        # organic debris specks, normalize AO to soft drift shading, and boost sparkle micro-roughness.
         lo = np.percentile(diff, 10, axis=(0, 1), keepdims=True)
         diff = np.maximum(diff, lo)
         mean_l = float(diff.mean())
@@ -132,11 +171,22 @@ def build(scans: Path, out_dir: Path, finish: str) -> None:
         ao_hi = float(np.percentile(ao, 99))
         if ao_hi > 1e-4:
             ao = np.clip(0.78 + 0.22 * (ao / ao_hi), 0.76, 1.0)
-        rough = np.clip(0.56 + (rough - 0.80) * 2.2, 0.46, 0.78)
+        rough = np.clip(0.54 + (rough - 0.80) * 2.6, 0.40, 0.78)
     elif finish == 'wool_rug':
-        # Colormass textile scans calibrate roughness against a separate low spec_ior map;
-        # lift roughness into matte natural wool range while preserving tufted loop contrast.
-        rough = np.clip(0.68 + rough * 0.30, 0.78, 0.98)
+        # Derive high-contrast chunky woven oatmeal wool from waffle_pique_cotton's clean
+        # red/green fiber channels, deepening woven pockets so pattern stays crisp at 3-6 m.
+        fiber = 0.62 * diff[..., 0] + 0.38 * diff[..., 1]
+        mean_f = float(fiber.mean())
+        val = 0.60 + (fiber - mean_f) * (0.60 / max(mean_f, 1e-4) * 2.05)
+        ao_lo = float(np.percentile(ao, 3))
+        ao_hi = float(np.percentile(ao, 98))
+        ao_norm = np.clip((ao - ao_lo) / max(ao_hi - ao_lo, 1e-4), 0.0, 1.0)
+        pocket = 0.30 + 0.70 * (ao_norm ** 1.35)
+        val = np.clip(val * pocket, 0.14, 0.82)
+        tint = np.array([1.10, 1.00, 0.83], dtype='f')
+        diff = np.clip(val[:, :, None] * tint, 0.0, 0.86)
+        ao = np.clip(0.18 + 0.82 * ao_norm, 0.16, 1.0)
+        rough = np.clip(0.84 + (rough - 0.696) * 0.45, 0.78, 0.98)
 
     color = np.dstack([srgb(diff), rough[:, :, None]])
     save(out_dir, finish, 'color', color)
