@@ -63,6 +63,14 @@ game/core/audio/stems/room_hvac.ogg: {original: true, sha256: 9b4ee422d1fad593f7
 game/core/audio/stems/server_fans.ogg: {original: true, sha256: d21b4d5fbe9453b0631f817c507349727f5f280d887be2a2e05bbcb572e0fc41}
 game/core/audio/stems/split_flap.wav: {original: true, sha256: 77241699ad2cc3350fad99bd696fc0f45ec62c0c190982ac8378412eb63abe23}
 
+# Original mono stems from art/audio/selva/render.py.
+game/core/audio/stems/selva_chime.wav: {original: true, sha256: 9bac3b9c9c526a4890ab6a7f1c5f945db9078ec20e71d8ca0701164b96835a9d}
+game/core/audio/stems/selva_jungle_day.ogg: {original: true, sha256: 5996524ac465648995f8af3aa6a95c2cc5472c920a0f7fefed5d1be2a2faacef}
+game/core/audio/stems/selva_jungle_night.ogg: {original: true, sha256: 20532d218de6af80651747ab7a155e90813f853b3b60590c8c7608e74cd11422}
+game/core/audio/stems/selva_rain_roof.ogg: {original: true, sha256: fa61a87db1fc12b8a66a1fae189ccfbda9f47706eac934cf636a326797b517f9}
+game/core/audio/stems/selva_river.ogg: {original: true, sha256: c72b4514a6c6a900d2cc0dde8a0eed0de38d08dea259a75c908809cedd89f50b}
+game/core/audio/stems/selva_waterfall.ogg: {original: true, sha256: abfaa5fc462887abeb3491ca6b7cc0cc0ecbb0741b5244f19a34b479198d811d}
+
 # Sliced isolated strokes from CC0 close-mic creamy mechanical keyboard recording.
 game/core/audio/stems/asmr_alpha_1.wav:
   source: https://freesound.org/people/adamlenhart/sounds/868632/
