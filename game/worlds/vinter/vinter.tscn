@@ -53,8 +53,8 @@ texel_scale = 0.75
 max_texture_size = 2048
 generate_probes_subdiv = 3
 environment_mode = 3
-environment_custom_color = Color(0.24, 0.36, 0.56, 1)
-environment_custom_energy = 0.45
+environment_custom_color = Color(0.14, 0.24, 0.44, 1)
+environment_custom_energy = 0.16
 
 [node name="arrival" type="Marker3D" parent="."]
 position = Vector3(0, 0, 5.1)

@@ -160,7 +160,10 @@ func _apply(still: bool) -> void:
 	var flash_changed := force or absf(weather.flash - _last_flash) > 0.0005
 	var flashes_flag_changed := force or weather.reduce_flashes != _last_reduce_flashes
 	var still_changed := force or still != _last_still
-	var sun_dir := clock.sun if clock.night else -clock.sun
+	# Nordic winter latitude (~62 deg N): lower daytime solar elevation sends crisp diagonal
+	# sunbeams deep across the pale white-oak floor and honed blue-grey slate runner.
+	var winter_sun := Vector3(clock.sun.x, clock.sun.y * 0.42, clock.sun.z).normalized() if not clock.night else clock.sun
+	var sun_dir := winter_sun if clock.night else -winter_sun
 	var sun_moved := force or sun_dir.distance_squared_to(_last_sun_dir) > 0.000001
 	var daylight_changed := force or absf(clock.daylight - _last_daylight) > 0.0005
 	var dusk_weight := 4.0 * clock.daylight * (1.0 - clock.daylight) * (1.0 - maxf(weather.cloud, weather.rain))
@@ -185,7 +188,7 @@ func _apply(still: bool) -> void:
 			fmat.set_shader_parameter(&"still", still)
 
 	var elev := smoothstep(0.06, 0.56, clock.sun.y)
-	var sun_color := Color("7fa8f0") if clock.night else Color("ff8c52").lerp(Color("ffd9b3"), smoothstep(0.0, 0.52, elev)).lerp(Color("fff8ee"), smoothstep(0.45, 1.0, elev))
+	var sun_color := Color("7fa8f0") if clock.night else Color("ff8448").lerp(Color("ffdcb8"), smoothstep(0.0, 0.52, elev)).lerp(Color("f8fbff"), smoothstep(0.45, 1.0, elev))
 	var fog_night := Color(0.032, 0.062, 0.135)
 	var fog_day := Color(0.80, 0.89, 0.97)
 	var fog_dusk := Color(0.92, 0.56, 0.50)
@@ -216,16 +219,16 @@ func _apply(still: bool) -> void:
 
 	if daylight_changed or rain_changed or cloud_changed:
 		_last_daylight = clock.daylight
-		var night_amb := Color(0.28, 0.40, 0.62)
-		var day_amb := Color(0.84, 0.90, 0.97)
-		var dusk_amb := Color(0.98, 0.66, 0.52)
+		var night_amb := Color(0.16, 0.26, 0.48)
+		var day_amb := Color(0.74, 0.85, 0.98)
+		var dusk_amb := Color(0.94, 0.62, 0.50)
 		var amb := night_amb.lerp(day_amb.lerp(dusk_amb, dusk_weight * 0.72), clock.daylight)
-		amb = amb.lerp(Color(0.66, 0.72, 0.78), maxf(weather.cloud, weather.rain) * 0.38)
+		amb = amb.lerp(Color(0.64, 0.72, 0.80), maxf(weather.cloud, weather.rain) * 0.38)
 		_room.environment.ambient_light_color = amb
-		_room.environment.ambient_light_energy = 0.24 + 0.72 * clock.daylight * (1.0 - 0.18 * weather.cloud)
+		_room.environment.ambient_light_energy = 0.12 + 0.34 * clock.daylight * (1.0 - 0.18 * weather.cloud)
 		_room.environment.volumetric_fog_albedo = fog_col
-		var base_density := lerpf(0.0010, 0.0012, clock.daylight)
-		_room.environment.volumetric_fog_density = base_density + 0.0046 * weather.rain + 0.0016 * weather.cloud
+		var base_density := lerpf(0.0008, 0.0010, clock.daylight)
+		_room.environment.volumetric_fog_density = base_density + 0.0044 * weather.rain + 0.0015 * weather.cloud
 
 	if sun_moved:
 		_last_sun_dir = sun_dir
@@ -256,7 +259,7 @@ func _update_snow_curtain(force: bool) -> void:
 
 
 func _light_room(force: bool, still: bool) -> void:
-	var direct := 0.10 * smoothstep(0.0, 0.25, -clock.sun.y) if clock.night else 4.05 * smoothstep(0.0, 0.26, clock.sun.y)
+	var direct := 0.10 * smoothstep(0.0, 0.25, -clock.sun.y) if clock.night else 5.35 * smoothstep(0.0, 0.26, clock.sun.y)
 	var sun_energy := direct * (1.0 - weather.cloud * 0.82) * lerpf(1.0, 0.22, _cutaway)
 	if force or absf(sun_energy - _last_sun_energy) > 0.0005:
 		_last_sun_energy = sun_energy
@@ -289,7 +292,7 @@ func _light_room(force: bool, still: bool) -> void:
 	var fire_vis := fire_base > 0.005
 
 	for fmat: ShaderMaterial in _fire_mats:
-		fmat.set_shader_parameter(&"intensity", lerpf(0.92, 1.18, warm_level) * (1.0 - _cutaway))
+		fmat.set_shader_parameter(&"intensity", lerpf(0.76, 0.96, warm_level) * (1.0 - _cutaway))
 
 	var lit := warm_level > 0.001
 	for light: Light3D in _lights:
@@ -320,18 +323,19 @@ func _light_room(force: bool, still: bool) -> void:
 				light.visible = lit
 
 	if update_house:
-		# Frosted opal globes glow softly even in winter daylight; embers stay fiery day and night!
+		# Frosted opal globes & bookcase coves glow softly; linear truss lamps stay restrained at night.
 		for lamp: StandardMaterial3D in _emitters:
-			var day_floor := 0.14
-			var night_top := 1.0
+			var day_floor := 0.08
+			var night_top := 0.45
 			if lamp.resource_name == "opal_glass":
-				day_floor = 0.46
-				night_top = 1.15
+				day_floor = 0.40
+				night_top = 1.05
 			elif lamp.resource_name == "ember":
-				day_floor = 0.85
-				night_top = 1.25
+				day_floor = 0.80
+				night_top = 1.15
 			elif lamp.resource_name == "halo":
-				day_floor = 0.24
+				day_floor = 0.22
+				night_top = 0.90
 			var mult := lerpf(day_floor, night_top, warm_level)
 			_emitters[lamp].emission_energy_multiplier = lamp.emission_energy_multiplier * mult
 
@@ -344,7 +348,7 @@ func _update_bounce() -> void:
 	if _gi.light_data != bake:
 		_gi.shadowmask_mode = LightmapGIData.SHADOWMASK_MODE_NONE if clock.night else LightmapGIData.SHADOWMASK_MODE_OVERLAY
 		_gi.light_data = bake
-	var bounce := 1.0 if clock.night else 0.78 + 0.82 * clock.daylight
+	var bounce := 0.78 if clock.night else 0.55 + 0.65 * clock.daylight
 	bounce *= lerpf(0.0004, 1.0, smoothstep(0.0, 1.0, absf(2.0 * clock.house - 1.0)))
 	if bake != _last_bake or absf(bounce - _last_bounce) > 0.0005:
 		_last_bake = bake

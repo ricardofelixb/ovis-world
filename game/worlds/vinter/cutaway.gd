@@ -107,5 +107,6 @@ func room_names() -> PackedStringArray:
 func restore(camera: Camera3D) -> void:
 	reveal(camera, 0.0)
 	if is_instance_valid(_binder):
-		_binder.changed.disconnect(_show_helpers)
+		if _binder.changed.is_connected(_show_helpers):
+			_binder.changed.disconnect(_show_helpers)
 		_show_helpers(Binder.Team.Miniature.DRAW_DISTANCE)
