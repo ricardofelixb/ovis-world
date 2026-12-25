@@ -1,0 +1,19 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://decor/finishes/alpine_stone_color.res" id="1_color"]
+[ext_resource type="Texture2D" path="res://decor/finishes/alpine_stone_normal.res" id="2_normal"]
+[ext_resource type="Texture2D" path="res://decor/finishes/alpine_stone_ao.res" id="3_ao"]
+
+[resource]
+resource_name = "Alpine stone · stacked slate, scanned"
+albedo_texture = ExtResource("1_color")
+roughness_texture = ExtResource("1_color")
+roughness_texture_channel = 3
+normal_enabled = true
+normal_scale = 1.15
+normal_texture = ExtResource("2_normal")
+ao_enabled = true
+ao_light_affect = 0.15
+ao_texture = ExtResource("3_ao")
+uv1_scale = Vector3(0.4, 0.4, 1)
+texture_filter = 5
