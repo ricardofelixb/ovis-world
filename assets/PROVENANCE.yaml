@@ -75,13 +75,105 @@ game/core/audio/stems/room_hvac.ogg: {original: true, sha256: 9b4ee422d1fad593f7
 game/core/audio/stems/server_fans.ogg: {original: true, sha256: d21b4d5fbe9453b0631f817c507349727f5f280d887be2a2e05bbcb572e0fc41}
 game/core/audio/stems/split_flap.wav: {original: true, sha256: 77241699ad2cc3350fad99bd696fc0f45ec62c0c190982ac8378412eb63abe23}
 
-# Original mono stems from art/audio/selva/render.py.
+# Original chime from art/audio/selva/render.py.
 game/core/audio/stems/selva_chime.wav: {original: true, sha256: 9bac3b9c9c526a4890ab6a7f1c5f945db9078ec20e71d8ca0701164b96835a9d}
-game/core/audio/stems/selva_jungle_day.ogg: {original: true, sha256: 5996524ac465648995f8af3aa6a95c2cc5472c920a0f7fefed5d1be2a2faacef}
-game/core/audio/stems/selva_jungle_night.ogg: {original: true, sha256: 20532d218de6af80651747ab7a155e90813f853b3b60590c8c7608e74cd11422}
-game/core/audio/stems/selva_rain_roof.ogg: {original: true, sha256: fa61a87db1fc12b8a66a1fae189ccfbda9f47706eac934cf636a326797b517f9}
-game/core/audio/stems/selva_river.ogg: {original: true, sha256: c72b4514a6c6a900d2cc0dde8a0eed0de38d08dea259a75c908809cedd89f50b}
-game/core/audio/stems/selva_waterfall.ogg: {original: true, sha256: abfaa5fc462887abeb3491ca6b7cc0cc0ecbb0741b5244f19a34b479198d811d}
+# CC0 field recordings and their mono game edits from art/audio/selva/render.py.
+art/audio/selva/field/birds.mp3:
+  source: https://freesound.org/people/felix.blume/sounds/414098/
+  author: felix.blume
+  licence: CC0
+  retrieved: 2026-12-25
+  sha256: c83f777570f772cd1f2e25bfdd1441029c6ff44a126310014b69a3366a24863e
+game/core/audio/stems/selva_birds.ogg:
+  source: https://freesound.org/people/felix.blume/sounds/414098/
+  author: felix.blume
+  licence: CC0
+  retrieved: 2026-12-25
+  sha256: 3e1926d7abb2475f6951a500b1508d42f2b0c94aafd14a691a09d6820ebd1770
+art/audio/selva/field/jungle_day.mp3:
+  source: https://freesound.org/people/profdrums/sounds/148878/
+  author: profdrums
+  licence: CC0
+  retrieved: 2026-12-25
+  sha256: 888abaab66ed09d44dad0e7e7d8212b1264b9606798a0037316221213f855f1a
+game/core/audio/stems/selva_jungle_day.ogg:
+  source: https://freesound.org/people/profdrums/sounds/148878/
+  author: profdrums
+  licence: CC0
+  retrieved: 2026-12-25
+  sha256: 7e03c42eee18376cb4df0d07c380be10bb75838ab91e98bf9358188365ba8ac9
+art/audio/selva/field/jungle_night.mp3:
+  source: https://freesound.org/people/sethlind/sounds/332722/
+  author: sethlind
+  licence: CC0
+  retrieved: 2026-12-25
+  sha256: a39db9e3fed297e7fdda099de738fbcfa3e62bb200c38bd3bcd1c5b816efd6ea
+game/core/audio/stems/selva_jungle_night.ogg:
+  source: https://freesound.org/people/sethlind/sounds/332722/
+  author: sethlind
+  licence: CC0
+  retrieved: 2026-12-25
+  sha256: 5d2a0056117a9c9477c2d56abafc615b12bfc1fd0d12f6500f6f75be63fb3451
+art/audio/selva/field/rain_roof.mp3:
+  source: https://freesound.org/people/SamsterBirdies/sounds/584267/
+  author: SamsterBirdies
+  licence: CC0
+  retrieved: 2026-12-25
+  sha256: 79d364331da739106b3dd7e3dec9c1b586d7863111c40fd4c9e2cc138d84f7c8
+game/core/audio/stems/selva_rain_roof.ogg:
+  source: https://freesound.org/people/SamsterBirdies/sounds/584267/
+  author: SamsterBirdies
+  licence: CC0
+  retrieved: 2026-12-25
+  sha256: 76718f98be801b83d66452fa423ec25a04d6db452947a3f945e1ed0d5b45ea28
+art/audio/selva/field/river.mp3:
+  source: https://freesound.org/people/Funky_Audio/sounds/703167/
+  author: Funky_Audio
+  licence: CC0
+  retrieved: 2026-12-25
+  sha256: afbbcc8b65736becffcc75e4e31f29fdd6871073386cd64bf16e03a3aed2814c
+game/core/audio/stems/selva_river.ogg:
+  source: https://freesound.org/people/Funky_Audio/sounds/703167/
+  author: Funky_Audio
+  licence: CC0
+  retrieved: 2026-12-25
+  sha256: 3456f8f1c97d7c76309bbc38d0f4692fdf4b61f48984f556129a35d5690c2e82
+art/audio/selva/field/thunder.mp3:
+  source: https://freesound.org/people/sarson/sounds/195522/
+  author: sarson
+  licence: CC0
+  retrieved: 2026-12-25
+  sha256: 8ed08374445e220b14f32b671cc4fa7814bdc261d1ba2ec7991016c78116d179
+game/core/audio/stems/selva_thunder.wav:
+  source: https://freesound.org/people/sarson/sounds/195522/
+  author: sarson
+  licence: CC0
+  retrieved: 2026-12-25
+  sha256: a74afe174c689f6eb844254ee6d1d5c81b9430f2c299cddc835863154e95fea2
+art/audio/selva/field/waterfall.mp3:
+  source: https://freesound.org/people/BonnyOrbit/sounds/442479/
+  author: BonnyOrbit
+  licence: CC0
+  retrieved: 2026-12-25
+  sha256: 4fdf0307353eb3f812a203ee2371848590a0612f738c639660903af41f998374
+game/core/audio/stems/selva_waterfall.ogg:
+  source: https://freesound.org/people/BonnyOrbit/sounds/442479/
+  author: BonnyOrbit
+  licence: CC0
+  retrieved: 2026-12-25
+  sha256: dd19c2065a2092dc8655498b4767373032fb1ae2152c3be4e1dd62dc03ae55c5
+art/audio/selva/field/wind.mp3:
+  source: https://freesound.org/people/Anya_Media/sounds/523389/
+  author: Anya_Media
+  licence: CC0
+  retrieved: 2026-12-25
+  sha256: 80eb06d3a6b4d8e00f89d9cd20f4d0262b90714ca7bf4603238ec5e51d8e5b2c
+game/core/audio/stems/selva_wind.ogg:
+  source: https://freesound.org/people/Anya_Media/sounds/523389/
+  author: Anya_Media
+  licence: CC0
+  retrieved: 2026-12-25
+  sha256: 23ce919b3b345be8b38e0b847845843d43fcc39bde615f03783dd8fd58d26668
 
 # Sliced isolated strokes from CC0 close-mic creamy mechanical keyboard recording.
 game/core/audio/stems/asmr_alpha_1.wav:

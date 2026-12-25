@@ -73,17 +73,19 @@ def encode(path: Path, x: Sound) -> None:
 
 def demo(stems: Path) -> Sound:
     mix = np.zeros(40 * RATE)
+    night = np.clip((np.arange(len(mix)) / RATE - 12) / 6, 0, 1)
+    rain = np.clip((np.arange(len(mix)) / RATE - 22) / 6, 0, 1)
     for name, gain in (
-        ("selva_waterfall", .44),
-        ("selva_river", .48),
-        ("selva_jungle_day", .52),
-        ("selva_jungle_night", .44),
-        ("selva_rain_roof", .38),
+        ("selva_waterfall", .38),
+        ("selva_river", .22),
+        ("selva_wind", .22 + .12 * rain),
+        ("selva_jungle_day", .24 * (1 - night)),
+        ("selva_birds", .18 * (1 - night)),
+        ("selva_jungle_night", .24 * night * (1 - .6 * rain)),
+        ("selva_rain_roof", .46 * rain),
     ):
         mix += gain * np.resize(decode(stems / f"{name}.ogg"), len(mix))
-    chime = decode(stems / "selva_chime.wav")
-    for at, gain in ((4.5, .44), (24.0, .40)):
-        place(mix, at, gain * chime)
+    place(mix, 24, .42 * decode(stems / "selva_thunder.wav"))
     soften(mix, 1.2)
     return master(mix, -26)
 
@@ -93,7 +95,7 @@ def render(out: Path) -> None:
     stems = out / "stems"
     stems.mkdir(parents=True)
     for file, x in library():
-        audio = master(x, -30) if file.endswith(".ogg") else master(reflect(x), -20)
+        audio = master(reflect(x), -20) if file == "selva_chime.wav" else master(x, -30)
         encode(stems / file, audio)
     encode(out / "demo.wav", demo(stems))
 
