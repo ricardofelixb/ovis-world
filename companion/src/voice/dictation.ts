@@ -47,6 +47,12 @@ async function hosted(host: NonNullable<VoiceConfig["host"]>, wav: Uint8Array, s
   return { error: text ? "" : failed, text };
 }
 
+export interface DeliveryOutcome {
+  error: string;
+  sent?: number;
+  skipped?: number;
+}
+
 export async function dictation({ via, host }: VoiceConfig, send: Send, local = offline) {
   let reason = via === "off" ? "Voice input is off" : unset;
   let remote = false;
@@ -63,7 +69,7 @@ export async function dictation({ via, host }: VoiceConfig, send: Send, local = 
   let active: AbortController | undefined;
   const cancel = () => { active?.abort(); active = undefined; };
   async function take<T = boolean>(clip_id: number, wav: Uint8Array,
-    deliver: (text: string, signal: AbortSignal, prepared?: Promise<T | undefined>) => Promise<boolean | string | (() => void)>,
+    deliver: (text: string, signal: AbortSignal, prepared?: Promise<T | undefined>) => Promise<boolean | string | DeliveryOutcome | (() => void)>,
     prepare?: (signal: AbortSignal) => Promise<T>) {
     cancel();
     const controller = active = new AbortController();
@@ -79,17 +85,24 @@ export async function dictation({ via, host }: VoiceConfig, send: Send, local = 
     }
     // Auto can choose a local transcriber, never a second delivery path.
     let afterReceipt: (() => void) | undefined;
+    let counts: { sent?: number; skipped?: number } | undefined;
     if (!error && !signal.aborted) {
       const result = await deliver(text, signal, prepared).catch(() => false);
       if (typeof result === "string") error = result;
       else if (typeof result === "function") afterReceipt = result;
-      else if (!result) error = "Couldn't confirm insertion. Check the terminal.";
+      else if (result && typeof result === "object") {
+        error = result.error;
+        counts = {
+          ...(result.sent !== undefined && { sent: result.sent }),
+          ...(result.skipped !== undefined && { skipped: result.skipped }),
+        };
+      } else if (!result) error = "Couldn't confirm insertion. Check the terminal.";
     }
     if (active === controller) {
       active = undefined;
       const receiptError = signal.aborted ? failed : error;
       if (prepared && receiptError) controller.abort();
-      send({ type: "voice.end", clip_id, error: receiptError });
+      send({ type: "voice.end", clip_id, error: receiptError, ...(counts && !signal.aborted && counts) });
       if (!receiptError) afterReceipt?.();
     }
   }

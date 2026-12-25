@@ -16,6 +16,8 @@ export type DeskAction = TerminalAction | { type: "speech.stop" }
   | { type: "speech.preview"; confirm_id: string; voice: SpeechVoice }
   | { type: "speech.replay"; agent_key: string; stamp: string; confirm_id: string; voice: SpeechVoice }
   | { type: "talk.begin"; agent_key: string; stamp: string; clip_id: number; voice?: SpeechVoice }
+  | { type: "broadcast.begin"; clip_id: number; targets: Array<{ agent_key: string; stamp: string }> }
+  | { type: "broadcast.drop"; clip_id: number; agent_key: string }
   | { type: "voice.begin"; agent_key: string; input_id: string; clip_id: number }
   | { type: "image.begin"; agent_key: string; input_id: string; clip_id: number }
   | { type: "image.cancel"; clip_id: number } | { type: "image.paste"; id: number; png: Uint8Array }
@@ -126,6 +128,25 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
           case "talk.begin":
             if (!focused && clipId(msg.clip_id) && typeof msg.agent_key === "string" && typeof msg.stamp === "string" &&
               /^[a-f0-9]{64}$/.test(msg.stamp) && (msg.voice === undefined || SPEECH_VOICES.includes(msg.voice))) action?.(msg);
+            break;
+          case "broadcast.begin": {
+            if (focused || Object.keys(msg).length !== 4 || !clipId(msg.clip_id) ||
+              !Array.isArray(msg.targets) || msg.targets.length < 1 || msg.targets.length > 12) break;
+            const seenKeys = new Set<string>();
+            const ok = msg.targets.every((t: unknown) => {
+              if (!t || typeof t !== "object" || Array.isArray(t) || Object.keys(t).length !== 2) return false;
+              const entry = t as Record<string, unknown>;
+              if (typeof entry.agent_key !== "string" || !entry.agent_key || seenKeys.has(entry.agent_key) ||
+                typeof entry.stamp !== "string" || !/^[a-f0-9]{64}$/.test(entry.stamp)) return false;
+              seenKeys.add(entry.agent_key);
+              return true;
+            });
+            if (ok) action?.(msg);
+            break;
+          }
+          case "broadcast.drop":
+            if (!focused && Object.keys(msg).length === 4 && clipId(msg.clip_id) &&
+              typeof msg.agent_key === "string" && msg.agent_key.length > 0) action?.(msg);
             break;
           case "voice.cancel": action?.(msg); break;
           case "image.cancel": if (clipId(msg.clip_id)) action?.(msg); break;

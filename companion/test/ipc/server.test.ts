@@ -179,3 +179,44 @@ test("only the focused terminal's agent can open a file", async () => {
   await closed;
   expect(requests).toEqual([{ v: 1, type: "file.open", ...file }, { v: 1, type: "file.read", stream_id: 1 }, { v: 1, type: "file.close", stream_id: 1 }]);
 });
+
+test("broadcast.begin only accepts unfocused valid unique targets up to 12", async () => {
+  const actions: unknown[] = [];
+  const server = startIpc(() => () => {}, undefined, undefined, msg => actions.push(msg));
+  const { ws, messages, closed } = dial(server.port, server.token);
+  while (!messages.length) await Bun.sleep(2);
+  const stamp = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+  const send = (data: Record<string, unknown>) => ws.send(JSON.stringify({ v: 1, type: "broadcast.begin", clip_id: 1, ...data }));
+  const validTargets = [{ agent_key: "a", stamp }, { agent_key: "b", stamp }];
+  send({ targets: [] });
+  send({ targets: Array.from({ length: 13 }, (_, i) => ({ agent_key: `a-${i}`, stamp })) });
+  send({ targets: [{ agent_key: "a", stamp }, { agent_key: "a", stamp }] });
+  send({ targets: [{ agent_key: "", stamp }] });
+  send({ targets: [{ agent_key: "a", stamp: "bad" }] });
+  send({ targets: [{ agent_key: "a", stamp, extra: 1 }] });
+  send({ targets: validTargets, extra: 1 });
+  send({ clip_id: -1, targets: validTargets });
+  send({ targets: validTargets });
+  ws.send(JSON.stringify({ v: 1, type: "focus.set", agent_key: "a" }));
+  send({ clip_id: 2, targets: validTargets });
+  ws.send(JSON.stringify({ v: 1, type: "bye" }));
+  await closed;
+  expect(actions).toEqual([{ v: 1, type: "broadcast.begin", clip_id: 1, targets: validTargets }]);
+});
+
+test("broadcast.drop only accepts unfocused valid clip and agent_key", async () => {
+  const actions: unknown[] = [];
+  const server = startIpc(() => () => {}, undefined, undefined, msg => actions.push(msg));
+  const { ws, messages, closed } = dial(server.port, server.token);
+  while (!messages.length) await Bun.sleep(2);
+  const send = (data: Record<string, unknown>) => ws.send(JSON.stringify({ v: 1, type: "broadcast.drop", clip_id: 1, agent_key: "a", ...data }));
+  send({ agent_key: "" });
+  send({ clip_id: -1 });
+  send({ extra: 1 });
+  send({});
+  ws.send(JSON.stringify({ v: 1, type: "focus.set", agent_key: "a" }));
+  send({ clip_id: 2 });
+  ws.send(JSON.stringify({ v: 1, type: "bye" }));
+  await closed;
+  expect(actions).toEqual([{ v: 1, type: "broadcast.drop", clip_id: 1, agent_key: "a" }]);
+});

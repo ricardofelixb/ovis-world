@@ -36,6 +36,28 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   expect(validate({ v: 1, type: "speech.stop" })).toBeTrue();
   for (const legacy of [{ agent_key: "desk" }, { pause: true }]) expect(validate({ ...frame("speech.stop"), ...legacy })).toBeFalse();
   expect(frame("voice.reply.text").confirm_id).toBe(`talk-${frame("talk.begin").clip_id}`);
+  const broadcast = frame("broadcast.begin");
+  expect(broadcast).toBeDefined();
+  const stamp = broadcast.targets[0].stamp;
+  expect(validate({ ...broadcast, targets: Array.from({ length: 12 }, (_, i) => ({ agent_key: `a-${i}`, stamp })) })).toBeTrue();
+  for (const invalid of [
+    { extra: 1 }, { clip_id: -1 }, { clip_id: 2 ** 32 }, { targets: [] },
+    { targets: Array.from({ length: 13 }, (_, i) => ({ agent_key: `a-${i}`, stamp })) },
+    { targets: [{ agent_key: "", stamp }] }, { targets: [{ agent_key: "a", stamp: "short" }] },
+    { targets: [{ agent_key: "a", stamp, extra: 1 }] },
+  ]) {
+    expect(validate({ ...broadcast, ...invalid })).toBeFalse();
+  }
+  const broadcastDrop = frame("broadcast.drop");
+  expect(broadcastDrop).toBeDefined();
+  for (const invalid of [{ extra: 1 }, { clip_id: -1 }, { clip_id: 2 ** 32 }, { agent_key: "" }]) {
+    expect(validate({ ...broadcastDrop, ...invalid })).toBeFalse();
+  }
+  const voiceEnd = frame("voice.end");
+  expect(validate({ ...voiceEnd, sent: 0, skipped: 12 })).toBeTrue();
+  for (const invalid of [{ sent: -1 }, { sent: 13 }, { skipped: -1 }, { skipped: 13 }, { sent: 1.5 }]) {
+    expect(validate({ ...voiceEnd, ...invalid })).toBeFalse();
+  }
   const replay = frame("speech.replay");
   expect(replay).toBeDefined();
   for (const invalid of [{ extra: 1 }, { agent_key: "" }, { stamp: "short" }, { confirm_id: "" }, { confirm_id: "bad/id" }, { voice: "unknown" }]) {
