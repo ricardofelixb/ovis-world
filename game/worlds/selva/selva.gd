@@ -1,6 +1,7 @@
 extends Node3D
 
 const Floor := preload("floor.gd")
+const Neon := preload("res://worlds/shared/workspace_neon.gd")
 const WorldProfile := preload("res://worlds/shared/world_profile.gd")
 const Weather := preload("res://worlds/shared/weather.gd")
 const TimeOfDay := preload("res://worlds/shared/time_of_day.gd")
@@ -15,6 +16,13 @@ const LOW_NO_SHADOW_LIGHTS: Array[StringName] = [&"ArrivalEast", &"Board", &"Lou
 const FAR_FILL_LIGHTS: Array[StringName] = [&"ArrivalWest", &"Threshold", &"RiverHall", &"Veranda", &"SalonBooks", &"Library", &"StudyBooks"]
 const DETAIL_PROBES: Array[StringName] = [&"RiverHallRefl", &"SalonRefl"]
 const DECK_LAYER := 3
+# South face of each room's central north teak column (COL_Z_N = -6.2, half-width 0.165),
+# kept below the +Z knee brace (Y >= 3.21 at Z = -5.98) and clear of the central waterfall nave.
+const NEON_POSITIONS: Array[Vector3] = [
+	Vector3(7.5, 2.52, -5.98),
+	Vector3(-7.5, 2.52, -5.98),
+	Vector3(-23.6, 2.52, -5.98),
+]
 
 # Exact coordinates & scales of the 12 ribbed planter pots in Pavilion/PlanterPots (art/selva/build_pavilion.py).
 const POT_PLANTINGS := [
@@ -37,6 +45,7 @@ const POT_PLANTINGS := [
 @onready var _pendant_specular := ($Lighting/Pendant as SpotLight3D).light_specular
 var _slots: Array[Marker3D] = []
 var _secondary_pendants: Array[SpotLight3D] = []
+var _neon_signs: Array[Neon] = []
 var _profile: WorldProfile
 var _session: SessionState
 var _warmup_probe: ReflectionProbe
@@ -293,3 +302,17 @@ func mount_ambience(director: AudioDirector, weather: Weather, clock: TimeOfDay)
 	var ambience := preload("ambience.gd").new()
 	ambience.mount(director, self, weather, clock)
 	return ambience
+
+
+func mount_room_decorations(binder: Binder) -> void:
+	_neon_signs.clear()
+	for i in NEON_POSITIONS.size():
+		var neon := Neon.new(i, NEON_POSITIONS[i])
+		add_child(neon)
+		_neon_signs.append(neon)
+		binder.neon_signs.append(neon)
+
+
+func paint_room_decorations(index: int, title: String) -> void:
+	if index >= 0 and index < _neon_signs.size():
+		_neon_signs[index].paint(title)

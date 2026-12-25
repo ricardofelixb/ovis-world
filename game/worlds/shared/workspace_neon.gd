@@ -14,12 +14,14 @@ var _blur := ShaderMaterial.new()
 var _face := MeshInstance3D.new()
 
 
-func _init(index: int) -> void:
+func _init(index: int, placement := Vector3.INF, color := Color.TRANSPARENT, yaw_deg := 0.0) -> void:
 	name = "Neon%d" % (index + 1)
-	position = Vector3(BAYS[index], 2.58, -6.96)
+	position = Vector3(BAYS[index], 2.58, -6.96) if placement == Vector3.INF else placement
+	rotation_degrees.y = yaw_deg
 	visible = false
 	_build_mask()
-	_mount(COLORS[index])
+	var tint := color if color.a > 0.0 else COLORS[index % COLORS.size()]
+	_mount(tint)
 
 
 func _build_mask() -> void:

@@ -2,7 +2,7 @@ extends Node3D
 
 const Floor := preload("floor.gd")
 const Gallery := preload("gallery.gd")
-const Neon := preload("workspace_neon.gd")
+const Neon := preload("res://worlds/shared/workspace_neon.gd")
 const WorldProfile := preload("res://worlds/shared/world_profile.gd")
 const Weather := preload("res://worlds/shared/weather.gd")
 const TimeOfDay := preload("res://worlds/shared/time_of_day.gd")

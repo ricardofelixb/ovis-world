@@ -10,6 +10,8 @@ const Pendant = preload("res://worlds/shared/pendant.gd")
 const Jungle = preload("res://decor/jungle/jungle.gd")
 const Atmosphere = preload("res://worlds/selva/atmosphere.gd")
 const SelvaFloor = preload("res://worlds/selva/floor.gd")
+const Binder = preload("res://core/presentation/desk_binder.gd")
+const Neon = preload("res://worlds/shared/workspace_neon.gd")
 
 
 func test_selva_contract_profile_and_clearance() -> void:
@@ -265,3 +267,90 @@ func test_selva_loader_desktop_overview_audio_and_transitions() -> void:
 	session.reduced_motion = prior_reduced
 	desktop.free()
 	loader.free()
+
+
+func test_selva_workspace_neon_signs_and_cutaway() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var session := SessionState.new()
+	var world := (load("res://worlds/selva/selva.tscn") as PackedScene).instantiate() as Node3D
+	tree.root.add_child(world)
+	var atmo: Node = world.call(&"create_atmosphere")
+	atmo.name = "Atmosphere"
+	world.add_child(atmo)
+	var camera := Camera3D.new()
+	world.add_child(camera)
+	var binder := Binder.new()
+	world.add_child(binder)
+	binder.mount(session, world, "")
+
+	check(binder.neon_signs.size() == 3, "Selva mounts all 3 workspace neon signs")
+	var faces: Array[MeshInstance3D] = []
+	var washes: Array[OmniLight3D] = []
+	var energies: Array[float] = []
+	for neon in binder.neon_signs:
+		check(neon is Neon, "Selva neon uses shared WorkspaceNeon")
+		check(not neon.visible, "Vacant Selva neon starts hidden")
+		check(absf(neon.position.x) > 4.0, "Selva neon stays clear of central waterfall vista")
+		var neon_faces := neon.find_children("*", "MeshInstance3D", true, false)
+		var neon_washes := neon.find_children("*", "OmniLight3D", true, false)
+		check(neon_faces.size() == 1 and neon_washes.size() == 1, "One face and one wash per Selva neon")
+		if neon_faces.size() == 1 and neon_washes.size() == 1:
+			var face := neon_faces[0] as MeshInstance3D
+			var wash := neon_washes[0] as OmniLight3D
+			check(face.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "Selva neon face casts no shadows")
+			check(not wash.shadow_enabled and wash.light_bake_mode == Light3D.BAKE_DISABLED, "Selva neon wash is local and shadowless")
+			faces.append(face)
+			washes.append(wash)
+			energies.append(wash.light_energy)
+
+	var agents := {
+		"a": {"key": "a", "machineId": "pc", "workspaceId": "w1", "workspaceLabel": "Ovis World"},
+		"b": {"key": "b", "machineId": "pc", "workspaceId": "w2", "workspaceLabel": "Selva"},
+	}
+	session.mirror.apply({"type": "world.snapshot", "rev": 1, "agents": agents, "machines": {"pc": {"name": "Studio"}}})
+	var expected_initial := ["Ovis World", "Selva", ""]
+	for i in 3:
+		var title: String = expected_initial[i]
+		var labels := binder.neon_signs[i].find_children("*", "Label", true, false)
+		check(labels.size() == 1 and (labels[0] as Label).text == title, "Selva neon %d inscription: %s" % [i + 1, title])
+		check(binder.neon_signs[i].visible == (not title.is_empty()), "Selva neon %d visibility matches occupancy" % (i + 1))
+
+	var cutaway: RefCounted = world.call(&"create_cutaway", binder)
+	cutaway.call(&"reveal", camera, 0.5)
+	for i in 3:
+		check(is_equal_approx(faces[i].transparency, 0.5), "Selva cutaway half-fades neon %d face" % (i + 1))
+		check(energies[i] > 0.0 and is_equal_approx(washes[i].light_energy, energies[i] * 0.5),
+			"Selva cutaway half-fades neon %d wash" % (i + 1))
+
+	cutaway.call(&"reveal", camera, 1.0)
+	for i in 3:
+		check(not faces[i].is_visible_in_tree(), "Selva cutaway hides neon %d face" % (i + 1))
+		check(not washes[i].is_visible_in_tree() and is_zero_approx(washes[i].light_energy),
+			"Selva cutaway extinguishes neon %d wash" % (i + 1))
+
+	# Painting a newly occupied room mid-cutaway must not leak floating neon into overview.
+	world.call(&"paint_room_decorations", 0, "")
+	world.call(&"paint_room_decorations", 2, "Canopy")
+	for i in 3:
+		check(not faces[i].is_visible_in_tree(), "Mid-cutaway paint stays hidden on neon %d" % (i + 1))
+		check(not washes[i].is_visible_in_tree(), "Mid-cutaway paint keeps wash hidden on neon %d" % (i + 1))
+
+	cutaway.call(&"restore", camera)
+	var expected_after := ["", "Selva", "Canopy"]
+	for i in 3:
+		var title: String = expected_after[i]
+		var occupied := not title.is_empty()
+		var labels := binder.neon_signs[i].find_children("*", "Label", true, false)
+		check(labels.size() == 1 and (labels[0] as Label).text == title, "Restored neon %d text: %s" % [i + 1, title])
+		check(faces[i].is_visible_in_tree() == occupied and is_zero_approx(faces[i].transparency),
+			"Restored neon %d face visibility & opacity" % (i + 1))
+		check(washes[i].is_visible_in_tree() == occupied and is_equal_approx(washes[i].light_energy, energies[i]),
+			"Restored neon %d wash visibility & energy" % (i + 1))
+
+	session.mirror.apply({"type": "world.snapshot", "rev": 2, "agents": {}, "machines": {"pc": {"name": "Studio"}}})
+	for i in 3:
+		check(not binder.neon_signs[i].visible and not washes[i].is_visible_in_tree(),
+			"Clearing workspaces hides Selva neon %d" % (i + 1))
+
+	world.free()
+	session.free()

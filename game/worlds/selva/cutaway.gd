@@ -18,6 +18,7 @@ var _sky: Atmosphere
 var _shell: Dictionary[GeometryInstance3D, float] = {}
 var _halos: Array[MeshInstance3D] = []
 var _lights: Array[Light3D] = []
+var _washes: Dictionary[OmniLight3D, float] = {}
 var _view: Environment
 var _amount := 0.0
 
@@ -42,6 +43,11 @@ func _init(binder: Binder) -> void:
 		var node := world.get_node_or_null(part)
 		if node:
 			_collect(node)
+	# Collect even vacant fittings: travel can light a different room mid-cutaway.
+	for neon in binder.neon_signs:
+		_collect(neon)
+		for wash: OmniLight3D in neon.find_children("*", "OmniLight3D", true, false):
+			_washes[wash] = wash.light_energy
 	for station in binder.stations:
 		if station.slot.has_meta(&"pendant"):
 			var pendant: Pendant = station.slot.get_meta(&"pendant")
@@ -79,6 +85,9 @@ func reveal(camera: Camera3D, amount: float) -> void:
 	for light in _lights:
 		if is_instance_valid(light):
 			light.distance_fade_enabled = amount < 0.5
+	for wash in _washes:
+		if is_instance_valid(wash):
+			wash.light_energy = _washes[wash] * (1.0 - amount)
 	for board in _binder.pr_boards.boards:
 		if is_instance_valid(board):
 			board.fade(amount)
