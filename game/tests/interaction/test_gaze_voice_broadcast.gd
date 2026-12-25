@@ -123,7 +123,23 @@ func test_room_broadcast_works_without_tts_skips_helpers_and_blocked() -> void:
 	check(peer.clips.size() == 1, "one clip sent for broadcast")
 
 	peer.received.emit({"type": "voice.end", "clip_id": peer.clips[-1], "error": "", "sent": 2, "skipped": 0})
-	check(status.text == "Sent to 2 agents · alpha", "silent receipt shows count and scope: " + status.text)
+	check(status.text == "Sent to 2 agents · 1 skipped", "receipt preserves pre-recording excluded count: " + status.text)
+	_cleanup()
+
+
+func test_clean_room_receipt_shows_scope_when_none_skipped() -> void:
+	var agents := {
+		"a": _agent("a", "Alba"),
+		"b": _agent("b", "Beryl"),
+	}
+	_mount(agents, "absent", true, false)
+	var a_place := binder.seating.location("a")
+	var a_room := floori((a_place.y - 1) / float(Voice.Binder.Seating.ROOM))
+	check(talk.handle(_key(KEY_V, true), "", a_room), "Alt+V starts clean room broadcast")
+	_feed_audio()
+	check(talk.handle(_key(KEY_V, true), "", a_room), "second Alt+V sends")
+	peer.received.emit({"type": "voice.end", "clip_id": peer.clips[-1], "error": "", "sent": 2, "skipped": 0})
+	check(status.text == "Sent to 2 agents · alpha", "clean room receipt shows count and scope: " + status.text)
 	_cleanup()
 
 
@@ -206,10 +222,24 @@ func test_mid_recording_invalidation_drops_target_and_cancels_when_empty() -> vo
 	})
 	check(talk.mic.recording, "broadcast stays open with 1 remaining target")
 	check("1 agent listening · 1 skipped" in status.text, "banner updated after drop: " + status.text)
+	var drops := peer.frames.filter(func(f: Dictionary) -> bool: return f.type == "broadcast.drop")
+	check(drops.size() == 1, "one broadcast.drop sent")
+	if drops.size() == 1:
+		var drop: Dictionary = drops[0]
+		check(str(drop.get("agent_key", "")) == "b", "broadcast.drop sent for b")
+
+	# Clearing b's prompt before send must not re-add it.
+	updated["b"]["pendingPrompt"] = false
+	session.mirror.apply({
+		"type": "world.snapshot", "rev": 3,
+		"machines": {"m1": {"name": "Sky", "state": "connected", "freshness": "live", "drive": true, "speech": false}},
+		"agents": updated,
+	})
+	check("1 agent listening · 1 skipped" in status.text, "b stays skipped after prompt clears: " + status.text)
 
 	updated["a"]["pendingPrompt"] = true
 	session.mirror.apply({
-		"type": "world.snapshot", "rev": 3,
+		"type": "world.snapshot", "rev": 4,
 		"machines": {"m1": {"name": "Sky", "state": "connected", "freshness": "live", "drive": true, "speech": false}},
 		"agents": updated,
 	})

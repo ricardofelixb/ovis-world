@@ -49,7 +49,8 @@ var _broadcast := false
 var _broadcast_scope := ""
 var _broadcast_floor := 0
 var _broadcast_targets: Array[Dictionary] = []
-var _broadcast_skipped := 0
+var _broadcast_excluded := 0
+var _broadcast_dropped := 0
 
 
 func setup(session: SessionState, binder: Binder) -> void:
@@ -165,7 +166,8 @@ func _agent_word(count: int) -> String:
 
 func _broadcast_banner() -> String:
 	var count := _broadcast_targets.size()
-	var skipped := " · %d skipped" % _broadcast_skipped if _broadcast_skipped > 0 else ""
+	var total_skipped := _broadcast_excluded + _broadcast_dropped
+	var skipped := " · %d skipped" % total_skipped if total_skipped > 0 else ""
 	var shortcut := "Alt+" + _session.comfort.key_label("talk")
 	return "●  %s · %d %s listening%s   ·   %s send   ·   Esc cancel" % [_broadcast_scope, count, _agent_word(count), skipped, shortcut]
 
@@ -315,7 +317,8 @@ func _begin_broadcast(room: int) -> void:
 	_broadcast_scope = scope
 	_broadcast_floor = _binder.current_floor
 	_broadcast_targets = targets
-	_broadcast_skipped = reasons.size()
+	_broadcast_excluded = reasons.size()
+	_broadcast_dropped = 0
 	_show(_broadcast_banner())
 	mic.start()
 	if not mic.recording:
@@ -486,7 +489,7 @@ func _validate_broadcast() -> void:
 			_call_actor(t.actor, &"set_preparing", 0.0)
 			t.actor = null
 	var kept: Array[Dictionary] = []
-	var dropped := 0
+	var dropped_keys: Array[String] = []
 	var can_promote := _submitting
 	for t: Dictionary in _broadcast_targets:
 		var live_key: String = t.live_key
@@ -540,7 +543,7 @@ func _validate_broadcast() -> void:
 			_call_actor(t.actor, &"set_listening", false)
 			_call_actor(t.actor, &"set_preparing", 0.0)
 			t.actor = null
-			dropped += 1
+			dropped_keys.append(str(t.key))
 		else:
 			t.live_key = live_key
 			t.identity = expected
@@ -548,11 +551,15 @@ func _validate_broadcast() -> void:
 			t.unbound = unbound
 			kept.append(t)
 	_broadcast_targets = kept
-	_broadcast_skipped += dropped
+	_broadcast_dropped += dropped_keys.size()
 	if _broadcast_targets.is_empty():
 		stop(UNAVAILABLE)
-	elif dropped > 0 and mic.recording:
-		_show(_broadcast_banner())
+	elif not dropped_keys.is_empty():
+		if not _submitting and _clip and _session.link.state == SessionState.Link.State.READY:
+			for dropped_key: String in dropped_keys:
+				_session.link.send({"v": 1, "type": "broadcast.drop", "clip_id": _clip, "agent_key": dropped_key})
+		if mic.recording:
+			_show(_broadcast_banner())
 
 
 func _validate() -> void:
@@ -634,7 +641,8 @@ func _receive(frame: Dictionary) -> void:
 				stop(str(frame.error))
 			else:
 				var sent: int = frame.get("sent", _broadcast_targets.size())
-				var skipped: int = frame.get("skipped", _broadcast_skipped)
+				var remote_skipped: int = frame.get("skipped", _broadcast_dropped)
+				var skipped := _broadcast_excluded + remote_skipped
 				if skipped > 0:
 					stop("Sent to %d %s · %d skipped" % [sent, _agent_word(sent), skipped])
 				else:
@@ -728,7 +736,8 @@ func stop(message := "", keep_preparing := false) -> void:
 	_broadcast_scope = ""
 	_broadcast_floor = 0
 	_broadcast_targets = []
-	_broadcast_skipped = 0
+	_broadcast_excluded = 0
+	_broadcast_dropped = 0
 	mic.finish(true)
 	speaker.interrupt()
 	speaker.roaming_source = null

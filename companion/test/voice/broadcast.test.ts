@@ -65,13 +65,18 @@ async function fixture(options: {
   for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
 
   const byPane = (pane: string) => Object.values(world.agents).find(a => a.paneId === pane)!;
+  const setBlocked = (pane: string, pending: boolean) => {
+    const a = byPane(pane);
+    world = reduce(world, { kind: "prompt", at: Math.floor(performance.now()), machineId: a.machineId, paneId: pane, pending }).model;
+    card.sync();
+  };
   async function waitEnd() {
     for (let i = 0; !frames.some(f => f.type === "voice.end") && i < 200; i++) await Bun.sleep(5);
     return frames.splice(frames.findIndex(f => f.type === "voice.end"), 1)[0];
   }
   const submits = () => fake.log.frames.filter(f => f.type === "submit");
   const setDrive = (on: boolean) => { drive = on; };
-  return { fake, card, frames, byPane, waitEnd, submits, setDrive, get transcribes() { return transcribes; },
+  return { fake, card, frames, byPane, setBlocked, waitEnd, submits, setDrive, get transcribes() { return transcribes; },
     async close() { owner.abort(); await fake.close(); } };
 }
 
@@ -202,6 +207,43 @@ test("voice.cancel drops an active broadcast before delivery", async () => {
     const end = await f.waitEnd();
     expect(end?.error).toBeTruthy();
     expect(f.submits()).toEqual([]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("target pruned by sync stays skipped even if it clears before send", async () => {
+  const f = await fixture();
+  try {
+    const a = f.byPane("lead-a"), b = f.byPane("lead-b");
+    f.card.action({
+      type: "broadcast.begin", clip_id: 9,
+      targets: [{ agent_key: a.key, stamp: a.previewStamp! }, { agent_key: b.key, stamp: b.previewStamp! }],
+    });
+    f.setBlocked("lead-b", true);
+    f.setBlocked("lead-b", false);
+    f.card.action({ type: "voice.clip", id: 9, wav: new Uint8Array(6400) });
+    const end = await f.waitEnd();
+    expect(end).toEqual({ type: "voice.end", clip_id: 9, error: "", sent: 1, skipped: 1 });
+    expect(f.submits().map(s => s.pane_id)).toEqual(["lead-a"]);
+  } finally {
+    await f.close();
+  }
+});
+
+test("broadcast.drop permanently removes a recipient before send", async () => {
+  const f = await fixture();
+  try {
+    const a = f.byPane("lead-a"), b = f.byPane("lead-b");
+    f.card.action({
+      type: "broadcast.begin", clip_id: 10,
+      targets: [{ agent_key: a.key, stamp: a.previewStamp! }, { agent_key: b.key, stamp: b.previewStamp! }],
+    });
+    f.card.action({ type: "broadcast.drop", clip_id: 10, agent_key: b.key });
+    f.card.action({ type: "voice.clip", id: 10, wav: new Uint8Array(6400) });
+    const end = await f.waitEnd();
+    expect(end).toEqual({ type: "voice.end", clip_id: 10, error: "", sent: 1, skipped: 1 });
+    expect(f.submits().map(s => s.pane_id)).toEqual(["lead-a"]);
   } finally {
     await f.close();
   }

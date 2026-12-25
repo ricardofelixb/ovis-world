@@ -203,3 +203,20 @@ test("broadcast.begin only accepts unfocused valid unique targets up to 12", asy
   await closed;
   expect(actions).toEqual([{ v: 1, type: "broadcast.begin", clip_id: 1, targets: validTargets }]);
 });
+
+test("broadcast.drop only accepts unfocused valid clip and agent_key", async () => {
+  const actions: unknown[] = [];
+  const server = startIpc(() => () => {}, undefined, undefined, msg => actions.push(msg));
+  const { ws, messages, closed } = dial(server.port, server.token);
+  while (!messages.length) await Bun.sleep(2);
+  const send = (data: Record<string, unknown>) => ws.send(JSON.stringify({ v: 1, type: "broadcast.drop", clip_id: 1, agent_key: "a", ...data }));
+  send({ agent_key: "" });
+  send({ clip_id: -1 });
+  send({ extra: 1 });
+  send({});
+  ws.send(JSON.stringify({ v: 1, type: "focus.set", agent_key: "a" }));
+  send({ clip_id: 2 });
+  ws.send(JSON.stringify({ v: 1, type: "bye" }));
+  await closed;
+  expect(actions).toEqual([{ v: 1, type: "broadcast.drop", clip_id: 1, agent_key: "a" }]);
+});

@@ -46,6 +46,7 @@
   {"v":1,"type":"image.paste","stream_id":4,"seq":0,"format":4},
   {"v":1,"type":"talk.begin","agent_key":"term:sky:p","stamp":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","clip_id":4,"voice":"anna"},
   {"v":1,"type":"broadcast.begin","clip_id":5,"targets":[{"agent_key":"term:sky:p","stamp":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}]},
+  {"v":1,"type":"broadcast.drop","clip_id":5,"agent_key":"term:sky:p"},
   {"v":1,"type":"voice.begin","agent_key":"term:sky:p","input_id":"lease","clip_id":3},
   {"v":1,"type":"voice.cancel"},
   {"v":1,"type":"voice.end","clip_id":3,"error":""},

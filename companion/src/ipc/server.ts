@@ -17,6 +17,7 @@ export type DeskAction = TerminalAction | { type: "speech.stop" }
   | { type: "speech.replay"; agent_key: string; stamp: string; confirm_id: string; voice: SpeechVoice }
   | { type: "talk.begin"; agent_key: string; stamp: string; clip_id: number; voice?: SpeechVoice }
   | { type: "broadcast.begin"; clip_id: number; targets: Array<{ agent_key: string; stamp: string }> }
+  | { type: "broadcast.drop"; clip_id: number; agent_key: string }
   | { type: "voice.begin"; agent_key: string; input_id: string; clip_id: number }
   | { type: "image.begin"; agent_key: string; input_id: string; clip_id: number }
   | { type: "image.cancel"; clip_id: number } | { type: "image.paste"; id: number; png: Uint8Array }
@@ -143,6 +144,10 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
             if (ok) action?.(msg);
             break;
           }
+          case "broadcast.drop":
+            if (!focused && Object.keys(msg).length === 4 && clipId(msg.clip_id) &&
+              typeof msg.agent_key === "string" && msg.agent_key.length > 0) action?.(msg);
+            break;
           case "voice.cancel": action?.(msg); break;
           case "image.cancel": if (clipId(msg.clip_id)) action?.(msg); break;
           case "voices.install": case "voices.cancel": case "voices.remove":

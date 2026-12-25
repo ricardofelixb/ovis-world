@@ -48,6 +48,11 @@ test("every v1 frame has a golden example and rejects invalid versions and missi
   ]) {
     expect(validate({ ...broadcast, ...invalid })).toBeFalse();
   }
+  const broadcastDrop = frame("broadcast.drop");
+  expect(broadcastDrop).toBeDefined();
+  for (const invalid of [{ extra: 1 }, { clip_id: -1 }, { clip_id: 2 ** 32 }, { agent_key: "" }]) {
+    expect(validate({ ...broadcastDrop, ...invalid })).toBeFalse();
+  }
   const voiceEnd = frame("voice.end");
   expect(validate({ ...voiceEnd, sent: 0, skipped: 12 })).toBeTrue();
   for (const invalid of [{ sent: -1 }, { sent: 13 }, { skipped: -1 }, { skipped: 13 }, { sent: 1.5 }]) {

@@ -213,6 +213,13 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
   function sync() {
     if (!current()) scope?.abort();
     if (paste && !valid(paste)) cancelPaste();
+    if (take?.type === "broadcast.begin" && !signal.aborted && !focused && !world().needsSnapshot) {
+      const kept = take.targets.filter(t => validRoamTarget(t, false, true));
+      if (kept.length !== take.targets.length) {
+        take.initialSkipped += take.targets.length - kept.length;
+        take.targets = kept;
+      }
+    }
     if (take && !valid(take)) {
       if (take.type === "talk.begin" || take.type === "broadcast.begin" || take.processing) send({ type: "voice.end", clip_id: take.clip_id,
         error: (take.type === "talk.begin" || take.type === "broadcast.begin") ? changed : "Terminal changed. Check the prompt." });
@@ -316,6 +323,17 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
           return send({ type: "voice.end", clip_id: msg.clip_id, error: "No available agents." });
         }
         take = { type: "broadcast.begin", clip_id: msg.clip_id, targets, initialSkipped, processing: false };
+        return;
+      }
+      case "broadcast.drop": {
+        if (take?.type === "broadcast.begin" && !take.processing && take.clip_id === msg.clip_id) {
+          const kept = take.targets.filter(t => t.agent_key !== msg.agent_key && t.liveKey !== msg.agent_key);
+          if (kept.length !== take.targets.length) {
+            take.initialSkipped += take.targets.length - kept.length;
+            take.targets = kept;
+            if (!take.targets.length) cancel();
+          }
+        }
         return;
       }
       case "voice.begin": {
