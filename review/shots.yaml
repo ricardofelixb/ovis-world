@@ -79,3 +79,18 @@ suites:
   legibility:
     - {id: day, camera: shot_guest_stool, time: 12, weather: clear, fixture: desk}
     - {id: night, camera: shot_guest_stool, time: 23, weather: clear, fixture: desk}
+  selva-night:
+    - {id: arrival, camera: shot_arrival, time: 23, weather: clear, fixture: desk}
+    - {id: veranda, camera: shot_veranda, time: 23, weather: clear, fixture: desk}
+    - {id: study, camera: shot_study_lounge, time: 23, weather: clear, fixture: empty}
+    - {id: waterfall, camera: shot_waterfall, time: 23, weather: clear, fixture: empty}
+  selva-day:
+    - {id: arrival, camera: shot_arrival, time: 12, weather: clear, fixture: desk}
+    - {id: veranda, camera: shot_veranda, time: 12, weather: clear, fixture: desk}
+    - {id: study, camera: shot_study_lounge, time: 12, weather: clear, fixture: empty}
+    - {id: waterfall, camera: shot_waterfall, time: 12, weather: clear, fixture: empty}
+  selva-rain:
+    - {id: arrival, camera: shot_arrival, time: 23, weather: rain, fixture: desk}
+    - {id: veranda, camera: shot_veranda, time: 23, weather: rain, fixture: desk}
+    - {id: study, camera: shot_study_lounge, time: 23, weather: rain, fixture: empty}
+    - {id: waterfall, camera: shot_waterfall, time: 23, weather: rain, fixture: empty}

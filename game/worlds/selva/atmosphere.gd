@@ -143,9 +143,9 @@ func _process(delta: float) -> void:
 func _apply(still: bool) -> void:
 	var force := not _initialized
 	_initialized = true
-	if force or absf(clock.hour - _last_hour) > 0.0005:
+	var hour_changed := force or absf(clock.hour - _last_hour) > 0.0005
+	if hour_changed:
 		_last_hour = clock.hour
-		_jungle.set_hour(clock.hour)
 	var rain_changed := force or absf(weather.rain - _last_rain) > 0.0005
 	var cloud_changed := force or absf(weather.cloud - _last_cloud) > 0.0005
 	var flash_changed := force or absf(weather.flash - _last_flash) > 0.0005
@@ -158,7 +158,6 @@ func _apply(still: bool) -> void:
 
 	if rain_changed:
 		_last_rain = weather.rain
-		_jungle.set_rain(weather.rain)
 		_curtain_mat.set_shader_parameter(&"rain", weather.rain)
 	_update_rain_curtain(force)
 	if flashes_flag_changed:
@@ -166,10 +165,9 @@ func _apply(still: bool) -> void:
 		_curtain_mat.set_shader_parameter(&"glint", 0.2 if weather.reduce_flashes else 0.72)
 	if still_changed:
 		_last_still = still
-		_jungle.set_reduced_motion(still)
 		_curtain_mat.set_shader_parameter(&"still", still)
-	if sun_moved or cloud_changed or flashes_flag_changed:
-		_jungle.set_sky(clock.sun, weather.cloud, weather.reduce_flashes)
+	if hour_changed or rain_changed or still_changed or sun_moved or cloud_changed or flashes_flag_changed:
+		_jungle.set_atmosphere(clock.hour, weather.rain, clock.sun, weather.cloud, weather.reduce_flashes, still)
 	if sun_moved or daylight_changed or cloud_changed or flash_changed:
 		_last_cloud = weather.cloud
 		_last_flash = weather.flash

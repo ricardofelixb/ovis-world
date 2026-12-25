@@ -44,11 +44,13 @@ func _initialize() -> void:
 	view.size = Vector2i(dimensions[0].to_int(), dimensions[1].to_int())
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(view)
-	var hour := 23.0 if args[7] == "meridian" else 12.0
+	var hour := 23.0 if args[7] in ["meridian", "selva"] else 12.0
 	var rain := args[2] == "reading-rain"
 	var dusk := args[2] == "dusk-transition"
+	var rain_camera := "shot_veranda" if args[7] == "selva" else "shot_reading_room"
+	var dusk_camera := "shot_arrival" if args[7] == "selva" else "shot_meridian"
 	var camera := Shots.prepare(view, session, {"world": args[7], "atmosphere": rain or dusk,
-		"camera": "shot_reading_room" if rain else ("shot_meridian" if dusk else "shot_arrival"),
+		"camera": rain_camera if rain else (dusk_camera if dusk else "shot_arrival"),
 		"preset": preset, "fixture": "desk", "seed": 41, "time": 12.0 if dusk else hour,
 		"weather": "rain" if rain else "clear", "reduced_motion": false})
 	if not camera:

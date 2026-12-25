@@ -18,6 +18,7 @@ const WATER_SHADER := preload("res://decor/jungle/water.gdshader")
 const WATERFALL_SHADER := preload("res://decor/jungle/waterfall.gdshader")
 const MIST_SHADER := preload("res://decor/jungle/mist.gdshader")
 const FOLIAGE_SHADER := preload("res://decor/jungle/foliage.gdshader")
+const FOLIAGE_STATIC_SHADER := preload("res://decor/jungle/foliage_static.gdshader")
 const ROCK_MOSS_SHADER := preload("res://decor/jungle/rock_moss.gdshader")
 const TERRAIN_SHADER := preload("res://decor/jungle/terrain.gdshader")
 const FIREFLIES_SHADER := preload("res://decor/jungle/fireflies.gdshader")
@@ -39,6 +40,7 @@ var _bamboo_mat := StandardMaterial3D.new()
 var _bark_textured := false
 var _bamboo_textured := false
 var _foliage_mats: Dictionary[String, ShaderMaterial] = {}
+var _static_foliage_mats: Dictionary[String, ShaderMaterial] = {}
 
 var _low_detail_nodes: Array[Node3D] = []
 var _placed_bounds: Array[Dictionary] = []
@@ -50,6 +52,9 @@ var _sun_direction := Vector3(0.32, 0.78, -0.54).normalized()
 var _reduce_flashes := false
 var _reduced_motion := false
 var _low_detail := false
+var _last_bark_rain := -1.0
+var _last_bark_tex := false
+var _last_bamboo_tex := false
 
 
 func _init() -> void:
@@ -97,6 +102,16 @@ func set_sky(sun: Vector3, cloud: float, reduce_flashes: bool) -> void:
 
 func set_reduced_motion(enabled: bool) -> void:
 	_reduced_motion = enabled
+	_sync_atmosphere()
+
+
+func set_atmosphere(hour: float, rain: float, sun: Vector3, cloud: float, reduce_flashes: bool, still: bool) -> void:
+	_hour = fposmod(hour, 24.0)
+	_rain = clampf(rain, 0.0, 1.0)
+	_sun_direction = sun.normalized() if sun.length_squared() > 0.001 else Vector3(0.32, 0.78, -0.54).normalized()
+	_cloud = clampf(cloud, 0.0, 1.0)
+	_reduce_flashes = reduce_flashes
+	_reduced_motion = still
 	_sync_atmosphere()
 
 
@@ -170,6 +185,12 @@ func bind_pbr_textures(material_key: String, albedo: Texture2D, normal: Texture2
 				if normal != null:
 					fmat.set_shader_parameter(&"normal_tex", normal)
 				fmat.set_shader_parameter(&"use_textures", true)
+			if _static_foliage_mats.has(material_key):
+				var smat: ShaderMaterial = _static_foliage_mats[material_key]
+				smat.set_shader_parameter(&"albedo_tex", albedo)
+				if normal != null:
+					smat.set_shader_parameter(&"normal_tex", normal)
+				smat.set_shader_parameter(&"use_textures", true)
 
 
 func _apply_standard_pbr(mat: StandardMaterial3D, albedo: Texture2D, normal: Texture2D, ao: Texture2D) -> void:
@@ -280,6 +301,15 @@ func _setup_materials() -> void:
 		mat.set_shader_parameter(&"vein_scale", veins)
 		_foliage_mats[key] = mat
 
+		var smat := ShaderMaterial.new()
+		smat.shader = FOLIAGE_STATIC_SHADER
+		smat.set_shader_parameter(&"base_tint", Vector3(base_c.r, base_c.g, base_c.b))
+		smat.set_shader_parameter(&"tip_tint", Vector3(tip_c.r, tip_c.g, tip_c.b))
+		smat.set_shader_parameter(&"backlight_tint", Vector3(sss_c.r, sss_c.g, sss_c.b))
+		smat.set_shader_parameter(&"base_roughness", rough)
+		smat.set_shader_parameter(&"vein_scale", veins)
+		_static_foliage_mats[key] = smat
+
 
 func _sync_atmosphere() -> void:
 	var noon := 12.0 - absf(_hour - 12.0)
@@ -334,21 +364,30 @@ func _sync_atmosphere() -> void:
 		fmat.set_shader_parameter(&"dusk", dusk)
 		fmat.set_shader_parameter(&"still", _reduced_motion)
 		fmat.set_shader_parameter(&"low_detail", _low_detail)
+		var smat: ShaderMaterial = _static_foliage_mats[key]
+		smat.set_shader_parameter(&"rain", _rain)
+		smat.set_shader_parameter(&"daylight", daylight)
+		smat.set_shader_parameter(&"dusk", dusk)
+		smat.set_shader_parameter(&"low_detail", _low_detail)
 
 	# Rain makes trunks and bamboo canes glossier & darker.
 	# Modulate from Color.WHITE when Track F scanned PBR textures are bound so albedo is never double-darkened.
-	if _bark_textured:
-		_bark_mat.albedo_color = Color.WHITE.lerp(Color(0.56, 0.54, 0.52), _rain * 0.72)
-		_bark_mat.roughness = lerpf(1.0, 0.36, _rain)
-	else:
-		_bark_mat.albedo_color = Color("3a2f23").lerp(Color("1e1812"), _rain * 0.65)
-		_bark_mat.roughness = lerpf(0.88, 0.28, _rain)
-	if _bamboo_textured:
-		_bamboo_mat.albedo_color = Color.WHITE.lerp(Color(0.66, 0.64, 0.60), _rain * 0.60)
-		_bamboo_mat.roughness = lerpf(1.0, 0.34, _rain)
-	else:
-		_bamboo_mat.albedo_color = Color("587230").lerp(Color("34471a"), _rain * 0.5)
-		_bamboo_mat.roughness = lerpf(0.34, 0.14, _rain)
+	if absf(_rain - _last_bark_rain) > 0.0005 or _bark_textured != _last_bark_tex or _bamboo_textured != _last_bamboo_tex:
+		_last_bark_rain = _rain
+		_last_bark_tex = _bark_textured
+		_last_bamboo_tex = _bamboo_textured
+		if _bark_textured:
+			_bark_mat.albedo_color = Color.WHITE.lerp(Color(0.56, 0.54, 0.52), _rain * 0.72)
+			_bark_mat.roughness = lerpf(1.0, 0.36, _rain)
+		else:
+			_bark_mat.albedo_color = Color("3a2f23").lerp(Color("1e1812"), _rain * 0.65)
+			_bark_mat.roughness = lerpf(0.88, 0.28, _rain)
+		if _bamboo_textured:
+			_bamboo_mat.albedo_color = Color.WHITE.lerp(Color(0.66, 0.64, 0.60), _rain * 0.60)
+			_bamboo_mat.roughness = lerpf(1.0, 0.34, _rain)
+		else:
+			_bamboo_mat.albedo_color = Color("587230").lerp(Color("34471a"), _rain * 0.5)
+			_bamboo_mat.roughness = lerpf(0.34, 0.14, _rain)
 
 
 func _apply_detail_visibility() -> void:
@@ -392,6 +431,12 @@ func _material_for_key(key: String) -> Material:
 			if _foliage_mats.has(key):
 				return _foliage_mats[key]
 			return _rock_mat
+
+
+func static_material_for_key(key: String) -> Material:
+	if _static_foliage_mats.has(key):
+		return _static_foliage_mats[key]
+	return _material_for_key(key)
 
 
 # ---------------------------------------------------------------------------
@@ -717,10 +762,59 @@ func _commit_batch(
 ) -> void:
 	if frames.is_empty() or not _kit_meshes.has(kind):
 		return
+	var shadow_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var gi := GeometryInstance3D.GI_MODE_STATIC if kind in ["CliffMain", "CliffButtress", "WaterfallLedgeA", "WaterfallLedgeB", "BoulderA", "BoulderB"] else GeometryInstance3D.GI_MODE_DISABLED
+
+	# Split wide 360-degree exterior batches into angular octants around the
+	# pavilion center so frustum culling skips off-screen canopy & rock sectors
+	# in both the main pass and daytime directional shadow cascades.
+	if frames.size() < 8:
+		_add_multimesh(label, _kit_meshes[kind], frames, traits, shadow_mode, gi, low_detail_hide)
+		return
+
+	var split_rings := kind == "RainforestTree"
+	var bucket_count := 16 if split_rings else 8
+	var sector_frames: Array[Array] = []
+	var sector_traits: Array[PackedColorArray] = []
+	for _s in bucket_count:
+		sector_frames.append([])
+		sector_traits.append(PackedColorArray())
+	for i: int in frames.size():
+		var origin := frames[i].origin
+		var dx := origin.x + 6.0
+		var dz := origin.z
+		var angle := atan2(dz, dx)
+		var sector := clampi(floori((angle + PI) / (TAU / 8.0)), 0, 7)
+		if split_rings and dx * dx + dz * dz >= 48.0 * 48.0:
+			sector += 8
+		sector_frames[sector].append(frames[i])
+		sector_traits[sector].append(traits[i])
+
+	var chunk_idx := 0
+	for s: int in bucket_count:
+		var sf: Array = sector_frames[s]
+		if sf.is_empty():
+			continue
+		var typed_frames: Array[Transform3D] = []
+		typed_frames.assign(sf)
+		var chunk_label := label if chunk_idx == 0 else "%s_S%d" % [label, chunk_idx]
+		_add_multimesh(chunk_label, _kit_meshes[kind], typed_frames, sector_traits[s], shadow_mode, gi, low_detail_hide)
+		chunk_idx += 1
+
+
+func _add_multimesh(
+	label: String,
+	mesh: ArrayMesh,
+	frames: Array[Transform3D],
+	traits: PackedColorArray,
+	shadow_mode: GeometryInstance3D.ShadowCastingSetting,
+	gi: GeometryInstance3D.GIMode,
+	low_detail_hide: bool,
+) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true
-	mm.mesh = _kit_meshes[kind]
+	mm.mesh = mesh
 	mm.instance_count = frames.size()
 	for i: int in frames.size():
 		mm.set_instance_transform(i, frames[i])
@@ -730,8 +824,8 @@ func _commit_batch(
 	mmi.name = label
 	mmi.multimesh = mm
 	mmi.layers = JUNGLE_LAYER
-	mmi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mmi.gi_mode = GeometryInstance3D.GI_MODE_STATIC if kind in ["CliffMain", "CliffButtress", "WaterfallLedgeA", "WaterfallLedgeB", "BoulderA", "BoulderB"] else GeometryInstance3D.GI_MODE_DISABLED
+	mmi.cast_shadow = shadow_mode
+	mmi.gi_mode = gi
 	add_child(mmi)
 	if low_detail_hide:
 		_low_detail_nodes.append(mmi)

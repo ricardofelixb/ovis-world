@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run Meridian FPS benchmarks and compare before/after snapshots."""
+"""Run world FPS benchmarks and compare before/after snapshots."""
 
 from __future__ import annotations
 
@@ -13,6 +13,7 @@ import sys
 from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parents[4]
+VALID_WORLDS = ("meridian", "selva")
 VALID_PRESETS = ("low", "medium", "high", "ultra")
 MEDIAN_METRICS = (
     "p50_ms",
@@ -47,12 +48,19 @@ def parse_tail_breakdown(csv_path: Path) -> tuple[float, float | None]:
     return cpu_avg, gpu_avg
 
 
-def run_once(perf_bin: str, preset: str, res: str, frames: int, paths: str = "all") -> dict[str, dict[str, Any]]:
+def run_once(
+    perf_bin: str,
+    world: str,
+    preset: str,
+    res: str,
+    frames: int,
+    paths: str = "all",
+) -> dict[str, dict[str, Any]]:
     runner = Path(perf_bin)
     cwd = REPO_ROOT if not runner.is_absolute() else None
     cmd = [
         str(REPO_ROOT / runner) if cwd is not None else perf_bin,
-        "--world", "meridian",
+        "--world", world,
         "--preset", preset,
         "--res", res,
         "--live",
@@ -138,7 +146,8 @@ def table_heading(report: dict[str, Any]) -> str:
         return "1 run" if count == 1 else f"median of {count} runs"
 
     label = ", ".join(f"{preset} {describe(count)}" for preset, count in runs.items()) if isinstance(runs, dict) else describe(runs)
-    return f"Meridian {report.get('resolution')}, {report.get('frames')} frames/path, {label}:"
+    world = str(report.get("world", "meridian")).capitalize()
+    return f"{world} {report.get('resolution')}, {report.get('frames')} frames/path, {label}:"
 
 
 def format_run_table(report: dict[str, Any]) -> str:
@@ -190,7 +199,7 @@ def format_compare(before: dict[str, Any], after: dict[str, Any]) -> str:
     lines: list[str] = []
     differences = [
         f"{key}: {before.get(key, 'unknown')} -> {after.get(key, 'unknown')}"
-        for key in ("resolution", "frames", "runs", "display_driver")
+        for key in ("world", "resolution", "frames", "runs", "display_driver")
         if before.get(key) != after.get(key)
     ]
     if differences:
@@ -231,6 +240,8 @@ def format_compare(before: dict[str, Any], after: dict[str, Any]) -> str:
 
 
 def cmd_run(args: argparse.Namespace) -> int:
+    if args.world not in VALID_WORLDS:
+        raise SystemExit(f"Invalid world: {args.world}. Choose from {', '.join(VALID_WORLDS)}")
     presets = [item.strip() for item in args.presets.split(",") if item.strip()]
     if not presets or any(p not in VALID_PRESETS for p in presets):
         raise SystemExit(f"Invalid presets: {args.presets}. Choose from {', '.join(VALID_PRESETS)}")
@@ -242,7 +253,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     runs = dict(zip(presets, counts if len(counts) > 1 else counts * len(presets)))
 
     report: dict[str, Any] = {
-        "world": "meridian",
+        "world": args.world,
         "resolution": args.res,
         "frames": args.frames,
         "runs": counts[0] if len(set(counts)) == 1 else runs,
@@ -253,8 +264,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     for preset in presets:
         run_results: list[dict[str, dict[str, Any]]] = []
         for index in range(1, runs[preset] + 1):
-            print(f"[{preset}] run {index}/{runs[preset]} ({args.frames} frames @ {args.res})...", file=sys.stderr)
-            result = run_once(args.perf_bin, preset, args.res, args.frames, args.paths)
+            print(f"[{args.world}/{preset}] run {index}/{runs[preset]} ({args.frames} frames @ {args.res})...", file=sys.stderr)
+            result = run_once(args.perf_bin, args.world, preset, args.res, args.frames, args.paths)
             if not meta_captured:
                 sample = next(iter(result.values()))
                 for key in ("commit", "cpu", "gpu", "driver", "kernel", "backend", "display_driver"):
@@ -280,10 +291,11 @@ def cmd_compare(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Measure and compare Meridian FPS snapshots.")
+    parser = argparse.ArgumentParser(description="Measure and compare world FPS snapshots.")
     subparsers = parser.add_subparsers(dest="command", required=True)
 
-    run_parser = subparsers.add_parser("run", help="Benchmark Meridian and save an FPS snapshot.")
+    run_parser = subparsers.add_parser("run", help="Benchmark a playable world and save an FPS snapshot.")
+    run_parser.add_argument("--world", default="meridian", help="Playable world to benchmark (default: meridian)")
     run_parser.add_argument("--presets", default="ultra,high", help="Comma-separated presets (default: ultra,high)")
     run_parser.add_argument("--paths", default="all", help="Comma-separated paths, including pan-mouse and pan-no-blur (default: all)")
     run_parser.add_argument("--res", default="2560x1440", help="Resolution (default: 2560x1440)")

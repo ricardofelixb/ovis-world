@@ -110,6 +110,8 @@ func _bind_jungle_pbr() -> void:
 func _populate_planter_pots() -> void:
 	# Root lush sculpted tropical ferns & dwarf banana palms cleanly inside each of
 	# Pavilion/PlanterPots' 12 ribbed terracotta/basalt pots (no bare soil, no double-potting!).
+	# Uses static (non-TIME) foliage materials so sheltered indoor planters never
+	# invalidate cached interior shadow maps while keeping per-pot frustum culling.
 	var holder := Node3D.new()
 	holder.name = "PlanterFoliage"
 	add_child(holder)
@@ -123,7 +125,7 @@ func _populate_planter_pots() -> void:
 			for s in copy.get_surface_count():
 				var orig := copy.surface_get_material(s)
 				var mat_name := orig.resource_name if orig else "leaf_fern"
-				copy.surface_set_material(s, jungle._material_for_key(mat_name))
+				copy.surface_set_material(s, jungle.static_material_for_key(mat_name))
 			meshes[kind] = copy
 	kit_root.free()
 
