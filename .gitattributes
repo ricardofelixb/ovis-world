@@ -24,8 +24,8 @@
 *.woff2 filter=lfs diff=lfs merge=lfs -text
 game/characters/sheep/motions.res filter=lfs diff=lfs merge=lfs -text
 game/worlds/meridian/desk/floor_shadow.res filter=lfs diff=lfs merge=lfs -text
-game/worlds/meridian/bindings_*.res filter=lfs diff=lfs merge=lfs -text
-game/worlds/meridian/twill_*.res filter=lfs diff=lfs merge=lfs -text
+game/decor/furniture/bindings_*.res filter=lfs diff=lfs merge=lfs -text
+game/decor/furniture/twill_*.res filter=lfs diff=lfs merge=lfs -text
 game/decor/finishes/bark_*.res filter=lfs diff=lfs merge=lfs -text
 game/decor/finishes/jungle_ground_*.res filter=lfs diff=lfs merge=lfs -text
 game/decor/finishes/jute_rug_*.res filter=lfs diff=lfs merge=lfs -text

@@ -50,7 +50,7 @@ func _initialize() -> void:
 			if label == "Library" and key == "walnut":
 				var wood := finish as StandardMaterial3D
 				var boards := ShaderMaterial.new()
-				boards.shader = preload("res://worlds/meridian/joinery.gdshader")
+				boards.shader = preload("res://decor/furniture/joinery.gdshader")
 				boards.set_shader_parameter("walnut", wood.albedo_texture)
 				boards.set_shader_parameter("pores", wood.normal_texture)
 				finish = boards
@@ -67,8 +67,8 @@ func _initialize() -> void:
 			for child in part.find_children("*", "Node", true, false):
 				child.owner = studio
 	# Dress the render meshes only after capturing the original collision shells.
-	preload("bindery.gd").new().build(studio, materials)
-	preload("upholstery.gd").new().build(studio)
+	preload("../furniture/bindery.gd").new().build(studio, materials)
+	preload("../furniture/upholstery.gd").new().build(studio)
 	preload("partitions.gd").new().build(studio)
 	var scene := PackedScene.new()
 	error = scene.pack(studio)

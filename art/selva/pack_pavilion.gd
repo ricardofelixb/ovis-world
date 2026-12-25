@@ -3,7 +3,13 @@ extends SceneTree
 # After exporting assets/selva/pavilion.glb, run from the repository root:
 #   tools/godot.sh --headless --path game --script ../art/selva/pack_pavilion.gd
 # Packs the budgeted GLB interchange into a compressed runtime PackedScene with
-# PBR finishes bound, lightmap_size_hint per part, and trimesh collision on solid meshes.
+# PBR finishes bound, shared studio-grade bookcases/books/pottery/twill cushions
+# mounted onto Selva's open-frame teak lounge furniture, lightmap_size_hint per
+# part, and trimesh collision on solid meshes.
+const Bookcase = preload("../furniture/bookcase.gd")
+const Bindery = preload("../furniture/bindery.gd")
+const Upholstery = preload("../furniture/upholstery.gd")
+
 const OUTPUT := "res://worlds/selva/pavilion.scn"
 const FINISHES := "res://decor/finishes/"
 const MERIDIAN_BRASS := "res://worlds/meridian/brass.tres"
@@ -27,19 +33,16 @@ const TEXELS := {
 	"RoofTrusses": 1792,
 	"Clerestory": 1792,
 	"Lanterns": 384,
-	"Salon": 384,
-	"Books": 1152,
+	"Salon": 768,
 	"Bollards": 256,
 }
 
-const DYNAMIC_PARTS := ["Books"]
 const COLLISION_PARTS := [
 	"Deck",
 	"Runner",
 	"Columns",
 	"Balustrade",
 	"Screens",
-	"Library",
 	"BoardFrame",
 	"RackConsole",
 	"LiftTotem",
@@ -71,23 +74,11 @@ func _initialize() -> void:
 		part.name = label
 		var size: int = TEXELS.get(label, 512)
 		mesh.lightmap_size_hint = Vector2i.ONE * size
-		part.gi_mode = (
-			GeometryInstance3D.GI_MODE_DYNAMIC
-			if label in DYNAMIC_PARTS
-			else GeometryInstance3D.GI_MODE_STATIC
-		)
+		part.gi_mode = GeometryInstance3D.GI_MODE_STATIC
 
 		for surface in mesh.get_surface_count():
 			var original := mesh.surface_get_material(surface) as StandardMaterial3D
 			var key := original.resource_name if original else ""
-			if label == "Deck" and key == "teak" and not ResourceLoader.exists(FINISHES + "teak.tres"):
-				if "deck_teak" not in materials:
-					var deck_oak := (load(FINISHES + "oak.tres") as ShaderMaterial).duplicate() as ShaderMaterial
-					deck_oak.resource_name = "deck_teak"
-					deck_oak.set_shader_parameter("tint", Color(0.60, 0.42, 0.28))
-					materials["deck_teak"] = deck_oak
-				mesh.surface_set_material(surface, materials["deck_teak"])
-				continue
 			if key not in materials:
 				materials[key] = _finish(key, original)
 			mesh.surface_set_material(surface, materials[key])
@@ -97,6 +88,8 @@ func _initialize() -> void:
 			part.create_trimesh_collision()
 			for child in part.find_children("*", "Node", true, false):
 				child.owner = pavilion
+
+	_mount_furniture(pavilion, materials)
 
 	var out_dir := ProjectSettings.globalize_path("res://worlds/selva")
 	DirAccess.make_dir_recursive_absolute(out_dir)
@@ -109,8 +102,134 @@ func _initialize() -> void:
 	quit(error)
 
 
+func _mount_furniture(pavilion: Node, materials: Dictionary[String, Material]) -> void:
+	var walnut := load(FINISHES + "walnut.tres") as StandardMaterial3D
+	var travertine := load(FINISHES + "travertine.tres") as Material
+	var brass := load(MERIDIAN_BRASS) as Material
+	var furniture_mats := _furniture_materials(materials, walnut, travertine, brass)
+
+	# 1) Architectural modular bookcases clearing roof_soffit_y and truss tie beams (3.74m < 3.95m),
+	# strictly inside floor.gd BLOCKS & OPAQUE_PARTITIONS footprints.
+	var bookcase_specs: Array[Dictionary] = [
+		# Twin Far West Bamboo Study Wall bookcases flanking (-29.0, 0.0) gable column
+		{
+			"x": -28.88, "z": -2.42, "yaw": PI * 0.5, "bays": 5, "rows": 6, "double_sided": false,
+			"layouts": [[".V...", "..sV.", "V...V", ".sVs.", "...V.", "sV.s."]],
+		},
+		{
+			"x": -28.88, "z": 2.42, "yaw": PI * 0.5, "bays": 5, "rows": 6, "double_sided": false,
+			"layouts": [["...V.", "s..Vs", "V...V", ".sV.s", ".V...", "sVs.."]],
+		},
+		# South Salon Feature Bookcase inside BLOCKS Rect2(-18.5, 5.5, 6.0, 0.75)
+		{
+			"x": -15.50, "z": 5.94, "yaw": PI, "bays": 6, "rows": 6, "double_sided": false,
+			"layouts": [[".V....", "..sV.s", "V....V", ".sVs..", "....V.", "sV.s.s"]],
+		},
+		# Double-sided Library Divider inside OPAQUE_PARTITIONS Rect2(-19.1, -2.1, 1.0, 3.6)
+		{
+			"x": -18.60, "z": -0.30, "yaw": PI * 0.5, "bays": 4, "rows": 6,
+			"double_sided": true, "shelf_depth": 0.37,
+			"layouts": [
+				[".V..", "s.V.", "...V", ".sV.", "V...", "s.Vs"],
+				["..V.", ".Vs.", "V...", "..Vs", "..V.", "sV.s"],
+			],
+		},
+	]
+	var lib_info := Bookcase.build_mounted(
+		pavilion,
+		bookcase_specs,
+		walnut,
+		travertine,
+		brass,
+		Bookcase.halo_material(2.4),
+		furniture_mats["bronze"],
+		Color(0.95, 0.90, 0.86),
+		TEXELS["Library"]
+	)
+
+	# 2) 48-edition hardcover books, leaning stacks, extracted Meridian turned ceramic vases,
+	# plus curated art-book stacks & ceramic vases resting flush on Selva's fluted teak coffee tables.
+	var meridian_books := Bindery.load_meridian_books_mesh()
+	var raw_shelves: Array = lib_info["shelves"]
+	var shelves: Array[Dictionary] = []
+	shelves.assign(raw_shelves)
+	var tabletop_vignettes: Array[Dictionary] = [
+		{
+			"pos": Vector3(-15.50, 0.390, -0.35),
+			"yaw": 0.25,
+			"books": 3,
+			"book_offset": Vector3(-0.15, 0.0, 0.09),
+			"vase_offset": Vector3(0.20, 0.0, -0.10),
+			"vase_index": 0,
+		},
+		{
+			"pos": Vector3(14.05, 0.380, -1.85),
+			"yaw": -0.32,
+			"books": 2,
+			"book_offset": Vector3(-0.12, 0.0, -0.07),
+			"vase_offset": Vector3(0.16, 0.0, 0.09),
+			"vase_index": 5,
+		},
+	]
+	Bindery.new().build_mounted(
+		pavilion,
+		shelves,
+		furniture_mats,
+		meridian_books,
+		5147,
+		tabletop_vignettes
+	)
+
+	# 3) Puffed basket-twill seat/back cushions + pinched throw pillows fitted flush inside
+	# Selva's open-frame Danish/Bali teak lounge chairs and 2-seat settee (SM_Salon).
+	var cushion_placements: Array[Dictionary] = [
+		# Bamboo Study Reading Salon (matches build_pavilion.py build_salon coordinates exactly)
+		{"x": -15.50, "z": 1.62, "yaw": PI, "seats": 2, "dye": "53776b", "throws": ["de7447", "eee3ca"]},
+		{"x": -17.05, "z": -0.35, "yaw": PI * 0.5, "seats": 1, "dye": "ead7b7", "throws": ["da7342"]},
+		{"x": -13.85, "z": -0.35, "yaw": -PI * 0.5, "seats": 1, "dye": "da7342", "throws": ["a8baa4"]},
+		{"x": -15.50, "z": -2.02, "yaw": 0.16, "seats": 1, "dye": "ead7b7", "throws": ["53776b"]},
+		# East River Hall Lounge Nook
+		{"x": 15.22, "z": -3.15, "yaw": -1.05, "seats": 1, "dye": "da7342", "throws": ["b5c4ad"]},
+		{"x": 15.22, "z": -0.60, "yaw": -2.10, "seats": 1, "dye": "53776b", "throws": ["ed8650"]},
+	]
+	Upholstery.new().build_open_frame_cushions(pavilion, cushion_placements)
+
+
+func _furniture_materials(
+	existing: Dictionary[String, Material],
+	walnut: Material,
+	travertine: Material,
+	brass: Material
+) -> Dictionary[String, Material]:
+	var mats: Dictionary[String, Material] = {}
+	for key: String in existing:
+		mats[key] = existing[key]
+	mats["walnut"] = walnut
+	mats["travertine"] = travertine
+	mats["brass"] = brass
+	mats["bronze"] = Bookcase.bronze_material()
+
+	# Warm ceramic glazes for Meridian's turned pottery vases.
+	var glaze_colors := {
+		"ink": Color("1f2529"),
+		"paper": Color("dfd4c0"),
+		"wine": Color("6b2c25"),
+		"sage": Color("475d52"),
+	}
+	var felt := load(FINISHES + "felt.tres") as StandardMaterial3D
+	for key: String in glaze_colors:
+		var mat := felt.duplicate() as StandardMaterial3D
+		mat.resource_name = key
+		mat.albedo_texture = null
+		mat.albedo_color = glaze_colors[key]
+		mat.roughness = 0.62 if key in ["ink", "wine"] else 0.72
+		mat.rim_enabled = false
+		mats[key] = mat
+
+	return mats
+
+
 func _finish(key: String, original: StandardMaterial3D) -> Material:
-	# Bind scanned library finishes whenever present (including Track F when merged).
 	var lib_path := FINISHES + key + ".tres"
 	if key in ["oak", "felt", "travertine", "walnut", "concrete", "teak", "rattan", "jute_rug", "mossy_rock"]:
 		if ResourceLoader.exists(lib_path):
@@ -118,50 +237,6 @@ func _finish(key: String, original: StandardMaterial3D) -> Material:
 
 	if key == "brass":
 		return load(MERIDIAN_BRASS) as Material
-
-	# Graceful fallbacks for Track F finishes until assembly merges Track F.
-	if key == "teak":
-		var walnut := (load(FINISHES + "walnut.tres") as StandardMaterial3D).duplicate() as StandardMaterial3D
-		walnut.resource_name = "teak"
-		walnut.albedo_color = Color(0.92, 0.76, 0.60)
-		walnut.roughness_texture = null
-		walnut.roughness = 0.56
-		return walnut
-
-	if key == "rattan":
-		var felt := (load(FINISHES + "felt.tres") as StandardMaterial3D).duplicate() as StandardMaterial3D
-		felt.resource_name = "rattan"
-		felt.albedo_texture = null
-		felt.albedo_color = Color(0.62, 0.43, 0.24)
-		felt.roughness = 0.74
-		felt.rim_enabled = false
-		felt.uv1_scale = Vector3(3.4, 3.4, 1.0)
-		return felt
-
-	if key == "jute_rug":
-		var felt := (load(FINISHES + "felt.tres") as StandardMaterial3D).duplicate() as StandardMaterial3D
-		felt.resource_name = "jute_rug"
-		felt.albedo_texture = null
-		felt.albedo_color = Color(0.66, 0.55, 0.40)
-		felt.roughness = 0.90
-		felt.rim = 0.14
-		felt.uv1_scale = Vector3(2.8, 2.8, 1.0)
-		return felt
-
-	if key == "mossy_rock":
-		var basalt := StandardMaterial3D.new()
-		basalt.resource_name = "mossy_rock"
-		basalt.albedo_texture = load(FINISHES + "concrete_color.res") as Texture2D
-		basalt.albedo_color = Color(0.28, 0.295, 0.275)
-		basalt.roughness_texture = basalt.albedo_texture
-		basalt.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_ALPHA
-		basalt.roughness = 0.88
-		basalt.normal_enabled = true
-		basalt.normal_texture = load(FINISHES + "concrete_normal.res") as Texture2D
-		basalt.normal_scale = 1.25
-		basalt.uv1_scale = Vector3(0.75, 0.75, 1.0)
-		basalt.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-		return basalt
 
 	if key == "shingle":
 		var shake := (load(FINISHES + "walnut.tres") as StandardMaterial3D).duplicate() as StandardMaterial3D
@@ -199,13 +274,5 @@ func _finish(key: String, original: StandardMaterial3D) -> Material:
 		clay.rim_enabled = false
 		clay.uv1_scale = Vector3(1.8, 1.8, 1.0)
 		return clay
-
-	if key in ["rust", "sage", "linen", "cream", "wine"]:
-		var felt := (load(FINISHES + "felt.tres") as StandardMaterial3D).duplicate() as StandardMaterial3D
-		felt.resource_name = key
-		felt.albedo_texture = null
-		felt.albedo_color = original.albedo_color
-		felt.rim_enabled = false
-		return felt
 
 	return original

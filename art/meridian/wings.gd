@@ -34,27 +34,36 @@ static func expand(source: ArrayMesh, part: String) -> ArrayMesh:
 		arrays[Mesh.ARRAY_TEX_UV] = uv
 		if part == "Library" and source.surface_get_material(surface).resource_name == "walnut":
 			_joinery(arrays)
+		var flags := 0
+		if arrays[Mesh.ARRAY_CUSTOM0] != null:
+			flags = Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
 		if part == "Parquet":
 			_parquet(arrays)
 		elif part in BAYS or part in ["Lamps", "Books", "Library"]:
-			_repeat(arrays, part)
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+			_repeat(arrays, part, flags)
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
 		mesh.surface_set_material(surface, source.surface_get_material(surface))
 	return mesh
 
 
 # Each board in the interchange has four separate corners per face. Project
-# the grain down stiles and doors, along shelves and across their nosings.
+# the grain down stiles and doors, along shelves and across their nosings, and
+# write bookcase-local (depth, shelf_y, lateral, face_lat) into CUSTOM0.
 static func _joinery(arrays: Array) -> void:
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
 	var tangents: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT]
+	var custom0 := PackedFloat32Array()
+	custom0.resize(vertices.size() * 4)
 	for start in range(0, vertices.size(), 24):
 		var board := AABB(vertices[start], Vector3.ZERO)
 		for i in range(start, start+24):
 			board = board.expand(vertices[i])
 		var grain := Vector3.UP if board.size.y > 0.1 else Vector3.BACK
+		var east := board.get_center().x > 0.0
+		var face_x := 16.425 if east else -17.935
+		var center_z := -1.32 if east else -0.56
 		for i in range(start, start+24):
 			var along := Vector3.RIGHT if absf(normals[i].dot(grain)) > 0.9 else grain
 			var point := vertices[i] - board.get_center()
@@ -62,11 +71,16 @@ static func _joinery(arrays: Array) -> void:
 			for axis in 3:
 				tangents[i*4+axis] = along[axis]
 			tangents[i*4+3] = 1
+			custom0[i*4] = absf(vertices[i].x - face_x)
+			custom0[i*4+1] = vertices[i].y - 0.804
+			custom0[i*4+2] = vertices[i].z - center_z
+			custom0[i*4+3] = absf(normals[i].z)
 	arrays[Mesh.ARRAY_TANGENT] = tangents
 	arrays[Mesh.ARRAY_TEX_UV] = uv
+	arrays[Mesh.ARRAY_CUSTOM0] = custom0
 
 
-static func _repeat(arrays: Array, part: String) -> void:
+static func _repeat(arrays: Array, part: String, flags := 0) -> void:
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
 	var section := PackedInt32Array()
@@ -90,11 +104,13 @@ static func _repeat(arrays: Array, part: String) -> void:
 				section.append_array(indices.slice(i, i + 3))
 		elif centre.x < 0:
 			section.append_array(indices.slice(i, i + 3))
+	var full := ArrayMesh.new()
+	full.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
 	var tool := SurfaceTool.new()
-	tool.create_from_arrays(arrays)
+	tool.create_from(full, 0)
 	arrays[Mesh.ARRAY_INDEX] = section
 	var tile := ArrayMesh.new()
-	tile.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	tile.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
 	if part == "Lamps":
 		for station: Vector3 in preload("res://worlds/meridian/floor.gd").STATIONS.slice(1):
 			var frame := Transform3D(Basis(Vector3.UP, deg_to_rad(station.y)), Vector3(station.x, 0, station.z))
