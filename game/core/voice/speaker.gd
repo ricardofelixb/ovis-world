@@ -112,7 +112,6 @@ func mount() -> void:
 	unit_size = 1.5
 	max_db = 0
 	# Keep Godot's stereo panning, but bound distance loss in _process.
-	panning_strength = 0.55
 	attenuation_model = ATTENUATION_DISABLED
 	attenuation_filter_db = 0.0
 	emission_angle_enabled = true
