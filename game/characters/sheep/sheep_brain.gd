@@ -147,12 +147,13 @@ func advance(delta: float) -> void:
 		wave_at = maxf(elapsed, actions.get_animation(&"flag").length)
 		rearm = 60
 	near = inside and input.state == &"blocked"
-	if session.reduced_motion:
-		reply.reset(self)
-	else:
-		reply.advance(self, &"sheep", delta)
-	body.rotation.z = reply.tilt * .45
-	body.position.y = reply.lift
+	if reply.speaking or reply.engaged:
+		if session.reduced_motion:
+			reply.reset(self)
+		else:
+			reply.advance(self, &"sheep", delta)
+		body.rotation.z = reply.tilt * .45
+		body.position.y = reply.lift
 	var pose := _pose()
 	_play(pose, delta)
 	gaze.advance(input, pose, delta, reply)

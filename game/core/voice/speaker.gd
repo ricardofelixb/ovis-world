@@ -261,7 +261,7 @@ func _position_voice(actor: Node3D) -> void:
 		if actor is Cast:
 			mouth = (actor as Cast).mouth_position()
 		elif actor is DeskMiniature:
-			mouth = (actor.get_node("Head/Mouth") as Node3D).global_position
+			mouth = (actor as DeskMiniature).mouth_position()
 	# Mascots face local +Z, but Godot emits along -Z.
 	var facing := head.global_basis if head else actor.global_basis
 	global_transform = Transform3D(facing.orthonormalized() * Basis(Vector3.UP, PI), mouth)

@@ -176,6 +176,10 @@ func acknowledge_send() -> void:
 		_animate(0.0)
 
 
+func mouth_position() -> Vector3:
+	return _mouth.global_position
+
+
 func set_speaking(amount: float, width := 0.0) -> void:
 	_voice = clampf(amount, 0, 1)
 	_width = clampf(width, -1, 1) if _voice > 0 else 0.0
