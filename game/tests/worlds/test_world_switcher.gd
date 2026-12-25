@@ -263,7 +263,7 @@ func test_boot_uses_saved_playable_world_and_falls_back_when_missing() -> void:
 		DirAccess.remove_absolute(cfg_path)
 
 
-func _signal_counts(session: SessionState, card: GraphicsCard) -> Dictionary:
+func _signal_counts(session: SessionState, card: GraphicsCard, host: Viewport) -> Dictionary:
 	return {
 		"focus_changed": session.focus_changed.get_connections().size(),
 		"input_focus_changed": session.input_focus_changed.get_connections().size(),
@@ -273,6 +273,8 @@ func _signal_counts(session: SessionState, card: GraphicsCard) -> Dictionary:
 		"link_state": session.link.state_changed.get_connections().size(),
 		"mirror_changed": session.mirror.changed.get_connections().size(),
 		"card_visibility": card.visibility_changed.get_connections().size(),
+		"terminal_view_painted": session.terminal_view.painted.get_connections().size(),
+		"viewport_resized": host.size_changed.get_connections().size(),
 	}
 
 
@@ -320,7 +322,8 @@ func test_live_switch_roundtrip_updates_settings_occlusion_binder_and_leaks_noth
 	mount_desktop.call(loader.world)
 
 	var world_picker := card.find_child("WorldPicker", true, false) as OptionButton
-	check(world_picker != null and world_picker.item_count == 2, "WorldPicker lists both discovered worlds")
+	check(world_picker != null and world_picker.item_count == 2 and world_picker.allow_reselect,
+		"WorldPicker lists both discovered worlds and allows reselect")
 	check(world_picker.selected == 0, "WorldPicker selects initial world")
 	check(card._title.text == "Synth Alpha   /   Settings", "Settings title shows initial world")
 	check(Occlusion.between(Vector3(-2.0, 1.0, 2.0), Vector3(2.0, 1.0, 2.0)) == Occlusion.Barrier.SOLID,
@@ -330,7 +333,7 @@ func test_live_switch_roundtrip_updates_settings_occlusion_binder_and_leaks_noth
 	var binder_a := loader.binder
 	var world_a := loader.world
 	check(session.desk_for_agent == binder_a.desk_for_agent, "Session desk_for_agent bound to World A")
-	var baseline := _signal_counts(session, card)
+	var baseline := _signal_counts(session, card, host)
 
 	# Switch A -> B via Settings World dropdown.
 	card.show()
@@ -350,7 +353,7 @@ func test_live_switch_roundtrip_updates_settings_occlusion_binder_and_leaks_noth
 		"Session desk_for_agent rebound to World B DeskBinder")
 	check(loader.user.global_position.is_equal_approx(Vector3(-2.0, 0.0, 3.0) + Vector3(0, 0, 1.42)),
 		"user relocated to World B arrival")
-	var counts_b := _signal_counts(session, card)
+	var counts_b := _signal_counts(session, card, host)
 	check(counts_b == baseline, "zero signal leaks after A -> B: %s vs %s" % [counts_b, baseline])
 
 	# Switch B -> A via Settings World dropdown.
@@ -367,7 +370,7 @@ func test_live_switch_roundtrip_updates_settings_occlusion_binder_and_leaks_noth
 		"World A occlusion wall restored after roundtrip")
 	check(loader.user.global_position.is_equal_approx(Vector3(1.0, 0.0, 4.0) + Vector3(0, 0, 1.42)),
 		"user relocated back to World A arrival")
-	var counts_a2 := _signal_counts(session, card)
+	var counts_a2 := _signal_counts(session, card, host)
 	check(counts_a2 == baseline, "zero signal leaks after A -> B -> A: %s vs %s" % [counts_a2, baseline])
 
 	# Refused world selection keeps Settings open, does not persist invalid id, and reverts dropdown.

@@ -266,6 +266,7 @@ func _world(column: VBoxContainer) -> void:
 	column.add_child(_world_section)
 	_section(_world_section, "World")
 	_world_picker.name = "WorldPicker"
+	_world_picker.allow_reselect = true
 	_world_section.add_child(_world_picker)
 	_world_picker.item_selected.connect(_on_world_selected)
 	_refresh_worlds()

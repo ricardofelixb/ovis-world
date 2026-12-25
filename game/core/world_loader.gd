@@ -77,11 +77,14 @@ func switch_to(world_id: StringName) -> void:
 	var fade := world != null and not _session.reduced_motion
 	if fade:
 		await _fade_to(1.0)
+		if not is_inside_tree() or not _pending:
+			_switching = false
+			return
 	_swap_world()
-	if fade:
+	world_ready.emit(world)
+	if fade and is_inside_tree():
 		await _fade_to(0.0)
 	_switching = false
-	world_ready.emit(world)
 
 
 func _load_validated(world_id: StringName, emit_refused := true) -> Node3D:
