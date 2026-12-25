@@ -12,8 +12,10 @@ var _weather: Weather
 var _clock: TimeOfDay
 var _waterfall: AudioStreamPlayer3D
 var _river: Array[AudioStreamPlayer3D] = []
-var _jungle_day: Array[AudioStreamPlayer3D] = []
-var _jungle_night: Array[AudioStreamPlayer3D] = []
+var _jungle_day: AudioStreamPlayer3D
+var _birds: AudioStreamPlayer3D
+var _jungle_night: AudioStreamPlayer3D
+var _wind: AudioStreamPlayer3D
 var _rain: Array[AudioStreamPlayer3D] = []
 var _thunder: AudioStreamPlayer3D
 
@@ -25,29 +27,40 @@ func mount(director: AudioDirector, room: Node3D, weather: Weather, clock: TimeO
 	_clock = clock
 
 	var rack := Contract.find_anchor(room, "rack").global_position + Vector3.UP
-	director.add_source("server_fans", &"Ambience", rack, -14, true).area_mask = AudioDirector.SOUND_LAYER
+	director.add_source("server_fans", &"Ambience", rack, -19, true).area_mask = AudioDirector.SOUND_LAYER
 
-	# Distant twin waterfall pouring into the emerald plunge pool north of the pavilion.
-	_waterfall = director.add_source("selva_waterfall", &"Glass", Vector3(0.4, 2.0, -25.0), -8, true)
+	# Anchor the roar at the foot of the main cascade.
+	_waterfall = director.add_source("selva_waterfall", &"Ambience", Vector3(0.75, 1.0, -26.8), -8, true)
 	_waterfall.unit_size = 18.0
+	_waterfall.panning_strength = 1.45
 
 	var spread := Node3D.new()
 	spread.name = "JungleSpread"
 	director.add_child(spread)
 
-	# Wide emerald river murmur flowing across the north gorge & around the east flank.
+	# Continuous water and roof rain can spread along the entire deck.
 	_river = director.add_window_bed(spread, "selva_river", Vector3(0.0, -1.5, -14.0), RIVER_SPAN)
-	# Diurnal tropical canopy beds crossfaded by clock.daylight.
-	_jungle_day = director.add_window_bed(spread, "selva_jungle_day", Vector3(-6.0, 4.0, -12.0), RIVER_SPAN)
-	_jungle_night = director.add_window_bed(spread, "selva_jungle_night", Vector3(-6.0, 4.0, 11.0), RIVER_SPAN)
-	# Warm tropical rain drumming across the overhanging timber shake roof.
 	_rain = director.add_window_bed(spread, "selva_rain_roof", Vector3(-6.0, 5.4, 0.0), RIVER_SPAN)
 
-	# Distant thunder rolling over the gorge; respects reduce_flashes.
-	_thunder = director.add_source("passing_train", &"Glass", Vector3(2.0, 9.0, -22.0), -20)
-	_thunder.pitch_scale = 0.42
+	_jungle_day = _canopy("selva_jungle_day", Vector3(-24, 7, -12), 12.0)
+	_birds = _canopy("selva_birds", Vector3(11, 6, 11), 10.0)
+	_jungle_night = _canopy("selva_jungle_night", Vector3(-3, 4, 13), 14.0)
+	_wind = _canopy("selva_wind", Vector3(-16, 8, 10), 14.0)
+
+	_thunder = director.add_source("selva_thunder", &"Glass", Vector3(2, 9, -22), -8)
+	_thunder.unit_size = 16.0
 	weather.lightning.connect(_rumble)
 	advance(0.0)
+
+
+# One tree per recording, so the window spread never echoes a bird call.
+# Keep leaf and whistle detail across the open sides of the pavilion.
+func _canopy(stem: String, point: Vector3, reach: float) -> AudioStreamPlayer3D:
+	var source := _director.add_source(stem, &"Ambience", point, -80, true)
+	source.unit_size = reach
+	source.panning_strength = 1.8
+	source.attenuation_filter_db = -9.0
+	return source
 
 
 func _rumble() -> void:
@@ -59,12 +72,13 @@ func advance(_delta: float) -> void:
 	var day := _clock.daylight
 	var rain := _weather.rain
 	var canopy_duck := lerpf(1.0, 0.45, rain)
-	if _waterfall:
-		_waterfall.volume_linear = db_to_linear(lerpf(-9.0, -5.5, rain))
-	_director.set_bed_gain(_river, db_to_linear(lerpf(-10.0, -7.0, rain)))
-	_director.set_bed_gain(_jungle_day, db_to_linear(-6.0) * day * canopy_duck)
-	_director.set_bed_gain(_jungle_night, db_to_linear(-6.0) * (1.0 - day) * canopy_duck)
-	_director.set_bed_gain(_rain, rain * 0.88)
+	_waterfall.volume_db = lerpf(-9.0, -6.0, rain)
+	_director.set_bed_gain(_river, db_to_linear(lerpf(-11.0, -8.0, rain)))
+	_jungle_day.volume_linear = db_to_linear(-13.0) * day * canopy_duck
+	_birds.volume_linear = db_to_linear(-14.0) * day * canopy_duck
+	_jungle_night.volume_linear = db_to_linear(-12.0) * (1.0 - day) * canopy_duck
+	_wind.volume_db = lerpf(-11.0, -7.0, rain)
+	_director.set_bed_gain(_rain, rain * 0.65)
 	if _weather.reduce_flashes and _thunder.playing:
 		_thunder.stop()
 

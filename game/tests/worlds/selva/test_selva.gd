@@ -197,8 +197,7 @@ func test_selva_loader_desktop_overview_audio_and_transitions() -> void:
 	check(audio.zone_send_at(Vector3(0.0, 1.65, 3.5)) > 0.0, "Lobby sound zone active")
 	check(audio.find_child("selva_waterfall", true, false) != null, "Spatial waterfall stem mounted")
 	check(audio.find_child("selva_river*", true, false) != null, "Spatial river bed mounted")
-	check(audio.find_child("selva_jungle_day*", true, false) != null, "Spatial daytime jungle bed mounted")
-	check(audio.find_child("selva_jungle_night*", true, false) != null, "Spatial nighttime jungle bed mounted")
+	_check_canopy(audio, atmo)
 	check(audio.find_child("selva_rain_roof*", true, false) != null, "Spatial rain roof bed mounted")
 
 	# Exercise OfficeOverview cutaway & full visibility restoration.
@@ -457,3 +456,36 @@ func test_selva_room_signs_placement_double_sided_and_cutaway() -> void:
 
 	session.reduced_motion = prior_reduced
 	loader.free()
+
+
+func _check_canopy(audio: AudioDirector, atmo: Atmosphere) -> void:
+	var day := audio.get_node_or_null("selva_jungle_day") as AudioStreamPlayer3D
+	var birds := audio.get_node_or_null("selva_birds") as AudioStreamPlayer3D
+	var night := audio.get_node_or_null("selva_jungle_night") as AudioStreamPlayer3D
+	var wind := audio.get_node_or_null("selva_wind") as AudioStreamPlayer3D
+	var thunder := audio.get_node_or_null("selva_thunder") as AudioStreamPlayer3D
+	check(thunder != null and thunder.stream is AudioStreamWAV, "Lightning has a dedicated thunder cue")
+	check(day and birds and night and wind, "Day birds, night forest and wind have spatial sources")
+	if not (day and birds and night and wind):
+		return
+	check(day.position.x < 0 and birds.position.x > 0, "Bird calls come from different trees")
+	for source: AudioStreamPlayer3D in [day, birds, night, wind]:
+		check(source.bus == &"Ambience" and source.stream is AudioStreamOggVorbis and (source.stream as AudioStreamOggVorbis).loop,
+			"Canopy loops retain detail and duck under speech")
+		check(audio.find_children(str(source.name) + "*", "AudioStreamPlayer3D", true, false).size() == 1,
+			"Canopy calls have no delayed copies")
+	atmo.clock.set_override(12.0)
+	atmo.weather.rain = 0.0
+	audio._process(0.0)
+	check(day.volume_linear > 0 and birds.volume_linear > 0 and is_zero_approx(night.volume_linear),
+		"Daytime brings out the birds")
+	var dry_birds := birds.volume_linear
+	var dry_wind := wind.volume_linear
+	atmo.weather.rain = 1.0
+	audio._process(0.0)
+	check(birds.volume_linear < dry_birds and wind.volume_linear > dry_wind and dry_wind > 0,
+		"Wind rises and the birds recede in rain")
+	atmo.clock.set_override(0.0)
+	audio._process(0.0)
+	check(is_zero_approx(day.volume_linear) and is_zero_approx(birds.volume_linear) and night.volume_linear > 0,
+		"Night forest replaces both bird calls")
