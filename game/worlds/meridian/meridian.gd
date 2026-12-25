@@ -148,7 +148,7 @@ func world_profile() -> WorldProfile:
 	_profile.rack_position = Vector3(0, 0, 0.33)
 	_profile.rack_scale = Vector3.ONE
 	_profile.board_position = Vector3(0, 1.325, 0.28)
-	_profile.room_names = PackedStringArray(["Reading room", "Studio", "Gallery"])
+	_profile.room_names = PackedStringArray(Floor.ROOM_NAMES)
 	_profile.sound_zones = [
 		{"anchor": "sound_zone_lobby", "size": Vector3(4, 4, 6), "send": 0.26},
 		{"anchor": "sound_zone_board", "size": Vector3(22, 4, 6), "send": 0.12},

@@ -146,10 +146,18 @@ func test_synthetic_playable_world_mounts_core_systems_without_meridian() -> voi
 	world.add_child(overview)
 	overview.open(binder, eye)
 	check(overview.visible, "OfficeOverview opens on a non-Meridian world without cutaway")
-	overview.advance(0.1)
+	overview.advance(0.6)
+	check(overview.desks.visible and overview.desks._headers.size() == 1,
+		"OverviewDesks places partial rooms without out-of-bounds access")
 	overview.close()
 	check(not overview.visible, "OfficeOverview closes cleanly")
 
-	Occlusion.configure(null)
+	var other_plan := FloorPlan.new()
+	Occlusion.clear(other_plan)
+	check(Occlusion.between(Vector3(-2.0, 1.0, 0.0), Vector3(2.0, 1.0, 0.0)) == Occlusion.Barrier.SOLID,
+		"Occlusion.clear ignores non-active floor plans")
+	Occlusion.clear(profile.floor_plan)
+	check(Occlusion.between(Vector3(-2.0, 1.0, 0.0), Vector3(2.0, 1.0, 0.0)) == Occlusion.Barrier.CLEAR,
+		"Occlusion.clear resets when active floor plan tears down")
 	world.free()
 	session.free()

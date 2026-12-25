@@ -14,6 +14,7 @@ const STATIONS := [
 const ROOMS: Array[Rect2] = [
 	Rect2(2.5, -7, 15.5, 10.5), Rect2(-11.75, -7, 8.5, 10.5), Rect2(-29, -7, 10.5, 12.5),
 ]
+const ROOM_NAMES := ["Reading room", "Studio", "Gallery"]
 
 # X/Z clearances including shoulders, on the navigation server's 25 cm grid.
 const BLOCKS := [

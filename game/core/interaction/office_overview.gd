@@ -27,7 +27,7 @@ var desks := preload("overview_desks.gd").new()
 var _binder: Binder
 var _eye: Camera3D
 var _cutaway: RefCounted
-var _room_names: Array = []
+var _room_names := PackedStringArray()
 var _flight := 0.0
 var _returning := false
 var _settle := 0.0
@@ -84,7 +84,7 @@ func open(binder: Binder, eye: Camera3D) -> void:
 	_bounds = _bounds.grow(MARGIN)
 	var world := binder.get_parent() as Node3D
 	var profile := WorldContract.profile_of(world)
-	_room_names = Array(profile.room_names)
+	_room_names = profile.room_names
 	if world and world.has_method(&"create_cutaway"):
 		_cutaway = world.call(&"create_cutaway", binder)
 	binder.changed.connect(_refresh)
@@ -94,10 +94,9 @@ func open(binder: Binder, eye: Camera3D) -> void:
 
 
 func _refresh() -> void:
-	var rooms: Array = _room_names
+	var rooms := _room_names
 	if _cutaway and _cutaway.has_method(&"room_names"):
-		var names: PackedStringArray = _cutaway.call(&"room_names")
-		rooms = Array(names)
+		rooms = _cutaway.call(&"room_names")
 	desks.populate(_binder, camera, rooms, _bounds.get_center().z)
 	if not desks.hover:
 		desks.on_strip = true

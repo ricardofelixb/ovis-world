@@ -8,7 +8,7 @@ const Pendant = preload("res://worlds/shared/pendant.gd")
 const SHELL := ["Coffers", "Beams", "Reveals", "Oculus", "Armillary", "Lamps", "Bulbs",
 	"Rear", "Cab", "Drives", "PortDoor", "StarboardDoor", "Niche", "Type", "Curtainwall",
 	"Panorama", "Pause", "GalleryLow", "GalleryDrawn", "GalleryWalnut", "GalleryPale"]
-const ROOMS := ["Reading room", "Studio", "Gallery"]
+const ROOMS := preload("floor.gd").ROOM_NAMES
 var _binder: Binder
 var _sky: Atmosphere
 var _shell: Dictionary[GeometryInstance3D, float] = {}

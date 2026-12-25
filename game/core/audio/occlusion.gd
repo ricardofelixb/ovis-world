@@ -20,6 +20,11 @@ static func configure(plan: FloorPlan) -> void:
 		_glass = []
 
 
+static func clear(plan: FloorPlan = null) -> void:
+	if plan == null or _plan == plan:
+		configure(null)
+
+
 static func room_at(point: Vector3) -> int:
 	return _plan.room_at(point) if _plan else -1
 

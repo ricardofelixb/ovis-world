@@ -155,7 +155,7 @@ func mount(session: SessionState, room: Node3D, path := "user://seating.json") -
 		station.slot = slot
 		if not profile.playable:
 			break
-		station.desk = slot.get_node_or_null("HeroDesk") as Node3D
+		station.desk = _find_mounted_desk(slot)
 		if not station.desk and profile.desk_scene:
 			station.desk = profile.desk_scene.instantiate() as Node3D
 			slot.add_child(station.desk)
@@ -178,6 +178,20 @@ func mount(session: SessionState, room: Node3D, path := "user://seating.json") -
 	session.mirror.changed.connect(_refresh)
 	session.comfort.changed.connect(_refresh)
 	_refresh()
+
+
+static func _find_mounted_desk(slot: Node3D) -> Node3D:
+	if slot.has_meta(&"desk_node"):
+		var mounted: Variant = slot.get_meta(&"desk_node")
+		if mounted is Node3D and is_instance_valid(mounted):
+			return mounted
+	var hero := slot.get_node_or_null("HeroDesk") as Node3D
+	if hero:
+		return hero
+	for child in slot.get_children():
+		if child is Node3D and child.has_node("monitor_surface"):
+			return child as Node3D
+	return null
 
 
 func _can_drive(machine_id: String) -> bool:

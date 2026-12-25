@@ -188,6 +188,7 @@ func test_typing_behind_the_library_wall_and_reuse_in_the_open() -> void:
 		else:
 			check(typing.stroke_count == before, "idle mug steam never triggers a return key")
 	room.free()
+	Occlusion.clear()
 
 
 func test_floor_change_stops_playing_voices_and_resets_typists() -> void:

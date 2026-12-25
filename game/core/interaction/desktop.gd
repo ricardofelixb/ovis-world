@@ -708,6 +708,7 @@ func _apply() -> void:
 
 
 func _exit_tree() -> void:
+	Occlusion.clear(_floor_plan)
 	_motion_blur.reset()
 	_desk_focus.clear()
 	overview.close()
