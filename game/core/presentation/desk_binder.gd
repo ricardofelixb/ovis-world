@@ -180,6 +180,25 @@ func mount(session: SessionState, room: Node3D, path := "user://seating.json") -
 	_refresh()
 
 
+func _exit_tree() -> void:
+	if not _session:
+		return
+	if _session.desk_in_range == _in_range:
+		_session.desk_in_range = Callable()
+	if _session.desk_for_agent == desk_for_agent:
+		_session.desk_for_agent = Callable()
+	if _session.link.state_changed.is_connected(_refresh):
+		_session.link.state_changed.disconnect(_refresh)
+	if _session.link.received.is_connected(_received):
+		_session.link.received.disconnect(_received)
+	if _session.focus_changed.is_connected(_focus_changed):
+		_session.focus_changed.disconnect(_focus_changed)
+	if _session.mirror.changed.is_connected(_refresh):
+		_session.mirror.changed.disconnect(_refresh)
+	if _session.comfort.changed.is_connected(_refresh):
+		_session.comfort.changed.disconnect(_refresh)
+
+
 static func _find_mounted_desk(slot: Node3D) -> Node3D:
 	if slot.has_meta(&"desk_node"):
 		var mounted: Variant = slot.get_meta(&"desk_node")

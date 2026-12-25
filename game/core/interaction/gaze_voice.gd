@@ -498,6 +498,15 @@ func stop(message := "", keep_preparing := false) -> void:
 
 
 func _exit_tree() -> void:
+	if _session:
+		if _session.link.received.is_connected(_receive):
+			_session.link.received.disconnect(_receive)
+		if _session.link.pcm.is_connected(speaker.chunk):
+			_session.link.pcm.disconnect(speaker.chunk)
+		if _session.link.state_changed.is_connected(_validate):
+			_session.link.state_changed.disconnect(_validate)
+		if _session.comfort.changed.is_connected(_output_changed):
+			_session.comfort.changed.disconnect(_output_changed)
 	_set_actor_listening(false)
 	_set_actor_preparing(0.0)
 	_actor = null

@@ -61,6 +61,8 @@ func _exit_tree() -> void:
 
 
 func _play(room: Node3D) -> void:
+	if not room:
+		return
 	var profile := WorldContract.profile_of(room)
 	if ($Graphics as CanvasLayer).has_method(&"set_world_name"):
 		($Graphics as CanvasLayer).call(&"set_world_name", profile.display_name)

@@ -40,6 +40,14 @@ func setup(link: Link) -> void:
 	_sync()
 
 
+func _exit_tree() -> void:
+	if _link:
+		if _link.state_changed.is_connected(_sync):
+			_link.state_changed.disconnect(_sync)
+		if _link.received.is_connected(_receive):
+			_link.received.disconnect(_receive)
+
+
 func elapsed_ms() -> int:
 	return maxi(0, int((Time.get_unix_time_from_system() - _received_at) * 1000))
 

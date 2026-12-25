@@ -291,3 +291,18 @@ func _resize() -> void:
 	_panel.reset_size()
 	_panel.size = Vector2(width, minf(maxf(_panel.get_combined_minimum_size().y, 128.0 * zoom), screen.y - 32.0))
 	_panel.position = ((screen - _panel.size) / 2.0).round()
+
+
+func _exit_tree() -> void:
+	var viewport := get_viewport()
+	if viewport and viewport.size_changed.is_connected(_resize):
+		viewport.size_changed.disconnect(_resize)
+	if _session:
+		if _session.link.received.is_connected(_receive):
+			_session.link.received.disconnect(_receive)
+		if _session.link.state_changed.is_connected(revalidate):
+			_session.link.state_changed.disconnect(revalidate)
+		if _session.mirror.changed.is_connected(revalidate):
+			_session.mirror.changed.disconnect(revalidate)
+		if _session.comfort.changed.is_connected(revalidate):
+			_session.comfort.changed.disconnect(revalidate)

@@ -88,10 +88,31 @@ func setup(session: SessionState, updates: Updates, binder: Binder = null) -> vo
 	session.link.received.connect(_baseline)
 	session.link.state_changed.connect(_sync_waiting)
 	session.focus_changed.connect(_focus_changed)
-	session.input_focus_changed.connect(_update_badge.unbind(1))
+	session.input_focus_changed.connect(_on_input_focus_changed)
 	get_viewport().size_changed.connect(_layout)
 	session.comfort.changed.connect(_comfort_changed)
 	_sync_waiting()
+
+
+func _on_input_focus_changed(_active: bool) -> void:
+	_update_badge()
+
+
+func _exit_tree() -> void:
+	var viewport := get_viewport()
+	if viewport and viewport.size_changed.is_connected(_layout):
+		viewport.size_changed.disconnect(_layout)
+	if _session:
+		if _session.link.received.is_connected(_baseline):
+			_session.link.received.disconnect(_baseline)
+		if _session.link.state_changed.is_connected(_sync_waiting):
+			_session.link.state_changed.disconnect(_sync_waiting)
+		if _session.focus_changed.is_connected(_focus_changed):
+			_session.focus_changed.disconnect(_focus_changed)
+		if _session.input_focus_changed.is_connected(_on_input_focus_changed):
+			_session.input_focus_changed.disconnect(_on_input_focus_changed)
+		if _session.comfort.changed.is_connected(_comfort_changed):
+			_session.comfort.changed.disconnect(_comfort_changed)
 
 
 func _label(parent: Control, label: Label, id: String, ink: Color, weight: float) -> void:

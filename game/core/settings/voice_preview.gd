@@ -31,6 +31,14 @@ func setup(link: Link) -> void:
 	link.pcm.connect(_chunk)
 
 
+func _exit_tree() -> void:
+	if _link:
+		if _link.received.is_connected(_receive):
+			_link.received.disconnect(_receive)
+		if _link.pcm.is_connected(_chunk):
+			_link.pcm.disconnect(_chunk)
+
+
 func toggle(next: String) -> void:
 	var same := voice == next
 	cancel()

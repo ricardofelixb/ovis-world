@@ -679,3 +679,11 @@ func _resize() -> void:
 	_status.size.x = maxf(1, bounds.x - 48)
 	_panel.size = bounds
 	_panel.position = ((screen - _panel.size) / 2).round()
+
+
+func _exit_tree() -> void:
+	var viewport := get_viewport()
+	if viewport and viewport.size_changed.is_connected(_resize):
+		viewport.size_changed.disconnect(_resize)
+	if _session and _session.link.received.is_connected(_receive):
+		_session.link.received.disconnect(_receive)
