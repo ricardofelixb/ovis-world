@@ -20,6 +20,12 @@ art/meridian/studio.blend: {original: true, sha256: e10f77834e034253f7c74629ae4b
 assets/meridian/studio.glb: {original: true, sha256: e411e909dbc1039454e7e9ba92f9e325eeb1d21f9881b12c9a1ca6031e6190bd}
 assets/meridian/studio.json: {original: true, sha256: 55173cd832652153c9741fac53dfad7427fe538168ac079a63fb47c9fa685c28}
 game/worlds/meridian/studio.scn: {original: true, sha256: 883550bbd2610c7cb68634dccda9cc4d0b465546ca3e6c6d0f347b284dc2caac}
+
+# Selva pavilion. Original geometry from art/selva/build_pavilion.py, packed with art/selva/pack_pavilion.gd.
+art/selva/pavilion.blend: {original: true, sha256: e68e7706377d2750a387fafa9e0954267267cadd994c640391751974992e8565}
+assets/selva/pavilion.glb: {original: true, sha256: fd5d39281c0b8a58240cf86203f0ae47d888d9fd7f6af49f1cc4cf1d609fe3ab}
+assets/selva/pavilion.json: {original: true, sha256: d714d6e9f4357ee0bb0aa033bf822922d5617f141a9d413bf1bccfcdf2548248}
+game/worlds/selva/pavilion.scn: {original: true, sha256: c8e1c12c69bde53e04ecfddf22408dd24fa624869a5e4efcd2993faecb4a42d6}
 # Procedural bindings and fabric from art/meridian/finishes.py. Liberation 2 type is rasterized, not bundled.
 game/worlds/meridian/bindings_color.res: {original: true, size: [2048, 2048], sha256: fceeb3b4920d8a91f26ca5189c314362567a278d6b6672927150e5b05c7bf748}
 game/worlds/meridian/bindings_normal.res: {original: true, size: [2048, 2048], sha256: 7de9046c747941144461d2b91ec1e71179f69bfd8caa25fc55c29d8d78abcb05}
@@ -40,6 +46,12 @@ assets/meridian/desk/folio.json: {original: true, sha256: 034527d0611f6efe59b637
 game/worlds/meridian/desk/folio.scn: {original: true, sha256: 3ef62dcdb02dbe9e3224e28f135f7b272c9806a0c5cef778ea525e92554874fa}
 game/worlds/meridian/desk/floor_shadow.res: {original: true, size: [512, 512], sha256: 13a57664c9fba77ae261b09464365e2c7c38b38017df7c13e0ebeb707e739857}
 game/worlds/meridian/desk/joinery.lmbake: {original: true, sha256: acb00f228f692736e23a83aa3ac26a9c429089c48409c30b9fb4f52b6108d830}
+
+# Selva jungle kit: sculpted basalt cliffs, waterfall ledges, boulders and individual-leaf flora.
+art/selva/jungle_kit.blend: {original: true, sha256: 432aa86abdaa814aa655ffcd8548b0fd041229f4ea0a3a6de09992867b3d4b2e}
+assets/selva/jungle_kit.glb: {original: true, sha256: 1b32735b48db7f1f9d00e3cb225233e8b3f802ed11681eacca5775c10c9817db}
+assets/selva/jungle_kit.json: {original: true, sha256: fa9807deedccc248e205e062ed494ac18437f3922c7f685015ce9ea73950bf42}
+game/decor/jungle/jungle_kit.scn: {original: true, sha256: 7aab1f9a948f6fe57f615baf1f8aaee768523a254ef9b5bbf795d9415fd0a1f7}
 
 game/core/terminal/JetBrainsMono-Regular.ttf:
   source: https://github.com/JetBrains/JetBrainsMono/blob/v2.304/fonts/ttf/JetBrainsMono-Regular.ttf
@@ -62,6 +74,14 @@ game/core/audio/stems/rain_glass.ogg: {original: true, sha256: 7d853e51dc0312e60
 game/core/audio/stems/room_hvac.ogg: {original: true, sha256: 9b4ee422d1fad593f77afd3f78d3f2fcb115411c5f7389609171d82b391ab7bb}
 game/core/audio/stems/server_fans.ogg: {original: true, sha256: d21b4d5fbe9453b0631f817c507349727f5f280d887be2a2e05bbcb572e0fc41}
 game/core/audio/stems/split_flap.wav: {original: true, sha256: 77241699ad2cc3350fad99bd696fc0f45ec62c0c190982ac8378412eb63abe23}
+
+# Original mono stems from art/audio/selva/render.py.
+game/core/audio/stems/selva_chime.wav: {original: true, sha256: 9bac3b9c9c526a4890ab6a7f1c5f945db9078ec20e71d8ca0701164b96835a9d}
+game/core/audio/stems/selva_jungle_day.ogg: {original: true, sha256: 5996524ac465648995f8af3aa6a95c2cc5472c920a0f7fefed5d1be2a2faacef}
+game/core/audio/stems/selva_jungle_night.ogg: {original: true, sha256: 20532d218de6af80651747ab7a155e90813f853b3b60590c8c7608e74cd11422}
+game/core/audio/stems/selva_rain_roof.ogg: {original: true, sha256: fa61a87db1fc12b8a66a1fae189ccfbda9f47706eac934cf636a326797b517f9}
+game/core/audio/stems/selva_river.ogg: {original: true, sha256: c72b4514a6c6a900d2cc0dde8a0eed0de38d08dea259a75c908809cedd89f50b}
+game/core/audio/stems/selva_waterfall.ogg: {original: true, sha256: abfaa5fc462887abeb3491ca6b7cc0cc0ecbb0741b5244f19a34b479198d811d}
 
 # Sliced isolated strokes from CC0 close-mic creamy mechanical keyboard recording.
 game/core/audio/stems/asmr_alpha_1.wav:
@@ -478,3 +498,129 @@ game/decor/finishes/walnut_normal.res:
   retrieved: 2026-12-22
   size: [2048, 1024]
   sha256: f8dc4020329d68f6e8b90c316323158c295c0a227a3e49adc21f5cfa42f5b686
+game/decor/finishes/bark_ao.res:
+  source: https://polyhaven.com/a/bark_brown_02
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [1024, 1024]
+  sha256: e52526ed2609a8c6b156421dba31f501d47942568edc3782f5aea676ce11e599
+game/decor/finishes/bark_color.res:
+  source: https://polyhaven.com/a/bark_brown_02
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [1024, 1024]
+  sha256: 04dfb575350411908945d92b026496f0166b63f2e44faf5cb5c3bb40bc0e101b
+game/decor/finishes/bark_normal.res:
+  source: https://polyhaven.com/a/bark_brown_02
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [1024, 1024]
+  sha256: e160d620aa52fef843e18305c9aaf0335e7709f7d38ee86d5c98db3054a05e86
+game/decor/finishes/jungle_ground_ao.res:
+  source: https://polyhaven.com/a/brown_mud_leaves_01
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [2048, 2048]
+  sha256: c0933bdb63808c39852d32c459bd6e8cdd20482fc9543ee957daf4d9924051a6
+game/decor/finishes/jungle_ground_color.res:
+  source: https://polyhaven.com/a/brown_mud_leaves_01
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [2048, 2048]
+  sha256: 370c30a866d3bd21e789922ec2e66d48bf1cd6dfd5f390a6fedc86bda98bdd04
+game/decor/finishes/jungle_ground_normal.res:
+  source: https://polyhaven.com/a/brown_mud_leaves_01
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [2048, 2048]
+  sha256: 5df58e851f632105abc3d6d9c71d1bb027661cb5afd84e6ef11ee1e993a2d08e
+game/decor/finishes/jute_rug_ao.res:
+  source: https://polyhaven.com/a/hessian_230
+  author: colormass, Rico Cilliers
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [1024, 1024]
+  sha256: ccca9d6a079584a33e0291a59f545f4cbd50f197e73ce71b5025005378d05a58
+game/decor/finishes/jute_rug_color.res:
+  source: https://polyhaven.com/a/hessian_230
+  author: colormass, Rico Cilliers
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [1024, 1024]
+  sha256: 3aef353e5514499e2c9e39fffaa6c12445a7a9091dfa0bb2b55bb97f101382f3
+game/decor/finishes/jute_rug_normal.res:
+  source: https://polyhaven.com/a/hessian_230
+  author: colormass, Rico Cilliers
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [1024, 1024]
+  sha256: 1b0e7102b5438b01015f3fe6ad7b89445abaea6d4a79f17ddb4155cfd9a41c7e
+game/decor/finishes/mossy_rock_ao.res:
+  source: https://polyhaven.com/a/mossy_rock
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [2048, 2048]
+  sha256: 817a1fbb0185854f99663bd9d90a9f95752e7aa54ddcb723de09197f8e9927c2
+game/decor/finishes/mossy_rock_color.res:
+  source: https://polyhaven.com/a/mossy_rock
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [2048, 2048]
+  sha256: 50bd8c8e1e90a7297579b5e6e4f7d45210d5f10144dcb256fa5f12b50b0d6ccd
+game/decor/finishes/mossy_rock_normal.res:
+  source: https://polyhaven.com/a/mossy_rock
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [2048, 2048]
+  sha256: dc3a6343935db5a742a8778b73a3c529fae3bdcc707dbbe2f0227e19d1896a0b
+game/decor/finishes/rattan_ao.res:
+  source: https://polyhaven.com/a/bamboo_wall_03
+  author: Amal Kumar
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [1024, 1024]
+  sha256: 775412a5b83c6d28c717d645f2529286313afeaaffa6086bcd9e9b3bf801e792
+game/decor/finishes/rattan_color.res:
+  source: https://polyhaven.com/a/bamboo_wall_03
+  author: Amal Kumar
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [1024, 1024]
+  sha256: cf68265e80d71ff6d459f356c9342ffe62a7d263e13d80dc270aae15c70182e0
+game/decor/finishes/rattan_normal.res:
+  source: https://polyhaven.com/a/bamboo_wall_03
+  author: Amal Kumar
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [1024, 1024]
+  sha256: 519aa70989a13250aefbe6aa112354a837e39501a2a3561cac997c1f785ce82b
+game/decor/finishes/teak_ao.res:
+  source: https://polyhaven.com/a/plank_flooring_04
+  author: Dimitrios Savva
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [2048, 2048]
+  sha256: dae81f7c01d1fd333970829fec982f12a28b149071b51fc92aa4cb77e76b727d
+game/decor/finishes/teak_color.res:
+  source: https://polyhaven.com/a/plank_flooring_04
+  author: Dimitrios Savva
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [2048, 2048]
+  sha256: 8ebe2b97062e31435d35ab080cdfa6996027abef28f6cae9fafe83b5676990e1
+game/decor/finishes/teak_normal.res:
+  source: https://polyhaven.com/a/plank_flooring_04
+  author: Dimitrios Savva
+  licence: CC0
+  retrieved: 2026-12-24
+  size: [2048, 2048]
+  sha256: 89c6b24178b21a192e79fb1cb210e4a2f372e06822914650439a92ee3112aa16
