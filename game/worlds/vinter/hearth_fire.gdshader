@@ -46,59 +46,61 @@ void fragment() {
 	float x = UV.x * 2.0 - 1.0;
 
 	// Sway gently from side to side higher up the tongue.
-	float sway = sin(t * 3.4 + y * 5.2 + seed_offset * 6.28) * 0.14 * y
-		+ cos(t * 5.1 - y * 7.8 + seed_offset * 3.14) * 0.07 * y;
+	float sway = sin(t * 3.4 + y * 5.6 + seed_offset * 6.28) * 0.13 * y
+		+ cos(t * 5.2 - y * 8.0 + seed_offset * 3.14) * 0.06 * y;
 	float nx = x + sway;
 
-	// Multi-tongue tapered flame envelope.
-	float width = mix(0.88, 0.14, pow(y, 0.78));
+	// Tapered organic flame tongue envelope kept neatly inside the charred split logs.
+	float width = mix(0.72, 0.08, pow(max(y, 1e-6), 0.78));
 	float side_dist = abs(nx) / max(width, 0.05);
 
-	// Upward-advected FBM turbulence carving licking flame tendrils.
-	vec2 p1 = vec2(nx * 2.6 + seed_offset * 4.1, y * 3.2 - t * 2.45);
-	vec2 p2 = vec2(nx * 5.4 - seed_offset * 2.7, y * 5.8 - t * 3.85);
-	float turb = fbm(p1) * 0.68 + fbm(p2) * 0.32;
+	// Upward-advected FBM turbulence carving distinct licking flame tendrils.
+	vec2 p1 = vec2(nx * 3.2 + seed_offset * 4.1, y * 3.4 - t * 2.55);
+	vec2 p2 = vec2(nx * 6.4 - seed_offset * 2.7, y * 6.0 - t * 4.05);
+	float turb = fbm(p1) * 0.62 + fbm(p2) * 0.38;
 
-	// Shape density: bright cohesive base, dancing tongues upward, tapering out cleanly before quad edges.
-	float shape = (1.0 - smoothstep(0.18, 1.05, side_dist)) * (1.0 - smoothstep(0.0, 0.98, y));
-	float flame = smoothstep(0.24 + y * 0.44, 0.78 + y * 0.16, shape + (turb - 0.34) * (0.65 + 0.55 * y));
+	// Crisp carved tongues rising gracefully above the charred logs without solid triangle cards.
+	float vert = pow(max(1.0 - y, 1e-6), 0.55);
+	float radial = 1.0 - smoothstep(0.08, 0.96, side_dist);
+	float field = radial * vert + (turb - 0.44) * (0.58 + 0.44 * y);
+	float flame = smoothstep(0.20 + y * 0.26, 0.62 + y * 0.18, field);
 
-	// Hot incandescent base core near the glowing split logs.
-	float core = (1.0 - smoothstep(0.0, 0.52, side_dist)) * (1.0 - smoothstep(0.0, 0.48, y))
-		* (0.65 + 0.35 * turb);
+	// Compact glowing amber heart nestled right above the split logs.
+	float core = (1.0 - smoothstep(0.0, 0.48, side_dist)) * (1.0 - smoothstep(0.02, 0.46, y))
+		* (0.55 + 0.45 * turb);
 
 	// Soft edge guard so quad borders never clip visibly.
 	float edge_guard = smoothstep(0.0, 0.14, UV.x) * (1.0 - smoothstep(0.86, 1.0, UV.x))
-		* smoothstep(0.0, 0.12, y) * (1.0 - smoothstep(0.84, 1.0, y));
-	float base_glow = (1.0 - smoothstep(0.0, 0.24, y)) * (1.0 - smoothstep(0.30, 0.92, abs(x))) * 0.65;
+		* smoothstep(0.0, 0.10, y) * (1.0 - smoothstep(0.84, 1.0, y));
+	float base_glow = (1.0 - smoothstep(0.0, 0.24, y)) * (1.0 - smoothstep(0.22, 0.76, abs(x))) * 0.44;
 
-	float density = clamp((flame * 0.92 + core * 0.75 + base_glow) * edge_guard, 0.0, 1.0);
+	float density = clamp((flame * 0.92 + core * 0.52 + base_glow) * edge_guard, 0.0, 1.0);
 
 	// Subtle rising golden ember sparks inside the firebox draft.
-	vec2 sp_uv = vec2(UV.x * 11.0 + seed_offset * 3.3, y * 7.0 - t * 2.1);
+	vec2 sp_uv = vec2(UV.x * 12.0 + seed_offset * 3.3, y * 7.5 - t * 2.1);
 	vec2 sp_cell = floor(sp_uv);
 	vec2 sp_f = fract(sp_uv) - 0.5;
 	float sp_id = hash21(sp_cell);
 	float spark = 0.0;
-	if (sp_id > 0.88) {
+	if (sp_id > 0.90) {
 		float d = length(sp_f);
-		spark = (1.0 - smoothstep(0.02, 0.16, d)) * smoothstep(0.18, 0.45, y) * (1.0 - smoothstep(0.75, 0.96, y))
-			* (1.0 - smoothstep(0.35, 0.85, abs(x)));
+		spark = (1.0 - smoothstep(0.02, 0.15, d)) * smoothstep(0.22, 0.48, y) * (1.0 - smoothstep(0.76, 0.96, y))
+			* (1.0 - smoothstep(0.32, 0.80, abs(x)));
 	}
 
-	// Physical blackbody flame palette: deep crimson tips -> rich amber-orange -> luminous white-gold heart.
-	vec3 col_tip = vec3(0.95, 0.18, 0.02);
-	vec3 col_mid = vec3(1.85, 0.64, 0.08);
-	vec3 col_core = vec3(2.90, 1.85, 0.78);
-	vec3 fire_col = mix(col_tip, col_mid, smoothstep(0.12, 0.58, density));
-	fire_col = mix(fire_col, col_core, smoothstep(0.55, 0.94, density + core * 0.45));
+	// Rich physical blackbody curve: deep crimson tips -> vibrant burnt orange -> warm golden amber heart.
+	vec3 col_tip = vec3(0.74, 0.08, 0.006);
+	vec3 col_mid = vec3(1.56, 0.42, 0.028);
+	vec3 col_core = vec3(2.15, 1.12, 0.24);
+	vec3 fire_col = mix(col_tip, col_mid, smoothstep(0.08, 0.52, density));
+	fire_col = mix(fire_col, col_core, smoothstep(0.54, 0.92, density + core * 0.36));
 
-	float flicker = 0.92 + 0.08 * sin(t * 9.3 + seed_offset * 5.0) * cos(t * 5.7 + seed_offset * 2.1);
-	vec3 final_col = (fire_col * density + vec3(2.6, 1.25, 0.30) * spark * 0.85) * intensity * flicker;
-	float alpha = clamp((density * 0.88 + spark * 0.65) * intensity, 0.0, 0.95);
-	if (alpha <= 0.004) {
+	float flicker = 0.93 + 0.07 * sin(t * 9.3 + seed_offset * 5.0) * cos(t * 5.7 + seed_offset * 2.1);
+	// Controlled additive energy (~52% lower than original) so flames glow vividly against soot fireback without white blowout.
+	vec3 final_col = (fire_col * pow(max(density, 1e-6), 1.08) * 0.78 + vec3(1.65, 0.68, 0.12) * spark * 0.62) * intensity * flicker;
+	if (max(final_col.r, max(final_col.g, final_col.b)) <= 0.004) {
 		discard;
 	}
 	ALBEDO = final_col;
-	ALPHA = alpha;
+	ALPHA = 1.0;
 }

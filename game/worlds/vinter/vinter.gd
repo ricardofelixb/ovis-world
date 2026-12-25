@@ -9,13 +9,14 @@ const Binder := preload("res://core/presentation/desk_binder.gd")
 const AudioDirector := preload("res://core/audio/audio_director.gd")
 const Alpine := preload("res://decor/alpine/alpine.gd")
 const SessionState := preload("res://core/session.gd")
-const ALPINE_KIT := preload("res://decor/alpine/alpine_kit.scn")
+const OLIVE_SCENE := preload("res://decor/botany/olive.tscn")
 const HEARTH_FIRE_SHADER := preload("hearth_fire.gdshader")
 
 const HEARTH_CENTER := Vector3(-15.50, 0.0, 5.95)
-const HEARTH_FLAME_CENTER := Vector3(-15.50, 0.72, 5.72)
+const HEARTH_FLAME_CENTER := Vector3(-15.50, 0.80, 5.80)
+const HEARTH_FIREBACK_POS := Vector3(-15.50, 0.875, 6.125)
 const WOOD_STOVE_CENTER := Vector3(16.05, 0.0, -4.15)
-const WOOD_STOVE_FLAME_CENTER := Vector3(16.05, 0.56, -4.15)
+const WOOD_STOVE_FLAME_CENTER := Vector3(16.05, 0.55, -4.15)
 const WOOD_STOVE_YAW := -0.72
 
 const LOW_NO_SHADOW_LIGHTS: Array[StringName] = [&"ArrivalEast", &"Board", &"Lounge", &"Rack", &"Salon"]
@@ -35,11 +36,11 @@ const NEON_POSITIONS: Array[Vector3] = [
 
 # Exact coordinates & scales of the 12 matte charcoal stoneware pots in Cabin/PlanterPots (art/vinter/build_cabin.py).
 const POT_PLANTINGS := [
-	# [x, z, pot_scale, foliage_scale, yaw_deg]
-	[-2.45, -5.35, 1.00, 0.85, 24.0],
-	[2.45, -5.35, 0.95, 0.80, -138.0],
-	[2.45, 1.85, 0.95, 0.80, 62.0],
-	[-2.55, -1.55, 0.90, 0.76, -34.0],
+	# [x, z, pot_scale, olive_scale, yaw_deg]
+	[-2.45, -5.35, 1.00, 0.84, 38.0],
+	[2.45, -5.35, 0.95, 0.80, -142.0],
+	[2.45, 1.85, 0.95, 0.80, -112.0],
+	[-2.55, -1.55, 0.90, 0.76, 52.0],
 	[13.85, -5.45, 1.05, 0.88, 114.0],
 	[15.95, 1.85, 0.95, 0.80, -76.0],
 	[-4.35, 4.75, 1.00, 0.84, 18.0],
@@ -88,7 +89,7 @@ func _ready() -> void:
 			light.position = Vector3(station.x, key.position.y, station.z)
 			light.shadow_enabled = false
 			light.light_cull_mask = 3
-			light.light_energy = 5.6
+			light.light_energy = 4.0
 			light.distance_fade_begin = 14.0
 			$Lighting.add_child(light)
 			_secondary_pendants.append(light)
@@ -127,57 +128,67 @@ func _bind_alpine_pbr() -> void:
 
 
 func _populate_planter_pots() -> void:
-	# Root sculpted potted IndoorSpruce evergreens cleanly inside Cabin/PlanterPots'
-	# 12 stoneware vessels using non-TIME static foliage materials so interior
-	# Forward+ shadow-map caches stay 100% intact.
+	# Mount sculpted shared olive.tscn trees rooted cleanly inside Cabin/PlanterPots'
+	# 12 dark matte charcoal stoneware vessels. At scale = 0.84 * pot_scale and
+	# y = 0.06 * pot_scale, olive.res's internal clay pot stays fully enclosed below
+	# the dark soil bed while its twisted trunk rises naturally from the stoneware vessel,
+	# using the non-TIME static botany shader so Forward+ shadow-map caches stay intact.
 	var holder := Node3D.new()
 	holder.name = "PlanterFoliage"
 	add_child(holder)
 
-	var kit_root := ALPINE_KIT.instantiate()
-	var spruce_mesh: ArrayMesh = null
-	var src_node := kit_root.find_child("IndoorSpruce", true, false) as MeshInstance3D
-	if src_node and src_node.mesh is ArrayMesh:
-		spruce_mesh = (src_node.mesh as ArrayMesh).duplicate() as ArrayMesh
-		for s in spruce_mesh.get_surface_count():
-			var orig := spruce_mesh.surface_get_material(s)
-			var mat_name := orig.resource_name if orig else "indoor_needles"
-			spruce_mesh.surface_set_material(s, alpine.static_material_for_key(mat_name))
-	kit_root.free()
-
-	if spruce_mesh == null:
-		return
 	for idx in POT_PLANTINGS.size():
 		var spec: Array = POT_PLANTINGS[idx]
-		var mi := MeshInstance3D.new()
-		mi.name = "PotPlant_%02d" % (idx + 1)
-		mi.mesh = spruce_mesh
+		var olive := OLIVE_SCENE.instantiate() as MeshInstance3D
+		if olive == null:
+			continue
+		olive.name = "PotPlant_%02d" % (idx + 1)
 		var px: float = spec[0]
 		var pz: float = spec[1]
 		var pot_scale: float = spec[2]
-		var f_scale: float = spec[3]
+		var o_scale: float = spec[3]
 		var yaw: float = spec[4]
-		mi.position = Vector3(px, 0.45 * pot_scale, pz)
-		mi.rotation_degrees = Vector3(0.0, yaw, 0.0)
-		mi.scale = Vector3.ONE * f_scale
-		mi.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
-		holder.add_child(mi)
+		olive.position = Vector3(px, 0.06 * pot_scale, pz)
+		olive.rotation_degrees = Vector3(0.0, yaw, 0.0)
+		olive.scale = Vector3.ONE * o_scale
+		olive.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+		olive.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_DOUBLE_SIDED
+		holder.add_child(olive)
 
 
 func _build_hearth_flames() -> void:
+	# Mount a soot-dark matte refractory fireback inside the firebox cavity (Z=6.125),
+	# cleanly shielding the fireplace back from the south plaster wall (Z=6.15).
+	if get_node_or_null("HearthFireback") == null:
+		var back_mesh := BoxMesh.new()
+		back_mesh.size = Vector3(1.40, 0.96, 0.03)
+		var back_mat := StandardMaterial3D.new()
+		back_mat.resource_name = "soot_fireback"
+		back_mat.albedo_color = Color(0.026, 0.024, 0.023, 1.0)
+		back_mat.roughness = 0.97
+		back_mat.metallic = 0.0
+		back_mat.metallic_specular = 0.12
+		var fireback := MeshInstance3D.new()
+		fireback.name = "HearthFireback"
+		fireback.mesh = back_mesh
+		fireback.material_override = back_mat
+		fireback.position = HEARTH_FIREBACK_POS
+		fireback.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		fireback.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+		add_child(fireback)
+
 	var holder := get_node_or_null("HearthFlames") as Node3D
 	if holder == null:
 		holder = Node3D.new()
 		holder.name = "HearthFlames"
 		add_child(holder)
 
-	# 1) Volumetric crossed flame tongues dancing over the split birch logs in the stacked stone hearth.
+	# 1) Compact crossed flame tongues tucked neatly inside the dark charred split logs.
 	var hearth_specs: Array[Array] = [
-		[Vector3(0.0, 0.06, -0.02), Vector2(0.86, 0.72), 0.0, 0.13],
-		[Vector3(-0.20, 0.02, 0.02), Vector2(0.58, 0.58), 26.0, 0.47],
-		[Vector3(0.20, 0.03, 0.01), Vector2(0.56, 0.60), -28.0, 0.81],
-		[Vector3(0.0, 0.05, 0.04), Vector2(0.68, 0.64), 84.0, 1.29],
+		[Vector3(-0.02, 0.04, 0.00), Vector2(0.56, 0.58), 0.0, 0.13],
+		[Vector3(-0.17, -0.02, 0.02), Vector2(0.36, 0.44), 24.0, 0.47],
+		[Vector3(0.16, -0.01, 0.01), Vector2(0.34, 0.42), -26.0, 0.81],
+		[Vector3(0.01, 0.01, 0.02), Vector2(0.42, 0.48), 82.0, 1.29],
 	]
 	for idx in hearth_specs.size():
 		var sp: Array = hearth_specs[idx]
@@ -190,7 +201,7 @@ func _build_hearth_flames() -> void:
 		var mat := ShaderMaterial.new()
 		mat.shader = HEARTH_FIRE_SHADER
 		mat.set_shader_parameter(&"seed_offset", seed_val)
-		mat.set_shader_parameter(&"intensity", 1.05)
+		mat.set_shader_parameter(&"intensity", 0.88)
 		var mi := MeshInstance3D.new()
 		mi.name = "HearthFlame_%d" % (idx + 1)
 		mi.mesh = quad
@@ -203,8 +214,8 @@ func _build_hearth_flames() -> void:
 
 	# 2) Compact glowing fire tongues visible through the cast-iron wood stove glass door.
 	var stove_specs: Array[Array] = [
-		[Vector3(0.0, 0.05, 0.0), Vector2(0.30, 0.34), rad_to_deg(WOOD_STOVE_YAW), 2.17],
-		[Vector3(0.0, 0.04, 0.0), Vector2(0.28, 0.31), rad_to_deg(WOOD_STOVE_YAW) + 72.0, 2.83],
+		[Vector3(0.0, 0.05, 0.0), Vector2(0.22, 0.26), rad_to_deg(WOOD_STOVE_YAW), 2.17],
+		[Vector3(0.0, 0.04, 0.0), Vector2(0.20, 0.24), rad_to_deg(WOOD_STOVE_YAW) + 72.0, 2.83],
 	]
 	for idx in stove_specs.size():
 		var sp: Array = stove_specs[idx]
@@ -217,7 +228,7 @@ func _build_hearth_flames() -> void:
 		var mat := ShaderMaterial.new()
 		mat.shader = HEARTH_FIRE_SHADER
 		mat.set_shader_parameter(&"seed_offset", seed_val)
-		mat.set_shader_parameter(&"intensity", 1.12)
+		mat.set_shader_parameter(&"intensity", 0.92)
 		var mi := MeshInstance3D.new()
 		mi.name = "StoveFlame_%d" % (idx + 1)
 		mi.mesh = quad

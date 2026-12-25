@@ -81,19 +81,17 @@ func test_vinter_contract_profile_discovery_and_clearance() -> void:
 				"Opal pendant exposes halo core at child index 0")
 
 	var foliage := world.get_node_or_null("PlanterFoliage") as Node3D
-	check(foliage != null and foliage.get_child_count() == 12, "All 12 potted IndoorSpruce planters populated")
+	check(foliage != null and foliage.get_child_count() == 12, "All 12 potted olive planters populated")
 	if foliage:
-		var static_shader := preload("res://decor/alpine/pine_static.gdshader")
+		var botany_shader := preload("res://decor/botany/botany.gdshader")
+		var olive_mesh := preload("res://decor/botany/olive.res")
 		for plant: Node in foliage.get_children():
 			var mi := plant as MeshInstance3D
-			check(mi != null and mi.mesh != null, "Planter child is a valid MeshInstance3D")
-			if mi and mi.mesh:
-				var has_static := false
-				for s in mi.mesh.get_surface_count():
-					var sm := mi.mesh.surface_get_material(s) as ShaderMaterial
-					if sm and sm.shader == static_shader:
-						has_static = true
-				check(has_static, "%s uses non-TIME static indoor foliage shader" % mi.name)
+			check(mi != null and mi.mesh == olive_mesh, "Planter child %s mounts sculpted olive.res" % plant.name)
+			if mi:
+				var sm := mi.get_active_material(0) as ShaderMaterial
+				check(sm != null and sm.shader == botany_shader,
+					"%s uses non-TIME static botany shader" % mi.name)
 
 	var flames := world.get_node_or_null("HearthFlames") as Node3D
 	check(flames != null and flames.get_child_count() == 6, "Hearth and cast-iron stove flames mounted")

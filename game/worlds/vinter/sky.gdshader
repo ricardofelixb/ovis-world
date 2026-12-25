@@ -42,11 +42,11 @@ void sky() {
 
 	// Crisp alpine winter palette:
 	// Deep starlit arctic navy night -> rosy-gold alpenglow dusk -> pale frosty winter blue day.
-	vec3 night_top = vec3(0.004, 0.010, 0.034);
+	vec3 night_top = vec3(0.003, 0.008, 0.028);
 	vec3 day_top = vec3(0.22, 0.54, 0.90);
 	vec3 top = mix(night_top, day_top, daylight);
 
-	vec3 night_rim = vec3(0.016, 0.040, 0.095);
+	vec3 night_rim = vec3(0.012, 0.032, 0.078);
 	vec3 day_rim = vec3(0.86, 0.94, 1.00);
 	vec3 rim = mix(night_rim, day_rim, daylight);
 	rim = mix(rim, vec3(0.38, 0.43, 0.50) * (0.26 + daylight * 2.2), cloud);
@@ -63,55 +63,39 @@ void sky() {
 	float cover = smoothstep(0.54 - 0.44 * cloud, 0.82 - 0.34 * cloud, field) * smoothstep(0.0, 0.08, h);
 	cover = max(cover, cloud * 0.90 * smoothstep(0.0, 0.36, h));
 
-	vec3 cloud_night = vec3(0.030, 0.052, 0.092);
+	vec3 cloud_night = vec3(0.024, 0.044, 0.082);
 	vec3 cloud_day = vec3(0.96, 0.99, 1.03);
 	vec3 bank = mix(cloud_night, cloud_day, daylight);
 	bank = mix(bank, vec3(0.42, 0.18, 0.26) + vec3(1.20, 0.52, 0.26) * facing, twilight);
 	bank = mix(bank, vec3(0.28, 0.33, 0.39) * (0.30 + 1.50 * daylight), cloud * 0.68);
 	sky_color = mix(sky_color, bank * (1.32 - field * 0.64 - cloud * 0.32), cover);
 
-	// Deep starry arctic night sky & atmospheric northern aurora borealis ribbon!
-	float night_clear = (1.0 - daylight) * (1.0 - twilight) * (1.0 - cover * 0.82) * smoothstep(0.06, 0.28, h);
+	// Deep starry arctic night sky framing the 3D pleated northern aurora curtains in the valley saddle.
+	float night_clear = (1.0 - daylight) * (1.0 - twilight) * (1.0 - cover * 0.82) * smoothstep(0.04, 0.18, h);
 	if (night_clear > 0.01) {
 		// Rich layered arctic starfield (bright hero stars + fine distant stars).
 		vec2 star_grid = ray.xz / (h + 0.24) * 150.0;
 		vec2 cell = floor(star_grid);
 		vec2 f = fract(star_grid) - 0.5;
 		float rnd = hash(cell);
-		if (rnd > 0.986) {
+		if (rnd > 0.985) {
 			float d = length(f);
-			float star = (1.0 - smoothstep(0.02, 0.24, d)) * ((rnd - 0.986) / 0.014);
+			float star = (1.0 - smoothstep(0.02, 0.24, d)) * ((rnd - 0.985) / 0.015);
 			vec3 star_tint = mix(vec3(0.76, 0.88, 1.0), vec3(1.0, 0.93, 0.82), hash(cell + 17.3));
-			sky_color += star_tint * star * night_clear * 0.88;
+			sky_color += star_tint * star * night_clear * 0.95;
 		}
 		vec2 fine_grid = ray.xz / (h + 0.28) * 290.0;
 		vec2 fcell = floor(fine_grid);
 		float frnd = hash(fcell + 41.2);
-		if (frnd > 0.992) {
+		if (frnd > 0.991) {
 			float fd = length(fract(fine_grid) - 0.5);
-			float fstar = (1.0 - smoothstep(0.02, 0.22, fd)) * ((frnd - 0.992) / 0.008);
-			sky_color += vec3(0.82, 0.90, 1.0) * fstar * night_clear * 0.48;
+			float fstar = (1.0 - smoothstep(0.02, 0.22, fd)) * ((frnd - 0.991) / 0.009);
+			sky_color += vec3(0.82, 0.90, 1.0) * fstar * night_clear * 0.54;
 		}
 
-		// Luminous northern sky aurora borealis curtains arcing gracefully over the frozen lake & peaks (-Z).
-		float north_mask = smoothstep(-0.05, 0.65, -ray.z) * smoothstep(0.08, 0.18, h) * (1.0 - smoothstep(0.40, 0.68, h));
-		if (north_mask > 0.005) {
-			float t = still ? 0.0 : TIME * 0.055;
-			float az = atan(ray.x, -ray.z);
-			float wave1 = 0.25 + 0.075 * sin(az * 2.8 + t * 1.4 - 0.35) + 0.032 * cos(az * 5.6 - t * 0.9);
-			float wave2 = 0.32 + 0.058 * cos(az * 3.4 - t * 1.1 + 0.8) + 0.024 * sin(az * 6.8 + t * 0.7);
-			float rib1 = exp(-abs(h - wave1) * 12.0);
-			float rib2 = exp(-abs(h - wave2) * 14.0) * 0.75;
-			float rays = 0.54 + 0.46 * noise(vec2(az * 16.0 + t * 0.8, h * 5.0 - t * 0.5));
-			float curtain = (rib1 + rib2) * rays * north_mask * night_clear * (1.0 - cloud * 0.65);
-			float alt_t = clamp((h - (wave1 - 0.03)) * 5.8, 0.0, 1.0);
-			vec3 aurora_green = vec3(0.16, 1.25, 0.68);
-			vec3 aurora_teal = vec3(0.14, 0.94, 0.88);
-			vec3 aurora_violet = vec3(0.64, 0.30, 1.05);
-			vec3 aurora_col = mix(aurora_green, aurora_teal, smoothstep(0.15, 0.50, alt_t));
-			aurora_col = mix(aurora_col, aurora_violet, smoothstep(0.50, 0.94, alt_t));
-			sky_color += aurora_col * curtain * 2.15;
-		}
+		// Very subtle dark-teal polar horizon airglow only (3D aurora curtains own the valley sky).
+		float airglow_mask = smoothstep(0.10, 0.78, -ray.z) * smoothstep(0.02, 0.08, h) * (1.0 - smoothstep(0.10, 0.18, h));
+		sky_color += vec3(0.04, 0.16, 0.15) * airglow_mask * night_clear * (1.0 - cloud * 0.85) * 0.14;
 	}
 
 	// Crisp low winter sun disc & alpine diamond-dust scattering glow.
