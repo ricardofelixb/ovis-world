@@ -79,17 +79,20 @@ func test_selva_pr_boards_stand_clear_of_walkways_desks_signs_plants_and_screens
 		check(board.find_children("*", "CollisionShape3D", true, false).size() == 1,
 			"%s has a solid collision shape" % board.name)
 
-	# Canopy Veranda board sits along the north slatted screen (X = -12.2, plinth east edge -12.1375),
-	# clear of the central doorway (Z in [-2.55, +2.55]) and with generous aisle to desk_slot_06.
+	# Canopy Veranda board sits on the south promenade facing North, completely clear of the
+	# central doorway (X in [-12.7, -10.5], Z in [-2.55, +2.55]) and south structural column (Z = 6.2).
 	var veranda_bounds := _bounds(boards[1])
-	var desk_06_bounds := others["desk_slot_06"]
-	check(walkable.room_at(boards[1].global_position) == 1, "Canopy Veranda PR board is inside room 1")
-	check(veranda_bounds.position.x >= -12.1375 + 0.15,
-		"Canopy Veranda PR board back foot clears north slatted screen plinth (min_x=%.3f)" % veranda_bounds.position.x)
-	check(veranda_bounds.end.z <= -2.55 - 0.55,
-		"Canopy Veranda PR board sits >= 0.55m north of central doorway edge -2.55 (max_z=%.3f)" % veranda_bounds.end.z)
-	check(desk_06_bounds.position.x - veranda_bounds.end.x >= 0.70,
-		"Canopy Veranda PR board leaves generous room to desk_slot_06 (gap=%.3f)" % [desk_06_bounds.position.x - veranda_bounds.end.x])
+	var veranda_footprint := Rect2(veranda_bounds.position.x, veranda_bounds.position.z,
+		veranda_bounds.size.x, veranda_bounds.size.z)
+	var doorway := Rect2(-12.7, -2.55, 2.2, 5.1)
+	check(not veranda_footprint.intersects(doorway),
+		"Canopy Veranda PR board sits completely outside the central doorway")
+	var veranda_approach := boards[1].to_global(Vector3(0.0, 0.0, 1.65))
+	veranda_approach.y = 0.0
+	check(walkable.room_at(veranda_approach) == 1,
+		"Canopy Veranda PR board approach %s is inside room 1" % veranda_approach)
+	check(veranda_bounds.end.z <= 5.9 - 0.5,
+		"Canopy Veranda PR board clears the south structural column plinth (max_z=%.3f)" % veranda_bounds.end.z)
 
 	loader.free()
 	session.reduced_motion = prior_reduced
@@ -109,7 +112,8 @@ func test_canopy_veranda_central_doorway_is_unobstructed() -> void:
 	loader.switch_to(&"selva")
 
 	var world := loader.world
-	var veranda_board := loader.binder.pr_boards.boards[1]
+	var boards := loader.binder.pr_boards.boards
+	var veranda_board := boards[1]
 	var space := world.get_world_3d().direct_space_state
 	var walker := PhysicsShapeQueryParameters3D.new()
 	var capsule := CapsuleShape3D.new()
@@ -129,6 +133,22 @@ func test_canopy_veranda_central_doorway_is_unobstructed() -> void:
 	NavigationServer3D.region_set_map(region, map)
 	NavigationServer3D.region_set_navigation_mesh(region, SelvaFloor.new())
 	NavigationServer3D.map_force_update(map)
+
+	# Every room's PR board Ctrl+Shift+P approach point (1.65m in front of the board) must be
+	# reachable on the navmesh from the central lobby and clear in physics.
+	var lobby := Vector3(0.0, 0.0, 1.5)
+	for i in boards.size():
+		var board := boards[i]
+		var p := board.to_global(Vector3(0.0, 0.0, 1.65))
+		var approach := Vector3(p.x, 0.0, p.z)
+		var route := NavigationServer3D.map_get_path(map, lobby, approach, true)
+		var err := route[-1].distance_to(approach) if not route.is_empty() else INF
+		check(not route.is_empty() and err < 0.04,
+			"PR board %d approach %s reachable from lobby (err=%.4f)" % [i, approach, err])
+		walker.transform.origin = approach + Vector3.UP * 0.93
+		walker.motion = Vector3.ZERO
+		check(space.intersect_shape(walker).is_empty(),
+			"PR board %d approach %s clear of physics obstacles" % [i, approach])
 
 	# Straight unobstructed path through the Canopy Veranda <-> Reading Salon central doorway
 	# (screen plane at X = -12.2, open span Z in [-2.55, +2.55], Reading Salon lounge starts at X = -13.0).
