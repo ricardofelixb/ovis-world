@@ -1,16 +1,16 @@
 ---
 name: optimize-fps
 description: >-
-  Run a manual Meridian FPS optimization pass on Ultra at 1440p, with High as a
-  check: measure 2,000-frame baselines across all eight paths, optimize 0.1%
-  lows, 1% lows, and median frame time without losing visual fidelity, verify
-  before and after with screenshot diffs, and open a PR.
+  Run a manual world FPS optimization pass (Meridian or Selva) on Ultra at
+  1440p, with High as a check: measure 2,000-frame baselines across all eight
+  paths, optimize 0.1% lows, 1% lows, and median frame time without losing
+  visual fidelity, verify before and after with screenshot diffs, and open a PR.
 disable-model-invocation: true
 ---
 
 # Optimize FPS
 
-Optimize Meridian's **0.1% low FPS**, **1% low FPS**, and **median FPS** on **Ultra** at **2560x1440** without sacrificing visual fidelity. Ultra is the target. High is a check: its short frames expose CPU hitches that Ultra hides behind the GPU, and it shows whether an Ultra change slows High. Track p99.9 ms and p99 ms separately. Each low FPS value uses the mean frame time of the slowest frames, not the percentile cutoff.
+Optimize a playable world's (`meridian` or `selva`) **0.1% low FPS**, **1% low FPS**, and **median FPS** on **Ultra** at **2560x1440** without sacrificing visual fidelity. Ultra is the target. High is a check: its short frames expose CPU hitches that Ultra hides behind the GPU, and it shows whether an Ultra change slows High. Track p99.9 ms and p99 ms separately. Each low FPS value uses the mean frame time of the slowest frames, not the percentile cutoff.
 
 ## Rules
 
@@ -31,12 +31,15 @@ Each run starts the game on the preset it measures, like a player with that pres
 
 `pan` stands still and turns the player's camera with the look keys, through the real controls, gaze and motion blur. `orbit` moves a bare camera around a desk and skips all of those.
 
-`floor-tour` walks a bare camera through the library, salon, studio, lobby and team room, past the east bay and back along the gallery. The other paths stay near a desk or in the lobby, so this is the one that finds a slow room. The frame number of a slow frame in `frames.csv` tells you where on the route it was. No path covers the lift ride or the office overview.
+`floor-tour` walks a bare camera around the entire playable floor (in Meridian: library, salon, studio, lobby, team room, east bay and gallery; in Selva: Bamboo Study, Salon, Canopy Veranda, Arrival Runner, River Hall and East Lounge). The other paths stay near a desk or arrival, so this is the one that finds a slow room. The frame number of a slow frame in `frames.csv` tells you where on the route it was. No path covers the lift ride or the office overview.
 
 On Linux, benchmarks and review screenshots use a private headless `sway` display when `WAYLAND_DISPLAY` is set. If your shell lacks it or overrides the driver, export `OVIS_DISPLAY_DRIVER=wayland` before running either tool. If isolation fails, stop rather than switching to the desktop. Use the same driver for both snapshots.
 
+Pass `--world <world>` (`meridian` by default, or `selva`) to measure a specific world:
+
 ```sh
 python3 .agents/skills/optimize-fps/scripts/measure.py run \
+  --world meridian \
   --presets ultra,high \
   --res 2560x1440 \
   --frames 2000 \
@@ -44,7 +47,7 @@ python3 .agents/skills/optimize-fps/scripts/measure.py run \
   --out review/perf/out/baseline.json
 ```
 
-Capture reference visuals before editing. `tools/review/shots.ts` uses the same display settings as the benchmark. Both output directories are gitignored.
+Capture reference visuals before editing (`night` for Meridian; `selva-night`, `selva-day`, and `selva-rain` for Selva). `tools/review/shots.ts` uses the same display settings as the benchmark. Both output directories are gitignored.
 
 ```sh
 (
@@ -53,17 +56,21 @@ Capture reference visuals before editing. `tools/review/shots.ts` uses the same 
   stage=$(mktemp -d review/out/baseline-stage-XXXXXX)
   trap 'rm -rf "$stage"' EXIT
   for preset in ultra high; do
-    bun tools/review/shots.ts night --preset "$preset"
-    cp -r review/out/night "$stage/baseline-${preset}-night"
+    for suite in night; do # or: selva-night selva-day selva-rain
+      bun tools/review/shots.ts "$suite" --preset "$preset"
+      cp -r "review/out/$suite" "$stage/baseline-${preset}-${suite}"
+    done
   done
   for preset in ultra high; do
-    rm -rf "review/out/baseline-${preset}-night"
-    mv "$stage/baseline-${preset}-night" "review/out/baseline-${preset}-night"
+    for suite in night; do # or: selva-night selva-day selva-rain
+      rm -rf "review/out/baseline-${preset}-${suite}"
+      mv "$stage/baseline-${preset}-${suite}" "review/out/baseline-${preset}-${suite}"
+    done
   done
 )
 ```
 
-Also capture `rain` or `dusk` (`bun tools/review/shots.ts rain --preset ultra`, etc.) if you plan to touch atmosphere, weather, or lighting.
+For Meridian, also capture `rain` or `dusk` (`bun tools/review/shots.ts rain --preset ultra`, etc.) if you plan to touch atmosphere, weather, or lighting.
 
 Inspect the baseline table:
 - Find the worst paths for **0.1% low FPS** and **1% low FPS** on Ultra. Pick one or two. Then look at High for hitches that Ultra hides.
@@ -72,7 +79,7 @@ Inspect the baseline table:
 
 ## 2. Profile and optimize
 
-Inspect the relevant code in `game/worlds/meridian/` and `game/core/` before changing anything. Target real root causes of tail spikes and frame cost:
+Inspect the relevant code in `game/worlds/<world>/`, `game/decor/`, and `game/core/` before changing anything. Target real root causes of tail spikes and frame cost:
 
 - **CPU / 0.1% low spikes:** per-frame allocations, repeated `find_child` or tree walks, redundant node/material/environment updates when state did not change, shader compilation hitches, unnecessary physics/signal work, or terminal redraw churn.
 - **GPU / mostly Ultra:** usually Ultra's limit, so start here when no stutter repeats and its viewport GPU time is close to the frame time. Look for redundant shadow casters or overly wide shadow distances, expensive shader branches/samples that can be simplified with identical output, unnecessary transparent overdraw, unbatched static meshes (`MultiMeshInstance3D` or merged surfaces), or reflection/subviewport updates running when nothing moved.
@@ -82,7 +89,7 @@ Between edits, measure only the path and preset you're fixing, which takes under
 ```sh
 quick() {
   python3 .agents/skills/optimize-fps/scripts/measure.py run \
-    --presets ultra --paths pan --out "review/perf/out/quick-$1.json"
+    --world meridian --presets ultra --paths pan --out "review/perf/out/quick-$1.json"
 }
 quick before
 # edit
@@ -101,6 +108,7 @@ Re-run the exact same benchmark suite after your edits:
 
 ```sh
 python3 .agents/skills/optimize-fps/scripts/measure.py run \
+  --world meridian \
   --presets ultra,high \
   --res 2560x1440 \
   --frames 2000 \
@@ -121,12 +129,14 @@ Confirm:
 (
   set -euo pipefail
   for preset in ultra high; do
-    bun tools/review/shots.ts night --preset "$preset"
-    for f in "review/out/baseline-${preset}-night"/*.png; do
-      name=$(basename "$f")
-      rc=0
-      magick compare -metric RMSE "$f" "review/out/night/$name" null: || rc=$?
-      [ "$rc" -le 1 ]
+    for suite in night; do # or: selva-night selva-day selva-rain
+      bun tools/review/shots.ts "$suite" --preset "$preset"
+      for f in "review/out/baseline-${preset}-${suite}"/*.png; do
+        name=$(basename "$f")
+        rc=0
+        magick compare -metric RMSE "$f" "review/out/${suite}/$name" null: || rc=$?
+        [ "$rc" -le 1 ]
+      done
     done
   done
 )

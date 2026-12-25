@@ -12,16 +12,17 @@ type Entry = {
 function defaultWorld(name: string) {
   if (name === "harness") return "testbench";
   if (name === "desk-closeups") return "studio";
+  if (name.startsWith("selva-")) return "selva";
   return "meridian";
 }
 
 export function suite(name: string, world: string = defaultWorld(name), preset?: string) {
   const entries: Entry[] = config.suites[name];
-  if (!Array.isArray(entries) || !entries.length || !["meridian", "testbench", "studio"].includes(world)) {
+  if (!Array.isArray(entries) || !entries.length || !["meridian", "selva", "testbench", "studio"].includes(world)) {
     throw Error(`Unknown suite or world: ${name} / ${world}`);
   }
   return entries.map(entry => {
-    const atmosphere = ["city", "time-weather"].includes(name);
+    const atmosphere = ["city", "time-weather"].includes(name) || name.startsWith("selva-");
     const shot = { ...config.defaults, ...entry, world, ...(atmosphere && { atmosphere }) };
     shot.preset = preset ?? shot.preset;
     if (!["low", "medium", "high", "ultra"].includes(shot.preset)) throw Error("Invalid preset");

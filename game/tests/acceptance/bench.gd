@@ -1,11 +1,16 @@
 extends "res://core/perf/bench.gd"
 
-const Atmosphere = preload("res://worlds/meridian/atmosphere.gd")
 const Desktop = preload("res://core/interaction/desktop.gd")
 const Loader = preload("res://core/world_loader.gd")
+const TimeOfDay = preload("res://worlds/shared/time_of_day.gd")
 const PATHS: Dictionary[String, String] = {
 	"arrival": "shot_arrival", "walk-to-desk": "shot_arrival", "orbit": "shot_arrival",
 	"desk-focus": "focus_camera", "reading-rain": "shot_reading_room", "dusk-transition": "shot_meridian",
+	"pan": "", "floor-tour": "shot_arrival",
+}
+const SELVA_PATHS: Dictionary[String, String] = {
+	"arrival": "shot_arrival", "walk-to-desk": "shot_arrival", "orbit": "shot_arrival",
+	"desk-focus": "focus_camera", "reading-rain": "shot_veranda", "dusk-transition": "shot_arrival",
 	"pan": "", "floor-tour": "shot_arrival",
 }
 # Variants that isolate the cause of a slow pan. "all" skips them.
@@ -19,6 +24,13 @@ const TOUR: Array[Vector2] = [
 	Vector2(-7.95, 4.5), Vector2(-7.95, -1.2), Vector2(-7.05, -1.2), Vector2(-7.05, 4.5), # in and out of the studio
 	Vector2(-0.6, 4.4), Vector2(0, -1.2), Vector2(13.2, -1.2), # lobby and team room
 	Vector2(13.2, 4.4), Vector2(2, 4.4), # past the east bay, then back along the gallery
+]
+const SELVA_TOUR: Array[Vector2] = [
+	Vector2(-23.6, -4.6), Vector2(-23.6, 3.6), Vector2(-19.6, 4.5), Vector2(-14.2, 4.5), # Bamboo Study to Salon
+	Vector2(-12.9, 3.2), Vector2(-12.85, 2.2), Vector2(-11.4, -0.8), Vector2(-4.2, -0.8), # through doorway into Canopy Veranda
+	Vector2(-0.75, -0.6), Vector2(-0.75, 3.6), Vector2(0.75, 3.6), Vector2(0.75, -0.6), # Arrival Runner loop
+	Vector2(11.6, -0.8), Vector2(11.6, 2.4), Vector2(14.8, 2.4), Vector2(14.8, 3.6), # River Hall to East Lounge
+	Vector2(4.5, 3.6), # back along the River Hall south promenade
 ]
 const TOUR_EYE := 1.65
 # Look this far down the route, so corners turn the view instead of snapping it.
@@ -42,19 +54,24 @@ func _initialize() -> void:
 	view.size = Vector2i(dimensions[0].to_int(), dimensions[1].to_int())
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	root.add_child(view)
-	# Start on the preset, as a saved setting does. Switching later drops the
-	# pipelines the lift warmed up, and adds hitches a player never sees.
+	var world_id := StringName(args[7])
+	assert(world_id in [&"meridian", &"selva"])
+	# Start on the preset and target world, as saved settings do. Switching later
+	# drops warmed pipelines and adds hitches a player never sees.
 	session.graphics.select(args[0])
+	session.comfort.world = String(world_id)
 	# Load at the hour the paths measure. Jumping from day to night later compiles
 	# night shaders on the first walk to a desk, a hitch a player rarely sees.
 	node_added.connect(func(node: Node) -> void:
-		if node is Atmosphere:
-			(node as Atmosphere).clock.set_override(HOUR))
+		var clock: Variant = node.get("clock")
+		if clock is TimeOfDay and (node.name == &"Atmosphere" or node.has_method(&"capture")):
+			var tod: TimeOfDay = clock
+			tod.set_override(HOUR))
 	var app := preload("res://main.tscn").instantiate()
 	view.add_child(app)
 	var loader := app.get_node("WorldLoader") as Loader
 	var room := loader.world
-	assert(room.scene_file_path == "res://worlds/meridian/meridian.tscn")
+	assert(room.scene_file_path == "res://worlds/%s/%s.tscn" % [world_id, world_id])
 	for child in room.get_children():
 		if child is Desktop:
 			_desktop = child
@@ -65,21 +82,22 @@ func _initialize() -> void:
 	print("CHILD ", session._launcher.pid)
 	var lod_threshold: float = session.graphics.ROWS[args[0]].lod_threshold
 	assert(is_equal_approx(view.mesh_lod_threshold, lod_threshold), "Preset not applied")
-	var sky := room.get_node("Atmosphere") as Atmosphere
+	var sky := room.get_node("Atmosphere")
 	var out := args[3]
 	# The synthetic Survey stream goes to p1, not the first alphabetical seat.
 	var key := "conv:local:orbit"
 	var desk := loader.binder.desk_for_agent(key)
 	assert(desk and loader.binder.stations.size() == 12)
-	var paths: Array = PATHS.keys() if args[2] == "all" else Array(args[2].split(","))
+	var world_paths: Dictionary[String, String] = SELVA_PATHS if world_id == &"selva" else PATHS
+	var paths: Array = world_paths.keys() if args[2] == "all" else Array(args[2].split(","))
 	for path: String in paths:
-		assert(path in PATHS or path in PAN_VARIANTS)
+		assert(path in world_paths or path in PAN_VARIANTS)
 		var panning := path.begins_with("pan")
 		var source := desk if path == "desk-focus" else room
-		var camera := _desktop.walk.eye if panning else source.find_child(PATHS[path], true, false) as Camera3D
+		var camera := _desktop.walk.eye if panning else source.find_child(world_paths[path], true, false) as Camera3D
 		var start := camera.global_transform
 		camera.make_current()
-		sky.capture(12.0 if path == "dusk-transition" else HOUR, &"rain" if path == "reading-rain" else &"clear", false)
+		sky.call(&"capture", 12.0 if path == "dusk-transition" else HOUR, &"rain" if path == "reading-rain" else &"clear", false)
 		if panning or path in ["orbit", "desk-focus"]:
 			if panning:
 				_start_pan(path, desk.global_position + Vector3(0, 0, 3))
@@ -91,7 +109,7 @@ func _initialize() -> void:
 		_samples.clear()
 		_totals.clear()
 		_warnings.clear()
-		await _measure(view, camera, path, "meridian", desk)
+		await _measure(view, camera, path, String(world_id), desk)
 		assert(view.get_camera_3d() == camera and session.link.host_state == "connected")
 		if panning:
 			_finish_pan(path, session)
@@ -133,30 +151,31 @@ func _finish_pan(path: String, session: SessionState) -> void:
 	_desktop.set_physics_process(true)
 
 
-static func _tour_point(distance: float) -> Vector3:
+static func _tour_point(distance: float, tour: Array[Vector2] = TOUR) -> Vector3:
 	var left := distance
-	for i in range(1, TOUR.size()):
-		var leg := TOUR[i - 1].distance_to(TOUR[i])
-		if left <= leg or i == TOUR.size() - 1:
-			var spot := TOUR[i - 1].move_toward(TOUR[i], left)
+	for i in range(1, tour.size()):
+		var leg := tour[i - 1].distance_to(tour[i])
+		if left <= leg or i == tour.size() - 1:
+			var spot := tour[i - 1].move_toward(tour[i], left)
 			return Vector3(spot.x, TOUR_EYE, spot.y)
 		left -= leg
 	return Vector3.ZERO
 
 
 # Constant speed, stopping short of the last stop so there is always a point ahead.
-static func tour_pose(t: float) -> Transform3D:
+static func tour_pose(t: float, world: String = "meridian") -> Transform3D:
+	var tour := SELVA_TOUR if world == "selva" else TOUR
 	var length := 0.0
-	for i in range(1, TOUR.size()):
-		length += TOUR[i - 1].distance_to(TOUR[i])
+	for i in range(1, tour.size()):
+		length += tour[i - 1].distance_to(tour[i])
 	var walked := t * (length - TOUR_AHEAD)
-	var eye := _tour_point(walked)
-	return Transform3D(Basis.looking_at(_tour_point(walked + TOUR_AHEAD) - eye), eye)
+	var eye := _tour_point(walked, tour)
+	return Transform3D(Basis.looking_at(_tour_point(walked + TOUR_AHEAD, tour) - eye), eye)
 
 
 func _pose(frame: int, camera: Camera3D, path: String, world: String, start: Vector3, desk: Vector3, sky: Node) -> void:
 	if path == "floor-tour":
-		camera.global_transform = tour_pose(maxf(frame, 0) / maxf(_frames - 1, 1))
+		camera.global_transform = tour_pose(maxf(frame, 0) / maxf(_frames - 1, 1), world)
 		return
 	if not path.begins_with("pan"):
 		super(frame, camera, path, world, start, desk, sky)

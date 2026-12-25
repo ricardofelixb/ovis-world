@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 usage() {
-    echo 'Usage: tools/perf.sh [--world meridian|testbench] --preset low|medium|high|ultra --res 1920x1080|2560x1440|3840x2160 --path arrival|walk-to-desk|orbit|dusk-transition|reading-rain|all [--frames N] [--no-gate]
+    echo 'Usage: tools/perf.sh [--world meridian|selva|testbench] --preset low|medium|high|ultra --res 1920x1080|2560x1440|3840x2160 --path arrival|walk-to-desk|orbit|dusk-transition|reading-rain|all [--frames N] [--no-gate]
        --live --path NAME[,NAME] runs the paths of all, pan-mouse or pan-no-blur in the full game' >&2
     exit 2
 }
@@ -36,10 +36,10 @@ done
 name='(arrival|walk-to-desk|orbit|desk-focus|reading-rain|dusk-transition|floor-tour|pan|pan-mouse|pan-no-blur)'
 [[ $path != all ]] || live=1
 if ((live)); then
-    [[ $world == meridian && $path =~ ^(all|$name(,$name)*)$ ]] || usage
+    [[ $world =~ ^(meridian|selva)$ && $path =~ ^(all|$name(,$name)*)$ ]] || usage
 else case $path in
-    dusk-transition|reading-rain) [[ $world == meridian ]] || usage ;;
-    arrival|walk-to-desk|orbit) [[ $world =~ ^(meridian|testbench)$ ]] || usage ;;
+    dusk-transition|reading-rain) [[ $world =~ ^(meridian|selva)$ ]] || usage ;;
+    arrival|walk-to-desk|orbit) [[ $world =~ ^(meridian|selva|testbench)$ ]] || usage ;;
     *) usage ;;
 esac; fi
 [[ $preset =~ ^(low|medium|high|ultra)$ ]] || usage
@@ -48,7 +48,7 @@ esac; fi
 mkdir -p review/perf/out
 out=$(mktemp -d "review/perf/out/$(date -u +%Y%m%dT%H%M%S)-XXXXXX")
 if ((live)); then
-    bun companion/test/acceptance/bench.ts "$preset" "$res" "$PWD/$out" "$(git rev-parse HEAD)" "$(uname -sr)" "$frames" "$gate" "$path"
+    bun companion/test/acceptance/bench.ts "$preset" "$res" "$PWD/$out" "$(git rev-parse HEAD)" "$(uname -sr)" "$frames" "$gate" "$path" "$world"
     summaries=("$out"/*/summary.json)
     printf '%s\n' "${summaries[@]}"
     if [[ $res == 2560x1440 ]]; then

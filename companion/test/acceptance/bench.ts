@@ -3,8 +3,8 @@ import { startFakeOvis } from "../fake-ovis";
 import { checkFrames, type Trace } from "./frames";
 import { desktop } from "./desktop";
 
-const [preset, res, output, commit, kernel, framesArg = "600", gateArg = "gate", paths = "all"] = Bun.argv.slice(2) as [
-  string, string, string, string, string, string?, string?, string?,
+const [preset, res, output, commit, kernel, framesArg = "600", gateArg = "gate", paths = "all", world = "meridian"] = Bun.argv.slice(2) as [
+  string, string, string, string, string, string?, string?, string?, string?,
 ];
 assert(preset && res && output && commit && kernel, "Missing benchmark arguments");
 const frameCount = Number(framesArg);
@@ -22,7 +22,7 @@ try {
   let measured = 0;
   await desktop("bench", fake.url, timeoutMs, line => {
     if (line.startsWith("MEASURED ")) measured++;
-  }, [preset, res, paths, output, commit, "desktop", kernel, "meridian", String(frameCount), gateArg]);
+  }, [preset, res, paths, output, commit, "desktop", kernel, world, String(frameCount), gateArg]);
   assert.equal(measured, paths === "all" ? 8 : paths.split(",").length);
   // The other paths never open a terminal, so there is no stream to check.
   if (/all|orbit|desk-focus|pan/.test(paths)) {
