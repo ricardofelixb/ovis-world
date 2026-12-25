@@ -343,3 +343,60 @@ func test_lateral_reply_reaches_the_near_ear_first_across_windows() -> void:
 			check(samples[13][far_ear] > .1 and samples[13][far_ear] < .46, "far ear gets a softer attack from the previous window")
 		speaker.free()
 	eye.free()
+
+
+func test_only_the_speaker_swivels_and_returns_to_a_rotated_desk() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var eye := Camera3D.new()
+	root.add_child(eye)
+	var desk := preload("res://worlds/meridian/desk/hero_desk.tscn").instantiate() as Node3D
+	root.add_child(desk)
+	desk.rotate_y(.65)
+	var seat := desk.get_node("seat_mascot") as Node3D
+	var sheep := preload("res://characters/sheep/animated_sheep.tscn").instantiate() as Speaker.Sheep
+	seat.add_child(sheep)
+	sheep.input.state = &"working"
+	sheep.input.intensity = 1
+	var cast := Speaker.Cast.new()
+	seat.add_child(cast)
+	cast.set_mood(&"stab")
+	var helper := Speaker.DeskMiniature.new(&"penguin", "h")
+	seat.add_child(helper)
+	helper.pose({"attention":"working"}, false, false, false)
+	var laptop := helper.get_node("Laptop") as Node3D
+	var fixed := laptop.global_transform
+	var speaker := Speaker.new()
+	root.add_child(speaker)
+	speaker.mount()
+	var pcm := PackedByteArray()
+	pcm.resize(160 * MS)
+	pcm.encode_s16(0, 6000)
+	speaker.sentence({"sentence_id":1, "text":"Test.", "final":false})
+	speaker.chunk(_packet(1, 0, pcm))
+	var actors: Array[Node3D] = [sheep, cast, helper]
+	for actor in actors:
+		eye.global_position = seat.to_global(Vector3(.03, 1, -1.5))
+		speaker.roaming_source = weakref(actor)
+		speaker._process(.02)
+		for i in 110:
+			sheep.advance(.01)
+			cast._process(.01)
+			helper._process(.01)
+			if i == 9:
+				check(actor.basis.z.normalized().z > .99, "hands release before turning")
+			if i == 60:
+				eye.global_position = seat.to_global(Vector3(-.03, 1, -1.5))
+		check(actor.basis.z.normalized().z < -.9, "%s faces behind the seat through a pause" % actor.name)
+		for other in actors:
+			if actor != other:
+				check(other.basis.z.normalized().z > .99, "previous speaker returns to work")
+		if actor == sheep:
+			check(not sheep.contact.arms[0].active and not sheep.contact.arms[1].active, "both hooves off the keyboard")
+		check(fixed.is_equal_approx(laptop.global_transform), "laptop stays on the desk")
+	speaker.interrupt()
+	for i in 120:
+		helper._process(.01)
+	check(helper.basis.is_equal_approx(Basis.IDENTITY.scaled(Vector3.ONE * helper.SIZE)), "interrupt returns helper to its seat")
+	speaker.free()
+	desk.free()
+	eye.free()
