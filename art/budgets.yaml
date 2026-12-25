@@ -1,4 +1,4 @@
-# LOD0 triangles. The desk set and architecture share a cap across their class.
+# LOD0 triangles. Total caps apply per world alongside shared assets.
 hero_desk:    {tris: 120000, total: 120000, materials: 16, textures: 4096, bones: 0, shape_keys: 0}
 mascot:       {tris: 60000, materials: 12, textures: 2048, bones: 90, shape_keys: 52}
 architecture: {tris: 400000, total: 400000, materials: 24, textures: 2048, bones: 0, shape_keys: 0}

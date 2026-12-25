@@ -5,7 +5,7 @@ import os
 import re
 import subprocess
 import sys
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Iterable, Iterator
 from datetime import date
 from pathlib import Path
@@ -95,9 +95,22 @@ def check_model(stats: dict, limits: dict) -> None:
         check_size(texture['name'], texture['size'], limits['textures'])
 
 
-def check_budgets(paths: list[Path], entries: dict) -> None:
+def _asset_world(path: Path, worlds_dir: Path = Path('game/worlds')) -> str | None:
+    if (
+        len(path.parts) >= 3
+        and path.parts[0] == 'assets'
+        and path.parts[1] != 'shared'
+        and (worlds_dir / path.parts[1]).is_dir()
+    ):
+        return path.parts[1]
+    return None
+
+
+def check_budgets(paths: list[Path], entries: dict, worlds_dir: Path = Path('game/worlds')) -> None:
     budgets = yaml.safe_load(Path('art/budgets.yaml').read_text())
-    totals = Counter()
+    shared_totals: Counter[str] = Counter()
+    world_totals: dict[str, Counter[str]] = defaultdict(Counter)
+    limit_by_kind: dict[str, int] = {}
     for path in paths:
         try:
             stats = model_stats(path, entries.get(str(path), {}), budgets)
@@ -107,11 +120,21 @@ def check_budgets(paths: list[Path], entries: dict) -> None:
             limits = budgets[kind]
             check_model(stats, limits)
             if 'total' in limits and path != Path('assets/samples/sample_desk.glb'):
-                totals[kind] += stats['tris']
-                if totals[kind] > limits['total']:
-                    raise ValueError(f"{kind} total tris: {totals[kind]}, limit {limits['total']}")
+                limit_by_kind[kind] = limits['total']
+                world = _asset_world(path, worlds_dir)
+                if world is None:
+                    shared_totals[kind] += stats['tris']
+                else:
+                    world_totals[kind][world] += stats['tris']
         except (OSError, ValueError, KeyError, TypeError, subprocess.CalledProcessError) as error:
             raise ValueError(f'{path}: {error}') from error
+    for kind, limit in limit_by_kind.items():
+        if shared_totals[kind] > limit:
+            raise ValueError(f'{kind} shared total tris: {shared_totals[kind]}, limit {limit}')
+        for world, tris in sorted(world_totals[kind].items()):
+            combined = tris + shared_totals[kind]
+            if combined > limit:
+                raise ValueError(f'{kind} ({world}) total tris: {combined}, limit {limit}')
 
 
 def check_credit(path: Path, entry: dict) -> None:
