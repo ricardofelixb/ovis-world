@@ -1,5 +1,7 @@
 extends Node3D
 
+var reply := preload("res://characters/reply_turn.gd").new()
+
 signal species_changed(species: StringName)
 
 const Sculpt = preload("sculpt.gd")
@@ -64,6 +66,7 @@ func set_mood(value: StringName) -> void:
 	if value != _mood:
 		_elapsed = 0
 		_mood = value
+		reply.reset(self)
 		_typing = 0
 		if _mood == &"happy":
 			_prepare = 0.0
@@ -193,7 +196,7 @@ func is_celebrating() -> bool:
 	return _mood == &"happy" and (_reduced or _elapsed < 1.35)
 
 func set_habit(habit: StringName, elapsed: float, duration: float, look_side := 1) -> void:
-	if _reduced or _voice > 0.035 or _mood == &"angry" or is_celebrating() or _listening or _nod > 0.0 or _prepare > 0.0 or habit == &"":
+	if reply.engaged or _reduced or _voice > 0.035 or _mood == &"angry" or is_celebrating() or _listening or _nod > 0.0 or _prepare > 0.0 or habit == &"":
 		_clear_habit()
 		return
 	if _habit != habit:
@@ -211,6 +214,7 @@ func set_habit(habit: StringName, elapsed: float, duration: float, look_side := 
 func set_reduced_motion(enabled: bool) -> void:
 	_reduced = enabled
 	if enabled:
+		reply.reset(self)
 		_typing = 0
 		_prepare = 0.0
 		_clear_habit()
@@ -379,6 +383,9 @@ func _refresh() -> void:
 		_pose(0)
 
 func _process(delta: float) -> void:
+	reply.advance(self, _species, delta)
+	if reply.engaged:
+		set_attention(reply.focus)
 	_elapsed += delta
 	if _nod > 0.0:
 		_nod = maxf(0.0, _nod - delta)
@@ -396,12 +403,12 @@ func _process(delta: float) -> void:
 
 func _pose(delta: float) -> void:
 	var t := 0.0 if _reduced else _time
-	var working := _mood == &"stab" and not _listening
+	var working := _mood == &"stab" and not _listening and not reply.engaged
 	var asking := _mood == &"angry"
 	var nodding := _nod > 0.0 and not _reduced
 	var preparing := _prepare > 0.0 and not _reduced and not _listening and not asking and not working and _voice <= 0.035
 	var engaged := working or (preparing and not nodding)
-	var habit := &"" if _reduced or asking or is_celebrating() or _voice > 0.035 or _listening or nodding or preparing else _habit
+	var habit := &"" if reply.engaged or _reduced or asking or is_celebrating() or _voice > 0.035 or _listening or nodding or preparing else _habit
 	var ht := _habit_time
 	var hdur := _habit_duration
 	var stretch := 0.0
@@ -433,7 +440,9 @@ func _pose(delta: float) -> void:
 	var pleased := maxf(joy, maxf(stretch * 0.85, coffee_lift * 0.75))
 	var bob := sin(t*2.3) * .004 + joy * (.018 + .012*sin(12*_elapsed)) + stretch * 0.024
 	var glance := _aim
-	if _listening or nodding:
+	if reply.engaged:
+		glance = _reading if reply.glance else _aim
+	elif _listening or nodding:
 		glance = _aim
 	elif engaged and habit == &"":
 		glance = _reading
@@ -462,9 +471,9 @@ func _pose(delta: float) -> void:
 	_lean = lerpf(_lean, lean_target, 1.0 - exp(-delta * 10.0)) if smooth else lean_target
 	var tilt_target := 0.08 if _listening and not _reduced else 0.0
 	_tilt = lerpf(_tilt, tilt_target, 1.0 - exp(-delta * 10.0)) if smooth else tilt_target
-	var roll := -.11 if asking else _tilt + .09 * _habit_side * glance_amt + .046 * sin(t*1.5)
+	var roll := reply.tilt if reply.engaged else -.11 if asking else _tilt + .09 * _habit_side * glance_amt + .046 * sin(t*1.5)
 	_pitch = _look.x - joy*.08 + nod_pitch
-	_head.position = SEAT_EYES + Vector3(0.0, bob, _lean) + neck_shift(_pitch, _look.y)
+	_head.position = SEAT_EYES + Vector3(0.0, bob + reply.lift, _lean) + neck_shift(_pitch, _look.y)
 	_head.rotation = Vector3(_pitch, _look.y, roll)
 	if _species == &"crab":
 		# Swivel the base too, so the two halves still read as one block.

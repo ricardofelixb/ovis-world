@@ -97,7 +97,7 @@ func advance(pose: StringName, time: float, intensity: float, delta: float) -> v
 		target.position = wrist
 		var shoulder := rig.get_bone_global_pose(ik.get_root_bone(0)).origin
 		var toss := pose == &"celebrate" and time >= 0.31 and time < 1.06
-		var free := toss or pose == &"stretch" or (i == 1 and pose in [&"wave", &"flag"])
+		var free := toss or pose in [&"stretch", &"speak"] or (i == 1 and pose in [&"wave", &"flag"])
 		var reachable := shoulder.distance_to(wrist) < 0.262
 		ik.influence = move_toward(ik.influence, 1.0 if reachable and not free else 0.0, delta * 8)
 		ik.active = ik.influence > 0

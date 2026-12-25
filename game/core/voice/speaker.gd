@@ -77,7 +77,7 @@ var queue: Array[Sentence] = []
 var roaming_source: WeakRef:
 	set(value):
 		# A confirmed session can move desks without ending the reply.
-		if roaming_source and _voice.energy > 0:
+		if roaming_source and (not value or roaming_source.get_ref() != value.get_ref()):
 			_reset_mouth()
 		roaming_source = value
 var zone_send: Callable
@@ -260,19 +260,24 @@ func _position_voice(actor: Node3D) -> void:
 		head = actor.get_node_or_null(^"Head") as Node3D
 		if actor is Cast:
 			mouth = (actor as Cast).mouth_position()
+		elif actor is DeskMiniature:
+			mouth = (actor.get_node("Head/Mouth") as Node3D).global_position
 	# Mascots face local +Z, but Godot emits along -Z.
 	var facing := head.global_basis if head else actor.global_basis
 	global_transform = Transform3D(facing.orthonormalized() * Basis(Vector3.UP, PI), mouth)
 
 
-func _mouth(actor: Node3D, pose: SpeechPose) -> void:
+func _mouth(actor: Node3D, pose: SpeechPose, addressing := false) -> void:
 	if actor is Sheep:
 		var sheep := actor as Sheep
+		sheep.reply.speaking = addressing
 		sheep.input.speaking_envelope = pose.opening()
 		sheep.gaze.set_speaking(sheep.input.speaking_envelope, pose.bands, pose.press, sheep.session.reduced_motion)
 	elif actor is Cast:
+		(actor as Cast).reply.speaking = addressing
 		(actor as Cast).set_speaking(pose.opening(), pose.width())
 	elif actor is DeskMiniature:
+		(actor as DeskMiniature).reply.speaking = addressing
 		(actor as DeskMiniature).set_speaking(pose.opening(), pose.width())
 
 
@@ -371,7 +376,7 @@ func _process(delta: float) -> void:
 		_pose_elapsed += remaining
 	_voice.advance(_silence if _poses.is_empty() else _poses[0], remaining)
 	_display.follow(_voice, delta)
-	_mouth(actor, _display)
+	_mouth(actor, _display, playing and not item.data.is_empty())
 	item.hold -= delta
 	if item.final and item.cursor == item.data.size() and _poses.is_empty() and item.hold <= 0:
 		queue.pop_front()

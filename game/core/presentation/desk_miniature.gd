@@ -1,5 +1,7 @@
 extends Node3D
 
+var reply := preload("res://characters/reply_turn.gd").new()
+
 const Cast = preload("res://characters/cast/cast.gd")
 const Sculpt = preload("miniature_sculpt.gd")
 const SEAT := Vector3(0, -.44, -.12)
@@ -107,6 +109,8 @@ func pose(member: Dictionary, selected: bool, stale: bool, reduced: bool) -> voi
 	_moving = not reduced and not _rest
 	_reduced = reduced
 	if reduced or _rest:
+		reply.reset(self)
+		_anchor_laptop()
 		_nod = 0.0
 		_tilt = 0.0
 		_lean = 0.0
@@ -201,12 +205,23 @@ func _process(delta: float) -> void:
 			_sync_eyes()
 	if not is_visible_in_tree():
 		return
+	if reply.speaking or reply.engaged:
+		reply.advance(self, species, delta)
+		_anchor_laptop()
+		if reply.engaged:
+			set_attention(reply.focus, 1.0)
 	_time += delta
 	_animate(_time, delta)
 
 
+func _anchor_laptop() -> void:
+	var counter := Basis(Vector3.UP, -reply.yaw)
+	for prop: Node3D in [$Laptop, _selection, $Signal]:
+		prop.transform = Transform3D(counter, counter * SEAT)
+
+
 func _animate(t: float, delta := 0.0) -> void:
-	var active_work := _working and not _listening
+	var active_work := _working and not _listening and not reply.engaged
 	var preparing := _prepare > 0.0 and not _listening and not _asking and not _rest and not _reduced and not _working and _voice <= 0.035
 	var engaged_work := active_work or (preparing and _nod <= 0.0)
 	var snap := not _arms_ready or _reduced or _rest
@@ -217,9 +232,11 @@ func _animate(t: float, delta := 0.0) -> void:
 	var reading := .42 if species == &"pi" else .54
 	var nod := reading if engaged_work else -.22 if _asking or _done else -.09
 	var glance := .05 if engaged_work else .19
-	var track := _has_attention and not _rest and (_listening or _nod > 0.0 or _voice > 0.01 or (_near and not _working and not preparing and not _asking and not _done))
+	var track := _has_attention and not _rest and (reply.engaged or _listening or _nod > 0.0 or _voice > 0.01 or (_near and not _working and not preparing and not _asking and not _done))
 	var target := _aim if track \
 		else Vector2(nod + .032*sin(t*4), glance*sin(t*1.7))
+	if reply.glance:
+		target = Vector2(reading, 0)
 	_look = target if snap else (_look.lerp(target, rate) if delta > 0.0 else _look)
 	var nod_pitch := 0.26 * sin(PI * (1.0 - _nod / NOD_DURATION)) if _nod > 0.0 and not _reduced and not _rest else 0.0
 	var lean_target := 0.025 if _listening and not _reduced and not _rest else 0.0
@@ -227,8 +244,8 @@ func _animate(t: float, delta := 0.0) -> void:
 	var tilt_target := 0.09 if _listening and not _reduced and not _rest else 0.0
 	_tilt = 0.0 if _reduced or _rest else (lerpf(_tilt, tilt_target, rate) if delta > 0.0 else _tilt)
 	var pitch := _look.x + nod_pitch
-	_head.position = SEAT + Vector3(0.0, .5 + .009*sin(t*3) + .034*bounce, _lean) + Cast.neck_shift(pitch, _look.y)
-	_head.rotation = Vector3(pitch, _look.y, -.13 if _asking else _tilt + .055*sin(t*2))
+	_head.position = SEAT + Vector3(0.0, .5 + reply.lift + .009*sin(t*3) + .034*bounce, _lean) + Cast.neck_shift(pitch, _look.y)
+	_head.rotation = Vector3(pitch, _look.y, reply.tilt if reply.engaged else -.13 if _asking else _tilt + .055*sin(t*2))
 	_eye_y = lerpf(_eye_y, -.012 if engaged_work else 0.0, rate)
 	_eyes.position.y = _eye_y
 	var open_target := Cast.FOCUS_EYES if engaged_work else 0.85 if _listening and not _rest else 1.0
