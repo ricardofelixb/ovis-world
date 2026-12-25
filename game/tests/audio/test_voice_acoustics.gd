@@ -91,7 +91,7 @@ func test_distance_softens_only_roaming_speech() -> void:
 	var voice := AudioServer.get_bus_index(&"Voice")
 	check(AudioServer.get_bus_send(reply) == &"Voice" and AudioServer.get_bus_send(voice) == &"Master",
 		"room effects precede the speech fader")
-	check(AudioServer.get_bus_effect_count(reply) == 2, "Reply needs a filter and short reverb")
+	check(AudioServer.get_bus_effect_count(reply) == 4, "Reply needs a filter, short reverb, ear delay and head shadow")
 	actor.position.z = -1
 	speaker._process(1.0)
 	actor.position.z = -12
