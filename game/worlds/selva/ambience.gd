@@ -29,33 +29,38 @@ func mount(director: AudioDirector, room: Node3D, weather: Weather, clock: TimeO
 	var rack := Contract.find_anchor(room, "rack").global_position + Vector3.UP
 	director.add_source("server_fans", &"Ambience", rack, -19, true).area_mask = AudioDirector.SOUND_LAYER
 
-	# Distant twin waterfall pouring into the emerald plunge pool north of the pavilion.
+	# Anchor the roar at the foot of the main cascade.
 	_waterfall = director.add_source("selva_waterfall", &"Ambience", Vector3(0.75, 1.0, -26.8), -8, true)
 	_waterfall.unit_size = 18.0
+	_waterfall.panning_strength = 1.45
 
 	var spread := Node3D.new()
 	spread.name = "JungleSpread"
 	director.add_child(spread)
 
-	# Wide emerald river murmur flowing across the north gorge & around the east flank.
+	# Continuous water and roof rain can spread along the entire deck.
 	_river = director.add_window_bed(spread, "selva_river", Vector3(0.0, -1.5, -14.0), RIVER_SPAN)
 	_rain = director.add_window_bed(spread, "selva_rain_roof", Vector3(-6.0, 5.4, 0.0), RIVER_SPAN)
 
-	# The pavilion is open. Keep the canopy off the glass low-pass and give
-	# each recording one tree so the window spread never echoes a bird call.
-	_jungle_day = director.add_source("selva_jungle_day", &"Ambience", Vector3(-19, 7, -12), -80, true)
-	_jungle_day.unit_size = 12.0
-	_birds = director.add_source("selva_birds", &"Ambience", Vector3(11, 6, 11), -80, true)
-	_birds.unit_size = 10.0
-	_jungle_night = director.add_source("selva_jungle_night", &"Ambience", Vector3(-3, 4, 13), -80, true)
-	_jungle_night.unit_size = 14.0
-	_wind = director.add_source("selva_wind", &"Ambience", Vector3(-13, 8, 10), -80, true)
-	_wind.unit_size = 12.0
+	_jungle_day = _canopy("selva_jungle_day", Vector3(-24, 7, -12), 12.0)
+	_birds = _canopy("selva_birds", Vector3(11, 6, 11), 10.0)
+	_jungle_night = _canopy("selva_jungle_night", Vector3(-3, 4, 13), 14.0)
+	_wind = _canopy("selva_wind", Vector3(-16, 8, 10), 14.0)
 
 	_thunder = director.add_source("selva_thunder", &"Glass", Vector3(2, 9, -22), -8)
 	_thunder.unit_size = 16.0
 	weather.lightning.connect(_rumble)
 	advance(0.0)
+
+
+# One tree per recording, so the window spread never echoes a bird call.
+# Keep leaf and whistle detail across the open sides of the pavilion.
+func _canopy(stem: String, point: Vector3, reach: float) -> AudioStreamPlayer3D:
+	var source := _director.add_source(stem, &"Ambience", point, -80, true)
+	source.unit_size = reach
+	source.panning_strength = 1.8
+	source.attenuation_filter_db = -9.0
+	return source
 
 
 func _rumble() -> void:
