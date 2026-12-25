@@ -2,7 +2,6 @@ extends AudioStreamPlayer3D
 
 signal source_lost
 
-const Binaural = preload("binaural.gd")
 const Occlusion = preload("res://core/audio/occlusion.gd")
 const Sheep = preload("res://characters/sheep/sheep_brain.gd")
 const Cast = preload("res://characters/cast/cast.gd")
@@ -99,7 +98,8 @@ var _room: AudioEffectReverb
 var _acoustics_active := false
 var _cached_actor_id := 0
 var _cached_jaw_bone := -1
-var _ears := Binaural.new()
+var _ears: AudioEffectDelay
+var _shadow: AudioEffectDelay
 var _sample_buf := PackedVector2Array()
 static var _hann := PackedFloat32Array()
 static var _bitrev := PackedInt32Array()
@@ -110,6 +110,8 @@ func mount() -> void:
 	var reply := AudioServer.get_bus_index(bus)
 	_filter = AudioServer.get_bus_effect(reply, 0) as AudioEffectLowPassFilter
 	_room = AudioServer.get_bus_effect(reply, 1) as AudioEffectReverb
+	_ears = AudioServer.get_bus_effect(reply, 2) as AudioEffectDelay
+	_shadow = AudioServer.get_bus_effect(reply, 3) as AudioEffectDelay
 	unit_size = 1.5
 	max_db = 0
 	# Keep Godot's stereo panning, but bound distance loss in _process.
@@ -227,6 +229,7 @@ func _release() -> void:
 		_room.wet = 0.03
 		_room.room_size = 0.22
 		_room.damping = 0.72
+		_binaural(0.0)
 
 
 func _exit_tree() -> void:
@@ -281,8 +284,20 @@ func _mouth(actor: Node3D, pose: SpeechPose, addressing := false) -> void:
 		(actor as DeskMiniature).set_speaking(pose.opening(), pose.width())
 
 
+# Leave queued speech mono. A quick turn must switch the leading ear
+# together with the 3D pan, even while the generator buffer is full.
+func _binaural(side: float) -> void:
+	var left := maxf(0, side)
+	var right := maxf(0, -side)
+	_ears.tap1_delay_ms = left * .58
+	_ears.tap2_delay_ms = right * .58
+	_shadow.tap1_delay_ms = left * .05
+	_shadow.tap2_delay_ms = right * .05
+
+
 func _acoustics(eye: Camera3D, delta: float) -> void:
 	var offset := global_position - eye.global_position
+	_binaural(eye.global_basis.x.dot(offset.normalized()))
 	# Ease into the mouth cone so a nod can't toggle the whole high shelf.
 	var facing := global_basis.z.dot(offset.normalized())
 	var edge := cos(deg_to_rad(emission_angle_degrees))
@@ -347,7 +362,6 @@ func _process(delta: float) -> void:
 		_lead_in = null
 	if not playing and item.data.size() > 0:
 		_gain(1.0)
-		_ears = Binaural.new()
 		play()
 		_playback = get_stream_playback() as AudioStreamGeneratorPlayback
 		_capacity = _playback.get_frames_available()
@@ -361,7 +375,6 @@ func _process(delta: float) -> void:
 		_poses.pop_front()
 		remaining = maxf(0, remaining - step)
 		_pose_elapsed = 0.0
-	var side := eye.global_basis.x.dot(eye.global_position.direction_to(global_position))
 	while playing and _playback.can_push_buffer(WINDOW) and item.cursor < item.data.size():
 		var count := mini(WINDOW, (item.data.size() - item.cursor) >> 1)
 		if count < WINDOW and not item.final:
@@ -374,7 +387,6 @@ func _process(delta: float) -> void:
 		for i in range(count, WINDOW):
 			_sample_buf[i] = Vector2.ZERO
 		_poses.append(envelope(_sample_buf))
-		_ears.apply(_sample_buf, side)
 		_playback.push_buffer(_sample_buf)
 	if not _poses.is_empty():
 		_pose_elapsed += remaining
