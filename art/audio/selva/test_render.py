@@ -14,11 +14,14 @@ import numpy as np
 LOOPS = {
     "selva_waterfall",
     "selva_river",
+    "selva_birds",
+    "selva_wind",
     "selva_jungle_day",
     "selva_jungle_night",
     "selva_rain_roof",
 }
 SHOTS = {
+    "selva_thunder": (8, 18),
     "selva_chime": (1.5, 3.5),
 }
 
@@ -59,6 +62,8 @@ class Library(unittest.TestCase):
         self.assertEqual(stream["codec_name"], "vorbis" if loop else "pcm_s16le")
         self.assertEqual((stream["sample_rate"], stream["channels"], stream["duration_ts"]), ("48000", 1, len(x)))
         low, high = (20, 40) if loop else SHOTS.get(path.stem, (30, 60))
+        if path.stem in {"selva_jungle_day", "selva_jungle_night", "selva_birds"}:
+            low, high = 50, 110
         self.assertTrue(low <= len(x) / 48000 <= high, path.name)
         return x
 
@@ -70,7 +75,7 @@ class Library(unittest.TestCase):
         print(f"{path.name:24} {len(x)/48000:7.3f} {loud:6.1f} {peak:6.1f} {step:6.2f} "
               f"{path.stat().st_size:8}  {digest}")
         self.assertLessEqual(peak, -1, path.name)
-        target = -30 if loop else -26 if path.name == "demo.wav" else -20
+        target = -30 if loop or path.stem == "selva_thunder" else -26 if path.name == "demo.wav" else -20
         self.assertAlmostEqual(loud, target, delta=.6, msg=path.name)
         if loop:
             self.assertLess(step, 1, path.name)
