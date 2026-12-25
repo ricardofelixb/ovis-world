@@ -387,7 +387,8 @@ func _finish(key: String, original: StandardMaterial3D) -> Material:
 		plaster.roughness_texture = null
 		plaster.roughness = 0.88
 		plaster.normal_scale = 0.14
-		plaster.ao_light_affect = 0.10
+		plaster.ao_enabled = false
+		plaster.ao_texture = null
 		plaster.uv1_scale = Vector3(0.65, 0.65, 1.0)
 		return plaster
 

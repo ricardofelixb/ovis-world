@@ -31,7 +31,7 @@ game/worlds/selva/pavilion.scn: {original: true, sha256: 41dc721ac45d1115570388e
 art/vinter/cabin.blend: {original: true, sha256: 2ca229ea112325dab8394d4e9f385061d8ba04dfce91297fff04cdac9a240590}
 assets/vinter/cabin.glb: {original: true, sha256: 6f944db93824c2579ebf7260e94588003d3a4616c6031dde3078831b7f5a5ab2}
 assets/vinter/cabin.json: {original: true, sha256: a891e48a0d99033ed8f72699936a7ad298967e4bcab9878e2e8fb77406a62da5}
-game/worlds/vinter/cabin.scn: {original: true, sha256: 2aef563bf99929bb6a5af8e4160b662c00ca3bc13f73e4004cb1106746dd135d}
+game/worlds/vinter/cabin.scn: {original: true, sha256: 3208a26776ba549ac6fc4b914eea84b2aa7a7a9a026b58f1ae56ef9a2b6fe483}
 game/worlds/vinter/day.lmbake: {original: true, sha256: 6c14d798c4ae1a8a8e9bad70634ce2115404f0d14af724c562542c199e6eda03}
 game/worlds/vinter/night.lmbake: {original: true, sha256: 021ece3bb58c9bac94f03d2e6e399061a1cb65b8294fc3a1178bf3e6480a6f37}
 # Procedural bindings and fabric from art/meridian/finishes.py. Liberation 2 type is rasterized, not bundled.
