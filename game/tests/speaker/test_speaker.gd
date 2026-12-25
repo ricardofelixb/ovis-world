@@ -407,6 +407,7 @@ func test_speaking_cast_keeps_eye_contact_through_a_work_update() -> void:
 	var eye := Camera3D.new()
 	root.add_child(eye)
 	eye.position = Vector3(0, .65, -2)
+	eye.look_at(Vector3.UP * .65)
 	var actor := Speaker.Cast.new()
 	root.add_child(actor)
 	actor.reply.speaking = true
