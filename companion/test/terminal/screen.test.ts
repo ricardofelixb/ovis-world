@@ -306,7 +306,7 @@ test("CSI b repeat border after unchanged prefix releases the resize hold withou
   }
 });
 
-test("large styled post-resize redraws with CSI m and xterm sgr0 resets stay fast", async () => {
+test.serial("large styled post-resize redraws with CSI m and xterm sgr0 resets stay fast", async () => {
   for (const reset of ["\x1b[m", "\x1b(B\x1b[m"]) {
     const frames: ScreenFrame[] = [];
     const screen = new TerminalScreen("desk", m => frames.push(m));
@@ -519,7 +519,7 @@ test("screen headers report mouse/alternate modes and encodeWheel matches active
   expect(screen.encodeWheel({ delta: 1, col: 10, row: 5, shift: false, ctrl: false, alt: false })).toBeUndefined();
 });
 
-test("large alternate grid recovers even when the synchronized first paint never ends", async () => {
+test.serial("large alternate grid recovers even when the synchronized first paint never ends", async () => {
   const frames: ScreenFrame[] = [];
   const screen = new TerminalScreen("desk", frame => frames.push(frame));
   screen.geometry(200, 120);
@@ -538,7 +538,7 @@ test("large alternate grid recovers even when the synchronized first paint never
   screen.clear();
 });
 
-test("small interactive updates flush at up to 60 Hz", async () => {
+test.serial("small interactive updates flush at up to 60 Hz", async () => {
   let count = 0;
   const screen = new TerminalScreen("desk", m => {
     if (m.type === "desk.terminal.rows") count++;
@@ -557,7 +557,7 @@ test("small interactive updates flush at up to 60 Hz", async () => {
   screen.clear();
 });
 
-test("a 2 MB/s burst skips blocked pictures but never drops bytes or exceeds 30 Hz", async () => {
+test.serial("a 2 MB/s burst skips blocked pictures but never drops bytes or exceeds 30 Hz", async () => {
   const times: number[] = [];
   let blocked = true;
   let cells: DecodedCell[] = [];

@@ -113,7 +113,7 @@ test("warm passive focus switches panes, drops old streams and disposes on disco
   expect(h.connections()).toBe(0);
 });
 
-test("four desks include the active one; a hit promotes it and eviction and shutdown dispose WASM", async () => {
+test.serial("four desks include the active one; a hit promotes it and eviction and shutdown dispose WASM", async () => {
   const engines = spyOn(ghostty, "newEngine");
   try {
     await using h = await setup();
@@ -208,7 +208,7 @@ test("a failed drive check demotes without ever sizing or arming the pane", asyn
   expect(h.writes()).toBeEmpty();
 });
 
-test("viewer theme swaps on a lead and reparented helper do not send host traffic or revoke input", async () => {
+test.serial("viewer theme swaps on a lead and reparented helper do not send host traffic or revoke input", async () => {
   using local = device();
   await Bun.write(local.config, dark);
   await using h = await setup();
@@ -970,7 +970,7 @@ test("direct sizing sit holds stale pre-SIGWINCH replay until synchronized live 
 const panel = { cols: 262, rows: 72 };
 const defaultPty = { cols: 200, rows: 120 };
 for (const [name, liveGrid] of [["reverted", defaultPty], ["unchanged", panel], ["unknown", undefined]] as const) {
-  test(`cached direct attach without pane-geometry: ${name} host grid`, async () => {
+  test.serial(`cached direct attach without pane-geometry: ${name} host grid`, async () => {
     await using h = await setup({ silentAttach: true, manualGeometry: true, geometry: liveGrid, liveGrid });
     const sit = () => { h.begin(); h.resize(panel.cols, panel.rows); };
     const attaches = () => h.log.frames.filter(f => f.type === "attach");
@@ -1053,7 +1053,7 @@ test("direct sizing sit on a resized-back cached desk holds stale replay behind 
   expect(h.pictures.slice(picsBefore)).toEqual(["desk.terminal.grid", "desk.terminal.rows"]);
 });
 
-test("revisiting a matching-size desk with redundant host pane-geometry skips the 450 ms resize hold", async () => {
+test.serial("revisiting a matching-size desk with redundant host pane-geometry skips the 450 ms resize hold", async () => {
   const geometry = { cols: 132, rows: 42 };
   await using h = await setup({ silentAttach: true, geometry, liveGrid: geometry });
   h.begin();
