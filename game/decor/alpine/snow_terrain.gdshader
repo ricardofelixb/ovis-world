@@ -137,17 +137,17 @@ void fragment() {
 	vec2 snow_grad = drift_a.yz * vec2(0.18, 0.44) * 0.35 + drift_b.yz * vec2(0.75, 1.35) * 0.14;
 
 	// Physically calibrated Nordic snow albedo (bloom-free under 4.05 noon sun; deep glacier-blue shadows!).
-	vec3 snow_shadow_tint = mix(vec3(0.34, 0.46, 0.66), vec3(0.54, 0.66, 0.82), daylight);
-	vec3 snow_crest_tint = mix(vec3(0.66, 0.76, 0.90), vec3(0.79, 0.83, 0.89), daylight);
+	vec3 snow_shadow_tint = mix(vec3(0.32, 0.44, 0.64), vec3(0.50, 0.62, 0.78), daylight);
+	vec3 snow_crest_tint = mix(vec3(0.64, 0.74, 0.88), vec3(0.73, 0.78, 0.85), daylight);
 	vec3 snow_col = mix(snow_shadow_tint, snow_crest_tint, smoothstep(0.20, 0.84, drift_h));
-	float snow_rough = mix(0.76, 0.58, drift_h);
+	float snow_rough = mix(0.78, 0.60, drift_h);
 	float snow_ao = 1.0;
 
 	if (use_snow_textures) {
 		vec3 suvw = v_world_pos * snow_uv_scale;
 		vec4 stex = project_triplanar(snow_albedo_tex, suvw, tw);
-		snow_col = mix(snow_col, stex.rgb * mix(vec3(0.70, 0.78, 0.90), vec3(0.82, 0.86, 0.91), daylight), 0.74);
-		snow_rough = mix(snow_rough, clamp(stex.a, 0.42, 0.92), 0.75);
+		snow_col = mix(snow_col, stex.rgb * mix(vec3(0.68, 0.76, 0.88), vec3(0.75, 0.80, 0.86), daylight), 0.74);
+		snow_rough = mix(snow_rough, clamp(stex.a, 0.44, 0.92), 0.75);
 		if (use_snow_ao) {
 			snow_ao = project_triplanar(snow_ao_tex, suvw, tw).r;
 		}

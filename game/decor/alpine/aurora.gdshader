@@ -98,8 +98,9 @@ void fragment() {
 	float rim_boost = exp(-v_rel * 12.5) * 1.35;
 	float glow = edge_x * vertical_env * ray_sheen * (0.10 + 0.90 * ribbon_pockets) * (1.0 + rim_boost);
 
-	// Translucent photographic aurora curtains letting deep starry sky shine clearly around every fold!
-	float strength = glow * master * 0.72;
+	// Linear additive blending (render_mode blend_add = ALBEDO * ALPHA + DST):
+	// avoid multiplying strength into both ALBEDO and ALPHA so faint vertical ray striations stay crisp.
+	float strength = glow * master * 0.44;
 	ALBEDO = max(col * strength, vec3(0.0));
-	ALPHA = clamp(strength, 0.0, 0.72);
+	ALPHA = 1.0;
 }

@@ -472,10 +472,11 @@ class ChartMeshBuilder:
         for r in range(segs_len + 1):
             v = r / segs_len
             sin_v = math.sin(math.pi * clamp(v, 0.04, 0.96))
-            # Tapered irregular drift ribbon: wider near mid-bough, feathering to a fine point before tips.
-            w_prof = (sin_v ** 0.65) * (1.02 - 0.34 * v)
-            half_w = max(0.022, 0.5 * max_width * w_prof)
-            thick_v = thickness * (sin_v ** 0.72) * (1.04 - 0.28 * v)
+            # Tapered irregular drift ribbon: slim near inner bough, cresting mid-bough, feathering before tips.
+            inner_taper = smoothstep(0.0, 0.34, v)
+            w_prof = (sin_v ** 0.68) * (0.48 + 0.56 * inner_taper) * (1.04 - 0.34 * v)
+            half_w = max(0.018, 0.5 * max_width * w_prof)
+            thick_v = thickness * (sin_v ** 0.78) * (0.56 + 0.48 * inner_taper) * (1.04 - 0.28 * v)
 
             # Hug the bough's exact world-Z gravity droop so snow ledges perch naturally ON TOP.
             arch_z = length * (0.04 * math.sin(math.pi * v) - droop * (v * v))
@@ -871,7 +872,7 @@ def build_snow_spruce(
             radial = Vector((math.cos(ang), math.sin(ang), 0.0))
             side = Vector((-math.sin(ang), math.cos(ang), 0.0))
 
-            pitch_deg = rng.uniform(-19.0, -11.0) * (1.0 - tf) + rng.uniform(-6.0, 5.0) * tf
+            pitch_deg = rng.uniform(-19.0, -11.0) * (1.0 - tf) + rng.uniform(-10.0, -2.0) * tf
             pitch = math.radians(pitch_deg)
             fwd = (radial * math.cos(pitch) + Vector((0, 0, math.sin(pitch)))).normalized()
             upv = side.cross(fwd).normalized()
@@ -974,40 +975,43 @@ def build_snow_spruce(
                     sway_tip=0.72,
                 )
 
-            # Upper-crown trunk-hugging shoots filling any vertical gap between upper whorls.
-            if tf >= 0.50 and k % 2 == 0:
-                hug_orig = trunk_center_at(clamp(t_local - 0.024, 0.10, 0.92))
-                hug_fwd = (radial * 0.86 + Vector((0, 0, -0.50))).normalized()
-                hug_up = side.cross(hug_fwd).normalized()
+            # Upper-crown trunk-hugging shoots on every bough filling vertical gaps between upper whorls.
+            if tf >= 0.48:
+                hug_orig = trunk_center_at(clamp(t_local - 0.022, 0.10, 0.92))
+                hug_ang = ang + rng.uniform(-0.28, 0.28)
+                hug_rad = Vector((math.cos(hug_ang), math.sin(hug_ang), 0.0))
+                hug_side = Vector((-math.sin(hug_ang), math.cos(hug_ang), 0.0))
+                hug_fwd = (hug_rad * 0.84 + Vector((0, 0, -0.54))).normalized()
+                hug_up = hug_side.cross(hug_fwd).normalized()
                 b.add_needle_frond(
                     origin=hug_orig,
                     forward=hug_fwd,
-                    right=side,
+                    right=hug_side,
                     up=hug_up,
-                    length=max(0.32, blen * 0.72),
-                    max_width=max(0.24, frond_w * 0.82),
-                    droop=0.16,
+                    length=max(0.36, blen * 0.76),
+                    max_width=max(0.28, frond_w * 0.86),
+                    droop=0.18,
                     v_camber=-0.22,
                     twist=rng.uniform(-0.16, 0.16),
                     mat_idx=M_NEEDLE,
                     segs_len=2,
                     ao_base=0.18,
-                    ao_tip=0.78,
+                    ao_tip=0.80,
                     height_frac=t_local,
                     frost_base=0.0,
-                    frost_tip=0.18,
+                    frost_tip=0.16,
                     sway_base=0.30,
                     sway_tip=0.80,
                 )
 
-            # Delicate sculpted snow ribbon perched ONLY along upper sunlit bough spine (~30% snow, ~70% dark green!).
-            # Narrow & sleek along the branch so dark evergreen needles frame BOTH sides and extend past tips.
-            has_snow_ledge = blen > 0.42 and (tf > 0.58 or (k + tier) % 3 != 0)
+            # Delicate sculpted snow ribbon perched ONLY along mid-to-outer upper sunlit bough spine (~30% snow, ~70% dark green!).
+            # Starts cleanly outward from the trunk (start_v=0.16..0.20) so no isolated white nubs sit across the trunk center.
+            has_snow_ledge = blen > 0.48 and (tf > 0.60 or (k + tier) % 3 != 0)
             if has_snow_ledge:
-                pillow_len = blen * rng.uniform(0.56, 0.72)
-                pillow_w = frond_w * rng.uniform(0.32, 0.44)
-                pillow_thick = clamp(0.032 + 0.036 * (1.0 - 0.40 * tf) * rng.uniform(0.85, 1.15), 0.028, 0.068)
-                start_v = 0.08
+                pillow_len = blen * rng.uniform(0.50, 0.64)
+                pillow_w = frond_w * rng.uniform(0.32, 0.42)
+                pillow_thick = clamp(0.030 + 0.034 * (1.0 - 0.42 * tf) * rng.uniform(0.85, 1.15), 0.026, 0.064)
+                start_v = rng.uniform(0.16, 0.20)
                 start_arch = blen * (0.04 * math.sin(math.pi * start_v) - droop * (start_v * start_v))
                 pillow_origin = origin + fwd * (blen * start_v) + Vector((0.0, 0.0, start_arch + 0.015))
                 b.add_snow_pillow(
@@ -1028,14 +1032,22 @@ def build_snow_spruce(
                 )
         ang_accum += golden
 
-    # 3. Continuous lush tapering Norway spruce apical spire (6 tightly overlapping mini-whorls, ZERO bare trunk gaps!).
-    for sub_t, sub_rad in ((0.870, 0.30), (0.892, 0.25), (0.914, 0.20), (0.936, 0.155), (0.958, 0.11), (0.978, 0.07)):
+    # 3. Continuous lush tapering Norway spruce apical spire (7 tightly overlapping mini-whorls, ZERO bare trunk gaps!).
+    for sub_t, sub_rad in (
+        (0.850, 0.33),
+        (0.874, 0.28),
+        (0.896, 0.23),
+        (0.918, 0.185),
+        (0.940, 0.14),
+        (0.962, 0.10),
+        (0.980, 0.065),
+    ):
         apex_orig = trunk_center_at(sub_t)
         for k in range(6):
             ang = ang_accum + k * (math.tau / 6.0) + sub_t * 15.0
             radial = Vector((math.cos(ang), math.sin(ang), 0.0))
             side = Vector((-math.sin(ang), math.cos(ang), 0.0))
-            lift = -0.14 + 0.58 * ((sub_t - 0.870) / 0.110)
+            lift = -0.18 + 0.62 * ((sub_t - 0.850) / 0.130)
             fwd = (radial * 0.88 + Vector((0, 0, lift))).normalized()
             upv = side.cross(fwd).normalized()
             mlen = max_radius * sub_rad * rng.uniform(0.92, 1.16)
@@ -1045,8 +1057,8 @@ def build_snow_spruce(
                 right=side,
                 up=upv,
                 length=mlen,
-                max_width=mlen * 0.78,
-                droop=0.10 * (1.0 - (sub_t - 0.870) * 5.0),
+                max_width=mlen * 0.80,
+                droop=0.11 * (1.0 - (sub_t - 0.850) * 4.5),
                 v_camber=-0.16,
                 twist=rng.uniform(-0.14, 0.14),
                 mat_idx=M_NEEDLE,
@@ -1054,20 +1066,20 @@ def build_snow_spruce(
                 ao_base=0.34,
                 ao_tip=0.96,
                 height_frac=sub_t,
-                frost_base=0.10,
-                frost_tip=0.44,
+                frost_base=0.08,
+                frost_tip=0.40,
                 sway_base=0.60,
                 sway_tip=1.0,
             )
-            if sub_t < 0.940 and k % 2 == 0:
+            if sub_t < 0.910 and k % 2 == 0:
                 b.add_snow_pillow(
-                    origin=apex_orig + fwd * (mlen * 0.08) + Vector((0, 0, 0.012)),
+                    origin=apex_orig + fwd * (mlen * 0.18) + Vector((0, 0, 0.012)),
                     forward=fwd,
                     right=side,
                     up=Vector((0.0, 0.0, 1.0)),
-                    length=mlen * 0.58,
-                    max_width=mlen * 0.34,
-                    thickness=0.032,
+                    length=mlen * 0.50,
+                    max_width=mlen * 0.30,
+                    thickness=0.028,
                     droop=0.06,
                     mat_idx=M_SNOW,
                     segs_len=3,
@@ -1605,12 +1617,12 @@ def main() -> None:
     # Nordic snow-laden conifers (slender layered dark evergreen silhouette + delicate top snow ledges).
     build_snow_spruce(
         "SM_SnowSpruceTall", mats,
-        height=13.2, max_radius=2.60, num_tiers=16, seed=1041,
+        height=13.2, max_radius=2.60, num_tiers=18, seed=1041,
         location=Vector((-18.0, 0.0, 0.0)), skirt_start=0.07, pillow_detail=(5, 5),
     )
     build_snow_spruce(
         "SM_SnowSpruceMid", mats,
-        height=8.8, max_radius=2.20, num_tiers=13, seed=2187,
+        height=8.8, max_radius=2.20, num_tiers=15, seed=2187,
         location=Vector((-10.0, 0.0, 0.0)), skirt_start=0.06, pillow_detail=(5, 5),
     )
     build_snow_pine_twisted(mats, location=Vector((-2.0, 0.0, 0.0)))
