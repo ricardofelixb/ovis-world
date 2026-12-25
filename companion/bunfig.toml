@@ -2,3 +2,14 @@
 # The pinned workspace ships its own tests, outside World's test suite.
 root = "test"
 preload = ["./test/verify-ovis.ts"]
+# Isolated timer-bound suites that run safely with concurrent tests.
+concurrentTestGlob = [
+  "**/voice/talk.test.ts",
+  "**/ipc/send.test.ts",
+  "**/terminal/screen.test.ts",
+  "**/terminal/input.test.ts",
+  "**/ipc/visible-preview.test.ts",
+  "**/ovis/observe.test.ts",
+  "**/ipc/preview.test.ts",
+  "**/ipc/activity.test.ts",
+]

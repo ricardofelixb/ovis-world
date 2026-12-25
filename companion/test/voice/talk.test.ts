@@ -281,7 +281,8 @@ test.each(["accepted", "draft"])("a final seen before the %s receipt can't speak
   await Bun.sleep(120);
   try { expect(f.requests).toBeEmpty(); } finally { gate.resolve(); }
   expect(await sent).toMatchObject({ error: receipt === "accepted" ? "" : expect.stringMatching(/draft/i) });
-  await Bun.sleep(120);
+  if (receipt === "accepted") for (let i = 0; i < 100 && !f.requests.length; i++) await Bun.sleep(10);
+  else await Bun.sleep(120);
   expect(f.requests.map(r => r.text)).toEqual(receipt === "accepted" ? ["Orion rises."] : []);
 });
 
@@ -510,6 +511,7 @@ test.each(["speech.stop", "voice.cancel"] as const)("%s only cancels its own pla
   f.card.action({ type });
   f.page.turns.push(turn("user", "Chart the southern sky", "3"), turn("assistant", "Clear.", "4"));
   await f.status("done", 1);
+  if (type === "speech.stop") for (let i = 0; i < 100 && !f.requests.length; i++) await Bun.sleep(10);
   expect(f.requests.map(r => r.text)).toEqual(type === "speech.stop" ? ["Clear."] : []);
 });
 
