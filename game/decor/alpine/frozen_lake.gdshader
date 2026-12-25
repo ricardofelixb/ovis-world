@@ -216,8 +216,10 @@ void fragment() {
 	float night_aurora = (1.0 - smoothstep(0.04, 0.25, daylight)) * (1.0 - snow_amount * 0.45);
 	if (night_aurora > 0.01 && refl_world.z < -0.05) {
 		float au_x = refl_world.x * 2.4 + sin(t * 0.12 + refl_world.z * 2.5) * 0.38;
-		float ribbon1 = exp(-pow((au_x - 0.12) * 1.45, 2.0));
-		float ribbon2 = exp(-pow((au_x + 0.42) * 1.80, 2.0)) * 0.65;
+		float r1 = (au_x - 0.12) * 1.45;
+		float r2 = (au_x + 0.42) * 1.80;
+		float ribbon1 = exp(-(r1 * r1));
+		float ribbon2 = exp(-(r2 * r2)) * 0.65;
 		float alt = smoothstep(0.04, 0.22, refl_world.y) * (1.0 - smoothstep(0.26, 0.60, refl_world.y));
 		float rays = 0.62 + 0.38 * sin(au_x * 18.0 + t * 0.35);
 		vec3 aurora_col = mix(vec3(0.18, 0.84, 0.54), vec3(0.46, 0.28, 0.72), smoothstep(0.16, 0.45, refl_world.y));

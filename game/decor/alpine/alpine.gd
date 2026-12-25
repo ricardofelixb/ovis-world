@@ -288,7 +288,7 @@ func _setup_materials() -> void:
 	_snow_pillow_mat.shader = SNOW_TERRAIN_SHADER
 	_snow_pillow_mat.set_shader_parameter(&"surface_mode", 2)
 	_snow_pillow_mat.set_shader_parameter(&"lake_level", LAKE_LEVEL)
-	_snow_pillow_mat.set_shader_parameter(&"sway_strength", 0.10)
+	_snow_pillow_mat.set_shader_parameter(&"sway_strength", 0.09)
 
 	_rock_mat.shader = ALPINE_ROCK_SHADER
 	_rock_mat.set_shader_parameter(&"lake_level", LAKE_LEVEL)
