@@ -400,3 +400,29 @@ func test_only_the_speaker_swivels_and_returns_to_a_rotated_desk() -> void:
 	speaker.free()
 	desk.free()
 	eye.free()
+
+
+func test_speaking_cast_keeps_eye_contact_through_a_work_update() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var eye := Camera3D.new()
+	root.add_child(eye)
+	eye.position = Vector3(0, .65, -2)
+	var actor := Speaker.Cast.new()
+	root.add_child(actor)
+	actor.reply.speaking = true
+	var head := actor.get_node("Head") as Node3D
+	for i in 120:
+		actor._process(.01)
+	var tilt := head.rotation.z
+	actor.set_mood(&"stab")
+	check(actor.basis.z.z < -.97, "work status cannot snap an active speaker to the keyboard")
+	eye.rotate_y(PI)
+	actor._process(.01)
+	check(absf(head.rotation.z - tilt) < .02, "curious tilt eases in")
+	for i in 60:
+		actor._process(.01)
+	check(head.rotation.z > tilt + .05, "speaker tilts when the listener turns away")
+	actor.set_reduced_motion(true)
+	check(actor.basis.is_equal_approx(Basis.IDENTITY), "reduced motion restores seated pose")
+	actor.free()
+	eye.free()
