@@ -20,6 +20,12 @@ art/meridian/studio.blend: {original: true, sha256: e10f77834e034253f7c74629ae4b
 assets/meridian/studio.glb: {original: true, sha256: e411e909dbc1039454e7e9ba92f9e325eeb1d21f9881b12c9a1ca6031e6190bd}
 assets/meridian/studio.json: {original: true, sha256: 55173cd832652153c9741fac53dfad7427fe538168ac079a63fb47c9fa685c28}
 game/worlds/meridian/studio.scn: {original: true, sha256: 883550bbd2610c7cb68634dccda9cc4d0b465546ca3e6c6d0f347b284dc2caac}
+
+# Selva pavilion. Original geometry from art/selva/build_pavilion.py, packed with art/selva/pack_pavilion.gd.
+art/selva/pavilion.blend: {original: true, sha256: e68e7706377d2750a387fafa9e0954267267cadd994c640391751974992e8565}
+assets/selva/pavilion.glb: {original: true, sha256: fd5d39281c0b8a58240cf86203f0ae47d888d9fd7f6af49f1cc4cf1d609fe3ab}
+assets/selva/pavilion.json: {original: true, sha256: d714d6e9f4357ee0bb0aa033bf822922d5617f141a9d413bf1bccfcdf2548248}
+game/worlds/selva/pavilion.scn: {original: true, sha256: 089e3ba57a5796fd9b12ebe9683fe216b03da70964b78d38b7a45dc38a214a6b}
 # Procedural bindings and fabric from art/meridian/finishes.py. Liberation 2 type is rasterized, not bundled.
 game/worlds/meridian/bindings_color.res: {original: true, size: [2048, 2048], sha256: fceeb3b4920d8a91f26ca5189c314362567a278d6b6672927150e5b05c7bf748}
 game/worlds/meridian/bindings_normal.res: {original: true, size: [2048, 2048], sha256: 7de9046c747941144461d2b91ec1e71179f69bfd8caa25fc55c29d8d78abcb05}
@@ -40,6 +46,12 @@ assets/meridian/desk/folio.json: {original: true, sha256: 034527d0611f6efe59b637
 game/worlds/meridian/desk/folio.scn: {original: true, sha256: 3ef62dcdb02dbe9e3224e28f135f7b272c9806a0c5cef778ea525e92554874fa}
 game/worlds/meridian/desk/floor_shadow.res: {original: true, size: [512, 512], sha256: 13a57664c9fba77ae261b09464365e2c7c38b38017df7c13e0ebeb707e739857}
 game/worlds/meridian/desk/joinery.lmbake: {original: true, sha256: acb00f228f692736e23a83aa3ac26a9c429089c48409c30b9fb4f52b6108d830}
+
+# Selva jungle kit: sculpted basalt cliffs, waterfall ledges, boulders and individual-leaf flora.
+art/selva/jungle_kit.blend: {original: true, sha256: 432aa86abdaa814aa655ffcd8548b0fd041229f4ea0a3a6de09992867b3d4b2e}
+assets/selva/jungle_kit.glb: {original: true, sha256: 1b32735b48db7f1f9d00e3cb225233e8b3f802ed11681eacca5775c10c9817db}
+assets/selva/jungle_kit.json: {original: true, sha256: fa9807deedccc248e205e062ed494ac18437f3922c7f685015ce9ea73950bf42}
+game/decor/jungle/jungle_kit.scn: {original: true, sha256: 7aab1f9a948f6fe57f615baf1f8aaee768523a254ef9b5bbf795d9415fd0a1f7}
 
 game/core/terminal/JetBrainsMono-Regular.ttf:
   source: https://github.com/JetBrains/JetBrainsMono/blob/v2.304/fonts/ttf/JetBrainsMono-Regular.ttf

@@ -1,0 +1,267 @@
+extends "res://tests/case.gd"
+
+const WorldContract = preload("res://core/world_contract.gd")
+const WorldLoader = preload("res://core/world_loader.gd")
+const SessionState = preload("res://core/session.gd")
+const AudioDirector = preload("res://core/audio/audio_director.gd")
+const OfficeOverview = preload("res://core/interaction/office_overview.gd")
+const Desktop = preload("res://core/interaction/desktop.gd")
+const Pendant = preload("res://worlds/shared/pendant.gd")
+const Jungle = preload("res://decor/jungle/jungle.gd")
+const Atmosphere = preload("res://worlds/selva/atmosphere.gd")
+const SelvaFloor = preload("res://worlds/selva/floor.gd")
+
+
+func test_selva_contract_profile_and_clearance() -> void:
+	var path := "res://worlds/selva/selva.tscn"
+	check(ResourceLoader.exists(path), "Selva scene exists")
+	if not ResourceLoader.exists(path):
+		return
+	var tree := Engine.get_main_loop() as SceneTree
+	var world := (load(path) as PackedScene).instantiate() as Node3D
+	tree.root.add_child(world)
+
+	var missing := WorldContract.validate(world)
+	check(missing.is_empty(), "Selva satisfies WorldContract: %s" % [missing])
+	check(WorldContract.is_playable(world), "Selva reports playable")
+
+	var profile := WorldContract.profile_of(world)
+	check(profile.id == &"selva", "Profile id is selva")
+	check(profile.display_name == "Selva", "Profile display_name is Selva")
+	check(profile.desk_scene != null, "Profile provides HeroDesk scene")
+	check(profile.room_names == PackedStringArray(["River Hall", "Canopy Veranda", "Bamboo Study"]),
+		"Profile room names match Selva zones")
+	check(profile.sound_zones.size() >= 4, "Profile declares spatial sound zones")
+
+	var plan := profile.floor_plan as SelvaFloor
+	check(plan != null, "Profile provides SelvaFloor plan")
+	if plan:
+		check(SelvaFloor.STATIONS.size() == 12, "Selva defines 12 stations")
+		check(plan.pr_boards().size() == 3, "Selva defines 3 PR boards")
+		check(plan.surface(Vector3(0.0, 0.0, 2.0)) == "travertine", "Central runner is travertine")
+		check(plan.surface(Vector3(6.0, 0.0, -2.0)) == "oak", "Teak decks map to oak footsteps")
+		check(plan.surface(Vector3(-15.5, 0.0, -0.35)) == "rug", "Salon jute rug maps to rug footsteps")
+		check(plan.room_at(Vector3(5.2, 0.0, -3.65)) == 0, "River Hall room_at")
+		check(plan.room_at(Vector3(-5.4, 0.0, -3.65)) == 1, "Canopy Veranda room_at")
+		check(plan.room_at(Vector3(-21.2, 0.0, -3.65)) == 2, "Bamboo Study room_at")
+		check(not plan.glass_partitions().is_empty(), "Slatted bamboo screens registered")
+		check(plan.doorway_wall(true).is_empty(), "Freestanding solid bookcase does not invent an inward doorway")
+		check(not plan.doorway_wall(false).is_empty(), "Slatted screen doorway wall defined")
+		var acoustics := plan.room_acoustics(Vector3(5.2, 0.0, -3.65))
+		var wet: float = acoustics.get("wet_scale", 1.0)
+		check(wet < 0.75, "Open-air pavilion acoustics stay gentle")
+
+	var slots := world.find_children("desk_slot_*", "Node3D", true, false)
+	check(slots.size() == 12, "Selva spawns 12 desk_slot_* anchors")
+	for slot: Node in slots:
+		var pendant_val: Variant = slot.get_meta(&"pendant", null)
+		check(pendant_val is Pendant, "Each desk slot has a Pendant-typed lantern light")
+		if pendant_val is Pendant:
+			var p: Pendant = pendant_val
+			check(p.get_child_count(true) > 0 and p.get_child(0, true) is MeshInstance3D,
+				"Lantern pendant exposes halo core at child index 0")
+
+	var jungle := world.get_node("Jungle") as Jungle
+	check(jungle != null, "Selva mounts Jungle exterior")
+	if jungle:
+		check(jungle.get_clearance_violations().is_empty(), "Zero jungle clearance violations inside pavilion")
+
+	world.free()
+
+
+func test_selva_real_poly_haven_pbr_bindings() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var world := (load("res://worlds/selva/selva.tscn") as PackedScene).instantiate() as Node3D
+	tree.root.add_child(world)
+
+	var expected_pavilion := {
+		"Deck": "res://decor/finishes/teak.tres",
+		"Lanterns": "res://decor/finishes/rattan.tres",
+		"Rugs": "res://decor/finishes/jute_rug.tres",
+		"Columns": "res://decor/finishes/mossy_rock.tres",
+	}
+	for part_name: String in expected_pavilion:
+		var mi := world.get_node_or_null("Pavilion/" + part_name) as MeshInstance3D
+		check(mi != null, "Pavilion has %s" % part_name)
+		if mi and mi.mesh:
+			var found := false
+			for s in mi.mesh.get_surface_count():
+				var mat := mi.get_active_material(s)
+				if mat and mat.resource_path == expected_pavilion[part_name]:
+					found = true
+					break
+			check(found, "Pavilion/%s binds real Poly Haven finish %s" % [part_name, expected_pavilion[part_name]])
+
+	var jungle := world.get_node("Jungle") as Jungle
+	var rock_tex: bool = jungle._rock_mat.get_shader_parameter(&"use_textures") == true
+	var rock_ao: bool = jungle._rock_mat.get_shader_parameter(&"use_ao") == true
+	var terr_tex: bool = jungle._terrain_mat.get_shader_parameter(&"use_textures") == true
+	var terr_ao: bool = jungle._terrain_mat.get_shader_parameter(&"use_ao") == true
+	check(rock_tex, "Jungle rock binds real Poly Haven textures")
+	check(rock_ao, "Jungle rock binds real Poly Haven AO")
+	check(terr_tex, "Jungle terrain binds real Poly Haven textures")
+	check(terr_ao, "Jungle terrain binds real Poly Haven AO")
+	check(jungle._bark_textured, "Jungle bark binds real Poly Haven textures")
+	check(jungle._bark_mat.albedo_texture != null and jungle._bark_mat.normal_texture != null,
+		"Jungle bark has real albedo and normal maps")
+
+	world.free()
+
+
+func test_selva_lightmap_bakes_self_contained_and_valid() -> void:
+	var room := (load("res://worlds/selva/selva.tscn") as PackedScene).instantiate() as Node3D
+	var gi := room.get_node("NightGI") as LightmapGI
+	check(gi != null and gi.light_data != null, "Selva NightGI mounts night.lmbake")
+
+	var uids: Dictionary[int, String] = {}
+	for name: String in ["night", "day"]:
+		var path := "res://worlds/selva/%s.lmbake" % name
+		check(ResourceLoader.exists(path), "Lightmap bake exists: %s" % path)
+		var deps := ResourceLoader.get_dependencies(path)
+		check(deps.is_empty(), "%s has zero external dependencies: %s" % [path, deps])
+		var bake := load(path) as LightmapGIData
+		check(bake != null, "%s loads as LightmapGIData" % path)
+		if bake:
+			check(bake.get_user_count() > 0, "%s has baked mesh users" % path)
+			check(not bake.lightmap_textures.is_empty(), "%s has embedded lightmap_textures" % path)
+			if name == "day":
+				check(not bake.shadowmask_textures.is_empty(), "day.lmbake has embedded shadowmask_textures")
+			for idx in bake.get_user_count():
+				var up := bake.get_user_path(idx)
+				check(gi.get_node_or_null(up) is MeshInstance3D, "%s user path valid: %s" % [name, up])
+		if FileAccess.file_exists("res://.godot/uid_cache.bin") or not OS.has_feature("editor"):
+			var uid := ResourceLoader.get_resource_uid(path)
+			check(uid != ResourceUID.INVALID_ID and not uids.has(uid), "Unique valid UID for %s" % name)
+			uids[uid] = name
+
+	room.free()
+
+
+func test_selva_loader_desktop_overview_audio_and_transitions() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var session := tree.root.get_node("Session") as SessionState
+	var prior_reduced := session.reduced_motion
+	var prior_preset := session.graphics.preset
+	session.reduced_motion = true
+
+	var loader := WorldLoader.new()
+	tree.root.add_child(loader)
+	loader.switch_to(&"selva")
+
+	var world := loader.world
+	check(world != null and world.name == &"Selva", "WorldLoader switches cleanly to Selva")
+	check(loader.binder != null and loader.binder.stations.size() == 12, "DeskBinder binds all 12 Selva stations")
+	check(loader.binder.board.is_inside_tree() and loader.binder.rack.is_inside_tree(),
+		"DeskBinder mounts OperationsBoard and HelperRack in Selva")
+	check(loader.binder.pr_boards.boards.size() == 3, "DeskBinder mounts all 3 PR boards in Selva")
+
+	var atmo := world.get_node("Atmosphere") as Atmosphere
+	check(atmo != null, "WorldLoader mounts Selva Atmosphere")
+
+	# Test Desktop controls + AudioDirector integration.
+	var settings := CanvasLayer.new()
+	settings.visible = false
+	world.add_child(settings)
+	var desktop := Desktop.new()
+	world.add_child(desktop)
+	var eye := loader.user.get_child(0) as Camera3D
+	desktop.setup(world, loader.user, settings, loader.binder)
+	check(desktop.audio != null, "Desktop mounts AudioDirector on Selva")
+	var audio := desktop.audio as AudioDirector
+	check(audio.zone_send_at(Vector3(0.0, 1.65, 3.5)) > 0.0, "Lobby sound zone active")
+	check(audio.find_child("selva_waterfall", true, false) != null, "Spatial waterfall stem mounted")
+	check(audio.find_child("selva_river*", true, false) != null, "Spatial river bed mounted")
+	check(audio.find_child("selva_jungle_day*", true, false) != null, "Spatial daytime jungle bed mounted")
+	check(audio.find_child("selva_jungle_night*", true, false) != null, "Spatial nighttime jungle bed mounted")
+	check(audio.find_child("selva_rain_roof*", true, false) != null, "Spatial rain roof bed mounted")
+
+	# Exercise OfficeOverview cutaway & full visibility restoration.
+	var roof := world.get_node("Pavilion/RoofSoffit") as GeometryInstance3D
+	var shingles := world.get_node("Pavilion/RoofShingles") as GeometryInstance3D
+	var lanterns := world.get_node("Pavilion/Lanterns") as GeometryInstance3D
+	var sign1 := world.get_node("room_sign_1") as GeometryInstance3D
+	var overview := OfficeOverview.new()
+	world.add_child(overview)
+	overview.open(loader.binder, eye)
+	overview.advance(1.0)
+	check(overview.visible, "OfficeOverview opens on Selva")
+	check(not roof.visible and not shingles.visible and not lanterns.visible and not sign1.visible,
+		"Cutaway hides Selva roof, shingles, lanterns, and room signs")
+	check(overview.desks._headers.size() == 3, "OfficeOverview displays all 3 Selva zone headers")
+	overview.close()
+	check(roof.visible and shingles.visible and lanterns.visible and sign1.visible,
+		"Closing OfficeOverview restores Selva roof, lanterns, and signs")
+	check(is_zero_approx(roof.transparency) and is_zero_approx(lanterns.transparency),
+		"Closing OfficeOverview restores exact transparency")
+	overview.free()
+
+	# Exercise day / golden-hour / night / rain / low-detail / reduced-motion transitions.
+	var curtain := world.get_node("RainCurtain") as MeshInstance3D
+	var gi := world.get_node("NightGI") as LightmapGI
+	var moon := world.get_node("Lighting/Moon") as SpotLight3D
+	var salon := world.get_node("Lighting/Salon") as SpotLight3D
+
+	atmo.capture(10.5, &"clear", false)
+	check(not curtain.visible, "Rain curtain hidden on clear morning")
+	check(gi.light_data == Atmosphere.DAY, "Daytime swaps to day.lmbake")
+	var salon_clear := salon.light_energy
+	# Live overcast shift without re-initializing must update daytime accent fills.
+	atmo.weather.set_state(&"overcast", 0.0)
+	atmo._apply(false)
+	check(salon.light_energy > salon_clear, "Daytime accent fill lifts under overcast clouds")
+	audio._process(0.05)
+
+	atmo.capture(17.5, &"clear", false)
+	check(atmo.clock.daylight > 0.0 and not curtain.visible, "Golden hour transition succeeds")
+
+	atmo.capture(22.5, &"clear", false)
+	check(atmo.clock.night and gi.light_data != Atmosphere.DAY, "Nighttime swaps to night.lmbake")
+	var moon_clear := moon.light_energy
+	check(moon.visible and moon_clear > 1.0, "Moon shines on clear night")
+	# Cloud cover at night keeps house == 1.0, yet Moon must still dim cleanly.
+	atmo.weather.set_state(&"rain", 0.0)
+	atmo._apply(false)
+	check(moon.light_energy < moon_clear * 0.3, "Moon dims under heavy cloud at night even while house stays 1.0")
+	atmo.weather.set_state(&"clear", 0.0)
+	atmo._apply(false)
+	check(is_equal_approx(moon.light_energy, moon_clear), "Moon recovers when night clouds clear")
+	# Entering cutaway at night keeps house == 1.0, yet Moon must turn off cleanly.
+	atmo.cutaway(1.0)
+	check(not moon.visible and is_zero_approx(moon.light_energy), "Moon disables in cutaway at night")
+	atmo.cutaway(0.0)
+	check(moon.visible and is_equal_approx(moon.light_energy, moon_clear), "Moon restores on leaving cutaway")
+	audio._process(0.05)
+
+	# RainCurtain visibility stays owned by Atmosphere even when weather changes mid-cutaway.
+	atmo.capture(14.0, &"clear", false)
+	check(not curtain.visible, "Rain curtain hidden before cutaway")
+	atmo.cutaway(1.0)
+	atmo.weather.set_state(&"rain", 0.0)
+	atmo._apply(false)
+	check(not curtain.visible, "Rain curtain stays hidden while cutaway is active even if rain starts")
+	atmo.cutaway(0.0)
+	check(curtain.visible, "Rain curtain appears cleanly when leaving cutaway into rain")
+	atmo.cutaway(1.0)
+	check(not curtain.visible, "Rain curtain hides again when re-entering cutaway")
+	atmo.weather.set_state(&"clear", 0.0)
+	atmo._apply(false)
+	atmo.cutaway(0.0)
+	check(not curtain.visible, "Rain curtain stays hidden when leaving cutaway after rain cleared")
+
+	atmo.capture(14.0, &"rain", true)
+	check(curtain.visible, "Rain curtain visible during tropical rain")
+	atmo.weather.reduce_flashes = true
+	audio._process(0.05)
+	atmo.capture(14.0, &"clear", false)
+	check(not curtain.visible, "Rain curtain hides when weather clears")
+
+	session.graphics.select("low")
+	session.graphics.applied.emit("low")
+	var jungle := world.get_node("Jungle") as Jungle
+	check(jungle._low_detail, "Low preset propagates to Jungle")
+	session.graphics.select(prior_preset)
+	session.graphics.applied.emit(prior_preset)
+
+	session.reduced_motion = prior_reduced
+	desktop.free()
+	loader.free()
