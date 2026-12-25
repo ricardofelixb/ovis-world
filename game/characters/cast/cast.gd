@@ -66,7 +66,6 @@ func set_mood(value: StringName) -> void:
 	if value != _mood:
 		_elapsed = 0
 		_mood = value
-		reply.reset(self)
 		_typing = 0
 		if _mood == &"happy":
 			_prepare = 0.0
