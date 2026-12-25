@@ -312,10 +312,10 @@ func _finish(key: String, original: StandardMaterial3D) -> Material:
 		var glass := StandardMaterial3D.new()
 		glass.resource_name = "glass"
 		glass.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		glass.albedo_color = Color(0.78, 0.88, 0.96, 0.14)
-		glass.roughness = 0.04
-		glass.metallic = 0.10
-		glass.metallic_specular = 0.90
+		glass.albedo_color = Color(0.84, 0.91, 0.97, 0.055)
+		glass.roughness = 0.08
+		glass.metallic = 0.0
+		glass.metallic_specular = 0.05
 		glass.cull_mode = BaseMaterial3D.CULL_DISABLED
 		return glass
 
