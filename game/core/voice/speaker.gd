@@ -2,6 +2,7 @@ extends AudioStreamPlayer3D
 
 signal source_lost
 
+const Binaural = preload("binaural.gd")
 const Occlusion = preload("res://core/audio/occlusion.gd")
 const Sheep = preload("res://characters/sheep/sheep_brain.gd")
 const Cast = preload("res://characters/cast/cast.gd")
@@ -97,6 +98,7 @@ var _room: AudioEffectReverb
 var _acoustics_active := false
 var _cached_actor_id := 0
 var _cached_jaw_bone := -1
+var _ears := Binaural.new()
 var _sample_buf := PackedVector2Array()
 static var _hann := PackedFloat32Array()
 static var _bitrev := PackedInt32Array()
@@ -110,6 +112,7 @@ func mount() -> void:
 	unit_size = 1.5
 	max_db = 0
 	# Keep Godot's stereo panning, but bound distance loss in _process.
+	panning_strength = 0.55
 	attenuation_model = ATTENUATION_DISABLED
 	attenuation_filter_db = 0.0
 	emission_angle_enabled = true
@@ -335,6 +338,7 @@ func _process(delta: float) -> void:
 		_lead_in = null
 	if not playing and item.data.size() > 0:
 		_gain(1.0)
+		_ears = Binaural.new()
 		play()
 		_playback = get_stream_playback() as AudioStreamGeneratorPlayback
 		_capacity = _playback.get_frames_available()
@@ -348,6 +352,7 @@ func _process(delta: float) -> void:
 		_poses.pop_front()
 		remaining = maxf(0, remaining - step)
 		_pose_elapsed = 0.0
+	var side := eye.global_basis.x.dot(eye.global_position.direction_to(global_position))
 	while playing and _playback.can_push_buffer(WINDOW) and item.cursor < item.data.size():
 		var count := mini(WINDOW, (item.data.size() - item.cursor) >> 1)
 		if count < WINDOW and not item.final:
@@ -360,6 +365,7 @@ func _process(delta: float) -> void:
 		for i in range(count, WINDOW):
 			_sample_buf[i] = Vector2.ZERO
 		_poses.append(envelope(_sample_buf))
+		_ears.apply(_sample_buf, side)
 		_playback.push_buffer(_sample_buf)
 	if not _poses.is_empty():
 		_pose_elapsed += remaining
