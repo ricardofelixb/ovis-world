@@ -354,3 +354,82 @@ func test_selva_workspace_neon_signs_and_cutaway() -> void:
 
 	world.free()
 	session.free()
+
+
+func test_selva_room_signs_placement_double_sided_and_cutaway() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var session := tree.root.get_node("Session") as SessionState
+	var prior_reduced := session.reduced_motion
+	session.reduced_motion = true
+
+	var loader := WorldLoader.new()
+	tree.root.add_child(loader)
+	loader.switch_to(&"selva")
+
+	var world := loader.world
+	var eye := loader.user.get_child(0) as Camera3D
+	var expected_facings: Array[Vector3] = [Vector3.LEFT, Vector3.RIGHT, Vector3.RIGHT]
+	var signs: Array[Label3D] = []
+	var backs: Array[Label3D] = []
+	var backlights: Array[MeshInstance3D] = []
+
+	for index in range(1, 4):
+		var sign := world.get_node_or_null("room_sign_%d" % index) as Label3D
+		check(sign != null, "Selva has room_sign_%d" % index)
+		if not sign:
+			continue
+		signs.append(sign)
+		check(is_equal_approx(sign.position.y, 2.42), "Selva room_sign_%d at y=2.42" % index)
+		check(sign.global_transform.basis.z.is_equal_approx(expected_facings[index - 1]),
+			"Selva room_sign_%d faces approach walkway" % index)
+
+		var child_labels := sign.find_children("*", "Label3D", true, false)
+		check(child_labels.size() == 1 and child_labels[0].name == &"BackInscription",
+			"Selva room_sign_%d has only BackInscription mirror" % index)
+		var back := sign.get_node_or_null("BackInscription") as Label3D
+		var light_front := sign.get_node_or_null("Backlight") as MeshInstance3D
+		var light_back := sign.get_node_or_null("BacklightBack") as MeshInstance3D
+		check(back != null and back.position.is_equal_approx(Vector3(0, 0, -0.092)) and
+			back.basis.z.is_equal_approx(Vector3.FORWARD) and back.text == sign.text,
+			"Selva room_sign_%d BackInscription mirrors front" % index)
+		check(light_front != null and light_back != null and
+			light_back.position.is_equal_approx(Vector3(0, 0, -0.078)),
+			"Selva room_sign_%d has both Backlight and BacklightBack" % index)
+		if back:
+			backs.append(back)
+		if light_front:
+			backlights.append(light_front)
+		if light_back:
+			backlights.append(light_back)
+
+		var bounds := AABB()
+		for part: MeshInstance3D in sign.find_children("*", "MeshInstance3D", true, false):
+			var box := part.global_transform * part.get_aabb()
+			bounds = bounds.merge(box) if bounds.has_volume() else box
+		check(bounds.position.x > 2.85 or bounds.end.x < -2.85,
+			"Selva room_sign_%d stays clear of central X in [-2.85, 2.85] waterfall vista" % index)
+
+	var overview := OfficeOverview.new()
+	world.add_child(overview)
+	overview.open(loader.binder, eye)
+	overview.advance(1.0)
+	for sign in signs:
+		check(not sign.is_visible_in_tree(), "OfficeOverview cutaway hides %s" % sign.name)
+	for back in backs:
+		check(not back.is_visible_in_tree(), "OfficeOverview cutaway hides %s BackInscription" % back.get_parent().name)
+	for light in backlights:
+		check(not light.is_visible_in_tree(), "OfficeOverview cutaway hides %s/%s" % [light.get_parent().name, light.name])
+	overview.close()
+	for sign in signs:
+		check(sign.is_visible_in_tree() and is_zero_approx(sign.transparency),
+			"Closing OfficeOverview restores %s" % sign.name)
+	for back in backs:
+		check(back.is_visible_in_tree() and is_zero_approx(back.transparency),
+			"Closing OfficeOverview restores %s BackInscription" % back.get_parent().name)
+	for light in backlights:
+		check(light.is_visible_in_tree() and is_zero_approx(light.transparency),
+			"Closing OfficeOverview restores %s/%s" % [light.get_parent().name, light.name])
+	overview.free()
+
+	session.reduced_motion = prior_reduced
+	loader.free()

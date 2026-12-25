@@ -27,7 +27,7 @@ size = Vector3(2.49, 0.43, 0.082)
 material = ExtResource("brass")
 top_radius = 0.015
 bottom_radius = 0.015
-height = 1.74
+height = 1.36
 
 [node name="Sign" type="Label3D"]
 text = "Vacant"
@@ -37,11 +37,11 @@ pixel_size = 0.00205
 outline_size = 0
 
 [node name="LeftHanger" type="MeshInstance3D" parent="."]
-position = Vector3(-0.96, 1.12, -0.046)
+position = Vector3(-0.96, 0.92, -0.046)
 mesh = SubResource("hanger")
 
 [node name="RightHanger" type="MeshInstance3D" parent="."]
-position = Vector3(0.96, 1.12, -0.046)
+position = Vector3(0.96, 0.92, -0.046)
 mesh = SubResource("hanger")
 
 [node name="Rim" type="MeshInstance3D" parent="."]
@@ -52,6 +52,19 @@ mesh = SubResource("frame")
 position = Vector3(0, 0, -0.014)
 mesh = SubResource("diffuser")
 
+[node name="BacklightBack" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -0.078)
+mesh = SubResource("diffuser")
+
 [node name="Plaque" type="MeshInstance3D" parent="."]
 position = Vector3(0, 0, -0.046)
 mesh = SubResource("plaque")
+
+[node name="BackInscription" type="Label3D" parent="."]
+position = Vector3(0, 0, -0.092)
+rotation_degrees = Vector3(0, 180, 0)
+text = "Vacant"
+modulate = Color(1, 0.94, 0.81, 1)
+font_size = 128
+pixel_size = 0.00205
+outline_size = 0

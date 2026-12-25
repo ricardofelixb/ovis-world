@@ -12,10 +12,17 @@
 
 [ext_resource type="PackedScene" path="res://worlds/meridian/lift_panel.tscn" id="panel"]
 [ext_resource type="PackedScene" path="res://worlds/meridian/room_sign.tscn" id="placard"]
+[ext_resource type="Material" path="res://worlds/meridian/brass.tres" id="brass"]
 
 [sub_resource type="CameraAttributesPractical" id="exposure"]
 exposure_multiplier = 1.18
 auto_exposure_enabled = false
+
+[sub_resource type="CylinderMesh" id="threshold_hanger"]
+material = ExtResource("brass")
+top_radius = 0.018
+bottom_radius = 0.018
+height = 1.58
 
 [node name="Meridian" type="Node3D"]
 script = ExtResource("world")
@@ -92,13 +99,22 @@ position = Vector3(1.85, 1.53, 5.28)
 rotation_degrees = Vector3(0, 180, 0)
 
 [node name="room_sign_1" parent="." instance=ExtResource("placard")]
-position = Vector3(8.1, 2.685, 3.546)
+position = Vector3(3.2, 2.42, -0.5)
+rotation_degrees = Vector3(0, -90, 0)
+
+[node name="LeftHanger" parent="room_sign_1" index="0"]
+position = Vector3(-0.96, 1.03, -0.046)
+mesh = SubResource("threshold_hanger")
+
+[node name="RightHanger" parent="room_sign_1" index="1"]
+position = Vector3(0.96, 1.03, -0.046)
+mesh = SubResource("threshold_hanger")
 
 [node name="room_sign_2" parent="." instance=ExtResource("placard")]
-position = Vector3(-7.5, 2.685, 3.546)
+position = Vector3(-7.5, 2.42, 3.546)
 
 [node name="room_sign_3" parent="." instance=ExtResource("placard")]
-position = Vector3(-18.454, 2.685, 3.5)
+position = Vector3(-18.454, 2.42, 3.5)
 rotation_degrees = Vector3(0, 90, 0)
 
 [node name="sound_zone_lobby" type="Marker3D" parent="."]
@@ -164,3 +180,5 @@ position = Vector3(0.38, 0.29, 0.36)
 rotation_degrees = Vector3(-21, 31, 0)
 fov = 34.0
 far = 5000.0
+
+[editable path="room_sign_1"]

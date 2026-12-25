@@ -26,14 +26,24 @@ func test_twelve_full_size_stations_from_the_landing() -> void:
 		Vector3(5.6, 0, 4.6), Vector3(panel.position.x, 0, panel.position.z - 1.5)]
 	var floor_mesh := (room.get_node("Studio/Parquet") as MeshInstance3D).get_aabb()
 	var frames: Array[Transform3D] = []
-	var headers: Array[Vector2] = [Vector2(8.1, 3.5), Vector2(-7.5, 3.5), Vector2(-18.5, 3.5)]
+	var headers: Array[Vector2] = [Vector2(3.246, -0.5), Vector2(-7.5, 3.5), Vector2(-18.5, 3.5)]
+	var facings: Array[Basis] = [Basis(Vector3.UP, -PI / 2), Basis.IDENTITY, Basis(Vector3.UP, PI / 2)]
 	for index in range(1, 4):
 		var sign := room.get_node("room_sign_%d" % index) as Label3D
 		check(sign and sign.text == "Vacant", "Vacant entrance %d before mounting" % index)
-		check(sign.find_children("*", "Label3D", true, false).is_empty(), "No second line on entrance %d" % index)
+		check(is_equal_approx(sign.position.y, 2.42), "Comfortable reading height on entrance %d" % index)
+		var child_labels := sign.find_children("*", "Label3D", true, false)
+		check(child_labels.size() == 1 and child_labels[0].name == &"BackInscription",
+			"Only BackInscription mirror on entrance %d, no second line" % index)
+		var back := sign.get_node_or_null("BackInscription") as Label3D
+		check(back != null and back.text == sign.text and is_equal_approx(back.pixel_size, sign.pixel_size) and
+			back.basis.z.is_equal_approx(Vector3.FORWARD) and
+			back.horizontal_alignment == HORIZONTAL_ALIGNMENT_CENTER and
+			back.vertical_alignment == VERTICAL_ALIGNMENT_CENTER,
+			"Double-sided back inscription mirrors front on entrance %d" % index)
+		check(sign.get_node_or_null("BacklightBack") is MeshInstance3D, "BacklightBack diffuser on entrance %d" % index)
 		var plaque := sign.get_node("Plaque") as MeshInstance3D
-		var facing := Basis(Vector3.UP, PI / 2) if index == 3 else Basis.IDENTITY
-		check(sign.basis.is_equal_approx(facing), "Square to portal %d" % index)
+		check(sign.basis.is_equal_approx(facings[index - 1]), "Square to portal %d" % index)
 		var center := sign.transform * plaque.position
 		check(Vector2(center.x, center.z).is_equal_approx(headers[index - 1]), "Under header %d" % index)
 		check(is_zero_approx(plaque.position.x) and is_zero_approx(plaque.position.y) and
