@@ -144,3 +144,17 @@ func test_moving_through_rooms_changes_voice_depth_and_reflections() -> void:
 	check(filter.cutoff_hz > 1400 and filter.cutoff_hz < 15000, "some detail bends around the library doorway")
 	actor.free()
 	eye.free()
+
+
+func test_speaker_turn_gradually_softens_off_axis_speech() -> void:
+	_start()
+	actor.position.z = -1
+	actor.rotation.y = PI / 2
+	speaker._process(1.0)
+	var side := speaker.emission_angle_filter_attenuation_db
+	actor.rotation.y = PI
+	speaker._process(1.0)
+	check(side < 0.0 and side > -2.0 and speaker.emission_angle_filter_attenuation_db < side,
+		"a sideways glance is clearer than facing away")
+	actor.free()
+	eye.free()
