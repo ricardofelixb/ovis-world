@@ -84,16 +84,29 @@ async function office(run: (office: {
   const boards: Board[] = [];
   const world = { ...emptyWorld(), agents: { a: agent("p", "w"), b: agent("p2", "w2"), c: agent("far", "w", "sky") } };
   const details: Detail[] = [];
-  const request = pullBoards({ url: fake.url }, frame => {
+  let inFlight = 0;
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    const tracked = /\/workspace\/prs?(?:\?|$)/.test(url);
+    if (tracked) inFlight++;
+    try {
+      return await fetch(input, init);
+    } finally {
+      if (tracked) inFlight--;
+    }
+  }, { preconnect: fetch.preconnect });
+  const request = pullBoards({ url: fake.url, fetchImpl }, frame => {
     expect(["prs.board", "prs.detail"]).toContain(frame.type);
     if (frame.type === "prs.detail") details.push(frame as unknown as Detail);
     else boards.push(frame as unknown as Board);
   }, owner.signal, () => world, clock, timeout);
   async function settle() {
     const seen = () => fake.log.requests.length + boards.length + details.length;
-    for (let before = -1; before !== seen() || (open && !host.hold && !host.holdViews);) {
-      before = seen();
-      await Bun.sleep(12);
+    const busy = () => Boolean((open || inFlight) && !host.hold && !host.holdViews);
+    for (let quiet = 0; quiet < 2;) {
+      const before = seen();
+      await Bun.sleep(15);
+      quiet = !busy() && before === seen() ? quiet + 1 : 0;
     }
   }
   const board = (workspace = "w") => boards.findLast(b => b.workspace_id === workspace);
