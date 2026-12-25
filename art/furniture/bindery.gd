@@ -37,6 +37,18 @@ static func shelf_y(row: int) -> float:
 	return 0.806 if row == 0 else 1.309 + (row - 1) * ROW_STEP
 
 
+static func load_meridian_books_mesh() -> Mesh:
+	var doc := GLTFDocument.new()
+	var state := GLTFState.new()
+	var source := ProjectSettings.globalize_path("res://../assets/meridian/studio.glb")
+	if doc.append_from_file(source, state) != OK:
+		return null
+	var studio := doc.generate_scene(state)
+	var mesh := (studio.get_node("SM_Books") as MeshInstance3D).mesh
+	studio.free()
+	return mesh
+
+
 # Meridian pack path: preserves exact placements, seed, tabletop wrapping, and GLB vases.
 func build(studio: Node, materials: Dictionary[String, Material]) -> void:
 	_rng.seed = 4129
@@ -62,7 +74,7 @@ func build(studio: Node, materials: Dictionary[String, Material]) -> void:
 
 # Shared pack path for any world (e.g. Selva).
 # Each entry in shelf_specs: {face: Transform3D, bays: int, rows: int, layout: Array[String], depth: float}
-# Each entry in table_books: {pose: Transform3D, layer: int} (from salon.gd) or wrap Salon mesh directly.
+# Each entry in tabletop_vignettes: {pos: Vector3, yaw?: float, books?: int, book_offset?: Vector3, vase_offset?: Vector3, vase_index?: int}
 func build_mounted(
 	root: Node,
 	shelf_specs: Array[Dictionary],
@@ -70,7 +82,8 @@ func build_mounted(
 	meridian_books_mesh: Mesh,
 	salon: MeshInstance3D = null,
 	table_book_poses: Array[Dictionary] = [],
-	seed_value := 4129
+	seed_value := 4129,
+	tabletop_vignettes: Array[Dictionary] = []
 ) -> MeshInstance3D:
 	_rng.seed = seed_value
 	_recent.clear()
@@ -115,8 +128,40 @@ func build_mounted(
 					var xform := face.translated_local(Vector3(bay_x, base, vase_z)).rotated_local(UP, yaw)
 					vase_tools[glaze_key].append_from(vase_mesh, 0, xform)
 
-	if salon != null:
+	if salon != null and not table_book_poses.is_empty():
 		_wrap_placed_tables(salon, finish, table_book_poses)
+
+	for vig: Dictionary in tabletop_vignettes:
+		var tpos: Vector3 = vig["pos"]
+		var tyaw: float = vig.get("yaw", 0.0)
+		var b_off: Vector3 = vig.get("book_offset", Vector3(-0.14, 0.0, 0.08))
+		var v_off: Vector3 = vig.get("vase_offset", Vector3(0.18, 0.0, -0.10))
+		var n_books: int = vig.get("books", 3)
+		var tpose := Transform3D(Basis(UP, tyaw), tpos)
+		var stack_y := 0.0
+		for bi in n_books:
+			var thickness := 0.036 - bi * 0.003
+			var length := 0.305 - bi * 0.028
+			var depth := length * 0.78
+			var byaw := (bi - 1) * 0.16
+			var bpos := b_off + Vector3(0.0, stack_y + thickness * 0.5 + 0.001, 0.0)
+			_frame = tpose.translated_local(bpos).rotated_local(UP, byaw).rotated_local(BACK, PI * 0.5)
+			_frame = _frame.translated_local(BACK * depth * 0.5)
+			_book(thickness, length, depth, false)
+			stack_y += thickness + 0.001
+		if not vase_catalog.is_empty():
+			var vi: int = vig.get("vase_index", vase_idx)
+			vase_idx += 1
+			var entry: Dictionary = vase_catalog[vi % vase_catalog.size()]
+			var glaze_key: String = entry["glaze"]
+			var vase_mesh: ArrayMesh = entry["mesh"]
+			if glaze_key not in vase_tools:
+				var vt := SurfaceTool.new()
+				vt.begin(Mesh.PRIMITIVE_TRIANGLES)
+				vt.set_material(materials[glaze_key])
+				vase_tools[glaze_key] = vt
+			var vxform := tpose.translated_local(v_off).rotated_local(UP, tyaw * 0.7)
+			vase_tools[glaze_key].append_from(vase_mesh, 0, vxform)
 
 	_tool.index()
 	_tool.generate_tangents()

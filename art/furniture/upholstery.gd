@@ -117,6 +117,65 @@ func build_mounted(root: Node, placements: Array[Dictionary], wood_mat: Material
 	pillows.owner = root
 
 
+# Build puffed basket-twill seat & angled back cushions plus pinched throw pillows
+# sized to nestle flush inside open-frame mid-century teak lounge chairs and settees
+# (zero plinth/legs — the sculpted timber frames live in static SM_Salon).
+# Each placement dictionary: {x, z, yaw, seats, dye, throws: Array[String]}.
+func build_open_frame_cushions(root: Node, placements: Array[Dictionary]) -> void:
+	var cloth := twill_material()
+	for tool: SurfaceTool in [_sofa, _pillows]:
+		tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+		tool.set_material(cloth)
+	for spec: Dictionary in placements:
+		var x: float = spec["x"]
+		var z: float = spec["z"]
+		var yaw: float = spec["yaw"]
+		var seats: int = spec["seats"]
+		var dye: String = spec["dye"]
+		var raw_throws: Array = spec.get("throws", [])
+		var throws: Array[String] = []
+		throws.assign(raw_throws)
+		_open_frame_settee(x, z, yaw, seats, dye, throws)
+	for tool: SurfaceTool in [_sofa, _pillows]:
+		tool.generate_normals()
+		tool.index()
+		tool.generate_tangents()
+	var sofa := MeshInstance3D.new()
+	sofa.name = "Sofa"
+	sofa.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+	sofa.mesh = _sofa.commit()
+	root.add_child(sofa)
+	sofa.owner = root
+	var pillows := MeshInstance3D.new()
+	pillows.name = "Pillows"
+	pillows.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+	pillows.mesh = _pillows.commit()
+	root.add_child(pillows)
+	pillows.owner = root
+
+
+func _open_frame_settee(x: float, z: float, yaw: float, seats: int, dye: String, throws: Array[String]) -> void:
+	var pose := Transform3D(Basis(Vector3.UP, yaw), Vector3(x, 0.0, z))
+	var seat_w := 0.66
+	var half_w := seats * seat_w * 0.5
+	var fabric := Color(dye).srgb_to_linear()
+	# Seat deck slopes +0.065 upward toward front (+Z); backrest slats rake 0.238 rad back.
+	var seat_basis := Basis(Vector3.RIGHT, -PI * 0.5 - 0.065)
+	var back_basis := Basis(Vector3.RIGHT, -0.238)
+	for i in seats:
+		var ox := (i - (seats - 1) * 0.5) * seat_w
+		var seat_pose := Transform3D(seat_basis, Vector3(ox, 0.364, 0.020))
+		_cushion(pose * seat_pose, Vector3(0.648, 0.630, 0.165), fabric, 0.018, false, 0.425)
+		var back_pose := Transform3D(back_basis, Vector3(ox, 0.610, -0.304))
+		_cushion(pose * back_pose, Vector3(0.644, 0.465, 0.175), fabric, 0.010, false, 0.425)
+	for i in throws.size():
+		var hand := -1 if i == 0 else 1
+		var lean := Basis.from_euler(Vector3(-0.38, -0.22 * hand, -0.10 * hand))
+		var px := (hand * (half_w - 0.22)) if seats > 1 else (0.10 * hand)
+		var at := Vector3(px, 0.575, -0.075)
+		_cushion(pose * Transform3D(lean, at), Vector3(0.39, 0.37, 0.18), Color(throws[i]).srgb_to_linear(), 0.0, true, 0.425)
+
+
 func _plinth_and_legs(
 	wood: SurfaceTool,
 	brass: SurfaceTool,
@@ -282,7 +341,7 @@ func _settee(x: float, z: float, yaw: float, seats: int, dye: String, throws: Ar
 		_cushion(pose*Transform3D(lean, at), Vector3(0.493, 0.474, 0.244), Color(throws[i]).srgb_to_linear(), 0, true)
 
 
-func _cushion(pose: Transform3D, size: Vector3, dye: Color, sag := 0.0, loose := false) -> void:
+func _cushion(pose: Transform3D, size: Vector3, dye: Color, sag := 0.0, loose := false, seat_floor := 0.518) -> void:
 	_seed += 2.37
 	var tool := _pillows if loose else _sofa
 	var profile := PILLOW if loose else PANEL
@@ -312,12 +371,12 @@ func _cushion(pose: Transform3D, size: Vector3, dye: Color, sag := 0.0, loose :=
 				lift -= sag*exp(-4*p.length_squared())
 			var point := Vector3(p.x*size.x/2, p.y*size.y/2, signi(ring)*lift)
 			var height := (pose*point).y
-			if loose and height < 0.518:
-				point += pose.basis.inverse()*Vector3.UP*(0.518-height)*0.85
+			if loose and height < seat_floor:
+				point += pose.basis.inverse()*Vector3.UP*(seat_floor-height)*0.85
 			loop.append(point)
 			var shade := smoothstep(0.21, 0.65, height)*0.4+0.6
 			if loose:
-				shade *= 0.42 + 0.58*smoothstep(0.51, 0.62, height)
+				shade *= 0.42 + 0.58*smoothstep(seat_floor - 0.008, seat_floor + 0.102, height)
 			var tint := (dye*section.z*shade).clamp()
 			tint.a = 1.0
 			tones.append(tint)

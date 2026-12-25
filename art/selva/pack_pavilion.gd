@@ -3,11 +3,11 @@ extends SceneTree
 # After exporting assets/selva/pavilion.glb, run from the repository root:
 #   tools/godot.sh --headless --path game --script ../art/selva/pack_pavilion.gd
 # Packs the budgeted GLB interchange into a compressed runtime PackedScene with
-# PBR finishes bound, shared Meridian-grade furniture/bookcases mounted,
-# lightmap_size_hint per part, and trimesh collision on solid meshes.
+# PBR finishes bound, shared studio-grade bookcases/books/pottery/twill cushions
+# mounted onto Selva's open-frame teak lounge furniture, lightmap_size_hint per
+# part, and trimesh collision on solid meshes.
 const Bookcase = preload("../furniture/bookcase.gd")
 const Bindery = preload("../furniture/bindery.gd")
-const Salon = preload("../furniture/salon.gd")
 const Upholstery = preload("../furniture/upholstery.gd")
 
 const OUTPUT := "res://worlds/selva/pavilion.scn"
@@ -48,6 +48,7 @@ const COLLISION_PARTS := [
 	"LiftTotem",
 	"WaterBasin",
 	"PlanterPots",
+	"Salon",
 	"Bollards",
 ]
 const EMISSION := {"lamp": 3.8, "halo": 2.4, "silk": 1.65}
@@ -146,65 +147,54 @@ func _mount_furniture(pavilion: Node, materials: Dictionary[String, Material]) -
 		TEXELS["Library"]
 	)
 
-	# 2) Meridian sculpted coffee tables, nesting side table, and brass floor lamps.
-	var studio_glb := Salon.load_studio_glb()
-	if studio_glb == null:
-		push_error("pack_pavilion: failed to load studio.glb for shared salon furniture")
-		return
-
-	var table_placements: Array[Dictionary] = [
-		# Bamboo Study Reading Salon (BLOCKS: X in [-17.75, -13.0], Z in [-2.75, +2.5])
-		{"kind": "coffee_large", "x": -15.25, "z": -0.15, "yaw": 0.22, "books": true},
-		{"kind": "side_table", "x": -16.45, "z": -0.58, "yaw": -0.40, "books": false},
-		# East River Hall Lounge Nook (BLOCKS: X in [13.25, 16.5], Z in [-4.25, +0.75])
-		{"kind": "coffee_medium", "x": 14.12, "z": -1.92, "yaw": 0.35, "books": true},
-	]
-	var lamp_placements: Array[Dictionary] = [
-		{"x": -17.18, "z": 1.65, "yaw": 0.0},
-		{"x": -13.68, "z": -1.60, "yaw": 0.5},
-		{"x": 14.12, "z": -3.65, "yaw": 0.2},
-	]
-	var salon_info := Salon.build_mounted(
-		pavilion,
-		studio_glb,
-		table_placements,
-		lamp_placements,
-		furniture_mats,
-		TEXELS["Salon"]
-	)
-
-	# 3) Textured 48-edition hardcover books, leaning stacks, tabletop art books, and turned vases.
-	var meridian_books := (studio_glb.get_node("SM_Books") as MeshInstance3D).mesh
+	# 2) 48-edition hardcover books, leaning stacks, extracted Meridian turned ceramic vases,
+	# plus curated art-book stacks & ceramic vases resting flush on Selva's fluted teak coffee tables.
+	var meridian_books := Bindery.load_meridian_books_mesh()
 	var raw_shelves: Array = lib_info["shelves"]
 	var shelves: Array[Dictionary] = []
 	shelves.assign(raw_shelves)
-	var raw_table_poses: Array = salon_info["table_book_poses"]
-	var table_book_poses: Array[Dictionary] = []
-	table_book_poses.assign(raw_table_poses)
-	var salon_node: MeshInstance3D = salon_info["salon"]
+	var tabletop_vignettes: Array[Dictionary] = [
+		{
+			"pos": Vector3(-15.50, 0.390, -0.35),
+			"yaw": 0.25,
+			"books": 3,
+			"book_offset": Vector3(-0.15, 0.0, 0.09),
+			"vase_offset": Vector3(0.20, 0.0, -0.10),
+			"vase_index": 0,
+		},
+		{
+			"pos": Vector3(14.05, 0.380, -1.85),
+			"yaw": -0.32,
+			"books": 2,
+			"book_offset": Vector3(-0.12, 0.0, -0.07),
+			"vase_offset": Vector3(0.16, 0.0, 0.09),
+			"vase_index": 5,
+		},
+	]
 	Bindery.new().build_mounted(
 		pavilion,
 		shelves,
 		furniture_mats,
 		meridian_books,
-		salon_node,
-		table_book_poses,
-		5147
+		null,
+		[],
+		5147,
+		tabletop_vignettes
 	)
-	studio_glb.free()
 
-	# 4) Upholstered sofas, loveseat, and armchairs with beveled walnut plinths, brass legs,
-	# basket-twill upholstery, and pinched throw pillows.
-	var sofa_placements: Array[Dictionary] = [
-		# Bamboo Study Reading Salon (X in [-17.75, -13.0], Z in [-2.75, +2.5])
-		{"x": -15.40, "z": -1.95, "yaw": 0.14, "seats": 3, "dye": "53776b", "throws": ["e18254", "eee3ca"]},
-		{"x": -15.65, "z": 1.62, "yaw": 2.94, "seats": 2, "dye": "ead7b7", "throws": ["de7447", "53776b"]},
-		{"x": -13.72, "z": -0.08, "yaw": -1.78, "seats": 1, "dye": "da7342", "throws": ["a8baa4"]},
-		# East River Hall Lounge Nook (X in [13.25, 16.5], Z in [-4.25, +0.75])
-		{"x": 15.32, "z": -3.12, "yaw": -1.03, "seats": 1, "dye": "da7342", "throws": ["b5c4ad"]},
-		{"x": 15.22, "z": -0.68, "yaw": -2.25, "seats": 1, "dye": "53776b", "throws": ["ed8650"]},
+	# 3) Puffed basket-twill seat/back cushions + pinched throw pillows fitted flush inside
+	# Selva's open-frame Danish/Bali teak lounge chairs and 2-seat settee (SM_Salon).
+	var cushion_placements: Array[Dictionary] = [
+		# Bamboo Study Reading Salon (matches build_pavilion.py build_salon coordinates exactly)
+		{"x": -15.50, "z": 1.62, "yaw": PI, "seats": 2, "dye": "53776b", "throws": ["de7447", "eee3ca"]},
+		{"x": -17.05, "z": -0.35, "yaw": PI * 0.5, "seats": 1, "dye": "ead7b7", "throws": ["da7342"]},
+		{"x": -13.85, "z": -0.35, "yaw": -PI * 0.5, "seats": 1, "dye": "da7342", "throws": ["a8baa4"]},
+		{"x": -15.50, "z": -2.02, "yaw": 0.16, "seats": 1, "dye": "ead7b7", "throws": ["53776b"]},
+		# East River Hall Lounge Nook
+		{"x": 15.22, "z": -3.15, "yaw": -1.05, "seats": 1, "dye": "da7342", "throws": ["b5c4ad"]},
+		{"x": 15.22, "z": -0.60, "yaw": -2.10, "seats": 1, "dye": "53776b", "throws": ["ed8650"]},
 	]
-	Upholstery.new().build_mounted(pavilion, sofa_placements, walnut, brass)
+	Upholstery.new().build_open_frame_cushions(pavilion, cushion_placements)
 
 
 func _furniture_materials(
@@ -221,7 +211,7 @@ func _furniture_materials(
 	mats["brass"] = brass
 	mats["bronze"] = Bookcase.bronze_material()
 
-	# Warm ceramic glazes for Meridian's turned pottery vases & tabletop bowls.
+	# Warm ceramic glazes for Meridian's turned pottery vases.
 	var glaze_colors := {
 		"ink": Color("1f2529"),
 		"paper": Color("dfd4c0"),
@@ -237,28 +227,6 @@ func _furniture_materials(
 		mat.roughness = 0.62 if key in ["ink", "wine"] else 0.72
 		mat.rim_enabled = false
 		mats[key] = mat
-
-	# Floor-lamp pleated shade ribs and warm emissive diffuser ("lamp" circuit for atmosphere.gd).
-	var shade_paper := StandardMaterial3D.new()
-	shade_paper.resource_name = "paper"
-	shade_paper.albedo_color = Color("efe4cf")
-	shade_paper.roughness = 0.86
-	mats["paper"] = shade_paper
-
-	var shade_lamp := StandardMaterial3D.new()
-	shade_lamp.resource_name = "lamp"
-	shade_lamp.albedo_color = Color("ffdfb0")
-	shade_lamp.roughness = 0.35
-	shade_lamp.emission_enabled = true
-	shade_lamp.emission = Color("ffcf8a")
-	shade_lamp.emission_energy_multiplier = 3.2
-	mats["lamp"] = shade_lamp
-
-	# Temporary named placeholders for tabletop page blocks before bindery.gd wraps them.
-	for key: String in ["jade", "cream", "rust"]:
-		var stub := StandardMaterial3D.new()
-		stub.resource_name = key
-		mats[key] = stub
 
 	return mats
 

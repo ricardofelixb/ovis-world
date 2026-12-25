@@ -1696,6 +1696,147 @@ def build_lanterns(matlib: MatLib) -> bpy.types.Object:
 
 
 # ---------------------------------------------------------------------------
+# 19. SM_Salon — Upgraded open-frame mid-century teak lounge chairs & fluted tables
+#     (woodwork & brass frames only; basket-twill cushions & pillows mount at pack time)
+# ---------------------------------------------------------------------------
+def _add_teak_armchair(
+    b: PartBuilder,
+    x: float,
+    z: float,
+    yaw: float,
+    seats: int = 1,
+) -> None:
+    """Open-frame Danish/Bali mid-century teak armchair or 2-seat settee."""
+    rot = Euler((0.0, yaw, 0.0), "XYZ").to_matrix()
+    base = Vector((x, 0.0, z))
+
+    def lp(lx: float, ly: float, lz: float) -> Vector:
+        return base + rot @ Vector((lx, ly, lz))
+
+    # Local coords: +X width, +Y up, +Z front (facing direction)
+    seat_w = 0.66 * seats
+    half_w = seat_w * 0.5
+    arm_x = half_w + 0.048
+
+    # Sculpted splayed mid-century teak side frames (left & right)
+    for sx in (-1, 1):
+        ax = sx * arm_x
+        # Splayed front leg with turned brushed-brass ferrule
+        b.add_beam(lp(ax, 0.0, 0.34), lp(ax, 0.565, 0.28), 0.046, 0.052, "teak", bevel=0.007)
+        b.add_frustum(lp(ax, 0.0, 0.34), 0.025, 0.027, 0.055, 10, "brass", smooth=True)
+        # Swept angled rear leg with brushed-brass ferrule
+        b.add_beam(lp(ax, 0.0, -0.38), lp(ax, 0.545, -0.25), 0.048, 0.054, "teak", bevel=0.007)
+        b.add_frustum(lp(ax, 0.0, -0.38), 0.025, 0.027, 0.055, 10, "brass", smooth=True)
+        # Sculpted swept teak paddle armrest + recessed brass mortise pins
+        b.add_beam(lp(ax, 0.578, 0.33), lp(ax, 0.542, -0.30), 0.068, 0.036, "teak", bevel=0.009)
+        b.add_box(lp(ax + sx * 0.033, 0.572, 0.28), (0.008, 0.014, 0.014), "brass", grain="x", rot=rot)
+        b.add_box(lp(ax + sx * 0.033, 0.546, -0.25), (0.008, 0.014, 0.014), "brass", grain="x", rot=rot)
+        # Side seat rail + lower tapered stretcher rung
+        b.add_beam(lp(ax, 0.285, 0.31), lp(ax, 0.245, -0.30), 0.042, 0.054, "teak", bevel=0.006)
+        b.add_beam(lp(ax, 0.135, 0.325), lp(ax, 0.135, -0.345), 0.026, 0.030, "teak", bevel=0.004)
+        # Angled backrest side stile rising from rear rail to crest rail
+        stile_x = sx * (half_w + 0.024)
+        b.add_beam(lp(stile_x, 0.245, -0.31), lp(stile_x, 0.74, -0.43), 0.038, 0.042, "teak", bevel=0.006)
+        b.add_box(lp(stile_x + sx * 0.019, 0.735, -0.428), (0.008, 0.014, 0.014), "brass", grain="x", rot=rot)
+
+    # Front & rear seat stretchers
+    b.add_beam(lp(-arm_x, 0.285, 0.305), lp(arm_x, 0.285, 0.305), 0.044, 0.054, "teak", bevel=0.005)
+    b.add_beam(lp(-arm_x, 0.245, -0.305), lp(arm_x, 0.245, -0.305), 0.044, 0.054, "teak", bevel=0.005)
+
+    # Slatted teak under-seat deck (6 slats sloped at 0.065 rake matching cushions)
+    deck_rot = rot @ Euler((-0.065, 0.0, 0.0), "XYZ").to_matrix()
+    for s in range(6):
+        sz = -0.24 + s * 0.096
+        sy = 0.288 + 0.065 * sz - 0.010
+        b.add_box(lp(0.0, sy, sz), (seat_w + 0.06, 0.020, 0.054), "teak", grain="x", bevel=0.003, rot=deck_rot)
+
+    # Crest rail, mid rail, and slatted teak backrest deck
+    b.add_beam(lp(-(half_w + 0.036), 0.74, -0.43), lp(half_w + 0.036, 0.74, -0.43), 0.040, 0.055, "teak", bevel=0.008)
+    b.add_beam(lp(-(half_w + 0.024), 0.50, -0.37), lp(half_w + 0.024, 0.50, -0.37), 0.030, 0.036, "teak", bevel=0.004)
+    n_slats = 5 * seats
+    for k in range(n_slats):
+        tx = -half_w + (k + 0.5) * (seat_w / n_slats)
+        b.add_beam(lp(tx, 0.245, -0.31), lp(tx, 0.74, -0.43), 0.024, 0.034, "teak", bevel=0.003)
+
+
+def _add_round_teak_table(
+    b: PartBuilder,
+    x: float,
+    z: float,
+    radius: float,
+    height: float,
+    fluted: bool = True,
+) -> None:
+    """32-segment beveled walnut/teak tabletop with 24-stave fluted drum or tripod base."""
+    top_prof = [
+        (radius * 0.93, height - 0.044),
+        (radius * 0.992, height - 0.030),
+        (radius, height - 0.016),
+        (radius * 0.996, height - 0.005),
+        (radius * 0.975, height),
+    ]
+    b.add_lathe((x, 0.0, z), top_prof, 32, "walnut", smooth=True, cap_bottom=True, cap_top=True)
+    # Recessed brushed-brass reveal collar beneath tabletop
+    b.add_frustum((x, height - 0.064, z), radius * 0.68, radius * 0.68, 0.022, 32, "brass", smooth=True)
+    if fluted:
+        # Grounded recessed plinth base + brushed-brass trim ring
+        b.add_frustum((x, 0.0, z), radius * 0.61, radius * 0.60, 0.032, 32, "teak", smooth=True)
+        b.add_frustum((x, 0.008, z), radius * 0.615, radius * 0.615, 0.014, 32, "brass", smooth=True)
+        # Inner drum core + 24 vertical chamfered teak flutes
+        b.add_frustum((x, 0.030, z), radius * 0.545, radius * 0.545, height - 0.092, 24, "teak", smooth=True)
+        stave_h = height - 0.094
+        stave_y = 0.031 + stave_h * 0.5
+        stave_r = radius * 0.565
+        stave_w = (2.0 * math.pi * stave_r / 24.0) * 0.68
+        for i in range(24):
+            ang = 2.0 * math.pi * i / 24.0
+            sx = x + math.cos(ang) * stave_r
+            sz = z + math.sin(ang) * stave_r
+            b.add_box(
+                (sx, stave_y, sz),
+                (0.026, stave_h, stave_w),
+                "teak",
+                grain="y",
+                bevel=0.004,
+                rot=Euler((0.0, -ang, 0.0), "XYZ"),
+            )
+    else:
+        # Three tapered splayed teak legs with brushed-brass ferrules + cross-brace ring
+        b.add_frustum((x, height - 0.088, z), radius * 0.42, radius * 0.42, 0.026, 24, "teak", smooth=True)
+        leg_pts = []
+        for i in range(3):
+            ang = 2.0 * math.pi * i / 3.0 + 0.4
+            p0 = Vector((x + math.cos(ang) * radius * 0.72, 0.0, z + math.sin(ang) * radius * 0.72))
+            p1 = Vector((x + math.cos(ang) * radius * 0.36, height - 0.055, z + math.sin(ang) * radius * 0.36))
+            b.add_beam(p0, p1, 0.034, 0.034, "teak", bevel=0.005)
+            b.add_frustum(p0, 0.019, 0.021, 0.048, 10, "brass", smooth=True)
+            leg_pts.append(p0.lerp(p1, 0.34))
+        for i in range(3):
+            b.add_beam(leg_pts[i], leg_pts[(i + 1) % 3], 0.020, 0.022, "teak", bevel=0.003)
+
+
+def build_salon(matlib: MatLib) -> bpy.types.Object:
+    b = PartBuilder("SM_Salon", matlib)
+
+    # --- Bamboo Study Reading Salon (BLOCKS: X in [-17.75, -13.0], Z in [-2.75, +2.5]) ---
+    _add_teak_armchair(b, -15.50, 1.62, math.pi, seats=2)
+    _add_teak_armchair(b, -17.05, -0.35, math.pi * 0.5, seats=1)
+    _add_teak_armchair(b, -13.85, -0.35, -math.pi * 0.5, seats=1)
+    _add_teak_armchair(b, -15.50, -2.02, 0.16, seats=1)
+    _add_round_teak_table(b, -15.50, -0.35, radius=0.58, height=0.39, fluted=True)
+    _add_round_teak_table(b, -17.05, 1.15, radius=0.28, height=0.50, fluted=False)
+    _add_round_teak_table(b, -13.95, -1.65, radius=0.28, height=0.50, fluted=False)
+
+    # --- East River Hall Cozy Lounge Nook (BLOCKS: X in [13.25, 16.5], Z in [-4.25, +0.75]) ---
+    _add_teak_armchair(b, 15.22, -3.15, -1.05, seats=1)
+    _add_teak_armchair(b, 15.22, -0.60, -2.10, seats=1)
+    _add_round_teak_table(b, 14.05, -1.85, radius=0.48, height=0.38, fluted=True)
+    _add_round_teak_table(b, 15.55, -1.85, radius=0.26, height=0.49, fluted=False)
+
+    return b.finalize()
+
+
+# ---------------------------------------------------------------------------
 # 21. SM_Bollards — Carved basalt & teak riverfront pathway bollards
 # ---------------------------------------------------------------------------
 def build_bollards(matlib: MatLib) -> bpy.types.Object:
@@ -1764,6 +1905,7 @@ def main() -> None:
         build_roof_trusses,
         build_clerestory,
         build_lanterns,
+        build_salon,
         build_bollards,
     ]
     objs = [fn(matlib) for fn in builders]
