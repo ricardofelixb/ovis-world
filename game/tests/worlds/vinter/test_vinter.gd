@@ -444,6 +444,19 @@ func test_vinter_atmosphere_lake_reflections_audio_and_transitions() -> void:
 		session.graphics.apply(view, null)
 		check(is_same(lake_mat.get_shader_parameter(&"reflections"), enabled),
 			"Frozen lake follows live Reflections setting when %s" % enabled)
+	var sun := atmo._sun
+	check(sun.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS,
+		"Ultra sun uses 4-split directional shadows")
+	check(0.0 < sun.directional_shadow_split_1
+		and sun.directional_shadow_split_1 < sun.directional_shadow_split_2
+		and sun.directional_shadow_split_2 < sun.directional_shadow_split_3
+		and sun.directional_shadow_split_3 < 1.0,
+		"Ultra sun shadow cascades are strictly increasing (%.2f < %.2f < %.2f)" % [
+			sun.directional_shadow_split_1, sun.directional_shadow_split_2, sun.directional_shadow_split_3])
+	check(sun.directional_shadow_blend_splits,
+		"Ultra sun blends directional shadow cascade splits")
+	check(is_zero_approx(sun.light_angular_distance),
+		"Ultra sun keeps light_angular_distance at 0 to avoid PCSS stipple")
 	view.free()
 
 	# Mount Desktop + AudioDirector and verify all 6 Vinter stems.
@@ -536,6 +549,18 @@ func test_vinter_atmosphere_lake_reflections_audio_and_transitions() -> void:
 	session.graphics.select("low")
 	session.graphics.applied.emit("low")
 	check(alpine._low_detail, "Low preset propagates to Alpine")
+	check(sun.directional_shadow_mode == DirectionalLight3D.SHADOW_ORTHOGONAL
+		and not sun.directional_shadow_blend_splits
+		and is_zero_approx(sun.light_angular_distance),
+		"Low preset restores orthogonal non-blended sun shadows without PCSS")
+
+	session.graphics.select("high")
+	session.graphics.applied.emit("high")
+	check(not alpine._low_detail, "High preset restores Alpine detail")
+	check(sun.directional_shadow_mode == DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
+		and sun.directional_shadow_blend_splits
+		and is_zero_approx(sun.light_angular_distance),
+		"High preset restores 2-split blended sun shadows without PCSS")
 
 	session.graphics.select(prior_preset)
 	session.graphics.set_render_scale(prior_scale)

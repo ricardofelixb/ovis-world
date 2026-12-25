@@ -86,11 +86,14 @@ func _ready() -> void:
 
 	_sun.light_bake_mode = Light3D.BAKE_DYNAMIC
 	_sun.shadow_enabled = true
+	_sun.light_angular_distance = 0.0
 	_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-	_sun.directional_shadow_split_1 = 0.25
-	_sun.directional_shadow_max_distance = 48.0
-	_sun.shadow_bias = 0.04
-	_sun.shadow_normal_bias = 1.6
+	_sun.directional_shadow_split_1 = 0.22
+	_sun.directional_shadow_max_distance = 44.0
+	_sun.directional_shadow_blend_splits = true
+	_sun.shadow_bias = 0.03
+	_sun.shadow_normal_bias = 1.2
+	_sun.shadow_blur = 1.25
 	# Cast shadows from cabin architecture (layer 1), mascots (layer 2), and alpine trees/rocks (layer 6).
 	_sun.shadow_caster_mask = 1 | 2 | Alpine.ALPINE_LAYER
 	add_child(_sun)
@@ -105,16 +108,30 @@ func _ready() -> void:
 
 func _apply_graphics(preset: String) -> void:
 	_low_detail = preset == "low"
-	_sun.light_angular_distance = 0.55 if preset == "ultra" else 0.0
+	_sun.light_angular_distance = 0.0
+	_sun.shadow_bias = 0.03
 	if _low_detail:
 		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
 		_sun.directional_shadow_max_distance = 24.0
+		_sun.directional_shadow_blend_splits = false
+		_sun.shadow_normal_bias = 1.2
+		_sun.shadow_blur = 1.0
 	elif preset == "ultra":
 		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS
-		_sun.directional_shadow_max_distance = 72.0
+		_sun.directional_shadow_max_distance = 56.0
+		_sun.directional_shadow_split_1 = 0.12
+		_sun.directional_shadow_split_2 = 0.28
+		_sun.directional_shadow_split_3 = 0.56
+		_sun.directional_shadow_blend_splits = true
+		_sun.shadow_normal_bias = 1.15
+		_sun.shadow_blur = 1.35
 	else:
 		_sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
-		_sun.directional_shadow_max_distance = 48.0
+		_sun.directional_shadow_max_distance = 44.0
+		_sun.directional_shadow_split_1 = 0.22
+		_sun.directional_shadow_blend_splits = true
+		_sun.shadow_normal_bias = 1.2
+		_sun.shadow_blur = 1.25
 	_curtain_mat.set_shader_parameter(&"low_detail", _low_detail)
 	_room.environment.volumetric_fog_enabled = not _low_detail
 
