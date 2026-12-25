@@ -200,13 +200,15 @@ void fragment() {
 	vec2 dp = wp - plunge_pos;
 	float pdist = sqrt(max(dot(dp, dp), 1e-4));
 	float p_radial = 1.0 - smoothstep(plunge_radius * 0.16, plunge_radius * 0.95, pdist);
-	float boil_noise = fbm(wp * 1.95 - normalize(dp + vec2(1e-4)) * (t * 1.25));
-	float plunge_foam = smoothstep(0.28, 0.72, p_radial * 1.18 + (boil_noise - 0.44) * 0.72) * smoothstep(plunge_radius * 1.05, plunge_radius * 0.22, pdist);
+	float boil_noise = fbm(wp * 1.95 - (dp / pdist) * (t * 1.25));
+	float plunge_falloff = 1.0 - smoothstep(plunge_radius * 0.22, plunge_radius * 1.05, pdist);
+	float plunge_foam = smoothstep(0.28, 0.72, p_radial * 1.18 + (boil_noise - 0.44) * 0.72) * plunge_falloff;
 
 	// Secondary side-stream splash ring (west of main plunge).
 	vec2 dp_side = wp - (plunge_pos + vec2(-4.9, -0.4));
 	float sdist = sqrt(max(dot(dp_side, dp_side), 1e-4));
-	float side_foam = smoothstep(0.36, 0.74, (1.0 - smoothstep(0.3, 2.5, sdist)) * 1.08 + (boil_noise - 0.45) * 0.6) * smoothstep(2.8, 0.5, sdist);
+	float side_falloff = 1.0 - smoothstep(0.5, 2.8, sdist);
+	float side_foam = smoothstep(0.36, 0.74, (1.0 - smoothstep(0.3, 2.5, sdist)) * 1.08 + (boil_noise - 0.45) * 0.6) * side_falloff;
 
 	float total_foam = clamp(max(shore_foam * 0.65, max(plunge_foam * 0.94, side_foam * 0.80)), 0.0, 1.0);
 	vec3 foam_col = mix(vec3(0.18, 0.24, 0.30), mix(vec3(0.76, 0.86, 0.85), vec3(0.88, 0.76, 0.66), dusk * 0.5), daylight);

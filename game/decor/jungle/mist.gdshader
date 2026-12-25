@@ -13,6 +13,7 @@ uniform bool low_detail = false;
 varying float v_life_env;
 varying float v_seed;
 varying float v_alpha_scale;
+varying float v_view_z;
 
 float hash21(vec2 p) {
 	vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
@@ -63,8 +64,9 @@ void vertex() {
 	vec3 cam_right = INV_VIEW_MATRIX[0].xyz;
 	vec3 cam_up = INV_VIEW_MATRIX[1].xyz;
 	vec3 world_pos = origin + cam_right * rot_xy.x + cam_up * rot_xy.y;
-	POSITION = PROJECTION_MATRIX * VIEW_MATRIX * vec4(world_pos, 1.0);
-	VERTEX = (VIEW_MATRIX * vec4(world_pos, 1.0)).xyz;
+	vec4 view_pos = VIEW_MATRIX * vec4(world_pos, 1.0);
+	v_view_z = -view_pos.z;
+	POSITION = PROJECTION_MATRIX * view_pos;
 }
 
 void fragment() {
@@ -90,10 +92,10 @@ void fragment() {
 		vec4 view_pos = INV_PROJECTION_MATRIX * vec4(ndc, 1.0);
 		float inv_w = 1.0 / (abs(view_pos.w) > 1e-5 ? view_pos.w : 1.0);
 		float scene_z = -(view_pos.z * inv_w);
-		float frag_z = -VERTEX.z;
+		float frag_z = v_view_z;
 		float delta = scene_z - frag_z;
 		if (delta < 25.0) {
-			depth_fade = smoothstep(0.0, 2.4, delta);
+			depth_fade = smoothstep(0.0, 2.2, delta);
 		}
 	}
 
@@ -103,8 +105,8 @@ void fragment() {
 	vec3 mist_col = mix(night_col, mix(day_col, dusk_col, dusk * 0.55), daylight);
 	mist_col = mix(mist_col, mist_col * 0.82, cloud * 0.4);
 
-	float rain_boost = 1.0 + 0.45 * rain;
+	float rain_boost = 1.0 + 0.35 * rain;
 	float alpha = radial * puff * v_life_env * depth_fade * v_alpha_scale * rain_boost;
 	ALBEDO = max(mist_col, vec3(0.0));
-	ALPHA = clamp(alpha, 0.0, 0.42);
+	ALPHA = clamp(alpha, 0.0, 0.20);
 }

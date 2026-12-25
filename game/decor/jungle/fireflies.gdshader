@@ -23,7 +23,8 @@ void vertex() {
 	float active = still ? 0.0 : (night * weather);
 
 	float t = still ? 0.0 : TIME;
-	float pulse = 0.20 + 0.80 * pow(0.5 + 0.5 * sin(t * freq + phase), 3.0);
+	float s = clamp(0.5 + 0.5 * sin(t * freq + phase), 0.0, 1.0);
+	float pulse = 0.20 + 0.80 * (s * s * s);
 	if (dim) {
 		// reduce_flashes: keep a steady soft low warm ember instead of pulsing.
 		pulse = 0.35;

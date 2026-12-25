@@ -36,6 +36,8 @@ var _ridge_mat := ShaderMaterial.new()
 var _fireflies_mat := ShaderMaterial.new()
 var _bark_mat := StandardMaterial3D.new()
 var _bamboo_mat := StandardMaterial3D.new()
+var _bark_textured := false
+var _bamboo_textured := false
 var _foliage_mats: Dictionary[String, ShaderMaterial] = {}
 
 var _low_detail_nodes: Array[Node3D] = []
@@ -125,7 +127,7 @@ func get_kit_mesh_names() -> PackedStringArray:
 	return names
 
 
-func bind_pbr_textures(material_key: String, albedo: Texture2D, normal: Texture2D = null, ao: Texture2D = null) -> void:
+func bind_pbr_textures(material_key: String, albedo: Texture2D, normal: Texture2D = null, ao: Texture2D = null, tile_metres: float = 0.0) -> void:
 	if albedo == null:
 		return
 	match material_key:
@@ -135,22 +137,32 @@ func bind_pbr_textures(material_key: String, albedo: Texture2D, normal: Texture2
 				_rock_mat.set_shader_parameter(&"normal_tex", normal)
 			if ao != null:
 				_rock_mat.set_shader_parameter(&"ao_tex", ao)
+				_rock_mat.set_shader_parameter(&"use_ao", true)
+			else:
+				_rock_mat.set_shader_parameter(&"use_ao", false)
+			if tile_metres > 0.01:
+				_rock_mat.set_shader_parameter(&"uv_tiling", 1.0 / tile_metres)
 			_rock_mat.set_shader_parameter(&"use_textures", true)
 		"jungle_ground":
 			_terrain_mat.set_shader_parameter(&"albedo_tex", albedo)
 			if normal != null:
 				_terrain_mat.set_shader_parameter(&"normal_tex", normal)
+			if ao != null:
+				_terrain_mat.set_shader_parameter(&"ao_tex", ao)
+				_terrain_mat.set_shader_parameter(&"use_ao", true)
+			else:
+				_terrain_mat.set_shader_parameter(&"use_ao", false)
+			if tile_metres > 0.01:
+				_terrain_mat.set_shader_parameter(&"tex_scale", 1.0 / tile_metres)
 			_terrain_mat.set_shader_parameter(&"use_textures", true)
 		"bark":
-			_bark_mat.albedo_texture = albedo
-			if normal != null:
-				_bark_mat.normal_enabled = true
-				_bark_mat.normal_texture = normal
+			_bark_textured = true
+			_apply_standard_pbr(_bark_mat, albedo, normal, ao)
+			_sync_atmosphere()
 		"bamboo":
-			_bamboo_mat.albedo_texture = albedo
-			if normal != null:
-				_bamboo_mat.normal_enabled = true
-				_bamboo_mat.normal_texture = normal
+			_bamboo_textured = true
+			_apply_standard_pbr(_bamboo_mat, albedo, normal, ao)
+			_sync_atmosphere()
 		_:
 			if _foliage_mats.has(material_key):
 				var fmat: ShaderMaterial = _foliage_mats[material_key]
@@ -158,6 +170,19 @@ func bind_pbr_textures(material_key: String, albedo: Texture2D, normal: Texture2
 				if normal != null:
 					fmat.set_shader_parameter(&"normal_tex", normal)
 				fmat.set_shader_parameter(&"use_textures", true)
+
+
+func _apply_standard_pbr(mat: StandardMaterial3D, albedo: Texture2D, normal: Texture2D, ao: Texture2D) -> void:
+	mat.albedo_texture = albedo
+	mat.roughness_texture = albedo
+	mat.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_ALPHA
+	if normal != null:
+		mat.normal_enabled = true
+		mat.normal_texture = normal
+	if ao != null:
+		mat.ao_enabled = true
+		mat.ao_texture = ao
+		mat.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
 
 
 # ---------------------------------------------------------------------------
@@ -310,11 +335,20 @@ func _sync_atmosphere() -> void:
 		fmat.set_shader_parameter(&"still", _reduced_motion)
 		fmat.set_shader_parameter(&"low_detail", _low_detail)
 
-	# Rain makes trunks and bamboo canes glossier & darker too.
-	_bark_mat.albedo_color = Color("3a2f23").lerp(Color("1e1812"), _rain * 0.65)
-	_bark_mat.roughness = lerpf(0.88, 0.28, _rain)
-	_bamboo_mat.albedo_color = Color("587230").lerp(Color("34471a"), _rain * 0.5)
-	_bamboo_mat.roughness = lerpf(0.34, 0.14, _rain)
+	# Rain makes trunks and bamboo canes glossier & darker.
+	# Modulate from Color.WHITE when Track F scanned PBR textures are bound so albedo is never double-darkened.
+	if _bark_textured:
+		_bark_mat.albedo_color = Color.WHITE.lerp(Color(0.56, 0.54, 0.52), _rain * 0.72)
+		_bark_mat.roughness = lerpf(1.0, 0.36, _rain)
+	else:
+		_bark_mat.albedo_color = Color("3a2f23").lerp(Color("1e1812"), _rain * 0.65)
+		_bark_mat.roughness = lerpf(0.88, 0.28, _rain)
+	if _bamboo_textured:
+		_bamboo_mat.albedo_color = Color.WHITE.lerp(Color(0.66, 0.64, 0.60), _rain * 0.60)
+		_bamboo_mat.roughness = lerpf(1.0, 0.34, _rain)
+	else:
+		_bamboo_mat.albedo_color = Color("587230").lerp(Color("34471a"), _rain * 0.5)
+		_bamboo_mat.roughness = lerpf(0.34, 0.14, _rain)
 
 
 func _apply_detail_visibility() -> void:
@@ -789,6 +823,17 @@ func _build_cliffs_and_rocks() -> void:
 		var bpos: Vector3 = bspec[1]
 		var byaw: float = bspec[2]
 		var bsc: Vector3 = bspec[3]
+		# Seat every hero & plunge-pool boulder firmly below terrain_height so none float over deep beds!
+		if _kit_aabbs.has(bkind):
+			var lb: AABB = _kit_aabbs[bkind]
+			var bed_y := terrain_height(bpos.x, bpos.z)
+			var target_top := bpos.y + lb.end.y * bsc.y
+			var buried_bottom := bed_y - 0.38
+			var base_now := bpos.y + lb.position.y * bsc.y
+			if base_now > buried_bottom:
+				var needed_sy := maxf(bsc.y, (target_top - buried_bottom) / maxf(lb.size.y, 0.2))
+				bsc.y = needed_sy
+				bpos.y = buried_bottom - lb.position.y * needed_sy
 		if bkind == "BoulderA":
 			_try_add(bkind, _make_xform(bpos, byaw, bsc), boulder_a_f, boulder_a_t, Color(0.5, 0.5, 0.0, 1.0), 0.1)
 		else:
@@ -1102,6 +1147,12 @@ func _build_flora() -> void:
 		var pos: Vector3 = ct[0]
 		var yaw: float = ct[1]
 		var sc: float = ct[2]
+		# Ground every cliff-top tree solidly onto terrain/cliff height so none float above steep flanks!
+		var ty := terrain_height(pos.x, pos.z)
+		if absf(pos.x) > 15.0 or pos.z > -34.5:
+			pos.y = minf(pos.y, ty - 0.75)
+		else:
+			pos.y = minf(pos.y, maxf(ty - 0.65, 11.8))
 		_try_add(
 			"RainforestTree",
 			_make_xform(pos, yaw, Vector3.ONE * sc),
@@ -1259,41 +1310,43 @@ func _build_mist() -> void:
 	var frames: Array[Transform3D] = []
 	var traits := PackedColorArray()
 
-	# Plunge-pool spray & sunlit rising mist right at the base of the main & side waterfalls!
-	for i: int in 38:
-		var side := i < 11
+	# Plunge-pool spray & delicate sunlit rising mist hugging the base of the main & side waterfalls!
+	for i: int in 26:
+		var side := i < 8
 		var center := SIDE_PLUNGE_POS if side else PLUNGE_POS
-		var spread := 2.4 if side else 4.8
+		var spread := 2.2 if side else 4.2
 		var pos := Vector3(
 			center.x + _rng.randf_range(-spread, spread),
-			RIVER_LEVEL + _rng.randf_range(0.4, 2.2),
-			center.y + _rng.randf_range(-0.6, 3.4),
+			RIVER_LEVEL + _rng.randf_range(0.15, 1.35),
+			center.y + _rng.randf_range(-0.5, 2.8),
 		)
-		var size := _rng.randf_range(3.0, 5.8)
-		var rise := _rng.randf_range(2.6, 5.2)
+		var size := _rng.randf_range(2.4, 4.4)
+		var rise := _rng.randf_range(1.6, 3.2)
 		var xform := Transform3D(Basis.IDENTITY.scaled(Vector3(size, size, size)), pos)
-		var box := AABB(pos - Vector3(size + 1.0, size, size + 1.0), Vector3((size + 1.0) * 2.0, size * 2.0 + rise, (size + 1.0) * 2.0))
+		var half := size * 1.30 + 0.80
+		var box := AABB(pos - Vector3(half, size * 1.30, half), Vector3(half * 2.0, size * 2.60 + rise, half * 2.0))
 		if not _is_clear(box):
 			continue
 		frames.append(xform)
-		traits.append(Color(_rng.randf(), _rng.randf_range(0.08, 0.15), rise, _rng.randf_range(0.28, 0.48)))
+		traits.append(Color(_rng.randf(), _rng.randf_range(0.07, 0.14), rise, _rng.randf_range(0.08, 0.15)))
 		_placed_bounds.append({"kind": "MistPlume", "aabb": box})
 
-	# Soft elevated canyon haze drifting gently through the upper gorge trees behind the falls.
-	for i: int in 14:
+	# Subtle elevated canyon haze drifting gently through the upper gorge trees behind the falls.
+	for i: int in 10:
 		var pos := Vector3(
-			_rng.randf_range(-24.0, 22.0),
-			_rng.randf_range(6.5, 13.5),
-			_rng.randf_range(-34.0, -28.0),
+			_rng.randf_range(-22.0, 20.0),
+			_rng.randf_range(7.5, 13.5),
+			_rng.randf_range(-35.0, -30.0),
 		)
-		var size := _rng.randf_range(5.5, 9.5)
-		var rise := _rng.randf_range(2.0, 4.2)
+		var size := _rng.randf_range(5.0, 8.2)
+		var rise := _rng.randf_range(1.8, 3.4)
 		var xform := Transform3D(Basis.IDENTITY.scaled(Vector3(size, size * 0.72, size)), pos)
-		var box := AABB(pos - Vector3(size + 1.0, size, size + 1.0), Vector3((size + 1.0) * 2.0, size * 2.0 + rise, (size + 1.0) * 2.0))
+		var half := size * 1.30 + 0.80
+		var box := AABB(pos - Vector3(half, size * 1.30, half), Vector3(half * 2.0, size * 2.60 + rise, half * 2.0))
 		if not _is_clear(box):
 			continue
 		frames.append(xform)
-		traits.append(Color(_rng.randf(), _rng.randf_range(0.035, 0.07), rise, _rng.randf_range(0.08, 0.15)))
+		traits.append(Color(_rng.randf(), _rng.randf_range(0.035, 0.07), rise, _rng.randf_range(0.04, 0.08)))
 		_placed_bounds.append({"kind": "MistPlume", "aabb": box})
 
 	var mm := MultiMesh.new()

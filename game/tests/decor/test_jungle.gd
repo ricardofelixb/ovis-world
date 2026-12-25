@@ -146,5 +146,22 @@ func test_district_parity_api_and_teardown() -> void:
 	check(fireflies != null and not fireflies.visible, "set_low_detail(true) hides low-detail accent nodes")
 	jungle.call(&"set_low_detail", false)
 	check(fireflies != null and fireflies.visible, "set_low_detail(false) restores accent nodes")
+
+	# Verify Track F PBR texture binding wires roughness-in-alpha, AO, and Color.WHITE modulation.
+	var img := Image.create_empty(4, 4, false, Image.FORMAT_RGBA8)
+	img.fill(Color(0.8, 0.7, 0.6, 0.65))
+	var dummy_tex := ImageTexture.create_from_image(img)
+	jungle.call(&"bind_pbr_textures", "bark", dummy_tex, dummy_tex, dummy_tex)
+	jungle.call(&"bind_pbr_textures", "bamboo", dummy_tex, dummy_tex, dummy_tex)
+	jungle.call(&"bind_pbr_textures", "mossy_rock", dummy_tex, dummy_tex, dummy_tex, 2.0)
+	jungle.call(&"bind_pbr_textures", "jungle_ground", dummy_tex, dummy_tex, dummy_tex, 1.3)
+	jungle.call(&"set_rain", 0.0)
+	var bark_mat: StandardMaterial3D = jungle.get(&"_bark_mat")
+	check(bark_mat.albedo_color.is_equal_approx(Color.WHITE), "Textured bark modulates from Color.WHITE when dry")
+	check(bark_mat.roughness_texture == dummy_tex and bark_mat.roughness_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_ALPHA,
+		"Textured bark reads roughness from albedo alpha channel")
+	check(bark_mat.ao_enabled and bark_mat.ao_texture == dummy_tex and bark_mat.ao_texture_channel == BaseMaterial3D.TEXTURE_CHANNEL_RED,
+		"Textured bark binds AO red channel")
+
 	_unmount(jungle)
 	check(not is_instance_valid(jungle), "Clean teardown frees Jungle instance")

@@ -679,11 +679,12 @@ def build_cliff_main(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
         center_crag = math.exp(-((x + 1.35) / 1.80) ** 2)
 
         y += front_mask * (2.35 * main_chute + 1.55 * side_chute)
-        y -= front_mask * 1.85 * center_crag * (0.55 + 0.45 * math.sin(h_frac * math.pi))
-
-        # Deep shaded undercut cavern along the lower third (matching reference photo!).
-        undercut = math.exp(-((h_frac - 0.20) / 0.17) ** 2) * (0.55 + 0.45 * math.tanh(-(x - 2.5) * 0.22))
-        y += front_mask * 2.10 * undercut
+        # Smooth grounded undercut shadow recess along the lower face (blending solidly into the
+        # plunge-pool floor so NO detached lower rock lobe ever pinches out in shadow!).
+        undercut = (1.0 - max(0.0, min(1.0, (h_frac - 0.08) / 0.32))) * (0.45 + 0.55 * math.tanh(-(x - 2.5) * 0.22))
+        y += front_mask * 1.45 * undercut
+        # Keep the central crag solidly continuous from top lip all the way down into the pool!
+        y -= front_mask * 1.55 * center_crag * (0.72 + 0.28 * math.sin(h_frac * math.pi))
 
         # Asymmetric rocky crest notches where the water pours smoothly over the lip.
         top_mask = max(0.0, (h_frac - 0.70) / 0.30)
@@ -706,6 +707,9 @@ def build_cliff_main(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
             disp_dir.normalize()
         disp = 1.25 * macro_rock + strata_ledge + fracture + crag_detail
         p = Vector((x, y, z)) + disp_dir * disp
+        # Keep base seated firmly and smoothly below water level without pinching inward.
+        if p.z < 0.8:
+            p.y = max(p.y, y - 0.6)
         if p.z < -1.2:
             p.z = -1.2 + (p.z + 1.2) * 0.25
         return p
@@ -1353,8 +1357,9 @@ def build_hanging_vine(mats: dict[str, bpy.types.Material]) -> bpy.types.Object:
             y = y0 + 0.09 * math.cos(t * 3.8 + phase * 0.7) - 0.12 * t
             z = -drop * t
             pts.append(Vector((x, y, z)))
-            radii.append(max(0.007, 0.018 * (1.0 - 0.55 * t)))
-        b.add_tube(pts, radii, sides=5, mat_idx=0, cap_top=False)
+            # Sturdy liana stems (28-52mm diameter) so leaves read clearly attached at pavilion distance.
+            radii.append(max(0.014, 0.026 * (1.0 - 0.45 * t)))
+        b.add_tube(pts, radii, sides=6, mat_idx=0, cap_top=False)
 
         # Delicate trailing heart/lanceolate leaves spaced naturally along each vine tendril.
         n_leaves = int(drop * 3.8)

@@ -63,8 +63,10 @@ void fragment() {
 
 	// Top rock-lip break foam, mid-ledge turbulent break bands, and bottom plunge-pool boil!
 	float top_lip = smoothstep(0.0, 0.05, UV.y) * (1.0 - smoothstep(0.04, 0.22, UV.y));
-	float mid_break = exp(-pow((UV.y - 0.36) / 0.09, 2.0)) * 0.55 + exp(-pow((UV.y - 0.68) / 0.11, 2.0)) * 0.42;
-	float bottom_boil = smoothstep(0.76, 0.96, UV.y);
+	float d_mid1 = (UV.y - 0.36) / 0.09;
+	float d_mid2 = (UV.y - 0.68) / 0.11;
+	float mid_break = exp(-(d_mid1 * d_mid1)) * 0.55 + exp(-(d_mid2 * d_mid2)) * 0.42;
+	float bottom_boil = smoothstep(0.72, 0.94, UV.y);
 
 	float foam = clamp(ribbons * 0.82 + top_lip * 0.65 + mid_break * (0.45 + 0.55 * streak_b) + bottom_boil * 0.88, 0.0, 1.0);
 
@@ -92,10 +94,11 @@ void fragment() {
 		}
 	}
 
-	// Organic broken top lip edge (no straight horizontal top cutoff!) + soft bottom plunge merge.
+	// Organic broken top lip edge + soft aerated bottom plunge transition into pool boil & mist.
 	float top_noise = streak_a * 0.10;
+	float bot_noise = streak_b * 0.08;
 	float top_fade = smoothstep(0.0 + top_noise, 0.11 + top_noise, UV.y);
-	float bot_fade = 1.0 - smoothstep(0.93, 1.0, UV.y);
+	float bot_fade = 1.0 - smoothstep(0.84 - bot_noise, 1.0, UV.y);
 	float alpha = edge_feather * top_fade * bot_fade * depth_fade * mix(0.42, 0.94, foam) * stream_density;
 
 	ALBEDO = max(col, vec3(0.0));

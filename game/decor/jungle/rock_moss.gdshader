@@ -5,6 +5,7 @@ uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D ao_tex : filter_linear_mipmap, repeat_enable;
 uniform bool use_textures = false;
+uniform bool use_ao = false;
 
 uniform vec3 rock_dark : source_color = vec3(0.075, 0.078, 0.076);
 uniform vec3 rock_mid : source_color = vec3(0.165, 0.158, 0.142);
@@ -75,12 +76,17 @@ void fragment() {
 	basalt *= 0.58 + 0.42 * cracks;
 	float ao = 0.58 + 0.42 * cracks;
 
+	float basalt_rough = 0.88 - 0.12 * strata_band;
 	if (use_textures) {
-		vec3 tex_col = texture(albedo_tex, tiled_uv).rgb;
-		basalt = mix(basalt, tex_col, 0.82);
-		ao *= texture(ao_tex, tiled_uv).r;
+		vec4 tex = texture(albedo_tex, tiled_uv);
+		basalt = mix(basalt, tex.rgb, 0.82);
+		basalt_rough = mix(basalt_rough, tex.a, 0.85);
+		if (use_ao) {
+			ao *= texture(ao_tex, tiled_uv).r;
+		}
 		if (!low_detail) {
-			NORMAL_MAP = texture(normal_tex, tiled_uv).rgb;
+			// Unpack BC5 RG tangent-space normal cleanly (Godot reconstructs Z from RG).
+			NORMAL_MAP = vec3(texture(normal_tex, tiled_uv).rg, 1.0);
 			NORMAL_MAP_DEPTH = 1.05;
 		}
 	} else if (!low_detail) {
@@ -91,8 +97,15 @@ void fragment() {
 		vec3 s = cross(dy, NORMAL);
 		vec3 r = cross(NORMAL, dx);
 		float det = dot(dx, s);
-		vec3 grad = dFdx(relief) * s + dFdy(relief) * r;
-		NORMAL = normalize(NORMAL - sign(det) * grad / max(abs(det), 1e-10));
+		if (abs(det) > 1e-6) {
+			vec3 grad = dFdx(relief) * s + dFdy(relief) * r;
+			vec3 pert = (sign(det) * grad) / abs(det);
+			float plen = length(pert);
+			if (plen > 0.65) {
+				pert *= 0.65 / plen;
+			}
+			NORMAL = normalize(NORMAL - pert);
+		}
 	}
 
 	// World-normal upward moss blending + rich damp cliff moss patches clinging to moist ledges!
@@ -106,13 +119,14 @@ void fragment() {
 	vec3 moss_col = mix(moss_rich, moss_bright, smoothstep(0.30, 0.78, moss_detail * 0.55 + moss_noise * 0.45));
 	moss_col *= 0.78 + 0.35 * cracks;
 	vec3 col = mix(basalt, moss_col, moss_mask);
-	float rough = mix(0.88 - 0.12 * strata_band, 0.92, moss_mask);
+	float rough = mix(basalt_rough, 0.92, moss_mask);
 
 	// Wet shoreline darkening near river_level, waterfall spray zone wetting, and rain.
 	// Vary wetness by rock crevices so wet stone glistens realistically without turning into smooth rubber!
 	float wet_river = 1.0 - smoothstep(river_level - 0.1, river_level + 1.05, v_world_pos.y + (moss_noise - 0.5) * 0.35);
 	float dist_plunge = length(v_world_pos.xz - plunge_pos);
-	float wet_splash = (1.0 - smoothstep(splash_radius * 0.40, splash_radius, dist_plunge)) * smoothstep(river_level + 15.0, river_level + 2.0, v_world_pos.y) * 0.78;
+	float splash_h = 1.0 - smoothstep(river_level + 2.0, river_level + 15.0, v_world_pos.y);
+	float wet_splash = (1.0 - smoothstep(splash_radius * 0.40, splash_radius, dist_plunge)) * splash_h * 0.78;
 	float wetness = clamp(max(max(wet_river, wet_splash), rain * 0.82), 0.0, 1.0);
 
 	col *= mix(1.0, mix(0.48, 0.76, moss_mask), wetness);

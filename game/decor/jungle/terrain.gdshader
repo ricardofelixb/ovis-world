@@ -3,7 +3,11 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 
 uniform sampler2D albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
+uniform sampler2D ao_tex : filter_linear_mipmap, repeat_enable;
 uniform bool use_textures = false;
+uniform bool use_ao = false;
+// Default metric tiling matches Track F's 1.3m jungle_ground tile (1.0 / 1.3 = 0.7692 UV/m).
+uniform float tex_scale = 0.7692;
 
 uniform float rain = 0.0;
 uniform float daylight = 1.0;
@@ -83,11 +87,20 @@ void fragment() {
 		float slope = clamp(wn.y, 0.0, 1.0);
 		float moss_mix = smoothstep(0.28, 0.76, macro * 0.62 + detail * 0.38) * smoothstep(0.62, 0.88, slope);
 		vec3 land_col = mix(soil_col, moss_col, moss_mix);
+		float rock_mask = 1.0 - smoothstep(0.50, 0.78, slope);
+		float base_rough = 0.92 - 0.08 * rock_mask;
+		float ao = 1.0;
+
 		if (use_textures) {
-			vec3 tex = texture(albedo_tex, v_world_pos.xz * 0.25).rgb;
-			land_col = mix(land_col, tex, 0.70);
+			vec2 g_uv = v_world_pos.xz * tex_scale;
+			vec4 tex = texture(albedo_tex, g_uv);
+			land_col = mix(land_col, tex.rgb, 0.75);
+			base_rough = mix(base_rough, tex.a, 0.80);
+			if (use_ao) {
+				ao = texture(ao_tex, g_uv).r;
+			}
 			if (!low_detail) {
-				NORMAL_MAP = texture(normal_tex, v_world_pos.xz * 0.25).rgb;
+				NORMAL_MAP = vec3(texture(normal_tex, g_uv).rg, 1.0);
 				NORMAL_MAP_DEPTH = 0.90;
 			}
 		} else if (!low_detail) {
@@ -97,12 +110,18 @@ void fragment() {
 			vec3 s = cross(dy, NORMAL);
 			vec3 r = cross(NORMAL, dx);
 			float det = dot(dx, s);
-			vec3 grad = dFdx(relief) * s + dFdy(relief) * r;
-			NORMAL = normalize(NORMAL - sign(det) * grad / max(abs(det), 1e-10));
+			if (abs(det) > 1e-6) {
+				vec3 grad = dFdx(relief) * s + dFdy(relief) * r;
+				vec3 pert = (sign(det) * grad) / abs(det);
+				float plen = length(pert);
+				if (plen > 0.65) {
+					pert *= 0.65 / plen;
+				}
+				NORMAL = normalize(NORMAL - pert);
+			}
 		}
 
 		// Steep banks expose dark volcanic rock.
-		float rock_mask = 1.0 - smoothstep(0.50, 0.78, slope);
 		land_col = mix(land_col, cliff_col, rock_mask);
 
 		// Smooth riverbed-to-bank transition around river_level (-2.2m).
@@ -123,7 +142,8 @@ void fragment() {
 		col = mix(col, haze, far_fog);
 
 		ALBEDO = max(col, vec3(0.0));
-		ROUGHNESS = mix(0.92 - 0.08 * rock_mask, 0.36, wetness);
+		AO = clamp(ao, 0.25, 1.0);
+		ROUGHNESS = mix(base_rough, 0.36, wetness);
 		SPECULAR = mix(0.26, 0.52, wetness);
 		METALLIC = 0.0;
 	}

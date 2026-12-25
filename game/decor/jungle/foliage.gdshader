@@ -45,7 +45,8 @@ float vein_line(float d, float w) {
 
 void vertex() {
 	v_inst = INSTANCE_CUSTOM;
-	v_height = max(0.0, VERTEX.y);
+	// Use abs(VERTEX.y) so hanging vines (extending downward from Y=0) sway smoothly at tips while pinned at Y=0.
+	v_height = abs(VERTEX.y);
 	vec4 wp = MODEL_MATRIX * vec4(VERTEX, 1.0);
 
 	// Gentle tropical breeze sway (completely frozen in reduced_motion / still).
@@ -74,10 +75,10 @@ void fragment() {
 	col *= val_var;
 
 	if (use_textures) {
-		vec3 tex = texture(albedo_tex, UV).rgb;
-		col *= mix(vec3(1.0), tex * 1.65, 0.65);
+		vec4 tex = texture(albedo_tex, UV);
+		col *= mix(vec3(1.0), tex.rgb * 1.65, 0.65);
 		if (!low_detail) {
-			NORMAL_MAP = texture(normal_tex, UV).rgb;
+			NORMAL_MAP = vec3(texture(normal_tex, UV).rg, 1.0);
 			NORMAL_MAP_DEPTH = 0.65;
 		}
 	}
