@@ -1,7 +1,8 @@
 extends "res://tests/case.gd"
 
 const AudioDirector = preload("res://core/audio/audio_director.gd")
-var room := preload("res://worlds/testbench/testbench.tscn").instantiate() as Node3D
+const Ambience = preload("res://worlds/meridian/ambience.gd")
+var room := preload("res://worlds/meridian/meridian.tscn").instantiate() as Node3D
 var sound := AudioDirector.new()
 var weather := AudioDirector.Weather.new(41)
 var clock := AudioDirector.TimeOfDay.new()
@@ -59,7 +60,7 @@ func test_train_crosses_the_listener_in_both_directions_without_moving_thunder()
 	eye.make_current()
 	var train := sound.get_node("passing_train") as AudioStreamPlayer3D
 	var rest := train.position
-	var thunder := sound._thunder
+	var thunder := (sound.get_node("Ambience") as Ambience)._thunder
 	var rumble := thunder.position
 	thunder.play()
 	for direction: int in [1, -1]:

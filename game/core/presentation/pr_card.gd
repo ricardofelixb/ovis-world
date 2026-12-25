@@ -3,7 +3,7 @@ extends Node3D
 ## One pull request on a room's board. The lamp says how it stands. Green is
 ## clearly the brightest and red the darkest, so they differ without hue too.
 
-const Idle = preload("res://worlds/meridian/desk/idle_screen.gd")
+const Idle = preload("res://worlds/shared/idle_screen.gd")
 const Board = preload("operations_board.gd")
 const SIZE := Vector3(0.93, 0.198, 0.012)
 const MOVE_SECONDS := 0.4
@@ -111,7 +111,7 @@ static func _mesh(part: String) -> Mesh:
 		"stamp":
 			mesh = _box(Vector3(0.262, 0.066, 0.006))
 			# Less mirror than the trim, or it goes dark away from a lamp.
-			finish = preload("res://worlds/meridian/brass.tres").duplicate()
+			finish = preload("res://decor/finishes/brass.tres").duplicate()
 			finish.metallic = 0.35
 		_:
 			var state := part.get_slice("|", 0)

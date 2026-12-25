@@ -436,7 +436,7 @@ func test_tab_and_ctrl_tab_start_in_the_room_you_stand_in() -> void:
 
 
 func _room_at(point: Vector3) -> int:
-	return controls.walk.Floor.room_at(point)
+	return controls.walk.floor_plan.room_at(point)
 
 
 func test_ctrl_shift_e_shows_all_caught_up_and_no_other_alerts_captions() -> void:

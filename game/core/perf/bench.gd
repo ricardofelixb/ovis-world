@@ -68,7 +68,7 @@ func _measure(view: SubViewport, camera: Camera3D, path: String, world: String, 
 	if not subject:
 		subject = view.find_child("desk_slot_*", true, false) as Node3D
 	var desk := subject.global_position + Vector3.UP
-	var sky := view.find_child("Atmosphere", true, false) as Shots.Atmosphere
+	var sky := view.find_child("Atmosphere", true, false)
 	var last := 0
 	for frame in range(-WARMUP, _frames):
 		_pose(frame, camera, path, world, start, desk, sky)
@@ -84,13 +84,15 @@ func _measure(view: SubViewport, camera: Camera3D, path: String, world: String, 
 		last = now
 
 
-func _pose(frame: int, camera: Camera3D, path: String, world: String, start: Vector3, desk: Vector3, sky: Shots.Atmosphere) -> void:
+func _pose(frame: int, camera: Camera3D, path: String, world: String, start: Vector3, desk: Vector3, sky: Node) -> void:
 	var t := maxf(frame, 0) / maxf(_frames - 1, 1)
 	match path:
 		"orbit": camera.global_position = desk + Vector3(0, 0.65, 3).rotated(Vector3.UP, t * TAU)
 		"walk-to-desk", "reading-rain": camera.global_position = start.lerp(desk + Vector3(0, 0.65, 1), t)
 		"arrival": camera.global_position = start + Vector3.FORWARD * t
-		"dusk-transition": sky.dusk(t)
+		"dusk-transition":
+			if sky and sky.has_method(&"dusk"):
+				sky.call(&"dusk", t)
 	if path not in ["arrival", "dusk-transition", "desk-focus"] or world == "testbench":
 		camera.look_at(desk)
 

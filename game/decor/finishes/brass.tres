@@ -1,0 +1,18 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[sub_resource type="FastNoiseLite" id="grain"]
+frequency = 0.21
+fractal_octaves = 3
+
+[sub_resource type="NoiseTexture2D" id="brush"]
+noise = SubResource("grain")
+seamless = true
+
+[resource]
+resource_name = "Drawn brass"
+albedo_color = Color(0.9, 0.69, 0.39, 1)
+metallic = 0.83
+roughness = 0.56
+roughness_texture = SubResource("brush")
+uv1_scale = Vector3(0.75, 14, 1)
+texture_filter = 5

@@ -1,5 +1,6 @@
 extends RefCounted
 
+const WorldProfile = preload("res://worlds/shared/world_profile.gd")
 const REQUIRED := ["arrival", "board", "rack", "desk_slot_*", "sound_zone_*", "shot_*"]
 
 
@@ -18,3 +19,15 @@ static func find_anchor(world: Node3D, pattern: String) -> Node3D:
 	# Require a nonempty suffix, including on anchors nested in subscenes.
 	var matches := world.find_children(pattern.replace("*", "?*"), type, true, false)
 	return null if matches.is_empty() else matches[0] as Node3D
+
+
+static func profile_of(world: Node3D) -> WorldProfile:
+	if world and world.has_method(&"world_profile"):
+		var profile: Variant = world.call(&"world_profile")
+		if profile is WorldProfile:
+			return profile
+	return WorldProfile.new()
+
+
+static func is_playable(world: Node3D) -> bool:
+	return world != null and profile_of(world).playable

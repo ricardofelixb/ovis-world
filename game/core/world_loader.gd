@@ -16,6 +16,7 @@ var _camera := Camera3D.new()
 var _curtain := ColorRect.new()
 var _pending: Node3D
 var _switching := false
+var _last_world: StringName
 @onready var _session := get_node("/root/Session") as SessionState
 
 
@@ -65,8 +66,10 @@ func _load_validated(world_id: StringName) -> Node3D:
 			candidate.free()
 		world_refused.emit(world_id, missing)
 		return null
-	if world_id == &"meridian":
-		preload("res://worlds/meridian/desk/hero_desk.gd").mount(next)
+	if world_id != &"testbench":
+		_last_world = world_id
+	if next.has_method(&"mount_default_desk"):
+		next.call(&"mount_default_desk")
 	return next
 
 
@@ -77,8 +80,10 @@ func _swap_world() -> void:
 	world = _pending
 	_pending = null
 	add_child(world)
-	if world.scene_file_path == "res://worlds/meridian/meridian.tscn":
-		world.add_child(preload("res://worlds/meridian/atmosphere.gd").new())
+	if world.has_method(&"create_atmosphere"):
+		var sky: Node = world.call(&"create_atmosphere")
+		if sky:
+			world.add_child(sky)
 	user.global_transform = WorldContract.find_anchor(world, "arrival").global_transform
 	var view := world.get_node_or_null("shot_arrival") as Camera3D
 	if view:
@@ -105,6 +110,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if not OS.is_debug_build() or not key or key.keycode != KEY_F7 or not key.pressed or key.echo:
 		return
-	var meridian := "res://worlds/meridian/meridian.tscn"
-	var to_meridian := world and world.scene_file_path != meridian and ResourceLoader.exists(meridian)
-	switch_to(&"meridian" if to_meridian else &"testbench")
+	var target := _last_world if not _last_world.is_empty() else initial_world
+	var path := "res://worlds/%s/%s.tscn" % [target, target]
+	var to_target := not target.is_empty() and target != &"testbench" and world \
+		and world.scene_file_path != path and ResourceLoader.exists(path)
+	switch_to(target if to_target else &"testbench")

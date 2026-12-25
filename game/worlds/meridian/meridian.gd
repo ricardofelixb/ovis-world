@@ -2,6 +2,12 @@ extends Node3D
 
 const Floor := preload("floor.gd")
 const Gallery := preload("gallery.gd")
+const Neon := preload("workspace_neon.gd")
+const WorldProfile := preload("res://worlds/shared/world_profile.gd")
+const Weather := preload("res://worlds/shared/weather.gd")
+const TimeOfDay := preload("res://worlds/shared/time_of_day.gd")
+const Binder := preload("res://core/presentation/desk_binder.gd")
+const AudioDirector := preload("res://core/audio/audio_director.gd")
 const District = preload("res://decor/district/district.gd")
 const SessionState = preload("res://core/session.gd")
 const BOTANY_MATERIAL := preload("res://decor/botany/botany.tres")
@@ -15,6 +21,8 @@ const PARQUET_LAYER := 3
 @onready var _pendant_specular := ($Lighting/Pendant as SpotLight3D).light_specular
 var _slots: Array[Marker3D] = []
 var _secondary_pendants: Array[SpotLight3D] = []
+var _neon_signs: Array[Neon] = []
+var _profile: WorldProfile
 var _session: SessionState
 var _reflection: Node
 var _warmup_probe: ReflectionProbe
@@ -126,3 +134,56 @@ func _exit_tree() -> void:
 func set_time_weather(hour: float, weather: StringName) -> void:
 	district.set_hour(hour)
 	district.set_rain(1.0 if weather == &"rain" else 0.0)
+
+
+func world_profile() -> WorldProfile:
+	if _profile:
+		return _profile
+	_profile = WorldProfile.new()
+	_profile.id = &"meridian"
+	_profile.display_name = "Meridian"
+	_profile.playable = true
+	_profile.floor_plan = Floor.new()
+	_profile.desk_scene = preload("desk/hero_desk.tscn")
+	_profile.rack_position = Vector3(0, 0, 0.33)
+	_profile.rack_scale = Vector3.ONE
+	_profile.board_position = Vector3(0, 1.325, 0.28)
+	_profile.room_names = PackedStringArray(["Reading room", "Studio", "Gallery"])
+	_profile.sound_zones = [
+		{"anchor": "sound_zone_lobby", "size": Vector3(4, 4, 6), "send": 0.26},
+		{"anchor": "sound_zone_board", "size": Vector3(22, 4, 6), "send": 0.12},
+		{"anchor": "sound_zone_niche", "size": Vector3(4, 4, 6), "send": 0.19},
+	]
+	return _profile
+
+
+func mount_default_desk() -> Node3D:
+	return preload("desk/hero_desk.gd").mount(self)
+
+
+func create_atmosphere() -> Node:
+	return preload("atmosphere.gd").new()
+
+
+func create_cutaway(binder: Binder) -> RefCounted:
+	return preload("cutaway.gd").new(binder)
+
+
+func mount_ambience(director: AudioDirector, weather: Weather, clock: TimeOfDay) -> Node:
+	var ambience := preload("ambience.gd").new()
+	ambience.mount(director, self, weather, clock)
+	return ambience
+
+
+func mount_room_decorations(binder: Binder) -> void:
+	_neon_signs.clear()
+	for i in Neon.BAYS.size():
+		var neon := Neon.new(i)
+		add_child(neon)
+		_neon_signs.append(neon)
+		binder.neon_signs.append(neon)
+
+
+func paint_room_decorations(index: int, title: String) -> void:
+	if index >= 0 and index < _neon_signs.size():
+		_neon_signs[index].paint(title)

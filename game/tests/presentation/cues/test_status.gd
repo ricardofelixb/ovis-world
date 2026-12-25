@@ -2,8 +2,8 @@ extends "res://tests/case.gd"
 
 const Loader = preload("res://core/world_loader.gd")
 const SessionState = preload("res://core/session.gd")
-const Idle = preload("res://worlds/meridian/desk/idle_screen.gd")
-const Pendant = preload("res://worlds/meridian/pendant.gd")
+const Idle = preload("res://worlds/shared/idle_screen.gd")
+const Pendant = preload("res://worlds/shared/pendant.gd")
 
 
 func test_reconnecting_does_not_replay_a_celebration() -> void:

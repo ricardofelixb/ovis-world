@@ -7,25 +7,17 @@ const Updates = preload("res://core/interaction/lead_updates.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 const Contract = preload("res://core/world_contract.gd")
 const SOUND_LAYER := 1 << 16
-const Weather = preload("res://worlds/meridian/weather.gd")
-const TimeOfDay = preload("res://worlds/meridian/time_of_day.gd")
-const PANORAMA := preload("res://worlds/meridian/window_reflection.gd").ROOM
+const Weather = preload("res://worlds/shared/weather.gd")
+const TimeOfDay = preload("res://worlds/shared/time_of_day.gd")
 const RoomTyping = preload("res://core/audio/room_typing.gd")
 const STEMS := "res://core/audio/stems/"
 
 # Agent key -> current-floor desk, or null for caption-only events.
 # Without a resolver, all agents share the mounted desk.
 var desk_for_agent: Callable
-var _weather: Weather
-var _clock: TimeOfDay
-var _rain: Array[AudioStreamPlayer3D]
-var _city: Array[AudioStreamPlayer3D]
-var _train: AudioStreamPlayer3D
-var _thunder: AudioStreamPlayer3D
-var _train_in := randf_range(540, 840)
-var _train_direction := 1.0
-var _train_passing := false
+var _ambience: Node
 var _desk: Vector3
+var _lift_chime_position := Vector3(0, 1.7, 5.48)
 var _session: SessionState
 var _caption: Callable
 var _updates: Updates
@@ -44,7 +36,7 @@ static func has_output() -> bool:
 		or not Engine.get_write_movie_path().is_empty()
 
 
-func _source(stem: String, bus: StringName, point: Vector3, db: float, bed := false) -> AudioStreamPlayer3D:
+func add_source(stem: String, bus: StringName, point: Vector3, db: float, bed := false) -> AudioStreamPlayer3D:
 	var player := AudioStreamPlayer3D.new()
 	player.name = stem
 	player.bus = bus
@@ -67,15 +59,15 @@ func _source(stem: String, bus: StringName, point: Vector3, db: float, bed := fa
 	return player
 
 
-func _window_bed(spread: Node3D, stem: String, point: Vector3) -> Array[AudioStreamPlayer3D]:
-	var primary := _source(stem, &"Glass", point, -80, true)
+func add_window_bed(spread: Node3D, stem: String, point: Vector3, panorama_width: float) -> Array[AudioStreamPlayer3D]:
+	var primary := add_source(stem, &"Glass", point, -80, true)
 	# The wings are farther from the main desks than the original source.
 	primary.unit_size = 7.0
 	var bed: Array[AudioStreamPlayer3D] = [primary]
-	# Keep the original spot and fill the rest of the north wall, x = -30 to 18.
+	# Keep the original spot and fill the rest of the window wall.
 	for pane: int in [-2, -1, 1]:
 		var voice := primary.duplicate() as AudioStreamPlayer3D
-		voice.position.x = pane * PANORAMA.size.x / 4.0
+		voice.position.x = pane * panorama_width / 4.0
 		voice.pitch_scale = 1.0 + pane * 0.002
 		spread.add_child(voice, true)
 		if has_output():
@@ -84,7 +76,9 @@ func _window_bed(spread: Node3D, stem: String, point: Vector3) -> Array[AudioStr
 	return bed
 
 
-func _set_bed_gain(bed: Array[AudioStreamPlayer3D], gain: float) -> void:
+func set_bed_gain(bed: Array[AudioStreamPlayer3D], gain: float) -> void:
+	if bed.is_empty():
+		return
 	# Split power, not amplitude, across the decorrelated loops.
 	var level := gain / sqrt(bed.size())
 	if not is_equal_approx(bed[0].volume_linear, level):
@@ -121,73 +115,32 @@ func zone_send_at(point: Vector3) -> float:
 
 
 func mount(room: Node3D, weather: Weather, clock: TimeOfDay) -> void:
-	_desk = Contract.find_anchor(room, "desk_slot_*").global_position + Vector3.UP
-	_weather = weather
-	_clock = clock
-	_zone(Contract.find_anchor(room, "sound_zone_lobby"), Vector3(4, 4, 6), 0.26)
-	_zone(Contract.find_anchor(room, "sound_zone_board"), Vector3(22, 4, 6), 0.12)
-	_zone(Contract.find_anchor(room, "sound_zone_niche"), Vector3(4, 4, 6), 0.19)
-	_source("room_hvac", &"Ambience", Vector3(2, 3, 0), -1, true)
-	var rack := Contract.find_anchor(room, "rack").global_position + Vector3.UP
-	_source("server_fans", &"Ambience", rack, -9, true).area_mask = SOUND_LAYER
-	var spread := Node3D.new()
-	spread.name = "WindowSpread"
-	add_child(spread)
-	_city = _window_bed(spread, "distant_city", Vector3(-2, 1, PANORAMA.position.z))
-	_rain = _window_bed(spread, "rain_glass", Vector3(5, 2, PANORAMA.position.z))
-	var beacon := _source("room_hvac", &"Glass", Vector3(-6, 6, -8), -17, true)
-	beacon.pitch_scale = 1.7
-	var track := Vector3(PANORAMA.get_center().x, 0, PANORAMA.position.z - 1)
-	_train = _source("passing_train", &"Glass", track, -10)
-	# Use only the low rumble of the pass, stretched and well below the rain.
-	_thunder = _source("passing_train", &"Glass", Vector3(4, 6, -9), -21)
-	_thunder.pitch_scale = 0.45
-	weather.lightning.connect(_rumble)
-	_process(0)
-
-
-func _rumble() -> void:
-	if not _weather.reduce_flashes and has_output():
-		_thunder.play()
+	var profile := Contract.profile_of(room)
+	var slot := Contract.find_anchor(room, "desk_slot_*")
+	_desk = slot.global_position + Vector3.UP if slot else Vector3.UP
+	_lift_chime_position = profile.lift_chime_position
+	for spec: Dictionary in profile.sound_zones:
+		var anchor := Contract.find_anchor(room, str(spec.get("anchor", "")))
+		if anchor:
+			var zone_size: Vector3 = spec.get("size", Vector3(4, 4, 6))
+			var zone_send: float = spec.get("send", 0.15)
+			_zone(anchor, zone_size, zone_send)
+	if room.has_method(&"mount_ambience"):
+		var mounted: Variant = room.call(&"mount_ambience", self, weather, clock)
+		if mounted is Node:
+			_ambience = mounted
+			add_child(_ambience)
 
 
 func _process(delta: float) -> void:
-	_set_bed_gain(_rain, _weather.rain * 0.82)
-	_set_bed_gain(_city, db_to_linear(lerpf(-9, -2, _clock.daylight)))
-	if _weather.reduce_flashes and _thunder.playing:
-		_thunder.stop()
-	_train_in -= delta
-	if _train_in <= 0:
-		if has_output():
-			_train.play()
-		_train_in = randf_range(540, 840)
-	if _train.playing:
-		_move_train()
-	elif _train_passing:
-		_train_passing = false
-		_train_direction *= -1
-		_train.position.x = PANORAMA.get_center().x
-		_train.pitch_scale = 1.0
-
-
-func _move_train() -> void:
-	_train_passing = true
-	# Follow the clip, not the scheduling delta or a timer that can drift with pitch.
-	var duration := _train.stream.get_length()
-	var progress := clampf(_train.get_playback_position() / duration, 0, 1)
-	var travel := _train_direction * PANORAMA.size.x
-	_train.position.x = PANORAMA.get_center().x + travel * (progress - 0.5)
-	# Only the component of the train's velocity toward the listener shifts pitch.
-	var eye := get_viewport().get_camera_3d()
-	var listener := to_local(eye.get_camera_transform().origin) if eye else PANORAMA.get_center()
-	var closing_speed := travel / duration * _train.position.direction_to(listener).x
-	_train.pitch_scale = 1.0 + closing_speed / 343.0
+	if _ambience and _ambience.has_method(&"advance"):
+		_ambience.call(&"advance", delta)
 
 
 func bind_events(session: SessionState, board: Node3D, caption: Callable, updates: Updates, finish_announced := Signal()) -> void:
 	_session = session
 	_caption = caption
-	_pool("lift_chime", &"Cues", Vector3(0, 1.7, 5.48), 0)
+	_pool("lift_chime", &"Cues", _lift_chime_position, 0)
 	_pool("split_flap", &"Foley", board.global_position, -9, 6)
 	_pool("attention_bell", &"Cues", _desk, 0, 3)
 	_pool("completion_chirp", &"Cues", _desk, 0, 3)
@@ -216,7 +169,7 @@ func bind_room_typing(binder: Node) -> void:
 # Each player has one voice. Separate players let simultaneous row changes
 # start in the same physics tick without overwriting a pending play().
 func _pool(stem: String, bus: StringName, point: Vector3, db: float, count := 1) -> void:
-	var player := _source(stem, bus, point, db)
+	var player := add_source(stem, bus, point, db)
 	player.area_mask = SOUND_LAYER
 	var pool := [player]
 	for i in count - 1:

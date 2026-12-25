@@ -1,6 +1,6 @@
 extends "res://tests/case.gd"
 
-const IdleScreen = preload("res://worlds/meridian/desk/idle_screen.gd")
+const IdleScreen = preload("res://worlds/shared/idle_screen.gd")
 const TerminalView = preload("res://core/terminal/terminal_view.gd")
 
 

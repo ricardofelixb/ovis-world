@@ -2,6 +2,8 @@ extends "res://tests/case.gd"
 
 const SessionState = preload("res://core/session.gd")
 const Speaker = preload("res://core/voice/speaker.gd")
+const Occlusion = preload("res://core/audio/occlusion.gd")
+const Floor = preload("res://worlds/meridian/floor.gd")
 const Preview = preload("res://core/settings/voice_preview.gd")
 
 var tree := Engine.get_main_loop() as SceneTree
@@ -14,6 +16,7 @@ var room: AudioEffectReverb
 
 
 func _start() -> void:
+	Occlusion.configure(Floor.new())
 	tree.root.add_child(eye)
 	tree.root.add_child(actor)
 	actor.add_child(speaker)

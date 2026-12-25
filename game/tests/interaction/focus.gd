@@ -32,7 +32,7 @@ func _run() -> void:
 	seat.fov = 33
 	var walk := Walk.new()
 	root.add_child(walk)
-	walk.setup(body, eye)
+	walk.setup(body, eye, preload("res://worlds/meridian/floor.gd").new())
 	for frame in 6:
 		await physics_frame
 		await process_frame

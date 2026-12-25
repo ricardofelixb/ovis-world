@@ -2,6 +2,7 @@ extends RefCounted
 
 const Atmosphere = preload("atmosphere.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
+const Pendant = preload("res://worlds/shared/pendant.gd")
 # Studio batches by material, not height: Lamps includes the pendant bars,
 # GalleryWalnut the full-height ribs, and Panorama even the oculus glazing.
 const SHELL := ["Coffers", "Beams", "Reveals", "Oculus", "Armillary", "Lamps", "Bulbs",
@@ -42,7 +43,7 @@ func _init(binder: Binder) -> void:
 	# The pendant toggles its internal diffuser on every status change. Leave
 	# visibility to it so a floor flip can't bring back a floating bar.
 	for station in binder.stations:
-		var pendant: Binder.Pendant = station.slot.get_meta(&"pendant")
+		var pendant: Pendant = station.slot.get_meta(&"pendant")
 		_halos.append(pendant.get_child(0, true) as MeshInstance3D)
 	for light: Light3D in world.find_children("*", "Light3D", true, false):
 		if light.distance_fade_enabled:
@@ -87,6 +88,10 @@ func reveal(camera: Camera3D, amount: float) -> void:
 		if is_instance_valid(mesh):
 			mesh.transparency = lerpf(_shell[mesh], 1.0, amount)
 			mesh.visible = amount < 1.0
+
+
+func room_names() -> PackedStringArray:
+	return PackedStringArray(ROOMS)
 
 
 func restore(camera: Camera3D) -> void:

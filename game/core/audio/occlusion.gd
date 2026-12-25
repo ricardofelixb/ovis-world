@@ -1,12 +1,33 @@
 extends RefCounted
 
-const Floor = preload("res://worlds/meridian/floor.gd")
+const FloorPlan = preload("res://worlds/shared/floor_plan.gd")
 
 enum Barrier { CLEAR, GLASS, SOLID }
 const CUTOFF_HZ: Array[float] = [20500.0, 3200.0, 1100.0]
 const GAIN_DB: Array[float] = [0.0, -2.5, -6.0]
-static var _solid := Floor.partition_bounds(Floor.OPAQUE_PARTITIONS)
-static var _glass := Floor.partition_bounds(Floor.GLASS_PARTITIONS)
+static var _plan: FloorPlan
+static var _solid: Array[AABB] = []
+static var _glass: Array[AABB] = []
+
+
+static func configure(plan: FloorPlan) -> void:
+	_plan = plan
+	if plan:
+		_solid = FloorPlan.partition_bounds(plan.opaque_partitions())
+		_glass = FloorPlan.partition_bounds(plan.glass_partitions())
+	else:
+		_solid = []
+		_glass = []
+
+
+static func room_at(point: Vector3) -> int:
+	return _plan.room_at(point) if _plan else -1
+
+
+static func room_acoustics(point: Vector3) -> Dictionary:
+	if _plan:
+		return _plan.room_acoustics(point)
+	return {"size": 0.22, "damping": 0.72, "wet_scale": 1.0}
 
 
 # Project onto the floor plan. Count only the strongest barrier, even
@@ -26,15 +47,18 @@ static func between(listener: Vector3, source: Vector3) -> Barrier:
 # Sample a narrow fan toward the doorway. Only a path that clears every
 # partition restores detail. A second pane can't cancel the first one.
 static func doorway_leak(listener: Vector3, source: Vector3, barrier: Barrier) -> float:
-	if barrier == Barrier.CLEAR:
+	if barrier == Barrier.CLEAR or not _plan:
 		return 0.0
-	var wall := _solid[0] if barrier == Barrier.SOLID else _glass[2]
-	var normal := Vector3.RIGHT if barrier == Barrier.SOLID else Vector3.BACK
+	var door := _plan.doorway_wall(barrier == Barrier.SOLID)
+	if door.is_empty():
+		return 0.0
+	var wall: AABB = door["wall"]
+	var jamb: AABB = door["jamb"]
+	var normal: Vector3 = door["normal"]
+	var axis: Vector3 = door["axis"]
 	var middle := wall.get_center().dot(normal)
 	if (listener.dot(normal) - middle) * (source.dot(normal) - middle) >= 0:
 		return 0.0
-	var axis := Vector3.BACK if barrier == Barrier.SOLID else Vector3.RIGHT
-	var jamb := _solid[1] if barrier == Barrier.SOLID else _glass[3]
 	var center := (wall.end + jamb.position).dot(axis) * 0.5
 	var ray := source - listener
 	var crossing := listener + ray * ((middle - listener.dot(normal)) / ray.dot(normal))

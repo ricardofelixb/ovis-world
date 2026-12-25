@@ -1,6 +1,6 @@
 [gd_scene format=3]
 
-[ext_resource type="Script" path="res://worlds/meridian/pendant.gd" id="pendant"]
+[ext_resource type="Script" path="res://worlds/shared/pendant.gd" id="pendant"]
 
 [node name="Lighting" type="Node3D"]
 

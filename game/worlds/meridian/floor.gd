@@ -1,4 +1,4 @@
-extends NavigationMesh
+extends "res://worlds/shared/floor_plan.gd"
 
 # X, yaw in degrees, Z. Marker order is also the address on the lift directory.
 const STATIONS := [
@@ -38,67 +38,70 @@ const GLASS_PARTITIONS := [
 ]
 const PARTITIONS := OPAQUE_PARTITIONS + GLASS_PARTITIONS
 
+var _solid_door: Dictionary = {}
+var _glass_door: Dictionary = {}
+
+
+func _init() -> void:
+	var static_blocks: Array[Rect2] = []
+	static_blocks.assign(BLOCKS)
+	var parts: Array[Rect2] = []
+	parts.assign(PARTITIONS)
+	build_navmesh(Vector2(-29.0, 16.0), Vector2(-6.5, 6.5), static_blocks, parts, STATIONS, PR_BOARDS)
+	var solid := partition_bounds(OPAQUE_PARTITIONS)
+	var glass := partition_bounds(GLASS_PARTITIONS)
+	_solid_door = {"wall": solid[0], "jamb": solid[1], "normal": Vector3.RIGHT, "axis": Vector3.BACK}
+	_glass_door = {"wall": glass[2], "jamb": glass[3], "normal": Vector3.BACK, "axis": Vector3.RIGHT}
+
 
 ## The room at a floor position, or -1 between rooms.
-static func room_at(point: Vector3) -> int:
+func room_at(point: Vector3) -> int:
 	for i in ROOMS.size():
 		if ROOMS[i].has_point(Vector2(point.x, point.z)):
 			return i
 	return -1
 
 
-func _init() -> void:
-	var blocks: Array[Rect2] = []
-	blocks.assign(BLOCKS + PARTITIONS)
-	for station: Vector3 in STATIONS:
-		var frame := Transform2D(deg_to_rad(-station.y), Vector2(station.x, station.z))
-		# Keep the two stool pockets separate so the aisle runs up to the desk.
-		for local: Rect2 in [Rect2(-1.4, -0.75, 2.8, 1.5), Rect2(-0.55, 0.5, 1.1, 0.7), Rect2(0, -1.15, 1.1, 0.65)]:
-			blocks.append(_snapped(frame * local))
-	for board: Vector3 in PR_BOARDS:
-		var frame := Transform2D(deg_to_rad(-board.y), Vector2(board.x, board.z))
-		blocks.append(_snapped(frame * Rect2(-1.35, -0.45, 2.7, 0.9)))
-	# Cut matching edges on adjacent faces so the funnel can cross open bays.
-	var xs: Array[float] = [-29.0, 16.0]
-	var zs: Array[float] = [-6.5, 6.5]
-	for block in blocks:
-		for edge: Vector2 in [block.position, block.end]:
-			if edge.x not in xs:
-				xs.append(edge.x)
-			if edge.y not in zs:
-				zs.append(edge.y)
-	xs.sort()
-	zs.sort()
-	var points := PackedVector3Array()
-	for z in zs:
-		for x in xs:
-			points.append(Vector3(x, 0, z))
-	vertices = points
-	var stride := xs.size()
-	for j in zs.size() - 1:
-		for i in stride - 1:
-			var corner := Vector2(xs[i], zs[j])
-			if not blocks.any(func(block: Rect2) -> bool: return block.has_point(corner)):
-				var a := j * stride + i
-				add_polygon(PackedInt32Array([a, a + 1, a + stride + 1, a + stride]))
-
-
-# Whole 25 cm cells that cover the bounds.
-static func _snapped(bounds: Rect2) -> Rect2:
-	var corner := (bounds.position * 4).floor() / 4
-	return Rect2(corner, (bounds.end * 4).ceil() / 4 - corner)
-
-
-static func partition_bounds(partitions: Array) -> Array[AABB]:
-	var bounds: Array[AABB] = []
-	for wall: Rect2 in partitions:
-		var face := wall.grow(-0.38) # Exclude the navmesh shoulder margin.
-		bounds.append(AABB(Vector3(face.position.x, 0, face.position.y), Vector3(face.size.x, 3, face.size.y)))
-	return bounds
-
-
-static func surface(point: Vector3) -> String:
+func surface(point: Vector3) -> String:
 	var p := Vector2(point.x, point.z)
 	if Rect2(-17.33, -2.175, 4.86, 4.39).has_point(p) or Rect2(13.67, -4.895, 2.56, 4.55).has_point(p):
 		return "rug"
 	return "travertine" if p.y > 4.7 else "oak"
+
+
+func opaque_partitions() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	out.assign(OPAQUE_PARTITIONS)
+	return out
+
+
+func glass_partitions() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	out.assign(GLASS_PARTITIONS)
+	return out
+
+
+func pr_boards() -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	out.assign(PR_BOARDS)
+	return out
+
+
+func doorway_wall(barrier_is_solid: bool) -> Dictionary:
+	return _solid_door if barrier_is_solid else _glass_door
+
+
+func room_acoustics(point: Vector3) -> Dictionary:
+	match room_at(point):
+		1: # Glass studio
+			return {"size": 0.32, "damping": 0.48, "wet_scale": 1.0}
+		2: # Library
+			return {"size": 0.15, "damping": 0.88, "wet_scale": 0.7}
+	return super.room_acoustics(point)
+
+
+func exit_waypoint(start: Vector3, goal: Vector3) -> PackedVector3Array:
+	# Follow the brass line out of the lift before turning for the desk.
+	if absf(start.x) <= 1 and start.z > 3 and goal.x > 3 and goal.z < -1:
+		return PackedVector3Array([Vector3(0, 0, 0.5)])
+	return PackedVector3Array()
