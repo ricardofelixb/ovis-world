@@ -40,18 +40,19 @@ func release() -> void:
 func advance(actor: Node3D, species: StringName, delta: float) -> void:
 	if not speaking and not engaged:
 		return
-	if speaking:
-		_hold = HOLD
-	elif _hold > 0.0:
-		_hold = maxf(0.0, _hold - delta)
-	var active := speaking or _hold > 0.0
 	var eye := actor.get_viewport().get_camera_3d()
 	var offset := eye.global_position - actor.global_position if eye else Vector3.ZERO
 	var distance := offset.length()
-	var near := active and distance > .1 and distance < (6.0 if engaged else 5.5)
+	var in_range := distance > .1 and distance < (6.0 if engaged else 5.5)
+	if not in_range:
+		_hold = 0.0
+	elif speaking:
+		_hold = HOLD
+	elif _hold > 0.0:
+		_hold = maxf(0.0, _hold - delta)
+	var near := in_range and (speaking or _hold > 0.0)
 	if not engaged:
 		if not near:
-			_hold = 0.0
 			return
 		_pace = PACE.get(species, 1.0)
 		_home = actor.basis

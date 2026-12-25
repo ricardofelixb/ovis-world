@@ -398,7 +398,7 @@ func _process(delta: float) -> void:
 		_pose_elapsed += remaining
 	_voice.advance(_silence if _poses.is_empty() else _poses[0], remaining)
 	_display.follow(_voice, delta)
-	_mouth(actor, _display, playing and (not item.data.is_empty() or queue.size() > 1))
+	_mouth(actor, _display, playing and (not item.data.is_empty() or not item.final or queue.size() > 1))
 	item.hold -= delta
 	if item.final and item.cursor == item.data.size() and _poses.is_empty() and item.hold <= 0:
 		queue.pop_front()

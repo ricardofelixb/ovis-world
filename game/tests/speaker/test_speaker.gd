@@ -548,8 +548,10 @@ func test_long_reply_keeps_steady_eye_contact_across_gaps_and_returns_to_work() 
 	check(cast.reply.speaking, "speaker activates addressing on first sentence")
 	speaker.sentence({"sentence_id":1, "text":"First.", "final":true, "more":true})
 	speaker.sentence({"sentence_id":2, "text":"Second.", "final":false})
-	speaker.queue[0].data.clear()
-	speaker.queue[0].cursor = 0
+	speaker.queue[0].cursor = speaker.queue[0].data.size()
+	speaker._poses.clear()
+	speaker._process(.01)
+	check(speaker.queue.size() == 1 and speaker.queue[0].id == 2, "first sentence pops into queued second sentence")
 	speaker._process(.01)
 	check(cast.reply.speaking, "queued back-to-back sentence keeps speaking true before PCM arrives")
 	for i in 140:
