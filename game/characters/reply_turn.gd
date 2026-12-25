@@ -1,6 +1,7 @@
 extends RefCounted
 
 const PACE := {&"sheep": .95, &"penguin": 1.1, &"crab": 1.14, &"arch": .9, &"pi": 1.05, &"herald": .98}
+const HOLD := 0.35
 
 # The stream owns attention across consonants and pauses. The actor owns the
 # motion so it can settle after a handoff, interruption or natural finish.
@@ -15,6 +16,7 @@ var _time := 0.0
 var _home := Basis.IDENTITY
 var _speed := 0.0
 var _pace := 1.0
+var _hold := 0.0
 
 
 func reset(actor: Node3D) -> void:
@@ -24,20 +26,32 @@ func reset(actor: Node3D) -> void:
 	yaw = 0.0
 	_speed = 0.0
 	_time = 0.0
+	_hold = 0.0
 	lift = 0.0
 	tilt = 0.0
 	glance = false
 
 
+func release() -> void:
+	speaking = false
+	_hold = 0.0
+
+
 func advance(actor: Node3D, species: StringName, delta: float) -> void:
 	if not speaking and not engaged:
 		return
+	if speaking:
+		_hold = HOLD
+	elif _hold > 0.0:
+		_hold = maxf(0.0, _hold - delta)
+	var active := speaking or _hold > 0.0
 	var eye := actor.get_viewport().get_camera_3d()
 	var offset := eye.global_position - actor.global_position if eye else Vector3.ZERO
 	var distance := offset.length()
-	var near := speaking and distance > .1 and distance < (6.0 if engaged else 5.5)
+	var near := active and distance > .1 and distance < (6.0 if engaged else 5.5)
 	if not engaged:
 		if not near:
+			_hold = 0.0
 			return
 		_pace = PACE.get(species, 1.0)
 		_home = actor.basis
@@ -52,11 +66,7 @@ func advance(actor: Node3D, species: StringName, delta: float) -> void:
 		return
 	actor.basis = _home * Basis(Vector3.UP, yaw)
 	_look(actor.to_local(eye.global_position) if near else Vector3(0, .5, 2), bearing)
-	# Glance at the screen only within reach. Otherwise glance to one side.
-	var pause := near and absf(_speed) < .4 and fmod(_time * _pace, 4.7) > 4.36
-	glance = pause and absf(yaw) < .4
-	if pause and not glance:
-		focus = focus.rotated(Vector3.UP, .25)
+	glance = false
 
 
 func _swivel(bearing: float, delta: float) -> void:

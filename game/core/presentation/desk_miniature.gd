@@ -239,8 +239,6 @@ func _animate(t: float, delta := 0.0) -> void:
 	var track := _has_attention and not _rest and (reply.engaged or _listening or _nod > 0.0 or _voice > 0.01 or (_near and not _working and not preparing and not _asking and not _done))
 	var target := _aim if track \
 		else Vector2(nod + .032*sin(t*4), glance*sin(t*1.7))
-	if reply.glance:
-		target = Vector2(reading, 0)
 	_look = target if snap else (_look.lerp(target, rate) if delta > 0.0 else _look)
 	var nod_pitch := 0.26 * sin(PI * (1.0 - _nod / NOD_DURATION)) if _nod > 0.0 and not _reduced and not _rest else 0.0
 	var lean_target := 0.025 if _listening and not _reduced and not _rest else 0.0

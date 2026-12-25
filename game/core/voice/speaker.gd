@@ -78,7 +78,7 @@ var roaming_source: WeakRef:
 	set(value):
 		# A confirmed session can move desks without ending the reply.
 		if roaming_source and (not value or roaming_source.get_ref() != value.get_ref()):
-			_reset_mouth()
+			_reset_mouth(true)
 		roaming_source = value
 var zone_send: Callable
 var _continuation := false
@@ -187,7 +187,7 @@ func interrupt() -> void:
 	queue.clear()
 	_poses.clear()
 	_pose_elapsed = 0.0
-	_reset_mouth()
+	_reset_mouth(true)
 	if not playing:
 		_release()
 	elif not (_fade and _fade.is_running()):
@@ -233,16 +233,16 @@ func _release() -> void:
 
 
 func _exit_tree() -> void:
-	_reset_mouth()
+	_reset_mouth(true)
 	_release()
 
 
-func _reset_mouth() -> void:
+func _reset_mouth(release_reply := false) -> void:
 	_voice = SpeechPose.new()
 	_display = SpeechPose.new()
 	var actor: Node3D = roaming_source.get_ref() if roaming_source else null
 	if actor and actor.is_node_ready():
-		_mouth(actor, _display)
+		_mouth(actor, _display, false, release_reply)
 
 
 func _position_voice(actor: Node3D) -> void:
@@ -270,18 +270,29 @@ func _position_voice(actor: Node3D) -> void:
 	global_transform = Transform3D(facing.orthonormalized() * Basis(Vector3.UP, PI), mouth)
 
 
-func _mouth(actor: Node3D, pose: SpeechPose, addressing := false) -> void:
+func _mouth(actor: Node3D, pose: SpeechPose, addressing := false, release_reply := false) -> void:
 	if actor is Sheep:
 		var sheep := actor as Sheep
-		sheep.reply.speaking = addressing
+		if release_reply:
+			sheep.reply.release()
+		else:
+			sheep.reply.speaking = addressing
 		sheep.input.speaking_envelope = pose.opening()
 		sheep.gaze.set_speaking(sheep.input.speaking_envelope, pose.bands, pose.press, sheep.session.reduced_motion)
 	elif actor is Cast:
-		(actor as Cast).reply.speaking = addressing
-		(actor as Cast).set_speaking(pose.opening(), pose.width())
+		var cast := actor as Cast
+		if release_reply:
+			cast.reply.release()
+		else:
+			cast.reply.speaking = addressing
+		cast.set_speaking(pose.opening(), pose.width())
 	elif actor is DeskMiniature:
-		(actor as DeskMiniature).reply.speaking = addressing
-		(actor as DeskMiniature).set_speaking(pose.opening(), pose.width())
+		var mini := actor as DeskMiniature
+		if release_reply:
+			mini.reply.release()
+		else:
+			mini.reply.speaking = addressing
+		mini.set_speaking(pose.opening(), pose.width())
 
 
 # Leave queued speech mono. A quick turn must switch the leading ear
@@ -387,7 +398,7 @@ func _process(delta: float) -> void:
 		_pose_elapsed += remaining
 	_voice.advance(_silence if _poses.is_empty() else _poses[0], remaining)
 	_display.follow(_voice, delta)
-	_mouth(actor, _display, playing and not item.data.is_empty())
+	_mouth(actor, _display, playing and (not item.data.is_empty() or queue.size() > 1))
 	item.hold -= delta
 	if item.final and item.cursor == item.data.size() and _poses.is_empty() and item.hold <= 0:
 		queue.pop_front()
