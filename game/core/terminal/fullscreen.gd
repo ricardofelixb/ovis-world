@@ -675,4 +675,6 @@ func _draw() -> void:
 
 
 func _exit_tree() -> void:
+	if _view and _view.painted.is_connected(refresh):
+		_view.painted.disconnect(refresh)
 	clear_hover()

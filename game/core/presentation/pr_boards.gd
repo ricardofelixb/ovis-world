@@ -33,7 +33,11 @@ func mount(session: SessionState, room: Node3D, places: Array[Vector3] = []) -> 
 		_rooms.append([])
 		_pages.append(0)
 	session.link.received.connect(_received)
-	session.input_focus_changed.connect(_watch.unbind(1))
+	session.input_focus_changed.connect(_on_input_focus_changed)
+
+
+func _on_input_focus_changed(_active: bool) -> void:
+	_watch()
 
 
 ## `rooms` holds each room's [machine, workspace], or [] when it is vacant.
@@ -111,6 +115,10 @@ func _received(frame: Dictionary) -> void:
 
 func _exit_tree() -> void:
 	if _session:
+		if _session.link.received.is_connected(_received):
+			_session.link.received.disconnect(_received)
+		if _session.input_focus_changed.is_connected(_on_input_focus_changed):
+			_session.input_focus_changed.disconnect(_on_input_focus_changed)
 		_rooms.clear()
 		_ahead.clear()
 		_watch()

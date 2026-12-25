@@ -364,3 +364,11 @@ func _scroll(event: InputEvent) -> void:
 		details.scroll(0.5 if event.is_action_pressed("ui_down", true) else -0.5)
 	elif event.is_action_pressed("ui_page_down", true) or event.is_action_pressed("ui_page_up", true):
 		details.scroll_page(1 if event.is_action_pressed("ui_page_down", true) else -1)
+
+
+func _exit_tree() -> void:
+	var viewport := get_viewport()
+	if viewport and viewport.size_changed.is_connected(_fit):
+		viewport.size_changed.disconnect(_fit)
+	if _session and _session.link.received.is_connected(_received):
+		_session.link.received.disconnect(_received)

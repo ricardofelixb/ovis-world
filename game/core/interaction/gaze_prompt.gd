@@ -67,6 +67,12 @@ func _ready() -> void:
 	_resize()
 
 
+func _exit_tree() -> void:
+	var viewport := get_viewport()
+	if viewport and viewport.size_changed.is_connected(_resize):
+		viewport.size_changed.disconnect(_resize)
+
+
 func aim(roaming: bool, action: String, code: Key, still: bool) -> void:
 	if not roaming:
 		if visible:

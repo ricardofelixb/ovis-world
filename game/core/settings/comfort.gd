@@ -22,6 +22,8 @@ const RANGES := {"fov": [70, 100, 1], "sensitivity": [10, 300, 10], "caption_siz
 const VOICES := ["alba", "anna", "azelma", "bill_boerst", "caro_davy", "charles", "cosette", "eponine", "eve",
 	"fantine", "george", "jane", "jean", "javert", "marius", "mary", "michael", "paul", "peter_yearsley", "stuart_bell", "vera"]
 const DEFAULT_FAVORITES := ["george", "alba", "anna", "charles", "eve", "michael"]
+const DEFAULT_WORLD := "meridian"
+var world := DEFAULT_WORLD
 var favorites: Array = DEFAULT_FAVORITES.duplicate()
 var hidden_machines: Array[String] = []
 var _voice_assignments := {}
@@ -40,6 +42,9 @@ func _init(path := "user://settings.cfg") -> void:
 	_path = path
 	var cfg := ConfigFile.new()
 	if cfg.load(path) == OK:
+		var saved_world: Variant = cfg.get_value("world", "selected", DEFAULT_WORLD)
+		if _valid_world_id(saved_world):
+			world = str(saved_world)
 		var saved := _voice_list(cfg.get_value("speech", "favorites", []), VOICES)
 		if not saved.is_empty():
 			favorites = saved
@@ -108,6 +113,23 @@ static func _valid_digest(text: Variant) -> bool:
 		return false
 	var digest: String = text
 	return digest.length() == 64 and ("0x" + digest).is_valid_hex_number(true)
+
+
+static func _valid_world_id(value: Variant) -> bool:
+	if not (value is String or value is StringName):
+		return false
+	var id := str(value)
+	return not id.is_empty() and id.is_valid_ascii_identifier()
+
+
+func set_world(world_id: String) -> bool:
+	if not _valid_world_id(world_id):
+		return false
+	if world_id == world:
+		return true
+	world = world_id
+	_save()
+	return true
 
 
 func is_machine_hidden(machine_id: String) -> bool:
@@ -196,6 +218,7 @@ func _swap(action: String, code: int) -> void:
 func _save(notify := true) -> void:
 	var cfg := ConfigFile.new()
 	if cfg.load(_path) in [OK, ERR_FILE_NOT_FOUND]:
+		cfg.set_value("world", "selected", world)
 		cfg.set_value("speech", "favorites", favorites)
 		cfg.set_value("speech", "assignments", _voice_assignments)
 		cfg.set_value("speech", "remaining", _voice_bag)

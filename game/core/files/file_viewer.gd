@@ -81,10 +81,14 @@ func setup(session: SessionState, binder: Binder) -> void:
 	_session.link.file_chunk.connect(_append)
 	_session.link.state_changed.connect(revalidate)
 	_session.mirror.changed.connect(revalidate)
-	_session.focus_changed.connect(revalidate.unbind(1))
+	_session.focus_changed.connect(_on_focus_changed)
 	_binder.changed.connect(revalidate)
 	_session.comfort.changed.connect(_resize)
 	get_viewport().size_changed.connect(_resize)
+
+
+func _on_focus_changed(_key: String) -> void:
+	revalidate()
 
 
 ## Asks for a file named in the focused agent's terminal. Only a click may call this.
@@ -398,6 +402,22 @@ func _resize() -> void:
 
 
 func _exit_tree() -> void:
+	var viewport := get_viewport()
+	if viewport and viewport.size_changed.is_connected(_resize):
+		viewport.size_changed.disconnect(_resize)
+	if _session:
+		if _session.link.received.is_connected(_received):
+			_session.link.received.disconnect(_received)
+		if _session.link.file_chunk.is_connected(_append):
+			_session.link.file_chunk.disconnect(_append)
+		if _session.link.state_changed.is_connected(revalidate):
+			_session.link.state_changed.disconnect(revalidate)
+		if _session.mirror.changed.is_connected(revalidate):
+			_session.mirror.changed.disconnect(revalidate)
+		if _session.focus_changed.is_connected(_on_focus_changed):
+			_session.focus_changed.disconnect(_on_focus_changed)
+		if _session.comfort.changed.is_connected(_resize):
+			_session.comfort.changed.disconnect(_resize)
 	for job in _jobs:
 		WorkerThreadPool.wait_for_task_completion(job.task)
 	_jobs.clear()

@@ -25,6 +25,16 @@ func setup(session: SessionState) -> void:
 		_baseline()
 
 
+func _exit_tree() -> void:
+	if _link:
+		if _link.received.is_connected(_received):
+			_link.received.disconnect(_received)
+		if _link.state_changed.is_connected(_invalidate):
+			_link.state_changed.disconnect(_invalidate)
+		if _link.mirror.changed.is_connected(_check_gap):
+			_link.mirror.changed.disconnect(_check_gap)
+
+
 func live() -> bool:
 	return _link.state == SessionState.Link.State.READY and _link.host_state == "connected" and not _link.mirror.needs_snapshot
 
