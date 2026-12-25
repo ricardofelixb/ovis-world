@@ -215,6 +215,7 @@ func _apply_graphics(preset: String, live := true) -> void:
 	($Lighting/ArrivalEast as OmniLight3D).light_size = 0.18 if ultra else 0.0
 
 	jungle.set_low_detail(low)
+	jungle.set_reflections(_session.graphics.enabled("ssr"))
 	BOTANY_MATERIAL.set_shader_parameter(&"low_detail", low)
 
 	for light_name: StringName in LOW_NO_SHADOW_LIGHTS:

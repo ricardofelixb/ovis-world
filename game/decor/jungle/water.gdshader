@@ -11,6 +11,7 @@ uniform float dusk = 0.0;
 uniform float cloud = 0.0;
 uniform bool still = false;
 uniform bool low_detail = false;
+uniform bool reflections = true;
 uniform vec3 sun_direction = vec3(0.35, 0.72, -0.55);
 uniform float river_level = -2.2;
 uniform vec2 plunge_pos = vec2(0.2, -26.5);
@@ -260,12 +261,12 @@ void fragment() {
 	canopy = mix(vec3(0.015, 0.032, 0.054), canopy * (1.0 - 0.52 * cloud), daylight);
 	vec3 reflection = canopy;
 	float obstacle = 100.0;
-	if (!low_detail && dir.y > 0.0) {
+	if (reflections && dir.y > 0.0) {
 		reflection = river_reflection(VERTEX, reflected, PROJECTION_MATRIX, INV_PROJECTION_MATRIX, canopy, obstacle);
 	}
 	// Transparent spray is absent from the opaque buffer. Intersect the
 	// reflected ray with the two curtains above their impact points.
-	if (dir.z < -0.08 && dir.y > 0.0 && wp.y > plunge_pos.y) {
+	if (reflections && dir.z < -0.08 && dir.y > 0.0 && wp.y > plunge_pos.y) {
 		float travel = (plunge_pos.y - wp.y) / dir.z;
 		vec2 hit = v_world_pos.xy + dir.xy * travel;
 		float plume = 1.0 - smoothstep(0.7, 2.8, abs(hit.x - plunge_pos.x - 0.45));

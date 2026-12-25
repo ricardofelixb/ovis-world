@@ -116,6 +116,10 @@ func set_atmosphere(hour: float, rain: float, sun: Vector3, cloud: float, reduce
 	_sync_atmosphere()
 
 
+func set_reflections(enabled: bool) -> void:
+	_water_mat.set_shader_parameter(&"reflections", enabled)
+
+
 func set_low_detail(enabled: bool) -> void:
 	_low_detail = enabled
 	_apply_detail_visibility()
