@@ -16,6 +16,7 @@ uniform float uv_tiling = 1.0;
 
 uniform float rain = 0.0;
 uniform float daylight = 1.0;
+uniform float cloud = 0.0;
 uniform float river_level = -2.2;
 uniform vec2 plunge_pos = vec2(0.2, -26.5);
 uniform float splash_radius = 12.5;
@@ -56,9 +57,26 @@ void vertex() {
 	v_world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
 
+// Project from three axes to keep texel density on vertical cuts, rounded
+// boulders and overhangs. Blend the normal slopes in world space.
+vec4 project_rock(sampler2D tex, vec3 p, vec3 weight) {
+	return texture(tex, p.zy) * weight.x + texture(tex, p.xz) * weight.y + texture(tex, p.xy) * weight.z;
+}
+
+vec3 rock_normal(vec3 p, vec3 weight, vec3 n) {
+	vec2 x = texture(normal_tex, p.zy).rg * 2.0 - 1.0;
+	vec2 y = texture(normal_tex, p.xz).rg * 2.0 - 1.0;
+	vec2 z = texture(normal_tex, p.xy).rg * 2.0 - 1.0;
+	vec3 slope = vec3(0.0, -x.y, x.x) * weight.x + vec3(y.x, 0.0, -y.y) * weight.y + vec3(z.x, -z.y, 0.0) * weight.z;
+	return normalize(n + 0.88 * (slope - dot(n, slope) * n));
+}
+
 void fragment() {
 	vec3 wn = normalize(v_world_normal);
-	vec2 tiled_uv = UV * uv_tiling;
+	vec3 weight = wn * wn;
+	weight *= weight;
+	weight /= max(dot(weight, vec3(1.0)), 0.0001);
+	vec3 uvw = v_world_pos * uv_tiling;
 
 	// Rugged volcanic basalt horizontal stratification, sharp fracture seams, and coarse volcanic grain!
 	float strata_h = v_world_pos.y * 1.65 + v_world_pos.x * 0.14 + fbm(v_world_pos.xz * 0.22) * 1.3;
@@ -78,16 +96,16 @@ void fragment() {
 
 	float basalt_rough = 0.88 - 0.12 * strata_band;
 	if (use_textures) {
-		vec4 tex = texture(albedo_tex, tiled_uv);
+		vec4 tex = project_rock(albedo_tex, uvw, weight);
+		float patina = smoothstep(0.26, 0.72, fbm(v_world_pos.xy * 0.24 + v_world_pos.z * 0.12));
+		tex.rgb *= mix(vec3(0.26, 0.32, 0.34), vec3(1.0, 1.02, 0.84), patina);
 		basalt = mix(basalt, tex.rgb, 0.82);
 		basalt_rough = mix(basalt_rough, tex.a, 0.85);
 		if (use_ao) {
-			ao *= texture(ao_tex, tiled_uv).r;
+			ao *= project_rock(ao_tex, uvw, weight).r;
 		}
 		if (!low_detail) {
-			// Unpack BC5 RG tangent-space normal cleanly (Godot reconstructs Z from RG).
-			NORMAL_MAP = vec3(texture(normal_tex, tiled_uv).rg, 1.0);
-			NORMAL_MAP_DEPTH = 1.05;
+			NORMAL = mat3(VIEW_MATRIX) * rock_normal(uvw, weight, wn);
 		}
 	} else if (!low_detail) {
 		// Strong multi-scale fractured volcanic stone micro-normal perturbation (crisp stone, never plastic!).
@@ -117,7 +135,7 @@ void fragment() {
 	float moss_mask = clamp(max(up_mask, damp_patch * 0.82) * moss_amount * above_water, 0.0, 1.0);
 
 	vec3 moss_col = mix(moss_rich, moss_bright, smoothstep(0.30, 0.78, moss_detail * 0.55 + moss_noise * 0.45));
-	moss_col *= 0.78 + 0.35 * cracks;
+	moss_col *= (0.46 + 0.95 * cracks) * (0.60 + 0.8 * grit);
 	vec3 col = mix(basalt, moss_col, moss_mask);
 	float rough = mix(basalt_rough, 0.92, moss_mask);
 
@@ -133,6 +151,14 @@ void fragment() {
 	float wet_rough = mix(0.30 + 0.24 * (1.0 - cracks) + 0.12 * grit, 0.56, moss_mask);
 	rough = mix(rough, wet_rough, wetness);
 
+	// Light reflected from gaps in the canopy reaches exposed rock above the pool.
+	vec2 gap_uv = v_world_pos.xy * vec2(0.21, 0.30) + v_world_pos.z * 0.15;
+	float gap = smoothstep(0.44, 0.67, fbm(gap_uv) + (rock_grain - 0.5) * 0.27);
+	float slope = max(dot(NORMAL, mat3(VIEW_MATRIX) * normalize(vec3(-0.54, 0.72, 0.42))), 0.0);
+	float shelter = smoothstep(river_level, 7.0, v_world_pos.y);
+	col *= mix(vec3(0.44, 0.59, 0.63), vec3(1.0), shelter);
+	vec3 bounce = mix(vec3(0.21, 0.44, 0.72), vec3(2.60, 2.34, 1.66), daylight);
+	EMISSION = col * bounce * (gap * slope * (1.0 - 0.86 * cloud));
 	ALBEDO = max(col, vec3(0.0));
 	AO = clamp(ao, 0.25, 1.0);
 	ROUGHNESS = clamp(rough, 0.24, 0.96);

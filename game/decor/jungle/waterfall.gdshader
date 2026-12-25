@@ -48,38 +48,36 @@ void vertex() {
 
 void fragment() {
 	float t = still ? 0.0 : TIME;
-	float spd = flow_speed * (1.0 + 0.25 * rain);
 
-	// Two overlapping vertically streaming aerated whitewater layers.
-	vec2 uv_fast = vec2(UV.x * 4.5, UV.y * 3.2 - t * spd * 1.18);
-	vec2 uv_mid = vec2(UV.x * 8.2 + 1.7, UV.y * 5.4 - t * spd * 0.86);
-	float streak_a = fbm(uv_fast);
-	float streak_b = low_detail ? streak_a : fbm(uv_mid + vec2(streak_a * 0.42, 0.0));
-	float ribbons = smoothstep(0.24, 0.78, streak_a * 0.62 + streak_b * 0.56);
+	// The mesh encodes flight time along V, with height proportional to time squared.
+	float age = clamp(UV.y, 0.0, 1.0);
+	float drop = age * age;
+	// Vary the volume during storms without rescaling elapsed time.
+	float travel = age - t * flow_speed * 0.40;
+	float seed = stream_density * 13.7;
+	float x = UV.x + seed;
+	float eddy = fbm(vec2(x * 13.0, travel * 8.0));
+	float turbulent = smoothstep(0.03, 0.93, drop);
+	x += (eddy - 0.47) * (0.039 + turbulent * 0.27);
 
-	// Fine lacy mist droplets on outer flanks of the water veil.
-	float edge_x = sin(clamp(UV.x, 0.0, 1.0) * PI);
-	float edge_feather = smoothstep(0.04, 0.42, edge_x + (streak_b - 0.5) * 0.32);
-
-	// Top rock-lip break foam, mid-ledge turbulent break bands, and bottom plunge-pool boil!
-	float top_lip = smoothstep(0.0, 0.05, UV.y) * (1.0 - smoothstep(0.04, 0.22, UV.y));
-	float d_mid1 = (UV.y - 0.36) / 0.09;
-	float d_mid2 = (UV.y - 0.68) / 0.11;
-	float mid_break = exp(-(d_mid1 * d_mid1)) * 0.55 + exp(-(d_mid2 * d_mid2)) * 0.42;
-	float bottom_boil = smoothstep(0.72, 0.94, UV.y);
-
-	float foam = clamp(ribbons * 0.82 + top_lip * 0.65 + mid_break * (0.45 + 0.55 * streak_b) + bottom_boil * 0.88, 0.0, 1.0);
-
-	// Translucent emerald-turquoise water core transitioning into bright oxygenated whitewater.
-	vec3 core_day = vec3(0.22, 0.54, 0.52);
-	vec3 foam_day = vec3(0.90, 0.96, 0.96);
-	vec3 foam_dusk = vec3(0.98, 0.84, 0.72);
-	vec3 foam_night = vec3(0.20, 0.28, 0.35);
-
-	vec3 core_col = mix(vec3(0.04, 0.11, 0.14), core_day, daylight);
-	vec3 white_col = mix(foam_night, mix(foam_day, foam_dusk, dusk * 0.58), daylight);
-	white_col = mix(white_col, white_col * 0.78, cloud * 0.45);
-	vec3 col = mix(core_col, white_col, smoothstep(0.22, 0.78, foam));
+	// Channels cut into the lip keep independent streams visible through the spray.
+	float channel = vnoise(vec2(x * 17.0, seed + age * 0.7));
+	float along = travel + 0.056 * (eddy - 0.5);
+	float surge = fbm(vec2(x * 24.0, along * 10.0));
+	float drift = fbm(vec2(x * 5.0, along * 15.0));
+	float threads = low_detail ? surge : fbm(vec2(x * 92.0, along * 23.0));
+	float spray = low_detail ? surge : vnoise(vec2(x * 165.0, along * 310.0));
+	float fringe = min(UV.x, 1.0 - UV.x);
+	float edge = smoothstep(0.0, 0.12 + 0.19 * turbulent, fringe + (eddy - 0.64) * 0.52);
+	edge *= smoothstep(0.0, 0.065, fringe);
+	float boil = smoothstep(0.78, 1.02, drop + (eddy - 0.5) * 0.25);
+	float liquid = channel * 0.30 + surge * 0.35 + threads * 0.29 + drift * 0.33;
+	float breakup = mix(threads, spray, turbulent * 0.68);
+	float foam = smoothstep(0.32, 0.88, liquid + (breakup - 0.5) * 0.52 + 0.19 * boil);
+	vec3 core = vec3(0.075, 0.177, 0.169);
+	vec3 air = mix(vec3(0.88, 0.95, 0.99), vec3(1.0, 0.82, 0.63), dusk * 0.5);
+	vec3 col = mix(core, air, foam) * mix(0.53, 1.44, breakup);
+	col *= mix(vec3(0.32, 0.42, 0.54), vec3(1.0), daylight) * (1.0 - cloud * 0.13);
 
 	// Soft depth fade where waterfall enters rock crevices or the plunge pool.
 	float depth_fade = 1.0;
@@ -94,16 +92,13 @@ void fragment() {
 		}
 	}
 
-	// Organic broken top lip edge + soft aerated bottom plunge transition into pool boil & mist.
-	float top_noise = streak_a * 0.10;
-	float bot_noise = streak_b * 0.08;
-	float top_fade = smoothstep(0.0 + top_noise, 0.11 + top_noise, UV.y);
-	float bot_fade = 1.0 - smoothstep(0.84 - bot_noise, 1.0, UV.y);
-	float alpha = edge_feather * top_fade * bot_fade * depth_fade * mix(0.42, 0.94, foam) * stream_density;
-
-	ALBEDO = max(col, vec3(0.0));
-	// Gentle sunlit mist luminance so aerated spray glows cleanly without clipping.
-	EMISSION = col * (0.10 * daylight + 0.05 * (1.0 - daylight)) * foam;
+	// Blend into the airborne spray in the last quarter of the drop.
+	float density = smoothstep(0.26, 0.77, liquid + boil * 0.12 + 0.09 * rain);
+	float alpha = edge * depth_fade * density * stream_density;
+	alpha *= 1.0 - smoothstep(0.73, 1.0, drop) * (0.65 - 0.5 * breakup);
+	alpha += turbulent * smoothstep(0.63, 0.95, spray) * edge * 0.48 * depth_fade;
+	ALBEDO = col;
+	EMISSION = col * (0.084 + 0.19 * daylight) * foam;
 	ROUGHNESS = mix(0.18, 0.58, foam);
 	SPECULAR = 0.45;
 	ALPHA = clamp(alpha, 0.0, 0.95);
