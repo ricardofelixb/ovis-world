@@ -669,6 +669,44 @@ func test_end_of_reply_settles_without_gaze_or_roll_twitch() -> void:
 		"miniature head rotation stays smooth across settle (max delta=%s)" % max_mini_delta)
 	check(max_sheep_eyes_delta < 0.015 and max_sheep_head_delta < 0.015,
 		"sheep gaze stays smooth across settle (eyes=%.4f head=%.4f)" % [max_sheep_eyes_delta, max_sheep_head_delta])
+	# Front-side listener (absf(yaw) > 0.35): reply.focus stays on the listener
+	# across the entire swivel-back without flapping to (0, 0.5, 2).
+	eye.global_position = Vector3(1.4, 1.55, 1.2)
+	sheep.input.user_position = eye.global_position
+	sheep.input.user_distance = eye.global_position.length()
+	cast.reply.speaking = true
+	sheep.reply.speaking = true
+	mini.reply.speaking = true
+	for i in 120:
+		cast.set_attention(cast.to_local(eye.global_position))
+		mini.set_attention(mini.to_local(eye.global_position), mini.global_position.distance_to(eye.global_position))
+		cast._process(0.01)
+		sheep.advance(0.01)
+		mini._process(0.01)
+	check(absf(cast.reply.yaw) > 0.35 and absf(sheep.reply.yaw) > 0.35 and absf(mini.reply.yaw) > 0.35,
+		"front-side listener swivels every pet past 0.35 rad")
+	cast.reply.speaking = false
+	sheep.reply.speaking = false
+	mini.reply.speaking = false
+	for i in 180:
+		cast.set_attention(cast.to_local(eye.global_position))
+		mini.set_attention(mini.to_local(eye.global_position), mini.global_position.distance_to(eye.global_position))
+		cast._process(0.01)
+		sheep.advance(0.01)
+		mini._process(0.01)
+		if cast.reply.engaged:
+			check(cast.reply.focus.distance_to(cast.to_local(eye.global_position)) < 0.01,
+				"cast front-side focus stays on listener during swivel-back (tick %d)" % i)
+		if sheep.reply.engaged:
+			check(sheep.reply.focus.distance_to(sheep.to_local(eye.global_position)) < 0.01,
+				"sheep front-side focus stays on listener during swivel-back (tick %d)" % i)
+		if mini.reply.engaged:
+			check(mini.reply.focus.distance_to(mini.to_local(eye.global_position)) < 0.01,
+				"miniature front-side focus stays on listener during swivel-back (tick %d)" % i)
+		check(cast_head.rotation.x < -0.14 and mini_head.rotation.x < -0.20 and sheep.gaze.eyes.position.y > 1.35,
+			"front-side settle never dips toward forward default (tick %d)" % i)
+	check(not cast.reply.engaged and not sheep.reply.engaged and not mini.reply.engaged,
+		"front-side listener cleanly disengages after swivel-back")
 	mini.free()
 	sheep.free()
 	cast.free()
