@@ -154,7 +154,22 @@ func bind_events(session: SessionState, board: Node3D, caption: Callable, update
 	updates.cleared.connect(_clear)
 	board.connect("flipped", func() -> void: _flips += 1)
 	session.link.received.connect(_received)
-	session.focus_changed.connect(_keys.clear.unbind(1))
+	session.focus_changed.connect(_on_focus_changed)
+
+
+func _on_focus_changed(_key: String) -> void:
+	_keys.clear()
+
+
+func _exit_tree() -> void:
+	if _session:
+		if _session.link.received.is_connected(_received):
+			_session.link.received.disconnect(_received)
+		if _session.focus_changed.is_connected(_on_focus_changed):
+			_session.focus_changed.disconnect(_on_focus_changed)
+	for player: AudioStreamPlayer3D in find_children("*", "AudioStreamPlayer3D", true, false):
+		if player.playing:
+			player.stop()
 
 
 func bind_room_typing(binder: Node) -> void:

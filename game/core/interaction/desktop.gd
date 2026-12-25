@@ -143,18 +143,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	_apply()
 	add_child(feedback)
 	feedback.setup(_prefs)
-	_card.visibility_changed.connect(func() -> void:
-		# Settings pause routes, but discard manual momentum.
-		if _card.visible:
-			_close_overview()
-		if _card.visible and not walk.moving:
-			_interrupt_visit()
-			walk.stop()
-		if _card.visible:
-			palette.close()
-			held.close()
-			viewer.close()
-		_sync_cursor())
+	_card.visibility_changed.connect(_on_settings_visibility_changed)
 	add_child(lift)
 	var updates := LeadUpdates.new()
 	add_child(updates)
@@ -185,7 +174,7 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	gaze_voice.setup(_session, binder)
 	gaze_voice.engaged.connect(_acknowledge_lead)
 	gaze_voice.mic.tick.connect(feedback.play.bind("click"))
-	_session.input_focus_changed.connect(_sync_cursor.unbind(1))
+	_session.input_focus_changed.connect(_on_input_focus_changed)
 	_card.visibility_changed.connect(terminal.close)
 	terminal.stand_requested.connect(func() -> void:
 		_cancel()
@@ -707,7 +696,42 @@ func _apply() -> void:
 		_playing = true
 
 
+func _on_settings_visibility_changed() -> void:
+	# Settings pause routes, but discard manual momentum.
+	if _card.visible:
+		_close_overview()
+	if _card.visible and not walk.moving:
+		_interrupt_visit()
+		walk.stop()
+	if _card.visible:
+		palette.close()
+		held.close()
+		viewer.close()
+	_sync_cursor()
+
+
+func _on_input_focus_changed(_active: bool) -> void:
+	_sync_cursor()
+
+
 func _exit_tree() -> void:
+	if is_instance_valid(_card):
+		if _card.visibility_changed.is_connected(_ride.hide):
+			_card.visibility_changed.disconnect(_ride.hide)
+		if _card.visibility_changed.is_connected(_on_settings_visibility_changed):
+			_card.visibility_changed.disconnect(_on_settings_visibility_changed)
+		if _card.visibility_changed.is_connected(terminal.close):
+			_card.visibility_changed.disconnect(terminal.close)
+	if _session:
+		if _session.link.state_changed.is_connected(_interrupt_visit):
+			_session.link.state_changed.disconnect(_interrupt_visit)
+		if _session.input_focus_changed.is_connected(_on_input_focus_changed):
+			_session.input_focus_changed.disconnect(_on_input_focus_changed)
+	if _prefs:
+		if _prefs.changed.is_connected(_interrupt_visit):
+			_prefs.changed.disconnect(_interrupt_visit)
+		if _prefs.changed.is_connected(_apply):
+			_prefs.changed.disconnect(_apply)
 	Occlusion.clear(_floor_plan)
 	_motion_blur.reset()
 	_desk_focus.clear()
@@ -715,6 +739,7 @@ func _exit_tree() -> void:
 	pointer.select(null)
 	if _captured:
 		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+		_captured = false
 	if walk.body:
 		walk.leave()
 		walk.eye.transform = Transform3D(Basis.IDENTITY, walk.STAND)

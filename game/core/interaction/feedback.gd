@@ -52,8 +52,15 @@ func setup(prefs: Comfort) -> void:
 	_hide.timeout.connect(_caption.hide)
 
 
+func _exit_tree() -> void:
+	if _prefs and _prefs.changed.is_connected(_reserve_captions):
+		_prefs.changed.disconnect(_reserve_captions)
+
+
 # Reserve the whole stack so the prompt never jumps as captions come and go.
 func _reserve_captions() -> void:
+	if not is_inside_tree():
+		return
 	var height := _caption.get_theme_font("font").get_height(_prefs.number("caption_size"))
 	var spacing := _caption.get_theme_constant("line_spacing")
 	_caption.position.y = get_viewport().get_visible_rect().size.y - CAPTION_MARGIN - _caption.size.y

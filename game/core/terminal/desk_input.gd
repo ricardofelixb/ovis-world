@@ -87,18 +87,21 @@ func setup(session: SessionState) -> void:
 		if not visible:
 			close())
 	session.input_focus_changed.connect(_input_focus_changed)
-	session.focus_changed.connect(func(key: String) -> void:
-		if key.is_empty() and _folding_depart:
-			_folding_depart = false
-			return
-		_folding_depart = false
-		if _session.desk_agent_key.is_empty():
-			_seated_mode = false
-		close())
+	session.focus_changed.connect(_on_focus_changed)
 	session.link.received.connect(_receive)
 	session.link.state_changed.connect(_validate)
 	session.mirror.changed.connect(_validate)
 	session.comfort.changed.connect(_on_comfort_changed)
+
+
+func _on_focus_changed(key: String) -> void:
+	if key.is_empty() and _folding_depart:
+		_folding_depart = false
+		return
+	_folding_depart = false
+	if _session.desk_agent_key.is_empty():
+		_seated_mode = false
+	close()
 
 
 func _hint(text: String) -> void:
@@ -676,4 +679,17 @@ func _key_frame(name: String, text: String, shift: bool, ctrl := false, alt := f
 
 
 func _exit_tree() -> void:
+	if _session:
+		if _session.input_focus_changed.is_connected(_input_focus_changed):
+			_session.input_focus_changed.disconnect(_input_focus_changed)
+		if _session.focus_changed.is_connected(_on_focus_changed):
+			_session.focus_changed.disconnect(_on_focus_changed)
+		if _session.link.received.is_connected(_receive):
+			_session.link.received.disconnect(_receive)
+		if _session.link.state_changed.is_connected(_validate):
+			_session.link.state_changed.disconnect(_validate)
+		if _session.mirror.changed.is_connected(_validate):
+			_session.mirror.changed.disconnect(_validate)
+		if _session.comfort.changed.is_connected(_on_comfort_changed):
+			_session.comfort.changed.disconnect(_on_comfort_changed)
 	close()
