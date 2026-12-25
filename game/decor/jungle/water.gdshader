@@ -122,11 +122,53 @@ vec2 wave_gradient(vec2 wp, float t, vec2 dp, float pdist) {
 
 	float atten = exp(-pdist * 0.12);
 	if (atten > 0.0005) {
-		float arg = pdist * 3.8 - t * 4.4;
-		float d_ring = 0.28 * atten * (3.8 * cos(arg) - 0.12 * sin(arg));
+		float arg = pdist * 5.8 - t * 4.4;
+		float d_ring = 0.22 * atten * (5.8 * cos(arg) - 0.12 * sin(arg));
 		g += (dp / pdist) * d_ring;
 	}
 	return g;
+}
+
+// Follow the reflected ray through the opaque depth buffer. Fade to canopy
+// light for off-screen rays, silhouettes and large depth discontinuities.
+vec3 river_reflection(vec3 origin, vec3 ray, mat4 projection, mat4 inverse_proj, vec3 fallback, inout float obstacle) {
+	float stride = 0.18;
+	float distance_along = 0.12;
+	for (int i = 0; i < 19; i++) {
+		distance_along += stride;
+		vec3 pos = origin + ray * distance_along;
+		vec4 clip = projection * vec4(pos, 1.0);
+		if (clip.w <= 0.0 || any(greaterThanEqual(abs(clip.xy), vec2(clip.w)))) {
+			break;
+		}
+		vec2 uv = clip.xy / clip.w * 0.5 + 0.5;
+		float depth = textureLod(depth_tex, uv, 0.0).r;
+		vec4 hit = inverse_proj * vec4(uv * 2.0 - 1.0, depth, 1.0);
+		float penetration = hit.z / max(hit.w, 0.00001) - pos.z;
+		if (penetration > 0.0) {
+			// Refine the crossing so the reflected bank does not step as the camera pans.
+			float near_t = distance_along - stride;
+			for (int j = 0; j < 4; j++) {
+				float mid = (near_t + distance_along) * 0.5;
+				vec4 sample_clip = projection * vec4(origin + ray * mid, 1.0);
+				vec3 ndc = sample_clip.xyz / sample_clip.w;
+				vec2 mid_uv = ndc.xy * 0.5 + 0.5;
+				if (textureLod(depth_tex, mid_uv, 0.0).r > ndc.z) {
+					distance_along = mid;
+					uv = mid_uv;
+				} else {
+					near_t = mid;
+				}
+			}
+			float confidence = 1.0 - smoothstep(stride, stride + 1.4, penetration);
+			vec2 margin = min(uv, 1.0 - uv);
+			confidence *= smoothstep(0.0, 0.055, min(margin.x, margin.y));
+			obstacle = mix(obstacle, distance_along, confidence);
+			return mix(fallback, textureLod(screen_tex, uv, 0.0).rgb, confidence);
+		}
+		stride *= 1.23;
+	}
+	return fallback;
 }
 
 void vertex() {
@@ -149,7 +191,10 @@ void fragment() {
 	float pdist = sqrt(max(dot(dp, dp), 1e-4));
 	vec2 wave_grad = wave_gradient(wp, t, dp, pdist);
 	vec2 rain_grad = rain_ripples(wp, t, rain);
-	vec2 total_grad = wave_grad * (0.14 + 0.08 * rain) + rain_grad;
+	vec2 total_grad = wave_grad * (0.125 + 0.065 * rain) + rain_grad;
+	if (!low_detail) {
+		total_grad += vnoise_grad(wp * vec2(4.2, 9.5) - t * vec2(1.25, 0.86)).yz * 0.051;
+	}
 
 	vec3 world_n = normalize(vec3(-total_grad.x, 1.0, -total_grad.y));
 	NORMAL = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
@@ -190,10 +235,10 @@ void fragment() {
 	vec3 sigma = vec3(0.95, 0.34, 0.42);
 	vec3 transmit = exp(-thickness * sigma);
 
-	vec3 day_shallow = vec3(0.055, 0.19, 0.155);
-	vec3 day_deep = vec3(0.015, 0.088, 0.082);
+	vec3 day_shallow = vec3(0.037, 0.122, 0.084);
+	vec3 day_deep = vec3(0.007, 0.046, 0.036);
 	vec3 dusk_deep = vec3(0.035, 0.082, 0.088);
-	vec3 night_deep = vec3(0.008, 0.025, 0.035);
+	vec3 night_deep = vec3(0.013, 0.038, 0.057);
 	vec3 water_scatter = mix(night_deep, mix(day_deep, dusk_deep, dusk * 0.65), daylight);
 	water_scatter = mix(water_scatter, day_shallow * (0.16 + 0.84 * daylight), exp(-thickness * 0.85) * 0.48);
 
@@ -208,22 +253,39 @@ void fragment() {
 
 	vec3 under_col = refracted * transmit + water_scatter * (1.0 - transmit) + vec3(0.09, 0.19, 0.15) * caust * 0.42;
 
-	// Schlick Fresnel reflection: shaded emerald canopy overhead + subtle sky highlight at grazing angles.
-	float ndotv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	float fresnel = 0.02 + 0.98 * pow(1.0 - ndotv, 4.5);
-	vec3 canopy_refl = vec3(0.045, 0.105, 0.075);
-	vec3 sky_day = mix(canopy_refl, vec3(0.20, 0.36, 0.35), smoothstep(0.15, 0.85, 1.0 - ndotv));
-	vec3 sky_dusk = vec3(0.38, 0.24, 0.18);
-	vec3 sky_night = vec3(0.02, 0.04, 0.07);
-	vec3 refl_tint = mix(sky_night, mix(sky_day, sky_dusk, dusk * 0.65), daylight);
-	refl_tint = mix(refl_tint, refl_tint * 0.72, cloud * 0.55);
-
-	vec3 color = mix(under_col, refl_tint, clamp(fresnel * 0.44, 0.0, 0.52));
+	// Override the open sky radiance at grazing angles inside the gorge.
+	vec3 reflected = reflect(-VIEW, NORMAL);
+	vec3 dir = (INV_VIEW_MATRIX * vec4(reflected, 0.0)).xyz;
+	vec3 canopy = mix(vec3(0.038, 0.078, 0.056), vec3(0.33, 0.54, 0.64), smoothstep(0.15, 0.85, dir.y));
+	canopy = mix(vec3(0.015, 0.032, 0.054), canopy * (1.0 - 0.52 * cloud), daylight);
+	vec3 reflection = canopy;
+	float obstacle = 100.0;
+	if (!low_detail && dir.y > 0.0) {
+		reflection = river_reflection(VERTEX, reflected, PROJECTION_MATRIX, INV_PROJECTION_MATRIX, canopy, obstacle);
+	}
+	// Transparent spray is absent from the opaque buffer. Intersect the
+	// reflected ray with the two curtains above their impact points.
+	if (dir.z < -0.08 && dir.y > 0.0 && wp.y > plunge_pos.y) {
+		float travel = (plunge_pos.y - wp.y) / dir.z;
+		vec2 hit = v_world_pos.xy + dir.xy * travel;
+		float plume = 1.0 - smoothstep(0.7, 2.8, abs(hit.x - plunge_pos.x - 0.45));
+		float side = 1.0 - smoothstep(0.15, 1.12, abs(hit.x - plunge_pos.x + 4.95));
+		float weight = smoothstep(0.0, 0.08, dir.y) * max(plume, side) * (1.0 - smoothstep(8.0, 11.0, hit.y));
+		weight *= smoothstep(travel - 0.6, travel + 0.3, obstacle);
+		reflection = mix(reflection, vec3(0.61, 0.77, 0.79) * (0.072 + daylight * 0.88) * (1.0 - cloud * 0.44), weight);
+	}
+	float grazing = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	float fresnel = 0.053 + 0.88 * pow(grazing, 3.6);
+	RADIANCE = vec4(0.0, 0.0, 0.0, 1.0);
+	float gap = fbm(wp * 0.28 + sun_direction.xz * 7.0);
+	float light = smoothstep(0.42, 0.71, gap + 0.17 * wave_grad.y);
+	under_col *= mix(vec3(0.82, 0.98, 1.06), vec3(1.34, 1.88, 1.72), light * daylight * (1.0 - cloud));
+	vec3 color = under_col * (1.0 - fresnel);
 
 	// Crisp rock shoreline foam & churning waterfall plunge-pool whitewater!
 	float shore_foam = 0.0;
 	if (thickness < 0.28) {
-		float foam_noise = fbm(wp * 1.45 - vec2(t * 0.38, t * 0.12));
+		float foam_noise = fbm(wp * 5.2 - vec2(t * 0.38, t * 0.12));
 		shore_foam = (1.0 - smoothstep(0.02, 0.28, thickness)) * smoothstep(0.44, 0.78, foam_noise);
 	}
 
@@ -235,23 +297,27 @@ void fragment() {
 	float plunge_foam = 0.0;
 	float side_foam = 0.0;
 	if (plunge_falloff > 0.0 || side_falloff > 0.0) {
-		float boil_noise = fbm(wp * 1.95 - (dp / pdist) * (t * 1.25));
+		vec2 outward = pdist < sdist ? dp / pdist : dp_side / sdist;
+		float boil_noise = fbm(wp * 2.7 + outward * sin(pdist * 4.0 - t * 3.0) * 0.34);
+		float bubbles = vnoise(wp * 22.0 - t * vec2(0.7, 1.1));
+		boil_noise += (bubbles - 0.5) * 0.44;
 		if (plunge_falloff > 0.0) {
 			float p_radial = 1.0 - smoothstep(plunge_radius * 0.16, plunge_radius * 0.95, pdist);
-			plunge_foam = smoothstep(0.28, 0.72, p_radial * 1.18 + (boil_noise - 0.44) * 0.72) * plunge_falloff;
+			plunge_foam = smoothstep(0.28, 0.72, p_radial * 0.86 + (boil_noise - 0.50) * 1.55) * plunge_falloff;
 		}
 		if (side_falloff > 0.0) {
-			side_foam = smoothstep(0.36, 0.74, (1.0 - smoothstep(0.3, 2.5, sdist)) * 1.08 + (boil_noise - 0.45) * 0.6) * side_falloff;
+			side_foam = smoothstep(0.36, 0.74, (1.0 - smoothstep(0.3, 2.5, sdist)) * 1.08 + (boil_noise - 0.50) * 1.35) * side_falloff;
 		}
 	}
 
-	float total_foam = clamp(max(shore_foam * 0.65, max(plunge_foam * 0.94, side_foam * 0.80)), 0.0, 1.0);
+	float total_foam = clamp(max(shore_foam * 0.38, max(plunge_foam * 0.94, side_foam * 0.80)), 0.0, 1.0);
 	vec3 foam_col = mix(vec3(0.18, 0.24, 0.30), mix(vec3(0.76, 0.86, 0.85), vec3(0.88, 0.76, 0.66), dusk * 0.5), daylight);
 	color = mix(color, foam_col, total_foam);
 
+	EMISSION = reflection * fresnel * (1.0 - total_foam);
 	ALBEDO = max(color, vec3(0.0));
 	ROUGHNESS = mix(0.06 + 0.09 * rain, 0.66, total_foam);
-	SPECULAR = mix(0.62, 0.24, total_foam);
+	SPECULAR = mix(0.28, 0.14, total_foam);
 	METALLIC = 0.0;
 	ALPHA = clamp(mix(0.82, 0.98, clamp(thickness * 0.55 + total_foam, 0.0, 1.0)), 0.0, 1.0);
 }

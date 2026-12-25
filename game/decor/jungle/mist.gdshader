@@ -14,6 +14,7 @@ varying float v_life_env;
 varying float v_seed;
 varying float v_alpha_scale;
 varying float v_view_z;
+varying flat float v_spray;
 
 float hash21(vec2 p) {
 	vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
@@ -52,6 +53,15 @@ void vertex() {
 	float drift_y = life * rise;
 	float drift_x = sin(phase * 17.0 + life * 3.2) * (0.45 + 0.35 * life);
 	float drift_z = cos(phase * 11.0 + life * 2.6) * (0.35 + 0.35 * life);
+	// Short flights are impact spray. The larger plumes drift up through them.
+	v_spray = step(0.5, speed);
+	if (v_spray > 0.5) {
+		float angle = phase * 137.5;
+		drift_x = sin(angle) * life * 1.8;
+		drift_z = cos(angle) * life * 1.8;
+		drift_y = 4.0 * rise * life * (1.0 - life);
+		v_life_env = s;
+	}
 	origin += vec3(drift_x, drift_y, drift_z);
 
 	// Grow gently as mist plume expands.
@@ -82,6 +92,9 @@ void fragment() {
 		float n1 = vnoise(UV * 3.4 + vec2(v_seed, v_seed * 0.7));
 		float n2 = vnoise(UV * 6.8 - vec2(v_seed * 1.3, v_seed * 0.4));
 		puff = smoothstep(0.18, 0.86, n1 * 0.65 + n2 * 0.35);
+		if (v_spray > 0.5) {
+			puff *= 0.55 + 1.4 * vnoise(UV * 17.0 + v_seed);
+		}
 	}
 
 	// Soft scene depth fade so mist NEVER cuts hard lines against rocks, cliffs, or water!
@@ -101,12 +114,12 @@ void fragment() {
 
 	vec3 day_col = vec3(0.84, 0.91, 0.89);
 	vec3 dusk_col = vec3(0.92, 0.76, 0.64);
-	vec3 night_col = vec3(0.16, 0.22, 0.28);
+	vec3 night_col = vec3(0.078, 0.127, 0.18);
 	vec3 mist_col = mix(night_col, mix(day_col, dusk_col, dusk * 0.55), daylight);
 	mist_col = mix(mist_col, mist_col * 0.82, cloud * 0.4);
 
 	float rain_boost = 1.0 + 0.35 * rain;
 	float alpha = radial * puff * v_life_env * depth_fade * v_alpha_scale * rain_boost;
 	ALBEDO = max(mist_col, vec3(0.0));
-	ALPHA = clamp(alpha, 0.0, 0.20);
+	ALPHA = clamp(alpha, 0.0, 0.20 + v_spray * 0.56);
 }

@@ -23,6 +23,7 @@ const ROCK_MOSS_SHADER := preload("res://decor/jungle/rock_moss.gdshader")
 const TERRAIN_SHADER := preload("res://decor/jungle/terrain.gdshader")
 const FIREFLIES_SHADER := preload("res://decor/jungle/fireflies.gdshader")
 
+var _cliff_transform := _make_xform(Vector3(-1.0, -3.2, -33.6), 0.03, Vector3(1.14, 1.06, 1.06))
 var _rng := RandomNumberGenerator.new()
 var _kit_meshes: Dictionary[String, ArrayMesh] = {}
 var _kit_aabbs: Dictionary[String, AABB] = {}
@@ -342,6 +343,7 @@ func _sync_atmosphere() -> void:
 
 	_rock_mat.set_shader_parameter(&"rain", _rain)
 	_rock_mat.set_shader_parameter(&"daylight", daylight)
+	_rock_mat.set_shader_parameter(&"cloud", _cloud)
 	_rock_mat.set_shader_parameter(&"low_detail", _low_detail)
 
 	for tmat: ShaderMaterial in [_terrain_mat, _ridge_mat]:
@@ -742,6 +744,9 @@ func _try_add(
 	if not _is_clear(world_aabb):
 		return false
 	out_frames.append(xform)
+	# Leaf shape varies between the tree and banana meshes sharing leaf_broad.
+	if kind == "RainforestTree":
+		traits.b = 1.0
 	out_traits.append(traits)
 	_placed_bounds.append({"kind": kind, "aabb": world_aabb})
 	return true
@@ -854,7 +859,7 @@ func _build_cliffs_and_rocks() -> void:
 	# Hero dark stratified volcanic basalt cliff amphitheatre directly across the plunge pool!
 	_try_add(
 		"CliffMain",
-		_make_xform(Vector3(-1.0, -3.2, -33.6), 0.03, Vector3(1.14, 1.06, 1.06)),
+		_cliff_transform,
 		cliff_main_f, cliff_main_t, Color(0.5, 0.5, 0.0, 1.0), 0.1,
 	)
 
@@ -899,15 +904,27 @@ func _build_cliffs_and_rocks() -> void:
 		var sc: Vector3 = spec[2]
 		_try_add("CliffButtress", _make_xform(pos, yaw, sc), buttress_f, buttress_t, Color(0.5, 0.5, 0.0, 1.0), 0.1)
 
-	# Hero mossy riverbank & plunge-pool boulders (strictly outside cliff cavern overhang Z > -26.2).
+	# Talus at the foot of the cliff and mossy boulders along the river.
 	var hero_boulders := [
+		["BoulderA", Vector3(-9.5, -2.9, -27.3), 0.4, Vector3(2.35, 1.93, 1.65)],
+		["BoulderB", Vector3(-6.8, -2.6, -27.8), 1.9, Vector3(1.16, 1.14, 1.38)],
+		["BoulderB", Vector3(-7.9, -2.8, -25.9), 2.7, Vector3(1.26, 0.82, 1.15)],
+		["BoulderA", Vector3(7.2, -2.9, -27.2), -0.7, Vector3(1.43, 1.44, 1.28)],
+		["BoulderB", Vector3(6.1, -2.7, -26.1), 0.9, Vector3(1.16, 0.87, 1.09)],
+		["BoulderA", Vector3(-8.5, -2.7, -13.9), 0.9, Vector3(1.45, 1.19, 1.16)],
+		["BoulderB", Vector3(-6.8, -2.8, -13.0), 2.2, Vector3(0.94, 0.70, 0.77)],
+		["BoulderA", Vector3(8.4, -2.6, -12.2), 1.5, Vector3(1.42, 0.89, 1.14)],
+		["BoulderB", Vector3(6.9, -2.6, -11.9), 0.1, Vector3(0.74, 0.58, 0.74)],
+		["BoulderA", Vector3(10.9, -2.9, -25.5), -0.3, Vector3(2.2, 2.1, 1.7)],
+		["BoulderA", Vector3(-14.2, -2.8, -24.8), 1.7, Vector3(1.7, 1.4, 1.75)],
+		["BoulderB", Vector3(-9.1, -2.7, -24.2), 1.3, Vector3(1.32, 0.87, 1.45)],
 		["BoulderA", Vector3(-11.2, -2.9, -23.8), 0.6, Vector3(1.25, 1.05, 1.15)],
 		["BoulderA", Vector3(9.6, -2.8, -23.4), -0.8, Vector3(1.18, 1.08, 1.10)],
 		["BoulderA", Vector3(-14.6, -2.2, -14.2), 1.4, Vector3(1.12, 0.96, 1.05)],
 		["BoulderA", Vector3(13.8, -2.2, -14.0), -1.2, Vector3(1.08, 0.92, 1.02)],
 		["BoulderA", Vector3(22.2, -2.6, -6.5), 0.4, Vector3(1.15, 0.95, 1.10)],
 		["BoulderB", Vector3(-8.4, -2.7, -12.6), 2.1, Vector3(0.95, 0.85, 0.90)],
-		["BoulderB", Vector3(7.6, -2.7, -12.8), -0.5, Vector3(0.92, 0.80, 0.95)],
+		["BoulderB", Vector3(12.8, -2.7, -23.2), -0.5, Vector3(1.42, 1.15, 1.15)],
 		["BoulderB", Vector3(4.8, -3.0, -25.4), 2.4, Vector3(1.12, 0.90, 1.02)],
 		["BoulderB", Vector3(23.5, -2.7, 3.8), 1.7, Vector3(1.05, 0.88, 0.95)],
 		["BoulderB", Vector3(25.2, -2.6, 13.5), -1.1, Vector3(1.18, 0.95, 1.05)],
@@ -992,8 +1009,8 @@ func _build_waterfall_ribbon(
 	bulge: float,
 	mat: ShaderMaterial,
 ) -> void:
-	var cols := 18
-	var rows := 32
+	var cols := 38
+	var rows := 48
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
@@ -1003,8 +1020,8 @@ func _build_waterfall_ribbon(
 	for r: int in rows + 1:
 		var v := float(r) / float(rows)
 		# Gravity parabolic arc: water shoots forward off the basalt crest, then accelerates down.
-		var y := lerpf(top_center.y, bottom_center.y, pow(v, 1.18))
-		var z := lerpf(top_center.z, bottom_center.z, pow(v, 0.68)) + bulge * sin(v * PI)
+		var y := lerpf(top_center.y, bottom_center.y, v * v)
+		var z := lerpf(top_center.z, bottom_center.z, v) + bulge * v * (1.0 - v)
 		var x_mid := lerpf(top_center.x, bottom_center.x, v) + 0.18 * sin(v * TAU + top_center.x)
 		var w := lerpf(top_width, bottom_width, pow(v, 0.85))
 		for c: int in cols + 1:
@@ -1012,7 +1029,10 @@ func _build_waterfall_ribbon(
 			var s := u * 2.0 - 1.0
 			# Convex cylindrical stream cross-section so water looks voluminous from oblique angles.
 			var z_curve := 0.42 * (1.0 - s * s) * (0.45 + 0.55 * sin(v * PI))
-			var pos := Vector3(x_mid + s * (w * 0.5), y, z + z_curve)
+			# Separate the channels as they leave the lip and fan into spray.
+			var groove := sin(u * 28.0 + top_center.x) + 0.45 * sin(u * 51.0)
+			var fan := smoothstep(0.72, 1.0, v) * 0.22
+			var pos := Vector3(x_mid + s * w * (0.5 + fan), y, z + z_curve + groove * (0.08 + fan))
 			min_p = min_p.min(pos)
 			max_p = max_p.max(pos)
 			st.set_uv(Vector2(u, v))
@@ -1061,7 +1081,7 @@ func _build_waterfall() -> void:
 		"WaterfallMainVeil",
 		Vector3(0.95, 11.2, -29.85),
 		Vector3(0.88, RIVER_LEVEL - 0.1, -26.35),
-		1.95, 4.95, 1.02,
+		2.75, 5.85, 1.02,
 		_waterfall_side_mat,
 	)
 	# 2. Thinner graceful asymmetric side cascade to the left, separated by the mossy basalt crag.
@@ -1384,6 +1404,30 @@ func _build_flora() -> void:
 			var sc := _rng.randf_range(0.85, 1.32)
 			_try_add("BananaPalm", _make_xform(Vector3(x, y - 0.15, z), yaw, Vector3.ONE * sc), banana_f, banana_t, traits, 0.30)
 
+	# Fill the notch behind the lip without shifting the valley's placement sequence.
+	for root: Vector3 in [Vector3(-0.3, 9.6, -34.2), Vector3(2.7, 10.1, -34.5), Vector3(-4.1, 10.2, -34.6)]:
+		_try_add("BananaPalm", _make_xform(root, root.x, Vector3.ONE * 1.12),
+				banana_f, banana_t, Color(0.32, 0.56, 0.0, 1.0))
+	_try_add("TreeFern", _make_xform(Vector3(1.95, 10.25, -32.8), -0.8, Vector3.ONE * 1.31),
+			fern_f, fern_t, Color(0.61, 0.48, 0.0, 1.0))
+
+	# Small plants rooted in the moss pockets of the river boulders.
+	for root: Vector3 in [Vector3(-8.5, -0.89, -13.9), Vector3(8.4, -1.24, -12.2),
+			Vector3(10.9, 0.32, -25.5), Vector3(-14.2, -0.79, -24.8)]:
+		_try_add("BananaPalm", _make_xform(root, root.x, Vector3.ONE * 0.86),
+				banana_f, banana_t, Color(0.24, 0.64, 0.0, 1.0))
+		_try_add("TreeFern", _make_xform(root + Vector3(0.62, -0.24, 0.3), root.z, Vector3.ONE * 0.68),
+				fern_f, fern_t, Color(0.72, 0.34, 0.0, 1.0))
+
+	_try_add("JunglePalm", _make_xform(Vector3(-14.1, -1.21, -24.8), 0.55, Vector3.ONE * 1.04, 0.18, -0.18),
+			palm_f, palm_t, Color(0.36, 0.48, 0.0, 1.0))
+	_try_add("BananaPalm", _make_xform(Vector3(11.5, -0.15, -25.3), 2.14, Vector3.ONE * 1.46, 0.14, 0.22),
+			banana_f, banana_t, Color(0.68, 0.72, 0.0, 1.0))
+	for root: Vector3 in [Vector3(9.6, -1.26, -23.4), Vector3(7.2, -0.82, -27.2),
+			Vector3(-9.5, 0.04, -27.3), Vector3(-6.8, -1.34, -27.8), Vector3(6.9, -1.99, -11.9)]:
+		_try_add("TreeFern", _make_xform(root, root.z, Vector3.ONE * 0.82, 0.21, 0.22),
+				fern_f, fern_t, Color(0.83, 0.67, 0.0, 1.0))
+	_plant_shelves(fern_f, fern_t, vine_f, vine_t, banana_f, banana_t)
 	_commit_batch("RainforestTrees", "RainforestTree", tree_f, tree_t, true, false)
 	_commit_batch("JunglePalms", "JunglePalm", palm_f, palm_t, true, false)
 	_commit_batch("BananaPalms", "BananaPalm", banana_f, banana_t, true, false)
@@ -1392,9 +1436,65 @@ func _build_flora() -> void:
 	_commit_batch("HangingVines", "HangingVine", vine_f, vine_t, false, true)
 
 
+# Use the actual basalt triangles so roots follow the broken ledges. Keep
+# this seed independent of the remaining valley, mist and firefly placement.
+func _plant_shelves(
+	ferns: Array[Transform3D], fern_traits: PackedColorArray,
+	vines: Array[Transform3D], vine_traits: PackedColorArray,
+	palms: Array[Transform3D], palm_traits: PackedColorArray,
+) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 4592
+	var faces := _kit_meshes["CliffMain"].get_faces()
+	for i in range(0, faces.size(), 3):
+		var normal := (faces[i + 2] - faces[i]).cross(faces[i + 1] - faces[i]).normalized()
+		if normal.y < 0.38 or rng.randf() > 0.32:
+			continue
+		var center := (faces[i] + faces[i + 1] + faces[i + 2]) / 3.0
+		var root := _cliff_transform * center
+		if root.z < -31.0 or root.y < RIVER_LEVEL + 1.95:
+			continue
+		if (-6.0 < root.x and root.x < -3.6) or (-1.3 < root.x and root.x < 3.8):
+			continue
+		var size := rng.randf_range(0.24, 0.78)
+		var traits := Color(rng.randf(), rng.randf(), 0.0, 1.0)
+		var yaw := rng.randf_range(-PI, PI)
+		# Sink roots into the facet, including at the edge of an overhang.
+		var anchor := root - _cliff_transform.basis * normal * 0.15
+		var xf := _make_xform(anchor, yaw, Vector3.ONE * size, 0.27, 0.12)
+		if rng.randf() < 0.66:
+			_try_add("TreeFern", xf, ferns, fern_traits, traits)
+		else:
+			_try_add("BananaPalm", xf, palms, palm_traits, traits)
+		if root.y > 3.2 and rng.randf() < 0.21:
+			var scale_vec := Vector3(0.7, rng.randf_range(0.44, 1.24), 0.8)
+			_try_add("HangingVine", _make_xform(root, yaw, scale_vec, -0.16), vines, vine_traits, traits)
+
+
 # ---------------------------------------------------------------------------
 # Volumetric Soft-Depth Waterfall Mist & Valley Fog Plumes
 # ---------------------------------------------------------------------------
+
+# The spray shares the mist material. Flight time follows the sampled
+# height, so all droplets fall at the same acceleration.
+func _add_spray(frames: Array[Transform3D], traits: PackedColorArray) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 3951
+	for i in 620:
+		var side := i < 115
+		var center := SIDE_PLUNGE_POS if side else PLUNGE_POS + Vector2(0.46, 0.0)
+		var span := 0.58 if side else 2.15
+		var offset := rng.randf_range(-span, span)
+		var pos := Vector3(center.x + offset, RIVER_LEVEL, center.y + rng.randf_range(0.0, 1.1))
+		var rise := rng.randf_range(0.24, 1.42) * minf(span, 1.0)
+		var size := rng.randf_range(0.035, 0.24)
+		var box := AABB(pos - Vector3(2.5, 0.6, 2.5), Vector3(5.0, rise + 1.2, 5.0))
+		if not _is_clear(box):
+			continue
+		frames.append(Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * size), pos))
+		traits.append(Color(rng.randf(), sqrt(9.81 / (8.0 * rise)), rise, rng.randf_range(0.38, 0.74)))
+		_placed_bounds.append({"kind": "Spray", "aabb": box})
+
 
 func _build_mist() -> void:
 	var quad := QuadMesh.new()
@@ -1414,7 +1514,7 @@ func _build_mist() -> void:
 			RIVER_LEVEL + _rng.randf_range(0.15, 1.35),
 			center.y + _rng.randf_range(-0.5, 2.8),
 		)
-		var size := _rng.randf_range(2.4, 4.4)
+		var size := _rng.randf_range(1.9, 3.8)
 		var rise := _rng.randf_range(1.6, 3.2)
 		var xform := Transform3D(Basis.IDENTITY.scaled(Vector3(size, size, size)), pos)
 		var half := size * 1.30 + 0.80
@@ -1422,7 +1522,7 @@ func _build_mist() -> void:
 		if not _is_clear(box):
 			continue
 		frames.append(xform)
-		traits.append(Color(_rng.randf(), _rng.randf_range(0.07, 0.14), rise, _rng.randf_range(0.08, 0.15)))
+		traits.append(Color(_rng.randf(), _rng.randf_range(0.07, 0.14), rise, _rng.randf_range(0.06, 0.11)))
 		_placed_bounds.append({"kind": "MistPlume", "aabb": box})
 
 	# Subtle elevated canyon haze drifting gently through the upper gorge trees behind the falls.
@@ -1443,6 +1543,7 @@ func _build_mist() -> void:
 		traits.append(Color(_rng.randf(), _rng.randf_range(0.035, 0.07), rise, _rng.randf_range(0.04, 0.08)))
 		_placed_bounds.append({"kind": "MistPlume", "aabb": box})
 
+	_add_spray(frames, traits)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.use_custom_data = true

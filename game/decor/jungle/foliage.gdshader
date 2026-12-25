@@ -54,24 +54,35 @@ void vertex() {
 		float wind = 1.0 + 0.65 * rain;
 		float phase = wp.x * 0.27 + wp.z * 0.31 + INSTANCE_CUSTOM.x * 6.283185;
 		float h_weight = smoothstep(0.25, 3.2, v_height) * (0.35 + 0.65 * clamp(UV.y, 0.0, 1.0));
-		float primary = sin(TIME * 1.15 * wind + phase);
-		float flutter = sin(TIME * 2.95 * wind + wp.x * 1.3 + wp.y * 1.1) * 0.24;
+		float primary = sin(TIME * 1.15 + phase);
+		float flutter = sin(TIME * 2.95 + wp.x * 1.3 + wp.y * 1.1) * 0.24;
 		float amp = sway_strength * wind * h_weight;
 		VERTEX.x += (primary + flutter) * amp;
-		VERTEX.z += (cos(TIME * 0.92 * wind + phase * 1.1) + flutter * 0.7) * amp * 0.72;
+		VERTEX.z += (cos(TIME * 0.92 + phase * 1.1) + flutter * 0.7) * amp * 0.72;
 		VERTEX.y -= abs(primary) * amp * 0.14;
 		wp = MODEL_MATRIX * vec4(VERTEX, 1.0);
 	}
 	v_world_pos = wp.xyz;
 }
 
+// The large blades high in the tree mesh carry pairs of smaller leaflets.
+// Their inclined axes meet the stem. Keep the stem and terminal leaf intact.
+float leaflet(vec2 uv) {
+	float across = abs(uv.x - 0.5) * 2.0;
+	float row = (uv.y - 0.19 * across) * 5.0 + step(0.5, uv.x) * 0.21;
+	float width = sin(PI * clamp(across, 0.0, 1.0));
+	float side = 0.44 * sqrt(max(0.0, width)) - abs(fract(row) - 0.5);
+	float tip = 0.39 - length(vec2(across, (uv.y - 0.84) * 2.7));
+	return max(0.045 - across, max(tip, side));
+}
+
 void fragment() {
 	// Per-instance natural botanical variation (emerald <-> warm olive <-> deep shade green).
 	float hue_var = (v_inst.x > 0.001 || v_inst.y > 0.001) ? v_inst.x : 0.5;
-	float val_var = (v_inst.y > 0.001) ? (0.82 + 0.34 * v_inst.y) : 1.0;
+	float val_var = (v_inst.y > 0.001) ? (0.56 + 0.62 * v_inst.y) : 1.0;
 
 	vec3 col = mix(base_tint, tip_tint, smoothstep(0.15, 0.95, clamp(UV.y, 0.0, 1.0)));
-	col = mix(col, col * vec3(1.16, 1.08, 0.76), (hue_var - 0.5) * 0.42);
+	col *= mix(vec3(0.48, 0.85, 1.27), vec3(1.35, 1.07, 0.69), hue_var);
 	col *= val_var;
 
 	if (use_textures) {
@@ -90,9 +101,17 @@ void fragment() {
 	float lateral = low_detail ? 0.0 : vein_line(fract(lat_coord) - 0.5, 0.035) * (1.0 - 0.65 * dist_mid);
 	float mottle = low_detail ? 0.5 : vnoise(UV * vec2(5.5, 7.5) + v_world_pos.xz * 0.35);
 
-	col *= 0.86 + 0.24 * mottle;
+	// Broad patches of transmitted light separated by dense canopy shade.
+	float canopy = vnoise(v_world_pos.xz * 0.38 + v_world_pos.y * vec2(0.13, -0.19));
+	float opening = smoothstep(0.33, 0.79, canopy + 0.16 * (mottle - 0.5));
+	float light = mix(0.20, 1.1, opening);
+	float rib = sin(lat_coord * TAU + 1.8 * mottle);
+	float detail = 1.0 - smoothstep(0.1, 0.5, fwidth(lat_coord));
+	col *= 1.0 + (rib * 0.075 + 0.08 * sin(lat_coord * TAU * 4.0)) * detail;
+	col *= mix(vec3(0.72, 0.84, 0.91), vec3(1.06, 1.0, 0.78), opening);
+	col *= 0.61 + 0.53 * mottle;
 	// Bright yellow-green midrib & lateral veins catch warm tropical sun.
-	col += vec3(0.08, 0.12, 0.02) * (midrib * 0.95 + lateral * 0.45);
+	col += vec3(0.034, 0.063, 0.012) * (midrib * 0.95 + lateral * 0.45);
 	// Slightly lighter, softer matte underside when viewed from below (!FRONT_FACING).
 	if (!FRONT_FACING) {
 		col = mix(col, col * vec3(1.14, 1.18, 0.92), 0.32);
@@ -111,9 +130,18 @@ void fragment() {
 	vec3 warm_sun = mix(backlight_tint, backlight_tint * vec3(1.25, 0.92, 0.65), dusk * 0.6);
 	vec3 sss = warm_sun * thin * (0.15 + 0.85 * daylight) * (1.0 - 0.35 * wet);
 
-	ALBEDO = max(col, vec3(0.0));
-	BACKLIGHT = max(sss, vec3(0.0));
+	if (v_inst.z > 0.5 && !low_detail) {
+		if (leaflet(UV) < 0.0) {
+			discard;
+		}
+		float variation = vnoise(v_world_pos.xz * 6.0 + v_world_pos.y);
+		col *= mix(vec3(0.34, 0.60, 0.74), vec3(1.24, 1.19, 0.90), variation);
+	}
+	float haze = smoothstep(26.0, 73.0, length(VERTEX)) * daylight;
+	EMISSION = vec3(0.099, 0.19, 0.18) * haze + col * opening * daylight * (1.0 - wet) * 0.48;
+	ALBEDO = max(col * light * (1.0 - haze * 0.55), vec3(0.0));
+	BACKLIGHT = max(sss * light * 0.54, vec3(0.0));
 	ROUGHNESS = clamp(rough, 0.10, 0.92);
-	SPECULAR = mix(0.44, 0.74, wet);
+	SPECULAR = mix(0.18, 0.49, wet) * light;
 	METALLIC = 0.0;
 }
