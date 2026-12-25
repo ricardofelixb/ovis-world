@@ -222,6 +222,8 @@ func _release() -> void:
 		volume_db = 0.0
 		_filter.cutoff_hz = 20500.0
 		_room.wet = 0.03
+		_room.room_size = 0.22
+		_room.damping = 0.72
 
 
 func _exit_tree() -> void:
@@ -278,14 +280,35 @@ func _acoustics(eye: Camera3D, delta: float) -> void:
 	# Start in the right room, then ease changes as either endpoint moves.
 	var blend := 1.0 - exp(-delta / 0.055) if _acoustics_active else 1.0
 	_acoustics_active = true
-	volume_db = lerpf(volume_db, -6.0 * far + Occlusion.GAIN_DB[barrier], blend)
+	var leak := Occlusion.doorway_leak(eye.global_position, global_position, barrier)
+	# Keep distant desks intelligible while giving the first steps more depth.
+	var distance_loss := clampf(log(maxf(1.0, offset.length() / unit_size)) / log(8.0), 0.0, 1.0)
+	volume_db = lerpf(volume_db, -6.0 * distance_loss + Occlusion.GAIN_DB[barrier] * (1.0 - leak), blend)
 	# Horizontal azimuth only: looking down shouldn't put a voice behind us.
 	var forward := -eye.global_basis.z
 	var azimuth := Vector2(forward.x, forward.z).normalized().dot(Vector2(offset.x, offset.z).normalized())
 	var rear := smoothstep(0.0, 1.0, -azimuth)
-	var cutoff := lerpf(lerpf(20500.0, 5500.0, far), 4100.0, rear)
-	_filter.cutoff_hz = lerpf(_filter.cutoff_hz, minf(cutoff, Occlusion.CUTOFF_HZ[barrier]), blend)
+	var cutoff := lerpf(20500.0, 5500.0, far)
+	cutoff = lerpf(cutoff, minf(cutoff, 11200.0), rear)
+	var barrier_hz := lerpf(Occlusion.CUTOFF_HZ[barrier], cutoff, leak * 0.75)
+	_filter.cutoff_hz = lerpf(_filter.cutoff_hz, minf(cutoff, barrier_hz), blend)
+	_reflections(far, blend)
+
+
+func _reflections(far: float, blend: float) -> void:
 	var wet := lerpf(0.03, 0.10, far)
+	var size := 0.22
+	var damping := 0.72
+	match Occlusion.Floor.room_at(global_position):
+		1: # Glass studio
+			size = 0.32
+			damping = 0.48
+		2: # Library
+			size = 0.15
+			damping = 0.88
+			wet *= 0.7
+	_room.room_size = lerpf(_room.room_size, size, blend)
+	_room.damping = lerpf(_room.damping, damping, blend)
 	if zone_send.is_valid():
 		var send: float = zone_send.call(global_position)
 		wet *= 1.0 + 0.35 * send
