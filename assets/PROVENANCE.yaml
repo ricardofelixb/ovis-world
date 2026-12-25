@@ -62,10 +62,10 @@ assets/selva/jungle_kit.json: {original: true, sha256: fa9807deedccc248e205e062e
 game/decor/jungle/jungle_kit.scn: {original: true, sha256: 7aab1f9a948f6fe57f615baf1f8aaee768523a254ef9b5bbf795d9415fd0a1f7}
 
 # Vinter alpine kit: snow-laden Nordic spruces, twisted pines, granite boulders/outcrops, shoreline shrubs, birches & indoor spruce.
-art/vinter/alpine_kit.blend: {original: true, sha256: bffd50173e1764118e3f7c2f3bd75e7db269ceafc06e04520d5fa82c4728fa36}
-assets/vinter/alpine_kit.glb: {original: true, sha256: 3fdb83e94a74c3f113291866460c6d5355c2a6bb6f714b2d7bf7e791f3cbacfc}
-assets/vinter/alpine_kit.json: {original: true, sha256: 1d8422f514157dc7379c054a8d63c8d00702f36d4a9461e1dd770575ca56f07d}
-game/decor/alpine/alpine_kit.scn: {original: true, sha256: 2570e1f0f1235352b0741f2b34cae0d19292ac9a7b10bced89d47dc4b742c61e}
+art/vinter/alpine_kit.blend: {original: true, sha256: 292f983eacd7e594c231b7d16fe9d30bdd1aa5e57ff86bc842a57456c2401fd4}
+assets/vinter/alpine_kit.glb: {original: true, sha256: 08a868b0c895be83273538123b48e23c0efcd79b5ae659e873b560899b1c4b56}
+assets/vinter/alpine_kit.json: {original: true, sha256: 00e92c8721de71dd74bb8908abc308796e1f4fc1156fc747231e66aad21e24a9}
+game/decor/alpine/alpine_kit.scn: {original: true, sha256: c9cd53625cac434e8bf3b82920db37446a8f22c7501b7aa0a10babd9216abc53}
 
 game/core/terminal/JetBrainsMono-Regular.ttf:
   source: https://github.com/JetBrains/JetBrainsMono/blob/v2.304/fonts/ttf/JetBrainsMono-Regular.ttf

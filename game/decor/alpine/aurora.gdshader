@@ -45,10 +45,10 @@ float fbm(vec2 p) {
 void vertex() {
 	v_uv = UV;
 	float t = still ? 0.0 : TIME;
-	float fold = sin(UV.x * 7.2 + t * 0.14 + curtain_seed * 4.3) * 12.0
-		+ cos(UV.x * 13.5 - t * 0.09 + curtain_seed * 2.7) * 5.2;
-	VERTEX.z += fold * (0.45 + 0.55 * UV.y);
-	VERTEX.y += sin(UV.x * 4.8 + t * 0.11 + curtain_seed) * 7.5 * (0.4 + 0.6 * UV.y);
+	float fold = sin(UV.x * 6.4 + t * 0.12 + curtain_seed * 4.3) * 14.0
+		+ cos(UV.x * 12.8 - t * 0.08 + curtain_seed * 2.7) * 6.0;
+	VERTEX.z += fold * (0.40 + 0.60 * UV.y);
+	VERTEX.y += sin(UV.x * 4.2 + t * 0.09 + curtain_seed) * 6.0 * (0.35 + 0.65 * UV.y);
 	v_world_pos = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 
@@ -64,37 +64,43 @@ void fragment() {
 	float u = v_uv.x;
 	float v = v_uv.y;
 
-	// Smooth horizontal fade at curtain ends.
-	float edge_x = smoothstep(0.0, 0.18, u) * (1.0 - smoothstep(0.82, 1.0, u));
+	// Smooth horizontal fade at curtain ends so ribbons float organically inside the valley sky saddle.
+	float edge_x = smoothstep(0.0, 0.20, u) * (1.0 - smoothstep(0.80, 1.0, u));
 
-	// Undulating luminous lower ribbon border sweeping gracefully across the peaks.
-	float base_wave = 0.06 + 0.14 * fbm(vec2(u * 2.8 + t * 0.04 + curtain_seed, curtain_seed * 2.1));
+	// Undulating luminous lower ribbon border sweeping gracefully across the valley saddle.
+	float base_wave = 0.08 + 0.26 * fbm(vec2(u * 2.6 + t * 0.03 + curtain_seed, curtain_seed * 2.1));
 	float v_rel = clamp((v - base_wave) / max(1.0 - base_wave, 0.15), 0.0, 1.0);
-	float lower_edge = smoothstep(0.0, 0.12, v - base_wave);
-	float upper_fade = pow(max(1.0 - v_rel, 0.0), 1.85);
+	float lower_edge = smoothstep(0.0, 0.055, v - base_wave);
+	float upper_fade = pow(max(1.0 - v_rel, 0.0), 2.75);
 	float vertical_env = lower_edge * upper_fade;
 
-	// Flowing vertical geomagnetic ray striations drifting gently along the ribbon folds.
-	float drift_u = u * 8.5 + sin(t * 0.09 + u * 4.5 + curtain_seed) * 0.35;
-	float ray_broad = fbm(vec2(drift_u, v_rel * 0.38 - t * 0.035));
-	float ray_fine = low_detail ? 0.65 : vnoise(vec2(u * 38.0 + t * 0.22 + curtain_seed * 5.0, v_rel * 0.9));
-	float rays = smoothstep(0.20, 0.84, ray_broad * 0.72 + ray_fine * 0.38);
+	// Crisp pleated vertical geomagnetic ray striations (high-contrast silky folds, zero flat sheets!).
+	float fold_warp = fbm(vec2(u * 4.2 - t * 0.025 + curtain_seed * 1.9, 0.6));
+	float drift_u = u * 16.0 + (fold_warp - 0.5) * 2.8 + sin(t * 0.08 + u * 6.5 + curtain_seed) * 0.35;
+	float ray_broad = fbm(vec2(drift_u, v_rel * 0.10 - t * 0.025));
+	float ray_mid = vnoise(vec2(u * 40.0 + fold_warp * 4.5 + t * 0.14 + curtain_seed * 3.0, v_rel * 0.16));
+	float ray_fine = low_detail ? 0.55 : vnoise(vec2(u * 88.0 + t * 0.20 + curtain_seed * 7.0, v_rel * 0.24));
+	float ray_comb = ray_broad * 0.40 + ray_mid * 0.38 + ray_fine * 0.28;
+	float rays = smoothstep(0.38, 0.86, ray_comb);
+	float ray_sheen = 0.04 + 0.96 * pow(max(rays, 0.0), 1.85);
 
-	// Sweeping luminous sky pockets creating graceful photographic ribbons.
-	float arc_pocket = smoothstep(0.14, 0.82, fbm(vec2(u * 2.2 - t * 0.028 + curtain_seed * 3.1, 1.7)));
+	// Distinct ribbon fold pockets leaving clear starry dark-navy gaps between curtain arcs!
+	float ribbon_pockets = smoothstep(0.36, 0.80, fbm(vec2(u * 3.1 - t * 0.02 + curtain_seed * 3.1, 1.7 + v_rel * 0.10)));
 
-	// Authentic oxygen-557.7nm emerald-green lower glow -> soft cyan-teal -> delicate nitrogen amethyst-violet top!
-	vec3 emerald_core = vec3(0.24, 0.90, 0.58);
-	vec3 teal_mid = vec3(0.20, 0.68, 0.72);
-	vec3 violet_top = vec3(0.64, 0.34, 0.90);
-	vec3 col = mix(emerald_core, teal_mid, smoothstep(0.12, 0.44, v_rel));
-	col = mix(col, violet_top, smoothstep(0.34, 0.78, v_rel) * 0.92);
+	// Authentic oxygen-557.7nm emerald lower curtain -> silky cyan-teal -> translucent amethyst-violet upper veil.
+	vec3 emerald_core = vec3(0.16, 0.96, 0.52);
+	vec3 teal_mid = vec3(0.12, 0.72, 0.74);
+	vec3 violet_top = vec3(0.60, 0.26, 0.90);
+	vec3 col = mix(emerald_core, teal_mid, smoothstep(0.08, 0.34, v_rel));
+	col = mix(col, violet_top, smoothstep(0.28, 0.72, v_rel) * 0.90);
 
-	float rim_boost = exp(-v_rel * 7.2) * 0.82;
-	float glow = edge_x * vertical_env * (0.34 + 0.66 * rays) * (0.42 + 0.58 * arc_pocket) * (1.0 + rim_boost);
+	// Razor-silky luminous lower-edge filament tapering smoothly into sheer vertical ray wisps.
+	float rim_boost = exp(-v_rel * 12.5) * 1.35;
+	float glow = edge_x * vertical_env * ray_sheen * (0.10 + 0.90 * ribbon_pockets) * (1.0 + rim_boost);
 
-	// Luminous, ethereal, photographic night aurora (subtle translucent veil, never flat neon!).
-	float strength = glow * master * 1.18;
+	// Linear additive blending (render_mode blend_add = ALBEDO * ALPHA + DST):
+	// avoid multiplying strength into both ALBEDO and ALPHA so faint vertical ray striations stay crisp.
+	float strength = glow * master * 0.44;
 	ALBEDO = max(col * strength, vec3(0.0));
-	ALPHA = clamp(strength, 0.0, 0.92);
+	ALPHA = 1.0;
 }

@@ -28,6 +28,7 @@ uniform bool still = false;
 uniform bool low_detail = false;
 
 varying vec3 v_world_pos;
+varying vec3 v_world_normal;
 varying vec4 v_inst;
 varying vec4 v_vcol;
 
@@ -65,6 +66,7 @@ void vertex() {
 		wp = MODEL_MATRIX * vec4(VERTEX, 1.0);
 	}
 	v_world_pos = wp.xyz;
+	v_world_normal = normalize(MODEL_NORMAL_MATRIX * NORMAL);
 }
 
 void fragment() {
@@ -76,7 +78,7 @@ void fragment() {
 	float shoot_phase = along * 5.5 + asym;
 	float shoot_t = fract(shoot_phase);
 	// Each sub-shoot swells outward diagonally like real Norway spruce lateral needle sprays!
-	float shoot_lobe = sin(PI * pow(clamp(shoot_t, 0.0, 1.0), 0.62));
+	float shoot_lobe = sin(PI * pow(max(clamp(shoot_t, 0.0, 1.0), 1e-6), 0.62));
 	// Ultra-fine individual pine needles bristling diagonally off each sub-shoot.
 	float needle_coord = along * needle_density - across * 4.6 + asym * 2.1;
 	float needle_bristle = 0.5 + 0.5 * sin(needle_coord * TAU);
@@ -134,33 +136,34 @@ void fragment() {
 	col *= mix(0.86 + 0.24 * mottle, groove * (0.78 + 0.38 * mottle), cut_detail);
 
 	// Inner-to-outer bough ambient occlusion from vertex color R!
-	float inner_ao = clamp(v_vcol.r, 0.16, 1.0);
-	col *= mix(0.36, 1.08, inner_ao);
+	float inner_ao = clamp(v_vcol.r, 0.14, 1.0);
+	col *= mix(0.32, 1.04, inner_ao);
 
-	// Subtle frost & snow-crystal dusting clinging to outer sunlit needle tips (COLOR.b + snow_amount).
+	// Subtle frost & snow-crystal dusting ONLY on upward-facing sunlit needle tips so conifers read ~70% dark evergreen!
+	vec3 wn = normalize(v_world_normal) * (FRONT_FACING ? 1.0 : -1.0);
+	float up_slope = smoothstep(0.22, 0.76, wn.y);
 	float frost_w = clamp(v_vcol.b, 0.0, 1.0);
-	float tip_frost = smoothstep(0.52 - 0.16 * snow_amount, 0.96, frost_w * 0.68 + along * 0.28 + (mottle - 0.5) * 0.24);
-	if (!FRONT_FACING) {
-		tip_frost *= 0.18;
-	}
-	float frost_mask = clamp(tip_frost * (is_twig ? 0.72 : (0.26 + 0.44 * snow_amount)), 0.0, 0.84);
-	vec3 frost_col = mix(vec3(0.52, 0.64, 0.82), vec3(0.88, 0.92, 0.98), daylight);
+	float frost_noise = low_detail ? 0.5 : vnoise(v_world_pos.xz * 1.45 + vec2(v_world_pos.y * 0.8, 4.1));
+	float tip_frost = smoothstep(0.58 - 0.12 * snow_amount, 0.96, frost_w * 0.58 + along * 0.22 + (frost_noise - 0.45) * 0.34);
+	float frost_mask = clamp(tip_frost * up_slope * (is_twig ? 0.68 : (0.14 + 0.24 * snow_amount)), 0.0, is_twig ? 0.72 : 0.52);
+	vec3 frost_col = mix(vec3(0.46, 0.58, 0.76), vec3(0.86, 0.91, 0.98), daylight);
 	frost_col = mix(frost_col, frost_col * sun_color, alpenglow * 0.42);
 	col = mix(col, frost_col, frost_mask);
 
-	// Distance pale winter atmospheric perspective blending far treeline smoothly into valley mist!
-	float haze = smoothstep(55.0, 175.0, cam_dist) * (0.36 + 0.24 * snow_amount);
-	col = mix(col, fog_color * mix(0.28, 0.90, daylight), haze);
+	// Subtle cold blue-slate winter aerial perspective preserving deep evergreen silhouettes at far shoreline!
+	float haze = smoothstep(95.0, 245.0, cam_dist) * (0.24 + 0.16 * snow_amount);
+	vec3 tree_haze_col = mix(vec3(0.035, 0.062, 0.125), mix(fog_color, vec3(0.54, 0.66, 0.84), 0.42), daylight);
+	col = mix(col, tree_haze_col, haze);
 
 	// Subtle winter subsurface light scattering through sunlit conifer needle fringes!
 	float thin = 0.35 + 0.65 * across * (0.4 + 0.6 * along);
 	vec3 warm_sss = mix(backlight_tint, backlight_tint * sun_color * 1.25, alpenglow * 0.65);
-	vec3 sss = warm_sss * thin * (0.10 + 0.90 * daylight) * inner_ao * (1.0 - frost_mask * 0.6);
+	vec3 sss = warm_sss * thin * (0.08 + 0.85 * daylight) * inner_ao * (1.0 - frost_mask * 0.65);
 
 	ALBEDO = max(col, vec3(0.0));
-	BACKLIGHT = max(sss * 0.42, vec3(0.0));
-	AO = clamp(inner_ao, 0.20, 1.0);
-	ROUGHNESS = clamp(mix(base_roughness + 0.14 * mottle, 0.48, frost_mask), 0.28, 0.95);
-	SPECULAR = mix(0.20, 0.40, frost_mask) * inner_ao;
+	BACKLIGHT = max(sss * 0.38, vec3(0.0));
+	AO = clamp(inner_ao, 0.18, 1.0);
+	ROUGHNESS = clamp(mix(base_roughness + 0.14 * mottle, 0.58, frost_mask), 0.32, 0.95);
+	SPECULAR = mix(0.18, 0.34, frost_mask) * inner_ao;
 	METALLIC = 0.0;
 }
