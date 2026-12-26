@@ -138,6 +138,13 @@ func advance(delta: float) -> void:
 	if _warmup_cam:
 		if _warmup_step < 4:
 			_warmup_cam.rotation = Vector3(-0.08, _warmup_step * PI * 0.5, 0.0)
+			# Warm both close lamp variants from the library and the east desks.
+			# Stay inside the shade's 3.5 m range but beyond the monitor's 1.75 m trigger.
+			if _session.graphics.preset == "low":
+				if _warmup_step == 2:
+					_warmup_cam.global_position = Vector3(-23.6, 1.65, -4.5)
+				elif _warmup_step == 3:
+					_warmup_cam.global_position = Vector3(3.3, 1.65, 1.25)
 			_warmup_step += 1
 			_black.color.a = 1.0
 			return
