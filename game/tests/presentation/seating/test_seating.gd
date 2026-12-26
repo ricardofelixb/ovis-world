@@ -1155,3 +1155,28 @@ func test_bookmarked_floor_moves_back_up_when_an_earlier_floor_reports() -> void
 	seats.reconcile({"conv:pc:a/0": agents["conv:pc:a/0"]})
 	check(seats.find_floor(second) == 0 and seats.find_floor(second, true) == 1, "a dropped floor falls back only on request")
 	DirAccess.remove_absolute(path)
+
+
+func test_break_frees_a_desk_and_swap_keeps_both_leads_live() -> void:
+	var seats := Seating.new()
+	var agents := {}
+	for i in 12:
+		agents[str(i)] = {"machineId":"pc", "workspaceId":"w"}
+	agents["helper"] = {"machineId":"pc", "parentKey":"0"}
+	seats.reconcile(agents)
+	var home := seats.location("0")
+	check(seats.has_method("move_lead"), "support moving between desk and lounge")
+	if not seats.has_method("move_lead"):
+		return
+	check(seats.call("move_lead", "0", 13) == true, "send to a free couch")
+	check(seats.occupant(1, home.y) == "" and seats.location("helper") == Vector2i(1, 13), "team moves")
+	check(seats.call("move_lead", "1", 13) == false, "never double book")
+	agents["new"] = {"machineId":"pc", "workspaceId":"w"}
+	seats.reconcile(agents, "new", home)
+	check(seats.floor_count == 1 and seats.occupant(1, home.y) == "new", "reuse the desk")
+	check(seats.call("move_lead", "0", home.y) == true, "swap with the new hire")
+	agents.erase("1")
+	seats.reconcile(agents)
+	check(seats.location("0") == home and seats.occupant(1, 13) == "new", "survive roster churn")
+	check(seats.call("move_lead", "new", 2) == true, "return to available desk")
+	check(seats.occupant(1, 13) == "" and seats.occupant(1, 2) == "new", "release the couch")
