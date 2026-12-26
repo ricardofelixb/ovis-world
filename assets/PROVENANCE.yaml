@@ -26,6 +26,8 @@ art/selva/pavilion.blend: {original: true, sha256: 0b0cd426ec35f7938fc932ff85ba7
 assets/selva/pavilion.glb: {original: true, sha256: 65e95777bf9e70634e35bc0a41b723d11268ca0bd423c7f5cf6ee44c5d4a5a86}
 assets/selva/pavilion.json: {original: true, sha256: 1d493ef5e40fe12d372ddcc4a8a8e900f3836344d19636a13bc064d9b1739080}
 game/worlds/selva/pavilion.scn: {original: true, sha256: d4bb7159269cfa559314a83f251e113c4df3f17247834f9bd26b2c04fd274a3d}
+game/worlds/selva/day.lmbake: {original: true, sha256: 891bbff54c0325b7af8f3f743f997da22ebe306dbef8b39b1c96c2edbd03a3b2}
+game/worlds/selva/night.lmbake: {original: true, sha256: 2ae9099453477ca60f1b0f4d365d053215de04080102d1cb1e6870d90d1c8372}
 
 # Vinter alpine snow cabin. Original geometry from art/vinter/build_cabin.py, packed with art/vinter/pack_cabin.gd.
 art/vinter/cabin.blend: {original: true, sha256: 58e63cd86bc5923e652d95e08c5a06d16f39cb0168422509fb23ccc29c6ba0e9}
