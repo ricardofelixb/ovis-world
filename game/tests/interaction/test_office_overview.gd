@@ -1049,3 +1049,22 @@ func test_every_laptop_is_reachable_with_a_full_lounge() -> void:
 			controls.advance(1)
 		_teardown()
 		NavigationServer3D.free_rid(map)
+
+
+func test_replacing_a_walking_agent_cancels_untargeted_recall() -> void:
+	_office()
+	var map := _navigation_map()
+	var binder := loader.binder
+	session.reduced_motion = false
+	controls.breaks.toggle("a")
+	var place := binder.seating.location("a")
+	var agents := session.mirror.agents.duplicate(true)
+	agents.a.terminalId = "replacement"
+	session.mirror.apply({"type":"world.snapshot", "rev":2, "machines":session.mirror.machines.duplicate(true), "agents":agents})
+	var alt := _key(KEY_D)
+	alt.alt_pressed = true
+	root.push_input(alt)
+	check(binder.seating.location("a") == place, "Alt+D must not recall a different terminal")
+	controls._cancel()
+	_teardown()
+	NavigationServer3D.free_rid(map)
