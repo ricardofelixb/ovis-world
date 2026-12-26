@@ -378,3 +378,14 @@ func test_board_ink_fades_before_it_is_culled_but_lamps_stay_visible() -> void:
 			"Fade the board's text on approach: %s" % label.text)
 	check(_card(2)._lens.visibility_range_end == 0, "The status lamp carries across the room")
 	_done()
+
+
+func test_review_requests_stand_out_without_changing_the_status_lamp() -> void:
+	_office()
+	_show([_row(3, "blocked", {"review_requested":true}), _row(2, "blocked")])
+	var card := _card(3)
+	check(card._badge.pixel_size > _card(2)._badge.pixel_size, "Give YOUR REVIEW more weight")
+	check(card._lens.mesh == _card(2)._lens.mesh, "A review request never hides the blocked lamp")
+	_show([_row(3, "blocked"), _row(2, "blocked")])
+	check(card._badge.pixel_size == _card(2)._badge.pixel_size, "Return to normal once reviewed")
+	_done()
