@@ -36,10 +36,10 @@ game/worlds/vinter/day.lmbake: {original: true, sha256: b05c855c8be65ed06aa06c25
 game/worlds/vinter/night.lmbake: {original: true, sha256: b9437576f9e5fb1c1a841e5ff4a5a15d38fedabe98648232d41322637ffd699f}
 
 # Costa Mediterranean cliffside villa. Original geometry from art/costa/build_villa.py, packed with art/costa/pack_villa.gd.
-art/costa/villa.blend: {original: true, sha256: 8752137224b70fb35f6d82d24740acf39c123495df90b973330fc98cc146a32e}
-assets/costa/villa.glb: {original: true, sha256: 80230bf2c32e04567279c790850d7a4a66f2fe27acbde82bd86fc196d6f6c93a}
-assets/costa/villa.json: {original: true, sha256: b54ae2880af475117cea62fd1776ebb33e8f429a3afad8622770a02d8543775c}
-game/worlds/costa/villa.scn: {original: true, sha256: 8d0c7e97f9b9b9beb2054755c279ff3f874bccfcc2b69f985cec8943e3e39559}
+art/costa/villa.blend: {original: true, sha256: 512f6873b047dfbdb859050ba82232f889177ff7df9e1e36226018ac54a460bd}
+assets/costa/villa.glb: {original: true, sha256: 7774728017f96d139f05eabc07a6248d7911b47110ce0d6b7cf273037804ca88}
+assets/costa/villa.json: {original: true, sha256: 28e9ea1f6dd64963680b50a0009b41010eaaca227ca003d052274135148d58dd}
+game/worlds/costa/villa.scn: {original: true, sha256: a4a3daf692dd62e3cb8537158ab203526289b17a2f6bde63d895de778b70d7d8}
 game/worlds/costa/day.lmbake: {original: true, sha256: 915f332ab73016d736729c4f291424b8c1312a20eda3792dce0798800e319cce}
 game/worlds/costa/night.lmbake: {original: true, sha256: eb34b7c4092e30f7df0c5eb25c350e3ca4dae969ec85f79845d047e157d40c8e}
 # Procedural bindings and fabric from art/meridian/finishes.py. Liberation 2 type is rasterized, not bundled.

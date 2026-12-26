@@ -1017,9 +1017,9 @@ def build_floor(matlib: MatLib) -> bpy.types.Object:
         b.add_box((xc, 0.056, 6.135), (w, 0.112, 0.052), "limestone_tile", grain="x", bevel=0.008, uv_origin=world_uv0)
         b.add_box((xc, 0.122, 6.146), (w, 0.024, 0.032), "limestone_tile", grain="x", bevel=0.006, uv_origin=world_uv0)
 
-    # Far West wall & bookcase alcove jamb limestone base plinth relief
+    # Far West wall & outer bookcase alcove jamb limestone base plinth relief (center pier plinth lives in SM_Columns)
     b.add_box((-28.97, 0.056, 0.0), (0.052, 0.112, 8.92), "limestone_tile", grain="z", bevel=0.008, uv_origin=world_uv0)
-    for z_jamb in (-4.46, -0.38, 0.38, 4.46):
+    for z_jamb in (-4.46, 4.46):
         b.add_box((-28.65, 0.056, z_jamb), (0.70, 0.112, 0.25), "limestone_tile", grain="x", bevel=0.008, uv_origin=world_uv0)
 
     return b.finalize()
@@ -1252,6 +1252,15 @@ def build_foundation(matlib: MatLib) -> bpy.types.Object:
 # ---------------------------------------------------------------------------
 # 5. SM_Columns — Sculpted Whitewashed Lime-Plaster Piers, Carved Limestone Imposts & Sweeping Arches
 # ---------------------------------------------------------------------------
+def _clamped_z_box(z: float, depth: float, max_z: float | None) -> tuple[float, float]:
+    """Clamp a box's +Z face to max_z while keeping its -Z face anchored."""
+    if max_z is None:
+        return z, depth
+    z0 = z - depth * 0.5
+    z1 = min(z + depth * 0.5, max_z)
+    return (z0 + z1) * 0.5, max(0.02, z1 - z0)
+
+
 def _add_plaster_pier(
     b: PartBuilder,
     x: float,
@@ -1259,11 +1268,14 @@ def _add_plaster_pier(
     top_y: float,
     width: float = 0.44,
     depth: float = 0.44,
+    max_z: float | None = None,
 ) -> None:
     world_uv0 = Vector((0.0, 0.0, 0.0))
-    # Stepped 2-tier carved pale limestone base plinth relief (Y = 0..0.155)
-    b.add_box((x, 0.054, z), (width + 0.08, 0.108, depth + 0.08), "limestone_tile", grain="x", bevel=0.009, uv_origin=world_uv0)
-    b.add_box((x, 0.130, z), (width + 0.04, 0.048, depth + 0.04), "limestone_tile", grain="x", bevel=0.008, uv_origin=world_uv0)
+    # Stepped 2-tier carved pale limestone base plinth relief (Y = 0..0.155), clamped flush on south exterior wall
+    z_p1, d_p1 = _clamped_z_box(z, depth + 0.08, max_z)
+    z_p2, d_p2 = _clamped_z_box(z, depth + 0.04, max_z)
+    b.add_box((x, 0.054, z_p1), (width + 0.08, 0.108, d_p1), "limestone_tile", grain="x", bevel=0.009, uv_origin=world_uv0)
+    b.add_box((x, 0.130, z_p2), (width + 0.04, 0.048, d_p2), "limestone_tile", grain="x", bevel=0.008, uv_origin=world_uv0)
     # Sculpted chamfered whitewashed lime-plaster shaft (Y = 0.152..top_y)
     shaft_h = top_y - 0.152
     b.add_box((x, 0.152 + shaft_h * 0.5, z), (width, shaft_h, depth), "lime_plaster", grain="y", bevel=0.018, uv_origin=world_uv0)
@@ -1276,15 +1288,19 @@ def _add_impost_capital(
     z: float,
     width: float = 0.44,
     depth: float = 0.44,
+    max_z: float | None = None,
 ) -> None:
     """Carved stepped/beveled pale limestone arch impost capital molding wrapping a pier at its arch spring."""
     world_uv0 = Vector((0.0, 0.0, 0.0))
     # Lower astragal necking band
-    b.add_box((x, y_spring - 0.094, z), (width + 0.044, 0.032, depth + 0.044), "limestone_tile", grain="x", bevel=0.006, uv_origin=world_uv0)
+    z1, d1 = _clamped_z_box(z, depth + 0.044, max_z)
+    b.add_box((x, y_spring - 0.094, z1), (width + 0.044, 0.032, d1), "limestone_tile", grain="x", bevel=0.006, uv_origin=world_uv0)
     # Stepped beveled echinus capital course
-    b.add_box((x, y_spring - 0.052, z), (width + 0.084, 0.052, depth + 0.084), "limestone_tile", grain="x", bevel=0.010, uv_origin=world_uv0)
+    z2, d2 = _clamped_z_box(z, depth + 0.084, max_z)
+    b.add_box((x, y_spring - 0.052, z2), (width + 0.084, 0.052, d2), "limestone_tile", grain="x", bevel=0.010, uv_origin=world_uv0)
     # Crisp overhanging pale limestone abacus cap flush with arch spring line
-    b.add_box((x, y_spring - 0.010, z), (width + 0.124, 0.034, depth + 0.124), "limestone_tile", grain="x", bevel=0.008, uv_origin=world_uv0)
+    z3, d3 = _clamped_z_box(z, depth + 0.124, max_z)
+    b.add_box((x, y_spring - 0.010, z3), (width + 0.124, 0.034, d3), "limestone_tile", grain="x", bevel=0.008, uv_origin=world_uv0)
 
 
 def build_columns(matlib: MatLib) -> bpy.types.Object:
@@ -1293,15 +1309,17 @@ def build_columns(matlib: MatLib) -> bpy.types.Object:
 
     # 1) Perimeter & Nave Structural Whitewashed Lime-Plaster Piers + Carved Limestone Impost Capitals
     # Extend perimeter piers up to meet SM_RoofOuter cleanly (4.76m wings / 5.58m nave) with zero exterior step gap!
+    # South perimeter trim clamps strictly to Z <= 6.36 (flush with SM_Walls exterior plaster face).
     for x in COL_XS:
         is_nave = abs(abs(x) - NAVE_X) < 0.05
         top_y = 5.58 if is_nave else 4.76
         pw = 0.46 if is_nave else 0.42
         for z in (COL_Z_N, COL_Z_S):
-            _add_plaster_pier(b, x, z, top_y, width=pw, depth=pw)
+            z_lim = 6.36 if z == COL_Z_S else None
+            _add_plaster_pier(b, x, z, top_y, width=pw, depth=pw, max_z=z_lim)
             if is_nave:
                 # Unified stepped limestone impost capital serving both side colonnade (2.98) & grand N/S arch (3.12)
-                _add_impost_capital(b, x, 3.12, z, width=pw, depth=pw)
+                _add_impost_capital(b, x, 3.12, z, width=pw, depth=pw, max_z=z_lim)
             elif z == COL_Z_N:
                 # North wing gallery arch impost capital at segmental bay arch spring (3.66m)
                 _add_impost_capital(b, x, 3.66, z, width=pw, depth=pw)
@@ -1461,12 +1479,18 @@ def build_columns(matlib: MatLib) -> bpy.types.Object:
         )
 
     # 7) Twin Recessed Arch Alcoves framing the Far West Study Walnut Bookcases (X = -28.76, Z = +-2.42)
-    # Full-height plaster jamb piers (0..4.58m) + raised spring line (3.78m > 3.739m bookcase top!) so zero corner clipping!
-    for z_jamb in (-4.46, -0.38, 0.38, 4.46):
+    # Full-height plaster jamb piers (0..4.58m) + unified solid center pier (Z in [-0.48, +0.48], east face flush at X = -28.33)
+    # so the Far West Study center pier sconce mounts cleanly on solid plaster with zero air gap!
+    for z_jamb in (-4.46, 4.46):
         b.add_box((-28.66, WING_CEIL_Y * 0.5, z_jamb), (0.66, WING_CEIL_Y, 0.20), "lime_plaster", grain="y", uv_origin=world_uv0)
         # Carved pale limestone impost cap molding above bookcase cornice (Y = 3.745..3.815, cleanly clears 3.739m!)
         b.add_box((-28.63, 3.764, z_jamb), (0.72, 0.032, 0.25), "limestone_tile", grain="x", bevel=0.006, uv_origin=world_uv0)
         b.add_box((-28.61, 3.796, z_jamb), (0.76, 0.032, 0.28), "limestone_tile", grain="x", bevel=0.006, uv_origin=world_uv0)
+    # Solid unified center plaster pier between the twin bookcases (Z = -0.48..+0.48, X = -28.99..-28.33)
+    b.add_box((-28.66, WING_CEIL_Y * 0.5, 0.0), (0.66, WING_CEIL_Y, 0.96), "lime_plaster", grain="y", uv_origin=world_uv0)
+    b.add_box((-28.65, 0.056, 0.0), (0.70, 0.112, 1.00), "limestone_tile", grain="x", bevel=0.008, uv_origin=world_uv0)
+    b.add_box((-28.63, 3.764, 0.0), (0.72, 0.032, 1.01), "limestone_tile", grain="x", bevel=0.006, uv_origin=world_uv0)
+    b.add_box((-28.61, 3.796, 0.0), (0.76, 0.032, 1.04), "limestone_tile", grain="x", bevel=0.006, uv_origin=world_uv0)
     for zc in (-2.42, 2.42):
         b.add_arch_spandrel(
             center_spring=Vector((-28.66, 3.78, zc)),
@@ -2262,18 +2286,19 @@ def build_lanterns(matlib: MatLib) -> bpy.types.Object:
     _add_alabaster_globe_pendant(b, -15.50, -0.35, y_bot=3.12, radius=0.185)
     _add_alabaster_globe_pendant(b, 14.05, -1.85, y_bot=3.08, radius=0.165)
 
-    # 16 sculpted travertine/frosted alabaster architectural pier wall-washer sconces (Y = 2.18m)
-    # 6 nave piers facing inward toward central arrival hall (clear of room signs & neons!)
+    # 15 sculpted travertine/frosted alabaster architectural pier wall-washer sconces (Y = 2.18m)
+    # Every sconce mounts flush on solid plaster with clear open room frontage (no screen posts, signs, or neons!).
+    # 6 nave piers facing inward toward central arrival hall
     for z_pier in (COL_Z_N, 1.00, COL_Z_S):
         _add_pier_sconce(b, (-NAVE_X + 0.23, 2.18, z_pier), (1.0, 0.0, 0.0))
         _add_pier_sconce(b, (NAVE_X - 0.23, 2.18, z_pier), (-1.0, 0.0, 0.0))
-    # 3 north wing piers clear of NEON_POSITIONS (7.5, -7.5, -23.6) facing inward (+Z)
-    for x_pier in (-18.6, -12.2, 12.2):
+    # 2 open north wing piers (clear of NEON_POSITIONS at 7.5/-7.5/-23.6 and SM_Screens at -12.2) facing inward (+Z)
+    for x_pier in (-18.6, 12.2):
         _add_pier_sconce(b, (x_pier, 2.18, COL_Z_N + 0.21), (0.0, 0.0, 1.0))
-    # 5 south wing piers facing inward (-Z) framing Fireside Lounge & galleries
-    for x_pier in (-18.6, -12.2, -7.5, 7.5, 12.2):
+    # 5 open south wing piers (clear of SM_Screens at -12.2) facing inward (-Z) across Cliff Study, Fireside & East Gallery
+    for x_pier in (-23.6, -18.6, -7.5, 7.5, 12.2):
         _add_pier_sconce(b, (x_pier, 2.18, COL_Z_S - 0.21), (0.0, 0.0, -1.0))
-    # Far West Study center pier & East Sea-View center pier facing inward
+    # Far West Study unified center pier (X = -28.33) & East Sea-View center pier (X = 16.59) facing inward
     _add_pier_sconce(b, (-28.33, 2.18, 0.0), (1.0, 0.0, 0.0))
     _add_pier_sconce(b, (16.59, 2.18, 0.0), (-1.0, 0.0, 0.0))
 

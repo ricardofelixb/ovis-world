@@ -60,7 +60,6 @@ const COLLISION_PARTS := [
 
 const EMISSION := {
 	"ember": 2.2,
-	"lamp": 3.2,
 	"alabaster_glass": 1.65,
 	"halo": 1.85,
 }
