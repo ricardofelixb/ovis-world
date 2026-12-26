@@ -266,6 +266,11 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	pointer.walls.append_array(FloorPlan.partition_bounds(_floor_plan.opaque_partitions()))
 	_rows = _target("Browse agents", _board.global_position, Vector3(2.3, 1.3, 0.1), profile.board_approach)
 	_rows.tabbable = false
+	_rows.focused.connect(_board.set_focused.bind(true))
+	_rows.unfocused.connect(_board.set_focused.bind(false))
+	_board.chosen.connect(_jump_to)
+	_board.hovered.connect(feedback.hover)
+	_board.paged.connect(_on_board_paged)
 	_board.accepts_input = _board_input
 	_rows.highlight(_board)
 	var sign := Label3D.new()
@@ -853,6 +858,15 @@ func _exit_tree() -> void:
 			_prefs.changed.disconnect(_interrupt_visit)
 		if _prefs.changed.is_connected(_apply):
 			_prefs.changed.disconnect(_apply)
+	if is_instance_valid(_board):
+		if _board.chosen.is_connected(_jump_to):
+			_board.chosen.disconnect(_jump_to)
+		if _board.hovered.is_connected(feedback.hover):
+			_board.hovered.disconnect(feedback.hover)
+		if _board.paged.is_connected(_on_board_paged):
+			_board.paged.disconnect(_on_board_paged)
+		_board.accepts_input = Callable()
+		_board.set_focused(false)
 	Occlusion.clear(_floor_plan)
 	_motion_blur.reset()
 	_desk_focus.clear()
@@ -920,7 +934,7 @@ func advance(delta: float) -> void:
 	if Input.is_key_pressed(KEY_CTRL) and Input.is_key_pressed(KEY_SHIFT):
 		look = Vector2.ZERO
 	if pointer.active == _rows or _focused_board:
-		look = Vector2.ZERO if _focused_board else Vector2(look.x, 0)
+		look = Vector2.ZERO
 	if stick != Vector2.ZERO:
 		lift.cancel_restore()
 		_cancel()
@@ -1011,14 +1025,19 @@ func _go(point: Vector3, target: Target = null) -> void:
 # Keyboard activation and traversal already run through the desktop actions.
 func _board_input(event: InputEvent) -> bool:
 	return _session.has_input_focus and not _card.visible and not notes.visible and pointer.active == _rows and (
-		event.is_action("point") or event.is_action("ui_page_up") or event.is_action("ui_page_down"))
+		event.is_action("point") or event is InputEventMouseMotion
+		or event.is_action("ui_page_up") or event.is_action("ui_page_down"))
+
+
+func _on_board_paged() -> void:
+	feedback.play("click")
 
 
 func _activate() -> void:
-	feedback.play("click")
 	if pointer.active == _rows and pointer.current == _rows:
 		_board.activate()
 		return
+	feedback.play("click")
 	if pointer.current.cycle_team.is_valid():
 		pointer.current.cycle_team.call()
 		_refresh()
@@ -1699,6 +1718,8 @@ func _handle(event: InputEvent) -> bool:
 				_page(board, delta)
 				return true
 	if event is InputEventMouseMotion:
+		if pointer.active == _rows:
+			return false
 		var relative := (event as InputEventMouseMotion).screen_relative
 		if walk.standing and not pointer.active and relative != Vector2.ZERO:
 			_turned = true
@@ -1719,7 +1740,7 @@ func _handle(event: InputEvent) -> bool:
 	var interact := event.is_action_pressed("interact")
 	if activate or interact:
 		if pointer.active:
-			if activate:
+			if activate or (interact and pointer.active == _rows):
 				pointer.activate()
 		elif walk.standing or _aim:
 			var target := _action_target()
@@ -1736,7 +1757,7 @@ func _handle(event: InputEvent) -> bool:
 		return true
 	if event.is_action_pressed("point"):
 		if pointer.active == _rows:
-			return false # The board handles free-cursor page clicks.
+			return false # The board handles free-cursor row and page clicks.
 		if not walk.standing or pointer.active:
 			return true
 		var eye := walk.eye
@@ -1754,5 +1775,8 @@ func _handle(event: InputEvent) -> bool:
 	if event.is_action_pressed("ui_down", true) or event.is_action_pressed("ui_up", true):
 		if pointer.active == _rows:
 			_board.move(1 if event.is_action_pressed("ui_down", true) else -1)
+		return true
+	if pointer.active == _rows and (event.is_action_pressed("ui_right", true) or event.is_action_pressed("ui_left", true)):
+		_board.turn_page(1 if event.is_action_pressed("ui_right", true) else -1)
 		return true
 	return event.is_action("ui_accept") or (pointer.active != _rows and (event.is_action("ui_page_up") or event.is_action("ui_page_down")))

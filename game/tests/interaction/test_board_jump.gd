@@ -103,12 +103,13 @@ func test_board_row_selection_paging_hover_and_cross_floor_jump() -> void:
 	check(picked == "b" or picked == "e", "Down steps to the second row")
 
 	# Live reorder promotes Cleo to urgent; selection must remain on the same picked agent.
-	roster["c"]["attention"] = "approval"
-	roster["c"]["pendingPrompt"] = true
+	var row_c: Dictionary = roster["c"]
+	row_c["attention"] = "approval"
+	row_c["pendingPrompt"] = true
 	session.mirror.apply({"type":"world.snapshot", "rev":2, "machines":machines, "agents":roster})
 	check(board.selected_key() == picked, "focused selection follows its agent across a live reorder")
-	roster["c"]["attention"] = "idle"
-	roster["c"].erase("pendingPrompt")
+	row_c["attention"] = "idle"
+	row_c.erase("pendingPrompt")
 	session.mirror.apply({"type":"world.snapshot", "rev":3, "machines":machines, "agents":roster})
 
 	# Right arrow / PageDown turns to page 2 without turning the camera.
@@ -147,14 +148,27 @@ func test_board_row_selection_paging_hover_and_cross_floor_jump() -> void:
 		"clicking a live row jumps straight to that agent standing")
 	_check_jump("a")
 
-	# Re-focus the board and press E to jump as well.
+	# Re-focus the board, verify highlight visibility, and jump via E.
 	_focus_board(root, loader)
 	while board.selected_key() != "b":
 		root.push_input(_key(KEY_DOWN))
+	check(board._bars.any(func(bar: MeshInstance3D) -> bool: return bar.visible),
+		"focused board highlights the selected row")
 	root.push_input(_key(KEY_E))
 	check(controls.pointer.active == null and session.focused_agent_key.is_empty(),
 		"E on a focused board row jumps to the selected agent")
 	_check_jump("b")
+	check(not board._focused, "jumping away unfocuses the board")
+	for bar in board._bars:
+		check(not bar.visible, "unfocused board hides row highlight bars")
+	# Page arrow clicks turn pages without leaving board focus or jumping.
+	_focus_board(root, loader)
+	var next_arrow := board.to_global(Vector3(0.91, 0.44, 0.0))
+	root.push_input(_click(eye, next_arrow))
+	check(controls.pointer.active == controls._rows and board.selected_key() in ["d", "away"],
+		"clicking the next page arrow turns the page without jumping")
+	root.push_input(_key(KEY_ESCAPE))
+	check(controls.pointer.active == null and not board._focused, "Escape leaves board focus cleanly")
 
 	controls.free()
 	NavigationServer3D.free_rid(map)

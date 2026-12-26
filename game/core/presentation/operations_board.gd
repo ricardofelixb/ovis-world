@@ -1,6 +1,9 @@
 extends Node3D
 
 signal flipped
+signal chosen(key: String)
+signal hovered
+signal paged
 
 const Seating = preload("seating.gd")
 const PAGE := 4
@@ -76,13 +79,19 @@ var _agents: Dictionary
 var _machines: Dictionary
 var _locations: Dictionary
 var _cursor := 0
+var _selected_key := ""
+var _focused := false
 var _now := 0
 var _stale := false
+var _ticker_story := "↑ ↓ SELECT · ENTER GO"
 var _heading: Label3D
 var _pages: Label3D
 var _ticker: Label3D
 var _activity: Label3D
 var _leaves: Array[Node3D] = []
+var _slats: Array[Array] = []
+var _bars: Array[MeshInstance3D] = []
+var _selected_mat := StandardMaterial3D.new()
 var _flips: Dictionary[int, Tween] = {}
 var _stories := PackedStringArray()
 
@@ -96,6 +105,17 @@ func _ready() -> void:
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color("142327")
 	mat.roughness = 0.57
+	_selected_mat.albedo_color = Color("243b40")
+	_selected_mat.roughness = 0.52
+	var bar_mat := StandardMaterial3D.new()
+	bar_mat.albedo_color = GOLD
+	bar_mat.emission_enabled = true
+	bar_mat.emission = GOLD
+	bar_mat.emission_energy_multiplier = 0.45
+	bar_mat.roughness = 0.35
+	var bar_mesh := BoxMesh.new()
+	bar_mesh.size = Vector3(0.032, 0.194, 0.018)
+	bar_mesh.material = bar_mat
 	# A dark liner masks the compass between split flaps, never when idle.
 	var liner := MeshInstance3D.new()
 	var back := BoxMesh.new()
@@ -115,18 +135,28 @@ func _ready() -> void:
 		leaf.position.y = 0.263 - i * PITCH
 		add_child(leaf)
 		_leaves.append(leaf)
+		var halves: Array[MeshInstance3D] = []
 		for side: int in [-1, 1]:
 			var half := MeshInstance3D.new()
 			half.mesh = slat
 			half.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 			half.position.y = side * 0.050
 			leaf.add_child(half)
+			halves.append(half)
+		_slats.append(halves)
 		_text(leaf, -0.85, 0.05, 0.073, GOLD)
 		_text(leaf, -0.59, 0.05, 0.074, PAPER).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_text(leaf, -0.59, -0.05, 0.058, PAPER).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 		_text(leaf, 1.035, 0.05, 0.071, PAPER).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		_text(leaf, -0.85, -0.05, 0.058, PAPER)
 		_text(leaf, 1.035, -0.05, 0.061, PAPER).horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		var bar := MeshInstance3D.new()
+		bar.mesh = bar_mesh
+		bar.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		bar.position = Vector3(-1.079, 0.0, 0.002)
+		bar.visible = false
+		leaf.add_child(bar)
+		_bars.append(bar)
 	visible = false
 
 
@@ -190,6 +220,7 @@ func _by_priority(a: String, b: String) -> bool:
 
 
 func update(agents: Dictionary, machines: Dictionary, seating: Seating, stale: bool, now: int) -> void:
+	var prev_page := floori(_cursor / float(PAGE))
 	_agents = agents
 	_machines = machines
 	_teams.clear()
@@ -206,8 +237,18 @@ func update(agents: Dictionary, machines: Dictionary, seating: Seating, stale: b
 		helpers += team.working
 	_keys = _teams.keys()
 	_keys.sort_custom(_by_priority)
-	_cursor = mini(_cursor, maxi(0, _keys.size() - 1))
-	_cursor -= _cursor % PAGE
+	if _keys.is_empty():
+		_cursor = 0
+		_selected_key = ""
+	elif _focused and not _selected_key.is_empty() and _keys.has(_selected_key):
+		_cursor = _keys.find(_selected_key)
+	elif _focused:
+		_cursor = clampi(_cursor, 0, _keys.size() - 1)
+		_selected_key = _keys[_cursor]
+	else:
+		var pages := ceili(_keys.size() / float(PAGE))
+		_cursor = mini(prev_page, pages - 1) * PAGE
+		_selected_key = _keys[_cursor]
 	_now = now
 	_stale = stale
 	var show_board := stale or not _keys.is_empty()
@@ -240,12 +281,13 @@ func _update_news(helpers: int, now: int) -> void:
 	if helpers:
 		_stories.append(activity)
 	news = "" if _stale else "   /   ".join(_stories)
-	var story := "↑ ↓   BROWSE PAGES"
-	if completions:
-		story = _stories[floori(now / 5000.0) % completions]
-	if _stale:
-		story = "LAST KNOWN STATUS"
+	_ticker_story = _stories[floori(now / 5000.0) % completions] if completions else "↑ ↓ SELECT · ENTER GO"
 	_fit(_activity, "" if _stale else activity, 0.8)
+	_refresh_ticker()
+
+
+func _refresh_ticker() -> void:
+	var story := "LAST KNOWN STATUS" if _stale else ("↑ ↓ SELECT · ENTER GO" if _focused else _ticker_story)
 	_fit(_ticker, story, 1.24)
 	var ticker_ink := GOLD.darkened(0.2) if _stale else GOLD
 	if _ticker.modulate != ticker_ink:
@@ -272,6 +314,17 @@ func _render(animate: bool) -> void:
 			_flip(i, leaf)
 		# A restored row is an opening, not a change to a live flap.
 		leaf.set_meta(&"key", "" if _stale else key)
+	_update_highlight()
+
+
+func _update_highlight() -> void:
+	var start := _cursor - _cursor % PAGE
+	for i in PAGE:
+		var leaf := _leaves[i]
+		var active := _focused and not _stale and leaf.visible and start + i == _cursor
+		_bars[i].visible = active
+		for half: MeshInstance3D in _slats[i]:
+			half.material_override = _selected_mat if active else null
 
 
 static func _elide(value: String, limit: int, fallback: String = "—") -> String:
@@ -337,16 +390,84 @@ func _flip(i: int, leaf: Node3D) -> void:
 	_flips[i].tween_property(leaf, "rotation:x", 0.0, 0.17).from(-1.48)
 
 
+func set_focused(active: bool) -> void:
+	if _focused == active:
+		return
+	_focused = active
+	if _focused and not _keys.is_empty():
+		_cursor = mini(_cursor - _cursor % PAGE, _keys.size() - 1)
+		_selected_key = _keys[_cursor]
+	_refresh_ticker()
+	_update_highlight()
+
+
+func selected_key() -> String:
+	if _stale or _cursor < 0 or _cursor >= _keys.size():
+		return ""
+	return _keys[_cursor]
+
+
+func _can_choose(key: String) -> bool:
+	if _stale or key.is_empty() or not _teams.has(key):
+		return false
+	if _teams[key].priority == Team.Priority.AWAY:
+		return false
+	var place: Vector2i = _locations.get(key, Vector2i.ZERO)
+	return place.x > 0 and place.y > 0
+
+
 func move(offset: int) -> void:
-	if _keys.size() <= PAGE or offset == 0:
+	if _keys.is_empty() or offset == 0:
+		return
+	var old_page := floori(_cursor / float(PAGE))
+	var next := posmod(_cursor + offset, _keys.size())
+	if next == _cursor:
+		return
+	_cursor = next
+	_selected_key = _keys[_cursor]
+	if floori(_cursor / float(PAGE)) != old_page:
+		_render(false)
+		paged.emit()
+	else:
+		_update_highlight()
+		hovered.emit()
+
+
+func turn_page(direction: int) -> void:
+	if _keys.size() <= PAGE or direction == 0:
 		return
 	var pages := ceili(_keys.size() / float(PAGE))
-	_cursor = posmod(_cursor + signi(offset) * PAGE, pages * PAGE)
+	var next_page := posmod(floori(_cursor / float(PAGE)) + signi(direction), pages)
+	_cursor = next_page * PAGE
+	_selected_key = _keys[_cursor]
 	_render(false)
+	paged.emit()
 
 
 func activate() -> void:
-	move(PAGE)
+	var key := selected_key()
+	if _can_choose(key):
+		chosen.emit(key)
+
+
+func _hit_surface(point: Vector2) -> Dictionary:
+	var camera := get_viewport().get_camera_3d()
+	if not camera:
+		return {}
+	var origin := to_local(camera.project_ray_origin(point))
+	var ray := global_basis.inverse() * camera.project_ray_normal(point)
+	if absf(ray.z) < 0.001 or origin.z <= 0 or ray.z >= 0:
+		return {}
+	var hit := origin - ray * origin.z / ray.z
+	if absf(hit.x) > 1.1 or absf(hit.y) > 0.61:
+		return {}
+	if hit.y > 0.37 and hit.x > 0.3:
+		return {"kind": "next" if hit.x > 0.68 else "prev"}
+	var row := roundi((_leaves[0].position.y - hit.y) / PITCH)
+	if row < 0 or row >= PAGE or not _leaves[row].visible \
+		or absf(hit.y - _leaves[row].position.y) > PITCH * 0.5:
+		return {}
+	return {"kind": "row", "row": row}
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -354,32 +475,44 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var key := event as InputEventKey
 	var click := event as InputEventMouseButton
+	var motion := event as InputEventMouseMotion
 	if key and key.pressed:
 		match key.keycode:
 			KEY_DOWN: move(1)
 			KEY_UP: move(-1)
-			KEY_PAGEDOWN: move(PAGE)
-			KEY_PAGEUP: move(-PAGE)
+			KEY_RIGHT, KEY_PAGEDOWN: turn_page(1)
+			KEY_LEFT, KEY_PAGEUP: turn_page(-1)
 			KEY_ENTER, KEY_KP_ENTER: activate()
 			_: return
+	elif motion:
+		var hit := _hit_surface(motion.position)
+		if hit.get("kind") != "row":
+			return
+		var row: int = hit.row
+		var start := _cursor - _cursor % PAGE
+		var index := start + row
+		if index < _keys.size() and index != _cursor:
+			_cursor = index
+			_selected_key = _keys[_cursor]
+			_update_highlight()
+			hovered.emit()
+		return
 	elif click and click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
-		var camera := get_viewport().get_camera_3d()
-		if not camera:
-			return
-		var origin := to_local(camera.project_ray_origin(click.position))
-		var ray := global_basis.inverse() * camera.project_ray_normal(click.position)
-		if absf(ray.z) < 0.001 or origin.z <= 0 or ray.z >= 0:
-			return
-		var hit := origin - ray * origin.z / ray.z
-		if absf(hit.x) > 1.1 or absf(hit.y) > 0.61:
-			return
-		if hit.y > 0.37 and hit.x > 0.3:
-			move(PAGE if hit.x > 0.68 else -PAGE)
-		else:
-			var row := roundi((_leaves[0].position.y - hit.y) / PITCH)
-			if row < 0 or row >= PAGE or not _leaves[row].visible:
-				return
-			activate()
+		var hit := _hit_surface(click.position)
+		match hit.get("kind", ""):
+			"prev": turn_page(-1)
+			"next": turn_page(1)
+			"row":
+				var row: int = hit.row
+				var start := _cursor - _cursor % PAGE
+				var index := start + row
+				if index >= _keys.size():
+					return
+				_cursor = index
+				_selected_key = _keys[_cursor]
+				_update_highlight()
+				activate()
+			_: return
 	else:
 		return
 	get_viewport().set_input_as_handled()
