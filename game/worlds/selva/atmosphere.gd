@@ -7,8 +7,8 @@ const TimeOfDay = preload("res://worlds/shared/time_of_day.gd")
 const Weather = preload("res://worlds/shared/weather.gd")
 const DAY := preload("day.lmbake")
 const DECK_PATCHES := [
-	Vector3(-24, -0.6, -3), Vector3(-15, -0.6, 3), Vector3(-7, -0.6, -3),
-	Vector3(0, -0.6, 3), Vector3(9, -0.6, -3), Vector3(16, -0.6, 3),
+	Vector3(-24, 0, -3), Vector3(-15, 0, 3), Vector3(-7, 0, -3),
+	Vector3(0, 0, 3), Vector3(9, 0, -3), Vector3(16, 0, 3),
 ]
 const ACCENT_LIGHTS: Array[StringName] = [
 	&"Salon", &"SalonBooks", &"StudyBooks", &"Lounge", &"Board", &"ArrivalWest", &"ArrivalEast",
@@ -20,7 +20,7 @@ var _sun := DirectionalLight3D.new()
 var _sky := ShaderMaterial.new()
 var _curtain_mat := ShaderMaterial.new()
 var _lights: Dictionary[Light3D, float] = {}
-var _deck_bounce: Array[OmniLight3D] = []
+var _deck_bounce: Array[SpotLight3D] = []
 var _emitters: Dictionary[StandardMaterial3D, StandardMaterial3D] = {}
 var _state: StringName
 var _exposure: float
@@ -94,17 +94,20 @@ func _ready() -> void:
 	add_child(_sun)
 
 	# Return daylight from broad patches at deck level, outside the house-light
-	# dimmer. Grazing incidence keeps the floor from lighting itself.
+	# dimmer. Aim upward so the return doesn't light floor seams or chair feet.
 	for patch: Vector3 in DECK_PATCHES:
-		var fill := OmniLight3D.new()
+		var fill := SpotLight3D.new()
 		fill.position = patch
+		fill.rotation_degrees.x = 90.0
 		fill.light_color = Color("fff6e9")
 		fill.light_cull_mask = 1
 		fill.light_bake_mode = Light3D.BAKE_DISABLED
 		fill.light_specular = 0.0
 		fill.light_volumetric_fog_energy = 0.0
-		fill.omni_range = 12.0
-		fill.omni_attenuation = 0.0
+		fill.spot_range = 13.0
+		fill.spot_angle = 82.0
+		fill.spot_angle_attenuation = 0.65
+		fill.spot_attenuation = 0.0
 		add_child(fill)
 		_deck_bounce.append(fill)
 
@@ -204,7 +207,7 @@ func _apply(still: bool) -> void:
 
 	if daylight_changed or rain_changed or cloud_changed:
 		_last_daylight = clock.daylight
-		var reflected := 0.26 * smoothstep(0.4, 1.0, clock.daylight) * (1.0 - 0.55 * weather.cloud)
+		var reflected := 0.45 * smoothstep(0.4, 1.0, clock.daylight) * (1.0 - 0.55 * weather.cloud)
 		for fill in _deck_bounce:
 			fill.light_energy = reflected
 			fill.visible = reflected > 0.001
