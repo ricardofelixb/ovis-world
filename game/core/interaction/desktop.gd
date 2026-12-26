@@ -23,6 +23,7 @@ const VACANT_BOUNDS_CENTER := Vector3(0.08, 1.04, 0.06)
 const VACANT_BOUNDS_SIZE := Vector3(1.06, 0.72, 0.64)
 const CARD_MAX_DISTANCE := 3.2
 var _outbound := ""
+var _outbound_identity := []
 var breaks := preload("breaks.gd").new()
 var pointer := Pointer.new()
 var walk := preload("walk.gd").new()
@@ -440,6 +441,7 @@ func _move_lead(key: String, destination: int) -> void:
 		_fade_to(_people[key])
 	else:
 		_outbound = key
+		_outbound_identity = _binder.identity(key)
 		feedback.caption("On break   ·   E at the laptop to talk")
 
 
@@ -1703,7 +1705,7 @@ func _handle(event: InputEvent) -> bool:
 					breaks.toggle(_session.desk_agent_key)
 				elif target and target.tabbable and target.desk:
 					breaks.toggle(target.key)
-				elif _people.has(_outbound):
+				elif _people.has(_outbound) and _binder.identity(_outbound) == _outbound_identity:
 					var slot := _binder.seating.location(_outbound).y
 					if slot > Binder.Seating.DESKS and _binder.stations[slot - 1].trip:
 						breaks.toggle(_outbound)
