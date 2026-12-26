@@ -18,7 +18,7 @@ var _saved := [session.link, session.mirror, session.reduced_motion]
 
 
 func _agent(key: String, machine: String, workspace: String) -> Dictionary:
-	return {"key":key, "label":key, "machineId":machine, "workspaceId":workspace, "workspaceLabel":workspace,
+	return {"key":key, "label":key, "machineId":machine, "workspaceId":workspace, "workspaceLabel":"Garden " + workspace,
 		"paneId":key, "terminalId":key, "agentKind":"pi", "freshness":"live", "attention":"idle"}
 
 
@@ -114,7 +114,7 @@ func test_another_floor_replaces_the_cards_at_once() -> void:
 	_show([_row(7)], {}, "w2")
 	loader.binder.travel(2)
 	for board in boards:
-		check(board.cards.is_empty() and board.find_children("*", "Label3D", true, false).size() == 2, "Nothing left of the last floor")
+		check(board.cards.is_empty() and board._face.get_children().all(func(child: Node) -> bool: return not child is Card), "Nothing left of the last floor")
 	check(_watched() == [{"machine_id":"west", "workspace_id":"w1"}], "Watch the new floor only")
 	_show([_row(3)])
 	check(boards[0].cards.is_empty(), "A late board for the last floor is ignored")
@@ -199,10 +199,10 @@ func _glow(number: int) -> float:
 func test_every_lamp_is_the_same_round_lens_and_green_is_the_brightest() -> void:
 	_office()
 	_show([_row(4, "ready"), _row(3, "blocked"), _row(2, "waiting"), _row(1, "draft")])
-	var round_lens := _card(4)._lens.mesh as CylinderMesh
+	var round_lens := _card(4)._lens.mesh as SphereMesh
 	for number: int in [4, 3, 2, 1]:
-		var lens := _card(number)._lens.mesh as CylinderMesh
-		check(lens and lens.bottom_radius == round_lens.bottom_radius and lens.top_radius == round_lens.top_radius
+		var lens := _card(number)._lens.mesh as SphereMesh
+		check(lens and lens.is_hemisphere and lens.radius == round_lens.radius
 			and lens.height == round_lens.height, "One lens fills every bezel the same way")
 		check(_lens(number).emission_enabled == (number != 1), "Only a draft is off")
 		check(_lens(number).emission_energy_multiplier <= 1.0, "No hard glow")
@@ -286,7 +286,7 @@ func test_the_board_leaves_with_the_shell_in_the_overview() -> void:
 	var cutaway := Cutaway.new(loader.binder)
 	var camera := tree.root.get_camera_3d()
 	cutaway.reveal(camera, 0.5)
-	_show([_row(3), _row(2, "merged")])
+	_show([_row(3), _row(2, "merged")], {"pages":2})
 	var parts := boards[0].find_children("*", "GeometryInstance3D", true, false)
 	check(parts.size() > 12 and parts.all(func(part: GeometryInstance3D) -> bool: return is_equal_approx(part.transparency, 0.5)),
 		"Everything fades, including a card that arrives meanwhile")
@@ -357,12 +357,12 @@ func test_cards_show_status_and_review_requested_badges() -> void:
 func test_paging_watches_the_selected_page_and_updates_the_footer() -> void:
 	_office()
 	_show([_row(3), _row(2)], {"more":3, "page":0, "pages":2})
-	check(boards[0]._more.text == "‹ 1 / 2 ›  +3 more", "First page footer")
+	check(boards[0]._more.text == "1 / 2   +3 more", "First page footer")
 	check(loader.binder.pr_boards.page_board(boards[0], 1), "Turn to page 2")
 	check(_watched() == [{"machine_id":"local", "workspace_id":"w1", "page":1}, {"machine_id":"local", "workspace_id":"w2"}],
 		"Only the paged room carries page > 0")
 	_show([_row(1)], {"more":0, "page":1, "pages":2})
-	check(boards[0]._more.text == "‹ 2 / 2 ›", "Last page footer")
+	check(boards[0]._more.text == "2 / 2", "Last page footer")
 	check(not loader.binder.pr_boards.page_board(boards[0], 1), "No page past the last")
 	loader.binder.travel(2)
 	check(boards[0].page == 0 and boards[0].pages == 1, "Floor change resets page state")
@@ -445,6 +445,6 @@ func test_cabinet_identifies_the_workspace_and_advertises_page_keys() -> void:
 	for line: Label3D in boards[0].find_children("*", "Label3D", true, false):
 		if line.is_visible_in_tree():
 			text.append(line.text)
-	check("w1" in text, "The plate uses the room name")
+	check("Garden w1" in text, "The plate uses the room name")
 	check("PG UP" in text and "PG DN" in text, "Both keyboard controls are visible")
 	_done()

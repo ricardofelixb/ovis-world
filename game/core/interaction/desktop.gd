@@ -748,9 +748,9 @@ func _step_pr_board(delta: int) -> void:
 
 func _aim_card(card: PrCard) -> void:
 	if is_instance_valid(_aimed) and _aimed != card:
-		_aimed.aim(false)
+		_aimed.aim(false, _session.reduced_motion)
 	if card and _aimed != card:
-		card.aim(true)
+		card.aim(true, _session.reduced_motion)
 	_aimed = card
 
 

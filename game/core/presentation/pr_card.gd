@@ -3,15 +3,16 @@ extends Node3D
 ## One pull request on a room's board. The lamp says how it stands. Green is
 ## clearly the brightest and red the darkest, so they differ without hue too.
 
+const Fittings = preload("pr_fittings.gd")
 const Idle = preload("res://worlds/shared/idle_screen.gd")
 const Board = preload("operations_board.gd")
-const SIZE := Vector3(0.93, 0.198, 0.012)
+const SIZE := Vector3(0.922, 0.212, 0.024)
 const MOVE_SECONDS := 0.4
 const LEAVE_SECONDS := 0.5
 const STAMP_SECONDS := 0.2
 const TITLE_WIDTH := 0.785
-const TITLE_HEIGHT := 0.043
-const TITLE_SPACING := 0.86
+const TITLE_HEIGHT := 0.045
+const TITLE_SPACING := 0.91
 # The words are for close up. Lamps carry the room.
 const READING_DISTANCE := 7.0
 const FADE_DISTANCE := 2.0
@@ -43,20 +44,25 @@ var _number: Label3D
 var _badge: Label3D
 var _title: Label3D
 var _stamp: Node3D
-var _stamp_at := Vector2(0.3, 0.061)
+var _stamp_at := Vector2(0.3, 0.065)
 var _stamp_scale := 1.0
 var _edge: MeshInstance3D
 var _tween: Tween
+var _lift: Tween
+var lift := 0.0:
+	set(value):
+		position.z += value - lift
+		lift = value
 
 
 func _init() -> void:
 	_plate = _add(MeshInstance3D.new(), _mesh("plate"))
-	_mount(_add(_bezel, _mesh("bezel")), 0.007)
-	_mount(_add(_lens, null), 0.011)
-	_number = _text(0.044, Vector3(-0.345, 0.062, 0.0075), Board.GOLD)
-	_badge = _text(0.032, Vector3(0.440, 0.062, 0.0075), Board.GOLD)
+	_mount(_add(_bezel, _mesh("bezel")), 0.014)
+	_mount(_add(_lens, null), 0.018)
+	_number = _text(0.044, Vector3(-0.345, 0.066, 0.0135), Board.GOLD)
+	_badge = _text(0.036, Vector3(0.440, 0.066, 0.0135), Board.GOLD)
 	_badge.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	_title = _text(TITLE_HEIGHT, Vector3(-0.345, 0.036, 0.0075), Board.PAPER)
+	_title = _text(TITLE_HEIGHT, Vector3(-0.345, 0.037, 0.0135), Board.PAPER)
 	_title.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	_title.line_spacing = -_title.font_size * (1.0 - TITLE_SPACING)
 
@@ -99,39 +105,54 @@ func _text(height: float, at: Vector3, ink: Color) -> Label3D:
 static func _mesh(part: String) -> Mesh:
 	if _shared.has(part):
 		return _shared[part]
-	var mesh: PrimitiveMesh
+	var mesh: Mesh
 	var finish := StandardMaterial3D.new()
 	match part:
 		"plate":
-			mesh = _box(SIZE)
-			finish.albedo_color = Color("2f474c")
+			mesh = Fittings.plate(SIZE, 0.018, finish)
+			finish.albedo_color = Color("193f40")
+			finish.normal_enabled = true
+			finish.normal_texture = preload("res://decor/finishes/felt_normal.res")
+			finish.normal_scale = 0.28
+			finish.uv1_scale = Vector3(2, 0.5, 1)
 			finish.roughness = 0.62
 			finish.metallic_specular = 0.2
 		"edge":
-			mesh = _box(SIZE + Vector3(0.01, 0.01, -0.004))
+			mesh = Fittings.plate(SIZE + Vector3(0.011, 0.011, -0.007), 0.023, finish)
 			finish.albedo_color = Board.GOLD
 			finish.emission_enabled = true
 			finish.emission = Board.GOLD
 			finish.emission_energy_multiplier = 0.5
 		"bezel", "review":
-			mesh = _disc(0.031, 0.006)
-			finish.albedo_color = Board.GOLD if part == "review" else Color("0b1112")
+			mesh = _disc(0.035, 0.009)
+			finish.albedo_color = Board.GOLD if part == "review" else Color("af8047")
+			finish.metallic = 0.46
+			finish.emission_enabled = part == "review"
+			finish.emission = Board.GOLD
+			finish.emission_energy_multiplier = 0.75
 			finish.roughness = 0.4
 		"stamp":
-			mesh = _box(Vector3(0.262, 0.066, 0.006))
 			# Less mirror than the trim, or it goes dark away from a lamp.
 			finish = preload("res://decor/finishes/brass.tres").duplicate()
 			finish.metallic = 0.35
+			mesh = Fittings.plate(Vector3(0.262, 0.066, 0.006), 0.009, finish)
 		_:
 			var state := part.get_slice("|", 0)
-			mesh = _disc(0.023, 0.008)
+			var lens := SphereMesh.new()
+			lens.is_hemisphere = true
+			lens.radius = 0.024
+			lens.height = 0.011
+			lens.radial_segments = 20
+			lens.rings = 6
+			mesh = lens
 			var tint: Color = LAMPS.get(state, UNLIT)
 			finish.albedo_color = tint.darkened(0.6) if LAMPS.has(state) else UNLIT
-			finish.roughness = 0.35
+			finish.roughness = 0.14
 			finish.emission_enabled = LAMPS.has(state)
 			finish.emission = tint
 			finish.emission_energy_multiplier = GLOWS.get(state, 0.0) * (0.35 if part.ends_with("|dim") else 1.0)
-	mesh.material = finish
+	if mesh is PrimitiveMesh:
+		(mesh as PrimitiveMesh).material = finish
 	_shared[part] = mesh
 	return mesh
 
@@ -147,12 +168,6 @@ static func looks() -> Node3D:
 		card.show_card({"number":0, "title":state, "state":state, "review_requested":state == "ready"}, false, true)
 		card.aim(true)
 	return all
-
-
-static func _box(size: Vector3) -> BoxMesh:
-	var box := BoxMesh.new()
-	box.size = size
-	return box
 
 
 static func _disc(radius: float, depth: float) -> CylinderMesh:
@@ -189,7 +204,7 @@ func show_card(next: Dictionary, dim: bool, still: bool) -> void:
 func _show_badge(next: Dictionary, merged: bool, dim: bool) -> void:
 	var requested: bool = not merged and next.get("review_requested", false)
 	_bezel.mesh = _mesh("review" if requested and not dim else "bezel")
-	_badge.pixel_size = (0.042 if requested else 0.032) / _badge.font_size
+	_badge.pixel_size = (0.042 if requested else 0.036) / _badge.font_size
 	if merged:
 		_badge.text = ""
 		return
@@ -208,7 +223,7 @@ func _show_badge(next: Dictionary, merged: bool, dim: bool) -> void:
 func _press(animate: bool) -> void:
 	_stamp = Node3D.new()
 	add_child(_stamp)
-	_stamp.position = Vector3(_stamp_at.x, _stamp_at.y, 0.011)
+	_stamp.position = Vector3(_stamp_at.x, _stamp_at.y, 0.016)
 	_stamp.rotation.z = deg_to_rad(2)
 	_stamp.scale = Vector3.ONE * _stamp_scale
 	var plate := _add(MeshInstance3D.new(), _mesh("stamp"))
@@ -226,10 +241,17 @@ func _press(animate: bool) -> void:
 
 
 ## A brass edge while the player's gaze rests on it.
-func aim(on: bool) -> void:
+func aim(on: bool, still := false) -> void:
 	if not _edge:
 		_edge = _add(MeshInstance3D.new(), _mesh("edge"))
 	_edge.visible = on
+	if _lift:
+		_lift.kill()
+	if still or not is_inside_tree():
+		lift = 0
+		return
+	_lift = create_tween().set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
+	_lift.tween_property(self, "lift", 0.034 if on else 0.0, 0.16)
 
 
 ## Leaves only the lamp and the stamp, for the back of a picked-up card.
@@ -252,9 +274,17 @@ func move_to(at: Vector3, still: bool) -> void:
 	_tween.parallel().tween_method(func(t: float) -> void: position.z = at.z + sin(t * PI) * (0.03 + 0.004 * (get_index() % 8)), 0.0, 1.0, MOVE_SECONDS)
 
 
-func leave(still: bool) -> void:
+func leave(still: bool, collect: bool) -> void:
 	if _tween:
 		_tween.kill()
+	if collect and data.get("state") == "merged":
+		aim(false, true)
+		_tween = create_tween().set_trans(Tween.TRANS_QUAD)
+		_tween.tween_property(self, "position:z", 0.16, 0.11).set_ease(Tween.EASE_OUT)
+		_tween.tween_property(self, "position:y", -0.625, 0.37).set_ease(Tween.EASE_IN)
+		_tween.parallel().tween_property(self, "rotation:x", -PI / 2, 0.37)
+		_tween.tween_callback(queue_free)
+		return
 	if still:
 		queue_free()
 		return
