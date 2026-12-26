@@ -1,6 +1,5 @@
 import { expect, test } from "bun:test";
-import { createHttpTransport, isOvisError, type OvisTransport } from "@ovis/sdk/core";
-import type { OvisWebSocketLike } from "@ovis/sdk/transport";
+import { createHttpTransport, isOvisError, type OvisTransport, type OvisWebSocketLike } from "../../src/ovis/sdk";
 import { prepareSubmit } from "../../src/ovis/submit";
 import { startFakeOvis } from "../fake-ovis";
 
