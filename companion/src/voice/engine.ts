@@ -1,6 +1,6 @@
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { readdir, readFile, rm } from "node:fs/promises";
-import { request, type IncomingMessage } from "node:http";
+import { Agent, request, type IncomingMessage } from "node:http";
 import { dirname, join } from "node:path";
 import { commandLine, systemEnvironment, tiedToParent } from "../platform/voice";
 import { engineBinary, LANGUAGE, voiceDirectory, voiceRelease } from "./install";
@@ -14,8 +14,8 @@ const until = <T>(work: Promise<T>, signal: AbortSignal) => new Promise<T>((reso
 });
 
 // fetch would send this through the player's HTTP proxy, which can't reach this PC's loopback.
-const post = (url: string, form: Record<string, string>, signal: AbortSignal) => new Promise<IncomingMessage>((resolve, reject) => {
-  request(url, { method: "POST", signal, headers: { "content-type": "application/x-www-form-urlencoded" } }, resolve)
+const post = (url: string, form: Record<string, string>, signal: AbortSignal, agent?: Agent) => new Promise<IncomingMessage>((resolve, reject) => {
+  request(url, { method: "POST", signal, agent, headers: { "content-type": "application/x-www-form-urlencoded" } }, resolve)
     .on("error", reject).end(String(new URLSearchParams(form)));
 });
 
@@ -52,37 +52,42 @@ export function speechEngine({ dir = voiceDirectory(), idleMs = 10 * 60_000, sta
   const release = voiceRelease();
   const binary = release && engineBinary(dir, release);
   let child: Bun.Subprocess | undefined;
-  let running: Promise<string> | undefined;
+  let running: Promise<{ url: string; agent: Agent }> | undefined;
+  let httpAgent: Agent | undefined;
   let queue: Promise<unknown> = Promise.resolve();
   let active = 0;
   let idle: ReturnType<typeof setTimeout> | undefined;
 
   const installed = () => !!binary && existsSync(binary);
 
-  async function start() {
+  async function start(voice: SpeechVoice = SPEECH_DEFAULT_VOICE) {
     if (!binary || !installed()) throw Error("No voice engine installed");
+    const agent = httpAgent = new Agent({ keepAlive: true, maxSockets: 2 });
     // The model cache is complete, so the engine needs no network. A real address would cost seconds of retries.
     const own = child = Bun.spawn(tiedToParent([binary, "serve", "--host", "127.0.0.1", "--port", "0",
-      "--language", LANGUAGE, "--default-voice", SPEECH_DEFAULT_VOICE]), {
+      "--language", LANGUAGE, "--default-voice", voice]), {
       env: { ...systemEnvironment(), HF_HOME: dirname(dirname(binary)), HF_ENDPOINT: "offline:", HF_HUB_DISABLE_IMPLICIT_TOKEN: "1" },
       stdin: "ignore", stdout: "ignore", stderr: "pipe", windowsHide: true,
     });
     const record = join(dir, `engine-${own.pid}`);
     const kill = () => {
+      agent.destroy();
       own.kill("SIGKILL");
       rmSync(record, { force: true });
     };
     process.once("exit", kill);
     const gone = own.exited.then(() => {
       process.off("exit", kill);
+      agent.destroy();
       rmSync(record, { force: true });
       if (child === own) running = child = undefined;
+      if (httpAgent === agent) httpAgent = undefined;
     });
     const timer = setTimeout(kill, startMs);
     try {
       writeFileSync(record, String(process.pid));
       const url = await listening(own.stderr);
-      if (url) return url;
+      if (url) return { url, agent };
       throw Error("The voice engine did not start");
     } catch (error) {
       kill();
@@ -91,8 +96,8 @@ export function speechEngine({ dir = voiceDirectory(), idleMs = 10 * 60_000, sta
     } finally { clearTimeout(timer); }
   }
 
-  function load() {
-    const loading = running ??= start();
+  function load(voice?: SpeechVoice) {
+    const loading = running ??= start(voice);
     loading.catch(() => { if (running === loading) running = undefined; });
     return loading;
   }
@@ -100,19 +105,21 @@ export function speechEngine({ dir = voiceDirectory(), idleMs = 10 * 60_000, sta
   async function stop() {
     clearTimeout(idle);
     const own = child;
-    running = child = undefined;
+    const agent = httpAgent;
+    running = child = httpAgent = undefined;
+    agent?.destroy();
     own?.kill("SIGKILL");
     await own?.exited;
   }
 
   function rest() {
     clearTimeout(idle);
-    if (!active) idle = setTimeout(() => void stop(), idleMs);
+    if (!active && running) idle = setTimeout(() => void stop(), idleMs);
   }
 
   // Loads the model ahead of a reply. A failure shows when the reply is spoken.
-  function wake() {
-    if (installed()) void load().then(rest, () => {});
+  function wake(voice?: SpeechVoice) {
+    if (installed()) void load(voice).then(rest, () => {});
   }
 
   // Streams the text as WAV while the engine makes it.
@@ -124,9 +131,9 @@ export function speechEngine({ dir = voiceDirectory(), idleMs = 10 * 60_000, sta
     clearTimeout(idle);
     try {
       await until(before, signal);
-      const url = await until(load(), signal);
+      const { url, agent } = await until(load(voice), signal);
       try {
-        const response = await post(`${url}/tts`, { text, voice_url: voice }, signal);
+        const response = await post(`${url}/tts`, { text, voice_url: voice }, signal, agent);
         if (response.statusCode !== 200) throw Error(`The voice engine answered ${response.statusCode}`);
         yield* response;
       } catch (error) {

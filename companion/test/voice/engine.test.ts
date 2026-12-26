@@ -239,3 +239,12 @@ test("a proxy for the internet isn't used to reach the engine", async () => {
   expect(new TextDecoder().decode((await child.stdout.getReader().read()).value)).toBe("ready\n");
   child.kill();
 });
+
+test("wake preloads the requested default voice when spawning a cold engine", async () => {
+  await using f = await fixture();
+  f.engine.wake("george");
+  await until(() => f.starts.length === 1);
+  expect(f.starts[0]!.args).toContain("--default-voice");
+  expect(f.starts[0]!.args[f.starts[0]!.args.indexOf("--default-voice") + 1]).toBe("george");
+  expect(await f.say("Ready.", never, "george")).toBeGreaterThan(44);
+});
