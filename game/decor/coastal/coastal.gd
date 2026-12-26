@@ -59,7 +59,7 @@ var _static_foliage_mats: Dictionary[String, ShaderMaterial] = {}
 var _yacht_node: MeshInstance3D = null
 var _sailboat_node: MeshInstance3D = null
 var _yacht_night_light: OmniLight3D = null
-var _yacht_underwater_light: OmniLight3D = null
+var _yacht_underwater_light: SpotLight3D = null
 var _low_detail_nodes: Array[Node3D] = []
 var _placed_bounds: Array[Dictionary] = []
 
@@ -704,7 +704,7 @@ func _build_coastal_terrain() -> void:
 
 
 func _build_mediterranean_sea() -> void:
-	# Sweeping high-res cove-to-horizon Mediterranean ocean surface at OCEAN_LEVEL (-36.0 m).
+	# Sweeping high-res cove-to-horizon Mediterranean ocean surface at OCEAN_LEVEL (-20.0 m).
 	# Non-uniform grid concentrates fine vertices in the turquoise cove (Z = -24..-260)
 	# while stretching cleanly all the way out to the horizon (Z = -1400, X = -1400..+1400)!
 	var nx := 136
@@ -1261,14 +1261,14 @@ func _build_dry_stone_walls_and_bougainvillea() -> void:
 
 		# Drape lush cascading bougainvillea over the wall coping facing the villa!
 		if drape != 0:
-			var inward_yaw := yaw if wx > 0.0 else (yaw + PI)
+			var inward_yaw := yaw
 			# Place 1-2 overlapping cascades along the wall crest so blossoms tumble organically down the stone face
 			var offsets := [-1.55, 1.55] if _rng.randf() < 0.72 else [0.15]
 			for u_off: float in offsets:
 				var along_dir := Vector3(cos(yaw), 0.0, -sin(yaw))
 				var bx := wx + along_dir.x * u_off
 				var bz := wz + along_dir.z * u_off
-				var by := terrain_height(bx, bz) + 1.12 * sc.y
+				var by := wy - 0.30 + 1.38 * sc.y
 				var bs := _rng.randf_range(0.85, 1.24)
 				var boug_xf := _make_xform(
 					Vector3(bx, by, bz),
@@ -1487,16 +1487,19 @@ func _build_hero_vessels() -> void:
 		yacht.add_child(glow)
 		_yacht_night_light = glow
 
-		# Soft cyan-aquamarine underwater hull transom LED bounce light illuminating submerged cove seabed at dusk/night!
-		var uw_glow := OmniLight3D.new()
+		# Soft cyan-aquamarine downward underwater hull transom LED bounce light illuminating submerged cove seabed at dusk/night!
+		var uw_glow := SpotLight3D.new()
 		uw_glow.name = "YachtUnderwaterGlow"
 		uw_glow.light_color = Color(0.06, 0.88, 1.0)
 		uw_glow.light_energy = 0.0
-		uw_glow.omni_range = 14.0
-		uw_glow.omni_attenuation = 1.8
+		uw_glow.spot_range = 8.5
+		uw_glow.spot_angle = 72.0
+		uw_glow.spot_angle_attenuation = 1.4
+		uw_glow.spot_attenuation = 1.6
 		uw_glow.shadow_enabled = false
 		uw_glow.light_cull_mask = COASTAL_LAYER
-		uw_glow.position = Vector3(-16.0, -3.2, 0.0)
+		uw_glow.position = Vector3(-16.0, -0.4, 0.0)
+		uw_glow.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 		yacht.add_child(uw_glow)
 		_yacht_underwater_light = uw_glow
 

@@ -142,13 +142,13 @@ func test_clearance_box_and_open_north_vista_corridor() -> void:
 				max_terrain_y = y
 	check(max_terrain_y < -5.5, "Terrain inside villa clearance box sits strictly below Y=-5.5m (max=%.3f)" % max_terrain_y)
 
-	# Verify cove seabed sits below OCEAN_LEVEL (-36.0m) in the central vista & headlands soar high above sea level!
+	# Verify cove seabed sits below OCEAN_LEVEL (-20.0m) in the central vista & headlands soar high above sea level!
 	var cove_center_y: float = coastal.call(&"terrain_height", 0.0, -95.0)
 	var west_cliff_y: float = coastal.call(&"terrain_height", -58.0, -82.0)
 	var east_cliff_y: float = coastal.call(&"terrain_height", 78.0, -52.0)
 	check(cove_center_y < CoastalScript.OCEAN_LEVEL - 1.5, "Turquoise cove seabed sits cleanly below OCEAN_LEVEL (cove_y=%.2f)" % cove_center_y)
-	check(west_cliff_y > 8.0, "West karst headland towers dramatically 44m+ above sea level (west_y=%.2f)" % west_cliff_y)
-	check(east_cliff_y > 0.0, "East coastal headland rises 36m+ above sea level (east_y=%.2f)" % east_cliff_y)
+	check(west_cliff_y > 8.0, "West karst headland towers dramatically 28m+ above sea level (west_y=%.2f)" % west_cliff_y)
+	check(east_cliff_y > 0.0, "East coastal headland rises 20m+ above sea level (east_y=%.2f)" % east_cliff_y)
 
 	# Verify every MultiMesh instance is accounted for in CPU-tracked AABBs and clears both boxes.
 	var clearance := CoastalScript.CLEARANCE_BOX
@@ -183,7 +183,7 @@ func test_api_ssr_night_cabin_lights_motion_and_static_shader() -> void:
 	var glass_mat: ShaderMaterial = coastal.get(&"_yacht_glass_mat")
 	var yacht := coastal.get_node_or_null("LuxuryYacht") as MeshInstance3D
 	var yacht_light := yacht.get_node_or_null("YachtNightGlow") as OmniLight3D
-	var yacht_uw_light := yacht.get_node_or_null("YachtUnderwaterGlow") as OmniLight3D
+	var yacht_uw_light := yacht.get_node_or_null("YachtUnderwaterGlow") as SpotLight3D
 
 	# Live SSR toggle
 	coastal.call(&"set_reflections", false)
