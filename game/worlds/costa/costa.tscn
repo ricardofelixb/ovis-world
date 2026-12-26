@@ -1,0 +1,125 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://worlds/costa/costa.gd" id="world"]
+[ext_resource type="PackedScene" path="res://decor/coastal/coastal.tscn" id="coastal"]
+[ext_resource type="PackedScene" path="res://worlds/costa/villa.scn" id="villa"]
+[ext_resource type="PackedScene" path="res://worlds/costa/lighting.tscn" id="lighting"]
+[ext_resource type="LightmapGIData" path="res://worlds/costa/night.lmbake" id="bake"]
+[ext_resource type="Environment" path="res://worlds/costa/night.tres" id="night"]
+[ext_resource type="PackedScene" path="res://worlds/costa/lift_panel.tscn" id="panel"]
+[ext_resource type="PackedScene" path="res://worlds/costa/room_sign.tscn" id="placard"]
+
+[sub_resource type="CameraAttributesPractical" id="exposure"]
+exposure_multiplier = 1.04
+auto_exposure_enabled = false
+
+[node name="Costa" type="Node3D"]
+script = ExtResource("world")
+
+[node name="Coastal" parent="." instance=ExtResource("coastal")]
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = ExtResource("night")
+camera_attributes = SubResource("exposure")
+
+[node name="Villa" parent="." instance=ExtResource("villa")]
+
+[node name="RainCurtain" type="MeshInstance3D" parent="."]
+visible = false
+
+[node name="HearthFlames" type="Node3D" parent="."]
+
+[node name="Lighting" parent="." instance=ExtResource("lighting")]
+
+[node name="NightGI" type="LightmapGI" parent="."]
+light_data = ExtResource("bake")
+directional = true
+quality = 2
+bounces = 3
+texel_scale = 0.75
+max_texture_size = 2048
+generate_probes_subdiv = 3
+environment_mode = 3
+environment_custom_color = Color(0.14, 0.22, 0.42, 1)
+environment_custom_energy = 0.14
+
+[node name="arrival" type="Marker3D" parent="."]
+position = Vector3(0, 0, 5.1)
+
+[node name="board" type="Marker3D" parent="."]
+position = Vector3(-1.7, 0, -3.5)
+
+[node name="rack" type="Marker3D" parent="."]
+position = Vector3(5.6, 0, 5.85)
+rotation_degrees = Vector3(0, 180, 0)
+
+[node name="lift_panel" parent="." instance=ExtResource("panel")]
+position = Vector3(2.35, 1.53, 5.075)
+rotation_degrees = Vector3(0, 180, 0)
+
+[node name="room_sign_1" parent="." instance=ExtResource("placard")]
+position = Vector3(3.15, 2.42, -0.5)
+rotation_degrees = Vector3(0, -90, 0)
+
+[node name="room_sign_2" parent="." instance=ExtResource("placard")]
+position = Vector3(-3.15, 2.42, -0.5)
+rotation_degrees = Vector3(0, 90, 0)
+
+[node name="room_sign_3" parent="." instance=ExtResource("placard")]
+position = Vector3(-18.6, 2.42, 3.5)
+rotation_degrees = Vector3(0, 90, 0)
+
+[node name="sound_zone_lobby" type="Marker3D" parent="."]
+position = Vector3(0, 1.65, 3.5)
+
+[node name="sound_zone_board" type="Marker3D" parent="."]
+position = Vector3(0, 1.65, -2.5)
+
+[node name="sound_zone_terrace" type="Marker3D" parent="."]
+position = Vector3(7.5, 1.4, -1.2)
+
+[node name="sound_zone_gallery" type="Marker3D" parent="."]
+position = Vector3(-7.5, 1.4, -1.2)
+
+[node name="sound_zone_study" type="Marker3D" parent="."]
+position = Vector3(-23.6, 1.4, -1)
+
+[node name="shot_arrival" type="Camera3D" parent="."]
+position = Vector3(0, 1.65, 5.1)
+fov = 62.0
+far = 5000.0
+
+[node name="shot_hearth" type="Camera3D" parent="."]
+position = Vector3(-12.6, 1.56, -1.45)
+rotation_degrees = Vector3(-3, 145, 0)
+fov = 58.0
+far = 5000.0
+
+[node name="shot_sea_terrace" type="Camera3D" parent="."]
+position = Vector3(4.2, 1.56, 2.45)
+rotation_degrees = Vector3(-3, -48, 0)
+fov = 58.0
+far = 5000.0
+
+[node name="shot_arch_gallery" type="Camera3D" parent="."]
+position = Vector3(-4.2, 1.56, 2.65)
+rotation_degrees = Vector3(-2.5, 42, 0)
+fov = 58.0
+far = 5000.0
+
+[node name="shot_study" type="Camera3D" parent="."]
+position = Vector3(-20.4, 1.56, 2.15)
+rotation_degrees = Vector3(-3, 52, 0)
+fov = 58.0
+far = 5000.0
+
+[node name="shot_sea_vista" type="Camera3D" parent="."]
+position = Vector3(0, 1.96, -7.65)
+rotation_degrees = Vector3(-15.5, 0, 0)
+fov = 62.0
+far = 5000.0
+
+[node name="shot_board" type="Camera3D" parent="."]
+position = Vector3(-1.7, 1.5, -0.65)
+fov = 48.0
+far = 5000.0

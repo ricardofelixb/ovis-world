@@ -36,10 +36,12 @@ game/worlds/vinter/day.lmbake: {original: true, sha256: b05c855c8be65ed06aa06c25
 game/worlds/vinter/night.lmbake: {original: true, sha256: b9437576f9e5fb1c1a841e5ff4a5a15d38fedabe98648232d41322637ffd699f}
 
 # Costa Mediterranean cliffside villa. Original geometry from art/costa/build_villa.py, packed with art/costa/pack_villa.gd.
-art/costa/villa.blend: {original: true, sha256: d1650cc7fed094c111afd00f4ac542906c835dcfdd219cf882633d8f15d332b9}
-assets/costa/villa.glb: {original: true, sha256: ac81416fddeb853c3e621d473f6c6676aacfd9b8044f45304498d6f12f86eb7b}
+art/costa/villa.blend: {original: true, sha256: ee78ab97da4d81c17857581ebd112381f7c27b09b1ca3dab4135e0ed4b656563}
+assets/costa/villa.glb: {original: true, sha256: fe19649bb3d38fcbb005b31c691a6230af129f42bdbe392f657c8bbd95d121fc}
 assets/costa/villa.json: {original: true, sha256: f17ad2b6292ab421619bd995606fe6df752d03d9a5bdee4e32cc7da7cb502d4e}
-game/worlds/costa/villa.scn: {original: true, sha256: 7de6dcd96c3a07a574500c9bf374503b94baf5ce5d1efbcb172ccf94f2aa6320}
+game/worlds/costa/villa.scn: {original: true, sha256: 62b804d24c3ba2549f43db02debdec81cd23a531fb1ebf42a52ce75032837c9f}
+game/worlds/costa/day.lmbake: {original: true, sha256: 915f332ab73016d736729c4f291424b8c1312a20eda3792dce0798800e319cce}
+game/worlds/costa/night.lmbake: {original: true, sha256: eb34b7c4092e30f7df0c5eb25c350e3ca4dae969ec85f79845d047e157d40c8e}
 # Procedural bindings and fabric from art/meridian/finishes.py. Liberation 2 type is rasterized, not bundled.
 game/decor/furniture/bindings_color.res: {original: true, size: [2048, 2048], sha256: fceeb3b4920d8a91f26ca5189c314362567a278d6b6672927150e5b05c7bf748}
 game/decor/furniture/bindings_normal.res: {original: true, size: [2048, 2048], sha256: 7de9046c747941144461d2b91ec1e71179f69bfd8caa25fc55c29d8d78abcb05}
@@ -74,10 +76,10 @@ assets/vinter/alpine_kit.json: {original: true, sha256: 00e92c8721de71dd74bb8908
 game/decor/alpine/alpine_kit.scn: {original: true, sha256: c9cd53625cac434e8bf3b82920db37446a8f22c7501b7aa0a10babd9216abc53}
 
 # Costa coastal kit: Mediterranean Italian cypresses, umbrella stone pines, olive scrub, indoor olive tree, karst cliffs/sea-stacks/boulders, luxury motor yacht & sailboat.
-art/costa/coastal_kit.blend: {original: true, sha256: d3697d847e0d56ffbe604cb4a83311c5b178a1c9e6799ff9de21ae700bf6e8ff}
-assets/costa/coastal_kit.glb: {original: true, sha256: 9217e060897af8c4f8beaf508312b570bcf935a24f5dadf57603bde55155b862}
+art/costa/coastal_kit.blend: {original: true, sha256: 2fc3c33e94407247cd8137aeb3dd4201d1e49e57dd8f392b047f0dda6e514ba3}
+assets/costa/coastal_kit.glb: {original: true, sha256: dbc0e8b9718a6dd8fd41a2ad271157e61ed6ae6552fc6a343b3bab81b73367d1}
 assets/costa/coastal_kit.json: {original: true, sha256: 36b30c7b8b35e941897fd1c26f334d073ade3d99a462c3711ee23c1585e1a25b}
-game/decor/coastal/coastal_kit.scn: {original: true, sha256: 52b0860f202dd08b75e7e804b9235b724332e9b10a17436dedd5d10cf85b1d56}
+game/decor/coastal/coastal_kit.scn: {original: true, sha256: 49ef17700ff8e9acb7f88f88576b385f89692f9ab3fe952b44fadfd50fe8dbdb}
 
 game/core/terminal/JetBrainsMono-Regular.ttf:
   source: https://github.com/JetBrains/JetBrainsMono/blob/v2.304/fonts/ttf/JetBrainsMono-Regular.ttf

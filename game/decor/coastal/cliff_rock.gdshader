@@ -140,15 +140,38 @@ void fragment() {
 	vec3 world_n = wn;
 
 	if (use_rock_textures && surface_mode != 1) {
-		vec3 uvw = v_world_pos * rock_uv_scale;
-		vec4 rtex = project_triplanar(rock_albedo_tex, uvw, tw);
-		rock = mix(rock, rtex.rgb * 0.68, 0.72);
-		rock_rough = mix(rock_rough, clamp(rtex.a, 0.48, 0.96), 0.76);
-		if (use_rock_ao) {
-			ao *= project_triplanar(rock_ao_tex, uvw, tw).r;
-		}
-		if (!low_detail) {
-			world_n = triplanar_normal(rock_normal_tex, uvw, tw, wn, 0.92);
+		if (surface_mode == 0) {
+			// Dual non-harmonic rotated triplanar blend breaks macro tile repetition on wide cliff slopes.
+			vec3 uvw_a = v_world_pos * 0.11;
+			float ca = 0.7986;
+			float sa = 0.6018;
+			vec3 rot_p = vec3(v_world_pos.x * ca - v_world_pos.z * sa, v_world_pos.y, v_world_pos.x * sa + v_world_pos.z * ca);
+			vec3 uvw_b = rot_p * 0.23;
+			float blend = smoothstep(0.28, 0.72, fbm(v_world_pos.xz * 0.042 + vec2(3.1, -5.4)));
+			vec4 rtex = mix(project_triplanar(rock_albedo_tex, uvw_a, tw), project_triplanar(rock_albedo_tex, uvw_b, tw), blend * 0.52);
+			rock = mix(rock, rtex.rgb * 0.68, 0.66);
+			rock_rough = mix(rock_rough, clamp(rtex.a, 0.48, 0.96), 0.72);
+			if (use_rock_ao) {
+				float ao_a = project_triplanar(rock_ao_tex, uvw_a, tw).r;
+				float ao_b = project_triplanar(rock_ao_tex, uvw_b, tw).r;
+				ao *= mix(ao_a, ao_b, blend * 0.52);
+			}
+			if (!low_detail) {
+				vec3 na = triplanar_normal(rock_normal_tex, uvw_a, tw, wn, 0.68);
+				vec3 nb = triplanar_normal(rock_normal_tex, uvw_b, tw, wn, 0.46);
+				world_n = normalize(mix(na, nb, blend * 0.48));
+			}
+		} else {
+			vec3 uvw = v_world_pos * rock_uv_scale;
+			vec4 rtex = project_triplanar(rock_albedo_tex, uvw, tw);
+			rock = mix(rock, rtex.rgb * 0.68, 0.72);
+			rock_rough = mix(rock_rough, clamp(rtex.a, 0.48, 0.96), 0.76);
+			if (use_rock_ao) {
+				ao *= project_triplanar(rock_ao_tex, uvw, tw).r;
+			}
+			if (!low_detail) {
+				world_n = triplanar_normal(rock_normal_tex, uvw, tw, wn, 0.92);
+			}
 		}
 	} else if (!low_detail && surface_mode != 1) {
 		// Tangent-plane-projected karst rock normal perturbation (clamped <= 0.42 so dot(world_n, wn) > 0.92 everywhere!).
@@ -185,6 +208,11 @@ void fragment() {
 		float beach_mask = (1.0 - smoothstep(ocean_level - 1.2, ocean_level + 2.2, v_world_pos.y)) * smoothstep(0.32, 0.76, wn.y);
 		vec3 sand_col = vec3(0.42, 0.37, 0.29);
 		col = mix(col, sand_col, beach_mask * 0.82);
+
+		// Attenuate rock normal perturbation and rock crevice AO where maquis vegetation or cove sand dominates.
+		float soft_mask = clamp(slope_cover * 0.90 + beach_mask * 0.78, 0.0, 0.94);
+		world_n = normalize(mix(world_n, wn, soft_mask));
+		ao = mix(ao, 0.86 + 0.14 * scrub_detail, slope_cover * 0.75);
 	}
 
 	// Wet wave-splash darkening along sea waterline (OCEAN_LEVEL..OCEAN_LEVEL+2.2m) & rain wetness!

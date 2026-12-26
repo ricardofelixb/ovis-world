@@ -1,0 +1,70 @@
+[gd_scene format=3]
+
+[ext_resource type="Material" path="res://decor/finishes/brass.tres" id="brass"]
+[ext_resource type="Material" path="res://decor/finishes/felt.tres" id="felt"]
+
+[sub_resource type="BoxMesh" id="frame"]
+material = ExtResource("brass")
+size = Vector3(2.56, 0.5, 0.066)
+
+[sub_resource type="StandardMaterial3D" id="alabaster_glow"]
+resource_name = "halo"
+albedo_color = Color(0.99, 0.92, 0.78, 1)
+roughness = 0.52
+emission_enabled = true
+emission = Color(1, 0.82, 0.56, 1)
+emission_energy_multiplier = 2.2
+
+[sub_resource type="BoxMesh" id="diffuser"]
+material = SubResource("alabaster_glow")
+size = Vector3(2.512, 0.458, 0.01)
+
+[sub_resource type="BoxMesh" id="plaque"]
+material = ExtResource("felt")
+size = Vector3(2.49, 0.43, 0.082)
+
+[sub_resource type="CylinderMesh" id="hanger"]
+material = ExtResource("brass")
+top_radius = 0.015
+bottom_radius = 0.015
+height = 1.94
+
+[node name="Sign" type="Label3D"]
+text = "Vacant"
+modulate = Color(1, 0.96, 0.88, 1)
+font_size = 128
+pixel_size = 0.00205
+outline_size = 0
+
+[node name="LeftHanger" type="MeshInstance3D" parent="."]
+position = Vector3(-0.96, 1.22, -0.046)
+mesh = SubResource("hanger")
+
+[node name="RightHanger" type="MeshInstance3D" parent="."]
+position = Vector3(0.96, 1.22, -0.046)
+mesh = SubResource("hanger")
+
+[node name="Rim" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -0.046)
+mesh = SubResource("frame")
+
+[node name="Backlight" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -0.014)
+mesh = SubResource("diffuser")
+
+[node name="BacklightBack" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -0.078)
+mesh = SubResource("diffuser")
+
+[node name="Plaque" type="MeshInstance3D" parent="."]
+position = Vector3(0, 0, -0.046)
+mesh = SubResource("plaque")
+
+[node name="BackInscription" type="Label3D" parent="."]
+position = Vector3(0, 0, -0.092)
+rotation_degrees = Vector3(0, 180, 0)
+text = "Vacant"
+modulate = Color(1, 0.96, 0.88, 1)
+font_size = 128
+pixel_size = 0.00205
+outline_size = 0
