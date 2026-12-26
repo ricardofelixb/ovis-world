@@ -100,6 +100,7 @@ func _button(row: Control, button: Button, words: String, accent := false) -> vo
 		button.add_theme_stylebox_override(state, box)
 		var key := "font_color" if state == "normal" else "font_" + state + "_color"
 		button.add_theme_color_override(key, Ui.IVORY if active else Color("79674899") if state == "disabled" else GREEN)
+	button.add_theme_color_override("font_focus_color", Ui.IVORY if accent else GREEN)
 	button.add_theme_stylebox_override("focus", Ui.box(Color.TRANSPARENT, Ui.RIM, 0, 1, 0, Color.TRANSPARENT, 5))
 
 
@@ -143,7 +144,9 @@ func _index(column: VBoxContainer) -> void:
 	list.add_theme_constant_override("v_separation", 14)
 	list.add_theme_color_override("font_color", INK)
 	list.add_theme_color_override("font_selected_color", GREEN)
-	for state: String in ["panel", "focus", "selected", "selected_focus", "hovered", "hovered_selected"]:
+	list.add_theme_color_override("font_hovered_color", RUSSET)
+	list.add_theme_color_override("font_hovered_selected_color", GREEN)
+	for state: String in ["panel", "focus", "selected", "selected_focus", "hovered", "hovered_selected", "hovered_selected_focus"]:
 		var box := Ui.box(Color("8b5c2315") if state == "hovered" else Color.TRANSPARENT, GREEN, 6, 0)
 		if "selected" in state:
 			box.bg_color = Color("1b594518")
