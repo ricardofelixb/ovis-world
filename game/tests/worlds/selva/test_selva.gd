@@ -95,6 +95,36 @@ func test_river_follows_live_reflection_setting() -> void:
 	graphics.overrides.assign(overrides)
 
 
+func test_selva_contact_shading_follows_live_presets() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var graphics := (tree.root.get_node("Session") as SessionState).graphics
+	var previous := graphics.preset
+	var overrides := graphics.overrides.duplicate()
+	var scale_before := graphics.render_scale
+	var view := SubViewport.new()
+	tree.root.add_child(view)
+	var world := (load("res://worlds/selva/selva.tscn") as PackedScene).instantiate()
+	view.add_child(world)
+	var sky := Atmosphere.new()
+	world.add_child(sky)
+	var room := (world.get_node("WorldEnvironment") as WorldEnvironment).environment
+	var salon := world.get_node("Lighting/Salon") as SpotLight3D
+	for preset: String in ["ultra", "low", "medium", "high"]:
+		graphics.select(preset)
+		graphics.apply(view, room)
+		sky.capture(12.0, &"clear", true)
+		var effects := preset in ["high", "ultra"]
+		check(room.ssao_enabled == effects and room.ssil_enabled == effects, "%s keeps its screen effects" % preset)
+		if effects:
+			check(room.ssao_light_affect > 0.0 and room.ssao_radius < 0.4, "Short-range occlusion reaches directly lit feet")
+		check(salon.shadow_enabled == (preset != "low"), "Salon respects the %s shadow budget" % preset)
+		check((salon.light_size > 0.0) == (preset == "ultra"), "Only Ultra softens the tabletop silhouette with PCSS")
+	view.free()
+	graphics.select(previous)
+	graphics.set_render_scale(scale_before)
+	graphics.overrides.assign(overrides)
+
+
 func test_selva_real_poly_haven_pbr_bindings() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var world := (load("res://worlds/selva/selva.tscn") as PackedScene).instantiate() as Node3D
