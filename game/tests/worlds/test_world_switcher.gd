@@ -278,6 +278,15 @@ func _signal_counts(session: SessionState, card: GraphicsCard, host: Viewport) -
 	}
 
 
+func _check_world_freed(tree: SceneTree, world: Node3D, label: String) -> void:
+	# process_frame fires before the deletion queue is flushed. Allow a full frame to finish.
+	for _frame in range(2):
+		if not is_instance_valid(world):
+			break
+		await tree.process_frame
+	check(not is_instance_valid(world), "%s freed after switch" % label)
+
+
 func test_live_switch_roundtrip_updates_settings_occlusion_binder_and_leaks_nothing() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var session := tree.root.get_node("Session") as SessionState
@@ -353,12 +362,14 @@ func test_live_switch_roundtrip_updates_settings_occlusion_binder_and_leaks_noth
 		"Session desk_for_agent rebound to World B DeskBinder")
 	check(loader.user.global_position.is_equal_approx(Vector3(-2.0, 0.0, 3.0) + Vector3(0, 0, 1.42)),
 		"user relocated to World B arrival")
+	await _check_world_freed(tree, world_a, "World A")
 	var counts_b := _signal_counts(session, card, host)
 	check(counts_b == baseline, "zero signal leaks after A -> B: %s vs %s" % [counts_b, baseline])
 
 	# Switch B -> A via Settings World dropdown.
 	card.show()
 	check(world_picker.selected == 1, "reopening Settings keeps World B selected")
+	var world_b := loader.world
 	world_picker.select(0)
 	world_picker.item_selected.emit(0)
 	check(not card.visible, "switching back closes Settings")
@@ -370,6 +381,7 @@ func test_live_switch_roundtrip_updates_settings_occlusion_binder_and_leaks_noth
 		"World A occlusion wall restored after roundtrip")
 	check(loader.user.global_position.is_equal_approx(Vector3(1.0, 0.0, 4.0) + Vector3(0, 0, 1.42)),
 		"user relocated back to World A arrival")
+	await _check_world_freed(tree, world_b, "World B")
 	var counts_a2 := _signal_counts(session, card, host)
 	check(counts_a2 == baseline, "zero signal leaks after A -> B -> A: %s vs %s" % [counts_a2, baseline])
 

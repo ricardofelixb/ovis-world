@@ -32,8 +32,12 @@ grep -Fq '4.8.stable' "$sandbox/log"
 export XDG_DATA_HOME="$sandbox/data" XDG_CONFIG_HOME="$sandbox/config"
 status=0
 tools/godot-test.sh game/test_fixtures/failure > "$sandbox/log" 2>&1 || status=$?
-[[ $status == 1 ]]
-grep -q 'Deliberate self-test failure' "$sandbox/log"
+# The delayed test must finish before the synchronous test runs.
+if [[ $status != 1 || $(grep '^FAIL:' "$sandbox/log") != $'FAIL: Deliberate delayed self-test failure\nFAIL: Deliberate self-test failure' ]] ||
+    ! grep -Fxq '2 tests, 2 failures' "$sandbox/log"; then
+    cat "$sandbox/log" >&2
+    exit 1
+fi
 
 save="$XDG_DATA_HOME/godot/app_userdata/Ovis World"
 mkdir -p "$save"
