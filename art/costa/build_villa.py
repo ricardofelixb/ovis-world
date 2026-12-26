@@ -1276,9 +1276,10 @@ def _add_plaster_pier(
     z_p2, d_p2 = _clamped_z_box(z, depth + 0.04, max_z)
     b.add_box((x, 0.054, z_p1), (width + 0.08, 0.108, d_p1), "limestone_tile", grain="x", bevel=0.009, uv_origin=world_uv0)
     b.add_box((x, 0.130, z_p2), (width + 0.04, 0.048, d_p2), "limestone_tile", grain="x", bevel=0.008, uv_origin=world_uv0)
-    # Sculpted chamfered whitewashed lime-plaster shaft (Y = 0.152..top_y)
-    shaft_h = top_y - 0.152
-    b.add_box((x, 0.152 + shaft_h * 0.5, z), (width, shaft_h, depth), "lime_plaster", grain="y", bevel=0.018, uv_origin=world_uv0)
+    # Sculpted chamfered whitewashed lime-plaster shaft (extend down to Y = 0.0 on south exterior piers to avoid undercut notch)
+    y0 = 0.0 if max_z is not None else 0.152
+    shaft_h = top_y - y0
+    b.add_box((x, y0 + shaft_h * 0.5, z), (width, shaft_h, depth), "lime_plaster", grain="y", bevel=0.018, uv_origin=world_uv0)
 
 
 def _add_impost_capital(
@@ -1309,13 +1310,13 @@ def build_columns(matlib: MatLib) -> bpy.types.Object:
 
     # 1) Perimeter & Nave Structural Whitewashed Lime-Plaster Piers + Carved Limestone Impost Capitals
     # Extend perimeter piers up to meet SM_RoofOuter cleanly (4.76m wings / 5.58m nave) with zero exterior step gap!
-    # South perimeter trim clamps strictly to Z <= 6.36 (flush with SM_Walls exterior plaster face).
+    # South perimeter trim clamps strictly to Z <= 6.34 (2cm inside SM_Walls exterior plaster face at 6.36).
     for x in COL_XS:
         is_nave = abs(abs(x) - NAVE_X) < 0.05
         top_y = 5.58 if is_nave else 4.76
         pw = 0.46 if is_nave else 0.42
         for z in (COL_Z_N, COL_Z_S):
-            z_lim = 6.36 if z == COL_Z_S else None
+            z_lim = 6.34 if z == COL_Z_S else None
             _add_plaster_pier(b, x, z, top_y, width=pw, depth=pw, max_z=z_lim)
             if is_nave:
                 # Unified stepped limestone impost capital serving both side colonnade (2.98) & grand N/S arch (3.12)
