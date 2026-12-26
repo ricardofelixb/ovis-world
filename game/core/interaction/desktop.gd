@@ -46,6 +46,7 @@ var palette := preload("agent_palette.gd").new()
 var usage := preload("usage.gd").new()
 const Notebook = preload("res://core/presentation/notebook.gd")
 var _books: Array[Target] = []
+var _stations: Dictionary[int, Notebook] = {}
 var notes := preload("notes.gd").new()
 var overview := preload("office_overview.gd").new()
 var _binder: Binder
@@ -233,7 +234,8 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	palette.chosen.connect(_jump_to)
 	palette.visibility_changed.connect(_menu_visibility_changed)
 	add_child(notes)
-	notes.setup(_session.link)
+	notes.setup(_session, walk.eye)
+	notes.motion.cue.connect(feedback.play)
 	if profile.playable:
 		var lounge := Notebook.new(true)
 		add_child(lounge)
@@ -354,6 +356,7 @@ func _register_book(station: Notebook, room: int) -> void:
 	target.highlight(station.book)
 	target.activated.connect(_open_notes.bind(room))
 	_books.append(target)
+	_stations[room] = station
 
 
 func _open_notes(room: int, all := false) -> void:
@@ -361,7 +364,8 @@ func _open_notes(room: int, all := false) -> void:
 	if room >= 0 and _binder.current_floor <= _binder.floors.size() and not _binder.stale:
 		workspace = _binder.floors[_binder.current_floor - 1].rooms[room]
 	_pause_for_menu()
-	notes.open(workspace, all)
+	var station: Notebook = _stations.get(room, _stations.get(-1))
+	notes.open(workspace, all, station)
 
 
 func _open_overview() -> void:
