@@ -1,16 +1,11 @@
 import { expect, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
-import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { mkdir, mkdtempDisposable, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startFakeOvis } from "../fake-ovis";
 import { testProfile } from "../profile";
 import { fakeEngine, running, until } from "./fake-engine";
-
-async function tempRoot() {
-  const path = await mkdtemp(join(tmpdir(), "voice companion "));
-  return { path, async [Symbol.asyncDispose]() { await rm(path, { recursive: true, force: true }); } };
-}
 
 // The whole companion, with a game that only collects its frames.
 async function companion(root: string, PATH = process.env.PATH) {
@@ -39,7 +34,7 @@ async function companion(root: string, PATH = process.env.PATH) {
 }
 
 test("a preview plays with no Ovis host at all", async () => {
-  await using dir = await tempRoot();
+  await using dir = await mkdtempDisposable(join(tmpdir(), "voice companion "));
   await using engine = await fakeEngine(dir.path);
   const { child, frames, preview, audio, send } = await companion(dir.path);
   expect(engine.starts).toBeEmpty();
@@ -52,7 +47,7 @@ test("a preview plays with no Ovis host at all", async () => {
 });
 
 test("agents can speak as soon as the engine is installed, and no longer once it is removed", async () => {
-  await using dir = await tempRoot();
+  await using dir = await mkdtempDisposable(join(tmpdir(), "voice companion "));
   const ovis = await startFakeOvis("night-shift");
   await Bun.write(join(dir.path, "ovis-world/config.json"), JSON.stringify({ url: ovis.url }));
   await using engine = await fakeEngine(dir.path);
@@ -78,7 +73,7 @@ test("agents can speak as soon as the engine is installed, and no longer once it
 }, 10_000);
 
 test("the game hears whether voices are installed, and removing them deletes only the voice folder", async () => {
-  await using dir = await tempRoot();
+  await using dir = await mkdtempDisposable(join(tmpdir(), "voice companion "));
   const none = await companion(dir.path);
   await until(() => none.frames.some(f => f.type === "voices.status"));
   const absent = none.frames.find(f => f.type === "voices.status")!;
@@ -103,7 +98,7 @@ test("the game hears whether voices are installed, and removing them deletes onl
 });
 
 test("the game hears which speech to text is missing", async () => {
-  await using dir = await tempRoot();
+  await using dir = await mkdtempDisposable(join(tmpdir(), "voice companion "));
   const ovis = await startFakeOvis("night-shift");
   await Bun.write(join(dir.path, "ovis-world/config.json"), JSON.stringify({ url: ovis.url }));
   const { child, frames, send } = await companion(dir.path);
@@ -118,7 +113,7 @@ test("the game hears which speech to text is missing", async () => {
 }, 10_000);
 
 test.each(["SIGTERM", "SIGINT", "SIGHUP", "SIGKILL"] as const)("the engine doesn't outlive a companion ended by %s", async signal => {
-  await using dir = await tempRoot();
+  await using dir = await mkdtempDisposable(join(tmpdir(), "voice companion "));
   await using engine = await fakeEngine(dir.path);
   // Without setpriv only the companion itself can stop its engine.
   const bin = join(dir.path, "bin");
