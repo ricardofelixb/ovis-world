@@ -108,6 +108,31 @@ func _browse(root: Window, peer: Peer, paths: Array) -> void:
 	check(str(current.get("path")) == str(paths[1]), "restore by path after reordering")
 	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "text":"History\n- [x] Seeds", "revision":"r3"})
 	check(notes.editor.get_caret_line() == 1 and notes.editor.get_caret_column() == 7, "resume at saved caret")
+	_check_editing(root, peer)
+	_key(root, KEY_ESCAPE)
+
+
+func _check_editing(root: Window, peer: Peer) -> void:
+	var notes := controls.notes
+	# The synchronous runner doesn't wait for the container layout pass.
+	notes.list.position.y = 180
+	notes.list.size = Vector2(320, 200)
+	notes.list.force_update_list_size()
+	var click := InputEventMouseButton.new()
+	click.button_index = MOUSE_BUTTON_LEFT
+	click.position = notes.list.get_global_transform_with_canvas() * notes.list.get_item_rect(0).get_center()
+	click.pressed = true
+	root.push_input(click)
+	click.pressed = false
+	root.push_input(click)
+	check(notes.editor.has_focus(), "one click edits the bookmarked row")
+	if not notes.editor.has_focus():
+		_key(root, KEY_ENTER)
+	notes.editor.set_caret_line(0)
+	_key(root, KEY_ENTER, true)
+	check(notes.editor.text == "History\n\n- [x] Seeds", "Ctrl+Enter inserts a line outside a task")
+	_key(root, KEY_S, true)
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "revision":"r4"})
 	_key(root, KEY_ESCAPE)
 
 
