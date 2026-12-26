@@ -197,6 +197,14 @@ game/core/audio/stems/vinter_night.ogg: {original: true, sha256: ac1fd76fa0c0716
 game/core/audio/stems/vinter_timber.ogg: {original: true, sha256: f45e681db307bd5af9ea49926123dfac1c6a617996c3aa091cd3ee039b864c85}
 game/core/audio/stems/vinter_wind_calm.ogg: {original: true, sha256: dda825eeb9b550057f49affcfb136a7d45e9a61855ba57b275789018eba23e30}
 
+# Original mono stems from art/audio/costa/render.py.
+game/core/audio/stems/costa_breeze.ogg: {original: true, sha256: 4c51aa26895f89dcffee9a3ca91aa2fd78a0fcd1eca172f1229abb8d964dbf7a}
+game/core/audio/stems/costa_chime.ogg: {original: true, sha256: 04771cf977a8a5d6d22d11628df5d7645bfa92f609510c32a54c08304283214e}
+game/core/audio/stems/costa_hearth.ogg: {original: true, sha256: f10de84b8944ed6314f43e7b0a1adb01135326d8bc150cee57b30fd7ff76a614}
+game/core/audio/stems/costa_night.ogg: {original: true, sha256: 87b0e5d9531e28ada8190ceeae81b6a5ff2a7a4a6028ffc09413359095ca3429}
+game/core/audio/stems/costa_squall.ogg: {original: true, sha256: 4f924d42457d86f8af8e1ac9b406144e270e964dbf9f0c01533933dc7d3412bf}
+game/core/audio/stems/costa_surf.ogg: {original: true, sha256: a06aef87683b33c810650017fd389c603c4cee3980ff0509d3e39fad42b6e150}
+
 # Sliced isolated strokes from CC0 close-mic creamy mechanical keyboard recording.
 game/core/audio/stems/asmr_alpha_1.wav:
   source: https://freesound.org/people/adamlenhart/sounds/868632/
