@@ -18,8 +18,11 @@ var save := Button.new()
 var discard := Button.new()
 var create := Button.new()
 var close := Button.new()
-var previous := Button.new()
-var next := Button.new()
+var _contents: VBoxContainer
+var _hint := Label.new()
+var _write := Label.new()
+var _fade: Tween
+var reduced_motion := false
 var current := -1
 var _count := Label.new()
 var _serif := SystemFont.new()
@@ -34,8 +37,13 @@ func _init() -> void:
 	(_sheet.material as ShaderMaterial).shader = preload("journal_paper.gdshader")
 	add_child(_sheet)
 	_sheet.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
-	_index(_column(0))
+	_contents = _column(0)
+	_index(_contents)
 	_leaf(_column(1))
+	for field: Control in [editor, title, search, list]:
+		field.focus_entered.connect(_focus)
+		field.focus_exited.connect(_focus)
+	editor.caret_changed.connect(_writing_hint)
 	_turn.mouse_filter = MOUSE_FILTER_IGNORE
 	add_child(_turn)
 	_turn.set_anchors_and_offsets_preset(PRESET_FULL_RECT)
@@ -69,7 +77,7 @@ func _column(side: int) -> VBoxContainer:
 	column.set_anchor_and_offset(SIDE_LEFT, side * 0.5, 48)
 	column.set_anchor_and_offset(SIDE_TOP, 0, 42)
 	column.set_anchor_and_offset(SIDE_BOTTOM, 1, -39)
-	column.add_theme_constant_override("separation", 12)
+	column.add_theme_constant_override("separation", 14)
 	return column
 
 
@@ -87,21 +95,46 @@ func _label(parent: Control, label: Label, words: String, points: int, color: Co
 	label.add_theme_color_override("font_color", color)
 
 
-func _button(row: Control, button: Button, words: String, accent := false) -> void:
+func _button(row: Control, button: Button, words: String) -> void:
 	row.add_child(button)
 	button.text = words
-	button.add_theme_font_size_override("font_size", 15)
-	for state: String in ["normal", "hover", "pressed", "disabled", "hover_pressed"]:
-		var active := state.contains("pressed") or (accent and state != "disabled")
-		var fill := (RUSSET if state.contains("hover") else GREEN) if active else Color("80511b22") if state == "hover" else Color.TRANSPARENT
-		var box := Ui.box(fill, Color.TRANSPARENT, 6, 0, 0, Color.TRANSPARENT, 5)
-		box.content_margin_left = 10
-		box.content_margin_right = 10
+	button.add_theme_font_size_override("font_size", 14)
+	for state: String in ["normal", "hover", "pressed", "disabled", "hover_pressed", "focus"]:
+		var box := Ui.box(Color.TRANSPARENT, Ui.RIM, 5, 0)
+		if state == "focus" or state == "hover":
+			box.border_width_bottom = 1
 		button.add_theme_stylebox_override(state, box)
-		var key := "font_color" if state == "normal" else "font_" + state + "_color"
-		button.add_theme_color_override(key, Ui.IVORY if active else Color("79674899") if state == "disabled" else GREEN)
-	button.add_theme_color_override("font_focus_color", Ui.IVORY if accent else GREEN)
-	button.add_theme_stylebox_override("focus", Ui.box(Color.TRANSPARENT, Ui.RIM, 0, 1, 0, Color.TRANSPARENT, 5))
+		var color := "font_color" if state == "normal" else "font_" + state + "_color"
+		button.add_theme_color_override(color, GREEN if "pressed" in state or state == "focus" else RUSSET if state == "hover" else MUTED)
+
+
+func _bookmark(tab: Button) -> void:
+	var ink := GREEN if tab.button_pressed else Color("b39871")
+	tab.draw_colored_polygon(PackedVector2Array([Vector2(3, 5), Vector2(13, 5),
+		Vector2(13, 22), Vector2(8, 18), Vector2(3, 22)]), ink)
+
+
+func _focus() -> void:
+	var writing := editor.has_focus() or title.has_focus()
+	_hint.text = "Enter   Open" if search.has_focus() else "J K   Browse     ← →   Section"
+	_write.visible = list.has_focus() and editor.editable and not discard.visible
+	close.text = "Esc   Index" if writing or search.has_focus() else "Esc   Close"
+	_writing_hint()
+	var opacity := 0.76 if writing else 1.0
+	if _fade:
+		_fade.kill()
+	if reduced_motion:
+		_contents.modulate.a = opacity
+	else:
+		_fade = create_tween()
+		_fade.tween_property(_contents, "modulate:a", opacity, 0.16)
+
+
+func _writing_hint() -> void:
+	if editor.has_focus() and editor.editable and editor.on_task():
+		_hint.text = "Ctrl Enter   Check task"
+	elif editor.has_focus() or title.has_focus():
+		_hint.text = "Ctrl S   Save"
 
 
 func _field(parent: Control, field: LineEdit, hint: String, points: int) -> void:
@@ -122,23 +155,30 @@ func _field(parent: Control, field: LineEdit, hint: String, points: int) -> void
 func _index(column: VBoxContainer) -> void:
 	var top := _row(column)
 	var heading := Label.new()
-	_label(top, heading, "Notebook", 34, INK)
+	_label(top, heading, "Index", 34, INK)
 	heading.add_theme_font_override("font", _serif)
 	top.add_spacer(false)
-	_button(top, create, "+  New note", true)
-	create.tooltip_text = "New note   Ctrl+N"
+	_label(top, _count, "", 15, MUTED)
 	var tabs := _row(column)
 	_button(tabs, all, "All notes")
+	tabs.add_spacer(false)
 	_button(tabs, project, "")
+	tabs.add_spacer(false)
 	_button(tabs, general, "General")
 	for tab: Button in [all, project, general]:
 		tab.toggle_mode = true
+		tab.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		tab.draw.connect(_bookmark.bind(tab))
+		for state: String in ["normal", "hover", "pressed", "disabled", "hover_pressed", "focus"]:
+			tab.get_theme_stylebox(state).content_margin_left = 20
 	project.clip_text = true
-	project.size_flags_horizontal = SIZE_EXPAND_FILL
-	_field(column, search, "Search titles and folders", 16)
+	project.custom_minimum_size.x = 126
+	_field(column, search, "/    Search notes", 15)
 	search.clear_button_enabled = true
 	column.add_child(list)
 	list.size_flags_vertical = SIZE_EXPAND_FILL
+	list.allow_search = false
+	list.add_theme_color_override("guide_color", Color.TRANSPARENT)
 	list.add_theme_font_override("font", _serif)
 	list.add_theme_font_size_override("font_size", 21)
 	list.add_theme_constant_override("v_separation", 14)
@@ -149,15 +189,15 @@ func _index(column: VBoxContainer) -> void:
 	for state: String in ["panel", "focus", "selected", "selected_focus", "hovered", "hovered_selected", "hovered_selected_focus"]:
 		var box := Ui.box(Color("8b5c2315") if state == "hovered" else Color.TRANSPARENT, GREEN, 6, 0)
 		if "selected" in state:
-			box.bg_color = Color("1b594518")
+			box.bg_color = Color("ba904416")
+			box.border_color = Color("b07a32")
 			box.border_width_left = 3
+			box.expand_margin_left = 6
 		list.add_theme_stylebox_override(state, box)
 	var foot := _row(column)
-	_button(foot, previous, "‹   Prev")
+	_label(foot, _hint, "", 14, MUTED)
 	foot.add_spacer(false)
-	_label(foot, _count, "", 15, MUTED)
-	foot.add_spacer(false)
-	_button(foot, next, "Next   ›")
+	_button(foot, create, "Ctrl N   New")
 
 
 func _leaf(column: VBoxContainer) -> void:
@@ -166,9 +206,11 @@ func _leaf(column: VBoxContainer) -> void:
 	folder.uppercase = true
 	folder.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	folder.size_flags_horizontal = SIZE_EXPAND_FILL
-	_button(top, close, "Close   Esc")
-	_field(column, title, "Untitled", 30)
+	_button(top, close, "Esc   Close")
+	close.focus_mode = FOCUS_NONE
+	_field(column, title, "Untitled", 32)
 	title.add_theme_font_override("font", _serif)
+	title.add_theme_stylebox_override("read_only", Ui.box(Color.TRANSPARENT, Color.TRANSPARENT, 6))
 	column.add_child(editor)
 	editor.draw.connect(_frontispiece)
 	editor.size_flags_vertical = SIZE_EXPAND_FILL
@@ -185,8 +227,19 @@ func _leaf(column: VBoxContainer) -> void:
 	_label(foot, message, "", 14, RUSSET)
 	message.size_flags_horizontal = SIZE_EXPAND_FILL
 	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_label(foot, _write, "Enter   Write", 14, GREEN)
 	_button(foot, discard, "Discard")
-	_button(foot, save, "Save   Ctrl+S", true)
+	_button(foot, save, "Save")
+	discard.tooltip_text = "Ctrl+Shift+D"
+	save.tooltip_text = "Ctrl+S"
+	recovery(false)
+
+
+func recovery(show_actions: bool) -> void:
+	discard.visible = show_actions
+	save.visible = show_actions
+	discard.text = "Discard"
+	_write.visible = list.has_focus() and editor.editable and not show_actions
 
 
 func index() -> int:
@@ -195,8 +248,6 @@ func index() -> int:
 
 func number() -> void:
 	current = index()
-	previous.disabled = current <= 0
-	next.disabled = current + 1 >= list.item_count
 	_count.text = "%02d   /   %02d" % [current + 1, list.item_count] if current >= 0 else "1 note" if list.item_count == 1 else "%d notes" % list.item_count
 
 
@@ -208,7 +259,7 @@ func turn(direction: int) -> void:
 	ink.set_shader_parameter("direction", direction)
 	ink.set_shader_parameter("progress", 0.0)
 	_flip = create_tween()
-	_flip.tween_property(ink, "shader_parameter/progress", 1.0, 0.39).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+	_flip.tween_property(ink, "shader_parameter/progress", 1.0, 0.23).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 	_flip.tween_callback(_turn.hide)
 
 

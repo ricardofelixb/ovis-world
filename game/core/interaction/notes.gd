@@ -50,13 +50,12 @@ func _init() -> void:
 	motion.returned.connect(_closed)
 	for tab: Button in [page.all, _project, general]:
 		tab.pressed.connect(_switch.bind(tab))
-	page.close.pressed.connect(_close)
+	page.close.pressed.connect(_back)
 	page.create.pressed.connect(_blank)
 	page.save.pressed.connect(_write)
 	page.discard.pressed.connect(_revert)
-	page.previous.pressed.connect(_step.bind(-1))
-	page.next.pressed.connect(_step.bind(1))
 	list.item_selected.connect(_select)
+	list.item_activated.connect(_select)
 	_search.text_changed.connect(func(_query: String) -> void: _filter())
 	_search.text_submitted.connect(func(_query: String) -> void:
 		if list.item_count:
@@ -88,6 +87,7 @@ func open(workspace: String, all: bool, station: Notebook) -> void:
 	_project.tooltip_text = workspace
 	_project.visible = not workspace.is_empty()
 	show()
+	page.reduced_motion = _session.reduced_motion
 	motion.pick_up(station)
 	_switch(page.all if all else general if workspace.is_empty() else _project)
 	_send("notes.list")
@@ -107,6 +107,8 @@ func _guard() -> bool:
 	if _dirty():
 		if not _paused:
 			_message.text = "Save or discard your edits first."
+		if not page.discard.visible:
+			page.recovery(true)
 		return true
 	return false
 
@@ -230,7 +232,7 @@ func _blank() -> void:
 
 func _step(direction: int) -> void:
 	var index := maxi(0, page.index() + direction)
-	if index >= 0 and index < list.item_count:
+	if index < list.item_count:
 		_select(index, false)
 
 
@@ -262,16 +264,15 @@ func _select(index: int, write := true, flip := true) -> void:
 func _edited() -> void:
 	_autosave.stop()
 	var dirty := _dirty()
-	page.save.disabled = not dirty or _writing() or not editor.editable
-	page.discard.disabled = page.save.disabled
-	page.discard.text = "Discard"
+	var incomplete := _new and (editor.text.is_empty() or _title.text.strip_edges().is_empty())
+	page.recovery(dirty and not _writing() and (_paused or incomplete))
 	if _writing():
 		return
 	if not dirty:
 		_paused = false
 	if _paused:
 		return
-	_message.text = "Unsaved" if dirty else ""
+	_message.text = ""
 	if dirty:
 		if _new and _title.text.strip_edges().is_empty():
 			_message.text = "Give your note a title."
@@ -282,10 +283,13 @@ func _edited() -> void:
 func _revert() -> void:
 	_autosave.stop()
 	if page.discard.text != "Confirm":
+		page.recovery(true)
 		page.discard.text = "Confirm"
 		return
+	list.grab_focus()
 	if _new:
 		_clear_note()
+		_resume()
 		return
 	editor.text = _original
 	editor.editable = false
@@ -317,8 +321,7 @@ func _send(kind: String, frame := {}) -> void:
 	_operation = kind
 	page.create.disabled = kind == "notes.list"
 	if _writing():
-		page.save.disabled = true
-		page.discard.disabled = true
+		page.recovery(false)
 	if _link.state != Link.State.READY:
 		_failed("unavailable")
 		return
@@ -386,8 +389,16 @@ func _receive(frame: Dictionary) -> void:
 			_filter()
 		_original = _sent
 	_edited()
-	if kind != "notes.read" and not _dirty():
-		_message.text = "Saved"
+
+
+func _back() -> void:
+	if not (editor.has_focus() or _title.has_focus() or _search.has_focus()):
+		_close()
+		return
+	_search.clear()
+	_filter()
+	list.ensure_current_is_visible()
+	list.grab_focus()
 
 
 func handle(event: InputEvent) -> bool:
@@ -397,45 +408,49 @@ func handle(event: InputEvent) -> bool:
 		_close()
 		return true
 	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out"):
-		if editor.has_focus() or _title.has_focus() or _search.has_focus():
-			_search.clear()
-			_filter()
-			list.grab_focus()
-		else:
-			_close()
+		_back()
 		return true
 	var key := event as InputEventKey
 	if not key or not key.pressed or key.alt_pressed or key.meta_pressed:
 		return false
 	if key.ctrl_pressed:
-		if key.shift_pressed and key.keycode == KEY_D:
-			if not key.echo and _dirty() and editor.editable and not _writing():
-				_revert()
-			return true
-		if key.shift_pressed:
-			return false
-		match key.keycode:
-			KEY_N:
-				if not key.echo:
-					_blank()
-			KEY_S:
-				if not key.echo:
-					_write()
-			KEY_ENTER, KEY_KP_ENTER:
-				if not editor.has_focus():
-					return false
-				if not key.echo:
-					editor.toggle_task(editor.get_caret_line())
-			_:
-				return false
-		return true
-	if not list.has_focus() or key.shift_pressed:
+		return _shortcut(key)
+	if key.shift_pressed or not list.has_focus():
 		return false
-	match key.keycode:
+	return _browse(key.keycode)
+
+
+func _shortcut(key: InputEventKey) -> bool:
+	if key.shift_pressed:
+		if key.keycode != KEY_D:
+			return false
+		if not key.echo and _dirty() and editor.editable and not _writing():
+			_revert()
+	elif key.keycode == KEY_N:
+		if not key.echo:
+			_blank()
+	elif key.keycode == KEY_S:
+		if not key.echo:
+			_write()
+	elif key.keycode in [KEY_ENTER, KEY_KP_ENTER] and editor.has_focus():
+		if not key.echo:
+			editor.toggle_task(editor.get_caret_line())
+	else:
+		return false
+	return true
+
+
+func _browse(code: Key) -> bool:
+	match code:
 		KEY_J, KEY_DOWN:
 			_step(1)
 		KEY_K, KEY_UP:
 			_step(-1)
+		KEY_LEFT, KEY_RIGHT:
+			var tabs := [page.all, _project, general] if _project.visible else [page.all, general]
+			var step := 1 if code == KEY_RIGHT else -1
+			var tab: Button = tabs[posmod(tabs.find(_scope) + step, tabs.size())]
+			_switch(tab)
 		KEY_SLASH:
 			_search.grab_focus()
 			_search.select_all()

@@ -90,6 +90,11 @@ func _refresh() -> void:
 	queue_redraw()
 
 
+func on_task() -> bool:
+	var line := get_caret_line()
+	return Ink.task_column(get_line(line)) >= 0 and not _ink.literal(line)
+
+
 func toggle_task(line: int) -> void:
 	var source := get_line(line)
 	var at := Ink.task_column(source)

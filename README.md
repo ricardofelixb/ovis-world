@@ -112,11 +112,13 @@ Restart World after changing any of this.
 
 On an Ovis host with notes support, aim at a green journal beside a room board and press E or click to read that workspace's notes. The leather journal by the lounge lamp opens General on every floor. Press B while roaming to search all folders by title or path.
 
-Workspace tabs match the room name to a top-level folder. General includes all notes at the root, including older project notes. Use All notes if you renamed a workspace. Choose a title on the left to edit its Markdown on the right. Headings, bold text and lists format as you type. Click a checkbox to toggle it.
+In the index, press J or K to browse and / to search titles and folders. Left and Right switch sections. The workspace bookmark matches the room name to a top-level folder. General shows root notes. Use All notes if you renamed a workspace.
 
-Choose **New note** or press Ctrl+N. Enter a title and press Enter to start writing. The workspace tab saves in that folder. General and All notes create root notes. Creating notes requires an Ovis host with named note creation.
+Press Enter to write. Headings, bold text and lists format as you type. Click a checkbox or press Ctrl+Enter on a task to toggle it. Esc returns to the index. Press Esc again to close. The notebook remembers your place for this session.
 
-World saves after a pause in typing. Press Ctrl+S to save immediately or Esc to leave. A failed save keeps your draft open. If another editor changed the note, copy your edits before discarding and reloading. Reduced motion skips the pickup and page turns.
+Press Ctrl+N, enter a title and press Enter to start writing. The workspace bookmark saves in that folder. General and All notes create root notes. Creating notes requires an Ovis host with named note creation.
+
+World saves after a pause in typing. Press Ctrl+S to save immediately. A failed save keeps your draft open. If another editor changed the note, copy your edits before discarding and reloading. Press Ctrl+Shift+D twice to confirm discard. Reduced motion skips the pickup and page turns.
 
 ## Build from source
 

@@ -23,10 +23,10 @@ void fragment() {
 		color = vec3(0.82, 0.72, 0.57) * (0.88 + 0.13 * sin(rim * 3.3) + fleck * 0.08);
 	}
 	if (rim > 16.0) {
-		float shade = 1.0 - 0.18 * exp(-spine / 19.0) - 0.22 * exp(-spine / 2.4);
+		float shade = 1.0 - 0.25 * exp(-spine / 17.0) - 0.28 * exp(-spine / 2.4);
 		shade += 0.032 * exp(-abs(spine - 43.0) / 34.0);
 		shade -= 0.05 * UV.y + 0.023 * UV.x + 0.044 * exp(-(rim - 16.0) / 7.0);
-		color = vec3(0.996, 0.957, 0.86) * (shade + fleck * 0.032);
+		color = vec3(0.996, 0.945, 0.83) * (shade + fleck * 0.032);
 	}
 	// Woven ribbon tucked into the head of the left page.
 	vec2 ribbon = vec2(p.x - dimensions.x * 0.5 + 65.0, p.y);
