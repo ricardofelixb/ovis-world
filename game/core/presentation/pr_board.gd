@@ -19,6 +19,7 @@ const GLOW := 0.42
 const UNREADABLE := "Can't read pull requests right now"
 
 var cards: Dictionary[String, Card] = {}
+## Navigation skips holes. Card.slot gives the physical position on the felt.
 var ordered: Array[Card] = []
 var nearby := true
 var page := 0
@@ -163,20 +164,22 @@ func _being_read() -> bool:
 	return true
 
 
-# Preserve each surviving slot that still fits. Fill holes with new or displaced
-# cards in rank order, so every selectable card still belongs to the live page.
+# A shorter page may have holes. Only new cards may fill them while someone
+# is reading, so a surviving card never moves out from under the pointer.
 func _keep_slots(rows: Array) -> Array:
 	var stable := []
 	stable.resize(rows.size())
 	var remaining := []
 	for row: Dictionary in rows:
 		var card: Card = cards.get(row.id)
-		if card and card.slot < rows.size():
+		if card:
+			if card.slot >= stable.size():
+				stable.resize(card.slot + 1)
 			stable[card.slot] = row
 		else:
 			remaining.append(row)
 	for i in stable.size():
-		if not stable[i]:
+		if not stable[i] and remaining:
 			stable[i] = remaining.pop_front()
 	return stable
 
@@ -185,6 +188,8 @@ func _place_cards(rows: Array, still: bool) -> void:
 	var shown: Dictionary[String, Card] = {}
 	var next_ordered: Array[Card] = []
 	for i in rows.size():
+		if not rows[i]:
+			continue
 		var row: Dictionary = rows[i]
 		var id: String = row.id
 		var card: Card = cards.get(id)
@@ -211,13 +216,14 @@ func _place_cards(rows: Array, still: bool) -> void:
 func show_board(frame: Dictionary, pc: String, still: bool) -> void:
 	var rows: Array = frame.cards
 	var frame_page: int = frame.get("page", 0)
-	var reading := page == frame_page and _being_read()
+	var frame_pages: int = frame.get("pages", 1)
+	# A page that vanished is a refresh, not a deliberate page turn.
+	var reading := (page == frame_page or page >= frame_pages) and _being_read()
 	var layout := _keep_slots(rows) if reading else rows
 	_pending_order = layout != rows
 	still = still or not nearby or reading
 	_place_cards(layout, still or _frame.is_empty())
 	_frame = frame
-	var frame_pages: int = frame.get("pages", 1)
 	page = maxi(0, frame_page)
 	pages = maxi(1, frame_pages)
 	var count: int = frame.get("more", 0)

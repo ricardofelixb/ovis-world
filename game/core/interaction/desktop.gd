@@ -537,7 +537,7 @@ func _refresh_cards() -> void:
 			_board_page_edge = -999
 		else:
 			var selected: PrCard = _focused_board.cards.get(_focused_id)
-			_focused_slot = selected.slot if selected else mini(_focused_slot, _focused_board.ordered.size() - 1)
+			_focused_slot = _focused_board.ordered.find(selected) if selected else mini(_focused_slot, _focused_board.ordered.size() - 1)
 	held.revalidate()
 
 
@@ -645,6 +645,14 @@ func _step_pr_board(delta: int) -> void:
 		return
 	var count := _focused_board.ordered.size()
 	var next := _focused_slot + delta
+	if absi(delta) == PrBoard.COLUMNS:
+		# Keep vertical moves in the same column across temporary gaps.
+		var column := _focused_board.ordered[_focused_slot].slot % PrBoard.COLUMNS
+		var step := signi(delta)
+		for i in range(_focused_slot + step, count if step > 0 else -1, step):
+			if _focused_board.ordered[i].slot % PrBoard.COLUMNS == column:
+				next = i
+				break
 	if next >= count:
 		if _binder.pr_boards.page_board(_focused_board, 1):
 			_board_page_edge = 0
