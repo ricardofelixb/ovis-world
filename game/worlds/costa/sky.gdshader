@@ -48,16 +48,18 @@ void sky() {
 	vec3 top = mix(night_top, day_top, daylight);
 	top = mix(top, vec3(0.20, 0.18, 0.38), twilight * 0.58);
 
-	vec3 night_rim = vec3(0.016, 0.038, 0.088);
-	vec3 day_rim = vec3(0.68, 0.84, 0.97);
+	vec3 night_rim = vec3(0.026, 0.056, 0.124);
+	vec3 day_rim = vec3(0.76, 0.87, 0.96);
 	vec3 rim = mix(night_rim, day_rim, daylight);
 	rim = mix(rim, vec3(0.36, 0.42, 0.49) * (0.24 + daylight * 2.1), cloud);
 	vec3 sunset_rim = mix(vec3(2.15, 0.68, 0.36), vec3(2.45, 1.12, 0.54), smoothstep(-0.08, 0.16, sun.y));
 	rim = mix(rim, sunset_rim * (0.56 + 0.85 * facing), twilight);
 
-	vec3 sky_color = mix(top, rim, exp(-5.8 * h));
-	// Soft warm coastal sea-salt horizon glow on sunny days & lavender-rose belt at dusk.
-	sky_color += vec3(0.14, 0.11, 0.06) * daylight * clear * exp(-12.0 * h);
+	vec3 sky_color = mix(top, rim, exp(-5.2 * h));
+	// Warm Mediterranean marine horizon haze: pale sunlit sea-salt cream/azure by day,
+	// subtle deep sapphire mist by night, and lavender-rose belt at dusk.
+	sky_color += vec3(0.20, 0.17, 0.11) * daylight * clear * exp(-14.5 * h);
+	sky_color += vec3(0.012, 0.028, 0.064) * (1.0 - daylight) * clear * exp(-11.0 * h);
 	sky_color += vec3(0.76, 0.32, 0.40) * twilight * exp(-abs(h - 0.14) * 5.0);
 
 	// High wispy Mediterranean cirrus & coastal storm cloud banks.
@@ -124,7 +126,8 @@ void sky() {
 	// Subtle distant coastal squall flash.
 	sky_color += vec3(0.42, 0.58, 0.86) * flash * 0.32 * pow(max(dot(ray, normalize(vec3(0.10, 0.22, -1.0))), 1e-6), 6.0);
 
-	// Deep Aegean sea hemisphere below horizon.
-	vec3 ground = mix(vec3(0.014, 0.032, 0.068), vec3(0.18, 0.42, 0.62), daylight);
-	COLOR = mix(ground, sky_color, smoothstep(-0.12, 0.015, ray.y));
+	// Deep Aegean sea hemisphere below horizon blending smoothly through marine horizon haze.
+	vec3 ground_deep = mix(vec3(0.016, 0.036, 0.078), vec3(0.22, 0.46, 0.66), daylight);
+	vec3 ground = mix(ground_deep, rim, smoothstep(-0.18, 0.0, ray.y) * 0.55);
+	COLOR = mix(ground, sky_color, smoothstep(-0.09, 0.018, ray.y));
 }

@@ -562,3 +562,99 @@ func test_costa_atmosphere_sea_reflections_audio_and_transitions() -> void:
 	session.reduced_motion = prior_reduced
 	desktop.free()
 	loader.free()
+
+
+func test_costa_infinity_pool_sconces_uplights_and_bounce() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var session := tree.root.get_node("Session") as SessionState
+	var prior_reduced := session.reduced_motion
+	var prior_preset := session.graphics.preset
+	var prior_overrides := session.graphics.overrides.duplicate()
+	var prior_scale := session.graphics.render_scale
+	session.reduced_motion = true
+
+	var loader := WorldLoader.new()
+	tree.root.add_child(loader)
+	loader.switch_to(&"costa")
+	var world := loader.world
+	var atmo := world.get_node("Atmosphere") as Atmosphere
+
+	# 1) Infinity pool water shader binding, shadow hygiene, SSR & reduced-motion sync.
+	var pool := world.get_node_or_null("Villa/InfinityWater") as MeshInstance3D
+	check(pool != null, "Villa/InfinityWater node exists")
+	if pool:
+		check(pool.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF,
+			"InfinityWater disables shadow casting")
+		check(pool.gi_mode == GeometryInstance3D.GI_MODE_DISABLED,
+			"InfinityWater disables static lightmap GI")
+		var pool_mat := pool.material_override as ShaderMaterial
+		var expected_shader := preload("res://worlds/costa/infinity_pool.gdshader")
+		check(pool_mat != null and pool_mat.shader == expected_shader,
+			"InfinityWater binds infinity_pool.gdshader")
+		if pool_mat:
+			var view := SubViewport.new()
+			tree.root.add_child(view)
+			session.graphics.select("ultra")
+			for enabled: bool in [false, true]:
+				session.graphics.overrides["ssr"] = enabled
+				session.graphics.apply(view, null)
+				check(is_same(pool_mat.get_shader_parameter(&"reflections"), enabled),
+					"Infinity pool follows live SSR setting when %s" % enabled)
+			view.free()
+			atmo.capture(10.5, &"clear", true)
+			check(is_same(pool_mat.get_shader_parameter(&"still"), true),
+				"Reduced motion propagates to infinity pool shader")
+			var day_dl: float = pool_mat.get_shader_parameter(&"daylight")
+			var day_lg: float = pool_mat.get_shader_parameter(&"lantern_glow")
+			check(day_dl > 0.9,
+				"Daytime propagates to infinity pool shader")
+			check(day_lg < 0.05,
+				"Clear daytime keeps pool lantern reflections off")
+			atmo.capture(22.5, &"clear", false)
+			check(is_same(pool_mat.get_shader_parameter(&"still"), false),
+				"Motion resumes on infinity pool when reduced_motion is false")
+			var night_lg: float = pool_mat.get_shader_parameter(&"lantern_glow")
+			check(night_lg > 0.9,
+				"Nighttime enables warm bronze terrace lantern reflections on infinity pool")
+
+	# 2) Sculpted pier sconces, carved arch uplights, and resort floor lanterns.
+	var lighting := world.get_node("Lighting") as Node3D
+	var sconces := lighting.find_children("Sconce*", "OmniLight3D", false, false)
+	var uplights := lighting.find_children("ArchUplight*", "SpotLight3D", false, false)
+	var resort_lanterns := lighting.find_children("ResortLantern*", "OmniLight3D", false, false)
+	check(sconces.size() == 15, "All 15 sculpted pier sconces mounted in Lighting (got %d)" % sconces.size())
+	check(uplights.size() == 6, "All 6 carved arch uplights mounted in Lighting (got %d)" % uplights.size())
+	check(resort_lanterns.size() == 5, "All 5 resort floor lantern pools mounted in Lighting (got %d)" % resort_lanterns.size())
+	for group: Array in [sconces, uplights, resort_lanterns]:
+		for item: Node in group:
+			var l := item as Light3D
+			check(not l.shadow_enabled and l.light_cull_mask == 1,
+				"%s is unshadowed and restricted to interior/villa layer 1" % l.name)
+
+	# Clear Mediterranean daytime turns night sconces & arch uplights off, while sunlit floor bounce lifts arches.
+	atmo.capture(10.5, &"clear", true)
+	var sconce_nw := lighting.get_node("SconceNaveNW") as OmniLight3D
+	var arch_nw := lighting.get_node("ArchUplightNaveNW") as SpotLight3D
+	var lantern_e := lighting.get_node("ResortLanternEastA") as OmniLight3D
+	check(not sconce_nw.visible and not arch_nw.visible and not lantern_e.visible,
+		"Clear daytime keeps pier sconces, arch uplights, and terrace floor lanterns off")
+	check(atmo._floor_bounce.size() == 7, "Seven upward sunlit limestone bounce cones mounted")
+	for fill: SpotLight3D in atmo._floor_bounce:
+		check(fill.visible and fill.light_energy > 0.35 and fill.light_cull_mask == 1 and is_zero_approx(fill.light_specular),
+			"Sunlit limestone bounce cone lifts arches diffusely without specular or exterior leak")
+
+	# Nighttime activates warm 2700K sconces, arch uplights, and terrace lanterns and extinguishes day floor bounce.
+	atmo.capture(22.5, &"clear", true)
+	check(sconce_nw.visible and sconce_nw.light_energy > 0.4, "Nighttime illuminates pier sconces")
+	check(arch_nw.visible and arch_nw.light_energy > 0.5, "Nighttime illuminates carved arch uplights")
+	check(lantern_e.visible and lantern_e.light_energy > 0.8, "Nighttime illuminates terrace resort floor lanterns")
+	for fill: SpotLight3D in atmo._floor_bounce:
+		check(not fill.visible and is_zero_approx(fill.light_energy),
+			"Nighttime turns off sunlit limestone floor bounce")
+
+	session.graphics.select(prior_preset)
+	session.graphics.set_render_scale(prior_scale)
+	session.graphics.overrides.assign(prior_overrides)
+	session.graphics.applied.emit(prior_preset)
+	session.reduced_motion = prior_reduced
+	loader.free()
