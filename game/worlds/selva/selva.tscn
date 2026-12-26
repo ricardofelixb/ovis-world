@@ -95,7 +95,7 @@ rotation_degrees = Vector3(0, 94, 0)
 gi_mode = 2
 
 [node name="RiverHallMonstera" parent="." instance=ExtResource("monstera")]
-position = Vector3(12.45, 0, 2.65)
+position = Vector3(12.1, 0, 5.1)
 rotation_degrees = Vector3(0, -78, 0)
 gi_mode = 2
 

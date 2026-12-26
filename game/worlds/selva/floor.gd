@@ -41,6 +41,7 @@ const BLOCKS := [
 	Rect2(-3.25, -2.0, 1.0, 1.0),
 	Rect2(13.5, -6.0, 1.0, 1.0),
 	Rect2(15.25, 1.25, 1.25, 1.0),
+	Rect2(11.25, 4.25, 1.75, 1.75), # River Hall monstera
 	Rect2(-4.75, 4.25, 1.0, 1.0),
 	Rect2(-12.0, 4.25, 1.0, 1.0),
 	Rect2(-13.75, -5.75, 1.0, 1.0),
@@ -51,7 +52,7 @@ const BLOCKS := [
 
 # X, yaw in degrees, Z of each room's pull request board, clear of aisles & columns.
 const PR_BOARDS := [
-	Vector3(12.3, -60, -3.50),
+	Vector3(14.65, -125, 3.75),
 	Vector3(-7.5, 180, 5.10),
 	Vector3(-27.6, 90, -1.65),
 ]

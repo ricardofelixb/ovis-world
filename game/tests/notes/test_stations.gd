@@ -65,5 +65,6 @@ func _check_corner_board(loader: Loader, world: StringName) -> void:
 	var approach := controls._pr_board_approach(board)
 	var route := NavigationServer3D.map_get_path(map, loader.user.global_position, approach, true)
 	check(not route.is_empty() and route[-1].distance_to(approach) < 0.04
-		and controls._floor_plan.room_at(approach) == 0, "can walk to the board and open the room notebook in " + world)
+		and controls._floor_plan.room_at(approach) == 0,
+		"can reach the board without leaving the notebook's room in " + world)
 	NavigationServer3D.free_rid(map)
