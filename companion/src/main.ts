@@ -16,6 +16,7 @@ import { focusedTerminal } from "./terminal/focus";
 import { speechEngine } from "./voice/engine";
 import { voiceInstaller } from "./voice/install";
 import { voicePreview } from "./voice/reply";
+import { offline } from "./voice/stt";
 
 // The bootstrap line belongs to the launcher's private pipe, not a terminal.
 if (process.stdout.isTTY) process.exit(1);
@@ -24,6 +25,7 @@ const voice = await configuredVoice(config).catch(() => ({ via: "off" as const }
 const engine = speechEngine();
 const installer = voiceInstaller({ stop: engine.stop });
 void engine.stopLeftovers();
+void offline.stopLeftoversLocal();
 // Only an exit event stops the engine, and a signal alone doesn't cause one.
 for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"] as const) process.on(signal, () => process.exit(1));
 let card: ReturnType<typeof deskCard> | undefined;
@@ -97,5 +99,5 @@ msg => void preview?.(msg), msg => void usage?.(msg), msg => pulls?.(msg), msg =
 process.stdout.write(`OVIS_WORLD_IPC 1 ${ipc.port} ${ipc.token}\n`);
 await ipc.closed;
 // A cancelled download deletes its files.
-await voices?.idle();
+await Promise.all([voices?.idle(), offline.stopLocal()]);
 process.exit(0);

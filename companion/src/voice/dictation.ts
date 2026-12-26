@@ -53,7 +53,13 @@ export interface DeliveryOutcome {
   skipped?: number;
 }
 
-export async function dictation({ via, host }: VoiceConfig, send: Send, local = offline) {
+export interface LocalTranscriber {
+  availableLocal(): boolean;
+  transcribeLocal(wav: Uint8Array, signal?: AbortSignal): Promise<string>;
+  wakeLocal?(): void;
+}
+
+export async function dictation({ via, host }: VoiceConfig, send: Send, local: LocalTranscriber = offline) {
   let reason = via === "off" ? "Voice input is off" : unset;
   let remote = false;
   if (host && ["auto", "vps", "local-owner"].includes(via)) {
@@ -68,6 +74,7 @@ export async function dictation({ via, host }: VoiceConfig, send: Send, local = 
   const missing: MissingDictation | undefined = !reason ? undefined : via === "off" ? "off" : via === "offline" ? "local" : "host";
   let active: AbortController | undefined;
   const cancel = () => { active?.abort(); active = undefined; };
+  const wake = () => { if (canOffline && !remote) local.wakeLocal?.(); };
   async function take<T = boolean>(clip_id: number, wav: Uint8Array,
     deliver: (text: string, signal: AbortSignal, prepared?: Promise<T | undefined>) => Promise<boolean | string | DeliveryOutcome | (() => void)>,
     prepare?: (signal: AbortSignal) => Promise<T>) {
@@ -106,5 +113,5 @@ export async function dictation({ via, host }: VoiceConfig, send: Send, local = 
       if (!receiptError) afterReceipt?.();
     }
   }
-  return { take, cancel, reason, missing };
+  return { take, cancel, wake, reason, missing };
 }

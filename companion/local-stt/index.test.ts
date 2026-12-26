@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { availableLocal, transcribeLocal } from "./index";
+import { availableLocal, createLocalStt, localBackend, stopLocal, transcribeLocal, wakeLocal } from "./index";
 
 const originalHome = process.env.XDG_DATA_HOME;
 let home: string;
@@ -15,7 +15,8 @@ beforeEach(() => {
   mkdirSync(dir, { recursive: true });
 });
 
-afterEach(() => {
+afterEach(async () => {
+  await stopLocal();
   if (originalHome === undefined) delete process.env.XDG_DATA_HOME;
   else process.env.XDG_DATA_HOME = originalHome;
   rmSync(home, { recursive: true, force: true });
@@ -24,6 +25,11 @@ afterEach(() => {
 function fakeCli(source: string) {
   writeFileSync(join(dir, "ggml-base.bin"), "fixture");
   writeFileSync(join(dir, "whisper-cli"), `#!${process.execPath}\n${source}`, { mode: 0o700 });
+}
+
+function fakeServer(source: string) {
+  writeFileSync(join(dir, "ggml-base.bin"), "fixture");
+  writeFileSync(join(dir, "whisper-server"), `#!${process.execPath}\n${source}`, { mode: 0o700 });
 }
 
 function wav(bytes = 32_000) {
@@ -105,12 +111,14 @@ test("rejects missing, failed or empty recognition without exposing child output
   expect(availableLocal()).toBe(false);
 });
 
-test("passes the full 60-second WAV view over stdin with language detection", async () => {
+test("passes the full 60-second WAV view over stdin with language detection and thread count", async () => {
   const input = wav(60 * 32_000);
   input[44] = 123;
   input[input.length - 1] = 45;
   fakeCli(`
     const args = Bun.argv.slice(2);
+    const threads = Number(args[args.indexOf('-t') + 1]);
+    if (!Number.isInteger(threads) || threads < 1 || threads > 16) process.exit(3);
     if (args[args.indexOf('-l') + 1] !== 'auto' || !args.includes('-')) process.exit(1);
     if (Bun.SHA256.hash(await Bun.stdin.arrayBuffer(), 'hex') !== '${Bun.SHA256.hash(input, "hex")}') process.exit(2);
     process.stdout.write('  Buenos días.\\n  Hello!  ');
@@ -118,4 +126,112 @@ test("passes the full 60-second WAV view over stdin with language detection", as
   expect(availableLocal()).toBe(true);
   const padded = Buffer.concat([Buffer.of(5), input, Buffer.of(6)]);
   expect(await transcribeLocal(padded.subarray(1, -1))).toBe("Buenos días. Hello!");
+});
+
+test("warm whisper-server binds a private 0700 Unix socket, is reused across takes, and validates WAV bytes", async () => {
+  const input = wav(32_000);
+  input[44] = 77;
+  input[input.length - 1] = 88;
+  const expectedHash = Bun.SHA256.hash(input, "hex");
+  const startsFile = join(dir, "starts");
+  const sockRecord = join(dir, "sockpath");
+  fakeServer(`
+    import { appendFileSync, statSync, writeFileSync } from "node:fs";
+    import { dirname } from "node:path";
+    const args = Bun.argv.slice(2);
+    const get = (flag: string) => args[args.indexOf(flag) + 1] ?? "";
+    const host = get("--host");
+    const threads = Number(get("-t"));
+    if (!host.endsWith(".sock") || args.includes("--request-path") || get("-l") !== "auto" || threads < 1 || threads > 16) process.exit(2);
+    if ((statSync(dirname(host)).mode & 0o777) !== 0o700) process.exit(3);
+    writeFileSync(${JSON.stringify(sockRecord)}, host);
+    appendFileSync(${JSON.stringify(startsFile)}, String(process.pid) + "\\n");
+    let count = 0;
+    Bun.serve({
+      unix: host,
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/health") return Response.json({ status: "ok" });
+        if (url.pathname !== "/inference") return new Response("nope", { status: 404 });
+        const form = await req.formData();
+        const file = form.get("file");
+        if (!(file instanceof Blob)) return new Response("missing", { status: 400 });
+        const hash = Bun.SHA256.hash(await file.arrayBuffer(), "hex");
+        if (hash !== ${JSON.stringify(expectedHash)}) return new Response("hash", { status: 400 });
+        count++;
+        if (count === 3) return Response.json({ text: "   " });
+        if (count === 4) return new Response("private server error", { status: 500 });
+        return Response.json({ text: "  Take " + count + "\\n ok  " });
+      },
+    });
+  `);
+  expect(availableLocal()).toBe(true);
+  expect(localBackend()).toBe("server");
+  wakeLocal();
+  const deadline = Date.now() + 2000;
+  while ((!Bun.file(startsFile).size) && Date.now() < deadline) await Bun.sleep(10);
+  expect(await transcribeLocal(input)).toBe("Take 1 ok");
+  expect(await transcribeLocal(input)).toBe("Take 2 ok");
+  await expect(transcribeLocal(input)).rejects.toThrow(/^Local transcription failed$/);
+  await expect(transcribeLocal(input)).rejects.toThrow(/^Local transcription failed$/);
+  const pids = (await Bun.file(startsFile).text()).trim().split("\n");
+  expect(pids).toHaveLength(1);
+  const pid = Number(pids[0]);
+  const sockPath = (await Bun.file(sockRecord).text()).trim();
+  await stopLocal();
+  expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
+  expect(Bun.file(sockPath).size).toBe(0);
+});
+
+test("aborting an in-flight whisper-server request rejects with AbortError and leaves the server usable", async () => {
+  const input = wav(32_000);
+  fakeServer(`
+    const args = Bun.argv.slice(2);
+    const get = (flag: string) => args[args.indexOf(flag) + 1] ?? "";
+    let calls = 0;
+    Bun.serve({
+      unix: get("--host"),
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/health") return Response.json({ status: "ok" });
+        calls++;
+        if (calls === 1) await Bun.sleep(2500);
+        return Response.json({ text: "recovered" });
+      },
+    });
+  `);
+  const controller = new AbortController();
+  const pending = transcribeLocal(input, controller.signal);
+  await Bun.sleep(120);
+  const t0 = Date.now();
+  controller.abort();
+  await expect(pending).rejects.toMatchObject({ name: "AbortError" });
+  expect(Date.now() - t0).toBeLessThan(1000);
+  expect(await transcribeLocal(input)).toBe("recovered");
+});
+
+test("falls back to whisper-cli when whisper-server fails to start", async () => {
+  fakeServer(`process.exit(1);`);
+  fakeCli(`await Bun.stdin.arrayBuffer(); process.stdout.write('cli fallback');`);
+  expect(await transcribeLocal(wav())).toBe("cli fallback");
+});
+
+test("hung whisper-server startup bounds wait and falls back to whisper-cli within the call budget", async () => {
+  const pidFile = join(dir, "hung.pid");
+  fakeServer(`
+    import { writeFileSync } from "node:fs";
+    writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+    await Bun.sleep(30_000);
+  `);
+  fakeCli(`await Bun.stdin.arrayBuffer(); process.stdout.write('cli after hang');`);
+  const stt = createLocalStt({ startTimeoutMs: 120, requestTimeoutMs: 2000 });
+  const t0 = Date.now();
+  try {
+    expect(await stt.transcribeLocal(wav())).toBe("cli after hang");
+    expect(Date.now() - t0).toBeLessThan(1000);
+    const hungPid = Number(await Bun.file(pidFile).text());
+    expect(() => process.kill(hungPid, 0)).toThrow(/ESRCH/);
+  } finally {
+    await stt.stopLocal();
+  }
 });
