@@ -13,7 +13,7 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	run_directory(OS.get_cmdline_user_args()[0])
+	await run_directory(OS.get_cmdline_user_args()[0])
 	print("%d tests, %d failures" % [tests, failures])
 	if tests == 0:
 		printerr("No tests found")
@@ -23,9 +23,9 @@ func _run() -> void:
 func run_directory(path: String) -> void:
 	for file: String in DirAccess.get_files_at(path):
 		if file.match("test_*.gd"):
-			run_script(path.path_join(file))
+			await run_script(path.path_join(file))
 	for child: String in DirAccess.get_directories_at(path):
-		run_directory(path.path_join(child))
+		await run_directory(path.path_join(child))
 
 
 func run_script(path: String) -> void:
@@ -39,6 +39,6 @@ func run_script(path: String) -> void:
 			print(path, ":", name)
 			tests += 1
 			var instance: Object = script.new()
-			instance.call(name)
+			await instance.call(name)
 			if instance is TestCase:
 				failures += (instance as TestCase).failures
