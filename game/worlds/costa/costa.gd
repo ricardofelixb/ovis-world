@@ -11,6 +11,7 @@ const Coastal := preload("res://decor/coastal/coastal.gd")
 const SessionState := preload("res://core/session.gd")
 const OLIVE_SCENE := preload("res://decor/botany/olive.tscn")
 const HEARTH_FIRE_SHADER := preload("hearth_fire.gdshader")
+const INFINITY_POOL_SHADER := preload("infinity_pool.gdshader")
 
 const HEARTH_CENTER := Vector3(-15.50, 0.0, 5.95)
 const HEARTH_FLAME_CENTER := Vector3(-15.50, 0.78, 5.74)
@@ -20,6 +21,15 @@ const LOW_NO_SHADOW_LIGHTS: Array[StringName] = [&"ArrivalEast", &"Board", &"Lou
 const FAR_FILL_LIGHTS: Array[StringName] = [
 	&"ArrivalWest", &"Threshold", &"SeaTerrace", &"ArchGallery", &"DividerBooks",
 	&"Library", &"StudyBooks", &"TerraceLanternWest", &"TerraceLanternEast",
+	&"TerraceLanternFarWest", &"TerraceLanternFarEast",
+	&"ResortLanternEastA", &"ResortLanternEastB",
+	&"ResortLanternWestA", &"ResortLanternWestB", &"ResortLanternWestC",
+	&"SconceNaveNW", &"SconceNaveNE", &"SconceNaveMidW", &"SconceNaveMidE",
+	&"SconceNaveSW", &"SconceNaveSE", &"SconceNorthFireside", &"SconceNorthEast",
+	&"SconceSouthStudy", &"SconceSouthDivider", &"SconceSouthGallery",
+	&"SconceSouthTerraceW", &"SconceSouthTerraceE", &"SconceStudyWest", &"SconceLoungeEast",
+	&"ArchUplightNaveNW", &"ArchUplightNaveNE", &"ArchUplightNaveSW", &"ArchUplightNaveSE",
+	&"ArchUplightStudyN", &"ArchUplightStudyS",
 ]
 const DETAIL_PROBES: Array[StringName] = [&"SeaTerraceRefl", &"FiresideRefl"]
 const FLOOR_LAYER := 3
@@ -57,6 +67,7 @@ var _neon_signs: Array[Neon] = []
 var _profile: WorldProfile
 var _session: SessionState
 var _warmup_probe: ReflectionProbe
+var _pool_mat: ShaderMaterial
 
 
 func _init() -> void:
@@ -74,6 +85,7 @@ func _init() -> void:
 func _ready() -> void:
 	RenderingServer.instance_set_ignore_culling(($NightGI as LightmapGI).get_instance(), true)
 	_bind_coastal_pbr()
+	_bind_infinity_pool()
 	_populate_planter_pots()
 	_build_hearth_flames()
 	_build_rain_curtain()
@@ -114,6 +126,21 @@ func _bind_coastal_pbr() -> void:
 	var bark_ao := load("res://decor/finishes/bark_ao.res") as Texture2D
 	coastal.bind_pbr_textures("bark", bark_color, bark_normal, bark_ao, 1.0)
 	coastal.bind_pbr_textures("pine_bark", bark_color, bark_normal, bark_ao, 1.0)
+
+
+func _bind_infinity_pool() -> void:
+	var pool := get_node_or_null("Villa/InfinityWater") as MeshInstance3D
+	if pool == null:
+		return
+	_pool_mat = ShaderMaterial.new()
+	_pool_mat.shader = INFINITY_POOL_SHADER
+	pool.material_override = _pool_mat
+	pool.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	pool.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
+
+
+func infinity_pool_material() -> ShaderMaterial:
+	return _pool_mat
 
 
 func _populate_planter_pots() -> void:
@@ -258,6 +285,9 @@ func _apply_graphics(preset: String, live := true) -> void:
 
 	coastal.set_low_detail(low)
 	coastal.set_reflections(_session.graphics.enabled("ssr"))
+	if _pool_mat:
+		_pool_mat.set_shader_parameter(&"low_detail", low)
+		_pool_mat.set_shader_parameter(&"reflections", _session.graphics.enabled("ssr"))
 
 	for light_name: StringName in LOW_NO_SHADOW_LIGHTS:
 		var light := $Lighting.get_node_or_null(NodePath(light_name)) as Light3D

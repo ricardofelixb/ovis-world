@@ -36,11 +36,12 @@ distance_fade_length = 6.0
 
 [node name="TerraceLanternWest" type="OmniLight3D" parent="."]
 position = Vector3(-3.3, 0.96, -8.35)
-light_color = Color(1, 0.72, 0.38, 1)
-light_energy = 2.6
-light_specular = 0.14
+light_color = Color(1, 0.68, 0.34, 1)
+light_energy = 1.85
+light_specular = 0.16
 light_cull_mask = 1
-omni_range = 5.2
+omni_range = 4.8
+omni_attenuation = 1.55
 omni_shadow_mode = 0
 shadow_enabled = false
 distance_fade_enabled = true
@@ -49,15 +50,114 @@ distance_fade_length = 6.0
 
 [node name="TerraceLanternEast" type="OmniLight3D" parent="."]
 position = Vector3(3.3, 0.96, -8.35)
-light_color = Color(1, 0.72, 0.38, 1)
-light_energy = 2.6
-light_specular = 0.14
+light_color = Color(1, 0.68, 0.34, 1)
+light_energy = 1.85
+light_specular = 0.16
 light_cull_mask = 1
-omni_range = 5.2
+omni_range = 4.8
+omni_attenuation = 1.55
 omni_shadow_mode = 0
 shadow_enabled = false
 distance_fade_enabled = true
 distance_fade_begin = 20.0
+distance_fade_length = 6.0
+
+[node name="TerraceLanternFarWest" type="OmniLight3D" parent="."]
+position = Vector3(-29.22, 1.06, -8.85)
+light_color = Color(1, 0.68, 0.34, 1)
+light_energy = 1.35
+light_specular = 0.14
+light_cull_mask = 1
+omni_range = 4.2
+omni_attenuation = 1.6
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+
+[node name="TerraceLanternFarEast" type="OmniLight3D" parent="."]
+position = Vector3(16.92, 1.06, -8.85)
+light_color = Color(1, 0.68, 0.34, 1)
+light_energy = 1.35
+light_specular = 0.14
+light_cull_mask = 1
+omni_range = 4.2
+omni_attenuation = 1.6
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+
+[node name="ResortLanternEastA" type="OmniLight3D" parent="."]
+position = Vector3(6.15, 0.28, -8.22)
+light_color = Color(1, 0.66, 0.3, 1)
+light_energy = 1.05
+light_specular = 0.18
+light_cull_mask = 1
+omni_range = 3.8
+omni_attenuation = 1.65
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+
+[node name="ResortLanternEastB" type="OmniLight3D" parent="."]
+position = Vector3(10.95, 0.34, -8.22)
+light_color = Color(1, 0.66, 0.3, 1)
+light_energy = 1.1
+light_specular = 0.18
+light_cull_mask = 1
+omni_range = 3.8
+omni_attenuation = 1.65
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+
+[node name="ResortLanternWestA" type="OmniLight3D" parent="."]
+position = Vector3(-6.15, 0.28, -8.22)
+light_color = Color(1, 0.66, 0.3, 1)
+light_energy = 1.05
+light_specular = 0.18
+light_cull_mask = 1
+omni_range = 3.8
+omni_attenuation = 1.65
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+
+[node name="ResortLanternWestB" type="OmniLight3D" parent="."]
+position = Vector3(-10.95, 0.34, -8.22)
+light_color = Color(1, 0.66, 0.3, 1)
+light_energy = 1.1
+light_specular = 0.18
+light_cull_mask = 1
+omni_range = 3.8
+omni_attenuation = 1.65
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+
+[node name="ResortLanternWestC" type="OmniLight3D" parent="."]
+position = Vector3(-13.5, 0.3, -7.35)
+light_color = Color(1, 0.66, 0.3, 1)
+light_energy = 1.05
+light_specular = 0.18
+light_cull_mask = 1
+omni_range = 3.8
+omni_attenuation = 1.65
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 18.0
 distance_fade_length = 6.0
 
 [node name="Arrival" type="SpotLight3D" parent="."]
@@ -254,6 +354,333 @@ light_bake_mode = 1
 light_energy = 2.25
 omni_range = 5.4
 omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+
+[node name="SconceNaveNW" type="OmniLight3D" parent="."]
+position = Vector3(-2.4, 2.24, -6.08)
+light_color = Color(1, 0.77, 0.5, 1)
+light_energy = 0.56
+light_specular = 0.1
+light_volumetric_fog_energy = 0.03
+light_cull_mask = 1
+omni_range = 3.8
+omni_attenuation = 1.45
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_length = 6.0
+
+[node name="SconceNaveNE" type="OmniLight3D" parent="."]
+position = Vector3(2.4, 2.24, -6.08)
+light_color = Color(1, 0.77, 0.5, 1)
+light_energy = 0.56
+light_specular = 0.1
+light_volumetric_fog_energy = 0.03
+light_cull_mask = 1
+omni_range = 3.8
+omni_attenuation = 1.45
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_length = 6.0
+
+[node name="SconceNaveMidW" type="OmniLight3D" parent="."]
+position = Vector3(-2.4, 2.24, 1.0)
+light_color = Color(1, 0.77, 0.5, 1)
+light_energy = 0.56
+light_specular = 0.1
+light_volumetric_fog_energy = 0.03
+light_cull_mask = 1
+omni_range = 3.8
+omni_attenuation = 1.45
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_length = 6.0
+
+[node name="SconceNaveMidE" type="OmniLight3D" parent="."]
+position = Vector3(2.4, 2.24, 1.0)
+light_color = Color(1, 0.77, 0.5, 1)
+light_energy = 0.56
+light_specular = 0.1
+light_volumetric_fog_energy = 0.03
+light_cull_mask = 1
+omni_range = 3.8
+omni_attenuation = 1.45
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_length = 6.0
+
+[node name="SconceNaveSW" type="OmniLight3D" parent="."]
+position = Vector3(-2.4, 2.24, 6.08)
+light_color = Color(1, 0.77, 0.5, 1)
+light_energy = 0.56
+light_specular = 0.1
+light_volumetric_fog_energy = 0.03
+light_cull_mask = 1
+omni_range = 3.8
+omni_attenuation = 1.45
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_length = 6.0
+
+[node name="SconceNaveSE" type="OmniLight3D" parent="."]
+position = Vector3(2.4, 2.24, 6.08)
+light_color = Color(1, 0.77, 0.5, 1)
+light_energy = 0.56
+light_specular = 0.1
+light_volumetric_fog_energy = 0.03
+light_cull_mask = 1
+omni_range = 3.8
+omni_attenuation = 1.45
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_length = 6.0
+
+[node name="SconceNorthFireside" type="OmniLight3D" parent="."]
+position = Vector3(-18.6, 2.24, -5.77)
+light_color = Color(1, 0.77, 0.5, 1)
+light_energy = 0.56
+light_specular = 0.1
+light_volumetric_fog_energy = 0.03
+light_cull_mask = 1
+omni_range = 3.8
+omni_attenuation = 1.45
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_length = 6.0
+
+[node name="SconceNorthEast" type="OmniLight3D" parent="."]
+position = Vector3(12.2, 2.24, -5.77)
+light_color = Color(1, 0.77, 0.5, 1)
+light_energy = 0.56
+light_specular = 0.1
+light_volumetric_fog_energy = 0.03
+light_cull_mask = 1
+omni_range = 3.8
+omni_attenuation = 1.45
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_length = 6.0
+
+[node name="SconceSouthStudy" type="OmniLight3D" parent="."]
+position = Vector3(-23.6, 2.24, 5.77)
+light_color = Color(1, 0.77, 0.5, 1)
+light_energy = 0.56
+light_specular = 0.1
+light_volumetric_fog_energy = 0.03
+light_cull_mask = 1
+omni_range = 3.8
+omni_attenuation = 1.45
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_length = 6.0
+
+[node name="SconceSouthDivider" type="OmniLight3D" parent="."]
+position = Vector3(-18.6, 2.24, 5.77)
+light_color = Color(1, 0.77, 0.5, 1)
+light_energy = 0.56
+light_specular = 0.1
+light_volumetric_fog_energy = 0.03
+light_cull_mask = 1
+omni_range = 3.8
+omni_attenuation = 1.45
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_length = 6.0
+
+[node name="SconceSouthGallery" type="OmniLight3D" parent="."]
+position = Vector3(-7.5, 2.24, 5.77)
+light_color = Color(1, 0.77, 0.5, 1)
+light_energy = 0.56
+light_specular = 0.1
+light_volumetric_fog_energy = 0.03
+light_cull_mask = 1
+omni_range = 3.8
+omni_attenuation = 1.45
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_length = 6.0
+
+[node name="SconceSouthTerraceW" type="OmniLight3D" parent="."]
+position = Vector3(7.5, 2.24, 5.77)
+light_color = Color(1, 0.77, 0.5, 1)
+light_energy = 0.56
+light_specular = 0.1
+light_volumetric_fog_energy = 0.03
+light_cull_mask = 1
+omni_range = 3.8
+omni_attenuation = 1.45
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_length = 6.0
+
+[node name="SconceSouthTerraceE" type="OmniLight3D" parent="."]
+position = Vector3(12.2, 2.24, 5.77)
+light_color = Color(1, 0.77, 0.5, 1)
+light_energy = 0.56
+light_specular = 0.1
+light_volumetric_fog_energy = 0.03
+light_cull_mask = 1
+omni_range = 3.8
+omni_attenuation = 1.45
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_length = 6.0
+
+[node name="SconceStudyWest" type="OmniLight3D" parent="."]
+position = Vector3(-28.11, 2.24, 0.0)
+light_color = Color(1, 0.77, 0.5, 1)
+light_energy = 0.62
+light_specular = 0.1
+light_volumetric_fog_energy = 0.03
+light_cull_mask = 1
+omni_range = 4.0
+omni_attenuation = 1.45
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_length = 6.0
+
+[node name="SconceLoungeEast" type="OmniLight3D" parent="."]
+position = Vector3(16.37, 2.24, 0.0)
+light_color = Color(1, 0.77, 0.5, 1)
+light_energy = 0.6
+light_specular = 0.1
+light_volumetric_fog_energy = 0.03
+light_cull_mask = 1
+omni_range = 3.9
+omni_attenuation = 1.45
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_length = 6.0
+
+[node name="ArchUplightNaveNW" type="SpotLight3D" parent="."]
+position = Vector3(-2.35, 3.05, -2.6)
+rotation_degrees = Vector3(72, 90, 0)
+light_color = Color(1, 0.78, 0.52, 1)
+light_energy = 0.78
+light_specular = 0.05
+light_volumetric_fog_energy = 0.02
+light_cull_mask = 1
+spot_range = 3.9
+spot_attenuation = 1.45
+spot_angle = 60.0
+spot_angle_attenuation = 0.8
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+
+[node name="ArchUplightNaveNE" type="SpotLight3D" parent="."]
+position = Vector3(2.35, 3.05, -2.6)
+rotation_degrees = Vector3(72, -90, 0)
+light_color = Color(1, 0.78, 0.52, 1)
+light_energy = 0.78
+light_specular = 0.05
+light_volumetric_fog_energy = 0.02
+light_cull_mask = 1
+spot_range = 3.9
+spot_attenuation = 1.45
+spot_angle = 60.0
+spot_angle_attenuation = 0.8
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+
+[node name="ArchUplightNaveSW" type="SpotLight3D" parent="."]
+position = Vector3(-2.35, 3.05, 3.6)
+rotation_degrees = Vector3(72, 90, 0)
+light_color = Color(1, 0.78, 0.52, 1)
+light_energy = 0.74
+light_specular = 0.05
+light_volumetric_fog_energy = 0.02
+light_cull_mask = 1
+spot_range = 3.7
+spot_attenuation = 1.45
+spot_angle = 58.0
+spot_angle_attenuation = 0.8
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+
+[node name="ArchUplightNaveSE" type="SpotLight3D" parent="."]
+position = Vector3(2.35, 3.05, 3.6)
+rotation_degrees = Vector3(72, -90, 0)
+light_color = Color(1, 0.78, 0.52, 1)
+light_energy = 0.74
+light_specular = 0.05
+light_volumetric_fog_energy = 0.02
+light_cull_mask = 1
+spot_range = 3.7
+spot_attenuation = 1.45
+spot_angle = 58.0
+spot_angle_attenuation = 0.8
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+
+[node name="ArchUplightStudyN" type="SpotLight3D" parent="."]
+position = Vector3(-28.45, 3.74, -2.42)
+rotation_degrees = Vector3(90, 0, 0)
+light_color = Color(1, 0.76, 0.48, 1)
+light_energy = 0.85
+light_specular = 0.05
+light_volumetric_fog_energy = 0.02
+light_cull_mask = 1
+spot_range = 2.4
+spot_attenuation = 1.4
+spot_angle = 68.0
+spot_angle_attenuation = 0.75
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+
+[node name="ArchUplightStudyS" type="SpotLight3D" parent="."]
+position = Vector3(-28.45, 3.74, 2.42)
+rotation_degrees = Vector3(90, 0, 0)
+light_color = Color(1, 0.76, 0.48, 1)
+light_energy = 0.85
+light_specular = 0.05
+light_volumetric_fog_energy = 0.02
+light_cull_mask = 1
+spot_range = 2.4
+spot_attenuation = 1.4
+spot_angle = 68.0
+spot_angle_attenuation = 0.75
 shadow_enabled = false
 distance_fade_enabled = true
 distance_fade_begin = 18.0
