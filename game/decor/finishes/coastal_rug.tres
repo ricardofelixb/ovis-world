@@ -1,0 +1,23 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://decor/finishes/coastal_rug_color.res" id="1_color"]
+[ext_resource type="Texture2D" path="res://decor/finishes/coastal_rug_normal.res" id="2_normal"]
+[ext_resource type="Texture2D" path="res://decor/finishes/coastal_rug_ao.res" id="3_ao"]
+
+[resource]
+resource_name = "Coastal rug · chunky woven Mediterranean bouclé, scanned"
+albedo_texture = ExtResource("1_color")
+metallic_specular = 0.18
+roughness_texture = ExtResource("1_color")
+roughness_texture_channel = 3
+normal_enabled = true
+normal_scale = 1.25
+normal_texture = ExtResource("2_normal")
+rim_enabled = true
+rim = 0.16
+rim_tint = 0.78
+ao_enabled = true
+ao_light_affect = 0.28
+ao_texture = ExtResource("3_ao")
+uv1_scale = Vector3(1.15, 1.15, 1)
+texture_filter = 5

@@ -872,3 +872,129 @@ game/decor/finishes/wool_rug_normal.res:
   retrieved: 2026-12-25
   size: [1024, 1024]
   sha256: c46308a92d3ca63ee3e3e6fd1303cbf8c0896388c76bdb25dcf20c04c9131a9b
+game/decor/finishes/cliff_limestone_ao.res:
+  source: https://polyhaven.com/a/marble_cliff_04
+  author: Amal Kumar
+  licence: CC0
+  retrieved: 2026-12-26
+  size: [2048, 2048]
+  sha256: 794d4720d5f5e4d7defb0c6175e95c2a5a5776c70617a2c1553356d336b39431
+game/decor/finishes/cliff_limestone_color.res:
+  source: https://polyhaven.com/a/marble_cliff_04
+  author: Amal Kumar
+  licence: CC0
+  retrieved: 2026-12-26
+  size: [2048, 2048]
+  sha256: f436ce88237a3011dbb7c9ff33c0a06235c1c636fee7b41b2110131742ea0a75
+game/decor/finishes/cliff_limestone_normal.res:
+  source: https://polyhaven.com/a/marble_cliff_04
+  author: Amal Kumar
+  licence: CC0
+  retrieved: 2026-12-26
+  size: [2048, 2048]
+  sha256: 4bc937980fe5d190671c76a5265dcb933a4c0001ab627a7bf4baa1ac52c7c82e
+game/decor/finishes/coastal_cedar_ao.res:
+  source: https://polyhaven.com/a/oak_wood_planks
+  author: Dimitrios Savva
+  licence: CC0
+  retrieved: 2026-12-26
+  size: [2048, 2048]
+  sha256: 1b3b4ac2b4fc4bac2f7567d048eac622e4ae258b621f685f63e7cdc53e18fca2
+game/decor/finishes/coastal_cedar_color.res:
+  source: https://polyhaven.com/a/oak_wood_planks
+  author: Dimitrios Savva
+  licence: CC0
+  retrieved: 2026-12-26
+  size: [2048, 2048]
+  sha256: 955afd5879fa9a4cf1090141d255cb21f1aa863469fbba615ab3b08395c95d3d
+game/decor/finishes/coastal_cedar_normal.res:
+  source: https://polyhaven.com/a/oak_wood_planks
+  author: Dimitrios Savva
+  licence: CC0
+  retrieved: 2026-12-26
+  size: [2048, 2048]
+  sha256: 27599743a5354bf8a2f8515412ed0dec80cbe09f36b9f7f96b9564f24b16f095
+game/decor/finishes/coastal_rug_ao.res:
+  source: https://polyhaven.com/a/waffle_pique_cotton
+  author: colormass, Rico Cilliers
+  licence: CC0
+  retrieved: 2026-12-26
+  size: [1024, 1024]
+  sha256: ee1e42385608fc7cbc3fccc5add34c38a0a9b52a3e63b9d10c9022df0bfb19ee
+game/decor/finishes/coastal_rug_color.res:
+  source: https://polyhaven.com/a/waffle_pique_cotton
+  author: colormass, Rico Cilliers
+  licence: CC0
+  retrieved: 2026-12-26
+  size: [1024, 1024]
+  sha256: c69a1796fccb5f6a9c9de598f1c6a2db4a7983db4418da5172a1de87ed2b3982
+game/decor/finishes/coastal_rug_normal.res:
+  source: https://polyhaven.com/a/waffle_pique_cotton
+  author: colormass, Rico Cilliers
+  licence: CC0
+  retrieved: 2026-12-26
+  size: [1024, 1024]
+  sha256: 58061e92c2bbdc124668f7e1e3c9bf9f158290c21f70bf9b7c232147e23b9e52
+game/decor/finishes/lime_plaster_ao.res:
+  source: https://polyhaven.com/a/plastered_wall_03
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-26
+  size: [2048, 2048]
+  sha256: cb6579b40da704aeff47820422c5a35b46c304eea0d0e55a571ceaf3c7bb28c8
+game/decor/finishes/lime_plaster_color.res:
+  source: https://polyhaven.com/a/plastered_wall_03
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-26
+  size: [2048, 2048]
+  sha256: 3b6dd399c786e5e8a3c32432492fbb1f37b1cbc88c2db4f45562a35c4ef09f3e
+game/decor/finishes/lime_plaster_normal.res:
+  source: https://polyhaven.com/a/plastered_wall_03
+  author: Rob Tuytel
+  licence: CC0
+  retrieved: 2026-12-26
+  size: [2048, 2048]
+  sha256: 36e1481abd0e9e5a184dff1aa726d57106136990293f02b365096f69551c9c4a
+game/decor/finishes/limestone_tile_ao.res:
+  source: https://polyhaven.com/a/patio_tiles
+  author: Dario Barresi
+  licence: CC0
+  retrieved: 2026-12-26
+  size: [2048, 2048]
+  sha256: a40d2614196331bfb9b775b6615b29e6af20a93e0bc92522b98e56c82e248756
+game/decor/finishes/limestone_tile_color.res:
+  source: https://polyhaven.com/a/patio_tiles
+  author: Dario Barresi
+  licence: CC0
+  retrieved: 2026-12-26
+  size: [2048, 2048]
+  sha256: c80b676120717bb1b8504e93862b9624206b583ec37c5e2532035fc49890cac2
+game/decor/finishes/limestone_tile_normal.res:
+  source: https://polyhaven.com/a/patio_tiles
+  author: Dario Barresi
+  licence: CC0
+  retrieved: 2026-12-26
+  size: [2048, 2048]
+  sha256: fc9c7ae6bacb50552893c14e0c11675e63b7fbddd342310a36c14be4ccbbb83e
+game/decor/finishes/terracotta_tile_ao.res:
+  source: https://polyhaven.com/a/terracotta_floor_tiles
+  author: Dimitrios Savva
+  licence: CC0
+  retrieved: 2026-12-26
+  size: [2048, 2048]
+  sha256: 8f2d207734be845bb72362fbd2f0bd8b1d776ba08967c956efabea035d5e2dd9
+game/decor/finishes/terracotta_tile_color.res:
+  source: https://polyhaven.com/a/terracotta_floor_tiles
+  author: Dimitrios Savva
+  licence: CC0
+  retrieved: 2026-12-26
+  size: [2048, 2048]
+  sha256: 726c0bfe3f488302527a451c46ebc06a6b677f267c98c794e37ab1ac781f4733
+game/decor/finishes/terracotta_tile_normal.res:
+  source: https://polyhaven.com/a/terracotta_floor_tiles
+  author: Dimitrios Savva
+  licence: CC0
+  retrieved: 2026-12-26
+  size: [2048, 2048]
+  sha256: 067505517065cde85e67033863cea033fedc51c69c5dd1ca4cb45b66e6b4e991
