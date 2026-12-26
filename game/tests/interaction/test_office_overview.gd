@@ -914,3 +914,35 @@ func test_lift_and_overview_follow_floors_above_a_dropped_one() -> void:
 	root.push_input(_key(KEY_ESCAPE))
 	check(loader.binder.stations[0].key == "d0" and not controls.walk.seated, "Escape returns to the floor left behind")
 	_teardown()
+
+
+func test_break_laptop_and_overview_recall() -> void:
+	_office()
+	var map := _navigation_map()
+	var binder := loader.binder
+	var home := binder.seating.location("a")
+	var chord := _key(KEY_D)
+	chord.alt_pressed = true
+	controls._aim = controls._people["a"]
+	root.push_input(chord)
+	var place := binder.seating.location("a")
+	check(place.x == home.x and place.y > 12, "Alt+D sends Atlas to the lounge")
+	if place.y > 12:
+		check(controls._vacancies.has(home.y) and binder.floors[0].waiting == 1, "desk freed, alert preserved")
+		var laptop := binder.desk_for_agent("a")
+		check(laptop.has_node("monitor_surface") and laptop.visible, "a real terminal screen")
+		chord.echo = true
+		root.push_input(chord)
+		check(binder.seating.location("a") == place, "held chord cannot recall")
+		controls._jump_to("a")
+		root.push_input(_key(KEY_E))
+		check(controls.walk.seated and session.focused_agent_key == "a", "E opens the laptop")
+		root.push_input(_chord())
+		controls.overview.desks.hover = place.y
+		root.push_input(_key(KEY_ENTER))
+		check(binder.seating.location("a") == home, "Enter recalls from overview")
+		check(controls.walk.seated and session.focused_agent_key == "a", "ready for input during recall")
+		check(not _leaked(), "office shortcuts stay out of terminal")
+	controls._cancel()
+	_teardown()
+	NavigationServer3D.free_rid(map)
