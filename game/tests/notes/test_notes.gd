@@ -119,7 +119,7 @@ func _exercise(root: Window, peer: Peer, paths: Array) -> void:
 	if not notes.editor.editable:
 		return
 	var title := root.gui_get_focus_owner() as LineEdit
-	title.text = "Seed list"
+	title.text = "Seed   list"
 	notes.editor.text = "# Plants\n- [ ] **Basil**"
 	notes.editor.text_changed.emit()
 	var timer: Timer = notes.get("_autosave")
@@ -158,3 +158,23 @@ func _exercise(root: Window, peer: Peer, paths: Array) -> void:
 	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "revision":"fresh"})
 	_key(root, KEY_ESCAPE)
 	check(not notes.visible, "recovered by choosing another title")
+
+
+func test_literal_tasks_do_not_toggle_in_code() -> void:
+	var field := preload("res://core/interaction/journal_editor.gd").new()
+	var root := (Engine.get_main_loop() as SceneTree).root
+	root.add_child(field)
+	field.size = Vector2(500, 500)
+	for fence: String in ["```", "~~~~"]:
+		field.text = fence + "md\n- [ ] Example\n" + fence + "\n- [ ] Real"
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = true
+		click.position = field._box(1, 2).get_center()
+		field._gui_input(click)
+		check(field.get_line(1) == "- [ ] Example", "clicking inside a code sample leaves its text alone")
+		field.toggle_task(1)
+		check(field.get_line(1) == "- [ ] Example", "a template is literal")
+		field.toggle_task(3)
+		check(field.get_line(3) == "- [x] Real", "a task after the fence still toggles")
+	field.free()
