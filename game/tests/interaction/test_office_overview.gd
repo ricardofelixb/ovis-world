@@ -992,3 +992,27 @@ func test_full_floor_swap_uses_the_selected_lead_and_keeps_both_sessions() -> vo
 	controls._cancel()
 	_teardown()
 	NavigationServer3D.free_rid(map)
+
+
+func test_laptop_keeps_workspace_notebook_and_shortcuts() -> void:
+	_office()
+	var map := _navigation_map()
+	var chord := _key(KEY_D)
+	chord.alt_pressed = true
+	_sit("a")
+	root.push_input(chord)
+	var binder := loader.binder
+	check(not controls.walk.seated and binder.seating.location("a").y > 12, "stand and send on break")
+	var home := binder.seating.home("a")
+	controls._fade_to(controls._people["a"])
+	var notebook := _key(KEY_N, true)
+	notebook.ctrl_pressed = true
+	root.push_input(notebook)
+	check(controls.notes.visible, "open the workspace notebook at the laptop")
+	root.push_input(_key(KEY_ESCAPE))
+	root.push_input(chord)
+	check(binder.seating.location("a").y == home, "recall from laptop")
+	check(not _leaked(), "no shortcuts reach the shell")
+	controls._cancel()
+	_teardown()
+	NavigationServer3D.free_rid(map)
