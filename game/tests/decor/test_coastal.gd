@@ -282,3 +282,13 @@ func test_api_ssr_night_cabin_lights_motion_and_static_shader() -> void:
 
 	_unmount(coastal)
 	check(not is_instance_valid(coastal), "Clean teardown frees Coastal instance")
+
+
+func test_cove_has_a_deeper_channel_between_rocky_shallows() -> void:
+	var coast := CoastalScript.new()
+	for z: int in range(-75, -161, -5):
+		var channel_depth := CoastalScript.OCEAN_LEVEL - coast.terrain_height(0.0, z)
+		var shelf_depth := CoastalScript.OCEAN_LEVEL - coast.terrain_height(-24.0, z)
+		check(channel_depth > 5.0 and channel_depth > shelf_depth + 2.0,
+			"Open water is deeper than the west shelf at z=%d, got %.1f and %.1f m" % [z, channel_depth, shelf_depth])
+	coast.free()

@@ -186,14 +186,15 @@ void fragment() {
 	bool has_underwater_geo = false;
 	if (raw_scene_depth > 0.0001) {
 		vec4 scene_view = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, raw_scene_depth, 1.0);
-		float scene_z = scene_view.z / max(abs(scene_view.w), 1e-5);
-		float ray_thick = max(VERTEX.z - scene_z, 0.0);
-		float view_down = max(abs(normalize(CAMERA_POSITION_WORLD - v_world_pos).y), 0.14);
-		scene_col_m = clamp(ray_thick * view_down, 0.0, 24.0);
-		has_underwater_geo = (scene_z < VERTEX.z - 0.02);
+		vec3 bed = scene_view.xyz / max(abs(scene_view.w), 1e-5);
+		float column = (INV_VIEW_MATRIX * vec4(VERTEX - bed, 0.0)).y;
+		scene_col_m = clamp(column, 0.0, 24.0);
+		has_underwater_geo = bed.z < VERTEX.z - 0.02;
 	}
-	// Blend terrain vertex depth with real depth_tex water column so 3D rocks, submerged boulders & cliffs get accurate clarity & foam!
-	float eff_depth_m = min(v_depth * 13.5, scene_col_m);
+	// Blend local depth under the waves with the bed along the view ray.
+	// At grazing angles the ray can hit a distant bank across the channel.
+	float grid_depth = v_depth * 13.5;
+	float eff_depth_m = mix(grid_depth, min(grid_depth, scene_col_m), 0.72);
 	float d = clamp(eff_depth_m / 11.5, 0.0, 1.0);
 	float shallow_t = smoothstep(0.0, 0.38, d);
 	float mid_t = smoothstep(0.18, 0.78, d);
@@ -212,9 +213,9 @@ void fragment() {
 	}
 
 	// Serene Mediterranean water absorption: luminous crystal turquoise cove -> marine teal -> cerulean-sapphire Aegean!
-	vec3 col_aqua_day = vec3(0.042, 0.42, 0.41) + vec3(0.06, 0.095, 0.075) * caust;
-	vec3 col_emerald_day = vec3(0.025, 0.22, 0.31);
-	vec3 col_sapphire_day = vec3(0.022, 0.115, 0.250);
+	vec3 col_aqua_day = vec3(0.015, 0.32, 0.29) + vec3(0.06, 0.095, 0.075) * caust;
+	vec3 col_emerald_day = vec3(0.006, 0.17, 0.21);
+	vec3 col_sapphire_day = vec3(0.004, 0.061, 0.132);
 	vec3 water_day = mix(col_aqua_day, col_emerald_day, shallow_t);
 	water_day = mix(water_day, col_sapphire_day, mid_t);
 
@@ -227,6 +228,7 @@ void fragment() {
 	vec3 water_night = mix(col_aqua_night, col_deep_night, smoothstep(0.05, 0.45, d));
 
 	vec3 water_base = mix(water_night, water_day, daylight);
+	vec3 transmitted = vec3(0.0);
 	water_base = mix(water_base, water_base * vec3(1.10, 0.88, 0.84), golden_hour * 0.40);
 
 	// --- Crystal-clear shallow rocky seabed refraction (< 5.2m): submerged pale sandbars, pebbles & 3D boulders! ---
@@ -246,12 +248,15 @@ void fragment() {
 		vec3 seabed_rgb = textureLod(screen_tex, sample_uv, 0.0).rgb;
 		// Add crisp sunlit caustics + pebble micro-dapple on the visible underwater floor & 3D submerged boulders
 		float pebble_glint = vnoise_grad(wp * 2.8 + vec2(1.9, -3.4)).x;
-		vec3 seabed_lit = seabed_rgb * (1.08 + 0.16 * pebble_glint)
-			+ sun_color * (caust * 0.68 * daylight * (0.55 + 0.45 * pebble_glint));
+		vec3 seabed_lit = seabed_rgb * (0.92 + 0.16 * pebble_glint + caust * 0.65);
 		// Physically grounded Beer-Lambert depth absorption (red absorbs fast -> luminous crystal turquoise clarity!)
-		vec3 beer_trans = exp(-eff_depth_m * vec3(0.36, 0.095, 0.075));
-		float clarity = clamp(exp(-eff_depth_m * 0.24) * (1.0 - smoothstep(3.6, 5.2, eff_depth_m)), 0.0, 0.94);
-		water_base = mix(water_base, seabed_lit * beer_trans, clarity * (0.35 + 0.65 * daylight));
+		// The screen sample is already lit. Apply absorption along the
+		// viewing ray and add it once, outside the water lighting pass.
+		float path = eff_depth_m / max(0.66, dot(NORMAL, VIEW));
+		vec3 beer_trans = exp(-path * vec3(0.62, 0.20, 0.145));
+		float clarity = (1.0 - smoothstep(0.0, 5.2, eff_depth_m)) * (0.35 + 0.58 * daylight);
+		transmitted = seabed_lit * beer_trans * clarity;
+		water_base *= 1.0 - clarity;
 	}
 
 	// Subtle dark hull shadow tint directly beneath anchored yacht & sailboat!
@@ -372,7 +377,7 @@ void fragment() {
 	// broken wave-perturbed silver moonlight ripples shimmer across the dark sea!
 	float night_spec_damp = smoothstep(0.05, 0.38, daylight);
 	RADIANCE = vec4(0.0, 0.0, 0.0, 1.0 - foam * 0.78);
-	EMISSION = max(final_emit, vec3(0.0));
+	EMISSION = max(final_emit + transmitted * (1.0 - fresnel) * (1.0 - foam), vec3(0.0));
 	ALBEDO = max(final_albedo, vec3(0.0));
 	ROUGHNESS = clamp(mix(mix(0.26, 0.075, night_spec_damp) + 0.08 * rain_amount, 0.68, foam), 0.06, 0.85);
 	SPECULAR = mix(0.04, 0.58, night_spec_damp) * (1.0 - foam * 0.70);
