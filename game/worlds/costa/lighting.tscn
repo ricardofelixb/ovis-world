@@ -1,0 +1,305 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://worlds/costa/alabaster_pendant.gd" id="pendant"]
+
+[node name="Lighting" type="Node3D"]
+
+[node name="Moon" type="SpotLight3D" parent="."]
+position = Vector3(2.2, 6.2, -11.4)
+rotation_degrees = Vector3(-28, 166, 0)
+light_color = Color(0.56, 0.74, 1, 1)
+light_energy = 5.4
+light_cull_mask = 1
+spot_range = 24.0
+spot_angle = 46.0
+shadow_enabled = true
+shadow_caster_mask = 1
+distance_fade_enabled = true
+distance_fade_begin = 24.0
+distance_fade_shadow = 20.0
+distance_fade_length = 6.0
+
+[node name="HearthFire" type="OmniLight3D" parent="."]
+position = Vector3(-15.5, 0.90, 4.92)
+light_color = Color(1, 0.54, 0.18, 1)
+light_energy = 4.6
+light_specular = 0.22
+light_cull_mask = 1
+omni_range = 9.2
+omni_shadow_mode = 0
+shadow_enabled = true
+shadow_caster_mask = 1
+distance_fade_enabled = true
+distance_fade_begin = 22.0
+distance_fade_shadow = 16.0
+distance_fade_length = 6.0
+
+[node name="TerraceLanternWest" type="OmniLight3D" parent="."]
+position = Vector3(-3.3, 0.96, -8.35)
+light_color = Color(1, 0.72, 0.38, 1)
+light_energy = 2.6
+light_specular = 0.14
+light_cull_mask = 1
+omni_range = 5.2
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 20.0
+distance_fade_length = 6.0
+
+[node name="TerraceLanternEast" type="OmniLight3D" parent="."]
+position = Vector3(3.3, 0.96, -8.35)
+light_color = Color(1, 0.72, 0.38, 1)
+light_energy = 2.6
+light_specular = 0.14
+light_cull_mask = 1
+omni_range = 5.2
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 20.0
+distance_fade_length = 6.0
+
+[node name="Arrival" type="SpotLight3D" parent="."]
+position = Vector3(0, 5.1, 2.35)
+rotation_degrees = Vector3(-64, 0, 0)
+light_color = Color(1, 0.87, 0.72, 1)
+light_energy = 2.0
+light_volumetric_fog_energy = 0.08
+light_cull_mask = 1
+spot_range = 9.0
+spot_angle = 50.0
+shadow_enabled = true
+shadow_caster_mask = 1
+distance_fade_enabled = true
+distance_fade_begin = 20.0
+distance_fade_shadow = 15.0
+distance_fade_length = 6.0
+
+[node name="ArrivalWest" type="OmniLight3D" parent="."]
+position = Vector3(-1.85, 3.35, -2.55)
+light_color = Color(1, 0.87, 0.72, 1)
+light_energy = 0.88
+light_specular = 0.08
+light_volumetric_fog_energy = 0.06
+light_cull_mask = 1
+omni_range = 5.6
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 20.0
+distance_fade_length = 6.0
+
+[node name="ArrivalEast" type="OmniLight3D" parent="."]
+position = Vector3(1.85, 3.35, -2.55)
+light_color = Color(1, 0.87, 0.72, 1)
+light_energy = 0.88
+light_specular = 0.08
+light_volumetric_fog_energy = 0.06
+light_cull_mask = 1
+omni_range = 5.6
+omni_shadow_mode = 0
+shadow_enabled = true
+shadow_caster_mask = 1
+distance_fade_enabled = true
+distance_fade_begin = 20.0
+distance_fade_shadow = 14.0
+distance_fade_length = 6.0
+
+[node name="Board" type="SpotLight3D" parent="."]
+position = Vector3(-1.7, 3.4, -1.55)
+rotation_degrees = Vector3(-48, 0, 0)
+light_color = Color(1, 0.88, 0.74, 1)
+light_energy = 2.5
+light_volumetric_fog_energy = 0.08
+light_cull_mask = 1
+spot_range = 6.0
+spot_angle = 46.0
+shadow_enabled = true
+shadow_caster_mask = 1
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_shadow = 12.0
+distance_fade_length = 6.0
+
+[node name="Threshold" type="OmniLight3D" parent="."]
+position = Vector3(0, 3.25, 4.9)
+light_color = Color(1, 0.87, 0.72, 1)
+light_bake_mode = 1
+light_energy = 0.68
+omni_range = 5.2
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+
+[node name="Pendant" type="SpotLight3D" parent="."]
+position = Vector3(5.2, 2.92, -3.65)
+rotation_degrees = Vector3(-90, 0, 0)
+light_color = Color(1, 0.87, 0.72, 1)
+light_bake_mode = 1
+light_energy = 5.2
+light_cull_mask = 1
+spot_range = 5.4
+spot_angle = 54.0
+shadow_enabled = true
+shadow_caster_mask = 1
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_shadow = 14.0
+distance_fade_length = 6.0
+script = ExtResource("pendant")
+
+[node name="SeaTerrace" type="OmniLight3D" parent="."]
+position = Vector3(7.6, 3.65, -1.2)
+light_color = Color(1, 0.87, 0.72, 1)
+light_bake_mode = 1
+light_energy = 0.82
+light_specular = 0.14
+omni_range = 6.8
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 20.0
+distance_fade_length = 6.0
+
+[node name="Lounge" type="OmniLight3D" parent="."]
+position = Vector3(14.05, 2.85, -1.85)
+light_color = Color(1, 0.86, 0.7, 1)
+light_energy = 1.45
+light_specular = 0.14
+light_cull_mask = 1
+omni_range = 5.6
+omni_shadow_mode = 0
+shadow_enabled = true
+shadow_caster_mask = 1
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_shadow = 12.0
+distance_fade_length = 6.0
+
+[node name="Rack" type="SpotLight3D" parent="."]
+position = Vector3(5.6, 3.42, 4.1)
+rotation_degrees = Vector3(-48, 180, 0)
+light_color = Color(1, 0.87, 0.72, 1)
+light_energy = 2.35
+light_cull_mask = 1
+light_specular = 0.08
+spot_range = 5.6
+spot_angle = 50.0
+shadow_enabled = true
+shadow_caster_mask = 1
+distance_fade_enabled = true
+distance_fade_begin = 16.0
+distance_fade_shadow = 12.0
+distance_fade_length = 6.0
+
+[node name="ArchGallery" type="OmniLight3D" parent="."]
+position = Vector3(-7.5, 3.65, -1.2)
+light_color = Color(1, 0.87, 0.72, 1)
+light_bake_mode = 1
+light_energy = 0.82
+light_specular = 0.14
+omni_range = 6.8
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 20.0
+distance_fade_length = 6.0
+
+[node name="Salon" type="SpotLight3D" parent="."]
+position = Vector3(-15.5, 3.10, -0.35)
+rotation_degrees = Vector3(-90, 0, 0)
+light_color = Color(1, 0.86, 0.7, 1)
+light_energy = 3.1
+light_cull_mask = 1
+spot_range = 6.8
+spot_angle = 58.0
+shadow_enabled = true
+shadow_caster_mask = 1
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_shadow = 14.0
+distance_fade_length = 6.0
+
+[node name="DividerBooks" type="OmniLight3D" parent="."]
+position = Vector3(-17.8, 2.25, -0.3)
+light_color = Color(1, 0.84, 0.64, 1)
+light_bake_mode = 1
+light_energy = 2.0
+omni_range = 5.0
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+
+[node name="Library" type="OmniLight3D" parent="."]
+position = Vector3(-23.6, 3.65, -1.0)
+light_color = Color(1, 0.87, 0.72, 1)
+light_bake_mode = 1
+light_energy = 0.92
+omni_range = 7.0
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 20.0
+distance_fade_length = 6.0
+
+[node name="StudyBooks" type="OmniLight3D" parent="."]
+position = Vector3(-27.2, 2.25, 0.0)
+light_color = Color(1, 0.84, 0.64, 1)
+light_bake_mode = 1
+light_energy = 2.25
+omni_range = 5.4
+omni_shadow_mode = 0
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 18.0
+distance_fade_length = 6.0
+
+[node name="ArrivalProbe" type="LightmapProbe" parent="."]
+position = Vector3(0, 1.45, 4.2)
+
+[node name="SeatProbe" type="LightmapProbe" parent="."]
+position = Vector3(5.2, 1.15, -3.25)
+
+[node name="GalleryProbe" type="LightmapProbe" parent="."]
+position = Vector3(-7.5, 1.15, -1.2)
+
+[node name="HearthProbe" type="LightmapProbe" parent="."]
+position = Vector3(-15.5, 1.2, 1.5)
+
+[node name="StudyProbe" type="LightmapProbe" parent="."]
+position = Vector3(-23.6, 1.15, -1.0)
+
+[node name="ArrivalRefl" type="ReflectionProbe" parent="."]
+position = Vector3(0, 2.7, 0)
+size = Vector3(10, 6.8, 16)
+box_projection = true
+ambient_mode = 0
+
+[node name="SeaTerraceRefl" type="ReflectionProbe" parent="."]
+position = Vector3(10, 2.4, 0)
+size = Vector3(15, 6.0, 14.5)
+box_projection = true
+ambient_mode = 0
+
+[node name="ArchGalleryRefl" type="ReflectionProbe" parent="."]
+position = Vector3(-7.6, 2.4, 0)
+size = Vector3(10.5, 6.0, 14.5)
+box_projection = true
+ambient_mode = 0
+
+[node name="FiresideRefl" type="ReflectionProbe" parent="."]
+position = Vector3(-15.5, 2.4, 0)
+size = Vector3(7.5, 6.0, 14.5)
+box_projection = true
+ambient_mode = 0
+
+[node name="StudyRefl" type="ReflectionProbe" parent="."]
+position = Vector3(-24, 2.4, 0)
+size = Vector3(12, 6.0, 14.5)
+box_projection = true
+ambient_mode = 0

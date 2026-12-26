@@ -39,7 +39,9 @@ game/worlds/vinter/night.lmbake: {original: true, sha256: b9437576f9e5fb1c1a841e
 art/costa/villa.blend: {original: true, sha256: d1650cc7fed094c111afd00f4ac542906c835dcfdd219cf882633d8f15d332b9}
 assets/costa/villa.glb: {original: true, sha256: ac81416fddeb853c3e621d473f6c6676aacfd9b8044f45304498d6f12f86eb7b}
 assets/costa/villa.json: {original: true, sha256: f17ad2b6292ab421619bd995606fe6df752d03d9a5bdee4e32cc7da7cb502d4e}
-game/worlds/costa/villa.scn: {original: true, sha256: 7de6dcd96c3a07a574500c9bf374503b94baf5ce5d1efbcb172ccf94f2aa6320}
+game/worlds/costa/villa.scn: {original: true, sha256: d37ae83b21fee82a369a5a90a90ec2e2d6a42c22f2976d70d37d3f3bf92af19a}
+game/worlds/costa/day.lmbake: {original: true, sha256: 09fa28822334d1dcc6e5ae86ff2df653854cd8ba07d4c6a88e7393001ec24c1e}
+game/worlds/costa/night.lmbake: {original: true, sha256: 92ca32f119a1c8e5532ae1f06fdb577f4d80bf0f2da0c1d6d087828d1019d359}
 # Procedural bindings and fabric from art/meridian/finishes.py. Liberation 2 type is rasterized, not bundled.
 game/decor/furniture/bindings_color.res: {original: true, size: [2048, 2048], sha256: fceeb3b4920d8a91f26ca5189c314362567a278d6b6672927150e5b05c7bf748}
 game/decor/furniture/bindings_normal.res: {original: true, size: [2048, 2048], sha256: 7de9046c747941144461d2b91ec1e71179f69bfd8caa25fc55c29d8d78abcb05}

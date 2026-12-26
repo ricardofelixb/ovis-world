@@ -1,0 +1,34 @@
+[gd_resource type="Environment" format=3]
+
+[sub_resource type="ProceduralSkyMaterial" id="aegean_night"]
+sky_top_color = Color(0.004, 0.01, 0.032, 1)
+sky_horizon_color = Color(0.018, 0.042, 0.094, 1)
+sky_curve = 0.28
+ground_bottom_color = Color(0.014, 0.032, 0.068, 1)
+ground_horizon_color = Color(0.018, 0.042, 0.094, 1)
+
+[sub_resource type="Sky" id="sky"]
+sky_material = SubResource("aegean_night")
+
+[resource]
+background_mode = 2
+sky = SubResource("sky")
+ambient_light_source = 2
+ambient_light_color = Color(0.14, 0.22, 0.42, 1)
+ambient_light_sky_contribution = 0.0
+ambient_light_energy = 0.11
+tonemap_mode = 4
+tonemap_agx_contrast = 1.30
+ssr_enabled = true
+ssao_enabled = true
+ssao_radius = 0.52
+ssao_intensity = 2.5
+ssil_enabled = true
+glow_enabled = true
+glow_intensity = 0.28
+glow_bloom = 0.025
+volumetric_fog_enabled = true
+volumetric_fog_density = 0.0010
+volumetric_fog_albedo = Color(0.28, 0.38, 0.56, 1)
+volumetric_fog_length = 48.0
+volumetric_fog_sky_affect = 0.0
