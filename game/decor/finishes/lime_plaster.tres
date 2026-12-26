@@ -1,0 +1,16 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://decor/finishes/lime_plaster_color.res" id="1_color"]
+[ext_resource type="Texture2D" path="res://decor/finishes/lime_plaster_normal.res" id="2_normal"]
+
+[resource]
+resource_name = "Lime plaster · hand-troweled Mediterranean limewash, scanned"
+albedo_texture = ExtResource("1_color")
+roughness_texture = ExtResource("1_color")
+roughness_texture_channel = 3
+normal_enabled = true
+normal_scale = 0.14
+normal_texture = ExtResource("2_normal")
+ao_enabled = false
+uv1_scale = Vector3(0.28, 0.28, 1)
+texture_filter = 5

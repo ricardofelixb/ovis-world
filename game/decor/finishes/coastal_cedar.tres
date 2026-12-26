@@ -1,0 +1,19 @@
+[gd_resource type="StandardMaterial3D" format=3]
+
+[ext_resource type="Texture2D" path="res://decor/finishes/coastal_cedar_color.res" id="1_color"]
+[ext_resource type="Texture2D" path="res://decor/finishes/coastal_cedar_normal.res" id="2_normal"]
+[ext_resource type="Texture2D" path="res://decor/finishes/coastal_cedar_ao.res" id="3_ao"]
+
+[resource]
+resource_name = "Coastal cedar · sun-bleached honey timber, scanned"
+albedo_texture = ExtResource("1_color")
+roughness_texture = ExtResource("1_color")
+roughness_texture_channel = 3
+normal_enabled = true
+normal_scale = 0.45
+normal_texture = ExtResource("2_normal")
+ao_enabled = true
+ao_light_affect = 0.18
+ao_texture = ExtResource("3_ao")
+uv1_scale = Vector3(0.65, 0.65, 1)
+texture_filter = 5
