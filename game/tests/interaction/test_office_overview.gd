@@ -1002,6 +1002,50 @@ func test_break_laptop_and_overview_recall() -> void:
 	NavigationServer3D.free_rid(map)
 
 
+func test_break_steps_alternate_and_pet_settles_back_on_the_seat() -> void:
+	_office()
+	var map := _navigation_map()
+	var binder := loader.binder
+	var agents := session.mirror.agents.duplicate(true)
+	var home := binder.seating.location("a")
+	for species: String in ["sheep", "bot", "penguin", "herald", "arch", "pi", "crab"]:
+		agents.a.species = species
+		_roster(agents)
+		session.reduced_motion = false
+		controls.breaks.toggle("a")
+		var station := binder.stations[binder.seating.location("a").y - 1]
+		var actor := station.cues.actor
+		var rig := actor.get_node_or_null("Rig/SheepRig/Skeleton3D") as Skeleton3D
+		var left := false
+		var right := false
+		var smooth := true
+		var previous := actor.global_transform
+		for i in 720:
+			if not station.trip.advance(1.0 / 60, false):
+				break
+			actor._process(1.0 / 60)
+			smooth = smooth and previous.basis.z.dot(actor.global_basis.z) > 0.94
+			previous = actor.global_transform
+			if i < 75 or i > 160:
+				continue
+			var lead := 0.0
+			if rig:
+				var a := rig.get_bone_global_pose(rig.find_bone("DEF-foot.L"))
+				var b := rig.get_bone_global_pose(rig.find_bone("DEF-foot.R"))
+				lead = a.origin.z - b.origin.z
+			elif actor.has_node("Foot1"):
+				lead = (actor.get_node("Foot1") as Node3D).position.z - (actor.get_node("Foot-1") as Node3D).position.z
+			left = left or lead > 0.08
+			right = right or lead < -0.08
+		check(left and right, species + " takes alternating steps")
+		check(smooth, species + " turns without snapping")
+		check(actor.transform.is_equal_approx(Transform3D.IDENTITY), species + " settles exactly at the laptop")
+		session.reduced_motion = true
+		check(binder.move_lead("a", home.y, map), "recall " + species)
+	_teardown()
+	NavigationServer3D.free_rid(map)
+
+
 func test_break_walk_reverses_and_vacancy_offers_recall() -> void:
 	_office()
 	var map := _navigation_map()
