@@ -3,6 +3,7 @@ extends "res://tests/case.gd"
 const WorldContract = preload("res://core/world_contract.gd")
 const WorldLoader = preload("res://core/world_loader.gd")
 const SessionState = preload("res://core/session.gd")
+const Presets = preload("res://core/settings/presets.gd")
 const AudioDirector = preload("res://core/audio/audio_director.gd")
 const OfficeOverview = preload("res://core/interaction/office_overview.gd")
 const Desktop = preload("res://core/interaction/desktop.gd")
@@ -71,7 +72,7 @@ func test_selva_contract_profile_and_clearance() -> void:
 	world.free()
 
 
-func test_river_follows_live_reflection_setting() -> void:
+func test_selva_river_and_contact_shading_follow_live_graphics() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var graphics := (tree.root.get_node("Session") as SessionState).graphics
 	var previous := graphics.preset
@@ -89,22 +90,15 @@ func test_river_follows_live_reflection_setting() -> void:
 		graphics.apply(view, null)
 		check(is_same(water.get_shader_parameter(&"reflections"), enabled),
 			"River follows the live Reflections setting when set to %s" % enabled)
-	view.free()
+	_check_contact_presets(world, view, graphics)
 	graphics.select(previous)
 	graphics.set_render_scale(scale_before)
 	graphics.overrides.assign(overrides)
+	graphics.apply(view, null)
+	view.free()
 
 
-func test_selva_contact_shading_follows_live_presets() -> void:
-	var tree := Engine.get_main_loop() as SceneTree
-	var graphics := (tree.root.get_node("Session") as SessionState).graphics
-	var previous := graphics.preset
-	var overrides := graphics.overrides.duplicate()
-	var scale_before := graphics.render_scale
-	var view := SubViewport.new()
-	tree.root.add_child(view)
-	var world := (load("res://worlds/selva/selva.tscn") as PackedScene).instantiate()
-	view.add_child(world)
+func _check_contact_presets(world: Node, view: SubViewport, graphics: Presets) -> void:
 	var sky := Atmosphere.new()
 	world.add_child(sky)
 	var room := (world.get_node("WorldEnvironment") as WorldEnvironment).environment
@@ -119,10 +113,6 @@ func test_selva_contact_shading_follows_live_presets() -> void:
 			check(room.ssao_light_affect > 0.0 and room.ssao_radius < 0.4, "Short-range occlusion reaches directly lit feet")
 		check(salon.shadow_enabled == (preset != "low"), "Salon respects the %s shadow budget" % preset)
 		check((salon.light_size > 0.0) == (preset == "ultra"), "Only Ultra softens the tabletop silhouette with PCSS")
-	view.free()
-	graphics.select(previous)
-	graphics.set_render_scale(scale_before)
-	graphics.overrides.assign(overrides)
 
 
 func test_selva_real_poly_haven_pbr_bindings() -> void:
@@ -205,11 +195,14 @@ func test_selva_deck_bounce_tracks_daylight_without_relighting_the_valley() -> v
 	var exposure := room.camera_attributes.exposure_multiplier
 	var fills := sky.find_children("*", "SpotLight3D", true, false)
 	check(not fills.is_empty(), "Daylight returns from the deck to the shaded timber")
+	var roof := world.get_node("Pavilion/RoofSoffit") as MeshInstance3D
+	var olive := world.get_node("SalonOlive") as MeshInstance3D
 	var clear := 0.0
 	for fill: SpotLight3D in fills:
 		check(fill.visible and fill.light_energy > 0.0 and fill.position.y <= 0.0, "Light comes from the deck")
 		check((-fill.basis.z).is_equal_approx(Vector3.UP) and fill.spot_angle < 90.0, "Avoid grazing light across floor seams")
-		check(fill.light_cull_mask & 1 and not (fill.light_cull_mask & Jungle.JUNGLE_LAYER), "Bounce stays indoors")
+		check(fill.light_cull_mask & roof.layers and fill.light_cull_mask & olive.layers, "Bounce reaches baked and dynamic surfaces")
+		check(not (fill.light_cull_mask & Jungle.JUNGLE_LAYER), "Bounce stays indoors")
 		check(not fill.shadow_enabled and is_zero_approx(fill.light_specular) and is_zero_approx(fill.light_volumetric_fog_energy),
 			"Diffuse return adds no second shadow, highlight or fog shaft")
 		clear += fill.light_energy
