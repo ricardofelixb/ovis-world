@@ -106,6 +106,11 @@ vec3 lake_reflection(vec3 origin, vec3 ray, mat4 projection, mat4 inverse_proj, 
 	float stride = max(0.45, view_dist * 0.016);
 	float dist_along = max(0.55, view_dist * 0.022);
 	for (int i = 0; i < 20; i++) {
+		// From ice 30 m away, the first 18 samples cover shore and trees out to 209 m.
+		// Reserve at least 320 + 416 m for the last two to reach the far ridge.
+		if (i == 18) {
+			stride = max(stride, 320.0);
+		}
 		dist_along += stride;
 		vec3 pos = origin + ray * dist_along;
 		vec4 clip = projection * vec4(pos, 1.0);
