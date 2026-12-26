@@ -278,7 +278,7 @@ func _begin_broadcast(room: int) -> void:
 	var in_room := room >= 0 and room < Binder.ROOM_COUNT
 	var scope := _broadcast_scope_label(room)
 	var start_desk := room * Binder.Seating.ROOM + 1 if in_room else 1
-	var end_desk := start_desk + Binder.Seating.ROOM if in_room else Binder.Seating.DESKS + 1
+	var end_desk := start_desk + Binder.Seating.ROOM if in_room else _binder.stations.size() + 1
 	var targets: Array[Dictionary] = []
 	var reasons: Array[String] = []
 	var seen_leads := 0

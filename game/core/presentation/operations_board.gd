@@ -353,6 +353,8 @@ func _write_row(leaf: Node3D, key: String) -> bool:
 	var clock := _age(age) if agent.has("changedAt") else "—"
 	var place: Vector2i = _locations.get(key, Vector2i.ZERO)
 	var address := "F%02d  D%02d" % [place.x, place.y] if place.x > 0 and place.y > 0 else "—"
+	if place.y > Seating.DESKS:
+		address = "F%02d  LAP" % place.x
 	var project := display_name(agent.get("workspaceLabel"), agent)
 	var source := "%s / %s" % [_elide(machine, 18, "MACHINE"), _elide(project, 24, "WORKSPACE")]
 	var urgent := team.status in ["BLOCKED", "WAITING", "APPROVAL", "NEED YOU"]

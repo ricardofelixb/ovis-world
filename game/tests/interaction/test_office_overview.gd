@@ -65,8 +65,8 @@ func _world(name: StringName) -> void:
 	loader.switch_to(name)
 
 
-func _office() -> void:
-	_world(&"meridian")
+func _office(world: StringName = &"meridian") -> void:
+	_world(world)
 	# The fixture puts Atlas on floor 1 regardless of saved machine order.
 	loader.binder.seating.configure("")
 	controls = Desktop.new()
@@ -914,3 +914,157 @@ func test_lift_and_overview_follow_floors_above_a_dropped_one() -> void:
 	root.push_input(_key(KEY_ESCAPE))
 	check(loader.binder.stations[0].key == "d0" and not controls.walk.seated, "Escape returns to the floor left behind")
 	_teardown()
+
+
+func test_break_laptop_and_overview_recall() -> void:
+	_office()
+	var map := _navigation_map()
+	var binder := loader.binder
+	var home := binder.seating.location("a")
+	var chord := _key(KEY_D)
+	chord.alt_pressed = true
+	controls._aim = controls._people["a"]
+	root.push_input(chord)
+	var place := binder.seating.location("a")
+	check(place.x == home.x and place.y > 12, "Alt+D sends Atlas to the lounge")
+	if place.y > 12:
+		check(controls._vacancies.has(home.y) and binder.floors[0].waiting == 1, "desk freed, alert preserved")
+		var laptop := binder.desk_for_agent("a")
+		check(laptop.has_node("monitor_surface") and laptop.visible, "a real terminal screen")
+		chord.echo = true
+		root.push_input(chord)
+		check(binder.seating.location("a") == place, "held chord cannot recall")
+		controls._jump_to("a")
+		root.push_input(_key(KEY_E))
+		check(controls.walk.seated and session.focused_agent_key == "a", "E opens the laptop")
+		root.push_input(_chord())
+		controls.overview.desks.hover = place.y
+		root.push_input(_key(KEY_ENTER))
+		check(binder.seating.location("a") == home, "Enter recalls from overview")
+		check(controls.walk.seated and session.focused_agent_key == "a", "ready for input during recall")
+		check(not _leaked(), "office shortcuts stay out of terminal")
+	controls._cancel()
+	_teardown()
+	NavigationServer3D.free_rid(map)
+
+
+func test_break_walk_reverses_and_vacancy_offers_recall() -> void:
+	_office()
+	var map := _navigation_map()
+	var binder := loader.binder
+	var home := binder.seating.location("a")
+	var origin := binder.stations[home.y - 1].cues.actor.global_position
+	session.reduced_motion = false
+	controls.breaks.toggle("a")
+	var couch := binder.seating.location("a")
+	check(couch.y in [13, 14], "nearest seat is in the east bay")
+	var actor := binder.stations[couch.y - 1].cues.actor
+	check(actor.global_position.distance_to(origin) < 0.05, "start the walk at the desk")
+	session.reduced_motion = true
+	controls._fade_to(controls._vacancies[home.y])
+	check(controls.breaks.visible and not controls.hire.visible, "choose recall or hire")
+	root.push_input(_key(KEY_ENTER))
+	check(controls.walk.seated and binder.seating.location("a") == home, "call back while walking")
+	controls._cancel()
+	_teardown()
+	NavigationServer3D.free_rid(map)
+
+
+func test_full_floor_swap_uses_the_selected_lead_and_keeps_both_sessions() -> void:
+	_office()
+	var map := _navigation_map()
+	var binder := loader.binder
+	controls.breaks.toggle("a")
+	var couch := binder.seating.location("a")
+	var agents := session.mirror.agents.duplicate(true)
+	for i in 11:
+		var key := "p%d" % i
+		agents[key] = {"key":key, "label":key, "machineId":"m1", "workspaceId":"w1",
+			"paneId":"extra" + key, "freshness":"live", "attention":"working"}
+	session.mirror.apply({"type":"world.snapshot", "rev":2, "machines":session.mirror.machines.duplicate(true), "agents":agents})
+	var other := binder.seating.occupant(1, 2)
+	controls.breaks.toggle("a")
+	check(controls.breaks.visible, "choose a swap when full")
+	root.push_input(_key(KEY_DOWN))
+	root.push_input(_key(KEY_ENTER))
+	check(binder.seating.location(other) == couch and binder.seating.location("a") == Vector2i(1, 2), "swap places")
+	check(controls.walk.seated and session.focused_agent_key == "a", "returned lead has the terminal")
+	controls._cancel()
+	_teardown()
+	NavigationServer3D.free_rid(map)
+
+
+func test_laptop_keeps_workspace_notebook_and_shortcuts() -> void:
+	_office()
+	var map := _navigation_map()
+	var chord := _key(KEY_D)
+	chord.alt_pressed = true
+	_sit("a")
+	root.push_input(chord)
+	var binder := loader.binder
+	check(not controls.walk.seated and binder.seating.location("a").y > 12, "stand and send on break")
+	var home := binder.seating.home("a")
+	controls._fade_to(controls._people["a"])
+	var notebook := _key(KEY_N, true)
+	notebook.ctrl_pressed = true
+	root.push_input(notebook)
+	check(controls.notes.visible and controls.notes._project.text == "Garden", "open the workspace notebook at the laptop")
+	root.push_input(_key(KEY_ESCAPE))
+	root.push_input(chord)
+	check(binder.seating.location("a").y == home, "recall from laptop")
+	check(not _leaked(), "no shortcuts reach the shell")
+	controls._cancel()
+	_teardown()
+	NavigationServer3D.free_rid(map)
+
+
+func test_every_laptop_is_reachable_with_a_full_lounge() -> void:
+	for world: StringName in [&"meridian", &"selva", &"costa", &"vinter"]:
+		_office(world)
+		var map := _navigation_map()
+		var binder := loader.binder
+		var agents := session.mirror.agents.duplicate(true)
+		for i in binder.seating.LOUNGE_SEATS:
+			var key := "p%d" % i
+			agents[key] = {"key":key, "machineId":"m1", "workspaceId":"w1", "paneId":key,
+				"freshness":"live", "attention":"working"}
+		session.mirror.apply({"type":"world.snapshot", "rev":2, "machines":session.mirror.machines.duplicate(true), "agents":agents})
+		session.reduced_motion = false
+		for i in binder.seating.LOUNGE_SEATS:
+			controls.breaks.toggle("p%d" % i)
+		controls.breaks.toggle("a")
+		check(binder.seating.location("a").y <= 12, "a full lounge leaves the desk untouched")
+		for frame in 240:
+			binder._process(0.1)
+		session.reduced_motion = true
+		for i in binder.seating.LOUNGE_SEATS:
+			var key := "p%d" % i
+			var slot := binder.seating.location(key).y
+			var station := binder.stations[slot - 1]
+			check(slot > 12 and station.cues.actor.position.is_zero_approx(), "settled at a laptop")
+			controls._jump_to(key)
+			root.push_input(_key(KEY_E))
+			check(controls.walk.seated and session.focused_agent_key == key, "%s laptop %d" % [world, slot])
+			controls._cancel()
+			controls.advance(1)
+		_teardown()
+		NavigationServer3D.free_rid(map)
+
+
+func test_replacing_a_walking_agent_cancels_untargeted_recall() -> void:
+	_office()
+	var map := _navigation_map()
+	var binder := loader.binder
+	session.reduced_motion = false
+	controls.breaks.toggle("a")
+	var place := binder.seating.location("a")
+	var agents := session.mirror.agents.duplicate(true)
+	agents.a.terminalId = "replacement"
+	session.mirror.apply({"type":"world.snapshot", "rev":2, "machines":session.mirror.machines.duplicate(true), "agents":agents})
+	var alt := _key(KEY_D)
+	alt.alt_pressed = true
+	root.push_input(alt)
+	check(binder.seating.location("a") == place, "Alt+D must not recall a different terminal")
+	controls._cancel()
+	_teardown()
+	NavigationServer3D.free_rid(map)

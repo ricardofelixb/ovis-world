@@ -362,9 +362,9 @@ func _draw_agent(box: Rect2, row: Dictionary) -> void:
 		else Board.MINT if status == "WORKING" else UiTheme.MUTED
 	_text(_list, pos + Vector2(14, 25), FloorPicker.fit_name(status, 92, 13), 13, ink)
 	var place: Vector2i = row.place
-	var badge := "D%02d" % place.y
+	var badge := "ON BREAK" if place.y > Seating.DESKS else "D%02d" % place.y
 	if row.priority == Priority.INPUT:
-		badge = "F%02d  %s" % [place.x, FloorPicker.fit_name(str(row.machine), 110, 13)]
+		badge = "F%02d  %s" % [place.x, badge if place.y > Seating.DESKS else FloorPicker.fit_name(str(row.machine), 110, 13)]
 	var right := box.size.x - 14 - 8
 	var badge_w := ThemeDB.fallback_font.get_string_size(badge, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x
 	_text(_list, pos + Vector2(right - badge_w, 25), badge, 13, UiTheme.BRASS)

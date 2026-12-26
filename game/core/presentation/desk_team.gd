@@ -125,6 +125,8 @@ func _placard(floor_number: int, desk_number: int, lead: Dictionary, stale: bool
 		word = "RECONNECTING" if stale else "AWAY"
 	var label := preload("operations_board.gd").agent_label(lead, stale)
 	var address := "F%d   /   %02d" % [floor_number, desk_number]
+	if desk_number > preload("seating.gd").DESKS:
+		address = "ON BREAK"
 	_inscribe(_name, "Vacant" if vacant else label, .00036, dim)
 	_inscribe(_detail, address if vacant else address + "    ·    " + word, .00027, dim)
 	var tint := Color("ff973e") if asking else Color("64dbc2") if status == "WORKING" else Color("ffe1a5")
