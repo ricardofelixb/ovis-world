@@ -389,3 +389,22 @@ func test_review_requests_stand_out_without_changing_the_status_lamp() -> void:
 	_show([_row(3, "blocked"), _row(2, "blocked")])
 	check(card._badge.pixel_size == _card(2)._badge.pixel_size, "Return to normal once reviewed")
 	_done()
+
+
+func test_page_carousel_turns_in_place_without_washing_out_the_cards() -> void:
+	_office(false)
+	_show([_row(4), _row(3)], {"page":0, "pages":2, "more":1})
+	var old := _card(4)
+	_show([_row(2)], {"page":1, "pages":2})
+	for tween in _moving():
+		tween.custom_step(0.12)
+	check(absf(old.rotation.x) > 0.05 and old._plate.transparency == 0, "Outgoing card turns on its spindle at full contrast")
+	check(not _card(2).visible, "Fresh ink stays behind the shutter until the turn")
+	_animate()
+	check(old.is_queued_for_deletion() and _card(2).visible, "Only the current page stays")
+	check(_card(2).position.is_equal_approx(PrBoard.slot(0)) and _card(2).rotation.is_zero_approx(), "Incoming card seats squarely")
+	_show([_row(4)], {"page":0, "pages":2})
+	_show([_row(2)], {"page":1, "pages":2})
+	_animate()
+	check(_card(2).visible and _card(2).rotation.is_zero_approx(), "Rapid reversal finishes on the requested page")
+	_done()
