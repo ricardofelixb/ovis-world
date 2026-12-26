@@ -121,9 +121,15 @@ test("TerminalScreen tracks modifyOtherKeys, last-wins mouse format, DECCOLM bou
     // ESC ( c designates G0 charset, not RIS.
     screen.parse("\x1b(c");
     expect(screen.encode(key("a", { ctrl: true, shift: true }))).toBe("\x1b[27;6;97~");
-    // Disabling modifyOtherKeys restores legacy Ctrl bytes.
-    screen.parse("\x1b[>4;0m");
+    // Disabling modifyOtherKeys via split CSI >4;0m, CSI >4n, or DECSTR restores legacy Ctrl bytes.
+    screen.parse("\x1b[>4;");
+    screen.parse("0m");
     expect(screen.encode(key("a", { ctrl: true, shift: true }))).toBe("\x01");
+    screen.parse("\x1b[>4;2m");
+    expect(screen.encode(key("c", { ctrl: true }))).toBe("\x1b[27;5;99~");
+    screen.parse("\x1b[>4");
+    screen.parse("n");
+    expect(screen.encode(key("c", { ctrl: true }))).toBe("\x03");
     screen.parse("\x1b[>4;2m\x1b[!p");
     expect(screen.encode(key("a", { ctrl: true, shift: true }))).toBe("\x01");
 
@@ -146,6 +152,9 @@ test("TerminalScreen tracks modifyOtherKeys, last-wins mouse format, DECCOLM bou
     expect(screen.encodeWheel(wheel())).toBe("\x1b[96;11;6M");
     screen.parse("\x1b[?1015l");
     expect(screen.encodeWheel(wheel())).toBe("\x1b[M`+&");
+    // XTSAVE/XTRESTORE preserves active mouse format across disable/re-enable.
+    screen.parse("\x1b[?1006h\x1b[?1006s\x1b[?1006l\x1b[?1006r");
+    expect(screen.encodeWheel(wheel())).toBe("\x1b[<64;11;6M");
     screen.parse("\x1bc");
 
     // DECSCUSR cursor shapes, blink state, hiding and wide-glyph tail detection.

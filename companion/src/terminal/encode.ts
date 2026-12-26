@@ -53,14 +53,19 @@ const PLAIN_ONLY_CTRL: Record<number, string> = {
   105: "\t", 109: "\r", 91: "\x1b", 96: "\x00",
 };
 
+const MOUSE_FORMAT_BY_MODE: Record<number, TerminalInputModes["mouseFormat"]> = {
+  1005: "utf8", 1006: "sgr", 1015: "urxvt", 1016: "sgrPixels",
+};
+
 /**
  * Tracks input modes that ghostty-wasm's public modes() does not expose directly:
- * xterm modifyOtherKeys (CSI >4;2m) and active last-wins mouse format (?1005/?1006/?1015/?1016).
+ * xterm modifyOtherKeys (CSI >4;2m / CSI >4n) and active last-wins mouse format (?1005/?1006/?1015/?1016 h/l/s/r).
  */
 export class TerminalInputModeTracker {
   modifyOtherKeys = false;
   mouseFormat: TerminalInputModes["mouseFormat"] = "x10";
 
+  private savedMouse: Partial<Record<number, boolean>> = {};
   private state: "ground" | "esc" | "csi" | "string" = "ground";
   private escIntermediate = false;
   private prefix = 0;
@@ -70,6 +75,7 @@ export class TerminalInputModeTracker {
   reset() {
     this.modifyOtherKeys = false;
     this.mouseFormat = "x10";
+    this.savedMouse = {};
     this.state = "ground";
     this.escIntermediate = false;
     this.prefix = 0;
@@ -114,6 +120,7 @@ export class TerminalInputModeTracker {
           if (code === 0x63) {
             this.modifyOtherKeys = false;
             this.mouseFormat = "x10";
+            this.savedMouse = {};
             this.state = "ground";
             continue;
           }
@@ -179,14 +186,20 @@ export class TerminalInputModeTracker {
       else if (resource === 4) this.modifyOtherKeys = value === 2;
       return;
     }
-    if (this.prefix === 0x3f && (final === 0x68 || final === 0x6c)) {
-      const enable = final === 0x68;
+    if (this.prefix === 0x3e && final === 0x6e) {
+      // XTMODKEYS disable: CSI > [resource] n
+      this.modifyOtherKeys = false;
+      return;
+    }
+    if (this.prefix === 0x3f && (final === 0x68 || final === 0x6c || final === 0x73 || final === 0x72)) {
       for (let i = 0; i < this.params.length; i++) {
         const mode = this.params[i]!;
-        if (mode === 1005) this.mouseFormat = enable ? "utf8" : "x10";
-        else if (mode === 1006) this.mouseFormat = enable ? "sgr" : "x10";
-        else if (mode === 1015) this.mouseFormat = enable ? "urxvt" : "x10";
-        else if (mode === 1016) this.mouseFormat = enable ? "sgrPixels" : "x10";
+        const format = MOUSE_FORMAT_BY_MODE[mode];
+        if (!format) continue;
+        if (final === 0x68) this.mouseFormat = format;
+        else if (final === 0x6c) this.mouseFormat = "x10";
+        else if (final === 0x73) this.savedMouse[mode] = this.mouseFormat === format;
+        else this.mouseFormat = this.savedMouse[mode] ? format : "x10";
       }
     }
   }
