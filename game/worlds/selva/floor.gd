@@ -20,8 +20,8 @@ const ROOM_NAMES := ["River Hall", "Canopy Veranda", "Bamboo Study"]
 
 # X/Z clearances including shoulders, on the navigation server's 25 cm grid.
 const BLOCKS := [
-	# Operations board monolith at (-1.70, -3.50) and foreground nave columns at (+-2.85, 1.0)
-	Rect2(-3.25, -4.0, 3.0, 1.0),
+	# Operations board monolith at (0.0, -3.50) and foreground nave columns at (+-2.85, 1.0)
+	Rect2(-1.75, -4.0, 3.5, 1.0),
 	Rect2(-3.25, 0.5, 0.75, 1.0),
 	Rect2(2.5, 0.5, 0.75, 1.0),
 	# Arrival water basin (-2.85, 4.85), settings totem (-1.75, 6.2), lift totem (2.35, 5.25), rack (5.6, 5.85)
