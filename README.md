@@ -74,6 +74,8 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 
 Pressing E on a Tab-selected lead leaves you standing in front of the agent, facing them. Jumps from search, alerts, Ctrl+Tab and the office overview do the same. Press V to talk or R to replay. Aim at the agent and press E or Enter to sit at the terminal.
 
+Each floor has 12 desks and seven lounge couches. When a workspace runs out of compatible desks and rooms, new leads use free couches on a floor they share with that workspace before opening another floor. Lounge leads use laptops and stay there for the session unless you call them back.
+
 While roaming, Tab and Ctrl+Tab go through the live leads in your room first, then the workspace's other rooms, then the rest of the floor; Ctrl+Tab then continues across the other floors. Add Shift to go backward. They start at the lead nearest the reticle in your room, or on the current floor if your room has none, and Ctrl+Tab crosses to another floor if this one has none. While seated, both shortcuts go to the terminal.
 
 Open **Settings → Controls** to see shortcuts for Roaming, Office and Desk. Select a button under Roaming to change a shortcut.
