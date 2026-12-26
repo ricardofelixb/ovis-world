@@ -652,3 +652,70 @@ func test_keyboard_follows_the_column_past_a_gap_and_tabs_over_empty_slots() -> 
 	_press(KEY_TAB)
 	check(controls._aimed == _card(2), "Tab skips the empty slot")
 	_done()
+
+
+func _page(rows: Array, number: int) -> void:
+	peer.receive({"v":1, "type":"prs.board", "machine_id":"local", "workspace_id":"w1",
+		"cards":rows, "more":1 if number == 0 else 0, "page":number, "pages":2})
+
+
+func _wheel(button: MouseButton) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.position = Vector2(root.size) / 2
+	event.pressed = true
+	root.push_input(event)
+
+
+func _point_at_board(x: float, y: float) -> void:
+	controls.walk.eye.look_at(_board().face() * Vector3(x, y, 0.03))
+	controls.advance(0.05)
+
+
+func test_scroll_over_cards_and_empty_felt_without_entering_keyboard_mode() -> void:
+	_office()
+	_page([_row(4), _row(3)], 0)
+	_stand(4, 5.0)
+	var before := peer.watches.size()
+	_wheel(MOUSE_BUTTON_WHEEL_DOWN)
+	check(peer.watches.size() == before, "No remote paging")
+	_stand(4)
+	_wheel(MOUSE_BUTTON_WHEEL_DOWN)
+	check(_same(_watched_room().get("page"), 1), "Wheel advances without a shortcut")
+	_page([_row(2)], 1)
+	_point_at_board(0.55, -0.28)
+	_wheel(MOUSE_BUTTON_WHEEL_UP)
+	check(peer.watches.size() == before + 2 and not _watched_room().has("page"), "Empty felt still scrolls back")
+	check(not held.holding and not controls._focused_board and not controls.walk.moving, "Stay in free look")
+	_done()
+
+
+func test_brass_buttons_turn_pages_by_click_or_interact() -> void:
+	_office()
+	_page([_row(4)], 0)
+	_stand(4)
+	_point_at_board(0.40, -0.555)
+	_click()
+	check(_same(_watched_room().get("page"), 1), "Click the next button")
+	_page([_row(2)], 1)
+	_point_at_board(-0.40, -0.555)
+	_press(KEY_E)
+	check(not _watched_room().has("page") and not controls.walk.moving, "Use the previous button")
+	_done()
+
+
+func test_page_keys_work_over_empty_felt_and_keep_keyboard_focus_optional() -> void:
+	_office()
+	_page([_row(4)], 0)
+	_stand(4)
+	_point_at_board(0.55, -0.28)
+	_press(KEY_PAGEDOWN)
+	check(_same(_watched_room().get("page"), 1), "Page Down works before focusing a card")
+	_page([_row(2)], 1)
+	_press(KEY_PAGEUP)
+	check(not _watched_room().has("page") and not controls._focused_board, "Page Up returns from an almost empty board")
+	_done()
+
+
+func _watched_room() -> Dictionary:
+	return peer.watches[-1].rooms[0]
