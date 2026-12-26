@@ -20,6 +20,7 @@ const UNREADABLE := "Can't read pull requests right now"
 
 var cards: Dictionary[String, Card] = {}
 var ordered: Array[Card] = []
+var nearby := true
 var page := 0
 var pages := 1
 var _face := Node3D.new()
@@ -126,6 +127,7 @@ func clear() -> void:
 
 ## `pc` names the room's PC in a notice.
 func show_board(frame: Dictionary, pc: String, still: bool) -> void:
+	still = still or not nearby
 	var arriving := _frame.is_empty()
 	_frame = frame
 	var rows: Array = frame.cards
