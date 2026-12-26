@@ -73,6 +73,12 @@ assets/vinter/alpine_kit.glb: {original: true, sha256: 08a868b0c895be83273538123
 assets/vinter/alpine_kit.json: {original: true, sha256: 00e92c8721de71dd74bb8908abc308796e1f4fc1156fc747231e66aad21e24a9}
 game/decor/alpine/alpine_kit.scn: {original: true, sha256: c9cd53625cac434e8bf3b82920db37446a8f22c7501b7aa0a10babd9216abc53}
 
+# Costa coastal kit: Mediterranean Italian cypresses, umbrella stone pines, olive scrub, indoor olive tree, karst cliffs/sea-stacks/boulders, luxury motor yacht & sailboat.
+art/costa/coastal_kit.blend: {original: true, sha256: d3697d847e0d56ffbe604cb4a83311c5b178a1c9e6799ff9de21ae700bf6e8ff}
+assets/costa/coastal_kit.glb: {original: true, sha256: 9217e060897af8c4f8beaf508312b570bcf935a24f5dadf57603bde55155b862}
+assets/costa/coastal_kit.json: {original: true, sha256: 36b30c7b8b35e941897fd1c26f334d073ade3d99a462c3711ee23c1585e1a25b}
+game/decor/coastal/coastal_kit.scn: {original: true, sha256: 52b0860f202dd08b75e7e804b9235b724332e9b10a17436dedd5d10cf85b1d56}
+
 game/core/terminal/JetBrainsMono-Regular.ttf:
   source: https://github.com/JetBrains/JetBrainsMono/blob/v2.304/fonts/ttf/JetBrainsMono-Regular.ttf
   author: JetBrains Mono Project Authors
