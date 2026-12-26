@@ -614,3 +614,41 @@ func test_reading_an_outer_card_keeps_its_slot_with_the_board_center_offscreen()
 	_show([_row(3), _row(4), _row(2), _row(1)])
 	check(controls._action_target().card == _card(3), "A refresh keeps the same card under the pointer")
 	_done()
+
+
+func test_pointer_keeps_the_last_card_when_an_earlier_one_closes() -> void:
+	_office()
+	_stand(1)
+	_show([_row(4), _row(2), _row(1)])
+	check(_card(1).position == PrBoard.slot(3), "Do not move the last PR into the gap")
+	_press(KEY_E)
+	check(held.holding and held._card == _card(1), "Still picks up the PR under the pointer")
+	_press(KEY_E)
+	controls.walk.eye.rotate_y(PI)
+	controls.advance(0.05)
+	check(_card(1).position == PrBoard.slot(2), "Close the gap after looking away")
+	_done()
+
+
+func test_pointer_keeps_a_surviving_pr_when_the_last_page_disappears() -> void:
+	_office()
+	peer.receive({"v":1, "type":"prs.board", "machine_id":"local", "workspace_id":"w1",
+		"cards":[_row(9)], "more":0, "page":1, "pages":2})
+	_stand(9)
+	_show([_row(8), _row(7), _row(6), _row(5), _row(4), _row(3), _row(2), _row(9)])
+	check(_board().page == 0 and _board().ordered.size() == 8, "Show the live page after the previous one vanished")
+	_press(KEY_E)
+	check(held.holding and held._card == _card(9), "A page collapse never swaps out the PR under the pointer")
+	_done()
+
+
+func test_keyboard_follows_the_column_past_a_gap_and_tabs_over_empty_slots() -> void:
+	_office()
+	_stand(2)
+	_chord_p()
+	_show([_row(4), _row(2), _row(1)])
+	_press(KEY_UP)
+	check(controls._aimed == _card(4), "Up stays in the left column")
+	_press(KEY_TAB)
+	check(controls._aimed == _card(2), "Tab skips the empty slot")
+	_done()
