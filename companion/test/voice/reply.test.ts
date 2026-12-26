@@ -55,6 +55,7 @@ test.each(["", "orbit"])("only a fresh V final, once, without any terminal event
   const body = "clear ".repeat(52).trim() + ".";
   f.page.turns.push(turn("assistant", `Blue.\n\n${body}`, "4"));
   await f.status("done");
+  for (let i = 0; i < 100 && f.frames.filter(c => c.final).length < 2; i++) await Bun.sleep(5);
   await f.status("done");
   await f.status("idle");
   expect(f.requests).toEqual([{ text: "Blue.", voice: "anna" }, { text: body, voice: "anna" }]);
@@ -91,6 +92,7 @@ test.each([
   ] }];
   await f.status("done");
   const expected = speechChunks(speechText(text)).map(chunk => chunk.toWellFormed());
+  if (expected.length) for (let i = 0; i < 100 && f.frames.filter(c => c.final).length < expected.length; i++) await Bun.sleep(5);
   expect(f.requests.map(r => r.text)).toEqual(expected);
   expect(f.requests.every(r => r.text.length <= 1000 && r.text.isWellFormed())).toBeTrue();
   expect(f.packets.length).toBe(expected.length);
@@ -101,6 +103,7 @@ test.each([["Blue.\n", ["Blue."]], ["Blue. \n\n", ["Blue."]], [" \n\t", []]])("n
   await f.talk();
   f.page.turns = [turn("user", "New?", "3"), { role: "assistant", ts: "4", parts: [{ kind: "text", phase: "final_answer", text }] }];
   await f.status("done");
+  if (sent.length) for (let i = 0; i < 100 && f.frames.filter(c => c.final).length < sent.length; i++) await Bun.sleep(5);
   expect(f.requests.map(r => r.text)).toEqual(sent);
   expect(f.frames.filter(c => c.final).map(c => c.more)).toEqual(sent.map(() => false));
 });

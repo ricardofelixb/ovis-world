@@ -90,7 +90,7 @@ jobs:
 
       - name: Test companion
         shell: bash
-        run: bun test --cwd companion --parallel
+        run: bun test --cwd companion --parallel=6
 
       - name: Package Linux, macOS and Windows
         shell: bash

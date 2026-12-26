@@ -1,16 +1,25 @@
 name: Desktop
 
-on: pull_request
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/pins/ovis.lock'
+      - 'tools/fetch-ovis.sh'
+      - '.github/workflows/desktop.yml'
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: desktop-${{ github.event.pull_request.number }}
-  cancel-in-progress: true
+  group: desktop-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -85,6 +94,12 @@ jobs:
           unzip -q "$RUNNER_TEMP/bun.zip" -d "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/bun-linux-x64" >> "$GITHUB_PATH"
 
+      - name: Cache pinned upstream Ovis
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: companion/vendor/ovis
+          key: ovis-v1-${{ hashFiles('tools/pins/ovis.lock', 'tools/fetch-ovis.sh') }}
+
       - name: Fetch and verify pinned upstream Ovis
         shell: bash
         env:
@@ -93,7 +108,7 @@ jobs:
           GIT_CONFIG_KEY_0: "credential.helper"
           GIT_CONFIG_VALUE_0: ""
         run: |
-          tools/fetch-ovis.sh
+          tools/fetch-ovis.sh --verify || tools/fetch-ovis.sh
           bash tools/tests/ovis-pin.sh
 
       - name: Install companion dependencies
@@ -106,4 +121,5 @@ jobs:
 
       - name: Test companion
         shell: bash
-        run: bun test --cwd companion --parallel
+        # 4-vCPU runner; timer-bound suites overlap across 6 workers without CPU starvation.
+        run: bun test --cwd companion --parallel=6

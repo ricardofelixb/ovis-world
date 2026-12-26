@@ -1,18 +1,14 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
-import { mkdir, mkdtemp, rm, symlink } from "node:fs/promises";
+import { mkdir, mkdtempDisposable, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startFakeOvis } from "../fake-ovis";
 import { testProfile } from "../profile";
 import { fakeEngine, running, until } from "./fake-engine";
 
-let root: string;
-beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "voice companion ")); });
-afterEach(async () => { await rm(root, { recursive: true, force: true }); });
-
 // The whole companion, with a game that only collects its frames.
-async function companion(PATH = process.env.PATH) {
+async function companion(root: string, PATH = process.env.PATH) {
   const child = Bun.spawn([process.execPath, join(import.meta.dir, "../../src/main.ts")], {
     env: { PATH, ...testProfile(root) }, stdout: "pipe", stderr: "inherit",
   });
@@ -38,8 +34,9 @@ async function companion(PATH = process.env.PATH) {
 }
 
 test("a preview plays with no Ovis host at all", async () => {
-  await using engine = await fakeEngine(root);
-  const { child, frames, preview, audio, send } = await companion();
+  await using dir = await mkdtempDisposable(join(tmpdir(), "voice companion "));
+  await using engine = await fakeEngine(dir.path);
+  const { child, frames, preview, audio, send } = await companion(dir.path);
   expect(engine.starts).toBeEmpty();
   await preview();
   expect(frames.find(f => f.type === "speech.preview.audio" && f.final)).toMatchObject({ confirm_id: "sample", error: "" });
@@ -50,11 +47,12 @@ test("a preview plays with no Ovis host at all", async () => {
 });
 
 test("agents can speak as soon as the engine is installed, and no longer once it is removed", async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "voice companion "));
   const ovis = await startFakeOvis("night-shift");
-  await Bun.write(join(root, "ovis-world/config.json"), JSON.stringify({ url: ovis.url }));
-  await using engine = await fakeEngine(root);
+  await Bun.write(join(dir.path, "ovis-world/config.json"), JSON.stringify({ url: ovis.url }));
+  await using engine = await fakeEngine(dir.path);
   await rm(engine.dir, { recursive: true });
-  const { child, frames, send } = await companion();
+  const { child, frames, send } = await companion(dir.path);
   try {
     const last = (collection: "agents" | "machines", key: string) => frames.flatMap(f =>
       f.type === "world.snapshot" ? [f[collection][key]] : (f.ops ?? []).filter((op: any) => op.collection === collection && op.key === key).map((op: any) => op.value)).at(-1);
@@ -75,33 +73,35 @@ test("agents can speak as soon as the engine is installed, and no longer once it
 }, 10_000);
 
 test("the game hears whether voices are installed, and removing them deletes only the voice folder", async () => {
-  const none = await companion();
+  await using dir = await mkdtempDisposable(join(tmpdir(), "voice companion "));
+  const none = await companion(dir.path);
   await until(() => none.frames.some(f => f.type === "voices.status"));
   const absent = none.frames.find(f => f.type === "voices.status")!;
   expect(absent).toMatchObject({ state: "absent", received: 0 });
   expect(absent.total).toBeGreaterThan(355e6);
   none.send("bye");
   await none.child.exited;
-  expect(existsSync(join(root, "ovis-world"))).toBeFalse();
+  expect(existsSync(join(dir.path, "ovis-world"))).toBeFalse();
 
-  await using engine = await fakeEngine(root);
-  await Bun.write(join(root, "ovis-world/local-stt/model"), "keep");
-  const { child, frames, send, preview } = await companion();
+  await using engine = await fakeEngine(dir.path);
+  await Bun.write(join(dir.path, "ovis-world/local-stt/model"), "keep");
+  const { child, frames, send, preview } = await companion(dir.path);
   const last = () => frames.findLast(f => f.type === "voices.status");
   await until(() => last()?.state === "installed");
   await preview();
   send("voices.remove");
   await until(() => last()?.state === "absent");
-  expect(readdirSync(join(root, "ovis-world")).sort()).toEqual(["local-stt", "voice.lock"]);
+  expect(readdirSync(join(dir.path, "ovis-world")).sort()).toEqual(["local-stt", "voice.lock"]);
   await until(async () => !await running(engine.starts[0]!.pid));
   send("bye");
   await child.exited;
 });
 
 test("the game hears which speech to text is missing", async () => {
+  await using dir = await mkdtempDisposable(join(tmpdir(), "voice companion "));
   const ovis = await startFakeOvis("night-shift");
-  await Bun.write(join(root, "ovis-world/config.json"), JSON.stringify({ url: ovis.url }));
-  const { child, frames, send } = await companion();
+  await Bun.write(join(dir.path, "ovis-world/config.json"), JSON.stringify({ url: ovis.url }));
+  const { child, frames, send } = await companion(dir.path);
   try {
     await until(() => frames.some(f => f.type === "voices.status" && f.dictation_missing === "local"));
     send("bye");
@@ -113,19 +113,20 @@ test("the game hears which speech to text is missing", async () => {
 }, 10_000);
 
 test.each(["SIGTERM", "SIGINT", "SIGHUP", "SIGKILL"] as const)("the engine doesn't outlive a companion ended by %s", async signal => {
-  await using engine = await fakeEngine(root);
+  await using dir = await mkdtempDisposable(join(tmpdir(), "voice companion "));
+  await using engine = await fakeEngine(dir.path);
   // Without setpriv only the companion itself can stop its engine.
-  const bin = join(root, "bin");
+  const bin = join(dir.path, "bin");
   await mkdir(bin);
   await symlink(Bun.which("ps")!, join(bin, "ps"));
-  const first = await companion(bin);
+  const first = await companion(dir.path, bin);
   await first.preview();
   first.child.kill(signal);
   await first.child.exited;
   const { pid } = engine.starts[0]!;
   if (signal === "SIGKILL") {
     expect(await running(pid)).toBeTrue();
-    const next = await companion(bin);
+    const next = await companion(dir.path, bin);
     await until(async () => !await running(pid));
     next.child.kill();
     await next.child.exited;
