@@ -191,3 +191,24 @@ func test_v_says_which_speech_to_text_is_missing() -> void:
 	_press(KEY_R)
 	check(str(peer.frames[-1].type) == "speech.replay", "R needs no speech to text")
 	session.free()
+
+
+func test_roaming_v_shows_30s_countdown_and_cancels_on_timeout() -> void:
+	_mount()
+	_press(KEY_V)
+	check(talk.mic.recording and "Alba listening" in status.text and "left" not in status.text, "initial listening banner has no countdown")
+	var samples := PackedVector2Array()
+	samples.resize(4000)
+	talk.mic.feed(samples, 16000)
+	talk.mic._deadline = Time.get_ticks_msec() + 29500
+	talk.mic._process(0.016)
+	check(talk.mic.recording and "Alba listening · 30s left" in status.text and "V send" in status.text and "Esc cancel" in status.text,
+		"roaming V banner shows 30s countdown: " + status.text)
+	talk.mic._deadline = Time.get_ticks_msec() + 4500
+	talk.mic._process(0.016)
+	check("Alba listening · 5s left" in status.text, "roaming V banner updates countdown: " + status.text)
+	talk.mic._deadline = Time.get_ticks_msec() - 1
+	talk.mic._process(0.016)
+	check(not talk.mic.recording and _cancelled() and peer.clips.is_empty() and status.text == "Recording timed out. Not sent.",
+		"roaming V cancels and discards on timeout: " + status.text)
+	session.free()

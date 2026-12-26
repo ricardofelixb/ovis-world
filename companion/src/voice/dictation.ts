@@ -80,7 +80,7 @@ export async function dictation({ via, host }: VoiceConfig, send: Send, local: L
     prepare?: (signal: AbortSignal) => Promise<T>) {
     cancel();
     const controller = active = new AbortController();
-    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(90000)]);
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(180000)]);
     const prepared = prepare?.(signal).catch(() => undefined);
     let { error, text } = remote && host ? await hosted(host, wav, signal).catch(() => ({ error: failed, text: "" }))
       : { error: reason, text: "" };

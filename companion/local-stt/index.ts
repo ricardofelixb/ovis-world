@@ -29,8 +29,8 @@ export interface LocalSttOptions {
   idleMs?: number;
 }
 
-const MAX_PCM = 60 * 16_000 * 2;
-const DEFAULT_REQUEST_TIMEOUT_MS = 60_000;
+const MAX_PCM = 300 * 16_000 * 2;
+const DEFAULT_REQUEST_TIMEOUT_MS = 180_000;
 const DEFAULT_START_TIMEOUT_MS = 5_000;
 const DEFAULT_IDLE_MS = 10 * 60_000;
 const MAX_RESPONSE_BYTES = 1024 * 1024;

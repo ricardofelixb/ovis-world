@@ -2,9 +2,12 @@ extends AudioStreamPlayer
 
 signal tick
 signal limit_reached
+signal countdown_changed(seconds_left: int)
 
 const RATE := 16000
-const LIMIT := RATE * 60
+const MAX_SECONDS := 300
+const LIMIT := RATE * MAX_SECONDS
+const WARNING_SECONDS := 30
 var samples := 0
 var recording := false
 var _glyph: Control
@@ -14,6 +17,7 @@ var _phase := 0
 var _sum := 0.0
 var _count := 0
 var _deadline := 0
+var _countdown := 0
 
 
 func setup(glyph: Control, source: AudioStream = AudioStreamMicrophone.new()) -> void:
@@ -45,7 +49,8 @@ func start() -> void:
 	_phase = 0
 	_sum = 0
 	_count = 0
-	_deadline = Time.get_ticks_msec() + 60000
+	_countdown = 0
+	_deadline = Time.get_ticks_msec() + MAX_SECONDS * 1000
 	recording = true
 	tick.emit()
 	if stream:
@@ -61,17 +66,48 @@ func _process(_delta: float) -> void:
 		limit_reached.emit()
 		if recording:
 			finish(true)
+	else:
+		_update_countdown()
 
 
 func expired() -> bool:
 	return recording and (samples >= LIMIT or Time.get_ticks_msec() >= _deadline)
 
 
+func remaining_seconds() -> int:
+	if not recording:
+		return 0
+	var sample_ms := ceili(maxi(0, LIMIT - samples) * 1000.0 / RATE)
+	var wall_ms := maxi(0, _deadline - Time.get_ticks_msec())
+	return ceili(mini(sample_ms, wall_ms) / 1000.0)
+
+
+func countdown_seconds() -> int:
+	return _countdown
+
+
+func _update_countdown() -> void:
+	if not recording:
+		return
+	var left := remaining_seconds()
+	var shown := left if left > 0 and left <= WARNING_SECONDS else 0
+	if shown != _countdown:
+		_countdown = shown
+		countdown_changed.emit(shown)
+
+
 # Average the stereo input over each output sample, retaining fractional
 # position across pulls (including at 44.1 kHz).
 func feed(frames: PackedVector2Array, mix_rate: int) -> void:
-	if not recording or not _glyph.is_visible_in_tree():
+	if not recording or not _glyph.is_visible_in_tree() or mix_rate <= 0:
 		return
+	var room := LIMIT - samples
+	if room <= 0:
+		return
+	var expected := mini(room, mini(frames.size(), (_phase + frames.size() * RATE) / mix_rate))
+	var write := _pcm.size()
+	if expected > 0:
+		_pcm.resize(write + expected * 2)
 	for frame in frames:
 		if samples >= LIMIT:
 			break
@@ -81,11 +117,15 @@ func feed(frames: PackedVector2Array, mix_rate: int) -> void:
 		if _phase >= mix_rate:
 			_phase -= mix_rate
 			var value := roundi(clampf(_sum / _count, -1, 1) * 32767)
-			_pcm.append(value & 255)
-			_pcm.append((value >> 8) & 255)
+			_pcm.encode_s16(write, value)
+			write += 2
 			samples += 1
 			_sum = 0
 			_count = 0
+	if write != _pcm.size():
+		_pcm.resize(write)
+	if not expired():
+		_update_countdown()
 
 
 func finish(cancel := false) -> PackedByteArray:
@@ -97,6 +137,7 @@ func finish(cancel := false) -> PackedByteArray:
 	AudioServer.remove_bus_effect(AudioServer.get_bus_index(&"Record"), 0)
 	_capture.clear_buffer()
 	recording = false
+	_countdown = 0
 	_glyph.hide()
 	tick.emit()
 	if not cancel and samples >= 3200:

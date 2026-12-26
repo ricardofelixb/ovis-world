@@ -17,6 +17,7 @@ const PASTE_LIMIT := 32768
 const Fullscreen = preload("fullscreen.gd")
 var mic := preload("res://core/voice/mic.gd").new()
 var notice := Label.new()
+var _glyph := Label.new()
 var seated_panel := preload("seated_panel.gd").new()
 var screen := preload("fullscreen.gd").new()
 var _timer := Timer.new()
@@ -72,17 +73,17 @@ func setup(session: SessionState) -> void:
 	add_child(_resize_timer)
 	_resize_timer.one_shot = true
 	_resize_timer.timeout.connect(_flush_resize)
-	var glyph := Label.new()
-	add_child(glyph)
-	glyph.text = "●  Listening   ·   Esc cancel"
-	glyph.modulate = notice.modulate
-	glyph.add_theme_constant_override("outline_size", 6)
-	glyph.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
-	glyph.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	glyph.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	add_child(_glyph)
+	_glyph.text = _listening_label()
+	_glyph.modulate = notice.modulate
+	_glyph.add_theme_constant_override("outline_size", 6)
+	_glyph.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM)
+	_glyph.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	_glyph.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	add_child(mic)
-	mic.setup(glyph)
+	mic.setup(_glyph)
 	mic.limit_reached.connect(_release)
+	mic.countdown_changed.connect(_on_countdown_changed)
 	visibility_changed.connect(func() -> void:
 		if not visible:
 			close())
@@ -355,6 +356,15 @@ func _cancel_take() -> void:
 		_session.link.send({"v":1, "type":"voice.cancel"})
 
 
+func _listening_label(seconds_left := 0) -> String:
+	return "●  Listening · %ds left   ·   Esc cancel" % seconds_left if seconds_left > 0 else "●  Listening   ·   Esc cancel"
+
+
+func _on_countdown_changed(seconds_left: int) -> void:
+	if mic.recording:
+		_glyph.text = _listening_label(seconds_left)
+
+
 func _release() -> void:
 	if not _session.has_input_focus:
 		_cancel_take()
@@ -400,6 +410,7 @@ func _talk(event: InputEvent) -> bool:
 		if _id.is_empty():
 			return true
 		_button = pad.button_index if pad else -1
+		_glyph.text = _listening_label()
 		mic.start()
 		if mic.recording:
 			seated_panel.clear_hover()

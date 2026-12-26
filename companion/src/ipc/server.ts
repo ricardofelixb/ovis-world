@@ -25,6 +25,7 @@ export type DeskAction = TerminalAction | { type: "speech.stop" }
   | { type: "voice.cancel" } | { type: "voice.clip"; id: number; wav: Uint8Array };
 
 const pngMagic = Buffer.from("89504e470d0a1a0a", "hex");
+const MAX_VOICE_CLIP_BYTES = 60 + 300 * 32000;
 const clipId = (id: number) => Number.isInteger(id) && id >= 0 && id <= 0xffffffff;
 
 export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => boolean, binary: (packet: Buffer) => void) => () => void,
@@ -87,7 +88,7 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
             if (raw.length > 16 * 1024 * 1024 + 16 || !raw.subarray(16, 24).equals(pngMagic)) return ws.close(1003);
             return action?.({ type: "image.paste", id: raw.readUInt32LE(4), png: raw.subarray(16) });
           }
-          if (raw.length < 62 || raw.length > 60 + 60 * 32000 || raw.length % 2 || raw.readUInt32LE(12) !== 1 ||
+          if (raw.length < 62 || raw.length > MAX_VOICE_CLIP_BYTES || raw.length % 2 || raw.readUInt32LE(12) !== 1 ||
             raw.toString("ascii", 16, 20) !== "RIFF" || raw.readUInt32LE(20) !== raw.length - 24 ||
             raw.toString("ascii", 24, 32) !== "WAVEfmt " || raw.readUInt32LE(40) !== 16000 ||
             raw.readUInt16LE(38) !== 1 || raw.readUInt16LE(50) !== 16 || raw.readUInt32LE(56) !== raw.length - 60) return ws.close(1003);

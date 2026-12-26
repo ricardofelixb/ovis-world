@@ -69,6 +69,7 @@ func setup(session: SessionState, binder: Binder) -> void:
 	add_child(mic)
 	mic.setup(_status)
 	mic.limit_reached.connect(stop.bind("Recording timed out. Not sent."))
+	mic.countdown_changed.connect(_on_countdown_changed)
 	speaker.name = "Speaker"
 	add_child(speaker)
 	speaker.mount()
@@ -164,12 +165,21 @@ func _agent_word(count: int) -> String:
 	return "agent" if count == 1 else "agents"
 
 
-func _broadcast_banner() -> String:
-	var count := _broadcast_targets.size()
-	var total_skipped := _broadcast_excluded + _broadcast_dropped
-	var skipped := " · %d skipped" % total_skipped if total_skipped > 0 else ""
-	var shortcut := "Alt+" + _session.comfort.key_label("talk")
-	return "●  %s · %d %s listening%s   ·   %s send   ·   Esc cancel" % [_broadcast_scope, count, _agent_word(count), skipped, shortcut]
+func _listening_banner(seconds_left := 0) -> String:
+	var countdown := " · %ds left" % seconds_left if seconds_left > 0 else ""
+	if _broadcast:
+		var count := _broadcast_targets.size()
+		var total_skipped := _broadcast_excluded + _broadcast_dropped
+		var skipped := " · %d skipped" % total_skipped if total_skipped > 0 else ""
+		var shortcut := "Alt+" + _session.comfort.key_label("talk")
+		return "●  %s · %d %s listening%s%s   ·   %s send   ·   Esc cancel" % [_broadcast_scope, count, _agent_word(count), skipped, countdown, shortcut]
+	var shortcut := _session.comfort.key_label("talk")
+	return "●  %s listening%s   ·   %s send   ·   Esc cancel" % [_label, countdown, shortcut]
+
+
+func _on_countdown_changed(seconds_left: int) -> void:
+	if mic.recording:
+		_show(_listening_banner(seconds_left))
 
 
 func _confirm_id() -> String:
@@ -236,8 +246,7 @@ func handle(event: InputEvent, gaze_key: String, room := -1) -> bool:
 func _begin(key: String, row: Dictionary) -> void:
 	stop()
 	_label = Board.agent_label(row).replace("\n", " ").replace("\r", " ")
-	var shortcut := _session.comfort.key_label("talk")
-	_show("●  %s listening   ·   %s send   ·   Esc cancel" % [_label, shortcut])
+	_show(_listening_banner())
 	mic.start()
 	if not mic.recording:
 		stop()
@@ -319,7 +328,7 @@ func _begin_broadcast(room: int) -> void:
 	_broadcast_targets = targets
 	_broadcast_excluded = reasons.size()
 	_broadcast_dropped = 0
-	_show(_broadcast_banner())
+	_show(_listening_banner())
 	mic.start()
 	if not mic.recording:
 		stop()
@@ -559,7 +568,7 @@ func _validate_broadcast() -> void:
 			for dropped_key: String in dropped_keys:
 				_session.link.send({"v": 1, "type": "broadcast.drop", "clip_id": _clip, "agent_key": dropped_key})
 		if mic.recording:
-			_show(_broadcast_banner())
+			_show(_listening_banner(mic.countdown_seconds()))
 
 
 func _validate() -> void:
