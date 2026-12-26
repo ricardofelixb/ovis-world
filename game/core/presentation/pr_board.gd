@@ -27,6 +27,8 @@ var _face := Node3D.new()
 var _more: Label3D
 var _note: Label3D
 var _frame := {}
+var _reading := false
+var _pending_order := false
 var _lost := false
 var _fade := 0.0
 var _light := OmniLight3D.new()
@@ -121,16 +123,42 @@ func clear() -> void:
 	page = 0
 	pages = 1
 	_frame = {}
+	_pending_order = false
 	_more.text = ""
 	_note.text = ""
 
 
-## `pc` names the room's PC in a notice.
-func show_board(frame: Dictionary, pc: String, still: bool) -> void:
-	still = still or not nearby
-	var arriving := _frame.is_empty()
-	_frame = frame
-	var rows: Array = frame.cards
+## Keep only the current page live. Reapply its latest ranking once the reader
+## turns away, without replaying intermediate updates or animating the swap.
+func set_reading(active: bool) -> bool:
+	_reading = active
+	if active or not _pending_order:
+		return false
+	_pending_order = false
+	var rows: Array = _frame.cards
+	_place_cards(rows, true)
+	return true
+
+
+# Preserve each surviving slot that still fits. Fill holes with new or displaced
+# cards in rank order, so every selectable card still belongs to the live page.
+func _keep_slots(rows: Array) -> Array:
+	var stable := []
+	stable.resize(rows.size())
+	var remaining := []
+	for row: Dictionary in rows:
+		var card: Card = cards.get(row.id)
+		if card and card.slot < rows.size():
+			stable[card.slot] = row
+		else:
+			remaining.append(row)
+	for i in stable.size():
+		if not stable[i]:
+			stable[i] = remaining.pop_front()
+	return stable
+
+
+func _place_cards(rows: Array, still: bool) -> void:
 	var shown: Dictionary[String, Card] = {}
 	var next_ordered: Array[Card] = []
 	for i in rows.size():
@@ -141,7 +169,7 @@ func show_board(frame: Dictionary, pc: String, still: bool) -> void:
 			card = Card.new()
 			_face.add_child(card)
 			card.position = slot(i)
-			if not arriving and not still:
+			if not still:
 				card.position.z += 0.05
 				card.move_to(slot(i), false)
 		elif card.slot != i:
@@ -154,7 +182,18 @@ func show_board(frame: Dictionary, pc: String, still: bool) -> void:
 		cards[id].leave(still)
 	cards = shown
 	ordered = next_ordered
+
+
+## `pc` names the room's PC in a notice.
+func show_board(frame: Dictionary, pc: String, still: bool) -> void:
+	var rows: Array = frame.cards
 	var frame_page: int = frame.get("page", 0)
+	var reading := _reading and page == frame_page
+	var layout := _keep_slots(rows) if reading else rows
+	_pending_order = layout != rows
+	still = still or not nearby or reading
+	_place_cards(layout, still or _frame.is_empty())
+	_frame = frame
 	var frame_pages: int = frame.get("pages", 1)
 	page = maxi(0, frame_page)
 	pages = maxi(1, frame_pages)
