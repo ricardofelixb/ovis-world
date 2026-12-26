@@ -163,6 +163,42 @@ func test_selva_lightmap_bakes_self_contained_and_valid() -> void:
 	room.free()
 
 
+func test_selva_deck_bounce_tracks_daylight_without_relighting_the_valley() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var world := (load("res://worlds/selva/selva.tscn") as PackedScene).instantiate()
+	tree.root.add_child(world)
+	var sky := Atmosphere.new()
+	world.add_child(sky)
+	var gi := world.get_node("NightGI") as LightmapGI
+	var room := world.get_node("WorldEnvironment") as WorldEnvironment
+	sky.capture(12.0, &"clear", true)
+	var exposure := room.camera_attributes.exposure_multiplier
+	var fills := sky.find_children("*", "OmniLight3D", true, false)
+	check(not fills.is_empty(), "Daylight returns from the deck to the shaded timber")
+	var clear := 0.0
+	for fill: OmniLight3D in fills:
+		check(fill.visible and fill.light_energy > 0.0 and fill.position.y <= 0.0, "Light comes from the deck")
+		check(fill.light_cull_mask & 1 and not (fill.light_cull_mask & Jungle.JUNGLE_LAYER), "Bounce stays indoors")
+		check(not fill.shadow_enabled and is_zero_approx(fill.light_specular) and is_zero_approx(fill.light_volumetric_fog_energy),
+			"Diffuse return adds no second shadow, highlight or fog shaft")
+		clear += fill.light_energy
+	sky.capture(12.0, &"rain", true)
+	var rainy := 0.0
+	for fill: OmniLight3D in fills:
+		rainy += fill.light_energy
+	check(rainy > 0.0 and rainy < clear, "Rain softens the return without losing roof detail")
+	check(is_equal_approx(room.camera_attributes.exposure_multiplier, exposure), "Clouds do not boost camera exposure")
+	sky.capture(23.0, &"clear", true)
+	check(gi.shadowmask_mode == LightmapGIData.SHADOWMASK_MODE_NONE, "No solar mask at night")
+	for fill: OmniLight3D in fills:
+		check(not fill.visible, "Night relies on the house lights and night bake")
+	sky.capture(12.0, &"clear", true)
+	check(gi.shadowmask_mode == LightmapGIData.SHADOWMASK_MODE_OVERLAY, "Day restores the solar mask")
+	for fill: OmniLight3D in fills:
+		check(fill.visible, "Daylight returns after night")
+	world.free()
+
+
 func test_selva_loader_desktop_overview_audio_and_transitions() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var session := tree.root.get_node("Session") as SessionState
