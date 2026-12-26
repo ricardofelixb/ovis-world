@@ -587,3 +587,18 @@ func test_board_updates_status_in_place_until_you_look_away() -> void:
 	_stand(2)
 	check(controls._action_target().card == _card(2), "Pick targets follow the new order")
 	_done()
+
+
+func test_keyboard_selection_follows_the_pr_when_a_page_shrinks() -> void:
+	_office()
+	_stand(1)
+	_chord_p()
+	check(controls._aimed == _card(1), "Start on the last card")
+	_show([_row(1), _row(2), _row(3)])
+	_press(KEY_ENTER)
+	check(held.holding and held._card == _card(1), "Open the same PR even though its slot disappeared")
+	_press(KEY_E)
+	_show([_row(2), _row(3)])
+	_press(KEY_ENTER)
+	check(held.holding and held._card == _card(2), "When the PR disappears focus its replacement")
+	_done()
