@@ -47,7 +47,10 @@ const ipc = startIpc((send, signal, blocked, binary) => {
     send(frame);
   }, blocked, binary);
   if (config) preview = deskPreviews(config, send, signal, () => world);
-  const activity = config && deskActivity(config, send, signal, () => world, key => preview?.notify(key));
+  const activity = config && deskActivity(config, send, signal, () => world, (key, kind) => {
+    preview?.notify(key);
+    card?.notify(key, kind);
+  }, () => card?.speechWatch());
   hire = hireDesk(config, send, signal, () => world);
   usage = usageReader(config, send, signal);
   if (config) pulls = pullBoards(config, send, signal, () => world);
@@ -70,7 +73,8 @@ const ipc = startIpc((send, signal, blocked, binary) => {
   }
   dismiss = dismissAgent(config, send, signal, () => world, publish);
   sample = voicePreview(engine, signal, send, binary);
-  if (config && terminal) card = deskCard(config, voice, terminal, send, signal, () => world, publish, binary, engine, sample);
+  if (config && terminal) card = deskCard(config, voice, terminal, send, signal, () => world, publish, binary, engine, sample,
+    preview?.shared, () => activity?.());
   snapshot();
   // The engine can be installed or removed at any time, also by another World.
   function syncSpeech() {
