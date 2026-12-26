@@ -27,6 +27,7 @@ var _paths := PackedStringArray()
 var _scope: Button
 var _path := ""
 var _original := ""
+var _crlf := false
 var _revision := ""
 var _request := ""
 var _operation := ""
@@ -266,7 +267,8 @@ func _write() -> void:
 		return
 	editor.editable = false
 	_edited()
-	_send("notes.save", {"path":_path, "revision":_revision, "text":editor.text})
+	var text := editor.text.replace("\n", "\r\n") if _crlf else editor.text
+	_send("notes.save", {"path":_path, "revision":_revision, "text":text})
 
 
 func _send(kind: String, frame := {}) -> void:
@@ -313,7 +315,10 @@ func _receive(frame: Dictionary) -> void:
 			_message.text = "No notes yet."
 		return
 	if kind == "notes.read":
-		editor.text = frame.text
+		# TextEdit normalizes CRLF on assignment. Restore it only when writing.
+		var source: String = frame.text
+		_crlf = source.contains("\r\n")
+		editor.text = source
 		editor.clear_undo_history()
 	_revision = frame.revision
 	_original = editor.text
