@@ -36,10 +36,10 @@ game/worlds/vinter/day.lmbake: {original: true, sha256: b05c855c8be65ed06aa06c25
 game/worlds/vinter/night.lmbake: {original: true, sha256: b9437576f9e5fb1c1a841e5ff4a5a15d38fedabe98648232d41322637ffd699f}
 
 # Costa Mediterranean cliffside villa. Original geometry from art/costa/build_villa.py, packed with art/costa/pack_villa.gd.
-art/costa/villa.blend: {original: true, sha256: ee78ab97da4d81c17857581ebd112381f7c27b09b1ca3dab4135e0ed4b656563}
-assets/costa/villa.glb: {original: true, sha256: fe19649bb3d38fcbb005b31c691a6230af129f42bdbe392f657c8bbd95d121fc}
-assets/costa/villa.json: {original: true, sha256: f17ad2b6292ab421619bd995606fe6df752d03d9a5bdee4e32cc7da7cb502d4e}
-game/worlds/costa/villa.scn: {original: true, sha256: 62b804d24c3ba2549f43db02debdec81cd23a531fb1ebf42a52ce75032837c9f}
+art/costa/villa.blend: {original: true, sha256: a5a2c6837b70c779eb1f3752aca96b0f28a0e6172af62cf4f0ba6766ea0adee3}
+assets/costa/villa.glb: {original: true, sha256: 742504b3bcc76d620181bd5074a6e53a520b9ed1488d3e92803eed306c3ae77c}
+assets/costa/villa.json: {original: true, sha256: 28e9ea1f6dd64963680b50a0009b41010eaaca227ca003d052274135148d58dd}
+game/worlds/costa/villa.scn: {original: true, sha256: 6f1001ba608e4904f62eba62f957d9164c35919b1c98004534d038cb806a492e}
 game/worlds/costa/day.lmbake: {original: true, sha256: 915f332ab73016d736729c4f291424b8c1312a20eda3792dce0798800e319cce}
 game/worlds/costa/night.lmbake: {original: true, sha256: eb34b7c4092e30f7df0c5eb25c350e3ca4dae969ec85f79845d047e157d40c8e}
 # Procedural bindings and fabric from art/meridian/finishes.py. Liberation 2 type is rasterized, not bundled.
@@ -962,14 +962,14 @@ game/decor/finishes/lime_plaster_color.res:
   licence: CC0
   retrieved: 2026-12-26
   size: [2048, 2048]
-  sha256: 3b6dd399c786e5e8a3c32432492fbb1f37b1cbc88c2db4f45562a35c4ef09f3e
+  sha256: 184e0e7cdb595f9d9480457a4e5f6fbecea92682a64180688b5c4e4caf135f9f
 game/decor/finishes/lime_plaster_normal.res:
   source: https://polyhaven.com/a/plastered_wall_03
   author: Rob Tuytel
   licence: CC0
   retrieved: 2026-12-26
   size: [2048, 2048]
-  sha256: 36e1481abd0e9e5a184dff1aa726d57106136990293f02b365096f69551c9c4a
+  sha256: c230e59d788210b581a49539dc8de3375f094c6be8ccd9fd2a324e1293de0618
 game/decor/finishes/limestone_tile_ao.res:
   source: https://polyhaven.com/a/patio_tiles
   author: Dario Barresi
