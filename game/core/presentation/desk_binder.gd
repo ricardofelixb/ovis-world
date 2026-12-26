@@ -431,6 +431,8 @@ func _refresh() -> void:
 	var hire_mark := seating.bookmark(_hire.place.x) if _hire else []
 	var place_requested := _hire.place if _hire else Vector2i.ZERO
 	seating.reconcile(agents, _hire_key(agents) if _hire else "", place_requested, machines, _session.focused_agent_key)
+	if seating.has_lounge_occupants():
+		prepare_lounge()
 	if _hire:
 		var hire_floor := seating.find_floor(hire_mark)
 		if hire_floor and seating.floor_machine(hire_floor) == _hire.machine:

@@ -316,10 +316,12 @@ func test_pending_hire_survives_packing_and_ends_with_its_floor() -> void:
 		binder.get_parent().free()
 
 
-# Floor 2 holds only colleagues of the three teams on floor 1. Floors 3 and 4 are full.
+# Fill floor 1's desks and couches first so floor 2 holds desk overflow.
+# Floors 3 and 4 are full.
 func _four_floors(session: SessionState) -> Dictionary:
 	var rows := {}
 	for ids: Array in [["a0", "a1", "a2", "a3", "b0", "b1", "b2", "b3", "c0", "c1", "c2", "c3"],
+			["al0", "al1", "al2", "al3", "al4", "al5", "al6"],
 			["a4", "b4", "c4"], ["d0", "e0", "f0"], ["g0", "h0", "i0"]]:
 		for id: String in ids:
 			rows[id] = LEAD.merged({"key":id, "workspaceId":id[0], "paneId":id, "terminalId":id}, true)
