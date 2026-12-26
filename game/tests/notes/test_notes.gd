@@ -1,0 +1,85 @@
+extends "res://tests/interaction/desktop_case.gd"
+
+
+func _key(root: Window, code: Key, ctrl := false, shift := false) -> void:
+	var event := InputEventKey.new()
+	event.keycode = code
+	event.ctrl_pressed = ctrl
+	event.shift_pressed = shift
+	event.pressed = true
+	root.push_input(event)
+
+
+func test_notebook_routing_and_edit_isolation() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var session := root.get_node("Session") as SessionState
+	var saved := session.link
+	var peer := Peer.new()
+	peer.mirror = session.mirror
+	peer.state = Peer.State.READY
+	peer.host_state = "connected"
+	session.link = peer
+	var loader := Loader.new()
+	root.add_child(loader)
+	var card := Card.new()
+	card.hide()
+	root.add_child(card)
+	loader.switch_to(&"meridian")
+	controls = Desktop.new()
+	loader.world.add_child(controls)
+	controls.setup(loader.world, loader.user, card, loader.binder)
+	controls.set_physics_process(false)
+	session.mirror.apply({"type":"world.snapshot", "rev":1,
+		"machines":{"m":{"name":"Sky", "state":"connected", "freshness":"live", "drive":true}},
+		"agents":{"a":{"key":"a", "label":"Atlas", "machineId":"m", "workspaceId":"w1", "workspaceLabel":"Garden",
+			"paneId":"p1", "terminalId":"t1", "agentKind":"pi", "freshness":"live"}}})
+	for _i in 240:
+		controls.advance(1.0 / 60.0)
+	var paths := ["Garden/Plan.md", "Garden/History/Old.md", "Garden2/Other.md", "Inbox.md"]
+	_key(root, KEY_B)
+	check(InputMap.has_action("all_notes"), "B is a roaming notebook binding")
+	if controls.get("notes") != null:
+		_exercise(root, peer, paths)
+	controls.free()
+	card.free()
+	loader.free()
+	session.link = saved
+	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1, "machines":{}, "agents":{}})
+
+
+func _exercise(root: Window, peer: Peer, paths: Array) -> void:
+	var notes := controls.notes
+	check(notes.visible and not controls._roaming(), "B opens all notes and pauses movement")
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "paths":paths})
+	check(notes.list.item_count == 4, "all folders available")
+	_key(root, KEY_ESCAPE)
+	_key(root, KEY_TAB)
+	controls._goal = controls.pointer.current
+	controls._arrived()
+	check(controls.walk.seated, "seated at a workspace")
+	_key(root, KEY_B)
+	check(not notes.visible, "plain B belongs to the seated terminal")
+	_key(root, KEY_N, true, true)
+	check(notes.visible, "Ctrl+Shift+N works while seated")
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "paths":paths})
+	check(notes.list.item_count == 2, "workspace includes nested notes and excludes similar names")
+	notes.general.pressed.emit()
+	check(notes.list.item_count == 1, "general shows only root notes")
+	notes.list.item_selected.emit(0)
+	peer.received.emit({"type":"notes.result", "id":"late", "text":"Wrong", "revision":"old"})
+	check(notes.editor.text.is_empty(), "stale reply ignored")
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "text":"Draft", "revision":"r1"})
+	check(notes.editor.text == "Draft", "opened full note")
+	peer.frames.clear()
+	notes.editor.text = "Edited"
+	_key(root, KEY_ESCAPE)
+	check(notes.visible, "Escape protects unsaved text")
+	_key(root, KEY_S, true)
+	check(peer.frames.size() == 1 and peer.frames[0].type == "notes.save" and peer.frames[0].path == "Inbox.md"
+		and peer.frames[0].text == "Edited", "only a save reaches the companion")
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "error":"changed"})
+	check(notes.editor.text == "Edited" and notes.editor.editable, "failed save preserves draft")
+	_key(root, KEY_S, true)
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "revision":"r2"})
+	_key(root, KEY_ESCAPE)
+	check(not notes.visible and controls.walk.seated, "saved note returns to the desk")
