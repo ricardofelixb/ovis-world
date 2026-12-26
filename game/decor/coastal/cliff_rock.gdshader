@@ -107,15 +107,14 @@ vec3 fbm_grad(vec2 p) {
 	// its analytical gradient back into world space eliminates axis-aligned lattice grid lines!
 	mat2 rot = mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8));
 	mat2 cur_rot = mat2(vec2(1.0, 0.0), vec2(0.0, 1.0));
-	vec2 q = p + vec2(fbm(p * 0.27 + vec2(3.1, -4.7)), fbm(p * 0.27 + vec2(-5.3, 2.9))) * 1.35;
 	float val = 0.0;
 	vec2 grad = vec2(0.0);
 	float amp = 0.5;
 	float freq = 1.0;
 	for (int i = 0; i < 3; i++) {
-		vec3 ng = vnoise_grad(cur_rot * q * freq + vec2(float(i) * 7.3, float(i) * -11.9));
+		vec3 ng = vnoise_grad(cur_rot * p * freq + vec2(float(i) * 7.3, float(i) * -11.9));
 		val += amp * ng.x;
-		// Chain rule: grad_q = (cur_rot^T * ng.yz) * freq
+		// Chain rule: grad_p = (cur_rot^T * ng.yz) * freq
 		vec2 g_world = transpose(cur_rot) * ng.yz;
 		grad += amp * g_world * freq;
 		cur_rot = rot * cur_rot;
@@ -186,33 +185,41 @@ void fragment() {
 
 	if (use_rock_textures && surface_mode != 1) {
 		if (surface_mode == 0) {
-			// True 3D orthonormal cross-rotation (~75 deg across ALL triplanar planes, including Y!)
-			// plus organic domain warp breaks up directional marble_cliff_04 striations on sunlit hillsides.
-			vec3 domain_warp = (vec3(
-				tri_fbm(v_world_pos * 0.11 + vec3(1.7, -3.2, 2.5), tw),
-				tri_fbm(v_world_pos * 0.11 + vec3(-2.4, 4.1, -1.3), tw),
-				tri_fbm(v_world_pos * 0.11 + vec3(3.9, 1.5, 4.8), tw)
-			) - 0.5) * 4.2;
-			vec3 wp_warp = v_world_pos + domain_warp;
-			vec3 uvw_a = wp_warp * 0.11;
-			// 3D rotation mixing X, Y, and Z so X/Y/Z triplanar faces are ALL cross-rotated ~75-85 deg!
-			mat3 rot3 = mat3(
-				vec3(0.2588, 0.8365, -0.4830),
-				vec3(-0.4830, 0.5000, 0.7198),
-				vec3(0.8365, 0.2241, 0.5000)
-			);
-			vec3 uvw_b = (rot3 * wp_warp) * 0.19 + vec3(0.37, 0.19, -0.29);
-			float blend = smoothstep(0.24, 0.76, tri_fbm(v_world_pos * 0.065 + vec3(3.1, 1.4, -5.4), tw));
-			float w_b = mix(0.34, 0.66, blend);
-			vec4 rtex = mix(project_triplanar(rock_albedo_tex, uvw_a, tw), project_triplanar(rock_albedo_tex, uvw_b, tw), w_b);
-			rock = mix(rock, rtex.rgb * 0.68, 0.36);
-			rock_rough = mix(rock_rough, clamp(rtex.a, 0.54, 0.96), 0.58);
-			if (use_rock_ao) {
-				float ao_a = project_triplanar(rock_ao_tex, uvw_a, tw).r;
-				float ao_b = project_triplanar(rock_ao_tex, uvw_b, tw).r;
-				ao *= mix(1.0, mix(ao_a, ao_b, w_b), 0.60);
-			}
-			if (!low_detail) {
+			if (low_detail) {
+				vec3 uvw_low = v_world_pos * 0.11;
+				vec4 rtex = project_triplanar(rock_albedo_tex, uvw_low, tw);
+				rock = mix(rock, rtex.rgb * 0.68, 0.36);
+				rock_rough = mix(rock_rough, clamp(rtex.a, 0.54, 0.96), 0.58);
+				if (use_rock_ao) {
+					ao *= mix(1.0, project_triplanar(rock_ao_tex, uvw_low, tw).r, 0.60);
+				}
+			} else {
+				// True 3D orthonormal cross-rotation (~75 deg across ALL triplanar planes, including Y!)
+				// plus lightweight tri_vnoise domain warp breaks up directional rock striations on sunlit hillsides.
+				vec3 domain_warp = (vec3(
+					tri_vnoise(v_world_pos * 0.11 + vec3(1.7, -3.2, 2.5), tw),
+					tri_vnoise(v_world_pos * 0.11 + vec3(-2.4, 4.1, -1.3), tw),
+					tri_vnoise(v_world_pos * 0.11 + vec3(3.9, 1.5, 4.8), tw)
+				) - 0.5) * 4.2;
+				vec3 wp_warp = v_world_pos + domain_warp;
+				vec3 uvw_a = wp_warp * 0.11;
+				// 3D rotation mixing X, Y, and Z so X/Y/Z triplanar faces are ALL cross-rotated ~75-85 deg!
+				mat3 rot3 = mat3(
+					vec3(0.2588, 0.8365, -0.4830),
+					vec3(-0.4830, 0.5000, 0.7198),
+					vec3(0.8365, 0.2241, 0.5000)
+				);
+				vec3 uvw_b = (rot3 * wp_warp) * 0.19 + vec3(0.37, 0.19, -0.29);
+				float blend = smoothstep(0.24, 0.76, tri_vnoise(v_world_pos * 0.065 + vec3(3.1, 1.4, -5.4), tw));
+				float w_b = mix(0.34, 0.66, blend);
+				vec4 rtex = mix(project_triplanar(rock_albedo_tex, uvw_a, tw), project_triplanar(rock_albedo_tex, uvw_b, tw), w_b);
+				rock = mix(rock, rtex.rgb * 0.68, 0.36);
+				rock_rough = mix(rock_rough, clamp(rtex.a, 0.54, 0.96), 0.58);
+				if (use_rock_ao) {
+					float ao_a = project_triplanar(rock_ao_tex, uvw_a, tw).r;
+					float ao_b = project_triplanar(rock_ao_tex, uvw_b, tw).r;
+					ao *= mix(1.0, mix(ao_a, ao_b, w_b), 0.60);
+				}
 				vec3 na = triplanar_normal(rock_normal_tex, uvw_a, tw, wn, 0.26);
 				vec3 nb = triplanar_normal(rock_normal_tex, uvw_b, tw, wn, 0.24);
 				world_n = normalize(mix(na, nb, w_b));
@@ -279,16 +286,20 @@ void fragment() {
 		col = mix(col, veg_col, slope_cover * 0.94);
 		rough = mix(rough, 0.95 - 0.05 * gravel_patch, slope_cover * 0.86);
 
-		// Crisp organic rotated-octave triplanar garrigue & gravel micro-normal perturbation (ZERO lattice lines!).
-		if (!low_detail && slope_cover > 0.02) {
-			vec3 veg_pert = tri_grad_pert(wp * 0.85, tw, wn, 0.16)
-				+ tri_grad_pert(wp * 3.1 + vec3(3.1, -2.4, 5.7), tw, wn, 0.08);
+		// Crisp organic rotated-octave triplanar garrigue & gravel micro-normal perturbation (distance-gated, ZERO lattice lines!).
+		if (!low_detail && slope_cover > 0.02 && cam_dist < 160.0) {
+			float mid_fade = 1.0 - smoothstep(100.0, 160.0, cam_dist);
+			vec3 veg_pert = tri_grad_pert(wp * 0.85, tw, wn, 0.16 * mid_fade);
+			if (cam_dist < 75.0) {
+				float near_fade = 1.0 - smoothstep(45.0, 75.0, cam_dist);
+				veg_pert += tri_grad_pert(wp * 3.1 + vec3(3.1, -2.4, 5.7), tw, wn, 0.08 * near_fade);
+			}
 			float vlen = length(veg_pert);
 			if (vlen > 0.28) {
 				veg_pert *= (0.28 / vlen);
 			}
 			vec3 veg_n = normalize(wn + veg_pert);
-			world_n = normalize(mix(world_n, veg_n, slope_cover * 0.92));
+			world_n = normalize(mix(world_n, veg_n, slope_cover * 0.92 * mid_fade));
 		}
 
 		// Sun-washed pale limestone sandbar, rounded pebbles & dark seagrass pockets on shallow cove seabed & beach!
