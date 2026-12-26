@@ -1,3 +1,3 @@
-import { availableLocal, transcribeLocal } from "../../local-stt";
+import { availableLocal, stopLeftoversLocal, stopLocal, transcribeLocal, wakeLocal } from "../../local-stt";
 
-export const offline = { availableLocal, transcribeLocal };
+export const offline = { availableLocal, transcribeLocal, wakeLocal, stopLocal, stopLeftoversLocal };

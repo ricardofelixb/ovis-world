@@ -133,3 +133,22 @@ test("without speech to text it says where that is missing", async () => {
   expect(await missing("off", true)).toBe("off");
   for (const via of ["offline", "auto"] as const) expect(await missing(via, true)).toBeUndefined();
 });
+
+test("wake warms local STT only when local dictation will be used", async () => {
+  const checkWake = async (via: "auto" | "vps" | "local-owner" | "offline" | "off", configured: boolean, localAvailable: boolean) => {
+    let wakes = 0;
+    const voice = await dictation(
+      { via, host: async () => Response.json({ configured }) },
+      () => {},
+      { availableLocal: () => localAvailable, transcribeLocal: async () => "", wakeLocal: () => { wakes++; } },
+    );
+    voice.wake();
+    return wakes;
+  };
+  expect(await checkWake("offline", false, true)).toBe(1);
+  expect(await checkWake("offline", false, false)).toBe(0);
+  expect(await checkWake("auto", false, true)).toBe(1);
+  expect(await checkWake("auto", true, true)).toBe(0);
+  expect(await checkWake("vps", true, true)).toBe(0);
+  expect(await checkWake("off", false, true)).toBe(0);
+});
