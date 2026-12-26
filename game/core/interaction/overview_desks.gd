@@ -90,7 +90,7 @@ func populate(binder: Binder, camera: Camera3D, rooms: PackedStringArray, middle
 				mark.status = "WORKING"
 			mark.status += "  +%d" % team.total
 		if mark.number > Binder.Seating.DESKS:
-			mark.pane_name = "☕  " + mark.pane_name
+			mark.pane_name = "Lounge  ·  " + mark.pane_name
 			mark.status = "ON BREAK   ·   " + mark.status
 		mark.status = Picker.fit_name(mark.status, LABEL_WIDTH - TEXT_X - 9, STATUS_PX)
 
@@ -211,7 +211,16 @@ func _update_labels() -> void:
 				left = minf(left, mark.middle - 4 * _zoom - span.x)
 			else:
 				left = maxf(left, mark.middle + 4 * _zoom)
-		mark.rect = Rect2(Vector2(left, mark.anchor.y - 38 * _zoom - span.y).round(), span)
+		var top := mark.anchor.y - 38 * _zoom - span.y
+		if mark.number > Binder.Seating.DESKS:
+			left = minf(left, size.x - span.x - 12 * _zoom)
+			top = mark.anchor.y + 14 * _zoom
+			for other in _marks:
+				if other == mark:
+					break
+				if other.rect.intersects(Rect2(left, top, span.x, span.y)):
+					top = other.rect.end.y + 4 * _zoom
+		mark.rect = Rect2(Vector2(left, top).round(), span)
 	queue_redraw()
 
 

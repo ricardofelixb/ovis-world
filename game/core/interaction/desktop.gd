@@ -22,6 +22,7 @@ const AGENT_BOUNDS_SIZE := Vector3(1.62, 1.14, 1.42)
 const VACANT_BOUNDS_CENTER := Vector3(0.08, 1.04, 0.06)
 const VACANT_BOUNDS_SIZE := Vector3(1.06, 0.72, 0.64)
 const CARD_MAX_DISTANCE := 3.2
+var _outbound := ""
 var breaks := preload("breaks.gd").new()
 var pointer := Pointer.new()
 var walk := preload("walk.gd").new()
@@ -425,12 +426,13 @@ func _overview_desk(number: int) -> void:
 func _move_lead(key: String, destination: int) -> void:
 	_cancel()
 	walk.stop()
-	if not _binder.move_lead(key, destination):
+	if not _binder.move_lead(key, destination, walk.get_navigation_map()):
 		feedback.caption("Seat unavailable")
 		return
 	if destination <= Binder.Seating.DESKS and _people.has(key):
 		_fade_to(_people[key])
 	else:
+		_outbound = key
 		feedback.caption("On break   ·   E at the laptop to talk")
 
 
@@ -814,7 +816,7 @@ func _person(station: Binder.Station, id: String, node: Node3D, badge := false) 
 		if laptop:
 			var map := walk.get_navigation_map()
 			if NavigationServer3D.map_get_iteration_id(map) > 0:
-				target.approach = NavigationServer3D.map_get_closest_point(map, desk.global_position)
+				target.approach = NavigationServer3D.map_get_closest_point(map, desk.to_global(Vector3.BACK * 2.25))
 		target.key = key
 		target.identity = stamp
 		target.desk = desk
@@ -1694,6 +1696,10 @@ func _handle(event: InputEvent) -> bool:
 					breaks.toggle(_session.desk_agent_key)
 				elif target and target.tabbable and target.desk:
 					breaks.toggle(target.key)
+				elif _people.has(_outbound):
+					var slot := _binder.seating.location(_outbound).y
+					if slot > Binder.Seating.DESKS and _binder.stations[slot - 1].trip:
+						breaks.toggle(_outbound)
 			return true
 	if walk.seated and not _fade.visible and terminal.handle(event):
 		return true

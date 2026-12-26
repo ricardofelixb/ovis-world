@@ -6,6 +6,7 @@ signal changed
 
 const SessionState = preload("res://core/session.gd")
 const WorldContract = preload("res://core/world_contract.gd")
+const SeatWalk = preload("seat_walk.gd")
 const Lounge = preload("lounge.gd")
 const Seating = preload("seating.gd")
 const Board = preload("operations_board.gd")
@@ -64,6 +65,7 @@ class Floor:
 class Station:
 	var slot: Node3D
 	var desk: Node3D
+	var trip: SeatWalk
 	var cues := preload("desk_cues.gd").new()
 	var team: Team
 	var screen: Idle
@@ -260,12 +262,24 @@ func prepare_lounge() -> void:
 		stations.append(station)
 
 
-func move_lead(key: String, destination: int) -> bool:
+func move_lead(key: String, destination: int, map: RID) -> bool:
 	if not _live_link() or seating.location(key).x != current_floor or destination > stations.size():
 		return false
+	var origins: Dictionary[String, Transform3D] = {}
+	if not _session.reduced_motion and NavigationServer3D.map_get_iteration_id(map) > 0:
+		for number: int in [seating.location(key).y, destination]:
+			var station := stations[number - 1]
+			if station.cues.actor:
+				origins[station.key] = station.cues.actor.global_transform
 	if not seating.move_lead(key, destination):
 		return false
 	_refresh()
+	for lead in origins:
+		var place := seating.location(lead)
+		if place.x == current_floor:
+			var station := stations[place.y - 1]
+			if station.cues.actor:
+				station.trip = SeatWalk.new(station.cues.actor, origins[lead], map)
 	return true
 
 
@@ -572,7 +586,11 @@ func _render() -> void:
 	board.set_process_unhandled_input(selected.is_empty())
 	for i in stations.size():
 		var station := stations[i]
-		station.key = seating.occupant(current_floor, i + 1)
+		var next := seating.occupant(current_floor, i + 1)
+		if station.trip and station.key != next:
+			station.trip.finish()
+			station.trip = null
+		station.key = next
 		if station.desk is Lounge:
 			station.desk.visible = not station.key.is_empty()
 		var lead: Dictionary = agents.get(station.key, {})
@@ -838,6 +856,8 @@ func _process(delta: float) -> void:
 		if raw_hour is float:
 			hour = raw_hour
 	for station in stations:
+		if station.trip and not station.trip.advance(delta, _session.reduced_motion):
+			station.trip = null
 		if station.cues.actor:
 			station.cues.advance(delta, hour)
 			if camera:
