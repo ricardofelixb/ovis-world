@@ -826,7 +826,7 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
             page: page as ConversationResponse | undefined, etag: undefined, notModified: false, pendingRead: false,
           }))
           : readConversationCached(client.transport, machineId, paneId, prompts, readSignal, validCache);
-        return req.then(res => ({ ...res, receivedAt: performance.now() }), () => undefined);
+        return req.then(res => ({ ...res, receivedAt: performance.now(), receivedWall: Date.now() }), () => undefined);
       };
       let before: VerifiedPane | undefined;
       let historyPromise: ReturnType<typeof fetchHistory>;
@@ -851,10 +851,10 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
       const pending = speech && confirmingVisible && !target && canReadVisible ? readVisible().catch(() => undefined) : undefined;
       const historyResult = await historyPromise;
       if (!historyResult) return;
-      const { page, etag, notModified, pendingRead, receivedAt } = historyResult;
-      const clock = notModified ? validCache?.clock ?? 0 : Date.now() - Date.parse(page?.server_time ?? "") || 0;
+      const { page, etag, notModified, pendingRead, receivedAt, receivedWall } = historyResult;
+      const clock = notModified ? validCache?.clock ?? 0 : receivedWall - Date.parse(page?.server_time ?? "") || 0;
       const serverTime = notModified
-        ? (validCache?.serverTime ? new Date(Date.now() - clock).toISOString() : undefined)
+        ? (validCache?.serverTime ? new Date(receivedWall - clock).toISOString() : undefined)
         : page?.server_time;
       if (pendingRead) {
         if (speech || agent.attention !== "done") return;

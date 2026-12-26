@@ -321,6 +321,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     completing = true;
     const currentTurn = turn;
     if (currentTurn) engine.wake(currentTurn.request.voice);
+    preconnect?.();
     try {
       // Without a completed footer, confirm the visible answer after Codex settles.
       const settle = performance.now() + 2000;

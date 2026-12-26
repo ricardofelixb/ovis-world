@@ -1362,3 +1362,65 @@ test("shared 304 cache hit preserves skewed host clock accuracy for sentSince", 
     expect(requests).toEqual([{ text: "Fresh via 304.", voice: "anna" }]);
   } finally { owner.abort(); await fake.close(); }
 });
+
+test("slow occupant check does not bias cached clock offset and speak a pre-submit reply on 304", async () => {
+  const owner = new AbortController(), initial = new AbortController();
+  let page: Record<string, unknown> = { source: "scrollback", turns: [], unavailable: "not_found" };
+  const fake = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster: [{ pane: "lead", status: "idle", conversation: "", agent: "agy" }] }] });
+  let slowPassive = false;
+  let notModified = 0;
+  const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
+    const url = new URL(String(input));
+    if (slowPassive && url.pathname.endsWith("/session/passive")) {
+      slowPassive = false;
+      await Bun.sleep(1800);
+      init?.signal?.throwIfAborted();
+    }
+    if (url.pathname === history) {
+      const body = JSON.stringify(page), etag = `"${Bun.hash(body)}"`;
+      if (new Headers(init?.headers).get("if-none-match") === etag) {
+        notModified++;
+        return new Response(null, { status: 304, headers: { etag } });
+      }
+      return new Response(body, { headers: { "content-type": "application/json", etag } });
+    }
+    return fetch(input, init);
+  }, { preconnect: fetch.preconnect });
+  try {
+    const config = { url: fake.url, fetchImpl };
+    let world = emptyWorld();
+    await discover(initial.signal, event => { world = reduce(world, withSpeech(event)).model; initial.abort(); }, () => {}, undefined, config);
+    const frames: Record<string, unknown>[] = [], requests: SpeechRequest[] = [];
+    const engine = stubEngine(req => { requests.push(req); return speech(); });
+    const card = deskCard(config, { via: "vps", host: (p, init) => fetchImpl(fake.url + p, init) },
+      focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
+      e => { world = reduce(world, e).model; }, () => {}, engine);
+    for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
+    const lead = Object.values(world.agents)[0]!;
+    card.action({ type: "talk.begin", agent_key: lead.key, stamp: lead.previewStamp!, clip_id: 1, voice: "anna" });
+    card.action({ type: "voice.clip", id: 1, wav: new Uint8Array(6400) });
+    await until(() => frames.some(x => x.type === "voice.end"));
+    // Transcript appears with a reply to the same prompt from 2.6 s before submission.
+    page = {
+      source: "agy-transcript", history_id: "h-prior", server_time: hostClock(),
+      turns: [turn("user", "Chart the southern sky", hostClock(-2600)), turn("assistant", "Old reply.", hostClock(-2500))],
+    };
+    const working = { type: "pane-status" as const, pane_id: "lead", agent_status: "working" as const };
+    fake.emit(working);
+    world = reduce(world, { kind: "frame", at: 1, machineId: "local", frame: working }).model;
+    // Delay only the pre-read occupant check on the early read so history lands 1.8 s earlier.
+    slowPassive = true;
+    card.sync();
+    card.notify(lead.key, "changed");
+    await Bun.sleep(2100);
+    expect(requests).toBeEmpty();
+    // Final completion gets a 304 hit from the cached early read and must still reject the old reply.
+    const done = { type: "pane-status" as const, pane_id: "lead", agent_status: "done" as const, finish_id: 1 };
+    fake.emit(done);
+    world = reduce(world, { kind: "frame", at: 2, machineId: "local", frame: done }).model;
+    card.sync();
+    await Bun.sleep(400);
+    expect(notModified).toBeGreaterThanOrEqual(1);
+    expect(requests).toBeEmpty();
+  } finally { owner.abort(); await fake.close(); }
+}, 10000);
