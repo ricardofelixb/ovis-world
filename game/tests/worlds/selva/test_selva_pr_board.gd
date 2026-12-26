@@ -1,5 +1,6 @@
 extends "res://tests/case.gd"
 
+const Bench = preload("res://tests/acceptance/bench.gd")
 const Loader = preload("res://core/world_loader.gd")
 const SessionState = preload("res://core/session.gd")
 const SelvaFloor = preload("res://worlds/selva/floor.gd")
@@ -69,6 +70,14 @@ func test_selva_pr_boards_stand_clear_of_walkways_desks_signs_plants_and_screens
 		for id in others:
 			check(not bounds.grow(-0.05).intersects(others[id]),
 				"%s clear of %s" % [board.name, id])
+		# The benchmark camera follows straight segments without collision.
+		for leg in range(1, Bench.SELVA_TOUR.size()):
+			var start := Bench.SELVA_TOUR[leg - 1]
+			var end := Bench.SELVA_TOUR[leg]
+			var from := Vector3(start.x, Bench.TOUR_EYE, start.y)
+			var to := Vector3(end.x, Bench.TOUR_EYE, end.y)
+			check(bounds.grow(0.29).intersects_segment(from, to) == null,
+				"tour leg %d clears %s" % [leg, board.name])
 		var footprint := Rect2(bounds.position.x, bounds.position.z, bounds.size.x, bounds.size.z)
 		for polygon in walkable.get_polygon_count():
 			var corners := walkable.get_polygon(polygon)
