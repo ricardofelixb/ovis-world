@@ -26,7 +26,8 @@ test("browse titles only, read whole Markdown and protect intervening edits on s
     expect(frames.pop()).toEqual({ type: "notes.result", id: "1", paths: [path, "First.md"] });
     await notes({ type: "notes.read", id: "2", path });
     const first = frames.pop()!;
-    expect(first).toMatchObject({ text, revision: expect.any(String) });
+    expect(first.text).toBe(text);
+    expect(first.revision).toMatch(/^[a-f0-9]{64}$/);
     const save = { type: "notes.save", id: "3", path, revision: String(first.revision), text: "New" } as const;
     await notes(save);
     const saved = frames.pop()!;
