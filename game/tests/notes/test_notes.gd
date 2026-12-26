@@ -112,3 +112,33 @@ func _exercise(root: Window, peer: Peer, paths: Array) -> void:
 	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "revision":"r2"})
 	_key(root, KEY_ESCAPE)
 	check(not notes.visible and controls.walk.seated, "saved note returns to the desk")
+	_key(root, KEY_N, true, true)
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "paths":paths})
+	_key(root, KEY_N, true)
+	check(notes.editor.editable, "new page is writable")
+	if not notes.editor.editable:
+		return
+	var title := root.gui_get_focus_owner() as LineEdit
+	title.text = "Seed list"
+	notes.editor.text = "# Plants\n- [ ] **Basil**"
+	notes.editor.text_changed.emit()
+	var timer: Timer = notes.get("_autosave")
+	check(not timer.is_stopped(), "typing schedules a save")
+	timer.timeout.emit()
+	var create: Dictionary = peer.frames.back()
+	check(str(create.type) == "notes.create" and str(create.path) == "Garden/Seed list.md" and str(create.text) == notes.editor.text, "workspace draft uses LF")
+	notes.editor.text += "\nMore"
+	notes.editor.text_changed.emit()
+	_key(root, KEY_ESCAPE)
+	check(notes.visible, "pending create protects edits")
+	peer.received.emit({"type":"notes.result", "id":create.id, "revision":"v1"})
+	check(not timer.is_stopped() and notes.list.item_count == 3, "created and still dirty")
+	timer.timeout.emit()
+	var save: Dictionary = peer.frames.back()
+	check(str(save.type) == "notes.save" and str(save.revision) == "v1" and str(save.text).ends_with("More"), "save edits made during create")
+	peer.received.emit({"type":"notes.result", "id":save.id, "revision":"v2"})
+	notes.editor.call("toggle_task", 1)
+	check(notes.editor.text.contains("- [x] **Basil**"), "task toggle preserves Markdown")
+	timer.timeout.emit()
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "error":"changed"})
+	check(timer.is_stopped() and notes.editor.editable, "conflict keeps draft and pauses autosave")
