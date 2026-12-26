@@ -29,7 +29,7 @@ const SELVA_TOUR: Array[Vector2] = [
 	Vector2(-23.6, -4.6), Vector2(-23.6, 3.6), Vector2(-19.6, 4.5), Vector2(-14.2, 4.5), # Bamboo Study to Salon
 	Vector2(-12.9, 3.2), Vector2(-12.85, 2.2), Vector2(-11.4, -0.8), Vector2(-4.2, -0.8), # through doorway into Canopy Veranda
 	Vector2(-0.75, -0.6), Vector2(-0.75, 3.6), Vector2(0.75, 3.6), Vector2(0.75, -0.6), # Arrival Runner loop
-	Vector2(11.6, -0.8), Vector2(11.6, 2.4), Vector2(14.8, 2.4), Vector2(14.8, 3.6), # River Hall to East Lounge
+	Vector2(11.6, -0.8), Vector2(11.6, 2.4), Vector2(13.2, 2.4), Vector2(13.2, 3.6), # turn in front of the River Hall board
 	Vector2(4.5, 3.6), # back along the River Hall south promenade
 ]
 const TOUR_EYE := 1.65

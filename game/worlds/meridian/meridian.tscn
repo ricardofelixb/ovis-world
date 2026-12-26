@@ -60,7 +60,7 @@ rotation_degrees = Vector3(0, -104, 0)
 gi_mode = 2
 
 [node name="TeamFern" parent="." instance=ExtResource("monstera")]
-position = Vector3(12.1, 0, 3.37)
+position = Vector3(12.1, 0, 5.4)
 rotation_degrees = Vector3(0, 86, 0)
 
 [node name="StudioFern" parent="." instance=ExtResource("monstera")]

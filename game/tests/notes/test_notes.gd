@@ -40,6 +40,7 @@ func test_notebook_routing_and_edit_isolation() -> void:
 	for _i in 240:
 		controls.advance(1.0 / 60.0)
 	var paths := ["Garden/Plan.md", "Garden/History/Old.md", "Garden2/Other.md", "Inbox.md"]
+	_check_aisle_shortcut(root, peer, paths)
 	_key(root, KEY_B)
 	check(InputMap.has_action("all_notes"), "B is a roaming notebook binding")
 	_exercise(root, peer, paths)
@@ -49,6 +50,25 @@ func test_notebook_routing_and_edit_isolation() -> void:
 	session.link = saved
 	session.reduced_motion = reduced
 	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1, "machines":{}, "agents":{}})
+
+
+func _check_aisle_shortcut(root: Window, peer: Peer, paths: Array) -> void:
+	var walk := controls.walk
+	walk.body.global_position = Vector3(12.75, 0, 3.9)
+	check(controls._floor_plan.room_at(walk.body.global_position) == -1, "outside the workspace")
+	for target in controls._books:
+		if target.room == 0:
+			walk.eye.look_at(target.bounds.get_center())
+			check(controls._action_target() == target, "the corner notebook is clickable from the aisle")
+	_key(root, KEY_N, true, true)
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "paths":paths})
+	check(controls.notes.list.item_count == 2, "aiming at the notebook opens Garden with Ctrl+Shift+N")
+	_key(root, KEY_ESCAPE)
+	walk.eye.look_at(walk.eye.global_position + Vector3.LEFT)
+	_key(root, KEY_N, true, true)
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "paths":paths})
+	check(controls.notes.list.item_count == 1, "looking away in the aisle still opens General")
+	_key(root, KEY_ESCAPE)
 
 
 func _exercise(root: Window, peer: Peer, paths: Array) -> void:

@@ -25,6 +25,7 @@ func test_each_world_has_a_shared_table_and_separate_workspace_notebooks() -> vo
 		controls.set_physics_process(false)
 		for _i in 240:
 			controls.advance(1.0 / 60.0)
+		_check_corner_board(loader, world)
 		var count := 0
 		for target in controls.pointer.targets:
 			if target.action != "Open notebook":
@@ -50,3 +51,20 @@ func test_each_world_has_a_shared_table_and_separate_workspace_notebooks() -> vo
 	loader.free()
 	session.link = saved
 	session.reduced_motion = reduced
+
+
+func _check_corner_board(loader: Loader, world: StringName) -> void:
+	var board := loader.binder.pr_boards.boards[0]
+	var position := board.global_position
+	check(position.x > 14 and position.z > 3 and controls._floor_plan.room_at(position) == 0,
+		"board in the far right corner of the first room in " + world)
+	var desks := Vector3(7.5, 0, -1.2)
+	check(board.global_basis.z.dot(position.direction_to(desks)) > 0.99,
+		"board faces inward toward the desks in " + world)
+	var map := _navigation_map()
+	var approach := controls._pr_board_approach(board)
+	var route := NavigationServer3D.map_get_path(map, loader.user.global_position, approach, true)
+	check(not route.is_empty() and route[-1].distance_to(approach) < 0.04
+		and controls._floor_plan.room_at(approach) == 0,
+		"can reach the board without leaving the notebook's room in " + world)
+	NavigationServer3D.free_rid(map)

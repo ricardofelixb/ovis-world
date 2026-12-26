@@ -51,7 +51,7 @@ const BLOCKS := [
 
 # X, yaw in degrees, Z of each room's pull request board, clear of aisles, hearth, stove & columns.
 const PR_BOARDS := [
-	Vector3(12.3, -60, -3.50),
+	Vector3(14.65, -125, 3.75),
 	Vector3(-7.5, 180, 5.10),
 	Vector3(-27.6, 90, -1.65),
 ]

@@ -19,7 +19,7 @@ const ROOM_NAMES := ["Reading room", "Studio", "Gallery"]
 # X/Z clearances including shoulders, on the navigation server's 25 cm grid.
 const BLOCKS := [
 	Rect2(-3.25, -4.75, 1.75, 2), Rect2(-1.75, -4.25, 3.5, 1.5), # olive and board
-	Rect2(1.5, 0.5, 1.75, 1.75), Rect2(11.25, 2.5, 1.75, 1.75), # lobby and team ferns
+	Rect2(1.5, 0.5, 1.75, 1.75), Rect2(11.25, 4.5, 1.75, 1.75), # lobby and team ferns
 	Rect2(13.25, -6.5, 1.75, 1.75), Rect2(13.5, -4.5, 2.5, 4.75), Rect2(15, 0, 1, 1.75), # east bay
 	Rect2(-29, 5.5, 25.5, 1), Rect2(-3.5, 4.75, 2.5, 1.75), Rect2(1, 4.75, 15, 1.75), # gallery, cab and rack
 	Rect2(-29, -4, 1.25, 6), Rect2(-19.5, -3.25, 1, 5.5), # carrel shelves
@@ -27,7 +27,7 @@ const BLOCKS := [
 	Rect2(-4.75, 2.5, 1.75, 1.75), Rect2(-20.5, 1.25, 1.75, 1.75), # planters
 ]
 # X, yaw in degrees, Z of each room's pull request board, clear of the aisles.
-const PR_BOARDS := [Vector3(12.3, -60, -3.6), Vector3(-11.35, 90, -1.15), Vector3(-27.6, 90, -1.0)]
+const PR_BOARDS := [Vector3(14.65, -125, 3.4), Vector3(-11.35, 90, -1.15), Vector3(-27.6, 90, -1.0)]
 const OPAQUE_PARTITIONS := [
 	Rect2(-19, -6.5, 1, 9), Rect2(-19, 4.5, 1, 1), # library partition and jamb
 ]
