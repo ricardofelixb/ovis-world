@@ -16,6 +16,8 @@ var desk_in_range: Callable
 var desk_for_agent: Callable
 var comfort := preload("res://core/settings/comfort.gd").new()
 var reduced_motion := false
+var note_bookmarks: Dictionary[String, String] = {}
+var note_carets: Dictionary[String, Vector2i] = {}
 var graphics := preload("res://core/settings/presets.gd").new()
 var terminal_view := preload("res://core/terminal/terminal_view.gd").new()
 var _launcher: Launcher

@@ -27,6 +27,7 @@ var _message := page.message
 var _title := page.title
 var _timeout := Timer.new()
 var _autosave := Timer.new()
+var _session: SessionState
 var _link: Link
 var _paths := PackedStringArray()
 var _scope: Button
@@ -71,6 +72,7 @@ func _init() -> void:
 
 
 func setup(session: SessionState, eye: Camera3D) -> void:
+	_session = session
 	_link = session.link
 	motion.setup(session, eye, page)
 	_link.received.connect(_receive)
@@ -89,7 +91,6 @@ func open(workspace: String, all: bool, station: Notebook) -> void:
 	motion.pick_up(station)
 	_switch(page.all if all else general if workspace.is_empty() else _project)
 	_send("notes.list")
-	_search.grab_focus()
 
 
 func _dirty() -> bool:
@@ -112,6 +113,7 @@ func _guard() -> bool:
 
 func _close() -> void:
 	if not _guard():
+		_remember()
 		_finish()
 		editor.editable = false
 		_title.editable = false
@@ -126,12 +128,36 @@ func _closed() -> void:
 	_search.clear()
 
 
+func _section() -> String:
+	return "/" if _scope == page.all else _folder()
+
+
+func _remember() -> void:
+	if _path and editor.editable and not _new:
+		_session.note_bookmarks[_section()] = _path
+		_session.note_carets[_path] = Vector2i(editor.get_caret_column(), editor.get_caret_line())
+
+
+func _resume() -> void:
+	if not list.item_count:
+		return
+	var path: String = _session.note_bookmarks.get(_section(), "")
+	for index in list.item_count:
+		if list.get_item_metadata(index) == path:
+			_select(index, false, false)
+			return
+	_select(0, false, false)
+
+
 func _switch(tab: Button) -> void:
 	if not _guard():
+		_remember()
 		_scope = tab
 		_search.clear()
 		_clear_note()
 		_filter()
+		list.grab_focus()
+		_resume()
 	for button: Button in [page.all, _project, general]:
 		button.set_pressed_no_signal(button == _scope)
 
@@ -187,6 +213,7 @@ func _clear_note() -> void:
 func _blank() -> void:
 	if _guard() or _operation == "notes.list":
 		return
+	_remember()
 	_clear_note()
 	list.deselect_all()
 	page.number()
@@ -202,17 +229,23 @@ func _blank() -> void:
 
 
 func _step(direction: int) -> void:
-	var index := page.index() + direction
+	var index := maxi(0, page.index() + direction)
 	if index >= 0 and index < list.item_count:
-		_select(index)
+		_select(index, false)
 
 
-func _select(index: int) -> void:
+func _select(index: int, write := true, flip := true) -> void:
+	var path: String = list.get_item_metadata(index)
+	if path == _path and (editor.editable or _operation == "notes.read"):
+		if write:
+			editor.grab_focus()
+		return
 	if _guard():
 		_filter()
 		return
-	var path: String = list.get_item_metadata(index)
-	motion.turn(-1 if _path and index < page.current else 1)
+	_remember()
+	if flip:
+		motion.turn(-1 if _path and index < page.current else 1)
 	_clear_note()
 	list.select(index)
 	list.ensure_current_is_visible()
@@ -221,6 +254,8 @@ func _select(index: int) -> void:
 	_title.show()
 	_title.text = path.get_file().get_basename()
 	page.folder.text = path.get_base_dir() if "/" in path else "General"
+	if write:
+		editor.grab_focus()
 	_send("notes.read", {"path":path})
 
 
@@ -323,6 +358,7 @@ func _receive(frame: Dictionary) -> void:
 		var paths: Array = frame.paths
 		_paths = PackedStringArray(paths)
 		_filter()
+		_resume()
 		if _paths.is_empty():
 			_message.text = "No notes yet."
 		return
@@ -336,7 +372,9 @@ func _receive(frame: Dictionary) -> void:
 		_original = editor.text
 		editor.editable = true
 		editor.placeholder_text = "Start writing…"
-		editor.grab_focus()
+		var caret: Vector2i = _session.note_carets.get(_path, Vector2i.ZERO)
+		editor.set_caret_line(mini(caret.y, editor.get_line_count() - 1))
+		editor.set_caret_column(mini(caret.x, editor.get_line(editor.get_caret_line()).length()))
 	else:
 		if kind == "notes.create":
 			_new = false
@@ -355,15 +393,57 @@ func _receive(frame: Dictionary) -> void:
 func handle(event: InputEvent) -> bool:
 	if motion.closing:
 		return true
-	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out") or event.is_action_pressed("notes_menu", false, true):
+	if event.is_action_pressed("notes_menu", false, true):
 		_close()
 		return true
-	var key := event as InputEventKey
-	if key and key.pressed and key.ctrl_pressed and key.keycode in [KEY_S, KEY_N]:
-		if not key.echo:
-			if key.keycode == KEY_N:
-				_blank()
-			else:
-				_write()
+	if event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out"):
+		if editor.has_focus() or _title.has_focus() or _search.has_focus():
+			_search.clear()
+			_filter()
+			list.grab_focus()
+		else:
+			_close()
 		return true
-	return false
+	var key := event as InputEventKey
+	if not key or not key.pressed or key.alt_pressed or key.meta_pressed:
+		return false
+	if key.ctrl_pressed:
+		if key.shift_pressed and key.keycode == KEY_D:
+			if not key.echo and _dirty() and editor.editable and not _writing():
+				_revert()
+			return true
+		if key.shift_pressed:
+			return false
+		match key.keycode:
+			KEY_N:
+				if not key.echo:
+					_blank()
+			KEY_S:
+				if not key.echo:
+					_write()
+			KEY_ENTER, KEY_KP_ENTER:
+				if not editor.has_focus():
+					return false
+				if not key.echo:
+					editor.toggle_task(editor.get_caret_line())
+			_:
+				return false
+		return true
+	if not list.has_focus() or key.shift_pressed:
+		return false
+	match key.keycode:
+		KEY_J, KEY_DOWN:
+			_step(1)
+		KEY_K, KEY_UP:
+			_step(-1)
+		KEY_SLASH:
+			_search.grab_focus()
+			_search.select_all()
+		KEY_ENTER, KEY_KP_ENTER:
+			if _new:
+				(_title if _title.text.is_empty() else editor).grab_focus()
+			elif list.item_count:
+				_select(maxi(0, page.index()))
+		_:
+			return false
+	return true
