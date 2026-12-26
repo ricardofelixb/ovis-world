@@ -142,3 +142,19 @@ func _exercise(root: Window, peer: Peer, paths: Array) -> void:
 	timer.timeout.emit()
 	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "error":"changed"})
 	check(timer.is_stopped() and notes.editor.editable, "conflict keeps draft and pauses autosave")
+	notes.page.discard.pressed.emit()
+	notes.page.discard.pressed.emit()
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "text":"Reloaded", "revision":"v3"})
+	notes.general.pressed.emit()
+	notes.page.create.pressed.emit()
+	notes.page.title.text = "Inbox"
+	notes.editor.text = "Keep me"
+	_key(root, KEY_S, true)
+	check(str(peer.frames.back().path) == "Inbox.md", "general uses root")
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "error":"taken"})
+	check(notes.page.title.editable and notes.editor.text == "Keep me", "duplicate keeps the page and unlocks the title")
+	notes.page.title.text = "Fresh"
+	_key(root, KEY_S, true)
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "revision":"fresh"})
+	_key(root, KEY_ESCAPE)
+	check(not notes.visible, "recovered by choosing another title")
