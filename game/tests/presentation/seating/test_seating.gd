@@ -56,21 +56,25 @@ func test_one_workspace_uses_twelve_desks_and_seven_couches_before_overflow() ->
 
 
 func test_returning_lead_does_not_reopen_a_floor_when_a_couch_is_free() -> void:
-	var seats := Seating.new()
-	var agents := {}
-	for i in range(1, 21):
-		agents["lead%02d" % i] = _lead("pc", "studio")
-	seats.reconcile(agents)
-	agents.erase("lead20")
-	seats.reconcile(agents)
-	check(seats.floor_count == 1, "extra floor closes")
-	agents.erase("lead13")
-	agents.erase("lead14")
-	agents["lead20"] = _lead("pc", "studio")
-	agents["lead21"] = _lead("pc", "studio")
-	seats.reconcile(agents)
-	check(seats.floor_count == 1 and seats.location("lead20") == Vector2i(1, 13)
-		and seats.location("lead21") == Vector2i(1, 14), "couches beat desks on a closed floor for returning and new leads")
+	for pinned: String in ["", "remote"]:
+		var seats := Seating.new()
+		var agents := {"remote": _lead("remote", "office")}
+		for i in range(1, 21):
+			agents["lead%02d" % i] = _lead("pc", "studio")
+		seats.reconcile(agents)
+		agents.erase("lead13")
+		agents.erase("lead14")
+		agents.erase("lead20")
+		seats.reconcile(agents)
+		var remote_desk := Vector2i(2, 1)
+		check(seats.floor_count == 2 and seats.location("remote") == remote_desk, "extra floor closes")
+		agents["lead20"] = _lead("pc", "studio")
+		agents["lead21"] = _lead("pc", "studio")
+		seats.reconcile(agents, "", Vector2i.ZERO, {}, pinned)
+		check(seats.location("lead20") == Vector2i(1, 13)
+			and seats.location("lead21") == Vector2i(1, 14), "couches beat desks on a closed floor for returning and new leads")
+		check(seats.floor_count == 2 and seats.location("remote") == remote_desk,
+			"returning overflow leaves the other machine's terminal in place, including while it is pinned")
 
 
 func test_lounge_shares_capacity_with_breaks_without_promoting_on_churn() -> void:
