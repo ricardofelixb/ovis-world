@@ -26,6 +26,7 @@
   {"v":1,"type":"prs.detail","id":"pr-1","url":"https://github.com/garden/tools/pull/42","author":"fern","head":"dusk-watering","base":"main","review":"approved","checks":{"passed":11,"failed":1,"running":0,"names":["lint"]},"threads":2,"review_threads":[{"path":"src/pump.ts","line":42,"author":"sage","body":"Close the valve on timeout.","comments":2}],"additions":120,"deletions":34,"files":7,"opened_at":1700000000000,"body":"Water after sunset.\n\n• Less evaporation\n• Quieter pumps"},
   {"v":1,"type":"notes.list","id":"n1"},
   {"v":1,"type":"notes.read","id":"n2","path":"Garden/Plan.md"},
+  {"v":1,"type":"notes.create","id":"n0","path":"Garden/Plan.md","text":"Plant mint"},
   {"v":1,"type":"notes.save","id":"n3","path":"Garden/Plan.md","revision":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","text":"Plant mint"},
   {"v":1,"type":"notes.result","id":"n1","paths":["Garden/Plan.md"]},
   {"v":1,"type":"file.open","stream_id":5,"agent_key":"term:sky:p","path":"~/garden/dusk.png"},

@@ -148,6 +148,6 @@ Use `link.state_changed` for transport transitions, `link.status()` for display 
 
 ### Notes
 
-On opening the notebook, send `notes.list` with a fresh request `id`. The companion returns up to 500 Markdown paths from the configured host in `notes.result`. Only `notes.read` with a listed path returns its full text and revision. Send `notes.save` with that path, revision and replacement text on explicit save. Each reply echoes the request ID. Ignore late replies.
+On opening the notebook, send `notes.list` with a fresh request `id`. The companion returns up to 500 Markdown paths from the configured host in `notes.result`. `notes.create` takes a new Markdown path in General or one workspace and its text. A successful create returns the revision and admits the new path. Only `notes.read` with a listed or created path returns its full text and revision. Send `notes.save` with that path, revision and replacement text on autosave or explicit save. Each reply echoes the request ID. Ignore late replies.
 
 The companion rechecks the content revision before writing and returns the new revision on success. The host has no atomic conditional write. Errors include `changed`, `missing`, `large`, `denied` and `unavailable`. Keep the draft on failure. Neither the world snapshot nor the PR subscription carries notes.

@@ -122,7 +122,7 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
           case "hire.options": case "hire.directories": case "hire.create": case "hire.create_workspace": hire?.(msg); break;
           case "desk.preview.read": preview?.(msg); break;
           case "agent.dismiss": dismiss?.(msg); break;
-          case "notes.list": case "notes.read": case "notes.save": notes?.(msg); break;
+          case "notes.list": case "notes.read": case "notes.create": case "notes.save": notes?.(msg); break;
           case "usage.read": usage?.(msg); break;
           case "prs.watch": case "prs.open": case "prs.close": pulls?.(msg); break;
           case "file.open": case "file.read": case "file.close":
