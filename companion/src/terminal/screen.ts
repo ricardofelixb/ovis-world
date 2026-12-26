@@ -1,9 +1,9 @@
 import { deflateSync } from "node:zlib";
-import { CELL_H, CELL_W, cursorState, newEngine, type EngineCell, type EngineCursor, type EngineModes, type EngineRowText,
+import { CELL_H, CELL_W, cursorState, newEngine, type EngineCell, type EngineCursor, type EngineRowText,
   type GhosttyImage, type GhosttyPixels, type GhosttyRun, type WrittenColor } from "../ovis/ghostty";
 import { isAbsolutePath, isFilePath } from "../ovis/files";
 import { fileUriPath } from "../ovis/protocol";
-import { encodeTerminalKey, encodeTerminalWheel } from "./encode";
+import { encodeTerminalKey, encodeTerminalWheel, TerminalInputModeTracker, type TerminalInputModes } from "./encode";
 import type { TerminalKey, TerminalWheel } from "./input";
 import { applyTheme, localTheme } from "./theme";
 
@@ -587,8 +587,11 @@ export class TerminalScreen {
   private wasBlocked = false;
   private lastMouse = false;
   private lastAlternate = false;
-  private cachedModes?: EngineModes;
+  private cachedModes?: TerminalInputModes;
+  private cachedGrid?: { cols: number; rows: number };
   private modesDirty = true;
+  private gridDirty = true;
+  private inputTracker = new TerminalInputModeTracker();
   private encoder = new TextEncoder();
 
   constructor(private agent_key: string, private send: (frame: ScreenFrame) => void, private blocked = () => false,
@@ -636,11 +639,13 @@ export class TerminalScreen {
       if (changed) {
         this.engine.resize(cols, rows, CELL_W, CELL_H);
         this.modesDirty = true;
+        this.gridDirty = true;
         this.armResize();
       } else if (fixed === this.fixed) return;
       if (!this.waiting || hadTimer) this.schedule();
     } else {
       this.modesDirty = true;
+      this.gridDirty = true;
       this.engine = newEngine(cols, rows, held => {
         this.modesDirty = true;
         // Match Ovis's synchronized-output limit even if no more bytes arrive.
@@ -868,7 +873,9 @@ export class TerminalScreen {
     const encoded = this.encoder.encode(data);
     this.pendingBytes += encoded.length;
     const engine = this.engine!;
+    this.inputTracker.feed(data);
     this.modesDirty = true;
+    this.gridDirty = true;
     if (replay) this.resizePendingPaint = false;
     if (this.stale) this.staleTimer ??= setTimeout(() => {
       this.stale = false;
@@ -907,12 +914,32 @@ export class TerminalScreen {
     this.schedule();
   }
 
-  private inputModes(): EngineModes {
+  private inputModes(): TerminalInputModes {
     if (this.modesDirty || !this.cachedModes) {
-      this.cachedModes = this.engine!.modes();
+      const modes = this.engine!.modes();
+      this.cachedModes = {
+        altScreen: modes.altScreen,
+        appCursor: modes.appCursor,
+        kittyFlags: modes.kittyFlags,
+        modifyOtherKeys: this.inputTracker.modifyOtherKeys,
+        mouse: modes.mouse,
+        mouseFormat: this.inputTracker.mouseFormat,
+      };
       this.modesDirty = false;
     }
     return this.cachedModes;
+  }
+
+  private liveGrid(): { cols: number; rows: number } {
+    if (this.gridDirty || !this.cachedGrid) {
+      const engine = this.engine!;
+      const hist = engine.history();
+      const liveCols = engine.rowText(0)?.widths.length ?? this.cols;
+      const liveRows = Math.max(1, hist.total - hist.scrollback);
+      this.cachedGrid = { cols: liveCols, rows: liveRows };
+      this.gridDirty = false;
+    }
+    return this.cachedGrid;
   }
 
   scroll(lines: number) {
@@ -931,7 +958,9 @@ export class TerminalScreen {
 
   encodeWheel(msg: Pick<TerminalWheel, "delta" | "col" | "row" | "shift" | "ctrl" | "alt">) {
     if (!this.engine) return;
-    return encodeTerminalWheel(this.inputModes(), msg, this.cols, this.rows, CELL_W, CELL_H);
+    const modes = this.inputModes();
+    const grid = this.liveGrid();
+    return encodeTerminalWheel(modes, msg, this.cols, this.rows, grid.cols, grid.rows, CELL_W, CELL_H);
   }
 
   clear(message?: string) {
@@ -969,7 +998,10 @@ export class TerminalScreen {
     this.lastMouse = false;
     this.lastAlternate = false;
     this.cachedModes = undefined;
+    this.cachedGrid = undefined;
     this.modesDirty = true;
+    this.gridDirty = true;
+    this.inputTracker.reset();
     this.engine?.dispose();
     this.engine = undefined;
     this.uploaded.clear();

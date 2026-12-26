@@ -5,6 +5,7 @@ export interface TerminalInputModes {
   readonly altScreen: boolean;
   readonly appCursor: boolean;
   readonly kittyFlags: number;
+  readonly modifyOtherKeys: boolean;
   readonly mouse: "none" | "x10" | "normal" | "button" | "any";
   readonly mouseFormat: "x10" | "utf8" | "sgr" | "urxvt" | "sgrPixels";
 }
@@ -53,6 +54,145 @@ const PLAIN_ONLY_CTRL: Record<number, string> = {
 };
 
 /**
+ * Tracks input modes that ghostty-wasm's public modes() does not expose directly:
+ * xterm modifyOtherKeys (CSI >4;2m) and active last-wins mouse format (?1005/?1006/?1015/?1016).
+ */
+export class TerminalInputModeTracker {
+  modifyOtherKeys = false;
+  mouseFormat: TerminalInputModes["mouseFormat"] = "x10";
+
+  private state: "ground" | "esc" | "csi" | "string" = "ground";
+  private escIntermediate = false;
+  private prefix = 0;
+  private params: number[] = [];
+  private param = -1;
+
+  reset() {
+    this.modifyOtherKeys = false;
+    this.mouseFormat = "x10";
+    this.state = "ground";
+    this.escIntermediate = false;
+    this.prefix = 0;
+    this.params.length = 0;
+    this.param = -1;
+  }
+
+  feed(data: string) {
+    for (let i = 0; i < data.length; i++) {
+      const code = data.charCodeAt(i);
+      if (this.state === "ground" && code !== 0x1b && (code < 0x80 || code > 0x9f)) continue;
+      if (code === 0x1b) {
+        this.state = "esc";
+        this.escIntermediate = false;
+        continue;
+      }
+      if (code === 0x18 || code === 0x1a) {
+        this.state = "ground";
+        continue;
+      }
+      if (code === 0x9b) {
+        this.startCsi();
+        continue;
+      }
+      if (code === 0x9d || code === 0x90 || code === 0x98 || code === 0x9e || code === 0x9f) {
+        this.state = "string";
+        continue;
+      }
+      if (this.state === "ground") continue;
+      if (this.state === "string") {
+        if (code === 0x07 || code === 0x9c) this.state = "ground";
+        continue;
+      }
+      if (this.state === "esc") {
+        if (code < 0x20 || code === 0x7f) continue;
+        if (code <= 0x2f) {
+          this.escIntermediate = true;
+          continue;
+        }
+        if (!this.escIntermediate) {
+          if (code === 0x5b) { this.startCsi(); continue; }
+          if (code === 0x63) {
+            this.modifyOtherKeys = false;
+            this.mouseFormat = "x10";
+            this.state = "ground";
+            continue;
+          }
+          if (code === 0x5d || code === 0x50 || code === 0x58 || code === 0x5e || code === 0x5f) {
+            this.state = "string";
+            continue;
+          }
+        }
+        if (code >= 0x30 && code <= 0x7e) this.state = "ground";
+        continue;
+      }
+      // CSI state
+      if (code < 0x20 || code === 0x7f) continue;
+      if (code >= 0x30 && code <= 0x39) {
+        this.param = this.param < 0 ? code - 0x30 : Math.min(this.param * 10 + (code - 0x30), 65535);
+        continue;
+      }
+      if (code === 0x3b) {
+        if (this.params.length < 16) this.params.push(this.param < 0 ? 0 : this.param);
+        this.param = -1;
+        continue;
+      }
+      if (code === 0x3a) {
+        this.prefix = -1;
+        continue;
+      }
+      if (code >= 0x3c && code <= 0x3f) {
+        if (this.prefix === 0 && this.params.length === 0 && this.param < 0) this.prefix = code;
+        else this.prefix = -1;
+        continue;
+      }
+      if (code >= 0x20 && code <= 0x2f) {
+        if (this.prefix === 0 && this.params.length === 0 && this.param < 0 && code === 0x21) this.prefix = code;
+        else this.prefix = -1;
+        continue;
+      }
+      if (code >= 0x40 && code <= 0x7e) {
+        if (this.param >= 0 && this.params.length < 16) this.params.push(this.param);
+        this.finishCsi(code);
+      }
+      this.state = "ground";
+    }
+  }
+
+  private startCsi() {
+    this.state = "csi";
+    this.prefix = 0;
+    this.params.length = 0;
+    this.param = -1;
+  }
+
+  private finishCsi(final: number) {
+    if (this.prefix === 0x21 && final === 0x70 && this.params.length === 0) {
+      // DECSTR soft reset clears modifyOtherKeys while keeping mouseFormat.
+      this.modifyOtherKeys = false;
+      return;
+    }
+    if (this.prefix === 0x3e && final === 0x6d) {
+      // XTMODKEYS: CSI > [resource [; value]] m
+      const resource = this.params[0] ?? 0;
+      const value = this.params[1] ?? 0;
+      if (resource === 0) this.modifyOtherKeys = false;
+      else if (resource === 4) this.modifyOtherKeys = value === 2;
+      return;
+    }
+    if (this.prefix === 0x3f && (final === 0x68 || final === 0x6c)) {
+      const enable = final === 0x68;
+      for (let i = 0; i < this.params.length; i++) {
+        const mode = this.params[i]!;
+        if (mode === 1005) this.mouseFormat = enable ? "utf8" : "x10";
+        else if (mode === 1006) this.mouseFormat = enable ? "sgr" : "x10";
+        else if (mode === 1015) this.mouseFormat = enable ? "urxvt" : "x10";
+        else if (mode === 1016) this.mouseFormat = enable ? "sgrPixels" : "x10";
+      }
+    }
+  }
+}
+
+/**
  * Pure TypeScript terminal keyboard encoder driven by Ghostty's active modes.
  * Avoids JS<->WASM crossings and allocations on every press while matching
  * legacy xterm/VT, modifyOtherKeys, and Kitty keyboard protocol encodings.
@@ -94,6 +234,9 @@ export function encodeTerminalKey(
       if (cp !== 27 && mod === 1 && !(kitty & 8)) return plain;
       return mod > 1 ? `\x1b[${cp};${mod}u` : `\x1b[${cp}u`;
     }
+    if (modes.modifyOtherKeys) {
+      return mod > 1 ? `\x1b[27;${mod};${cp}~` : plain;
+    }
     if (cp === 127) return ctrl ? (alt ? "\x1b\b" : "\b") : (alt ? "\x1b\x7f" : "\x7f");
     if (mod === 1) return plain;
     if (cp === 9 && mod === 2) return "\x1b[Z";
@@ -110,6 +253,10 @@ export function encodeTerminalKey(
   if (kitty !== 0) {
     const altKey = (kitty & 4) && shift && !ctrl && s !== u ? `:${s}` : "";
     return `\x1b[${u}${altKey};${mod}u`;
+  }
+
+  if (modes.modifyOtherKeys) {
+    return `\x1b[27;${mod};${shift && !ctrl ? s : u}~`;
   }
 
   if (!ctrl) return `\x1b${String.fromCharCode(shift ? s : u)}`;
@@ -133,14 +280,16 @@ export function encodeTerminalKey(
 
 /**
  * Pure TypeScript terminal mouse wheel encoder driven by Ghostty's active mouse
- * and alternate-screen modes. Drops classic X10 coords past ASCII 127 instead of
- * emitting UTF-8 replacement bytes on a string wire.
+ * and alternate-screen modes. Drops events outside the live grid (e.g. after a
+ * DECCOLM column switch) and classic X10 coords past ASCII 127.
  */
 export function encodeTerminalWheel(
   modes: TerminalInputModes,
   { delta, col, row, shift, ctrl, alt }: Pick<TerminalWheel, "delta" | "col" | "row" | "shift" | "ctrl" | "alt">,
-  cols: number,
-  rows: number,
+  viewCols: number,
+  viewRows: number,
+  liveCols: number,
+  liveRows: number,
   cellW: number,
   cellH: number,
 ): string | undefined {
@@ -148,9 +297,10 @@ export function encodeTerminalWheel(
   const count = Math.min(Math.abs(delta), 5);
   if (modes.mouse !== "none") {
     if (modes.mouse === "x10") return;
+    const x = Math.max(0, Math.min(col, Math.max(0, viewCols - 1)));
+    const y = Math.max(0, Math.min(row, Math.max(0, viewRows - 1)));
+    if (x >= liveCols || y >= liveRows) return;
     const cb = (delta > 0 ? 64 : 65) + (shift ? 4 : 0) + (alt ? 8 : 0) + (ctrl ? 16 : 0);
-    const x = Math.max(0, Math.min(col, Math.max(0, cols - 1)));
-    const y = Math.max(0, Math.min(row, Math.max(0, rows - 1)));
     let seq = "";
     switch (modes.mouseFormat) {
       case "sgr":
