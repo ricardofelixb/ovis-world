@@ -14,6 +14,8 @@ func test_notebook_routing_and_edit_isolation() -> void:
 	var root := (Engine.get_main_loop() as SceneTree).root
 	var session := root.get_node("Session") as SessionState
 	var saved := session.link
+	var reduced := session.reduced_motion
+	session.reduced_motion = true
 	var peer := Peer.new()
 	peer.mirror = session.mirror
 	peer.state = Peer.State.READY
@@ -44,6 +46,7 @@ func test_notebook_routing_and_edit_isolation() -> void:
 	card.free()
 	loader.free()
 	session.link = saved
+	session.reduced_motion = reduced
 	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1, "machines":{}, "agents":{}})
 
 
@@ -75,8 +78,8 @@ func _exercise(root: Window, peer: Peer, paths: Array) -> void:
 	_key(root, KEY_ESCAPE)
 	check(notes.visible, "Escape protects unsaved text")
 	_key(root, KEY_S, true)
-	check(peer.frames.size() == 1 and peer.frames[0].type == "notes.save" and peer.frames[0].path == "Inbox.md"
-		and peer.frames[0].text == "Edited", "only a save reaches the companion")
+	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "notes.save" and str(peer.frames[0].path) == "Inbox.md"
+		and str(peer.frames[0].text) == "Edited", "only a save reaches the companion")
 	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "error":"changed"})
 	check(notes.editor.text == "Edited" and notes.editor.editable, "failed save preserves draft")
 	_key(root, KEY_S, true)

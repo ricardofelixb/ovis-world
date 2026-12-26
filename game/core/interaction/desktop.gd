@@ -44,6 +44,7 @@ const PrCard = preload("res://core/presentation/pr_card.gd")
 var picker := preload("res://core/arrival/floor_picker.gd").new()
 var palette := preload("agent_palette.gd").new()
 var usage := preload("usage.gd").new()
+var notes := preload("notes.gd").new()
 var overview := preload("office_overview.gd").new()
 var _binder: Binder
 var _people: Dictionary[String, Target] = {}
@@ -225,6 +226,12 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	add_child(palette)
 	palette.chosen.connect(_jump_to)
 	palette.visibility_changed.connect(_menu_visibility_changed)
+	add_child(notes)
+	notes.setup(_session.link)
+	notes.visibility_changed.connect(func() -> void:
+		if walk.seated:
+			terminal.suspend(notes.visible)
+		_menu_visibility_changed())
 	add_child(overview)
 	overview.visibility_changed.connect(func() -> void:
 		if not overview.visible:
@@ -312,6 +319,14 @@ func _current_agent_key() -> String:
 			closest_dist = d
 			closest_key = station.key
 	return closest_key
+
+
+func _open_notes(room: int, all := false) -> void:
+	var workspace := ""
+	if room >= 0 and _binder.current_floor <= _binder.floors.size() and not _binder.stale:
+		workspace = _binder.floors[_binder.current_floor - 1].rooms[room]
+	_pause_for_menu()
+	notes.open(workspace, all)
 
 
 func _open_overview() -> void:
@@ -921,7 +936,7 @@ func _go(point: Vector3, target: Target = null) -> void:
 # Only the board knows where its individual flaps and page buttons are.
 # Keyboard activation and traversal already run through the desktop actions.
 func _board_input(event: InputEvent) -> bool:
-	return _session.has_input_focus and not _card.visible and pointer.active == _rows and (
+	return _session.has_input_focus and not _card.visible and not notes.visible and pointer.active == _rows and (
 		event.is_action("point") or event.is_action("ui_page_up") or event.is_action("ui_page_down"))
 
 
@@ -1130,7 +1145,7 @@ func _jump_history(forward: bool) -> void:
 
 
 func _jump_to(key: String, tab_target: Target = null, record_history := true, hop: Array = []) -> void:
-	if key.is_empty() or not lift.done or _ride.visible or _fade.visible or _card.visible or hire.visible or dismiss.visible or viewer.visible or held.holding or picker.visible:
+	if key.is_empty() or not lift.done or _ride.visible or _fade.visible or _card.visible or hire.visible or dismiss.visible or viewer.visible or notes.visible or held.holding or picker.visible:
 		return
 	if not _link_ready():
 		return
@@ -1326,7 +1341,7 @@ func _world_view() -> bool:
 
 
 func _live_view() -> bool:
-	return _world_view() and not hire.visible and not dismiss.visible and not viewer.visible and not held.holding \
+	return _world_view() and not hire.visible and not dismiss.visible and not viewer.visible and not notes.visible and not held.holding \
 		and not picker.visible and not palette.visible
 
 
@@ -1447,6 +1462,8 @@ func _input(event: InputEvent) -> void:
 
 
 func _handle(event: InputEvent) -> bool:
+	if notes.visible:
+		return notes.handle(event)
 	var back := event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out")
 	var settings := event.is_action_pressed("settings")
 	if _ride.visible:
@@ -1501,6 +1518,17 @@ func _handle(event: InputEvent) -> bool:
 	if lift.done and event.is_action_pressed("overview_menu", true, true):
 		if not event.is_echo():
 			_open_overview()
+		return true
+	var browse := _roaming() and event.is_action_pressed("all_notes", true, true)
+	if lift.done and (browse or event.is_action_pressed("notes_menu", true, true)):
+		if not event.is_echo():
+			var room := _floor_plan.room_at(walk.body.global_position)
+			if walk.seated:
+				var slot := _binder.seating.location(_session.desk_agent_key).y
+				room = floori((slot - 1) / float(Binder.Seating.ROOM))
+			elif _focused_board:
+				room = _binder.pr_boards.boards.find(_focused_board)
+			_open_notes(room, browse)
 		return true
 	if lift.done and event.is_action_pressed("prs_board", true, true):
 		if not event.is_echo():
