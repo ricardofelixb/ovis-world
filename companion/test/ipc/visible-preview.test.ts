@@ -20,7 +20,7 @@ async function remote(status: "working" | "done" | "idle" = "working", bound = f
   if (!bound) delete pane.agent_session;
   pane.agent = agent;
   const host = await startFakeOvis({ runtime: "hc", steps: [] }, {
-    role: () => "watch", machines: () => ({ machines: [{ id: "sky", name: "Sky", kind: "ssh", enabled: true,
+    role: () => "watch", machines: () => ({ machines: [{ id: "sky", name: "Sky", kind: "address", enabled: true,
       state: "connected", error: null, snapshot: current }] }),
   });
   const paths: string[] = [];
@@ -89,7 +89,7 @@ const native = (agent: string, ...parts: unknown[]) => ({ source: `${agent}-tran
 
 test("speech uses the final Codex block only and leaves desk privacy intact", async () => {
   const f = await remote("done");
-  const client = createOvisClient({ ...f.config, fapMode: "read" });
+  const client = createOvisClient(f.config);
   const read = async () => (await verifiedPreview(client, () => f.world, f.world.agents[f.agent_key]!,
     AbortSignal.timeout(1500), "talk"))?.answer?.text;
   try {

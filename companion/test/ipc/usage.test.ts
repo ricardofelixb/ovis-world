@@ -48,7 +48,7 @@ test("a report names every provider, uses the host clock and carries no identity
       { kind: "week", used_percent: 40, resets_in_ms: 72 * HOUR },
       { kind: "month", used_percent: 40 },
     ] }] }]);
-    expect(requests).toEqual(["GET /api/usage?providers=claude%2Ccodex%2Ccursor%2Ccopilot%2Cgrok%2Cantigravity%2Copencode%2Cdevin%2Ckimi"]);
+    expect(requests).toEqual(["GET /api/usage?providers=claude%2Ccodex%2Ccursor%2Ccopilot%2Cgrok%2Cantigravity%2Copencode"]);
     expect(JSON.stringify(frames)).not.toMatch(/@|secret|Private/);
   });
 });
@@ -60,6 +60,7 @@ test("text is sanitized and bounded, percents are clamped and unknown rows are d
       limit({ kind: "year" }), ...Array.from({ length: 30 }, () => limit({ used_percent: 1 })),
     ] }),
     row({ id: "codex", plan: "me@example.com", checked_at: null }),
+    row({ id: "opencode", plan: null, recorded: { by: "omp", stale: true, signed_in: true } }),
     row({ id: "kimi", plan: null, recorded: { by: "omp", stale: true, signed_in: true } }),
     row({ id: "someone-new" }),
   );
@@ -69,7 +70,7 @@ test("text is sanitized and bounded, percents are clamped and unknown rows are d
   expect(windows).toHaveLength(16);
   expect(windows[0]!.used_percent).toBe(100);
   expect(email).toEqual({ provider: "codex", windows: [{ kind: "week", used_percent: 40, resets_in_ms: 72 * HOUR }] });
-  expect(none).toMatchObject({ provider: "kimi", problem: "stale" });
+  expect(none).toMatchObject({ provider: "opencode", problem: "stale" });
   expect(rest).toEqual([]);
   expect(await plansFor(row({ windows: [limit({ scope: "me@example.com" })] })))
     .toMatchObject([{ windows: [{ scope: "Some models" }] }]);

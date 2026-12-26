@@ -22,7 +22,7 @@ const png = Buffer.from("89504e470d0a1a0a", "hex");
 async function imageDesk(options: Parameters<typeof startFakeOvis>[1] = {}, id = "local") {
   const pane = { pane: "p1", conversation: "orbit", confirmed: false, status: "idle" as const };
   const fake = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster: [pane] }] }, {
-    machines: () => ({ machines: [{ id, kind: id === "local" ? "local" : "ssh", name: id, state: "connected",
+    machines: () => ({ machines: [{ id, kind: id === "local" ? "local" : "address", name: id, state: "connected",
       enabled: true, error: null, snapshot: snapshot([pane], 1) }] }), ...options,
   });
   const world = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [{ ...machine([row({ target: null })]), id }] }).model;

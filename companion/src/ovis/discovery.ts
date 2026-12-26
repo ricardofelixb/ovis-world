@@ -2,7 +2,9 @@ import { setTimeout as delay } from "node:timers/promises";
 import { MAX_LABEL_CHARS } from "@ovis/protocol/labels";
 import { sameAgentSession } from "@ovis/protocol/live-session";
 import { paneWindowName } from "@ovis/protocol/notify-policy";
-import { createOvisClient, isOvisError, type MachineClient } from "@ovis/sdk/index";
+import { createOvisClient } from "@ovis/sdk/client";
+import { isOvisError } from "@ovis/sdk/errors";
+import type { MachineClient } from "@ovis/sdk/machine-client";
 import { readSeen } from "./seen";
 import { previewStamp } from "./preview";
 import { canDrive } from "./send";
@@ -135,7 +137,7 @@ export async function discover(owner: AbortSignal, publish: Publish, state: (val
   const config = supplied === undefined ? await configuredHost(env).catch(() => null) : supplied;
   if (!config) return state("Ovis not configured");
   while (!owner.aborted) {
-    const client = createOvisClient({ ...config, fapMode: "read" });
+    const client = createOvisClient(config);
     const scope = new AbortController();
     const signal = AbortSignal.any([scope.signal, owner]);
     try {

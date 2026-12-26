@@ -1,5 +1,5 @@
 // Explicit live exercise only. Never focus a pane or save identity digests.
-import { createOvisClient } from "../companion/vendor/ovis/packages/sdk/index";
+import { createOvisClient } from "../companion/vendor/ovis/packages/sdk/client";
 import { configuredHost } from "../companion/src/ovis/connect";
 import { desktop } from "../companion/test/acceptance/desktop";
 import assert from "node:assert/strict";
@@ -14,7 +14,7 @@ function count(machines: string[], rows: string[], blocked: number) {
   return { identity: [machines.sort(), rows.map(row => row.split(":")[0]).sort()], attention,
     counts: [machines.length, rows.length, working, blocked] };
 }
-const sdk = createOvisClient({ ...await configuredHost(), fapMode: "read" });
+const sdk = createOvisClient(await configuredHost());
 async function independent() {
   const signal = AbortSignal.timeout(10000);
   const machines = (await sdk.machines.list({ signal })).machines.filter(m => m.state === "connected");

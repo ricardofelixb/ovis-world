@@ -222,7 +222,7 @@ export function voicePreview(engine: SpeechEngine, owner: AbortSignal, send: Sen
 export function speechChannel(config: HttpTransportOptions, world: () => WorldModel, owner: AbortSignal,
   send: Send, binary: (p: Buffer) => void, engine: SpeechEngine, sample: ReturnType<typeof voicePreview>,
   shared?: PreviewShared, onWatchChange?: () => void, preconnect?: () => void) {
-  const client = createOvisClient({ ...config, fapMode: "read" });
+  const client = createOvisClient(config);
   const localCache = shared ? undefined : new Map<string, CachedConversation>();
   const cache = shared?.cache ?? localCache!;
   const remember = shared?.remember ?? ((key: string, entry: CachedConversation) => {

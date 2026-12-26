@@ -229,10 +229,10 @@ export function statusTime(status: string, source?: { changed_at?: number; core_
   return source?.changed_at ?? (core?.state === status ? core.status_ms : undefined);
 }
 
-function statusOf(word: string, pendingPrompt: boolean, turn?: number, labels?: RosterRow["labels"]) {
-  const status = knownStatus(shownStatusOfWord(word, turn, labels));
-  // The pinned lookup uses an ordinary object. Prototype names aren't statuses.
-  const attention = typeof status === "string" ? status : "unknown";
+function statusOf(word: string, pendingPrompt: boolean, turn?: number, labels?: RosterRow["labels"]): {
+  attention: KnownStatus; mood: Mood; pendingPrompt: boolean; needsYou: boolean;
+} {
+  const attention = knownStatus(shownStatusOfWord(word, turn, labels));
   return { attention, mood: moodOf(attention), pendingPrompt, needsYou: pendingPrompt || attention === "blocked" };
 }
 
@@ -325,7 +325,9 @@ function rollup(model: WorldModel, id: string) {
   const live = Object.values(model.agents).filter(a => a.machineId === id && a.freshness === "live");
   const groups = Map.groupBy(live, a => a.workspaceId);
   const status = (agents: AgentRecord[]) => rollupStatus(agents.map(a => a.attention));
-  const workspaces = Object.fromEntries(Array.from(groups, ([key, agents]) => [key, status(agents)]));
+  const workspaces: Record<string, KnownStatus> = Object.fromEntries(
+    Array.from(groups, ([key, agents]): [string, KnownStatus] => [key, status(agents)]),
+  );
   model.machines[id] = { ...model.machines[id]!, attention: status(live), workspaces };
 }
 
