@@ -37,7 +37,7 @@ test("only the first authenticated v1 peer can open the host, resync and shut do
   expect([opens, closes]).toEqual([1, 1]);
 });
 
-test("only focused, complete native commands reach the input path; binary clips stay capped at 60s", async () => {
+test("only focused, complete native commands reach the input path; binary clips stay capped at 300s", async () => {
   const actions: unknown[] = [];
   const server = startIpc(() => () => {}, undefined, undefined, msg => actions.push(msg));
   const { ws, messages, closed } = dial(server.port, server.token);
@@ -77,13 +77,18 @@ test("only focused, complete native commands reach the input path; binary clips 
   send("terminal.key", fields);
   send("terminal.resize", { cols: 120, rows: 40 });
   send("send.confirmed", { text: "obsolete" });
-  const packet = Buffer.alloc(62 + 60 * 32000);
-  packet.set(await Bun.file(import.meta.dir + "/../voice/ready.wav").bytes(), 16);
-  packet.writeUInt32LE(1); packet.writeUInt32LE(2, 4); packet.writeUInt32LE(1, 12);
-  packet.writeUInt32LE(packet.length - 24, 20); packet.writeUInt32LE(packet.length - 60, 56);
-  ws.send(packet);
+  const header = await Bun.file(import.meta.dir + "/../voice/ready.wav").bytes();
+  const makeClip = (pcmBytes: number) => {
+    const packet = Buffer.alloc(60 + pcmBytes);
+    packet.set(header.subarray(0, 44), 16);
+    packet.writeUInt32LE(1); packet.writeUInt32LE(2, 4); packet.writeUInt32LE(1, 12);
+    packet.writeUInt32LE(packet.length - 24, 20); packet.writeUInt32LE(pcmBytes, 56);
+    return packet;
+  };
+  ws.send(makeClip(300 * 32000));
+  ws.send(makeClip(300 * 32000 + 2));
   await closed;
-  expect(actions).toEqual(["terminal.begin", "terminal.key", "terminal.wheel", "terminal.scroll", "terminal.resize", "voice.begin", "terminal.end"].map(type => expect.objectContaining({ type })));
+  expect(actions).toEqual(["terminal.begin", "terminal.key", "terminal.wheel", "terminal.scroll", "terminal.resize", "voice.begin", "terminal.end", "voice.clip"].map(type => expect.objectContaining({ type })));
 });
 
 test("focused image clips accept up to 16 MiB of PNG, alongside WAV, and reject bad magic or overflow", async () => {

@@ -70,8 +70,8 @@ test("disconnect kills a running decoder and prevents another launch", async () 
   await expect(transcribeLocal(wav(), controller.signal)).rejects.toMatchObject({ name: "AbortError" });
 });
 
-test("only accepts complete mono 16 kHz PCM16 WAVs up to 60 seconds", async () => {
-  const max = 60 * 32_000;
+test("only accepts complete mono 16 kHz PCM16 WAVs up to 300 seconds", async () => {
+  const max = 300 * 32_000;
   const malformed = [Buffer.alloc(0), wav(0), wav(1), wav(max + 2), wav().subarray(0, -2)];
   for (const offset of [0, 4, 8, 12, 16, 20, 22, 24, 28, 32, 34, 36, 40]) {
     const bad = wav();
@@ -111,8 +111,8 @@ test("rejects missing, failed or empty recognition without exposing child output
   expect(availableLocal()).toBe(false);
 });
 
-test("passes the full 60-second WAV view over stdin with language detection and thread count", async () => {
-  const input = wav(60 * 32_000);
+test("passes the full 300-second WAV view over stdin with language detection and thread count", async () => {
+  const input = wav(300 * 32_000);
   input[44] = 123;
   input[input.length - 1] = 45;
   fakeCli(`

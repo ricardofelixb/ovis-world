@@ -32,7 +32,7 @@ await check("es", spanish, /bonito.*caminar.*parque/i);
 
 // Distinct phrases at the very start and end, across Whisper's 30-second windows.
 const last = synthesize("en-us", "Thank you for your help. See you tomorrow morning.").subarray(44);
-const minute = Buffer.alloc(44 + 60 * 32_000);
-first.copy(minute);
-last.copy(minute, minute.length - last.length);
-await check("60s start and end", minute, /window.*door.*tomorrow.*morning/i);
+const clip = Buffer.alloc(44 + 300 * 32_000);
+first.copy(clip);
+last.copy(clip, clip.length - last.length);
+await check("300s start and end", clip, /window.*door.*tomorrow.*morning/i);
