@@ -66,7 +66,8 @@ func set_page(board: PrBoard, next_page: int) -> bool:
 	if index < 0 or _rooms[index].is_empty() or board.pages <= 1:
 		return false
 	var target := clampi(next_page, 0, board.pages - 1)
-	if target == _pages[index]:
+	# A wheel burst must not outrun the host and let an old reply rewind the page.
+	if target == _pages[index] or board.page != _pages[index]:
 		return false
 	_pages[index] = target
 	_watch()

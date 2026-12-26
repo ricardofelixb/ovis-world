@@ -32,6 +32,8 @@ var _frame := {}
 var _eye: Camera3D
 var _focused := false
 var _pending_order := false
+var _turn: Tween
+var _outgoing: Array[Card] = []
 var _lost := false
 var _fade := 0.0
 var _light := OmniLight3D.new()
@@ -118,6 +120,7 @@ func card_at(index: int) -> Card:
 
 ## Takes the previous workspace down at once, cards on their way off included.
 func clear() -> void:
+	finish_turn()
 	for card in _face.get_children():
 		if card is Card:
 			card.free()
@@ -139,6 +142,7 @@ func update_view(eye: Camera3D, focused: bool) -> bool:
 	if not _pending_order or _being_read():
 		return false
 	_pending_order = false
+	finish_turn()
 	var rows: Array = _frame.cards
 	_place_cards(rows, true)
 	return true
@@ -213,6 +217,49 @@ func _place_cards(rows: Array, still: bool) -> void:
 	ordered = next_ordered
 
 
+# Each row turns on a horizontal spindle. The cam pushes the plates forward
+# as they turn, clearing the wood behind them. Only the face toward the eye
+# is shown, including when the reader looks down at a steep angle.
+func _rotate_page(progress: float, direction: int) -> void:
+	for incoming: bool in [false, true]:
+		for card: Card in ordered if incoming else _outgoing:
+			var delay := floorf(card.slot / 2.0) * 0.075
+			var t := smoothstep(delay, delay + 0.775, progress)
+			var angle := direction * PI * t
+			card.rotation.x = angle - direction * PI if incoming else angle
+			card.position.z = slot(card.slot).z + absf(sin(angle)) * 0.128
+			var view := _eye.global_position - card.global_position if is_instance_valid(_eye) else _face.global_basis.z
+			card.visible = card.global_basis.z.dot(view) > 0.0
+
+
+func finish_turn() -> void:
+	if not _turn:
+		return
+	_turn.kill()
+	_turn = null
+	for old in _outgoing:
+		old.hide()
+		old.queue_free()
+	_outgoing.clear()
+	for card in ordered:
+		card.rotation.x = 0
+		card.position = slot(card.slot)
+		card.show()
+
+
+func _turn_page(rows: Array, direction: int) -> void:
+	finish_turn()
+	_outgoing.assign(ordered)
+	for card in _outgoing:
+		card.move_to(slot(card.slot), true)
+	cards.clear()
+	_place_cards(rows, true)
+	_rotate_page(0, direction)
+	_turn = create_tween()
+	_turn.tween_method(_rotate_page.bind(direction), 0.0, 1.0, 0.46)
+	_turn.tween_callback(finish_turn)
+
+
 ## `pc` names the room's PC in a notice.
 func show_board(frame: Dictionary, pc: String, still: bool) -> void:
 	var rows: Array = frame.cards
@@ -223,7 +270,12 @@ func show_board(frame: Dictionary, pc: String, still: bool) -> void:
 	var layout := _keep_slots(rows) if reading else rows
 	_pending_order = layout != rows
 	still = still or not nearby or reading
-	_place_cards(layout, still or _frame.is_empty())
+	if page != frame_page and page < frame_pages and not still and not _frame.is_empty():
+		_turn_page(rows, signi(frame_page - page))
+	else:
+		if _turn and (page != frame_page or not nearby):
+			finish_turn()
+		_place_cards(layout, still or _frame.is_empty() or _turn != null)
 	_frame = frame
 	page = maxi(0, frame_page)
 	pages = maxi(1, frame_pages)

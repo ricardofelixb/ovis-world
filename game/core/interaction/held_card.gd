@@ -128,6 +128,7 @@ func open(board: PrBoard, id: String) -> void:
 	if holding or not card or _boards.room_of(board).is_empty():
 		return
 	_drop()
+	board.finish_turn()
 	_board = board
 	_card = card
 	_card_id = id
@@ -258,6 +259,7 @@ func _switch_to(next_card: Card) -> void:
 	if is_instance_valid(_card):
 		_card.show()
 	_end_request()
+	_board.finish_turn()
 	_card = next_card
 	_card_id = next_card.data.id
 	_detail = {}
