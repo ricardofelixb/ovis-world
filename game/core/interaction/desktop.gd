@@ -55,7 +55,12 @@ var viewer := preload("res://core/files/file_viewer.gd").new()
 var _cards: Dictionary[PrCard, Target] = {}
 var _aimed: PrCard
 var _focused_board: PrBoard
-var _focused_slot := 0
+var _focused_id := ""
+var _focused_slot := 0:
+	set(value):
+		_focused_slot = value
+		var card := _focused_board.card_at(value) if _focused_board else null
+		_focused_id = card.data.id if card else ""
 var _pending_board_focus: PrBoard
 var _board_page_edge := -999
 var _lift_panel: Target
@@ -480,12 +485,31 @@ func _refresh_vacancies() -> void:
 	dismiss.revalidate()
 
 
+# Prepare the whole board before even a corner is in reach. The extra half
+# metre on exit avoids rebuilding targets while pacing along the boundary.
+func _update_board_view() -> void:
+	var changed := false
+	var eye := walk.eye.global_position
+	for board in _binder.pr_boards.boards:
+		var radius := CARD_MAX_DISTANCE + (1.8 if board.nearby else 1.3)
+		var near := board == _focused_board or eye.distance_squared_to(board.face().origin) <= radius * radius
+		if board.nearby != near:
+			board.nearby = near
+			changed = true
+		if board.update_view(walk.eye, board == _focused_board):
+			changed = true
+	if changed:
+		_refresh_cards()
+
+
 # Each target covers its share of the board, so there are no gaps to aim into.
 func _refresh_cards() -> void:
 	for target: Target in _cards.values():
 		pointer.targets.erase(target)
 	var next: Dictionary[PrCard, Target] = {}
 	for board in _binder.pr_boards.boards if _link_ready() else []:
+		if not board.nearby:
+			continue
 		for card: PrCard in board.cards.values():
 			var target: Target = _cards.get(card)
 			var stamp := [card.slot, card.data.number]
@@ -512,7 +536,8 @@ func _refresh_cards() -> void:
 			_focused_slot = 0 if _board_page_edge == 0 else _focused_board.ordered.size() - 1
 			_board_page_edge = -999
 		else:
-			_focused_slot = clampi(_focused_slot, 0, _focused_board.ordered.size() - 1)
+			var selected: PrCard = _focused_board.cards.get(_focused_id)
+			_focused_slot = _focused_board.ordered.find(selected) if selected else mini(_focused_slot, _focused_board.ordered.size() - 1)
 	held.revalidate()
 
 
@@ -593,6 +618,7 @@ func _open_pr_board() -> void:
 
 func _focus_pr_board(board: PrBoard) -> void:
 	_focused_board = board
+	_update_board_view()
 	_board_page_edge = -999
 	var target := _hit(Pointer.GamepadPointer.ray(walk.eye))
 	if target and target.board == board and target.card:
@@ -609,6 +635,7 @@ func _unfocus_pr_board() -> void:
 	if not _focused_board:
 		return
 	_focused_board = null
+	_focused_slot = 0
 	_board_page_edge = -999
 	_aim_card(null)
 
@@ -618,6 +645,14 @@ func _step_pr_board(delta: int) -> void:
 		return
 	var count := _focused_board.ordered.size()
 	var next := _focused_slot + delta
+	if absi(delta) == PrBoard.COLUMNS:
+		# Keep vertical moves in the same column across temporary gaps.
+		var column := _focused_board.ordered[_focused_slot].slot % PrBoard.COLUMNS
+		var step := signi(delta)
+		for i in range(_focused_slot + step, count if step > 0 else -1, step):
+			if _focused_board.ordered[i].slot % PrBoard.COLUMNS == column:
+				next = i
+				break
 	if next >= count:
 		if _binder.pr_boards.page_board(_focused_board, 1):
 			_board_page_edge = 0
@@ -1334,6 +1369,7 @@ func _voice_key(target: Target) -> String:
 func _sync_cursor(dwell := 0.0) -> void:
 	if not is_inside_tree():
 		return
+	_update_board_view()
 	var roam := _roaming()
 	gaze_voice.update(roam and not _fade.visible, feedback.caption_space())
 	# Embedded views have their own pointer, never lock the host window.

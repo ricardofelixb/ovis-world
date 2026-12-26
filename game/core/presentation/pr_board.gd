@@ -19,13 +19,18 @@ const GLOW := 0.42
 const UNREADABLE := "Can't read pull requests right now"
 
 var cards: Dictionary[String, Card] = {}
+## Navigation skips holes. Card.slot gives the physical position on the felt.
 var ordered: Array[Card] = []
+var nearby := true
 var page := 0
 var pages := 1
 var _face := Node3D.new()
 var _more: Label3D
 var _note: Label3D
 var _frame := {}
+var _eye: Camera3D
+var _focused := false
+var _pending_order := false
 var _lost := false
 var _fade := 0.0
 var _light := OmniLight3D.new()
@@ -56,12 +61,8 @@ func _init() -> void:
 
 
 func _text(height: float) -> Label3D:
-	var label := Label3D.new()
-	label.font_size = 64
-	label.pixel_size = height / label.font_size
-	label.outline_size = 0
+	var label := Card.board_text(height)
 	label.modulate = Board.GOLD.darkened(0.25)
-	label.visibility_range_end = Card.READING_DISTANCE
 	_face.add_child(label)
 	return label
 
@@ -124,18 +125,71 @@ func clear() -> void:
 	page = 0
 	pages = 1
 	_frame = {}
+	_pending_order = false
 	_more.text = ""
 	_note.text = ""
 
 
-## `pc` names the room's PC in a notice.
-func show_board(frame: Dictionary, pc: String, still: bool) -> void:
-	var arriving := _frame.is_empty()
-	_frame = frame
-	var rows: Array = frame.cards
+## Keep only the current page live. Reapply its latest ranking once the reader
+## turns away, without replaying intermediate updates or animating the swap.
+func update_view(eye: Camera3D, focused: bool) -> bool:
+	_eye = eye
+	_focused = focused
+	if not _pending_order or _being_read():
+		return false
+	_pending_order = false
+	var rows: Array = _frame.cards
+	_place_cards(rows, true)
+	return true
+
+
+# Check visibility only on refresh or while a reorder is pending. At arm's
+# length the reader may see just one column, with the centre off screen.
+func _being_read() -> bool:
+	if _focused:
+		return true
+	if not is_instance_valid(_eye) or not visible:
+		return false
+	var offset := _eye.global_position - _face.global_position
+	var reach := Card.READING_DISTANCE + Card.FADE_DISTANCE
+	if offset.length_squared() > reach * reach or offset.dot(_face.global_basis.z) <= 0:
+		return false
+	if _eye.is_position_in_frustum(_face.global_position):
+		return true
+	var size := Vector3(SIZE.x, SIZE.y, DEPTH)
+	var bounds := face() * AABB(-size / 2, size)
+	for plane in _eye.get_frustum():
+		if plane.is_point_over(bounds.get_support(-plane.normal)):
+			return false
+	return true
+
+
+# A shorter page may have holes. Only new cards may fill them while someone
+# is reading, so a surviving card never moves out from under the pointer.
+func _keep_slots(rows: Array) -> Array:
+	var stable := []
+	stable.resize(rows.size())
+	var remaining := []
+	for row: Dictionary in rows:
+		var card: Card = cards.get(row.id)
+		if card:
+			if card.slot >= stable.size():
+				stable.resize(card.slot + 1)
+			stable[card.slot] = row
+		else:
+			remaining.append(row)
+	for i in stable.size():
+		if not stable[i] and remaining:
+			stable[i] = remaining.pop_front()
+	return stable
+
+
+func _place_cards(rows: Array, still: bool) -> void:
 	var shown: Dictionary[String, Card] = {}
 	var next_ordered: Array[Card] = []
 	for i in rows.size():
+		if not rows[i]:
+			continue
 		var row: Dictionary = rows[i]
 		var id: String = row.id
 		var card: Card = cards.get(id)
@@ -143,7 +197,7 @@ func show_board(frame: Dictionary, pc: String, still: bool) -> void:
 			card = Card.new()
 			_face.add_child(card)
 			card.position = slot(i)
-			if not arriving and not still:
+			if not still:
 				card.position.z += 0.05
 				card.move_to(slot(i), false)
 		elif card.slot != i:
@@ -156,8 +210,20 @@ func show_board(frame: Dictionary, pc: String, still: bool) -> void:
 		cards[id].leave(still)
 	cards = shown
 	ordered = next_ordered
+
+
+## `pc` names the room's PC in a notice.
+func show_board(frame: Dictionary, pc: String, still: bool) -> void:
+	var rows: Array = frame.cards
 	var frame_page: int = frame.get("page", 0)
 	var frame_pages: int = frame.get("pages", 1)
+	# A page that vanished is a refresh, not a deliberate page turn.
+	var reading := (page == frame_page or page >= frame_pages) and _being_read()
+	var layout := _keep_slots(rows) if reading else rows
+	_pending_order = layout != rows
+	still = still or not nearby or reading
+	_place_cards(layout, still or _frame.is_empty())
+	_frame = frame
 	page = maxi(0, frame_page)
 	pages = maxi(1, frame_pages)
 	var count: int = frame.get("more", 0)

@@ -552,3 +552,103 @@ func test_review_requested_and_unresolved_threads_render_and_toggle_without_resi
 	check(not held.details._scroll.visible and held.details._side.visible, "T returns to facts")
 	_press(KEY_E)
 	_done()
+
+
+func test_far_boards_prepare_the_cards_without_moving_or_targeting_them() -> void:
+	_office(false)
+	_stand(4, 12.0)
+	_show([_row(3, "merged"), _row(4), _row(5)])
+	check(_card(5)._title.text == "Change 5", "Details are ready before the approach")
+	check(_card(3)._stamp.scale == Vector3.ONE and _card(4).position == PrBoard.slot(1)
+		and _card(5).position == PrBoard.slot(2), "Distant changes settle immediately")
+	check(controls.pointer.targets.all(func(t: Desktop.Target) -> bool: return not t.card), "Skip distant card intersections")
+	_stand(5, 3.6)
+	check(controls.pointer.targets.any(func(t: Desktop.Target) -> bool: return t.card == _card(5)),
+		"Prepare targets just before pickup range")
+	check(not _on_card(), "Preparation does not extend pickup range")
+	_stand(5)
+	check(controls._action_target().card == _card(5), "New card ready to pick up")
+	_stand(5, 12.0)
+	check(controls.pointer.targets.all(func(t: Desktop.Target) -> bool: return not t.card), "Drop targets after leaving")
+	_done()
+
+
+func test_board_updates_status_in_place_until_you_look_away() -> void:
+	_office()
+	_stand(3)
+	_show([_row(3, "ready"), _row(4), _row(2), _row(1)])
+	check(_board().card_at(1) == _card(3) and _card(3)._badge.text == "READY", "Read the fresh status in place")
+	_show([_row(2), _row(3), _row(5), _row(4)])
+	check(not _card(1) and _board().card_at(3) == _card(5), "A new card takes the vacated slot")
+	check(controls._action_target().card == _card(3), "The same PR stays under the pointer")
+	controls.walk.eye.rotate_y(PI)
+	controls.advance(0.05)
+	check(_board().card_at(0) == _card(2) and _board().card_at(3) == _card(4), "Use only the latest order after looking away")
+	_stand(2)
+	check(controls._action_target().card == _card(2), "Pick targets follow the new order")
+	_done()
+
+
+func test_keyboard_selection_follows_the_pr_when_a_page_shrinks() -> void:
+	_office()
+	_stand(1)
+	_chord_p()
+	check(controls._aimed == _card(1), "Start on the last card")
+	_show([_row(1), _row(2), _row(3)])
+	_press(KEY_ENTER)
+	check(held.holding and held._card == _card(1), "Open the same PR even though its slot disappeared")
+	_press(KEY_E)
+	_show([_row(2), _row(3)])
+	_press(KEY_ENTER)
+	check(held.holding and held._card == _card(2), "When the PR disappears focus its replacement")
+	_done()
+
+
+func test_reading_an_outer_card_keeps_its_slot_with_the_board_center_offscreen() -> void:
+	_office()
+	_stand(3, 0.55, 0.4)
+	controls.walk.eye.look_at(_board().face() * Vector3(0.85, 0.36, 0))
+	controls.advance(0.05)
+	check(not controls.walk.eye.is_position_in_frustum(_board().face().origin), "Only part of the board is visible")
+	check(controls._action_target().card == _card(3), "Reading the top right card")
+	_show([_row(3), _row(4), _row(2), _row(1)])
+	check(controls._action_target().card == _card(3), "A refresh keeps the same card under the pointer")
+	_done()
+
+
+func test_pointer_keeps_the_last_card_when_an_earlier_one_closes() -> void:
+	_office()
+	_stand(1)
+	_show([_row(4), _row(2), _row(1)])
+	check(_card(1).position == PrBoard.slot(3), "Do not move the last PR into the gap")
+	_press(KEY_E)
+	check(held.holding and held._card == _card(1), "Still picks up the PR under the pointer")
+	_press(KEY_E)
+	controls.walk.eye.rotate_y(PI)
+	controls.advance(0.05)
+	check(_card(1).position == PrBoard.slot(2), "Close the gap after looking away")
+	_done()
+
+
+func test_pointer_keeps_a_surviving_pr_when_the_last_page_disappears() -> void:
+	_office()
+	peer.receive({"v":1, "type":"prs.board", "machine_id":"local", "workspace_id":"w1",
+		"cards":[_row(9)], "more":0, "page":1, "pages":2})
+	_stand(9)
+	_show([_row(8), _row(7), _row(6), _row(5), _row(4), _row(3), _row(2), _row(9)])
+	check(_board().page == 0 and _board().ordered.size() == 8, "Show the live page after the previous one vanished")
+	_press(KEY_E)
+	check(held.holding and held._card == _card(9), "A page collapse never swaps out the PR under the pointer")
+	_done()
+
+
+func test_keyboard_follows_the_column_past_a_gap_and_tabs_over_empty_slots() -> void:
+	_office()
+	_stand(2)
+	_chord_p()
+	_show([_row(4), _row(2), _row(1)])
+	_press(KEY_UP)
+	check(controls._aimed == _card(4), "Up stays in the left column")
+	_press(KEY_TAB)
+	check(controls._aimed == _card(2), "Tab skips the empty slot")
+	_done()
