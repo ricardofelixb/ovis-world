@@ -11,7 +11,7 @@ const WINDOW := 480 # 20 ms, mono s16 at 24 kHz
 const WINDOW_SECONDS := WINDOW / 24000.0
 const PREROLL := 3 * WINDOW # 60 ms
 const MIX_BURST := 5 * WINDOW # 100 ms covers the mixer's 4096 output frames
-const MAX_TRIM := 20 * WINDOW # 400 ms
+const MAX_TRIM := 40 * WINDOW # 800 ms
 
 class SpeechPose:
 	var energy := 0.0

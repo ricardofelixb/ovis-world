@@ -60,6 +60,33 @@ func test_first_sentence_keeps_quiet_onset_and_pauses_across_packets() -> void:
 	speaker.free()
 
 
+func test_long_silent_lead_in_trims_past_400ms_across_packets() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var eye := Camera3D.new()
+	tree.root.add_child(eye)
+	var actor := Node3D.new()
+	tree.root.add_child(actor)
+	var speaker := Speaker.new()
+	tree.root.add_child(speaker)
+	speaker.mount()
+	speaker.roaming_source = weakref(actor)
+	speaker.sentence({"sentence_id":1, "text":"Long lead-in.", "final":false})
+	var pcm := PackedByteArray()
+	pcm.resize(960 * MS)
+	pcm.encode_s16(4 * MS, 31) # Synthesizer startup transient.
+	pcm.encode_s16(750 * MS, 1200) # First speech onset at 750 ms (like azelma/george).
+	pcm.encode_s16(850 * MS, 2400)
+	for offset: int in [0, 240, 480, 720]:
+		speaker.chunk(_packet(1, offset / 240, pcm.slice(offset * MS, (offset + 240) * MS)))
+	var item := speaker.queue[0]
+	check(item.data == pcm.slice(680 * MS), "trim 750 ms lead-in down to 60 ms preroll across packets")
+	speaker._process(0.01)
+	check(item.cursor > 0, "onset after long lead-in releases playback immediately")
+	speaker.free()
+	actor.free()
+	eye.free()
+
+
 func test_silent_lead_in_releases_on_final_or_either_limit() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var eye := Camera3D.new()
@@ -67,7 +94,7 @@ func test_silent_lead_in_releases_on_final_or_either_limit() -> void:
 	var actor := Node3D.new()
 	tree.root.add_child(actor)
 	var silence := PackedByteArray()
-	silence.resize(600 * MS)
+	silence.resize(1000 * MS)
 	for reason: String in ["final", "trim cap", "slow stream", "quiet onset"]:
 		var speaker := Speaker.new()
 		tree.root.add_child(speaker)
@@ -90,7 +117,7 @@ func test_silent_lead_in_releases_on_final_or_either_limit() -> void:
 				check(item.hold == 0, "silent PCM is not a missing-audio caption")
 			"trim cap":
 				speaker.chunk(_packet(2, 1, silence.slice(160 * MS)))
-				check(item.data.size() == 200 * MS, "remove at most 400 ms even across packets")
+				check(item.data.size() == 200 * MS, "remove at most 800 ms even across packets")
 			"quiet onset":
 				speaker.chunk(_packet(2, 1, PackedByteArray([11, 0])))
 		speaker._process(0.2 if reason == "slow stream" else 0.01)
