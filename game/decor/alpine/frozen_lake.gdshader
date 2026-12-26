@@ -167,19 +167,18 @@ void fragment() {
 	vec3 g_mid = vnoise_grad(wp * 0.42 + vec2(t * 0.022, -t * 0.014));
 	vec3 g_fine = (low_detail || detail_fade < 0.02) ? vec3(0.5, 0.0, 0.0) : vnoise_grad(wp * 1.8 - vec2(t * 0.036, t * 0.026));
 
-	// Organic snow-crusted frozen ice shelves along shallow banks + wind-swept snow ribbons across the ice,
-	// parting cleanly around an expansive reflective glacial black-ice / cold open-water mirror corridor!
-	float drift_noise = fbm(wp * vec2(0.036, 0.072) + vec2(g_macro.x * 1.4, -2.3));
-	float shore_shelf = 1.0 - smoothstep(0.08, 0.44, v_shore_depth + (drift_noise - 0.5) * 0.28);
-
-	// Expansive calm mirror glacial corridor spanning Z = -16..-174, X = -38..+36!
-	vec2 center_d = vec2((wp.x + 0.5) / 38.0, (wp.y + 94.0) / 80.0);
-	float mirror_basin = 1.0 - smoothstep(0.46, 1.04, length(center_d) + (drift_noise - 0.5) * 0.34);
-
-	// Wind-swept powdery snow drifts blown organically across parts of the ice!
-	float snow_drift = smoothstep(0.56 - 0.16 * snow_amount, 0.78 - 0.10 * snow_amount, drift_noise)
-		* (1.0 - mirror_basin * 0.86);
-	float snow_cover = clamp(max(shore_shelf * 0.92, snow_drift), 0.0, 1.0);
+	// Compressed snow clings to shallow ice. Long scoured lanes let the
+	// underlying blue ice show through the thinner, windblown powder.
+	float drift_noise = fbm(wp * vec2(0.065, 0.24) + vec2(g_macro.x * 0.9, -2.3));
+	float depth = v_shore_depth + (drift_noise - 0.5) * 0.35;
+	float shore_shelf = 1.0 - smoothstep(0.01, 0.26, depth);
+	float mirror_basin = smoothstep(0.06, 0.75, depth);
+	vec2 wind = vec2(wp.x, wp.y + 0.14 * wp.x + g_macro.x * 1.45);
+	float streak = low_detail ? drift_noise : fbm(wind * vec2(0.35, 0.84) + g_macro.x * 0.42);
+	streak = mix(0.48, streak, mid_fade);
+	float powder = 0.67 * streak + 0.33 * drift_noise + 0.09 * snow_amount;
+	float snow_drift = smoothstep(0.52, 0.78, powder) * (1.0 - 0.56 * mirror_basin);
+	float snow_cover = max(shore_shelf, snow_drift);
 
 	// Delicate subsurface crystalline hairline pressure cracks in near/mid clear ice (distance-faded to prevent aliasing!).
 	float crack_mask = 0.0;
@@ -198,9 +197,9 @@ void fragment() {
 	NORMAL = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
 
 	// Deep glacial alpine slate-teal ice & black-ice water palette.
-	vec3 deep_day = vec3(0.068, 0.128, 0.188);
+	vec3 deep_day = vec3(0.014, 0.063, 0.112);
 	vec3 deep_night = vec3(0.010, 0.024, 0.046);
-	vec3 glacial_blue = vec3(0.18, 0.30, 0.42);
+	vec3 glacial_blue = vec3(0.052, 0.185, 0.235);
 	vec3 ice_base = mix(deep_night, deep_day, daylight);
 	ice_base = mix(ice_base, glacial_blue * (0.22 + 0.78 * daylight), (1.0 - mirror_basin) * 0.52);
 
@@ -209,11 +208,12 @@ void fragment() {
 	ice_base = mix(ice_base, crack_col, crack_mask * 0.42);
 
 	// Frosted snow-crusted shore shelves & wind-blown snow drifts across the lake.
-	vec3 snow_day = vec3(0.88, 0.92, 0.98);
+	vec3 snow_day = mix(vec3(0.18, 0.29, 0.41), vec3(0.56, 0.67, 0.74), streak);
 	vec3 snow_night = vec3(0.24, 0.34, 0.50);
 	vec3 snow_col = mix(snow_night, snow_day, daylight);
 	snow_col = mix(snow_col, snow_col * sun_color, alpenglow * 0.45);
 	vec3 surface_albedo = mix(ice_base, snow_col, snow_cover);
+	vec3 scatter = vec3(0.025, 0.048, 0.086) * alpenglow;
 
 	// Sky, mountain & graceful night aurora borealis reflection!
 	vec3 refl_view = reflect(-VIEW, NORMAL);
@@ -226,18 +226,19 @@ void fragment() {
 
 	// Soft broken mirror reflection of the emerald-teal-violet aurora aligned with the valley saddle.
 	float night_aurora = (1.0 - smoothstep(0.04, 0.25, daylight)) * (1.0 - snow_amount * 0.45);
+	vec3 aurora = vec3(0.0);
 	if (night_aurora > 0.01 && refl_world.z < -0.05) {
 		float au_x = refl_world.x * 2.8 + total_grad.x * 6.5 + sin(t * 0.10 + refl_world.z * 2.2) * 0.18;
 		float r1 = (au_x - 0.10) * 1.65;
 		float r2 = (au_x + 0.34) * 2.10;
 		float ribbon1 = exp(-(r1 * r1));
 		float ribbon2 = exp(-(r2 * r2)) * 0.50;
-		float alt = smoothstep(0.06, 0.22, refl_world.y) * (1.0 - smoothstep(0.26, 0.52, refl_world.y));
+		float alt = smoothstep(0.13, 0.23, refl_world.y) * (1.0 - smoothstep(0.34, 0.58, refl_world.y));
 		float fold_field = fbm(vec2(au_x * 5.8 + total_grad.y * 5.0, refl_world.y * 1.4 - t * 0.04));
 		float shimmer = vnoise_grad(vec2(au_x * 18.0 + total_grad.x * 12.0 + t * 0.16, refl_world.y * 2.8 - t * 0.06)).x;
 		float streaks = smoothstep(0.36, 0.80, fold_field) * (0.28 + 0.72 * smoothstep(0.32, 0.78, shimmer));
 		vec3 aurora_col = mix(vec3(0.16, 0.88, 0.54), vec3(0.50, 0.28, 0.80), smoothstep(0.16, 0.44, refl_world.y));
-		sky_refl += aurora_col * (ribbon1 + ribbon2) * alt * streaks * night_aurora * 0.18;
+		aurora = aurora_col * (ribbon1 + ribbon2) * alt * streaks * night_aurora * 0.52;
 	}
 
 	vec3 reflected_col = sky_refl;
@@ -245,18 +246,23 @@ void fragment() {
 		reflected_col = lake_reflection(VERTEX, refl_view, PROJECTION_MATRIX, INV_PROJECTION_MATRIX, sky_refl);
 	}
 
+	// The additive curtains are absent from the opaque depth pass.
+	reflected_col += aurora;
+
 	// Physically grounded Fresnel reflection: calm glass mirror on black-ice, matte snow on drifts!
 	float grazing = 1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0);
-	float fresnel_ice = 0.12 + 0.84 * pow(max(grazing, 1e-6), 3.0);
+	// Diffuse scattering from trapped frost softens the reflection in patches.
+	float frost = smoothstep(0.28, 0.65, drift_noise);
+	float fresnel_ice = (0.10 + 0.74 * pow(max(grazing, 1e-6), 3.0)) * (1.0 - 0.44 * frost);
 	float fresnel = fresnel_ice * (1.0 - snow_cover * 0.88) * (0.62 + 0.38 * mirror_basin);
 
-	float far_haze = smoothstep(115.0, 215.0, dist) * (0.34 + 0.22 * snow_amount);
+	float far_haze = smoothstep(115.0, 215.0, dist) * (0.12 + 0.32 * snow_amount);
 	vec3 final_albedo = mix(surface_albedo * (1.0 - fresnel * 0.72), fog_color, far_haze);
 
 	RADIANCE = vec4(0.0, 0.0, 0.0, 1.0 - snow_cover * 0.85);
-	EMISSION = max(reflected_col * fresnel * (1.0 - far_haze * 0.50), vec3(0.0));
+	EMISSION = scatter + max(reflected_col * vec3(0.67, 0.90, 1.0) * fresnel * (1.0 - far_haze * 0.50), vec3(0.0));
 	ALBEDO = max(final_albedo, vec3(0.0));
-	ROUGHNESS = mix(mix(0.04, 0.14, 1.0 - mirror_basin) + crack_mask * 0.10, 0.70, snow_cover);
+	ROUGHNESS = mix(mix(0.04, 0.14, 1.0 - mirror_basin) + crack_mask * 0.10 + frost * 0.18, 0.70, snow_cover);
 	SPECULAR = mix(0.68, 0.30, snow_cover);
 	METALLIC = 0.0;
 }

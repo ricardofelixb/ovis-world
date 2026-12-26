@@ -20,6 +20,7 @@ uniform bool use_rock_textures = false;
 uniform bool use_rock_ao = false;
 uniform float rock_uv_scale = 0.30;
 
+uniform sampler2D shelter_tex : hint_default_black, filter_linear_mipmap, repeat_disable;
 uniform int surface_mode = 0;
 uniform float lake_level = -2.2;
 uniform float snow_amount = 0.25;
@@ -222,7 +223,9 @@ void fragment() {
 		} else if (!low_detail) {
 			world_n = normalize(wn + vec3(-snow_grad.x, 0.0, -snow_grad.y) * 0.32);
 		}
-		final_emission = vec3(0.82, 0.90, 1.0) * sparkle * 0.30;
+		vec3 sky_fill = vec3(0.072, 0.125, 0.196) * (daylight + 0.13 * (1.0 - daylight));
+		final_emission = sky_fill * (0.22 + 0.78 * up_slope) * pillow_ao
+			+ vec3(0.82, 0.90, 1.0) * sparkle * 0.30;
 	} else if (surface_mode == 1) {
 		// Fractures run down the face and cross thinner beds of tilted stone.
 		// Keep the grain fixed to the rock, including when the camera moves.
@@ -247,7 +250,7 @@ void fragment() {
 		world_n = normalize(mix(stone_n, wn, 0.80 * cover));
 
 		float lit = smoothstep(-0.12, 0.62, dot(world_n, sun_direction));
-		vec3 ice = snow_col * mix(vec3(0.54, 0.73, 0.98), vec3(1.12), lit);
+		vec3 ice = snow_col * mix(vec3(0.36, 0.59, 0.92), vec3(1.30, 1.24, 1.15), lit);
 		vec3 granite = rock_col * vec3(0.64, 0.79, 1.0) * (0.20 + 0.83 * beds + 0.36 * lit);
 		vec3 treeline = vec3(0.024, 0.045, 0.052) * (0.25 + detail_r + beds);
 		vec3 surface = mix(mix(granite, treeline, timber), ice, cover);
@@ -257,10 +260,10 @@ void fragment() {
 		// Extinguish the lit surface and add scattered skylight independently of its
 		// normal and AO. Cold air pools between the spurs, thinning toward the peaks.
 		float path = max(length(CAMERA_POSITION_WORLD - p) - 145.0, 0.0);
-		float density = mix(0.00073, 0.00035, altitude) + snow_amount * 0.0019;
+		float density = mix(0.00084, 0.00019, altitude) + snow_amount * 0.0019;
 		float mist = (1.0 - smoothstep(0.06, 0.26, p.y / dist)) * smoothstep(350.0, 550.0, dist);
-		float transmission = exp(-path * density - mist * 0.82);
-		vec3 air = mix(fog_color, sky_tint, 0.82) * vec3(0.75, 0.89, 1.0) * mix(0.45, 0.68, daylight);
+		float transmission = exp(-path * density - mist * 1.14);
+		vec3 air = mix(fog_color, sky_tint, 0.70) * vec3(0.58, 0.84, 1.12) * mix(0.45, 0.68, daylight);
 		final_col = surface * transmission;
 		final_emission = air * (1.0 - transmission) + (moon + glow * 0.36) * cover * transmission;
 		final_rough = mix(rock_rough, snow_rough, cover);
@@ -281,7 +284,12 @@ void fragment() {
 		float above_lake = smoothstep(lake_level - 0.30, lake_level + 0.22, v_world_pos.y + (drift_h - 0.5) * 0.16);
 		vec3 col = mix(bed_col, land_col, above_lake);
 
-		float far_fog = smoothstep(95.0, 210.0, dist) * (0.38 + 0.24 * snow_amount);
+		vec2 shade_uv = v_world_pos.xz / vec2(textureSize(shelter_tex, 0)) + 0.5;
+		float shelter = texture(shelter_tex, shade_uv).r;
+		float woodland = smoothstep(28.0, 70.0, dist);
+		col *= mix(vec3(1.0), vec3(0.07, 0.18, 0.33), shelter * (0.54 + 0.46 * woodland));
+		col *= 1.0 - 0.36 * woodland;
+		float far_fog = smoothstep(95.0, 210.0, dist) * (0.09 + 0.28 * snow_amount);
 		vec3 atmo_col = mix(fog_color, sky_tint, 0.25);
 		col = mix(col, atmo_col, far_fog);
 
@@ -290,7 +298,10 @@ void fragment() {
 		final_ao = mix(0.65, land_ao, above_lake);
 		final_spec = mix(0.22, 0.24 + sparkle * 0.40, above_lake);
 		final_sss = mix(vec3(0.06, 0.12, 0.22), vec3(0.24, 0.34, 0.48), daylight) * above_lake * (1.0 - rock_mask) * 0.30;
-		final_emission = vec3(0.85, 0.92, 1.0) * sparkle * above_lake * (1.0 - rock_mask) * 0.42;
+		// Reflected skylight keeps snow blue when the last direct light leaves the shore.
+		vec3 bounce = vec3(0.043, 0.068, 0.112) * (alpenglow + 0.14 * (1.0 - daylight));
+		final_emission = (bounce + vec3(0.85, 0.92, 1.0) * sparkle * 0.22 * (1.0 - snow_amount))
+			* above_lake * (1.0 - rock_mask) * (1.0 - 0.62 * shelter);
 
 		if (!low_detail) {
 			if (use_snow_textures && rock_mask < 0.5) {

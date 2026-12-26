@@ -79,6 +79,7 @@ func _ready() -> void:
 	_build_aurora_curtains()
 	_build_cliffs_and_boulders()
 	_build_alpine_forest()
+	_bake_snow_shelter()
 	_build_snowfall()
 	_apply_detail_visibility()
 	_sync_atmosphere()
@@ -584,6 +585,28 @@ func terrain_height(x: float, z: float) -> float:
 	return h
 
 
+# Soft contact under outcrops and conifers beyond the sun's 44 m shadow range.
+# One texel per metre, centred on the valley. Only permanent batches cast
+# this shade so the low preset never shows shadows of hidden props.
+func _bake_snow_shelter() -> void:
+	const SIZE := 512
+	var shade := Image.create_empty(SIZE, SIZE, false, Image.FORMAT_R8)
+	for placement: Dictionary in _placed_bounds:
+		if placement.kind in ["WinterJuniper", "FrostBirch", "GraniteBoulderB"]:
+			continue
+		var box: AABB = placement.aabb
+		var origin := box.get_center()
+		var center := Vector2(origin.x, origin.z) + Vector2.ONE * (SIZE * 0.5)
+		var radius := clampf(maxf(box.size.x, box.size.z) * 0.86, 2.0, 18.0)
+		for z in range(maxi(0, floori(center.y - radius)), mini(SIZE, ceili(center.y + radius))):
+			for x in range(maxi(0, floori(center.x - radius)), mini(SIZE, ceili(center.x + radius))):
+				var d := center.distance_to(Vector2(x + 0.5, z + 0.5))
+				var weight := 1.0 - smoothstep(0.15 * radius, radius, d)
+				shade.set_pixel(x, z, Color(maxf(weight, shade.get_pixel(x, z).r), 0.0, 0.0))
+	shade.generate_mipmaps()
+	_terrain_mat.set_shader_parameter(&"shelter_tex", ImageTexture.create_from_image(shade))
+
+
 func _build_valley_terrain() -> void:
 	# Spend the existing vertex budget on the banks closest to the glass.
 	const GRID := 176
@@ -999,9 +1022,9 @@ func _build_cliffs_and_boulders() -> void:
 		[Vector3(-64.0, 0.0, -104.0), 0.92, Vector3(1.65, 1.55, 1.40)],
 		[Vector3(-60.0, 0.0, -156.0), 0.42, Vector3(1.80, 1.65, 1.50)],
 		[Vector3(52.0, 0.0, -54.0), -0.62, Vector3(1.40, 1.32, 1.22)],
-		[Vector3(60.0, 0.0, -102.0), -0.88, Vector3(1.60, 1.50, 1.38)],
-		[Vector3(56.0, 0.0, -154.0), -0.35, Vector3(1.78, 1.62, 1.45)],
-		[Vector3(-42.0, 0.0, -196.0), 0.18, Vector3(1.95, 1.75, 1.55)],
+		[Vector3(60.0, 0.0, -102.0), -0.88, Vector3(1.94, 0.96, 1.38)],
+		[Vector3(56.0, 0.0, -154.0), -0.35, Vector3(1.12, 0.96, 1.16)],
+		[Vector3(-42.0, 0.0, -196.0), 0.18, Vector3(1.48, 1.08, 1.35)],
 		[Vector3(38.0, 0.0, -198.0), -0.22, Vector3(1.95, 1.80, 1.60)],
 		[Vector3(-68.0, 0.0, 26.0), 2.15, Vector3(1.55, 1.45, 1.35)],
 		[Vector3(58.0, 0.0, 24.0), -2.25, Vector3(1.50, 1.40, 1.32)],
@@ -1133,11 +1156,11 @@ func _build_alpine_forest() -> void:
 	for i: int in 256:
 		var x := lerpf(-164.0, 160.0, float(i) / 255.0) + _rng.randf_range(-4.0, 4.0)
 		var grove := _drifts.get_noise_2d(x * 0.24, 18.0)
-		var z := _rng.randf_range(-222.0, -189.0) - 12.0 * absf(grove)
+		var z := _rng.randf_range(-206.0, -188.0) - 7.0 * absf(grove)
 		var y := terrain_height(x, z)
 		if y < LAKE_LEVEL + 0.02:
 			continue
-		var s := _rng.randf_range(0.54, 1.36) * (1.0 + 0.78 * grove)
+		var s := _rng.randf_range(0.66, 1.56) * (1.0 + 0.72 * grove)
 		var xf := _make_xform(
 			Vector3(x, y - 0.22, z),
 			_rng.randf_range(0.0, TAU),
