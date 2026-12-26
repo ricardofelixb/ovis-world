@@ -432,7 +432,7 @@ func _shortcut(key: InputEventKey) -> bool:
 	elif key.keycode == KEY_S:
 		if not key.echo:
 			_write()
-	elif key.keycode in [KEY_ENTER, KEY_KP_ENTER] and editor.has_focus():
+	elif key.keycode in [KEY_ENTER, KEY_KP_ENTER] and editor.has_focus() and editor.on_task():
 		if not key.echo:
 			editor.toggle_task(editor.get_caret_line())
 	else:

@@ -178,6 +178,7 @@ func _index(column: VBoxContainer) -> void:
 	column.add_child(list)
 	list.size_flags_vertical = SIZE_EXPAND_FILL
 	list.allow_search = false
+	list.allow_reselect = true
 	list.add_theme_color_override("guide_color", Color.TRANSPARENT)
 	list.add_theme_font_override("font", _serif)
 	list.add_theme_font_size_override("font_size", 21)
