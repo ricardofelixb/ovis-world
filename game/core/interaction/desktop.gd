@@ -822,13 +822,11 @@ func _person(station: Binder.Station, id: String, node: Node3D, badge := false) 
 		if not mini:
 			size = _desk_size(desk, Vector3(0.68, 0.86, 0.76) if laptop else AGENT_BOUNDS_SIZE)
 		target = _target("", center, size, desk.to_global(Vector3.BACK * 1.5))
-		if laptop:
-			var map := walk.get_navigation_map()
-			if NavigationServer3D.map_get_iteration_id(map) > 0:
-				target.approach = NavigationServer3D.map_get_closest_point(map, (desk as Binder.Lounge).approach)
 		target.key = key
 		target.identity = stamp
 		target.desk = desk
+		if laptop:
+			_target_approach(target)
 		target.miniature = mini
 		if mini:
 			target.max_distance = DESK_MAX_DISTANCE
@@ -849,6 +847,18 @@ func _person(station: Binder.Station, id: String, node: Node3D, badge := false) 
 		target.action = "Cycle helpers"
 		target.cycle_team = station.team.cycle
 	return target
+
+
+# A startup laptop may be registered before the navigation mesh is ready.
+# Resolve against the live map again when the player actually visits it.
+func _target_approach(target: Target) -> Vector3:
+	if target.desk is Binder.Lounge:
+		var approach := (target.desk as Binder.Lounge).approach
+		var map := walk.get_navigation_map()
+		if NavigationServer3D.map_get_iteration_id(map) > 0:
+			approach = NavigationServer3D.map_get_closest_point(map, approach)
+		target.approach = approach
+	return target.approach
 
 
 func _target(action: String, center: Vector3, size: Vector3, approach: Vector3) -> Target:
@@ -1090,7 +1100,7 @@ func _activate() -> void:
 		pointer.current.cycle_team.call()
 		_refresh()
 		return
-	_go(pointer.current.approach, pointer.current)
+	_go(_target_approach(pointer.current), pointer.current)
 
 
 func _visit_pending() -> bool:
@@ -1250,7 +1260,7 @@ func _hop_lead(step: int) -> void:
 		heading = step
 		progress = 0
 	var local_target: Target = _people.get(next_key)
-	if leads.size() == 1 and local_target and walk.body.global_position.distance_to(local_target.approach) < 0.25:
+	if leads.size() == 1 and local_target and walk.body.global_position.distance_to(_target_approach(local_target)) < 0.25:
 		return
 	_jump_to(next_key, null, true, [origin, next_key, heading, progress])
 
@@ -1364,7 +1374,7 @@ func _visit() -> void:
 			if audio:
 				audio.lift_opened()
 		var target: Target = _people.get(key)
-		if not _can_visit(target) or not walk.approach(target.approach, target.bounds.get_center()):
+		if not _can_visit(target) or not walk.approach(_target_approach(target), target.bounds.get_center()):
 			_cancel()
 			return
 		_last_hop_key = key
@@ -1382,7 +1392,7 @@ func _visit() -> void:
 		return
 	# Recheck both the occupant (including a helper's parent) and the path
 	# before moving the body. Arrival can request terminal control.
-	if _goal != pointer.current or not _can_visit(_goal) or not walk.visit(_goal.approach, _goal.bounds.get_center()):
+	if _goal != pointer.current or not _can_visit(_goal) or not walk.visit(_target_approach(_goal), _goal.bounds.get_center()):
 		_cancel()
 		pointer.select(null)
 

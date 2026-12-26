@@ -65,7 +65,7 @@ func _world(name: StringName) -> void:
 	loader.switch_to(name)
 
 
-func _office(world: StringName = &"meridian") -> void:
+func _office(world: StringName = &"meridian", extra := {}) -> void:
 	_world(world)
 	# The fixture puts Atlas on floor 1 regardless of saved machine order.
 	loader.binder.seating.configure("")
@@ -83,7 +83,7 @@ func _office(world: StringName = &"meridian") -> void:
 				"paneId":"p3", "terminalId":"t3", "agentKind":"pi", "freshness":"live", "attention":"working"},
 			"b":{"key":"b", "label":"Beryl", "machineId":"m2", "workspaceId":"w2", "workspaceLabel":"Orchard",
 				"paneId":"p2", "terminalId":"t2", "agentKind":"pi", "freshness":"live", "attention":"working"},
-		}})
+		}.merged(extra)})
 	for _i in 240:
 		controls.advance(1.0 / 60.0)
 	check(controls.lift.done and loader.binder.floors.size() == 2, "two floors ready after arrival")
@@ -883,12 +883,13 @@ func test_new_workspace_from_a_held_desk_opens_on_the_chosen_machine() -> void:
 	_teardown()
 
 
-# Floor 2 holds only colleagues of the teams on floor 1. Desks free up for all of
-# them while the user sits on floor 3, so leaving drops floor 2 from under 3, 4 and 5.
+# Floor 1's lounge is full before the three colleagues take desks on floor 2.
+# Their teams free up desks while the user sits on floor 3, so leaving drops floor 2.
 func _hold_above_a_dropping_floor() -> void:
 	_office()
 	var agents := {}
 	for ids: Array in [["a0", "a1", "a2", "a3", "b0", "b1", "b2", "b3", "c0", "c1", "c2", "c3"],
+			["al0", "al1", "al2", "al3", "al4", "al5", "al6"],
 			["a4", "b4", "c4"], ["d0", "e0", "f0"], ["g0", "h0", "i0"], ["j0"]]:
 		for id: String in ids:
 			agents[id] = {"key":id, "label":id, "machineId":"m1", "workspaceId":id[0], "paneId":id,
@@ -914,6 +915,59 @@ func test_lift_and_overview_follow_floors_above_a_dropped_one() -> void:
 	root.push_input(_key(KEY_ESCAPE))
 	check(loader.binder.stations[0].key == "d0" and not controls.walk.seated, "Escape returns to the floor left behind")
 	_teardown()
+
+
+func test_startup_overflow_laptop_is_visitable_and_can_be_recalled() -> void:
+	for floor_number: int in [1, 2]:
+		var extra := {}
+		var machine := "m%d" % floor_number
+		var workspace := "w%d" % floor_number
+		var label := "Garden" if floor_number == 1 else "Orchard"
+		var last := 16 if floor_number == 1 else 17
+		var key := "extra%02d" % last
+		for i in range(last + 1):
+			var id := "extra%02d" % i
+			extra[id] = {"key":id, "machineId":machine, "workspaceId":workspace, "workspaceLabel":label,
+				"paneId":id, "terminalId":id, "agentKind":"pi", "freshness":"live", "needsYou":id == key,
+				"attention":"waiting" if id == key else "working"}
+		var lead_row: Dictionary = extra[key]
+		extra["helper"] = lead_row.merged({"key":"helper", "paneId":"helper", "terminalId":"helper",
+			"helper":true, "parentKey":key, "needsYou":false, "attention":"working"}, true)
+		_office(&"meridian", extra)
+		var binder := loader.binder
+		var place := Vector2i(floor_number, 19)
+		check(binder.stations.size() == 19 and binder.seating.location(key) == place, "last couch exists on the first snapshot")
+		var directory_place: Vector2i = binder.board._locations.get(key, Vector2i.ZERO)
+		var helper_place: Vector2i = binder.board._locations.get("helper", Vector2i.ZERO)
+		check(directory_place == place and helper_place == place, "directory has both addresses")
+		check(binder.floors[floor_number - 1].waiting == (2 if floor_number == 1 else 1)
+			and binder.floors[floor_number - 1].rooms[0] == label, "lounge alerts count without replacing room labels")
+		check(controls._live_leads().any(func(lead: Desktop._HopLead) -> bool: return lead.key == key), "Ctrl+Tab can find the couch")
+		var initial: Desktop.Target = controls._people.get(key)
+		var map := _navigation_map()
+		controls._jump_to(key)
+		if binder.current_floor == floor_number and controls._people.has(key):
+			var target: Desktop.Target = controls._people[key]
+			if initial:
+				check(initial == target, "the startup target becomes visitable without being replaced")
+			_check_jump(key)
+			check(binder.desk_for_agent("helper") == target.desk and controls._voice_key(target) == key, "helper and gaze resolve to the laptop")
+			root.push_input(_key(KEY_E))
+			check(controls.walk.seated and session.focused_agent_key == key, "E uses the actual laptop")
+			var agents := session.mirror.agents.duplicate(true)
+			var vacancy := binder.seating.location("extra00")
+			agents.erase("extra00")
+			_roster(agents)
+			check(session.focused_agent_key == key and binder.seating.location(key) == place, "a vacancy does not interrupt the laptop")
+			root.push_input(_chord())
+			controls.overview.desks.hover = place.y
+			root.push_input(_key(KEY_ENTER))
+			check(binder.seating.location(key) == vacancy and controls.walk.seated
+				and session.focused_agent_key == key, "overview recalls the lead to the vacant desk")
+		else:
+			check(false, "jump finds the laptop even when it starts off-floor")
+		_teardown()
+		NavigationServer3D.free_rid(map)
 
 
 func test_break_laptop_and_overview_recall() -> void:

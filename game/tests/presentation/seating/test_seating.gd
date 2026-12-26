@@ -8,7 +8,7 @@ func _roster(count: int) -> Dictionary:
 	for i in count:
 		var machine := "pc%d" % (floori(i / 4.0) % 2)
 		var key := "conv:%s:%03d" % [machine, i]
-		agents[key] = {"machineId": machine, "workspaceId": str(floori(i / 8.0) % 3), "label": "Same"}
+		agents[key] = {"machineId": machine, "workspaceId": str(floori(i / 8.0)), "label": "Same"}
 	return agents
 
 
@@ -38,6 +38,83 @@ func test_twelve_desks_per_floor_for_one_machine_only() -> void:
 	check(seats.location("missing") == Vector2i.ZERO, "no address for unknown agent")
 	check(seats.occupant(1, 13) == "" and seats.occupant(2, 0) == "", "desks never wrap")
 	check(seats.occupant(0, 1) == "" and seats.occupant(5, 1) == "", "no such floor")
+
+
+func test_one_workspace_uses_twelve_desks_and_seven_couches_before_overflow() -> void:
+	for incremental: bool in [false, true]:
+		var seats := Seating.new()
+		var agents := {}
+		for i in range(1, 21):
+			agents["lead%02d" % i] = _lead("pc", "studio")
+			if incremental:
+				seats.reconcile(agents)
+				check(seats.floor_count == (1 if i < 20 else 2), "floor count after join %d" % i)
+		seats.reconcile(agents)
+		for i in range(1, 20):
+			check(seats.occupant(1, i) == "lead%02d" % i, "first-floor seat %d" % i)
+		check(seats.floor_count == 2 and seats.location("lead20") == Vector2i(2, 1), "only lead 20 opens a floor")
+
+
+func test_returning_lead_does_not_reopen_a_floor_when_a_couch_is_free() -> void:
+	for pinned: String in ["", "remote"]:
+		var seats := Seating.new()
+		var agents := {"remote": _lead("remote", "office")}
+		for i in range(1, 21):
+			agents["lead%02d" % i] = _lead("pc", "studio")
+		seats.reconcile(agents)
+		agents.erase("lead13")
+		agents.erase("lead14")
+		agents.erase("lead20")
+		seats.reconcile(agents)
+		var remote_desk := Vector2i(2, 1)
+		check(seats.floor_count == 2 and seats.location("remote") == remote_desk, "extra floor closes")
+		agents["lead20"] = _lead("pc", "studio")
+		agents["lead21"] = _lead("pc", "studio")
+		seats.reconcile(agents, "", Vector2i.ZERO, {}, pinned)
+		check(seats.location("lead20") == Vector2i(1, 13)
+			and seats.location("lead21") == Vector2i(1, 14), "couches beat desks on a closed floor for returning and new leads")
+		check(seats.floor_count == 2 and seats.location("remote") == remote_desk,
+			"returning overflow leaves the other machine's terminal in place, including while it is pinned")
+
+
+func test_lounge_shares_capacity_with_breaks_without_promoting_on_churn() -> void:
+	var seats := Seating.new()
+	var agents := {"b": _lead("pc", "b"), "c": _lead("pc", "c"), "remote": _lead("other", "a")}
+	for i in 4:
+		agents["a%d" % i] = _lead("pc", "a")
+	seats.reconcile(agents)
+	var floor_number := seats.location("a0").x
+	check(seats.move_lead("a0", 13), "manual break uses the first couch")
+	agents["a4"] = _lead("pc", "a")
+	seats.reconcile(agents)
+	check(seats.location("a4") == Vector2i(floor_number, 1), "existing desk beats an empty couch")
+	for i in range(5, 11):
+		agents["a%d" % i] = _lead("pc", "a")
+		agents["helper"] = {"machineId":"pc", "parentKey":"a5", "helper":true}
+		seats.reconcile(agents)
+		check(seats.location("a%d" % i) == Vector2i(floor_number, 9 + i), "use this workspace's lounge")
+	check(seats.location("helper") == Vector2i(floor_number, 14), "helper shares the laptop")
+	check(seats.occupant(floor_number, 13) == "a0" and seats.floor_count == 2, "no eviction or cross-machine spill")
+	agents["a11"] = _lead("pc", "a")
+	seats.reconcile(agents)
+	check(seats.location("a11") == Vector2i(floor_number + 1, 1), "the manual break counts toward capacity")
+	agents.erase("a2")
+	agents.erase("a5")
+	agents.erase("helper")
+	seats.reconcile(agents)
+	check(seats.location("a11") == Vector2i(floor_number, 3), "ordinary desk packing still works")
+	check(seats.occupant(floor_number, 14).is_empty() and seats.occupant(floor_number, 15) == "a6", "do not promote or shift lounge occupants")
+	agents["a12"] = _lead("pc", "a")
+	agents["d"] = _lead("pc", "d")
+	seats.reconcile(agents)
+	check(seats.location("a12") == Vector2i(floor_number, 14), "reuse the free couch")
+	check(seats.location("d") == Vector2i(floor_number + 1, 1), "an unrelated workspace needs its own room")
+	check(seats.floor_machine(seats.location("remote").x) == "other", "the other machine keeps its floor")
+	agents.erase("a1")
+	var requested := Vector2i(floor_number, 2)
+	seats.reconcile(agents, "a12", requested)
+	check(seats.location("a12") == requested, "honor an explicit hire receipt for a lead already in the lounge")
+	check(seats.occupant(floor_number, 13) == "a0" and seats.occupant(floor_number, 14).is_empty(), "release only the hired lead's couch")
 
 
 func test_helpers_share_the_top_reachable_desk_even_with_broken_parent_links() -> void:
@@ -947,6 +1024,47 @@ func _saved(path: String, section: String) -> Dictionary[String, int]:
 	return slots
 
 
+func test_saved_overflow_uses_lounge_after_its_roster_completes() -> void:
+	var path := "user://seating-saved-lounge-%s.json" % OS.get_process_id()
+	var agents := _sparse(path, "pc", {"a/0": 0, "a/1": 1, "a/2": 2, "a/3": 3, "b/0": 4, "c/0": 8,
+		"a/4": 12, "a/5": 13})
+	var seats := Seating.new()
+	seats.configure(path)
+	var partial := agents.duplicate()
+	partial.erase("conv:pc:a/1")
+	seats.reconcile(partial)
+	check(seats.location("conv:pc:a/4") == Vector2i(2, 1), "hold the saved desk while the roster is incomplete")
+	seats.reconcile(agents)
+	check(seats.floor_count == 1 and seats.location("conv:pc:a/4") == Vector2i(1, 13)
+		and seats.location("conv:pc:a/5") == Vector2i(1, 14), "old overflow floor becomes lounge seats")
+	check(seats.location("conv:pc:a/1") == Vector2i(1, 2), "preserve the reserved desk")
+	var digest := JSON.stringify([["pc", "a"], "conv:pc:a/4"]).sha256_text()
+	check(not _saved(path, "active").has(digest), "lounge placement is session-only")
+	var restart := Seating.new()
+	restart.configure(path)
+	agents.erase("conv:pc:a/1")
+	restart.reconcile(agents, "", Vector2i.ZERO, {"pc": {"state":"connected"}})
+	check(restart.location("conv:pc:a/4") == Vector2i(1, 2), "restarting with room seats the lead at a desk")
+	DirAccess.remove_absolute(path)
+
+
+func test_complete_startup_uses_vacated_reservations_before_lounge_overflow() -> void:
+	var path := "user://seating-released-lounge-%s.json" % OS.get_process_id()
+	var slots := {}
+	for i in 12:
+		slots["old/%02d" % i] = i
+	var agents := _sparse(path, "pc", slots)
+	agents.erase("conv:pc:old/00")
+	for i in 7:
+		agents["new%d" % i] = _lead("pc", "old")
+	var seats := Seating.new()
+	seats.configure(path)
+	seats.reconcile(agents, "", Vector2i.ZERO, {"pc": {"state":"connected"}})
+	check(seats.floor_count == 1 and seats.location("new0") == Vector2i(1, 1)
+		and seats.location("new6") == Vector2i(1, 18), "fill the released desk, then couches, in a complete startup snapshot")
+	DirAccess.remove_absolute(path)
+
+
 func test_overflow_lead_takes_a_desk_freed_in_its_workspace_room_downstairs() -> void:
 	var seats := Seating.new()
 	var agents := {}
@@ -955,9 +1073,12 @@ func test_overflow_lead_takes_a_desk_freed_in_its_workspace_room_downstairs() ->
 	agents["b"] = _lead("pc", "b")
 	agents["c"] = _lead("pc", "c")
 	seats.reconcile(agents)
+	for i in range(4, 11):
+		agents["couch%d" % i] = _lead("pc", "a")
+	seats.reconcile(agents)
 	agents["a9"] = _lead("pc", "a")
 	seats.reconcile(agents)
-	check(seats.location("a9") == Vector2i(2, 1), "a fifth colleague overflows upstairs")
+	check(seats.location("a9") == Vector2i(2, 1), "a colleague overflows once the lounge is full")
 	agents.erase("b")
 	agents.erase("a2")
 	seats.reconcile(agents)
@@ -970,7 +1091,7 @@ func test_overflow_lead_takes_a_desk_freed_in_its_workspace_room_downstairs() ->
 func test_the_smallest_overflow_room_gives_up_its_lead_first() -> void:
 	var path := "user://seating-smallest-%s.json" % OS.get_process_id()
 	var agents := _sparse(path, "pc", {"a/0": 0, "a/1": 1, "a/2": 2, "b/0": 4, "c/0": 8,
-		"a/3": 12, "a/4": 13, "a/5": 14, "a/6": 15, "a/7": 16})
+		"a/3": 12, "a/4": 13, "a/5": 14, "a/6": 15, "a/7": 16, "d/0": 20})
 	var seats := Seating.new()
 	seats.configure(path)
 	seats.reconcile(agents)
