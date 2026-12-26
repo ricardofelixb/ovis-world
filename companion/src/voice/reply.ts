@@ -397,12 +397,10 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
         spec = speculateFirst(signal, armed.request.voice, earlyText(armed, base, cand));
       };
       try {
-        let result = await read(armed.agent, signal, false, prevPane ? { before: prevPane, onCandidate } : { onCandidate });
+        let result = await read(armed.agent, signal, false, prevPane ? { before: prevPane } : { onCandidate });
         if (!result && usedPrev && !signal.aborted) {
-          spec?.abort();
-          spec = undefined;
           prevPane = undefined;
-          result = await read(armed.agent, signal, false, { onCandidate });
+          result = await read(armed.agent, signal, false);
         }
         if (signal.aborted) return;
         if (!result?.page) {
@@ -461,12 +459,10 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
           spec = speculateFirst(signal, turn.request.voice, unsaid(speechText(answer.text), turn.said));
         };
         try {
-          let result = await read(turn.agent, signal, visible, usedPrev ? { before: prevPane, onCandidate } : { onCandidate });
+          let result = await read(turn.agent, signal, visible, usedPrev ? { before: prevPane } : { onCandidate });
           if (!result && usedPrev && !signal.aborted && turn === currentTurn) {
-            spec?.abort();
-            spec = undefined;
             prevPane = undefined;
-            result = await read(turn.agent, signal, visible, { onCandidate });
+            result = await read(turn.agent, signal, visible);
           }
           if (signal.aborted || !turn || turn !== currentTurn) return "spoken";
           if (!result) {

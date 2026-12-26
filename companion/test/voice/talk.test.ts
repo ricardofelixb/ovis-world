@@ -1574,14 +1574,21 @@ test("mid-stream speculative failure before post-read resolves emits no truncate
   conv.resolve(Response.json(f.page));
 
   await until(() => !!after.signal && !!synth.signal);
-  // Emit a valid WAV header + one PCM chunk, then crash the stream before `after` resolves.
-  const wav = await speech().bytes();
+  // Deliver a valid WAV header + 48,000 PCM bytes (3 packets) to the reader, then fail before `after` resolves.
+  const wav = await speech(Buffer.alloc(48000, 1)).bytes();
+  let pulls = 0;
+  let injectedError = false;
   synth.resolve(new Response(new ReadableStream({
-    start(controller) {
-      controller.enqueue(wav);
-      controller.error(new Error("engine crashed"));
+    pull(controller) {
+      pulls++;
+      if (pulls === 1) controller.enqueue(wav);
+      else {
+        injectedError = true;
+        controller.error(new Error("engine crashed"));
+      }
     },
   })));
+  await until(() => injectedError);
   await Bun.sleep(25);
   expect(f.frames).toBeEmpty();
   expect(f.packets).toBeEmpty();
@@ -1592,6 +1599,42 @@ test("mid-stream speculative failure before post-read resolves emits no truncate
   // No partial PCM or final:false header escaped from the already-failed speculative stream.
   expect(f.packets).toBeEmpty();
   expect(f.frames).toEqual([expect.objectContaining({ type: "voice.reply.text", text: "Old.", final: true, error: "Voice unavailable" })]);
+});
+
+test("a reused-before retry and its recovery read after HTTP 500 do not speculate while post-read is pending", async () => {
+  await using f = await fixture("", "bound", undefined, "claude");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  await f.status("working");
+  await f.status("done", 1);
+  f.frames.length = 0;
+  f.packets.length = 0;
+  f.requests.length = 0;
+  f.paths.length = 0;
+
+  f.answer(text("Recovered final.", "final_answer"));
+  const reusedAfter = f.hold("/api/session/passive");
+  f.card.notify(f.agent.key, "changed");
+  await until(() => !!reusedAfter.signal);
+  await Bun.sleep(20);
+  expect(f.requests).toBeEmpty();
+
+  const recoveryConv = f.hold(history);
+  reusedAfter.resolve(new Response(null, { status: 500 }));
+  await until(() => !!recoveryConv.signal && f.paths.filter(p => p === "/api/session/passive").length >= 2);
+  const recoveryAfter = f.hold("/api/session/passive");
+  recoveryConv.resolve(Response.json(f.page));
+
+  await until(() => !!recoveryAfter.signal);
+  await Bun.sleep(25);
+  expect(f.requests).toBeEmpty();
+  expect(f.frames).toBeEmpty();
+  expect(f.packets).toBeEmpty();
+
+  recoveryAfter.resolve(await fetch(`${f.fake.url}/api/session/passive?targets=1`));
+  await until(f.closed);
+  expect(f.requests).toEqual([{ text: "Recovered final.", voice: "anna" }]);
+  expect(f.said()).toEqual(["Recovered final."]);
+  expect(f.packets).toHaveLength(1);
 });
 
 test("speculative synthesis on unbound Codex visible fallback flushes on match and discards on revision drift", async () => {
