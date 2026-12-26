@@ -622,6 +622,9 @@ func _page(board: PrBoard, delta: int) -> void:
 
 
 func _pick_up(target: Target) -> void:
+	# A slot changes targets before the incoming face rotates into view.
+	if not target.card.is_visible_in_tree():
+		return
 	var keep_board := _focused_board if target.board == _focused_board else null
 	var keep_slot := _focused_slot
 	lift.cancel_restore()
@@ -684,7 +687,7 @@ func _open_pr_board() -> void:
 		if _session.link.host_state == "connected":
 			feedback.caption("No pull requests on this floor")
 		return
-	if not walk.seated and _near_pr_board(board):
+	if not walk.seated and _near_pr_board(board) and board.reading_fov(walk.eye) <= walk.fov:
 		_focus_pr_board(board)
 		return
 	lift.cancel_restore()
@@ -1477,6 +1480,8 @@ func _sync_cursor(dwell := 0.0) -> void:
 	var close_lead := target and target.tabbable and target.desk \
 		and walk.body.global_position.distance_to(target.desk.global_position) <= LEAD_GAZE_MIN_DISTANCE
 	var gaze := target if not _fade.visible and not approaching_lead and not close_lead else null
+	if gaze and gaze.card and not gaze.card.visible:
+		gaze = null
 	if gaze and gaze == _gaze_target:
 		_gaze_dwell += dwell
 	else:
@@ -1485,7 +1490,7 @@ func _sync_cursor(dwell := 0.0) -> void:
 	if roam and _focused_board:
 		var focused_card := _focused_board.card_at(_focused_slot)
 		var label := ""
-		if focused_card:
+		if focused_card and focused_card.visible:
 			label = "Pick up #%d   ·   Arrows select   ·   Esc exits" % focused_card.data.number
 		feedback.aim(roam, label, true)
 		_aim_card(focused_card)

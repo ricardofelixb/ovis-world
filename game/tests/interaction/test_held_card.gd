@@ -784,6 +784,7 @@ func test_turn_never_offers_a_card_still_on_the_reverse() -> void:
 	_wheel(MOUSE_BUTTON_WHEEL_DOWN)
 	_page([_row(8), _row(7), _row(6), _row(5)], 1)
 	_board()._turn.custom_step(0.06)
+	controls.advance(0.05)
 	controls.advance(0.4)
 	check(not _card(5).visible and not controls.feedback._reticle._action.visible, "No prompt for hidden ink")
 	_click()

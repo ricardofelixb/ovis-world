@@ -114,6 +114,10 @@ func _received(frame: Dictionary) -> void:
 	for i in boards.size():
 		if _rooms[i] == [frame.machine_id, frame.workspace_id]:
 			var page_num: int = frame.get("page", 0)
+			var count: int = frame.get("pages", 1)
+			# An old status frame can arrive between the request and the new page.
+			if awaiting_page(boards[i]) and page_num != clampi(_pages[i], 0, maxi(0, count - 1)):
+				continue
 			_pages[i] = maxi(0, page_num)
 			boards[i].show_board(frame, _pc, _session.reduced_motion)
 	changed.emit()
