@@ -42,14 +42,28 @@ func _init() -> void:
 	Ui.apply(shade, 17)
 	var panel := PanelContainer.new()
 	shade.add_child(panel)
-	panel.set_anchor_and_offset(SIDE_LEFT, 0.08, 0)
 	panel.set_anchor_and_offset(SIDE_RIGHT, 0.92, 0)
-	panel.set_anchor_and_offset(SIDE_TOP, 0.1, 0)
 	panel.set_anchor_and_offset(SIDE_BOTTOM, 0.9, 0)
+	panel.set_anchor_and_offset(SIDE_LEFT, 0.08, 0)
+	panel.set_anchor_and_offset(SIDE_TOP, 0.1, 0)
 	panel.add_theme_stylebox_override("panel", Ui.box(Ui.INK, Ui.RIM, 20, 2, 18, Ui.SHADOW))
 	var page := VBoxContainer.new()
 	panel.add_child(page)
 	page.add_theme_constant_override("separation", 14)
+	_tabs(page)
+	var body := HBoxContainer.new()
+	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_theme_constant_override("separation", 18)
+	page.add_child(body)
+	_sidebar(body)
+	_paper(body)
+	_footer(page)
+	add_child(_timeout)
+	_timeout.one_shot = true
+	_timeout.timeout.connect(_failed.bind("unavailable"))
+
+
+func _tabs(page: VBoxContainer) -> void:
 	var tabs := HBoxContainer.new()
 	page.add_child(tabs)
 	var heading := Label.new()
@@ -64,18 +78,14 @@ func _init() -> void:
 		tab.toggle_mode = true
 		tab.pressed.connect(_switch.bind(tab))
 	_project.clip_text = true
-	_project.custom_minimum_size.x = 110
-	_project.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	tabs.add_spacer(false)
 	var close := Button.new()
 	close.text = "Close   Esc"
 	close.pressed.connect(_close)
 	tabs.add_child(close)
 
-	var body := HBoxContainer.new()
-	body.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 18)
-	page.add_child(body)
+
+func _sidebar(body: HBoxContainer) -> void:
 	var sidebar := VBoxContainer.new()
 	body.add_child(sidebar)
 	sidebar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -96,6 +106,8 @@ func _init() -> void:
 	list.add_theme_color_override("font_selected_color", Ui.BRASS)
 	list.item_selected.connect(_select)
 
+
+func _paper(body: HBoxContainer) -> void:
 	var paper := VBoxContainer.new()
 	body.add_child(paper)
 	paper.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -111,8 +123,13 @@ func _init() -> void:
 	editor.placeholder_text = "Choose a note to read or edit."
 	editor.add_theme_stylebox_override("normal", Ui.box(Ui.SURFACE, Ui.BORDER_SUBTLE, 14))
 	editor.add_theme_stylebox_override("read_only", Ui.box(Ui.SURFACE, Ui.BORDER_SUBTLE, 14))
+	editor.add_theme_stylebox_override("focus", Ui.box(Color.TRANSPARENT, Ui.RIM))
 	editor.add_theme_color_override("font_color", Ui.IVORY)
+	editor.add_theme_constant_override("line_spacing", 5)
 	editor.text_changed.connect(_edited)
+
+
+func _footer(page: VBoxContainer) -> void:
 	var footer := HBoxContainer.new()
 	page.add_child(footer)
 	footer.add_child(_message)
@@ -125,21 +142,21 @@ func _init() -> void:
 	footer.add_child(_save)
 	_save.text = "Save   Ctrl+S"
 	_save.pressed.connect(_write)
-	add_child(_timeout)
-	_timeout.one_shot = true
-	_timeout.timeout.connect(_failed.bind("unavailable"))
 
 
 func setup(link: Link) -> void:
 	_link = link
 	link.received.connect(_receive)
 	link.state_changed.connect(func() -> void:
-		if _request and link.state != Link.State.READY:
+		if _request and _link.state != Link.State.READY:
 			_failed("unavailable"))
 
 
 func open(workspace: String, all := false) -> void:
+	if visible:
+		return
 	_project.text = workspace
+	_project.custom_minimum_size.x = clampf(_project.get_theme_font("font").get_string_size(_project.text).x + 26, 120, 200)
 	_project.tooltip_text = workspace
 	_project.visible = not workspace.is_empty()
 	show()

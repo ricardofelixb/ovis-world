@@ -44,6 +44,8 @@ const PrCard = preload("res://core/presentation/pr_card.gd")
 var picker := preload("res://core/arrival/floor_picker.gd").new()
 var palette := preload("agent_palette.gd").new()
 var usage := preload("usage.gd").new()
+const Notebook = preload("res://core/presentation/notebook.gd")
+var _books: Array[Target] = []
 var notes := preload("notes.gd").new()
 var overview := preload("office_overview.gd").new()
 var _binder: Binder
@@ -228,6 +230,19 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	palette.visibility_changed.connect(_menu_visibility_changed)
 	add_child(notes)
 	notes.setup(_session.link)
+	if profile.playable:
+		var lounge := Notebook.new(true)
+		add_child(lounge)
+		var meridian := profile.id == &"meridian"
+		lounge.position = Notebook.MERIDIAN if meridian else Notebook.SHARED
+		lounge.lamp(Vector3(-0.36, 0, -0.43) if meridian else Vector3(-0.43, 0, -0.50))
+		_register_book(lounge, -1)
+		for i in binder.pr_boards.boards.size():
+			var stand := Notebook.new(false)
+			binder.pr_boards.boards[i].add_child(stand)
+			stand.position = Vector3(1.2, 0, 0)
+			stand.rotation.y = -0.25
+			_register_book(stand, i)
 	notes.visibility_changed.connect(func() -> void:
 		if walk.seated:
 			terminal.suspend(notes.visible)
@@ -319,6 +334,17 @@ func _current_agent_key() -> String:
 			closest_dist = d
 			closest_key = station.key
 	return closest_key
+
+
+func _register_book(station: Notebook, room: int) -> void:
+	var target := Target.new(station.book.global_position, Vector3(0.36, 0.36, 0.36))
+	target.action = "Open notebook"
+	target.room = room
+	target.tabbable = false
+	target.max_distance = 5.0 if room < 0 else CARD_MAX_DISTANCE
+	target.highlight(station.book)
+	target.activated.connect(_open_notes.bind(room))
+	_books.append(target)
 
 
 func _open_notes(room: int, all := false) -> void:
@@ -463,6 +489,7 @@ func _refresh() -> void:
 	if _lift_panel:
 		pointer.targets.append(_lift_panel)
 	pointer.targets.append(_panel)
+	pointer.targets.append_array(_books)
 	_desk_focus.revalidate(pointer)
 	if (_goal and not pointer.targets.has(_goal)) or (pointer.active and not pointer.targets.has(pointer.active)) \
 		or (walk.seated and pointer.active and _session.desk_agent_key != pointer.active.key):

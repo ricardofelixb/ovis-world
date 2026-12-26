@@ -4,6 +4,8 @@ extends "res://tests/interaction/desktop_case.gd"
 func test_each_world_has_a_shared_table_and_separate_workspace_notebooks() -> void:
 	var root := (Engine.get_main_loop() as SceneTree).root
 	var session := root.get_node("Session") as SessionState
+	var reduced := session.reduced_motion
+	session.reduced_motion = true
 	var saved := session.link
 	var peer := Peer.new()
 	peer.mirror = session.mirror
@@ -47,3 +49,4 @@ func test_each_world_has_a_shared_table_and_separate_workspace_notebooks() -> vo
 	card.free()
 	loader.free()
 	session.link = saved
+	session.reduced_motion = reduced

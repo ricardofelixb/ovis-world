@@ -4,6 +4,8 @@ extends "res://tests/interaction/desktop_case.gd"
 func _key(root: Window, code: Key, ctrl := false, shift := false) -> void:
 	var event := InputEventKey.new()
 	event.keycode = code
+	if code == KEY_B:
+		event.unicode = 98
 	event.ctrl_pressed = ctrl
 	event.shift_pressed = shift
 	event.pressed = true
@@ -40,8 +42,7 @@ func test_notebook_routing_and_edit_isolation() -> void:
 	var paths := ["Garden/Plan.md", "Garden/History/Old.md", "Garden2/Other.md", "Inbox.md"]
 	_key(root, KEY_B)
 	check(InputMap.has_action("all_notes"), "B is a roaming notebook binding")
-	if controls.get("notes") != null:
-		_exercise(root, peer, paths)
+	_exercise(root, peer, paths)
 	controls.free()
 	card.free()
 	loader.free()
@@ -60,7 +61,10 @@ func _exercise(root: Window, peer: Peer, paths: Array) -> void:
 	controls._goal = controls.pointer.current
 	controls._arrived()
 	check(controls.walk.seated, "seated at a workspace")
+	peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":true, "input_id":"grant"})
+	peer.frames.clear()
 	_key(root, KEY_B)
+	check(not peer.frames.is_empty() and str(peer.frames.back().type) == "terminal.key", "B reaches the terminal")
 	check(not notes.visible, "plain B belongs to the seated terminal")
 	_key(root, KEY_N, true, true)
 	check(notes.visible, "Ctrl+Shift+N works while seated")
@@ -74,6 +78,8 @@ func _exercise(root: Window, peer: Peer, paths: Array) -> void:
 	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "text":"Draft", "revision":"r1"})
 	check(notes.editor.text == "Draft", "opened full note")
 	peer.frames.clear()
+	_key(root, KEY_B)
+	check(peer.frames.is_empty() and notes.editor.text.contains("b"), "typing stays in the notebook")
 	notes.editor.text = "Edited"
 	_key(root, KEY_ESCAPE)
 	check(notes.visible, "Escape protects unsaved text")
