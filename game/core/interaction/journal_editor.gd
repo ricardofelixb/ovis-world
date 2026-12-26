@@ -12,6 +12,33 @@ class Ink extends SyntaxHighlighter:
 	static var _strong := RegEx.create_from_string("(\\*\\*|__)([^\\n]+?)\\1")
 
 
+	# Entry n is the open fence immediately before line n. Reuse the
+	# unchanged prefix when a keystroke changes later lines.
+	var fences := PackedStringArray([""])
+
+
+	func invalidate(first: int, last: int) -> void:
+		fences.resize(mini(fences.size(), maxi(0, mini(first, last)) + 1))
+		clear_highlighting_cache()
+
+
+	func literal(line: int) -> bool:
+		var field := get_text_edit()
+		while fences.size() <= line + 1:
+			var source := field.get_line(fences.size() - 1)
+			var fence := fences[-1]
+			if Markdown._indent(source) < 4:
+				var stripped := source.strip_edges()
+				if fence.is_empty():
+					var found := Markdown._fence.search(stripped)
+					if found:
+						fence = found.get_string()
+				elif stripped.begins_with(fence) and stripped.count(fence[0]) == stripped.length():
+					fence = ""
+			fences.append(fence)
+		return not fences[line].is_empty() or not fences[line + 1].is_empty() or Markdown._indent(field.get_line(line)) >= 4
+
+
 	static func task_column(source: String) -> int:
 		var plain := source.strip_edges(true, false)
 		var item := Markdown._item.search(plain)
@@ -24,7 +51,7 @@ class Ink extends SyntaxHighlighter:
 		var field := get_text_edit()
 		var source := field.get_line(line)
 		var colors := {}
-		if source.length() > 4096 or "\t" in source:
+		if source.length() > 4096 or "\t" in source or literal(line):
 			return colors
 		var marker := MARK if field.has_focus() and line == field.get_caret_line() else Color.TRANSPARENT
 		var heading := Markdown._heading.search(source)
@@ -46,9 +73,13 @@ class Ink extends SyntaxHighlighter:
 		return colors
 
 
+var _ink := Ink.new()
+
+
 func _init() -> void:
 	wrap_mode = LINE_WRAPPING_BOUNDARY
-	syntax_highlighter = Ink.new()
+	syntax_highlighter = _ink
+	lines_edited_from.connect(_ink.invalidate)
 	caret_changed.connect(_refresh)
 	focus_entered.connect(_refresh)
 	focus_exited.connect(_refresh)
@@ -62,7 +93,7 @@ func _refresh() -> void:
 func toggle_task(line: int) -> void:
 	var source := get_line(line)
 	var at := Ink.task_column(source)
-	if editable and at >= 0:
+	if editable and at >= 0 and not _ink.literal(line):
 		source[at + 1] = "x" if source[at + 1] == " " else " "
 		set_line(line, source)
 
@@ -76,7 +107,7 @@ func _gui_input(event: InputEvent) -> void:
 	var click := event as InputEventMouseButton
 	if click and click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
 		var line := get_line_column_at_pos(Vector2i(click.position)).y
-		if line >= 0:
+		if line >= 0 and not _ink.literal(line):
 			var at := Ink.task_column(get_line(line))
 			if at >= 0 and _box(line, at).grow(3).has_point(click.position):
 				toggle_task(line)
@@ -89,7 +120,7 @@ func _draw() -> void:
 	var last := mini(get_line_count(), get_last_full_visible_line() + 2)
 	for line in range(get_first_visible_line(), last):
 		var source := get_line(line)
-		if source.length() > 4096 or "\t" in source:
+		if source.length() > 4096 or "\t" in source or _ink.literal(line):
 			continue
 		var task := Ink.task_column(source)
 		if task >= 0:

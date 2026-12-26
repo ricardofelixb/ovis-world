@@ -15,6 +15,7 @@ const ERRORS := {
 	"invalid":"Choose a plain title up to 120 characters.",
 }
 static var _serial := 0
+static var _spaces := RegEx.create_from_string("\\s+")
 var page := preload("journal_pages.gd").new()
 var motion := preload("journal_motion.gd").new()
 var list := page.list
@@ -263,7 +264,7 @@ func _write() -> void:
 		return
 	_sent = editor.text
 	if _new:
-		var title := _title.text.strip_edges().trim_suffix(".md").strip_edges()
+		var title := _spaces.sub(_title.text, " ", true).strip_edges().trim_suffix(".md").strip_edges()
 		if not title or title.length() > 120 or title.begins_with(".") or not title.is_valid_filename() or (_folder() and not _folder().is_valid_filename()):
 			_failed("invalid")
 			return

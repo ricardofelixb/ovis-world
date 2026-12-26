@@ -177,4 +177,7 @@ func test_literal_tasks_do_not_toggle_in_code() -> void:
 		check(field.get_line(1) == "- [ ] Example", "a template is literal")
 		field.toggle_task(3)
 		check(field.get_line(3) == "- [x] Real", "a task after the fence still toggles")
+		field.set_line(0, "Outside")
+		field.toggle_task(1)
+		check(field.get_line(1) == "- [x] Example", "removing a fence immediately re-enables the task")
 	field.free()
