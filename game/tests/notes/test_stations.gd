@@ -46,6 +46,22 @@ func test_each_world_has_a_shared_table_and_separate_workspace_notebooks() -> vo
 			back.pressed = true
 			root.push_input(back)
 		check(count == 4, "three room notebooks and one lounge notebook in " + world)
+		if world == &"meridian":
+			session.reduced_motion = false
+			var lounge := controls._stations[-1].book
+			var home := lounge.global_transform
+			controls._books[0].activated.emit()
+			var motion := controls.notes.motion
+			motion._process(0.42)
+			check(not lounge.visible and motion._cover.rotation.y < -0.1, "the book leaves its table and opens")
+			motion._process(0.3)
+			check(controls.notes.page.modulate.a == 1 and not motion.is_processing(), "the book settles on the page")
+			controls.notes._close()
+			motion._process(0.22)
+			check(controls.notes.visible and not lounge.visible, "closing keeps input during return")
+			motion._process(0.3)
+			check(not controls.notes.visible and lounge.visible and lounge.global_transform == home, "the same book returns to its table")
+			session.reduced_motion = true
 		controls.free()
 	card.free()
 	loader.free()

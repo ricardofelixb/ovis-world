@@ -47,3 +47,34 @@ test("browse titles only, read whole Markdown and protect intervening edits on s
     server.stop(true);
   }
 });
+
+test("new pages use the named route, survive collisions and can be opened immediately", async () => {
+  const path = "Garden/A & B.md";
+  const calls: string[] = [];
+  const server = Bun.serve({ hostname: "127.0.0.1", port: 0, async fetch(req) {
+    const url = new URL(req.url);
+    calls.push(req.method);
+    if (url.pathname !== "/api/fork/notes/file" || url.searchParams.get("path") !== path) return new Response(null, { status: 405 });
+    if (req.method === "POST" && calls.length > 1) return new Response(null, { status: 409 });
+    return Response.json({ path, text: req.method === "POST" ? (await req.json() as {text: string}).text : "Hello" });
+  } });
+  try {
+    const frames: Record<string, unknown>[] = [];
+    const notes = notebook({ url: server.url.href }, frame => frames.push(frame), new AbortController().signal);
+    const create = { type: "notes.create", id: "1", path, text: "Hello" } as const;
+    await notes({ ...create, path: "Garden/Other/New.md" });
+    expect(frames.pop()?.error).toBe("invalid");
+    await notes(create);
+    const revision = frames.pop()?.revision;
+    expect(revision).toMatch(/^[a-f0-9]{64}$/);
+    await notes({ type: "notes.read", path, id: "2" });
+    expect(frames.pop()).toMatchObject({ revision, text: "Hello" });
+    await notes(create);
+    expect(frames.pop()?.error).toBe("taken");
+    await notes({ ...create, path: "Next.md" });
+    expect(frames.pop()?.error).toBe("unsupported");
+    expect(calls).toEqual(["POST", "GET", "POST", "POST"]);
+  } finally {
+    server.stop(true);
+  }
+});

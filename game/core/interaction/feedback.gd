@@ -27,6 +27,7 @@ func setup(prefs: Comfort) -> void:
 		var noise: float = params[2]
 		_streams[cue] = _sound(hz, duration, noise)
 	# Short mechanical samples share the existing Foley volume control.
+	_streams.paper = _sound(0, 0.34, 1.0)
 	_streams.lift = preload("res://core/audio/stems/asmr_alpha_7.wav")
 	_streams.seat = preload("res://core/audio/stems/asmr_enter_2.wav")
 	_streams.stamp = preload("res://core/audio/stems/asmr_space_1.wav")
@@ -127,6 +128,9 @@ static func _sound(hz: float, duration: float, noise: float) -> AudioStreamWAV:
 		hiss = lerpf(hiss, rng.randf_range(-1, 1), 0.32)
 		var tone := 0.7 * sin(phase) + 0.25 * sin(phase * 2.01)
 		var envelope := smoothstep(0, 0.005, t) * exp(-6 * t / duration)
+		if hz == 0:
+			# Two soft swishes as a page bends and then settles.
+			envelope = (0.45 + 0.22 * sin(32 * t)) * sin(PI * t / duration)
 		bytes.encode_s16(i * 2, roundi(30000 * envelope * lerpf(tone, hiss, noise)))
 	stream.data = bytes
 	return stream

@@ -4,6 +4,7 @@ import { hireId } from "../hire";
 
 export type NotesRequest = { type: "notes.list"; id: string }
   | { type: "notes.read"; id: string; path: string }
+  | { type: "notes.create"; id: string; path: string; text: string }
   | { type: "notes.save"; id: string; path: string; revision: string; text: string };
 
 const ROOT = "/api/fork/notes";
@@ -35,8 +36,25 @@ export function notebook(config: HttpTransportOptions | null, send: Send, owner:
         paths = new Set(notes.slice(0, 500).map(row => row?.path).filter(valid));
         return reply({ paths: [...paths] });
       }
-      if (!paths.has(msg.path)) return reply({ error: "missing" });
+      if (!valid(msg.path)) return reply({ error: "invalid" });
       const url = ROOT + "/file?" + new URLSearchParams({ path: msg.path });
+      if (msg.type === "notes.create") {
+        const parts = msg.path.split("/");
+        if (parts.length > 2 || parts.at(-1)!.length > 123 || /[:*?"<>|]/.test(msg.path)) return reply({ error: "invalid" });
+        if (typeof msg.text !== "string" || msg.text.length > 1_000_000) return reply({ error: "large" });
+        // Older hosts reject POST on /file. POST on the collection would silently make an untitled root note.
+        const created = await host.fetch(url, { signal, method: "POST", headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ text: msg.text }) });
+        if (!created.ok) {
+          const errors: Record<number, string> = { 400: "invalid", 403: "denied", 405: "unsupported", 409: "taken" };
+          return reply({ error: errors[created.status] ?? "unavailable" });
+        }
+        const result = await created.json() as { path: unknown; text: unknown };
+        if (result.path !== msg.path || result.text !== msg.text) return reply({ error: "changed" });
+        paths.add(msg.path);
+        return reply({ revision: revision(msg.text) });
+      }
+      if (!paths.has(msg.path)) return reply({ error: "missing" });
       const res = await host.fetch(url, { signal });
       if (!res.ok) return reply({ error: res.status === 404 ? "missing" : "unavailable" });
       const file = await res.json() as { path: unknown; text: unknown };

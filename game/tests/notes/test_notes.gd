@@ -112,3 +112,72 @@ func _exercise(root: Window, peer: Peer, paths: Array) -> void:
 	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "revision":"r2"})
 	_key(root, KEY_ESCAPE)
 	check(not notes.visible and controls.walk.seated, "saved note returns to the desk")
+	_key(root, KEY_N, true, true)
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "paths":paths})
+	_key(root, KEY_N, true)
+	check(notes.editor.editable, "new page is writable")
+	if not notes.editor.editable:
+		return
+	var title := root.gui_get_focus_owner() as LineEdit
+	title.text = "Seed   list"
+	notes.editor.text = "# Plants\n- [ ] **Basil**"
+	notes.editor.text_changed.emit()
+	var timer: Timer = notes.get("_autosave")
+	check(not timer.is_stopped(), "typing schedules a save")
+	timer.timeout.emit()
+	var create: Dictionary = peer.frames.back()
+	check(str(create.type) == "notes.create" and str(create.path) == "Garden/Seed list.md" and str(create.text) == notes.editor.text, "workspace draft uses LF")
+	notes.editor.text += "\nMore"
+	notes.editor.text_changed.emit()
+	_key(root, KEY_ESCAPE)
+	check(notes.visible, "pending create protects edits")
+	peer.received.emit({"type":"notes.result", "id":create.id, "revision":"v1"})
+	check(not timer.is_stopped() and notes.list.item_count == 3, "created and still dirty")
+	timer.timeout.emit()
+	var save: Dictionary = peer.frames.back()
+	check(str(save.type) == "notes.save" and str(save.revision) == "v1" and str(save.text).ends_with("More"), "save edits made during create")
+	peer.received.emit({"type":"notes.result", "id":save.id, "revision":"v2"})
+	notes.editor.call("toggle_task", 1)
+	check(notes.editor.text.contains("- [x] **Basil**"), "task toggle preserves Markdown")
+	timer.timeout.emit()
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "error":"changed"})
+	check(timer.is_stopped() and notes.editor.editable, "conflict keeps draft and pauses autosave")
+	notes.page.discard.pressed.emit()
+	notes.page.discard.pressed.emit()
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "text":"Reloaded", "revision":"v3"})
+	notes.general.pressed.emit()
+	notes.page.create.pressed.emit()
+	notes.page.title.text = "Inbox"
+	notes.editor.text = "Keep me"
+	_key(root, KEY_S, true)
+	check(str(peer.frames.back().path) == "Inbox.md", "general uses root")
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "error":"taken"})
+	check(notes.page.title.editable and notes.editor.text == "Keep me", "duplicate keeps the page and unlocks the title")
+	notes.page.title.text = "Fresh"
+	_key(root, KEY_S, true)
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "revision":"fresh"})
+	_key(root, KEY_ESCAPE)
+	check(not notes.visible, "recovered by choosing another title")
+
+
+func test_literal_tasks_do_not_toggle_in_code() -> void:
+	var field := preload("res://core/interaction/journal_editor.gd").new()
+	var root := (Engine.get_main_loop() as SceneTree).root
+	root.add_child(field)
+	field.size = Vector2(500, 500)
+	for fence: String in ["```", "~~~~"]:
+		field.text = fence + "md\n- [ ] Example\n" + fence + "\n- [ ] Real"
+		var click := InputEventMouseButton.new()
+		click.button_index = MOUSE_BUTTON_LEFT
+		click.pressed = true
+		click.position = field._box(1, 2).get_center()
+		field._gui_input(click)
+		check(field.get_line(1) == "- [ ] Example", "clicking inside a code sample leaves its text alone")
+		field.toggle_task(1)
+		check(field.get_line(1) == "- [ ] Example", "a template is literal")
+		field.toggle_task(3)
+		check(field.get_line(3) == "- [x] Real", "a task after the fence still toggles")
+		field.set_line(0, "Outside")
+		field.toggle_task(1)
+		check(field.get_line(1) == "- [x] Example", "removing a fence immediately re-enables the task")
+	field.free()

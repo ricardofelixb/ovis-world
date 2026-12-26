@@ -112,7 +112,11 @@ Restart World after changing any of this.
 
 On an Ovis host with notes support, aim at a green journal beside a room board and press E or click to read that workspace's notes. The leather journal by the lounge lamp opens General on every floor. Press B while roaming to search all folders by title or path.
 
-Workspace tabs match the room name to a top-level folder. General includes all notes at the root, including older project notes. Use All notes if you renamed a workspace. Open an existing note to edit its Markdown, then press Ctrl+S to save or Esc to leave. World asks you to save or discard edits before switching notes.
+Workspace tabs match the room name to a top-level folder. General includes all notes at the root, including older project notes. Use All notes if you renamed a workspace. Choose a title on the left to edit its Markdown on the right. Headings, bold text and lists format as you type. Click a checkbox to toggle it.
+
+Choose **New note** or press Ctrl+N. Enter a title and press Enter to start writing. The workspace tab saves in that folder. General and All notes create root notes. Creating notes requires an Ovis host with named note creation.
+
+World saves after a pause in typing. Press Ctrl+S to save immediately or Esc to leave. A failed save keeps your draft open. If another editor changed the note, copy your edits before discarding and reloading. Reduced motion skips the pickup and page turns.
 
 ## Build from source
 
