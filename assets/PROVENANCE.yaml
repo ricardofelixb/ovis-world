@@ -75,11 +75,11 @@ assets/vinter/alpine_kit.glb: {original: true, sha256: 08a868b0c895be83273538123
 assets/vinter/alpine_kit.json: {original: true, sha256: 00e92c8721de71dd74bb8908abc308796e1f4fc1156fc747231e66aad21e24a9}
 game/decor/alpine/alpine_kit.scn: {original: true, sha256: c9cd53625cac434e8bf3b82920db37446a8f22c7501b7aa0a10babd9216abc53}
 
-# Costa coastal kit: Mediterranean Italian cypresses, umbrella stone pines, olive scrub, indoor olive tree, karst cliffs/sea-stacks/boulders, luxury motor yacht & sailboat.
-art/costa/coastal_kit.blend: {original: true, sha256: 2fc3c33e94407247cd8137aeb3dd4201d1e49e57dd8f392b047f0dda6e514ba3}
-assets/costa/coastal_kit.glb: {original: true, sha256: dbc0e8b9718a6dd8fd41a2ad271157e61ed6ae6552fc6a343b3bab81b73367d1}
-assets/costa/coastal_kit.json: {original: true, sha256: 36b30c7b8b35e941897fd1c26f334d073ade3d99a462c3711ee23c1585e1a25b}
-game/decor/coastal/coastal_kit.scn: {original: true, sha256: 49ef17700ff8e9acb7f88f88576b385f89692f9ab3fe952b44fadfd50fe8dbdb}
+# Costa coastal kit: Mediterranean Italian cypresses, umbrella stone pines, olive & maquis scrub, bougainvillea cascades, dry-stacked limestone walls, indoor olive tree, karst cliffs/sea-stacks/boulders, hyper-detailed luxury motor yacht & sailboat.
+art/costa/coastal_kit.blend: {original: true, sha256: dbaa258ece65386935dbaf220ad1f85e2c83771ea22423227bd0ebbfa01ec015}
+assets/costa/coastal_kit.glb: {original: true, sha256: 4412f04fb2992e887b0dc246e1b576e8bf13cf79ce514db95adbe4d2069e7a6b}
+assets/costa/coastal_kit.json: {original: true, sha256: 9eef92b5565b0a55f8607640a3857bd870ceb84e866b8b1762d3e65743526e76}
+game/decor/coastal/coastal_kit.scn: {original: true, sha256: fba4a991a2dedf19ac89ff9a1b50f412d2c87aa0235a27f20786edd3ab0aad9d}
 
 game/core/terminal/JetBrainsMono-Regular.ttf:
   source: https://github.com/JetBrains/JetBrainsMono/blob/v2.304/fonts/ttf/JetBrainsMono-Regular.ttf

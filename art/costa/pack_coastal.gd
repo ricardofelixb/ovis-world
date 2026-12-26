@@ -12,12 +12,15 @@ const DOUBLE_SIDED := [
 	"stone_pine_foliage",
 	"olive_foliage",
 	"indoor_olive_foliage",
+	"bougainvillea_leaf",
+	"bougainvillea_blossom",
 ]
 const STATIC_ROCKS := [
 	"KarstCliffOutcrop",
 	"LimestoneSeaStack",
 	"LimestoneBoulderA",
 	"TerraceWallRock",
+	"DryStoneWall",
 ]
 
 const FALLBACKS := {
@@ -28,11 +31,14 @@ const FALLBACKS := {
 	"stone_pine_foliage": {"color": Color("254020"), "roughness": 0.58, "specular": 0.34, "metallic": 0.0},
 	"olive_foliage": {"color": Color("55674a"), "roughness": 0.56, "specular": 0.36, "metallic": 0.0},
 	"indoor_olive_foliage": {"color": Color("5c7050"), "roughness": 0.50, "specular": 0.38, "metallic": 0.0},
-	"yacht_hull_white": {"color": Color("f3f1ec"), "roughness": 0.14, "specular": 0.62, "metallic": 0.0},
-	"yacht_hull_dark": {"color": Color("16202c"), "roughness": 0.20, "specular": 0.58, "metallic": 0.08},
+	"bougainvillea_leaf": {"color": Color("1c3a16"), "roughness": 0.48, "specular": 0.38, "metallic": 0.0},
+	"bougainvillea_blossom": {"color": Color("c61c5b"), "roughness": 0.54, "specular": 0.30, "metallic": 0.0},
+	"yacht_hull_white": {"color": Color("f6f4ef"), "roughness": 0.10, "specular": 0.76, "metallic": 0.0},
+	"yacht_hull_dark": {"color": Color("16202c"), "roughness": 0.18, "specular": 0.58, "metallic": 0.08},
 	"yacht_teak": {"color": Color("966a41"), "roughness": 0.62, "specular": 0.34, "metallic": 0.0},
-	"yacht_glass": {"color": Color("0b151e"), "roughness": 0.06, "specular": 0.72, "metallic": 0.10},
-	"yacht_chrome": {"color": Color("d3dae1"), "roughness": 0.18, "specular": 0.75, "metallic": 0.92},
+	"yacht_cushion": {"color": Color("ebe5d7"), "roughness": 0.76, "specular": 0.22, "metallic": 0.0},
+	"yacht_glass": {"color": Color("0b151e"), "roughness": 0.05, "specular": 0.76, "metallic": 0.10},
+	"yacht_chrome": {"color": Color("d3dae1"), "roughness": 0.16, "specular": 0.78, "metallic": 0.92},
 	"sail_canvas": {"color": Color("ede9de"), "roughness": 0.72, "specular": 0.28, "metallic": 0.0},
 }
 
