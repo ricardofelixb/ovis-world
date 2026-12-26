@@ -125,11 +125,11 @@ func _mount_furniture(villa: Node, materials: Dictionary[String, Material]) -> v
 	# 1) Architectural walnut bookcases recessed inside Far West Study plaster arches + Library Divider at X = -18.60.
 	var bookcase_specs: Array[Dictionary] = [
 		{
-			"x": -28.88, "z": -2.42, "yaw": PI * 0.5, "bays": 5, "rows": 6, "double_sided": false,
+			"x": -28.76, "z": -2.42, "yaw": PI * 0.5, "bays": 5, "rows": 6, "double_sided": false,
 			"layouts": [[".V...", "..sV.", "V...V", ".sVs.", "...V.", "sV.s."]],
 		},
 		{
-			"x": -28.88, "z": 2.42, "yaw": PI * 0.5, "bays": 5, "rows": 6, "double_sided": false,
+			"x": -28.76, "z": 2.42, "yaw": PI * 0.5, "bays": 5, "rows": 6, "double_sided": false,
 			"layouts": [["...V.", "s..Vs", "V...V", ".sV.s", ".V...", "sVs.."]],
 		},
 		{
