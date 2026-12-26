@@ -1,10 +1,7 @@
-import { OvisChannel, OvisError, type OvisTransport, type SessionTarget, type TerminalSendResult } from "@ovis/sdk/core";
-import { toOvisError } from "@ovis/sdk/errors";
-import { withoutTrailingBreaks } from "@ovis/protocol/launch-rules";
-import { wsEventsPath } from "@ovis/protocol/machines";
-import type { ClientMessage, ServerFeature, ServerMessage } from "@ovis/protocol/socket-frames";
-import { inputReady, missingSubmitFeature, submitFrame, submitReceipts, SUBMIT_TIMEOUT_MS } from "@ovis/protocol/submit";
-import { submitNotTyped } from "@ovis/protocol/submit-outcome";
+import { createNativeClient, OvisError, type OvisTransport, type SessionTarget, type TerminalSendResult } from "@ovis/sdk/core";
+import { wsEventsPath, type OvisSocketCloseEvent, type OvisSocketMessageEvent, type OvisWebSocketLike } from "@ovis/sdk/transport";
+import type { ServerFeature, ServerMessage } from "@ovis/protocol/socket-frames";
+import { inputReady, missingSubmitFeature } from "@ovis/protocol/submit";
 
 export interface PreparedSubmit {
   attach(signal?: AbortSignal): void;
@@ -12,13 +9,16 @@ export interface PreparedSubmit {
   dispose(): void;
 }
 
-type Phase = "features" | "opened" | "attaching" | "attached" | "receipt" | "done";
+type EventSocket = OvisWebSocketLike & {
+  addEventListener?(type: string, handle: (event: unknown) => void): void;
+  removeEventListener?(type: string, handle: (event: unknown) => void): void;
+};
 
 /**
- * Pre-opens an Ovis submit WebSocket when recording starts, overlaps keep_size
- * attach with desk verification, and dispatches submit immediately once ready.
- * If the pre-warmed socket drops before send() is invoked, send() opens one
- * fresh socket; once a submit frame has been written, it never retries.
+ * Pre-opens an Ovis submit WebSocket when recording starts and optionally
+ * pre-sends keep_size attach while desk checks run, then hands the live socket
+ * to @ovis/sdk's sessions.send() so all validation, feature checks, receipt
+ * correlation and pending-outcome handling stay in one place.
  */
 export function prepareSubmit(
   transport: OvisTransport,
@@ -26,256 +26,188 @@ export function prepareSubmit(
   paneId: string,
   target?: SessionTarget,
 ): PreparedSubmit {
-  const path = wsEventsPath(machineId ?? "local");
+  const expectedPath = wsEventsPath(machineId ?? "local");
   const mode = { delivery: "immediate" as const, agentOnly: true as const, expectedTarget: target?.binding };
-  const request = { type: "submit" as const, paneId };
-  const requestId = 1;
+  const expectedAttach = JSON.stringify({ type: "attach", pane_id: paneId, cols: 80, rows: 24, keep_size: true });
 
-  let channel: OvisChannel | undefined;
-  let phase: Phase = "features";
+  let raw: EventSocket | undefined;
+  let unlisten: (() => void) | undefined;
+  let featuresFrame: OvisSocketMessageEvent | undefined;
+  let offered: ServerFeature[] | undefined;
+  let readyFrame: OvisSocketMessageEvent | undefined;
+  const earlyFrames: OvisSocketMessageEvent[] = [];
   let attachRequested = false;
-  let pendingId: string | undefined;
-  let pendingText: string | undefined;
-  let sendSignal: AbortSignal | undefined;
-  let sendResolve: ((result: TerminalSendResult) => void) | undefined;
-  let sendReject: ((error: OvisError) => void) | undefined;
-  let deadline: ReturnType<typeof setTimeout> | undefined;
-  let droppedBeforeSend = false;
-  let permanentFailure: OvisError | undefined;
+  let attachSent = false;
+  let rawClosed = false;
+  let rawFailed = false;
+  let closeEvent: OvisSocketCloseEvent = { code: 1006, reason: "" };
+  let handedOff = false;
   let disposed = false;
+  let liveProxy: OvisWebSocketLike | undefined;
 
-  const clearTimer = () => {
-    clearTimeout(deadline);
-    deadline = undefined;
-  };
-
-  const cleanupChannel = () => {
-    clearTimer();
-    if (sendSignal) sendSignal.removeEventListener("abort", onAbort);
-    const own = channel;
-    channel = undefined;
-    own?.dispose(1000, "Done");
-  };
-
-  const fail = (error: OvisError, transientBeforeSend = false) => {
-    if (phase === "done") return;
-    phase = "done";
-    cleanupChannel();
-    const reject = sendReject;
-    sendResolve = sendReject = pendingText = sendSignal = undefined;
-    if (reject) {
-      reject(error);
-    } else if (transientBeforeSend) {
-      droppedBeforeSend = true;
-    } else {
-      permanentFailure = error;
-    }
-  };
-
-  function lost(code: "aborted" | "timeout" | "socket_closed" | "socket_error", mayHaveSubmitted = phase === "receipt") {
-    const transient = !sendReject && !mayHaveSubmitted && (code === "socket_closed" || code === "socket_error");
-    fail(new OvisError({
-      kind: mayHaveSubmitted ? "outcome_unknown" : code === "aborted" || code === "timeout" ? "timeout" : "unreachable",
-      code,
-      message: mayHaveSubmitted
-        ? "Submit was not confirmed. Read the pane before retrying."
-        : `The send ended before submission (${code}).`,
-    }), transient);
+  function tryAttach() {
+    if (!raw || !offered || attachSent || rawClosed || rawFailed || disposed || handedOff) return;
+    if (missingSubmitFeature(new Set(offered), mode, true)) return;
+    attachSent = true;
+    try { raw.send(expectedAttach); } catch { rawFailed = true; }
   }
 
-  const pendingUnconfirmed = () => fail(new OvisError({
-    kind: "outcome_unknown", code: "pending_unconfirmed",
-    message: "The host held the message or could not confirm delivery. Check the pane before sending again.",
-  }));
-
-  const onAbort = () => lost("aborted");
-
-  const write = (frame: ClientMessage) => {
-    try {
-      if (!channel?.send(frame)) lost("socket_closed", false);
-    } catch {
-      lost("socket_error");
-    }
-  };
-
-  const dispatchSubmit = () => {
-    if (phase !== "attached" || pendingText === undefined) return;
-    const text = pendingText;
-    pendingText = undefined;
-    clearTimer();
-    deadline = setTimeout(() => lost("timeout"), SUBMIT_TIMEOUT_MS);
-    phase = "receipt";
-    write(submitFrame(requestId, paneId, text, mode));
-  };
-
-  const doAttach = () => {
-    if (phase !== "opened") return;
-    phase = "attaching";
-    write({ type: "attach", pane_id: paneId, cols: 80, rows: 24, keep_size: true });
-  };
-
-  const checkFeatures = (offered: readonly ServerFeature[]) => {
-    const missing = missingSubmitFeature(new Set(offered), mode, true);
-    if (missing) {
-      fail(new OvisError({
-        kind: "unsupported",
-        code: missing === "session-target" ? "session_target_unsupported"
-          : missing === "agent-only" ? "agent_only_unsupported" : "delivery_unsupported",
-        message: `This Ovis host does not support "immediate" delivery (requires ${missing}).`,
-      }));
+  function bufferFrame(event: OvisSocketMessageEvent) {
+    let frame: ServerMessage | null = null;
+    try { frame = JSON.parse(String(event.data)) as ServerMessage; } catch { return; }
+    if (!frame || typeof frame !== "object" || typeof frame.type !== "string") return;
+    if (!featuresFrame && (frame.type === "features" || frame.type === "snapshot")) {
+      featuresFrame = event;
+      offered = Array.isArray(frame.features) ? frame.features : [];
+      if (attachRequested) tryAttach();
       return;
     }
-    phase = "opened";
-    if (attachRequested) doAttach();
-  };
-
-  const handleMessage = (frame: ServerMessage) => {
-    if (phase === "features" && (frame.type === "features" || frame.type === "snapshot")) {
-      checkFeatures(Array.isArray(frame.features) ? frame.features : []);
-    } else if (frame.type === "role-ack" && frame.mode === "observe") {
-      fail(new OvisError({
-        kind: phase === "receipt" ? "outcome_unknown" : "forbidden",
-        code: "read_only",
-        message: "This connection can only observe.",
-      }));
-    } else if ((phase === "attaching" || phase === "attached") && frame.type === "input-ready" && frame.pane_id === paneId) {
-      if (inputReady(frame)) {
-        phase = "attached";
-        dispatchSubmit();
-      } else {
-        phase = "attaching";
-      }
-    } else if (phase === "attached" && frame.type === "output-recovering" && frame.pane_id === paneId) {
-      phase = "attaching";
-    } else if ((phase === "attaching" || phase === "attached") &&
-        (frame.type === "pane-exited" || frame.type === "pty-exit") && frame.pane_id === paneId) {
-      fail(new OvisError({ kind: "conflict", code: "pane_not_found", message: "Pane exited before submission." }));
-    } else if (pendingId !== undefined && frame.type === "pending-messages" && frame.pane_id === paneId) {
-      const removed = frame.removed?.find(row => row.id === pendingId);
-      const state = frame.messages.find(row => row.id === pendingId)?.state;
-      if (removed?.outcome === "sent" || removed?.outcome === "consumed") {
-        phase = "done";
-        cleanupChannel();
-        const resolve = sendResolve;
-        sendResolve = sendReject = pendingText = sendSignal = undefined;
-        resolve?.({ ok: true });
-      } else if (removed || state === "held" || state === "uncertain") {
-        pendingUnconfirmed();
-      }
-    } else if (phase === "receipt" && pendingId === undefined && frame.type === "submit-result") {
-      const [receipt] = submitReceipts(frame, id => id === requestId ? request : undefined);
-      if (!receipt) return;
-      if (receipt.ok) {
-        if (receipt.pending) {
-          if (receipt.pending.state === "held" || receipt.pending.state === "uncertain" || !receipt.pending.id) pendingUnconfirmed();
-          else pendingId = receipt.pending.id;
-          return;
-        }
-        phase = "done";
-        cleanupChannel();
-        const resolve = sendResolve;
-        sendResolve = sendReject = pendingText = sendSignal = undefined;
-        resolve?.({
-          ok: true,
-          ...(receipt.pending !== undefined ? { pending: receipt.pending } : {}),
-          ...(receipt.typed_now !== undefined ? { typed_now: receipt.typed_now } : {}),
-        });
-      } else {
-        fail(new OvisError({
-          kind: receipt.code === "read_only" ? "forbidden"
-            : receipt.code === "session_target_unsupported" ? "unsupported"
-            : !submitNotTyped(receipt.code ?? "") ? "outcome_unknown" : "conflict",
-          code: receipt.code ?? "submit_refused",
-          message: receipt.message ?? "Terminal submit was refused.",
-          upstream: true,
-        }));
-      }
-    } else if (frame.type === "error" && frame.operation !== "session.snapshot" &&
+    if (frame.type === "role-ack" && frame.mode === "observe") {
+      earlyFrames.push(event);
+      return;
+    }
+    if (frame.type === "error" && frame.operation !== "session.snapshot" &&
         (frame.pane_id === undefined || frame.pane_id === paneId)) {
-      fail(new OvisError({
-        kind: frame.code === "session_target_unsupported" ? "unsupported"
-          : phase === "receipt" ? "outcome_unknown"
-          : frame.code === "read_only" ? "forbidden"
-          : frame.code === "not_found" || frame.code === "pane_not_found" ? "not_found" : "conflict",
-        code: frame.code,
-        message: frame.message,
-        upstream: true,
-      }));
-    }
-  };
-
-  function openChannel() {
-    phase = "features";
-    droppedBeforeSend = false;
-    try {
-      channel = new OvisChannel(transport, path);
-    } catch (error) {
-      fail(toOvisError(error, "unreachable", "socket_open_failed"), true);
+      earlyFrames.push(event);
       return;
     }
-    const own = channel;
-    own.subscribe({
-      frame: frame => { if (channel === own) handleMessage(frame); },
-      closed: () => { if (channel === own) lost("socket_closed"); },
-      error: () => { if (channel === own) lost("socket_error"); },
-    });
+    if (!attachSent) return;
+    if (frame.type === "input-ready" && frame.pane_id === paneId) {
+      readyFrame = inputReady(frame) ? event : undefined;
+    } else if (frame.type === "output-recovering" && frame.pane_id === paneId) {
+      readyFrame = undefined;
+    } else if ((frame.type === "pane-exited" || frame.type === "pty-exit") && frame.pane_id === paneId) {
+      readyFrame = undefined;
+      earlyFrames.push({ data: JSON.stringify({ type: "error", code: "pane_not_found", pane_id: paneId, message: "Pane exited before submission." }) });
+    }
   }
 
-  openChannel();
+  function closeRaw() {
+    const own = raw;
+    raw = undefined;
+    unlisten?.();
+    unlisten = undefined;
+    if (own) {
+      try { own.close(1000, "Done"); } catch { /* already closed */ }
+    }
+  }
+
+  try {
+    const socket = raw = transport.openSocket(expectedPath) as EventSocket;
+    const onOpen = (event: unknown) => { liveProxy?.onopen?.(event); };
+    const onMessage = (event: unknown) => {
+      const msg = event as OvisSocketMessageEvent;
+      if (liveProxy) liveProxy.onmessage?.(msg);
+      else bufferFrame(msg);
+    };
+    const onError = (event: unknown) => {
+      rawFailed = true;
+      liveProxy?.onerror?.(event);
+    };
+    const onClose = (event: unknown) => {
+      rawClosed = true;
+      closeEvent = (event as OvisSocketCloseEvent) ?? { code: 1006, reason: "" };
+      liveProxy?.onclose?.(closeEvent);
+    };
+    if (socket.addEventListener && socket.removeEventListener) {
+      socket.addEventListener("open", onOpen);
+      socket.addEventListener("message", onMessage);
+      socket.addEventListener("error", onError);
+      socket.addEventListener("close", onClose);
+      unlisten = () => {
+        socket.removeEventListener?.("open", onOpen);
+        socket.removeEventListener?.("message", onMessage);
+        socket.removeEventListener?.("error", onError);
+        socket.removeEventListener?.("close", onClose);
+      };
+    } else {
+      socket.onopen = onOpen;
+      socket.onmessage = onMessage;
+      socket.onerror = onError;
+      socket.onclose = onClose;
+      unlisten = () => { socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null; };
+    }
+  } catch {
+    rawFailed = true;
+  }
 
   function attach(signal?: AbortSignal) {
-    if (disposed || signal?.aborted) return;
+    if (disposed || handedOff || rawClosed || rawFailed || signal?.aborted) return;
     attachRequested = true;
-    if (phase === "opened") doAttach();
+    tryAttach();
   }
 
   function send(message: string, signal?: AbortSignal): Promise<TerminalSendResult> {
-    if (typeof paneId !== "string" || !paneId.trim()) {
-      return Promise.reject(new OvisError({ kind: "usage", code: "missing_pane_id", message: "sessions.send requires a pane id." }));
-    }
-    if (typeof message !== "string" || !message.trim()) {
-      return Promise.reject(new OvisError({ kind: "usage", code: "invalid_message", message: "A chat message must contain text." }));
-    }
-    if (target !== undefined && (!target || target.machineId !== (machineId ?? "local") || target.paneId !== paneId ||
-        typeof target.binding !== "string" || !target.binding)) {
-      return Promise.reject(new OvisError({ kind: "conflict", code: "pending_target_changed", message: "Use a target from sessions.list on this machine and pane." }));
-    }
-    if (disposed || signal?.aborted) {
+    if (disposed) {
       return Promise.reject(new OvisError({ kind: "timeout", code: "aborted", message: "The send was aborted." }));
     }
-    if (permanentFailure) {
-      const error = permanentFailure;
-      permanentFailure = undefined;
-      return Promise.reject(error);
-    }
-    const text = withoutTrailingBreaks(message).replace(/\r\n?/g, "\n");
-    return new Promise<TerminalSendResult>((resolve, reject) => {
-      sendResolve = resolve;
-      sendReject = reject;
-      pendingText = text;
-      sendSignal = signal;
-      attachRequested = true;
-      signal?.addEventListener("abort", onAbort, { once: true });
-      deadline = setTimeout(() => lost("timeout"), 15_000);
-      if (droppedBeforeSend) {
-        openChannel();
-        if (phase === "done") return;
-      }
-      if (phase === "opened") doAttach();
-      else if (phase === "attached") dispatchSubmit();
-    });
+    handedOff = true;
+    let claimed = false;
+    let flushHandoff: (() => void) | undefined;
+    const warmTransport: OvisTransport = {
+      ...transport,
+      openSocket(path: string): OvisWebSocketLike {
+        const hasRefusal = earlyFrames.length > 0 || (offered !== undefined && !!missingSubmitFeature(new Set(offered), mode, true));
+        if (claimed || path !== expectedPath || !raw || (!hasRefusal && (rawClosed || rawFailed || raw.readyState >= 2))) {
+          closeRaw();
+          return transport.openSocket(path);
+        }
+        claimed = true;
+        const own = raw;
+        let attachElided = false;
+        let proxyClosed = false;
+        const proxy: OvisWebSocketLike = {
+          CONNECTING: 0, OPEN: 1, CLOSING: 2, CLOSED: 3,
+          get readyState() { return proxyClosed ? 3 : own.readyState; },
+          get bufferedAmount() { return own.bufferedAmount ?? 0; },
+          onopen: null, onmessage: null, onclose: null, onerror: null,
+          send(data) {
+            if (attachSent && !attachElided && String(data) === expectedAttach) {
+              attachElided = true;
+              const ready = readyFrame;
+              readyFrame = undefined;
+              if (ready && !proxyClosed) proxy.onmessage?.(ready);
+              return;
+            }
+            own.send(data);
+          },
+          close(code, reason) {
+            if (proxyClosed) return;
+            proxyClosed = true;
+            liveProxy = undefined;
+            unlisten?.();
+            unlisten = undefined;
+            if (raw === own) raw = undefined;
+            try { own.close(code, reason); } catch { /* already closed */ }
+          },
+        };
+        flushHandoff = () => {
+          if (proxyClosed) return;
+          if (featuresFrame) proxy.onmessage?.(featuresFrame);
+          for (const frame of earlyFrames) {
+            if (proxyClosed) return;
+            proxy.onmessage?.(frame);
+          }
+          if (proxyClosed) return;
+          liveProxy = proxy;
+          if (rawClosed) proxy.onclose?.(closeEvent);
+        };
+        return proxy;
+      },
+    };
+    const result = createNativeClient({ transport: warmTransport }, machineId ?? "local")
+      .sessions.get(paneId)
+      .send(message, { signal, ...(target && { target }) });
+    if (claimed) flushHandoff?.();
+    else closeRaw();
+    return result;
   }
 
   function dispose() {
     if (disposed) return;
     disposed = true;
-    phase = "done";
-    cleanupChannel();
-    const reject = sendReject;
-    sendResolve = sendReject = pendingText = sendSignal = undefined;
-    if (reject) {
-      reject(new OvisError({ kind: "timeout", code: "aborted", message: "The send was aborted." }));
-    }
+    liveProxy = undefined;
+    closeRaw();
   }
 
   return { attach, send, dispose };

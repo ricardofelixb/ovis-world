@@ -14,10 +14,11 @@ async function fixture(options: {
   drive?: boolean;
   driftPane?: string;
   transcribeHook?: () => void;
+  transcribeFail?: boolean;
   holdPrompt?: (pane: string) => Promise<void>;
   beforeSubmitReceipt?: () => Promise<void>;
 } = {}) {
-  const { speechInstalled = false, sendError, promptPane, driftPane, transcribeHook, holdPrompt, beforeSubmitReceipt } = options;
+  const { speechInstalled = false, sendError, promptPane, driftPane, transcribeHook, transcribeFail, holdPrompt, beforeSubmitReceipt } = options;
   let drive = options.drive ?? true;
   let drifted = false;
   const owner = new AbortController();
@@ -67,6 +68,7 @@ async function fixture(options: {
       if (path.endsWith("transcribe")) {
         transcribes++;
         transcribeHook?.();
+        if (transcribeFail) return new Response("boom", { status: 500 });
         if (promptPane) fake.advance(1);
         if (driftPane) drifted = true;
         return transcription("heads up");
@@ -322,6 +324,26 @@ test("target blocked after dispatch before receipt keeps sent + skipped equal to
     expect(f.submits().map(s => s.pane_id).sort()).toEqual(["lead-a", "lead-b"]);
   } finally {
     release.resolve();
+    await f.close();
+  }
+});
+
+test("failed transcription closes all pre-warmed broadcast submit sockets", async () => {
+  const f = await fixture({ transcribeFail: true });
+  try {
+    const a = f.byPane("lead-a"), b = f.byPane("lead-b");
+    f.card.action({
+      type: "broadcast.begin", clip_id: 13,
+      targets: [{ agent_key: a.key, stamp: a.previewStamp! }, { agent_key: b.key, stamp: b.previewStamp! }],
+    });
+    for (let i = 0; f.fake.connections() < 2 && i < 100; i++) await Bun.sleep(5);
+    expect(f.fake.connections()).toBe(2);
+    f.card.action({ type: "voice.clip", id: 13, wav: new Uint8Array(6400) });
+    const end = await f.waitEnd();
+    expect(end?.error).toBeTruthy();
+    for (let i = 0; f.fake.connections() > 0 && i < 100; i++) await Bun.sleep(5);
+    expect(f.fake.connections()).toBe(0);
+  } finally {
     await f.close();
   }
 });

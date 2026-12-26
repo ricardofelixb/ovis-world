@@ -234,17 +234,20 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
       send({ type: "image.end", clip_id: bound.clip_id, error });
     }
   }
-  function cancel() {
-    if (take?.type === "talk.begin") {
-      speech.stop();
-      take.submitter?.dispose();
-      take.submitter = undefined;
-    } else if (take?.type === "broadcast.begin") {
-      for (const t of take.targets) {
+  function disposeTake(target: Take | undefined) {
+    if (target?.type === "talk.begin") {
+      target.submitter?.dispose();
+      target.submitter = undefined;
+    } else if (target?.type === "broadcast.begin") {
+      for (const t of target.targets) {
         t.submitter?.dispose();
         t.submitter = undefined;
       }
     }
+  }
+  function cancel() {
+    if (take?.type === "talk.begin") speech.stop();
+    disposeTake(take);
     take = undefined;
     voice?.cancel();
   }
@@ -414,7 +417,10 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         bound.processing = true;
         if (bound.type === "broadcast.begin") {
           void voice.take(msg.id, msg.wav, (text, owner) => submitBroadcast(bound, text, owner))
-            .finally(() => { if (take === bound) take = undefined; });
+            .finally(() => {
+              disposeTake(bound);
+              if (take === bound) take = undefined;
+            });
           return;
         }
         // Without a spoken reply the first check is also the final one: never move it earlier.
@@ -426,7 +432,10 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
           : undefined;
         void voice.take(msg.id, msg.wav, async (text, owner, prepared) => bound.type === "talk.begin" ? submit(bound, text, owner, prepared)
           : take === bound && valid(bound) && terminal.insert(bound.agent_key, bound.input_id, text, owner), prepare)
-          .finally(() => { if (take === bound) take = undefined; });
+          .finally(() => {
+            disposeTake(bound);
+            if (take === bound) take = undefined;
+          });
         return;
       }
       case "speech.preview":

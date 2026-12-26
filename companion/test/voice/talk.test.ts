@@ -1167,3 +1167,16 @@ test("talk.begin pre-opens submit socket without attaching, and voiced attach ov
   expect(f.fake.log.frames.filter(x => x.type === "attach")).toHaveLength(1);
   expect(f.fake.log.frames.filter(x => x.type === "submit")).toHaveLength(1);
 });
+
+test("failed transcription closes the pre-warmed submit socket without leaking connections", async () => {
+  await using f = await fixture("", "bound");
+  const transcript = f.hold(stt);
+  f.card.action({ type: "talk.begin", agent_key: f.agent.key, stamp: f.agent.previewStamp!, clip_id: 1, voice: "anna" });
+  await until(() => f.fake.connections() >= 1);
+  f.card.action({ type: "voice.clip", id: 1, wav: new Uint8Array(6400) });
+  await until(() => !!transcript.signal);
+  transcript.resolve(new Response("boom", { status: 500 }));
+  await until(() => f.frames.some(x => x.type === "voice.end"));
+  expect(f.frames.find(x => x.type === "voice.end")).toMatchObject({ error: expect.stringMatching(/\S/) });
+  await until(() => f.fake.connections() === 0);
+});
