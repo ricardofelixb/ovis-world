@@ -211,6 +211,7 @@ func _apply_graphics(preset: String, live := true) -> void:
 	var overhead := $Lighting/Pendant as SpotLight3D
 	overhead.light_size = 0.45 if ultra else 0.0
 	overhead.light_specular = 0.02 if ultra else _pendant_specular
+	($Lighting/Salon as SpotLight3D).light_size = 1.0 if ultra else 0.0
 	($Lighting/Lounge as OmniLight3D).light_size = 0.14 if ultra else 0.0
 	($Lighting/ArrivalEast as OmniLight3D).light_size = 0.18 if ultra else 0.0
 
