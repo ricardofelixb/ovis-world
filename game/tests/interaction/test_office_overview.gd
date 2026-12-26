@@ -1008,7 +1008,7 @@ func test_laptop_keeps_workspace_notebook_and_shortcuts() -> void:
 	var notebook := _key(KEY_N, true)
 	notebook.ctrl_pressed = true
 	root.push_input(notebook)
-	check(controls.notes.visible, "open the workspace notebook at the laptop")
+	check(controls.notes.visible and controls.notes._project.text == "Garden", "open the workspace notebook at the laptop")
 	root.push_input(_key(KEY_ESCAPE))
 	root.push_input(chord)
 	check(binder.seating.location("a").y == home, "recall from laptop")

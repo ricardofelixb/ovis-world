@@ -369,7 +369,11 @@ func _register_book(station: Notebook, room: int) -> void:
 
 func _open_notes(room: int, all := false) -> void:
 	var workspace := ""
-	if room >= 0 and _binder.current_floor <= _binder.floors.size() and not _binder.stale:
+	if room >= Binder.ROOM_COUNT and not _binder.stale:
+		var lead := _binder.seating.lead_for(_session.desk_agent_key)
+		var agent: Dictionary = _session.mirror.agents.get(lead, {})
+		workspace = Board.display_name(agent.get("workspaceLabel"), agent)
+	elif room >= 0 and room < Binder.ROOM_COUNT and _binder.current_floor <= _binder.floors.size() and not _binder.stale:
 		workspace = _binder.floors[_binder.current_floor - 1].rooms[room]
 	_pause_for_menu()
 	var station: Notebook = _stations.get(room, _stations.get(-1))
@@ -424,9 +428,12 @@ func _overview_desk(number: int) -> void:
 
 
 func _move_lead(key: String, destination: int) -> void:
+	var occupant := _binder.seating.occupant(_binder.current_floor, destination)
 	_cancel()
 	walk.stop()
-	if not _binder.move_lead(key, destination, walk.get_navigation_map()):
+	# Standing up can release a pinned floor and repack the target desk.
+	if occupant != _binder.seating.occupant(_binder.current_floor, destination) \
+			or not _binder.move_lead(key, destination, walk.get_navigation_map()):
 		feedback.caption("Seat unavailable")
 		return
 	if destination <= Binder.Seating.DESKS and _people.has(key):
@@ -833,9 +840,11 @@ func _person(station: Binder.Station, id: String, node: Node3D, badge := false) 
 	target.room = floori(number / float(Binder.Seating.ROOM))
 	target.workspace = _binder.seating.room_project(_binder.current_floor, number + 1)
 	target.action = Board.agent_label(row)
-	if laptop:
+	if laptop and not mini:
 		target.room = -1
 		target.action += "   ·   Laptop   ·   Alt+D  Call back"
+	elif not mini:
+		target.action += "   ·   Alt+D  Send on break"
 	if badge:
 		target.action = "Cycle helpers"
 		target.cycle_team = station.team.cycle
