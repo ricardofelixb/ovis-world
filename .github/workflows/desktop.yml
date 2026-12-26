@@ -106,4 +106,5 @@ jobs:
 
       - name: Test companion
         shell: bash
-        run: bun test --cwd companion --parallel
+        # 4-vCPU runner; timer-bound suites overlap across 6 workers without CPU starvation.
+        run: bun test --cwd companion --parallel=6

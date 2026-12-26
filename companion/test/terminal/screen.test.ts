@@ -177,132 +177,126 @@ test("post-resize replay dump is held until the TUI's delayed live SIGWINCH redr
   }
 });
 
-test("early control bytes after geometry resize do not shorten the wait before the SIGWINCH repaint", async () => {
-  for (const chunks of [
-    ["\x1b[?25l"],
-    ["\x1b(B\x1b[m"],
-    ["\x1b[", "?25l"],
-    ["\x1b[2J\x1b[H"],
-    ["\x1b[1;76H\x1b[K"],
-    ["\x1b[1;11H\x1b[K"],
-    ["\x1b[48;2;16;16;16m\x1b[2J\x1b[H"],
-    ["\x1b[48;1H\n"],
-    ["\x1b[1;1H\x1b[M"],
-    ["\x1b]0;Window Title\x07"],
-    ["\x1b_Ga=d\x1b\\"],
-    ["\x1b[1;1H" + " ".repeat(75)],
-  ]) {
-    const frames: ScreenFrame[] = [];
-    const screen = new TerminalScreen("desk", m => frames.push(m));
-    try {
-      screen.geometry(80, 24);
-      screen.parse("narrow prompt");
-      await Bun.sleep(55);
-      expect(frames).toHaveLength(1);
-      frames.length = 0;
+test.each([
+  ["hide cursor", ["\x1b[?25l"]],
+  ["sgr0 reset", ["\x1b(B\x1b[m"]],
+  ["split hide cursor", ["\x1b[", "?25l"]],
+  ["clear and home", ["\x1b[2J\x1b[H"]],
+  ["erase line at col 76", ["\x1b[1;76H\x1b[K"]],
+  ["erase line at col 11", ["\x1b[1;11H\x1b[K"]],
+  ["bg clear and home", ["\x1b[48;2;16;16;16m\x1b[2J\x1b[H"]],
+  ["bottom newline", ["\x1b[48;1H\n"]],
+  ["delete line at home", ["\x1b[1;1H\x1b[M"]],
+  ["osc title", ["\x1b]0;Window Title\x07"]],
+  ["kitty delete", ["\x1b_Ga=d\x1b\\"]],
+  ["blank row fill", ["\x1b[1;1H" + " ".repeat(75)]],
+] as const)("early control bytes after geometry resize do not shorten the wait before the SIGWINCH repaint (%s)", async (_, chunks) => {
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("desk", m => frames.push(m));
+  try {
+    screen.geometry(80, 24);
+    screen.parse("narrow prompt");
+    await Bun.sleep(55);
+    expect(frames).toHaveLength(1);
+    frames.length = 0;
 
-      screen.geometry(160, 48);
+    screen.geometry(160, 48);
+    await Bun.sleep(5);
+    screen.parse("\x1b[2J\x1b[H" + "S".repeat(75) + "\r\n" + "T".repeat(75), true);
+    for (const chunk of chunks) {
+      screen.parse(chunk);
       await Bun.sleep(5);
-      screen.parse("\x1b[2J\x1b[H" + "S".repeat(75) + "\r\n" + "T".repeat(75), true);
-      for (const chunk of chunks) {
-        screen.parse(chunk);
-        await Bun.sleep(5);
-      }
-      await Bun.sleep(100);
-      expect(frames).toBeEmpty();
-      screen.parse("\x1b[2J\x1b[H" + "R".repeat(150) + "\x1b[?25h");
-      await Bun.sleep(130);
-      expect(frames).toHaveLength(1);
-      const grid = frames[0];
-      assert(grid?.type === "desk.terminal.grid");
-      expect(grid.cols).toBe(160);
-      expect(grid.rows).toBe(48);
-      const row0 = decodeRow(160, grid.runs[0]!).map(c => c.text || " ").join("").trimEnd();
-      expect(row0).toBe("R".repeat(150));
-    } finally {
-      screen.clear();
     }
+    await Bun.sleep(100);
+    expect(frames).toBeEmpty();
+    screen.parse("\x1b[2J\x1b[H" + "R".repeat(150) + "\x1b[?25h");
+    await Bun.sleep(130);
+    expect(frames).toHaveLength(1);
+    const grid = frames[0];
+    assert(grid?.type === "desk.terminal.grid");
+    expect(grid.cols).toBe(160);
+    expect(grid.rows).toBe(48);
+    const row0 = decodeRow(160, grid.runs[0]!).map(c => c.text || " ").join("").trimEnd();
+    expect(row0).toBe("R".repeat(150));
+  } finally {
+    screen.clear();
   }
 });
 
-test("unchanged glyph rewrite combined with delete-line in one frame does not release the resize hold", async () => {
-  for (const [replay, chunks] of [
-    ["\x1b[2J\x1b[Hstatus\r\nold first\r\nold second", ["\x1b[1;1Hstatus\x1b[2;1H\x1b[M"]],
-    ["\x1b[2J\x1b[Hstatus\r\nold first\r\nold second", ["\x1b[?2026h\x1b[1;1Hstatus\x1b[2;1H\x1b[M\x1b[?2026l"]],
-    ["\x1b[2J\x1b[H###\r\nold first\r\nold second", ["\x1b[2;1H\x1b[M\x1b[1;1H#\x1b[2b"]],
-    ["\x1b[?1049h\x1b[2J\x1b[48;157Hdone", ["\x1b[48;157Hdone "]],
-    ["\x1b[?1049h\x1b[2J\x1b[48;157Hdone", ["\x1b[48;157Hdone \x1b[0m"]],
-    ["\x1b[?1049h\x1b[2J\x1b[48;157Hdone", ["\x1b[48;157Hdone\x1b(B\x1b[m "]],
-    ["\x1b[?1049h\x1b[2J\x1b[1;1Hstale", ["\x1b[48;150H \x1b[15b"]],
-    ["\x1b[?1049h\x1b[2J\x1b[1;1Hstale", ["\x1b[48;150H ", "\x1b[15b"]],
-  ] as const) {
-    const frames: ScreenFrame[] = [];
-    const screen = new TerminalScreen("desk", m => frames.push(m));
-    try {
-      screen.geometry(80, 24);
-      screen.parse("narrow prompt");
-      await Bun.sleep(55);
-      expect(frames).toHaveLength(1);
-      frames.length = 0;
+test.each([
+  ["plain delete-line", "\x1b[2J\x1b[Hstatus\r\nold first\r\nold second", ["\x1b[1;1Hstatus\x1b[2;1H\x1b[M"]],
+  ["sync delete-line", "\x1b[2J\x1b[Hstatus\r\nold first\r\nold second", ["\x1b[?2026h\x1b[1;1Hstatus\x1b[2;1H\x1b[M\x1b[?2026l"]],
+  ["delete-line with CSI b", "\x1b[2J\x1b[H###\r\nold first\r\nold second", ["\x1b[2;1H\x1b[M\x1b[1;1H#\x1b[2b"]],
+  ["alt trailing space", "\x1b[?1049h\x1b[2J\x1b[48;157Hdone", ["\x1b[48;157Hdone "]],
+  ["alt trailing sgr", "\x1b[?1049h\x1b[2J\x1b[48;157Hdone", ["\x1b[48;157Hdone \x1b[0m"]],
+  ["alt trailing sgr0", "\x1b[?1049h\x1b[2J\x1b[48;157Hdone", ["\x1b[48;157Hdone\x1b(B\x1b[m "]],
+  ["alt repeat blank", "\x1b[?1049h\x1b[2J\x1b[1;1Hstale", ["\x1b[48;150H \x1b[15b"]],
+  ["alt split repeat blank", "\x1b[?1049h\x1b[2J\x1b[1;1Hstale", ["\x1b[48;150H ", "\x1b[15b"]],
+] as const)("unchanged glyph rewrite combined with delete-line in one frame does not release the resize hold (%s)", async (_, replay, chunks) => {
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("desk", m => frames.push(m));
+  try {
+    screen.geometry(80, 24);
+    screen.parse("narrow prompt");
+    await Bun.sleep(55);
+    expect(frames).toHaveLength(1);
+    frames.length = 0;
 
-      screen.geometry(160, 48);
+    screen.geometry(160, 48);
+    await Bun.sleep(5);
+    screen.parse(replay, true);
+    await Bun.sleep(5);
+    for (const chunk of chunks) {
+      screen.parse(chunk);
       await Bun.sleep(5);
-      screen.parse(replay, true);
-      await Bun.sleep(5);
-      for (const chunk of chunks) {
-        screen.parse(chunk);
-        await Bun.sleep(5);
-      }
-      await Bun.sleep(110);
-      expect(frames).toBeEmpty();
-
-      screen.parse("\x1b[2J\x1b[H" + "W".repeat(150));
-      await Bun.sleep(130);
-      expect(frames).toHaveLength(1);
-      const grid = frames[0];
-      assert(grid?.type === "desk.terminal.grid");
-      expect(grid.cols).toBe(160);
-      expect(grid.rows).toBe(48);
-      const row0 = decodeRow(160, grid.runs[0]!).map(c => c.text || " ").join("").trimEnd();
-      expect(row0).toBe("W".repeat(150));
-    } finally {
-      screen.clear();
     }
+    await Bun.sleep(110);
+    expect(frames).toBeEmpty();
+
+    screen.parse("\x1b[2J\x1b[H" + "W".repeat(150));
+    await Bun.sleep(130);
+    expect(frames).toHaveLength(1);
+    const grid = frames[0];
+    assert(grid?.type === "desk.terminal.grid");
+    expect(grid.cols).toBe(160);
+    expect(grid.rows).toBe(48);
+    const row0 = decodeRow(160, grid.runs[0]!).map(c => c.text || " ").join("").trimEnd();
+    expect(row0).toBe("W".repeat(150));
+  } finally {
+    screen.clear();
   }
 });
 
-test("CSI b repeat border after unchanged prefix releases the resize hold without waiting for fallback", async () => {
-  for (const chunks of [
-    ["\x1b[2;1H#\x1b[139b"],
-    ["\x1b[?2026h\x1b[2;1H#\x1b[139b\x1b[?2026l"],
-    ["\x1b[2;1H#\x1b[13", "9b"],
-  ]) {
-    const frames: ScreenFrame[] = [];
-    const screen = new TerminalScreen("desk", m => frames.push(m));
-    try {
-      screen.geometry(80, 24);
-      screen.parse("narrow prompt");
-      await Bun.sleep(55);
-      expect(frames).toHaveLength(1);
-      frames.length = 0;
+test.each([
+  ["plain", ["\x1b[2;1H#\x1b[139b"]],
+  ["sync", ["\x1b[?2026h\x1b[2;1H#\x1b[139b\x1b[?2026l"]],
+  ["split", ["\x1b[2;1H#\x1b[13", "9b"]],
+] as const)("CSI b repeat border after unchanged prefix releases the resize hold without waiting for fallback (%s)", async (_, chunks) => {
+  const frames: ScreenFrame[] = [];
+  const screen = new TerminalScreen("desk", m => frames.push(m));
+  try {
+    screen.geometry(80, 24);
+    screen.parse("narrow prompt");
+    await Bun.sleep(55);
+    expect(frames).toHaveLength(1);
+    frames.length = 0;
 
-      screen.geometry(160, 48);
-      await Bun.sleep(5);
-      screen.parse("\x1b[2J\x1b[2;1H#", true);
-      await Bun.sleep(5);
-      for (const chunk of chunks) screen.parse(chunk);
-      // Should settle well before the 450 ms no-redraw fallback.
-      await Bun.sleep(130);
-      expect(frames).toHaveLength(1);
-      const grid = frames[0];
-      assert(grid?.type === "desk.terminal.grid");
-      expect(grid.cols).toBe(160);
-      expect(grid.rows).toBe(48);
-      const row1 = decodeRow(160, grid.runs[1]!).map(c => c.text || " ").join("").trimEnd();
-      expect(row1).toBe("#".repeat(140));
-    } finally {
-      screen.clear();
-    }
+    screen.geometry(160, 48);
+    await Bun.sleep(5);
+    screen.parse("\x1b[2J\x1b[2;1H#", true);
+    await Bun.sleep(5);
+    for (const chunk of chunks) screen.parse(chunk);
+    // Should settle well before the 450 ms no-redraw fallback.
+    await Bun.sleep(130);
+    expect(frames).toHaveLength(1);
+    const grid = frames[0];
+    assert(grid?.type === "desk.terminal.grid");
+    expect(grid.cols).toBe(160);
+    expect(grid.rows).toBe(48);
+    const row1 = decodeRow(160, grid.runs[1]!).map(c => c.text || " ").join("").trimEnd();
+    expect(row1).toBe("#".repeat(140));
+  } finally {
+    screen.clear();
   }
 });
 
