@@ -151,13 +151,18 @@ void fragment() {
 			world_n = triplanar_normal(rock_normal_tex, uvw, tw, wn, 0.92);
 		}
 	} else if (!low_detail && surface_mode != 1) {
-		// Crisp chiseled karst rock strata + vertical fracture + fine limestone micro-bump normals!
+		// Tangent-plane-projected karst rock normal perturbation (clamped <= 0.42 so dot(world_n, wn) > 0.92 everywhere!).
 		vec3 pert = vec3(
-			-(strata_g.y * 0.52 + cleave_g.y * 0.58 + fine_g.y * 0.36 + grain_g.y * 0.18),
-			-(strata_g.z * 0.62 + fine_g.z * 0.34),
-			-(strata_g.y * 0.44 + cleave_g.y * 0.48 + fine_g.y * 0.32 + grain_g.z * 0.18)
+			-(strata_g.y * 0.42 + cleave_g.y * 0.44 + fine_g.y * 0.28 + grain_g.y * 0.14),
+			-(strata_g.z * 0.46 + fine_g.z * 0.24),
+			-(strata_g.y * 0.36 + cleave_g.y * 0.38 + fine_g.y * 0.24 + grain_g.z * 0.14)
 		);
-		world_n = normalize(wn + pert * 0.78);
+		pert -= dot(wn, pert) * wn;
+		float plen = length(pert);
+		if (plen > 0.42) {
+			pert *= (0.42 / plen);
+		}
+		world_n = normalize(wn + pert);
 	}
 
 	vec3 col = rock;

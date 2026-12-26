@@ -90,12 +90,14 @@ void fragment() {
 			float far_lim = (0.64 + 0.28 * tuft_lobe) * taper;
 			limit = mix(far_lim, near_lim, cut_detail);
 		} else if (foliage_kind == 1) {
-			// Mediterranean Umbrella Stone Pine: bristling radiating long pine needle tufts!
-			float shoot_t = fract(along * 4.8 + asym);
-			float shoot_lobe = sin(PI * pow(max(clamp(shoot_t, 0.0, 1.0), 1e-6), 0.64));
-			detail_wave = 0.5 + 0.5 * sin((along * 30.0 - across * 5.0 + asym * 2.2) * TAU);
-			float near_lim = (0.28 + 0.46 * shoot_lobe + 0.26 * detail_wave) * taper;
-			float far_lim = (0.58 + 0.34 * shoot_lobe) * taper;
+			// Mediterranean Umbrella Stone Pine: organic noise-warped tufted pine needle clusters (zero stripe banding!)
+			float organic_n = vnoise(UV * vec2(9.0, 16.0) + v_world_pos.xz * 0.65);
+			float shoot_t = fract(along * 4.4 + asym + (organic_n - 0.5) * 0.32);
+			float shoot_lobe = sin(PI * pow(max(clamp(shoot_t, 0.0, 1.0), 1e-6), 0.62));
+			float fine_tuft = vnoise(UV * vec2(22.0, 34.0) + vec2(asym * 7.0, v_world_pos.y * 0.5));
+			detail_wave = mix(organic_n, fine_tuft, 0.55);
+			float near_lim = (0.34 + 0.40 * shoot_lobe + 0.26 * detail_wave) * taper;
+			float far_lim = (0.62 + 0.30 * shoot_lobe) * taper;
 			limit = mix(far_lim, near_lim, cut_detail);
 		} else {
 			// Mediterranean Olive: paired slender lance-shaped olive leaves along woody twig!

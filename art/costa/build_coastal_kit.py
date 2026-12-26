@@ -569,7 +569,12 @@ class ChartMeshBuilder:
                 break
         return transforms, best_res
 
-    def build_object(self, location: Vector = Vector((0, 0, 0)), recalc_normals: bool = True) -> bpy.types.Object:
+    def build_object(
+        self,
+        location: Vector = Vector((0, 0, 0)),
+        recalc_normals: bool = True,
+        sharp_angle_deg: float | None = None,
+    ) -> bpy.types.Object:
         transforms, lm_size = self._pack_uv2()
 
         mesh = bpy.data.meshes.new(self.name)
@@ -598,6 +603,15 @@ class ChartMeshBuilder:
 
         if recalc_normals:
             bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+        if sharp_angle_deg is not None:
+            bm.normal_update()
+            thresh = math.radians(sharp_angle_deg)
+            sharp_edges = [
+                e for e in bm.edges
+                if len(e.link_faces) == 2 and e.calc_face_angle(0.0) > thresh
+            ]
+            if sharp_edges:
+                bmesh.ops.split_edges(bm, edges=sharp_edges)
         bm.to_mesh(mesh)
         bm.free()
 
@@ -946,15 +960,19 @@ def build_stone_pine_umbrella(
 
         crown_clusters.append((limb_pts[-1] + Vector((0.0, 0.0, 0.30)), 2.55, 0.88))
 
-    # Rich domed Mediterranean umbrella roof clusters
+    # Rich domed Mediterranean umbrella roof clusters with fuller mid-dome canopy volume
     crown_clusters.extend([
-        (fork_base + Vector((0.2, -0.1, 4.50)), 2.95, 0.96),
-        (fork_base + Vector((-1.6, 1.2, 4.00)), 2.55, 0.91),
-        (fork_base + Vector((1.7, -1.3, 3.95)), 2.55, 0.91),
-        (fork_base + Vector((-1.3, -1.6, 3.85)), 2.45, 0.89),
-        (fork_base + Vector((1.4, 1.6, 3.90)), 2.45, 0.89),
-        (fork_base + Vector((0.0, 2.4, 3.65)), 2.30, 0.86),
-        (fork_base + Vector((0.0, -2.5, 3.65)), 2.30, 0.86),
+        (fork_base + Vector((0.1, -0.1, 4.95)), 3.10, 0.98),
+        (fork_base + Vector((-1.7, 1.3, 4.35)), 2.70, 0.93),
+        (fork_base + Vector((1.8, -1.4, 4.30)), 2.70, 0.93),
+        (fork_base + Vector((-1.4, -1.7, 4.15)), 2.55, 0.90),
+        (fork_base + Vector((1.5, 1.7, 4.20)), 2.55, 0.90),
+        (fork_base + Vector((0.0, 2.5, 3.85)), 2.45, 0.87),
+        (fork_base + Vector((0.0, -2.6, 3.85)), 2.45, 0.87),
+        (fork_base + Vector((-2.9, 0.2, 3.70)), 2.40, 0.85),
+        (fork_base + Vector((2.8, -0.3, 3.70)), 2.40, 0.85),
+        (fork_base + Vector((-0.8, 0.6, 4.65)), 2.60, 0.96),
+        (fork_base + Vector((0.9, -0.7, 4.60)), 2.60, 0.96),
     ])
 
     for c_pos, c_rad, h_frac in crown_clusters:
@@ -1130,63 +1148,123 @@ def build_indoor_olive_tree(
 # 6-9. High-Detail Stratified Karst Limestone Cliffs, Sea-Stacks & Boulders
 # ---------------------------------------------------------------------------
 
+def _planar_karst_clip(d: Vector, planes: list[tuple[Vector, float]]) -> float:
+    """Intersect directional ray with angled karst fracture planes to carve crisp angular rock slabs."""
+    r = 1.15
+    for n, dist in planes:
+        proj = d.dot(n)
+        if proj > 0.12:
+            # Smooth-min planar intersection preserves sharp chiseled facets without pinching
+            cand = dist / proj
+            if cand < r:
+                r = r - 0.82 * (r - cand)
+    return clamp(r, 0.42, 1.18)
+
+
 def build_karst_cliff_outcrop(mats: dict[str, bpy.types.Material], location: Vector) -> bpy.types.Object:
     b = ChartMeshBuilder("SM_KarstCliffOutcrop", [mats["cliff_limestone"]])
 
+    # 12 deterministic angled tectonic fracture planes carving sharp stepped Mediterranean karst facets!
+    planes = [
+        (Vector((1.0, 0.15, 0.08)).normalized(), 0.84),
+        (Vector((0.76, 0.62, 0.16)).normalized(), 0.82),
+        (Vector((0.74, -0.64, 0.14)).normalized(), 0.80),
+        (Vector((-0.88, 0.34, 0.12)).normalized(), 0.86),
+        (Vector((-0.78, -0.58, 0.15)).normalized(), 0.82),
+        (Vector((0.18, 0.96, 0.16)).normalized(), 0.78),
+        (Vector((-0.22, -0.95, 0.18)).normalized(), 0.78),
+        (Vector((0.35, 0.22, 0.91)).normalized(), 0.84),
+        (Vector((-0.38, -0.18, 0.90)).normalized(), 0.86),
+        (Vector((0.55, -0.35, 0.75)).normalized(), 0.80),
+        (Vector((-0.48, 0.44, 0.76)).normalized(), 0.82),
+        (Vector((0.0, 0.0, -1.0)), 0.92),
+    ]
+
     def deform(d: Vector, scale: Vector) -> Vector:
-        # Sharp angular vertically-cleaved Mediterranean karst limestone cliff face (ZERO pancake bulges!).
-        v_rib = ridged3(d.x * 2.2 + 3.1, d.y * 2.2 - 1.7, d.z * 0.65, octaves=3)
-        macro = fbm3(d.x * 1.15 - 2.2, d.y * 1.15 + 4.5, d.z * 0.85, octaves=3)
-        fine_ledge = 0.032 * math.sin(d.z * 11.0 + 2.2 * macro)
-        # Taper slightly inward toward the upper crest so outcrops hug cliff walls naturally
-        top_taper = 1.0 - 0.24 * smoothstep(0.35, 0.98, d.z)
-        r_xy = (0.76 + 0.24 * v_rib + 0.14 * macro + fine_ledge) * top_taper
-        r_z = 0.86 + 0.14 * v_rib + 0.08 * macro
+        # Crisp angular planar rock mass + sharp vertical cleavage ribs + terraced fracture ledges!
+        planar_r = _planar_karst_clip(d, planes)
+        # Sharp vertical fracture buttresses running down the sheer cliff wall
+        v_rib = ridged3(d.x * 3.1 + 3.1, d.y * 3.1 - 1.7, d.z * 0.48, octaves=3)
+        # Stepped angular karst bedding terraces (crisp flat-ish ledges, NEVER bloated sine waves!)
+        z_quant = d.z * 5.2 + 0.55 * fbm3(d.x * 1.8, d.y * 1.8, d.z * 0.9, octaves=2)
+        terrace = (z_quant - math.floor(z_quant)) - 0.5
+        step_cut = -0.055 * (1.0 - smoothstep(0.0, 0.35, abs(terrace)))
+        macro = fbm3(d.x * 1.3 - 2.2, d.y * 1.3 + 4.5, d.z * 0.9, octaves=3)
+        top_taper = 1.0 - 0.20 * smoothstep(0.45, 0.98, d.z)
+        r_xy = (planar_r * 0.84 + 0.22 * v_rib + 0.08 * macro + step_cut) * top_taper
+        r_z = planar_r * 0.92 + 0.12 * v_rib + 0.06 * macro
         return Vector((d.x * scale.x * r_xy, d.y * scale.y * r_xy, d.z * scale.z * r_z))
 
-    build_spherified_karst(b, 0, seg=24, scale=Vector((10.5, 6.2, 9.6)), deform_fn=deform, uv_scale=0.12)
-    return b.build_object(location=location)
+    build_spherified_karst(b, 0, seg=24, scale=Vector((10.8, 6.0, 9.8)), deform_fn=deform, uv_scale=0.12)
+    return b.build_object(location=location, sharp_angle_deg=24.0)
 
 
 def build_limestone_sea_stack(mats: dict[str, bpy.types.Material], location: Vector) -> bpy.types.Object:
     b = ChartMeshBuilder("SM_LimestoneSeaStack", [mats["cliff_limestone"]])
 
+    planes = [
+        (Vector((0.92, 0.35, 0.14)).normalized(), 0.82),
+        (Vector((-0.88, 0.44, 0.18)).normalized(), 0.80),
+        (Vector((0.26, -0.94, 0.18)).normalized(), 0.78),
+        (Vector((-0.34, 0.91, 0.22)).normalized(), 0.76),
+        (Vector((0.52, -0.52, 0.68)).normalized(), 0.84),
+        (Vector((-0.46, 0.38, 0.80)).normalized(), 0.82),
+        (Vector((0.0, 0.0, -1.0)), 0.94),
+    ]
+
     def deform(d: Vector, scale: Vector) -> Vector:
-        taper = 1.16 - 0.44 * smoothstep(-0.2, 0.95, d.z)
-        crag = ridged3(d.x * 2.5 + 6.4, d.y * 2.5 + 2.1, d.z * 1.25, octaves=3)
-        macro = fbm3(d.x * 1.4 - 1.2, d.y * 1.4 + 3.3, d.z * 1.0, octaves=3)
-        r_xy = (0.76 + 0.24 * crag + 0.12 * macro) * taper
-        r_z = 0.86 + 0.18 * crag
+        planar_r = _planar_karst_clip(d, planes)
+        taper = 1.14 - 0.46 * smoothstep(-0.2, 0.95, d.z)
+        crag = ridged3(d.x * 2.8 + 6.4, d.y * 2.8 + 2.1, d.z * 0.95, octaves=3)
+        macro = fbm3(d.x * 1.4 - 1.2, d.y * 1.4 + 3.3, d.z * 1.0, octaves=2)
+        r_xy = (planar_r * 0.80 + 0.22 * crag + 0.08 * macro) * taper
+        r_z = planar_r * 0.90 + 0.16 * crag
         return Vector((d.x * scale.x * r_xy, d.y * scale.y * r_xy, d.z * scale.z * r_z))
 
-    build_spherified_karst(b, 0, seg=20, scale=Vector((4.6, 3.6, 5.4)), deform_fn=deform, uv_scale=0.18)
-    return b.build_object(location=location)
+    build_spherified_karst(b, 0, seg=20, scale=Vector((4.6, 3.5, 5.4)), deform_fn=deform, uv_scale=0.18)
+    return b.build_object(location=location, sharp_angle_deg=26.0)
 
 
 def build_limestone_boulder(mats: dict[str, bpy.types.Material], location: Vector) -> bpy.types.Object:
     b = ChartMeshBuilder("SM_LimestoneBoulderA", [mats["cliff_limestone"]])
 
+    planes = [
+        (Vector((0.88, 0.42, 0.22)).normalized(), 0.84),
+        (Vector((-0.82, -0.48, 0.30)).normalized(), 0.82),
+        (Vector((0.18, -0.90, 0.40)).normalized(), 0.80),
+        (Vector((-0.25, 0.86, 0.44)).normalized(), 0.82),
+        (Vector((0.20, 0.12, 0.97)).normalized(), 0.82),
+    ]
+
     def deform(d: Vector, scale: Vector) -> Vector:
-        crag = ridged3(d.x * 2.1 + 1.9, d.y * 2.1 - 3.3, d.z * 1.6, octaves=3)
-        macro = fbm3(d.x * 1.4, d.y * 1.4, d.z * 1.4, octaves=2)
-        r = 0.80 + 0.20 * crag + 0.10 * macro
+        planar_r = _planar_karst_clip(d, planes)
+        crag = ridged3(d.x * 2.3 + 1.9, d.y * 2.3 - 3.3, d.z * 1.6, octaves=3)
+        r = planar_r * 0.82 + 0.20 * crag
         return Vector((d.x * scale.x * r, d.y * scale.y * r, d.z * scale.z * r))
 
     build_spherified_karst(b, 0, seg=18, scale=Vector((1.75, 1.32, 1.05)), deform_fn=deform, uv_scale=0.32)
-    return b.build_object(location=location)
+    return b.build_object(location=location, sharp_angle_deg=26.0)
 
 
 def build_terrace_wall_rock(mats: dict[str, bpy.types.Material], location: Vector) -> bpy.types.Object:
     b = ChartMeshBuilder("SM_TerraceWallRock", [mats["cliff_limestone"]])
 
+    planes = [
+        (Vector((0.92, 0.28, 0.24)).normalized(), 0.86),
+        (Vector((-0.90, -0.32, 0.26)).normalized(), 0.86),
+        (Vector((0.15, 0.94, 0.30)).normalized(), 0.80),
+        (Vector((-0.18, -0.92, 0.34)).normalized(), 0.80),
+        (Vector((0.0, 0.0, 1.0)), 0.82),
+    ]
+
     def deform(d: Vector, scale: Vector) -> Vector:
-        crag = ridged3(d.x * 1.9 - 4.1, d.y * 1.9 + 1.2, d.z * 1.4, octaves=3)
-        broad = fbm3(d.x * 1.6 - 4.1, d.y * 1.6 + 1.2, d.z * 1.6, octaves=2)
-        r = 0.84 + 0.16 * crag + 0.10 * broad
+        planar_r = _planar_karst_clip(d, planes)
+        crag = ridged3(d.x * 2.0 - 4.1, d.y * 2.0 + 1.2, d.z * 1.4, octaves=3)
+        r = planar_r * 0.86 + 0.16 * crag
         return Vector((d.x * scale.x * r, d.y * scale.y * r, d.z * scale.z * r))
 
     build_spherified_karst(b, 0, seg=14, scale=Vector((2.85, 1.55, 1.22)), deform_fn=deform, uv_scale=0.25)
-    return b.build_object(location=location)
+    return b.build_object(location=location, sharp_angle_deg=26.0)
 
 
 # ---------------------------------------------------------------------------
@@ -1300,18 +1378,37 @@ def build_luxury_yacht(mats: dict[str, bpy.types.Material], location: Vector) ->
         deck_uv0.append([(u * 14.0, 0.0), (u * 14.0, 1.5), (u * 14.0, 3.0)])
     b.add_grid(deck_pts, deck_uv0, M_TEAK, flip=True)
 
-    # Lower-deck rectangular guest-cabin panoramic hull windows (warm glowing at night!)
+    # Lower-deck guest-cabin panoramic hull windows conformed flush to the flared hull curvature!
+    def hull_surface_pt(u: float, z_target: float, side_sign: float, out_offset: float) -> Vector:
+        sz = hull_sheer_z(u)
+        t = clamp((z_target - 0.23) / max(0.5, sz - 0.23), 0.0, 1.0)
+        v = 0.32 + 0.68 * t
+        x = -21.5 + u * 44.0 + smoothstep(0.70, 1.0, u) * (v ** 1.35) * 2.35
+        hb = hull_half_beam(u)
+        flare = 1.0 + 0.15 * smoothstep(0.58, 1.0, u) * (t ** 1.2)
+        y = side_sign * (hb * (0.94 + 0.06 * t) * flare + out_offset)
+        return Vector((x, y, z_target))
+
     for s_sign in (1.0, -1.0):
-        for seg_idx, (x0, x1) in enumerate([(-12.2, -6.2), (-4.4, 2.2), (3.8, 9.6), (11.2, 14.4)]):
-            u_mid = clamp((0.5 * (x0 + x1) + 21.5) / 44.0, 0.0, 1.0)
-            y_hull = s_sign * (hull_half_beam(u_mid) * 0.996 + 0.03)
-            z_mid = 1.65 + 0.42 * u_mid
-            b.add_box(
-                Vector((0.5 * (x0 + x1), y_hull, z_mid)),
-                Vector((x1 - x0, 0.16, 0.76)),
-                M_GLASS,
-                col=(0.90 - 0.06 * seg_idx, 0.88, 0.15, 0.0),
-            )
+        for seg_idx, (x0, x1) in enumerate([(-12.2, -6.2), (-4.4, 2.2), (3.8, 9.4), (10.8, 13.6)]):
+            u0 = clamp((x0 + 21.5) / 44.0, 0.05, 0.92)
+            u1 = clamp((x1 + 21.5) / 44.0, 0.05, 0.92)
+            w_pts: list[list[Vector]] = []
+            w_uv0: list[list[tuple[float, float]]] = []
+            w_col: list[list[tuple[float, float, float, float]]] = []
+            for r, dz in enumerate((-0.34, 0.34)):
+                row_p, row_u, row_c = [], [], []
+                for k in range(6):
+                    frac = k / 5.0
+                    u = u0 + (u1 - u0) * frac
+                    z_v = 1.62 + 0.42 * u + dz
+                    row_p.append(hull_surface_pt(u, z_v, s_sign, 0.035))
+                    row_u.append((frac * 2.8, float(r)))
+                    row_c.append((0.90 - 0.06 * seg_idx, 0.88, 0.15, 0.0))
+                w_pts.append(row_p)
+                w_uv0.append(row_u)
+                w_col.append(row_c)
+            b.add_grid(w_pts, w_uv0, M_GLASS, flip=(s_sign > 0), grid_cols=w_col)
 
     # Tiered Aerodynamic Superstructure Builder (smooth 18-station curved wraparound tiers!)
     def add_superstructure_tier(

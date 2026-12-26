@@ -96,12 +96,9 @@ float vessel_foam(vec2 wp, vec2 center, float yaw, float half_len, float half_be
 
 vec3 ocean_reflection(vec3 origin, vec3 ray, mat4 projection, mat4 inverse_proj, vec3 fallback) {
 	float view_dist = length(origin);
-	float stride = max(0.85, view_dist * 0.015);
-	float dist_along = max(1.0, view_dist * 0.020);
-	for (int i = 0; i < 18; i++) {
-		if (i == 16) {
-			stride = max(stride, 260.0);
-		}
+	float stride = max(0.85, view_dist * 0.014);
+	float dist_along = max(1.0, view_dist * 0.018);
+	for (int i = 0; i < 20; i++) {
 		dist_along += stride;
 		vec3 pos = origin + ray * dist_along;
 		vec4 clip = projection * vec4(pos, 1.0);
@@ -127,12 +124,13 @@ vec3 ocean_reflection(vec3 origin, vec3 ray, mat4 projection, mat4 inverse_proj,
 					near_t = mid;
 				}
 			}
-			float conf = 1.0 - smoothstep(stride * 1.15, stride * 1.15 + 4.5, penetration);
+			float max_thick = min(stride * 1.15, 16.0);
+			float conf = 1.0 - smoothstep(max_thick * 0.55, max_thick + 3.0, penetration);
 			vec2 margin = min(uv, 1.0 - uv);
 			conf *= smoothstep(0.0, 0.06, min(margin.x, margin.y));
 			return mix(fallback, textureLod(screen_tex, uv, 0.0).rgb, conf);
 		}
-		stride *= 1.28;
+		stride *= 1.24;
 	}
 	return fallback;
 }
@@ -146,8 +144,9 @@ void vertex() {
 		float near_fade = 1.0 - smoothstep(90.0, 320.0, length(wp.xz));
 		float swell = sin(wp.x * 0.075 + wp.z * 0.105 + TIME * 0.85) * 0.13
 			+ cos(wp.x * 0.13 - wp.z * 0.09 + TIME * 1.12) * 0.065;
-		wp.y += swell * near_fade * (0.28 + 0.72 * v_depth);
-		VERTEX.y = wp.y;
+		float disp = swell * near_fade * (0.28 + 0.72 * v_depth);
+		VERTEX.y += disp;
+		wp.y += disp;
 	}
 	v_world_pos = wp.xyz;
 }
@@ -180,10 +179,20 @@ void fragment() {
 	vec3 world_n = normalize(vec3(-wave_grad.x, 1.0, -wave_grad.y));
 	NORMAL = normalize((VIEW_MATRIX * vec4(world_n, 0.0)).xyz);
 
-	// --- Depth-driven Mediterranean turquoise cove -> emerald-cerulean -> deep Aegean sapphire ---
-	float d = clamp(v_depth, 0.0, 1.0);
-	float shallow_t = smoothstep(0.0, 0.30, d);
-	float mid_t = smoothstep(0.18, 0.72, d);
+	// --- True scene water-column depth from depth_tex (wraps 3D karst outcrops, sea-stacks & boulders!) ---
+	float raw_scene_depth = textureLod(depth_tex, SCREEN_UV, 0.0).r;
+	float scene_col_m = v_depth * 14.0;
+	if (raw_scene_depth > 0.0001) {
+		vec4 scene_view = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, raw_scene_depth, 1.0);
+		float scene_z = scene_view.z / max(abs(scene_view.w), 1e-5);
+		float ray_thick = max(VERTEX.z - scene_z, 0.0);
+		float view_down = max(abs(normalize(CAMERA_POSITION_WORLD - v_world_pos).y), 0.14);
+		scene_col_m = clamp(ray_thick * view_down, 0.0, 24.0);
+	}
+	// Blend terrain vertex depth with real depth_tex water column so 3D rocks & cliff walls get accurate shallow glow & foam!
+	float d = min(clamp(v_depth, 0.0, 1.0), clamp(scene_col_m / 11.5, 0.0, 1.0));
+	float shallow_t = smoothstep(0.0, 0.36, d);
+	float mid_t = smoothstep(0.18, 0.78, d);
 
 	float caust = 0.0;
 	if (!low_detail && d < 0.36 && fine_fade > 0.02) {
@@ -192,18 +201,18 @@ void fragment() {
 		caust = pow(max(1.0 - abs(c1 - c2) * 2.4, 1e-6), 3.0) * (1.0 - smoothstep(0.04, 0.34, d));
 	}
 
-	// Authentic linear-space Mediterranean water absorption (saturated crystal turquoise cove -> deep sapphire sea!)
-	vec3 col_aqua_day = vec3(0.045, 0.42, 0.40) + vec3(0.06, 0.08, 0.06) * caust;
-	vec3 col_emerald_day = vec3(0.022, 0.21, 0.30);
-	vec3 col_sapphire_day = vec3(0.018, 0.095, 0.235);
+	// Serene Mediterranean water absorption: luminous aquamarine cove -> marine teal -> cerulean-sapphire Aegean!
+	vec3 col_aqua_day = vec3(0.048, 0.38, 0.37) + vec3(0.05, 0.07, 0.055) * caust;
+	vec3 col_emerald_day = vec3(0.028, 0.20, 0.29);
+	vec3 col_sapphire_day = vec3(0.024, 0.115, 0.245);
 	vec3 water_day = mix(col_aqua_day, col_emerald_day, shallow_t);
 	water_day = mix(water_day, col_sapphire_day, mid_t);
 
 	// Subtle backlit turquoise subsurface scatter in shallow cove wave crests!
-	float crest_sss = smoothstep(0.06, 0.40, w1.x + w2.x) * (1.0 - mid_t * 0.70) * daylight;
-	water_day += vec3(0.015, 0.12, 0.12) * crest_sss * 0.55;
+	float crest_sss = smoothstep(0.06, 0.40, w1.x + w2.x) * (1.0 - mid_t * 0.65) * daylight;
+	water_day += vec3(0.015, 0.11, 0.11) * crest_sss * 0.50;
 
-	vec3 col_aqua_night = vec3(0.012, 0.048, 0.072);
+	vec3 col_aqua_night = vec3(0.012, 0.046, 0.070);
 	vec3 col_deep_night = vec3(0.008, 0.022, 0.052);
 	vec3 water_night = mix(col_aqua_night, col_deep_night, smoothstep(0.05, 0.45, d));
 
@@ -212,22 +221,24 @@ void fragment() {
 
 	// Subtle dark hull shadow tint directly beneath anchored yacht & sailboat!
 	vec2 yd = wp - yacht_pos;
-	float y_shadow = exp(-dot(yd / vec2(20.0, 8.0), yd / vec2(20.0, 8.0))) * 0.35;
+	float y_shadow = exp(-dot(yd / vec2(20.0, 8.0), yd / vec2(20.0, 8.0))) * 0.32;
 	water_base *= (1.0 - y_shadow * daylight);
 
-	// --- Organic Lacy White Surf Foam hugging karst cliffs, cove beach & vessel waterlines ---
-	float foam_fbm = fbm(wp * 0.26 + vec2(t * 0.08, -t * 0.05) + wave_grad * 0.8);
-	float surge = 0.5 + 0.5 * sin(t * 1.15 - d * 18.0 + foam_fbm * 5.2);
-	float shore_band = (1.0 - smoothstep(0.005, 0.095, d)) * (0.45 + 0.55 * surge);
-	float cliff_band = v_cliff_foam * (1.0 - smoothstep(0.02, 0.20, d)) * (0.40 + 0.60 * surge);
-	float raw_foam = max(shore_band, cliff_band);
-	float lacy_foam = smoothstep(0.38, 0.74, raw_foam + (foam_fbm - 0.44) * 0.65) * smoothstep(0.02, 0.14, raw_foam);
+	// --- Organic Lacy White Surf Foam driven by true depth_tex water column around ALL cliffs, boulders & vessels ---
+	float foam_fbm = fbm(wp * 0.34 + vec2(t * 0.08, -t * 0.05) + wave_grad * 0.9);
+	float foam_detail = vnoise_grad(wp * 1.15 - vec2(t * 0.14, t * 0.11)).x;
+	float surge = 0.5 + 0.5 * sin(t * 1.15 - scene_col_m * 3.8 + foam_fbm * 5.6);
+	// Thin delicate lacy contact rim right where water meets rock/sand (0.0..1.4m vertical column depth!)
+	float contact_rim = (1.0 - smoothstep(0.02, 0.48, scene_col_m)) * smoothstep(0.26, 0.66, foam_fbm * 0.7 + foam_detail * 0.3);
+	float surf_wash = (1.0 - smoothstep(0.15, 1.55, scene_col_m)) * (0.35 + 0.65 * surge)
+		* smoothstep(0.46, 0.78, foam_fbm * 0.65 + foam_detail * 0.35);
+	float lacy_foam = clamp(max(contact_rim * 0.82, surf_wash * 0.72), 0.0, 0.85);
 
-	float y_foam = vessel_foam(wp, yacht_pos, yacht_yaw, 17.5, 3.6, t) * 0.58;
-	float s_foam = vessel_foam(wp, sailboat_pos, sailboat_yaw, 8.6, 2.3, t) * 0.48;
-	float foam = clamp(max(lacy_foam, max(y_foam, s_foam)), 0.0, 0.90);
+	float y_foam = vessel_foam(wp, yacht_pos, yacht_yaw, 17.5, 3.6, t) * 0.52;
+	float s_foam = vessel_foam(wp, sailboat_pos, sailboat_yaw, 8.6, 2.3, t) * 0.44;
+	float foam = clamp(max(lacy_foam, max(y_foam, s_foam)), 0.0, 0.86);
 
-	vec3 foam_col = mix(vec3(0.22, 0.32, 0.46), vec3(0.76, 0.80, 0.84), daylight);
+	vec3 foam_col = mix(vec3(0.20, 0.30, 0.44), vec3(0.74, 0.79, 0.83), daylight);
 	foam_col = mix(foam_col, foam_col * sun_color, golden_hour * 0.45);
 
 	// --- Sky, Sunset, Broken Wave-Perturbed Moonlight & SSR Reflections ---
@@ -268,22 +279,25 @@ void fragment() {
 		vec3 moon_silver = vec3(0.74, 0.84, 0.98);
 		sky_refl += moon_silver * moon_glint * night_w * (1.0 - rain_amount * 0.55);
 
-		// Subtle warm golden shimmer beneath the illuminated yacht cabin windows at night!
+		// Symmetric localized warm golden shimmer beneath the illuminated yacht cabin windows at night!
 		vec2 yrel = wp - yacht_pos;
 		float cy = cos(yacht_yaw);
 		float sy = sin(yacht_yaw);
 		vec2 yloc = vec2(yrel.x * cy - yrel.y * sy, yrel.x * sy + yrel.y * cy);
-		float y_strip = exp(-pow(max(yloc.x / 16.5, 1e-6), 2.0)) * exp(-pow(max((yloc.y - 4.5) / 14.0, 1e-6), 2.0));
+		vec2 ynorm = vec2(yloc.x / 16.5, (yloc.y - 4.5) / 14.0);
+		float y_strip = exp(-dot(ynorm, ynorm));
 		float y_rip = smoothstep(0.32, 0.78, wavelet_u * 0.6 + wavelet_v * 0.4);
 		sky_refl += vec3(1.0, 0.66, 0.28) * y_strip * y_rip * night_w * 0.62;
 	}
 
 	vec3 reflected_col = sky_refl;
-	if (reflections && !low_detail && refl_world.y > 0.005 && foam < 0.85 && cam_dist < 420.0) {
-		reflected_col = ocean_reflection(VERTEX, refl_view, PROJECTION_MATRIX, INV_PROJECTION_MATRIX, sky_refl);
+	float ssr_fade = 1.0 - smoothstep(240.0, 380.0, cam_dist);
+	if (reflections && !low_detail && refl_world.y > 0.005 && foam < 0.85 && ssr_fade > 0.01) {
+		vec3 ssr_hit = ocean_reflection(VERTEX, refl_view, PROJECTION_MATRIX, INV_PROJECTION_MATRIX, sky_refl);
+		reflected_col = mix(sky_refl, ssr_hit, ssr_fade);
 	}
 
-	// Physically grounded Schlick Fresnel calibrated so cove stays rich turquoise & far sea stays deep Aegean blue!
+	// Physically grounded Schlick Fresnel calibrated so cove stays luminous turquoise & far sea serene sapphire!
 	float ndotv = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
 	float fresnel = (0.04 + 0.68 * pow(max(1.0 - ndotv, 1e-6), 4.0)) * (1.0 - foam * 0.82);
 
@@ -292,8 +306,10 @@ void fragment() {
 	vec3 horizon_col = mix(vec3(0.032, 0.068, 0.145), mix(sky_tint, fog_color, 0.42) * 0.64, daylight);
 	horizon_col = mix(horizon_col, sun_color * 0.65, golden_hour * 0.55);
 	vec3 surface_col = mix(water_base, foam_col, foam);
+	// Gentle ambient underwater scatter lift so shaded cove areas stay softly luminous marine teal (no harsh navy jump!).
+	vec3 cove_scatter = water_base * (0.18 * daylight * (1.0 - mid_t * 0.55) * (1.0 - foam));
 	vec3 final_albedo = mix(surface_col * (1.0 - fresnel * 0.55), horizon_col, horizon_haze);
-	vec3 final_emit = reflected_col * fresnel * (1.0 - horizon_haze * 0.55);
+	vec3 final_emit = (reflected_col * fresnel + cove_scatter) * (1.0 - horizon_haze * 0.55);
 
 	// Suppress raw DirectionalLight PBR moon specular blob at night so ONLY our analytical
 	// broken wave-perturbed silver moonlight ripples shimmer across the dark sea!

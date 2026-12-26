@@ -415,11 +415,13 @@ func _sync_atmosphere() -> void:
 		smat.set_shader_parameter(&"sky_tint", sky_v)
 		smat.set_shader_parameter(&"low_detail", _low_detail)
 
+	var moon_dir := _sun_dir if _daylight < 0.25 else Vector3(0.26, 0.36, -0.89).normalized()
 	_sea_mat.set_shader_parameter(&"hour", _hour)
 	_sea_mat.set_shader_parameter(&"rain_amount", _rain)
 	_sea_mat.set_shader_parameter(&"daylight", _daylight)
 	_sea_mat.set_shader_parameter(&"golden_hour", _golden_hour)
 	_sea_mat.set_shader_parameter(&"sun_direction", _sun_dir)
+	_sea_mat.set_shader_parameter(&"moon_direction", moon_dir)
 	_sea_mat.set_shader_parameter(&"sun_color", sun_v)
 	_sea_mat.set_shader_parameter(&"fog_color", fog_v)
 	_sea_mat.set_shader_parameter(&"sky_tint", sky_v)
@@ -967,21 +969,21 @@ func _build_karst_outcrops_and_boulders() -> void:
 	var wall_f: Array[Transform3D] = []
 	var wall_t := PackedColorArray()
 
-	# Hero sheer karst limestone cliff outcrops cleanly embedded into the West & East headlands!
+	# Hero sheer angular karst limestone cliff outcrops deeply embedded into the West & East headlands!
 	var cliff_specs := [
-		# West monumental sheer cliff face plunging straight into turquoise cove (left of arrival view!)
-		[Vector3(-38.0, -15.0, -48.0), 0.28, Vector3(1.40, 1.75, 1.30)],
-		[Vector3(-46.0, -12.0, -82.0), 0.52, Vector3(1.65, 2.05, 1.42)],
-		[Vector3(-47.0, -14.0, -118.0), 0.35, Vector3(1.75, 1.95, 1.48)],
-		[Vector3(-40.0, -21.0, -152.0), 0.65, Vector3(1.50, 1.62, 1.32)],
-		[Vector3(-34.0, -26.0, -174.0), 0.82, Vector3(1.28, 1.25, 1.18)],
-		[Vector3(-64.0, -3.0, -66.0), -0.22, Vector3(1.80, 1.95, 1.55)],
-		[Vector3(-68.0, -5.0, -120.0), 0.18, Vector3(1.85, 1.85, 1.50)],
+		# West monumental sheer fractured cliff wall plunging straight into turquoise cove
+		[Vector3(-43.5, -19.5, -48.0), 0.48, Vector3(1.50, 1.85, 1.20)],
+		[Vector3(-49.5, -14.5, -82.0), 1.12, Vector3(1.72, 2.10, 1.32)],
+		[Vector3(-50.0, -15.0, -118.0), -0.45, Vector3(1.80, 1.98, 1.38)],
+		[Vector3(-42.0, -21.0, -152.0), 0.85, Vector3(1.55, 1.65, 1.25)],
+		[Vector3(-35.0, -26.0, -174.0), 1.42, Vector3(1.30, 1.28, 1.15)],
+		[Vector3(-66.0, -4.0, -66.0), -0.62, Vector3(1.82, 1.95, 1.48)],
+		[Vector3(-70.0, -6.0, -120.0), 0.34, Vector3(1.85, 1.85, 1.45)],
 		# Receding East coastal limestone headland cliffs (leaving center-right ocean wide open!)
-		[Vector3(44.0, -19.0, -44.0), -0.42, Vector3(1.38, 1.48, 1.25)],
-		[Vector3(58.0, -21.0, -76.0), -0.68, Vector3(1.48, 1.45, 1.32)],
-		[Vector3(64.0, -26.0, -112.0), -0.55, Vector3(1.32, 1.22, 1.18)],
-		[Vector3(74.0, -10.0, -56.0), 0.25, Vector3(1.65, 1.55, 1.40)],
+		[Vector3(46.0, -20.0, -44.0), -0.68, Vector3(1.42, 1.52, 1.18)],
+		[Vector3(60.0, -22.0, -76.0), -1.15, Vector3(1.50, 1.48, 1.25)],
+		[Vector3(66.0, -27.0, -112.0), -0.55, Vector3(1.34, 1.24, 1.15)],
+		[Vector3(76.0, -11.0, -56.0), 0.45, Vector3(1.68, 1.55, 1.32)],
 	]
 	for spec: Array in cliff_specs:
 		var pos: Vector3 = spec[0]
