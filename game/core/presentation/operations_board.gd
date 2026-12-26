@@ -287,7 +287,11 @@ func _update_news(helpers: int, now: int) -> void:
 
 
 func _refresh_ticker() -> void:
-	var story := "LAST KNOWN STATUS" if _stale else ("↑ ↓ SELECT · ENTER GO" if _focused else _ticker_story)
+	var story := _ticker_story
+	if _stale:
+		story = "LAST KNOWN STATUS"
+	elif _focused:
+		story = "↑ ↓ SELECT · ENTER GO" if _can_choose(selected_key()) else "AGENT AWAY"
 	_fit(_ticker, story, 1.24)
 	var ticker_ink := GOLD.darkened(0.2) if _stale else GOLD
 	if _ticker.modulate != ticker_ink:
@@ -325,6 +329,8 @@ func _update_highlight() -> void:
 		_bars[i].visible = active
 		for half: MeshInstance3D in _slats[i]:
 			half.material_override = _selected_mat if active else null
+	if _focused:
+		_refresh_ticker()
 
 
 static func _elide(value: String, limit: int, fallback: String = "—") -> String:
@@ -482,7 +488,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			KEY_UP: move(-1)
 			KEY_RIGHT, KEY_PAGEDOWN: turn_page(1)
 			KEY_LEFT, KEY_PAGEUP: turn_page(-1)
-			KEY_ENTER, KEY_KP_ENTER: activate()
+			KEY_ENTER, KEY_KP_ENTER:
+				if not key.echo:
+					activate()
 			_: return
 	elif motion:
 		var hit := _hit_surface(motion.position)
@@ -497,6 +505,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			_update_highlight()
 			hovered.emit()
 		return
+	elif click and click.pressed and click.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		turn_page(1 if click.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1)
 	elif click and click.pressed and click.button_index == MOUSE_BUTTON_LEFT:
 		var hit := _hit_surface(click.position)
 		match hit.get("kind", ""):

@@ -99,6 +99,12 @@ func test_directory_selects_rows_turns_pages_and_chooses_live_agents() -> void:
 	check(board.selected_key() == "crew00" and "CREW00" in _visible_text(board), "Left turns to previous page")
 	_press(view, KEY_ENTER)
 	check(chosen == ["crew00"], "Enter chooses the selected seated agent")
+	var echo_enter := InputEventKey.new()
+	echo_enter.keycode = KEY_ENTER
+	echo_enter.pressed = true
+	echo_enter.echo = true
+	view.push_input(echo_enter)
+	check(chosen == ["crew00"], "held Enter echo does not trigger again")
 	_click(camera, Vector3(0, board._leaves[1].position.y, 0))
 	check(chosen == ["crew00", "crew01"] and board.selected_key() == "crew01", "row click selects and chooses that agent")
 	_click(camera, Vector3(0.91, 0.44, 0))

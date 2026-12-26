@@ -1024,8 +1024,10 @@ func _go(point: Vector3, target: Target = null) -> void:
 # Only the board knows where its individual flaps and page buttons are.
 # Keyboard activation and traversal already run through the desktop actions.
 func _board_input(event: InputEvent) -> bool:
-	return _session.has_input_focus and not _card.visible and not notes.visible and pointer.active == _rows and (
-		event.is_action("point") or event is InputEventMouseMotion
+	var wheel := event is InputEventMouseButton and (event as InputEventMouseButton).button_index in [
+		MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]
+	return _live_view() and pointer.active == _rows and (
+		event.is_action("point") or event is InputEventMouseMotion or wheel
 		or event.is_action("ui_page_up") or event.is_action("ui_page_down"))
 
 

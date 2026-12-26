@@ -119,15 +119,36 @@ func test_board_row_selection_paging_hover_and_cross_floor_jump() -> void:
 	check(is_equal_approx(eye.rotation.y, yaw_before), "Right arrow pages the board instead of turning the camera")
 	check(board.selected_key() in ["d", "away"], "Right arrow turns to the second page")
 
-	# Selecting the away row and pressing Enter does not jump or leave the board.
+	# Selecting the away row shows AGENT AWAY and pressing Enter does not jump or leave the board.
 	while board.selected_key() != "away":
 		root.push_input(_key(KEY_DOWN))
+	check(board._ticker.text == "AGENT AWAY", "highlighting an away row explains why it cannot be jumped to")
 	root.push_input(_key(KEY_ENTER))
 	check(controls.pointer.active == controls._rows and loader.binder.current_floor == 1,
 		"activating an away row stays at the board")
 
-	# Return to page 1, pick Ember on floor 2, and press Enter to jump across floors.
+	# Opening a modal over the focused board blocks board clicks from bleeding through.
 	root.push_input(_key(KEY_LEFT))
+	var palette_chord := _key(KEY_A, true)
+	palette_chord.ctrl_pressed = true
+	root.push_input(palette_chord)
+	check(controls.palette.visible, "Ctrl+Shift+A opens over the focused board")
+	var row0_under := board.to_global(Vector3(0.0, board._leaves[0].position.y, 0.0))
+	var modal_accepted: bool = board.accepts_input.call(_click(eye, row0_under))
+	check(not modal_accepted, "open modal blocks board mouse input")
+	root.push_input(_key(KEY_ESCAPE))
+	check(not controls.palette.visible, "closing modal returns to the focused board")
+	# Mouse wheel turns pages while focused on the board.
+	var wheel_down := InputEventMouseButton.new()
+	wheel_down.button_index = MOUSE_BUTTON_WHEEL_DOWN
+	wheel_down.pressed = true
+	root.push_input(wheel_down)
+	check(board.selected_key() in ["d", "away"], "mouse wheel down turns to the next page")
+	var wheel_up := InputEventMouseButton.new()
+	wheel_up.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel_up.pressed = true
+	root.push_input(wheel_up)
+	check(board.selected_key() == "a", "mouse wheel up returns to the first page")
 	while board.selected_key() != "e":
 		root.push_input(_key(KEY_DOWN))
 	root.push_input(_key(KEY_ENTER))
