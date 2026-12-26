@@ -40,6 +40,21 @@ func test_twelve_desks_per_floor_for_one_machine_only() -> void:
 	check(seats.occupant(0, 1) == "" and seats.occupant(5, 1) == "", "no such floor")
 
 
+func test_one_workspace_uses_twelve_desks_and_seven_couches_before_overflow() -> void:
+	for incremental: bool in [false, true]:
+		var seats := Seating.new()
+		var agents := {}
+		for i in range(1, 21):
+			agents["lead%02d" % i] = _lead("pc", "studio")
+			if incremental:
+				seats.reconcile(agents)
+				check(seats.floor_count == (1 if i < 20 else 2), "floor count after join %d" % i)
+		seats.reconcile(agents)
+		for i in range(1, 20):
+			check(seats.occupant(1, i) == "lead%02d" % i, "first-floor seat %d" % i)
+		check(seats.floor_count == 2 and seats.location("lead20") == Vector2i(2, 1), "only lead 20 opens a floor")
+
+
 func test_helpers_share_the_top_reachable_desk_even_with_broken_parent_links() -> void:
 	var agents := {
 		"top": {"machineId": "pc", "workspaceId": "a", "parentKey": null},
