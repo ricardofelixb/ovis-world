@@ -4,25 +4,26 @@ extends Node3D
 # so the main camera and sky probes render Costa's coastal mountain & ocean exterior while
 # interior-only reflection probes cleanly skip exterior geometry via ~District.DISTRICT_LAYER.
 const COASTAL_LAYER := 1 << 5
-const OCEAN_LEVEL := -36.0
+const OCEAN_LEVEL := -20.0
 
 # Villa clearance box: X in [-30.5, 18.2], Z in [-10.2, 7.0], Y >= -5.5 (including infinity terrace to Z = -9.8).
-# Kept 100% free of terrain, cliffs, boulders, cypresses, pines, and scrub.
+# Kept 100% free of terrain, cliffs, boulders, walls, cypresses, pines, bougainvillea, and scrub.
 const CLEARANCE_BOX := AABB(Vector3(-30.5, -5.5, -10.2), Vector3(48.7, 24.0, 17.2))
 const CLEARANCE_MARGIN := 0.35
 
-# Open north sea vista corridor: X in [-16.0, +16.0], Z in [-160.0, -10.2].
-# Zero trees, boulders, or cliff outcrops may encroach so 55-65% of the north panoramic window
-# opens onto the shimmering turquoise cove, Aegean sea, luxury yacht, sailboat, and wide sky.
-const VISTA_CORRIDOR := AABB(Vector3(-16.0, -40.0, -160.0), Vector3(32.0, 85.0, 149.8))
+# Open north sea vista corridor: X in [-16.0, +16.0], Z in [-260.0, -10.2], Y >= OCEAN_LEVEL + 0.2.
+# Zero above-water trees, boulders, walls, or cliff outcrops may encroach so the panoramic window
+# opens cleanly onto the shimmering turquoise cove, Aegean sea, luxury yacht, sailboat, and wide sky.
+# (Genuinely submerged seabed boulders sit strictly below OCEAN_LEVEL - 1.2.)
+const VISTA_CORRIDOR := AABB(Vector3(-16.0, OCEAN_LEVEL + 0.2, -260.0), Vector3(32.0, 85.0, 249.8))
 
-const YACHT_BASE_POS := Vector3(-7.8, OCEAN_LEVEL, -108.0)
+const YACHT_BASE_POS := Vector3(10.0, OCEAN_LEVEL, -246.0)
 const YACHT_BASE_YAW := -0.30
-const YACHT_SCALE := Vector3(0.78, 0.78, 0.78)
+const YACHT_SCALE := Vector3(0.92, 0.92, 0.92)
 
-const SAILBOAT_BASE_POS := Vector3(13.6, OCEAN_LEVEL, -126.0)
-const SAILBOAT_BASE_YAW := 0.58
-const SAILBOAT_SCALE := Vector3(0.92, 0.92, 0.92)
+const SAILBOAT_BASE_POS := Vector3(39.0, OCEAN_LEVEL, -268.0)
+const SAILBOAT_BASE_YAW := 0.56
+const SAILBOAT_SCALE := Vector3(1.10, 1.10, 1.10)
 
 const KIT_SCENE := preload("res://decor/coastal/coastal_kit.scn")
 const SEA_SHADER := preload("res://decor/coastal/mediterranean_sea.gdshader")
@@ -46,6 +47,7 @@ var _pine_bark_mat := StandardMaterial3D.new()
 var _yacht_white_mat := StandardMaterial3D.new()
 var _yacht_dark_mat := StandardMaterial3D.new()
 var _yacht_teak_mat := StandardMaterial3D.new()
+var _yacht_cushion_mat := StandardMaterial3D.new()
 var _yacht_chrome_mat := StandardMaterial3D.new()
 var _sail_canvas_mat := StandardMaterial3D.new()
 
@@ -57,6 +59,7 @@ var _static_foliage_mats: Dictionary[String, ShaderMaterial] = {}
 var _yacht_node: MeshInstance3D = null
 var _sailboat_node: MeshInstance3D = null
 var _yacht_night_light: OmniLight3D = null
+var _yacht_underwater_light: OmniLight3D = null
 var _low_detail_nodes: Array[Node3D] = []
 var _placed_bounds: Array[Dictionary] = []
 
@@ -89,6 +92,7 @@ func _ready() -> void:
 	_build_mediterranean_sea()
 	_build_distant_islands()
 	_build_karst_outcrops_and_boulders()
+	_build_dry_stone_walls_and_bougainvillea()
 	_build_mediterranean_flora()
 	_build_hero_vessels()
 	_apply_detail_visibility()
@@ -315,26 +319,30 @@ func _setup_materials() -> void:
 	_pine_bark_mat.roughness = 0.86
 	_pine_bark_mat.metallic_specular = 0.30
 
-	_yacht_white_mat.albedo_color = Color("f4f2ed")
-	_yacht_white_mat.roughness = 0.14
-	_yacht_white_mat.metallic_specular = 0.64
+	_yacht_white_mat.albedo_color = Color("fbfaf7")
+	_yacht_white_mat.roughness = 0.08
+	_yacht_white_mat.metallic_specular = 0.85
 	_yacht_white_mat.clearcoat_enabled = true
-	_yacht_white_mat.clearcoat = 0.65
-	_yacht_white_mat.clearcoat_roughness = 0.10
+	_yacht_white_mat.clearcoat = 1.0
+	_yacht_white_mat.clearcoat_roughness = 0.04
 
 	_yacht_dark_mat.albedo_color = Color("16202c")
-	_yacht_dark_mat.roughness = 0.20
+	_yacht_dark_mat.roughness = 0.18
 	_yacht_dark_mat.metallic = 0.08
 	_yacht_dark_mat.metallic_specular = 0.58
 
 	_yacht_teak_mat.albedo_color = Color("966a41")
-	_yacht_teak_mat.roughness = 0.64
+	_yacht_teak_mat.roughness = 0.62
 	_yacht_teak_mat.metallic_specular = 0.34
 
+	_yacht_cushion_mat.albedo_color = Color("ece6d8")
+	_yacht_cushion_mat.roughness = 0.76
+	_yacht_cushion_mat.metallic_specular = 0.22
+
 	_yacht_chrome_mat.albedo_color = Color("d5dce3")
-	_yacht_chrome_mat.roughness = 0.16
+	_yacht_chrome_mat.roughness = 0.14
 	_yacht_chrome_mat.metallic = 0.92
-	_yacht_chrome_mat.metallic_specular = 0.78
+	_yacht_chrome_mat.metallic_specular = 0.82
 
 	_sail_canvas_mat.albedo_color = Color("eeeae0")
 	_sail_canvas_mat.roughness = 0.74
@@ -372,6 +380,22 @@ func _setup_materials() -> void:
 			"sss": Color("687e54"),
 			"rough": 0.48,
 			"sway": 0.0,
+		},
+		"bougainvillea_leaf": {
+			"kind": 3,
+			"base": Color("0e260c"),
+			"tip": Color("214718"),
+			"sss": Color("2f5d1e"),
+			"rough": 0.48,
+			"sway": 0.06,
+		},
+		"bougainvillea_blossom": {
+			"kind": 4,
+			"base": Color("7d0833"),
+			"tip": Color("d81b60"),
+			"sss": Color("f03e7d"),
+			"rough": 0.54,
+			"sway": 0.075,
 		},
 	}
 
@@ -420,6 +444,7 @@ func _sync_atmosphere() -> void:
 	_sea_mat.set_shader_parameter(&"rain_amount", _rain)
 	_sea_mat.set_shader_parameter(&"daylight", _daylight)
 	_sea_mat.set_shader_parameter(&"golden_hour", _golden_hour)
+	_sea_mat.set_shader_parameter(&"cabin_glow", _cabin_glow)
 	_sea_mat.set_shader_parameter(&"sun_direction", _sun_dir)
 	_sea_mat.set_shader_parameter(&"moon_direction", moon_dir)
 	_sea_mat.set_shader_parameter(&"sun_color", sun_v)
@@ -438,6 +463,10 @@ func _sync_atmosphere() -> void:
 	if _yacht_night_light != null:
 		_yacht_night_light.visible = _cabin_glow > 0.04 and not _low_detail
 		_yacht_night_light.light_energy = 14.0 * _cabin_glow
+
+	if _yacht_underwater_light != null:
+		_yacht_underwater_light.visible = _cabin_glow > 0.04 and not _low_detail
+		_yacht_underwater_light.light_energy = 7.0 * _cabin_glow
 
 	for key: String in _foliage_mats.keys():
 		var fmat: ShaderMaterial = _foliage_mats[key]
@@ -511,6 +540,8 @@ func _material_for_key(key: String) -> Material:
 			return _yacht_dark_mat
 		"yacht_teak":
 			return _yacht_teak_mat
+		"yacht_cushion":
+			return _yacht_cushion_mat
 		"yacht_glass":
 			return _yacht_glass_mat
 		"yacht_chrome":
@@ -529,25 +560,26 @@ func _material_for_key(key: String) -> Material:
 
 func _west_headland_factor(x: float, z: float) -> float:
 	# Dramatic towering Mediterranean karst limestone cliff curving along the WEST flank
-	# (X < -18, curving north to Z = -180) and terminating in a stepped rocky promontory!
-	var curve_x := -26.0 - 14.0 * sin(clampf((-z - 20.0) / 145.0, 0.0, 1.0) * PI * 0.88)
-	# Keep central cove beach indent around Z = -60..-95 so translucent turquoise cove glows!
-	var beach_indent := 9.0 * exp(-pow((z + 72.0) / 28.0, 2.0))
+	# (X < -20, curving north to Z = -265) and terminating in a stepped rocky promontory framing the cove!
+	var t_n := clampf((-z - 18.0) / 238.0, 0.0, 1.0)
+	var curve_x := -28.0 - 16.0 * sin(t_n * PI * 0.85) + 4.0 * smoothstep(0.68, 1.0, t_n)
+	# Keep central cove beach indent around Z = -70..-135 so translucent turquoise cove glows!
+	var beach_indent := 10.0 * exp(-pow((z + 95.0) / 42.0, 2.0))
 	var edge_x := curve_x - beach_indent
-	var west_in := smoothstep(edge_x + 11.0, edge_x - 24.0, x)
-	var north_cut := 1.0 - smoothstep(-152.0, -184.0, z)
-	var south_join := smoothstep(75.0, -8.0, z)
+	var west_in := smoothstep(edge_x + 12.0, edge_x - 24.0, x)
+	var north_cut := 1.0 - smoothstep(-240.0, -278.0, z)
+	var south_join := smoothstep(78.0, -8.0, z)
 	return west_in * north_cut * south_join
 
 
 func _east_headland_factor(x: float, z: float) -> float:
-	# Receding stepped coastal limestone headland along the EAST flank (X > +18 to Z = -140),
+	# Stepped coastal limestone hillside & headland along the EAST flank (X > +19 to Z = -165),
 	# sweeping generously eastward so the center-right & eastern Aegean horizon stays wide open!
-	var t_n := clampf((-z - 12.0) / 128.0, 0.0, 1.0)
-	var curve_x := 26.0 + 34.0 * pow(maxf(t_n, 1e-6), 0.85) + 8.0 * sin(t_n * PI)
-	var east_in := smoothstep(curve_x - 8.0, curve_x + 28.0, x)
-	var north_cut := 1.0 - smoothstep(-108.0, -142.0, z)
-	var south_join := smoothstep(75.0, -6.0, z)
+	var t_n := clampf((-z - 10.0) / 150.0, 0.0, 1.0)
+	var curve_x := 23.0 + 44.0 * pow(maxf(t_n, 1e-6), 0.88) + 8.0 * sin(t_n * PI)
+	var east_in := smoothstep(curve_x - 7.0, curve_x + 26.0, x)
+	var north_cut := 1.0 - smoothstep(-132.0, -168.0, z)
+	var south_join := smoothstep(78.0, -6.0, z)
 	return east_in * north_cut * south_join
 
 
@@ -556,51 +588,55 @@ func terrain_height(x: float, z: float) -> float:
 	var n1 := sin(x * 0.035 + 0.4) * cos(z * 0.032 - 0.6)
 	var n2 := sin(x * 0.088 - z * 0.072 + 1.3) * 0.42
 	var n3 := cos(x * 0.19 + z * 0.17 - 0.5) * 0.16
-	var strata_step := sin((x * 0.06 + z * 0.05) * 2.5) * 0.9
+	var strata_step := sin((x * 0.06 + z * 0.05) * 2.5) * 0.85
 
-	# 1. Base seabed depth profile: slopes from shallow luminous cove (-38m) into deep Aegean (-56m).
-	var deep_sea_t := smoothstep(-58.0, -172.0, z)
-	var seabed_y := lerpf(-37.8, -55.0, deep_sea_t) + 0.65 * n1 + 0.35 * n2
+	# 1. Base seabed depth profile: slopes from luminous shallow turquoise cove (-22m) into deep Aegean (-38m).
+	var deep_sea_t := smoothstep(-165.0, -310.0, z)
+	var seabed_y := lerpf(OCEAN_LEVEL - 2.2, OCEAN_LEVEL - 18.0, deep_sea_t) + 0.55 * n1 + 0.30 * n2
 
-	# 2. Villa coastal mountain perch & plunging north cliff drop (36 m above sea level!).
-	# South of Z = -10.2 the mountain terrace holds the villa foundation (~ -5.8m) and rises softly
-	# into terraced Mediterranean hillsides behind & flanking the villa (Z > +10, |X| > 32).
+	# 2. Villa coastal mountain perch & plunging north cliff drop (20 m above sea level!).
+	# South of Z = -10.2 the mountain terrace holds the villa foundation (~ -5.8m) and rises organically
+	# into terraced Mediterranean hillsides flanking & behind the villa (Z > +10, |X| > 22).
 	var perch_north_drop := 1.0 - smoothstep(-10.5, -52.0, z)
-	var perch_span_x := 1.0 - smoothstep(42.0, 96.0, absf(x + 6.0))
-	var south_hill := smoothstep(10.0, 88.0, z) * (14.0 + 6.0 * n1 + 2.5 * n2)
-	var perch_y := -5.8 + south_hill + 2.4 * n1 + 1.1 * n2 + strata_step * 0.45
-	# Steep rocky cliff ramp plunging from villa terrace edge (Z=-10.2) down to cove water (Z=-50).
+	var perch_span_x := 1.0 - smoothstep(42.0, 98.0, absf(x + 5.0))
+	var south_hill := smoothstep(8.0, 86.0, z) * (15.0 + 5.5 * n1 + 2.2 * n2)
+	var perch_y := -5.8 + south_hill + 2.2 * n1 + 1.0 * n2 + strata_step * 0.40
 	var h := lerpf(seabed_y, perch_y, clampf(perch_north_drop * (0.35 + 0.65 * perch_span_x), 0.0, 1.0))
 
-	# 3. Dramatic West Karst Headland (towering 46-62 m above ocean = Y +10..+26 m!).
+	# 3. Dramatic West Karst Headland (towering 38-50 m above ocean = Y +18..+30 m!).
 	var west_f := _west_headland_factor(x, z)
 	if west_f > 0.001:
-		# Dramatic sheer karst cliff height tapering naturally toward the northern promontory tip!
-		var tip_taper := 1.0 - 0.58 * smoothstep(-85.0, -172.0, z)
-		var west_crest := (18.5 + 8.5 * smoothstep(-32.0, -88.0, x) + 4.2 * n1 + 2.1 * n2) * tip_taper
-		var cliff_profile := pow(maxf(west_f, 1e-6), 0.58)
+		var tip_taper := 1.0 - 0.56 * smoothstep(-125.0, -268.0, z)
+		var west_crest := (19.0 + 9.0 * smoothstep(-34.0, -92.0, x) + 4.0 * n1 + 2.0 * n2) * tip_taper
+		var cliff_profile := pow(maxf(west_f, 1e-6), 0.56)
 		var west_y := lerpf(seabed_y, west_crest, cliff_profile)
 		h = maxf(h, west_y)
 
-	# 4. East Flanking Karst Headland (lower coastal ridge opening onto expansive eastern sea!).
+	# 4. East Flanking Hillside & Karst Headland (terraced slope outside Sea Terrace, sweeping open to east sea!).
 	var east_f := _east_headland_factor(x, z)
 	if east_f > 0.001:
-		var tip_taper := 1.0 - 0.72 * smoothstep(-48.0, -135.0, z)
-		var east_crest := (4.5 + 7.5 * smoothstep(42.0, 96.0, x) + 2.8 * n1 + 1.4 * n2) * tip_taper
-		var cliff_profile := pow(maxf(east_f, 1e-6), 0.70)
+		var tip_taper := 1.0 - 0.72 * smoothstep(-58.0, -162.0, z)
+		var east_crest := (5.8 + 8.0 * smoothstep(32.0, 94.0, x) + 2.6 * n1 + 1.3 * n2) * tip_taper
+		var cliff_profile := pow(maxf(east_f, 1e-6), 0.68)
 		var east_y := lerpf(seabed_y, east_crest, cliff_profile)
 		h = maxf(h, east_y)
 
-	# 5. Small sunny pale-limestone pebble cove beach nestled at base of west cliff (Z ~ -58..-84, X ~ -22..-34)!
-	var cove_beach := exp(-pow((x + 28.0) / 9.5, 2.0) - pow((z + 68.0) / 14.0, 2.0))
-	h = lerpf(h, OCEAN_LEVEL + 0.65 + 0.45 * n3, cove_beach * 0.48)
+	# 5. Sunny pale-limestone pebble cove beach nestled at base of west cliff (Z ~ -72..-118, X ~ -24..-36)!
+	var cove_beach := exp(-pow((x + 30.0) / 11.0, 2.0) - pow((z + 92.0) / 22.0, 2.0))
+	h = lerpf(h, OCEAN_LEVEL + 0.65 + 0.40 * n3, cove_beach * 0.50)
 
-	# 6. Keep central turquoise cove corridor (X in [-16..+16], Z in [-155..-52]) cleanly submerged
-	# so translucent turquoise shallow shelf glows evenly from Z = -52..-125!
-	var cove_open := (1.0 - smoothstep(14.5, 21.0, absf(x))) * smoothstep(-46.0, -64.0, z) * (1.0 - smoothstep(-148.0, -178.0, z))
+	# 6. Crystal-clear shallow turquoise cove shelf (1.6..3.6 m deep!) stretching out around the yacht & cove
+	# so sunlit pale sandbars, pebbles & 3D submerged boulders glow clearly right from Arrival, Sea Vista & closeups!
+	var cove_open := (1.0 - smoothstep(24.0, 48.0, absf(x - 10.0))) * smoothstep(-48.0, -68.0, z) * (1.0 - smoothstep(-272.0, -304.0, z))
 	if cove_open > 0.001:
-		var shallow_shelf := lerpf(OCEAN_LEVEL - 1.6, OCEAN_LEVEL - 8.2, smoothstep(-52.0, -138.0, z))
+		var sandbar_bump := 0.45 * sin(x * 0.085 + 0.7) * cos(z * 0.045 - 0.4) + 0.22 * n3
+		var shallow_shelf := lerpf(OCEAN_LEVEL - 1.7, OCEAN_LEVEL - 3.2, smoothstep(-58.0, -258.0, z)) + sandbar_bump
 		h = lerpf(h, minf(h, shallow_shelf), cove_open)
+	# Sunlit shallow sandbar shoal right around the yacht anchorage (depth ~2.0..2.9m) for crystal seabed closeups!
+	var yacht_shoal := exp(-pow((x - YACHT_BASE_POS.x) / 34.0, 2.0) - pow((z - YACHT_BASE_POS.z) / 32.0, 2.0))
+	if yacht_shoal > 0.01:
+		var shoal_y := OCEAN_LEVEL - 2.35 + 0.32 * sin(x * 0.18 + 0.5) * cos(z * 0.15 - 0.3)
+		h = lerpf(h, shoal_y, yacht_shoal * 0.85)
 
 	# 7. Strictly flatten villa foundation pad below CLEARANCE_BOX bottom (Y = -5.5m).
 	var dx := maxf(maxf(-30.5 - x, x - 18.2), 0.0)
@@ -618,11 +654,11 @@ func terrain_height(x: float, z: float) -> float:
 
 
 func _build_coastal_terrain() -> void:
-	var grid_x := 172
-	var grid_z := 164
-	var min_x := -210.0
-	var max_x := 190.0
-	var min_z := -220.0
+	var grid_x := 180
+	var grid_z := 196
+	var min_x := -230.0
+	var max_x := 210.0
+	var min_z := -320.0
 	var max_z := 110.0
 
 	var st := SurfaceTool.new()
@@ -695,14 +731,14 @@ func _build_mediterranean_sea() -> void:
 		var z := zs[iz]
 		for ix: int in nx + 1:
 			var x := xs[ix]
-			var bed_y := terrain_height(x, z) if (absf(x) < 215.0 and z > -225.0 and z < 115.0) else -58.0
+			var bed_y := terrain_height(x, z) if (absf(x) < 225.0 and z > -325.0 and z < 115.0) else (OCEAN_LEVEL - 22.0)
 			var raw_depth := OCEAN_LEVEL - bed_y
-			# Normalize depth over 13.5m so shallow cove (0..4.5m) glows luminous turquoise/aquamarine
+			# Normalize depth over 13.5m so shallow cove (0..4.5m) glows crystal-clear turquoise/aquamarine
 			# and open Aegean (>12m) reads deep sapphire-cobalt!
 			var norm_depth := clampf(raw_depth / 13.5, 0.0, 1.0)
 			# Extra surf foam cue near steep cliff bases & sea-stack islets!
-			var near_west_stack := exp(-pow((x + 31.0) / 14.0, 2.0) - pow((z + 158.0) / 16.0, 2.0))
-			var near_east_stack := exp(-pow((x - 28.0) / 12.0, 2.0) - pow((z + 132.0) / 14.0, 2.0))
+			var near_west_stack := exp(-pow((x + 34.0) / 14.0, 2.0) - pow((z + 245.0) / 16.0, 2.0))
+			var near_east_stack := exp(-pow((x - 52.0) / 12.0, 2.0) - pow((z + 150.0) / 14.0, 2.0))
 			var cliff_foam := clampf(maxf(1.0 - smoothstep(0.0, 3.2, raw_depth), maxf(near_west_stack, near_east_stack)), 0.0, 1.0)
 			st.set_normal(Vector3.UP)
 			st.set_uv(Vector2(x * 0.02, z * 0.02))
@@ -888,7 +924,7 @@ func _commit_batch(
 		return
 	var shadow_mode := GeometryInstance3D.SHADOW_CASTING_SETTING_ON if cast_shadows else GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	var gi := GeometryInstance3D.GI_MODE_STATIC if kind in [
-		"KarstCliffOutcrop", "LimestoneSeaStack", "LimestoneBoulderA", "TerraceWallRock"
+		"KarstCliffOutcrop", "LimestoneSeaStack", "LimestoneBoulderA", "TerraceWallRock", "DryStoneWall"
 	] else GeometryInstance3D.GI_MODE_DISABLED
 
 	if frames.size() < 8:
@@ -971,19 +1007,19 @@ func _build_karst_outcrops_and_boulders() -> void:
 
 	# Hero sheer angular karst limestone cliff outcrops deeply embedded into the West & East headlands!
 	var cliff_specs := [
-		# West monumental sheer fractured cliff wall plunging straight into turquoise cove
-		[Vector3(-43.5, -19.5, -48.0), 0.48, Vector3(1.50, 1.85, 1.20)],
-		[Vector3(-49.5, -14.5, -82.0), 1.12, Vector3(1.72, 2.10, 1.32)],
-		[Vector3(-50.0, -15.0, -118.0), -0.45, Vector3(1.80, 1.98, 1.38)],
-		[Vector3(-42.0, -21.0, -152.0), 0.85, Vector3(1.55, 1.65, 1.25)],
-		[Vector3(-35.0, -26.0, -174.0), 1.42, Vector3(1.30, 1.28, 1.15)],
-		[Vector3(-66.0, -4.0, -66.0), -0.62, Vector3(1.82, 1.95, 1.48)],
-		[Vector3(-70.0, -6.0, -120.0), 0.34, Vector3(1.85, 1.85, 1.45)],
+		# West monumental sheer fractured cliff wall plunging straight into turquoise cove (out to Z=-258!)
+		[Vector3(-44.0, -8.0, -52.0), 0.48, Vector3(1.50, 1.70, 1.20)],
+		[Vector3(-52.0, -4.5, -96.0), 1.12, Vector3(1.78, 1.92, 1.38)],
+		[Vector3(-54.0, -5.0, -148.0), -0.45, Vector3(1.88, 1.85, 1.44)],
+		[Vector3(-48.0, -8.5, -198.0), 0.85, Vector3(1.68, 1.58, 1.32)],
+		[Vector3(-39.0, -12.5, -242.0), 1.42, Vector3(1.42, 1.24, 1.18)],
+		[Vector3(-68.0, 4.5, -72.0), -0.62, Vector3(1.82, 1.85, 1.48)],
+		[Vector3(-72.0, 2.5, -135.0), 0.34, Vector3(1.85, 1.75, 1.45)],
 		# Receding East coastal limestone headland cliffs (leaving center-right ocean wide open!)
-		[Vector3(46.0, -20.0, -44.0), -0.68, Vector3(1.42, 1.52, 1.18)],
-		[Vector3(60.0, -22.0, -76.0), -1.15, Vector3(1.50, 1.48, 1.25)],
-		[Vector3(66.0, -27.0, -112.0), -0.55, Vector3(1.34, 1.24, 1.15)],
-		[Vector3(76.0, -11.0, -56.0), 0.45, Vector3(1.68, 1.55, 1.32)],
+		[Vector3(46.0, -9.0, -44.0), -0.68, Vector3(1.42, 1.42, 1.18)],
+		[Vector3(62.0, -11.0, -84.0), -1.15, Vector3(1.52, 1.38, 1.25)],
+		[Vector3(72.0, -14.5, -132.0), -0.55, Vector3(1.34, 1.18, 1.15)],
+		[Vector3(78.0, -3.5, -56.0), 0.45, Vector3(1.68, 1.45, 1.32)],
 	]
 	for spec: Array in cliff_specs:
 		var pos: Vector3 = spec[0]
@@ -993,12 +1029,12 @@ func _build_karst_outcrops_and_boulders() -> void:
 
 	# Iconic karst limestone sea-stacks & islets rising out of the turquoise water near headland tips!
 	var sea_stack_specs := [
-		[Vector3(-28.5, OCEAN_LEVEL + 2.2, -162.0), 0.40, Vector3(1.18, 1.28, 1.12)],
-		[Vector3(-23.5, OCEAN_LEVEL + 0.4, -174.0), 1.35, Vector3(0.75, 0.72, 0.80)],
-		[Vector3(-34.0, OCEAN_LEVEL + 1.2, -135.0), -0.55, Vector3(0.88, 0.92, 0.85)],
-		[Vector3(-27.0, OCEAN_LEVEL - 0.1, -96.0), 0.85, Vector3(0.62, 0.55, 0.68)],
-		[Vector3(46.0, OCEAN_LEVEL + 1.4, -124.0), -0.82, Vector3(0.95, 1.02, 0.90)],
-		[Vector3(54.0, OCEAN_LEVEL + 0.4, -138.0), 2.10, Vector3(0.70, 0.68, 0.74)],
+		[Vector3(-33.5, OCEAN_LEVEL + 2.2, -252.0), 0.40, Vector3(1.22, 1.30, 1.15)],
+		[Vector3(-26.5, OCEAN_LEVEL + 0.5, -266.0), 1.35, Vector3(0.78, 0.74, 0.82)],
+		[Vector3(-37.0, OCEAN_LEVEL + 1.4, -205.0), -0.55, Vector3(0.92, 0.96, 0.88)],
+		[Vector3(-31.0, OCEAN_LEVEL + 0.2, -145.0), 0.85, Vector3(0.68, 0.60, 0.72)],
+		[Vector3(54.0, OCEAN_LEVEL + 1.4, -146.0), -0.82, Vector3(0.95, 1.02, 0.90)],
+		[Vector3(62.0, OCEAN_LEVEL + 0.4, -162.0), 2.10, Vector3(0.70, 0.68, 0.74)],
 	]
 	for spec: Array in sea_stack_specs:
 		var pos: Vector3 = spec[0]
@@ -1014,6 +1050,12 @@ func _build_karst_outcrops_and_boulders() -> void:
 		[Vector3(23.5, 0.0, 4.8), -0.55, Vector3(1.40, 1.22, 1.28)],
 		[Vector3(-22.0, 0.0, -14.5), 0.30, Vector3(1.25, 1.15, 1.20)],
 		[Vector3(21.5, 0.0, -14.2), -0.35, Vector3(1.25, 1.15, 1.20)],
+		# Prominent hillside outcrop rocks breaking up East & West slopes outside villa windows
+		[Vector3(28.5, 0.0, -11.0), 0.62, Vector3(1.45, 1.15, 1.30)],
+		[Vector3(35.0, 0.0, -3.5), -0.45, Vector3(1.65, 1.25, 1.35)],
+		[Vector3(32.0, 0.0, 6.5), 1.10, Vector3(1.50, 1.18, 1.25)],
+		[Vector3(-40.5, 0.0, -18.0), -0.75, Vector3(1.60, 1.28, 1.38)],
+		[Vector3(-42.0, 0.0, -4.0), 0.38, Vector3(1.55, 1.22, 1.30)],
 	]
 	for spec: Array in wall_rock_specs:
 		var pos: Vector3 = spec[0]
@@ -1022,34 +1064,246 @@ func _build_karst_outcrops_and_boulders() -> void:
 		pos.y = terrain_height(pos.x, pos.z) - 0.45 * sc.y
 		_try_add("TerraceWallRock", _make_xform(pos, yaw, sc), wall_f, wall_t, Color(_rng.randf(), _rng.randf(), 0.0, 1.0), 0.15)
 
-	# Scattered karst limestone boulders along rocky cliff ledges, waterline coves & mountain slopes!
-	for _i: int in 92:
-		var ang := _rng.randf_range(0.0, TAU)
-		var rad := _rng.randf_range(20.0, 128.0)
-		var x := -5.0 + cos(ang) * rad
-		var z := -34.0 + sin(ang) * rad
+	# 1. Dense pale karst limestone scree boulders across visible East & West hillsides (Sea Terrace / Arch Gallery / Cliff Study)!
+	for _i: int in 115:
+		var east_side := _i < 60
+		var x := _rng.randf_range(21.5, 62.0) if east_side else _rng.randf_range(-64.0, -34.0)
+		var z := _rng.randf_range(-36.0, 22.0) if east_side else _rng.randf_range(-56.0, 14.0)
 		var y := terrain_height(x, z)
-		if y < OCEAN_LEVEL - 1.2:
+		if y < OCEAN_LEVEL + 2.0:
 			continue
-		var s := _rng.randf_range(0.82, 2.05)
-		var pos := Vector3(x, y - 0.35 * s, z)
+		var s := _rng.randf_range(0.42, 1.25)
+		# Embed deeply (-0.58*s) so boulders seat organically into steep slopes with zero exposed bottoms!
+		var pos := Vector3(x, y - 0.58 * s, z)
 		var xf := _make_xform(
 			pos,
 			_rng.randf_range(0.0, TAU),
-			Vector3(s * _rng.randf_range(0.85, 1.22), s * _rng.randf_range(0.75, 1.15), s * _rng.randf_range(0.85, 1.22)),
+			Vector3(s * _rng.randf_range(0.85, 1.30), s * _rng.randf_range(0.60, 0.95), s * _rng.randf_range(0.85, 1.25)),
+			_rng.randf_range(-0.18, 0.18),
+			_rng.randf_range(-0.18, 0.18),
+		)
+		_try_add("LimestoneBoulderA", xf, boulder_f, boulder_t, Color(_rng.randf(), _rng.randf(), 0.0, 1.0), 0.12)
+
+	# 2. Wider coastal cliff-ledge & shoreline boulders
+	for _i: int in 80:
+		var ang := _rng.randf_range(0.0, TAU)
+		var rad := _rng.randf_range(26.0, 145.0)
+		var x := -5.0 + cos(ang) * rad
+		var z := -48.0 + sin(ang) * rad
+		var y := terrain_height(x, z)
+		if y < OCEAN_LEVEL - 0.8:
+			continue
+		var s := _rng.randf_range(0.75, 1.75)
+		var pos := Vector3(x, y - 0.58 * s, z)
+		var xf := _make_xform(
+			pos,
+			_rng.randf_range(0.0, TAU),
+			Vector3(s * _rng.randf_range(0.85, 1.22), s * _rng.randf_range(0.70, 1.05), s * _rng.randf_range(0.85, 1.22)),
 			_rng.randf_range(-0.14, 0.14),
 			_rng.randf_range(-0.14, 0.14),
 		)
 		_try_add("LimestoneBoulderA", xf, boulder_f, boulder_t, Color(_rng.randf(), _rng.randf(), 0.0, 1.0), 0.15)
 
+	# 3. 3D Submerged Limestone Seabed Boulders clearly visible through crystal-clear shallow turquoise water (< 4.5m)!
+	var sub_boulder_f: Array[Transform3D] = []
+	var sub_boulder_t := PackedColorArray()
+	# 3a. Hero curated submerged limestone reef boulder clusters right around the yacht anchorage (1.4..2.8m deep!)
+	var hero_reef_offsets := [
+		[Vector2(11.0, 11.5), 1.35],
+		[Vector2(14.5, 13.0), 0.95],
+		[Vector2(18.0, 8.5),  1.45],
+		[Vector2(21.5, 10.5), 1.05],
+		[Vector2(6.0,  14.5), 1.25],
+		[Vector2(1.5,  16.0), 0.90],
+		[Vector2(-5.5, 13.5), 1.30],
+		[Vector2(-9.0, 15.0), 0.95],
+		[Vector2(-15.5, 10.5), 1.40],
+		[Vector2(-19.5, 7.5), 1.10],
+		[Vector2(15.5, 19.5), 1.50],
+		[Vector2(9.5,  21.5), 1.15],
+		[Vector2(-2.0, 21.0), 1.35],
+		[Vector2(24.0, 4.0),  1.30],
+		[Vector2(26.5, -2.5), 1.25],
+		[Vector2(-22.0, -4.0), 1.45],
+	]
+	for hreef: Array in hero_reef_offsets:
+		var off: Vector2 = hreef[0]
+		var s: float = hreef[1]
+		var x := YACHT_BASE_POS.x + off.x
+		var z := YACHT_BASE_POS.z + off.y
+		var y := terrain_height(x, z)
+		var sy := s * 0.56
+		if y + 0.85 * sy > OCEAN_LEVEL - 0.55:
+			continue
+		var xf := _make_xform(
+			Vector3(x, y - 0.14 * sy, z),
+			_rng.randf_range(0.0, TAU),
+			Vector3(s * 1.18, sy, s * 1.05),
+			_rng.randf_range(-0.10, 0.10),
+			_rng.randf_range(-0.10, 0.10),
+		)
+		_try_add("LimestoneBoulderA", xf, sub_boulder_f, sub_boulder_t, Color(_rng.randf(), _rng.randf(), 0.0, 1.0), 0.08)
+
+	# 3b. Wider shallow-reef limestone boulders around the yacht anchorage (radius 10..38m around yacht, 1.5..3.2m deep!)
+	for i_y: int in 36:
+		var ang := (float(i_y) / 36.0) * TAU + _rng.randf_range(-0.14, 0.14)
+		var rad := _rng.randf_range(9.5, 36.0)
+		var x := YACHT_BASE_POS.x + cos(ang) * rad
+		var z := YACHT_BASE_POS.z + sin(ang) * rad
+		var y := terrain_height(x, z)
+		var depth := OCEAN_LEVEL - y
+		if depth < 1.35 or depth > 4.2:
+			continue
+		var s := _rng.randf_range(0.65, 1.55)
+		var sy := s * _rng.randf_range(0.42, 0.68)
+		var top_est := y + 0.85 * sy
+		if top_est > OCEAN_LEVEL - 0.65:
+			continue
+		var pos := Vector3(x, y - 0.18 * sy, z)
+		var xf := _make_xform(
+			pos,
+			_rng.randf_range(0.0, TAU),
+			Vector3(s * _rng.randf_range(0.9, 1.4), sy, s * _rng.randf_range(0.9, 1.35)),
+			_rng.randf_range(-0.12, 0.12),
+			_rng.randf_range(-0.12, 0.12),
+		)
+		_try_add("LimestoneBoulderA", xf, sub_boulder_f, sub_boulder_t, Color(_rng.randf(), _rng.randf(), 0.0, 1.0), 0.10)
+
+	# 3b. Wider shallow cove seabed boulders across the luminous turquoise cove shelf
+	for _i: int in 64:
+		var x := _rng.randf_range(-34.0, 48.0)
+		var z := _rng.randf_range(-275.0, -56.0)
+		var y := terrain_height(x, z)
+		var depth := OCEAN_LEVEL - y
+		if depth < 1.55 or depth > 4.45:
+			continue
+		var s := _rng.randf_range(0.60, 1.45)
+		var sy := s * _rng.randf_range(0.45, 0.72)
+		if y + 0.85 * sy > OCEAN_LEVEL - 0.75:
+			continue
+		var pos := Vector3(x, y - 0.22 * sy, z)
+		var xf := _make_xform(
+			pos,
+			_rng.randf_range(0.0, TAU),
+			Vector3(s * _rng.randf_range(0.9, 1.35), sy, s * _rng.randf_range(0.9, 1.30)),
+			_rng.randf_range(-0.12, 0.12),
+			_rng.randf_range(-0.12, 0.12),
+		)
+		_try_add("LimestoneBoulderA", xf, sub_boulder_f, sub_boulder_t, Color(_rng.randf(), _rng.randf(), 0.0, 1.0), 0.10)
+
 	_commit_batch("KarstCliffOutcrops", "KarstCliffOutcrop", cliff_f, cliff_t, true, false)
 	_commit_batch("LimestoneSeaStacks", "LimestoneSeaStack", stack_f, stack_t, true, false)
 	_commit_batch("TerraceWallRocks", "TerraceWallRock", wall_f, wall_t, true, false)
 	_commit_batch("LimestoneBoulders", "LimestoneBoulderA", boulder_f, boulder_t, true, true)
+	_commit_batch("SubmergedSeabedBoulders", "LimestoneBoulderA", sub_boulder_f, sub_boulder_t, false, true)
 
 
 # ---------------------------------------------------------------------------
-# Mediterranean Flora: Italian Cypresses, Umbrella Stone Pines & Olive Scrub
+# Stepped Dry-Stacked Limestone Retaining Walls & Cascading Bougainvillea
+# ---------------------------------------------------------------------------
+
+func _build_dry_stone_walls_and_bougainvillea() -> void:
+	var wall_f: Array[Transform3D] = []
+	var wall_t := PackedColorArray()
+	var boug_f: Array[Transform3D] = []
+	var boug_t := PackedColorArray()
+
+	# Organic terraced dry-stacked limestone retaining walls stepping across BOTH East & West hillsides
+	# visible outside Sea Terrace, Arch Gallery, and Cliff Study!
+	# Format: [x, z, yaw_rad, scale_vec, drape_bougainvillea_side (+1 or -1 or 0)]
+	# Note: SM_DryStoneWall runs along local X; SM_BougainvilleaCascade cascades toward local +Z (Blender +Y -> Godot -Z!).
+	# In glTF/Godot export, Blender +Y maps to Godot -Z, so local -Z is the cascade drop side!
+	var terrace_wall_specs := [
+		# --- EAST HILLSIDE (outside Sea Terrace: X in +23..+46, Z in -22..+12) ---
+		# Lower terrace wall tier hugging the slope closest to Sea Terrace!
+		[24.8, -11.5, 1.36, Vector3(1.05, 1.05, 1.05), 1],
+		[26.2, -4.4,  1.48, Vector3(1.08, 1.08, 1.05), 1],
+		[26.8,  2.8,  1.62, Vector3(1.05, 1.04, 1.05), 1],
+		[26.0,  9.8,  1.74, Vector3(1.02, 1.00, 1.05), 0],
+		# Middle stepped retaining terrace wall tier rising organically up the East slope!
+		[31.8, -15.0, 1.28, Vector3(1.12, 1.15, 1.08), 1],
+		[33.8, -7.8,  1.44, Vector3(1.14, 1.18, 1.08), 1],
+		[34.6, -0.4,  1.56, Vector3(1.12, 1.14, 1.08), 1],
+		[34.0,  7.0,  1.68, Vector3(1.10, 1.10, 1.08), 1],
+		# Upper hillside stone wall tier crowning the mid-upper East slope!
+		[40.4, -12.2, 1.38, Vector3(1.18, 1.20, 1.10), 1],
+		[41.8, -4.2,  1.52, Vector3(1.18, 1.22, 1.10), 0],
+		[41.4,  3.8,  1.64, Vector3(1.15, 1.18, 1.10), 1],
+		# --- WEST HILLSIDE (outside Arch Gallery & Cliff Study: X in -35..-56, Z in -38..+10) ---
+		# Lower west retaining terrace wall tier!
+		[-34.8, -26.5, -1.16, Vector3(1.10, 1.15, 1.06), 1],
+		[-36.8, -19.2, -1.28, Vector3(1.10, 1.14, 1.06), 1],
+		[-38.4, -11.6, -1.42, Vector3(1.10, 1.14, 1.06), 1],
+		[-39.2, -3.8,  -1.56, Vector3(1.08, 1.10, 1.06), 1],
+		[-38.4,  4.0,  -1.70, Vector3(1.05, 1.06, 1.06), 1],
+		# Upper west retaining terrace wall tier stepping along the dramatic karst hillside!
+		[-42.5, -34.0, -1.12, Vector3(1.16, 1.24, 1.10), 1],
+		[-45.0, -25.8, -1.24, Vector3(1.16, 1.24, 1.10), 1],
+		[-46.8, -17.5, -1.36, Vector3(1.18, 1.24, 1.10), 1],
+		[-47.8, -9.2,  -1.50, Vector3(1.16, 1.20, 1.10), 1],
+		[-47.2, -1.0,  -1.64, Vector3(1.14, 1.16, 1.10), 1],
+	]
+
+	for spec: Array in terrace_wall_specs:
+		var wx: float = spec[0]
+		var wz: float = spec[1]
+		var yaw: float = spec[2]
+		var sc: Vector3 = spec[3]
+		var drape: int = spec[4]
+		var wy := terrain_height(wx, wz)
+		if wy < OCEAN_LEVEL + 3.0:
+			continue
+		# Sink wall base solidly (-0.30m) so its 0.65m footing roots deeply into sloped hillsides with zero gaps!
+		var wall_pos := Vector3(wx, wy - 0.30, wz)
+		var wall_xf := _make_xform(wall_pos, yaw, sc)
+		if not _try_add("DryStoneWall", wall_xf, wall_f, wall_t, Color(_rng.randf(), _rng.randf(), 0.0, 1.0), 0.15):
+			continue
+
+		# Drape lush cascading bougainvillea over the wall coping facing the villa!
+		if drape != 0:
+			var inward_yaw := yaw if wx > 0.0 else (yaw + PI)
+			# Place 1-2 overlapping cascades along the wall crest so blossoms tumble organically down the stone face
+			var offsets := [-1.55, 1.55] if _rng.randf() < 0.72 else [0.15]
+			for u_off: float in offsets:
+				var along_dir := Vector3(cos(yaw), 0.0, -sin(yaw))
+				var bx := wx + along_dir.x * u_off
+				var bz := wz + along_dir.z * u_off
+				var by := terrain_height(bx, bz) + 1.12 * sc.y
+				var bs := _rng.randf_range(0.85, 1.24)
+				var boug_xf := _make_xform(
+					Vector3(bx, by, bz),
+					inward_yaw + _rng.randf_range(-0.22, 0.22),
+					Vector3(bs, bs * _rng.randf_range(0.90, 1.15), bs),
+				)
+				_try_add("BougainvilleaCascade", boug_xf, boug_f, boug_t, Color(_rng.randf(), _rng.randf(), 0.0, 1.0), 0.12)
+
+	# Extra hero bougainvillea cascades spilling over flanking terrace cliff ledges visible from Arrival & Sea Terrace!
+	var hero_boug_specs := [
+		[Vector3(21.2, 0.0, -13.5), 1.05, 1.15],
+		[Vector3(22.6, 0.0, -5.2), 1.48, 1.12],
+		[Vector3(23.2, 0.0, 4.4), 1.68, 1.05],
+		[Vector3(-33.8, 0.0, -13.2), -1.15, 1.18],
+		[Vector3(-34.6, 0.0, -5.6), -1.52, 1.14],
+		[Vector3(-35.2, 0.0, 4.2), -1.68, 1.08],
+		[Vector3(-23.0, 0.0, -15.2), -0.65, 1.10],
+	]
+	for hspec: Array in hero_boug_specs:
+		var p: Vector3 = hspec[0]
+		var yaw: float = hspec[1]
+		var s: float = hspec[2]
+		var ty := terrain_height(p.x, p.z)
+		if ty < OCEAN_LEVEL + 3.0:
+			continue
+		p.y = ty + 0.55
+		var xf := _make_xform(p, yaw, Vector3(s, s, s))
+		_try_add("BougainvilleaCascade", xf, boug_f, boug_t, Color(_rng.randf(), _rng.randf(), 0.0, 1.0), 0.12)
+
+	_commit_batch("DryStoneWalls", "DryStoneWall", wall_f, wall_t, true, false)
+	_commit_batch("BougainvilleaCascades", "BougainvilleaCascade", boug_f, boug_t, true, false)
+
+
+# ---------------------------------------------------------------------------
+# Mediterranean Flora: Italian Cypresses, Umbrella Stone Pines, Maquis & Olive Scrub
 # ---------------------------------------------------------------------------
 
 func _build_mediterranean_flora() -> void:
@@ -1061,6 +1315,8 @@ func _build_mediterranean_flora() -> void:
 	var pine_t := PackedColorArray()
 	var olive_f: Array[Transform3D] = []
 	var olive_t := PackedColorArray()
+	var maquis_f: Array[Transform3D] = []
+	var maquis_t := PackedColorArray()
 
 	# 1. Hero foreground framing Italian cypresses & sculpted right-hand Mediterranean umbrella stone pine
 	# flanking the infinity terrace outside the open X in [-16..+16] vista corridor (matches BOTH concepts!).
@@ -1079,14 +1335,15 @@ func _build_mediterranean_flora() -> void:
 		["ItalianCypressTall", Vector3(-44.0, 0.0, -52.0), 0.92, 1.24],
 		["ItalianCypressSlim", Vector3(-48.5, 0.0, -64.0), 2.84, 1.20],
 		["StonePineUmbrella", Vector3(-52.0, 0.0, -58.0), 0.42, 1.22],
-		["StonePineUmbrella", Vector3(-58.0, 0.0, -86.0), 2.15, 1.26],
-		["ItalianCypressTall", Vector3(-52.0, 0.0, -96.0), 3.45, 1.22],
-		["StonePineUmbrella", Vector3(-56.0, 0.0, -118.0), 4.20, 1.18],
-		["ItalianCypressSlim", Vector3(-49.0, 0.0, -128.0), 1.55, 1.14],
+		["StonePineUmbrella", Vector3(-58.0, 0.0, -96.0), 2.15, 1.26],
+		["ItalianCypressTall", Vector3(-54.0, 0.0, -112.0), 3.45, 1.22],
+		["StonePineUmbrella", Vector3(-58.0, 0.0, -148.0), 4.20, 1.18],
+		["ItalianCypressSlim", Vector3(-52.0, 0.0, -168.0), 1.55, 1.14],
+		["StonePineUmbrella", Vector3(-50.0, 0.0, -206.0), 0.85, 1.15],
 		# East headland crowning stone pines & cypresses (receded eastward so sea opens!)
 		["StonePineUmbrella", Vector3(48.0, 0.0, -46.0), 3.10, 1.12],
 		["ItalianCypressTall", Vector3(54.0, 0.0, -62.0), 0.65, 1.16],
-		["StonePineUmbrella", Vector3(64.0, 0.0, -82.0), 5.20, 1.10],
+		["StonePineUmbrella", Vector3(66.0, 0.0, -88.0), 5.20, 1.10],
 	]
 
 	for spec: Array in hero_trees:
@@ -1095,7 +1352,7 @@ func _build_mediterranean_flora() -> void:
 		var yaw: float = spec[2]
 		var s: float = spec[3]
 		var ty := terrain_height(pos.x, pos.z)
-		if ty < OCEAN_LEVEL + 6.0:
+		if ty < OCEAN_LEVEL + 4.5:
 			continue
 		pos.y = ty - 0.65
 		var xf := _make_xform(
@@ -1112,20 +1369,26 @@ func _build_mediterranean_flora() -> void:
 				_try_add(kind, xf, pine_f, pine_t, tr, 0.30)
 
 	# 2. Lush Mediterranean cliff-top & hillside woods across west headland, east headland, and south slopes!
-	for _i: int in 380:
+	for _i: int in 420:
 		var ang := _rng.randf_range(0.0, TAU)
-		var rad := sqrt(_rng.randf()) * 148.0 + 19.0
+		var rad := sqrt(_rng.randf()) * 175.0 + 19.0
 		var x := -6.0 + cos(ang) * rad
-		var z := -40.0 + sin(ang) * rad
+		var z := -62.0 + sin(ang) * rad
 		var y := terrain_height(x, z)
 		# Trees only root on elevated limestone cliff plateaus & hillside terraces (never sheer cliffs or underwater!).
-		if y < OCEAN_LEVEL + 14.0:
+		if y < OCEAN_LEVEL + 10.0:
 			continue
 		var slope_x := absf(terrain_height(x + 2.5, z) - terrain_height(x - 2.5, z)) / 5.0
 		var slope_z := absf(terrain_height(x, z + 2.5) - terrain_height(x, z - 2.5)) / 5.0
-		if slope_x > 0.46 or slope_z > 0.46:
+		if slope_x > 0.48 or slope_z > 0.48:
 			continue
-		if absf(x) < 18.0 and z < -9.5 and z > -162.0:
+		if absf(x) < 18.0 and z < -9.5 and z > -265.0:
+			continue
+		# Keep tall trees off the immediate lower terraced stone-wall slopes outside Sea Terrace & Cliff Study
+		# so the dry-stone walls, cascading bougainvillea & maquis scrub stay cleanly framed in view!
+		if x > 17.5 and x < 39.5 and z > -15.5 and z < 16.0:
+			continue
+		if x < -29.5 and x > -46.5 and z > -24.0 and z < 16.0:
 			continue
 		var s := _rng.randf_range(0.82, 1.38)
 		var xf := _make_xform(
@@ -1144,28 +1407,55 @@ func _build_mediterranean_flora() -> void:
 		else:
 			_try_add("StonePineUmbrella", xf, pine_f, pine_t, tr, 0.30)
 
-	# 3. Sun-drenched silvery-sage Coastal Olive / Maquis Scrub clinging to cliff rims & terrace slopes!
-	for _i: int in 140:
-		var ang := _rng.randf_range(0.0, TAU)
-		var rad := _rng.randf_range(16.0, 118.0)
-		var x := -5.0 + cos(ang) * rad
-		var z := -34.0 + sin(ang) * rad
+	# 3. Dense multi-scale Rosemary / Maquis Garrigue Scrub carpeting BOTH visible East & West hillsides!
+	# Specifically densely populates the slopes outside Sea Terrace, Arch Gallery, and Cliff Study so ZERO slopes read bare!
+	for _i: int in 410:
+		var east_side := _i < 175
+		var x := _rng.randf_range(20.5, 66.0) if east_side else _rng.randf_range(-74.0, -31.5)
+		var z := _rng.randf_range(-44.0, 26.0) if east_side else _rng.randf_range(-105.0, 22.0)
 		var y := terrain_height(x, z)
-		if y < OCEAN_LEVEL + 8.0:
+		if y < OCEAN_LEVEL + 3.0:
 			continue
-		var s := _rng.randf_range(0.75, 1.48)
+		var s := _rng.randf_range(0.78, 1.72)
 		var xf := _make_xform(
-			Vector3(x, y - 0.16, z),
+			Vector3(x, y - 0.18, z),
 			_rng.randf_range(0.0, TAU),
-			Vector3(s, s * _rng.randf_range(0.84, 1.16), s),
-			_rng.randf_range(-0.08, 0.08),
-			_rng.randf_range(-0.08, 0.08),
+			Vector3(s * _rng.randf_range(0.85, 1.25), s * _rng.randf_range(0.75, 1.20), s * _rng.randf_range(0.85, 1.25)),
+			_rng.randf_range(-0.14, 0.14),
+			_rng.randf_range(-0.14, 0.14),
+		)
+		_try_add("MaquisScrub", xf, maquis_f, maquis_t, Color(_rng.randf(), _rng.randf_range(0.25, 0.92), 0.0, 1.0), 0.12)
+
+	# 4. Sun-drenched silvery-sage Coastal Wild Olive Shrubs across visible hillsides & cliff rims!
+	for _i: int in 210:
+		var x: float
+		var z: float
+		if _i < 110:
+			var east_side := _i < 60
+			x = _rng.randf_range(21.5, 62.0) if east_side else _rng.randf_range(-68.0, -32.0)
+			z = _rng.randf_range(-42.0, 22.0) if east_side else _rng.randf_range(-64.0, 18.0)
+		else:
+			var ang := _rng.randf_range(0.0, TAU)
+			var rad := _rng.randf_range(18.0, 138.0)
+			x = -5.0 + cos(ang) * rad
+			z = -46.0 + sin(ang) * rad
+		var y := terrain_height(x, z)
+		if y < OCEAN_LEVEL + 4.5:
+			continue
+		var s := _rng.randf_range(0.68, 1.48)
+		var xf := _make_xform(
+			Vector3(x, y - 0.18, z),
+			_rng.randf_range(0.0, TAU),
+			Vector3(s, s * _rng.randf_range(0.82, 1.16), s),
+			_rng.randf_range(-0.10, 0.10),
+			_rng.randf_range(-0.10, 0.10),
 		)
 		_try_add("CoastalOliveShrub", xf, olive_f, olive_t, Color(_rng.randf(), _rng.randf(), 0.0, 1.0), 0.15)
 
 	_commit_batch("ItalianCypressTallBatch", "ItalianCypressTall", cyp_tall_f, cyp_tall_t, true, false)
 	_commit_batch("ItalianCypressSlimBatch", "ItalianCypressSlim", cyp_slim_f, cyp_slim_t, true, false)
 	_commit_batch("StonePineUmbrellaBatch", "StonePineUmbrella", pine_f, pine_t, true, false)
+	_commit_batch("MaquisScrubBatch", "MaquisScrub", maquis_f, maquis_t, false, false)
 	_commit_batch("CoastalOliveShrubBatch", "CoastalOliveShrub", olive_f, olive_t, false, true)
 
 
@@ -1196,6 +1486,19 @@ func _build_hero_vessels() -> void:
 		glow.position = Vector3(0.0, 5.8, 0.0)
 		yacht.add_child(glow)
 		_yacht_night_light = glow
+
+		# Soft cyan-aquamarine underwater hull transom LED bounce light illuminating submerged cove seabed at dusk/night!
+		var uw_glow := OmniLight3D.new()
+		uw_glow.name = "YachtUnderwaterGlow"
+		uw_glow.light_color = Color(0.06, 0.88, 1.0)
+		uw_glow.light_energy = 0.0
+		uw_glow.omni_range = 14.0
+		uw_glow.omni_attenuation = 1.8
+		uw_glow.shadow_enabled = false
+		uw_glow.light_cull_mask = COASTAL_LAYER
+		uw_glow.position = Vector3(-16.0, -3.2, 0.0)
+		yacht.add_child(uw_glow)
+		_yacht_underwater_light = uw_glow
 
 	if _kit_meshes.has("Sailboat"):
 		var sloop := MeshInstance3D.new()

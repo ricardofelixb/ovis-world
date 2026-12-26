@@ -99,14 +99,32 @@ void fragment() {
 			float near_lim = (0.34 + 0.40 * shoot_lobe + 0.26 * detail_wave) * taper;
 			float far_lim = (0.62 + 0.30 * shoot_lobe) * taper;
 			limit = mix(far_lim, near_lim, cut_detail);
-		} else {
-			// Mediterranean Olive: paired slender lance-shaped olive leaves along woody twig!
+		} else if (foliage_kind == 2) {
+			// Mediterranean Olive / Rosemary Maquis: paired slender lance-shaped leaves along woody twig!
 			float leaf_t = fract(along * 5.5 + asym * 0.5);
 			float leaf_lobe = sin(PI * pow(max(clamp(leaf_t, 0.0, 1.0), 1e-6), 0.72));
 			detail_wave = leaf_lobe;
 			float stem = 0.14;
 			float near_lim = max(stem, (0.20 + 0.76 * leaf_lobe) * taper);
 			float far_lim = (0.56 + 0.34 * leaf_lobe) * taper;
+			limit = mix(far_lim, near_lim, cut_detail);
+		} else if (foliage_kind == 3) {
+			// Bougainvillea dark-green ovate vine leaf clusters
+			float organic_n = vnoise(UV * vec2(8.0, 14.0) + v_world_pos.xz * 0.8);
+			float leaf_t = fract(along * 4.2 + asym + (organic_n - 0.5) * 0.25);
+			float leaf_lobe = sin(PI * pow(max(clamp(leaf_t, 0.0, 1.0), 1e-6), 0.65));
+			detail_wave = mix(leaf_lobe, organic_n, 0.45);
+			float near_lim = (0.26 + 0.68 * leaf_lobe) * taper;
+			float far_lim = (0.60 + 0.32 * leaf_lobe) * taper;
+			limit = mix(far_lim, near_lim, cut_detail);
+		} else {
+			// Bougainvillea vibrant magenta-crimson papery blossom bract clusters!
+			float petal_n = vnoise(UV * vec2(11.0, 18.0) + v_world_pos.xz * 1.15);
+			float bract_t = fract(along * 4.8 + asym * 0.85 + (petal_n - 0.5) * 0.35);
+			float bract_lobe = sin(PI * pow(max(clamp(bract_t, 0.0, 1.0), 1e-6), 0.56));
+			detail_wave = mix(bract_lobe, petal_n, 0.52);
+			float near_lim = (0.28 + 0.54 * bract_lobe + 0.18 * petal_n) * taper;
+			float far_lim = (0.62 + 0.32 * bract_lobe) * taper;
 			limit = mix(far_lim, near_lim, cut_detail);
 		}
 		if (across > limit) {
@@ -118,8 +136,14 @@ void fragment() {
 	float val_var = (v_inst.y > 0.001) ? (0.76 + 0.38 * v_inst.y) : 1.0;
 
 	vec3 col = mix(base_tint, tip_tint, smoothstep(0.14, 0.92, along));
-	col *= mix(vec3(0.86, 0.96, 1.08), vec3(1.10, 1.03, 0.86), hue_var);
-	col *= val_var;
+	if (foliage_kind == 4) {
+		// Natural Mediterranean bougainvillea variation from deep crimson-fuchsia to luminous sunlit magenta!
+		col *= mix(vec3(0.84, 0.78, 0.92), vec3(1.16, 0.96, 1.04), hue_var);
+		col *= (0.86 + 0.24 * val_var);
+	} else {
+		col *= mix(vec3(0.86, 0.96, 1.08), vec3(1.10, 1.03, 0.86), hue_var);
+		col *= val_var;
+	}
 
 	// Silvery-sage underside glint on Mediterranean olive leaves!
 	if (foliage_kind == 2 && !FRONT_FACING) {
@@ -136,7 +160,7 @@ void fragment() {
 	}
 
 	float mottle = low_detail ? 0.5 : vnoise(UV * vec2(10.0, 20.0) + v_world_pos.xz * 0.35);
-	float stem_mask = 1.0 - smoothstep(0.02, 0.085, across);
+	float stem_mask = (foliage_kind == 4) ? 0.0 : (1.0 - smoothstep(0.02, 0.085, across));
 	col = mix(col, vec3(0.16, 0.12, 0.085), stem_mask * (1.0 - along * 0.65) * 0.52);
 	col *= mix(0.84 + 0.28 * mottle, (0.70 + 0.48 * detail_wave) * (0.82 + 0.30 * mottle), cut_detail);
 

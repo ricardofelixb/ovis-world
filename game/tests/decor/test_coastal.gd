@@ -6,7 +6,9 @@ const CoastalScript := preload("res://decor/coastal/coastal.gd")
 const CoastalStaticShader := preload("res://decor/coastal/coastal_static.gdshader")
 
 const EXPECTED_MESHES := [
+	"BougainvilleaCascade",
 	"CoastalOliveShrub",
+	"DryStoneWall",
 	"IndoorOliveTree",
 	"ItalianCypressSlim",
 	"ItalianCypressTall",
@@ -14,6 +16,7 @@ const EXPECTED_MESHES := [
 	"LimestoneBoulderA",
 	"LimestoneSeaStack",
 	"LuxuryYacht",
+	"MaquisScrub",
 	"Sailboat",
 	"StonePineUmbrella",
 	"TerraceWallRock",
@@ -72,7 +75,7 @@ func test_determinism_vessels_octant_chunks_and_layers() -> void:
 			break
 	check(exact, "Deterministic transforms and AABBs across independent instantiations")
 
-	# Verify required hero nodes (including LuxuryYacht & Sailboat!) exist and use COASTAL_LAYER (1 << 5).
+	# Verify required hero nodes (including LuxuryYacht, Sailboat, stone walls, bougainvillea & maquis!) exist and use COASTAL_LAYER (1 << 5).
 	for node_name: String in [
 		"CoastalTerrain",
 		"OceanSurface",
@@ -81,9 +84,13 @@ func test_determinism_vessels_octant_chunks_and_layers() -> void:
 		"Sailboat",
 		"KarstCliffOutcrops",
 		"LimestoneSeaStacks",
+		"DryStoneWalls",
+		"BougainvilleaCascades",
+		"SubmergedSeabedBoulders",
 		"ItalianCypressTallBatch",
 		"ItalianCypressSlimBatch",
 		"StonePineUmbrellaBatch",
+		"MaquisScrubBatch",
 		"CoastalOliveShrubBatch",
 	]:
 		var child := first.get_node_or_null(node_name) as VisualInstance3D
@@ -93,13 +100,14 @@ func test_determinism_vessels_octant_chunks_and_layers() -> void:
 
 	var yacht := first.get_node_or_null("LuxuryYacht") as MeshInstance3D
 	var sloop := first.get_node_or_null("Sailboat") as MeshInstance3D
+	check(is_equal_approx(CoastalScript.OCEAN_LEVEL, -20.0), "OCEAN_LEVEL raised to -20.0m for arrival cove vista")
 	check(yacht != null and is_equal_approx(yacht.position.y, CoastalScript.OCEAN_LEVEL),
 		"LuxuryYacht floats at OCEAN_LEVEL (%.1f)" % CoastalScript.OCEAN_LEVEL)
-	check(yacht != null and yacht.position.x >= -12.0 and yacht.position.x <= -5.0 and yacht.position.z >= -115.0 and yacht.position.z <= -95.0,
+	check(yacht != null and yacht.position.x >= -12.0 and yacht.position.x <= 24.0 and yacht.position.z >= -265.0 and yacht.position.z <= -100.0,
 		"LuxuryYacht anchored in arrival cove sightline (pos=%s)" % str(yacht.position))
 	check(sloop != null and is_equal_approx(sloop.position.y, CoastalScript.OCEAN_LEVEL),
 		"Sailboat floats at OCEAN_LEVEL (%.1f)" % CoastalScript.OCEAN_LEVEL)
-	check(sloop != null and sloop.position.x >= 11.0 and sloop.position.x <= 16.0 and sloop.position.z >= -138.0 and sloop.position.z <= -118.0,
+	check(sloop != null and sloop.position.x >= 10.0 and sloop.position.x <= 48.0 and sloop.position.z >= -295.0 and sloop.position.z <= -118.0,
 		"Sailboat anchored in cove right flank (pos=%s)" % str(sloop.position))
 
 	var tree_chunks := 0
@@ -175,6 +183,7 @@ func test_api_ssr_night_cabin_lights_motion_and_static_shader() -> void:
 	var glass_mat: ShaderMaterial = coastal.get(&"_yacht_glass_mat")
 	var yacht := coastal.get_node_or_null("LuxuryYacht") as MeshInstance3D
 	var yacht_light := yacht.get_node_or_null("YachtNightGlow") as OmniLight3D
+	var yacht_uw_light := yacht.get_node_or_null("YachtUnderwaterGlow") as OmniLight3D
 
 	# Live SSR toggle
 	coastal.call(&"set_reflections", false)
@@ -184,7 +193,7 @@ func test_api_ssr_night_cabin_lights_motion_and_static_shader() -> void:
 	var refl_on: bool = sea_mat.get_shader_parameter(&"reflections")
 	check(refl_on, "set_reflections(true) enables ocean SSR live")
 
-	# Daytime vs Night cabin lights via set_atmosphere()
+	# Daytime vs Night cabin & cyan underwater lights via set_atmosphere()
 	coastal.call(
 		&"set_atmosphere",
 		1.0,
@@ -196,6 +205,7 @@ func test_api_ssr_night_cabin_lights_motion_and_static_shader() -> void:
 	var day_glow: float = glass_mat.get_shader_parameter(&"cabin_glow")
 	check(day_glow < 0.05, "Yacht cabin lights stay off in bright daylight (day_glow=%.3f)" % day_glow)
 	check(yacht_light != null and not yacht_light.visible, "YachtNightGlow hidden in bright daylight")
+	check(yacht_uw_light != null and not yacht_uw_light.visible, "YachtUnderwaterGlow hidden in bright daylight")
 
 	coastal.call(
 		&"set_atmosphere",
@@ -206,8 +216,11 @@ func test_api_ssr_night_cabin_lights_motion_and_static_shader() -> void:
 		Color(0.020, 0.050, 0.115),
 	)
 	var night_glow: float = glass_mat.get_shader_parameter(&"cabin_glow")
+	var sea_night_glow: float = sea_mat.get_shader_parameter(&"cabin_glow")
 	check(night_glow > 0.90, "Yacht & sailboat cabin windows automatically glow warm at night (night_glow=%.3f)" % night_glow)
+	check(sea_night_glow > 0.90, "Ocean shader receives cabin_glow for cyan underwater hull LED pool (%.3f)" % sea_night_glow)
 	check(yacht_light != null and yacht_light.visible and yacht_light.light_energy > 8.0, "YachtNightGlow illuminates hull deck softly at night")
+	check(yacht_uw_light != null and yacht_uw_light.visible and yacht_uw_light.light_energy > 5.0, "YachtUnderwaterGlow casts cyan hull glow at night")
 
 	# Reduced motion freezes wave & vessel bobbing and resets vessel to calm level!
 	coastal.call(&"set_reduced_motion", false)

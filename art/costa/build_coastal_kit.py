@@ -712,24 +712,27 @@ def build_spherified_karst(
 
 
 # ---------------------------------------------------------------------------
-# Clean named materials (13 total <= 16, ZERO embedded textures, Col wired)
+# Clean named materials (16 total <= 16, ZERO embedded textures, Col wired)
 # ---------------------------------------------------------------------------
 
 def make_materials() -> dict[str, bpy.types.Material]:
     specs = {
-        "cliff_limestone":      ((0.68, 0.63, 0.55, 1.0), 0.84, 0.0),
-        "bark":                 ((0.26, 0.21, 0.17, 1.0), 0.90, 0.0),
-        "pine_bark":            ((0.36, 0.23, 0.16, 1.0), 0.86, 0.0),
-        "cypress_foliage":      ((0.08, 0.16, 0.09, 1.0), 0.62, 0.0),
-        "stone_pine_foliage":   ((0.12, 0.21, 0.10, 1.0), 0.58, 0.0),
-        "olive_foliage":        ((0.24, 0.30, 0.20, 1.0), 0.56, 0.0),
-        "indoor_olive_foliage": ((0.25, 0.32, 0.21, 1.0), 0.50, 0.0),
-        "yacht_hull_white":     ((0.92, 0.91, 0.89, 1.0), 0.14, 0.0),
-        "yacht_hull_dark":      ((0.08, 0.11, 0.16, 1.0), 0.20, 0.08),
-        "yacht_teak":           ((0.52, 0.35, 0.21, 1.0), 0.64, 0.0),
-        "yacht_glass":          ((0.04, 0.07, 0.10, 1.0), 0.06, 0.10),
-        "yacht_chrome":         ((0.82, 0.85, 0.88, 1.0), 0.18, 0.92),
-        "sail_canvas":          ((0.90, 0.88, 0.82, 1.0), 0.72, 0.0),
+        "cliff_limestone":       ((0.68, 0.63, 0.55, 1.0), 0.84, 0.0),
+        "bark":                  ((0.26, 0.21, 0.17, 1.0), 0.90, 0.0),
+        "pine_bark":             ((0.36, 0.23, 0.16, 1.0), 0.86, 0.0),
+        "cypress_foliage":       ((0.08, 0.16, 0.09, 1.0), 0.62, 0.0),
+        "stone_pine_foliage":    ((0.12, 0.21, 0.10, 1.0), 0.58, 0.0),
+        "olive_foliage":         ((0.24, 0.30, 0.20, 1.0), 0.56, 0.0),
+        "indoor_olive_foliage":  ((0.25, 0.32, 0.21, 1.0), 0.50, 0.0),
+        "bougainvillea_leaf":    ((0.06, 0.14, 0.05, 1.0), 0.48, 0.0),
+        "bougainvillea_blossom": ((0.72, 0.06, 0.28, 1.0), 0.54, 0.0),
+        "yacht_hull_white":      ((0.94, 0.93, 0.91, 1.0), 0.10, 0.0),
+        "yacht_hull_dark":       ((0.08, 0.11, 0.16, 1.0), 0.18, 0.08),
+        "yacht_teak":            ((0.52, 0.35, 0.21, 1.0), 0.62, 0.0),
+        "yacht_cushion":         ((0.89, 0.86, 0.79, 1.0), 0.76, 0.0),
+        "yacht_glass":           ((0.04, 0.07, 0.10, 1.0), 0.05, 0.10),
+        "yacht_chrome":          ((0.82, 0.85, 0.88, 1.0), 0.16, 0.92),
+        "sail_canvas":           ((0.90, 0.88, 0.82, 1.0), 0.72, 0.0),
     }
     mats: dict[str, bpy.types.Material] = {}
     for name, (rgba, rough, metal) in specs.items():
@@ -1289,13 +1292,288 @@ def build_terrace_wall_rock(mats: dict[str, bpy.types.Material], location: Vecto
 
 
 # ---------------------------------------------------------------------------
+# 9b. Dry-Stacked Mediterranean Limestone Retaining Wall (SM_DryStoneWall)
+# ---------------------------------------------------------------------------
+
+def build_dry_stone_wall(
+    mats: dict[str, bpy.types.Material],
+    location: Vector,
+    seed: int = 7321,
+) -> bpy.types.Object:
+    """Sculpt a 7.4 m curved dry-stacked Mediterranean limestone terrace retaining wall.
+
+    Extends 0.65 m below Z=0 so it embeds cleanly into sloped hillsides without floating,
+    with 5 staggered courses of individually jittered limestone blocks, dark recessed joints,
+    and heavy weathered cap stones along the crest (Z ~ 1.42 m).
+    """
+    rng = random.Random(seed)
+    b = ChartMeshBuilder("SM_DryStoneWall", [mats["cliff_limestone"]])
+
+    wall_len = 7.4
+    wall_thick = 0.78
+    curve_amp = 0.36
+
+    def spine_pt(u: float) -> tuple[Vector, float]:
+        x = (u - 0.5) * wall_len
+        y = curve_amp * math.sin((u - 0.5) * math.pi)
+        dy_dx = (curve_amp * math.pi / wall_len) * math.cos((u - 0.5) * math.pi)
+        yaw = math.atan2(dy_dx, 1.0)
+        return Vector((x, y, 0.0)), yaw
+
+    # Dark recessed rubble core so mortarless dry-stone joints show real shadow depth (no light leaks!)
+    n_core = 14
+    for s_sign in (-1.0, 1.0):
+        c_pts: list[list[Vector]] = []
+        c_uv: list[list[tuple[float, float]]] = []
+        c_col: list[list[tuple[float, float, float, float]]] = []
+        for r, z_v in enumerate((-0.65, 1.26)):
+            row_p, row_u, row_c = [], [], []
+            for c in range(n_core):
+                u = c / (n_core - 1)
+                sp, yaw = spine_pt(u)
+                n_out = Vector((-math.sin(yaw), math.cos(yaw), 0.0)) * (s_sign * (wall_thick * 0.41))
+                row_p.append(sp + n_out + Vector((0.0, 0.0, z_v)))
+                row_u.append((u * 3.5, float(r) * 0.9))
+                row_c.append((0.36 + 0.14 * r, 0.35 + 0.35 * r, 0.0, 0.0))
+            c_pts.append(row_p)
+            c_uv.append(row_u)
+            c_col.append(row_c)
+        b.add_grid(c_pts, c_uv, 0, flip=(s_sign > 0), grid_cols=c_col)
+
+    # 5 staggered courses of hand-dressed dry-stacked Mediterranean karst limestone blocks
+    course_specs = [
+        # (z_bot, height, avg_len, protrude)
+        (-0.58, 0.42, 0.78, 0.05),
+        (-0.18, 0.36, 0.68, 0.04),
+        (0.16,  0.34, 0.62, 0.04),
+        (0.48,  0.32, 0.58, 0.03),
+        (0.78,  0.30, 0.56, 0.03),
+        (1.06,  0.24, 0.64, 0.04),
+    ]
+    for c_idx, (zb, ch, avg_l, prot) in enumerate(course_specs):
+        u = 0.01 + (0.04 if c_idx % 2 == 1 else 0.0)
+        while u < 0.985:
+            du = (avg_l * rng.uniform(0.72, 1.32)) / wall_len
+            u_end = min(0.995, u + du)
+            u_mid = 0.5 * (u + u_end)
+            seg_l = max(0.28, (u_end - u) * wall_len - rng.uniform(0.02, 0.045))
+            sp, yaw = spine_pt(u_mid)
+            h_var = ch * rng.uniform(0.86, 1.08)
+            th_var = wall_thick + rng.uniform(-0.04, prot * 2.0)
+            y_jit = rng.uniform(-0.035, 0.035)
+            z_mid = zb + h_var * 0.5 + rng.uniform(-0.02, 0.02)
+            # Slight batter (wider at base, gently tapering inward toward top)
+            batter = 0.06 * (1.0 - clamp((z_mid + 0.5) / 1.9, 0.0, 1.0))
+            ao = clamp(0.68 + 0.24 * ((z_mid + 0.5) / 1.9) + rng.uniform(-0.12, 0.10), 0.48, 0.98)
+            n_lat = Vector((-math.sin(yaw), math.cos(yaw), 0.0))
+            b.add_box(
+                center=sp + n_lat * y_jit + Vector((0.0, 0.0, z_mid)),
+                size=Vector((seg_l, th_var + batter * 2.0, h_var)),
+                mat_idx=0,
+                yaw=yaw + rng.uniform(-0.035, 0.035),
+                pitch=rng.uniform(-0.03, 0.03),
+                col=(ao, clamp((z_mid + 0.5) / 2.0, 0.1, 1.0), 0.0, 0.0),
+                uv_scale=0.35,
+            )
+            u = u_end + rng.uniform(0.004, 0.010)
+
+    # Heavy weathered flat limestone coping slabs crowning the top of the retaining wall (Z ~ 1.38 m)
+    u = 0.0
+    while u < 0.99:
+        du = rng.uniform(0.62, 0.95) / wall_len
+        u_end = min(1.0, u + du)
+        u_mid = 0.5 * (u + u_end)
+        seg_l = max(0.35, (u_end - u) * wall_len - 0.025)
+        sp, yaw = spine_pt(u_mid)
+        h_cap = rng.uniform(0.14, 0.19)
+        b.add_box(
+            center=sp + Vector((0.0, 0.0, 1.30 + h_cap * 0.5)),
+            size=Vector((seg_l, wall_thick + rng.uniform(0.08, 0.16), h_cap)),
+            mat_idx=0,
+            yaw=yaw + rng.uniform(-0.02, 0.02),
+            pitch=rng.uniform(-0.02, 0.02),
+            col=(rng.uniform(0.86, 0.98), 0.95, 0.0, 0.0),
+            uv_scale=0.32,
+        )
+        u = u_end + 0.004
+
+    return b.build_object(location=location, sharp_angle_deg=None)
+
+
+# ---------------------------------------------------------------------------
+# 9c. Cascading Mediterranean Bougainvillea (SM_BougainvilleaCascade)
+# ---------------------------------------------------------------------------
+
+def build_bougainvillea_cascade(
+    mats: dict[str, bpy.types.Material],
+    location: Vector,
+    seed: int = 8419,
+) -> bpy.types.Object:
+    """Sculpt a lush cascading bougainvillea vine tumbling over stone walls & cliff ledges.
+
+    Origin sits at the top lip of a wall/ledge: woody stems mound upward (~1.2 m) and spill
+    forward/downward (-Y/+X front face down to Z = -1.45 m) with dark-green leaf clusters
+    studded with vibrant magenta-crimson blossom sprays.
+    """
+    rng = random.Random(seed)
+    slots = [mats["bark"], mats["bougainvillea_leaf"], mats["bougainvillea_blossom"]]
+    M_BARK, M_LEAF, M_BLOOM = 0, 1, 2
+    b = ChartMeshBuilder("SM_BougainvilleaCascade", slots)
+
+    # 6 sinuous woody cascading vine stems arching up over the wall coping and draping down +Y front
+    vine_nodes: list[tuple[Vector, Vector, float]] = []
+    for s_idx in range(6):
+        x0 = (s_idx / 5.0 - 0.5) * 2.5 + rng.uniform(-0.18, 0.18)
+        spill_len = rng.uniform(1.15, 1.85)
+        crown_h = rng.uniform(0.65, 1.25)
+        pts = [
+            Vector((x0 * 0.72, -0.52, -0.15)),
+            Vector((x0 * 0.88, -0.18, crown_h * 0.72)),
+            Vector((x0 + rng.uniform(-0.15, 0.15), 0.28, crown_h * 0.85)),
+            Vector((x0 + rng.uniform(-0.22, 0.22), 0.62, crown_h * 0.18)),
+            Vector((x0 + rng.uniform(-0.26, 0.26), 0.74 + rng.uniform(0.0, 0.18), -spill_len * 0.52)),
+            Vector((x0 + rng.uniform(-0.28, 0.28), 0.72 + rng.uniform(0.0, 0.22), -spill_len)),
+        ]
+        b.add_tube(pts, [0.055, 0.045, 0.036, 0.028, 0.020, 0.012], sides=5, mat_idx=M_BARK, cap_top=True)
+        for k in range(1, len(pts)):
+            tang = (pts[k] - pts[k - 1]).normalized()
+            vine_nodes.append((pts[k], tang, 1.0 - (k - 1) / float(len(pts))))
+
+    # Rich layered dark-green leaves + vibrant magenta-crimson blossom bract clusters
+    for pos, tang, height_w in vine_nodes:
+        # 5 dark-green leaf plumes radiating around each vine node
+        for k in range(5):
+            ang = (k / 5.0) * math.tau + rng.uniform(-0.35, 0.35)
+            rad = Vector((math.cos(ang), math.sin(ang) * 0.75 + 0.35, rng.uniform(-0.45, 0.55))).normalized()
+            fwd = (rad * 0.68 + tang * 0.32).normalized()
+            ref = Vector((0.0, 0.0, 1.0)) if abs(fwd.z) < 0.85 else Vector((1.0, 0.0, 0.0))
+            right = fwd.cross(ref).normalized()
+            upv = right.cross(fwd).normalized()
+            flen = rng.uniform(0.54, 0.86)
+            b.add_foliage_plume(
+                origin=pos + Vector((rng.uniform(-0.12, 0.12), rng.uniform(-0.08, 0.12), rng.uniform(-0.10, 0.10))),
+                forward=fwd,
+                right=right,
+                up=upv,
+                length=flen,
+                max_width=flen * rng.uniform(0.62, 0.80),
+                arch=rng.uniform(-0.12, 0.10),
+                v_camber=-0.16,
+                twist=rng.uniform(-0.42, 0.42),
+                mat_idx=M_LEAF,
+                segs_len=3,
+                ao_base=0.28 + 0.20 * height_w,
+                ao_tip=0.92,
+                height_frac=clamp(0.35 + 0.55 * height_w, 0.1, 1.0),
+                sun_tip=0.72,
+                sway_base=0.14,
+                sway_tip=0.58,
+            )
+
+        # 5 abundant vibrant magenta-crimson blossom sprays blooming on outer sunlit side!
+        for k in range(5):
+            ang = (k / 5.0) * math.tau + rng.uniform(-0.40, 0.40)
+            out_bias = Vector((math.cos(ang) * 0.75, 0.55 + 0.45 * math.sin(ang), rng.uniform(-0.35, 0.65))).normalized()
+            fwd = (out_bias * 0.78 + tang * 0.22).normalized()
+            ref = Vector((0.0, 0.0, 1.0)) if abs(fwd.z) < 0.85 else Vector((1.0, 0.0, 0.0))
+            right = fwd.cross(ref).normalized()
+            upv = right.cross(fwd).normalized()
+            flen = rng.uniform(0.46, 0.78)
+            b.add_foliage_plume(
+                origin=pos + out_bias * rng.uniform(0.10, 0.28),
+                forward=fwd,
+                right=right,
+                up=upv,
+                length=flen,
+                max_width=flen * rng.uniform(0.68, 0.88),
+                arch=rng.uniform(-0.08, 0.14),
+                v_camber=-0.20,
+                twist=rng.uniform(-0.50, 0.50),
+                mat_idx=M_BLOOM,
+                segs_len=3,
+                ao_base=0.52 + 0.22 * height_w,
+                ao_tip=1.0,
+                height_frac=clamp(0.45 + 0.50 * height_w, 0.2, 1.0),
+                sun_tip=0.95,
+                sway_base=0.22,
+                sway_tip=0.72,
+            )
+
+    return b.build_object(location=location)
+
+
+# ---------------------------------------------------------------------------
+# 9d. Low Mediterranean Rosemary & Maquis Garrigue Scrub (SM_MaquisScrub)
+# ---------------------------------------------------------------------------
+
+def build_maquis_scrub(
+    mats: dict[str, bpy.types.Material],
+    location: Vector,
+    seed: int = 9103,
+) -> bpy.types.Object:
+    """Sculpt a dense low-mounding Mediterranean rosemary/lentisk/garrigue hillside shrub."""
+    rng = random.Random(seed)
+    slots = [mats["bark"], mats["olive_foliage"]]
+    M_BARK, M_LEAF = 0, 1
+    b = ChartMeshBuilder("SM_MaquisScrub", slots)
+
+    # 8 low sprawling woody stems hugging sloped limestone ground
+    for s_idx in range(8):
+        ang = (s_idx / 8.0) * math.tau + rng.uniform(-0.32, 0.32)
+        rad = Vector((math.cos(ang), math.sin(ang), 0.0))
+        tan = Vector((-math.sin(ang), math.cos(ang), 0.0))
+        reach = rng.uniform(0.75, 1.32)
+        h = rng.uniform(0.52, 0.98)
+        pts = [
+            Vector((0.0, 0.0, -0.22)),
+            rad * (reach * 0.45) + tan * rng.uniform(-0.14, 0.14) + Vector((0.0, 0.0, h * 0.48)),
+            rad * reach + Vector((0.0, 0.0, h)),
+        ]
+        b.add_tube(pts, [0.058, 0.038, 0.020], sides=5, mat_idx=M_BARK, cap_top=True)
+
+        for node_p in (pts[1], pts[2]):
+            for k in range(6):
+                fang = (k / 6.0) * math.tau + rng.uniform(-0.34, 0.34)
+                frad = Vector((math.cos(fang), math.sin(fang), 0.0))
+                ftan = Vector((-math.sin(fang), math.cos(fang), 0.0))
+                pitch = math.radians(rng.uniform(16.0, 68.0))
+                fwd = (frad * math.cos(pitch) + Vector((0.0, 0.0, math.sin(pitch)))).normalized()
+                upv = ftan.cross(fwd).normalized()
+                flen = rng.uniform(0.46, 0.78)
+                b.add_foliage_plume(
+                    origin=node_p + frad * rng.uniform(0.02, 0.14),
+                    forward=fwd,
+                    right=ftan,
+                    up=upv,
+                    length=flen,
+                    max_width=flen * rng.uniform(0.56, 0.78),
+                    arch=rng.uniform(0.02, 0.14),
+                    v_camber=-0.16,
+                    twist=rng.uniform(-0.38, 0.38),
+                    mat_idx=M_LEAF,
+                    segs_len=3,
+                    ao_base=0.26,
+                    ao_tip=0.96,
+                    height_frac=clamp(node_p.z / 1.1, 0.15, 1.0),
+                    sun_tip=0.80,
+                    sway_base=0.14,
+                    sway_tip=0.58,
+                )
+
+    return b.build_object(location=location)
+
+
+# ---------------------------------------------------------------------------
 # 10. HERO SHOWSTOPPER: SM_LuxuryYacht (~44 m Sleek Mediterranean Superyacht)
 # ---------------------------------------------------------------------------
 
 def build_luxury_yacht(mats: dict[str, bpy.types.Material], location: Vector) -> bpy.types.Object:
-    """Sculpt a sleek 44 m Benetti/Riva-inspired Mediterranean superyacht.
+    """Sculpt a hyper-detailed 44 m Benetti/Riva-inspired Mediterranean superyacht.
 
     Local Blender axes: +X = Bow, -X = Stern, +/-Y = Starboard/Port, Z = 0 at Waterline.
+    Includes glossy gelcoat hull, teak decks, swim platform with RIB tender, sculpted
+    ivory cushioned aft/upper/flybridge/foredeck seating, sunpads, outdoor dining tables,
+    stainless double-wire bow pulpit rails, radar arch, and cyan underwater hull LEDs.
     """
     slots = [
         mats["yacht_hull_white"],  # 0
@@ -1303,8 +1581,9 @@ def build_luxury_yacht(mats: dict[str, bpy.types.Material], location: Vector) ->
         mats["yacht_teak"],        # 2
         mats["yacht_glass"],       # 3
         mats["yacht_chrome"],      # 4
+        mats["yacht_cushion"],     # 5
     ]
-    M_WHITE, M_DARK, M_TEAK, M_GLASS, M_CHROME = 0, 1, 2, 3, 4
+    M_WHITE, M_DARK, M_TEAK, M_GLASS, M_CHROME, M_CUSHION = 0, 1, 2, 3, 4, 5
     b = ChartMeshBuilder("SM_LuxuryYacht", slots)
 
     n_len = 36
@@ -1587,20 +1866,97 @@ def build_luxury_yacht(mats: dict[str, bpy.types.Material], location: Vector) ->
         win_inset=0.14, tier_id=0.82, overhang_aft=3.2,
     )
 
-    # Aft cockpit teak dining lounge & curved sofa bench
-    b.add_box(Vector((-16.2, 0.0, 2.48)), Vector((1.6, 3.8, 0.72)), M_WHITE)
-    b.add_box(Vector((-14.6, 0.0, 2.52)), Vector((1.2, 2.6, 0.68)), M_TEAK)
+    # Aft cockpit teak dining lounge, sculpted U-shaped ivory sofa, cushions & dining chairs!
+    # Main-deck aft sofa base + thick ivory seat & curved backrest cushions
+    b.add_box(Vector((-17.2, 0.0, 2.26)), Vector((1.15, 4.4, 0.42)), M_WHITE)
+    b.add_box(Vector((-17.15, 0.0, 2.58)), Vector((1.05, 4.3, 0.24)), M_CUSHION)
+    b.add_box(Vector((-17.62, 0.0, 2.92)), Vector((0.30, 4.3, 0.48)), M_CUSHION, pitch=-0.16)
+    for s_sign in (-1.0, 1.0):
+        # Side sofa return arms + cushions
+        b.add_box(Vector((-15.75, s_sign * 2.15, 2.26)), Vector((2.10, 0.82, 0.42)), M_WHITE)
+        b.add_box(Vector((-15.75, s_sign * 2.12, 2.58)), Vector((2.02, 0.76, 0.24)), M_CUSHION)
+        b.add_box(Vector((-15.75, s_sign * 2.44, 2.90)), Vector((2.00, 0.24, 0.44)), M_CUSHION)
+        # Throw pillows on aft sofa corners
+        b.add_box(Vector((-17.25, s_sign * 1.75, 2.86)), Vector((0.36, 0.48, 0.34)), M_CUSHION, yaw=s_sign * 0.42)
+    # Glossy teak outdoor aft dining table on twin stainless pedestals + 3 facing teak/ivory chairs
+    b.add_box(Vector((-15.55, 0.0, 2.82)), Vector((1.28, 2.72, 0.10)), M_TEAK)
+    for sy in (-0.75, 0.75):
+        b.add_tube([Vector((-15.55, sy, 2.04)), Vector((-15.55, sy, 2.78))], [0.09, 0.08], sides=8, mat_idx=M_CHROME)
+    for sy in (-0.95, 0.0, 0.95):
+        b.add_box(Vector((-14.48, sy, 2.48)), Vector((0.52, 0.56, 0.14)), M_CUSHION)
+        b.add_box(Vector((-14.24, sy, 2.82)), Vector((0.12, 0.54, 0.54)), M_TEAK, pitch=0.14)
+        b.add_box(Vector((-14.48, sy, 2.24)), Vector((0.48, 0.52, 0.36)), M_TEAK)
 
-    # Upper Deck Aft Teak Floor + lounge sofa + Sun Deck Teak Floor (Tier 3 flybridge!)
-    b.add_box(Vector((-11.8, 0.0, 4.70)), Vector((6.6, 6.4, 0.16)), M_TEAK)
-    b.add_box(Vector((-12.8, 0.0, 5.12)), Vector((1.5, 4.2, 0.66)), M_WHITE)
-    b.add_box(Vector((-4.4, 0.0, 6.94)), Vector((14.6, 5.4, 0.16)), M_TEAK)
-    # Flybridge sleek forward windscreen coaming, sundeck loungers & foredeck lounge
-    b.add_box(Vector((2.4, 0.0, 7.34)), Vector((2.6, 4.5, 0.68)), M_WHITE)
-    b.add_box(Vector((-8.6, 0.0, 7.22)), Vector((3.5, 3.9, 0.42)), M_WHITE)
-    b.add_box(Vector((12.8, 0.0, 3.38)), Vector((4.8, 3.5, 0.58)), M_WHITE)
+    # Upper Deck Aft Teak Floor + curved ivory lounge sofa + coffee table + twin reclining sun loungers!
+    b.add_box(Vector((-11.8, 0.0, 4.70)), Vector((6.8, 6.4, 0.16)), M_TEAK)
+    b.add_box(Vector((-13.4, 0.0, 4.98)), Vector((1.25, 4.5, 0.40)), M_WHITE)
+    b.add_box(Vector((-13.35, 0.0, 5.28)), Vector((1.15, 4.4, 0.22)), M_CUSHION)
+    b.add_box(Vector((-13.84, 0.0, 5.60)), Vector((0.28, 4.4, 0.44)), M_CUSHION, pitch=-0.16)
+    b.add_box(Vector((-11.75, 0.0, 5.14)), Vector((1.10, 2.20, 0.10)), M_TEAK)
+    for s_sign in (-1.0, 1.0):
+        # Twin upper-deck reclining teak-and-ivory sun loungers
+        b.add_box(Vector((-11.2, s_sign * 2.28, 4.94)), Vector((2.10, 0.86, 0.16)), M_TEAK)
+        b.add_box(Vector((-11.0, s_sign * 2.28, 5.10)), Vector((1.55, 0.78, 0.16)), M_CUSHION)
+        b.add_box(Vector((-12.02, s_sign * 2.28, 5.34)), Vector((0.68, 0.76, 0.16)), M_CUSHION, pitch=-0.46)
 
-    # Swept sculpted white Targa Radar Arch, Twin VSAT Domes & Navigation Mast
+    # Tier 3 Flybridge / Sun Deck Teak Floor + aft sunpads + C-shaped dining banquette + helm station!
+    b.add_box(Vector((-4.4, 0.0, 6.94)), Vector((14.8, 5.4, 0.16)), M_TEAK)
+    # Sleek forward flybridge windscreen coaming & tinted glass wind deflector
+    b.add_box(Vector((2.4, 0.0, 7.34)), Vector((2.5, 4.6, 0.66)), M_WHITE)
+    b.add_box(Vector((2.75, 0.0, 7.90)), Vector((0.65, 4.2, 0.52)), M_GLASS, pitch=-0.52, col=(0.82, 0.45, 0.85, 0.0))
+    # Flybridge twin helm captain chairs
+    for sy in (-0.85, 0.85):
+        b.add_box(Vector((0.85, sy, 7.42)), Vector((0.65, 0.62, 0.22)), M_CUSHION)
+        b.add_box(Vector((0.56, sy, 7.86)), Vector((0.20, 0.58, 0.68)), M_CUSHION, pitch=-0.14)
+        b.add_tube([Vector((0.85, sy, 7.00)), Vector((0.85, sy, 7.38))], [0.09, 0.08], sides=6, mat_idx=M_CHROME)
+    # Flybridge midship dining banquette + teak outdoor table + port wet-bar counter
+    b.add_box(Vector((-2.6, 1.55, 7.22)), Vector((3.8, 0.92, 0.42)), M_WHITE)
+    b.add_box(Vector((-2.6, 1.52, 7.52)), Vector((3.7, 0.84, 0.22)), M_CUSHION)
+    b.add_box(Vector((-2.6, 1.88, 7.82)), Vector((3.7, 0.22, 0.42)), M_CUSHION)
+    b.add_box(Vector((-2.6, 0.42, 7.68)), Vector((2.8, 0.96, 0.10)), M_TEAK)
+    b.add_box(Vector((-2.4, -1.78, 7.46)), Vector((3.4, 0.72, 0.90)), M_WHITE)
+    b.add_box(Vector((-2.4, -1.78, 7.95)), Vector((3.48, 0.78, 0.09)), M_TEAK)
+    # Sculpted flybridge aft teak plinth & triple ivory sunpad beds with pitched headrests!
+    b.add_box(Vector((-8.8, 0.0, 7.16)), Vector((3.8, 4.3, 0.30)), M_TEAK)
+    for sy in (-1.35, 0.0, 1.35):
+        b.add_box(Vector((-8.65, sy, 7.40)), Vector((2.65, 1.18, 0.22)), M_CUSHION)
+        b.add_box(Vector((-10.22, sy, 7.64)), Vector((0.86, 1.16, 0.20)), M_CUSHION, pitch=-0.38)
+
+    # Sculpted Foredeck Lounge: twin ivory bow sunpads + sunken bow sofa & teak cocktail table!
+    b.add_box(Vector((12.6, 0.0, 3.24)), Vector((4.8, 3.8, 0.34)), M_WHITE)
+    for sy in (-0.98, 0.98):
+        b.add_box(Vector((12.85, sy, 3.52)), Vector((3.2, 1.68, 0.24)), M_CUSHION)
+        b.add_box(Vector((11.05, sy, 3.76)), Vector((0.84, 1.64, 0.22)), M_CUSHION, pitch=-0.40)
+    b.add_box(Vector((15.8, 0.0, 3.48)), Vector((1.55, 2.8, 0.38)), M_CUSHION)
+    b.add_box(Vector((14.75, 0.0, 3.58)), Vector((0.92, 1.35, 0.10)), M_TEAK)
+    # Twin stainless bow anchor windlasses & curved anchor hawseplates
+    for sy in (-0.78, 0.78):
+        b.add_tube([Vector((18.2, sy, 3.40)), Vector((18.2, sy, 3.82))], [0.22, 0.18], sides=8, mat_idx=M_CHROME, cap_top=True)
+        b.add_box(Vector((19.8, sy * 1.15, 2.35)), Vector((0.95, 0.12, 0.56)), M_CHROME, yaw=-sy * 0.32)
+
+    # Swim platform sleek inflatable RIB tender on chocks + stainless boarding ladder rails!
+    t_cx, t_cy, t_cz = -22.05, 0.0, 0.86
+    # Tender fiberglass floor & twin dark hypalon inflatable pontoons curving to bow
+    b.add_box(Vector((t_cx, t_cy, t_cz - 0.14)), Vector((1.35, 3.60, 0.24)), M_WHITE)
+    for sx_t in (-0.64, 0.64):
+        pontoon = [
+            Vector((t_cx + sx_t, -1.78, t_cz + 0.04)),
+            Vector((t_cx + sx_t, -0.45, t_cz + 0.06)),
+            Vector((t_cx + sx_t * 0.92, 0.95, t_cz + 0.10)),
+            Vector((t_cx, 1.98, t_cz + 0.22)),
+        ]
+        b.add_tube(pontoon, [0.26, 0.28, 0.26, 0.20], sides=8, mat_idx=M_DARK, cap_top=True, cap_bottom=True)
+    b.add_box(Vector((t_cx + 0.04, 0.32, t_cz + 0.28)), Vector((0.56, 0.62, 0.54)), M_WHITE)
+    b.add_box(Vector((t_cx - 0.08, -0.58, t_cz + 0.14)), Vector((0.68, 0.95, 0.22)), M_CUSHION)
+    b.add_box(Vector((t_cx, -1.96, t_cz + 0.22)), Vector((0.36, 0.48, 0.64)), M_DARK)
+    # Stainless swim platform safety grab-rails
+    for s_sign in (-1.0, 1.0):
+        b.add_tube(
+            [Vector((-22.8, s_sign * 3.18, 0.52)), Vector((-22.8, s_sign * 3.18, 1.24)), Vector((-21.2, s_sign * 3.18, 1.24)), Vector((-21.2, s_sign * 3.18, 0.52))],
+            [0.036, 0.036, 0.036, 0.036], sides=6, mat_idx=M_CHROME,
+        )
+
+    # Swept sculpted white Targa Radar Arch + sleek flybridge hardtop wing + Twin VSAT Domes & Mast
     arch_pts: list[Vector] = []
     arch_r: list[float] = []
     for i in range(17):
@@ -1613,10 +1969,12 @@ def build_luxury_yacht(mats: dict[str, bpy.types.Material], location: Vector) ->
         arch_r.append(0.32 - 0.09 * math.sin(ang))
     b.add_tube(arch_pts, arch_r, sides=10, mat_idx=M_WHITE, cap_top=True, cap_bottom=True)
 
-    b.add_box(Vector((-1.4, 0.0, 9.56)), Vector((1.7, 3.6, 0.24)), M_WHITE)
+    # Sculpted aerodynamic flybridge hardtop shading the dining lounge & helm
+    b.add_box(Vector((-1.9, 0.0, 9.52)), Vector((5.4, 4.4, 0.20)), M_WHITE)
+    b.add_box(Vector((-1.9, 0.0, 9.39)), Vector((4.8, 3.8, 0.06)), M_GLASS, col=(1.0, 0.98, 0.90, 0.0))
     for s_sign in (-1.0, 1.0):
         dome_p = [
-            Vector((-1.4, s_sign * 1.12, 9.66)),
+            Vector((-1.4, s_sign * 1.12, 9.64)),
             Vector((-1.4, s_sign * 1.12, 9.92)),
             Vector((-1.4, s_sign * 1.12, 10.32)),
             Vector((-1.4, s_sign * 1.12, 10.60)),
@@ -1632,9 +1990,10 @@ def build_luxury_yacht(mats: dict[str, bpy.types.Material], location: Vector) ->
     b.add_box(Vector((-1.70, 0.0, 11.02)), Vector((0.26, 1.95, 0.15)), M_WHITE)
     b.add_box(Vector((-2.35, 0.0, 12.78)), Vector((0.24, 0.24, 0.24)), M_GLASS, col=(1.0, 1.0, 1.0, 0.0))
 
-    # Stainless steel bow pulpit, upper-deck & sundeck safety rails + stanchions!
+    # Stainless steel bow pulpit (top + mid safety rail), upper-deck & sundeck railings + stanchions!
     for s_sign in (-1.0, 1.0):
         rail_pts: list[Vector] = []
+        mid_rail_pts: list[Vector] = []
         for k in range(13):
             u = 0.54 + 0.46 * (k / 12.0)
             x = -21.5 + u * 44.0 + smoothstep(0.70, 1.0, u) * 2.25
@@ -1643,16 +2002,27 @@ def build_luxury_yacht(mats: dict[str, bpy.types.Material], location: Vector) ->
                 y = 0.0
             z = hull_sheer_z(u) + 0.90
             rail_pts.append(Vector((x, y, z)))
+            mid_rail_pts.append(Vector((x, y, z - 0.44)))
         b.add_tube(rail_pts, [0.044] * len(rail_pts), sides=6, mat_idx=M_CHROME, cap_top=True, cap_bottom=True)
+        b.add_tube(mid_rail_pts, [0.024] * len(mid_rail_pts), sides=5, mat_idx=M_CHROME, cap_top=True, cap_bottom=True)
         for rp in rail_pts[1:-1:2]:
             b.add_tube([rp - Vector((0.0, 0.0, 0.90)), rp], [0.032, 0.032], sides=5, mat_idx=M_CHROME)
 
-        sd_rail = [Vector((-11.2, s_sign * 2.62, 7.82)), Vector((2.4, s_sign * 2.46, 7.82))]
+        sd_rail = [Vector((-11.4, s_sign * 2.64, 7.82)), Vector((2.4, s_sign * 2.46, 7.82))]
         b.add_tube(sd_rail, [0.040, 0.040], sides=6, mat_idx=M_CHROME, cap_top=True, cap_bottom=True)
         for k in range(6):
-            rx = -11.0 + k * 2.60
-            ry = s_sign * (2.62 - 0.03 * k)
+            rx = -11.2 + k * 2.64
+            ry = s_sign * (2.64 - 0.03 * k)
             b.add_tube([Vector((rx, ry, 6.96)), Vector((rx, ry, 7.82))], [0.030, 0.030], sides=5, mat_idx=M_CHROME)
+
+    # Cyan-aquamarine underwater transom & aft-side hull LED strips (submerged cleanly at Z=-0.34;
+    # COLOR.r = 0.12 -> cyan-aquamarine underwater LED glow in yacht_glass.gdshader, while all warm cabins have COLOR.r >= 0.72!)
+    b.add_box(Vector((-21.48, 0.0, -0.34)), Vector((0.12, 5.4, 0.16)), M_GLASS, col=(0.12, 0.99, 0.10, 1.0))
+    for s_sign in (-1.0, 1.0):
+        for lx in (-17.5, -13.0, -8.5, -4.0, 0.8):
+            u_l = clamp((lx + 21.5) / 44.0, 0.06, 0.85)
+            hb_l = hull_half_beam(u_l) * 0.86
+            b.add_box(Vector((lx, s_sign * hb_l, -0.32)), Vector((1.55, 0.10, 0.16)), M_GLASS, col=(0.12, 0.99, 0.10, 1.0))
 
     b.add_box(Vector((-20.42, 0.0, 1.08)), Vector((0.12, 3.2, 0.58)), M_DARK)
 
@@ -1818,11 +2188,14 @@ def main() -> None:
     build_coastal_olive_shrub(mats, location=Vector((0.0, 0.0, 0.0)), seed=4409)
     build_indoor_olive_tree(mats, location=Vector((6.0, 0.0, 0.0)), seed=5507)
 
-    # Stratified Mediterranean karst limestone cliff outcrop, sea-stack, boulder & terrace rock.
+    # Stratified Mediterranean karst limestone cliff outcrop, sea-stack, boulder, terrace rock & dry-stone wall.
     build_karst_cliff_outcrop(mats, location=Vector((22.0, 0.0, 0.0)))
     build_limestone_sea_stack(mats, location=Vector((38.0, 0.0, 0.0)))
     build_limestone_boulder(mats, location=Vector((12.0, -8.0, 0.0)))
     build_terrace_wall_rock(mats, location=Vector((18.0, -8.0, 0.0)))
+    build_dry_stone_wall(mats, location=Vector((28.0, -14.0, 0.0)), seed=7321)
+    build_bougainvillea_cascade(mats, location=Vector((-6.0, -14.0, 0.0)), seed=8419)
+    build_maquis_scrub(mats, location=Vector((4.0, -14.0, 0.0)), seed=9103)
 
     # Hero vessels: 44 m sleek luxury motor yacht & 18.5 m classic Mediterranean sailboat!
     build_luxury_yacht(mats, location=Vector((0.0, -32.0, 0.0)))
