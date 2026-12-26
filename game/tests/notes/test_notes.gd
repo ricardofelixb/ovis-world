@@ -71,12 +71,52 @@ func _check_aisle_shortcut(root: Window, peer: Peer, paths: Array) -> void:
 	_key(root, KEY_ESCAPE)
 
 
+func _browse(root: Window, peer: Peer, paths: Array) -> void:
+	var notes := controls.notes
+	check(notes.list.has_focus() and notes.page.index() == 0, "open on the first note in browse mode")
+	_key(root, KEY_J)
+	var old: Dictionary = peer.frames.back()
+	check(str(old.get("path")) == str(paths[1]), "J previews the next note")
+	_key(root, KEY_K)
+	var current: Dictionary = peer.frames.back()
+	check(str(current.get("path")) == str(paths[0]), "K previews the previous note")
+	peer.received.emit({"type":"notes.result", "id":old.id, "text":"Late", "revision":"r0"})
+	peer.received.emit({"type":"notes.result", "id":current.id, "text":"Plan", "revision":"r1"})
+	check(notes.list.has_focus() and notes.editor.text == "Plan", "preview keeps focus on the index")
+	_key(root, KEY_SLASH)
+	check(notes.page.search.has_focus(), "slash focuses search")
+	notes.page.search.text = "Old"
+	notes.page.search.text_changed.emit("Old")
+	_key(root, KEY_ENTER)
+	current = peer.frames.back()
+	check(str(current.get("path")) == str(paths[1]), "Enter opens the matching note")
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "text":"History\n- [ ] Seeds", "revision":"r2"})
+	check(notes.editor.has_focus(), "Enter moves to writing")
+	notes.editor.set_caret_line(1)
+	notes.editor.set_caret_column(7)
+	_key(root, KEY_ENTER, true)
+	check(notes.editor.text == "History\n- [x] Seeds", "Ctrl+Enter checks a task without a newline")
+	_key(root, KEY_S, true)
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "revision":"r3"})
+	_key(root, KEY_ESCAPE)
+	check(notes.visible and notes.list.has_focus(), "Escape leaves writing")
+	_key(root, KEY_ESCAPE)
+	check(not notes.visible, "Escape closes from index")
+	_key(root, KEY_B)
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "paths":[paths[1], paths[0]]})
+	current = peer.frames.back()
+	check(str(current.get("path")) == str(paths[1]), "restore by path after reordering")
+	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "text":"History\n- [x] Seeds", "revision":"r3"})
+	check(notes.editor.get_caret_line() == 1 and notes.editor.get_caret_column() == 7, "resume at saved caret")
+	_key(root, KEY_ESCAPE)
+
+
 func _exercise(root: Window, peer: Peer, paths: Array) -> void:
 	var notes := controls.notes
 	check(notes.visible and not controls._roaming(), "B opens all notes and pauses movement")
 	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "paths":paths})
 	check(notes.list.item_count == 4, "all folders available")
-	_key(root, KEY_ESCAPE)
+	_browse(root, peer, paths)
 	_key(root, KEY_TAB)
 	controls._goal = controls.pointer.current
 	controls._arrived()
@@ -142,8 +182,8 @@ func _exercise(root: Window, peer: Peer, paths: Array) -> void:
 	timer.timeout.emit()
 	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "error":"changed"})
 	check(timer.is_stopped() and notes.editor.editable, "conflict keeps draft and pauses autosave")
-	notes.page.discard.pressed.emit()
-	notes.page.discard.pressed.emit()
+	_key(root, KEY_D, true, true)
+	_key(root, KEY_D, true, true)
 	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "text":"Reloaded", "revision":"v3"})
 	notes.general.pressed.emit()
 	notes.page.create.pressed.emit()
@@ -156,6 +196,7 @@ func _exercise(root: Window, peer: Peer, paths: Array) -> void:
 	notes.page.title.text = "Fresh"
 	_key(root, KEY_S, true)
 	peer.received.emit({"type":"notes.result", "id":peer.frames.back().id, "revision":"fresh"})
+	_key(root, KEY_ESCAPE)
 	_key(root, KEY_ESCAPE)
 	check(not notes.visible, "recovered by choosing another title")
 
