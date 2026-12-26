@@ -946,3 +946,49 @@ func test_break_laptop_and_overview_recall() -> void:
 	controls._cancel()
 	_teardown()
 	NavigationServer3D.free_rid(map)
+
+
+func test_break_walk_reverses_and_vacancy_offers_recall() -> void:
+	_office()
+	var map := _navigation_map()
+	var binder := loader.binder
+	var home := binder.seating.location("a")
+	var origin := binder.stations[home.y - 1].cues.actor.global_position
+	session.reduced_motion = false
+	controls.breaks.toggle("a")
+	var couch := binder.seating.location("a")
+	check(couch.y in [13, 14], "nearest seat is in the east bay")
+	var actor := binder.stations[couch.y - 1].cues.actor
+	check(actor.global_position.distance_to(origin) < 0.05, "start the walk at the desk")
+	session.reduced_motion = true
+	controls._fade_to(controls._vacancies[home.y])
+	check(controls.breaks.visible and not controls.hire.visible, "choose recall or hire")
+	root.push_input(_key(KEY_ENTER))
+	check(controls.walk.seated and binder.seating.location("a") == home, "call back while walking")
+	controls._cancel()
+	_teardown()
+	NavigationServer3D.free_rid(map)
+
+
+func test_full_floor_swap_uses_the_selected_lead_and_keeps_both_sessions() -> void:
+	_office()
+	var map := _navigation_map()
+	var binder := loader.binder
+	controls.breaks.toggle("a")
+	var couch := binder.seating.location("a")
+	var agents := session.mirror.agents.duplicate(true)
+	for i in 11:
+		var key := "p%d" % i
+		agents[key] = {"key":key, "label":key, "machineId":"m1", "workspaceId":"w1",
+			"paneId":"extra" + key, "freshness":"live", "attention":"working"}
+	session.mirror.apply({"type":"world.snapshot", "rev":2, "machines":session.mirror.machines.duplicate(true), "agents":agents})
+	var other := binder.seating.occupant(1, 2)
+	controls.breaks.toggle("a")
+	check(controls.breaks.visible, "choose a swap when full")
+	root.push_input(_key(KEY_DOWN))
+	root.push_input(_key(KEY_ENTER))
+	check(binder.seating.location(other) == couch and binder.seating.location("a") == Vector2i(1, 2), "swap places")
+	check(controls.walk.seated and session.focused_agent_key == "a", "returned lead has the terminal")
+	controls._cancel()
+	_teardown()
+	NavigationServer3D.free_rid(map)
