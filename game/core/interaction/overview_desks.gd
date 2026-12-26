@@ -89,6 +89,9 @@ func populate(binder: Binder, camera: Camera3D, rooms: PackedStringArray, middle
 			if team.working:
 				mark.status = "WORKING"
 			mark.status += "  +%d" % team.total
+		if mark.number > Binder.Seating.DESKS:
+			mark.pane_name = "☕  " + mark.pane_name
+			mark.status = "ON BREAK   ·   " + mark.status
 		mark.status = Picker.fit_name(mark.status, LABEL_WIDTH - TEXT_X - 9, STATUS_PX)
 
 	_order_desks()
@@ -265,6 +268,8 @@ func _draw_hint() -> void:
 	var hint := "↑ ↓  Floors     ·     →  Desks     ·     Esc  Close"
 	if not on_strip and hover:
 		var action := "Hire" if _marks[hover - 1].hire else "Visit"
+		if hover > Binder.Seating.DESKS:
+			action = "Call back"
 		hint = "Tab  Agents     ·     Arrows  Desks     ·     Enter  %s     ·     PgUp / PgDn  Floors     ·     Esc  Close" % action
 	_center(_hint_at, hint, 14, UiTheme.MUTED, 720)
 

@@ -22,6 +22,7 @@ const AGENT_BOUNDS_SIZE := Vector3(1.62, 1.14, 1.42)
 const VACANT_BOUNDS_CENTER := Vector3(0.08, 1.04, 0.06)
 const VACANT_BOUNDS_SIZE := Vector3(1.06, 0.72, 0.64)
 const CARD_MAX_DISTANCE := 3.2
+var breaks := preload("breaks.gd").new()
 var pointer := Pointer.new()
 var walk := preload("walk.gd").new()
 var _motion_blur := preload("motion_blur.gd").new()
@@ -193,6 +194,12 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	terminal.dismiss_requested.connect(_open_dismiss_seated)
 	terminal.file_requested.connect(_open_file)
 	terminal.mic.tick.connect(feedback.play.bind("click"))
+	add_child(breaks)
+	breaks.binder = binder
+	breaks.requested.connect(_move_lead)
+	breaks.hire_requested.connect(hire.open)
+	breaks.unavailable.connect(feedback.caption)
+	breaks.visibility_changed.connect(_menu_visibility_changed)
 	add_child(hire)
 	hire.setup(_session, binder)
 	hire.visibility_changed.connect(_sync_cursor)
@@ -400,6 +407,10 @@ func _close_overview(immediate := true) -> void:
 func _overview_desk(number: int) -> void:
 	var key := _binder.stations[number - 1].key
 	var vacancy: Target = _vacancies.get(number)
+	if number > Binder.Seating.DESKS and key:
+		overview.close()
+		breaks.toggle(key)
+		return
 	if not key.is_empty():
 		_jump_to(key)
 	elif vacancy:
@@ -409,6 +420,18 @@ func _overview_desk(number: int) -> void:
 	elif overview.visible:
 		# Already seated here, or the destination is no longer live.
 		overview.return_to_eye()
+
+
+func _move_lead(key: String, destination: int) -> void:
+	_cancel()
+	walk.stop()
+	if not _binder.move_lead(key, destination):
+		feedback.caption("Seat unavailable")
+		return
+	if destination <= Binder.Seating.DESKS and _people.has(key):
+		_fade_to(_people[key])
+	else:
+		feedback.caption("On break   ·   E at the laptop to talk")
 
 
 func _fade_to(target: Target) -> void:
@@ -781,12 +804,17 @@ func _person(station: Binder.Station, id: String, node: Node3D, badge := false) 
 	var desk := station.desk
 	var target: Target = _people.get(id)
 	var mini := node != desk
-	var center := node.global_position if mini else desk.to_global(AGENT_BOUNDS_CENTER)
+	var laptop := desk is Binder.Lounge
+	var center := node.global_position if mini else desk.to_global(Vector3(0, 0.78, 0) if laptop else AGENT_BOUNDS_CENTER)
 	if not target or target.identity != stamp:
 		var size := Vector3(.15, .12, .07) if badge else Vector3(.18, .19, .16)
 		if not mini:
-			size = _desk_size(desk, AGENT_BOUNDS_SIZE)
+			size = _desk_size(desk, Vector3(0.68, 0.86, 0.76) if laptop else AGENT_BOUNDS_SIZE)
 		target = _target("", center, size, desk.to_global(Vector3.BACK * 1.5))
+		if laptop:
+			var map := walk.get_navigation_map()
+			if NavigationServer3D.map_get_iteration_id(map) > 0:
+				target.approach = NavigationServer3D.map_get_closest_point(map, desk.global_position)
 		target.key = key
 		target.identity = stamp
 		target.desk = desk
@@ -803,6 +831,9 @@ func _person(station: Binder.Station, id: String, node: Node3D, badge := false) 
 	target.room = floori(number / float(Binder.Seating.ROOM))
 	target.workspace = _binder.seating.room_project(_binder.current_floor, number + 1)
 	target.action = Board.agent_label(row)
+	if laptop:
+		target.room = -1
+		target.action += "   ·   Laptop   ·   Alt+D  Call back"
 	if badge:
 		target.action = "Cycle helpers"
 		target.cycle_team = station.team.cycle
@@ -1088,7 +1119,7 @@ func _clear_hop_tour() -> void:
 func _live_leads() -> Array[_HopLead]:
 	var leads: Array[_HopLead] = []
 	for floor_number in range(1, _binder.seating.floor_count + 1):
-		for desk_number in range(1, _binder.seating.DESKS + 1):
+		for desk_number in range(1, _binder.stations.size() + 1):
 			var key := _binder.seating.occupant(floor_number, desk_number)
 			if key.is_empty():
 				continue
@@ -1360,7 +1391,7 @@ func _arrived() -> void:
 		_tab_prompt = false
 		_clear_hop_tour()
 		pointer.select(null)
-		hire.open(target.identity)
+		breaks.vacancy(target.identity)
 		return
 	if target.desk and target.identity != _binder.identity(target.key):
 		_cancel()
@@ -1403,6 +1434,8 @@ func _behind_desk(target: Target, ray: Vector3) -> bool:
 	var origin := walk.eye.global_position
 	var card: Vector3 = target.contact(origin, ray)
 	for station in _binder.stations:
+		if station.desk is Binder.Lounge:
+			continue
 		var local := station.desk.global_transform.affine_inverse()
 		if _desk_focus.WORK_AREA.intersects_segment(local * origin, local * card) != null:
 			return true
@@ -1446,7 +1479,7 @@ func _world_view() -> bool:
 
 
 func _live_view() -> bool:
-	return _world_view() and not hire.visible and not dismiss.visible and not viewer.visible and not notes.visible and not held.holding \
+	return _world_view() and not breaks.visible and not hire.visible and not dismiss.visible and not viewer.visible and not notes.visible and not held.holding \
 		and not picker.visible and not palette.visible
 
 
@@ -1536,6 +1569,8 @@ func _notification(what: int) -> void:
 	_close_overview()
 	if palette.visible:
 		palette.close()
+	if breaks.visible:
+		breaks.close()
 	if walk.seated:
 		if picker.visible:
 			picker.close()
@@ -1555,6 +1590,11 @@ func _notification(what: int) -> void:
 func _input(event: InputEvent) -> void:
 	if not _session.has_input_focus:
 		get_viewport().set_input_as_handled()
+		return
+	if breaks.visible:
+		if not event is InputEventMouse:
+			breaks.handle(event)
+			get_viewport().set_input_as_handled()
 		return
 	if _card.visible or hire.visible or dismiss.visible or viewer.visible or held.holding:
 		_drag = false
@@ -1644,6 +1684,17 @@ func _handle(event: InputEvent) -> bool:
 		if not event.is_echo():
 			_open_pr_board()
 		return true
+	if event is InputEventKey and lift.done and not _fade.visible:
+		var chord := event as InputEventKey
+		if chord.keycode == KEY_D and chord.get_modifiers_mask() == KEY_MASK_ALT:
+			Input.action_release("right")
+			if chord.pressed and not chord.echo:
+				var target := _action_target() if _roaming() else null
+				if walk.seated:
+					breaks.toggle(_session.desk_agent_key)
+				elif target and target.tabbable and target.desk:
+					breaks.toggle(target.key)
+			return true
 	if walk.seated and not _fade.visible and terminal.handle(event):
 		return true
 	if event is InputEventKey and _roaming() and not _fade.visible:

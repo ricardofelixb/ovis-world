@@ -6,6 +6,7 @@ signal changed
 
 const SessionState = preload("res://core/session.gd")
 const WorldContract = preload("res://core/world_contract.gd")
+const Lounge = preload("lounge.gd")
 const Seating = preload("seating.gd")
 const Board = preload("operations_board.gd")
 const Team = preload("desk_team.gd")
@@ -243,8 +244,33 @@ func _live_desk(floor_number: int, desk_number: int) -> bool:
 		and desk_number <= stations.size() and is_instance_valid(stations[desk_number - 1].desk)
 
 
+func prepare_lounge() -> void:
+	if stations.size() != Seating.DESKS:
+		return
+	var world := WorldContract.profile_of(_room).id
+	for i in Seating.LOUNGE_SEATS:
+		var station := Station.new()
+		station.desk = Lounge.new(world, i)
+		station.slot = station.desk
+		_room.add_child(station.desk)
+		station.cues.mount(station.desk)
+		station.team = Team.new()
+		station.team.position = Vector3(0.52, -0.25, 0.28)
+		station.desk.add_child(station.team)
+		stations.append(station)
+
+
+func move_lead(key: String, destination: int) -> bool:
+	if not _live_link() or seating.location(key).x != current_floor or destination > stations.size():
+		return false
+	if not seating.move_lead(key, destination):
+		return false
+	_refresh()
+	return true
+
+
 func vacancy(floor_number: int, desk_number: int) -> Dictionary:
-	if not _live_desk(floor_number, desk_number) or not seating.occupant(floor_number, desk_number).is_empty():
+	if desk_number > Seating.DESKS or not _live_desk(floor_number, desk_number) or not seating.occupant(floor_number, desk_number).is_empty():
 		return {}
 	var owner := seating.floor_machine(floor_number)
 	if not _can_drive(owner):
@@ -486,7 +512,7 @@ func _labels() -> void:
 			labels.append(_room_label(number, i * Seating.ROOM + 1))
 		var entry := Floor.new(machine if machine else "Machine", labels, can_drive_machine(owner))
 		entry.machine_id = owner
-		for n in range(1, Seating.DESKS + 1):
+		for n in range(1, stations.size() + 1):
 			var key := seating.occupant(number, n)
 			var lead: Dictionary = visible.get(key, {})
 			if lead and Board.Team.new(lead, seating.helpers(key), visible).priority == Board.Team.Priority.INPUT:
@@ -547,6 +573,8 @@ func _render() -> void:
 	for i in stations.size():
 		var station := stations[i]
 		station.key = seating.occupant(current_floor, i + 1)
+		if station.desk is Lounge:
+			station.desk.visible = not station.key.is_empty()
 		var lead: Dictionary = agents.get(station.key, {})
 		var members: Array[Dictionary] = []
 		for helper in seating.helpers(station.key):

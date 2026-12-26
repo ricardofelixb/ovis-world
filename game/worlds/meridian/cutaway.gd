@@ -43,6 +43,8 @@ func _init(binder: Binder) -> void:
 	# The pendant toggles its internal diffuser on every status change. Leave
 	# visibility to it so a floor flip can't bring back a floating bar.
 	for station in binder.stations:
+		if not station.slot.has_meta(&"pendant"):
+			continue
 		var pendant: Pendant = station.slot.get_meta(&"pendant")
 		_halos.append(pendant.get_child(0, true) as MeshInstance3D)
 	for light: Light3D in world.find_children("*", "Light3D", true, false):
