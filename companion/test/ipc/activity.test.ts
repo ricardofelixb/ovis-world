@@ -100,3 +100,38 @@ test("a host without detached watches gets no interest frames and relies on stat
     expect(f.frames).toEqual([]);
   } finally { await f.close(); }
 });
+
+test("an extra speech watch subscribes a helper for immediate callbacks without desk preview frames", async () => {
+  const roster = ["a", "helper"].map(pane => ({ pane, conversation: pane, status: "working" as const,
+    ...(pane === "helper" && { parent_pane_id: "a" }) }));
+  const host = await startFakeOvis({ runtime: "hc", steps: [{ at_ms: 0, roster }] });
+  const config = { url: host.url };
+  const initial = new AbortController();
+  let world = emptyWorld();
+  await discover(AbortSignal.any([initial.signal, AbortSignal.timeout(1500)]), event => {
+    world = reduce(world, event).model;
+    initial.abort();
+  }, () => {}, undefined, config);
+  const owner = new AbortController();
+  const frames: unknown[] = [];
+  const changes: Array<[string, string | undefined]> = [];
+  const helper = Object.values(world.agents).find(a => a.paneId === "helper")!;
+  let extra: { machineId: string; paneId: string; key: string } | undefined = {
+    machineId: helper.machineId, paneId: helper.paneId, key: helper.key,
+  };
+  const sync = deskActivity(config, frame => frames.push(frame), owner.signal, () => world,
+    (key, kind) => changes.push([key, kind]), () => extra);
+  try {
+    sync();
+    await until(() => host.log.frames.some(m => m.type === "conversation-watch" && m.pane_id === "helper" && m.enabled));
+    host.emit({ type: "conversation-changed", pane_id: "helper", signature: "h1" });
+    host.emit({ type: "conversation-delta", pane_id: "helper", delta: "private" });
+    await until(() => changes.length === 2);
+    expect(changes).toEqual([[helper.key, "changed"], [helper.key, "delta"]]);
+    await delay(350);
+    expect(frames).toEqual([]);
+    extra = undefined;
+    sync();
+    await until(() => host.log.frames.some(m => m.type === "conversation-watch" && m.pane_id === "helper" && !m.enabled));
+  } finally { owner.abort(); await host.close(); }
+});

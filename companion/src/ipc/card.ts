@@ -1,7 +1,7 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { createHttpTransport, createNativeClient, isOvisError, type HttpTransportOptions } from "../ovis/sdk";
 import { imageMention } from "../ovis/protocol";
-import { cachedPassiveLoader, verifiedOccupant, type VerifiedPane } from "../ovis/preview";
+import { cachedPassiveLoader, verifiedOccupant, type PreviewShared, type VerifiedPane } from "../ovis/preview";
 import { canDrive, uploadPaneImage } from "../ovis/send";
 import { prepareSubmit, type PreparedSubmit } from "../ovis/submit";
 import type { DeskAction, Send } from "./server";
@@ -21,7 +21,7 @@ type Paste = Extract<DeskAction, { type: "image.begin" }> & { controller?: Abort
 
 export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig, terminal: ReturnType<typeof focusedTerminal>,
   send: Send, signal: AbortSignal, world: () => WorldModel, publish: (event: OvisEvent) => void, binary: (packet: Buffer) => void,
-  engine: SpeechEngine, sample = voicePreview(engine, signal, send, binary)) {
+  engine: SpeechEngine, sample = voicePreview(engine, signal, send, binary), preview?: PreviewShared, onWatchChange?: () => void) {
   const transport = createHttpTransport(config);
   const session = (agent: AgentRecord) => createNativeClient({ transport }, agent.machineId).sessions.get(agent.paneId);
   // check() fires 3 concurrent requests (health, passive, prompt); pre-open 3 TLS sockets while recording.
@@ -33,7 +33,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
   let take: Take | undefined;
   let paste: Paste | undefined;
   const clips = new Set<number>();
-  const speech = speechChannel(config, world, signal, send, binary, engine, sample);
+  const speech = speechChannel(config, world, signal, send, binary, engine, sample, preview, onWatchChange, preconnect);
   let focused = "";
   let scope: AbortController | undefined;
   const current = () => terminal.focusedAgent(focused);
@@ -343,7 +343,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
         voice.wake();
         preconnect();
         next.submitter = prepareSubmit(transport, next.agent.machineId, next.agent.paneId, next.agent.target ?? undefined);
-        if (next.voice) engine.wake();
+        if (next.voice) engine.wake(next.voice);
         return;
       }
       case "broadcast.begin": {
@@ -462,5 +462,5 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
     }
     terminal.action(msg);
   }
-  return { focus, action, sync, get enabled() { return !!voice && !voice.reason; }, get missing() { return voice?.missing; } };
+  return { focus, action, sync, notify: speech.notify, speechWatch: speech.activeWatch, get enabled() { return !!voice && !voice.reason; }, get missing() { return voice?.missing; } };
 }

@@ -461,9 +461,17 @@ export interface CachedConversation {
   clock: number;
 }
 
+export interface PreviewShared {
+  cache: Map<string, CachedConversation>;
+  remember: (key: string, entry: CachedConversation) => void;
+  loadPassive: PassiveLoader;
+  nextSnapshotSeq: () => number;
+}
+
 export interface DeskPreviewHandle {
   (request: PreviewRequest): Promise<void>;
   notify(agentKey: string): void;
+  shared: PreviewShared;
 }
 
 function samePreviewAgent(current: AgentRecord | undefined, agent: AgentRecord) {
@@ -670,6 +678,7 @@ export function deskPreviews(config: HttpTransportOptions, send: Send, owner: Ab
   };
   return Object.assign(request, {
     notify(agentKey: string) { waiters.get(agentKey)?.(); },
+    shared: { cache, remember, loadPassive, nextSnapshotSeq },
   });
 }
 
@@ -801,31 +810,60 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
       pane.state_labels?.["ovis.view"] !== "work" && (target || !pane.agent_session) &&
       (speech || agent.previewRevision !== undefined || agent.changedAt || agent.finish);
     try {
-      const reusedBefore = Boolean(speech && !confirmingVisible && talkVerify?.before && freshRevisionMatch(agent, talkVerify.before));
-      let before = reusedBefore ? talkVerify!.before! : await occupant();
-      if (!before || !current()) return;
+      if (!current()) return;
       const session = pc.sessions.get(paneId);
       const reader = agentKind ? readerAliases.get(agentKind) ?? agentKind : agentKind;
-      const canReadVisible = visibleEligible(before);
       const readVisible = () => session.terminal.read({ source: "visible", format: "text", lines: speech ? undefined : 120, signal });
       const cached = agent.previewStamp ? etagCache?.get(agent_key) : undefined;
       const validCache = cached && cached.stamp === agent.previewStamp ? cached : undefined;
-      const history = speech && !etagCache
-        ? session.read({ prompts: 1, signal }).then(page => ({ page: page as ConversationResponse | undefined, etag: undefined, notModified: false, pendingRead: false }))
-        : readConversationCached(client.transport, machineId, paneId, speech ? 1 : 2, signal, validCache);
+      const reusedBefore = Boolean(speech && !confirmingVisible && talkVerify?.before && freshRevisionMatch(agent, talkVerify.before));
+      const prompts = speech && !etagCache ? 1 : 2;
+      const readScope = new AbortController();
+      const readSignal = AbortSignal.any([signal, readScope.signal]);
+      const fetchHistory = () => {
+        const req = speech && !etagCache
+          ? session.read({ prompts, signal: readSignal }).then(page => ({
+            page: page as ConversationResponse | undefined, etag: undefined, notModified: false, pendingRead: false,
+          }))
+          : readConversationCached(client.transport, machineId, paneId, prompts, readSignal, validCache);
+        return req.then(res => ({ ...res, receivedAt: performance.now() }), () => undefined);
+      };
+      let before: VerifiedPane | undefined;
+      let historyPromise: ReturnType<typeof fetchHistory>;
+      if (speech) {
+        // Overlap the pre-read occupant check with history fetch for explicit speech reads;
+        // abort and discard history immediately if occupant verification fails.
+        const beforePromise = reusedBefore ? Promise.resolve(talkVerify!.before!) : occupant();
+        historyPromise = fetchHistory();
+        before = await beforePromise;
+        if (!before || !current()) {
+          readScope.abort();
+          return;
+        }
+      } else {
+        before = await occupant();
+        if (!before || !current()) return;
+        historyPromise = fetchHistory();
+      }
+      const canReadVisible = visibleEligible(before);
       // Only overlap a repeat of an unbound speech fallback. The current
       // history response still decides whether we can use the screen at all.
       const pending = speech && confirmingVisible && !target && canReadVisible ? readVisible().catch(() => undefined) : undefined;
-      const { page, etag, notModified, pendingRead } = await history;
-      const receivedAt = performance.now();
+      const historyResult = await historyPromise;
+      if (!historyResult) return;
+      const { page, etag, notModified, pendingRead, receivedAt } = historyResult;
       const clock = notModified ? validCache?.clock ?? 0 : Date.now() - Date.parse(page?.server_time ?? "") || 0;
+      const serverTime = notModified
+        ? (validCache?.serverTime ? new Date(Date.now() - clock).toISOString() : undefined)
+        : page?.server_time;
       if (pendingRead) {
         if (speech || agent.attention !== "done") return;
         const after = await occupant(nextSnapshotSeq?.() ?? 0);
         if (!current() || !after || after.agent_status !== before.agent_status ||
             after.finish_id !== before.finish_id || after.turn_failed !== before.turn_failed) return;
         return { conversation: undefined, transcript: undefined, preview: undefined, answer: undefined, exchange: undefined,
-          visible: false, awaitingHistory: false, flushing: true, unverified: true, receivedAt, serverTime: undefined };
+          visible: false, awaitingHistory: false, flushing: true, unverified: true, receivedAt, serverTime: undefined,
+          etag: undefined, notModified: false, verifiedPane: after };
       }
       if (!page || page.recovery || !Array.isArray(page.turns)) return;
       const notFound = page.source === "scrollback" && page.unavailable === "not_found" &&
@@ -884,7 +922,8 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
         flushing = true;
         unverified = true;
       } else return;
-      if (!notModified) {
+      let verifiedPane: VerifiedPane = before;
+      if (!notModified || (speech && talkVerify?.after)) {
         let after: VerifiedPane | undefined;
         if (speech && talkVerify?.after) {
           const submitAfter = verifiedOccupant(client.transport, agent, signal, "submit", loadPassive, nextSnapshotSeq?.() ?? 0);
@@ -904,11 +943,12 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
           flushing = true;
           unverified = true;
         }
+        verifiedPane = after;
       } else if (!current()) return;
-      if (etag && agent.previewStamp && !visible && page.source !== "scrollback" && !page.unavailable) {
+      if (!notModified && etag && agent.previewStamp && !visible && page.source !== "scrollback" && !page.unavailable) {
         remember?.(agent_key, { stamp: agent.previewStamp, etag, page, serverTime: page.server_time, clock });
       }
-      return { conversation, transcript, preview, answer, exchange, visible, awaitingHistory, flushing, unverified, receivedAt, serverTime: page.server_time,
-        ...(speech && !visible && !notModified && { page }) };
+      return { conversation, transcript, preview, answer, exchange, visible, awaitingHistory, flushing, unverified,
+        receivedAt, serverTime, etag, notModified, verifiedPane, ...(speech && !visible && { page }) };
     } catch { /* Never refresh the desk on a failed read. */ }
 }
