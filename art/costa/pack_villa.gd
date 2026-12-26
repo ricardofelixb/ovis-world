@@ -18,8 +18,9 @@ const TEXELS := {
 	"Floor": 1536,
 	"Runner": 512,
 	"Terrace": 1792,
+	"InfinityWater": 640,
 	"Foundation": 2048,
-	"Columns": 1280,
+	"Columns": 1536,
 	"Mullions": 1152,
 	"Glazing": 1152,
 	"Walls": 1152,
@@ -28,14 +29,14 @@ const TEXELS := {
 	"RoofSoffit": 2048,
 	"RoofTrusses": 2048,
 	"RoofOuter": 2048,
-	"Lanterns": 384,
+	"Lanterns": 512,
 	"BoardFrame": 384,
 	"RackConsole": 384,
 	"LiftTotem": 256,
 	"SettingsTotem": 256,
 	"Rugs": 640,
-	"PlanterPots": 384,
-	"Salon": 768,
+	"PlanterPots": 512,
+	"Salon": 1024,
 	"Library": 1024,
 }
 
@@ -86,7 +87,7 @@ func _initialize() -> void:
 		var size: int = TEXELS.get(label, 512)
 		mesh.lightmap_size_hint = Vector2i.ONE * size
 		part.gi_mode = GeometryInstance3D.GI_MODE_STATIC
-		if label == "Glazing":
+		if label in ["Glazing", "InfinityWater"]:
 			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 		for surface in mesh.get_surface_count():
@@ -341,6 +342,35 @@ func _finish(key: String, original: StandardMaterial3D) -> Material:
 		glass.metallic_specular = 0.05
 		glass.cull_mode = BaseMaterial3D.CULL_DISABLED
 		return glass
+
+	if key == "infinity_water":
+		var water := StandardMaterial3D.new()
+		water.resource_name = "infinity_water"
+		water.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		water.albedo_color = Color(0.14, 0.56, 0.62, 0.72)
+		water.roughness = 0.04
+		water.metallic = 0.05
+		water.metallic_specular = 0.92
+		water.clearcoat_enabled = true
+		water.clearcoat = 0.85
+		water.clearcoat_roughness = 0.05
+		return water
+
+	if key == "linen_fabric":
+		var linen := (load(FINISHES + "felt.tres") as StandardMaterial3D).duplicate() as StandardMaterial3D
+		linen.resource_name = "linen_fabric"
+		linen.albedo_texture = load("res://decor/furniture/twill_color.res") as Texture2D
+		linen.roughness_texture = linen.albedo_texture
+		linen.normal_texture = load("res://decor/furniture/twill_normal.res") as Texture2D
+		linen.albedo_color = Color(0.95, 0.91, 0.84)
+		linen.roughness = 0.88
+		linen.normal_scale = 0.42
+		linen.uv1_scale = Vector3(4.5, 4.5, 1.0)
+		linen.vertex_color_use_as_albedo = false
+		linen.rim_enabled = true
+		linen.rim = 0.14
+		linen.rim_tint = 0.45
+		return linen
 
 	if key == "bronze_frame":
 		original.albedo_color = Color(0.11, 0.095, 0.082)

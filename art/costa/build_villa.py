@@ -123,7 +123,7 @@ def ceil_y_at(x: float) -> float:
 
 
 # ---------------------------------------------------------------------------
-# Material Definitions (21 materials <= 22 budget, textures=[])
+# Material Definitions (22 materials <= 22 budget, textures=[])
 # ---------------------------------------------------------------------------
 MATERIAL_SPECS = {
     "limestone_tile": ((0.86, 0.82, 0.74, 1.0), 0.56, 0.0),
@@ -133,14 +133,15 @@ MATERIAL_SPECS = {
     "terracotta_tile": ((0.64, 0.38, 0.27, 1.0), 0.68, 0.0),
     "cliff_limestone": ((0.76, 0.70, 0.60, 1.0), 0.88, 0.0),
     "coastal_rug": ((0.84, 0.78, 0.69, 1.0), 0.92, 0.0),
+    "linen_fabric": ((0.95, 0.91, 0.84, 1.0), 0.88, 0.0),
     "walnut": ((0.27, 0.16, 0.09, 1.0), 0.46, 0.0),
     "brass": ((0.82, 0.65, 0.36, 1.0), 0.32, 0.88),
     "bronze_frame": ((0.11, 0.095, 0.082, 1.0), 0.38, 0.78),
     "glass": ((0.80, 0.90, 0.96, 1.0), 0.05, 0.06),
+    "infinity_water": ((0.14, 0.56, 0.62, 1.0), 0.04, 0.05),
     "terracotta_pot": ((0.62, 0.38, 0.26, 1.0), 0.78, 0.0),
     "stoneware": ((0.21, 0.20, 0.195, 1.0), 0.74, 0.0),
     "alabaster_glass": ((1.00, 0.93, 0.80, 1.0), 0.34, 0.0),
-    "lamp": ((1.00, 0.88, 0.64, 1.0), 0.24, 0.0),
     "halo": ((0.98, 0.79, 0.48, 1.0), 0.34, 0.0),
     "ember": ((0.96, 0.26, 0.04, 1.0), 0.38, 0.0),
     "olive_bark": ((0.50, 0.46, 0.40, 1.0), 0.90, 0.0),
@@ -160,11 +161,10 @@ class MatLib:
                 bsdf.inputs["Base Color"].default_value = rgba
                 bsdf.inputs["Roughness"].default_value = rough
                 bsdf.inputs["Metallic"].default_value = metal
-                if name in ("lamp", "halo", "alabaster_glass", "ember"):
+                if name in ("halo", "alabaster_glass", "ember"):
                     bsdf.inputs["Emission Color"].default_value = rgba
                     strength = {
                         "ember": 4.4,
-                        "lamp": 3.4,
                         "alabaster_glass": 2.2,
                         "halo": 1.85,
                     }[name]
@@ -389,6 +389,111 @@ class PartBuilder:
             for loop in f.loops:
                 p = loop.vert.co - uv_origin
                 loop[self.uv_layer].uv = (p.dot(u_dir), p.dot(v_dir))
+        return faces
+
+    def add_arch_surround(
+        self,
+        center_spring: tuple[float, float, float] | Vector,
+        axis_horiz: Vector,
+        axis_depth: Vector,
+        rx_in: float,
+        ry_in: float,
+        rx_out: float,
+        ry_out: float,
+        depth: float,
+        mat: str,
+        segments: int = 16,
+        uv_origin: Vector = Vector((0.0, 0.0, 0.0)),
+    ) -> list[bmesh.types.BMFace]:
+        """Carved watertight stone arch surround molding (archivolt) ring."""
+        cs = Vector(center_spring)
+        ah = axis_horiz.normalized()
+        ad = axis_depth.normalized()
+        up = Vector((0.0, 1.0, 0.0))
+        hd = depth * 0.5
+
+        f_in, f_out, b_in, b_out = [], [], [], []
+        for i in range(segments + 1):
+            ang = math.pi * i / segments
+            ca, sa = -math.cos(ang), math.sin(ang)
+            p_in = cs + ah * (ca * rx_in) + up * (sa * ry_in)
+            p_out = cs + ah * (ca * rx_out) + up * (sa * ry_out)
+            f_in.append(self.bm.verts.new(p_in + ad * hd))
+            f_out.append(self.bm.verts.new(p_out + ad * hd))
+            b_in.append(self.bm.verts.new(p_in - ad * hd))
+            b_out.append(self.bm.verts.new(p_out - ad * hd))
+
+        mi = self.mid(mat)
+        faces: list[bmesh.types.BMFace] = []
+        smooth_set: set[bmesh.types.BMFace] = set()
+        for i in range(segments):
+            ff = self.bm.faces.new([f_in[i], f_in[i + 1], f_out[i + 1], f_out[i]])
+            fb = self.bm.faces.new([b_in[i + 1], b_in[i], b_out[i], b_out[i + 1]])
+            fi = self.bm.faces.new([f_in[i + 1], f_in[i], b_in[i], b_in[i + 1]])
+            fo = self.bm.faces.new([f_out[i], f_out[i + 1], b_out[i + 1], b_out[i]])
+            faces.extend([ff, fb, fi, fo])
+            smooth_set.add(fi)
+            smooth_set.add(fo)
+        faces.append(self.bm.faces.new([b_in[0], f_in[0], f_out[0], b_out[0]]))
+        faces.append(self.bm.faces.new([f_in[-1], b_in[-1], b_out[-1], f_out[-1]]))
+
+        bmesh.ops.recalc_face_normals(self.bm, faces=faces)
+        self.bm.normal_update()
+        for f in faces:
+            f.material_index = mi
+            f.smooth = f in smooth_set
+            fn = f.normal
+            u_dir = ah - fn * ah.dot(fn)
+            if u_dir.length < 0.25:
+                u_dir = ad - fn * ad.dot(fn)
+            u_dir.normalize()
+            v_dir = fn.cross(u_dir).normalized()
+            for loop in f.loops:
+                p = loop.vert.co - uv_origin
+                loop[self.uv_layer].uv = (p.dot(u_dir), p.dot(v_dir))
+        return faces
+
+    def add_water_plane(
+        self,
+        x0: float,
+        x1: float,
+        z0: float,
+        z1: float,
+        y: float,
+        mat: str,
+        nx: int = 8,
+        nz: int = 2,
+    ) -> list[bmesh.types.BMFace]:
+        """Subdivided upward-facing water sheet with world-metre UV1 and uniform UV2 area."""
+        grid = []
+        for iz in range(nz + 1):
+            tz = iz / nz
+            z = z0 + (z1 - z0) * tz
+            row = []
+            for ix in range(nx + 1):
+                tx = ix / nx
+                x = x0 + (x1 - x0) * tx
+                row.append(self.bm.verts.new(Vector((x, y, z))))
+            grid.append(row)
+
+        mi = self.mid(mat)
+        faces: list[bmesh.types.BMFace] = []
+        for iz in range(nz):
+            for ix in range(nx):
+                # Counter-clockwise looking from +Y -> normal points +Y (up)
+                f = self.bm.faces.new([
+                    grid[iz][ix],
+                    grid[iz + 1][ix],
+                    grid[iz + 1][ix + 1],
+                    grid[iz][ix + 1],
+                ])
+                f.material_index = mi
+                f.smooth = False
+                for loop in f.loops:
+                    p = loop.vert.co
+                    loop[self.uv_layer].uv = (p.x, p.z)
+                faces.append(f)
+        self.bm.normal_update()
         return faces
 
     def add_arched_pane(
@@ -904,10 +1009,18 @@ def build_floor(matlib: MatLib) -> bpy.types.Object:
     for x_in in (-18.6, -12.2):
         b.add_box((x_in, -0.004, 0.0), (0.022, 0.014, 12.10), "brass", grain="z")
 
-    # Minimal flush cream limestone skirting baseboards along solid plaster wall runs
-    for x0, x1 in ((-28.90, -18.50), (-12.50, -3.02), (3.02, 16.70)):
-        b.add_box(((x0 + x1) * 0.5, 0.048, COL_Z_S - 0.055), (x1 - x0, 0.096, 0.026), "limestone_tile", grain="x", uv_origin=world_uv0)
-    b.add_box((-28.91, 0.048, 0.0), (0.026, 0.096, 8.92), "limestone_tile", grain="z", uv_origin=world_uv0)
+    # Continuous stepped warm honed limestone base plinth relief along all solid plaster wall runs
+    # Splits cleanly around RackConsole (X in [4.32, 6.88]) and Hearth bench (X in [-18.18, -13.92]).
+    for x0, x1 in ((-28.88, -18.52), (-13.92, -12.42), (-12.00, -3.08), (3.08, 4.30), (6.90, 16.58)):
+        xc = (x0 + x1) * 0.5
+        w = x1 - x0
+        b.add_box((xc, 0.056, 6.135), (w, 0.112, 0.052), "limestone_tile", grain="x", bevel=0.008, uv_origin=world_uv0)
+        b.add_box((xc, 0.122, 6.146), (w, 0.024, 0.032), "limestone_tile", grain="x", bevel=0.006, uv_origin=world_uv0)
+
+    # Far West wall & bookcase alcove jamb limestone base plinth relief
+    b.add_box((-28.97, 0.056, 0.0), (0.052, 0.112, 8.92), "limestone_tile", grain="z", bevel=0.008, uv_origin=world_uv0)
+    for z_jamb in (-4.46, -0.38, 0.38, 4.46):
+        b.add_box((-28.65, 0.056, z_jamb), (0.70, 0.112, 0.25), "limestone_tile", grain="x", bevel=0.008, uv_origin=world_uv0)
 
     return b.finalize()
 
@@ -942,8 +1055,21 @@ def build_runner(matlib: MatLib) -> bpy.types.Object:
 
 
 # ---------------------------------------------------------------------------
-# 3. SM_Terrace — Sunlit Exterior Limestone Infinity Terrace, Frameless Glass Parapet & Karst Cheek Walls
+# 3. SM_Terrace — Sunlit Exterior Limestone Infinity Terrace, Recessed Plunge Basins & Karst Cheek Walls
 # ---------------------------------------------------------------------------
+# Three shallow infinity plunge/reflection basins inset along Z in [-9.62, -8.72],
+# splitting cleanly around the arrival stone cheek piers & return benches while
+# preserving a dramatic central mirror water edge right across the arrival vista.
+POOL_BASINS = [
+    (-28.75, -5.25),  # West resort plunge/reflection basin
+    (-2.94, 2.94),    # Central arrival infinity mirror trough
+    (5.25, 16.45),    # East resort plunge/reflection basin
+]
+POOL_Z0, POOL_Z1 = -9.62, -8.72
+POOL_FLOOR_Y = TERRACE_Y - 0.120  # -0.144m (12cm recessed basin depth)
+POOL_WATER_Y = TERRACE_Y - 0.020  # -0.044m (2cm below limestone deck)
+
+
 def build_terrace(matlib: MatLib) -> bpy.types.Object:
     b = PartBuilder("SM_Terrace", matlib)
     world_uv0 = Vector((0.0, 0.0, 0.0))
@@ -952,19 +1078,80 @@ def build_terrace(matlib: MatLib) -> bpy.types.Object:
     ter_d = TERRACE_Z1 - TERRACE_Z0  # 3.30m
     ter_zc = (TERRACE_Z0 + TERRACE_Z1) * 0.5  # -8.15m
 
-    # Seamless honed cream limestone infinity terrace deck (flush abutment, ZERO slits!)
+    # 1) Main south walkable honed limestone terrace deck (Z in [POOL_Z1, TERRACE_Z1] = [-8.72, -6.50], flush abutment!)
+    walk_d = TERRACE_Z1 - POOL_Z1
+    walk_zc = (POOL_Z1 + TERRACE_Z1) * 0.5
     n_panels = 12
     pw = ter_w / n_panels
     for i in range(n_panels):
         px = FLOOR_X0 + (i + 0.5) * pw
         b.add_box(
-            (px, TERRACE_Y - 0.11, ter_zc),
-            (pw, 0.22, ter_d),
+            (px, TERRACE_Y - 0.11, walk_zc),
+            (pw, 0.22, walk_d),
             "limestone_tile",
             grain="x",
             bevel=0.0,
             uv_origin=world_uv0,
         )
+
+    # 2) Narrow north limestone curb strip carrying the frameless glass balustrade (Z in [TERRACE_Z0, POOL_Z0] = [-9.80, -9.62])
+    curb_d = POOL_Z0 - TERRACE_Z0
+    curb_zc = (TERRACE_Z0 + POOL_Z0) * 0.5
+    for i in range(n_panels):
+        px = FLOOR_X0 + (i + 0.5) * pw
+        b.add_box(
+            (px, TERRACE_Y - 0.11, curb_zc),
+            (pw, 0.22, curb_d),
+            "limestone_tile",
+            grain="x",
+            bevel=0.0,
+            uv_origin=world_uv0,
+        )
+
+    # 3) Solid limestone deck islands between the 3 recessed water basins (under flank & arrival cheek walls/benches)
+    pool_d = POOL_Z1 - POOL_Z0
+    pool_zc = (POOL_Z0 + POOL_Z1) * 0.5
+    solid_islands = [
+        (FLOOR_X0, POOL_BASINS[0][0]),
+        (POOL_BASINS[0][1], POOL_BASINS[1][0]),
+        (POOL_BASINS[1][1], POOL_BASINS[2][0]),
+        (POOL_BASINS[2][1], FLOOR_X1),
+    ]
+    for ix0, ix1 in solid_islands:
+        b.add_box(
+            ((ix0 + ix1) * 0.5, TERRACE_Y - 0.11, pool_zc),
+            (ix1 - ix0, 0.22, pool_d),
+            "limestone_tile",
+            grain="x",
+            bevel=0.0,
+            uv_origin=world_uv0,
+        )
+
+    # 4) Recessed honed limestone infinity plunge/reflection basins & crisp bullnose coping rims
+    for bx0, bx1 in POOL_BASINS:
+        bw = bx1 - bx0
+        bxc = (bx0 + bx1) * 0.5
+        # Recessed basin floor slab (top at POOL_FLOOR_Y = -0.144m, thickness 0.12m)
+        n_seg = max(1, int(round(bw / 4.2)))
+        sw = bw / n_seg
+        for i in range(n_seg):
+            sx = bx0 + (i + 0.5) * sw
+            b.add_box(
+                (sx, POOL_FLOOR_Y - 0.06, pool_zc),
+                (sw + 0.02, 0.12, pool_d + 0.02),
+                "limestone_tile",
+                grain="x",
+                bevel=0.0,
+                uv_origin=world_uv0,
+            )
+        # Raised honed limestone bullnose coping rim along south, north, west & east edges of each basin
+        cop_h = 0.022
+        cop_y = TERRACE_Y + cop_h * 0.5
+        cop_w = 0.095
+        b.add_box((bxc, cop_y, POOL_Z1 + cop_w * 0.5 - 0.015), (bw + cop_w * 2.0 - 0.02, cop_h, cop_w), "limestone_tile", grain="x", bevel=0.006, uv_origin=world_uv0)
+        b.add_box((bxc, cop_y, POOL_Z0 - 0.025), (bw + cop_w * 2.0 - 0.02, cop_h, 0.068), "limestone_tile", grain="x", bevel=0.005, uv_origin=world_uv0)
+        for ex in (bx0 - cop_w * 0.5 + 0.015, bx1 + cop_w * 0.5 - 0.015):
+            b.add_box((ex, cop_y, pool_zc), (cop_w, cop_h, pool_d - 0.02), "limestone_tile", grain="z", bevel=0.006, uv_origin=world_uv0)
 
     # Crisp honed limestone infinity edge coping lip along North drop (Z = -9.80)
     b.add_box(((FLOOR_X0 + FLOOR_X1) * 0.5, TERRACE_Y - 0.015, TERRACE_Z0 - 0.04), (ter_w + 0.24, 0.09, 0.18), "limestone_tile", grain="x", bevel=0.008, uv_origin=world_uv0)
@@ -995,6 +1182,28 @@ def build_terrace(matlib: MatLib) -> bpy.types.Object:
         b.add_box((sx * 4.30, TERRACE_Y + 0.24, -9.32), (1.50, 0.48, 0.48), "cliff_limestone", grain="x", bevel=0.010, uv_origin=world_uv0)
         b.add_box((sx * 4.30, TERRACE_Y + 0.51, -9.32), (1.56, 0.065, 0.54), "limestone_tile", grain="x", bevel=0.008, uv_origin=world_uv0)
 
+    return b.finalize()
+
+
+# ---------------------------------------------------------------------------
+# 3b. SM_InfinityWater — Shallow Reflective Infinity Plunge/Reflection Water Surface
+# ---------------------------------------------------------------------------
+def build_infinity_water(matlib: MatLib) -> bpy.types.Object:
+    b = PartBuilder("SM_InfinityWater", matlib)
+    for bx0, bx1 in POOL_BASINS:
+        span = bx1 - bx0
+        nx = max(4, int(round(span / 1.4)))
+        # Slight 4mm overlap into the vertical basin stone walls prevents edge gaps
+        b.add_water_plane(
+            bx0 - 0.004,
+            bx1 + 0.004,
+            POOL_Z0 - 0.004,
+            POOL_Z1 + 0.004,
+            POOL_WATER_Y,
+            "infinity_water",
+            nx=nx,
+            nz=2,
+        )
     return b.finalize()
 
 
@@ -1041,7 +1250,7 @@ def build_foundation(matlib: MatLib) -> bpy.types.Object:
 
 
 # ---------------------------------------------------------------------------
-# 5. SM_Columns — Sculpted Whitewashed Lime-Plaster Piers & Sweeping Mediterranean Arches!
+# 5. SM_Columns — Sculpted Whitewashed Lime-Plaster Piers, Carved Limestone Imposts & Sweeping Arches
 # ---------------------------------------------------------------------------
 def _add_plaster_pier(
     b: PartBuilder,
@@ -1052,18 +1261,37 @@ def _add_plaster_pier(
     depth: float = 0.44,
 ) -> None:
     world_uv0 = Vector((0.0, 0.0, 0.0))
-    # Subtle honed cream limestone plinth base (Y = 0..0.14)
-    b.add_box((x, 0.07, z), (width + 0.06, 0.14, depth + 0.06), "limestone_tile", grain="x", bevel=0.008, uv_origin=world_uv0)
-    # Sculpted chamfered whitewashed lime-plaster shaft (Y = 0.14..top_y)
-    shaft_h = top_y - 0.14
-    b.add_box((x, 0.14 + shaft_h * 0.5, z), (width, shaft_h, depth), "lime_plaster", grain="y", bevel=0.018, uv_origin=world_uv0)
+    # Stepped 2-tier carved pale limestone base plinth relief (Y = 0..0.155)
+    b.add_box((x, 0.054, z), (width + 0.08, 0.108, depth + 0.08), "limestone_tile", grain="x", bevel=0.009, uv_origin=world_uv0)
+    b.add_box((x, 0.130, z), (width + 0.04, 0.048, depth + 0.04), "limestone_tile", grain="x", bevel=0.008, uv_origin=world_uv0)
+    # Sculpted chamfered whitewashed lime-plaster shaft (Y = 0.152..top_y)
+    shaft_h = top_y - 0.152
+    b.add_box((x, 0.152 + shaft_h * 0.5, z), (width, shaft_h, depth), "lime_plaster", grain="y", bevel=0.018, uv_origin=world_uv0)
+
+
+def _add_impost_capital(
+    b: PartBuilder,
+    x: float,
+    y_spring: float,
+    z: float,
+    width: float = 0.44,
+    depth: float = 0.44,
+) -> None:
+    """Carved stepped/beveled pale limestone arch impost capital molding wrapping a pier at its arch spring."""
+    world_uv0 = Vector((0.0, 0.0, 0.0))
+    # Lower astragal necking band
+    b.add_box((x, y_spring - 0.094, z), (width + 0.044, 0.032, depth + 0.044), "limestone_tile", grain="x", bevel=0.006, uv_origin=world_uv0)
+    # Stepped beveled echinus capital course
+    b.add_box((x, y_spring - 0.052, z), (width + 0.084, 0.052, depth + 0.084), "limestone_tile", grain="x", bevel=0.010, uv_origin=world_uv0)
+    # Crisp overhanging pale limestone abacus cap flush with arch spring line
+    b.add_box((x, y_spring - 0.010, z), (width + 0.124, 0.034, depth + 0.124), "limestone_tile", grain="x", bevel=0.008, uv_origin=world_uv0)
 
 
 def build_columns(matlib: MatLib) -> bpy.types.Object:
     b = PartBuilder("SM_Columns", matlib)
     world_uv0 = Vector((0.0, 0.0, 0.0))
 
-    # 1) Perimeter & Nave Structural Whitewashed Lime-Plaster Piers
+    # 1) Perimeter & Nave Structural Whitewashed Lime-Plaster Piers + Carved Limestone Impost Capitals
     # Extend perimeter piers up to meet SM_RoofOuter cleanly (4.76m wings / 5.58m nave) with zero exterior step gap!
     for x in COL_XS:
         is_nave = abs(abs(x) - NAVE_X) < 0.05
@@ -1071,14 +1299,33 @@ def build_columns(matlib: MatLib) -> bpy.types.Object:
         pw = 0.46 if is_nave else 0.42
         for z in (COL_Z_N, COL_Z_S):
             _add_plaster_pier(b, x, z, top_y, width=pw, depth=pw)
+            if is_nave:
+                # Unified stepped limestone impost capital serving both side colonnade (2.98) & grand N/S arch (3.12)
+                _add_impost_capital(b, x, 3.12, z, width=pw, depth=pw)
+            elif z == COL_Z_N:
+                # North wing gallery arch impost capital at segmental bay arch spring (3.66m)
+                _add_impost_capital(b, x, 3.66, z, width=pw, depth=pw)
 
     # Foreground Central Arrival Nave Piers at (X = +-2.85, Z = +1.00)
     for sx in (-1, 1):
-        _add_plaster_pier(b, sx * NAVE_X, 1.00, NAVE_CEIL_Y, width=0.46, depth=0.46)
+        nx = sx * NAVE_X
+        _add_plaster_pier(b, nx, 1.00, NAVE_CEIL_Y, width=0.46, depth=0.46)
+        # Side colonnade arch impost capital at Y = 2.98m
+        _add_impost_capital(b, nx, 2.98, 1.00, width=0.46, depth=0.46)
+        # Refined inward-facing corbel impost bracket at transversal nave arch spring (Y = 3.55m)
+        b.add_box((nx - sx * 0.245, 3.515, 1.00), (0.072, 0.044, 0.50), "limestone_tile", grain="z", bevel=0.008, uv_origin=world_uv0)
+        b.add_box((nx - sx * 0.258, 3.548, 1.00), (0.095, 0.030, 0.54), "limestone_tile", grain="z", bevel=0.007, uv_origin=world_uv0)
 
     # Far West & Far East center gable piers at Z = 0.0
     for x in (-29.0, 16.8):
         _add_plaster_pier(b, x, 0.0, 4.76, width=0.42, depth=0.42)
+    _add_impost_capital(b, 16.8, 3.62, 0.0, width=0.42, depth=0.42)
+
+    # Inward Z-facing limestone impost brackets where the broad gallery zone arches (X = -12.2, -18.6) spring at Y = 3.22m
+    for x_arch in (-12.2, -18.6):
+        for z_pier, sz in ((COL_Z_N, 1), (COL_Z_S, -1)):
+            b.add_box((x_arch, 3.185, z_pier + sz * 0.225), (0.46, 0.042, 0.068), "limestone_tile", grain="x", bevel=0.008, uv_origin=world_uv0)
+            b.add_box((x_arch, 3.218, z_pier + sz * 0.238), (0.50, 0.030, 0.092), "limestone_tile", grain="x", bevel=0.007, uv_origin=world_uv0)
 
     # 2) HERO GRAND ARCHED CENTRAL ARRIVAL WINDOW SPANDREL (North Z = -6.20, X in [-2.62, +2.62])
     # Matches the iconic night concept photo: sweeping semicircular/elliptical Mediterranean arch framing the sea bay!
@@ -1217,6 +1464,9 @@ def build_columns(matlib: MatLib) -> bpy.types.Object:
     # Full-height plaster jamb piers (0..4.58m) + raised spring line (3.78m > 3.739m bookcase top!) so zero corner clipping!
     for z_jamb in (-4.46, -0.38, 0.38, 4.46):
         b.add_box((-28.66, WING_CEIL_Y * 0.5, z_jamb), (0.66, WING_CEIL_Y, 0.20), "lime_plaster", grain="y", uv_origin=world_uv0)
+        # Carved pale limestone impost cap molding above bookcase cornice (Y = 3.745..3.815, cleanly clears 3.739m!)
+        b.add_box((-28.63, 3.764, z_jamb), (0.72, 0.032, 0.25), "limestone_tile", grain="x", bevel=0.006, uv_origin=world_uv0)
+        b.add_box((-28.61, 3.796, z_jamb), (0.76, 0.032, 0.28), "limestone_tile", grain="x", bevel=0.006, uv_origin=world_uv0)
     for zc in (-2.42, 2.42):
         b.add_arch_spandrel(
             center_spring=Vector((-28.66, 3.78, zc)),
@@ -1230,6 +1480,9 @@ def build_columns(matlib: MatLib) -> bpy.types.Object:
             segments=14,
             uv_origin=world_uv0,
         )
+        # Tucked plaster cove uplight trough just behind each bookcase cornice washing up the arched lunette!
+        b.add_box((-28.34, 3.748, zc), (0.045, 0.022, 3.68), "lime_plaster", grain="z", uv_origin=world_uv0)
+        b.add_box((-28.39, 3.758, zc), (0.028, 0.016, 3.62), "halo", grain="z")
 
     return b.finalize()
 
@@ -1588,8 +1841,36 @@ def build_hearth(matlib: MatLib) -> bpy.types.Object:
     # Solid rear plaster masonry backing behind firebox strictly inside south wall (Z = 6.10..6.22 < 6.36)
     b.add_box((hx, (fb_y0 + 1.86) * 0.5, 6.16), (fb_w + 0.04, 1.86 - fb_y0, 0.12), "lime_plaster", grain="x", uv_origin=world_uv0)
 
-    # Soft subtle Cycladic plastered mantel transition ledge (Y = 1.84..1.92)
-    b.add_box((hx, 1.88, breast_zc - 0.015), (breast_w + 0.06, 0.08, breast_d + 0.04), "lime_plaster", grain="x", bevel=0.020, uv_origin=world_uv0)
+    # 2b) Refined Carved Beveled Pale Limestone Arch Surround Molding & Slim Mantel Ledge on Cycladic Hearth
+    # Vertical beveled pale limestone jamb casings framing the firebox opening (Y = 0.392..0.96)
+    for sx in (-1, 1):
+        jx = hx + sx * (fb_w * 0.5 + 0.046)
+        b.add_box((jx, (fb_y0 + fb_spring) * 0.5, front_z - 0.012), (0.092, fb_spring - fb_y0, 0.064), "limestone_tile", grain="y", bevel=0.008, uv_origin=world_uv0)
+        # Stepped limestone impost block at arch spring line (Y = 0.94..0.99)
+        b.add_box((jx, fb_spring - 0.002, front_z - 0.018), (0.124, 0.046, 0.078), "limestone_tile", grain="x", bevel=0.007, uv_origin=world_uv0)
+    # Continuous carved beveled pale limestone archivolt surround following exact firebox curve
+    b.add_arch_surround(
+        center_spring=Vector((hx, fb_spring, front_z - 0.012)),
+        axis_horiz=Vector((1, 0, 0)),
+        axis_depth=Vector((0, 0, 1)),
+        rx_in=fb_w * 0.5 - 0.004,
+        ry_in=fb_rise - 0.004,
+        rx_out=fb_w * 0.5 + 0.094,
+        ry_out=fb_rise + 0.094,
+        depth=0.056,
+        mat="limestone_tile",
+        segments=16,
+        uv_origin=world_uv0,
+    )
+    # Subtle carved pale limestone keystone crowning the firebox arch
+    b.add_box((hx, fb_spring + fb_rise + 0.052, front_z - 0.022), (0.125, 0.125, 0.068), "limestone_tile", grain="y", bevel=0.009, uv_origin=world_uv0)
+
+    # Slim refined stepped & beveled honed pale limestone mantel ledge (Y = 1.84..1.93, strictly Z <= 6.22!)
+    mantel_front = front_z - 0.075
+    mantel_d = back_z - mantel_front
+    mantel_zc = (mantel_front + back_z) * 0.5
+    b.add_box((hx, 1.858, mantel_zc + 0.018), (breast_w + 0.08, 0.036, mantel_d - 0.036), "limestone_tile", grain="x", bevel=0.007, uv_origin=world_uv0)
+    b.add_box((hx, 1.902, mantel_zc), (breast_w + 0.16, 0.052, mantel_d), "limestone_tile", grain="x", bevel=0.009, uv_origin=world_uv0)
 
     # 3) Organic Continuous Sweeping Tapered Cycladic Sculpted Lime-Plaster Chimney Hood (Y = 1.90..4.66m!)
     # ONE continuous smoothly lofted rounded-corner plaster hood matching the Night concept photo!
@@ -1670,6 +1951,22 @@ def build_hearth(matlib: MatLib) -> bpy.types.Object:
         segments=14,
         uv_origin=world_uv0,
     )
+    # Matching slim pale limestone arch trim & mantel cap tying log niche to fireplace surround
+    niche_front_z = (breast_zc + 0.04) - (breast_d - 0.08) * 0.5
+    b.add_arch_surround(
+        center_spring=Vector((alc_xc, 1.38, niche_front_z - 0.008)),
+        axis_horiz=Vector((1, 0, 0)),
+        axis_depth=Vector((0, 0, 1)),
+        rx_in=(alc_x1 - alc_x0) * 0.5 - 0.004,
+        ry_in=0.396,
+        rx_out=(alc_x1 - alc_x0) * 0.5 + 0.056,
+        ry_out=0.456,
+        depth=0.040,
+        mat="limestone_tile",
+        segments=14,
+        uv_origin=world_uv0,
+    )
+    b.add_box((alc_xc - 0.14, 1.902, breast_zc + 0.03), ((alc_x1 - alc_x0) + 0.34, 0.044, breast_d - 0.02), "limestone_tile", grain="x", bevel=0.008, uv_origin=world_uv0)
     # Recessed matte plaster back liner cleanly in front of SM_Walls (Z = 6.10)
     b.add_box((alc_xc, 1.12, 6.10), (alc_x1 - alc_x0 + 0.02, 1.48, 0.04), "lime_plaster", grain="x", uv_origin=world_uv0)
 
@@ -1789,9 +2086,6 @@ def build_roof_trusses(matlib: MatLib) -> bpy.types.Object:
     ]
     for bx in wing_beam_xs:
         b.add_box((bx, WING_BEAM_Y + 0.02, -1.04), (0.14, 0.24, 14.24), "cedar_beam", grain="z", bevel=0.006)
-        # Subtle warm indirect linear LED cove tucked under key bay-axis beams
-        if abs(bx - (-24.0)) < 0.3 or abs(bx - (-7.2)) < 0.3 or abs(bx - 7.2) < 0.3:
-            b.add_box((bx, WING_BEAM_Y - 0.105, 0.0), (0.032, 0.014, 11.40), "lamp", grain="z")
 
     # E-W secondary cedar cross-joists spanning West & East wing ceilings (tactile coffered pergola rhythm!)
     for bz in (-4.80, -3.20, -1.60, 0.0, 1.60, 3.20, 4.80):
@@ -1850,7 +2144,7 @@ def build_roof_outer(matlib: MatLib) -> bpy.types.Object:
 
 
 # ---------------------------------------------------------------------------
-# 14. SM_Lanterns — Frosted Alabaster Globe Pendants & Bronze Terrace Lanterns
+# 14. SM_Lanterns — Alabaster Globe Pendants, Sculpted Pier Sconces & Resort Terrace Lanterns
 # ---------------------------------------------------------------------------
 def _add_alabaster_globe_pendant(
     b: PartBuilder,
@@ -1885,6 +2179,35 @@ def _add_alabaster_globe_pendant(
     b.add_lathe((x, 0.0, z), globe_prof, 12, "alabaster_glass", smooth=True, cap_bottom=True, cap_top=True)
 
 
+def _add_pier_sconce(
+    b: PartBuilder,
+    pos: tuple[float, float, float],
+    normal_dir: tuple[float, float, float],
+) -> None:
+    """Sculpted honed limestone/travertine & frosted alabaster architectural wall-washer sconce."""
+    n = Vector(normal_dir).normalized()
+    up = Vector((0.0, 1.0, 0.0))
+    right = up.cross(n).normalized()
+    rot = Matrix((right, up, n)).transposed()
+    base = Vector(pos)
+
+    def lp(lx: float, ly: float, lz: float) -> Vector:
+        return base + rot @ Vector((lx, ly, lz))
+
+    # Recessed dark-bronze wall mounting backplate flush against the lime-plaster pier
+    b.add_box(lp(0.0, 0.0, 0.010), (0.122, 0.35, 0.020), "bronze_frame", grain="y", bevel=0.004, rot=rot)
+    # Brushed-brass architectural collar rings top & bottom + warm brass side reveal trim
+    for sy in (-0.160, 0.160):
+        b.add_box(lp(0.0, sy, 0.058), (0.146, 0.020, 0.096), "brass", grain="x", bevel=0.004, rot=rot)
+    # Sculpted honed travertine/limestone outer architectural cradle flanks (casting warm indirect up/down wash!)
+    for sx in (-0.058, 0.058):
+        b.add_box(lp(sx, 0.0, 0.058), (0.034, 0.36, 0.098), "limestone_tile", grain="y", bevel=0.006, rot=rot)
+    # Chamfered front limestone baffle rib framing a generous warm frosted alabaster light reveal
+    b.add_box(lp(0.0, 0.0, 0.100), (0.056, 0.31, 0.022), "limestone_tile", grain="y", bevel=0.006, rot=rot)
+    # Warm glowing frosted alabaster inner wall-washer diffuser (visible at top, bottom & vertical side reveals)
+    b.add_box(lp(0.0, 0.0, 0.060), (0.092, 0.382, 0.068), "alabaster_glass", grain="y", bevel=0.006, rot=rot)
+
+
 def _add_terrace_lantern(b: PartBuilder, x: float, y_base: float, z: float) -> None:
     """Architectural dark-bronze & warm frosted glass Mediterranean terrace lantern (Night target!)."""
     b.add_box((x, y_base + 0.018, z), (0.24, 0.036, 0.24), "bronze_frame", grain="x", bevel=0.004)
@@ -1895,6 +2218,36 @@ def _add_terrace_lantern(b: PartBuilder, x: float, y_base: float, z: float) -> N
             b.add_box((x + sx, y_base + 0.205, z + sz), (0.020, 0.34, 0.020), "bronze_frame", grain="y")
     # Warm glowing candle-lantern diffuser core
     b.add_frustum((x, y_base + 0.05, z), 0.068, 0.064, 0.28, 8, "alabaster_glass", smooth=True)
+
+
+def _add_resort_floor_lantern(b: PartBuilder, x: float, y_base: float, z: float, height: float = 0.58) -> None:
+    """Sculpted tapered bronze & woven honey-cedar resort floor lantern with open hurricane crown & candle."""
+    r_bot = 0.145 * (height / 0.58)
+    r_mid = 0.185 * (height / 0.58)
+    r_top = 0.128 * (height / 0.58)
+    # Dark-bronze footing base & open-top hollow crown collar (never a closed lid!)
+    b.add_frustum((x, y_base, z), r_bot, r_bot * 1.03, 0.036, 10, "bronze_frame", smooth=True)
+    ring_prof = [
+        (r_top * 1.04, height - 0.042),
+        (r_top * 1.02, height - 0.006),
+        (r_top * 0.80, height - 0.006),
+        (r_top * 0.82, height - 0.042),
+    ]
+    b.add_lathe((x, y_base, z), ring_prof, 10, "bronze_frame", smooth=True, cap_bottom=False, cap_top=False)
+    # 8 tapered curved woven-rib cedar/bronze cage staves bulging gracefully at waist
+    n_ribs = 8
+    y_mid = y_base + height * 0.46
+    for i in range(n_ribs):
+        ang = 2.0 * math.pi * i / n_ribs
+        ca, sa = math.cos(ang), math.sin(ang)
+        p0 = Vector((x + ca * r_bot * 0.94, y_base + 0.028, z + sa * r_bot * 0.94))
+        p1 = Vector((x + ca * r_mid, y_mid, z + sa * r_mid))
+        p2 = Vector((x + ca * r_top * 0.95, y_base + height - 0.026, z + sa * r_top * 0.95))
+        mat_rib = "coastal_cedar" if i % 2 == 0 else "bronze_frame"
+        b.add_beam(p0, p1, 0.016, 0.016, mat_rib)
+        b.add_beam(p1, p2, 0.016, 0.016, mat_rib)
+    # Warm glowing frosted alabaster inner hurricane pillar candle
+    b.add_frustum((x, y_base + 0.055, z), r_bot * 0.50, r_bot * 0.46, height * 0.62, 10, "alabaster_glass", smooth=True)
 
 
 def build_lanterns(matlib: MatLib) -> bpy.types.Object:
@@ -1909,11 +2262,39 @@ def build_lanterns(matlib: MatLib) -> bpy.types.Object:
     _add_alabaster_globe_pendant(b, -15.50, -0.35, y_bot=3.12, radius=0.185)
     _add_alabaster_globe_pendant(b, 14.05, -1.85, y_bot=3.08, radius=0.165)
 
+    # 16 sculpted travertine/frosted alabaster architectural pier wall-washer sconces (Y = 2.18m)
+    # 6 nave piers facing inward toward central arrival hall (clear of room signs & neons!)
+    for z_pier in (COL_Z_N, 1.00, COL_Z_S):
+        _add_pier_sconce(b, (-NAVE_X + 0.23, 2.18, z_pier), (1.0, 0.0, 0.0))
+        _add_pier_sconce(b, (NAVE_X - 0.23, 2.18, z_pier), (-1.0, 0.0, 0.0))
+    # 3 north wing piers clear of NEON_POSITIONS (7.5, -7.5, -23.6) facing inward (+Z)
+    for x_pier in (-18.6, -12.2, 12.2):
+        _add_pier_sconce(b, (x_pier, 2.18, COL_Z_N + 0.21), (0.0, 0.0, 1.0))
+    # 5 south wing piers facing inward (-Z) framing Fireside Lounge & galleries
+    for x_pier in (-18.6, -12.2, -7.5, 7.5, 12.2):
+        _add_pier_sconce(b, (x_pier, 2.18, COL_Z_S - 0.21), (0.0, 0.0, -1.0))
+    # Far West Study center pier & East Sea-View center pier facing inward
+    _add_pier_sconce(b, (-28.33, 2.18, 0.0), (1.0, 0.0, 0.0))
+    _add_pier_sconce(b, (16.59, 2.18, 0.0), (-1.0, 0.0, 0.0))
+
     # 4 architectural bronze Mediterranean lanterns standing on the exterior infinity terrace stone cheek walls!
     for sx in (-1, 1):
         _add_terrace_lantern(b, sx * 3.30, TERRACE_Y + 0.752, -8.35)
     _add_terrace_lantern(b, FLOOR_X0 + 0.28, TERRACE_Y + 0.872, -8.85)
     _add_terrace_lantern(b, FLOOR_X1 - 0.28, TERRACE_Y + 0.872, -8.85)
+
+    # 7 sculpted warm bronze/woven resort floor lanterns tastefully grouped along terrace edges & flanks
+    resort_lanterns = [
+        (-3.82, -8.25, 0.58),
+        (3.82, -8.25, 0.58),
+        (6.15, -8.22, 0.50),
+        (10.95, -8.22, 0.64),
+        (-6.15, -8.22, 0.50),
+        (-10.95, -8.22, 0.64),
+        (-13.50, -7.35, 0.56),
+    ]
+    for lx, lz, lh in resort_lanterns:
+        _add_resort_floor_lantern(b, lx, TERRACE_Y, lz, height=lh)
 
     return b.finalize()
 
@@ -1981,8 +2362,7 @@ def build_rack_console(matlib: MatLib) -> bpy.types.Object:
         for u in range(7):
             uy = 0.34 + u * 0.25
             b.add_box((bx, uy, cz - d * 0.5 + 0.07), (0.62, 0.18, 0.06), "bronze_frame", grain="x", bevel=0.005)
-            mat_led = "lamp" if (u + bay) % 3 == 0 else "halo"
-            b.add_box((bx - 0.22, uy + 0.04, cz - d * 0.5 + 0.036), (0.09, 0.014, 0.012), mat_led, grain="x")
+            b.add_box((bx - 0.22, uy + 0.04, cz - d * 0.5 + 0.036), (0.09, 0.014, 0.012), "halo", grain="x")
             b.add_box((bx + 0.08, uy - 0.03, cz - d * 0.5 + 0.036), (0.34, 0.022, 0.014), "coastal_cedar", grain="x")
 
     return b.finalize()
@@ -2085,6 +2465,48 @@ def build_planter_pots(matlib: MatLib) -> bpy.types.Object:
         (0.105, 0.355),
     ]
     b.add_lathe((2.96, 0.0, -5.05), accent_prof, 12, "stoneware", smooth=True, cap_bottom=True, cap_top=True)
+
+    # Oversized ribbed Mediterranean terracotta amphora urns tastefully grouped along exterior terrace flanks
+    # (Strictly outside central arrival sightline X in [-2.85, +2.85]!)
+    amphora_prof = [
+        (0.175, 0.00),
+        (0.245, 0.11),
+        (0.325, 0.26),
+        (0.345, 0.33),  # Ribbed belly ridge 1
+        (0.332, 0.37),
+        (0.358, 0.45),  # Ribbed belly ridge 2
+        (0.340, 0.51),
+        (0.312, 0.59),  # Ribbed shoulder ridge 3
+        (0.220, 0.70),  # Tapered amphora neck
+        (0.205, 0.78),
+        (0.258, 0.84),  # Flared rolled terracotta lip
+        (0.232, 0.865),
+        (0.185, 0.815),
+        (0.165, 0.680), # Deep recessed inner amphora throat
+    ]
+    terrace_amphorae = [
+        (5.45, -7.02, 0.96, 0.25, "terracotta_pot"),
+        (14.85, -7.05, 1.10, -0.40, "terracotta_pot"),
+        (15.58, -7.48, 0.80, 0.85, "stoneware"),
+        (-5.45, -7.02, 0.98, -0.20, "terracotta_pot"),
+        (-14.20, -7.05, 1.12, 0.35, "terracotta_pot"),
+        (-14.95, -7.48, 0.78, -0.75, "stoneware"),
+        (-27.80, -7.25, 1.04, 0.50, "terracotta_pot"),
+    ]
+    for ax, az, sc, yaw, mat_name in terrace_amphorae:
+        prof = [(r * sc, y * sc) for r, y in amphora_prof]
+        b.add_lathe((ax, TERRACE_Y, az), prof, 14, mat_name, smooth=True, cap_bottom=True, cap_top=False, rot_y=yaw)
+        # Matte dark shadow plug deep inside the hollow amphora throat
+        b.add_frustum((ax, TERRACE_Y + 0.665 * sc, az), 0.165 * sc, 0.165 * sc, 0.020 * sc, 10, "hearth_ash", smooth=False)
+        # Sculpted twin Mediterranean amphora shoulder loop handles
+        for sx in (-1, 1):
+            ang = yaw + (0.0 if sx > 0 else math.pi)
+            ca, sa = math.cos(ang), math.sin(ang)
+            p_sh = Vector((ax + ca * 0.295 * sc, TERRACE_Y + 0.56 * sc, az + sa * 0.295 * sc))
+            p_el = Vector((ax + ca * 0.365 * sc, TERRACE_Y + 0.69 * sc, az + sa * 0.365 * sc))
+            p_nk = Vector((ax + ca * 0.215 * sc, TERRACE_Y + 0.76 * sc, az + sa * 0.215 * sc))
+            b.add_beam(p_sh, p_el, 0.036 * sc, 0.028 * sc, mat_name, bevel=0.004)
+            b.add_beam(p_el, p_nk, 0.036 * sc, 0.028 * sc, mat_name, bevel=0.004)
 
     return b.finalize()
 
@@ -2199,6 +2621,135 @@ def _add_fluted_limestone_table(
             b.add_beam(leg_pts[i], leg_pts[(i + 1) % 3], 0.020, 0.022, "walnut")
 
 
+def _add_resort_sun_lounger(
+    b: PartBuilder,
+    x: float,
+    z: float,
+    yaw_deg: float,
+    draped_towel: bool = False,
+    towel_side: int = 1,
+) -> None:
+    """Sculpted slatted teak Mediterranean resort sun lounger with plush ivory linen cushions & draped towel.
+    Local -Z points toward the footrest/infinity sea; local +Z is the reclined backrest/headrest.
+    """
+    rot = Euler((0.0, math.radians(yaw_deg), 0.0), "XYZ").to_matrix()
+    base = Vector((x, TERRACE_Y, z))
+
+    def lp(lx: float, ly: float, lz: float) -> Vector:
+        return base + rot @ Vector((lx, ly, lz))
+
+    w = 0.74
+    hw = w * 0.5
+    deck_y = 0.295
+    # 4 tapered slatted teak legs with brushed-brass resort foot ferrules
+    for sx in (-1, 1):
+        for sz in (-0.72, 0.70):
+            lx = sx * (hw - 0.048)
+            b.add_beam(lp(lx, 0.0, sz), lp(lx, deck_y, sz * 0.94), 0.048, 0.048, "cedar_beam", bevel=0.006)
+            b.add_box(lp(lx, 0.022, sz), (0.052, 0.044, 0.052), "brass", grain="y", rot=rot)
+        # Sculpted teak perimeter side rails (Z in [-0.90, +0.86])
+        b.add_box(lp(sx * (hw - 0.032), deck_y, -0.02), (0.048, 0.068, 1.78), "cedar_beam", grain="z", bevel=0.008, rot=rot)
+    # Front & rear cross rails
+    b.add_box(lp(0.0, deck_y, -0.89), (w - 0.08, 0.062, 0.048), "cedar_beam", grain="x", bevel=0.007, rot=rot)
+    b.add_box(lp(0.0, deck_y, 0.85), (w - 0.08, 0.062, 0.048), "cedar_beam", grain="x", bevel=0.007, rot=rot)
+
+    # Slatted teak flat seat/leg deck (Z in [-0.84, +0.20])
+    for i in range(9):
+        sz = -0.82 + i * 0.124
+        b.add_box(lp(0.0, deck_y + 0.018, sz), (w - 0.10, 0.022, 0.072), "coastal_cedar", grain="x", bevel=0.004, rot=rot)
+
+    # Reclined teak backrest frame (hinged at Z = +0.24, pitched 34 deg upward toward +Z)
+    pitch = math.radians(34.0)
+    cp, sp = math.cos(pitch), math.sin(pitch)
+    back_len = 0.68
+    hinge_z = 0.24
+    back_rot = rot @ Euler((-pitch, 0.0, 0.0), "XYZ").to_matrix()
+    for sx in (-1, 1):
+        rx = sx * (hw - 0.066)
+        p0 = lp(rx, deck_y + 0.02, hinge_z)
+        p1 = lp(rx, deck_y + 0.02 + sp * back_len, hinge_z + cp * back_len)
+        b.add_beam(p0, p1, 0.036, 0.042, "cedar_beam", bevel=0.005)
+        # Discreet dark-bronze ratchet backrest support strut
+        p_mid = lp(rx, deck_y + 0.02 + sp * 0.44, hinge_z + cp * 0.44)
+        p_rat = lp(rx, deck_y + 0.02, hinge_z + 0.48)
+        b.add_beam(p_mid, p_rat, 0.016, 0.016, "bronze_frame")
+    for k in range(5):
+        t = 0.12 + k * 0.135
+        b.add_box(
+            lp(0.0, deck_y + 0.025 + sp * t, hinge_z + cp * t),
+            (w - 0.15, 0.020, 0.068),
+            "coastal_cedar",
+            grain="x",
+            bevel=0.004,
+            rot=back_rot,
+        )
+
+    # Plush ivory woven-linen resort mattress cushion (beveled lower flat pad + reclined backrest pad)
+    b.add_box(lp(0.0, deck_y + 0.076, -0.32), (w - 0.09, 0.095, 1.12), "linen_fabric", grain="z", bevel=0.026, rot=rot)
+    b.add_box(
+        lp(0.0, deck_y + 0.078 + sp * 0.34, hinge_z + cp * 0.34 + 0.015),
+        (w - 0.09, 0.092, 0.66),
+        "linen_fabric",
+        grain="z",
+        bevel=0.025,
+        rot=back_rot,
+    )
+    # Plush cylindrical headrest bolster pillow resting near top of backrest
+    bol_c = lp(0.0, deck_y + 0.135 + sp * 0.56, hinge_z + cp * 0.56 - 0.03)
+    b.add_box(bol_c, (w - 0.18, 0.105, 0.145), "linen_fabric", grain="x", bevel=0.032, rot=back_rot)
+
+    # Softly draped folded resort linen towel across lower third & gently over visible side rail
+    if draped_towel:
+        # Folded towel body across footrest cushion
+        b.add_box(lp(towel_side * 0.02, deck_y + 0.138, -0.58), (w - 0.06, 0.032, 0.42), "coastal_rug", grain="x", bevel=0.012, rot=rot)
+        # Gently draped folded tail hanging over the outer teak side rail
+        drape_rot = rot @ Euler((0.0, 0.0, math.radians(-14.0 * towel_side)), "XYZ").to_matrix()
+        b.add_box(lp(towel_side * (hw - 0.012), deck_y + 0.032, -0.58), (0.030, 0.21, 0.38), "coastal_rug", grain="y", bevel=0.010, rot=drape_rot)
+
+
+def _add_resort_side_table(
+    b: PartBuilder,
+    x: float,
+    z: float,
+    yaw_deg: float,
+) -> None:
+    """Low slatted teak Mediterranean terrace side table topped with a limestone tray & stoneware carafe."""
+    rot = Euler((0.0, math.radians(yaw_deg), 0.0), "XYZ").to_matrix()
+    base = Vector((x, TERRACE_Y, z))
+
+    def lp(lx: float, ly: float, lz: float) -> Vector:
+        return base + rot @ Vector((lx, ly, lz))
+
+    w, h = 0.54, 0.34
+    hw = w * 0.5
+    for sx in (-1, 1):
+        for sz in (-1, 1):
+            b.add_beam(lp(sx * (hw - 0.04), 0.0, sz * (hw - 0.04)), lp(sx * (hw - 0.04), h - 0.02, sz * (hw - 0.04)), 0.038, 0.038, "cedar_beam", bevel=0.005)
+            b.add_box(lp(sx * (hw - 0.04), 0.018, sz * (hw - 0.04)), (0.042, 0.036, 0.042), "brass", grain="y", rot=rot)
+    # Recessed bronze under-frame apron
+    for sz in (-1, 1):
+        b.add_box(lp(0.0, h - 0.048, sz * (hw - 0.04)), (w - 0.08, 0.032, 0.024), "bronze_frame", grain="x", rot=rot)
+    for sx in (-1, 1):
+        b.add_box(lp(sx * (hw - 0.04), h - 0.048, 0.0), (0.024, 0.032, w - 0.08), "bronze_frame", grain="z", rot=rot)
+    # 7 crisp honey-cedar tabletop slats
+    for i in range(7):
+        sz = -hw + 0.042 + i * ((w - 0.084) / 6.0)
+        b.add_box(lp(0.0, h - 0.012, sz), (w, 0.024, 0.056), "coastal_cedar", grain="x", bevel=0.004, rot=rot)
+
+    # Honed limestone resort coaster tray + turned charcoal stoneware water carafe & cup
+    b.add_frustum(lp(0.02, h, -0.02), 0.135, 0.138, 0.016, 14, "limestone_tile", smooth=True)
+    carafe_prof = [
+        (0.042, 0.00),
+        (0.056, 0.055),
+        (0.054, 0.115),
+        (0.032, 0.165),
+        (0.036, 0.210),
+        (0.028, 0.212),
+    ]
+    b.add_lathe(lp(-0.02, h + 0.016, -0.04), carafe_prof, 10, "stoneware", smooth=True, cap_bottom=True, cap_top=True)
+    b.add_frustum(lp(0.075, h + 0.016, 0.03), 0.028, 0.033, 0.072, 10, "terracotta_pot", smooth=True)
+
+
 def build_salon(matlib: MatLib) -> bpy.types.Object:
     b = PartBuilder("SM_Salon", matlib)
 
@@ -2216,6 +2767,18 @@ def build_salon(matlib: MatLib) -> bpy.types.Object:
     _add_coastal_chair_frame(b, 15.20, -0.65, -2.35, seats=1)
     _add_fluted_limestone_table(b, 14.05, -1.85, radius=0.46, height=0.38, fluted=True)
     _add_fluted_limestone_table(b, 15.55, -1.95, radius=0.25, height=0.49, fluted=False)
+
+    # Furnished Infinity Terrace Resort Decks (2 pairs of slatted teak sun loungers + low side tables)
+    # Strictly outside central X in [-2.85, +2.85] arrival sightline!
+    # East Terrace Resort Pair (X in [5.5, 12.5])
+    _add_resort_sun_lounger(b, 7.35, -7.62, yaw_deg=-10.0, draped_towel=True, towel_side=-1)
+    _add_resort_side_table(b, 8.55, -7.42, yaw_deg=-4.0)
+    _add_resort_sun_lounger(b, 9.75, -7.62, yaw_deg=-14.0, draped_towel=False)
+
+    # West Terrace Resort Pair (X in [-11.5, -5.5])
+    _add_resort_sun_lounger(b, -7.25, -7.62, yaw_deg=12.0, draped_towel=False)
+    _add_resort_side_table(b, -8.45, -7.42, yaw_deg=5.0)
+    _add_resort_sun_lounger(b, -9.65, -7.62, yaw_deg=8.0, draped_towel=True, towel_side=1)
 
     return b.finalize()
 
@@ -2237,6 +2800,7 @@ def main() -> None:
         build_floor(matlib),
         build_runner(matlib),
         build_terrace(matlib),
+        build_infinity_water(matlib),
         build_foundation(matlib),
         build_columns(matlib),
         *build_mullions_and_glazing(matlib),

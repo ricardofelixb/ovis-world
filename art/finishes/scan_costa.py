@@ -80,6 +80,54 @@ def downsample(a: Field, size: int) -> Field:
     ])
 
 
+def _tileable_fbm(size: int, seed: int, octaves: list[tuple[int, float, float]]) -> Field:
+    """Strictly periodic (seamless) 2D multi-frequency organic noise via random Fourier modes."""
+    rng = np.random.default_rng(seed)
+    coords = np.linspace(0.0, 2.0 * np.pi, size, endpoint=False, dtype=np.float32)
+    yy, xx = np.meshgrid(coords, coords, indexing='ij')
+    acc = np.zeros((size, size), dtype=np.float32)
+    total_w = 0.0
+    for max_k, weight, aniso in octaves:
+        n_modes = 7
+        for _ in range(n_modes):
+            kx = int(rng.integers(-max_k, max_k + 1))
+            ky = int(rng.integers(-max_k, max_k + 1))
+            if kx == 0 and ky == 0:
+                kx = 1
+            # Optional vertical/diagonal stretch for plasterer's wrist sweeps
+            freq_sq = (kx * aniso) ** 2 + ky ** 2
+            if freq_sq > (max_k * max(1.0, aniso)) ** 2 + 1:
+                continue
+            phase = float(rng.uniform(0.0, 2.0 * np.pi))
+            amp = float(rng.uniform(0.65, 1.0)) * weight / np.sqrt(max(1.0, freq_sq))
+            acc += amp * np.cos(kx * xx + ky * yy + phase)
+            total_w += abs(amp)
+    if total_w > 1e-6:
+        acc /= total_w
+    std = float(acc.std())
+    return (acc - float(acc.mean())) / max(std, 1e-5)
+
+
+def _tileable_warp(field: Field, dx: Field, dy: Field) -> Field:
+    """Bilinearly warp a periodic 2D field with seamless wraparound."""
+    size = field.shape[0]
+    yy, xx = np.meshgrid(np.arange(size, dtype=np.float32), np.arange(size, dtype=np.float32), indexing='ij')
+    sx = (xx + dx) % size
+    sy = (yy + dy) % size
+    x0 = np.floor(sx).astype(np.int32)
+    y0 = np.floor(sy).astype(np.int32)
+    x1 = (x0 + 1) % size
+    y1 = (y0 + 1) % size
+    fx = sx - x0
+    fy = sy - y0
+    return (
+        field[y0, x0] * (1.0 - fx) * (1.0 - fy)
+        + field[y0, x1] * fx * (1.0 - fy)
+        + field[y1, x0] * (1.0 - fx) * fy
+        + field[y1, x1] * fx * fy
+    )
+
+
 def save(out_dir: Path, finish: str, suffix: str, pixels: Field) -> None:
     out = np.clip((pixels * 255.0).round(), 0, 255).astype('uint8')
     Image.fromarray(out).save(out_dir / f'{finish}_{suffix}.png')
@@ -130,17 +178,52 @@ def build(scans: Path, out_dir: Path, finish: str) -> None:
         rough = np.clip(0.525 + (rough - 0.637) * 1.15 + 0.22 * seam, 0.44, 0.82)
 
     elif finish == 'lime_plaster':
-        # Lift plastered_wall_03 into clean silky matte warm whitewashed Mediterranean
-        # lime plaster (lin_rgb ~ 0.76, 0.72, 0.65) with gentle hand-troweled clouding
-        # and zero dark blotches. Material disables AO texture cleanly.
+        # Hand-troweled Mediterranean mineral limewash built over plastered_wall_03:
+        # 1) Eliminate dark pore speckles by clamping the lower luminance tail cleanly.
+        # 2) Blend gentle 6-10% macro warm-cream vs chalk-ivory limewash clouding with
+        #    domain-warped curved trowel sweeps (100% tileable, zero blotchy dirt).
+        # 3) Combine soft curved trowel micro-relief with smoothed mineral plaster normals.
+        # Material disables AO texture cleanly (ao_enabled = false, ao_texture = null).
         lum = luminance(diff)
-        diff = lum + (diff - lum) * 0.24
-        mean_y = float(lum.mean())
-        lifted = 0.720 + (diff - mean_y) * (0.720 / max(mean_y, 1e-4) * 0.34)
-        tint = np.array([1.036, 1.000, 0.922], dtype='f')
-        diff = np.clip(lifted * tint, 0.48, 0.90)
+        p_lo = float(np.percentile(lum, 6))
+        p_hi = float(np.percentile(lum, 96))
+        lum_clean = np.clip(lum, p_lo, p_hi)
+        diff_desat = lum_clean + (diff - lum) * 0.16
+        mean_y = float(lum_clean.mean())
+        scan_base = 0.742 + (diff_desat - mean_y) * (0.742 / max(mean_y, 1e-4) * 0.22)
+
+        # Seamless domain-warped macro limewash clouding (broad organic brush/trowel washes)
+        # Use frequencies >= 2 so tiled walls read organically with zero single-blob repetition.
+        warp_x = _tileable_fbm(size, 4101, [(2, 1.0, 1.0), (4, 0.50, 1.0)]) * (size * 0.048)
+        warp_y = _tileable_fbm(size, 4102, [(2, 1.0, 1.0), (4, 0.50, 1.0)]) * (size * 0.048)
+        macro_raw = _tileable_fbm(size, 4107, [(2, 1.0, 1.0), (3, 0.85, 1.0), (5, 0.50, 1.0), (7, 0.25, 1.0)])
+        macro_cloud = np.tanh(_tileable_warp(macro_raw, warp_x, warp_y) * 0.48)
+
+        # Curved hand-trowel sweep arcs (smooth multi-scale undulations, tanh prevents flat plateaus)
+        arc_raw = _tileable_fbm(size, 4111, [(3, 0.65, 1.20), (6, 0.85, 1.30), (10, 0.60, 1.18), (15, 0.30, 1.10)])
+        trowel_height = np.tanh(_tileable_warp(arc_raw, warp_x * 0.60, warp_y * 0.60) * 0.55)
+
+        # Gentle 8-10% warm-cream vs chalk-ivory tonal shift (no dark patches, no chalk clipping)
+        t_cloud = np.clip(0.5 + 0.38 * macro_cloud + 0.14 * trowel_height, 0.0, 1.0)[..., None]
+        warm_cream = np.array([0.962, 0.916, 0.824], dtype='f')
+        chalk_ivory = np.array([1.048, 1.018, 0.958], dtype='f')
+        wash_tint = warm_cream * (1.0 - t_cloud) + chalk_ivory * t_cloud
+        diff = np.clip(scan_base * wash_tint, 0.56, 0.88)
+
+        # Soft curved trowel micro-relief blended with de-pitted mineral plaster grain
+        gx = (np.roll(trowel_height, -2, axis=1) - np.roll(trowel_height, 2, axis=1)) * 0.25
+        gy = (np.roll(trowel_height, -2, axis=0) - np.roll(trowel_height, 2, axis=0)) * 0.25
+        # Soften extreme pinhole spikes in scanned normal before mixing
+        nor_xy = np.tanh(nor[..., :2] * 3.0) * 0.20
+        trowel_xy = np.tanh(np.stack([-gx * 16.0, gy * 16.0], axis=2) * 1.4) * 0.22
+        mix_xy = nor_xy + trowel_xy
+        mix_z = np.sqrt(np.clip(1.0 - np.sum(mix_xy ** 2, axis=2, keepdims=True), 0.25, 1.0))
+        nor = np.concatenate([mix_xy, mix_z], axis=2)
+        nor /= np.clip(np.linalg.norm(nor, axis=2, keepdims=True), 1e-6, None)
+
         ao = np.ones_like(ao)
-        rough = np.clip(0.89 + (rough - 0.911) * 0.85, 0.84, 0.95)
+        # Subtle burnished trowel peaks (0.81) vs velvety matte chalk limewash (0.93)
+        rough = np.clip(0.875 + (rough - 0.911) * 0.45 - 0.036 * trowel_height - 0.018 * macro_cloud, 0.80, 0.95)
 
     elif finish == 'coastal_cedar':
         # Desaturate & lift oak_wood_planks into sun-bleached honey Mediterranean cedar
