@@ -172,6 +172,50 @@ func test_vinter_real_poly_haven_pbr_bindings() -> void:
 	world.free()
 
 
+func test_vinter_layered_ridges_frame_the_lake_from_both_windows() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var world := (load("res://worlds/vinter/vinter.tscn") as PackedScene).instantiate() as Node3D
+	tree.root.add_child(world)
+	var massif := world.get_node("Alpine/MountainMassif") as MeshInstance3D
+	var mat := massif.get_active_material(0) as ShaderMaterial
+	check(massif.gi_mode == GeometryInstance3D.GI_MODE_DISABLED, "Backdrop stays outside cabin GI")
+	var mode: int = mat.get_shader_parameter(&"surface_mode")
+	check(mode == 1, "Massif uses the mountain surface")
+	for finish: String in ["rock", "snow"]:
+		var enabled: bool = mat.get_shader_parameter("use_%s_textures" % finish)
+		check(enabled, "Massif enables %s" % finish)
+		for channel: String in ["albedo", "normal", "ao"]:
+			var param := "%s_%s_tex" % [finish, channel]
+			check(mat.get_shader_parameter(param) is Texture2D, "Massif binds %s" % param)
+
+	var vertices: PackedVector3Array = massif.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	for shot: String in ["shot_arrival", "shot_lake_vista"]:
+		var camera := world.get_node(shot) as Camera3D
+		var near := Vector2.ZERO
+		var far := Vector2.ZERO
+		var saddle := 0.0
+		# Compare apparent heights (rise / run) in the central gap and flanking panes.
+		for vertex in vertices:
+			var ray := massif.to_global(vertex) - camera.global_position
+			if ray.z >= 0.0:
+				continue
+			var x := absf(ray.x / ray.z)
+			var rise := ray.y / -ray.z
+			if x < 0.06:
+				saddle = maxf(saddle, rise)
+			elif x > 0.20 and x < 0.55:
+				var side := 0 if ray.x < 0.0 else 1
+				if -ray.z < 280.0:
+					near[side] = maxf(near[side], rise)
+				elif -ray.z > 450.0:
+					far[side] = maxf(far[side], rise)
+		check(saddle < 0.15, "%s leaves the lake and aurora gap open" % shot)
+		for side in 2:
+			check(near[side] > 0.09 and far[side] > near[side] + 0.06,
+				"%s side %d shows distant peaks above foothills: %.2f / %.2f" % [shot, side, far[side], near[side]])
+	world.free()
+
+
 func test_vinter_lightmap_bakes_self_contained_and_valid() -> void:
 	var room := (load("res://worlds/vinter/vinter.tscn") as PackedScene).instantiate() as Node3D
 	var gi := room.get_node("NightGI") as LightmapGI
