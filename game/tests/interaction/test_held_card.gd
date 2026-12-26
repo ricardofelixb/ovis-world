@@ -775,3 +775,45 @@ func test_neighbor_refresh_cannot_steal_the_requested_page_edge() -> void:
 	controls.advance(0.05)
 	check(controls._aimed == _card(3), "Left from page two lands on the last card on page one")
 	_done()
+
+
+func test_turn_never_offers_a_card_still_on_the_reverse() -> void:
+	_office(false)
+	_page([_row(4), _row(3), _row(2), _row(1)], 0)
+	_stand(1)
+	_wheel(MOUSE_BUTTON_WHEEL_DOWN)
+	_page([_row(8), _row(7), _row(6), _row(5)], 1)
+	_board()._turn.custom_step(0.06)
+	controls.advance(0.4)
+	check(not _card(5).visible and not controls.feedback._reticle._action.visible, "No prompt for hidden ink")
+	_click()
+	check(not held.holding and _asked().is_empty(), "Do not pick up the reverse through the outgoing card")
+	_board().finish_turn()
+	_click()
+	check(held.holding and held._card == _card(5), "Click the card once visible")
+	_done()
+
+
+func test_status_for_departing_page_keeps_the_requested_edge() -> void:
+	_office()
+	_page([_row(2), _row(1)], 1)
+	_stand(2)
+	_chord_p()
+	_press(KEY_LEFT)
+	_page([_row(2, "blocked"), _row(1)], 1)
+	check(loader.binder.pr_boards.awaiting_page(_board()), "Still awaiting the first page")
+	_page([_row(5), _row(4), _row(3)], 0)
+	controls.advance(0.05)
+	check(controls._aimed == _card(3), "Land on the last card after the outgoing status refresh")
+	_done()
+
+
+func test_keyboard_steps_back_if_the_crown_would_be_clipped() -> void:
+	_office()
+	_stand(4, 0.65)
+	_chord_p()
+	for tick in 30:
+		controls.advance(0.05)
+	check(controls._focused_board == _board() and _board().reading_fov(controls.walk.eye) <= controls.walk.eye.fov + 0.1,
+		"Use the approach point if the cabinet cannot fit the configured view")
+	_done()
