@@ -203,28 +203,29 @@ func test_selva_deck_bounce_tracks_daylight_without_relighting_the_valley() -> v
 	var room := world.get_node("WorldEnvironment") as WorldEnvironment
 	sky.capture(12.0, &"clear", true)
 	var exposure := room.camera_attributes.exposure_multiplier
-	var fills := sky.find_children("*", "OmniLight3D", true, false)
+	var fills := sky.find_children("*", "SpotLight3D", true, false)
 	check(not fills.is_empty(), "Daylight returns from the deck to the shaded timber")
 	var clear := 0.0
-	for fill: OmniLight3D in fills:
+	for fill: SpotLight3D in fills:
 		check(fill.visible and fill.light_energy > 0.0 and fill.position.y <= 0.0, "Light comes from the deck")
+		check((-fill.basis.z).is_equal_approx(Vector3.UP) and fill.spot_angle < 90.0, "Avoid grazing light across floor seams")
 		check(fill.light_cull_mask & 1 and not (fill.light_cull_mask & Jungle.JUNGLE_LAYER), "Bounce stays indoors")
 		check(not fill.shadow_enabled and is_zero_approx(fill.light_specular) and is_zero_approx(fill.light_volumetric_fog_energy),
 			"Diffuse return adds no second shadow, highlight or fog shaft")
 		clear += fill.light_energy
 	sky.capture(12.0, &"rain", true)
 	var rainy := 0.0
-	for fill: OmniLight3D in fills:
+	for fill: SpotLight3D in fills:
 		rainy += fill.light_energy
 	check(rainy > 0.0 and rainy < clear, "Rain softens the return without losing roof detail")
 	check(is_equal_approx(room.camera_attributes.exposure_multiplier, exposure), "Clouds do not boost camera exposure")
 	sky.capture(23.0, &"clear", true)
 	check(gi.shadowmask_mode == LightmapGIData.SHADOWMASK_MODE_NONE, "No solar mask at night")
-	for fill: OmniLight3D in fills:
+	for fill: SpotLight3D in fills:
 		check(not fill.visible, "Night relies on the house lights and night bake")
 	sky.capture(12.0, &"clear", true)
 	check(gi.shadowmask_mode == LightmapGIData.SHADOWMASK_MODE_OVERLAY, "Day restores the solar mask")
-	for fill: OmniLight3D in fills:
+	for fill: SpotLight3D in fills:
 		check(fill.visible, "Daylight returns after night")
 	world.free()
 
