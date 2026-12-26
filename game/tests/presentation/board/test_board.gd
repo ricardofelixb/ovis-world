@@ -20,7 +20,7 @@ func test_page_and_real_changes_only() -> void:
 	seating.reconcile(rows)
 	b.update(rows, {}, seating, false, now)
 	check(b._keys.size() == 50, "nested helpers do not fill the last page")
-	b.move(-1)
+	b.turn_page(-1)
 	check(b._cursor == 48, "wrap to last page")
 	check(flips.is_empty(), "opening and paging are silent")
 	rows[b._keys[49]].attention = "done"
