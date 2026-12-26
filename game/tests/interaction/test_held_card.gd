@@ -719,3 +719,43 @@ func test_page_keys_work_over_empty_felt_and_keep_keyboard_focus_optional() -> v
 
 func _watched_room() -> Dictionary:
 	return peer.watches[-1].rooms[0]
+
+
+func test_keyboard_frames_the_cabinet_and_restores_the_walking_lens() -> void:
+	_office(false)
+	_stand(4)
+	var eye := controls.walk.eye
+	var walking := eye.fov
+	_chord_p()
+	for tick in 30:
+		controls.advance(0.05)
+	check(eye.fov < walking - 10, "Bring the titles closer on keyboard focus")
+	for x: int in [-1, 1]:
+		for y: int in [-1, 1]:
+			var corner := _board().face() * Vector3(x * PrBoard.SIZE.x / 2, y * PrBoard.SIZE.y / 2, 0.1)
+			check(eye.is_position_in_frustum(corner), "Keep every corner in reach")
+	_press(KEY_ESCAPE)
+	for tick in 30:
+		controls.advance(0.05)
+	check(is_equal_approx(eye.fov, walking), "Restore the configured view")
+	_done()
+
+
+func test_card_sounds_land_with_the_hardware() -> void:
+	_office(false)
+	_stand(4)
+	var sound := controls.feedback
+	_press(KEY_E)
+	check(sound._streams.has("lift") and sound._click.stream == sound._streams["lift"], "Feel the latch open")
+	held._process(1)
+	_press(KEY_E)
+	check(not sound._streams.has("seat") or sound._click.stream != sound._streams["seat"], "No snap until the return flight ends")
+	held._process(1)
+	check(sound._streams.has("seat") and sound._click.stream == sound._streams["seat"], "Snap home")
+	_show([_row(4, "merged")])
+	check(not sound._streams.has("stamp") or sound._click.stream != sound._streams["stamp"], "Wait for impact")
+	for tween in tree.get_processed_tweens():
+		if tween.is_valid():
+			tween.custom_step(0.3)
+	check(sound._streams.has("stamp") and sound._click.stream == sound._streams["stamp"], "Strike the brass once")
+	_done()
