@@ -408,3 +408,43 @@ func test_page_carousel_turns_in_place_without_washing_out_the_cards() -> void:
 	_animate()
 	check(_card(2).visible and _card(2).rotation.is_zero_approx(), "Rapid reversal finishes on the requested page")
 	_done()
+
+
+func test_hover_lifts_a_card_and_release_seats_it_without_changing_slots() -> void:
+	_office(false)
+	_show([_row(3)])
+	var card := _card(3)
+	var at := card.global_position
+	card.aim(true)
+	_animate()
+	check(card.global_position.distance_to(at) > 0.01, "Lift the plate toward the reader")
+	card.aim(false)
+	_animate()
+	check(card.global_position.is_equal_approx(at), "Seat the plate back on its spindle")
+	_done()
+
+
+func test_merged_cards_fall_into_the_tray_in_their_own_column() -> void:
+	_office(false)
+	_show([_row(3, "merged")])
+	var old := _card(3)
+	var at := old.position
+	_show([])
+	for tween in _moving():
+		tween.custom_step(0.32)
+	check(is_equal_approx(old.position.x, at.x) and old.position.y < at.y - 0.1, "Retire vertically into the tray")
+	_animate()
+	check(old.is_queued_for_deletion(), "The tray retains no retired card")
+	_done()
+
+
+func test_cabinet_identifies_the_workspace_and_advertises_page_keys() -> void:
+	_office()
+	_show([_row(3)], {"page":0,"pages":2,"more":1})
+	var text := PackedStringArray()
+	for line: Label3D in boards[0].find_children("*", "Label3D", true, false):
+		if line.is_visible_in_tree():
+			text.append(line.text)
+	check("w1" in text, "The plate uses the room name")
+	check("PG UP" in text and "PG DN" in text, "Both keyboard controls are visible")
+	_done()
