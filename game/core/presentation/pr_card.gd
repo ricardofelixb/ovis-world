@@ -111,14 +111,13 @@ static func _mesh(part: String) -> Mesh:
 	var finish := StandardMaterial3D.new()
 	match part:
 		"plate":
-			mesh = Fittings.plate(SIZE, 0.018, finish)
-			finish.albedo_color = Color("193f40")
-			finish.normal_enabled = true
-			finish.normal_texture = preload("res://decor/finishes/felt_normal.res")
-			finish.normal_scale = 0.28
-			finish.uv1_scale = Vector3(2, 0.5, 1)
-			finish.roughness = 0.62
-			finish.metallic_specular = 0.2
+			var hide := ShaderMaterial.new()
+			hide.shader = preload("journal.gdshader")
+			hide.set_shader_parameter("dimensions", Vector2(SIZE.x, SIZE.y))
+			hide.set_shader_parameter("dye", Color("20605b"))
+			hide.set_shader_parameter("grain", preload("res://decor/finishes/felt_normal.res"))
+			hide.set_shader_parameter("mottle", preload("res://decor/finishes/bark_color.res"))
+			mesh = Fittings.plate(SIZE, 0.018, hide)
 		"edge":
 			mesh = Fittings.plate(SIZE + Vector3(0.011, 0.011, -0.007), 0.023, finish)
 			finish.albedo_color = Board.GOLD
@@ -152,6 +151,16 @@ static func _mesh(part: String) -> Mesh:
 			finish.roughness = 0.14
 			finish.emission_enabled = LAMPS.has(state)
 			finish.emission = tint
+			# The hemisphere runs pole to rim along V. Let the brass shade the edge.
+			var glow := GradientTexture2D.new()
+			glow.width = 8
+			glow.height = 32
+			glow.fill_to = Vector2.DOWN * 0.52
+			glow.gradient = Gradient.new()
+			glow.gradient.offsets = PackedFloat32Array([0, 0.45, 1])
+			glow.gradient.colors = PackedColorArray([Color.WHITE, Color("eeeeee"), Color("6a6a6a")])
+			finish.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+			finish.emission_texture = glow
 			finish.emission_energy_multiplier = GLOWS.get(state, 0.0) * (0.35 if part.ends_with("|dim") else 1.0)
 	if mesh is PrimitiveMesh:
 		(mesh as PrimitiveMesh).material = finish

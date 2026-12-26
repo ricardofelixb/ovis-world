@@ -61,6 +61,11 @@ func room_of(board: PrBoard) -> Array:
 	return _rooms[boards.find(board)]
 
 
+func awaiting_page(board: PrBoard) -> bool:
+	var index := boards.find(board)
+	return index >= 0 and _pages[index] != board.page
+
+
 func set_page(board: PrBoard, next_page: int) -> bool:
 	var index := boards.find(board)
 	if index < 0 or _rooms[index].is_empty() or board.pages <= 1:

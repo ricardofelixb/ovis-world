@@ -588,7 +588,7 @@ func _refresh_cards() -> void:
 		elif _focused_board.ordered.is_empty():
 			_focused_slot = 0
 			_board_page_edge = -999
-		elif _board_page_edge != -999:
+		elif _board_page_edge != -999 and not _binder.pr_boards.awaiting_page(_focused_board):
 			_focused_slot = 0 if _board_page_edge == 0 else _focused_board.ordered.size() - 1
 			_board_page_edge = -999
 		else:
@@ -1486,16 +1486,14 @@ func _sync_cursor(dwell := 0.0) -> void:
 		var focused_card := _focused_board.card_at(_focused_slot)
 		var label := ""
 		if focused_card:
-			label = "Pick up #%d" % focused_card.data.number
-			if _focused_board.pages > 1:
-				label += " · Page %d/%d" % [_focused_board.page + 1, _focused_board.pages]
-		feedback.aim(roam, label)
+			label = "Pick up #%d   ·   Arrows select   ·   Esc exits" % focused_card.data.number
+		feedback.aim(roam, label, true)
 		_aim_card(focused_card)
 		indicator.refresh(roam and not _fade.visible and not picker.visible)
 		return
 	var required := LEAD_GAZE_DWELL_SECONDS if target and target.tabbable else GAZE_DWELL_SECONDS
 	var shown := target and ((target == _aim and _tab_prompt) or _gaze_dwell >= required)
-	feedback.aim(roam, target.action if shown else "")
+	feedback.aim(roam, target.action if shown else "", shown and target.board != null)
 	_aim_card(target.card as PrCard if target and target.card else null)
 	indicator.refresh(roam and not _fade.visible and not picker.visible)
 

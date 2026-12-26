@@ -731,7 +731,8 @@ func test_keyboard_frames_the_cabinet_and_restores_the_walking_lens() -> void:
 		controls.advance(0.05)
 	check(eye.fov < walking - 10, "Bring the titles closer on keyboard focus")
 	var prompt := controls.feedback._reticle._action
-	check(prompt.visible and prompt.get_global_rect().position.y > root.size.y * 0.88, "The prompt clears all four rows")
+	var hint := prompt.get_global_rect()
+	check(prompt.visible and (hint.position.y > root.size.y * 0.88 or hint.end.y < root.size.y * 0.12), "The prompt clears all four rows")
 	for x: int in [-1, 1]:
 		for y: int in [-1, 1]:
 			var corner := _board().face() * Vector3(x * PrBoard.SIZE.x / 2, y * PrBoard.SIZE.y / 2, 0.1)
