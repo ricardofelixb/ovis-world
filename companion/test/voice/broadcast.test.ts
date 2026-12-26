@@ -42,8 +42,10 @@ async function fixture(options: {
     targets: pane => (drifted && pane === driftPane) ? "codex:drifted" : `codex:${pane}`,
     beforeSubmitReceipt,
   });
+  const passiveReads: string[] = [];
   const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
     const url = new URL(String(input));
+    if (url.pathname.endsWith("/session/passive")) passiveReads.push(url.pathname);
     if (holdPrompt && url.pathname.endsWith("/pane/prompt")) {
       const pane = url.searchParams.get("pane_id") ?? "";
       await holdPrompt(pane);
@@ -74,6 +76,7 @@ async function fixture(options: {
   }, focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
   e => { world = reduce(world, e).model; }, () => {}, engine);
   for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
+  passiveReads.length = 0;
 
   const byPane = (pane: string) => Object.values(world.agents).find(a => a.paneId === pane)!;
   const setBlocked = (pane: string, pending: boolean) => {
@@ -87,7 +90,7 @@ async function fixture(options: {
   }
   const submits = () => fake.log.frames.filter(f => f.type === "submit");
   const setDrive = (on: boolean) => { drive = on; };
-  return { fake, card, frames, byPane, setBlocked, waitEnd, submits, setDrive, get transcribes() { return transcribes; },
+  return { fake, card, frames, byPane, setBlocked, waitEnd, submits, setDrive, passiveReads, get transcribes() { return transcribes; },
     async close() { owner.abort(); await fake.close(); } };
 }
 
@@ -105,6 +108,8 @@ test("broadcast fans one transcription out silently to leads even without voices
     expect(f.transcribes).toBe(1);
     expect(f.submits().map(s => s.pane_id).sort()).toEqual(["lead-a", "lead-b"]);
     expect(f.frames.some(fr => fr.type === "voice.reply.text")).toBe(false);
+    // Two targets on the same machine share one passive snapshot read during broadcast verification.
+    expect(f.passiveReads).toHaveLength(1);
   } finally {
     await f.close();
   }

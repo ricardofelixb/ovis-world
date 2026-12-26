@@ -1148,3 +1148,22 @@ test("R plays once to the end while the agent writes more and finishes", async (
   expect(f.said()).toEqual(["Halfway there."]);
   expect(f.paths.filter(p => p === synthesis)).toHaveLength(1);
 });
+
+test("talk.begin pre-opens submit socket without attaching, and voiced attach overlaps baseline read", async () => {
+  await using f = await fixture("", "bound");
+  const baseline = f.hold(history);
+  f.card.action({ type: "talk.begin", agent_key: f.agent.key, stamp: f.agent.previewStamp!, clip_id: 1, voice: "anna" });
+  await until(() => f.fake.connections() >= 1);
+  expect(f.fake.log.frames.filter(x => x.type === "attach" || x.type === "submit")).toBeEmpty();
+
+  f.card.action({ type: "voice.clip", id: 1, wav: new Uint8Array(6400) });
+  await until(() => !!baseline.signal);
+  await until(() => f.fake.log.frames.some(x => x.type === "attach" && x.pane_id === "helper"));
+  expect(f.fake.log.frames.some(x => x.type === "submit")).toBeFalse();
+
+  baseline.resolve(Response.json(f.page));
+  await until(() => f.frames.some(x => x.type === "voice.end"));
+  expect(f.frames.find(x => x.type === "voice.end")).toMatchObject({ error: "" });
+  expect(f.fake.log.frames.filter(x => x.type === "attach")).toHaveLength(1);
+  expect(f.fake.log.frames.filter(x => x.type === "submit")).toHaveLength(1);
+});

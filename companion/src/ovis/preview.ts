@@ -697,6 +697,20 @@ async function fetchPassiveSnapshot(transport: OvisTransport, machineId: string,
 
 export type VerifiedPane = SessionSnapshot["panes"][number];
 
+/** Coalesces concurrent passive snapshot reads per machine within one operation. */
+export function cachedPassiveLoader(transport: OvisTransport): PassiveLoader {
+  const inflight = new Map<string, Promise<PassiveSnapshot | undefined>>();
+  return (machineId, signal) => {
+    if (signal.aborted) return Promise.resolve(undefined);
+    let pending = inflight.get(machineId);
+    if (!pending) {
+      pending = fetchPassiveSnapshot(transport, machineId, signal);
+      inflight.set(machineId, pending);
+    }
+    return pending;
+  };
+}
+
 export interface TalkVerify {
   before?: VerifiedPane;
   after?: (pane: Promise<VerifiedPane | undefined>, readSignal: AbortSignal) => void;
