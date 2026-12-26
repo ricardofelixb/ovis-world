@@ -25,6 +25,7 @@ const AURORA_SHADER := preload("res://decor/alpine/aurora.gdshader")
 const SNOW_FALL_SHADER := preload("res://decor/alpine/snow_fall.gdshader")
 
 var _rng := RandomNumberGenerator.new()
+var _drifts := FastNoiseLite.new()
 var _kit_meshes: Dictionary[String, ArrayMesh] = {}
 var _kit_aabbs: Dictionary[String, AABB] = {}
 
@@ -60,6 +61,9 @@ var _reflections := true
 
 
 func _init() -> void:
+	_drifts.seed = 419207
+	_drifts.frequency = 0.19
+	_drifts.fractal_octaves = 3
 	_setup_materials()
 	_sync_atmosphere()
 
@@ -557,6 +561,14 @@ func terrain_height(x: float, z: float) -> float:
 	var near_apron := exp(-pow((z + 13.5) / 7.8, 2.0)) * (1.0 - smoothstep(18.0, 40.0, absf(x)))
 	h = lerpf(h, -1.68 - 0.54 * smoothstep(-11.0, -19.0, z), near_apron * 0.74)
 
+	# Wind packs long, low banks parallel to the shore. Sample the same
+	# relief for the ground, ice depth and the roots of nearby trees.
+	var bank := 1.0 - smoothstep(26.0, 54.0, absf(z + 12.0))
+	if bank > 0.0:
+		var wind := _drifts.get_noise_2d(x * 0.54, z + 0.21 * x)
+		var crest := _drifts.get_noise_2d(x * 1.1 + 28.0, z * 3.4 + wind)
+		h += bank * (0.68 * wind + 0.19 * crest)
+
 	# Strictly flatten the cabin terrace pad below CLEARANCE_BOX bottom (Y = -1.0m).
 	var dx := maxf(maxf(-31.0 - x, x - 19.0), 0.0)
 	var dz := maxf(maxf(-9.0 - z, z - 9.0), 0.0)
@@ -573,26 +585,24 @@ func terrain_height(x: float, z: float) -> float:
 
 
 func _build_valley_terrain() -> void:
-	var grid := 176
-	var span := 460.0
-	var half := span * 0.5
-	var center_z := -42.0
+	# Spend the existing vertex budget on the banks closest to the glass.
+	const GRID := 176
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 
-	for iz: int in grid + 1:
-		var vz := float(iz) / float(grid)
-		var z := center_z - half + vz * span
-		for ix: int in grid + 1:
-			var vx := float(ix) / float(grid)
-			var x := -half + vx * span
+	for iz: int in GRID + 1:
+		var v := float(iz) / GRID * 2.0 - 1.0
+		var z := -12.0 + v * (40.0 + absf(v) * (220.0 if v < 0.0 else 160.0))
+		for ix: int in GRID + 1:
+			var u := float(ix) / GRID * 2.0 - 1.0
+			var x := u * (58.0 + absf(u) * 172.0)
 			var y := terrain_height(x, z)
 			st.set_uv(Vector2(x * 0.1, z * 0.1))
 			st.add_vertex(Vector3(x, y, z))
 
-	var stride := grid + 1
-	for iz: int in grid:
-		for ix: int in grid:
+	var stride := GRID + 1
+	for iz: int in GRID:
+		for ix: int in GRID:
 			var a := iz * stride + ix
 			var b := a + 1
 			var c := a + stride
@@ -764,8 +774,8 @@ func _build_aurora_curtains() -> void:
 	_aurora_mats.clear()
 	var specs := [
 		# [name, center_z, base_y, height, span_x, arc_depth, x_bias, y_tilt, seed, intensity, low_detail_hide]
-		["AuroraPrimary", -268.0, 32.0, 74.0, 155.0, 40.0, -4.0, 16.0, 0.4, 0.78, false],
-		["AuroraSecondary", -306.0, 44.0, 82.0, 185.0, 52.0, -18.0, -12.0, 2.7, 0.52, true],
+		["AuroraPrimary", -268.0, 64.0, 102.0, 240.0, 40.0, -4.0, 31.0, 0.4, 1.15, false],
+		["AuroraSecondary", -306.0, 79.0, 126.0, 310.0, 52.0, -18.0, -28.0, 2.7, 0.84, true],
 		["AuroraHighArc", -342.0, 62.0, 84.0, 210.0, 64.0, 10.0, 10.0, 5.1, 0.24, true],
 	]
 
@@ -1118,16 +1128,16 @@ func _build_alpine_forest() -> void:
 			"SnowPineTwisted":
 				_try_add(kind, xf, pine_f, pine_t, tr, 0.25)
 
-	# 2. Continuous lush dark-evergreen treeline along the far northern shore (Z = -187..-210)
-	# cleanly behind the expanded frozen lake, dipping gently across the central valley saddle!
+	# Follow the folds in the far bank with groves of different ages.
+	# Leave gaps between stands for the rising ground to show through.
 	for i: int in 256:
-		var x := lerpf(-164.0, 160.0, float(i) / 255.0) + _rng.randf_range(-1.8, 1.8)
-		var z := _rng.randf_range(-210.0, -187.5)
+		var x := lerpf(-164.0, 160.0, float(i) / 255.0) + _rng.randf_range(-4.0, 4.0)
+		var grove := _drifts.get_noise_2d(x * 0.24, 18.0)
+		var z := _rng.randf_range(-222.0, -189.0) - 12.0 * absf(grove)
 		var y := terrain_height(x, z)
 		if y < LAKE_LEVEL + 0.02:
 			continue
-		var center_t := exp(-pow(x / 46.0, 2.0))
-		var s := _rng.randf_range(0.82, 1.22) * lerpf(1.16, 0.80, center_t)
+		var s := _rng.randf_range(0.54, 1.36) * (1.0 + 0.78 * grove)
 		var xf := _make_xform(
 			Vector3(x, y - 0.22, z),
 			_rng.randf_range(0.0, TAU),
@@ -1158,11 +1168,12 @@ func _build_alpine_forest() -> void:
 			continue
 		if z < -8.0 and z > -15.5 and absf(x) < 32.0:
 			continue
-		var s := _rng.randf_range(0.84, 1.42)
+		var s := _rng.randf_range(0.48, 1.42)
+		var width := s * _rng.randf_range(0.72, 1.25)
 		var xf := _make_xform(
 			Vector3(x, y - 0.16, z),
 			_rng.randf_range(0.0, TAU),
-			Vector3(s, s * _rng.randf_range(0.88, 1.16), s),
+			Vector3(width, s * _rng.randf_range(0.88, 1.16), width),
 			_rng.randf_range(-0.035, 0.035),
 			_rng.randf_range(-0.035, 0.035),
 		)

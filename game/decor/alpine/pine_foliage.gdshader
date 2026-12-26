@@ -160,6 +160,9 @@ void fragment() {
 	vec3 warm_sss = mix(backlight_tint, backlight_tint * sun_color * 1.25, alpenglow * 0.65);
 	vec3 sss = warm_sss * thin * (0.08 + 0.85 * daylight) * inner_ao * (1.0 - frost_mask * 0.65);
 
+	// Diffuse skylight in the canopy and a cool veil beyond the near shore.
+	float depth = smoothstep(38.0, 210.0, cam_dist);
+	EMISSION = vec3(0.025, 0.048, 0.069) * (0.32 * inner_ao + depth) * daylight;
 	ALBEDO = max(col, vec3(0.0));
 	BACKLIGHT = max(sss * 0.38, vec3(0.0));
 	AO = clamp(inner_ao, 0.18, 1.0);

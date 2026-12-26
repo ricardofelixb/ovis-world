@@ -36,6 +36,7 @@ uniform bool low_detail = false;
 varying vec3 v_world_pos;
 varying vec3 v_world_normal;
 varying vec4 v_vcol;
+varying float snow_load;
 
 float hash21(vec2 p) {
 	vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
@@ -104,6 +105,7 @@ vec3 triplanar_normal(sampler2D ntex, vec3 p, vec3 weight, vec3 n, float strengt
 
 void vertex() {
 	v_vcol = COLOR;
+	snow_load = INSTANCE_CUSTOM.y;
 	vec4 wp = MODEL_MATRIX * vec4(VERTEX, 1.0);
 	if (surface_mode == 2 && !still && sway_strength > 0.001) {
 		float weight = clamp(COLOR.a, 0.0, 1.0) * smoothstep(0.35, 3.8, abs(VERTEX.y));
@@ -206,7 +208,10 @@ void fragment() {
 		// Keep distant tree snow ledges naturally integrated with far treeline (never glowing chalk).
 		float tree_haze = smoothstep(95.0, 245.0, dist) * (0.24 + 0.16 * snow_amount);
 		vec3 tree_haze_col = mix(vec3(0.035, 0.062, 0.125), mix(fog_color, vec3(0.56, 0.68, 0.86), 0.42), daylight);
-		final_col = mix(ledge_col, tree_haze_col, tree_haze);
+		// Snow catches on exposed crowns while the lower tiers stay in shade.
+		float load = clamp(0.14 + 0.64 * snow_load + 0.28 * snow_amount, 0.0, 1.0);
+		ledge_col *= mix(vec3(0.13, 0.22, 0.35), vec3(0.86), load * pillow_ao);
+		final_col = mix(ledge_col, tree_haze_col, tree_haze * 0.48);
 		vec3 sss_tint = mix(vec3(0.10, 0.18, 0.30), mix(vec3(0.34, 0.48, 0.66), sun_color * 0.66, alpenglow), daylight);
 		final_sss = sss_tint * (0.16 + 0.20 * pillow_ao) * up_slope;
 		final_rough = clamp(mix(0.86, 0.70, up_slope) - sparkle * 0.24, 0.28, 0.92);
@@ -264,7 +269,11 @@ void fragment() {
 	} else {
 		// Valley floor snowfield + gentle rocky outcrops + dark glacial submerged lakebed.
 		float rock_mask = 1.0 - smoothstep(0.46, 0.72, slope + (drift_h - 0.5) * 0.16);
-		vec3 land_col = mix(snow_col, rock_col, rock_mask);
+		// Keep shade on the lee side of each drift under the bright cabin exposure.
+		float windward = smoothstep(-0.24, 0.28, dot(wn.xz - snow_grad, sun_direction.xz));
+		float crest = smoothstep(0.22, 0.82, drift_h) * 0.32 + 0.68 * windward;
+		vec3 powder = mix(vec3(0.15, 0.25, 0.43), vec3(0.91, 0.88, 0.84), crest);
+		vec3 land_col = mix(snow_col * powder, rock_col, rock_mask);
 		float land_rough = mix(snow_rough, rock_rough, rock_mask);
 		float land_ao = mix(snow_ao, rock_ao, rock_mask);
 
@@ -279,13 +288,14 @@ void fragment() {
 		final_col = col;
 		final_rough = mix(0.86, clamp(land_rough - sparkle * 0.30, 0.18, 0.92), above_lake);
 		final_ao = mix(0.65, land_ao, above_lake);
-		final_spec = mix(0.22, 0.42 + sparkle * 0.40, above_lake);
+		final_spec = mix(0.22, 0.24 + sparkle * 0.40, above_lake);
 		final_sss = mix(vec3(0.06, 0.12, 0.22), vec3(0.24, 0.34, 0.48), daylight) * above_lake * (1.0 - rock_mask) * 0.30;
 		final_emission = vec3(0.85, 0.92, 1.0) * sparkle * above_lake * (1.0 - rock_mask) * 0.42;
 
 		if (!low_detail) {
 			if (use_snow_textures && rock_mask < 0.5) {
-				world_n = triplanar_normal(snow_normal_tex, v_world_pos * snow_uv_scale, tw, wn, 0.62);
+				vec3 ripple = normalize(wn - vec3(snow_grad.x, 0.0, snow_grad.y));
+				world_n = triplanar_normal(snow_normal_tex, v_world_pos * snow_uv_scale, tw, ripple, 0.90);
 			} else if (use_rock_textures && rock_mask >= 0.5) {
 				world_n = triplanar_normal(rock_normal_tex, v_world_pos * rock_uv_scale, tw, wn, 0.72);
 			} else {

@@ -82,7 +82,7 @@ void fragment() {
 	float ray_fine = low_detail ? 0.55 : vnoise(vec2(u * 88.0 + t * 0.20 + curtain_seed * 7.0, v_rel * 0.24));
 	float ray_comb = ray_broad * 0.40 + ray_mid * 0.38 + ray_fine * 0.28;
 	float rays = smoothstep(0.38, 0.86, ray_comb);
-	float ray_sheen = 0.04 + 0.96 * pow(max(rays, 1e-6), 1.85);
+	float ray_sheen = 0.18 + 0.82 * pow(max(rays, 1e-6), 1.85);
 
 	// Distinct ribbon fold pockets leaving clear starry dark-navy gaps between curtain arcs!
 	float ribbon_pockets = smoothstep(0.36, 0.80, fbm(vec2(u * 3.1 - t * 0.02 + curtain_seed * 3.1, 1.7 + v_rel * 0.10)));
@@ -96,7 +96,7 @@ void fragment() {
 
 	// Razor-silky luminous lower-edge filament tapering smoothly into sheer vertical ray wisps.
 	float rim_boost = exp(-v_rel * 12.5) * 1.35;
-	float glow = edge_x * vertical_env * ray_sheen * (0.10 + 0.90 * ribbon_pockets) * (1.0 + rim_boost);
+	float glow = edge_x * vertical_env * ray_sheen * (0.32 + 0.68 * ribbon_pockets) * (1.0 + rim_boost);
 
 	// Linear additive blending (render_mode blend_add = ALBEDO * ALPHA + DST):
 	// avoid multiplying strength into both ALBEDO and ALPHA so faint vertical ray striations stay crisp.
