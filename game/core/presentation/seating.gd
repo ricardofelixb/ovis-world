@@ -2,6 +2,7 @@ extends RefCounted
 
 const ROOM := 4
 const DESKS := 3 * ROOM
+const LOUNGE_SEATS := 7
 const SPARE_FLOORS := 2
 const RECENT_LIMIT := 256
 
@@ -16,6 +17,9 @@ var _homes: Dictionary = {}  # Machine digest -> stable order rank.
 var _ranks: Dictionary[String, int] = {}
 var _slots: Dictionary[String, int] = {}
 var _local_slots: Dictionary[String, int] = {}
+# A break keeps its old slot as a return preference only. It never reserves
+# a desk or changes the saved twelve-desk address format.
+var _breaks: Dictionary[String, int] = {}
 var _occupants: Dictionary[int, String] = {}
 var _leads: Dictionary[String, String] = {}
 var _helpers: Dictionary[String, Array] = {}
@@ -133,7 +137,7 @@ func _save() -> void:
 	var owners := {}
 	var recent := {}
 	for key: String in _ids:
-		if _ids[key] is String:
+		if _ids[key] is String and not _breaks.has(key):
 			var id: String = _ids[key]
 			active[id] = _waiting.get(id, _local_slots[key])
 			var machine: String = _projects[key][0]
@@ -275,6 +279,7 @@ func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: St
 	var old_projects := _projects
 	for key in old_projects:
 		if projects.get(key) != old_projects[key]:
+			_breaks.erase(key)
 			var prev_id: Variant = _ids[key]
 			_recent[prev_id] = _waiting.get(prev_id, old_local_slots[key])
 			var prev_machine: String = old_projects[key][0]
@@ -329,6 +334,8 @@ func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: St
 			var global_s := (building_floor + local_f - 1) * DESKS + (local_s % DESKS)
 			_local_slots[key] = local_s
 			_slots[key] = global_s
+			if _breaks.has(key):
+				continue
 			_occupants[global_s] = key
 			_rooms[global_s - global_s % ROOM] = _projects[key]
 			if key == _pinned:
@@ -389,6 +396,12 @@ func _seat_machine(machine: String, m_leads: Array, old_projects: Dictionary,
 		old_local_slots: Dictionary, hire: String, hire_local: int, below_pinned: bool) -> Dictionary:
 	if m_leads.is_empty():
 		return {"floors": 1, "slots": {}, "origins": {0: 0}}
+	var resting := {}
+	m_leads = m_leads.duplicate()
+	for key: String in _breaks:
+		if key in m_leads:
+			resting[key] = old_local_slots[key]
+			m_leads.erase(key)
 	var ws_counts := {}
 	var room_count := 0
 	for key: String in m_leads:
@@ -458,9 +471,11 @@ func _seat_machine(machine: String, m_leads: Array, old_projects: Dictionary,
 	# 5. Pack overflow down onto earlier floors. A move can open a desk or room for the next.
 	# Emptying a floor below the pinned lead would renumber the one it is on.
 	var held_below := 0
-	if local_slots.has(_pinned):
+	if resting.has(_pinned):
+		held_below = resting[_pinned] - resting[_pinned] % DESKS
+	elif local_slots.has(_pinned):
 		held_below = local_slots[_pinned] - local_slots[_pinned] % DESKS
-	elif below_pinned:
+	elif below_pinned and not local_occupants.is_empty():
 		held_below = local_occupants.keys().max() + 1
 	var move := _next_move(local_occupants, local_rooms, reserved, reserved_rooms, held_below)
 	while not move.is_empty():
@@ -478,6 +493,7 @@ func _seat_machine(machine: String, m_leads: Array, old_projects: Dictionary,
 			local_rooms[slot - slot % ROOM] = _projects[local_occupants[slot]]
 		move = _next_move(local_occupants, local_rooms, reserved, reserved_rooms, held_below)
 	# 6. Compact empty local floors so no empty gap floor ever remains.
+	local_slots.merge(resting)
 	var occupied_floors := {}
 	for s: int in local_slots.values():
 		occupied_floors[floori(s / float(DESKS))] = true
@@ -823,7 +839,52 @@ func _slot(floor_number: int, desk_number: int) -> int:
 	return (floor_number - 1) * DESKS + desk_number - 1
 
 
+func home(key: String) -> int:
+	return 1 + _slots[key] % DESKS if _slots.has(key) else 0
+
+
+func can_return(key: String, desk: int) -> bool:
+	var slot := _slot(location(key).x, desk)
+	return _breaks.has(key) and slot >= 0 and _compatible(slot, _projects[key])
+
+
+func move_lead(key: String, destination: int) -> bool:
+	if not _slots.has(key):
+		return false
+	var place := location(key)
+	var source := _slots[key]
+	if not _breaks.has(key):
+		if destination <= DESKS or destination > DESKS + LOUNGE_SEATS or occupant(place.x, destination):
+			return false
+		_breaks[key] = destination
+		_occupants.erase(source)
+		var start := source - source % ROOM
+		if not range(start, start + ROOM).any(func(slot: int) -> bool: return _occupants.has(slot)):
+			_rooms.erase(start)
+	else:
+		if not can_return(key, destination):
+			return false
+		var target := _slot(place.x, destination)
+		var other: String = _occupants.get(target, "")
+		if other:
+			_breaks[other] = _breaks[key]
+		_breaks.erase(key)
+		_local_slots[key] += target - source
+		_slots[key] = target
+		_occupants[target] = key
+		_rooms[target - target % ROOM] = _projects[key]
+	_waiting.erase(_ids[key])
+	_waiting_owners.erase(_ids[key])
+	_save()
+	return true
+
+
 func occupant(floor_number: int, desk_number: int) -> String:
+	if desk_number > DESKS:
+		for key in _breaks:
+			if location(key) == Vector2i(floor_number, desk_number):
+				return key
+		return ""
 	return _occupants.get(_slot(floor_number, desk_number), "")
 
 
@@ -841,4 +902,4 @@ func location(key: String) -> Vector2i:
 	if not _slots.has(key):
 		return Vector2i.ZERO
 	var slot := _slots[key]
-	return Vector2i(1 + floori(slot / float(DESKS)), 1 + slot % DESKS)
+	return Vector2i(1 + floori(slot / float(DESKS)), _breaks[key] if _breaks.has(key) else 1 + slot % DESKS)
