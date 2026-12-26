@@ -18,7 +18,7 @@ var _saved := [session.link, session.mirror, session.reduced_motion]
 
 
 func _agent(key: String, machine: String, workspace: String) -> Dictionary:
-	return {"key":key, "label":key, "machineId":machine, "workspaceId":workspace, "workspaceLabel":workspace,
+	return {"key":key, "label":key, "machineId":machine, "workspaceId":workspace, "workspaceLabel":"Garden " + workspace,
 		"paneId":key, "terminalId":key, "agentKind":"pi", "freshness":"live", "attention":"idle"}
 
 
@@ -114,7 +114,7 @@ func test_another_floor_replaces_the_cards_at_once() -> void:
 	_show([_row(7)], {}, "w2")
 	loader.binder.travel(2)
 	for board in boards:
-		check(board.cards.is_empty() and board.find_children("*", "Label3D", true, false).size() == 2, "Nothing left of the last floor")
+		check(board.cards.is_empty() and board._face.get_children().all(func(child: Node) -> bool: return not child is Card), "Nothing left of the last floor")
 	check(_watched() == [{"machine_id":"west", "workspace_id":"w1"}], "Watch the new floor only")
 	_show([_row(3)])
 	check(boards[0].cards.is_empty(), "A late board for the last floor is ignored")
@@ -199,10 +199,10 @@ func _glow(number: int) -> float:
 func test_every_lamp_is_the_same_round_lens_and_green_is_the_brightest() -> void:
 	_office()
 	_show([_row(4, "ready"), _row(3, "blocked"), _row(2, "waiting"), _row(1, "draft")])
-	var round_lens := _card(4)._lens.mesh as CylinderMesh
+	var round_lens := _card(4)._lens.mesh as SphereMesh
 	for number: int in [4, 3, 2, 1]:
-		var lens := _card(number)._lens.mesh as CylinderMesh
-		check(lens and lens.bottom_radius == round_lens.bottom_radius and lens.top_radius == round_lens.top_radius
+		var lens := _card(number)._lens.mesh as SphereMesh
+		check(lens and lens.is_hemisphere and lens.radius == round_lens.radius
 			and lens.height == round_lens.height, "One lens fills every bezel the same way")
 		check(_lens(number).emission_enabled == (number != 1), "Only a draft is off")
 		check(_lens(number).emission_energy_multiplier <= 1.0, "No hard glow")
@@ -286,7 +286,7 @@ func test_the_board_leaves_with_the_shell_in_the_overview() -> void:
 	var cutaway := Cutaway.new(loader.binder)
 	var camera := tree.root.get_camera_3d()
 	cutaway.reveal(camera, 0.5)
-	_show([_row(3), _row(2, "merged")])
+	_show([_row(3), _row(2, "merged")], {"pages":2})
 	var parts := boards[0].find_children("*", "GeometryInstance3D", true, false)
 	check(parts.size() > 12 and parts.all(func(part: GeometryInstance3D) -> bool: return is_equal_approx(part.transparency, 0.5)),
 		"Everything fades, including a card that arrives meanwhile")
@@ -357,12 +357,12 @@ func test_cards_show_status_and_review_requested_badges() -> void:
 func test_paging_watches_the_selected_page_and_updates_the_footer() -> void:
 	_office()
 	_show([_row(3), _row(2)], {"more":3, "page":0, "pages":2})
-	check(boards[0]._more.text == "‹ 1 / 2 ›  +3 more", "First page footer")
+	check(boards[0]._more.text == "1 / 2   +3 more", "First page footer")
 	check(loader.binder.pr_boards.page_board(boards[0], 1), "Turn to page 2")
 	check(_watched() == [{"machine_id":"local", "workspace_id":"w1", "page":1}, {"machine_id":"local", "workspace_id":"w2"}],
 		"Only the paged room carries page > 0")
 	_show([_row(1)], {"more":0, "page":1, "pages":2})
-	check(boards[0]._more.text == "‹ 2 / 2 ›", "Last page footer")
+	check(boards[0]._more.text == "2 / 2", "Last page footer")
 	check(not loader.binder.pr_boards.page_board(boards[0], 1), "No page past the last")
 	loader.binder.travel(2)
 	check(boards[0].page == 0 and boards[0].pages == 1, "Floor change resets page state")
@@ -388,4 +388,79 @@ func test_review_requests_stand_out_without_changing_the_status_lamp() -> void:
 	check(card._lens.mesh == _card(2)._lens.mesh, "A review request never hides the blocked lamp")
 	_show([_row(3, "blocked"), _row(2, "blocked")])
 	check(card._badge.pixel_size == _card(2)._badge.pixel_size, "Return to normal once reviewed")
+	_done()
+
+
+func test_page_carousel_turns_in_place_without_washing_out_the_cards() -> void:
+	_office(false)
+	_show([_row(4), _row(3)], {"page":0, "pages":2, "more":1})
+	var old := _card(4)
+	_show([_row(2)], {"page":1, "pages":2})
+	for tween in _moving():
+		tween.custom_step(0.12)
+	check(absf(old.rotation.x) > 0.05 and old._plate.transparency == 0, "Outgoing card turns on its spindle at full contrast")
+	check(not _card(2).visible, "Fresh ink stays behind the shutter until the turn")
+	_animate()
+	check(old.is_queued_for_deletion() and _card(2).visible, "Only the current page stays")
+	check(_card(2).position.is_equal_approx(PrBoard.slot(0)) and _card(2).rotation.is_zero_approx(), "Incoming card seats squarely")
+	_show([_row(4)], {"page":0, "pages":2})
+	_show([_row(2)], {"page":1, "pages":2})
+	_animate()
+	check(_card(2).visible and _card(2).rotation.is_zero_approx(), "Rapid reversal finishes on the requested page")
+	_done()
+
+
+func test_hover_lifts_a_card_and_release_seats_it_without_changing_slots() -> void:
+	_office(false)
+	_show([_row(3)])
+	var card := _card(3)
+	var at := card.global_position
+	card.aim(true)
+	_animate()
+	check(card.global_position.distance_to(at) > 0.01, "Lift the plate toward the reader")
+	card.aim(false)
+	_animate()
+	check(card.global_position.is_equal_approx(at), "Seat the plate back on its spindle")
+	_done()
+
+
+func test_merged_cards_fall_into_the_tray_in_their_own_column() -> void:
+	_office(false)
+	_show([_row(3, "merged")])
+	var old := _card(3)
+	var at := old.position
+	_show([])
+	for tween in _moving():
+		tween.custom_step(0.32)
+	check(is_equal_approx(old.position.x, at.x) and old.position.y < at.y - 0.1, "Retire vertically into the tray")
+	_animate()
+	check(old.is_queued_for_deletion(), "The tray retains no retired card")
+	_done()
+
+
+func test_cabinet_identifies_the_workspace_and_advertises_page_keys() -> void:
+	_office()
+	_show([_row(3)], {"page":0,"pages":2,"more":1})
+	var text := PackedStringArray()
+	for line: Label3D in boards[0].find_children("*", "Label3D", true, false):
+		if line.is_visible_in_tree():
+			text.append(line.text)
+	check("Garden w1" in text, "The plate uses the room name")
+	check("PG UP" in text and "PG DN" in text, "Both keyboard controls are visible")
+	_done()
+
+
+func test_looking_away_while_lifted_cannot_sink_the_card_after_a_reorder() -> void:
+	_office(false)
+	var board := boards[0]
+	_show([_row(3), _row(2)])
+	board.update_view(null, true)
+	var card := _card(3)
+	card.aim(true)
+	_animate()
+	_show([_row(2), _row(3)])
+	board.update_view(null, false)
+	card.aim(false)
+	_animate()
+	check(card.position.is_equal_approx(PrBoard.slot(1)), "The new slot still sits on top of the felt")
 	_done()

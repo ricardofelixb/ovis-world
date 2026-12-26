@@ -21,6 +21,7 @@ var cycle_team: Callable
 ## A pull request card and the board it hangs on.
 var card: Node3D
 var board: Node3D
+var page_delta := 0
 var _face := Transform3D.IDENTITY
 var _turned := AABB()
 var _surfaces: Array[MeshInstance3D] = []

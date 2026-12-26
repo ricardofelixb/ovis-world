@@ -61,12 +61,18 @@ func room_of(board: PrBoard) -> Array:
 	return _rooms[boards.find(board)]
 
 
+func awaiting_page(board: PrBoard) -> bool:
+	var index := boards.find(board)
+	return index >= 0 and _pages[index] != board.page
+
+
 func set_page(board: PrBoard, next_page: int) -> bool:
 	var index := boards.find(board)
 	if index < 0 or _rooms[index].is_empty() or board.pages <= 1:
 		return false
 	var target := clampi(next_page, 0, board.pages - 1)
-	if target == _pages[index]:
+	# A wheel burst must not outrun the host and let an old reply rewind the page.
+	if target == _pages[index] or board.page != _pages[index]:
 		return false
 	_pages[index] = target
 	_watch()
@@ -108,6 +114,10 @@ func _received(frame: Dictionary) -> void:
 	for i in boards.size():
 		if _rooms[i] == [frame.machine_id, frame.workspace_id]:
 			var page_num: int = frame.get("page", 0)
+			var count: int = frame.get("pages", 1)
+			# An old status frame can arrive between the request and the new page.
+			if awaiting_page(boards[i]) and page_num != clampi(_pages[i], 0, maxi(0, count - 1)):
+				continue
 			_pages[i] = maxi(0, page_num)
 			boards[i].show_board(frame, _pc, _session.reduced_motion)
 	changed.emit()

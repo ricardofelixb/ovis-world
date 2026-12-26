@@ -652,3 +652,169 @@ func test_keyboard_follows_the_column_past_a_gap_and_tabs_over_empty_slots() -> 
 	_press(KEY_TAB)
 	check(controls._aimed == _card(2), "Tab skips the empty slot")
 	_done()
+
+
+func _page(rows: Array, number: int) -> void:
+	peer.receive({"v":1, "type":"prs.board", "machine_id":"local", "workspace_id":"w1",
+		"cards":rows, "more":1 if number == 0 else 0, "page":number, "pages":2})
+
+
+func _wheel(button: MouseButton) -> void:
+	var event := InputEventMouseButton.new()
+	event.button_index = button
+	event.position = Vector2(root.size) / 2
+	event.pressed = true
+	root.push_input(event)
+
+
+func _point_at_board(x: float, y: float) -> void:
+	controls.walk.eye.look_at(_board().face() * Vector3(x, y, 0.03))
+	controls.advance(0.05)
+
+
+func test_scroll_over_cards_and_empty_felt_without_entering_keyboard_mode() -> void:
+	_office()
+	_page([_row(4), _row(3)], 0)
+	_stand(4, 5.0)
+	var before := peer.watches.size()
+	_wheel(MOUSE_BUTTON_WHEEL_DOWN)
+	check(peer.watches.size() == before, "No remote paging")
+	_stand(4)
+	_wheel(MOUSE_BUTTON_WHEEL_DOWN)
+	check(_same(_watched_room().get("page"), 1), "Wheel advances without a shortcut")
+	_page([_row(2)], 1)
+	_point_at_board(0.55, -0.28)
+	_wheel(MOUSE_BUTTON_WHEEL_UP)
+	check(peer.watches.size() == before + 2 and not _watched_room().has("page"), "Empty felt still scrolls back")
+	check(not held.holding and not controls._focused_board and not controls.walk.moving, "Stay in free look")
+	_done()
+
+
+func test_brass_buttons_turn_pages_by_click_or_interact() -> void:
+	_office()
+	_page([_row(4)], 0)
+	_stand(4)
+	_point_at_board(0.40, -0.555)
+	_click()
+	check(_same(_watched_room().get("page"), 1), "Click the next button")
+	_page([_row(2)], 1)
+	_point_at_board(-0.40, -0.555)
+	_press(KEY_E)
+	check(not _watched_room().has("page") and not controls.walk.moving, "Use the previous button")
+	_done()
+
+
+func test_page_keys_work_over_empty_felt_and_keep_keyboard_focus_optional() -> void:
+	_office()
+	_page([_row(4)], 0)
+	_stand(4)
+	_point_at_board(0.55, -0.28)
+	_press(KEY_PAGEDOWN)
+	check(_same(_watched_room().get("page"), 1), "Page Down works before focusing a card")
+	_page([_row(2)], 1)
+	_press(KEY_PAGEUP)
+	check(not _watched_room().has("page") and not controls._focused_board, "Page Up returns from an almost empty board")
+	_done()
+
+
+func _watched_room() -> Dictionary:
+	return peer.watches[-1].rooms[0]
+
+
+func test_keyboard_frames_the_cabinet_and_restores_the_walking_lens() -> void:
+	_office(false)
+	_stand(4)
+	var eye := controls.walk.eye
+	var walking := controls.walk.fov
+	_chord_p()
+	for tick in 30:
+		controls.advance(0.05)
+	check(eye.fov < walking - 10, "Bring the titles closer on keyboard focus")
+	var prompt := controls.feedback._reticle._action
+	var hint := prompt.get_global_rect()
+	check(prompt.visible and (hint.position.y > root.size.y * 0.88 or hint.end.y < root.size.y * 0.12), "The prompt clears all four rows")
+	for x: int in [-1, 1]:
+		for y: int in [-1, 1]:
+			var corner := _board().face() * Vector3(x * PrBoard.SIZE.x / 2, y * PrBoard.SIZE.y / 2, 0.1)
+			check(eye.is_position_in_frustum(corner), "Keep every corner in reach")
+	_press(KEY_ESCAPE)
+	for tick in 30:
+		controls.advance(0.05)
+	check(is_equal_approx(eye.fov, walking), "Restore the configured view")
+	_done()
+
+
+func test_card_sounds_land_with_the_hardware() -> void:
+	_office(false)
+	_stand(4)
+	var sound := controls.feedback
+	_press(KEY_E)
+	check(sound._streams.has("lift") and sound._click.stream == sound._streams["lift"], "Feel the latch open")
+	held._process(1)
+	_press(KEY_E)
+	check(not sound._streams.has("seat") or sound._click.stream != sound._streams["seat"], "No snap until the return flight ends")
+	held._process(1)
+	check(sound._streams.has("seat") and sound._click.stream == sound._streams["seat"], "Snap home")
+	_show([_row(4, "merged")])
+	check(not sound._streams.has("stamp") or sound._click.stream != sound._streams["stamp"], "Wait for impact")
+	for tween in tree.get_processed_tweens():
+		if tween.is_valid():
+			tween.custom_step(0.3)
+	check(sound._streams.has("stamp") and sound._click.stream == sound._streams["stamp"], "Strike the brass once")
+	_done()
+
+
+func test_neighbor_refresh_cannot_steal_the_requested_page_edge() -> void:
+	_office()
+	_page([_row(2), _row(1)], 1)
+	_stand(2)
+	_chord_p()
+	_press(KEY_LEFT)
+	peer.receive({"v":1, "type":"prs.board", "machine_id":"local", "workspace_id":"w2", "cards":[_row(7)]})
+	_page([_row(5), _row(4), _row(3)], 0)
+	controls.advance(0.05)
+	check(controls._aimed == _card(3), "Left from page two lands on the last card on page one")
+	_done()
+
+
+func test_turn_never_offers_a_card_still_on_the_reverse() -> void:
+	_office(false)
+	_page([_row(4), _row(3), _row(2), _row(1)], 0)
+	_stand(1)
+	_wheel(MOUSE_BUTTON_WHEEL_DOWN)
+	_page([_row(8), _row(7), _row(6), _row(5)], 1)
+	_board()._turn.custom_step(0.06)
+	controls.advance(0.05)
+	controls.advance(0.4)
+	check(not _card(5).visible and not controls.feedback._reticle._action.visible, "No prompt for hidden ink")
+	_click()
+	check(not held.holding and _asked().is_empty(), "Do not pick up the reverse through the outgoing card")
+	_board().finish_turn()
+	_click()
+	check(held.holding and held._card == _card(5), "Click the card once visible")
+	_done()
+
+
+func test_status_for_departing_page_keeps_the_requested_edge() -> void:
+	_office()
+	_page([_row(2), _row(1)], 1)
+	_stand(2)
+	_chord_p()
+	_press(KEY_LEFT)
+	_page([_row(2, "blocked"), _row(1)], 1)
+	check(loader.binder.pr_boards.awaiting_page(_board()), "Still awaiting the first page")
+	_page([_row(5), _row(4), _row(3)], 0)
+	controls.advance(0.05)
+	check(controls._aimed == _card(3), "Land on the last card after the outgoing status refresh")
+	_done()
+
+
+func test_keyboard_steps_back_if_the_crown_would_be_clipped() -> void:
+	_office()
+	_stand(4, 0.65)
+	_chord_p()
+	for tick in 30:
+		controls.advance(0.05)
+	check(controls._focused_board == _board() and _board().reading_fov(controls.walk.eye) <= controls.walk.eye.fov + 0.1,
+		"Use the approach point if the cabinet cannot fit the configured view")
+	_done()

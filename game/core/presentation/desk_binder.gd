@@ -519,6 +519,8 @@ func _show_pull_requests() -> void:
 		if other != owner and other not in ahead and source.get("state") == "connected":
 			ahead.append(other)
 	pr_boards.show_rooms(projects, current_floor, pc, _live_link() and not stale, ahead)
+	for i in pr_boards.boards.size():
+		pr_boards.boards[i].inscribe(Board._short(floors[current_floor - 1].rooms[i], 32))
 
 
 func _paint_labels(entry: Floor) -> void:

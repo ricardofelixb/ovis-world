@@ -25,6 +25,7 @@ var _progress := 1.0
 var _duration := 0.0
 var _lift := 0.0
 var _above := false
+var _docked := false
 
 
 func _init() -> void:
@@ -73,7 +74,7 @@ func _exit_tree() -> void:
 		viewport.size_changed.disconnect(_resize)
 
 
-func aim(roaming: bool, action: String, code: Key, still: bool) -> void:
+func aim(roaming: bool, action: String, code: Key, still: bool, docked := false) -> void:
 	if not roaming:
 		if visible:
 			hide()
@@ -84,10 +85,11 @@ func aim(roaming: bool, action: String, code: Key, still: bool) -> void:
 		return
 	if not visible:
 		show()
-	if _target == action and (action.is_empty() or _code == code):
+	if _docked == docked and _target == action and (action.is_empty() or _code == code):
 		if still and is_processing():
 			_set_progress(1.0)
 		return
+	_docked = docked
 	_transition(action, code, still)
 
 
@@ -119,7 +121,13 @@ func _set_progress(value: float) -> void:
 	if _action.visible:
 		var remaining := pow(1.0 - value, 3)
 		var offset := roundf((RETICLE_GAP + _lift * remaining) * _unit)
-		_action.position.y = -offset - _action.size.y if _above else offset
+		if _docked:
+			# Keep the prompt out of the print, above the board if captions need the foot.
+			var inset := roundf((20 - _lift * remaining) * _unit)
+			var half := get_viewport_rect().size.y / 2
+			_action.position.y = inset - half if caption_space > 0 else half - inset - _action.size.y
+		else:
+			_action.position.y = -offset - _action.size.y if _above else offset
 		_action.modulate.a = 1.0 - 0.1 * _lift * remaining
 
 
