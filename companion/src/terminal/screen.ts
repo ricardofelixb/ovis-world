@@ -1,18 +1,12 @@
 import { deflateSync } from "node:zlib";
-import { CELL_H, CELL_W, newEngine, type EngineCell, type EngineCursor, type EngineRowText,
+import { CELL_H, CELL_W, cursorState, newEngine, type EngineCell, type EngineCursor, type EngineModes, type EngineRowText,
   type GhosttyImage, type GhosttyPixels, type GhosttyRun, type WrittenColor } from "../ovis/ghostty";
 import { isAbsolutePath, isFilePath } from "../ovis/files";
-import { fileUriPath, insertTextProblem } from "../ovis/protocol";
+import { fileUriPath } from "../ovis/protocol";
+import { encodeTerminalKey, encodeTerminalWheel } from "./encode";
 import type { TerminalKey, TerminalWheel } from "./input";
 import { applyTheme, localTheme } from "./theme";
 
-const named = new Map(Object.entries({
-  Enter: "ENTER", Tab: "TAB", Backspace: "BACKSPACE", Delete: "DELETE", Insert: "INSERT", Home: "HOME", End: "END",
-  Left: "ARROW_LEFT", Right: "ARROW_RIGHT", Up: "ARROW_UP", Down: "ARROW_DOWN", PageUp: "PAGE_UP", PageDown: "PAGE_DOWN", Escape: "ESCAPE",
-}));
-const physical = "`1234567890-=[]\\;',./ ";
-const shifted = '~!@#$%^&*()_+{}|:"<>? ';
-const codes = "BACKQUOTE DIGIT_1 DIGIT_2 DIGIT_3 DIGIT_4 DIGIT_5 DIGIT_6 DIGIT_7 DIGIT_8 DIGIT_9 DIGIT_0 MINUS EQUAL BRACKET_LEFT BRACKET_RIGHT BACKSLASH SEMICOLON QUOTE COMMA PERIOD SLASH SPACE".split(" ");
 const BLANK_SPLIT = 8;
 const INTERACTIVE_MAX_ROWS = 4;
 const INTERACTIVE_MAX_BYTES = 1024;
@@ -593,8 +587,9 @@ export class TerminalScreen {
   private wasBlocked = false;
   private lastMouse = false;
   private lastAlternate = false;
+  private cachedModes?: EngineModes;
+  private modesDirty = true;
   private encoder = new TextEncoder();
-  private decoder = new TextDecoder();
 
   constructor(private agent_key: string, private send: (frame: ScreenFrame) => void, private blocked = () => false,
     private theme = localTheme(), private binary: (packet: Buffer) => void = () => {},
@@ -640,15 +635,19 @@ export class TerminalScreen {
       const hadTimer = this.timer !== undefined;
       if (changed) {
         this.engine.resize(cols, rows, CELL_W, CELL_H);
+        this.modesDirty = true;
         this.armResize();
       } else if (fixed === this.fixed) return;
       if (!this.waiting || hadTimer) this.schedule();
     } else {
+      this.modesDirty = true;
       this.engine = newEngine(cols, rows, held => {
+        this.modesDirty = true;
         // Match Ovis's synchronized-output limit even if no more bytes arrive.
         clearTimeout(this.hold);
         if (held) this.hold = setTimeout(() => {
           this.engine?.releaseHold();
+          this.modesDirty = true;
           this.schedule();
         }, 1000);
       });
@@ -869,6 +868,7 @@ export class TerminalScreen {
     const encoded = this.encoder.encode(data);
     this.pendingBytes += encoded.length;
     const engine = this.engine!;
+    this.modesDirty = true;
     if (replay) this.resizePendingPaint = false;
     if (this.stale) this.staleTimer ??= setTimeout(() => {
       this.stale = false;
@@ -907,8 +907,16 @@ export class TerminalScreen {
     this.schedule();
   }
 
+  private inputModes(): EngineModes {
+    if (this.modesDirty || !this.cachedModes) {
+      this.cachedModes = this.engine!.modes();
+      this.modesDirty = false;
+    }
+    return this.cachedModes;
+  }
+
   scroll(lines: number) {
-    if (this.parked || !this.engine || !Number.isSafeInteger(lines) || this.engine.alternate()) return;
+    if (this.parked || !this.engine || !Number.isSafeInteger(lines) || this.inputModes().altScreen) return;
     const { scrollback, viewportTop } = this.engine.history();
     const offset = lines ? Math.max(0, Math.min(scrollback, scrollback - viewportTop + lines)) : 0;
     if (offset === scrollback - viewportTop) return;
@@ -916,48 +924,14 @@ export class TerminalScreen {
     this.schedule();
   }
 
-  encode({ key, text, shift, ctrl, alt }: Pick<TerminalKey, "key" | "text" | "shift" | "ctrl" | "alt">, agentKind?: string | null) {
+  encode(msg: Pick<TerminalKey, "key" | "text" | "shift" | "ctrl" | "alt">, agentKind?: string | null) {
     if (!this.engine) return;
-    if (key === "") return ctrl || alt || insertTextProblem(text) || /[\u2028\u2029]/.test(text) ? undefined : text;
-    if (text !== "") return;
-    // Ovis terminalTyping.ts overrides the terminal encoder for agent newlines and word erase.
-    if (key === "Enter" && !ctrl && !alt) {
-      if (!shift) return "\r";
-      // Pi treats ESC CR as submit. CSI u keeps the newline editable.
-      return agentKind === "pi" ? "\x1b[13;2u" : "\x1b\r";
-    }
-    if (key === "Backspace" && ctrl && !shift && !alt) return "\x17";
-    const mods = { shift, ctrl, alt };
-    const code = named.get(key);
-    if (code) return this.decoder.decode(this.engine.encodeKey({ key: code, mods }));
-    if (!(ctrl || alt) || !/^[ -~]$/.test(key)) return;
-    const index = Math.max(physical.indexOf(key), shifted.indexOf(key));
-    const unshifted = physical[index] ?? key.toLowerCase();
-    return this.decoder.decode(this.engine.encodeKey({ key: codes[index] ?? key.toUpperCase(), mods, unshifted,
-      text: shift ? shifted[index] ?? key.toUpperCase() : unshifted }));
+    return encodeTerminalKey(this.inputModes(), msg, agentKind);
   }
 
-  encodeWheel({ delta, col, row, shift, ctrl, alt }: Pick<TerminalWheel, "delta" | "col" | "row" | "shift" | "ctrl" | "alt">) {
-    if (!this.engine || !delta || !Number.isSafeInteger(delta)) return;
-    const count = Math.min(Math.abs(delta), 5);
-    if (this.engine.mouseMode() !== "none") {
-      const seq = this.decoder.decode(this.engine.encodeMouse({
-        action: "press",
-        button: delta > 0 ? "wheelUp" : "wheelDown",
-        col: Math.max(0, Math.min(col, Math.max(0, this.cols - 1))),
-        row: Math.max(0, Math.min(row, Math.max(0, this.rows - 1))),
-        mods: { shift, ctrl, alt },
-      }));
-      return seq ? seq.repeat(count) : undefined;
-    }
-    if (this.engine.alternate()) {
-      const seq = this.decoder.decode(this.engine.encodeKey({
-        key: delta > 0 ? "ARROW_UP" : "ARROW_DOWN",
-        mods: {},
-      }));
-      return seq ? seq.repeat(count) : undefined;
-    }
-    return;
+  encodeWheel(msg: Pick<TerminalWheel, "delta" | "col" | "row" | "shift" | "ctrl" | "alt">) {
+    if (!this.engine) return;
+    return encodeTerminalWheel(this.inputModes(), msg, this.cols, this.rows, CELL_W, CELL_H);
   }
 
   clear(message?: string) {
@@ -994,6 +968,8 @@ export class TerminalScreen {
     this.wasBlocked = false;
     this.lastMouse = false;
     this.lastAlternate = false;
+    this.cachedModes = undefined;
+    this.modesDirty = true;
     this.engine?.dispose();
     this.engine = undefined;
     this.uploaded.clear();
@@ -1062,8 +1038,9 @@ export class TerminalScreen {
     const wasBlocked = this.wasBlocked;
     this.pendingBytes = 0;
     this.wasBlocked = false;
-    const mouse = engine.mouseMode() !== "none";
-    const alternate = engine.alternate();
+    const modes = this.inputModes();
+    const mouse = modes.mouse !== "none";
+    const alternate = modes.altScreen;
     if (this.full) {
       const grid: CompactRun[][] = Array.from({ length: rows }, () => []);
       this.previous = Array.from({ length: rows }, () => []);
@@ -1096,7 +1073,7 @@ export class TerminalScreen {
       const hasLinks = gridLinks.some(rowLinks => rowLinks.length > 0);
       this.lastMouse = mouse;
       this.lastAlternate = alternate;
-      const cursor = engine.cursorState();
+      const cursor = cursorState(engine, y => this.previous[y]);
       this.next = performance.now() + 1000 / 30;
       this.resizeDeadline = 0;
       this.resizeSawLive = false;
@@ -1200,7 +1177,7 @@ export class TerminalScreen {
       if (!images && !changed && dirty.length === 0 && mouse === this.lastMouse && alternate === this.lastAlternate) return;
       this.lastMouse = mouse;
       this.lastAlternate = alternate;
-      const header = { agent_key, seq: this.nextSeq(), cursor: engine.cursorState(), defaults: this.defaults, mouse, alternate };
+      const header = { agent_key, seq: this.nextSeq(), cursor: cursorState(engine, y => this.previous[y]), defaults: this.defaults, mouse, alternate };
       const runs = this.snapshot!.runs.slice();
       for (const row of dirty) runs[row.index] = row.runs;
       this.snapshot = { ...this.snapshot!, ...header, runs,

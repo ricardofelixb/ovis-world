@@ -135,7 +135,7 @@ export async function discover(owner: AbortSignal, publish: Publish, state: (val
   const config = supplied === undefined ? await configuredHost(env).catch(() => null) : supplied;
   if (!config) return state("Ovis not configured");
   while (!owner.aborted) {
-    const client = createOvisClient({ ...config, fapMode: "read" });
+    const client = createOvisClient(config);
     const scope = new AbortController();
     const signal = AbortSignal.any([scope.signal, owner]);
     try {

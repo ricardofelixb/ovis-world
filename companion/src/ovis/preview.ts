@@ -485,7 +485,7 @@ function samePreviewAgent(current: AgentRecord | undefined, agent: AgentRecord) 
 }
 
 export function deskPreviews(config: HttpTransportOptions, send: Send, owner: AbortSignal, world: () => WorldModel): DeskPreviewHandle {
-  const client = createOvisClient({ ...config, fapMode: "read" });
+  const client = createOvisClient(config);
   interface QueuedSlot {
     agentKey: string;
     urgent: boolean;
@@ -881,7 +881,8 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
           visible: false, awaitingHistory: false, flushing: true, unverified: true, receivedAt, serverTime: undefined,
           etag: undefined, notModified: false, verifiedPane: after };
       }
-      if (!page || page.recovery || !Array.isArray(page.turns)) return;
+      // Older Ovis hosts still send a legacy `recovery` flag on conversation reads.
+      if (!page || (page as ConversationResponse & { recovery?: unknown }).recovery || !Array.isArray(page.turns)) return;
       const notFound = page.source === "scrollback" && page.unavailable === "not_found" &&
         page.history_id === undefined && !page.turns.length;
       const canRetryNotFound = !speech && notFound && agent.attention === "done";

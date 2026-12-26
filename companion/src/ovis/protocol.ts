@@ -8,7 +8,12 @@ export { cutText } from "@ovis/protocol/cut-text";
 export { patchFiles, patchText } from "@ovis/protocol/patch";
 export { insertTextProblem } from "@ovis/protocol/terminal-insert";
 export { TERMINAL_ZSTD_MIN_BYTES } from "@ovis/protocol/terminal-zstd";
-export type { VoiceEvent } from "@ovis/protocol/voice";
+// Upstream Ovis retired hosted voice input; keep the NDJSON event contract for older hosts.
+export type VoiceEvent =
+  | { type: "delta"; text: string }
+  | { type: "done"; text: string }
+  | { type: "polished"; text: string }
+  | { type: "error"; code?: string; message: string };
 export { drivenHere, machinePath } from "@ovis/protocol/machines";
 export { imageMention } from "@ovis/protocol/attachments";
 export { sameAgentSession, sessionBinding } from "@ovis/protocol/live-session";

@@ -139,7 +139,7 @@ test("helper rejection and occupant mismatch return unavailable without closing"
 test("fresh host verification catches occupant change before closing", async () => {
   const remoteSnap = snapshot([{ pane: "rp1", conversation: "sky-1", status: "idle" }], 1);
   const remoteMachine: MachineRoster["machines"][number] = {
-    id: "sky", name: "Sky", kind: "ssh", enabled: true, state: "connected", error: null, snapshot: remoteSnap,
+    id: "sky", name: "Sky", kind: "address", enabled: true, state: "connected", error: null, snapshot: remoteSnap,
   };
   await withGame({ runtime: "hc", steps: [] }, {
     machines: () => ({ machines: [remoteMachine] }),
@@ -211,7 +211,7 @@ test("post-dispatch error mapping distinguishes denied, unavailable, unknown, an
 test("remote machine dismiss hits machine-scoped close endpoint and removes lead", async () => {
   const remoteSnap = snapshot([{ pane: "rp1", conversation: "sky-1", status: "idle" }], 1);
   const remoteMachine: MachineRoster["machines"][number] = {
-    id: "sky", name: "Sky", kind: "ssh", enabled: true, state: "connected", error: null, snapshot: remoteSnap,
+    id: "sky", name: "Sky", kind: "address", enabled: true, state: "connected", error: null, snapshot: remoteSnap,
   };
   await withGame({ runtime: "hc", steps: [] }, {
     machines: () => ({ machines: [remoteMachine] }),

@@ -159,7 +159,10 @@ test.each(["watch", "unreachable"])("retry a temporary %s preflight after STT", 
   expect(f.paths.filter(p => p === health)).toHaveLength(1);
   transcript.resolve(transcription());
   expect(await end).toMatchObject({ error: "" });
-  expect(f.paths.filter(p => p === health || p === history)).toEqual([health, health, history, health]);
+  // On a network outage, the SDK's RestartWait probes /api/health and retries once Ovis responds.
+  expect(f.paths.filter(p => p === health || p === history)).toEqual(
+    reason === "unreachable" ? [health, health, health, history, health] : [health, health, history, health],
+  );
   expect(f.fake.log.frames.filter(x => x.type === "submit")).toHaveLength(1);
 });
 
@@ -746,11 +749,13 @@ test("unbound agent with readable transcript and an away prior session still spe
   let reachedSend!: () => void;
   const atSend = new Promise<void>(resolve => { reachedSend = resolve; });
   const holdReceipt = new Promise<void>(resolve => { releaseReceipt = resolve; });
+  let target: string | undefined = "agy:old-session";
   const fake = await startFakeOvis({ runtime: "hc", steps: [
     { at_ms: 0, roster: [{ pane: "p1", status: "idle", conversation: "old-session", confirmed: false, agent: "agy" }] },
     { at_ms: 1, roster: [{ pane: "p1", status: "idle", conversation: "", confirmed: false, agent: "agy" }] },
     { at_ms: 2, roster: [{ pane: "p1", status: "done", conversation: "current-session", confirmed: false, agent: "agy", finish_id: 1 }] },
   ] }, {
+    targets: pane => pane === "p1" ? target : undefined,
     beforeSubmitReceipt: async () => {
       reachedSend();
       await holdReceipt;
@@ -780,6 +785,7 @@ test("unbound agent with readable transcript and an away prior session still spe
       }, () => {}, undefined, config);
     };
     // Step 1 leaves conv:local:old-session marked away while p1 becomes unbound term:local:p1.
+    target = undefined;
     await syncRoster(1);
     expect(world.agents["conv:local:old-session"]?.freshness).toBe("away");
     const unbound = world.agents["term:local:p1"]!;
@@ -788,6 +794,7 @@ test("unbound agent with readable transcript and an away prior session still spe
     card.action({ type: "voice.clip", id: 1, wav: new Uint8Array(6400) });
     await atSend;
     // Step 2 confirms current-session (same history_id as baseline) while the away row is still present.
+    target = "agy:current-session";
     turns.push(turn("user", "Chart the southern sky", hostClock()), turn("assistant", "Confirmed same transcript.", hostClock()));
     await syncRoster(2);
     expect(world.agents["conv:local:old-session"]?.freshness).toBe("away");

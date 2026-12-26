@@ -14,7 +14,7 @@ function count(machines: string[], rows: string[], blocked: number) {
   return { identity: [machines.sort(), rows.map(row => row.split(":")[0]).sort()], attention,
     counts: [machines.length, rows.length, working, blocked] };
 }
-const sdk = createOvisClient({ ...await configuredHost(), fapMode: "read" });
+const sdk = createOvisClient(await configuredHost());
 async function independent() {
   const signal = AbortSignal.timeout(10000);
   const machines = (await sdk.machines.list({ signal })).machines.filter(m => m.state === "connected");

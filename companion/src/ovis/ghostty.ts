@@ -2,7 +2,49 @@ import { readFileSync } from "node:fs";
 import wasmFile from "@ovis/ghostty-wasm/ghostty-vt.wasm" with { type: "file" };
 import { GhosttyEngine } from "@ovis/ghostty-wasm/engine";
 import { GhosttyModule } from "@ovis/ghostty-wasm/module";
-export type { EngineCell, EngineCursor, EngineRowText, GhosttyImage, GhosttyPixels, GhosttyRun, WrittenColor } from "@ovis/ghostty-wasm/types";
+import type { GhosttyRun } from "@ovis/ghostty-wasm/types";
+export type { EngineCell, EngineModes, EngineRowText, GhosttyImage, GhosttyPixels, GhosttyRun, WrittenColor } from "@ovis/ghostty-wasm/types";
+
+export type CursorStyle = "bar" | "block" | "underline" | "hollow";
+export interface EngineCursor {
+  visible: boolean;
+  x: number;
+  y: number;
+  style: CursorStyle;
+  blinking: boolean;
+  wideTail: boolean;
+}
+
+// Maps libghostty's GhosttyRenderStateCursorVisualStyle (0=bar, 1=block, 2=underline, 3=hollow).
+const CURSOR_STYLES: readonly CursorStyle[] = ["bar", "block", "underline", "hollow"];
+
+function isWideTail(runs: readonly GhosttyRun[] | undefined, x: number): boolean {
+  if (!runs || x <= 0) return false;
+  const target = x - 1;
+  for (let i = 0; i < runs.length; i++) {
+    const run = runs[i]!;
+    if (run.x > target) return false;
+    let col = run.x;
+    const cells = run.cells;
+    for (let j = 0; j < cells.length; j++) {
+      const wide = cells[j]!.wide;
+      if (col === target) return wide;
+      col += wide ? 2 : 1;
+      if (col > target) return false;
+    }
+  }
+  return false;
+}
+
+export function cursorState(
+  engine: GhosttyEngine,
+  runsForRow: (y: number) => readonly GhosttyRun[] | undefined,
+): EngineCursor {
+  const c = engine.cursor();
+  const style = CURSOR_STYLES[c.style] ?? "block";
+  if (!c.visible) return { visible: false, x: 0, y: 0, style, blinking: false, wideTail: false };
+  return { visible: true, x: c.x, y: c.y, style, blinking: c.blinking, wideTail: isWideTail(runsForRow(c.y), c.x) };
+}
 
 // A single 1:2 pitch for Kitty placements, independent of the viewing surface.
 export const CELL_W = 10, CELL_H = 20;

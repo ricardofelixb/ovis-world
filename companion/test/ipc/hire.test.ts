@@ -12,7 +12,7 @@ function remote(): MachineRoster["machines"][number] {
   session.workspaces = [empty, { ...empty, workspace_id: "private", number: 2, label: "/private/path" },
     { ...empty, workspace_id: "hc-other" }, { ...empty, workspace_id: "ovis-hidden" }];
   session.tabs = [];
-  return { id: "sky", name: "Sky", kind: "ssh", enabled: true, state: "connected", error: null, snapshot: session };
+  return { id: "sky", name: "Sky", kind: "address", enabled: true, state: "connected", error: null, snapshot: session };
 }
 
 async function withGame(options: Parameters<typeof startFakeOvis>[1], run: (game: {
