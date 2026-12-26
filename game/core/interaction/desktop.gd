@@ -56,6 +56,7 @@ var dismiss := preload("dismiss_card.gd").new()
 var held := preload("held_card.gd").new()
 var viewer := preload("res://core/files/file_viewer.gd").new()
 var _cards: Dictionary[PrCard, Target] = {}
+var _page_targets: Array[Target] = []
 var _aimed: PrCard
 var _focused_board: PrBoard
 var _focused_id := ""
@@ -546,12 +547,22 @@ func _update_board_view() -> void:
 
 # Each target covers its share of the board, so there are no gaps to aim into.
 func _refresh_cards() -> void:
+	for target in _page_targets:
+		pointer.targets.erase(target)
+	_page_targets.clear()
 	for target: Target in _cards.values():
 		pointer.targets.erase(target)
 	var next: Dictionary[PrCard, Target] = {}
 	for board in _binder.pr_boards.boards if _link_ready() else []:
 		if not board.nearby:
 			continue
+		if board.pages > 1:
+			# The felt sits behind every card, including the gaps on a short last page.
+			_page_target(board, 0, "", Vector3.ZERO, Vector3(PrBoard.SIZE.x, PrBoard.SIZE.y, 0.01))
+			for side: int in [-1, 1]:
+				if board.page + side >= 0 and board.page + side < board.pages:
+					var at := Vector3(PrBoard.BUTTON_X * side, PrBoard.FOOT, 0.035)
+					_page_target(board, side, "Next page" if side > 0 else "Previous page", at, Vector3(0.26, 0.13, 0.035))
 		for card: PrCard in board.cards.values():
 			var target: Target = _cards.get(card)
 			var stamp := [card.slot, card.data.number]
@@ -581,6 +592,30 @@ func _refresh_cards() -> void:
 			var selected: PrCard = _focused_board.cards.get(_focused_id)
 			_focused_slot = _focused_board.ordered.find(selected) if selected else mini(_focused_slot, _focused_board.ordered.size() - 1)
 	held.revalidate()
+
+
+func _page_target(board: PrBoard, delta: int, label: String, at: Vector3, size: Vector3) -> void:
+	var target := _target(label, Vector3.ZERO, Vector3.ZERO, Vector3.ZERO)
+	target.turn(board.face(), AABB(at - size / 2, size))
+	target.board = board
+	target.tabbable = false
+	target.max_distance = CARD_MAX_DISTANCE
+	target.page_delta = delta
+	_page_targets.append(target)
+
+
+func _use_board(target: Target) -> void:
+	if target.card:
+		_pick_up(target)
+	elif target.page_delta:
+		_page(target.board as PrBoard, target.page_delta)
+
+
+func _page(board: PrBoard, delta: int) -> void:
+	if _binder.pr_boards.page_board(board, delta):
+		if board == _focused_board:
+			_board_page_edge = 0
+		feedback.play("click")
 
 
 func _pick_up(target: Target) -> void:
@@ -658,12 +693,12 @@ func _open_pr_board() -> void:
 	_fade.start(_session.reduced_motion)
 
 
-func _focus_pr_board(board: PrBoard) -> void:
+func _focus_pr_board(board: PrBoard, jumped := false) -> void:
 	_focused_board = board
 	_update_board_view()
 	_board_page_edge = -999
 	var target := _hit(Pointer.GamepadPointer.ray(walk.eye))
-	if target and target.board == board and target.card:
+	if not jumped and target and target.board == board and target.card:
 		var idx := board.ordered.find(target.card as PrCard)
 		_focused_slot = idx if idx >= 0 else 0
 	else:
@@ -1222,7 +1257,7 @@ func _visit() -> void:
 			or not walk.approach(_pr_board_approach(board), board.face().origin):
 			_cancel()
 			return
-		_focus_pr_board(board)
+		_focus_pr_board(board, true)
 		return
 	if not _jump_key.is_empty():
 		var key := _jump_key
@@ -1313,9 +1348,15 @@ func _arrived() -> void:
 			_cancel()
 
 
+func _mouse_ray(event: InputEventMouseButton) -> Vector3:
+	if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
+		return Pointer.GamepadPointer.ray(walk.eye)
+	return Pointer.MousePointer.ray(walk.eye, event.position)
+
+
 func _hit(ray: Vector3) -> Target:
 	var target := pointer.hit(walk.eye.global_position, ray)
-	if target and target.card and _behind_desk(target, ray):
+	if target and target.board and _behind_desk(target, ray):
 		return null
 	return null if target == _rows and not _board.visible else target
 
@@ -1621,11 +1662,6 @@ func _handle(event: InputEvent) -> bool:
 		if event.is_action_pressed("ui_up", true):
 			_step_pr_board(-PrBoard.COLUMNS)
 			return true
-		if event.is_action_pressed("ui_page_down", true) or event.is_action_pressed("ui_page_up", true):
-			if _binder.pr_boards.page_board(_focused_board, 1 if event.is_action_pressed("ui_page_down", true) else -1):
-				_board_page_edge = 0
-				feedback.play("click")
-			return true
 		if event.is_action_pressed("next_target") or event.is_action_pressed("previous_target"):
 			var reverse := event.is_action_pressed("previous_target") or (event is InputEventKey and (event as InputEventKey).shift_pressed)
 			_step_pr_board(-1 if reverse else 1)
@@ -1639,12 +1675,17 @@ func _handle(event: InputEvent) -> bool:
 			return true
 		if event is InputEventMouseMotion:
 			return true
-	if walk.standing and not pointer.active and (event.is_action_pressed("ui_page_down", true) or event.is_action_pressed("ui_page_up", true)):
-		var target := _action_target()
-		if target and target.board:
-			if _binder.pr_boards.page_board(target.board as PrBoard, 1 if event.is_action_pressed("ui_page_down", true) else -1):
-				feedback.play("click")
-			return true
+	if walk.standing and not pointer.active:
+		var wheel := event as InputEventMouseButton
+		var delta := int(event.is_action_pressed("ui_page_down", true)) - int(event.is_action_pressed("ui_page_up", true))
+		if wheel and wheel.pressed and wheel.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			delta = 1 if wheel.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1
+		if delta:
+			var target := _hit(_mouse_ray(wheel)) if wheel else _action_target()
+			var board := _focused_board if _focused_board else (target.board as PrBoard if target else null)
+			if board:
+				_page(board, delta)
+				return true
 	if event is InputEventMouseMotion:
 		var relative := (event as InputEventMouseMotion).screen_relative
 		if walk.standing and not pointer.active and relative != Vector2.ZERO:
@@ -1670,8 +1711,8 @@ func _handle(event: InputEvent) -> bool:
 				pointer.activate()
 		elif walk.standing or _aim:
 			var target := _action_target()
-			if target and target.card:
-				_pick_up(target)
+			if target and target.board:
+				_use_board(target)
 			elif interact and _tab_selected() and target.desk and not target.key.is_empty():
 				_jump_to(target.key, target)
 			elif interact and target and not target.cycle_team.is_valid() \
@@ -1687,12 +1728,10 @@ func _handle(event: InputEvent) -> bool:
 		if not walk.standing or pointer.active:
 			return true
 		var eye := walk.eye
-		var ray := Pointer.GamepadPointer.ray(eye)
-		if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-			ray = Pointer.MousePointer.ray(eye, (event as InputEventMouseButton).position)
+		var ray := _mouse_ray(event as InputEventMouseButton)
 		var hit := _hit(ray)
-		if hit and hit.card:
-			_pick_up(hit)
+		if hit and hit.board:
+			_use_board(hit)
 			return true
 		pointer.select(hit)
 		if pointer.current:
