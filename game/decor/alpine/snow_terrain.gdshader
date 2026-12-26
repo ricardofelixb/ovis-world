@@ -176,8 +176,9 @@ void fragment() {
 	float rock_rough = mix(0.90, 0.72, crag_r);
 	float rock_ao = 0.58 + 0.42 * crag_r;
 
+	// At massif distances, sample whole slabs rather than subpixel gravel.
+	vec3 ruvw = v_world_pos * rock_uv_scale * (surface_mode == 1 ? 0.15 : 1.0);
 	if (use_rock_textures) {
-		vec3 ruvw = v_world_pos * rock_uv_scale;
 		vec4 rtex = project_triplanar(rock_albedo_tex, ruvw, tw);
 		rock_col = mix(rock_col, rtex.rgb * 0.82, 0.78);
 		rock_rough = mix(rock_rough, clamp(rtex.a, 0.45, 0.96), 0.75);
@@ -218,95 +219,48 @@ void fragment() {
 		}
 		final_emission = vec3(0.82, 0.90, 1.0) * sparkle * 0.30;
 	} else if (surface_mode == 1) {
-		// Hyper-realistic Dolomite/Nordic sculpted alpine mountain massif!
-		// 4-octave analytical normal relief + diagonal granite couloir chiseling for razor-sharp facets.
-		vec3 macro_g = vnoise_grad(vec2(v_world_pos.x * 0.028 + v_world_pos.y * 0.024, v_world_pos.z * 0.028 - v_world_pos.y * 0.020));
-		vec3 mid_g = vnoise_grad(vec2(v_world_pos.x * 0.088 - v_world_pos.y * 0.068, v_world_pos.z * 0.088 + v_world_pos.y * 0.056));
-		vec3 fine_g = low_detail ? vec3(0.5, 0.0, 0.0) : vnoise_grad(vec2(v_world_pos.x * 0.24 + v_world_pos.z * 0.19, v_world_pos.y * 0.32));
-		vec3 micro_g = low_detail ? vec3(0.5, 0.0, 0.0) : vnoise_grad(vec2(v_world_pos.x * 0.56 - v_world_pos.z * 0.44, v_world_pos.y * 0.72));
-		vec3 crag_pert = vec3(
-			macro_g.y * 0.42 + mid_g.y * 0.50 + fine_g.y * 0.38 + micro_g.y * 0.22,
-			(mid_g.y - mid_g.z) * 0.22 + (fine_g.y - fine_g.z) * 0.14,
-			macro_g.z * 0.42 + mid_g.z * 0.50 + fine_g.z * 0.38 + micro_g.z * 0.22
-		);
-		world_n = normalize(wn + crag_pert);
-		float faceted_slope = clamp(world_n.y, 0.0, 1.0);
-
-		// Multi-octave diagonal couloirs, steep granite ribs & horizontal strata ledges!
-		float couloir_macro = ridged_fbm(vec2(v_world_pos.x * 0.026 + v_world_pos.y * 0.024, v_world_pos.z * 0.026));
-		float couloir_mid = ridged_fbm(vec2(v_world_pos.x * 0.078 - v_world_pos.y * 0.062, v_world_pos.z * 0.078 + 4.3));
-		float couloir_fine = low_detail ? 0.5 : ridged_fbm(vec2(v_world_pos.x * 0.21 + v_world_pos.y * 0.17, v_world_pos.z * 0.21 - 2.7));
-		float couloir = couloir_macro * 0.44 + couloir_mid * 0.36 + couloir_fine * 0.20;
-		float strata_band = vnoise_grad(vec2(v_world_pos.x * 0.045 + v_world_pos.z * 0.045, v_world_pos.y * 0.34)).x;
-		float strata_fine = low_detail ? 0.5 : vnoise_grad(vec2(v_world_pos.x * 0.12 + v_world_pos.z * 0.12, v_world_pos.y * 0.85)).x;
-
-		// Crisp high-frequency rock-vs-snow carving: steep cliff faces & sharp arête ridges expose dark Dolomite granite,
-		// while snow packs into diagonal couloir chutes, ledges, cirques & summit crests!
-		float alt_t = smoothstep(10.0, 56.0, v_world_pos.y);
-		float snow_thresh = 0.66 - 0.14 * alt_t - 0.04 * snow_amount;
-		float snow_signal = faceted_slope + (couloir - 0.48) * 0.46 + (strata_band - 0.50) * 0.20 + (strata_fine - 0.50) * 0.10;
-		float snow_mask = smoothstep(snow_thresh - 0.035, snow_thresh + 0.035, snow_signal);
-		// Carve crisp dark granite crag veins & vertical cliff chimneys on steep faces.
-		float steep_cliff = 1.0 - smoothstep(0.34, 0.62, faceted_slope);
-		float rock_rib = smoothstep(0.38, 0.72, couloir_mid * 0.6 + couloir_fine * 0.4);
-		snow_mask *= (1.0 - steep_cliff * rock_rib * 0.90);
-
-		// Dramatic sunlit snow facets vs deep glacial-blue shadow planes (with subtle cross-ridge shading so noon stays sculpted!).
-		vec3 sdir = normalize(sun_direction);
-		// Bias slightly westward for crisp alpine raking relief even near solar noon.
-		vec3 raking_sun = normalize(mix(sdir, normalize(vec3(0.68, 0.42, 0.60)), 0.38 * daylight));
-		float sun_facing = dot(world_n, raking_sun);
-		float sun_lit = smoothstep(-0.22, 0.44, sun_facing);
-
-		// Bloom-free physically calibrated sunlit snow vs rich glacial steel-blue shadow planes!
-		vec3 mtn_snow_lit = mix(vec3(0.68, 0.78, 0.92), vec3(0.76, 0.81, 0.88), daylight);
-		vec3 mtn_snow_shd = mix(vec3(0.08, 0.14, 0.26), vec3(0.30, 0.44, 0.64), daylight);
-		vec3 mtn_snow = mix(mtn_snow_shd, mtn_snow_lit, sun_lit);
-		// Subtle wind-packed snow contour variation across snowfields.
-		mtn_snow *= 0.90 + 0.16 * strata_fine;
-
-		// Craggy charcoal-slate Dolomite granite rock with stratified mineral ledges!
-		vec3 mtn_rock_shd = mix(vec3(0.025, 0.036, 0.062), vec3(0.075, 0.095, 0.135), daylight);
-		vec3 mtn_rock_lit = mix(vec3(0.075, 0.095, 0.135), vec3(0.20, 0.23, 0.28), daylight);
-		vec3 mtn_rock = mix(mtn_rock_shd, mtn_rock_lit, clamp(sun_lit * 0.62 + couloir_fine * 0.38, 0.0, 1.0));
-		mtn_rock *= 0.80 + 0.34 * strata_band;
-		mtn_rock = mix(mtn_rock, rock_col * mix(0.60, 0.96, sun_lit), 0.36);
-
-		// Sub-alpine dark evergreen foothill apron (Y < 14m) grounding the mountain base behind the far treeline.
-		float foothill = 1.0 - smoothstep(1.5, 14.0, v_world_pos.y + (couloir - 0.5) * 6.0);
-		vec3 pine_apron = mix(vec3(0.032, 0.068, 0.058), mtn_snow_shd * 0.82, snow_mask * 0.48);
-		vec3 mtn_col = mix(mtn_rock, mtn_snow, snow_mask);
-		mtn_col = mix(mtn_col, pine_apron, foothill * 0.52);
-
-		// Warm rosy-amber alpine alpenglow kissing sunlit snow summits at golden hour!
-		float high_peak = smoothstep(12.0, 52.0, v_world_pos.y);
-		vec3 glow_col = mix(vec3(1.0, 0.52, 0.36), sun_color * vec3(1.16, 0.78, 0.58), 0.5);
-		float sun_pos = max(sun_facing, 0.0);
-		mtn_col = mix(mtn_col, mtn_col * glow_col * 1.15, alpenglow * snow_mask * high_peak * (0.28 + 0.72 * sun_pos));
-
-		// Crisp moonlit silver-blue snow faces contrasting against dark midnight granite at night!
-		float night_f = 1.0 - smoothstep(0.05, 0.30, daylight);
-		vec3 night_peak = mix(vec3(0.050, 0.088, 0.165), vec3(0.135, 0.205, 0.320), sun_lit) * snow_mask * (0.34 + 0.66 * high_peak)
-			+ vec3(0.012, 0.020, 0.036) * (1.0 - snow_mask);
-
-		// Cold blue-violet aerial perspective separating far alpine ridges from dark foreground shoreline spruces!
-		float dist_haze = smoothstep(200.0, 440.0, dist) * (0.34 + 0.22 * snow_amount);
-		float valley_mist = (1.0 - smoothstep(-1.0, 28.0, v_world_pos.y)) * (0.28 + 0.18 * snow_amount);
-		vec3 day_aerial = mix(fog_color * 0.88, vec3(0.50, 0.62, 0.82), 0.46);
-		vec3 night_aerial = mix(fog_color, vec3(0.028, 0.054, 0.125), 0.48);
-		vec3 atmo_col = mix(night_aerial, day_aerial, daylight);
-		atmo_col = mix(atmo_col, glow_col * 0.72, alpenglow * 0.46);
-		float haze_t = clamp(max(dist_haze, valley_mist * 0.64), 0.0, 0.58);
-
-		final_col = mix(mtn_col, atmo_col, haze_t);
-		final_emission = night_peak * night_f * (1.0 - haze_t * 0.40)
-			+ glow_col * (alpenglow * snow_mask * high_peak * sun_pos * 0.24);
-		final_rough = mix(rock_rough, mix(0.80, 0.64, sun_lit), snow_mask);
-		final_ao = mix(rock_ao * 0.82, mix(0.74, snow_ao, sun_lit), snow_mask);
-		final_spec = mix(0.16, 0.28, snow_mask);
-		if (use_rock_textures && !low_detail && snow_mask < 0.5) {
-			world_n = triplanar_normal(rock_normal_tex, v_world_pos * rock_uv_scale, tw, world_n, 0.60);
+		// Fractures run down the face and cross thinner beds of tilted stone.
+		// Keep the grain fixed to the rock, including when the camera moves.
+		vec3 p = v_world_pos;
+		float altitude = smoothstep(38.0, 155.0, p.y);
+		float timber = 1.0 - smoothstep(34.0, 66.0, p.y + 12.0 * crag_r);
+		vec2 grain = p.xz + vec2(0.28, -0.42) * p.y;
+		float gullies = ridged_fbm(grain * vec2(0.19, 0.036) + crag_r * 0.85);
+		float beds = low_detail ? crag_r : ridged_fbm(vec2(p.z + p.x, p.y + 0.32 * p.x) * vec2(0.09, 0.34));
+		vec3 fracture = vnoise_grad(grain * vec2(0.38, 0.16) + crag_r * 1.4);
+		vec3 stone_n = normalize(wn + vec3(fracture.y, 0.5 * fracture.z, -0.38 * fracture.y) * 0.46);
+		if (use_rock_textures && !low_detail) {
+			stone_n = triplanar_normal(rock_normal_tex, ruvw, tw, stone_n, 1.35);
 		}
+
+		// Snow fills sheltered chutes first. Break the snow line on individual ledges,
+		// then soften subpixel seams instead of letting them flicker during a walk.
+		float shelter = (gullies - 0.46) * 1.16 + (beds - 0.46) * 0.62 + (detail_r - 0.5) * 0.60;
+		float deposit = mix(slope, stone_n.y, 0.58) + shelter + 0.53 * altitude + 0.09 * snow_amount;
+		float edge = clamp(fwidth(deposit) * 0.48, 0.045, 0.22);
+		float cover = smoothstep(1.02 - edge, 1.02 + edge, deposit) * (1.0 - 0.96 * timber);
+		world_n = normalize(mix(stone_n, wn, 0.80 * cover));
+
+		float lit = smoothstep(-0.12, 0.62, dot(world_n, sun_direction));
+		vec3 ice = snow_col * mix(vec3(0.54, 0.73, 0.98), vec3(1.12), lit);
+		vec3 granite = rock_col * vec3(0.64, 0.79, 1.0) * (0.20 + 0.83 * beds + 0.36 * lit);
+		vec3 treeline = vec3(0.024, 0.045, 0.052) * (0.25 + detail_r + beds);
+		vec3 surface = mix(mix(granite, treeline, timber), ice, cover);
+		vec3 glow = sun_color * vec3(1.0, 0.50, 0.30) * alpenglow * lit * altitude;
+		vec3 moon = vec3(0.029, 0.053, 0.10) * (1.0 - smoothstep(0.04, 0.32, daylight)) * (0.25 + slope);
+
+		// Extinguish the lit surface and add scattered skylight independently of its
+		// normal and AO. Cold air pools between the spurs, thinning toward the peaks.
+		float path = max(length(CAMERA_POSITION_WORLD - p) - 145.0, 0.0);
+		float density = mix(0.00073, 0.00035, altitude) + snow_amount * 0.0019;
+		float mist = (1.0 - smoothstep(0.06, 0.26, p.y / dist)) * smoothstep(350.0, 550.0, dist);
+		float transmission = exp(-path * density - mist * 0.82);
+		vec3 air = mix(fog_color, sky_tint, 0.82) * vec3(0.75, 0.89, 1.0) * mix(0.45, 0.68, daylight);
+		final_col = surface * transmission;
+		final_emission = air * (1.0 - transmission) + (moon + glow * 0.36) * cover * transmission;
+		final_rough = mix(rock_rough, snow_rough, cover);
+		final_ao = mix(rock_ao, snow_ao, cover);
+		final_spec = mix(0.12, 0.23, cover) * transmission;
 	} else {
 		// Valley floor snowfield + gentle rocky outcrops + dark glacial submerged lakebed.
 		float rock_mask = 1.0 - smoothstep(0.46, 0.72, slope + (drift_h - 0.5) * 0.16);

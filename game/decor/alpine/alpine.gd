@@ -678,118 +678,72 @@ func _build_frozen_lake() -> void:
 
 
 # ---------------------------------------------------------------------------
-# True 3D Sculpted Soaring Snow-Capped Alpine Mountain Massif Ring
+# Foothills, intermediate spurs and high ridges around the valley
 # ---------------------------------------------------------------------------
 
-func _ridge_noise(u: float, v: float) -> float:
-	# Multi-octave deterministic ridged multifractal producing crisp rocky alpine pyramidal arêtes!
-	var total := 0.0
-	var amp := 0.52
-	var freq := 1.0
-	var x := u
-	var y := v
-	for _i: int in 4:
-		var s := sin(x * freq * 1.7 + cos(y * freq * 1.3)) * cos(y * freq * 1.5 - sin(x * freq * 1.1))
-		var r := 1.0 - absf(s)
-		total += amp * (r * r)
-		var nx := x * 0.80 - y * 0.60 + 2.31
-		var ny := x * 0.60 + y * 0.80 + 4.17
-		x = nx
-		y = ny
-		freq *= 2.05
-		amp *= 0.48
-	return total
-
-
-func _mountain_elevation(ang: float, t_rad: float) -> float:
-	# Dramatic U-shaped glacial alpine valley straight north (-PI/2) flanked by rugged pyramidal
-	# Dolomite/Nordic peaks on left and right, leaving 45-55% open sky in the cabin's north window
-	# for bright winter sky, stars, and the sweeping Aurora Borealis ribbon!
-	var ridge_env := sin(PI * pow(clampf(t_rad, 0.0, 1.0), 0.78))
-	ridge_env = maxf(ridge_env, 0.0)
-
-	var ux := cos(ang) * (3.2 + t_rad * 2.8)
-	var uz := sin(ang) * (3.2 + t_rad * 2.8)
-	var multifractal := _ridge_noise(ux, uz)
-
-	# Crisp jagged pyramidal crestline harmonics.
-	var r1 := 1.0 - absf(sin(ang * 5.0 + 0.55))
-	var r2 := 1.0 - absf(sin(ang * 11.0 - 0.80 + t_rad * 2.1))
-	var r3 := 1.0 - absf(sin(ang * 21.0 + 1.45 - t_rad * 3.2))
-	var r4 := 1.0 - absf(cos(ang * 37.0 - 0.40 + t_rad * 4.8))
-	var jagged := 0.32 * (r1 * r1) + 0.30 * (r2 * r2) + 0.24 * (r3 * r3) + 0.14 * r4
-
-	# U-shaped glacial valley saddle carved cleanly straight north (ang = -PI/2) so 45-55% of
-	# the panoramic north window stays open sky!
-	var d_north := wrapf(ang - (-PI * 0.5), -PI, PI)
-	var saddle_u := exp(-pow(d_north / 0.25, 2.0))
-	var base_range := (24.0 + 16.0 * jagged + 14.0 * multifractal) * (1.0 - 0.56 * saddle_u)
-
-	# Rugged flanking pyramidal Dolomite/Nordic peaks framing left and right of the U-shaped north valley!
-	var d_hero_l := wrapf(ang - (-PI * 0.5 - 0.34), -PI, PI)   # Left hero Dolomite pyramidal peak
-	var d_hero_r := wrapf(ang - (-PI * 0.5 + 0.31), -PI, PI)   # Right hero pyramidal alpine peak
-	var d_sub_r := wrapf(ang - (-PI * 0.5 + 0.09), -PI, PI)    # Distant lower crisp snow peak inside saddle
-	var d_sub_l := wrapf(ang - (-PI * 0.5 - 0.14), -PI, PI)    # Secondary left glacial ridge spur
-	var d_west := wrapf(ang - (-PI * 0.5 - 0.66), -PI, PI)     # Outer west alpine shoulder massif
-	var d_east := wrapf(ang - (-PI * 0.5 + 0.62), -PI, PI)     # Outer east alpine shoulder massif
-
-	# Sharp pyramidal ridge falloff with faceted arête ribs!
-	var peak_l := exp(-absf(d_hero_l) / 0.17) * (32.0 + 12.0 * r3)
-	var peak_r := exp(-absf(d_hero_r) / 0.18) * (35.0 + 13.0 * r3)
-	var peak_sub := exp(-absf(d_sub_r) / 0.095) * (13.0 + 6.0 * r2) * smoothstep(0.32, 0.72, t_rad)
-	var peak_sub_l := exp(-absf(d_sub_l) / 0.09) * (10.0 + 5.0 * r3) * smoothstep(0.28, 0.70, t_rad)
-	var peak_w := exp(-absf(d_west) / 0.25) * (22.0 + 8.0 * r2)
-	var peak_e := exp(-absf(d_east) / 0.25) * (24.0 + 8.0 * r2)
-
-	# Diagonal couloir & arête ridges sculpting steep rocky facets down the mountain faces.
-	var arete := (1.0 - absf(sin(ang * 31.0 + t_rad * 10.5))) * 8.0 * smoothstep(0.08, 0.75, t_rad) * (1.0 - 0.45 * saddle_u)
-	var secondary_arete := (1.0 - absf(cos(ang * 55.0 - t_rad * 13.5))) * 4.5 * smoothstep(0.14, 0.80, t_rad)
-
-	var total_h := (base_range + peak_l + peak_r + peak_sub + peak_sub_l + peak_w + peak_e + arete + secondary_arete) * ridge_env
-	var base_y := lerpf(-2.0, -14.0, t_rad)
-	return base_y + total_h
+func _mountain_elevation(angle: float, t: float, band: int, noise: FastNoiseLite) -> float:
+	# Offset the passes and buttresses between ranges. Keep the deepest pass under the aurora.
+	const PASSES := Vector3(-0.065, 0.15, 0.094)
+	const HEIGHTS := Vector3(34.0, 83.0, 214.0)
+	const RELIEF := Vector3(0.14, 0.30, 0.42)
+	var shoulder := 1.0 - 0.38 * smoothstep(0.43, 0.95, absf(angle))
+	# Bring the high crests inside the cabin posts without closing the middle pass.
+	if band == 2:
+		angle += 0.14 * sin(3.0 * angle) + 0.14
+	var valley := smoothstep(0.03, 0.49 if band == 2 else 0.36, absf(angle - PASSES[band]))
+	var height := HEIGHTS[band] * shoulder * (1.0 + 0.06 * sin(angle * 6.0 + band * 1.6))
+	# Stretch the rock grain down the fall line. Sampling a circle keeps the seam continuous.
+	var bearing := angle + (1.0 - t) * (0.16 * sin(angle * 5.0 + band * 2.0) - 0.08)
+	var p := Vector2.from_angle(bearing) * (3.94 - band + t * 0.76) + Vector2(7.1, 3.6) * band
+	var ribs := noise.get_noise_2dv(p)
+	var crest := 0.74 + 0.28 * RELIEF[band] * noise.get_noise_2dv(p * 0.58)
+	var profile := minf(t / crest, (1.0 - t) / (1.0 - crest))
+	return -3.0 + height * profile * (0.30 + 0.70 * valley) * (0.88 + ribs * RELIEF[band])
 
 
 func _build_mountain_massif() -> void:
-	# Pushed cleanly back (north face spanning Z = -195..-395) behind the expanded frozen lake!
-	var seg_a := 360
-	var seg_r := 44
-	var inner_r := 162.0
-	var outer_r := 368.0
-	var center := Vector2(-2.0, -34.0)
+	var noise := FastNoiseLite.new()
+	noise.seed = 419207
+	noise.frequency = 1.0
+	noise.fractal_type = FastNoiseLite.FRACTAL_RIDGED
+	noise.fractal_octaves = 6
+	noise.fractal_gain = 0.48
 
+	# Keep the 31,680-triangle budget. Give the high range half the rows and
+	# concentrate angular samples in the arc framed by the north windows.
+	const RADII := Vector4(162.0, 260.0, 448.0, 846.0)
+	const ROWS := Vector4i(0, 4, 12, 24)
+	const COLUMNS := 660
+	const NORTH_STEPS := 210.0 # Columns per radian within one radian of north.
+	var center := Vector2(-2.0, -34.0)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-
-	for ir: int in seg_r + 1:
-		var tr := float(ir) / float(seg_r)
-		var rad := lerpf(inner_r, outer_r, tr)
-		for ia: int in seg_a + 1:
-			var ta := float(ia) / float(seg_a)
-			var ang := ta * TAU - PI
-			var px := center.x + cos(ang) * rad
-			var pz := center.y + sin(ang) * rad
-			var py := _mountain_elevation(ang, tr)
-			st.set_uv(Vector2(ta * 24.0, tr * 8.0))
-			st.add_vertex(Vector3(px, py, pz))
-
-	var stride := seg_a + 1
-	for ir: int in seg_r:
-		for ia: int in seg_a:
-			var a := ir * stride + ia
-			var b := a + 1
-			var c := a + stride
-			var d := c + 1
-			# Upward/inward-facing winding toward the central alpine valley.
+	var band := 0
+	for row in ROWS.w + 1:
+		if row > ROWS[band + 1]:
+			band += 1
+		var t := inverse_lerp(ROWS[band], ROWS[band + 1], row)
+		var radius := lerpf(RADII[band], RADII[band + 1], t)
+		for col in COLUMNS:
+			var offset := col - COLUMNS * 0.5
+			var angle := offset / NORTH_STEPS
+			if absf(offset) > NORTH_STEPS:
+				angle = signf(offset) * remap(absf(offset), NORTH_STEPS, COLUMNS * 0.5, 1.0, PI)
+			var point := center + Vector2(sin(angle), -cos(angle)) * radius
+			var y := _mountain_elevation(angle, t, band, noise)
+			st.add_vertex(Vector3(point.x, y, point.y))
+			if row == 0:
+				continue
+			var a := (row - 1) * COLUMNS + col
+			var b := (row - 1) * COLUMNS + (col + 1) % COLUMNS
 			st.add_index(a)
-			st.add_index(c)
-			st.add_index(d)
+			st.add_index(a + COLUMNS)
+			st.add_index(b + COLUMNS)
 			st.add_index(a)
-			st.add_index(d)
+			st.add_index(b + COLUMNS)
 			st.add_index(b)
 
 	st.generate_normals()
-	st.generate_tangents()
 	var mesh := st.commit()
 	mesh.surface_set_material(0, _mountain_mat)
 
