@@ -11,6 +11,7 @@ const Ui = preload("res://core/ui/theme.gd")
 const DESKS := Binder.Seating.DESKS
 
 var binder: Binder
+var _scroll := ScrollContainer.new()
 var _list := VBoxContainer.new()
 var _title := Label.new()
 var _actions: Array[Callable] = []
@@ -36,7 +37,10 @@ func _init() -> void:
 	panel.add_child(column)
 	_title.modulate = Ui.BRASS
 	column.add_child(_title)
-	column.add_child(_list)
+	column.add_child(_scroll)
+	_scroll.follow_focus = true
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_scroll.add_child(_list)
 	var hint := Label.new()
 	hint.text = "↑ ↓  Choose     Enter  Select     Esc  Cancel"
 	hint.modulate = Ui.MUTED
@@ -57,6 +61,7 @@ func _option(label: String, action: Callable) -> void:
 
 
 func _show_options(title: String) -> void:
+	_scroll.custom_minimum_size = Vector2(382, minf(_actions.size() * 43, get_viewport().get_visible_rect().size.y * 0.65))
 	_title.text = title
 	_index = 0
 	show()

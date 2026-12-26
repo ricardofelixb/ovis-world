@@ -843,8 +843,6 @@ func _person(station: Binder.Station, id: String, node: Node3D, badge := false) 
 	if laptop and not mini:
 		target.room = -1
 		target.action += "   ·   Laptop   ·   Alt+D  Call back"
-	elif not mini:
-		target.action += "   ·   Alt+D  Send on break"
 	if badge:
 		target.action = "Cycle helpers"
 		target.cycle_team = station.team.cycle

@@ -334,12 +334,11 @@ func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: St
 			var global_s := (building_floor + local_f - 1) * DESKS + (local_s % DESKS)
 			_local_slots[key] = local_s
 			_slots[key] = global_s
-			if _breaks.has(key):
-				continue
-			_occupants[global_s] = key
-			_rooms[global_s - global_s % ROOM] = _projects[key]
 			if key == _pinned:
 				below_pinned = false
+			if not _breaks.has(key):
+				_occupants[global_s] = key
+				_rooms[global_s - global_s % ROOM] = _projects[key]
 		building_floor += count
 	if not _owners.is_empty():
 		floor_count = building_floor - 1
@@ -397,10 +396,12 @@ func _seat_machine(machine: String, m_leads: Array, old_projects: Dictionary,
 	if m_leads.is_empty():
 		return {"floors": 1, "slots": {}, "origins": {0: 0}}
 	var resting := {}
-	m_leads = m_leads.duplicate()
-	for key: String in _breaks:
-		if key in m_leads:
-			resting[key] = old_local_slots[key]
+	if not _breaks.is_empty():
+		m_leads = m_leads.duplicate()
+		for key: String in m_leads:
+			if _breaks.has(key):
+				resting[key] = old_local_slots[key]
+		for key: String in resting:
 			m_leads.erase(key)
 	var ws_counts := {}
 	var room_count := 0
