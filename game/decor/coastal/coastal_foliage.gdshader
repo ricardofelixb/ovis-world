@@ -147,7 +147,7 @@ void fragment() {
 
 	// Silvery-sage underside glint on Mediterranean olive leaves!
 	if (foliage_kind == 2 && !FRONT_FACING) {
-		col = mix(col, vec3(0.42, 0.48, 0.40), 0.42);
+		col = mix(col, vec3(0.23, 0.27, 0.17), 0.26);
 	}
 
 	if (use_textures) {

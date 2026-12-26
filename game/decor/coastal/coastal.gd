@@ -32,6 +32,10 @@ const FOLIAGE_SHADER := preload("res://decor/coastal/coastal_foliage.gdshader")
 const STATIC_FOLIAGE_SHADER := preload("res://decor/coastal/coastal_static.gdshader")
 const YACHT_GLASS_SHADER := preload("res://decor/coastal/yacht_glass.gdshader")
 
+# Retain the grid during placement so roots land on the rendered triangles.
+var _grid_x := PackedFloat32Array()
+var _grid_z := PackedFloat32Array()
+var _heights := PackedFloat32Array()
 var _erosion := FastNoiseLite.new()
 var _rng := RandomNumberGenerator.new()
 var _kit_meshes: Dictionary[String, ArrayMesh] = {}
@@ -99,6 +103,9 @@ func _ready() -> void:
 	_build_karst_outcrops_and_boulders()
 	_build_dry_stone_walls_and_bougainvillea()
 	_build_mediterranean_flora()
+	_grid_x.clear()
+	_grid_z.clear()
+	_heights.clear()
 	_build_hero_vessels()
 	_apply_detail_visibility()
 	_sync_atmosphere()
@@ -296,6 +303,8 @@ func _apply_standard_pbr(
 func _setup_materials() -> void:
 	_terrain_mat.shader = CLIFF_SHADER
 	_terrain_mat.set_shader_parameter(&"surface_mode", 0)
+	_terrain_mat.set_shader_parameter(&"ground_color", load("res://decor/finishes/mossy_rock_color.res"))
+	_terrain_mat.set_shader_parameter(&"ground_normal", load("res://decor/finishes/mossy_rock_normal.res"))
 	_terrain_mat.set_shader_parameter(&"ocean_level", OCEAN_LEVEL)
 
 	_island_mat.shader = CLIFF_SHADER
@@ -675,10 +684,9 @@ func _build_coastal_terrain() -> void:
 	# headlands, where it lies behind the ridges or under deep water.
 	var grid_x := 240
 	var grid_z := 240
-	var xs := PackedFloat32Array()
 	for ix: int in grid_x + 1:
 		var u := 2.0 * ix / grid_x - 1.0
-		xs.append(-10.0 + 84.0 * u + 136.0 * pow(u, 7.0))
+		_grid_x.append(-10.0 + 84.0 * u + 136.0 * pow(u, 7.0))
 
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -688,10 +696,11 @@ func _build_coastal_terrain() -> void:
 		var north := iz < 180
 		var v := (iz - 180.0) / (180.0 if north else 60.0)
 		var z := (150.0 * v + 170.0 * v * v * v) if north else (50.0 * v + 60.0 * v * v * v)
+		_grid_z.append(z)
 		for ix: int in grid_x + 1:
-			var x := xs[ix]
+			var x := _grid_x[ix]
 			var y := terrain_height(x, z)
-			st.set_uv(Vector2(x * 0.08, z * 0.08))
+			_heights.append(y)
 			st.set_color(Color(1.0, 0.5, 0.0, 1.0))
 			st.add_vertex(Vector3(x, y, z))
 
@@ -710,7 +719,6 @@ func _build_coastal_terrain() -> void:
 			st.add_index(c)
 
 	st.generate_normals()
-	st.generate_tangents()
 	var mesh := st.commit()
 	mesh.surface_set_material(0, _terrain_mat)
 
@@ -721,6 +729,20 @@ func _build_coastal_terrain() -> void:
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
 	mi.gi_mode = GeometryInstance3D.GI_MODE_STATIC
 	add_child(mi)
+
+
+# The diagonal runs from the first corner to the opposite one. Interpolate
+# on that triangle instead of resampling noise between the mesh vertices.
+func _ground_height(x: float, z: float) -> float:
+	var ix := clampi(_grid_x.bsearch(x) - 1, 0, _grid_x.size() - 2)
+	var iz := clampi(_grid_z.bsearch(z) - 1, 0, _grid_z.size() - 2)
+	var u := inverse_lerp(_grid_x[ix], _grid_x[ix + 1], x)
+	var v := inverse_lerp(_grid_z[iz], _grid_z[iz + 1], z)
+	var stride := _grid_x.size()
+	var a := iz * stride + ix
+	var d := a + stride + 1
+	var corner := a + 1 if u > v else a + stride
+	return _heights[a] * (1.0 - maxf(u, v)) + _heights[corner] * absf(u - v) + _heights[d] * minf(u, v)
 
 
 func _build_mediterranean_sea() -> void:
@@ -751,7 +773,8 @@ func _build_mediterranean_sea() -> void:
 		var z := zs[iz]
 		for ix: int in nx + 1:
 			var x := xs[ix]
-			var bed_y := terrain_height(x, z) if (absf(x) < 225.0 and z > -325.0 and z < 115.0) else (OCEAN_LEVEL - 22.0)
+			var on_grid := x >= _grid_x[0] and x <= _grid_x[-1] and z >= _grid_z[0]
+			var bed_y := _ground_height(x, z) if on_grid else OCEAN_LEVEL - 22.0
 			var raw_depth := OCEAN_LEVEL - bed_y
 			# Normalize depth over 13.5m so shallow cove (0..4.5m) glows crystal-clear turquoise/aquamarine
 			# and open Aegean (>12m) reads deep sapphire-cobalt!
@@ -1015,6 +1038,22 @@ func _add_multimesh(
 # Dramatic 3D Stratified Karst Cliff Outcrops, Sea-Stacks & Shoreline Boulders
 # ---------------------------------------------------------------------------
 
+func _add_rockfalls(frames: Array[Transform3D], traits: PackedColorArray) -> void:
+	# Rockfalls collect at the foot of a few gullies, with the largest
+	# blocks surrounded by progressively smaller fragments.
+	for toe: Vector2 in [Vector2(-30, -65), Vector2(-37, -101), Vector2(-33, -160),
+			Vector2(36, -58), Vector2(49, -90), Vector2(54, -133)]:
+		for i: int in 9:
+			var point := toe + Vector2.from_angle(_rng.randf() * TAU) * sqrt(i) * 1.9
+			var y := _ground_height(point.x, point.y)
+			if y > OCEAN_LEVEL + 4.0:
+				continue
+			var size := 3.2 / sqrt(i + 1.0)
+			var pos := Vector3(point.x, y - 0.22 * size, point.y)
+			var xf := _make_xform(pos, _rng.randf() * TAU, Vector3(size, 1.24 * size, size), 0.35)
+			_try_add("LimestoneBoulderA", xf, frames, traits, Color.WHITE, 0.12)
+
+
 func _build_karst_outcrops_and_boulders() -> void:
 	var cliff_f: Array[Transform3D] = []
 	var cliff_t := PackedColorArray()
@@ -1081,7 +1120,7 @@ func _build_karst_outcrops_and_boulders() -> void:
 		var pos: Vector3 = spec[0]
 		var yaw: float = spec[1]
 		var sc: Vector3 = spec[2]
-		pos.y = terrain_height(pos.x, pos.z) - 0.45 * sc.y
+		pos.y = _ground_height(pos.x, pos.z) - 0.45 * sc.y
 		_try_add("TerraceWallRock", _make_xform(pos, yaw, sc), wall_f, wall_t, Color(_rng.randf(), _rng.randf(), 0.0, 1.0), 0.15)
 
 	# 1. Dense pale karst limestone scree boulders across visible East & West hillsides (Sea Terrace / Arch Gallery / Cliff Study)!
@@ -1089,7 +1128,7 @@ func _build_karst_outcrops_and_boulders() -> void:
 		var east_side := _i < 60
 		var x := _rng.randf_range(21.5, 62.0) if east_side else _rng.randf_range(-64.0, -34.0)
 		var z := _rng.randf_range(-36.0, 22.0) if east_side else _rng.randf_range(-56.0, 14.0)
-		var y := terrain_height(x, z)
+		var y := _ground_height(x, z)
 		if y < OCEAN_LEVEL + 2.0:
 			continue
 		var s := _rng.randf_range(0.42, 1.25)
@@ -1105,12 +1144,12 @@ func _build_karst_outcrops_and_boulders() -> void:
 		_try_add("LimestoneBoulderA", xf, boulder_f, boulder_t, Color(_rng.randf(), _rng.randf(), 0.0, 1.0), 0.12)
 
 	# 2. Wider coastal cliff-ledge & shoreline boulders
-	for _i: int in 80:
+	for _i: int in 45:
 		var ang := _rng.randf_range(0.0, TAU)
 		var rad := _rng.randf_range(26.0, 145.0)
 		var x := -5.0 + cos(ang) * rad
 		var z := -48.0 + sin(ang) * rad
-		var y := terrain_height(x, z)
+		var y := _ground_height(x, z)
 		if y < OCEAN_LEVEL - 0.8:
 			continue
 		var s := _rng.randf_range(0.75, 1.75)
@@ -1131,7 +1170,7 @@ func _build_karst_outcrops_and_boulders() -> void:
 	for _i: int in 110:
 		var x := _rng.randf_range(-45.0, 62.0)
 		var z := _rng.randf_range(-275.0, -56.0)
-		var y := terrain_height(x, z)
+		var y := _ground_height(x, z)
 		var depth := OCEAN_LEVEL - y
 		if depth < 1.55 or depth > 4.45:
 			continue
@@ -1149,6 +1188,7 @@ func _build_karst_outcrops_and_boulders() -> void:
 		)
 		_try_add("LimestoneBoulderA", xf, sub_boulder_f, sub_boulder_t, Color(_rng.randf(), _rng.randf(), 0.0, 1.0), 0.10)
 
+	_add_rockfalls(boulder_f, boulder_t)
 	_commit_batch("KarstCliffOutcrops", "KarstCliffOutcrop", cliff_f, cliff_t, true, false)
 	_commit_batch("LimestoneSeaStacks", "LimestoneSeaStack", stack_f, stack_t, true, false)
 	_commit_batch("TerraceWallRocks", "TerraceWallRock", wall_f, wall_t, true, false)
@@ -1208,7 +1248,7 @@ func _build_dry_stone_walls_and_bougainvillea() -> void:
 		var yaw: float = spec[2]
 		var sc: Vector3 = spec[3]
 		var drape: int = spec[4]
-		var wy := terrain_height(wx, wz)
+		var wy := _ground_height(wx, wz)
 		if wy < OCEAN_LEVEL + 3.0:
 			continue
 		# Sink wall base solidly (-0.30m) so its 0.65m footing roots deeply into sloped hillsides with zero gaps!
@@ -1249,7 +1289,7 @@ func _build_dry_stone_walls_and_bougainvillea() -> void:
 		var p: Vector3 = hspec[0]
 		var yaw: float = hspec[1]
 		var s: float = hspec[2]
-		var ty := terrain_height(p.x, p.z)
+		var ty := _ground_height(p.x, p.z)
 		if ty < OCEAN_LEVEL + 3.0:
 			continue
 		p.y = ty + 0.55
@@ -1263,6 +1303,37 @@ func _build_dry_stone_walls_and_bougainvillea() -> void:
 # ---------------------------------------------------------------------------
 # Mediterranean Flora: Italian Cypresses, Umbrella Stone Pines, Maquis & Olive Scrub
 # ---------------------------------------------------------------------------
+
+func _add_pine_stands(frames: Array[Transform3D], traits: PackedColorArray) -> void:
+	# Fringe the exposed crests with younger pines of uneven height.
+	for stand: Vector2 in [Vector2(-45, -42), Vector2(-58, -85), Vector2(-58, -143),
+			Vector2(-49, -193), Vector2(49, -41), Vector2(68, -77), Vector2(78, -115)]:
+		for i: int in 6:
+			var p := stand + Vector2(_rng.randf_range(-4, 4), _rng.randf_range(-10, 10))
+			var y := _ground_height(p.x, p.y)
+			if y < 0.0:
+				continue
+			var size := _rng.randf_range(0.34, 0.78)
+			var scale_y := size * _rng.randf_range(0.6, 1.2)
+			var xf := _make_xform(Vector3(p.x, y - 0.4, p.y), _rng.randf() * TAU, Vector3(size, scale_y, size))
+			_try_add("StonePineUmbrella", xf, frames, traits, Color(_rng.randf(), _rng.randf(), 0.0), 0.3)
+
+
+func _add_scrub_patch(center: Vector2, frames: Array[Transform3D], traits: PackedColorArray) -> void:
+	var hue := _rng.randf()
+	for i: int in 5:
+		var p := center + Vector2.from_angle(_rng.randf() * TAU) * sqrt(i) * 2.0
+		var y := _ground_height(p.x, p.y)
+		if y < OCEAN_LEVEL + 4.0:
+			continue
+		var rise := _ground_height(p.x + 0.8, p.y) - _ground_height(p.x - 0.8, p.y)
+		if absf(rise) > 2.7:
+			continue
+		var size := _rng.randf_range(1.25, 2.1) * (1.0 - 0.12 * i)
+		var pos := Vector3(p.x, y - 0.16 * size, p.y)
+		var xf := _make_xform(pos, _rng.randf() * TAU, Vector3(size, 0.82 * size, size))
+		_try_add("MaquisScrub", xf, frames, traits, Color(hue, _rng.randf(), 0.0), 0.12)
+
 
 func _build_mediterranean_flora() -> void:
 	var cyp_tall_f: Array[Transform3D] = []
@@ -1309,7 +1380,7 @@ func _build_mediterranean_flora() -> void:
 		var pos: Vector3 = spec[1]
 		var yaw: float = spec[2]
 		var s: float = spec[3]
-		var ty := terrain_height(pos.x, pos.z)
+		var ty := _ground_height(pos.x, pos.z)
 		if ty < OCEAN_LEVEL + 4.5:
 			continue
 		pos.y = ty - 0.65
@@ -1332,12 +1403,15 @@ func _build_mediterranean_flora() -> void:
 		var rad := sqrt(_rng.randf()) * 175.0 + 19.0
 		var x := -6.0 + cos(ang) * rad
 		var z := -62.0 + sin(ang) * rad
-		var y := terrain_height(x, z)
+		# The outer slopes are hidden behind the crest from the villa.
+		if absf(x) > 108.0 or z > 68.0:
+			continue
+		var y := _ground_height(x, z)
 		# Trees only root on elevated limestone cliff plateaus & hillside terraces (never sheer cliffs or underwater!).
 		if y < OCEAN_LEVEL + 10.0:
 			continue
-		var slope_x := absf(terrain_height(x + 2.5, z) - terrain_height(x - 2.5, z)) / 5.0
-		var slope_z := absf(terrain_height(x, z + 2.5) - terrain_height(x, z - 2.5)) / 5.0
+		var slope_x := absf(_ground_height(x + 2.5, z) - _ground_height(x - 2.5, z)) / 5.0
+		var slope_z := absf(_ground_height(x, z + 2.5) - _ground_height(x, z - 2.5)) / 5.0
 		if slope_x > 0.48 or slope_z > 0.48:
 			continue
 		if absf(x) < 18.0 and z < -9.5 and z > -265.0:
@@ -1365,27 +1439,26 @@ func _build_mediterranean_flora() -> void:
 		else:
 			_try_add("StonePineUmbrella", xf, pine_f, pine_t, tr, 0.30)
 
-	# 3. Dense multi-scale Rosemary / Maquis Garrigue Scrub carpeting BOTH visible East & West hillsides!
-	# Specifically densely populates the slopes outside Sea Terrace, Arch Gallery, and Cliff Study so ZERO slopes read bare!
-	for _i: int in 410:
-		var east_side := _i < 175
-		var x := _rng.randf_range(20.5, 66.0) if east_side else _rng.randf_range(-74.0, -31.5)
-		var z := _rng.randf_range(-44.0, 26.0) if east_side else _rng.randf_range(-105.0, 22.0)
-		var y := terrain_height(x, z)
-		if y < OCEAN_LEVEL + 3.0:
-			continue
-		var s := _rng.randf_range(0.78, 1.72)
-		var xf := _make_xform(
-			Vector3(x, y - 0.18, z),
-			_rng.randf_range(0.0, TAU),
-			Vector3(s * _rng.randf_range(0.85, 1.25), s * _rng.randf_range(0.75, 1.20), s * _rng.randf_range(0.85, 1.25)),
-			_rng.randf_range(-0.14, 0.14),
-			_rng.randf_range(-0.14, 0.14),
-		)
-		_try_add("MaquisScrub", xf, maquis_f, maquis_t, Color(_rng.randf(), _rng.randf_range(0.25, 0.92), 0.0, 1.0), 0.12)
+	_add_pine_stands(pine_f, pine_t)
+
+	# Scrub also takes root in the narrow cracks above the exposed rock.
+	for patch: Vector2 in [Vector2(-38, -47), Vector2(-41, -53), Vector2(-47, -59),
+			Vector2(-52, -80), Vector2(-53, -87), Vector2(-49, -119), Vector2(-47, -159),
+			Vector2(41, -41), Vector2(48, -52), Vector2(53, -67), Vector2(68, -104)]:
+		_add_scrub_patch(patch, maquis_f, maquis_t)
+
+	# Grow maquis in drifts along the ledges, leaving gaps between stands.
+	for i: int in 143:
+		var east := i % 2 == 0
+		var z := _rng.randf_range(-35, 14)
+		var x := 34.0 if east else -44.0
+		if i >= 52:
+			z = _rng.randf_range(-135, -25) if east else _rng.randf_range(-205, -25)
+			x = 33.0 - z * 0.36 if east else -43.0 - 13.0 * sin(-z * 0.015)
+		_add_scrub_patch(Vector2(x + _rng.randf_range(-11, 11), z), maquis_f, maquis_t)
 
 	# 4. Sun-drenched silvery-sage Coastal Wild Olive Shrubs across visible hillsides & cliff rims!
-	for _i: int in 210:
+	for _i: int in 160:
 		var x: float
 		var z: float
 		if _i < 110:
@@ -1397,7 +1470,7 @@ func _build_mediterranean_flora() -> void:
 			var rad := _rng.randf_range(18.0, 138.0)
 			x = -5.0 + cos(ang) * rad
 			z = -46.0 + sin(ang) * rad
-		var y := terrain_height(x, z)
+		var y := _ground_height(x, z)
 		if y < OCEAN_LEVEL + 4.5:
 			continue
 		var s := _rng.randf_range(0.68, 1.48)

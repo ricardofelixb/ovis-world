@@ -12,6 +12,8 @@ render_mode cull_back, diffuse_burley, specular_schlick_ggx;
 uniform sampler2D rock_albedo_tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D rock_normal_tex : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform sampler2D rock_ao_tex : filter_linear_mipmap, repeat_enable;
+uniform sampler2D ground_color : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D ground_normal : hint_normal, filter_linear_mipmap, repeat_enable;
 uniform bool use_rock_textures = false;
 uniform bool use_rock_ao = false;
 uniform float rock_uv_scale = 0.20;
@@ -184,57 +186,23 @@ void fragment() {
 	vec3 world_n = wn;
 
 	if (use_rock_textures && surface_mode != 1) {
+		// Give continuous cliffs the same grain and relief as the outcrops.
+		// Offset bedding at large scales without washing out the scan by
+		// averaging two unrelated sets of cracks.
+		vec3 uvw = v_world_pos * rock_uv_scale;
 		if (surface_mode == 0) {
-			if (low_detail) {
-				vec3 uvw_low = v_world_pos * 0.11;
-				vec4 rtex = project_triplanar(rock_albedo_tex, uvw_low, tw);
-				rock = mix(rock, rtex.rgb * 0.68, 0.36);
-				rock_rough = mix(rock_rough, clamp(rtex.a, 0.54, 0.96), 0.58);
-				if (use_rock_ao) {
-					ao *= mix(1.0, project_triplanar(rock_ao_tex, uvw_low, tw).r, 0.60);
-				}
-			} else {
-				// True 3D orthonormal cross-rotation (~75 deg across ALL triplanar planes, including Y!)
-				// plus lightweight tri_vnoise domain warp breaks up directional rock striations on sunlit hillsides.
-				vec3 domain_warp = (vec3(
-					tri_vnoise(v_world_pos * 0.11 + vec3(1.7, -3.2, 2.5), tw),
-					tri_vnoise(v_world_pos * 0.11 + vec3(-2.4, 4.1, -1.3), tw),
-					tri_vnoise(v_world_pos * 0.11 + vec3(3.9, 1.5, 4.8), tw)
-				) - 0.5) * 4.2;
-				vec3 wp_warp = v_world_pos + domain_warp;
-				vec3 uvw_a = wp_warp * 0.11;
-				// 3D rotation mixing X, Y, and Z so X/Y/Z triplanar faces are ALL cross-rotated ~75-85 deg!
-				mat3 rot3 = mat3(
-					vec3(0.2588, 0.8365, -0.4830),
-					vec3(-0.4830, 0.5000, 0.7198),
-					vec3(0.8365, 0.2241, 0.5000)
-				);
-				vec3 uvw_b = (rot3 * wp_warp) * 0.19 + vec3(0.37, 0.19, -0.29);
-				float blend = smoothstep(0.24, 0.76, tri_vnoise(v_world_pos * 0.065 + vec3(3.1, 1.4, -5.4), tw));
-				float w_b = mix(0.34, 0.66, blend);
-				vec4 rtex = mix(project_triplanar(rock_albedo_tex, uvw_a, tw), project_triplanar(rock_albedo_tex, uvw_b, tw), w_b);
-				rock = mix(rock, rtex.rgb * 0.68, 0.36);
-				rock_rough = mix(rock_rough, clamp(rtex.a, 0.54, 0.96), 0.58);
-				if (use_rock_ao) {
-					float ao_a = project_triplanar(rock_ao_tex, uvw_a, tw).r;
-					float ao_b = project_triplanar(rock_ao_tex, uvw_b, tw).r;
-					ao *= mix(1.0, mix(ao_a, ao_b, w_b), 0.60);
-				}
-				vec3 na = triplanar_normal(rock_normal_tex, uvw_a, tw, wn, 0.26);
-				vec3 nb = triplanar_normal(rock_normal_tex, uvw_b, tw, wn, 0.24);
-				world_n = normalize(mix(na, nb, w_b));
-			}
-		} else {
-			vec3 uvw = v_world_pos * rock_uv_scale;
-			vec4 rtex = project_triplanar(rock_albedo_tex, uvw, tw);
-			rock = mix(rock, rtex.rgb * 0.68, 0.72);
-			rock_rough = mix(rock_rough, clamp(rtex.a, 0.48, 0.96), 0.76);
-			if (use_rock_ao) {
-				ao *= project_triplanar(rock_ao_tex, uvw, tw).r;
-			}
-			if (!low_detail) {
-				world_n = triplanar_normal(rock_normal_tex, uvw, tw, wn, 0.92);
-			}
+			uvw *= 0.68;
+			uvw.y += warp_a * 0.08;
+			uvw.xz += 0.055 * vec2(warp_b, warp_a);
+		}
+		vec4 rtex = project_triplanar(rock_albedo_tex, uvw, tw);
+		rock = mix(rock, rtex.rgb * 0.68, 0.72);
+		rock_rough = mix(rock_rough, clamp(rtex.a, 0.48, 0.96), 0.76);
+		if (use_rock_ao) {
+			ao *= project_triplanar(rock_ao_tex, uvw, tw).r;
+		}
+		if (!low_detail) {
+			world_n = triplanar_normal(rock_normal_tex, uvw, tw, wn, 0.92);
 		}
 	} else if (!low_detail && surface_mode != 1) {
 		// Tangent-plane-projected karst rock normal perturbation (clamped <= 0.42 so dot(world_n, wn) > 0.92 everywhere!).
@@ -255,56 +223,31 @@ void fragment() {
 	float rough = rock_rough;
 
 	if (surface_mode == 0) {
-		// Rich isotropic triplanar Mediterranean garrigue: wild thyme, rosemary, dry summer grass & pale limestone scree!
-		// Using true triplanar 3D sampling prevents ANY vertical/diagonal stretching on steep hillsides!
+		// The mossy stone scan supplies small fissures and plants. Keep the
+		// limestone exposed on steep faces and let dry grass collect on ledges.
 		vec3 wp = v_world_pos;
-		float scrub_macro = tri_fbm(wp * 0.075 + vec3(4.2, 1.3, -1.9), tw);
-		float tuft_mid = tri_fbm(wp * 0.28 + vec3(-2.7, 3.1, 6.4), tw);
-		float herb_v = low_detail ? 0.5 : tri_vnoise(wp * 1.25 + vec3(tuft_mid * 1.4, -scrub_macro * 1.1, tuft_mid * 0.9), tw);
-		float gravel_v = low_detail ? 0.5 : tri_vnoise(wp * 3.8 + vec3(-3.2, 1.8, 7.1), tw);
-		float fine_scree_v = low_detail ? 0.5 : tri_vnoise(wp * 9.5 + vec3(2.4, -4.1, -5.8), tw);
-
-		float above_sea = smoothstep(ocean_level + 2.5, ocean_level + 9.5, wp.y);
-		// Rich natural Mediterranean maquis cover on slopes & plateaus (deep rosemary/thyme/grass/gravel mottling!)
-		float slope_cover = smoothstep(0.16, 0.48, wn.y + (scrub_macro - 0.44) * 0.36) * above_sea;
-
-		vec3 rosemary_deep = vec3(0.022, 0.052, 0.022);
-		vec3 thyme_sage = vec3(0.068, 0.098, 0.046);
-		vec3 dry_grass = vec3(0.168, 0.136, 0.074);
-		vec3 terra_soil = vec3(0.165, 0.118, 0.078);
-		vec3 scree_gravel = vec3(0.245, 0.214, 0.168);
-
-		// Organic patchy mosaic: dark rosemary cushions, silvery thyme/olive scrub, warm dry grass & limestone gravel!
-		vec3 veg_col = mix(rosemary_deep, thyme_sage, smoothstep(0.26, 0.76, tuft_mid * 0.62 + herb_v * 0.38));
-		float grass_patch = smoothstep(0.48, 0.82, tri_fbm(wp * 0.13 + vec3(-8.3, 2.2, 2.6), tw));
-		veg_col = mix(veg_col, dry_grass, grass_patch * (0.38 + 0.32 * herb_v));
-		float gravel_patch = smoothstep(0.56, 0.86, tri_fbm(wp * 0.20 + vec3(6.1, -1.7, -4.4), tw) * 0.65 + gravel_v * 0.35);
-		veg_col = mix(veg_col, mix(terra_soil, scree_gravel, smoothstep(0.32, 0.78, fine_scree_v)), gravel_patch * 0.60);
-		// Crisp high-frequency micro-contrast so ground reads rich & tactile even between 3D shrubs!
-		veg_col *= (0.74 + 0.38 * herb_v) * (0.85 + 0.30 * fine_scree_v);
-
-		col = mix(col, veg_col, slope_cover * 0.94);
-		rough = mix(rough, 0.95 - 0.05 * gravel_patch, slope_cover * 0.86);
-
-		// Crisp organic rotated-octave triplanar garrigue & gravel micro-normal perturbation (distance-gated, ZERO lattice lines!).
-		if (!low_detail && slope_cover > 0.02 && cam_dist < 160.0) {
-			float mid_fade = 1.0 - smoothstep(100.0, 160.0, cam_dist);
-			vec3 veg_pert = tri_grad_pert(wp * 0.85, tw, wn, 0.16 * mid_fade);
-			if (cam_dist < 75.0) {
-				float near_fade = 1.0 - smoothstep(45.0, 75.0, cam_dist);
-				veg_pert += tri_grad_pert(wp * 3.1 + vec3(3.1, -2.4, 5.7), tw, wn, 0.08 * near_fade);
-			}
-			float vlen = length(veg_pert);
-			if (vlen > 0.28) {
-				veg_pert *= (0.28 / vlen);
-			}
-			vec3 veg_n = normalize(wn + veg_pert);
-			world_n = normalize(mix(world_n, veg_n, slope_cover * 0.92 * mid_fade));
+		float shelter = tri_fbm(wp * 0.075 + vec3(4.2, 1.3, -1.9), tw);
+		float tussocks = tri_fbm(wp * 0.43 + vec3(-2.7, 3.1, 6.4), tw);
+		vec3 ground_uv = wp * 0.24 + vec3(0.0, 0.09 * warp_a, 0.0);
+		vec4 ground = project_triplanar(ground_color, ground_uv, tw);
+		float detail = clamp(dot(ground.rgb, vec3(1.6, 3.1, 0.6)), 0.16, 1.7);
+		float soil = wn.y + (shelter - 0.47) * 1.25 + (tussocks - 0.47) * 0.85;
+		float cover = smoothstep(0.46, 0.76, soil + (detail - 0.5) * 0.18)
+			* smoothstep(ocean_level + 2.0, ocean_level + 6.0, wp.y);
+		float sun_bleach = smoothstep(0.46, 0.68, 0.76 - shelter + 0.32 * tussocks);
+		vec3 sage = mix(vec3(0.022, 0.041, 0.012), vec3(0.095, 0.119, 0.044), tussocks);
+		vec3 grass = mix(sage, vec3(0.255, 0.172, 0.067), sun_bleach);
+		col = mix(rock, grass * (0.35 + detail), cover);
+		rough = mix(rough, clamp(ground.a, 0.68, 0.96), cover);
+		ao = mix(ao, clamp(0.48 + detail, 0.5, 1.0), cover);
+		if (!low_detail) {
+			vec3 ground_n = triplanar_normal(ground_normal, ground_uv, tw, wn, 1.0);
+			world_n = normalize(mix(world_n, ground_n, cover));
 		}
 
 		// Sun-washed pale limestone sandbar, rounded pebbles & dark seagrass pockets on shallow cove seabed & beach!
 		vec2 xz = wp.xz;
-		float seabed_mask = (1.0 - smoothstep(ocean_level - 0.8, ocean_level + 2.2, wp.y)) * smoothstep(0.24, 0.72, wn.y);
+		float seabed_mask = (1.0 - smoothstep(ocean_level - 0.8, ocean_level + 2.2, wp.y)) * smoothstep(0.70, 0.95, wn.y);
 		if (seabed_mask > 0.005) {
 			float sand_bar = fbm(xz * 0.08 + vec2(2.3, -4.1));
 			float pebble_n = low_detail ? 0.5 : vnoise_grad(xz * 2.8 + vec2(1.7, -2.9)).x;
@@ -320,8 +263,6 @@ void fragment() {
 			col = mix(col, bed_col, seabed_mask * 0.94);
 			world_n = normalize(mix(world_n, wn, seabed_mask * 0.72));
 		}
-
-		ao = mix(ao, clamp(0.68 + 0.32 * (tuft_mid * 0.55 + herb_v * 0.45), 0.46, 1.0), slope_cover * 0.80);
 	}
 
 	// Wet wave-splash darkening along above-water rock splash rim (OCEAN_LEVEL..OCEAN_LEVEL+2.2m) & rain wetness!

@@ -186,14 +186,15 @@ void fragment() {
 	bool has_underwater_geo = false;
 	if (raw_scene_depth > 0.0001) {
 		vec4 scene_view = INV_PROJECTION_MATRIX * vec4(SCREEN_UV * 2.0 - 1.0, raw_scene_depth, 1.0);
-		float scene_z = scene_view.z / max(abs(scene_view.w), 1e-5);
-		float ray_thick = max(VERTEX.z - scene_z, 0.0);
-		float view_down = max(abs(normalize(CAMERA_POSITION_WORLD - v_world_pos).y), 0.14);
-		scene_col_m = clamp(ray_thick * view_down, 0.0, 24.0);
-		has_underwater_geo = (scene_z < VERTEX.z - 0.02);
+		vec3 bed = scene_view.xyz / max(abs(scene_view.w), 1e-5);
+		float column = (INV_VIEW_MATRIX * vec4(VERTEX - bed, 0.0)).y;
+		scene_col_m = clamp(column, 0.0, 24.0);
+		has_underwater_geo = bed.z < VERTEX.z - 0.02;
 	}
-	// Blend terrain vertex depth with real depth_tex water column so 3D rocks, submerged boulders & cliffs get accurate clarity & foam!
-	float eff_depth_m = min(v_depth * 13.5, scene_col_m);
+	// Blend local depth under the waves with the bed along the view ray.
+	// At grazing angles the ray can hit a distant bank across the channel.
+	float grid_depth = v_depth * 13.5;
+	float eff_depth_m = mix(grid_depth, min(grid_depth, scene_col_m), 0.72);
 	float d = clamp(eff_depth_m / 11.5, 0.0, 1.0);
 	float shallow_t = smoothstep(0.0, 0.38, d);
 	float mid_t = smoothstep(0.18, 0.78, d);
