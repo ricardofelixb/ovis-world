@@ -5,14 +5,14 @@ signal changed
 const KEYS := {"forward": KEY_W, "back": KEY_S, "left": KEY_A, "right": KEY_D,
 	"look_left": KEY_LEFT, "look_right": KEY_RIGHT, "look_up": KEY_UP, "look_down": KEY_DOWN,
 	"next_target": KEY_TAB, "activate": KEY_ENTER, "interact": KEY_E,
-	"talk": KEY_V, "replay": KEY_R, "dismiss": KEY_X}
+	"talk": KEY_V, "replay": KEY_R, "dismiss": KEY_X, "all_notes": KEY_B}
 const BUTTONS := {"next_target": JOY_BUTTON_RIGHT_SHOULDER, "previous_target": JOY_BUTTON_LEFT_SHOULDER,
 	"activate": JOY_BUTTON_A, "back_out": JOY_BUTTON_B, "settings": JOY_BUTTON_START,
 	"push_to_talk": JOY_BUTTON_X, "next_alert": JOY_BUTTON_Y}
 const AXES := [["left", "right"], ["forward", "back"], ["look_left", "look_right"], ["look_up", "look_down"]]
 # These Ctrl+Shift chords must never be replaced by a saved single-key binding.
 const CHORDS := {"push_to_talk": KEY_SPACE, "next_alert": KEY_E, "floors_menu": KEY_F,
-	"agents_menu": KEY_A, "overview_menu": KEY_O, "prs_board": KEY_P, "stand_up": KEY_Q,
+	"agents_menu": KEY_A, "overview_menu": KEY_O, "prs_board": KEY_P, "notes_menu": KEY_N, "stand_up": KEY_Q,
 	"jump_back": KEY_LEFT, "jump_forward": KEY_RIGHT,
 	"terminal_copy": KEY_C, "terminal_paste": KEY_V}
 const MOUSE := {"point": MOUSE_BUTTON_LEFT, "drag": MOUSE_BUTTON_RIGHT, "settings": MOUSE_BUTTON_MIDDLE}

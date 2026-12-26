@@ -49,6 +49,8 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | Step back or forward through visited agents | Ctrl+Shift+Left / Ctrl+Shift+Right |
 | Jump between live leads across all floors while roaming | Ctrl+Tab / Ctrl+Shift+Tab |
 | Change floors | Ctrl+Shift+F anywhere, or E at the FLOORS panel by the lift |
+| Browse all notes while walking | B |
+| Open the current workspace notebook, including while seated | Ctrl+Shift+N |
 | Search agents on every floor and go to one, with your subscription usage on top | Ctrl+Shift+A |
 | Office overview | Ctrl+Shift+O opens or closes the overview, even while seated. Arrows, WASD or HJKL move between desks. Tab / Shift+Tab cycles through agents on this floor. Enter, Space or click visits a desk. PageUp / PageDown, `[` / `]`, 1–9, the wheel or a row click switches floors. Left past the first desk focuses the floor list, then Up / Down switches floors and Right or Enter returns to desks. Esc closes. |
 | Star your starting floor | F in the floor directory |
@@ -105,6 +107,12 @@ Talk (V) and dictation also need speech to text, which **Turn on voices** doesn'
 - **Off**, `"off"`.
 
 Restart World after changing any of this.
+
+### Notebooks
+
+On an Ovis host with notes support, aim at a green journal beside a room board and press E or click to read that workspace's notes. The leather journal by the lounge lamp opens General on every floor. Press B while roaming to search all folders by title or path.
+
+Workspace tabs match the room name to a top-level folder. General includes all notes at the root, including older project notes. Use All notes if you renamed a workspace. Open an existing note to edit its Markdown, then press Ctrl+S to save or Esc to leave. World asks you to save or discard edits before switching notes.
 
 ## Build from source
 
