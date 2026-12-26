@@ -25,10 +25,10 @@ float noise(vec2 p) {
 float fbm(vec2 p) {
 	float v = 0.0;
 	float a = 0.5;
-	for (int i = 0; i < 4; i++) {
+	for (int i = 0; i < 6; i++) {
 		v += a * noise(p);
-		p = p * 2.08 + vec2(3.1, 1.7);
-		a *= 0.5;
+		p = mat2(vec2(1.64, 1.26), vec2(-1.26, 1.64)) * p + vec2(3.1, 1.7);
+		a *= 0.55;
 	}
 	return v;
 }
@@ -43,28 +43,33 @@ void sky() {
 	// Crisp alpine winter palette:
 	// Deep starlit arctic navy night -> rosy-gold alpenglow dusk -> pale frosty winter blue day.
 	vec3 night_top = vec3(0.003, 0.008, 0.028);
-	vec3 day_top = vec3(0.22, 0.54, 0.90);
+	vec3 day_top = vec3(0.044, 0.215, 0.51);
 	vec3 top = mix(night_top, day_top, daylight);
 
 	vec3 night_rim = vec3(0.012, 0.032, 0.078);
-	vec3 day_rim = vec3(0.86, 0.94, 1.00);
+	vec3 day_rim = vec3(1.05, 1.22, 1.36);
 	vec3 rim = mix(night_rim, day_rim, daylight);
 	rim = mix(rim, vec3(0.38, 0.43, 0.50) * (0.26 + daylight * 2.2), cloud);
 	vec3 alpenglow_rim = mix(vec3(2.10, 0.62, 0.40), vec3(2.35, 1.04, 0.58), smoothstep(-0.08, 0.14, sun.y));
 	rim = mix(rim, alpenglow_rim * (0.55 + 0.85 * facing), twilight);
 
-	vec3 sky_color = mix(top, rim, exp(-4.2 * h));
+	vec3 sky_color = mix(top, rim, exp(-6.2 * h));
 	// Rosy-violet alpine alpenglow belt across the high peaks.
 	sky_color += vec3(0.76, 0.28, 0.34) * twilight * exp(-abs(h - 0.16) * 5.0);
 
 	// High-altitude alpine cirrus & snow-bearing cloud banks.
-	vec2 p = ray.xz * vec2(0.72, 1.15) / (h + 0.095);
-	float field = fbm(p);
-	float cover = smoothstep(0.54 - 0.44 * cloud, 0.82 - 0.34 * cloud, field) * smoothstep(0.0, 0.08, h);
+	vec2 p = ray.xz / (h + 0.10);
+	float curl = fbm(p * 3.1);
+	float field = fbm(p * vec2(2.3, 1.8) + curl * 0.76);
+	float veil = fbm(p * vec2(4.4, 6.8) + 1.6 * field);
+	float wisps = smoothstep(0.48, 0.87, veil + (curl - 0.5) * 0.65);
+	sky_color += vec3(0.29, 0.28, 0.26) * wisps * daylight * clear * smoothstep(0.08, 0.32, h);
+	float cover = smoothstep(0.56 - 0.46 * cloud, 0.81 - 0.30 * cloud, field + 0.18 * (veil - 0.5))
+		* smoothstep(0.06, 0.27, h);
 	cover = max(cover, cloud * 0.90 * smoothstep(0.0, 0.36, h));
 
 	vec3 cloud_night = vec3(0.024, 0.044, 0.082);
-	vec3 cloud_day = vec3(0.96, 0.99, 1.03);
+	vec3 cloud_day = vec3(1.58, 1.58, 1.56);
 	vec3 bank = mix(cloud_night, cloud_day, daylight);
 	bank = mix(bank, vec3(0.42, 0.18, 0.26) + vec3(1.20, 0.52, 0.26) * facing, twilight);
 	bank = mix(bank, vec3(0.28, 0.33, 0.39) * (0.30 + 1.50 * daylight), cloud * 0.68);
@@ -99,7 +104,7 @@ void sky() {
 	}
 
 	// Crisp low winter sun disc & alpine diamond-dust scattering glow.
-	float glow = 0.55 * pow(facing, 8.0) + 1.35 * pow(facing, 220.0);
+	float glow = 0.25 * pow(facing, 8.0) + 1.35 * pow(facing, 220.0);
 	sky_color += clear * (1.0 - cover * 0.85)
 		* (glow + 6.0 * smoothstep(0.99988, 0.99996, facing))
 		* mix(vec3(1.0, 0.56, 0.30), vec3(1.0, 0.96, 0.88), daylight)
