@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { availableLocal, stopLocal, transcribeLocal, wakeLocal } from "./index";
+import { availableLocal, createLocalStt, localBackend, stopLocal, transcribeLocal, wakeLocal } from "./index";
 
 const originalHome = process.env.XDG_DATA_HOME;
 let home: string;
@@ -128,30 +128,31 @@ test("passes the full 60-second WAV view over stdin with language detection and 
   expect(await transcribeLocal(padded.subarray(1, -1))).toBe("Buenos días. Hello!");
 });
 
-test("warm whisper-server is woken once, reused across takes, and validates secret path and WAV bytes", async () => {
+test("warm whisper-server binds a private 0700 Unix socket, is reused across takes, and validates WAV bytes", async () => {
   const input = wav(32_000);
   input[44] = 77;
   input[input.length - 1] = 88;
   const expectedHash = Bun.SHA256.hash(input, "hex");
   const startsFile = join(dir, "starts");
+  const sockRecord = join(dir, "sockpath");
   fakeServer(`
-    import { appendFileSync } from "node:fs";
+    import { appendFileSync, statSync, writeFileSync } from "node:fs";
+    import { dirname } from "node:path";
     const args = Bun.argv.slice(2);
     const get = (flag: string) => args[args.indexOf(flag) + 1] ?? "";
     const host = get("--host");
-    const port = Number(get("--port"));
-    const prefix = get("--request-path");
     const threads = Number(get("-t"));
-    if (host !== "127.0.0.1" || !port || !/^\\/[a-f0-9]{32}$/.test(prefix) || get("-l") !== "auto" || threads < 1 || threads > 16) process.exit(2);
+    if (!host.endsWith(".sock") || args.includes("--request-path") || get("-l") !== "auto" || threads < 1 || threads > 16) process.exit(2);
+    if ((statSync(dirname(host)).mode & 0o777) !== 0o700) process.exit(3);
+    writeFileSync(${JSON.stringify(sockRecord)}, host);
     appendFileSync(${JSON.stringify(startsFile)}, String(process.pid) + "\\n");
     let count = 0;
     Bun.serve({
-      hostname: host,
-      port,
+      unix: host,
       async fetch(req) {
         const url = new URL(req.url);
-        if (url.pathname === prefix + "/health") return Response.json({ status: "ok" });
-        if (url.pathname !== prefix + "/inference") return new Response("nope", { status: 404 });
+        if (url.pathname === "/health") return Response.json({ status: "ok" });
+        if (url.pathname !== "/inference") return new Response("nope", { status: 404 });
         const form = await req.formData();
         const file = form.get("file");
         if (!(file instanceof Blob)) return new Response("missing", { status: 400 });
@@ -165,6 +166,7 @@ test("warm whisper-server is woken once, reused across takes, and validates secr
     });
   `);
   expect(availableLocal()).toBe(true);
+  expect(localBackend()).toBe("server");
   wakeLocal();
   const deadline = Date.now() + 2000;
   while ((!Bun.file(startsFile).size) && Date.now() < deadline) await Bun.sleep(10);
@@ -175,8 +177,10 @@ test("warm whisper-server is woken once, reused across takes, and validates secr
   const pids = (await Bun.file(startsFile).text()).trim().split("\n");
   expect(pids).toHaveLength(1);
   const pid = Number(pids[0]);
+  const sockPath = (await Bun.file(sockRecord).text()).trim();
   await stopLocal();
   expect(() => process.kill(pid, 0)).toThrow(/ESRCH/);
+  expect(Bun.file(sockPath).size).toBe(0);
 });
 
 test("aborting an in-flight whisper-server request rejects with AbortError and leaves the server usable", async () => {
@@ -186,11 +190,10 @@ test("aborting an in-flight whisper-server request rejects with AbortError and l
     const get = (flag: string) => args[args.indexOf(flag) + 1] ?? "";
     let calls = 0;
     Bun.serve({
-      hostname: get("--host"),
-      port: Number(get("--port")),
+      unix: get("--host"),
       async fetch(req) {
         const url = new URL(req.url);
-        if (url.pathname === get("--request-path") + "/health") return Response.json({ status: "ok" });
+        if (url.pathname === "/health") return Response.json({ status: "ok" });
         calls++;
         if (calls === 1) await Bun.sleep(2500);
         return Response.json({ text: "recovered" });
@@ -211,4 +214,24 @@ test("falls back to whisper-cli when whisper-server fails to start", async () =>
   fakeServer(`process.exit(1);`);
   fakeCli(`await Bun.stdin.arrayBuffer(); process.stdout.write('cli fallback');`);
   expect(await transcribeLocal(wav())).toBe("cli fallback");
+});
+
+test("hung whisper-server startup bounds wait and falls back to whisper-cli within the call budget", async () => {
+  const pidFile = join(dir, "hung.pid");
+  fakeServer(`
+    import { writeFileSync } from "node:fs";
+    writeFileSync(${JSON.stringify(pidFile)}, String(process.pid));
+    await Bun.sleep(30_000);
+  `);
+  fakeCli(`await Bun.stdin.arrayBuffer(); process.stdout.write('cli after hang');`);
+  const stt = createLocalStt({ startTimeoutMs: 120, requestTimeoutMs: 2000 });
+  const t0 = Date.now();
+  try {
+    expect(await stt.transcribeLocal(wav())).toBe("cli after hang");
+    expect(Date.now() - t0).toBeLessThan(1000);
+    const hungPid = Number(await Bun.file(pidFile).text());
+    expect(() => process.kill(hungPid, 0)).toThrow(/ESRCH/);
+  } finally {
+    await stt.stopLocal();
+  }
 });

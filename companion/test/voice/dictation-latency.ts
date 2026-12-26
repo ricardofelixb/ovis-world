@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { availableLocal, stopLocal, transcribeLocal, wakeLocal } from "../../local-stt";
+import { availableLocal, localBackend, stopLocal, transcribeLocal, wakeLocal } from "../../local-stt";
 import { deskCard } from "../../src/ipc/card";
 import { emptyWorld, reduce } from "../../src/model";
 import { discover } from "../../src/ovis/discovery";
@@ -158,15 +158,19 @@ async function measureScenario(label: string, rttMs: number, sttMs: number, mode
 }
 
 async function measureLocalStt() {
-  if (!availableLocal()) {
+  const backend = localBackend();
+  if (!availableLocal() || !backend) {
     console.log("local-stt: not installed (skipping live STT timing)");
     return;
   }
   const files = ["stars.wav", "ready.wav", "desk.wav"] as const;
-  wakeLocal();
-  const firstWav = await Bun.file(`${import.meta.dir}/stars.wav`).bytes();
-  // Warm up once (mirrors pressing V #1 ahead of V #2).
-  await transcribeLocal(firstWav);
+  const label = backend === "server" ? "local-stt (warm server)" : "local-stt (cli fallback)";
+  if (backend === "server") {
+    wakeLocal();
+    const firstWav = await Bun.file(`${import.meta.dir}/stars.wav`).bytes();
+    // Warm up once (mirrors pressing V #1 ahead of V #2).
+    await transcribeLocal(firstWav);
+  }
   for (const name of files) {
     const wav = await Bun.file(`${import.meta.dir}/${name}`).bytes();
     const times: number[] = [];
@@ -177,7 +181,7 @@ async function measureLocalStt() {
       times.push(performance.now() - t0);
     }
     times.sort((x, y) => x - y);
-    console.log(`local-stt warm ${name.padEnd(25)} p50=${times[1]!.toFixed(1).padStart(6)}ms`);
+    console.log(`${label} ${name.padEnd(16)} p50=${times[1]!.toFixed(1).padStart(6)}ms`);
   }
   await stopLocal();
 }
