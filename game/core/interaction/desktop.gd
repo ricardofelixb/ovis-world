@@ -1629,6 +1629,11 @@ func _handle(event: InputEvent) -> bool:
 				room = floori((slot - 1) / float(Binder.Seating.ROOM))
 			elif _focused_board:
 				room = _binder.pr_boards.boards.find(_focused_board)
+			elif room < 0 and not browse:
+				# The corner notebook can be read from the aisle outside its room.
+				var target := _action_target()
+				if target and target in _books:
+					room = target.room
 			_open_notes(room, browse)
 		return true
 	if lift.done and event.is_action_pressed("prs_board", true, true):
