@@ -730,6 +730,8 @@ func test_keyboard_frames_the_cabinet_and_restores_the_walking_lens() -> void:
 	for tick in 30:
 		controls.advance(0.05)
 	check(eye.fov < walking - 10, "Bring the titles closer on keyboard focus")
+	var prompt := controls.feedback._reticle._action
+	check(prompt.visible and prompt.get_global_rect().position.y > root.size.y * 0.88, "The prompt clears all four rows")
 	for x: int in [-1, 1]:
 		for y: int in [-1, 1]:
 			var corner := _board().face() * Vector3(x * PrBoard.SIZE.x / 2, y * PrBoard.SIZE.y / 2, 0.1)
@@ -758,4 +760,17 @@ func test_card_sounds_land_with_the_hardware() -> void:
 		if tween.is_valid():
 			tween.custom_step(0.3)
 	check(sound._streams.has("stamp") and sound._click.stream == sound._streams["stamp"], "Strike the brass once")
+	_done()
+
+
+func test_neighbor_refresh_cannot_steal_the_requested_page_edge() -> void:
+	_office()
+	_page([_row(2), _row(1)], 1)
+	_stand(2)
+	_chord_p()
+	_press(KEY_LEFT)
+	peer.receive({"v":1, "type":"prs.board", "machine_id":"local", "workspace_id":"w2", "cards":[_row(7)]})
+	_page([_row(5), _row(4), _row(3)], 0)
+	controls.advance(0.05)
+	check(controls._aimed == _card(3), "Left from page two lands on the last card on page one")
 	_done()
