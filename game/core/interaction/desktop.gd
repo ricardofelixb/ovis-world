@@ -55,7 +55,12 @@ var viewer := preload("res://core/files/file_viewer.gd").new()
 var _cards: Dictionary[PrCard, Target] = {}
 var _aimed: PrCard
 var _focused_board: PrBoard
-var _focused_slot := 0
+var _focused_id := ""
+var _focused_slot := 0:
+	set(value):
+		_focused_slot = value
+		var card := _focused_board.card_at(value) if _focused_board else null
+		_focused_id = card.data.id if card else ""
 var _pending_board_focus: PrBoard
 var _board_page_edge := -999
 var _lift_panel: Target
@@ -536,7 +541,8 @@ func _refresh_cards() -> void:
 			_focused_slot = 0 if _board_page_edge == 0 else _focused_board.ordered.size() - 1
 			_board_page_edge = -999
 		else:
-			_focused_slot = clampi(_focused_slot, 0, _focused_board.ordered.size() - 1)
+			var selected: PrCard = _focused_board.cards.get(_focused_id)
+			_focused_slot = selected.slot if selected else mini(_focused_slot, _focused_board.ordered.size() - 1)
 	held.revalidate()
 
 
@@ -634,6 +640,7 @@ func _unfocus_pr_board() -> void:
 	if not _focused_board:
 		return
 	_focused_board = null
+	_focused_slot = 0
 	_board_page_edge = -999
 	_aim_card(null)
 
