@@ -823,7 +823,7 @@ func _person(station: Binder.Station, id: String, node: Node3D, badge := false) 
 		if laptop:
 			var map := walk.get_navigation_map()
 			if NavigationServer3D.map_get_iteration_id(map) > 0:
-				target.approach = NavigationServer3D.map_get_closest_point(map, desk.to_global(Vector3.BACK * 2.25))
+				target.approach = NavigationServer3D.map_get_closest_point(map, (desk as Binder.Lounge).approach)
 		target.key = key
 		target.identity = stamp
 		target.desk = desk

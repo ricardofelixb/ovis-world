@@ -19,11 +19,22 @@ const SELVA := [
 ]
 
 
+var approach: Vector3
+var aisle := PackedVector3Array()
+
+
 func _init(world: StringName, index: int) -> void:
 	var seats := MERIDIAN if world == &"meridian" else SELVA if world == &"selva" else HEARTH
 	var seat: Vector3 = seats[index]
 	position = Vector3(seat.x, 0, seat.z)
 	rotation.y = seat.y
+	approach = transform * (Vector3.BACK * 2.25)
+	# The sofa backs onto a strip of navigation mesh cut off by the library.
+	# Visitors use the gallery. Mascots pass the coffee table on its west side.
+	if world == &"meridian" and index in [5, 6]:
+		approach = Vector3(position.x, 0, 3.05)
+	if world == &"meridian" and index in [2, 3]:
+		aisle = PackedVector3Array([Vector3(-17.1, 0, 2.85), Vector3(-17.1, 0, -0.7), Vector3(position.x, 0, -0.85)])
 	var height := 0.5 if world == &"meridian" else 0.46
 	_anchor(self, "seat_mascot", Vector3.UP * height)
 	_anchor(self, "flag", Vector3(-0.3, height + 0.15, 0.3))

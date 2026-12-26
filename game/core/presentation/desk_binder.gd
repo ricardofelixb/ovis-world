@@ -266,6 +266,7 @@ func move_lead(key: String, destination: int, map: RID) -> bool:
 	if not _live_link() or seating.location(key).x != current_floor or destination > stations.size():
 		return false
 	var origins: Dictionary[String, Transform3D] = {}
+	var lounge := stations[maxi(destination, seating.location(key).y) - 1].desk as Lounge
 	if not _session.reduced_motion and NavigationServer3D.map_get_iteration_id(map) > 0:
 		for number: int in [seating.location(key).y, destination]:
 			var station := stations[number - 1]
@@ -279,7 +280,7 @@ func move_lead(key: String, destination: int, map: RID) -> bool:
 		if place.x == current_floor:
 			var station := stations[place.y - 1]
 			if station.cues.actor:
-				station.trip = SeatWalk.new(station.cues.actor, origins[lead], map)
+				station.trip = SeatWalk.new(station.cues.actor, origins[lead], map, lounge)
 	return true
 
 

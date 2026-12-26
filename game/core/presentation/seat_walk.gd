@@ -1,6 +1,7 @@
 extends RefCounted
 
 ## The terminal belongs to the destination immediately. Only the mascot travels.
+const Lounge = preload("lounge.gd")
 const SPEED := 2.4
 const STEP := 0.32
 const HOP := 0.34
@@ -14,10 +15,22 @@ var _length := 0.0
 var _leg := 1
 
 
-func _init(actor: Node3D, origin: Transform3D, map: RID) -> void:
+func _init(actor: Node3D, origin: Transform3D, map: RID, lounge: Lounge) -> void:
 	_actor = actor
 	_origin = origin
-	_route = NavigationServer3D.map_get_path(map, origin.origin, actor.global_position, true)
+	var start := origin.origin
+	var end := actor.global_position
+	var reverse := start.distance_to(lounge.global_position) < 0.7
+	var via := not lounge.aisle.is_empty() and (reverse or end.distance_to(lounge.global_position) < 0.7)
+	if via and reverse:
+		_route = lounge.aisle.duplicate()
+		_route.reverse()
+		start = _route[-1]
+	elif via:
+		end = lounge.aisle[0]
+	_route.append_array(NavigationServer3D.map_get_path(map, start, end, true))
+	if via and not reverse:
+		_route.append_array(lounge.aisle)
 	for i in range(1, _route.size()):
 		_length += _route[i - 1].distance_to(_route[i])
 	if _length > 0:
