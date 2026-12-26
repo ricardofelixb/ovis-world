@@ -34,6 +34,7 @@ const BADGES := {
 }
 
 static var _shared := {}
+static var _print_font: FontFile
 
 ## The card as the companion last sent it.
 var data := {}
@@ -84,7 +85,13 @@ func _mount(part: MeshInstance3D, out: float) -> void:
 
 
 static func board_text(height: float) -> Label3D:
+	# A single filtered atlas keeps small type steady as the player walks.
+	if not _print_font and ThemeDB.fallback_font is FontFile:
+		_print_font = ThemeDB.fallback_font.duplicate() as FontFile
+		_print_font.generate_mipmaps = true
 	var label := Label3D.new()
+	label.font = _print_font
+	label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	label.font_size = 64
 	label.pixel_size = height / label.font_size
 	label.outline_size = 0
@@ -279,11 +286,11 @@ func move_to(at: Vector3, still: bool) -> void:
 	if _tween:
 		_tween.kill()
 	if still:
-		position = at
+		position = at + Vector3.BACK * lift
 		return
 	_tween = create_tween().set_trans(Tween.TRANS_SINE)
 	_tween.tween_property(self, "position", at, MOVE_SECONDS)
-	_tween.parallel().tween_method(func(t: float) -> void: position.z = at.z + sin(t * PI) * (0.03 + 0.004 * (get_index() % 8)), 0.0, 1.0, MOVE_SECONDS)
+	_tween.parallel().tween_method(func(t: float) -> void: position.z = at.z + lift + sin(t * PI) * (0.03 + 0.004 * (get_index() % 8)), 0.0, 1.0, MOVE_SECONDS)
 
 
 func leave(still: bool, collect: bool) -> void:
