@@ -1,4 +1,4 @@
-extends "res://tests/case.gd"
+extends "res://tests/worlds/lightmap_case.gd"
 
 const WorldContract = preload("res://core/world_contract.gd")
 const WorldLoader = preload("res://core/world_loader.gd")
@@ -228,32 +228,7 @@ func test_vinter_layered_ridges_frame_the_lake_from_both_windows() -> void:
 
 
 func test_vinter_lightmap_bakes_self_contained_and_valid() -> void:
-	var room := (load("res://worlds/vinter/vinter.tscn") as PackedScene).instantiate() as Node3D
-	var gi := room.get_node("NightGI") as LightmapGI
-	check(gi != null and gi.light_data != null, "Vinter NightGI mounts night.lmbake")
-
-	var uids: Dictionary[int, String] = {}
-	for name: String in ["night", "day"]:
-		var path := "res://worlds/vinter/%s.lmbake" % name
-		check(ResourceLoader.exists(path), "Lightmap bake exists: %s" % path)
-		var deps := ResourceLoader.get_dependencies(path)
-		check(deps.is_empty(), "%s has zero external dependencies: %s" % [path, deps])
-		var bake := load(path) as LightmapGIData
-		check(bake != null, "%s loads as LightmapGIData" % path)
-		if bake:
-			check(bake.get_user_count() > 0, "%s has baked mesh users" % path)
-			check(not bake.lightmap_textures.is_empty(), "%s has embedded lightmap_textures" % path)
-			if name == "day":
-				check(not bake.shadowmask_textures.is_empty(), "day.lmbake has embedded shadowmask_textures")
-			for idx in bake.get_user_count():
-				var up := bake.get_user_path(idx)
-				check(gi.get_node_or_null(up) is MeshInstance3D, "%s user path valid: %s" % [name, up])
-		if FileAccess.file_exists("res://.godot/uid_cache.bin") or not OS.has_feature("editor"):
-			var uid := ResourceLoader.get_resource_uid(path)
-			check(uid != ResourceUID.INVALID_ID and not uids.has(uid), "Unique valid UID for %s" % name)
-			uids[uid] = name
-
-	room.free()
+	check_lightmap_bakes("vinter")
 
 
 func test_vinter_pr_boards_navmesh_doorway_and_approach_reachability() -> void:
