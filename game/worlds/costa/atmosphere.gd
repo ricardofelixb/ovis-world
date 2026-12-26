@@ -345,20 +345,22 @@ func _light_room(force: bool, still: bool) -> void:
 				light.visible = lit
 
 	if update_house:
-		# Frosted alabaster globes & recessed plaster coves glow softly at night, subtle by day.
+		# Frosted alabaster globes glow softly at night while linear beam strips stay warm 2700K & restrained.
 		for lamp: StandardMaterial3D in _emitters:
-			var day_floor := 0.06
-			var night_top := 0.42
+			var day_floor := 0.04
+			var night_top := 0.24
 			if lamp.resource_name == "alabaster_glass":
-				day_floor = 0.28
+				day_floor = 0.26
 				night_top = 1.08
 			elif lamp.resource_name == "ember":
 				day_floor = 0.72
 				night_top = 1.15
 			elif lamp.resource_name == "halo":
-				day_floor = 0.18
-				night_top = 0.88
+				day_floor = 0.14
+				night_top = 0.56
 			var mult := lerpf(day_floor, night_top, warm_level)
+			if lamp.resource_name in ["lamp", "halo"]:
+				_emitters[lamp].emission = lamp.emission.lerp(Color(1.0, 0.74, 0.42), warm_level * 0.65)
 			_emitters[lamp].emission_energy_multiplier = lamp.emission_energy_multiplier * mult
 
 

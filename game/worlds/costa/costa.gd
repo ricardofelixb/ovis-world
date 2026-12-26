@@ -38,7 +38,7 @@ const POT_PLANTINGS := [
 	[-2.45, -5.35, 1.02, 0.86, 34.0],
 	[2.45, -5.35, 1.00, 0.84, -142.0],
 	[2.45, 1.85, 0.95, 0.80, -110.0],
-	[-2.55, -1.55, 0.92, 0.78, 52.0],
+	[-2.45, 1.85, 0.95, 0.80, 52.0],
 	[13.85, -5.45, 1.05, 0.88, 114.0],
 	[15.95, 1.85, 0.95, 0.80, -76.0],
 	[-4.35, 4.75, 1.00, 0.84, 18.0],
@@ -107,7 +107,7 @@ func _bind_coastal_pbr() -> void:
 		load("res://decor/finishes/cliff_limestone_color.res") as Texture2D,
 		load("res://decor/finishes/cliff_limestone_normal.res") as Texture2D,
 		load("res://decor/finishes/cliff_limestone_ao.res") as Texture2D,
-		0.28,
+		0.18,
 	)
 	var bark_color := load("res://decor/finishes/bark_color.res") as Texture2D
 	var bark_normal := load("res://decor/finishes/bark_normal.res") as Texture2D

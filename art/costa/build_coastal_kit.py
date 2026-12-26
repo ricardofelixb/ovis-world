@@ -560,11 +560,11 @@ class ChartMeshBuilder:
             s = island_norm_scale[iid] * pack_scale
             transforms[iid] = (min_u, min_v, s, 0.015 + px * pack_scale, 0.015 + py * pack_scale)
 
-        target_res = 128.0 / pack_scale
+        target_res = 96.0 / pack_scale
         best_res = max(64, int(round(target_res)))
         for candidate in (128, 256, 512, 1024, 2048, 4096, 8192):
             d = candidate * pack_scale
-            if 72.0 <= d <= 240.0:
+            if 42.0 <= d <= 200.0:
                 best_res = candidate
                 break
         return transforms, best_res
@@ -622,6 +622,28 @@ class ChartMeshBuilder:
             mesh.color_attributes.active_color_index = 0
             mesh.color_attributes.render_color_index = 0
         mesh.update()
+
+        # Choose a power-of-two lightmap_size whose actual per-triangle UV2 density stays strictly inside 32..512 texels/m.
+        mesh.calc_loop_triangles()
+        uv2 = mesh.uv_layers[1].uv
+        unit_min = float("inf")
+        unit_max = 0.0
+        for tri in mesh.loop_triangles:
+            p0, p1, p2 = (mesh.vertices[i].co for i in tri.vertices)
+            a3 = 0.5 * (p1 - p0).cross(p2 - p0).length
+            if a3 <= 1e-12:
+                continue
+            ua, ub, uc = (uv2[i].vector for i in tri.loops)
+            a2 = 0.5 * abs((ub - ua).cross(uc - ua))
+            ud = math.sqrt(a2 / a3)
+            if ud > 0.0:
+                unit_min = min(unit_min, ud)
+                unit_max = max(unit_max, ud)
+        if unit_max > 0.0 and unit_min < float("inf"):
+            for cand in (128, 256, 512, 1024, 2048, 4096, 8192):
+                if unit_min * cand >= 33.0 and unit_max * cand <= 500.0:
+                    lm_size = cand
+                    break
 
         obj = bpy.data.objects.new(self.name, mesh)
         obj.location = location
@@ -1185,18 +1207,17 @@ def build_karst_cliff_outcrop(mats: dict[str, bpy.types.Material], location: Vec
         planar_r = _planar_karst_clip(d, planes)
         # Sharp vertical fracture buttresses running down the sheer cliff wall
         v_rib = ridged3(d.x * 3.1 + 3.1, d.y * 3.1 - 1.7, d.z * 0.48, octaves=3)
-        # Stepped angular karst bedding terraces (crisp flat-ish ledges, NEVER bloated sine waves!)
-        z_quant = d.z * 5.2 + 0.55 * fbm3(d.x * 1.8, d.y * 1.8, d.z * 0.9, octaves=2)
-        terrace = (z_quant - math.floor(z_quant)) - 0.5
-        step_cut = -0.055 * (1.0 - smoothstep(0.0, 0.35, abs(terrace)))
+        # Smooth organic karst bedding ledges without jagged single-row fold steps
+        z_quant = d.z * 3.6 + 0.65 * fbm3(d.x * 1.8, d.y * 1.8, d.z * 0.9, octaves=2)
         macro = fbm3(d.x * 1.3 - 2.2, d.y * 1.3 + 4.5, d.z * 0.9, octaves=3)
+        step_cut = 0.024 * math.sin(z_quant * math.pi * 2.0) * (0.45 + 0.55 * macro)
         top_taper = 1.0 - 0.20 * smoothstep(0.45, 0.98, d.z)
-        r_xy = (planar_r * 0.84 + 0.22 * v_rib + 0.08 * macro + step_cut) * top_taper
+        r_xy = (planar_r * 0.84 + 0.20 * v_rib + 0.08 * macro + step_cut) * top_taper
         r_z = planar_r * 0.92 + 0.12 * v_rib + 0.06 * macro
         return Vector((d.x * scale.x * r_xy, d.y * scale.y * r_xy, d.z * scale.z * r_z))
 
     build_spherified_karst(b, 0, seg=24, scale=Vector((10.8, 6.0, 9.8)), deform_fn=deform, uv_scale=0.12)
-    return b.build_object(location=location, sharp_angle_deg=24.0)
+    return b.build_object(location=location, sharp_angle_deg=None)
 
 
 def build_limestone_sea_stack(mats: dict[str, bpy.types.Material], location: Vector) -> bpy.types.Object:
@@ -1222,7 +1243,7 @@ def build_limestone_sea_stack(mats: dict[str, bpy.types.Material], location: Vec
         return Vector((d.x * scale.x * r_xy, d.y * scale.y * r_xy, d.z * scale.z * r_z))
 
     build_spherified_karst(b, 0, seg=20, scale=Vector((4.6, 3.5, 5.4)), deform_fn=deform, uv_scale=0.18)
-    return b.build_object(location=location, sharp_angle_deg=26.0)
+    return b.build_object(location=location, sharp_angle_deg=None)
 
 
 def build_limestone_boulder(mats: dict[str, bpy.types.Material], location: Vector) -> bpy.types.Object:
@@ -1243,7 +1264,7 @@ def build_limestone_boulder(mats: dict[str, bpy.types.Material], location: Vecto
         return Vector((d.x * scale.x * r, d.y * scale.y * r, d.z * scale.z * r))
 
     build_spherified_karst(b, 0, seg=18, scale=Vector((1.75, 1.32, 1.05)), deform_fn=deform, uv_scale=0.32)
-    return b.build_object(location=location, sharp_angle_deg=26.0)
+    return b.build_object(location=location, sharp_angle_deg=None)
 
 
 def build_terrace_wall_rock(mats: dict[str, bpy.types.Material], location: Vector) -> bpy.types.Object:
@@ -1264,7 +1285,7 @@ def build_terrace_wall_rock(mats: dict[str, bpy.types.Material], location: Vecto
         return Vector((d.x * scale.x * r, d.y * scale.y * r, d.z * scale.z * r))
 
     build_spherified_karst(b, 0, seg=14, scale=Vector((2.85, 1.55, 1.22)), deform_fn=deform, uv_scale=0.25)
-    return b.build_object(location=location, sharp_angle_deg=26.0)
+    return b.build_object(location=location, sharp_angle_deg=None)
 
 
 # ---------------------------------------------------------------------------

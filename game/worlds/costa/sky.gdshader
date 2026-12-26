@@ -110,19 +110,19 @@ void sky() {
 		float cut_disc = 1.0 - smoothstep(moon_r * 0.82, moon_r * 0.98, d_cut);
 		float crescent = clamp(lit_disc - cut_disc, 0.0, 1.0) * step(0.95, m_dot);
 		float earthshine = lit_disc * 0.035 * step(0.95, m_dot);
-		float halo = pow(m_dot, 260.0) * 0.16 + pow(m_dot, 32.0) * 0.032;
+		float halo = pow(max(m_dot, 1e-6), 260.0) * 0.16 + pow(max(m_dot, 1e-6), 32.0) * 0.032;
 		sky_color += vec3(0.90, 0.94, 1.00) * (crescent * 3.4 + earthshine + halo) * night_clear * clear;
 	}
 
 	// Crisp Mediterranean sun disc & sunlit coastal haze glow.
-	float sun_glow = 0.46 * pow(facing, 7.0) + 1.25 * pow(facing, 180.0);
+	float sun_glow = 0.46 * pow(max(facing, 1e-6), 7.0) + 1.25 * pow(max(facing, 1e-6), 180.0);
 	sky_color += clear * (1.0 - cover * 0.85)
 		* (sun_glow + 6.5 * smoothstep(0.99986, 0.99996, facing))
 		* mix(vec3(1.0, 0.58, 0.30), vec3(1.0, 0.96, 0.88), daylight)
 		* smoothstep(-0.18, 0.06, sun.y);
 
 	// Subtle distant coastal squall flash.
-	sky_color += vec3(0.42, 0.58, 0.86) * flash * 0.32 * pow(max(0.0, dot(ray, normalize(vec3(0.10, 0.22, -1.0)))), 6.0);
+	sky_color += vec3(0.42, 0.58, 0.86) * flash * 0.32 * pow(max(dot(ray, normalize(vec3(0.10, 0.22, -1.0))), 1e-6), 6.0);
 
 	// Deep Aegean sea hemisphere below horizon.
 	vec3 ground = mix(vec3(0.014, 0.032, 0.068), vec3(0.18, 0.42, 0.62), daylight);

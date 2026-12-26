@@ -114,8 +114,8 @@ fov = 58.0
 far = 5000.0
 
 [node name="shot_sea_vista" type="Camera3D" parent="."]
-position = Vector3(0, 1.82, -6.95)
-rotation_degrees = Vector3(-13.5, 0, 0)
+position = Vector3(0, 1.96, -7.65)
+rotation_degrees = Vector3(-15.5, 0, 0)
 fov = 62.0
 far = 5000.0
 
