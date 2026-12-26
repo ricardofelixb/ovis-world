@@ -27,7 +27,8 @@ var _face := Node3D.new()
 var _more: Label3D
 var _note: Label3D
 var _frame := {}
-var _reading := false
+var _eye: Camera3D
+var _focused := false
 var _pending_order := false
 var _lost := false
 var _fade := 0.0
@@ -130,13 +131,35 @@ func clear() -> void:
 
 ## Keep only the current page live. Reapply its latest ranking once the reader
 ## turns away, without replaying intermediate updates or animating the swap.
-func set_reading(active: bool) -> bool:
-	_reading = active
-	if active or not _pending_order:
+func update_view(eye: Camera3D, focused: bool) -> bool:
+	_eye = eye
+	_focused = focused
+	if not _pending_order or _being_read():
 		return false
 	_pending_order = false
 	var rows: Array = _frame.cards
 	_place_cards(rows, true)
+	return true
+
+
+# Check visibility only on refresh or while a reorder is pending. At arm's
+# length the reader may see just one column, with the centre off screen.
+func _being_read() -> bool:
+	if _focused:
+		return true
+	if not is_instance_valid(_eye) or not visible:
+		return false
+	var offset := _eye.global_position - _face.global_position
+	var reach := Card.READING_DISTANCE + Card.FADE_DISTANCE
+	if offset.length_squared() > reach * reach or offset.dot(_face.global_basis.z) <= 0:
+		return false
+	if _eye.is_position_in_frustum(_face.global_position):
+		return true
+	var size := Vector3(SIZE.x, SIZE.y, DEPTH)
+	var bounds := face() * AABB(-size / 2, size)
+	for plane in _eye.get_frustum():
+		if plane.is_point_over(bounds.get_support(-plane.normal)):
+			return false
 	return true
 
 
@@ -188,7 +211,7 @@ func _place_cards(rows: Array, still: bool) -> void:
 func show_board(frame: Dictionary, pc: String, still: bool) -> void:
 	var rows: Array = frame.cards
 	var frame_page: int = frame.get("page", 0)
-	var reading := _reading and page == frame_page
+	var reading := page == frame_page and _being_read()
 	var layout := _keep_slots(rows) if reading else rows
 	_pending_order = layout != rows
 	still = still or not nearby or reading

@@ -492,16 +492,11 @@ func _update_board_view() -> void:
 	var eye := walk.eye.global_position
 	for board in _binder.pr_boards.boards:
 		var radius := CARD_MAX_DISTANCE + (1.8 if board.nearby else 1.3)
-		var face := board.face()
-		var distance := eye.distance_squared_to(face.origin)
-		var near := board == _focused_board or distance <= radius * radius
+		var near := board == _focused_board or eye.distance_squared_to(board.face().origin) <= radius * radius
 		if board.nearby != near:
 			board.nearby = near
 			changed = true
-		var readable := PrCard.READING_DISTANCE + PrCard.FADE_DISTANCE
-		var reading := distance <= readable * readable and face.basis.z.dot(eye - face.origin) > 0 \
-			and walk.eye.is_position_in_frustum(face.origin)
-		if board.set_reading(reading or board == _focused_board):
+		if board.update_view(walk.eye, board == _focused_board):
 			changed = true
 	if changed:
 		_refresh_cards()
