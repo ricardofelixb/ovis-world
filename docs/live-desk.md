@@ -2,7 +2,7 @@
 
 ## Find and watch an agent
 
-The directory lists four leads per page across all floors. Teams that need input or approval come first, then teams with someone working, then resting teams. Away and stale leads appear last. Within each group, the board sorts by floor and desk. Focus the board to highlight rows with Up/Down or the mouse, flip pages with Left/Right, Page Up/Down or the page arrows, and press Enter, E or click a live row to jump straight to that agent across floors, standing and facing them.
+The directory lists four leads per page across all floors. Teams that need input or approval come first, then teams with someone working, then resting teams. Away and stale leads appear last. Within each group, the board sorts by floor and desk. Focus the board to highlight rows with Up/Down or the mouse, flip pages with Left/Right, Page Up/Down, the wheel or the page arrows, and press Enter, E or click a live row to jump straight to that agent across floors, standing and facing them.
 
 The top line shows the lead's own status. **IDLE** above **HELPERS 1/3** means the lead is resting while one of three live helpers works. A gold notice beside the count belongs to a helper. **NEED YOU** counts individual leads and helpers asking for input across all pages. Helpers without a live lead have no directory row and don't count toward board totals.
 

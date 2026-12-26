@@ -116,6 +116,14 @@ func test_directory_selects_rows_turns_pages_and_chooses_live_agents() -> void:
 	_press(view, KEY_ENTER)
 	check(chosen.size() == 2, "respect desktop input ownership")
 	board.accepts_input = Callable()
+	var stale_events: Array[String] = []
+	board.hovered.connect(func() -> void: stale_events.append("hover"))
+	board.paged.connect(func() -> void: stale_events.append("page"))
+	_update(board, rows, {}, true)
+	var stale_cursor := board._cursor
+	board.move(1)
+	board.turn_page(1)
+	check(board._cursor == stale_cursor and stale_events.is_empty(), "stale board ignores arrow movement and paging")
 	board.set_directory({})
 	_update(board, {"solo":rows.crew00})
 	board.activate()

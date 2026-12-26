@@ -423,7 +423,7 @@ func _can_choose(key: String) -> bool:
 
 
 func move(offset: int) -> void:
-	if _keys.is_empty() or offset == 0:
+	if _stale or _keys.is_empty() or offset == 0:
 		return
 	var old_page := floori(_cursor / float(PAGE))
 	var next := posmod(_cursor + offset, _keys.size())
@@ -440,7 +440,7 @@ func move(offset: int) -> void:
 
 
 func turn_page(direction: int) -> void:
-	if _keys.size() <= PAGE or direction == 0:
+	if _stale or _keys.size() <= PAGE or direction == 0:
 		return
 	var pages := ceili(_keys.size() / float(PAGE))
 	var next_page := posmod(floori(_cursor / float(PAGE)) + signi(direction), pages)
