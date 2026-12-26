@@ -37,7 +37,7 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
   const config = { url: fake.url };
   let world = emptyWorld();
   await discover(initial.signal, event => { world = reduce(world, withSpeech(event, reason !== "vanilla")).model; initial.abort(); }, () => {}, undefined, config);
-  const frames: Record<string, unknown>[] = [], paths: string[] = [];
+  const frames: Record<string, unknown>[] = [], packets: Buffer[] = [], paths: string[] = [];
   type Gate = ReturnType<typeof Promise.withResolvers<Response>> & { signal?: AbortSignal };
   const pending = new Map<string, Gate>();
   function hold(path: string) {
@@ -82,7 +82,7 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
     }
     return fetchImpl(fake.url + path, init);
   } }, focusedTerminal(config, () => {}, () => false), f => frames.push(f), owner.signal, () => world,
-  e => { world = reduce(world, e).model; }, () => {}, engine);
+  e => { world = reduce(world, e).model; }, p => packets.push(p), engine);
   for (let i = 0; !card.enabled && i < 100; i++) await Bun.sleep(5);
   const agent = Object.values(world.agents).find(a => a.paneId === "helper")!;
   paths.length = 0;
@@ -113,7 +113,7 @@ async function fixture(reason = "", conversation = "", beforeSubmitReceipt?: () 
   const closed = () => frames.some(f => f.type === "voice.reply.text" && f.final && !f.more);
   // Codex's screen with these rows above an empty composer.
   const show = (...rows: string[]) => { screen = [...rows, "", "› Ask Codex to do anything", "", "  GPT-5.4 high · 98% left", ""].join("\n"); };
-  return { agent, start, talk, show, hold, paths, fake, page, requests, frames, engine, card, status, answer, said, closed,
+  return { agent, start, talk, show, hold, paths, fake, page, requests, frames, packets, engine, card, status, answer, said, closed,
     async [Symbol.asyncDispose]() { owner.abort(); await fake.close(); } };
 }
 
@@ -605,7 +605,7 @@ test("status drift during baseline read still delivers unvoiced via the shared a
     const config = { url: fake.url };
     let world = emptyWorld();
     await discover(initial.signal, event => { world = reduce(world, withSpeech(event)).model; initial.abort(); }, () => {}, undefined, config);
-    const frames: Record<string, unknown>[] = [], paths: string[] = [];
+    const frames: Record<string, unknown>[] = [], packets: Buffer[] = [], paths: string[] = [];
     const fetchImpl = Object.assign(async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
       paths.push(new URL(String(input)).pathname);
       return fetch(input, init);
@@ -1424,3 +1424,253 @@ test("slow occupant check does not bias cached clock offset and speak a pre-subm
     expect(requests).toBeEmpty();
   } finally { owner.abort(); await fake.close(); }
 }, 10000);
+
+test("speculative synthesis overlaps post-read verification without emitting IPC or PCM until verified", async () => {
+  for (const mode of ["replay", "early", "final"] as const) {
+    await using f = await fixture("", "bound", undefined, "claude");
+    if (mode !== "replay") {
+      expect(await f.talk("anna")).toMatchObject({ error: "" });
+      await f.status("working");
+    }
+    f.frames.length = 0;
+    f.packets.length = 0;
+    f.requests.length = 0;
+    f.paths.length = 0;
+
+    if (mode === "early") {
+      f.answer(text("First early sentence. Second early sentence."), tool);
+    } else if (mode === "final") {
+      f.answer(text("First final sentence. Second final sentence.", "final_answer"));
+    } else {
+      f.page.turns = [turn("user", "Sky?", "1"), turn("assistant", "First replay sentence. Second replay sentence.", "2")];
+    }
+
+    const conv = f.hold(history);
+    if (mode === "replay") replay(f);
+    else if (mode === "early") f.card.notify(f.agent.key, "changed");
+    else await f.status("done", 1);
+
+    await until(() => !!conv.signal);
+    // Ensure the pre-read occupant check completed so the next passive hold intercepts `after`.
+    await until(() => f.paths.filter(p => p === "/api/session/passive").length >= 1);
+    const after = f.hold("/api/session/passive");
+    conv.resolve(Response.json(f.page));
+
+    // Local synthesis for chunk 0 must start and finish buffering WHILE `after` is still pending.
+    await until(() => !!after.signal && f.requests.length === 1);
+    await Bun.sleep(25);
+    expect(f.requests).toEqual([{
+      text: mode === "replay" ? "First replay sentence." : mode === "early" ? "First early sentence." : "First final sentence.",
+      voice: "anna",
+    }]);
+    // Zero text frames and zero binary PCM packets may escape before `after` resolves.
+    expect(f.frames).toBeEmpty();
+    expect(f.packets).toBeEmpty();
+
+    // Release `after`: buffered chunk 0 flushes in header -> PCM -> final order, followed by chunk 1.
+    const realPassive = await fetch(`${f.fake.url}/api/session/passive?targets=1`);
+    after.resolve(realPassive);
+    if (mode === "early") await until(() => f.frames.some(x => x.type === "voice.reply.text" && x.final && x.text === "" && x.more === true));
+    else await until(f.closed);
+
+    const expected = mode === "replay"
+      ? ["First replay sentence.", "Second replay sentence."]
+      : mode === "early"
+      ? ["First early sentence.", "Second early sentence."]
+      : ["First final sentence.", "Second final sentence."];
+    expect(f.requests.map(r => r.text)).toEqual(expected);
+    const spokenFrames = f.frames.filter(x => x.type === "voice.reply.text" && x.text);
+    expect(spokenFrames.map(x => [x.text, x.final])).toEqual([
+      [expected[0], false], [expected[0], true],
+      [expected[1], false], [expected[1], true],
+    ]);
+    const sentenceIds = spokenFrames.filter(x => x.final).map(x => Number(x.sentence_id));
+    expect(f.packets.map(p => [p.readUInt32LE(0), p.readUInt32LE(4), p.readUInt32LE(8), p.readUInt32LE(12)])).toEqual([
+      [1, sentenceIds[0]!, 0, 2],
+      [1, sentenceIds[1]!, 0, 2],
+    ]);
+  }
+});
+
+test.each(["replay", "early", "final"] as const)("post-read verification failure aborts speculative %s synthesis and leaks no IPC or PCM", async mode => {
+  await using f = await fixture("", "bound", undefined, "claude");
+  if (mode !== "replay") {
+    expect(await f.talk("anna")).toMatchObject({ error: "" });
+    await f.status("working");
+  }
+  f.frames.length = 0;
+  f.packets.length = 0;
+  f.requests.length = 0;
+  f.paths.length = 0;
+
+  if (mode === "early") f.answer(text("Unverified early."), tool);
+  else if (mode === "final") f.answer(text("Unverified final.", "final_answer"));
+  else f.page.turns = [turn("user", "Sky?", "1"), turn("assistant", "Unverified replay.", "2")];
+
+  const conv = f.hold(history);
+  const synth = f.hold(synthesis);
+  if (mode === "replay") replay(f);
+  else if (mode === "early") f.card.notify(f.agent.key, "changed");
+  else await f.status("done", 1);
+
+  await until(() => !!conv.signal && f.paths.filter(p => p === "/api/session/passive").length >= 1);
+  const after = f.hold("/api/session/passive");
+  conv.resolve(Response.json(f.page));
+
+  await until(() => !!after.signal && !!synth.signal);
+  expect(synth.signal?.aborted).toBeFalse();
+  expect(f.frames).toBeEmpty();
+  expect(f.packets).toBeEmpty();
+
+  // Reject post-read verification: speculative synthesis must abort immediately and emit no candidate IPC/PCM.
+  after.resolve(new Response(null, { status: 500 }));
+  await until(() => Boolean(synth.signal?.aborted));
+  synth.reject(Error("aborted"));
+  await Bun.sleep(40);
+
+  expect(f.packets).toBeEmpty();
+  if (mode === "replay") {
+    expect(f.frames).toEqual([expect.objectContaining({ type: "voice.reply.text", text: "", final: true, error: "Voice unavailable" })]);
+  } else {
+    expect(f.frames).toBeEmpty();
+  }
+});
+
+test("voice.cancel during held post-read check aborts speculative synthesis with zero IPC or PCM", async () => {
+  await using f = await fixture("", "bound", undefined, "claude");
+  f.frames.length = 0;
+  f.packets.length = 0;
+  f.paths.length = 0;
+  const conv = f.hold(history);
+  const synth = f.hold(synthesis);
+  replay(f);
+
+  await until(() => !!conv.signal && f.paths.filter(p => p === "/api/session/passive").length >= 1);
+  const after = f.hold("/api/session/passive");
+  conv.resolve(Response.json(f.page));
+
+  await until(() => !!after.signal && !!synth.signal);
+  f.card.action({ type: "voice.cancel" });
+  expect(synth.signal?.aborted).toBeTrue();
+  expect(after.signal?.aborted).toBeTrue();
+  synth.reject(Error("aborted"));
+  after.reject(Error("aborted"));
+  await Bun.sleep(30);
+  expect(f.frames).toBeEmpty();
+  expect(f.packets).toBeEmpty();
+});
+
+test("mid-stream speculative failure before post-read resolves emits no truncated PCM", async () => {
+  await using f = await fixture("", "bound", undefined, "claude");
+  f.frames.length = 0;
+  f.packets.length = 0;
+  f.paths.length = 0;
+  const conv = f.hold(history);
+  const synth = f.hold(synthesis);
+  replay(f);
+
+  await until(() => !!conv.signal && f.paths.filter(p => p === "/api/session/passive").length >= 1);
+  const after = f.hold("/api/session/passive");
+  conv.resolve(Response.json(f.page));
+
+  await until(() => !!after.signal && !!synth.signal);
+  // Deliver a valid WAV header + 48,000 PCM bytes (3 packets) to the reader, then fail before `after` resolves.
+  const wav = await speech(Buffer.alloc(48000, 1)).bytes();
+  let pulls = 0;
+  let injectedError = false;
+  synth.resolve(new Response(new ReadableStream({
+    pull(controller) {
+      pulls++;
+      if (pulls === 1) controller.enqueue(wav);
+      else {
+        injectedError = true;
+        controller.error(new Error("engine crashed"));
+      }
+    },
+  })));
+  await until(() => injectedError);
+  await Bun.sleep(25);
+  expect(f.frames).toBeEmpty();
+  expect(f.packets).toBeEmpty();
+
+  const realPassive = await fetch(`${f.fake.url}/api/session/passive?targets=1`);
+  after.resolve(realPassive);
+  await until(() => f.frames.some(x => x.type === "voice.reply.text" && x.final));
+  // No partial PCM or final:false header escaped from the already-failed speculative stream.
+  expect(f.packets).toBeEmpty();
+  expect(f.frames).toEqual([expect.objectContaining({ type: "voice.reply.text", text: "Old.", final: true, error: "Voice unavailable" })]);
+});
+
+test("a reused-before retry and its recovery read after HTTP 500 do not speculate while post-read is pending", async () => {
+  await using f = await fixture("", "bound", undefined, "claude");
+  expect(await f.talk("anna")).toMatchObject({ error: "" });
+  await f.status("working");
+  await f.status("done", 1);
+  f.frames.length = 0;
+  f.packets.length = 0;
+  f.requests.length = 0;
+  f.paths.length = 0;
+
+  f.answer(text("Recovered final.", "final_answer"));
+  const reusedAfter = f.hold("/api/session/passive");
+  f.card.notify(f.agent.key, "changed");
+  await until(() => !!reusedAfter.signal);
+  await Bun.sleep(20);
+  expect(f.requests).toBeEmpty();
+
+  const recoveryConv = f.hold(history);
+  reusedAfter.resolve(new Response(null, { status: 500 }));
+  await until(() => !!recoveryConv.signal && f.paths.filter(p => p === "/api/session/passive").length >= 2);
+  const recoveryAfter = f.hold("/api/session/passive");
+  recoveryConv.resolve(Response.json(f.page));
+
+  await until(() => !!recoveryAfter.signal);
+  await Bun.sleep(25);
+  expect(f.requests).toBeEmpty();
+  expect(f.frames).toBeEmpty();
+  expect(f.packets).toBeEmpty();
+
+  recoveryAfter.resolve(await fetch(`${f.fake.url}/api/session/passive?targets=1`));
+  await until(f.closed);
+  expect(f.requests).toEqual([{ text: "Recovered final.", voice: "anna" }]);
+  expect(f.said()).toEqual(["Recovered final."]);
+  expect(f.packets).toHaveLength(1);
+});
+
+test("speculative synthesis on unbound Codex visible fallback flushes on match and discards on revision drift", async () => {
+  for (const drift of [false, true]) {
+    await using f = await fixture("unreadable");
+    f.show("› Sky?", "", "• Old.", "", "  Worked for 2s • 1:20 PM");
+    expect(await f.talk("anna")).toMatchObject({ error: "" });
+    await f.status("working");
+    f.frames.length = 0;
+    f.packets.length = 0;
+    f.requests.length = 0;
+    f.paths.length = 0;
+    f.show("› Chart the southern sky", "", "• Visible reply ready.", "", "  Worked for 3s • 1:25 PM");
+
+    const readGate = f.hold("/api/pane/read");
+    await f.status("done", 1);
+    await until(() => !!readGate.signal);
+    const after = f.hold("/api/session/passive");
+    const realRead = await fetch(`${f.fake.url}/api/pane/read?pane_id=helper&source=visible&format=text`);
+    readGate.resolve(realRead);
+
+    await until(() => !!after.signal && f.requests.length === 1);
+    expect(f.frames).toBeEmpty();
+    expect(f.packets).toBeEmpty();
+
+    if (drift) f.fake.repaint("helper");
+    after.resolve(await fetch(`${f.fake.url}/api/session/passive?targets=1`));
+    if (drift) {
+      await Bun.sleep(60);
+      expect(f.frames).toBeEmpty();
+      expect(f.packets).toBeEmpty();
+      f.card.action({ type: "voice.cancel" });
+    } else {
+      await until(f.closed);
+      expect(f.said()).toEqual(["Visible reply ready."]);
+      expect(f.packets).toHaveLength(1);
+    }
+  }
+});

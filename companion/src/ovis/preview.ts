@@ -720,9 +720,24 @@ export function cachedPassiveLoader(transport: OvisTransport, sharedSignal: Abor
   };
 }
 
+export interface SpeechCandidate {
+  conversation?: string;
+  transcript?: string;
+  answer?: { text: string; id: string; prompt?: string; promptTime?: string | null; completedFooter: boolean };
+  exchange?: { id: string; prompt: string; ended: boolean };
+  visible: boolean;
+  awaitingHistory: boolean;
+  receivedAt: number;
+  serverTime?: string;
+  etag?: string;
+  notModified: boolean;
+  page?: ConversationResponse;
+}
+
 export interface TalkVerify {
   before?: VerifiedPane;
   after?: (pane: Promise<VerifiedPane | undefined>, readSignal: AbortSignal) => void;
+  onCandidate?: (candidate: SpeechCandidate) => void;
 }
 
 export function freshRevisionMatch(agent: AgentRecord, pane: VerifiedPane): boolean {
@@ -817,6 +832,7 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
       const cached = agent.previewStamp ? etagCache?.get(agent_key) : undefined;
       const validCache = cached && cached.stamp === agent.previewStamp ? cached : undefined;
       const reusedBefore = Boolean(speech && !confirmingVisible && talkVerify?.before && freshRevisionMatch(agent, talkVerify.before));
+      let freshBefore = !reusedBefore;
       const prompts = speech && !etagCache ? 1 : 2;
       const readScope = new AbortController();
       const readSignal = AbortSignal.any([signal, readScope.signal]);
@@ -893,6 +909,7 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
           const fresh = await occupant();
           if (!fresh || !current()) return;
           before = fresh;
+          freshBefore = true;
         }
         if (!visibleEligible(before)) {
           if (!canRetryNotFound) return;
@@ -924,6 +941,7 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
       } else return;
       let verifiedPane: VerifiedPane = before;
       if (!notModified || (speech && talkVerify?.after)) {
+        if (!current()) return;
         let after: VerifiedPane | undefined;
         if (speech && talkVerify?.after) {
           const submitAfter = verifiedOccupant(client.transport, agent, signal, "submit", loadPassive, nextSnapshotSeq?.() ?? 0);
@@ -931,7 +949,12 @@ export async function verifiedPreview(client: ReturnType<typeof createOvisClient
           const checked = await submitAfter;
           after = checked && freshRevisionMatch(agent, checked) ? checked : undefined;
         } else {
-          after = await occupant(nextSnapshotSeq?.() ?? 0);
+          const afterPromise = occupant(nextSnapshotSeq?.() ?? 0);
+          if (speech && !notModified && freshBefore) {
+            talkVerify?.onCandidate?.({ conversation, transcript, answer, exchange, visible, awaitingHistory,
+              receivedAt, serverTime, etag, notModified, ...(!visible && { page }) });
+          }
+          after = await afterPromise;
         }
         if (!current() || !after || after.agent_status !== before.agent_status ||
             after.finish_id !== before.finish_id || after.turn_failed !== before.turn_failed) return;

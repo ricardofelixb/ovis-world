@@ -1,6 +1,6 @@
 import { setTimeout as delay } from "node:timers/promises";
 import type { ActivityKind, WatchTarget } from "../ovis/activity";
-import { startsExchange, verifiedPreview, type CachedConversation, type PreviewShared, type TalkVerify, type VerifiedPane } from "../ovis/preview";
+import { startsExchange, verifiedPreview, type CachedConversation, type PreviewShared, type SpeechCandidate, type TalkVerify, type VerifiedPane } from "../ovis/preview";
 import { createOvisClient, type HttpTransportOptions } from "../ovis/sdk";
 import type { ConversationResponse } from "../ovis/protocol";
 import type { AgentRecord, WorldModel } from "../model";
@@ -15,7 +15,7 @@ type Turn = {
   request: Reply; agent: AgentRecord; prompt: string; base?: Baseline; startedAt: number; lastCheck?: AgentRecord;
   sending: boolean; unbound: boolean; promoted: boolean; spoken: boolean;
   // Reads for the early answer until `early` starts to play. `said` holds the words that played.
-  poll?: AbortController; early?: Promise<unknown>; said: string;
+  poll?: AbortController; early?: Promise<unknown>; earlyPending: boolean; said: string;
   dirty: boolean; dirtyKind?: ActivityKind; wake?: (kind: ActivityKind) => void;
 };
 const LOCAL_CACHE_MAX = 64;
@@ -24,35 +24,91 @@ const COMPLETE_DELTA_FLOOR_MS = 180;
 const MAX_COMPLETE_PUSH_READS = 8;
 let nextId = 0;
 
-async function speak(engine: SpeechEngine, signal: AbortSignal, voice: SpeechVoice, text: string, id: number,
-  binary: (p: Buffer) => void, onStart: () => void, maxBytes: number) {
-  let held: Buffer = Buffer.alloc(0), started = false, seq = 0, total = 0;
-  for await (const bytes of engine.speak(text, voice, signal)) {
-    signal.throwIfAborted();
-    held = held.length ? Buffer.concat([held, bytes]) : (Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes));
-    if (!started) {
-      const format = wavFormat(held);
-      if (!format) {
-        if (held.length > 65536) throw Error();
-        continue;
-      }
-      if (format.channels !== 1 || format.rate !== 24000) throw Error();
-      started = true;
-      held = held.subarray(format.start);
-      onStart();
-    }
-    while (held.length >= 2) {
-      const count = Math.min(16384, held.length & ~1);
-      total += count;
-      if (total > maxBytes) throw Error();
-      const packet = Buffer.alloc(16 + count);
-      packet.writeUInt32LE(1); packet.writeUInt32LE(id, 4); packet.writeUInt32LE(seq++, 8); packet.writeUInt32LE(2, 12);
-      held.copy(packet, 16, 0, count);
-      binary(packet);
-      held = held.subarray(count);
-    }
+type SpeechSink = { id: number; binary: (p: Buffer) => void; onStart: () => void };
+type SpeculativeSpeech = {
+  text: string;
+  voice: SpeechVoice;
+  release: (id: number, binary: (p: Buffer) => void, onStart: () => void) => Promise<void>;
+  abort: () => void;
+};
+
+// Buffers synthesized PCM locally until `release` attaches an authorized sink, then streams live.
+function startSpeech(engine: SpeechEngine, signal: AbortSignal, voice: SpeechVoice, text: string, maxBytes: number, deadlineMs: number): SpeculativeSpeech {
+  const cancel = new AbortController();
+  const runSignal = AbortSignal.any([signal, cancel.signal, AbortSignal.timeout(deadlineMs)]);
+  let sink: SpeechSink | undefined;
+  let started = false, failed = false, aborted = false, seq = 0;
+  let buffered: Buffer[] = [];
+  function emit(target: SpeechSink, src: Buffer, offset: number, count: number) {
+    const packet = Buffer.alloc(16 + count);
+    packet.writeUInt32LE(1); packet.writeUInt32LE(target.id, 4); packet.writeUInt32LE(seq++, 8); packet.writeUInt32LE(2, 12);
+    src.copy(packet, 16, offset, offset + count);
+    target.binary(packet);
   }
-  if (!seq || held.length) throw Error();
+  const done = (async () => {
+    try {
+      let held: Buffer = Buffer.alloc(0), total = 0, produced = 0;
+      for await (const bytes of engine.speak(text, voice, runSignal)) {
+        runSignal.throwIfAborted();
+        held = held.length ? Buffer.concat([held, bytes]) : (Buffer.isBuffer(bytes) ? bytes : Buffer.from(bytes));
+        if (!started) {
+          const format = wavFormat(held);
+          if (!format) {
+            if (held.length > 65536) throw Error();
+            continue;
+          }
+          if (format.channels !== 1 || format.rate !== 24000) throw Error();
+          started = true;
+          held = held.subarray(format.start);
+          if (sink) sink.onStart();
+        }
+        while (held.length >= 2) {
+          runSignal.throwIfAborted();
+          const count = Math.min(16384, held.length & ~1);
+          total += count;
+          if (total > maxBytes) throw Error();
+          produced++;
+          if (sink) emit(sink, held, 0, count);
+          else buffered.push(Buffer.from(held.subarray(0, count)));
+          held = held.subarray(count);
+        }
+      }
+      if (!produced || held.length) throw Error();
+    } catch (error) {
+      failed = true;
+      buffered.length = 0;
+      throw error;
+    }
+  })();
+  done.catch(() => {});
+  return {
+    text,
+    voice,
+    release(id, binary, onStart) {
+      if (aborted || signal.aborted) return Promise.reject(signal.reason ?? new Error("aborted"));
+      if (failed || runSignal.aborted) {
+        buffered.length = 0;
+        return failed ? done : Promise.reject(runSignal.reason ?? new Error("aborted"));
+      }
+      sink = { id, binary, onStart };
+      if (started) {
+        sink.onStart();
+        const items = buffered;
+        buffered = [];
+        for (const chunk of items) {
+          if (aborted || runSignal.aborted) return Promise.reject(runSignal.reason ?? new Error("aborted"));
+          emit(sink, chunk, 0, chunk.length);
+        }
+      }
+      return done;
+    },
+    abort() {
+      if (aborted) return;
+      aborted = true;
+      buffered.length = 0;
+      cancel.abort();
+    },
+  };
 }
 
 const normalizedPrompt = (text: string) => text.trim().replace(/\s+/gu, " ");
@@ -104,29 +160,44 @@ function unsaid(text: string, said: string) {
 // An early answer promises more: the final message, or an empty frame that ends the take.
 // Until then an empty frame with more says that its last sentence was sent.
 function player(engine: SpeechEngine, send: Send, binary: (p: Buffer) => void) {
-  return async function play(request: Preview | Reply, speech: string, signal: AbortSignal, early?: Turn): Promise<boolean> {
+  return async function play(request: Preview | Reply, speech: string, signal: AbortSignal, early?: Turn, spec?: SpeculativeSpeech): Promise<boolean> {
     const preview = "type" in request;
     const chunks = preview ? [speech] : speechChunks(speech).map(chunk => chunk.toWellFormed());
-    if (!chunks.length) return false;
-    for (let i = 0; i < chunks.length && !signal.aborted; i++) {
-      const text = chunks[i]!;
-      const more = !!early || i + 1 < chunks.length;
-      const frame = { confirm_id: request.confirm_id, sentence_id: ++nextId,
-        ...preview ? { type: "speech.preview.audio" } : { type: "voice.reply.text", agent_key: request.agent_key, text, more } };
-      let error = "", started = false;
-      try {
-        const deadline = AbortSignal.timeout(preview ? 8000 : 30000);
-        await speak(engine, AbortSignal.any([signal, deadline]), request.voice, text, frame.sentence_id,
-          binary, () => { started = true; send({ ...frame, final: false }); }, 48000 * (preview ? 8 : 120));
-      } catch { error = "Voice unavailable"; }
-      if (signal.aborted) return true;
-      // The final message can still play after a failed early answer.
-      if (!early || !error) send({ ...frame, final: true, error });
-      else if (started) send({ ...frame, final: true, error: "" });
-      if (error) return true;
-      if (early) early.said += ` ${text}`;
+    if (!chunks.length) {
+      spec?.abort();
+      return false;
     }
-    return true;
+    let pre = spec && !preview && spec.text === chunks[0] && spec.voice === request.voice ? spec : undefined;
+    if (spec && !pre) spec.abort();
+    try {
+      for (let i = 0; i < chunks.length && !signal.aborted; i++) {
+        const text = chunks[i]!;
+        const more = !!early || i + 1 < chunks.length;
+        const frame = { confirm_id: request.confirm_id, sentence_id: ++nextId,
+          ...preview ? { type: "speech.preview.audio" } : { type: "voice.reply.text", agent_key: request.agent_key, text, more } };
+        let error = "", started = false;
+        try {
+          const onStart = () => { started = true; send({ ...frame, final: false }); };
+          if (i === 0 && pre) {
+            const pending = pre;
+            pre = undefined;
+            await pending.release(frame.sentence_id, binary, onStart);
+          } else {
+            const stream = startSpeech(engine, signal, request.voice, text, 48000 * (preview ? 8 : 120), preview ? 8000 : 30000);
+            await stream.release(frame.sentence_id, binary, onStart);
+          }
+        } catch { error = "Voice unavailable"; }
+        if (signal.aborted) return true;
+        // The final message can still play after a failed early answer.
+        if (!early || !error) send({ ...frame, final: true, error });
+        else if (started) send({ ...frame, final: true, error: "" });
+        if (error) return true;
+        if (early) early.said += ` ${text}`;
+      }
+      return true;
+    } finally {
+      pre?.abort();
+    }
   };
 }
 
@@ -259,21 +330,47 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       if (pendingDelta) scheduleDelta();
     });
   }
-  const sameConversation = ({ promoted }: Turn, base: Baseline, result: Baseline) => !base.conversation || base.awaitingHistory ||
+  const sameConversation = ({ promoted }: Turn, base: Baseline, result: SpeechCandidate) => !base.conversation || base.awaitingHistory ||
     (promoted ? result.transcript === base.transcript : result.conversation === base.conversation);
   // A newly readable transcript needs time evidence. Host time minus the local
   // elapsed time is a lower bound on when we sent, even across different clocks.
-  function sentSince({ startedAt }: Turn, base: Baseline, result: Baseline, recorded?: string | null) {
+  function sentSince({ startedAt }: Turn, base: Baseline, result: SpeechCandidate, recorded?: string | null) {
     const start = Date.parse(result.serverTime ?? "") - (result.receivedAt - startedAt);
     const time = Date.parse(recorded ?? "") + (recorded && /T\d\d:\d\d:\d\dZ$/.test(recorded) ? 999 : 0);
     if ((base.awaitingHistory || base.visible) && (!result.conversation || !(time + 1500 >= start))) return false;
     return !(time + 1500 < start);
   }
   // The spoken message in this page, never an older copy of it.
-  function sentPrompt(armed: Turn, base: Baseline, result: Baseline) {
+  function sentPrompt(armed: Turn, base: Baseline, result: SpeechCandidate) {
     const at = promptTurn(result.page, armed.prompt), asked = result.page?.turns[at];
     const before = base.page?.turns[promptTurn(base.page, armed.prompt)];
     return asked && before?.ts !== asked.ts && sentSince(armed, base, result, asked.ts) ? at : -1;
+  }
+  function earlyText(armed: Turn, base: Baseline, result: SpeechCandidate) {
+    if (!result.page || !sameConversation(armed, base, result)) return;
+    const at = sentPrompt(armed, base, result);
+    return at < 0 ? undefined : earlyAnswer(result.page, at);
+  }
+  function finalAnswer(armed: Turn, base: Baseline, result: SpeechCandidate, previousCandidate?: string) {
+    if (!sameConversation(armed, base, result) || (result.visible && !base.visible)) return;
+    const answer = result.answer;
+    if (!answer || answer.id === base.answer?.id) return;
+    const answerPrompt = answer.prompt ? normalizedPrompt(answer.prompt) : "";
+    if (answerPrompt && (answerPrompt !== armed.prompt ||
+        (answer.promptTime && answer.promptTime === base.answer?.promptTime && normalizedPrompt(base.answer.prompt ?? "") === armed.prompt))) return;
+    if (!result.visible && !sentSince(armed, base, result, answer.promptTime)) return;
+    if (result.visible && !answer.completedFooter && answer.id !== previousCandidate) return;
+    return answer;
+  }
+  function replayText(agent: AgentRecord, result: Pick<SpeechCandidate, "answer" | "page">) {
+    const { answer, page } = result;
+    const settled = ["idle", "done"].includes(agent.attention) && page?.activity !== "thinking" && page?.activity !== "working";
+    // Without a transcript, only a verified visible answer can play.
+    return !page || (settled && answer) ? speechText(answer?.text ?? "") : newestText(page, settled) ?? "";
+  }
+  function speculateFirst(signal: AbortSignal, voice: SpeechVoice, text: string | undefined) {
+    const chunk = text ? speechChunks(text)[0]?.toWellFormed() : undefined;
+    return chunk && !signal.aborted ? startSpeech(engine, signal, voice, chunk, 48000 * 120, 30000) : undefined;
   }
   // Without a transcript, Codex's completion footer below the spoken message shows that its work ended.
   // An older copy of the message that was still being worked on could end the same way.
@@ -294,26 +391,38 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       armed.dirtyKind = undefined;
       lastReadAt = performance.now();
       const usedPrev = !!prevPane;
-      let result = await read(armed.agent, signal, false, prevPane ? { before: prevPane } : undefined);
-      if (!result && usedPrev && !signal.aborted) {
-        prevPane = undefined;
-        result = await read(armed.agent, signal, false);
-      }
-      if (signal.aborted) return;
-      if (!result?.page) {
-        prevPane = undefined;
-        continue;
-      }
-      prevPane = result.verifiedPane;
-      if (result.notModified && result.etag && result.etag === checkedEtag) continue;
-      checkedEtag = result.etag;
-      if (!sameConversation(armed, base, result)) return;
-      const at = sentPrompt(armed, base, result), answer = at < 0 ? undefined : earlyAnswer(result.page, at);
-      if (answer) {
-        engine.wake(armed.request.voice);
-        armed.early = play(armed.request, answer, signal, armed).then(() => {
-          if (!signal.aborted) endReply(armed.request.agent_key, armed.request.confirm_id, "", true);
-        });
+      let spec: SpeculativeSpeech | undefined;
+      const onCandidate = (cand: SpeechCandidate) => {
+        spec?.abort();
+        spec = speculateFirst(signal, armed.request.voice, earlyText(armed, base, cand));
+      };
+      try {
+        let result = await read(armed.agent, signal, false, prevPane ? { before: prevPane } : { onCandidate });
+        if (!result && usedPrev && !signal.aborted) {
+          prevPane = undefined;
+          result = await read(armed.agent, signal, false);
+        }
+        if (signal.aborted) return;
+        if (!result?.page) {
+          prevPane = undefined;
+          continue;
+        }
+        prevPane = result.verifiedPane;
+        if (result.notModified && result.etag && result.etag === checkedEtag) continue;
+        checkedEtag = result.etag;
+        if (!sameConversation(armed, base, result)) return;
+        const answer = earlyText(armed, base, result);
+        if (answer) {
+          engine.wake(armed.request.voice);
+          armed.earlyPending = true;
+          const claimed = spec;
+          spec = undefined;
+          armed.early = play(armed.request, answer, signal, armed, claimed).then(() => {
+            if (!signal.aborted) endReply(armed.request.agent_key, armed.request.confirm_id, "", true);
+          }).finally(() => { armed.earlyPending = false; });
+        }
+      } finally {
+        spec?.abort();
       }
     }
   }
@@ -335,49 +444,59 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
       let pushReads = 0;
       let lastReadAt = 0;
       async function probe(): Promise<"spoken" | "stop" | "continue"> {
-        if (signal.aborted || !turn) return "spoken";
+        if (signal.aborted || !turn || turn !== currentTurn) return "spoken";
         turn.dirty = false;
         turn.dirtyKind = undefined;
         lastReadAt = performance.now();
         const usedPrev = !visible && !!prevPane;
-        let result = await read(turn.agent, signal, visible, usedPrev ? { before: prevPane } : undefined);
-        if (!result && usedPrev && !signal.aborted && turn) {
-          prevPane = undefined;
-          result = await read(turn.agent, signal, visible);
-        }
-        if (signal.aborted || !turn) return "spoken";
-        if (!result) {
-          prevPane = undefined;
+        let spec: SpeculativeSpeech | undefined;
+        const onCandidate = (cand: SpeechCandidate) => {
+          spec?.abort();
+          spec = undefined;
+          if (signal.aborted || !turn || turn !== currentTurn || turn.earlyPending) return;
+          const answer = finalAnswer(turn, base, cand, candidate);
+          if (!answer) return;
+          spec = speculateFirst(signal, turn.request.voice, unsaid(speechText(answer.text), turn.said));
+        };
+        try {
+          let result = await read(turn.agent, signal, visible, usedPrev ? { before: prevPane } : { onCandidate });
+          if (!result && usedPrev && !signal.aborted && turn === currentTurn) {
+            prevPane = undefined;
+            result = await read(turn.agent, signal, visible);
+          }
+          if (signal.aborted || !turn || turn !== currentTurn) return "spoken";
+          if (!result) {
+            prevPane = undefined;
+            return "continue";
+          }
+          prevPane = result.visible ? undefined : result.verifiedPane;
+          sawHistory ||= !result.awaitingHistory;
+          if (!sameConversation(turn, base, result) || (result.visible && !base.visible)) return "stop";
+          taken ||= ended && (sentPrompt(turn, base, result) >= 0 || endedOnScreen(turn, base, result));
+          visible = result.visible;
+          const previous = candidate;
+          candidate = result.answer?.id;
+          const answer = finalAnswer(turn, base, result, previous);
+          if (!answer) return "continue";
+          turn.spoken = true;
+          notifyWatch();
+          await turn.early;
+          if (signal.aborted || !turn || turn !== currentTurn) return "spoken";
+          const rest = unsaid(speechText(answer.text), turn.said);
+          if (rest) {
+            const claimed = spec;
+            spec = undefined;
+            await play(turn.request, rest, signal, undefined, claimed);
+            return "spoken";
+          }
+          // Nothing new to say so far. A later final can still be on its way.
+          turn.spoken = false;
+          notifyWatch();
+          taken = true;
           return "continue";
+        } finally {
+          spec?.abort();
         }
-        prevPane = result.visible ? undefined : result.verifiedPane;
-        sawHistory ||= !result.awaitingHistory;
-        if (!sameConversation(turn, base, result) || (result.visible && !base.visible)) return "stop";
-        taken ||= ended && (sentPrompt(turn, base, result) >= 0 || endedOnScreen(turn, base, result));
-        visible = result.visible;
-        const answer = result.answer;
-        const previous = candidate;
-        candidate = answer?.id;
-        if (!answer || answer.id === base.answer?.id) return "continue";
-        const answerPrompt = answer.prompt ? normalizedPrompt(answer.prompt) : "";
-        if (answerPrompt && (answerPrompt !== turn.prompt ||
-            (answer.promptTime && answer.promptTime === base.answer?.promptTime && normalizedPrompt(base.answer.prompt ?? "") === turn.prompt))) return "continue";
-        if (!visible && !sentSince(turn, base, result, answer.promptTime)) return "continue";
-        if (visible && !answer.completedFooter && answer.id !== previous) return "continue";
-        turn.spoken = true;
-        notifyWatch();
-        await turn.early;
-        if (signal.aborted || !turn) return "spoken";
-        const rest = unsaid(speechText(answer.text), turn.said);
-        if (rest) {
-          await play(turn.request, rest, signal);
-          return "spoken";
-        }
-        // Nothing new to say so far. A later final can still be on its way.
-        turn.spoken = false;
-        notifyWatch();
-        taken = true;
-        return "continue";
       }
       outer: for (const backoff of [0, 100, 250, 500, 1000, 1500, 1500]) {
         if (visible) {
@@ -497,7 +616,7 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     stop();
     sample.stop();
     const armed: Turn = { request, agent, prompt: normalizedPrompt(text), startedAt: 0,
-      sending: false, unbound: !agent.target, promoted: false, spoken: false, said: "", dirty: false };
+      sending: false, unbound: !agent.target, promoted: false, spoken: false, earlyPending: false, said: "", dirty: false };
     turn = armed;
     const signal = AbortSignal.any([start(), deadline]);
     const base = await read(agent, signal, false, talkVerify);
@@ -536,25 +655,39 @@ export function speechChannel(config: HttpTransportOptions, world: () => WorldMo
     const signal = start();
     replaying = agent;
     void (async () => {
-      const result = await read(agent, signal, false);
-      if (signal.aborted) return;
-      if (!result) {
-        stop();
-        unavailable(request.agent_key, request.confirm_id);
-        return;
-      }
-      const { answer, page } = result;
-      const settled = ["idle", "done"].includes(agent.attention) && page?.activity !== "thinking" && page?.activity !== "working";
-      // Without a transcript, only a verified visible answer can play.
-      const text = !page || (settled && answer) ? speechText(answer?.text ?? "") : newestText(page, settled) ?? "";
-      if (!text || !(await play(request, text, signal))) {
-        if (!signal.aborted) {
+      let spec: SpeculativeSpeech | undefined;
+      try {
+        const result = await read(agent, signal, false, {
+          onCandidate: cand => {
+            spec?.abort();
+            spec = speculateFirst(signal, request.voice, replayText(agent, cand));
+          },
+        });
+        if (signal.aborted) return;
+        if (!result) {
+          stop();
+          unavailable(request.agent_key, request.confirm_id);
+          return;
+        }
+        const text = replayText(agent, result);
+        if (!text) {
           stop();
           endReply(request.agent_key, request.confirm_id, "No reply to play.");
+          return;
         }
-        return;
+        const claimed = spec;
+        spec = undefined;
+        if (!(await play(request, text, signal, undefined, claimed))) {
+          if (!signal.aborted) {
+            stop();
+            endReply(request.agent_key, request.confirm_id, "No reply to play.");
+          }
+          return;
+        }
+        if (!signal.aborted) replaying = undefined;
+      } finally {
+        spec?.abort();
       }
-      if (!signal.aborted) replaying = undefined;
     })();
   }
   return { stop, replay, sync, talk, unavailable, notify, activeWatch };
