@@ -22,8 +22,9 @@ const FLAG_LOWER_DURATION := 0.30
 const FLAG_OFF_ALBEDO := Color("344549")
 const FLAG_AUDIO_RATE := 22050
 
-static var _flag_raise_wav: AudioStreamWAV
-static var _flag_lower_wav: AudioStreamWAV
+# Synthesize once at load so the first live status change only starts playback.
+static var _flag_raise_wav := _flag_click_stream(true)
+static var _flag_lower_wav := _flag_click_stream(false)
 
 var pose: StringName
 var raised := false
@@ -518,16 +519,12 @@ func _play_flag_click(up: bool) -> void:
 	if not is_instance_valid(_flag_sound):
 		return
 	_flag_flips += 1
-	_flag_sound.stream = _flag_click_stream(up)
+	_flag_sound.stream = _flag_raise_wav if up else _flag_lower_wav
 	if AudioDirector.has_output() and _flag_sound.is_inside_tree():
 		_flag_sound.play()
 
 
 static func _flag_click_stream(up: bool) -> AudioStreamWAV:
-	if up and _flag_raise_wav:
-		return _flag_raise_wav
-	if not up and _flag_lower_wav:
-		return _flag_lower_wav
 	var duration := 0.085 if up else 0.070
 	var primary := 1560.0 if up else 1040.0
 	var overtone := 3140.0 if up else 2090.0
@@ -548,8 +545,4 @@ static func _flag_click_stream(up: bool) -> AudioStreamWAV:
 		var sample := clampf(attack * (ring + latch), -1.0, 1.0)
 		bytes.encode_s16(i * 2, roundi(26000.0 * sample))
 	stream.data = bytes
-	if up:
-		_flag_raise_wav = stream
-	else:
-		_flag_lower_wav = stream
 	return stream
