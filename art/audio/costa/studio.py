@@ -259,7 +259,7 @@ def _cricket_phrase(rng: Generator, hz: float, pulses: int, pulse_dur: float, sp
         tone = np.sin(phase) + .07 * np.sin(2.0 * phase + .3)
         brush = .12 * band(rng, u, f_pulse, 240)
         amp = (.82 + .18 * np.sin(np.pi * (k + .5) / max(pulses, 1))) * rng.uniform(.92, 1.08)
-        place(out, k * spacing + rng.uniform(-.002, .002), amp * (tone + brush) * env)
+        place(out, .004 + k * spacing + rng.uniform(-.002, .002), amp * (tone + brush) * env)
     return out
 
 
@@ -286,7 +286,8 @@ def night() -> Sound:
 
     # Far-field warm evening cicada shimmer drifting gently through coastal rosemary.
     cicada_env = np.clip((drift(rng, t, (1, 2, 3), .52) - .68) / .84, 0.0, 1.4) ** 1.4
-    shimmer = .74 + .26 * np.sin(TAU * 16.2 * t + rng.uniform(0, TAU))
+    shimmer_hz = round(16.2 * seconds) / seconds
+    shimmer = .74 + .26 * np.sin(TAU * shimmer_hz * t + rng.uniform(0, TAU))
     x += .068 * band(rng, t, 3680, 260) * shimmer * cicada_env
 
     # Three distant soft Mediterranean cricket voices singing in natural hillside clusters.
