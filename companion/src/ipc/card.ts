@@ -24,7 +24,11 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
   engine: SpeechEngine, sample = voicePreview(engine, signal, send, binary)) {
   const transport = createHttpTransport(config);
   const session = (agent: AgentRecord) => createNativeClient({ transport }, agent.machineId).sessions.get(agent.paneId);
-  const preconnect = () => { if (!config.fetchImpl) fetch.preconnect?.(config.url); };
+  // check() fires 3 concurrent requests (health, passive, prompt); pre-open 3 TLS sockets while recording.
+  const preconnect = () => {
+    if (config.fetchImpl || !fetch.preconnect) return;
+    for (let i = 0; i < 3; i++) fetch.preconnect(config.url);
+  };
   let voice: Awaited<ReturnType<typeof dictation>> | undefined;
   let take: Take | undefined;
   let paste: Paste | undefined;
@@ -161,7 +165,7 @@ export function deskCard(config: HttpTransportOptions, voiceConfig: VoiceConfig,
   async function submitBroadcast(bound: Take & Broadcast, text: string, owner: AbortSignal): Promise<DeliveryOutcome> {
     if (take !== bound || owner.aborted) return { error: changed, sent: 0, skipped: bound.total };
     const deadline = deliveryDeadline(owner);
-    const loadPassive = cachedPassiveLoader(transport);
+    const loadPassive = cachedPassiveLoader(transport, deadline);
     const drivePromise = canDrive(transport, deadline).catch(() => false);
     try {
       const results = await Promise.all([...bound.targets].map(async t => {

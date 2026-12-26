@@ -153,9 +153,10 @@ function healthOk(port: number, prefix: string): Promise<boolean> {
 }
 
 let activeServer: RunningServer | undefined;
-let starting: { stamp: string; promise: Promise<RunningServer> } | undefined;
+let starting: { stamp: string; controller: AbortController; promise: Promise<RunningServer> } | undefined;
 let activeRequests = 0;
 let idleTimer: ReturnType<typeof setTimeout> | undefined;
+const MAX_RESPONSE_BYTES = 1024 * 1024;
 
 function scheduleIdle() {
   clearTimeout(idleTimer);
@@ -165,8 +166,10 @@ function scheduleIdle() {
   }
 }
 
-async function launchOnce(files: Installation & { server: string }): Promise<RunningServer> {
+async function launchOnce(files: Installation & { server: string }, cancel: AbortSignal): Promise<RunningServer> {
+  if (cancel.aborted) throw new Error("Server start cancelled");
   const port = await freePort();
+  if (cancel.aborted) throw new Error("Server start cancelled");
   const prefix = `/${randomBytes(16).toString("hex")}`;
   const args = tiedToParent([
     files.server,
@@ -201,11 +204,14 @@ async function launchOnce(files: Installation & { server: string }): Promise<Run
     if (activeServer?.child === child) activeServer = undefined;
     return code;
   });
+  const onCancel = () => kill();
+  cancel.addEventListener("abort", onCancel, { once: true });
   try {
     writeFileSync(record, String(process.pid), { mode: 0o600 });
     const deadline = Date.now() + START_TIMEOUT_MS;
-    while (!dead && Date.now() < deadline) {
+    while (!dead && !cancel.aborted && Date.now() < deadline) {
       if (await healthOk(port, prefix)) {
+        if (cancel.aborted) throw new Error("Server start cancelled");
         const running: RunningServer = {
           port, prefix, stamp: files.stamp, child, exited,
           get dead() { return dead; },
@@ -221,14 +227,16 @@ async function launchOnce(files: Installation & { server: string }): Promise<Run
     kill();
     await exited;
     throw error;
+  } finally {
+    cancel.removeEventListener("abort", onCancel);
   }
 }
 
-async function startServer(files: Installation & { server: string }): Promise<RunningServer> {
+async function startServer(files: Installation & { server: string }, cancel: AbortSignal): Promise<RunningServer> {
   let lastError: unknown;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 3 && !cancel.aborted; attempt++) {
     try {
-      return await launchOnce(files);
+      return await launchOnce(files, cancel);
     } catch (error) {
       lastError = error;
     }
@@ -241,8 +249,9 @@ async function ensureServer(files: Installation & { server: string }): Promise<R
   if (activeServer && (activeServer.dead || activeServer.stamp !== files.stamp)) await stopLocal();
   if (starting && starting.stamp === files.stamp) return starting.promise;
   if (starting && starting.stamp !== files.stamp) await stopLocal();
-  const promise = startServer(files);
-  const entry = { stamp: files.stamp, promise };
+  const controller = new AbortController();
+  const promise = startServer(files, controller.signal);
+  const entry = { stamp: files.stamp, controller, promise };
   starting = entry;
   const clear = () => { if (starting === entry) starting = undefined; };
   promise.then(clear, clear);
@@ -260,6 +269,7 @@ export async function stopLocal(): Promise<void> {
   idleTimer = undefined;
   const pending = starting;
   starting = undefined;
+  pending?.controller.abort();
   const own = activeServer;
   activeServer = undefined;
   if (own) {
@@ -336,7 +346,16 @@ function postInference(server: RunningServer, wav: Buffer, signal?: AbortSignal)
       },
     }, res => {
       const chunks: Buffer[] = [];
-      res.on("data", chunk => chunks.push(chunk));
+      let total = 0;
+      res.on("data", chunk => {
+        total += chunk.length;
+        if (total > MAX_RESPONSE_BYTES) {
+          req.destroy();
+          finish(() => reject(new Error("Local transcription failed")));
+          return;
+        }
+        chunks.push(chunk);
+      });
       res.on("end", () => finish(() => resolve({ status: res.statusCode ?? 0, body: Buffer.concat(chunks).toString("utf8") })));
       res.on("error", err => finish(() => reject(err)));
     });
@@ -398,8 +417,9 @@ export async function transcribeLocal(wav: Uint8Array, signal?: AbortSignal): Pr
     activeRequests++;
     clearTimeout(idleTimer);
     let serverResponded = false;
+    let server: RunningServer | undefined;
     try {
-      const server = await untilSignal(ensureServer(files as Installation & { server: string }), signal);
+      server = await untilSignal(ensureServer(files as Installation & { server: string }), signal);
       const { status, body } = await postInference(server, input, signal);
       serverResponded = true;
       if (status === 200) {
@@ -413,7 +433,7 @@ export async function transcribeLocal(wav: Uint8Array, signal?: AbortSignal): Pr
         throw new DOMException("Transcription cancelled", "AbortError");
       }
       if (!serverResponded) {
-        await stopLocal();
+        if (!server || activeServer === server) await stopLocal();
         if (files.cli) return transcribeViaCli(files.cli, files.model, input, signal);
       }
       throw new Error("Local transcription failed");
