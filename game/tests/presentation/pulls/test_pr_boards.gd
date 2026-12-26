@@ -448,3 +448,19 @@ func test_cabinet_identifies_the_workspace_and_advertises_page_keys() -> void:
 	check("Garden w1" in text, "The plate uses the room name")
 	check("PG UP" in text and "PG DN" in text, "Both keyboard controls are visible")
 	_done()
+
+
+func test_looking_away_while_lifted_cannot_sink_the_card_after_a_reorder() -> void:
+	_office(false)
+	var board := boards[0]
+	_show([_row(3), _row(2)])
+	board.update_view(null, true)
+	var card := _card(3)
+	card.aim(true)
+	_animate()
+	_show([_row(2), _row(3)])
+	board.update_view(null, false)
+	card.aim(false)
+	_animate()
+	check(card.position.is_equal_approx(PrBoard.slot(1)), "The new slot still sits on top of the felt")
+	_done()
