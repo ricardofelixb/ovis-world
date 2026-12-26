@@ -267,3 +267,32 @@ func test_settings_shows_alt_talk_shortcut() -> void:
 	card.free()
 	comfort.call("remap", "talk", prev_talk)
 	comfort.set("_path", prev_path)
+
+
+func test_broadcast_countdown_survives_mid_recording_drop_and_cancels_on_timeout() -> void:
+	var agents := {"a": _agent("a", "Alba"), "b": _agent("b", "Beryl")}
+	_mount(agents)
+	check(talk.handle(_key(KEY_V, true), "", -1), "start broadcast")
+	check("left" not in status.text, "no countdown before final 30s")
+	_feed_audio()
+	talk.mic._deadline = Time.get_ticks_msec() + 14500
+	talk.mic._process(0.016)
+	check("Floor 01 · 2 agents listening · 15s left" in status.text and "Alt+V send" in status.text,
+		"broadcast banner shows countdown: " + status.text)
+
+	var updated := agents.duplicate(true)
+	updated["b"]["pendingPrompt"] = true
+	session.mirror.apply({
+		"type": "world.snapshot", "rev": 2,
+		"machines": {"m1": {"name": "Sky", "state": "connected", "freshness": "live", "drive": true, "speech": false}},
+		"agents": updated,
+	})
+	check("Floor 01 · 1 agent listening · 1 skipped · 15s left" in status.text and "Alt+V send" in status.text,
+		"countdown survives mid-recording drop: " + status.text)
+
+	talk.mic._deadline = Time.get_ticks_msec() - 1
+	talk.mic._process(0.016)
+	check(not talk.mic.recording and peer.clips.is_empty() and status.text == "Recording timed out. Not sent.",
+		"broadcast cancels on timeout: " + status.text)
+	check(peer.frames.any(func(f: Dictionary) -> bool: return f.type == "voice.cancel"), "voice.cancel emitted on broadcast timeout")
+	_cleanup()

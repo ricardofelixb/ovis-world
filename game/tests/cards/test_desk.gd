@@ -722,6 +722,32 @@ func test_dictation_is_bound_on_press_and_never_submits() -> void:
 	session.free()
 
 
+func test_seated_dictation_shows_30s_countdown_and_transcribes_on_timeout() -> void:
+	_seat()
+	desk.begin()
+	_ready_input()
+	var pcm := PackedVector2Array()
+	pcm.resize(4000)
+	_key(KEY_SPACE, "", true, true)
+	check(desk.mic.recording and desk._glyph.text == "●  Listening   ·   Esc cancel", "initial seated listening label has no countdown")
+	desk.mic.feed(pcm, 16000)
+	desk.mic._deadline = Time.get_ticks_msec() + 29500
+	desk.mic._process(0.016)
+	check(desk.mic.recording and desk._glyph.text == "●  Listening · 30s left   ·   Esc cancel",
+		"seated listening label shows 30s countdown: " + desk._glyph.text)
+	desk.mic._deadline = Time.get_ticks_msec() - 1
+	desk.mic._process(0.016)
+	check(not desk.mic.recording and peer.clips.size() == 1 and "Transcribing" in desk.notice.text,
+		"seated timeout still transcribes and sends clip without cancelling")
+	check(not peer.frames.any(func(frame: Dictionary) -> bool: return frame.type == "voice.cancel"),
+		"seated timeout does not emit voice.cancel")
+	peer.received.emit({"type":"voice.end", "clip_id":peer.clips[-1], "error":""})
+	_key(KEY_SPACE, "", true, true)
+	check(desk.mic.recording and desk._glyph.text == "●  Listening   ·   Esc cancel",
+		"next seated take resets listening label: " + desk._glyph.text)
+	session.free()
+
+
 func test_grant_loss_during_blur_requires_a_new_gesture() -> void:
 	_seat()
 	for reason: String in ["denied", "different grant", "permission", "identity"]:
