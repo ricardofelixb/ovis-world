@@ -571,3 +571,19 @@ func test_far_boards_prepare_the_cards_without_moving_or_targeting_them() -> voi
 	_stand(5, 12.0)
 	check(controls.pointer.targets.all(func(t: Desktop.Target) -> bool: return not t.card), "Drop targets after leaving")
 	_done()
+
+
+func test_board_updates_status_in_place_until_you_look_away() -> void:
+	_office()
+	_stand(3)
+	_show([_row(3, "ready"), _row(4), _row(2), _row(1)])
+	check(_board().card_at(1) == _card(3) and _card(3)._badge.text == "READY", "Read the fresh status in place")
+	_show([_row(2), _row(3), _row(5), _row(4)])
+	check(not _card(1) and _board().card_at(3) == _card(5), "A new card takes the vacated slot")
+	check(controls._action_target().card == _card(3), "The same PR stays under the pointer")
+	controls.walk.eye.rotate_y(PI)
+	controls.advance(0.05)
+	check(_board().card_at(0) == _card(2) and _board().card_at(3) == _card(4), "Use only the latest order after looking away")
+	_stand(2)
+	check(controls._action_target().card == _card(2), "Pick targets follow the new order")
+	_done()
