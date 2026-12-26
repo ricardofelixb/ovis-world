@@ -26,6 +26,11 @@ func setup(prefs: Comfort) -> void:
 		var duration: float = params[1]
 		var noise: float = params[2]
 		_streams[cue] = _sound(hz, duration, noise)
+	# Short mechanical samples share the existing Foley volume control.
+	_streams.lift = preload("res://core/audio/stems/asmr_alpha_7.wav")
+	_streams.seat = preload("res://core/audio/stems/asmr_enter_2.wav")
+	_streams.stamp = preload("res://core/audio/stems/asmr_space_1.wav")
+	_streams.turn = preload("res://core/audio/stems/key_2.wav")
 	add_child(_hover)
 	_hover.bus = &"Foley"
 	_hover.stream = _streams.hover
@@ -82,6 +87,7 @@ func play(cue: String) -> void:
 		return
 	if _streams.has(cue):
 		_click.stream = _streams[cue]
+		_click.pitch_scale = 0.64 if cue == "stamp" else 1.0
 		if AudioDirector.has_output():
 			_click.play()
 

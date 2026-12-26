@@ -7,6 +7,7 @@ extends CanvasLayer
 
 ## The player picked a card up or let it go. The flight back doesn't hold them.
 signal holding_changed
+signal returned
 ## The player stepped to another card on the same board while holding one.
 signal stepped(card_id: String)
 
@@ -97,9 +98,7 @@ func _build() -> void:
 	_back.rotation.x = PI
 	for finish: Material in [PrBoard.Joinery.WOOD, PrBoard.Joinery.BRASS, Card._mesh("plate").surface_get_material(0)]:
 		var part := MeshInstance3D.new()
-		var box := BoxMesh.new()
-		box.material = finish
-		part.mesh = box
+		part.material_override = finish
 		_back.add_child(part)
 		_boxes.append(part)
 	_back.add_child(_lamp)
@@ -285,11 +284,13 @@ func _fit() -> void:
 	var pixel := Card.SIZE.x / pixels.x
 	var size := Vector2(pixels) * pixel
 	_reach = pixel * screen.y / 2 / tan(deg_to_rad(_eye.fov) / 2)
-	(_sheet.mesh as QuadMesh).size = size
-	_sheet.position.z = FACE
-	for i in 3:
-		var rim: float = [0.0, 0.009, 0.0115][i]
-		(_boxes[i].mesh as BoxMesh).size = Vector3(size.x - 2 * rim, size.y - 2 * rim, 0.008 + 0.002 * i)
+	if (_sheet.mesh as QuadMesh).size != size:
+		(_sheet.mesh as QuadMesh).size = size
+		_sheet.position.z = FACE
+		for i in 3:
+			var rim: float = [0.0, 0.008, 0.012][i]
+			var plate := Vector3(size.x - 2 * rim, size.y - 2 * rim, 0.008 + 0.002 * i)
+			_boxes[i].mesh = Card.Fittings.plate(plate, 0.026 - rim, _boxes[i].material_override)
 	_lamp.position.y = size.y / 2 - 0.058
 	_pose()
 
@@ -298,6 +299,7 @@ func _process(delta: float) -> void:
 	_flight = move_toward(_flight, 1.0 if holding else 0.0, delta / (OPEN_SECONDS if holding else CLOSE_SECONDS))
 	if not holding and is_zero_approx(_flight):
 		_drop()
+		returned.emit()
 		return
 	_pose()
 	if holding and _flight >= 1.0:
@@ -312,7 +314,10 @@ func _pose() -> void:
 	_lens.fov = _eye.fov
 	_lens.near = _eye.near
 	var held := _eye.global_transform.translated_local(Vector3(0, 0, -_reach - FACE))
-	_hand.global_transform = _card.global_transform.interpolate_with(held, along).rotated_local(Vector3.LEFT, PI * along)
+	var arc := sin(PI * along)
+	var grip := _card.global_transform.interpolate_with(held, along)
+	grip.origin += _eye.global_basis.y * 0.065 * arc
+	_hand.global_transform = grip.rotated_local(Vector3.BACK, 0.078 * arc).rotated_local(Vector3.LEFT, PI * along)
 	# Each side is only there while it faces the player, so no print is ever mirrored.
 	var front := _hand.global_basis.z.dot(_lens.global_position - _hand.global_position) > 0
 	_front.visible = front

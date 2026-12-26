@@ -3,6 +3,8 @@ extends Node3D
 ## A small sibling of the lobby directory that stands in one office room and
 ## shows its workspace's open pull requests. Origin on the floor, facing +Z.
 
+signal struck
+
 const Card = preload("pr_card.gd")
 const Board = preload("operations_board.gd")
 const Joinery = preload("res://worlds/shared/joinery.gd")
@@ -126,6 +128,20 @@ func face() -> Transform3D:
 	return _face.global_transform
 
 
+# Frame the crown and keys with room for the reticle, even on narrow windows.
+func reading_fov(eye: Camera3D) -> float:
+	var screen := eye.get_viewport().get_visible_rect().size
+	var view := eye.global_transform.looking_at(face().origin).affine_inverse() * face()
+	var slope := 0.0
+	for x: int in [-1, 1]:
+		for y: int in [-1, 1]:
+			var p := view * Vector3(x * SIZE.x / 2, y * SIZE.y / 2, 0.1)
+			if p.z >= 0:
+				return 180
+			slope = maxf(slope, maxf(absf(p.x) * screen.y / screen.x, absf(p.y)) / -p.z)
+	return rad_to_deg(2 * atan(slope * 1.17))
+
+
 func card_at(index: int) -> Card:
 	return ordered[index] if index >= 0 and index < ordered.size() else null
 
@@ -214,6 +230,7 @@ func _place_cards(rows: Array, still: bool, collect := false) -> void:
 		var card: Card = cards.get(id)
 		if not card:
 			card = Card.new()
+			card.struck.connect(struck.emit)
 			_face.add_child(card)
 			card.position = slot(i)
 			if not still:

@@ -206,6 +206,9 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	held.setup(_session, binder.pr_boards, walk.eye)
 	held.holding_changed.connect(_menu_visibility_changed)
 	held.stepped.connect(_on_card_stepped)
+	held.returned.connect(feedback.play.bind("seat"))
+	for board in binder.pr_boards.boards:
+		board.struck.connect(feedback.play.bind("stamp"))
 	binder.pr_boards.changed.connect(_refresh_cards)
 	add_child(picker)
 	# Shots and offline fixtures have no mounted launcher. They can inject a
@@ -615,14 +618,14 @@ func _page(board: PrBoard, delta: int) -> void:
 	if _binder.pr_boards.page_board(board, delta):
 		if board == _focused_board:
 			_board_page_edge = 0
-		feedback.play("click")
+		feedback.play("turn")
 
 
 func _pick_up(target: Target) -> void:
 	var keep_board := _focused_board if target.board == _focused_board else null
 	var keep_slot := _focused_slot
 	lift.cancel_restore()
-	feedback.play("click")
+	feedback.play("lift")
 	_cancel()
 	walk.stop()
 	_drag = false
@@ -694,6 +697,8 @@ func _open_pr_board() -> void:
 
 
 func _focus_pr_board(board: PrBoard, jumped := false) -> void:
+	_playing = true
+	walk.stop()
 	_focused_board = board
 	_update_board_view()
 	_board_page_edge = -999
@@ -733,13 +738,13 @@ func _step_pr_board(delta: int) -> void:
 	if next >= count:
 		if _binder.pr_boards.page_board(_focused_board, 1):
 			_board_page_edge = 0
-			feedback.play("click")
+			feedback.play("turn")
 			return
 		next = posmod(next, count)
 	elif next < 0:
 		if _binder.pr_boards.page_board(_focused_board, -1):
 			_board_page_edge = -1
-			feedback.play("click")
+			feedback.play("turn")
 			return
 		next = posmod(next, count)
 	_focused_slot = next
@@ -938,11 +943,15 @@ func advance(delta: float) -> void:
 		eye.rotation.x = lerpf(eye.rotation.x, pitch, amount)
 	walk.step(delta, stick, Input.is_key_pressed(KEY_SHIFT))
 	if _playing and walk.standing:
+		var normal := walk.fov + SPRINT_FOV * walk.sprint_fov_blend
+		var lens := minf(normal, _focused_board.reading_fov(walk.eye)) if _focused_board else normal
 		if _session.reduced_motion:
-			walk.eye.fov = walk.fov
+			walk.eye.fov = minf(lens, walk.fov)
+		elif _focused_board or walk.eye.fov < walk.fov:
+			var eased := lerpf(walk.eye.fov, lens, 1 - exp(-10 * delta))
+			walk.eye.fov = lens if absf(lens - eased) < 0.02 else eased
 		else:
-			var target_fov := walk.fov + SPRINT_FOV * walk.sprint_fov_blend
-			walk.eye.fov = move_toward(walk.eye.fov, target_fov, 30 * delta)
+			walk.eye.fov = move_toward(walk.eye.fov, lens, 30 * delta)
 	_motion_blur.advance(delta, _session.graphics.motion_blur,
 		not _session.reduced_motion and walk.standing and not pointer.active)
 	_sync_cursor(delta)

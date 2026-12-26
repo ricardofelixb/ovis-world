@@ -3,6 +3,8 @@ extends Node3D
 ## One pull request on a room's board. The lamp says how it stands. Green is
 ## clearly the brightest and red the darkest, so they differ without hue too.
 
+signal struck
+
 const Fittings = preload("pr_fittings.gd")
 const Idle = preload("res://worlds/shared/idle_screen.gd")
 const Board = preload("operations_board.gd")
@@ -238,6 +240,7 @@ func _press(animate: bool) -> void:
 		tween.tween_property(_stamp, "scale", _stamp.scale, STAMP_SECONDS)
 		_stamp.position.z = 0.14
 		_stamp.scale *= 1.5
+		tween.chain().tween_callback(struck.emit)
 
 
 ## A brass edge while the player's gaze rests on it.

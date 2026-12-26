@@ -725,7 +725,7 @@ func test_keyboard_frames_the_cabinet_and_restores_the_walking_lens() -> void:
 	_office(false)
 	_stand(4)
 	var eye := controls.walk.eye
-	var walking := eye.fov
+	var walking := controls.walk.fov
 	_chord_p()
 	for tick in 30:
 		controls.advance(0.05)
