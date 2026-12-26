@@ -65,8 +65,8 @@ func _world(name: StringName) -> void:
 	loader.switch_to(name)
 
 
-func _office() -> void:
-	_world(&"meridian")
+func _office(world: StringName = &"meridian") -> void:
+	_world(world)
 	# The fixture puts Atlas on floor 1 regardless of saved machine order.
 	loader.binder.seating.configure("")
 	controls = Desktop.new()
@@ -1016,3 +1016,36 @@ func test_laptop_keeps_workspace_notebook_and_shortcuts() -> void:
 	controls._cancel()
 	_teardown()
 	NavigationServer3D.free_rid(map)
+
+
+func test_every_laptop_is_reachable_with_a_full_lounge() -> void:
+	for world: StringName in [&"meridian", &"selva", &"costa", &"vinter"]:
+		_office(world)
+		var map := _navigation_map()
+		var binder := loader.binder
+		var agents := session.mirror.agents.duplicate(true)
+		for i in binder.seating.LOUNGE_SEATS:
+			var key := "p%d" % i
+			agents[key] = {"key":key, "machineId":"m1", "workspaceId":"w1", "paneId":key,
+				"freshness":"live", "attention":"working"}
+		session.mirror.apply({"type":"world.snapshot", "rev":2, "machines":session.mirror.machines.duplicate(true), "agents":agents})
+		session.reduced_motion = false
+		for i in binder.seating.LOUNGE_SEATS:
+			controls.breaks.toggle("p%d" % i)
+		controls.breaks.toggle("a")
+		check(binder.seating.location("a").y <= 12, "a full lounge leaves the desk untouched")
+		for frame in 240:
+			binder._process(0.1)
+		session.reduced_motion = true
+		for i in binder.seating.LOUNGE_SEATS:
+			var key := "p%d" % i
+			var slot := binder.seating.location(key).y
+			var station := binder.stations[slot - 1]
+			check(slot > 12 and station.cues.actor.position.is_zero_approx(), "settled at a laptop")
+			controls._jump_to(key)
+			root.push_input(_key(KEY_E))
+			check(controls.walk.seated and session.focused_agent_key == key, "%s laptop %d" % [world, slot])
+			controls._cancel()
+			controls.advance(1)
+		_teardown()
+		NavigationServer3D.free_rid(map)
