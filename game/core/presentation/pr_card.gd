@@ -37,12 +37,13 @@ var data := {}
 var dimmed := false
 var slot := -1
 var _plate: MeshInstance3D
+var _bezel := MeshInstance3D.new()
 var _lens := MeshInstance3D.new()
 var _number: Label3D
 var _badge: Label3D
 var _title: Label3D
 var _stamp: Node3D
-var _stamp_at := Vector2(0.3, 0.05)
+var _stamp_at := Vector2(0.3, 0.061)
 var _stamp_scale := 1.0
 var _edge: MeshInstance3D
 var _tween: Tween
@@ -50,7 +51,7 @@ var _tween: Tween
 
 func _init() -> void:
 	_plate = _add(MeshInstance3D.new(), _mesh("plate"))
-	_mount(_add(MeshInstance3D.new(), _mesh("bezel")), 0.007)
+	_mount(_add(_bezel, _mesh("bezel")), 0.007)
 	_mount(_add(_lens, null), 0.011)
 	_number = _text(0.044, Vector3(-0.345, 0.062, 0.0075), Board.GOLD)
 	_badge = _text(0.032, Vector3(0.440, 0.062, 0.0075), Board.GOLD)
@@ -112,9 +113,9 @@ static func _mesh(part: String) -> Mesh:
 			finish.emission_enabled = true
 			finish.emission = Board.GOLD
 			finish.emission_energy_multiplier = 0.5
-		"bezel":
+		"bezel", "review":
 			mesh = _disc(0.031, 0.006)
-			finish.albedo_color = Color("0b1112")
+			finish.albedo_color = Board.GOLD if part == "review" else Color("0b1112")
 			finish.roughness = 0.4
 		"stamp":
 			mesh = _box(Vector3(0.262, 0.066, 0.006))
@@ -143,7 +144,7 @@ static func looks() -> Node3D:
 		var card := new()
 		all.add_child(card)
 		card.position.y = all.get_child_count() * SIZE.y
-		card.show_card({"number":0, "title":state, "state":state}, false, true)
+		card.show_card({"number":0, "title":state, "state":state, "review_requested":state == "ready"}, false, true)
 		card.aim(true)
 	return all
 
@@ -186,10 +187,13 @@ func show_card(next: Dictionary, dim: bool, still: bool) -> void:
 
 
 func _show_badge(next: Dictionary, merged: bool, dim: bool) -> void:
+	var requested: bool = not merged and next.get("review_requested", false)
+	_bezel.mesh = _mesh("review" if requested and not dim else "bezel")
+	_badge.pixel_size = (0.042 if requested else 0.032) / _badge.font_size
 	if merged:
 		_badge.text = ""
 		return
-	var badge_key: String = "review_requested" if next.get("review_requested", false) else str(next.get("reason", next.state))
+	var badge_key: String = "review_requested" if requested else str(next.get("reason", next.state))
 	if not BADGES.has(badge_key):
 		badge_key = str(next.state)
 	var spec: Array = BADGES.get(badge_key, [])
@@ -205,7 +209,7 @@ func _press(animate: bool) -> void:
 	_stamp = Node3D.new()
 	add_child(_stamp)
 	_stamp.position = Vector3(_stamp_at.x, _stamp_at.y, 0.011)
-	_stamp.rotation.z = deg_to_rad(7)
+	_stamp.rotation.z = deg_to_rad(2)
 	_stamp.scale = Vector3.ONE * _stamp_scale
 	var plate := _add(MeshInstance3D.new(), _mesh("stamp"))
 	plate.reparent(_stamp, false)
