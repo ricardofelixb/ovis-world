@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { expect, test } from "bun:test";
 import { existsSync, readdirSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, rm, symlink } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -9,12 +9,17 @@ import { engineBinary, voiceInstaller, voiceRelease, type VoiceRelease } from ".
 import { SPEECH_VOICES } from "../../src/voice/speech";
 import { fakeDownload } from "./fake-download";
 
-let root: string, dir: string;
-beforeEach(async () => { root = await mkdtemp(join(tmpdir(), "voice install $-")); dir = join(root, "voice"); });
-afterEach(async () => { await chmod(root, 0o700); await rm(root, { recursive: true, force: true }); });
+async function tempInstall() {
+  const root = await mkdtemp(join(tmpdir(), "voice install $-"));
+  return { root, dir: join(root, "voice"), async [Symbol.asyncDispose]() {
+    await chmod(root, 0o700);
+    await rm(root, { recursive: true, force: true });
+  } };
+}
 
 test("installs the engine and model files only when asked, and reports every byte", async () => {
-  using f = await fakeDownload(root);
+  await using t = await tempInstall();
+  using f = await fakeDownload(t.root);
   expect(f.status()).toBe("absent");
   expect(f.requests).toBeEmpty();
   const progress: [number, number][] = [];
@@ -22,9 +27,9 @@ test("installs the engine and model files only when asked, and reports every byt
   expect(f.status()).toBe("installing");
   await installing;
   expect(f.status()).toBe("installed");
-  const home = dirname(dirname(engineBinary(dir, f.release)));
+  const home = dirname(dirname(engineBinary(t.dir, f.release)));
   expect(await readFile(join(home, "hub/embeddings/vera.safetensors"), "utf8")).toBe("vera");
-  expect(readdirSync(dir)).toEqual([home.slice(dir.length + 1)]);
+  expect(readdirSync(t.dir)).toEqual([home.slice(t.dir.length + 1)]);
   expect(existsSync(join(home, "engine.tar.gz"))).toBeFalse();
   expect(progress.at(-1)).toEqual([f.total, f.total]);
   expect(progress.every(([received], i) => !i || received >= progress[i - 1]![0])).toBeTrue();
@@ -33,8 +38,9 @@ test("installs the engine and model files only when asked, and reports every byt
 });
 
 test("a file that doesn't match its sha256 never installs, and a retry fetches only what is missing", async () => {
+  await using t = await tempInstall();
   let damaged = true;
-  using f = await fakeDownload(root, (path, bytes) => damaged && path === "hub/model.safetensors" ? new Response(Buffer.alloc(bytes.length, "other")) : undefined);
+  using f = await fakeDownload(t.root, (path, bytes) => damaged && path === "hub/model.safetensors" ? new Response(Buffer.alloc(bytes.length, "other")) : undefined);
   await expect(f.install()).rejects.toMatchObject({ reason: "checksum" });
   expect(f.status()).toBe("absent");
   damaged = false;
@@ -46,14 +52,16 @@ test("a file that doesn't match its sha256 never installs, and a retry fetches o
 });
 
 test.each(["short", "long"])("a %s file fails its check", async kind => {
-  using f = await fakeDownload(root, (path, bytes) => path.startsWith("hub") ? new Response(kind === "short" ? bytes.slice(1) : Buffer.concat([bytes, bytes])) : undefined);
+  await using t = await tempInstall();
+  using f = await fakeDownload(t.root, (path, bytes) => path.startsWith("hub") ? new Response(kind === "short" ? bytes.slice(1) : Buffer.concat([bytes, bytes])) : undefined);
   await expect(f.install()).rejects.toMatchObject({ reason: "checksum" });
   expect(f.status()).toBe("absent");
 });
 
 test.each(["refused", "stalled", "cut", "unavailable"])("a %s connection is a network failure and a retry works", async kind => {
+  await using t = await tempInstall();
   let broken = true;
-  using f = await fakeDownload(root, (path, bytes) => {
+  using f = await fakeDownload(t.root, (path, bytes) => {
     if (!broken || path !== "hub/model.safetensors") return;
     if (kind === "unavailable") return new Response(null, { status: 503 });
     return new Response(new ReadableStream({ start(controller) {
@@ -72,32 +80,34 @@ test.each(["refused", "stalled", "cut", "unavailable"])("a %s connection is a ne
 });
 
 test("cancelling stops the download, keeps nothing and allows a retry", async () => {
+  await using t = await tempInstall();
   let slow = true;
-  using f = await fakeDownload(root, (path, bytes) => slow && path === "hub/model.safetensors"
+  using f = await fakeDownload(t.root, (path, bytes) => slow && path === "hub/model.safetensors"
     ? new Response(new ReadableStream({ start(controller) { controller.enqueue(bytes.slice(0, 1000)); } })) : undefined);
   const cancel = new AbortController();
   const installing = f.install(cancel.signal, received => { if (received > f.release.archive.size) cancel.abort(); });
   await expect(installing).rejects.toMatchObject({ name: "AbortError" });
   expect(f.status()).toBe("absent");
-  expect(readdirSync(dir)).toBeEmpty();
+  expect(readdirSync(t.dir)).toBeEmpty();
   slow = false;
   await f.install();
   expect(f.status()).toBe("installed");
 });
 
 test("a killed download never looks installed, and the next install finishes it", async () => {
-  using f = await fakeDownload(root, (path) => path === "hub/model.safetensors" && f.requests.length < 3
+  await using t = await tempInstall();
+  using f = await fakeDownload(t.root, (path) => path === "hub/model.safetensors" && f.requests.length < 3
     ? new Response(new ReadableStream({ start(controller) { controller.enqueue(Buffer.from("model")); } })) : undefined);
   const child = Bun.spawn([process.execPath, "-e", `
     const { voiceInstaller } = await import(${JSON.stringify(join(import.meta.dir, "../../src/voice/install.ts"))});
     await voiceInstaller({ dir: process.argv[1], release: JSON.parse(process.argv[2]), stop: async () => {} })
       .install(new AbortController().signal, () => {});
-  `, dir, JSON.stringify(f.release)], { stderr: "inherit" });
+  `, t.dir, JSON.stringify(f.release)], { stderr: "inherit" });
   while (f.requests.length < 2 && child.exitCode === null) await Bun.sleep(5);
   await Bun.sleep(50);
   child.kill("SIGKILL");
   await child.exited;
-  expect(readdirSync(dir)).not.toBeEmpty();
+  expect(readdirSync(t.dir)).not.toBeEmpty();
   expect(f.status()).toBe("absent");
   await f.install();
   expect(f.status()).toBe("installed");
@@ -105,56 +115,61 @@ test("a killed download never looks installed, and the next install finishes it"
 });
 
 test("a full disk is reported as such and frees what was written", async () => {
-  using f = await fakeDownload(root);
-  const target = join(dir, "partial/hub/model.safetensors.part");
+  await using t = await tempInstall();
+  using f = await fakeDownload(t.root);
+  const target = join(t.dir, "partial/hub/model.safetensors.part");
   await mkdir(dirname(target), { recursive: true });
   await symlink("/dev/full", target);
   await expect(f.install()).rejects.toMatchObject({ reason: "disk-full" });
   expect(f.status()).toBe("absent");
-  expect(readdirSync(dir)).toBeEmpty();
+  expect(readdirSync(t.dir)).toBeEmpty();
   await f.install();
   expect(f.status()).toBe("installed");
 });
 
 test("a folder that can't be written is neither a full disk nor the network", async () => {
-  using f = await fakeDownload(root);
-  await Bun.write(dir, "a file is in the way");
+  await using t = await tempInstall();
+  using f = await fakeDownload(t.root);
+  await Bun.write(t.dir, "a file is in the way");
   await expect(f.install()).rejects.toMatchObject({ reason: "failed" });
   expect(f.status()).toBe("absent");
 });
 
 test("a PC that can't run the engine is unsupported before the large files are fetched", async () => {
-  using f = await fakeDownload(root, undefined, "echo 'GLIBC_2.34 not found' >&2; exit 1");
+  await using t = await tempInstall();
+  using f = await fakeDownload(t.root, undefined, "echo 'GLIBC_2.34 not found' >&2; exit 1");
   await expect(f.install()).rejects.toMatchObject({ reason: "unsupported" });
   expect(f.requests).toEqual(["engine.tar.gz"]);
-  const none = voiceInstaller({ dir, release: null, stop: async () => {} });
+  const none = voiceInstaller({ dir: t.dir, release: null, stop: async () => {} });
   expect(none.status()).toBe("unsupported");
   await expect(none.install(AbortSignal.timeout(1000), () => {})).rejects.toMatchObject({ reason: "unsupported" });
 });
 
 test("remove stops the engine first and deletes only the voice folder", async () => {
-  using f = await fakeDownload(root);
+  await using t = await tempInstall();
+  using f = await fakeDownload(t.root);
   await f.install();
-  await Bun.write(join(root, "local-stt/model"), "keep");
+  await Bun.write(join(t.root, "local-stt/model"), "keep");
   let running = "";
-  const installer = voiceInstaller({ dir, release: f.release, stop: async () => { running = installer.status(); } });
+  const installer = voiceInstaller({ dir: t.dir, release: f.release, stop: async () => { running = installer.status(); } });
   await installer.remove();
   expect(running).toBe("installed");
   expect(installer.status()).toBe("absent");
-  expect(readdirSync(root).sort()).toEqual(["build", "local-stt", "voice.lock"]);
+  expect(readdirSync(t.root).sort()).toEqual(["build", "local-stt", "voice.lock"]);
   await installer.remove();
   await f.install();
   expect(f.status()).toBe("installed");
 });
 
 test("remove cancels a running install", async () => {
-  using f = await fakeDownload(root, (path, bytes) => path === "hub/model.safetensors"
+  await using t = await tempInstall();
+  using f = await fakeDownload(t.root, (path, bytes) => path === "hub/model.safetensors"
     ? new Response(new ReadableStream({ start(controller) { controller.enqueue(bytes.slice(0, 1000)); } })) : undefined);
   const outcome = f.install().then(() => undefined, (error: unknown) => error);
   while (f.requests.length < 2) await Bun.sleep(5);
   await f.remove();
   expect(await outcome).toMatchObject({ name: "AbortError" });
-  expect(existsSync(dir)).toBeFalse();
+  expect(existsSync(t.dir)).toBeFalse();
 });
 
 test("the pinned release has a build for each PC that can run it, and every voice from the open repository", () => {
@@ -187,16 +202,17 @@ test("World's data folder is its own on every system", () => {
 });
 
 // Another World on this PC, with the same data folder.
-const otherWorld = (release: VoiceRelease) => Bun.spawn([process.execPath, "-e", `
+const otherWorld = (dir: string, release: VoiceRelease) => Bun.spawn([process.execPath, "-e", `
   const { voiceInstaller } = await import(${JSON.stringify(join(import.meta.dir, "../../src/voice/install.ts"))});
   const [dir, release] = JSON.parse(process.env.WORLD);
   await voiceInstaller({ dir, release, stop: async () => {} }).install(new AbortController().signal, () => {});
 `], { env: { ...process.env, WORLD: JSON.stringify([dir, release]) }, stdout: "ignore", stderr: "ignore" });
 
 test("a second World can't damage or delete the voices the first is installing", async () => {
+  await using t = await tempInstall();
   const half = Promise.withResolvers<void>(), finish = Promise.withResolvers<void>();
   let models = 0;
-  using f = await fakeDownload(root, (path, bytes) => {
+  using f = await fakeDownload(t.root, (path, bytes) => {
     if (path !== "hub/model.safetensors") return;
     if (models++) return new Response(null, { status: 503 });
     return new Response(new ReadableStream({ async start(controller) {
@@ -206,30 +222,31 @@ test("a second World can't damage or delete the voices the first is installing",
       controller.close();
     } }));
   });
-  const first = voiceInstaller({ dir, release: f.release, stop: async () => {} });
+  const first = voiceInstaller({ dir: t.dir, release: f.release, stop: async () => {} });
   const installing = first.install(new AbortController().signal, received => { if (received > f.release.archive.size) half.resolve(); });
   await half.promise;
-  const second = otherWorld(f.release);
+  const second = otherWorld(t.dir, f.release);
   await Promise.race([second.exited, Bun.sleep(300)]);
   await expect(f.remove()).rejects.toThrow();
   finish.resolve();
   await installing;
   expect(first.status()).toBe("installed");
-  const model = join(dirname(dirname(engineBinary(dir, f.release))), "hub/model.safetensors");
+  const model = join(dirname(dirname(engineBinary(t.dir, f.release))), "hub/model.safetensors");
   expect((await readFile(model)).equals(Buffer.alloc(300_000, "model"))).toBeTrue();
   expect(await second.exited).toBe(0);
   expect(f.requests).toHaveLength(3);
 });
 
 test("a World killed while installing doesn't block the next install", async () => {
+  await using t = await tempInstall();
   const started = Promise.withResolvers<void>();
   let models = 0;
-  using f = await fakeDownload(root, (path, bytes) => {
+  using f = await fakeDownload(t.root, (path, bytes) => {
     if (path !== "hub/model.safetensors" || models++) return;
     started.resolve();
     return new Response(new ReadableStream({ start(controller) { controller.enqueue(bytes.slice(0, 1000)); } }));
   });
-  const other = otherWorld(f.release);
+  const other = otherWorld(t.dir, f.release);
   await started.promise;
   other.kill("SIGKILL");
   await other.exited;

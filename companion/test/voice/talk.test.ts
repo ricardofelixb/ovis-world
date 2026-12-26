@@ -438,7 +438,7 @@ test("unbound Codex V reply speaks prose starting with a tool verb while still r
     fake.emit(doneFrame);
     world = reduce(world, { kind: "frame", at: 2, machineId: "local", frame: doneFrame }).model;
     card.sync();
-    for (let i = 0; i < 150 && !requests.length; i++) await Bun.sleep(10);
+    for (let i = 0; i < 150 && !frames.some(x => x.type === "voice.reply.text" && x.final && !x.more); i++) await Bun.sleep(10);
     expect(requests).toEqual([{ text: "Ran all 42 tests.", voice: "anna" }, { text: "Everything passed.", voice: "anna" }]);
   } finally { owner.abort(); await fake.close(); }
 });
