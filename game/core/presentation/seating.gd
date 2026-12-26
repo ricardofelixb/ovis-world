@@ -322,12 +322,13 @@ func _allocate(projects: Dictionary[String, Array], agents: Dictionary, hire: St
 	var below_pinned := not _pinned.is_empty()
 	for machine: String in ordered:
 		var m_leads: Array = by_machine[machine]
-		var layout := _seat_machine(machine, m_leads, old_projects, old_local_slots, hire, hire_local, below_pinned)
+		var ids: Array = old_ids.get(machine, [])
+		var layout := _seat_machine(machine, m_leads, old_projects, old_local_slots, hire, hire_local,
+			below_pinned, ids.size())
 		var count: int = layout.floors
 		var origins: Dictionary = layout.origins
 		for local_f in count:
 			_owners[building_floor + local_f] = machine
-			var ids: Array = old_ids.get(machine, [])
 			var origin: int = origins.get(local_f, -1)
 			if origin < 0 or origin >= ids.size():
 				_last_floor_id += 1
@@ -398,7 +399,8 @@ func _order_machines(machine_list: Array) -> Array[String]:
 
 
 func _seat_machine(machine: String, m_leads: Array, old_projects: Dictionary,
-		old_local_slots: Dictionary, hire: String, hire_local: int, below_pinned: bool) -> Dictionary:
+		old_local_slots: Dictionary, hire: String, hire_local: int, below_pinned: bool,
+		previous_floors: int) -> Dictionary:
 	if m_leads.is_empty():
 		return {"floors": 1, "slots": {}, "origins": {0: 0}}
 	var resting := {}
@@ -487,8 +489,11 @@ func _seat_machine(machine: String, m_leads: Array, old_projects: Dictionary,
 		held_below = resting[_pinned] - resting[_pinned] % DESKS
 	elif local_slots.has(_pinned):
 		held_below = local_slots[_pinned] - local_slots[_pinned] % DESKS
-	elif below_pinned and not local_occupants.is_empty():
-		held_below = local_occupants.keys().max() + 1
+	elif below_pinned:
+		# Don't hold new overflow floors, but protect old floors restored at a higher index.
+		held_below = previous_floors * DESKS
+		for floor_index: int in shown_at:
+			held_below = maxi(held_below, (floor_index + 1) * DESKS)
 	var move := _next_move(local_occupants, local_rooms, reserved, reserved_rooms, held_below)
 	while not move.is_empty():
 		for key in move:
