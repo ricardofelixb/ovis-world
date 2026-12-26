@@ -1,3 +1,4 @@
+import { notebook } from "./ovis/extensions/notes";
 import { configuredHost, configuredVoice } from "./ovis/connect";
 import { deskCard } from "./ipc/card";
 import { dismissAgent } from "./ipc/dismiss";
@@ -34,6 +35,7 @@ let hire: ReturnType<typeof hireDesk> | undefined;
 let dismiss: ReturnType<typeof dismissAgent> | undefined;
 let usage: ReturnType<typeof usageReader> | undefined;
 let pulls: ReturnType<typeof pullBoards> | undefined;
+let notes: ReturnType<typeof notebook> | undefined;
 let files: ReturnType<typeof fileReader> | undefined;
 let voices: ReturnType<typeof voiceControl> | undefined;
 const seen = config && focusReceipts(config);
@@ -52,6 +54,7 @@ const ipc = startIpc((send, signal, blocked, binary) => {
     card?.notify(key, kind);
   }, () => card?.speechWatch());
   hire = hireDesk(config, send, signal, () => world);
+  notes = notebook(config, send, signal);
   usage = usageReader(config, send, signal);
   if (config) pulls = pullBoards(config, send, signal, () => world);
   if (config) files = fileReader(config, send, signal, () => world, binary, blocked);
@@ -99,7 +102,8 @@ const ipc = startIpc((send, signal, blocked, binary) => {
   terminal?.(world, key);
   card?.focus(key);
 }, (key, finish) => seen?.(focusedKey ? terminal?.focusedAgent(key) : (world.needsSnapshot ? undefined : world.agents[key]), finish), msg => (card ?? sample)?.action(msg), msg => hire?.(msg), msg => dismiss?.(msg),
-msg => void preview?.(msg), msg => void usage?.(msg), msg => pulls?.(msg), msg => voices?.action(msg), msg => files?.(msg));
+msg => void preview?.(msg), msg => void usage?.(msg), msg => pulls?.(msg), msg => voices?.action(msg), msg => files?.(msg),
+msg => void notes?.(msg));
 process.stdout.write(`OVIS_WORLD_IPC 1 ${ipc.port} ${ipc.token}\n`);
 await ipc.closed;
 // A cancelled download deletes its files.

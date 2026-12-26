@@ -145,3 +145,9 @@ With the voice engine, send `speech.replay` while roaming with no focused desk t
 ## Link state
 
 Use `link.state_changed` for transport transitions, `link.status()` for display and `link.received(frame)` for `link.state` updates. `READY` means authenticated IPC, not a populated roster. Read `link.mirror.agents` and `.machines` on `link.mirror.changed` and on initial world bind. Treat them as read-only. Ignore revision comparisons across restarts: a snapshot replaces both dictionaries and may lower `.rev`. A gap sets `.needs_snapshot` until a replacement arrives. On shutdown `launcher.stop()` or removing the launcher from the tree sends `bye`; never do this on world switch.
+
+### Notes
+
+On opening the notebook, send `notes.list` with a fresh request `id`. The companion returns up to 500 Markdown paths from the configured host in `notes.result`. Only `notes.read` with a listed path returns its full text and revision. Send `notes.save` with that path, revision and replacement text on explicit save. Each reply echoes the request ID. Ignore late replies.
+
+The companion rechecks the content revision before writing and returns the new revision on success. The host has no atomic conditional write. Errors include `changed`, `missing`, `large`, `denied` and `unavailable`. Keep the draft on failure. Neither the world snapshot nor the PR subscription carries notes.
