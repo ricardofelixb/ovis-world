@@ -1,5 +1,5 @@
 // Explicit live exercise only. Never focus a pane or save identity digests.
-import { createOvisClient } from "../companion/vendor/ovis/packages/sdk/index";
+import { createOvisClient } from "../companion/vendor/ovis/packages/sdk/client";
 import { configuredHost } from "../companion/src/ovis/connect";
 import { desktop } from "../companion/test/acceptance/desktop";
 import assert from "node:assert/strict";
