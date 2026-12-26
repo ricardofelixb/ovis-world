@@ -367,3 +367,14 @@ func test_paging_watches_the_selected_page_and_updates_the_footer() -> void:
 	loader.binder.travel(2)
 	check(boards[0].page == 0 and boards[0].pages == 1, "Floor change resets page state")
 	_done()
+
+
+func test_board_ink_fades_before_it_is_culled_but_lamps_stay_visible() -> void:
+	_office()
+	_show([_row(3, "merged"), _row(2)], {"pages":2})
+	for label: Label3D in boards[0].find_children("*", "Label3D", true, false):
+		check(label.visibility_range_fade_mode == GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+			and label.visibility_range_end_margin > 0 and label.visibility_range_end > 3.2,
+			"Fade the board's text on approach: %s" % label.text)
+	check(_card(2)._lens.visibility_range_end == 0, "The status lamp carries across the room")
+	_done()
