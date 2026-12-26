@@ -340,8 +340,8 @@ func world_profile() -> WorldProfile:
 	_profile.desk_scene = preload("res://worlds/meridian/desk/hero_desk.tscn")
 	_profile.rack_position = Vector3(0.0, 0.0, 0.36)
 	_profile.rack_scale = Vector3(0.89, 0.78, 1.0)
-	_profile.board_position = Vector3(0.0, 1.44, 0.145)
-	_profile.board_approach = Vector3(-1.70, 0.0, -1.65)
+	_profile.board_position = Vector3(0.0, 1.49, 0.145)
+	_profile.board_approach = Vector3(0.0, 0.0, -1.65)
 	_profile.settings_sign_position = Vector3(-1.75, 1.38, 6.075)
 	_profile.settings_sign_rotation_y = PI
 	_profile.settings_approach = Vector3(-1.35, 0.0, 4.85)

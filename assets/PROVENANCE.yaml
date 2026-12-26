@@ -22,26 +22,26 @@ assets/meridian/studio.json: {original: true, sha256: 55173cd832652153c9741fac53
 game/worlds/meridian/studio.scn: {original: true, sha256: e68cf83b49d035bf6275f2e116be20fccec16ede0dfb319e7aaa5b2c241f44e8}
 
 # Selva pavilion. Original geometry from art/selva/build_pavilion.py, packed with art/selva/pack_pavilion.gd.
-art/selva/pavilion.blend: {original: true, sha256: fbc0b832b081bd2a9aaa8198d8751424efddef1de1ed118dabb420a2ee3da3df}
-assets/selva/pavilion.glb: {original: true, sha256: 166898a895ec8c087e9561602a6cef8ce2954dc2886692811114dd4f3d124179}
+art/selva/pavilion.blend: {original: true, sha256: 0b0cd426ec35f7938fc932ff85ba72a4fa5e18808335eae9ceee6c60bfece38d}
+assets/selva/pavilion.glb: {original: true, sha256: 65e95777bf9e70634e35bc0a41b723d11268ca0bd423c7f5cf6ee44c5d4a5a86}
 assets/selva/pavilion.json: {original: true, sha256: 1d493ef5e40fe12d372ddcc4a8a8e900f3836344d19636a13bc064d9b1739080}
-game/worlds/selva/pavilion.scn: {original: true, sha256: 41dc721ac45d1115570388e5eeb29af7320544ca306241cb6f1232d1b92959d2}
+game/worlds/selva/pavilion.scn: {original: true, sha256: d4bb7159269cfa559314a83f251e113c4df3f17247834f9bd26b2c04fd274a3d}
 
 # Vinter alpine snow cabin. Original geometry from art/vinter/build_cabin.py, packed with art/vinter/pack_cabin.gd.
-art/vinter/cabin.blend: {original: true, sha256: 4ab897a4ed4a95773fec1ec6d0a41f05a84bb1327cf3b49fed50fe8dda918106}
-assets/vinter/cabin.glb: {original: true, sha256: 65769faca78eb965fd6c511073ce528efaf0f1d14d5dbacaa4bc0286308d27d9}
+art/vinter/cabin.blend: {original: true, sha256: 58e63cd86bc5923e652d95e08c5a06d16f39cb0168422509fb23ccc29c6ba0e9}
+assets/vinter/cabin.glb: {original: true, sha256: ae801d7f597783df7f20d8da9a9d23882c851e21532d1a49b9eeba7fd26f98b6}
 assets/vinter/cabin.json: {original: true, sha256: eabb07b997f6d146e3edec116bc3a616f11b70b9357bf923948665cf14e9f651}
-game/worlds/vinter/cabin.scn: {original: true, sha256: c2d6fa4cbea5e50f1420ec285f571768f13f9e9da3648e953a11c12c51add461}
-game/worlds/vinter/day.lmbake: {original: true, sha256: b05c855c8be65ed06aa06c252aa1a95860d7580168aece0254971192f3128da1}
-game/worlds/vinter/night.lmbake: {original: true, sha256: b9437576f9e5fb1c1a841e5ff4a5a15d38fedabe98648232d41322637ffd699f}
+game/worlds/vinter/cabin.scn: {original: true, sha256: fef3026056096147da7b0a4a5e2d58e76a7deeaaab4f54b9e79fc9be39f46fdc}
+game/worlds/vinter/day.lmbake: {original: true, sha256: 1779ec5b6cacdbd439292b44386eb1ffb4f6b3d3d90a590405b8087ec9d9f36c}
+game/worlds/vinter/night.lmbake: {original: true, sha256: 40701cd502c3af943df17d36da47d11196609f8c7e9c4c97746dc0932dd5c7fe}
 
 # Costa Mediterranean cliffside villa. Original geometry from art/costa/build_villa.py, packed with art/costa/pack_villa.gd.
-art/costa/villa.blend: {original: true, sha256: a5a2c6837b70c779eb1f3752aca96b0f28a0e6172af62cf4f0ba6766ea0adee3}
-assets/costa/villa.glb: {original: true, sha256: 742504b3bcc76d620181bd5074a6e53a520b9ed1488d3e92803eed306c3ae77c}
+art/costa/villa.blend: {original: true, sha256: 5a132423d902dae03380389b8d39ea1268b85ea0809a04031fe9b809ed64ff4a}
+assets/costa/villa.glb: {original: true, sha256: 7c61ed73809e503f95b6483f91c3001c90fc92836054d94f55ee161126386dfc}
 assets/costa/villa.json: {original: true, sha256: 28e9ea1f6dd64963680b50a0009b41010eaaca227ca003d052274135148d58dd}
-game/worlds/costa/villa.scn: {original: true, sha256: 6f1001ba608e4904f62eba62f957d9164c35919b1c98004534d038cb806a492e}
-game/worlds/costa/day.lmbake: {original: true, sha256: 434076fbfa48eb624709c2e6ee89ec5e7aa985a26299811a48ae5458fcadfa79}
-game/worlds/costa/night.lmbake: {original: true, sha256: 101acfff0e6f14368d3a08188e4df5c5d786985548d76b81deb253d7b47efef6}
+game/worlds/costa/villa.scn: {original: true, sha256: 2b6621b2abe2e0cb6bcac7905a18ec46ea67390a16e799f9972200d724bf4ce6}
+game/worlds/costa/day.lmbake: {original: true, sha256: 69f2b299dcf26bb993e4b8e1d8a71ab8a0eb3fba4c53df4dbb84096578867e5c}
+game/worlds/costa/night.lmbake: {original: true, sha256: d581ee0c01dce3ebb2a3d111afc81d95dd611036afb3ad06a89ae25dd47dfa18}
 # Procedural bindings and fabric from art/meridian/finishes.py. Liberation 2 type is rasterized, not bundled.
 game/decor/furniture/bindings_color.res: {original: true, size: [2048, 2048], sha256: fceeb3b4920d8a91f26ca5189c314362567a278d6b6672927150e5b05c7bf748}
 game/decor/furniture/bindings_normal.res: {original: true, size: [2048, 2048], sha256: 7de9046c747941144461d2b91ec1e71179f69bfd8caa25fc55c29d8d78abcb05}

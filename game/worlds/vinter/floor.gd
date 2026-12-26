@@ -20,8 +20,8 @@ const ROOM_NAMES := ["Glacier Hall", "Timber Loft", "Hearth Study"]
 
 # X/Z clearances including shoulders, on the navigation server's 25 cm grid.
 const BLOCKS := [
-	# Operations board monolith at (-1.70, -3.50) and foreground nave columns at (+-2.85, 1.0)
-	Rect2(-3.25, -4.0, 3.0, 1.0),
+	# Operations board monolith at (0.0, -3.50) and foreground nave columns at (+-2.85, 1.0)
+	Rect2(-1.75, -4.0, 3.5, 1.0),
 	Rect2(-3.25, 0.5, 0.75, 1.0),
 	Rect2(2.5, 0.5, 0.75, 1.0),
 	# Settings totem (-1.75, 6.20), lift totem (2.35, 5.25), server rack console (5.60, 5.85)
@@ -38,7 +38,7 @@ const BLOCKS := [
 	Rect2(-3.0, -5.75, 1.0, 1.0),
 	Rect2(2.0, -5.75, 1.0, 1.0),
 	Rect2(2.0, 1.25, 1.0, 1.0),
-	Rect2(-3.25, -2.0, 1.0, 1.0),
+	Rect2(-3.0, 1.25, 1.0, 1.0),
 	Rect2(13.25, -6.0, 1.25, 1.0),
 	Rect2(15.25, 1.25, 1.25, 1.0),
 	Rect2(-5.0, 4.25, 1.25, 1.0),

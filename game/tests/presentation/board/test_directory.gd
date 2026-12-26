@@ -53,7 +53,7 @@ func test_directory_and_gaze_use_only_safe_live_names() -> void:
 	board.free()
 
 
-func test_directory_inputs_only_turn_pages() -> void:
+func test_directory_selects_rows_turns_pages_and_chooses_live_agents() -> void:
 	var view := (Engine.get_main_loop() as SceneTree).root
 	var board := Board.new()
 	view.add_child(board)
@@ -62,7 +62,9 @@ func test_directory_inputs_only_turn_pages() -> void:
 	view.add_child(camera)
 	camera.make_current()
 	var flips: Array[int] = []
+	var chosen: Array[String] = []
 	board.flipped.connect(func() -> void: flips.append(1))
+	board.chosen.connect(func(key: String) -> void: chosen.append(key))
 	var rows := {}
 	var places := {}
 	for i in 27:
@@ -76,33 +78,60 @@ func test_directory_inputs_only_turn_pages() -> void:
 		var text := _visible_text(board)
 		for i in 27:
 			check(("CREW%02d" % i in text) == (floori(i / 4.0) == page), "each agent appears once")
-		board.activate()
-	check("CREW00" in _visible_text(board), "activation wraps after a partial page")
-	board.move(-1)
-	check("CREW26" in _visible_text(board), "desktop reverse traversal wraps")
-	for code: Key in [KEY_ENTER, KEY_KP_ENTER, KEY_DOWN, KEY_PAGEDOWN, KEY_UP, KEY_PAGEUP]:
-		var before := _visible_text(board)
-		_press(view, code)
-		check(before != _visible_text(board), "browse with %s" % OS.get_keycode_string(code))
-	check("CREW04" in _visible_text(board), "keyboard advances and reverses by page")
-	_click(camera, Vector3(0, 0.05, 0))
-	check("CREW08" in _visible_text(board), "row click advances")
-	_click(camera, Vector3(0.45, 0.44, 0))
-	check("CREW04" in _visible_text(board), "previous page button")
-	_click(camera, Vector3(0.91, 0.44, 0))
-	check("CREW08" in _visible_text(board), "next page button")
-	board.accepts_input = func(_event: InputEvent) -> bool: return false
-	_click(camera, Vector3.ZERO)
+		board.turn_page(1)
+	check("CREW00" in _visible_text(board), "page turn wraps after a partial page")
+	board.turn_page(-1)
+	check("CREW26" in _visible_text(board), "reverse page turn wraps to last page")
+	board.turn_page(1)
+	board.set_focused(true)
+	check(board.selected_key() == "crew00", "focus starts at top row of current page")
+	_press(view, KEY_DOWN)
+	check(board.selected_key() == "crew01", "Down moves selection to next row")
+	_press(view, KEY_UP)
+	check(board.selected_key() == "crew00", "Up moves selection to previous row")
+	_press(view, KEY_UP)
+	check(board.selected_key() == "crew26" and "CREW26" in _visible_text(board), "Up wraps to last row on last page")
+	_press(view, KEY_PAGEDOWN)
+	check(board.selected_key() == "crew00" and "CREW00" in _visible_text(board), "PageDown wraps back to first page")
+	_press(view, KEY_RIGHT)
+	check(board.selected_key() == "crew04" and "CREW04" in _visible_text(board), "Right turns to next page")
+	_press(view, KEY_LEFT)
+	check(board.selected_key() == "crew00" and "CREW00" in _visible_text(board), "Left turns to previous page")
 	_press(view, KEY_ENTER)
-	check("CREW08" in _visible_text(board), "respect desktop input ownership")
+	check(chosen == ["crew00"], "Enter chooses the selected seated agent")
+	var echo_enter := InputEventKey.new()
+	echo_enter.keycode = KEY_ENTER
+	echo_enter.pressed = true
+	echo_enter.echo = true
+	view.push_input(echo_enter)
+	check(chosen == ["crew00"], "held Enter echo does not trigger again")
+	_click(camera, Vector3(0, board._leaves[1].position.y, 0))
+	check(chosen == ["crew00", "crew01"] and board.selected_key() == "crew01", "row click selects and chooses that agent")
+	_click(camera, Vector3(0.91, 0.44, 0))
+	check("CREW04" in _visible_text(board) and chosen.size() == 2, "next page button turns page without choosing")
+	_click(camera, Vector3(0.45, 0.44, 0))
+	check("CREW00" in _visible_text(board) and chosen.size() == 2, "previous page button turns page without choosing")
+	board.accepts_input = func(_event: InputEvent) -> bool: return false
+	_click(camera, Vector3(0, board._leaves[0].position.y, 0))
+	_press(view, KEY_ENTER)
+	check(chosen.size() == 2, "respect desktop input ownership")
+	board.accepts_input = Callable()
+	var stale_events: Array[String] = []
+	board.hovered.connect(func() -> void: stale_events.append("hover"))
+	board.paged.connect(func() -> void: stale_events.append("page"))
+	_update(board, rows, {}, true)
+	var stale_cursor := board._cursor
+	board.move(1)
+	board.turn_page(1)
+	check(board._cursor == stale_cursor and stale_events.is_empty(), "stale board ignores arrow movement and paging")
 	board.set_directory({})
 	_update(board, {"solo":rows.crew00})
 	board.activate()
-	check("CREW00" in _visible_text(board), "an empty location map stays informational")
+	check(chosen.size() == 2 and "CREW00" in _visible_text(board), "an empty location map refuses activation")
 	_update(board, {})
 	board.activate()
-	check(not board.visible and not board.has_signal("called"), "no input ever calls an agent")
-	check(flips.is_empty(), "turning pages is silent")
+	check(not board.visible and not board.has_signal("called"), "empty board stays hidden without legacy called signal")
+	check(flips.is_empty(), "browsing and choosing never trigger live split-flap audio")
 	camera.free()
 	board.free()
 
@@ -141,7 +170,7 @@ func test_directory_groups_helpers_and_keeps_off_page_activity() -> void:
 		board.set_directory(places)
 		_update(board, rows, machines, false, 121000 + tick * 60000)
 	check(flips == [1], "only one real status change, not repeated flips for ages or elision")
-	board.move(-1)
+	board.turn_page(-1)
 	_update(board, rows, machines, false, 301000)
 	text = _visible_text(board)
 	check("F03  D11" in text and "CREW22" in text and "DONE" in text, "heartbeat preserves the partial last page")
@@ -180,7 +209,7 @@ func test_live_teams_sort_by_request_then_work_then_address_and_key() -> void:
 	check("DONE" in text and "HELPERS 1/2 · APPROVAL" in text, "helper approval is distinct from the lead status")
 	check("IDLE" in text and "HELPERS 1/2" in text, "nested work promotes a resting lead without changing its status")
 	check("NEED YOU 2" in text and "2 HELPERS AT WORK" in text, "pending, unavailable and detached helpers are not working")
-	board.activate()
+	board.turn_page(1)
 	text = _visible_text(board)
 	check("AWAY" in text and "FERN" in text and "HELPERS 1/1" not in text, "away and resting leads last")
 	rows.prompt.pendingPrompt = false

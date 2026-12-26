@@ -63,7 +63,7 @@ distance_fade_shadow = 14.0
 distance_fade_length = 6.0
 
 [node name="Board" type="SpotLight3D" parent="."]
-position = Vector3(-1.7, 3.35, -1.55)
+position = Vector3(0, 3.35, -1.55)
 rotation_degrees = Vector3(-48, 0, 0)
 light_color = Color(1, 0.82, 0.58, 1)
 light_energy = 4.2

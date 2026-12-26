@@ -1017,12 +1017,12 @@ def build_screens(matlib: MatLib) -> bpy.types.Object:
 
 
 # ---------------------------------------------------------------------------
-# 8. SM_BoardFrame — Carved dark teak & brass Operations Board at (-1.7, 0, -3.5)
+# 8. SM_BoardFrame — Carved dark teak & brass Operations Board at (0.0, 0, -3.5)
 # ---------------------------------------------------------------------------
 def build_board_frame(matlib: MatLib) -> bpy.types.Object:
     b = PartBuilder("SM_BoardFrame", matlib)
-    # Placed at (-1.7, 0, -3.5) facing South (+Z) toward arrival so dead-center X=0 stays wide open!
-    cx, cz = -1.70, -3.50
+    # Centered at (0.0, 0, -3.5) facing South (+Z) toward arrival.
+    cx, cz = 0.0, -3.50
     w_tot = 2.52
     h_tot = 2.28
     d_tot = 0.42

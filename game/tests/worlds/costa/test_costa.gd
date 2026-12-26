@@ -101,6 +101,17 @@ func test_costa_contract_profile_discovery_and_clearance() -> void:
 		check(coastal.get_clearance_violations().is_empty(), "Zero coastal clearance violations inside villa")
 		check(coastal.get_vista_violations().is_empty(), "Zero coastal vista corridor violations")
 
+	var board_anchor := world.get_node("board") as Node3D
+	var board_frame := world.get_node("Villa/BoardFrame") as MeshInstance3D
+	var board_light := world.get_node("Lighting/Board") as SpotLight3D
+	var board_cam := world.get_node("shot_board") as Camera3D
+	check(is_zero_approx(board_anchor.position.x), "Costa board anchor centered at X=0")
+	check(absf((board_frame.global_transform * board_frame.get_aabb()).get_center().x) < 0.05,
+		"Costa BoardFrame monolith mesh centered at X=0")
+	check(is_zero_approx(profile.board_approach.x), "Costa board approach centered at X=0")
+	check(is_zero_approx(board_light.position.x), "Costa Board spotlight centered at X=0")
+	check(is_zero_approx(board_cam.position.x), "Costa shot_board camera centered at X=0")
+
 	world.free()
 
 
@@ -270,6 +281,23 @@ func test_costa_pr_boards_navmesh_doorway_and_approach_reachability() -> void:
 	walker.shape = capsule
 
 	var lobby := Vector3(0.0, 0.0, 1.5)
+	var board_approach := WorldContract.profile_of(world).board_approach
+	var board_route := NavigationServer3D.map_get_path(map, lobby, board_approach, true)
+	var board_err := board_route[-1].distance_to(board_approach) if not board_route.is_empty() else INF
+	check(not board_route.is_empty() and board_err < 0.04,
+		"Directory board approach %s reachable from lobby (err=%.4f)" % [board_approach, board_err])
+	walker.transform.origin = board_approach + Vector3.UP * 0.93
+	walker.motion = Vector3.ZERO
+	check(space.intersect_shape(walker).is_empty(),
+		"Directory board approach %s clear of physics obstacles" % board_approach)
+	var board_bounds := _bounds(world.get_node("Villa/BoardFrame") as Node3D)
+	var board_foot := Rect2(board_bounds.position.x, board_bounds.position.z, board_bounds.size.x, board_bounds.size.z)
+	for polygon in walkable.get_polygon_count():
+		var corners := walkable.get_polygon(polygon)
+		var cell := Rect2(walkable.vertices[corners[0]].x, walkable.vertices[corners[0]].z, 0, 0)
+		for corner in corners:
+			cell = cell.expand(Vector2(walkable.vertices[corner].x, walkable.vertices[corner].z))
+		check(not cell.intersects(board_foot), "Nobody walks into centered BoardFrame")
 	for i in boards.size():
 		var board := boards[i]
 		var p := board.to_global(Vector3(0.0, 0.0, 1.65))

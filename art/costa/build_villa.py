@@ -33,7 +33,7 @@ Wave 2 Integration Anchors (exact Godot world coordinates):
   HEARTH_CENTER = (-15.50, 0.0, 5.95)          # Facing North (-Z)
   HEARTH_FLAME_CENTER = (-15.50, 0.78, 5.74)   # Firebox flame center inside Cycladic arch
   HEARTH_FIREBACK_POS = (-15.50, 0.86, 6.04)   # Soot-dark refractory back liner face
-  BOARD_ANCHOR = (-1.70, 0.0, -3.50)           # Facing South (+Z)
+  BOARD_ANCHOR = (0.0, 0.0, -3.50)             # Facing South (+Z)
   RACK_ANCHOR = (5.60, 0.0, 5.85)              # Facing North (-Z)
   LIFT_TOTEM_ANCHOR = (2.35, 0.0, 5.25)        # Facing North (-Z), panel mount Y=1.53, Z=5.075
   SETTINGS_TOTEM_ANCHOR = (-1.75, 0.0, 6.20)   # Facing North (-Z), mount Y=1.38
@@ -2326,11 +2326,11 @@ def build_lanterns(matlib: MatLib) -> bpy.types.Object:
 
 
 # ---------------------------------------------------------------------------
-# 15. SM_BoardFrame — Mediterranean Limestone, Walnut & Brass Operations Board at (-1.70, 0, -3.50)
+# 15. SM_BoardFrame — Mediterranean Limestone, Walnut & Brass Operations Board at (0.0, 0, -3.50)
 # ---------------------------------------------------------------------------
 def build_board_frame(matlib: MatLib) -> bpy.types.Object:
     b = PartBuilder("SM_BoardFrame", matlib)
-    cx, cz = -1.70, -3.50
+    cx, cz = 0.0, -3.50
     w_tot, d_tot = 2.52, 0.42
 
     # Honed limestone footing pad + warm illuminated plinth reveal + bronze trim

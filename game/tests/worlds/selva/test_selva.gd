@@ -69,6 +69,38 @@ func test_selva_contract_profile_and_clearance() -> void:
 	if jungle:
 		check(jungle.get_clearance_violations().is_empty(), "Zero jungle clearance violations inside pavilion")
 
+	var board_anchor := world.get_node("board") as Node3D
+	var board_frame := world.get_node("Pavilion/BoardFrame") as MeshInstance3D
+	var board_light := world.get_node("Lighting/Board") as SpotLight3D
+	var board_cam := world.get_node("shot_board") as Camera3D
+	check(is_zero_approx(board_anchor.position.x), "Selva board anchor centered at X=0")
+	check(absf((board_frame.global_transform * board_frame.get_aabb()).get_center().x) < 0.05,
+		"Selva BoardFrame monolith mesh centered at X=0")
+	check(is_zero_approx(profile.board_approach.x), "Selva board approach centered at X=0")
+	check(is_zero_approx(board_light.position.x), "Selva Board spotlight centered at X=0")
+	check(is_zero_approx(board_cam.position.x), "Selva shot_board camera centered at X=0")
+	if plan:
+		var board_bounds := board_frame.global_transform * board_frame.get_aabb()
+		var board_foot := Rect2(board_bounds.position.x, board_bounds.position.z, board_bounds.size.x, board_bounds.size.z)
+		for polygon in plan.get_polygon_count():
+			var corners := plan.get_polygon(polygon)
+			var cell := Rect2(plan.vertices[corners[0]].x, plan.vertices[corners[0]].z, 0, 0)
+			for corner in corners:
+				cell = cell.expand(Vector2(plan.vertices[corner].x, plan.vertices[corner].z))
+			check(not cell.intersects(board_foot), "Nobody walks into centered Selva BoardFrame")
+		var map := NavigationServer3D.map_create()
+		var region := NavigationServer3D.region_create()
+		NavigationServer3D.map_set_use_async_iterations(map, false)
+		NavigationServer3D.region_set_use_async_iterations(region, false)
+		NavigationServer3D.region_set_map(region, map)
+		NavigationServer3D.region_set_navigation_mesh(region, plan)
+		NavigationServer3D.map_force_update(map)
+		var route := NavigationServer3D.map_get_path(map, Vector3(0.0, 0.0, 1.5), profile.board_approach, true)
+		var err := route[-1].distance_to(profile.board_approach) if not route.is_empty() else INF
+		check(not route.is_empty() and err < 0.04, "Selva centered board approach reachable (err=%.4f)" % err)
+		NavigationServer3D.free_rid(region)
+		NavigationServer3D.free_rid(map)
+
 	world.free()
 
 
