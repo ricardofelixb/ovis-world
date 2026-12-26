@@ -6,6 +6,10 @@ const SessionState = preload("res://core/session.gd")
 const TimeOfDay = preload("res://worlds/shared/time_of_day.gd")
 const Weather = preload("res://worlds/shared/weather.gd")
 const DAY := preload("day.lmbake")
+const DECK_PATCHES := [
+	Vector3(-24, -0.6, -3), Vector3(-15, -0.6, 3), Vector3(-7, -0.6, -3),
+	Vector3(0, -0.6, 3), Vector3(9, -0.6, -3), Vector3(16, -0.6, 3),
+]
 const ACCENT_LIGHTS: Array[StringName] = [
 	&"Salon", &"SalonBooks", &"StudyBooks", &"Lounge", &"Board", &"ArrivalWest", &"ArrivalEast",
 ]
@@ -16,6 +20,7 @@ var _sun := DirectionalLight3D.new()
 var _sky := ShaderMaterial.new()
 var _curtain_mat := ShaderMaterial.new()
 var _lights: Dictionary[Light3D, float] = {}
+var _deck_bounce: Array[OmniLight3D] = []
 var _emitters: Dictionary[StandardMaterial3D, StandardMaterial3D] = {}
 var _state: StringName
 var _exposure: float
@@ -87,6 +92,21 @@ func _ready() -> void:
 	# Cast shadows from pavilion architecture (layer 1), mascots (layer 2), and canyon flora/cliffs (layer 6).
 	_sun.shadow_caster_mask = 1 | 2 | Jungle.JUNGLE_LAYER
 	add_child(_sun)
+
+	# Return daylight from broad patches at deck level, outside the house-light
+	# dimmer. Grazing incidence keeps the floor from lighting itself.
+	for patch: Vector3 in DECK_PATCHES:
+		var fill := OmniLight3D.new()
+		fill.position = patch
+		fill.light_color = Color("fff6e9")
+		fill.light_cull_mask = 1
+		fill.light_bake_mode = Light3D.BAKE_DISABLED
+		fill.light_specular = 0.0
+		fill.light_volumetric_fog_energy = 0.0
+		fill.omni_range = 12.0
+		fill.omni_attenuation = 0.0
+		add_child(fill)
+		_deck_bounce.append(fill)
 
 	if _session:
 		_session.graphics.applied.connect(_apply_graphics)
@@ -184,6 +204,10 @@ func _apply(still: bool) -> void:
 
 	if daylight_changed or rain_changed or cloud_changed:
 		_last_daylight = clock.daylight
+		var reflected := 0.26 * smoothstep(0.4, 1.0, clock.daylight) * (1.0 - 0.55 * weather.cloud)
+		for fill in _deck_bounce:
+			fill.light_energy = reflected
+			fill.visible = reflected > 0.001
 		var night_amb := Color(0.36, 0.52, 0.68)
 		var day_amb := Color(0.80, 0.88, 0.82)
 		var dusk_amb := Color(0.98, 0.68, 0.46)
