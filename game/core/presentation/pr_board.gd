@@ -56,12 +56,8 @@ func _init() -> void:
 
 
 func _text(height: float) -> Label3D:
-	var label := Label3D.new()
-	label.font_size = 64
-	label.pixel_size = height / label.font_size
-	label.outline_size = 0
+	var label := Card.board_text(height)
 	label.modulate = Board.GOLD.darkened(0.25)
-	label.visibility_range_end = Card.READING_DISTANCE
 	_face.add_child(label)
 	return label
 

@@ -13,7 +13,8 @@ const TITLE_WIDTH := 0.785
 const TITLE_HEIGHT := 0.043
 const TITLE_SPACING := 0.86
 # The words are for close up. Lamps carry the room.
-const READING_DISTANCE := 11.0
+const READING_DISTANCE := 7.0
+const FADE_DISTANCE := 2.0
 const LAMPS := {"ready":Color("2fd47c"), "blocked":Color("ff3d2e"), "waiting":Color("f29a1f")}
 const GLOWS := {"ready":1.0, "blocked":0.7, "waiting":0.8}
 const UNLIT := Color("26302f")
@@ -73,15 +74,22 @@ func _mount(part: MeshInstance3D, out: float) -> void:
 	part.rotation.x = PI / 2
 
 
-func _text(height: float, at: Vector3, ink: Color) -> Label3D:
+static func board_text(height: float) -> Label3D:
 	var label := Label3D.new()
 	label.font_size = 64
 	label.pixel_size = height / label.font_size
 	label.outline_size = 0
+	label.visibility_range_end = READING_DISTANCE
+	label.visibility_range_end_margin = FADE_DISTANCE
+	label.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
+	return label
+
+
+func _text(height: float, at: Vector3, ink: Color) -> Label3D:
+	var label := board_text(height)
 	label.modulate = ink
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	label.position = at
-	label.visibility_range_end = READING_DISTANCE
 	add_child(label)
 	return label
 
