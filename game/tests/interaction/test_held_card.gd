@@ -602,3 +602,15 @@ func test_keyboard_selection_follows_the_pr_when_a_page_shrinks() -> void:
 	_press(KEY_ENTER)
 	check(held.holding and held._card == _card(2), "When the PR disappears focus its replacement")
 	_done()
+
+
+func test_reading_an_outer_card_keeps_its_slot_with_the_board_center_offscreen() -> void:
+	_office()
+	_stand(3, 0.55, 0.4)
+	controls.walk.eye.look_at(_board().face() * Vector3(0.85, 0.36, 0))
+	controls.advance(0.05)
+	check(not controls.walk.eye.is_position_in_frustum(_board().face().origin), "Only part of the board is visible")
+	check(controls._action_target().card == _card(3), "Reading the top right card")
+	_show([_row(3), _row(4), _row(2), _row(1)])
+	check(controls._action_target().card == _card(3), "A refresh keeps the same card under the pointer")
+	_done()
