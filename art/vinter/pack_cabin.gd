@@ -37,11 +37,14 @@ const TEXELS := {
 	"PlanterPots": 256,
 	"Salon": 768,
 	"Library": 1024,
+	"Porch": 768,
+	"PorchRoof": 640,
 }
 
 const COLLISION_PARTS := [
 	"Floor",
 	"Runner",
+	"Foundation", # The existing rim beam bridges slate and porch boards.
 	"Columns",
 	"Walls",
 	"Screens",
@@ -54,6 +57,9 @@ const COLLISION_PARTS := [
 	"SettingsTotem",
 	"PlanterPots",
 	"Salon",
+	"Porch",
+	"Sidelights",
+	"LakeDoor",
 ]
 
 const EMISSION := {
@@ -85,7 +91,10 @@ func _initialize() -> void:
 		var size: int = TEXELS.get(label, 512)
 		mesh.lightmap_size_hint = Vector2i.ONE * size
 		part.gi_mode = GeometryInstance3D.GI_MODE_STATIC
-		if label == "Glazing":
+		# Preserve the two interior bakes. The extension samples live lighting.
+		if label in ["Porch", "PorchRoof", "LakeDoor", "Sidelights"]:
+			part.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+		if label in ["Glazing", "LakeDoor", "Sidelights"]:
 			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 		for surface in mesh.get_surface_count():
@@ -197,6 +206,9 @@ func _mount_furniture(cabin: Node, materials: Dictionary[String, Material]) -> v
 		{"x": -17.00, "z": -0.35, "yaw": 1.42, "seats": 1, "dye": "eae0cd", "throws": ["3d584b"]},
 		{"x": -13.85, "z": -0.35, "yaw": -1.42, "seats": 1, "dye": "c9663c", "throws": ["ede3cf"]},
 		{"x": -16.85, "z": 1.45, "yaw": 2.45, "seats": 1, "dye": "eae0cd", "throws": ["475059"]},
+		# Covered lake porch (build_porch)
+		{"x": 2.85, "z": -7.45, "yaw": PI - 0.22, "seats": 1, "dye": "c9663c", "throws": ["ede3cf"]},
+		{"x": 4.65, "z": -7.45, "yaw": PI + 0.22, "seats": 1, "dye": "3d584b", "throws": ["c9663c"]},
 		# East Pine Lounge Nook (unobstructed wood-stove sightline!)
 		{"x": 14.25, "z": -3.30, "yaw": -0.22, "seats": 1, "dye": "eae0cd", "throws": ["c9663c"]},
 		{"x": 15.20, "z": -0.65, "yaw": -2.35, "seats": 1, "dye": "475059", "throws": ["ede3cf"]},

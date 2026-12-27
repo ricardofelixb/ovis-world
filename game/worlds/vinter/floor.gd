@@ -49,6 +49,21 @@ const BLOCKS := [
 	Rect2(-28.75, 4.75, 1.25, 1.0),
 ]
 
+# Only the slot past the operations board connects to the deck. FloorPlan
+# includes every block edge in its grid, even the pots west of the floor.
+const PORCH := Rect2(0.0, -10.25, 6.0, 4.05)
+const FIRE := Vector3(3.75, 0.61, -9.49)
+const PERIMETER := [
+	Rect2(-28.75, -9.75, 0.5, 16.25),
+	Rect2(-28.25, 6.0, 44.75, 0.5),
+	Rect2(-28.25, -6.75, 29.0, 1.0),
+	Rect2(1.5, -6.75, 15.0, 1.0),
+	Rect2(-28.25, -9.75, 28.75, 3.0),
+	Rect2(5.5, -9.75, 11.0, 3.0),
+	Rect2(2.0, -8.25, 3.5, 1.5), # Chairs and tea table
+	Rect2(3.0, -9.75, 1.5, 1.0), # Fire bowl
+]
+
 # X, yaw in degrees, Z of each room's pull request board, clear of aisles, hearth, stove & columns.
 const PR_BOARDS := [
 	Vector3(14.65, -125, 3.75),
@@ -83,16 +98,22 @@ var _glass_door: Dictionary = {}
 
 func _init() -> void:
 	var static_blocks: Array[Rect2] = []
-	static_blocks.assign(BLOCKS)
+	static_blocks.assign(BLOCKS + PERIMETER)
 	var parts: Array[Rect2] = []
 	for part: Rect2 in PARTITIONS:
 		parts.append(snap_bounds(part))
-	build_navmesh(Vector2(-28.25, 16.5), Vector2(-6.0, 6.0), static_blocks, parts, STATIONS, PR_BOARDS)
+	build_navmesh(Vector2(-28.25, 16.5), Vector2(-9.75, 6.0), static_blocks, parts, STATIONS, PR_BOARDS)
 	var glass := partition_bounds(GLASS_PARTITIONS)
 	_glass_door = {"wall": glass[0], "jamb": glass[1], "normal": Vector3.RIGHT, "axis": Vector3.BACK}
 
 
+func is_outdoors(point: Vector3) -> bool:
+	return PORCH.has_point(Vector2(point.x, point.z))
+
+
 func room_at(point: Vector3) -> int:
+	if is_outdoors(point):
+		return -1
 	for i in ROOMS.size():
 		if ROOMS[i].has_point(Vector2(point.x, point.z)):
 			return i
@@ -100,6 +121,8 @@ func room_at(point: Vector3) -> int:
 
 
 func surface(point: Vector3) -> String:
+	if is_outdoors(point):
+		return "oak"
 	var p := Vector2(point.x, point.z)
 	for rug: Rect2 in RUGS:
 		if rug.has_point(p):

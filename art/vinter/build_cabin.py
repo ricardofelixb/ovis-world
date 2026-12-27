@@ -893,6 +893,8 @@ def build_foundation(matlib: MatLib) -> bpy.types.Object:
             x1 = FLOOR_X0 + (i + 1) * (tot_w / 12.0)
             xc = (x0 + x1) * 0.5
             h_drift = 0.12 + 0.07 * math.sin(i * 1.1 + sz * 0.7) + rng.uniform(0.0, 0.04)
+            if sz == -1 and x1 > 0 and x0 < 6:
+                continue  # Clear the full width of the sheltered threshold.
             b.add_box(
                 (xc, h_drift * 0.45, sz * (FLOOR_Z1 - 0.18)),
                 (x1 - x0 + 0.06, h_drift, 0.48),
@@ -1122,7 +1124,6 @@ def build_mullions_and_glazing(matlib: MatLib) -> tuple[bpy.types.Object, bpy.ty
     b_gla = PartBuilder("SM_Glazing", matlib)
 
     transoms_full = [1.05, 2.05, 3.05]
-    transoms_nave = [1.05, 2.10, 3.15, 4.18]
 
     # 1) NORTH LAKEFRONT PANORAMIC WINDOW WALL (Z = -6.20, facing -Z)
     for i in range(len(COL_XS) - 1):
@@ -1130,13 +1131,7 @@ def build_mullions_and_glazing(matlib: MatLib) -> tuple[bpy.types.Object, bpy.ty
         x1 = COL_XS[i + 1] - 0.17
         is_nave_bay = abs(COL_XS[i] + NAVE_X) < 0.05 and abs(COL_XS[i + 1] - NAVE_X) < 0.05
         if is_nave_bay:
-            # Central cathedral bay: tall mullions up to nave tie beam (Y = 4.82) + dramatic gable glazing above!
-            _add_window_wall_grid(
-                b_mul, b_gla,
-                Vector((x0, 0.0, COL_Z_N)), Vector((x1, 0.0, COL_Z_N)),
-                0.02, 4.80, n_cols=4, h_transoms=transoms_nave,
-                exterior_dir=Vector((0, 0, -1)),
-            )
+            # Replace the entire lower bay, including both sills, in build_porch.
             _add_window_wall_grid(
                 b_mul, b_gla,
                 Vector((x0, 0.0, COL_Z_N)), Vector((x1, 0.0, COL_Z_N)),
@@ -2434,6 +2429,84 @@ def build_salon(matlib: MatLib) -> bpy.types.Object:
 
 
 # ---------------------------------------------------------------------------
+# Lake porch. Separate meshes for the moving leaf and the overview cutaway.
+# ---------------------------------------------------------------------------
+def build_porch(matlib: MatLib) -> list[bpy.types.Object]:
+    b = PartBuilder("SM_Porch", matlib)
+    roof = PartBuilder("SM_PorchRoof", matlib)
+    pane = PartBuilder("SM_Sidelights", matlib)
+    door = PartBuilder("SM_LakeDoor", matlib)
+    for left, right, bottom, cols in [(-2.68, 0.36, 0.02, 2), (1.91, 2.68, 0.02, 1), (0.36, 1.91, 2.55, 1)]:
+        _add_window_wall_grid(
+            b, pane, Vector((left, 0, COL_Z_N)), Vector((right, 0, COL_Z_N)),
+            bottom, 4.80, n_cols=cols, h_transoms=[1.05, 2.10, 3.15, 4.18],
+            exterior_dir=Vector((0, 0, -1)), add_cedar_sill=bottom < 1, add_snow_sill=False,
+        )
+    # Top-hung on the outside of the return pane. Brass pulls on both faces.
+    b.add_box((0.32, 2.56, -6.30), (3.38, 0.14, 0.22), "timber_beam", bevel=0.012)
+    for x in (0.31, 1.96):
+        b.add_box((x, 1.27, -6.13), (0.11, 2.54, 0.11), "timber_beam", bevel=0.009)
+    door.add_box((1.135, 1.26, -6.34), (1.55, 2.41, 0.018), "glass")
+    for x in (0.355, 1.915):
+        door.add_box((x, 1.26, -6.34), (0.066, 2.46, 0.066), "black_iron")
+    for y in (0.06, 2.45):
+        door.add_box((1.135, y, -6.34), (1.50, 0.075, 0.062), "timber_beam")
+    for side in (-1, 1):
+        door.add_box((1.82, 1.12, -6.34 + side * 0.076), (0.035, 0.60, 0.035), "brass", bevel=0.006)
+        for y in (0.87, 1.37):
+            door.add_box((1.86, y, -6.34 + side * 0.05), (0.12, 0.025, 0.052), "brass")
+
+    # Edge-grain boards over dark joists, stone piers below the lowest ice.
+    b.add_box((3, -0.195, -8.60), (6, 0.22, 3.32), "charred_wood")
+    for i in range(18):
+        b.add_box((3, -0.044, -7.032 - i * 0.184), (6, 0.088, 0.181), "nordic_cedar",
+                  grain="x", bevel=0.004, uv_origin=Vector((i * 0.51, 0, 0)))
+    for x in (0.12, 5.88):
+        b.add_box((x, -1.65, -10.09), (0.45, 2.78, 0.45), "alpine_stone")
+        b.add_box((x, 1.47, -10.09), (0.19, 2.94, 0.19), "timber_beam", bevel=0.012)
+        for y in (0.12, 2.65):
+            b.add_box((x, y, -10.09), (0.205, 0.13, 0.205), "black_iron")
+        roof.add_beam((x, 2.16, -10.09), (x, 2.91, -9.34), 0.11, 0.14, "timber_beam")
+        b.add_box((x, 0.46, -8.23), (0.115, 0.09, 3.65), "timber_beam")
+        b.add_box((x, 0.91, -8.23), (0.155, 0.09, 3.65), "nordic_cedar", bevel=0.01)
+        b.add_box((x, 0.46, -8.1), (0.085, 0.92, 0.085), "charred_wood")
+        b.add_box((x, 0.46, -6.45), (0.085, 0.92, 0.085), "charred_wood")
+        b.add_box((x, 0.995, -9.65), (0.145, 0.085, 0.77), "fresh_snow", bevel=0.032, smooth=True)
+    for y in (0.21, 0.43, 0.65, 0.87):
+        b.add_box((3, y, -10.10), (5.76, 0.022 if y < 0.8 else 0.044, 0.04), "black_iron")
+    for x in (1.92, 4.08):
+        b.add_box((x, 0.44, -10.10), (0.044, 0.88, 0.044), "black_iron")
+    b.add_box((3, 0.048, -10.18), (5.72, 0.105, 0.15), "fresh_snow", bevel=0.038, smooth=True)
+    roof.add_box((3, 2.90, -10.09), (6.32, 0.21, 0.18), "timber_beam", bevel=0.012)
+    for i in range(9):
+        roof.add_box((0.12 + i * 0.72, 3.06, -8.45), (0.11, 0.16, 4.10), "timber_beam")
+    roof.add_box((3, 3.20, -8.45), (6.42, 0.13, 4.14), "nordic_cedar", grain="x")
+    roof.add_box((3, 3.30, -8.45), (6.49, 0.08, 4.20), "charred_wood")
+    roof.add_box((3, 3.42, -8.45), (6.51, 0.18, 4.22), "fresh_snow", bevel=0.065, smooth=True)
+
+    # Pair of inward-turned reading chairs, hot drinks and a low iron brazier.
+    for x, yaw in ((2.85, math.pi - 0.22), (4.65, math.pi + 0.22)):
+        _add_nordic_chair_frame(b, x, -7.45, yaw)
+    _add_nordic_round_table(b, 3.75, -7.55, 0.30, 0.50, fluted=False)
+    for x, z in ((3.62, -7.48), (3.86, -7.62)):
+        b.add_frustum((x, 0.50, z), 0.08, 0.08, 0.009, 16, "brass")
+        b.add_frustum((x, 0.51, z), 0.047, 0.058, 0.105, 16, "stoneware")
+        b.add_frustum((x, 0.612, z), 0.058, 0.058, 0.006, 16, "brass")
+        b.add_frustum((x, 0.618, z), 0.052, 0.052, 0.002, 16, "charred_wood")
+    x, z = 3.75, -9.49
+    b.add_frustum((x, 0, z), 0.58, 0.55, 0.055, 32, "slate_tile")
+    b.add_frustum((x, 0.055, z), 0.27, 0.21, 0.13, 24, "black_iron")
+    b.add_lathe((x, 0, z), [(0.21, 0.18), (0.38, 0.25), (0.48, 0.40), (0.46, 0.41), (0.39, 0.33)],
+                32, "black_iron", smooth=True)
+    b.add_frustum((x, 0.367, z), 0.462, 0.474, 0.016, 32, "brass")
+    b.add_frustum((x, 0.37, z), 0.42, 0.42, 0.01, 24, "ember")
+    for i in range(6):
+        rot = Euler((0.09, 1.55 * (i // 3) + 0.13, 0.0)).to_matrix()
+        center = Vector((x, 0.38 + 0.087 * (i // 3), z)) + rot @ Vector(((i % 3 - 1) * 0.185, 0, 0))
+        b.add_split_log(center, 0.086, 0.60, rot, bark_mat="charred_wood", wood_mat="hearth_ash")
+    return [part.finalize() for part in (b, roof, pane, door)]
+
+
 # Main Build Entrypoint
 # ---------------------------------------------------------------------------
 def main() -> None:
@@ -2467,6 +2540,7 @@ def main() -> None:
         build_rugs(matlib),
         build_planter_pots(matlib),
         build_salon(matlib),
+        *build_porch(matlib),
     ]
 
     total_tris = sum(len(o.data.loop_triangles) for o in objs)

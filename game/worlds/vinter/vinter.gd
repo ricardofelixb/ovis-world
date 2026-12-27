@@ -103,6 +103,20 @@ func _ready() -> void:
 	set_time_weather(10.5, &"clear")
 
 
+func _process(_delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if not camera:
+		return
+	# Drive both leaf and trimesh from distance, not a timer: even a sprint
+	# or a reversal at the sill leaves the entire opening free.
+	var eye := to_local(camera.global_position)
+	var distance := Vector2(eye.x - 1.135, eye.z + 6.34).length()
+	var slide := 1.59 * (smoothstep(1.0, 2.1, distance) - 1.0) if eye.y < 2.6 else 0.0
+	var door := $Cabin/LakeDoor as MeshInstance3D
+	if door.position.x != slide:
+		door.position.x = slide
+
+
 func _bind_alpine_pbr() -> void:
 	alpine.bind_pbr_textures(
 		"fresh_snow",
@@ -190,35 +204,23 @@ func _build_hearth_flames() -> void:
 		[Vector3(0.16, -0.01, 0.01), Vector2(0.34, 0.42), -26.0, 0.81],
 		[Vector3(0.01, 0.01, 0.02), Vector2(0.42, 0.48), 82.0, 1.29],
 	]
-	for idx in hearth_specs.size():
-		var sp: Array = hearth_specs[idx]
-		var offset: Vector3 = sp[0]
-		var card_size: Vector2 = sp[1]
-		var yaw_deg: float = sp[2]
-		var seed_val: float = sp[3]
-		var quad := QuadMesh.new()
-		quad.size = card_size
-		var mat := ShaderMaterial.new()
-		mat.shader = HEARTH_FIRE_SHADER
-		mat.set_shader_parameter(&"seed_offset", seed_val)
-		mat.set_shader_parameter(&"intensity", 0.88)
-		var mi := MeshInstance3D.new()
-		mi.name = "HearthFlame_%d" % (idx + 1)
-		mi.mesh = quad
-		mi.material_override = mat
-		mi.position = HEARTH_FLAME_CENTER + offset
-		mi.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
-		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
-		holder.add_child(mi)
-
-	# 2) Compact glowing fire tongues visible through the cast-iron wood stove glass door.
-	var stove_specs: Array[Array] = [
+	_add_flames(holder, "Hearth", HEARTH_FLAME_CENTER, hearth_specs, 0.88)
+	_add_flames($Cabin/PorchRoof as Node3D, "Brazier", Floor.FIRE, [
+		[Vector3(0.00, 0.17, 0.01), Vector2(0.78, 0.78), 12.0, 0.29],
+		[Vector3(-0.15, 0.06, 0.11), Vector2(0.51, 0.56), 39.0, 0.71],
+		[Vector3(0.13, 0.07, 0.17), Vector2(0.48, 0.49), -42.0, 1.12],
+		[Vector3(0.02, 0.11, -0.07), Vector2(0.62, 0.62), 99.0, 1.83],
+	], 1.0, true)
+	_add_flames(holder, "Stove", WOOD_STOVE_FLAME_CENTER, [
 		[Vector3(0.0, 0.05, 0.0), Vector2(0.22, 0.26), rad_to_deg(WOOD_STOVE_YAW), 2.17],
 		[Vector3(0.0, 0.04, 0.0), Vector2(0.20, 0.24), rad_to_deg(WOOD_STOVE_YAW) + 72.0, 2.83],
-	]
-	for idx in stove_specs.size():
-		var sp: Array = stove_specs[idx]
+	], 0.92)
+
+
+func _add_flames(holder: Node3D, label: String, center: Vector3, specs: Array[Array], intensity: float,
+		open_air: bool = false) -> void:
+	for idx in specs.size():
+		var sp: Array = specs[idx]
 		var offset: Vector3 = sp[0]
 		var card_size: Vector2 = sp[1]
 		var yaw_deg: float = sp[2]
@@ -228,12 +230,13 @@ func _build_hearth_flames() -> void:
 		var mat := ShaderMaterial.new()
 		mat.shader = HEARTH_FIRE_SHADER
 		mat.set_shader_parameter(&"seed_offset", seed_val)
-		mat.set_shader_parameter(&"intensity", 0.92)
+		mat.set_shader_parameter(&"intensity", intensity)
+		mat.set_shader_parameter(&"open_air", open_air)
 		var mi := MeshInstance3D.new()
-		mi.name = "StoveFlame_%d" % (idx + 1)
+		mi.name = "%sFlame_%d" % [label, idx + 1]
 		mi.mesh = quad
 		mi.material_override = mat
-		mi.position = WOOD_STOVE_FLAME_CENTER + offset
+		mi.position = center + offset
 		mi.rotation_degrees = Vector3(0.0, yaw_deg, 0.0)
 		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		mi.gi_mode = GeometryInstance3D.GI_MODE_DISABLED
@@ -244,13 +247,16 @@ func _build_snow_curtain() -> void:
 	var curtain := get_node_or_null("SnowCurtain") as MeshInstance3D
 	if not curtain:
 		return
-	# Four vertical snowfall curtain veils outside the panoramic windows beneath the snow eaves.
+	# Step the north veil around the canopy. The more distant Alpine flakes
+	# already clear it through their full drift in both detail layers.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var top_y := 3.60
 	var bot_y := -2.25
 	var runs := [
-		[Vector3(-29.90, 0.0, -8.00), Vector3(17.80, 0.0, -8.00)],
+		[Vector3(-29.90, 0.0, -8.00), Vector3(-0.50, 0.0, -8.00)],
+		[Vector3(-0.50, 0.0, -11.20), Vector3(6.50, 0.0, -11.20)],
+		[Vector3(6.50, 0.0, -8.00), Vector3(17.80, 0.0, -8.00)],
 		[Vector3(17.80, 0.0, 8.00), Vector3(-29.90, 0.0, 8.00)],
 		[Vector3(-29.90, 0.0, 8.00), Vector3(-29.90, 0.0, -8.00)],
 		[Vector3(17.80, 0.0, -8.00), Vector3(17.80, 0.0, 8.00)],
