@@ -1,6 +1,7 @@
 extends Node3D
 
 const Floor := preload("floor.gd")
+const RiverDeck := preload("river_deck.gd")
 const Neon := preload("res://worlds/shared/workspace_neon.gd")
 const WorldProfile := preload("res://worlds/shared/world_profile.gd")
 const Weather := preload("res://worlds/shared/weather.gd")
@@ -67,6 +68,7 @@ func _ready() -> void:
 	RenderingServer.instance_set_ignore_culling(($NightGI as LightmapGI).get_instance(), true)
 	_bind_jungle_pbr()
 	_populate_planter_pots()
+	RiverDeck.new().build(self, ($outdoor_seat_cascade as Node3D).position)
 	_build_rain_curtain()
 
 	var key := $Lighting/Pendant as SpotLight3D

@@ -20,6 +20,11 @@ const ROOM_NAMES := ["River Hall", "Canopy Veranda", "Bamboo Study"]
 
 # X/Z clearances including shoulders, on the navigation server's 25 cm grid.
 const BLOCKS := [
+	# Only the opening between the north returns leads past the old perimeter.
+	Rect2(-28.25, -12, 26.25, 6),
+	Rect2(2, -12, 14.5, 6),
+	# Suspended daybed and left-hand table. Walk round on the river hall side.
+	Rect2(-2, -11, 3.25, 1.75),
 	# Operations board monolith at (0.0, -3.50) and foreground nave columns at (+-2.85, 1.0)
 	Rect2(-1.75, -4.0, 3.5, 1.0),
 	Rect2(-3.25, 0.5, 0.75, 1.0),
@@ -88,7 +93,7 @@ func _init() -> void:
 	var parts: Array[Rect2] = []
 	for part: Rect2 in PARTITIONS:
 		parts.append(snap_bounds(part))
-	build_navmesh(Vector2(-28.25, 16.5), Vector2(-6.0, 6.0), static_blocks, parts, STATIONS, PR_BOARDS)
+	build_navmesh(Vector2(-28.25, 16.5), Vector2(-12.0, 6.0), static_blocks, parts, STATIONS, PR_BOARDS)
 	var glass := partition_bounds(GLASS_PARTITIONS)
 	_glass_door = {"wall": glass[0], "jamb": glass[1], "normal": Vector3.RIGHT, "axis": Vector3.BACK}
 
@@ -100,7 +105,13 @@ func room_at(point: Vector3) -> int:
 	return -1
 
 
+func is_outdoors(point: Vector3) -> bool:
+	return absf(point.x) <= 2.55 and point.z <= -7.55 and point.z >= -12.55
+
+
 func surface(point: Vector3) -> String:
+	if is_outdoors(point):
+		return "oak"
 	var p := Vector2(point.x, point.z)
 	for rug: Rect2 in RUGS:
 		if rug.has_point(p):
