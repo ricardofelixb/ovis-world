@@ -669,3 +669,61 @@ func test_sticks_move_the_origin_only_after_neutral_on_a_live_frame() -> void:
 	check(rig.global_transform.is_equal_approx(start), "fresh snap")
 	check(controls.walk.body.global_transform == body and rig.eye.transform == head, "no desktop or tracking writes")
 	_close()
+
+
+func _tracked_hand(left: bool) -> XRHandTracker:
+	var hand := XRHandTracker.new()
+	hand.name = &"/user/hand_tracker/left" if left else &"/user/hand_tracker/right"
+	hand.hand = XRPositionalTracker.TRACKER_HAND_LEFT if left else XRPositionalTracker.TRACKER_HAND_RIGHT
+	hand.has_tracking_data = true
+	hand.hand_tracking_source = XRHandTracker.HAND_TRACKING_SOURCE_UNOBSTRUCTED
+	XRServer.add_tracker(hand)
+	return hand
+
+
+func _pose(hand: XRHandTracker, pinch := "", target := Vector3.INF, push := 0.0) -> void:
+	var left := hand.hand == XRPositionalTracker.TRACKER_HAND_LEFT
+	var at := rig.to_local(rig.eye.to_global(Vector3(-0.14 if left else 0.14, -0.2, -0.3 - push)))
+	var ray := at.direction_to(rig.to_local(target)) if target.is_finite() else Vector3(0, -0.72, -1).normalized()
+	var tip := at + ray * 0.06
+	_joint(hand, XRHandTracker.HAND_JOINT_WRIST, at - ray * 0.1)
+	_joint(hand, XRHandTracker.HAND_JOINT_INDEX_FINGER_PHALANX_PROXIMAL, at)
+	_joint(hand, XRHandTracker.HAND_JOINT_THUMB_TIP, tip)
+	_joint(hand, XRHandTracker.HAND_JOINT_INDEX_FINGER_TIP, tip + Vector3.RIGHT * (0.01 if pinch == "index" else 0.06))
+	_joint(hand, XRHandTracker.HAND_JOINT_MIDDLE_FINGER_TIP, tip + Vector3.LEFT * (0.01 if pinch == "middle" else 0.06))
+	_tick(2)
+
+
+func test_hand_travel_leaves_lift_then_lands_only_on_deliberate_release() -> void:
+	_mount()
+	var left := _tracked_hand(true)
+	rig.sample(false)
+	var start := rig.global_position
+	_pose(left, "index")
+	_tick(10)
+	_pose(left)
+	_tick(4)
+	check(rig.global_position == start, "held pinch on entry is inert")
+	_pose(left, "index")
+	_tick(10)
+	check(rig.global_position == start, "wait for release in lift")
+	_pose(left)
+	_tick(5)
+	check(controls._feet().is_equal_approx(controls._arrival.global_position), "left pinch exits lift")
+	start = rig.global_position
+	_pose(left, "index")
+	_tick(10)
+	check(office.travel.preview == Office.Travel.Preview.VALID, "tracked left hand previews landing")
+	left.has_tracking_data = false
+	_tick()
+	left.has_tracking_data = true
+	_tick(12)
+	_pose(left)
+	check(rig.global_position == start and not office.travel.preview, "tracking loss cannot land")
+	_pose(left, "index")
+	_tick(10)
+	var landing := office.travel.preview_point
+	_pose(left)
+	check(rig.global_position != start and controls._feet().is_equal_approx(landing), "release lands on preview")
+	XRServer.remove_tracker(left)
+	_close()
