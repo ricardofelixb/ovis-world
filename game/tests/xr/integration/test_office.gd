@@ -305,6 +305,37 @@ func _release() -> void:
 	_tick(2)
 
 
+func test_sampled_controllers_cannot_keep_recording_on_an_inactive_eye() -> void:
+	_mount()
+	_opt_in()
+	_hop()
+	var point := controls._people[controls._last_hop_key].bounds.get_center()
+	_aim(point)
+	var trackers: Array[XRControllerTracker] = []
+	for hand: XRController3D in [rig.left, rig.right]:
+		var tracker := XRControllerTracker.new()
+		tracker.name = hand.tracker
+		trackers.append(tracker)
+		XRServer.add_tracker(tracker)
+		tracker.set_pose(&"aim", hand.transform, Vector3.ZERO, Vector3.ZERO, XRPose.XR_TRACKING_CONFIDENCE_HIGH)
+	rig.update_view(true, true)
+	_tick()
+	trackers[1].set_input(&"primary", true)
+	rig.update_view(true, true)
+	_tick()
+	check(controls.gaze_voice.mic.recording, "tracked A starts on visible controller target")
+	controls.walk.eye.make_current()
+	_tick()
+	check(not controls.gaze_voice.mic.recording and not office.panel.visible, "inactive eye is not a visible indicator")
+	rig.eye.make_current()
+	rig.update_view(true, true)
+	_tick(2)
+	check(not controls.gaze_voice.mic.recording and peer.clips.is_empty(), "wait for neutral on restoration")
+	for tracker in trackers:
+		XRServer.remove_tracker(tracker)
+	_close()
+
+
 func test_eye_departure_and_tracking_loss_discard_takes_until_neutral() -> void:
 	_mount()
 	_opt_in()
