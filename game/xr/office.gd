@@ -374,7 +374,7 @@ func _hand_frame() -> void:
 
 
 func advance(delta: float) -> void:
-	if not _rig.focused or not _desktop.office_active() \
+	if not _rig.focused or not _rig.eye.is_current() or not get_viewport().use_xr or not _desktop.office_active() \
 		or not _desktop._link_ready() or _session.link.host_state != "connected":
 		if panel.visible or _armed or _reading or travel.relocating:
 			cancel()
