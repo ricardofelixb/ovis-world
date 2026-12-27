@@ -43,7 +43,7 @@ test("real wrapper fails closed and bridges only the selected runtime and audio 
       WAYLAND_DISPLAY: "wayland-host", WAYLAND_SOCKET: "7", DISPLAY: ":5", SWAYSOCK: "desktop", MARKER: marker };
     async function launch(...args: string[]) {
       const process = Bun.spawn(["bash", "tools/vr-session.sh", "--path", "vr-desk", ...args], { cwd: dir, env, stdout: "pipe", stderr: "pipe" });
-      return [await process.exited, await process.stdout.text(), await process.stderr.text()] as const;
+      return Promise.all([process.exited, new Response(process.stdout).text(), new Response(process.stderr).text()]);
     }
     const noRuntime = await launch();
     expect(noRuntime[0]).not.toBe(0);

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
-import { phaseStarts, runName, runRoot } from "./vr-evidence";
+import { phaseStarts, runName, runRoot, type Run } from "./vr-evidence";
 
 const phases = ["Lift and scale", "Travel and another floor", "Desk and laptop", "Voice and return to the lift"];
 const wrapper = "tools/headless-wayland.sh";
@@ -72,13 +72,13 @@ async function markers(stdout: ReadableStream<Uint8Array>, notify: (line: string
 }
 
 export async function timeRoute(child: { stdout: ReadableStream<Uint8Array>; exited: Promise<number>;
-  exitCode: number | null; signalCode: string | null; kill: () => void }, durationMs: number | null,
-  cue: (phase: string, elapsedMs: number) => void) {
+  exitCode: number | null; signalCode: string | number | null; kill: () => void }, durationMs: number | null,
+  cue: (phase: string, elapsedMs: number) => void): Promise<Pick<Run, "status" | "elapsedMs" | "phaseMs">> {
   let started: number | undefined;
   const phaseMs: number[] = [];
   const elapsed = () => started === undefined ? 0 : Math.floor(performance.now() - started);
   const timers: ReturnType<typeof setTimeout>[] = [];
-  let status: "complete" | "interrupted" | "not-ready" = "not-ready";
+  let status: Run["status"] = "not-ready";
   let elapsedMs = 0;
   let stopped = false;
   function stop(next: typeof status) {
