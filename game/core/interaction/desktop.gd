@@ -479,7 +479,7 @@ func _travel(number: int) -> void:
 	if number == _binder.current_floor:
 		_announce_floor()
 		return
-	_ride.start(_binder, number, _session.reduced_motion)
+	_ride.start(_binder, number, _session.reduced_motion, feedback.caption_space())
 	if _ride.visible:
 		_desk_focus.clear()
 		feedback.caption("[Lift doors sliding]")

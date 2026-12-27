@@ -13,6 +13,7 @@ const END := 1.20
 var _binder: Binder
 @onready var _session := get_node("/root/Session") as SessionState
 var _origin: int
+var _direction: int
 var _number: int
 var _owner: String
 var _elapsed := 0.0
@@ -20,6 +21,7 @@ var _doors := ColorRect.new()
 var _metal := ShaderMaterial.new()
 var _dial := Control.new()
 var _radius := 1.0
+var _caption_space := 0.0
 var _foley := preload("res://core/audio/lift_foley.gd").new(CLOSE)
 
 
@@ -34,12 +36,11 @@ func _init() -> void:
 	_metal.shader = preload("lift_doors.gdshader")
 	_doors.material = _metal
 	_doors.add_child(_dial)
-	_dial.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_dial.draw.connect(_draw_dial)
 	_doors.resized.connect(_layout)
 
 
-func start(binder: Binder, number: int, reduced: bool) -> void:
+func start(binder: Binder, number: int, reduced: bool, caption_space := 0.0) -> void:
 	if visible or number == binder.current_floor or number < 1 or number > binder.floors.size():
 		return
 	_binder = binder
@@ -51,7 +52,9 @@ func start(binder: Binder, number: int, reduced: bool) -> void:
 	if reduced:
 		_commit()
 		return
+	_direction = -1 if _number > _origin else 1
 	_elapsed = 0
+	_caption_space = caption_space
 	show()
 	_foley.slide(CLOSE)
 	_layout()
@@ -94,19 +97,35 @@ func _commit() -> void:
 
 
 func _layout() -> void:
-	var side := minf(_doors.size.x, _doors.size.y)
-	_radius = minf(side * .4, maxf(110, side * .18))
+	if not visible:
+		return
+	var screen := _doors.size
+	# Clear the whole caption stack, but keep the number readable on very short views.
+	var bottom := maxf(128, screen.y - _caption_space)
+	var side := minf(screen.x, screen.y)
+	_radius = minf(minf(side, bottom) * .45, maxf(110, side * .18))
+	var center_y := minf(screen.y * .5, bottom - _radius - 6)
+	_dial.size = Vector2.ONE * _radius * 2
+	_dial.position = (Vector2(screen.x * .5, center_y) - _dial.size * .5).round()
 	_metal.set_shader_parameter("radius", _radius)
+	_metal.set_shader_parameter("dial_y", center_y)
 
 
 func _animate() -> void:
-	var closed := smoothstep(0, CLOSE, _elapsed) - smoothstep(OPEN, END, _elapsed)
-	var glow := smoothstep(.16, .33, _elapsed) - smoothstep(.81, 1.02, _elapsed)
+	# Quintic close: both velocity and acceleration settle to zero at the latch.
+	var t := minf(_elapsed / CLOSE, 1.0)
+	var closed := t * t * t * (10.0 + t * (6.0 * t - 15.0))
+	# Ease out of the lock more slowly than we came in.
+	var release := clampf((_elapsed - OPEN) / (END - OPEN), 0.0, 1.0)
+	closed -= smoothstep(0, 1, release * lerpf(.6, 1, release))
+	var hold := smoothstep(CLOSE, OPEN, _elapsed)
 	_metal.set_shader_parameter("closed", closed)
-	_metal.set_shader_parameter("travel", _elapsed / END)
-	_metal.set_shader_parameter("dial", glow)
-	_dial.modulate.a = glow
-	_dial.queue_redraw()
+	_metal.set_shader_parameter("latch", smoothstep(CLOSE - .05, CLOSE, _elapsed) - hold)
+	_metal.set_shader_parameter("glint_y", _direction * hold * .62)
+	# The two halves share lettering only within the last few pixels of travel.
+	_dial.modulate.a = 1.0 - smoothstep(0, 4, (1.0 - closed) * _doors.size.x)
+	if _dial.modulate.a > 0:
+		_dial.queue_redraw()
 
 
 func _draw_dial() -> void:
@@ -114,7 +133,6 @@ func _draw_dial() -> void:
 		return
 	var r := _radius
 	var center := (_dial.size / 2).round()
-	var direction := -1 if _number > _origin else 1
 	var brass := UiTheme.BRASS
 	# Cut index marks and a backlit chevron, like the directory's brass buttons.
 	for side: int in [-1, 1]:
@@ -123,7 +141,7 @@ func _draw_dial() -> void:
 			var start := .73 if tick == 0 else .79
 			_dial.draw_line(center + unit * r * start, center + unit * r * .87, UiTheme.RIM, r * .01, true)
 	var point := center + Vector2.UP * r * .55
-	var rise := Vector2.DOWN * direction * r * .06
+	var rise := Vector2.DOWN * _direction * r * .06
 	var wing := Vector2.RIGHT * r * .14
 	var arrow := PackedVector2Array([point - rise - wing, point + rise, point - rise + wing])
 	_dial.draw_polyline(arrow, brass, r * .04, true)
