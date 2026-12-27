@@ -86,6 +86,10 @@ Only **Talk (V)** and **Replay (R)** while roaming play spoken replies. When voi
 
 Your keys reach whatever runs in the agent's terminal, so check it before you press Enter. Read the [desk limits](docs/live-desk.md#native-input).
 
+### Play on Quest
+
+On Linux x86-64, choose **Settings → Enter VR**, then connect to your PC in WiVRn on the headset. Use **Y → Exit VR** to return to desktop. See [pairing, Quest controls and voice setup](docs/vr-session.md).
+
 ### Turn on voices
 
 Voices are off until you open **Settings → Voices** and click **Turn on voices**. World never downloads them by itself. The click downloads about 360 MB: the Pocket TTS engine from its GitHub release, then the English model and 21 voices from Kyutai's Hugging Face repository. World checks every file before using it. You can close Settings while it downloads. Quitting the game cancels it.

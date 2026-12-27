@@ -1,8 +1,19 @@
-# Linux VR trial and wireless evidence
+# Quest on Linux
 
-This is an opt-in Quest 3 trial, not the normal desktop launch. It needs the pinned Godot build, Bun, headless sway, and a running WiVRn server with a connected headset. Use matching WiVRn host and headset versions. Select WiVRn as the Linux OpenXR runtime (or set `XR_RUNTIME_JSON` to its installed manifest). Use the same local user session as WiVRn, with `XDG_RUNTIME_DIR` set and PulseAudio or `pipewire-pulse` running. Prefer an Ethernet-connected host and a nearby Wi-Fi access point. Check the headset's audio routing before trying voice.
+## Enter and leave VR
 
-## Preview and run
+Ovis World starts on desktop. On Linux x86-64, install matching versions of [WiVRn](https://wivrn.github.io/) on your PC and Quest (26.11 or compatible). Use the native dashboard or Flatpak in the same desktop session as the game. The PC needs `busctl`, a working session bus and a WiVRn OpenXR runtime that loads outside the sandbox. Flatpak also needs PipeWire. Keep your usual Ovis connection set up.
+
+1. Open **Settings → Enter VR**. World checks WiVRn and opens its dashboard if the server isn't already running. Leave Settings open. **Cancel** or closing Settings stops the attempt without closing WiVRn.
+2. Open WiVRn on the Quest and connect to your saved PC. The first time, enable pairing in the PC dashboard and follow WiVRn's pairing prompts. If WiVRn is already connected, World proceeds automatically.
+3. Put on the headset. The game switches windows to start stereo rendering and reconnects to your live office in the Meridian lift. There is no play timer. If your desktop asks for focus, select the new game window.
+4. Press **Y**, point at **Exit VR** with the right controller and press the trigger. Disconnecting the headset also returns you to desktop. World reopens your saved world with your desktop controls and FPS limit. Choose **Enter VR** again whenever you're ready.
+
+If pairing times out, finish it in WiVRn and retry. If startup fails, check the dashboard, confirm that the headset is connected and retry from Settings. A missing runtime or dependency needs repair on the PC. World doesn't change your system's default OpenXR runtime or save a VR startup preference.
+
+## Separate diagnostic launcher
+
+The commands below are for diagnostics only. They need the pinned Godot build, Bun, headless sway, and a running WiVRn server with a connected headset. Select WiVRn as the Linux OpenXR runtime (or set `XR_RUNTIME_JSON` to its installed manifest). Use the same local user session as WiVRn, with `XDG_RUNTIME_DIR` set and PulseAudio or `pipewire-pulse` running. Prefer an Ethernet-connected host and a nearby Wi-Fi access point. Check the headset's audio routing before trying voice.
 
 From the repository root:
 
@@ -15,12 +26,13 @@ Dry runs show the engine arguments and cues. They neither probe the runtime nor 
 
 The launcher runs Godot with Wayland, XR on and Mobile rendering, through `tools/headless-wayland.sh` with `OVIS_HEADLESS_WAYLAND=required`. It fails rather than using the desktop. Only the local WiVRn and audio sockets are linked into the private compositor runtime directory; the desktop Wayland socket and X11 display are not passed through. This is display isolation, not a security sandbox. The tool does not record the screen or microphone, save game stdout/stderr, change runtime settings, or operate the companion.
 
-## Quest controls (`vr-arrival`)
+## Quest controls
 
 Wait for the lift doors to open and release both controllers’ buttons and sticks. You stay in the cab until you walk out, push the left stick forward to step out, or choose a destination. The offline `vr-desk` fixture has no office controls.
 
 | To… | Use… |
 | --- | --- |
+| Leave VR | Press Y, aim at **Exit VR** and press the right trigger. This also works while Ovis reconnects. |
 | Teleport | Push the left stick forward and aim with the left controller. Release on a valid landing. B cancels. |
 | Turn | Flick the right stick left or right. Center it before the next turn. |
 | Visit the previous / next agent | Squeeze the left / right grip. Click the right stick for the next alert. |
@@ -32,7 +44,7 @@ Wait for the lift doors to open and release both controllers’ buttons and stic
 
 ### Voice and terminal safety
 
-The mic starts off. In `vr-arrival`, allow the headset mic in WiVRn and choose **Y → Allow headset mic** in the office. Use **Y → Disable mic** to revoke permission. The game switches playback to WiVRn and restores your previous output on exit. It leaves Godot’s input device alone.
+The mic starts off. To use voice, allow the headset mic in WiVRn and choose **Y → Allow headset mic** in the office. Use **Y → Disable mic** to revoke permission. The game switches playback to WiVRn and restores your previous output on exit. It leaves Godot’s input device alone.
 
 For voice, run PipeWire with `pipewire-pulse` in the same session as WiVRn. The launcher shares the `pipewire-0` socket. Capture needs `/usr/bin/pw-dump`, `/usr/bin/pw-record` (with `--sample-count`), `/usr/bin/env`, `/usr/bin/stdbuf` and the stock client configuration in `/usr/share/pipewire`. Check that WiVRn publishes both `wivrn.source` and `wivrn.sink`. If either is missing, reconnect the headset and retry **Allow headset mic**.
 
