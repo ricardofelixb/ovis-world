@@ -72,8 +72,9 @@ func advance(actor: Node3D, species: StringName, delta: float) -> void:
 		if not near:
 			return
 		_pace = PACE.get(species, 1.0)
-		var home := actor.get_node_or_null(^"../..")
-		seated = home != null and home.has_meta(&"couch")
+		# Only the pet on the cushion; a couch's helpers stand beside it.
+		var seat := actor.get_parent()
+		seated = seat != null and seat.name == &"seat_mascot" and seat.get_parent().has_meta(&"couch")
 		_home = actor.basis
 		engaged = true
 	_time += delta

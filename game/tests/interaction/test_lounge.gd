@@ -121,6 +121,42 @@ func test_the_throw_pillow_gives_way_to_a_sitter_and_plumps_back() -> void:
 	NavigationServer3D.free_rid(map)
 
 
+# A helper stands beside the couch, so it turns as it does beside a desk.
+func test_a_helper_beside_a_couch_turns_and_leaves_its_laptop_in_place() -> void:
+	var office := Office.new()
+	office._office(&"meridian")
+	var binder := office.loader.binder
+	var map := office._navigation_map()
+	binder.prepare_lounge()
+	var agents := office.session.mirror.agents.duplicate(true)
+	var lead: Dictionary = agents.a
+	agents["helper"] = lead.merged({"key": "helper", "paneId": "helper", "terminalId": "helper",
+		"helper": true, "parentKey": "a"}, true)
+	office._roster(agents)
+	office.session.reduced_motion = true
+	binder.move_lead("a", 14, map)
+	binder._process(0)
+	office.session.reduced_motion = false
+	var helper := binder.stations[13].team.targets()["helper"]
+	var reply: ReplyTurn = helper.get(&"reply")
+	var laptop := helper.get_node(^"Laptop") as Node3D
+	var basis := helper.global_basis
+	var rest := laptop.global_transform
+	var ear := Camera3D.new()
+	office.loader.world.add_child(ear)
+	ear.look_at_from_position(helper.global_position - basis.z.normalized() * 2.4 + basis.x.normalized() + Vector3.UP,
+		helper.global_position)
+	ear.make_current()
+	reply.speaking = true
+	for i in 90:
+		helper.call(&"_process", 1.0 / 60)
+	check(not reply.seated and not helper.global_basis.is_equal_approx(basis), "the helper turns round")
+	check(laptop.global_transform.is_equal_approx(rest), "its laptop stays where it was")
+	ear.free()
+	office._teardown()
+	NavigationServer3D.free_rid(map)
+
+
 func test_a_seated_listener_turns_its_head_and_keeps_its_seat() -> void:
 	const STEP := 1.0 / 60
 	var office := Office.new()

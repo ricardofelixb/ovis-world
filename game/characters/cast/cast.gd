@@ -49,6 +49,8 @@ var _mug: Node3D
 var _handle: Node3D
 ## A couch's laptop, whose moving lid the paws keep clear of.
 var _laptop: Node3D
+## Feet built apart, to stay planted while the body turns on a couch.
+var _split := false
 var _coaster := Transform3D.IDENTITY
 var _cigar: Node3D
 var _ember: StandardMaterial3D
@@ -68,9 +70,6 @@ var gait: Gait:
 
 # Only travelling pets, and pets turning on a couch with planted feet, pay for
 # independent feet. The seated mesh stays batched, including as a miniature.
-var _split := false
-
-
 func _walking_body() -> void:
 	var apart := gait != null or _split
 	var meshes := Sculpt.new().build(_species, apart)

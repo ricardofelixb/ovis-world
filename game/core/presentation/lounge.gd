@@ -48,7 +48,6 @@ const SELVA_ROUTES := [
 	[Vector2(-12.85, -1.0), Vector2(-13.9, -1.05)],
 ]
 
-
 ## The throw pillow behind a sitter flattens between their back and the sofa's.
 const PILLOW_BACK := -0.2
 const PILLOW_FRONT := -0.14
