@@ -127,6 +127,10 @@ class Route:
 				"wivrn.source":
 					if props.get("media.class") != "Audio/Source" or (source and source != serial):
 						return false
+					# An idle source may wake when pw-record links. Once
+					# streaming, even a transient suspension loses the take.
+					if running and info.state != "running":
+						return false
 					source = int(serial)
 					running = info.state == "running"
 				"wivrn.sink":
