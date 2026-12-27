@@ -9,6 +9,8 @@ const JUTE := preload("res://decor/finishes/jute_rug.tres")
 const BASALT := preload("res://decor/finishes/mossy_rock.tres")
 const EAVE := 3.1
 const NORTH := -13.0
+const FERN_Z := -12.96
+const PALM_X := 3.05
 
 var _cane := preload("res://decor/finishes/rattan.tres").duplicate() as StandardMaterial3D
 var _cloth := JUTE.duplicate() as StandardMaterial3D
@@ -88,11 +90,15 @@ func _platform() -> void:
 	for y: float in [0.16, 0.32, 0.48, 0.6]:
 		_box(_bronze, Vector3(0, y, -12.45), Vector3(5.1, 0.01, 0.01))
 	for side: float in [-1, 1]:
-		var basket := Vector3(side * 1.95, 0.48, -12.78)
+		var basket := Vector3(side * 1.95, 0.48, FERN_Z)
 		_turn(_cane, basket, 0.2, 0.34, 0.27)
 		_turn(_bronze, basket + Vector3.UP * 0.17, 0.28, 0.03)
-		_box(TEAK, basket + Vector3(0, -0.19, 0.19), Vector3(0.39, 0.06, 0.52))
-		_box(TEAK, basket + Vector3(0, -0.33, 0.33), Vector3(0.075, 0.35, 0.075))
+		_box(TEAK, basket + Vector3(0, -0.19, 0.17), Vector3(0.43, 0.06, 0.82))
+		_box(TEAK, basket + Vector3(0, -0.33, 0.51), Vector3(0.075, 0.35, 0.075))
+		var palm := Vector3(side * PALM_X, 0.22, -9.5)
+		_box(TEAK, palm - Vector3(side * 0.23, 0.25, 0), Vector3(1.12, 0.12, 0.74))
+		_turn(_cane, palm, 0.27, 0.43, 0.34)
+		_turn(_bronze, palm + Vector3.UP * 0.21, 0.35, 0.04)
 	# Rattan pendant over the free end of the swing.
 	var lamp := Vector3(1.92, 2.31, -10.2)
 	_turn(_bronze, lamp + Vector3.UP * 0.94, 0.012, 1.56)
@@ -108,14 +114,22 @@ static func plant(deck: Node, meshes: Dictionary[String, ArrayMesh]) -> void:
 	for side: float in [-1, 1]:
 		var fern := MeshInstance3D.new()
 		fern.mesh = meshes["TreeFern"]
-		fern.position = Vector3(side * 1.95, 0.63, -12.78)
-		fern.rotation.y = side * 1.4
-		fern.scale = Vector3.ONE * 0.32
+		fern.position = Vector3(side * 1.95, 0.63, FERN_Z)
+		fern.rotation.y = side * PI / 2
+		fern.scale = Vector3(0.26, 0.32, 0.32)
 		fern.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
 		deck.add_child(fern)
+		var palm := MeshInstance3D.new()
+		palm.mesh = meshes["BananaPalm"]
+		palm.position = Vector3(side * PALM_X, 0.43, -9.5)
+		palm.rotation.y = side * PI / 2
+		palm.scale = Vector3(0.42, 0.42, 0.28)
+		palm.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+		deck.add_child(palm)
 		var vine := MeshInstance3D.new()
 		vine.mesh = meshes["HangingVine"]
-		vine.position = Vector3(side * 2.48, 4.36, -12.9)
+		vine.position = Vector3(side * 2.48, 4.56, -12.89)
+		vine.rotation.z = -side * atan(0.42)
 		vine.scale = Vector3.ONE * (0.41 if side > 0 else 0.35)
 		vine.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
 		vine.layers = Jungle.JUNGLE_LAYER
@@ -127,17 +141,17 @@ func _canopy() -> void:
 	roof.name = "RiverCanopy"
 	_wall.add_child(roof)
 	_box(TEAK, Vector3(0, 4.1, -10.2), Vector3(5.32, 0.23, 0.19))
-	_box(TEAK, Vector3(0, 5.15, -10.25), Vector3(0.19, 0.22, 5.56))
+	_box(TEAK, Vector3(0, 5.57, -10.25), Vector3(0.19, 0.22, 5.56))
 	for side: float in [-1, 1]:
 		_box(TEAK, Vector3(side * 2.55, 4.27, -10.25), Vector3(0.25, 0.22, 5.4))
 		_box(TEAK, Vector3(side * EAVE, 4.3, -10.25), Vector3(0.09, 0.24, 5.5))
-		var pitch := Basis(Vector3.BACK, -side * atan(0.26))
-		var center := Vector3(side * EAVE / 2, 4.76, -10.25)
-		_pitched(SHAKES, center, Vector3(3.24, 0.105, 5.5), pitch)
+		var pitch := Basis(Vector3.BACK, -side * atan(0.42))
+		var center := Vector3(side * EAVE / 2, 4.98, -10.25)
+		_pitched(SHAKES, center, Vector3(3.4, 0.105, 5.5), pitch)
 		for i in 7:
-			_pitched(WOOD, center + Vector3(0, -0.13, (i - 3) * 0.88), Vector3(3.2, 0.17, 0.115), pitch)
+			_pitched(WOOD, center + Vector3(0, -0.13, (i - 3) * 0.88), Vector3(3.36, 0.17, 0.16), pitch)
 		for z: float in [-8.05, -12.45]:
-			_pitched(WOOD, Vector3(side * 2.12, 4.08, z), Vector3(1.38, 0.135, 0.14), Basis(Vector3.BACK, -side * PI / 4))
+			_pitched(WOOD, Vector3(side * 2.12, 4.16, z), Vector3(1.55, 0.135, 0.14), Basis(Vector3.BACK, -side * 0.92))
 	_finish(roof)
 
 
@@ -173,6 +187,7 @@ func _swing(c: Vector3) -> void:
 		for y: float in [-0.18, 0.18]:
 			_box(BRASS, stave + Vector3.UP * y, Vector3(0.045, 0.023, 0.057))
 	_pillow(c + Vector3(0, -0.02, -0.04), Vector3(2.04, 0.23, 0.82), Color("fff0cf"))
+	_throw(c + Vector3(-0.56, 0, 0))
 	for side: float in [-1, 1]:
 		var end := c + Vector3.RIGHT * side * 1.07
 		_box(TEAK, end + Vector3.UP * 0.23, Vector3(0.095, 0.068, 0.85))
@@ -191,6 +206,29 @@ func _swing(c: Vector3) -> void:
 			_turn(BRASS, at, 0.044, 0.13)
 			for i in 4:
 				_turn(_cord, at + Vector3.UP * (i - 1.5) * 0.021, 0.049, 0.016)
+
+
+# A folded runner with two cream bands, draped from the pillow over the cane rail.
+func _throw(at: Vector3) -> void:
+	var fabric := _cloth.duplicate() as StandardMaterial3D
+	fabric.cull_mode = BaseMaterial3D.CULL_DISABLED
+	var weave := SurfaceTool.new()
+	weave.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var folds := [Vector2(0.07, 0.38), Vector2(0.08, 0.53), Vector2(0.14, 0.59),
+		Vector2(0.3, 0.59), Vector2(0.37, 0.56), Vector2(0.45, 0.39), Vector2(0.47, 0.31),
+		Vector2(0.48, 0.12), Vector2(0.48, 0.085), Vector2(0.48, 0.055), Vector2(0.48, 0.04), Vector2(0.48, -0.055)]
+	for row in folds.size() - 1:
+		weave.set_color(Color("ffda8d" if row in [7, 9] else "288e88").srgb_to_linear())
+		for col in 16:
+			for offset: Vector2 in [Vector2.ZERO, Vector2.RIGHT, Vector2.ONE, Vector2.ZERO, Vector2.ONE, Vector2.DOWN]:
+				var edge: Vector2 = folds[row + int(offset.y)]
+				var u := (col + offset.x) / 16.0
+				var sag := sin(u * 16) * 0.013
+				weave.set_uv(Vector2(u, -edge.y + edge.x))
+				weave.add_vertex(at + Vector3((u - 0.5) * 0.42, edge.y + sag, edge.x + sag))
+	weave.generate_normals()
+	weave.generate_tangents()
+	_batch[fabric] = weave
 
 
 # Round the edges of a subdivided box while preserving its broad fabric faces.
