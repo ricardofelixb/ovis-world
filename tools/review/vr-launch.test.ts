@@ -24,7 +24,7 @@ test("real wrapper fails closed and bridges only the selected runtime and audio 
   const servers = sockets.map(() => createServer());
   try {
     for (const path of ["host/wivrn", "host/pulse", "tools/review", "bin"]) mkdirSync(join(dir, path), { recursive: true });
-    for (const name of ["vr-session.sh", "headless-wayland.sh", "review/vr-launch.ts", "review/vr-session.ts", "review/vr-evidence.ts"]) {
+    for (const name of ["vr-session.sh", "headless-wayland.sh", "review/vr-launch.ts"]) {
       copyFileSync(`tools/${name}`, join(tools, name));
       chmodSync(join(tools, name), 0o755);
     }
