@@ -186,7 +186,10 @@ func _update_take(frame: Frame, confirm: bool) -> void:
 	elif frame.target != _target:
 		cancel(GazeVoice.UNAVAILABLE)
 	elif _phase != Phase.RECORDING and now_ms() >= _expires:
-		cancel("Confirmation expired. Draft left in terminal." if _phase == Phase.INSERTED else "Recording expired. Not sent.")
+		match _phase:
+			Phase.INSERTING: cancel("Dictation timed out. Check the terminal.")
+			Phase.INSERTED: cancel("Confirmation expired. Draft left in terminal.")
+			Phase.PENDING: cancel("Recording expired. Not sent.")
 	elif _seated:
 		_update_desk(confirm)
 	else:
