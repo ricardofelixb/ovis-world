@@ -4,6 +4,7 @@ const SessionState = preload("res://core/session.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const DeskInput = preload("res://core/terminal/desk_input.gd")
 const Pointer = preload("res://core/interaction/pointer.gd")
+const StationPointer = preload("station_pointer.gd")
 const Target = Pointer.Interactable
 const REACH := 8.0 # DeskBinder's watch radius, also enforced at the ray origin.
 
@@ -24,6 +25,9 @@ class Aim:
 	func valid() -> bool:
 		return origin.is_finite() and direction.is_finite() and not direction.is_zero_approx()
 
+
+var focused_key: String:
+	get: return _key
 
 var _session: SessionState
 var _binder: Binder
@@ -160,6 +164,13 @@ func validate() -> bool:
 		release()
 		return false
 	return true
+
+
+# Only call on a separate, explicit dictation gesture. DeskInput owns both
+# asynchronous grant verification and cancellation on Session focus changes.
+func request_grant() -> void:
+	if validate() and is_instance_valid(_input) and not _input.screen.visible and not _input.seated_panel.is_active():
+		_input.begin()
 
 
 func _input_focus_changed(active: bool) -> void:
