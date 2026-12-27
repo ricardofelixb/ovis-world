@@ -1,0 +1,89 @@
+extends RefCounted
+
+## Distance drives both the body and the feet. A supporting foot travels
+## backwards in local space at exactly the speed of the forward motion.
+var step := 0.25
+var speed := 1.46
+var height := 0.045
+var _lift := 0.064
+var _roll := 0.075
+var _bounce := 0.023
+var _sway := 0.018
+var _reach := 0.0
+var _beat := 0.0
+var body := Transform3D.IDENTITY
+var standing := 0.0
+var swing := 0.0
+var spring := 0.0
+var tuck := 0.0
+
+
+func _init(species: StringName) -> void:
+	match species:
+		&"sheep":
+			height = 0.105
+			_bounce = 0.035
+			_lift = 0.083
+		&"penguin":
+			step = 0.21
+			speed = 1.2
+			_roll = 0.15
+			_sway = 0.04
+		&"crab":
+			height = 0.0
+			step = 0.185
+			speed = 1.32
+			_lift = 0.04
+			_bounce = 0.012
+			_roll = 0.045
+		&"bot":
+			_roll = 0.032
+			_lift = 0.08
+			_sway = 0.01
+		&"herald":
+			step = 0.27
+			_bounce = 0.04
+			_lift = 0.09
+		&"arch":
+			speed = 1.62
+			step = 0.28
+			_roll = 0.052
+		&"pi":
+			_roll = 0.1
+			_bounce = 0.03
+
+
+func stride(distance: float, length: float) -> void:
+	standing = 1.0
+	tuck = 0.0
+	var weight := smoothstep(0, step, minf(distance, length - distance))
+	_beat = distance / step
+	_reach = weight
+	swing = cos(PI * _beat) * weight
+	var rock := sin(PI * _beat) * weight
+	spring = absf(rock)
+	body = Transform3D(Basis.from_euler(Vector3(0.085 * weight, -0.06 * swing, -_roll * rock)),
+		Vector3(_sway * rock, height + _bounce * spring, 0))
+
+
+func hop(amount: float, arc: float) -> void:
+	standing = amount
+	tuck = arc
+	swing = 0.0
+	spring = arc
+	_reach = 0.0
+	body = Transform3D(Basis(Vector3.RIGHT, 0.13 * arc), Vector3.UP * height * amount)
+
+
+# One half cycle planted, one swinging past the other foot. Compensate for
+# the torso's lean and rise so the supporting sole holds its world position.
+func foot(side: int, sole: Vector3) -> Transform3D:
+	var phase := fposmod(_beat + (1 if side < 0 else 0), 2.0)
+	var air := maxf(0, phase - 1.0)
+	var lift := sin(PI * air)
+	var z := 0.5 - phase + 2.0 * smoothstep(0, 1, air)
+	var pitch := (0.24 * sin(TAU * air) + 0.08 * lift) * _reach
+	var offset := Vector3(0, (_lift * lift + absf(pitch) * 0.08) * _reach + 0.055 * tuck,
+		step * z * _reach + 0.055 * tuck)
+	var target := Transform3D(Basis(Vector3.RIGHT, pitch), sole + offset)
+	return body.affine_inverse() * target

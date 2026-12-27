@@ -53,6 +53,39 @@ var _ember: StandardMaterial3D
 var _tip: MeshInstance3D
 var _smoke: Vapour
 
+const Gait = preload("res://characters/gait.gd")
+var gait: Gait:
+	set(value):
+		gait = value
+		if gait:
+			_clear_habit()
+		_walking_body()
+
+
+# Only travelling pets pay for independent feet. The seated mesh stays
+# batched, including when used as a miniature.
+func _walking_body() -> void:
+	var meshes := Sculpt.new().build(_species, gait != null)
+	_parts.Body.mesh = meshes.Body
+	for side: int in [-1, 1]:
+		var key := "Foot" + str(side)
+		if gait:
+			_attach(key, meshes[key], self)
+		elif _parts.has(key):
+			_parts[key].free()
+			_parts.erase(key)
+
+
+func _step(side: int) -> void:
+	var foot: MeshInstance3D = _parts["Foot" + str(side)]
+	var pivot := Vector3(0.1 * side, 0, 0.158)
+	if _species == &"crab":
+		pivot.z = 0.028
+	var sole := Vector3(pivot.x, 0, 0.035)
+	var step := gait.foot(side, sole).translated_local(-pivot)
+	foot.transform = Transform3D.IDENTITY.interpolate_with(step, gait.standing)
+
+
 func set_species(value: StringName) -> void:
 	if value in Sculpt.COLORS and value != _species:
 		_clear_habit()
@@ -196,7 +229,7 @@ func is_celebrating() -> bool:
 	return _mood == &"happy" and (_reduced or _elapsed < 1.35)
 
 func set_habit(habit: StringName, elapsed: float, duration: float, look_side := 1) -> void:
-	if reply.engaged or _reduced or _voice > 0.035 or _mood == &"angry" or is_celebrating() or _listening or _nod > 0.0 or _prepare > 0.0 or habit == &"":
+	if gait or reply.engaged or _reduced or _voice > 0.035 or _mood == &"angry" or is_celebrating() or _listening or _nod > 0.0 or _prepare > 0.0 or habit == &"":
 		_clear_habit()
 		return
 	if _habit != habit:
@@ -364,6 +397,8 @@ func _build() -> void:
 			var facial := key in ["Eyes", "Jaw", "Smile", "Joy", "Wing-1", "Wing1"]
 			var parent: Node3D = _head if facial else self
 			_attach(key, meshes[key], parent)
+	if gait:
+		_walking_body()
 	if _habit == &"cigar" and not _reduced:
 		_ensure_cigar()
 	_pose(0)
@@ -458,6 +493,9 @@ func _pose(delta: float) -> void:
 		glance = Vector2(-0.13 * exhale - 0.04 * cigar_puff, 0.16 * _habit_side * exhale)
 	elif not asking and not _reduced:
 		glance.y += .13 * smoothstep(.8,.99,sin(t*1.2))
+	if gait:
+		glance = Vector2(-0.05 * gait.spring, 0.06 * gait.swing)
+		engaged = false
 	# The eyes pick up the next line before the head follows.
 	var work_target := 1.0 if engaged and habit == &"" else 0.0
 	var smooth := delta > 0.0 and not _reduced
@@ -483,6 +521,10 @@ func _pose(delta: float) -> void:
 			var wing: MeshInstance3D = _parts["Wing"+str(side)]
 			wing.position = Vector3(side*.209,.086,0)
 			wing.rotation.z = side * (.018*sin(3*t) - (joy + stretch * 0.5)*.23*sin(16*t))
+			if gait:
+				wing.rotation.z += side * 0.32 * gait.spring
+		if gait:
+			_step(side)
 		_arm(side, engaged, working, asking, joy, t, delta, stretch, coffee_grip, cigar_show, cigar_puff)
 	if _cigar:
 		_smoke.global_position = _tip.global_position
@@ -569,6 +611,15 @@ func _arm(side: int, engaged: bool, working: bool, asking: bool, joy: float, t: 
 		angle = Vector3(pitch*lift,0,side*lift*(.27+wave*.45))
 	var rate := lerpf(12.0, 30.0, _work_blend) if engaged and not habit_arm else 12.0
 	var weight := 1.0 if delta == 0 else 1 - exp(-delta*rate)
+	if gait:
+		var spread := 0.24 if _species == &"crab" else 0.215
+		if _species == &"penguin":
+			spread += 0.058
+		var swing := -side * gait.swing
+		var reach := Vector3(side * (spread + 0.11 * gait.tuck), 0.105 + 0.06 * absf(swing) + 0.15 * gait.tuck, 0.055 + 0.15 * swing)
+		point = point.lerp(reach, gait.standing)
+		angle = angle.lerp(Vector3(0.56 - swing * 0.36, 0, side * 0.2), gait.standing)
+		weight = 1.0
 	# Leave settled joints alone at idle and between keyboard bursts.
 	if hand.position.is_equal_approx(point) and hand.rotation.is_equal_approx(angle):
 		return

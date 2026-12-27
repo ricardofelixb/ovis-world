@@ -293,7 +293,7 @@ func hands_off_keys() -> bool:
 	if not actor:
 		return false
 	var reply: ReplyTurn = actor.get(&"reply")
-	return (reply and reply.engaged) or (actor.has_method(&"is_listening") and actor.call(&"is_listening"))
+	return actor.get(&"gait") != null or (reply and reply.engaged) or (actor.has_method(&"is_listening") and actor.call(&"is_listening"))
 
 
 func is_typing_burst() -> bool:

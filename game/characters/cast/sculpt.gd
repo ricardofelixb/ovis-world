@@ -36,20 +36,22 @@ var indices := PackedInt32Array()
 # Closed-mouth position of each jaw vertex. Empty for every other joint.
 var closed := PackedVector3Array()
 
-func build(id: StringName) -> Dictionary[String, Mesh]:
-	if library.has(id):
-		return library[id]
+func build(id: StringName, walking := false) -> Dictionary[String, Mesh]:
+	var key := StringName(str(id) + "_walking") if walking else id
+	if library.has(key):
+		return library[key]
 	if not paint.shader:
 		paint.shader = preload("finish.gdshader")
 	species = id
 	coat = COLORS[id][0]
 	shade = COLORS[id][1]
 	eye = COLORS[id][2]
-	_body()
-	_head()
-	_face()
-	_arms()
-	library[id] = parts
+	_body(walking)
+	if not walking:
+		_head()
+		_face()
+		_arms()
+	library[key] = parts
 	return parts
 
 func _join(joint: String) -> void:
@@ -120,10 +122,10 @@ func _p(dye: String, x: float, y: float, z: float, w: float, h: float, d: float,
 				var a := row + j
 				indices.append_array(PackedInt32Array([row,a+1,a] if i else [row,a,a+1]))
 
-func _body() -> void:
+func _body(walking: bool) -> void:
 	var bird := species == &"penguin"
 	if species == &"crab":
-		_block_body()
+		_block_body(walking)
 		return
 	var soft := bird or species == &"herald"
 	var cloth := FELT if soft else VINYL
@@ -133,20 +135,28 @@ func _body() -> void:
 	if bird:
 		_p(CREAM, 0,160,48, 151,145,122, 0,FELT)
 		_p(shade, 0,75,-135, 70,45,66, 0,FELT,0,16)
-	_feet(bird, soft, cloth)
 	_badge(bird)
-	_join("Body")
+	if walking:
+		_join("Body")
+	_feet(bird, soft, cloth, walking)
+	if not walking:
+		_join("Body")
 
 # Claude is one wide block on four stubby legs. The head is most of the block and
 # this base tucks just inside it, so the seam stays shut when the head turns.
-func _block_body() -> void:
+func _block_body(walking: bool) -> void:
 	_p(coat, 0,235,-4, 226,105,150, 30)
+	if walking:
+		_join("Body")
 	for s: int in [-1,1]:
 		for x: int in [66,164]:
 			_p(shade, s*x,85,28, 34,85,58, 12)
-	_join("Body")
+		if walking:
+			_join("Foot" + str(s))
+	if not walking:
+		_join("Body")
 
-func _feet(bird: bool, soft: bool, cloth: int) -> void:
+func _feet(bird: bool, soft: bool, cloth: int, walking: bool) -> void:
 	for s: int in [-1,1]:
 		var boot := "f2a33a" if bird else coat
 		_p(shade, s*99,66,102, 64,65,84, 0,cloth)
@@ -158,6 +168,8 @@ func _feet(bird: bool, soft: bool, cloth: int) -> void:
 		else:
 			for j in range(-3,4):
 				_p("d5c7b0" if soft else "a2cfff", s*100+j*13,47,236-j*j*(1.42 if soft else 0.0), 4,2,2, 0,FELT,-9)
+		if walking:
+			_join("Foot" + str(s))
 
 func _badge(bird: bool) -> void:
 	if species == &"bot":
