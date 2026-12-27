@@ -395,6 +395,25 @@ func _grant(key: String) -> void:
 	_tick()
 
 
+func test_exit_in_comfort_releases_drive_and_works_while_reconnecting() -> void:
+	for online: bool in [true, false]:
+		peer = Wire.new()
+		_mount()
+		if online:
+			_grant(_watch())
+		else:
+			peer.host_state = "reconnecting"
+			_tick(3)
+		_menu()
+		_choose("Exit VR")
+		check(not rig.focused and session.focused_agent_key.is_empty(), "stop input before leaving stereo")
+		if online:
+			check(_frames("terminal.end").size() == 1, "release the drive grant once")
+		app.stop_xr()
+		check(not app.get_viewport().use_xr and devices.speakers == "Desktop speakers", "restore flat controls and audio")
+		_close()
+
+
 func test_live_route_waits_for_stereo_and_interrupts_once_through_handoff() -> void:
 	_mount()
 	app.draw_frame(0)
