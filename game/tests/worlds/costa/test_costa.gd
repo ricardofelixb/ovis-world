@@ -344,7 +344,7 @@ func test_pool_terrace_round_trip() -> void:
 			panel.force_update_transform()
 	_check_glazing(walk, space, query, update_glass)
 	_check_overview_clearance(walk, world, space, query, update_glass)
-	_check_pool_perimeter(plan, space, query)
+	_check_pool_perimeter(plan, walk.get_navigation_map(), space, query)
 	walk.arrive(arrival)
 	var seats := world.find_children("outdoor_seat_*", "Node3D", true, false)
 	check(seats.size() == 4, "Four teak loungers")
@@ -392,12 +392,18 @@ func _check_overview_clearance(walk: Walk, world: Node3D, space: PhysicsDirectSp
 	update_glass.call()
 
 
-func _check_pool_perimeter(plan: CostaFloor, space: PhysicsDirectSpaceState3D, query: PhysicsShapeQueryParameters3D) -> void:
+func _check_pool_perimeter(plan: CostaFloor, map: RID, space: PhysicsDirectSpaceState3D,
+		query: PhysicsShapeQueryParameters3D) -> void:
 	# The grid includes remote pot and console edges beyond its nominal bounds.
 	var perimeter_ok := true
 	var vertices := plan.vertices
 	for polygon in plan.get_polygon_count():
-		for vertex in plan.get_polygon(polygon):
+		var corners := plan.get_polygon(polygon)
+		var center := (vertices[corners[0]] + vertices[corners[2]]) * 0.5
+		if plan.is_outdoors(center):
+			var path := NavigationServer3D.map_get_path(map, Vector3(0, 0, -5), center, true)
+			check(not path.is_empty() and path[-1].distance_to(center) < 0.04, "Connected deck at %s" % center)
+		for vertex in corners:
 			var point := vertices[vertex]
 			if point.z <= -5.75:
 				query.transform.origin = point + Vector3.UP * 0.93
