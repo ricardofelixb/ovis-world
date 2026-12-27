@@ -251,16 +251,28 @@ class FakePipeWire:
 	var graph := GRAPH
 	var recorder := "printf '%s' \"$1\"; read -r stop"
 	var commands: Array[PackedStringArray] = []
+	var pids: Array[int] = []
+	var monitor_pipe: FileAccess
+	var recorder_pipe: FileAccess
 
 	func launch(path: String, args: PackedStringArray, blocking: bool) -> Dictionary:
 		if blocking:
 			return {}
 		var invocation := PackedStringArray([path]) + args
 		commands.append(invocation)
-		var command := ["-c", "printf '%s\\n' \"$1\"; read -r stop", "monitor", graph]
-		if "/usr/bin/pw-dump" not in invocation:
-			command = ["-c", recorder, "recorder", "Az".repeat(4000)]
-		return OS.execute_with_pipe("/bin/sh", command, false)
+		var monitor := "/usr/bin/pw-dump" in invocation
+		var watch := "printf '%s\\n' \"$1\"; read -r change; printf '%s\\n' \"$change\"; read -r stop"
+		var command := ["-c", watch, "monitor", graph] if monitor else ["-c", recorder, "recorder", "Az".repeat(4000)]
+		var child := OS.execute_with_pipe("/bin/sh", command, false)
+		pids.append(child.pid)
+		if monitor:
+			monitor_pipe = child.stdio
+		else:
+			recorder_pipe = child.stdio
+		return child
+
+	func stopped() -> bool:
+		return not pids.any(func(pid: int) -> bool: return DirAccess.dir_exists_absolute("/proc/%d" % pid))
 
 
 func _wait_for_pcm() -> void:
@@ -309,6 +321,52 @@ func test_pipewire_hold_targets_only_the_live_serial_and_sends_exact_pcm_on_conf
 		check(record.slice(0, 6) == PackedStringArray(["/usr/bin/stdbuf", "-o0", "/usr/bin/pw-record", "--target", "1234", "--properties"]), "serial, never id or default")
 		check(record[6] == JSON.stringify({"node.dont-fallback":true, "node.dont-reconnect":true, "node.dont-move":true, "node.follow-default-target":false}), "pin the route")
 		check(record.slice(7) == PackedStringArray(["--raw", "--rate", "16000", "--channels", "1", "--format", "s16", "--sample-count", "4800000", "-"]), "bounded stdout only")
+	session.free()
+
+
+func test_pipewire_requires_an_uninterrupted_route_before_inserting_at_a_desk() -> void:
+	if OS.get_name() != "Linux":
+		return
+	_mount()
+	_seat()
+	var fake := FakePipeWire.new()
+	actions.driver = "PulseAudio"
+	actions.use_pipewire(fake.launch)
+	for cause: String in ["removed", "source", "sink", "stream error", "exited", "suspended", "recovered"]:
+		actions.update(frame)
+		fake.recorder = "printf '%s' \"$1\"; read -r stop"
+		if cause == "stream error":
+			fake.recorder += "; printf denied >&2; read -r stop"
+		frame.talk = true
+		actions.update(frame)
+		await _wait_for_pcm()
+		check(desk.mic.samples == 4000 and not gaze.mic.recording, "desk PCM before " + cause)
+		if desk.mic.samples != 4000:
+			break
+		match cause:
+			"removed": fake.monitor_pipe.store_line('[{"id":7,"info":null}]')
+			"source": fake.monitor_pipe.store_line(fake.GRAPH.replace("1234", "9876"))
+			"sink": fake.monitor_pipe.store_line(fake.GRAPH.replace("5678", "9876"))
+			"stream error", "exited": fake.recorder_pipe.store_line("stop")
+			"suspended": fake.monitor_pipe.store_line(fake.GRAPH.replace("running", "suspended"))
+		if cause != "recovered":
+			for i in 20:
+				await (Engine.get_main_loop() as SceneTree).process_frame
+				actions.update(frame)
+				if not actions.can_cancel:
+					break
+			check(not actions.can_cancel and "WiVRn" in actions.status, "stop while held on " + cause)
+		await _finish_capture()
+		check(fake.stopped() and desk.mic.samples == 0, "both children reaped and PCM cleared: " + cause)
+		if cause != "recovered":
+			check(peer.clips.is_empty() and not actions.can_send and desk.dictation == Desk.Dictation.NONE, "discard on " + cause)
+			continue
+		check(peer.clips.size() == 1 and peer.last_wav.slice(44) == "Az".repeat(4000).to_ascii_buffer(), "next deliberate take inserts once")
+		if peer.clips.size() == 1:
+			_receipt(peer.clips[0])
+			check(actions.can_send and _keys().is_empty(), "transcription does not submit")
+			_enter()
+			check(_keys().size() == 1 and str(_keys()[0].key) == "Enter", "confirmed terminal line")
 	session.free()
 
 
