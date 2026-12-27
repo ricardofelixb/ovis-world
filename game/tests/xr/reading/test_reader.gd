@@ -229,7 +229,7 @@ func test_enlargement_shares_the_live_crop_without_reprojecting_or_resizing() ->
 		check(reader.validate() and panel.global_transform == pose, "stable in the room for either eye and after a lean")
 	ray.direction = ray.origin.direction_to(pose.origin)
 	reader.aim(ray)
-	check(reader.panel_uv.is_equal_approx(Vector2(0.5, 0.5)), "aim in panel coordinates")
+	check(reader.panel_uv.is_equal_approx(Vector2(0.5, 0.5)), "aim in panel coordinates: %s" % reader.panel_uv)
 	ray.pressed = false
 	reader.aim(ray)
 	ray.pressed = true
@@ -244,7 +244,8 @@ func test_enlargement_shares_the_live_crop_without_reprojecting_or_resizing() ->
 	for seq in range(2, 27):
 		office.peer.received.emit({"type":"desk.terminal.rows", "agent_key":"a", "seq":seq, "cols":160,
 			"rows":[{"index":80,"runs":[[8, "revision %d" % seq]]}], "cursor":{"visible":true, "x":16, "y":94}})
-	check(view.row_data(80).tx_s[0] == "revision 26" and view.monitor.window.position == scrolled, "live patch, pinned crop")
+	check(" ".join(view.row_data(80).tx_s) == "revision 26" and view.monitor.window.position == scrolled,
+		"live patch, pinned crop")
 	reader.follow()
 	check(view.monitor.window.has_point(Vector2i(16, 94)) and view.size == pixels and view.grid_fixed, "resume caret without resize")
 	reader.enlarge(false)
