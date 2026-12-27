@@ -9,6 +9,38 @@ const INSIDE := Vector3(3, 0, -5.5)
 const OUTSIDE := Vector3(3, 0, -10)
 
 
+func test_balcony_preserves_pet_paths_from_the_reading_room_to_the_salons() -> void:
+	const Lounge := preload("res://core/presentation/lounge.gd")
+	var indoor := preload("res://worlds/shared/floor_plan.gd").new()
+	var blocks: Array[Rect2] = []
+	for block: Rect2 in Floor.BLOCKS:
+		if block.position.y >= -6.5:
+			blocks.append(block)
+	var partitions: Array[Rect2] = []
+	partitions.assign(Floor.PARTITIONS)
+	indoor.build_navmesh(Vector2(-29, 16), Vector2(-6.5, 6.5), blocks, partitions, Floor.STATIONS, Floor.PR_BOARDS)
+	var map := NavigationServer3D.map_create()
+	var region := NavigationServer3D.region_create()
+	NavigationServer3D.map_set_use_async_iterations(map, false)
+	NavigationServer3D.region_set_use_async_iterations(region, false)
+	NavigationServer3D.region_set_map(region, map)
+	var routes: Array[PackedVector3Array] = []
+	for mesh: NavigationMesh in [indoor, Floor.new()]:
+		NavigationServer3D.region_set_navigation_mesh(region, mesh)
+		NavigationServer3D.map_force_update(map)
+		for points: Array in Lounge.MERIDIAN_ROUTES:
+			var first: Vector2 = points[0]
+			var salon := Vector3(first.x, 0, first.y)
+			var path := NavigationServer3D.map_get_path(map, Vector3(5.76, 0, -5), salon, true)
+			if mesh == indoor:
+				routes.append(path)
+			else:
+				var expected: PackedVector3Array = routes.pop_front()
+				check(not path.is_empty() and path == expected, "Unchanged pet stride into %s" % salon)
+	NavigationServer3D.free_rid(region)
+	NavigationServer3D.free_rid(map)
+
+
 func test_only_exposed_glass_gets_wet_and_sliders_share_the_north_reflection() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var viewport := SubViewport.new()
