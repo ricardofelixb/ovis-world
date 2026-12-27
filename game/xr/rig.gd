@@ -14,6 +14,7 @@ var seated := false
 var input_active := false
 var interactive := true
 var tracking := false
+var focused := false
 var cover := MeshInstance3D.new()
 var _notice := Label3D.new()
 var _shade := StandardMaterial3D.new()
@@ -76,11 +77,12 @@ func _ready() -> void:
 	cover.add_child(_notice)
 
 
-func update_view(valid: bool, focused: bool) -> void:
+func update_view(valid: bool, has_focus: bool) -> void:
 	tracking = valid
+	focused = valid and has_focus
 	if valid and not _calibrated:
 		recenter(seated)
-	sample(valid and focused and interactive)
+	sample(focused and interactive)
 	fade(_fade)
 
 

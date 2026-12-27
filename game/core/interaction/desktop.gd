@@ -349,7 +349,7 @@ func _open_agents() -> void:
 func _current_agent_key() -> String:
 	if walk.seated and not _session.desk_agent_key.is_empty():
 		return _session.desk_agent_key
-	var gazed := _hit(Pointer.GamepadPointer.ray(walk.eye))
+	var gazed := _hit(Pointer.GamepadPointer.ray(eye))
 	if gazed and gazed.desk and not gazed.key.is_empty():
 		for station in _binder.stations:
 			if station.desk == gazed.desk and not station.key.is_empty():

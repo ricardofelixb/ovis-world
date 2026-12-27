@@ -22,6 +22,8 @@ static func mount(user: Node3D, station: Binder.Station, session: SessionState) 
 	session.terminal_view.mount(desk.get_node("monitor_surface") as MeshInstance3D)
 	session.terminal_view.receive({"type":"desk.terminal.grid", "seq":1, "cols":COLS,
 		"rows":lines.size(), "cells":cells, "cursor":{"visible":false, "x":0, "y":0}})
+	# The normal monitor reserves at least 140 columns for a live PTY.
+	session.terminal_view.frame_monitor(7)
 
 
 static func _sample() -> String:

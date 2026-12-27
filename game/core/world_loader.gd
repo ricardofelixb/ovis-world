@@ -145,8 +145,7 @@ func restore_desktop() -> void:
 	if not rig:
 		return
 	# Cut directly, never fade or leave the old Desktop attached to Session.
-	remove_child(world)
-	world.queue_free()
+	world.free()
 	world = null
 	rig.free()
 	rig = null

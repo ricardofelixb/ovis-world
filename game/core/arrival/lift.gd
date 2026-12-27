@@ -137,7 +137,7 @@ func destination(current: int) -> int:
 
 
 func advance(delta: float) -> void:
-	if done or (_rig and delta > 0 and not _rig.tracking):
+	if done or (_rig and delta > 0 and not _rig.focused):
 		return
 	if _warmup_cam:
 		if _warmup_step < 4:

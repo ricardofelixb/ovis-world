@@ -113,8 +113,8 @@ func _process(_delta: float) -> void:
 
 
 func _focus_changed(active: bool) -> void:
-	if not active and _loader.rig:
-		_loader.rig.sample(false)
+	if not active and is_instance_valid(_loader) and _loader.rig:
+		_loader.rig.update_view(_loader.rig.tracking, false)
 
 
 func _lost() -> void:
@@ -151,6 +151,8 @@ func stop_xr() -> void:
 	_session.depart()
 	_session.terminal_view.clear()
 	_release_view()
+	# Godot 4.8 clears the texture override but leaves the XR target size in place.
+	get_window().set_content_scale_size(get_window().content_scale_size)
 	_loader.restore_desktop()
 	_session.graphics.apply(get_viewport(), get_viewport().find_world_3d().environment)
 	_fallback("OpenXR session ended.")
@@ -188,6 +190,10 @@ func _stop_audio() -> Array[WeakRef]:
 
 
 func _close() -> void:
+	if _loader.rig:
+		_stopping = true
+		_loader.rig.update_view(false, false)
+		_release_view()
 	var pending := _stop_audio()
 	$WorldLoader.queue_free()
 	while Time.get_ticks_usec() < _mix_deadline_usec and pending.any(func(p: WeakRef) -> bool: return p.get_ref() != null):
