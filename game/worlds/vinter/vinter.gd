@@ -111,7 +111,7 @@ func _process(_delta: float) -> void:
 	# or a reversal at the sill leaves the entire opening free.
 	var eye := to_local(camera.global_position)
 	var distance := Vector2(eye.x - 1.135, eye.z + 6.34).length()
-	var slide := 1.69 * (smoothstep(1.0, 2.1, distance) - 1.0) if eye.y < 2.6 else 0.0
+	var slide := 1.59 * (smoothstep(1.0, 2.1, distance) - 1.0) if eye.y < 2.6 else 0.0
 	var door := $Cabin/LakeDoor as MeshInstance3D
 	if door.position.x != slide:
 		door.position.x = slide
