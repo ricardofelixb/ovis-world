@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { fixture } from "./vr-session.test";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { fixture } from "./vr-test-fixture";
 import type { Trace } from "./vr-evidence";
 
 function run(...args: string[]) {
@@ -11,7 +11,8 @@ function run(...args: string[]) {
 function approvalFixture(traceChanges?: Partial<Trace>) {
   const { run: route, trace } = fixture();
   mkdirSync("review/out/vr", { recursive: true, mode: 0o700 });
-  const dir = mkdtempSync("review/out/vr/fixture-");
+  const dir = `review/out/vr/fixture-${crypto.randomUUID().slice(0, 24)}`;
+  mkdirSync(dir, { mode: 0o700 });
   const cleanup = () => rmSync(dir, { force: true, recursive: true });
   try {
     const write = (file: string, value: object) => writeFileSync(`${dir}/${file}`, JSON.stringify(value), { mode: 0o600 });
@@ -64,7 +65,9 @@ test("both validators accept the shape and bind the same run, trace and summary"
 });
 
 test("a synthetic, interrupted, wired, or unverified trace cannot be approved", () => {
-  for (const settings of [{ source: "synthetic" }, { interrupted: true }, { transport: "wired" }, { slots: [] }] satisfies Partial<Trace>[]) {
+  const cases: Partial<Trace>[] = [{ source: "synthetic" }, { interrupted: true }, { transport: "wired" }, { slots: [] },
+    { source: "wivrn-feedback", timing: "predicted", slots: [[0, 0, "unknown", [[0, 0]]]] }];
+  for (const settings of cases) {
     const f = approvalFixture(settings);
     try {
       f.write("approval.yaml", f.approval);
