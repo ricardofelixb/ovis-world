@@ -261,12 +261,28 @@ func voice_status() -> String:
 	return _status.text if _status.visible else ""
 
 
-func begin_local(key: String) -> String:
-	var row := _row(key)
+func _local_refusal(key: String, row: Dictionary) -> String:
 	var refusal: String = SETUP_HINTS.get(_session.link.voices.get("state"), _refusal(row))
 	if refusal:
 		return refusal
-	if _binder.identity(key).is_empty() or not _binder.can_drive_machine(str(row.machineId)) or not is_instance_valid(_source_for(key)):
+	if not _session.has_input_focus or not _session.desk_agent_key.is_empty() or not _binder.can_drive_machine(str(row.machineId)):
+		return UNAVAILABLE
+	var source := _source_for(key)
+	if not is_instance_valid(source) or not source.is_inside_tree() or source.is_queued_for_deletion():
+		return UNAVAILABLE
+	if _binder.stations[_binder.seating.location(key).y - 1].trip:
+		return UNAVAILABLE
+	if _local and (not _actor or _actor.get_ref() != source or _label != _agent_label(row)):
+		return UNAVAILABLE
+	return ""
+
+
+func begin_local(key: String) -> String:
+	var row := _row(key)
+	var refusal := _local_refusal(key, row)
+	if refusal:
+		return refusal
+	if _binder.identity(key).is_empty() or (_clip and not _sent):
 		return UNAVAILABLE
 	_begin(key, row, true)
 	return "" if _local else "Microphone unavailable. Check the recording indicator."
@@ -291,10 +307,31 @@ func finish_local() -> bool:
 	return true
 
 
+func validate_local() -> bool:
+	if _local:
+		_validate()
+	return _local
+
+
+func send_local() -> void:
+	if _pending.is_empty() or not validate_local():
+		return
+	var wav := _pending
+	_pending = PackedByteArray()
+	_local = false
+	_open_talk(_row(_key), _source_for(_key))
+	if _clip:
+		_submit(wav)
+
+
+func _agent_label(row: Dictionary) -> String:
+	return Board.agent_label(row).replace("\n", " ").replace("\r", " ")
+
+
 func _begin(key: String, row: Dictionary, local := false) -> void:
 	stop()
 	_local = local
-	_label = Board.agent_label(row).replace("\n", " ").replace("\r", " ")
+	_label = _agent_label(row)
 	_show(_listening_banner())
 	mic.start()
 	if not mic.recording:
@@ -408,7 +445,7 @@ func _begin_replay(key: String, row: Dictionary) -> void:
 	if not is_instance_valid(source):
 		_show(UNAVAILABLE, 4)
 		return
-	_label = Board.agent_label(row).replace("\n", " ").replace("\r", " ")
+	_label = _agent_label(row)
 	_key = key
 	_live_key = key
 	_stamp = row.previewStamp
@@ -489,21 +526,25 @@ func _send() -> void:
 	if wav.is_empty():
 		stop("Recording too short. Not sent.")
 	else:
-		_submitting = true
-		_preparing = true
-		if _broadcast:
-			for t: Dictionary in _broadcast_targets:
-				_call_actor(t.actor, &"set_listening", false)
-				_call_actor(t.actor, &"acknowledge_send")
-				_call_actor(t.actor, &"set_preparing", PREPARE_SUBMIT_SECONDS)
-			_show("Transcribing for %s…   ·   Esc cancel" % _broadcast_scope)
-		else:
-			_send_state = _take_state(_row(_live_key))
-			_set_actor_listening(false)
-			_acknowledge_actor()
-			_set_actor_preparing(PREPARE_SUBMIT_SECONDS)
-			_show("Transcribing for %s…   ·   Esc cancel" % _label)
-		_session.link.clip(_clip, wav)
+		_submit(wav)
+
+
+func _submit(wav: PackedByteArray) -> void:
+	_submitting = true
+	_preparing = true
+	if _broadcast:
+		for t: Dictionary in _broadcast_targets:
+			_call_actor(t.actor, &"set_listening", false)
+			_call_actor(t.actor, &"acknowledge_send")
+			_call_actor(t.actor, &"set_preparing", PREPARE_SUBMIT_SECONDS)
+		_show("Transcribing for %s…   ·   Esc cancel" % _broadcast_scope)
+	else:
+		_send_state = _take_state(_row(_live_key))
+		_set_actor_listening(false)
+		_acknowledge_actor()
+		_set_actor_preparing(PREPARE_SUBMIT_SECONDS)
+		_show("Transcribing for %s…   ·   Esc cancel" % _label)
+	_session.link.clip(_clip, wav)
 
 
 func _can_speak() -> bool:
@@ -661,6 +702,8 @@ func _validate() -> void:
 				promoted = true
 				break
 	var refusal := _replay_refusal(row) if _replaying else _refusal(row)
+	if _local:
+		refusal = _local_refusal(_key, row)
 	if _preparing and _take_progressed(row):
 		_preparing = false
 		_set_actor_preparing(0.0)
@@ -695,6 +738,8 @@ func _receive(frame: Dictionary) -> void:
 		return
 	if frame.type == "link.state":
 		_validate()
+	elif _local:
+		return
 	elif frame.type == "voice.end" and frame.clip_id == _clip:
 		if _broadcast:
 			for t: Dictionary in _broadcast_targets:
