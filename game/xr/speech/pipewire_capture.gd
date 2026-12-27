@@ -78,6 +78,8 @@ func _requested() -> Request:
 class Route:
 	var source := 0
 	var sink := 0
+	var source_id := 0
+	var sink_id := 0
 	var running := false
 	var partial := PackedByteArray()
 
@@ -102,6 +104,14 @@ class Route:
 			end = partial.find(10)
 		return true
 
+	# pw-dump encodes IDs and serials as JSON numbers. Reject anything
+	# that would require rounding or could denote a default/unset target.
+	func _number(value: Variant) -> int:
+		if not value is float:
+			return 0
+		var number: float = value
+		return int(number) if number >= 1 and number < 4294967295 and int(number) == number else 0
+
 	func _update(nodes: Array) -> bool:
 		var seen: Array[String] = []
 		for entry: Variant in nodes:
@@ -114,10 +124,9 @@ class Route:
 			if info.get("state") not in ["running", "idle", "suspended"] or not info.get("props") is Dictionary:
 				return false
 			var props: Dictionary = info.props
-			if not props.get("object.serial") is float:
-				return false
-			var serial: float = props["object.serial"]
-			if serial < 1 or serial >= 4294967295 or int(serial) != serial:
+			var id := _number(node.get("id"))
+			var serial := _number(props.get("object.serial"))
+			if not id or not serial:
 				return false
 			var device := str(props.get("node.name"))
 			if device in seen:
@@ -125,20 +134,22 @@ class Route:
 			seen.append(device)
 			match device:
 				"wivrn.source":
-					if props.get("media.class") != "Audio/Source" or (source and source != serial):
+					if props.get("media.class") != "Audio/Source" or (source and (source != serial or source_id != id)):
 						return false
 					# An idle source may wake when pw-record links. Once
 					# streaming, even a transient suspension loses the take.
 					if running and info.state != "running":
 						return false
-					source = int(serial)
+					source_id = id
+					source = serial
 					running = info.state == "running"
 				"wivrn.sink":
-					if props.get("media.class") != "Audio/Sink" or (sink and sink != serial):
+					if props.get("media.class") != "Audio/Sink" or (sink and (sink != serial or sink_id != id)):
 						return false
-					sink = int(serial)
+					sink_id = id
+					sink = serial
 				_: return false
-		return source > 0 and sink > 0 and source != sink
+		return source > 0 and sink > 0 and source != sink and source_id != sink_id
 
 
 func _run() -> bool:
