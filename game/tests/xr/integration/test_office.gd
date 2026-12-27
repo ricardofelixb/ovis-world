@@ -179,6 +179,14 @@ func _menu() -> void:
 	_tick(2)
 
 
+func test_headset_mic_is_explicit_and_missing_routes_are_visible() -> void:
+	_mount()
+	_menu()
+	_choose("Allow headset mic")
+	check(_button("WiVRn audio unavailable") != null, "no Default device fallback")
+	_close()
+
+
 func test_right_ray_controls_comfort_and_covered_floor_selection() -> void:
 	_mount()
 	check(_button("Lift") != null, "visible step out instructions")
