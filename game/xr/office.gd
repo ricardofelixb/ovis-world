@@ -13,6 +13,8 @@ const PAGE := 8
 
 var voice: HeadsetAudio
 var panel := preload("panel.gd").new()
+var _confirm := HeadsetAudio.Confirmation.NONE
+var _message_until := 0
 var _menu := Menu.NONE
 var _page := 0
 var _marks: Array[Array] = []
@@ -43,6 +45,8 @@ func setup(desktop: Desktop, session: SessionState, rig: Rig) -> void:
 	voice = HeadsetAudio.new(session, desktop.gaze_voice, desktop.terminal)
 	voice.speakers.connect_headset(voice.devices)
 	rig.eye.add_child(panel)
+	desktop.terminal.mic.stereo_indicator = panel.status
+	desktop.gaze_voice.mic.stereo_indicator = panel.status
 	panel.hide()
 	add_child(reader)
 	reader.setup(session, desktop._binder, rig.eye, desktop.pointer, desktop.terminal)
@@ -136,6 +140,8 @@ func _landed(applied: bool) -> void:
 
 func cancel() -> void:
 	_armed = false
+	voice.cancel()
+	_confirm = HeadsetAudio.Confirmation.NONE
 	_menu = Menu.NONE
 	_at_lift = false
 	panel.show_choices([])
@@ -239,6 +245,44 @@ func _choose(index: int) -> void:
 	_open(Menu.COMFORT)
 
 
+func _speech(ray: Reader.Aim) -> bool:
+	var frame := HeadsetAudio.Frame.new()
+	frame.tracked = true
+	frame.focused = true
+	frame.seated = _reading
+	frame.target = reader.focused_key if _reading else _hover
+	frame.talk = _rig.right.primary
+	frame.replay = _rig.left.primary
+	frame.trigger = _pressed
+	var busy := voice.can_cancel
+	if busy:
+		if not _reading:
+			frame.target = voice._target
+		if _confirm and panel.point(ray.origin, ray.direction) == 0:
+			frame.pointing = _confirm
+	elif frame.talk:
+		panel.status.text = "MIC · starting"
+	frame.indicator_visible = panel.status.is_visible_in_tree() and not _rig.cover.visible
+	var previous := voice.status
+	voice.sample(frame)
+	if previous != voice.status:
+		_message_until = Time.get_ticks_msec() + 3200
+	if voice.confirmation != _confirm:
+		_confirm = voice.confirmation
+		match _confirm:
+			HeadsetAudio.Confirmation.SEND: panel.show_choices(["Send"])
+			HeadsetAudio.Confirmation.ENTER: panel.show_choices(["Enter · submit line"])
+			_: panel.show_choices([])
+	if busy or voice.can_cancel or frame.talk or frame.replay:
+		if not busy:
+			travel.cancel_input()
+		if busy and not voice.can_cancel:
+			_armed = false
+		reader.beam.hide()
+		return true
+	return false
+
+
 func _present() -> void:
 	panel.visible = not travel.relocating
 	if not panel.visible:
@@ -259,6 +303,18 @@ func _present() -> void:
 		title = _desktop._people[_hover].action.left(28) + " · trigger to read"
 	elif _in_cab:
 		title = "Lift · push L forward or walk out"
+	if _menu == Menu.NONE:
+		if voice.mic_active:
+			var mic := _desktop.terminal.mic if _reading else _desktop.gaze_voice.mic
+			title = "MIC · %ds · %s" % [mic.remaining_seconds(), voice.recipient.left(22)]
+			hint = "Release A · insert draft    B · cancel" if _reading else "Release A · review    B · cancel"
+		elif voice.can_send:
+			title = "Confirm · " + voice.recipient.left(23)
+			hint = "Aim + trigger · submit    B · leave draft" if _reading else "Aim + trigger · send    B · discard"
+		elif voice.status and (voice.can_cancel or Time.get_ticks_msec() < _message_until):
+			title = voice.status.left(52)
+			if voice.can_cancel:
+				hint = "B · cancel" if _reading else "X / B · stop reply"
 	panel.status.text = title
 	panel.hint.text = hint
 
@@ -299,6 +355,11 @@ func _step(delta: float) -> void:
 				_choose(item)
 			return
 		_hover = reader.aim(ray)
+		if _reading and not reader.validate():
+			cancel()
+			return
+		if _speech(ray):
+			return
 		_at_lift = _desktop._lift_panel != null and _desktop.pointer.hit(ray.origin, ray.direction) == _desktop._lift_panel
 		if click and _at_lift and not _reading:
 			cancel()

@@ -69,6 +69,26 @@ func output_device() -> String:
 	return speakers.selected if speakers.matches(devices) else ""
 
 
+func sample(frame: Frame) -> void:
+	# Check the selected names every sample. Enumerate only at action edges
+	# and on a slow hot-unplug poll while using the route.
+	var starting := not can_cancel and ((frame.talk and not _talk) or (frame.replay and not _replay))
+	if starting and not speakers.selected:
+		speakers.connect_headset(devices)
+	var check := starting or (can_send and frame.trigger and not _trigger) or now_ms() >= _check_at
+	if check:
+		_check_at = now_ms() + 1000
+	if (permitted and not microphone.matches(devices, check)) or (speakers.selected and not speakers.matches(devices, check)):
+		restore()
+		status = "WiVRn audio changed · check Y"
+		return
+	frame.mic_permitted = permitted
+	update(frame)
+	if permitted and (not microphone.matches(devices) or not speakers.matches(devices)):
+		restore()
+		status = "WiVRn audio changed · check Y"
+
+
 func toggle_mic() -> void:
 	cancel()
 	if permitted:
