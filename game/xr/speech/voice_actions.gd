@@ -7,6 +7,7 @@ const PipeWireCapture = preload("pipewire_capture.gd")
 const PENDING_MS := 30000
 const CAPTURE_ERROR := "WiVRn capture failed. Check headset and PipeWire."
 const MIC_ROUTE_HINT := "Select the WiVRn headset microphone."
+const OUTPUT_HINT := "Select WiVRn as the headset audio output."
 
 enum Confirmation { NONE, SEND, ENTER }
 enum Phase { IDLE, RECORDING, PENDING, INSERTING, INSERTED, REPLY }
@@ -105,6 +106,10 @@ func now_ms() -> int:
 	return Time.get_ticks_msec()
 
 
+func _headset_output() -> bool:
+	return output_device() in ["wivrn.sink", "WiVRn"]
+
+
 func _mic_error(frame: Frame) -> String:
 	if not frame.indicator_visible:
 		return "Recording unavailable. Check the headset indicator."
@@ -114,8 +119,8 @@ func _mic_error(frame: Frame) -> String:
 	# when input_device reports WiVRn. Never open that stream to probe it.
 	if not _pipewire and audio_driver() == "PulseAudio":
 		return "Recording disabled. PulseAudio cannot verify the headset microphone."
-	if _pipewire and output_device() not in ["wivrn.sink", "WiVRn"]:
-		return "Select WiVRn as the headset audio output."
+	if _pipewire and not _headset_output():
+		return OUTPUT_HINT
 	var device := input_device()
 	# WiVRn publishes a PipeWire node name and a human-readable description.
 	if device not in ["wivrn.source", "WiVRn(microphone)"] or (_input and device != _input):
@@ -173,8 +178,8 @@ func update(frame: Frame) -> void:
 	_replay = frame.replay
 	if not can_cancel and not pressed and not replay:
 		return
-	if not _seated and _gaze.can_speak() and output_device() not in ["wivrn.sink", "WiVRn"]:
-		cancel("Select WiVRn as the headset audio output.")
+	if not _seated and _gaze.can_speak() and not _headset_output():
+		cancel(OUTPUT_HINT)
 	elif _phase == Phase.REPLY:
 		if replay:
 			cancel()
@@ -247,6 +252,8 @@ func _begin(key: String) -> void:
 	# Godot can fall back to Default when opening a disconnected device.
 	if input_device() != _input:
 		cancel(MIC_ROUTE_HINT)
+	elif _pipewire and not _headset_output():
+		cancel(OUTPUT_HINT)
 	elif _pipewire and (not mic_active or not mic.external_input or not _pipewire.start()):
 		cancel(CAPTURE_ERROR)
 
