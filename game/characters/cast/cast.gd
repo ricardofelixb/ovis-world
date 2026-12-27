@@ -60,6 +60,8 @@ var gait: Gait:
 		if gait:
 			_clear_habit()
 		_walking_body()
+		if not gait:
+			_refresh()
 
 
 # Only travelling pets pay for independent feet. The seated mesh stays

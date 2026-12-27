@@ -19,21 +19,8 @@ var _turning := false
 func _init(actor: Node3D, origin: Transform3D, map: RID, lounge: Lounge, species: StringName) -> void:
 	_actor = actor
 	_origin = origin
-	var start := origin.origin
-	var end := actor.global_position
-	var reverse := start.distance_to(lounge.global_position) < 0.7
-	var via := not lounge.aisle.is_empty() and (reverse or end.distance_to(lounge.global_position) < 0.7)
-	var route := PackedVector3Array()
-	if via and reverse:
-		route = lounge.aisle.duplicate()
-		route.reverse()
-		start = route[-1]
-	elif via:
-		end = lounge.aisle[0]
-	route.append_array(NavigationServer3D.map_get_path(map, start, end, true))
-	if via and not reverse:
-		route.append_array(lounge.aisle)
-	for point in route:
+	_turning = origin.origin.y < 0.23
+	for point in _route(map, lounge, origin.origin, actor.global_position):
 		_path.add_point(point)
 	_length = _path.get_baked_length()
 	if _length > 0.001:
@@ -42,9 +29,40 @@ func _init(actor: Node3D, origin: Transform3D, map: RID, lounge: Lounge, species
 		_duration = _length / _gait.speed + RAMP
 		actor.global_transform = origin
 		_shadow = _floor_shadow()
-		_turning = origin.origin.y < 0.23
 		if _turning:
 			_gait.hop(1.0, 0.0)
+
+
+# The sofa aisle lies outside the navigation mesh. A recall halfway along
+# it must retrace only the part already walked before rejoining the gallery.
+func _route(map: RID, lounge: Lounge, start: Vector3, end: Vector3) -> PackedVector3Array:
+	var aisle := lounge.aisle
+	if aisle.is_empty():
+		return NavigationServer3D.map_get_path(map, start, end, true)
+	var to_sofa := end.distance_to(lounge.global_position) < 0.7
+	var route := PackedVector3Array()
+	if _turning:
+		var ground := Vector3(start.x, 0, start.z)
+		for i in range(1, aisle.size()):
+			var nearest := Geometry3D.get_closest_point_to_segment(ground, aisle[i - 1], aisle[i])
+			if ground.distance_to(nearest) > 0.1:
+				continue
+			route.append(ground)
+			if to_sofa:
+				route.append_array(aisle.slice(i))
+				return route
+			for j in range(i - 1, -1, -1):
+				route.append(aisle[j])
+			start = aisle[0]
+			break
+	elif start.distance_to(lounge.global_position) < 0.7:
+		route = aisle.duplicate()
+		route.reverse()
+		start = route[-1]
+	route.append_array(NavigationServer3D.map_get_path(map, start, aisle[0] if to_sofa else end, true))
+	if to_sofa:
+		route.append_array(aisle)
+	return route
 
 
 func finish() -> void:
