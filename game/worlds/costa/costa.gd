@@ -273,11 +273,12 @@ func _build_rain_curtain() -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var top_y := 4.35
 	var bot_y := -2.25
+	var seaward := -11.5 # Beyond both the pergola and the glass pool rail.
 	var runs := [
-		[Vector3(-30.10, 0.0, -8.40), Vector3(18.00, 0.0, -8.40)],
+		[Vector3(-30.10, 0.0, seaward), Vector3(18.00, 0.0, seaward)],
 		[Vector3(18.00, 0.0, 7.80), Vector3(-30.10, 0.0, 7.80)],
-		[Vector3(-30.10, 0.0, 7.80), Vector3(-30.10, 0.0, -8.40)],
-		[Vector3(18.00, 0.0, -8.40), Vector3(18.00, 0.0, 7.80)],
+		[Vector3(-30.10, 0.0, 7.80), Vector3(-30.10, 0.0, seaward)],
+		[Vector3(18.00, 0.0, seaward), Vector3(18.00, 0.0, 7.80)],
 	]
 	for run: Array in runs:
 		var a: Vector3 = run[0]

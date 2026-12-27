@@ -16,6 +16,7 @@ var _hearth: AudioStreamPlayer3D
 var _surf: Array[AudioStreamPlayer3D] = []
 var _breeze: Array[AudioStreamPlayer3D] = []
 var _squall: Array[AudioStreamPlayer3D] = []
+var _open_air := 0.0
 var _night_air: AudioStreamPlayer3D
 var _chime: AudioStreamPlayer3D
 
@@ -82,14 +83,22 @@ func _on_gust_chime() -> void:
 		_chime.play()
 
 
-func advance(_delta: float) -> void:
+func advance(delta: float) -> void:
+	# Let the cove in through the central opening, not through fixed panes.
+	var camera := _director.get_viewport().get_camera_3d()
+	var exposure := 0.0
+	if camera:
+		var ear := camera.global_position
+		var arch := 1.0 - smoothstep(0.5, 1.8, absf(ear.x))
+		exposure = lerpf(arch, 1.0, smoothstep(6.2, 6.75, -ear.z)) * smoothstep(4.9, 7.3, -ear.z)
+	_open_air = lerpf(_open_air, exposure, 1.0 - exp(-5.0 * delta))
 	var day := _clock.daylight
 	var storm := _weather.rain
 	var calm_duck := lerpf(1.0, 0.38, storm)
 
 	_hearth.volume_db = lerpf(-8.2, -11.5, day)
-	_director.set_bed_gain(_surf, db_to_linear(-10.5) * lerpf(0.82, 1.22, storm))
-	_director.set_bed_gain(_breeze, db_to_linear(-13.2) * calm_duck)
+	_director.set_bed_gain(_surf, db_to_linear(-10.5 + 4.5 * _open_air) * lerpf(0.82, 1.22, storm))
+	_director.set_bed_gain(_breeze, db_to_linear(-13.2 + 3.0 * _open_air) * calm_duck)
 	_director.set_bed_gain(_squall, storm * 0.72)
 	_night_air.volume_linear = db_to_linear(-12.2) * (1.0 - day) * calm_duck
 	if _weather.reduce_flashes and _chime and _chime.playing:
