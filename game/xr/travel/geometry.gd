@@ -39,17 +39,34 @@ func on_floor(point: Vector3) -> bool:
 		and obstruction(point + Vector3.UP * EPSILON, point + Vector3.UP * 1.5) == null
 
 
-func reachable(from: Vector3, to: Vector3, follow_exit := false) -> bool:
+func reachable(from: Vector3, to: Vector3) -> bool:
 	if not on_floor(from) or not on_floor(to):
 		return false
-	var stops := plan.exit_waypoint(from, to) if follow_exit else PackedVector3Array()
+	var stops := plan.exit_waypoint(from, to)
 	stops.append(to)
 	for stop in stops:
-		var path := NavigationServer3D.map_get_path(map(), from, stop, true, region.navigation_layers)
-		if path.is_empty() or path[0].distance_to(from) > EPSILON or path[-1].distance_to(stop) > EPSILON:
+		if _path_to(from, stop).is_empty():
 			return false
 		from = stop
 	return true
+
+
+func clear_step(from: Vector3, to: Vector3) -> bool:
+	if not on_floor(from) or not on_floor(to) or wall_between(from, to):
+		return false
+	var path := _path_to(from, to)
+	# A short step still may not take a shortcut over a nav hole or around a corner.
+	for point in path:
+		if point.distance_to(Geometry3D.get_closest_point_to_segment(point, from, to)) > 0.002:
+			return false
+	return not path.is_empty()
+
+
+func _path_to(from: Vector3, to: Vector3) -> PackedVector3Array:
+	var path := NavigationServer3D.map_get_path(map(), from, to, true, region.navigation_layers)
+	if path.is_empty() or path[0].distance_to(from) > EPSILON or path[-1].distance_to(to) > EPSILON:
+		return PackedVector3Array()
+	return path
 
 
 # The desktop pointer's live bounds are in world space. Add the plan's glass,
