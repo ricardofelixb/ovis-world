@@ -7,7 +7,11 @@ const CUSHION := Vector3(-4, 0.46, 0)
 const APPROACH := Vector3(-4, 0, 0.9)
 const VIEW := Transform3D(Basis(Vector3.UP, 1.1), Vector3(-4, 1.12, 0))
 
+
 class Terrace extends Fixture.SyntheticFloor:
+	func glass_partitions() -> Array[Rect2]:
+		return [Rect2(-3.5, -2, 1, 4)]
+
 	func is_outdoors(point: Vector3) -> bool:
 		return point.x < -1.0 and point.z < 2.2
 
@@ -153,4 +157,30 @@ func test_rest_owns_look_and_survives_refresh_and_a_round_trip_to_overview() -> 
 	check(not controls.overview.visible and controls.walk.resting and eye.current and eye.global_transform.is_equal_approx(pose), "overview cancel restores the same view")
 	_button(JOY_BUTTON_B)
 	check(controls.walk.standing and not card.visible and user.global_position.is_equal_approx(APPROACH), "gamepad cancel stands, not settings")
+	_teardown()
+
+
+func test_pointer_only_offers_a_clear_local_cushion_from_outdoors() -> void:
+	_setup()
+	var pointer := controls.pointer
+	var seat := pointer.hit(eye.global_position, -eye.global_basis.z)
+	check(seat != null and seat.action == "Sit" and not seat.tabbable, "a cushion is not a desk tour stop")
+	var nearer := Desktop.Target.new(eye.global_position.lerp(CUSHION, 0.5), Vector3.ONE * 0.2)
+	pointer.targets.append(nearer)
+	check(pointer.hit(eye.global_position, -eye.global_basis.z) == nearer, "a closer target wins")
+	pointer.targets.erase(nearer)
+	for from: Vector3 in [Vector3(-4, 0, 2.3), Vector3(-2, 0, 0), Vector3(-4, 0, -5)]:
+		user.global_position = from
+		eye.look_at(CUSHION)
+		check(pointer.hit(eye.global_position, -eye.global_basis.z) != seat, "no cushion through a window or from afar: " + str(from))
+		_press(KEY_E)
+		check(not controls.walk.moving and not controls.walk.resting, "no remote activation")
+	user.global_position = Vector3(-4, 0, 2.3)
+	eye.look_at(CUSHION)
+	var behind := Desktop.Target.new(eye.global_position.lerp(CUSHION, 1.25), Vector3.ONE * 0.2)
+	pointer.targets.append(behind)
+	check(pointer.hit(eye.global_position, -eye.global_basis.z) == behind, "an unavailable cushion does not mask another target")
+	pointer.select(seat)
+	pointer.activate()
+	check(not controls.walk.moving, "activation rechecks a stale selection")
 	_teardown()
