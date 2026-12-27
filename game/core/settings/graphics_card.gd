@@ -1,5 +1,8 @@
 extends CanvasLayer
 
+signal vr_requested()
+signal vr_cancelled()
+
 const SessionState = preload("res://core/session.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
@@ -16,6 +19,9 @@ var open_url: Callable = func(url: String) -> Error: return OS.shell_open(url)
 var refresh_rate: Callable = _screen_refresh_rate
 var request_latest: Callable
 var discover_worlds: Callable
+var _vr_action := Button.new()
+var _vr_status := Label.new()
+var _vr_busy := false
 var _picker := OptionButton.new()
 var _world_section := VBoxContainer.new()
 var _world_picker := OptionButton.new()
@@ -74,6 +80,11 @@ var _buttons: Dictionary[String, CheckBox] = {}
 @onready var _graphics := (get_node("/root/Session") as SessionState).graphics
 
 
+func _init() -> void:
+	_vr_action.hide()
+	set_vr_status("", false)
+
+
 func _ready() -> void:
 	layer = 5
 	var shade := ColorRect.new()
@@ -99,6 +110,13 @@ func _ready() -> void:
 	_list.add_child(column)
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation", 8)
+	_vr_action.name = "EnterVR"
+	_vr_action.pressed.connect(_on_vr_pressed)
+	column.add_child(_vr_action)
+	_vr_status.name = "VRStatus"
+	_vr_status.modulate = UiTheme.TEXT_SOFT
+	_vr_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_vr_status)
 	_section(column, "Graphics")
 	_picker.name = "PresetPicker"
 	column.add_child(_picker)
@@ -183,6 +201,7 @@ func _ready() -> void:
 			_picker.grab_focus()
 			_list.scroll_vertical = 0
 		else:
+			_cancel_vr()
 			# Godot skips drag_ended if the last input event was already handled.
 			if _fps_dragging:
 				_apply_fps_limit()
@@ -233,6 +252,38 @@ func _exit_tree() -> void:
 func _on_node_added(node: Node) -> void:
 	if is_inside_tree() and node is WorldEnvironment and node.get_viewport() == get_viewport():
 		_apply.call_deferred()
+
+
+func set_vr_available(available: bool) -> void:
+	if not available:
+		_cancel_vr()
+		if _vr_action.has_focus():
+			_picker.grab_focus()
+	_vr_action.visible = available
+	_vr_status.visible = available and not _vr_status.text.is_empty()
+
+
+func set_vr_status(message: String, busy: bool) -> void:
+	_vr_busy = busy
+	_vr_action.text = "Cancel" if busy else "Enter VR"
+	_vr_status.text = message
+	_vr_status.visible = _vr_action.visible and not message.is_empty()
+
+
+func _on_vr_pressed() -> void:
+	if not _vr_action.is_visible_in_tree():
+		return
+	if _vr_busy:
+		_cancel_vr()
+		return
+	set_vr_status("Waiting for your headset. Connect in WiVRn and pair there if prompted.", true)
+	vr_requested.emit()
+
+
+func _cancel_vr() -> void:
+	if _vr_busy:
+		set_vr_status("", false)
+		vr_cancelled.emit()
 
 
 func set_world_name(world_name: String) -> void:
@@ -1000,6 +1051,8 @@ func _input(event: InputEvent) -> void:
 			_comfort.remap(_waiting, key.keycode)
 		_waiting = ""
 		_refresh_keys()
+	elif event is InputEventJoypadButton and _vr_action.has_focus() and event.is_action_pressed("activate"):
+		_on_vr_pressed()
 	elif event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out") or event.is_action_pressed("settings"):
 		hide()
 	else:
