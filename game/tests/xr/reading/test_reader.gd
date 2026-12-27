@@ -175,7 +175,7 @@ func test_standalone_pointer_waits_for_laptop_and_cancels_pending_grant_on_move(
 	check(screen.visible and _select(ray) and reader.focused_key == "a", "actual open laptop")
 	check(_events() == ["a", null, "a"], "no automatic grant")
 	reader.request_grant()
-	check(_events().back() == "terminal.begin", "explicit grant only")
+	check(str(_events().back()) == "terminal.begin", "explicit grant only")
 	binder.move_lead("a", 3, map)
 	check(not reader.validate() and reader.focused_key.is_empty(), "depart on move before the lid closes")
 	office.peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":true, "input_id":"late"})
