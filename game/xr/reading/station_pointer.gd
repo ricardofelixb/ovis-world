@@ -56,10 +56,17 @@ func _refresh() -> void:
 	var next: Dictionary[String, Interactable] = {}
 	targets.clear()
 	for station in _binder.stations:
-		if station.key.is_empty() or not station.desk:
-			continue
 		var desk := station.desk
+		if not desk:
+			continue
 		var laptop := desk is Binder.Lounge
+		if station.key.is_empty():
+			# An empty desk keeps its monitor; an empty lounge has no laptop.
+			if not laptop:
+				var span := Desktop.VACANT_BOUNDS_SIZE
+				var box := AABB(Desktop.VACANT_BOUNDS_CENTER - span / 2, span)
+				_target("", desk, desk.global_transform * box, false).tabbable = false
+			continue
 		# Include the open glass beyond the front of the lounge seat.
 		var center := Vector3(0, 0.78, 0.08) if laptop else Desktop.AGENT_BOUNDS_CENTER
 		var size := Vector3(0.68, 0.86, 0.92) if laptop else Desktop.AGENT_BOUNDS_SIZE
