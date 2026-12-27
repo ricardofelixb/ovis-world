@@ -185,6 +185,32 @@ func test_smooth_walk_cannot_step_through_real_studio_partition_or_live_wall() -
 	_teardown()
 
 
+func test_smooth_walk_stays_on_the_nav_edge_and_can_retreat_diagonally() -> void:
+	_setup()
+	eye.rotation = Vector3.ZERO
+	travel.smooth_walk = true
+	for retreat: Vector2 in [Vector2(-0.9, -0.4), Vector2(0.7, -0.7), Vector2(0.95, -0.3)]:
+		origin.position = Vector3.ZERO
+		input.move_stick = Vector2.ZERO
+		_tick()
+		input.move_stick = Vector2(0.0, 1.0)
+		for i in 220:
+			_tick()
+		var edge := eye.global_position
+		var feet := Vector3(edge.x, 0.0, edge.z)
+		var snapped := NavigationServer3D.map_get_closest_point(map, feet)
+		check(snapped.is_equal_approx(feet) and is_equal_approx(edge.z, -2.75),
+			"stop on the Meridian navigation edge, got %s (nearest %s)" % [feet, snapped])
+		check(is_zero_approx(travel.vignette), "do not vignette when a step clamps to the current point")
+		input.move_stick = retreat
+		for i in 24:
+			_tick()
+		var moved := eye.global_position - edge
+		check(moved.x * signf(retreat.x) > 0.2 and moved.z > 0.08,
+			"retreat at %s from the edge, moved %s" % [retreat, moved])
+	_teardown()
+
+
 func test_shortcut_uses_the_live_destination_only_after_opaque_cover() -> void:
 	_setup()
 	var points: Array[Vector3] = [Vector3(0, 0, -1)]
