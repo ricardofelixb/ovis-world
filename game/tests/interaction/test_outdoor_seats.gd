@@ -79,11 +79,25 @@ func _teardown() -> void:
 		check(kind != "focus.set" and not kind.begins_with("terminal."), "rest never sends " + kind)
 
 
-func _press(code: Key) -> void:
+func _press(code: Key, chord := false) -> void:
 	var event := InputEventKey.new()
 	event.keycode = code
+	event.ctrl_pressed = chord
+	event.shift_pressed = chord
 	event.pressed = true
 	root.push_input(event)
+
+
+func _button(button: JoyButton) -> void:
+	var event := InputEventJoypadButton.new()
+	event.button_index = button
+	event.pressed = true
+	root.push_input(event)
+
+
+func _settle() -> void:
+	for i in 120:
+		controls.advance(1.0 / 60.0)
 
 
 func test_walk_to_a_local_seat_and_stand_without_visiting_a_desk() -> void:
@@ -96,12 +110,47 @@ func test_walk_to_a_local_seat_and_stand_without_visiting_a_desk() -> void:
 	check(prompt.is_visible_in_tree() and prompt.text == "E · Sit", "gaze offers Sit")
 	_press(KEY_E)
 	check(controls.walk.moving, "even reduced motion approaches on foot")
-	for i in 120:
-		controls.advance(1.0 / 60.0)
+	_settle()
 	check(user.global_position.is_equal_approx(APPROACH) and eye.global_transform.is_equal_approx(VIEW), "only the eye moves onto the cushion")
 	check(prompt.is_visible_in_tree() and prompt.text == "E · Stand", "the same control stands up")
 	check(not controls.walk.seated and not controls.terminal.seated_panel.is_active() and session.focused_agent_key.is_empty(), "not a desk visit")
 	_press(KEY_E)
 	check(controls.walk.standing and user.global_position.is_equal_approx(APPROACH) and eye.position == controls.walk.STAND, "back on the path")
 	check(duck.is_empty(), "outdoor ambience stays up")
+	_teardown()
+
+
+func test_rest_owns_look_and_survives_refresh_and_a_round_trip_to_overview() -> void:
+	_setup()
+	session.reduced_motion = false
+	_button(JOY_BUTTON_A)
+	binder.changed.emit()
+	for i in 120:
+		controls.advance(1.0 / 60.0)
+		if controls.walk.resting:
+			break
+	controls.advance(0.3)
+	check(controls.walk.resting and eye.global_position.is_equal_approx((APPROACH + controls.walk.STAND).lerp(VIEW.origin, 0.5)), "ease from Approach to View")
+	_settle()
+	check(eye.global_transform.is_equal_approx(VIEW), "gamepad activation lands on View")
+	var motion := InputEventMouseMotion.new()
+	motion.screen_relative = Vector2(90, 30)
+	root.push_input(motion)
+	check(not eye.global_basis.is_equal_approx(VIEW.basis), "mouse turns in place")
+	var turned := eye.global_basis
+	Input.action_press("look_left")
+	controls.advance(0.1)
+	Input.action_release("look_left")
+	check(not eye.global_basis.is_equal_approx(turned) and eye.global_position.is_equal_approx(VIEW.origin), "look actions turn in place")
+	binder.changed.emit()
+	_press(KEY_TAB)
+	check(controls.walk.resting and not controls.pointer.current, "Tab does not launch a desk tour from a rest seat")
+	var pose := eye.global_transform
+	session.reduced_motion = true
+	_press(KEY_O, true)
+	check(controls.overview.visible, "overview takes the view")
+	_press(KEY_ESCAPE)
+	check(not controls.overview.visible and controls.walk.resting and eye.current and eye.global_transform.is_equal_approx(pose), "overview cancel restores the same view")
+	_button(JOY_BUTTON_B)
+	check(controls.walk.standing and not card.visible and user.global_position.is_equal_approx(APPROACH), "gamepad cancel stands, not settings")
 	_teardown()
