@@ -18,7 +18,7 @@ const ROOMS: Array[Rect2] = [
 ]
 const ROOM_NAMES := ["Sea Terrace", "Arch Gallery", "Cliff Study"]
 
-const TERRACE := Rect2(-11.5, -9.72, 23.0, 3.52)
+const WALK_BOUNDS := Rect2(-28.25, -9.25, 44.75, 15.25)
 
 # X/Z clearances including shoulders, on the navigation server's 25 cm grid.
 const BLOCKS := [
@@ -98,9 +98,10 @@ var _glass_door: Dictionary = {}
 
 func _init() -> void:
 	var static_blocks: Array[Rect2] = []
-	static_blocks.assign(BLOCKS)
-	# build_navmesh includes even outlying block edges. Seal both ends all
-	# the way to the villa bounds, not just up to the nearest window bay.
+	# build_navmesh includes even outlying block edges. Clip the planters
+	# and consoles first, or their edges extend the grid past the glazing.
+	for block: Rect2 in BLOCKS:
+		static_blocks.append(block.intersection(WALK_BOUNDS))
 	static_blocks.append(Rect2(-28.25, -9.25, 16.75, 3.5))
 	static_blocks.append(Rect2(11.5, -9.25, 5.0, 3.5))
 	static_blocks.append(Rect2(-11.5, -6.75, 11, 1.0))
@@ -111,13 +112,14 @@ func _init() -> void:
 	var parts: Array[Rect2] = []
 	for part: Rect2 in PARTITIONS:
 		parts.append(snap_bounds(part))
-	build_navmesh(Vector2(-28.25, 16.5), Vector2(-9.25, 6.0), static_blocks, parts, STATIONS, PR_BOARDS)
+	build_navmesh(Vector2(WALK_BOUNDS.position.x, WALK_BOUNDS.end.x),
+		Vector2(WALK_BOUNDS.position.y, WALK_BOUNDS.end.y), static_blocks, parts, STATIONS, PR_BOARDS)
 	var glass := partition_bounds(GLASS_PARTITIONS)
 	_glass_door = {"wall": glass[0], "jamb": glass[1], "normal": Vector3.RIGHT, "axis": Vector3.BACK}
 
 
 func is_outdoors(point: Vector3) -> bool:
-	return TERRACE.has_point(Vector2(point.x, point.z))
+	return absf(point.x) <= 11.5 and point.z < -6.2 and point.z >= -9.72
 
 
 func room_at(point: Vector3) -> int:
