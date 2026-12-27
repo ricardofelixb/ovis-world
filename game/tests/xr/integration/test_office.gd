@@ -122,6 +122,46 @@ func _watch() -> String:
 	return key
 
 
+func _joint(tracker: XRHandTracker, joint: XRHandTracker.HandJoint, at: Vector3) -> void:
+	tracker.set_hand_joint_transform(joint, Transform3D(Basis.IDENTITY, at))
+	tracker.set_hand_joint_flags(joint, XRHandTracker.HAND_JOINT_FLAG_POSITION_VALID | XRHandTracker.HAND_JOINT_FLAG_POSITION_TRACKED)
+
+
+func test_tracked_hand_needs_an_open_pinch_after_switch_and_loss() -> void:
+	_mount()
+	_hop()
+	var key := controls._last_hop_key
+	var hand := XRHandTracker.new()
+	hand.name = &"/user/hand_tracker/right"
+	hand.hand = XRPositionalTracker.TRACKER_HAND_RIGHT
+	hand.has_tracking_data = true
+	hand.hand_tracking_source = XRHandTracker.HAND_TRACKING_SOURCE_UNOBSTRUCTED
+	XRServer.add_tracker(hand)
+	var knuckle := rig.to_local(rig.eye.to_global(Vector3(0.1, -0.2, -0.35)))
+	var ray := knuckle.direction_to(rig.to_local(controls._people[key].bounds.get_center()))
+	var tip := knuckle + ray * 0.06
+	_joint(hand, XRHandTracker.HAND_JOINT_WRIST, knuckle - ray * 0.1)
+	_joint(hand, XRHandTracker.HAND_JOINT_INDEX_FINGER_PHALANX_PROXIMAL, knuckle)
+	_joint(hand, XRHandTracker.HAND_JOINT_INDEX_FINGER_TIP, tip)
+	var thumb := XRHandTracker.HAND_JOINT_THUMB_TIP
+	_joint(hand, thumb, tip + Vector3.RIGHT * 0.01)
+	rig.sample(false)
+	_tick(3)
+	check(session.focused_agent_key.is_empty(), "no held pinch on handoff")
+	_joint(hand, thumb, tip + Vector3.RIGHT * 0.055)
+	_tick(2)
+	_joint(hand, thumb, tip + Vector3.RIGHT * 0.01)
+	_tick(3)
+	check(session.focused_agent_key == key and _frames("terminal.begin").is_empty(), "one read-only hand selection")
+	hand.set_hand_joint_flags(thumb, XRHandTracker.HAND_JOINT_FLAG_POSITION_VALID)
+	_tick()
+	_joint(hand, thumb, tip + Vector3.RIGHT * 0.01)
+	_tick(2)
+	check(session.focused_agent_key.is_empty(), "loss releases and requires fresh pinch")
+	XRServer.remove_tracker(hand)
+	_close()
+
+
 func test_trigger_reads_without_drive_then_grant_ends_on_departure() -> void:
 	_mount()
 	var key := _watch()
