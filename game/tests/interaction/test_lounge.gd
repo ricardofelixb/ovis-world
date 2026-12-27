@@ -1,6 +1,7 @@
 extends "res://tests/case.gd"
 
 const Office = preload("res://tests/interaction/test_office_overview.gd")
+const ReplyTurn = preload("res://characters/reply_turn.gd")
 
 
 func test_laptop_gaze_keeps_one_live_label_inside_normal_desk_range() -> void:
@@ -116,5 +117,70 @@ func test_the_throw_pillow_gives_way_to_a_sitter_and_plumps_back() -> void:
 	binder.move_lead("a", home, map)
 	binder._process(0)
 	check(behind.global_transform.is_equal_approx(plump), "plumps back once the seat is free")
+	office._teardown()
+	NavigationServer3D.free_rid(map)
+
+
+func test_a_seated_listener_turns_its_head_and_keeps_its_seat() -> void:
+	const STEP := 1.0 / 60
+	var office := Office.new()
+	office._office(&"meridian")
+	var binder := office.loader.binder
+	var map := office._navigation_map()
+	var home := binder.seating.location("a").y
+	binder.prepare_lounge()
+	var ear := Camera3D.new()
+	office.loader.world.add_child(ear)
+	var agents := office.session.mirror.agents.duplicate(true)
+	for species: String in ["sheep", "bot", "crab"]:
+		agents.a.species = species
+		office._roster(agents)
+		office.session.reduced_motion = true
+		binder.move_lead("a", 14, map)
+		binder._process(0)
+		office.session.reduced_motion = false
+		var actor := binder.stations[13].cues.actor
+		var reply: ReplyTurn = actor.get(&"reply")
+		var seat := actor.global_transform
+		var listen := func(degrees: float, frames: int) -> Vector2:
+			var at := seat.basis * Vector3(sin(deg_to_rad(degrees)), 0, cos(deg_to_rad(degrees))) * 2.4
+			ear.look_at_from_position(seat.origin + at + Vector3.UP * 1.3, seat.origin + Vector3.UP * 0.45)
+			ear.make_current()
+			var turned := Vector2.ZERO
+			for i in frames:
+				actor.call(&"_process", STEP)
+				turned = Vector2(minf(turned.x, reply.yaw), maxf(turned.y, reply.yaw))
+				if not actor.global_transform.is_equal_approx(seat):
+					return Vector2(-INF, INF)
+			return turned
+		reply.speaking = true
+		var turned: Vector2 = listen.call(170.0, 120)
+		var limit: float = ReplyTurn.CRAB_TURN if species == "crab" else ReplyTurn.COUCH_HEAD
+		check(reply.seated and turned.y > 0.3 and turned.y <= limit + 0.01 and turned.x > -0.01,
+			"%s looks over one shoulder without leaving its seat: %s" % [species, turned])
+		turned = listen.call(-170.0, 60)
+		check(turned.x >= 0 and reply.yaw > 0.3, "%s keeps that shoulder across dead astern: %s" % [species, turned])
+		reply.release()
+		listen.call(-170.0, 240)
+		check(not reply.engaged and reply.yaw == 0.0 and reply.twist == 0.0, species + " settles back")
+		reply.speaking = true
+		listen.call(90.0, 60)
+		binder.move_lead("a", home, map)
+		var walker := binder.stations[home - 1]
+		var fought := false
+		for i in 1800:
+			if not walker.trip:
+				break
+			binder._process(STEP)
+			actor = walker.cues.actor
+			reply = actor.get(&"reply")
+			reply.speaking = true
+			actor.call(&"_process", STEP)
+			fought = fought or actor.get(&"gait") != null and reply.engaged
+		check(not fought and not walker.trip, species + " walks home without its reply turning it")
+		reply.release()
+		reply.reset(actor)
+	check(office.session.focused_agent_key.is_empty(), "speech never takes focus")
+	ear.free()
 	office._teardown()
 	NavigationServer3D.free_rid(map)

@@ -1,6 +1,7 @@
 extends Node3D
 
 var reply := preload("res://characters/reply_turn.gd").new()
+var _twist := 0.0
 
 const Gait = preload("res://characters/gait.gd")
 const SessionState = preload("res://core/session.gd")
@@ -204,10 +205,15 @@ func advance(delta: float) -> void:
 			reply.reset(self)
 		else:
 			reply.advance(self, &"sheep", delta)
-		body.rotation.z = reply.tilt * .45
+		body.rotation.z = 0.0 if reply.seated else reply.tilt * .45
 		body.position.y = reply.lift
 	var pose := &"sit" if gait else _pose()
 	_play(pose, delta)
+	# Only the chest follows a seated reply; no clip rotates this bone.
+	if reply.twist != 0.0 or _twist != 0.0:
+		_twist = reply.twist
+		var rig := gaze.face.get_parent() as Skeleton3D
+		rig.set_bone_pose_rotation(rig.find_bone("DEF-spine.03"), Quaternion(Vector3.UP, _twist))
 	gaze.advance(input, pose, delta, reply)
 	if contact:
 		contact.advance(pose, pose_time, input.intensity, delta)
