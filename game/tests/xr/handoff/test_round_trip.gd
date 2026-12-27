@@ -56,6 +56,7 @@ func _launch(args: PackedStringArray, runtime := true) -> App:
 	app.xr_path = app.requested_path(args)
 	app.transfer = ProcessTest.Transfer.new(processes)
 	app.available = runtime
+	(app.get_node("Graphics") as Card).refresh_rate = func() -> float: return 144.0
 	(Engine.get_main_loop() as SceneTree).root.add_child(app)
 	return app
 
@@ -137,10 +138,10 @@ func test_settings_to_live_lift_then_exit_and_repeat_with_runtime_loss() -> void
 	peer.mirror = session.mirror
 	session.link = peer
 	session.comfort.world = "selva"
-	session.graphics.fps_limit = 30
+	session.graphics.fps_limit = 90
 	processes = ProcessTest.Processes.new()
 	var flat := _launch([])
-	check(not root.use_xr and not flat.service and flat.starts == 1 and Engine.max_fps == 30, "ordinary play starts only desktop")
+	check(not root.use_xr and not flat.service and flat.starts == 1 and Engine.max_fps == 90, "ordinary play starts only desktop")
 	for loss: bool in [false, true]:
 		flat.enter()
 		check(flat.service.requests == 1 and not flat.transfer.active, "wait for the saved PC connection")
@@ -148,6 +149,12 @@ func test_settings_to_live_lift_then_exit_and_repeat_with_runtime_loss() -> void
 		var vr := _launch(processes.user_args())
 		var rig := vr.desktop.rig
 		check(root.use_xr and rig and vr.starts == 0 and Engine.max_fps == 0, "stereo before companion handoff")
+		var slider := vr.find_child("FPSLimitSlider", true, false) as HSlider
+		var changes: Array[float] = []
+		slider.value_changed.connect(func(value: float) -> void: changes.append(value))
+		slider.value = 45
+		check(changes == [45.0] and Engine.max_fps == 0 and session.graphics.fps_limit == 90,
+			"a real slider event cannot cap XR or change the desktop preference")
 		check(vr._loader.current_world_id == &"meridian" and not vr.desktop.lift.done, "arrive inside Meridian lift")
 		rig.update_view(true, true)
 		vr.draw_frame(1)
@@ -187,7 +194,7 @@ func test_settings_to_live_lift_then_exit_and_repeat_with_runtime_loss() -> void
 			vr.desktop.advance(0.016)
 		check(not rig.focused, "cancel controller input immediately")
 		vr.stop_xr()
-		check(not root.use_xr and Engine.max_fps == 30 and vr.audio.speakers == "Desktop speakers", "restore frame budget and audio before return")
+		check(not root.use_xr and Engine.max_fps == 90 and slider.value == 90 and vr.audio.speakers == "Desktop speakers", "restore frame budget and audio before return")
 		check(processes.user_args().size() == 2 and not processes.arguments.has("mobile") and processes.arguments.has("off"), "no XR or diagnostic route on return")
 		flat = _launch(processes.user_args())
 		RenderingServer.frame_post_draw.emit()
@@ -196,7 +203,7 @@ func test_settings_to_live_lift_then_exit_and_repeat_with_runtime_loss() -> void
 		vr.free()
 		flat._process(0)
 		check(flat.starts == 1 and not flat.desktop.rig and flat._loader.current_world_id == &"selva", "normal desktop in saved world")
-		check(session.comfort.world == "selva" and session.graphics.fps_limit == 30 and not flat.service, "no persistent VR preference or background service")
+		check(session.comfort.world == "selva" and session.graphics.fps_limit == 90 and not flat.service, "no persistent VR preference or background service")
 	flat.free()
 	session.link = old_link
 	session.comfort.world = old_world
