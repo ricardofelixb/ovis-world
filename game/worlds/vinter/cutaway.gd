@@ -6,6 +6,7 @@ const Pendant = preload("res://worlds/shared/pendant.gd")
 
 const SHELL := [
 	"RoofSoffit",
+	"PorchRoof",
 	"RoofOuter",
 	"RoofSnow",
 	"RoofTrusses",

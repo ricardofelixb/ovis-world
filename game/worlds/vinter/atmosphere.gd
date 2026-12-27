@@ -9,7 +9,7 @@ const DAY := preload("day.lmbake")
 const ACCENT_LIGHTS: Array[StringName] = [
 	&"Salon", &"DividerBooks", &"StudyBooks", &"Lounge", &"Board", &"ArrivalWest", &"ArrivalEast",
 ]
-const FIRE_LIGHTS: Array[StringName] = [&"HearthFire", &"WoodStoveFire"]
+const FIRE_LIGHTS: Array[StringName] = [&"HearthFire", &"WoodStoveFire", &"PorchFire"]
 
 var clock := TimeOfDay.new()
 var weather := Weather.new(randi())
@@ -201,8 +201,9 @@ func _apply(still: bool) -> void:
 		_curtain_mat.set_shader_parameter(&"still", still)
 		_sky.set_shader_parameter(&"still", still)
 		_alpine.set_reduced_motion(still)
+	if still_changed or flashes_flag_changed:
 		for fmat: ShaderMaterial in _fire_mats:
-			fmat.set_shader_parameter(&"still", still)
+			fmat.set_shader_parameter(&"still", still or weather.reduce_flashes)
 
 	var elev := smoothstep(0.06, 0.56, clock.sun.y)
 	var sun_color := Color("7fa8f0") if clock.night else Color("ff8448").lerp(Color("ffdcb8"), smoothstep(0.0, 0.52, elev)).lerp(Color("f8fbff"), smoothstep(0.45, 1.0, elev))
@@ -303,6 +304,7 @@ func _light_room(force: bool, still: bool) -> void:
 		_last_accent = accent_level
 
 	# Cozy stone hearth & cast-iron stove stay crackling warmly day and night (extinguished only in cutaway).
+	still = still or weather.reduce_flashes
 	var fire_base := lerpf(0.76, 1.08, warm_level) * (1.0 - _cutaway)
 	var flicker_h := 1.0 if still else (1.0 + 0.075 * sin(_flicker_time * 7.8) + 0.045 * sin(_flicker_time * 13.4 + 1.3))
 	var flicker_s := 1.0 if still else (1.0 + 0.065 * sin(_flicker_time * 8.6 + 2.1) + 0.040 * cos(_flicker_time * 14.2))

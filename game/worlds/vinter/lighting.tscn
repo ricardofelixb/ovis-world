@@ -47,6 +47,18 @@ distance_fade_enabled = true
 distance_fade_begin = 18.0
 distance_fade_length = 6.0
 
+[node name="PorchFire" type="OmniLight3D" parent="."]
+position = Vector3(3.75, 0.82, -9.49)
+light_color = Color(1, 0.49, 0.17, 1)
+light_energy = 3.1
+light_specular = 0.28
+light_cull_mask = 1
+omni_range = 3.65
+shadow_enabled = false
+distance_fade_enabled = true
+distance_fade_begin = 13.0
+distance_fade_length = 5.0
+
 [node name="Arrival" type="SpotLight3D" parent="."]
 position = Vector3(0, 5.4, 2.4)
 rotation_degrees = Vector3(-66, 0, 0)
