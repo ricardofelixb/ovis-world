@@ -4,6 +4,7 @@ const GazeVoice = preload("res://core/interaction/gaze_voice.gd")
 const DeskInput = preload("res://core/terminal/desk_input.gd")
 const SessionState = preload("res://core/session.gd")
 const PENDING_MS := 30000
+const MIC_ROUTE_HINT := "Select the WiVRn headset microphone."
 
 enum Confirmation { NONE, SEND, ENTER }
 enum Phase { IDLE, RECORDING, PENDING, INSERTING, INSERTED, REPLY }
@@ -98,7 +99,7 @@ func _mic_error(frame: Frame) -> String:
 	var device := input_device()
 	# WiVRn publishes a PipeWire node name and a human-readable description.
 	if device not in ["wivrn.source", "WiVRn(microphone)"] or (_input and device != _input):
-		return "Select the WiVRn headset microphone."
+		return MIC_ROUTE_HINT
 	_input = device
 	return ""
 
@@ -121,10 +122,10 @@ func cancel(message := "") -> void:
 	recipient = ""
 
 
-func update(frame: Frame) -> void:
+func _ready_for_input(frame: Frame) -> bool:
 	if not frame.focused or not frame.tracked or not _session.has_input_focus or frame.cancel:
 		cancel()
-		return
+		return false
 	if frame.seated != _seated:
 		cancel()
 		_seated = frame.seated
@@ -133,7 +134,15 @@ func update(frame: Frame) -> void:
 		_talk = false
 		_trigger = false
 		_replay = false
+		return false
+	return true
+
+
+func update(frame: Frame) -> void:
+	if not _ready_for_input(frame):
 		return
+	# Sample edges before consuming receipts or finishing a take. A trigger
+	# already down when the choice appears cannot confirm that choice.
 	var pressed := frame.talk and not _talk
 	var confirm := frame.trigger and not _trigger and not frame.talk and frame.pointing == confirmation and can_send
 	_talk = frame.talk
@@ -142,24 +151,25 @@ func update(frame: Frame) -> void:
 	_replay = frame.replay
 	if not can_cancel and not pressed and not replay:
 		return
-	if not _seated and _session.comfort.number("voice") and _session.comfort.number("master") \
-		and output_device() not in ["wivrn.sink", "WiVRn"]:
+	if not _seated and _gaze.can_speak() and output_device() not in ["wivrn.sink", "WiVRn"]:
 		cancel("Select WiVRn as the headset audio output.")
-		return
-	if _phase == Phase.REPLY:
+	elif _phase == Phase.REPLY:
 		if replay:
 			cancel()
 		else:
 			_update_reply()
-		return
-	if replay and not can_cancel and not pressed:
+	elif replay and not can_cancel and not pressed:
 		var refusal := _gaze.replay(frame.target)
 		if refusal:
 			cancel(refusal)
 		else:
 			_phase = Phase.REPLY
 			_update_reply()
-		return
+	else:
+		_update_take(frame, confirm)
+
+
+func _update_take(frame: Frame, confirm: bool) -> void:
 	var error := _mic_error(frame)
 	if error:
 		cancel(error)
@@ -197,28 +207,26 @@ func _begin(key: String) -> void:
 	_target = key
 	# Godot can fall back to Default when opening a disconnected device.
 	if input_device() != _input:
-		cancel("Select the WiVRn headset microphone.")
+		cancel(MIC_ROUTE_HINT)
 
 
 func _update_roaming(confirm: bool) -> void:
-	if not _gaze.validate_local():
-		cancel(_gaze.voice_status())
-		return
-	if _phase == Phase.RECORDING:
-		if not mic_active:
-			cancel("Recording interrupted.")
+	if _phase == Phase.RECORDING and not _talk:
+		if not _gaze.finish_local():
+			cancel(_gaze.voice_status())
 			return
-		if not _talk:
-			if not _gaze.finish_local():
-				cancel(_gaze.voice_status())
-				return
-			_phase = Phase.PENDING
-			_expires = now_ms() + PENDING_MS
+		_phase = Phase.PENDING
+		_expires = now_ms() + PENDING_MS
 	elif confirm:
+		if not _gaze.send_local():
+			cancel(_gaze.voice_status())
+			return
 		_phase = Phase.REPLY
 		_input = ""
-		_gaze.send_local()
 		_update_reply()
+		return
+	elif not _gaze.validate_local() or (_phase == Phase.RECORDING and not mic_active):
+		cancel(_gaze.voice_status())
 		return
 	status = _gaze.voice_status()
 

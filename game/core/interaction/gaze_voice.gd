@@ -116,7 +116,7 @@ func _replay_refusal(row: Dictionary) -> String:
 		return UNAVAILABLE
 	if not caps.get("speak"):
 		return "Voice unavailable."
-	if not _can_speak():
+	if not can_speak():
 		return "Voice is muted."
 	return ""
 
@@ -325,10 +325,7 @@ func begin_local(key: String) -> String:
 
 
 func finish_local() -> bool:
-	if not _local or not _pending.is_empty():
-		return false
-	_validate()
-	if not _local:
+	if not _pending.is_empty() or not validate_local():
 		return false
 	if not mic.recording or mic.expired():
 		stop("Recording interrupted. Not sent.")
@@ -349,15 +346,17 @@ func validate_local() -> bool:
 	return _local
 
 
-func send_local() -> void:
+func send_local() -> bool:
 	if _pending.is_empty() or not validate_local():
-		return
+		return false
 	var wav := _pending
 	_pending = PackedByteArray()
 	_local = false
 	_open_talk(_row(_key), _source_for(_key))
-	if _clip:
-		_submit(wav)
+	if not _clip:
+		return false
+	_submit(wav)
+	return true
 
 
 func _agent_label(row: Dictionary) -> String:
@@ -391,7 +390,7 @@ func _begin(key: String, row: Dictionary, local := false) -> void:
 
 func _open_talk(row: Dictionary, source: Node3D) -> void:
 	var frame := {"v":1, "type":"talk.begin", "agent_key":_key, "stamp":_stamp, "clip_id":_clip}
-	if _can_speak() and is_instance_valid(source):
+	if can_speak() and is_instance_valid(source):
 		speaker.roaming_source = weakref(source)
 		_voice = _session.comfort.agent_voice(_key, row)
 		frame.voice = _voice
@@ -583,13 +582,13 @@ func _submit(wav: PackedByteArray) -> void:
 	_session.link.clip(_clip, wav)
 
 
-func _can_speak() -> bool:
+func can_speak() -> bool:
 	var prefs := _session.comfort
 	return prefs.number("voice") > 0 and prefs.number("master") > 0
 
 
 func _output_changed() -> void:
-	if _sent and not _can_speak():
+	if _sent and not can_speak():
 		stop("" if _replaying else "Sent to %s" % _label)
 
 
@@ -737,9 +736,11 @@ func _validate() -> void:
 				_identity = next_identity
 				promoted = true
 				break
-	var refusal := _replay_refusal(row) if _replaying else _refusal(row)
+	var refusal := ""
 	if _local:
 		refusal = _local_refusal(_key, row)
+	else:
+		refusal = _replay_refusal(row) if _replaying else _refusal(row)
 	if _preparing and _take_progressed(row):
 		_preparing = false
 		_set_actor_preparing(0.0)
@@ -799,13 +800,13 @@ func _receive(frame: Dictionary) -> void:
 			var keep_grace := _preparing and not _take_progressed(_row(_live_key))
 			_preparing = keep_grace
 			_set_actor_preparing(PREPARE_AFTER_SEND_SECONDS if keep_grace else 0.0)
-			if _voice.is_empty() or not _can_speak():
+			if _voice.is_empty() or not can_speak():
 				_clip = 0 # Delivery is complete. Local cleanup must not cancel it.
 				stop("Sent to %s" % _label, keep_grace)
 			else:
 				_show("Sent to %s   ·   Esc stop reply" % _label, 4)
 	elif frame.type == "voice.reply.text" and _sent and frame.agent_key == _key and frame.confirm_id == _confirm_id():
-		if not _can_speak():
+		if not can_speak():
 			stop()
 		elif frame.get("error"):
 			var err := str(frame.error)
