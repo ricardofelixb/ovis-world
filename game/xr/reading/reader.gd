@@ -254,15 +254,25 @@ func _reframe(steps: int) -> void:
 func scroll(cells: Vector2i) -> void:
 	if validate() and cells != Vector2i.ZERO and _session.terminal_view.grid_size != Vector2i.ZERO:
 		var crop := _session.terminal_view.monitor
+		var requested := crop.window.position + cells
 		crop.following = false
-		crop.window.position += cells
+		crop.window.position = requested
 		_reframe(0)
+		# As on desktop, pan retained rows first. History counts upwards.
+		var overflow := crop.window.position.y - requested.y
+		if overflow:
+			_scroll_history(overflow)
 
 
 func follow() -> void:
 	if validate():
 		_session.terminal_view.monitor.following = true
 		_reframe(0)
+		_scroll_history(0)
+
+
+func _scroll_history(lines: int) -> void:
+	_session.link.send({"v":1, "type":"terminal.scroll", "agent_key":_key, "lines":lines})
 
 
 # Only call on a separate, explicit dictation gesture. DeskInput owns both
