@@ -6,6 +6,15 @@ const Rig = preload("rig.gd")
 const Travel = preload("travel/travel.gd")
 const Reader = preload("reading/reader.gd")
 
+enum Menu { NONE, COMFORT, FLOORS }
+enum Choice { SNAP, WALK, SEATED, STANDING, RETURN, FLOORS }
+const PAGE := 8
+
+var panel := preload("panel.gd").new()
+var _menu := Menu.NONE
+var _page := 0
+var _marks: Array[Array] = []
+var _at_lift := false
 var travel := Travel.new()
 var reader := Reader.new()
 var _reading := false
@@ -29,6 +38,8 @@ func setup(desktop: Desktop, session: SessionState, rig: Rig) -> void:
 	_desktop = desktop
 	_session = session
 	_rig = rig
+	rig.eye.add_child(panel)
+	panel.hide()
 	add_child(reader)
 	reader.setup(session, desktop._binder, rig.eye, desktop.pointer, desktop.terminal)
 	add_child(travel)
@@ -48,6 +59,20 @@ func _bind_floor() -> void:
 func _arrival() -> Travel.Destination:
 	var at := _desktop._arrival.global_position
 	return Travel.Destination.new(at, Vector3.INF, at)
+
+
+func _floor(mark: Array) -> Travel.Destination:
+	var binder := _desktop._binder
+	var number := binder.seating.find_floor(mark)
+	if not number or number == binder.current_floor:
+		return null
+	_from_floor = binder.current_floor
+	_desktop.lift.cancel_restore()
+	binder.travel(number)
+	if binder.current_floor != number or binder.seating.bookmark(number) != mark:
+		return null
+	_bind_floor()
+	return _arrival()
 
 
 func _cover() -> void:
@@ -90,6 +115,8 @@ func _landed(applied: bool) -> void:
 		_desktop.xr_landed.call()
 	_desktop.xr_landed = Callable()
 	_desktop._interrupt_visit()
+	_hover = ""
+	reader.beam.hide()
 	_destination = null
 	_from_floor = 0
 	_alert = ""
@@ -98,6 +125,10 @@ func _landed(applied: bool) -> void:
 
 func cancel() -> void:
 	_armed = false
+	_menu = Menu.NONE
+	_at_lift = false
+	panel.show_choices([])
+	panel.hide()
 	travel.cancel_input()
 	reader.release()
 	_reading = false
@@ -134,25 +165,130 @@ func _read(delta: float, click: bool) -> void:
 		_scroll_wait = 0.12
 
 
+func _floor_name(number: int) -> String:
+	var info := _desktop._binder.floors[number - 1]
+	return "Floor %02d · " % number + _desktop.picker.fit_name(info.machine, 310, 40)
+
+
+func _open(menu: Menu) -> void:
+	_menu = menu
+	_armed = false
+	_pressed = false
+	var choices := PackedStringArray()
+	if menu == Menu.COMFORT:
+		var mode := "Smooth" if travel.smooth_walk else "Teleport"
+		if _session.reduced_motion:
+			mode = "Reduced motion"
+		choices = ["Snap · %d°" % travel.snap_degrees, mode, "Seated · recenter", "Standing · recenter", "Return to anchor", "Floors"]
+	elif menu == Menu.FLOORS:
+		var binder := _desktop._binder
+		_marks.clear()
+		if _page >= binder.floors.size():
+			_page = 0
+		for number in range(_page + 1, mini(_page + PAGE, binder.floors.size()) + 1):
+			_marks.append(binder.seating.bookmark(number))
+			choices.append(_floor_name(number))
+		if binder.floors.size() > PAGE:
+			choices.append("More floors")
+	panel.show_choices(choices)
+
+
+func _choose(index: int) -> void:
+	if _menu == Menu.FLOORS:
+		if index >= _marks.size():
+			_page += PAGE
+			_open(Menu.FLOORS)
+		else:
+			_open(Menu.NONE)
+			travel.request_relocation(_floor.bind(_marks[index]))
+		return
+	match index:
+		Choice.SNAP:
+			travel.snap_degrees = Travel.SnapAngle.DEGREES_45 if travel.snap_degrees == Travel.SnapAngle.DEGREES_30 else Travel.SnapAngle.DEGREES_30
+		Choice.WALK:
+			if not _session.reduced_motion:
+				travel.smooth_walk = not travel.smooth_walk
+		Choice.SEATED, Choice.STANDING:
+			var feet := _desktop._feet()
+			var heading := _rig.global_basis * Basis(Vector3.UP, _rig.eye.rotation.y)
+			_rig.recenter(index == Choice.SEATED)
+			_rig.global_basis = heading * _rig.basis
+			_rig.global_position += feet - _desktop._feet()
+		Choice.RETURN:
+			_open(Menu.NONE)
+			travel.request_return()
+			return
+		Choice.FLOORS:
+			_page = 0
+			_open(Menu.FLOORS)
+			return
+	_open(Menu.COMFORT)
+
+
+func _present() -> void:
+	panel.visible = not travel.relocating
+	if not panel.visible:
+		return
+	var title := _floor_name(_desktop._binder.current_floor)
+	var hint := "Grips · previous / next    R click · alert    Y · controls"
+	if _menu != Menu.NONE:
+		title = "Choose a floor" if _menu == Menu.FLOORS else "Comfort · session only"
+		hint = "Aim + trigger · choose    Y / B · close"
+	elif _reading:
+		title = "Reading · trigger to enlarge   B · leave"
+		hint = "L · pan / click follow    R · zoom    L trigger · grant"
+	elif _at_lift:
+		title = "Lift · trigger to choose floor"
+	elif _desktop._people.has(_hover):
+		title = _desktop._people[_hover].action.left(28) + " · trigger to read"
+	elif _in_cab:
+		title = "Lift · push L forward or walk out"
+	panel.status.text = title
+	panel.hint.text = hint
+
+
 func advance(delta: float) -> void:
 	if not _rig.focused or not _rig.input_active or not _session.has_input_focus or not _desktop.lift.done \
 		or not _desktop._link_ready() or _session.link.host_state != "connected":
-		if _armed or _reading or travel.relocating:
+		if panel.visible or _armed or _reading or travel.relocating:
 			cancel()
 		return
-	if not _armed:
-		if not (_rig.left.neutral() and _rig.right.neutral()):
-			return
-		_armed = true
 	if _rig.right.secondary:
 		cancel()
 		return
+	if not _armed and not travel.relocating:
+		if not (_rig.left.neutral() and _rig.right.neutral()):
+			return
+		_armed = true
+		_pressed = false
+	_step(delta)
+	_present()
+
+
+func _step(delta: float) -> void:
 	if not travel.relocating:
 		var right := _rig.right
 		var click := not _pressed and right.trigger >= 0.75
 		_pressed = click or (_pressed and right.trigger > 0.15)
 		var ray := Reader.Aim.new(right.global_position, -right.global_basis.z, _pressed, &"right")
+		if _rig.left.secondary:
+			var opening := _menu == Menu.NONE
+			cancel()
+			if opening:
+				_open(Menu.COMFORT)
+			return
+		if _menu != Menu.NONE:
+			var item := panel.point(ray.origin, ray.direction)
+			if click and item >= 0:
+				_choose(item)
+			return
 		_hover = reader.aim(ray)
+		_at_lift = _desktop._lift_panel != null and _desktop.pointer.hit(ray.origin, ray.direction) == _desktop._lift_panel
+		if click and _at_lift and not _reading:
+			cancel()
+			_page = 0
+			_open(Menu.FLOORS)
+			return
 		if _reading:
 			_read(delta, click)
 			return
@@ -169,7 +305,11 @@ func advance(delta: float) -> void:
 		elif _rig.right.stick_click:
 			_alert = _desktop.notice.next_target()
 			_desktop._jump_to(_alert)
+			if not travel.relocating:
+				_alert = ""
+				_armed = false
 		elif maxf(_rig.left.grip, _rig.right.grip) >= 0.75:
+			_armed = false
 			_desktop._hop_lead(1 if _rig.right.grip > _rig.left.grip else -1)
 	var frame := Travel.InputFrame.new()
 	frame.tracking_valid = true
