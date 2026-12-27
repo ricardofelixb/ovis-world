@@ -6,8 +6,23 @@ const Walk = preload("res://core/interaction/walk.gd")
 const FloorPlan = preload("res://worlds/shared/floor_plan.gd")
 const Pointer = preload("res://core/interaction/pointer.gd")
 
+signal relocation_finished(applied: bool)
+
 enum Preview { HIDDEN, VALID, BLOCKED }
 enum SnapAngle { DEGREES_30 = 30, DEGREES_45 = 45 }
+enum Relocation { IDLE, QUEUED, COVERED, COMMITTING, REVEAL }
+
+## World-space feet point and optional look-at point. Supply the canonical arrival
+## point as reference when changing floors, even when the floors share a map.
+class Destination:
+	var point: Vector3
+	var facing_point: Vector3
+	var arrival_reference: Vector3
+
+	func _init(feet: Vector3, face := Vector3.INF, arrival := Vector3.INF) -> void:
+		point = feet
+		facing_point = face
+		arrival_reference = arrival
 
 class InputFrame:
 	var tracking_valid := false
@@ -31,6 +46,10 @@ const MAX_WALK_DELTA := 1.0 / 30.0
 var snap_degrees := SnapAngle.DEGREES_30
 var smooth_walk := false
 var vignette := 0.0
+var relocating: bool:
+	get: return _relocation != Relocation.IDLE
+var cover: float:
+	get: return 1.0 if _relocation >= Relocation.COVERED else 0.0
 var preview := Preview.HIDDEN
 var preview_point := Vector3.ZERO
 var preview_arc := PackedVector3Array()
@@ -42,21 +61,57 @@ var _wait_neutral := true
 var _turn_held := false
 var _aiming := false
 var _walking := false
+var _map: RID
+var _binding := 0
+var _anchor := Vector3.INF
+var _relocation := Relocation.IDLE
+var _resolve := Callable()
+var _applied := false
 
 
 func bind_rig(origin: Node3D, tracked_eye: Node3D) -> void:
 	assert(origin.is_ancestor_of(tracked_eye))
 	_origin = origin
 	_eye = tracked_eye
+	_anchor = Vector3.INF
 	cancel_input()
 
 
 func bind_floor(walk: NavigationRegion3D, plan: FloorPlan, pointer: Pointer) -> void:
 	_floor.bind(walk, plan, pointer)
-	cancel_input()
+	_map = _floor.map()
+	_binding += 1
+	_anchor = Vector3.INF
+	if _relocation != Relocation.COMMITTING:
+		cancel_input()
+
+
+## Queue one instant relocation. The resolver runs synchronously after a full
+## covered frame; return null to abort. Revalidate live destination data there.
+## The resolver may commit a floor change and bind its ready Walk region there.
+func request_relocation(resolve: Callable) -> bool:
+	if relocating or not resolve.is_valid() or not _floor.ready():
+		return false
+	_reset_sticks()
+	_resolve = resolve
+	_applied = false
+	_relocation = Relocation.QUEUED
+	return true
+
+
+func request_return() -> bool:
+	if not _anchor.is_finite() or _map != _floor.map() or not _floor.ready() or not _floor.on_floor(_anchor):
+		return false
+	return request_relocation(func() -> Destination: return Destination.new(_anchor, Vector3.INF, _anchor))
 
 
 func cancel_input() -> void:
+	_reset_sticks()
+	if relocating:
+		_finish_relocation()
+
+
+func _reset_sticks() -> void:
 	_wait_neutral = true
 	_turn_held = false
 	vignette = 0.0
@@ -64,13 +119,22 @@ func cancel_input() -> void:
 
 
 func advance(delta: float, frame: InputFrame) -> void:
+	if _map != _floor.map():
+		_map = _floor.map()
+		_anchor = Vector3.INF
+		cancel_input()
+		return
 	if not _usable(frame) or frame.back:
 		cancel_input()
 		return
+	if relocating:
+		_advance_relocation(frame.origin_pose)
+		return
+	_remember_anchor()
 	var walking := smooth_walk and not frame.reduced_motion
 	if walking != _walking:
 		_walking = walking
-		cancel_input()
+		_reset_sticks()
 	if _wait_neutral:
 		if frame.move_stick.length() <= NEUTRAL and frame.turn_stick.length() <= NEUTRAL:
 			_wait_neutral = false
@@ -111,6 +175,58 @@ func _usable(frame: InputFrame) -> bool:
 		and _eye.global_transform.is_finite() and _floor.ready()
 
 
+func _remember_anchor() -> void:
+	var feet := _floor.ground(_eye.global_position)
+	if feet != _anchor and _floor.on_floor(feet) \
+		and (not _anchor.is_finite() or not _floor.wall_between(_anchor, feet)):
+		_anchor = feet
+
+
+func _advance_relocation(pose: Transform3D) -> void:
+	match _relocation:
+		Relocation.QUEUED:
+			_relocation = Relocation.COVERED
+		Relocation.COVERED:
+			var binding := _binding
+			_relocation = Relocation.COMMITTING
+			var destination: Destination = _resolve.call() if _resolve.is_valid() else null
+			if _relocation != Relocation.COMMITTING:
+				return
+			_resolve = Callable()
+			_relocation = Relocation.REVEAL
+			if not destination or not _floor.ready() or not is_instance_valid(_origin) \
+				or not is_instance_valid(_eye) or not pose.is_equal_approx(_origin.global_transform):
+				return
+			var from := destination.arrival_reference
+			if from == Vector3.INF and binding == _binding:
+				from = _floor.ground(_eye.global_position)
+			if not _floor.reachable(from, destination.point):
+				return
+			_face(pose, destination.point, destination.facing_point)
+			_anchor = destination.point
+			_applied = true
+		Relocation.REVEAL:
+			_finish_relocation()
+
+
+func _finish_relocation() -> void:
+	_resolve = Callable()
+	_relocation = Relocation.IDLE
+	relocation_finished.emit(_applied)
+
+
+func _face(pose: Transform3D, point: Vector3, facing_point: Vector3) -> void:
+	var head := _eye.global_position
+	var forward := -_eye.global_basis.z
+	forward.y = 0.0
+	var toward := facing_point - point
+	toward.y = 0.0
+	if facing_point.is_finite() and not toward.is_zero_approx() and not forward.is_zero_approx():
+		var turn := Basis(Vector3.UP, forward.signed_angle_to(toward, Vector3.UP))
+		pose = Transform3D(turn * pose.basis, head + turn * (pose.origin - head))
+	_land(pose, point)
+
+
 func _clear_preview() -> void:
 	_aiming = false
 	preview = Preview.HIDDEN
@@ -126,6 +242,7 @@ func _snap(pose: Transform3D, radians: float) -> void:
 func _land(pose: Transform3D, point: Vector3) -> void:
 	pose.origin += point - _floor.ground(_eye.global_position)
 	_origin.global_transform = pose
+	_anchor = point
 
 
 func _step_walk(delta: float, frame: InputFrame) -> void:
