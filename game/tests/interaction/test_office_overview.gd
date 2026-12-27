@@ -1071,6 +1071,53 @@ func test_recall_mid_stride_keeps_the_pet_on_its_feet() -> void:
 	NavigationServer3D.free_rid(map)
 
 
+func test_recall_retraces_the_sofa_aisle_without_skipping_to_the_gallery() -> void:
+	_office()
+	var map := _navigation_map()
+	var binder := loader.binder
+	var home := binder.seating.location("a")
+	session.reduced_motion = false
+	binder.prepare_lounge()
+	check(binder.move_lead("a", 15, map), "take the sofa behind the library")
+	var sofa := binder.stations[14]
+	var halfway := Vector3(-17.1, 0.12, 1.5)
+	for i in 1800:
+		if not sofa.trip.advance(1.0 / 60, false) or sofa.cues.actor.global_position.distance_to(halfway) < 0.06:
+			break
+	check(sofa.cues.actor.global_position.distance_to(halfway) < 0.06, "partway down the aisle")
+	check(binder.move_lead("a", home.y, map), "return from the aisle")
+	var desk := binder.stations[home.y - 1]
+	desk.trip.advance(0.18, false)
+	check(desk.cues.actor.global_position.distance_to(halfway) < 0.12, "turn on the spot")
+	desk.trip.advance(0.9, false)
+	var p := desk.cues.actor.global_position
+	check(absf(p.x - halfway.x) < 0.09 and p.z > halfway.z and p.z < 2.85, "walk back along the aisle")
+	_teardown()
+	NavigationServer3D.free_rid(map)
+
+
+func test_reduced_motion_returns_walking_hands_to_the_keyboard() -> void:
+	_office()
+	var map := _navigation_map()
+	var agents := session.mirror.agents.duplicate(true)
+	agents.c.species = "penguin"
+	_roster(agents)
+	var binder := loader.binder
+	session.reduced_motion = false
+	controls.breaks.toggle("c")
+	var seat := binder.stations[binder.seating.location("c").y - 1]
+	var actor := seat.cues.actor
+	seat.trip.advance(1.3, false)
+	actor._process(0.1)
+	session.reduced_motion = true
+	binder._render()
+	binder._process(0.016)
+	var hand := actor.get_node("Hand1") as Node3D
+	check(not actor.is_processing() and hand.position.z > 0.27, "restore typing even when animation stops")
+	_teardown()
+	NavigationServer3D.free_rid(map)
+
+
 func test_break_walk_reverses_and_vacancy_offers_recall() -> void:
 	_office()
 	var map := _navigation_map()
