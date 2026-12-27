@@ -155,8 +155,10 @@ class Route:
 func _run() -> bool:
 	# libpipewire applies stream.rules, PIPEWIRE_NODE and PIPEWIRE_PROPS
 	# after --target. Share only the launcher socket and stock client config.
+	# The private runtime has no session bus. Ignore only mod.rt's optional
+	# realtime scheduling diagnostics, not graph or stream errors.
 	var environment := PackedStringArray(["-i", "XDG_RUNTIME_DIR=" + OS.get_environment("XDG_RUNTIME_DIR"),
-		"PIPEWIRE_CONFIG_DIR=/usr/share/pipewire"])
+		"PIPEWIRE_CONFIG_DIR=/usr/share/pipewire", "PIPEWIRE_DEBUG=mod.rt:0"])
 	var monitor: Dictionary = _launch.call("/usr/bin/env", environment + PackedStringArray([
 		"/usr/bin/pw-dump", "--monitor", "--raw", "--no-colors", "wivrn.*"]), false)
 	var route := Route.new()
