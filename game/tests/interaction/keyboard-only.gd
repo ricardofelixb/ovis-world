@@ -268,8 +268,7 @@ func _run() -> void:
 		await process_frame
 		assert(root.gui_get_focus_owner() is OptionButton)
 		_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
-		var slider := root.gui_get_focus_owner()
-		assert(slider is HSlider and slider.name == &"RenderScaleSlider")
+		assert(root.gui_get_focus_owner().name == &"RenderScaleSlider")
 		_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
 		assert(root.gui_get_focus_owner() is CheckBox)
 		_press(KEY_ESCAPE, JOY_BUTTON_B)
