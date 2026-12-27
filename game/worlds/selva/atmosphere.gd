@@ -11,7 +11,7 @@ const DECK_PATCHES := [
 	Vector3(0, 0, 3), Vector3(9, 0, -3), Vector3(16, 0, 3),
 ]
 const ACCENT_LIGHTS: Array[StringName] = [
-	&"Salon", &"SalonBooks", &"StudyBooks", &"Lounge", &"Board", &"ArrivalWest", &"ArrivalEast",
+	&"Salon", &"SalonBooks", &"StudyBooks", &"Lounge", &"Board", &"ArrivalWest", &"ArrivalEast", &"Swing", &"RiverLamp",
 ]
 
 var clock := TimeOfDay.new()

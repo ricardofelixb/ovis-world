@@ -3,12 +3,15 @@ extends "res://worlds/shared/joinery.gd"
 # The extension meets the baked north rim at -7.69, capping its recessed step.
 # Batch by finish, but keep the canopy separate for the office cutaway.
 const TEAK := preload("res://decor/finishes/teak.tres")
-const CANE := preload("res://decor/finishes/rattan.tres")
+const Jungle := preload("res://decor/jungle/jungle.gd")
+const SHAKES := preload("res://decor/finishes/charred_wood.tres")
 const JUTE := preload("res://decor/finishes/jute_rug.tres")
 const BASALT := preload("res://decor/finishes/mossy_rock.tres")
 const EAVE := 3.1
 const NORTH := -13.0
 
+var _cane := preload("res://decor/finishes/rattan.tres").duplicate() as StandardMaterial3D
+var _cloth := JUTE.duplicate() as StandardMaterial3D
 var _cord := JUTE.duplicate() as StandardMaterial3D
 var _bronze := BRASS.duplicate() as StandardMaterial3D
 var _silk := StandardMaterial3D.new()
@@ -17,6 +20,9 @@ var _silk := StandardMaterial3D.new()
 func build(world: Node3D, cushion: Vector3) -> void:
 	_wall = StaticBody3D.new()
 	_wall.name = "RiverDeck"
+	_cane.uv1_scale = Vector3(4, 1, 1)
+	_cloth.vertex_color_use_as_albedo = true
+	_cloth.uv1_scale = Vector3(1.7, 0.95, 1)
 	_cord.albedo_color = Color("d99e5c")
 	_cord.uv1_scale = Vector3(0.8, 6, 1)
 	_bronze.albedo_color = Color("563b30")
@@ -29,6 +35,7 @@ func build(world: Node3D, cushion: Vector3) -> void:
 	_swing(cushion)
 	_side_table()
 	_finish(_wall)
+	_canopy()
 	world.add_child(_wall)
 
 
@@ -39,6 +46,9 @@ func _finish(parent: Node3D) -> void:
 		part.mesh = veneer(mesh) if material == TEAK else mesh
 		part.mesh.surface_set_material(0, material)
 		part.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+		# The small roof casts sun shadows but must not intercept the pavilion's moon fill.
+		if parent != _wall:
+			part.layers = Jungle.JUNGLE_LAYER
 		parent.add_child(part)
 	_batch.clear()
 
@@ -77,9 +87,66 @@ func _platform() -> void:
 	_solid(Vector3(0, 0.36, -12.45), Vector3(5.1, 0.72, 0.085))
 	for y: float in [0.16, 0.32, 0.48, 0.6]:
 		_box(_bronze, Vector3(0, y, -12.45), Vector3(5.1, 0.01, 0.01))
+	for side: float in [-1, 1]:
+		var basket := Vector3(side * 1.95, 0.48, -12.78)
+		_turn(_cane, basket, 0.2, 0.34, 0.27)
+		_turn(_bronze, basket + Vector3.UP * 0.17, 0.28, 0.03)
+		_box(TEAK, basket + Vector3(0, -0.19, 0.19), Vector3(0.39, 0.06, 0.52))
+		_box(TEAK, basket + Vector3(0, -0.33, 0.33), Vector3(0.075, 0.35, 0.075))
+	# Rattan pendant over the free end of the swing.
+	var lamp := Vector3(1.92, 2.31, -10.2)
+	_turn(_bronze, lamp + Vector3.UP * 0.94, 0.012, 1.56)
+	_turn(_silk, lamp, 0.114, 0.32)
+	for sign_y: float in [-1, 1]:
+		_turn(BRASS, lamp + Vector3.UP * sign_y * 0.18, 0.14, 0.045)
+		_turn(_cord, lamp + Vector3.UP * sign_y * 0.115, 0.164, 0.016)
+	for i in 16:
+		_turn(_bronze, lamp + Vector3.RIGHT.rotated(Vector3.UP, i * TAU / 16) * 0.143, 0.009, 0.34)
+
+
+static func plant(deck: Node, meshes: Dictionary[String, ArrayMesh]) -> void:
+	for side: float in [-1, 1]:
+		var fern := MeshInstance3D.new()
+		fern.mesh = meshes["TreeFern"]
+		fern.position = Vector3(side * 1.95, 0.63, -12.78)
+		fern.rotation.y = side * 1.4
+		fern.scale = Vector3.ONE * 0.32
+		fern.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+		deck.add_child(fern)
+		var vine := MeshInstance3D.new()
+		vine.mesh = meshes["HangingVine"]
+		vine.position = Vector3(side * 2.48, 4.36, -12.9)
+		vine.scale = Vector3.ONE * (0.41 if side > 0 else 0.35)
+		vine.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+		vine.layers = Jungle.JUNGLE_LAYER
+		deck.get_node("RiverCanopy").add_child(vine)
+
+
+func _canopy() -> void:
+	var roof := Node3D.new()
+	roof.name = "RiverCanopy"
+	_wall.add_child(roof)
 	_box(TEAK, Vector3(0, 4.1, -10.2), Vector3(5.32, 0.23, 0.19))
-	for x: float in [-2.55, 2.55]:
-		_box(TEAK, Vector3(x, 4.27, -10.25), Vector3(0.25, 0.22, 5.4))
+	_box(TEAK, Vector3(0, 5.15, -10.25), Vector3(0.19, 0.22, 5.56))
+	for side: float in [-1, 1]:
+		_box(TEAK, Vector3(side * 2.55, 4.27, -10.25), Vector3(0.25, 0.22, 5.4))
+		_box(TEAK, Vector3(side * EAVE, 4.3, -10.25), Vector3(0.09, 0.24, 5.5))
+		var pitch := Basis(Vector3.BACK, -side * atan(0.26))
+		var center := Vector3(side * EAVE / 2, 4.76, -10.25)
+		_pitched(SHAKES, center, Vector3(3.24, 0.105, 5.5), pitch)
+		for i in 7:
+			_pitched(WOOD, center + Vector3(0, -0.13, (i - 3) * 0.88), Vector3(3.2, 0.17, 0.115), pitch)
+		for z: float in [-8.05, -12.45]:
+			_pitched(WOOD, Vector3(side * 2.12, 4.08, z), Vector3(1.38, 0.135, 0.14), Basis(Vector3.BACK, -side * PI / 4))
+	_finish(roof)
+
+
+func _pitched(finish: Material, at: Vector3, size: Vector3, pitch: Basis) -> void:
+	var box := BoxMesh.new()
+	box.size = size
+	if not _batch.has(finish):
+		_batch[finish] = SurfaceTool.new()
+	_batch[finish].append_from(veneer(box), 0, Transform3D(pitch, at))
 
 
 func _rope(a: Vector3, b: Vector3, radius: float) -> void:
@@ -98,14 +165,20 @@ func _rope(a: Vector3, b: Vector3, radius: float) -> void:
 func _swing(c: Vector3) -> void:
 	_solid(c + Vector3.UP * 0.13, Vector3(2.26, 0.69, 0.92))
 	_box(TEAK, c + Vector3.DOWN * 0.17, Vector3(2.24, 0.105, 0.89))
-	_box(CANE, c + Vector3(0, 0.21, 0.39), Vector3(2.06, 0.57, 0.065))
-	_box(TEAK, c + Vector3(0, 0.5, 0.39), Vector3(2.18, 0.06, 0.082))
+	_box(_cane, c + Vector3(0, 0.105, 0.39), Vector3(2.06, 0.46, 0.065))
+	_box(TEAK, c + Vector3(0, 0.33, 0.39), Vector3(2.18, 0.06, 0.082))
+	for i in 5:
+		var stave := c + Vector3((i - 2) * 0.52, 0.1, 0.42)
+		_box(TEAK, stave, Vector3(0.038, 0.46, 0.05))
+		for y: float in [-0.18, 0.18]:
+			_box(BRASS, stave + Vector3.UP * y, Vector3(0.045, 0.023, 0.057))
 	_pillow(c + Vector3(0, -0.02, -0.04), Vector3(2.04, 0.23, 0.82), Color("fff0cf"))
 	for side: float in [-1, 1]:
 		var end := c + Vector3.RIGHT * side * 1.07
 		_box(TEAK, end + Vector3.UP * 0.23, Vector3(0.095, 0.068, 0.85))
-		_pillow(c + Vector3(side * 0.53, 0.27, 0.22), Vector3(1.04, 0.51, 0.26), Color("f3e1b8"))
-		_pillow(c + Vector3(side * 0.78, 0.29, -0.04), Vector3(0.42, 0.44, 0.26), Color("32a89c" if side > 0 else "db6734"))
+		_pillow(c + Vector3(side * 0.51, 0.31, 0.22), Vector3(1.018, 0.52, 0.26), Color("f3e1b8"))
+		_pillow(c + Vector3(side * 0.78, 0.34, -0.04), Vector3(0.42, 0.46, 0.26),
+			Color("32a89c" if side > 0 else "db6734"), -side * 0.23)
 		var knot := end + Vector3(side * 0.065, 1.05, 0)
 		var hook := Vector3(knot.x + side * 0.2, 4.0, knot.z)
 		for dz: float in [-0.36, 0.36]:
@@ -121,10 +194,7 @@ func _swing(c: Vector3) -> void:
 
 
 # Round the edges of a subdivided box while preserving its broad fabric faces.
-func _pillow(at: Vector3, size: Vector3, tint: Color) -> void:
-	var cloth := JUTE.duplicate() as StandardMaterial3D
-	cloth.albedo_color = tint
-	cloth.uv1_scale = Vector3(1.7, 0.95, 1)
+func _pillow(at: Vector3, size: Vector3, tint: Color, tilt := 0.0) -> void:
 	var box := BoxMesh.new()
 	box.size = size
 	box.subdivide_width = 18
@@ -138,18 +208,28 @@ func _pillow(at: Vector3, size: Vector3, tint: Color) -> void:
 		var core := vertices[i].clamp(-inner, inner)
 		normals[i] = core.direction_to(vertices[i])
 		vertices[i] = core + normals[i] * 0.1
+	var colors := PackedColorArray()
+	colors.resize(vertices.size())
+	colors.fill(tint.srgb_to_linear())
+	arrays[Mesh.ARRAY_COLOR] = colors
+	arrays[Mesh.ARRAY_VERTEX] = vertices
+	arrays[Mesh.ARRAY_NORMAL] = normals
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	_batch[cloth] = SurfaceTool.new()
-	_batch[cloth].append_from(mesh, 0, Transform3D(Basis.IDENTITY, at))
+	if not _batch.has(_cloth):
+		_batch[_cloth] = SurfaceTool.new()
+	_batch[_cloth].append_from(mesh, 0, Transform3D(Basis(Vector3.BACK, tilt), at))
 
 
 func _side_table() -> void:
 	var foot := Vector3(-1.92, 0, -10.2)
-	_turn(BASALT, foot + Vector3.UP * 0.24, 0.24, 0.48, 0.15)
+	_turn(_cane, foot + Vector3.UP * 0.24, 0.24, 0.48, 0.15)
+	_turn(_bronze, foot + Vector3.UP * 0.04, 0.248, 0.06)
 	_turn(BRASS, foot + Vector3.UP * 0.47, 0.24, 0.028)
-	_turn(CANE, foot + Vector3.UP * 0.51, 0.31, 0.064)
+	_turn(_cane, foot + Vector3.UP * 0.51, 0.31, 0.064)
 	_solid(foot + Vector3.UP * 0.27, Vector3(0.56, 0.54, 0.56))
 	_turn(_bronze, foot + Vector3.UP * 0.55, 0.19, 0.02)
 	_turn(_silk, foot + Vector3.UP * 0.66, 0.075, 0.2)
 	_turn(BRASS, foot + Vector3.UP * 0.77, 0.097, 0.034, 0.072)
+	for i in 8:
+		_turn(_bronze, foot + Vector3.UP * 0.66 + Vector3.RIGHT.rotated(Vector3.UP, i * PI / 4) * 0.083, 0.005, 0.21)

@@ -19,6 +19,30 @@ distance_fade_begin = 24.0
 distance_fade_shadow = 20.0
 distance_fade_length = 6.0
 
+[node name="Swing" type="OmniLight3D" parent="."]
+position = Vector3(1.92, 2.31, -10.2)
+light_color = Color(1, 0.73, 0.42, 1)
+light_energy = 3.6
+light_specular = 0.24
+light_bake_mode = 0
+light_cull_mask = 1
+omni_range = 5.2
+distance_fade_enabled = true
+distance_fade_begin = 11.0
+distance_fade_length = 4.0
+
+[node name="RiverLamp" type="OmniLight3D" parent="."]
+position = Vector3(-1.92, 0.84, -10.2)
+light_color = Color(1, 0.68, 0.34, 1)
+light_energy = 1.15
+light_specular = 0.14
+light_bake_mode = 0
+light_cull_mask = 1
+omni_range = 2.8
+distance_fade_enabled = true
+distance_fade_begin = 9.0
+distance_fade_length = 4.0
+
 [node name="Arrival" type="SpotLight3D" parent="."]
 position = Vector3(0, 5.1, 2.4)
 rotation_degrees = Vector3(-66, 0, 0)

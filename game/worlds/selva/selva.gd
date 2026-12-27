@@ -67,8 +67,8 @@ func _init() -> void:
 func _ready() -> void:
 	RenderingServer.instance_set_ignore_culling(($NightGI as LightmapGI).get_instance(), true)
 	_bind_jungle_pbr()
-	_populate_planter_pots()
 	RiverDeck.new().build(self, ($outdoor_seat_cascade as Node3D).position)
+	_populate_planter_pots()
 	_build_rain_curtain()
 
 	var key := $Lighting/Pendant as SpotLight3D
@@ -129,7 +129,7 @@ func _populate_planter_pots() -> void:
 
 	var kit_root := JUNGLE_KIT.instantiate()
 	var meshes: Dictionary[String, ArrayMesh] = {}
-	for kind: String in ["TreeFern", "BananaPalm"]:
+	for kind: String in ["TreeFern", "BananaPalm", "HangingVine"]:
 		var src_node := kit_root.find_child(kind, true, false) as MeshInstance3D
 		if src_node and src_node.mesh is ArrayMesh:
 			var copy := (src_node.mesh as ArrayMesh).duplicate() as ArrayMesh
@@ -139,6 +139,7 @@ func _populate_planter_pots() -> void:
 				copy.surface_set_material(s, jungle.static_material_for_key(mat_name))
 			meshes[kind] = copy
 	kit_root.free()
+	RiverDeck.plant($RiverDeck, meshes)
 
 	for idx in POT_PLANTINGS.size():
 		var spec: Array = POT_PLANTINGS[idx]
@@ -165,13 +166,19 @@ func _build_rain_curtain() -> void:
 	var curtain := get_node_or_null("RainCurtain") as MeshInstance3D
 	if not curtain:
 		return
-	# Four vertical open-air rain curtain veils hanging from the outer roof eaves (Y = 3.55 down to -2.2).
+	# Follow the outside eaves, not the old lintel across the entrance.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var top_y := 3.56
 	var bot_y := -2.25
+	var west := Vector3(-RiverDeck.EAVE, 0, -7.95)
+	var east := Vector3(RiverDeck.EAVE, 0, -7.95)
+	var nw := Vector3(west.x, 0, RiverDeck.NORTH)
+	var ne := Vector3(east.x, 0, RiverDeck.NORTH)
 	var runs := [
-		[Vector3(-29.85, 0.0, -7.95), Vector3(17.75, 0.0, -7.95)],
+		[Vector3(-29.85, 0.0, -7.95), west],
+		[west, nw], [nw, ne], [ne, east],
+		[east, Vector3(17.75, 0.0, -7.95)],
 		[Vector3(17.75, 0.0, 7.95), Vector3(-29.85, 0.0, 7.95)],
 		[Vector3(-29.85, 0.0, 7.95), Vector3(-29.85, 0.0, -7.95)],
 		[Vector3(17.75, 0.0, -7.95), Vector3(17.75, 0.0, 7.95)],
@@ -181,8 +188,9 @@ func _build_rain_curtain() -> void:
 		var b: Vector3 = run[1]
 		var span := a.distance_to(b)
 		var u_max := span * 0.12
-		var p0 := Vector3(a.x, top_y, a.z)
-		var p1 := Vector3(b.x, top_y, b.z)
+		var height := 4.3 if minf(a.z, b.z) == RiverDeck.NORTH else top_y
+		var p0 := Vector3(a.x, height, a.z)
+		var p1 := Vector3(b.x, height, b.z)
 		var p2 := Vector3(b.x, bot_y, b.z)
 		var p3 := Vector3(a.x, bot_y, a.z)
 		st.set_uv(Vector2(0.0, 0.0))
