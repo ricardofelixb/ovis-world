@@ -10,7 +10,7 @@ const VIEW := Transform3D(Basis(Vector3.UP, 1.1), Vector3(-4, 1.12, 0))
 
 class Terrace extends Fixture.SyntheticFloor:
 	func glass_partitions() -> Array[Rect2]:
-		return [Rect2(-3.5, -2, 1, 4)]
+		return [Rect2(-3.5, -0.58, 1, 1.16)]
 
 	func is_outdoors(point: Vector3) -> bool:
 		return point.x < -1.0 and point.z < 2.2
@@ -202,6 +202,11 @@ func test_pointer_only_offers_a_clear_local_cushion_from_outdoors() -> void:
 		check(pointer.hit(eye.global_position, -eye.global_basis.z) != seat, "no cushion through a window or from afar: " + str(from))
 		_press(KEY_E)
 		check(not controls.walk.moving and not controls.walk.resting, "no remote activation")
+	user.global_position = Vector3(-2, 0, 0.6)
+	eye.look_at(CUSHION)
+	check(pointer.hit(eye.global_position, -eye.global_basis.z) == seat, "cushion center clears the jamb")
+	eye.look_at(CUSHION + Vector3(0.4, 0, -0.32))
+	check(pointer.hit(eye.global_position, -eye.global_basis.z) != seat, "the actual ray to the far corner crosses glass")
 	user.global_position = Vector3(-4, 0, 2.3)
 	eye.look_at(CUSHION)
 	var behind := Desktop.Target.new(eye.global_position.lerp(CUSHION, 1.25), Vector3.ONE * 0.2)
