@@ -9,6 +9,8 @@ class Audio extends Headset.Devices:
 	var outputs := PackedStringArray(["Default", "WiVRn"])
 	var mic := "Desktop mic"
 	var speakers := "Desktop speakers"
+	var queued_output := ""
+	var delay_output := false
 	var scans := 0
 
 	func capture_launcher() -> Callable:
@@ -24,6 +26,8 @@ class Audio extends Headset.Devices:
 	func select(input: bool, device: String) -> void:
 		if input:
 			mic = device
+		elif delay_output:
+			queued_output = device
 		else:
 			speakers = device
 

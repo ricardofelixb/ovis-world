@@ -521,6 +521,23 @@ func test_roaming_hold_needs_a_visible_fresh_send_and_live_audio() -> void:
 	check(devices.mic == "Desktop mic" and devices.speakers == "Desktop speakers", "restore prior devices")
 
 
+func test_delayed_output_switch_waits_for_the_mixer_and_restores_desktop() -> void:
+	_mount()
+	check(devices.speakers == "WiVRn", "live setup selects headset before consent")
+	devices.speakers = "Default"
+	_tick(2)
+	devices.delay_output = true
+	_opt_in()
+	check(not office.voice.permitted and devices.pipes.commands.is_empty(), "no take while output selection is pending")
+	check(devices.queued_output == "WiVRn", "keep the mixer request until it applies")
+	devices.speakers = devices.queued_output
+	_tick()
+	_opt_in()
+	check(office.voice.permitted, "explicit retry after a confirmed switch")
+	_close()
+	check(devices.queued_output == "Desktop speakers", "restore the original output, not the new headset")
+
+
 func test_headset_mic_is_explicit_and_missing_routes_are_visible() -> void:
 	_mount()
 	devices.inputs.remove_at(2)
