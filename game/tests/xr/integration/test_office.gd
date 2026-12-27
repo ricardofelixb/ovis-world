@@ -156,6 +156,20 @@ func test_grips_and_alert_use_live_covered_visits() -> void:
 	_close()
 
 
+func test_idle_lift_waits_for_intent_and_forward_steps_onto_walk() -> void:
+	_mount()
+	var start := rig.eye.global_position
+	var at := controls._arrival.global_position
+	_tick(30)
+	check(start == rig.eye.global_position and start.z > at.z + 1, "no unsolicited cab exit")
+	rig.left.stick.y = 1
+	_tick()
+	rig.left.stick.y = 0
+	_tick(4)
+	check(controls._feet().is_equal_approx(at), "intentional step out")
+	_close()
+
+
 func test_sticks_move_the_origin_only_after_neutral_on_a_live_frame() -> void:
 	_mount()
 	var body := controls.walk.body.global_transform
