@@ -2,6 +2,7 @@ extends RefCounted
 
 # Only short, read-only probes use pipes. Never put the dashboard or server here.
 var _probe: Dictionary
+var _dashboard := -1
 
 
 func ticks() -> int:
@@ -17,6 +18,14 @@ func native_prefix() -> String:
 		if FileAccess.file_exists(prefix.path_join("bin/wivrn-server")):
 			return prefix
 	return ""
+
+
+func launch(program: String, arguments: PackedStringArray) -> bool:
+	# A second request can arrive while the first dashboard is still starting.
+	if _dashboard > 0 and OS.is_process_running(_dashboard):
+		return true
+	_dashboard = OS.create_process(program, arguments)
+	return _dashboard > 0
 
 
 func query(program: String, arguments: PackedStringArray) -> void:

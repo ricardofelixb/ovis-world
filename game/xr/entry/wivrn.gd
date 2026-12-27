@@ -8,12 +8,16 @@ const APP := "io.github.wivrn.wivrn"
 const BUS := "io.github.wivrn.Server"
 const BUS_ARGS := ["--user", "--auto-start=no", "--timeout=2"]
 
-enum Step { IDLE, OWNER, FLATPAK, LINK, STATUS, SOCKETS, CONFIRM }
+enum Step { IDLE, OWNER, FLATPAK, LINK, RECHECK, WAIT, STATUS, SOCKETS, CONFIRM }
 
 var host := preload("res://xr/entry/wivrn_host.gd").new()
 var _step := Step.IDLE
 var _deadline := 0
 var _manifest := ""
+var _native := ""
+var _owned := false
+var _next_poll := 0
+var _pairing := false
 
 
 func _ready() -> void:
@@ -25,9 +29,8 @@ func begin() -> void:
 		return
 	_deadline = host.ticks() + 15000
 	set_process(true)
-	_step = Step.OWNER
-	host.query("busctl", BUS_ARGS + ["call", "org.freedesktop.DBus", "/org/freedesktop/DBus",
-		"org.freedesktop.DBus", "NameHasOwner", "s", BUS])
+	_pairing = false
+	_check_owner(Step.OWNER)
 	progress.emit("Checking WiVRn…")
 
 
@@ -44,6 +47,12 @@ func _exit_tree() -> void:
 func _fail(message: String) -> void:
 	cancel()
 	failed.emit(message)
+
+
+func _check_owner(step: Step) -> void:
+	_step = step
+	host.query("busctl", BUS_ARGS + ["call", "org.freedesktop.DBus", "/org/freedesktop/DBus",
+		"org.freedesktop.DBus", "NameHasOwner", "s", BUS])
 
 
 func _check_runtime(prefix: String) -> void:
@@ -84,6 +93,23 @@ func _library(prefix: String) -> String:
 	return ""
 
 
+func _start_dashboard() -> void:
+	# The 26.11 dashboard forwards its arguments to wivrn-server and handles
+	# first-run pairing. Never use wivrnctl pair or fetch all D-Bus properties.
+	var args := PackedStringArray(["--no-manage-active-runtime"])
+	var launched := false
+	if _native.is_empty():
+		launched = host.launch("flatpak", PackedStringArray(["run", APP]) + args)
+	else:
+		var dashboard := _native.path_join("bin/wivrn-dashboard")
+		launched = FileAccess.file_exists(dashboard) and host.launch(dashboard, args)
+	if not launched:
+		_fail("Can't open the WiVRn dashboard. Start WiVRn and retry.")
+		return
+	_status(Step.STATUS)
+	progress.emit("Starting WiVRn…")
+
+
 func _status(step: Step) -> void:
 	_step = step
 	# WiVRn 26.11 sets HeadsetConnected on TCP accept during reconnect.
@@ -98,45 +124,89 @@ func _ready_headset(output: String) -> bool:
 		and values[2].begins_with('s "') and values[2].ends_with('"') and values[2].length() > 4
 
 
+func _check_sockets() -> void:
+	var directory := host.runtime_dir()
+	if not directory.begins_with("/"):
+		_fail("WiVRn needs a desktop session with XDG_RUNTIME_DIR.")
+		return
+	# Godot FileAccess.file_exists excludes Unix sockets. Check the file type
+	# without opening an XR or audio connection.
+	var args := PackedStringArray(["-L", "--format=%f", "--", directory.path_join("wivrn/comp_ipc")])
+	if _native.is_empty():
+		args.append(directory.path_join("pipewire-0"))
+	_step = Step.SOCKETS
+	host.query("stat", args)
+
+
+func _sockets_ready(output: String) -> bool:
+	var modes := output.split("\n")
+	if modes.size() != (2 if _native.is_empty() else 1):
+		return false
+	for mode in modes:
+		if (mode.hex_to_int() & 0xf000) != 0xc000:
+			return false
+	return true
+
+
 func _process(_delta: float) -> void:
-	if host.ticks() >= _deadline:
+	var now := host.ticks()
+	if now >= _deadline:
 		_fail("WiVRn didn't respond. Check the dashboard and retry.")
 		return
+	if _step == Step.WAIT:
+		if now < _next_poll:
+			return
+		_status(Step.STATUS)
 	var result := host.poll()
 	if result.is_empty():
 		return
 	var ok: bool = result.code == 0
 	var output: String = result.out
 	match _step:
-		Step.OWNER:
+		Step.OWNER, Step.RECHECK:
 			if not ok or output not in ["b false", "b true"]:
 				_fail("Can't check WiVRn. Check busctl and the desktop session bus.")
 				return
-			var native := host.native_prefix()
-			if native.is_empty():
+			_owned = output == "b true"
+			if _step == Step.RECHECK:
+				if _owned:
+					_status(Step.STATUS)
+				else:
+					_start_dashboard()
+				return
+			_native = host.native_prefix()
+			if _native.is_empty():
 				_step = Step.FLATPAK
 				host.query("flatpak", ["info", "--show-location", APP])
 			else:
-				_check_runtime(native)
+				_check_runtime(_native)
 		Step.FLATPAK:
-			if not ok:
+			if not ok or not output.begins_with("/") or output.contains("\n"):
 				_fail("Install WiVRn on this PC and retry.")
+			else:
+				_check_runtime(output.path_join("files"))
 		Step.LINK:
 			if not ok:
 				_fail("Can't load WiVRn's OpenXR library on this PC. Check its dependencies.")
-			else:
+			elif _owned:
 				_status(Step.STATUS)
+			else:
+				_check_owner(Step.RECHECK)
 		Step.STATUS, Step.CONFIRM:
 			if not ok or not _ready_headset(output):
-				_status(Step.STATUS)
+				_step = Step.WAIT
+				_next_poll = now + 500
+				if ok and not _pairing:
+					_pairing = true
+					_deadline = now + 120000
+					progress.emit("Open WiVRn on your headset and connect. Pair in the PC dashboard if needed.")
 			elif _step == Step.CONFIRM:
 				cancel()
 				connected.emit(_manifest)
 			else:
-				_step = Step.SOCKETS
-				host.query("stat", ["-L", "--format=%f", "--", host.runtime_dir().path_join("wivrn/comp_ipc")])
+				_check_sockets()
 		Step.SOCKETS:
-			if ok and output.hex_to_int() & 0xf000 == 0xc000:
+			if ok and _sockets_ready(output):
 				_status(Step.CONFIRM)
 			else:
-				_fail("Can't reach the WiVRn runtime socket. Check the desktop session.")
+				_fail("Check the WiVRn and PipeWire sockets in this desktop session and retry.")
