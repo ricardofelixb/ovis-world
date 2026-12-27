@@ -41,7 +41,7 @@ func _mount() -> void:
 	controls.advance(3)
 	controls.advance(2)
 	rig.input_active = true
-	_tick(3)
+	_tick(5)
 
 
 func _close() -> void:
