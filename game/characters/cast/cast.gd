@@ -47,6 +47,8 @@ var _habit_duration := 0.0
 var _habit_side := 1
 var _mug: Node3D
 var _handle: Node3D
+## A couch's laptop, whose moving lid the paws keep clear of.
+var _laptop: Node3D
 var _coaster := Transform3D.IDENTITY
 var _cigar: Node3D
 var _ember: StandardMaterial3D
@@ -272,6 +274,7 @@ func _ready() -> void:
 		# Tipping lowers the head, so aim again from where it ends up.
 		line -= neck_shift(_reading.x, _reading.y)
 		_reading = Vector2(atan2(-line.y, line.length()), atan2(line.x, line.z))
+	_laptop = get_node_or_null("../../Laptop") as Node3D
 	_bind_mug()
 	_time = randf_range(0, 10)
 	_blink = randf_range(1, 5)
@@ -589,7 +592,9 @@ func _arm(side: int, engaged: bool, working: bool, asking: bool, joy: float, t: 
 	var habit_arm := false
 	if engaged and coffee_grip <= 0.0:
 		var tap := 0.0 if _reduced or not working else .031*_work_blend*smoothstep(0,.2,_typing)*maxf(0,sin(19*t)*side)
-		point = Vector3(.112*side,.165+tap,.30)
+		# A still pet is posed once, so it takes the pose for an open lid.
+		var back: float = 0.0 if _reduced or not _laptop else _laptop.call(&"paw_guard")
+		point = Vector3(.112*side,.165+tap,.30 - back)
 	elif asking and side == 1:
 		lift = 1.0
 		if not _reduced:

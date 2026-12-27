@@ -107,12 +107,18 @@ func advance(wanted: bool, snap: bool, delta: float) -> void:
 		_pose()
 
 
+## How far paws hold back from a lid on its way up or down.
+func paw_guard() -> float:
+	return 0.14 * (1.0 - smoothstep(0.0, 1.0, open))
+
+
 func _pose() -> void:
 	_lid.rotation.x = lerpf(-PI / 2, TILT, smoothstep(0, 1, open))
 	_screen.transform = _lid.transform * Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0.134, -0.0012))
 	visible = shown > 0.0
-	# A shut screen lights nothing: the desk cues' spill rides on it.
-	_screen.visible = open > 0.0
+	# The glass wakes once the lid is up. Lit on the way, the desk cues' spill
+	# that rides on it sweeps the pet's face.
+	_screen.visible = open > 0.9
 	for part: GeometryInstance3D in find_children("*", "GeometryInstance3D", true, false) + [_screen]:
 		part.transparency = 1.0 - shown
 

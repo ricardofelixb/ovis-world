@@ -17,8 +17,9 @@ var phase := 0.0
 var _typing_blend := 0.0
 var pitches := [0.0, 0.0] as Array[float]
 var cushion: MeshInstance3D
-## A couch brings its own cushion.
+## A couch brings its own cushion, and a laptop whose lid the paws keep clear of.
 var on_couch := false
+var _laptop: Node3D
 var _last_cushion := -1.0
 
 
@@ -57,6 +58,7 @@ func _init(body: Node3D, skeleton: Skeleton3D) -> void:
 	_pad()
 	on_couch = seat.get_node("../..").has_meta(&"couch")
 	cushion.visible = not on_couch
+	_laptop = seat.get_node_or_null("../../Laptop") as Node3D
 
 
 func _level_wrist(i: int) -> void:
@@ -86,6 +88,7 @@ func advance(pose: StringName, time: float, intensity: float, delta: float) -> v
 		target_mug = coaster.interpolate_with(seat.get_parent_node_3d().transform * drink, lift)
 	if not mug.transform.is_equal_approx(target_mug):
 		mug.transform = target_mug
+	var back: float = _laptop.call(&"paw_guard") if _laptop else 0.0
 	for i in 2:
 		var ik := arms[i]
 		var side := 1 - 2 * i
@@ -93,7 +96,7 @@ func advance(pose: StringName, time: float, intensity: float, delta: float) -> v
 		var sole := Vector3(-side * 0.0395, -0.0526, 0.0594)
 		# Rock the wrist about the toe rather than sliding the contact across the key.
 		pitches[i] = deg_to_rad(18) * stroke
-		var key := seat.to_local(keys.to_global(Vector3(side * 0.09, .004 * stroke, 0)))
+		var key := seat.to_local(keys.to_global(Vector3(side * 0.09, .004 * stroke, -back)))
 		var wrist := key - sole.rotated(Vector3.RIGHT, pitches[i])
 		if i == 0:
 			wrist = wrist.lerp(seat.to_local(handle.global_position) - GRIP, grip)

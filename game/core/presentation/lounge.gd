@@ -218,7 +218,7 @@ func present(occupied: bool, settled: bool, focused: bool, reduced: bool, delta:
 	mug.visible = laptop.shown > 0.0
 	($mug/Cup as MeshInstance3D).transparency = 1.0 - laptop.shown
 	# The lamp lights the work, never a pet climbing past a shut laptop.
-	($lamp as Node3D).visible = laptop.open > 0.0
+	($lamp as Node3D).visible = ($monitor_surface as Node3D).visible
 	visible = occupied or laptop.shown > 0.0
 
 

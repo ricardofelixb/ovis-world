@@ -76,7 +76,7 @@ func test_lid_opens_once_the_pet_sits_and_shuts_before_it_gets_up() -> void:
 	for i in 120:
 		binder._process(STEP)
 		open = laptop.get("open")
-		lit = lit or open == 0.0 and (lamp.visible or screen.visible)
+		lit = lit or open < 0.9 and (lamp.visible or screen.visible)
 		if open > 0.0:
 			moved = moved or desk.cues.actor.global_position.distance_to(seat) > 0.02
 		elif not laptop.visible:
