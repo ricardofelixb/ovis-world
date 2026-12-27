@@ -17,7 +17,12 @@ const ROOMS: Array[Rect2] = [
 const ROOM_NAMES := ["Reading room", "Studio", "Gallery"]
 
 # X/Z clearances including shoulders, on the navigation server's 25 cm grid.
+const BALCONY := Rect2(-3, -11.5, 9, 4.5)
 const BLOCKS := [
+	# Fill the whole added strip except the sheltered deck and the two-bay slider.
+	Rect2(-29, -11, 27.25, 3.5), Rect2(4.75, -11, 11.25, 3.5), # planters and beyond
+	Rect2(-29, -7.5, 31, 1), Rect2(4, -7.5, 12, 1), # fixed glass and jambs
+	Rect2(-1.75, -10.25, 3.25, 2.75), # armchairs and table
 	Rect2(-3.25, -4.75, 1.75, 2), Rect2(-1.75, -4.25, 3.5, 1.5), # olive and board
 	Rect2(1.5, 0.5, 1.75, 1.75), Rect2(11.25, 4.5, 1.75, 1.75), # lobby and team ferns
 	Rect2(13.25, -6.5, 1.75, 1.75), Rect2(13.5, -4.5, 2.5, 4.75), Rect2(15, 0, 1, 1.75), # east bay
@@ -48,11 +53,15 @@ func _init() -> void:
 	static_blocks.assign(BLOCKS)
 	var parts: Array[Rect2] = []
 	parts.assign(PARTITIONS)
-	build_navmesh(Vector2(-29.0, 16.0), Vector2(-6.5, 6.5), static_blocks, parts, STATIONS, PR_BOARDS)
+	build_navmesh(Vector2(-29.0, 16.0), Vector2(-11, 6.5), static_blocks, parts, STATIONS, PR_BOARDS)
 	var solid := partition_bounds(OPAQUE_PARTITIONS)
 	var glass := partition_bounds(GLASS_PARTITIONS)
 	_solid_door = {"wall": solid[0], "jamb": solid[1], "normal": Vector3.RIGHT, "axis": Vector3.BACK}
 	_glass_door = {"wall": glass[2], "jamb": glass[3], "normal": Vector3.BACK, "axis": Vector3.RIGHT}
+
+
+func is_outdoors(point: Vector3) -> bool:
+	return BALCONY.has_point(Vector2(point.x, point.z))
 
 
 ## The room at a floor position, or -1 between rooms.

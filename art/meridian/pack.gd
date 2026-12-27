@@ -70,6 +70,7 @@ func _initialize() -> void:
 	preload("../furniture/bindery.gd").new().build(studio, materials)
 	preload("../furniture/upholstery.gd").new().build(studio)
 	preload("partitions.gd").new().build(studio)
+	preload("balcony.gd").new().build(studio)
 	var scene := PackedScene.new()
 	error = scene.pack(studio)
 	if error == OK:

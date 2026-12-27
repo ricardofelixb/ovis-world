@@ -37,7 +37,9 @@ static func expand(source: ArrayMesh, part: String) -> ArrayMesh:
 		var flags := 0
 		if arrays[Mesh.ARRAY_CUSTOM0] != null:
 			flags = Mesh.ARRAY_CUSTOM_RGBA_FLOAT << Mesh.ARRAY_FORMAT_CUSTOM0_SHIFT
-		if part == "Parquet":
+		if part == "Panorama":
+			_open_bay(arrays)
+		elif part == "Parquet":
 			_parquet(arrays)
 		elif part in BAYS or part in ["Lamps", "Books", "Library"]:
 			_repeat(arrays, part, flags)
@@ -80,6 +82,57 @@ static func _joinery(arrays: Array) -> void:
 	arrays[Mesh.ARRAY_CUSTOM0] = custom0
 
 
+# Split the continuous north pane and both sill courses into closed boxes.
+# Keep the original atlas coordinates everywhere outside the opening, including
+# the baked sill. The panorama's first box precedes the curved oculus.
+static func _open_bay(arrays: Array) -> void:
+	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	var keep := PackedInt32Array()
+	for start in range(0, vertices.size() - 23, 24):
+		var box := AABB(vertices[start], Vector3.ZERO)
+		for i in range(start, start + 24):
+			box = box.expand(vertices[i])
+		if box.end.z > -6.8 or box.position.y > 1 or box.size.x < 40:
+			continue
+		var copy := vertices.size()
+		vertices.append_array(vertices.slice(start, start + 24))
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		normals.append_array(normals.slice(start, start + 24))
+		arrays[Mesh.ARRAY_NORMAL] = normals
+		var tangents: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT]
+		tangents.append_array(tangents.slice(start * 4, (start + 24) * 4))
+		arrays[Mesh.ARRAY_TANGENT] = tangents
+		for slot: int in [Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]:
+			var uv: PackedVector2Array = arrays[slot]
+			uv.append_array(uv.slice(start, start + 24))
+			arrays[slot] = uv
+		for i in range(start, start + 24):
+			var x := vertices[i].x
+			var cut := 1.5 if x > 0 else 4.5
+			var target := i if x > 0 else copy + i - start
+			vertices[target].x = cut
+			for j in range(start, start + 24):
+				if vertices[j].x == x or normals[j] != normals[i] or vertices[j].y != vertices[i].y or vertices[j].z != vertices[i].z:
+					continue
+				for slot: int in [Mesh.ARRAY_TEX_UV, Mesh.ARRAY_TEX_UV2]:
+					var uv: PackedVector2Array = arrays[slot]
+					uv[target] = uv[i].lerp(uv[j], inverse_lerp(x, vertices[j].x, cut))
+					arrays[slot] = uv
+				break
+		arrays[Mesh.ARRAY_VERTEX] = vertices
+		for i in indices:
+			if i >= start and i < start + 24:
+				keep.append(i + copy - start)
+		break
+	for i in range(0, indices.size(), 3):
+		var centre := (vertices[indices[i]] + vertices[indices[i + 1]] + vertices[indices[i + 2]]) / 3
+		if centre.z < -6.8 and absf(centre.x - 3) < 0.1:
+			continue # centre mullion, brass strip and foot
+		keep.append_array(indices.slice(i, i + 3))
+	arrays[Mesh.ARRAY_INDEX] = keep
+
+
 static func _repeat(arrays: Array, part: String, flags := 0) -> void:
 	var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
@@ -104,8 +157,14 @@ static func _repeat(arrays: Array, part: String, flags := 0) -> void:
 				section.append_array(indices.slice(i, i + 3))
 		elif centre.x < 0:
 			section.append_array(indices.slice(i, i + 3))
+	# The east wing still needs its centre mullion, so cut only the original.
 	var full := ArrayMesh.new()
-	full.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
+	if part == "Curtainwall":
+		var original := arrays.duplicate()
+		_open_bay(original)
+		full.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, original, [], {}, flags)
+	else:
+		full.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, flags)
 	var tool := SurfaceTool.new()
 	tool.create_from(full, 0)
 	arrays[Mesh.ARRAY_INDEX] = section

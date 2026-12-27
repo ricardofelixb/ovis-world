@@ -17,6 +17,8 @@ const LOUNGE_PROBES: Array[StringName] = [&"EastBay", &"Salon"]
 # Layer 1 remains lit by the room; layer 2 belongs to moving mascots.
 const PARQUET_LAYER := 3
 
+@onready var _west := $Studio/Balcony/West as StaticBody3D
+@onready var _east := $Studio/Balcony/East as StaticBody3D
 @onready var district := $District as District
 @onready var _pendant_specular := ($Lighting/Pendant as SpotLight3D).light_specular
 var _slots: Array[Marker3D] = []
@@ -73,6 +75,20 @@ func _ready() -> void:
 	set_time_weather(23.0, &"clear")
 
 
+# Drive both leaves and their collision with distance, not a timer. Even at
+# sprint speed or on a slow frame they are fully pocketed before the crossing.
+func _process(_delta: float) -> void:
+	var eye := get_viewport().get_camera_3d()
+	if not eye:
+		return
+	var p := eye.global_position
+	var distance := maxf(absf(p.z + 7.08), absf(p.x - 3) - 1.25)
+	var travel := 1.5 * (1.0 - smoothstep(0.62, 2.5, distance))
+	if not is_equal_approx(travel, _east.position.x):
+		_east.position.x = travel
+		_west.position.x = -travel
+
+
 func _apply_graphics(preset: String, live := true) -> void:
 	var low := preset == "low"
 	var ultra := preset == "ultra"
@@ -83,6 +99,9 @@ func _apply_graphics(preset: String, live := true) -> void:
 	elif not reflect_windows and _reflection:
 		_reflection.free()
 		_reflection = null
+	# Share Panorama's live mirror textures without adding another capture.
+	for leaf: StaticBody3D in [_west, _east]:
+		(leaf.get_node("Pane") as MeshInstance3D).material_override = ($Studio/Panorama as MeshInstance3D).get_active_material(0)
 	var parquet := $Studio/Parquet as MeshInstance3D
 	if parquet.get_layer_mask_value(PARQUET_LAYER) != ultra:
 		parquet.set_layer_mask_value(PARQUET_LAYER, ultra)

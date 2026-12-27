@@ -18,6 +18,7 @@ func test_only_the_open_bay_connects_the_office_and_sky_garden() -> void:
 	var camera := Camera3D.new()
 	viewport.add_child(body)
 	body.add_child(camera)
+	camera.make_current()
 	viewport.add_child(walk)
 	var plan := Floor.new()
 	walk.setup(body, camera, plan)
@@ -38,6 +39,7 @@ func test_only_the_open_bay_connects_the_office_and_sky_garden() -> void:
 			if not walk.moving:
 				break
 			walk.step(0.05, Vector2.ZERO)
+			await viewport.get_tree().process_frame
 			walker.transform.origin = body.position + Vector3.UP * 0.93
 			check(space.intersect_shape(walker).is_empty(), "No glass or sill at %s" % body.position)
 		check(body.position.distance_to(goal) < 0.04, "Arrive at %s" % goal)

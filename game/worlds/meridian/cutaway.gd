@@ -7,7 +7,7 @@ const Pendant = preload("res://worlds/shared/pendant.gd")
 # GalleryWalnut the full-height ribs, and Panorama even the oculus glazing.
 const SHELL := ["Coffers", "Beams", "Reveals", "Oculus", "Armillary", "Lamps", "Bulbs",
 	"Rear", "Cab", "Drives", "PortDoor", "StarboardDoor", "Niche", "Type", "Curtainwall",
-	"Panorama", "Pause", "GalleryLow", "GalleryDrawn", "GalleryWalnut", "GalleryPale"]
+	"Panorama", "Balcony", "Pause", "GalleryLow", "GalleryDrawn", "GalleryWalnut", "GalleryPale"]
 const ROOMS := preload("floor.gd").ROOM_NAMES
 var _binder: Binder
 var _sky: Atmosphere

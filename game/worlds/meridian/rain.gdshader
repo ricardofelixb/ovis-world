@@ -8,9 +8,11 @@ uniform bool still;
 uniform bool low_detail = false;
 varying vec2 pane;
 varying flat float roof;
+varying vec3 world;
 
 void vertex() {
 	vec3 p = (MODEL_MATRIX * vec4(VERTEX,1.)).xyz;
+	world = p;
 	vec3 n = abs(MODEL_NORMAL_MATRIX * NORMAL);
 	roof = step(.7,n.y);
 	pane = roof > .5 ? p.xz : vec2(n.z > .7 ? p.x : p.z, p.y);
@@ -54,6 +56,8 @@ vec3 drops(vec2 p, float footprint, float t, bool moving) {
 }
 
 void fragment() {
+	// The garden canopy shelters the fixed panes alongside the sliding doors.
+	if (world.z < -6.8 && world.x > -3.0 && world.x < 6.0 && roof < .5) discard;
 	float t = still ? 0. : TIME;
 	vec2 p = pane * (1.-.35*roof);
 	float footprint = length(fwidth(p));
