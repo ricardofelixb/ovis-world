@@ -43,6 +43,7 @@ func _mount() -> void:
 	session.link = peer
 	peer.state = Peer.State.READY
 	peer.host_state = "connected"
+	peer.voices.state = "installed"
 	room.add_child(binder)
 	binder.mount(session, room, "")
 	session.mirror.apply({"type":"world.snapshot", "rev":1,
@@ -140,16 +141,19 @@ func test_only_a_fresh_send_transfers_the_named_clip_once() -> void:
 
 func test_interruption_discards_capture_and_prevents_confirmation() -> void:
 	_mount()
-	for cause: String in ["focused", "tracked", "indicator_visible", "mic_permitted", "cancel", "glyph", "application", "route", "target", "stamp", "drive", "actor", "setup", "lounge"]:
+	for cause: String in ["focused", "tracked", "indicator_visible", "mic_permitted", "cancel", "glyph", "application", "route", "target", "stamp", "drive", "actor", "setup", "hidden", "prompt", "rename", "disconnect", "lounge"]:
 		_hold()
 		check(gaze.mic.recording, "began before " + cause)
 		var station := binder.stations[binder.seating.location("a").y - 1]
 		var actor := station.cues.actor
-		if cause in ["target", "stamp", "drive", "actor", "setup", "lounge"]:
+		if cause in ["target", "stamp", "drive", "actor", "setup", "hidden", "prompt", "rename", "disconnect", "lounge"]:
 			_release()
 		match cause:
 			"cancel": frame.cancel = true
-			"glyph": gaze.hide()
+			"glyph", "hidden": gaze.hide()
+			"prompt": session.mirror.agents.a.pendingPrompt = true
+			"rename": session.mirror.agents.a.label = "Bea"
+			"disconnect": peer.host_state = "reconnecting"
 			"application": session.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 			"route": actions.input = "Default"
 			"target": frame.target = "b"
@@ -163,12 +167,15 @@ func test_interruption_discards_capture_and_prevents_confirmation() -> void:
 				check(binder.move_lead("a", Voice.Binder.Seating.DESKS + 1, RID()), "move to the laptop")
 			_: frame.set(cause, false)
 		_send()
-		check(not actions.can_send and not gaze.local_take() and not gaze.mic.recording and gaze.mic.samples == 0, "discard on " + cause)
+		check(peer.clips.is_empty() and not actions.can_send and not gaze.local_take() and not gaze.mic.recording and gaze.mic.samples == 0, "discard on " + cause)
 		if cause == "actor":
 			station.cues.actor = actor
 		session.mirror.agents.a.previewStamp = "one"
+		session.mirror.agents.a.pendingPrompt = false
+		session.mirror.agents.a.label = "Alba"
+		peer.host_state = "connected"
 		session.mirror.machines.m.drive = true
-		peer.voices.state = "ready"
+		peer.voices.state = "installed"
 		session.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 		gaze.show()
 		frame.target = "a"
@@ -202,6 +209,22 @@ func test_denied_or_unknown_microphone_never_records() -> void:
 		check(not gaze.mic.recording and "WiVRn" in actions.status, "refuse ambiguous input: " + device)
 		_release()
 	check(peer.frames.is_empty() and peer.clips.is_empty(), "permission failure stays local")
+	session.free()
+
+
+func test_route_fallback_when_the_stream_opens_stops_the_mic_immediately() -> void:
+	_mount()
+	for seated: bool in [false, true]:
+		if seated:
+			_seat()
+		actions.input = "WiVRn(microphone)"
+		var mic := desk.mic if seated else gaze.mic
+		mic.tick.connect(func() -> void: actions.input = "Default", CONNECT_ONE_SHOT)
+		_hold()
+		check(not mic.recording and mic.samples == 0 and "WiVRn" in actions.status, "no capture on a fallback input")
+		actions.input = "WiVRn(microphone)"
+		_release()
+		check(not actions.can_send and peer.clips.is_empty(), "restoring the route never revives audio")
 	session.free()
 
 
@@ -358,6 +381,26 @@ func test_seated_insertion_is_silent_and_needs_a_separate_enter() -> void:
 	_enter()
 	_enter()
 	check(_keys().size() == 1 and str(_keys()[0].key) == "Enter" and str(_keys()[0].input_id) == "token" and not actions.can_send, "one deliberate Enter")
+	session.free()
+
+
+func test_laptop_waits_for_the_actor_and_terminal_then_cancels_on_fold() -> void:
+	_mount()
+	session.reduced_motion = true
+	binder.prepare_lounge()
+	check(binder.move_lead("a", Voice.Binder.Seating.DESKS + 1, RID()), "move to the laptop")
+	_seat()
+	_hold()
+	check(not desk.mic.recording, "grant alone cannot start a take before the laptop opens")
+	_release()
+	binder._process(0.1)
+	var laptop := binder.desk_for_agent("a")
+	check(laptop and (laptop.get_node("monitor_surface") as Node3D).is_visible_in_tree(), "laptop presented")
+	_hold()
+	check(actions.mic_active, "dictate at a settled laptop")
+	desk.fold_seated(true)
+	_release()
+	check(not desk.mic.recording and peer.clips.is_empty() and not actions.can_send, "fold discards before release")
 	session.free()
 
 
