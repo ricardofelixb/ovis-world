@@ -407,6 +407,31 @@ func _grant(key: String) -> void:
 	_tick()
 
 
+func test_live_route_waits_for_stereo_and_interrupts_once_through_handoff() -> void:
+	_mount()
+	app.draw_frame(0)
+	app.draw_frame(1)
+	check(app.lines.is_empty(), "a skipped or mono draw cannot start the route")
+	app.draw_frame()
+	_menu()
+	app.draw_frame()
+	check(_button("Snap") and app.lines == ["OVIS_VR_ROUTE ready"], "comfort menu keeps the route active")
+	_menu()
+	_hop()
+	_opt_in()
+	_aim(controls._people[controls._last_hop_key].bounds.get_center())
+	_talk()
+	check(controls.gaze_voice.mic.recording, "live take before focus loss")
+	session.input_focus_changed.emit(false)
+	check(not controls.gaze_voice.mic.recording and not office.panel.visible and peer.clips.is_empty(), "cancel before the next draw")
+	app.draw_frame()
+	app.stop_xr()
+	check(app.lines == ["OVIS_VR_ROUTE ready", "OVIS_VR_ROUTE interrupted"], "one interruption through teardown")
+	check(not app.desktop.rig and app.desktop.eye.is_current(), "desktop eye restored")
+	check(devices.mic == "Desktop mic" and devices.speakers == "Desktop speakers", "audio devices restored")
+	_close()
+
+
 func test_replay_stops_and_opening_a_menu_cancels_before_reentry() -> void:
 	_mount()
 	_opt_in()
