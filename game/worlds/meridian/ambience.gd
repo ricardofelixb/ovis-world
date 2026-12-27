@@ -11,6 +11,7 @@ var _weather: Weather
 var _clock: TimeOfDay
 var _rain: Array[AudioStreamPlayer3D] = []
 var _city: Array[AudioStreamPlayer3D] = []
+var _hvac: AudioStreamPlayer3D
 var _train: AudioStreamPlayer3D
 var _thunder: AudioStreamPlayer3D
 var _train_in := randf_range(540, 840)
@@ -23,7 +24,7 @@ func mount(director: AudioDirector, room: Node3D, weather: Weather, clock: TimeO
 	_director = director
 	_weather = weather
 	_clock = clock
-	director.add_source("room_hvac", &"Ambience", Vector3(2, 3, 0), -1, true)
+	_hvac = director.add_source("room_hvac", &"Ambience", Vector3(2, 3, 0), -1, true)
 	var rack := Contract.find_anchor(room, "rack").global_position + Vector3.UP
 	director.add_source("server_fans", &"Ambience", rack, -9, true).area_mask = AudioDirector.SOUND_LAYER
 	var spread := Node3D.new()
@@ -48,8 +49,18 @@ func _rumble() -> void:
 
 
 func advance(delta: float) -> void:
-	_director.set_bed_gain(_rain, _weather.rain * 0.82)
-	_director.set_bed_gain(_city, db_to_linear(lerpf(-9, -2, _clock.daylight)))
+	# Start just beyond the indoor walk limit, where only the door is reachable.
+	# Keep the same loops, spatial spread and Glass bus on both sides.
+	var eye := _director.get_viewport().get_camera_3d()
+	var outside := 0.0
+	if eye:
+		var p := eye.global_position
+		if preload("floor.gd").BALCONY.grow(0.5).has_point(Vector2(p.x, p.z)):
+			outside = smoothstep(6.5, 8.5, -p.z)
+	_director.set_bed_gain(_rain, _weather.rain * lerpf(0.82, 0.98, outside))
+	_director.set_bed_gain(_city, db_to_linear(lerpf(-9, -2, _clock.daylight) + 3.5 * outside))
+	_train.volume_db = -10 + 3 * outside
+	_hvac.volume_db = -1 - 5 * outside
 	if _weather.reduce_flashes and _thunder.playing:
 		_thunder.stop()
 	_train_in -= delta

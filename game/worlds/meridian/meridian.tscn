@@ -1,7 +1,7 @@
 [gd_scene format=3]
 
 [ext_resource type="Script" path="res://worlds/meridian/meridian.gd" id="world"]
-[ext_resource type="PackedScene" path="res://decor/district/district.tscn" id="district"]
+[ext_resource type="Script" path="res://worlds/meridian/tower.gd" id="district"]
 
 [ext_resource type="PackedScene" path="res://worlds/meridian/studio.scn" id="studio"]
 [ext_resource type="PackedScene" path="res://worlds/meridian/lighting.tscn" id="lighting"]
@@ -27,7 +27,8 @@ height = 1.58
 [node name="Meridian" type="Node3D"]
 script = ExtResource("world")
 
-[node name="District" parent="." instance=ExtResource("district")]
+[node name="District" type="Node3D" parent="."]
+script = ExtResource("district")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]
 environment = ExtResource("night")

@@ -41,6 +41,7 @@ var _last_rain_overlay := false
 @onready var _room := $"../WorldEnvironment" as WorldEnvironment
 @onready var _gi := $"../NightGI" as LightmapGI
 @onready var _night := _gi.light_data
+@onready var _guard := $"../Studio/Balcony/Balustrade" as MeshInstance3D
 @onready var _glass := $"../Studio/Panorama" as MeshInstance3D
 
 
@@ -146,6 +147,7 @@ func _apply(still: bool) -> void:
 		if force or show_rain != _last_rain_overlay:
 			_last_rain_overlay = show_rain
 			_glass.material_overlay = _drops if show_rain else null
+			_guard.material_overlay = _glass.material_overlay
 	if flashes_flag_changed:
 		_last_reduce_flashes = weather.reduce_flashes
 		_drops.set_shader_parameter(&"glint", 0.18 if weather.reduce_flashes else 0.8)
