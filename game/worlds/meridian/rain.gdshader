@@ -57,7 +57,7 @@ vec3 drops(vec2 p, float footprint, float t, bool moving) {
 
 void fragment() {
 	// The garden canopy shelters the fixed panes alongside the sliding doors.
-	if (world.z < -6.8 && world.x > -3.0 && world.x < 6.0 && roof < .5) discard;
+	if (abs(world.z + 7.) < .05 && world.x > -3.0 && world.x < 6.0 && roof < .5) discard;
 	float t = still ? 0. : TIME;
 	vec2 p = pane * (1.-.35*roof);
 	float footprint = length(fwidth(p));

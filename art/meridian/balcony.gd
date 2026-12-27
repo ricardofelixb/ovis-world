@@ -40,7 +40,9 @@ func build(studio: Node) -> void:
 			var item := child as MeshInstance3D
 			item.layers = District.DISTRICT_LAYER
 			# Let Atmosphere override the emissive surface with its house circuit.
-			if item.material_override and item.material_override == _light:
+			if item.material_override == GLASS and item.get_parent() == deck:
+				item.name = "Balustrade"
+			if item.material_override == _light:
 				item.mesh.surface_set_material(0, item.material_override)
 				item.material_override = null
 
@@ -90,6 +92,10 @@ func _shell() -> void:
 
 
 func _cafe() -> void:
+	# A bound jute mat under the group keeps the lamp off the polished boards.
+	var rug := Vector3(-0.4, 0.005, -8.88)
+	_box(_bronze, rug, Vector3(3.4, 0.01, 2.16))
+	_box(preload("res://decor/finishes/jute_rug.tres"), rug, Vector3(3.32, 0.014, 2.08))
 	var chairs: Array[Dictionary] = []
 	for side: int in [-1, 1]:
 		var x := -0.4 + 0.95 * side
@@ -112,7 +118,8 @@ func _cafe() -> void:
 		var garden := Vector3(1.5 + side * 4.05, 0.59, -9.25)
 		_plant(preload("res://decor/botany/olive.tscn"), garden + Vector3.BACK * side, 0.85, side)
 		_plant(preload("res://decor/botany/monstera.tscn"), garden - Vector3.BACK * side * 1.4, 0.77, 2 * side)
-		_plant(preload("res://decor/botany/monstera.tscn"), garden, 0.55, -0.9 * side)
+		_plant(preload("res://decor/botany/monstera.tscn"), garden, 0.66, -0.9 * side)
+		_plant(preload("res://decor/botany/monstera.tscn"), garden + Vector3.BACK * side * 1.64, 0.48, 1.6 * side)
 	preload("../furniture/upholstery.gd").new().build_mounted(_wall, chairs, WOOD, BRASS)
 	_wall.get_node("Sofa").name = "GardenChairs"
 	_wall.get_node("Pillows").name = "Throws"
@@ -138,7 +145,7 @@ func _cafe() -> void:
 	_turn(_light, lamp + Vector3.UP * 0.102, 0.072, 0.15)
 	_turn(BRASS, lamp + Vector3.UP * 0.183, 0.083, 0.018, 0.07)
 	_turn(BRASS, lamp + Vector3.UP * 0.203, 0.019, 0.024)
-	_pool(lamp + Vector3.UP * 0.25, 2.9, 1.65)
+	_pool(lamp + Vector3.UP * 0.32, 2.9, 0.72)
 	_pool(Vector3(3, 3.24, -9.25), 4.6, 3.8)
 
 
@@ -157,6 +164,7 @@ func _pool(at: Vector3, reach: float, energy: float) -> void:
 	pool.position = at
 	pool.light_color = Color("ffcb92")
 	pool.light_energy = energy
+	pool.light_specular = 0.09
 	pool.light_cull_mask = District.DISTRICT_LAYER
 	pool.omni_range = reach
 	pool.distance_fade_enabled = true
