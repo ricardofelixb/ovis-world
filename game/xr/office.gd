@@ -66,7 +66,7 @@ func _visit() -> Travel.Destination:
 func _place(target: Desktop.Target, approach: Vector3) -> bool:
 	if not preload("reading/station_pointer.gd").monitor(target, _desktop._binder, _session):
 		return false
-	var reference := Vector3.INF
+	var reference := _desktop._arrival.global_position if _in_cab else Vector3.INF
 	if _from_floor != _desktop._binder.current_floor:
 		_bind_floor()
 		reference = _desktop._arrival.global_position
@@ -161,11 +161,10 @@ func advance(delta: float) -> void:
 			_reading = true
 			_armed = false
 			return
-		# Lift leaves the user in the cab, outside Walk. Step out once, under
-		# cover, unless the wearer already walked onto the navigation map.
-		if _in_cab and travel._floor.ready():
-			_in_cab = not travel._floor.on_floor(_desktop._feet())
-		if _in_cab:
+		# The cab is outside Walk. Physical exit needs no origin adjustment.
+		if _in_cab and travel._floor.ready() and travel._floor.on_floor(_desktop._feet()):
+			_in_cab = false
+		if _in_cab and _rig.left.stick.y >= Travel.ENGAGE:
 			travel.request_relocation(_arrival)
 		elif _rig.right.stick_click:
 			_alert = _desktop.notice.next_target()
