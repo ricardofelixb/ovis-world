@@ -327,6 +327,26 @@ func test_pipewire_hold_targets_only_the_live_serial_and_sends_exact_pcm_on_conf
 	session.free()
 
 
+func test_pipewire_ignores_unrelated_graph_objects_but_not_headset_changes() -> void:
+	if OS.get_name() != "Linux":
+		return
+	_mount()
+	var fake := FakePipeWire.new()
+	actions.use_pipewire(fake.launch)
+	var port := '{"id":9,"type":"PipeWire:Interface:Port","info":{"props":{"object.path":"wivrn.sink:playback_0","node.id":8}}}'
+	var other := '{"id":10,"type":"PipeWire:Interface:Node","info":{"state":"running","props":{"node.name":"wivrn.other","object.serial":7890}}}'
+	for snapshot: String in [fake.GRAPH.trim_suffix("]") + "," + port + "]", fake.GRAPH + '\n[{"id":9,"info":null}]',
+			fake.GRAPH + "\n[" + other + "]"]:
+		fake.graph = snapshot
+		_hold()
+		await _wait_for_pcm()
+		await _finish_capture()
+		check(actions.can_send and peer.clips.is_empty(), "unrelated graph entry blocked Send: " + snapshot)
+		actions.cancel()
+		actions.update(frame)
+	session.free()
+
+
 func test_pipewire_lifetime_requires_visible_permission_and_live_headset_even_when_muted() -> void:
 	if OS.get_name() != "Linux":
 		return
@@ -415,7 +435,7 @@ func test_pipewire_requires_an_uninterrupted_route_before_inserting_at_a_desk() 
 	var fake := FakePipeWire.new()
 	actions.driver = "PulseAudio"
 	actions.use_pipewire(fake.launch)
-	for cause: String in ["removed", "source", "sink", "stream error", "exited", "suspended", "recovered"]:
+	for cause: String in ["removed", "sink removed", "renamed", "source", "sink", "stream error", "exited", "suspended", "recovered"]:
 		actions.update(frame)
 		fake.recorder = "printf '%s' \"$1\"; read -r stop"
 		if cause == "stream error":
@@ -428,6 +448,8 @@ func test_pipewire_requires_an_uninterrupted_route_before_inserting_at_a_desk() 
 			break
 		match cause:
 			"removed": fake.monitor_pipe.store_line('[{"id":7,"info":null}]')
+			"sink removed": fake.monitor_pipe.store_line('[{"id":8,"info":null}]')
+			"renamed": fake.monitor_pipe.store_line(fake.GRAPH.replace("wivrn.source", "wivrn.other"))
 			"source": fake.monitor_pipe.store_line(fake.GRAPH.replace("1234", "9876"))
 			"sink": fake.monitor_pipe.store_line(fake.GRAPH.replace("5678", "9876"))
 			"stream error", "exited": fake.recorder_pipe.store_line("stop")
