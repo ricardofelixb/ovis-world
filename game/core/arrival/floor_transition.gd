@@ -13,6 +13,7 @@ const END := 1.20
 var _binder: Binder
 @onready var _session := get_node("/root/Session") as SessionState
 var _origin: int
+var _direction: int
 var _number: int
 var _owner: String
 var _elapsed := 0.0
@@ -51,6 +52,7 @@ func start(binder: Binder, number: int, reduced: bool) -> void:
 	if reduced:
 		_commit()
 		return
+	_direction = -1 if _number > _origin else 1
 	_elapsed = 0
 	show()
 	_foley.slide(CLOSE)
@@ -100,12 +102,18 @@ func _layout() -> void:
 
 
 func _animate() -> void:
-	var closed := smoothstep(0, CLOSE, _elapsed) - smoothstep(OPEN, END, _elapsed)
-	var glow := smoothstep(.16, .33, _elapsed) - smoothstep(.81, 1.02, _elapsed)
+	# Quintic close: both velocity and acceleration settle to zero at the latch.
+	var t := minf(_elapsed / CLOSE, 1.0)
+	var closed := t * t * t * (10.0 + t * (6.0 * t - 15.0))
+	# Ease out of the lock more slowly than we came in.
+	var release := clampf((_elapsed - OPEN) / (END - OPEN), 0.0, 1.0)
+	closed -= smoothstep(0, 1, release * lerpf(.6, 1, release))
+	var hold := smoothstep(CLOSE, OPEN, _elapsed)
 	_metal.set_shader_parameter("closed", closed)
-	_metal.set_shader_parameter("travel", _elapsed / END)
-	_metal.set_shader_parameter("dial", glow)
-	_dial.modulate.a = glow
+	_metal.set_shader_parameter("latch", smoothstep(CLOSE - .05, CLOSE, _elapsed) - hold)
+	_metal.set_shader_parameter("glint_y", _direction * hold * .62)
+	# The two halves share lettering only within the last few pixels of travel.
+	_dial.modulate.a = 1.0 - smoothstep(0, 4, (1.0 - closed) * _doors.size.x)
 	_dial.queue_redraw()
 
 
@@ -114,7 +122,6 @@ func _draw_dial() -> void:
 		return
 	var r := _radius
 	var center := (_dial.size / 2).round()
-	var direction := -1 if _number > _origin else 1
 	var brass := UiTheme.BRASS
 	# Cut index marks and a backlit chevron, like the directory's brass buttons.
 	for side: int in [-1, 1]:
@@ -123,7 +130,7 @@ func _draw_dial() -> void:
 			var start := .73 if tick == 0 else .79
 			_dial.draw_line(center + unit * r * start, center + unit * r * .87, UiTheme.RIM, r * .01, true)
 	var point := center + Vector2.UP * r * .55
-	var rise := Vector2.DOWN * direction * r * .06
+	var rise := Vector2.DOWN * _direction * r * .06
 	var wing := Vector2.RIGHT * r * .14
 	var arrow := PackedVector2Array([point - rise - wing, point + rise, point - rise + wing])
 	_dial.draw_polyline(arrow, brass, r * .04, true)
