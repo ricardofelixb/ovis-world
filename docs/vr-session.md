@@ -32,7 +32,11 @@ Wait for the lift doors to open and release both controllers’ buttons and stic
 
 ### Voice and terminal safety
 
-The mic starts off. Allow the headset mic in WiVRn and choose **Y → Allow headset mic** in the office. The game checks for the WiVRn microphone and speakers, never assumes the default mic is safe, and restores the previous devices on exit. The pinned Godot PulseAudio driver cannot verify which microphone it opens, so recording through that driver is disabled. Reading still works.
+The mic starts off. In `vr-arrival`, allow the headset mic in WiVRn and choose **Y → Allow headset mic** in the office. Use **Y → Disable mic** to revoke permission. The game switches playback to WiVRn and restores your previous output on exit. It leaves Godot’s input device alone.
+
+For voice, run PipeWire with `pipewire-pulse` in the same session as WiVRn. The launcher shares the `pipewire-0` socket. Capture needs `/usr/bin/pw-dump`, `/usr/bin/pw-record` (with `--sample-count`), `/usr/bin/env`, `/usr/bin/stdbuf` and the stock client configuration in `/usr/share/pipewire`. Check that WiVRn publishes both `wivrn.source` and `wivrn.sink`. If either is missing, reconnect the headset and retry **Allow headset mic**.
+
+Holding A starts a local PipeWire take pinned to the headset source’s serial number. It never falls back to the desktop microphone. A lost or changed route discards the take. You can travel and read without recording.
 
 - **While roaming:** aim at the named agent and hold A. Check the **MIC** countdown and name. Release A to review, then point at **Send** and press the right trigger once. B discards an unsent take.
 - **While reading:** press the left trigger to request drive permission. Wait for **Drive ready**. Hold A to dictate. Releasing A sends the audio for transcription and inserts a draft; it does not submit the line. Inspect the terminal, then point and press the right trigger on **Enter** only if you intend to submit the current line. B leaves an inserted draft in the terminal.
