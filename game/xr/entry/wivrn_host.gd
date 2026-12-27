@@ -3,6 +3,7 @@ extends RefCounted
 # Only short, read-only probes use pipes. Never put the dashboard or server here.
 var _probe: Dictionary
 var _output := PackedByteArray()
+var _diagnostics := PackedByteArray()
 var _dashboard := -1
 
 
@@ -32,6 +33,7 @@ func launch(program: String, arguments: PackedStringArray) -> bool:
 
 func query(program: String, arguments: PackedStringArray) -> void:
 	_output.clear()
+	_diagnostics.clear()
 	_probe = OS.execute_with_pipe(program, arguments, false)
 
 
@@ -44,17 +46,21 @@ func poll() -> Dictionary:
 	var pipe: FileAccess = _probe.stdio
 	var errors: FileAccess = _probe.stderr
 	var available := pipe.get_length()
-	if _output.size() + available > 16384:
+	var error_bytes := errors.get_length()
+	if _output.size() + _diagnostics.size() + available + error_bytes > 16384:
 		cancel()
 		return { "code": -1, "out": "" }
 	if available > 0:
 		_output.append_array(pipe.get_buffer(available))
-	if errors.get_length() > 0:
-		errors.get_buffer(8192)
+	if error_bytes > 0:
+		_diagnostics.append_array(errors.get_buffer(error_bytes))
 	if running:
 		return {}
 	_probe.clear()
-	return { "code": OS.get_process_exit_code(pid), "out": _output.get_string_from_utf8().strip_edges() }
+	var result := { "code": OS.get_process_exit_code(pid), "out": _output.get_string_from_utf8().strip_edges() }
+	if not _diagnostics.is_empty():
+		result.err = _diagnostics.get_string_from_utf8().strip_edges()
+	return result
 
 
 func cancel() -> void:
