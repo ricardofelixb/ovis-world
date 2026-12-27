@@ -453,6 +453,23 @@ func test_headset_mic_is_explicit_and_missing_routes_are_visible() -> void:
 	_close()
 
 
+func test_directory_disables_departed_floors_without_retargeting_the_ray() -> void:
+	_mount()
+	_menu()
+	_choose("Floors")
+	var item := _button("Floor 02")
+	_aim(item.global_position)
+	var mark := binder.seating.bookmark(1)
+	var key := binder.seating.floor_machine(1)
+	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1,
+		"machines":{key:session.mirror.machines[key]}, "agents":{key:session.mirror.agents[key]}})
+	_tick(2)
+	check(binder.floors.size() == 1 and item.text.contains("Unavailable"), "gray out the stale choice")
+	_press()
+	check(item.is_visible_in_tree() and binder.seating.bookmark(binder.current_floor) == mark, "no transition from a stale ray")
+	_close()
+
+
 func test_right_ray_controls_comfort_and_covered_floor_selection() -> void:
 	_mount()
 	check(_button("Lift") != null, "visible step out instructions")
