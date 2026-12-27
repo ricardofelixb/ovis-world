@@ -107,13 +107,13 @@ func sample(frame: Frame) -> void:
 		_check_at = now_ms() + 1000
 	if (permitted and not microphone.matches(devices, check)) or (speakers.selected and not speakers.matches(devices, check)):
 		restore()
-		status = "WiVRn audio changed · check Y"
+		status = "WiVRn audio changed · check controls"
 		return
 	frame.mic_permitted = permitted
 	update(frame)
 	if permitted and (not microphone.matches(devices) or not speakers.matches(devices)):
 		restore()
-		status = "WiVRn audio changed · check Y"
+		status = "WiVRn audio changed · check controls"
 
 
 func toggle_mic() -> void:
@@ -122,7 +122,7 @@ func toggle_mic() -> void:
 		microphone.restore(devices)
 		status = "Microphone off"
 	elif speakers.connect_headset(devices) and microphone.connect_headset(devices):
-		status = "Headset mic allowed · hold A to talk"
+		status = "Headset mic allowed"
 	else:
 		status = "WiVRn audio unavailable · check devices"
 

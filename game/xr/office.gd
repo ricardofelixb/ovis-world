@@ -290,8 +290,8 @@ func _speech(ray: Reader.Aim) -> bool:
 	frame.focused = true
 	frame.seated = _reading
 	frame.target = reader.focused_key if _reading else _hover
-	frame.talk = _rig.right.primary
-	frame.replay = _rig.left.primary
+	frame.talk = _right.middle if _hand else _rig.right.primary
+	frame.replay = not _hand and _rig.left.primary
 	frame.trigger = _pressed
 	var busy := voice.can_cancel
 	if busy:
@@ -334,60 +334,58 @@ func _present() -> void:
 		return
 	if _offline:
 		panel.status.text = "Ovis reconnecting"
-		panel.hint.text = "Y · controls" if _menu == Menu.NONE else "Aim + trigger · choose    Y / B · close"
+		if _hand:
+			panel.hint.text = "L middle · controls" if _menu == Menu.NONE else "Right pinch · choose    L middle · close"
+		else:
+			panel.hint.text = "Y · controls" if _menu == Menu.NONE else "Aim + trigger · choose    Y / B · close"
 		return
 	var title := _floor_name(_desktop._binder.current_floor)
 	var hint := "Grips · previous / next    R click · alert    Y · controls"
+	if _hand:
+		var move := "push to walk" if travel.smooth_walk and not _session.reduced_motion else "teleport"
+		hint = "L pinch · %s    R pinch · read    L middle · controls" % move
 	if _menu != Menu.NONE:
 		title = "Choose a floor" if _menu == Menu.FLOORS else "Comfort · session only"
 		if _menu == Menu.COMFORT and voice.status:
 			title = voice.status
-		hint = "Aim + trigger · choose    Y / B · close"
+		hint = "R pinch · choose    L middle · close" if _hand else "Aim + trigger · choose    Y / B · close"
 	elif _reading:
 		title = "Reading · trigger to enlarge   B · leave"
 		hint = "L · pan / click follow    R · zoom    L trigger · grant"
+		if _hand:
+			title = "Reading · right pinch to leave"
+			hint = "L pinch · request drive    L middle · controls"
 		if _desktop.terminal.can_dictate(reader.focused_key):
-			title = "Drive ready · hold A to dictate"
-			hint = "Release inserts only    B · leave desk"
+			title = "Drive ready · hold R middle to dictate" if _hand else "Drive ready · hold A to dictate"
+			hint = "Release inserts only    R pinch · leave" if _hand else "Release inserts only    B · leave desk"
 		elif _desktop.terminal.notice.visible:
 			title = _desktop.terminal.notice.text.left(52)
 		elif _desktop.terminal._owner:
 			title = "Requesting drive permission…"
 	elif _at_lift:
-		title = "Lift · trigger to choose floor"
+		title = "Right pinch · choose floor" if _hand else "Lift · trigger to choose floor"
 	elif _desktop._people.has(_hover):
-		title = _desktop._people[_hover].action.left(28) + " · trigger to read"
+		title = _desktop._people[_hover].action.left(28) + (" · pinch to read" if _hand else " · trigger to read")
+		if _hand:
+			hint = "Hold R middle · talk    L middle · controls"
 	elif _in_cab:
-		title = "Lift · push L forward or walk out"
+		title = "Hold left pinch · release to exit lift" if _hand else "Lift · push L forward or walk out"
 	if _menu == Menu.NONE:
 		if voice.mic_active:
 			var mic := _desktop.terminal.mic if _reading else _desktop.gaze_voice.mic
 			title = "MIC · %ds · %s" % [mic.remaining_seconds(), voice.recipient.left(22)]
 			hint = "Release A · insert draft    B · cancel" if _reading else "Release A · review    B · cancel"
+			if _hand:
+				hint = "Release · insert draft    L middle · cancel" if _reading else "Release · review    L middle · cancel"
 		elif voice.can_send:
 			title = "Confirm · " + voice.recipient.left(23)
 			hint = "Aim + trigger · submit    B · leave draft" if _reading else "Aim + trigger · send    B · discard"
+			if _hand:
+				hint = "R pinch · submit    L middle · leave draft" if _reading else "R pinch · send    L middle · discard"
 		elif voice.status and (voice.can_cancel or Time.get_ticks_msec() < _message_until):
 			title = voice.status.left(52)
 			if voice.can_cancel:
-				hint = "B · cancel" if _reading else "X / B · stop reply"
-	if _hand:
-		hint = "Right pinch · choose    L middle · close"
-		if _menu == Menu.NONE:
-			hint = "L pinch · teleport    R pinch · read    L middle · controls"
-			if _offline:
-				hint = "L middle · controls"
-			elif _reading:
-				title = "Reading · right pinch to leave"
-				hint = "L middle · controls"
-			elif _at_lift:
-				title = "Right pinch · choose floor"
-			elif _in_cab:
-				title = "Hold left pinch · release to exit lift"
-			elif travel.smooth_walk and not _session.reduced_motion:
-				hint = "L pinch + push · walk    R pinch · read    L middle · controls"
-			if not _reading and _desktop._people.has(_hover):
-				title = _desktop._people[_hover].action.left(28) + " · pinch to read"
+				hint = "L middle · cancel" if _hand else ("B · cancel" if _reading else "X / B · stop reply")
 	panel.status.text = title
 	panel.hint.text = hint
 
@@ -468,7 +466,7 @@ func advance(delta: float) -> void:
 
 func _interact(delta: float, ray: Reader.Aim, click: bool, menu: bool) -> bool:
 	if menu:
-		var opening := _menu == Menu.NONE and not voice.can_cancel
+		var opening := _menu == Menu.NONE and not (_hand and voice.can_cancel)
 		var hands := _hand
 		cancel()
 		_hand = hands
@@ -487,7 +485,7 @@ func _interact(delta: float, ray: Reader.Aim, click: bool, menu: bool) -> bool:
 	if _reading and not reader.validate():
 		cancel()
 		return true
-	if not _hand and _speech(ray):
+	if ray and _speech(ray):
 		return true
 	_at_lift = ray != null and _desktop._lift_panel != null and _desktop.pointer.hit(ray.origin, ray.direction) == _desktop._lift_panel
 	if click and _at_lift and not _reading:
@@ -500,6 +498,9 @@ func _interact(delta: float, ray: Reader.Aim, click: bool, menu: bool) -> bool:
 			_read(delta, click)
 		elif click:
 			cancel()
+		elif _left.click:
+			_message_until = 0
+			reader.request_grant()
 		return true
 	if reader.focus_intent():
 		travel.cancel_input()
