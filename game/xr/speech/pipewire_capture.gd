@@ -138,8 +138,12 @@ class Route:
 
 
 func _run() -> bool:
-	var monitor: Dictionary = _launch.call("/usr/bin/pw-dump", PackedStringArray([
-		"--monitor", "--raw", "--no-colors", "wivrn.*"]), false)
+	# libpipewire applies stream.rules, PIPEWIRE_NODE and PIPEWIRE_PROPS
+	# after --target. Share only the launcher socket and stock client config.
+	var environment := PackedStringArray(["-i", "XDG_RUNTIME_DIR=" + OS.get_environment("XDG_RUNTIME_DIR"),
+		"PIPEWIRE_CONFIG_DIR=/usr/share/pipewire"])
+	var monitor: Dictionary = _launch.call("/usr/bin/env", environment + PackedStringArray([
+		"/usr/bin/pw-dump", "--monitor", "--raw", "--no-colors", "wivrn.*"]), false)
 	var route := Route.new()
 	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
 	var success := false
@@ -148,8 +152,8 @@ func _run() -> bool:
 		if not route.read(pipe):
 			break
 		if route.source and route.partial.is_empty() and _requested() == Request.HOLD:
-			var recorder: Dictionary = _launch.call("/usr/bin/stdbuf", PackedStringArray([
-				"-o0", "/usr/bin/pw-record", "--target", str(route.source), "--properties", JSON.stringify(ROUTING),
+			var recorder: Dictionary = _launch.call("/usr/bin/env", environment + PackedStringArray([
+				"/usr/bin/stdbuf", "-o0", "/usr/bin/pw-record", "--target", str(route.source), "--properties", JSON.stringify(ROUTING),
 				"--raw", "--rate", str(Mic.RATE), "--channels", "1", "--format", "s16", "--sample-count", str(Mic.LIMIT), "-"]), false)
 			success = _record(route, monitor, recorder)
 			_stop(recorder)
