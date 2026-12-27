@@ -285,5 +285,43 @@ func test_floor_round_trip_commits_once_each_way_and_preserves_room_offset() -> 
 	_teardown()
 
 
+func test_stereo_feedback_distinguishes_landings_and_clears_after_loss() -> void:
+	_setup()
+	var arc := travel.get_node_or_null("TravelVisuals/AimArc") as MeshInstance3D
+	var marker := travel.get_node_or_null("TravelVisuals/LandingMarker") as MeshInstance3D
+	var overlay := travel.get_node_or_null("TravelVisuals/ComfortOverlay") as MeshInstance3D
+	if not arc or not marker or not overlay:
+		check(false, "travel binds its own 3D feedback meshes, not a CanvasLayer")
+		_teardown()
+		return
+	input.move_stick.y = 1.0
+	_tick()
+	var ring := marker.mesh
+	check(marker.visible and arc.visible and arc.mesh.get_surface_count() > 0 and not overlay.visible,
+		"world-space arc and ring alone are visible on valid aim")
+	_aim(Vector3(-1, 1.2, 1), Vector3(-1, -0.14, 0))
+	_tick()
+	check(marker.visible and marker.mesh != ring, "blocked feedback is a different mesh, not only a new color")
+	input.tracking_valid = false
+	_tick()
+	check(not marker.visible and not arc.visible and not overlay.visible, "tracking loss hides all feedback")
+	input.tracking_valid = true
+	input.move_stick = Vector2.ZERO
+	travel.smooth_walk = true
+	_tick()
+	input.move_stick.y = 1.0
+	_tick()
+	var material := overlay.material_override as ShaderMaterial
+	var vignette_strength: float = material.get_shader_parameter("vignette")
+	check(overlay.visible and vignette_strength > 0.0, "real synthetic motion feeds the stereo vignette")
+	check(travel.request_relocation(func() -> Travel.Destination: return null), "queue opaque relocation")
+	_tick()
+	var opacity: float = material.get_shader_parameter("cover")
+	check(overlay.visible and opacity == 1.0, "opaque cover replaces the vignette")
+	travel.cancel_input()
+	check(not overlay.visible, "external cancel hides the overlay without waiting for another pose")
+	_teardown()
+
+
 func _head_at(point: Vector3) -> bool:
 	return Vector2(eye.global_position.x, eye.global_position.z).is_equal_approx(Vector2(point.x, point.z))
