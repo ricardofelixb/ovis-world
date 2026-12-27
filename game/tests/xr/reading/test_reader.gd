@@ -116,7 +116,8 @@ func test_both_origins_must_reach_the_same_unobstructed_seat_and_stay_current() 
 func test_helper_identity_includes_parent_live_state_and_never_follows_new_focus() -> void:
 	_start()
 	var agents := office.session.mirror.agents.duplicate(true)
-	agents["helper"] = (agents.a as Dictionary).merged({"key":"helper", "paneId":"ph", "terminalId":"th",
+	var lead: Dictionary = agents.a
+	agents["helper"] = lead.merged({"key":"helper", "paneId":"ph", "terminalId":"th",
 		"helper":true, "parentKey":"a"}, true)
 	office._roster(agents)
 	var ray := _point("helper")
