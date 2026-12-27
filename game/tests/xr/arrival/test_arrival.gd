@@ -22,6 +22,9 @@ func test_lift_waits_for_pose_and_never_drives_head() -> void:
 	desktop.advance(8.0)
 	check(not lift.done and rig.cover.visible, "wait for a head pose")
 	rig.eye.transform = Transform3D(Basis(Vector3.UP, 1.7), Vector3(0.27, 1.43, 1.2))
+	rig.update_view(true, false)
+	desktop.advance(8.0)
+	check(is_zero_approx(lift._elapsed), "visible without input focus pauses lift")
 	rig.update_view(true, true)
 	var head := rig.eye.transform
 	check(rig.eye.global_position.is_equal_approx(before.origin + Vector3.UP * 1.65), "no double height")

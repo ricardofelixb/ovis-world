@@ -19,6 +19,7 @@ func test_explicit_paths_only() -> void:
 func test_offline_stool_and_recovery() -> void:
 	var root := (Engine.get_main_loop() as SceneTree).root
 	var session := root.get_node("Session") as SessionState
+	var viewport_size := root.get_visible_rect().size
 	var previous := session.comfort.world
 	session.comfort.world = "selva"
 	for available: bool in [false, true, true]:
@@ -29,12 +30,17 @@ func test_offline_stool_and_recovery() -> void:
 			check(loader.current_world_id == &"meridian" and not app.desktop, "fixture only")
 			var desk := loader.binder.stations[0]
 			check(desk.cues.actor != null and session.terminal_view.row_count() >= 5, "real sheep and grid")
+			var screen := desk.desk.get_node("monitor_surface") as MeshInstance3D
+			var material := screen.material_override as StandardMaterial3D
+			check(material.uv1_scale.x < 0.4 and session.terminal_view.monitor.window.size == session.terminal_view.grid_size,
+				"frame both samples across the monitor without clipping")
 			loader.rig.update_view(true, true)
 			var focus := desk.desk.get_node("focus_camera") as Camera3D
 			check(loader.rig.eye.global_position.is_equal_approx(focus.global_position), "guest stool height")
 			check(not loader.rig.input_active, "read only")
 			app.stop_xr()
 			app.stop_xr()
+		check(root.get_visible_rect().size == viewport_size, "restore the window render target without resizing")
 		check(not root.use_xr and root.get_camera_3d() == loader.user.get_child(0), "flat camera restored")
 		check(app.desktop != null and loader.current_world_id == &"selva", "saved world and desktop controls")
 		check(app.starts == 0 and not session._launcher and session.terminal_view.row_count() == 0, "no host or stale rows")
