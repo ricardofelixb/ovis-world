@@ -16,6 +16,16 @@ class Terrace extends Fixture.SyntheticFloor:
 		return point.x < -1.0 and point.z < 2.2
 
 
+# Like WorldLoader, the host owns world switching, not Desktop.
+class SwitchHost extends Node:
+	var requested := false
+
+	func _unhandled_key_input(event: InputEvent) -> void:
+		var key := event as InputEventKey
+		if key and key.pressed and key.keycode == KEY_F7:
+			requested = true
+
+
 var root: Window
 var session: SessionState
 var peer := Peer.new()
@@ -37,14 +47,16 @@ func _setup() -> void:
 	peer.host_state = "connected"
 	session.link = peer
 	session.reduced_motion = true
-	root.add_child(world)
-	world.world_profile().floor_plan = Terrace.new()
-	world.add_child(binder)
-	binder.mount(session, world, "")
 	user.add_child(eye)
 	root.add_child(user)
 	card.hide()
 	root.add_child(card)
+	_mount(true)
+	peer.frames.clear()
+
+
+func _add_seat() -> void:
+	world.world_profile().floor_plan = Terrace.new()
 	var seat := Node3D.new()
 	seat.name = "outdoor_seat_terrace"
 	world.get_node("rack").add_child(seat)
@@ -57,6 +69,14 @@ func _setup() -> void:
 	view.name = "View"
 	seat.add_child(view)
 	view.global_transform = VIEW
+
+
+func _mount(outdoors: bool) -> void:
+	root.add_child(world)
+	if outdoors:
+		_add_seat()
+	world.add_child(binder)
+	binder.mount(session, world, "")
 	controls = Desktop.new()
 	world.add_child(controls)
 	controls.setup(world, user, card, binder)
@@ -68,7 +88,6 @@ func _setup() -> void:
 	check(controls.lift.done, "fixture ready")
 	controls.walk.arrive(Transform3D(Basis.IDENTITY, START))
 	eye.look_at(CUSHION)
-	peer.frames.clear()
 
 
 func _teardown() -> void:
@@ -223,4 +242,30 @@ func test_interrupt_a_click_approach_and_stand_before_walking_away() -> void:
 	_click()
 	_settle()
 	check(controls.walk.standing and eye.position == controls.walk.STAND, "click stands without walking to the background")
+	_teardown()
+
+
+func test_switch_world_during_rest_resets_the_shared_eye_and_drops_optional_targets() -> void:
+	var host := SwitchHost.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(host)
+	_setup()
+	_press(KEY_ENTER)
+	_settle()
+	check(controls.walk.resting, "Enter rests")
+	_press(KEY_F7)
+	check(host.requested, "world switch shortcut reaches the host")
+	session.reduced_motion = false
+	root.remove_child(world)
+	check(eye.transform.is_equal_approx(Transform3D(Basis.IDENTITY, controls.walk.STAND)) and eye.fov == 75, "teardown resets the shared lens and camera")
+	world.free()
+	NavigationServer3D.free_rid(map)
+	world = Fixture.SyntheticWorld.new()
+	binder = Binder.new()
+	session.reduced_motion = true
+	_mount(false)
+	binder.changed.emit()
+	_press(KEY_E)
+	_settle()
+	check(controls.walk.standing and user.global_position == START and not controls.pointer.hit(eye.global_position, -eye.global_basis.z), "same gaze in a world without seat markers is unchanged")
+	host.free()
 	_teardown()
