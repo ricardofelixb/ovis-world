@@ -30,6 +30,7 @@ var _scroll_wait := 0.0
 var _hover := ""
 var _speaker := ""
 var _grant_pressed := false
+var _follow_pressed := false
 var _desktop: Desktop
 var _session: SessionState
 var _rig: Rig
@@ -158,6 +159,7 @@ func cancel() -> void:
 	_armed = false
 	voice.cancel()
 	_grant_pressed = false
+	_follow_pressed = false
 	_hand = false
 	_message_until = 0
 	_confirm = HeadsetAudio.Confirmation.NONE
@@ -185,8 +187,9 @@ func _read(delta: float, click: bool) -> void:
 		_grant_pressed = true
 		_message_until = 0
 		reader.request_grant()
-	if _rig.left.stick_click:
+	if _rig.left.stick_click and not _follow_pressed:
 		reader.follow()
+	_follow_pressed = _rig.left.stick_click
 	var y := _rig.right.stick.y
 	if absf(y) < Travel.NEUTRAL:
 		_zoomed = false
