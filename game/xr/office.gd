@@ -61,6 +61,7 @@ func setup(desktop: Desktop, session: SessionState, rig: Rig) -> void:
 	desktop.xr_place = _place
 	rig.cancelled.connect(cancel)
 	desktop.xr_frame.connect(advance)
+	desktop._binder.changed.connect(_check_directory)
 
 
 func _exit_tree() -> void:
@@ -79,10 +80,22 @@ func _arrival() -> Travel.Destination:
 	return Travel.Destination.new(at, Vector3.INF, at)
 
 
-func _floor(mark: Array) -> Travel.Destination:
+func _check_directory() -> void:
+	if _menu != Menu.FLOORS:
+		return
+	for i in _marks.size():
+		if not _matches(_page + i + 1, _marks[i]):
+			panel.disable(i)
+
+
+func _matches(number: int, mark: Array) -> bool:
 	var binder := _desktop._binder
-	var number := binder.seating.find_floor(mark)
-	if not number or number == binder.current_floor:
+	return number <= binder.floors.size() and binder.seating.bookmark(number) == mark
+
+
+func _floor(number: int, mark: Array) -> Travel.Destination:
+	var binder := _desktop._binder
+	if not _matches(number, mark) or number == binder.current_floor:
 		return null
 	_from_floor = binder.current_floor
 	_desktop.lift.cancel_restore()
@@ -225,7 +238,7 @@ func _choose(index: int) -> void:
 			_open(Menu.FLOORS)
 		else:
 			_open(Menu.NONE)
-			travel.request_relocation(_floor.bind(_marks[index]))
+			travel.request_relocation(_floor.bind(_page + index + 1, _marks[index]))
 		return
 	match index:
 		Choice.SNAP:

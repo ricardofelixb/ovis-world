@@ -11,6 +11,7 @@ var hint: Label3D
 var _buttons: Array[Label3D] = []
 var _dot: Label3D
 var _selected := -1
+var _disabled: Array[int] = []
 
 
 func _ready() -> void:
@@ -60,6 +61,7 @@ func _label(at: Vector2, points: int) -> Label3D:
 
 func show_choices(labels: PackedStringArray) -> void:
 	_selected = -1
+	_disabled.clear()
 	_dot.hide()
 	while _buttons.size() < labels.size():
 		var label := _label(Vector2.ZERO, 40)
@@ -74,6 +76,17 @@ func show_choices(labels: PackedStringArray) -> void:
 			item.position = Vector3(0.26 if i % 2 else -0.26, 0.19 - floorf(i * 0.5) * 0.112, 0)
 
 
+func disable(index: int) -> void:
+	if index in _disabled:
+		return
+	_disabled.append(index)
+	var item := _buttons[index]
+	item.text = "Unavailable"
+	item.modulate = Color("8191a3")
+	if _selected == index:
+		_selected = -1
+
+
 func point(origin: Vector3, direction: Vector3) -> int:
 	var at := to_local(origin)
 	var ray := global_basis.inverse() * direction
@@ -86,7 +99,7 @@ func point(origin: Vector3, direction: Vector3) -> int:
 		for i in _buttons.size():
 			var item := _buttons[i]
 			var offset := p - item.position
-			if item.visible and Rect2(-BUTTON / 2, BUTTON).has_point(Vector2(offset.x, offset.y)):
+			if item.visible and i not in _disabled and Rect2(-BUTTON / 2, BUTTON).has_point(Vector2(offset.x, offset.y)):
 				hit = i
 				break
 	if hit != _selected:
