@@ -274,7 +274,8 @@ func test_guest_lean_keeps_the_panel_in_front_of_the_monitor_for_both_eyes() -> 
 	var panel := reader.panel
 	check(panel.visible, "panel open after leaning")
 	var width := panel.global_basis.x.length() * panel.get_aabb().size.x
-	check(width >= screen.get_aabb().size.x, "avoid a second border of live text outside the panel")
+	var glass := screen.get_aabb().size.x
+	check(width > glass or is_equal_approx(width, glass), "avoid a second border of live text")
 	for side: float in [-0.032, 0.032]:
 		eye.global_position = head.origin + head.basis.x * side
 		check(reader.validate(), "valid seated watch")
