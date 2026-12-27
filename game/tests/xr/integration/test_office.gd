@@ -1,32 +1,11 @@
 extends "res://tests/interaction/desktop_case.gd"
 
 const Fake = preload("../launch.gd")
-const Wire = preload("res://tests/cards/test_desk.gd").Peer
+const Wire = preload("../speech/test_voice_actions.gd").AudioPeer
 const Rig = preload("res://xr/rig.gd")
 const Office = preload("res://xr/office.gd")
 
-class Audio extends Office.HeadsetAudio.Devices:
-	var inputs := PackedStringArray(["Default", "Monitor of WiVRn", "WiVRn(microphone)"])
-	var outputs := PackedStringArray(["Default", "WiVRn"])
-	var mic := "Desktop mic"
-	var speakers := "Desktop speakers"
-	var scans := 0
-
-	func available(input: bool) -> PackedStringArray:
-		scans += 1
-		return inputs if input else outputs
-
-	func current(input: bool) -> String:
-		return mic if input else speakers
-
-	func select(input: bool, device: String) -> void:
-		if input:
-			mic = device
-		else:
-			speakers = device
-
-
-var devices := Audio.new()
+var devices: Fake.Audio
 var office: Office
 var app: Fake.Launch
 var session: SessionState
@@ -46,7 +25,7 @@ func _mount() -> void:
 	app = Fake.launch("vr-arrival")
 	controls = app.desktop
 	office = controls.get_node("QuestOffice") as Office
-	office.voice.devices = devices
+	devices = app.audio
 	controls.gaze_voice.mic.stream = null
 	controls.terminal.mic.stream = null
 	binder = controls._binder
@@ -323,16 +302,25 @@ func _opt_in() -> void:
 func _talk() -> void:
 	rig.right.primary = true
 	_tick(2)
-	var pcm := PackedVector2Array()
-	pcm.resize(4000)
-	pcm.fill(Vector2.ONE)
 	var mic := controls.gaze_voice.mic if session.focused_agent_key.is_empty() else controls.terminal.mic
-	mic.feed(pcm, 16000)
+	if not mic.recording:
+		return
+	check(mic.external_input and not mic.playing and mic.indicator_visible(), "only the visible external mic can start")
+	var deadline := Time.get_ticks_msec() + 1500
+	while mic.external_input and mic.samples < 4000 and Time.get_ticks_msec() < deadline:
+		OS.delay_msec(2)
+		_tick()
+	check(mic.samples == 4000 and mic.indicator_visible(), "PipeWire supplied all samples under the stereo indicator")
 
 
 func _release() -> void:
 	rig.right.primary = false
 	_tick(2)
+	var deadline := Time.get_ticks_msec() + 1500
+	while (office.voice.mic_active or not devices.pipes.stopped()) and Time.get_ticks_msec() < deadline:
+		OS.delay_msec(2)
+		_tick()
+	check(devices.pipes.stopped(), "monitor and recorder stopped")
 
 
 func test_sampled_controllers_cannot_keep_recording_on_an_inactive_eye() -> void:
@@ -429,6 +417,7 @@ func test_live_route_waits_for_stereo_and_interrupts_once_through_handoff() -> v
 	check(app.lines == ["OVIS_VR_ROUTE ready", "OVIS_VR_ROUTE interrupted"], "one interruption through teardown")
 	check(not app.desktop.rig and app.desktop.eye.is_current(), "desktop eye restored")
 	check(devices.mic == "Desktop mic" and devices.speakers == "Desktop speakers", "audio devices restored")
+	check(devices.pipes.commands.size() == 2 and devices.pipes.stopped(), "handoff reaps both live children")
 	_close()
 
 
@@ -473,6 +462,7 @@ func test_desk_grant_and_enter_are_separate_from_insertion() -> void:
 	check(controls.terminal.mic.recording and _button("MIC") != null, "dedicated desk mic")
 	_release()
 	check(peer.clips.size() == 1 and _frames("terminal.key").is_empty(), "only insertion")
+	check(peer.last_wav.slice(44) == "Az".repeat(4000).to_ascii_buffer(), "insert only the captured headset PCM")
 	if peer.clips:
 		peer.received.emit({"type":"voice.end", "clip_id":peer.clips[0], "error":""})
 	_tick(2)
@@ -494,7 +484,7 @@ func test_roaming_hold_needs_a_visible_fresh_send_and_live_audio() -> void:
 	var point := controls._people[key].bounds.get_center()
 	_aim(point)
 	_talk()
-	check(not controls.gaze_voice.mic.recording, "starts disabled")
+	check(not controls.gaze_voice.mic.recording and devices.pipes.commands.is_empty(), "no process before consent")
 	_release()
 	_opt_in()
 	check(devices.mic == "WiVRn(microphone)" and devices.speakers == "WiVRn", "select enumerated pair")
@@ -526,6 +516,7 @@ func test_roaming_hold_needs_a_visible_fresh_send_and_live_audio() -> void:
 	_tick()
 	_choose("Send")
 	check(peer.clips.size() == 1 and _frames("talk.begin").size() == 1, "one remote submission")
+	check(peer.last_wav.slice(44) == "Az".repeat(4000).to_ascii_buffer(), "send only the last headset take")
 	_close()
 	check(devices.mic == "Desktop mic" and devices.speakers == "Desktop speakers", "restore prior devices")
 
