@@ -93,7 +93,7 @@ const DECK_BLOCKS := [
 	Rect2(6.25, -9.0, 2.0, 2.25), # inner lounger
 	Rect2(8.25, -8.0, 0.5, 1.25), # table
 	Rect2(8.75, -9.0, 2.0, 2.25), # outer lounger
-	Rect2(10.5, -8.75, 1.0, 1.0), # floor lantern
+	Rect2(10.5, -8.75, 1.0, 2.0), # outer lantern and sealed pocket behind it
 ]
 
 var _glass_door: Dictionary = {}
