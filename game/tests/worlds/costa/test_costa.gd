@@ -338,13 +338,33 @@ func test_pool_terrace_round_trip() -> void:
 	var arrival := walk.body.global_transform
 	# Simulated walk steps run without the normal physics frame flush.
 	var sliders := world.find_children("Slider*", "StaticBody3D", true, false)
+	var update_glass := func() -> void:
+		world.notification(Node.NOTIFICATION_PROCESS)
+		for panel: StaticBody3D in sliders:
+			panel.force_update_transform()
+	_check_glazing(walk, space, query, update_glass)
+	_check_overview_clearance(walk, world, space, query, update_glass)
+	_check_pool_perimeter(plan, space, query)
+	walk.arrive(arrival)
+	var seats := world.find_children("outdoor_seat_*", "Node3D", true, false)
+	check(seats.size() == 4, "Four teak loungers")
+	for seat: Node3D in seats:
+		_check_lounger(seat, plan, space)
+		var approach := (seat.get_node("Approach") as Marker3D).global_position
+		_walk_clear(walk, approach, space, query, update_glass)
+		_walk_clear(walk, arrival.origin, space, query, update_glass)
+	_check_manual_crossings(walk, update_glass)
+	view.free()
+
+
+func _check_glazing(walk: Walk, space: PhysicsDirectSpaceState3D, query: PhysicsShapeQueryParameters3D,
+		update_glass: Callable) -> void:
+	var arrival := walk.body.global_transform
 	for side: float in [-1.0, 1.0]:
 		var ray := PhysicsRayQueryParameters3D.create(Vector3(side * 0.42, 1.4, -5.6), Vector3(side * 0.42, 1.4, -7))
 		check(not space.intersect_ray(ray).is_empty(), "Closed sliding glass stops a ray on both leaves")
 		walk.arrive(Transform3D(Basis.IDENTITY, Vector3(0, 0, -6.2 + side * 1.1)))
-		world.notification(Node.NOTIFICATION_PROCESS)
-		for panel: StaticBody3D in sliders:
-			panel.force_update_transform()
+		update_glass.call()
 		query.transform.origin = Vector3(0.5 * side, 0.93, -6.2 + side * 0.7)
 		query.motion = Vector3(0, 0, -side * 1.4)
 		check(space.cast_motion(query)[0] == 1.0, "Approaching from either side clears glass and bronze")
@@ -352,27 +372,27 @@ func test_pool_terrace_round_trip() -> void:
 		ray.to.x = ray.from.x
 		check(not space.intersect_ray(ray).is_empty(), "Fixed sidelights still block passage")
 		walk.arrive(arrival)
-		world.notification(Node.NOTIFICATION_PROCESS)
-		for panel: StaticBody3D in sliders:
-			panel.force_update_transform()
-	# An overview camera must not close the leaves on a stationary player.
+		update_glass.call()
+
+
+func _check_overview_clearance(walk: Walk, world: Node3D, space: PhysicsDirectSpaceState3D,
+		query: PhysicsShapeQueryParameters3D, update_glass: Callable) -> void:
 	walk.arrive(Transform3D(Basis.IDENTITY, Vector3(0, 0, -6.2)))
-	world.notification(Node.NOTIFICATION_PROCESS)
+	update_glass.call()
 	var overview := Camera3D.new()
 	world.add_child(overview)
 	overview.position.y = 15
 	overview.make_current()
-	world.notification(Node.NOTIFICATION_PROCESS)
-	for panel: StaticBody3D in sliders:
-		panel.force_update_transform()
+	update_glass.call()
 	query.motion = Vector3.ZERO
 	query.transform.origin = Vector3(0, 0.93, -6.2)
 	check(space.intersect_shape(query).is_empty(), "Overview leaves a player in the doorway clear")
 	overview.free()
 	walk.eye.make_current()
-	world.notification(Node.NOTIFICATION_PROCESS)
-	for panel: StaticBody3D in sliders:
-		panel.force_update_transform()
+	update_glass.call()
+
+
+func _check_pool_perimeter(plan: CostaFloor, space: PhysicsDirectSpaceState3D, query: PhysicsShapeQueryParameters3D) -> void:
 	# The grid includes remote pot and console edges beyond its nominal bounds.
 	var perimeter_ok := true
 	var vertices := plan.vertices
@@ -386,38 +406,41 @@ func test_pool_terrace_round_trip() -> void:
 				perimeter_ok = perimeter_ok and (absf(point.x) <= 0.5 or plan.is_outdoors(point))
 			perimeter_ok = perimeter_ok and point.z <= 6.0 and point.z >= -9.25
 	check(perimeter_ok, "Every grid face stays on stone, including the far west windows")
-	walk.arrive(arrival)
-	var seats := world.find_children("outdoor_seat_*", "Node3D", true, false)
-	check(seats.size() == 4, "Four teak loungers")
-	for seat: Node3D in seats:
-		var approach := (seat.get_node("Approach") as Marker3D).global_position
-		var eye := (seat.get_node("View") as Marker3D).global_transform
-		var center := seat.global_position
-		var cushion := space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3.UP, center - Vector3.UP))
-		var hit: Vector3 = cushion.get("position", Vector3.INF)
-		check(center.distance_to(hit) < 0.06, "Hit marker on linen")
-		check(seat.scale.is_equal_approx(Vector3.ONE) and eye.origin.y > 1.05 and eye.origin.y < 1.35
-			and eye.basis.z.z > 0.9 and eye.basis.y.y > 0.98, "Seated at cushion height facing the cove")
-		check(space.intersect_ray(PhysicsRayQueryParameters3D.create(eye.origin, eye.origin - eye.basis.z * 8)).is_empty(),
-			"Clear sightline over the parapet")
-		check(plan.is_outdoors(eye.origin) and plan.is_outdoors(approach)
-			and not plan.is_outdoors(Vector3(center.x, 1, -5)), "Seat and approach outside glass")
-		for destination: Vector3 in [approach, arrival.origin]:
-			check(walk.go(destination), "Click route to %s" % destination)
-			for i in 600:
-				var before := walk.body.global_position
-				walk.step(0.05, Vector2.ZERO)
-				world.notification(Node.NOTIFICATION_PROCESS)
-				for panel: StaticBody3D in sliders:
-					panel.force_update_transform()
-				query.transform.origin = before + Vector3.UP * 0.93
-				query.motion = walk.body.global_position - before
-				if space.cast_motion(query)[0] < 1.0 or not space.intersect_shape(query).is_empty():
-					check(false, "Obstruction at %s on route to %s" % [before, destination])
-					break
-				if not walk.moving:
-					break
-			check(walk.body.global_position.distance_to(destination) < 0.04, "Walk reaches %s" % destination)
+
+
+func _check_lounger(seat: Node3D, plan: CostaFloor, space: PhysicsDirectSpaceState3D) -> void:
+	var approach := (seat.get_node("Approach") as Marker3D).global_position
+	var eye := (seat.get_node("View") as Marker3D).global_transform
+	var center := seat.global_position
+	var cushion := space.intersect_ray(PhysicsRayQueryParameters3D.create(center + Vector3.UP, center - Vector3.UP))
+	var hit: Vector3 = cushion.get("position", Vector3.INF)
+	check(center.distance_to(hit) < 0.06, "Hit marker on linen")
+	check(seat.scale.is_equal_approx(Vector3.ONE) and eye.origin.y > 1.05 and eye.origin.y < 1.35
+		and eye.basis.z.z > 0.9 and eye.basis.y.y > 0.98, "Seated at cushion height facing the cove")
+	check(space.intersect_ray(PhysicsRayQueryParameters3D.create(eye.origin, eye.origin - eye.basis.z * 8)).is_empty(),
+		"Clear sightline over the parapet")
+	check(plan.is_outdoors(eye.origin) and plan.is_outdoors(approach)
+		and not plan.is_outdoors(Vector3(center.x, 1, -5)), "Seat and approach outside glass")
+
+
+func _walk_clear(walk: Walk, destination: Vector3, space: PhysicsDirectSpaceState3D,
+		query: PhysicsShapeQueryParameters3D, update_glass: Callable) -> void:
+	check(walk.go(destination), "Click route to %s" % destination)
+	for i in 600:
+		var before := walk.body.global_position
+		walk.step(0.05, Vector2.ZERO)
+		update_glass.call()
+		query.transform.origin = before + Vector3.UP * 0.93
+		query.motion = walk.body.global_position - before
+		if space.cast_motion(query)[0] < 1.0 or not space.intersect_shape(query).is_empty():
+			check(false, "Obstruction at %s on route to %s" % [before, destination])
+			break
+		if not walk.moving:
+			break
+	check(walk.body.global_position.distance_to(destination) < 0.04, "Walk reaches %s" % destination)
+
+
+func _check_manual_crossings(walk: Walk, update_glass: Callable) -> void:
 	for blocked: Vector3 in [Vector3(0, 0, -10), Vector3(0, 0, -12), Vector3(3.3, 0, -8.2),
 			Vector3(8.55, 0, -7.42), Vector3(-5.45, 0, -7.02), Vector3(-7.25, 0, -7.62), Vector3(13, 0, -8)]:
 		check(not walk.go(blocked), "No walk onto %s" % blocked)
@@ -425,17 +448,16 @@ func test_pool_terrace_round_trip() -> void:
 		walk.arrive(Transform3D(Basis.IDENTITY, Vector3(x, 0, -5.55)))
 		for i in 90:
 			walk.step(0.05, Vector2.UP, true)
-			world.notification(Node.NOTIFICATION_PROCESS)
+			update_glass.call()
 		var end := walk.body.global_position
 		if x == 0.0:
 			check(end.z < -7 and end.z > -9.72, "Sprint stops on limestone before pool")
 			for i in 90:
 				walk.step(0.05, Vector2.DOWN, true)
-				world.notification(Node.NOTIFICATION_PROCESS)
+				update_glass.call()
 			check(walk.body.global_position.z > -5, "Manual return through door")
 		else:
 			check(end.z > -6, "Manual input cannot cross the fixed glass at %s" % x)
-	view.free()
 
 
 func test_costa_room_signs_double_sided_neons_and_cutaway() -> void:
