@@ -1140,6 +1140,57 @@ func test_break_walk_reverses_and_vacancy_offers_recall() -> void:
 	NavigationServer3D.free_rid(map)
 
 
+func test_alt_d_recall_keeps_the_player_in_place_without_terminal_control() -> void:
+	for mode: String in ["standing", "laptop", "reversal", "swap"]:
+		_office()
+		var map := _navigation_map()
+		var binder := loader.binder
+		var chord := _key(KEY_D)
+		chord.alt_pressed = true
+		session.reduced_motion = mode != "reversal"
+		controls._aim = controls._people["a"]
+		root.push_input(chord)
+		if mode == "reversal":
+			binder._process(1.4)
+		else:
+			controls._jump_to("a")
+		if mode in ["laptop", "swap"]:
+			root.push_input(_key(KEY_E))
+			check(controls.walk.seated, "E opens laptop before " + mode)
+		if mode == "swap":
+			var agents := session.mirror.agents.duplicate(true)
+			var lead: Dictionary = agents.c
+			for i in 11:
+				var id := "p%d" % i
+				agents[id] = lead.merged({"key":id, "paneId":id, "terminalId":id}, true)
+			_roster(agents)
+		var before := controls.walk.body.global_position
+		var eye := controls.walk.eye.global_transform
+		session.reduced_motion = false
+		peer.frames.clear()
+		root.push_input(chord)
+		if mode == "swap":
+			check(controls.breaks.visible, "Alt+D offers a swap")
+			root.push_input(_key(KEY_ENTER))
+		check(controls.walk.eye.global_transform.is_equal_approx(eye), mode + ": no camera cut")
+		check(not controls._fade.visible, mode + ": no travel fade")
+		for i in 120:
+			controls.advance(1.0 / 60)
+			binder._process(1.0 / 60)
+		var slot := binder.seating.location("a").y
+		check(slot <= 12 and binder.stations[slot - 1].trip != null, mode + ": walking back")
+		check(before.is_equal_approx(controls.walk.body.global_position) and controls._roaming()
+			and session.focused_agent_key.is_empty(), mode + ": free to watch the walk")
+		for frame: Dictionary in peer.frames:
+			var kind: String = frame.type
+			check(kind not in ["terminal.begin", "terminal.resize"] and
+				(kind != "focus.set" or frame.agent_key == null), mode + ": " + str(frame))
+		check(not _leaked(), mode + ": no terminal input")
+		controls._cancel()
+		_teardown()
+		NavigationServer3D.free_rid(map)
+
+
 func test_full_floor_swap_uses_the_selected_lead_and_keeps_both_sessions() -> void:
 	_office()
 	var map := _navigation_map()
