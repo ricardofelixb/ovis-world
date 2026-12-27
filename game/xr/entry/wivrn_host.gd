@@ -21,10 +21,11 @@ func native_prefix() -> String:
 	return ""
 
 
+func dashboard_running() -> bool:
+	return _dashboard > 0 and OS.is_process_running(_dashboard)
+
+
 func launch(program: String, arguments: PackedStringArray) -> bool:
-	# A second request can arrive while the first dashboard is still starting.
-	if _dashboard > 0 and OS.is_process_running(_dashboard):
-		return true
 	_dashboard = OS.create_process(program, arguments)
 	return _dashboard > 0
 

@@ -16,6 +16,7 @@ enum Step { IDLE, OWNER, FLATPAK, LINK, RECHECK, WAIT, STATUS, SOCKETS, CONFIRM 
 var host := preload("res://xr/entry/wivrn_host.gd").new()
 var _step := Step.IDLE
 var _deadline := 0
+var _starting_until := 0
 var _manifest := ""
 var _native := ""
 var _linked_library := ""
@@ -102,20 +103,26 @@ func _installed_library(prefix: String) -> bool:
 
 
 func _start_dashboard() -> void:
+	# Cancellation can leave a launch in flight. WiVRn keeps the window open
+	# even on server failure, so only reuse it during the original startup.
+	if host.ticks() < _starting_until and host.dashboard_running():
+		_deadline = _starting_until
+	elif not _spawn_dashboard():
+		_fail("Can't open the WiVRn dashboard. Start WiVRn and retry.")
+		return
+	_starting_until = _deadline
+	_status(Step.STATUS)
+	progress.emit("Starting WiVRn…")
+
+
+func _spawn_dashboard() -> bool:
 	# The 26.11 dashboard forwards its arguments to wivrn-server and handles
 	# first-run pairing. Never use wivrnctl pair or fetch all D-Bus properties.
 	var args := PackedStringArray(["--no-manage-active-runtime"])
-	var launched := false
 	if _native.is_empty():
-		launched = host.launch("flatpak", PackedStringArray(["run", APP]) + args)
-	else:
-		var dashboard := _native.path_join("bin/wivrn-dashboard")
-		launched = FileAccess.file_exists(dashboard) and host.launch(dashboard, args)
-	if not launched:
-		_fail("Can't open the WiVRn dashboard. Start WiVRn and retry.")
-		return
-	_status(Step.STATUS)
-	progress.emit("Starting WiVRn…")
+		return host.launch("flatpak", PackedStringArray(["run", APP]) + args)
+	var dashboard := _native.path_join("bin/wivrn-dashboard")
+	return FileAccess.file_exists(dashboard) and host.launch(dashboard, args)
 
 
 func _status(step: Step) -> void:
@@ -180,6 +187,8 @@ func _on_owner(ok: bool, output: String) -> void:
 		_fail("Can't check WiVRn. Check busctl and the desktop session bus.")
 		return
 	_server_running = output == "b true"
+	if _server_running:
+		_starting_until = 0
 	if _step == Step.RECHECK:
 		if _server_running:
 			_status(Step.STATUS)
@@ -195,6 +204,8 @@ func _on_owner(ok: bool, output: String) -> void:
 
 
 func _on_status(ok: bool, output: String) -> void:
+	if ok:
+		_starting_until = 0
 	if not ok or not _ready_headset(output):
 		_step = Step.WAIT
 		_next_poll = host.ticks() + POLL_MS
