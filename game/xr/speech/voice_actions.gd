@@ -6,7 +6,7 @@ const SessionState = preload("res://core/session.gd")
 const PENDING_MS := 30000
 
 enum Confirmation { NONE, SEND, ENTER }
-enum Phase { IDLE, RECORDING, PENDING, INSERTING, INSERTED }
+enum Phase { IDLE, RECORDING, PENDING, INSERTING, INSERTED, REPLY }
 
 # Supply levels every frame, including while unfocused. The target is the
 # selected agent key, not the control under the ray on the confirmation panel.
@@ -18,6 +18,7 @@ class Frame:
 	var indicator_visible := false
 	var mic_permitted := false
 	var talk := false
+	var replay := false
 	var cancel := false
 	var trigger := false
 	var pointing := Confirmation.NONE
@@ -50,6 +51,7 @@ var _expires := 0
 var _neutral := false
 var _talk := false
 var _trigger := false
+var _replay := false
 
 
 func _init(session: SessionState, gaze: GazeVoice, desk: DeskInput) -> void:
@@ -73,6 +75,10 @@ func input_device() -> String:
 	return AudioServer.input_device
 
 
+func output_device() -> String:
+	return AudioServer.output_device
+
+
 func now_ms() -> int:
 	return Time.get_ticks_msec()
 
@@ -83,7 +89,8 @@ func _mic_error(frame: Frame) -> String:
 	if not frame.mic_permitted:
 		return "Headset microphone permission required."
 	var device := input_device()
-	if device.to_lower() not in ["wivrn", "wivrn microphone", "wivrn-microphone"] or (_input and device != _input):
+	# WiVRn publishes a PipeWire node name and a human-readable description.
+	if device not in ["wivrn.source", "WiVRn(microphone)"] or (_input and device != _input):
 		return "Select the WiVRn headset microphone."
 	return ""
 
@@ -93,9 +100,12 @@ func cancel(message := "") -> void:
 	if can_cancel:
 		if _seated:
 			_desk.cancel_dictation()
-		elif _gaze.local_take():
+		elif _gaze.local_take() or (_phase == Phase.REPLY and _gaze.reply_active()):
 			_gaze.stop()
-		status = "Draft left in terminal." if _phase == Phase.INSERTED else "Cancelled."
+		match _phase:
+			Phase.REPLY: status = "Stopped. A sent message may still complete."
+			Phase.INSERTED: status = "Draft left in terminal."
+			_: status = "Cancelled."
 	if message:
 		status = message
 	_phase = Phase.IDLE
@@ -111,15 +121,36 @@ func update(frame: Frame) -> void:
 		cancel()
 		_seated = frame.seated
 	if not _neutral:
-		_neutral = not frame.talk and not frame.trigger
+		_neutral = not frame.talk and not frame.trigger and not frame.replay
 		_talk = false
 		_trigger = false
+		_replay = false
 		return
 	var pressed := frame.talk and not _talk
 	var confirm := frame.trigger and not _trigger and not frame.talk and frame.pointing == confirmation and can_send
 	_talk = frame.talk
 	_trigger = frame.trigger
-	if not can_cancel and not pressed:
+	var replay := frame.replay and not _replay and not _seated
+	_replay = frame.replay
+	if not can_cancel and not pressed and not replay:
+		return
+	if not _seated and _session.comfort.number("voice") and _session.comfort.number("master") \
+		and output_device() not in ["wivrn.sink", "WiVRn"]:
+		cancel("Select WiVRn as the headset audio output.")
+		return
+	if _phase == Phase.REPLY:
+		if replay:
+			cancel()
+		else:
+			_update_reply()
+		return
+	if replay and not can_cancel and not pressed:
+		var refusal := _gaze.replay(frame.target)
+		if refusal:
+			cancel(refusal)
+		else:
+			_phase = Phase.REPLY
+			_update_reply()
 		return
 	var error := _mic_error(frame)
 	if error:
@@ -174,10 +205,22 @@ func _update_roaming(confirm: bool) -> void:
 			_phase = Phase.PENDING
 			_expires = now_ms() + PENDING_MS
 	elif confirm:
-		_phase = Phase.IDLE
+		_phase = Phase.REPLY
 		_input = ""
 		_gaze.send_local()
+		_update_reply()
+		return
 	status = _gaze.voice_status()
+
+
+func _update_reply() -> void:
+	_gaze.update(true, 0.0)
+	status = _gaze.voice_status()
+	if _gaze.reply_active():
+		recipient = _gaze.recipient()
+	else:
+		_phase = Phase.IDLE
+		recipient = ""
 
 
 func _update_desk(confirm: bool) -> void:
