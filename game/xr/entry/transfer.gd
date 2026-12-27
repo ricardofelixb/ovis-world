@@ -17,6 +17,7 @@ class Processes extends RefCounted:
 		OS.kill(pid)
 
 var receiving := false
+var presented := false
 var host_retired := false
 var active: bool:
 	get: return not _ticket.is_empty()
@@ -81,20 +82,26 @@ func receive(args: PackedStringArray) -> bool:
 
 
 func ready() -> void:
-	if receiving:
-		DirAccess.make_dir_absolute(_ticket + "/ready")
+	if receiving and not presented:
+		presented = DirAccess.make_dir_absolute(_ticket + "/ready") == OK
+
+
+# Race the sender's atomic rename. If it already won, this process owns
+# recovery too, even if OpenXR stopped between drawing and polling.
+func withdraw() -> Result:
+	if presented and DirAccess.dir_exists_absolute(_ticket + "/ready"):
+		DirAccess.remove_absolute(_ticket + "/ready")
+	var owns_host := DirAccess.dir_exists_absolute(_ticket + "/go")
+	cancel()
+	return Result.START if owns_host else Result.QUIT
 
 
 func poll(stop_host: Callable, now := Time.get_ticks_msec()) -> Result:
 	if not active:
 		return Result.WAIT
 	if receiving:
-		if DirAccess.dir_exists_absolute(_ticket + "/go"):
-			cancel()
-			return Result.START
-		if now >= _deadline or not DirAccess.dir_exists_absolute(_ticket):
-			cancel()
-			return Result.QUIT
+		if DirAccess.dir_exists_absolute(_ticket + "/go") or now >= _deadline or not DirAccess.dir_exists_absolute(_ticket):
+			return withdraw()
 		return Result.WAIT
 	if now >= _deadline or not _processes.running(_child) or not DirAccess.dir_exists_absolute(_ticket):
 		cancel()
@@ -106,7 +113,7 @@ func poll(stop_host: Callable, now := Time.get_ticks_msec()) -> Result:
 		host_retired = true
 	if _host > 0 and _processes.running(_host):
 		return Result.WAIT
-	if DirAccess.make_dir_absolute(_ticket + "/go") != OK:
+	if DirAccess.rename_absolute(_ticket + "/ready", _ticket + "/go") != OK:
 		cancel()
 		return Result.FAILED
 	# The recipient now owns the ticket and the next companion.
@@ -129,3 +136,4 @@ func cancel() -> void:
 	_ticket = ""
 	_child = -1
 	receiving = false
+	presented = false

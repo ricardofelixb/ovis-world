@@ -282,7 +282,7 @@ func _route_visible() -> bool:
 
 
 func _watch_route() -> void:
-	if _stopping or _interrupted or _route_ready or _stereo_draw:
+	if _stopping or _interrupted or _route_ready or _stereo_draw or transfer.presented:
 		return
 	if not _route_visible():
 		return
@@ -368,9 +368,13 @@ func stop_xr() -> void:
 	_session.graphics.apply(get_viewport(), get_viewport().find_world_3d().environment)
 	if not _automatic:
 		_fallback("OpenXR session ended.")
-	elif transfer.receiving:
-		_finish()
-	elif transfer.launch(""):
+		return
+	if transfer.receiving:
+		if transfer.withdraw() == Transfer.Result.QUIT:
+			_finish()
+			return
+		_start_host(_session)
+	if transfer.launch(""):
 		set_process(true)
 	else:
 		_return_failed()
