@@ -134,8 +134,10 @@ func _mount_lounger(x: float, yaw: float, aisle: float) -> void:
 	seat.add_child(approach)
 	var eye := Marker3D.new()
 	eye.name = "View"
-	eye.position = Vector3(0, 0.86, 0.68)
-	eye.rotation_degrees.x = -2.5
+	# Sit forward of the raised backrest, high enough for the yacht to
+	# clear the bronze cap rail, with the water and footrest in view.
+	eye.position = Vector3(0, 0.98, 0.53)
+	eye.rotation_degrees.x = -5.5
 	seat.add_child(eye)
 
 
