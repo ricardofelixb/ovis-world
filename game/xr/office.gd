@@ -4,8 +4,16 @@ const Desktop = preload("res://core/interaction/desktop.gd")
 const SessionState = preload("res://core/session.gd")
 const Rig = preload("rig.gd")
 const Travel = preload("travel/travel.gd")
+const Reader = preload("reading/reader.gd")
 
 var travel := Travel.new()
+var reader := Reader.new()
+var _reading := false
+var _enlarged := false
+var _pressed := false
+var _zoomed := false
+var _scroll_wait := 0.0
+var _hover := ""
 var _desktop: Desktop
 var _session: SessionState
 var _rig: Rig
@@ -21,6 +29,8 @@ func setup(desktop: Desktop, session: SessionState, rig: Rig) -> void:
 	_desktop = desktop
 	_session = session
 	_rig = rig
+	add_child(reader)
+	reader.setup(session, desktop._binder, rig.eye, desktop.pointer, desktop.terminal)
 	add_child(travel)
 	travel.bind_rig(rig, rig.eye)
 	_bind_floor()
@@ -89,12 +99,45 @@ func _landed(applied: bool) -> void:
 func cancel() -> void:
 	_armed = false
 	travel.cancel_input()
+	reader.release()
+	_reading = false
+	_enlarged = false
+	_pressed = false
+	_zoomed = false
+	_scroll_wait = 0.0
+	_hover = ""
+
+
+func _read(delta: float, click: bool) -> void:
+	if not reader.validate():
+		cancel()
+		return
+	if click:
+		_enlarged = not _enlarged
+		reader.enlarge(_enlarged)
+	if _rig.left.trigger >= 0.75:
+		reader.request_grant()
+	if _rig.left.stick_click:
+		reader.follow()
+	var y := _rig.right.stick.y
+	if absf(y) < Travel.NEUTRAL:
+		_zoomed = false
+	elif absf(y) >= Travel.ENGAGE and not _zoomed:
+		_zoomed = true
+		reader.zoom(signi(roundi(y)))
+	var stick := _rig.left.stick
+	_scroll_wait -= delta
+	if stick.length() < Travel.NEUTRAL:
+		_scroll_wait = 0.0
+	elif stick.length() >= Travel.ENGAGE and _scroll_wait <= 0.0:
+		reader.scroll(Vector2i(roundi(stick.x * 4), -roundi(stick.y * 3)))
+		_scroll_wait = 0.12
 
 
 func advance(delta: float) -> void:
 	if not _rig.focused or not _rig.input_active or not _session.has_input_focus or not _desktop.lift.done \
 		or not _desktop._link_ready() or _session.link.host_state != "connected":
-		if _armed:
+		if _armed or _reading or travel.relocating:
 			cancel()
 		return
 	if not _armed:
@@ -105,6 +148,19 @@ func advance(delta: float) -> void:
 		cancel()
 		return
 	if not travel.relocating:
+		var right := _rig.right
+		var click := not _pressed and right.trigger >= 0.75
+		_pressed = click or (_pressed and right.trigger > 0.15)
+		var ray := Reader.Aim.new(right.global_position, -right.global_basis.z, _pressed, &"right")
+		_hover = reader.aim(ray)
+		if _reading:
+			_read(delta, click)
+			return
+		if reader.focus_intent():
+			travel.cancel_input()
+			_reading = true
+			_armed = false
+			return
 		# Lift leaves the user in the cab, outside Walk. Step out once, under
 		# cover, unless the wearer already walked onto the navigation map.
 		if _in_cab and travel._floor.ready():

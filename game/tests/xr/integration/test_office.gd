@@ -16,6 +16,7 @@ func _mount() -> void:
 	session = (Engine.get_main_loop() as SceneTree).root.get_node("Session") as SessionState
 	previous = session.link
 	session.link = peer
+	peer.received.connect(session._terminal_frame)
 	peer.mirror = session.mirror
 	app = Fake.launch("vr-arrival")
 	controls = app.desktop
