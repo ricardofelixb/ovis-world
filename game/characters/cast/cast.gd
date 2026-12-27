@@ -612,6 +612,7 @@ func _arm(side: int, engaged: bool, working: bool, asking: bool, joy: float, t: 
 		var pitch := .22 if _species == &"crab" else -.81
 		angle = Vector3(pitch*lift,0,side*lift*(.27+wave*.45))
 	var rate := lerpf(12.0, 30.0, _work_blend) if engaged and not habit_arm else 12.0
+	var shoulder := Vector3(.149*side,.25,.02)
 	var weight := 1.0 if delta == 0 else 1 - exp(-delta*rate)
 	if gait:
 		var spread := 0.24 if _species == &"crab" else 0.215
@@ -621,13 +622,16 @@ func _arm(side: int, engaged: bool, working: bool, asking: bool, joy: float, t: 
 		var reach := Vector3(side * (spread + 0.11 * gait.tuck), 0.105 + 0.06 * absf(swing) + 0.15 * gait.tuck, 0.055 + 0.15 * swing)
 		point = point.lerp(reach, gait.standing)
 		angle = angle.lerp(Vector3(0.56 - swing * 0.36, 0, side * 0.2), gait.standing)
+		if gait.grab > 0.0:
+			var edge := gait.body.affine_inverse() * (gait.ledge + Vector3(0.12 * side, 0, 0))
+			point = point.lerp(shoulder + (edge - shoulder).limit_length(0.22), gait.grab)
+			angle = angle.lerp(Vector3.ZERO, gait.grab)
 		weight = 1.0
 	# Leave settled joints alone at idle and between keyboard bursts.
 	if hand.position.is_equal_approx(point) and hand.rotation.is_equal_approx(angle):
 		return
 	hand.position = hand.position.lerp(point, weight)
 	hand.rotation = hand.rotation.lerp(angle,weight)
-	var shoulder := Vector3(.149*side,.25,.02)
 	var elbow := shoulder.lerp(hand.position,.5)
 	if _species != &"crab":
 		elbow += Vector3(.043*side,-.057,-.013)

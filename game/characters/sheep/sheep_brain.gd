@@ -32,7 +32,7 @@ var gait: Gait:
 	set(value):
 		gait = value
 		if contact:
-			contact.cushion.visible = not gait
+			contact.cushion.visible = not (gait or contact.on_couch)
 			if not gait:
 				_rest_limbs()
 
@@ -63,8 +63,8 @@ func _walk() -> void:
 func _swing_arm(rig: Skeleton3D, suffix: String, side: int) -> void:
 	var swing := side * gait.swing
 	var arm := rig.find_bone("DEF-arm" + suffix)
-	var pitch := 0.84 + swing * 0.46 - gait.tuck * 0.55
-	var out := side * (0.34 + gait.tuck * 0.58)
+	var pitch := lerpf(0.84 + swing * 0.46 - gait.tuck * 0.55, -0.5, gait.grab)
+	var out := side * lerpf(0.34 + gait.tuck * 0.58, 0.15, gait.grab)
 	rig.set_bone_pose_rotation(arm, Quaternion.from_euler(Vector3(pitch, 0, out) * gait.standing))
 	rig.set_bone_pose_rotation(rig.find_bone("DEF-hand" + suffix), Quaternion(Vector3.RIGHT, -0.32 * gait.standing))
 	var ear := rig.find_bone("DEF-ear" + suffix + ".01")

@@ -17,6 +17,8 @@ var phase := 0.0
 var _typing_blend := 0.0
 var pitches := [0.0, 0.0] as Array[float]
 var cushion: MeshInstance3D
+## A couch brings its own cushion.
+var on_couch := false
 var _last_cushion := -1.0
 
 
@@ -53,6 +55,8 @@ func _init(body: Node3D, skeleton: Skeleton3D) -> void:
 		arms.append(ik)
 		_targets.append(target)
 	_pad()
+	on_couch = seat.get_node("../..").has_meta(&"couch")
+	cushion.visible = not on_couch
 
 
 func _level_wrist(i: int) -> void:

@@ -1080,7 +1080,7 @@ func test_recall_retraces_the_sofa_aisle_without_skipping_to_the_gallery() -> vo
 	binder.prepare_lounge()
 	check(binder.move_lead("a", 15, map), "take the sofa behind the library")
 	var sofa := binder.stations[14]
-	var halfway := Vector3(-17.1, 0.12, 1.5)
+	var halfway := Vector3(-17.55, 0.12, 1.75)
 	for i in 1800:
 		if not sofa.trip.advance(1.0 / 60, false) or sofa.cues.actor.global_position.distance_to(halfway) < 0.06:
 			break
@@ -1091,7 +1091,7 @@ func test_recall_retraces_the_sofa_aisle_without_skipping_to_the_gallery() -> vo
 	check(desk.cues.actor.global_position.distance_to(halfway) < 0.12, "turn on the spot")
 	desk.trip.advance(0.9, false)
 	var p := desk.cues.actor.global_position
-	check(absf(p.x - halfway.x) < 0.09 and p.z > halfway.z and p.z < 2.85, "walk back along the aisle")
+	check(absf(p.x - halfway.x) < 0.09 and p.z > halfway.z and p.z < 2.45, "walk back along the aisle")
 	_teardown()
 	NavigationServer3D.free_rid(map)
 
@@ -1255,7 +1255,8 @@ func test_every_laptop_is_reachable_with_a_full_lounge() -> void:
 			controls.breaks.toggle("p%d" % i)
 		controls.breaks.toggle("a")
 		check(binder.seating.location("a").y <= 12, "a full lounge leaves the desk untouched")
-		for frame in 240:
+		# The far couches are half a minute's walk and a climb away.
+		for frame in 320:
 			binder._process(0.1)
 		session.reduced_motion = true
 		for i in binder.seating.LOUNGE_SEATS:

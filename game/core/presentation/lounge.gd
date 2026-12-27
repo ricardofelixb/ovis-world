@@ -18,24 +18,60 @@ const SELVA := [
 	Vector3(-17.05, PI / 2, -0.35), Vector3(-13.85, -PI / 2, -0.35), Vector3(-15.5, 0.16, -2.02),
 ]
 
+## Floor waypoints from the gallery round the coffee tables to each couch. The
+## navigation mesh stops short of them all.
+const MERIDIAN_ROUTES := [
+	[Vector2(13.4, -2.85)], [Vector2(13.4, -1.25)],
+	# Behind the library the gallery is cut off, so these two come from the south.
+	[Vector2(-17.1, 2.85), Vector2(-17.55, 2.2), Vector2(-17.55, 1.3), Vector2(-16.52, -0.72), Vector2(-16.19, -0.92), Vector2(-15.9, -1.0)],
+	[Vector2(-17.1, 2.85), Vector2(-17.55, 2.2), Vector2(-17.55, 1.3), Vector2(-16.52, -0.72), Vector2(-16.19, -0.92), Vector2(-15.9, -1.0)],
+	[Vector2(-13.0, 1.6), Vector2(-14.02, 0.75)],
+	[Vector2(-13.0, 1.6), Vector2(-14.25, 0.95), Vector2(-15.0, 0.75)],
+	[Vector2(-13.0, 1.6), Vector2(-14.25, 0.95)],
+]
+const HEARTH_ROUTES := [
+	[Vector2(13.2, -2.55)], [Vector2(13.2, -1.0), Vector2(14.2, -1.05)],
+	[Vector2(-12.85, -1.3), Vector2(-14.5, -1.35), Vector2(-15.06, -1.38)],
+	[Vector2(-12.85, -1.3), Vector2(-14.5, -1.35)],
+	[Vector2(-12.85, -1.3), Vector2(-14.5, -1.35), Vector2(-16.4, -1.0)],
+	[Vector2(-12.85, -1.3), Vector2(-14.5, -1.05), Vector2(-14.5, -0.5)],
+	[Vector2(-12.85, -1.3), Vector2(-14.5, -1.35), Vector2(-16.25, -0.95), Vector2(-16.25, 0.45)],
+]
+const SELVA_ROUTES := [
+	[Vector2(13.2, -2.75)], [Vector2(13.2, -0.9)],
+	[Vector2(-12.85, 0.9), Vector2(-14.5, 0.85), Vector2(-15.06, 0.85)],
+	[Vector2(-12.85, 0.9), Vector2(-14.5, 0.85)],
+	[Vector2(-12.85, 0.9), Vector2(-14.5, 0.85), Vector2(-16.45, 0.6)],
+	[Vector2(-12.85, -1.2), Vector2(-14.45, -1.0)],
+	[Vector2(-12.85, -1.0), Vector2(-13.9, -1.05)],
+]
+
 
 var approach: Vector3
-var aisle := PackedVector3Array()
+var height := 0.46
+## Gallery to the spot in front of the cushion where a pet starts climbing.
+var route := PackedVector3Array()
 
 
 func _init(world: StringName, index: int) -> void:
 	var seats := MERIDIAN if world == &"meridian" else SELVA if world == &"selva" else HEARTH
 	var seat: Vector3 = seats[index]
+	set_meta(&"couch", true)
 	position = Vector3(seat.x, 0, seat.z)
 	rotation.y = seat.y
 	approach = transform * (Vector3.BACK * 2.25)
 	# The sofa backs onto a strip of navigation mesh cut off by the library.
-	# Visitors use the gallery. Mascots pass the coffee table on its west side.
+	# Visitors use the gallery.
 	if world == &"meridian" and index in [5, 6]:
 		approach = Vector3(position.x, 0, 3.05)
-	if world == &"meridian" and index in [2, 3]:
-		aisle = PackedVector3Array([Vector3(-17.1, 0, 2.85), Vector3(-17.1, 0, -0.7), Vector3(position.x, 0, -0.85)])
-	var height := 0.5 if world == &"meridian" else 0.46
+	if world == &"meridian":
+		height = 0.5
+	var routes := MERIDIAN_ROUTES if world == &"meridian" else SELVA_ROUTES if world == &"selva" else HEARTH_ROUTES
+	for point: Vector2 in routes[index]:
+		route.append(Vector3(point.x, 0, point.y))
+	# This armchair stands close to its table.
+	var reach := 0.49 if world == &"meridian" and index == 4 else 0.58
+	route.append(position + transform.basis.z * reach)
 	_anchor(self, "seat_mascot", Vector3.UP * height)
 	_anchor(self, "flag", Vector3(-0.3, height + 0.15, 0.3))
 	var keys := _anchor(self, "keyboard", Vector3(0, height + 0.1, 0.30))

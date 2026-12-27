@@ -5,64 +5,116 @@ const Lounge = preload("lounge.gd")
 const Gait = preload("res://characters/gait.gd")
 const HOP := 0.64
 const RAMP := 0.24
+const CLIMB := 2.0
+## A seated pet holds still this long while its laptop shuts.
+const CLOSING := 0.45
 var _actor: Node3D
 var _path := Curve3D.new()
 var _origin: Transform3D
 var _elapsed := 0.0
 var _length := 0.0
 var _gait: Gait
-var _duration := 0.0
 var _shadow: Decal
 var _turning := false
+var _from: Lounge
+var _to: Lounge
+var _from_u := 0.0
+var _to_u := 0.0
+var _wait := 0.0
+var _lead := HOP
+var _duration := 0.0
+var _tail := HOP
+# Where the pet is on a couch: 0 on the floor in front, 1 settled.
+var _couch: Lounge
+var _u := 0.0
+var _couches: Array[Lounge] = []
 
 
-func _init(actor: Node3D, origin: Transform3D, map: RID, lounge: Lounge, species: StringName) -> void:
+## `previous` is state() of the walk this one replaces, or the couch and u the
+## pet is seated on.
+func _init(actor: Node3D, origin: Transform3D, map: RID, species: StringName, to: Lounge,
+		previous: Dictionary) -> void:
 	_actor = actor
 	_origin = origin
-	_turning = origin.origin.y < 0.23
-	for point in _route(map, lounge, origin.origin, actor.global_position):
+	_to = to
+	_couch = previous.get("couch")
+	_u = previous.get("u", 0.0)
+	var end := actor.global_position
+	var points := PackedVector3Array()
+	var walked: Array[Lounge] = []
+	var earlier: Array = previous.get("couches", [])
+	walked.assign(earlier)
+	if _couch and _couch == to:
+		_to_u = _u
+		_lead = 0.0
+	elif _couch:
+		_from = _couch
+		_from_u = _u
+		_wait = CLOSING if _u >= 1.0 else 0.0
+		_lead = _wait + CLIMB * _from_u
+		points = _leave(map, end)
+	else:
+		_turning = origin.origin.y < 0.23
+		points = _approach(map, origin.origin, end, walked)
+	_couches.assign((walked + [_from, _to]).filter(func(couch: Lounge) -> bool: return couch != null))
+	for point in points:
 		_path.add_point(point)
 	_length = _path.get_baked_length()
+	if to:
+		_tail = CLIMB * (1.0 - _to_u)
+	if _length <= 0.001 and not _from and not to:
+		return
+	_gait = Gait.new(species)
+	actor.set(&"gait", _gait)
 	if _length > 0.001:
-		_gait = Gait.new(species)
-		actor.set(&"gait", _gait)
 		_duration = _length / _gait.speed + RAMP
-		actor.global_transform = origin
-		_shadow = _floor_shadow()
-		if _turning:
-			_gait.hop(1.0, 0.0)
-
-
-# The sofa aisle lies outside the navigation mesh. A recall halfway along
-# it must retrace only the part already walked before rejoining the gallery.
-func _route(map: RID, lounge: Lounge, start: Vector3, end: Vector3) -> PackedVector3Array:
-	var aisle := lounge.aisle
-	if aisle.is_empty():
-		return NavigationServer3D.map_get_path(map, start, end, true)
-	var to_sofa := end.distance_to(lounge.global_position) < 0.7
-	var route := PackedVector3Array()
+	actor.global_transform = origin
+	_shadow = _floor_shadow()
 	if _turning:
-		var ground := Vector3(start.x, 0, start.z)
-		for i in range(1, aisle.size()):
-			var nearest := Geometry3D.get_closest_point_to_segment(ground, aisle[i - 1], aisle[i])
+		_gait.hop(1.0, 0.0)
+
+
+func state() -> Dictionary:
+	return {"couch": _couch, "u": _u} if _couch else {"couches": _couches}
+
+
+func _leave(map: RID, end: Vector3) -> PackedVector3Array:
+	var out := _from.route.duplicate()
+	out.reverse()
+	if not _to:
+		out.append_array(NavigationServer3D.map_get_path(map, _from.route[0], end, true))
+		return out
+	# Neighbouring couches share the first part of their routes.
+	var shared := 0
+	while shared < mini(_from.route.size(), _to.route.size()) and _from.route[shared] == _to.route[shared]:
+		shared += 1
+	if shared:
+		return out.slice(0, out.size() - shared + 1) + _to.route.slice(shared)
+	out.append_array(NavigationServer3D.map_get_path(map, _from.route[0], _to.route[0], true))
+	return out + _to.route
+
+
+# A recall between the gallery and a couch must retrace only the part already
+# walked, or finish it, rather than cut through the furniture.
+func _approach(map: RID, start: Vector3, end: Vector3, couches: Array[Lounge]) -> PackedVector3Array:
+	var head := PackedVector3Array()
+	var ground := Vector3(start.x, 0, start.z)
+	for couch in couches if _turning else ([] as Array[Lounge]):
+		for i in range(1, couch.route.size()):
+			var nearest := Geometry3D.get_closest_point_to_segment(ground, couch.route[i - 1], couch.route[i])
 			if ground.distance_to(nearest) > 0.1:
 				continue
-			route.append(ground)
-			if to_sofa:
-				route.append_array(aisle.slice(i))
-				return route
+			head.append(ground)
+			if couch == _to:
+				return head + couch.route.slice(i)
 			for j in range(i - 1, -1, -1):
-				route.append(aisle[j])
-			start = aisle[0]
+				head.append(couch.route[j])
+			start = couch.route[0]
 			break
-	elif start.distance_to(lounge.global_position) < 0.7:
-		route = aisle.duplicate()
-		route.reverse()
-		start = route[-1]
-	route.append_array(NavigationServer3D.map_get_path(map, start, aisle[0] if to_sofa else end, true))
-	if to_sofa:
-		route.append_array(aisle)
-	return route
+		if head:
+			break
+	head.append_array(NavigationServer3D.map_get_path(map, start, _to.route[0] if _to else end, true))
+	return head + _to.route if _to else head
 
 
 func finish() -> void:
@@ -75,22 +127,29 @@ func finish() -> void:
 
 func advance(delta: float, reduced: bool) -> bool:
 	_elapsed += delta
-	var time := _elapsed - HOP
-	if reduced or not _gait or time >= _duration + HOP or not is_instance_valid(_actor):
+	var time := _elapsed - _lead
+	if reduced or not _gait or time >= _duration + _tail or not is_instance_valid(_actor):
 		finish()
 		return false
-	if time < 0 and _turning:
+	if time < 0 and _from:
+		_climb(_from, _from_u - maxf(0, _elapsed - _wait) / CLIMB, _heading(0))
+	elif time < 0 and _turning:
 		_turn(_elapsed / HOP)
 	elif time < 0:
 		_hop(_origin, 0, _elapsed / HOP)
-	elif time > _duration:
-		_hop(_actor.get_parent_node_3d().global_transform, _length, 1 - (time - _duration) / HOP)
-	else:
+	elif time < _duration:
+		_couch = null
 		var ramp := minf(RAMP, _duration * 0.5)
 		var near_end := minf(time, _duration - time)
 		var travel := near_end * near_end / (2 * ramp) if near_end < ramp else near_end - ramp * 0.5
 		var distance := _length * travel / (_duration - ramp)
 		_stride(distance if time < _duration * 0.5 else _length - distance)
+	elif _to:
+		_climb(_to, _to_u + (time - _duration) / CLIMB,
+			_heading(_length) if _duration > 0 else _to.global_basis)
+	else:
+		_couch = null
+		_hop(_actor.get_parent_node_3d().global_transform, _length, 1 - (time - _duration) / HOP)
 	_shade()
 	return true
 
@@ -100,6 +159,50 @@ func _heading(distance: float) -> Basis:
 	var forward := _path.sample_baked(minf(_length, distance + 0.27)) - _path.sample_baked(maxf(0, distance - 0.27))
 	forward.y = 0
 	return Basis.looking_at(-forward) if not forward.is_zero_approx() else _origin.basis
+
+
+# Turn to the couch, step up, turn round on the cushion and settle back.
+# Read backwards to get down.
+func _climb(couch: Lounge, u: float, floor_heading: Basis) -> void:
+	_couch = couch
+	_u = clampf(u, 0, 1)
+	u = _u
+	var sofa := couch.global_transform
+	var out := sofa.basis.orthonormalized()
+	var into := out * Basis(Vector3.UP, PI)
+	var height := couch.height
+	var front := couch.to_local(couch.route[-1]).z
+	var sit := smoothstep(0.82, 0.96, u)
+	var depth := front - 0.06 * smoothstep(0.18, 0.4, u) - (front - 0.16) * smoothstep(0.44, 0.66, u)
+	var facing := floor_heading.orthonormalized().slerp(into, smoothstep(0, 0.16, u)) if u < 0.66 \
+		else into * Basis(Vector3.UP, PI * smoothstep(0.66, 0.82, u))
+	var frame := Transform3D(facing, sofa * Vector3(0, height * smoothstep(0.2, 0.5, u), lerpf(depth, 0, sit)))
+	var stand := 1.0 - smoothstep(0.84, 0.98, u)
+	var lean := 0.22 * sin(PI * smoothstep(0.2, 0.6, u)) + 0.16 * sin(PI * smoothstep(0.82, 1.0, u))
+	var dip := 0.02 * sin(PI * smoothstep(0.1, 0.3, u)) + 0.012 * sin(PI * smoothstep(0.86, 1.0, u))
+	var pose := Transform3D(Basis(Vector3.RIGHT, lean), Vector3.UP * (_gait.height * stand - dip))
+	var feet := PackedVector3Array()
+	for side: int in [-1, 1]:
+		feet.append(_footing(frame, sofa, side, u, front, height))
+	var ledge := frame.affine_inverse() * (sofa * Vector3(0, height + 0.02, 0.3))
+	_gait.climb(pose, stand, feet, ledge, smoothstep(0.16, 0.3, u) * (1.0 - smoothstep(0.46, 0.6, u)))
+	_actor.global_transform = frame * pose
+
+
+# One foot up on to the cushion, then the other, with little steps for turns.
+func _footing(frame: Transform3D, sofa: Transform3D, side: int, u: float, front: float, height: float) -> Vector3:
+	var turn := u / 0.16 if u < 0.16 else (u - 0.66) / 0.16
+	var shuffle := Vector3(0, 0.045 * maxf(0, sin(TAU * turn) * side), 0) if turn > 0 and turn < 1 else Vector3.ZERO
+	if u < 0.16 or u >= 0.82:
+		return shuffle
+	var lead := side > 0
+	var up := smoothstep(0.22, 0.42, u) if lead else smoothstep(0.44, 0.6, u)
+	var from := Vector3(-side * 0.1, 0, front - 0.035)
+	var onto := Vector3(-side * 0.1, height, 0.2 if lead else 0.16)
+	var spot := Vector3(from.x, lerpf(0, height, smoothstep(0, 0.7, up)) + 0.06 * sin(PI * up),
+		lerpf(from.z, onto.z, smoothstep(0.3, 1, up)))
+	var planted := frame.affine_inverse() * (sofa * spot) - Vector3(side * 0.1, 0, 0.035)
+	return planted.lerp(shuffle, smoothstep(0.66, 0.7, u))
 
 
 # Read backwards on arrival. Gather, push off, fold the feet in flight,
@@ -128,6 +231,7 @@ func _stride(distance: float) -> void:
 # A recall in the aisle starts from the live transform. Take three short
 # steps around instead of pretending there's another chair under the pet.
 func _turn(t: float) -> void:
+	_couch = null
 	var steps := _gait.step * 3.0
 	_gait.stride(t * steps, steps)
 	var turn := smoothstep(0, 1, t)
@@ -138,7 +242,7 @@ func _turn(t: float) -> void:
 
 
 # The desk lights don't cast into the aisles. A soft contact on the floor
-# fades away as the pet springs up onto the furniture.
+# fades away as the pet climbs or springs up onto the furniture.
 func _floor_shadow() -> Decal:
 	var shadow := Decal.new()
 	var falloff := GradientTexture2D.new()
