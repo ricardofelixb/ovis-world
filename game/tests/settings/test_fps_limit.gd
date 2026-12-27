@@ -7,6 +7,60 @@ const SessionState = preload("res://core/session.gd")
 var refresh := 359.95
 
 
+# Supply the runtime flag on desktop builds where Presets doesn't declare it yet.
+class StereoPresets extends Presets:
+	var in_vr := false
+
+	func _get(property: StringName) -> Variant:
+		return in_vr if property == &"stereo" else null
+
+	func _set(property: StringName, value: Variant) -> bool:
+		if property != &"stereo":
+			return false
+		in_vr = value == true
+		return true
+
+
+func test_stereo_bypasses_the_desktop_cap_until_handback() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var session := root.get_node("Session") as SessionState
+	var previous := session.graphics
+	var previous_limit := Engine.max_fps
+	var file := "user://test-vr-fps-%s.cfg" % Time.get_ticks_usec()
+	var graphics := StereoPresets.new(file)
+	graphics.fps_limit = 90
+	graphics.save()
+	session.graphics = graphics
+	graphics.set(&"stereo", true)
+	Engine.max_fps = 45
+	refresh = 144.0
+	var card := _open(root)
+	check(Engine.max_fps == 0, "stereo starts uncapped even with a desktop preference")
+	card.hide()
+	refresh = 60.0
+	card.show()
+	check(Engine.max_fps == 0, "moving to a slower display cannot throttle VR")
+	var slider := card.find_child("FPSLimitSlider", true, false) as HSlider
+	slider.value = 30
+	check(Engine.max_fps == 0 and graphics.fps_limit == 90 and Presets.new(file).fps_limit == 90,
+		"a slider event in VR cannot overwrite the desktop limit")
+	card.hide()
+	graphics.set(&"stereo", false)
+	card.refresh_vr_fps()
+	check(Engine.max_fps == 60 and slider.value == 60, "handback applies the cap on the current screen")
+	graphics.set(&"stereo", true)
+	card.refresh_vr_fps()
+	check(Engine.max_fps == 0, "entering VR on an unchanged screen removes the desktop cap")
+	graphics.set(&"stereo", false)
+	refresh = 144.0
+	card.refresh_vr_fps()
+	check(Engine.max_fps == 90 and slider.value == 90, "a faster screen restores the original preference")
+	card.free()
+	session.graphics = previous
+	Engine.max_fps = previous_limit
+	DirAccess.remove_absolute(file)
+
+
 func test_fps_limit_follows_the_display_without_losing_the_saved_cap() -> void:
 	var root := (Engine.get_main_loop() as SceneTree).root
 	var session := root.get_node("Session") as SessionState
