@@ -2,6 +2,7 @@ extends Node3D
 ## Call advance once per rendered frame while this component owns travel input.
 
 const Geometry = preload("geometry.gd")
+const Walk = preload("res://core/interaction/walk.gd")
 const FloorPlan = preload("res://worlds/shared/floor_plan.gd")
 const Pointer = preload("res://core/interaction/pointer.gd")
 
@@ -25,8 +26,11 @@ const ARC_GRAVITY := 12.0
 const ARC_STEP := 0.032
 const DESK_RANGE := 6.0
 const RELEASE_TOLERANCE := 0.15
+const MAX_WALK_DELTA := 1.0 / 30.0
 
 var snap_degrees := SnapAngle.DEGREES_30
+var smooth_walk := false
+var vignette := 0.0
 var preview := Preview.HIDDEN
 var preview_point := Vector3.ZERO
 var preview_arc := PackedVector3Array()
@@ -37,6 +41,7 @@ var _eye: Node3D
 var _wait_neutral := true
 var _turn_held := false
 var _aiming := false
+var _walking := false
 
 
 func bind_rig(origin: Node3D, tracked_eye: Node3D) -> void:
@@ -54,22 +59,31 @@ func bind_floor(walk: NavigationRegion3D, plan: FloorPlan, pointer: Pointer) -> 
 func cancel_input() -> void:
 	_wait_neutral = true
 	_turn_held = false
+	vignette = 0.0
 	_clear_preview()
 
 
-func advance(_delta: float, frame: InputFrame) -> void:
+func advance(delta: float, frame: InputFrame) -> void:
 	if not _usable(frame) or frame.back:
 		cancel_input()
 		return
+	var walking := smooth_walk and not frame.reduced_motion
+	if walking != _walking:
+		_walking = walking
+		cancel_input()
 	if _wait_neutral:
 		if frame.move_stick.length() <= NEUTRAL and frame.turn_stick.length() <= NEUTRAL:
 			_wait_neutral = false
 		return
+	vignette = 0.0
 	if frame.turn_stick.length() <= NEUTRAL:
 		_turn_held = false
 	if not _aiming and not _turn_held and absf(frame.turn_stick.x) >= ENGAGE:
 		_turn_held = true
 		_snap(frame.origin_pose, -signf(frame.turn_stick.x) * deg_to_rad(snap_degrees))
+		return
+	if _walking:
+		_step_walk(delta, frame)
 		return
 	if not _aiming and frame.move_stick.y < ENGAGE:
 		return
@@ -112,6 +126,24 @@ func _snap(pose: Transform3D, radians: float) -> void:
 func _land(pose: Transform3D, point: Vector3) -> void:
 	pose.origin += point - _floor.ground(_eye.global_position)
 	_origin.global_transform = pose
+
+
+func _step_walk(delta: float, frame: InputFrame) -> void:
+	var stick := frame.move_stick.limit_length()
+	if not is_finite(delta) or delta <= 0.0 or stick.length() <= NEUTRAL:
+		return
+	var forward := -_eye.global_basis.z
+	forward.y = 0.0
+	if forward.length_squared() < 0.01:
+		forward = -frame.origin_pose.basis.z
+		forward.y = 0.0
+	forward = forward.normalized()
+	var direction := forward * stick.y + forward.cross(Vector3.UP) * stick.x
+	var from := _floor.ground(_eye.global_position)
+	var to := from + direction * Walk.SPEED * minf(delta, MAX_WALK_DELTA)
+	if to != from and _floor.clear_step(from, to):
+		_land(frame.origin_pose, to)
+		vignette = stick.length() * 0.75
 
 
 func _aim(pose: Transform3D) -> void:
