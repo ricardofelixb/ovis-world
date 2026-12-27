@@ -3,6 +3,9 @@ extends "res://tests/case.gd"
 const Service = preload("res://xr/entry/wivrn.gd")
 const Host = preload("res://xr/entry/wivrn_host.gd")
 const APP := "io.github.wivrn.wivrn"
+const READY := 'b true\nb true\ns "applications"'
+const MANIFEST := "share/openxr/1/openxr_wivrn.json"
+const LIBRARY := "lib/wivrn/libopenxr_wivrn.so"
 
 
 class FakeHost extends Host:
@@ -10,8 +13,17 @@ class FakeHost extends Host:
 	var replies: Array[Dictionary] = []
 	var launches: Array[String] = []
 
+	var native := ""
+	var now := 1000
+
 	func native_prefix() -> String:
-		return ""
+		return native
+
+	func runtime_dir() -> String:
+		return "/run/fake session"
+
+	func ticks() -> int:
+		return now
 
 	func query(program: String, arguments: PackedStringArray) -> void:
 		queries.append(program + " " + " ".join(arguments))
@@ -38,6 +50,46 @@ func mount() -> void:
 	service.failed.connect(errors.append)
 	service.connected.connect(manifests.append)
 	(Engine.get_main_loop() as SceneTree).root.add_child(service)
+
+
+func install(root: String) -> String:
+	var prefix := ProjectSettings.globalize_path("user://" + root)
+	for file: String in [MANIFEST, LIBRARY, "bin/wivrn-dashboard", "bin/wivrn-server"]:
+		var path := prefix.path_join(file)
+		DirAccess.make_dir_recursive_absolute(path.get_base_dir())
+		var handle := FileAccess.open(path, FileAccess.WRITE)
+		if file == MANIFEST:
+			handle.store_string(JSON.stringify({
+				"file_format_version": "1.0.0",
+				"runtime": { "name": "WiVRn", "library_path": "../../../" + LIBRARY },
+			}))
+		handle.close()
+	return prefix
+
+
+func reply(output: String, code := 0) -> void:
+	host.replies.append({ "code": code, "out": output })
+	host.now += 600
+	await (Engine.get_main_loop() as SceneTree).process_frame
+	await (Engine.get_main_loop() as SceneTree).process_frame
+
+
+func test_reuse_connected_native_server_after_runtime_and_handshake_checks() -> void:
+	host.native = install("native")
+	mount()
+	service.begin()
+	await reply("b true")
+	check(host.queries[-1].ends_with("--list " + host.native.path_join(LIBRARY)), "check host linkage relative to manifest")
+	await reply("linked")
+	check(host.queries[-1].ends_with("get-property io.github.wivrn.Server /io/github/wivrn/Server io.github.wivrn.Server SessionRunning HeadsetConnected ClientTab"), "read only handshake properties")
+	await reply(READY)
+	check(host.queries[-1].ends_with("/run/fake session/wivrn/comp_ipc"), "check IPC in the caller's runtime directory")
+	await reply("c1ed")
+	check(manifests.is_empty(), "reconfirm the headset after checking the socket")
+	await reply(READY)
+	check(manifests == [host.native.path_join(MANIFEST)], "hand off the native runtime once")
+	check(errors.is_empty() and host.launches.is_empty(), "never replace an external server")
+	service.free()
 
 
 func test_missing_installation_is_only_checked_on_request() -> void:
