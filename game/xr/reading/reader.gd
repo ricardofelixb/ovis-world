@@ -102,7 +102,8 @@ func _monitor(target: Target) -> MeshInstance3D:
 	while true:
 		var row: Dictionary = _session.mirror.agents[key]
 		var machine: Dictionary = _session.mirror.machines.get(row.get("machineId"), {})
-		if row.get("freshness") != "live" or machine.get("freshness") != "live" or not row.get("terminalId"):
+		if machine.get("state") != "connected" or machine.get("freshness") != "live" \
+			or row.get("freshness") != "live" or not row.get("terminalId"):
 			return null
 		if key == lead:
 			break
