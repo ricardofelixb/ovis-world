@@ -8,9 +8,18 @@ const UiTheme = preload("res://core/ui/theme.gd")
 const Rig = preload("res://xr/rig.gd")
 const HeadsetAudio = preload("res://xr/headset_audio.gd")
 const Desktop = preload("res://core/interaction/desktop.gd")
+const Card = preload("res://core/settings/graphics_card.gd")
+const WiVRnService = preload("res://xr/entry/wivrn.gd")
+const Transfer = preload("res://xr/entry/transfer.gd")
 const MIX_TIMEOUT_MS := 500
 
-var xr_path := requested_path(OS.get_cmdline_user_args())
+var launch_args := OS.get_cmdline_user_args()
+var xr_path := requested_path(launch_args)
+var transfer := Transfer.new()
+var _service: WiVRnService
+var _automatic := false
+var _closing := false
+var _card: Card
 var desktop: Desktop
 var _xr: OpenXRInterface
 var _vsync: DisplayServer.VSyncMode
@@ -35,6 +44,10 @@ static func requested_path(args: PackedStringArray) -> String:
 # The engine consumes --xr-mode on before loading scenes. It enables multiview
 # shaders and starts OpenXR; never probe or initialize a runtime on flat launch.
 func _open_xr() -> bool:
+	if _automatic:
+		# The loader already selected the runtime. Don't forward it to the
+		# companion, voice helpers or the next desktop.
+		OS.unset_environment(Transfer.RUNTIME)
 	_xr = XRServer.find_interface("OpenXR") as OpenXRInterface
 	return OS.get_name() == "Linux" and RenderingServer.get_current_rendering_method() == "mobile" \
 		and _xr and _xr.is_initialized() and _xr.interface_is_primary and _xr.get_view_count() == 2
@@ -42,7 +55,11 @@ func _open_xr() -> bool:
 
 func _enter_tree() -> void:
 	_loader = $WorldLoader as Loader
+	_card = $Graphics as Card
 	_session = get_node("/root/Session") as SessionState
+	_automatic = launch_args.has("--handoff")
+	if _automatic and not transfer.receive(launch_args):
+		return
 	if xr_path.is_empty() or not _open_xr():
 		return
 	var view := get_viewport()
@@ -70,6 +87,70 @@ func _start_host(session: SessionState) -> void:
 	session.start_desktop()
 
 
+func _stop_host() -> int:
+	return _session.stop_desktop()
+
+
+func _eligible() -> bool:
+	return OS.get_name() == "Linux" and OS.has_feature("x86_64") and DisplayServer.get_name() != "headless"
+
+
+func _new_service() -> WiVRnService:
+	return WiVRnService.new()
+
+
+func _enable_entry() -> void:
+	if not _eligible():
+		return
+	_card.set_vr_available(true)
+	_card.vr_requested.connect(_request_vr)
+	_card.vr_cancelled.connect(_cancel_vr)
+
+
+func _request_vr() -> void:
+	if _service or transfer.active or _closing:
+		return
+	_service = _new_service()
+	add_child(_service)
+	_service.progress.connect(_card.set_vr_status.bind(true))
+	_service.failed.connect(_entry_failed)
+	_service.connected.connect(_connected)
+	_service.begin()
+
+
+func _clear_service() -> void:
+	if not _service:
+		return
+	_service.progress.disconnect(_card.set_vr_status.bind(true))
+	_service.failed.disconnect(_entry_failed)
+	_service.connected.disconnect(_connected)
+	_service.cancel()
+	_service.queue_free()
+	_service = null
+
+
+func _entry_failed(message: String) -> void:
+	_clear_service()
+	_card.set_vr_status(message, false)
+
+
+func _connected(manifest: String) -> void:
+	_clear_service()
+	if manifest.is_empty() or not transfer.launch(manifest):
+		_entry_failed("Couldn't start VR. Check WiVRn and retry.")
+		return
+	_card.set_vr_status("Starting VR. Put on your headset.", true)
+	set_process(true)
+
+
+func _cancel_vr() -> void:
+	_clear_service()
+	if transfer.active:
+		transfer.cancel()
+		set_process(false)
+		_start_host(_session)
+
+
 class InputGuard extends Node:
 	func _input(_event: InputEvent) -> void:
 		get_viewport().set_input_as_handled()
@@ -77,14 +158,21 @@ class InputGuard extends Node:
 
 func _ready() -> void:
 	get_window().theme = UiTheme.make_theme()
-	if xr_path != "vr-desk":
-		_start_host(_session)
 	get_tree().auto_accept_quit = false
 	get_tree().root.close_requested.connect(_close, CONNECT_ONE_SHOT)
+	if _automatic and (not transfer.receiving or (not xr_path.is_empty() and not _loader.rig)):
+		_finish.call_deferred()
+		return
+	if not _automatic and xr_path != "vr-desk":
+		_start_host(_session)
 	_loader.world_ready.connect(_play)
 	_play(_loader.world)
-	set_process(_loader.rig != null)
+	set_process(_loader.rig != null or transfer.active)
 	if _loader.rig:
+		_card.refresh_vr_fps()
+		if transfer.receiving:
+			# Keep the cab closed until this process owns the live connection.
+			desktop.set_physics_process(false)
 		# Last input recipient in tree order runs first; don't feed flat UI or shortcuts.
 		var guard := InputGuard.new()
 		_loader.rig.tree_exiting.connect(guard.queue_free)
@@ -95,9 +183,36 @@ func _ready() -> void:
 		_interrupt_route()
 		_release_interface()
 		_fallback("OpenXR unavailable. Check the Linux runtime and Mobile renderer.")
+	elif transfer.receiving:
+		RenderingServer.frame_post_draw.connect(transfer.ready, CONNECT_ONE_SHOT)
+	else:
+		_enable_entry()
+
+
+func _finish() -> void:
+	_close()
 
 
 func _process(_delta: float) -> void:
+	if transfer.active:
+		match transfer.poll(_stop_host):
+			Transfer.Result.QUIT:
+				_finish()
+				return
+			Transfer.Result.START:
+				_start_host(_session)
+				if _loader.rig:
+					desktop.set_physics_process(true)
+				else:
+					_enable_entry()
+					set_process(false)
+			Transfer.Result.FAILED:
+				_start_host(_session)
+				set_process(false)
+				if _stopping:
+					_return_failed()
+				else:
+					_entry_failed("VR didn't start. Check WiVRn and retry.")
 	if _stopping or not _xr:
 		return
 	if not get_viewport().use_xr or not _xr.is_initialized() or not _xr.interface_is_primary:
@@ -151,6 +266,12 @@ func _route_visible() -> bool:
 	var rig := _loader.rig
 	if not get_viewport().use_xr or not rig.focused or not rig.eye.is_current():
 		return false
+	# While transferring, verify the tracked stereo pass behind the lift's
+	# initial fade. Only a live, uncovered office can mark the route ready.
+	if transfer.receiving:
+		return true
+	if rig.cover.visible and not _route_ready:
+		return false
 	# The door timeout can open onto an empty office before the first snapshot.
 	if xr_path == "vr-arrival":
 		return desktop.lift.done and _session.has_live_snapshot() \
@@ -161,7 +282,7 @@ func _route_visible() -> bool:
 func _watch_route() -> void:
 	if _stopping or _interrupted or _route_ready or _stereo_draw:
 		return
-	if not _route_visible() or _loader.rig.cover.visible:
+	if not _route_visible():
 		return
 	_stereo_draw = StereoDraw.new()
 	var compositor := Compositor.new()
@@ -176,11 +297,14 @@ func _route_frame() -> void:
 		_interrupt_route()
 	if not _stereo_draw:
 		return
-	if _route_visible() and not _loader.rig.cover.visible:
+	if _route_visible():
 		if not _stereo_draw.rendered.try_wait():
 			return
-		_route_ready = true
-		_route_marker("OVIS_VR_ROUTE ready")
+		if transfer.receiving:
+			transfer.ready()
+		else:
+			_route_ready = true
+			_route_marker("OVIS_VR_ROUTE ready")
 	_loader.rig.eye.compositor = null
 	_stereo_draw = null
 
@@ -221,6 +345,8 @@ func _release_view() -> void:
 	get_viewport().canvas_cull_mask = _canvas_mask
 	DisplayServer.window_set_vsync_mode(_vsync)
 	_session.graphics.stereo = false
+	if _card.is_inside_tree():
+		_card.refresh_vr_fps()
 	_session.input_focus_changed.disconnect(_focus_changed)
 	_release_interface()
 
@@ -238,7 +364,19 @@ func stop_xr() -> void:
 	get_window().set_content_scale_size(get_window().content_scale_size)
 	_loader.restore_desktop()
 	_session.graphics.apply(get_viewport(), get_viewport().find_world_3d().environment)
-	_fallback("OpenXR session ended.")
+	if not _automatic:
+		_fallback("OpenXR session ended.")
+	elif transfer.receiving:
+		_finish()
+	elif transfer.launch(""):
+		set_process(true)
+	else:
+		_return_failed()
+
+
+func _return_failed() -> void:
+	_enable_entry()
+	_fallback("Couldn't restart the desktop renderer.")
 
 
 func _fallback(reason: String) -> void:
@@ -273,6 +411,11 @@ func _stop_audio() -> Array[WeakRef]:
 
 
 func _close() -> void:
+	if _closing:
+		return
+	_closing = true
+	_clear_service()
+	transfer.cancel()
 	if _loader.rig:
 		_stopping = true
 		_loader.rig.update_view(false, false)
@@ -285,7 +428,8 @@ func _close() -> void:
 
 
 func _exit_tree() -> void:
-	if _session and _session.graphics.stereo:
+	transfer.cancel()
+	if RenderingServer.frame_pre_draw.is_connected(_watch_route):
 		_release_view()
 	# Direct exits bypass close_requested. No more frames will run, so let the
 	# audio thread mix the stops before AudioServer's final cleanup. The movie
