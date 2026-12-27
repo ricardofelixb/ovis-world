@@ -292,13 +292,19 @@ func desk_identity(key: String) -> Array:
 	var source := _stationary_source(key)
 	if identity.is_empty() or not source:
 		return []
-	return [identity, source.get_instance_id(), _agent_label(row)]
+	# The lounge can grant input while the laptop lid is still closed.
+	var monitor := _binder.desk_for_agent(key).get_node_or_null("monitor_surface") as Node3D
+	if not monitor or not monitor.is_visible_in_tree():
+		return []
+	return [identity, source.get_instance_id(), _agent_label(row), monitor.get_instance_id()]
 
 
 func _local_refusal(key: String, row: Dictionary) -> String:
 	var refusal: String = SETUP_HINTS.get(_session.link.voices.get("state"), _refusal(row))
 	if refusal:
 		return refusal
+	if _local and not _status.is_visible_in_tree():
+		return "Recording indicator hidden. Not sent."
 	if not _session.has_input_focus or not _session.desk_agent_key.is_empty() or not _binder.can_drive_machine(str(row.machineId)):
 		return UNAVAILABLE
 	var source := _stationary_source(key)
