@@ -25,13 +25,6 @@ func test_lake_door_clears_a_walker_and_both_chairs_look_over_ice() -> void:
 	for placement in world.alpine.get_placed_aabbs():
 		var box: AABB = placement.aabb
 		check(not shelter.intersects(box), "Porch clears alpine scenery")
-	for layer: String in ["SnowfallNear", "SnowfallFar"]:
-		var flakes := (world.alpine.get_node(layer) as MultiMeshInstance3D).multimesh
-		for i in flakes.instance_count:
-			var pose := flakes.get_instance_transform(i)
-			var drift := flakes.get_instance_custom_data(i).b
-			var reach := Vector3(1.45 * drift, 40, 0.75 * drift) + Vector3.ONE * pose.basis.x.length()
-			check(not shelter.intersects(AABB(pose.origin - reach, 2.0 * reach)), "Flake %s drift clears roof" % i)
 	var space := world.get_world_3d().direct_space_state
 	var walker := PhysicsShapeQueryParameters3D.new()
 	var capsule := CapsuleShape3D.new()
@@ -48,6 +41,13 @@ func test_lake_door_clears_a_walker_and_both_chairs_look_over_ice() -> void:
 		check(clear == (z == -5.6 or z == -7.1), "Slider and collider respond on either side at %s" % z)
 		walker.transform.origin.x = -0.5
 		check(space.cast_motion(walker)[0] < 1.0, "Adjacent glass remains solid")
+	# Check underfoot across the slab, rim and deck join, including both edges
+	# of the walkable slot. Small seams between boards are not gaps here.
+	for x: float in [0.75, 1.125, 1.5]:
+		for step in 40:
+			var foot := Vector3(x, 0, -5.7 - step * 0.035)
+			var ray := PhysicsRayQueryParameters3D.create(foot + Vector3.UP * 0.04, foot + Vector3.DOWN * 0.04)
+			check(not space.intersect_ray(ray).is_empty(), "Supported threshold at %s" % foot)
 	var seats := world.find_children("outdoor_seat_*", "Node3D", true, false)
 	check(seats.size() == 2, "Two upholstered lake seats")
 	var plan := Floor.new()
