@@ -9,7 +9,7 @@ var reader: Reader
 var eye: Camera3D
 
 
-func _start() -> void:
+func _start(standalone := false) -> void:
 	office = Office.new()
 	office._office()
 	# The fixture replaces the autoload's link with a recording peer.
@@ -19,7 +19,10 @@ func _start() -> void:
 	office.loader.world.add_child(eye)
 	reader = Reader.new()
 	office.loader.world.add_child(reader)
-	reader.setup(office.session, office.loader.binder, eye, office.controls.pointer, office.controls.terminal)
+	var pointer := office.controls.pointer
+	if standalone:
+		pointer = Reader.StationPointer.new(office.loader.binder, office.loader.world)
+	reader.setup(office.session, office.loader.binder, eye, pointer, office.controls.terminal)
 	office.peer.frames.clear()
 
 
@@ -147,3 +150,43 @@ func test_helper_identity_includes_parent_live_state_and_never_follows_new_focus
 	office.loader.binder.travel(2)
 	check(not reader.validate() and not _select(ray), "never follow to another floor")
 	office._teardown()
+
+
+func test_standalone_pointer_waits_for_laptop_and_cancels_pending_grant_on_move() -> void:
+	_start(true)
+	var binder := office.loader.binder
+	var map := office._navigation_map()
+	binder.prepare_lounge()
+	office.session.reduced_motion = false
+	check(_select(_point("a")), "standalone pointer sees the original desk")
+	binder.move_lead("a", 14, map)
+	var seat := binder.stations[13]
+	var screen := seat.desk.get_node("monitor_surface") as MeshInstance3D
+	var ray := _point("a")
+	check(not reader.validate() and seat.trip != null and not _select(ray), "reservation is not a seated agent")
+	for i in 1800:
+		if not seat.trip:
+			break
+		binder._process(1.0 / 30)
+	check(not screen.visible and not _select(ray), "wait for the lid, not just the end of the walk")
+	for i in 30:
+		binder._process(1.0 / 30)
+	ray.direction = ray.origin.direction_to(screen.global_position)
+	check(screen.visible and _select(ray) and reader.focused_key == "a", "actual open laptop")
+	check(_events() == ["a", null, "a"], "no automatic grant")
+	reader.request_grant()
+	check(_events().back() == "terminal.begin", "explicit grant only")
+	binder.move_lead("a", 3, map)
+	check(not reader.validate() and reader.focused_key.is_empty(), "depart on move before the lid closes")
+	office.peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":true, "input_id":"late"})
+	reader.request_grant()
+	check(_events() == ["a", null, "a", "terminal.begin", null, "terminal.end"], "late grant cannot resume or resize")
+	office.session.reduced_motion = true
+	binder.move_lead("c", 14, map)
+	binder._process(0)
+	ray = _point("c")
+	check(_select(ray) and reader.focused_key == "c", "only a fresh press reads the new occupant")
+	office.peer.state_changed.emit()
+	check(not reader.validate() and reader.focused_key.is_empty(), "disconnect invalidates the watch")
+	office._teardown()
+	NavigationServer3D.free_rid(map)
