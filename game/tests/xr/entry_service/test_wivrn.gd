@@ -13,6 +13,8 @@ class FakeHost extends Host:
 	var replies: Array[Dictionary] = []
 	var launches: Array[String] = []
 	var launch_ok := true
+	var simulate_dashboard := false
+	var dashboard_pids: Array[int] = []
 	var native := ""
 	var now := 1000
 
@@ -34,6 +36,11 @@ class FakeHost extends Host:
 
 	func launch(program: String, arguments: PackedStringArray) -> bool:
 		launches.append(program + " " + " ".join(arguments))
+		if simulate_dashboard:
+			var started := super.launch("sleep", ["30"])
+			if started and _dashboard not in dashboard_pids:
+				dashboard_pids.append(_dashboard)
+			return started
 		return launch_ok
 
 	func cancel() -> void:
@@ -145,6 +152,35 @@ func test_native_launch_failure_then_retry_without_racing_an_external_server() -
 	await reply("c1ed")
 	await reply(READY)
 	check(manifests.size() == 1 and host.launches.size() == 1, "reuse a server started during discovery")
+	service.free()
+
+
+func request_stopped_server() -> void:
+	service.begin()
+	await reply("b false")
+	await reply("linked")
+	await reply("b false")
+
+
+func test_retry_after_server_failure_with_surviving_dashboard() -> void:
+	if OS.get_name() != "Linux":
+		service.free()
+		return
+	host.native = install("native")
+	host.simulate_dashboard = true
+	mount()
+	await request_stopped_server()
+	service.cancel()
+	await request_stopped_server()
+	check(host.dashboard_pids.size() == 1, "reuse a launch still in progress")
+	host.now += 16000
+	await reply("", 1)
+	check(errors.size() == 1, "time out a server that never acquired the bus name")
+	await request_stopped_server()
+	check(host.dashboard_pids.size() == 2, "retry startup even when the old dashboard is alive")
+	for pid in host.dashboard_pids:
+		if OS.is_process_running(pid):
+			OS.kill(pid)
 	service.free()
 
 
