@@ -1,5 +1,8 @@
 extends CanvasLayer
 
+signal vr_requested()
+signal vr_cancelled()
+
 const SessionState = preload("res://core/session.gd")
 const Board = preload("res://core/presentation/operations_board.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
@@ -16,6 +19,9 @@ var open_url: Callable = func(url: String) -> Error: return OS.shell_open(url)
 var refresh_rate: Callable = _screen_refresh_rate
 var request_latest: Callable
 var discover_worlds: Callable
+var _vr_action := Button.new()
+var _vr_status := Label.new()
+var _vr_busy := false
 var _picker := OptionButton.new()
 var _world_section := VBoxContainer.new()
 var _world_picker := OptionButton.new()
@@ -27,6 +33,7 @@ var _fps_slider := HSlider.new()
 var _fps_label := Label.new()
 var _fps_dragging := false
 var _fps_ceiling := 0
+var _desktop_max_fps := 0
 var _card := PanelContainer.new()
 var _title := Label.new()
 var _bindings: Dictionary[String, Button] = {}
@@ -74,6 +81,11 @@ var _buttons: Dictionary[String, CheckBox] = {}
 @onready var _graphics := (get_node("/root/Session") as SessionState).graphics
 
 
+func _init() -> void:
+	_vr_action.hide()
+	set_vr_status("", false)
+
+
 func _ready() -> void:
 	layer = 5
 	var shade := ColorRect.new()
@@ -99,6 +111,18 @@ func _ready() -> void:
 	_list.add_child(column)
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.add_theme_constant_override("separation", 8)
+	_vr_action.name = "EnterVR"
+	_vr_action.pressed.connect(_on_vr_pressed)
+	# The second click would cancel or retry an immediate failure.
+	_vr_action.gui_input.connect(func(event: InputEvent) -> void:
+		var click := event as InputEventMouseButton
+		if click and click.double_click:
+			_vr_action.accept_event())
+	column.add_child(_vr_action)
+	_vr_status.name = "VRStatus"
+	_vr_status.modulate = UiTheme.TEXT_SOFT
+	_vr_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(_vr_status)
 	_section(column, "Graphics")
 	_picker.name = "PresetPicker"
 	column.add_child(_picker)
@@ -183,6 +207,7 @@ func _ready() -> void:
 			_picker.grab_focus()
 			_list.scroll_vertical = 0
 		else:
+			_cancel_vr()
 			# Godot skips drag_ended if the last input event was already handled.
 			if _fps_dragging:
 				_apply_fps_limit()
@@ -233,6 +258,38 @@ func _exit_tree() -> void:
 func _on_node_added(node: Node) -> void:
 	if is_inside_tree() and node is WorldEnvironment and node.get_viewport() == get_viewport():
 		_apply.call_deferred()
+
+
+func set_vr_available(available: bool) -> void:
+	if not available:
+		_cancel_vr()
+		if _vr_action.has_focus():
+			_picker.grab_focus()
+	_vr_action.visible = available
+	_vr_status.visible = available and not _vr_status.text.is_empty()
+
+
+func set_vr_status(message: String, busy: bool) -> void:
+	_vr_busy = busy
+	_vr_action.text = "Cancel" if busy else "Enter VR"
+	_vr_status.text = message
+	_vr_status.visible = _vr_action.visible and not message.is_empty()
+
+
+func _on_vr_pressed() -> void:
+	if not _vr_action.is_visible_in_tree():
+		return
+	if _vr_busy:
+		_cancel_vr()
+		return
+	set_vr_status("Waiting for your headset. Connect in WiVRn and pair there if prompted.", true)
+	vr_requested.emit()
+
+
+func _cancel_vr() -> void:
+	if _vr_busy:
+		set_vr_status("", false)
+		vr_cancelled.emit()
 
 
 func set_world_name(world_name: String) -> void:
@@ -373,7 +430,24 @@ func _add_fps_limit(column: VBoxContainer) -> void:
 	timer.start(1.0)
 
 
+func refresh_vr_fps() -> void:
+	# A handoff can change the frame budget without changing displays.
+	_fps_ceiling = 0
+	_fps_dragging = false
+	_sync_fps_limit()
+
+
 func _sync_fps_limit() -> void:
+	if _graphics.get(&"stereo") == true:
+		if _fps_slider.editable:
+			_desktop_max_fps = Engine.max_fps
+			_fps_slider.editable = false
+		_fps_label.text = "FPS limit    Managed by headset"
+		Engine.max_fps = 0
+		return
+	if not _fps_slider.editable:
+		_fps_slider.editable = true
+		Engine.max_fps = _desktop_max_fps
 	if _fps_dragging:
 		return
 	var hz: float = refresh_rate.call()
@@ -404,6 +478,9 @@ func _show_fps_limit() -> void:
 
 func _apply_fps_limit() -> void:
 	_fps_dragging = false
+	if _graphics.get(&"stereo") == true:
+		_sync_fps_limit()
+		return
 	var limit := _selected_fps()
 	if limit == mini(_graphics.fps_limit, _fps_ceiling):
 		return
@@ -1000,6 +1077,8 @@ func _input(event: InputEvent) -> void:
 			_comfort.remap(_waiting, key.keycode)
 		_waiting = ""
 		_refresh_keys()
+	elif event is InputEventJoypadButton and _vr_action.has_focus() and event.is_action_pressed("activate"):
+		_on_vr_pressed()
 	elif event.is_action_pressed("ui_cancel") or event.is_action_pressed("back_out") or event.is_action_pressed("settings"):
 		hide()
 	else:
