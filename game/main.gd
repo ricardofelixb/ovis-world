@@ -313,3 +313,7 @@ func _play(room: Node3D) -> void:
 	desktop = Desktop.new()
 	room.add_child(desktop)
 	desktop.setup(room, _loader.user, $Graphics as CanvasLayer, _loader.binder, _loader.rig)
+	if _loader.rig:
+		var office := preload("res://xr/office.gd").new()
+		desktop.add_child(office)
+		office.setup(desktop, _session, _loader.rig)

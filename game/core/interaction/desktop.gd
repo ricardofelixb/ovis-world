@@ -28,6 +28,7 @@ var breaks := preload("breaks.gd").new()
 var pointer := Pointer.new()
 var walk := preload("walk.gd").new()
 const Rig = preload("res://xr/rig.gd")
+signal xr_frame(delta: float)
 var rig: Rig
 var eye: Camera3D
 # XR travel owns the cover and placement; Desktop still validates the live target.
@@ -968,6 +969,7 @@ func advance(delta: float) -> void:
 			lift.advance(delta)
 			if lift.done:
 				_announce_floor()
+		xr_frame.emit(delta)
 		return
 	if not lift.done:
 		_motion_blur.reset()
