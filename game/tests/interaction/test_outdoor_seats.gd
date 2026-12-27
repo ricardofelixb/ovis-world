@@ -126,6 +126,10 @@ func _click() -> void:
 	root.push_input(event)
 
 
+func _prompt() -> Label:
+	return controls.feedback.find_child("Reticle", true, false).get_node("Action") as Label
+
+
 func _settle() -> void:
 	for i in 120:
 		controls.advance(1.0 / 60.0)
@@ -137,7 +141,7 @@ func test_walk_to_a_local_seat_and_stand_without_visiting_a_desk() -> void:
 	controls.walk.duck_changed.connect(func(db: float) -> void: duck.append(db))
 	controls.advance(0.01)
 	controls.advance(0.2)
-	var prompt := controls.feedback.find_child("Reticle", true, false).get_node("Action") as Label
+	var prompt := _prompt()
 	check(prompt.is_visible_in_tree() and prompt.text == "E · Sit", "gaze offers Sit")
 	_press(KEY_E)
 	check(controls.walk.moving, "even reduced motion approaches on foot")
@@ -228,14 +232,14 @@ func test_interrupt_a_click_approach_and_stand_before_walking_away() -> void:
 	_settle()
 	check(not controls.walk.moving and controls.walk.standing and not controls.pointer.current and not card.visible, "cancel drops the seat selection and route")
 	var comfort := session.comfort
+	var previous: Key = comfort.keys.interact
 	comfort.remap("interact", KEY_G)
 	_press(KEY_E)
 	check(not controls.walk.moving, "old binding is inactive")
 	_press(KEY_G)
 	_settle()
-	var prompt := controls.feedback.find_child("Reticle", true, false).get_node("Action") as Label
-	check(controls.walk.resting and prompt.text == "G · Stand", "rest uses the player's binding")
-	comfort.remap("interact", KEY_E)
+	check(controls.walk.resting and _prompt().text == "G · Stand", "rest uses the player's binding")
+	comfort.remap("interact", previous)
 	Input.action_press("forward")
 	controls.advance(0.1)
 	Input.action_release("forward")
@@ -244,6 +248,7 @@ func test_interrupt_a_click_approach_and_stand_before_walking_away() -> void:
 	eye.look_at(CUSHION)
 	_click()
 	_settle()
+	check(controls.walk.resting, "click can sit again from Approach")
 	_click()
 	_settle()
 	check(controls.walk.standing and eye.position == controls.walk.STAND, "click stands without walking to the background")

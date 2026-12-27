@@ -340,8 +340,7 @@ func _register_rest_seats(room: Node3D) -> void:
 		target.body = walk.body
 		target.tabbable = false
 		target.max_distance = 3.0
-		target.activated.connect(_activate)
-		target.hovered.connect(feedback.hover)
+		_bind_approach(target)
 		_rests.append(target)
 
 
@@ -778,7 +777,7 @@ func _open_pr_board() -> void:
 		if _session.link.host_state == "connected":
 			feedback.caption("No pull requests on this floor")
 		return
-	if walk.standing and _near_pr_board(board) and board.reading_fov(walk.eye) <= walk.fov:
+	if not walk.seated and not walk.resting and _near_pr_board(board) and board.reading_fov(walk.eye) <= walk.fov:
 		_focus_pr_board(board)
 		return
 	lift.cancel_restore()
@@ -910,12 +909,16 @@ func _target_approach(target: Target) -> Vector3:
 	return target.approach
 
 
+func _bind_approach(target: Target) -> void:
+	target.activated.connect(_activate)
+	target.hovered.connect(feedback.hover)
+
+
 func _target(action: String, center: Vector3, size: Vector3, approach: Vector3) -> Target:
 	var target := Target.new(center, size)
 	target.action = action
 	target.approach = approach
-	target.activated.connect(_activate)
-	target.hovered.connect(feedback.hover)
+	_bind_approach(target)
 	pointer.targets.append(target)
 	return target
 

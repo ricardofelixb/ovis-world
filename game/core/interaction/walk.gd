@@ -333,6 +333,8 @@ static func intensity_for_speed(speed: float) -> float:
 
 
 func rest(approach_point: Vector3, view: Transform3D) -> void:
+	if not standing:
+		return
 	stop()
 	body.global_position = approach_point
 	resting = true
