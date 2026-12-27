@@ -202,7 +202,12 @@ func test_denied_or_unknown_microphone_never_records() -> void:
 
 
 func _seat(grant := "token") -> void:
+	if not binder.range_eye:
+		binder.range_eye = Camera3D.new()
+		session.add_child(binder.range_eye)
+	binder.range_eye.global_position = binder.desk_for_agent("a").global_position
 	session.focus("a")
+	check(session.focused_agent_key == "a", "in range of the selected desk")
 	frame.seated = true
 	desk.begin()
 	if grant:

@@ -261,18 +261,32 @@ func voice_status() -> String:
 	return _status.text if _status.visible else ""
 
 
+func _stationary_source(key: String) -> Node3D:
+	var source := _source_for(key)
+	if not is_instance_valid(source) or not source.is_inside_tree() or source.is_queued_for_deletion():
+		return null
+	return null if _binder.stations[_binder.seating.location(key).y - 1].trip else source
+
+
+func desk_identity(key: String) -> Array:
+	var row := _row(key)
+	if row.is_empty() or row.get("refusal") or not _binder.can_drive_machine(str(row.get("machineId", ""))):
+		return []
+	var identity := _binder.identity(key)
+	var source := _stationary_source(key)
+	if identity.is_empty() or not source:
+		return []
+	return [identity, source.get_instance_id(), _agent_label(row)]
+
+
 func _local_refusal(key: String, row: Dictionary) -> String:
 	var refusal: String = SETUP_HINTS.get(_session.link.voices.get("state"), _refusal(row))
 	if refusal:
 		return refusal
 	if not _session.has_input_focus or not _session.desk_agent_key.is_empty() or not _binder.can_drive_machine(str(row.machineId)):
 		return UNAVAILABLE
-	var source := _source_for(key)
-	if not is_instance_valid(source) or not source.is_inside_tree() or source.is_queued_for_deletion():
-		return UNAVAILABLE
-	if _binder.stations[_binder.seating.location(key).y - 1].trip:
-		return UNAVAILABLE
-	if _local and (not _actor or _actor.get_ref() != source or _label != _agent_label(row)):
+	var source := _stationary_source(key)
+	if not source or (_local and (not _actor or _actor.get_ref() != source or _label != _agent_label(row))):
 		return UNAVAILABLE
 	return ""
 
