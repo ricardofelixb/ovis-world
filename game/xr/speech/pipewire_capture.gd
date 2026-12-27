@@ -118,18 +118,27 @@ class Route:
 			if not entry is Dictionary:
 				return false
 			var node: Dictionary = entry
-			if node.get("type") != "PipeWire:Interface:Node" or not node.get("info") is Dictionary:
+			var id := _number(node.get("id"))
+			if not id:
+				return false
+			# wivrn.* also matches port paths. Removals omit the type and
+			# name, so check the pinned IDs before skipping unrelated entries.
+			var pinned := id == source_id or id == sink_id
+			if node.get("type") != "PipeWire:Interface:Node":
+				if pinned:
+					return false
+				continue
+			if not node.get("info") is Dictionary:
 				return false
 			var info: Dictionary = node.info
-			if info.get("state") not in ["running", "idle", "suspended"] or not info.get("props") is Dictionary:
+			if not info.get("props") is Dictionary:
 				return false
 			var props: Dictionary = info.props
-			var id := _number(node.get("id"))
-			var serial := _number(props.get("object.serial"))
-			if not id or not serial:
-				return false
 			var device := str(props.get("node.name"))
-			if device in seen:
+			if not pinned and device not in ["wivrn.source", "wivrn.sink"]:
+				continue
+			var serial := _number(props.get("object.serial"))
+			if not serial or info.get("state") not in ["running", "idle", "suspended"] or device in seen:
 				return false
 			seen.append(device)
 			match device:
