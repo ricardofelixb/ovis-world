@@ -894,3 +894,27 @@ func test_hands_can_change_floors_and_exit_when_disconnected() -> void:
 	XRServer.remove_tracker(right)
 	XRServer.remove_tracker(left)
 	_close()
+
+
+func test_lift_directory_only_shows_the_current_hand_pointer() -> void:
+	_mount()
+	rig.global_position += controls._lift_panel.approach - controls._feet()
+	var left := _tracked_hand(true)
+	var right := _tracked_hand(false)
+	rig.sample(false)
+	var panel := controls._lift_panel.bounds.get_center()
+	_pose(left)
+	_pose(right, "", panel)
+	_pose(right, "index", panel)
+	var floor_button := _button("Floor 02 ·")
+	check(floor_button != null and not office.reader.beam.visible, "directory replaces the office beam")
+	if floor_button:
+		var ink := floor_button.modulate
+		_pose(right, "", floor_button.global_position)
+		check(floor_button.modulate != ink and _button("●") != null, "hand highlights the selected floor")
+		right.has_tracking_data = false
+		_tick()
+		check(floor_button.modulate == ink and _button("●") == null, "missing hand clears pointer and highlight")
+	XRServer.remove_tracker(right)
+	XRServer.remove_tracker(left)
+	_close()
