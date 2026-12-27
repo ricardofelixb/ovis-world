@@ -318,7 +318,10 @@ class _RestSeat extends Target:
 
 	func contact(origin: Vector3, ray: Vector3) -> Variant:
 		var point: Variant = super.contact(origin, ray)
-		return point if point != null and available() else null
+		if point == null or not available():
+			return null
+		var hit: Vector3 = point
+		return hit if Occlusion.between(origin, hit) == Occlusion.Barrier.CLEAR else null
 
 
 func _register_rest_seats(room: Node3D) -> void:
