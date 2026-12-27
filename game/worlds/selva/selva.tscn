@@ -53,6 +53,16 @@ camera_attributes = SubResource("exposure")
 
 [node name="Pavilion" parent="." instance=ExtResource("pavilion")]
 
+[node name="outdoor_seat_cascade" type="Node3D" parent="."]
+position = Vector3(-0.24, 0.5, -10.2)
+
+[node name="Approach" type="Marker3D" parent="outdoor_seat_cascade"]
+position = Vector3(0.56, -0.5, -1.12)
+
+[node name="View" type="Marker3D" parent="outdoor_seat_cascade"]
+position = Vector3(0, 0.84, -0.13)
+rotation_degrees = Vector3(5.5, -3.4, 0)
+
 [node name="RainCurtain" type="MeshInstance3D" parent="."]
 visible = false
 

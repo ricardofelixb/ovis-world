@@ -72,13 +72,21 @@ func advance(_delta: float) -> void:
 	var day := _clock.daylight
 	var rain := _weather.rain
 	var canopy_duck := lerpf(1.0, 0.45, rain)
-	_waterfall.volume_db = lerpf(-9.0, -6.0, rain)
-	_director.set_bed_gain(_river, db_to_linear(lerpf(-11.0, -8.0, rain)))
+	# The open nave gives way to a much smaller roof. Keep the same spatial
+	# loops running across the sill, including when the eye settles in the swing.
+	var eye := _director.get_viewport().get_camera_3d()
+	var deck := 0.0
+	if eye:
+		var p := eye.global_position
+		if absf(p.x) <= 2.55 and p.y < 4.0:
+			deck = smoothstep(6.0, 9.5, -p.z)
+	_waterfall.volume_db = lerpf(-9.0, -6.0, rain) + 1.5 * deck
+	_director.set_bed_gain(_river, db_to_linear(lerpf(-11.0, -8.0, rain) + 3.0 * deck))
 	_jungle_day.volume_linear = db_to_linear(-13.0) * day * canopy_duck
 	_birds.volume_linear = db_to_linear(-14.0) * day * canopy_duck
 	_jungle_night.volume_linear = db_to_linear(-12.0) * (1.0 - day) * canopy_duck
 	_wind.volume_db = lerpf(-11.0, -7.0, rain)
-	_director.set_bed_gain(_rain, rain * 0.65)
+	_director.set_bed_gain(_rain, rain * lerpf(0.65, 0.44, deck))
 	if _weather.reduce_flashes and _thunder.playing:
 		_thunder.stop()
 

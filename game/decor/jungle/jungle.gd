@@ -10,6 +10,8 @@ const SIDE_PLUNGE_POS := Vector2(-4.7, -27.2)
 # Pavilion clearance box: X in [-30.0, 18.0], Z in [-8.5, 8.5], Y in [-1.0, 12.0].
 # Kept 100% free of terrain, cliffs, rocks, trunks, crowns, fronds, ferns, vines, mist, and fireflies.
 const CLEARANCE_BOX := AABB(Vector3(-30.0, -1.0, -8.5), Vector3(48.0, 13.0, 17.0))
+# Keep the river spur separate so both banks can still grow right up to the nave.
+const RIVER_DECK := AABB(Vector3(-3.1, -1, -13), Vector3(6.2, 6.5, 5.5))
 const CLEARANCE_MARGIN := 0.35
 const FIREFLY_MAX_DRIFT := 0.42
 
@@ -134,7 +136,7 @@ func get_clearance_violations() -> Array[Dictionary]:
 	var violations: Array[Dictionary] = []
 	for entry: Dictionary in _placed_bounds:
 		var box: AABB = entry["aabb"]
-		if box.intersects(CLEARANCE_BOX):
+		if box.intersects(CLEARANCE_BOX) or box.intersects(RIVER_DECK):
 			violations.append(entry)
 	return violations
 
@@ -532,7 +534,8 @@ func terrain_height(x: float, z: float) -> float:
 
 	# Hard safety clamp inside the clearance footprint + 1.0m buffer so triangle interpolation
 	# can NEVER push any terrain point above Y = -1.15m inside CLEARANCE_BOX.
-	if dx <= 1.2 and dz <= 1.2:
+	# Include a full terrain cell around the spur so every supporting triangle stays below it.
+	if (dx <= 1.2 and dz <= 1.2) or RIVER_DECK.grow(280.0 / 128.0).has_point(Vector3(x, 0, z)):
 		h = minf(h, -1.22)
 	return h
 
@@ -732,7 +735,8 @@ func _transformed_aabb(local_aabb: AABB, xform: Transform3D, pad := 0.0) -> AABB
 
 
 func _is_clear(world_aabb: AABB) -> bool:
-	return not world_aabb.intersects(CLEARANCE_BOX.grow(CLEARANCE_MARGIN))
+	return not world_aabb.intersects(CLEARANCE_BOX.grow(CLEARANCE_MARGIN)) \
+		and not world_aabb.intersects(RIVER_DECK.grow(CLEARANCE_MARGIN))
 
 
 func _try_add(
