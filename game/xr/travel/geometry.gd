@@ -1,0 +1,73 @@
+extends RefCounted
+
+const FloorPlan = preload("res://worlds/shared/floor_plan.gd")
+const Pointer = preload("res://core/interaction/pointer.gd")
+const EPSILON := 0.015
+
+var region: NavigationRegion3D
+var plan: FloorPlan
+var pointer: Pointer
+var _partitions: Array[AABB]
+
+
+func bind(walk: NavigationRegion3D, floor_plan: FloorPlan, interaction: Pointer) -> void:
+	region = walk
+	plan = floor_plan
+	pointer = interaction
+	_partitions = FloorPlan.partition_bounds(plan.opaque_partitions())
+	_partitions.append_array(FloorPlan.partition_bounds(plan.glass_partitions()))
+	for i in _partitions.size():
+		_partitions[i] = region.global_transform * _partitions[i]
+
+
+func map() -> RID:
+	return region.get_navigation_map() if is_instance_valid(region) else RID()
+
+
+func ready() -> bool:
+	var active := map()
+	return active.is_valid() and NavigationServer3D.map_get_iteration_id(active) > 0
+
+
+func ground(point: Vector3) -> Vector3:
+	return Vector3(point.x, region.global_position.y, point.z)
+
+
+func on_floor(point: Vector3) -> bool:
+	return point.is_finite() and NavigationServer3D.map_get_closest_point(map(), point).distance_to(point) <= EPSILON \
+		and NavigationServer3D.map_get_closest_point_owner(map(), point) == region.get_rid() \
+		and obstruction(point + Vector3.UP * EPSILON, point + Vector3.UP * 1.5) == null
+
+
+func reachable(from: Vector3, to: Vector3, follow_exit := false) -> bool:
+	if not on_floor(from) or not on_floor(to):
+		return false
+	var stops := plan.exit_waypoint(from, to) if follow_exit else PackedVector3Array()
+	stops.append(to)
+	for stop in stops:
+		var path := NavigationServer3D.map_get_path(map(), from, stop, true, region.navigation_layers)
+		if path.is_empty() or path[0].distance_to(from) > EPSILON or path[-1].distance_to(stop) > EPSILON:
+			return false
+		from = stop
+	return true
+
+
+# The desktop pointer's live bounds are in world space. Add the plan's glass,
+# which the desktop pointer deliberately sees through, as well as opaque walls.
+func obstruction(from: Vector3, to: Vector3) -> Variant:
+	var nearest: Variant = null
+	var distance := INF
+	for walls: Array[AABB] in [_partitions, pointer.walls]:
+		for wall in walls:
+			var hit: Variant = from if wall.has_point(from) else wall.intersects_segment(from, to)
+			if hit is Vector3:
+				var contact: Vector3 = hit
+				var depth := from.distance_squared_to(contact)
+				if depth < distance:
+					nearest = hit
+					distance = depth
+	return nearest
+
+
+func wall_between(from: Vector3, to: Vector3) -> bool:
+	return obstruction(from + Vector3.UP, to + Vector3.UP) != null
