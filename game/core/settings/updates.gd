@@ -2,7 +2,7 @@ extends RefCounted
 
 const ReleasePlatform = preload("res://platform/release_platform.gd")
 
-const VERSION := "0.1.1" # x-release-please-version
+const VERSION := "0.1.2" # x-release-please-version
 const REPO := "ricardofelixb/ovis-world"
 const LATEST_API_URL := "https://api.github.com/repos/ricardofelixb/ovis-world/releases/latest"
 const RELEASES_URL := "https://github.com/ricardofelixb/ovis-world/releases"
