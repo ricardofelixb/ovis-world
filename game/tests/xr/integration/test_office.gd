@@ -156,6 +156,55 @@ func test_grips_and_alert_use_live_covered_visits() -> void:
 	_close()
 
 
+func _button(label: String) -> Label3D:
+	for child in rig.eye.find_children("*", "Label3D", true, false):
+		var item := child as Label3D
+		if item.is_visible_in_tree() and item.text.begins_with(label):
+			return item
+	return null
+
+
+func _choose(label: String) -> void:
+	var item := _button(label)
+	check(item != null, "stereo choice: " + label)
+	if item:
+		_aim(item.global_position)
+		_press()
+
+
+func _menu() -> void:
+	rig.left.secondary = true
+	_tick(2)
+	rig.left.secondary = false
+	_tick(2)
+
+
+func test_right_ray_controls_comfort_and_covered_floor_selection() -> void:
+	_mount()
+	check(_button("Lift") != null, "visible step out instructions")
+	_hop()
+	var at := controls._feet()
+	var head := rig.eye.transform
+	_menu()
+	_choose("Snap")
+	_choose("Seated")
+	check(is_equal_approx(rig.eye.global_position.y, Rig.SEATED) and controls._feet().is_equal_approx(at) and head == rig.eye.transform, "seated calibration at current location")
+	_menu()
+	var before := rig.global_basis
+	rig.right.stick = Vector2.RIGHT
+	_tick(2)
+	check(rig.global_basis.is_equal_approx(Basis(Vector3.UP, -PI / 4) * before), "45 degree snap")
+	rig.right.stick = Vector2.ZERO
+	_tick()
+	var floor_before := binder.current_floor
+	_menu()
+	_choose("Floors")
+	_choose("Floor %02d" % (3 - floor_before))
+	_tick(3)
+	check(binder.current_floor != floor_before and controls._feet().is_equal_approx(controls._arrival.global_position), "choose a live floor")
+	_close()
+
+
 func test_idle_lift_waits_for_intent_and_forward_steps_onto_walk() -> void:
 	_mount()
 	var start := rig.eye.global_position
