@@ -8,6 +8,7 @@ render_mode blend_add, unshaded, cull_disabled, depth_draw_never, fog_disabled;
 uniform float intensity = 1.0;
 uniform float seed_offset = 0.0;
 uniform bool still = false;
+uniform bool open_air = false;
 
 float hash21(vec2 p) {
 	vec3 q = fract(p.xyx * vec3(0.1031, 0.1030, 0.0973));
@@ -52,12 +53,19 @@ void fragment() {
 
 	// Tapered organic flame tongue envelope kept neatly inside the charred split logs.
 	float width = mix(0.72, 0.08, pow(max(y, 1e-6), 0.78));
-	float side_dist = abs(nx) / max(width, 0.05);
 
 	// Upward-advected FBM turbulence carving distinct licking flame tendrils.
 	vec2 p1 = vec2(nx * 3.2 + seed_offset * 4.1, y * 3.4 - t * 2.55);
 	vec2 p2 = vec2(nx * 6.4 - seed_offset * 2.7, y * 6.0 - t * 4.05);
 	float turb = fbm(p1) * 0.62 + fbm(p2) * 0.38;
+
+	// In the open bowl, the cross-draft bends and breaks the tips above the logs.
+	if (open_air) {
+		nx += y * (0.24 + 1.15 * (turb - 0.5));
+		width *= 1.22;
+		turb = 0.44 + (turb - 0.44) * 1.95;
+	}
+	float side_dist = abs(nx) / max(width, 0.05);
 
 	// Crisp carved tongues rising gracefully above the charred logs without solid triangle cards.
 	float vert = pow(max(1.0 - y, 1e-6), 0.55);
@@ -100,6 +108,10 @@ void fragment() {
 	vec3 final_col = (fire_col * pow(max(density, 1e-6), 1.08) * 0.78 + vec3(1.65, 0.68, 0.12) * spark * 0.62) * intensity * flicker;
 	if (max(final_col.r, max(final_col.g, final_col.b)) <= 0.004) {
 		discard;
+	}
+	// A card viewed edge-on from a chair should dissolve, not leave a bright line.
+	if (open_air) {
+		final_col *= smoothstep(0.04, 0.37, abs(dot(NORMAL, VIEW))) * vec3(1.3, 0.87, 0.62);
 	}
 	ALBEDO = final_col;
 	ALPHA = 1.0;

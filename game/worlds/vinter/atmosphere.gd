@@ -42,6 +42,7 @@ var _last_bounce := -1.0
 var _last_bake: LightmapGIData
 var _last_snow_curtain := false
 var _flicker_time := 0.0
+var _last_fire_intensity := -1.0
 
 @onready var _session := get_node_or_null("/root/Session") as SessionState
 @onready var _alpine := $"../Alpine" as Alpine
@@ -310,8 +311,11 @@ func _light_room(force: bool, still: bool) -> void:
 	var flicker_s := 1.0 if still else (1.0 + 0.065 * sin(_flicker_time * 8.6 + 2.1) + 0.040 * cos(_flicker_time * 14.2))
 	var fire_vis := fire_base > 0.005
 
-	for fmat: ShaderMaterial in _fire_mats:
-		fmat.set_shader_parameter(&"intensity", lerpf(0.76, 0.96, warm_level) * (1.0 - _cutaway))
+	var intensity := lerpf(0.76, 0.96, warm_level) * (1.0 - _cutaway)
+	if force or not is_equal_approx(intensity, _last_fire_intensity):
+		_last_fire_intensity = intensity
+		for fmat: ShaderMaterial in _fire_mats:
+			fmat.set_shader_parameter(&"intensity", intensity)
 
 	var lit := warm_level > 0.001
 	for light: Light3D in _lights:

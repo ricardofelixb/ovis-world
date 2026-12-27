@@ -206,18 +206,19 @@ func _build_hearth_flames() -> void:
 	]
 	_add_flames(holder, "Hearth", HEARTH_FLAME_CENTER, hearth_specs, 0.88)
 	_add_flames($Cabin/PorchRoof as Node3D, "Brazier", Floor.FIRE, [
-		[Vector3(0.00, 0.17, 0.01), Vector2(0.69, 0.75), 12.0, 0.29],
-		[Vector3(-0.16, 0.09, 0.06), Vector2(0.42, 0.54), 61.0, 0.71],
-		[Vector3(0.18, 0.10, 0.04), Vector2(0.48, 0.56), -54.0, 1.12],
-		[Vector3(0.02, 0.12, -0.07), Vector2(0.52, 0.62), 108.0, 1.83],
-	], 1.0)
+		[Vector3(0.00, 0.17, 0.01), Vector2(0.78, 0.78), 12.0, 0.29],
+		[Vector3(-0.15, 0.06, 0.11), Vector2(0.51, 0.56), 39.0, 0.71],
+		[Vector3(0.13, 0.07, 0.17), Vector2(0.48, 0.49), -42.0, 1.12],
+		[Vector3(0.02, 0.11, -0.07), Vector2(0.62, 0.62), 99.0, 1.83],
+	], 1.0, true)
 	_add_flames(holder, "Stove", WOOD_STOVE_FLAME_CENTER, [
 		[Vector3(0.0, 0.05, 0.0), Vector2(0.22, 0.26), rad_to_deg(WOOD_STOVE_YAW), 2.17],
 		[Vector3(0.0, 0.04, 0.0), Vector2(0.20, 0.24), rad_to_deg(WOOD_STOVE_YAW) + 72.0, 2.83],
 	], 0.92)
 
 
-func _add_flames(holder: Node3D, label: String, center: Vector3, specs: Array[Array], intensity: float) -> void:
+func _add_flames(holder: Node3D, label: String, center: Vector3, specs: Array[Array], intensity: float,
+		open_air: bool = false) -> void:
 	for idx in specs.size():
 		var sp: Array = specs[idx]
 		var offset: Vector3 = sp[0]
@@ -230,6 +231,7 @@ func _add_flames(holder: Node3D, label: String, center: Vector3, specs: Array[Ar
 		mat.shader = HEARTH_FIRE_SHADER
 		mat.set_shader_parameter(&"seed_offset", seed_val)
 		mat.set_shader_parameter(&"intensity", intensity)
+		mat.set_shader_parameter(&"open_air", open_air)
 		var mi := MeshInstance3D.new()
 		mi.name = "%sFlame_%d" % [label, idx + 1]
 		mi.mesh = quad
