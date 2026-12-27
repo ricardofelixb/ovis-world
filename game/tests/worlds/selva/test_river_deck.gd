@@ -93,6 +93,24 @@ func test_walk_around_board_to_swing_and_back() -> void:
 func test_shelter_covers_the_path_not_the_river() -> void:
 	var world := Selva.instantiate() as Pavilion
 	(Engine.get_main_loop() as SceneTree).root.add_child(world)
+	# Include render-only rafters, fronds and ropes that a physics ray can't see.
+	var shot := world.get_node("shot_waterfall") as Camera3D
+	var seated := world.get_node("outdoor_seat_cascade/View") as Marker3D
+	var landing := world.get_node("RiverDeck")
+	var path := AABB(Vector3(-2.28, 0, -12.29), Vector3(4.56, 1.8, 4.75))
+	for part: MeshInstance3D in landing.find_children("*", "MeshInstance3D", true, false):
+		# Joinery batches are in metres; only the kit plants are scaled instances.
+		if part.scale != Vector3.ONE:
+			var bounds := part.global_transform * part.get_aabb()
+			check(not bounds.intersects(path), "Foliage clear of the aisle: %s" % bounds)
+		var faces := part.mesh.generate_triangle_mesh()
+		for lip: Vector3 in [Vector3(-0.4, 11.4, -30.2), Vector3(2.1, 11.4, -30.2)]:
+			for viewer: Node3D in [shot, seated]:
+				check(faces.intersect_segment(part.to_local(viewer.global_position), part.to_local(lip)).is_empty(),
+					"%s sees the fall crest past %s" % [viewer.name, part.get_path()])
+		var water := Vector3(0.75, -2.2, -25)
+		check(faces.intersect_segment(part.to_local(seated.global_position), part.to_local(water)).is_empty(),
+			"Seated view clears the rail to the pool")
 	var dry := AABB(Vector3(-2.7, -1, -12.65), Vector3(5.4, 6, 5.1))
 	for entry in world.jungle.get_placed_aabbs():
 		var bounds: AABB = entry.aabb
