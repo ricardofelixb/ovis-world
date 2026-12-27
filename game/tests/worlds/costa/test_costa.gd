@@ -326,6 +326,8 @@ func test_pool_terrace_round_trip() -> void:
 	world.add_child(walk)
 	var plan := CostaFloor.new()
 	walk.setup(loader.user, view.get_camera_3d(), plan)
+	NavigationServer3D.map_set_use_async_iterations(walk.get_navigation_map(), false)
+	NavigationServer3D.region_set_use_async_iterations(walk.get_rid(), false)
 	NavigationServer3D.map_force_update(walk.get_navigation_map())
 	var space := world.get_world_3d().direct_space_state
 	var capsule := CapsuleShape3D.new()
@@ -334,11 +336,15 @@ func test_pool_terrace_round_trip() -> void:
 	var query := PhysicsShapeQueryParameters3D.new()
 	query.shape = capsule
 	var arrival := walk.body.global_transform
+	# Simulated walk steps run without the normal physics frame flush.
+	var sliders := world.find_children("Slider*", "StaticBody3D", true, false)
 	for side: float in [-1.0, 1.0]:
 		var ray := PhysicsRayQueryParameters3D.create(Vector3(side * 0.42, 1.4, -5.6), Vector3(side * 0.42, 1.4, -7))
 		check(not space.intersect_ray(ray).is_empty(), "Closed sliding glass stops a ray on both leaves")
 		walk.arrive(Transform3D(Basis.IDENTITY, Vector3(0, 0, -6.2 + side * 1.1)))
 		world.notification(Node.NOTIFICATION_PROCESS)
+		for panel: StaticBody3D in sliders:
+			panel.force_update_transform()
 		query.transform.origin = Vector3(0.5 * side, 0.93, -6.2 + side * 0.7)
 		query.motion = Vector3(0, 0, -side * 1.4)
 		check(space.cast_motion(query)[0] == 1.0, "Approaching from either side clears glass and bronze")
@@ -347,6 +353,8 @@ func test_pool_terrace_round_trip() -> void:
 		check(not space.intersect_ray(ray).is_empty(), "Fixed sidelights still block passage")
 		walk.arrive(arrival)
 		world.notification(Node.NOTIFICATION_PROCESS)
+		for panel: StaticBody3D in sliders:
+			panel.force_update_transform()
 	var seats := world.find_children("outdoor_seat_*", "Node3D", true, false)
 	check(seats.size() == 4, "Four teak loungers")
 	for seat: Node3D in seats:
@@ -368,6 +376,8 @@ func test_pool_terrace_round_trip() -> void:
 				var before := walk.body.global_position
 				walk.step(0.05, Vector2.ZERO)
 				world.notification(Node.NOTIFICATION_PROCESS)
+				for panel: StaticBody3D in sliders:
+					panel.force_update_transform()
 				query.transform.origin = before + Vector3.UP * 0.93
 				query.motion = walk.body.global_position - before
 				if space.cast_motion(query)[0] < 1.0 or not space.intersect_shape(query).is_empty():
