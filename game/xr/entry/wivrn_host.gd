@@ -4,6 +4,14 @@ extends RefCounted
 var _probe: Dictionary
 
 
+func ticks() -> int:
+	return Time.get_ticks_msec()
+
+
+func runtime_dir() -> String:
+	return OS.get_environment("XDG_RUNTIME_DIR")
+
+
 func native_prefix() -> String:
 	for prefix: String in ["/usr/local", "/usr"]:
 		if FileAccess.file_exists(prefix.path_join("bin/wivrn-server")):
