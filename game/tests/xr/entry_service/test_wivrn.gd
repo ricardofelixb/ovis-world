@@ -12,7 +12,7 @@ class FakeHost extends Host:
 	var queries: Array[String] = []
 	var replies: Array[Dictionary] = []
 	var launches: Array[String] = []
-
+	var launch_ok := true
 	var native := ""
 	var now := 1000
 
@@ -34,7 +34,10 @@ class FakeHost extends Host:
 
 	func launch(program: String, arguments: PackedStringArray) -> bool:
 		launches.append(program + " " + " ".join(arguments))
-		return true
+		return launch_ok
+
+	func cancel() -> void:
+		replies.clear()
 
 
 var host := FakeHost.new()
@@ -121,6 +124,109 @@ func test_start_flatpak_dashboard_then_wait_for_pairing_and_a_live_client() -> v
 	await reply('b true\nb true\ns "hidden"')
 	check(manifests == [prefix.path_join(MANIFEST)] and errors.is_empty(), "return the deployment manifest, not /app or a global symlink")
 	check(host.launches.size() == 1, "never restart on a failed handshake")
+	service.free()
+
+
+func test_native_launch_failure_then_retry_without_racing_an_external_server() -> void:
+	host.native = install("native")
+	host.launch_ok = false
+	mount()
+	service.begin()
+	await reply("b false")
+	await reply("linked")
+	await reply("b false")
+	check(host.launches == [host.native.path_join("bin/wivrn-dashboard --no-manage-active-runtime")], "use only the native dashboard")
+	check(errors.size() == 1 and manifests.is_empty(), "report failed spawn")
+	service.begin()
+	await reply("b false")
+	await reply("linked")
+	await reply("b true")
+	await reply(READY)
+	await reply("c1ed")
+	await reply(READY)
+	check(manifests.size() == 1 and host.launches.size() == 1, "reuse a server started during discovery")
+	service.free()
+
+
+func test_bound_startup_and_pairing_but_never_time_out_play() -> void:
+	host.native = install("native")
+	mount()
+	service.begin()
+	await reply("b false")
+	await reply("linked")
+	await reply("b false")
+	await reply("", 1)
+	host.now += 16000
+	await reply(READY)
+	check(errors.size() == 1 and manifests.is_empty(), "bound startup even with no response")
+	service.begin()
+	await reply("b true")
+	await reply("linked")
+	await reply('b false\nb false\ns ""')
+	host.now += 121000
+	await reply(READY)
+	check(errors.size() == 2 and errors[-1].contains("headset"), "disconnected timeout tells the wearer what to do")
+	service.begin()
+	await reply("b true")
+	await reply("linked")
+	await reply(READY)
+	await reply("c1ed")
+	await reply(READY)
+	host.now += 600000
+	await reply(READY)
+	check(errors.size() == 2 and manifests.size() == 1 and not service.is_processing(), "no polling after handoff")
+	service.free()
+
+
+func test_cancel_and_exit_discard_pending_confirmation_before_retry() -> void:
+	host.native = install("native")
+	mount()
+	service.begin()
+	await reply("b true")
+	await reply("linked")
+	await reply(READY)
+	await reply("c1ed")
+	host.replies.append({ "code": 0, "out": READY })
+	service.cancel()
+	service.cancel()
+	service.begin()
+	await reply("b true")
+	await reply("linked")
+	check(errors.is_empty() and manifests.is_empty() and host.queries[-1].contains("get-property"), "ignore canceled completion on reentry")
+	host.replies.append({ "code": 0, "out": READY })
+	service.free()
+	check(host.replies.is_empty() and errors.is_empty() and manifests.is_empty(), "tree exit cancels pending probe silently")
+
+
+func test_unusable_host_runtime_and_missing_pipewire_block_flatpak_handoff() -> void:
+	var prefix := install("deployment/files")
+	mount()
+	service.begin()
+	await reply("b true")
+	await reply(prefix.get_base_dir())
+	await reply("libvulkan.so.1 => not found")
+	check(errors.size() == 1 and errors[0].contains("dependencies"), "loader output can report unresolved dependencies")
+	service.begin()
+	await reply("b true")
+	await reply(prefix.get_base_dir())
+	await reply("linked")
+	await reply(READY)
+	await reply("c1ed\n81a4")
+	check(errors.size() == 2 and errors[-1].contains("PipeWire"), "an ordinary file is not a socket")
+	DirAccess.remove_absolute(prefix.path_join(LIBRARY))
+	service.begin()
+	await reply("b false")
+	await reply(prefix.get_base_dir())
+	check(errors.size() == 3 and host.launches.is_empty() and manifests.is_empty(), "reject a dangling runtime before launching")
+	service.free()
+
+
+func test_unavailable_bus_is_not_a_stopped_server() -> void:
+	mount()
+	service.begin()
+	await reply("untrusted probe text", 1)
+	check(errors.size() == 1 and not errors[0].contains("untrusted"), "no external command output in status")
+	check(host.queries.size() == 1 and host.launches.is_empty(), "do not start a competing server")
 	service.free()
 
 
