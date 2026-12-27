@@ -62,6 +62,36 @@ func test_enter_vr_waits_in_settings_and_can_retry_or_cancel() -> void:
 	view.free()
 
 
+func test_double_click_does_not_restart_after_an_immediate_failure() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var view := SubViewport.new()
+	view.size = Vector2i(480, 360)
+	tree.root.add_child(view)
+	var card := GraphicsCard.new()
+	card.set_vr_available(true)
+	view.add_child(card)
+	var attempts: Array[int] = []
+	card.vr_requested.connect(func() -> void:
+		attempts.append(1)
+		card.set_vr_status("WiVRn isn't installed.", false))
+	await tree.process_frame
+	await tree.process_frame
+	var action := card.find_child("EnterVR", true, false) as Button
+	for second: bool in [false, true]:
+		for down: bool in [true, false]:
+			var click := InputEventMouseButton.new()
+			click.button_index = MOUSE_BUTTON_LEFT
+			click.position = action.get_global_rect().get_center()
+			click.pressed = down
+			click.double_click = second and down
+			view.push_input(click)
+	check(attempts.size() == 1, "a double click starts only one connection attempt")
+	card.set_vr_available(false)
+	var picker := card.find_child("PresetPicker", true, false) as OptionButton
+	check(not action.visible and picker.has_focus(), "disabling VR restores preset focus")
+	view.free()
+
+
 func _press(view: Viewport, code: int, pad := false) -> void:
 	for down: bool in [true, false]:
 		if pad:
