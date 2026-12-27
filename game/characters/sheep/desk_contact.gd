@@ -17,6 +17,9 @@ var phase := 0.0
 var _typing_blend := 0.0
 var pitches := [0.0, 0.0] as Array[float]
 var cushion: MeshInstance3D
+## A couch brings its own cushion, and a laptop whose lid the paws keep clear of.
+var on_couch := false
+var _laptop: Node3D
 var _last_cushion := -1.0
 
 
@@ -53,6 +56,9 @@ func _init(body: Node3D, skeleton: Skeleton3D) -> void:
 		arms.append(ik)
 		_targets.append(target)
 	_pad()
+	on_couch = seat.get_node("../..").has_meta(&"couch")
+	cushion.visible = not on_couch
+	_laptop = seat.get_node_or_null("../../Laptop") as Node3D
 
 
 func _level_wrist(i: int) -> void:
@@ -82,6 +88,11 @@ func advance(pose: StringName, time: float, intensity: float, delta: float) -> v
 		target_mug = coaster.interpolate_with(seat.get_parent_node_3d().transform * drink, lift)
 	if not mug.transform.is_equal_approx(target_mug):
 		mug.transform = target_mug
+	# A couch pet talking takes its paws off the laptop and holds them by its sides.
+	var talking := on_couch and pose == &"speak"
+	var back: float = _laptop.call(&"paw_guard") if _laptop else 0.0
+	if talking:
+		back = 0.14
 	for i in 2:
 		var ik := arms[i]
 		var side := 1 - 2 * i
@@ -89,7 +100,7 @@ func advance(pose: StringName, time: float, intensity: float, delta: float) -> v
 		var sole := Vector3(-side * 0.0395, -0.0526, 0.0594)
 		# Rock the wrist about the toe rather than sliding the contact across the key.
 		pitches[i] = deg_to_rad(18) * stroke
-		var key := seat.to_local(keys.to_global(Vector3(side * 0.09, .004 * stroke, 0)))
+		var key := seat.to_local(keys.to_global(Vector3(side * (0.14 if talking else 0.09), .004 * stroke, -back)))
 		var wrist := key - sole.rotated(Vector3.RIGHT, pitches[i])
 		if i == 0:
 			wrist = wrist.lerp(seat.to_local(handle.global_position) - GRIP, grip)
@@ -97,7 +108,7 @@ func advance(pose: StringName, time: float, intensity: float, delta: float) -> v
 		target.position = wrist
 		var shoulder := rig.get_bone_global_pose(ik.get_root_bone(0)).origin
 		var toss := pose == &"celebrate" and time >= 0.31 and time < 1.06
-		var free := toss or pose in [&"stretch", &"speak"] or (i == 1 and pose in [&"wave", &"flag"])
+		var free := toss or pose == &"stretch" or pose == &"speak" and not on_couch or (i == 1 and pose in [&"wave", &"flag"])
 		var reachable := shoulder.distance_to(wrist) < 0.262
 		ik.influence = move_toward(ik.influence, 1.0 if reachable and not free else 0.0, delta * 8)
 		ik.active = ik.influence > 0

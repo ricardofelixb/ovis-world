@@ -59,8 +59,8 @@ Download a build from [Releases](../../releases) and follow the guide for [Linux
 | Broadcast silently to room or floor | Tap Alt+V to record (room inside, floor in lobby), tap again to send, Esc to cancel |
 | Hear the last thing an agent wrote | Aim and tap R to play, tap R again or Esc to stop |
 | Send a lead on break | Alt+D while looking at the agent or using their terminal. The desk opens up and the session keeps running. |
-| Use a laptop | E at the agent in the lounge |
-| Call a lead back | Alt+D at the laptop, Enter on a lounge agent in the overview, or E at a compatible empty desk. If all matching desks are full, choose another lead to swap with. |
+| Use a laptop | Look at a lounge pet to see their name and status. Press E to use their laptop. |
+| Call a lead back | Alt+D at the laptop lets you watch the lead walk back without opening a terminal. To join them at the desk, press Enter on the lounge agent in the overview or E at a compatible empty desk. If all matching desks are full, choose another lead to swap with. |
 | Dismiss a lead agent | X, or the close button while seated |
 | Watch helpers | E on **+N** to cycle them, read-only |
 | Sit and type | Enter at a desk, Shift+Enter for a new line |

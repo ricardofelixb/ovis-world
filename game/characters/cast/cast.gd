@@ -47,6 +47,10 @@ var _habit_duration := 0.0
 var _habit_side := 1
 var _mug: Node3D
 var _handle: Node3D
+## A couch's laptop, whose moving lid the paws keep clear of.
+var _laptop: Node3D
+## Feet built apart, to stay planted while the body turns on a couch.
+var _split := false
 var _coaster := Transform3D.IDENTITY
 var _cigar: Node3D
 var _ember: StandardMaterial3D
@@ -64,15 +68,19 @@ var gait: Gait:
 			_refresh()
 
 
-# Only travelling pets pay for independent feet. The seated mesh stays
-# batched, including when used as a miniature.
+# Only travelling pets, and pets turning on a couch with planted feet, pay for
+# independent feet. The seated mesh stays batched, including as a miniature.
 func _walking_body() -> void:
-	var meshes := Sculpt.new().build(_species, gait != null)
+	var apart := gait != null or _split
+	var meshes := Sculpt.new().build(_species, apart)
 	_parts.Body.mesh = meshes.Body
 	for side: int in [-1, 1]:
 		var key := "Foot" + str(side)
-		if gait:
-			_attach(key, meshes[key], self)
+		if apart:
+			if not _parts.has(key):
+				_attach(key, meshes[key], self)
+			if not gait:
+				_parts[key].transform = Transform3D.IDENTITY
 		elif _parts.has(key):
 			_parts[key].free()
 			_parts.erase(key)
@@ -265,6 +273,7 @@ func _ready() -> void:
 		# Tipping lowers the head, so aim again from where it ends up.
 		line -= neck_shift(_reading.x, _reading.y)
 		_reading = Vector2(atan2(-line.y, line.length()), atan2(line.x, line.z))
+	_laptop = get_node_or_null("../../Laptop") as Node3D
 	_bind_mug()
 	_time = randf_range(0, 10)
 	_blink = randf_range(1, 5)
@@ -399,7 +408,7 @@ func _build() -> void:
 			var facial := key in ["Eyes", "Jaw", "Smile", "Joy", "Wing-1", "Wing1"]
 			var parent: Node3D = _head if facial else self
 			_attach(key, meshes[key], parent)
-	if gait:
+	if gait or _split:
 		_walking_body()
 	if _habit == &"cigar" and not _reduced:
 		_ensure_cigar()
@@ -423,6 +432,9 @@ func _process(delta: float) -> void:
 	reply.advance(self, _species, delta)
 	if reply.engaged:
 		set_attention(reply.focus)
+	if reply.seated != _split:
+		_split = reply.seated
+		_walking_body()
 	_elapsed += delta
 	if _nod > 0.0:
 		_nod = maxf(0.0, _nod - delta)
@@ -478,7 +490,7 @@ func _pose(delta: float) -> void:
 	var bob := sin(t*2.3) * .004 + joy * (.018 + .012*sin(12*_elapsed)) + stretch * 0.024
 	var glance := _aim
 	if reply.engaged or _listening or nodding:
-		glance = _aim
+		glance = Vector2(_aim.x, reply.yaw - reply.twist) if reply.seated else _aim
 	elif engaged and habit == &"":
 		glance = _reading
 		if not _reduced:
@@ -512,16 +524,17 @@ func _pose(delta: float) -> void:
 	var roll_target := reply.tilt if reply.engaged else -.11 if asking else _tilt + .09 * _habit_side * glance_amt + .046 * sin(t*1.5)
 	_roll = lerpf(_roll, roll_target, 1.0 - exp(-delta * 10.0)) if smooth else roll_target
 	_pitch = _look.x - joy*.08 + nod_pitch
-	_head.position = SEAT_EYES + Vector3(0.0, bob + reply.lift, _lean) + neck_shift(_pitch, _look.y)
-	_head.rotation = Vector3(_pitch, _look.y, _roll)
-	if _species == &"crab":
-		# Swivel the base too, so the two halves still read as one block.
-		_parts.Body.rotation.y = _look.y
-	_expression(_eye_look, pleased, asking, cigar_show, delta)
+	var turn := reply.twist
+	_head.position = SEAT_EYES + Vector3(0.0, bob + reply.lift, _lean) + neck_shift(_pitch, _look.y + turn)
+	_head.rotation = Vector3(_pitch, _look.y + turn, _roll)
+	# Swivel the crab's base too, so the two halves still read as one block.
+	_parts.Body.rotation.y = _look.y if _species == &"crab" and not reply.seated else turn
+	_expression(Vector2(_eye_look.x, clampf(_eye_look.y, -.52, .52)), pleased, asking, cigar_show, delta)
 	for side: int in [-1,1]:
 		if _species == &"herald":
 			var wing: MeshInstance3D = _parts["Wing"+str(side)]
-			wing.position = Vector3(side*.209,.086,0)
+			wing.position = Basis(Vector3.UP, turn) * Vector3(side*.209,.086,0)
+			wing.rotation.y = turn
 			wing.rotation.z = side * (.018*sin(3*t) - (joy + stretch * 0.5)*.23*sin(16*t))
 			if gait:
 				wing.rotation.z += side * 0.32 * gait.spring
@@ -578,7 +591,9 @@ func _arm(side: int, engaged: bool, working: bool, asking: bool, joy: float, t: 
 	var habit_arm := false
 	if engaged and coffee_grip <= 0.0:
 		var tap := 0.0 if _reduced or not working else .031*_work_blend*smoothstep(0,.2,_typing)*maxf(0,sin(19*t)*side)
-		point = Vector3(.112*side,.165+tap,.30)
+		# A still pet is posed once, so it takes the pose for an open lid.
+		var back: float = 0.0 if _reduced or not _laptop else _laptop.call(&"paw_guard")
+		point = Vector3(.112*side,.165+tap,.30 - back)
 	elif asking and side == 1:
 		lift = 1.0
 		if not _reduced:
@@ -612,6 +627,9 @@ func _arm(side: int, engaged: bool, working: bool, asking: bool, joy: float, t: 
 		var pitch := .22 if _species == &"crab" else -.81
 		angle = Vector3(pitch*lift,0,side*lift*(.27+wave*.45))
 	var rate := lerpf(12.0, 30.0, _work_blend) if engaged and not habit_arm else 12.0
+	var shoulder := Basis(Vector3.UP, reply.twist) * Vector3(.149*side,.25,.02)
+	# Hands off the keys, the lap hands follow the chest halfway.
+	point = Basis(Vector3.UP, reply.twist * .5) * point
 	var weight := 1.0 if delta == 0 else 1 - exp(-delta*rate)
 	if gait:
 		var spread := 0.24 if _species == &"crab" else 0.215
@@ -621,13 +639,16 @@ func _arm(side: int, engaged: bool, working: bool, asking: bool, joy: float, t: 
 		var reach := Vector3(side * (spread + 0.11 * gait.tuck), 0.105 + 0.06 * absf(swing) + 0.15 * gait.tuck, 0.055 + 0.15 * swing)
 		point = point.lerp(reach, gait.standing)
 		angle = angle.lerp(Vector3(0.56 - swing * 0.36, 0, side * 0.2), gait.standing)
+		if gait.grab > 0.0:
+			var edge := gait.body.affine_inverse() * (gait.ledge + Vector3(0.12 * side, 0, 0))
+			point = point.lerp(shoulder + (edge - shoulder).limit_length(0.22), gait.grab)
+			angle = angle.lerp(Vector3.ZERO, gait.grab)
 		weight = 1.0
 	# Leave settled joints alone at idle and between keyboard bursts.
 	if hand.position.is_equal_approx(point) and hand.rotation.is_equal_approx(angle):
 		return
 	hand.position = hand.position.lerp(point, weight)
 	hand.rotation = hand.rotation.lerp(angle,weight)
-	var shoulder := Vector3(.149*side,.25,.02)
 	var elbow := shoulder.lerp(hand.position,.5)
 	if _species != &"crab":
 		elbow += Vector3(.043*side,-.057,-.013)

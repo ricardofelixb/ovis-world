@@ -16,6 +16,12 @@ var standing := 0.0
 var swing := 0.0
 var spring := 0.0
 var tuck := 0.0
+## Climbing only: each sole's offset in the frame the body moves in.
+var climbing := PackedVector3Array()
+var grab := 0.0
+var ledge := Vector3.ZERO
+## How far a sole can leave its place under the body before the leg runs out.
+var _leg := 0.0
 
 
 func _init(species: StringName) -> void:
@@ -51,9 +57,25 @@ func _init(species: StringName) -> void:
 		&"pi":
 			_roll = 0.1
 			_bounce = 0.03
+	_leg = height + 0.035
+
+
+# The feet stay where they are planted while the body moves over them.
+func climb(pose: Transform3D, stand: float, feet: PackedVector3Array, edge: Vector3, hold: float) -> void:
+	body = pose
+	standing = stand
+	climbing = feet
+	ledge = edge
+	grab = hold
+	swing = 0.0
+	spring = 0.0
+	tuck = 0.0
+	_reach = 0.0
 
 
 func stride(distance: float, length: float) -> void:
+	climbing = PackedVector3Array()
+	grab = 0.0
 	standing = 1.0
 	tuck = 0.0
 	var weight := smoothstep(0, step, minf(distance, length - distance))
@@ -67,6 +89,8 @@ func stride(distance: float, length: float) -> void:
 
 
 func hop(amount: float, arc: float, land := 0.0) -> void:
+	climbing = PackedVector3Array()
+	grab = 0.0
 	standing = amount
 	tuck = arc
 	swing = 0.0
@@ -79,6 +103,10 @@ func hop(amount: float, arc: float, land := 0.0) -> void:
 # One half cycle planted, one swinging past the other foot. Compensate for
 # the torso's lean and rise so the supporting sole holds its world position.
 func foot(side: int, sole: Vector3) -> Transform3D:
+	if climbing:
+		var level := body.affine_inverse() * Transform3D(Basis.IDENTITY, sole + climbing[int(side > 0)])
+		level.origin = sole + (level.origin - sole).limit_length(_leg)
+		return level
 	var phase := fposmod(_beat + (1 if side < 0 else 0), 2.0)
 	var air := maxf(0, phase - 1.0)
 	var lift := sin(PI * air)

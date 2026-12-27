@@ -255,23 +255,29 @@ func prepare_lounge() -> void:
 		station.desk = Lounge.new(world, i)
 		station.slot = station.desk
 		_room.add_child(station.desk)
+		station.screen = station.desk.get_node("Terminal/Idle") as Idle
 		station.cues.mount(station.desk)
 		station.team = Team.new()
 		station.team.position = Vector3(0.52, -0.25, 0.28)
 		station.desk.add_child(station.team)
 		stations.append(station)
+	var pillows := _room.find_child("Pillows", true, false) as MeshInstance3D
+	if pillows:
+		Lounge.split_pillows(pillows, stations.slice(Seating.DESKS).map(func(station: Station) -> Node3D: return station.desk))
 
 
 func move_lead(key: String, destination: int, map: RID) -> bool:
 	if not _live_link() or seating.location(key).x != current_floor or destination > stations.size():
 		return false
 	var origins: Dictionary[String, Transform3D] = {}
-	var lounge := stations[maxi(destination, seating.location(key).y) - 1].desk as Lounge
+	var states: Dictionary[String, Dictionary] = {}
 	if not _session.reduced_motion and NavigationServer3D.map_get_iteration_id(map) > 0:
 		for number: int in [seating.location(key).y, destination]:
 			var station := stations[number - 1]
 			if station.cues.actor:
 				origins[station.key] = station.cues.actor.global_transform
+				states[station.key] = station.trip.state() if station.trip \
+					else {"couch": station.desk, "u": 1.0} if station.desk is Lounge else {}
 	if not seating.move_lead(key, destination):
 		return false
 	_refresh()
@@ -280,7 +286,8 @@ func move_lead(key: String, destination: int, map: RID) -> bool:
 		if place.x == current_floor:
 			var station := stations[place.y - 1]
 			if station.cues.actor:
-				station.trip = SeatWalk.new(station.cues.actor, origins[lead], map, lounge, station.cues.species())
+				station.trip = SeatWalk.new(station.cues.actor, origins[lead], map, station.cues.species(),
+					station.desk as Lounge, states[lead])
 	return true
 
 
@@ -593,9 +600,14 @@ func _render() -> void:
 		if station.trip and station.key != next:
 			station.trip.finish()
 			station.trip = null
+		var previous := station.key
 		station.key = next
 		if station.desk is Lounge:
-			station.desk.visible = not station.key.is_empty()
+			var couch := station.desk as Lounge
+			# Only a pet that walks off leaves its laptop to shut behind it.
+			if station.key != previous and seating.location(previous).x != current_floor:
+				couch.present(false, true, false, true, 0.0)
+			couch.visible = not station.key.is_empty() or couch.laptop.shown > 0.0
 		var lead: Dictionary = agents.get(station.key, {})
 		var members: Array[Dictionary] = []
 		for helper in seating.helpers(station.key):
@@ -861,6 +873,9 @@ func _process(delta: float) -> void:
 	for station in stations:
 		if station.trip and not station.trip.advance(delta, _session.reduced_motion):
 			station.trip = null
+		if station.desk is Lounge:
+			(station.desk as Lounge).present(not station.key.is_empty(), station.trip == null,
+				not station.key.is_empty() and station.key == _session.focused_agent_key, _session.reduced_motion, delta)
 		if station.cues.actor:
 			station.cues.advance(delta, hour)
 			if camera:
