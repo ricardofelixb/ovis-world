@@ -302,6 +302,10 @@ func _opt_in() -> void:
 func _talk() -> void:
 	rig.right.primary = true
 	_tick(2)
+	_wait_for_audio()
+
+
+func _wait_for_audio() -> void:
 	var mic := controls.gaze_voice.mic if session.focused_agent_key.is_empty() else controls.terminal.mic
 	if not mic.recording:
 		return
@@ -316,6 +320,10 @@ func _talk() -> void:
 func _release() -> void:
 	rig.right.primary = false
 	_tick(2)
+	_wait_for_stop()
+
+
+func _wait_for_stop() -> void:
 	var deadline := Time.get_ticks_msec() + 1500
 	while (office.voice.mic_active or not devices.pipes.stopped()) and Time.get_ticks_msec() < deadline:
 		OS.delay_msec(2)
@@ -782,3 +790,50 @@ func test_hand_controls_smooth_push_stops_on_release_and_controller_return() -> 
 	XRServer.remove_tracker(right)
 	XRServer.remove_tracker(left)
 	_close()
+
+
+func test_hand_voice_requires_consent_and_fresh_send_or_enter() -> void:
+	for desk: bool in [false, true]:
+		peer = Wire.new()
+		_mount()
+		devices.pipes.monitor_stderr = devices.pipes.NO_PROCESS_LATENCY
+		_hop()
+		var key := controls._last_hop_key
+		var target := controls._people[key].bounds.get_center()
+		var left := _tracked_hand(true)
+		var right := _tracked_hand(false)
+		rig.sample(false)
+		_pose(left)
+		_pose(right, "", target)
+		_pose(right, "middle", target)
+		_pose(right, "", target)
+		check(devices.pipes.commands.is_empty(), "voice is opt-in")
+		_pose(left, "middle")
+		_pose(left)
+		_hand_choose(right, "Allow headset mic")
+		_pose(left, "middle")
+		_pose(left)
+		_pose(right, "", target)
+		if desk:
+			_pose(right, "index", target)
+			_pose(right, "", target)
+			check(session.focused_agent_key == key and _frames("terminal.begin").is_empty(), "read only")
+			_pose(left, "index")
+			_pose(left)
+			check(_frames("terminal.begin").size() == 1, "explicit hand drive request")
+			peer.received.emit({"type":"terminal.state", "agent_key":key, "ready":true, "input_id":"live"})
+			_tick(2)
+		_pose(right, "middle", target)
+		_wait_for_audio()
+		check(office.voice.mic_active and _button("MIC") != null, "visible hand recording")
+		_pose(right, "", target)
+		_wait_for_stop()
+		check(_frames("terminal.key").is_empty() and _frames("talk.begin").is_empty(), "release never submits")
+		if desk and peer.clips:
+			peer.received.emit({"type":"voice.end", "clip_id":peer.clips[0], "error":""})
+			_tick(2)
+		_hand_choose(right, "Enter" if desk else "Send")
+		check(_frames("terminal.key" if desk else "talk.begin").size() == 1, "one pointed confirmation")
+		XRServer.remove_tracker(left)
+		XRServer.remove_tracker(right)
+		_close()
