@@ -82,7 +82,7 @@ func _process(_delta: float) -> void:
 	if not eye:
 		return
 	var p := eye.global_position
-	var distance := maxf(absf(p.z + 7.08), absf(p.x - 3) - 1.25)
+	var distance := maxf(absf(p.z + 7.12), absf(p.x - 3) - 1.25)
 	var travel := 1.5 * (1.0 - smoothstep(0.62, 2.5, distance))
 	if not is_equal_approx(travel, _east.position.x):
 		_east.position.x = travel
