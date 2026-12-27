@@ -3,7 +3,9 @@ extends RefCounted
 const GazeVoice = preload("res://core/interaction/gaze_voice.gd")
 const DeskInput = preload("res://core/terminal/desk_input.gd")
 const SessionState = preload("res://core/session.gd")
+const PipeWireCapture = preload("pipewire_capture.gd")
 const PENDING_MS := 30000
+const CAPTURE_ERROR := "WiVRn capture failed. Check headset and PipeWire."
 const MIC_ROUTE_HINT := "Select the WiVRn headset microphone."
 
 enum Confirmation { NONE, SEND, ENTER }
@@ -40,6 +42,7 @@ var can_send: bool:
 var can_cancel: bool:
 	get: return _phase != Phase.IDLE
 
+var _pipewire: PipeWireCapture
 var _session: SessionState
 var _gaze: GazeVoice
 var _desk: DeskInput
@@ -61,6 +64,13 @@ func _init(session: SessionState, gaze: GazeVoice, desk: DeskInput) -> void:
 	_desk = desk
 	session.input_focus_changed.connect(_focus_changed)
 	session.focus_changed.connect(_seat_changed)
+
+
+# Live Linux XR only. Selecting a backend does not grant mic permission.
+func use_pipewire(launch: Callable = OS.execute_with_pipe) -> void:
+	if OS.get_name() == "Linux" and not _pipewire and not can_cancel:
+		_pipewire = PipeWireCapture.new(launch)
+		_session.tree_exiting.connect(_pipewire.shutdown)
 
 
 func _focus_changed(active: bool) -> void:
@@ -102,8 +112,10 @@ func _mic_error(frame: Frame) -> String:
 		return "Headset microphone permission required."
 	# Godot 4.8 passes the output name to pa_stream_connect_record, even
 	# when input_device reports WiVRn. Never open that stream to probe it.
-	if audio_driver() == "PulseAudio":
+	if not _pipewire and audio_driver() == "PulseAudio":
 		return "Recording disabled. PulseAudio cannot verify the headset microphone."
+	if _pipewire and output_device() not in ["wivrn.sink", "WiVRn"]:
+		return "Select WiVRn as the headset audio output."
 	var device := input_device()
 	# WiVRn publishes a PipeWire node name and a human-readable description.
 	if device not in ["wivrn.source", "WiVRn(microphone)"] or (_input and device != _input):
@@ -114,6 +126,8 @@ func _mic_error(frame: Frame) -> String:
 
 func cancel(message := "") -> void:
 	_neutral = false
+	if _pipewire:
+		_pipewire.cancel()
 	if can_cancel:
 		if _seated:
 			_desk.cancel_dictation()
@@ -190,19 +204,32 @@ func _update_take(frame: Frame, confirm: bool) -> void:
 			Phase.INSERTING: cancel("Dictation timed out. Check the terminal.")
 			Phase.INSERTED: cancel("Confirmation expired. Draft left in terminal.")
 			Phase.PENDING: cancel("Recording expired. Not sent.")
-	elif _seated:
-		_update_desk(confirm)
 	else:
-		_update_roaming(confirm)
+		var holding := _talk
+		if _pipewire and _phase == Phase.RECORDING:
+			var mic := _desk.mic if _seated else _gaze.mic
+			match _pipewire.poll(mic, _talk):
+				ERR_BUSY: holding = true
+				OK: holding = false
+				_:
+					cancel(CAPTURE_ERROR)
+					return
+		if _seated:
+			_update_desk(confirm, holding)
+		else:
+			_update_roaming(confirm, holding)
 
 
 func _begin(key: String) -> void:
 	if _gaze.mic.recording or _desk.mic.recording or key.is_empty():
 		cancel(GazeVoice.UNAVAILABLE)
 		return
+	var mic := _desk.mic if _seated else _gaze.mic
+	mic.external_input = _pipewire != null
 	if _seated:
 		_desk_identity = _gaze.desk_identity(key)
 		if _desk_identity.is_empty() or not _desk.begin_dictation(key):
+			mic.external_input = false
 			cancel("Dictation unavailable. Check the terminal and drive permission.")
 			return
 		recipient = _desk_identity[2]
@@ -210,6 +237,7 @@ func _begin(key: String) -> void:
 	else:
 		var refusal := _gaze.begin_local(key)
 		if refusal:
+			mic.external_input = false
 			cancel(refusal)
 			return
 		recipient = _gaze.recipient()
@@ -219,10 +247,12 @@ func _begin(key: String) -> void:
 	# Godot can fall back to Default when opening a disconnected device.
 	if input_device() != _input:
 		cancel(MIC_ROUTE_HINT)
+	elif _pipewire and (not mic_active or not mic.external_input or not _pipewire.start()):
+		cancel(CAPTURE_ERROR)
 
 
-func _update_roaming(confirm: bool) -> void:
-	if _phase == Phase.RECORDING and not _talk:
+func _update_roaming(confirm: bool, holding: bool) -> void:
+	if _phase == Phase.RECORDING and not holding:
 		if not _gaze.finish_local():
 			cancel(_gaze.voice_status())
 			return
@@ -252,7 +282,7 @@ func _update_reply() -> void:
 		recipient = ""
 
 
-func _update_desk(confirm: bool) -> void:
+func _update_desk(confirm: bool, holding: bool) -> void:
 	if not _desk.can_dictate(_target) or _desk_identity != _gaze.desk_identity(_target):
 		cancel(GazeVoice.UNAVAILABLE)
 		return
@@ -260,7 +290,7 @@ func _update_desk(confirm: bool) -> void:
 		if not mic_active:
 			cancel("Recording interrupted.")
 			return
-		if _talk:
+		if holding:
 			var left := _desk.mic.countdown_seconds()
 			status = "Listening · %ds left" % left if left else "Listening…"
 			return
