@@ -111,10 +111,12 @@ func _enable_entry() -> void:
 
 
 func _request_vr() -> void:
-	if _service or transfer.active or _closing:
+	if transfer.active or _closing or (_service and _service.connected.is_connected(_connected)):
 		return
-	_service = _new_service()
-	add_child(_service)
+	# The service remembers a dashboard still starting after cancellation.
+	if not _service:
+		_service = _new_service()
+		add_child(_service)
 	_service.progress.connect(_card.set_vr_status.bind(true))
 	_service.failed.connect(_entry_failed)
 	_service.connected.connect(_connected)
@@ -122,14 +124,12 @@ func _request_vr() -> void:
 
 
 func _clear_service() -> void:
-	if not _service:
+	if not _service or not _service.connected.is_connected(_connected):
 		return
 	_service.progress.disconnect(_card.set_vr_status.bind(true))
 	_service.failed.disconnect(_entry_failed)
 	_service.connected.disconnect(_connected)
 	_service.cancel()
-	_service.queue_free()
-	_service = null
 
 
 func _entry_failed(message: String) -> void:
