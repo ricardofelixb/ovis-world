@@ -60,6 +60,49 @@ func _launch(args: PackedStringArray, runtime := true) -> App:
 	return app
 
 
+func test_dashboard_focus_cancel_and_failed_launch_leave_one_retryable_desktop() -> void:
+	var flat := _launch([])
+	var session := flat._session
+	var card := flat.get_node("Graphics") as Card
+	var note := card.find_child("VRStatus", true, false) as Label
+	flat.enter()
+	var first := flat.service
+	session.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_OUT)
+	check(note.text == "Pair in WiVRn" and not first.cancelled, "pairing dashboard doesn't cancel Settings")
+	first.connected.emit(ProcessTest.MANIFEST)
+	check(flat.transfer.active, "handoff continues without desktop keyboard focus")
+	session.notification(Node.NOTIFICATION_WM_WINDOW_FOCUS_IN)
+	session.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	card.hide()
+	check(not flat.transfer.active and processes.killed and not flat.quits, "closing Settings cancels candidate, not desktop")
+	processes.alive = true
+	flat.enter()
+	var second := flat.service
+	flat.enter()
+	check(second.cancelled == 1, "Cancel while polling")
+	flat.enter()
+	second.connected.emit(ProcessTest.MANIFEST)
+	check(not flat.transfer.active, "late connection from cancelled service ignored")
+	flat.service.failed.emit("Install WiVRn")
+	check(note.text == "Install WiVRn", "show service error")
+	flat.enter()
+	processes.alive = false
+	flat.service.connected.emit(ProcessTest.MANIFEST)
+	check(not flat.transfer.active and note.text.contains("retry"), "spawn failure")
+	flat.enter()
+	processes.alive = true
+	flat.service.connected.emit(ProcessTest.MANIFEST)
+	var broken := _launch(processes.user_args(), false)
+	check(not broken.starts and not broken._loader.rig, "failed XR startup doesn't become another flat host")
+	broken.free()
+	processes.alive = false
+	flat._process(0)
+	check(not flat.transfer.active and note.text.contains("retry"), "startup failure is retryable")
+	check(flat.starts == 1 and flat.stops == 0 and flat.quits == 0, "no replacement host before ready")
+	flat.free()
+
+
 func test_settings_to_live_lift_then_exit_and_repeat_with_runtime_loss() -> void:
 	var root := (Engine.get_main_loop() as SceneTree).root
 	var session := root.get_node("Session") as SessionState
@@ -72,6 +115,7 @@ func test_settings_to_live_lift_then_exit_and_repeat_with_runtime_loss() -> void
 	session.link = peer
 	session.comfort.world = "selva"
 	session.graphics.fps_limit = 30
+	processes = ProcessTest.Processes.new()
 	var flat := _launch([])
 	check(not root.use_xr and not flat.service and flat.starts == 1 and Engine.max_fps == 30, "ordinary play starts only desktop")
 	for loss: bool in [false, true]:

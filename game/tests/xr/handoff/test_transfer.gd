@@ -26,11 +26,26 @@ class Processes extends Transfer.Processes:
 		return 17
 
 	func kill(pid: int) -> void:
-		killed = pid == 42
-		alive = false
+		if pid == 17:
+			companion = false
+		else:
+			killed = pid == 42
+			alive = false
 
 	func user_args() -> PackedStringArray:
 		return arguments.slice(arguments.find("--") + 1)
+
+
+func test_timeout_during_retirement_cannot_overlap_a_restarted_host() -> void:
+	var processes := Processes.new()
+	var sender := Transfer.new(processes)
+	var receiver := Transfer.new(processes)
+	check(sender.launch(MANIFEST) and receiver.receive(processes.user_args()), "establish handoff")
+	receiver.ready()
+	check(sender.poll(processes.stop_host) == Transfer.Result.WAIT and processes.companion, "allow time for bye")
+	check(sender.poll(processes.stop_host, Time.get_ticks_msec() + Transfer.TIMEOUT_MS) == Transfer.Result.FAILED, "deadline")
+	check(processes.killed and not processes.companion, "reap stuck children before restoring desktop")
+	check(receiver.poll(processes.stop_host) == Transfer.Result.QUIT, "no late takeover")
 
 
 func test_source_and_package_wait_for_the_new_view_then_retire_one_host() -> void:
