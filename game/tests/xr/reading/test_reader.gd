@@ -255,6 +255,35 @@ func _grid(key: String) -> void:
 		"cols":160, "rows":96, "fixed":true, "runs":runs, "cursor":{"visible":true, "x":12, "y":91}})
 
 
+func _guest() -> MeshInstance3D:
+	var desk := office.controls._people["a"].desk
+	var screen := desk.get_node("monitor_surface") as MeshInstance3D
+	eye.global_transform = (desk.get_node("focus_camera") as Camera3D).global_transform
+	check(_select(Reader.Aim.new(eye.global_position, -eye.global_basis.z)), "watch from the guest stool")
+	eye.global_position -= eye.global_basis.z * 0.23
+	eye.look_at(screen.global_position)
+	return screen
+
+
+func test_guest_lean_keeps_the_panel_in_front_of_the_monitor_for_both_eyes() -> void:
+	_start(true)
+	var screen := _guest()
+	_grid("a")
+	reader.enlarge(true)
+	var head := eye.global_transform
+	var panel := reader.panel
+	check(panel.visible, "panel open after leaning")
+	for side: float in [-0.032, 0.032]:
+		eye.global_position = head.origin + head.basis.x * side
+		check(reader.validate(), "valid seated watch")
+		var origin := screen.to_local(eye.global_position)
+		for corner in 4:
+			var point := panel.to_global(panel.get_aabb().get_endpoint(corner * 2))
+			check(screen.get_aabb().intersects_segment(origin, screen.to_local(point)) == null,
+				"monitor blocks panel corner %d from eye %s" % [corner, side])
+	office._teardown()
+
+
 func test_enlargement_shares_the_live_crop_without_reprojecting_or_resizing() -> void:
 	_start(true)
 	var ray := _point("a")
