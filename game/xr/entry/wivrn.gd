@@ -179,6 +179,9 @@ func _process(_delta: float) -> void:
 	if not result.is_empty():
 		var ok: bool = result.code == 0
 		var output: String = result.out
+		# glibc --list can exit 0 with unresolved symbol versions only on stderr.
+		if _step == Step.LINK and result.get("err", "") != "":
+			ok = false
 		_on_result(ok, output)
 
 
