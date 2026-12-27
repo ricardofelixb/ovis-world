@@ -99,6 +99,14 @@ func _button(button: JoyButton) -> void:
 	root.push_input(event)
 
 
+func _click() -> void:
+	var event := InputEventMouseButton.new()
+	event.position = root.get_visible_rect().get_center()
+	event.button_index = MOUSE_BUTTON_LEFT
+	event.pressed = true
+	root.push_input(event)
+
+
 func _settle() -> void:
 	for i in 120:
 		controls.advance(1.0 / 60.0)
@@ -183,4 +191,36 @@ func test_pointer_only_offers_a_clear_local_cushion_from_outdoors() -> void:
 	pointer.select(seat)
 	pointer.activate()
 	check(not controls.walk.moving, "activation rechecks a stale selection")
+	_teardown()
+
+
+func test_interrupt_a_click_approach_and_stand_before_walking_away() -> void:
+	_setup()
+	_click()
+	controls.advance(0.1)
+	check(controls.walk.moving, "click walks to the cushion")
+	_press(KEY_ESCAPE)
+	binder.changed.emit()
+	_settle()
+	check(not controls.walk.moving and controls.walk.standing and not controls.pointer.current and not card.visible, "cancel drops the seat selection and route")
+	var comfort := session.comfort
+	comfort.remap("interact", KEY_G)
+	_press(KEY_E)
+	check(not controls.walk.moving, "old binding is inactive")
+	_press(KEY_G)
+	_settle()
+	var prompt := controls.feedback.find_child("Reticle", true, false).get_node("Action") as Label
+	check(controls.walk.resting and prompt.text == "G · Stand", "rest uses the player's binding")
+	comfort.remap("interact", KEY_E)
+	Input.action_press("forward")
+	controls.advance(0.1)
+	Input.action_release("forward")
+	_settle()
+	check(controls.walk.standing and user.global_position.is_equal_approx(APPROACH), "a movement tap stands at Approach instead of dragging the seated camera away")
+	eye.look_at(CUSHION)
+	_click()
+	_settle()
+	_click()
+	_settle()
+	check(controls.walk.standing and eye.position == controls.walk.STAND, "click stands without walking to the background")
 	_teardown()
