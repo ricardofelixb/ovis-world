@@ -320,5 +320,6 @@ func _play(room: Node3D) -> void:
 	desktop.setup(room, _loader.user, $Graphics as CanvasLayer, _loader.binder, _loader.rig)
 	if _loader.rig:
 		var office := preload("res://xr/office.gd").new()
+		office.exit_requested.connect(_lost)
 		desktop.add_child(office)
 		office.setup(desktop, _session, _loader.rig, _headset_devices())

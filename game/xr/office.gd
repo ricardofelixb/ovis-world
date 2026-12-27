@@ -7,8 +7,10 @@ const Travel = preload("travel/travel.gd")
 const Reader = preload("reading/reader.gd")
 const HeadsetAudio = preload("headset_audio.gd")
 
+signal exit_requested
+
 enum Menu { NONE, COMFORT, FLOORS }
-enum Choice { SNAP, WALK, SEATED, STANDING, RETURN, FLOORS, MIC }
+enum Choice { SNAP, WALK, SEATED, STANDING, RETURN, FLOORS, MIC, EXIT }
 const PAGE := 8
 
 var voice: HeadsetAudio
@@ -35,6 +37,7 @@ var _desktop: Desktop
 var _session: SessionState
 var _rig: Rig
 var _armed := false
+var _offline := false
 var _in_cab := true
 var _from_floor := 0
 var _destination: Travel.Destination
@@ -222,7 +225,9 @@ func _open(menu: Menu) -> void:
 		if _session.reduced_motion:
 			mode = "Reduced motion"
 		choices = ["Snap · %d°" % travel.snap_degrees, mode, "Seated · recenter", "Standing · recenter", "Return to anchor", "Floors",
-			"Disable mic" if voice.permitted else "Allow headset mic"]
+			"Disable mic" if voice.permitted else "Allow headset mic", "Exit VR"]
+		if _offline:
+			choices = ["Exit VR"]
 	elif menu == Menu.FLOORS:
 		var binder := _desktop._binder
 		_marks.clear()
@@ -246,6 +251,10 @@ func _choose(index: int) -> void:
 			travel.request_relocation(_floor.bind(_page + index + 1, _marks[index]))
 		return
 	match index:
+		Choice.EXIT:
+			cancel()
+			exit_requested.emit()
+			return
 		Choice.SNAP:
 			travel.snap_degrees = Travel.SnapAngle.DEGREES_45 if travel.snap_degrees == Travel.SnapAngle.DEGREES_30 else Travel.SnapAngle.DEGREES_30
 		Choice.WALK:
@@ -318,6 +327,10 @@ func _present() -> void:
 	panel.visible = not travel.relocating
 	if not panel.visible:
 		return
+	if _offline:
+		panel.status.text = "Ovis reconnecting"
+		panel.hint.text = "Y · controls" if _menu == Menu.NONE else "Aim + trigger · choose    Y / B · close"
+		return
 	var title := _floor_name(_desktop._binder.current_floor)
 	var hint := "Grips · previous / next    R click · alert    Y · controls"
 	if _menu != Menu.NONE:
@@ -379,13 +392,18 @@ func _hand_frame() -> void:
 
 
 func advance(delta: float) -> void:
-	if not _rig.focused or not _rig.eye.is_current() or not get_viewport().use_xr or not _desktop.office_active() \
-		or not _desktop._link_ready() or _session.link.host_state != "connected":
+	var offline := not _desktop._link_ready() or _session.link.host_state != "connected"
+	if _offline != offline:
+		_offline = offline
+		cancel()
+		return
+	if not _rig.focused or not _rig.eye.is_current() or not get_viewport().use_xr or not _desktop.office_active():
 		if panel.visible or _armed or _reading or travel.relocating:
 			cancel()
 		return
 	if not _rig.input_active:
-		_hand_frame()
+		if not _offline:
+			_hand_frame()
 		return
 	if _hand or _rig.right.secondary:
 		cancel()
@@ -396,7 +414,8 @@ func advance(delta: float) -> void:
 		_armed = true
 		_pressed = false
 	_step(delta)
-	_present()
+	if _rig.focused:
+		_present()
 
 
 func _step(delta: float) -> void:
@@ -414,7 +433,9 @@ func _step(delta: float) -> void:
 		if _menu != Menu.NONE:
 			var item := panel.point(ray.origin, ray.direction)
 			if click and item >= 0:
-				_choose(item)
+				_choose(Choice.EXIT if _offline else item)
+			return
+		if _offline:
 			return
 		_hover = reader.aim(ray)
 		if _reading and not reader.validate():
