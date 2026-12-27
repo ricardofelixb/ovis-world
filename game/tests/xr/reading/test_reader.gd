@@ -214,12 +214,36 @@ func test_drive_is_optional_and_even_a_verified_grant_ends_on_tracking_loss() ->
 	_grid("a")
 	reader.enlarge(true)
 	reader.zoom(2)
-	reader.scroll(Vector2i(1, 1))
+	reader.scroll(Vector2i(1, -1))
 	reader.aim(null, Reader.Aim.new(Vector3.INF, Vector3.ZERO, true))
 	check(not reader.panel.visible and _events() == ["a", "terminal.begin", null, "terminal.end"],
 		"tracking loss cancels without terminal input or resize")
 	machine.state = "disconnected"
 	check(not _select(ray), "a cached live row cannot reopen a disconnected machine")
+	office._teardown()
+
+
+func test_read_only_scroll_reaches_history_then_returns_to_live_output() -> void:
+	_start(true)
+	office.session.mirror.machines.m1.drive = false
+	check(_select(_point("a")), "observe without a grant")
+	var view := office.session.terminal_view
+	var live := {"type":"desk.terminal.grid", "agent_key":"a", "seq":1, "cols":80, "rows":2,
+		"runs":[[[0, "recent"]], [[0, "live"]]]}
+	office.peer.received.emit(live)
+	check(view.monitor.window.size == view.grid_size, "no local rows to pan")
+	reader.scroll(Vector2i.UP)
+	var request: Dictionary = office.peer.frames.back()
+	if request == {"v":1, "type":"terminal.scroll", "agent_key":"a", "lines":1}:
+		office.peer.received.emit(live.merged({"seq":2, "runs":[[[0, "older"]], [[0, "recent"]]]}, true))
+	check("".join(view.row_data(0).tx_s) == "older", "recover a row above the live grid")
+	reader.follow()
+	request = office.peer.frames.back()
+	check(request == {"v":1, "type":"terminal.scroll", "agent_key":"a", "lines":0},
+		"follow requests the live bottom")
+	office.peer.received.emit(live.merged({"seq":3}, true))
+	check(view.monitor.following and "".join(view.row_data(1).tx_s) == "live", "return to the live bottom")
+	check(_events() == ["a", "terminal.scroll", "terminal.scroll"], "observer scroll only")
 	office._teardown()
 
 
@@ -277,6 +301,14 @@ func test_enlargement_shares_the_live_crop_without_reprojecting_or_resizing() ->
 			"rows":[{"index":80,"runs":[[8, "revision %d" % seq]]}], "cursor":{"visible":true, "x":16, "y":94}})
 	check(" ".join(view.row_data(80).tx_s) == "revision 26" and view.monitor.window.position == scrolled,
 		"live patch, pinned crop")
+	reader.scroll(Vector2i(0, -scrolled.y - 2))
+	var request: Dictionary = office.peer.frames.back()
+	var lines: int = request.get("lines", 0)
+	check(lines == 2, "only overflow beyond the retained grid goes to history")
+	reader.scroll(Vector2i(0, view.grid_size.y - view.monitor.window.size.y + 1))
+	request = office.peer.frames.back()
+	lines = request.get("lines", 0)
+	check(lines == -1, "overflow down moves toward live output")
 	reader.follow()
 	check(view.monitor.window.has_point(Vector2i(16, 94)) and view.size == pixels and view.grid_fixed, "resume caret without resize")
 	reader.enlarge(false)
@@ -284,6 +316,7 @@ func test_enlargement_shares_the_live_crop_without_reprojecting_or_resizing() ->
 	reader.enlarge(true)
 	office.peer.received.emit({"type":"desk.terminal.status", "agent_key":"a", "next_agent_key":"a"})
 	check(not panel.visible and not panel.material_override and surface.material_override == idle, "same-key replacement blanks immediately")
-	check(_events() == ["a", null], "no resize, click, grant or input")
+	check(_events() == ["a", "terminal.scroll", "terminal.scroll", "terminal.scroll", null],
+		"only overflow and follow, no resize, click, grant or input")
 	view.high_contrast = contrast
 	office._teardown()
