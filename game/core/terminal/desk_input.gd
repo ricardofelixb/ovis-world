@@ -28,6 +28,10 @@ var _identity: Array = []
 var _id := ""
 var _held := {}
 var _take := 0
+# Only an explicit hold can earn a separate submit action. The grant and
+# target are owned by this node; closing either also clears this state.
+enum Dictation { NONE, RECORDING, INSERTING, INSERTED }
+var dictation := Dictation.NONE
 var _image := 0
 var _button := -1
 var _seated_mode := false
@@ -82,7 +86,7 @@ func setup(session: SessionState) -> void:
 	_glyph.grow_vertical = Control.GROW_DIRECTION_BEGIN
 	add_child(mic)
 	mic.setup(_glyph)
-	mic.limit_reached.connect(_release)
+	mic.limit_reached.connect(_limit_reached)
 	mic.countdown_changed.connect(_on_countdown_changed)
 	visibility_changed.connect(func() -> void:
 		if not visible:
@@ -293,7 +297,7 @@ func _validate() -> void:
 		or (not _owner.is_empty() and (_owner != _session.focused_agent_key or _identity != _target())):
 		close()
 		_hint(READ_ONLY)
-	elif _take and not _can_dictate():
+	elif (dictation != Dictation.NONE and not can_dictate(_owner)) or (_take and not _can_dictate()):
 		_cancel_take()
 		_hint("Dictation cancelled. Check the terminal.")
 
@@ -304,6 +308,11 @@ func _receive(frame: Dictionary) -> void:
 		_hint(str(frame.error) if frame.error else "Image pasted")
 		return
 	if frame.type == "voice.end" and _take and frame.clip_id == _take:
+		if dictation != Dictation.NONE:
+			if dictation != Dictation.INSERTING or not can_dictate(_owner):
+				_cancel_take()
+				return
+			dictation = Dictation.NONE if frame.error else Dictation.INSERTED
 		_take = 0
 		mic.finish(true)
 		if not frame.error:
@@ -347,6 +356,7 @@ func _scroll(lines: int) -> void:
 
 
 func _cancel_take() -> void:
+	dictation = Dictation.NONE
 	if not _take:
 		return
 	_take = 0
@@ -365,6 +375,51 @@ func _on_countdown_changed(seconds_left: int) -> void:
 		_glyph.text = _listening_label(seconds_left)
 
 
+func can_dictate(key: String) -> bool:
+	return not _id.is_empty() and key == _owner and key == _session.focused_agent_key and _session.has_input_focus \
+		and visible and not _image and _session.link.host_state == "connected" and _identity == _target() and _can_dictate()
+
+
+func begin_dictation(key: String) -> bool:
+	if _take or dictation != Dictation.NONE or not can_dictate(key):
+		return false
+	_begin_take(-1, true)
+	return dictation == Dictation.RECORDING
+
+
+func cancel_dictation() -> void:
+	if dictation != Dictation.NONE:
+		_cancel_take()
+		notice.hide()
+
+
+func insert_dictation() -> void:
+	if dictation != Dictation.RECORDING:
+		return
+	if not mic.recording or mic.expired() or not can_dictate(_owner):
+		cancel_dictation()
+		return
+	_release()
+
+
+func submit_dictation(key: String) -> bool:
+	if dictation != Dictation.INSERTED or not can_dictate(key):
+		return false
+	if not _start_input() or dictation != Dictation.INSERTED or not can_dictate(key):
+		return false
+	dictation = Dictation.NONE
+	notice.hide()
+	_key_frame("Enter", "", false)
+	return true
+
+
+func _limit_reached() -> void:
+	if dictation == Dictation.RECORDING:
+		cancel_dictation()
+	else:
+		_release()
+
+
 func _release() -> void:
 	if not _session.has_input_focus:
 		_cancel_take()
@@ -372,16 +427,23 @@ func _release() -> void:
 	_validate()
 	if not mic.recording:
 		return
+	var take := _take
 	var wav := mic.finish()
+	if not take or take != _take:
+		return
 	if wav.is_empty():
 		_cancel_take()
 		_hint("Recording too short")
 	else:
+		if dictation == Dictation.RECORDING:
+			dictation = Dictation.INSERTING
 		_hint("Transcribing…   ·   Esc cancel")
 		_session.link.clip(_take, wav)
 
 
 func _talk(event: InputEvent) -> bool:
+	if dictation in [Dictation.RECORDING, Dictation.INSERTING]:
+		return false
 	var key := event as InputEventKey
 	var pad := event as InputEventJoypadButton
 	var toggle := _session.comfort.enabled("toggle_push_to_talk")
@@ -405,19 +467,27 @@ func _talk(event: InputEvent) -> bool:
 		if not _can_dictate():
 			_hint("Dictation unavailable")
 			return true
-		notice.hide()
-		input_started.emit()
-		if _id.is_empty():
-			return true
-		_button = pad.button_index if pad else -1
-		_glyph.text = _listening_label()
-		mic.start()
-		if mic.recording:
-			seated_panel.clear_hover()
-			screen.clear_hover()
-			_take = SessionState.Link.next_clip()
-			_session.link.send({"v":1, "type":"voice.begin", "clip_id":_take, "agent_key":_owner, "input_id":_id})
+		_begin_take(pad.button_index if pad else -1, false)
 	return true
+
+
+func _begin_take(button: int, explicit: bool) -> void:
+	dictation = Dictation.NONE
+	notice.hide()
+	var grant := _id
+	input_started.emit()
+	if _id.is_empty() or (explicit and (_id != grant or not can_dictate(_owner))):
+		return
+	_button = button
+	_glyph.text = _listening_label()
+	mic.start()
+	if mic.recording:
+		seated_panel.clear_hover()
+		screen.clear_hover()
+		_take = SessionState.Link.next_clip()
+		if explicit:
+			dictation = Dictation.RECORDING
+		_session.link.send({"v":1, "type":"voice.begin", "clip_id":_take, "agent_key":_owner, "input_id":_id})
 
 
 func _cancel_image() -> void:
@@ -433,7 +503,7 @@ func _cancel_image() -> void:
 func clear_input() -> void:
 	_held.clear()
 	_cancel_image()
-	if _take:
+	if _take or dictation != Dictation.NONE:
 		_cancel_take()
 		notice.hide()
 	seated_panel.clear_hover()
@@ -685,6 +755,7 @@ func _send(name: String, text: String, key: InputEventKey) -> void:
 
 
 func _key_frame(name: String, text: String, shift: bool, ctrl := false, alt := false) -> void:
+	dictation = Dictation.NONE
 	_session.link.send({"v":1, "type":"terminal.key", "agent_key":_owner, "input_id":_id,
 		"key":name, "text":text, "shift":shift, "ctrl":ctrl, "alt":alt})
 
