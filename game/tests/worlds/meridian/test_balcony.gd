@@ -1,11 +1,46 @@
 extends "res://tests/case.gd"
 
+const SessionState := preload("res://core/session.gd")
 const Room := preload("res://worlds/meridian/meridian.tscn")
 const Floor := preload("res://worlds/meridian/floor.gd")
 const AudioDirector := preload("res://core/audio/audio_director.gd")
 const Walk := preload("res://core/interaction/walk.gd")
 const INSIDE := Vector3(3, 0, -5.5)
 const OUTSIDE := Vector3(3, 0, -10)
+
+
+func test_only_exposed_glass_gets_wet_and_sliders_share_the_north_reflection() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var viewport := SubViewport.new()
+	viewport.own_world_3d = true
+	tree.root.add_child(viewport)
+	var graphics := (tree.root.get_node("Session") as SessionState).graphics
+	var previous := graphics.preset
+	var overrides := graphics.overrides.duplicate()
+	graphics.select("ultra")
+	var room := Room.instantiate() as Node3D
+	viewport.add_child(room)
+	var sky := preload("res://worlds/meridian/atmosphere.gd").new()
+	room.add_child(sky)
+	var windows := room.get_node("Studio/Panorama") as MeshInstance3D
+	var deck := room.get_node("Studio/Balcony")
+	var guard := deck.get_node_or_null("Balustrade") as MeshInstance3D
+	for ssr: bool in [true, false, true]:
+		graphics.overrides["ssr"] = ssr
+		graphics.apply(viewport, null)
+		sky.capture(22, &"rain", true)
+		check(guard and guard.material_overlay == windows.material_overlay and guard.material_overlay != null,
+			"Beads catch the city light on the exposed guard")
+		check(windows.find_children("*", "SubViewport", true, false).size() == (3 if ssr else 0), "No additional mirrors")
+		for path: String in ["West/Pane", "East/Pane"]:
+			var pane := deck.get_node(path) as MeshInstance3D
+			check(pane.material_overlay == null and pane.get_active_material(0) == windows.get_active_material(0),
+				"Sheltered doors stay dry and use the current north glass")
+		sky.capture(12, &"clear", true)
+		check(windows.material_overlay == null and (not guard or guard.material_overlay == null), "Remove dry overlays")
+	viewport.free()
+	graphics.select(previous)
+	graphics.overrides.assign(overrides)
 
 
 func test_city_train_and_rain_come_forward_only_at_the_open_door() -> void:
