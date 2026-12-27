@@ -11,6 +11,7 @@ const WARNING_SECONDS := 30
 var samples := 0
 var recording := false
 var _glyph: Control
+var stereo_indicator: Label3D
 var _capture := AudioEffectCapture.new()
 var _pcm := PackedByteArray()
 var _phase := 0
@@ -34,11 +35,17 @@ func setup(glyph: Control, source: AudioStream = AudioStreamMicrophone.new()) ->
 	set_process(false)
 
 
+func indicator_visible() -> bool:
+	if stereo_indicator != null:
+		return is_instance_valid(stereo_indicator) and stereo_indicator.is_visible_in_tree() and stereo_indicator.text.begins_with("MIC")
+	return _glyph.is_visible_in_tree()
+
+
 func start() -> void:
 	if recording:
 		return
 	_glyph.show()
-	if not _glyph.is_visible_in_tree():
+	if not indicator_visible():
 		return
 	if not external_input:
 		var index := AudioServer.get_bus_index(&"Record")
@@ -111,7 +118,7 @@ func feed_pcm(bytes: PackedByteArray) -> bool:
 # Average the stereo input over each output sample, retaining fractional
 # position across pulls (including at 44.1 kHz).
 func feed(frames: PackedVector2Array, mix_rate: int) -> void:
-	if not recording or not _glyph.is_visible_in_tree() or mix_rate <= 0:
+	if not recording or not indicator_visible() or mix_rate <= 0:
 		return
 	if external_input:
 		return
