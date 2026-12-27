@@ -103,6 +103,29 @@ func test_dashboard_focus_cancel_and_failed_launch_leave_one_retryable_desktop()
 	flat.free()
 
 
+func test_disconnect_between_stereo_proof_and_first_host_frame_keeps_a_desktop() -> void:
+	for committed: bool in [false, true]:
+		processes = ProcessTest.Processes.new()
+		var flat := _launch([])
+		flat.enter()
+		flat.service.connected.emit(ProcessTest.MANIFEST)
+		var vr := _launch(processes.user_args())
+		vr.desktop.rig.update_view(true, true)
+		vr.draw_frame()
+		if committed:
+			flat._process(0)
+		vr._lost()
+		vr.stop_xr()
+		if committed:
+			check(flat.quits == 1 and vr.quits == 0 and vr.starts == 1, "the new owner must survive early session loss")
+			check(processes.arguments.has("off") and vr.transfer.active, "return to the desktop renderer")
+		else:
+			flat._process(0)
+			check(flat.quits == 0 and not flat.stops and vr.quits == 1, "keep original desktop if transfer wasn't committed")
+		vr.free()
+		flat.free()
+
+
 func test_settings_to_live_lift_then_exit_and_repeat_with_runtime_loss() -> void:
 	var root := (Engine.get_main_loop() as SceneTree).root
 	var session := root.get_node("Session") as SessionState
