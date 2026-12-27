@@ -727,3 +727,58 @@ func test_hand_travel_leaves_lift_then_lands_only_on_deliberate_release() -> voi
 	check(rig.global_position != start and controls._feet().is_equal_approx(landing), "release lands on preview")
 	XRServer.remove_tracker(left)
 	_close()
+
+
+func _hand_choose(right: XRHandTracker, label: String) -> void:
+	var item := _button(label)
+	check(item != null, "hand choice: " + label)
+	if item:
+		var point := item.global_position
+		_pose(right, "", point)
+		_pose(right, "index", point)
+		_pose(right)
+
+
+func test_hand_controls_smooth_push_stops_on_release_and_controller_return() -> void:
+	_mount()
+	var left := _tracked_hand(true)
+	var right := _tracked_hand(false)
+	rig.sample(false)
+	_pose(right)
+	_pose(left)
+	_pose(left, "index")
+	_tick(10)
+	_pose(left)
+	_tick(5)
+	_pose(left, "middle")
+	_pose(left)
+	_hand_choose(right, "Teleport")
+	check(office.travel.smooth_walk, "switch to smooth without controllers")
+	_pose(left, "middle")
+	_pose(left)
+	var start := rig.global_position
+	_pose(left, "index")
+	_tick(12)
+	check(rig.global_position == start, "pinching alone is stationary")
+	_pose(left, "index", Vector3.INF, 0.18)
+	_tick(5)
+	check(rig.global_position != start and office.travel.vignette > 0, "push walks")
+	_pose(left)
+	start = rig.global_position
+	_tick(5)
+	check(rig.global_position == start and office.travel.vignette == 0, "release stops")
+	_pose(left, "index")
+	_pose(left, "index", Vector3.INF, 0.18)
+	_tick(10)
+	rig.input_active = true
+	_tick()
+	start = rig.global_position
+	_tick(5)
+	check(rig.global_position == start and office.travel.vignette == 0, "controller takeover stops walking")
+	rig.sample(false)
+	_tick(12)
+	_pose(left)
+	check(rig.global_position == start, "no held push on return")
+	XRServer.remove_tracker(right)
+	XRServer.remove_tracker(left)
+	_close()
