@@ -14,8 +14,12 @@ class AudioPeer extends Peer:
 		super(id, wav)
 
 class Simulated extends Actions:
-	var input := "WiVRn microphone"
+	var input := "wivrn.source"
+	var output := "wivrn.sink"
 	var now := 0
+
+	func output_device() -> String:
+		return output
 
 	func input_device() -> String:
 		return input
@@ -173,7 +177,7 @@ func test_interruption_discards_capture_and_prevents_confirmation() -> void:
 		frame.indicator_visible = true
 		frame.focused = true
 		frame.tracked = true
-		actions.input = "WiVRn microphone"
+		actions.input = "wivrn.source"
 		frame.talk = true
 		actions.update(frame)
 		check(not gaze.mic.recording, "returning with A held does not start recording")
@@ -198,6 +202,97 @@ func test_denied_or_unknown_microphone_never_records() -> void:
 		check(not gaze.mic.recording and "WiVRn" in actions.status, "refuse ambiguous input: " + device)
 		_release()
 	check(peer.frames.is_empty() and peer.clips.is_empty(), "permission failure stays local")
+	session.free()
+
+
+func _reply(confirm_id: String) -> void:
+	peer.received.emit({"type":"voice.reply.text", "agent_key":"a", "confirm_id":confirm_id,
+		"sentence_id":7, "text":"Reading", "final":false})
+	var packet := PackedByteArray()
+	packet.resize(18)
+	packet.encode_u32(0, 1)
+	packet.encode_u32(4, 7)
+	packet.encode_u32(12, 2)
+	packet.encode_s16(16, 1234)
+	peer.pcm.emit(packet)
+	actions.update(frame)
+
+
+func test_replay_needs_only_output_and_interrupts_the_spatial_reply() -> void:
+	_mount()
+	frame.mic_permitted = false
+	for cause: String in ["replay", "cancel", "blur", "output", "disconnect"]:
+		frame.replay = true
+		actions.update(frame)
+		actions.update(frame)
+		check(peer.frames.size() == 1 and str(peer.frames[0].type) == "speech.replay" and actions.can_cancel, "one replay per press without mic access")
+		if peer.frames.is_empty():
+			break
+		var id := str(peer.frames[0].confirm_id)
+		frame.replay = false
+		frame.target = ""
+		_reply("wrong")
+		check(gaze.speaker.queue.is_empty(), "reject an unrelated reply")
+		_reply(id)
+		var source := binder.stations[binder.seating.location("a").y - 1].cues.actor
+		var actual: Node3D = gaze.speaker.roaming_source.get_ref() if gaze.speaker.roaming_source else null
+		check(actual == source and gaze.speaker.queue.size() == 1
+			and gaze.speaker.queue[0].data.size() == 2 and actions.recipient == "Alba", "verified PCM follows the agent when looking away")
+		match cause:
+			"replay": frame.replay = true
+			"cancel": frame.cancel = true
+			"blur": frame.focused = false
+			"output": actions.output = "Default"
+			"disconnect":
+				peer.host_state = "reconnecting"
+				peer.received.emit({"type":"link.state"})
+		actions.update(frame)
+		_reply(id)
+		check(not actions.can_cancel and gaze.speaker.queue.is_empty() and not gaze.speaker.roaming_source, "stop and ignore late reply on " + cause)
+		frame.target = "a"
+		frame.focused = true
+		frame.replay = false
+		frame.cancel = false
+		actions.output = "wivrn.sink"
+		peer.host_state = "connected"
+		actions.update(frame)
+		peer.frames.clear()
+	check(peer.clips.is_empty(), "replay cannot deliver a clip")
+	session.free()
+
+
+func test_voice_reply_uses_headset_or_stays_muted() -> void:
+	_mount()
+	actions.output = "Default"
+	_hold()
+	check(not actions.mic_active and "output" in actions.status, "refuse unverified output before talk")
+	_release()
+	frame.replay = true
+	actions.update(frame)
+	check(peer.frames.is_empty() and "output" in actions.status, "no replay on PC speakers")
+	frame.replay = false
+	actions.update(frame)
+	actions.output = "WiVRn"
+	for muted: bool in [true, false]:
+		session.comfort.values.voice = 0 if muted else 100
+		_hold()
+		_release()
+		_send()
+		if peer.clips.is_empty():
+			check(false, "voice was not sent")
+			break
+		var clip := peer.clips[-1]
+		check(peer.frames[0].has("voice") != muted, "only request audible replies when enabled")
+		_receipt(clip)
+		_reply("talk-%d" % clip)
+		check(actions.can_cancel != muted and gaze.speaker.queue.is_empty() == muted, "muted talk still sends without playback")
+		if not muted:
+			frame.replay = true
+			actions.update(frame)
+			check(not actions.can_cancel and gaze.speaker.queue.is_empty() and str(peer.frames[-1].type) == "voice.cancel", "X interrupts spoken answer")
+		frame.trigger = false
+		actions.update(frame)
+		peer.frames.clear()
 	session.free()
 
 
