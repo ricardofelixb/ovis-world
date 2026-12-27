@@ -255,9 +255,10 @@ class FakePipeWire:
 	func launch(path: String, args: PackedStringArray, blocking: bool) -> Dictionary:
 		if blocking:
 			return {}
-		commands.append(PackedStringArray([path]) + args)
+		var invocation := PackedStringArray([path]) + args
+		commands.append(invocation)
 		var command := ["-c", "printf '%s\\n' \"$1\"; read -r stop", "monitor", graph]
-		if path != "/usr/bin/pw-dump":
+		if "/usr/bin/pw-dump" not in invocation:
 			command = ["-c", recorder, "recorder", "Az".repeat(4000)]
 		return OS.execute_with_pipe("/bin/sh", command, false)
 
@@ -299,8 +300,12 @@ func test_pipewire_hold_targets_only_the_live_serial_and_sends_exact_pcm_on_conf
 		and peer.last_wav.decode_u16(22) == 1 and peer.last_wav.slice(44) == "Az".repeat(4000).to_ascii_buffer(), "unaltered mono s16 WAV")
 	check(fake.commands.size() == 2, "one monitor and one capture")
 	if fake.commands.size() == 2:
-		check(fake.commands[0] == PackedStringArray(["/usr/bin/pw-dump", "--monitor", "--raw", "--no-colors", "wivrn.*"]), "watch live WiVRn nodes")
-		var record := fake.commands[1]
+		# PipeWire applies PIPEWIRE_NODE, PIPEWIRE_PROPS and user stream.rules
+		# after --target. Only use the launcher's socket and stock config.
+		var environment := PackedStringArray(["/usr/bin/env", "-i", "XDG_RUNTIME_DIR=" + OS.get_environment("XDG_RUNTIME_DIR"), "PIPEWIRE_CONFIG_DIR=/usr/share/pipewire"])
+		check(fake.commands[0] == environment + PackedStringArray(["/usr/bin/pw-dump", "--monitor", "--raw", "--no-colors", "wivrn.*"]), "watch live WiVRn nodes in isolation")
+		check(fake.commands[1].slice(0, environment.size()) == environment, "block inherited recording overrides")
+		var record := fake.commands[1].slice(environment.size())
 		check(record.slice(0, 6) == PackedStringArray(["/usr/bin/stdbuf", "-o0", "/usr/bin/pw-record", "--target", "1234", "--properties"]), "serial, never id or default")
 		check(record[6] == JSON.stringify({"node.dont-fallback":true, "node.dont-reconnect":true, "node.dont-move":true, "node.follow-default-target":false}), "pin the route")
 		check(record.slice(7) == PackedStringArray(["--raw", "--rate", "16000", "--channels", "1", "--format", "s16", "--sample-count", "4800000", "-"]), "bounded stdout only")
