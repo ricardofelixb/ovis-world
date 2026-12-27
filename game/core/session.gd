@@ -144,6 +144,17 @@ func start_desktop() -> void:
 	add_child(_launcher)
 
 
+# The next engine waits for this PID to exit before starting its companion.
+func stop_desktop() -> int:
+	if not _launcher:
+		return -1
+	depart()
+	var pid := _launcher.pid
+	_launcher.free() # CompanionLauncher._exit_tree sends bye and closes its pipes.
+	_launcher = null
+	return pid
+
+
 func depart() -> void:
 	desk_agent_key = ""
 	focus("")
