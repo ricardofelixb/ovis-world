@@ -179,7 +179,9 @@ func test_interruption_discards_capture_and_prevents_confirmation() -> void:
 		check(not gaze.mic.recording, "returning with A held does not start recording")
 		frame.trigger = false
 		_release()
-	check(peer.frames.is_empty() and peer.clips.is_empty(), "no remote take, even on a simultaneous Send")
+	for sent: Dictionary in peer.frames:
+		check(str(sent.type) == "prs.watch", "only workspace watches may change on blur and seat moves")
+	check(peer.clips.is_empty(), "no remote take, even on a simultaneous Send")
 	session.free()
 
 

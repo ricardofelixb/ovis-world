@@ -42,6 +42,7 @@ var _input := ""
 var _expires := 0
 var _neutral := false
 var _talk := false
+var _trigger := false
 
 
 func _init(session: SessionState, gaze: GazeVoice, desk: DeskInput) -> void:
@@ -68,7 +69,7 @@ func _mic_error(frame: Frame) -> String:
 	if not frame.mic_permitted:
 		return "Headset microphone permission required."
 	var device := input_device()
-	if not device.to_lower().contains("wivrn") or (_input and device != _input):
+	if device.to_lower() not in ["wivrn", "wivrn microphone", "wivrn-microphone"] or (_input and device != _input):
 		return "Select the WiVRn headset microphone."
 	return ""
 
@@ -92,9 +93,12 @@ func update(frame: Frame) -> void:
 	if not _neutral:
 		_neutral = not frame.talk and not frame.trigger
 		_talk = false
+		_trigger = false
 		return
 	var pressed := frame.talk and not _talk
+	var confirm := frame.trigger and not _trigger and not frame.talk
 	_talk = frame.talk
+	_trigger = frame.trigger
 	if not can_cancel and not pressed:
 		return
 	if not frame.indicator_visible or frame.seated or _session.focused_agent_key:
@@ -118,7 +122,7 @@ func update(frame: Frame) -> void:
 		recipient = _gaze.recipient()
 	if frame.target != _target:
 		cancel(GazeVoice.UNAVAILABLE)
-	elif not _gaze.local_take() or not mic_active and _phase == Phase.RECORDING:
+	elif not _gaze.validate_local() or not mic_active and _phase == Phase.RECORDING:
 		cancel(_gaze.voice_status() if not _gaze.local_take() else "Recording interrupted.")
 	elif _phase == Phase.RECORDING and not frame.talk:
 		if not _gaze.finish_local():
@@ -128,5 +132,10 @@ func update(frame: Frame) -> void:
 		_expires = now_ms() + PENDING_MS
 	elif _phase == Phase.PENDING and now_ms() >= _expires:
 		cancel("Recording expired. Not sent.")
+	elif _phase == Phase.PENDING and confirm and frame.pointing == Confirmation.SEND:
+		_phase = Phase.IDLE
+		_input = ""
+		_gaze.send_local()
+		status = _gaze.voice_status()
 	if can_cancel:
 		status = _gaze.voice_status()
