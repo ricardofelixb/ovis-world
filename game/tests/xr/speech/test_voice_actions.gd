@@ -324,6 +324,32 @@ func test_pipewire_hold_targets_only_the_live_serial_and_sends_exact_pcm_on_conf
 	session.free()
 
 
+func test_pipewire_refuses_unverified_nodes_before_starting_the_recorder() -> void:
+	if OS.get_name() != "Linux":
+		return
+	_mount()
+	var fake := FakePipeWire.new()
+	actions.use_pipewire(fake.launch)
+	var graph := fake.GRAPH
+	var source := graph.get_slice('},{', 0) + '}'
+	for bad: String in ["[]", "malformed", source + "]", source + "," + graph.substr(1),
+			graph.replace("wivrn.source", "webcam"), graph.replace("Audio/Source", "Audio/Sink"),
+			graph.replace("1234", "0"), graph.replace("1234", "-1"), graph.replace("1234", "5678"),
+			graph.replace('"id":7', '"id":8'), graph.replace("running", "error")]:
+		fake.graph = bad
+		var before := fake.commands.size()
+		frame.talk = true
+		actions.update(frame)
+		await _wait_for_pcm()
+		await _finish_capture()
+		check(fake.commands.size() == before + 1 and fake.stopped() and "WiVRn" in actions.status,
+			"ambiguous graph must not open a recorder: " + bad)
+		check(not actions.can_send and peer.clips.is_empty(), "no fallback")
+		actions.cancel()
+		actions.update(frame)
+	session.free()
+
+
 func test_pipewire_requires_an_uninterrupted_route_before_inserting_at_a_desk() -> void:
 	if OS.get_name() != "Linux":
 		return
