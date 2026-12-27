@@ -42,7 +42,6 @@ func _init(world: StringName, index: int) -> void:
 	_anchor(keys, "home", Vector3.UP * 0.018)
 	_laptop(keys.position)
 	_mug(height)
-	_plate(height)
 	hide()
 
 
@@ -94,12 +93,3 @@ func _mug(height: float) -> void:
 	var ceramic := MeshInstance3D.new()
 	ceramic.mesh = cup
 	_anchor(mug, "Cup", Vector3.UP * 0.05, ceramic)
-
-
-func _plate(height: float) -> void:
-	var plate := _anchor(self, "nameplate", Vector3(0, height + 0.23, 0.44))
-	for id: String in ["Inscription", "Status"]:
-		var line := Label3D.new()
-		line.font_size = 90
-		line.modulate = Color("ffda92") if id == "Inscription" else Color("a6f1dd")
-		_anchor(plate, id, Vector3.UP * (0.026 if id == "Inscription" else -0.02), line)

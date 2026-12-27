@@ -831,7 +831,7 @@ func _person(station: Binder.Station, id: String, node: Node3D, badge := false) 
 		target.miniature = mini
 		if mini:
 			target.max_distance = DESK_MAX_DISTANCE
-		target.highlight(node, null if mini else desk.get_node("nameplate") as Node3D)
+		target.highlight(node, null if mini else desk.get_node_or_null("nameplate") as Node3D)
 	else:
 		target.bounds.position = center - target.bounds.size / 2
 		pointer.targets.append(target)
@@ -843,7 +843,8 @@ func _person(station: Binder.Station, id: String, node: Node3D, badge := false) 
 	target.action = Board.agent_label(row)
 	if laptop and not mini:
 		target.room = -1
-		target.action += "   ·   Laptop   ·   Alt+D  Call back"
+		var status := "Reconnecting" if _binder.stale else Board.Team.new(row, [], {}).status.capitalize()
+		target.action = Board.agent_label(row, _binder.stale) + " · " + status
 	if badge:
 		target.action = "Cycle helpers"
 		target.cycle_team = station.team.cycle
@@ -1559,7 +1560,8 @@ func _sync_cursor(dwell := 0.0) -> void:
 	var approaching_lead := walk.moving and target and target.tabbable and target == _goal
 	var close_lead := target and target.tabbable and target.desk \
 		and walk.body.global_position.distance_to(target.desk.global_position) <= LEAD_GAZE_MIN_DISTANCE
-	var gaze := target if not _fade.visible and not approaching_lead and not close_lead else null
+	var laptop := target and target.tabbable and target.desk is Binder.Lounge
+	var gaze := target if not _fade.visible and not approaching_lead and (not close_lead or laptop) else null
 	if gaze and gaze.card and not gaze.card.visible:
 		gaze = null
 	if gaze and gaze == _gaze_target:
@@ -1578,7 +1580,10 @@ func _sync_cursor(dwell := 0.0) -> void:
 		return
 	var required := LEAD_GAZE_DWELL_SECONDS if target and target.tabbable else GAZE_DWELL_SECONDS
 	var shown := target and ((target == _aim and _tab_prompt) or _gaze_dwell >= required)
-	feedback.aim(roam, target.action if shown else "", shown and target.board != null)
+	var action := target.action if shown else ""
+	if shown and laptop and not close_lead:
+		action += "   ·   Laptop   ·   Alt+D  Call back"
+	feedback.aim(roam, action, shown and (target.board != null or (laptop and close_lead)))
 	_aim_card(target.card as PrCard if target and target.card else null)
 	indicator.refresh(roam and not _fade.visible and not picker.visible)
 
