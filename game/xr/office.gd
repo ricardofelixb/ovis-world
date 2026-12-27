@@ -27,6 +27,8 @@ var _pressed := false
 var _zoomed := false
 var _scroll_wait := 0.0
 var _hover := ""
+var _speaker := ""
+var _grant_pressed := false
 var _desktop: Desktop
 var _session: SessionState
 var _rig: Rig
@@ -141,6 +143,8 @@ func _landed(applied: bool) -> void:
 func cancel() -> void:
 	_armed = false
 	voice.cancel()
+	_grant_pressed = false
+	_message_until = 0
 	_confirm = HeadsetAudio.Confirmation.NONE
 	_menu = Menu.NONE
 	_at_lift = false
@@ -157,13 +161,14 @@ func cancel() -> void:
 
 
 func _read(delta: float, click: bool) -> void:
-	if not reader.validate():
-		cancel()
-		return
 	if click:
 		_enlarged = not _enlarged
 		reader.enlarge(_enlarged)
-	if _rig.left.trigger >= 0.75:
+	if _rig.left.trigger < 0.15:
+		_grant_pressed = false
+	elif not _grant_pressed and _rig.left.trigger >= 0.75:
+		_grant_pressed = true
+		_message_until = 0
 		reader.request_grant()
 	if _rig.left.stick_click:
 		reader.follow()
@@ -257,11 +262,17 @@ func _speech(ray: Reader.Aim) -> bool:
 	var busy := voice.can_cancel
 	if busy:
 		if not _reading:
-			frame.target = voice._target
+			frame.target = _speaker
+			var target: Desktop.Target = _desktop._people.get(_speaker)
+			if not target or not reader._visible_from_eye(target) or not Reader.StationPointer.monitor(target, _desktop._binder, _session):
+				cancel()
+				return true
 		if _confirm and panel.point(ray.origin, ray.direction) == 0:
 			frame.pointing = _confirm
-	elif frame.talk:
-		panel.status.text = "MIC · starting"
+	elif frame.talk or frame.replay:
+		_speaker = frame.target
+		if frame.talk:
+			panel.status.text = "MIC · starting"
 	frame.indicator_visible = panel.status.is_visible_in_tree() and not _rig.cover.visible
 	var previous := voice.status
 	voice.sample(frame)
@@ -297,6 +308,13 @@ func _present() -> void:
 	elif _reading:
 		title = "Reading · trigger to enlarge   B · leave"
 		hint = "L · pan / click follow    R · zoom    L trigger · grant"
+		if _desktop.terminal.can_dictate(reader.focused_key):
+			title = "Drive ready · hold A to dictate"
+			hint = "Release inserts only    B · leave desk"
+		elif _desktop.terminal.notice.visible:
+			title = _desktop.terminal.notice.text.left(52)
+		elif _desktop.terminal._owner:
+			title = "Requesting drive permission…"
 	elif _at_lift:
 		title = "Lift · trigger to choose floor"
 	elif _desktop._people.has(_hover):
