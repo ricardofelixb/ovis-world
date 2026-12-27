@@ -16,6 +16,8 @@ var _vsync: DisplayServer.VSyncMode
 var _canvas_mask: int
 var _state := OpenXRInterface.SESSION_STATE_UNKNOWN
 var _stopping := false
+var _route_ready := false
+var _interrupted := false
 var _session: SessionState
 var _loader: Loader
 var _mix_deadline_usec := 0
@@ -85,7 +87,9 @@ func _ready() -> void:
 		var guard := InputGuard.new()
 		_loader.rig.tree_exiting.connect(guard.queue_free)
 		add_child(guard)
+		RenderingServer.frame_post_draw.connect(_route_frame)
 	elif not xr_path.is_empty():
+		_interrupt_route()
 		_release_interface()
 		_fallback("OpenXR unavailable. Check the Linux runtime and Mobile renderer.")
 
@@ -110,17 +114,51 @@ func _process(_delta: float) -> void:
 	var pose := head.get_pose(&"default") if head else null
 	var valid := pose and pose.has_tracking_data and pose.tracking_confidence == XRPose.XR_TRACKING_CONFIDENCE_HIGH
 	_loader.rig.update_view(valid and (focused or state == OpenXRInterface.SESSION_STATE_VISIBLE), focused and _session.has_input_focus)
+	if _route_ready and not _loader.rig.focused:
+		_interrupt_route()
+
+
+func _route_marker(line: String) -> void:
+	print(line)
+
+
+func _interrupt_route() -> void:
+	if not _interrupted:
+		_interrupted = true
+		_route_marker("OVIS_VR_ROUTE interrupted")
+
+
+# The door timeout can open onto an empty office before the first snapshot.
+# Start the launcher clock only after drawing the actual destination in stereo.
+func _route_frame() -> void:
+	if _interrupted or _stopping:
+		return
+	var rig := _loader.rig
+	var ready := get_viewport().use_xr and rig.focused and rig.eye.is_current()
+	if xr_path == "vr-arrival":
+		ready = ready and desktop.lift.done and _session.has_live_snapshot() \
+			and _session.link.host_state == "connected" and not _loader.binder.stale
+	else:
+		ready = ready and _session.terminal_view.row_count() > 0
+	if _route_ready and not ready:
+		_interrupt_route()
+	elif not _route_ready and ready and not rig.cover.visible:
+		_route_ready = true
+		_route_marker("OVIS_VR_ROUTE ready")
 
 
 func _focus_changed(active: bool) -> void:
 	if not active and is_instance_valid(_loader) and _loader.rig:
 		_loader.rig.update_view(_loader.rig.tracking, false)
+		if _route_ready:
+			_interrupt_route()
 
 
 func _lost() -> void:
 	if _stopping or not _loader.rig:
 		return
 	_stopping = true
+	_interrupt_route()
 	_loader.rig.update_view(false, false)
 	# Do not uninitialize the interface inside its event loop.
 	stop_xr.call_deferred()
@@ -134,6 +172,10 @@ func _release_interface() -> void:
 
 
 func _release_view() -> void:
+	# A normal window close completes the untimed fixture, not a timed arrival.
+	if not _route_ready or xr_path != "vr-desk":
+		_interrupt_route()
+	RenderingServer.frame_post_draw.disconnect(_route_frame)
 	set_process(false)
 	get_viewport().use_xr = false
 	get_viewport().canvas_cull_mask = _canvas_mask
@@ -147,6 +189,7 @@ func stop_xr() -> void:
 	if not is_instance_valid(_loader) or not _loader.rig:
 		return
 	_stopping = true
+	_interrupt_route()
 	_loader.rig.update_view(false, false)
 	_session.depart()
 	_session.terminal_view.clear()
