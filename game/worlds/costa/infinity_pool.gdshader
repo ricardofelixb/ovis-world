@@ -95,7 +95,7 @@ float voronoi_caustic(vec2 p, float t) {
 
 // Analytical distance in metres from nearest limestone coping edge across the 3 recessed pool basins.
 float basin_edge_distance(vec2 xz) {
-	float dz = min(abs(xz.y - (-9.62)), abs(xz.y - (-8.72)));
+	float dz = min(abs(xz.y - (-10.62)), abs(xz.y - (-9.72)));
 	float dx = 10.0;
 	if (xz.x < -4.0) {
 		dx = min(abs(xz.x - (-28.75)), abs(xz.x - (-5.25)));
@@ -156,8 +156,8 @@ vec3 pool_ssr(vec3 origin, vec3 ray, mat4 projection, mat4 inverse_proj, vec3 fa
 float terrace_lantern_reflection(vec2 wp, vec2 wave_grad, float t) {
 	// Exact X,Z coordinates of cheek-wall and resort floor lanterns bordering the 3 basins.
 	vec2 lanterns[8] = vec2[8](
-		vec2(-3.30, -8.35),
-		vec2(3.30, -8.35),
+		vec2(-3.30, -9.35),
+		vec2(3.30, -9.35),
 		vec2(-6.15, -8.22),
 		vec2(6.15, -8.22),
 		vec2(-10.95, -8.22),
@@ -169,6 +169,8 @@ float terrace_lantern_reflection(vec2 wp, vec2 wave_grad, float t) {
 	float acc = 0.0;
 	for (int i = 0; i < 8; i++) {
 		vec2 d = wp - lanterns[i];
+		// Stretch the trails seaward across the wider limestone apron.
+		d.y *= 0.65;
 		float dist2 = dot(d, d);
 		float falloff = exp(-dist2 * 0.34);
 		acc += falloff;
@@ -308,6 +310,8 @@ void fragment() {
 
 	vec3 final_albedo = water_body * (1.0 - fresnel * 0.58);
 	vec3 final_emit = reflected * fresnel + meniscus_emit;
+	// Retain a trace of the blue sky and lantern glints at a seated angle.
+	final_emit += night_w * (night_sky_low * 0.14 + lantern_amber * l_pool * lantern_glow * 0.045);
 
 	RADIANCE = vec4(0.0, 0.0, 0.0, 1.0);
 	ALBEDO = max(final_albedo, vec3(0.0));

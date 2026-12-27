@@ -18,12 +18,17 @@ const ROOMS: Array[Rect2] = [
 ]
 const ROOM_NAMES := ["Sea Terrace", "Arch Gallery", "Cliff Study"]
 
+const WALK_BOUNDS := Rect2(-28.25, -9.25, 44.75, 15.25)
+
 # X/Z clearances including shoulders, on the navigation server's 25 cm grid.
 const BLOCKS := [
 	# Operations board monolith at (0.0, -3.50) and foreground nave piers at (+-2.85, 1.0)
-	Rect2(-1.75, -4.0, 3.5, 1.0),
+	Rect2(-1.75, -4.25, 3.5, 1.5),
 	Rect2(-3.25, 0.5, 0.75, 1.0),
 	Rect2(2.5, 0.5, 0.75, 1.0),
+	# North piers beyond the terrace ends
+	Rect2(-19.25, -5.75, 1.25, 0.25),
+	Rect2(16.0, -5.75, 0.5, 0.25),
 	# Settings totem (-1.75, 6.20), lift totem (2.35, 5.25), server rack console (5.60, 5.85)
 	Rect2(-2.25, 5.5, 1.0, 0.75),
 	Rect2(1.75, 4.75, 1.25, 1.0),
@@ -77,21 +82,52 @@ const RUGS: Array[Rect2] = [
 	Rect2(-25.20, -2.10, 3.20, 2.20),
 ]
 
+# One half of the mirrored pool deck. Keep a clear lane around the foot rails
+# and a pocket between each pair of loungers, stopping short of the tea tray.
+const DECK_BLOCKS := [
+	Rect2(2.25, -7.0, 1.25, 1.5), # nave pier
+	Rect2(6.75, -7.0, 1.5, 1.5), # gallery pier
+	Rect2(2.5, -9.25, 2.0, 1.75), # stone cheek and lanterns
+	Rect2(4.75, -7.75, 1.5, 1.0), # amphora
+	Rect2(5.5, -8.75, 1.25, 1.0), # floor lantern
+	Rect2(6.25, -9.0, 2.0, 2.25), # inner lounger
+	Rect2(8.25, -8.0, 0.5, 1.25), # table
+	Rect2(8.75, -9.0, 2.0, 2.25), # outer lounger
+	Rect2(10.5, -8.75, 1.0, 2.0), # outer lantern and sealed pocket behind it
+]
+
 var _glass_door: Dictionary = {}
 
 
 func _init() -> void:
 	var static_blocks: Array[Rect2] = []
-	static_blocks.assign(BLOCKS)
+	# build_navmesh includes even outlying block edges. Clip the planters
+	# and consoles first, or their edges extend the grid past the glazing.
+	for block: Rect2 in BLOCKS:
+		static_blocks.append(block.intersection(WALK_BOUNDS))
+	static_blocks.append(Rect2(-28.25, -9.25, 16.75, 3.5))
+	static_blocks.append(Rect2(11.5, -9.25, 5.0, 3.5))
+	static_blocks.append(Rect2(-11.5, -6.75, 11, 1.0))
+	static_blocks.append(Rect2(0.5, -6.75, 11, 1.0))
+	for block: Rect2 in DECK_BLOCKS:
+		static_blocks.append(block)
+		static_blocks.append(Rect2(-block.end.x, block.position.y, block.size.x, block.size.y))
 	var parts: Array[Rect2] = []
 	for part: Rect2 in PARTITIONS:
 		parts.append(snap_bounds(part))
-	build_navmesh(Vector2(-28.25, 16.5), Vector2(-6.0, 6.0), static_blocks, parts, STATIONS, PR_BOARDS)
+	build_navmesh(Vector2(WALK_BOUNDS.position.x, WALK_BOUNDS.end.x),
+		Vector2(WALK_BOUNDS.position.y, WALK_BOUNDS.end.y), static_blocks, parts, STATIONS, PR_BOARDS)
 	var glass := partition_bounds(GLASS_PARTITIONS)
 	_glass_door = {"wall": glass[0], "jamb": glass[1], "normal": Vector3.RIGHT, "axis": Vector3.BACK}
 
 
+func is_outdoors(point: Vector3) -> bool:
+	return absf(point.x) <= 11.5 and point.z < -6.2 and point.z >= -9.72
+
+
 func room_at(point: Vector3) -> int:
+	if is_outdoors(point):
+		return -1
 	for i in ROOMS.size():
 		if ROOMS[i].has_point(Vector2(point.x, point.z)):
 			return i

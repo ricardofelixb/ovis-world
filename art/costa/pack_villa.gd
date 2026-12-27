@@ -49,6 +49,8 @@ const COLLISION_PARTS := [
 	"Screens",
 	"Hearth",
 	"Glazing",
+	"SliderWest",
+	"SliderEast",
 	"Mullions",
 	"BoardFrame",
 	"RackConsole",
@@ -85,8 +87,9 @@ func _initialize() -> void:
 		part.name = label
 		var size: int = TEXELS.get(label, 512)
 		mesh.lightmap_size_hint = Vector2i.ONE * size
-		part.gi_mode = GeometryInstance3D.GI_MODE_STATIC
-		if label in ["Glazing", "InfinityWater"]:
+		var sliding := label in ["SliderWest", "SliderEast"]
+		part.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC if sliding else GeometryInstance3D.GI_MODE_STATIC
+		if sliding or label in ["Glazing", "InfinityWater"]:
 			part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 
 		for surface in mesh.get_surface_count():

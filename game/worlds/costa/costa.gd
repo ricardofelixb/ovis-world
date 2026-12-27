@@ -1,6 +1,7 @@
 extends Node3D
 
 const Floor := preload("floor.gd")
+const WorldLoader := preload("res://core/world_loader.gd")
 const Neon := preload("res://worlds/shared/workspace_neon.gd")
 const WorldProfile := preload("res://worlds/shared/world_profile.gd")
 const Weather := preload("res://worlds/shared/weather.gd")
@@ -59,6 +60,9 @@ const POT_PLANTINGS := [
 	[-28.15, 5.25, 0.95, 0.80, 86.0],
 ]
 
+@onready var _loader := get_parent() as WorldLoader
+@onready var _west_leaf := $Villa/SliderWest as MeshInstance3D
+@onready var _east_leaf := $Villa/SliderEast as MeshInstance3D
 @onready var coastal := $Coastal as Coastal
 @onready var _pendant_specular := ($Lighting/Pendant as SpotLight3D).light_specular
 var _slots: Array[Marker3D] = []
@@ -89,6 +93,11 @@ func _ready() -> void:
 	_populate_planter_pots()
 	_build_hearth_flames()
 	_build_rain_curtain()
+	# SM_Salon, in the same order and yaw as build_salon in build_villa.py.
+	_mount_lounger(7.35, -10.0, 8.25)
+	_mount_lounger(9.75, -14.0, 8.75)
+	_mount_lounger(-7.25, 12.0, -8.25)
+	_mount_lounger(-9.65, 8.0, -8.75)
 
 	var key := $Lighting/Pendant as SpotLight3D
 	for i in Floor.STATIONS.size():
@@ -111,6 +120,40 @@ func _ready() -> void:
 		_session.graphics.applied.connect(_apply_graphics)
 		_apply_graphics(_session.graphics.preset, false)
 	set_time_weather(10.5, &"clear")
+
+
+func _mount_lounger(x: float, yaw: float, aisle: float) -> void:
+	var seat := Node3D.new()
+	seat.name = "outdoor_seat_%s" % roundi(x * 100)
+	var frame := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)), Vector3(x, -0.024, -7.62))
+	seat.transform = frame.translated_local(Vector3(0, 0.371, -0.32))
+	add_child(seat)
+	var approach := Marker3D.new()
+	approach.name = "Approach"
+	approach.position = seat.transform.affine_inverse() * Vector3(aisle, 0, -8.15)
+	seat.add_child(approach)
+	var eye := Marker3D.new()
+	eye.name = "View"
+	# Sit forward of the raised backrest, high enough for the yacht to
+	# clear the bronze cap rail, with the water and footrest in view.
+	eye.position = Vector3(0, 0.98, 0.53)
+	eye.rotation_degrees.x = -5.5
+	seat.add_child(eye)
+
+
+func _process(_delta: float) -> void:
+	# Track the walker even when the overview takes over the camera.
+	var visitor := _loader.user if _loader else get_viewport().get_camera_3d()
+	if not visitor:
+		return
+	# A spatial ease rather than a timed tween: reverse without a jump and
+	# guarantee full shoulder clearance even when sprinting in either direction.
+	var point := visitor.global_position
+	var distance := Vector2(point.x, point.z + 6.2).length()
+	var slide := 0.92 * (1.0 - smoothstep(1.2, 2.6, distance))
+	if not is_equal_approx(_east_leaf.position.x, slide):
+		_east_leaf.position.x = slide
+		_west_leaf.position.x = -slide
 
 
 func _bind_coastal_pbr() -> void:
@@ -236,11 +279,12 @@ func _build_rain_curtain() -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var top_y := 4.35
 	var bot_y := -2.25
+	var seaward := -11.5 # Beyond both the pergola and the glass pool rail.
 	var runs := [
-		[Vector3(-30.10, 0.0, -8.40), Vector3(18.00, 0.0, -8.40)],
+		[Vector3(-30.10, 0.0, seaward), Vector3(18.00, 0.0, seaward)],
 		[Vector3(18.00, 0.0, 7.80), Vector3(-30.10, 0.0, 7.80)],
-		[Vector3(-30.10, 0.0, 7.80), Vector3(-30.10, 0.0, -8.40)],
-		[Vector3(18.00, 0.0, -8.40), Vector3(18.00, 0.0, 7.80)],
+		[Vector3(-30.10, 0.0, 7.80), Vector3(-30.10, 0.0, seaward)],
+		[Vector3(18.00, 0.0, seaward), Vector3(18.00, 0.0, 7.80)],
 	]
 	for run: Array in runs:
 		var a: Vector3 = run[0]
