@@ -251,6 +251,36 @@ func test_floor_switch_lands_at_lift_entrance_facing_into_the_room() -> void:
 	_unmount()
 
 
+func test_floor_readout_lights_at_contact_and_clears_with_the_doors() -> void:
+	_mount()
+	session.reduced_motion = false
+	var ride := controls._ride
+	var doors := ride.find_children("*", "ColorRect", true, false)[0] as ColorRect
+	var metal := doors.material as ShaderMaterial
+	var readout := doors.get_child(0) as Control
+	for up: bool in [true, false]:
+		root.push_input(_chord())
+		_choose(up)
+		controls.advance(.3)
+		var approach: float = metal.get_shader_parameter("closed")
+		check(approach < 1.0 and readout.modulate.a == 0.0,
+			"no floor label suspended in the closing gap")
+		# Stall on the return trip: the swap must still paint a fully latched frame.
+		controls.advance(.1 if up else 3.0)
+		check(ride.visible and is_same(metal.get_shader_parameter("closed"), 1.0) and readout.modulate.a == 1.0,
+			"the destination lights on fully closed doors, even after a stall")
+		if up:
+			controls.advance(.36)
+		check(is_same(metal.get_shader_parameter("closed"), 1.0), "hold through 0.76 s")
+		controls.advance(.11)
+		var release: float = metal.get_shader_parameter("closed")
+		check(release > approach and release < 1.0 and readout.modulate.a == 0.0,
+			"release gently without leaving the label over the new room")
+		controls.advance(.33)
+		check(not ride.visible, "clear the room by 1.20 s")
+	_unmount()
+
+
 func test_floor_switch_from_a_seat_cancels_the_seat_return() -> void:
 	_mount()
 	session.reduced_motion = false
