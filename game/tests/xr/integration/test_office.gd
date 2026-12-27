@@ -64,6 +64,67 @@ func _hop(step := 1) -> void:
 	_tick(4)
 
 
+func _aim(point: Vector3) -> void:
+	rig.right.global_position = rig.eye.to_global(Vector3(0.12, -0.12, -0.12))
+	rig.right.look_at(point)
+	_tick()
+
+
+func _press() -> void:
+	rig.right.trigger = 1.0
+	_tick(2)
+	rig.right.trigger = 0.0
+	_tick(2)
+
+
+func _frames(kind: String) -> Array:
+	return peer.frames.filter(func(frame: Dictionary) -> bool: return frame.type == kind)
+
+
+func _watch() -> String:
+	_hop()
+	var key := controls._last_hop_key
+	_aim(controls._people[key].bounds.get_center())
+	_press()
+	var runs := []
+	for i in 96:
+		runs.append([[0, "Status: running"]])
+	peer.received.emit({"type":"desk.terminal.grid", "agent_key":key, "seq":1, "cols":160, "rows":96,
+		"fixed":true, "runs":runs, "cursor":{"visible":true, "x":12, "y":91}})
+	return key
+
+
+func test_trigger_reads_without_drive_then_grant_ends_on_departure() -> void:
+	_mount()
+	var key := _watch()
+	check(session.focused_agent_key == key and _frames("terminal.begin").is_empty(), "read only")
+	var crop := session.terminal_view.monitor
+	var rows := crop.window.size.y
+	rig.right.stick = Vector2.DOWN
+	_tick(2)
+	rig.right.stick = Vector2.ZERO
+	_tick()
+	check(crop.window.size.y < rows, "positive Y zooms in")
+	rig.left.stick = Vector2.DOWN
+	_tick()
+	check(not crop.following, "pan crop")
+	rig.left.stick = Vector2.ZERO
+	rig.left.stick_click = true
+	_tick()
+	check(crop.following, "resume follow")
+	rig.left.stick_click = false
+	_tick()
+	rig.left.trigger = 1.0
+	_tick(2)
+	check(_frames("terminal.begin").size() == 1, "one explicit request")
+	rig.eye.position += Vector3.RIGHT * 12.0
+	_tick()
+	check(_frames("terminal.end").size() == 1 and session.focused_agent_key.is_empty(), "physical departure releases pending grant")
+	peer.received.emit({"type":"terminal.state", "agent_key":key, "ready":true, "input_id":"late"})
+	check(not controls.terminal.can_dictate(key), "late grant ignored")
+	_close()
+
+
 func test_grips_and_alert_use_live_covered_visits() -> void:
 	_mount()
 	var start := rig.global_transform
