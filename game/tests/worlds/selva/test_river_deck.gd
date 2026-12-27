@@ -2,6 +2,7 @@ extends "res://tests/case.gd"
 
 const Selva = preload("res://worlds/selva/selva.tscn")
 const Walk = preload("res://core/interaction/walk.gd")
+const Floor = preload("res://worlds/selva/floor.gd")
 const Pavilion = preload("res://worlds/selva/selva.gd")
 
 
@@ -17,7 +18,8 @@ func test_walk_around_board_to_swing_and_back() -> void:
 	world.add_child(walk)
 	world.add_child(user)
 	user.add_child(eye)
-	walk.setup(user, eye, world.world_profile().floor_plan)
+	var plan := world.world_profile().floor_plan as Floor
+	walk.setup(user, eye, plan)
 	var map := walk.get_navigation_map()
 	NavigationServer3D.map_set_use_async_iterations(map, false)
 	NavigationServer3D.region_set_use_async_iterations(walk.get_rid(), false)
@@ -41,9 +43,14 @@ func test_walk_around_board_to_swing_and_back() -> void:
 		for target: Vector3 in [falls, Vector3(0.75, -2.2, -26.8), Vector3(0.85, 11.4, -30.2)]:
 			check(space.intersect_ray(PhysicsRayQueryParameters3D.create(gaze.origin, target)).is_empty(), "Clear view of %s" % target)
 		for point: Vector3 in [approach, gaze.origin, seat.global_position]:
-			check(is_same(walk.floor_plan.call(&"is_outdoors", point), true) and walk.floor_plan.surface(point) == "oak", "Deck at %s" % point)
+			check(plan.is_outdoors(point) and plan.surface(point) == "oak", "Deck at %s" % point)
 		for point: Vector3 in [lobby, Vector3(0, 2, -7.4), Vector3(3, 1, -9), Vector3(0, 0, -13)]:
-			check(is_same(walk.floor_plan.call(&"is_outdoors", point), false), "Outside the timber footprint at %s" % point)
+			check(not plan.is_outdoors(point), "Outside the timber footprint at %s" % point)
+		var walker := PhysicsShapeQueryParameters3D.new()
+		var capsule := CapsuleShape3D.new()
+		capsule.radius = 0.29
+		capsule.height = 1.75
+		walker.shape = capsule
 		for goal: Vector3 in [approach, lobby]:
 			check(walk.go(goal), "Click route to %s" % goal)
 			for i in 400:
@@ -52,6 +59,8 @@ func test_walk_around_board_to_swing_and_back() -> void:
 				walk.step(0.05, Vector2.ZERO)
 				var p := user.position
 				if p.z < -6.0:
+					walker.transform.origin = p + Vector3.UP * 0.93
+					check(space.intersect_shape(walker).is_empty(), "Clear of rails and furniture at %s" % p)
 					var ray := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 0.2, p + Vector3.DOWN * 0.1)
 					check(not space.intersect_ray(ray).is_empty(), "Solid timber or stone underfoot at %s" % p)
 			check(user.position.distance_to(goal) < 0.04, "Arrived at %s" % goal)
@@ -79,3 +88,25 @@ func test_walk_around_board_to_swing_and_back() -> void:
 				walk.step(0.1, Vector2.DOWN, true)
 			check(user.position.z > -6.0, "Return through the opening")
 	view.free()
+
+
+func test_shelter_covers_the_path_not_the_river() -> void:
+	var world := Selva.instantiate() as Pavilion
+	(Engine.get_main_loop() as SceneTree).root.add_child(world)
+	var dry := AABB(Vector3(-2.7, -1, -12.65), Vector3(5.4, 6, 5.1))
+	for entry in world.jungle.get_placed_aabbs():
+		var bounds: AABB = entry.aabb
+		check(not bounds.intersects(dry), "%s clear of the landing" % entry.kind)
+	for x in range(-3, 4):
+		for z in range(-13, -7):
+			check(world.jungle.terrain_height(x, z) < -1, "Riverbank stays below footings at %s, %s" % [x, z])
+	var rain := (world.get_node("RainCurtain") as MeshInstance3D).mesh
+	var vertices: PackedVector3Array = rain.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var river_edge := false
+	for i in range(0, vertices.size(), 3):
+		var triangle := AABB(vertices[i], Vector3.ZERO).expand(vertices[i + 1]).expand(vertices[i + 2])
+		check(not triangle.intersects(dry), "No rain through the opening or over the swing")
+		if triangle.end.z < dry.position.z and triangle.size.x > dry.size.x:
+			river_edge = true
+	check(river_edge, "Rain falls off the river end of the canopy")
+	world.free()

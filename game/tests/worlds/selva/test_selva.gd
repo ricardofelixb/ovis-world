@@ -265,7 +265,20 @@ func test_selva_loader_desktop_overview_audio_and_transitions() -> void:
 	check(audio.find_child("selva_waterfall", true, false) != null, "Spatial waterfall stem mounted")
 	check(audio.find_child("selva_river*", true, false) != null, "Spatial river bed mounted")
 	_check_canopy(audio, atmo)
-	check(audio.find_child("selva_rain_roof*", true, false) != null, "Spatial rain roof bed mounted")
+	var river := audio.get_node("selva_river") as AudioStreamPlayer3D
+	var rain := audio.get_node("selva_rain_roof") as AudioStreamPlayer3D
+	var home := eye.global_transform
+	eye.make_current()
+	atmo.weather.rain = 1.0
+	var levels: Array[Vector2] = []
+	for z: float in [-5, -7.55, -10.2, -5]:
+		eye.global_position = Vector3(0, 1.4, z)
+		audio._process(0.1)
+		levels.append(Vector2(river.volume_db, rain.volume_db))
+	check(levels[0].x < levels[1].x and levels[1].x < levels[2].x, "River rises smoothly through the opening")
+	check(levels[0].y > levels[1].y and levels[1].y > levels[2].y and levels[2].y > -30, "Roof rain softens but remains audible")
+	check(levels[0].is_equal_approx(levels[3]), "Indoor mix restored on return")
+	eye.global_transform = home
 
 	# Exercise OfficeOverview cutaway & full visibility restoration.
 	var roof := world.get_node("Pavilion/RoofSoffit") as GeometryInstance3D
@@ -277,10 +290,17 @@ func test_selva_loader_desktop_overview_audio_and_transitions() -> void:
 	overview.open(loader.binder, eye)
 	overview.advance(1.0)
 	check(overview.visible, "OfficeOverview opens on Selva")
+	var canopy := world.find_children("*", "MeshInstance3D", true, false).filter(
+		func(item: Node) -> bool: return item.get_parent().name == &"RiverCanopy")
+	check(not canopy.is_empty(), "The swing has its own rain canopy")
+	for mesh: MeshInstance3D in canopy:
+		check(not mesh.visible, "Canopy opens in overview")
 	check(not roof.visible and not shingles.visible and not lanterns.visible and not sign1.visible,
 		"Cutaway hides Selva roof, shingles, lanterns, and room signs")
 	check(overview.desks._headers.size() == 3, "OfficeOverview displays all 3 Selva zone headers")
 	overview.close()
+	for mesh: MeshInstance3D in canopy:
+		check(mesh.visible and is_zero_approx(mesh.transparency), "River canopy restored")
 	check(roof.visible and shingles.visible and lanterns.visible and sign1.visible,
 		"Closing OfficeOverview restores Selva roof, lanterns, and signs")
 	check(is_zero_approx(roof.transparency) and is_zero_approx(lanterns.transparency),
