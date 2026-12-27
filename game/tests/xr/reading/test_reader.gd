@@ -200,6 +200,29 @@ func test_standalone_pointer_waits_for_laptop_and_cancels_pending_grant_on_move(
 	NavigationServer3D.free_rid(map)
 
 
+func test_drive_is_optional_and_even_a_verified_grant_ends_on_tracking_loss() -> void:
+	_start(true)
+	var machine: Dictionary = office.session.mirror.machines.m1
+	machine.drive = false
+	var ray := _point("a")
+	check(_select(ray), "live read-only agent")
+	reader.request_grant()
+	check(reader.validate() and _events() == ["a"], "no drive permission, no grant")
+	machine.drive = true
+	reader.request_grant()
+	office.peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":true, "input_id":"active"})
+	_grid("a")
+	reader.enlarge(true)
+	reader.zoom(2)
+	reader.scroll(Vector2i(1, 1))
+	reader.aim(null, Reader.Aim.new(Vector3.INF, Vector3.ZERO, true))
+	check(not reader.panel.visible and _events() == ["a", "terminal.begin", null, "terminal.end"],
+		"tracking loss cancels without terminal input or resize")
+	machine.state = "disconnected"
+	check(not _select(ray), "a cached live row cannot reopen a disconnected machine")
+	office._teardown()
+
+
 func _grid(key: String) -> void:
 	var runs := []
 	for y in 96:
