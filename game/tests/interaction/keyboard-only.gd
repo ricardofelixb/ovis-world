@@ -28,7 +28,12 @@ func _press(key: Key, button: JoyButton, ctrl_shift := false) -> void:
 		k.pressed = down
 		b.pressed = down
 		var event: InputEvent = b if pad else k
-		root.push_input(event)
+		# Sliders check the gamepad's just-pressed state in Input.
+		if pad and button in [JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT]:
+			Input.parse_input_event(event.duplicate() as InputEvent)
+			Input.flush_buffered_events()
+		else:
+			root.push_input(event)
 
 
 func _click(pos: Vector2, button: MouseButton) -> void:
@@ -268,7 +273,19 @@ func _run() -> void:
 		await process_frame
 		assert(root.gui_get_focus_owner() is OptionButton)
 		_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
+		assert(root.gui_get_focus_owner().name == &"RenderScaleSlider")
+		_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
 		assert(root.gui_get_focus_owner() is CheckBox)
+		var fps := card.find_child("FPSLimitSlider", true, false) as HSlider
+		for step in 12:
+			if root.gui_get_focus_owner() == fps:
+				break
+			_press(KEY_DOWN, JOY_BUTTON_DPAD_DOWN)
+		assert(fps and root.gui_get_focus_owner() == fps)
+		_press(KEY_LEFT, JOY_BUTTON_DPAD_LEFT)
+		assert(Engine.max_fps == int(fps.max_value) - 1)
+		_press(KEY_RIGHT, JOY_BUTTON_DPAD_RIGHT)
+		assert(Engine.max_fps == 0)
 		_press(KEY_ESCAPE, JOY_BUTTON_B)
 		assert(not card.visible)
 		print("gamepad" if pad else "keyboard", " desk → leave → directory → lift → settings → leave; Meridian=", room.scene_file_path.ends_with("meridian.tscn"))
