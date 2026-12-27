@@ -1046,6 +1046,31 @@ func test_break_steps_alternate_and_pet_settles_back_on_the_seat() -> void:
 	NavigationServer3D.free_rid(map)
 
 
+func test_recall_mid_stride_keeps_the_pet_on_its_feet() -> void:
+	_office()
+	var map := _navigation_map()
+	var binder := loader.binder
+	var home := binder.seating.location("a")
+	session.reduced_motion = false
+	controls.breaks.toggle("a")
+	var couch := binder.stations[binder.seating.location("a").y - 1]
+	couch.trip.advance(2.0, false)
+	var origin := couch.cues.actor.global_position
+	check(binder.move_lead("a", home.y, map), "recall while running")
+	var desk := binder.stations[home.y - 1]
+	var actor := desk.cues.actor
+	check(actor.global_position.is_equal_approx(origin), "turn starts where the pet was")
+	var peak := 0.0
+	for i in 35:
+		desk.trip.advance(1.0 / 60, false)
+		peak = maxf(peak, actor.global_position.y)
+	check(peak < 0.2, "turn in place without a second leap off an imaginary chair")
+	check(not desk.trip.advance(0, true) and actor.transform.is_equal_approx(Transform3D.IDENTITY),
+		"reduced motion settles the pet at the desk immediately")
+	_teardown()
+	NavigationServer3D.free_rid(map)
+
+
 func test_break_walk_reverses_and_vacancy_offers_recall() -> void:
 	_office()
 	var map := _navigation_map()
