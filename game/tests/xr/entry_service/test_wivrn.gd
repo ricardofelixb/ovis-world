@@ -92,6 +92,38 @@ func test_reuse_connected_native_server_after_runtime_and_handshake_checks() -> 
 	service.free()
 
 
+func test_start_flatpak_dashboard_then_wait_for_pairing_and_a_live_client() -> void:
+	var prefix := install("Flatpak Deployment/files")
+	mount()
+	service.begin()
+	service.begin()
+	await reply("b false")
+	await reply(prefix.get_base_dir())
+	check(host.queries[-1].ends_with("--list " + prefix.path_join(LIBRARY)), "use Flatpak's host library")
+	await reply("linked")
+	check(host.launches.is_empty(), "recheck ownership after discovery")
+	await reply("b false")
+	check(host.launches == ["flatpak run " + APP + " --no-manage-active-runtime"], "start the dashboard once without changing the global runtime")
+	await reply("not exported yet", 1)
+	await reply('b false\nb false\ns ""')
+	check(" ".join(messages).to_lower().contains("pair"), "point the wearer to WiVRn for pairing")
+	await reply('b true\nb false\ns "applications"')
+	await reply('b false\nb true\ns "hidden"')
+	await reply('b true\nb true\ns ""')
+	check(host.queries[-1].contains("get-property") and manifests.is_empty(), "a session, stale tab or TCP accept alone is not a handshake")
+	await reply(READY)
+	check(host.queries[-1].ends_with("/run/fake session/wivrn/comp_ipc /run/fake session/pipewire-0"), "check both sockets shared with the sandbox")
+	await reply("c1ed\nc1b6")
+	await reply('b true\nb false\ns ""')
+	check(manifests.is_empty(), "lost the headset before handoff")
+	await reply(READY)
+	await reply("c1ed\nc1b6")
+	await reply('b true\nb true\ns "hidden"')
+	check(manifests == [prefix.path_join(MANIFEST)] and errors.is_empty(), "return the deployment manifest, not /app or a global symlink")
+	check(host.launches.size() == 1, "never restart on a failed handshake")
+	service.free()
+
+
 func test_missing_installation_is_only_checked_on_request() -> void:
 	mount()
 	await (Engine.get_main_loop() as SceneTree).process_frame
