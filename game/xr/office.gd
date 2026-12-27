@@ -5,11 +5,13 @@ const SessionState = preload("res://core/session.gd")
 const Rig = preload("rig.gd")
 const Travel = preload("travel/travel.gd")
 const Reader = preload("reading/reader.gd")
+const HeadsetAudio = preload("headset_audio.gd")
 
 enum Menu { NONE, COMFORT, FLOORS }
-enum Choice { SNAP, WALK, SEATED, STANDING, RETURN, FLOORS }
+enum Choice { SNAP, WALK, SEATED, STANDING, RETURN, FLOORS, MIC }
 const PAGE := 8
 
+var voice: HeadsetAudio
 var panel := preload("panel.gd").new()
 var _menu := Menu.NONE
 var _page := 0
@@ -38,6 +40,8 @@ func setup(desktop: Desktop, session: SessionState, rig: Rig) -> void:
 	_desktop = desktop
 	_session = session
 	_rig = rig
+	voice = HeadsetAudio.new(session, desktop.gaze_voice, desktop.terminal)
+	voice.speakers.connect_headset(voice.devices)
 	rig.eye.add_child(panel)
 	panel.hide()
 	add_child(reader)
@@ -50,6 +54,13 @@ func setup(desktop: Desktop, session: SessionState, rig: Rig) -> void:
 	desktop.xr_place = _place
 	rig.cancelled.connect(cancel)
 	desktop.xr_frame.connect(advance)
+
+
+func _exit_tree() -> void:
+	if voice:
+		voice.restore()
+	if is_instance_valid(panel):
+		panel.queue_free()
 
 
 func _bind_floor() -> void:
@@ -179,7 +190,8 @@ func _open(menu: Menu) -> void:
 		var mode := "Smooth" if travel.smooth_walk else "Teleport"
 		if _session.reduced_motion:
 			mode = "Reduced motion"
-		choices = ["Snap · %d°" % travel.snap_degrees, mode, "Seated · recenter", "Standing · recenter", "Return to anchor", "Floors"]
+		choices = ["Snap · %d°" % travel.snap_degrees, mode, "Seated · recenter", "Standing · recenter", "Return to anchor", "Floors",
+			"Disable mic" if voice.permitted else "Allow headset mic"]
 	elif menu == Menu.FLOORS:
 		var binder := _desktop._binder
 		_marks.clear()
@@ -218,6 +230,8 @@ func _choose(index: int) -> void:
 			_open(Menu.NONE)
 			travel.request_return()
 			return
+		Choice.MIC:
+			voice.toggle_mic()
 		Choice.FLOORS:
 			_page = 0
 			_open(Menu.FLOORS)
@@ -233,6 +247,8 @@ func _present() -> void:
 	var hint := "Grips · previous / next    R click · alert    Y · controls"
 	if _menu != Menu.NONE:
 		title = "Choose a floor" if _menu == Menu.FLOORS else "Comfort · session only"
+		if _menu == Menu.COMFORT and voice.status:
+			title = voice.status
 		hint = "Aim + trigger · choose    Y / B · close"
 	elif _reading:
 		title = "Reading · trigger to enlarge   B · leave"

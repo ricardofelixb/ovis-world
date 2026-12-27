@@ -1,0 +1,86 @@
+extends "speech/voice_actions.gd"
+## Scope device changes to the live XR office. Never infer mic consent from
+## the runtime having permission, or from an externally routed Default node.
+
+class Devices:
+	func available(input: bool) -> PackedStringArray:
+		return AudioServer.get_input_device_list() if input else AudioServer.get_output_device_list()
+
+	func current(input: bool) -> String:
+		return AudioServer.input_device if input else AudioServer.output_device
+
+	func select(input: bool, device: String) -> void:
+		if input:
+			AudioServer.input_device = device
+		else:
+			AudioServer.output_device = device
+
+
+class Route:
+	var input: bool
+	var selected := ""
+	var previous := ""
+
+	func _init(microphone: bool) -> void:
+		input = microphone
+
+	func restore(devices: Devices) -> void:
+		if previous and devices.current(input) != previous:
+			devices.select(input, previous)
+		previous = ""
+		selected = ""
+
+	func matches(devices: Devices, check_list := false) -> bool:
+		return not selected.is_empty() and selected == devices.current(input) \
+			and (not check_list or selected in devices.available(input))
+
+	func connect_headset(devices: Devices) -> bool:
+		if matches(devices, true):
+			return true
+		restore(devices)
+		var options := devices.available(input)
+		var names := ["wivrn.source", "WiVRn(microphone)"] if input else ["wivrn.sink", "WiVRn"]
+		for device: String in names:
+			if device not in options:
+				continue
+			previous = devices.current(input)
+			selected = device
+			if previous != device:
+				devices.select(input, device)
+			if matches(devices):
+				return true
+			restore(devices)
+		return false
+
+
+var devices := Devices.new()
+var microphone := Route.new(true)
+var speakers := Route.new(false)
+var permitted: bool:
+	get: return not microphone.selected.is_empty()
+var _check_at := 0
+
+
+func input_device() -> String:
+	return microphone.selected if microphone.matches(devices) else ""
+
+
+func output_device() -> String:
+	return speakers.selected if speakers.matches(devices) else ""
+
+
+func toggle_mic() -> void:
+	cancel()
+	if permitted:
+		microphone.restore(devices)
+		status = "Microphone off"
+	elif speakers.connect_headset(devices) and microphone.connect_headset(devices):
+		status = "Headset mic allowed · hold A to talk"
+	else:
+		status = "WiVRn audio unavailable · check devices"
+
+
+func restore() -> void:
+	cancel()
+	microphone.restore(devices)
+	speakers.restore(devices)
