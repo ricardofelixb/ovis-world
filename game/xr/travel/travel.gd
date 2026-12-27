@@ -6,6 +6,7 @@ const Visuals = preload("visuals.gd")
 const Walk = preload("res://core/interaction/walk.gd")
 const FloorPlan = preload("res://worlds/shared/floor_plan.gd")
 const Pointer = preload("res://core/interaction/pointer.gd")
+const Lounge = preload("res://core/presentation/lounge.gd")
 
 signal relocation_finished(applied: bool)
 
@@ -300,9 +301,13 @@ func _aim(pose: Transform3D) -> void:
 			var wall: Variant = _floor.obstruction(start, contact)
 			preview_point = wall if wall != null else contact
 			preview_arc.append(preview_point)
-			if wall == null and _can_teleport(from, target.approach):
-				preview = Preview.VALID
-				preview_point = target.approach
+			if wall == null:
+				# Startup laptops may have cached their approach before Walk synchronized.
+				var lounge := target.desk as Lounge
+				var approach := _floor.closest_point(lounge.approach) if lounge else target.approach
+				if _can_teleport(from, approach):
+					preview = Preview.VALID
+					preview_point = approach
 			return
 	for step in range(1, 43):
 		var t := step * ARC_STEP
