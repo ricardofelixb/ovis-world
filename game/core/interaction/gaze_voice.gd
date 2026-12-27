@@ -258,7 +258,23 @@ func recipient() -> String:
 
 
 func voice_status() -> String:
-	return _status.text if _status.visible else ""
+	# Leave desktop shortcut hints on the desktop.
+	return _status.text.get_slice("   ·   ", 0) if _status.visible else ""
+
+
+func reply_active() -> bool:
+	return _submitting or _sent
+
+
+func replay(key: String) -> String:
+	var row := _row(key)
+	var refusal: String = SETUP_HINTS.get(_session.link.voices.get("state"), _replay_refusal(row))
+	if refusal:
+		return refusal
+	if _clip or not _session.has_input_focus or _session.desk_agent_key or not _stationary_source(key):
+		return UNAVAILABLE
+	_begin_replay(key, row)
+	return "" if _replaying else UNAVAILABLE
 
 
 func _stationary_source(key: String) -> Node3D:
