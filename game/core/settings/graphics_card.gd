@@ -13,6 +13,7 @@ const VOICE_ERRORS := {
 }
 const DOUBLE_CLICK_MS := 500
 var open_url: Callable = func(url: String) -> Error: return OS.shell_open(url)
+var refresh_rate: Callable = _screen_refresh_rate
 var request_latest: Callable
 var discover_worlds: Callable
 var _picker := OptionButton.new()
@@ -22,6 +23,10 @@ var _worlds: Array[Dictionary] = []
 var _scale_label := Label.new()
 var _scale_slider := HSlider.new()
 var _scale_dragging := false
+var _fps_slider := HSlider.new()
+var _fps_label := Label.new()
+var _fps_dragging := false
+var _fps_ceiling := 0
 var _card := PanelContainer.new()
 var _title := Label.new()
 var _bindings: Dictionary[String, Button] = {}
@@ -156,6 +161,7 @@ func _ready() -> void:
 		_graphics.set_motion_blur(int(value))
 		blur_label.text = _motion_blur_label(_graphics.motion_blur)
 		_changed())
+	_add_fps_limit(column)
 	var close := Button.new()
 	close.text = "Close (Esc)"
 	close.pressed.connect(hide)
@@ -169,6 +175,7 @@ func _ready() -> void:
 		_waiting = ""
 		_refresh_keys()
 		if visible:
+			_sync_fps_limit()
 			_refresh_world_title()
 			_sync_world_selection()
 			_refresh_dictation()
@@ -177,6 +184,8 @@ func _ready() -> void:
 			_list.scroll_vertical = 0
 		else:
 			# Godot skips drag_ended if the last input event was already handled.
+			if _fps_dragging:
+				_apply_fps_limit()
 			if _scale_dragging:
 				_apply_scale()
 			for group in _groups:
@@ -329,6 +338,78 @@ func _on_world_selected(index: int) -> void:
 		hide()
 	else:
 		_sync_world_selection()
+
+
+func _screen_refresh_rate() -> float:
+	# Native Wayland reports screen 0 for every window. Keep all connected rates selectable.
+	if DisplayServer.get_name() == "Wayland":
+		var fastest := -1.0
+		for screen in DisplayServer.get_screen_count():
+			fastest = maxf(fastest, DisplayServer.screen_get_refresh_rate(screen))
+		return fastest
+	return DisplayServer.screen_get_refresh_rate(get_window().current_screen)
+
+
+func _add_fps_limit(column: VBoxContainer) -> void:
+	_fps_label.name = "FPSLimitLabel"
+	column.add_child(_fps_label)
+	_fps_slider.name = "FPSLimitSlider"
+	_fps_slider.min_value = _graphics.MIN_FPS
+	_fps_slider.step = 1
+	column.add_child(_fps_slider)
+	_sync_fps_limit()
+	_fps_slider.drag_started.connect(func() -> void: _fps_dragging = true)
+	_fps_slider.drag_ended.connect(func(_moved: bool) -> void: _apply_fps_limit())
+	_fps_slider.value_changed.connect(func(_value: float) -> void:
+		_show_fps_limit()
+		if not _fps_dragging:
+			_apply_fps_limit())
+	# A window can move to another display without resizing.
+	var timer := Timer.new()
+	add_child(timer)
+	timer.timeout.connect(func() -> void:
+		if visible or _graphics.fps_limit:
+			_sync_fps_limit())
+	timer.start(1.0)
+
+
+func _sync_fps_limit() -> void:
+	if _fps_dragging:
+		return
+	var hz: float = refresh_rate.call()
+	var ceiling := maxi(_graphics.MIN_FPS, roundi(hz)) if hz > 0 else 60
+	if _fps_ceiling == ceiling:
+		return
+	_fps_ceiling = ceiling
+	var limit := mini(_graphics.fps_limit, ceiling)
+	# Shrinking the range can emit value_changed. Keep the saved preference intact.
+	_fps_slider.set_block_signals(true)
+	_fps_slider.max_value = ceiling + 1
+	_fps_slider.set_value_no_signal(limit if limit else ceiling + 1)
+	_fps_slider.set_block_signals(false)
+	_show_fps_limit()
+	# Leave an explicit --max-fps alone when no in-game limit was requested.
+	if limit:
+		Engine.max_fps = limit
+
+
+func _selected_fps() -> int:
+	return 0 if _fps_slider.value == _fps_slider.max_value else int(_fps_slider.value)
+
+
+func _show_fps_limit() -> void:
+	var limit := _selected_fps()
+	_fps_label.text = "FPS limit    " + (str(limit) if limit else "Unlimited")
+
+
+func _apply_fps_limit() -> void:
+	_fps_dragging = false
+	var limit := _selected_fps()
+	if limit == mini(_graphics.fps_limit, _fps_ceiling):
+		return
+	_graphics.fps_limit = limit
+	Engine.max_fps = limit
+	_save()
 
 
 static func _motion_blur_label(value: int) -> String:

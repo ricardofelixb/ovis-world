@@ -36,6 +36,7 @@ const TOGGLES := {"ssao": "Ambient occlusion", "ssil": "Indirect lighting", "ssr
 
 const WEATHER := [&"live", &"clear", &"overcast", &"drizzle", &"rain"]
 const MOTION_BLUR_RANGE := [0, 100, 5]
+const MIN_FPS := 30
 const RENDER_SCALE_RANGE := [50, 150, 1]
 
 # Both setters discard compiled scene pipelines even when the global filter is unchanged.
@@ -44,6 +45,7 @@ static var _shadow_quality := RenderingServer.SHADOW_QUALITY_MAX
 var weather := &"live"
 var reduce_flashes := false
 var motion_blur := 35
+var fps_limit := 0
 var preset := "high"
 # Percent of the screen per axis. Each preset sets its own start.
 var render_scale: int = ROWS.high.scale
@@ -66,6 +68,9 @@ func _init(path := "user://settings.cfg") -> void:
 	if blur is int:
 		var blur_value: int = blur
 		set_motion_blur(blur_value)
+	var limit: Variant = config.get_value("graphics", "fps_limit", 0)
+	if limit is int and limit >= MIN_FPS:
+		fps_limit = limit
 	var percent: Variant = config.get_value("graphics", "render_scale", render_scale)
 	if percent is int:
 		var percent_value: int = percent
@@ -100,6 +105,7 @@ func save() -> Error:
 	config.set_value("graphics", "weather", weather)
 	config.set_value("graphics", "reduce_flashes", reduce_flashes)
 	config.set_value("graphics", "motion_blur", motion_blur)
+	config.set_value("graphics", "fps_limit", fps_limit)
 	config.set_value("graphics", "render_scale", render_scale)
 	for key: String in TOGGLES:
 		config.set_value("graphics", key, overrides.get(key))
