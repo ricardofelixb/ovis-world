@@ -7,6 +7,7 @@ const Wire = preload("../speech/test_voice_actions.gd").AudioPeer
 const ProcessTest = preload("test_transfer.gd")
 const Service = preload("res://xr/entry/wivrn.gd")
 const Card = preload("res://core/settings/graphics_card.gd")
+const FakeHost = preload("../entry_service/test_wivrn.gd").FakeHost
 
 class WiVRn extends Service:
 	var requests := 0
@@ -55,6 +56,7 @@ func _launch(args: PackedStringArray, runtime := true) -> App:
 	app.launch_args = args
 	app.xr_path = app.requested_path(args)
 	app.transfer = ProcessTest.Transfer.new(processes)
+	app.connection = FakeHost.new()
 	app.available = runtime
 	(app.get_node("Graphics") as Card).refresh_rate = func() -> float: return 144.0
 	(Engine.get_main_loop() as SceneTree).root.add_child(app)
@@ -176,7 +178,20 @@ func test_settings_to_live_lift_then_exit_and_repeat_with_runtime_loss() -> void
 		vr.draw_frame()
 		check(vr.lines == ["OVIS_VR_ROUTE ready"] and vr.desktop.lift.done, "live arrival drawn")
 		if loss:
-			vr._lost()
+			# WiVRn can pause instead of ending OpenXR on a network disconnect.
+			var host := vr.connection as FakeHost
+			vr._check_connection(OpenXRInterface.SESSION_STATE_VISIBLE)
+			check(host.queries.is_empty(), "the headset dashboard isn't a disconnect")
+			vr._check_connection(OpenXRInterface.SESSION_STATE_SYNCHRONIZED)
+			check(host.queries.size() == 1 and host.queries[0].ends_with("HeadsetConnected"), "check a paused stream without starting WiVRn")
+			host.replies.append({"code":0, "out":"b true"})
+			vr._check_connection(OpenXRInterface.SESSION_STATE_SYNCHRONIZED)
+			check(not vr._stopping, "a sleeping headset still has a connection")
+			host.now += 1500
+			vr._check_connection(OpenXRInterface.SESSION_STATE_SYNCHRONIZED)
+			host.replies.append({"code":0, "out":"b false"})
+			vr._check_connection(OpenXRInterface.SESSION_STATE_SYNCHRONIZED)
+			check(vr._stopping, "a wireless disconnect must not strand the wearer")
 		else:
 			rig.input_active = true
 			vr.desktop.advance(0.016)
