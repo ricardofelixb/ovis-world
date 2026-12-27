@@ -411,7 +411,7 @@ func _open_overview() -> void:
 	_pause_for_menu()
 	if walk.seated:
 		terminal.suspend(true)
-	else:
+	elif not walk.resting:
 		_cancel()
 		pointer.select(null)
 	overview.open(_binder, walk.eye)
@@ -756,7 +756,7 @@ func _open_pr_board() -> void:
 		if _session.link.host_state == "connected":
 			feedback.caption("No pull requests on this floor")
 		return
-	if not walk.seated and _near_pr_board(board) and board.reading_fov(walk.eye) <= walk.fov:
+	if walk.standing and _near_pr_board(board) and board.reading_fov(walk.eye) <= walk.fov:
 		_focus_pr_board(board)
 		return
 	lift.cancel_restore()
@@ -1544,7 +1544,7 @@ func _roaming() -> bool:
 
 
 func _update_focus(delta: float, target: Target, covered := false) -> void:
-	if _session.graphics.preset != "ultra" or _session.reduced_motion or not _world_view() or not _desk_focus.sync_camera():
+	if walk.resting or _session.graphics.preset != "ultra" or _session.reduced_motion or not _world_view() or not _desk_focus.sync_camera():
 		_desk_focus.clear()
 		return
 	if not _live_view():
@@ -1582,7 +1582,8 @@ func _sync_cursor(dwell := 0.0) -> void:
 	var roam := _roaming()
 	gaze_voice.update(roam and not _fade.visible, feedback.caption_space())
 	# Embedded views have their own pointer, never lock the host window.
-	var capture := roam and get_viewport() == get_window() and get_window().has_focus()
+	var resting := walk.resting and _live_view()
+	var capture := (roam or resting) and get_viewport() == get_window() and get_window().has_focus()
 	if capture != _captured:
 		_captured = capture
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture else Input.MOUSE_MODE_VISIBLE
@@ -1616,7 +1617,7 @@ func _sync_cursor(dwell := 0.0) -> void:
 	var action := target.action if shown else ""
 	if shown and laptop and not close_lead:
 		action += "   ·   Laptop   ·   Alt+D  Call back"
-	if walk.resting and _live_view():
+	if resting:
 		feedback.aim(true, "Stand", true)
 	else:
 		feedback.aim(roam, action, shown and (target.board != null or (laptop and close_lead)))
@@ -1747,6 +1748,11 @@ func _handle(event: InputEvent) -> bool:
 		if not event.is_echo():
 			_open_pr_board()
 		return true
+	if walk.resting and not settings and not event is InputEventMouseMotion:
+		if back or event.is_action_pressed("interact") or event.is_action_pressed("activate") \
+				or event.is_action_pressed("stand_up", false, true) or event.is_action_pressed("point"):
+			_cancel()
+		return true
 	if event is InputEventKey and lift.done and not _fade.visible:
 		var chord := event as InputEventKey
 		if chord.keycode == KEY_D and chord.get_modifiers_mask() == KEY_MASK_ALT:
@@ -1774,10 +1780,6 @@ func _handle(event: InputEvent) -> bool:
 			var room := _floor_plan.room_at(walk.body.global_position) if broadcasting else -1
 			if gaze_voice.handle(key, _voice_key(gazed), room):
 				return true
-	if walk.resting and (back or event.is_action_pressed("interact") or event.is_action_pressed("activate")
-			or event.is_action_pressed("stand_up", false, true) or event.is_action_pressed("point")):
-		_cancel()
-		return true
 	if back or settings:
 		if _focused_board and not settings:
 			_unfocus_pr_board()
@@ -1854,7 +1856,7 @@ func _handle(event: InputEvent) -> bool:
 		if pointer.active == _rows:
 			return false
 		var relative := (event as InputEventMouseMotion).screen_relative
-		if walk.standing and not pointer.active and relative != Vector2.ZERO:
+		if (walk.standing or walk.resting) and not pointer.active and relative != Vector2.ZERO:
 			_turned = true
 			if _prefs.enabled("invert_y"):
 				relative.y *= -1
