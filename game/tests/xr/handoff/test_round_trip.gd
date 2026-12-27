@@ -1,0 +1,135 @@
+extends "res://tests/case.gd"
+
+const SessionState = preload("res://core/session.gd")
+
+const Fake = preload("../launch.gd")
+const Wire = preload("../speech/test_voice_actions.gd").AudioPeer
+const ProcessTest = preload("test_transfer.gd")
+const Service = preload("res://xr/entry/wivrn.gd")
+const Card = preload("res://core/settings/graphics_card.gd")
+
+class WiVRn extends Service:
+	var requests := 0
+	var cancelled := 0
+
+	func begin() -> void:
+		requests += 1
+		progress.emit("Pair in WiVRn")
+
+	func cancel() -> void:
+		cancelled += 1
+
+
+class App extends Fake.Launch:
+	var service: WiVRn
+	var quits := 0
+	var stops := 0
+
+	func _eligible() -> bool:
+		return true
+
+	func _new_service() -> Service:
+		service = WiVRn.new()
+		return service
+
+	func _stop_host() -> int:
+		stops += 1
+		return -1
+
+	func _finish() -> void:
+		quits += 1
+
+	func enter() -> void:
+		var card := get_node("Graphics") as Card
+		card.show()
+		(card.find_child("EnterVR", true, false) as Button).pressed.emit()
+
+
+var processes := ProcessTest.Processes.new()
+
+
+func _launch(args: PackedStringArray, runtime := true) -> App:
+	var scene := preload("res://main.tscn").instantiate()
+	scene.set_script(App)
+	var app := scene as App
+	app.launch_args = args
+	app.xr_path = app.requested_path(args)
+	app.transfer = ProcessTest.Transfer.new(processes)
+	app.available = runtime
+	(Engine.get_main_loop() as SceneTree).root.add_child(app)
+	return app
+
+
+func test_settings_to_live_lift_then_exit_and_repeat_with_runtime_loss() -> void:
+	var root := (Engine.get_main_loop() as SceneTree).root
+	var session := root.get_node("Session") as SessionState
+	var old_world := session.comfort.world
+	var old_cap := session.graphics.fps_limit
+	var old_fps := Engine.max_fps
+	var old_link := session.link
+	var peer := Wire.new()
+	peer.mirror = session.mirror
+	session.link = peer
+	session.comfort.world = "selva"
+	session.graphics.fps_limit = 30
+	var flat := _launch([])
+	check(not root.use_xr and not flat.service and flat.starts == 1 and Engine.max_fps == 30, "ordinary play starts only desktop")
+	for loss: bool in [false, true]:
+		flat.enter()
+		check(flat.service.requests == 1 and not flat.transfer.active, "wait for the saved PC connection")
+		flat.service.connected.emit(ProcessTest.MANIFEST)
+		var vr := _launch(processes.user_args())
+		var rig := vr.desktop.rig
+		check(root.use_xr and rig and vr.starts == 0 and Engine.max_fps == 0, "stereo before companion handoff")
+		check(vr._loader.current_world_id == &"meridian" and not vr.desktop.lift.done, "arrive inside Meridian lift")
+		rig.update_view(true, true)
+		vr.draw_frame(1)
+		flat._process(0)
+		check(flat.stops == 0 and flat.quits == 0, "a mono frame cannot retire desktop")
+		vr.draw_frame()
+		flat._process(0)
+		check(flat.stops == 1 and flat.quits == 1, "stereo lift accepts ownership")
+		flat.free()
+		vr._process(0)
+		check(vr.starts == 1 and vr.lines.is_empty(), "host starts after transfer, not route readiness")
+		peer.state = Wire.State.READY
+		peer.host_state = "connected"
+		session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1, "machines":{}, "agents":{}})
+		vr.desktop.advance(3)
+		vr.desktop.advance(2)
+		vr.draw_frame()
+		check(vr.lines == ["OVIS_VR_ROUTE ready"] and vr.desktop.lift.done, "live arrival drawn")
+		if loss:
+			vr._lost()
+		else:
+			rig.input_active = true
+			vr.desktop.advance(0.016)
+			rig.left.secondary = true
+			vr.desktop.advance(0.016)
+			rig.left.secondary = false
+			vr.desktop.advance(0.016)
+			var exit: Label3D
+			for label: Label3D in rig.eye.find_children("*", "Label3D", true, false):
+				if label.text == "Exit VR":
+					exit = label
+			check(exit != null, "Y opens Exit VR")
+			rig.right.look_at(exit.global_position)
+			rig.right.trigger = 1.0
+			vr.desktop.advance(0.016)
+		check(not rig.focused, "cancel controller input immediately")
+		vr.stop_xr()
+		check(not root.use_xr and Engine.max_fps == 30 and vr.audio.speakers == "Desktop speakers", "restore frame budget and audio before return")
+		check(processes.user_args().size() == 2 and not processes.arguments.has("mobile") and processes.arguments.has("off"), "no XR or diagnostic route on return")
+		flat = _launch(processes.user_args())
+		RenderingServer.frame_post_draw.emit()
+		vr._process(0)
+		check(vr.stops == 1 and vr.quits == 1 and flat.starts == 0, "one returning desktop")
+		vr.free()
+		flat._process(0)
+		check(flat.starts == 1 and not flat.desktop.rig and flat._loader.current_world_id == &"selva", "normal desktop in saved world")
+		check(session.comfort.world == "selva" and session.graphics.fps_limit == 30 and not flat.service, "no persistent VR preference or background service")
+	flat.free()
+	session.link = old_link
+	session.comfort.world = old_world
+	session.graphics.fps_limit = old_cap
+	Engine.max_fps = old_fps
