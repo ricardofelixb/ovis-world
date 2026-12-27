@@ -20,8 +20,8 @@ const ROOM_NAMES := ["Reading room", "Studio", "Gallery"]
 const BALCONY := Rect2(-3, -11.5, 9, 4.5)
 const BLOCKS := [
 	# Fill the whole added strip except the sheltered deck and the two-bay slider.
-	Rect2(-29, -11, 27.25, 3.5), Rect2(4.75, -11, 11.25, 3.5), # planters and beyond
-	Rect2(-29, -7.5, 31, 1), Rect2(4, -7.5, 12, 1), # fixed glass and jambs
+	Rect2(-29, -11, 27.25, 3.5), Rect2(4.5, -11, 11.5, 3.5), # planters and beyond
+	Rect2(-29, -7.5, 30.75, 1), Rect2(4, -7.5, 12, 1), # fixed glass and jambs
 	Rect2(-1.75, -10.25, 3.25, 2.75), # armchairs and table
 	Rect2(-3.25, -4.75, 1.75, 2), Rect2(-1.75, -4.25, 3.5, 1.5), # olive and board
 	Rect2(1.5, 0.5, 1.75, 1.75), Rect2(11.25, 4.5, 1.75, 1.75), # lobby and team ferns
@@ -54,6 +54,13 @@ func _init() -> void:
 	var parts: Array[Rect2] = []
 	parts.assign(PARTITIONS)
 	build_navmesh(Vector2(-29.0, 16.0), Vector2(-11, 6.5), static_blocks, parts, STATIONS, PR_BOARDS)
+	# A new x = 2 column would subdivide the entire office and reroute pets.
+	# Inset only the two west jamb corners for shoulder clearance instead.
+	var points := vertices
+	for i in points.size():
+		if points[i].x == 1.75 and points[i].z in [-7.5, -6.5]:
+			points[i].x = 2
+	vertices = points
 	var solid := partition_bounds(OPAQUE_PARTITIONS)
 	var glass := partition_bounds(GLASS_PARTITIONS)
 	_solid_door = {"wall": solid[0], "jamb": solid[1], "normal": Vector3.RIGHT, "axis": Vector3.BACK}
