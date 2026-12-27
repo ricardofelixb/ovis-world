@@ -3,7 +3,6 @@ extends CanvasLayer
 signal arrived
 
 const Picker = preload("floor_picker.gd")
-const Feedback = preload("res://core/interaction/feedback.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const SessionState = preload("res://core/session.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
@@ -22,6 +21,7 @@ var _doors := ColorRect.new()
 var _metal := ShaderMaterial.new()
 var _dial := Control.new()
 var _radius := 1.0
+var _caption_space := 0.0
 var _foley := preload("res://core/audio/lift_foley.gd").new(CLOSE)
 
 
@@ -40,7 +40,7 @@ func _init() -> void:
 	_doors.resized.connect(_layout)
 
 
-func start(binder: Binder, number: int, reduced: bool) -> void:
+func start(binder: Binder, number: int, reduced: bool, caption_space := 0.0) -> void:
 	if visible or number == binder.current_floor or number < 1 or number > binder.floors.size():
 		return
 	_binder = binder
@@ -54,6 +54,7 @@ func start(binder: Binder, number: int, reduced: bool) -> void:
 		return
 	_direction = -1 if _number > _origin else 1
 	_elapsed = 0
+	_caption_space = caption_space
 	show()
 	_foley.slide(CLOSE)
 	_layout()
@@ -100,12 +101,8 @@ func _layout() -> void:
 		return
 	# Reserve the stack up front so the chime caption can't move a latched dial.
 	var screen := _doors.size
-	var bottom := screen.y
-	for sibling in get_parent().get_children():
-		var feedback := sibling as Feedback
-		if feedback:
-			bottom = maxf(128, screen.y - feedback.caption_space())
-			break
+	# Very short views still need a readable number, even under the captions.
+	var bottom := maxf(128, screen.y - _caption_space)
 	var side := minf(screen.x, screen.y)
 	_radius = minf(minf(side, bottom) * .45, maxf(110, side * .18))
 	var center_y := minf(screen.y * .5, bottom - _radius - 6)
