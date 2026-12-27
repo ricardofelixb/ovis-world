@@ -224,10 +224,17 @@ func enlarge(enabled: bool) -> void:
 	if enabled:
 		var forward := -_eye.global_basis.z.normalized()
 		var up := _eye.global_basis.y if absf(forward.y) > 0.99 else Vector3.UP
-		# Keep the lid behind the text without turning off stereo depth tests.
-		var depth := (_screen.global_position - _eye.global_position).dot(forward)
-		var distance := clampf(depth - 0.20, 0.65, 1.05)
-		var basis := Basis.looking_at(forward, up).scaled(Vector3.ONE * (distance / 1.05))
+		# Allow for a tilted lid or a lean over the guest stool: even the
+		# nearest edge of the glass must lie behind the reading plane.
+		var local_back := _screen.global_basis.transposed() * -forward
+		var edge := _screen.to_global(_screen.get_aabb().get_support(local_back))
+		var depth := (edge - _eye.global_position).dot(forward)
+		var distance := clampf(depth * 0.9, _eye.near + 0.01, 1.05) if depth > 0 else 1.05
+		# Cover the underlying text at the stool, but cap angular size if
+		# the user gets very close or looks across the edge of the monitor.
+		var width := _screen.get_aabb().size.x * _screen.global_basis.x.length()
+		var factor := clampf(width / PANEL_SIZE.x, distance / 1.05, distance * 1.4)
+		var basis := Basis.looking_at(forward, up).scaled(Vector3.ONE * factor)
 		panel.global_transform = Transform3D(basis, _eye.global_position + forward * distance)
 	_sync_panel()
 
