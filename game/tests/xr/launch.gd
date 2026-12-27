@@ -1,0 +1,22 @@
+extends RefCounted
+
+# Substitute only the engine startup and process launcher, not the view, room or Session.
+class Launch extends "res://main.gd":
+	var available := true
+	var starts := 0
+
+	func _open_xr() -> bool:
+		return available
+
+	func _start_host(_session: SessionState) -> void:
+		starts += 1
+
+
+static func launch(path: String, runtime := true) -> Launch:
+	var scene := preload("res://main.tscn").instantiate()
+	scene.set_script(Launch)
+	var app := scene as Launch
+	app.xr_path = path
+	app.available = runtime
+	(Engine.get_main_loop() as SceneTree).root.add_child(app)
+	return app
