@@ -53,6 +53,21 @@ test("rejects duplicated slots, conflicting stream rows, mixed runs and private 
   expect(() => summarize(run, { ...trace, captureVersion: "/home/operator/raw.log" })).toThrow();
 });
 
+test("uses the requested window for short diagnostics without qualifying them for approval", () => {
+  const { run, trace } = fixture();
+  const diagnostic = { ...run, minutes: 1, elapsedMs: 60001, phaseMs: [0, 12000, 24000, 42000] };
+  const capture = { ...trace, endNs: 60e9, slots: trace.slots.slice(0, 5400) };
+  const summary = summarize(diagnostic, capture);
+  expect(summary).toMatchObject({ delivery: "failed", fresh: 5400, headsetElapsedMs: 60000, refreshDriftPpm: 0 });
+  expect(summary.phases.map(p => [p.fromSlot, p.toSlot, p.fresh, p.worstSecondFresh, p.unknown, p.cadenceViolations])).toEqual([
+    [0, 1080, 1080, 90, 0, 0],
+    [1080, 2160, 1080, 90, 0, 0],
+    [2160, 3780, 1620, 90, 0, 0],
+    [3780, 5400, 1620, 90, 0, 0],
+  ]);
+  expect(() => summarize(diagnostic, { ...capture, slots: [[5400, 59e9, "new", [[0, 5400], [1, 5400]]]] })).toThrow();
+});
+
 test("checks refresh, phase timing, duration, transport, drift and interruption", () => {
   const { run, trace } = fixture();
   const slower = trace.slots.slice(0, 43200).map(([slot, , outcome, streams]) => [slot, Math.round(slot * 1e9 / 72), outcome, streams]);
