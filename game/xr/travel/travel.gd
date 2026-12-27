@@ -161,10 +161,11 @@ func _advance(delta: float, frame: InputFrame) -> void:
 	vignette = 0.0
 	if frame.turn_stick.length() <= NEUTRAL:
 		_turn_held = false
-	if not _aiming and not _turn_held and absf(frame.turn_stick.x) >= ENGAGE:
+	if not _turn_held and absf(frame.turn_stick.x) >= ENGAGE:
 		_turn_held = true
-		_snap(frame.origin_pose, -signf(frame.turn_stick.x) * deg_to_rad(snap_degrees))
-		return
+		if not _aiming:
+			_origin.global_transform = _pivot(frame.origin_pose, -signf(frame.turn_stick.x) * deg_to_rad(snap_degrees))
+			return
 	if _walking:
 		_step_walk(delta, frame)
 		return
@@ -207,13 +208,14 @@ func _advance_relocation(pose: Transform3D) -> void:
 			_relocation = Relocation.COVERED
 		Relocation.COVERED:
 			var binding := _binding
+			var floor_height := _floor.ground(pose.origin).y
 			_relocation = Relocation.COMMITTING
 			var destination: Destination = _resolve.call() if _resolve.is_valid() else null
 			if _relocation != Relocation.COMMITTING:
 				return
 			_resolve = Callable()
 			_relocation = Relocation.REVEAL
-			if not destination or not _floor.ready() or not is_instance_valid(_origin) \
+			if not destination or not _floor.ready() or _floor.map() != _map or not is_instance_valid(_origin) \
 				or not is_instance_valid(_eye) or not pose.is_equal_approx(_origin.global_transform):
 				return
 			var from := destination.arrival_reference
@@ -221,7 +223,8 @@ func _advance_relocation(pose: Transform3D) -> void:
 				from = _floor.ground(_eye.global_position)
 			if not _floor.reachable(from, destination.point):
 				return
-			_face(pose, destination.point, destination.facing_point)
+			pose = _face(pose, destination.facing_point - destination.point)
+			_land(pose, destination.point, _floor.ground(pose.origin).y - floor_height)
 			_applied = true
 		Relocation.REVEAL:
 			_finish_relocation()
@@ -233,16 +236,13 @@ func _finish_relocation() -> void:
 	relocation_finished.emit(_applied)
 
 
-func _face(pose: Transform3D, point: Vector3, facing_point: Vector3) -> void:
-	var head := _eye.global_position
+func _face(pose: Transform3D, toward: Vector3) -> Transform3D:
 	var forward := -_eye.global_basis.z
 	forward.y = 0.0
-	var toward := facing_point - point
 	toward.y = 0.0
-	if facing_point.is_finite() and not toward.is_zero_approx() and not forward.is_zero_approx():
-		var turn := Basis(Vector3.UP, forward.signed_angle_to(toward, Vector3.UP))
-		pose = Transform3D(turn * pose.basis, head + turn * (pose.origin - head))
-	_land(pose, point)
+	if toward.is_finite() and not toward.is_zero_approx() and not forward.is_zero_approx():
+		return _pivot(pose, forward.signed_angle_to(toward, Vector3.UP))
+	return pose
 
 
 func _clear_preview() -> void:
@@ -251,14 +251,16 @@ func _clear_preview() -> void:
 	preview_arc.clear()
 
 
-func _snap(pose: Transform3D, radians: float) -> void:
+func _pivot(pose: Transform3D, radians: float) -> Transform3D:
 	var turn := Basis(Vector3.UP, radians)
 	var head := _eye.global_position
-	_origin.global_transform = Transform3D(turn * pose.basis, head + turn * (pose.origin - head))
+	return Transform3D(turn * pose.basis, head + turn * (pose.origin - head))
 
 
-func _land(pose: Transform3D, point: Vector3) -> void:
-	pose.origin += point - _floor.ground(_eye.global_position)
+func _land(pose: Transform3D, point: Vector3, floor_lift := 0.0) -> void:
+	var offset := point - _eye.global_position
+	offset.y = floor_lift
+	pose.origin += offset
 	_origin.global_transform = pose
 	_anchor = point
 

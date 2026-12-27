@@ -26,7 +26,8 @@ func map() -> RID:
 
 func ready() -> bool:
 	var active := map()
-	return active.is_valid() and NavigationServer3D.map_get_iteration_id(active) > 0
+	return active.is_valid() and region.is_inside_tree() and region.enabled and plan == region.navigation_mesh \
+		and NavigationServer3D.map_get_iteration_id(active) > 0
 
 
 func ground(point: Vector3) -> Vector3:
@@ -42,13 +43,12 @@ func on_floor(point: Vector3) -> bool:
 func reachable(from: Vector3, to: Vector3) -> bool:
 	if not on_floor(from) or not on_floor(to):
 		return false
-	var stops := plan.exit_waypoint(from, to)
-	stops.append(to)
-	for stop in stops:
+	for waypoint in plan.exit_waypoint(region.to_local(from), region.to_local(to)):
+		var stop := region.to_global(waypoint)
 		if _path_to(from, stop).is_empty():
 			return false
 		from = stop
-	return true
+	return not _path_to(from, to).is_empty()
 
 
 func clear_step(from: Vector3, to: Vector3) -> bool:
