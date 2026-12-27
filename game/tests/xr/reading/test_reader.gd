@@ -190,3 +190,68 @@ func test_standalone_pointer_waits_for_laptop_and_cancels_pending_grant_on_move(
 	check(not reader.validate() and reader.focused_key.is_empty(), "disconnect invalidates the watch")
 	office._teardown()
 	NavigationServer3D.free_rid(map)
+
+
+func _grid(key: String) -> void:
+	var runs := []
+	for y in 96:
+		runs.append([[0, "%02d  build / reader    " % y + "PASS  3.42 ms    ".repeat(8)]])
+	office.peer.received.emit({"type":"desk.terminal.grid", "agent_key":key, "seq":1,
+		"cols":160, "rows":96, "fixed":true, "runs":runs, "cursor":{"visible":true, "x":12, "y":91}})
+
+
+func test_enlargement_shares_the_live_crop_without_reprojecting_or_resizing() -> void:
+	_start(true)
+	var ray := _point("a")
+	var surface := office.controls._people["a"].desk.get_node("monitor_surface") as MeshInstance3D
+	var idle := surface.material_override
+	var view := office.session.terminal_view
+	var head := eye.global_transform
+	reader.aim(ray)
+	check(reader.beam.is_visible_in_tree(), "visible tracked aim")
+	check(_select(ray), "watch")
+	_grid("a")
+	check(not reader.panel.visible and surface.material_override != idle, "monitor by default")
+	var rows := view.monitor.window.size.y
+	var pixels := view.size
+	var contrast := view.high_contrast
+	view.high_contrast = true
+	reader.enlarge(true)
+	var panel := reader.panel
+	var pose := panel.global_transform
+	var glass := panel.material_override as StandardMaterial3D
+	check(panel.is_visible_in_tree() and surface.material_override == glass and glass.albedo_texture == view.get_texture(),
+		"same contrast-filtered viewport and material")
+	check(eye.global_transform == head and pose.origin.distance_to(head.origin) > 0.8, "never move the eye")
+	for offset: float in [-0.032, 0.032, 0.15]:
+		eye.global_position = head.origin + head.basis.x * offset
+		reader.global_position = eye.global_position
+		check(reader.validate() and panel.global_transform == pose, "stable in the room for either eye and after a lean")
+	ray.direction = ray.origin.direction_to(pose.origin)
+	reader.aim(ray)
+	check(reader.panel_uv.is_equal_approx(Vector2(0.5, 0.5)), "aim in panel coordinates")
+	ray.pressed = false
+	reader.aim(ray)
+	ray.pressed = true
+	reader.aim(ray)
+	check(not reader.focus_intent(), "no click or new intent through the panel")
+	reader.zoom(4)
+	check(view.monitor.window.size.y < rows, "zoom into the same fixed grid")
+	var before := view.monitor.window.position
+	reader.scroll(Vector2i(7, -6))
+	var scrolled := view.monitor.window.position
+	check(scrolled == before + Vector2i(7, -6), "local pan")
+	for seq in range(2, 27):
+		office.peer.received.emit({"type":"desk.terminal.rows", "agent_key":"a", "seq":seq, "cols":160,
+			"rows":[{"index":80,"runs":[[8, "revision %d" % seq]]}], "cursor":{"visible":true, "x":16, "y":94}})
+	check(view.row_data(80).tx_s[0] == "revision 26" and view.monitor.window.position == scrolled, "live patch, pinned crop")
+	reader.follow()
+	check(view.monitor.window.has_point(Vector2i(16, 94)) and view.size == pixels and view.grid_fixed, "resume caret without resize")
+	reader.enlarge(false)
+	check(not panel.visible and reader.validate(), "return to monitor")
+	reader.enlarge(true)
+	office.peer.received.emit({"type":"desk.terminal.status", "agent_key":"a", "next_agent_key":"a"})
+	check(not panel.visible and not panel.material_override and surface.material_override == idle, "same-key replacement blanks immediately")
+	check(_events() == ["a", null], "no resize, click, grant or input")
+	view.high_contrast = contrast
+	office._teardown()
