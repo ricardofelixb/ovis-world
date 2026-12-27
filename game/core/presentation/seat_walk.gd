@@ -7,7 +7,7 @@ const HOP := 0.64
 const RAMP := 0.24
 const CLIMB := 2.0
 ## A seated pet holds still this long while its laptop shuts.
-const CLOSING := 0.45
+const CLOSING := Lounge.Laptop.LID + Lounge.Laptop.FADE
 var _actor: Node3D
 var _path := Curve3D.new()
 var _origin: Transform3D

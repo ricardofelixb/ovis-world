@@ -39,3 +39,44 @@ func test_laptop_gaze_keeps_one_live_label_inside_normal_desk_range() -> void:
 	controls._cancel()
 	office._teardown()
 	NavigationServer3D.free_rid(map)
+
+
+func test_lid_opens_once_the_pet_sits_and_shuts_before_it_gets_up() -> void:
+	const STEP := 1.0 / 30
+	var office := Office.new()
+	office._office(&"meridian")
+	var binder := office.loader.binder
+	var map := office._navigation_map()
+	var home := binder.seating.location("a").y
+	binder.prepare_lounge()
+	office.session.reduced_motion = false
+	binder.move_lead("a", 14, map)
+	var station := binder.stations[13]
+	var laptop: Node3D = station.desk.get_node("Laptop")
+	var mug: Node3D = station.desk.get_node("mug")
+	var early := false
+	for i in 1800:
+		if not station.trip:
+			break
+		early = early or laptop.visible or mug.visible
+		binder._process(STEP)
+	check(not early, "nothing on the cushion while the pet is on its way")
+	for i in 30:
+		binder._process(STEP)
+	var open: float = laptop.get("open")
+	check(open == 1.0 and laptop.visible and mug.visible, "open once seated")
+	var seat := station.cues.actor.global_position
+	binder.move_lead("a", home, map)
+	var desk := binder.stations[home - 1]
+	var moved := false
+	for i in 120:
+		binder._process(STEP)
+		open = laptop.get("open")
+		if open > 0.0:
+			moved = moved or desk.cues.actor.global_position.distance_to(seat) > 0.02
+		elif not laptop.visible:
+			break
+	check(not moved, "the pet waits for its lid")
+	check(not laptop.visible and not mug.visible and desk.trip != null, "cleared as it gets up")
+	office._teardown()
+	NavigationServer3D.free_rid(map)

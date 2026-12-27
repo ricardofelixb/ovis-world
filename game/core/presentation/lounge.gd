@@ -1,5 +1,7 @@
 extends Node3D
 
+const Laptop = preload("laptop.gd")
+
 ## The furniture is baked into each world. These sockets are cushion centers,
 ## in floor coordinates, with the forward direction in radians.
 const MERIDIAN := [
@@ -49,6 +51,7 @@ const SELVA_ROUTES := [
 
 var approach: Vector3
 var height := 0.46
+var laptop: Laptop
 ## Gallery to the spot in front of the cushion where a pet starts climbing.
 var route := PackedVector3Array()
 
@@ -89,38 +92,36 @@ func _anchor(parent: Node3D, id: String, at: Vector3, part := Node3D.new()) -> N
 
 
 func _laptop(at: Vector3) -> void:
-	var casing := StandardMaterial3D.new()
-	casing.albedo_color = Color("374349")
-	casing.metallic = 0.66
-	var trim := preload("res://worlds/shared/joinery.gd").new()
-	trim._wall = StaticBody3D.new()
-	add_child(trim._wall)
-	trim._box(casing, at, Vector3(0.46, 0.018, 0.26))
-	for i in 4:
-		trim._box(trim.BRASS, at + Vector3(0, 0.01, i * 0.026), Vector3(0.36, 0.003, 0.021))
-	var lid := at + Vector3(0, 0.14, 0.125)
-	trim._box(casing, lid, Vector3(0.46, 0.278, 0.016))
-	trim._commit()
-	var monitor := MeshInstance3D.new()
-	var screen := QuadMesh.new()
-	screen.size = Vector2(0.432, 0.243)
-	monitor.mesh = screen
-	var glass := StandardMaterial3D.new()
-	glass.albedo_color = Color("11252a")
-	monitor.material_override = glass
-	_anchor(self, "monitor_surface", lid + Vector3.BACK * 0.009, monitor)
+	var screen := _anchor(self, "monitor_surface", at, MeshInstance3D.new()) as MeshInstance3D
+	var card := SubViewport.new()
+	card.name = "Terminal"
+	add_child(card)
+	laptop = _anchor(self, "Laptop", Vector3.ZERO, Laptop.new(screen, card, at)) as Laptop
+	# The screen faces the pet, and its head fills an over-the-shoulder view,
+	# so sitting down looks at the glass from in front of its face.
 	var eye := Camera3D.new()
-	eye.fov = 34
-	_anchor(self, "focus_camera", lid + Vector3.BACK * 0.45, eye)
-	var lamp := _anchor(self, "lamp", lid + Vector3.UP * 0.16)
+	eye.fov = 55
+	eye.rotation = Vector3(-0.66, PI, 0)
+	_anchor(self, "focus_camera", at + Vector3(0, 0.3, -0.04), eye)
+	var lamp := _anchor(self, "lamp", at + Vector3(0, 0.36, 0.2))
 	var bulb := SpotLight3D.new()
 	bulb.spot_range = 0.46
 	bulb.rotation.x = -PI / 2
 	_anchor(lamp, "Bulb", Vector3.ZERO, bulb)
 
 
+func present(occupied: bool, settled: bool, focused: bool, reduced: bool, delta: float) -> void:
+	laptop.advance(focused or occupied and settled, focused or reduced, delta)
+	# The coffee comes and goes with the laptop, so a turning pet never wades through it.
+	var mug := $mug as Node3D
+	mug.visible = laptop.shown > 0.0
+	($mug/Cup as MeshInstance3D).transparency = 1.0 - laptop.shown
+	visible = occupied or laptop.shown > 0.0
+
+
 func _mug(height: float) -> void:
 	var mug := _anchor(self, "mug", Vector3(0.29, height, 0.15))
+	mug.hide()
 	_anchor(mug, "handle", Vector3(-0.05, 0.052, 0))
 	var cup := CylinderMesh.new()
 	cup.top_radius = 0.047

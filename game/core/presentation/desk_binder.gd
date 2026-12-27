@@ -255,6 +255,7 @@ func prepare_lounge() -> void:
 		station.desk = Lounge.new(world, i)
 		station.slot = station.desk
 		_room.add_child(station.desk)
+		station.screen = station.desk.get_node("Terminal/Idle") as Idle
 		station.cues.mount(station.desk)
 		station.team = Team.new()
 		station.team.position = Vector3(0.52, -0.25, 0.28)
@@ -596,9 +597,14 @@ func _render() -> void:
 		if station.trip and station.key != next:
 			station.trip.finish()
 			station.trip = null
+		var previous := station.key
 		station.key = next
 		if station.desk is Lounge:
-			station.desk.visible = not station.key.is_empty()
+			var couch := station.desk as Lounge
+			# Only a pet that walks off leaves its laptop to shut behind it.
+			if station.key != previous and seating.location(previous).x != current_floor:
+				couch.laptop.advance(false, true, 0)
+			couch.visible = not station.key.is_empty() or couch.laptop.shown > 0.0
 		var lead: Dictionary = agents.get(station.key, {})
 		var members: Array[Dictionary] = []
 		for helper in seating.helpers(station.key):
@@ -864,6 +870,9 @@ func _process(delta: float) -> void:
 	for station in stations:
 		if station.trip and not station.trip.advance(delta, _session.reduced_motion):
 			station.trip = null
+		if station.desk is Lounge:
+			(station.desk as Lounge).present(not station.key.is_empty(), station.trip == null,
+				not station.key.is_empty() and station.key == _session.focused_agent_key, _session.reduced_motion, delta)
 		if station.cues.actor:
 			station.cues.advance(delta, hour)
 			if camera:
