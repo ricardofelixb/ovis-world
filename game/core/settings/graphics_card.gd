@@ -113,6 +113,11 @@ func _ready() -> void:
 	column.add_theme_constant_override("separation", 8)
 	_vr_action.name = "EnterVR"
 	_vr_action.pressed.connect(_on_vr_pressed)
+	# The second click would cancel or retry an immediate failure.
+	_vr_action.gui_input.connect(func(event: InputEvent) -> void:
+		var click := event as InputEventMouseButton
+		if click and click.double_click:
+			_vr_action.accept_event())
 	column.add_child(_vr_action)
 	_vr_status.name = "VRStatus"
 	_vr_status.modulate = UiTheme.TEXT_SOFT
