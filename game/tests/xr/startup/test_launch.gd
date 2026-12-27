@@ -26,6 +26,11 @@ func test_offline_stool_and_recovery() -> void:
 		var app := Fake.launch("vr-desk", available)
 		var loader := app.get_node("WorldLoader") as Main.Loader
 		if available:
+			check(RenderingServer.frame_post_draw.is_connected(app._route_frame), "wait for the rendered fixture")
+			app._route_frame()
+			loader.rig.update_view(true, false)
+			app._route_frame()
+			check(app.lines.is_empty(), "no ready before focus")
 			check(root.use_xr and loader.rig.eye == root.get_camera_3d(), "stereo owner")
 			check(loader.current_world_id == &"meridian" and not app.desktop, "fixture only")
 			var desk := loader.binder.stations[0]
@@ -38,8 +43,19 @@ func test_offline_stool_and_recovery() -> void:
 			var focus := desk.desk.get_node("focus_camera") as Camera3D
 			check(loader.rig.eye.global_position.is_equal_approx(focus.global_position), "guest stool height")
 			check(not loader.rig.input_active, "read only")
+			app._route_frame()
+			app._route_frame()
+			check(app.lines == ["OVIS_VR_ROUTE ready"], "once after presenting the desk")
+			loader.rig.update_view(false, false)
+			app._route_frame()
+			loader.rig.update_view(true, true)
+			app._route_frame()
 			app.stop_xr()
 			app.stop_xr()
+			check(app.lines == ["OVIS_VR_ROUTE ready", "OVIS_VR_ROUTE interrupted"], "tracking recovery cannot restart timer")
+			check(not RenderingServer.frame_post_draw.is_connected(app._route_frame), "stop observing flat frames")
+		else:
+			check(app.lines == ["OVIS_VR_ROUTE interrupted"], "abort on startup failure instead of timing out")
 		check(root.get_visible_rect().size == viewport_size, "restore the window render target without resizing")
 		check(not root.use_xr and root.get_camera_3d() == loader.user.get_child(0), "flat camera restored")
 		check(app.desktop != null and loader.current_world_id == &"selva", "saved world and desktop controls")

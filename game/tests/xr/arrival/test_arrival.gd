@@ -53,6 +53,7 @@ func test_lift_waits_for_pose_and_never_drives_head() -> void:
 	graphics.render_scale = scale
 	app.stop_xr()
 	app.stop_xr()
+	check(app.lines == ["OVIS_VR_ROUTE interrupted"], "abort before first frame never starts the timer")
 	check(not loader.rig and not root.use_xr and app.starts == 1, "clean stop never restarts host")
 	check(root.get_camera_3d() == loader.user.get_child(0), "flat eye after teardown")
 	app.free()
@@ -76,10 +77,18 @@ func test_late_floor_snapshot_in_reduced_motion() -> void:
 	desktop.advance(3.0)
 	desktop.advance(2.0)
 	check(desktop.lift.done, "open offline")
+	app._route_frame()
+	check(app.lines.is_empty(), "open doors are not a live presentation")
 	session.link.state = SessionState.Link.State.READY
 	session.link.host_state = "connected"
 	session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":machines, "agents":{}})
 	check(loader.binder.current_floor == 2 and loader.user.global_transform == start, "late snapshot restores floor without moving")
+	check(app.lines.is_empty(), "snapshot alone is not a drawn frame")
+	app._route_frame()
+	app._route_frame()
+	check(app.lines == ["OVIS_VR_ROUTE ready"], "start once after delayed floor presentation")
+	session.input_focus_changed.emit(false)
+	check(app.lines == ["OVIS_VR_ROUTE ready", "OVIS_VR_ROUTE interrupted"], "focus loss interrupts the run immediately")
 	session.reduced_motion = reduced
 	session.link.state = SessionState.Link.State.STOPPED
 	session.link.host_state = ""

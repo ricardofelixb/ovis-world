@@ -4,6 +4,11 @@ extends RefCounted
 class Launch extends "res://main.gd":
 	var available := true
 	var starts := 0
+	var lines: Array[String] = []
+
+	func _route_marker(line: String) -> void:
+		lines.append(line)
+		print(line)
 
 	func _open_xr() -> bool:
 		return available

@@ -25,14 +25,18 @@ func test_hop_revalidates_lounge_seat_and_cancels_before_cover() -> void:
 	var map := _navigation_map()
 	var body := loader.user.global_transform
 	rig.update_view(true, true)
-	controls.advance(3)
-	controls.advance(2)
 	session.link.state = SessionState.Link.State.READY
 	session.link.host_state = "connected"
 	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1,
 		"machines":{"m":{"state":"connected", "freshness":"live"}},
 		"agents":{"a":{"key":"a", "label":"Atlas", "machineId":"m", "workspaceId":"w", "paneId":"p",
 			"terminalId":"t", "agentKind":"pi", "attention":"waiting", "freshness":"live", "needsYou":true}}})
+	app._route_frame()
+	check(app.lines.is_empty(), "connected behind the lift doors is not ready")
+	controls.advance(3)
+	controls.advance(2)
+	app._route_frame()
+	check(app.lines == ["OVIS_VR_ROUTE ready"], "wait for open doors")
 	controls.xr_cover = func() -> void: pass
 	controls.xr_place = _place
 	rig.input_active = true
