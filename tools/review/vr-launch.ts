@@ -41,10 +41,10 @@ function manifest() {
 
 function endpoints(host: string) {
   const xr = sockets.filter(name => isSocket(join(host, name)));
-  const audio = ["pulse/native", "pipewire-0"].filter(name => isSocket(join(host, name)));
   assert(xr.length, "WiVRn compositor socket is missing. Start WiVRn and connect the headset.");
-  assert(audio.length, "No local PulseAudio or PipeWire socket in XDG_RUNTIME_DIR.");
-  return [...xr, ...audio];
+  // Godot uses PulseAudio on Linux, including on PipeWire hosts via pipewire-pulse.
+  assert(isSocket(join(host, "pulse/native")), "No local PulseAudio socket in XDG_RUNTIME_DIR. Start PulseAudio or pipewire-pulse.");
+  return [...xr, "pulse/native", ...(isSocket(join(host, "pipewire-0")) ? ["pipewire-0"] : [])];
 }
 
 function inside() {
@@ -152,7 +152,7 @@ async function launch() {
   const host = realpathSync(runtimeDir);
   endpoints(host);
   const build = git("rev-parse", "HEAD");
-  const clean = !git("status", "--porcelain", "--untracked-files=no");
+  const clean = !git("status", "--porcelain");
   mkdirSync(runRoot, { recursive: true, mode: 0o700 });
   assert(realpathSync(runRoot) === resolve(runRoot), "VR evidence root must not use symlinks.");
   const dir = join(runRoot, output);

@@ -66,6 +66,12 @@ set -eu
 printf called > "$MARKER"
 printf 'private terminal text\\nOVIS_VR_ROUTE ready\\n'
 `, { mode: 0o755 });
+    await new Promise<void>(resolve => servers[1].close(() => resolve()));
+    const noPulse = await launch();
+    expect(noPulse[0]).not.toBe(0);
+    expect(noPulse[2]).toContain("PulseAudio");
+    expect(await Bun.file(marker).exists()).toBe(false);
+    await new Promise<void>(resolve => servers[1].listen(join(host, sockets[1]), resolve));
     const ok = await launch("--output", "desk-test");
     expect(ok[0]).toBe(0);
     expect(readFileSync(marker, "utf8")).toBe("called");
