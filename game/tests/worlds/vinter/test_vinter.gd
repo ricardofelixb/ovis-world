@@ -532,6 +532,50 @@ func test_vinter_atmosphere_lake_reflections_audio_and_transitions() -> void:
 	check(chime_s != null and chime_s.stream is AudioStreamOggVorbis and not (chime_s.stream as AudioStreamOggVorbis).loop,
 		"vinter_chime loaded as non-looping OggVorbis without touching core AudioDirector")
 
+	var roof := world.get_node("Cabin/PorchRoof") as MeshInstance3D
+	var fire := world.get_node_or_null("Lighting/PorchFire") as OmniLight3D
+	var crackle := audio.get_node_or_null("vinter_brazier") as AudioStreamPlayer3D
+	check(fire and fire.position.distance_to(VinterFloor.FIRE) < 0.35 and not fire.shadow_enabled
+		and fire.distance_fade_enabled and fire.omni_range < 5.0, "One short-range shadowless porch fire")
+	check(crackle and crackle.stream == hearth_s.stream and crackle.position == VinterFloor.FIRE
+		and crackle.pitch_scale != hearth_s.pitch_scale, "Decorrelated positional crackle in bowl")
+	var flames := world.find_children("BrazierFlame*", "MeshInstance3D", true, false)
+	check(not flames.is_empty(), "Visible fire")
+	for flame: MeshInstance3D in flames:
+		check(flame.global_position.distance_to(VinterFloor.FIRE) < 0.32, "Fire rises out of split logs")
+	atmo.capture(22.0, &"clear", false)
+	atmo.weather.reduce_flashes = true
+	atmo._apply(false)
+	var energy := fire.light_energy if fire else 0.0
+	atmo._flicker_time += 0.3
+	atmo._apply(false)
+	check(fire and energy > 0 and is_equal_approx(energy, fire.light_energy), "No flicker with reduced flashes")
+	for mat in atmo._fire_mats:
+		check(is_same(mat.get_shader_parameter(&"still"), true), "No shader flicker with reduced flashes")
+	var eye := desktop.walk.eye
+	var original := eye.global_position
+	for state: StringName in [&"clear", &"rain"]:
+		atmo.capture(14.0, state, false)
+		var wind := audio.get_node_or_null("porch_calm" if state == &"clear" else "porch_storm") as AudioStreamPlayer3D
+		check(wind and wind.bus == &"Ambience", "Local unfiltered outdoor air")
+		if not wind:
+			continue
+		var gains := PackedFloat32Array()
+		for point: Vector3 in [Vector3(4, 1.65, -5.7), Vector3(1, 1.65, -6.3), Vector3(3, 1.23, -7.45), Vector3(1, 1.65, -4)]:
+			eye.global_position = point
+			audio._process(1.0)
+			gains.append(wind.volume_linear)
+		check(gains[0] < 0.001 and gains[0] < gains[1] and gains[1] < gains[2] and gains[3] < 0.001,
+			"Wind rises only through the door then recedes: %s" % [gains])
+	eye.global_position = original
+	desktop.overview.open(loader.binder, eye)
+	desktop.overview.advance(1.0)
+	check(not roof.visible and fire and not fire.visible, "Overview reveals deck and dims fire")
+	for point: Vector3 in [Vector3(0, 0, -10.25), Vector3(6, 0, -10.25), Vector3(-28, 0, 6), Vector3(16, 0, 6)]:
+		check(desktop.overview.camera.is_position_in_frustum(point), "Overview frames cabin and porch at %s" % point)
+	desktop.overview.close()
+	check(roof.visible and fire and fire.visible and fire.distance_fade_enabled, "Restore shelter and light fade")
+
 	# Exercise day / golden / night-aurora / snowfall / cutaway / low-detail / reduced-motion transitions.
 	var curtain := world.get_node("SnowCurtain") as MeshInstance3D
 	var gi := world.get_node("NightGI") as LightmapGI
@@ -589,6 +633,8 @@ func test_vinter_atmosphere_lake_reflections_audio_and_transitions() -> void:
 	# Reduced motion freezes fire flicker and propagates to Alpine.
 	atmo.capture(22.5, &"rain", true)
 	check(alpine._reduced_motion, "Reduced motion propagates to Alpine snow/aurora")
+	for flame: MeshInstance3D in flames:
+		check(is_same((flame.material_override as ShaderMaterial).get_shader_parameter(&"still"), true), "Still brazier")
 	var e1 := hearth_light.light_energy
 	atmo._apply(true)
 	check(is_equal_approx(hearth_light.light_energy, e1), "Reduced motion freezes hearth light flicker")

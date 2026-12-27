@@ -15,6 +15,23 @@ func test_lake_door_clears_a_walker_and_both_chairs_look_over_ice() -> void:
 	var camera := Camera3D.new()
 	world.add_child(camera)
 	camera.make_current()
+	# Sweep the full depth of the shelter, not just the veil vertices.
+	var curtain := world.get_node("SnowCurtain") as MeshInstance3D
+	var faces := curtain.mesh.get_faces()
+	var shelter := AABB(Vector3(-0.26, -0.1, -10.56), Vector3(6.52, 3.6, 4.15))
+	for i in range(0, faces.size(), 3):
+		var bounds := AABB(faces[i], Vector3.ZERO).expand(faces[i + 1]).expand(faces[i + 2])
+		check(not shelter.intersects(bounds), "No curtain under eaves")
+	for placement in world.alpine.get_placed_aabbs():
+		var box: AABB = placement.aabb
+		check(not shelter.intersects(box), "Porch clears alpine scenery")
+	for layer: String in ["SnowfallNear", "SnowfallFar"]:
+		var flakes := (world.alpine.get_node(layer) as MultiMeshInstance3D).multimesh
+		for i in flakes.instance_count:
+			var pose := flakes.get_instance_transform(i)
+			var drift := flakes.get_instance_custom_data(i).b
+			var reach := Vector3(1.45 * drift, 40, 0.75 * drift) + Vector3.ONE * pose.basis.x.length()
+			check(not shelter.intersects(AABB(pose.origin - reach, 2.0 * reach)), "Flake %s drift clears roof" % i)
 	var space := world.get_world_3d().direct_space_state
 	var walker := PhysicsShapeQueryParameters3D.new()
 	var capsule := CapsuleShape3D.new()
