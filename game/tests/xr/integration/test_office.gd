@@ -302,6 +302,10 @@ func _opt_in() -> void:
 func _talk() -> void:
 	rig.right.primary = true
 	_tick(2)
+	_wait_for_audio()
+
+
+func _wait_for_audio() -> void:
 	var mic := controls.gaze_voice.mic if session.focused_agent_key.is_empty() else controls.terminal.mic
 	if not mic.recording:
 		return
@@ -316,6 +320,10 @@ func _talk() -> void:
 func _release() -> void:
 	rig.right.primary = false
 	_tick(2)
+	_wait_for_stop()
+
+
+func _wait_for_stop() -> void:
 	var deadline := Time.get_ticks_msec() + 1500
 	while (office.voice.mic_active or not devices.pipes.stopped()) and Time.get_ticks_msec() < deadline:
 		OS.delay_msec(2)
@@ -668,4 +676,245 @@ func test_sticks_move_the_origin_only_after_neutral_on_a_live_frame() -> void:
 	_tick()
 	check(rig.global_transform.is_equal_approx(start), "fresh snap")
 	check(controls.walk.body.global_transform == body and rig.eye.transform == head, "no desktop or tracking writes")
+	_close()
+
+
+func _tracked_hand(left: bool) -> XRHandTracker:
+	var hand := XRHandTracker.new()
+	hand.name = &"/user/hand_tracker/left" if left else &"/user/hand_tracker/right"
+	hand.hand = XRPositionalTracker.TRACKER_HAND_LEFT if left else XRPositionalTracker.TRACKER_HAND_RIGHT
+	hand.has_tracking_data = true
+	hand.hand_tracking_source = XRHandTracker.HAND_TRACKING_SOURCE_UNOBSTRUCTED
+	XRServer.add_tracker(hand)
+	return hand
+
+
+func _pose(hand: XRHandTracker, pinch := "", target := Vector3.INF, push := 0.0) -> void:
+	var left := hand.hand == XRPositionalTracker.TRACKER_HAND_LEFT
+	var at := rig.to_local(rig.eye.to_global(Vector3(-0.14 if left else 0.14, -0.2, -0.3 - push)))
+	var ray := at.direction_to(rig.to_local(target)) if target.is_finite() else Vector3(0, -0.72, -1).normalized()
+	var tip := at + ray * 0.06
+	_joint(hand, XRHandTracker.HAND_JOINT_WRIST, at - ray * 0.1)
+	_joint(hand, XRHandTracker.HAND_JOINT_INDEX_FINGER_PHALANX_PROXIMAL, at)
+	_joint(hand, XRHandTracker.HAND_JOINT_THUMB_TIP, tip)
+	_joint(hand, XRHandTracker.HAND_JOINT_INDEX_FINGER_TIP, tip + Vector3.RIGHT * (0.01 if pinch == "index" else 0.06))
+	_joint(hand, XRHandTracker.HAND_JOINT_MIDDLE_FINGER_TIP, tip + Vector3.LEFT * (0.01 if pinch == "middle" else 0.06))
+	_tick(2)
+
+
+func test_hand_travel_leaves_lift_then_lands_only_on_deliberate_release() -> void:
+	_mount()
+	var left := _tracked_hand(true)
+	rig.sample(false)
+	var start := rig.global_position
+	_pose(left, "index")
+	_tick(10)
+	_pose(left)
+	_tick(4)
+	check(rig.global_position == start, "held pinch on entry is inert")
+	_pose(left, "index")
+	_tick(10)
+	check(rig.global_position == start, "wait for release in lift")
+	_pose(left)
+	_tick(5)
+	check(controls._feet().is_equal_approx(controls._arrival.global_position), "left pinch exits lift")
+	start = rig.global_position
+	_pose(left, "index")
+	_tick(10)
+	check(office.travel.preview == Office.Travel.Preview.VALID, "tracked left hand previews landing")
+	left.has_tracking_data = false
+	_tick()
+	left.has_tracking_data = true
+	_tick(12)
+	_pose(left)
+	check(rig.global_position == start and not office.travel.preview, "tracking loss cannot land")
+	_pose(left, "index")
+	_tick(10)
+	var landing := office.travel.preview_point
+	_pose(left)
+	check(rig.global_position != start and controls._feet().is_equal_approx(landing), "release lands on preview")
+	XRServer.remove_tracker(left)
+	_close()
+
+
+func _hand_choose(right: XRHandTracker, label: String) -> void:
+	var item := _button(label)
+	check(item != null, "hand choice: " + label)
+	if item:
+		var point := item.global_position
+		_pose(right, "", point)
+		_pose(right, "index", point)
+		_pose(right)
+
+
+func test_hand_controls_smooth_push_stops_on_release_and_controller_return() -> void:
+	_mount()
+	var left := _tracked_hand(true)
+	var right := _tracked_hand(false)
+	rig.sample(false)
+	_pose(right)
+	_pose(left)
+	_pose(left, "index")
+	_tick(10)
+	_pose(left)
+	_tick(5)
+	_pose(left, "middle")
+	_pose(left)
+	_hand_choose(right, "Teleport")
+	check(office.travel.smooth_walk, "switch to smooth without controllers")
+	_pose(left, "middle")
+	_pose(left)
+	var start := rig.global_position
+	_pose(left, "index")
+	_tick(12)
+	check(rig.global_position == start, "pinching alone is stationary")
+	_pose(left, "index", Vector3.INF, 0.18)
+	_tick(5)
+	check(rig.global_position != start and office.travel.vignette > 0, "push walks")
+	_pose(left)
+	start = rig.global_position
+	_tick(5)
+	check(rig.global_position == start and office.travel.vignette == 0, "release stops")
+	_pose(left, "index")
+	_pose(left, "index", Vector3.INF, 0.18)
+	_tick(10)
+	rig.input_active = true
+	_tick()
+	start = rig.global_position
+	_tick(5)
+	check(rig.global_position == start and office.travel.vignette == 0, "controller takeover stops walking")
+	rig.sample(false)
+	_tick(12)
+	_pose(left)
+	check(rig.global_position == start, "no held push on return")
+	XRServer.remove_tracker(right)
+	XRServer.remove_tracker(left)
+	_close()
+
+
+func test_hand_voice_requires_consent_and_fresh_send_or_enter() -> void:
+	for desk: bool in [false, true]:
+		peer = Wire.new()
+		_mount()
+		devices.pipes.monitor_stderr = devices.pipes.NO_PROCESS_LATENCY
+		_hop()
+		var key := controls._last_hop_key
+		var target := controls._people[key].bounds.get_center()
+		var left := _tracked_hand(true)
+		var right := _tracked_hand(false)
+		rig.sample(false)
+		_pose(left)
+		_pose(right, "", target)
+		_pose(right, "middle", target)
+		_pose(right, "", target)
+		check(devices.pipes.commands.is_empty(), "voice is opt-in")
+		_pose(left, "middle")
+		_pose(left)
+		_hand_choose(right, "Allow headset mic")
+		_pose(left, "middle")
+		_pose(left)
+		_pose(right, "", target)
+		if desk:
+			_pose(right, "index", target)
+			_pose(right, "", target)
+			check(session.focused_agent_key == key and _frames("terminal.begin").is_empty(), "read only")
+			_pose(left, "index")
+			_pose(left)
+			check(_frames("terminal.begin").size() == 1, "explicit hand drive request")
+			peer.received.emit({"type":"terminal.state", "agent_key":key, "ready":true, "input_id":"live"})
+			_tick(2)
+		_pose(right, "middle", target)
+		_wait_for_audio()
+		check(office.voice.mic_active and _button("MIC") != null, "visible hand recording")
+		_pose(right, "", target)
+		_wait_for_stop()
+		check(_frames("terminal.key").is_empty() and _frames("talk.begin").is_empty(), "release never submits")
+		if desk and peer.clips:
+			peer.received.emit({"type":"voice.end", "clip_id":peer.clips[0], "error":""})
+			_tick(2)
+		_hand_choose(right, "Enter" if desk else "Send")
+		check(_frames("terminal.key" if desk else "talk.begin").size() == 1, "one pointed confirmation")
+		XRServer.remove_tracker(left)
+		XRServer.remove_tracker(right)
+		_close()
+
+
+func test_middle_joint_loss_discards_capture_and_requires_an_open_hand() -> void:
+	_mount()
+	_opt_in()
+	_hop()
+	var target := controls._people[controls._last_hop_key].bounds.get_center()
+	var right := _tracked_hand(false)
+	var left := _tracked_hand(true)
+	rig.sample(false)
+	_pose(left)
+	_pose(right, "", target)
+	_pose(right, "middle", target)
+	_wait_for_audio()
+	check(office.voice.mic_active, "recording before tracking loss")
+	right.set_hand_joint_flags(XRHandTracker.HAND_JOINT_MIDDLE_FINGER_TIP, 0)
+	_tick()
+	_pose(right, "middle", target)
+	_tick(4)
+	check(not office.voice.can_cancel and peer.clips.is_empty(), "loss cannot release or restart capture")
+	_wait_for_stop()
+	_pose(right, "", target)
+	_pose(right, "middle", target)
+	check(office.voice.mic_active, "fresh pinch starts a new take")
+	rig.input_active = true
+	_tick(3)
+	check(not office.voice.can_cancel and peer.clips.is_empty(), "handoff discards the take")
+	XRServer.remove_tracker(right)
+	XRServer.remove_tracker(left)
+	_close()
+
+
+func test_hands_can_change_floors_and_exit_when_disconnected() -> void:
+	_mount()
+	var left := _tracked_hand(true)
+	var right := _tracked_hand(false)
+	rig.sample(false)
+	_pose(left)
+	_pose(right)
+	_pose(left, "middle")
+	_pose(left)
+	_hand_choose(right, "Floors")
+	var destination := 3 - binder.current_floor
+	_hand_choose(right, "Floor %02d" % destination)
+	_tick(5)
+	check(binder.current_floor == destination and not office.travel.relocating, "complete covered hand floor change")
+	var exits: Array[int] = [0]
+	office.exit_requested.connect(func() -> void: exits[0] += 1)
+	peer.host_state = "reconnecting"
+	_tick(3)
+	_pose(left, "middle")
+	_pose(left)
+	_hand_choose(right, "Exit VR")
+	check(exits[0] == 1, "hands can exit during reconnect")
+	XRServer.remove_tracker(right)
+	XRServer.remove_tracker(left)
+	_close()
+
+
+func test_lift_directory_only_shows_the_current_hand_pointer() -> void:
+	_mount()
+	rig.global_position += controls._lift_panel.approach - controls._feet()
+	var left := _tracked_hand(true)
+	var right := _tracked_hand(false)
+	rig.sample(false)
+	var panel := controls._lift_panel.bounds.get_center()
+	_pose(left)
+	_pose(right, "", panel)
+	_pose(right, "index", panel)
+	var floor_button := _button("Floor 02 ·")
+	check(floor_button != null and not office.reader.beam.visible, "directory replaces the office beam")
+	if floor_button:
+		var ink := floor_button.modulate
+		_pose(right, "", floor_button.global_position)
+		check(floor_button.modulate != ink and _button("●") != null, "hand highlights the selected floor")
+		right.has_tracking_data = false
+		_tick()
+		check(floor_button.modulate == ink and _button("●") == null, "missing hand clears pointer and highlight")
+	XRServer.remove_tracker(right)
+	XRServer.remove_tracker(left)
 	_close()

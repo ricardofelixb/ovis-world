@@ -102,10 +102,19 @@ func point(origin: Vector3, direction: Vector3) -> int:
 			if item.visible and i not in _disabled and Rect2(-BUTTON / 2, BUTTON).has_point(Vector2(offset.x, offset.y)):
 				hit = i
 				break
+	_highlight(hit)
+	return hit
+
+
+func clear_pointer() -> void:
+	_dot.hide()
+	_highlight(-1)
+
+
+func _highlight(hit: int) -> void:
 	if hit != _selected:
 		if _selected >= 0:
 			_buttons[_selected].modulate = INK
 		_selected = hit
 		if hit >= 0:
 			_buttons[hit].modulate = ACCENT
-	return hit

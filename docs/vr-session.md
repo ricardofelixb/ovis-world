@@ -7,7 +7,7 @@ Ovis World starts on desktop. On Linux x86-64, install matching versions of [WiV
 1. Open **Settings → Enter VR**. World checks WiVRn and opens its dashboard if the server isn't already running. Leave Settings open. **Cancel** or closing Settings stops the attempt without closing WiVRn.
 2. Open WiVRn on the Quest and connect to your saved PC. The first time, enable pairing in the PC dashboard and follow WiVRn's pairing prompts. If WiVRn is already connected, World proceeds automatically.
 3. Put on the headset. The game switches windows to start stereo rendering and reconnects to your live office in the Meridian lift. There is no play timer. If your desktop asks for focus, select the new game window.
-4. Press **Y**, point at **Exit VR** with the right controller and press the trigger. Disconnecting the headset also returns you to desktop. World reopens your saved world with your desktop controls and FPS limit. Choose **Enter VR** again whenever you're ready.
+4. To leave, pinch your left thumb and middle finger, then point at **Exit VR** and pinch your right thumb and index finger. With controllers, press **Y** and use the right trigger instead. Disconnecting the headset also returns you to desktop. World reopens your saved world with your desktop controls and FPS limit. Choose **Enter VR** again whenever you're ready.
 
 If pairing times out, finish it in WiVRn and retry. If startup fails, check the dashboard, confirm that the headset is connected and retry from Settings. A missing runtime or dependency needs repair on the PC. World doesn't change your system's default OpenXR runtime or save a VR startup preference.
 
@@ -28,7 +28,25 @@ The launcher runs Godot with Wayland, XR on and Mobile rendering, through `tools
 
 ## Quest controls
 
-Wait for the lift doors to open and release both controllers’ buttons and sticks. You stay in the cab until you walk out, push the left stick forward to step out, or choose a destination. The offline `vr-desk` fixture has no office controls.
+### Using your hands
+
+Set both controllers down and show your open hands. Once WiVRn supplies tracked hands and both controller poses drop out, the lift shows **Hold left pinch**. To switch back, pick up both controllers with the sticks and buttons released. Changing input cancels pending gestures.
+
+A pinch means touching your thumb to your index finger unless the hint says **middle**. Aim along your hand, from wrist to index knuckle.
+
+| Action | Gesture |
+| --- | --- |
+| Leave the lift | Walk out within your play area, or hold a left pinch briefly and release to step onto the floor. |
+| Teleport | Hold a left pinch to preview a landing, aim and release on a valid spot. |
+| Open or close controls | Pinch your left thumb and middle finger. Aim with your right hand and pinch to select a setting, floor or **Exit VR**. |
+| Walk smoothly | In controls, select **Teleport** to switch to **Smooth**. Close controls, pinch on the left and push your hand forward to walk where you look. Release to stop. Reduced motion keeps teleport on. |
+| Read | Point at a desk or open laptop and pinch on the right. Pinch again to leave. While reading, a fresh left pinch requests drive permission. |
+| Talk or dictate | Choose **Allow headset mic** in controls first. Aim at an agent, or wait for **Drive ready** while reading. Hold your right thumb and middle finger together to record. Release to review a message or insert a draft. |
+| Confirm or cancel | Point and pinch on the right over **Send** or **Enter** to submit. Pinch left thumb and middle finger to cancel. An inserted draft stays in the terminal. |
+
+### Using controllers
+
+Wait for the lift doors to open and release both controllers' buttons and sticks. You stay in the cab until you walk out, push the left stick forward to step out, or choose a destination. The offline `vr-desk` fixture has no office controls.
 
 | To… | Use… |
 | --- | --- |
@@ -39,7 +57,6 @@ Wait for the lift doors to open and release both controllers’ buttons and stic
 | Change floors | Aim at the lift’s floor panel and press the right trigger, or open **Y → Floors**. Point and trigger on the floor name. B cancels before the move. |
 | Change comfort settings | Press Y. Point with the right controller and trigger to switch 30°/45° snaps, toggle smooth walking, recalibrate seated or standing height, or return to the last valid position. Reduced motion keeps teleport on. These changes last only for the session. |
 | Read a terminal | Aim at an occupied desk or an open lounge laptop and press the right trigger. Press again to enlarge or put away the reading panel. Move the left stick to scroll, click it to follow the cursor, and flick the right stick up/down to zoom. B leaves the desk. |
-| Read without controllers | If the runtime supplies tracked hands, aim along the right hand and pinch thumb and index finger. Open and pinch again to leave. This cannot grant control or send anything. |
 | Replay or stop a reply | While roaming, aim at an agent and press X. Press X again or B to stop. Stopping playback does not recall a sent message. |
 
 ### Voice and terminal safety

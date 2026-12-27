@@ -3,6 +3,7 @@ extends Node3D
 const Desktop = preload("res://core/interaction/desktop.gd")
 const SessionState = preload("res://core/session.gd")
 const Rig = preload("rig.gd")
+const HandAim = preload("hand_aim.gd")
 const Travel = preload("travel/travel.gd")
 const Reader = preload("reading/reader.gd")
 const HeadsetAudio = preload("headset_audio.gd")
@@ -27,6 +28,8 @@ var _reading := false
 var _enlarged := false
 var _pressed := false
 var _hand := false
+var _left := HandAim.new(&"/user/hand_tracker/left")
+var _right := HandAim.new(&"/user/hand_tracker/right")
 var _zoomed := false
 var _scroll_wait := 0.0
 var _hover := ""
@@ -166,6 +169,8 @@ func cancel() -> void:
 	_grant_pressed = false
 	_follow_pressed = false
 	_hand = false
+	_left.reset()
+	_right.reset()
 	_message_until = 0
 	_confirm = HeadsetAudio.Confirmation.NONE
 	_menu = Menu.NONE
@@ -285,8 +290,8 @@ func _speech(ray: Reader.Aim) -> bool:
 	frame.focused = true
 	frame.seated = _reading
 	frame.target = reader.focused_key if _reading else _hover
-	frame.talk = _rig.right.primary
-	frame.replay = _rig.left.primary
+	frame.talk = _right.middle if _hand else _rig.right.primary
+	frame.replay = not _hand and _rig.left.primary
 	frame.trigger = _pressed
 	var busy := voice.can_cancel
 	if busy:
@@ -329,66 +334,108 @@ func _present() -> void:
 		return
 	if _offline:
 		panel.status.text = "Ovis reconnecting"
-		panel.hint.text = "Y · controls" if _menu == Menu.NONE else "Aim + trigger · choose    Y / B · close"
+		if _hand:
+			panel.hint.text = "L middle · controls" if _menu == Menu.NONE else "Right pinch · choose    L middle · close"
+		else:
+			panel.hint.text = "Y · controls" if _menu == Menu.NONE else "Aim + trigger · choose    Y / B · close"
 		return
 	var title := _floor_name(_desktop._binder.current_floor)
 	var hint := "Grips · previous / next    R click · alert    Y · controls"
+	if _hand:
+		var move := "push to walk" if travel.smooth_walk and not _session.reduced_motion else "teleport"
+		hint = "L pinch · %s    R pinch · read    L middle · controls" % move
 	if _menu != Menu.NONE:
 		title = "Choose a floor" if _menu == Menu.FLOORS else "Comfort · session only"
 		if _menu == Menu.COMFORT and voice.status:
 			title = voice.status
-		hint = "Aim + trigger · choose    Y / B · close"
+		hint = "R pinch · choose    L middle · close" if _hand else "Aim + trigger · choose    Y / B · close"
 	elif _reading:
 		title = "Reading · trigger to enlarge   B · leave"
 		hint = "L · pan / click follow    R · zoom    L trigger · grant"
+		if _hand:
+			title = "Reading · right pinch to leave"
+			hint = "L pinch · request drive    L middle · controls"
 		if _desktop.terminal.can_dictate(reader.focused_key):
-			title = "Drive ready · hold A to dictate"
-			hint = "Release inserts only    B · leave desk"
+			title = "Drive ready · hold R middle to dictate" if _hand else "Drive ready · hold A to dictate"
+			hint = "Release inserts only    R pinch · leave" if _hand else "Release inserts only    B · leave desk"
 		elif _desktop.terminal.notice.visible:
 			title = _desktop.terminal.notice.text.left(52)
 		elif _desktop.terminal._owner:
 			title = "Requesting drive permission…"
 	elif _at_lift:
-		title = "Lift · trigger to choose floor"
+		title = "Right pinch · choose floor" if _hand else "Lift · trigger to choose floor"
 	elif _desktop._people.has(_hover):
-		title = _desktop._people[_hover].action.left(28) + " · trigger to read"
+		title = _desktop._people[_hover].action.left(28) + (" · pinch to read" if _hand else " · trigger to read")
+		if _hand:
+			hint = "Hold R middle · talk    L middle · controls"
 	elif _in_cab:
-		title = "Lift · push L forward or walk out"
+		title = "Hold left pinch · release to exit lift" if _hand else "Lift · push L forward or walk out"
 	if _menu == Menu.NONE:
 		if voice.mic_active:
 			var mic := _desktop.terminal.mic if _reading else _desktop.gaze_voice.mic
 			title = "MIC · %ds · %s" % [mic.remaining_seconds(), voice.recipient.left(22)]
 			hint = "Release A · insert draft    B · cancel" if _reading else "Release A · review    B · cancel"
+			if _hand:
+				hint = "Release · insert draft    L middle · cancel" if _reading else "Release · review    L middle · cancel"
 		elif voice.can_send:
 			title = "Confirm · " + voice.recipient.left(23)
 			hint = "Aim + trigger · submit    B · leave draft" if _reading else "Aim + trigger · send    B · discard"
+			if _hand:
+				hint = "R pinch · submit    L middle · leave draft" if _reading else "R pinch · send    L middle · discard"
 		elif voice.status and (voice.can_cancel or Time.get_ticks_msec() < _message_until):
 			title = voice.status.left(52)
 			if voice.can_cancel:
-				hint = "B · cancel" if _reading else "X / B · stop reply"
+				hint = "L middle · cancel" if _hand else ("B · cancel" if _reading else "X / B · stop reply")
 	panel.status.text = title
 	panel.hint.text = hint
 
 
-func _hand_frame() -> void:
+func _hand_frame(delta: float) -> void:
+	if _rig.left.tracked() or _rig.right.tracked():
+		if _hand:
+			cancel()
+		return
 	if not _hand and (_armed or panel.visible or travel.relocating):
 		cancel()
-	var ray := preload("hand_aim.gd").sample(_rig, _pressed if _hand else true) if not _rig.right.tracked() else null
-	if not ray or (not _hand and ray.pressed):
+	_left.sample(_rig, _rig.eye, delta)
+	_right.sample(_rig, _rig.eye, delta)
+	var ray := _right.ray
+	if not ray and (not _left.ray or _reading or voice.can_cancel):
 		if _hand:
 			cancel()
 		return
 	_hand = true
-	_hover = reader.aim(null, ray)
-	if _reading and (not reader.validate() or (ray.pressed and not _pressed)):
-		cancel()
+	_pressed = ray != null and ray.pressed
+	if travel.relocating or not _interact(delta, ray, _right.click, _left.middle_click):
+		_hand_travel(delta)
+	if _hand and _rig.focused:
+		_present()
+
+
+func _hand_travel(delta: float) -> void:
+	_check_cab()
+	var ray := _left.ray
+	if not ray and not travel.relocating:
+		travel.cancel_input()
 		return
-	_pressed = ray.pressed
-	if not _reading:
-		_reading = reader.focus_intent()
-	panel.show()
-	panel.status.text = "Reading · pinch to leave" if _reading else "Aim and pinch to read"
-	panel.hint.text = "Use controllers for travel and voice"
+	var frame := Travel.InputFrame.new()
+	if ray:
+		if _in_cab:
+			if _left.released:
+				travel.request_relocation(_arrival)
+		else:
+			frame.aim_valid = true
+			var up := Vector3.RIGHT if absf(ray.direction.y) > 0.99 else Vector3.UP
+			frame.aim_pose = Transform3D(Basis.looking_at(ray.direction, up), ray.origin)
+			if _left.held >= HandAim.HOLD:
+				frame.move_stick.y = _left.push if travel.smooth_walk and not _session.reduced_motion else 1.0
+	_travel(delta, frame)
+
+
+func _check_cab() -> void:
+	# The cab is outside Walk. Physical exit needs no origin adjustment.
+	if _in_cab and travel._floor.ready() and travel._floor.on_floor(_desktop._feet()):
+		_in_cab = false
 
 
 func advance(delta: float) -> void:
@@ -398,12 +445,11 @@ func advance(delta: float) -> void:
 		cancel()
 		return
 	if not _rig.focused or not _rig.eye.is_current() or not get_viewport().use_xr or not _desktop.office_active():
-		if panel.visible or _armed or _reading or travel.relocating:
+		if _hand or panel.visible or _armed or _reading or travel.relocating:
 			cancel()
 		return
 	if not _rig.input_active:
-		if not _offline:
-			_hand_frame()
+		_hand_frame(delta)
 		return
 	if _hand or _rig.right.secondary:
 		cancel()
@@ -418,48 +464,64 @@ func advance(delta: float) -> void:
 		_present()
 
 
+func _interact(delta: float, ray: Reader.Aim, click: bool, menu: bool) -> bool:
+	if menu:
+		var opening := _menu == Menu.NONE and not (_hand and voice.can_cancel)
+		var hands := _hand
+		cancel()
+		_hand = hands
+		if opening:
+			_open(Menu.COMFORT)
+		return true
+	if _menu != Menu.NONE:
+		if ray:
+			var item := panel.point(ray.origin, ray.direction)
+			if click and item >= 0:
+				_choose(Choice.EXIT if _offline else item)
+		else:
+			panel.clear_pointer()
+		return true
+	if _offline:
+		return true
+	_hover = reader.aim(null, ray) if _hand else reader.aim(ray)
+	if _reading and not reader.validate():
+		cancel()
+		return true
+	if ray and _speech(ray):
+		return true
+	_at_lift = ray != null and _desktop._lift_panel != null and _desktop.pointer.hit(ray.origin, ray.direction) == _desktop._lift_panel
+	if click and _at_lift and not _reading:
+		reader.beam.hide()
+		travel.cancel_input()
+		_page = 0
+		_open(Menu.FLOORS)
+		return true
+	if _reading:
+		if not _hand:
+			_read(delta, click)
+		elif click:
+			cancel()
+		elif _left.click:
+			_message_until = 0
+			reader.request_grant()
+		return true
+	if reader.focus_intent():
+		travel.cancel_input()
+		_reading = true
+		_armed = false
+		return true
+	return false
+
+
 func _step(delta: float) -> void:
 	if not travel.relocating:
 		var right := _rig.right
 		var click := not _pressed and right.trigger >= 0.75
 		_pressed = click or (_pressed and right.trigger > 0.15)
 		var ray := Reader.Aim.new(right.global_position, -right.global_basis.z, _pressed, &"right")
-		if _rig.left.secondary:
-			var opening := _menu == Menu.NONE
-			cancel()
-			if opening:
-				_open(Menu.COMFORT)
+		if _interact(delta, ray, click, _rig.left.secondary):
 			return
-		if _menu != Menu.NONE:
-			var item := panel.point(ray.origin, ray.direction)
-			if click and item >= 0:
-				_choose(Choice.EXIT if _offline else item)
-			return
-		if _offline:
-			return
-		_hover = reader.aim(ray)
-		if _reading and not reader.validate():
-			cancel()
-			return
-		if _speech(ray):
-			return
-		_at_lift = _desktop._lift_panel != null and _desktop.pointer.hit(ray.origin, ray.direction) == _desktop._lift_panel
-		if click and _at_lift and not _reading:
-			cancel()
-			_page = 0
-			_open(Menu.FLOORS)
-			return
-		if _reading:
-			_read(delta, click)
-			return
-		if reader.focus_intent():
-			travel.cancel_input()
-			_reading = true
-			_armed = false
-			return
-		# The cab is outside Walk. Physical exit needs no origin adjustment.
-		if _in_cab and travel._floor.ready() and travel._floor.on_floor(_desktop._feet()):
-			_in_cab = false
+		_check_cab()
 		if _in_cab and _rig.left.stick.y >= Travel.ENGAGE:
 			travel.request_relocation(_arrival)
 		elif _rig.right.stick_click:
@@ -472,12 +534,16 @@ func _step(delta: float) -> void:
 			_armed = false
 			_desktop._hop_lead(1 if _rig.right.grip > _rig.left.grip else -1)
 	var frame := Travel.InputFrame.new()
-	frame.tracking_valid = true
 	frame.aim_valid = true
-	frame.origin_pose = _rig.global_transform
 	frame.aim_pose = _rig.left.global_transform
 	frame.move_stick = _rig.left.stick
 	frame.turn_stick = _rig.right.stick
 	frame.back = _rig.right.secondary
+	_travel(delta, frame)
+
+
+func _travel(delta: float, frame: Travel.InputFrame) -> void:
+	frame.tracking_valid = true
+	frame.origin_pose = _rig.global_transform
 	frame.reduced_motion = _session.reduced_motion
 	travel.advance(delta, frame)
