@@ -3,6 +3,7 @@ extends Node3D
 const Desktop = preload("res://core/interaction/desktop.gd")
 const SessionState = preload("res://core/session.gd")
 const Rig = preload("rig.gd")
+const HandAim = preload("hand_aim.gd")
 const Travel = preload("travel/travel.gd")
 const Reader = preload("reading/reader.gd")
 const HeadsetAudio = preload("headset_audio.gd")
@@ -27,6 +28,8 @@ var _reading := false
 var _enlarged := false
 var _pressed := false
 var _hand := false
+var _left := HandAim.new(&"/user/hand_tracker/left")
+var _right := HandAim.new(&"/user/hand_tracker/right")
 var _zoomed := false
 var _scroll_wait := 0.0
 var _hover := ""
@@ -166,6 +169,8 @@ func cancel() -> void:
 	_grant_pressed = false
 	_follow_pressed = false
 	_hand = false
+	_left.reset()
+	_right.reset()
 	_message_until = 0
 	_confirm = HeadsetAudio.Confirmation.NONE
 	_menu = Menu.NONE
@@ -370,25 +375,64 @@ func _present() -> void:
 	panel.hint.text = hint
 
 
-func _hand_frame() -> void:
+func _hand_frame(delta: float) -> void:
+	if _rig.left.tracked() or _rig.right.tracked():
+		if _hand:
+			cancel()
+		return
 	if not _hand and (_armed or panel.visible or travel.relocating):
 		cancel()
-	var ray := preload("hand_aim.gd").sample(_rig, _pressed if _hand else true) if not _rig.right.tracked() else null
-	if not ray or (not _hand and ray.pressed):
+	var exiting := _left.held >= HandAim.HOLD
+	_left.sample(_rig, delta)
+	_right.sample(_rig, delta)
+	var ray := _right.ray
+	if not ray and (not _left.ray or _reading):
 		if _hand:
 			cancel()
 		return
 	_hand = true
-	_hover = reader.aim(null, ray)
-	if _reading and (not reader.validate() or (ray.pressed and not _pressed)):
-		cancel()
+	if not travel.relocating:
+		_hover = reader.aim(null, ray)
+		if _reading and (not reader.validate() or (ray.pressed and not _pressed)):
+			cancel()
+			return
+		_pressed = ray != null and ray.pressed
+		if not _reading and reader.focus_intent():
+			travel.cancel_input()
+			_reading = true
+		if not _reading:
+			_hand_travel(delta, exiting)
+	else:
+		_hand_travel(delta, false)
+	panel.visible = not travel.relocating
+	panel.status.text = "Reading · pinch to leave" if _reading else "Right pinch · read"
+	panel.hint.text = "Hold left pinch · release to exit lift" if _in_cab else "Hold left pinch · release to teleport"
+
+
+func _hand_travel(delta: float, exiting: bool) -> void:
+	_check_cab()
+	var ray := _left.ray
+	if not ray and not travel.relocating:
+		travel.cancel_input()
 		return
-	_pressed = ray.pressed
-	if not _reading:
-		_reading = reader.focus_intent()
-	panel.show()
-	panel.status.text = "Reading · pinch to leave" if _reading else "Aim and pinch to read"
-	panel.hint.text = "Use controllers for travel and voice"
+	var frame := Travel.InputFrame.new()
+	if ray:
+		if _in_cab:
+			if exiting and not ray.pressed:
+				travel.request_relocation(_arrival)
+		else:
+			frame.aim_valid = true
+			var up := Vector3.RIGHT if absf(ray.direction.y) > 0.99 else Vector3.UP
+			frame.aim_pose = Transform3D(Basis.looking_at(ray.direction, up), ray.origin)
+			if _left.held >= HandAim.HOLD:
+				frame.move_stick.y = 1.0
+	_travel(delta, frame)
+
+
+func _check_cab() -> void:
+	# The cab is outside Walk. Physical exit needs no origin adjustment.
+	if _in_cab and travel._floor.ready() and travel._floor.on_floor(_desktop._feet()):
+		_in_cab = false
 
 
 func advance(delta: float) -> void:
@@ -398,12 +442,12 @@ func advance(delta: float) -> void:
 		cancel()
 		return
 	if not _rig.focused or not _rig.eye.is_current() or not get_viewport().use_xr or not _desktop.office_active():
-		if panel.visible or _armed or _reading or travel.relocating:
+		if _hand or panel.visible or _armed or _reading or travel.relocating:
 			cancel()
 		return
 	if not _rig.input_active:
 		if not _offline:
-			_hand_frame()
+			_hand_frame(delta)
 		return
 	if _hand or _rig.right.secondary:
 		cancel()
@@ -457,9 +501,7 @@ func _step(delta: float) -> void:
 			_reading = true
 			_armed = false
 			return
-		# The cab is outside Walk. Physical exit needs no origin adjustment.
-		if _in_cab and travel._floor.ready() and travel._floor.on_floor(_desktop._feet()):
-			_in_cab = false
+		_check_cab()
 		if _in_cab and _rig.left.stick.y >= Travel.ENGAGE:
 			travel.request_relocation(_arrival)
 		elif _rig.right.stick_click:
@@ -472,12 +514,16 @@ func _step(delta: float) -> void:
 			_armed = false
 			_desktop._hop_lead(1 if _rig.right.grip > _rig.left.grip else -1)
 	var frame := Travel.InputFrame.new()
-	frame.tracking_valid = true
 	frame.aim_valid = true
-	frame.origin_pose = _rig.global_transform
 	frame.aim_pose = _rig.left.global_transform
 	frame.move_stick = _rig.left.stick
 	frame.turn_stick = _rig.right.stick
 	frame.back = _rig.right.secondary
+	_travel(delta, frame)
+
+
+func _travel(delta: float, frame: Travel.InputFrame) -> void:
+	frame.tracking_valid = true
+	frame.origin_pose = _rig.global_transform
 	frame.reduced_motion = _session.reduced_motion
 	travel.advance(delta, frame)

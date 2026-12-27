@@ -1,5 +1,5 @@
 extends RefCounted
-## Optional, read-only fallback. Aim along the hand instead of the fingertip
+## Aim along the hand instead of the fingertip
 ## so closing the pinch doesn't swing the ray towards the thumb.
 
 const Reader = preload("reading/reader.gd")
@@ -10,8 +10,33 @@ const INDEX := XRHandTracker.HAND_JOINT_INDEX_FINGER_TIP
 const THUMB := XRHandTracker.HAND_JOINT_THUMB_TIP
 
 
-static func sample(origin: Node3D, closed: bool) -> Reader.Aim:
-	var hand := XRServer.get_tracker(&"/user/hand_tracker/right") as XRHandTracker
+const HOLD := 0.12
+
+var ray: Reader.Aim
+var held := 0.0
+var _name: StringName
+
+
+func _init(side: StringName) -> void:
+	_name = side
+
+
+func reset() -> void:
+	ray = null
+	held = 0.0
+
+
+func sample(origin: Node3D, delta: float) -> void:
+	var next := _aim(origin)
+	if not next or (not ray and next.pressed):
+		reset()
+		return
+	ray = next
+	held = held + delta if ray.pressed else 0.0
+
+
+func _aim(origin: Node3D) -> Reader.Aim:
+	var hand := XRServer.get_tracker(_name) as XRHandTracker
 	if not hand or not hand.has_tracking_data or hand.hand_tracking_source in [
 		XRHandTracker.HAND_TRACKING_SOURCE_CONTROLLER, XRHandTracker.HAND_TRACKING_SOURCE_NOT_TRACKED]:
 		return null
@@ -25,4 +50,4 @@ static func sample(origin: Node3D, closed: bool) -> Reader.Aim:
 		return null
 	var space := origin.global_transform * XRServer.get_reference_frame()
 	return Reader.Aim.new(space * (knuckle * XRServer.world_scale), space.basis * wrist.direction_to(knuckle),
-		gap < (0.04 if closed else 0.021), hand.name)
+		gap < (0.04 if not ray or ray.pressed else 0.021), hand.name)
