@@ -126,3 +126,57 @@ func test_snap_turns_once_at_each_angle_about_the_actual_head() -> void:
 	check(is_equal_approx(origin.rotation.y, deg_to_rad(15)) and eye.global_position.is_equal_approx(head)
 		and eye.transform == local, "left snap is 45 degrees without changing eye tracking")
 	_teardown()
+
+
+func test_smooth_walk_is_opt_in_stops_on_loss_and_reduced_motion_restores_teleport() -> void:
+	_setup()
+	var local := eye.transform
+	input.move_stick = Vector2(0, 1)
+	_tick(1.0)
+	check(origin.position == Vector3.ZERO and travel.vignette == 0.0, "default is stationary preview")
+	input.move_stick = Vector2.ZERO
+	input.back = true
+	_tick()
+	input.back = false
+	travel.smooth_walk = true
+	_tick()
+	input.move_stick = Vector2(0, 1)
+	_tick(1.0)
+	check(origin.position.z < -0.01 and origin.position.length() < 0.05 and travel.vignette > 0.0,
+		"smooth mode walks on the floor and caps displacement after a long frame")
+	var stopped := origin.transform
+	input.tracking_valid = false
+	_tick()
+	input.tracking_valid = true
+	_tick()
+	check(origin.transform == stopped and travel.vignette == 0.0, "loss clears motion and requires neutral")
+	input.reduced_motion = true
+	_tick()
+	check(travel.preview == Travel.Preview.HIDDEN, "changing motion mode with a held stick cannot arm it")
+	input.move_stick = Vector2.ZERO
+	_tick()
+	input.move_stick.y = 1.0
+	_tick()
+	check(travel.preview == Travel.Preview.VALID and travel.vignette == 0.0, "reduced motion overrides smooth travel")
+	check(eye.transform == local and origin.position.y == 0.0, "walking never adds head motion")
+	_teardown()
+
+
+func test_smooth_walk_cannot_step_through_real_studio_partition_or_live_wall() -> void:
+	_setup(Vector3(-2.2, 0, 1))
+	eye.rotation = Vector3.ZERO
+	travel.smooth_walk = true
+	_tick()
+	input.move_stick.x = -1.0
+	for i in 60:
+		_tick(1.0 / 30.0)
+	check(eye.global_position.x < -2.2 and eye.global_position.x > -3.25,
+		"continuous walking stops at studio glass")
+	check(travel.vignette == 0.0, "trying to walk into a wall is not synthetic motion")
+	var stopped := origin.transform
+	var head := eye.global_position
+	pointer.walls.append(AABB(Vector3(head.x - 0.2, 0, head.z - 0.03), Vector3(0.4, 2.0, 0.015)))
+	input.move_stick = Vector2(0, 1)
+	_tick(1.0 / 30.0)
+	check(origin.transform == stopped, "live desktop wall data also blocks a step")
+	_teardown()
