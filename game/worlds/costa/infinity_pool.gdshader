@@ -95,7 +95,7 @@ float voronoi_caustic(vec2 p, float t) {
 
 // Analytical distance in metres from nearest limestone coping edge across the 3 recessed pool basins.
 float basin_edge_distance(vec2 xz) {
-	float dz = min(abs(xz.y - (-9.62)), abs(xz.y - (-8.72)));
+	float dz = min(abs(xz.y - (-10.62)), abs(xz.y - (-9.72)));
 	float dx = 10.0;
 	if (xz.x < -4.0) {
 		dx = min(abs(xz.x - (-28.75)), abs(xz.x - (-5.25)));
@@ -156,8 +156,8 @@ vec3 pool_ssr(vec3 origin, vec3 ray, mat4 projection, mat4 inverse_proj, vec3 fa
 float terrace_lantern_reflection(vec2 wp, vec2 wave_grad, float t) {
 	// Exact X,Z coordinates of cheek-wall and resort floor lanterns bordering the 3 basins.
 	vec2 lanterns[8] = vec2[8](
-		vec2(-3.30, -8.35),
-		vec2(3.30, -8.35),
+		vec2(-3.30, -9.35),
+		vec2(3.30, -9.35),
 		vec2(-6.15, -8.22),
 		vec2(6.15, -8.22),
 		vec2(-10.95, -8.22),

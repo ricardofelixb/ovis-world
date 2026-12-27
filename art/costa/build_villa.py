@@ -63,7 +63,8 @@ FLOOR_X0, FLOOR_X1 = -29.50, 17.20
 FLOOR_Z0, FLOOR_Z1 = -6.50, 6.30  # Strictly inside south exterior plaster wall/apron (Z = 6.36)
 
 # Exterior infinity limestone terrace overlooking the Mediterranean cliff bay
-TERRACE_Z0, TERRACE_Z1 = -9.80, -6.50
+# Leave a metre of continuous stone beyond the loungers' foot rails.
+TERRACE_Z0, TERRACE_Z1 = -10.80, -6.50
 TERRACE_Y = -0.024
 
 # Primary structural pier X bays (identical 3-room layout, clear of all 12 desks)
@@ -1057,7 +1058,7 @@ def build_runner(matlib: MatLib) -> bpy.types.Object:
 # ---------------------------------------------------------------------------
 # 3. SM_Terrace — Sunlit Exterior Limestone Infinity Terrace, Recessed Plunge Basins & Karst Cheek Walls
 # ---------------------------------------------------------------------------
-# Three shallow infinity plunge/reflection basins inset along Z in [-9.62, -8.72],
+# Three shallow infinity plunge/reflection basins inset along the seaward edge,
 # splitting cleanly around the arrival stone cheek piers & return benches while
 # preserving a dramatic central mirror water edge right across the arrival vista.
 POOL_BASINS = [
@@ -1065,7 +1066,7 @@ POOL_BASINS = [
     (-2.94, 2.94),    # Central arrival infinity mirror trough
     (5.25, 16.45),    # East resort plunge/reflection basin
 ]
-POOL_Z0, POOL_Z1 = -9.62, -8.72
+POOL_Z0, POOL_Z1 = -10.62, -9.72  # Also in infinity_pool.gdshader
 POOL_FLOOR_Y = TERRACE_Y - 0.120  # -0.144m (12cm recessed basin depth)
 POOL_WATER_Y = TERRACE_Y - 0.020  # -0.044m (2cm below limestone deck)
 
@@ -1075,10 +1076,10 @@ def build_terrace(matlib: MatLib) -> bpy.types.Object:
     world_uv0 = Vector((0.0, 0.0, 0.0))
 
     ter_w = FLOOR_X1 - FLOOR_X0
-    ter_d = TERRACE_Z1 - TERRACE_Z0  # 3.30m
-    ter_zc = (TERRACE_Z0 + TERRACE_Z1) * 0.5  # -8.15m
+    ter_d = TERRACE_Z1 - TERRACE_Z0
+    ter_zc = (TERRACE_Z0 + TERRACE_Z1) * 0.5
 
-    # 1) Main south walkable honed limestone terrace deck (Z in [POOL_Z1, TERRACE_Z1] = [-8.72, -6.50], flush abutment!)
+    # 1) Main south walkable honed limestone terrace deck
     walk_d = TERRACE_Z1 - POOL_Z1
     walk_zc = (POOL_Z1 + TERRACE_Z1) * 0.5
     n_panels = 12
@@ -1094,7 +1095,7 @@ def build_terrace(matlib: MatLib) -> bpy.types.Object:
             uv_origin=world_uv0,
         )
 
-    # 2) Narrow north limestone curb strip carrying the frameless glass balustrade (Z in [TERRACE_Z0, POOL_Z0] = [-9.80, -9.62])
+    # 2) Narrow north limestone curb strip carrying the frameless glass balustrade
     curb_d = POOL_Z0 - TERRACE_Z0
     curb_zc = (TERRACE_Z0 + POOL_Z0) * 0.5
     for i in range(n_panels):
@@ -1153,7 +1154,7 @@ def build_terrace(matlib: MatLib) -> bpy.types.Object:
         for ex in (bx0 - cop_w * 0.5 + 0.015, bx1 + cop_w * 0.5 - 0.015):
             b.add_box((ex, cop_y, pool_zc), (cop_w, cop_h, pool_d - 0.02), "limestone_tile", grain="z", bevel=0.006, uv_origin=world_uv0)
 
-    # Crisp honed limestone infinity edge coping lip along North drop (Z = -9.80)
+    # Crisp honed limestone infinity edge coping lip along North drop
     b.add_box(((FLOOR_X0 + FLOOR_X1) * 0.5, TERRACE_Y - 0.015, TERRACE_Z0 - 0.04), (ter_w + 0.24, 0.09, 0.18), "limestone_tile", grain="x", bevel=0.008, uv_origin=world_uv0)
     # Slim dark-bronze glass-railing base shoe channel terminating flush at inner stone cheek wall faces (X in [-28.92, +16.62])
     rail_x0, rail_x1 = -28.92, 16.62
@@ -1167,20 +1168,20 @@ def build_terrace(matlib: MatLib) -> bpy.types.Object:
     b.add_box((rail_xc, TERRACE_Y + 1.00, TERRACE_Z0 + 0.10), (rail_w, 0.026, 0.042), "bronze_frame", grain="x")
 
     # Low rough-dressed honey karst stone flank cheek walls & built-in limestone coping (matching day & night targets!)
-    # Far West & Far East terrace cheek walls (Z = -9.80..-6.50, H = 0.84m)
+    # Far West & Far East terrace cheek walls (H = 0.84m)
     for x_wall in (FLOOR_X0 + 0.28, FLOOR_X1 - 0.28):
         b.add_box((x_wall, TERRACE_Y + 0.40, ter_zc), (0.52, 0.80, ter_d - 0.04), "cliff_limestone", grain="z", bevel=0.012, uv_origin=world_uv0)
         b.add_box((x_wall, TERRACE_Y + 0.835, ter_zc), (0.60, 0.075, ter_d + 0.04), "limestone_tile", grain="z", bevel=0.008, uv_origin=world_uv0)
 
-    # Low Mediterranean honey karst stone arrival terrace piers & bench cheeks flanking the central vista (X = +-3.30, Z = -9.45..-7.85)
+    # Low Mediterranean honey karst stone arrival terrace piers & bench cheeks flanking the central vista
     # Mirrors the iconic low stone terrace walls with warm lanterns in both concept images!
     for sx in (-1, 1):
         cx = sx * 3.30
-        b.add_box((cx, TERRACE_Y + 0.34, -8.72), (0.50, 0.68, 1.56), "cliff_limestone", grain="z", bevel=0.012, uv_origin=world_uv0)
-        b.add_box((cx, TERRACE_Y + 0.715, -8.72), (0.58, 0.072, 1.64), "limestone_tile", grain="z", bevel=0.008, uv_origin=world_uv0)
-        # Short return stone bench wing facing the sea bay (X = +-3.55..+-5.05, Z = -9.38)
-        b.add_box((sx * 4.30, TERRACE_Y + 0.24, -9.32), (1.50, 0.48, 0.48), "cliff_limestone", grain="x", bevel=0.010, uv_origin=world_uv0)
-        b.add_box((sx * 4.30, TERRACE_Y + 0.51, -9.32), (1.56, 0.065, 0.54), "limestone_tile", grain="x", bevel=0.008, uv_origin=world_uv0)
+        b.add_box((cx, TERRACE_Y + 0.34, POOL_Z1 + 0.5), (0.50, 0.68, 2.56), "cliff_limestone", grain="z", bevel=0.012, uv_origin=world_uv0)
+        b.add_box((cx, TERRACE_Y + 0.715, POOL_Z1 + 0.5), (0.58, 0.072, 2.64), "limestone_tile", grain="z", bevel=0.008, uv_origin=world_uv0)
+        # Short return stone bench wing facing the sea bay (X = +-3.55..+-5.05)
+        b.add_box((sx * 4.30, TERRACE_Y + 0.24, POOL_Z1 - 0.60), (1.50, 0.48, 0.48), "cliff_limestone", grain="x", bevel=0.010, uv_origin=world_uv0)
+        b.add_box((sx * 4.30, TERRACE_Y + 0.51, POOL_Z1 - 0.60), (1.56, 0.065, 0.54), "limestone_tile", grain="x", bevel=0.008, uv_origin=world_uv0)
 
     return b.finalize()
 
@@ -1215,7 +1216,7 @@ def build_foundation(matlib: MatLib) -> bpy.types.Object:
     world_uv0 = Vector((0.0, 0.0, 0.0))
     cx = (FLOOR_X0 + FLOOR_X1) * 0.5
     tot_w = FLOOR_X1 - FLOOR_X0
-    z_n = TERRACE_Z0  # -9.80
+    z_n = TERRACE_Z0
     z_s = 6.36        # Aligns flush with south exterior lime-plaster wall (Z = 6.36)
     tot_d = z_s - z_n  # 16.16m
     zc = (z_n + z_s) * 0.5
@@ -1527,6 +1528,7 @@ def _add_bronze_window_bay(
     exterior_dir: Vector,
     arch_rise: float = 0.0,
     add_limestone_sill: bool = True,
+    sliding_center: bool = False,
 ) -> None:
     """Slim dark-bronze architectural window bay (rectangular or segmental-arched head)."""
     delta = p1 - p0
@@ -1542,7 +1544,8 @@ def _add_bronze_window_bay(
     yc_side = (y_bot + y_top) * 0.5
 
     # Bottom sill & vertical jambs
-    b_mul.add_box(Vector((mid.x, y_bot + 0.024, mid.z)), (length, 0.048, 0.072), "bronze_frame", grain="x", rot=rot)
+    sill_y = y_bot - 0.021 if sliding_center else y_bot + 0.024
+    b_mul.add_box(Vector((mid.x, sill_y, mid.z)), (length, 0.048, 0.072), "bronze_frame", grain="x", rot=rot)
     for end_pt in (p0 + axis * 0.024, p1 - axis * 0.024):
         b_mul.add_box(Vector((end_pt.x, yc_side, end_pt.z)), (0.048, h_side, 0.072), "bronze_frame", grain="y", rot=rot)
 
@@ -1590,7 +1593,11 @@ def _add_bronze_window_bay(
         sill_c = Vector((mid.x, y_bot - 0.018, mid.z)) - out_n * 0.04
         b_mul.add_box(sill_c, (length + 0.10, 0.048, 0.36), "limestone_tile", grain="x", bevel=0.006, rot=rot)
 
-    # Crystal-clear architectural glazing sheet
+    # Leave a real aperture between the two sidelights below the fanlight.
+    if sliding_center:
+        for side in (-1, 1):
+            center = Vector((mid.x, yc_side, mid.z)) + axis * (side * length / 3)
+            b_gla.add_box(center, (length / 3 - 0.03, h_side - 0.03, 0.014), "glass", grain="x", rot=rot)
     if arch_rise > 0.05:
         b_gla.add_arched_pane(
             Vector((mid.x, y_top, mid.z)),
@@ -1598,13 +1605,29 @@ def _add_bronze_window_bay(
             out_n,
             half_span - 0.03,
             arch_rise - 0.02,
-            y_bot + 0.03,
+            y_top - 0.01 if sliding_center else y_bot + 0.03,
             0.014,
             "glass",
             segments=14 if length > 4.2 else 10,
         )
     else:
         b_gla.add_box(Vector((mid.x, yc_side, mid.z)), (length - 0.06, h_side - 0.06, 0.014), "glass", grain="x", rot=rot)
+
+
+def build_terrace_leaf(matlib: MatLib, side: int) -> bpy.types.Object:
+    b = PartBuilder("SM_SliderWest" if side < 0 else "SM_SliderEast", matlib)
+    # Exterior track clears the fixed bronze glazing bars. The recessed finger
+    # pulls sit on the meeting stiles, leaving the cove visible through both leaves.
+    z = COL_Z_N - 0.075
+    x = side * 0.44
+    b.add_box((x, 1.56, z), (0.84, 3.05, 0.014), "glass", grain="x")
+    for y in (0.032, 3.088):
+        b.add_box((x, y, z), (0.88, 0.052, 0.054), "bronze_frame", grain="x")
+    for edge in (0.016, 0.864):
+        b.add_box((side * edge, 1.56, z), (0.032, 3.004, 0.045), "bronze_frame", grain="y")
+    for face in (-1, 1):
+        b.add_box((side * 0.016, 1.12, z + face * 0.025), (0.024, 0.42, 0.008), "brass", grain="y", bevel=0.002)
+    return b.finalize()
 
 
 def build_mullions_and_glazing(matlib: MatLib) -> tuple[bpy.types.Object, bpy.types.Object]:
@@ -1626,6 +1649,7 @@ def build_mullions_and_glazing(matlib: MatLib) -> tuple[bpy.types.Object, bpy.ty
                 exterior_dir=Vector((0, 0, -1)),
                 arch_rise=1.84,
                 add_limestone_sill=False,
+                sliding_center=True,
             )
             # Subtle side-bay horizontal French-door glazing bars spanning cleanly from pier (+-2.63) to vertical mullion (+-0.88)
             for sx_bar in (-1.755, 1.755):
@@ -2305,7 +2329,7 @@ def build_lanterns(matlib: MatLib) -> bpy.types.Object:
 
     # 4 architectural bronze Mediterranean lanterns standing on the exterior infinity terrace stone cheek walls!
     for sx in (-1, 1):
-        _add_terrace_lantern(b, sx * 3.30, TERRACE_Y + 0.752, -8.35)
+        _add_terrace_lantern(b, sx * 3.30, TERRACE_Y + 0.752, -9.35)
     _add_terrace_lantern(b, FLOOR_X0 + 0.28, TERRACE_Y + 0.872, -8.85)
     _add_terrace_lantern(b, FLOOR_X1 - 0.28, TERRACE_Y + 0.872, -8.85)
 
@@ -2830,6 +2854,8 @@ def main() -> None:
         build_foundation(matlib),
         build_columns(matlib),
         *build_mullions_and_glazing(matlib),
+        build_terrace_leaf(matlib, -1),
+        build_terrace_leaf(matlib, 1),
         build_walls(matlib),
         build_screens(matlib),
         build_hearth(matlib),

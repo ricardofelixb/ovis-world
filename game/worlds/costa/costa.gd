@@ -59,6 +59,8 @@ const POT_PLANTINGS := [
 	[-28.15, 5.25, 0.95, 0.80, 86.0],
 ]
 
+@onready var _west_leaf := $Villa/SliderWest as MeshInstance3D
+@onready var _east_leaf := $Villa/SliderEast as MeshInstance3D
 @onready var coastal := $Coastal as Coastal
 @onready var _pendant_specular := ($Lighting/Pendant as SpotLight3D).light_specular
 var _slots: Array[Marker3D] = []
@@ -89,6 +91,11 @@ func _ready() -> void:
 	_populate_planter_pots()
 	_build_hearth_flames()
 	_build_rain_curtain()
+	# SM_Salon, in the same order and yaw as build_salon in build_villa.py.
+	_mount_lounger(7.35, -10.0, 8.25)
+	_mount_lounger(9.75, -14.0, 8.75)
+	_mount_lounger(-7.25, 12.0, -8.25)
+	_mount_lounger(-9.65, 8.0, -8.75)
 
 	var key := $Lighting/Pendant as SpotLight3D
 	for i in Floor.STATIONS.size():
@@ -111,6 +118,36 @@ func _ready() -> void:
 		_session.graphics.applied.connect(_apply_graphics)
 		_apply_graphics(_session.graphics.preset, false)
 	set_time_weather(10.5, &"clear")
+
+
+func _mount_lounger(x: float, yaw: float, aisle: float) -> void:
+	var seat := Node3D.new()
+	seat.name = "outdoor_seat_%s" % roundi(x * 100)
+	var frame := Transform3D(Basis(Vector3.UP, deg_to_rad(yaw)), Vector3(x, -0.024, -7.62))
+	seat.transform = frame.translated_local(Vector3(0, 0.371, -0.32))
+	add_child(seat)
+	var approach := Marker3D.new()
+	approach.name = "Approach"
+	approach.position = seat.transform.affine_inverse() * Vector3(aisle, 0, -8.15)
+	seat.add_child(approach)
+	var eye := Marker3D.new()
+	eye.name = "View"
+	eye.position = Vector3(0, 0.86, 0.68)
+	eye.rotation_degrees.x = -2.5
+	seat.add_child(eye)
+
+
+func _process(_delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if not camera:
+		return
+	# A spatial ease rather than a timed tween: reverse without a jump and
+	# guarantee full shoulder clearance even when sprinting in either direction.
+	var distance := camera.global_position.distance_to(Vector3(0, 1.6, -6.2))
+	var slide := 0.92 * (1.0 - smoothstep(1.2, 2.6, distance))
+	if not is_equal_approx(_east_leaf.position.x, slide):
+		_east_leaf.position.x = slide
+		_west_leaf.position.x = -slide
 
 
 func _bind_coastal_pbr() -> void:
