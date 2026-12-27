@@ -16,6 +16,9 @@ const MIX_TIMEOUT_MS := 500
 var launch_args := OS.get_cmdline_user_args()
 var xr_path := requested_path(launch_args)
 var transfer := Transfer.new()
+var connection := preload("res://xr/entry/wivrn_host.gd").new()
+var _checking := false
+var _next_check := 0
 var _service: WiVRnService
 var _automatic := false
 var _closing := false
@@ -229,6 +232,10 @@ func _process(_delta: float) -> void:
 	if state in [OpenXRInterface.SESSION_STATE_STOPPING, OpenXRInterface.SESSION_STATE_LOSS_PENDING, OpenXRInterface.SESSION_STATE_EXITING]:
 		_lost()
 		return
+	if _automatic and not transfer.receiving:
+		_check_connection(state)
+		if _stopping:
+			return
 	var focused := state == OpenXRInterface.SESSION_STATE_FOCUSED
 	var head := XRServer.get_tracker(&"head") as XRPositionalTracker
 	var pose := head.get_pose(&"default") if head else null
@@ -236,6 +243,28 @@ func _process(_delta: float) -> void:
 	_loader.rig.update_view(valid and (focused or state == OpenXRInterface.SESSION_STATE_VISIBLE), focused and _session.has_input_focus)
 	if _route_ready and not _loader.rig.focused:
 		_interrupt_route()
+
+
+# WiVRn can keep OpenXR alive in SYNCHRONIZED while waiting for the client
+# to reconnect. Don't mistake a system overlay or a sleeping headset for loss.
+func _check_connection(state: int) -> void:
+	if state != OpenXRInterface.SESSION_STATE_SYNCHRONIZED:
+		if _checking:
+			connection.cancel()
+			_checking = false
+		return
+	if not _checking:
+		if connection.ticks() < _next_check:
+			return
+		connection.query("busctl", WiVRnService.BUS_ARGS + ["get-property", WiVRnService.BUS,
+			"/io/github/wivrn/Server", WiVRnService.BUS, "HeadsetConnected"])
+		_checking = true
+	var result := connection.poll()
+	if not result.is_empty():
+		_checking = false
+		_next_check = connection.ticks() + 1000
+		if result.code != 0 or result.out != "b true":
+			_lost()
 
 
 func _route_marker(line: String) -> void:
@@ -336,6 +365,7 @@ func _release_interface() -> void:
 
 
 func _release_view() -> void:
+	connection.cancel()
 	# A normal window close completes the untimed fixture, not a timed arrival.
 	if not _route_ready or xr_path != "vr-desk":
 		_interrupt_route()
