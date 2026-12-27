@@ -2,6 +2,8 @@ extends "res://tests/case.gd"
 
 const Travel = preload("res://xr/travel/travel.gd")
 const Floor = preload("res://worlds/meridian/floor.gd")
+const Costa = preload("res://worlds/costa/floor.gd")
+const FloorPlan = preload("res://worlds/shared/floor_plan.gd")
 const Walk = preload("res://core/interaction/walk.gd")
 const Pointer = preload("res://core/interaction/pointer.gd")
 
@@ -180,3 +182,107 @@ func test_smooth_walk_cannot_step_through_real_studio_partition_or_live_wall() -
 	_tick(1.0 / 30.0)
 	check(origin.transform == stopped, "live desktop wall data also blocks a step")
 	_teardown()
+
+
+func test_shortcut_uses_the_live_destination_only_after_opaque_cover() -> void:
+	_setup()
+	var work := {"point": Vector3(0, 0, -1), "calls": 0}
+	var resolve := func() -> Travel.Destination:
+		work.calls += 1
+		var point: Vector3 = work.point
+		return Travel.Destination.new(point, point + Vector3.RIGHT * 2)
+	var local := eye.transform
+	input.move_stick.y = 1.0
+	_tick()
+	check(travel.request_relocation(resolve) and not travel.request_relocation(resolve),
+		"canonical action preempts a teleport preview and excludes any second request")
+	_tick(1.0)
+	check(travel.cover == 1.0 and work.calls == 0 and origin.position == Vector3.ZERO
+		and travel.preview == Travel.Preview.HIDDEN, "even a stalled frame only closes the cover")
+	work.point = Vector3(1, 0, -1)
+	_tick(1.0)
+	check(work.calls == 1 and travel.cover == 1.0, "re-resolve the moved seat under opaque cover once")
+	check(_head_at(Vector3(1, 0, -1)) and (-eye.global_basis.z).dot(Vector3.RIGHT) > 0.95
+		and eye.transform == local, "land facing the new target without changing the tracked pose")
+	_tick()
+	_tick()
+	check(travel.cover == 0.0 and not travel.relocating and work.calls == 1
+		and travel.preview == Travel.Preview.HIDDEN, "reveal at destination and keep held stick disarmed")
+	_teardown()
+
+
+func test_cover_cancels_before_commit_and_rejects_a_disappearing_target() -> void:
+	_setup()
+	var work := {"calls": 0}
+	var resolve := func() -> Travel.Destination:
+		work.calls += 1
+		return null
+	var results: Array[bool] = []
+	travel.relocation_finished.connect(func(applied: bool) -> void: results.append(applied))
+	check(travel.request_relocation(resolve), "queue lift or shortcut")
+	_tick()
+	input.back = true
+	_tick()
+	input.back = false
+	check(travel.cover == 0.0 and work.calls == 0, "Back at full cover aborts before the resolver")
+	check(travel.request_relocation(resolve), "new request after Back")
+	_tick()
+	input.tracking_valid = false
+	_tick()
+	input.tracking_valid = true
+	check(work.calls == 0 and not travel.relocating, "tracking loss also aborts before the resolver")
+	check(travel.request_relocation(resolve), "new request on reconnect")
+	for i in 4:
+		_tick()
+	check(work.calls == 1 and origin.position == Vector3.ZERO and results == [false, false, false],
+		"stale selection is not a destination and every request completes once")
+	_teardown()
+
+
+func test_return_keeps_last_valid_anchor_and_refuses_an_anchor_that_becomes_blocked() -> void:
+	_setup()
+	var anchor := eye.global_position
+	eye.position.x = -3.25
+	_tick()
+	check(travel.request_return(), "queue return after a physical step into glass")
+	for i in 3:
+		_tick()
+	check(_head_at(anchor) and eye.position.x == -3.25, "return to last valid spot without recentering the real eye")
+	eye.position.z = -9.0
+	_tick()
+	var before := origin.transform
+	pointer.walls.append(AABB(anchor - Vector3(0.2, 2, 0.2), Vector3(0.4, 3.0, 0.4)))
+	travel.request_return()
+	for i in 3:
+		_tick()
+	check(origin.transform == before and travel.cover == 0.0, "no nearest-room fallback when the anchor is blocked")
+	_teardown()
+
+
+func test_floor_round_trip_commits_once_each_way_and_preserves_room_offset() -> void:
+	_setup()
+	var local := eye.transform
+	var work := {"commits": 0}
+	var floor_arrival := Vector3(0, 0, 4.5)
+	var bind_arrival := func(plan: FloorPlan) -> Travel.Destination:
+		work.commits += 1
+		walk.navigation_mesh = plan
+		NavigationServer3D.map_force_update(map)
+		travel.bind_floor(walk, plan, pointer)
+		return Travel.Destination.new(floor_arrival, Vector3.ZERO, floor_arrival)
+	check(travel.request_relocation(bind_arrival.bind(Costa.new())), "stage outbound floor")
+	_tick()
+	check(work.commits == 0, "floor cannot change before cover")
+	_tick()
+	check(work.commits == 1 and _head_at(floor_arrival) and travel.cover == 1.0, "arrive behind cover")
+	_tick()
+	check(travel.request_relocation(bind_arrival.bind(Floor.new())), "stage inbound floor")
+	for i in 4:
+		_tick()
+	check(work.commits == 2 and _head_at(floor_arrival) and eye.transform == local
+		and origin.position.y == 0.0, "return floor once with the same room offset and tracking height")
+	_teardown()
+
+
+func _head_at(point: Vector3) -> bool:
+	return Vector2(eye.global_position.x, eye.global_position.z).is_equal_approx(Vector2(point.x, point.z))
