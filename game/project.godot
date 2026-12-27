@@ -48,4 +48,6 @@ limits/cluster_builder/max_clustered_elements=128.0
 
 openxr/enabled=false
 openxr/startup_alert=false
+openxr/extensions/hand_tracking=true
+openxr/extensions/hand_tracking_controller_data_source=false
 openxr/default_action_map="res://xr/touch.tres"

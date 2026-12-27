@@ -24,6 +24,7 @@ var reader := Reader.new()
 var _reading := false
 var _enlarged := false
 var _pressed := false
+var _hand := false
 var _zoomed := false
 var _scroll_wait := 0.0
 var _hover := ""
@@ -144,6 +145,7 @@ func cancel() -> void:
 	_armed = false
 	voice.cancel()
 	_grant_pressed = false
+	_hand = false
 	_message_until = 0
 	_confirm = HeadsetAudio.Confirmation.NONE
 	_menu = Menu.NONE
@@ -337,13 +339,37 @@ func _present() -> void:
 	panel.hint.text = hint
 
 
+func _hand_frame() -> void:
+	if not _hand and (_armed or panel.visible or travel.relocating):
+		cancel()
+	var ray := preload("hand_aim.gd").sample(_rig, _pressed if _hand else true) if not _rig.right.tracked() else null
+	if not ray or (not _hand and ray.pressed):
+		if _hand:
+			cancel()
+		return
+	_hand = true
+	_hover = reader.aim(null, ray)
+	if _reading and (not reader.validate() or (ray.pressed and not _pressed)):
+		cancel()
+		return
+	_pressed = ray.pressed
+	if not _reading:
+		_reading = reader.focus_intent()
+	panel.show()
+	panel.status.text = "Reading · pinch to leave" if _reading else "Aim and pinch to read"
+	panel.hint.text = "Use controllers for travel and voice"
+
+
 func advance(delta: float) -> void:
-	if not _rig.focused or not _rig.input_active or not _session.has_input_focus or not _desktop.lift.done \
+	if not _rig.focused or not _session.has_input_focus or not _desktop.lift.done \
 		or not _desktop._link_ready() or _session.link.host_state != "connected":
 		if panel.visible or _armed or _reading or travel.relocating:
 			cancel()
 		return
-	if _rig.right.secondary:
+	if not _rig.input_active:
+		_hand_frame()
+		return
+	if _hand or _rig.right.secondary:
 		cancel()
 		return
 	if not _armed and not travel.relocating:
