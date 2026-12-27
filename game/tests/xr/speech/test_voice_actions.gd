@@ -314,7 +314,10 @@ func test_pipewire_hold_targets_only_the_live_serial_and_sends_exact_pcm_on_conf
 	if fake.commands.size() == 2:
 		# PipeWire applies PIPEWIRE_NODE, PIPEWIRE_PROPS and user stream.rules
 		# after --target. Only use the launcher's socket and stock config.
-		var environment := PackedStringArray(["/usr/bin/env", "-i", "XDG_RUNTIME_DIR=" + OS.get_environment("XDG_RUNTIME_DIR"), "PIPEWIRE_CONFIG_DIR=/usr/share/pipewire"])
+		# In the private runtime dir there is no session bus for optional
+		# realtime scheduling. Stream and graph diagnostics must stay on.
+		var environment := PackedStringArray(["/usr/bin/env", "-i", "XDG_RUNTIME_DIR=" + OS.get_environment("XDG_RUNTIME_DIR"),
+			"PIPEWIRE_CONFIG_DIR=/usr/share/pipewire", "PIPEWIRE_DEBUG=mod.rt:0"])
 		check(fake.commands[0] == environment + PackedStringArray(["/usr/bin/pw-dump", "--monitor", "--raw", "--no-colors", "wivrn.*"]), "watch live WiVRn nodes in isolation")
 		check(fake.commands[1].slice(0, environment.size()) == environment, "block inherited recording overrides")
 		var record := fake.commands[1].slice(environment.size())
