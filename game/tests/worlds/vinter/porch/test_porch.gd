@@ -41,6 +41,27 @@ func test_lake_door_clears_a_walker_and_both_chairs_look_over_ice() -> void:
 		check(clear == (z == -5.6 or z == -7.1), "Slider and collider respond on either side at %s" % z)
 		walker.transform.origin.x = -0.5
 		check(space.cast_motion(walker)[0] < 1.0, "Adjacent glass remains solid")
+	# At full travel the outer pull must stop east of the west rail and its narrower post.
+	camera.position = Vector3(0.75, 1.65, -6.34)
+	await tree.process_frame
+	await tree.physics_frame
+	var pull := space.intersect_ray(PhysicsRayQueryParameters3D.create(
+		Vector3(-0.2, 1.12, -6.416), Vector3(0.5, 1.12, -6.416)))
+	var rail := space.intersect_ray(PhysicsRayQueryParameters3D.create(
+		Vector3(0.5, 0.91, -6.7), Vector3(0, 0.91, -6.7)))
+	check(not pull.is_empty() and not rail.is_empty(), "Locate the outer pull and west rail")
+	if not pull.is_empty() and not rail.is_empty():
+		var pull_edge: Vector3 = pull.position
+		var rail_edge: Vector3 = rail.position
+		var gap := pull_edge.x - rail_edge.x
+		check(gap >= 0.0149, "Pull clears west rail by 15 mm: %.4f m" % gap)
+	var door := world.get_node("Cabin/LakeDoor") as MeshInstance3D
+	var margin := camera.position.x - capsule.radius - (door.global_transform * door.get_aabb()).end.x
+	check(margin >= 0.10, "At least 10 cm between the walker and open leaf: %.4f m" % margin)
+	for direction: float in [-1.0, 1.0]:
+		walker.transform.origin = Vector3(0.75, 0.93, -6.34 - direction)
+		walker.motion = Vector3(0, 0, 2.0 * direction)
+		check(space.cast_motion(walker)[0] == 1.0, "West edge of the opening clears the walker both ways")
 	# Check underfoot across the slab, rim and deck join, including both edges
 	# of the walkable slot. Small seams between boards are not gaps here.
 	for x: float in [0.75, 1.125, 1.5]:
