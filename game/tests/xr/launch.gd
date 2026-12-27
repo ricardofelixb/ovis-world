@@ -6,6 +6,16 @@ class Launch extends "res://main.gd":
 	var starts := 0
 	var lines: Array[String] = []
 
+	# Exercise the camera hook between the real frame signals. Zero simulates
+	# shouldRender=false: other viewports finish but the eye callback never runs.
+	func draw_frame(views := 2) -> void:
+		RenderingServer.frame_pre_draw.emit()
+		var compositor := _loader.rig.eye.compositor
+		if views > 0 and compositor:
+			var draw := compositor.compositor_effects[0] as StereoDraw
+			draw.record(views)
+		RenderingServer.frame_post_draw.emit()
+
 	func _route_marker(line: String) -> void:
 		lines.append(line)
 		print(line)

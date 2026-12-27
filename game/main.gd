@@ -17,6 +17,7 @@ var _canvas_mask: int
 var _state := OpenXRInterface.SESSION_STATE_UNKNOWN
 var _stopping := false
 var _route_ready := false
+var _stereo_draw: StereoDraw
 var _interrupted := false
 var _session: SessionState
 var _loader: Loader
@@ -87,6 +88,7 @@ func _ready() -> void:
 		var guard := InputGuard.new()
 		_loader.rig.tree_exiting.connect(guard.queue_free)
 		add_child(guard)
+		RenderingServer.frame_pre_draw.connect(_watch_route)
 		RenderingServer.frame_post_draw.connect(_route_frame)
 	elif not xr_path.is_empty():
 		_interrupt_route()
@@ -128,23 +130,58 @@ func _interrupt_route() -> void:
 		_route_marker("OVIS_VR_ROUTE interrupted")
 
 
-# The door timeout can open onto an empty office before the first snapshot.
-# Start the launcher clock only after drawing the actual destination in stereo.
+# OpenXR may skip this viewport even when frame_post_draw fires. Only the
+# tracked camera can report a stereo pass, without touching nodes on the render thread.
+class StereoDraw extends CompositorEffect:
+	var rendered := Semaphore.new()
+
+	func _init() -> void:
+		effect_callback_type = EFFECT_CALLBACK_TYPE_POST_TRANSPARENT
+
+	func _render_callback(_stage: int, data: RenderData) -> void:
+		record(data.get_render_scene_data().get_view_count())
+
+	func record(views: int) -> void:
+		if views == 2:
+			rendered.post()
+
+
+func _route_visible() -> bool:
+	var rig := _loader.rig
+	if not get_viewport().use_xr or not rig.focused or not rig.eye.is_current():
+		return false
+	# The door timeout can open onto an empty office before the first snapshot.
+	if xr_path == "vr-arrival":
+		return desktop.lift.done and _session.has_live_snapshot() \
+			and _session.link.host_state == "connected" and not _loader.binder.stale
+	return _session.terminal_view.row_count() > 0
+
+
+func _watch_route() -> void:
+	if _stopping or _interrupted or _route_ready or _stereo_draw:
+		return
+	if not _route_visible() or _loader.rig.cover.visible:
+		return
+	_stereo_draw = StereoDraw.new()
+	var compositor := Compositor.new()
+	compositor.compositor_effects = [_stereo_draw]
+	_loader.rig.eye.compositor = compositor
+
+
 func _route_frame() -> void:
 	if _interrupted or _stopping:
 		return
-	var rig := _loader.rig
-	var ready := get_viewport().use_xr and rig.focused and rig.eye.is_current()
-	if xr_path == "vr-arrival":
-		ready = ready and desktop.lift.done and _session.has_live_snapshot() \
-			and _session.link.host_state == "connected" and not _loader.binder.stale
-	else:
-		ready = ready and _session.terminal_view.row_count() > 0
-	if _route_ready and not ready:
+	if _route_ready and not _route_visible():
 		_interrupt_route()
-	elif not _route_ready and ready and not rig.cover.visible:
+	if not _stereo_draw:
+		return
+	if _route_visible() and not _loader.rig.cover.visible:
+		if not _stereo_draw.rendered.try_wait():
+			return
 		_route_ready = true
 		_route_marker("OVIS_VR_ROUTE ready")
+	_loader.rig.eye.compositor = null
+	_stereo_draw = null
 
 
 func _focus_changed(active: bool) -> void:
@@ -175,7 +212,9 @@ func _release_view() -> void:
 	# A normal window close completes the untimed fixture, not a timed arrival.
 	if not _route_ready or xr_path != "vr-desk":
 		_interrupt_route()
+	RenderingServer.frame_pre_draw.disconnect(_watch_route)
 	RenderingServer.frame_post_draw.disconnect(_route_frame)
+	_stereo_draw = null
 	set_process(false)
 	get_viewport().use_xr = false
 	get_viewport().canvas_cull_mask = _canvas_mask
