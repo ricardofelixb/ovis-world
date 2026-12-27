@@ -1559,12 +1559,20 @@ func _on_dismissed(agent_key: String) -> void:
 		walk.stop()
 
 
+func _office_visible() -> bool:
+	return _session.has_input_focus and lift.done and not _ride.visible and not _card.visible and not overview.visible
+
+
 func _world_view() -> bool:
-	return not rig and _session.has_input_focus and lift.done and not _ride.visible and not _card.visible and not overview.visible
+	return not rig and _office_visible()
 
 
 func _live_view() -> bool:
-	return _world_view() and not breaks.visible and not hire.visible and not dismiss.visible and not viewer.visible and not notes.visible and not held.holding \
+	return not rig and office_active()
+
+
+func office_active() -> bool:
+	return _office_visible() and not breaks.visible and not hire.visible and not dismiss.visible and not viewer.visible and not notes.visible and not held.holding \
 		and not picker.visible and not palette.visible
 
 
