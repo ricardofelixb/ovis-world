@@ -17,7 +17,8 @@ class FakeHost extends Host:
 		queries.append(program + " " + " ".join(arguments))
 
 	func poll() -> Dictionary:
-		return {} if replies.is_empty() else replies.pop_front() as Dictionary
+		var reply: Dictionary = {} if replies.is_empty() else replies.pop_front()
+		return reply
 
 	func launch(program: String, arguments: PackedStringArray) -> bool:
 		launches.append(program + " " + " ".join(arguments))
@@ -48,7 +49,7 @@ func test_missing_installation_is_only_checked_on_request() -> void:
 	for frame in 6:
 		await (Engine.get_main_loop() as SceneTree).process_frame
 	check(host.queries.size() == 2 and host.queries[0].contains("NameHasOwner s io.github.wivrn.Server"), "check for an owner before launch")
-	check(host.queries.back() == "flatpak info --show-location " + APP, "discover the installed deployment")
+	check(not host.queries.is_empty() and host.queries[-1] == "flatpak info --show-location " + APP, "discover the installed deployment")
 	check(errors.size() == 1 and errors[0].contains("Install WiVRn"), "offer installation and allow retry")
 	check(manifests.is_empty() and host.launches.is_empty(), "no blind launch")
 	service.free()
