@@ -22,6 +22,7 @@ const AGENT_BOUNDS_SIZE := Vector3(1.62, 1.14, 1.42)
 const VACANT_BOUNDS_CENTER := Vector3(0.08, 1.04, 0.06)
 const VACANT_BOUNDS_SIZE := Vector3(1.06, 0.72, 0.64)
 const CARD_MAX_DISTANCE := 3.2
+const REST_DISTANCE := 3.0
 var _outbound := ""
 var _outbound_identity := []
 var breaks := preload("breaks.gd").new()
@@ -49,6 +50,7 @@ var palette := preload("agent_palette.gd").new()
 var usage := preload("usage.gd").new()
 const Notebook = preload("res://core/presentation/notebook.gd")
 var _books: Array[Target] = []
+var _rests: Dictionary[Target, Transform3D] = {}
 var _stations: Dictionary[int, Notebook] = {}
 var notes := preload("notes.gd").new()
 var overview := preload("office_overview.gd").new()
@@ -295,8 +297,30 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	_panel.tabbable = false
 	_panel.hovered.connect(func() -> void: sign.modulate = Color.WHITE)
 	_panel.unhovered.connect(func() -> void: sign.modulate = Color("ffda92"))
+	_register_rest_seats(room)
 	binder.changed.connect(_refresh)
 	_refresh()
+
+
+func _register_rest_seats(room: Node3D) -> void:
+	if not _floor_plan.has_method(&"is_outdoors"):
+		return
+	for seat: Node3D in room.find_children("outdoor_seat_?*", "Node3D", true, false):
+		var approach := seat.get_node_or_null(^"Approach") as Marker3D
+		var view := seat.get_node_or_null(^"View") as Marker3D
+		if not approach or not view:
+			continue
+		var target := _target("Sit", seat.global_position, Vector3(0.8, 0.45, 0.8), approach.global_position)
+		target.tabbable = false
+		target.max_distance = REST_DISTANCE
+		_rests[target] = view.global_transform
+
+
+func _can_rest(target: Target) -> bool:
+	var here := walk.body.global_position
+	var outside: bool = _floor_plan.call(&"is_outdoors", here)
+	return outside and here.distance_to(target.approach) <= REST_DISTANCE \
+		and Occlusion.between(here, target.bounds.get_center()) == Occlusion.Barrier.CLEAR
 
 
 func _menu_visibility_changed() -> void:
@@ -538,6 +562,7 @@ func _refresh() -> void:
 		pointer.targets.append(_lift_panel)
 	pointer.targets.append(_panel)
 	pointer.targets.append_array(_books)
+	pointer.targets.append_array(_rests.keys())
 	_desk_focus.revalidate(pointer)
 	if (_goal and not pointer.targets.has(_goal)) or (pointer.active and not pointer.targets.has(pointer.active)) \
 		or (walk.seated and pointer.active and _session.desk_agent_key != pointer.active.key):
@@ -1409,6 +1434,12 @@ func _arrived() -> void:
 		return
 	var target := _goal
 	_goal = null
+	if _rests.has(target):
+		_aim = null
+		pointer.select(null)
+		if _can_rest(target):
+			walk.rest(target.approach, _rests[target])
+		return
 	if target.desk and target.key.is_empty():
 		_aim = null
 		_tab_prompt = false
@@ -1447,6 +1478,8 @@ func _mouse_ray(event: InputEventMouseButton) -> Vector3:
 
 func _hit(ray: Vector3) -> Target:
 	var target := pointer.hit(walk.eye.global_position, ray)
+	if target and _rests.has(target) and not _can_rest(target):
+		return null
 	if target and target.board and _behind_desk(target, ray):
 		return null
 	return null if target == _rows and not _board.visible else target
@@ -1583,7 +1616,10 @@ func _sync_cursor(dwell := 0.0) -> void:
 	var action := target.action if shown else ""
 	if shown and laptop and not close_lead:
 		action += "   ·   Laptop   ·   Alt+D  Call back"
-	feedback.aim(roam, action, shown and (target.board != null or (laptop and close_lead)))
+	if walk.resting and _live_view():
+		feedback.aim(true, "Stand", true)
+	else:
+		feedback.aim(roam, action, shown and (target.board != null or (laptop and close_lead)))
 	_aim_card(target.card as PrCard if target and target.card else null)
 	indicator.refresh(roam and not _fade.visible and not picker.visible)
 
@@ -1738,6 +1774,10 @@ func _handle(event: InputEvent) -> bool:
 			var room := _floor_plan.room_at(walk.body.global_position) if broadcasting else -1
 			if gaze_voice.handle(key, _voice_key(gazed), room):
 				return true
+	if walk.resting and (back or event.is_action_pressed("interact") or event.is_action_pressed("activate")
+			or event.is_action_pressed("stand_up", false, true) or event.is_action_pressed("point")):
+		_cancel()
+		return true
 	if back or settings:
 		if _focused_board and not settings:
 			_unfocus_pr_board()

@@ -49,12 +49,13 @@ var body: Node3D
 var eye: Camera3D
 var floor_plan: FloorPlan
 var fov := 80.0
-var seated := false
+var seated := false # Desk visit with terminal focus.
+var resting := false # Player-only seat; keep the feet on the navigation mesh.
 var duck_db := 0.0
 var step_intensity := WALK_INTENSITY
 var foot := 1 # The foot that landed last, 0 left or 1 right.
 var standing: bool:
-	get: return not seated and _time >= SIT_SECONDS
+	get: return not seated and not resting and _time >= SIT_SECONDS
 var moving: bool:
 	get: return not _route.is_empty()
 var sprint_blend: float:
@@ -208,7 +209,7 @@ func step(delta: float, stick: Vector2, sprint := false) -> void:
 		_route.clear()
 	if _time < SIT_SECONDS:
 		_frame(_time + delta)
-	if seated or NavigationServer3D.map_get_iteration_id(get_navigation_map()) == 0:
+	if seated or resting or NavigationServer3D.map_get_iteration_id(get_navigation_map()) == 0:
 		return
 	var here := body.global_position
 	var heading := Vector3(stick.x, 0, stick.y).rotated(Vector3.UP, eye.global_rotation.y)
@@ -328,28 +329,40 @@ static func intensity_for_speed(speed: float) -> float:
 	return lerpf(WALK_INTENSITY, 1.0, clampf((speed - SPEED) / (SPRINT_SPEED - SPEED), 0.0, 1.0))
 
 
+func rest(approach_point: Vector3, view: Transform3D) -> void:
+	stop()
+	body.global_position = approach_point
+	resting = true
+	_frame_to(body.global_transform.affine_inverse() * view, fov)
+
+
 func sit(camera: Camera3D, key: String) -> void:
-	if seated:
+	if seated or resting:
 		return
 	stop()
 	seated = true
 	_standing_angles = eye.rotation
+	duck_db = -6.0
+	duck_changed.emit(duck_db)
 	_frame_to(body.global_transform.affine_inverse() * camera.global_transform, camera.fov)
 	session.focus(key)
 
 
 func leave() -> void:
-	if not seated:
-		return
-	stop_look()
-	seated = false
-	_frame_to(Transform3D(Basis.from_euler(_standing_angles), STAND), fov)
-	session.depart()
+	if resting:
+		stop_look()
+		resting = false
+		_frame_to(Transform3D(eye.basis, STAND), fov)
+	elif seated:
+		stop_look()
+		seated = false
+		duck_db = 0.0
+		duck_changed.emit(duck_db)
+		_frame_to(Transform3D(Basis.from_euler(_standing_angles), STAND), fov)
+		session.depart()
 
 
 func _frame_to(target: Transform3D, degrees: float) -> void:
-	duck_db = -6.0 if seated else 0.0
-	duck_changed.emit(duck_db)
 	_from = eye.transform
 	_from_fov = eye.fov
 	_to = target
