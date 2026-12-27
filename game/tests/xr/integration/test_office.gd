@@ -1,0 +1,79 @@
+extends "res://tests/interaction/desktop_case.gd"
+
+const Fake = preload("../launch.gd")
+const Wire = preload("res://tests/cards/test_desk.gd").Peer
+const Rig = preload("res://xr/rig.gd")
+var app: Fake.Launch
+var session: SessionState
+var peer := Wire.new()
+var previous: SessionState.Link
+var rig: Rig
+var binder: Desktop.Binder
+var map: RID
+
+
+func _mount() -> void:
+	session = (Engine.get_main_loop() as SceneTree).root.get_node("Session") as SessionState
+	previous = session.link
+	session.link = peer
+	peer.mirror = session.mirror
+	app = Fake.launch("vr-arrival")
+	controls = app.desktop
+	controls.gaze_voice.mic.stream = null
+	controls.terminal.mic.stream = null
+	binder = controls._binder
+	rig = controls.rig
+	map = _navigation_map()
+	peer.state = Wire.State.READY
+	peer.host_state = "connected"
+	peer.voices.state = "installed"
+	var agents := {}
+	var machines := {}
+	for key: String in ["a", "b"]:
+		machines[key] = {"name":key, "state":"connected", "freshness":"live", "drive":true, "speech":true}
+		agents[key] = {"key":key, "label":"Agent " + key, "machineId":key, "workspaceId":"w", "paneId":"p",
+			"terminalId":"t", "agentKind":"pi", "attention":"waiting", "freshness":"live", "needsYou":true,
+			"previewStamp":"one", "target":{"binding":"session"}, "capabilities":{"dictate":true, "speak":true}}
+	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1, "machines":machines, "agents":agents})
+	rig.update_view(true, true)
+	controls.advance(3)
+	controls.advance(2)
+	rig.input_active = true
+	_tick(3)
+
+
+func _close() -> void:
+	app.free()
+	NavigationServer3D.free_rid(map)
+	session.link = previous
+	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1, "machines":{}, "agents":{}})
+
+
+func _tick(count := 1) -> void:
+	for i in count:
+		controls.advance(0.016)
+
+
+func test_sticks_move_the_origin_only_after_neutral_on_a_live_frame() -> void:
+	_mount()
+	var body := controls.walk.body.global_transform
+	var head := rig.eye.transform
+	var start := rig.global_transform
+	rig.right.stick = Vector2.RIGHT
+	_tick(3)
+	check(rig.global_basis.is_equal_approx(Basis(Vector3.UP, -PI / 6) * start.basis), "one right snap")
+	var turned := rig.global_transform
+	peer.host_state = "reconnecting"
+	rig.right.stick = Vector2.ZERO
+	_tick()
+	peer.host_state = "connected"
+	rig.right.stick = Vector2.LEFT
+	_tick(3)
+	check(rig.global_transform == turned, "no held action after reconnect")
+	rig.right.stick = Vector2.ZERO
+	_tick(2)
+	rig.right.stick = Vector2.LEFT
+	_tick()
+	check(rig.global_transform.is_equal_approx(start), "fresh snap")
+	check(controls.walk.body.global_transform == body and rig.eye.transform == head, "no desktop or tracking writes")
+	_close()
