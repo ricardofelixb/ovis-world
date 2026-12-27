@@ -2,6 +2,7 @@ extends Node3D
 ## Call advance once per rendered frame while this component owns travel input.
 
 const Geometry = preload("geometry.gd")
+const Visuals = preload("visuals.gd")
 const Walk = preload("res://core/interaction/walk.gd")
 const FloorPlan = preload("res://worlds/shared/floor_plan.gd")
 const Pointer = preload("res://core/interaction/pointer.gd")
@@ -55,6 +56,7 @@ var preview_point := Vector3.ZERO
 var preview_arc := PackedVector3Array()
 
 var _floor := Geometry.new()
+var _visuals := Visuals.new()
 var _origin: Node3D
 var _eye: Node3D
 var _wait_neutral := true
@@ -67,6 +69,10 @@ var _anchor := Vector3.INF
 var _relocation := Relocation.IDLE
 var _resolve := Callable()
 var _applied := false
+
+
+func _init() -> void:
+	add_child(_visuals)
 
 
 func bind_rig(origin: Node3D, tracked_eye: Node3D) -> void:
@@ -96,6 +102,7 @@ func request_relocation(resolve: Callable) -> bool:
 	_resolve = resolve
 	_applied = false
 	_relocation = Relocation.QUEUED
+	_present()
 	return true
 
 
@@ -109,6 +116,7 @@ func cancel_input() -> void:
 	_reset_sticks()
 	if relocating:
 		_finish_relocation()
+	_present()
 
 
 func _reset_sticks() -> void:
@@ -119,6 +127,17 @@ func _reset_sticks() -> void:
 
 
 func advance(delta: float, frame: InputFrame) -> void:
+	_advance(delta, frame)
+	_present()
+
+
+func _present() -> void:
+	var head := _eye.global_position if is_instance_valid(_eye) and _eye.is_inside_tree() else Vector3.ZERO
+	_visuals.present_preview(preview_arc, preview_point, preview == Preview.VALID, head)
+	_visuals.present_comfort(head, cover, vignette)
+
+
+func _advance(delta: float, frame: InputFrame) -> void:
 	if _map != _floor.map():
 		_map = _floor.map()
 		_anchor = Vector3.INF
@@ -203,7 +222,6 @@ func _advance_relocation(pose: Transform3D) -> void:
 			if not _floor.reachable(from, destination.point):
 				return
 			_face(pose, destination.point, destination.facing_point)
-			_anchor = destination.point
 			_applied = true
 		Relocation.REVEAL:
 			_finish_relocation()
