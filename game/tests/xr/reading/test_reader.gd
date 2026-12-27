@@ -116,6 +116,22 @@ func test_both_origins_must_reach_the_same_unobstructed_seat_and_stay_current() 
 	office._teardown()
 
 
+func test_standalone_pointer_stops_at_the_vacant_monitor_before_desk_one() -> void:
+	_start(true)
+	var stations := office.loader.binder.stations
+	check(stations[0].key == "a" and stations[2].key.is_empty(), "desk one occupied, desk three empty")
+	var glass := stations[2].desk.get_node("monitor_surface") as MeshInstance3D
+	var target := office.controls._people["a"].bounds.get_center()
+	eye.global_position = glass.global_position + target.direction_to(glass.global_position)
+	var origin := eye.global_position + Vector3.RIGHT * 0.08
+	for point: Vector3 in [eye.global_position, origin]:
+		check(glass.get_aabb().intersects_segment(glass.to_local(point), glass.to_local(target)) != null,
+			"sightline crosses the vacant monitor")
+	check(not _select(Reader.Aim.new(origin, origin.direction_to(target))) and _events().is_empty(),
+		"vacant desk occludes without selecting or starting a watch")
+	office._teardown()
+
+
 func test_helper_identity_includes_parent_live_state_and_never_follows_new_focus() -> void:
 	_start()
 	var agents := office.session.mirror.agents.duplicate(true)
