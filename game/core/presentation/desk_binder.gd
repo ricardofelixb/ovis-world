@@ -261,6 +261,9 @@ func prepare_lounge() -> void:
 		station.team.position = Vector3(0.52, -0.25, 0.28)
 		station.desk.add_child(station.team)
 		stations.append(station)
+	var pillows := _room.find_child("Pillows", true, false) as MeshInstance3D
+	if pillows:
+		Lounge.split_pillows(pillows, stations.slice(Seating.DESKS).map(func(station: Station) -> Node3D: return station.desk))
 
 
 func move_lead(key: String, destination: int, map: RID) -> bool:
@@ -603,7 +606,7 @@ func _render() -> void:
 			var couch := station.desk as Lounge
 			# Only a pet that walks off leaves its laptop to shut behind it.
 			if station.key != previous and seating.location(previous).x != current_floor:
-				couch.laptop.advance(false, true, 0)
+				couch.present(false, true, false, true, 0.0)
 			couch.visible = not station.key.is_empty() or couch.laptop.shown > 0.0
 		var lead: Dictionary = agents.get(station.key, {})
 		var members: Array[Dictionary] = []

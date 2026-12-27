@@ -111,7 +111,8 @@ func _pose() -> void:
 	_lid.rotation.x = lerpf(-PI / 2, TILT, smoothstep(0, 1, open))
 	_screen.transform = _lid.transform * Transform3D(Basis(Vector3.UP, PI), Vector3(0, 0.134, -0.0012))
 	visible = shown > 0.0
-	_screen.visible = visible
+	# A shut screen lights nothing: the desk cues' spill rides on it.
+	_screen.visible = open > 0.0
 	for part: GeometryInstance3D in find_children("*", "GeometryInstance3D", true, false) + [_screen]:
 		part.transparency = 1.0 - shown
 

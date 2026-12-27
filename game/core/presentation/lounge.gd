@@ -49,9 +49,19 @@ const SELVA_ROUTES := [
 ]
 
 
+## The throw pillow behind a sitter flattens between their back and the sofa's.
+const PILLOW_BACK := -0.2
+const PILLOW_FRONT := -0.14
+const PILLOW_GIVE := 0.4
+
 var approach: Vector3
 var height := 0.46
 var laptop: Laptop
+var _pillow: MeshInstance3D
+var _pillow_home: Transform3D
+var _pillow_depth := Vector2.ZERO
+var _give := 0.0
+var _weight := -1.0
 ## Gallery to the spot in front of the cushion where a pet starts climbing.
 var route := PackedVector3Array()
 
@@ -110,12 +120,105 @@ func _laptop(at: Vector3) -> void:
 	_anchor(lamp, "Bulb", Vector3.ZERO, bulb)
 
 
+## Each world bakes its throw pillows as one mesh, one contiguous block of
+## vertices and triangles apiece. Slice it so an occupied seat's can give way.
+static func split_pillows(pillows: MeshInstance3D, couches: Array) -> void:
+	if not pillows.mesh:
+		return
+	var pieces := _pieces(pillows.mesh)
+	if pieces.is_empty():
+		return
+	for piece: ArrayMesh in pieces:
+		var part := MeshInstance3D.new()
+		part.mesh = piece
+		part.gi_mode = pillows.gi_mode
+		part.cast_shadow = pillows.cast_shadow
+		pillows.add_child(part)
+		var center := part.to_global(piece.get_aabb().get_center())
+		for couch: Node3D in couches:
+			var local := couch.to_local(center)
+			if absf(local.x) < 0.5 and absf(local.z) < 0.5 and local.y < 1.4:
+				couch.call(&"claim_pillow", part)
+				break
+	pillows.mesh = null
+
+
+static func _pieces(mesh: Mesh) -> Array[ArrayMesh]:
+	var result: Array[ArrayMesh] = []
+	var arrays := mesh.surface_get_arrays(0)
+	var indices: PackedInt32Array = arrays[Mesh.ARRAY_INDEX]
+	# A pillow starts at the first triangle made wholly of unseen vertices.
+	var starts: Array[Vector2i] = []
+	var top := -1
+	for i in range(0, indices.size(), 3):
+		var low := mini(indices[i], mini(indices[i + 1], indices[i + 2]))
+		if low > top:
+			starts.append(Vector2i(i, low))
+		top = maxi(top, maxi(indices[i], maxi(indices[i + 1], indices[i + 2])))
+	starts.append(Vector2i(indices.size(), top + 1))
+	for k in starts.size() - 1:
+		var from := starts[k]
+		var to := starts[k + 1]
+		var piece := []
+		piece.resize(Mesh.ARRAY_MAX)
+		var points: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+		var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+		var tangents: PackedFloat32Array = arrays[Mesh.ARRAY_TANGENT]
+		var colors: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+		var uvs: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+		piece[Mesh.ARRAY_VERTEX] = points.slice(from.y, to.y)
+		piece[Mesh.ARRAY_NORMAL] = normals.slice(from.y, to.y)
+		piece[Mesh.ARRAY_TANGENT] = tangents.slice(from.y * 4, to.y * 4)
+		piece[Mesh.ARRAY_COLOR] = colors.slice(from.y, to.y)
+		piece[Mesh.ARRAY_TEX_UV] = uvs.slice(from.y, to.y)
+		var own := indices.slice(from.x, to.x)
+		for i in own.size():
+			own[i] -= from.y
+			# A triangle reaching back means this is not the baked layout.
+			if own[i] < 0:
+				return []
+		piece[Mesh.ARRAY_INDEX] = own
+		var part := ArrayMesh.new()
+		part.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, piece)
+		part.surface_set_material(0, mesh.surface_get_material(0))
+		result.append(part)
+	return result
+
+
+func claim_pillow(pillow: MeshInstance3D) -> void:
+	_pillow = pillow
+	_pillow_home = pillow.global_transform
+	var into := global_transform.affine_inverse() * _pillow_home
+	_pillow_depth = Vector2(INF, -INF)
+	for vertex: Vector3 in (pillow.mesh as ArrayMesh).surface_get_arrays(0)[Mesh.ARRAY_VERTEX]:
+		var z := (into * vertex).z
+		_pillow_depth = Vector2(minf(_pillow_depth.x, z), maxf(_pillow_depth.y, z))
+
+
+## While a pet climbs on or off, its walk says how much of its weight is here.
+func press(weight: float) -> void:
+	_weight = weight
+
+
 func present(occupied: bool, settled: bool, focused: bool, reduced: bool, delta: float) -> void:
+	var weight := _weight if _weight >= 0.0 else float(occupied and settled)
+	_weight = -1.0
+	var give := weight if reduced else move_toward(_give, weight, delta / PILLOW_GIVE)
+	if _pillow and give != _give:
+		_give = give
+		var back := minf(_pillow_depth.x, PILLOW_BACK)
+		var flat := minf(1.0, (PILLOW_FRONT - back) / (_pillow_depth.y - _pillow_depth.x))
+		var depth := lerpf(1.0, flat, give)
+		var squash := Transform3D(Basis.from_scale(Vector3(1, 1, depth)),
+			Vector3(0, 0, lerpf(_pillow_depth.x, back, give) - _pillow_depth.x * depth))
+		_pillow.global_transform = global_transform * squash * global_transform.affine_inverse() * _pillow_home
 	laptop.advance(focused or occupied and settled, focused or reduced, delta)
 	# The coffee comes and goes with the laptop, so a turning pet never wades through it.
 	var mug := $mug as Node3D
 	mug.visible = laptop.shown > 0.0
 	($mug/Cup as MeshInstance3D).transparency = 1.0 - laptop.shown
+	# The lamp lights the work, never a pet climbing past a shut laptop.
+	($lamp as Node3D).visible = laptop.open > 0.0
 	visible = occupied or laptop.shown > 0.0
 
 

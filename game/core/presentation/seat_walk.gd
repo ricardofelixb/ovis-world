@@ -167,6 +167,7 @@ func _climb(couch: Lounge, u: float, floor_heading: Basis) -> void:
 	_couch = couch
 	_u = clampf(u, 0, 1)
 	u = _u
+	couch.press(smoothstep(0.42, 0.7, u))
 	var sofa := couch.global_transform
 	var out := sofa.basis.orthonormalized()
 	var into := out * Basis(Vector3.UP, PI)
