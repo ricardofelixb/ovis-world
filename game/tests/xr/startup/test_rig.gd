@@ -4,7 +4,8 @@ const Rig = preload("res://xr/rig.gd")
 
 
 func test_touch_profile() -> void:
-	check(not bool(ProjectSettings.get_setting("xr/openxr/enabled")), "desktop does not start OpenXR")
+	var enabled: bool = ProjectSettings.get_setting("xr/openxr/enabled")
+	check(not enabled, "desktop does not start OpenXR")
 	var path: String = ProjectSettings.get_setting("xr/openxr/default_action_map")
 	var actions := load(path) as OpenXRActionMap
 	var touch: OpenXRInteractionProfile = actions.interaction_profiles[0]

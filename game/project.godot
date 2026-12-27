@@ -43,3 +43,9 @@ shader_compiler/shader_cache/enabled=true
 textures/vram_compression/import_s3tc_bptc=true
 textures/vram_compression/import_etc2_astc=true
 limits/cluster_builder/max_clustered_elements=128.0
+
+[xr]
+
+openxr/enabled=false
+openxr/startup_alert=false
+openxr/default_action_map="res://xr/touch.tres"
