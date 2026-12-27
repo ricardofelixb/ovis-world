@@ -6,6 +6,7 @@ const SessionState = preload("res://core/session.gd")
 const Speaker = preload("res://core/voice/speaker.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
 const Rig = preload("res://xr/rig.gd")
+const HeadsetAudio = preload("res://xr/headset_audio.gd")
 const Desktop = preload("res://core/interaction/desktop.gd")
 const MIX_TIMEOUT_MS := 500
 
@@ -299,6 +300,10 @@ func _exit_tree() -> void:
 		OS.delay_msec(1)
 
 
+func _headset_devices() -> HeadsetAudio.Devices:
+	return HeadsetAudio.Devices.new()
+
+
 func _play(room: Node3D) -> void:
 	if not room:
 		return
@@ -316,4 +321,4 @@ func _play(room: Node3D) -> void:
 	if _loader.rig:
 		var office := preload("res://xr/office.gd").new()
 		desktop.add_child(office)
-		office.setup(desktop, _session, _loader.rig)
+		office.setup(desktop, _session, _loader.rig, _headset_devices())

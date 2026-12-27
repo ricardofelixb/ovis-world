@@ -41,13 +41,15 @@ var _destination: Travel.Destination
 var _alert := ""
 
 
-func setup(desktop: Desktop, session: SessionState, rig: Rig) -> void:
+func setup(desktop: Desktop, session: SessionState, rig: Rig, devices: HeadsetAudio.Devices) -> void:
 	name = "QuestOffice"
 	_desktop = desktop
 	_session = session
 	_rig = rig
 	voice = HeadsetAudio.new(session, desktop.gaze_voice, desktop.terminal)
-	voice.speakers.connect_headset(voice.devices)
+	voice.devices = devices
+	voice.use_pipewire(devices.capture_launcher())
+	voice.speakers.connect_headset(devices)
 	rig.eye.add_child(panel)
 	desktop.terminal.mic.stereo_indicator = panel.status
 	desktop.gaze_voice.mic.stereo_indicator = panel.status
@@ -67,7 +69,7 @@ func setup(desktop: Desktop, session: SessionState, rig: Rig) -> void:
 
 func _exit_tree() -> void:
 	if voice:
-		voice.restore()
+		voice.close()
 	if is_instance_valid(panel):
 		panel.queue_free()
 

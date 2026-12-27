@@ -3,15 +3,22 @@ extends "speech/voice_actions.gd"
 ## the runtime having permission, or from an externally routed Default node.
 
 class Devices:
+	# PipeWire selects the input by serial. Never change Godot's input
+	# device: PulseAudio can reopen a Record stream on the wrong source.
+	var _source := "Default"
+
+	func capture_launcher() -> Callable:
+		return OS.execute_with_pipe
+
 	func available(input: bool) -> PackedStringArray:
 		return AudioServer.get_input_device_list() if input else AudioServer.get_output_device_list()
 
 	func current(input: bool) -> String:
-		return AudioServer.input_device if input else AudioServer.output_device
+		return _source if input else AudioServer.output_device
 
 	func select(input: bool, device: String) -> void:
 		if input:
-			AudioServer.input_device = device
+			_source = device
 		else:
 			AudioServer.output_device = device
 
@@ -53,7 +60,7 @@ class Route:
 		return false
 
 
-var devices := Devices.new()
+var devices: Devices
 var microphone := Route.new(true)
 var speakers := Route.new(false)
 var permitted: bool:
@@ -98,6 +105,13 @@ func toggle_mic() -> void:
 		status = "Headset mic allowed · hold A to talk"
 	else:
 		status = "WiVRn audio unavailable · check devices"
+
+
+func close() -> void:
+	restore()
+	# The Session outlives an XR-to-desktop handoff. Reap both children now.
+	if _pipewire:
+		_pipewire.shutdown()
 
 
 func restore() -> void:
