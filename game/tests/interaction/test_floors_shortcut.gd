@@ -281,6 +281,23 @@ func test_floor_readout_lights_at_contact_and_clears_with_the_doors() -> void:
 	_unmount()
 
 
+func test_lift_dial_keeps_clear_of_captions_on_small_screens() -> void:
+	_mount()
+	var original := root.size
+	root.size = Vector2i(641, 361)
+	session.reduced_motion = false
+	root.push_input(_chord())
+	_choose(true)
+	controls.advance(.4)
+	var doors := controls._ride.find_children("*", "ColorRect", true, false)[0] as ColorRect
+	var radius: float = (doors.material as ShaderMaterial).get_shader_parameter("radius")
+	var center := (doors.get_child(0) as Control).get_global_rect().get_center()
+	check(center.y >= radius and center.y + radius <= root.size.y - controls.feedback.caption_space(),
+		"the whole dial fits above a full stack of arrival captions")
+	root.size = original
+	_unmount()
+
+
 func test_floor_switch_from_a_seat_cancels_the_seat_return() -> void:
 	_mount()
 	session.reduced_motion = false
