@@ -240,11 +240,13 @@ func enlarge(enabled: bool) -> void:
 		return
 	_enlarged = enabled
 	if enabled:
-		var forward := -_eye.global_basis.z.slide(Vector3.UP).normalized()
-		if forward.is_zero_approx():
-			forward = Vector3.FORWARD
-		var center := _eye.global_position + forward * 1.05 + Vector3.DOWN * 0.12
-		panel.global_transform = Transform3D(Basis.looking_at(forward), center)
+		var forward := -_eye.global_basis.z.normalized()
+		var up := _eye.global_basis.y if absf(forward.y) > 0.99 else Vector3.UP
+		# Keep the lid behind the text without turning off stereo depth tests.
+		var depth := (_screen.global_position - _eye.global_position).dot(forward)
+		var distance := clampf(depth - 0.20, 0.65, 1.05)
+		var basis := Basis.looking_at(forward, up).scaled(Vector3.ONE * (distance / 1.05))
+		panel.global_transform = Transform3D(basis, _eye.global_position + forward * distance)
 	_sync_panel()
 
 
