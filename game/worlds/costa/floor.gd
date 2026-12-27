@@ -26,6 +26,9 @@ const BLOCKS := [
 	Rect2(-1.75, -4.25, 3.5, 1.5),
 	Rect2(-3.25, 0.5, 0.75, 1.0),
 	Rect2(2.5, 0.5, 0.75, 1.0),
+	# North piers beyond the terrace ends
+	Rect2(-19.25, -5.75, 1.25, 0.25),
+	Rect2(16.0, -5.75, 0.5, 0.25),
 	# Settings totem (-1.75, 6.20), lift totem (2.35, 5.25), server rack console (5.60, 5.85)
 	Rect2(-2.25, 5.5, 1.0, 0.75),
 	Rect2(1.75, 4.75, 1.25, 1.0),

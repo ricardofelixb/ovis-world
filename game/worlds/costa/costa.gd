@@ -1,6 +1,7 @@
 extends Node3D
 
 const Floor := preload("floor.gd")
+const WorldLoader := preload("res://core/world_loader.gd")
 const Neon := preload("res://worlds/shared/workspace_neon.gd")
 const WorldProfile := preload("res://worlds/shared/world_profile.gd")
 const Weather := preload("res://worlds/shared/weather.gd")
@@ -59,6 +60,7 @@ const POT_PLANTINGS := [
 	[-28.15, 5.25, 0.95, 0.80, 86.0],
 ]
 
+@onready var _loader := get_parent() as WorldLoader
 @onready var _west_leaf := $Villa/SliderWest as MeshInstance3D
 @onready var _east_leaf := $Villa/SliderEast as MeshInstance3D
 @onready var coastal := $Coastal as Coastal
@@ -138,12 +140,14 @@ func _mount_lounger(x: float, yaw: float, aisle: float) -> void:
 
 
 func _process(_delta: float) -> void:
-	var camera := get_viewport().get_camera_3d()
-	if not camera:
+	# Track the walker even when the overview takes over the camera.
+	var visitor := _loader.user if _loader else get_viewport().get_camera_3d()
+	if not visitor:
 		return
 	# A spatial ease rather than a timed tween: reverse without a jump and
 	# guarantee full shoulder clearance even when sprinting in either direction.
-	var distance := camera.global_position.distance_to(Vector3(0, 1.6, -6.2))
+	var point := visitor.global_position
+	var distance := Vector2(point.x, point.z + 6.2).length()
 	var slide := 0.92 * (1.0 - smoothstep(1.2, 2.6, distance))
 	if not is_equal_approx(_east_leaf.position.x, slide):
 		_east_leaf.position.x = slide
