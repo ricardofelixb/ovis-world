@@ -355,6 +355,15 @@ func test_pool_terrace_round_trip() -> void:
 		world.notification(Node.NOTIFICATION_PROCESS)
 		for panel: StaticBody3D in sliders:
 			panel.force_update_transform()
+	# The grid includes remote pot and console edges beyond its nominal bounds.
+	var perimeter_ok := true
+	for polygon in plan.get_polygon_count():
+		for vertex in plan.get_polygon(polygon):
+			var point := plan.vertices[vertex]
+			if point.z < -5.75:
+				perimeter_ok = perimeter_ok and (absf(point.x) <= 0.5 or plan.is_outdoors(point))
+			perimeter_ok = perimeter_ok and point.z <= 6.0 and point.z >= -9.25
+	check(perimeter_ok, "Every grid face stays on stone, including the far west windows")
 	var seats := world.find_children("outdoor_seat_*", "Node3D", true, false)
 	check(seats.size() == 4, "Four teak loungers")
 	for seat: Node3D in seats:
@@ -368,8 +377,8 @@ func test_pool_terrace_round_trip() -> void:
 			and eye.basis.z.z > 0.9 and eye.basis.y.y > 0.98, "Seated at cushion height facing the cove")
 		check(space.intersect_ray(PhysicsRayQueryParameters3D.create(eye.origin, eye.origin - eye.basis.z * 8)).is_empty(),
 			"Clear sightline over the parapet")
-		check(is_same(plan.call("is_outdoors", eye.origin), true) and is_same(plan.call("is_outdoors", approach), true)
-			and is_same(plan.call("is_outdoors", Vector3(center.x, 1, -5)), false), "Seat and approach outside glass")
+		check(plan.is_outdoors(eye.origin) and plan.is_outdoors(approach)
+			and not plan.is_outdoors(Vector3(center.x, 1, -5)), "Seat and approach outside glass")
 		for destination: Vector3 in [approach, arrival.origin]:
 			check(walk.go(destination), "Click route to %s" % destination)
 			for i in 600:
