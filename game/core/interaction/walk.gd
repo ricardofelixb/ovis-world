@@ -86,6 +86,7 @@ var _to: Transform3D
 var _from_fov: float
 var _to_fov: float
 var _time := SIT_SECONDS
+var _returning_from_rest := false
 @onready var session := get_node("/root/Session") as SessionState
 
 
@@ -209,6 +210,8 @@ func step(delta: float, stick: Vector2, sprint := false) -> void:
 		_route.clear()
 	if _time < SIT_SECONDS:
 		_frame(_time + delta)
+		if _returning_from_rest:
+			return # Finish lifting the eye off the cushion before moving the feet.
 	if seated or resting or NavigationServer3D.map_get_iteration_id(get_navigation_map()) == 0:
 		return
 	var here := body.global_position
@@ -352,7 +355,7 @@ func leave() -> void:
 	if resting:
 		stop_look()
 		resting = false
-		_frame_to(Transform3D(eye.basis, STAND), fov)
+		_frame_to(Transform3D(eye.basis, STAND), fov, true)
 	elif seated:
 		stop_look()
 		seated = false
@@ -362,7 +365,8 @@ func leave() -> void:
 		session.depart()
 
 
-func _frame_to(target: Transform3D, degrees: float) -> void:
+func _frame_to(target: Transform3D, degrees: float, returning_from_rest := false) -> void:
+	_returning_from_rest = returning_from_rest
 	_from = eye.transform
 	_from_fov = eye.fov
 	_to = target

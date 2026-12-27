@@ -1039,6 +1039,8 @@ func advance(delta: float) -> void:
 		look = Vector2.ZERO
 	if stick != Vector2.ZERO:
 		lift.cancel_restore()
+		if walk.resting:
+			stick = Vector2.ZERO # A tap stands; hold to keep walking.
 		_cancel()
 		pointer.select(null)
 	if look != Vector2.ZERO:
@@ -1151,6 +1153,8 @@ func _activate() -> void:
 		_refresh()
 		return
 	_go(_target_approach(pointer.current), pointer.current)
+	if rest:
+		pointer.select(null)
 
 
 func _visit_pending() -> bool:
@@ -1460,7 +1464,6 @@ func _arrived() -> void:
 	var rest := target as _RestSeat
 	if rest:
 		_aim = null
-		pointer.select(null)
 		if rest.available():
 			walk.rest(rest.approach, rest.view)
 		return
