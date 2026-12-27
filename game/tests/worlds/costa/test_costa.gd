@@ -355,15 +355,38 @@ func test_pool_terrace_round_trip() -> void:
 		world.notification(Node.NOTIFICATION_PROCESS)
 		for panel: StaticBody3D in sliders:
 			panel.force_update_transform()
+	# An overview camera must not close the leaves on a stationary player.
+	walk.arrive(Transform3D(Basis.IDENTITY, Vector3(0, 0, -6.2)))
+	world.notification(Node.NOTIFICATION_PROCESS)
+	var overview := Camera3D.new()
+	world.add_child(overview)
+	overview.position.y = 15
+	overview.make_current()
+	world.notification(Node.NOTIFICATION_PROCESS)
+	for panel: StaticBody3D in sliders:
+		panel.force_update_transform()
+	query.motion = Vector3.ZERO
+	query.transform.origin = Vector3(0, 0.93, -6.2)
+	check(space.intersect_shape(query).is_empty(), "Overview leaves a player in the doorway clear")
+	overview.free()
+	walk.eye.make_current()
+	world.notification(Node.NOTIFICATION_PROCESS)
+	for panel: StaticBody3D in sliders:
+		panel.force_update_transform()
 	# The grid includes remote pot and console edges beyond its nominal bounds.
 	var perimeter_ok := true
+	var vertices := plan.vertices
 	for polygon in plan.get_polygon_count():
 		for vertex in plan.get_polygon(polygon):
-			var point := plan.vertices[vertex]
+			var point := vertices[vertex]
+			if point.z <= -5.75:
+				query.transform.origin = point + Vector3.UP * 0.93
+				check(space.intersect_shape(query).is_empty(), "Clear at perimeter point %s" % point)
 			if point.z < -5.75:
 				perimeter_ok = perimeter_ok and (absf(point.x) <= 0.5 or plan.is_outdoors(point))
 			perimeter_ok = perimeter_ok and point.z <= 6.0 and point.z >= -9.25
 	check(perimeter_ok, "Every grid face stays on stone, including the far west windows")
+	walk.arrive(arrival)
 	var seats := world.find_children("outdoor_seat_*", "Node3D", true, false)
 	check(seats.size() == 4, "Four teak loungers")
 	for seat: Node3D in seats:
