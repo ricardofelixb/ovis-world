@@ -15,6 +15,30 @@ Dry runs show the engine arguments and cues. They neither probe the runtime nor 
 
 The launcher runs Godot with Wayland, XR on and Mobile rendering, through `tools/headless-wayland.sh` with `OVIS_HEADLESS_WAYLAND=required`. It fails rather than using the desktop. Only the local WiVRn and audio sockets are linked into the private compositor runtime directory; the desktop Wayland socket and X11 display are not passed through. This is display isolation, not a security sandbox. The tool does not record the screen or microphone, save game stdout/stderr, change runtime settings, or operate the companion.
 
+## Quest controls (`vr-arrival`)
+
+Wait for the lift doors to open and release both controllers’ buttons and sticks. You stay in the cab until you walk out, push the left stick forward to step out, or choose a destination. The offline `vr-desk` fixture has no office controls.
+
+| To… | Use… |
+| --- | --- |
+| Teleport | Push the left stick forward and aim with the left controller. Release on a valid landing. B cancels. |
+| Turn | Flick the right stick left or right. Center it before the next turn. |
+| Visit the previous / next agent | Squeeze the left / right grip. Click the right stick for the next alert. |
+| Change floors | Aim at the lift’s floor panel and press the right trigger, or open **Y → Floors**. Point and trigger on the floor name. B cancels before the move. |
+| Change comfort settings | Press Y. Point with the right controller and trigger to switch 30°/45° snaps, toggle smooth walking, recalibrate seated or standing height, or return to the last valid position. Reduced motion keeps teleport on. These changes last only for the session. |
+| Read a terminal | Aim at an occupied desk or an open lounge laptop and press the right trigger. Press again to enlarge or put away the reading panel. Move the left stick to scroll, click it to follow the cursor, and flick the right stick up/down to zoom. B leaves the desk. |
+| Read without controllers | If the runtime supplies tracked hands, aim along the right hand and pinch thumb and index finger. Open and pinch again to leave. This cannot grant control or send anything. |
+| Replay or stop a reply | While roaming, aim at an agent and press X. Press X again or B to stop. Stopping playback does not recall a sent message. |
+
+### Voice and terminal safety
+
+The mic starts off. Allow the headset mic in WiVRn and choose **Y → Allow headset mic** in the office. The game checks for the WiVRn microphone and speakers, never assumes the default mic is safe, and restores the previous devices on exit. The pinned Godot PulseAudio driver cannot verify which microphone it opens, so recording through that driver is disabled. Reading still works.
+
+- **While roaming:** aim at the named agent and hold A. Check the **MIC** countdown and name. Release A to review, then point at **Send** and press the right trigger once. B discards an unsent take.
+- **While reading:** press the left trigger to request drive permission. Wait for **Drive ready**. Hold A to dictate. Releasing A sends the audio for transcription and inserts a draft; it does not submit the line. Inspect the terminal, then point and press the right trigger on **Enter** only if you intend to submit the current line. B leaves an inserted draft in the terminal.
+
+Losing tracking, opening a menu, or leaving the target cancels pending input. Release held controls before trying again. There is no virtual keyboard.
+
 ### Game integration contract
 
 Use a game build that implements `--vr-path vr-desk` and `--vr-path vr-arrival` after the argument separator. Those paths must be explicit XR paths; do not change the canonical desktop startup. The game must emit these standalone, newline-terminated stdout lines:
