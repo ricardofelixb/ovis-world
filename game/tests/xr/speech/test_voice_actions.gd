@@ -248,6 +248,9 @@ func test_pulseaudio_cannot_prove_the_selected_microphone() -> void:
 # exercises nonblocking reads and termination of otherwise live children.
 class FakePipeWire:
 	const GRAPH := '[{"id":7,"type":"PipeWire:Interface:Node","info":{"state":"running","props":{"node.name":"wivrn.source","media.class":"Audio/Source","object.serial":1234}}},{"id":8,"type":"PipeWire:Interface:Node","info":{"state":"running","props":{"node.name":"wivrn.sink","media.class":"Audio/Sink","object.serial":5678}}}]'
+	const NO_PROCESS_LATENCY := "[E][21:53:29.484208] default      | [       pw-dump.c: 1509 on_core_error()] error id:33 seq:117 res:-2 (No such file or directory): enum params id:16 (Spa:Enum:ParamId:ProcessLatency) failed\n"
+	var monitor_stderr := ""
+	var recorder_stderr := ""
 	var graph := GRAPH
 	var recorder := "printf '%s' \"$1\"; read -r stop"
 	var commands: Array[PackedStringArray] = []
@@ -262,7 +265,8 @@ class FakePipeWire:
 		commands.append(invocation)
 		var monitor := "/usr/bin/pw-dump" in invocation
 		var watch := "printf '%s\\n' \"$1\"; read -r change; printf '%s\\n' \"$change\"; read -r stop"
-		var command := ["-c", watch, "monitor", graph] if monitor else ["-c", recorder, "recorder", "Az".repeat(4000)]
+		var report := "printf '%s' \"$2\" >&2; "
+		var command := ["-c", report + watch, "monitor", graph, monitor_stderr] if monitor else ["-c", report + recorder, "recorder", "Az".repeat(4000), recorder_stderr]
 		var child := OS.execute_with_pipe("/bin/sh", command, false)
 		pids.append(child.pid)
 		if monitor:
@@ -399,6 +403,27 @@ func test_pipewire_lifetime_requires_visible_permission_and_live_headset_even_wh
 		session.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 		actions.update(frame)
 	check(peer.clips.is_empty(), "no interrupted audio sent")
+
+
+func test_pipewire_only_tolerates_missing_process_latency_on_the_monitor() -> void:
+	if OS.get_name() != "Linux":
+		return
+	_mount()
+	var fake := FakePipeWire.new()
+	actions.use_pipewire(fake.launch)
+	var optional := fake.NO_PROCESS_LATENCY
+	for diagnostic: String in [optional.repeat(2), optional + "stream error\n", optional.replace("res:-2 ", "res:-5 "),
+			optional.trim_suffix("\n"), ""]:
+		fake.monitor_stderr = diagnostic
+		fake.recorder_stderr = optional if diagnostic.is_empty() else ""
+		_hold()
+		await _wait_for_pcm()
+		await _finish_capture()
+		check(actions.can_send == (diagnostic == optional.repeat(2)), "only complete optional monitor diagnostics allow Send: " + diagnostic)
+		check(peer.clips.is_empty() and fake.stopped(), "no implicit send or surviving processes")
+		actions.cancel()
+		actions.update(frame)
+	session.free()
 
 
 func test_pipewire_refuses_unverified_nodes_before_starting_the_recorder() -> void:

@@ -451,6 +451,7 @@ func test_replay_stops_and_opening_a_menu_cancels_before_reentry() -> void:
 
 func test_desk_grant_and_enter_are_separate_from_insertion() -> void:
 	_mount()
+	devices.pipes.monitor_stderr = devices.pipes.NO_PROCESS_LATENCY
 	_opt_in()
 	var key := _watch()
 	_talk()
@@ -479,6 +480,7 @@ func test_desk_grant_and_enter_are_separate_from_insertion() -> void:
 
 func test_roaming_hold_needs_a_visible_fresh_send_and_live_audio() -> void:
 	_mount()
+	devices.pipes.monitor_stderr = devices.pipes.NO_PROCESS_LATENCY
 	_hop()
 	var key := controls._last_hop_key
 	var point := controls._people[key].bounds.get_center()
@@ -523,6 +525,7 @@ func test_roaming_hold_needs_a_visible_fresh_send_and_live_audio() -> void:
 
 func test_lost_pipewire_source_cancels_desk_capture_before_release() -> void:
 	_mount()
+	devices.pipes.monitor_stderr = devices.pipes.NO_PROCESS_LATENCY
 	_opt_in()
 	_grant(_watch())
 	_talk()
