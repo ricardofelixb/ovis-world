@@ -2,9 +2,38 @@ extends "res://tests/case.gd"
 
 const Room := preload("res://worlds/meridian/meridian.tscn")
 const Floor := preload("res://worlds/meridian/floor.gd")
+const AudioDirector := preload("res://core/audio/audio_director.gd")
 const Walk := preload("res://core/interaction/walk.gd")
 const INSIDE := Vector3(3, 0, -5.5)
 const OUTSIDE := Vector3(3, 0, -10)
+
+
+func test_city_train_and_rain_come_forward_only_at_the_open_door() -> void:
+	var room := Room.instantiate() as Node3D
+	(Engine.get_main_loop() as SceneTree).root.add_child(room)
+	var sound := AudioDirector.new()
+	room.add_child(sound)
+	var weather := AudioDirector.Weather.new(41)
+	weather.set_state(&"rain", 0)
+	sound.mount(room, weather, AudioDirector.TimeOfDay.new())
+	var eye := room.get_node("shot_arrival") as Camera3D
+	eye.make_current()
+	for stem: String in ["distant_city", "passing_train", "rain_glass"]:
+		var voice := sound.get_node(stem) as AudioStreamPlayer3D
+		var levels: Array[float] = []
+		for point: Vector3 in [INSIDE, Vector3(3, 0, -7), OUTSIDE, Vector3(-7, 0, -6.5), INSIDE]:
+			eye.position = point + Walk.STAND
+			sound._process(1)
+			levels.append(voice.volume_db)
+		check(levels[0] < levels[1] and levels[1] < levels[2] and levels[2] - levels[0] <= 5,
+			stem + " rises gently through the opening")
+		check(is_equal_approx(levels[0], levels[3]) and is_equal_approx(levels[0], levels[4]),
+			stem + " restores the indoor mix")
+	weather.set_state(&"clear", 0)
+	eye.position = OUTSIDE + Walk.STAND
+	sound._process(1)
+	check(is_zero_approx((sound.get_node("rain_glass") as AudioStreamPlayer3D).volume_linear), "Dry weather stays quiet")
+	room.free()
 
 
 func test_only_the_open_bay_connects_the_office_and_sky_garden() -> void:
