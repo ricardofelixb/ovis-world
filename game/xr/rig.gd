@@ -12,6 +12,13 @@ var left := Hand.new()
 var right := Hand.new()
 var seated := false
 var input_active := false
+var interactive := true
+var tracking := false
+var cover := MeshInstance3D.new()
+var _notice := Label3D.new()
+var _shade := StandardMaterial3D.new()
+var _calibrated := false
+var _fade := 0.0
 
 
 class Hand extends XRController3D:
@@ -47,9 +54,45 @@ func _ready() -> void:
 	for hand: Hand in [left, right]:
 		hand.pose = &"aim"
 		add_child(hand)
+	# Canvas layers are not a stereo fade. Cover both frusta, even at close range.
+	var quad := QuadMesh.new()
+	quad.size = Vector2(8, 8)
+	_shade.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_shade.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_shade.no_depth_test = true
+	_shade.disable_fog = true
+	_shade.render_priority = 125
+	_shade.albedo_color = Color.BLACK
+	cover.mesh = quad
+	cover.material_override = _shade
+	cover.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	cover.position.z = -1.1
+	eye.add_child(cover)
+	_notice.text = "Waiting for tracking"
+	_notice.pixel_size = 0.0006
+	_notice.no_depth_test = true
+	_notice.render_priority = 127
+	_notice.outline_size = 0
+	cover.add_child(_notice)
+
+
+func update_view(valid: bool, focused: bool) -> void:
+	tracking = valid
+	if valid and not _calibrated:
+		recenter(seated)
+	sample(valid and focused and interactive)
+	fade(_fade)
+
+
+func fade(alpha: float) -> void:
+	_fade = alpha
+	cover.visible = not tracking or alpha > 0
+	_notice.visible = not tracking
+	_shade.albedo_color = Color(Color.BLACK, alpha if tracking else 1.0)
 
 
 func recenter(sit: bool) -> void:
+	_calibrated = true
 	seated = sit
 	# Move the tracking space, not the headset. Preserve head tilt and future lean.
 	basis = Basis(Vector3.UP, -eye.rotation.y)

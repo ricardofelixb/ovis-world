@@ -41,6 +41,8 @@ const RENDER_SCALE_RANGE := [50, 150, 1]
 # Both setters discard compiled scene pipelines even when the global filter is unchanged.
 static var _shadow_quality := RenderingServer.SHADOW_QUALITY_MAX
 
+# Runtime override only. Never select or save a different desktop preset.
+var stereo := false
 var weather := &"live"
 var reduce_flashes := false
 var motion_blur := 35
@@ -107,6 +109,8 @@ func save() -> Error:
 
 
 func enabled(key: String) -> bool:
+	if stereo:
+		return false
 	var row: Dictionary = ROWS[preset]
 	return overrides.get(key, row.glow if key == "glow" else row.effects)
 
@@ -142,7 +146,8 @@ static func apply_sampling(view: Viewport, value: String, percent: int = ROWS[va
 
 
 func apply(view: Viewport, room: Environment) -> void:
-	var row: Dictionary = ROWS[preset]
+	var quality := "medium" if stereo else preset
+	var row: Dictionary = ROWS[quality]
 	view.positional_shadow_atlas_size = row.atlas
 	view.positional_shadow_atlas_quad_0 = Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_4
 	view.positional_shadow_atlas_quad_1 = Viewport.SHADOW_ATLAS_QUADRANT_SUBDIV_4
@@ -168,7 +173,7 @@ func apply(view: Viewport, room: Environment) -> void:
 	var fog_filter: bool = row.fog_filter
 	RenderingServer.environment_set_volumetric_fog_volume_size(fog_size, fog_depth)
 	RenderingServer.environment_set_volumetric_fog_filter_active(fog_filter)
-	apply_sampling(view, preset, render_scale)
+	apply_sampling(view, quality, 100 if stereo else render_scale)
 	view.mesh_lod_threshold = row.lod_threshold
 	var aniso: Viewport.AnisotropicFiltering = row.aniso
 	view.anisotropic_filtering_level = aniso
@@ -179,10 +184,10 @@ func apply(view: Viewport, room: Environment) -> void:
 		var ssr_steps: int = row.ssr_steps
 		room.ssr_max_steps = ssr_steps
 		room.glow_enabled = enabled("glow")
-		room.volumetric_fog_enabled = row.fog > 0.0
+		room.volumetric_fog_enabled = not stereo and row.fog > 0.0
 		room.volumetric_fog_density = row.fog
 		var fog_anisotropy: float = row.fog_anisotropy
 		var fog_length: float = row.fog_length
 		room.volumetric_fog_anisotropy = fog_anisotropy
 		room.volumetric_fog_length = fog_length
-	applied.emit(preset)
+	applied.emit(quality)
