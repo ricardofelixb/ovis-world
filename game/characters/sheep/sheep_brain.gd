@@ -2,6 +2,7 @@ extends Node3D
 
 var reply := preload("res://characters/reply_turn.gd").new()
 
+const Gait = preload("res://characters/gait.gd")
 const SessionState = preload("res://core/session.gd")
 const State = preload("mascot_state.gd")
 const Contact = preload("desk_contact.gd")
@@ -25,6 +26,49 @@ var _prepare_remaining := 0.0
 var near := false
 var rearm := 0.0
 var wave_at := -INF
+
+
+var gait: Gait:
+	set(value):
+		gait = value
+		if contact:
+			contact.cushion.visible = not gait
+			if not gait:
+				_rest_limbs()
+
+
+func _rest_limbs() -> void:
+	for side: String in [".L", ".R"]:
+		for joint: String in ["thigh", "foot", "arm", "hand"]:
+			contact.rig.reset_bone_pose(contact.rig.find_bone("DEF-" + joint + side))
+		contact.rig.reset_bone_pose(contact.rig.find_bone("DEF-ear" + side + ".01"))
+
+
+func _walk() -> void:
+	var rig := contact.rig
+	for i in 2:
+		var side := 1 - i * 2
+		var suffix := ".L" if i == 0 else ".R"
+		var thigh := rig.find_bone("DEF-thigh" + suffix)
+		var hoof := rig.find_bone("DEF-foot" + suffix)
+		var rest := rig.get_bone_global_rest(hoof)
+		var target := gait.foot(side, Vector3(side * 0.119, 0, 0.016)).translated_local(Vector3.UP * 0.061)
+		var foot := rest.interpolate_with(target, gait.standing)
+		var hip := rig.get_bone_global_rest(thigh).origin
+		rig.set_bone_pose_rotation(thigh, Quaternion(hip.direction_to(rest.origin), hip.direction_to(foot.origin)))
+		rig.set_bone_global_pose(hoof, foot)
+		_swing_arm(rig, suffix, side)
+
+
+func _swing_arm(rig: Skeleton3D, suffix: String, side: int) -> void:
+	var swing := side * gait.swing
+	var arm := rig.find_bone("DEF-arm" + suffix)
+	var pitch := 0.84 + swing * 0.46 - gait.tuck * 0.55
+	var out := side * (0.34 + gait.tuck * 0.58)
+	rig.set_bone_pose_rotation(arm, Quaternion.from_euler(Vector3(pitch, 0, out) * gait.standing))
+	rig.set_bone_pose_rotation(rig.find_bone("DEF-hand" + suffix), Quaternion(Vector3.RIGHT, -0.32 * gait.standing))
+	var ear := rig.find_bone("DEF-ear" + suffix + ".01")
+	rig.set_bone_pose_rotation(ear, Quaternion(Vector3.BACK, side * (0.22 * gait.spring - 0.1 * gait.standing)))
 
 
 func _ready() -> void:
@@ -154,11 +198,18 @@ func advance(delta: float) -> void:
 			reply.advance(self, &"sheep", delta)
 		body.rotation.z = reply.tilt * .45
 		body.position.y = reply.lift
-	var pose := _pose()
+	var pose := &"sit" if gait else _pose()
 	_play(pose, delta)
 	gaze.advance(input, pose, delta, reply)
 	if contact:
 		contact.advance(pose, pose_time, input.intensity, delta)
+		if gait:
+			for arm in contact.arms:
+				arm.active = false
+				arm.influence = 0.0
+			gaze.look.influence = 0.0
+			gaze.eyes.position = Gaze.FORWARD
+			_walk()
 	elapsed += delta
 	pose_time += delta
 

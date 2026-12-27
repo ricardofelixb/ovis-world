@@ -1002,6 +1002,122 @@ func test_break_laptop_and_overview_recall() -> void:
 	NavigationServer3D.free_rid(map)
 
 
+func test_break_steps_alternate_and_pet_settles_back_on_the_seat() -> void:
+	_office()
+	var map := _navigation_map()
+	var binder := loader.binder
+	var agents := session.mirror.agents.duplicate(true)
+	var home := binder.seating.location("a")
+	for species: String in ["sheep", "bot", "penguin", "herald", "arch", "pi", "crab"]:
+		agents.a.species = species
+		_roster(agents)
+		session.reduced_motion = false
+		controls.breaks.toggle("a")
+		var station := binder.stations[binder.seating.location("a").y - 1]
+		var actor := station.cues.actor
+		var rig := actor.get_node_or_null("Rig/SheepRig/Skeleton3D") as Skeleton3D
+		var left := false
+		var right := false
+		var smooth := true
+		var previous := actor.global_transform
+		for i in 720:
+			if not station.trip.advance(1.0 / 60, false):
+				break
+			actor._process(1.0 / 60)
+			smooth = smooth and previous.basis.z.dot(actor.global_basis.z) > 0.94
+			previous = actor.global_transform
+			if i < 75 or i > 160:
+				continue
+			var lead := 0.0
+			if rig:
+				var a := rig.get_bone_global_pose(rig.find_bone("DEF-foot.L"))
+				var b := rig.get_bone_global_pose(rig.find_bone("DEF-foot.R"))
+				lead = a.origin.z - b.origin.z
+			elif actor.has_node("Foot1"):
+				lead = (actor.get_node("Foot1") as Node3D).position.z - (actor.get_node("Foot-1") as Node3D).position.z
+			left = left or lead > 0.08
+			right = right or lead < -0.08
+		check(left and right, species + " takes alternating steps")
+		check(smooth, species + " turns without snapping")
+		check(actor.transform.is_equal_approx(Transform3D.IDENTITY), species + " settles exactly at the laptop")
+		session.reduced_motion = true
+		check(binder.move_lead("a", home.y, map), "recall " + species)
+	_teardown()
+	NavigationServer3D.free_rid(map)
+
+
+func test_recall_mid_stride_keeps_the_pet_on_its_feet() -> void:
+	_office()
+	var map := _navigation_map()
+	var binder := loader.binder
+	var home := binder.seating.location("a")
+	session.reduced_motion = false
+	controls.breaks.toggle("a")
+	var couch := binder.stations[binder.seating.location("a").y - 1]
+	couch.trip.advance(2.0, false)
+	var origin := couch.cues.actor.global_position
+	check(binder.move_lead("a", home.y, map), "recall while running")
+	var desk := binder.stations[home.y - 1]
+	var actor := desk.cues.actor
+	check(actor.global_position.is_equal_approx(origin), "turn starts where the pet was")
+	var peak := 0.0
+	for i in 35:
+		desk.trip.advance(1.0 / 60, false)
+		peak = maxf(peak, actor.global_position.y)
+	check(peak < 0.2, "turn in place without a second leap off an imaginary chair")
+	check(not desk.trip.advance(0, true) and actor.transform.is_equal_approx(Transform3D.IDENTITY),
+		"reduced motion settles the pet at the desk immediately")
+	_teardown()
+	NavigationServer3D.free_rid(map)
+
+
+func test_recall_retraces_the_sofa_aisle_without_skipping_to_the_gallery() -> void:
+	_office()
+	var map := _navigation_map()
+	var binder := loader.binder
+	var home := binder.seating.location("a")
+	session.reduced_motion = false
+	binder.prepare_lounge()
+	check(binder.move_lead("a", 15, map), "take the sofa behind the library")
+	var sofa := binder.stations[14]
+	var halfway := Vector3(-17.1, 0.12, 1.5)
+	for i in 1800:
+		if not sofa.trip.advance(1.0 / 60, false) or sofa.cues.actor.global_position.distance_to(halfway) < 0.06:
+			break
+	check(sofa.cues.actor.global_position.distance_to(halfway) < 0.06, "partway down the aisle")
+	check(binder.move_lead("a", home.y, map), "return from the aisle")
+	var desk := binder.stations[home.y - 1]
+	desk.trip.advance(0.18, false)
+	check(desk.cues.actor.global_position.distance_to(halfway) < 0.12, "turn on the spot")
+	desk.trip.advance(0.9, false)
+	var p := desk.cues.actor.global_position
+	check(absf(p.x - halfway.x) < 0.09 and p.z > halfway.z and p.z < 2.85, "walk back along the aisle")
+	_teardown()
+	NavigationServer3D.free_rid(map)
+
+
+func test_reduced_motion_returns_walking_hands_to_the_keyboard() -> void:
+	_office()
+	var map := _navigation_map()
+	var agents := session.mirror.agents.duplicate(true)
+	agents.c.species = "penguin"
+	_roster(agents)
+	var binder := loader.binder
+	session.reduced_motion = false
+	controls.breaks.toggle("c")
+	var seat := binder.stations[binder.seating.location("c").y - 1]
+	var actor := seat.cues.actor
+	seat.trip.advance(1.3, false)
+	actor._process(0.1)
+	session.reduced_motion = true
+	binder._render()
+	binder._process(0.016)
+	var hand := actor.get_node("Hand1") as Node3D
+	check(not actor.is_processing() and hand.position.z > 0.27, "restore typing even when animation stops")
+	_teardown()
+	NavigationServer3D.free_rid(map)
+
+
 func test_break_walk_reverses_and_vacancy_offers_recall() -> void:
 	_office()
 	var map := _navigation_map()
