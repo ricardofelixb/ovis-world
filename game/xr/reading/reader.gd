@@ -64,6 +64,10 @@ func setup(session: SessionState, binder: Binder, eye: Camera3D, pointer: Pointe
 	session.input_focus_changed.connect(_input_focus_changed)
 	session.focus_changed.connect(_focus_changed)
 	session.terminal_view.painted.connect(_sync_panel)
+	_setup_meshes()
+
+
+func _setup_meshes() -> void:
 	var quad := QuadMesh.new()
 	quad.size = PANEL_SIZE
 	panel.mesh = quad
@@ -85,33 +89,6 @@ func _ready_to_read() -> bool:
 		and _eye.is_inside_tree() and _binder.range_eye == _eye and _eye.global_position.is_finite()
 
 
-func _monitor(target: Target) -> MeshInstance3D:
-	if not target or target.key.is_empty() or target.cycle_team.is_valid() or not is_instance_valid(target.desk):
-		return null
-	var key := target.key
-	var stamp := _binder.identity(key)
-	if stamp.is_empty() or stamp != target.identity or _binder.desk_for_agent(key) != target.desk:
-		return null
-	var place := _binder.seating.location(key)
-	var station := _binder.stations[place.y - 1]
-	var lead := _binder.seating.lead_for(key)
-	if station.trip or station.key != lead or station.desk != target.desk:
-		return null
-	if key != lead and (not station.team or not station.team.targets().has(key)):
-		return null
-	while true:
-		var row: Dictionary = _session.mirror.agents[key]
-		var machine: Dictionary = _session.mirror.machines.get(row.get("machineId"), {})
-		if machine.get("state") != "connected" or machine.get("freshness") != "live" \
-			or row.get("freshness") != "live" or not row.get("terminalId"):
-			return null
-		if key == lead:
-			break
-		key = row.parentKey
-	var screen := station.desk.get_node_or_null(^"monitor_surface") as MeshInstance3D
-	return screen if screen and screen.is_visible_in_tree() else null
-
-
 # Resolve occlusion before range. A closer object with a short action radius
 # must still block a farther desk. Pointer retains its own miniature priority.
 func _nearest(origin: Vector3, ray: Vector3) -> Target:
@@ -130,7 +107,7 @@ func _visible_from_eye(target: Target) -> bool:
 
 func _pick() -> Target:
 	var target := _nearest(_origin, _ray)
-	return target if _monitor(target) and _visible_from_eye(target) else null
+	return target if StationPointer.monitor(target, _binder, _session) and _visible_from_eye(target) else null
 
 
 func _trace(distance: float, hit: bool) -> void:
@@ -189,6 +166,10 @@ func aim(controller: Aim, hand: Aim = null) -> String:
 		if validate() and not _panel_hit():
 			beam.hide()
 		return ""
+	return _hover(edge)
+
+
+func _hover(edge: bool) -> String:
 	var target := _pick()
 	if not target:
 		_trace(0.35, false)
@@ -207,7 +188,7 @@ func focus_intent() -> bool:
 		return false
 	var key := target.key
 	var stamp := target.identity.duplicate(true)
-	var screen := _monitor(target)
+	var screen := StationPointer.monitor(target, _binder, _session)
 	_session.focus(key)
 	if _session.focused_agent_key != key:
 		return false
@@ -229,7 +210,7 @@ func validate() -> bool:
 		return false
 	if not _ready_to_read() or _session.focused_agent_key != _key or _session.desk_agent_key != _key \
 		or _watch.key != _key or _watch.identity != _identity or not is_instance_valid(_screen) \
-		or _monitor(_watch) != _screen or not _visible_from_eye(_watch):
+		or StationPointer.monitor(_watch, _binder, _session) != _screen or not _visible_from_eye(_watch):
 		release()
 		return false
 	return true
@@ -261,8 +242,12 @@ func _sync_panel() -> void:
 
 func zoom(steps: int) -> void:
 	if validate():
-		_session.terminal_view.frame_monitor(steps)
-		_sync_panel()
+		_reframe(steps)
+
+
+func _reframe(steps: int) -> void:
+	_session.terminal_view.frame_monitor(steps)
+	_sync_panel()
 
 
 # Positive cells move the window right/down. Follow resumes cursor tracking.
@@ -271,15 +256,13 @@ func scroll(cells: Vector2i) -> void:
 		var crop := _session.terminal_view.monitor
 		crop.following = false
 		crop.window.position += cells
-		_session.terminal_view.frame_monitor()
-		_sync_panel()
+		_reframe(0)
 
 
 func follow() -> void:
 	if validate():
 		_session.terminal_view.monitor.following = true
-		_session.terminal_view.frame_monitor()
-		_sync_panel()
+		_reframe(0)
 
 
 # Only call on a separate, explicit dictation gesture. DeskInput owns both
