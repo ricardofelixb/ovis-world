@@ -6,6 +6,7 @@ const Costa = preload("res://worlds/costa/floor.gd")
 const FloorPlan = preload("res://worlds/shared/floor_plan.gd")
 const Walk = preload("res://core/interaction/walk.gd")
 const Pointer = preload("res://core/interaction/pointer.gd")
+const Office = preload("res://tests/interaction/test_office_overview.gd")
 
 var origin := Node3D.new()
 var eye := Camera3D.new()
@@ -265,19 +266,23 @@ func test_floor_round_trip_commits_once_each_way_and_preserves_room_offset() -> 
 	var local := eye.transform
 	var commits: Array[int] = [0]
 	var floor_arrival := Vector3(0, 0, 4.5)
-	var bind_arrival := func(plan: FloorPlan) -> Travel.Destination:
+	var upper_arrival := floor_arrival + Vector3.UP * 3.0
+	var bind_arrival := func(plan: FloorPlan, arrival: Vector3) -> Travel.Destination:
 		commits[0] += 1
+		walk.position.y = arrival.y
 		walk.navigation_mesh = plan
+		walk.force_update_transform()
 		NavigationServer3D.map_force_update(map)
 		travel.bind_floor(walk, plan, pointer)
-		return Travel.Destination.new(floor_arrival, Vector3.ZERO, floor_arrival)
-	check(travel.request_relocation(bind_arrival.bind(Costa.new())), "stage outbound floor")
+		return Travel.Destination.new(arrival, Vector3.ZERO, arrival)
+	check(travel.request_relocation(bind_arrival.bind(Costa.new(), upper_arrival)), "stage outbound floor")
 	_tick()
 	check(commits[0] == 0, "floor cannot change before cover")
 	_tick()
-	check(commits[0] == 1 and _head_at(floor_arrival) and travel.cover == 1.0, "arrive behind cover")
+	check(commits[0] == 1 and _head_at(upper_arrival) and origin.position.y == upper_arrival.y
+		and travel.cover == 1.0, "arrive at the new floor elevation behind cover")
 	_tick()
-	check(travel.request_relocation(bind_arrival.bind(Floor.new())), "stage inbound floor")
+	check(travel.request_relocation(bind_arrival.bind(Floor.new(), floor_arrival)), "stage inbound floor")
 	for i in 4:
 		_tick()
 	check(commits[0] == 2 and _head_at(floor_arrival) and eye.transform == local
@@ -320,6 +325,85 @@ func test_stereo_feedback_distinguishes_landings_and_clears_after_loss() -> void
 	check(overlay.visible and opacity == 1.0, "opaque cover replaces the vignette")
 	travel.cancel_input()
 	check(not overlay.visible, "external cancel hides the overlay without waiting for another pose")
+	_teardown()
+
+
+func test_real_desk_target_is_reused_but_never_activated_by_travel() -> void:
+	_setup()
+	var office := Office.new()
+	office._office()
+	var desk_map := office._navigation_map()
+	var desktop := office.controls
+	travel.bind_floor(desktop.walk, desktop.walk.floor_plan, desktop.pointer)
+	var target := desktop._people["a"]
+	var approach := desktop._target_approach(target)
+	origin.position = approach + target.desk.global_basis.z * 0.7
+	var from := origin.position + Vector3.UP * 1.2
+	_aim(from, from.direction_to(target.bounds.get_center()))
+	_tick()
+	input.move_stick.y = 1.0
+	_tick()
+	check(travel.preview == Travel.Preview.VALID and travel.preview_point == approach,
+		"aiming at the existing desktop target shows its approach, not its center")
+	input.move_stick = Vector2.ZERO
+	_tick()
+	check(_head_at(approach) and office.session.focused_agent_key.is_empty() and not desktop.walk.seated,
+		"release reaches the desk without focusing a seat or terminal")
+	var before := origin.transform
+	var middle := from.lerp(target.bounds.get_center(), 0.4)
+	desktop.pointer.walls.append(AABB(middle - Vector3(0.2, 1.0, 0.1), Vector3(0.4, 2.0, 0.2)))
+	input.move_stick.y = 1.0
+	_tick()
+	check(travel.preview == Travel.Preview.BLOCKED, "the same desk is blocked behind a live interaction wall")
+	input.move_stick = Vector2.ZERO
+	_tick()
+	check(origin.transform == before, "occluded desk release does not move")
+	office._teardown()
+	NavigationServer3D.free_rid(desk_map)
+	_teardown()
+
+
+func test_landing_on_a_disconnected_navigation_island_is_blocked() -> void:
+	_setup()
+	var islands := FloorPlan.new()
+	islands.build_navmesh(Vector2(-2, 2), Vector2(-6, 2), [Rect2(-2, -2, 4, 0.75)], [], [], [])
+	walk.navigation_mesh = islands
+	NavigationServer3D.map_force_update(map)
+	travel.bind_floor(walk, islands, pointer)
+	_aim(Vector3(0, 1.1, 0), Vector3(0, -0.15, -1))
+	_tick()
+	input.move_stick.y = 1.0
+	_tick()
+	var point := travel.preview_point
+	check(point.z < -2.0 and NavigationServer3D.map_get_closest_point(map, point).is_equal_approx(point)
+		and travel.preview == Travel.Preview.BLOCKED, "floor hit alone is not a connected route")
+	input.move_stick = Vector2.ZERO
+	_tick()
+	check(origin.position == Vector3.ZERO, "an unreachable island cannot accept a release")
+	_teardown()
+
+
+func test_release_revalidates_aim_pose_and_landing() -> void:
+	_setup()
+	input.move_stick.y = 1.0
+	_tick()
+	check(travel.preview == Travel.Preview.VALID, "start with a visible valid preview")
+	_aim(Vector3(0.75, 1.1, 0), Vector3(0, -0.6, -1))
+	input.move_stick = Vector2.ZERO
+	_tick()
+	check(origin.position == Vector3.ZERO, "a pose jump on release cannot land at an unpreviewed point")
+	input.move_stick.y = 1.0
+	_tick()
+	check(travel.preview == Travel.Preview.VALID, "next gesture previews at the updated aim")
+	var landing := travel.preview_point
+	pointer.walls.append(AABB(landing - Vector3(0.2, 0, 0.2), Vector3(0.4, 2.0, 0.4)))
+	input.move_stick = Vector2.ZERO
+	_tick()
+	check(origin.position == Vector3.ZERO, "a landing blocked since preview cannot release")
+	input.move_stick.y = 1.0
+	input.aim_pose.basis.z = Vector3(NAN, 0, 0)
+	_tick()
+	check(travel.preview == Travel.Preview.HIDDEN, "nonfinite aim clears movement without rendering it")
 	_teardown()
 
 
