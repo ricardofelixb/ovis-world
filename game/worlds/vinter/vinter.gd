@@ -103,6 +103,20 @@ func _ready() -> void:
 	set_time_weather(10.5, &"clear")
 
 
+func _process(_delta: float) -> void:
+	var camera := get_viewport().get_camera_3d()
+	if not camera:
+		return
+	# Drive both leaf and trimesh from distance, not a timer: even a sprint
+	# or a reversal at the sill leaves the entire opening free.
+	var eye := to_local(camera.global_position)
+	var distance := Vector2(eye.x - 1.135, eye.z + 6.34).length()
+	var slide := 1.69 * (smoothstep(1.0, 2.1, distance) - 1.0) if eye.y < 2.6 else 0.0
+	var door := $Cabin/LakeDoor as MeshInstance3D
+	if door.position.x != slide:
+		door.position.x = slide
+
+
 func _bind_alpine_pbr() -> void:
 	alpine.bind_pbr_textures(
 		"fresh_snow",

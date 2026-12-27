@@ -59,6 +59,26 @@ environment_custom_energy = 0.16
 [node name="arrival" type="Marker3D" parent="."]
 position = Vector3(0, 0, 5.1)
 
+[node name="outdoor_seat_ember" type="Node3D" parent="."]
+position = Vector3(2.87, 0.44, -7.57)
+
+[node name="Approach" type="Marker3D" parent="outdoor_seat_ember"]
+position = Vector3(-0.02, -0.44, -0.93)
+
+[node name="View" type="Marker3D" parent="outdoor_seat_ember"]
+position = Vector3(-0.02, 0.79, 0.12)
+rotation_degrees = Vector3(-4, -10, 0)
+
+[node name="outdoor_seat_pine" type="Node3D" parent="."]
+position = Vector3(4.63, 0.44, -7.57)
+
+[node name="Approach" type="Marker3D" parent="outdoor_seat_pine"]
+position = Vector3(0.02, -0.44, -0.93)
+
+[node name="View" type="Marker3D" parent="outdoor_seat_pine"]
+position = Vector3(0.02, 0.79, 0.12)
+rotation_degrees = Vector3(-4, 13, 0)
+
 [node name="board" type="Marker3D" parent="."]
 position = Vector3(0, 0, -3.5)
 
