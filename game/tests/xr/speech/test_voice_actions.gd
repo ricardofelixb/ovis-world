@@ -14,9 +14,13 @@ class AudioPeer extends Peer:
 		super(id, wav)
 
 class Simulated extends Actions:
+	var driver := "Dummy"
 	var input := "wivrn.source"
 	var output := "wivrn.sink"
 	var now := 0
+
+	func audio_driver() -> String:
+		return driver
 
 	func output_device() -> String:
 		return output
@@ -212,6 +216,32 @@ func test_denied_or_unknown_microphone_never_records() -> void:
 	session.free()
 
 
+func test_pulseaudio_cannot_prove_the_selected_microphone() -> void:
+	_mount()
+	actions.driver = "PulseAudio"
+	# Godot 4.8 passes the output name to pa_stream_connect_record. Default
+	# can therefore open the PC mic without changing the reported input.
+	var opened: Array[String] = []
+	const Mic = preload("res://core/voice/mic.gd")
+	for mic: Mic in [gaze.mic, desk.mic]:
+		mic.tick.connect(func() -> void:
+			if mic.recording:
+				opened.append("PC mic" if actions.output == "Default" else actions.output))
+	for mode: String in ["roaming", "muted", "seated"]:
+		if mode == "seated":
+			_seat()
+		session.comfort.values.voice = 0 if mode == "muted" else 100
+		actions.output = "wivrn.sink" if mode == "roaming" else "Default"
+		_hold()
+		check(actions.input == "wivrn.source" and opened.is_empty() and "PulseAudio" in actions.status,
+			"refuse before opening an unverified route: %s, opened %s" % [mode, opened])
+		_release()
+		check(not actions.can_send and peer.frames.is_empty() and peer.clips.is_empty(), "no transfer on " + mode)
+		actions.cancel()
+		actions.update(frame)
+	session.free()
+
+
 func test_route_fallback_when_the_stream_opens_stops_the_mic_immediately() -> void:
 	_mount()
 	for seated: bool in [false, true]:
@@ -243,6 +273,7 @@ func _reply(confirm_id: String) -> void:
 
 func test_replay_needs_only_output_and_interrupts_the_spatial_reply() -> void:
 	_mount()
+	actions.driver = "PulseAudio"
 	frame.mic_permitted = false
 	for cause: String in ["replay", "cancel", "blur", "output", "disconnect"]:
 		frame.replay = true
