@@ -10,6 +10,8 @@ const FADE_SECONDS := 0.3
 
 @export var initial_world: StringName
 var user := Node3D.new()
+const Rig = preload("res://xr/rig.gd")
+var rig: Rig
 var world: Node3D
 var binder: DeskBinder
 var current_world_id: StringName
@@ -33,7 +35,10 @@ func _ready() -> void:
 	_curtain.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_curtain.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_curtain.color = Color(0, 0, 0, 0)
-	if not initial_world.is_empty():
+	if rig:
+		user.add_child(rig)
+		switch_to(&"meridian")
+	elif not initial_world.is_empty():
 		var saved := StringName(_session.comfort.world) if _session and _session.comfort else initial_world
 		switch_to_initial(saved, initial_world)
 
@@ -43,7 +48,7 @@ func is_switching() -> bool:
 
 
 func switch_to_initial(preferred: StringName, fallback: StringName = WorldContract.DEFAULT_WORLD) -> void:
-	if _switching:
+	if rig or _switching:
 		return
 	if not preferred.is_empty() and preferred != fallback:
 		var candidate := _load_validated(preferred, false)
@@ -64,7 +69,7 @@ func switch_to_initial(preferred: StringName, fallback: StringName = WorldContra
 
 
 func switch_to(world_id: StringName) -> void:
-	if _switching:
+	if _switching or (rig and world):
 		return
 	var next := _load_validated(world_id, true)
 	if not next:
@@ -127,10 +132,25 @@ func _swap_world() -> void:
 	if view:
 		_camera.far = view.far
 		_camera.fov = view.fov
-	_camera.make_current()
+	if not rig:
+		_camera.make_current()
 	binder = DeskBinder.new()
+	if rig:
+		binder.range_eye = rig.eye
 	world.add_child(binder)
 	binder.mount(_session, world)
+
+
+func restore_desktop() -> void:
+	if not rig:
+		return
+	# Cut directly, never fade or leave the old Desktop attached to Session.
+	world.free()
+	world = null
+	rig.free()
+	rig = null
+	_camera.make_current()
+	switch_to_initial(StringName(_session.comfort.world), initial_world)
 
 
 func _fade_to(alpha: float) -> void:

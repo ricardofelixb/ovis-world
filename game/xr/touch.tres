@@ -1,0 +1,112 @@
+[gd_resource type="OpenXRActionMap" format=3]
+
+[sub_resource type="OpenXRAction" id="aim_pose"]
+resource_name = "aim_pose"
+localized_name = "Aim Pose"
+action_type = 3
+toplevel_paths = PackedStringArray("/user/hand/left", "/user/hand/right")
+
+[sub_resource type="OpenXRAction" id="trigger"]
+resource_name = "trigger"
+localized_name = "Trigger"
+action_type = 1
+toplevel_paths = PackedStringArray("/user/hand/left", "/user/hand/right")
+
+[sub_resource type="OpenXRAction" id="grip"]
+resource_name = "grip"
+localized_name = "Grip"
+action_type = 1
+toplevel_paths = PackedStringArray("/user/hand/left", "/user/hand/right")
+
+[sub_resource type="OpenXRAction" id="stick"]
+resource_name = "stick"
+localized_name = "Stick"
+action_type = 2
+toplevel_paths = PackedStringArray("/user/hand/left", "/user/hand/right")
+
+[sub_resource type="OpenXRAction" id="stick_click"]
+resource_name = "stick_click"
+localized_name = "Stick Click"
+action_type = 0
+toplevel_paths = PackedStringArray("/user/hand/left", "/user/hand/right")
+
+[sub_resource type="OpenXRAction" id="primary"]
+resource_name = "primary"
+localized_name = "Primary"
+action_type = 0
+toplevel_paths = PackedStringArray("/user/hand/left", "/user/hand/right")
+
+[sub_resource type="OpenXRAction" id="secondary"]
+resource_name = "secondary"
+localized_name = "Secondary"
+action_type = 0
+toplevel_paths = PackedStringArray("/user/hand/left", "/user/hand/right")
+
+[sub_resource type="OpenXRActionSet" id="world"]
+resource_name = "world"
+localized_name = "World"
+actions = [SubResource("aim_pose"), SubResource("trigger"), SubResource("grip"), SubResource("stick"), SubResource("stick_click"), SubResource("primary"), SubResource("secondary")]
+
+[sub_resource type="OpenXRIPBinding" id="left_aim_pose"]
+action = SubResource("aim_pose")
+binding_path = "/user/hand/left/input/aim/pose"
+
+[sub_resource type="OpenXRIPBinding" id="left_trigger"]
+action = SubResource("trigger")
+binding_path = "/user/hand/left/input/trigger/value"
+
+[sub_resource type="OpenXRIPBinding" id="left_grip"]
+action = SubResource("grip")
+binding_path = "/user/hand/left/input/squeeze/value"
+
+[sub_resource type="OpenXRIPBinding" id="left_stick"]
+action = SubResource("stick")
+binding_path = "/user/hand/left/input/thumbstick"
+
+[sub_resource type="OpenXRIPBinding" id="left_stick_click"]
+action = SubResource("stick_click")
+binding_path = "/user/hand/left/input/thumbstick/click"
+
+[sub_resource type="OpenXRIPBinding" id="left_primary"]
+action = SubResource("primary")
+binding_path = "/user/hand/left/input/x/click"
+
+[sub_resource type="OpenXRIPBinding" id="left_secondary"]
+action = SubResource("secondary")
+binding_path = "/user/hand/left/input/y/click"
+
+[sub_resource type="OpenXRIPBinding" id="right_aim_pose"]
+action = SubResource("aim_pose")
+binding_path = "/user/hand/right/input/aim/pose"
+
+[sub_resource type="OpenXRIPBinding" id="right_trigger"]
+action = SubResource("trigger")
+binding_path = "/user/hand/right/input/trigger/value"
+
+[sub_resource type="OpenXRIPBinding" id="right_grip"]
+action = SubResource("grip")
+binding_path = "/user/hand/right/input/squeeze/value"
+
+[sub_resource type="OpenXRIPBinding" id="right_stick"]
+action = SubResource("stick")
+binding_path = "/user/hand/right/input/thumbstick"
+
+[sub_resource type="OpenXRIPBinding" id="right_stick_click"]
+action = SubResource("stick_click")
+binding_path = "/user/hand/right/input/thumbstick/click"
+
+[sub_resource type="OpenXRIPBinding" id="right_primary"]
+action = SubResource("primary")
+binding_path = "/user/hand/right/input/a/click"
+
+[sub_resource type="OpenXRIPBinding" id="right_secondary"]
+action = SubResource("secondary")
+binding_path = "/user/hand/right/input/b/click"
+
+[sub_resource type="OpenXRInteractionProfile" id="touch"]
+interaction_profile_path = "/interaction_profiles/oculus/touch_controller"
+bindings = [SubResource("left_aim_pose"), SubResource("left_trigger"), SubResource("left_grip"), SubResource("left_stick"), SubResource("left_stick_click"), SubResource("left_primary"), SubResource("left_secondary"), SubResource("right_aim_pose"), SubResource("right_trigger"), SubResource("right_grip"), SubResource("right_stick"), SubResource("right_stick_click"), SubResource("right_primary"), SubResource("right_secondary")]
+
+[resource]
+action_sets = [SubResource("world")]
+interaction_profiles = [SubResource("touch")]

@@ -27,6 +27,12 @@ var _outbound_identity := []
 var breaks := preload("breaks.gd").new()
 var pointer := Pointer.new()
 var walk := preload("walk.gd").new()
+const Rig = preload("res://xr/rig.gd")
+var rig: Rig
+var eye: Camera3D
+# XR travel owns the cover and placement; Desktop still validates the live target.
+var xr_cover: Callable # () -> void; call _visit() once covered
+var xr_place: Callable # (target: Target, approach: Vector3) -> bool
 var _motion_blur := preload("motion_blur.gd").new()
 var _desk_focus := preload("res://worlds/shared/desk_focus.gd").new()
 var _floor_plan: FloorPlan
@@ -114,7 +120,8 @@ var _turned := false
 @onready var _prefs := _session.comfort
 
 
-func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) -> void:
+func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder, xr: Rig = null) -> void:
+	rig = xr
 	_card = settings
 	_binder = binder
 	_board = binder.board
@@ -123,10 +130,14 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	Occlusion.configure(_floor_plan)
 	add_child(walk)
 	walk.setup(user, user.get_child(0) as Camera3D, _floor_plan)
-	walk.eye.make_current()
+	eye = rig.eye if rig else walk.eye
 	add_child(_motion_blur)
 	_motion_blur.setup(walk.eye)
-	if room.has_node("WorldEnvironment"):
+	if rig:
+		rig.cancelled.connect(_cancel)
+	else:
+		eye.make_current()
+	if not rig and room.has_node("WorldEnvironment"):
 		var env := room.get_node("WorldEnvironment") as WorldEnvironment
 		if env and env.camera_attributes is CameraAttributesPractical:
 			_desk_focus.setup(walk.eye, env)
@@ -145,7 +156,8 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	# Doors are opaque here (or there are none in reduced motion): step out
 	# of the lift like the first arrival. Alert jumps keep their own pose.
 	_ride.arrived.connect(func() -> void:
-		walk.arrive(_arrival.global_transform)
+		if not rig:
+			walk.arrive(_arrival.global_transform)
 		if audio:
 			audio.lift_opened()
 		_announce_floor())
@@ -179,8 +191,8 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	notice.setup(_session, updates, _binder)
 	notice.jump_requested.connect(_jump_to)
 	add_child(indicator)
-	indicator.setup(_session, _binder, notice, walk.eye)
-	lift.start(room, user, walk.eye, _session.link)
+	indicator.setup(_session, _binder, notice, eye)
+	lift.start(room, user, eye, _session.link, rig)
 	add_child(terminal)
 	terminal.setup(_session)
 	gaze_voice.name = "GazeVoice"
@@ -382,7 +394,7 @@ func _open_agents() -> void:
 func _current_agent_key() -> String:
 	if walk.seated and not _session.desk_agent_key.is_empty():
 		return _session.desk_agent_key
-	var gazed := _hit(Pointer.GamepadPointer.ray(walk.eye))
+	var gazed := _hit(Pointer.GamepadPointer.ray(eye))
 	if gazed and gazed.desk and not gazed.key.is_empty():
 		for station in _binder.stations:
 			if station.desk == gazed.desk and not station.key.is_empty():
@@ -427,7 +439,7 @@ func _open_notes(room: int, all := false) -> void:
 
 
 func _open_overview() -> void:
-	if _binder.stations.is_empty() or picker.visible or palette.visible or held.holding:
+	if rig or _binder.stations.is_empty() or picker.visible or palette.visible or held.holding:
 		return
 	_pause_for_menu()
 	if walk.seated:
@@ -1001,6 +1013,12 @@ func _process(delta: float) -> void:
 
 
 func advance(delta: float) -> void:
+	if rig:
+		if not lift.done:
+			lift.advance(delta)
+			if lift.done:
+				_announce_floor()
+		return
 	if not lift.done:
 		_motion_blur.reset()
 		lift.advance(delta)
@@ -1120,6 +1138,8 @@ func _cancel() -> void:
 
 
 func _go(point: Vector3, target: Target = null) -> void:
+	if rig:
+		return
 	lift.cancel_restore()
 	_cancel()
 	if not walk.go(point):
@@ -1164,7 +1184,7 @@ func _activate() -> void:
 
 
 func _visit_pending() -> bool:
-	return _fade.visible and (_goal or not _jump_key.is_empty() or _pending_board_focus != null)
+	return (_fade.visible or rig != null) and (_goal or not _jump_key.is_empty() or _pending_board_focus != null)
 
 
 func _interrupt_visit() -> void:
@@ -1272,7 +1292,7 @@ func _hop_start(leads: Array[_HopLead], step: int, room: int) -> String:
 			var target: Target = _people.get(lead.key)
 			if target and target.tabbable:
 				targets.append(target)
-		return pointer.cycle_start(walk.eye, targets).key if not targets.is_empty() else near[0].key
+		return pointer.cycle_start(eye, targets).key if not targets.is_empty() else near[0].key
 	if step > 0:
 		for lead in leads:
 			if lead.floor_number > _binder.current_floor:
@@ -1296,7 +1316,7 @@ func _hop_lead(step: int) -> void:
 	# The studio walls are glass. Neither a lead seen in another room nor the one
 	# last visited there counts once you stand in this one.
 	var anchor_key := ""
-	for lead: Target in [_people.get(_last_hop_key), _hit(Pointer.GamepadPointer.ray(walk.eye))]:
+	for lead: Target in [_people.get(_last_hop_key), _hit(Pointer.GamepadPointer.ray(eye))]:
 		if lead and lead.tabbable and _hop_index(leads, lead.key) != -1 and (room == -1 or lead.room == room):
 			anchor_key = lead.key
 	var origin := _hop_origin
@@ -1356,6 +1376,8 @@ func _jump_history(forward: bool) -> void:
 
 
 func _jump_to(key: String, tab_target: Target = null, record_history := true, hop: Array = []) -> void:
+	if rig and (not rig.input_active or not xr_cover.is_valid() or not xr_place.is_valid() or _visit_pending()):
+		return
 	if key.is_empty() or not lift.done or _ride.visible or _fade.visible or _card.visible or hire.visible or dismiss.visible or viewer.visible or notes.visible or held.holding or picker.visible:
 		return
 	if not _link_ready():
@@ -1382,7 +1404,10 @@ func _jump_to(key: String, tab_target: Target = null, record_history := true, ho
 	# Leaving the last desk may just have packed this one onto another floor.
 	_jump_stamp = _jump_agent_stamp(key)
 	_pending_hop = hop
-	_fade.start(_session.reduced_motion)
+	if rig:
+		xr_cover.call()
+	else:
+		_fade.start(_session.reduced_motion)
 
 
 func _can_visit(target: Target) -> bool:
@@ -1397,6 +1422,9 @@ func _can_visit(target: Target) -> bool:
 
 
 func _visit() -> void:
+	if rig and (not rig.input_active or not xr_place.is_valid() or _pending_board_focus or _jump_key.is_empty()):
+		_cancel()
+		return
 	# Hand the camera back to the player under cover.
 	overview.close()
 	if _pending_board_focus:
@@ -1434,7 +1462,12 @@ func _visit() -> void:
 			if audio:
 				audio.lift_opened()
 		var target: Target = _people.get(key)
-		if not _can_visit(target) or not walk.approach(_target_approach(target), target.bounds.get_center()):
+		if not _can_visit(target):
+			_cancel()
+			return
+		var approach := _target_approach(target)
+		var placed: bool = xr_place.call(target, approach) if rig else walk.approach(approach, target.bounds.get_center())
+		if not placed:
 			_cancel()
 			return
 		_last_hop_key = key
@@ -1463,7 +1496,7 @@ func _acknowledge_lead(key: String) -> void:
 
 
 func _arrived() -> void:
-	if not _goal:
+	if rig or not _goal:
 		return
 	var target := _goal
 	_goal = null
@@ -1510,7 +1543,7 @@ func _mouse_ray(event: InputEventMouseButton) -> Vector3:
 
 
 func _hit(ray: Vector3) -> Target:
-	var target := pointer.hit(walk.eye.global_position, ray)
+	var target := pointer.hit(eye.global_position, ray)
 	if target and target.board and _behind_desk(target, ray):
 		return null
 	return null if target == _rows and not _board.visible else target
@@ -1518,7 +1551,7 @@ func _hit(ray: Vector3) -> Target:
 
 # Only occupied and vacant desks are targets. Any other desk hides a card too.
 func _behind_desk(target: Target, ray: Vector3) -> bool:
-	var origin := walk.eye.global_position
+	var origin := eye.global_position
 	var card: Vector3 = target.contact(origin, ray)
 	for station in _binder.stations:
 		if station.desk is Binder.Lounge:
@@ -1562,7 +1595,7 @@ func _on_dismissed(agent_key: String) -> void:
 
 
 func _world_view() -> bool:
-	return _session.has_input_focus and lift.done and not _ride.visible and not _card.visible and not overview.visible
+	return not rig and _session.has_input_focus and lift.done and not _ride.visible and not _card.visible and not overview.visible
 
 
 func _live_view() -> bool:
@@ -1607,6 +1640,8 @@ func _voice_key(target: Target) -> String:
 
 # Only advance() passes elapsed time, so input events never count as dwell.
 func _sync_cursor(dwell := 0.0) -> void:
+	if rig:
+		return
 	if not is_inside_tree():
 		return
 	_update_board_view()
@@ -1683,6 +1718,8 @@ func _notification(what: int) -> void:
 
 
 func _input(event: InputEvent) -> void:
+	if rig:
+		return
 	if not _session.has_input_focus:
 		get_viewport().set_input_as_handled()
 		return

@@ -17,6 +17,8 @@ var _port: Node3D
 var _starboard: Node3D
 var _body: Node3D
 var _eye: Camera3D
+const Rig = preload("res://xr/rig.gd")
+var _rig: Rig
 var _warmup_cam: Camera3D
 var _warmup_step := 0
 var _arrival: Vector3
@@ -30,7 +32,8 @@ var _pending: StartingFloor
 @onready var _session := get_node("/root/Session") as SessionState
 
 
-func start(room: Node3D, user: Node3D, eye: Camera3D, link: Link) -> void:
+func start(room: Node3D, user: Node3D, eye: Camera3D, link: Link, rig: Rig = null) -> void:
+	_rig = rig
 	set_process_input(false)
 	_link = link
 	_body = user
@@ -38,7 +41,8 @@ func start(room: Node3D, user: Node3D, eye: Camera3D, link: Link) -> void:
 	_arrival = user.global_position
 	user.global_position += CAB
 	var shot := room.get_node_or_null("shot_arrival") as Camera3D
-	eye.fov = shot.fov if shot else 63.0
+	if not _rig:
+		eye.fov = shot.fov if shot else 63.0
 	_port = room.get_node_or_null("Studio/PortDoor") as Node3D
 	_starboard = room.get_node_or_null("Studio/StarboardDoor") as Node3D
 	var layer := CanvasLayer.new()
@@ -63,7 +67,7 @@ func start(room: Node3D, user: Node3D, eye: Camera3D, link: Link) -> void:
 	add_child(light)
 	# Pre-warm 360-degree Vulkan pipelines behind the opaque arrival curtain so
 	# first-turn camera sweeps do not stall compiling materials mid-walk.
-	if DisplayServer.get_name() != "headless" and RenderingServer.get_current_rendering_method() == "forward_plus":
+	if not _rig and DisplayServer.get_name() != "headless" and RenderingServer.get_current_rendering_method() == "forward_plus":
 		_warmup_cam = Camera3D.new()
 		_warmup_cam.fov = 115.0
 		_warmup_cam.far = 5000.0
@@ -86,13 +90,13 @@ func _finish_warmup() -> void:
 	if is_instance_valid(_warmup_cam):
 		_warmup_cam.free()
 	_warmup_cam = null
-	if is_instance_valid(_eye):
+	if not _rig and is_instance_valid(_eye):
 		_eye.make_current()
 
 
 func restore(preference: StartingFloor) -> void:
 	_pending = preference
-	set_process_input(true)
+	set_process_input(not _rig)
 
 
 func cancel_restore() -> void:
@@ -133,7 +137,7 @@ func destination(current: int) -> int:
 
 
 func advance(delta: float) -> void:
-	if done:
+	if done or (_rig and delta > 0 and not _rig.focused):
 		return
 	if _warmup_cam:
 		if _warmup_step < 4:
@@ -150,7 +154,11 @@ func advance(delta: float) -> void:
 			return
 		_finish_warmup()
 	_elapsed += delta
-	_black.color.a = 1 - smoothstep(0.04, 0.48, _elapsed)
+	var opacity := 1 - smoothstep(0.04, 0.48, _elapsed)
+	if _rig:
+		_rig.fade(opacity)
+	else:
+		_black.color.a = opacity
 	var ready := _link.state == Link.State.READY
 	var connected := ready and _link.host_state == "connected"
 	var model := connected and not _link.mirror.needs_snapshot
@@ -171,6 +179,8 @@ func advance(delta: float) -> void:
 	_digits.text = "%02d" % floor_number
 	var t := maxf(0, _elapsed - _opening) if _opening >= 0 else 0.0
 	var closed := 1 - smoothstep(0.08, 0.94, t)
+	if _rig and _session.reduced_motion:
+		closed = 0.0 if t >= 0.94 else 1.0
 	if _port and _starboard:
 		_port.position.x = 1.21 * closed
 		_starboard.position.x = -1.21 * closed
@@ -179,7 +189,8 @@ func advance(delta: float) -> void:
 	var progress := smoothstep(0.38, 1.33, t)
 	if _session.reduced_motion:
 		progress = 1.0 if t >= 0.94 else 0.0
-	_body.global_position = _arrival + CAB * (1 - progress)
+	if not _rig:
+		_body.global_position = _arrival + CAB * (1 - progress)
 	done = progress >= 1
 	if done and _saw_connected:
 		cancel_restore()
