@@ -14,6 +14,13 @@ const MAX_GRAPH_BYTES := 256 * 1024
 
 enum Request { HOLD, RELEASE, CANCEL }
 
+# pw-dump enumerates optional node parameters even though we only use the
+# graph. Accept only complete ProcessLatency ENOENT reports, never PCM errors.
+var _missing_latency := RegEx.create_from_string(
+	r"\A(?:\[E\]\[[0-9:.]+\] default +\| \[ *pw-dump\.c: *[0-9]+ on_core_error\(\)\] " +
+	r"error id:[0-9]+ seq:-?[0-9]+ res:-2 \(No such file or directory\): " +
+	r"enum params id:16 \(Spa:Enum:ParamId:ProcessLatency\) failed\n)+\z")
+
 var _launch: Callable
 var _worker := Thread.new()
 var _mutex := Mutex.new()
@@ -173,7 +180,7 @@ func _run() -> bool:
 	var route := Route.new()
 	var deadline := Time.get_ticks_msec() + TIMEOUT_MS
 	var success := false
-	while _requested() == Request.HOLD and Time.get_ticks_msec() < deadline and _healthy(monitor):
+	while _requested() == Request.HOLD and Time.get_ticks_msec() < deadline and _healthy(monitor, _missing_latency):
 		var pipe: FileAccess = monitor.stdio
 		if not route.read(pipe):
 			break
@@ -194,7 +201,7 @@ func _record(route: Route, monitor: Dictionary, recorder: Dictionary) -> bool:
 	var last := Time.get_ticks_msec()
 	var deadline := last + Mic.MAX_SECONDS * 1000
 	var total := 0
-	while _healthy(recorder) and _healthy(monitor):
+	while _healthy(recorder) and _healthy(monitor, _missing_latency):
 		var request := _requested()
 		var now := Time.get_ticks_msec()
 		if request == Request.CANCEL or now >= deadline or now - last >= TIMEOUT_MS or not route.read(graph):
@@ -218,19 +225,28 @@ func _record(route: Route, monitor: Dictionary, recorder: Dictionary) -> bool:
 			last = now
 		if request == Request.RELEASE:
 			return total > 0 and route.running and route.partial.is_empty() and not graph.get_length() \
-				and _healthy(recorder) and _healthy(monitor)
+				and _healthy(recorder) and _healthy(monitor, _missing_latency)
 		OS.delay_msec(4)
 	return false
 
 
 # pw-record can exit successfully after a stream error. Even an exit code
 # of zero or diagnostics alongside valid PCM invalidate the whole take.
-func _healthy(child: Dictionary) -> bool:
+func _healthy(child: Dictionary, allowed: RegEx = null) -> bool:
 	if child.is_empty():
 		return false
 	var pid: int = child.pid
+	if not OS.is_process_running(pid):
+		return false
 	var errors: FileAccess = child.stderr
-	return OS.is_process_running(pid) and errors.get_length() == 0
+	var size := errors.get_length()
+	if size == 0:
+		return true
+	if not allowed or size < 0 or size > 8192:
+		return false
+	var bytes := errors.get_buffer(size)
+	return bytes.size() == size and errors.get_error() == OK and not bytes.has(0) \
+		and allowed.search(bytes.get_string_from_ascii()) != null
 
 
 func _stop(child: Dictionary) -> void:
