@@ -5,6 +5,10 @@ if ! command -v bun >/dev/null; then
     echo 'VR sessions require Bun.' >&2
     exit 1
 fi
+if [[ ${1:-} == --import ]]; then
+    shift
+    exec bun tools/review/vr-session.ts "$@"
+fi
 if [[ ${1:-} == --inside ]]; then
     [[ $# == 2 && ( $2 == vr-desk || $2 == vr-arrival ) ]] || exit 1
     bun tools/review/vr-launch.ts --prepare-sockets

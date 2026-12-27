@@ -1,11 +1,9 @@
 import assert from "node:assert/strict";
 import { existsSync, mkdirSync, readFileSync, realpathSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, resolve } from "node:path";
+import { phaseStarts, runName, runRoot } from "./vr-evidence";
 
-export const phases = ["Lift and scale", "Travel and another floor", "Desk and laptop", "Voice and return to the lift"];
-export const phaseStarts = [0, 0.2, 0.4, 0.7];
-export const runRoot = "review/out/vr";
-export const runIdPattern = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const phases = ["Lift and scale", "Travel and another floor", "Desk and laptop", "Voice and return to the lift"];
 const wrapper = "tools/headless-wayland.sh";
 const sockets = ["wivrn/comp_ipc", "wivrn_comp_ipc"];
 
@@ -141,7 +139,7 @@ async function launch() {
     "Use --minutes 1 through 10 only with vr-arrival.");
   const minutes = path === "vr-arrival" ? Number(values.minutes ?? 10) : null;
   const output = values.output ?? "current";
-  assert(runIdPattern.test(output), "--output must be a run directory name using lowercase letters, digits or hyphens.");
+  assert(runName.test(output), "--output must be a run directory name using lowercase letters, digits or hyphens.");
   if (values["dry-run"]) {
     console.log(`OVIS_HEADLESS_WAYLAND=required ${[wrapper, ...godot(path)].join(" ")}`);
     if (minutes !== null) phases.forEach((phase, index) => console.log(`${minutes * 60 * phaseStarts[index]}s ${phase}`));

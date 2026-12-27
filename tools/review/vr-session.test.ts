@@ -67,7 +67,8 @@ test("rejects duplicated slots, conflicting stream rows, mixed runs and private 
 
 test("checks refresh, phase timing, duration, transport, drift and interruption", () => {
   const { run, trace } = fixture();
-  expect(summarize(run, { ...trace, refreshHz: 72 }).delivery).toBe("failed");
+  const slower = trace.slots.slice(0, 43200).map(([slot, , outcome, streams]) => [slot, Math.round(slot * 1e9 / 72), outcome, streams]);
+  expect(summarize(run, { ...trace, refreshHz: 72, slots: slower }).delivery).toBe("failed");
   expect(summarize(run, { ...trace, interrupted: true }).delivery).toBe("failed");
   expect(summarize(run, { ...trace, transport: "wired" }).delivery).toBe("failed");
   expect(summarize({ ...run, status: "interrupted" }, trace).delivery).toBe("failed");
@@ -75,5 +76,5 @@ test("checks refresh, phase timing, duration, transport, drift and interruption"
   expect(summarize({ ...run, phaseMs: [0, 120000, 240000, 410000] }, trace).delivery).toBe("failed");
   expect(summarize(run, { ...trace, endNs: 601e9 }).delivery).toBe("failed");
   const drifted = trace.slots.map(([slot, ns, outcome, streams]) => [slot, Math.round(ns * 1.00001), outcome, streams]);
-  expect(summarize(run, { ...trace, slots: drifted, endNs: 600.006e9 }).refreshDriftPpm).toBeCloseTo(10);
+  expect(summarize(run, { ...trace, slots: drifted, endNs: 600.006e9 }).refreshDriftPpm).toBeCloseTo(-10);
 });
