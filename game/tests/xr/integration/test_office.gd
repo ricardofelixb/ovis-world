@@ -227,6 +227,74 @@ func _release() -> void:
 	_tick(2)
 
 
+func test_eye_departure_and_tracking_loss_discard_takes_until_neutral() -> void:
+	_mount()
+	_opt_in()
+	_hop()
+	var key := controls._last_hop_key
+	var point := controls._people[key].bounds.get_center()
+	_aim(point)
+	_talk()
+	check(controls.gaze_voice.mic.recording, "roaming take")
+	var head := rig.eye.position
+	rig.eye.position += Vector3.RIGHT * 12
+	_tick()
+	check(not controls.gaze_voice.mic.recording, "eye left the recipient")
+	rig.eye.position = head
+	_release()
+	_aim(point)
+	_talk()
+	rig.update_view(false, false)
+	check(not controls.gaze_voice.mic.recording and not office.panel.visible, "tracking cancels synchronously")
+	rig.update_view(true, true)
+	rig.input_active = true
+	rig.right.primary = true
+	_tick(3)
+	check(not controls.gaze_voice.mic.recording and peer.clips.is_empty(), "held A ignored")
+	_release()
+	_talk()
+	session.mirror.agents[key].freshness = "stale"
+	_tick()
+	check(not controls.gaze_voice.mic.recording and peer.clips.is_empty(), "stale does not send")
+	_close()
+
+
+func _grant(key: String) -> void:
+	rig.left.trigger = 1.0
+	_tick(2)
+	rig.left.trigger = 0.0
+	_tick()
+	peer.received.emit({"type":"terminal.state", "agent_key":key, "ready":true, "input_id":"live"})
+	_tick()
+
+
+func test_desk_grant_and_enter_are_separate_from_insertion() -> void:
+	_mount()
+	_opt_in()
+	var key := _watch()
+	_talk()
+	_release()
+	check(peer.clips.is_empty() and not controls.terminal.mic.recording, "no grant, no dictation")
+	_grant(key)
+	check(_button("Drive ready") != null, "show grant in headset")
+	_talk()
+	check(controls.terminal.mic.recording and _button("MIC") != null, "dedicated desk mic")
+	_release()
+	check(peer.clips.size() == 1 and _frames("terminal.key").is_empty(), "only insertion")
+	if peer.clips:
+		peer.received.emit({"type":"voice.end", "clip_id":peer.clips[0], "error":""})
+	_tick(2)
+	check(_frames("terminal.key").is_empty(), "receipt does not submit")
+	_choose("Enter")
+	var keys := _frames("terminal.key")
+	check(keys.size() == 1 and str(keys[0].key) == "Enter" and str(keys[0].input_id) == "live", "one explicit Enter")
+	_talk()
+	rig.right.secondary = true
+	_tick()
+	check(not controls.terminal.mic.recording and peer.clips.size() == 1 and _frames("terminal.end").size() == 1, "back releases grant and discards capture")
+	_close()
+
+
 func test_roaming_hold_needs_a_visible_fresh_send_and_live_audio() -> void:
 	_mount()
 	_hop()
