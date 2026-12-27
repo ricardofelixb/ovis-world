@@ -3,6 +3,7 @@ extends CanvasLayer
 signal arrived
 
 const Picker = preload("floor_picker.gd")
+const Feedback = preload("res://core/interaction/feedback.gd")
 const Binder = preload("res://core/presentation/desk_binder.gd")
 const SessionState = preload("res://core/session.gd")
 const UiTheme = preload("res://core/ui/theme.gd")
@@ -35,7 +36,6 @@ func _init() -> void:
 	_metal.shader = preload("lift_doors.gdshader")
 	_doors.material = _metal
 	_doors.add_child(_dial)
-	_dial.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_dial.draw.connect(_draw_dial)
 	_doors.resized.connect(_layout)
 
@@ -96,9 +96,23 @@ func _commit() -> void:
 
 
 func _layout() -> void:
-	var side := minf(_doors.size.x, _doors.size.y)
-	_radius = minf(side * .4, maxf(110, side * .18))
+	if not visible:
+		return
+	# Reserve the stack up front so the chime caption can't move a latched dial.
+	var screen := _doors.size
+	var bottom := screen.y
+	for sibling in get_parent().get_children():
+		var feedback := sibling as Feedback
+		if feedback:
+			bottom = maxf(128, screen.y - feedback.caption_space())
+			break
+	var side := minf(screen.x, screen.y)
+	_radius = minf(minf(side, bottom) * .45, maxf(110, side * .18))
+	var center_y := minf(screen.y * .5, bottom - _radius - 6)
+	_dial.size = Vector2.ONE * _radius * 2
+	_dial.position = (Vector2(screen.x * .5, center_y) - _dial.size * .5).round()
 	_metal.set_shader_parameter("radius", _radius)
+	_metal.set_shader_parameter("dial_y", center_y)
 
 
 func _animate() -> void:
@@ -114,7 +128,8 @@ func _animate() -> void:
 	_metal.set_shader_parameter("glint_y", _direction * hold * .62)
 	# The two halves share lettering only within the last few pixels of travel.
 	_dial.modulate.a = 1.0 - smoothstep(0, 4, (1.0 - closed) * _doors.size.x)
-	_dial.queue_redraw()
+	if _dial.modulate.a > 0:
+		_dial.queue_redraw()
 
 
 func _draw_dial() -> void:

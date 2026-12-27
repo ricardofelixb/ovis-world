@@ -5,6 +5,7 @@ uniform float closed;
 uniform float latch;
 uniform float glint_y;
 uniform float radius;
+uniform float dial_y;
 
 // Soft strips of reflected ceiling light and sharp, turned edges.
 float strip(float distance_to_light, float width) {
@@ -71,10 +72,11 @@ void fragment() {
 	float shade = closed * (0.44 + 0.46 * strip(edge * pixel, 0.04));
 	vec3 color = vec3(0.008, 0.016, 0.02);
 	if (edge >= 0.0) {
-		float light = latch * (0.26 + 0.84 * strip(center.y * pixel - glint_y, 0.075));
+		float y = UV.y * size.y - dial_y;
+		float light = latch * (0.26 + 0.84 * strip(y * pixel - glint_y, 0.075));
 		color = panel(vec2(edge, center.y) * pixel, 0.5 * size.x * pixel, pixel, light);
 		// Each door carries half the dial. Nothing spans the open seam.
-		vec2 p = vec2(sign(center.x) * edge, center.y) / radius;
+		vec2 p = vec2(sign(center.x) * edge, y) / radius;
 		if (abs(p.x) < 1.25 && abs(p.y) < 1.3) {
 			color = indicator(p, color, 1.0 / radius, light);
 		}
