@@ -193,6 +193,44 @@ func test_trigger_reads_without_drive_then_grant_ends_on_departure() -> void:
 	_close()
 
 
+func test_laptop_waits_for_actor_and_lid_then_releases_drive_on_move() -> void:
+	_mount()
+	_opt_in()
+	_hop()
+	var key := controls._last_hop_key
+	binder.prepare_lounge()
+	var reduced := session.reduced_motion
+	session.reduced_motion = false
+	check(binder.move_lead(key, 14, map), "move to lounge")
+	var station := binder.stations[13]
+	var lid := station.desk.get_node("monitor_surface") as MeshInstance3D
+	var target := controls._people[key]
+	rig.eye.global_position = target.bounds.get_center() + station.desk.global_basis.z * 1.5 + Vector3.UP * 0.3
+	rig.eye.look_at(target.bounds.get_center())
+	_aim(target.bounds.get_center())
+	_press()
+	check(station.trip != null and session.focused_agent_key.is_empty(), "no focus during walk")
+	for i in 1800:
+		if not station.trip:
+			break
+		binder._process(1.0 / 30)
+	_press()
+	check(not lid.visible and session.focused_agent_key.is_empty(), "closed lid isn't a target")
+	for i in 30:
+		binder._process(1.0 / 30)
+	_aim(lid.global_position)
+	_press()
+	check(lid.visible and session.focused_agent_key == key, "select the open laptop")
+	_grant(key)
+	_talk()
+	check(controls.terminal.mic.recording, "live laptop grant")
+	check(binder.move_lead(key, 1, map), "leave lounge")
+	_release()
+	check(not controls.terminal.mic.recording and session.focused_agent_key.is_empty() and peer.clips.is_empty(), "seat move aborts take")
+	session.reduced_motion = reduced
+	_close()
+
+
 func test_grips_and_alert_use_live_covered_visits() -> void:
 	_mount()
 	var start := rig.global_transform
@@ -306,6 +344,34 @@ func _grant(key: String) -> void:
 	_tick()
 	peer.received.emit({"type":"terminal.state", "agent_key":key, "ready":true, "input_id":"live"})
 	_tick()
+
+
+func test_replay_stops_and_opening_a_menu_cancels_before_reentry() -> void:
+	_mount()
+	_opt_in()
+	_hop()
+	_aim(controls._people[controls._last_hop_key].bounds.get_center())
+	rig.left.primary = true
+	_tick(3)
+	check(_frames("speech.replay").size() == 1 and controls.gaze_voice.reply_active(), "one replay")
+	rig.left.primary = false
+	_tick()
+	rig.left.primary = true
+	_tick()
+	check(not controls.gaze_voice.reply_active(), "X stops speech")
+	rig.left.primary = false
+	_tick(2)
+	_talk()
+	check(controls.gaze_voice.mic.recording, "new recording")
+	controls._card.show()
+	_tick()
+	check(not controls.gaze_voice.mic.recording and not office.panel.visible, "desktop modal cancels")
+	controls._card.hide()
+	_tick(2)
+	check(not controls.gaze_voice.mic.recording, "no held restart")
+	_release()
+	check(not office.voice.can_send and peer.clips.is_empty(), "no pending send")
+	_close()
 
 
 func test_desk_grant_and_enter_are_separate_from_insertion() -> void:
