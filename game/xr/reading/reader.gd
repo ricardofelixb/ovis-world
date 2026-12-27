@@ -7,6 +7,8 @@ const Pointer = preload("res://core/interaction/pointer.gd")
 const StationPointer = preload("station_pointer.gd")
 const Target = Pointer.Interactable
 const REACH := 8.0 # DeskBinder's watch radius, also enforced at the ray origin.
+const PANEL_SIZE := Vector2(1.28, 0.72)
+const MISS := Vector2(-1, -1)
 
 # World-space aim. Pass null for an untracked pose; pressed means trigger or
 # deliberate pinch, never merely a tracked hand. Use distinct IDs for left/right.
@@ -29,6 +31,11 @@ class Aim:
 var focused_key: String:
 	get: return _key
 
+var panel := MeshInstance3D.new()
+var beam := MeshInstance3D.new()
+var panel_uv := MISS
+var _beam_material := StandardMaterial3D.new()
+var _enlarged := false
 var _session: SessionState
 var _binder: Binder
 var _eye: Camera3D
@@ -56,6 +63,20 @@ func setup(session: SessionState, binder: Binder, eye: Camera3D, pointer: Pointe
 	_input = input
 	session.input_focus_changed.connect(_input_focus_changed)
 	session.focus_changed.connect(_focus_changed)
+	session.terminal_view.painted.connect(_sync_panel)
+	var quad := QuadMesh.new()
+	quad.size = PANEL_SIZE
+	panel.mesh = quad
+	var line := BoxMesh.new()
+	line.size = Vector3(0.003, 0.003, 1)
+	beam.mesh = line
+	_beam_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	beam.material_override = _beam_material
+	for part: MeshInstance3D in [panel, beam]:
+		part.hide()
+		part.top_level = true
+		part.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		add_child(part)
 
 
 func _ready_to_read() -> bool:
@@ -111,9 +132,47 @@ func _pick() -> Target:
 	return target if _monitor(target) and _visible_from_eye(target) else null
 
 
+func _trace(distance: float, hit: bool) -> void:
+	if distance < 0.001:
+		beam.hide()
+		return
+	_beam_material.albedo_color = Color("65efd5") if hit else Color("8294a6")
+	var up := Vector3.RIGHT if absf(_ray.y) > 0.99 else Vector3.UP
+	var basis := Basis.looking_at(_ray, up)
+	basis.z *= distance
+	beam.global_transform = Transform3D(basis, _origin + _ray * distance * 0.5)
+	beam.show()
+
+
+# The ray stops on the front face in local panel coordinates, never at a
+# projected desktop pixel. No input events are pushed to the SubViewport.
+func _panel_hit() -> bool:
+	if not panel.visible:
+		return false
+	var local := panel.to_local(_origin)
+	var direction := panel.global_basis.inverse() * _ray
+	if local.z <= 0 or direction.z >= -0.0001:
+		return false
+	var distance := -local.z / direction.z
+	var point := local + direction * distance
+	var uv := Vector2(point.x, -point.y) / PANEL_SIZE + Vector2(0.5, 0.5)
+	if distance > REACH or not Rect2(0, 0, 1, 1).has_point(uv):
+		return false
+	var other := _pointer.hit(_origin, _ray, true)
+	# The desk's selection volume can surround its own enlarged display.
+	if other == _watch:
+		other = null
+	if not _pointer.unobstructed(_origin, _ray, _origin + _ray * distance, other):
+		return false
+	panel_uv = uv
+	_trace(distance, true)
+	return true
+
+
 # Sample both sources together once per frame. A held action never transfers.
 func aim(controller: Aim, hand: Aim = null) -> String:
 	_intent = null
+	panel_uv = MISS
 	var use_controller := controller and controller.valid()
 	var sample := controller if use_controller else hand
 	if not sample or not sample.valid() or not _ready_to_read():
@@ -125,9 +184,16 @@ func aim(controller: Aim, hand: Aim = null) -> String:
 	_neutral = not sample.pressed
 	_origin = sample.origin
 	_ray = sample.direction.normalized()
+	if _watch:
+		if validate() and not _panel_hit():
+			beam.hide()
+		return ""
 	var target := _pick()
 	if not target:
+		_trace(0.35, false)
 		return ""
+	var point: Vector3 = target.contact(_origin, _ray)
+	_trace(_origin.distance_to(point), true)
 	if edge:
 		_intent = target
 	return target.key
@@ -152,7 +218,9 @@ func focus_intent() -> bool:
 
 
 func _process(_delta: float) -> void:
-	validate()
+	if validate() and panel.visible and _screen.material_override != panel.material_override:
+		# Clearing an empty status restores the idle material without a paint.
+		_sync_panel()
 
 
 func validate() -> bool:
@@ -164,6 +232,51 @@ func validate() -> bool:
 		release()
 		return false
 	return true
+
+
+# Capture a reading pose once, not once per frame. Reopening places it anew.
+func enlarge(enabled: bool) -> void:
+	if not validate() or enabled == _enlarged:
+		return
+	_enlarged = enabled
+	if enabled:
+		var forward := -_eye.global_basis.z.slide(Vector3.UP).normalized()
+		if forward.is_zero_approx():
+			forward = Vector3.FORWARD
+		var center := _eye.global_position + forward * 1.05 + Vector3.DOWN * 0.12
+		panel.global_transform = Transform3D(Basis.looking_at(forward), center)
+	_sync_panel()
+
+
+func _sync_panel() -> void:
+	var view := _session.terminal_view
+	panel.visible = _enlarged and is_instance_valid(_screen) and (view.grid_size != Vector2i.ZERO or not view.notice_text().is_empty())
+	panel.material_override = _screen.material_override if panel.visible else null
+	if not panel.visible:
+		panel_uv = MISS
+
+
+func zoom(steps: int) -> void:
+	if validate():
+		_session.terminal_view.frame_monitor(steps)
+		_sync_panel()
+
+
+# Positive cells move the window right/down. Follow resumes cursor tracking.
+func scroll(cells: Vector2i) -> void:
+	if validate() and cells != Vector2i.ZERO and _session.terminal_view.grid_size != Vector2i.ZERO:
+		var crop := _session.terminal_view.monitor
+		crop.following = false
+		crop.window.position += cells
+		_session.terminal_view.frame_monitor()
+		_sync_panel()
+
+
+func follow() -> void:
+	if validate():
+		_session.terminal_view.monitor.following = true
+		_session.terminal_view.frame_monitor()
+		_sync_panel()
 
 
 # Only call on a separate, explicit dictation gesture. DeskInput owns both
@@ -179,6 +292,11 @@ func _input_focus_changed(active: bool) -> void:
 
 
 func _focus_changed(_agent_key: String) -> void:
+	_enlarged = false
+	panel_uv = MISS
+	panel.hide()
+	panel.material_override = null
+	beam.hide()
 	_watch = null
 	_key = ""
 	_identity = []
