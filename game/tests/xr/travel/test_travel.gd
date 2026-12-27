@@ -110,6 +110,27 @@ func test_glass_blocks_preview_and_cancel_or_tracking_loss_never_releases_a_jump
 	_teardown()
 
 
+func test_controller_inside_glass_shows_only_a_blocked_marker() -> void:
+	_setup(Vector3(-1, 0, 1))
+	var outside := Vector3(-1, 1.2, 1)
+	var toward := Vector3(-1, -0.14, 0)
+	var arc := travel.get_node("TravelVisuals/AimArc") as MeshInstance3D
+	var marker := travel.get_node("TravelVisuals/LandingMarker") as MeshInstance3D
+	_aim(outside, toward)
+	input.move_stick.y = 1.0
+	_tick()
+	check(travel.preview == Travel.Preview.BLOCKED and arc.visible, "show a normal blocked arc from outside glass")
+	var glass := travel.preview_point - Vector3.RIGHT * 0.005
+	_aim(glass, Vector3.LEFT)
+	_tick()
+	check(travel.preview == Travel.Preview.BLOCKED and travel.preview_point.is_equal_approx(glass)
+		and marker.visible and not arc.visible, "no empty trail when the controller is inside glass")
+	_aim(outside, toward)
+	_tick()
+	check(arc.visible and arc.mesh.get_surface_count() == 1, "the arc returns when the controller leaves glass")
+	_teardown()
+
+
 func test_snap_turns_once_at_each_angle_about_the_actual_head() -> void:
 	_setup()
 	var head := eye.global_position
