@@ -478,6 +478,8 @@ func _interact(delta: float, ray: Reader.Aim, click: bool, menu: bool) -> bool:
 			var item := panel.point(ray.origin, ray.direction)
 			if click and item >= 0:
 				_choose(Choice.EXIT if _offline else item)
+		else:
+			panel.clear_pointer()
 		return true
 	if _offline:
 		return true
@@ -489,6 +491,7 @@ func _interact(delta: float, ray: Reader.Aim, click: bool, menu: bool) -> bool:
 		return true
 	_at_lift = ray != null and _desktop._lift_panel != null and _desktop.pointer.hit(ray.origin, ray.direction) == _desktop._lift_panel
 	if click and _at_lift and not _reading:
+		reader.beam.hide()
 		travel.cancel_input()
 		_page = 0
 		_open(Menu.FLOORS)
