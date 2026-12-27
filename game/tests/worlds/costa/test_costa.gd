@@ -589,6 +589,21 @@ func test_costa_atmosphere_sea_reflections_audio_and_transitions() -> void:
 
 	atmo.capture(10.5, &"clear", false)
 	check(not curtain.visible, "Rain curtain hidden on clear Mediterranean morning")
+	check(curtain.get_aabb().position.z < -10.7, "Squall falls beyond the pool rail, not through walkers or linen")
+	var surf := audio.find_child("costa_surf*", true, false) as AudioStreamPlayer3D
+	var start := loader.user.global_position
+	audio._process(1.0)
+	var inside := surf.volume_linear
+	loader.user.global_position = Vector3(0, 0, -6.2)
+	audio._process(0.05)
+	var crossing := surf.volume_linear
+	loader.user.global_position = Vector3(8.5, 0, -8.15)
+	audio._process(1.0)
+	check(inside < crossing and crossing < surf.volume_linear and surf.volume_linear > inside * 1.3,
+		"Surf comes forward across the open arch and stays present by the loungers")
+	loader.user.global_position = start
+	audio._process(2.0)
+	check(absf(surf.volume_linear - inside) < 0.001, "Returning restores the indoor surf mix")
 	check(gi.light_data == Atmosphere.DAY, "Daytime swaps to day.lmbake")
 	check(hearth_light.visible and hearth_light.light_energy > 1.5, "Cycladic hearth glows warmly")
 	var salon_clear := salon.light_energy
