@@ -18,7 +18,8 @@ var _step := Step.IDLE
 var _deadline := 0
 var _manifest := ""
 var _native := ""
-var _owned := false
+var _linked_library := ""
+var _server_running := false
 var _next_poll := 0
 var _pairing := false
 
@@ -63,17 +64,17 @@ func _check_runtime(prefix: String) -> void:
 	_manifest = directory.path_join("openxr_wivrn.x86_64.json")
 	if not FileAccess.file_exists(_manifest):
 		_manifest = directory.path_join("openxr_wivrn.json")
-	var library := _library(prefix)
-	if library.is_empty():
+	_linked_library = _library_path()
+	if not _installed_library(prefix):
 		_fail("WiVRn's OpenXR runtime is missing or invalid. Repair WiVRn and retry.")
 		return
 	# The Linux export is x86_64. Resolve dependencies with the host loader,
 	# not ldd in the sandbox. --list does not start the runtime.
 	_step = Step.LINK
-	host.query("/lib64/ld-linux-x86-64.so.2", ["--list", library])
+	host.query("/lib64/ld-linux-x86-64.so.2", ["--list", _linked_library])
 
 
-func _library(prefix: String) -> String:
+func _library_path() -> String:
 	var file := FileAccess.open(_manifest, FileAccess.READ)
 	if not file or file.get_length() > 16384:
 		return ""
@@ -89,11 +90,15 @@ func _library(prefix: String) -> String:
 	var path: String = runtime.get("library_path")
 	if path.is_relative_path():
 		path = _manifest.get_base_dir().path_join(path)
+	return path.simplify_path()
+
+
+func _installed_library(prefix: String) -> bool:
 	for lib: String in ["lib", "lib64", "lib/x86_64-linux-gnu"]:
 		var installed := prefix.path_join(lib + "/wivrn/libopenxr_wivrn.so")
-		if path.simplify_path() == installed and FileAccess.file_exists(installed):
-			return installed
-	return ""
+		if _linked_library == installed:
+			return FileAccess.file_exists(installed)
+	return false
 
 
 func _start_dashboard() -> void:
@@ -164,28 +169,52 @@ func _process(_delta: float) -> void:
 			return
 		_status(Step.STATUS)
 	var result := host.poll()
-	if result.is_empty():
+	if not result.is_empty():
+		var ok: bool = result.code == 0
+		var output: String = result.out
+		_on_result(ok, output)
+
+
+func _on_owner(ok: bool, output: String) -> void:
+	if not ok or output not in ["b false", "b true"]:
+		_fail("Can't check WiVRn. Check busctl and the desktop session bus.")
 		return
-	var ok: bool = result.code == 0
-	var output: String = result.out
+	_server_running = output == "b true"
+	if _step == Step.RECHECK:
+		if _server_running:
+			_status(Step.STATUS)
+		else:
+			_start_dashboard()
+		return
+	_native = host.native_prefix()
+	if _native.is_empty():
+		_step = Step.FLATPAK
+		host.query("flatpak", ["info", "--show-location", APP])
+	else:
+		_check_runtime(_native)
+
+
+func _on_status(ok: bool, output: String) -> void:
+	if not ok or not _ready_headset(output):
+		_step = Step.WAIT
+		_next_poll = host.ticks() + POLL_MS
+		if ok and not _pairing:
+			_pairing = true
+			_deadline = host.ticks() + PAIRING_MS
+			progress.emit("Open WiVRn on your headset and connect. Pair in the PC dashboard if needed.")
+	elif _step != Step.CONFIRM:
+		_check_sockets()
+	elif _library_path() != _linked_library or not FileAccess.file_exists(_linked_library):
+		_fail("WiVRn's OpenXR runtime changed. Retry to check the new installation.")
+	else:
+		cancel()
+		connected.emit(_manifest)
+
+
+func _on_result(ok: bool, output: String) -> void:
 	match _step:
 		Step.OWNER, Step.RECHECK:
-			if not ok or output not in ["b false", "b true"]:
-				_fail("Can't check WiVRn. Check busctl and the desktop session bus.")
-				return
-			_owned = output == "b true"
-			if _step == Step.RECHECK:
-				if _owned:
-					_status(Step.STATUS)
-				else:
-					_start_dashboard()
-				return
-			_native = host.native_prefix()
-			if _native.is_empty():
-				_step = Step.FLATPAK
-				host.query("flatpak", ["info", "--show-location", APP])
-			else:
-				_check_runtime(_native)
+			_on_owner(ok, output)
 		Step.FLATPAK:
 			if not ok or not output.begins_with("/") or output.contains("\n"):
 				_fail("Install WiVRn on this PC and retry.")
@@ -194,23 +223,12 @@ func _process(_delta: float) -> void:
 		Step.LINK:
 			if not ok or output.is_empty() or output.contains("=> not found"):
 				_fail("Can't load WiVRn's OpenXR library on this PC. Check its dependencies.")
-			elif _owned:
+			elif _server_running:
 				_status(Step.STATUS)
 			else:
 				_check_owner(Step.RECHECK)
 		Step.STATUS, Step.CONFIRM:
-			if not ok or not _ready_headset(output):
-				_step = Step.WAIT
-				_next_poll = now + POLL_MS
-				if ok and not _pairing:
-					_pairing = true
-					_deadline = now + PAIRING_MS
-					progress.emit("Open WiVRn on your headset and connect. Pair in the PC dashboard if needed.")
-			elif _step == Step.CONFIRM:
-				cancel()
-				connected.emit(_manifest)
-			else:
-				_check_sockets()
+			_on_status(ok, output)
 		Step.SOCKETS:
 			if ok and _sockets_ready(output):
 				_status(Step.CONFIRM)
