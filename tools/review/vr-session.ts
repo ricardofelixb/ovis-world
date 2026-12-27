@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
-import { evidenceFile, jsonFile, phaseStarts, readRun, readTrace, runDirectory, type Run, type Slot, type Trace } from "./vr-evidence";
+import { captureSeconds, evidenceFile, jsonFile, phaseStarts, readRun, readTrace, runDirectory, type Run, type Slot, type Trace } from "./vr-evidence";
 
 function percentiles(samples: number[]) {
   if (!samples.length) return null;
@@ -9,9 +9,9 @@ function percentiles(samples: number[]) {
   return { p50: at(0.5), p95: at(0.95), p99: at(0.99) };
 }
 
-function measure(trace: Trace) {
+function measure(trace: Trace, durationSeconds: number) {
   const { refreshHz, slots, endNs } = trace;
-  const expected = refreshHz * 600;
+  const expected = refreshHz * durationSeconds;
   const boundaries = phaseStarts.map(fraction => Math.round(expected * fraction));
   boundaries.push(expected);
   const periodNs = endNs / expected;
@@ -51,7 +51,7 @@ function measure(trace: Trace) {
     const worstSecondFresh = Math.min(...seconds);
     return { fromSlot: from, toSlot: to, ...counts, worstSecondFresh, intervalMs: percentiles(intervals) };
   });
-  return { phases, headsetElapsedMs: endNs / 1e6, refreshDriftPpm: (600e9 / endNs - 1) * 1e6 };
+  return { phases, headsetElapsedMs: endNs / 1e6, refreshDriftPpm: (durationSeconds * 1e9 / endNs - 1) * 1e6 };
 }
 
 function hostRouteComplete(run: Run) {
@@ -62,7 +62,7 @@ function hostRouteComplete(run: Run) {
 
 function analyze(run: Run, trace?: Trace) {
   const { slots, appFrameMs, ...setup } = trace ?? {};
-  const measurements = trace?.timing === "actual" ? measure(trace) : null;
+  const measurements = trace?.timing === "actual" ? measure(trace, captureSeconds(run)) : null;
   const phases = measurements?.phases ?? [];
   const fresh = phases.reduce((total, phase) => total + phase.fresh, 0);
   const duplicateStreams = phases.reduce((total, phase) => total + phase.duplicateStreams, 0);

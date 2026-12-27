@@ -54,9 +54,13 @@ export function readRun(value: unknown): Run {
   return value as Run;
 }
 
-function validateSlots(trace: Trace) {
+export function captureSeconds(run: Run) {
+  return (run.minutes ?? 10) * 60;
+}
+
+function validateSlots(trace: Trace, durationSeconds: number) {
   const { endNs, streams, slots, timing } = trace;
-  const limit = Math.ceil(trace.refreshHz * 600);
+  const limit = trace.refreshHz * durationSeconds;
   assert(Array.isArray(slots) && slots.length <= limit, "Invalid slot count.");
   let lastSlot = -1;
   let lastNs = -1;
@@ -94,7 +98,7 @@ export function readTrace(value: unknown, run: Run): Trace {
   assert(appFrameMs === undefined || (Array.isArray(appFrameMs) && appFrameMs.length <= 300000 &&
     appFrameMs.every(ms => positive(ms, 600000))), "Invalid app frame times.");
   const trace = value as Trace;
-  validateSlots(trace);
+  validateSlots(trace, captureSeconds(run));
   return trace;
 }
 
