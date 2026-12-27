@@ -34,7 +34,9 @@ func _mount() -> void:
 		agents[key] = {"key":key, "label":"Agent " + key, "machineId":key, "workspaceId":"w", "paneId":"p",
 			"terminalId":"t", "agentKind":"pi", "attention":"waiting", "freshness":"live", "needsYou":true,
 			"previewStamp":"one", "target":{"binding":"session"}, "capabilities":{"dictate":true, "speak":true}}
-	session.mirror.apply({"type":"world.snapshot", "rev":session.mirror.rev + 1, "machines":machines, "agents":agents})
+	var snapshot := {"type":"world.snapshot", "rev":session.mirror.rev + 1, "machines":machines, "agents":agents}
+	session.mirror.apply(snapshot)
+	peer.received.emit(snapshot)
 	rig.update_view(true, true)
 	controls.advance(3)
 	controls.advance(2)
@@ -52,6 +54,44 @@ func _close() -> void:
 func _tick(count := 1) -> void:
 	for i in count:
 		controls.advance(0.016)
+
+
+func _hop(step := 1) -> void:
+	var hand := rig.right if step > 0 else rig.left
+	hand.grip = 1.0
+	_tick()
+	hand.grip = 0.0
+	_tick(4)
+
+
+func test_grips_and_alert_use_live_covered_visits() -> void:
+	_mount()
+	var start := rig.global_transform
+	var alert := controls.notice.next_target()
+	check(not alert.is_empty() and binder.floors.size() == 2, "real cross-floor alerts")
+	rig.right.stick_click = true
+	_tick()
+	check(controls._visit_pending() and controls.notice.next_target() == alert, "wait under cover before acknowledging")
+	rig.right.stick_click = false
+	rig.right.secondary = true
+	_tick()
+	check(not controls._visit_pending() and controls.notice.next_target() == alert and rig.global_transform == start, "back cancels placement")
+	rig.right.secondary = false
+	_tick(2)
+	rig.right.stick_click = true
+	_tick()
+	rig.right.stick_click = false
+	_tick(4)
+	check(controls._last_hop_key == alert and controls.notice.next_target() != alert, "alert acknowledged on landing")
+	var first := binder.current_floor
+	_hop()
+	check(first != binder.current_floor and controls._back_history == [alert], "next floor with visit history")
+	_hop(-1)
+	check(first == binder.current_floor and controls._last_hop_key == alert, "reverse the real tour")
+	var at := rig.eye.global_position * Vector3(1, 0, 1)
+	check(controls._people.has(alert) and at.is_equal_approx(controls._people[alert].approach), "live desk approach")
+	check(session.focused_agent_key.is_empty(), "no implicit focus")
+	_close()
 
 
 func test_sticks_move_the_origin_only_after_neutral_on_a_live_frame() -> void:
