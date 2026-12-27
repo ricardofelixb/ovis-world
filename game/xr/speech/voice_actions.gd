@@ -72,6 +72,10 @@ func _seat_changed(_key: String) -> void:
 	cancel()
 
 
+func audio_driver() -> String:
+	return AudioServer.get_driver_name()
+
+
 func input_device() -> String:
 	var device := AudioServer.input_device
 	# Check for stale selections before opening the stream, not every frame.
@@ -96,6 +100,10 @@ func _mic_error(frame: Frame) -> String:
 		return "Recording unavailable. Check the headset indicator."
 	if not frame.mic_permitted:
 		return "Headset microphone permission required."
+	# Godot 4.8 passes the output name to pa_stream_connect_record, even
+	# when input_device reports WiVRn. Never open that stream to probe it.
+	if audio_driver() == "PulseAudio":
+		return "Recording disabled. PulseAudio cannot verify the headset microphone."
 	var device := input_device()
 	# WiVRn publishes a PipeWire node name and a human-readable description.
 	if device not in ["wivrn.source", "WiVRn(microphone)"] or (_input and device != _input):
