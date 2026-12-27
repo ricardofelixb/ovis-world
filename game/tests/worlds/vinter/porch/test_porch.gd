@@ -2,6 +2,56 @@ extends "res://tests/case.gd"
 
 const Floor = preload("res://worlds/vinter/floor.gd")
 const Walk = preload("res://core/interaction/walk.gd")
+const World = preload("res://worlds/vinter/vinter.gd")
+
+
+func test_lake_door_clears_a_walker_and_both_chairs_look_over_ice() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var view := SubViewport.new()
+	view.own_world_3d = true
+	tree.root.add_child(view)
+	var world := (load("res://worlds/vinter/vinter.tscn") as PackedScene).instantiate() as World
+	view.add_child(world)
+	var camera := Camera3D.new()
+	world.add_child(camera)
+	camera.make_current()
+	var space := world.get_world_3d().direct_space_state
+	var walker := PhysicsShapeQueryParameters3D.new()
+	var capsule := CapsuleShape3D.new()
+	capsule.radius = 0.29
+	capsule.height = 1.75
+	walker.shape = capsule
+	for z: float in [-4.0, -5.6, -7.1, -9.0]:
+		camera.position = Vector3(1.12, 1.65, z)
+		await tree.process_frame
+		await tree.physics_frame
+		walker.transform.origin = Vector3(1.12, 0.93, -5.5)
+		walker.motion = Vector3(0, 0, -2.5)
+		var clear := space.cast_motion(walker)[0] == 1.0
+		check(clear == (z == -5.6 or z == -7.1), "Slider and collider respond on either side at %s" % z)
+		walker.transform.origin.x = -0.5
+		check(space.cast_motion(walker)[0] < 1.0, "Adjacent glass remains solid")
+	var seats := world.find_children("outdoor_seat_*", "Node3D", true, false)
+	check(seats.size() == 2, "Two upholstered lake seats")
+	var plan := Floor.new()
+	for seat: Node3D in seats:
+		var approach := seat.get_node("Approach") as Marker3D
+		var eye := seat.get_node("View") as Marker3D
+		check(approach != null and eye != null and seat.global_basis.is_orthonormal(), "Unit seat and markers")
+		var p := approach.global_position
+		check(plan.is_outdoors(p) and is_zero_approx(p.y) and is_equal_approx(p.z, -8.5)
+			and absf(p.x - seat.position.x) < 0.1, "Approach on tested aisle")
+		walker.transform.origin = p + Vector3.UP * 0.93
+		walker.motion = Vector3.ZERO
+		check(space.intersect_shape(walker).is_empty(), "Clear standing room")
+		var down := PhysicsRayQueryParameters3D.create(p + Vector3.UP, p + Vector3.DOWN * 0.05)
+		check(not space.intersect_ray(down).is_empty(), "Timber underfoot")
+		var origin := eye.global_position
+		var aim := -eye.global_basis.z
+		check(origin.y > 1.1 and origin.y < 1.35 and aim.z < -0.90, "Seated eye faces north")
+		var sight := PhysicsRayQueryParameters3D.create(origin, origin + aim * 14.0)
+		check(space.intersect_ray(sight).is_empty(), "Sightline clear of porch rails and posts")
+	view.free()
 
 
 func test_walk_to_lake_and_back_only_through_the_door() -> void:
