@@ -221,6 +221,21 @@ func test_unusable_host_runtime_and_missing_pipewire_block_flatpak_handoff() -> 
 	service.free()
 
 
+func test_do_not_hand_off_a_runtime_removed_while_pairing() -> void:
+	host.native = install("removed")
+	mount()
+	service.begin()
+	await reply("b true")
+	await reply("linked")
+	await reply('b false\nb false\ns ""')
+	await reply(READY)
+	await reply("c1ed")
+	DirAccess.remove_absolute(host.native.path_join(LIBRARY))
+	await reply(READY)
+	check(errors.size() == 1 and manifests.is_empty(), "don't pass a stale manifest to XR")
+	service.free()
+
+
 func test_unavailable_bus_is_not_a_stopped_server() -> void:
 	mount()
 	service.begin()
