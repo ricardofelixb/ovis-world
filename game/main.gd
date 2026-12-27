@@ -148,7 +148,8 @@ func _cancel_vr() -> void:
 	if transfer.active:
 		transfer.cancel()
 		set_process(false)
-		_start_host(_session)
+		if transfer.host_retired:
+			_start_host(_session)
 
 
 class InputGuard extends Node:
@@ -207,7 +208,8 @@ func _process(_delta: float) -> void:
 					_enable_entry()
 					set_process(false)
 			Transfer.Result.FAILED:
-				_start_host(_session)
+				if transfer.host_retired:
+					_start_host(_session)
 				set_process(false)
 				if _stopping:
 					_return_failed()
@@ -375,6 +377,9 @@ func stop_xr() -> void:
 
 
 func _return_failed() -> void:
+	_stopping = false
+	_automatic = false
+	xr_path = ""
 	_enable_entry()
 	_fallback("Couldn't restart the desktop renderer.")
 

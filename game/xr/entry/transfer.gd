@@ -17,13 +17,13 @@ class Processes extends RefCounted:
 		OS.kill(pid)
 
 var receiving := false
+var host_retired := false
 var active: bool:
 	get: return not _ticket.is_empty()
 var _ticket := ""
 var _processes: Processes
 var _child := -1
 var _host := -1
-var _released := false
 var _deadline := 0
 
 
@@ -40,7 +40,8 @@ func launch(manifest: String, editor := OS.has_feature("editor")) -> bool:
 		return false
 	_ticket = path
 	_deadline = Time.get_ticks_msec() + TIMEOUT_MS
-	_released = false
+	_host = -1
+	host_retired = false
 	var args := PackedStringArray()
 	if editor:
 		args.append_array(["--path", ProjectSettings.globalize_path("res://")])
@@ -95,14 +96,14 @@ func poll(stop_host: Callable, now := Time.get_ticks_msec()) -> Result:
 			cancel()
 			return Result.QUIT
 		return Result.WAIT
-	if now >= _deadline or not _processes.running(_child):
+	if now >= _deadline or not _processes.running(_child) or not DirAccess.dir_exists_absolute(_ticket):
 		cancel()
 		return Result.FAILED
-	if not _released:
+	if not host_retired:
 		if not DirAccess.dir_exists_absolute(_ticket + "/ready"):
 			return Result.WAIT
 		_host = stop_host.call()
-		_released = true
+		host_retired = true
 	if _host > 0 and _processes.running(_host):
 		return Result.WAIT
 	if DirAccess.make_dir_absolute(_ticket + "/go") != OK:
@@ -119,6 +120,9 @@ func cancel() -> void:
 		return
 	if _child > 0 and _processes.running(_child):
 		_processes.kill(_child)
+	# Only after bye: rollback must not restart beside a retiring companion.
+	if _host > 0 and _processes.running(_host):
+		_processes.kill(_host)
 	for path: String in [_ticket + "/ready", _ticket + "/go", _ticket]:
 		if DirAccess.dir_exists_absolute(path):
 			DirAccess.remove_absolute(path)
