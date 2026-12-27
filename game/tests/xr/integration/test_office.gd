@@ -521,6 +521,26 @@ func test_roaming_hold_needs_a_visible_fresh_send_and_live_audio() -> void:
 	check(devices.mic == "Desktop mic" and devices.speakers == "Desktop speakers", "restore prior devices")
 
 
+func test_lost_pipewire_source_cancels_desk_capture_before_release() -> void:
+	_mount()
+	_opt_in()
+	_grant(_watch())
+	_talk()
+	var mic := controls.terminal.mic
+	check(mic.recording and devices.pipes.monitor_pipe != null, "watching the headset while dictating")
+	if devices.pipes.monitor_pipe:
+		# The mixer still reports WiVRn. Only the graph knows the node disappeared.
+		devices.pipes.monitor_pipe.store_line('[{"id":7,"info":null}]')
+		var deadline := Time.get_ticks_msec() + 1500
+		while mic.recording and Time.get_ticks_msec() < deadline:
+			OS.delay_msec(2)
+			_tick()
+	check(not mic.recording and not mic.external_input and mic.samples == 0, "discard before A is released")
+	_release()
+	check(peer.clips.is_empty() and _frames("terminal.key").is_empty() and not _button("Enter"), "no insertion or submit after loss")
+	_close()
+
+
 func test_delayed_output_switch_waits_for_the_mixer_and_restores_desktop() -> void:
 	_mount()
 	check(devices.speakers == "WiVRn", "live setup selects headset before consent")
