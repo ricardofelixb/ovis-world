@@ -36,6 +36,8 @@ var _send_state: Array = []
 var _label := ""
 var _voice := ""
 var _clip := 0
+var _local := false
+var _pending := PackedByteArray()
 var _submitting := false
 var _preparing := false
 var _sent := false
@@ -114,7 +116,7 @@ func _replay_refusal(row: Dictionary) -> String:
 		return UNAVAILABLE
 	if not caps.get("speak"):
 		return "Voice unavailable."
-	if not _can_speak():
+	if not can_speak():
 		return "Voice is muted."
 	return ""
 
@@ -167,6 +169,8 @@ func _agent_word(count: int) -> String:
 
 func _listening_banner(seconds_left := 0) -> String:
 	var countdown := " · %ds left" % seconds_left if seconds_left > 0 else ""
+	if _local:
+		return "●  %s listening%s" % [_label, countdown]
 	if _broadcast:
 		var count := _broadcast_targets.size()
 		var total_skipped := _broadcast_excluded + _broadcast_dropped
@@ -190,6 +194,8 @@ func handle(event: InputEvent, gaze_key: String, room := -1) -> bool:
 	var key := event as InputEventKey
 	if not key or not key.pressed:
 		return false
+	if _local and (is_broadcast_key(key) or key.is_action_pressed("talk", true, true)):
+		return true
 	if is_broadcast_key(key):
 		if _clip and not _sent:
 			if _broadcast and mic.recording and not event.is_echo():
@@ -243,9 +249,124 @@ func handle(event: InputEvent, gaze_key: String, room := -1) -> bool:
 	return true
 
 
-func _begin(key: String, row: Dictionary) -> void:
+func local_take() -> bool:
+	return _local
+
+
+func recipient() -> String:
+	return _label
+
+
+func voice_status() -> String:
+	# Leave desktop shortcut hints on the desktop.
+	return _status.text.get_slice("   ·   ", 0) if _status.visible else ""
+
+
+func reply_active() -> bool:
+	return _submitting or _sent
+
+
+func replay(key: String) -> String:
+	var row := _row(key)
+	var refusal: String = SETUP_HINTS.get(_session.link.voices.get("state"), _replay_refusal(row))
+	if refusal:
+		return refusal
+	if _clip or not _session.has_input_focus or _session.desk_agent_key or not _stationary_source(key):
+		return UNAVAILABLE
+	_begin_replay(key, row)
+	return "" if _replaying else UNAVAILABLE
+
+
+func _stationary_source(key: String) -> Node3D:
+	var source := _source_for(key)
+	if not is_instance_valid(source) or not source.is_inside_tree() or source.is_queued_for_deletion():
+		return null
+	return null if _binder.stations[_binder.seating.location(key).y - 1].trip else source
+
+
+func desk_identity(key: String) -> Array:
+	var row := _row(key)
+	if row.is_empty() or row.get("refusal") or not _binder.can_drive_machine(str(row.get("machineId", ""))):
+		return []
+	var identity := _binder.identity(key)
+	var source := _stationary_source(key)
+	if identity.is_empty() or not source:
+		return []
+	# The lounge can grant input while the laptop lid is still closed.
+	var monitor := _binder.desk_for_agent(key).get_node_or_null("monitor_surface") as Node3D
+	if not monitor or not monitor.is_visible_in_tree():
+		return []
+	return [identity, source.get_instance_id(), _agent_label(row), monitor.get_instance_id()]
+
+
+func _local_refusal(key: String, row: Dictionary) -> String:
+	var refusal: String = SETUP_HINTS.get(_session.link.voices.get("state"), _refusal(row))
+	if refusal:
+		return refusal
+	if _local and not _status.is_visible_in_tree():
+		return "Recording indicator hidden. Not sent."
+	if not _session.has_input_focus or not _session.desk_agent_key.is_empty() or not _binder.can_drive_machine(str(row.machineId)):
+		return UNAVAILABLE
+	var source := _stationary_source(key)
+	if not source or (_local and (not _actor or _actor.get_ref() != source or _label != _agent_label(row))):
+		return UNAVAILABLE
+	return ""
+
+
+func begin_local(key: String) -> String:
+	var row := _row(key)
+	var refusal := _local_refusal(key, row)
+	if refusal:
+		return refusal
+	if _binder.identity(key).is_empty() or (_clip and not _sent):
+		return UNAVAILABLE
+	_begin(key, row, true)
+	return "" if _local else "Microphone unavailable. Check the recording indicator."
+
+
+func finish_local() -> bool:
+	if not _pending.is_empty() or not validate_local():
+		return false
+	if not mic.recording or mic.expired():
+		stop("Recording interrupted. Not sent.")
+		return false
+	var wav := mic.finish()
+	if not _local or wav.is_empty():
+		stop("Recording too short. Not sent.")
+		return false
+	_pending = wav
+	_set_actor_listening(false)
+	_show("Send to %s?" % _label)
+	return true
+
+
+func validate_local() -> bool:
+	if _local:
+		_validate()
+	return _local
+
+
+func send_local() -> bool:
+	if _pending.is_empty() or not validate_local():
+		return false
+	var wav := _pending
+	_pending = PackedByteArray()
+	_local = false
+	_open_talk(_row(_key), _source_for(_key))
+	if not _clip:
+		return false
+	_submit(wav)
+	return true
+
+
+func _agent_label(row: Dictionary) -> String:
+	return Board.agent_label(row).replace("\n", " ").replace("\r", " ")
+
+
+func _begin(key: String, row: Dictionary, local := false) -> void:
 	stop()
-	_label = Board.agent_label(row).replace("\n", " ").replace("\r", " ")
+	_local = local
+	_label = _agent_label(row)
 	_show(_listening_banner())
 	mic.start()
 	if not mic.recording:
@@ -258,17 +379,22 @@ func _begin(key: String, row: Dictionary) -> void:
 	_pane_identity = [row.get("machineId"), row.get("workspaceId"), row.get("paneId"), row.get("terminalId"), row.get("agentKind")]
 	_identity = _binder.identity(key)
 	_clip = SessionState.Link.next_clip()
-	var frame := {"v":1, "type":"talk.begin", "agent_key":key, "stamp":_stamp, "clip_id":_clip}
 	var source := _source_for(key) if not _identity.is_empty() else null
 	if is_instance_valid(source):
 		_actor = weakref(source)
 		_set_actor_listening(true)
-	if _can_speak() and is_instance_valid(source):
+	if not local:
+		_open_talk(row, source)
+	engaged.emit(key)
+
+
+func _open_talk(row: Dictionary, source: Node3D) -> void:
+	var frame := {"v":1, "type":"talk.begin", "agent_key":_key, "stamp":_stamp, "clip_id":_clip}
+	if can_speak() and is_instance_valid(source):
 		speaker.roaming_source = weakref(source)
-		_voice = _session.comfort.agent_voice(key, row)
+		_voice = _session.comfort.agent_voice(_key, row)
 		frame.voice = _voice
 	_session.link.send(frame)
-	engaged.emit(key)
 
 
 func _begin_broadcast(room: int) -> void:
@@ -354,7 +480,7 @@ func _begin_replay(key: String, row: Dictionary) -> void:
 	if not is_instance_valid(source):
 		_show(UNAVAILABLE, 4)
 		return
-	_label = Board.agent_label(row).replace("\n", " ").replace("\r", " ")
+	_label = _agent_label(row)
 	_key = key
 	_live_key = key
 	_stamp = row.previewStamp
@@ -435,30 +561,34 @@ func _send() -> void:
 	if wav.is_empty():
 		stop("Recording too short. Not sent.")
 	else:
-		_submitting = true
-		_preparing = true
-		if _broadcast:
-			for t: Dictionary in _broadcast_targets:
-				_call_actor(t.actor, &"set_listening", false)
-				_call_actor(t.actor, &"acknowledge_send")
-				_call_actor(t.actor, &"set_preparing", PREPARE_SUBMIT_SECONDS)
-			_show("Transcribing for %s…   ·   Esc cancel" % _broadcast_scope)
-		else:
-			_send_state = _take_state(_row(_live_key))
-			_set_actor_listening(false)
-			_acknowledge_actor()
-			_set_actor_preparing(PREPARE_SUBMIT_SECONDS)
-			_show("Transcribing for %s…   ·   Esc cancel" % _label)
-		_session.link.clip(_clip, wav)
+		_submit(wav)
 
 
-func _can_speak() -> bool:
+func _submit(wav: PackedByteArray) -> void:
+	_submitting = true
+	_preparing = true
+	if _broadcast:
+		for t: Dictionary in _broadcast_targets:
+			_call_actor(t.actor, &"set_listening", false)
+			_call_actor(t.actor, &"acknowledge_send")
+			_call_actor(t.actor, &"set_preparing", PREPARE_SUBMIT_SECONDS)
+		_show("Transcribing for %s…   ·   Esc cancel" % _broadcast_scope)
+	else:
+		_send_state = _take_state(_row(_live_key))
+		_set_actor_listening(false)
+		_acknowledge_actor()
+		_set_actor_preparing(PREPARE_SUBMIT_SECONDS)
+		_show("Transcribing for %s…   ·   Esc cancel" % _label)
+	_session.link.clip(_clip, wav)
+
+
+func can_speak() -> bool:
 	var prefs := _session.comfort
 	return prefs.number("voice") > 0 and prefs.number("master") > 0
 
 
 func _output_changed() -> void:
-	if _sent and not _can_speak():
+	if _sent and not can_speak():
 		stop("" if _replaying else "Sent to %s" % _label)
 
 
@@ -606,7 +736,11 @@ func _validate() -> void:
 				_identity = next_identity
 				promoted = true
 				break
-	var refusal := _replay_refusal(row) if _replaying else _refusal(row)
+	var refusal := ""
+	if _local:
+		refusal = _local_refusal(_key, row)
+	else:
+		refusal = _replay_refusal(row) if _replaying else _refusal(row)
 	if _preparing and _take_progressed(row):
 		_preparing = false
 		_set_actor_preparing(0.0)
@@ -641,6 +775,8 @@ func _receive(frame: Dictionary) -> void:
 		return
 	if frame.type == "link.state":
 		_validate()
+	elif _local:
+		return
 	elif frame.type == "voice.end" and frame.clip_id == _clip:
 		if _broadcast:
 			for t: Dictionary in _broadcast_targets:
@@ -664,13 +800,13 @@ func _receive(frame: Dictionary) -> void:
 			var keep_grace := _preparing and not _take_progressed(_row(_live_key))
 			_preparing = keep_grace
 			_set_actor_preparing(PREPARE_AFTER_SEND_SECONDS if keep_grace else 0.0)
-			if _voice.is_empty() or not _can_speak():
+			if _voice.is_empty() or not can_speak():
 				_clip = 0 # Delivery is complete. Local cleanup must not cancel it.
 				stop("Sent to %s" % _label, keep_grace)
 			else:
 				_show("Sent to %s   ·   Esc stop reply" % _label, 4)
 	elif frame.type == "voice.reply.text" and _sent and frame.agent_key == _key and frame.confirm_id == _confirm_id():
-		if not _can_speak():
+		if not can_speak():
 			stop()
 		elif frame.get("error"):
 			var err := str(frame.error)
@@ -723,7 +859,9 @@ func _show(text: String, seconds := 0.0) -> void:
 
 
 func stop(message := "", keep_preparing := false) -> void:
-	var cancel := _clip != 0
+	var cancel := _clip != 0 and not _local
+	_local = false
+	_pending.clear()
 	_clip = 0
 	_submitting = false
 	_preparing = false
@@ -779,6 +917,8 @@ func _exit_tree() -> void:
 		_call_actor(t.actor, &"set_listening", false)
 		_call_actor(t.actor, &"set_preparing", 0.0)
 	_broadcast_targets = []
-	if _clip and _session.link.state == SessionState.Link.State.READY:
+	if _clip and not _local and _session.link.state == SessionState.Link.State.READY:
 		_session.link.send({"v":1, "type":"voice.cancel"})
+	_pending.clear()
+	_local = false
 	_clip = 0
