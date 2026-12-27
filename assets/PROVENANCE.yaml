@@ -19,7 +19,7 @@ assets/samples/sample_desk.json: {original: true, sha256: e3afc5dbe5d0257f87e410
 art/meridian/studio.blend: {original: true, sha256: e10f77834e034253f7c74629ae4b7da7f8af2698a80d9c5a1ea061ad1fa479fe}
 assets/meridian/studio.glb: {original: true, sha256: e411e909dbc1039454e7e9ba92f9e325eeb1d21f9881b12c9a1ca6031e6190bd}
 assets/meridian/studio.json: {original: true, sha256: 55173cd832652153c9741fac53dfad7427fe538168ac079a63fb47c9fa685c28}
-game/worlds/meridian/studio.scn: {original: true, sha256: 577f813c5d0ed0b8c40c3fad21f48cc99345353b463f32aeb49d117eebbe0326}
+game/worlds/meridian/studio.scn: {original: true, sha256: 13431592e123fd4cefa002425dff31f0eb9ff39d6492e0db2cc9a082162b26e4}
 
 # Selva pavilion. Original geometry from art/selva/build_pavilion.py, packed with art/selva/pack_pavilion.gd.
 art/selva/pavilion.blend: {original: true, sha256: 0b0cd426ec35f7938fc932ff85ba72a4fa5e18808335eae9ceee6c60bfece38d}

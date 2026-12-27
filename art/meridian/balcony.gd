@@ -22,6 +22,7 @@ func build(studio: Node) -> void:
 	studio.add_child(deck)
 	deck.owner = studio
 	_shell()
+	_cafe()
 	_commit()
 	for hand: int in [-1, 1]:
 		_batch.clear()
@@ -39,7 +40,7 @@ func build(studio: Node) -> void:
 			var item := child as MeshInstance3D
 			item.layers = District.DISTRICT_LAYER
 			# Let Atmosphere override the emissive surface with its house circuit.
-			if item.material_override:
+			if item.material_override and item.material_override == _light:
 				item.mesh.surface_set_material(0, item.material_override)
 				item.material_override = null
 
@@ -86,6 +87,81 @@ func _shell() -> void:
 		_box(BRASS, Vector3(x, 0.56, -9.25), Vector3(0.78, 0.032, 4.19))
 		_box(_bronze, Vector3(x, 0.58, -9.25), Vector3(0.73, 0.02, 4.14))
 		_solid(Vector3(x, 0.56, -9.25), Vector3(0.82, 1.12, 4.5))
+
+
+func _cafe() -> void:
+	var chairs: Array[Dictionary] = []
+	for side: int in [-1, 1]:
+		var x := -0.4 + 0.95 * side
+		var yaw := 0.21 * side
+		chairs.append({"x": x, "z": -8.62, "yaw": PI + yaw, "seats": 1,
+			"dye": "4f796d" if side < 0 else "c6613b", "throws": ["f2d4a4"]})
+		var seat := Node3D.new()
+		seat.name = "outdoor_seat_olive" if side < 0 else "outdoor_seat_ember"
+		seat.position = Vector3(x, 0.52, -8.77)
+		_wall.add_child(seat)
+		var approach := Marker3D.new()
+		approach.name = "Approach"
+		approach.position = Vector3(0, -0.52, -1.58)
+		seat.add_child(approach)
+		var eye := Marker3D.new()
+		eye.name = "View"
+		eye.position = Vector3(0, 0.73, 0.1)
+		eye.rotation = Vector3(-0.025, yaw, 0)
+		seat.add_child(eye)
+		var garden := Vector3(1.5 + side * 4.05, 0.59, -9.25)
+		_plant(preload("res://decor/botany/olive.tscn"), garden + Vector3.BACK * side, 0.85, side)
+		_plant(preload("res://decor/botany/monstera.tscn"), garden - Vector3.BACK * side * 1.4, 0.77, 2 * side)
+		_plant(preload("res://decor/botany/monstera.tscn"), garden, 0.55, -0.9 * side)
+	preload("../furniture/upholstery.gd").new().build_mounted(_wall, chairs, WOOD, BRASS)
+	_wall.get_node("Sofa").name = "GardenChairs"
+	_wall.get_node("Pillows").name = "Throws"
+	# Honed stone on a spun pedestal, with an inset brass edge and two demitasses.
+	var table := Vector3(-0.4, 0, -9.31)
+	_solid(table + Vector3.UP * 0.34, Vector3(0.82, 0.68, 0.82))
+	_turn(_bronze, table + Vector3.UP * 0.025, 0.26, 0.05, 0.21)
+	_turn(BRASS, table + Vector3.UP * 0.33, 0.067, 0.6, 0.046)
+	_turn(BRASS, table + Vector3.UP * 0.634, 0.413, 0.016)
+	_turn(STONE, table + Vector3.UP * 0.66, 0.41, 0.036)
+	var glaze := StandardMaterial3D.new()
+	glaze.albedo_color = Color("457777")
+	glaze.roughness = 0.23
+	for side: int in [-1, 1]:
+		var cup := table + Vector3(side * 0.218, 0.678, side * 0.055)
+		_turn(glaze, cup + Vector3.UP * 0.008, 0.07, 0.016, 0.093)
+		_turn(glaze, cup + Vector3.UP * 0.055, 0.036, 0.078, 0.054)
+		_turn(BRASS, cup + Vector3.UP * 0.094, 0.055, 0.003)
+		_turn(_bronze, cup + Vector3.UP * 0.096, 0.05, 0.002)
+		_box(glaze, cup + Vector3(side * 0.06, 0.06, 0), Vector3(0.04, 0.034, 0.015))
+	var lamp := table + Vector3(0, 0.68, -0.18)
+	_turn(BRASS, lamp + Vector3.UP * 0.014, 0.081, 0.028)
+	_turn(_light, lamp + Vector3.UP * 0.102, 0.072, 0.15)
+	_turn(BRASS, lamp + Vector3.UP * 0.183, 0.083, 0.018, 0.07)
+	_turn(BRASS, lamp + Vector3.UP * 0.203, 0.019, 0.024)
+	_pool(lamp + Vector3.UP * 0.25, 2.9, 1.65)
+	_pool(Vector3(3, 3.24, -9.25), 4.6, 3.8)
+
+
+func _plant(scene: PackedScene, at: Vector3, size: float, yaw: float) -> void:
+	var plant := scene.instantiate() as MeshInstance3D
+	plant.position = at
+	plant.scale = Vector3.ONE * size
+	plant.rotation.y = yaw
+	plant.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+	plant.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_wall.add_child(plant)
+
+
+func _pool(at: Vector3, reach: float, energy: float) -> void:
+	var pool := OmniLight3D.new()
+	pool.position = at
+	pool.light_color = Color("ffcb92")
+	pool.light_energy = energy
+	pool.light_cull_mask = District.DISTRICT_LAYER
+	pool.omni_range = reach
+	pool.distance_fade_enabled = true
+	pool.distance_fade_begin = 10
+	_wall.add_child(pool)
 
 
 func _slider(hand: int) -> void:
