@@ -8,9 +8,11 @@ const Room = preload("res://worlds/meridian/meridian.tscn")
 
 class AudioPeer extends Peer:
 	var bytes := 0
+	var last_wav := PackedByteArray()
 
 	func clip(id: int, wav: PackedByteArray) -> void:
 		bytes = wav.size()
+		last_wav = wav
 		super(id, wav)
 
 class Simulated extends Actions:
@@ -239,6 +241,262 @@ func test_pulseaudio_cannot_prove_the_selected_microphone() -> void:
 		check(not actions.can_send and peer.frames.is_empty() and peer.clips.is_empty(), "no transfer on " + mode)
 		actions.cancel()
 		actions.update(frame)
+	session.free()
+
+
+# Only the two pipes are faked. Each shell waits on stdin so the test also
+# exercises nonblocking reads and termination of otherwise live children.
+class FakePipeWire:
+	const GRAPH := '[{"id":7,"type":"PipeWire:Interface:Node","info":{"state":"running","props":{"node.name":"wivrn.source","media.class":"Audio/Source","object.serial":1234}}},{"id":8,"type":"PipeWire:Interface:Node","info":{"state":"running","props":{"node.name":"wivrn.sink","media.class":"Audio/Sink","object.serial":5678}}}]'
+	const NO_PROCESS_LATENCY := "[E][21:53:29.484208] default      | [       pw-dump.c: 1509 on_core_error()] error id:33 seq:117 res:-2 (No such file or directory): enum params id:16 (Spa:Enum:ParamId:ProcessLatency) failed\n"
+	var monitor_stderr := ""
+	var recorder_stderr := ""
+	var graph := GRAPH
+	var recorder := "printf '%s' \"$1\"; read -r stop"
+	var commands: Array[PackedStringArray] = []
+	var pids: Array[int] = []
+	var monitor_pipe: FileAccess
+	var recorder_pipe: FileAccess
+
+	func launch(path: String, args: PackedStringArray, blocking: bool) -> Dictionary:
+		if blocking:
+			return {}
+		var invocation := PackedStringArray([path]) + args
+		commands.append(invocation)
+		var monitor := "/usr/bin/pw-dump" in invocation
+		var watch := "printf '%s\\n' \"$1\"; read -r change; printf '%s\\n' \"$change\"; read -r stop"
+		var report := "printf '%s' \"$2\" >&2; "
+		var command := ["-c", report + watch, "monitor", graph, monitor_stderr] if monitor else ["-c", report + recorder, "recorder", "Az".repeat(4000), recorder_stderr]
+		var child := OS.execute_with_pipe("/bin/sh", command, false)
+		pids.append(child.pid)
+		if monitor:
+			monitor_pipe = child.stdio
+		else:
+			recorder_pipe = child.stdio
+		return child
+
+	func stopped() -> bool:
+		return not pids.any(func(pid: int) -> bool: return DirAccess.dir_exists_absolute("/proc/%d" % pid))
+
+
+func _wait_for_pcm() -> void:
+	var mic := desk.mic if frame.seated else gaze.mic
+	for i in 90:
+		if not actions.mic_active or mic.samples >= 4000:
+			return
+		await (Engine.get_main_loop() as SceneTree).process_frame
+		actions.update(frame)
+
+
+func _finish_capture() -> void:
+	_release()
+	for i in 90:
+		if not actions.mic_active:
+			return
+		await (Engine.get_main_loop() as SceneTree).process_frame
+		actions.update(frame)
+
+
+func test_pipewire_hold_targets_only_the_live_serial_and_sends_exact_pcm_on_confirmation() -> void:
+	if OS.get_name() != "Linux":
+		return
+	_mount()
+	var fake := FakePipeWire.new()
+	actions.driver = "PulseAudio"
+	actions.use_pipewire(fake.launch)
+	gaze.mic.stream = AudioStreamGenerator.new()
+	frame.talk = true
+	actions.update(frame)
+	await _wait_for_pcm()
+	check(actions.mic_active and not gaze.mic.playing and gaze.mic.samples == 4000, "external PCM only: " + actions.status)
+	await _finish_capture()
+	check(actions.can_send and peer.clips.is_empty(), "release only offers Send: " + actions.status)
+	_send()
+	check(peer.clips.size() == 1 and peer.bytes == 8044 and peer.last_wav.decode_u32(24) == 16000
+		and peer.last_wav.decode_u16(22) == 1 and peer.last_wav.slice(44) == "Az".repeat(4000).to_ascii_buffer(), "unaltered mono s16 WAV")
+	check(fake.commands.size() == 2, "one monitor and one capture")
+	if fake.commands.size() == 2:
+		# PipeWire applies PIPEWIRE_NODE, PIPEWIRE_PROPS and user stream.rules
+		# after --target. Only use the launcher's socket and stock config.
+		# In the private runtime dir there is no session bus for optional
+		# realtime scheduling. Stream and graph diagnostics must stay on.
+		var environment := PackedStringArray(["/usr/bin/env", "-i", "XDG_RUNTIME_DIR=" + OS.get_environment("XDG_RUNTIME_DIR"),
+			"PIPEWIRE_CONFIG_DIR=/usr/share/pipewire", "PIPEWIRE_DEBUG=mod.rt:0"])
+		check(fake.commands[0] == environment + PackedStringArray(["/usr/bin/pw-dump", "--monitor", "--raw", "--no-colors", "wivrn.*"]), "watch live WiVRn nodes in isolation")
+		check(fake.commands[1].slice(0, environment.size()) == environment, "block inherited recording overrides")
+		var record := fake.commands[1].slice(environment.size())
+		check(record.slice(0, 6) == PackedStringArray(["/usr/bin/stdbuf", "-o0", "/usr/bin/pw-record", "--target", "1234", "--properties"]), "serial, never id or default")
+		check(record[6] == JSON.stringify({"node.dont-fallback":true, "node.dont-reconnect":true, "node.dont-move":true, "node.follow-default-target":false}), "pin the route")
+		check(record.slice(7) == PackedStringArray(["--raw", "--rate", "16000", "--channels", "1", "--format", "s16", "--sample-count", "4800000", "-"]), "bounded stdout only")
+	session.free()
+
+
+func test_pipewire_ignores_unrelated_graph_objects_but_not_headset_changes() -> void:
+	if OS.get_name() != "Linux":
+		return
+	_mount()
+	var fake := FakePipeWire.new()
+	actions.use_pipewire(fake.launch)
+	var port := '{"id":9,"type":"PipeWire:Interface:Port","info":{"props":{"object.path":"wivrn.sink:playback_0","node.id":8}}}'
+	var other := '{"id":10,"type":"PipeWire:Interface:Node","info":{"state":"running","props":{"node.name":"wivrn.other","object.serial":7890}}}'
+	for snapshot: String in [fake.GRAPH.trim_suffix("]") + "," + port + "]", fake.GRAPH + '\n[{"id":9,"info":null}]',
+			fake.GRAPH + "\n[" + other + "]"]:
+		fake.graph = snapshot
+		_hold()
+		await _wait_for_pcm()
+		await _finish_capture()
+		check(actions.can_send and peer.clips.is_empty(), "unrelated graph entry blocked Send: " + snapshot)
+		actions.cancel()
+		actions.update(frame)
+	session.free()
+
+
+func test_pipewire_lifetime_requires_visible_permission_and_live_headset_even_when_muted() -> void:
+	if OS.get_name() != "Linux":
+		return
+	_mount()
+	var fake := FakePipeWire.new()
+	actions.driver = "PulseAudio"
+	actions.use_pipewire(fake.launch)
+	session.comfort.values.voice = 0
+	for cause: String in ["permission", "indicator", "input", "output", "opening"]:
+		match cause:
+			"permission": frame.mic_permitted = false
+			"indicator": frame.indicator_visible = false
+			"input": actions.input = "Default"
+			"output": actions.output = "Default"
+			"opening": gaze.mic.tick.connect(func() -> void: actions.output = "Default", CONNECT_ONE_SHOT)
+		_hold()
+		check(not actions.mic_active and not actions.status.is_empty(), "refuse immediately: " + cause)
+		_release()
+		frame.mic_permitted = true
+		frame.indicator_visible = true
+		actions.input = "wivrn.source"
+		actions.output = "wivrn.sink"
+		actions.update(frame)
+	check(fake.commands.is_empty(), "no launch without all gates")
+	for cause: String in ["permission", "indicator", "output", "focus", "cancel", "exit"]:
+		_hold()
+		check(gaze.mic.samples == 0, "no shared Record bus frames")
+		await _wait_for_pcm()
+		check(gaze.mic.samples == 4000, "record before " + cause)
+		match cause:
+			"permission": frame.mic_permitted = false
+			"indicator": frame.indicator_visible = false
+			"output": actions.output = "Default"
+			"focus": session.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+			"cancel": actions.cancel()
+			"exit":
+				session.free()
+				check(fake.stopped(), "reap both children at exit")
+				break
+		_release()
+		check(not gaze.mic.recording and gaze.mic.samples == 0 and not actions.can_send, "discard on " + cause)
+		for i in 30:
+			await (Engine.get_main_loop() as SceneTree).process_frame
+			if fake.stopped():
+				break
+		check(fake.stopped(), "prompt cleanup without further input: " + cause)
+		frame.mic_permitted = true
+		frame.indicator_visible = true
+		actions.output = "wivrn.sink"
+		session.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+		actions.update(frame)
+	check(peer.clips.is_empty(), "no interrupted audio sent")
+
+
+func test_pipewire_only_tolerates_missing_process_latency_on_the_monitor() -> void:
+	if OS.get_name() != "Linux":
+		return
+	_mount()
+	var fake := FakePipeWire.new()
+	actions.use_pipewire(fake.launch)
+	var optional := fake.NO_PROCESS_LATENCY
+	for diagnostic: String in [optional.repeat(2), optional + "stream error\n", optional.replace("res:-2 ", "res:-5 "),
+			optional.trim_suffix("\n"), ""]:
+		fake.monitor_stderr = diagnostic
+		fake.recorder_stderr = optional if diagnostic.is_empty() else ""
+		_hold()
+		await _wait_for_pcm()
+		await _finish_capture()
+		check(actions.can_send == (diagnostic == optional.repeat(2)), "only complete optional monitor diagnostics allow Send: " + diagnostic)
+		check(peer.clips.is_empty() and fake.stopped(), "no implicit send or surviving processes")
+		actions.cancel()
+		actions.update(frame)
+	session.free()
+
+
+func test_pipewire_refuses_unverified_nodes_before_starting_the_recorder() -> void:
+	if OS.get_name() != "Linux":
+		return
+	_mount()
+	var fake := FakePipeWire.new()
+	actions.use_pipewire(fake.launch)
+	var graph := fake.GRAPH
+	var source := graph.get_slice('},{', 0) + '}'
+	for bad: String in ["[]", "malformed", source + "]", source + "," + graph.substr(1),
+			graph.replace("wivrn.source", "webcam"), graph.replace("Audio/Source", "Audio/Sink"),
+			graph.replace("1234", "0"), graph.replace("1234", "-1"), graph.replace("1234", "5678"),
+			graph.replace('"id":7', '"id":8'), graph.replace("running", "error")]:
+		fake.graph = bad
+		var before := fake.commands.size()
+		frame.talk = true
+		actions.update(frame)
+		await _wait_for_pcm()
+		await _finish_capture()
+		check(fake.commands.size() == before + 1 and fake.stopped() and "WiVRn" in actions.status,
+			"ambiguous graph must not open a recorder: " + bad)
+		check(not actions.can_send and peer.clips.is_empty(), "no fallback")
+		actions.cancel()
+		actions.update(frame)
+	session.free()
+
+
+func test_pipewire_requires_an_uninterrupted_route_before_inserting_at_a_desk() -> void:
+	if OS.get_name() != "Linux":
+		return
+	_mount()
+	_seat()
+	var fake := FakePipeWire.new()
+	actions.driver = "PulseAudio"
+	actions.use_pipewire(fake.launch)
+	for cause: String in ["removed", "sink removed", "renamed", "source", "sink", "stream error", "exited", "suspended", "recovered"]:
+		actions.update(frame)
+		fake.recorder = "printf '%s' \"$1\"; read -r stop"
+		if cause == "stream error":
+			fake.recorder += "; printf denied >&2; read -r stop"
+		frame.talk = true
+		actions.update(frame)
+		await _wait_for_pcm()
+		check(desk.mic.samples == 4000 and not gaze.mic.recording, "desk PCM before " + cause)
+		if desk.mic.samples != 4000:
+			break
+		match cause:
+			"removed": fake.monitor_pipe.store_line('[{"id":7,"info":null}]')
+			"sink removed": fake.monitor_pipe.store_line('[{"id":8,"info":null}]')
+			"renamed": fake.monitor_pipe.store_line(fake.GRAPH.replace("wivrn.source", "wivrn.other"))
+			"source": fake.monitor_pipe.store_line(fake.GRAPH.replace("1234", "9876"))
+			"sink": fake.monitor_pipe.store_line(fake.GRAPH.replace("5678", "9876"))
+			"stream error", "exited": fake.recorder_pipe.store_line("stop")
+			"suspended": fake.monitor_pipe.store_line(fake.GRAPH.replace("running", "suspended"))
+		if cause != "recovered":
+			for i in 20:
+				await (Engine.get_main_loop() as SceneTree).process_frame
+				actions.update(frame)
+				if not actions.can_cancel:
+					break
+			check(not actions.can_cancel and "WiVRn" in actions.status, "stop while held on " + cause)
+		await _finish_capture()
+		check(fake.stopped() and desk.mic.samples == 0, "both children reaped and PCM cleared: " + cause)
+		if cause != "recovered":
+			check(peer.clips.is_empty() and not actions.can_send and desk.dictation == Desk.Dictation.NONE, "discard on " + cause)
+			continue
+		check(peer.clips.size() == 1 and peer.last_wav.slice(44) == "Az".repeat(4000).to_ascii_buffer(), "next deliberate take inserts once")
+		if peer.clips.size() == 1:
+			_receipt(peer.clips[0])
+			check(actions.can_send and _keys().is_empty(), "transcription does not submit")
+			_enter()
+			check(_keys().size() == 1 and str(_keys()[0].key) == "Enter", "confirmed terminal line")
 	session.free()
 
 
