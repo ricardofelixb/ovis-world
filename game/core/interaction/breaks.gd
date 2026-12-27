@@ -1,6 +1,6 @@
 extends CanvasLayer
 
-signal requested(key: String, destination: int)
+signal requested(key: String, destination: int, visit: bool)
 signal unavailable(message: String)
 signal hire_requested(identity: Array)
 
@@ -103,7 +103,7 @@ func vacancy(identity: Array) -> void:
 	for station in binder.stations:
 		if binder.seating.can_return(station.key, number):
 			_option("Call back   ·   " + _name(station.key), _confirm.bind(station.key, number,
-				binder.identity(station.key), []))
+				binder.identity(station.key), [], true))
 	if _actions.is_empty():
 		hire_requested.emit(identity)
 		return
@@ -111,7 +111,7 @@ func vacancy(identity: Array) -> void:
 	_show_options("Desk %02d" % number)
 
 
-func toggle(key: String) -> void:
+func toggle(key: String, visit := true) -> void:
 	var place := binder.seating.location(key)
 	if place.x != binder.current_floor or binder.identity(key).is_empty() or key != binder.seating.lead_for(key):
 		return
@@ -133,28 +133,28 @@ func toggle(key: String) -> void:
 			best = n
 			distance = gap
 	if best:
-		requested.emit(key, best)
+		requested.emit(key, best, visit)
 	elif recall:
-		_swap(key)
+		_swap(key, visit)
 	else:
 		unavailable.emit("All lounge seats are taken")
 
 
-func _swap(key: String) -> void:
+func _swap(key: String, visit: bool) -> void:
 	for n in range(1, DESKS + 1):
 		var other := binder.stations[n - 1].key
 		if other and binder.seating.can_return(key, n):
 			_option("Desk %02d   ·   %s" % [n, _name(other)], _confirm.bind(key, n,
-				binder.identity(key), binder.identity(other)))
+				binder.identity(key), binder.identity(other), visit))
 	if _actions.is_empty():
 		unavailable.emit("No desk for this workspace. Press E to use the laptop.")
 	else:
 		_show_options("Swap seats with " + _name(key))
 
 
-func _confirm(key: String, number: int, original: Array, other: Array) -> void:
+func _confirm(key: String, number: int, original: Array, other: Array, visit: bool) -> void:
 	var occupant := binder.seating.occupant(binder.current_floor, number)
 	if original.is_empty() or binder.identity(key) != original or binder.identity(occupant) != other:
 		unavailable.emit("Seats changed. Choose again.")
 		return
-	requested.emit(key, number)
+	requested.emit(key, number, visit)

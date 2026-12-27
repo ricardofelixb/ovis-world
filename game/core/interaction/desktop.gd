@@ -428,7 +428,7 @@ func _overview_desk(number: int) -> void:
 		overview.return_to_eye()
 
 
-func _move_lead(key: String, destination: int) -> void:
+func _move_lead(key: String, destination: int, visit: bool) -> void:
 	var occupant := _binder.seating.occupant(_binder.current_floor, destination)
 	_cancel()
 	walk.stop()
@@ -437,8 +437,9 @@ func _move_lead(key: String, destination: int) -> void:
 			or not _binder.move_lead(key, destination, walk.get_navigation_map()):
 		feedback.caption("Seat unavailable")
 		return
-	if destination <= Binder.Seating.DESKS and _people.has(key):
-		_fade_to(_people[key])
+	if destination <= Binder.Seating.DESKS:
+		if visit and _people.has(key):
+			_fade_to(_people[key])
 	else:
 		_outbound = key
 		_outbound_identity = _binder.identity(key)
@@ -1712,13 +1713,13 @@ func _handle(event: InputEvent) -> bool:
 			if chord.pressed and not chord.echo:
 				var target := _action_target() if _roaming() else null
 				if walk.seated:
-					breaks.toggle(_session.desk_agent_key)
+					breaks.toggle(_session.desk_agent_key, false)
 				elif target and target.tabbable and target.desk:
-					breaks.toggle(target.key)
+					breaks.toggle(target.key, false)
 				elif _people.has(_outbound) and _binder.identity(_outbound) == _outbound_identity:
 					var slot := _binder.seating.location(_outbound).y
 					if slot > Binder.Seating.DESKS and _binder.stations[slot - 1].trip:
-						breaks.toggle(_outbound)
+						breaks.toggle(_outbound, false)
 			return true
 	if walk.seated and not _fade.visible and terminal.handle(event):
 		return true
