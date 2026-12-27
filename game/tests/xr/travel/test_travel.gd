@@ -389,6 +389,41 @@ func test_real_desk_target_is_reused_but_never_activated_by_travel() -> void:
 	_teardown()
 
 
+func test_startup_overflow_laptop_previews_and_lands_with_a_stale_cached_approach() -> void:
+	_setup()
+	var office := Office.new()
+	var extra := {}
+	for i in 17:
+		var key := "extra%02d" % i
+		extra[key] = {"key":key, "machineId":"m1", "workspaceId":"w1", "workspaceLabel":"Garden",
+			"paneId":key, "terminalId":key, "agentKind":"pi", "freshness":"live", "attention":"working"}
+	office._office(&"meridian", extra)
+	var desk_map := office._navigation_map()
+	var desktop := office.controls
+	travel.bind_floor(desktop.walk, desktop.walk.floor_plan, desktop.pointer)
+	var target := desktop._people["extra12"]
+	var cached := target.approach
+	var from := Vector3(-13.1, 1.3, 2.95)
+	origin.position = from * Vector3(1, 0, 1) - eye.position * Vector3(1, 0, 1)
+	_aim(from, from.direction_to(target.bounds.get_center()))
+	_tick()
+	input.move_stick.y = 1.0
+	_tick()
+	var preview := travel.preview
+	var landing := travel.preview_point
+	input.move_stick = Vector2.ZERO
+	_tick()
+	check(target.approach == cached, "XR leaves the desktop cache alone")
+	var canonical := desktop._target_approach(target)
+	check(cached.distance_to(canonical) > 0.015, "startup approach really predates navigation sync")
+	check(preview == Travel.Preview.VALID and landing.is_equal_approx(canonical),
+		"the startup laptop previews the live desktop approach, got %s at %s instead of %s" % [preview, landing, canonical])
+	check(_head_at(canonical) and office.session.focused_agent_key.is_empty(), "release lands without activating the laptop")
+	office._teardown()
+	NavigationServer3D.free_rid(desk_map)
+	_teardown()
+
+
 func test_landing_on_a_disconnected_navigation_island_is_blocked() -> void:
 	_setup()
 	var islands := FloorPlan.new()
