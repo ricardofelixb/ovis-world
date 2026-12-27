@@ -415,6 +415,21 @@ func test_seated_insertion_is_silent_and_needs_a_separate_enter() -> void:
 	session.free()
 
 
+func test_seated_transcription_timeout_does_not_claim_the_clip_was_unsent() -> void:
+	_mount()
+	_seat()
+	_hold()
+	_release()
+	check(peer.clips.size() == 1, "the transcription clip has already left the headset")
+	actions.now += Actions.PENDING_MS
+	actions.update(frame)
+	check(actions.status == "Dictation timed out. Check the terminal.", "transcription timeout: " + actions.status)
+	_receipt(peer.clips[0])
+	_enter()
+	check(not actions.can_send and _keys().is_empty(), "a late receipt cannot enable Enter")
+	session.free()
+
+
 func test_laptop_waits_for_the_actor_and_terminal_then_cancels_on_fold() -> void:
 	_mount()
 	session.reduced_motion = true
