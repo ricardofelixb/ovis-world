@@ -8,9 +8,11 @@ const Room = preload("res://worlds/meridian/meridian.tscn")
 
 class AudioPeer extends Peer:
 	var bytes := 0
+	var last_wav := PackedByteArray()
 
 	func clip(id: int, wav: PackedByteArray) -> void:
 		bytes = wav.size()
+		last_wav = wav
 		super(id, wav)
 
 class Simulated extends Actions:
@@ -239,6 +241,69 @@ func test_pulseaudio_cannot_prove_the_selected_microphone() -> void:
 		check(not actions.can_send and peer.frames.is_empty() and peer.clips.is_empty(), "no transfer on " + mode)
 		actions.cancel()
 		actions.update(frame)
+	session.free()
+
+
+# Only the two pipes are faked. Each shell waits on stdin so the test also
+# exercises nonblocking reads and termination of otherwise live children.
+class FakePipeWire:
+	const GRAPH := '[{"id":7,"type":"PipeWire:Interface:Node","info":{"state":"running","props":{"node.name":"wivrn.source","media.class":"Audio/Source","object.serial":1234}}},{"id":8,"type":"PipeWire:Interface:Node","info":{"state":"running","props":{"node.name":"wivrn.sink","media.class":"Audio/Sink","object.serial":5678}}}]'
+	var graph := GRAPH
+	var recorder := "printf '%s' \"$1\"; read -r stop"
+	var commands: Array[PackedStringArray] = []
+
+	func launch(path: String, args: PackedStringArray, blocking: bool) -> Dictionary:
+		if blocking:
+			return {}
+		commands.append(PackedStringArray([path]) + args)
+		var command := ["-c", "printf '%s\\n' \"$1\"; read -r stop", "monitor", graph]
+		if path != "/usr/bin/pw-dump":
+			command = ["-c", recorder, "recorder", "Az".repeat(4000)]
+		return OS.execute_with_pipe("/bin/sh", command, false)
+
+
+func _wait_for_pcm() -> void:
+	var mic := desk.mic if frame.seated else gaze.mic
+	for i in 90:
+		if not actions.mic_active or mic.samples >= 4000:
+			return
+		await (Engine.get_main_loop() as SceneTree).process_frame
+		actions.update(frame)
+
+
+func _finish_capture() -> void:
+	_release()
+	for i in 90:
+		if not actions.mic_active:
+			return
+		await (Engine.get_main_loop() as SceneTree).process_frame
+		actions.update(frame)
+
+
+func test_pipewire_hold_targets_only_the_live_serial_and_sends_exact_pcm_on_confirmation() -> void:
+	if OS.get_name() != "Linux":
+		return
+	_mount()
+	var fake := FakePipeWire.new()
+	actions.driver = "PulseAudio"
+	actions.use_pipewire(fake.launch)
+	gaze.mic.stream = AudioStreamGenerator.new()
+	frame.talk = true
+	actions.update(frame)
+	await _wait_for_pcm()
+	check(actions.mic_active and not gaze.mic.playing and gaze.mic.samples == 4000, "external PCM only: " + actions.status)
+	await _finish_capture()
+	check(actions.can_send and peer.clips.is_empty(), "release only offers Send: " + actions.status)
+	_send()
+	check(peer.clips.size() == 1 and peer.bytes == 8044 and peer.last_wav.decode_u32(24) == 16000
+		and peer.last_wav.decode_u16(22) == 1 and peer.last_wav.slice(44) == "Az".repeat(4000).to_ascii_buffer(), "unaltered mono s16 WAV")
+	check(fake.commands.size() == 2, "one monitor and one capture")
+	if fake.commands.size() == 2:
+		check(fake.commands[0] == PackedStringArray(["/usr/bin/pw-dump", "--monitor", "--raw", "--no-colors", "wivrn.*"]), "watch live WiVRn nodes")
+		var record := fake.commands[1]
+		check(record.slice(0, 6) == PackedStringArray(["/usr/bin/stdbuf", "-o0", "/usr/bin/pw-record", "--target", "1234", "--properties"]), "serial, never id or default")
+		check(record[6] == JSON.stringify({"node.dont-fallback":true, "node.dont-reconnect":true, "node.dont-move":true, "node.follow-default-target":false}), "pin the route")
+		check(record.slice(7) == PackedStringArray(["--raw", "--rate", "16000", "--channels", "1", "--format", "s16", "--sample-count", "4800000", "-"]), "bounded stdout only")
 	session.free()
 
 
