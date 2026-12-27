@@ -27,13 +27,15 @@ class Route:
 	var input: bool
 	var selected := ""
 	var previous := ""
+	var switch_deadline := 0
 
 	func _init(microphone: bool) -> void:
 		input = microphone
 
 	func restore(devices: Devices) -> void:
-		if previous and devices.current(input) != previous:
+		if previous and (switch_deadline or devices.current(input) != previous):
 			devices.select(input, previous)
+		switch_deadline = 0
 		previous = ""
 		selected = ""
 
@@ -41,7 +43,17 @@ class Route:
 		return not selected.is_empty() and selected == devices.current(input) \
 			and (not check_list or selected in devices.available(input))
 
+	func switching(devices: Devices) -> bool:
+		if not switch_deadline:
+			return false
+		if matches(devices):
+			switch_deadline = 0
+			return false
+		return Time.get_ticks_msec() < switch_deadline
+
 	func connect_headset(devices: Devices) -> bool:
+		if switching(devices):
+			return false
 		if matches(devices, true):
 			return true
 		restore(devices)
@@ -56,6 +68,11 @@ class Route:
 				devices.select(input, device)
 			if matches(devices):
 				return true
+			# PulseAudio applies the requested sink on the mixer thread.
+			# Keep the original name, but don't authorize a pending route.
+			if not input:
+				switch_deadline = Time.get_ticks_msec() + 1000
+				return false
 			restore(devices)
 		return false
 
@@ -82,6 +99,9 @@ func sample(frame: Frame) -> void:
 	var starting := not can_cancel and ((frame.talk and not _talk) or (frame.replay and not _replay))
 	if starting and not speakers.selected:
 		speakers.connect_headset(devices)
+	if speakers.switching(devices):
+		cancel("Waiting for WiVRn audio · retry when ready")
+		return
 	var check := starting or (can_send and frame.trigger and not _trigger) or now_ms() >= _check_at
 	if check:
 		_check_at = now_ms() + 1000
