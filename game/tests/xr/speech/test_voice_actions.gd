@@ -324,6 +324,60 @@ func test_pipewire_hold_targets_only_the_live_serial_and_sends_exact_pcm_on_conf
 	session.free()
 
 
+func test_pipewire_lifetime_requires_visible_permission_and_live_headset_even_when_muted() -> void:
+	if OS.get_name() != "Linux":
+		return
+	_mount()
+	var fake := FakePipeWire.new()
+	actions.driver = "PulseAudio"
+	actions.use_pipewire(fake.launch)
+	session.comfort.values.voice = 0
+	for cause: String in ["permission", "indicator", "input", "output", "opening"]:
+		match cause:
+			"permission": frame.mic_permitted = false
+			"indicator": frame.indicator_visible = false
+			"input": actions.input = "Default"
+			"output": actions.output = "Default"
+			"opening": gaze.mic.tick.connect(func() -> void: actions.output = "Default", CONNECT_ONE_SHOT)
+		_hold()
+		check(not actions.mic_active and not actions.status.is_empty(), "refuse immediately: " + cause)
+		_release()
+		frame.mic_permitted = true
+		frame.indicator_visible = true
+		actions.input = "wivrn.source"
+		actions.output = "wivrn.sink"
+		actions.update(frame)
+	check(fake.commands.is_empty(), "no launch without all gates")
+	for cause: String in ["permission", "indicator", "output", "focus", "cancel", "exit"]:
+		_hold()
+		check(gaze.mic.samples == 0, "no shared Record bus frames")
+		await _wait_for_pcm()
+		check(gaze.mic.samples == 4000, "record before " + cause)
+		match cause:
+			"permission": frame.mic_permitted = false
+			"indicator": frame.indicator_visible = false
+			"output": actions.output = "Default"
+			"focus": session.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+			"cancel": actions.cancel()
+			"exit":
+				session.free()
+				check(fake.stopped(), "reap both children at exit")
+				break
+		_release()
+		check(not gaze.mic.recording and gaze.mic.samples == 0 and not actions.can_send, "discard on " + cause)
+		for i in 30:
+			await (Engine.get_main_loop() as SceneTree).process_frame
+			if fake.stopped():
+				break
+		check(fake.stopped(), "prompt cleanup without further input: " + cause)
+		frame.mic_permitted = true
+		frame.indicator_visible = true
+		actions.output = "wivrn.sink"
+		session.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+		actions.update(frame)
+	check(peer.clips.is_empty(), "no interrupted audio sent")
+
+
 func test_pipewire_refuses_unverified_nodes_before_starting_the_recorder() -> void:
 	if OS.get_name() != "Linux":
 		return
