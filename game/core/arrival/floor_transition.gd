@@ -99,9 +99,8 @@ func _commit() -> void:
 func _layout() -> void:
 	if not visible:
 		return
-	# Reserve the stack up front so the chime caption can't move a latched dial.
 	var screen := _doors.size
-	# Very short views still need a readable number, even under the captions.
+	# Clear the whole caption stack, but keep the number readable on very short views.
 	var bottom := maxf(128, screen.y - _caption_space)
 	var side := minf(screen.x, screen.y)
 	_radius = minf(minf(side, bottom) * .45, maxf(110, side * .18))
