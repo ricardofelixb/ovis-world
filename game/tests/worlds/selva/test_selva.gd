@@ -230,6 +230,25 @@ func test_selva_deck_bounce_tracks_daylight_without_relighting_the_valley() -> v
 	world.free()
 
 
+func _check_deck_mix(audio: AudioDirector, atmo: Atmosphere, eye: Camera3D) -> void:
+	var river := audio.get_node("selva_river") as AudioStreamPlayer3D
+	var rain := audio.get_node("selva_rain_roof") as AudioStreamPlayer3D
+	var home := eye.global_transform
+	var previous_rain := atmo.weather.rain
+	eye.make_current()
+	atmo.weather.rain = 1.0
+	var levels: Array[Vector2] = []
+	for z: float in [-5, -7.55, -10.2, -5]:
+		eye.global_position = Vector3(0, 1.4, z)
+		audio._process(0.1)
+		levels.append(Vector2(river.volume_db, rain.volume_db))
+	check(levels[0].x < levels[1].x and levels[1].x < levels[2].x, "River rises smoothly through the opening")
+	check(levels[0].y > levels[1].y and levels[1].y > levels[2].y and levels[2].y > -30, "Roof rain softens but remains audible")
+	check(levels[0].is_equal_approx(levels[3]), "Indoor mix restored on return")
+	eye.global_transform = home
+	atmo.weather.rain = previous_rain
+
+
 func test_selva_loader_desktop_overview_audio_and_transitions() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var session := tree.root.get_node("Session") as SessionState
@@ -265,20 +284,7 @@ func test_selva_loader_desktop_overview_audio_and_transitions() -> void:
 	check(audio.find_child("selva_waterfall", true, false) != null, "Spatial waterfall stem mounted")
 	check(audio.find_child("selva_river*", true, false) != null, "Spatial river bed mounted")
 	_check_canopy(audio, atmo)
-	var river := audio.get_node("selva_river") as AudioStreamPlayer3D
-	var rain := audio.get_node("selva_rain_roof") as AudioStreamPlayer3D
-	var home := eye.global_transform
-	eye.make_current()
-	atmo.weather.rain = 1.0
-	var levels: Array[Vector2] = []
-	for z: float in [-5, -7.55, -10.2, -5]:
-		eye.global_position = Vector3(0, 1.4, z)
-		audio._process(0.1)
-		levels.append(Vector2(river.volume_db, rain.volume_db))
-	check(levels[0].x < levels[1].x and levels[1].x < levels[2].x, "River rises smoothly through the opening")
-	check(levels[0].y > levels[1].y and levels[1].y > levels[2].y and levels[2].y > -30, "Roof rain softens but remains audible")
-	check(levels[0].is_equal_approx(levels[3]), "Indoor mix restored on return")
-	eye.global_transform = home
+	_check_deck_mix(audio, atmo, eye)
 
 	# Exercise OfficeOverview cutaway & full visibility restoration.
 	var roof := world.get_node("Pavilion/RoofSoffit") as GeometryInstance3D
@@ -290,8 +296,7 @@ func test_selva_loader_desktop_overview_audio_and_transitions() -> void:
 	overview.open(loader.binder, eye)
 	overview.advance(1.0)
 	check(overview.visible, "OfficeOverview opens on Selva")
-	var canopy := world.find_children("*", "MeshInstance3D", true, false).filter(
-		func(item: Node) -> bool: return item.get_parent().name == &"RiverCanopy")
+	var canopy := world.get_node("RiverDeck/RiverCanopy").get_children()
 	check(not canopy.is_empty(), "The swing has its own rain canopy")
 	for mesh: MeshInstance3D in canopy:
 		check(not mesh.visible, "Canopy opens in overview")
