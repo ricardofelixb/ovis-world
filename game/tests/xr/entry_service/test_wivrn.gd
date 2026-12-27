@@ -77,8 +77,8 @@ func install(root: String) -> String:
 	return prefix
 
 
-func reply(output: String, code := 0) -> void:
-	host.replies.append({ "code": code, "out": output })
+func reply(output: String, code := 0, diagnostics := "") -> void:
+	host.replies.append({ "code": code, "out": output, "err": diagnostics })
 	host.now += 600
 	await (Engine.get_main_loop() as SceneTree).process_frame
 	await (Engine.get_main_loop() as SceneTree).process_frame
@@ -254,6 +254,18 @@ func test_unusable_host_runtime_and_missing_pipewire_block_flatpak_handoff() -> 
 	await reply("b false")
 	await reply(prefix.get_base_dir())
 	check(errors.size() == 3 and host.launches.is_empty() and manifests.is_empty(), "reject a dangling runtime before launching")
+	service.free()
+
+
+func test_reject_stderr_only_loader_version_failure_with_success_exit() -> void:
+	var prefix := install("incompatible/files")
+	mount()
+	service.begin()
+	await reply("b false")
+	await reply(prefix.get_base_dir())
+	await reply("libc.so.6 => /lib/libc.so.6", 0, "libc.so.6: version 'GLIBC_9.34' not found")
+	check(errors.size() == 1 and errors[0].contains("dependencies"), "reject unresolved symbol versions")
+	check(host.launches.is_empty() and not service.is_processing(), "stop before launch without exposing diagnostics")
 	service.free()
 
 
