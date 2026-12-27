@@ -14,9 +14,7 @@ if [[ ${1:-} == --inside ]]; then
     bun tools/review/vr-launch.ts --prepare-sockets
     # Keep the isolated XDG_RUNTIME_DIR and replace this shell so the wrapper can stop Godot.
     unset OVIS_VR_HOST_RUNTIME PULSE_SERVER PULSE_RUNTIME_PATH PIPEWIRE_RUNTIME_DIR PIPEWIRE_REMOTE PIPEWIRE_CORE
-    if [[ -S $XDG_RUNTIME_DIR/pulse/native ]]; then
-        export PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native"
-    fi
+    export PULSE_SERVER="unix:$XDG_RUNTIME_DIR/pulse/native"
     exec tools/godot.sh --display-driver wayland --path game --xr-mode on --rendering-method mobile -- --vr-path "$2"
 fi
 exec bun tools/review/vr-launch.ts "$@"
