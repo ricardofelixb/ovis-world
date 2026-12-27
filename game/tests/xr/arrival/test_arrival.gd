@@ -84,6 +84,9 @@ func test_late_floor_snapshot_in_reduced_motion() -> void:
 	session.mirror.apply({"type":"world.snapshot", "rev":1, "machines":machines, "agents":{}})
 	check(loader.binder.current_floor == 2 and loader.user.global_transform == start, "late snapshot restores floor without moving")
 	check(app.lines.is_empty(), "snapshot alone is not a drawn frame")
+	# OpenXR can skip the eye viewport while Godot finishes other viewports.
+	RenderingServer.frame_post_draw.emit()
+	check(app.lines.is_empty(), "a skipped XR draw cannot present the delayed snapshot")
 	app._route_frame()
 	app._route_frame()
 	check(app.lines == ["OVIS_VR_ROUTE ready"], "start once after delayed floor presentation")

@@ -43,6 +43,8 @@ func test_offline_stool_and_recovery() -> void:
 			var focus := desk.desk.get_node("focus_camera") as Camera3D
 			check(loader.rig.eye.global_position.is_equal_approx(focus.global_position), "guest stool height")
 			check(not loader.rig.input_active, "read only")
+			RenderingServer.frame_post_draw.emit()
+			check(app.lines.is_empty(), "focused fixture skipped by OpenXR is not ready")
 			app._route_frame()
 			app._route_frame()
 			check(app.lines == ["OVIS_VR_ROUTE ready"], "once after presenting the desk")
