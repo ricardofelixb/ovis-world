@@ -65,3 +65,51 @@ func test_only_the_open_bay_connects_the_office_and_sky_garden() -> void:
 			Vector3(0, 0, -7), Vector3(-0.4, 0, -9.3), Vector3(5.5, 0, -9)]:
 		check(not walk.go(point), "Reject click on furniture, wall or beyond slab: %s" % point)
 	viewport.free()
+
+
+func test_both_cafe_chairs_have_a_walkable_approach_and_open_skyline() -> void:
+	var viewport := SubViewport.new()
+	viewport.own_world_3d = true
+	(Engine.get_main_loop() as SceneTree).root.add_child(viewport)
+	var room := Room.instantiate() as Node3D
+	viewport.add_child(room)
+	var region := NavigationRegion3D.new()
+	var plan := Floor.new()
+	region.navigation_mesh = plan
+	viewport.add_child(region)
+	var map := region.get_navigation_map()
+	NavigationServer3D.map_set_use_async_iterations(map, false)
+	NavigationServer3D.region_set_use_async_iterations(region.get_rid(), false)
+	NavigationServer3D.map_force_update(map)
+	var space := room.get_world_3d().direct_space_state
+	var seats := room.find_children("outdoor_seat_*", "Node3D", true, false)
+	check(seats.size() == 2, "Pair of skyline chairs")
+	check(not plan.is_outdoors(INSIDE) and not plan.is_outdoors(Vector3(-10, 0, -8)), "Only the slab is outdoors")
+	for seat: Node3D in seats:
+		var approach := (seat.get_node("Approach") as Marker3D).global_position
+		var view := (seat.get_node("View") as Marker3D).global_transform
+		check(plan.is_outdoors(approach) and plan.is_outdoors(view.origin), "Both transforms over the balcony")
+		check(is_zero_approx(approach.y) and view.origin.y > 1.1 and view.origin.y < 1.35, "Floor and eye height")
+		check(view.basis.get_scale().is_equal_approx(Vector3.ONE) and view.basis.z.z > 0.9, "Look out to the river")
+		check(space.intersect_ray(PhysicsRayQueryParameters3D.create(view.origin, view.origin - view.basis.z * 10)).is_empty(),
+			"View clears the rail and furniture")
+		check(space.intersect_ray(PhysicsRayQueryParameters3D.create(approach + Walk.STAND, view.origin)).is_empty(),
+			"Sit and stand without crossing furniture")
+		check(not space.intersect_ray(PhysicsRayQueryParameters3D.create(view.origin, seat.global_position)).is_empty(),
+			"Hit target on a solid cushion")
+		check(NavigationServer3D.map_get_closest_point(map, seat.global_position).distance_to(seat.global_position) > 0.8,
+			"Cannot stand on the chair")
+		for source: Vector3 in [OUTSIDE, approach]:
+			var goal := approach if source == OUTSIDE else OUTSIDE
+			var path := NavigationServer3D.map_get_path(map, source, goal, true)
+			check(not path.is_empty() and path[-1].distance_to(goal) < 0.04, "Reach %s" % goal)
+			for i in range(1, path.size()):
+				var walker := PhysicsShapeQueryParameters3D.new()
+				var capsule := CapsuleShape3D.new()
+				capsule.radius = 0.29
+				capsule.height = 1.75
+				walker.shape = capsule
+				walker.transform.origin = path[i - 1] + Vector3.UP * 0.93
+				walker.motion = path[i] - path[i - 1]
+				check(space.cast_motion(walker)[0] == 1, "Clear of rails, table and chairs")
+	viewport.free()
