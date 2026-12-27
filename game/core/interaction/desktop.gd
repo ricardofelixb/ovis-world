@@ -1777,7 +1777,9 @@ func _handle(event: InputEvent) -> bool:
 		if back or event.is_action_pressed("interact") or event.is_action_pressed("activate") \
 				or event.is_action_pressed("stand_up", false, true) or event.is_action_pressed("point"):
 			_cancel()
-		return true
+			return true
+		# Block desk traversal, but leave unrelated shortcuts to the world host.
+		return event.is_action("next_target") or event.is_action("previous_target") or event.is_action("ui_accept")
 	if event is InputEventKey and lift.done and not _fade.visible:
 		var chord := event as InputEventKey
 		if chord.keycode == KEY_D and chord.get_modifiers_mask() == KEY_MASK_ALT:
