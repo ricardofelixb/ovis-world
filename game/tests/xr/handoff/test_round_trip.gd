@@ -90,6 +90,8 @@ func test_settings_to_live_lift_then_exit_and_repeat_with_runtime_loss() -> void
 		flat._process(0)
 		check(flat.stops == 1 and flat.quits == 1, "stereo lift accepts ownership")
 		flat.free()
+		# Only the test shares a viewport: dismantling Desktop selects its own camera.
+		rig.eye.make_current()
 		vr._process(0)
 		check(vr.starts == 1 and vr.lines.is_empty(), "host starts after transfer, not route readiness")
 		peer.state = Wire.State.READY
