@@ -199,3 +199,110 @@ func test_denied_or_unknown_microphone_never_records() -> void:
 		_release()
 	check(peer.frames.is_empty() and peer.clips.is_empty(), "permission failure stays local")
 	session.free()
+
+
+func _seat(grant := "token") -> void:
+	session.focus("a")
+	frame.seated = true
+	desk.begin()
+	if grant:
+		peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":true, "input_id":grant})
+	frame.trigger = false
+	_release()
+	peer.frames.clear()
+
+
+func _enter() -> void:
+	frame.pointing = Actions.Confirmation.ENTER
+	frame.trigger = true
+	actions.update(frame)
+
+
+func _receipt(id: int, error := "") -> void:
+	peer.received.emit({"type":"voice.end", "clip_id":id, "error":error})
+	actions.update(frame)
+
+
+func _keys() -> Array[Dictionary]:
+	return peer.frames.filter(func(sent: Dictionary) -> bool: return str(sent.type) == "terminal.key")
+
+
+func test_seated_insertion_is_silent_and_needs_a_separate_enter() -> void:
+	_mount()
+	peer.voices.state = "absent"
+	session.mirror.machines.m.speech = false
+	_seat("")
+	_hold()
+	check(not desk.mic.recording and peer.frames.is_empty(), "arrival alone isn't a grant")
+	_seat()
+	_hold()
+	check(desk.mic.recording and actions.mic_active and not gaze.mic.recording and actions.recipient == "Alba", "desk owns the only mic")
+	_release()
+	check(peer.frames.size() == 1 and str(peer.frames[0].type) == "voice.begin" and str(peer.frames[0].input_id) == "token"
+		and peer.clips == [peer.frames[0].clip_id] and peer.bytes == 8044, "dictation uses the granted terminal even without voices")
+	var clip := peer.clips[-1] if peer.clips else 0
+	_enter()
+	_receipt(clip + 1)
+	check(not actions.can_send and _keys().is_empty(), "unrelated receipt cannot enable Enter")
+	_receipt(clip)
+	_enter()
+	check(actions.confirmation == Actions.Confirmation.ENTER and _keys().is_empty(), "held trigger cannot submit on receipt")
+	peer.received.emit({"type":"voice.reply.text", "confirm_id":"talk-%d" % clip, "agent_key":"a", "sentence_id":1, "text":"quiet", "final":true})
+	check(gaze.speaker.queue.is_empty() and not gaze.speaker.playing, "desk never plays a voice reply")
+	frame.trigger = false
+	actions.update(frame)
+	_send()
+	check(_keys().is_empty(), "Send is not Enter")
+	frame.trigger = false
+	actions.update(frame)
+	_enter()
+	_enter()
+	check(_keys().size() == 1 and str(_keys()[0].key) == "Enter" and str(_keys()[0].input_id) == "token" and not actions.can_send, "one deliberate Enter")
+	session.free()
+
+
+func test_seated_late_or_stale_success_never_submits() -> void:
+	_mount()
+	for cause: String in ["blur", "limit", "early", "cancel", "failed", "prompt", "identity", "grant", "depart", "tracking", "move"]:
+		_seat()
+		_hold()
+		var clip: int = peer.frames[0].clip_id if peer.frames else 0
+		check(desk.mic.recording and clip > 0, "record before " + cause)
+		var count := peer.clips.size()
+		match cause:
+			"blur": frame.focused = false
+			"limit": desk.mic.limit_reached.emit()
+			"early": _receipt(clip)
+			_: pass
+		_release()
+		if cause in ["blur", "limit", "early"]:
+			check(peer.clips.size() == count, "discard interrupted desk audio: " + cause)
+		else:
+			check(peer.clips.size() == count + 1, "insert without Enter")
+		_receipt(clip, "refused" if cause == "failed" else "")
+		match cause:
+			"cancel": frame.cancel = true
+			"prompt": session.mirror.agents.a.pendingPrompt = true
+			"identity": session.mirror.agents.a.target.binding = "other"
+			"grant":
+				peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":true, "input_id":"next", "message":""})
+				desk.begin()
+				peer.received.emit({"type":"terminal.state", "agent_key":"a", "ready":true, "input_id":"next"})
+			"depart": session.depart()
+			"tracking": frame.tracked = false
+			"move":
+				session.reduced_motion = true
+				binder.prepare_lounge()
+				check(binder.move_lead("a", Voice.Binder.Seating.DESKS + 1, RID()), "move during review")
+		_enter()
+		frame.cancel = false
+		frame.focused = true
+		frame.tracked = true
+		frame.trigger = false
+		_receipt(clip)
+		_enter()
+		check(not desk.mic.recording and not actions.can_send and _keys().is_empty(), "never submit on " + cause)
+		session.mirror.agents.a.pendingPrompt = false
+		session.mirror.agents.a.target.binding = "session"
+		desk.close()
+	session.free()
