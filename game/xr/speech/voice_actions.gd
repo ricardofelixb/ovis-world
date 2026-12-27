@@ -72,11 +72,18 @@ func _seat_changed(_key: String) -> void:
 
 
 func input_device() -> String:
-	return AudioServer.input_device
+	var device := AudioServer.input_device
+	# Check for stale selections before opening the stream, not every frame.
+	if _input.is_empty() and device not in AudioServer.get_input_device_list():
+		return ""
+	return device
 
 
 func output_device() -> String:
-	return AudioServer.output_device
+	var device := AudioServer.output_device
+	if _phase == Phase.IDLE and device not in AudioServer.get_output_device_list():
+		return ""
+	return device
 
 
 func now_ms() -> int:
@@ -92,6 +99,7 @@ func _mic_error(frame: Frame) -> String:
 	# WiVRn publishes a PipeWire node name and a human-readable description.
 	if device not in ["wivrn.source", "WiVRn(microphone)"] or (_input and device != _input):
 		return "Select the WiVRn headset microphone."
+	_input = device
 	return ""
 
 
@@ -187,7 +195,9 @@ func _begin(key: String) -> void:
 		status = _gaze.voice_status()
 	_phase = Phase.RECORDING
 	_target = key
-	_input = input_device()
+	# Godot can fall back to Default when opening a disconnected device.
+	if input_device() != _input:
+		cancel("Select the WiVRn headset microphone.")
 
 
 func _update_roaming(confirm: bool) -> void:
