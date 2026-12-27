@@ -263,6 +263,10 @@ func _mascot(agent: Dictionary, inactive: bool, reduced: bool, replaced: bool) -
 			mesh.transparency = 0.45 if inactive else 0.0
 
 
+func species() -> StringName:
+	return _species
+
+
 func gaze(eye: Vector3, distance: float) -> void:
 	if actor is Cast:
 		(actor as Cast).set_attention(actor.to_local(eye))

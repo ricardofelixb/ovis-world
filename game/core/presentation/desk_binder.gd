@@ -280,7 +280,7 @@ func move_lead(key: String, destination: int, map: RID) -> bool:
 		if place.x == current_floor:
 			var station := stations[place.y - 1]
 			if station.cues.actor:
-				station.trip = SeatWalk.new(station.cues.actor, origins[lead], map, lounge, station.cues._species)
+				station.trip = SeatWalk.new(station.cues.actor, origins[lead], map, lounge, station.cues.species())
 	return true
 
 

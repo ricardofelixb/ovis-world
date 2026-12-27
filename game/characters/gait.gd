@@ -66,13 +66,14 @@ func stride(distance: float, length: float) -> void:
 		Vector3(_sway * rock, height + _bounce * spring, 0))
 
 
-func hop(amount: float, arc: float) -> void:
+func hop(amount: float, arc: float, land := 0.0) -> void:
 	standing = amount
 	tuck = arc
 	swing = 0.0
 	spring = arc
 	_reach = 0.0
-	body = Transform3D(Basis(Vector3.RIGHT, 0.13 * arc), Vector3.UP * height * amount)
+	var crouch := minf(0.026, height * 0.5) * land
+	body = Transform3D(Basis(Vector3.RIGHT, 0.13 * arc + 0.09 * land), Vector3.UP * (height * amount - crouch))
 
 
 # One half cycle planted, one swinging past the other foot. Compensate for

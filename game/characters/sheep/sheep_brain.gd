@@ -2,6 +2,7 @@ extends Node3D
 
 var reply := preload("res://characters/reply_turn.gd").new()
 
+const Gait = preload("res://characters/gait.gd")
 const SessionState = preload("res://core/session.gd")
 const State = preload("mascot_state.gd")
 const Contact = preload("desk_contact.gd")
@@ -27,17 +28,20 @@ var rearm := 0.0
 var wave_at := -INF
 
 
-const Gait = preload("res://characters/gait.gd")
 var gait: Gait:
 	set(value):
 		gait = value
 		if contact:
 			contact.cushion.visible = not gait
 			if not gait:
-				for side: String in ["L", "R"]:
-					for joint: String in ["thigh", "foot", "arm", "forearm", "hand", "ear." + side + ".01"]:
-						var name_part := joint if joint.begins_with("ear") else joint + "." + side
-						contact.rig.reset_bone_pose(contact.rig.find_bone("DEF-" + name_part))
+				_rest_limbs()
+
+
+func _rest_limbs() -> void:
+	for side: String in [".L", ".R"]:
+		for joint: String in ["thigh", "foot", "arm", "hand"]:
+			contact.rig.reset_bone_pose(contact.rig.find_bone("DEF-" + joint + side))
+		contact.rig.reset_bone_pose(contact.rig.find_bone("DEF-ear" + side + ".01"))
 
 
 func _walk() -> void:
@@ -53,14 +57,18 @@ func _walk() -> void:
 		var hip := rig.get_bone_global_rest(thigh).origin
 		rig.set_bone_pose_rotation(thigh, Quaternion(hip.direction_to(rest.origin), hip.direction_to(foot.origin)))
 		rig.set_bone_global_pose(hoof, foot)
-		var swing := side * gait.swing
-		var arm := rig.find_bone("DEF-arm" + suffix)
-		var pitch := 0.84 + swing * 0.46 - gait.tuck * 0.55
-		var out := side * (0.34 + gait.tuck * 0.58)
-		rig.set_bone_pose_rotation(arm, Quaternion.from_euler(Vector3(pitch, 0, out) * gait.standing))
-		rig.set_bone_pose_rotation(rig.find_bone("DEF-hand" + suffix), Quaternion(Vector3.RIGHT, -0.32 * gait.standing))
-		var ear := rig.find_bone("DEF-ear" + suffix + ".01")
-		rig.set_bone_pose_rotation(ear, Quaternion(Vector3.BACK, side * (0.22 * gait.spring - 0.1 * gait.standing)))
+		_swing_arm(rig, suffix, side)
+
+
+func _swing_arm(rig: Skeleton3D, suffix: String, side: int) -> void:
+	var swing := side * gait.swing
+	var arm := rig.find_bone("DEF-arm" + suffix)
+	var pitch := 0.84 + swing * 0.46 - gait.tuck * 0.55
+	var out := side * (0.34 + gait.tuck * 0.58)
+	rig.set_bone_pose_rotation(arm, Quaternion.from_euler(Vector3(pitch, 0, out) * gait.standing))
+	rig.set_bone_pose_rotation(rig.find_bone("DEF-hand" + suffix), Quaternion(Vector3.RIGHT, -0.32 * gait.standing))
+	var ear := rig.find_bone("DEF-ear" + suffix + ".01")
+	rig.set_bone_pose_rotation(ear, Quaternion(Vector3.BACK, side * (0.22 * gait.spring - 0.1 * gait.standing)))
 
 
 func _ready() -> void:
