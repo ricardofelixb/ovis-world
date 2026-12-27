@@ -162,6 +162,36 @@ func test_tracked_hand_needs_an_open_pinch_after_switch_and_loss() -> void:
 	_close()
 
 
+func test_follow_sends_once_per_press_and_waits_for_neutral_after_cancel() -> void:
+	_mount()
+	var key := _watch()
+	var follow := {"v":1, "type":"terminal.scroll", "agent_key":key, "lines":0}
+	rig.left.stick_click = true
+	_tick(6)
+	check(_frames("terminal.scroll") == [follow], "held follow sends one reset")
+	rig.left.stick_click = false
+	_tick()
+	rig.left.stick_click = true
+	_tick(3)
+	check(_frames("terminal.scroll") == [follow, follow], "release rearms follow")
+	rig.right.secondary = true
+	_tick()
+	rig.right.secondary = false
+	_press()
+	check(session.focused_agent_key.is_empty(), "held click cannot reenter after B")
+	rig.left.stick_click = false
+	_tick()
+	rig.left.stick_click = true
+	_press()
+	check(session.focused_agent_key == key and _frames("terminal.scroll").size() == 2, "no inherited follow on entry")
+	rig.left.stick_click = false
+	_tick()
+	rig.left.stick_click = true
+	_tick(3)
+	check(_frames("terminal.scroll") == [follow, follow, follow], "fresh follow after cancellation")
+	_close()
+
+
 func test_trigger_reads_without_drive_then_grant_ends_on_departure() -> void:
 	_mount()
 	var key := _watch()
