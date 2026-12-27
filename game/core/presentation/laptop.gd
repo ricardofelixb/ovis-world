@@ -5,7 +5,7 @@ extends Node3D
 ## The lid opens once the pet has settled and shuts before it gets up.
 const PrFittings = preload("pr_fittings.gd")
 const Idle = preload("res://worlds/shared/idle_screen.gd")
-const GLASS = preload("res://worlds/meridian/desk/idle_glass.gdshader")
+const GLASS = preload("res://worlds/shared/idle_glass.gdshader")
 const LID := 0.34
 const FADE := 0.12
 ## Open lid, in radians past upright.
