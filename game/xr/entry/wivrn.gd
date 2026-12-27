@@ -7,6 +7,9 @@ signal failed(message: String)
 const APP := "io.github.wivrn.wivrn"
 const BUS := "io.github.wivrn.Server"
 const BUS_ARGS := ["--user", "--auto-start=no", "--timeout=2"]
+const STARTUP_MS := 15000
+const PAIRING_MS := 120000
+const POLL_MS := 500
 
 enum Step { IDLE, OWNER, FLATPAK, LINK, RECHECK, WAIT, STATUS, SOCKETS, CONFIRM }
 
@@ -27,7 +30,7 @@ func _ready() -> void:
 func begin() -> void:
 	if _step != Step.IDLE:
 		return
-	_deadline = host.ticks() + 15000
+	_deadline = host.ticks() + STARTUP_MS
 	set_process(true)
 	_pairing = false
 	_check_owner(Step.OWNER)
@@ -151,7 +154,10 @@ func _sockets_ready(output: String) -> bool:
 func _process(_delta: float) -> void:
 	var now := host.ticks()
 	if now >= _deadline:
-		_fail("WiVRn didn't respond. Check the dashboard and retry.")
+		if _pairing:
+			_fail("No headset connected. Check pairing in the WiVRn dashboard and retry.")
+		else:
+			_fail("WiVRn didn't respond. Check the dashboard and retry.")
 		return
 	if _step == Step.WAIT:
 		if now < _next_poll:
@@ -186,7 +192,7 @@ func _process(_delta: float) -> void:
 			else:
 				_check_runtime(output.path_join("files"))
 		Step.LINK:
-			if not ok:
+			if not ok or output.is_empty() or output.contains("=> not found"):
 				_fail("Can't load WiVRn's OpenXR library on this PC. Check its dependencies.")
 			elif _owned:
 				_status(Step.STATUS)
@@ -195,10 +201,10 @@ func _process(_delta: float) -> void:
 		Step.STATUS, Step.CONFIRM:
 			if not ok or not _ready_headset(output):
 				_step = Step.WAIT
-				_next_poll = now + 500
+				_next_poll = now + POLL_MS
 				if ok and not _pairing:
 					_pairing = true
-					_deadline = now + 120000
+					_deadline = now + PAIRING_MS
 					progress.emit("Open WiVRn on your headset and connect. Pair in the PC dashboard if needed.")
 			elif _step == Step.CONFIRM:
 				cancel()
