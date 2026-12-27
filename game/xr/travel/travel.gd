@@ -277,8 +277,9 @@ func _step_walk(delta: float, frame: InputFrame) -> void:
 	forward = forward.normalized()
 	var direction := forward * stick.y + forward.cross(Vector3.UP) * stick.x
 	var from := _floor.ground(_eye.global_position)
-	var to := from + direction * Walk.SPEED * minf(delta, MAX_WALK_DELTA)
-	if to != from and _floor.clear_step(from, to):
+	var wanted := from + direction * Walk.SPEED * minf(delta, MAX_WALK_DELTA)
+	var to := _floor.walk_step(from, wanted)
+	if to != from:
 		_land(frame.origin_pose, to)
 		vignette = stick.length() * 0.75
 
