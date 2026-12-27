@@ -49,6 +49,7 @@ var palette := preload("agent_palette.gd").new()
 var usage := preload("usage.gd").new()
 const Notebook = preload("res://core/presentation/notebook.gd")
 var _books: Array[Target] = []
+var _rests: Array[Target] = []
 var _stations: Dictionary[int, Notebook] = {}
 var notes := preload("notes.gd").new()
 var overview := preload("office_overview.gd").new()
@@ -295,8 +296,52 @@ func setup(room: Node3D, user: Node3D, settings: CanvasLayer, binder: Binder) ->
 	_panel.tabbable = false
 	_panel.hovered.connect(func() -> void: sign.modulate = Color.WHITE)
 	_panel.unhovered.connect(func() -> void: sign.modulate = Color("ffda92"))
+	_register_rest_seats(room)
 	binder.changed.connect(_refresh)
 	_refresh()
+
+
+# Filter before the pointer ranks hits. Glass is transparent for desk tours,
+# but a cushion on the other side must neither win nor mask another target.
+class _RestSeat extends Target:
+	var plan: FloorPlan
+	var body: Node3D
+	var view: Transform3D
+
+	func available() -> bool:
+		var here := body.global_position
+		var cushion := bounds.get_center()
+		if here.distance_to(cushion) > max_distance or here.distance_to(approach) > max_distance:
+			return false
+		var outside: bool = plan.call(&"is_outdoors", here)
+		return outside and Occlusion.between(here, cushion) == Occlusion.Barrier.CLEAR
+
+	func contact(origin: Vector3, ray: Vector3) -> Variant:
+		var point: Variant = super.contact(origin, ray)
+		if point == null or not available():
+			return null
+		var hit: Vector3 = point
+		return hit if Occlusion.between(origin, hit) == Occlusion.Barrier.CLEAR else null
+
+
+func _register_rest_seats(room: Node3D) -> void:
+	if not _floor_plan.has_method(&"is_outdoors"):
+		return
+	for seat: Node3D in room.find_children("outdoor_seat_?*", "Node3D", true, false):
+		var approach := seat.get_node_or_null(^"Approach") as Marker3D
+		var view := seat.get_node_or_null(^"View") as Marker3D
+		if not approach or not view:
+			continue
+		var target := _RestSeat.new(seat.global_position, Vector3(0.8, 0.45, 0.8))
+		target.action = "Sit"
+		target.approach = approach.global_position
+		target.view = view.global_transform
+		target.plan = _floor_plan
+		target.body = walk.body
+		target.tabbable = false
+		target.max_distance = 3.0
+		_bind_approach(target)
+		_rests.append(target)
 
 
 func _menu_visibility_changed() -> void:
@@ -387,7 +432,7 @@ func _open_overview() -> void:
 	_pause_for_menu()
 	if walk.seated:
 		terminal.suspend(true)
-	else:
+	elif not walk.resting:
 		_cancel()
 		pointer.select(null)
 	overview.open(_binder, walk.eye)
@@ -538,6 +583,7 @@ func _refresh() -> void:
 		pointer.targets.append(_lift_panel)
 	pointer.targets.append(_panel)
 	pointer.targets.append_array(_books)
+	pointer.targets.append_array(_rests)
 	_desk_focus.revalidate(pointer)
 	if (_goal and not pointer.targets.has(_goal)) or (pointer.active and not pointer.targets.has(pointer.active)) \
 		or (walk.seated and pointer.active and _session.desk_agent_key != pointer.active.key):
@@ -731,7 +777,7 @@ func _open_pr_board() -> void:
 		if _session.link.host_state == "connected":
 			feedback.caption("No pull requests on this floor")
 		return
-	if not walk.seated and _near_pr_board(board) and board.reading_fov(walk.eye) <= walk.fov:
+	if not walk.seated and not walk.resting and _near_pr_board(board) and board.reading_fov(walk.eye) <= walk.fov:
 		_focus_pr_board(board)
 		return
 	lift.cancel_restore()
@@ -863,12 +909,16 @@ func _target_approach(target: Target) -> Vector3:
 	return target.approach
 
 
+func _bind_approach(target: Target) -> void:
+	target.activated.connect(_activate)
+	target.hovered.connect(feedback.hover)
+
+
 func _target(action: String, center: Vector3, size: Vector3, approach: Vector3) -> Target:
 	var target := Target.new(center, size)
 	target.action = action
 	target.approach = approach
-	target.activated.connect(_activate)
-	target.hovered.connect(feedback.hover)
+	_bind_approach(target)
 	pointer.targets.append(target)
 	return target
 
@@ -995,6 +1045,8 @@ func advance(delta: float) -> void:
 		look = Vector2.ZERO
 	if stick != Vector2.ZERO:
 		lift.cancel_restore()
+		if walk.resting:
+			stick = Vector2.ZERO # A tap stands; hold to keep walking.
 		_cancel()
 		pointer.select(null)
 	if look != Vector2.ZERO:
@@ -1094,6 +1146,10 @@ func _on_board_paged() -> void:
 
 
 func _activate() -> void:
+	var rest := pointer.current as _RestSeat
+	if rest and (not walk.standing or not rest.available()):
+		pointer.select(null)
+		return
 	if pointer.active == _rows and pointer.current == _rows:
 		_board.activate()
 		return
@@ -1103,6 +1159,8 @@ func _activate() -> void:
 		_refresh()
 		return
 	_go(_target_approach(pointer.current), pointer.current)
+	if rest:
+		pointer.select(null)
 
 
 func _visit_pending() -> bool:
@@ -1409,6 +1467,12 @@ func _arrived() -> void:
 		return
 	var target := _goal
 	_goal = null
+	var rest := target as _RestSeat
+	if rest:
+		_aim = null
+		if rest.available():
+			walk.rest(rest.approach, rest.view)
+		return
 	if target.desk and target.key.is_empty():
 		_aim = null
 		_tab_prompt = false
@@ -1511,7 +1575,7 @@ func _roaming() -> bool:
 
 
 func _update_focus(delta: float, target: Target, covered := false) -> void:
-	if _session.graphics.preset != "ultra" or _session.reduced_motion or not _world_view() or not _desk_focus.sync_camera():
+	if walk.resting or _session.graphics.preset != "ultra" or _session.reduced_motion or not _world_view() or not _desk_focus.sync_camera():
 		_desk_focus.clear()
 		return
 	if not _live_view():
@@ -1549,7 +1613,8 @@ func _sync_cursor(dwell := 0.0) -> void:
 	var roam := _roaming()
 	gaze_voice.update(roam and not _fade.visible, feedback.caption_space())
 	# Embedded views have their own pointer, never lock the host window.
-	var capture := roam and get_viewport() == get_window() and get_window().has_focus()
+	var resting := walk.resting and _live_view()
+	var capture := (roam or resting) and get_viewport() == get_window() and get_window().has_focus()
 	if capture != _captured:
 		_captured = capture
 		Input.mouse_mode = Input.MOUSE_MODE_CAPTURED if capture else Input.MOUSE_MODE_VISIBLE
@@ -1583,7 +1648,10 @@ func _sync_cursor(dwell := 0.0) -> void:
 	var action := target.action if shown else ""
 	if shown and laptop and not close_lead:
 		action += "   ·   Laptop   ·   Alt+D  Call back"
-	feedback.aim(roam, action, shown and (target.board != null or (laptop and close_lead)))
+	if resting:
+		feedback.aim(true, "Stand", true)
+	else:
+		feedback.aim(roam, action, shown and (target.board != null or (laptop and close_lead)))
 	_aim_card(target.card as PrCard if target and target.card else null)
 	indicator.refresh(roam and not _fade.visible and not picker.visible)
 
@@ -1711,6 +1779,13 @@ func _handle(event: InputEvent) -> bool:
 		if not event.is_echo():
 			_open_pr_board()
 		return true
+	if walk.resting and not settings and not event is InputEventMouseMotion:
+		if back or event.is_action_pressed("interact") or event.is_action_pressed("activate") \
+				or event.is_action_pressed("stand_up", false, true) or event.is_action_pressed("point"):
+			_cancel()
+			return true
+		# Block desk traversal, but leave unrelated shortcuts to the world host.
+		return event.is_action("next_target") or event.is_action("previous_target") or event.is_action("ui_accept")
 	if event is InputEventKey and lift.done and not _fade.visible:
 		var chord := event as InputEventKey
 		if chord.keycode == KEY_D and chord.get_modifiers_mask() == KEY_MASK_ALT:
@@ -1814,7 +1889,7 @@ func _handle(event: InputEvent) -> bool:
 		if pointer.active == _rows:
 			return false
 		var relative := (event as InputEventMouseMotion).screen_relative
-		if walk.standing and not pointer.active and relative != Vector2.ZERO:
+		if (walk.standing or walk.resting) and not pointer.active and relative != Vector2.ZERO:
 			_turned = true
 			if _prefs.enabled("invert_y"):
 				relative.y *= -1
