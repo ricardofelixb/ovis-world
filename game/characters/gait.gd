@@ -20,6 +20,8 @@ var tuck := 0.0
 var climbing := PackedVector3Array()
 var grab := 0.0
 var ledge := Vector3.ZERO
+## How far a sole can leave its place under the body before the leg runs out.
+var _leg := 0.0
 
 
 func _init(species: StringName) -> void:
@@ -55,6 +57,7 @@ func _init(species: StringName) -> void:
 		&"pi":
 			_roll = 0.1
 			_bounce = 0.03
+	_leg = height + 0.035
 
 
 # The feet stay where they are planted while the body moves over them.
@@ -101,7 +104,9 @@ func hop(amount: float, arc: float, land := 0.0) -> void:
 # the torso's lean and rise so the supporting sole holds its world position.
 func foot(side: int, sole: Vector3) -> Transform3D:
 	if climbing:
-		return body.affine_inverse() * Transform3D(Basis.IDENTITY, sole + climbing[int(side > 0)])
+		var level := body.affine_inverse() * Transform3D(Basis.IDENTITY, sole + climbing[int(side > 0)])
+		level.origin = sole + (level.origin - sole).limit_length(_leg)
+		return level
 	var phase := fposmod(_beat + (1 if side < 0 else 0), 2.0)
 	var air := maxf(0, phase - 1.0)
 	var lift := sin(PI * air)

@@ -62,6 +62,92 @@ func test_recalls_and_swaps_carry_on_from_where_each_pet_is() -> void:
 		NavigationServer3D.free_rid(map)
 
 
+# Short legs run out long before the cushion, so the feet ride up with the
+# body, and a paw holds the edge until a foot is on something.
+func test_climbing_pets_stay_in_one_piece_and_holding_on() -> void:
+	var office := Office.new()
+	office._office(&"meridian")
+	var binder := office.loader.binder
+	var map := office._navigation_map()
+	var home := binder.seating.location("a").y
+	binder.prepare_lounge()
+	var agents := office.session.mirror.agents.duplicate(true)
+	for species: String in ["sheep", "bot", "crab", "penguin", "arch", "pi", "herald"]:
+		agents.a.species = species
+		office._roster(agents)
+		office.session.reduced_motion = false
+		var couch := binder.stations[13].desk
+		for desk: int in [14, home]:
+			check(binder.move_lead("a", desk, map), species + " moves")
+			var station := binder.stations[desk - 1]
+			var actor := station.cues.actor
+			actor.set_process(false)
+			var rig := actor.find_child("Skeleton3D", true, false) as Skeleton3D
+			var apart := 0.0
+			var loose := 0.0
+			var climbed := false
+			for i in 3600:
+				if not station.trip or not station.trip.advance(STEP, false):
+					break
+				if not station.trip.state().get("couch"):
+					continue
+				climbed = true
+				actor._process(STEP)
+				apart = maxf(apart, _apart(actor, rig))
+				var u: float = station.trip.state().u
+				if u > 0.18 and u < 0.66:
+					loose = maxf(loose, _loose(actor, rig, couch))
+			station.trip = null
+			# A sheep hoof swings 0.27 from its seated rest at a walk; other feet touch the body.
+			check(climbed and apart < (0.27 if rig else 0.01), "%s keeps its feet on the way to %d (%.2f)" % [
+				species, desk, apart])
+			check(loose < 0.11, "%s holds on on the way to %d (%.2f off)" % [species, desk, loose])
+		office.session.reduced_motion = true
+		binder._process(0.1)
+	office._teardown()
+	NavigationServer3D.free_rid(map)
+
+
+func _apart(actor: Node3D, rig: Skeleton3D) -> float:
+	var apart := 0.0
+	if rig:
+		rig.force_update_all_bone_transforms()
+		for hoof: int in [rig.find_bone("DEF-foot.L"), rig.find_bone("DEF-foot.R")]:
+			apart = maxf(apart, rig.get_bone_global_pose(hoof).origin.distance_to(rig.get_bone_global_rest(hoof).origin))
+		return apart
+	var body := actor.find_child("Body", true, false) as MeshInstance3D
+	var around := body.global_transform * body.get_aabb()
+	for id: String in ["Foot-1", "Foot1"]:
+		var foot := actor.find_child(id, true, false) as MeshInstance3D
+		var box := foot.global_transform * foot.get_aabb()
+		var gap := (around.position - box.end).max(box.position - around.end).max(Vector3.ZERO)
+		apart = maxf(apart, gap.length())
+	return apart
+
+
+# How far the nearest hoof, flipper or claw is from the floor or the cushion.
+func _loose(actor: Node3D, rig: Skeleton3D, couch: Node3D) -> float:
+	var tips: Array[Vector3] = []
+	if rig:
+		for suffix: String in [".L", ".R"]:
+			var arm := rig.get_bone_global_pose(rig.find_bone("DEF-arm" + suffix)).origin
+			var hand := rig.get_bone_global_pose(rig.find_bone("DEF-hand" + suffix)).origin
+			var foot := rig.get_bone_global_pose(rig.find_bone("DEF-foot" + suffix)).origin
+			tips.append(rig.global_transform * (hand + arm.direction_to(hand) * 0.08))
+			tips.append(rig.global_transform * (foot + Vector3.DOWN * 0.06))
+	else:
+		for id: String in ["Foot-1", "Foot1", "Hand-1", "Hand1"]:
+			var part := actor.find_child(id, true, false) as MeshInstance3D
+			var box := part.global_transform * part.get_aabb()
+			tips.append(Vector3(box.get_center().x, box.position.y, box.get_center().z))
+	var height: float = couch.get("height")
+	var loose := INF
+	for tip in tips:
+		var at := couch.to_local(tip)
+		var cushion := Vector3(at.x, height, minf(at.z, 0.33))
+		loose = minf(loose, minf(absf(at.y), at.distance_to(cushion)))
+	return loose
+
 # Grounded except while climbing onto the couch, never faster than a walk,
 # never inside the furniture, and exactly in place at the end.
 func _walk(station: Station, furniture: Dictionary, what: String, seconds := 60.0) -> void:

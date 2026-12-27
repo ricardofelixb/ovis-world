@@ -161,8 +161,8 @@ func _heading(distance: float) -> Basis:
 	return Basis.looking_at(-forward) if not forward.is_zero_approx() else _origin.basis
 
 
-# Turn to the couch, step up, turn round on the cushion and settle back.
-# Read backwards to get down.
+# Turn to the couch, forepaws on the edge, heave up and step on, turn round on
+# the cushion and settle back. Read backwards to get down.
 func _climb(couch: Lounge, u: float, floor_heading: Basis) -> void:
 	_couch = couch
 	_u = clampf(u, 0, 1)
@@ -173,36 +173,41 @@ func _climb(couch: Lounge, u: float, floor_heading: Basis) -> void:
 	var height := couch.height
 	var front := couch.to_local(couch.route[-1]).z
 	var sit := smoothstep(0.82, 0.96, u)
-	var depth := front - 0.06 * smoothstep(0.18, 0.4, u) - (front - 0.16) * smoothstep(0.44, 0.66, u)
+	# The body stays low enough for the paws to hold on until a foot is up.
+	var rise := 0.6 * smoothstep(0.19, 0.34, u) + 0.4 * smoothstep(0.38, 0.53, u)
+	var depth := front - 0.06 * smoothstep(0.18, 0.32, u) - (front - 0.4) * smoothstep(0.36, 0.52, u) \
+		- 0.24 * smoothstep(0.52, 0.66, u)
 	var facing := floor_heading.orthonormalized().slerp(into, smoothstep(0, 0.16, u)) if u < 0.66 \
 		else into * Basis(Vector3.UP, PI * smoothstep(0.66, 0.82, u))
-	var frame := Transform3D(facing, sofa * Vector3(0, height * smoothstep(0.2, 0.5, u), lerpf(depth, 0, sit)))
+	var frame := Transform3D(facing, sofa * Vector3(0, height * rise, lerpf(depth, 0, sit)))
 	var stand := 1.0 - smoothstep(0.84, 0.98, u)
-	var lean := 0.22 * sin(PI * smoothstep(0.2, 0.6, u)) + 0.16 * sin(PI * smoothstep(0.82, 1.0, u))
-	var dip := 0.02 * sin(PI * smoothstep(0.1, 0.3, u)) + 0.012 * sin(PI * smoothstep(0.86, 1.0, u))
+	var lean := 0.34 * sin(PI * smoothstep(0.2, 0.62, u)) + 0.16 * sin(PI * smoothstep(0.82, 1.0, u))
+	var dip := 0.02 * sin(PI * smoothstep(0.1, 0.3, u)) + 0.05 * sin(PI * smoothstep(0.3, 0.6, u)) \
+		+ 0.012 * sin(PI * smoothstep(0.86, 1.0, u))
 	var pose := Transform3D(Basis(Vector3.RIGHT, lean), Vector3.UP * (_gait.height * stand - dip))
 	var feet := PackedVector3Array()
 	for side: int in [-1, 1]:
 		feet.append(_footing(frame, sofa, side, u, front, height))
-	var ledge := frame.affine_inverse() * (sofa * Vector3(0, height + 0.02, 0.3))
-	_gait.climb(pose, stand, feet, ledge, smoothstep(0.16, 0.3, u) * (1.0 - smoothstep(0.46, 0.6, u)))
+	var ledge := frame.affine_inverse() * (sofa * Vector3(0, height, 0.3))
+	_gait.climb(pose, stand, feet, ledge, smoothstep(0.14, 0.22, u) * (1.0 - smoothstep(0.48, 0.58, u)))
 	_actor.global_transform = frame * pose
 
 
 # One foot up on to the cushion, then the other, with little steps for turns.
+# A leg that runs out before then just rides up under the body.
 func _footing(frame: Transform3D, sofa: Transform3D, side: int, u: float, front: float, height: float) -> Vector3:
 	var turn := u / 0.16 if u < 0.16 else (u - 0.66) / 0.16
 	var shuffle := Vector3(0, 0.045 * maxf(0, sin(TAU * turn) * side), 0) if turn > 0 and turn < 1 else Vector3.ZERO
 	if u < 0.16 or u >= 0.82:
 		return shuffle
 	var lead := side > 0
-	var up := smoothstep(0.22, 0.42, u) if lead else smoothstep(0.44, 0.6, u)
-	var from := Vector3(-side * 0.1, 0, front - 0.035)
-	var onto := Vector3(-side * 0.1, height, 0.2 if lead else 0.16)
-	var spot := Vector3(from.x, lerpf(0, height, smoothstep(0, 0.7, up)) + 0.06 * sin(PI * up),
-		lerpf(from.z, onto.z, smoothstep(0.3, 1, up)))
-	var planted := frame.affine_inverse() * (sofa * spot) - Vector3(side * 0.1, 0, 0.035)
-	return planted.lerp(shuffle, smoothstep(0.66, 0.7, u))
+	var up := smoothstep(0.26, 0.38, u) if lead else smoothstep(0.42, 0.54, u)
+	var rest := frame.affine_inverse() * sofa
+	var under := Vector3(side * 0.1, 0, 0.035)
+	var floored := rest * Vector3(-side * 0.1, 0, front - 0.035) - under
+	var cushion := rest * Vector3(-side * 0.1, height, 0.27 if lead else 0.2) - under
+	var step := floored.lerp(cushion, up) + Vector3.UP * 0.05 * sin(PI * up)
+	return step.lerp(shuffle, smoothstep(0.66, 0.7, u))
 
 
 # Read backwards on arrival. Gather, push off, fold the feet in flight,

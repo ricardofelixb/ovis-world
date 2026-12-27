@@ -63,9 +63,17 @@ func _walk() -> void:
 func _swing_arm(rig: Skeleton3D, suffix: String, side: int) -> void:
 	var swing := side * gait.swing
 	var arm := rig.find_bone("DEF-arm" + suffix)
-	var pitch := lerpf(0.84 + swing * 0.46 - gait.tuck * 0.55, -0.5, gait.grab)
-	var out := side * lerpf(0.34 + gait.tuck * 0.58, 0.15, gait.grab)
-	rig.set_bone_pose_rotation(arm, Quaternion.from_euler(Vector3(pitch, 0, out) * gait.standing))
+	var hang := Vector3(0.84 + swing * 0.46 - gait.tuck * 0.55, 0, side * (0.34 + gait.tuck * 0.58))
+	var pose := Quaternion.from_euler(hang * gait.standing)
+	if gait.grab > 0.0:
+		# Hoof down on the edge, whatever height the body has got to.
+		var edge := gait.body.affine_inverse() * (gait.ledge + Vector3(0.12 * side, 0, 0))
+		var rest := rig.get_bone_global_rest(arm).origin.direction_to(
+			rig.get_bone_global_rest(rig.find_bone("DEF-hand" + suffix)).origin)
+		var shoulder := rig.get_bone_global_pose(arm).origin
+		var parent := rig.get_bone_global_pose(rig.get_bone_parent(arm)).basis.get_rotation_quaternion()
+		pose = pose.slerp(parent.inverse() * Quaternion(rest, shoulder.direction_to(edge)), gait.grab)
+	rig.set_bone_pose_rotation(arm, pose)
 	rig.set_bone_pose_rotation(rig.find_bone("DEF-hand" + suffix), Quaternion(Vector3.RIGHT, -0.32 * gait.standing))
 	var ear := rig.find_bone("DEF-ear" + suffix + ".01")
 	rig.set_bone_pose_rotation(ear, Quaternion(Vector3.BACK, side * (0.22 * gait.spring - 0.1 * gait.standing)))
