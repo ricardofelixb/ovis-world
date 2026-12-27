@@ -33,6 +33,7 @@ var _fps_slider := HSlider.new()
 var _fps_label := Label.new()
 var _fps_dragging := false
 var _fps_ceiling := 0
+var _desktop_max_fps := 0
 var _card := PanelContainer.new()
 var _title := Label.new()
 var _bindings: Dictionary[String, Button] = {}
@@ -424,7 +425,24 @@ func _add_fps_limit(column: VBoxContainer) -> void:
 	timer.start(1.0)
 
 
+func refresh_vr_fps() -> void:
+	# A handoff can change the frame budget without changing displays.
+	_fps_ceiling = 0
+	_fps_dragging = false
+	_sync_fps_limit()
+
+
 func _sync_fps_limit() -> void:
+	if _graphics.get(&"stereo") == true:
+		if _fps_slider.editable:
+			_desktop_max_fps = Engine.max_fps
+			_fps_slider.editable = false
+		_fps_label.text = "FPS limit    Managed by headset"
+		Engine.max_fps = 0
+		return
+	if not _fps_slider.editable:
+		_fps_slider.editable = true
+		Engine.max_fps = _desktop_max_fps
 	if _fps_dragging:
 		return
 	var hz: float = refresh_rate.call()
@@ -455,6 +473,9 @@ func _show_fps_limit() -> void:
 
 func _apply_fps_limit() -> void:
 	_fps_dragging = false
+	if _graphics.get(&"stereo") == true:
+		_sync_fps_limit()
+		return
 	var limit := _selected_fps()
 	if limit == mini(_graphics.fps_limit, _fps_ceiling):
 		return
