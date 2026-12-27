@@ -1,0 +1,462 @@
+extends Node3D
+
+const Desktop = preload("res://core/interaction/desktop.gd")
+const SessionState = preload("res://core/session.gd")
+const Rig = preload("rig.gd")
+const Travel = preload("travel/travel.gd")
+const Reader = preload("reading/reader.gd")
+const HeadsetAudio = preload("headset_audio.gd")
+
+enum Menu { NONE, COMFORT, FLOORS }
+enum Choice { SNAP, WALK, SEATED, STANDING, RETURN, FLOORS, MIC }
+const PAGE := 8
+
+var voice: HeadsetAudio
+var panel := preload("panel.gd").new()
+var _confirm := HeadsetAudio.Confirmation.NONE
+var _message_until := 0
+var _menu := Menu.NONE
+var _page := 0
+var _marks: Array[Array] = []
+var _at_lift := false
+var travel := Travel.new()
+var reader := Reader.new()
+var _reading := false
+var _enlarged := false
+var _pressed := false
+var _hand := false
+var _zoomed := false
+var _scroll_wait := 0.0
+var _hover := ""
+var _speaker := ""
+var _grant_pressed := false
+var _follow_pressed := false
+var _desktop: Desktop
+var _session: SessionState
+var _rig: Rig
+var _armed := false
+var _in_cab := true
+var _from_floor := 0
+var _destination: Travel.Destination
+var _alert := ""
+
+
+func setup(desktop: Desktop, session: SessionState, rig: Rig, devices: HeadsetAudio.Devices) -> void:
+	name = "QuestOffice"
+	_desktop = desktop
+	_session = session
+	_rig = rig
+	voice = HeadsetAudio.new(session, desktop.gaze_voice, desktop.terminal)
+	voice.devices = devices
+	voice.use_pipewire(devices.capture_launcher())
+	voice.speakers.connect_headset(devices)
+	rig.eye.add_child(panel)
+	desktop.terminal.mic.stereo_indicator = panel.status
+	desktop.gaze_voice.mic.stereo_indicator = panel.status
+	panel.hide()
+	add_child(reader)
+	reader.setup(session, desktop._binder, rig.eye, desktop.pointer, desktop.terminal)
+	add_child(travel)
+	travel.bind_rig(rig, rig.eye)
+	_bind_floor()
+	travel.relocation_finished.connect(_landed)
+	desktop.xr_cover = _cover
+	desktop.xr_place = _place
+	rig.cancelled.connect(cancel)
+	desktop.xr_frame.connect(advance)
+	desktop._binder.changed.connect(_check_directory)
+
+
+func _exit_tree() -> void:
+	if voice:
+		voice.close()
+	if is_instance_valid(panel):
+		panel.queue_free()
+
+
+func _bind_floor() -> void:
+	travel.bind_floor(_desktop.walk, _desktop.walk.floor_plan, _desktop.pointer)
+
+
+func _arrival() -> Travel.Destination:
+	var at := _desktop._arrival.global_position
+	return Travel.Destination.new(at, Vector3.INF, at)
+
+
+func _check_directory() -> void:
+	if _menu != Menu.FLOORS:
+		return
+	for i in _marks.size():
+		if not _matches(_page + i + 1, _marks[i]):
+			panel.disable(i)
+
+
+func _matches(number: int, mark: Array) -> bool:
+	var binder := _desktop._binder
+	return number <= binder.floors.size() and binder.seating.bookmark(number) == mark
+
+
+func _floor(number: int, mark: Array) -> Travel.Destination:
+	var binder := _desktop._binder
+	if not _matches(number, mark) or number == binder.current_floor:
+		return null
+	_from_floor = binder.current_floor
+	_desktop.lift.cancel_restore()
+	binder.travel(number)
+	if binder.current_floor != number or binder.seating.bookmark(number) != mark:
+		return null
+	_bind_floor()
+	return _arrival()
+
+
+func _cover() -> void:
+	if not travel.request_relocation(_visit):
+		_desktop._interrupt_visit()
+
+
+func _visit() -> Travel.Destination:
+	if _alert and _desktop.notice.next_target() != _alert:
+		return null
+	_from_floor = _desktop._binder.current_floor
+	_desktop._visit()
+	return _destination
+
+
+func _place(target: Desktop.Target, approach: Vector3) -> bool:
+	if not preload("reading/station_pointer.gd").monitor(target, _desktop._binder, _session):
+		return false
+	var reference := _desktop._arrival.global_position if _in_cab else Vector3.INF
+	if _from_floor != _desktop._binder.current_floor:
+		_bind_floor()
+		reference = _desktop._arrival.global_position
+	_destination = Travel.Destination.new(approach, target.bounds.get_center(), reference)
+	return true
+
+
+func _landed(applied: bool) -> void:
+	if applied:
+		_in_cab = false
+	var binder := _desktop._binder
+	if _from_floor and binder.current_floor != _from_floor:
+		if applied:
+			_desktop._announce_floor()
+			if _desktop.audio:
+				_desktop.audio.lift_opened()
+		else:
+			binder.travel(_from_floor)
+			_bind_floor()
+	if applied and _desktop.xr_landed.is_valid():
+		_desktop.xr_landed.call()
+	_desktop.xr_landed = Callable()
+	_desktop._interrupt_visit()
+	_hover = ""
+	reader.beam.hide()
+	_destination = null
+	_from_floor = 0
+	_alert = ""
+	_armed = false
+
+
+func cancel() -> void:
+	_armed = false
+	voice.cancel()
+	_grant_pressed = false
+	_follow_pressed = false
+	_hand = false
+	_message_until = 0
+	_confirm = HeadsetAudio.Confirmation.NONE
+	_menu = Menu.NONE
+	_at_lift = false
+	panel.show_choices([])
+	panel.hide()
+	travel.cancel_input()
+	reader.release()
+	_reading = false
+	_enlarged = false
+	_pressed = false
+	_zoomed = false
+	_scroll_wait = 0.0
+	_hover = ""
+
+
+func _read(delta: float, click: bool) -> void:
+	if click:
+		_enlarged = not _enlarged
+		reader.enlarge(_enlarged)
+	if _rig.left.trigger < 0.15:
+		_grant_pressed = false
+	elif not _grant_pressed and _rig.left.trigger >= 0.75:
+		_grant_pressed = true
+		_message_until = 0
+		reader.request_grant()
+	if _rig.left.stick_click and not _follow_pressed:
+		reader.follow()
+	_follow_pressed = _rig.left.stick_click
+	var y := _rig.right.stick.y
+	if absf(y) < Travel.NEUTRAL:
+		_zoomed = false
+	elif absf(y) >= Travel.ENGAGE and not _zoomed:
+		_zoomed = true
+		reader.zoom(signi(roundi(y)))
+	var stick := _rig.left.stick
+	_scroll_wait -= delta
+	if stick.length() < Travel.NEUTRAL:
+		_scroll_wait = 0.0
+	elif stick.length() >= Travel.ENGAGE and _scroll_wait <= 0.0:
+		reader.scroll(Vector2i(roundi(stick.x * 4), -roundi(stick.y * 3)))
+		_scroll_wait = 0.12
+
+
+func _floor_name(number: int) -> String:
+	var info := _desktop._binder.floors[number - 1]
+	return "Floor %02d · " % number + _desktop.picker.fit_name(info.machine, 310, 40)
+
+
+func _open(menu: Menu) -> void:
+	_menu = menu
+	_armed = false
+	_pressed = false
+	var choices := PackedStringArray()
+	if menu == Menu.COMFORT:
+		var mode := "Smooth" if travel.smooth_walk else "Teleport"
+		if _session.reduced_motion:
+			mode = "Reduced motion"
+		choices = ["Snap · %d°" % travel.snap_degrees, mode, "Seated · recenter", "Standing · recenter", "Return to anchor", "Floors",
+			"Disable mic" if voice.permitted else "Allow headset mic"]
+	elif menu == Menu.FLOORS:
+		var binder := _desktop._binder
+		_marks.clear()
+		if _page >= binder.floors.size():
+			_page = 0
+		for number in range(_page + 1, mini(_page + PAGE, binder.floors.size()) + 1):
+			_marks.append(binder.seating.bookmark(number))
+			choices.append(_floor_name(number))
+		if binder.floors.size() > PAGE:
+			choices.append("More floors")
+	panel.show_choices(choices)
+
+
+func _choose(index: int) -> void:
+	if _menu == Menu.FLOORS:
+		if index >= _marks.size():
+			_page += PAGE
+			_open(Menu.FLOORS)
+		else:
+			_open(Menu.NONE)
+			travel.request_relocation(_floor.bind(_page + index + 1, _marks[index]))
+		return
+	match index:
+		Choice.SNAP:
+			travel.snap_degrees = Travel.SnapAngle.DEGREES_45 if travel.snap_degrees == Travel.SnapAngle.DEGREES_30 else Travel.SnapAngle.DEGREES_30
+		Choice.WALK:
+			if not _session.reduced_motion:
+				travel.smooth_walk = not travel.smooth_walk
+		Choice.SEATED, Choice.STANDING:
+			var feet := _desktop._feet()
+			var heading := _rig.global_basis * Basis(Vector3.UP, _rig.eye.rotation.y)
+			_rig.recenter(index == Choice.SEATED)
+			_rig.global_basis = heading * _rig.basis
+			_rig.global_position += feet - _desktop._feet()
+		Choice.RETURN:
+			_open(Menu.NONE)
+			travel.request_return()
+			return
+		Choice.MIC:
+			voice.toggle_mic()
+		Choice.FLOORS:
+			_page = 0
+			_open(Menu.FLOORS)
+			return
+	_open(Menu.COMFORT)
+
+
+func _speech(ray: Reader.Aim) -> bool:
+	var frame := HeadsetAudio.Frame.new()
+	frame.tracked = true
+	frame.focused = true
+	frame.seated = _reading
+	frame.target = reader.focused_key if _reading else _hover
+	frame.talk = _rig.right.primary
+	frame.replay = _rig.left.primary
+	frame.trigger = _pressed
+	var busy := voice.can_cancel
+	if busy:
+		if not _reading:
+			frame.target = _speaker
+			var target: Desktop.Target = _desktop._people.get(_speaker)
+			if not target or not reader._visible_from_eye(target) or not Reader.StationPointer.monitor(target, _desktop._binder, _session):
+				cancel()
+				return true
+		if _confirm and panel.point(ray.origin, ray.direction) == 0:
+			frame.pointing = _confirm
+	elif frame.talk or frame.replay:
+		_speaker = frame.target
+		if frame.talk:
+			panel.status.text = "MIC · starting"
+	frame.indicator_visible = panel.status.is_visible_in_tree() and not _rig.cover.visible
+	var previous := voice.status
+	voice.sample(frame)
+	if previous != voice.status:
+		_message_until = Time.get_ticks_msec() + 3200
+	if voice.confirmation != _confirm:
+		_confirm = voice.confirmation
+		match _confirm:
+			HeadsetAudio.Confirmation.SEND: panel.show_choices(["Send"])
+			HeadsetAudio.Confirmation.ENTER: panel.show_choices(["Enter · submit line"])
+			_: panel.show_choices([])
+	if busy or voice.can_cancel or frame.talk or frame.replay:
+		if not busy:
+			travel.cancel_input()
+		if busy and not voice.can_cancel:
+			_armed = false
+		reader.beam.hide()
+		return true
+	return false
+
+
+func _present() -> void:
+	panel.visible = not travel.relocating
+	if not panel.visible:
+		return
+	var title := _floor_name(_desktop._binder.current_floor)
+	var hint := "Grips · previous / next    R click · alert    Y · controls"
+	if _menu != Menu.NONE:
+		title = "Choose a floor" if _menu == Menu.FLOORS else "Comfort · session only"
+		if _menu == Menu.COMFORT and voice.status:
+			title = voice.status
+		hint = "Aim + trigger · choose    Y / B · close"
+	elif _reading:
+		title = "Reading · trigger to enlarge   B · leave"
+		hint = "L · pan / click follow    R · zoom    L trigger · grant"
+		if _desktop.terminal.can_dictate(reader.focused_key):
+			title = "Drive ready · hold A to dictate"
+			hint = "Release inserts only    B · leave desk"
+		elif _desktop.terminal.notice.visible:
+			title = _desktop.terminal.notice.text.left(52)
+		elif _desktop.terminal._owner:
+			title = "Requesting drive permission…"
+	elif _at_lift:
+		title = "Lift · trigger to choose floor"
+	elif _desktop._people.has(_hover):
+		title = _desktop._people[_hover].action.left(28) + " · trigger to read"
+	elif _in_cab:
+		title = "Lift · push L forward or walk out"
+	if _menu == Menu.NONE:
+		if voice.mic_active:
+			var mic := _desktop.terminal.mic if _reading else _desktop.gaze_voice.mic
+			title = "MIC · %ds · %s" % [mic.remaining_seconds(), voice.recipient.left(22)]
+			hint = "Release A · insert draft    B · cancel" if _reading else "Release A · review    B · cancel"
+		elif voice.can_send:
+			title = "Confirm · " + voice.recipient.left(23)
+			hint = "Aim + trigger · submit    B · leave draft" if _reading else "Aim + trigger · send    B · discard"
+		elif voice.status and (voice.can_cancel or Time.get_ticks_msec() < _message_until):
+			title = voice.status.left(52)
+			if voice.can_cancel:
+				hint = "B · cancel" if _reading else "X / B · stop reply"
+	panel.status.text = title
+	panel.hint.text = hint
+
+
+func _hand_frame() -> void:
+	if not _hand and (_armed or panel.visible or travel.relocating):
+		cancel()
+	var ray := preload("hand_aim.gd").sample(_rig, _pressed if _hand else true) if not _rig.right.tracked() else null
+	if not ray or (not _hand and ray.pressed):
+		if _hand:
+			cancel()
+		return
+	_hand = true
+	_hover = reader.aim(null, ray)
+	if _reading and (not reader.validate() or (ray.pressed and not _pressed)):
+		cancel()
+		return
+	_pressed = ray.pressed
+	if not _reading:
+		_reading = reader.focus_intent()
+	panel.show()
+	panel.status.text = "Reading · pinch to leave" if _reading else "Aim and pinch to read"
+	panel.hint.text = "Use controllers for travel and voice"
+
+
+func advance(delta: float) -> void:
+	if not _rig.focused or not _rig.eye.is_current() or not get_viewport().use_xr or not _desktop.office_active() \
+		or not _desktop._link_ready() or _session.link.host_state != "connected":
+		if panel.visible or _armed or _reading or travel.relocating:
+			cancel()
+		return
+	if not _rig.input_active:
+		_hand_frame()
+		return
+	if _hand or _rig.right.secondary:
+		cancel()
+		return
+	if not _armed and not travel.relocating:
+		if not (_rig.left.neutral() and _rig.right.neutral()):
+			return
+		_armed = true
+		_pressed = false
+	_step(delta)
+	_present()
+
+
+func _step(delta: float) -> void:
+	if not travel.relocating:
+		var right := _rig.right
+		var click := not _pressed and right.trigger >= 0.75
+		_pressed = click or (_pressed and right.trigger > 0.15)
+		var ray := Reader.Aim.new(right.global_position, -right.global_basis.z, _pressed, &"right")
+		if _rig.left.secondary:
+			var opening := _menu == Menu.NONE
+			cancel()
+			if opening:
+				_open(Menu.COMFORT)
+			return
+		if _menu != Menu.NONE:
+			var item := panel.point(ray.origin, ray.direction)
+			if click and item >= 0:
+				_choose(item)
+			return
+		_hover = reader.aim(ray)
+		if _reading and not reader.validate():
+			cancel()
+			return
+		if _speech(ray):
+			return
+		_at_lift = _desktop._lift_panel != null and _desktop.pointer.hit(ray.origin, ray.direction) == _desktop._lift_panel
+		if click and _at_lift and not _reading:
+			cancel()
+			_page = 0
+			_open(Menu.FLOORS)
+			return
+		if _reading:
+			_read(delta, click)
+			return
+		if reader.focus_intent():
+			travel.cancel_input()
+			_reading = true
+			_armed = false
+			return
+		# The cab is outside Walk. Physical exit needs no origin adjustment.
+		if _in_cab and travel._floor.ready() and travel._floor.on_floor(_desktop._feet()):
+			_in_cab = false
+		if _in_cab and _rig.left.stick.y >= Travel.ENGAGE:
+			travel.request_relocation(_arrival)
+		elif _rig.right.stick_click:
+			_alert = _desktop.notice.next_target()
+			_desktop._jump_to(_alert)
+			if not travel.relocating:
+				_alert = ""
+				_armed = false
+		elif maxf(_rig.left.grip, _rig.right.grip) >= 0.75:
+			_armed = false
+			_desktop._hop_lead(1 if _rig.right.grip > _rig.left.grip else -1)
+	var frame := Travel.InputFrame.new()
+	frame.tracking_valid = true
+	frame.aim_valid = true
+	frame.origin_pose = _rig.global_transform
+	frame.aim_pose = _rig.left.global_transform
+	frame.move_stick = _rig.left.stick
+	frame.turn_stick = _rig.right.stick
+	frame.back = _rig.right.secondary
+	frame.reduced_motion = _session.reduced_motion
+	travel.advance(delta, frame)

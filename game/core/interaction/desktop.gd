@@ -28,11 +28,14 @@ var breaks := preload("breaks.gd").new()
 var pointer := Pointer.new()
 var walk := preload("walk.gd").new()
 const Rig = preload("res://xr/rig.gd")
+signal xr_frame(delta: float)
 var rig: Rig
 var eye: Camera3D
 # XR travel owns the cover and placement; Desktop still validates the live target.
 var xr_cover: Callable # () -> void; call _visit() once covered
 var xr_place: Callable # (target: Target, approach: Vector3) -> bool
+var xr_landed: Callable # Run only after the covered placement succeeds.
+var _jump_from := ""
 var _motion_blur := preload("motion_blur.gd").new()
 var _desk_focus := preload("res://worlds/shared/desk_focus.gd").new()
 var _floor_plan: FloorPlan
@@ -391,14 +394,22 @@ func _open_agents() -> void:
 	palette.open(_session.visible_agents(), _binder.seating, _binder.floors, _binder.stale, _session.reduced_motion, current)
 
 
+func _feet() -> Vector3:
+	if not rig:
+		return walk.body.global_position
+	var feet := eye.global_position
+	feet.y = walk.global_position.y
+	return feet
+
+
 func _current_agent_key() -> String:
-	if walk.seated and not _session.desk_agent_key.is_empty():
+	if (walk.seated or rig) and not _session.desk_agent_key.is_empty():
 		return _session.desk_agent_key
 	var gazed := _hit(Pointer.GamepadPointer.ray(eye))
 	if gazed and gazed.desk and not gazed.key.is_empty():
 		for station in _binder.stations:
 			if station.desk == gazed.desk and not station.key.is_empty():
-				if walk.body.global_position.distance_squared_to(station.desk.to_global(Vector3(0, 0, 1.0))) <= 2.25 * 2.25:
+				if _feet().distance_squared_to(station.desk.to_global(Vector3(0, 0, 1.0))) <= 2.25 * 2.25:
 					return station.key
 				break
 	var closest_key := ""
@@ -406,7 +417,7 @@ func _current_agent_key() -> String:
 	for station in _binder.stations:
 		if station.key.is_empty() or not station.desk:
 			continue
-		var d := walk.body.global_position.distance_squared_to(station.desk.to_global(Vector3(0, 0, 1.0)))
+		var d := _feet().distance_squared_to(station.desk.to_global(Vector3(0, 0, 1.0)))
 		if d < closest_dist:
 			closest_dist = d
 			closest_key = station.key
@@ -1018,6 +1029,7 @@ func advance(delta: float) -> void:
 			lift.advance(delta)
 			if lift.done:
 				_announce_floor()
+		xr_frame.emit(delta)
 		return
 	if not lift.done:
 		_motion_blur.reset()
@@ -1312,7 +1324,7 @@ func _hop_lead(step: int) -> void:
 		if _session.link.host_state == "connected":
 			feedback.caption("No live agents")
 		return
-	var room := _floor_plan.room_at(walk.body.global_position)
+	var room := _floor_plan.room_at(_feet())
 	# The studio walls are glass. Neither a lead seen in another room nor the one
 	# last visited there counts once you stand in this one.
 	var anchor_key := ""
@@ -1340,7 +1352,7 @@ func _hop_lead(step: int) -> void:
 		heading = step
 		progress = 0
 	var local_target: Target = _people.get(next_key)
-	if leads.size() == 1 and local_target and walk.body.global_position.distance_to(_target_approach(local_target)) < 0.25:
+	if leads.size() == 1 and local_target and _feet().distance_to(_target_approach(local_target)) < 0.25:
 		return
 	_jump_to(next_key, null, true, [origin, next_key, heading, progress])
 
@@ -1375,6 +1387,13 @@ func _jump_history(forward: bool) -> void:
 		feedback.caption("No next agent" if forward else "No previous agent")
 
 
+func _record_jump(key: String, origin: String) -> void:
+	if not origin.is_empty() and origin != key:
+		_push_history(_back_history, origin)
+		_forward_history.clear()
+	notice.mark_jumped(key)
+
+
 func _jump_to(key: String, tab_target: Target = null, record_history := true, hop: Array = []) -> void:
 	if rig and (not rig.input_active or not xr_cover.is_valid() or not xr_place.is_valid() or _visit_pending()):
 		return
@@ -1386,12 +1405,9 @@ func _jump_to(key: String, tab_target: Target = null, record_history := true, ho
 		return
 	if _jump_agent_stamp(key).is_empty():
 		return
-	if record_history:
-		var origin := _current_agent_key()
-		if not origin.is_empty() and origin != key:
-			_push_history(_back_history, origin)
-			_forward_history.clear()
-	notice.mark_jumped(key)
+	_jump_from = _current_agent_key() if record_history else ""
+	if not rig:
+		_record_jump(key, _jump_from)
 	lift.cancel_restore()
 	feedback.play("click")
 	_cancel()
@@ -1458,9 +1474,10 @@ func _visit() -> void:
 				_cancel()
 				pointer.select(null)
 				return
-			_announce_floor()
-			if audio:
-				audio.lift_opened()
+			if not rig:
+				_announce_floor()
+				if audio:
+					audio.lift_opened()
 		var target: Target = _people.get(key)
 		if not _can_visit(target):
 			_cancel()
@@ -1470,24 +1487,36 @@ func _visit() -> void:
 		if not placed:
 			_cancel()
 			return
-		_last_hop_key = key
-		_hop_floor = _binder.current_floor
-		if hop.size() == 4:
-			_hop_origin = hop[0]
-			_hop_last = hop[1]
-			_hop_heading = hop[2]
-			_hop_progress = hop[3]
+		if rig:
+			xr_landed = _finish_visit.bind(key, hop, stamp)
 		else:
-			_hop_origin = ""
-			_hop_last = ""
-			_hop_progress = 0
-		_acknowledge_lead(key)
+			_finish_visit(key, hop, stamp)
 		return
 	# Recheck both the occupant (including a helper's parent) and the path
 	# before moving the body. Arrival can request terminal control.
 	if _goal != pointer.current or not _can_visit(_goal) or not walk.visit(_target_approach(_goal), _goal.bounds.get_center()):
 		_cancel()
 		pointer.select(null)
+
+
+func _finish_visit(key: String, hop: Array, stamp: Array) -> void:
+	if rig:
+		var target: Target = _people.get(key)
+		if not _link_ready() or _jump_agent_stamp(key) != stamp or not _can_visit(target):
+			return
+		_record_jump(key, _jump_from)
+	_last_hop_key = key
+	_hop_floor = _binder.current_floor
+	if hop.size() == 4:
+		_hop_origin = hop[0]
+		_hop_last = hop[1]
+		_hop_heading = hop[2]
+		_hop_progress = hop[3]
+	else:
+		_hop_origin = ""
+		_hop_last = ""
+		_hop_progress = 0
+	_acknowledge_lead(key)
 
 
 func _acknowledge_lead(key: String) -> void:
@@ -1594,12 +1623,20 @@ func _on_dismissed(agent_key: String) -> void:
 		walk.stop()
 
 
+func _office_visible() -> bool:
+	return _session.has_input_focus and lift.done and not _ride.visible and not _card.visible and not overview.visible
+
+
 func _world_view() -> bool:
-	return not rig and _session.has_input_focus and lift.done and not _ride.visible and not _card.visible and not overview.visible
+	return not rig and _office_visible()
 
 
 func _live_view() -> bool:
-	return _world_view() and not breaks.visible and not hire.visible and not dismiss.visible and not viewer.visible and not notes.visible and not held.holding \
+	return not rig and office_active()
+
+
+func office_active() -> bool:
+	return _office_visible() and not breaks.visible and not hire.visible and not dismiss.visible and not viewer.visible and not notes.visible and not held.holding \
 		and not picker.visible and not palette.visible
 
 

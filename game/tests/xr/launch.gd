@@ -1,10 +1,46 @@
 extends RefCounted
 
-# Substitute only the engine startup and process launcher, not the view, room or Session.
+const Headset = preload("res://xr/headset_audio.gd")
+
+# Inject devices and process pipes before the office selects audio at startup.
+class Audio extends Headset.Devices:
+	var pipes := preload("speech/test_voice_actions.gd").FakePipeWire.new()
+	var inputs := PackedStringArray(["Default", "Monitor of WiVRn", "WiVRn(microphone)"])
+	var outputs := PackedStringArray(["Default", "WiVRn"])
+	var mic := "Desktop mic"
+	var speakers := "Desktop speakers"
+	var queued_output := ""
+	var delay_output := false
+	var scans := 0
+
+	func capture_launcher() -> Callable:
+		return pipes.launch
+
+	func available(input: bool) -> PackedStringArray:
+		scans += 1
+		return inputs if input else outputs
+
+	func current(input: bool) -> String:
+		return mic if input else speakers
+
+	func select(input: bool, device: String) -> void:
+		if input:
+			mic = device
+		elif delay_output:
+			queued_output = device
+		else:
+			speakers = device
+
+
+# Substitute only startup and external I/O, not the view, room or Session.
 class Launch extends "res://main.gd":
 	var available := true
 	var starts := 0
 	var lines: Array[String] = []
+	var audio := Audio.new()
+
+	func _headset_devices() -> Headset.Devices:
+		return audio
 
 	# Exercise the camera hook between the real frame signals. Zero simulates
 	# shouldRender=false: other viewports finish but the eye callback never runs.

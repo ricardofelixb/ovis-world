@@ -65,7 +65,12 @@ try {
     await Bun.sleep(150);
     host.emit({ type: "pty-data", pane_id: "p3", data: "after blur" });
     await Bun.sleep(50);
+    // Detached watches follow the roster independently of terminal focus.
+    const watches = host.log.frames.filter(f => f.type === "conversation-watch");
+    const watch = (pane_id: string, enabled: boolean) => ({ type: "conversation-watch", pane_id, enabled, detached: true });
+    assert.deepEqual(watches, [watch("p1", true), watch("p3", true), watch("p1", false), watch("p2", true)]);
     const timeline = host.log.frames.map(f => {
+      if (f.type === "conversation-watch") return;
       if (f.type === "role") { assert.equal(f.mode, "observe"); return; }
       if (f.type === "attach") assert(f.flow_control === "ack" && !("keep_size" in f));
       assert(["attach", "detach", "pty-ack"].includes(f.type) && "pane_id" in f);
