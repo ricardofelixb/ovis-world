@@ -3,6 +3,31 @@ extends "res://tests/interaction/desktop_case.gd"
 const Fake = preload("../launch.gd")
 const Wire = preload("res://tests/cards/test_desk.gd").Peer
 const Rig = preload("res://xr/rig.gd")
+const Office = preload("res://xr/office.gd")
+
+class Audio extends Office.HeadsetAudio.Devices:
+	var inputs := PackedStringArray(["Default", "Monitor of WiVRn", "WiVRn(microphone)"])
+	var outputs := PackedStringArray(["Default", "WiVRn"])
+	var mic := "Desktop mic"
+	var speakers := "Desktop speakers"
+	var scans := 0
+
+	func available(input: bool) -> PackedStringArray:
+		scans += 1
+		return inputs if input else outputs
+
+	func current(input: bool) -> String:
+		return mic if input else speakers
+
+	func select(input: bool, device: String) -> void:
+		if input:
+			mic = device
+		else:
+			speakers = device
+
+
+var devices := Audio.new()
+var office: Office
 var app: Fake.Launch
 var session: SessionState
 var peer := Wire.new()
@@ -20,6 +45,8 @@ func _mount() -> void:
 	peer.mirror = session.mirror
 	app = Fake.launch("vr-arrival")
 	controls = app.desktop
+	office = controls.get_node("QuestOffice") as Office
+	office.voice.devices = devices
 	controls.gaze_voice.mic.stream = null
 	controls.terminal.mic.stream = null
 	binder = controls._binder
@@ -179,8 +206,73 @@ func _menu() -> void:
 	_tick(2)
 
 
+func _opt_in() -> void:
+	_menu()
+	_choose("Allow headset mic")
+	_menu()
+
+
+func _talk() -> void:
+	rig.right.primary = true
+	_tick(2)
+	var pcm := PackedVector2Array()
+	pcm.resize(4000)
+	pcm.fill(Vector2.ONE)
+	var mic := controls.gaze_voice.mic if session.focused_agent_key.is_empty() else controls.terminal.mic
+	mic.feed(pcm, 16000)
+
+
+func _release() -> void:
+	rig.right.primary = false
+	_tick(2)
+
+
+func test_roaming_hold_needs_a_visible_fresh_send_and_live_audio() -> void:
+	_mount()
+	_hop()
+	var key := controls._last_hop_key
+	var point := controls._people[key].bounds.get_center()
+	_aim(point)
+	_talk()
+	check(not controls.gaze_voice.mic.recording, "starts disabled")
+	_release()
+	_opt_in()
+	check(devices.mic == "WiVRn(microphone)" and devices.speakers == "WiVRn", "select enumerated pair")
+	_aim(point)
+	_talk()
+	check(controls.gaze_voice.mic.recording and _button("MIC") != null, "visible stereo indicator during capture")
+	var scans := devices.scans
+	_tick(12)
+	check(devices.scans == scans, "do not rescan each frame")
+	devices.mic = "Default"
+	_tick()
+	check(not controls.gaze_voice.mic.recording and not office.voice.permitted, "fallback revokes permission")
+	_release()
+	devices.inputs = ["wivrn.source"]
+	devices.outputs = ["wivrn.sink"]
+	_opt_in()
+	_aim(point)
+	_talk()
+	office.panel.status.hide()
+	_tick()
+	check(not controls.gaze_voice.mic.recording, "a hidden stereo indicator aborts the take")
+	office.panel.status.show()
+	_release()
+	_talk()
+	rig.right.trigger = 1.0
+	_release()
+	check(peer.clips.is_empty() and _button("Send") != null, "held trigger never confirms")
+	rig.right.trigger = 0
+	_tick()
+	_choose("Send")
+	check(peer.clips.size() == 1 and _frames("talk.begin").size() == 1, "one remote submission")
+	_close()
+	check(devices.mic == "Desktop mic" and devices.speakers == "Desktop speakers", "restore prior devices")
+
+
 func test_headset_mic_is_explicit_and_missing_routes_are_visible() -> void:
 	_mount()
+	devices.inputs.remove_at(2)
 	_menu()
 	_choose("Allow headset mic")
 	check(_button("WiVRn audio unavailable") != null, "no Default device fallback")
