@@ -47,6 +47,11 @@ const SELVA_ROUTES := [
 	[Vector2(-12.85, -1.2), Vector2(-14.45, -1.0)],
 	[Vector2(-12.85, -1.0), Vector2(-13.9, -1.05)],
 ]
+## Coffee stands on the cushion beside the pet, or on the arm of an armchair
+## with no room there: couch index to [x, height of that top].
+const MERIDIAN_ARMS := {1: Vector2(0.32, 0.74), 4: Vector2(0.32, 0.74)}
+const HEARTH_ARMS := {3: Vector2(0.28, 0.596)}
+const SELVA_ARMS := {2: Vector2(0.27, 0.586)}
 
 ## The throw pillow behind a sitter flattens between their back and the sofa's.
 const PILLOW_BACK := -0.2
@@ -89,7 +94,9 @@ func _init(world: StringName, index: int) -> void:
 	var keys := _anchor(self, "keyboard", Vector3(0, height + 0.1, 0.30))
 	_anchor(keys, "home", Vector3.UP * 0.018)
 	_laptop(keys.position)
-	_mug(height)
+	var arms := MERIDIAN_ARMS if world == &"meridian" else SELVA_ARMS if world == &"selva" else HEARTH_ARMS
+	var rest: Vector2 = arms.get(index, Vector2(0.29, 0.528) if world == &"meridian" else Vector2(0.275, 0.437))
+	_mug(rest)
 	hide()
 
 
@@ -221,8 +228,8 @@ func present(occupied: bool, settled: bool, focused: bool, reduced: bool, delta:
 	visible = occupied or laptop.shown > 0.0
 
 
-func _mug(height: float) -> void:
-	var mug := _anchor(self, "mug", Vector3(0.29, height, 0.15))
+func _mug(rest: Vector2) -> void:
+	var mug := _anchor(self, "mug", Vector3(rest.x, rest.y, 0.15))
 	mug.hide()
 	_anchor(mug, "handle", Vector3(-0.05, 0.052, 0))
 	var cup := CylinderMesh.new()
