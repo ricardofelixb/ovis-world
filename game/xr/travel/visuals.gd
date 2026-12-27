@@ -43,8 +43,8 @@ func _init() -> void:
 
 func present_preview(points: PackedVector3Array, landing: Vector3, allowed: bool, eye: Vector3) -> void:
 	_marker.visible = not points.is_empty()
-	_arc.visible = points.size() >= 2
 	if not _marker.visible:
+		_arc.hide()
 		return
 	var color := _allow if allowed else _deny
 	_marker.material_override = color
@@ -59,21 +59,24 @@ func present_preview(points: PackedVector3Array, landing: Vector3, allowed: bool
 			view = Vector3.BACK
 		var up := Vector3.UP if absf(view.y) < 0.95 else Vector3.FORWARD
 		_marker.transform = Transform3D(Basis.looking_at(-view, up), landing + view * 0.04)
-	if not _arc.visible:
-		return
-	_trail.clear_surfaces()
-	_trail.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+	var has_trail := false
 	for i in range(1, points.size()):
 		var a := points[i - 1]
 		var b := points[i]
 		var along := a.direction_to(b)
 		if along.is_zero_approx():
 			continue
+		if not has_trail:
+			_trail.clear_surfaces()
+			_trail.surface_begin(Mesh.PRIMITIVE_TRIANGLES)
+			has_trail = true
 		var up := Vector3.UP if absf(along.y) < 0.95 else Vector3.FORWARD
 		var across := along.cross(up).normalized()
 		_ribbon(_trail, a, b, across * ARC_HALF_WIDTH)
 		_ribbon(_trail, a, b, along.cross(across) * ARC_HALF_WIDTH)
-	_trail.surface_end()
+	if has_trail:
+		_trail.surface_end()
+	_arc.visible = has_trail
 
 
 func present_comfort(eye: Vector3, cover: float, vignette: float) -> void:
