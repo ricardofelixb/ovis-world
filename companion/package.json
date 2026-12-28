@@ -10,15 +10,15 @@
     "typecheck": "../tools/fetch-ovis.sh --verify && tsc --noEmit"
   },
   "devDependencies": {
-    "@types/bun": "1.4.5",
+    "@types/bun": "1.5.0",
     "ajv": "8.20.0",
     "typescript": "7.1.2",
     "yaml": "2.9.1"
   },
   "dependencies": {
     "@noble/ciphers": "2.5.0",
-    "@noble/curves": "2.5.0",
-    "@noble/hashes": "2.5.0",
+    "@noble/curves": "2.5.1",
+    "@noble/hashes": "2.5.1",
     "base64-js": "1.5.1",
     "fzstd": "^0.1.1",
     "tweetnacl": "1.0.3"
