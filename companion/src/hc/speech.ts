@@ -13,10 +13,11 @@ type Playback = {
   answer?: { baseline: number; prompt: string }; timer?: ReturnType<typeof setTimeout>; reading?: { turn: number | undefined };
 };
 
+const ANSWER_WAIT_MS = 30 * 60 * 1000;
 const atRest = (terminal?: Terminal) => terminal?.status?.state === "idle" || terminal?.status?.state === "done";
 
 export function hcSpeech(connection: () => HcTerminals | undefined, world: () => WorldModel, owner: AbortSignal,
-  send: Send, binary: (packet: Buffer) => void, engine: SpeechEngine, waitMs = 120000) {
+  send: Send, binary: (packet: Buffer) => void, engine: SpeechEngine, waitMs = ANSWER_WAIT_MS) {
   const play = player(engine, send, binary);
   let active: Playback | undefined;
   function stop() {
