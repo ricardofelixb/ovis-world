@@ -25,7 +25,15 @@ done`;
 
 type Exec = { code: number | null; stdout: string; timed_out: boolean; truncated: boolean };
 type Room = { id: string; name: string; cwd?: string; space?: string };
-const word = (error: unknown) => (error as { kind?: string } | null)?.kind;
+const rejection = (error: unknown) => error as { kind?: string; rpcMessage?: string } | null;
+const rejectedBeforeTarget = ["invalid_params", "machine_unknown", "needs_update", "unknown_method"];
+
+function runFailed(error: unknown) {
+  const { kind = "", rpcMessage } = rejection(error) ?? {};
+  // hc 0.1.23 uses spawn_failed both for a refused spawn and for a lost holder reply.
+  if (kind === "spawn_failed") return !!rpcMessage && rpcMessage !== "the holder did not answer";
+  return rejectedBeforeTarget.includes(kind) || ["invalid_template", "config", "name_taken", "not_found"].includes(kind);
+}
 
 async function exec(scope: HcTerminals, on: string | undefined, script: string, args: string[], signal: AbortSignal) {
   const response = await scope.client.call<Exec>("machine.exec", { on, argv: ["sh", "-c", script, "sh", ...args], timeout: 8 }, signal);
@@ -124,7 +132,7 @@ export function hcHire(connection: () => HcTerminals | undefined, world: () => W
           on: machine.on, argv: kind === "codex" ? [agent.command, "--no-daemon"] : [agent.command], cwd, no_parent: true,
           ...(space && { labels: { "herdr.space": space } }),
         }, AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
-      } catch (error) { return word(error) ? { status: "failed" } : unknown; }
+      } catch (error) { return runFailed(error) ? { status: "failed" } : unknown; }
       const prefix = machine.on === undefined ? "" : `${machine.on}/`;
       const pane_id = terminal?.address?.slice(prefix.length);
       if (!terminal?.address?.startsWith(prefix) || !pane_id || !/^t[0-9a-z]+$/.test(pane_id) || terminal.reason === "spawn_pending") return unknown;
@@ -146,7 +154,11 @@ export function hcHire(connection: () => HcTerminals | undefined, world: () => W
         const sent = await scope.client.call<{ turn: number }>("terminal.send",
           { ...target, text: first_message, ...(ready === "idle" && { if: ready }) }, signal);
         return { ...result, message_state: Number.isSafeInteger(sent?.turn) ? "sent" : "unknown" };
-      } catch (error) { return { ...result, message_state: word(error) ? "failed" : "unknown" }; }
+      } catch (error) {
+        const kind = rejection(error)?.kind ?? "";
+        const refused = rejectedBeforeTarget.includes(kind) || ["not_found", "blocked", "status_mismatch", "config"].includes(kind);
+        return { ...result, message_state: refused ? "failed" : "unknown" };
+      }
     },
     async dismiss(signal, agent, stillCurrent) {
       const scope = connection();
@@ -163,8 +175,9 @@ export function hcHire(connection: () => HcTerminals | undefined, world: () => W
         const killed = await scope.client.call<Terminal>("terminal.kill", params, signal);
         return killed && matches(killed) && killed.state === "finished" ? "closed" : "unknown";
       } catch (error) {
-        const kind = word(error);
-        return kind === "not_found" || kind === "finished" ? "unavailable" : kind ? "failed" : "unknown";
+        const kind = rejection(error)?.kind ?? "";
+        if (kind === "not_found" || kind === "finished") return "unavailable";
+        return rejectedBeforeTarget.includes(kind) ? "failed" : "unknown";
       }
     },
   };

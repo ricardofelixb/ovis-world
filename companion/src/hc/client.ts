@@ -14,7 +14,7 @@ type Handlers = {
   disconnect?(): void;
   control?(kind: number, bytes: Buffer): void;
 };
-type Reply = { id: number; result?: unknown; error?: { data?: { kind?: string } } };
+type Reply = { id: number; result?: unknown; error?: { message?: string; data?: { kind?: string } } };
 type Hello = { generation: number; framed: boolean; core: { id: string; name: string } };
 type Pending = { receive(reply: Reply): void; reject(error: unknown): void };
 
@@ -129,7 +129,9 @@ export async function connectHc(target: HcTarget, signal: AbortSignal) {
       function fail(error: unknown) { clear(); reject(error); }
       function cancel() { fail(owner?.reason); }
       requests.set(next, { reject: fail, receive(message) {
-        if (message.error) return fail(Object.assign(new Error("hc rejected the request"), { kind: message.error.data?.kind }));
+        if (message.error) return fail(Object.assign(new Error("hc rejected the request"), {
+          kind: message.error.data?.kind, rpcMessage: message.error.message,
+        }));
         const result = message.result as T;
         try { register?.(result); } catch (error) { return fail(error); }
         clear();
