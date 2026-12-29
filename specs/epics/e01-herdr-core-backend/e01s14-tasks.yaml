@@ -1,7 +1,7 @@
 story_id: e01s14
 title: "Build and install World without Ovis sources"
 spec: e01s14-ship-without-ovis.md
-status: failing
+status: passing
 bcps: 3
 tasks:
   - id: 1
@@ -24,7 +24,7 @@ tasks:
     description: "Check cross-builds, launch paths and update branding"
     verify: "tools/portability-check.sh && tools/godot-test.sh game/tests/platform && tools/godot-test.sh game/tests/settings"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["integration"]
