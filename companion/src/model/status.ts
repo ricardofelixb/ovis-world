@@ -17,10 +17,11 @@ export function seenTurnOf(labels?: Readonly<Record<string, string>>): number | 
   return value !== undefined && /^\d{1,15}$/.test(value) ? Number(value) : null;
 }
 
-export function shownStatusOfWord(word: string, turn?: number, labels?: Readonly<Record<string, string>>): string {
+export function shownStatusOfWord(word: string, turn?: number, labels?: Readonly<Record<string, string>>, firstTurn?: number): string {
   if (word !== "idle" && word !== "done") return word;
   const seen = seenTurnOf(labels);
-  return seen === null ? word : (turn ?? 0) > seen ? "done" : "idle";
+  if (seen !== null) return (turn ?? 0) > seen ? "done" : "idle";
+  return firstTurn !== undefined && (turn ?? 0) > firstTurn ? "done" : word;
 }
 
 export interface SeenFinish { pc: string; epoch: string; pane: string; id: number; answer?: string }

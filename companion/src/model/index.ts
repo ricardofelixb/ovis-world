@@ -37,6 +37,9 @@ export interface RosterRow extends LiveSession {
   plan?: AgentPlan;
   contextPercent?: number;
   modelLabel?: string;
+  effort?: string;
+  quota?: string;
+  resting?: true;
   backgroundTasks?: number;
 }
 
@@ -67,6 +70,9 @@ export interface AgentRecord {
   plan?: AgentPlan;
   contextPercent?: number;
   modelLabel?: string;
+  effort?: string;
+  quota?: string;
+  resting?: true;
   backgroundTasks?: number;
   agentKind: string | null;
   species: Species;
@@ -278,6 +284,8 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
   const plan = sanitizePlan(row.plan);
   const contextPercent = sanitizeContextPercent(row.contextPercent);
   const modelLabel = sanitizeModelLabel(row.modelLabel);
+  const effort = sanitizeModelLabel(row.effort);
+  const quota = sanitizeModelLabel(row.quota);
   const backgroundTasks = sanitizeBackgroundTasks(row.backgroundTasks);
   const agent: AgentRecord = {
     key, keyKind,
@@ -289,13 +297,16 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
     ...(plan && { plan }),
     ...(contextPercent !== undefined && { contextPercent }),
     ...(modelLabel && { modelLabel }),
+    ...(effort && { effort }),
+    ...(quota && { quota }),
+    ...(row.resting && { resting: true }),
     ...(backgroundTasks !== undefined && { backgroundTasks }),
     ...(row.paneName && { paneName: row.paneName }),
     ...(row.workspaceLabel && { workspaceLabel: row.workspaceLabel }),
     ...(row.changed_at !== undefined && { changedAt: row.changed_at }),
     ...(row.previewStamp && { previewStamp: row.previewStamp, previewRevision: row.previewRevision }),
     refusal: targetRefusal && { code: targetRefusal.code, message: targetRefusal.message },
-    ...statusOf(row.status, pending, row.turn, row.labels),
+    ...(row.resting ? statusOf("idle", false) : statusOf(row.status, pending, row.turn, row.labels)),
     finish: seenFinishBody({ pc: machine.id, pane: paneId, epoch: row.finish_epoch, id: row.finish_id }),
     freshness: "live", parentKey: null, helpers: [], ...(row.parent_pane_id && { helper: true as const }),
     capabilities: readOnly ? { send: false, view: false, seen: false, speak: false, dictate: false } : {
@@ -305,6 +316,7 @@ function agentOf(machine: MachineRoster, row: RosterRow, agents: WorldModel["age
       speak: !!machine.speechInstalled, dictate: !!machine.voiceConfigured,
     },
   };
+  if (row.resting) return agent;
   if (seenTurnOf(row.labels) === null) return same ? retainSeen(agent, previous) : agent;
   if (row.status === "idle" || row.status === "done") agent.restFromLabel = true;
   return agent;
@@ -336,7 +348,7 @@ function rollup(model: WorldModel, id: string) {
 function unavailable(agent: AgentRecord, awayAt?: number): AgentRecord {
   const {
     workspaceLabel, paneName, snippet: _snippet, agentRole: _agentRole, plan: _plan,
-    contextPercent: _contextPercent, modelLabel: _modelLabel, backgroundTasks: _backgroundTasks,
+    contextPercent: _contextPercent, modelLabel: _modelLabel, effort: _effort, quota: _quota, backgroundTasks: _backgroundTasks,
     ...rest
   } = agent;
   // Confirmed conversations can also carry the pane's name in their legacy label.
@@ -476,6 +488,13 @@ export function reduce(before: WorldModel, ev: OvisEvent, { readOnly = false } =
   } else if (!model.needsSnapshot && ev.kind !== "tick") {
     if (ev.kind === "roster" || ev.kind === "snapshot") {
       const machines = ev.kind === "roster" ? [ev.machine] : ev.machines;
+      if (readOnly && ev.kind === "snapshot") {
+        // A core snapshot has no terminals from unreachable machines.
+        const offline = new Set(machines.filter(machine => machine.state !== "connected").map(machine => machine.id));
+        for (const agent of Object.values(before.agents)) {
+          if (offline.has(agent.machineId)) model.agents[agent.key] = agent;
+        }
+      }
       for (const machine of machines) replaceRoster(model, machine, ev.at, readOnly);
       if (ev.finishes?.length) updateAttention(model, { kind: "seen", at: ev.at, finishes: ev.finishes });
     } else if (ev.kind === "voice") {
