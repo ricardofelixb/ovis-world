@@ -1,14 +1,14 @@
 story_id: e01s03
 title: "Watch a live terminal without changing it"
 spec: e01s03-watch-a-terminal.md
-status: failing
+status: passing
 bcps: 3
 tasks:
   - id: 1
     description: "Vendor the licensed engine and import it from the new place"
     verify: "bun test --cwd companion test/terminal && test -s companion/vendor/ghostty-wasm/ghostty-vt.wasm && ! git check-ignore -q companion/vendor/ghostty-wasm/ghostty-vt.wasm"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit"]
@@ -16,7 +16,7 @@ tasks:
     description: "Give focus.ts one attach argument and keep the Ovis path behind it"
     verify: "bun test --cwd companion test/terminal/input.test.ts test/ovis/observe.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit"]
@@ -24,7 +24,7 @@ tasks:
     description: "Attach observers, apply RESIZE before the paint and reattach on stream loss"
     verify: "bun test --cwd companion test/hc/terminal.test.ts"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: ["unit"]
@@ -32,7 +32,7 @@ tasks:
     description: "Watch through the compiled companion against fake hc"
     verify: "tools/integration.sh terminal-focus"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: ["integration"]
@@ -40,7 +40,7 @@ tasks:
     description: "Check on a real core that watching keeps the grid"
     verify: "tools/hc-live.sh watch"
     risk: P0
-    status: failing
+    status: passing
     allure:
       severity: critical
       categories: ["integration"]
@@ -48,7 +48,7 @@ tasks:
     description: "Keep both sides green"
     verify: "bun run --cwd companion typecheck && bun test --cwd companion --parallel=6 && tools/godot-test.sh game/tests/terminal"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit"]
