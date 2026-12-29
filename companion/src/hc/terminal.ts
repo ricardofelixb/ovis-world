@@ -1,4 +1,3 @@
-import { setTimeout as delay } from "node:timers/promises";
 import { insertTextProblem } from "../terminal/encode";
 import type { DeskBackendFactory } from "../terminal/focus";
 import { validTerminalGrid, type TerminalGrid } from "../terminal/input";
@@ -26,9 +25,10 @@ export function hcDesk(connection: () => HcTerminals | undefined): DeskBackendFa
       const record = scope.roster.terminal(agent.machineId, agent.paneId);
       if (record && agent.terminalId === `${agent.paneId}:${record.created_ms}`) return record;
     };
-    const lifetime = new AbortController();
     let current: View | undefined;
     let observed: TerminalGrid | undefined;
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    const retryWatch = () => { retryTimer = setTimeout(() => attach(), 1000); };
     const drop = (message?: string) => {
       const view = current;
       current = undefined;
@@ -43,10 +43,12 @@ export function hcDesk(connection: () => HcTerminals | undefined): DeskBackendFa
       view.channel!.resize(target.cols, target.rows);
     };
     function attach(grid?: TerminalGrid) {
+      clearTimeout(retryTimer);
       const record = terminal();
       const cols = grid?.cols ?? record?.cols, rows = grid?.rows ?? record?.rows;
       if (!record || !validTerminalGrid(cols, rows)) {
         if (grid) state();
+        else if (record) retryWatch();
         return;
       }
       const view: View = grid ? { seat: { grid, pending: grid } } : {};
@@ -60,9 +62,7 @@ export function hcDesk(connection: () => HcTerminals | undefined): DeskBackendFa
         if (current !== view) return;
         drop(message);
         if (message) screen.status(message);
-        if (retry) void delay(1000, undefined, { signal: lifetime.signal }).then(() => {
-          if (!current) attach();
-        }, () => {});
+        if (retry) retryWatch();
       }
       void scope!.client.stream<{ channel: number; resize_notifications?: boolean }>("terminal.attach", {
         terminal: record.address, cols, rows, observe: observer, ...(observer && { resize_notifications: true }),
@@ -72,8 +72,8 @@ export function hcDesk(connection: () => HcTerminals | undefined): DeskBackendFa
           if (!observer || kind !== RESIZE) return;
           if (bytes.length !== 4) return lost("Invalid terminal grid");
           const cols = bytes.readUInt16LE(), rows = bytes.readUInt16LE(2);
-          if (!validTerminalGrid(cols, rows)) return lost("Unsupported terminal grid");
           observed = { cols, rows };
+          if (!validTerminalGrid(cols, rows)) return lost("Unsupported terminal grid", true);
           screen.observedGeometry(cols, rows);
           ready = replay = true;
         },
@@ -115,7 +115,7 @@ export function hcDesk(connection: () => HcTerminals | undefined): DeskBackendFa
         }
       }).catch(error => {
         const finished = error?.kind === "finished" || error?.kind === "not_found";
-        lost(finished ? "Terminal closed" : "Terminal unavailable", !finished && !grid);
+        lost(finished ? "Terminal closed" : "Terminal unavailable", !finished);
       });
     }
     function end() {
@@ -125,7 +125,7 @@ export function hcDesk(connection: () => HcTerminals | undefined): DeskBackendFa
     }
     const input = (id: string) => id && current?.seat?.id === id ? current.channel : undefined;
     attach();
-    return { stop() { lifetime.abort(); drop(); }, peer: {
+    return { stop() { clearTimeout(retryTimer); drop(); }, peer: {
       begin(grid) {
         if (current?.seat) return;
         if (!grid) {
