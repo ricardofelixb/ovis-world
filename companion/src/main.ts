@@ -8,6 +8,9 @@ import { usageReader } from "./ipc/usage";
 import { voiceControl } from "./ipc/voices";
 import { emptyWorld, reduce, type OvisEvent } from "./model";
 import { discover } from "./ovis/discovery";
+import { discoverHc } from "./hc/discovery";
+import { worldSettings } from "./platform/config";
+import { hcTarget } from "./platform/hc";
 import { deskActivity } from "./ovis/activity";
 import { fileReader } from "./ovis/files";
 import { deskPreviews } from "./ovis/preview";
@@ -21,7 +24,9 @@ import { offline } from "./voice/stt";
 
 // The bootstrap line belongs to the launcher's private pipe, not a terminal.
 if (process.stdout.isTTY) process.exit(1);
-const config = await configuredHost().catch(() => null);
+const settings = await worldSettings().catch(() => null);
+const useOvis = settings?.url !== undefined;
+const config = settings && useOvis ? await configuredHost(undefined, settings).catch(() => null) : null;
 const voice = await configuredVoice(config).catch(() => ({ via: "off" as const }));
 const engine = speechEngine();
 const installer = voiceInstaller({ stop: engine.stop });
@@ -62,11 +67,11 @@ const ipc = startIpc((send, signal, blocked, binary) => {
   const snapshot = () => send({ type: "world.snapshot", ...world });
   function publish(event: OvisEvent) {
     if (signal.aborted) return;
-    for (const machine of event.kind === "roster" ? [event.machine] : event.kind === "snapshot" ? event.machines : []) {
+    if (useOvis) for (const machine of event.kind === "roster" ? [event.machine] : event.kind === "snapshot" ? event.machines : []) {
       machine.voiceConfigured = card?.enabled;
       machine.speechInstalled = speaks;
     }
-    const { model, patch } = reduce(world, event);
+    const { model, patch } = reduce(world, event, { readOnly: !useOvis });
     world = model;
     if (event.kind === "snapshot") snapshot();
     else send({ type: "world.patch", ...patch });
@@ -81,11 +86,16 @@ const ipc = startIpc((send, signal, blocked, binary) => {
   snapshot();
   // The engine can be installed or removed at any time, also by another World.
   function syncSpeech() {
-    if (engine.installed() !== speaks) publish({ kind: "speech", at: Math.floor(performance.now()), enabled: speaks = !speaks });
+    if (useOvis && engine.installed() !== speaks) publish({ kind: "speech", at: Math.floor(performance.now()), enabled: speaks = !speaks });
   }
   const control = voices = voiceControl(installer, () => card?.missing, frame => { syncSpeech(); send(frame); }, signal);
   control.sync();
-  void discover(signal, publish, state => send({ type: "link.state", state }), undefined, config, terminal?.lost);
+  const linkState = (state: string) => send({ type: "link.state", state });
+  if (useOvis) void discover(signal, publish, linkState, undefined, config, terminal?.lost);
+  else void discoverHc(() => {
+    if (!settings) throw new Error("Invalid World config");
+    return hcTarget(settings.ssh);
+  }, signal, publish, linkState);
   const clock = setInterval(() => {
     const at = Math.floor(performance.now());
     if (Object.values(world.agents).some(a => a.awayUntil !== undefined && a.awayUntil <= at)) publish({ kind: "tick", at });

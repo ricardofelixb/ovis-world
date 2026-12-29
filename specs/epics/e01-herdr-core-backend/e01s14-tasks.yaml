@@ -1,0 +1,46 @@
+story_id: e01s14
+title: "Build and install World without Ovis sources"
+spec: e01s14-ship-without-ovis.md
+status: failing
+bcps: 3
+tasks:
+  - id: 1
+    description: "Remove the source pin, checkout and CI hooks and retain clean installs"
+    verify: "bun install --cwd companion --frozen-lockfile && bun run --cwd companion typecheck && bun test --cwd companion --parallel=6"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["unit"]
+  - id: 2
+    description: "Update packaging, VERSION and licence notices across all three targets"
+    verify: "bash -n tools/package-common.sh && bash -n tools/package-linux.sh && bash -n tools/package-macos.sh && bash -n tools/package-windows.sh && bash -n packaging/linux/install.sh"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["unit"]
+  - id: 3
+    description: "Check cross-builds, launch paths and update branding"
+    verify: "tools/portability-check.sh && tools/godot-test.sh game/tests/platform && tools/godot-test.sh game/tests/settings"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["integration"]
+  - id: 4
+    description: "Exercise a clean install, rollback, notices and headless launch of the pending release snapshot"
+    verify: "bash tools/tests/package-linux.sh --snapshot"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: ["integration"]
+  - id: 5
+    description: "Align setup, privacy and release docs and guard against retired build and runtime dependencies"
+    verify: "bash tools/tests/hc-only.sh && git diff --check"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["integration"]

@@ -1,0 +1,62 @@
+story_id: e01s06
+title: "Hire and dismiss agents"
+spec: e01s06-hire-and-dismiss.md
+status: failing
+bcps: 5
+tasks:
+  - id: 1
+    description: "List machines, rooms, installed harnesses and folders"
+    verify: "bun test --cwd companion test/hc/hire.test.ts -t catalog"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["unit"]
+  - id: 2
+    description: "Start an agent once, label it for its Herdr room and send the assignment once"
+    verify: "bun test --cwd companion test/hc/hire.test.ts"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: ["Security Review"]
+  - id: 3
+    description: "Dismiss only the terminal the player chose"
+    verify: "bun test --cwd companion test/hc/dismiss.test.ts"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: ["unit"]
+  - id: 4
+    description: "Update the contract"
+    verify: "bun test --cwd companion test/ipc/schemas.test.ts test/ipc/hire.test.ts test/ipc/dismiss.test.ts"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["unit"]
+  - id: 5
+    description: "Update both cards"
+    verify: "tools/integration.sh hire && tools/godot-test.sh game/tests/cards"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["integration"]
+  - id: 6
+    description: "Run, message and kill a stand-in agent on a real core"
+    verify: "tools/hc-live.sh hire"
+    risk: P0
+    status: failing
+    allure:
+      severity: critical
+      categories: ["integration"]
+  - id: 7
+    description: "Keep the whole companion green"
+    verify: "bun run --cwd companion typecheck && bun test --cwd companion --parallel=6"
+    risk: P1
+    status: failing
+    allure:
+      severity: high
+      categories: ["unit"]

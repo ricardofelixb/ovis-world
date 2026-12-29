@@ -9,8 +9,8 @@ func _initialize() -> void:
 
 
 func _run() -> void:
-	for scenario: String in ["cold", "healthy", "offline"]:
-		var online := scenario == "healthy"
+	for scenario: String in ["cold", "healthy", "offline", "core-reconnected"]:
+		var online := scenario in ["healthy", "core-reconnected"]
 		var link := Link.new()
 		link.state = Link.State.STARTING
 		var room := Node3D.new()
@@ -37,7 +37,12 @@ func _run() -> void:
 		link.receive({"v": 1, "type": "welcome", "major": 1, "protocol": "ovis-world-ipc"})
 		lift.advance(0.35)
 		assert(lift.floor_number == 1 and lift.status.text == "Connecting")
+		if scenario == "core-reconnected":
+			link.receive({"v": 1, "type": "link.state", "state": "herdr-core not found"})
+			lift.advance(0)
+			assert(lift.status.text == "herdr-core not found")
 		if online:
+			link.receive({"v": 1, "type": "link.state", "state": "connecting"})
 			lift.advance(0.8)
 			assert(lift.status.text == "Connecting", "a slow first role acknowledgement is not a retry")
 			link.receive({"v": 1, "type": "link.state", "state": "connected"})

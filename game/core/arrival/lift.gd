@@ -169,7 +169,7 @@ func advance(delta: float) -> void:
 	status.text = "M  E  R  I  D  I  A  N" if model else "Connecting"
 	if _link.state == Link.State.RECONNECTING or (ready and _link.host_state == "reconnecting"):
 		status.text = RETRY
-	elif ready and _link.host_state in ["Ovis not configured", "Ovis needs a token"]:
+	elif ready and _link.host_state in ["Ovis not configured", "Ovis needs a token", "herdr-core not found"]:
 		status.text = _link.host_state
 	elif _link.state == Link.State.INCOMPATIBLE:
 		status.text = _link.status()
