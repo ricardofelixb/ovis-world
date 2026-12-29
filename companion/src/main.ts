@@ -26,7 +26,7 @@ import { offline } from "./voice/stt";
 if (process.stdout.isTTY) process.exit(1);
 const settings = await worldSettings().catch(() => null);
 const useOvis = settings?.url !== undefined;
-const config = useOvis ? await configuredHost(undefined, settings!).catch(() => null) : null;
+const config = settings && useOvis ? await configuredHost(undefined, settings).catch(() => null) : null;
 const voice = await configuredVoice(config).catch(() => ({ via: "off" as const }));
 const engine = speechEngine();
 const installer = voiceInstaller({ stop: engine.stop });

@@ -163,7 +163,8 @@ from pathlib import Path
 home, path, command = sys.argv[1:]
 companion = Path(command).resolve().with_name('ovis-world-companion')
 with subprocess.Popen([command, '--headless', '--max-fps', '30', '--quit-after', '210'],
-                      env={'HOME': home, 'PATH': path}, stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as game:
+                      env={'HOME': home, 'PATH': path, 'HC_SOCKET': str(Path(home, 'missing-hc.sock'))},
+                      stdout=subprocess.PIPE, stderr=subprocess.STDOUT) as game:
     try:
         children = Path(f'/proc/{game.pid}/task/{game.pid}/children')
         deadline = time.monotonic() + 5
