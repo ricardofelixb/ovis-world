@@ -1,7 +1,7 @@
 import type { DismissBackend } from "../ipc/dismiss";
 import { emptyDirs, hireId, validPath, type HireBackend, type HireMachine } from "../ipc/hire";
 import { sanitizeText, type WorldModel } from "../model";
-import { agents } from "./agents";
+import { agentKind, agents } from "./agents";
 import { isLiveTerminal, type HcRoster, type Terminal } from "./roster";
 import { roomOf } from "./rooms";
 import type { HcTerminals } from "./terminal";
@@ -168,7 +168,8 @@ export function hcHire(connection: () => HcTerminals | undefined, world: () => W
       const matches = (terminal?: Terminal) => terminal?.address === selected.address && terminal.created_ms === selected.created_ms;
       try {
         const current = await scope.client.call<Terminal>("terminal.get", params, signal);
-        if (!matches(current) || !isLiveTerminal(current) || current.parent !== selected.parent || signal.aborted ||
+        if (!matches(current) || !isLiveTerminal(current) || current.parent !== selected.parent ||
+          agentKind(current) !== agent.agentKind || signal.aborted ||
           !connected(scope, agent.machineId) || !matches(scope.roster.terminalFor(agent)) || !stillCurrent()) return "unavailable";
       } catch { return "unavailable"; }
       try {
