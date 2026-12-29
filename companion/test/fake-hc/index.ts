@@ -21,6 +21,7 @@ export const rpc = (id: number, value: unknown) => frame(0, 0, JSON.stringify(re
 export const hello = (id: number) => line(result(id, { generation: 1, framed: true, core }));
 
 export async function fakeHc(options: {
+  path?: string;
   terminals?: unknown[];
   machines?: unknown[];
   seq?: number;
@@ -28,7 +29,7 @@ export async function fakeHc(options: {
   onCall?: (request: Request, peer: Socket) => boolean | void;
 } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "whc-"));
-  const path = process.platform === "win32" ? `\\\\.\\pipe\\world-hc-${randomUUID()}` : join(dir, "hc.sock");
+  const path = options.path ?? (process.platform === "win32" ? `\\\\.\\pipe\\world-hc-${randomUUID()}` : join(dir, "hc.sock"));
   const calls: Request[] = [];
   const controls: Frame[] = [];
   const peers = new Set<Socket>();
