@@ -253,6 +253,17 @@ test("agent display labels omit account identifiers and credentials before clipp
   for (const field of ["quota", "modelLabel", "effort"]) expect(record).not.toHaveProperty(field);
 });
 
+test("account names and structured metadata never enter display labels", () => {
+  const { roster, world } = setup();
+  roster.start({ seq: 0, terminals: [agent("t7", { labels: {
+    "agent.model": "account name: orchard-team",
+    "agent.effort": "{\"account\":\"orchard-team\"}",
+    "agent.quota": "5h left (account: orchard-team)",
+  } })] }, []);
+  const record = world().agents["conv:local:t7"]!;
+  for (const field of ["quota", "modelLabel", "effort"]) expect(record).not.toHaveProperty(field);
+});
+
 const garden = (name: string) => ({ spaces: [{ id: "garden", name, tabs: [{ id: "tab-garden", root: {
   type: "row", children: ["t7", "t8"].map(terminal => ({ type: "block", content: { terminal } })),
 } }] }] });
