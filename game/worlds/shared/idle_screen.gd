@@ -148,6 +148,8 @@ func show_agent(agent: Dictionary, stale: bool, now_ms := -1, defer_apply := fal
 		_mid_turn = state in ["working", "blocked"]
 		# A plan step is current work only while the agent is on it.
 		_fallback = _current_step(agent.get("plan")) if _mid_turn else ""
+		if agent.get("resting") == true:
+			_fallback = "Sleeping"
 		_changed_at = _millis(agent.get("changedAt"))
 	if _offline:
 		_update = ""
