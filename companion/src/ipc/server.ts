@@ -1,10 +1,8 @@
-import type { NotesRequest } from "../ovis/extensions/notes";
 import type { DismissRequest } from "./dismiss";
 import type { HireRequest } from "./hire";
 import type { FileRequest } from "../ovis/files";
 import type { PreviewRequest } from "../ovis/preview";
 import type { PullsRequest } from "../ovis/pulls";
-import type { UsageRequest } from "./usage";
 import type { VoicesRequest } from "./voices";
 import { validTerminalGrid, type TerminalAction } from "../terminal/input";
 import { SPEECH_VOICES, type SpeechVoice } from "../voice/speech";
@@ -31,8 +29,8 @@ const clipId = (id: number) => Number.isInteger(id) && id >= 0 && id <= 0xffffff
 export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => boolean, binary: (packet: Buffer) => void) => () => void,
   focus?: (agentKey: string | null) => void, seen?: (agentKey: string, finish: unknown) => void,
   action?: (msg: DeskAction) => void, hire?: (msg: HireRequest) => void, dismiss?: (msg: DismissRequest) => void,
-  preview?: (msg: PreviewRequest) => void, usage?: (msg: UsageRequest) => void, pulls?: (msg: PullsRequest) => void,
-  voices?: (msg: VoicesRequest) => void, files?: (msg: FileRequest) => void, notes?: (msg: NotesRequest) => void) {
+  preview?: (msg: PreviewRequest) => void, pulls?: (msg: PullsRequest) => void,
+  voices?: (msg: VoicesRequest) => void, files?: (msg: FileRequest) => void) {
   let focused: string | null = null;
   const token = crypto.getRandomValues(new Uint8Array(32)).toHex();
   const host = new AbortController();
@@ -122,8 +120,6 @@ export function startIpc(open: (send: Send, signal: AbortSignal, blocked: () => 
           case "hire.options": case "hire.directories": case "hire.create": case "hire.create_workspace": hire?.(msg); break;
           case "desk.preview.read": preview?.(msg); break;
           case "agent.dismiss": dismiss?.(msg); break;
-          case "notes.list": case "notes.read": case "notes.create": case "notes.save": notes?.(msg); break;
-          case "usage.read": usage?.(msg); break;
           case "prs.watch": case "prs.open": case "prs.close": pulls?.(msg); break;
           case "file.open": case "file.read": case "file.close":
             if (clipId(msg.stream_id) && (msg.type !== "file.open" || (focused && focused === msg.agent_key))) files?.(msg);

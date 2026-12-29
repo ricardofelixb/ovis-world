@@ -228,15 +228,17 @@ test("projects only supported labels and replaces metadata and snippet on update
   const get = () => world().agents["conv:local:t7"]!;
   expect(get()).toMatchObject({ modelLabel: "Sonnet", contextPercent: 43, effort: "high priority", quota: "1h", snippet: "Summarizing", attention: "done" });
   expect(JSON.stringify(events)).not.toContain("/private/secret");
-  roster.apply(event(1, "labels", "t7", { labels: { "agent.context": "101", "herdr.seen": "3" } }));
+  roster.apply(event(1, "labels", "t7", { labels: { "agent.quota": "\x1b[31m 2h\n" + "x".repeat(40) } }));
+  expect(get().quota).toBe("2h " + "x".repeat(29));
+  roster.apply(event(2, "labels", "t7", { labels: { "agent.context": "101", "agent.quota": "\u202e \t", "herdr.seen": "3" } }));
   expect(get()).not.toHaveProperty("modelLabel");
   expect(get()).not.toHaveProperty("contextPercent");
   expect(get()).not.toHaveProperty("effort");
   expect(get()).not.toHaveProperty("quota");
   expect(get().attention).toBe("idle");
-  roster.apply(event(2, "status", "t7", { status: { state: "idle", title: "status title" } }));
+  roster.apply(event(3, "status", "t7", { status: { state: "idle", title: "status title" } }));
   expect(get().snippet).toBe("status title");
-  roster.apply(event(3, "status", "t7", { status: null }));
+  roster.apply(event(4, "status", "t7", { status: null }));
   expect(get().snippet).toBe("terminal title");
 });
 

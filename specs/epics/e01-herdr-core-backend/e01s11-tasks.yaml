@@ -8,7 +8,7 @@ tasks:
     description: "Remove office stations, overlays and bindings; keep laptop and PR interactions"
     verify: "tools/godot-test.sh game/tests/interaction && tools/godot-test.sh game/tests/settings && tools/godot-test.sh game/tests/presentation/pulls"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["integration"]
@@ -16,7 +16,7 @@ tasks:
     description: "Retire the five frames, fork endpoint and final dispatcher argument"
     verify: "bun test --cwd companion test/ipc/schemas.test.ts test/ipc/server.test.ts"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: ["unit"]
@@ -24,7 +24,7 @@ tasks:
     description: "Check keyboard traversal and remaining desk behavior"
     verify: "tools/integration.sh keyboard-only && tools/integration.sh rooms"
     risk: P2
-    status: failing
+    status: passing
     allure:
       severity: normal
       categories: ["integration"]

@@ -254,6 +254,28 @@ test("pane-status updates and clears plan, contextPercent and backgroundTasks wi
   expect(cleared.model.agents[key]).not.toHaveProperty("backgroundTasks");
 });
 
+test("quota updates and clears in patches without changing another agent or creating a finish", () => {
+  const first = row({ quota: "1h", effort: "high" });
+  const second = row({ paneId: "p2", terminalId: "term-p2", conversationId: "luna",
+    target: { machineId: "local", paneId: "p2", binding: "opaque-2" }, quota: "2h" });
+  const snapshot = reduce(emptyWorld(), { kind: "snapshot", at: 0, machines: [machine([first, second])] }).model;
+  const update = (from: typeof snapshot, quota?: string) => reduce(from, {
+    kind: "roster", at: 1, machine: machine([row({ quota, effort: "high" }), second]),
+  });
+  const changed = update(snapshot, "30 min");
+  expect(changed.model.agents[key]?.quota).toBe("30 min");
+  const cleared = update(changed.model);
+  expect(cleared.model.agents[key]).not.toHaveProperty("quota");
+  for (const { model, patch } of [changed, cleared]) {
+    expect(model.agents["conv:local:luna"]).toEqual(snapshot.agents["conv:local:luna"]!);
+    const updated = model.agents[key]!;
+    expect(updated.finish).toBeNull();
+    expect(patch.ops.find(op => op.collection === "agents" && op.key === key)).toEqual({
+      op: "put", collection: "agents", key, value: updated,
+    });
+  }
+});
+
 test("unavailable clears all live metadata on drop, offline machine and away agents", () => {
   const start = world({
     status: "working",
@@ -262,6 +284,8 @@ test("unavailable clears all live metadata on drop, offline machine and away age
     plan: { done: 2, total: 3, current: "Secret step" },
     contextPercent: 77,
     modelLabel: "claude-opus-4-6",
+    effort: "high",
+    quota: "1h",
     backgroundTasks: 4,
   });
 
@@ -271,7 +295,7 @@ test("unavailable clears all live metadata on drop, offline machine and away age
     reduce(start, { kind: "roster", at: 1, machine: { ...machine([]), state: "disconnected" } }),
   ]) {
     const agent = result.model.agents[key]!;
-    for (const field of ["snippet", "agentRole", "plan", "contextPercent", "modelLabel", "backgroundTasks"] as const) {
+    for (const field of ["snippet", "agentRole", "plan", "contextPercent", "modelLabel", "effort", "quota", "backgroundTasks"] as const) {
       expect(agent).not.toHaveProperty(field);
     }
     const serialized = JSON.stringify(result);

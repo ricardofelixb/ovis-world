@@ -101,7 +101,7 @@ func test_needs_you_first_once_then_floors_by_board_priority() -> void:
 	var lead: Dictionary = palette.rows[keys.find("lead")]
 	var lead_agent: Dictionary = agents.lead
 	var team := Board.Team.new(lead_agent, seats.helpers("lead"), agents)
-	check(str(lead.summary) == team.summary() and "NEED YOU" in str(lead.summary), "helper summary matches the directory board")
+	check(str(lead.detail).ends_with(team.summary()) and "NEED YOU" in str(lead.detail), "helper summary matches the directory board")
 	check(str(lead.label) == Board.agent_label(lead_agent), "safe agent label matches the directory board")
 	check(str(palette.rows[sky].machine) == "Sky", "floor header names its machine")
 	check(palette.selected == urgent[0], "first needs-you agent is preselected")
@@ -158,9 +158,10 @@ func test_agent_details_update_independently_in_the_open_palette() -> void:
 	var palette := _mount(agents)
 	var seats: Seating = palette.get_meta(&"seats")
 	var keys := _keys(palette)
-	check(str(palette.rows[keys.find("a")].get("detail", "")) == "Garden  ·  Sonnet  ·  0% context  ·  high effort  ·  Quota: 1h",
+	check(str(palette.rows[keys.find("a")].get("detail", "")) == "Garden · Sonnet · 0% context · high effort · Quota: 1h",
 		"model, zero context, effort and quota belong to the same agent")
 	palette.search.text = "garden"
+	palette.search.text_changed.emit(palette.search.text)
 	palette.handle(_key(KEY_DOWN))
 	var selected := palette.selected
 	var first: Dictionary = agents.a
@@ -170,22 +171,26 @@ func test_agent_details_update_independently_in_the_open_palette() -> void:
 	first.erase("quota")
 	palette.update(agents, seats, _floors(seats), false)
 	check(not "Quota" in str(palette.rows[keys.find("a")].get("detail", "")), "removed quota disappears")
-	check(str(palette.rows[keys.find("b")].get("detail", "")) == "Garden  ·  Quota: 2h", "other agent keeps its own reading")
+	check(str(palette.rows[keys.find("b")].get("detail", "")) == "Garden · Quota: 2h", "other agent keeps its own reading")
 	check(palette.selected == selected and palette.search.has_focus(), "label updates leave selection and focus alone")
 	palette.free()
 
 
 func test_narrow_palette_leaves_the_whole_list_to_agents() -> void:
 	var palette := _mount({
-		"a":_agent("m1", "A", "Garden", {"quota":"W".repeat(32)}),
-		"b":_agent("m1", "B", "Garden"),
+		"a":_agent("m1", "A", "Garden"),
+		"b":_agent("m1", "B", "Garden", {"quota":"W".repeat(32)}),
+		"c":_agent("m1", "C", "Orchard"),
 	})
+	palette._shade.set_anchors_preset(Control.PRESET_TOP_LEFT)
 	palette._shade.size = Vector2(390, 520)
 	palette._layout()
 	palette.search.text = "garden"
+	palette.search.text_changed.emit(palette.search.text)
 	palette.handle(_key(KEY_DOWN))
 	check(palette._list.position.y == Palette.HEAD and palette._list.clip_contents, "list starts under the search box")
-	check(palette.selected == "b" and palette.search.has_focus(), "arrow navigation and focus survive narrow rows")
+	check(_agent_keys(palette) == ["a", "b"] and palette.selected == "b" and palette.search.has_focus(),
+		"search, arrow navigation and focus survive narrow rows")
 	palette.free()
 
 

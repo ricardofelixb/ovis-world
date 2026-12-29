@@ -1,14 +1,14 @@
 story_id: e01s12
 title: "Show agent quota without a billing poller"
 spec: e01s12-agent-quota.md
-status: failing
+status: passing
 bcps: 3
 tasks:
   - id: 1
     description: "Verify replacement labels, clipping and quota isolation through world patches"
     verify: "bun test --cwd companion test/hc/roster.test.ts test/model"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit"]
@@ -16,7 +16,7 @@ tasks:
     description: "Replace the palette strip and remove game-side polling"
     verify: "tools/godot-test.sh game/tests/interaction && tools/integration.sh speech-interrupt"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["integration"]
@@ -24,7 +24,7 @@ tasks:
     description: "Delete usage frames and readers; verify downstream dispatcher order"
     verify: "bun test --cwd companion test/ipc/schemas.test.ts test/ipc/server.test.ts test/hc/pulls.test.ts"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit"]
@@ -32,7 +32,7 @@ tasks:
     description: "Check the companion and game after removal"
     verify: "bun run --cwd companion typecheck && bun test --cwd companion --parallel=6 && tools/godot-test.sh game/tests/presentation"
     risk: P1
-    status: failing
+    status: passing
     allure:
       severity: high
       categories: ["unit"]

@@ -11,10 +11,10 @@ class Peer extends "res://core/link/link.gd":
 	var watches: Array[Dictionary] = []
 	var hold_receipt := false
 	func send(frame: Dictionary) -> void:
-		# The office reads usage and watches its boards on every connect, whatever the player does.
+		# Board watches are independent of the speech flow.
 		if frame.type == "prs.watch":
 			watches.append(frame)
-		elif frame.type != "usage.read":
+		else:
 			frames.append(frame)
 
 	func clip(id: int, wav: PackedByteArray) -> void:
